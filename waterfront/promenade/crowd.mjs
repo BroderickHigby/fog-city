@@ -1,6 +1,7 @@
 import {curbsideDoorPoint,boardingPath} from '../passenger-door.mjs';
 import { BOARD, ALIGHT, VAULT, VAULT_OUT } from '../boarding/script.mjs';
 import {willReachWalker} from './crosswalks.mjs';
+import {LIVELY,eagerPace,pathLeft} from '../lively-fares/pace.mjs';
 import {cabThreat} from './reaction.mjs';
 import {MARINA_WALK_WIDTH} from '../curbs.mjs';
 import {jogSteer,jogCarry} from './runners/gait.mjs';
@@ -207,7 +208,7 @@ export function createCrowd(route,world,curbs,options={}){
     }
   }
   const surface=makeSurface(world,curbs,options.curbTop);
-  const state={tick:0,riderReady:options.riderReady,convertible:!!options.convertible,vaultExit:options.vaultExit ?? !!options.convertible,people,tracks,tents,pigeons,passenger:null,fareKey:null,prevCar:null,stats:{dodges:0,overrides:0,waits:0,minClear:Infinity},surface,route,world,curbs,traffic:options.traffic??[],crossing:[]};
+  const state={tick:0,lively:!!options.lively,riderReady:options.riderReady,convertible:!!options.convertible,vaultExit:options.vaultExit ?? !!options.convertible,people,tracks,tents,pigeons,passenger:null,fareKey:null,prevCar:null,stats:{dodges:0,overrides:0,waits:0,minClear:Infinity},surface,route,world,curbs,traffic:options.traffic??[],crossing:[]};
   for(const w of people){
     // Nobody starts inside a prop or a stall: walkers step along their run until clear.
     const track=tracks[w.track];
@@ -462,10 +463,15 @@ function steer(state,w,track,cells,car){
   if(!together&&((state.tick+w.id)%8===0||here<1.6)){
     let pick=w.uLine??w.uPref,cost=Infinity;
     for(let u=a;u<=b+1e-6;u+=.16){
-      const free=blocked(u,ahead);
-      let c=Math.abs(u-w.uPref)*.9+Math.abs(u-w.u)*.6+(free<ahead?(ahead-free)*2.2:0);
+      const base=Math.abs(u-w.uPref)*.9+Math.abs(u-w.u)*.6;
       // A pair's leader does not sidestep into its partner walking alongside.
-      if(mateBeside&&Math.abs(u-mate.u)<.62&&Math.sign(u-w.u)===Math.sign(mate.u-w.u))c+=4;
+      const mateCost=mateBeside&&Math.abs(u-mate.u)<.62&&Math.sign(u-w.u)===Math.sign(mate.u-w.u)?4:0;
+      // (air-perf 3: the blocked share only adds, so a line that cannot beat the best so far is not
+      // tested: the same pick, without most of the corridor tests; the sum keeps its old order)
+      if(!(base+mateCost<cost))continue;
+      const free=blocked(u,ahead);
+      let c=base+(free<ahead?(ahead-free)*2.2:0);
+      if(mateCost)c+=4;
       if(c<cost){cost=c;pick=u;}
     }
     w.uLine=pick;
@@ -766,9 +772,9 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
   if(!p)return;
   const phase=fare?.phase??null,speed=Math.abs(car.speed);
   const door=()=>curbsideDoorPoint(car,BOARD.stance);
-  const walkTo=(x,z,pace,facing)=>{
+  const walkTo=(x,z,pace,facing,accel=ACCEL)=>{
     const dx=x-p.x,dz=z-p.z,d=Math.hypot(dx,dz);
-    p.v=Math.min(pace,p.v+ACCEL*DT,d/DT);
+    p.v=Math.min(pace,p.v+accel*DT,d/DT);
     if(d>1e-6){p.tx=dx/d;p.tz=dz/d;}
     if(facing!==undefined)turnToward(p,facing,4.4);
     else if(d>1e-6)p.heading=Math.atan2(p.tx,-p.tz);
@@ -801,7 +807,7 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
       const atBookedStop=Math.hypot(stopX,stopZ)<2.9;
       const accessible=doorDistance<(atBookedStop?34:10.8)&&Math.abs(along)<9.5&&Math.abs(across)<5.6;
       p.stillFor=speed<.55&&accessible?p.stillFor+DT:0;
-      if(p.stillFor>.55){
+      if(p.stillFor>(state.lively?LIVELY.startAfter:.55)){
         p.approachPath=boardingPath(car,p,BOARD.stance);
         if(p.approachPath.length)p.state='approaching';
       }
@@ -813,7 +819,8 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
       if(!p.approachPath?.length)p.approachPath=boardingPath(car,p,BOARD.stance);
       const stance=door(), waypoint=p.approachPath[0]??stance;
       const entryHeading=car.heading+BOARD.heading;
-      let pace=1.25, facing;
+      // (lively fares: the rider runs to the cab, lively-fares/pace.mjs)
+      let pace=state.lively?Math.max(.3,eagerPace(pathLeft(p.x,p.z,p.approachPath))):1.25, facing;
       if(state.convertible){
         // Through the last half stride the rider slows and turns toward the
         // rail. Travel direction still follows the waypoints around the body.
@@ -823,7 +830,7 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
         facing=travel+wrap(entryHeading-travel)*turn;
         pace=Math.min(pace,.32+1.8*toRail);
       }
-      const d=walkTo(waypoint.x,waypoint.z,pace,facing);
+      const d=walkTo(waypoint.x,waypoint.z,pace,facing,state.lively?LIVELY.accel:ACCEL);
       baseHere();
       if(d<.16&&p.approachPath.length>1){p.approachPath.shift();break;}
       if(p.approachPath.length<=1 && d<.05 && speed<.55){
@@ -843,7 +850,7 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
         break;
       }
       const entry=state.convertible?VAULT:BOARD;
-      p.boardT+=DT*entry.playbackRate;
+      p.boardT+=DT*entry.playbackRate*(state.lively?LIVELY.board:1);
       if(p.boardT>=entry.duration){p.state='boarded';p.boardedAt=state.tick;p.stillFor=0;}
       break;
     case 'boarded':{
@@ -873,7 +880,7 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
     }
     case 'exiting':{
       const exitMotion = state.vaultExit ? VAULT_OUT : ALIGHT;
-      p.exitT+=DT*exitMotion.playbackRate;
+      p.exitT+=DT*exitMotion.playbackRate*(state.lively?LIVELY.exit:1);
       if(p.exitT>=exitMotion.duration){
         const point=curbsideDoorPoint(car,ALIGHT.exit);
         p.x=point.x;p.z=point.z;p.heading=car.heading+ALIGHT.heading;
@@ -884,7 +891,7 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
     case 'alighting':{
       if(p.localWalk){p.state='walking-off';p.arrival=0;break;}
       const e=p.exit,pt=framePoint(e.track.frame,e.s,Math.max(.9,e.u),{});
-      const d=walkTo(pt.x,pt.z,1.2);baseHere();
+      const d=walkTo(pt.x,pt.z,state.lively?LIVELY.hopAway:1.2);baseHere();
       if(d<.25){p.state='walking-off';p.walkS=e.s;p.destination=walkOffDestination(state,e);p.arrival=0;}
       break;
     }

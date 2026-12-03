@@ -132,7 +132,7 @@ final class MarinaController: UIViewController {
       let area = try await Entity(contentsOf: url("Marina", "usdz"))
       let cab = try await Entity(contentsOf: url("Cab", "usdz"))
       let bridge = try await Entity(contentsOf: url("GoldenGate", "usdz"))
-      if let skyImage = UIImage(contentsOfFile: try url("MarinaSky", "jpg").path)?.cgImage {
+      if let skyImage = UIImage(contentsOfFile: try url("MarinaSky", "png").path)?.cgImage {
         let sky = try await EnvironmentResource(
           equirectangular: skyImage, withName: "Marina clear sky")
         render.environment.background = .skybox(sky)

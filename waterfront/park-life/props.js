@@ -100,6 +100,75 @@ function stroller() {
   return merge([seat, canopy, kidHead, kidHat, bar, frameL, frameR, front, wheel(-0.27, 0.25, 0.32, 0.25), wheel(0.27, 0.25, 0.32, 0.25), wheel(0, 0.19, -0.55, 0.19), hub(-0.27, 0.25, 0.32), hub(0.27, 0.25, 0.32)]);
 }
 
+// --- park-fun (2026-11-30): the bandshell band, picnic food, cameras and bikes ---------------------
+// An acoustic guitar held across the body: the body faces -z, the neck runs out to the player's left (-x) and up.
+function guitar() {
+  const wood = 0xb4733a, dark = 0x3a2416;
+  const bodyShape = (r, x, y) => paint(new T.CylinderGeometry(r, r, 0.1, 18).rotateX(Math.PI / 2).translate(x, y, 0), col(wood));
+  const hole = paint(new T.CylinderGeometry(0.045, 0.045, 0.004, 14).rotateX(Math.PI / 2).translate(-0.06, 0.02, -0.052), col(0x120c08));
+  const neck = paint(new T.BoxGeometry(0.5, 0.05, 0.03).translate(-0.4, 0.06, -0.02).rotateZ(0.32), col(dark));
+  const head = paint(new T.BoxGeometry(0.12, 0.07, 0.03).translate(-0.7, 0.07, -0.02).rotateZ(0.32), col(dark));
+  const strap = paint(new T.BoxGeometry(0.03, 0.62, 0.012).rotateZ(-0.6).translate(0.05, 0.3, 0.07), col(0x2a2a2a));
+  return merge([bodyShape(0.17, 0.06, -0.02), bodyShape(0.13, -0.14, 0.03), hole, neck, head, strap]);
+}
+// A tenor saxophone, held in front: the bell low and forward, the neck up to the mouth.
+function sax() {
+  const brass = 0xd2a64a;
+  const tube = paint(new T.CylinderGeometry(0.035, 0.05, 0.55, 10).translate(0, 0.0, 0).rotateX(0.18), col(brass));
+  const bell = paint(new T.CylinderGeometry(0.085, 0.05, 0.16, 12).rotateX(-1.2).translate(0, -0.3, -0.12), col(brass));
+  const crook = paint(new T.CylinderGeometry(0.014, 0.02, 0.2, 8).rotateX(-0.9).translate(0, 0.33, -0.05), col(brass));
+  return merge([tube, bell, crook]);
+}
+function micStand() {
+  return merge([cyl(0.16, 0.18, 0.02, 0, 0.01, 0, 0x1a1a1a, 14), cyl(0.012, 0.012, 1.5, 0, 0.76, 0, 0x222222, 6), paint(new T.CylinderGeometry(0.008, 0.008, 0.28, 6).rotateX(-1.1).translate(0, 1.56, 0.11), col(0x222222)), paint(new T.IcosahedronGeometry(0.035, 1).scale(1, 1.4, 1).translate(0, 1.62, 0.22), col(0x555555))]);
+}
+function drumKit() {
+  const shell = 0xb0202a, chrome = 0xc9c9c9, head = 0xf2f0ea;
+  const drum = (r, h, x, y, z, rx = 0) => [paint(new T.CylinderGeometry(r, r, h, 16).rotateX(rx).translate(x, y, z), col(shell)), paint(new T.CylinderGeometry(r * 0.98, r * 0.98, 0.006, 16).rotateX(rx).translate(x, y + (rx ? 0 : h / 2), z), col(head))];
+  const cymbal = (x, y, z) => [paint(new T.CylinderGeometry(0.2, 0.2, 0.006, 16).translate(x, y, z), col(0xd8b24a)), cyl(0.008, 0.008, y, x, y / 2, z, chrome, 5)];
+  return merge([
+    paint(new T.CylinderGeometry(0.28, 0.28, 0.42, 18).rotateX(Math.PI / 2).translate(0, 0.3, -0.35), col(shell)), // kick drum, facing out
+    paint(new T.CylinderGeometry(0.27, 0.27, 0.01, 18).rotateX(Math.PI / 2).translate(0, 0.3, -0.57), col(head)),
+    ...drum(0.18, 0.14, -0.28, 0.62, -0.05), // snare
+    ...drum(0.14, 0.18, -0.12, 0.78, -0.3), ...drum(0.15, 0.18, 0.14, 0.78, -0.3), // toms
+    ...drum(0.2, 0.36, 0.42, 0.42, 0.0), // floor tom
+    cyl(0.006, 0.006, 0.62, -0.28, 0.31, -0.05, chrome, 5),
+    ...cymbal(-0.5, 1.15, -0.25), ...cymbal(0.45, 1.2, -0.38), ...cymbal(-0.45, 0.85, 0.05),
+  ]);
+}
+const amp = () => merge([box(0.6, 0.5, 0.3, 0, 0.25, 0, 0x1c1c1c), box(0.52, 0.34, 0.01, 0, 0.22, -0.152, 0x3a3a3a), box(0.56, 0.06, 0.01, 0, 0.44, -0.152, 0xc8b88a)]);
+const bottle = () => merge([cyl(0.035, 0.035, 0.2, 0, 0.1, 0, 0x2f5a2a, 10), cyl(0.012, 0.03, 0.08, 0, 0.24, 0, 0x2f5a2a, 8), cyl(0.036, 0.036, 0.07, 0, 0.11, 0, 0xefe6cf, 10)]);
+const sandwich = () => merge([box(0.12, 0.022, 0.08, 0, 0, 0, 0xdcb06a), box(0.125, 0.014, 0.085, 0, 0.018, 0, 0x6aa03a), box(0.12, 0.022, 0.08, 0, 0.034, 0, 0xdcb06a)]);
+function watermelon() {
+  const rind = paint(new T.CylinderGeometry(0.16, 0.16, 0.05, 16, 1, false, 0, Math.PI).rotateX(Math.PI / 2).translate(0, 0, 0), (x, y) => (Math.hypot(x, y) > 0.14 ? col(0x2e7a32) : col(0xe8424a)));
+  return merge([rind.translate(0, 0.025, 0).rotateX(-Math.PI / 2).translate(0, 0.025, 0)]);
+}
+const bowl = () => merge([cyl(0.13, 0.08, 0.07, 0, 0.035, 0, 0xf4efe6, 14), ...[[0.04, 0.02], [-0.05, 0.01], [0.0, -0.05], [-0.02, 0.05], [0.06, -0.04]].map(([x, z], i) => paint(new T.IcosahedronGeometry(0.03, 0).translate(x, 0.08, z), col(i % 2 ? 0xd8283a : 0xf0b02a)))]);
+const TWO_PI = Math.PI * 2;
+// A camera held to the face (lens toward -z) and one on a tripod.
+const cameraBody = (y) => [box(0.13, 0.09, 0.07, 0, y, 0, 0x1a1a1a), paint(new T.CylinderGeometry(0.034, 0.036, 0.09, 12).rotateX(Math.PI / 2).translate(0, y, -0.075), col(0x262626)), box(0.03, 0.02, 0.02, 0.04, y + 0.055, 0, 0x333333)];
+const camera = () => merge(cameraBody(0));
+function tripod() {
+  const leg = (a) => paint(new T.BoxGeometry(0.018, 1.45, 0.018).translate(0, 0.72, 0).rotateZ(0.16).rotateY(a), col(0x2a2a2a));
+  return merge([leg(0), leg(TWO_PI / 3), leg((2 * TWO_PI) / 3), ...cameraBody(1.47)]);
+}
+// A city bike standing on its wheels, front to -z: wheels 0.34 m, saddle 0.9 m, bars 1.0 m (scaled for a child).
+function bike() {
+  const frame = 0xffffff, tyre = 0x161616;
+  const wheel = (z) => [paint(new T.TorusGeometry(0.33, 0.022, 6, 22).rotateY(Math.PI / 2).translate(0, 0.34, z), col(tyre)), cyl(0.004, 0.004, 0.64, 0, 0.34, z, 0xaaaaaa, 4).rotateX(0), cyl(0.035, 0.035, 0.05, 0, 0, 0, 0x888888, 8).rotateZ(Math.PI / 2).translate(0, 0.34, z)];
+  const tube = (a, b, r = 0.018) => { const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], l = Math.hypot(dx, dy, dz); const g = new T.CylinderGeometry(r, r, l, 6); g.translate(0, l / 2, 0); const q = new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), new T.Vector3(dx / l, dy / l, dz / l)); g.applyQuaternion(q); g.translate(a[0], a[1], a[2]); return paint(g, WHITE); };
+  const hub = [0, 0.34, 0.52], crank = [0, 0.3, 0.0], seat = [0, 0.86, 0.12], head = [0, 0.84, -0.42], front = [0, 0.34, -0.52];
+  void frame;
+  return merge([
+    ...wheel(0.52), ...wheel(-0.52),
+    tube(hub, crank), tube(crank, seat), tube(seat, hub), tube(crank, head, 0.022), tube(seat, head, 0.016), tube(head, front, 0.016),
+    tube(head, [0, 1.0, -0.4], 0.014), paint(new T.BoxGeometry(0.5, 0.022, 0.022).translate(0, 1.0, -0.4), col(0x222222)),
+    paint(new T.BoxGeometry(0.13, 0.04, 0.26).translate(0, 0.9, 0.14), col(0x1d1d1d)),
+    paint(new T.BoxGeometry(0.06, 0.012, 0.36).translate(0, 0.3, 0), col(0x333333)),
+    paint(new T.BoxGeometry(0.3, 0.2, 0.22).translate(0, 0.8, -0.58), col(0x7a5a3a)), // a front basket
+  ]);
+}
+
 const SHAPES = {
   djembe: () => djembe(),
   speaker: () => merge([box(0.36, 0.24, 0.2, 0, 0.12, 0, 0x222222), cyl(0.07, 0.07, 0.01, -0.09, 0.12, -0.1, 0x555555).rotateX(Math.PI / 2), box(0.2, 0.02, 0.02, 0, 0.25, 0, 0x111111)]),
@@ -111,10 +180,13 @@ const SHAPES = {
   hoop: () => merge([paint(new T.TorusGeometry(0.48, 0.013, 6, 36).rotateX(Math.PI / 2), WHITE)]),
   headphones, headset, kite, 'kite-tail': kiteTail, wand,
   phone: () => merge([box(0.072, 0.145, 0.009, 0, 0, 0, 0x151515)]),
+  // park-polish: a soft-serve cone from the ice cream truck (held by the rim, point down)
+  cone: () => merge([cyl(0.032, 0.004, 0.11, 0, -0.02, 0, 0xd6a058), cyl(0.034, 0.036, 0.03, 0, 0.05, 0, 0xfaf2dc), cyl(0.026, 0.006, 0.05, 0, 0.09, 0, 0xf7ecd8)]),
   laptop, basketball: basketballGeo, stroller,
   easel: () => easelFrame(),
+  guitar, sax, 'mic-stand': micStand, 'drum-kit': drumKit, amp, bottle, sandwich, watermelon, bowl, camera, tripod, bike,
 };
-const TINTED = { hoop: [0xff4f8b, 0x18d1b7, 0xf4c430, 0x7a5ea8], frisbee: [0xf4c430, 0xff4f8b, 0x3a7bff], ball: [0xe23b3b, 0x3a7bff, 0xf4c430], headphones: [0x39d0ff, 0xff3b7a, 0x6cff5a, 0xffb627], stroller: [0x3a6f9a, 0xc8352e, 0x4b5a3a] };
+const TINTED = { hoop: [0xff4f8b, 0x18d1b7, 0xf4c430, 0x7a5ea8], frisbee: [0xf4c430, 0xff4f8b, 0x3a7bff], ball: [0xe23b3b, 0x3a7bff, 0xf4c430], headphones: [0x39d0ff, 0xff3b7a, 0x6cff5a, 0xffb627], stroller: [0x3a6f9a, 0xc8352e, 0x4b5a3a], bike: [0x2f6fb3, 0xc8352e, 0x3f9b6b, 0xf4c430, 0xe8e4da, 0x1f2a38], blanket: [0xffffff, 0xc7dcff, 0xffe6a8, 0xcff0d0] };
 const GLOW = new Set(['headphones']);
 
 export class Props {
@@ -124,7 +196,7 @@ export class Props {
     const glow = new T.MeshBasicMaterial({ vertexColors: true });
     this.kinds = {};
     for (const [type, build] of Object.entries(SHAPES)) {
-      const cap = type === 'cup' ? 40 : type === 'djembe' ? 24 : 48;
+      const cap = type === 'cup' ? 64 : type === 'djembe' ? 24 : 48;
       const mesh = new T.InstancedMesh(build(), GLOW.has(type) ? glow : mat, cap);
       mesh.name = 'park-life ' + type; mesh.frustumCulled = false; mesh.count = 0;
       mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);

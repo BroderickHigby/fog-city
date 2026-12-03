@@ -1,6 +1,7 @@
 // Displacements are measured from the cab's static ride height on the local
 // road plane. Axle coordinates are in body space, with +z toward the rear.
 import { CAR } from '../src/sim/car.ts';
+import { KERB, FLOOR, tyreSupport, edgeLoss, floorGround, floorForce, floorSlide } from './kerb-physics.mjs';
 
 export const wheelOffsets = [
   [-0.82, -1.33],
@@ -78,18 +79,22 @@ export const SUPPORT_SPAN = 0.6;
 export function wheelSupports(car, contact) {
   const sin = Math.sin(car.heading),
     cos = Math.cos(car.heading);
-  const raw = wheelOffsets.map((_, i) => contact(...wheelPosition(car, i, sin, cos)));
+  // (each tyre stands on the highest point under its disc along the way it rolls: kerb-physics.mjs)
+  const raw = wheelOffsets.map((_, i) => tyreSupport(contact, ...wheelPosition(car, i, sin, cos), sin, -cos));
   const top = Math.min(...raw) + SUPPORT_SPAN;
   return raw.map((h) => Math.min(h, top));
 }
-// A car never stays on its side or its roof: past RIGHTING.from (34 degrees) of roll or pitch the
-// springs are set back to rest on the wheels' supports and the body's extra tilt (`tip`) dies away at
+// A small tip never leaves a car on its side or its roof: past RIGHTING.from (34 degrees) of roll or pitch
+// the springs are set back to rest on the wheels' supports and the body's extra tilt (`tip`) dies away at
 // RIGHTING.rate per second: from 90 degrees back under 34 in 0.25 s and upright within 1 s, with no
-// swing the other way. The springs then carry on as usual.
+// swing the other way. The springs then carry on as usual. A tip with the speed and the turn to go over
+// (TUMBLE) is a crash instead: the car rolls (tumble below).
 export const RIGHTING = Object.freeze({ from: 0.6, rate: 4 });
-function righted(s, dt) {
+function righted(s, dt, car) {
   let tip = s.tip ?? null;
   if (!tip && (Math.abs(s.roll) > RIGHTING.from || Math.abs(s.pitch) > RIGHTING.from)) {
+    const tumble = car && tipTumble(s, car);
+    if (tumble) return startTumble(s, tumble);
     const rest = restingSuspension(s.supports);
     tip = { roll: s.roll - rest.roll, pitch: s.pitch - rest.pitch };
     s = { ...s, offset: rest.offset, roll: rest.roll, pitch: rest.pitch, spring: [rest.offset, rest.pitch, rest.roll],
@@ -100,6 +105,151 @@ function righted(s, dt) {
   tip = { roll: tip.roll * k, pitch: tip.pitch * k };
   if (Math.abs(tip.roll) + Math.abs(tip.pitch) < 0.004) return { ...s, tip: null };
   return { ...s, roll: s.roll + tip.roll, pitch: s.pitch + tip.pitch, tip };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The crash (owner, 2026-11-30: "If someone crashes, can we flip their car like we do in Grand Theft
+// Auto? ... It was a small crash, not a big deal. But like if their car flips."). A small hit stays as
+// it was (the springs and the collision jolt). A big hit (closing at TUMBLE.bigHit m/s or more, with
+// the turn to tip the body past TUMBLE.least) or a tip with the turn to go over starts a tumble: the
+// body is a rigid box that turns about its lowest edge under its own weight, slaps onto each face it
+// reaches (TUMBLE.slap of the turn goes on), and settles on a face. A slide across the road trips it
+// further, as a real car rolls. The car slides on its body (TUMBLE.bodyMu) until it stops; the tyres
+// hold nothing and the controls do nothing. Nobody is hurt and the driver stays in: it is a car on its
+// roof, not an injury. Back on its wheels (a full roll) the car drives on. On its side or roof, at rest,
+// `tumble.reset` turns true after TUMBLE.resetAfter s (or TUMBLE.most s in all), and the game puts the
+// car back (main.js recover: in a race on the course line rolling, else upright on the nearest road).
+export const TUMBLE = Object.freeze({
+  bigHit: 16, // m/s closing into a surface or a car (a 30 degree wall touch at 30 m/s closes at 15: a small hit)
+  rollGain: .32, pitchGain: .075, // rad/s of body turn per m/s of closing speed (across, along the car)
+  least: 25 * Math.PI / 180, // a big hit must be able to lift the body this far, or it stays a small hit
+  tipSpeed: 6, // m/s: a tip past RIGHTING.from at this speed or more, with the turn to go over, is a crash
+  // The body box about its centre of mass (m): half width, half length, centre above the tyres' contact
+  // and below the roof; the body's own pivot (vehicle.js: the chassis origin) is `pivot` over the road.
+  halfWidth: .92, halfLength: 2.25, below: .55, above: .95, pivot: .205,
+  k2: Object.freeze({ roll: .5, pitch: 1.5 }), // m^2: radius of gyration squared about the centre
+  slap: .5, // the share of the turn that goes on when a face hits the road
+  settleRate: .45, settleAngle: .06, // rad/s and rad: under both near a face it lies flat
+  tyreMu: .9, bodyMu: .55, rollMu: .85, // sliding friction: the tyres (wheels down), the body, a body still rolling
+  trip: .5, tripFrom: 2, // share of the slide's trip that turns the body, and the slide (m/s) it starts at
+  stillSpeed: .6, // m/s: at rest
+  resetAfter: 2, most: 8, // s
+});
+const HALF_PI = Math.PI / 2;
+const extent = (axis) => (axis === 'roll' ? TUMBLE.halfWidth : TUMBLE.halfLength);
+const corners = (axis) => {
+  const a = extent(axis);
+  return [[a, -TUMBLE.below], [-a, -TUMBLE.below], [a, TUMBLE.above], [-a, TUMBLE.above]];
+};
+/** The lowest corner of the body box turned by `angle` about the axis: { i, h (centre height over the road), x, y }. */
+function lowest(axis, angle) {
+  const sin = Math.sin(angle), cos = Math.cos(angle);
+  let best = null;
+  corners(axis).forEach(([x, y], i) => {
+    const h = -(x * sin + y * cos);
+    if (!best || h > best.h + 1e-12) best = { i, h, x, y };
+  });
+  return best;
+}
+/** The body centre's height over the road at `angle` (m). */
+export const tumbleHeight = (axis, angle) => lowest(axis, angle).h;
+/** The highest the centre climbs between faces (the balance point), from `angle` on toward `dir`. */
+function balance(axis, angle, dir) {
+  // (the balance point lies between the angle and the next face: sample the corner's whole arc)
+  let most = -Infinity;
+  const end = (dir > 0 ? Math.floor(angle / HALF_PI + 1e-9) + 1 : Math.ceil(angle / HALF_PI - 1e-9) - 1) * HALF_PI;
+  for (let k = 0; k <= 64; k++) most = Math.max(most, tumbleHeight(axis, angle + (end - angle) * k / 64));
+  return most;
+}
+const inertia = (axis, c) => TUMBLE.k2[axis] + c.x * c.x + c.y * c.y;
+/** How far a body at `angle` turning at `rate` can climb (m of the centre's height), from its energy. */
+const climb = (axis, angle, rate) => rate * rate * inertia(axis, lowest(axis, angle)) / (2 * 9.81);
+
+/** The tumble a tip past RIGHTING.from starts, or null: fast enough, and with the turn to pass the balance point. */
+function tipTumble(s, car) {
+  if (Math.hypot(car.speed ?? 0, car.lateral ?? 0) < TUMBLE.tipSpeed) return null;
+  const axis = Math.abs(s.roll) >= Math.abs(s.pitch) ? 'roll' : 'pitch';
+  const angle = axis === 'roll' ? s.roll : s.pitch, rate = axis === 'roll' ? s.rollRate : s.pitchRate;
+  if (!(rate * angle > 0)) return null; // falling back already
+  const h = tumbleHeight(axis, angle);
+  if (h + climb(axis, angle, rate) < balance(axis, angle, Math.sign(rate))) return null;
+  return { axis, angle, rate };
+}
+
+/**
+ * The tumble a big hit starts, or null for a small hit. `closing`: the hit's closing speed (m/s);
+ * `forward`, `right`: the car's velocity change from it, along and across the car (m/s).
+ */
+export function hitTumble(closing, forward, right) {
+  const dv = Math.hypot(forward, right);
+  if (!(closing >= TUMBLE.bigHit) || dv < .05) return null;
+  // (the body turns the way the hit pushed it: a push to the right rolls the top right, the left side
+  // up; a frontal stop pitches the nose down and lifts the tail)
+  const roll = -Math.sign(right) * TUMBLE.rollGain * closing * Math.abs(right) / dv;
+  const pitch = Math.sign(forward) * TUMBLE.pitchGain * closing * Math.abs(forward) / dv;
+  const reach = (axis, rate) => climb(axis, 0, rate) / Math.max(1e-6, tumbleHeight(axis, Math.sign(rate) * TUMBLE.least) - tumbleHeight(axis, 0));
+  const rollReach = reach('roll', roll), pitchReach = reach('pitch', pitch);
+  if (Math.max(rollReach, pitchReach) < 1) return null;
+  return rollReach >= pitchReach ? { axis: 'roll', angle: 0, rate: roll } : { axis: 'pitch', angle: 0, rate: pitch };
+}
+
+/** Start a tumble on suspension `s` ({ axis, angle, rate } from hitTumble or a tip). The springs wait at rest under it. */
+export function startTumble(s, { axis, angle = 0, rate }) {
+  if (s.tumble) return s;
+  const rest = restingSuspension(s.supports);
+  const tumble = { axis, angle, rate, t: 0, still: 0, settled: false, flipped: false, reset: false, corner: lowest(axis, angle).i };
+  return posed({ ...rest, impact: Math.max(s.impact ?? 0, 1), tumble }, tumble);
+}
+
+/** The body pose of a tumble: the springs at rest, the box turned, lifted so its lowest edge is on the road. */
+function posed(s, t) {
+  const h = tumbleHeight(t.axis, t.angle);
+  const offset = h - (TUMBLE.below - TUMBLE.pivot) * Math.cos(t.angle) - TUMBLE.pivot;
+  const base = restingSuspension(s.supports);
+  const shown = Math.atan2(Math.sin(t.angle), Math.cos(t.angle)); // (-pi, pi]: driving-pose.mjs mixes it the short way round
+  return { ...s, tumble: t, offset: base.offset + offset, roll: t.axis === 'roll' ? shown : base.roll, pitch: t.axis === 'pitch' ? shown : base.pitch,
+    spring: [base.offset, base.pitch, base.roll], velocity: 0, rollRate: t.axis === 'roll' ? t.rate : 0, pitchRate: t.axis === 'pitch' ? t.rate : 0,
+    normalLoad: [0, 0, 0, 0], groundedWheels: 0, traction: 0.012, atRest: false, tip: null, planeRate: null, terrain: [...settled] };
+}
+
+/** True when the tumble's face is the wheels (a whole number of turns). */
+const onWheels = (angle) => Math.abs(angle - 2 * Math.PI * Math.round(angle / (2 * Math.PI))) < TUMBLE.settleAngle;
+
+/** One tick of a tumble: the box turns and slaps, the car slides and slows. Returns { car, suspension }. */
+function stepTumble(car, previous, contact, dt) {
+  let t = { ...previous.tumble, t: previous.tumble.t + dt };
+  let { angle, rate, corner } = t;
+  const v = Math.hypot(car.speed, car.lateral);
+  const wheelsDown = Math.cos(angle) > Math.SQRT1_2;
+  const mu = wheelsDown ? TUMBLE.tyreMu : previous.tumble.settled ? TUMBLE.bodyMu : TUMBLE.rollMu;
+  if (!t.settled) {
+    const steps = 4, h = dt / steps;
+    for (let i = 0; i < steps; i++) {
+      const c = lowest(t.axis, angle);
+      if (c.i !== corner) { rate *= TUMBLE.slap; corner = c.i; }
+      // Its weight turns it about the lowest edge (none in the air) ...
+      let accel = car.grounded === false ? 0 : 9.81 * (c.x * Math.cos(angle) - c.y * Math.sin(angle)) / inertia(t.axis, c);
+      // ... and a slide across the road trips it (the top goes the way of the slide).
+      if (t.axis === 'roll' && car.grounded !== false && Math.abs(car.lateral) > TUMBLE.tripFrom)
+        accel -= Math.sign(car.lateral) * TUMBLE.trip * mu * 9.81 * c.h / inertia(t.axis, c) * Math.min(1, (Math.abs(car.lateral) - TUMBLE.tripFrom) / 2);
+      rate += accel * h;
+      angle += rate * h;
+    }
+    const face = Math.round(angle / HALF_PI) * HALF_PI;
+    if (Math.abs(rate) < TUMBLE.settleRate && Math.abs(angle - face) < TUMBLE.settleAngle && (t.axis !== 'roll' || Math.abs(car.lateral) < TUMBLE.tripFrom)) {
+      angle = face; rate = 0; t.settled = true;
+    }
+  }
+  t = { ...t, angle, rate, corner, flipped: !onWheels(angle) };
+  // The slide: friction on the body (or the skidding tyres) slows the car; the yaw dies away.
+  const slow = v > 1e-9 ? Math.max(0, v - mu * 9.81 * dt) / v : 0;
+  const next = { ...car, speed: car.speed * slow, lateral: car.lateral * slow, yawRate: (car.yawRate ?? 0) * Math.exp(-2.5 * dt) };
+  const still = t.settled && Math.hypot(next.speed, next.lateral) < TUMBLE.stillSpeed;
+  t.still = still ? t.still + dt : 0;
+  const supports = wheelSupports(next, contact);
+  if (t.settled && !t.flipped && still) return { car: next, suspension: restingSuspension(supports) };
+  t.reset = (t.flipped && t.still >= TUMBLE.resetAfter) || t.t >= TUMBLE.most;
+  return { car: next, suspension: posed({ ...previous, supports, impact: previous.impact * Math.exp(-12 * dt) }, t) };
 }
 
 export function restingSuspension(heights = roadTires) {
@@ -126,6 +276,7 @@ export function restingSuspension(heights = roadTires) {
 // The pose callers see is the spring travel plus the terrain lag. The springs,
 // tire loads, traction and curb pushes step exactly as they do without it.
 export function stepCurb(car, previous, contact, dt, before) {
+  if (previous.tumble) return stepTumble(car, previous, contact, dt);
   const [offset, pitch, roll] = previous.spring ?? [previous.offset, previous.pitch, previous.roll];
   const result = stepSprings(car, { ...previous, offset, pitch, roll }, contact, dt, before);
   const rate = planeRate(car, before, dt),
@@ -141,7 +292,7 @@ export function stepCurb(car, previous, contact, dt, before) {
       roll: s.roll + terrainLag(terrain, 2),
       planeRate: rate,
       terrain,
-    }, dt),
+    }, dt, result.car),
   };
 }
 
@@ -158,7 +309,7 @@ function stepSprings(car, previous, contact, dt, before) {
     return { car, suspension: { ...previous, offset, pitch, roll, wheels,
       velocity: -10 * offset, pitchRate: -10 * pitch, rollRate: -10 * roll,
       wheelVelocity: wheels.map((y, i) => dt > 0 ? (y - previous.wheels[i]) / dt : 0),
-      groundedWheels: 0, normalLoad: [0, 0, 0, 0], traction: 0, atRest: false,
+      groundedWheels: 0, normalLoad: [0, 0, 0, 0], traction: 0, atRest: false, kerb: null,
       impact: previous.impact * decay, supports: wheelSupports(car, contact) } };
   }
   // Project the previous world velocity into the new body frame. A heading
@@ -178,8 +329,10 @@ function stepSprings(car, previous, contact, dt, before) {
   }
   const loaded = Math.abs(acceleration) + Math.abs(cornering) > 0.015;
   const supports = wheelSupports(car, contact);
-  if (!loaded && previous.atRest && supports.every((h, i) => h === previous.supports[i]))
-    return { car, suspension: previous };
+  // The floor and bumpers over a raised surface (kerb-physics.mjs FLOOR): null over a plain road.
+  const under = floorGround(car, contact);
+  if (!loaded && !under && previous.atRest && supports.every((h, i) => h === previous.supports[i]))
+    return { car, suspension: previous.kerb ? { ...previous, kerb: null } : previous };
   const s = {
     ...previous,
     atRest: false,
@@ -191,7 +344,7 @@ function stepSprings(car, previous, contact, dt, before) {
   const steps = Math.max(1, Math.ceil(dt * 240)),
     h = dt / steps;
   const normalImpulse = [0, 0, 0, 0];
-  let peak = 0;
+  let peak = 0, floorImpulse = 0, floorLoad = 0;
   for (let sub = 1; sub <= steps; sub++) {
     let up = -sprungMass * gravity,
       totalTire = 0,
@@ -225,6 +378,21 @@ function stepSprings(car, previous, contact, dt, before) {
       if (tire > 30) grounded++;
       peak = Math.max(peak, (tire / staticTire - 1) / 5);
     }
+    // The body's floor on a kerb or step: it carries the body there and slides (floorSlide below).
+    floorLoad = 0;
+    if (under)
+      for (let k = 0; k < FLOOR.length; k++) {
+        if (under[k] === null) continue;
+        const [right, rear, clear] = FLOOR[k];
+        const f = floorForce(under[k], clear + s.offset + right * s.roll - rear * s.pitch, s.velocity + right * s.rollRate - rear * s.pitchRate);
+        if (!f) continue;
+        up += f;
+        rollMoment += right * f;
+        pitchMoment -= rear * f;
+        floorLoad += f;
+        peak = Math.max(peak, f / (CAR.mass * gravity) / 3);
+      }
+    floorImpulse += floorLoad * h;
     s.velocity += (up * h) / sprungMass;
     s.rollRate += (rollMoment * h) / rollInertia;
     s.pitchRate += (pitchMoment * h) / pitchInertia;
@@ -233,6 +401,8 @@ function stepSprings(car, previous, contact, dt, before) {
     s.pitch += s.pitchRate * h;
     s.groundedWheels = grounded;
     s.traction = Math.max(0.012, Math.min(1, totalTire / (4 * staticTire), grounded / 4));
+    // (high-centred, the tyres still drive: the car moves on)
+    if (floorLoad > 0) s.traction = Math.max(s.traction, KERB.floorTraction);
   }
   s.impact = Math.min(1, Math.max(peak, previous.impact * Math.exp(-12 * dt)));
 
@@ -241,13 +411,17 @@ function stepSprings(car, previous, contact, dt, before) {
   let vx = sin * car.speed + cos * car.lateral,
     vz = -cos * car.speed + sin * car.lateral,
     yaw = car.yawRate;
+  // A tyre climbing a kerb or step takes speed along the face's normal (kerb-physics.mjs edgeLoss):
+  // the energy to lift its corner and the strike of a steep edge.
+  const strike = [0, 0, 0, 0];
+  const travel = Math.hypot(vx, vz) * dt;
   for (let i = 0; i < 4; i++) {
     if (supports[i] <= previous.supports[i] || normalImpulse[i] === 0) continue;
     const [x, z] = wheelPosition(car, i, sin, cos);
-    // Sample across the rolling contact patch halfway through its swept path.
+    // The face's direction across the tyre's reach, halfway through its swept path.
     const mx = x - (vx * dt) / 2,
       mz = z - (vz * dt) / 2,
-      r = 0.21;
+      r = KERB.wheelRadius + 0.02;
     const gx = (contact(mx + r, mz) - contact(mx - r, mz)) / (2 * r);
     const gz = (contact(mx, mz + r) - contact(mx, mz - r)) / (2 * r);
     const slope = Math.hypot(gx, gz);
@@ -256,17 +430,23 @@ function stepSprings(car, previous, contact, dt, before) {
       nz = gz / slope,
       into = vx * nx + vz * nz;
     if (into <= 0) continue;
-    const dv = Math.min(into, (normalImpulse[i] * slope) / CAR.mass);
+    const dv = edgeLoss(into, supports[i] - previous.supports[i], travel, dt);
+    if (!(dv > 0)) continue;
+    strike[i] = dv;
     const dx = -dv * nx,
       dz = -dv * nz;
     vx += dx;
     vz += dz;
     yaw += (-(z - car.z) * dx + (x - car.x) * dz) / CAR.yawK2;
   }
-  const resultCar =
+  let resultCar =
     vx === sin * car.speed + cos * car.lateral && vz === -cos * car.speed + sin * car.lateral
       ? car
       : { ...car, speed: vx * sin - vz * cos, lateral: vx * cos + vz * sin, yawRate: yaw };
+  // The floor slides on the stone with friction; the car keeps moving (sparks and the scrape sound read s.kerb).
+  if (floorImpulse > 0) resultCar = floorSlide(resultCar, floorImpulse);
+  const struck = strike.some((v) => v > 0);
+  s.kerb = struck || floorImpulse > 0 ? { strike, floor: floorImpulse / dt, slide: Math.hypot(resultCar.speed, resultCar.lateral) } : null;
   if (
     !loaded &&
     supports.every((h) => h === supports[0]) &&
@@ -276,7 +456,8 @@ function stepSprings(car, previous, contact, dt, before) {
     Math.abs(s.offset - supports[0]) < 0.00012 &&
     Math.abs(s.roll) + Math.abs(s.pitch) < 0.0002 &&
     Math.abs(s.velocity) + Math.abs(s.rollRate) + Math.abs(s.pitchRate) < 0.001 &&
-    s.impact < 0.003
+    s.impact < 0.003 &&
+    !s.kerb
   ) {
     return { car: resultCar, suspension: restingSuspension(supports) };
   }

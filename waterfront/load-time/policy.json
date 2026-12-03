@@ -1,0 +1,561 @@
+{
+ "start": [
+  "^tiles/",
+  "^(waterfront/assets/cab/|asset:cab-)",
+  "\\.hdr$",
+  "^models/waterfront-fleet/(?!.*\\.lod0\\.glb$)(?!(cargo-van|cargo-van-rack|compact-hatch|longshore-roadster|riptide-spider|sedan|short-pickup|utility-suv)\\.glb$)",
+  "^models/humanoid-",
+  "^models/pigeon\\.glb$",
+  "walking-dog",
+  "^models/street/signal-kit",
+  "^models/crowd/Male_Adult_10\\.glb$"
+ ],
+ "early": [
+  "^models/[^/]+\\.glb$"
+ ],
+ "shuffled": [
+  "tiles/sf/world.colliders.bin"
+ ],
+ "soon": {
+  "^models/waterfront-fleet/": 250
+ },
+ "seen": {
+  "models/palace-of-fine-arts.glb": [
+   [-4819,-824]
+  ],
+  "models/ferry-building.glb": [
+   [3,10]
+  ],
+  "models/r-evolution.glb": [
+   [-71,84]
+  ],
+  "models/sutro-tower-v2.glb": [
+   [-5210,4469]
+  ],
+  "models/golden-gate-span.glb": [
+   [-7415,-2049]
+  ],
+  "models/bay-bridge-west.glb": [
+   [1876,-860]
+  ],
+  "models/600-montgomery.glb": [
+   [-799,36]
+  ],
+  "models/415-mission.glb": [
+   [-283,634]
+  ],
+  "models/coit-tower.glb": [
+   [-1070,-769]
+  ],
+  "models/city-hall.glb": [
+   [-2248,1801]
+  ],
+  "models/city-hall_far.glb": [
+   [-2248,1801]
+  ],
+  "models/grace-cathedral.glb": [
+   [-1746,396]
+  ],
+  "models/dragon-gate.glb": [
+   [-1046,537]
+  ],
+  "models/sutro-baths.glb": [
+   [-10574,1716]
+  ],
+  "models/mission-dolores.glb": [
+   [-2927,3456]
+  ],
+  "models/conservatory-of-flowers.glb": [
+   [-5862,2538]
+  ],
+  "models/de-young.glb": [
+   [-6606,2665]
+  ],
+  "models/de-young_far.glb": [
+   [-6606,2665]
+  ],
+  "models/academy-of-sciences.glb": [
+   [-6377,2850]
+  ],
+  "models/spreckels-temple-of-music.glb": [
+   [-6598,2847]
+  ],
+  "models/pier39-garage.glb": [
+   [-1581,-1400]
+  ],
+  "models/pier39-garage_far.glb": [
+   [-1581,-1400]
+  ],
+  "models/oracle-park.glb": [
+   [334,1901]
+  ],
+  "models/oracle-park_far.glb": [
+   [334,1901]
+  ]
+ },
+ "places": {
+  "landmark-studies/building-fronts/klockars-blacksmith.webp": {
+   "r": 400,
+   "p": [
+    [0,900]
+   ]
+  },
+  "landmark-studies/oracle-entrance/surfaces/second-street-marquee.png": {
+   "r": 400,
+   "p": [
+    [400,1750]
+   ]
+  },
+  "models/coit-telegraph-hill.glb": {
+   "r": 1175,
+   "p": [
+    [-1050,-750],
+    [-1050,-800]
+   ]
+  },
+  "models/dragon-gate.glb": {
+   "r": 400,
+   "p": [
+    [-1050,550]
+   ]
+  },
+  "models/mission-dolores.glb": {
+   "r": 1500,
+   "p": [
+    [-2950,3450],
+    [-2900,3450]
+   ]
+  },
+  "models/r-evolution.glb": {
+   "r": 400,
+   "p": [
+    [-50,100]
+   ]
+  },
+  "models/spreckels-temple-of-music.glb": {
+   "r": 1300,
+   "p": [
+    [-6600,2850]
+   ]
+  },
+  "waterfront/assets/cab/cab-contact-shadow.png": {
+   "r": 400,
+   "p": [
+    [100,150]
+   ]
+  },
+  "waterfront/assets/cab/cab-cross-open.glb": {
+   "r": 400,
+   "p": [
+    [100,150]
+   ]
+  },
+  "waterfront/city-facades/audiffred/elevations.webp": {
+   "r": 1025,
+   "p": [
+    [100,250]
+   ]
+  },
+  "waterfront/district-landmarks/surfaces/dragon-gate-plaque.jpg": {
+   "r": 400,
+   "p": [
+    [-1050,550]
+   ]
+  },
+  "waterfront/district-landmarks/surfaces/osaka-basin-stone.jpg": {
+   "r": 400,
+   "p": [
+    [-3200,1050]
+   ]
+  },
+  "waterfront/district-landmarks/surfaces/sing-chong-california.jpg": {
+   "r": 525,
+   "p": [
+    [-1100,350]
+   ]
+  },
+  "waterfront/district-landmarks/surfaces/sing-chong-grant.jpg": {
+   "r": 450,
+   "p": [
+    [-1100,300]
+   ]
+  },
+  "waterfront/district-landmarks/surfaces/sing-fat-grant.jpg": {
+   "r": 575,
+   "p": [
+    [-1100,350]
+   ]
+  },
+  "waterfront/fishermans-wharf/painted-timber.webp": {
+   "r": 925,
+   "p": [
+    [-1700,-1500]
+   ]
+  },
+  "waterfront/hyde-pier/clubs-decals.webp": {
+   "r": 1300,
+   "p": [
+    [-2450,-1350]
+   ]
+  },
+  "waterfront/hyde-pier/clubs-shingles.webp": {
+   "r": 1500,
+   "p": [
+    [-2400,-1350]
+   ]
+  },
+  "waterfront/hyde-pier/clubs-siding.webp": {
+   "r": 1500,
+   "p": [
+    [-2400,-1350]
+   ]
+  },
+  "waterfront/hyde-pier/cobblestones-normal.webp": {
+   "r": 1400,
+   "p": [
+    [-2400,-1250]
+   ]
+  },
+  "waterfront/hyde-pier/cobblestones.webp": {
+   "r": 1400,
+   "p": [
+    [-2400,-1250]
+   ]
+  },
+  "waterfront/hyde-pier/contact.webp": {
+   "r": 1350,
+   "p": [
+    [-2400,-1300]
+   ]
+  },
+  "waterfront/hyde-pier/flower-border.webp": {
+   "r": 1500,
+   "p": [
+    [-2400,-1300]
+   ]
+  },
+  "waterfront/hyde-pier/magnolia.webp": {
+   "r": 1375,
+   "p": [
+    [-2400,-1300]
+   ]
+  },
+  "waterfront/hyde-pier/visitor-frontage.webp": {
+   "r": 1500,
+   "p": [
+    [-2350,-1300]
+   ]
+  },
+  "waterfront/landmark-studies/surfaces/castro-blade.jpg": {
+   "r": 400,
+   "p": [
+    [-3650,3700]
+   ]
+  },
+  "waterfront/landmark-studies/surfaces/castro-marquee.jpg": {
+   "r": 400,
+   "p": [
+    [-3650,3700]
+   ]
+  },
+  "waterfront/landmark-studies/surfaces/castro-portal.jpg": {
+   "r": 400,
+   "p": [
+    [-3650,3700]
+   ]
+  },
+  "waterfront/marina-houses/hero/601-marina.glb": {
+   "r": 550,
+   "p": [
+    [-4450,-1100]
+   ]
+  },
+  "waterfront/marina-houses/hero/601-marina_lod1.glb": {
+   "r": 550,
+   "p": [
+    [-4450,-1100]
+   ]
+  },
+  "waterfront/marina-houses/hero/611-marina.glb": {
+   "r": 475,
+   "p": [
+    [-4450,-1100]
+   ]
+  },
+  "waterfront/marina-houses/hero/611-marina_lod1.glb": {
+   "r": 475,
+   "p": [
+    [-4450,-1100]
+   ]
+  },
+  "waterfront/marina-houses/hero/619-marina.glb": {
+   "r": 500,
+   "p": [
+    [-4450,-1100]
+   ]
+  },
+  "waterfront/marina-houses/hero/619-marina_lod1.glb": {
+   "r": 500,
+   "p": [
+    [-4450,-1100]
+   ]
+  },
+  "waterfront/marina-houses/textures/canvas-plain_albedo.webp": {
+   "r": 525,
+   "p": [
+    [-700,-900],
+    [-350,-450],
+    [-350,-500]
+   ]
+  },
+  "waterfront/marina-houses/textures/canvas-plain_normal.webp": {
+   "r": 525,
+   "p": [
+    [-700,-900],
+    [-350,-450],
+    [-350,-500]
+   ]
+  },
+  "waterfront/marina-houses/textures/cast-stone_albedo.webp": {
+   "r": 1125,
+   "p": [
+    [100,150],
+    [50,200],
+    [150,250],
+    [-350,-350],
+    [-450,-600],
+    [-450,-550],
+    [-400,-500],
+    [-350,-500]
+   ]
+  },
+  "waterfront/marina-houses/textures/cast-stone_normal.webp": {
+   "r": 1125,
+   "p": [
+    [100,150],
+    [50,200],
+    [150,250],
+    [-350,-350],
+    [-450,-600],
+    [-450,-550],
+    [-400,-500],
+    [-350,-500]
+   ]
+  },
+  "waterfront/marina-houses/textures/garage-sectional-raised_albedo.webp": {
+   "r": 1500,
+   "p": [
+    [-3600,-1100],
+    [-3700,-1200],
+    [-3800,-1200],
+    [-3950,-1200],
+    [-4000,-1150],
+    [-4150,-1150],
+    [-4300,-1100],
+    [-4400,-1100],
+    [-4500,-1100],
+    [-4600,-1050],
+    [-4750,-1050]
+   ]
+  },
+  "waterfront/marina-houses/textures/garage-sectional-raised_normal.webp": {
+   "r": 1500,
+   "p": [
+    [-3600,-1100],
+    [-3700,-1200],
+    [-3800,-1200],
+    [-3950,-1200],
+    [-4000,-1150],
+    [-4150,-1150],
+    [-4300,-1100],
+    [-4400,-1100],
+    [-4500,-1100],
+    [-4600,-1050],
+    [-4750,-1050]
+   ]
+  },
+  "waterfront/marina-houses/textures/garage-sectional-raised_orm.webp": {
+   "r": 1500,
+   "p": [
+    [-3600,-1100],
+    [-3700,-1200],
+    [-3800,-1200],
+    [-3950,-1200],
+    [-4000,-1150],
+    [-4150,-1150],
+    [-4300,-1100],
+    [-4400,-1100],
+    [-4500,-1100],
+    [-4600,-1050],
+    [-4750,-1050]
+   ]
+  },
+  "waterfront/marina-houses/textures/garage-wood_albedo.webp": {
+   "r": 400,
+   "p": [
+    [-500,-700]
+   ]
+  },
+  "waterfront/marina-houses/textures/garage-wood_normal.webp": {
+   "r": 400,
+   "p": [
+    [-500,-700]
+   ]
+  },
+  "waterfront/marina-houses/textures/roof-asphalt-shingle_albedo-tint.webp": {
+   "r": 625,
+   "p": [
+    [-700,-900]
+   ]
+  },
+  "waterfront/marina-houses/textures/roof-asphalt-shingle_normal.webp": {
+   "r": 625,
+   "p": [
+    [-700,-900]
+   ]
+  },
+  "waterfront/marina-houses/textures/siding-cedar_albedo-tint.webp": {
+   "r": 775,
+   "p": [
+    [-700,-900]
+   ]
+  },
+  "waterfront/marina-houses/textures/siding-cedar_normal.webp": {
+   "r": 775,
+   "p": [
+    [-700,-900]
+   ]
+  },
+  "waterfront/marina-houses/textures/steel-painted_albedo.webp": {
+   "r": 950,
+   "p": [
+    [-1000,-1150],
+    [-450,-650],
+    [-500,-700]
+   ]
+  },
+  "waterfront/marina-houses/textures/steel-painted_normal.webp": {
+   "r": 950,
+   "p": [
+    [-1000,-1150],
+    [-450,-650],
+    [-500,-700]
+   ]
+  },
+  "waterfront/marina-houses/textures/steel-painted_orm.webp": {
+   "r": 550,
+   "p": [
+    [-1000,-1150]
+   ]
+  },
+  "waterfront/north-beach/city-lights.jpg": {
+   "r": 450,
+   "p": [
+    [-1150,-250]
+   ]
+  },
+  "waterfront/north-beach/vesuvio-cornice.jpg": {
+   "r": 400,
+   "p": [
+    [-1100,-200]
+   ]
+  },
+  "waterfront/north-beach/vesuvio.jpg": {
+   "r": 400,
+   "p": [
+    [-1100,-200]
+   ]
+  },
+  "waterfront/pier39/entrance-pennant.webp": {
+   "r": 400,
+   "p": [
+    [-1450,-1450]
+   ]
+  },
+  "waterfront/pier39/plaza-pavers-normal.webp": {
+   "r": 1500,
+   "p": [
+    [-1450,-1450]
+   ]
+  },
+  "waterfront/pier39/plaza-pavers.webp": {
+   "r": 1500,
+   "p": [
+    [-1450,-1450]
+   ]
+  },
+  "waterfront/pier39/shop-fascia.webp": {
+   "r": 400,
+   "p": [
+    [-1450,-1450]
+   ]
+  },
+  "waterfront/pier41/terminal-glazing.webp": {
+   "r": 400,
+   "p": [
+    [-1600,-1500]
+   ]
+  },
+  "waterfront/pier41/terminal-shingle.webp": {
+   "r": 1175,
+   "p": [
+    [-1600,-1500]
+   ]
+  },
+  "waterfront/pier41/terminal-wall-bands.webp": {
+   "r": 1400,
+   "p": [
+    [-1600,-1500]
+   ]
+  },
+  "waterfront/pier45/bakery-letters.png": {
+   "r": 400,
+   "p": [
+    [-1850,-1450]
+   ]
+  },
+  "waterfront/pier45/bakery-rear.webp": {
+   "r": 400,
+   "p": [
+    [-1850,-1450]
+   ]
+  },
+  "waterfront/pier45/crab-sign.webp": {
+   "r": 400,
+   "p": [
+    [-1950,-1400]
+   ]
+  },
+  "waterfront/pier45/franciscan-signs.webp": {
+   "r": 1500,
+   "p": [
+    [-1850,-1500]
+   ]
+  },
+  "waterfront/pier45/franciscan-windows.webp": {
+   "r": 1300,
+   "p": [
+    [-1850,-1500]
+   ]
+  },
+  "waterfront/pier45/plaza-wayfinding.webp": {
+   "r": 400,
+   "p": [
+    [-1950,-1400]
+   ]
+  },
+  "waterfront/pier45/skystar-undertray.webp": {
+   "r": 400,
+   "p": [
+    [-1750,-1450],
+    [-1700,-1450]
+   ]
+  },
+  "waterfront/pier45/wheel-spokes.png": {
+   "r": 1025,
+   "p": [
+    [-1750,-1450]
+   ]
+  }
+ }
+}

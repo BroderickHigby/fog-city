@@ -106,6 +106,7 @@ import { landmarkRenderReplacements } from '../src/render/landmark-replacements.
 import { filterLandmarkHulls } from '../src/render/landmark-mask.ts';
 import { createPalaceGrounds, createExhibitionHall, exhibitionBuildings, palaceBasinGrade, lagoonMesh } from './palace/grounds.js';
 import { addPalaceFigures } from './palace/figures.js';
+import { weatherPalace } from './palace/weathering.js';
 import { ModelRegistry } from '../src/render/model-registry.ts';
 import { createTileLoader } from '../src/render/gltf-loader.ts';
 import { loadPalmModels } from '../src/render/palm-models.ts';
@@ -127,6 +128,8 @@ import { replaceFortPointCollider } from './fort-point/index.mjs';
 import { addJapantown } from './district-landmarks/japantown.js';
 import { addBazaars, addDragonGateTablet } from './district-landmarks/chinatown.js';
 import { attachFortPoint } from './fort-point/render.js';
+import { finishGoldenGateSet } from './golden-gate-set/index.js';
+import { airStreamLead } from './gg-air/stream-lead.js';
 import { correctMarineDriveCollider } from './marine-drive/index.mjs';
 import { correctMarineDriveGltf, correctMarineDriveLandmark } from './marine-drive/render.js';
 import { courseGradeAt } from './city-surfaces/course-grade.mjs';
@@ -137,8 +140,12 @@ import { correctBayBridge } from './bay-bridge/bridge.js';
 import { stabilizeTower } from './city/tower-detail.js';
 import { RINCON_RESTAURANTS, addRinconRestaurants } from './bay-bridge/rincon-restaurants.js';
 import { splitLandmarks } from './city/landmarks.js';
+import { createCityAir } from './city-air/index.js';
+import { createStreetLife } from './street-life/index.js';
+import { createFarCity } from './far-city/index.js';
 
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
+import { deferStartAssets } from './load-time/index.js';
 export { CITY_ASSET_ROOT };
 const WORLD = 'sf';
 const TILE_DIR = `tiles/${WORLD}/`;
@@ -155,6 +162,7 @@ export { farBudgetFor };
 const STARTUP_TIMEOUT_MS = 20000;
 /** Per-frame tile build budget once driving. */
 const BUILD_BUDGET_MS = 3;
+const SETTLE_BUILD_BUDGET_MS = 40;
 /** Streaming looks ahead of the car by up to this far (a position's leadMax raises it, as flight does). */
 const LEAD_MAX_M = 70;
 const COLLIDER_KEEP_M = TILE_RADIUS_M + 900;
@@ -240,6 +248,10 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     transform: replaceRecords,
   });
   const shared = materials.shared;
+  // Roofs, wall palette, far windows, dark streets and trees as seen from the air (city-air/).
+  const air = createCityAir(shared);
+  // Bays, cornices, garages, stairs, shopfronts, parked cars and street trees (street-life/).
+  const life = createStreetLife(root, { roads: options.roads, ground: (x, z) => terrain.height(x, z), groundReady: (x, z) => terrain.map.has(terrain.idAt(x, z)), streetJson: options.streetJson, occupied: options.parkedTaken });
   // Ground that is not road, sidewalk, plaza or building grows grass and scrub (city/ground-cover.js).
   const cover = createGroundCover({ roads: options.roads, cells: options.buildingCells });
   const foliage = options.streetJson ? new FoliageLayer('near', wharfPlanePrototype, planeSprayTexture(), {prototype:magnoliaPrototype, map:magnoliaSprayTexture()}) : null;
@@ -328,6 +340,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
 
   let far = null;
   const farBudget = farBudgetFor(options.rendererName);
+  // Past the streamed tiles: windows, tower finishes, roofs, streets, trees and shade on the far hulls (far-city/).
+  const farCity = createFarCity({ software: Boolean(farBudget) });
   const facades = createPhotoFacades(root);
   const agriculture = createAgricultureTile(createAgricultureFront);
   agriculture.setNight(look.night);
@@ -384,6 +398,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       for (const front of bulkhead) front.prepare(id, geometry, matrix, group);
       angler.prepare(id, geometry, matrix, group);
       office.prepare(id, geometry, matrix, group, detailSources);
+      air.prepare(id, geometry, matrix, group, detailSources);
+      life.prepare(id, geometry, matrix, group, detailSources);
     },
     onUnload(group) {
       agriculture.unload(group);
@@ -392,6 +408,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       for (const front of bulkhead) front.unload(group);
       angler.unload(group);
       office.unload(group);
+      air.unload(group);
+      life.unload(group);
     },
     onTileVisible: (id, visible) => {
       if (visible) visibleTiles.add(id); else visibleTiles.delete(id);
@@ -403,6 +421,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     streetSpans,
   });
 
+  air.attach(streamer, { foliage, ground: terrain.height, roads: options.roads, streetJson: options.streetJson });
+  life.attach(streamer, { foliage });
   streamer.hideFacadeDetails([cowellWarehouseId]);
 
   // Landmarks: one shared model cache; the spawn's first, the rest after the spawn tiles.
@@ -448,11 +468,12 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     const layer = new LandmarkLayer(doc, registry, terrain.height, hide, (model) => {
       fallbacks.retire(model.name.slice('landmark:'.length));
       if(model.name==='landmark:palace-of-fine-arts') {
-        palaceModel=model;
+        palaceModel=model;weatherPalace(model);
         options.lagoonReflection?.setReflectors([model,palaceGrounds,galleryHall]);
       }
       stabilizeTower(model);
       correctMarineDriveLandmark(model);
+      finishGoldenGateSet(model);
       if (model.name==='landmark:dragon-gate') addDragonGateTablet(model);
       if (model.name === 'landmark:bay-bridge-west') bayBridge = correctBayBridge(model);
       setShadows(model);
@@ -496,7 +517,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       load: (url) => loader.loadAsync(url),
       ground: terrain.height,
       budget: farBudget,
-      tint: (geo, m, onLattice) => { tintParks(geo, m, parks, onLattice); markParkTerrain(geo, m, onLattice); cover.tintFar(geo, m, onLattice); },
+      tint: (geo, m, onLattice) => { tintParks(geo, m, parks, onLattice); markParkTerrain(geo, m, onLattice); cover.tintFar(geo, m, onLattice); farCity.tint(geo, m); },
       filterGeometry: (geo, m) => {
         const west = shortenPowerhouseHull(geo,m);
         const hulls = filterLandmarkHulls(west??geo, m, landmarkSources)??west;
@@ -509,6 +530,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     });
     projectParkOverview(far.material);
     installFarCover(far.material);
+    air.installFar(far.material);
+    farCity.install(far.material);
     openWharfWater(far.material);
     for (const id of visibleTiles) far.setTileVisible(id, true);
     root.add(far.group);
@@ -525,7 +548,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   void spawnKeys.then((k) => { keys = k; });
   const landmarksSettled = () => keys !== null && keys.every((k) => registry.status(k) !== 'loading');
   // The asphalt and concrete scans recompile the surface shaders: install them before the first frame.
-  const startupDone = () => streamer.settled() && landmarksSettled() && surfaces.state !== 'loading' && facadeKit.state !== 'loading' && palmsSettled;
+  const startupDone = () => streamer.settled() && (deferStartAssets('landmarks') || landmarksSettled()) && (deferStartAssets('surfaces') || surfaces.state !== 'loading') && (deferStartAssets('facades') || facadeKit.state !== 'loading') && (deferStartAssets('palms') || palmsSettled);
   while (performance.now() - startedAt < STARTUP_TIMEOUT_MS) {
     streamer.update(spawn.x, spawn.z, 12);
     if (startupDone()) break;
@@ -534,7 +557,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   const startupMs = Math.round(performance.now() - startedAt);
   if (!startupDone()) console.warn(`[city] startup timed out after ${startupMs} ms; streaming continues`);
   // The window atlas recompiles the building shader: have it in before the first frame (bounded wait).
-  if (windowAtlas.state === 'loading') await Promise.race([windowAtlas.ready, sleep(3000)]);
+  if (windowAtlas.state === 'loading' && !deferStartAssets('windows')) await Promise.race([windowAtlas.ready, sleep(3000)]);
   let disposed = false, startupFrames = 0;
   // The startup radius already contains the playable block. Issue the wider tile and
   // landmark work after its first frame so distant collider parses do not delay input.
@@ -549,6 +572,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   let clockAt = 0, trimAt = 0, time = 0;
   return {
     frontageFootObstacles: angler.footObstacles,
+    streetLife: life,
     /** Once per frame with the car's position ({x, z}, optional y, speed, heading, leadMax) and dt in seconds. */
     update(position, dt, camera, tick=0) {
       if (disposed || !position) return;
@@ -567,8 +591,11 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       focus.lastX = x; focus.lastZ = z;
       const leadMax = Number.isFinite(position.leadMax) && position.leadMax > 0 ? position.leadMax : LEAD_MAX_M;
       const lead = Math.min(leadMax, Math.abs(speed) * 2.2) * back;
-      focus.x = x + focus.dirX * lead; focus.z = z + focus.dirZ * lead;
-      streamer.update(focus.x, focus.z, BUILD_BUDGET_MS);
+      const air0 = airStreamLead(camera); // gg-air: high cameras stream what they look at
+      focus.x = x + focus.dirX * lead + air0.x; focus.z = z + focus.dirZ * lead + air0.z;
+      streamer.update(focus.x, focus.z, globalThis.__fcAirPhase?.settling ? SETTLE_BUILD_BUDGET_MS * (globalThis.__fcAirPhase.scale ?? 1) : BUILD_BUDGET_MS); // (air-perf 4: wide while the game waits for the city)
+      air.update(camera);
+      life.update(camera);
       mira.update(x,z);
       far?.update(x, z);
       far?.endFrame();
@@ -614,10 +641,18 @@ export async function createCity(scene, initialPosition, groundHeight, options =
         batteryRestaurant.userData.setNight(next.night);
       }
     },
+    /** Hide the DataSF buildings a part built after the start replaces (air-perf/start-queue.js); `records`
+     *  are their colliders, kept with the landmarks' for the far masks built from now on. */
+    hideBuildings(ids, records = []) {
+      landmarkSources.push(...records);
+      hide(ids);
+    },
     /** The drawn city surface's height at (x, z), route conform included; 0 where no tile is cached. */
     heightAt(x, z) {
       return terrain.height(x, z);
     },
+    /** True once the tiles and far cells round the viewer are in (air-perf/ready.js asks every frame). */
+    settled() { return streamer.settled() && (far?.settled() ?? false); },
     /** Loading and budget counters, for overlays and tests. */
     info() {
       return {
@@ -637,6 +672,9 @@ export async function createCity(scene, initialPosition, groundHeight, options =
         surfaceTextures: surfaces.loaded,
         facadeKit: facadeKit.loaded,
         look: { ...look },
+        air: air.info(),
+        streetLife: life.info(),
+        farCity: farCity.info(),
       };
     },
     /** Remove the city from the scene and free its GPU and cache memory. */
@@ -654,8 +692,11 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       batteryRestaurant.userData.dispose();
       disposeObject(neighborhoodLandmarks);
       streamer.dispose();
+      air.dispose();
+      life.dispose();
       facades.dispose();
       far?.dispose();
+      farCity.dispose();
       for (const { layer, fallbacks } of landmarkSets) { fallbacks.dispose(); disposeObject(layer.group); }
       options.lagoonReflection?.setReflectors([]);
       if(palaceGrounds){palaceGrounds.userData.grove.dispose();disposeObject(palaceGrounds);}

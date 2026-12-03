@@ -265,6 +265,7 @@ export function createWetPavement(options = {}) {
     return -normal.dot(anchor);
   }
 
+  const hiddenList = [], visibleList = [];
   function renderMirror(view, w) {
     const width = renderer.domElement.width, height = renderer.domElement.height;
     const scale = steps[stats.step].scale;
@@ -273,8 +274,12 @@ export function createWetPavement(options = {}) {
     if (!aimMirror(mirror, view, normal, w, uniforms.fcWpMatrix.value, opt.clipLift)) return false;
     const shadow = renderer.shadowMap, auto = shadow.autoUpdate, needs = shadow.needsUpdate;
     const previous = renderer.getRenderTarget();
-    const hidden = [...excluded, ...farAway(mirror.position)];
-    const visible = hidden.map((o) => o.visible);
+    // (reused lists: a few thousand far meshes were copied into new arrays every frame; air-perf 2026-12-01)
+    const hidden = hiddenList; hidden.length = 0;
+    for (const o of excluded) hidden.push(o);
+    for (const o of farAway(mirror.position)) hidden.push(o);
+    const visible = visibleList; visible.length = hidden.length;
+    for (let i = 0; i < hidden.length; i++) visible[i] = hidden[i].visible;
     const shown = roadMaterials.map((m) => m.visible);
     const t0 = performance.now();
     let query = null;

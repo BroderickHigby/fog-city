@@ -1,0 +1,105 @@
+/* The postcard album and photo mode (waterfront/album). */
+:root { --album-paper: #f3ead6; --album-ink: #22302f; --album-card: #fbf6ea; --album-gold: #f7c774; }
+
+/* ---------- photo mode: everything but the picture and the photo bar is hidden */
+body.album-photo > *:not(#world):not(#album-photo):not(#album) { visibility: hidden !important; }
+#album-photo { position: fixed; inset: 0; z-index: 40; pointer-events: none; color: #fbf3e2; font: 500 14px/1.35 'Avenir Next', 'Trebuchet MS', sans-serif; }
+#album-photo .grid { position: absolute; inset: 0; opacity: .55;
+  background:
+    linear-gradient(90deg, transparent calc(33.333% - .5px), #ffffff8c calc(33.333% - .5px), #ffffff8c calc(33.333% + .5px), transparent calc(33.333% + .5px), transparent calc(66.666% - .5px), #ffffff8c calc(66.666% - .5px), #ffffff8c calc(66.666% + .5px), transparent calc(66.666% + .5px)),
+    linear-gradient(0deg, transparent calc(33.333% - .5px), #ffffff8c calc(33.333% - .5px), #ffffff8c calc(33.333% + .5px), transparent calc(33.333% + .5px), transparent calc(66.666% - .5px), #ffffff8c calc(66.666% - .5px), #ffffff8c calc(66.666% + .5px), transparent calc(66.666% + .5px)); }
+#album-photo .frame { position: absolute; inset: 7% 6%; }
+#album-photo .frame i { position: absolute; width: 34px; height: 34px; border: 3px solid #ffffffd9; transition: border-color .2s; }
+#album-photo .frame i:nth-child(1) { left: 0; top: 0; border-right: 0; border-bottom: 0; }
+#album-photo .frame i:nth-child(2) { right: 0; top: 0; border-left: 0; border-bottom: 0; }
+#album-photo .frame i:nth-child(3) { left: 0; bottom: 0; border-right: 0; border-top: 0; }
+#album-photo .frame i:nth-child(4) { right: 0; bottom: 0; border-left: 0; border-top: 0; }
+#album-photo.match .frame i { border-color: var(--album-gold); }
+#album-photo .cross { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; opacity: .7;
+  background: linear-gradient(#fff, #fff) center/2px 100% no-repeat, linear-gradient(#fff, #fff) center/100% 2px no-repeat; }
+#album-photo .guide { position: absolute; left: 50%; top: 9%; transform: translateX(-50%); padding: 7px 14px; border-radius: 999px;
+  background: #0e181bcc; border: 1px solid #ffffff40; white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis; }
+#album-photo.match .guide { border-color: var(--album-gold); color: var(--album-gold); }
+#album-photo .pointer { position: absolute; width: 0; height: 0; border: 13px solid transparent; border-left: 22px solid var(--album-gold);
+  margin: -13px 0 0 -11px; filter: drop-shadow(0 1px 3px #000a); }
+#album-photo .bar { position: absolute; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; gap: 8px;
+  align-items: center; padding: 8px; border-radius: 16px; background: #0e181bd9; border: 1px solid #ffffff2e; pointer-events: auto; }
+#album-photo .bar button { min-height: 44px; padding: 6px 14px; border-radius: 10px; border: 1px solid #ffffff38; background: #ffffff12; color: inherit; font-weight: 600; }
+#album-photo .bar .shutter { width: 64px; height: 64px; border-radius: 50%; padding: 0; background: #fbf3e2; border: 5px solid #0e181b; box-shadow: 0 0 0 3px #fbf3e2; color: #0e181b; font-size: 11px; }
+#album-photo .bar .shutter:active { transform: scale(.94); }
+#album-photo .photo-keys { position: absolute; left: 18px; bottom: 22px; font-size: 12px; line-height: 1.6; opacity: .8; text-shadow: 0 1px 4px #000; }
+#album-photo .photo-keys kbd { font: 600 11px 'SF Mono', Menlo, monospace; padding: 1px 5px; border-radius: 4px; background: #ffffff24; }
+#album-photo .pad { position: absolute; right: 16px; bottom: 110px; display: none; grid-template-columns: repeat(3, 48px); gap: 6px; pointer-events: auto; }
+#album-photo .pad button { height: 48px; border-radius: 10px; border: 1px solid #ffffff38; background: #0e181bb3; color: inherit; font-weight: 700; }
+@media (pointer: coarse) { #album-photo .pad { display: grid; } #album-photo .photo-keys { display: none; } }
+#album-photo .flash { position: absolute; inset: 0; background: #fff; opacity: 0; transition: opacity .45s ease-out; }
+#album-photo .flash.on { opacity: .85; transition: none; }
+#album-photo .result { position: absolute; right: 18px; top: 18px; width: min(330px, calc(100vw - 36px)); pointer-events: auto; padding: 10px 10px 12px;
+  background: var(--album-card); color: var(--album-ink); border-radius: 6px; box-shadow: 0 12px 40px #000a; transform: rotate(1.2deg); }
+#album-photo .result img { display: block; width: 100%; border: 1px solid #0002; }
+#album-photo .result b { display: block; margin: 8px 2px 0; font: 600 18px/1.2 Baskerville, Georgia, serif; }
+#album-photo .result p { margin: 3px 2px 8px; font-size: 13px; color: #4b5856; }
+#album-photo .result .reward { color: #1d7a4c; font-weight: 700; }
+#album-photo .result .row { display: flex; gap: 6px; flex-wrap: wrap; }
+#album-photo .result button { flex: 1; min-height: 40px; border-radius: 8px; border: 1px solid #22302f40; background: #fff; color: var(--album-ink); font-weight: 600; }
+#album-photo .result button.go { background: var(--album-ink); color: var(--album-paper); }
+
+/* ---------- the album */
+#album { position: fixed; inset: 0; z-index: 41; display: grid; place-items: center; background: #091214c7; backdrop-filter: blur(3px); color: var(--album-ink);
+  font: 500 14px/1.35 'Avenir Next', 'Trebuchet MS', sans-serif; }
+#album .book { width: min(1060px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; overscroll-behavior: contain;
+  background: var(--album-paper); border-radius: 10px; box-shadow: 0 20px 70px #000c; padding: 18px 22px 20px;
+  background-image: radial-gradient(#d9ccae55 1px, transparent 1px); background-size: 7px 7px; }
+#album header.top { position: static; display: flex; gap: 16px; align-items: flex-end; flex-wrap: wrap; text-shadow: none; }
+#album header.top small { color: #8a5a20; font: 600 11px/1.3 'SF Mono', Menlo, monospace; letter-spacing: .16em; text-transform: uppercase; }
+#album header.top h2 { margin: 2px 0 0; font: 600 30px/1.1 Baskerville, Georgia, serif; letter-spacing: -.02em; }
+#album .count { margin-left: auto; text-align: right; }
+#album .count strong { font: 700 22px/1 Baskerville, Georgia, serif; }
+#album .count .meter { width: 180px; height: 8px; border-radius: 4px; background: #22302f22; margin-top: 6px; overflow: hidden; }
+#album .count .meter i { display: block; height: 100%; background: linear-gradient(90deg, #c9772b, #e9b04d); }
+#album .close { min-width: 44px; min-height: 44px; border-radius: 50%; border: 1px solid #22302f40; background: #fff8; font-size: 20px; color: var(--album-ink); }
+#album .tabs { display: flex; gap: 6px; margin: 14px 0 12px; overflow-x: auto; padding-bottom: 3px; }
+#album .tabs button { flex: none; min-height: 38px; padding: 6px 12px; border-radius: 999px; border: 1px solid #22302f33; background: #fffa; color: var(--album-ink); font-weight: 600; }
+#album .tabs button[aria-selected="true"] { background: var(--album-ink); color: var(--album-paper); }
+#album .tabs button .n { opacity: .65; font-weight: 500; margin-left: 6px; }
+#album .tabs button.done::after { content: ' ★'; color: #d99b2b; }
+#album .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px 16px; }
+@media (max-width: 760px) { #album .cards { grid-template-columns: repeat(2, 1fr); } #album .book { padding: 14px; } #album header.top h2 { font-size: 24px; } }
+@media (max-width: 430px) { #album .cards { grid-template-columns: 1fr; } }
+#album .card { position: relative; margin: 0; padding: 8px 8px 10px; background: var(--album-card); border-radius: 3px; box-shadow: 0 2px 10px #0003; transform: rotate(var(--tilt, 0deg)); }
+#album .card .pic { position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: #e4dccb; border: 1px solid #0001; }
+#album .card .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+#album .card.empty .pic img { opacity: .55; filter: grayscale(1) contrast(1.1); mix-blend-mode: multiply; }
+#album .card.empty .pic::after { content: '?'; position: absolute; right: 8px; top: 4px; font: 700 26px Baskerville, Georgia, serif; color: #22302f55; }
+#album .card figcaption b { display: block; margin-top: 7px; font: 600 16px/1.2 Baskerville, Georgia, serif; }
+#album .card figcaption span { display: block; font-size: 12px; color: #5b6664; margin-top: 2px; }
+#album .card.empty figcaption b { color: #6f7774; }
+#album .card .hint { font-size: 12px; color: #6b5a3a; margin-top: 4px; }
+#album .card .act { margin-top: 7px; min-height: 34px; padding: 4px 10px; border-radius: 7px; border: 1px solid #22302f40; background: #fff; color: var(--album-ink); font-weight: 600; font-size: 12px; }
+#album .card .act[aria-pressed="true"] { background: #22302f; color: var(--album-paper); }
+#album .card .stamp { position: absolute; right: 10px; top: 10px; padding: 2px 7px; border: 2px solid #b3322acc; color: #b3322a; border-radius: 4px;
+  font: 700 10px 'SF Mono', Menlo, monospace; letter-spacing: .1em; transform: rotate(-8deg); background: #fbf6eacc; }
+#album .card button.open { all: unset; cursor: zoom-in; display: block; }
+#album .foot { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 16px; font-size: 13px; color: #4b5856; }
+#album .foot .done { color: #1d7a4c; font-weight: 700; }
+#album .foot button { min-height: 40px; padding: 6px 14px; border-radius: 8px; border: 1px solid #22302f40; background: #fff; color: var(--album-ink); font-weight: 600; }
+#album .foot button.go { background: var(--album-ink); color: var(--album-paper); margin-left: auto; }
+#album .foot .reset { all: unset; cursor: pointer; text-decoration: underline; font-size: 12px; color: #7a817f; }
+#album .empty-roll { grid-column: 1 / -1; padding: 30px; text-align: center; color: #5b6664; }
+#album .big { position: fixed; inset: 0; display: grid; place-items: center; background: #000c; z-index: 2; }
+#album .big figure { margin: 0; max-width: min(1200px, 94vw); background: var(--album-card); padding: 12px; border-radius: 4px; }
+#album .big img { display: block; max-width: 100%; max-height: 74dvh; }
+#album .big figcaption { display: flex; gap: 10px; align-items: center; margin-top: 10px; }
+#album .big figcaption b { font: 600 18px Baskerville, Georgia, serif; margin-right: auto; }
+#album .big button { min-height: 40px; padding: 6px 14px; border-radius: 8px; border: 1px solid #22302f40; background: #fff; color: var(--album-ink); font-weight: 600; }
+
+/* ---------- the guide chip (a postcard chosen with "Guide me") and the collected toast */
+#album-guide { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 6; display: flex; gap: 10px; align-items: center;
+  padding: 6px 8px 6px 14px; border-radius: 999px; background: #0e181be0; border: 1px solid #f7c77466; color: #fbf3e2; font: 600 13px 'Avenir Next', sans-serif; }
+#album-guide .arrow { display: inline-block; width: 18px; text-align: center; color: var(--album-gold); font-size: 16px; }
+#album-guide button { min-width: 30px; min-height: 30px; border-radius: 50%; border: 0; background: #ffffff1a; color: inherit; }
+body:not(.playing) #album-guide { display: none; }
+#album-toast { position: fixed; left: 50%; bottom: 120px; transform: translateX(-50%); z-index: 42; padding: 10px 18px; border-radius: 10px;
+  background: var(--album-card); color: var(--album-ink); box-shadow: 0 10px 30px #0008; font-weight: 600; transition: opacity .4s; pointer-events: none; }
+#hud nav #album-photo-btn { display: inline-flex; align-items: center; gap: 6px; }
+#hud nav #album-photo-btn svg { width: 18px; height: 18px; }

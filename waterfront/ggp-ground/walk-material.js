@@ -7,15 +7,24 @@ import { KERB } from './walk-profile.mjs';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 
 export function parkWalkMaterials(renderer) {
-  return { lawn: createParkGroundMaterial(renderer, { name: 'ggp-verge', polygonOffsetFactor: 0 }), walk: walkMaterial(renderer), gutter: gutterMaterial() };
+  return { lawn: createParkGroundMaterial(renderer, { name: 'ggp-verge', polygonOffsetFactor: 0 }), walk: walkMaterial(renderer), gutter: gutterMaterial(),
+    walkFree: walkMaterial(renderer, true), panhandleLawn: panhandleVerge() };
+}
+/** The Panhandle's verges (kerbs.js): its mown lawn colour (panhandle/index.js draws the lawn itself). */
+function panhandleVerge() {
+  // tree-leaves (2026-11-30): the lawn's new base tone (panhandle/index.js), so the 2 m verge does not read as a dark band
+  const mat = new T.MeshStandardMaterial({ color: new T.Color('#4a7230'), roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  mat.name = 'panhandle-verge';
+  return mat;
 }
 
-function walkMaterial(renderer) {
+/** free: off the park mask (the Panhandle): leaf litter from noise in drifts under its tree bands. */
+function walkMaterial(renderer, free = false) {
   const tex = groundTextures(renderer);
   const concrete = new T.TextureLoader().load(CITY_ASSET_ROOT + 'textures/surfaces/concrete_albedo.webp');
   concrete.wrapS = concrete.wrapT = T.RepeatWrapping; concrete.colorSpace = T.SRGBColorSpace; concrete.anisotropy = 8;
   const mat = new T.MeshStandardMaterial({ roughness: 0.88, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
-  mat.name = 'ggp-walk';
+  mat.name = free ? 'panhandle-walk' : 'ggp-walk';
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, {
       ggMask: { value: tex.mask }, ggOverview: { value: tex.overview }, ggTurf: { value: tex.turf }, ggAsphalt: { value: tex.asphalt }, ggConcrete: { value: concrete },
@@ -31,7 +40,7 @@ function walkMaterial(renderer) {
         // ggWalk: x metres along the street, y metres across from the kerb line, z kind (0 verge top, 1 walk, 2 kerb face), w strip width
         float s = vGgWalk.x, t = vGgWalk.y, kind = vGgWalk.z, width = vGgWalk.w;
         vec2 xz = vGgWorld.xz;
-        vec4 m = ggReadMask(xz);
+        ${free ? 'vec4 m = vec4(9.0, 9.0, 0.6 * smoothstep(0.42, 0.78, ggFbm(xz * 0.045)), 0.0);' : 'vec4 m = ggReadMask(xz);'}
         float foot = max(fwidth(s), fwidth(t)), fine = 1.0 - smoothstep(0.012, 0.09, foot);
         float n1 = ggFbm(xz * 0.35), n2 = ggNoise(xz * 2.3), grit = ggNoise(xz * 41.0) - 0.5;
         vec3 cTex = texture2D(ggConcrete, xz / 1.8).rgb / vec3(0.216, 0.178, 0.136);
@@ -82,7 +91,7 @@ function walkMaterial(renderer) {
         diffuseColor.rgb = kind > 1.5 ? mix(face * 0.62, face, smoothstep(0.0, 0.16, width)) : top;
       }`);
   };
-  mat.customProgramCacheKey = () => 'ggp-walk-v1';
+  mat.customProgramCacheKey = () => (free ? 'ggp-walk-v1-free' : 'ggp-walk-v1');
   return mat;
 }
 function gutterMaterial() {

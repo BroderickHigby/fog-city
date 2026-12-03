@@ -6,13 +6,16 @@ export function drivingPose(before, after, previousSprings, springs, alpha) {
     car[key] = mix(before[key], after[key]);
   const turn = after.heading - before.heading;
   car.heading = before.heading + Math.atan2(Math.sin(turn), Math.cos(turn)) * alpha;
+  // (a body rolling over in a crash, suspension.mjs tumble, crosses +-pi: it turns the short way)
+  const turnMix = (a, b) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * alpha;
   return {
     car,
     suspension: {
       offset: mix(previousSprings.offset, springs.offset),
-      pitch: mix(previousSprings.pitch, springs.pitch),
-      roll: mix(previousSprings.roll, springs.roll),
+      pitch: turnMix(previousSprings.pitch, springs.pitch),
+      roll: turnMix(previousSprings.roll, springs.roll),
       wheels: springs.wheels.map((height, i) => mix(previousSprings.wheels[i], height)),
+      ...(springs.tumble ? { tumble: true } : {}),
     },
   };
 }
@@ -26,14 +29,15 @@ export function createBodyFilter() {
       const y = car.y + suspension.offset;
       const p = car.pitch + suspension.pitch;
       const b = suspension.roll - car.roll;
-      if (height === undefined || car.grounded === false || Math.abs(y - height) > 1.5) {
+      // (a crash's roll is the body itself, not a road seam: shown as it is, and the filter starts from it after)
+      if (height === undefined || car.grounded === false || Math.abs(y - height) > 1.5 || suspension.tumble) {
         height = y; pitch = p; bank = b;
       }
       const gain = -Math.expm1(-dt * (Math.abs(car.speed) < 1 ? 13 : 5.8));
       height += (y - height) * gain;
       height = Math.max(y - .10, Math.min(y + .10, height));
-      pitch += (p - pitch) * gain;
-      bank += (b - bank) * gain;
+      pitch += Math.atan2(Math.sin(p - pitch), Math.cos(p - pitch)) * gain;
+      bank += Math.atan2(Math.sin(b - bank), Math.cos(b - bank)) * gain;
       return { ...suspension, offset: height - car.y, pitch: pitch - car.pitch, roll: bank + car.roll };
     },
   };

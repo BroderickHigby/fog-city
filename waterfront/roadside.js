@@ -236,7 +236,7 @@ export function createRoadside(scene, route, world, curbs, roads) {
   const hydrants = new T.Group();
   hydrants.name = 'street-hydrants';
   scene.add(hydrants);
-  const hydrantLayer = { update() {}, info: () => ({ loaded: false }) };
+  const hydrantLayer = { update() {}, info: () => ({ loaded: false }), keepOut() { return 0; } };
   Promise.all([
     fetch(CITY_ASSET_ROOT + 'tiles/sf/hydrants.json').then((r) => r.json()),
     propLoader.loadAsync(CITY_ASSET_ROOT + 'models/street/hydrant.lod0.glb'),
@@ -278,7 +278,9 @@ export function createRoadside(scene, route, world, curbs, roads) {
         if (list.length) inst.computeBoundingSphere();
       }
     };
-    let lastX = Infinity, lastZ = Infinity, shown = { hero: 0, far: 0, inRange: 0 };
+    let lastX = Infinity, lastZ = Infinity, shown = { hero: 0, far: 0, inRange: 0 }, keptOut = [];
+    // (keepOut: [{ x, z, r }]: no hydrant drawn inside them; a trailer shot's road, where a few data points stand in the carriageway)
+    hydrantLayer.keepOut = (zones = []) => { keptOut = zones.map(({ x, z, r }) => ({ x, z, r })); lastX = Infinity; return keptOut.length; };
     hydrantLayer.update = (camera) => {
       if (!camera || Math.hypot(camera.x - lastX, camera.z - lastZ) < 2) return;
       lastX = camera.x;
@@ -289,7 +291,7 @@ export function createRoadside(scene, route, world, curbs, roads) {
         for (let j = -reach; j <= reach; j++) {
           for (const p of grid.get((cx + i) + ',' + (cz + j)) ?? []) {
             const d = Math.hypot(p.x - camera.x, p.z - camera.z);
-            if (d < HYDRANT_FAR.m) near.push([d, p]);
+            if (d < HYDRANT_FAR.m && !(keptOut.length && keptOut.some((k) => Math.hypot(p.x - k.x, p.z - k.z) < k.r))) near.push([d, p]);
           }
         }
       }

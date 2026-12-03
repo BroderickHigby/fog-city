@@ -2,9 +2,10 @@
 // src/sim/race-driving.ts reads one of these from tireContact.race; car-step.mjs fills it in race
 // states only. Outside a race the taxi drives as today (no `race` field: today's code path).
 //
-// The owner's switch (race plan 4.8): ?tune=today | race | hot. `today` drives today's handling
-// everywhere, also in a race; `race` drives the race tune everywhere (also outside a race);
-// `hot` is a sharper tune to compare against. Without ?tune the race tune runs in race states only.
+// The owner's switch (race plan 4.8): ?tune=today | current | race | hot. `today` drives today's
+// handling everywhere, also in a race; `current` drives the race tune as it was before the physics
+// pass of 2026-11-30 everywhere; `race` drives the race tune everywhere (also outside a race); `hot`
+// is a sharper tune to compare against. Without ?tune the race tune runs in race states only.
 
 /** One tune: see the fields of RaceTune in src/sim/race-driving.ts. */
 // (M3: steer 2.6 to 3.2, yaw 3.0 to 3.6, yawAccel 9 to 11, tire 4.2 to 5.2: the lane change at 30 m/s
@@ -15,15 +16,37 @@ const base = Object.freeze({
   // M3: the boost ceiling (race plan 2.4 per-car table): boost thrust fades over the last 2 m/s under it.
   boostCeiling: 48,
 });
-export const RACE_TUNES = Object.freeze({
-  // The taxi keeps today's lateral limit; it gets a brake limit, crisper response, the
-  // trail-brake assist and a little more pull (0 to 100 km/h measured 5.8 s on today's power).
+/**
+ * ?tune=current: the race tunes as they were before the physics pass (2026-11-30), kept so the owner
+ * can drive them beside the new ones: brakes at 10.4 to 12.3 m/s^2, a flat side grip above 24 m/s,
+ * and the short drift exit kick (+1.5 to +4.5 m/s in 0.5 s, then power x1.25).
+ */
+export const CURRENT_TUNES = Object.freeze({
   taxi: base,
   longshore: Object.freeze({ ...base, power: 1.95, brake: 11.4, lateral: 18.0, steer: 3.35, yaw: 3.8, yawAccel: 12, boostCeiling: 51 }),
   riptide: Object.freeze({ ...base, power: 2.15, brake: 12.3, lateral: 19.0, steer: 3.5, yaw: 4.0, yawAccel: 13, boostCeiling: 52 }),
 });
-/** ?tune=hot: a sharper tune on any car (more grip, harder brakes, quicker turn-in). Inside the 22 m/s^2 cap. */
-export const HOT_TUNE = Object.freeze({ ...base, power: 2.15, brake: 12.8, lateral: 20.0, steer: 3.6, yaw: 4.2, yawAccel: 14, tire: 5.6, boostCeiling: 52 });
+// The physics pass (2026-11-30, work/race-physics/REFERENCE.md). Three changes on every race car:
+//  - Brakes that match the grip (the friction circle): a tyre that corners at 1.7 g brakes at about
+//    1.7 g, so the brake limit goes from 10.4 to 16.5 m/s^2 (100 km/h to 0 in about 24 m, was 35 m).
+//    The drive limit (`drive`: drive plus boost thrust) stays where it was: only the rear wheels drive.
+//  - A side grip that rises a little with speed above 25 m/s (`aero`, a share per m/s: an invented
+//    downforce, +6% at 35 m/s and +12% at 45 m/s), so fast corners feel different from slow ones.
+//    Never past the people-safety caps (race-driving.ts holds the path under 22 m/s^2).
+//  - The drift pays a push in place of the short kick (`driftReward: 'push'`, drift.mjs): +4 to
+//    +6.5 m/s paid over 1.5 to 2.5 s by the drift's length (+3 to +5 m/s kept on full gas), as a kart
+//    racer pays its skid bonus.
+const physics = Object.freeze({ aero: .006, driftReward: 'push' });
+export const RACE_TUNES = Object.freeze({
+  taxi: Object.freeze({ ...CURRENT_TUNES.taxi, ...physics, brake: 16.5, drive: CURRENT_TUNES.taxi.brake }),
+  longshore: Object.freeze({ ...CURRENT_TUNES.longshore, ...physics, brake: 16.8, drive: CURRENT_TUNES.longshore.brake }),
+  riptide: Object.freeze({ ...CURRENT_TUNES.riptide, ...physics, brake: 17.0, drive: CURRENT_TUNES.riptide.brake }),
+});
+/**
+ * ?tune=hot: a sharper tune on any car (more grip, harder brakes, quicker turn-in). Inside the 22 m/s^2
+ * cap: its side grip is already near the cap, so the speed rise gives it at most +3.8% (to 20.75 m/s^2).
+ */
+export const HOT_TUNE = Object.freeze({ ...base, ...physics, power: 2.15, brake: 19.5, drive: 12.8, lateral: 20.0, steer: 3.6, yaw: 4.2, yawAccel: 14, tire: 5.6, boostCeiling: 52 });
 
 /** The race key map (race plan 2.4): pedal and keyboard steering rates in race states. */
 // (drive notes 2026-11-29, item 4, "not able to turn quickly or brake quickly": the brake key reaches
@@ -38,7 +61,7 @@ export const RACE_KEYS = Object.freeze({
   unwind: 16, // per s (today 8)
 });
 
-export const TUNE_NAMES = Object.freeze(['today', 'race', 'hot']);
+export const TUNE_NAMES = Object.freeze(['today', 'current', 'race', 'hot']);
 /** ?tune=... from the page address, or null. */
 export function tuneParam(params) {
   const value = params?.get?.('tune');
@@ -57,6 +80,7 @@ export function carClass(vehicleId) {
 export function activeTune(switchValue, raceState, vehicleId) {
   if (switchValue === 'today') return null;
   if (switchValue === 'hot') return HOT_TUNE;
+  if (switchValue === 'current') return CURRENT_TUNES[carClass(vehicleId)];
   if (switchValue === 'race' || raceState) return RACE_TUNES[carClass(vehicleId)];
   return null;
 }

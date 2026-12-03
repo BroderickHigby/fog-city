@@ -1,0 +1,99 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { buildRoofs, roofPlan, cleanRing, inside } from './roof-detail.mjs';
+import { patchBuildingAir, patchRoadAir, patchFarAir, installCityAir } from './shaders.js';
+import { washingtonSquareTrees, northBeachStreetTrees, WASHINGTON_SQUARE } from './trees.mjs';
+import { createSharedMaterials } from '../../src/render/materials.ts';
+
+const flat = (id, w, d, h, x = 0, z = 0, meta = {}) => ({ id, baseY: 10, topY: 10 + h, meta,
+  footprint: [[x, z], [x + w, z], [x + w, z + d], [x, z + d]] });
+
+test('a three-storey flat gets a parapet, and every vertex stays over its footprint', () => {
+  const b = flat('sf-flat-1', 8, 22, 11, 100, 200, { use: 'residential' });
+  const { base, near, ranges } = buildRoofs([b]);
+  assert.equal(ranges.length, 1);
+  assert.ok(base.idx.length >= 4 * 12, 'four parapet edges, two quads each');
+  const pts = cleanRing(b.footprint);
+  for (const B of [base, near]) for (let i = 0; i < B.pos.length; i += 3) {
+    const x = B.pos[i], y = B.pos[i + 1], z = B.pos[i + 2];
+    assert.ok(y >= b.topY - 0.06 && y <= b.topY + 6, `height ${y}`);
+    assert.ok(inside(pts, Math.min(Math.max(x, 100.01), 107.99), Math.min(Math.max(z, 200.01), 221.99)));
+    assert.ok(x >= 100 - 1e-6 && x <= 108 + 1e-6 && z >= 200 - 1e-6 && z <= 222 + 1e-6, `(${x}, ${z}) outside the footprint`);
+  }
+});
+
+test('the same parcel always gets the same roof; skipped, deck and tiny parcels get none', () => {
+  const b = flat('sf-flat-2', 12, 30, 14);
+  const a = buildRoofs([b]), c = buildRoofs([b]);
+  assert.deepEqual(a.base.pos, c.base.pos);
+  assert.deepEqual(a.near.idx, c.near.idx);
+  assert.equal(buildRoofs([b], (id) => id === 'sf-flat-2').ranges.length, 0);
+  assert.equal(roofPlan({ ...b, underY: 12 }), null);
+  assert.equal(roofPlan(flat('tiny', 2, 3, 10)), null);
+});
+
+test('triangle cost stays near 100 per parcel on a North Beach block', () => {
+  const list = [];
+  for (let i = 0; i < 200; i++) list.push(flat(`sf-nb-${i}`, 7 + (i % 4) * 2, 20 + (i % 5) * 3, 6 + (i % 6) * 3, (i % 20) * 12, Math.floor(i / 20) * 35, { use: 'residential', year: 1900 + i % 60 }));
+  const { base, near, parcels } = buildRoofs(list);
+  const perParcel = (base.idx.length + near.idx.length) / 3 / parcels;
+  assert.ok(perParcel < 140, `triangles per parcel ${perParcel.toFixed(1)}`);
+  assert.ok(base.idx.length / 3 / parcels < 90);
+});
+
+test('triangles face outward (winding matches the normals)', () => {
+  const { base, near } = buildRoofs([flat('sf-tower', 30, 30, 60, 0, 0, { use: 'office' }), flat('sf-flat-3', 10, 25, 12)]);
+  for (const B of [base, near]) for (let t = 0; t < B.idx.length; t += 3) {
+    const [a, b, c] = [B.idx[t], B.idx[t + 1], B.idx[t + 2]].map((i) => [B.pos[i * 3], B.pos[i * 3 + 1], B.pos[i * 3 + 2]]);
+    const e = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], f = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
+    const i = B.idx[t] * 3;
+    assert.ok(n[0] * B.nrm[i] + n[1] * B.nrm[i + 1] + n[2] * B.nrm[i + 2] >= -1e-9);
+  }
+});
+
+function compiled(material) {
+  const lib = THREE.ShaderLib.standard;
+  const shader = { uniforms: THREE.UniformsUtils.clone(lib.uniforms), vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader, defines: {} };
+  material.onBeforeCompile(shader, {});
+  return shader;
+}
+
+test('the building, road and far edits land on the real shared shaders', () => {
+  const shared = createSharedMaterials();
+  const plain = compiled(shared.building).fragmentShader;
+  assert.ok(patchBuildingAir(plain), 'building anchors present');
+  assert.ok(patchRoadAir(compiled(shared.roadUv).fragmentShader), 'road anchors present');
+  assert.equal(patchRoadAir(compiled(shared.ground).fragmentShader), null, 'the ground keeps its shader');
+  assert.deepEqual(installCityAir(shared).sort(), ['fc:building', 'fc:building-flat', shared.roadUv.name].sort());
+  const air = compiled(shared.building).fragmentShader;
+  assert.match(air, /fcAirRoof\( fcSeed/);
+  assert.match(air, /fcAirPulse\( g\.x/);
+  assert.ok(!air.includes('    w = mix( w, avg, far );'));
+  assert.match(compiled(shared.roadUv).fragmentShader, /FC_AIR_ROAD_UV/);
+  assert.match(shared.building.customProgramCacheKey(), /wf:air-building:v1/);
+  assert.equal(patchFarAir('void main() {}'), null);
+});
+
+test('Washington Square trees stay in the square and leave the lawn open', () => {
+  const trees = washingtonSquareTrees();
+  assert.ok(trees.length >= 30 && trees.length <= 70, `${trees.length} trees`);
+  for (const [, x, z] of trees) {
+    assert.ok(inside(WASHINGTON_SQUARE, x, z), `(${x}, ${z})`);
+    assert.ok(((x + 1420) / 46) ** 2 + ((z + 594) / 30) ** 2 >= 1 || x < -1455, 'not on the open lawn');
+  }
+  assert.ok(trees.some((t) => t[3] === 1), 'the cypress group');
+});
+
+test('street trees sit on the sidewalks, off junctions and off existing trees', () => {
+  const roads = { nodes: [{ id: 'a', x: -1400, z: -500 }, { id: 'b', x: -1200, z: -500 }],
+    edges: [{ id: 'e1', a: 'a', b: 'b', name: 'Columbus Ave', widthM: 18, kind: 'arterial', points: [[-1400, -500], [-1200, -500]] }] };
+  const trees = northBeachStreetTrees(roads, [[1, -1300, -489.9, 0, 8]]);
+  assert.ok(trees.length > 20);
+  for (const [, x, z] of trees) {
+    assert.ok(Math.abs(Math.abs(z + 500) - 10.1) < 1e-6, 'kerb + 1.1 m');
+    assert.ok(x > -1387 && x < -1213, 'clear of the junctions');
+    assert.ok(Math.hypot(x + 1300, z + 489.9) >= 6);
+  }
+});

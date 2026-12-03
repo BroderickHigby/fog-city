@@ -5,6 +5,8 @@
 // path toward the low sun. Terrain above sea level hides the disc everywhere on land.
 import * as T from 'three';
 import { SKY_PARS, SKY_FUNCS, fogUniforms } from './sky.js';
+import { BAY_PARS, BAY_WAVES, BAY_BODY, BAY_FOAM } from '../bay-water/shader.js';
+import { bayWaterUniforms, attachBayWater } from '../bay-water/index.js';
 
 const VERTEX = /* glsl */ `
 #include <common>
@@ -41,6 +43,7 @@ ${SKY_FUNCS}
 
 const mat2 ROT_A = mat2(0.8, -0.6, 0.6, 0.8);
 const mat2 ROT_B = mat2(0.28, 0.96, -0.96, 0.28);
+${BAY_PARS}
 
 void main() {
   #include <logdepthbuf_fragment>
@@ -53,7 +56,12 @@ void main() {
   vec2 s1 = texture2D(tWater, p * (1.0 / 63.0) + uWaterOff.xy).rg * 2.0 - 1.0;
   vec2 s2 = (texture2D(tWater, ROT_A * p * (1.0 / 17.0) + uWaterOff.zw).ba * 2.0 - 1.0) * ROT_A;
   vec2 s3 = (texture2D(tWater, ROT_B * p * (1.0 / 4.6) + uWaterOff2.xy).rg * 2.0 - 1.0) * ROT_B;
-  vec2 slope = (s1 * 0.5 + s2 * 0.34 + s3 * 0.24 * (1.0 - far)) * (0.16 * uWater.x);
+  // The Golden Gate strait (golden-gate-set): the tide runs hard through the narrows under the
+  // bridge, so the chop is steeper, whitecaps break on it, and the water is a deeper blue-green.
+  float gate = 1.0 - smoothstep(1300.0, 3200.0, length((p - vec2(-7480.0, -2500.0)) * vec2(1.0, 0.7)));
+  // The Bay's detail (waterfront/bay-water): macro patches, long swell, wind streaks, wakes.
+${BAY_WAVES}
+  vec2 slope = (s1 * 0.5 + s2 * 0.34 + s3 * 0.24 * (1.0 - far)) * (0.16 * uWater.x * bayRough) * (1.0 + 0.85 * gate) + bayWakeSlope;
   vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y));
   N = normalize(mix(N, vec3(0.0, 1.0, 0.0), far * 0.55));
 
@@ -85,14 +93,21 @@ void main() {
   // Cool body colour shows through steep views. Windward wave faces catch diffuse skylight
   // beneath the narrow sun highlight, keeping the basin legible away from the sun.
   float diffuseWave = clamp(dot(slope, normalize(vec2(.71,-.42))) * 4.0,-.26,.26);
-  vec3 body = uWaterDeep * (1.12 + diffuseWave * (1.0 - far));
-  vec3 col = mix(body, refl, F);
+  vec3 body = uWaterDeep * (1.12 + diffuseWave * (1.0 - far)) * mix(vec3(1.0), vec3(0.74, 0.92, 1.0), gate);
+${BAY_BODY}
+  vec3 col = mix(body, refl, F * mix(1.0, 0.8, gate));
+  // Whitecaps where two wave trains crest together, drawn out along the wind (from the west).
+  float crest = dot(s1, vec2(0.8, 0.3)) * 0.6 + dot(s2, vec2(0.7, -0.4)) * 0.4;
+  float streak = texture2D(tWater, vec2(p.x / 9.0, p.y / 31.0) + uWaterOff.zw * 0.5).r;
+  float cap = smoothstep(0.24, 0.48, crest) * smoothstep(0.3, 0.7, streak) * gate * (1.0 - far * 0.3);
+  col = mix(col, vec3(0.62, 0.65, 0.67) * clamp(length(uSunLight) * 0.3, 0.12, 1.0), cap * 0.65);
+${BAY_FOAM}
 
   // Sun: GGX, rougher with distance (sub-pixel waves), so the glint becomes a long column.
   vec3 L = uSunDir;
   vec3 H = normalize(V + L);
   float NdH = clamp(dot(N, H), 0.0, 1.0);
-  float rough = mix(uWater.y, uWater.z, far);
+  float rough = mix(uWater.y, uWater.z, far) * mix(1.0, mix(0.85, 1.15, bayPatch), uBayMix);
   float a2 = pow(rough, 4.0);
   float dd = NdH * NdH * (a2 - 1.0) + 1.0;
   float D = a2 / (PI * dd * dd);
@@ -127,6 +142,7 @@ export function createWater(shared, slopeTexture) {
     uWaterDeep: { value: new T.Vector3() },
     uWater: { value: new T.Vector4() },
     uWater2: { value: new T.Vector4(8000, 13000, 0, 0) },
+    ...bayWaterUniforms(),
   };
   const material = new T.ShaderMaterial({
     name: 'fc-water',
@@ -147,6 +163,7 @@ export function createWater(shared, slopeTexture) {
   mesh.name = 'atmosphere-water';
   mesh.frustumCulled = false;
   mesh.renderOrder = 1001;
+  attachBayWater(mesh, uniforms);
   return { mesh, uniforms };
 }
 
@@ -159,7 +176,8 @@ export function createLagoonMaterial(bay) {
     ...bay.uniforms,
     tHarborMirror:{value:null},uHarborProjection:{value:new T.Matrix4()},uReflectHarbor:{value:0},
     uReflectBounds:{value:new T.Vector4(-4850,-970,-4685,-705)},
-    uWaterDeep:{value:new T.Color(0x53756c)},uWater:{value:new T.Vector4(.44,.22,.29,.16)}
+    uWaterDeep:{value:new T.Color(0x53756c)},uWater:{value:new T.Vector4(.44,.22,.29,.16)},
+    uBayMix:{value:0}
   };
   return material;
 }

@@ -74,8 +74,11 @@ export async function refineFleet(env = null) {
  * Call adopt() once per car after its materials are set, then update() each frame after the
  * cars are posed.
  */
-export async function createFleetLighting(scene, group, cars = 32) {
-  await refineFleet(scene.environment ?? null);
+export async function createFleetLighting(scene, group, cars = 32, { wait = true } = {}) {
+  // wait: false starts without the family files (the moving fleet starts on its far tier files, which
+  // traffic-view.js refines itself); `refined` says when every family is refined.
+  const refined = refineFleet(scene.environment ?? null);
+  if (wait) await refined;
   const glow = createGlow(cars * 4);
   group.add(glow.points);
   const heads = new Map(); // shared source headlamp -> the moving fleet's lit clone
@@ -86,6 +89,12 @@ export async function createFleetLighting(scene, group, cars = 32) {
     n = new T.Vector3();
   let headLevel = lampWeather.head;
   return {
+    refined,
+    /** Stop lighting a car adopt() returned (its root was swapped for one with more tiers). */
+    drop(car) {
+      const i = adopted.indexOf(car);
+      if (i >= 0) adopted.splice(i, 1);
+    },
     adopt(root, tail = []) {
       root.traverse((o) => {
         if (!o.isMesh || o.material.userData.fcRole !== 'head' || o.material.userData.fcMoving) return;
@@ -129,7 +138,8 @@ export async function createFleetLighting(scene, group, cars = 32) {
       for (const lit of heads.values()) lit.emissiveIntensity = FLEET_EMISSIVE.head * headLevel;
       glow.setWeather(lampWeather);
       glow.clear();
-      group.updateMatrixWorld();
+      // (only the group's own world matrix is read here: air-perf 3, the subtree is brought up to date by the render)
+      group.updateWorldMatrix(true, false);
       for (const car of adopted) {
         if (!car.root.visible) continue;
         car.root.updateMatrix();

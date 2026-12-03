@@ -27,21 +27,44 @@ writer = GlbWriter()
 def paint(name, color, roughness=.78):
     return writer.material(name, tuple(((v/255+.055)/1.055)**2.4 for v in color)+(1,), roughness, double_sided=True)
 
-def glazing(name, glass, trim, bars, roughness, see_through=None):
+def glazing(name, glass, trim, bars, roughness, see_through=None, laps=0, sub=0):
     # One square maps to one bay. The baked wooden sash and overlapping glass
     # keep their true spacing as the renderer mipmaps them into the whitewash.
     # see_through: alpha of the panes (the bars stay opaque); the material blends.
-    image = np.zeros((128, 128, 4), np.float64)
+    # park-polish (2026-11-30, closer look): 256 px a bay; `sub` thin glazing bars between the sash
+    # bars and `laps` horizontal lap lines where the small panes overlap, each pane its own tone of
+    # whitewash, so the roofs read as thousands of small panes close up.
+    N = 256
+    image = np.zeros((N, N, 4), np.float64)
     image[..., :3] = glass
     image[..., 3] = 255 if see_through is None else see_through
-    for x in range(0, 128, 128//bars):
-        image[:, x:x+4, :3] = [int(v*.68) for v in glass]
-        image[:, x+4:x+8, :3] = trim
-        image[:, x:x+8, 3] = 255
-    for y in [0,64]:
-        image[y:y+2, :, :3] = [int(v*.82) for v in glass]
-        image[y+2:y+4, :, :3] = trim
-        image[y:y+4, :, 3] = 255
+    if laps or sub:
+        cols = bars * (sub + 1)
+        yy, xx = np.mgrid[0:N, 0:N]
+        cell = np.floor(xx / (N / cols)) * 7.0 + np.floor(yy / (N / max(1, laps))) * 13.0
+        tone = (np.abs(np.sin(cell * 12.9898) * 43758.5453) % 1.0) - 0.5
+        image[..., :3] = np.clip(np.array(glass, float)[None, None] * (1 + 0.07 * tone[..., None]), 0, 255)
+        for k in range(1, max(1, laps)):
+            y = int(k * N / laps)
+            image[y:y+1, :, :3] *= .86
+            image[y+1:y+2, :, :3] = np.minimum(255, image[y+1:y+2, :, :3] * 1.08)
+            if see_through is not None:
+                image[y:y+2, :, 3] = min(255, see_through + 60)
+        for k in range(cols):
+            if k % (sub + 1) == 0:
+                continue
+            x = int(k * N / cols)
+            image[:, x:x+3, :3] = [int(v*.85) for v in glass]
+            image[:, x+1:x+3, :3] = [min(255, int(v*.97)) for v in trim]
+            image[:, x:x+3, 3] = 255
+    for x in range(0, N, N//bars):
+        image[:, x:x+6, :3] = [int(v*.68) for v in glass]
+        image[:, x+6:x+14, :3] = trim
+        image[:, x:x+14, 3] = 255
+    for y in [0,N//2]:
+        image[y:y+4, :, :3] = [int(v*.82) for v in glass]
+        image[y+4:y+8, :, :3] = trim
+        image[y:y+8, :, 3] = 255
     data = K.png(image if see_through is not None else image[..., :3])
     index=len(writer.gltf.setdefault('images',[]))
     writer.gltf['images'].append({'name':name,'bufferView':writer._view(data,None),'mimeType':'image/png'})
@@ -52,8 +75,8 @@ def glazing(name, glass, trim, bars, roughness, see_through=None):
         writer.gltf['materials'][mat]['alphaMode']='BLEND'
     return mat
 
-wash=glazing('Whitewashed glass roof',(186,200,198),(250,248,235),3,.5)
-window=glazing('light_office_glass',(150,168,160),(245,243,230),4,.2,see_through=120)
+wash=glazing('Whitewashed glass roof',(186,200,198),(250,248,235),3,.5,laps=10,sub=2)
+window=glazing('light_office_glass',(150,168,160),(245,243,230),4,.2,see_through=120,laps=6,sub=1)
 # the sashes glow at night (the house is lit for evening openings); by day the renderer sets 0
 writer.gltf['materials'][window]['emissiveFactor']=[.62,.56,.40]
 writer.gltf['materials'][window]['emissiveTexture']={'index':len(writer.gltf['textures'])-1}

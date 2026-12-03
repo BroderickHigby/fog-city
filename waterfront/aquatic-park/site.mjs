@@ -14,10 +14,23 @@ export const SHORE = [
   [-2468, -1361, 3.1, 8, 8],
 ];
 export const STEPS = { count: 5, run: 0.79, rise: 0.21 };
+/**
+ * The lower promenade (owner's note 2026-11-30: "a sidewalk between the stairs and the beach sand part"):
+ * a paved walk at the foot of the beach steps, its seaward edge a low kerb down to the sand. It runs from
+ * the west end of the bathhouse lawn to the foot of the east ramp: there a ramp in place of the steps climbs
+ * from it to the upper promenade, where the Jefferson St slope (shoreContact) comes in. It narrows to nothing
+ * at the club beach (hyde-pier/clubs-shore.mjs), whose sand starts at the foot of the last stair.
+ */
+export const LOWER_WALK = { west: -2760, taper: 6, width: 4.2, kerb: 0.18, rampWest: -2500, rampEast: -2470, east: -2468 };
 // Sand starts past the short stone landing beside the Sea Scouts pier.
 export const WEST_SAND_START = -2860;
 export const SHOREFRONT_Y = 3.8;
-export const AQUATIC_IDS = new Set(['201006.0002196', '201006.0002196-tower', '201006.0016308']);
+/** Ghirardelli Square and the two Fontana towers, drawn by backdrop.js in place of the generic footprints. */
+export const BACKDROP_IDS = Object.freeze([
+  '201006.0000879', '201006.0000879-tower', '201006.0000969', '201006.0000969-tower', '201006.0001585',
+  '201006.0002024', '201006.0002024-tower', '201006.0088391', '201006.0003524', '201006.0003692',
+]);
+export const AQUATIC_IDS = new Set(['201006.0002196', '201006.0002196-tower', '201006.0016308', ...BACKDROP_IDS]);
 // Bathhouse outline from DataSF. +s follows the main facade east, +t points inland.
 export const BATHHOUSE = { origin: [-2698.2, -1206.1], length: 77.8, north: -8.5, south: 10 };
 const ux = 0.9873, uz = -0.1587;
@@ -55,16 +68,33 @@ function shoreSection(x) {
   const index = SHORE.findIndex(p => x <= p[0]);
   const i = index < 0 ? SHORE.length - 1 : Math.max(1, index);
   const a = SHORE[i - 1], b = SHORE[i], t = (x - a[0]) / (b[0] - a[0]);
-  return { z: lerp(a[1], b[1], t), y: lerp(a[2], b[2], t), walk: lerp(a[3], b[3], t), sand: lerp(a[4], b[4], t) };
+  const sand = lerp(a[4], b[4], t);
+  const lower = x < LOWER_WALK.west ? 0 : Math.min(LOWER_WALK.width, sand * 0.45) * fade((x - LOWER_WALK.west) / LOWER_WALK.taper)
+    * fade((LOWER_WALK.east - x) / 20);
+  return { z: lerp(a[1], b[1], t), y: lerp(a[2], b[2], t), walk: lerp(a[3], b[3], t), sand, lower };
 }
+/** 0 west of the east ramp, 1 at its top (the upper promenade's height): the ramp rises eastward. */
+export const rampRise = (x) => Math.max(0, Math.min(1, (x - LOWER_WALK.rampWest) / (LOWER_WALK.rampEast - LOWER_WALK.rampWest)));
+/** The height of the stair band at offset d (0 > d >= -STEPS.count*STEPS.run) from the promenade edge. */
+export function stairY(x, section, d) {
+  const steps = section.y - Math.ceil(-d / STEPS.run) * STEPS.rise;
+  if (x < LOWER_WALK.rampWest) return steps;
+  const u = rampRise(x);
+  const foot = section.y - STEPS.count * STEPS.rise;
+  return foot + (section.y - foot) * u;
+}
+/** The lower promenade's height: the foot of the steps. */
+export const lowerWalkY = (section) => section.y - STEPS.count * STEPS.rise;
 export function shoreAt(x) {
   return x >= firstX && x <= lastX ? shoreSection(x) : null;
 }
 export function beachY(section, offset) {
-  const stairWidth = STEPS.count * STEPS.run;
-  const t = Math.max(0, Math.min(1, (-offset - stairWidth) / section.sand));
+  const stairWidth = STEPS.count * STEPS.run, lower = section.lower ?? 0;
+  const t = Math.max(0, Math.min(1, (-offset - stairWidth - lower) / (section.sand - lower)));
   // Steeper upper sand and broad wet intertidal shelf. The last metre continues below mean water.
-  return lerp(section.y - STEPS.count * STEPS.rise - 0.06, -0.14, t ** 0.76);
+  // Past the lower promenade the sand starts one kerb below its paving.
+  const top = section.y - STEPS.count * STEPS.rise - (lower > 0 ? LOWER_WALK.kerb : 0.06);
+  return lerp(top, -0.14, t ** 0.76);
 }
 export function shoreSurface(x, z) {
   const apron = municipalSurface(x,z);
@@ -75,7 +105,8 @@ export function shoreSurface(x, z) {
   if (!s) return clubSandSurface(x,z);
   const d = z - s.z, stair = STEPS.run * STEPS.count;
   if (d >= 0 && d <= s.walk) return { y: s.y, kind: 'pavement' };
-  if (d >= -stair && d < 0) return { y: s.y - Math.ceil(-d / STEPS.run) * STEPS.rise, kind: 'pavement' };
+  if (d >= -stair && d < 0) return { y: stairY(x, s, d), kind: 'pavement' };
+  if (s.lower > 0 && d < -stair && d >= -stair - s.lower) return { y: lowerWalkY(s), kind: 'pavement' };
   if (x >= WEST_SAND_START && d < -stair && d >= -stair - s.sand) return { y: beachY(s, d), kind: 'sand' };
   return null;
 }

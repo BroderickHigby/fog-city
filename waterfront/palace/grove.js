@@ -1,9 +1,14 @@
 import * as T from 'three';
+import {leafLook,bendLeafNormals} from '../../src/render/leaf-look.ts';
 import {createGltfLoader} from '../../src/render/gltf-loader.ts';
 import site from './site.json' with {type:'json'};
 import atlasUrl from './grove-atlas.webp?url';
 import meshUrl from './trees.glb?url';
 import sprayUrl from './cypress-spray.webp?url';
+import {palaceToWorld} from './lagoon-life.js';
+import {isLagoonWater} from './lagoon-edge.js';
+import {closeLeaves,loadCloseAtlas} from './close-leaves.js';
+import {CITY_ASSET_ROOT} from '../asset-root.mjs';
 
 // Three baked views share the same root and model bounds as the PPIE tree meshes.
 // The shoulder of the lagoon reads as a mature grove even between streaming tiles.
@@ -15,10 +20,29 @@ export function createPalaceGrove(ground) {
   const baked=new T.MeshStandardMaterial({map:atlas,roughness:.98,alphaTest:.36,side:T.DoubleSide,color:0xd1d4bc});
   baked.forceSinglePass=true;
   baked.onBeforeCompile=shader=>{
+    // tree-leaves (2026-11-30): the bake left grey-white blobs on the cypress crowns (sky caught on the
+    // render's leaf cards). Turn near-neutral bright texels into the crown's shaded green.
+    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
+      '#include <map_fragment>\n{vec3 tx=sampledDiffuseColor.rgb;float mx=max(tx.r,max(tx.g,tx.b)),mn=min(tx.r,min(tx.g,tx.b));'+
+      'float grey=smoothstep(.065,.1,mx)*(1.-smoothstep(.2,.4,(mx-mn)/max(mx,.001)));diffuseColor.rgb=mix(diffuseColor.rgb,diffuse*vec3(.05,.085,.035),grey);}');
     shader.fragmentShader=shader.fragmentShader.replace('#include <alphatest_fragment>',
       'diffuseColor.a *= smoothstep(.13,.54,abs(dot(normalize(vNormal),normalize(vViewPosition))));\n#include <alphatest_fragment>');
+    // A flat card lit by its own normal goes black whenever it faces away from the sun (its back
+    // face takes the flipped normal). Light every card as a crown: mostly up, partly toward the viewer.
+    shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',
+      '#include <normal_fragment_maps>\nnormal=normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz*.65+normalize(vViewPosition)*.55);');
   };
-  for(const [x,z,r,h,s] of site.trees) {
+  // The baked cypress card is near black: lift it to the deep green of the photographs.
+  // tree-leaves (2026-11-30): the cypress still read very dark green against the stone (landmark-polish-2): lift more.
+  const bakedCypress=baked.clone();bakedCypress.color.setRGB(2.5,2.7,2.0);bakedCypress.onBeforeCompile=baked.onBeforeCompile;
+  // Tall Monterey cypress and blue gum massed between the rotunda and each colonnade wing, rising
+  // above the colonnade beam as in the photographs (model frame: x south, y toward the lagoon).
+  const tall=[];
+  for(const side of [-1,1])for(const [x,y,h] of [[36,-6,24],[42,4,27],[48,-14,22],[40,14,21],[54,-4,25],[33,8,19],[58,8,23],[46,22,18]]) {
+    const [wx,wz]=palaceToWorld(side*x+(side<0?-2:0),y);
+    if(!isLagoonWater(wx,wz))tall.push([wx,wz,4.2+h*.07,h,.1]);
+  }
+  for(const [x,z,r,h,s] of [...site.trees,...tall]) {
     const kind=s<.42?0:1,[,height,span]=forms[kind];
     types[kind].placements.push({x,z,y:ground(x,z)-.20,turn:s*6.283,scaleY:h/height,scaleXZ:r*2/span*1.25});
   }
@@ -54,7 +78,7 @@ export function createPalaceGrove(ground) {
       const data=flat.flatMap(p=>Array.from(p.getAttribute(attr).array));
       g.setAttribute(attr,new T.Float32BufferAttribute(data,attr==='uv'?2:3));
     }
-    [...pieces,...flat].forEach(p=>p.dispose());meshFor(g,baked,kind,true);
+    [...pieces,...flat].forEach(p=>p.dispose());meshFor(g,kind===0?bakedCypress:baked,kind,true);
   });
   let loaded=false,loading=false,disposed=false,lastX=Infinity,lastZ=Infinity;
   function loadNear(){
@@ -64,11 +88,21 @@ export function createPalaceGrove(ground) {
       const spray=new T.TextureLoader().load(sprayUrl);spray.colorSpace=T.SRGBColorSpace;spray.anisotropy=4;
       const dense=new T.MeshStandardMaterial({vertexColors:true,roughness:.96,side:T.DoubleSide});
       const needles=new T.MeshStandardMaterial({map:spray,vertexColors:true,roughness:.96,side:T.DoubleSide,alphaTest:.42});
-      dense.forceSinglePass=needles.forceSinglePass=true;
+      const cypress=dense.clone();cypress.color.setRGB(2.6,2.8,2.2);needles.color.setRGB(2.5,2.7,2.05);
+      // the shared leaf look: sun through the outer sprays, no grey sky sheen, one crown volume
+      dense.forceSinglePass=needles.forceSinglePass=cypress.forceSinglePass=true;
+      leafLook(needles,{through:.7});
+      const cypressCanopy=leafLook(cypress.clone(),{through:.5});cypressCanopy.color.multiplyScalar(1.3);
+      const denseCanopy=leafLook(dense.clone(),{through:.35,wrap:.35});denseCanopy.color.multiplyScalar(.85);
+      // (drift-takes-1: near the lens the facets of this reduced mesh read as black pieces; close-leaves.js cuts them into leaves)
+      closeLeaves(denseCanopy,loadCloseAtlas(CITY_ASSET_ROOT));
       gltf.scene.traverse(o=>{
         if(!o.isMesh)return;
         const kind=forms.findIndex(([name])=>o.name.startsWith(name));
-        if(kind!==-1)meshFor(o.geometry,o.name.endsWith('needles')?needles:dense,kind,false);
+        // The cypress vertex colours are near black in daylight: lift them to a deep green.
+        const leafy=/(canopy|needles)$/.test(o.name);
+        if(kind!==-1&&kind<2&&leafy)bendLeafNormals(o.geometry,{amount:.6,occlusion:.3});
+        if(kind!==-1)meshFor(o.geometry,o.name.endsWith('needles')?needles:leafy?(kind===0?cypressCanopy:denseCanopy):kind===0?cypress:dense,kind,false);
       });
       loaded=true;lastX=Infinity;
     },undefined,error=>{console.warn('[palace] trees',error);});

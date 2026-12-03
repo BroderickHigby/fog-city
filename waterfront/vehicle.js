@@ -1,12 +1,14 @@
 import { crossingBlend } from './soma-streets/crossing.mjs';
 import { createCabInterior } from './cab-interior.js';
 import { createOccupants } from './occupants/index.js';
+import { stepAirLift } from './cablecar-jump/air-lift.mjs';
 import { createBoarding } from './boarding/index.js';
 import { createDriverDoor } from './driver-door/index.js';
 import { createTaxiLighting } from './taxi-lighting/index.js';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { wheelTravel } from './driving-pose.mjs';
 import { patchLens } from './taxi-lighting/lens.js';
+import { registerSpot } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
 import openCabUrl from './assets/cab/cab-cross-open.glb?url';
 import cabUrl from './assets/cab/cab.glb?url';
 import * as T from 'three';
@@ -103,6 +105,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
   // The cluster and taxi meter displays sit where the taxi dashboard is.
   if (ride) interiorFrame.visible = false;
   const occupants = createOccupants({ assetRoot: CITY_ASSET_ROOT, renderer, cabin });
+  let airLift = null;
   body.add(occupants.group);
   const door = model.getObjectByName(cabin.frontRight ? 'door_FR' : 'door_RR');
   // The fare getting in and out at the curb, on the occupants' own rider body (waterfront/boarding).
@@ -178,7 +181,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
     beam.position.set(side * x, y, z);
     beam.target.position.set(side * 1.45, -0.1, -17);
     body.add(beam, beam.target);
-    return beam;
+    return registerSpot(beam);
   });
   // A sports car's dark lamps (beams, rear spill) are not among the scene's lights: showing the
   // car by day then changes no light count, so no material in the scene needs a new program.
@@ -288,6 +291,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
       });
       if (door) door.rotation.y = door.userData.openAngle * doorFraction;
       driverDoor.poseDoors(door, doorFraction);
+      airLift = stepAirLift(airLift, c.grounded !== false, dt); occupants.setDriverLift(airLift.y); // (the driver floats up in big air)
       if (steeringWheel) steeringWheel.rotation.z = steeringWheel.userData.radPerSteer * c.steer;
       lighting.update(c, brake, dt);
       dimLights();

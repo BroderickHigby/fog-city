@@ -12,7 +12,7 @@ import { fleetDrawLift, vehicleFamilyTiers } from '../family-models.js';
  * far), its paint on every tier: the best tier within FIELD_VIEW.nearTier m of the camera, the mid one
  * to FIELD_VIEW.midTier m, the far one beyond (the race's cost: eight cars on a grid). The calls of a ride view.
  */
-async function createTieredView(scene, id) {
+export async function createTieredView(scene, id) {
   const tiers = await vehicleFamilyTiers(id);
   const chassis = new T.Group(), body = new T.Group();
   chassis.name = 'race-rival:' + id;
@@ -119,7 +119,10 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
     }
     return c;
   }
+  let quiet = false;
   return {
+    /** No name tags (the trailer's clean frame, race test quiet; drift-takes-2). */
+    setQuiet(on) { quiet = Boolean(on); },
     /** The rivals of a race: [{ key, entry }]; views load in the background. */
     prepare(list) { for (const it of list) ensure(it.key, it.entry); },
     /** Each frame: list [{ key, entry, pose, susp, braking }] in the race; viewer: the camera's ground point. */
@@ -143,7 +146,7 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
             if (c.seated && !c.shadowOff) c.view.body.traverse((o) => { if (o.isSkinnedMesh) { o.castShadow = false; c.shadowOff = true; } });
           }
         }
-        c.tag.visible = d > FIELD_VIEW.tagFrom && d < FIELD_VIEW.tagTo;
+        c.tag.visible = !quiet && d > FIELD_VIEW.tagFrom && d < FIELD_VIEW.tagTo;
         c.tag.position.set(p.x, (p.y ?? 0) + 2.05, p.z);
       }
       for (const [key, c] of cars) if (!shown.has(key)) this.hide(key);
@@ -221,7 +224,7 @@ export function createCourseMenu({ onPick }) {
   if (!doc?.body) return { open: () => {}, close: () => {}, isOpen: () => open, pickFirst: () => {}, items: () => items };
   const el = doc.createElement('div');
   el.id = 'race-courses'; el.hidden = true; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Choose a race course');
-  el.style.cssText = 'position:fixed;right:16px;top:70px;z-index:40;width:min(360px,calc(100vw - 32px));max-height:calc(100vh - 100px);overflow:auto;padding:10px;border-radius:8px;background:rgba(16,20,26,.94);color:#eef1f5;font:14px/1.3 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.4)';
+  el.style.cssText = 'position:fixed;right:16px;top:70px;z-index:40;width:min(360px,calc(100vw - 32px));max-height:calc(100vh - 136px);overflow:auto;padding:10px;border-radius:8px;background:rgba(16,20,26,.94);color:#eef1f5;font:14px/1.3 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.4)';
   doc.body.append(el);
   function render() {
     el.innerHTML = `<div style="font-weight:700;margin:0 4px 8px">Race · choose a course <span style="opacity:.6;font-weight:400">· T or 1–${items.length}</span></div>`;

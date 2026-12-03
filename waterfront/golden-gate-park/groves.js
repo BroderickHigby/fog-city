@@ -13,6 +13,7 @@
 // and the Conservatory palms are drawn by their own modules.
 import * as T from 'three';
 import { cullInstances, passCullFor } from '../../src/render/pass-cull.ts';
+import { leafLook, bendLeafNormals } from '../../src/render/leaf-look.ts';
 import samples from './trees.json' with { type: 'json' };
 import walks from '../ggp-ground/walks.json' with { type: 'json' };
 import infill from '../ggp-ground/grove-infill.json' with { type: 'json' };
@@ -92,14 +93,18 @@ export function createGroves(scene, groundFn) {
     const fetchTree = (name) => fetch(CITY_ASSET_ROOT + 'models/vegetation/' + name + '.glb').then((r) => { if (!r.ok) throw new Error(name + ' ' + r.status); return r.arrayBuffer(); }).then(readTreeGlb);
     const model = (name) => Promise.all(['', '_lod1', '_lod2'].map((l) => fetchTree(name + l)));
     const [cypress, pine, round, spreading] = await Promise.all(['conifer-cypress', 'conifer-pine', 'broadleaf-round', 'broadleaf-spreading'].map(model));
-    const leafMat = (file, normal, tint) => new T.MeshStandardMaterial({ map: vegTex(file, true, false), normalMap: vegTex(normal, false, false), vertexColors: true, alphaTest: 0.42, side: T.DoubleSide, roughness: 0.92, color: tint });
+    // tree-leaves (2026-11-30): the shared leaf look (src/render/leaf-look.ts), as on the Panhandle
+    const leafMat = (file, normal, tint, look = {}) => leafLook(new T.MeshStandardMaterial({ map: vegTex(file, true, false), normalMap: vegTex(normal, false, false), normalScale: new T.Vector2(0.45, 0.45), vertexColors: true, alphaTest: 0.42, side: T.DoubleSide, roughness: 0.9, color: tint }), look);
+    const fills = new Map();
+    const fillMat = (m) => { if (!fills.has(m)) fills.set(m, leafLook(new T.MeshStandardMaterial({ map: m.map, normalMap: m.normalMap, normalScale: m.normalScale, vertexColors: true, alphaTest: 0.42, side: T.DoubleSide, roughness: 0.95, color: m.color.clone().multiplyScalar(0.62) }), { through: 0.35, wrap: 0.3 })); return fills.get(m); };
     const barkMat = (file, normal) => new T.MeshStandardMaterial({ map: vegTex(file, true), normalMap: vegTex(normal, false), vertexColors: true, roughness: 0.95 });
     const fromGlb = (lods, leaf) => lods.map((l) => ({ bark: l.bark, leaves: l.leaves, barkMat: barkMat(l.images.bark.map, l.images.bark.normalMap), leafMat: leaf ?? leafMat(l.images.leaves.map, l.images.leaves.normalMap, 0xffffff) }));
     const geo = (o) => { const g = new T.BufferGeometry(); for (const k of ['position', 'normal', 'uv', 'color']) g.setAttribute(k, new T.BufferAttribute(o[k], k === 'uv' ? 2 : 3)); g.setIndex(new T.BufferAttribute(o.index, 1)); g.computeBoundingSphere(); g.computeBoundingBox(); return g; };
-    const eucBark = barkMat('bark-plane.webp', 'bark-plane-normal.webp'), eucLeaf = leafMat('leaf-atlas-broadleaf.webp', 'leaf-atlas-broadleaf-normal.webp', 0xaebfa6);
-    const euc = [0, 1, 2].map((v) => ['hero', 'near', 'far'].map((lv) => { const e = eucalyptus(v, lv, 36); return { bark: geo(e.bark), leaves: geo(e.leaves), barkMat: eucBark, leafMat: eucLeaf }; }));
-    const cyprLeaf = leafMat('leaf-atlas-conifer.webp', 'leaf-atlas-conifer-normal.webp', 0xa6bb9c);
-    const pineLeaf = leafMat('leaf-atlas-conifer.webp', 'leaf-atlas-conifer-normal.webp', 0xc9d6b6);
+    const eucBark = barkMat('bark-plane.webp', 'bark-plane-normal.webp'), eucLeaf = leafMat('leaf-atlas-broadleaf.webp', 'leaf-atlas-broadleaf-normal.webp', 0xbfcaa6);
+    const euc = [0, 1, 2].map((v) => ['hero', 'near', 'far'].map((lv) => { const e = eucalyptus(v, lv, 36); return { bark: geo(e.bark), leaves: bendLeafNormals(geo(e.leaves), { amount: 0.45, occlusion: 0.3 }), barkMat: eucBark, leafMat: eucLeaf }; }));
+    const cyprLeaf = leafMat('leaf-atlas-conifer.webp', 'leaf-atlas-conifer-normal.webp', 0xb6c8a4, { through: 0.7 });
+    const pineLeaf = leafMat('leaf-atlas-conifer.webp', 'leaf-atlas-conifer-normal.webp', 0xd0dcbc, { through: 0.7 });
+    for (const lods of [cypress, pine, round, spreading]) lods.forEach((l, i) => bendLeafNormals(l.leaves, { amount: i < 2 ? 0.75 : 0.5, occlusion: i < 2 ? 0.42 : 0.2 }));
     const sets = { eucalyptus: euc, cypress: [fromGlb(cypress, cyprLeaf)], pine: [fromGlb(pine, pineLeaf)], round: [fromGlb(round)], spreading: [fromGlb(spreading)] };
     const cap = new Map();
     for (const t of trees) { const k = t.species + ':' + (t.seed % sets[t.species].length); cap.set(k, (cap.get(k) ?? 0) + 1); }
@@ -115,7 +120,7 @@ export function createGroves(scene, groundFn) {
           for (const m of [bark, leaves]) { m.count = 0; m.name = `Golden Gate Park tree ${sp}.${v} level ${level}`; m.castShadow = level < 2; root.add(m); cull(m); }
           let fill = null;
           if (sp !== 'eucalyptus' && level < 2) {
-            fill = new T.InstancedMesh(lods[1].leaves, lod.leafMat, n);
+            fill = new T.InstancedMesh(lods[1].leaves, fillMat(lod.leafMat), n);
             fill.count = 0; fill.name = bark.name + ' fill'; root.add(fill); cull(fill);
           }
           return { bark, leaves, fill };
@@ -162,6 +167,9 @@ export function createGroves(scene, groundFn) {
         q.setFromAxisAngle(yAxis, (t.seed % 628) / 100);
         mtx.compose(pos.set(t.x, y - 0.15, t.z), q, scl.set(w, k, w));
         const m = variant.levels[level];
+        const ta = ((t.seed * 7919) % 1000) / 1000, tl = 0.9 + 0.18 * (((t.seed * 104729) % 1000) / 1000);
+        c.setRGB(tl * (0.94 + 0.12 * ta), tl, tl * (1.04 - 0.1 * ta)); // a small tint change for each tree
+        m.leaves.setColorAt(m.leaves.count, c); if (m.fill) m.fill.setColorAt(m.fill.count, c);
         m.bark.setMatrixAt(m.bark.count++, mtx); m.leaves.setMatrixAt(m.leaves.count++, mtx);
         if (m.fill && d < FILL_M) {
           q.setFromAxisAngle(yAxis, (t.seed % 628) / 100 + 1.9);
@@ -171,7 +179,7 @@ export function createGroves(scene, groundFn) {
         counts[level]++;
       }
     }
-    if (models) for (const variants of Object.values(models)) for (const v of variants) for (const l of v.levels) for (const m of [l.bark, l.leaves, l.fill]) if (m) { m.instanceMatrix.needsUpdate = true; m.visible = m.count > 0; }
+    if (models) for (const variants of Object.values(models)) for (const v of variants) for (const l of v.levels) for (const m of [l.bark, l.leaves, l.fill]) if (m) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; m.visible = m.count > 0; }
     for (const m of [far.near, far.edge, far.trunks]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; m.visible = m.count > 0; }
     info.levels = counts;
   }

@@ -8,7 +8,8 @@ import { landmarkBlips } from "../../src/ui/landmarks.ts";
 import { allPositions,box,loadModel,triangleCount } from "./glb.ts";
 import { ROOT,readJson } from "../helpers.ts";
 
-const budget:Record<string,number>={"415-mission":24000,"600-montgomery":16000,"coit-tower":8000,"city-hall":16000,"sutro-tower":12000,"golden-gate-bridge":30000,"bay-bridge-west":30000,"grace-cathedral":12000,"dragon-gate":6000,"mission-dolores":6000,"conservatory-of-flowers":8000,"sutro-baths":6000};
+// city-hall is no longer the recovered interim model: assets/blender/models/city_hall.py rebuilt it (tests/assets/city-hall.test.ts).
+const budget:Record<string,number>={"415-mission":24000,"600-montgomery":16000,"coit-tower":8000,"sutro-tower":12000,"golden-gate-bridge":40000,"bay-bridge-west":30000,"grace-cathedral":12000,"dragon-gate":6000,"mission-dolores":6000,"conservatory-of-flowers":8000,"sutro-baths":6000};
 describe("recovered original project landmarks",()=>{
   it("registers all requested priority towers and preserves the modern Palace/Ferry placements",()=>{
     const entries=parseLandmarks(placements);expect(entries.skipped).toEqual([]);

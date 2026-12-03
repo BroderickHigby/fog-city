@@ -1,0 +1,124 @@
+// The frame-rate watch (air-perf, 2026-12-01). One call in main.js, right after the look is made:
+//   installAirPerf({ renderer, look });
+// airWetPavement() gives the wet road's mirror (waterfront/wet-pavement) its Medium settings; the call also
+// installs the shader gate (air-perf/shader-gate.js) and Medium's every-second-frame sun shadow.
+//
+// On a page whose quality was chosen by the GPU class (no ?quality= flag and no saved menu choice,
+// load-time/quality.js), the watch measures the frame interval once the city is playable. When the
+// median frame takes longer than 22 ms (under some 45 fps) for three windows of 3 s in a row (after the
+// first 10 s and once no held file is loading), it steps down:
+//   1. a pixel ratio above 1 drops to 1 (the GPU fills fewer pixels: 2.25x fewer at 1.5);
+//   2. the look's finishing picture drops its multisampling and ambient occlusion (shadows, grade stay);
+// and the next visit starts one quality level lower (localStorage fogcity.quality.auto). A hidden tab,
+// the menu's fly-around before the city is ready, a ?quality= flag, a saved choice, ?trailer and
+// ?quality=cinema are never touched. window.__airPerf.info() for tests.
+import { pageQuality, AUTO_KEY, LEVELS } from '../load-time/quality.js';
+import { installShaderGate } from './shader-gate.js';
+import { installTextureGate } from './texture-gate.js';
+import { installShadowProxies } from './shadow-proxy.js';
+import { AIR_LITE } from './lite.js';
+import { installHiddenMatrixSkip } from './hidden-matrix.js';
+import { deliveryStats } from './deliveries.js';
+
+
+const WINDOW_MS = 3000;
+const SETTLE_MS = 10000;
+const SLOW_MEDIAN_MS = 22;
+
+/** The step the watch takes after `slowWindows` slow windows in a row (pure, for the spec). */
+export function nextStep({ step, slowWindows, pixelRatio }) {
+  if (slowWindows < 3 || step >= 2) return null;
+  if (step === 0 && pixelRatio > 1) return 'pixel-ratio';
+  return 'look';
+}
+
+export function median(values) {
+  if (!values.length) return 0;
+  const s = values.slice().sort((a, b) => a - b);
+  return s[s.length >> 1];
+}
+
+/**
+ * Wet-road mirror options for this page's level (spread into createWetPavement's options). Medium (the
+ * MacBook Air level): the mirror starts at the wet pass's smaller steps (0.3 of the screen, objects within
+ * 500 m, then 0.25 and 280 m) with 2x MSAA: the stock first step drew some 700 objects again (a second
+ * city render) at dusk. High and Low are unchanged.
+ */
+export function airWetPavement(level = pageQuality.level) {
+  if (level !== 'medium' || pageQuality.cinema || (typeof location !== 'undefined' && new URLSearchParams(location.search).has('trailer'))) return {};
+  return { steps: [{ scale: 0.3, far: 500 }, { scale: 0.25, far: 280 }], samples: 2 };
+}
+
+export function installAirPerf({ renderer, look }) {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(location.search);
+  const watch = pageQuality.source === 'auto' && !pageQuality.cinema && !params.has('trailer') && params.get('airWatch') !== '0';
+  const state = { level: pageQuality.level, source: pageQuality.source, watching: watch, step: 0, steps: [], slowWindows: 0, lastMedian: 0 };
+  const shaderGate = installShaderGate({ renderer, enabled: !pageQuality.cinema && !params.has('trailer') && params.get('shaderGate') !== '0' });
+  const textureGate = installTextureGate({ renderer, enabled: !pageQuality.cinema && !params.has('trailer') && params.get('texGate') !== '0',
+    halve: (pageQuality.level === 'medium' || pageQuality.level === 'low') && params.get('texHalf') !== '0' }); // (air-perf 3: half-size large maps)
+  const shadowProxies = installShadowProxies({ renderer, enabled: AIR_LITE && params.get('shadowProxy') !== '0' });
+  const hiddenSkip = installHiddenMatrixSkip({ enabled: AIR_LITE && params.get('hiddenSkip') !== '0' }); // air-perf 3
+  // What is still arriving for the picture on screen (air-perf/ready.js): a short reason, or null.
+  state.busy = () => (textureGate.waiting > 0 ? 'textures' : (shaderGate.busy?.() ?? 0) > 0 ? 'shaders' : (window.__loadGate?.stats?.().inflight ?? 0) > 0 ? 'files' : null);
+  window.__airPerf = { info: () => ({ ...state, busy: state.busy(), pixelRatio: renderer.getPixelRatio(), shadowEvery, shaderGate: { ...shaderGate }, textureGate: { ...textureGate }, shadowProxies: { ...shadowProxies }, hiddenSkip: { ...hiddenSkip }, deliveries: { ...deliveryStats } }) };
+  // Medium: the sun's shadow map is drawn on every second frame. The receivers read the shadow matrix of
+  // the frame it was drawn in (three keeps it with the map), so the still city's shadows stay put; a moving
+  // car's shadow is one frame late. The shadow pass was a third of the scene's draws. ?shadowEvery=1 turns it off.
+  const shadowEvery = pageQuality.level === 'medium' && !pageQuality.cinema && !params.has('trailer') ? Math.max(1, Number(params.get('shadowEvery') ?? 2) || 1) : 1;
+  if (shadowEvery > 1 && renderer.shadowMap) {
+    let n = 0;
+    const sm = renderer.shadowMap;
+    sm.autoUpdate = false; sm.needsUpdate = true;
+    const beat = () => { requestAnimationFrame(beat); if (++n % shadowEvery === 0) sm.needsUpdate = true; };
+    requestAnimationFrame(beat);
+  }
+  // Medium: meshes under 2 px on screen are left out of the frame (the detail cull's limit is 1 px;
+  // src/render/pass-cull.ts). ?detailPx= sets the multiplier.
+  const detailPx = Number(params.get('detailPx') ?? (pageQuality.level === 'medium' && !pageQuality.cinema && !params.has('trailer') ? 2 : 1)) || 1;
+  if (detailPx !== 1) import('../../src/render/pass-cull.ts').then(({ DetailCull }) => { DetailCull.pxScale = detailPx; }).catch(() => {});
+  state.detailPx = detailPx;
+  if (!watch) return state;
+  let readyAt = 0, start = 0, prev = 0;
+  const intervals = [];
+  function lowerNextVisit() {
+    const i = LEVELS.indexOf(state.level);
+    if (i > 0) try { localStorage.setItem(AUTO_KEY, LEVELS[i - 1]); } catch {}
+  }
+  function take(kind) {
+    state.step++;
+    state.steps.push(kind);
+    if (kind === 'pixel-ratio') {
+      renderer.setPixelRatio(1);
+      renderer.setSize(innerWidth, innerHeight);
+    } else {
+      const s = structuredClone(look.settings);
+      s.msaa = 0; s.ao = { ...s.ao, on: false };
+      look.setLevel(s);
+      lowerNextVisit();
+      state.step = 2; // the last step
+    }
+    state.slowWindows = 0;
+  }
+  function tick(t) {
+    if (state.step < 2) requestAnimationFrame(tick);
+    if (!readyAt) {
+      if (document.body.classList.contains('city-ready')) readyAt = t;
+      prev = t;
+      return;
+    }
+    // (judged only once the start's held files are in: their decode and upload are not the steady frame rate)
+    const loading = (window.__loadGate?.pending?.() ?? 0) > 0;
+    if (t - readyAt < SETTLE_MS || document.hidden || loading) { prev = t; start = t; intervals.length = 0; return; }
+    intervals.push(t - prev); prev = t;
+    if (t - start < WINDOW_MS) return;
+    state.lastMedian = +median(intervals).toFixed(1);
+    state.slowWindows = state.lastMedian > SLOW_MEDIAN_MS ? state.slowWindows + 1 : 0;
+    intervals.length = 0; start = t;
+    const kind = nextStep({ step: state.step, slowWindows: state.slowWindows, pixelRatio: renderer.getPixelRatio() });
+    if (kind) take(kind);
+  }
+  document.addEventListener('visibilitychange', () => { intervals.length = 0; start = prev = performance.now(); });
+  requestAnimationFrame(tick);
+  return state;
+}

@@ -3,6 +3,7 @@ import foolishGame from "./assets/radio/foolish-game.mp3?url";
 import thisBeat from './assets/radio/this-beat.mp3?url';
 import loveIsTheFunk from './assets/radio/love-is-the-funk.mp3?url';
 import { createRadioHost } from './radio-host.mjs';
+import { robotVoiceOn, builtInSpeaker } from './voices/robot.mjs';
 import { createCityGuide } from './bay-fm/city-guide.mjs';
 import guideScript from './bay-fm/guide-lines.json';
 import nightLife from './assets/radio/night-life.mp3?url';
@@ -58,8 +59,9 @@ const broadcasts = [
 ].filter(([, url]) => url);
 
 // Recorded lines, one folder per host: assets/radio/guide/<host>/<line id>.mp3. The folder may be
-// empty (scripts/audio/generate-bayfm-guide.mjs fills it): a line with no file is read by the
-// browser's own voice (below), or runs as a caption when the browser has none.
+// empty (scripts/audio/generate-bayfm-guide.mjs fills it): a line with no file runs as a caption
+// only. The browser's own voice (below) reads it only with ?robotVoice=1 (owner, 2026-11-30: the
+// built-in voice is "too robotic").
 const guideClips = import.meta.glob('./assets/radio/guide/*/*.mp3', { eager: true, query: '?url', import: 'default' });
 const clipUrl = (host, id) => guideClips[`./assets/radio/guide/${host}/${id}.mp3`] ?? null;
 export const BAY_FM_HOSTS = Object.freeze(Object.entries(guideScript.hosts).map(([id, host]) => ({ id, label: host.label })));
@@ -72,7 +74,7 @@ export function savedBayFmHost() {
   return hostIds[0];
 }
 
-// Stand-in voices until a host has recordings: a woman for host A (Australian first, like the
+// Test-only stand-in voices (?robotVoice=1) for a line with no recording: a woman for host A (Australian first, like the
 // recorded host), a man for host B. Only voices that run on the device are used, so no line text
 // leaves the machine. Novelty voices are not in the lists.
 const builtInNames = {
@@ -147,14 +149,15 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
     const saved=Number(globalThis.localStorage.getItem('bayFmNextSong'));
     if(Number.isInteger(saved) && saved>=0 && saved<broadcasts.length)index=saved;
   } catch { /* Storage is optional. */ }
-  // Chrome loads its voice list on the first request.
-  try { globalThis.speechSynthesis?.getVoices(); } catch { /* The built-in voice is optional. */ }
+  // The built-in voice only for testing (?robotVoice=1); Chrome loads its voice list on the first request.
+  const robot = robotVoiceOn();
+  if (robot) try { globalThis.speechSynthesis?.getVoices(); } catch { /* The built-in voice is optional. */ }
   let generalCursor = 0;
   try { generalCursor = Number(globalThis.localStorage.getItem('bayFmGuideCursor')) || 0; } catch { /* Storage is optional. */ }
   const guide = createCityGuide({ places: guideScript.places, general: guideScript.general, generalCursor });
   const host = createRadioHost(context, bus, gain, player, guide,
     () => hostOn && !blocked && !isMuted() && !document.hidden && !budget?.onFoot,
-    { clipUrl, speak: speakBuiltIn, host: savedBayFmHost(), budget, musicOn: () => enabled && !blocked, onLine: line => {
+    { clipUrl, speak: builtInSpeaker(speakBuiltIn), host: savedBayFmHost(), budget, musicOn: () => enabled && !blocked, onLine: line => {
       // Continue the general rotation across page reloads and short rides.
       try { globalThis.localStorage.setItem('bayFmGuideCursor', String(guide.status().generalCursor)); } catch { /* optional */ }
       onLine(line);

@@ -7,6 +7,7 @@
 import * as T from 'three';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { Mesher } from './mesher.js';
+import { streetPoint, ALONG } from './site.mjs';
 
 export const PAT = Object.freeze({
   plain: 0, siding: 1, fishScale: 2, diamond: 3, boards: 4, brick: 5, channel: 6, shingle: 7,
@@ -108,6 +109,19 @@ vec3 patBump(vec3 surfPos, vec3 surfNorm, vec2 dHdxy, float faceDir){
 /** The street lamps in front of the row (world positions of the heads; set by row.js) and the street height there. */
 const LAMPS = { value: [new T.Vector3(0, -1e4, 0), new T.Vector3(0, -1e4, 0), new T.Vector3(0, -1e4, 0), new T.Vector3(0, -1e4, 0)] };
 const STREET_Y = { value: 0 };
+// The row's south end on Steiner (s = 60.8 m, just north of the corner apartments) and the street direction: the even
+// wash fades out past it, so the apartment front is lit by its windows.
+const ROW_END = { value: new T.Vector2(...streetPoint(60.8, 0)) };
+const ROW_ALONG = { value: new T.Vector2(ALONG[0], ALONG[1]) };
+/** Repair round: at night the corner apartments' walls take this share of the scene light (1.0 = off), so the lit
+ * windows stand out of a dim wall as in the night photographs. Only the block between the row and Hayes. Round 2:
+ * 0.55 to 0.75 once the lamp pool was traced (wall at night about 18 % red, sRGB, from the postcard eye). */
+export const APARTMENT_NIGHT_WALL = 0.75;
+/** Repair round 2: the warm glow on the apartment front was the lamp-pool term of the wash below (measured: 86 % of
+ * the wall's light at night). The v1 row-curb lamp point at s 69 stands 1.4 m in front of the apartments, and the pool
+ * falls off slowly (half at 9.5 m), so it lit the front up to the fifth floor. On the apartment walls the even wash is
+ * off and the pool keeps this share, on the garage storey only (it fades out 3 to 9 m over the street). */
+export const APARTMENT_NIGHT_POOL = 0.18;
 export function setStreetLamps(points, streetY) {
   points.slice(0, 4).forEach((p, i) => LAMPS.value[i].set(p[0], p[1], p[2]));
   STREET_Y.value = streetY;
@@ -117,9 +131,10 @@ function addPatterns(material, key) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.fcNight = fcUniforms.fcNight;
     shader.uniforms.alamoLamps = LAMPS; shader.uniforms.alamoStreetY = STREET_Y;
+    shader.uniforms.alamoRowEnd = ROW_END; shader.uniforms.alamoAlong = ROW_ALONG;
     shader.vertexShader = 'attribute vec2 patUv;\nattribute float pat;\nvarying vec2 vPatUv;\nvarying float vPat;\nvarying vec3 vPatWorld;\n' +
       shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvPatUv = patUv; vPat = pat;\nvPatWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    shader.fragmentShader = 'uniform float fcNight;\nuniform vec3 alamoLamps[4];\nuniform float alamoStreetY;\n' + PATTERN_GLSL + shader.fragmentShader
+    shader.fragmentShader = 'uniform float fcNight;\nuniform vec3 alamoLamps[4];\nuniform float alamoStreetY;\nuniform vec2 alamoRowEnd;\nuniform vec2 alamoAlong;\n' + PATTERN_GLSL + shader.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         int patId = int(vPat + 0.5);
         float patPix = max(length(fwidth(vPatUv)), 1e-5);
@@ -139,7 +154,22 @@ function addPatterns(material, key) {
         float patPool = 0.0;
         for (int i = 0; i < 4; i++) { vec3 dl = vPatWorld - alamoLamps[i]; patPool += 1.0 / (1.0 + dot(dl, dl) / 90.0); }
         float patLow = 1.0 - smoothstep(4.0, 16.0, vPatWorld.y - alamoStreetY);
-        totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.62, 0.30) * patWest * patNight * (0.22 + 0.55 * min(patPool, 1.2) + 0.18 * patLow);`)
+        // Postcard pass: the even glow stops above the houses' eaves (16 to 28 m over the street), so the tall corner
+        // apartment house is lit by its windows, not floodlit.
+        float patHigh = 1.0 - smoothstep(16.0, 28.0, vPatWorld.y - alamoStreetY);
+        // Repair round: past the row's south end (the corner apartments) the even and low glow drop to a quarter.
+        float patRow = 1.0 - smoothstep(0.0, 6.0, dot(vPatWorld.xz - alamoRowEnd, alamoAlong));
+        float patRowK = mix(0.25, 1.0, patRow);
+        // The apartment walls: past the row end (the front starts 0.4 m south of it), before Hayes, east of Steiner's
+        // centre line within 28 m.
+        vec2 patRel = vPatWorld.xz - alamoRowEnd;
+        float patEast = -dot(patRel, vec2(-alamoAlong.y, alamoAlong.x));
+        float patApt = smoothstep(0.0, 0.4, dot(patRel, alamoAlong)) * (1.0 - smoothstep(40.0, 46.0, dot(patRel, alamoAlong))) * (1.0 - smoothstep(28.0, 32.0, patEast)) * step(0.0, patEast);
+        // Repair round 2: no even wash on the apartments, and only a faint lamp pool on their garage storey.
+        float patAptPool = mix(1.0, ${APARTMENT_NIGHT_POOL.toFixed(2)} * (1.0 - smoothstep(3.0, 9.0, vPatWorld.y - alamoStreetY)), patApt);
+        totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.62, 0.30) * patWest * patNight * ((0.22 * patHigh + 0.18 * patLow) * patRowK * (1.0 - patApt) + 0.55 * min(patPool, 1.2) * patAptPool);
+        // The apartment walls take less of the scene light at night, so the lit windows stand out of a dim wall.
+        diffuseColor.rgb *= mix(1.0, ${APARTMENT_NIGHT_WALL.toFixed(2)}, patApt * patNight);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         if (patNear > 0.0) {
           // Limit the slope a pattern edge can give one pixel (about 30 degrees), so edges never flash.
@@ -165,43 +195,61 @@ export function createMaterials() {
   const glass = new T.MeshStandardMaterial({ name: 'alamo:glass', vertexColors: true, roughness: 0.06, metalness: 0.15, envMapIntensity: 1.5 });
   // Lit rooms and lamps follow the game's light_* convention: emissive materials named light_room_lit (2.6 at
   // night, off by day) and light_lantern (2.4 at night, 0.3 by day), eased by the shared fcNight.
-  const nightLight = (name, colour, day, night) => {
+  const nightLight = (name, colour, day, night, vary = false) => {
     const m = new T.MeshStandardMaterial({ name, vertexColors: true, roughness: 0.2, metalness: 0, envMapIntensity: 0.8, emissive: new T.Color(colour), emissiveIntensity: 1 });
     m.onBeforeCompile = (shader) => {
       shader.uniforms.fcNight = fcUniforms.fcNight;
-      shader.vertexShader = 'attribute vec2 patUv;\nvarying vec2 vLitUv;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvLitUv = patUv;');
-      shader.fragmentShader = 'uniform float fcNight;\nvarying vec2 vLitUv;\n' + shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      shader.vertexShader = 'attribute vec2 patUv;\nattribute float light;\nvarying vec2 vLitUv;\nvarying float vLitK;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvLitUv = patUv;\nvLitK = light;');
+      shader.fragmentShader = 'uniform float fcNight;\nvarying vec2 vLitUv;\nvarying float vLitK;\n' + shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float litGlow = mix(${day.toFixed(2)}, ${night.toFixed(2)}, smoothstep(0.15, 0.9, fcNight));
-        float litPane = 0.8 + 0.2 * sin(vLitUv.x * 9.0) * sin(vLitUv.y * 7.0);
-        totalEmissiveRadiance *= litGlow * litPane;`);
+        float litPane = 0.94 + 0.06 * sin(vLitUv.x * 9.0) * sin(vLitUv.y * 7.0);
+        // Postcard pass: each lit room its own light (splitGlass puts a per-window value in light: 1 +- 0.45).
+        // Low values: a drawn blind or a lamp at the back (dim, deep amber); high values: a bright room, a few
+        // in cool white (a screen or an LED ceiling light).
+        float litK = ${vary ? 'clamp(vLitK - 1.0, -0.5, 0.5)' : '0.0'};
+        float litLevel = litK < -0.2 ? 0.28 + (litK + 0.5) : 0.95 + litK * 0.9;
+        // Repair round 2: the cool tint is applied to the orange emissive (linear 1, 0.36, 0.076), so it has to lift
+        // green and blue a lot to read as cool white (about linear 0.45, 0.49, 0.53, the same brightness as warm).
+        vec3 litTint = litK < -0.2 ? vec3(1.0, 0.72, 0.45) : (litK > 0.36 ? vec3(0.45, 1.35, 7.0) : vec3(1.0));
+        totalEmissiveRadiance *= litGlow * litPane * litLevel * litTint;`);
     };
     m.customProgramCacheKey = () => name + '-alamo';
     return m;
   };
-  const light_room_lit = nightLight('light_room_lit', 0xffa24e, 0, 2.6);
+  const light_room_lit = nightLight('light_room_lit', 0xffa24e, 0, 2.6, true);
   const light_lantern = nightLight('light_lantern', 0xffc77a, 0.3, 2.4);
   return { paint, roof, glass, metal, ground, light_room_lit, light_lantern };
 }
 
-/** The glass mesher split by its light value: unlit panes, lit rooms (1), lamps (2). */
-function splitGlass(m) {
+/** A stable 0..1 value for a point (the first corner of a window pane). */
+function windowHash(x, y, z) {
+  const v = Math.sin(Math.round(x * 20) * 12.9898 + Math.round(y * 20) * 78.233 + Math.round(z * 20) * 37.719) * 43758.5453;
+  return v - Math.floor(v);
+}
+
+/** The glass mesher split by its light value: unlit panes, lit rooms (1), lamps (2). A share `cool` of the lit
+ * rooms gets a light value in the cool-white band (materials.js nightLight: light above 1.36). */
+function splitGlass(m, cool = 0) {
   const out = { glass: new Mesher(), light_room_lit: new Mesher(), light_lantern: new Mesher() };
   const keys = ['glass', 'light_room_lit', 'light_lantern'];
   for (let i = 0; i < m.p.length / 3; i += 3) {
-    const t = out[keys[Math.min(2, Math.round(m.l[i]))]];
+    const key = Math.min(2, Math.round(m.l[i])), t = out[keys[key]];
+    // A lit room: one light value per window (the two triangles of a pane share their first point), 1 +- 0.45.
+    let lv = key === 1 ? 1 + (windowHash(m.p[i * 3], m.p[i * 3 + 1], m.p[i * 3 + 2]) - 0.5) * 0.9 : null;
+    if (lv !== null && cool > 0 && windowHash(m.p[i * 3 + 2], m.p[i * 3], m.p[i * 3 + 1]) < cool) lv = 1.37 + 0.07 * windowHash(m.p[i * 3 + 1], m.p[i * 3 + 2], m.p[i * 3]);
     for (let k = i; k < i + 3; k++) {
       t.p.push(m.p[k * 3], m.p[k * 3 + 1], m.p[k * 3 + 2]); t.c.push(m.c[k * 3], m.c[k * 3 + 1], m.c[k * 3 + 2]);
-      t.q.push(m.q[k * 2], m.q[k * 2 + 1]); t.s.push(m.s[k]); t.l.push(m.l[k]);
+      t.q.push(m.q[k * 2], m.q[k * 2 + 1]); t.s.push(m.s[k]); t.l.push(lv ?? m.l[k]);
     }
   }
   return out;
 }
 
 /** One mesh per non-empty Mesher, named name:key (glass split into the light_* materials). */
-export function buildMeshes(group, meshers, materials, name, { frame = null, shadows = true } = {}) {
+export function buildMeshes(group, meshers, materials, name, { frame = null, shadows = true, cool = 0 } = {}) {
   let triangles = 0;
   const all = { ...meshers };
-  if (all.glass) Object.assign(all, splitGlass(all.glass));
+  if (all.glass) Object.assign(all, splitGlass(all.glass, cool));
   for (const [key, m] of Object.entries(all)) {
     if (!m.triangles) continue;
     const mesh = new T.Mesh(m.geometry(frame), materials[key]);

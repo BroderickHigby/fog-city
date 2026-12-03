@@ -6,7 +6,7 @@ import { clamp, rand } from './rig.mjs';
 import { side, wave, blendPose } from './moves.mjs';
 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-export const WAVE_M = 13, LOOK_M = 22, CAR_LOOK_M = 30;
+export const WAVE_M = 13, LOOK_M = 22, CAR_LOOK_M = 30, CAR_PASS_M = 40;
 
 /**
  * Reaction of member m (with its current activity state st, group frame) to the player at
@@ -20,12 +20,17 @@ export function reactTo(g, m, st, target, o) {
   if (o.onFoot) {
     if (d < WAVE_M && waver && !st.pose.ground) { want = 1; kind = 'wave'; }
     else if (d < LOOK_M && (looker || waver)) want = 1;
+  } else if (d < CAR_PASS_M && (o.speed ?? 0) > 2.5 && !st.pose.ground) {
+    // park-fun: a car rolls past on the park road. People turn to it; some wave, some cheer with both arms up.
+    const fan = rand(m.seed, 'fan');
+    want = 1; kind = fan < 0.32 ? 'wave' : fan < 0.5 ? 'cheer' : 'look';
   } else if (d < CAR_LOOK_M + (o.sports ? 12 : 0) && (looker || o.sports)) want = o.sports ? 1 : 0.8;
   if (o.stare > 0.02) { want = Math.max(want, o.stare); kind = 'stare'; }
   const k = 1 - Math.exp(-o.dt * (want > m.react ? 3 : 1.5));
   m.react += (want - m.react) * k;
   m.wave += ((kind === 'wave' ? 1 : 0) - m.wave) * k;
-  return { weight: m.react, kind, bearing, wave: m.wave, distance: d };
+  m.cheer = (m.cheer ?? 0) + ((kind === 'cheer' ? 1 : 0) - (m.cheer ?? 0)) * k;
+  return { weight: m.react, kind, bearing, wave: m.wave, cheer: m.cheer, distance: d, car: !o.onFoot };
 }
 
 /** The member's pose and heading with the reaction blended in. */
@@ -47,8 +52,15 @@ export function reactionPose(m, st, r, t) {
     pose = blendPose(pose, { ...base, ...whoa, hTurn: clamp(rel2, -1, 1) * 0.7, cTurn: clamp(rel2, -1, 1) * 0.3 }, w, d);
     return { pose, heading };
   }
-  const look = clamp(rel, -1.25, 1.25) * w;
+  // a car going by: people on their feet turn half round to it (the seated keep their seat and turn the head)
+  if (r.car && !ground && !pose.seated && st.turnable !== false) heading += clamp(rel, -1.6, 1.6) * 0.55 * w;
+  const rel3 = wrap(r.bearing - heading);
+  const look = clamp(r.car ? rel3 : rel, -1.25, 1.25) * w;
   pose = { ...pose, hTurn: (pose.hTurn ?? 0) * (1 - w) + look * (ground ? 0.8 : 0.65), cTurn: (pose.cTurn ?? 0) + (ground ? 0 : look * 0.35) };
   if (r.wave > 0.05 && !ground) pose = blendPose(pose, wave(d, t + (m.seed % 7), pose, 1), clamp(r.wave, 0, 1), d);
+  if ((r.cheer ?? 0) > 0.05 && !ground) {
+    const c = Math.abs(Math.sin(t * 8 + (m.seed % 5)));
+    pose = blendPose(pose, { ...pose, handL: side(-1, 0.16 + 0.04 * c, 0.55, -0.08), handR: side(1, 0.16 + 0.04 * c, 0.55, -0.08), elbowL: undefined, elbowR: undefined, mouth: 0.9, hNod: -0.2 }, clamp(r.cheer, 0, 1), d);
+  }
   return { pose, heading };
 }

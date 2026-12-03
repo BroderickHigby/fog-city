@@ -14,6 +14,11 @@
 //   scrape    a continuous grind (concrete, panel, steel or post) that follows
 //             the sliding speed and the force into the surface
 // Event fields come from impacts.mjs: kind, sub, level, gain, pan, behind, speed.
+// Kerbs and landings also play recorded clips when `samples` (a Map of clip id to AudioBuffer,
+// filled by street-audio.js) holds them: kerb-sounds.mjs picks the clip, level and pitch; the
+// synthesised recipe stays under the recording. The floor sliding on a kerb plays the recorded
+// underbody loop. Until the clips arrive (or if a fetch fails) the synthesised sounds play alone.
+import { kerbPlan, underbodyLoop } from './kerb-sounds.mjs';
 
 const KIND_GAIN = { wall: 0.9, post: 0.8, vehicle: 0.9, streetcar: 0.95, cone: 1, curb: 0.9, landing: 0.8 };
 const SCRAPE_GAIN = { concrete: 0.55, panel: 0.42, steel: 0.4, post: 0.4 };
@@ -64,7 +69,7 @@ function sharedBuffers(ctx) {
   return b;
 }
 
-export function createImpactVoices(ctx, bus, { maxVoices = 10, makeup = 2.2 } = {}) {
+export function createImpactVoices(ctx, bus, { maxVoices = 10, makeup = 2.2, samples = null } = {}) {
   const { noise, grit } = sharedBuffers(ctx);
   // Impacts sit 8 dB above the engine and road at speed. A fast limiter holds
   // the hardest hits under full scale instead of letting them clip.
@@ -81,7 +86,11 @@ export function createImpactVoices(ctx, bus, { maxVoices = 10, makeup = 2.2 } = 
   const active = [];
   let started = 0,
     stolen = 0,
-    scraper = null;
+    scraper = null,
+    looper = null,
+    strikes = 0;
+  // What the recordings did (for tests and QA: events, not ears).
+  const recorded = { played: {}, loops: 0, synthOnly: 0 };
 
   function voice(event, when, inCar) {
     while (active.length >= maxVoices) {
@@ -179,6 +188,19 @@ export function createImpactVoices(ctx, bus, { maxVoices = 10, makeup = 2.2 } = 
           track(osc, t + d * 2.4 + 0.01);
         });
       },
+      // A recorded clip (an AudioBuffer) at `amp` and `rate`, through this voice's tone and pan.
+      sample(t, buffer, amp, rate = 1) {
+        const src = ctx.createBufferSource(),
+          g = ctx.createGain();
+        src.buffer = buffer;
+        src.playbackRate.value = rate;
+        g.gain.value = amp;
+        src.connect(g);
+        g.connect(sum);
+        sources.push(g);
+        src.start(t);
+        track(src, t + buffer.duration / rate + 0.01);
+      },
       grains(t, count, spread, lo, hi, q, decay, amp, delay = 0) {
         for (let i = 0; i < count; i++) {
           const r = rand();
@@ -204,7 +226,20 @@ export function createImpactVoices(ctx, bus, { maxVoices = 10, makeup = 2.2 } = 
         if (at >= 0) active.splice(at, 1);
       },
     };
-    RECIPES[event.kind]?.(tools, when, event, inCar);
+    const plan = samples ? kerbPlan(event, strikes) : null;
+    const ready = plan && plan.layers.every((l) => samples.get(l.clip));
+    if (plan) strikes++;
+    if (ready) {
+      for (const l of plan.layers) {
+        tools.sample(when + l.delay, samples.get(l.clip), l.gain / Math.max(0.05, level.gain.value / (KIND_GAIN[event.kind] ?? 0.8)), l.rate);
+        recorded.played[l.clip] = (recorded.played[l.clip] ?? 0) + 1;
+      }
+      // (the synthesised thump under it, at its share)
+      RECIPES[event.kind]?.(scaled(tools, plan.synth), when, event, inCar);
+    } else {
+      if (plan) recorded.synthOnly++;
+      RECIPES[event.kind]?.(tools, when, event, inCar);
+    }
     active.push(v);
     started++;
     return v;
@@ -218,6 +253,56 @@ export function createImpactVoices(ctx, bus, { maxVoices = 10, makeup = 2.2 } = 
 
   /** Follow a scrape each tick: a state from impacts.mjs, or null when it ends. */
   function scrape(state, when = ctx.currentTime, { inCar = false } = {}) {
+    // The floor on a kerb: the recorded underbody loop when it is loaded, else the synthesised grind.
+    const loop = underbodyLoop(state), buffer = loop && samples?.get('underbody-scrape');
+    if (buffer) {
+      if (scraper && !scraper.fading) synthScrape(null, when, inCar);
+      followLoop(loop, buffer, state, when, inCar);
+      return;
+    }
+    if (looper) endLoop(when);
+    synthScrape(state, when, inCar);
+  }
+
+  function followLoop(loop, buffer, state, when, inCar) {
+    if (!looper) {
+      const src = ctx.createBufferSource(),
+        tone = ctx.createBiquadFilter(),
+        level = ctx.createGain(),
+        panner = ctx.createStereoPanner();
+      src.buffer = buffer;
+      src.loop = true;
+      shade(tone, inCar, state.behind);
+      level.gain.value = 0;
+      src.connect(tone);
+      tone.connect(level);
+      level.connect(panner);
+      panner.connect(master);
+      // (a random point in the loop: two scrapes in a row do not start the same way)
+      src.start(when, ((strikes * 0.618) % 1) * buffer.duration);
+      src.onended = () => {
+        for (const n of [src, tone, level, panner]) n.disconnect();
+      };
+      looper = { src, tone, level, panner, inCar, behind: !!state.behind };
+      recorded.loops++;
+    }
+    looper.level.gain.setTargetAtTime(loop.gain, when, 0.04);
+    looper.src.playbackRate.setTargetAtTime(loop.rate, when, 0.06);
+    looper.panner.pan.setTargetAtTime((state.pan ?? 0) * (inCar ? 0.6 : 1), when, 0.03);
+    if (looper.inCar !== inCar || looper.behind !== !!state.behind) {
+      shade(looper.tone, inCar, state.behind);
+      looper.inCar = inCar;
+      looper.behind = !!state.behind;
+    }
+  }
+
+  function endLoop(when) {
+    looper.level.gain.setTargetAtTime(0, when, 0.06);
+    looper.src.stop(when + 0.4);
+    looper = null;
+  }
+
+  function synthScrape(state, when, inCar) {
     if (!state) {
       if (scraper && !scraper.fading) {
         scraper.fading = true;
@@ -317,7 +402,24 @@ export function createImpactVoices(ctx, bus, { maxVoices = 10, makeup = 2.2 } = 
   return {
     hit,
     scrape,
-    info: () => ({ active: active.length, started, stolen, scraping: scraper && !scraper.fading ? scraper.material : null }),
+    info: () => ({
+      active: active.length,
+      started,
+      stolen,
+      scraping: looper ? 'underbody' : scraper && !scraper.fading ? scraper.material : null,
+      recorded: { played: { ...recorded.played }, loops: recorded.loops, synthOnly: recorded.synthOnly, loaded: samples ? [...samples.keys()] : [] },
+    }),
+  };
+}
+
+// The same tools with every level times `share` (the synthesised layer under a recording).
+function scaled(tools, share) {
+  return {
+    ...tools,
+    thump: (t, f0, f1, decay, amp) => tools.thump(t, f0, f1, decay, amp * share),
+    noise: (t, type, f, q, decay, amp, attack, rate) => tools.noise(t, type, f, q, decay, amp * share, attack, rate),
+    ring: (t, partials, decay, amp) => tools.ring(t, partials, decay, amp * share),
+    grains: (t, count, spread, lo, hi, q, decay, amp, delay) => tools.grains(t, count, spread, lo, hi, q, decay, amp * share, delay),
   };
 }
 

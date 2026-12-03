@@ -1,0 +1,125 @@
+// node --test waterfront/night-lights/plan.spec-node.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { FLOODLIT, LAMP_CELL, SPACING, cellKey, lampPlan, nightLevel } from './plan.mjs';
+
+const roads = {
+  nodes: [{ id: 'a', x: 0, z: 0, y: 10 }, { id: 'b', x: 0, z: -360, y: 46 }, { id: 'c', x: 100, z: 0, y: 0 }],
+  edges: [
+    { id: 'e1', a: 'a', b: 'b', kind: 'residential', widthM: 10, points: [[0, 0], [0, -360]] },
+    { id: 'e2', a: 'a', b: 'c', kind: 'freeway', widthM: 20, points: [[0, 0], [100, 0]] },
+  ],
+};
+
+test('lamps run along lit streets only, one every SPACING metres, alternate sides at the kerb', () => {
+  const lamps = lampPlan(roads);
+  assert.equal(lamps.length, Math.floor((360 - SPACING / 2) / SPACING) + 1);
+  for (const l of lamps) assert.equal(Math.abs(l.x), 5.6);
+  for (let i = 1; i < lamps.length; i++) {
+    assert.equal(Math.sign(lamps[i].x), -Math.sign(lamps[i - 1].x));
+    assert.ok(Math.abs(lamps[i].z - lamps[i - 1].z - -SPACING) < 1e-6);
+  }
+});
+
+test('a lamp takes the street height from its end nodes, with the grade along the street', () => {
+  const [first] = lampPlan(roads);
+  assert.ok(Math.abs(first.y - (10 + 36 * (SPACING / 2) / 360)) < 0.01);
+  assert.ok(Math.abs(first.gz - -0.1) < 1e-4 && first.gx === 0);
+  assert.equal(first.cell, cellKey(first.x, first.z));
+});
+
+test('the whole city plan stays within budget and every lamp has a finite height', () => {
+  const sf = JSON.parse(readFileSync(new URL('../../public/tiles/sf/roads.json', import.meta.url)));
+  const lamps = lampPlan(sf);
+  assert.ok(lamps.length > 30000 && lamps.length < 70000, `${lamps.length} lamps`);
+  assert.ok(lamps.every((l) => Number.isFinite(l.y)));
+  const cells = new Set(lamps.map((l) => l.cell));
+  assert.ok(cells.size < 1200);
+  assert.equal(LAMP_CELL, 400);
+});
+
+test('night level: off by day and in clear morning, low in fog, most of the way at dusk, full at night', () => {
+  assert.equal(nightLevel(0.04), 0);
+  assert.equal(nightLevel(0.08), 0);
+  assert.ok(nightLevel(0.6) > 0 && nightLevel(0.6) < 0.2);
+  assert.ok(nightLevel(0.86) > 0.7);
+  assert.equal(nightLevel(1), 1);
+  assert.equal(nightLevel(NaN), 0);
+});
+
+test('every floodlit landmark names meshes that exist in the models the game draws', () => {
+  const nodes = (file) => {
+    const b = readFileSync(new URL('../../public/models/' + file, import.meta.url));
+    const j = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString());
+    return new Set(j.nodes.map((n) => n.name));
+  };
+  const files = { coit_tower: 'coit-telegraph-hill.glb', ferry_building: 'ferry-building.glb',
+    palace_of_fine_arts: 'palace-of-fine-arts.glb', golden_gate_bridge: 'golden-gate-span.glb', bay_bridge_west: 'bay-bridge-west.glb' };
+  for (const spec of FLOODLIT) {
+    const list = [files[spec.root]].flat(), sets = list.map(nodes);
+    for (const names of sets) assert.ok(names.has(spec.root), spec.id + ' root');
+    // every model the game may draw for this landmark has at least one of the named meshes
+    for (const m of spec.meshes) assert.ok(sets.some((names) => names.has(m)), `${spec.id}: ${m}`);
+    assert.match(spec.color, /^#[0-9a-f]{6}$/);
+  }
+  // City Hall lights itself (light_tower_flood materials): it must not get a second wash
+  assert.ok(!FLOODLIT.some((s) => s.root === 'city_hall'));
+  assert.ok([...nodes('city-hall.glb')].some((n) => /^light_tower_flood/.test(n)));
+});
+
+test('ferry-bridge-look: the Ferry tower is lit stage by stage, the Bay Bridge cables and towers do not blow out', () => {
+  const tower = FLOODLIT.find((s) => s.id === 'ferry-tower');
+  assert.ok(tower.strength <= 0.6, 'tower strength ' + tower.strength);
+  assert.ok(Array.isArray(tower.bands) && tower.bands.length >= 5 && tower.bands.length <= 8);
+  assert.equal(tower.bands[0], 0);
+  for (let i = 1; i < tower.bands.length; i++) assert.ok(tower.bands[i] > tower.bands[i - 1]);
+  // the tower mesh runs 18 m to 75.4 m above the ground: every ledge inside it
+  assert.ok(tower.bands.at(-1) < 75.4 - 18);
+  assert.ok(tower.bandLow > 0.2 && tower.bandLow < 0.8 && tower.bandLength > 1);
+  const cables = FLOODLIT.find((s) => s.id === 'bay-lights'), towers = FLOODLIT.find((s) => s.id === 'bay-bridge-towers');
+  assert.ok(cables.strength <= 2 && cables.sparkle && cables.points, 'cables ' + cables.strength);
+  assert.ok(towers.strength <= 0.05, 'towers ' + towers.strength);
+  // the shader takes at most 8 bands (night-lights/index.js bandArray)
+  const src = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  assert.match(src, /uniform float uBands\[8\]/);
+  assert.match(src, /export function bandArray/);
+});
+
+test('a flood with a dusk share is turned down while the sky is light and is full at night (retakes-v1)', async () => {
+  const { duskShare } = await import('./plan.mjs');
+  assert.equal(duskShare(0.86), 0);   // dusk (the weather's night value): the share applies in full
+  assert.equal(duskShare(1), 1);      // night: the flood as before
+  assert.equal(duskShare(0.98), 1);
+  assert.ok(duskShare(0.93) > 0.4 && duskShare(0.93) < 0.6);
+  assert.equal(duskShare(undefined), 0);
+  const tower = FLOODLIT.find((f) => f.id === 'ferry-tower'), front = FLOODLIT.find((f) => f.id === 'ferry-front');
+  // (dusk-tower) near the tower the dusk share lights the stone (0.09 read charcoal from the plaza); through the lit dusk
+  // haze (S28, 650 m off) it stays at most a quarter (the trailer's clipped tower)
+  assert.ok(tower.dusk >= 0.3 && tower.dusk <= 0.6, 'the tower flood at dusk near: lit, not its night strength');
+  assert.ok(tower.duskFar > 0.05 && tower.duskFar <= 0.25, 'the tower flood at dusk through haze: a quarter of its night strength at most');
+  assert.ok(front.dusk <= 0.7);
+  assert.equal(tower.strength, 0.52);  // night look of ferry-bridge-look kept
+  // every other flood has no dusk share: it is unchanged
+  for (const f of FLOODLIT) if (!f.id.startsWith('ferry-')) assert.equal(f.dusk, undefined, f.id);
+  const src = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  assert.match(src, /uDark: shared\.dark/);
+  assert.match(src, /mix\(uDuskTint \* share, vec3\(1\.0\), uDark\)/);
+});
+
+test('the dusk share goes from near to far with the haze on the way, and keeps the S28 share (dusk-tower)', async () => {
+  const { duskFloodShare, DUSK_HAZE } = await import('./plan.mjs');
+  const tower = FLOODLIT.find((f) => f.id === 'ferry-tower'), front = FLOODLIT.find((f) => f.id === 'ferry-front');
+  assert.equal(duskFloodShare(tower, 0.02), tower.dusk);   // the plaza, 60 m off (fog amount 0.02)
+  assert.equal(duskFloodShare(tower, 0.04), tower.dusk);   // the review front camera, 128 m off (0.04)
+  assert.equal(duskFloodShare(tower, 0.3), tower.duskFar); // S28 near, 650 m off (0.30)
+  assert.equal(duskFloodShare(tower, 0.34), tower.duskFar); // S28 front85, 720 m off (0.34)
+  const mid = duskFloodShare(tower, (DUSK_HAZE[0] + DUSK_HAZE[1]) / 2);
+  assert.ok(mid < tower.dusk && mid > tower.duskFar);
+  // a flood with no duskFar keeps one share at every distance; a flood with no dusk keeps its full strength
+  assert.equal(duskFloodShare(front, 0.3), front.dusk);
+  assert.equal(duskFloodShare(FLOODLIT.find((f) => f.id === 'coit-tower'), 0.3), 1);
+  const src = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  assert.match(src, /smoothstep\(uHaze\.x, uHaze\.y, nlHaze\(vWorld\)\)/);
+  assert.match(src, /uFogParams: fcUniforms\.fcFogParams/);
+});

@@ -10,6 +10,7 @@ const labels: Readonly<Record<string, string>> = {
   "415-mission": "Salesforce Tower",
   "600-montgomery": "Transamerica Pyramid",
   "city-hall": "San Francisco City Hall",
+  "oracle-park": "Oracle Park",
   "sutro-tower": "Sutro Tower",
   "golden-gate-bridge": "Golden Gate Bridge",
   "bay-bridge-west": "Bay Bridge west span",

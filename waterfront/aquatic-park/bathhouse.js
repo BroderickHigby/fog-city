@@ -1,13 +1,16 @@
 import { rgb } from '../marina-landmarks/geometry.js';
 import { wallRect } from '../marina-landmarks/parts.js';
 import { museumPoint, SHOREFRONT_Y as Y } from './site.mjs';
+import { ensureAquatic } from './surface.js';
 
 // Roof limits in metres from the 2025 orthophoto. Storey heights, portholes,
 // loggia bays and entrance piers follow the elevations in HABS CA-2225, sheet 8.
-const shell = rgb(0xe7e3d9), sill = rgb(0xd3cfc3), paving = rgb(0xcbbba5);
+// Second pass (2026-11-30): gleaming white walls, dark reflective glass in thin steel frames (Commons r01-r05).
+const shell = rgb(0xf3f1ea), sill = rgb(0xe3e0d7), paving = rgb(0xcbbba5);
 const terrace = rgb(0xb89280), slate = rgb(0x586a61), slateEdge = rgb(0x44534c);
-const metal = rgb(0xc2c2b8), frame = rgb(0x747d7c), shade = rgb(0x544e46);
-const coveGlass = rgb(0x3e5965), darkGlass = rgb(0x29393c);
+const metal = rgb(0xdcdcd5), frame = rgb(0x4f5858), shade = rgb(0x544e46);
+// Panes with a warm (red over blue) colour glow at night in the apGlass shader (surface.js); by day all read dark.
+const coveGlass = rgb(0x1e2a30), darkGlass = rgb(0x182226), litGlass = rgb(0x2a2722);
 const north = [-.1587, 0, -.9873], south = [.1587, 0, .9873], up = [0, 1, 0];
 const face = (t, side) => ({ at: (s, offset = 0) => museumPoint(s, t + offset * side), out: side > 0 ? south : north });
 const pos = (s, t, h) => { const [x,z] = museumPoint(s,t); return [x,Y+h,z]; };
@@ -28,14 +31,14 @@ function deck(s0,s1,t0,t1,r) {
 const world = ring => ring.map(([s,t])=>museumPoint(s,t));
 
 function glazing(kit, detail, side, a, b, lo, hi, rows, cols, color=coveGlass) {
-  wall(kit.glass,side,a,b,lo,hi,color,.035);
+  wall(kit.b.apGlass,side,a,b,lo,hi,color,.035);
   for(let i=1;i<rows;i++){
     const h=lo+(hi-lo)*i/rows;
-    wall(detail.metal,side,a,b,h-.027,h+.027,frame,.068);
+    wall(detail.metal,side,a,b,h-.018,h+.018,frame,.068);
   }
   for(let i=1;i<cols;i++){
     const s=a+(b-a)*i/cols;
-    wall(detail.metal,side,s-.026,s+.026,lo,hi,frame,.068);
+    wall(detail.metal,side,s-.017,s+.017,lo,hi,frame,.068);
   }
 }
 
@@ -49,7 +52,7 @@ function ribbonEnds(kit,detail,ring,lo,hi,rows) {
     const nx=dz/length,nz=-dx/length;
     const panel={out:[nx,0,nz],at:(s,o)=>[a[0]+dx*s/length+nx*o,a[1]+dz*s/length+nz*o]};
     const jamb=i%4===0 ? .19 : .002;
-    if(length>2*jamb) glazing(kit,detail,panel,jamb,length-jamb,lo,hi,rows,1);
+    if(length>2*jamb) glazing(kit,detail,panel,jamb,length-jamb,lo,hi,rows,1,i%9===4?litGlass:coveGlass);
   }
 }
 
@@ -93,7 +96,7 @@ function entranceRamp(kit,detail,apronTop,floor) {
 function streetEntrance(kit,detail,ground) {
   const street=face(10.2,1), floor=4.48;
   for(const s of [12.8,16.7,20.65,59.3,63.25,67.2]){
-    for(const [r,o,col,builder] of [[1.10,.047,sill,detail.matte],[.94,.072,metal,detail.metal],[.885,.092,darkGlass,kit.glass]]){
+    for(const [r,o,col,builder] of [[1.10,.047,sill,detail.matte],[.94,.072,metal,detail.metal],[.885,.092,darkGlass,kit.b.apGlass]]){
       const ring=Array.from({length:24},(_,i)=>{
         const theta=i*Math.PI/12;
         return pos(s+r*Math.cos(theta),10.2+o,6.82+r*Math.sin(theta));
@@ -176,14 +179,15 @@ export const bathhouseRoofRings = {
 };
 
 export function bathhouse(kit,detail,ground) {
+  ensureAquatic(kit); ensureAquatic(detail);
   const body=main.slice();
   body.splice(27,0,[23.1,-6.2],[23.1,-3.88],[55.75,-3.88],[55.75,-6.2]);
   kit.matte.prism(bathhouseRoofRings.main,(x,z)=>Math.min(Y-.45,ground(x,z)-.22),Y+4.48,sill,{top:paving});
-  kit.matte.prism(world(body),Y+4.48,Y+9.1,shell,{top:false});
-  kit.matte.prism(bathhouseRoofRings.main,Y+9.1,Y+11.05,shell,{top:terrace,bottom:sill});
-  kit.matte.prism(bathhouseRoofRings.middle,Y+11.04,Y+15.4,shell,{top:terrace});
-  kit.matte.prism(bathhouseRoofRings.eastAnnex,Y+11.04,Y+13.81,shell,{top:sill});
-  kit.matte.prism(bathhouseRoofRings.pilotHouse,Y+15.39,Y+18.8,shell,{top:sill});
+  kit.b.apShell.prism(world(body),Y+4.48,Y+9.1,shell,{top:false});
+  kit.b.apShell.prism(bathhouseRoofRings.main,Y+9.1,Y+11.05,shell,{top:terrace,bottom:sill});
+  kit.b.apShell.prism(bathhouseRoofRings.middle,Y+11.04,Y+15.4,shell,{top:terrace});
+  kit.b.apShell.prism(bathhouseRoofRings.eastAnnex,Y+11.04,Y+13.81,shell,{top:sill});
+  kit.b.apShell.prism(bathhouseRoofRings.pilotHouse,Y+15.39,Y+18.8,shell,{top:sill});
 
   ribbonEnds(kit,detail,main,4.83,9.06,4);
   ribbonEnds(kit,detail,middle,11.4,13.67,3);
@@ -198,7 +202,7 @@ export function bathhouse(kit,detail,ground) {
     wall(kit.matte,front,a,b,.44,3.32,rgb(0x8e9e9f),.042);
     for(let j=0;j<7;j++){
       const left=a+.08+j*.86;
-      wall(kit.glass,front,left,left+.675,1.49,3.16,i===3?darkGlass:coveGlass,.074);
+      wall(kit.b.apGlass,front,left,left+.675,1.49,3.16,i===3?darkGlass:(i+j)%5===1?litGlass:coveGlass,.074);
     }
     wall(detail.matte,front,a,b,1.38,1.53,shell,.10);
   }
@@ -217,14 +221,14 @@ export function bathhouse(kit,detail,ground) {
   for (let i=0;i<5;i++){
     const a=23.1+i*6.75, b=a+5.65;
     if(i<4) {
-      kit.matte.prism(rect(b,a+6.75,-6.2,-5.32),Y+4.48,Y+9.1,shell,{top:false});
+      kit.b.apShell.prism(rect(b,a+6.75,-6.2,-5.32),Y+4.48,Y+9.1,shell,{top:false});
       reveal(b,-1,-5.32);
       reveal(a+6.75,1,-5.32);
     }
     const inner=face(-3.88,-1);
     wall(kit.matte,inner,a,b,4.48,9.1,shade,.012);
     glazing(kit,detail,inner,a+.25,b-.25,4.53,8.64,2,5,darkGlass);
-    wall(kit.matte,inner,a+.19,b-.19,8.61,8.93,rgb(0xb9a08e),.066);
+    wall(kit.b.apShell,inner,a+.19,b-.19,8.61,8.93,sill,.066);
     rail(detail,[[a,-6.1],[b,-6.1]],4.5,false);
 
   }
@@ -235,8 +239,17 @@ export function bathhouse(kit,detail,ground) {
     else for(const [a,b] of [[27.62,29.47],[50.68,52.46]]) glazing(kit,detail,mid,a,b,11.4,13.67,3,2);
   }
   glazing(kit,detail,face(-1.9,-1),38.46,41.68,15.72,16.96,2,3);
+  // Three tiers of ship's rails: the main deck, the upper deck and the pilot house.
   rail(detail,main,11.05);
   rail(detail,middle,15.4);
+  rail(detail,cabin,18.8);
+  // Portholes along the east annex and the pilot house, bay side.
+  for (const [s,t,h] of [[57.6,-1.35,12.45],[59.3,-1.35,12.45],[61.0,-1.35,12.45],[36.2,-1.9,17.6],[43.9,-1.9,17.6]]) {
+    for (const [r,o,col,builder] of [[.46,.04,sill,detail.matte],[.38,.06,metal,detail.metal],[.33,.075,darkGlass,kit.b.apGlass]]) {
+      const ring=Array.from({length:16},(_,i)=>{const a=i*Math.PI/8;return pos(s+r*Math.cos(a),t-o,h+r*Math.sin(a));});
+      builder.polygonFacing(ring,col,north);
+    }
+  }
   streetEntrance(kit,detail,ground);
 
   // The central nautical mast and its two shorter side poles sit on the pilot house.
@@ -245,10 +258,25 @@ export function bathhouse(kit,detail,ground) {
     kit.metal.cylinder(x,Y+18.74,z,r,h-18.74,metal,7);
   }
   detail.metal.rod(pos(37.94,2.70,26.32),pos(42.08,2.70,26.32),.056,metal,6);
+  usFlag(detail,39.94+.09,2.7,28.45);
   for(const s of [37.98,42.04])
     detail.metal.rod(pos(s,2.70,26.32),pos(39.94,2.70,28.36),.015,metal,4);
 }
 
+/** The flag at the masthead, flown east on the prevailing westerly (photograph r03). */
+function usFlag(detail,s0,t,top) {
+  const len=1.9, h=1.0, red=rgb(0xa8222e), white=rgb(0xf2f0ea), blue=rgb(0x283c6e);
+  const P=(s,y)=>pos(s0+s,t+.18*Math.sin(s*2.2),y);
+  for(let k=0;k<7;k++){
+    const y1=top-k*h/7, y0=y1-h/7, col=k%2?white:red;
+    for(let j=0;j<4;j++){
+      const a=len*j/4,b=len*(j+1)/4;
+      if(k<4 && b<=len*.4) continue;
+      detail.matte.panel(P(a,y0),P(b,y0),P(b,y1),P(a,y1),col);
+    }
+  }
+  detail.matte.panel(P(0,top-h*4/7),P(len*.4,top-h*4/7),P(len*.4,top),P(0,top),blue);
+}
 function sign(s,t,h,normal) {
   const [x,z]=museumPoint(s,t);
   return {x,z,y:Y+h,normal};

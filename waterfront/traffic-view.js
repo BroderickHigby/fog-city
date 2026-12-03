@@ -1,24 +1,36 @@
-import { fleetDrawLift, vehicleFamilyTiers } from './family-models.js';
+import { fleetDrawLift, vehicleFamilyFar, vehicleFamilyTiers } from './family-models.js';
 import { createFleetLighting, refineFamily } from './taxi-lighting/fleet.js';
 import { fleetTier, tierSlots } from './fleet-tiers.mjs';
-import { streetVehicles } from './street-vehicles.mjs';
+import { sportsVehicles, streetVehicles } from './street-vehicles.mjs';
 import * as T from 'three';
+import { warm } from './load-time/warm.js';
+// The start waits only for each family's far tier file (about 130 KB): every moving car is drawn with it
+// at first. The near and middle files (about 15 MB for the fleet) come after the menu is playable; each
+// car then swaps to its three tiers (the look of before). The swap happens out of view or in a frame.
 export async function createTrafficView(scene, traffic) {
-  const models = await Promise.all(traffic.vehicles.map((v) => vehicleFamilyTiers(v.model.id)));
+  const specs = new Map([...streetVehicles, ...sportsVehicles].map((spec) => [spec.id, spec]));
+  const farRoots = await Promise.all(traffic.vehicles.map((v) => vehicleFamilyFar(v.model.id)));
   const group = new T.Group();
   scene.add(group);
   // Refines the shared family materials (parked cars too) and owns the moving cars' lamps.
-  const fleet = await createFleetLighting(scene, group, traffic.vehicles.length);
-  // The near and far tier files share materials with nobody, so refine them the same way.
-  await Promise.all(
-    streetVehicles.map(async (spec) => {
+  const fleet = await createFleetLighting(scene, group, traffic.vehicles.length, { wait: false });
+  const env = () => scene.environment ?? null;
+  // The far files share materials with nobody: refine them as the near and far files were refined before.
+  await Promise.all(streetVehicles.map(async (spec) => {
+    const root = await vehicleFamilyFar(spec.id).catch(() => null);
+    if (root) refineFamily(root, spec, env());
+  }));
+  traffic.vehicles.forEach((v, i) => { const spec = specs.get(v.model.id); if (spec) refineFamily(farRoots[i], spec, env()); });
+  // After the start: every street family's three tiers, refined (the middle files by the fleet lighting).
+  const allTiers = Promise.all([
+    fleet.refined,
+    ...streetVehicles.map(async (spec) => {
       const set = await vehicleFamilyTiers(spec.id).catch(() => null);
-      if (set) for (const r of [set.near, set.far]) if (r !== set.mid) refineFamily(r, spec, scene.environment ?? null);
+      if (set) for (const r of [set.near, set.far]) if (r !== set.mid) refineFamily(r, spec, env());
     }),
-  );
+  ]);
   const palette = ['#657983', '#864b41', '#788175', '#b8aea2', '#475560', '#dce2e4', '#344e6b', '#943d31', '#b4af95'];
-  const cars = traffic.vehicles.map((v, i) => {
-    const { near, mid, far } = models[i];
+  const buildCar = (v, i, { near, mid, far }) => {
     // One clone per distinct tier file; with no tier files this is the single clone of before.
     const { unique, slot } = tierSlots([near, mid, far]);
     const tiers = unique.map((source) => source.clone(true));
@@ -61,7 +73,27 @@ export async function createTrafficView(scene, traffic) {
       tiers,
       tier: undefined,
     };
+  };
+  const cars = traffic.vehicles.map((v, i) => buildCar(v, i, { near: farRoots[i], mid: farRoots[i], far: farRoots[i] }));
+  // The near and middle tiers, after the start: once every family is refined, swap each car's root.
+  traffic.vehicles.forEach((v, i) => {
+    void Promise.all([vehicleFamilyTiers(v.model.id), allTiers]).then(([set]) => {
+      if (set.near === farRoots[i] && set.mid === farRoots[i]) return; // a family with one file: nothing to add
+      const next = buildCar(v, i, set);
+      return warm(next.root).then(() => swap(i, next));
+    }).catch((error) => console.warn('[traffic] fleet tiers', v.model.id, error));
   });
+  // The new root (built hidden, its shaders compiled) takes the old one's place.
+  function swap(i, next) {
+    const old = cars[i];
+    next.root.position.copy(old.root.position);
+    next.root.quaternion.copy(old.root.quaternion);
+    next.root.visible = old.root.visible;
+    next.wheels.forEach((w, k) => { const was = old.wheels[k % 4]; if (w && was) w.rotation.copy(was.rotation); });
+    group.remove(old.root);
+    fleet.drop(old.lamps);
+    cars[i] = next;
+  }
   function update(player, dt) {
     traffic.vehicles.forEach((v, i) => {
       const car = cars[i],

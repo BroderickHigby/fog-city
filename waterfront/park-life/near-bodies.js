@@ -16,6 +16,7 @@ const FORGET_S = 8;
 const BONES = ['Pelvis', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head', 'MJaw',
   ...['L', 'R'].flatMap((s) => ['Clavicle', 'UpperArm', 'Forearm', 'Hand', 'Thigh', 'Calf', 'Foot', 'Toe0'].map((n) => s + '_' + n))];
 
+const LIMBS = ['Pelvis', 'L_UpperArm', 'R_UpperArm', 'L_Forearm', 'R_Forearm', 'L_Hand', 'R_Hand', 'L_Thigh', 'R_Thigh', 'L_Calf', 'R_Calf', 'L_Foot', 'R_Foot'];
 const outfitOf = (m) => CROWD_FILES[(m.seed >>> 3) % CROWD_FILES.length];
 
 export function createNearBodies(parent, max = NEAR_MAX) {
@@ -34,7 +35,9 @@ export function createNearBodies(parent, max = NEAR_MAX) {
     loader.loadAsync(CITY_ASSET_ROOT + url).then(async (gltf) => {
       try { await compactCrowdAvatar(gltf.scene, { alphaTest: HAIR_ALPHA_CUT }); } catch { /* keep the authored primitives */ }
       const box = new T.Box3().setFromObject(gltf.scene);
-      rec.gltf = gltf; rec.height = box.max.y - box.min.y; rec.state = 'ready';
+      rec.gltf = gltf; rec.height = box.max.y - box.min.y;
+      // park-fun: a body whose limb bones cannot be found would stand in its bind pose (a T-pose): keep the instanced figure
+      rec.state = LIMBS.every((n) => gltf.scene.getObjectByName('Bip01_' + n)) ? 'ready' : 'failed';
     }).catch(() => { rec.state = 'failed'; });
     return rec;
   }

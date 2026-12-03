@@ -90,6 +90,8 @@ export function createOccupants({assetRoot='/',renderer=null,driver=DRIVER_FILE,
   let driverClaim=null;
   const driverFrame=cabin?.driverOffset ? new T.Group() : group;
   if(cabin?.driverOffset){driverFrame.position.fromArray(cabin.driverOffset);group.add(driverFrame);}
+  // (the driver lifted in his seat in big air: cablecar-jump/air-lift.mjs, set by setDriverLift; 0 at rest)
+  let driverLift=0;
   const passengerSeat=passengerSeatFor(cabin);
   const ready=loadSeated(load,driver,SEATS.driver,renderer,compact).then(c=>{
     if(disposed){disposeSeated(c);return false;}
@@ -131,6 +133,12 @@ export function createOccupants({assetRoot='/',renderer=null,driver=DRIVER_FILE,
     group,
     /** Resolves true once the driver is seated (false if the model could not load). */
     ready,
+    /** The seated driver's lift (m) over his seat: cablecar-jump/air-lift.mjs. */
+    setDriverLift(y){
+      if(!driverBody||driverClaim){driverLift=0;return;}
+      driverLift=y;driverBody.root.position.y=driverBody.poses.seated.rootPos.y+y;
+    },
+    get driverLift(){return driverLift;},
     /** Load the rider for passenger `id` ahead of boarding; resolves true when it can be shown. */
     prepare(id){return disposed||id==null?Promise.resolve(false):prepareFile(riderFileFor(id));},
     /** True once passenger `id`'s rider body is loaded (waterfront/boarding gates the boarding on it). */

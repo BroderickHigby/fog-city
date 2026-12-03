@@ -30,7 +30,8 @@ export const pipsReady = (b) => Math.floor((b.units - b.reserve + 1e-9) / BOOST.
 /** Units into the meter from a source ('cell', 'gold', 'drift', 'slip', 'nearMiss', 'launch'). */
 export function gainBoost(b, units, source = 'other') {
   if (!(units > 0)) return b;
-  const room = BOOST.max - b.units, add = Math.min(room, units);
+  // (`cap`: a larger meter, set by an upgraded tune in race-car.mjs; BOOST.max without one)
+  const room = (b.cap ?? BOOST.max) - b.units, add = Math.min(room, units);
   return { ...b, units: b.units + add, gained: Object.freeze({ ...b.gained, [source]: (b.gained[source] ?? 0) + add }) };
 }
 

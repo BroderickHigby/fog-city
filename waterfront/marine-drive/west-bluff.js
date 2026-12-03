@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {Builder,rgb,triangulate} from '../marina-landmarks/geometry.js';
 import {warmingHut} from './warming-hut.js';
+import {createRiprap} from '../golden-gate-set/riprap.js';
 import {shopVisitor} from './shop-visitor.js';
 import {insideWharf,wharf,eastShore,storeShore,driveShore,hutPoint,hutLocal,hutLength,hutWidth} from './west-bluff-site.mjs';
 
@@ -25,7 +26,7 @@ function subdivide(line,spacing) {
 }
 
 export function createWestBluff(scene,ground) {
-  const built=new Builder(),piers=new Builder(),rocks=new Builder(),floors=grid(),obstacles=grid();
+  const built=new Builder(),piers=new Builder(),rocks=new Builder(),riprap=createRiprap(),floors=grid(),obstacles=grid();
   const group=new T.Group();group.name='West Bluff · Warming Hut, Torpedo Wharf and Fort Point shore';
   const deckY=ground(-6781.2,-1440)+.04;
   // Keep the neck flush with the existing apron. The platform remains level offshore.
@@ -67,7 +68,7 @@ export function createWestBluff(scene,ground) {
       const p=cross[i];
       if(rail) {
         built.box(p.x,p.y,p.z,.17,.15,.045,0,steel);
-        built.rod(p.outer,[p.x,p.y+.915,p.z],.048,steel,7);
+        built.rod(p.outer,[p.x,p.y+.915,p.z],.026,steel,7);
       }
       if(!i)continue;
       const a=cross[i-1], b=p;
@@ -75,7 +76,7 @@ export function createWestBluff(scene,ground) {
       built.quadFacing(a.outer,b.outer,[b.x,-1,b.z],[a.x,-1,a.z],salt,[-a.nx,0,-a.nz]);
       built.beam(a.x,a.y-.035,a.z,b.x,b.y-.035,b.z,rail?.35:.47,rail?.12:.38,concrete);
       if(rail){
-        for(const y of [.455,.915])built.rod([a.x,a.y+y,a.z],[b.x,b.y+y,b.z],y>.5?.047:.035,caps,8);
+        for(const y of [.455,.915])built.rod([a.x,a.y+y,a.z],[b.x,b.y+y,b.z],y>.5?.026:.02,caps,8);
       }
       // Rock armour sits below the public path, on its seaward side.
       const shoulder=p=>[p.x-p.nx*.7,p.y-.66,p.z-p.nz*.7];
@@ -83,8 +84,13 @@ export function createWestBluff(scene,ground) {
       rocks.quadFacing(shoulder(a),shoulder(b),toe(b),toe(a),seaRock[(i>>2)%seaRock.length],[0,1,0]);
       const dist=1.0+.5*Math.sin(i*4.23);
       const x=(a.x+b.x)*.5-a.nx*dist,z=(a.z+b.z)*.5-a.nz*dist;
-      rocks.ball(x,Math.max(-.24,(a.y+b.y)*.5-1.55),z,1.22+.36*Math.sin(i*2.1),seaRock[i%seaRock.length],.7,0);
-      rocks.ball(x-a.nx*1.6,.08+.14*Math.sin(i),z-a.nz*1.6,1.2+.32*Math.sin(i*3.23),seaRock[(i+2)%seaRock.length],.68,0);
+      // Granite armour stone in mixed sizes down the slope, and the surf at its foot (golden-gate-set).
+      const tx=b.x-a.x,tz=b.z-a.z,seed=i*1.618+(kind==='aluminum'?.3:0);
+      riprap.add(x,Math.max(-.2,(a.y+b.y)*.5-1.45),z,.95+.3*Math.sin(i*2.1),seed);
+      riprap.add(x-a.nx*1.7+tx*.3,.25+.2*Math.sin(i),z-a.nz*1.7+tz*.3,.9+.3*Math.sin(i*3.23),seed+.11);
+      riprap.add(x-a.nx*3.2-tx*.25,-.15+.15*Math.sin(i*1.7),z-a.nz*3.2-tz*.25,.75+.3*Math.sin(i*5.1),seed+.23);
+      if(i%2)riprap.add(x-a.nx*.6+tx*.45,(a.y+b.y)*.5-.95,z-a.nz*.6+tz*.45,.55+.15*Math.sin(i*7.3),seed+.37);
+      riprap.shore((a.x+b.x)*.5-a.nx*3.9,(a.z+b.z)*.5-a.nz*3.9,-a.nx,-a.nz);
     }
     barrier(line);
   }
@@ -152,6 +158,7 @@ export function createWestBluff(scene,ground) {
   for(const [name,builder] of [['maritime seawall and rail',built],['Torpedo Wharf fishing deck',piers],['shoreline riprap',rocks]]){
     const m=new T.Mesh(builder.geometry(),material);m.name=name;m.receiveShadow=true;m.castShadow=name!=='shoreline riprap';group.add(m);
   }
+  const armour=riprap.build();group.add(armour.rocks,armour.foam);
   const hut=warmingHut(ground);group.add(hut.group);scene.add(group);
   const shop=shopVisitor((x,z)=>deckAt(x,z)??ground(x,z),hut.setDoor);
   function deckAt(x,z){

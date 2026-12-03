@@ -445,6 +445,19 @@ body:has(#bayfm-line:not([hidden])) #act-prompt { bottom: 176px; }
 body:has(#bayfm-line:not([hidden])) #act-hint { bottom: 224px; }
 /* The open menu covers the right side: the one-time hint (any-car) waits under it. */
 body:has(#options:not([hidden])) #act-hint { display: none; }
+/* Phones: the menu and the race course list are dialogs; the F prompt and the hint wait under them. */
+body:has(#options:not([hidden])) #act-prompt,
+body:has(#race-courses:not([hidden])) #act-prompt,
+body:has(#race-courses:not([hidden])) #act-hint { display: none; }
+/* Narrow portrait phones: the map card and the speedometer fill the row above the pedals (234 px from
+   the bottom), so the F prompt and the one-time hint sit above that row, not across the map card. */
+@media (pointer: coarse) and (max-width: 460px) and (orientation: portrait) {
+  body #act-prompt, body:has(#bayfm-line:not([hidden])) #act-prompt { bottom: 244px; }
+  body #act-hint, body:has(#bayfm-line:not([hidden])) #act-hint { bottom: 336px; max-width: calc(100vw - 32px); }
+  body:has(#act-hint:not(.gone)) #move-prompt { bottom: 516px !important; }
+  /* Start race, Photo and Menu fill the top row: the place name and shift total start under it. */
+  #hud > header { top: 62px; }
+}
 /* The Start race button (race/start.mjs), beside Menu: Dax's pink. */
 nav #race-start { border-color: #d4127a; background: #2a0f1ff0; color: #ffe0f0; }
 nav #race-start:hover:not(:disabled) { background: #4a1535f0; }
@@ -647,7 +660,8 @@ body.playing #perf { top: 109px; }
 
 /* Race Dax (waterfront/race): the fade to the grid, the countdown and result banner, the
    position line, the stake and result card, Dax's caption and the meter below zero. */
-#race-fade { position: fixed; inset: 0; background: #05090a; opacity: 0; pointer-events: none; z-index: 30; }
+#race-fade { position: fixed; inset: 0; background: #05090a; opacity: 0; pointer-events: none; z-index: 30;
+  display: flex; align-items: center; justify-content: center; color: var(--gold, #d8b26a); font: 13px/1.4 Menlo, monospace; letter-spacing: .08em; }
 #race-status {
   position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
   display: flex; align-items: baseline; gap: 12px; padding: 6px 14px;
@@ -705,6 +719,29 @@ body.playing #perf { top: 109px; }
   #race-caption { top: 118px; max-width: 86vw; }
   #race-count.digit, #race-count.go { font-size: 84px; }
   #race-count.banner { font-size: 22px; }
+}
+/* Phones in a race (test-health, 2026-11-30): the place name, shift total and map make way for the
+   race lines, which each get their own band; nothing in the race HUD covers another part of it. */
+@media (pointer: coarse) and (max-height: 480px) and (orientation: landscape) {
+  body:has(#race-status:not([hidden])) #hud > header,
+  body:has(#race-status:not([hidden])) #navcard { display: none; }
+  body #race-standings { top: 14px !important; }
+  #race-status { top: 14px; left: 220px; right: 204px; transform: none; max-width: none; flex-wrap: wrap; white-space: normal; gap: 1px 8px; padding: 5px 9px; }
+  #race-place { font-size: 20px; }
+  #race-caption { top: 96px; left: 220px; transform: none; max-width: calc(100vw - 312px); padding: 6px 10px; font-size: 12px; }
+  #race-count { top: 56%; }
+  #race-count.digit, #race-count.go { font-size: 72px; }
+}
+@media (pointer: coarse) and (max-width: 460px) and (orientation: portrait) {
+  body:has(#race-status:not([hidden])) #hud > header { display: none; }
+  #race-status { top: 62px; left: 14px; right: 14px; max-width: none; }
+  #race-caption { top: 132px; left: 14px; transform: none; max-width: calc(100vw - 28px); padding: 6px 10px; font-size: 12px; }
+  body #race-standings { top: 198px !important; }
+  #race-count { top: 72%; }
+  #race-count.digit, #race-count.go { font-size: 64px; } /* clear of the map card and the speedometer */
+  body #race-pay { bottom: 296px; } /* right side, above the race notice: clear of the speedometer and the countdown */
+  body #notice { bottom: 288px; left: 50%; max-width: calc(100vw - 32px); }
+  body:has(#race-status:not([hidden])) #notice { bottom: 244px; } /* under the standings in a race */
 }
 /* The opening menu stays anchored over the city and scrolls within short viewports. */
 #loading-view { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 60% center; }

@@ -333,7 +333,8 @@ export function createTraffic(world, route, roads, intersections) {
     }
     return circles;
   }
-  function update(contacts, player, tick = 0, pedestrians = []) {
+  // `others`: more cars it gives way to as to the player (a race's cars: race/race-traffic.mjs).
+  function update(contacts, player, tick = 0, pedestrians = [], others = []) {
     for (const v of vehicles) {
       if (!v.active || v.taken) continue;
       let c = v.state;
@@ -373,7 +374,7 @@ export function createTraffic(world, route, roads, intersections) {
       };
       if (
         !v.hitTime &&
-        (yieldTo(player) ||
+        (yieldTo(player) || others.some(yieldTo) ||
           vehicles.some((other) => other !== v && other.active && yieldTo(other.state)))
       )
         inputs = { ...inputs, throttle: 0, brake: 0.95 };

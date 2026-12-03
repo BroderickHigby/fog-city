@@ -168,8 +168,13 @@
     },
     {
       "file": "public/models/golden-gate-span.glb",
-      "bytes": 681512,
-      "sha256": "59fb8464e847d1b1b0f1ac673ef69cf15c17530a977b27f210c1c7cb950b561b"
+      "bytes": 740624,
+      "sha256": "41bf882ea5a5f2f3516f46c9ce99827a54007b186733ccad5210b8903a4c4692"
+    },
+    {
+      "file": "public/models/sutro-tower-v2.glb",
+      "bytes": 189912,
+      "sha256": "fe6234991845a90c168c1f7ef1256091393d29ce634da745803805a1a809db12"
     }
   ],
   "archivedSources": [

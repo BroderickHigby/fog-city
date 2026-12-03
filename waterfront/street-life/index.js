@@ -1,0 +1,363 @@
+// Street life for the generic city (street-life build): facade pieces on the ordinary footprint
+// buildings, parked cars at the kerbs, and street-tree infill. One object for city.js:
+//   const life = createStreetLife(root, { roads, ground, groundReady, streetJson, occupied });
+//   prepareBuildingGeometry(...) { ...; life.prepare(id, geometry, matrix, group, records); }
+//   onUnload(group) { ...; life.unload(group); }
+//   life.attach(streamer, { foliage });     // after the streamer: follows its hidden parcels
+//   life.update(camera); life.nearby(point); life.keepOut(zones); life.info(); life.dispose();
+//
+// Drawing: two BatchedMeshes hold every piece (kit.mjs) as one multi-draw each: the near set (bays,
+// cornices, doors, stairs, garages, awnings, tile roofs and near cars; it casts shadows) and the
+// far set (simple bays, cornices and cars, no shadows). Each refresh (the camera moved 10 m, or a
+// tile was planned) picks the pieces within their distance, the far form beyond the near radius.
+// The batched meshes cull per piece against the view and the sun's light box.
+// Parked cars are fixed obstacles for the player (nearby), as a stray car is.
+import * as THREE from 'three';
+import { buildKit } from './kit.mjs';
+import { planBuilding, planKerb, roadIndex, districtLookup, pointGrid } from './plan.mjs';
+import { cleanRing } from '../city-air/roof-detail.mjs';
+import { EXCLUDED_IDS } from './excluded-ids.mjs';
+import { NORTH_BEACH_BOX, AIR_TREE_CLASSES } from '../city-air/trees.mjs';
+import { foliagePlacements } from '../../src/render/street-trees.ts';
+import { fcUniforms } from '../../src/render/materials.ts';
+import { createRealCars, REAL_CAR_RANGE_M, REAL_CAR_MAX, realCarZone } from './real-cars.js';
+import '../marina-boulevard/car-zone.mjs';   // registers the Marina Boulevard real-car zone
+
+/** 3D distances (camera to piece) at which each form shows. */
+export const RANGES = Object.freeze({ facadeNear: 150, smallNear: 110, facadeFar: 420, carNear: 80, carFar: 380, realNear: REAL_CAR_RANGE_M });
+const SMALL = new Set(['door', 'stairs', 'garage', 'awning', 'shopfront']);
+const TREE_RADIUS = 900, TREE_STEP = 150;
+const REFRESH_M = 10;
+
+function geometryOf(g) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(g.pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(g.nrm, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(g.col, 3));
+  geo.setAttribute('fcPaint', new THREE.Float32BufferAttribute(g.paint, 1));
+  geo.setAttribute('fcGlow', new THREE.Float32BufferAttribute(g.glow, 1));
+  geo.setIndex(g.idx);
+  return geo;
+}
+
+/** Paint where fcPaint is 1 (body, door, cloth); lit glass at night for some rooms. */
+export function streetLifeMaterial() {
+  const m = new THREE.MeshStandardMaterial({ name: 'fc:street-life', vertexColors: true, roughness: 0.78, metalness: 0, side: THREE.DoubleSide });
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.fcNight = fcUniforms.fcNight;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float fcPaint;\nattribute float fcGlow;\nvarying float vSlGlow;')
+      .replace('#include <color_vertex>', `vColor = vec4( 1.0 );
+#ifdef USE_COLOR
+  vColor.rgb *= color;
+#endif
+#ifdef USE_BATCHING_COLOR
+  vColor.rgb *= mix( vec3( 1.0 ), getBatchingColor( getIndirectIndex( gl_DrawID ) ).rgb, fcPaint );
+#endif`)
+      .replace('#include <batching_vertex>', `#include <batching_vertex>
+#ifdef USE_BATCHING
+  vec3 slOrigin = batchingMatrix[ 3 ].xyz;
+#else
+  vec3 slOrigin = vec3( 0.0 );
+#endif
+  vSlGlow = fcGlow * step( 0.45, fract( sin( dot( floor( position.xy * 0.33 ) + slOrigin.xz * 0.173 + slOrigin.y, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ) );`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vSlGlow;\nuniform float fcNight;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += vSlGlow * fcNight * vec3( 1.0, 0.72, 0.42 ) * 0.85;');
+  };
+  m.customProgramCacheKey = () => 'fc:street-life:v1';
+  return m;
+}
+
+export function createStreetLife(parent, options = {}) {
+  const kit = buildKit();
+  const names = Object.keys(kit);
+  const material = streetLifeMaterial();
+  const vertices = names.reduce((s, n) => s + kit[n].vertexCount, 0), indices = names.reduce((s, n) => s + kit[n].idx.length, 0);
+  const make = (count, name, shadows) => {
+    const mesh = new THREE.BatchedMesh(count, vertices, indices, material);
+    mesh.name = name;
+    mesh.sortObjects = false;
+    mesh.perObjectFrustumCulled = true;
+    mesh.frustumCulled = false;
+    mesh.castShadow = shadows;
+    mesh.receiveShadow = true;
+    const ids = new Map(names.map((n) => [n, mesh.addGeometry(geometryOf(kit[n]))]));
+    return { mesh, ids, used: 0, capacity: count };
+  };
+  const tris = new Map(names.map((n) => [n, kit[n].triangles]));
+  const near = make(14000, 'street-life:near', true), far = make(16000, 'street-life:far', false);
+  parent.add(near.mesh, far.mesh);
+  // The nearest kerb cars draw from the fleet's real models (real-cars.js); the kit car beyond.
+  const real = createRealCars(parent, { onReady: () => { dirty = true; } });
+
+  const roads = options.roads ?? { edges: [], nodes: [] };
+  const index = roadIndex(roads);
+  const degree = new Map();
+  for (const e of roads.edges ?? []) for (const n of [e.a, e.b]) degree.set(n, (degree.get(n) ?? 0) + 1);
+  const ground = options.ground ?? (() => 0);
+  const groundReady = options.groundReady ?? (() => true);
+  let occupied = options.occupied ?? null;
+
+  // Shared street data, loaded once (all optional: without it fewer gaps, no districts).
+  const data = { ready: false, district: null, shops: new Map(), hydrants: null, noPark: null, trees: null, rules: new Map() };
+  const json = options.streetJson ?? null;
+  const load = (f) => (json ? Promise.resolve(json(f)).catch(() => null) : Promise.resolve(null));
+  const loading = Promise.all(['districts.json', 'storefronts.json', 'hydrants.json', 'street-signs.json', 'street-trees.json', 'parking.json'].map(load))
+    .then(([districts, storefronts, hydrants, signs, trees, parking]) => {
+      data.district = districtLookup(districts);
+      for (const s of storefronts?.storefronts ?? []) {
+        if (!s.buildingId || EXCLUDED_IDS.has(s.buildingId)) continue;
+        if (!data.shops.has(s.buildingId)) data.shops.set(s.buildingId, []);
+        data.shops.get(s.buildingId).push(s);
+      }
+      data.hydrants = pointGrid((hydrants?.hydrants ?? []).map((h) => [h.x, h.z]));
+      data.noPark = pointGrid((signs?.curb ?? []).filter((c) => c.kind === 'noParking' || c.kind === 'tow').map((c) => [c.x, c.z]));
+      data.trees = pointGrid((trees?.trees ?? []).filter(Array.isArray).map((t) => [t[1], t[2]]));
+      for (const r of parking?.rules ?? []) {
+        const k = r.edge + '/' + r.side;
+        if (!data.rules.has(k)) data.rules.set(k, new Set());
+        data.rules.get(k).add(r.kind);
+      }
+      data.ready = true;
+    })
+    .catch((err) => console.warn('[street-life] data', err));
+
+  const tiles = new Map(); // tileId -> { group, ids:Set, records:Map, wall:Map, planned, pieces, cars, trees, garages }
+  const byGroup = new Map();
+  const hidden = new Set();
+  // (keepOut: [{ x, z, r }]: no parked car drawn or met inside them; a trailer shot's drive line, waterfront/trailer)
+  let keptOut = [];
+  const kept = (c) => keptOut.length > 0 && keptOut.some((k) => Math.abs(c.x - k.x) < k.r && Math.abs(c.z - k.z) < k.r && Math.hypot(c.x - k.x, c.z - k.z) < k.r);
+  let dirty = true, treesDirty = true, lastX = Infinity, lastY = Infinity, lastZ = Infinity, treeX = Infinity, treeZ = Infinity;
+  let treesOff = false, foliage = null, shown = { near: 0, far: 0, cars: 0, trees: 0 }, carIndex = new Map(), planMs = 0;
+
+  function tileBox(tileId) {
+    const m = /^t(-?\d+)_(-?\d+)$/.exec(tileId);
+    if (!m) return null;
+    const ix = Number(m[1]), iz = Number(m[2]);
+    return [ix * 500, iz * 500, ix * 500 + 500, iz * 500 + 500];
+  }
+  const skip = (id) => hidden.has(id) || EXCLUDED_IDS.has(id) || String(id).startsWith('marina-');
+
+  function plan(t) {
+    const start = performance.now();
+    const garages = [];
+    t.pieces = [];
+    const ctx = { index, ground, district: data.district, shops: data.shops };
+    const buildings = [];
+    for (const id of t.ids) {
+      const b = t.records.get(id);
+      if (!b) continue;
+      const pts = cleanRing(b.footprint);
+      if (pts) {
+        let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+        for (const [x, z] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+        buildings.push({ pts, box: [x0, x1, z0, z1] });
+      }
+      if (skip(id)) continue;
+      const { pieces, garages: g } = planBuilding(b, ctx);
+      t.pieces.push(...pieces);
+      garages.push(...g);
+    }
+    t.garages = garages;
+    const box = t.box;
+    const nb = NORTH_BEACH_BOX;
+    const { cars, trees } = planKerb(box, {
+      roads, rules: data.rules, degree, ground, hydrants: data.hydrants, noPark: data.noPark,
+      garages: pointGrid(garages), trees: data.trees, occupied, district: data.district, buildings,
+      skipTrees: (x, z) => x > nb.x0 && x < nb.x1 && z > nb.z0 && z < nb.z1,
+    });
+    t.cars = cars;
+    t.trees = trees;
+    t.planned = true;
+    // Obstacles: a 20 m grid of the tile's cars.
+    for (const c of cars) {
+      const k = Math.floor(c.x / 20) + ',' + Math.floor(c.z / 20);
+      if (!carIndex.has(k)) carIndex.set(k, []);
+      carIndex.get(k).push(c);
+    }
+    planMs += performance.now() - start;
+    dirty = true; treesDirty = true;
+  }
+  function dropCars(t) {
+    for (const c of t.cars ?? []) {
+      const k = Math.floor(c.x / 20) + ',' + Math.floor(c.z / 20), l = carIndex.get(k);
+      if (!l) continue;
+      const i = l.indexOf(c); if (i >= 0) l.splice(i, 1);
+      if (!l.length) carIndex.delete(k);
+    }
+  }
+
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
+  function put(set, piece, p) {
+    if (set.used >= set.capacity) return;
+    const gid = set.ids.get(piece);
+    if (gid === undefined) return;
+    const i = set.used++;
+    if (i >= set.mesh.instanceCount) set.mesh.addInstance(gid); else set.mesh.setGeometryIdAt(i, gid);
+    e.set(p.pitch ?? 0, p.angle, 0, 'YXZ');
+    m4.compose(v.set(p.x, p.y, p.z), q.setFromEuler(e), s.set(p.sx, p.sy, p.sz));
+    set.mesh.setMatrixAt(i, m4);
+    set.mesh.setColorAt(i, col.setRGB(p.color[0], p.color[1], p.color[2]));
+    set.mesh.setVisibleAt(i, true);
+  }
+  function finish(set, before) {
+    for (let i = set.used; i < before; i++) set.mesh.setVisibleAt(i, false);
+  }
+
+  const sphere = new THREE.Sphere(), frustum = new THREE.Frustum(), pv = new THREE.Matrix4(), dir = new THREE.Vector3(), lastDir = new THREE.Vector3();
+  let view = null;
+  function refresh(cx, cy, cz) {
+    const beforeNear = near.used, beforeFar = far.used;
+    near.used = 0; far.used = 0;
+    let cars = 0, nearTris = 0, farTris = 0;
+    const close = [];
+    const count = (set, piece) => { if (set === near) nearTris += tris.get(piece) ?? 0; else farTris += tris.get(piece) ?? 0; };
+    const reach = Math.max(RANGES.facadeFar, RANGES.carFar) + 360;
+    const zone = realCarZone(cx, cz), realNear = zone?.range ?? RANGES.realNear;
+    for (const t of tiles.values()) {
+      if (!t.planned) continue;
+      const tcx = t.box[0] + 250, tcz = t.box[1] + 250;
+      if (Math.hypot(tcx - cx, tcz - cz) > reach) continue;
+      for (const p of t.pieces) {
+        const d = Math.hypot(p.x - cx, p.y - cy, p.z - cz);
+        if (d < (SMALL.has(p.piece) ? RANGES.smallNear : RANGES.facadeNear)) { put(near, p.piece, p); count(near, p.piece); }
+        else if (p.far && d < RANGES.facadeFar) { put(far, p.far, p); count(far, p.far); }
+      }
+      for (const c of t.cars) {
+        if (kept(c)) continue;
+        const d = Math.hypot(c.x - cx, c.y - cy, c.z - cz);
+        if (d < realNear) { close.push([d, c]); cars++; }
+        else if (d < RANGES.carNear) { put(near, c.piece, c); count(near, c.piece); cars++; } else if (d < RANGES.carFar) { put(far, c.far, c); count(far, c.far); cars++; }
+      }
+    }
+    // Real models for the nearest REAL_CAR_MAX; a car whose model is still loading keeps the kit car.
+    // Only cars in the view get a real model (a car behind the camera keeps the cheap kit car).
+    close.sort((a, b) => a[0] - b[0]);
+    const drawn = real.show(close.filter(([, c]) => !view || view.intersectsSphere(sphere.set(v.set(c.x, c.y + 0.8, c.z), c.half + 0.5))).map((o) => o[1]), zone?.max ?? REAL_CAR_MAX);
+    for (const [, c] of close) {
+      if (drawn.has(c)) { put(near, c.patch, c); count(near, c.patch); } else { put(near, c.piece, c); count(near, c.piece); }
+    }
+    finish(near, beforeNear); finish(far, beforeFar);
+    shown.near = near.used; shown.far = far.used; shown.cars = cars; shown.nearTris = nearTris; shown.farTris = farTris;
+    const r = real.info(); shown.realCars = r.shown; shown.realTris = r.triangles; shown.realModels = r.models;
+  }
+
+  function replant(cx, cz) {
+    if (!foliage) return;
+    const list = [];
+    for (const t of tiles.values()) {
+      if (!t.planned) continue;
+      if (Math.hypot(t.box[0] + 250 - cx, t.box[1] + 250 - cz) > TREE_RADIUS + 360) continue;
+      for (const tr of t.trees) if (Math.hypot(tr[1] - cx, tr[2] - cz) < TREE_RADIUS) list.push(tr);
+    }
+    const placements = foliagePlacements(list, AIR_TREE_CLASSES, ground);
+    foliage.setPlacements('street-life', placements);
+    shown.trees = placements.length;
+    treeX = cx; treeZ = cz; treesDirty = false;
+  }
+
+  const api = {
+    prepare(tileId, geometry, matrix, group, records) {
+      const ranges = geometry?.userData?.fcBuildings;
+      const box = tileBox(tileId);
+      if (!Array.isArray(ranges) || !records || !group || !box) return;
+      let t = tiles.get(tileId);
+      if (!t || t.group !== group) {
+        if (t) { dropCars(t); byGroup.delete(t.group); }
+        t = { tileId, group, box, ids: new Set(), records, planned: false, pieces: [], cars: [], trees: [], garages: [] };
+        tiles.set(tileId, t); byGroup.set(group, t);
+      }
+      const index = geometry.getIndex();
+      for (const [id, first, count] of ranges) {
+        if (typeof id !== 'string' || count <= 0) continue;
+        // A cut range (all indices equal) is a parcel the streamer collapsed.
+        if (index && index.getX(first) === index.getX(first + count - 1) && index.getX(first) === index.getX(first + (count >> 1))) continue;
+        t.ids.add(id);
+      }
+      if (t.planned) { dropCars(t); t.planned = false; }
+    },
+    unload(group) {
+      const t = byGroup.get(group);
+      if (!t) return;
+      dropCars(t);
+      byGroup.delete(group); tiles.delete(t.tileId);
+      dirty = true; treesDirty = true;
+    },
+    attach(streamer, { foliage: layer = null } = {}) {
+      foliage = layer;
+      try { if (new URLSearchParams(globalThis.location?.search ?? '').has('perf')) globalThis.__fcStreetLife = api; } catch { /* no page */ }
+      for (const name of ['hideBuildings', 'hideFacadeDetails']) {
+        const original = streamer?.[name];
+        if (typeof original !== 'function') continue;
+        streamer[name] = function (ids) {
+          const list = [...ids];
+          let changed = false;
+          for (const id of list) if (!hidden.has(id)) { hidden.add(id); changed = true; }
+          if (changed) for (const t of tiles.values()) if (t.pieces.some((p) => hidden.has(p.id))) { t.pieces = t.pieces.filter((p) => !hidden.has(p.id)); dirty = true; }
+          return original.call(this, list);
+        };
+      }
+    },
+    setOccupied(fn) { occupied = fn; },
+    /** Review switch (?perf pages): hide or show the pieces and the infill trees, to measure their cost. */
+    setShown(parts = {}) {
+      if ('pieces' in parts) { near.mesh.visible = !!parts.pieces; far.mesh.visible = !!parts.pieces; real.group.visible = !!parts.pieces; }
+      if ('trees' in parts) { treesOff = !parts.trees; if (treesOff) foliage?.removePlacements?.('street-life'); else treesDirty = true; }
+    },
+    /** Once per frame: plan one waiting tile, then refresh what is drawn when the camera moved. */
+    update(camera) {
+      const p = camera?.position;
+      if (!p) return;
+      if (data.ready) {
+        let best = null, bd = Infinity;
+        for (const t of tiles.values()) {
+          if (t.planned) continue;
+          const d = Math.hypot(t.box[0] + 250 - p.x, t.box[1] + 250 - p.z);
+          if (d < bd && groundReady(t.box[0] + 250, t.box[1] + 250)) { bd = d; best = t; }
+        }
+        if (best) plan(best);
+      }
+      camera.getWorldDirection?.(dir);
+      if (dirty || Math.hypot(p.x - lastX, p.y - lastY, p.z - lastZ) > REFRESH_M || dir.dot(lastDir) < 0.985) {
+        lastDir.copy(dir);
+        if (camera.projectionMatrix && camera.matrixWorldInverse) {
+          camera.updateMatrixWorld?.();
+          view = frustum.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+        } else view = null;
+        refresh(p.x, p.y, p.z);
+        lastX = p.x; lastY = p.y; lastZ = p.z; dirty = false;
+      }
+      if (!treesOff && (treesDirty || Math.hypot(p.x - treeX, p.z - treeZ) > TREE_STEP)) replant(p.x, p.z);
+    },
+    /** No parked car inside these circles ([{ x, z, r }], [] for none): a trailer shot's drive line. */
+    keepOut(zones = []) { keptOut = zones.map(({ x, z, r }) => ({ x, z, r })); dirty = true; return keptOut.length; },
+    /** Parked cars near a point as fixed circles (three along each car), as a stray car gives. */
+    nearby(point) {
+      const out = [];
+      if (!point) return out;
+      const i0 = Math.floor((point.x - 11) / 20), i1 = Math.floor((point.x + 11) / 20), j0 = Math.floor((point.z - 11) / 20), j1 = Math.floor((point.z + 11) / 20);
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const c of carIndex.get(i + ',' + j) ?? []) {
+        if (Math.abs(c.x - point.x) > 11 || Math.abs(c.z - point.z) > 11 || kept(c)) continue;
+        const fx = Math.sin(c.angle), fz = Math.cos(c.angle), along = c.half - c.r;
+        for (const a of [-along, 0, along]) out.push({ x: c.x + fx * a, z: c.z + fz * a, r: c.r, person: false });
+      }
+      return out;
+    },
+    info() {
+      let pieces = 0, cars = 0, trees = 0, planned = 0;
+      for (const t of tiles.values()) { if (!t.planned) continue; planned++; pieces += t.pieces.length; cars += t.cars.length; trees += t.trees.length; }
+      return { tiles: tiles.size, planned, pieces, cars, trees, shown: { ...shown }, planMs: Math.round(planMs), dataReady: data.ready, hidden: hidden.size };
+    },
+    loaded: loading,
+    dispose() {
+      foliage?.removePlacements?.('street-life');
+      for (const set of [near, far]) { set.mesh.removeFromParent(); set.mesh.dispose(); }
+      real.dispose();
+      material.dispose();
+      tiles.clear(); byGroup.clear(); carIndex.clear();
+    },
+  };
+  return api;
+}

@@ -380,10 +380,11 @@ def tangents(P, N, UV, I):
 
 
 class _Batch:
-    __slots__ = ("pos", "nrm", "uv", "idx", "count", "flat_ao")
+    __slots__ = ("pos", "nrm", "uv", "idx", "count", "flat_ao", "aook")
 
     def __init__(self):
         self.pos, self.nrm, self.uv, self.idx = [], [], [], []
+        self.aook = []  # per appended chunk: (vertex count, True when baked occlusion may land on it)
         self.count = 0
         self.flat_ao = False
 
@@ -398,6 +399,11 @@ class Kit:
         self._stack = []
         self.shade = None  # f(positions (N,3), normals (N,3)) -> rgb (N,3) in 0..1, linear
         self.tile = {}  # material -> (tile_u, tile_v) metres per texture repeat
+        # Opt-in baked ambient occlusion (park-polish, 2026-11-30). subdiv: quads and grid rows are cut so no
+        # edge is longer than this (metres), so the occlusion has vertices to land on. ao: see bake_ao().
+        self.subdiv = None
+        self.ao = None
+        self.node_extras = {}  # material name -> glTF node extras (for example {"nightLight": True})
 
     # transforms --------------------------------------------------------------
     @contextlib.contextmanager
@@ -438,7 +444,7 @@ class Kit:
 
     def material(self, name, color=(255, 255, 255), rough=0.8, metal=0.0, base=None, normal=None,
                  normal_scale=1.0, mr=None, emissive=None, emissive_tex=None, double=False, cutoff=None,
-                 tile=(1.0, 1.0)):
+                 tile=(1.0, 1.0), blend=False):
         c = list(lin(color)) + [1.0]
         m = {"name": name, "pbrMetallicRoughness": {"baseColorFactor": [float(v) for v in c],
                                                     "metallicFactor": float(metal), "roughnessFactor": float(rough)}}
@@ -454,6 +460,8 @@ class Kit:
                 m["emissiveTexture"] = {"index": emissive_tex}
         if double:
             m["doubleSided"] = True
+        if blend:
+            m["alphaMode"] = "BLEND"
         if cutoff is not None:
             m["alphaMode"] = "MASK"
             m["alphaCutoff"] = float(cutoff)
@@ -512,11 +520,34 @@ class Kit:
         q = np.stack([(P - P[0]) @ ax, (P - P[0]) @ ay], 1)
         tris = [(0, k, k + 1) for k in range(1, len(P) - 1)] if len(P) <= 4 and polygon_area(q) > 0 else ear_clip(q)
         UV = np.asarray(uv, dtype=np.float64) if uv is not None else self._face_uv(P, n, mat, uv_rot, uv_off)
+        if self.subdiv and len(P) == 4 and len(tris) == 2:
+            s_ = self.subdiv
+            nu = min(16, max(1, math.ceil(max(np.linalg.norm(P[1] - P[0]), np.linalg.norm(P[2] - P[3])) / s_)))
+            nv = min(16, max(1, math.ceil(max(np.linalg.norm(P[3] - P[0]), np.linalg.norm(P[2] - P[1])) / s_)))
+            if nu > 1 or nv > 1:
+                fu = np.linspace(0, 1, nu + 1)[:, None, None]
+                fv = np.linspace(0, 1, nv + 1)[None, :, None]
+                bil = lambda Q: ((1 - fu) * (1 - fv) * Q[0] + fu * (1 - fv) * Q[1] + fu * fv * Q[2] + (1 - fu) * fv * Q[3])
+                G, GU = bil(P), bil(UV)
+                ids = np.arange((nu + 1) * (nv + 1)).reshape(nu + 1, nv + 1)
+                a_, b_, c_, d_ = ids[:-1, :-1], ids[1:, :-1], ids[1:, 1:], ids[:-1, 1:]
+                tri = np.concatenate([np.stack([a_, b_, c_], -1).reshape(-1, 3), np.stack([a_, c_, d_], -1).reshape(-1, 3)])
+                b = self._batch(mat)
+                b.pos.append(G.reshape(-1, 3))
+                b.nrm.append(np.repeat(n[None], (nu + 1) * (nv + 1), 0))
+                b.uv.append(GU.reshape(-1, 2))
+                b.idx.append(tri + b.count)
+                b.aook.append(((nu + 1) * (nv + 1), True))
+                b.count += (nu + 1) * (nv + 1)
+                return
         b = self._batch(mat)
         b.pos.append(P)
         b.nrm.append(np.repeat(n[None], len(P), 0))
         b.uv.append(UV)
         b.idx.append(np.asarray(tris, dtype=np.int64).reshape(-1, 3) + b.count)
+        # a large polygon drawn as a few long triangles cannot carry occlusion: keep it unshaded
+        big = self.subdiv is not None and abs(polygon_area(q)) > 4 * self.subdiv ** 2 and not (len(P) == 4 and len(tris) == 2)
+        b.aook.append((len(P), not big))
         b.count += len(P)
 
     def quad(self, a, b, c, d, mat, **kw):
@@ -535,6 +566,22 @@ class Kit:
     def grid(self, G, mat, smooth=True, uv=None, flip=False, closed_u=False):
         """A (nu+1, nv+1, 3) surface. Normal = d/du x d/dv (flip to invert). uv: (nu+1, nv+1, 2) or None."""
         G = np.asarray(G, dtype=np.float64)
+        if self.subdiv and G.shape[1] > 1:
+            # cut long profile rows (a column shaft) so the baked occlusion has vertices along them
+            seg = np.linalg.norm(np.diff(G, axis=1), axis=2).max(0)
+            cuts = [max(1, min(16, math.ceil(L / self.subdiv))) for L in seg]
+            if max(cuts) > 1:
+                cols, uvs = [G[:, :1]], [] if uv is None else [np.asarray(uv)[:, :1]]
+                for j, k in enumerate(cuts):
+                    for t in range(1, k + 1):
+                        f = t / k
+                        cols.append(G[:, j:j + 1] * (1 - f) + G[:, j + 1:j + 2] * f)
+                        if uv is not None:
+                            U_ = np.asarray(uv)
+                            uvs.append(U_[:, j:j + 1] * (1 - f) + U_[:, j + 1:j + 2] * f)
+                G = np.concatenate(cols, 1)
+                if uv is not None:
+                    uv = np.concatenate(uvs, 1)
         nu, nv = G.shape[0] - 1, G.shape[1] - 1
         P = self._apply(G.reshape(-1, 3)).reshape(G.shape)
         if uv is None:
@@ -576,6 +623,7 @@ class Kit:
             b.nrm.append(N.reshape(-1, 3))
             b.uv.append(np.asarray(uv).reshape(-1, 2))
             b.idx.append(tri)
+            b.aook.append(((nu + 1) * (nv + 1), True))
             b.count += (nu + 1) * (nv + 1)
         else:
             UV = np.asarray(uv)
@@ -777,6 +825,81 @@ class Kit:
                       leaf, uv=[(0.5, 0.0), (1.0, 0.0), (1.0, 1.0), (0.5, 1.0)])
 
     # output ------------------------------------------------------------------
+    def bake_ao(self, rays=40, dist=3.0, strength=0.85, floor=0.0, skip=(), only=None, gamma=1.0):
+        """Ask write() to bake ambient occlusion into the vertex colour (multiplied with shade()).
+        rays per vertex over the hemisphere (cosine weighted), occluders within `dist` metres count,
+        nearer ones more. floor: a horizontal ground plane at this height also occludes (None: none).
+        skip: material names that get no occlusion; only: if given, the only names that get it.
+        Needs Blender's mathutils (run the script in headless Blender)."""
+        self.ao = dict(rays=rays, dist=dist, strength=strength, floor=floor, skip=set(skip), only=None if only is None else set(only), gamma=gamma)
+
+    def _bake_ao(self):
+        from mathutils import Vector
+        from mathutils.bvhtree import BVHTree
+        cfg = self.ao
+        verts, faces = [], []
+        for mat in self.order:
+            b = self.batches[mat]
+            if not b.count:
+                continue
+            P = np.concatenate(b.pos)
+            I = np.concatenate(b.idx)
+            base = len(verts)
+            verts.extend(map(tuple, P.tolist()))
+            faces.extend((I + base).tolist())
+        if cfg["floor"] is not None:
+            allp = np.asarray(verts)
+            lo, hi = allp.min(0) - 20, allp.max(0) + 20
+            y = cfg["floor"]
+            base = len(verts)
+            verts += [(lo[0], y, lo[2]), (hi[0], y, lo[2]), (hi[0], y, hi[2]), (lo[0], y, hi[2])]
+            faces += [[base, base + 1, base + 2], [base, base + 2, base + 3]]
+        tree = BVHTree.FromPolygons(verts, faces, all_triangles=True)
+        # fixed cosine-weighted hemisphere directions about +z (golden spiral)
+        R = cfg["rays"]
+        k = np.arange(R) + 0.5
+        r = np.sqrt(k / R)
+        th = k * math.pi * (3 - math.sqrt(5))
+        H = np.stack([r * np.cos(th), r * np.sin(th), np.sqrt(np.maximum(0, 1 - r * r))], 1)
+        out = {}
+        D = cfg["dist"]
+        for mat in self.order:
+            b = self.batches[mat]
+            name = self.w.gltf["materials"][mat]["name"]
+            if not b.count or name in cfg["skip"] or (cfg["only"] is not None and name not in cfg["only"]):
+                continue
+            P = np.concatenate(b.pos)
+            N = np.concatenate(b.nrm)
+            N = N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9)
+            occ = np.zeros(len(P))
+            cache = {}
+            for i in range(len(P)):
+                key = (round(P[i, 0], 3), round(P[i, 1], 3), round(P[i, 2], 3), round(N[i, 0], 2), round(N[i, 1], 2), round(N[i, 2], 2))
+                if key in cache:
+                    occ[i] = cache[key]
+                    continue
+                n = N[i]
+                t = np.cross(n, (0.0, 1.0, 0.0) if abs(n[1]) < 0.9 else (1.0, 0.0, 0.0))
+                t /= np.linalg.norm(t)
+                bt = np.cross(n, t)
+                dirs = H[:, :1] * t + H[:, 1:2] * bt + H[:, 2:] * n
+                o = Vector((P[i] + n * 0.015).tolist())
+                acc = 0.0
+                for d in dirs:
+                    hit = tree.ray_cast(o, Vector(d.tolist()), D)
+                    if hit[0] is not None:
+                        acc += 1.0 - (hit[3] / D) ** 2
+                v = acc / R
+                cache[key] = v
+                occ[i] = v
+            ok = np.concatenate([np.full(n_, f_) for n_, f_ in b.aook]) if b.aook else np.ones(len(P), bool)
+            if len(ok) == len(P):
+                occ = np.where(ok, occ, 0.0)
+            k_ = 1.0 - cfg["strength"] * np.clip(occ, 0, 1) ** cfg["gamma"]
+            out[mat] = k_
+            print(f"[ggp] ao {name}: {len(P)} vertices, mean {k_.mean():.3f}, min {k_.min():.3f}")
+        return out
+
     def triangles(self):
         return sum(sum(len(t) for t in b.idx) for b in self.batches.values())
 
@@ -784,6 +907,7 @@ class Kit:
         w = self.w
         children = []
         tris = 0
+        occl = self._bake_ao() if self.ao is not None else {}
         for mat in self.order:
             b = self.batches[mat]
             if not b.count:
@@ -796,14 +920,19 @@ class Kit:
             attrs = {"TEXCOORD_0": (UV, FLOAT, False)}
             if "normalTexture" in w.gltf["materials"][mat]:
                 attrs["TANGENT"] = (tangents(P, N, UV, I), FLOAT, False)
+            col = None
             if self.shade is not None:
                 col = np.clip(self.shade(P.astype(np.float64), N.astype(np.float64), mat), 0, 1)
+            if self.ao is not None and mat in occl:
+                k = occl[mat]
+                col = (np.ones((len(P), 3)) if col is None else col) * k[:, None]
+            if col is not None:
                 rgba = np.concatenate([col, np.ones((len(col), 1))], 1)
                 attrs["COLOR_0"] = ((rgba * 255 + 0.5).astype(np.uint8), UBYTE, True)
             name = w.gltf["materials"][mat]["name"]
             node_name = (node_names or {}).get(name, name)
             mesh = w.mesh(node_name, P, N, I, mat, extra_attributes=attrs)
-            children.append(w.node(node_name, mesh=mesh))
+            children.append(w.node(node_name, mesh=mesh, **({"extras": self.node_extras[name]} if name in self.node_extras else {})))
         if budget is not None and tris > budget:
             raise SystemExit(f"{filename}: {tris} triangles exceeds budget {budget}")
         w.node(root_name, children=children, extras=extras, root=True)

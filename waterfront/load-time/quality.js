@@ -1,0 +1,171 @@
+// Quality levels Low, Medium and High: the URL flag ?quality=low|medium|high and a menu setting
+// (start menu and drive menu, kept in localStorage; a change reloads the page, because the
+// renderer is made once at start). No flag and no saved choice: the level this machine's GPU class
+// gets (air-perf, 2026-12-01: gpuClassLevel below; a MacBook Air's Apple M-chip gets Medium, a
+// Pro/Max/Ultra or a desktop GPU High), lowered by the frame-rate watch (waterfront/air-perf/governor.js)
+// when a first visit drops frames.
+//
+//                      High                  Medium                 Low (main.js, ?quality=low)
+//   pixel ratio        up to 1.5             1.0                    1.0
+//   anti-aliasing      MSAA                  2x (look picture)      off
+//   ambient occlusion  12 taps               8 taps                 off
+//   sun shadow map     3072 px (look)        1024 px                no shadows
+//   sky and water      full atmosphere       full atmosphere        light sky (low-sky.js)
+//   wet road mirror    on (auto)             on (auto)              off
+//   pedestrians        all                   all                    62 %
+//   draw distance      14 km, whole skyline  same                   same
+//   tree density       all trees             same                   same
+// Medium is High with the first rows lowered: main.js reads only "low", so Medium runs the
+// High path and this module lowers those settings (anti-aliasing at context creation, the rest in
+// applyQuality once the renderer exists, the shadow map size when the sun appears; the look's
+// own Medium row, look/settings.js, for the picture's MSAA and ambient occlusion).
+// High and Cinematic (?quality=cinema) keep every setting they had.
+export const LEVELS = Object.freeze(['low', 'medium', 'high']);
+const KEY = 'fogcity.quality';
+/** The frame-rate watch's lowered level for a machine with no saved choice (air-perf/governor.js). */
+export const AUTO_KEY = 'fogcity.quality.auto';
+const LABELS = { low: 'Low', medium: 'Medium', high: 'High', cinema: 'Cinematic' };
+// Cinematic (?quality=cinema) is the trailer finish of the shared look (waterfront/look/cinema.js): High here,
+// plus bloom, motion blur, depth of field and a film grade there. It is offered in the menu but never saved,
+// so the next plain visit is back on the saved level.
+const MENU = ['low', 'medium', 'high', 'cinema'];
+
+function stored() {
+  if (typeof window === 'undefined') return null;
+  try { return localStorage.getItem(KEY); } catch { return null; }
+}
+
+function storedAuto() {
+  if (typeof window === 'undefined') return null;
+  try { return localStorage.getItem(AUTO_KEY); } catch { return null; }
+}
+
+/**
+ * The level a GPU gets with no flag and no saved choice, from WebGL's renderer string:
+ *   Apple M1..M9 (no Pro, Max or Ultra: a MacBook Air, a base MacBook Pro or iMac)  -> medium
+ *   "Apple GPU" (Safari hides the chip) with 8 cores or fewer                       -> medium
+ *   Intel, Mali, Adreno, PowerVR, software renderers                                -> low
+ *   anything else (Pro/Max/Ultra, desktop GPUs) or unknown                          -> high
+ */
+export function gpuClassLevel(gpu, cores = 0) {
+  const g = String(gpu ?? '');
+  if (!g) return 'high';
+  if (/swiftshader|llvmpipe|software|intel|mali|adreno|powervr/i.test(g)) return 'low';
+  if (/apple m\d+(?!\s*(pro|max|ultra))\b/i.test(g)) return 'medium';
+  if (/apple gpu/i.test(g)) return cores && cores <= 8 ? 'medium' : 'high';
+  return 'high';
+}
+
+/** WebGL's unmasked renderer string (one throwaway context; '' when there is none). ?gpu= overrides (tests). */
+export function gpuName(search = typeof location === 'undefined' ? '' : location.search) {
+  const forced = new URLSearchParams(search).get('gpu');
+  if (forced) return forced;
+  if (typeof document === 'undefined') return '';
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2') ?? document.createElement('canvas').getContext('webgl');
+    if (!gl) return '';
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return name;
+  } catch { return ''; }
+}
+
+/** How the page's level was chosen: 'flag' | 'saved' | 'auto'. */
+export function qualitySource(search = typeof location === 'undefined' ? '' : location.search) {
+  const flag = new URLSearchParams(search).get('quality');
+  if (LEVELS.includes(flag) || flag === 'cinema') return 'flag';
+  return LEVELS.includes(stored()) ? 'saved' : 'auto';
+}
+
+/** The level for this page: the URL flag, else the saved menu choice, else the GPU class's level
+ * (lowered by the frame-rate watch's saved step); High when nothing is known (node, tests). */
+export function qualityLevel(search = typeof location === 'undefined' ? '' : location.search, gpu = null) {
+  const flag = new URLSearchParams(search).get('quality');
+  if (LEVELS.includes(flag)) return flag;
+  if (flag === 'cinema') return 'high';
+  const saved = stored();
+  if (LEVELS.includes(saved)) return saved;
+  const byGpu = gpuClassLevel(gpu ?? (typeof window === 'undefined' ? '' : gpuName(search)), typeof navigator === 'undefined' ? 0 : navigator.hardwareConcurrency);
+  const auto = storedAuto();
+  return LEVELS.includes(auto) && LEVELS.indexOf(auto) < LEVELS.indexOf(byGpu) ? auto : byGpu;
+}
+
+const source = typeof window === 'undefined' ? 'flag' : qualitySource();
+const level = typeof window === 'undefined' ? 'high' : qualityLevel();
+const cinemaFlag = typeof location !== 'undefined' && new URLSearchParams(location.search).get('quality') === 'cinema';
+/** This page's level and how it was chosen (air-perf/governor.js). */
+export const pageQuality = Object.freeze({ level, source, cinema: cinemaFlag });
+
+if (typeof window !== 'undefined') {
+  // A saved choice with no flag: write the flag before main.js reads its parameters (main.js
+  // evaluates after its imports), so ?quality=low takes main.js's Low path.
+  const params = new URLSearchParams(location.search);
+  if (!params.has('quality') && level !== 'high') {
+    params.set('quality', level);
+    history.replaceState(history.state, '', `${location.pathname}?${params}${location.hash}`);
+  }
+  if (level === 'medium') {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, attributes) {
+      if ((type === 'webgl2' || type === 'webgl') && attributes?.antialias) attributes = { ...attributes, antialias: false };
+      return getContext.call(this, type, attributes);
+    };
+  }
+}
+
+/** Medium's settings on the running game (called once from trackLoads). */
+export function applyQuality({ scene, renderer }) {
+  if (level !== 'medium') return;
+  renderer.setPixelRatio(1);
+  renderer.setSize(innerWidth, innerHeight);
+  addEventListener('resize', () => renderer.setPixelRatio(1));
+  // The sun is made later in the start: lower its shadow map when it appears, before its first shadow.
+  const lower = () => {
+    let found = false;
+    scene.traverse((o) => {
+      if (o.isDirectionalLight && o.castShadow) {
+        if (o.shadow.mapSize.x > 1024) {
+          o.shadow.mapSize.set(1024, 1024);
+          o.shadow.map?.dispose(); o.shadow.map = null;
+        }
+        // (air-perf 3: a sun already at 1024 px also ends the watch; before, the whole scene was walked
+        // 20 times a second for two minutes when the look had made it 1024 px itself)
+        found = true;
+      }
+    });
+    return found;
+  };
+  const timer = setInterval(() => { if (lower()) clearInterval(timer); }, 50);
+  setTimeout(() => clearInterval(timer), 120000);
+}
+
+/** A Quality select in the start menu and the drive menu; a change saves it and reloads. */
+export function installQualityMenu() {
+  if (typeof document === 'undefined') return;
+  const place = () => {
+    for (const [anchorId, cls] of [['intro-weather', ''], ['weather', 'opt-field']]) {
+      const anchor = document.getElementById(anchorId)?.closest('label');
+      if (!anchor || document.getElementById(`${anchorId}-quality`)) continue;
+      const label = document.createElement('label');
+      if (cls) label.className = cls;
+      const select = document.createElement('select');
+      select.id = `${anchorId}-quality`;
+      select.setAttribute('aria-label', 'Graphics quality');
+      select.title = 'Graphics quality (the page reloads)';
+      const shown = new URLSearchParams(location.search).get('quality') === 'cinema' ? 'cinema' : level;
+      for (const l of MENU) select.append(new Option(LABELS[l], l, false, l === shown));
+      select.addEventListener('change', () => {
+        if (select.value !== 'cinema') try { localStorage.setItem(KEY, select.value); } catch {}
+        const p = new URLSearchParams(location.search);
+        p.set('quality', select.value);
+        location.search = p.toString();
+      });
+      if (cls) { const span = document.createElement('span'); span.textContent = 'Quality'; label.append(span, select); }
+      else label.append('Quality', select);
+      anchor.after(label);
+    }
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', place, { once: true });
+  else place();
+}

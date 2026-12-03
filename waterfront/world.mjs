@@ -31,6 +31,8 @@ import { BALLPARK_TREES, replaceBallparkTiles } from './ballpark/records.mjs';
 import { gradeHarborWorld } from './harbor-grade/grade.mjs';
 import { gradeCourse } from './city-surfaces/course-grade.mjs';
 import { buildCourses } from './race/courses.mjs';
+import { gradeHydeCrest } from './cablecar-jump/crest.mjs';
+import { gradeCaliforniaCrest } from './california-jump/crest.mjs';
 import { gradeNorthWaterfrontTiles } from './landscape/north-grades.mjs';
 import pioneerPark from './coit-park/crowns.json' with { type: 'json' };
 import { replaceCoitStair } from './coit-park/stair.mjs';
@@ -64,6 +66,7 @@ import { buildWorld, groundWater, heightOnField } from '../src/sim/world.ts';
 import { districtLandmarkTile } from './district-landmarks/sites.mjs';
 import { replaceLandmarkWorld } from '../src/io/landmark-world.ts';
 import { buildItinerary, makeRoute } from './route.mjs';
+import { correctLombardRoads, addLombardWalls, correctLombardMarkings } from './lombard/site.mjs';
 
 import {addFieldBuilding} from './landscape/washington-buildings.mjs';
 import {SCOTT_SHED} from './harbor-grade/scott-pier.mjs';
@@ -83,7 +86,7 @@ export function removeStalePierBuildings(tile, sources) {
 }
 
 export function prepareStreetDetail(source) {
-  const detail = correctPier45PlazaStreetDetail(correctEastBeachStreetDetail(correctEmbarcaderoStreetDetail(correctPresidioStreetDetail({...source, markings: surveyedThirdCrossing(source.markings)}))));
+  const detail = correctPier45PlazaStreetDetail(correctEastBeachStreetDetail(correctEmbarcaderoStreetDetail(correctPresidioStreetDetail({...source, markings: correctLombardMarkings(surveyedThirdCrossing(source.markings))}))));
   // The northbound Drumm approach has a second working head and a suspended
   // Sacramento street name on the far curb. KartaView frames 4413433 and 4570115
   // bracket its position; the near-side signal retains the surveyed stop line.
@@ -107,7 +110,7 @@ export function prepareStreetDetail(source) {
 }
 
 export function prepareWorld(bytes, sourceRoads, boundary) {
-  const roads = correctHillstoneKerb(correctEmbarcaderoRoads(correctPresidioRoads(sourceRoads)));
+  const roads = correctLombardRoads(correctHillstoneKerb(correctEmbarcaderoRoads(correctPresidioRoads(sourceRoads))));
   const landmarks = replaceLandmarkWorld(decodeColliderPack(bytes).tiles, 'sf').tiles;
   const ballpark = replaceBallparkTiles(landmarks);
   const replacedPortBuildings = [...ballpark.sources];
@@ -136,6 +139,7 @@ export function prepareWorld(bytes, sourceRoads, boundary) {
     world.walls = buildWalls(shore, { ...roads, edges }, { water: (x, z) => groundWater(world, x, z) });
   }
   gradeHarborWorld(world, roads);
+  addLombardWalls(world); // the kerb lines of Lombard Street's crooked block
   const route = makeRoute(extendItinerary(buildItinerary(roads), roads));
   // The race course carriageway as smooth as the real street (city-surfaces/course-grade.mjs).
   Object.defineProperty(world, 'courseGrade', { value: gradeCourse(world, route), configurable: true, enumerable: false, writable: true });
@@ -143,10 +147,19 @@ export function prepareWorld(bytes, sourceRoads, boundary) {
   const courseGrades = buildCourses(roads, route).filter((c) => !c.north).map((c) => {
     const lap = c.closed ? c.route.lap : c.route;
     // (the lattice holds a grade change only at its samples, 10 m apart: a wider smoothing spreads a dip's
-    // change of grade over several of them, so no single one is a crease that throws a car)
-    return gradeCourse(world, lap, { from: 0, to: lap.length, keep: [], append: true, sigma: 15, slopeSigma: 20 });
+    // change of grade over several of them, so no single one is a crease that throws a car; a course's own
+    // `grade` (race/hills.mjs: the crests the hill course keeps as jumps) is added to it)
+    // (a course with its own grade step, the opening course's (sticky/opening-grade.mjs: a function), keeps the north
+    // course's ground; an object `grade` (race/hills.mjs) only adds options)
+    const fn = typeof c.grade === 'function' ? c.grade : null;
+    const options = { from: c.gradeFrom ?? 0, to: lap.length, keep: [], append: true, sigma: 15, slopeSigma: 20, ...(fn ? {} : c.grade) };
+    return fn ? fn(world, lap, route, options) : gradeCourse(world, lap, options);
   });
   Object.defineProperty(world, 'courseGrades', { value: courseGrades, configurable: true, enumerable: false, writable: true });
+  // The Hyde St crest at Chestnut St, the cable car jump (cablecar-jump/crest.mjs), after the courses: a sample they graded keeps theirs.
+  Object.defineProperty(world, 'hydeCrest', { value: gradeHydeCrest(world, roads), configurable: true, enumerable: false, writable: true });
+  // The California St crest at Powell St, the California jump (california-jump/crest.mjs).
+  Object.defineProperty(world, 'californiaCrest', { value: gradeCaliforniaCrest(world, roads), configurable: true, enumerable: false, writable: true });
   return { world, gates, boundary: shore, replacedPortBuildings, route, roads };
 }
 export async function loadWorld() {
@@ -200,7 +213,7 @@ export async function loadWorld() {
     return measurements ? [...tree.slice(0, 5), ...measurements] : tree;
   });
   const trees = registerStreetCrowns({ ...wharfTrees, classes: [...wharfTrees.classes, 'fan-palm'], trees: [...surveyedTrees, ...parkCanopy.filter(tree => tree[3] === 2), ...canopy, ...upperFortTrees, visitorTree, ...PIER45_PLAZA_TREES, ...RAINBOW_TREES, ...MARINE_DRIVE_TREES, ...oldMasonTrees(fromUV), ...ballparkPalms] });
-  const parkForms = ['upright-broadleaf', 'spreading-broadleaf'].map(name => trees.classes.indexOf(name));
+  const parkForms = (pioneerPark.forms ?? ['upright-broadleaf', 'spreading-broadleaf']).map(name => trees.classes.indexOf(name));
   for (const [id, x, z, form, height, width] of pioneerPark.rows) {
     trees.trees.push([id, x, z, parkForms[form - 1], height, width, undefined, width, 0]);
   }

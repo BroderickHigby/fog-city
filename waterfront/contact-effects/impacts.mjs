@@ -318,6 +318,10 @@ export function createImpactTracker() {
       offer({ material: t.material, key, speed: sliding, pressure: Math.max(0.25, t.pressure), pulse: t.pulse, x, z });
       t.pulse = 0;
     }
+    // The floor or a bumper sliding on a kerb or step (kerb-physics.mjs): a scrape on stone.
+    const floor = susp.kerb?.floor ?? 0;
+    if (floor > 0 && (susp.kerb.slide ?? 0) >= 0.6)
+      offer({ material: 'concrete', key: 'floor', speed: susp.kerb.slide, pressure: Math.max(0.25, clamp01(floor / (M * 9.81))), pulse: 0, x: car.x, z: car.z });
     // Tyres at curb faces: the hub's vertical velocity change, summed over the
     // ticks of one strike, gives its speed. It sounds when the strike ends.
     const sin = Math.sin(car.heading),

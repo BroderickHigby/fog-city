@@ -3,9 +3,11 @@
 //
 // main.js makes one call per frame:
 //   parkLife(scene, terrainGround, dt, camera, { player, car, ride, weather });
+// park-fun (2026-11-30): a band and a crowd at the bandshell, picnics with food, family photographs, bikes,
+// and people who turn, wave and cheer at a car rolling by on the park road (react.mjs).
 // The first call sets everything up. Nothing is built or drawn while the camera is far from every
 // park (the Ferry Building start is about 4 km from the nearest), so the start costs one distance
-// check per group a frame. Near a park: at most 16 groups (8 in low quality) are live (the nearest within
+// check per group a frame. Near a park: at most 20 groups (10 in low quality) are live (the nearest within
 // LIVE_M), each person is a handful of instanced parts (figures.js) and the nearest adults are
 // skinned bodies (near-bodies.js). window.__parkLife.info() reports the state for tests.
 import * as T from 'three';
@@ -20,7 +22,8 @@ import { Props } from './props.js';
 import { createNearBodies } from './near-bodies.js';
 import { createPanhandle } from '../panhandle/index.js';
 
-export const LIVE_M = 520, WAKE_M = 900, NEAR_M = 26;
+export const LIVE_M = 520, WAKE_M = 900, NEAR_M = 26, SMALL_PROP_M = 240;
+const SMALL_PROPS = new Set(['cup', 'phone', 'sandwich', 'bottle', 'bowl', 'plate', 'watermelon', 'cone', 'ball', 'tennis', 'camera', 'headphones', 'headset']);
 /** The park ground images and the Panhandle lawn are drawn 7.5 to 9.5 cm over the terrain. */
 const LIFT = 0.085;
 let instance = null;
@@ -95,7 +98,7 @@ export function createParkLife(scene, ground) {
         if (!st) return;
         let { x, z, heading } = st;
         let pose = st.pose;
-        if (target && !st.creature) {
+        if (target && !st.creature && !g.stage) {
           const r = reactTo(g, m, st, target, { onFoot, sports, speed, dt, distance: pd, stare: g.stare });
           if (r.weight > 0.01) ({ pose, heading } = reactionPose(m, st, r, g.t));
         }
@@ -138,6 +141,8 @@ export function createParkLife(scene, ground) {
     for (const g of live) {
       const c = Math.cos(g.heading), s = Math.sin(g.heading);
       for (const p of g.frameProps ?? []) {
+        // hand-sized props (cups, phones, food) are a pixel past 240 m: not drawn there
+        if (g.d > SMALL_PROP_M && SMALL_PROPS.has(p.type)) continue;
         nprops++;
         if (p.attach) { attachProp(p, g, joints); continue; }
         if (p.type === 'line') {

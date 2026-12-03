@@ -6,6 +6,9 @@ import { splitMarinaPair } from './parcels.mjs';
 import { buildHouse } from './model.js';
 import { addResidentialLighting, addScanStucco, residentialKit } from './window-light.js';
 import { SURFACES, surfaceMaterials } from './surfaces.js';
+import { finish } from './finishes.js';
+import { BOULEVARD } from './boulevard-options.mjs';
+import { createMarinaBoulevard } from '../marina-boulevard/index.js';
 
 // Hero houses: one complete textured GLB per lot (hero/<address>-marina.glb), built from the Marina kit parts.
 // GLB frame: node "Street facade", origin at the frontage bottom-left on the wall plane at ground as seen from
@@ -20,7 +23,7 @@ const HERO_HOUSES = {
 };
 const HERO_NEAR = 150;
 
-export function createMarinaHouses(scene, world, {quality='high'}={}) {
+export function createMarinaHouses(scene, world, {quality='high',onLot=null}={}) {
   const lookup=new Map(world.tiles.flatMap(t=>(t.buildings??[]).map(b=>[b.id,b])));
   const shared=lookup.get('201006.0035372');
   if(shared)for(const record of splitMarinaPair(shared))lookup.set(record.id,record);
@@ -31,7 +34,21 @@ export function createMarinaHouses(scene, world, {quality='high'}={}) {
     metal:new T.MeshStandardMaterial({vertexColors:true,roughness:.47,metalness:.5}),
     ...surfaceMaterials(),
   };
+  // Pass 3: the row's glass mirrors the open sky over the Green (a wider, smoother reflection lobe).
+  if(BOULEVARD.fine)Object.assign(materials.glass,{roughness:.13,metalness:.5,envMapIntensity:1.2});
   const setWeather = addResidentialLighting(materials.glass);
+  // Sky and lawn bounce on the north-facing plaster and trim (BOULEVARD.skyFill): one uniform for the row.
+  const skyFill={value:BOULEVARD.fine?BOULEVARD.skyFill.clear:0};
+  function addSkyFill(material){
+    const before=material.onBeforeCompile,key=material.customProgramCacheKey();
+    material.onBeforeCompile=(shader,renderer)=>{
+      before?.call(material,shader,renderer);
+      shader.uniforms.houseSkyFill=skyFill;
+      shader.fragmentShader='uniform float houseSkyFill;\n'+shader.fragmentShader.replace('#include <lights_fragment_end>',
+        '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse += diffuseColor.rgb * houseSkyFill;');
+    };
+    material.customProgramCacheKey=()=>key+':sky-fill';
+  }
   // North-facing painted stucco and the clay trim share the same rough surface.
   // Use world metres so narrow and wide houses have the same grain size.
   materials.matte.onBeforeCompile=shader=>{
@@ -46,7 +63,8 @@ export function createMarinaHouses(scene, world, {quality='high'}={}) {
   };
   // The scanned plaster grain goes over the procedural grain on every kit house (see window-light.js).
   addScanStucco(materials.matte);
-  const groups=new Map(),replacedIds=[],profiles={};
+  if(BOULEVARD.fine)for(const key of ['matte','trim'])if(materials[key])addSkyFill(materials[key]);
+  const groups=new Map(),replacedIds=[],profiles={},lots=[];
   const nearTiles=new Map(world.tiles.map(tile=>[tile.tileId,tile.buildings??[]]));
   for (const [id,number,angle,style] of LOTS) {
     const b=lookup.get(id);
@@ -57,7 +75,12 @@ export function createMarinaHouses(scene, world, {quality='high'}={}) {
     // until (or unless) the GLB loads.
     const heroUrl=HERO_HOUSES[number];
     const block=heroUrl?'hero-'+number:Math.floor(lot.x/96);
-    if(!groups.has(block)) groups.set(block,{x:0,z:0,count:0,shell:residentialKit(materials),detail:residentialKit(materials),hero:heroUrl&&{urls:heroUrl,lot,model:null,far:null}});
+    if(!groups.has(block)){
+      const group={x:0,z:0,count:0,shell:residentialKit(materials),detail:residentialKit(materials),fine:BOULEVARD.fine?residentialKit(materials):null,hero:heroUrl&&{urls:heroUrl,lot,model:null,far:null},footing:heroUrl&&residentialKit(materials)};
+      // The fine tier (pass 3): model.js reaches it through the shell and detail kits.
+      group.shell.fine=group.detail.fine=group.fine;
+      groups.set(block,group);
+    }
     const g=groups.get(block);g.x+=lot.x;g.z+=lot.z;g.count++;
     const tileX=Math.floor(lot.x/500),tileZ=Math.floor(lot.z/500);
     const neighbours=[];
@@ -67,11 +90,15 @@ export function createMarinaHouses(scene, world, {quality='high'}={}) {
       }
     }
     buildHouse(g.shell,g.detail,lot,neighbours);
+    lots.push(lot);onLot?.(lot);
+    // A hero GLB hides the shell and with it the shell's footing (model.js). The hero keeps its own footing,
+    // so no slot opens under its walls where the sidewalk is below the lot's base (marina-blvd-2 check).
+    if(g.footing)g.footing.matte.prism(lot.shell,lot.base-1.2,lot.base+.005,finish(lot).plinth,{top:false});
     if(id!=='marina-711')replacedIds.push(id);
     if(lookup.has(id+'-tower'))replacedIds.push(id+'-tower');
     profiles[style]=(profiles[style]||0)+1;
   }
-  let triangles=0,draws=0,homes=0;
+  let triangles=0,draws=0,homes=0,fineTriangles=0;
   const batches=[];
   for(const [block,g] of groups) {
     const shell=new T.Group(),detail=new T.Group();
@@ -82,7 +109,20 @@ export function createMarinaHouses(scene, world, {quality='high'}={}) {
     triangles+=g.detail.build(detail,detail.name,{shadows:false});
     draws+=shell.children.length+detail.children.length;homes+=g.count;
     shell.visible=false;detail.visible=false;root.add(shell,detail);
-    batches.push({x:g.x/g.count,z:g.z/g.count,shell,detail,hero:g.hero||null});
+    let fine=null;
+    if(g.fine){
+      fine=new T.Group();fine.name='Marina fine detail '+block;
+      const count=g.fine.build(fine,fine.name,{shadows:false});
+      triangles+=count;fineTriangles+=count;draws+=fine.children.length;
+      fine.visible=false;root.add(fine);
+    }
+    let footing=null;
+    if(g.footing){
+      footing=new T.Group();footing.name='Marina hero footing '+block;
+      triangles+=g.footing.build(footing,footing.name,{shadows:false});draws+=footing.children.length;
+      footing.visible=false;root.add(footing);
+    }
+    batches.push({x:g.x/g.count,z:g.z/g.count,shell,detail,fine,hero:g.hero||null,footing});
   }
   // Load the hero GLBs in the browser only (Node has no fetch for file URLs and no renderer).
   const heroMaterials=new Set(),heroTextures=new Map(),heroRange=quality==='low'?520:1400;
@@ -131,10 +171,14 @@ export function createMarinaHouses(scene, world, {quality='high'}={}) {
     const fail=error=>console.warn('Marina hero house '+lot.address+' did not load; the procedural house stays.',error);
     loader.load(urls[slot==='far'?1:0],gltf=>{if(!disposed)placeHero(batch,gltf,slot);},undefined,fail);
   }
-  let lastX=Infinity,lastZ=Infinity,visibleDetails=0;
+  // Marina Boulevard itself (pass 3): front gardens, the median, lane paint and the kites over the Green live
+  // in ../marina-boulevard and ride on this module's update, weather and dispose calls (no hook of their own).
+  const boulevard=BOULEVARD.fine&&typeof document!=='undefined'?createMarinaBoulevard(scene,world,{lots,quality}):null;
+  let lastX=Infinity,lastZ=Infinity,visibleDetails=0,visibleFine=0;
   function update(viewer){
+    boulevard?.update(viewer);
     if(Math.hypot(viewer.x-lastX,viewer.z-lastZ)<7)return;
-    lastX=viewer.x;lastZ=viewer.z;visibleDetails=0;
+    lastX=viewer.x;lastZ=viewer.z;visibleDetails=0;visibleFine=0;
     for(const b of batches){
       const d=Math.hypot(b.x-lastX,b.z-lastZ);
       // Fetch each tier on approach, before its existing display distance.
@@ -144,6 +188,7 @@ export function createMarinaHouses(scene, world, {quality='high'}={}) {
       }
       b.shell.visible=d<3200;
       b.detail.visible=d<(quality==='low'?325:465);
+      if(b.fine){b.fine.visible=quality!=='low'&&d<BOULEVARD.fineRange&&!b.hero;if(b.fine.visible)visibleFine++;}
       if(b.hero?.model||b.hero?.far){
         // A GLB replaces both procedural batches: the full house inside HERO_NEAR, the light one to the hero
         // range. Until a file has loaded the other one stands in. Beyond the range only the plain shell shows.
@@ -152,12 +197,13 @@ export function createMarinaHouses(scene, world, {quality='high'}={}) {
         if(model)model.visible=shown===model;
         if(far)far.visible=shown===far;
         b.detail.visible=false;b.shell.visible=b.shell.visible&&!shown;
+        if(b.footing)b.footing.visible=Boolean(shown);
         if(shown)visibleDetails++;
       }else if(b.detail.visible)visibleDetails++;
     }
   }
   function dispose(){
-    disposed=true;
+    disposed=true;boulevard?.dispose();
     root.traverse(m=>m.geometry?.dispose());root.removeFromParent();
     for(const material of Object.values(materials))material.dispose();
     for(const material of heroMaterials){
@@ -166,8 +212,12 @@ export function createMarinaHouses(scene, world, {quality='high'}={}) {
     }
   }
   function setHouseWeather(id){
-    setWeather(id);night=id==='night'||id==='blue-hour';
+    setWeather(id,BOULEVARD.fine?BOULEVARD.roomGlow[id]:undefined);night=id==='night'||id==='blue-hour';
+    skyFill.value=BOULEVARD.fine?(BOULEVARD.skyFill[id]??BOULEVARD.skyFill.clear):0;
+    // By day the panes mirror the bright sky over the Green; at night the rooms' own glow must lead.
+    if(BOULEVARD.fine)materials.glass.emissiveIntensity=BOULEVARD.skyGlass[id]??BOULEVARD.skyGlass.clear;
+    boulevard?.setWeather(id);
     for(const material of heroMaterials)lightHero(material);
   }
-  return {replacedIds,update,dispose,setWeather:setHouseWeather,info:()=>({homes,profiles,triangles,draws,visibleDetails,blocks:batches.length,heroes})};
+  return {replacedIds,update,dispose,setWeather:setHouseWeather,info:()=>({homes,profiles,triangles,fineTriangles,draws,visibleDetails,visibleFine,blocks:batches.length,heroes,boulevard:boulevard?.info()??null})};
 }

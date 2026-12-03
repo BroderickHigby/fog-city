@@ -11,8 +11,11 @@ export const START = Object.freeze({
   near: 25, minLeft: 400, heading: 1.75,
   /** Dax's arrival: this far beside the player, centre to centre (m); from this far behind (m), over these seconds. */
   slot: 2.6, back: 20, seconds: 2.5,
-  /** The key on the button (H is the horn: a honk at a person must not start a race). */
+  /** The key on the button (H is the horn: a honk at a person must not start a race; R is the crash
+   * reset, so it stays the reset). On a gamepad: button 8 (View / Back / Select), free in every mode. */
   key: 'T',
+  padButton: 8,
+  padName: 'View',
   stake: '$1,000',
 });
 
@@ -30,17 +33,23 @@ export function startWhere(route, car, finish) {
   return ok ? { where: 'here', s: near.s } : { where: 'ferry', s: COURSE.start };
 }
 
+/** The key named on the button for the device in use ('keys' | 'touch' | 'pad'); none on a touch screen. */
+export function startKeyName(device = 'keys') {
+  return device === 'touch' ? '' : device === 'pad' ? START.padName : START.key;
+}
+
 /**
  * The button: { shown, enabled, label, where, reason }. ctx: { inCar (the player sits in a car, not
  * a streetcar), driving (mode 'driver'), phase (the race reducer's), blocked (raceBlocked(): 'fare',
- * 'foot', 'mode', 'busy' or null), where (startWhere()) }.
+ * 'foot', 'mode', 'busy' or null), where (startWhere()), device ('keys' | 'touch' | 'pad') }.
  */
-export function startButton({ inCar = false, driving = false, phase = 'idle', blocked = null, where = 'here' } = {}) {
+export function startButton({ inCar = false, driving = false, phase = 'idle', blocked = null, where = 'here', device = 'keys' } = {}) {
   const shown = inCar && driving && (phase === 'idle' || phase === 'offered');
   if (!shown) return { shown: false, enabled: false, label: '', where, reason: null };
+  const key = startKeyName(device), k = key ? ' · ' + key : '';
   if (blocked === 'fare') return { shown: true, enabled: false, label: 'Start race · finish your fare first', where, reason: 'fare' };
-  if (blocked) return { shown: true, enabled: false, label: 'Start race · ' + START.key, where, reason: blocked };
-  const label = where === 'here' ? `Start race · ${START.key} · ${START.stake}` : `Start race at the Ferry Building · ${START.key}`;
+  if (blocked) return { shown: true, enabled: false, label: 'Start race' + k, where, reason: blocked };
+  const label = where === 'here' ? `Start race${k} · ${START.stake}` : `Start race at the Ferry Building${k}`;
   return { shown: true, enabled: true, label, where, reason: null };
 }
 

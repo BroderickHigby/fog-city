@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { AIR_LITE } from '../air-perf/lite.js';
 import { TRAIL_WIDTH } from './alignment.mjs';
 import { advanceRider, createRiderStates, riderSpeed } from './motion.mjs';
 import { createBicycle, loadCyclists } from './bikes.js';
@@ -114,8 +115,10 @@ function makePaving(scene, trail, sections) {
     polygonOffset: true,
     polygonOffsetFactor: -3,
   });
-  for (let start = 0; start < sections.count; start += 48) {
-    const end = Math.min(start + 48, sections.count),
+  // (air-perf 2: four times longer pieces off the trailer paths: some 30 small draws became 8)
+  const piece = AIR_LITE ? 192 : 48;
+  for (let start = 0; start < sections.count; start += piece) {
+    const end = Math.min(start + piece, sections.count),
       vertices = [],
       uv = [],
       indices = [];

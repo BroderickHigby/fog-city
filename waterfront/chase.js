@@ -29,7 +29,8 @@ export function createChase(camera, world) {
     // (in a race drift: 0.6 of it, up to 0.45 rad)
     const drift =
       car.speed > 4 ? T.MathUtils.clamp(Math.atan2(car.lateral ?? 0, car.speed) * (0.32 + 0.28 * drifting), -0.22 - 0.23 * drifting, 0.22 + 0.23 * drifting) : 0;
-    const targetYaw = car.heading + drift;
+    // (a long race drift: the camera follows the velocity a little more, race.swing rad: drift-visuals/camera.mjs)
+    const targetYaw = car.heading + drift + (race?.swing ?? 0) * on;
     const delta = Math.atan2(Math.sin(targetYaw - yaw), Math.cos(targetYaw - yaw));
     yaw += delta * (1 - Math.exp(-dt * (car.speed < 0 ? 3.6 : 6.4)));
     eyeHeight = T.MathUtils.damp(eyeHeight, car.y + bodyLift * 0.62, 7, dt);
@@ -75,7 +76,7 @@ export function createChase(camera, world) {
       camera.position.lerp(wanted, -Math.expm1(-dt * 12));
       aim.lerp(focus, -Math.expm1(-dt * 11));
     }
-    const fov = 56 + t * 11 + 7 * kick;
+    const fov = 56 + t * 11 + 7 * kick + (race?.fov ?? 0) * on;
     if (Math.abs(fov - camera.fov) > 0.03) {
       camera.fov = fov;
       camera.updateProjectionMatrix();

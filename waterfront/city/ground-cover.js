@@ -19,6 +19,7 @@ import { createPavementMask } from '../../src/render/pavement.ts';
 import { roadHalfWidth, sidewalkWidth } from '../../src/render/roads.ts';
 import { cellKey } from '../../src/sim/world.ts';
 import { plazaAreas } from '../embarcadero/terminal-plaza.mjs';
+import { SUTRO_GROUND_GLSL, sutroGroundUniforms } from '../golden-gate-set/ground.js'; // Sutro Tower's hill, Mount Sutro, Twin Peaks
 
 /** Vertices this close to sea level are beach or shore: left alone. */
 const SHORE_Y = 1.5;
@@ -243,7 +244,7 @@ vec3 fcGroundCover( vec3 albedo, vec2 p, vec3 wn, float far ) {
   albedo *= mix( 1.0, shade, 0.42 + 0.18 * cover ) * ( 1.0 - 0.55 * slope * cover );
   return albedo;
 }
-`;
+` + SUTRO_GROUND_GLSL;
 
 /** Shared near-ground material: grass and scrub over green vertices, slope and hillshade everywhere. */
 export function installNearCover(material) {
@@ -253,6 +254,7 @@ export function installNearCover(material) {
     const { scrub, blades } = coverTextures();
     shader.uniforms.fcCoverScrub = { value: scrub };
     shader.uniforms.fcCoverBlades = { value: blades };
+    Object.assign(shader.uniforms, sutroGroundUniforms());
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${COVER_PARS}`)
       .replace('#include <roughnessmap_fragment>', `{
@@ -260,7 +262,7 @@ export function installNearCover(material) {
     if ( dot( fcCoverN, fcCoverN ) < 1e-6 ) fcCoverN = cross( dFdx( vFcWorld ), dFdy( vFcWorld ) );
     fcCoverN = normalize( fcCoverN );
     if ( fcCoverN.y < 0.0 ) fcCoverN = -fcCoverN;
-    diffuseColor.rgb = fcGroundCover( diffuseColor.rgb, vFcWorld.xz, fcCoverN, 0.0 );
+    diffuseColor.rgb = fcGroundCover( fcSutroGround( diffuseColor.rgb, vFcWorld.xz, fcCoverN, 0.0 ), vFcWorld.xz, fcCoverN, 0.0 );
   }
 #include <roughnessmap_fragment>`);
   };
@@ -277,6 +279,7 @@ export function installFarCover(material) {
     const { scrub, blades } = coverTextures();
     shader.uniforms.fcCoverScrub = { value: scrub };
     shader.uniforms.fcCoverBlades = { value: blades };
+    Object.assign(shader.uniforms, sutroGroundUniforms());
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec3 fcFarN;\nvarying vec3 vFcFarN;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFcFarN = mat3( modelMatrix ) * fcFarN;');
@@ -284,7 +287,7 @@ export function installFarCover(material) {
       .replace('#include <common>', `#include <common>\nvarying vec3 vFcFarN;\n${COVER_PARS}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
   float fcFarLand = step( 0.25, dot( vFcFarN, vFcFarN ) );
-  if ( fcFarLand > 0.5 ) diffuseColor.rgb = fcGroundCover( diffuseColor.rgb, vFarWorld.xz, normalize( vFcFarN ), 1.0 );`)
+  if ( fcFarLand > 0.5 ) diffuseColor.rgb = fcGroundCover( fcSutroGround( diffuseColor.rgb, vFarWorld.xz, normalize( vFcFarN ), 1.0 ), vFarWorld.xz, normalize( vFcFarN ), 1.0 );`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   if ( fcFarLand > 0.5 ) normal = normalize( mat3( viewMatrix ) * normalize( vFcFarN ) );`);
   };

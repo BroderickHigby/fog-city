@@ -9,8 +9,11 @@ import {
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { createImpactTracker } from './contact-effects/impacts.mjs';
 import { createImpactVoices } from './contact-effects/voices.js';
+import { KERB_CLIPS } from './contact-effects/kerb-sounds.mjs';
 import {createStreetReactions} from './contact-effects/street-reactions.mjs';
 import {createFootsteps} from './promenade/footsteps.mjs';
+import { createGameVoices } from './voices/clips.js';
+import { robotVoiceOn } from './voices/robot.mjs';
 
 const weatherConditions = {
   dusk: { fog: 0.15, rain: 0, hour: 18, sheltered: false },
@@ -26,7 +29,11 @@ export function createStreetAudio(ctx, bus, audible = () => true, budget = undef
     clock = new AmbientEventClock();
   const sounds = new Map();
   const footsteps=createFootsteps();
-  const reactions = createStreetReactions(globalThis.speechSynthesis, globalThis.SpeechSynthesisUtterance, budget);
+  // The recorded voices (waterfront/voices): street shouts and Dax's race lines share one player,
+  // so a race line takes the voice from a shout. No built-in speech unless ?robotVoice=1.
+  const robot = robotVoiceOn();
+  const gameVoices = createGameVoices(ctx, bus);
+  const reactions = createStreetReactions(globalThis.speechSynthesis, globalThis.SpeechSynthesisUtterance, budget, { voices: gameVoices, robot });
   for (const id of ['door-close', 'horn','step-1','step-2','step-3','step-4']) {
     fetch(CITY_ASSET_ROOT + 'audio/' + id + '.mp3')
       .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(Error(r.status))))
@@ -63,7 +70,22 @@ export function createStreetAudio(ctx, bus, audible = () => true, budget = undef
     source.start();
   }
   let sounding = null;
+  // The player's horn from the garage (waterfront/progress): a buffer of its own, or the stock sample.
+  // A tune (`loop: false`) plays once per press; a sustained horn loops while H is held.
+  let custom = null;
+  function setHorn(sound) {
+    custom = sound?.samples?.length && sound.rate ? { loop: Boolean(sound.loop), buffer: null, sound } : null;
+  }
+  const hornBuffer = () => {
+    if (!custom) return sounds.get('horn');
+    if (!custom.buffer) {
+      custom.buffer = ctx.createBuffer(1, custom.sound.samples.length, custom.sound.rate);
+      custom.buffer.getChannelData(0).set(custom.sound.samples);
+    }
+    return custom.buffer;
+  };
   function horn(held) {
+    if (!held && sounding && sounding.once) { sounding = null; return; }
     if (!held && sounding) {
       const { voice, level } = sounding,
         t = ctx.currentTime;
@@ -72,12 +94,12 @@ export function createStreetAudio(ctx, bus, audible = () => true, budget = undef
       level.gain.setTargetAtTime(level.gain.value, t, 0.004);
       level.gain.linearRampToValueAtTime(0, t + 0.035);
       voice.stop(t + 0.045);
-    } else if (held && !sounding && ctx.state === 'running' && sounds.has('horn')) {
+    } else if (held && !sounding && ctx.state === 'running' && (custom || sounds.has('horn'))) {
       const voice = ctx.createBufferSource(),
         level = ctx.createGain(),
         t = ctx.currentTime;
-      voice.buffer = sounds.get('horn');
-      voice.loop = true;
+      voice.buffer = hornBuffer();
+      voice.loop = !custom || custom.loop;
       level.gain.setValueAtTime(0, t);
       level.gain.linearRampToValueAtTime(0.34, t + 0.015);
       voice.connect(level);
@@ -86,7 +108,7 @@ export function createStreetAudio(ctx, bus, audible = () => true, budget = undef
         voice.disconnect();
         level.disconnect();
       };
-      sounding = { voice, level };
+      sounding = { voice, level, once: !voice.loop };
       voice.start();
     }
   }
@@ -121,8 +143,16 @@ export function createStreetAudio(ctx, bus, audible = () => true, budget = undef
     prevZ = Infinity,
     inCar = false;
   // Collisions, scrapes, kerb strikes and landings, from the physics each tick.
+  // The recorded kerb clips (contact-effects/kerb-sounds.mjs): loaded once; until then the synthesised sounds play.
+  const kerbSamples = new Map();
+  for (const id of KERB_CLIPS)
+    fetch(CITY_ASSET_ROOT + 'audio/' + id + '.mp3')
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(Error(r.status))))
+      .then((data) => ctx.decodeAudioData(data))
+      .then((buffer) => kerbSamples.set(id, buffer))
+      .catch((error) => console.warn('Waterfront sound ' + id, error.message));
   const impacts = createImpactTracker(),
-    voices = createImpactVoices(ctx, bus);
+    voices = createImpactVoices(ctx, bus, { samples: kerbSamples });
   /**
    * One fixed tick. The first four arguments are the cab and chassis before and
    * after the tick. `contacts` (advanceCab's list), `obstacles` (the circles
@@ -171,10 +201,17 @@ export function createStreetAudio(ctx, bus, audible = () => true, budget = undef
     contact,
     waterBurst() { if(audible()) voices.hit({kind:'splash',level:.76,speed:12},ctx.currentTime,{inCar}); },
     silenceSpeech: reactions.silence,
+    /** Says a recorded line (race/story.js): true when it has a recording, false for caption only. */
+    voiceLine: (voice, text, options) => audible() && ctx.state === 'running' && gameVoices.play(voice, text, options),
+    robotVoice: robot,
+    voices: () => ({ ...gameVoices.info(), street: reactions.info(), robot }),
+    // (is the game's sound on: race/story.js speaks Dax's lines only then)
+    audible: () => audible(),
     environment,
     footsteps:footsteps.info,
     impacts: () => ({ ...impacts.info(), voices: voices.info() }),
     horn,
+    setHorn,
     otherHorn,
     passenger(event='shut') {
       if(event==='unlatch') play('door-close', .075, 2.45, 3600, .4);

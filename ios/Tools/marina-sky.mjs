@@ -27,7 +27,7 @@ try {
     }),
   );
   await page.goto(origin + "sky-bake");
-  const jpeg = await page.evaluate(async () => {
+  const png = await page.evaluate(async () => {
     const T = await import("/node_modules/three/build/three.module.js");
     const { createAtmosphere } = await import("/waterfront/atmosphere.js");
     const renderer = new T.WebGLRenderer({
@@ -58,10 +58,10 @@ try {
     out.fog = scene.fog;
     out.add(new T.Mesh(new T.PlaneGeometry(2, 2), material));
     renderer.render(out, camera);
-    return renderer.domElement.toDataURL("image/jpeg", 0.94).split(",")[1];
+    return renderer.domElement.toDataURL("image/png").split(",")[1];
   });
-  const target = new URL("../FogCity/Assets/MarinaSky.jpg", import.meta.url);
-  await fs.writeFile(target, Buffer.from(jpeg, "base64"));
+  const target = new URL("../FogCity/Assets/MarinaSky.png", import.meta.url);
+  await fs.writeFile(target, Buffer.from(png, "base64"));
 } finally {
   await browser.close();
   await host.close();

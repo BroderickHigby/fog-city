@@ -2,10 +2,11 @@
 // The full table (today, race, hot) is in the work folder's feel.md; `node waterfront/race/feel.mjs today race hot --city`.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { measure } from './feel.mjs';
+import { measure, referenceRows, TUNES } from './feel.mjs';
 
 const race = await measure('race', { withCity: true });
 const today = await measure('today', { withCity: false });
+const ref = await referenceRows(TUNES.race);
 
 test('steering: stick and key response, no overshoot, full-lock yaw and lateral grip (tests 1 to 5)', () => {
   assert.ok(race.stick[15].t63 <= .150 && race.stick[30].t63 <= .160 && race.stick[45].t63 <= .190);
@@ -61,10 +62,12 @@ test('drift: start, hold, steer range, exit (tests 14 to 17)', () => {
   assert.equal(today.driftStart, null, 'today has no drift state');
 });
 
-test('drift line against grip line through the Beach St to Mason St corner: 0.05 to 0.20 s faster (test 19)', () => {
+test('drift line against grip line through the Beach St to Mason St corner: 0.05 to 0.30 s faster (test 19)', () => {
   const d = race.duel;
   assert.ok(d.grip && d.drift && d.drift.level === 2, JSON.stringify(d));
-  assert.ok(d.gain >= .05 && d.gain <= .20, 'drift line gain ' + d.gain);
+  // (0.30, was 0.20: the physics pass made the drift's reward a push worth +3 to +5 m/s, so a drift is
+  // clearly worth doing, as the owner asked; the line stays inside the same 22 m/s^2 cap)
+  assert.ok(d.gain >= .05 && d.gain <= .30, 'drift line gain ' + d.gain);
 });
 
 test('boost: the punch at 30 m/s and from top speed, the ceiling, 0 to 100 km/h with bursts (tests 22 to 24)', () => {
@@ -97,4 +100,66 @@ test('wet against dry: in a race the taxi turns in, grips and stops the same in 
     assert.ok(Math.abs(wet.keys[v].steady - dry.keys[v].steady) < 1e-9);
   }
   assert.ok(race.ramp <= .05 + 1e-9, 'brake key to full pedal ' + race.ramp);
+});
+
+// ---------------------------------------------------------------- the physics pass (2026-11-30, work/race-physics/REFERENCE.md)
+
+test('physics pass: brakes that match the grip, a side grip that rises with speed, a drift push worth +3 to +5 m/s', () => {
+  // 100 km/h to 0 in under 25 m (was 35.3 m), 140 km/h in under 47 m (was 66.4 m): about 16.5 m/s^2
+  assert.ok(race.stops['27.8'].metres <= 25 && race.stops['38.9'].metres <= 47, JSON.stringify(race.stops));
+  assert.ok(race.fullLock[45].lateral > race.lateral30 + 1, 'faster corners grip harder: ' + race.fullLock[45].lateral);
+  for (const s of ['1.2', '2']) assert.ok(race.driftReward[s].gain >= 3 && race.driftReward[s].gain <= 5.2 && race.driftReward[s].lasts >= 1.5, JSON.stringify(race.driftReward));
+  assert.ok(race.driftReward['2'].gain > race.driftReward['1.2'].gain, 'a longer drift pays more');
+});
+
+// ---------------------------------------------------------------- the reference rows (work/race-reference-2a/REFERENCE.md)
+
+test('reference: brake plus steer stays inside one ellipse (no 2.5 g corner), at 20, 30 and 40 m/s', () => {
+  for (const v of ['20', '30', '40']) {
+    const g = ref.gg[v];
+    assert.ok(g.total <= 1.15 * Math.max(g.brakeAxis, g.lateralAxis), `${v} m/s: ${g.total} against ${g.brakeAxis} and ${g.lateralAxis}`);
+    assert.ok(!g.circleBreak);
+  }
+});
+
+test('reference: the full-lock turn is the least of the tyre limit, the lock and the yaw cap', () => {
+  for (const s of ref.side) {
+    const least = Math.min(s.tyre, s.lock, s.yawCap);
+    assert.ok(s.measured <= least * 1.01 && s.measured >= least * .95, JSON.stringify(s));
+  }
+  assert.equal(ref.side.find((s) => s.v === 8).limit, 'yaw cap');
+  assert.equal(ref.side.find((s) => s.v === 30).limit, 'tyre');
+});
+
+test('reference: 90% yaw after 63%, no overshoot; brake key to 90% of peak in 0.06 s or less', () => {
+  for (const k of ['stick', 'keys']) {
+    const r = ref.steer[k];
+    assert.ok(r.t90 > r.t63 && r.overshoot <= .10, k + ' ' + JSON.stringify(r));
+  }
+  assert.ok(ref.brakeRise.key.t90 <= .06 && ref.brakeRise.pedal.t90 <= ref.brakeRise.key.t90, JSON.stringify(ref.brakeRise));
+});
+
+test('reference: a 17% grade takes about 1.6 m/s^2 from the stop going down and adds it going up; 30 and 120 fps stop the same', () => {
+  const { flat, down17, up17 } = ref.grade;
+  assert.ok(flat.decel - down17.decel >= 1.2 && flat.decel - down17.decel <= 2.2, JSON.stringify(ref.grade));
+  assert.ok(up17.decel - flat.decel >= 1.2 && up17.decel - flat.decel <= 2.2, JSON.stringify(ref.grade));
+  assert.ok(down17.air === 0 && up17.air === 0);
+  // A guard, not a measurement: frameRate() runs the same fixed 1/60 s ticks as main.js frame(), so this
+  // holds by construction. It fails only if the sim step stops being fixed (a variable dt would change the stop).
+  for (const f of ref.frames) assert.ok(Math.abs(f.stopMetres - ref.stop100) < 1e-9, JSON.stringify(f));
+  for (const k of ['25@90', '40@90']) {
+    const r = ref.rollDrag[k];
+    assert.ok(r && r.g > .3 && r.g < 1.2 && r.metres > 0, 'roll drag ' + k + ' ' + JSON.stringify(r));
+  }
+  assert.ok(ref.wetBlind, 'a race tune grips the same wet and dry');
+});
+
+test('physics pass: a small hit stays small; a big one rolls the car, it rests, and a reset is due 2 s later', () => {
+  const c = race.crash;
+  assert.ok(!c['20@10'].tumble && !c['20@60'].tumble, 'a glance and a nose-in at 20 m/s');
+  assert.ok(!c['30@30'].tumble, 'a 30 degree wall touch at 30 m/s (closing 15 m/s) stays a small hit');
+  for (const k of ['25@90', '40@90']) {
+    assert.ok(c[k].tumble && c[k].rolledDeg > 90 && c[k].reset !== null, k + ' ' + JSON.stringify(c[k]));
+    assert.ok(Math.abs(c[k].reset - c[k].rest - 2) < .05, k + ': 2 s at rest');
+  }
 });

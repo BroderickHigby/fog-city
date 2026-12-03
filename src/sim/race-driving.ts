@@ -19,6 +19,10 @@
 //  - M3: boost thrust and the drift exit kick (along the car), a power and lateral scale per tick,
 //    and the held drift (stepRaceDrift): the slip angle and the path are held, the player steers
 //    in or out; the path stays inside the same 22 m/s^2 and 1.2 rad/s caps.
+//  - The physics pass (2026-11-30): a drive limit apart from the brake limit (`drive`: only the
+//    rear wheels drive, so the brakes can match the grip while drive and boost stay as they were),
+//    and a side grip that rises with speed above AERO_FROM (`aero`), never past the 22 m/s^2 cap.
+//    A tune without these fields drives exactly as before.
 import { DT, type CarState, type SimInput } from "./contract.ts";
 import { clamp, dcos, dsin, dtan, datan, datan2, wrapAngle } from "./dmath.ts";
 import { REFERENCE_DRIVE, type ReferenceDrivingResult, type TireContact } from "./reference-driving.ts";
@@ -27,8 +31,12 @@ import { REFERENCE_DRIVE, type ReferenceDrivingResult, type TireContact } from "
 export interface RaceTune {
   /** Forward power multiple of REFERENCE_DRIVE.acceleration (today's arcade cab: 1.52). */
   power: number;
-  /** Brake and drive limit, m/s^2 of the whole car on dry pavement at full load. */
+  /** Brake limit, m/s^2 of the whole car on dry pavement at full load (and the drive limit without `drive`). */
   brake: number;
+  /** Drive limit (drive plus boost thrust), m/s^2; absent: `brake`. */
+  drive?: number;
+  /** Side grip rise per m/s over AERO_FROM (0.006: +6% at 35 m/s); absent: none. */
+  aero?: number;
   /** Lateral limit at 24 m/s and above, m/s^2. */
   lateral: number;
   /** Steering wheel response multiple (today's arcade cab: 1.85). */
@@ -111,6 +119,20 @@ export const RACE_KICK_MAX = 9;
 export const RACE_LATERAL_MARGIN = 1.06;
 /** No race tune may turn a path harder than this, m/s^2 (race plan 2.4, people safety). */
 export const RACE_TURN_CAP = 22;
+/** The side grip rises from this speed up, m/s (the tune's `aero`), and never past the cap over the margin. */
+export const AERO_FROM = 25;
+const AERO_MOST = RACE_TURN_CAP / RACE_LATERAL_MARGIN;
+/** The lateral limit at speed `v` (m/s^2, full load): the arcade cab's corner gain, the speed rise, the caps. */
+export function raceLateral(race: Readonly<RaceTune>, v: number): number {
+  const roadSpeed = Math.min(1, Math.abs(v) / 24);
+  return race.lateral * (1 + .9 * roadSpeed) / 1.9 * aeroGain(race, v);
+}
+/** The side grip's speed rise at `v` (1 below AERO_FROM or without `aero`), held so the limit stays under the cap. */
+export function aeroGain(race: Readonly<RaceTune>, v: number): number {
+  if (!race.aero || Math.abs(v) <= AERO_FROM) return 1;
+  const base = race.lateral * (1 + .9 * Math.min(1, Math.abs(v) / 24)) / 1.9;
+  return Math.min(Math.max(1, AERO_MOST / base), 1 + race.aero * (Math.abs(v) - AERO_FROM));
+}
 
 const H = DT / 2;
 // 1-exp(-rate/120), recorded constants (reference-driving.ts): no host-dependent transcendental.
@@ -142,6 +164,7 @@ export function stepRaceDriving(c: Readonly<CarState>, input: Readonly<SimInput>
   const frontShare = Math.min(1, front / (AXLE_FULL * staticAxle));
   const rearShare = Math.min(1, rear / (AXLE_FULL * staticAxle));
   const brakeLimit = race.brake * load;
+  const driveLimit = (race.drive ?? race.brake) * load;
   const steering = Math.abs(input.steer);
   for (let i = 0; i < 2; i++) {
     const fx = dsin(heading), fz = -dcos(heading), rx = -fz, rz = fx;
@@ -169,24 +192,25 @@ export function stepRaceDriving(c: Readonly<CarState>, input: Readonly<SimInput>
     } else {
       const reverse = input.throttle < 0;
       const power = reverse ? QUICK_REVERSE_POWER : race.power * (race.powerScale ?? 1);
-      const pull = Math.min(brakeLimit, power * REFERENCE_DRIVE.acceleration * REFERENCE_DRIVE.powerSpeed / Math.max(REFERENCE_DRIVE.powerSpeed, magnitude)) * Math.abs(input.throttle);
+      const pull = Math.min(driveLimit, power * REFERENCE_DRIVE.acceleration * REFERENCE_DRIVE.powerSpeed / Math.max(REFERENCE_DRIVE.powerSpeed, magnitude)) * Math.abs(input.throttle);
       const rolled = Math.max(0, magnitude - REFERENCE_DRIVE.rolling * H);
       const ceiling = reverse ? QUICK_REVERSE_SPEED : race.maxSpeed;
       next = (reverse ? -1 : 1) * Math.min(Math.max(ceiling, rolled), rolled + pull * H);
       tire = pull;
     }
     // M3: boost thrust and the drift exit kick push along the car (forward, never on the brake).
-    if (pedal <= 0 && next >= 0) next = pushed(next, tire, brakeLimit, race);
+    if (pedal <= 0 && next >= 0) next = pushed(next, tire, driveLimit, race);
     next = next / (1 + REFERENCE_DRIVE.drag * Math.abs(next) * H);
     // The friction ellipse: what the brake or drive takes leaves the lateral limit the rest.
     const roadSpeed = Math.min(1, Math.abs(next) / 24);
-    const latLimit = race.lateral * load * (1 + .9 * roadSpeed) / 1.9 * (race.lateralScale ?? 1);
+    const latLimit = raceLateral(race, next) * load * (race.lateralScale ?? 1);
     const use = brakeLimit > 1e-9 ? Math.min(1, tire / brakeLimit) : 1;
     const available = latLimit * Math.sqrt(Math.max(0, 1 - use * use));
     // Steering: the speed-based lock and corner gain of the arcade cab, scaled to the tune's limit.
     const reverseTurn = next < 0 ? Math.min(1, -next / 4) : 0;
     const cornerGain = 1 + .9 * roadSpeed + .72 * reverseTurn;
-    const cornering = race.lateral * race.overdrive / 1.9;
+    // (the speed rise widens the lock with the grip it gives)
+    const cornering = race.lateral * race.overdrive / 1.9 * aeroGain(race, next);
     const turn = REFERENCE_DRIVE.wheelbase * cornering * cornerGain;
     const lock = datan(turn / Math.max(next * next, turn / dtan(REFERENCE_DRIVE.steerLock)));
     steer += (input.steer * (lock + .13 * reverseTurn) - steer) * STEER_RESPONSE * race.steer;
@@ -211,6 +235,18 @@ export function stepRaceDriving(c: Readonly<CarState>, input: Readonly<SimInput>
     const pathCap = Math.min(hold, Math.max(2.4, Math.sqrt(speed * speed + slip * slip) * race.maxYaw));
     const correction = clamp(-slip * TIRE_RESPONSE * race.tire, -pathCap * H, pathCap * H);
     lateral = slip + correction;
+    // (people safety, physics pass: a hard brake in a slide pulls the path round too, since the brake acts
+    // along the car; the path never turns faster than maxYaw above 2 m/s, whatever the brake limit)
+    const v0x = fx * forward + rx * sideways, v0z = fz * forward + rz * sideways;
+    const v1x = nfx * speed + nrx * lateral, v1z = nfz * speed + nrz * lateral;
+    // (the path's turn counted against the speed it had: a turn while braking hard is a turn of the old speed)
+    const w0 = v0x * v0x + v0z * v0z, w1 = v1x * v1x + v1z * v1z;
+    const turned = datan2(v0x * v1z - v0z * v1x, v0x * v1x + v0z * v1z), most = .99 * race.maxYaw * H * Math.min(1, Math.sqrt(w1 / Math.max(w0, 1e-9)));
+    if (Math.abs(turned) > most && w1 > 4 && w0 > 4) {
+      const back = (turned > 0 ? most : -most) - turned, c = dcos(back), sn = dsin(back);
+      const wx = v1x * c - v1z * sn, wz = v1x * sn + v1z * c;
+      speed = wx * nfx + wz * nfz; lateral = wx * nrx + wz * nrz;
+    }
     const vx = nfx * speed + nrx * lateral + gravityX * H, vz = nfz * speed + nrz * lateral + gravityZ * H;
     speed = vx * nfx + vz * nfz; lateral = vx * nrx + vz * nrz;
     const planar = Math.sqrt(speed * speed + lateral * lateral);
@@ -222,13 +258,13 @@ export function stepRaceDriving(c: Readonly<CarState>, input: Readonly<SimInput>
 }
 
 /** Boost thrust (faded over the last 2 m/s under the ceiling, inside the drive limit) and the exit kick, over half a tick. */
-function pushed(v: number, tire: number, brakeLimit: number, race: Readonly<RaceTune>): number {
+function pushed(v: number, tire: number, driveLimit: number, race: Readonly<RaceTune>): number {
   const boost = race.thrust ?? 0, kick = race.kick ?? 0;
   if (boost <= 0 && kick <= 0) return v;
   const ceiling = Math.min(race.maxSpeed, race.boostCeiling ?? race.maxSpeed);
   if (v >= ceiling) return v;
   const fade = Math.max(.25, Math.min(1, (ceiling - v) / 2));
-  const push = Math.min(Math.max(0, brakeLimit - tire), Math.max(0, boost) * fade) + Math.min(RACE_KICK_MAX, Math.max(0, kick));
+  const push = Math.min(Math.max(0, driveLimit - tire), Math.max(0, boost) * fade) + Math.min(RACE_KICK_MAX, Math.max(0, kick));
   return Math.min(ceiling, v + push * H);
 }
 
@@ -247,6 +283,7 @@ export function stepRaceDrift(c: Readonly<CarState>, input: Readonly<SimInput>, 
   // static load and traction or more, less only as the car goes light over a crest or leaves the road)
   const load = Math.min(1, mu / AXLE_FULL, (cap[0] + cap[1] + cap[2] + cap[3]) / (AXLE_FULL * REFERENCE_DRIVE.grip));
   const brakeLimit = race.brake * load;
+  const driveLimit = (race.drive ?? race.brake) * load;
   const side = drift.side < 0 ? -1 : 1;
   const throttle = clamp(input.throttle, 0, 1);
   // (in the air the tyres hold nothing: no slip change, no path turn)
@@ -264,10 +301,9 @@ export function stepRaceDrift(c: Readonly<CarState>, input: Readonly<SimInput>, 
     if (input.brake > 0) along -= clamp(input.brake, 0, 1) * brakeLimit * RACE_DRIFT.brakeShare;
     along += gravityX * cx + gravityZ * cz;
     let v = Math.max(0, v0 + along * H);
-    v = Math.min(race.maxSpeed, pushed(v, 0, brakeLimit, race));
+    v = Math.min(race.maxSpeed, pushed(v, 0, driveLimit, race));
     // The path: the drift's share of the lateral limit, inside the caps (and the slope's pull).
-    const roadSpeed = Math.min(1, v / 24);
-    const latLimit = race.lateral * load * (1 + .9 * roadSpeed) / 1.9 * (race.lateralScale ?? 1);
+    const latLimit = raceLateral(race, v) * load * (race.lateralScale ?? 1);
     // (2% inside both caps: the half-tick steps and the speed the scrub takes off stay under them)
     const aLat = Math.min(RACE_TURN_CAP * .98, latLimit * clamp(drift.line, 0, 1.5), Math.max(2, v) * race.maxYaw * .98);
     const sideways = gravityX * -cz + gravityZ * cx;

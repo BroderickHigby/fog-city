@@ -9,9 +9,12 @@ import * as T from 'three';
 import { Builder, rgb } from '../marina-landmarks/geometry.js';
 import { buildCableRoute, poseAt, GAUGE, CABLE_SPEED } from './route.mjs';
 import { initialCableState, stepCableCars, cablePose, tableHeadings, carAt, cableInfo, spacings, SERVICE } from './service.mjs';
+import { lerpMetre } from '../cablecar-jump/run.mjs';
 import { buildCablecarParts, boardTexture, personParts, CLOTHES, SKIN, UNIFORM, CAR } from './model.js';
 
 const NEAR_M = 170, PEOPLE_M = 140, VIEW_M = 1400;
+/** A body this far over the roof clears it (m): its circles are not obstacles (nearby). */
+export const ROOF_CLEAR = 0.1;
 const silver = rgb('#8e908b'), slotDark = rgb('#141413'), slotSteel = rgb('#6c6d68'), seam = rgb('#4d4c48');
 const wood = rgb('#6d5541'), plank = rgb('#5c4736'), ring = rgb('#8d918c'), iron = rgb('#3b3d3a');
 
@@ -62,6 +65,12 @@ export function createCablecars(scene, options) {
     return s;
   };
   let railHold = null;
+  // (cablecar-jump/: a trailer pins a car where its script wants it; board riders drawn by that module instead)
+  let pins = null;
+  // (R4: a pinned car is drawn between sim steps: its last two pinned metres and the frame's alpha, null in a step)
+  const pinPrev = new Map(), pinNow = new Map();
+  let alpha = null;
+  const boardHidden = new Set();
   let state = fresh(), stepMs = 0, events = [], lastBell = new Map(), lastClack = new Map();
   const group = new T.Group();
   group.name = 'Powell–Hyde cable car line';
@@ -185,11 +194,24 @@ export function createCablecars(scene, options) {
     const p = cablePose(route, c, headings);
     return { ...p, y: p.y + lift(p.x, p.z) };
   }
+  // The drawn pose of car c (raw: its pose at the last step): between steps for a pinned car (frame side only).
+  function drawnOf(c, raw) {
+    if (alpha === null || !pins?.has(c.id) || !pinPrev.has(c.id)) return raw;
+    const s = lerpMetre(pinPrev.get(c.id), c.s, alpha);
+    return s === c.s ? raw : poseOf({ ...carAt(route, c.id, s), v: c.v });
+  }
   // Poses once per service state: nearby() runs for every collision query of a tick.
   let poseState = null, poseList = [];
   function poses() {
     if (poseState !== state) { poseList = state.cars.map(poseOf); poseState = state; }
     return poseList;
+  }
+  // A pinned car stands where the script puts it ({ s, v }: route metre and speed), other cars as they are.
+  function applyPins() {
+    state = { ...state, cars: state.cars.map((c) => {
+      const p = pins.get(c.id);
+      return p ? { ...carAt(route, c.id, p.s), v: p.v ?? 0, bell: c.bell, clack: c.clack } : c;
+    }) };
   }
   function addPerson(kind, matrix, clothes, skin, idx) {
     const [cl, sk] = pm[kind];
@@ -205,7 +227,7 @@ export function createCablecars(scene, options) {
     const nb = [0, 0];
     const list = poses();
     state.cars.forEach((c, i) => {
-      const p = list[i];
+      const p = drawnOf(c, list[i]);
       e.set(p.pitch, -p.heading, 0, 'YXZ');
       q4.setFromEuler(e);
       v3.set(p.x, p.y, p.z);
@@ -226,6 +248,7 @@ export function createCablecars(scene, options) {
       layouts[i].forEach(([kind, x, y, z, yaw, role], k) => {
         if (pushing && (role === 'gripman' || role === 'conductor')) return;
         if (rider && rider.id === c.id && ((rider.grip && role === 'gripman'))) return;
+        if (role === 'board' && boardHidden.has(c.id)) return;
         local.makeRotationY(yaw).setPosition(x, y, z);
         m4.multiplyMatrices(carMatrices[i], local);
         const uniform = role === 'gripman' || role === 'conductor';
@@ -292,7 +315,12 @@ export function createCablecars(scene, options) {
       const out = [];
       for (const p of poses()) {
         if (Math.abs(p.x - point.x) > 30 || Math.abs(p.z - point.z) > 30) continue;
-        for (const a of [-3.15, -1.05, 1.05, 3.15]) out.push({ x: p.x + p.tx * a, z: p.z + p.tz * a, r: 1.24, person: false });
+        for (const a of [-3.15, -1.05, 1.05, 3.15]) {
+          const x = p.x + p.tx * a, z = p.z + p.tz * a;
+          // (a car in the air over the roof passes above: cablecar-jump/, the taxi over the Hyde St crest)
+          if (point.y !== undefined && point.y > ground(x, z) + lift(x, z) + CAR.height + ROOF_CLEAR) continue;
+          out.push({ x, z, r: 1.24, person: false });
+        }
       }
       return out;
     },
@@ -308,9 +336,24 @@ export function createCablecars(scene, options) {
     /** One fixed tick. vehicles: [{x,z,r}], people: [{x,z}], aspect(node, edge), driven: {id, grip, brake}. */
     /** A race holds the street where held(x, z) is true (null: no hold): race/rail-hold.mjs. */
     setHold(fn) { railHold = typeof fn === 'function' ? fn : null; },
+    /** cablecar-jump/ trailer: pin cars by id ({ id: { s, v } }); null releases them. */
+    pin(map) {
+      pins = map ? new Map(Object.entries(map).map(([k, v]) => [Number(k), v])) : null;
+      alpha = null;
+      if (pins) {
+        for (const [id, p] of pins) { pinPrev.set(id, pinNow.has(id) ? pinNow.get(id) : p.s); pinNow.set(id, p.s); }
+        applyPins();
+      } else { pinPrev.clear(); pinNow.clear(); }
+    },
+    /** cablecar-jump/ (R4): where between sim steps this frame draws (0..1); a pinned car is drawn there. */
+    setAlpha(a) { alpha = pins && Number.isFinite(a) ? a : null; },
+    /** cablecar-jump/: the running-board riders of car id are drawn by that module (true), or here again (false). */
+    hideBoard(id, hidden = true) { if (hidden) boardHidden.add(id); else boardHidden.delete(id); },
     update(input) {
       const t0 = performance.now();
+      alpha = null;
       state = stepCableCars(route, state, { ...input, held: railHold });
+      if (pins) applyPins();
       const list = poses();
       for (let i = 0; i < state.cars.length; i++) {
         const c = state.cars[i], p = list[i];
@@ -366,7 +409,7 @@ export function createCablecars(scene, options) {
     /** The world pose and speed of one car, or null. */
     pose(id) {
       const c = state.cars.find((k) => k.id === id);
-      return c ? { ...poseOf(c), v: c.v, mode: c.mode, hold: c.hold, s: c.s, table: c.table } : null;
+      return c ? { ...drawnOf(c, poseOf(c)), v: c.v, mode: c.mode, hold: c.hold, s: c.s, table: c.table } : null;
     },
     /** World point of a local spot on car id (for the player's eye). */
     worldSpot(id, [x, y, z]) {

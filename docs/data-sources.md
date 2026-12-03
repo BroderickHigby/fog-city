@@ -38,12 +38,31 @@ dataset used is the **Open Data Commons Public Domain Dedication and License (PD
 (<http://opendatacommons.org/licenses/pddl/1.0/>). The PDDL requires no attribution; we
 credit the sources anyway. The strings are in `manifest.json` `attribution`.
 
-OpenStreetMap (ODbL) data is allowed with credit (owner's ruling, 2026-11-29). It is used for park
-layouts only: the Panhandle (`waterfront/panhandle/data.json`) and the Golden Gate Park ground
-(`waterfront/ggp-ground/`: paths, sidewalks, water, woodland, beds). The credit
-"© OpenStreetMap contributors", linked to https://www.openstreetmap.org/copyright, is in the game's
-credits (`src/ui/credits.ts`, checked by `tests/audio/credits.test.ts`). The city tiles in
-`public/tiles/sf/` and the pipeline still use no OpenStreetMap data.
+OpenStreetMap (ODbL) data is allowed with credit (owner's ruling, 2026-11-29). The shipped files
+that hold OpenStreetMap data (credits audit, 2026-11-30):
+
+- the Panhandle (`waterfront/panhandle/data.json`);
+- the Golden Gate Park ground (`waterfront/ggp-ground/`: paths, sidewalks, water, woodland, beds);
+- the park-life lawns and obstacles (`waterfront/park-life/venues.json`);
+- Rainbow Falls pond (`waterfront/public-art/rainbow-falls.js`, way 367762681);
+- the Palace of Fine Arts lagoon, islands and shoreline (`waterfront/palace/`);
+- the Fisherman's Wharf port decks and coastline (`waterfront/fishermans-wharf/sites.mjs`) and the
+  Pier 1½ and Pier 3 outlines (`waterfront/south-waterfront/`);
+- the Pier 41 ferry landings: platform rings and pontoon outlines (`waterfront/pier41/`);
+- the Golden Gate Park park and building masks (`waterfront/golden-gate-park/`, see its `SOURCES.md`);
+- the Mira tower rings (`waterfront/city-facades/mira/site.mjs`, OSM ways 693630796 and 693630795);
+- the Oracle Park palm rows (`waterfront/ballpark/site.mjs`);
+- the Pier 39 entry sculpture position (`waterfront/pier39/entrance-sign.js`, artwork node 5455625122);
+- the storefront names (`public/tiles/sf/storefront-names.json`, written by
+  `pipeline/build-storefront-names.py`, joined with DataSF Registered Business Locations).
+
+The credit "© OpenStreetMap contributors", linked to https://www.openstreetmap.org/copyright, is in
+both games' credits: the waterfront game's menu, "Sources and credits" (`waterfront/credits/`, checked
+by `waterfront/credits/credits.spec-node.mjs`), and the root game's pause screen and phone Settings
+(`src/ui/credits.ts`, checked by `tests/audio/credits.test.ts`). The storefront page
+(`waterfront/north-beach/credits.html`) also gives it for the names. The city tiles, colliders and
+road graph in `public/tiles/sf/` use no OpenStreetMap data; `storefront-names.json` is the one file
+there that does.
 
 | Data | Source | Fields used | Licence and credit |
 |---|---|---|---|

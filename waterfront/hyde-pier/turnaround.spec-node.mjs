@@ -35,3 +35,10 @@ test('the cables, kiosk and park plantings share their surveyed extent and remai
   for(const [,x,z] of parkTrees)assert.ok(site.nearby({x,z}).some(p=>Math.hypot(x-p.x,z-p.z)<.001));
   assert.deepEqual(site.nearby({x:0,z:0}),[]);
 });
+test('25 to 40 riders wait in the queue rails, with the line\'s own eleven', async () => {
+  const {queueRiders} = await import('./turnaround.js');
+  const n = queueRiders().length + 11;
+  assert.ok(n >= 25 && n <= 40, `${n} riders`);
+  const scene = new T.Scene(), site = addTurnaround(scene, buildWorld([]), {line: true});
+  assert.ok(site.riders && site.riders.children.every((m) => m.isInstancedMesh && m.count === queueRiders().length));
+});

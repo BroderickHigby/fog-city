@@ -9,7 +9,7 @@ geometry is original and built in code from a traced site plan:
 - the two 122 ft clock towers and the two 47 ft towers;
 - the 24 ft right-field brick wall with five arches, and the cream arcade on the cove;
 - the exposed steel of the upper deck, five light standards and the centre-field videoboard;
-- Willie Mays Plaza with 24 palms and the gate marquee;
+- Willie Mays Plaza with 24 palms, the statue's granite block and the gate marquee;
 - the O’Doul Gate, the Portwalk deck, concrete quay and timber fenders, with riprap along the opposite shore.
 
 ## Use
@@ -95,15 +95,22 @@ drive or walk. Each palm is a street tree, so the cab can hit it.
   positions of the roof light frames (from OSM parts) and the videoboard's height above the
   plaza.
 
-## What it does not draw
+## What the landmark model adds
 
-These are left out:
-- no team or sponsor logo, no team lettering, no flags with marks;
-- no statue likenesses (the plaza statue is a granite plinth with an abstract bronze arc);
-- individual award honoree portraits, the cable car, ferries and kayaks (other modules draw boats on the cove).
+Since 2026-11-30 the park carries its real names and marks (owner's ruling of that day). They are in the
+landmark model `public/models/oracle-park.glb` (`content/landmarks.json` "oracle-park", drawn by
+`assets/blender/models/oracle_park.py`), not in this folder:
+- the bronze statue of Willie Mays on the plaza's granite block, with its tablet;
+- the ORACLE PARK roof sign over the north-east wall and the letters above the clocks of both towers;
+- the "HOME OF THE SAN FRANCISCO GIANTS" band on the gate marquee, the King Street and Third Street banners;
+- the Coca-Cola script on the bottle's red label, the scoreboard clock, its arc of letters and the flags;
+- kayaks and paddleboards off the right-field wall, and the lights on the plaza palms at night.
 
-The left-field bottle slide has an open metal frame and the adjacent glove has a sculpted silhouette. Both are unbranded. The marquee spells only the landmark's name, in a generic face. This follows the owner's
-decision of 2026-10-26 in `docs/design.md`.
+`waterfront/oracle-park/` lines the model up with the field and, past 2,200 m, shows one far tier
+(`oracle-park_far.glb`, under 3,000 triangles) in place of this ballpark and the model.
+
+This folder still leaves out: individual award honoree portraits, the cable car and ferries. The gate
+marquee letters (`sign.js`) and the scoreboard picture (`graphics.js`) name the park and the team.
 
 The plaza palms share one slender-trunk and pleated-leaf model. The palms along the Embarcadero have broader crowns with feather-shaped leaves.
 

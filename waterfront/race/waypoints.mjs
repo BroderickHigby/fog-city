@@ -17,12 +17,14 @@ export const WAYPOINTS = Object.freeze({
    * metres along the course from the apex; and how far past the kerb (m). */
   sharpRow: Object.freeze([-6, -0.5, 5, 10.5]), bendAt: Object.freeze([-16, -5.5, 5, 15.5]), out: 1.6,
   /** A board: width, height and its centre above the ground (m); a hidden one rises this far at most (m).
-   * (5 m wide: about 37 px at 150 m on a 1,120 px wide view) */
-  board: Object.freeze({ w: 5, h: 3.2, y: 2.4, rise: 7 }),
+   * (5 m wide: about 37 px at 150 m on a 1,120 px wide view. Owner, 2026-11-30: "the arrows can be a
+   * little higher to indicate that they're not going to block the road": the lower edge stands 2.8 m
+   * up, well over a car's roof (1.5 m) and a van's (2.3 m), on two posts.) */
+  board: Object.freeze({ w: 5, h: 3.2, y: 4.4, rise: 7 }),
   /** Seen from the approach lane at this eye height, from this far before the apex (m) at most. */
   eye: 1.3, sight: 150,
   /** Gates: this far apart (m), none within `clear` of a turn's apex, at this height (m). */
-  gateEvery: 200, gateMin: 150, gateClear: 45, gate: Object.freeze({ w: 8, h: 2, y: 6.4 }),
+  gateEvery: 200, gateMin: 150, gateClear: 45, gate: Object.freeze({ w: 8, h: 2, y: 7.4 }), // (lower edge 6.4 m up)
   /** The turn warning shows this many seconds of travel before the apex, and from at least `warnMin` m. */
   warnSeconds: 4, warnMin: 150,
   /** Off the course: the arrow shows past this distance from the route (m), and points at the course this far ahead (m). */

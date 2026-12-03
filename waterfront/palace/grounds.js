@@ -1,5 +1,7 @@
 import * as T from 'three';
 import {createPalaceGrove} from './grove.js';
+import {createLagoonEdge} from './lagoon-edge.js';
+import {createLagoonLife} from './lagoon-life.js';
 import site from './site.json' with {type:'json'};
 import groundUrl from './landscape.webp?url';
 import roofUrl from './exhibition-roof.webp?url';
@@ -130,6 +132,8 @@ export function createPalaceGrounds(ground) {
   const load=url=>{const map=loader.load(url);map.colorSpace=T.SRGBColorSpace;map.anisotropy=8;return map;};
   group.name='Palace of Fine Arts grounds';
   gardenSurface(group,ground,load(groundUrl));bank(group);
+  group.add(createLagoonEdge((x,z)=>parkHeight(x,z,ground)));
+  group.add(createLagoonLife());
   const grove=createPalaceGrove((x,z)=>parkHeight(x,z,ground));group.add(grove.root);
   group.userData.grove=grove;
   return group;

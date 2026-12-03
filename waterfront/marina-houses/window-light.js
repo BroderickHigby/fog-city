@@ -39,7 +39,8 @@ export function addResidentialLighting(material) {
       .replace('#include <emissivemap_fragment>',
         '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(.60,.38,.19)*roomOn*roomGlow;');
   };
-  return id => { glow.value = id === 'night' ? 1 : 0; };
+  // `level` (0 to 1) overrides the night-only default, for a row that lights some rooms at dusk.
+  return (id, level) => { glow.value = level ?? (id === 'night' ? 1 : 0); };
 }
 
 // Scanned stucco grain (CC0 scan, Poly Haven white_stucco_02, luminance only, centred on 0.5) laid over a

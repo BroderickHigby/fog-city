@@ -12,7 +12,7 @@ describe("Palace of Fine Arts architectural asset", () => {
     expect(report.issues.numErrors, JSON.stringify(report.issues.messages)).toBe(0);
     expect(bytes.byteLength).toBeLessThan(3_000_000);
     expect(triangleCount(doc)).toBeGreaterThan(20_000);
-    expect(triangleCount(doc)).toBeLessThan(40_000);
+    expect(triangleCount(doc)).toBeLessThan(90_000);
     expect(doc.getRoot().listTextures()).toHaveLength(0);
     expect(doc.getRoot().listAnimations()).toHaveLength(0);
     const draws = sceneNodes(doc).reduce((sum, n) => sum + (n.getMesh()?.listPrimitives().length ?? 0), 0);

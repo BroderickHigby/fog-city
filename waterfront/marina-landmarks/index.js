@@ -18,9 +18,11 @@ import { meshGroundHeight } from '../../src/sim/world.ts';
 import { Builder, Kit, createMaterials } from './geometry.js';
 import { buildFortMason } from './fort-mason.js';
 import { UPPER_MASON_IDS } from './upper-fort-mason.js';
-import { buildAquaticPark, museumSignSlot, museumStreetSignSlot } from '../aquatic-park/model.js';
+import { buildAquaticPark, museumStreetSignSlot } from '../aquatic-park/model.js';
 import { addDistantPier, buildMunicipalPier, municipalClosureSlot } from '../aquatic-park/municipal-pier.js';
 import { AQUATIC_IDS } from '../aquatic-park/site.mjs';
+import { museumLettering } from '../aquatic-park/lettering.js';
+import { aquaticLife, createAquaticMaterials, setAquaticNight } from '../aquatic-park/index.js';
 import { buildGrocery, signSlot, lotTreeRecords } from './grocery.js';
 import { buildMoscone } from './moscone.js';
 import { buildFitness } from './fitness.js';
@@ -153,7 +155,7 @@ export function createMarinaLandmarks(scene, options = {}) {
   const group = new T.Group();
   group.name = 'waterfront-marina-landmarks';
   scene.add(group);
-  const materials = { ...createMaterials(), ...createShoreMaterials() };
+  const materials = { ...createMaterials(), ...createShoreMaterials(), ...createAquaticMaterials() };
   // The Scott Street pier deck: weathered timber boards laid across its run, mapped from world x/z.
   useDeckMaps(materials.deck, 'timber', { worldAxis: deckAxis(pierOutline) });
   const sites = {};
@@ -213,8 +215,11 @@ export function createMarinaLandmarks(scene, options = {}) {
   if (grocerySlot && options.groceryName) addLettering('grocery', grocerySlot, options.groceryName, {font:'bold 100px Arial, sans-serif',fill:'#fff4dd',width:11.6,height:1.45});
   if (sites['aquatic-park']) {
     const style = {font:'bold 77px Arial, sans-serif',fill:'#43535a'};
-    addLettering('aquatic-park', museumSignSlot(), 'Maritime Museum', {...style,width:6.8,height:.8});
     addLettering('aquatic-park', museumStreetSignSlot(), 'Maritime Museum', {...style,width:9.5,height:1.1});
+    const ends = museumLettering(); // "MARITIME MUSEUM" round both rounded ends, as on the building
+    if (ends) { sites['aquatic-park'].main.add(ends); lettering.push(ends); }
+    const life = aquaticLife(); // people on the bleachers, walks, sand and in the boats
+    if (life) sites['aquatic-park'].detail.add(life.group);
   }
   add('moscone', (k, n) => buildMoscone(k, n, { ground }));
   const streetGap = roads ? streetGapFn(roads) : null;
@@ -246,13 +251,18 @@ export function createMarinaLandmarks(scene, options = {}) {
 
   let disposed = false, seenX = Infinity, seenZ = Infinity, glow = 0, shoreNight = 0;
   // Parked cars: each vehicle model merged into a paint mesh and a parts mesh, instanced.
-  const cars = { group: new T.Group(), count: 0, meshes: [], materials: [], error: null };
+  const cars = { group: new T.Group(), count: 0, meshes: [], materials: [], error: null, setViewer: null };
   cars.group.name = 'marina:grocery:cars';
   if (sites.grocery) sites.grocery.main.add(cars.group);
   const parked = options.cars === false || !sites.grocery ? [] : parkedCars(stalls, GROCERY_LOT.occupancy);
   const loadVehicle = options.loadVehicle ?? (async (id) => (await import('../family-models.js')).vehicleFamily(id));
+  // The far tier (the fleet's <id>.lod2.glb) past the fleet's far edge; none with a custom loader unless given.
+  const loadVehicleFar = options.loadVehicleFar ?? (options.loadVehicle ? null : async (id) => {
+    const tiers = await (await import('../family-models.js')).vehicleFamilyTiers(id);
+    return tiers.far !== tiers.mid ? tiers.far : null;
+  });
   const carsReady = parked.length
-    ? parkCars(cars.group, parked, { load: loadVehicle, ground, shadows, disposed: () => disposed }).then((r) => Object.assign(cars, { count: r.count, meshes: r.meshes, materials: r.materials ?? [], error: r.error }))
+    ? parkCars(cars.group, parked, { load: loadVehicle, loadFar: loadVehicleFar, ground, shadows, disposed: () => disposed }).then((r) => { Object.assign(cars, { count: r.count, meshes: r.meshes, materials: r.materials ?? [], error: r.error, setViewer: r.setViewer ?? null }); if (Number.isFinite(seenX)) cars.setViewer?.(seenX, seenZ); })
     : Promise.resolve();
 
   const visible = (car) => {
@@ -277,6 +287,7 @@ export function createMarinaLandmarks(scene, options = {}) {
       if (silhouette.visible) silhouette.geometry.setDrawRange(start, end - start);
     }
     if (sites.grocery) cars.group.visible = Math.hypot(car.x - SITES.grocery.centre[0], car.z - SITES.grocery.centre[1]) < budget.cars + SITES.grocery.radius;
+    if (cars.group.visible) cars.setViewer?.(car.x, car.z);
   };
   const ready = Promise.all([harborReady.then(() => { if (!disposed && wanted.has('harbor') && !sites.harbor) addHarbor(); }), carsReady]).then(() => api);
   const buildMs = performance.now() - started;
@@ -304,6 +315,7 @@ export function createMarinaLandmarks(scene, options = {}) {
       materials.glass.emissiveIntensity = glow;
       shoreNight = SHORE_NIGHT[weather] ?? SHORE_NIGHT_BY_LAMPS[id] ?? 0;
       setShoreNight(materials, shoreNight);
+      setAquaticNight(shoreNight);
     },
     info() {
       let draws = 0, triangles = 0;

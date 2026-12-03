@@ -1,0 +1,114 @@
+// The postcard album's local store: which postcards the player has collected (a small record in
+// localStorage) and the photos themselves (blobs in IndexedDB, or in memory when IndexedDB is not there).
+// No server. Tested by album.spec-node.mjs with a fake storage and a memory blob store.
+
+export const STORE_KEY = 'fogcity.album.v1';
+export const ROLL_MAX = 12; // photos kept on the "My photos" page (postcard photos are always kept)
+
+function empty() { return { v: 1, found: {}, roll: [] }; }
+
+/** Read a saved record; a damaged one gives an empty album (never throws). */
+export function parseRecord(text) {
+  try {
+    const r = JSON.parse(text ?? 'null');
+    if (!r || r.v !== 1 || typeof r.found !== 'object' || Array.isArray(r.found)) return empty();
+    const found = {};
+    for (const [id, e] of Object.entries(r.found)) if (e && typeof e.at === 'string') found[id] = e;
+    const roll = Array.isArray(r.roll) ? r.roll.filter(p => p && typeof p.key === 'string').slice(-ROLL_MAX) : [];
+    return { v: 1, found, roll };
+  } catch { return empty(); }
+}
+
+/** A blob store in memory (the fallback, and the specs' store). */
+export function memoryBlobs() {
+  const m = new Map();
+  return { kind: 'memory', put: async (k, b) => { m.set(k, b); }, get: async (k) => m.get(k) ?? null, del: async (k) => { m.delete(k); }, keys: async () => [...m.keys()] };
+}
+
+/** A blob store in IndexedDB (database fogcity-album, store photos). Resolves to null without IndexedDB. */
+export function indexedBlobs(idb = globalThis.indexedDB) {
+  if (!idb) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    let req;
+    try { req = idb.open('fogcity-album', 1); } catch { resolve(null); return; }
+    req.onupgradeneeded = () => req.result.createObjectStore('photos');
+    req.onerror = () => resolve(null);
+    req.onsuccess = () => {
+      const db = req.result;
+      const run = (mode, fn) => new Promise((ok, fail) => {
+        const tx = db.transaction('photos', mode), r = fn(tx.objectStore('photos'));
+        tx.oncomplete = () => ok(r?.result ?? null);
+        tx.onerror = tx.onabort = () => fail(tx.error);
+      });
+      resolve({
+        kind: 'indexeddb',
+        put: (k, b) => run('readwrite', s => s.put(b, k)),
+        get: (k) => run('readonly', s => s.get(k)),
+        del: (k) => run('readwrite', s => s.delete(k)),
+        keys: () => run('readonly', s => s.getAllKeys()),
+      });
+    };
+  });
+}
+
+/**
+ * The album store. storage: a localStorage-like object (or null); blobs: a blob store (or a promise of one).
+ * now: () => Date for the date on each photo.
+ */
+export function createAlbumStore({ storage = null, blobs = memoryBlobs(), now = () => new Date() } = {}) {
+  let record = empty(), persistent = Boolean(storage);
+  let blobStore = memoryBlobs();
+  const ready = Promise.resolve(blobs).then(b => { if (b) blobStore = b; }).catch(() => {});
+  if (persistent) { try { record = parseRecord(storage.getItem(STORE_KEY)); } catch { persistent = false; } }
+  function save() {
+    if (!persistent) return;
+    try { storage.setItem(STORE_KEY, JSON.stringify(record)); } catch { persistent = false; }
+  }
+  let seq = 0;
+  /**
+   * Keep one photo: it goes on the roll, and it fills the frame of each postcard in `collects` that is
+   * still empty (a postcard keeps its first photo; `replace` puts the new one in its frame).
+   * meta: { weather, w, h, filter }. Returns { key, newly: [ids collected for the first time] }.
+   */
+  async function addPhoto(blob, meta = {}, collects = [], { replace = false } = {}) {
+    await ready;
+    const at = now().toISOString();
+    const key = 'shot:' + at + ':' + (seq++);
+    try { await blobStore.put(key, blob); } catch { blobStore = memoryBlobs(); await blobStore.put(key, blob); }
+    const entry = { key, at, weather: meta.weather ?? null, w: meta.w ?? null, h: meta.h ?? null, filter: meta.filter ?? null };
+    record.roll.push({ ...entry, postcards: collects });
+    const newly = [];
+    for (const id of collects) {
+      if (!record.found[id]) newly.push(id);
+      if (!record.found[id] || replace) record.found[id] = { ...entry, first: record.found[id]?.first ?? at };
+    }
+    await prune();
+    save();
+    return { key, newly };
+  }
+  /** Drop the oldest roll photos past ROLL_MAX; a photo still in a postcard frame keeps its blob. */
+  async function prune() {
+    while (record.roll.length > ROLL_MAX) {
+      const old = record.roll.shift();
+      const used = Object.values(record.found).some(e => e.key === old.key) || record.roll.some(p => p.key === old.key);
+      if (!used) { try { await blobStore.del(old.key); } catch { /* a missing blob changes nothing */ } }
+    }
+  }
+  return {
+    ready,
+    addPhoto,
+    photo: async (key) => { await ready; try { return await blobStore.get(key); } catch { return null; } },
+    found: () => ({ ...record.found }),
+    has: (id) => Object.hasOwn(record.found, id),
+    roll: () => record.roll.slice(),
+    persistent: () => persistent,
+    blobKind: () => blobStore.kind,
+    /** Forget everything (the album's "Start over" link). */
+    async clear() {
+      await ready;
+      for (const k of await blobStore.keys().catch(() => [])) await blobStore.del(k).catch(() => {});
+      record = empty();
+      save();
+    },
+  };
+}

@@ -1,0 +1,433 @@
+// Where the street-life kit goes. Pure: plain arrays in, plain placements out (node specs run it).
+//
+//  - planBuilding: a generic footprint building's street faces get the pieces of its district's
+//    style (bays, cornice, garage, door and stairs, tile pent roof, shopfronts and awnings at the
+//    surveyed storefronts). Hand-built fronts, landmarks and hero houses never get a piece.
+//  - planKerb: parked cars along kerbs with a parking lane, with gaps at driveways (the garages
+//    planned here), hydrants, corners, no-parking and tow signs; trees on the sidewalk where the
+//    district's streets have them and the street-tree survey has none.
+//
+// A placement: { piece, far, x, y, z, angle, pitch, sx, sy, sz, color: [r, g, b] (linear), r, id }.
+// `angle` turns the piece's +z (out of the wall, or a car's nose) to the world: +z -> (sin a, cos a).
+import { BAY, bayHeight, CORNICE, GARAGE, STAIRS, AWNING, SHOP, TILE_ROOF, CAR_TYPES, lin } from './kit.mjs';
+import { cleanRing, inside, rand, roofPlan, ringArea } from '../city-air/roof-detail.mjs';
+import { POSTCARD_CAMERAS } from './postcard-cameras.mjs';
+
+// ------------------------------------------------------------------ roads
+/** A 40 m grid of road segments: [ax, az, bx, bz, halfWidth, edgeIndex]. */
+export function roadIndex(roads, cell = 40) {
+  const grid = new Map(), edges = roads?.edges ?? [];
+  const add = (k, s) => { let l = grid.get(k); if (!l) grid.set(k, (l = [])); l.push(s); };
+  edges.forEach((e, ei) => {
+    if (!Array.isArray(e.points) || !(e.widthM > 0) || e.kind === 'freeway' || e.kind === 'ramp') return;
+    for (let i = 0; i + 1 < e.points.length; i++) {
+      const [ax, az] = e.points[i], [bx, bz] = e.points[i + 1];
+      const s = [ax, az, bx, bz, e.widthM / 2, ei];
+      const x0 = Math.floor((Math.min(ax, bx) - 12) / cell), x1 = Math.floor((Math.max(ax, bx) + 12) / cell);
+      const z0 = Math.floor((Math.min(az, bz) - 12) / cell), z1 = Math.floor((Math.max(az, bz) + 12) / cell);
+      for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) add(x + ',' + z, s);
+    }
+  });
+  return { cell, grid, edges };
+}
+
+/** The street a wall faces: the nearest parallel road on its outward side, 0.8 to 9 m past its kerb. */
+export function streetFacing(index, mx, mz, ux, uz, nx, nz) {
+  const l = index.grid.get(Math.floor(mx / index.cell) + ',' + Math.floor(mz / index.cell));
+  if (!l) return null;
+  let best = null;
+  for (const s of l) {
+    const [ax, az, bx, bz, hw, ei] = s;
+    const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
+    if (len < 1) continue;
+    if (Math.abs((dx * ux + dz * uz) / len) < 0.9) continue;
+    const t = ((mx - ax) * dx + (mz - az) * dz) / (len * len);
+    if (t < -0.15 || t > 1.15) continue;
+    const px = ax + dx * t, pz = az + dz * t;
+    const out = (px - mx) * nx + (pz - mz) * nz; // the road's distance out of the wall
+    if (out < hw + 0.8 || out > hw + 9) continue;
+    if (!best || out < best.d) best = { d: out, hw, edge: ei, sidewalk: out - hw };
+  }
+  return best;
+}
+
+// ------------------------------------------------------------------ districts
+/** districts.json -> a point lookup returning the district name (bbox first, then the rings). */
+export function districtLookup(doc) {
+  const list = (doc?.districts ?? []).map((d) => {
+    const polys = (d.polygons ?? []).filter((p) => Array.isArray(p) && Array.isArray(p[0]));
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const p of polys) for (const [x, z] of p[0]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    return { name: d.name, polys, box: [x0, x1, z0, z1] };
+  });
+  return (x, z) => {
+    for (const d of list) {
+      if (x < d.box[0] || x > d.box[1] || z < d.box[2] || z > d.box[3]) continue;
+      for (const p of d.polys) if (inside(p[0], x, z) && !p.slice(1).some((h) => inside(h, x, z))) return d.name;
+    }
+    return null;
+  };
+}
+
+/** The house style a district's ordinary blocks are mostly built in (before the year refines it). */
+export const DISTRICT_STYLE = Object.freeze({
+  'Marina': 'marina', 'Seacliff': 'marina', 'Pacific Heights': 'victorian', 'Presidio Heights': 'edwardian',
+  'Western Addition': 'victorian', 'Haight Ashbury': 'victorian', 'Hayes Valley': 'victorian', 'Japantown': 'edwardian',
+  'Lone Mountain/USF': 'edwardian', 'Castro/Upper Market': 'victorian', 'Noe Valley': 'victorian', 'Mission': 'victorian',
+  'Bernal Heights': 'edwardian', 'Potrero Hill': 'edwardian', 'Glen Park': 'edwardian', 'Russian Hill': 'edwardian',
+  'Nob Hill': 'edwardian', 'North Beach': 'edwardian', 'Chinatown': 'commercial', 'Tenderloin': 'edwardian',
+  'Inner Richmond': 'edwardian', 'Outer Richmond': 'marina', 'Sunset/Parkside': 'marina', 'Inner Sunset': 'edwardian',
+  'Excelsior': 'marina', 'Outer Mission': 'marina', 'Oceanview/Merced/Ingleside': 'marina', 'Portola': 'marina',
+  'Visitacion Valley': 'marina', 'West of Twin Peaks': 'marina', 'Twin Peaks': 'marina', 'Bayview Hunters Point': 'marina',
+  'Lakeshore': 'marina', 'South of Market': 'edwardian', 'Financial District/South Beach': 'commercial',
+  'Mission Bay': 'modern', 'Treasure Island': 'modern',
+});
+/** Share of a district's streets with a tree row (street-tree infill), from the photographs. */
+export const TREE_SHARE = Object.freeze({
+  'Pacific Heights': 0.5, 'Presidio Heights': 0.55, 'Marina': 0.22, 'Western Addition': 0.45, 'Haight Ashbury': 0.45,
+  'Hayes Valley': 0.5, 'Japantown': 0.4, 'Castro/Upper Market': 0.5, 'Noe Valley': 0.5, 'Mission': 0.42,
+  'Bernal Heights': 0.35, 'Potrero Hill': 0.38, 'Glen Park': 0.4, 'Russian Hill': 0.32, 'Nob Hill': 0.28,
+  'Tenderloin': 0.3, 'Inner Richmond': 0.3, 'Outer Richmond': 0.22, 'Inner Sunset': 0.3, 'Sunset/Parkside': 0.16,
+  'South of Market': 0.3, 'Financial District/South Beach': 0.3, 'Lone Mountain/USF': 0.4, 'Chinatown': 0.08,
+});
+
+/** Victorian (to 1905), Edwardian (to 1924), the Marina's and the avenues' stucco (to 1950), modern. */
+export function styleOf(b, district) {
+  const meta = b.meta ?? {}, use = String(meta.use ?? '').toLowerCase(), year = Number.isFinite(meta.year) ? meta.year : null;
+  const residential = use.includes('residential') || use.includes('mixed') || use === '';
+  if (!residential) return 'commercial';
+  const base = DISTRICT_STYLE[district] ?? 'edwardian';
+  if (year === null || year < 1850) return base === 'commercial' ? 'edwardian' : base;
+  if (year < 1906) return 'victorian';
+  if (year <= 1924) return 'edwardian';
+  if (year <= 1952) return base === 'marina' ? 'marina' : 'stucco';
+  return 'modern';
+}
+
+// Body paint: muted painted-lady colours, Edwardian whites and greys, Marina stucco.
+const PALETTE = {
+  victorian: [0x8fa3a6, 0xc9b98f, 0x9aa58a, 0xd8cbb2, 0x7f8f9c, 0xb89a8c, 0xe6dcc6, 0x6f7f74, 0xc7a77a].map(lin),
+  edwardian: [0xe7e1d4, 0xd9d2c2, 0xc8c6bd, 0xbfc5c3, 0xe2d6bd, 0xa9b1ae, 0xd5c7ae].map(lin),
+  marina: [0xefe6d3, 0xe9dcc4, 0xf0e2d6, 0xe4d3bd, 0xdcd6c8, 0xf2ece0, 0xe8d0bc].map(lin),
+  stucco: [0xe4ddcf, 0xd8d0bf, 0xcfc9bc, 0xe8e0cc].map(lin),
+  modern: [0xc9c7c0, 0xb5b3ad, 0xdedbd3].map(lin),
+  commercial: [0xd8d1c2, 0xc2bba9, 0xb7b1a6].map(lin),
+};
+const DOORS = [0x23412f, 0x5c1f1b, 0x1d1f22, 0x1f2c44, 0x6a4a2e, 0x7a6a3a].map(lin);
+const GARAGES = [0xe9e5dc, 0xcfc9bd, 0x7d6a55, 0x9a9a94, 0x56606a].map(lin);
+const CLOTH = [0x2f5a3c, 0x6e2424, 0x1f2c48, 0x1c1c1e, 0xa58c62, 0x9b2f22, 0x3a6b6a].map(lin);
+const pick = (list, r) => list[Math.floor(r * list.length) % list.length];
+const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+
+/** The parapet roof-detail.mjs gives the parcel (its cap is where a cornice goes). */
+export function parapetTop(b) {
+  const plan = roofPlan(b);
+  if (!plan || plan.shed || plan.H < 4.5 || rand(String(b.id), 2) <= 0.08) return b.topY;
+  return b.topY + (plan.tower ? 1.0 + rand(String(b.id), 3) * 0.6 : 0.4 + rand(String(b.id), 3) * 0.7);
+}
+
+// ------------------------------------------------------------------ buildings
+/**
+ * Pieces for one building. ctx: { index (roadIndex), ground(x, z), district(x, z), shops: Map
+ * buildingId -> storefront records }.
+ * Returns { pieces, garages: [[x, z, halfWidth]] }.
+ */
+export function planBuilding(b, ctx) {
+  const out = { pieces: [], garages: [] };
+  if (!b || b.underY !== undefined || !(b.topY > b.baseY)) return out;
+  const meta = b.meta ?? {}, kind = String(meta.kind ?? '').toLowerCase();
+  if (['seawall', 'wall', 'plain', 'pier', 'shed'].includes(kind)) return out;
+  const pts = cleanRing(b.footprint);
+  if (!pts || Math.abs(ringArea(pts)) < 20) return out;
+  const id = String(b.id), r = (n) => rand(id, 40 + n);
+  const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length, cz = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+  const district = ctx.district?.(cx, cz) ?? null;
+  const style = styleOf(b, district);
+  const tall = b.topY - b.baseY > 26;
+  const units = Number.isFinite(meta.units) ? meta.units : 1;
+  // The baked wall colour is not what the wall shader shows (city-air and the facade sets change it),
+  // so bays and trim take the style's palette, pulled toward a pale neutral that sits with any wall.
+  const body = mix(pick(PALETTE[style] ?? PALETTE.edwardian, r(1)), lin(0xdcd8cf), 0.3);
+  const doorCol = pick(DOORS, r(2)), garageCol = r(3) < 0.35 ? body : pick(GARAGES, r(4));
+  const top = parapetTop(b);
+  const ccw = ringArea(pts) > 0;
+  const shops = ctx.shops?.get(id) ?? [];
+  const P = (piece, x, y, z, angle, sx, sy, sz, color, far = null) => out.pieces.push({ piece, far, x, y, z, angle, pitch: 0, sx, sy, sz, color, id });
+
+  // Shops first: an awning over each surveyed storefront, and a shopfront where the sign layer has no display picture.
+  for (const s of shops) {
+    const fx = Math.sin(s.heading), fz = -Math.cos(s.heading), rx = -fz, rz = fx;
+    const wx = s.x - fx * 0.3, wz = s.z - fz * 0.3, g = ctx.ground(s.x, s.z);
+    const angle = Math.atan2(fx, fz);
+    if (!s.name) P('shopfront', wx, g, wz, angle, 1, 1, 1, pick(PALETTE.commercial, rand(s.id, 1)));
+    if (rand(s.id, 2) < 0.7) {
+      // Beside the blade sign (0.9 m along the wall on its side): the awning keeps to the door's other side.
+      const along = -0.72, w = 2.6 / AWNING.width;
+      P('awning', wx + rx * along, g + 2.75, wz + rz * along, angle, w, 1, 1, pick(CLOTH, rand(s.id, 3)));
+    }
+  }
+  if (tall && style !== 'commercial') return out;
+
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], c = pts[(i + 1) % pts.length];
+    const len = Math.hypot(c[0] - a[0], c[1] - a[1]);
+    if (len < 4.2) continue;
+    const ux = (c[0] - a[0]) / len, uz = (c[1] - a[1]) / len;
+    let nx = ccw ? uz : -uz, nz = ccw ? -ux : ux;
+    const mx = (a[0] + c[0]) / 2, mz = (a[1] + c[1]) / 2;
+    if (inside(pts, mx + nx * 0.1, mz + nz * 0.1)) { nx = -nx; nz = -nz; }
+    const street = streetFacing(ctx.index, mx, mz, ux, uz, nx, nz);
+    if (!street) continue;
+    const angle = Math.atan2(nx, nz);
+    const at = (u, out = 0) => [a[0] + ux * u + nx * out, a[1] + uz * u + nz * out];
+    // Cornices run along the whole street face; commercial blocks get one only before 1940.
+    const year = Number.isFinite(meta.year) ? meta.year : null;
+    const cornice = style === 'victorian' || style === 'edwardian' || (style === 'commercial' && year !== null && year < 1940 && !tall);
+    if (style === 'commercial') {
+      if (cornice) for (let u = 0; u < len - 0.5; u += 7.5) {
+        const w = Math.min(7.5, len - u), [x, z] = at(u + w / 2, 0);
+        if (w < 2.5) continue;
+        P('cornice', x, top + 0.04 - CORNICE.height, z, angle, (w + 0.04) / CORNICE.width, 1, 0.9, pick(PALETTE.commercial, r(5)), 'cornice-far');
+      }
+      continue;
+    }
+    const lots = Math.max(1, Math.round(len / 7.6)), lw = len / lots;
+    for (let k = 0; k < lots; k++) {
+      const u0 = k * lw, uc = u0 + lw / 2, lr = (n) => rand(id + ':' + i + ':' + k, n);
+      const [gx, gz] = at(uc, 0.6);
+      const g = ctx.ground(gx, gz);
+      const T = b.topY, H = T - g;
+      if (!(H > 3.6) || H > 40) continue;
+      const flats = lw >= 9.5 || (units >= 3 && lw >= 8.2);
+      const side = lr(1) < 0.5 ? -1 : 1;
+      const garageP = { victorian: 0.4, edwardian: 0.55, marina: 0.92, stucco: 0.72, modern: 0.85 }[style] ?? 0.5;
+      const hasGarage = H > 5.2 && street.sidewalk > 1.6 && lr(2) < garageP;
+      const marina = style === 'marina';
+      // Bay positions along the lot (centres), and the entry beside them.
+      const bayPlan = style === 'modern' ? [] : marina || style === 'stucco'
+        ? (lr(3) < (marina ? 0.3 : 0.5) ? [uc + side * lw * 0.18] : [])
+        : flats ? [uc - lw * 0.27, uc + lw * 0.27] : [uc + side * lw * 0.2];
+      const entryU = flats && bayPlan.length === 2 ? uc : bayPlan.length ? uc - side * lw * 0.3 : uc + side * lw * 0.3;
+      const garageU = marina || !bayPlan.length ? uc - side * lw * 0.08 : bayPlan[0];
+      // Entry: stairs up to a raised first floor where the sidewalk has room; else a door at the street.
+      const wantRise = style === 'victorian' || style === 'edwardian' ? (hasGarage ? 2.2 + lr(4) * 0.5 : 1.1 + lr(4) * 0.8) : hasGarage ? 0.9 + lr(4) * 0.6 : 0.4 + lr(4) * 0.5;
+      const maxRun = Math.max(0, street.sidewalk - 1.4);
+      let rise = Math.min(wantRise, maxRun * 0.9);
+      if (rise < 0.5) rise = 0;
+      const nominal = STAIRS.steps * STAIRS.rise, nominalRun = STAIRS.steps * STAIRS.run;
+      if (entryU > 1 && entryU < len - 1) {
+        const [ex, ez] = at(entryU, 0);
+        if (rise > 0) {
+          const run = Math.min(maxRun, Math.max(rise * 1.1, rise / nominal * nominalRun));
+          const [sx2, sz2] = at(entryU, run);
+          const y0 = Math.min(ctx.ground(ex + nx * 0.2, ez + nz * 0.2), ctx.ground(sx2, sz2)) - 0.04;
+          P('stairs', ex, y0, ez, angle, 1, rise / nominal, run / nominalRun, body);
+        }
+        P('door', ex, g + rise, ez, angle, 1, 1, 1, doorCol);
+      }
+      if (hasGarage) {
+        const [x, z] = at(garageU, 0);
+        const y = Math.min(ctx.ground(x + nx * 0.3, z + nz * 0.3), g) - 0.02;
+        const wide = flats && marina && lw > 9 ? 1.35 : 1;
+        P('garage', x, y, z, angle, wide, 1, 1, garageCol);
+        const [kx, kz] = at(garageU, street.d);
+        out.garages.push([kx, kz, GARAGE.width * wide / 2 + 0.9]);
+      }
+      // Bays: from above the garage or the raised entry to just under the cornice.
+      const angled = style === 'victorian' ? lr(5) < 0.85 : style === 'edwardian' ? lr(5) < 0.35 : false;
+      for (const bu of bayPlan) {
+        const yb = g + (hasGarage ? 2.85 : Math.max(rise + 0.5, 1.6));
+        const hb = top - 0.35 - yb - (cornice ? 0.5 : 0.1);
+        if (hb < 3.5) continue;
+        const n = Math.max(1, Math.min(3, Math.round((hb - BAY.base - BAY.cap) / BAY.storey)));
+        const bw = Math.min(BAY.width * (flats ? 1.05 : 1.1), lw * (flats ? 0.42 : 0.52));
+        if (bu - bw / 2 < 0.3 || bu + bw / 2 > len - 0.3 || bw < 2) continue;
+        const [x, z] = at(bu, 0);
+        const depth = style === 'victorian' ? 1 : 0.88;
+        P(`bay-${angled ? 'a' : 's'}${n}`, x, yb, z, angle, bw / BAY.width, hb / bayHeight(n), depth, body, `bayfar-${angled ? 'a' : 's'}${n}`);
+      }
+      // The crown: a bracketed cornice, or a red tile pent roof on Mission Revival stucco.
+      const [x, z] = at(uc, 0);
+      if (cornice) P('cornice', x, top + 0.04 - CORNICE.height, z, angle, (lw + 0.04) / CORNICE.width, 1, style === 'victorian' ? 1 : 0.8, body, 'cornice-far');
+      else if ((marina && lr(6) < (district === 'Marina' || district === 'Seacliff' ? 0.75 : 0.35)) || (style === 'stucco' && lr(6) < 0.2)) {
+        P('tile-roof', x, top - 0.6, z, angle, (lw + 0.02) / TILE_ROOF.width, 1, 1, [1, 1, 1]);
+      }
+    }
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ kerbs
+/** A 20 m point grid for gap tests. */
+export function pointGrid(points, cell = 20) {
+  const grid = new Map();
+  for (const p of points) {
+    const k = Math.floor(p[0] / cell) + ',' + Math.floor(p[1] / cell);
+    let l = grid.get(k); if (!l) grid.set(k, (l = [])); l.push(p);
+  }
+  return {
+    near(x, z, r) {
+      const i0 = Math.floor((x - r) / cell), i1 = Math.floor((x + r) / cell), j0 = Math.floor((z - r) / cell), j1 = Math.floor((z + r) / cell);
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const p of grid.get(i + ',' + j) ?? []) {
+        if (Math.hypot(p[0] - x, p[1] - z) < r + (p[2] ?? 0)) return true;
+      }
+      return false;
+    },
+  };
+}
+
+// Paint: white, black, greys and silver as most of the city's cars, then blue, red and the rest.
+const CAR_PAINT = [
+  [0xe9e9e6, 23], [0x17191b, 19], [0x6c7073, 16], [0xa9adb0, 14], [0x26395a, 8], [0x8e1c1c, 7], [0x3c4f45, 3],
+  [0x8a7a62, 3], [0x2c6c8f, 2], [0xc9b27a, 2], [0x5a2a3a, 2], [0xd36b2a, 1],
+].map(([c, w]) => [lin(c), w]);
+const CAR_SHARE = [30, 14, 22, 7, 6, 21]; // sedan, hatch, suv, pickup, van, wagon
+function weighted(list, w, r) {
+  const total = w.reduce((s, v) => s + v, 0);
+  let t = r * total;
+  for (let i = 0; i < list.length; i++) { t -= w[i]; if (t <= 0) return list[i]; }
+  return list[list.length - 1];
+}
+
+/** No parked car within this many metres (horizontal, to the car's end) of a postcard camera. */
+export const POSTCARD_CLEAR_M = 6;
+/** Cameras this far or more above the ground (air views) do not clear the kerb under them. */
+const POSTCARD_LOW_M = 40;
+/** True when a car centred at (x, z), `half` long each way, would stand within POSTCARD_CLEAR_M of a low postcard eye. */
+export function nearPostcardCamera(x, z, half, ground, cameras = POSTCARD_CAMERAS) {
+  for (const [, cx, cy, cz] of cameras) {
+    if (Math.abs(cx - x) > 40 || Math.abs(cz - z) > 40) continue;
+    if (Math.hypot(cx - x, cz - z) > POSTCARD_CLEAR_M + half) continue;
+    const g = ground?.(cx, cz);
+    if (Number.isFinite(g) && cy - g >= POSTCARD_LOW_M) continue;
+    return true;
+  }
+  return false;
+}
+
+// A one-way carriageway with a twin the other way between the same two nodes is half of a divided boulevard:
+// its left kerb is the median, where nobody parks. Listed streets only (marina-blvd-3: Marina Boulevard).
+export const MEDIAN_STREETS = new Set(['Marina Blvd']);
+const medianCache = new WeakMap();
+export function medianEdges(roads) {
+  let set = medianCache.get(roads);
+  if (set) return set;
+  set = new Set();
+  const runs = new Set();
+  for (const e of roads.edges ?? []) if (e.oneway && MEDIAN_STREETS.has(e.name)) runs.add(e.a + '>' + e.b);
+  for (const e of roads.edges ?? []) if (e.oneway && MEDIAN_STREETS.has(e.name) && runs.has(e.b + '>' + e.a)) set.add(e.id);
+  medianCache.set(roads, set);
+  return set;
+}
+
+/** Which kerb sides of an edge may hold parked cars, and how full they are. */
+export function kerbSides(e, rules) {
+  if (!['residential', 'collector', 'arterial', 'other'].includes(e.kind) || !(e.widthM >= 8.5)) return [];
+  const lanes = Math.max(1, e.lanes ?? (e.oneway ? 1 : 2));
+  const spare = e.widthM - lanes * 3.15;
+  const sides = spare >= 3.6 ? ['R', 'L'] : spare >= 1.9 ? ['R'] : [];
+  const out = [];
+  for (const side of sides) {
+    const kinds = rules?.get(e.id + '/' + side);
+    if (kinds && [...kinds].some((k) => ['no-parking-any-time', 'no-stopping', 'government-permit', 'limited-no-parking'].includes(k))) continue;
+    const fill = kinds ? 0.8 : e.kind === 'residential' ? 0.72 : e.kind === 'collector' ? 0.62 : 0.45;
+    out.push({ side, fill });
+  }
+  return out;
+}
+
+/**
+ * Parked cars and street-tree infill for the part of the road graph inside a box [x0, z0, x1, z1].
+ * ctx: { roads, rules (Map 'edge/side' -> Set of kinds), degree (Map node -> edges), ground,
+ * hydrants, noPark, garages, trees (pointGrids), occupied(x, z), district(x, z), buildings: [{pts, box}],
+ * skipTrees(x, z) }.
+ */
+export function planKerb(box, ctx) {
+  const [bx0, bz0, bx1, bz1] = box, cars = [], trees = [];
+  const inBox = (x, z) => x >= bx0 && x < bx1 && z >= bz0 && z < bz1;
+  const nodes = ctx.nodes ?? new Map();
+  for (const e of ctx.roads.edges) {
+    const pts = e.points;
+    if (!Array.isArray(pts) || pts.length < 2) continue;
+    if (!pts.some(([x, z]) => x > bx0 - 60 && x < bx1 + 60 && z > bz0 - 60 && z < bz1 + 60)) continue;
+    const corner = (nid) => (ctx.degree.get(nid) ?? 0) >= 3 ? 7.5 : 1.5;
+    let total = 0;
+    for (let i = 0; i + 1 < pts.length; i++) total += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+    const startGap = corner(e.a), endGap = corner(e.b);
+    const at = (s) => {
+      let acc = 0;
+      for (let i = 0; i + 1 < pts.length; i++) {
+        const [ax, az] = pts[i], [bx, bz] = pts[i + 1], l = Math.hypot(bx - ax, bz - az);
+        if (s <= acc + l || i + 2 === pts.length) {
+          const t = l > 0 ? Math.min(1, (s - acc) / l) : 0;
+          return { x: ax + (bx - ax) * t, z: az + (bz - az) * t, tx: l > 0 ? (bx - ax) / l : 1, tz: l > 0 ? (bz - az) / l : 0 };
+        }
+        acc += l;
+      }
+      return null;
+    };
+    for (const { side, fill } of kerbSides(e, ctx.rules)) {
+      if (side === 'L' && medianEdges(ctx.roads).has(e.id)) continue;
+      const dir = side === 'R' ? 1 : -1, seed = String(e.id) + side;
+      let s = startGap + rand(seed, 1) * 3, slot = 0;
+      while (s < total - endGap) {
+        const key = seed + ':' + slot++;
+        const type = weighted(CAR_TYPES, CAR_SHARE, rand(key, 1));
+        const L = type.L * (0.96 + rand(key, 2) * 0.08), half = L / 2;
+        const mid = s + half;
+        if (mid + half > total - endGap) break;
+        s += L + 0.7 + rand(key, 3) * 1.8;
+        if (rand(key, 4) > fill) continue;
+        const p = at(mid);
+        if (!p) break;
+        const off = (e.widthM / 2 - type.W / 2 - 0.3) * dir;
+        const x = p.x - p.tz * off, z = p.z + p.tx * off;
+        if (!inBox(x, z)) continue;
+        if (ctx.hydrants?.near(x, z, half + 2.2) || ctx.garages?.near(x, z, half + 0.2) || ctx.noPark?.near(x, z, half + 4)) continue;
+        if (ctx.occupied?.(x, z)) continue;
+        if (nearPostcardCamera(x, z, half, ctx.ground, ctx.cameras)) continue;
+        const fx = e.oneway || dir > 0 ? p.tx : -p.tx, fz = e.oneway || dir > 0 ? p.tz : -p.tz;
+        const k = half * 0.8;
+        const yf = ctx.ground(x + fx * k, z + fz * k), yb = ctx.ground(x - fx * k, z - fz * k);
+        if (!Number.isFinite(yf) || !Number.isFinite(yb) || Math.abs(yf - yb) > L * 0.4) continue;
+        const color = weighted(CAR_PAINT.map((c) => c[0]), CAR_PAINT.map((c) => c[1]), rand(key, 5));
+        cars.push({ piece: 'car-' + type.id, far: 'carfar-' + type.id, patch: 'carpatch-' + type.id, type: type.id, x, y: (yf + yb) / 2 + 0.005, z, angle: Math.atan2(fx, fz),
+          pitch: -Math.atan2(yf - yb, 2 * k), sx: L / type.L, sy: 1, sz: L / type.L, color, id: key, r: type.W / 2, half });
+      }
+    }
+    // Trees: a row in the sidewalk's tree pits on the streets of a district that has them.
+    if (e.kind !== 'residential' && e.kind !== 'collector') continue;
+    if (!(e.widthM <= 18)) continue;
+    const mid = at(total / 2);
+    if (!mid) continue;
+    const district = ctx.district?.(mid.x, mid.z);
+    const share = TREE_SHARE[district] ?? 0.15;
+    for (const dir of [1, -1]) {
+      const seed = 'tree:' + e.id + ':' + dir;
+      if (rand(seed, 1) > share) continue;
+      const spacing = 7.5 + rand(seed, 2) * 4, keep = 0.55 + rand(seed, 3) * 0.35;
+      const species = rand(seed, 4) < 0.12 ? 1 : 0;
+      for (let s = startGap + 3 + rand(seed, 5) * spacing, k = 0; s < total - endGap - 3; s += spacing * (0.85 + rand(seed + k, 6) * 0.3), k++) {
+        const id = seed + ':' + k;
+        if (rand(id, 1) > keep) continue;
+        const p = at(s);
+        const off = (e.widthM / 2 + 0.85) * dir;
+        const x = p.x - p.tz * off, z = p.z + p.tx * off;
+        if (!inBox(x, z) || ctx.skipTrees?.(x, z)) continue;
+        if (ctx.trees?.near(x, z, 6) || ctx.hydrants?.near(x, z, 2.5) || ctx.garages?.near(x, z, 1.2)) continue;
+        if (ctx.buildings?.some((bd) => x > bd.box[0] - 1.2 && x < bd.box[1] + 1.2 && z > bd.box[2] - 1.2 && z < bd.box[3] + 1.2 && (inside(bd.pts, x, z) || nearRing(bd.pts, x, z, 1.2)))) continue;
+        const h = species ? 8 + rand(id, 2) * 4 : 5.5 + rand(id, 2) * 4.5;
+        trees.push([id, x, z, species, h, species ? 4 + rand(id, 3) * 1.5 : 4 + rand(id, 3) * 2.5]);
+      }
+    }
+  }
+  return { cars, trees };
+}
+function nearRing(pts, x, z, d) {
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const a = pts[j], b = pts[i], dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz;
+    const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / l2)) : 0;
+    if (Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t) < d) return true;
+  }
+  return false;
+}

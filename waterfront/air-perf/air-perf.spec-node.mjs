@@ -1,0 +1,132 @@
+// air-perf: the GPU class and the frame-rate watch.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { nextStep, median } from './governor.js';
+import { gpuClassLevel, qualityLevel } from '../load-time/quality.js';
+
+test('GPU class: an Air-class Apple chip gets Medium, Pro/Max/Ultra High, integrated and software Low', () => {
+  assert.equal(gpuClassLevel('ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)'), 'medium');
+  assert.equal(gpuClassLevel('Apple M1'), 'medium');
+  assert.equal(gpuClassLevel('Apple M3 Pro'), 'high');
+  assert.equal(gpuClassLevel('ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Max, Unspecified Version)'), 'high');
+  assert.equal(gpuClassLevel('Apple M2 Ultra'), 'high');
+  assert.equal(gpuClassLevel('Apple GPU', 8), 'medium');
+  assert.equal(gpuClassLevel('Apple GPU', 12), 'high');
+  assert.equal(gpuClassLevel('ANGLE (Intel, Intel(R) Iris(R) Plus Graphics, OpenGL 4.1)'), 'low');
+  assert.equal(gpuClassLevel('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device))'), 'low');
+  assert.equal(gpuClassLevel('NVIDIA GeForce RTX 4070'), 'high');
+  assert.equal(gpuClassLevel(''), 'high');
+  assert.equal(qualityLevel('', 'Apple M2'), 'medium');
+  assert.equal(qualityLevel('?quality=high', 'Apple M2'), 'high', 'the flag wins');
+});
+
+test('frame-rate watch: three slow windows step the pixel ratio first, then the look, then stop', () => {
+  assert.equal(nextStep({ step: 0, slowWindows: 2, pixelRatio: 1.5 }), null);
+  assert.equal(nextStep({ step: 0, slowWindows: 3, pixelRatio: 1.5 }), 'pixel-ratio');
+  assert.equal(nextStep({ step: 0, slowWindows: 3, pixelRatio: 1 }), 'look');
+  assert.equal(nextStep({ step: 1, slowWindows: 3, pixelRatio: 1 }), 'look');
+  assert.equal(nextStep({ step: 2, slowWindows: 5, pixelRatio: 1 }), null);
+  assert.equal(median([30, 10, 20]), 20);
+});
+
+test('texture gate: bitmap options follow the texture; only large images wait', async () => {
+  const { bitmapOptions, gated, frameBudgetMs } = await import('./texture-gate.js');
+  assert.equal(frameBudgetMs(0), 5);
+  assert.equal(frameBudgetMs(1000), 13, 'a long queue gets at most 13 ms a frame');
+  assert.equal(frameBudgetMs(10, 250), 60, 'a 250 ms frame may spend 60 ms');
+  assert.equal(frameBudgetMs(0, 100), 30);
+  assert.deepEqual(bitmapOptions({ flipY: true, premultiplyAlpha: false }), { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  assert.deepEqual(bitmapOptions({ flipY: false, premultiplyAlpha: true }, false), { imageOrientation: 'from-image', premultiplyAlpha: 'premultiply', colorSpaceConversion: 'default' });
+  assert.equal(gated(null), false);
+  assert.equal(gated({ isDataTexture: true, image: {} }), false);
+  assert.equal(gated({ image: { width: 2048, height: 2048 } }), false, 'neither an <img> nor an ImageBitmap');
+});
+
+test('shadow proxy: only the primitives of a split glTF mesh, only plain depth shadows', async () => {
+  const { isPrimitiveName, plainShadow, shadowSideOf } = await import('./shadow-proxy.js');
+  assert.equal(isPrimitiveName({ name: 'building' }, { name: 'building_12' }), true);
+  assert.equal(isPrimitiveName({ name: 'building' }, { name: 'building_left' }), false);
+  assert.equal(isPrimitiveName({ name: 'body' }, { name: 'door_FL_1' }), false);
+  assert.equal(isPrimitiveName({ name: '' }, { name: '_1' }), false);
+  assert.equal(plainShadow({ visible: true, alphaTest: 0 }), true);
+  assert.equal(plainShadow({ visible: true, alphaTest: 0.5 }), false);
+  assert.equal(plainShadow({ visible: true, alphaTest: 0, alphaMap: {} }), false);
+  assert.equal(plainShadow({ visible: false, alphaTest: 0 }), false);
+  assert.equal(shadowSideOf({ side: 0, shadowSide: null }), 1, 'front faces draw their back side in the depth pass');
+  assert.equal(shadowSideOf({ side: 2, shadowSide: null }), 2);
+});
+
+test('start queue: near parts are built at once, far ones later, nearest first, one per pump', async () => {
+  const { createStartQueue, deferStartAllowed } = await import('./start-queue.js');
+  const built = [];
+  const q = createStartQueue({ at: { x: 0, z: 0 } });
+  let near = null, far = null;
+  q.later('near', [100, 0], () => (built.push('near'), 1), (r) => { near = r; });
+  q.later('far', [-4000, 0], () => (built.push('far'), 2), (r) => { far = r; }, () => built.push('far:late'));
+  q.later('farther', [-6000, 0], () => (built.push('farther'), 3));
+  assert.deepEqual(built, ['near']);
+  assert.equal(near, 1);
+  assert.equal(far, null);
+  q.pump({ x: 0, z: 0 }); // (still starting: nothing)
+  q.started();
+  q.pump({ x: 0, z: 0 }, false); // (driving and both far from the camera: nothing)
+  for (let i = 0; i < 6; i++) q.pump({ x: 0, z: 0 }, false);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(built, ['near']);
+  for (let i = 0; i < 3; i++) q.pump({ x: -5900, z: 0 }); // (menu: the one nearest the camera first)
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(built, ['near', 'farther']);
+  for (let i = 0; i < 3; i++) q.pump({ x: -5900, z: 0 });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(built, ['near', 'farther', 'far', 'far:late']);
+  assert.equal(far, 2);
+  assert.equal(q.pending(), 0);
+  assert.equal(deferStartAllowed(new URLSearchParams('view=ferry')), true);
+  assert.equal(deferStartAllowed(new URLSearchParams('trailer=drift-ferry')), false);
+  assert.equal(deferStartAllowed(new URLSearchParams('sight=ferry&perf=1')), false);
+  assert.equal(deferStartAllowed(new URLSearchParams('sight=ferry&deferStart=1')), true);
+  assert.equal(deferStartAllowed(new URLSearchParams('deferStart=0')), false);
+});
+
+test('texture gate: only maps of 2048 px or more are halved', async () => {
+  const { halvedSize } = await import('./texture-gate.js');
+  assert.deepEqual(halvedSize(2048, 2048), [1024, 1024]);
+  assert.deepEqual(halvedSize(2048, 512), [1024, 256]);
+  assert.equal(halvedSize(1024, 1024), null);
+  assert.equal(halvedSize(1416, 1336), null);
+});
+
+test('readiness (air-perf 4): ready once nothing arrives for the quiet time; a kept start begins then', async () => {
+  const { createReadiness, createStartHold, playBudgetMs } = await Promise.all([import('./ready.js'), import('./texture-gate.js')])
+    .then(([r, t]) => ({ ...r, playBudgetMs: t.playBudgetMs }));
+  let now = 0, why = 'city';
+  const ready = createReadiness({ busy: () => why, quietMs: 300, now: () => now });
+  assert.equal(ready.check(), false);
+  why = null; now = 100; assert.equal(ready.check(), false, 'quiet, but not long enough');
+  now = 450; assert.equal(ready.check(), true);
+  why = 'textures'; now = 500; assert.equal(ready.check(), false, 'busy again');
+  assert.equal(ready.waitingFor, 'textures');
+  assert.deepEqual(ready.log().map(([, w]) => w), ['city', null, 'textures']);
+  let isReady = false;
+  const hold = createStartHold({ ready: () => isReady, maxMs: 1000, now: () => now });
+  assert.equal(hold.ask('tour'), false, 'pressed early: kept');
+  assert.equal(hold.take(), null);
+  isReady = true;
+  assert.equal(hold.take(), 'tour', 'handed back when ready');
+  isReady = false; now = 2000;
+  assert.equal(hold.ask('driver'), false);
+  assert.equal(hold.ask('driver'), true, 'a second press starts at once');
+  assert.equal(hold.ask('tour'), false); now = 3100;
+  assert.equal(hold.take(), 'tour', 'never waits past maxMs');
+  assert.equal(playBudgetMs(false, 500, 200), 4, 'in play the upload budget is fixed');
+  assert.equal(playBudgetMs(true, 0, 16), 40);
+  assert.equal(playBudgetMs(true, 0, 400), 150);
+});
+
+test('light balance (air-perf 4): the furthest spot lights sit out over the budget', async () => {
+  const { overBudget } = await import('./light-balance.js');
+  const lit = [{ light: 'a', score: 5 }, { light: 'b', score: 1 }, { light: 'c', score: 9 }, { light: 'd', score: 3 }];
+  assert.deepEqual(overBudget(lit, 5), []);
+  assert.deepEqual(overBudget(lit, 2), ['a', 'c']);
+  assert.equal(lit[0].light, 'a', 'the input is not reordered');
+});

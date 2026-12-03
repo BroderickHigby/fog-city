@@ -157,7 +157,8 @@ export function facade(out, a, b, opts) {
           // Projecting pennant brackets can be seen along the street as well as straight on.
           const px=o.r+.35,yy=street+9;
           const corners=[W(px,.48,yy-2.75),W(px,1.79,yy-2.75),W(px,1.79,yy),W(px,.48,yy)];
-          graphicFace(out.graphics,'banner',corners);graphicFace(out.graphics,'banner',corners.toReversed());
+          // The back face runs the other way along the bracket, so its lettering reads the right way round too.
+          graphicFace(out.graphics,'banner',corners);graphicFace(out.graphics,'banner',[corners[1],corners[0],corners[3],corners[2]]);
           out.steel.quad(W(px-.045,.05,yy),W(px+.045,.05,yy),W(px+.045,1.91,yy),W(px-.045,1.91,yy),STEEL);
         }
       }

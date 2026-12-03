@@ -39,12 +39,17 @@ function atlas(images: readonly AvatarPixels[], colorSpace: THREE.ColorSpace, na
     const rect = { x: GUTTER, y: top + GUTTER, width: image.width, height: image.height };
     rects.push(rect);
     // Repeat, not edge clamp: a few authored hair UVs deliberately lie just outside [0,1].
-    for (let y = -GUTTER; y < image.height + GUTTER; y++) for (let x = -GUTTER; x < width - GUTTER; x++) {
-      const sx = ((x % image.width) + image.width) % image.width, sy = ((y % image.height) + image.height) % image.height;
-      const from = (sy * image.width + sx) * 4, to = ((rect.y + y) * width + rect.x + x) * 4;
-      // Copy texels without allocating a temporary typed-array view for every pixel.
-      data[to] = image.data[from]!; data[to + 1] = image.data[from + 1]!;
-      data[to + 2] = image.data[from + 2]!; data[to + 3] = image.data[from + 3]!;
+    // Copied in runs of whole source-row spans (air-perf, 2026-12-01: the per-texel loop was 18 % of the
+    // main thread in the seconds after the menu, as each walker prototype was compacted).
+    for (let y = -GUTTER; y < image.height + GUTTER; y++) {
+      const sy = ((y % image.height) + image.height) % image.height, row = sy * image.width * 4;
+      let x = -GUTTER;
+      const end = width - GUTTER;
+      while (x < end) {
+        const sx = ((x % image.width) + image.width) % image.width, run = Math.min(image.width - sx, end - x);
+        data.set(image.data.subarray(row + sx * 4, row + (sx + run) * 4), ((rect.y + y) * width + rect.x + x) * 4);
+        x += run;
+      }
     }
     top += image.height + GUTTER * 2;
   }

@@ -19,6 +19,7 @@ import { MASK } from './mask-codec.mjs';
 import { insidePolygon, nearestOnLine } from './site.mjs';
 import { CURB_HEIGHT, CURB_BASE_LIFT } from '../curbs.mjs';
 import { SHOULDER, VERGE, KERB, ROAD_LIFT, LAWN_LIFT, shoulderRows, vergeRows, otherRoadBelow } from './walk-profile.mjs';
+import { stripUV } from '../panhandle/site.mjs';
 
 let ctx = null;
 const SIDE_CELL = 16;
@@ -38,6 +39,16 @@ function sidewalkNear(x, z) {
 }
 const inFrame = (x, z) => x > MASK.x0 && x < MASK.x1 && z > MASK.z0 && z < MASK.z1;
 export const inGoldenGatePark = (x, z) => inFrame(x, z) && insidePolygon(x, z, walks.outline);
+/**
+ * The Panhandle's own walks (park-polish, 2026-11-30): the strips on the park side of Fell Street and
+ * Oak Street and along the cross streets inside the strip, Baker to Stanyan. Every one is a walk (the
+ * park has a sidewalk all round). In strip coordinates (panhandle/site.mjs): u along the park from
+ * Baker, v across from the Fell centre line (Oak's centre line is near v = 103).
+ */
+export function inPanhandle(x, z) {
+  const [u, v] = stripUV(x, z);
+  return u > -12 && u < 1172 && v > 3 && v < 99;
+}
 
 /**
  * The park's ground pieces outside the patches (index.js calls it once). `makeMaterials()` returns
@@ -62,15 +73,22 @@ export function setParkGround(scene, ground, makeMaterials) {
  */
 export function dressParkWalks(mesh, segments) {
   if (!ctx || !segments?.length) return;
-  const mine = segments.filter((g) => inGoldenGatePark((g.a.x + g.b.x) / 2, (g.a.z + g.b.z) / 2));
-  if (!mine.length) return;
-  const { ground, walk, lawn, gutter } = ctx.materials();
+  const mid = (g) => [(g.a.x + g.b.x) / 2, (g.a.z + g.b.z) / 2];
+  const park = segments.filter((g) => inGoldenGatePark(...mid(g)));
+  const pan = segments.filter((g) => !inGoldenGatePark(...mid(g)) && inPanhandle(...mid(g)));
+  if (park.length) dressRun(mesh, park, null, 'Golden Gate Park');
+  if (pan.length) dressRun(mesh, pan, 1, 'Panhandle');
+}
+function dressRun(mesh, mine, fixedKind, label) {
+  const m = ctx.materials(), { ground, gutter } = m;
+  // the Panhandle lies outside the park mask: its walk has no mask, its verges are its own lawn
+  const walk = fixedKind == null ? m.walk : m.walkFree ?? m.walk, lawn = fixedKind == null ? m.lawn : m.panhandleLawn ?? m.lawn;
   const W = { pos: [], attr: [], idx: [] }, V = { pos: [], idx: [] }, G = { pos: [], across: [], idx: [] };
   const ends = new Set(mine.map((g) => key(g.a))), starts = new Set(mine.map((g) => key(g.b)));
   for (const g of mine) {
     const { a, b, width } = g, len = g.len, tx = g.dx / len, tz = g.dz / len;
     const sa = a.s ?? (a.x * tx + a.z * tz), sb = b.s ?? sa + len;
-    const kind = sidewalkNear((a.x + b.x) / 2 + a.nx * 1.2, (a.z + b.z) / 2 + a.nz * 1.2) ? 1 : 0;
+    const kind = fixedKind ?? (sidewalkNear((a.x + b.x) / 2 + a.nx * 1.2, (a.z + b.z) / 2 + a.nz * 1.2) ? 1 : 0);
     const topA = a.y + CURB_HEIGHT + KERB.overlay, topB = b.y + CURB_HEIGHT + KERB.overlay;
     const backA = a.outerY + CURB_HEIGHT + KERB.overlay, backB = b.outerY + CURB_HEIGHT + KERB.overlay;
     // walk top: front edge, the chamfer, back edge
@@ -104,9 +122,9 @@ export function dressParkWalks(mesh, segments) {
     mesh.add(m);
     mesh.geometry.addEventListener('dispose', () => geo.dispose());
   };
-  add(build(W.pos, W.idx, { ggWalk: [W.attr, 4] }), walk, 'Golden Gate Park walks');
-  add(build(V.pos, V.idx, {}), lawn, 'Golden Gate Park verges');
-  add(build(G.pos, G.idx, { ggAcross: [G.across, 1] }), gutter, 'Golden Gate Park gutters');
+  add(build(W.pos, W.idx, { ggWalk: [W.attr, 4] }), walk, label + ' walks');
+  add(build(V.pos, V.idx, {}), lawn, label + ' verges');
+  add(build(G.pos, G.idx, { ggAcross: [G.across, 1] }), gutter, label + ' gutters');
   ctx.dressed += mine.length;
 }
 const key = (p) => Math.round(p.x * 20) + ',' + Math.round(p.z * 20);

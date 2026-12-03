@@ -11,7 +11,8 @@ import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
 import { cullInstances, passCullFor } from '../../src/render/pass-cull.ts';
 import { readTreeGlb } from '../street-canopy/tree-crowns.js';
-import { DATA, plantTrees, pathRibbons, benches, lamps as lampSites, bins as binSites, bounds, COURTS, PLAYGROUND, TOILETS, MONUMENT, FOUNTAINS, siteHash, curbClearance } from './site.mjs';
+import { leafLook, bendLeafNormals } from '../../src/render/leaf-look.ts';
+import { DATA, plantTrees, pathRibbons, stripXZ, benches, lamps as lampSites, bins as binSites, bounds, COURTS, PLAYGROUND, TOILETS, MONUMENT, FOUNTAINS, siteHash, curbClearance, facePath } from './site.mjs';
 import { eucalyptus } from './eucalyptus.mjs';
 import { monument, hoop, playground, restroom, fountain } from './features.js';
 
@@ -21,6 +22,8 @@ const FILL_M = 95;
 /** Furniture: the detailed model within FURNITURE_NEAR_M, the far model out to each kind's range. */
 const FURNITURE_NEAR_M = 26, FURNITURE_RANGE = { lamp: 450, bench: 300, bin: 220 };
 const CENTRE = [-4730, 2570];
+/** The bench by the shared path in front of the panhandle-fell postcard camera. */
+const POSTCARD_BENCH = { x: -4656.5, z: 2546 };
 const PX = 1.7;
 
 function draped(geometry, ground, lift) {
@@ -62,8 +65,11 @@ export function createPanhandle(scene, ground) {
     const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
     const c = canvas.getContext('2d');
     const P = (x, z) => [(x - x0) * PX, (z - z0) * PX];
-    c.fillStyle = '#4f7d34';
+    c.fillStyle = '#5a8a39';
     c.beginPath(); DATA.outline.forEach(([x, z], i) => (i ? c.lineTo(...P(x, z)) : c.moveTo(...P(x, z)))); c.closePath(); c.fill();
+    // the outline is the back of the sidewalk, but the city draws the walk narrower: carry the lawn 2.4 m past
+    // the outline (the road cut below trims it back to the drawn walk), so no strip of the city's plain green shows
+    c.strokeStyle = '#5a8a39'; c.lineWidth = 4.8 * PX; c.lineJoin = 'round'; c.stroke();
     // mowing stripes along the park
     c.save(); c.globalCompositeOperation = 'source-atop';
     for (let u = 0; u < 1300; u += 6) {
@@ -73,28 +79,46 @@ export function createPanhandle(scene, ground) {
       const q = (du, dv) => P(ax - 0.9878 * du + 0.1559 * dv, az + 0.1559 * du + 0.9878 * dv);
       c.moveTo(...q(0, -20)); c.lineTo(...q(6, -20)); c.lineTo(...q(6, 330)); c.lineTo(...q(0, 330)); c.fill();
     }
-    // shade, leaf litter and worn earth under the trees
+    // tree-leaves (2026-11-30), from the photographs: under the old trees the lawn gives way to bare
+    // earth, bark litter and dry grass. Per tree, in order: a wide dry, thin-grass skirt under the crown,
+    // then a ragged bare-earth patch 3 m and more round each large trunk (several offset blobs), then
+    // the darker litter mat at the foot. The shader adds the strewn litter grain (see 'litter' below).
+    const blob = (x, z, r, colour) => { const g = c.createRadialGradient(x, z, 0, x, z, r); g.addColorStop(0, colour(1)); g.addColorStop(0.55, colour(0.75)); g.addColorStop(1, colour(0)); c.fillStyle = g; c.beginPath(); c.arc(x, z, r, 0, Math.PI * 2); c.fill(); };
     for (const t of trees) {
-      const [x, z] = P(t[0], t[1]), r = (t[2] === 0 ? 0.24 : t[2] === 3 ? 0.4 : 0.3) * t[3] * t[4] * PX;
-      const g = c.createRadialGradient(x, z, 0, x, z, r);
-      g.addColorStop(0, 'rgba(38,52,24,0.62)'); g.addColorStop(0.7, 'rgba(34,56,22,0.36)'); g.addColorStop(1, 'rgba(40,66,28,0)');
-      c.fillStyle = g; c.beginPath(); c.arc(x, z, r, 0, Math.PI * 2); c.fill();
-      const rb = (1.4 + t[3] * 0.06) * PX, gb = c.createRadialGradient(x, z, 0, x, z, rb);
-      gb.addColorStop(0, 'rgba(112,92,62,0.85)'); gb.addColorStop(0.6, 'rgba(118,100,66,0.5)'); gb.addColorStop(1, 'rgba(110,100,60,0)');
-      c.fillStyle = gb; c.beginPath(); c.arc(x, z, rb, 0, Math.PI * 2); c.fill();
+      const [x, z] = P(t[0], t[1]), big = t[3] > 18, r = (t[2] === 0 ? 0.24 : t[2] === 3 ? 0.4 : 0.3) * t[3] * t[4] * PX;
+      // dry, thin grass and shade under the crown
+      blob(x, z, r * 1.05, (a) => `rgba(${t[2] === 0 ? '118,116,76' : '70,84,40'},${(0.5 * a).toFixed(3)})`);
+      // bare earth: 3 m and more round a big trunk, ragged
+      const re = (big ? 3.2 + t[3] * 0.045 : 1.6 + t[3] * 0.05) * PX;
+      for (let k = 0; k < 5; k++) {
+        const a = siteHash(t[5], 20 + k) * Math.PI * 2, o = (k ? 0.25 + 0.45 * siteHash(t[5], 30 + k) : 0) * re, rk = re * (k ? 0.55 + 0.4 * siteHash(t[5], 40 + k) : 1);
+        blob(x + Math.cos(a) * o, z + Math.sin(a) * o, rk, (al) => `rgba(116,101,80,${(0.8 * al).toFixed(3)})`);
+      }
+      // the litter mat at the foot: darker, redder bark and leaf litter
+      blob(x, z, re * 0.62, (a) => `rgba(92,78,62,${(0.62 * a).toFixed(3)})`);
     }
-    // worn grass in irregular patches
-    for (let k = 0; k < 220; k++) {
-      const u = siteHash(k, 1) * 1150, v = 10 + siteHash(k, 2) * 60;
-      const [x, z] = P(-4159 - 0.9878 * u - 0.1559 * v, 2427 + 0.1559 * u + 0.9878 * v), r = (2 + siteHash(k, 3) * 5) * PX;
-      const g = c.createRadialGradient(x, z, 0, x, z, r);
-      g.addColorStop(0, siteHash(k, 4) < 0.5 ? 'rgba(150,150,80,0.18)' : 'rgba(40,80,25,0.18)'); g.addColorStop(1, 'rgba(0,0,0,0)');
-      c.fillStyle = g; c.beginPath(); c.arc(x, z, r, 0, Math.PI * 2); c.fill();
+    // worn earth along the edges of the paths and short-cut tracks across the lawn between them
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    for (const p of pathRibbons(3)) {
+      c.strokeStyle = 'rgba(122,108,84,0.4)'; c.lineWidth = (p.width + 1.6) * PX;
+      c.beginPath(); p.points.forEach(([x, z], i) => (i ? c.lineTo(...P(x, z)) : c.moveTo(...P(x, z)))); c.stroke();
+    }
+    for (let k = 0; k < 40; k++) {
+      const u = siteHash(k, 51) * 1150, v0 = 18 + siteHash(k, 52) * 20, v1 = v0 + 14 + siteHash(k, 53) * 22, du = (siteHash(k, 54) - 0.5) * 30;
+      const a = P(...stripXZ(u, v0)), b = P(...stripXZ(u + du, v1));
+      c.strokeStyle = 'rgba(132,112,78,0.32)'; c.lineWidth = (0.7 + siteHash(k, 55) * 0.6) * PX;
+      c.beginPath(); c.moveTo(...a); c.quadraticCurveTo((a[0] + b[0]) / 2 + 6, (a[1] + b[1]) / 2, ...b); c.stroke();
+    }
+    // worn grass and dry, straw-coloured patches
+    for (let k = 0; k < 320; k++) {
+      const u = siteHash(k, 1) * 1150, v = 6 + siteHash(k, 2) * 70;
+      const [x, z] = P(-4159 - 0.9878 * u - 0.1559 * v, 2427 + 0.1559 * u + 0.9878 * v), r = (2 + siteHash(k, 3) * 6) * PX, h = siteHash(k, 4);
+      blob(x, z, r, (a) => (h < 0.45 ? `rgba(160,150,84,${(0.3 * a).toFixed(3)})` : h < 0.6 ? `rgba(132,112,76,${(0.32 * a).toFixed(3)})` : `rgba(40,80,25,${(0.2 * a).toFixed(3)})`));
     }
     c.restore();
     // roads and their drawn sidewalks are the city's: cut them out (the city draws the walk narrower than its full width)
     c.globalCompositeOperation = 'destination-out'; c.lineCap = 'round'; c.lineJoin = 'round'; c.strokeStyle = '#000';
-    for (const r of DATA.roads) { c.lineWidth = (r.half + r.walk * 0.55 + 0.2) * 2 * PX; c.beginPath(); r.points.forEach(([x, z], i) => (i ? c.lineTo(...P(x, z)) : c.moveTo(...P(x, z)))); c.stroke(); }
+    for (const r of DATA.roads) { c.lineWidth = (r.half + r.walk * 0.55) * 2 * PX; c.beginPath(); r.points.forEach(([x, z], i) => (i ? c.lineTo(...P(x, z)) : c.moveTo(...P(x, z)))); c.stroke(); }
     const texture = new T.CanvasTexture(canvas);
     texture.colorSpace = T.SRGBColorSpace; texture.anisotropy = 8;
     const detail = textureLoader.load(turfDetail); detail.wrapS = detail.wrapT = T.RepeatWrapping;
@@ -105,9 +129,14 @@ export function createPanhandle(scene, ground) {
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 lawnXZ; uniform sampler2D turf;').replace('#include <map_fragment>', `#include <map_fragment>
         float grain = texture2D(turf, lawnXZ * .87).b, coarse = texture2D(turf, lawnXZ * .093).b;
         float fine = 1. - smoothstep(.02, .7, max(length(dFdx(lawnXZ)), length(dFdy(lawnXZ))));
-        diffuseColor.rgb *= 1. + fine * (grain - .52) * .62 + (coarse - .5) * .18;`);
+        diffuseColor.rgb *= 1. + fine * (grain - .52) * .62 + (coarse - .5) * .18;
+        // litter: where the lawn image is earth (red over green), strew darker bark and paler dry leaves
+        float earth = smoothstep(.0, .1, diffuseColor.r - diffuseColor.g * .88);
+        float bits = texture2D(turf, lawnXZ * 1.9 + vec2(.37, .11)).g, flecks = texture2D(turf, lawnXZ * 3.3).r;
+        diffuseColor.rgb *= 1. - earth * (smoothstep(.55, .75, bits) * .32 - smoothstep(.62, .8, flecks) * .22);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.08, .98, .86), earth * fine * .5);`);
     };
-    mat.customProgramCacheKey = () => 'panhandle-lawn-v1';
+    mat.customProgramCacheKey = () => 'panhandle-lawn-v2';
     const mesh = new T.Mesh(draped(grid(x0, z0, x1, z1, 10), ground, 0.075), mat);
     mesh.name = 'Panhandle lawn'; mesh.receiveShadow = true;
     root.add(mesh);
@@ -118,28 +147,61 @@ export function createPanhandle(scene, ground) {
     const data = new Uint8Array(64 * 64 * 4);
     for (let i = 0; i < 64 * 64; i++) { const v = 200 + Math.floor(siteHash(i, 11) * 55) - (siteHash(i, 12) < 0.04 ? 60 : 0); data.set([v, v, v, 255], i * 4); }
     const noise = new T.DataTexture(data, 64, 64); noise.wrapS = noise.wrapT = T.RepeatWrapping; noise.magFilter = T.LinearFilter; noise.minFilter = T.LinearMipmapLinearFilter; noise.generateMipmaps = true; noise.needsUpdate = true; noise.colorSpace = T.SRGBColorSpace;
-    const pos = [], uv = [], col = [];
+    // park-polish (2026-11-30): the shared bike and walking path (OSM cycleway) is asphalt with a dashed
+    // yellow centre line and worn white edge lines, so it reads as the Panhandle's path from the street and
+    // the air; the footways stay pale. Each ribbon carries s (metres along) and t (metres across, centre 0).
+    const mk = () => ({ pos: [], uv: [], col: [], st: [] });
+    const foot = mk(), bike = mk();
     for (const p of pathRibbons(1.5)) {
-      const pts = p.points, half = p.width / 2;
+      const pts = p.points, half = p.width / 2, B = p.kind === 'cycleway' ? bike : foot, lift = B === bike ? 0.112 : 0.105;
+      let s0 = 0;
       for (let i = 1; i < pts.length; i++) {
         const [ax, az] = pts[i - 1], [bx, bz] = pts[i], l = Math.hypot(bx - ax, bz - az) || 1, nx = -(bz - az) / l, nz = (bx - ax) / l;
-        const quad = [[ax + nx * half, az + nz * half, 1], [ax - nx * half, az - nz * half, 1], [bx + nx * half, bz + nz * half, 1], [bx - nx * half, bz - nz * half, 1]];
-        const edge = (k) => (k % 2 ? 0.86 : 0.86);
-        const v = (k) => { const [x, z] = quad[k]; pos.push(x, ground(x, z) + 0.105, z); uv.push(x / 2.2, z / 2.2); const e = edge(k); col.push(e, e, e); };
+        const quad = [[ax + nx * half, az + nz * half, s0, half], [ax - nx * half, az - nz * half, s0, -half], [bx + nx * half, bz + nz * half, s0 + l, half], [bx - nx * half, bz - nz * half, s0 + l, -half]];
+        const v = (k) => { const [x, z, s, t] = quad[k]; B.pos.push(x, ground(x, z) + lift, z); B.uv.push(x / 2.2, z / 2.2); B.col.push(0.86, 0.86, 0.86); B.st.push(s, t, half); };
         [0, 2, 1, 2, 3, 1].forEach(v);
+        s0 += l;
       }
       // a round end so joins and ends do not show a cut
-      for (const [x, z] of [pts[0], pts.at(-1)]) for (let k = 0; k < 10; k++) {
+      for (const [[x, z], s] of [[pts[0], 0], [pts.at(-1), s0]]) for (let k = 0; k < 10; k++) {
         const a0 = (k / 10) * Math.PI * 2, a1 = ((k + 1) / 10) * Math.PI * 2;
-        for (const [px, pz] of [[x, z], [x + Math.cos(a1) * half, z + Math.sin(a1) * half], [x + Math.cos(a0) * half, z + Math.sin(a0) * half]]) { pos.push(px, ground(px, pz) + 0.104, pz); uv.push(px / 2.2, pz / 2.2); col.push(0.86, 0.86, 0.86); }
+        for (const [px, pz, t] of [[x, z, 0], [x + Math.cos(a1) * half, z + Math.sin(a1) * half, half * 0.98], [x + Math.cos(a0) * half, z + Math.sin(a0) * half, half * 0.98]]) {
+          B.pos.push(px, ground(px, pz) + lift - 0.001, pz); B.uv.push(px / 2.2, pz / 2.2); B.col.push(0.86, 0.86, 0.86); B.st.push(s, t, half);
+        }
       }
     }
-    const g = new T.BufferGeometry();
-    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
-    g.computeVertexNormals(); g.computeBoundingSphere();
-    const mesh = new T.Mesh(g, new T.MeshStandardMaterial({ color: 0x8a8782, map: noise, vertexColors: true, roughness: 0.94, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
-    mesh.name = 'Panhandle paths'; mesh.receiveShadow = true;
-    root.add(mesh);
+    const geo = (B) => {
+      const g = new T.BufferGeometry();
+      g.setAttribute('position', new T.Float32BufferAttribute(B.pos, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(B.uv, 2)); g.setAttribute('color', new T.Float32BufferAttribute(B.col, 3));
+      g.setAttribute('pathST', new T.Float32BufferAttribute(B.st, 3));
+      g.computeVertexNormals(); g.computeBoundingSphere();
+      return g;
+    };
+    const footMesh = new T.Mesh(geo(foot), new T.MeshStandardMaterial({ color: 0x8a8782, map: noise, vertexColors: true, roughness: 0.94, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+    footMesh.name = 'Panhandle paths'; footMesh.receiveShadow = true;
+    root.add(footMesh);
+    const asphalt = new T.MeshStandardMaterial({ color: 0x6d6a66, map: noise, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 });
+    asphalt.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 pathST; varying vec3 vST;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvST = pathST;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vST;').replace('#include <map_fragment>', `#include <map_fragment>
+        {
+          float s = vST.x, t = vST.y, hw = vST.z, aa = max(fwidth(t), 0.004);
+          // asphalt, darker in the wheel tracks, lighter and gritty toward the edges
+          diffuseColor.rgb *= 0.62 + 0.14 * smoothstep(hw - 0.5, hw - 0.05, abs(t));
+          diffuseColor.rgb *= 1.0 - 0.06 * (1.0 - smoothstep(0.25, 0.7, abs(abs(t) - hw * 0.5)));
+          // dashed yellow centre line: 3 m dashes, 3 m gaps, 10 cm wide, worn
+          float dash = step(fract(s / 6.0), 0.5);
+          float cl = (1.0 - smoothstep(0.05 - aa, 0.05 + aa, abs(t))) * dash;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.6, 0.14), cl * 0.85);
+          // white edge lines 25 cm in from each edge
+          float el = 1.0 - smoothstep(0.05 - aa, 0.05 + aa, abs(abs(t) - (hw - 0.3)));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.72, 0.72, 0.69), el * 0.7);
+        }`);
+    };
+    asphalt.customProgramCacheKey = () => 'panhandle-bike-path-v1';
+    const bikeMesh = new T.Mesh(geo(bike), asphalt);
+    bikeMesh.name = 'Panhandle bike path'; bikeMesh.receiveShadow = true;
+    root.add(bikeMesh);
   }
 
   // --- courts ----------------------------------------------------------------------------------
@@ -206,20 +268,27 @@ export function createPanhandle(scene, ground) {
     const levels = ['', '_lod1'];
     const model = async (name) => Promise.all(levels.map((l) => fetchTree(name + l)));
     const [cypress, pine, spread, round] = await Promise.all(['conifer-cypress', 'conifer-pine', 'broadleaf-spreading', 'broadleaf-round'].map(model));
-    const leafMat = (file, normal, tint) => new T.MeshStandardMaterial({ map: vegTex(file, true, false), normalMap: vegTex(normal, false, false), vertexColors: true, alphaTest: 0.42, side: T.DoubleSide, roughness: 0.92, color: tint });
+    // tree-leaves (2026-11-30): the shared leaf look (src/render/leaf-look.ts): light through the leaf, little sky
+    // sheen, alpha to coverage, crown-volume normals. A softer normal map: the crown normal carries the shading.
+    const leafMat = (file, normal, tint, look = {}) => { const m = leafLook(new T.MeshStandardMaterial({ map: vegTex(file, true, false), normalMap: vegTex(normal, false, false), normalScale: new T.Vector2(0.45, 0.45), vertexColors: true, alphaTest: 0.42, side: T.DoubleSide, roughness: 0.9, color: tint }), look); m.forceSinglePass = true; return m; };
     const barkMat = (file, normal) => new T.MeshStandardMaterial({ map: vegTex(file, true), normalMap: vegTex(normal, false), vertexColors: true, roughness: 0.95 });
     const fromGlb = (lods, leaf, bark) => lods.map((l) => ({ bark: l.bark, leaves: l.leaves, barkMat: bark ?? barkMat(l.images.bark.map, l.images.bark.normalMap), leafMat: leaf ?? leafMat(l.images.leaves.map, l.images.leaves.normalMap, 0xffffff) }));
     const geo = (o) => { const g = new T.BufferGeometry(); for (const k of ['position', 'normal', 'uv', 'color']) g.setAttribute(k, new T.BufferAttribute(o[k], k === 'uv' ? 2 : 3)); g.setIndex(new T.BufferAttribute(o.index, 1)); g.computeBoundingSphere(); g.computeBoundingBox(); return g; };
-    const eucBark = barkMat('bark-plane.webp', 'bark-plane-normal.webp'), eucLeaf = leafMat('leaf-atlas-broadleaf.webp', 'leaf-atlas-broadleaf-normal.webp', 0xdfe9e2);
-    const eucVariants = [0, 1, 2].map((v) => ['hero', 'near'].map((lv) => { const e = eucalyptus(v, lv, 36); return { bark: geo(e.bark), leaves: geo(e.leaves), barkMat: eucBark, leafMat: eucLeaf }; }));
-    const cyprLeaf = leafMat('leaf-atlas-conifer.webp', 'leaf-atlas-conifer-normal.webp', 0x9fb29a);
-    const pineLeaf = leafMat('leaf-atlas-conifer.webp', 'leaf-atlas-conifer-normal.webp', 0xc6d0b4);
+    // blue gum: grey-olive adult leaves, not grey-white; the clumps already carry outward normals
+    const eucBark = barkMat('bark-plane.webp', 'bark-plane-normal.webp'), eucLeaf = leafMat('leaf-atlas-broadleaf.webp', 'leaf-atlas-broadleaf-normal.webp', 0xc9d4b2);
+    const eucVariants = [0, 1, 2].map((v) => ['hero', 'near'].map((lv) => { const e = eucalyptus(v, lv, 36); return { bark: geo(e.bark), leaves: bendLeafNormals(geo(e.leaves), { amount: 0.45, occlusion: 0.3 }), barkMat: eucBark, leafMat: eucLeaf }; }));
+    // Monterey cypress is dark, but not black-green: lift it and let the sun through its outer sprays
+    const cyprLeaf = leafMat('leaf-atlas-conifer.webp', 'leaf-atlas-conifer-normal.webp', 0xb9c9a6, { through: 0.7 });
+    const pineLeaf = leafMat('leaf-atlas-conifer.webp', 'leaf-atlas-conifer-normal.webp', 0xd2dcbc, { through: 0.7 });
+    for (const lods of [cypress, pine, spread, round]) for (const l of lods) bendLeafNormals(l.leaves);
     const species = [eucVariants, [fromGlb(cypress, cyprLeaf)], [fromGlb(pine, pineLeaf)], [fromGlb(spread), fromGlb(round)]];
     // each variant's native height (from its hero level)
     const sets = species.map((variants) => variants.map((lods) => {
       const box = new T.Box3().copy(lods[0].bark.boundingBox).union(lods[0].leaves.boundingBox);
       return { lods, height: box.max.y - Math.max(0, box.min.y) };
     }));
+    const fills = new Map();
+    const fillMat = (m) => { if (!fills.has(m)) { const f = leafLook(new T.MeshStandardMaterial({ map: m.map, normalMap: m.normalMap, normalScale: m.normalScale, vertexColors: true, alphaTest: 0.42, side: T.DoubleSide, roughness: 0.95, color: m.color.clone().multiplyScalar(0.62) }), { through: 0.35, wrap: 0.3 }); f.forceSinglePass = true; fills.set(m, f); } return fills.get(m); };
     treeSet = { sets, meshes: [] };
     const cap = new Map();
     for (const t of trees) { const v = t[5] % sets[t[2]].length; const k = t[2] + ':' + v; cap.set(k, (cap.get(k) ?? 0) + 1); }
@@ -232,7 +301,7 @@ export function createPanhandle(scene, ground) {
         bark.castShadow = level === 0; leaves.castShadow = level === 0;
         // conifers and broadleaf trees: a second, turned copy of the foliage fills the crown
         let leaves2 = null;
-        if (s !== 0) { leaves2 = new T.InstancedMesh(variant.lods[Math.min(1, variant.lods.length - 1)].leaves, lod.leafMat, n); // the inner fill copy is the lighter level's foliage
+        if (s !== 0) { leaves2 = new T.InstancedMesh(variant.lods[Math.min(1, variant.lods.length - 1)].leaves, fillMat(lod.leafMat), n); // the inner fill copy is the lighter level's foliage, darker (it is inside the crown)
           leaves2.count = 0; leaves2.frustumCulled = false; leaves2.name = leaves.name + ' fill'; root.add(leaves2); cull(leaves2); }
         return { bark, leaves, leaves2 };
       });
@@ -269,6 +338,9 @@ export function createPanhandle(scene, ground) {
     });
   }
   const mtx = new T.Matrix4(), q = new T.Quaternion(), pos = new T.Vector3(), scl = new T.Vector3(), yAxis = new T.Vector3(0, 1, 0);
+  // a small tint change for each tree: a little warmer or cooler, a little lighter or darker
+  const tint = new T.Color();
+  const crownTint = (seed) => { const a = ((seed * 7919) % 1000) / 1000, b = ((seed * 104729) % 1000) / 1000, l = 0.9 + 0.18 * b; return tint.setRGB(l * (0.94 + 0.12 * a), l, l * (1.04 - 0.1 * a)); };
   function bucketTrees(eye) {
     if (!treeSet) return;
     for (const variants of treeSet.sets) for (const v of variants) if (v.mesh) for (const l of v.mesh) { l.bark.count = 0; l.leaves.count = 0; if (l.leaves2) l.leaves2.count = 0; }
@@ -286,14 +358,15 @@ export function createPanhandle(scene, ground) {
       mtx.compose(pos.set(x, y - 0.15, z), q, scl.set(w, k, w));
       const m = v.mesh[level];
       m.bark.setMatrixAt(m.bark.count, mtx); m.leaves.setMatrixAt(m.leaves.count, mtx);
+      m.leaves.setColorAt(m.leaves.count, crownTint(seed));
       m.bark.count++; m.leaves.count++; seen[level]++;
       if (m.leaves2 && d < FILL_M) {
         q.setFromAxisAngle(yAxis, (seed % 628) / 100 + 1.9);
         mtx.compose(pos.set(x, y - 0.15 - h * 0.05, z), q, scl.set(w * 0.84, k * 0.92, w * 0.84));
-        m.leaves2.setMatrixAt(m.leaves2.count++, mtx);
+        m.leaves2.setColorAt(m.leaves2.count, crownTint(seed)); m.leaves2.setMatrixAt(m.leaves2.count++, mtx);
       }
     }
-    for (const variants of treeSet.sets) for (const v of variants) if (v.mesh) for (const l of v.mesh) { for (const m of [l.bark, l.leaves, l.leaves2]) if (m) { m.instanceMatrix.needsUpdate = true; m.visible = m.count > 0; } }
+    for (const variants of treeSet.sets) for (const v of variants) if (v.mesh) for (const l of v.mesh) { for (const m of [l.bark, l.leaves, l.leaves2]) if (m) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; m.visible = m.count > 0; } }
     if (treeSet.far) { const { lobes, trunks } = treeSet.far; for (const m of [lobes, trunks]) { m.instanceMatrix.needsUpdate = true; m.visible = m.count > 0; } if (lobes.instanceColor) lobes.instanceColor.needsUpdate = true; }
     info.visibleTrees = seen;
   }
@@ -303,7 +376,14 @@ export function createPanhandle(scene, ground) {
     const loader = createGltfLoader();
     const load = (f) => loader.loadAsync(CITY_ASSET_ROOT + 'models/street/' + f + '.glb');
     const kinds = [['bench', 'bench-city'], ['bin', 'litter-bin'], ['lamp', 'lamp-marina-lantern']];
-    const sites = { bench: benches(), lamp: lampSites(trees) };
+    // a bench by the shared path in the postcard view (panhandle-fell), a share bike leaning on it
+    const sites = { bench: [...benches(), { ...POSTCARD_BENCH, heading: facePath(POSTCARD_BENCH.x, POSTCARD_BENCH.z) }], lamp: lampSites(trees) };
+    loader.loadAsync(CITY_ASSET_ROOT + 'models/bike-share/share-bike-lean.glb').then((gltf) => {
+      const b = sites.bench.at(-1), h = b.heading + Math.PI / 2, bx = b.x + Math.sin(b.heading + Math.PI) * 0.55 + Math.sin(h) * 1.6, bz = b.z - Math.cos(b.heading + Math.PI) * 0.55 - Math.cos(h) * 1.6;
+      const bike = gltf.scene; bike.position.set(bx, ground(bx, bz), bz); bike.rotation.y = -h; bike.name = 'Panhandle postcard bike';
+      bike.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      root.add(bike);
+    }).catch((e) => console.warn('[panhandle] bike', e));
     sites.bin = binSites(sites.bench);
     furniture = { kinds: {}, sites };
     for (const [kind, file] of kinds) {

@@ -14,6 +14,7 @@ import { toWorld, toConcourse, benchRows, concourseTrees, lamps as concourseLamp
 import { plantTrees as alamoTrees } from '../alamo-square/park.js';
 import { onFeature as alamoFeature, POSTCARD } from '../alamo-square/park-plan.mjs';
 import { parkRing as alamoRing } from '../alamo-square/site.mjs';
+import { QUEUE_AT, QUEUE_HEADING } from '../ice-cream-truck/site.mjs';
 
 export const VENUES = venues;
 const toLocal = (lat, lon) => [(lon + 122.3937) * 88075.7734, -(lat - 37.7955) * 110992.5853];
@@ -32,7 +33,9 @@ export const PLAN = [
   { venue: 'concourse', activity: 'juggler', at: toWorld(24, -27) },
   { venue: 'concourse', activity: 'bubbles', at: toWorld(58, -27), heading: AXIS_ROTATION * -1 },
   // the bandshell stage and the benches in front of it
-  { venue: 'stage', activity: 'keynote' },
+  { venue: 'stage', activity: 'band' },
+  // park-fun: a crowd stands in the centre aisle in front of the stage, facing the band
+  { venue: 'concourse', activity: 'stage-crowd', at: toWorld(-106, 0), backdrop: toWorld(-128, 0) },
   { venue: 'concourse', activity: 'bench-audience', benches: [[-114, 6.65], [-114, 9.4]] },
   { venue: 'concourse', activity: 'bench-audience', benches: [[-111.5, -7.1], [-111.5, -9.85]] },
   { venue: 'concourse', activity: 'bench-audience', benches: [[-104, 12.15], [-104, 14.9]] },
@@ -46,6 +49,12 @@ export const PLAN = [
   { venue: 'conservatory', activity: 'tourist-photo', at: [-5826, 2578], backdrop: [-5852, 2540] },
   { venue: 'conservatory', activity: 'tai-chi', at: [-5942, 2612], heading: 0.3 },
   { venue: 'conservatory', activity: 'dog-circles', at: [-5786, 2612] },
+  // park-fun: families and photographers in front of the Conservatory of Flowers, more picnics, a game of frisbee
+  { venue: 'conservatory', activity: 'family-photo', at: [-5866, 2584], backdrop: [-5852, 2540] },
+  { venue: 'conservatory', activity: 'picnic-family', at: [-5912, 2588] },
+  { venue: 'conservatory', activity: 'picnic', at: [-5800, 2586] },
+  { venue: 'conservatory', activity: 'frisbee', at: [-5870, 2632] },
+  { venue: 'conservatory', activity: 'picnic-family', at: [-5958, 2640] },
   // the meadows east of them: Peacock Meadow, Hippie Hill and Robin Williams Meadow
   { venue: 'peacock', activity: 'duck-pitch', at: [-5630, 2652] },
   { venue: 'peacock', activity: 'standup', at: [-5612, 2678] },
@@ -55,6 +64,8 @@ export const PLAN = [
   { venue: 'robin', activity: 'pyramid', at: [-5700, 2962] },
   { venue: 'robin', activity: 'kite', at: [-5622, 2985], heading: 0.6 },
   { venue: 'robin', activity: 'conga', at: [-5690, 2900] },
+  { venue: 'robin', activity: 'picnic-family', at: [-5600, 2950] },
+  { venue: 'hippie', activity: 'picnic', at: [-5680, 2820] },
   // the Panhandle
   { venue: 'panhandle', activity: 'basketball', court: true },
   { venue: 'panhandle', activity: 'picnic', at: panhandleAt(420, 52) },
@@ -64,6 +75,11 @@ export const PLAN = [
   { venue: 'panhandle', activity: 'bubbles', at: panhandleAt(700, 60) },
   { venue: 'panhandle', activity: 'hula-hoops', at: panhandleAt(1050, 50) },
   { venue: 'panhandle', activity: 'juggler', at: panhandleAt(140, 55) },
+  // the Panhandle postcard (panhandle-fell): a picnic on the lawn past the path and a walker on the path
+  { venue: 'panhandle', activity: 'picnic', at: [-4683, 2541] },
+  { venue: 'panhandle', activity: 'phone-pacer', at: [-4655, 2542] },
+  // park-fun: bikes on the Panhandle's shared path (the OSM cycleway west of Masonic Avenue)
+  { venue: 'panhandle', activity: 'bike-ride', path: 'panhandle-cycleway' },
   // Alamo Square, the east lawn above the Painted Ladies (37.7763, -122.4338)
   // the postcard lawn: the east slope above Postcard Row, seen from the hilltop (postcard-day view)
   // spread through the frame, 42 to 105 m from the hilltop camera, nearest first
@@ -75,12 +91,23 @@ export const PLAN = [
   { venue: 'alamo', activity: 'picnic', at: [-3481.3, 2163.9] },
   { venue: 'alamo', activity: 'lawn-sitters', at: [-3483.5, 2130.4], heading: Math.PI / 2 },
   { venue: 'alamo', activity: 'kite', at: [-3600, 2080], heading: -1.3 },
+  // park-fun: the west lawns of Alamo Square, away from the postcard slope
+  { venue: 'alamo', activity: 'picnic-family', at: [-3628, 2098] },
+  { venue: 'alamo', activity: 'picnic', at: [-3664, 2122] },
+  // park-polish: the queue at the ice cream truck on Hayes Street, on the park sidewalk (waterfront/ice-cream-truck/)
+  { venue: 'street', activity: 'icecream-queue', fixed: true, at: QUEUE_AT, heading: QUEUE_HEADING },
   // Marina Green, east of the lawn the Marina visitors already use
   { venue: 'marina', activity: 'standup', at: [-4100, -1215] },
   { venue: 'marina', activity: 'frisbee', at: [-4020, -1231] },
   { venue: 'marina', activity: 'tai-chi', at: [-3935, -1243], heading: 0.15 },
   { venue: 'marina', activity: 'pyramid', at: [-3860, -1252] },
   { venue: 'marina', activity: 'hula-hoops', at: [-4155, -1208] },
+  // park-fun: picnics, a family with bikes and dogs on the Marina Green lawn
+  { venue: 'marina', activity: 'picnic-family', at: [-4060, -1222] },
+  { venue: 'marina', activity: 'picnic', at: [-3980, -1240] },
+  { venue: 'marina', activity: 'dog-circles', at: [-3900, -1262] },
+  { venue: 'marina', activity: 'picnic', at: [-4200, -1215] },
+  { venue: 'marina', activity: 'family-photo', at: [-3810, -1258], backdrop: [-7380, -1698] }, // the family has its back to the Golden Gate Bridge
 ];
 
 export const CONCOURSE = toLocal(37.7706, -122.4676);
@@ -135,7 +162,7 @@ export function pickBenches(targets) {
 /** The bandshell stage (the Spreckels Temple of Music landmark): a first guess on the axis, refined by the renderer. */
 export const BANDSHELL = (() => { const lat = 37.76984662, lon = -122.468610611, heading = 48.16 * Math.PI / 180; const [x, z] = toLocal(lat, lon); return { x, z, heading }; })();
 /** Live group cap and skinned near bodies: halved in low quality mode (?quality=low). */
-export function liveCaps(low = false) { return low ? { groups: 8, near: 5 } : { groups: 16, near: 10 }; }
+export function liveCaps(low = false) { return low ? { groups: 10, near: 5 } : { groups: 20, near: 10 }; }
 /**
  * The stage of the bandshell model (public/models/spreckels-temple-of-music.glb, mesh temple_stage_boards: a quad
  * from x -7.4 to 7.4 and z -11.49 (front) to 3.14 in the model frame, 1.316 m over the model origin). The act stands
@@ -178,6 +205,18 @@ export function spotProblem(venue, x, z, r, spec = {}) {
   return '';
 }
 
+/** The park-side OSM cycleway west of Masonic. The two crossing ways belong to through traffic. */
+const CYCLEWAY_IDS = [133856324, 529793463];
+function namedPath(name) {
+  if (name !== 'panhandle-cycleway') throw new Error('unknown path ' + name);
+  const pts = [];
+  for (const id of CYCLEWAY_IDS) for (const q of PANHANDLE.paths.find((w) => w.id === id).points) if (!pts.length || Math.hypot(pts.at(-1)[0] - q[0], pts.at(-1)[1] - q[1]) > 0.05) pts.push(q);
+  // Riders reverse at each end. Allow the whole group to turn on the park side of the sidewalk.
+  const canTurn = ([x, z]) => inPanhandle(x, z, ACTIVITIES['bike-ride'].radius);
+  const first = pts.findIndex(canTurn), last = pts.findLastIndex(canTurn);
+  if (first < 0 || last <= first) throw new Error('Panhandle cycleway has no park-side turnaround');
+  return pts.slice(first, last + 1);
+}
 /** Resolve the plan into groups: { id, venue, activity, seed, x, z, heading, radius, path?, length? }. */
 export function placeGroups(plan = PLAN) {
   const groups = [];
@@ -202,9 +241,13 @@ export function placeGroups(plan = PLAN) {
       // model frame to world: x' = x cos h - z sin h, z' = x sin h + z cos h; the act at model (0, STAGE.act)
       const { x, z, heading } = BANDSHELL;
       g = { x: x - STAGE.act * Math.sin(heading), z: z + STAGE.act * Math.cos(heading), heading: heading + Math.PI, stage: true };
+    } else if (p.fixed) {
+      // placed exactly (the ice cream queue stands on a sidewalk, outside every lawn venue)
+      g = { x: p.at[0], z: p.at[1], heading: p.heading, fixed: true };
     } else if (p.court) {
       g = { x: COURT.x, z: COURT.z, heading: COURT.heading, length: COURT.length, width: COURT.width };
     } else if (p.path) {
+      if (typeof p.path === 'string') p = { ...p, path: namedPath(p.path) };
       const mx = p.path.reduce((s, q) => s + q[0], 0) / p.path.length, mz = p.path.reduce((s, q) => s + q[1], 0) / p.path.length;
       g = { x: mx, z: mz, heading: 0, path: p.path.map(([x, z]) => [x - mx, z - mz]) };
     } else {

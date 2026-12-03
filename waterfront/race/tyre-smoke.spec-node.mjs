@@ -32,9 +32,9 @@ test('two thin streams start just behind the rear tyres, and nothing starts ahea
     assert.ok(along < -WHEELS.rear + .1, 'behind the rear axle: ' + along.toFixed(2));
     assert.ok(Math.abs(Math.abs(side) - WHEELS.track) < .5, 'at a rear tyre: ' + side.toFixed(2));
     assert.equal(p.kind, 'smoke');
-    // (thin at birth: well under half a metre, and low on the road)
+    // (small at birth: under 0.85 m (smoke-2: 0.55 to 0.8, so the two rear streams join in about 0.3 s), and low on the road)
     const birth = look({ ...p, age: 0 });
-    assert.ok(birth.size < .5 && birth.mid < .25, 'size ' + birth.size.toFixed(2));
+    assert.ok(birth.size < .85 && birth.mid < .35, 'size ' + birth.size.toFixed(2));
   }
 });
 

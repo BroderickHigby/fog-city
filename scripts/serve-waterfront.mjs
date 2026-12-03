@@ -1,0 +1,63 @@
+#!/usr/bin/env node
+// Serve the built waterfront game (scripts/build-waterfront.mjs) as a web host does:
+//   node scripts/serve-waterfront.mjs [dir=dist-waterfront] [port=4173]    then open http://127.0.0.1:<port>/
+// A file with a .br or .gz beside it is sent compressed (Content-Encoding br or gzip) to a browser that
+// takes it;
+// other text files (html, js, css, json) are compressed on the fly. Loopback only.
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
+import { createServer } from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
+
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css', '.json': 'application/json', '.map': 'application/json', '.wasm': 'application/wasm', '.svg': 'image/svg+xml',
+  '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.ktx2': 'image/ktx2', '.glb': 'model/gltf-binary',
+  '.bin': 'application/octet-stream', '.hdr': 'application/octet-stream', '.ogg': 'audio/ogg', '.mp3': 'audio/mpeg', '.wav': 'audio/wav',
+  '.txt': 'text/plain; charset=utf-8', '.woff2': 'font/woff2', '.mp4': 'video/mp4' };
+const TEXT = /\.(html|js|mjs|css|json|map|svg|txt)$/;
+
+/** Start serving `dir` on 127.0.0.1:`port`; resolves to the http.Server. */
+export function serveDir(dir, port, { gzip = true } = {}) {
+  const root = path.resolve(dir);
+  const onFly = new Map();
+  const server = createServer((req, res) => {
+    let file = path.join(root, decodeURIComponent((req.url ?? '/').split('?')[0]));
+    if (file !== root && !file.startsWith(root + path.sep)) { res.writeHead(403); return res.end(); }
+    try { if (statSync(file).isDirectory()) file = path.join(file, 'index.html'); } catch { res.writeHead(404); return res.end(); }
+    if (!existsSync(file)) { res.writeHead(404); return res.end(); }
+    const ext = path.extname(file).toLowerCase();
+    // An ETag lets a no-cache file (city-assets, the page) be revalidated with a 304 instead of sent again
+    // (a texture several loaders ask for was downloaded once per loader).
+    const st = statSync(file), etag = `"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`;
+    const headers = { 'content-type': TYPES[ext] ?? 'application/octet-stream', 'cache-control': /\/assets\//.test(file) ? 'public, max-age=31536000, immutable' : 'no-cache', etag };
+    if (req.headers['if-none-match'] === etag) { res.writeHead(304, headers); return res.end(); }
+    const takesGzip = gzip && /\bgzip\b/.test(req.headers['accept-encoding'] ?? '');
+    const takesBr = gzip && /\bbr\b/.test(req.headers['accept-encoding'] ?? '');
+    if (takesBr && existsSync(file + '.br')) {
+      res.writeHead(200, { ...headers, 'content-encoding': 'br', 'content-length': statSync(file + '.br').size, vary: 'accept-encoding' });
+      return createReadStream(file + '.br').pipe(res);
+    }
+    if (takesGzip && existsSync(file + '.gz')) {
+      res.writeHead(200, { ...headers, 'content-encoding': 'gzip', 'content-length': statSync(file + '.gz').size, vary: 'accept-encoding' });
+      return createReadStream(file + '.gz').pipe(res);
+    }
+    if (takesGzip && TEXT.test(ext)) {
+      let z = onFly.get(file);
+      if (!z) { z = gzipSync(readFileSync(file), { level: 6 }); onFly.set(file, z); }
+      res.writeHead(200, { ...headers, 'content-encoding': 'gzip', 'content-length': z.byteLength, vary: 'accept-encoding' });
+      return res.end(z);
+    }
+    res.writeHead(200, { ...headers, 'content-length': statSync(file).size });
+    createReadStream(file).pipe(res);
+  });
+  return new Promise((done) => server.listen(port, '127.0.0.1', () => done(server)));
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const dir = path.resolve(process.argv[2] ?? 'dist-waterfront');
+  const port = Number(process.argv[3] ?? 4173);
+  if (!existsSync(path.join(dir, 'index.html'))) { console.error(`${dir}/index.html is missing: run node scripts/build-waterfront.mjs first`); process.exit(1); }
+  await serveDir(dir, port);
+  console.log(`Fog City waterfront: http://127.0.0.1:${port}/  (serving ${dir}; Ctrl-C stops)`);
+}

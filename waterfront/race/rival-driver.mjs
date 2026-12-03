@@ -25,9 +25,10 @@ import { carLimits, stepCarBody } from './car-step.mjs';
 import { DAX_BOOST } from './rival-rail.mjs';
 import { BOOST, gainBoost, pipsReady, firing } from './boost.mjs';
 import { createProgress, advanceProgress } from './course.mjs';
+import { stepMissedTurn, MISSED_TURN } from './missed-turn.mjs';
 import { CAR, makeCar, carCircles, bodyAfter, spinKick, RACE_CONTACT } from '../../src/sim/car.ts';
 import { circleBlocked } from '../../src/sim/world.ts';
-import { restingSuspension, wheelSupports } from '../suspension.mjs';
+import { restingSuspension, wheelSupports, hitTumble, startTumble } from '../suspension.mjs';
 
 export const DAX_DRIVE = Object.freeze({
   /** His car's race tune: the Riptide Spider (tune.mjs). In the player's taxi: the taxi's. */
@@ -607,6 +608,14 @@ export function daxDrive(d0, ctx) {
     // (a three-point turn: full lock toward the course)
     input = { throttle: .55, steer: clamp(off * 2, -1, 1), brake: 0, drift: false, boost: false, actions: 0 };
   }
+  // A missed turn (missed-turn.mjs): he reverses back to the corner instead of waiting for a reset.
+  if (!d.loose && !d.back && !caps.hold) {
+    const mt = stepMissedTurn(d.miss ?? null, { route, near, car: c, v, dt, halfRoad, clock: d.clock, againAt: d.missAgain ?? -Infinity, lane: d.lane });
+    if (mt.event === 'missed-turn') { d.missedTurns = (d.missedTurns ?? 0) + 1; events.push({ type: 'missed-turn', s: Math.round(mt.miss.s) }); }
+    if (mt.event === 'turned') { d.missAgain = d.clock + MISSED_TURN.again; d.rejoin = 0; events.push({ type: 'turned' }); }
+    d.miss = mt.miss;
+    if (mt.input) { input = mt.input; d.rejoin = null; d.reverse = 0; d.stuck = 0; d.watch = { best: d.progress?.best ?? near.s, t: d.clock }; }
+  }
   const trying = input.throttle > .3 && !caps.hold && caps.cap > 2 && !d.back;
   d.stuck = trying && v < DAX_DRIVE.stuck.speed ? d.stuck + dt : Math.max(0, d.stuck - dt * 2);
   if (d.stuck > DAX_DRIVE.stuck.seconds && d.reverse <= 0 && d.stuck < DAX_DRIVE.stuck.reset) { d.reverse = DAX_DRIVE.stuck.reverse; d.stuck = 0; d.stuckTimes = (d.stuckTimes ?? 0) + 1; events.push({ type: 'reverse' }); }
@@ -650,6 +659,8 @@ export function stepDax(d0, ctx) {
   const events = [...drive.events];
   let input = drive.input;
   const tune = drive.tune;
+  // A crash (suspension.mjs TUMBLE): on his side or roof and at rest 2 s, he is put back as the player is.
+  if (d0.susp?.tumble?.reset && !events.some((e) => e.type === 'reset')) events.push({ type: 'reset', why: 'flip' });
   if (events.some((e) => e.type === 'reset')) {
     // The last resort: back on the course 8 m behind his counted metre, in his lane, rolling.
     const s = Math.max(24, d.progress.best - 8), p = route.at(s, ctx.targetOffset(s));
@@ -726,6 +737,9 @@ export function receiveHit(d, k, { spin = true } = {}) {
     next = { ...next, loose: { t: 0, side, yaw, rise: S.rise, seconds: Math.min(S.most, S.seconds + S.perMps * k.speed) }, spins: d.spins + 1,
       rc: settleRaceCar(d.rc) };
   }
+  // A big hit flips him by the player's rule (car-step.mjs crashed): the push across and along his car.
+  const tumble = hitTumble(k.speed, (jx * fx + jz * fz) / body.mass, (jx * rx + jz * rz) / body.mass);
+  if (tumble && !next.susp?.tumble) next = { ...next, susp: startTumble(next.susp, { ...tumble, angle: tumble.axis === 'roll' ? next.susp.roll : next.susp.pitch }), loose: null, flips: (d.flips ?? 0) + 1 };
   return { dax: next, spun };
 }
 

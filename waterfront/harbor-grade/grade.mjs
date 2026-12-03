@@ -48,6 +48,10 @@ const CELL = 20;
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const cellKey = (x, z) => Math.floor(x / CELL) + ',' + Math.floor(z / CELL);
+// (air-perf 3: the wall index's cells by number, not by string: project() runs some 10^5 times while the
+// Marina harbor is planned, and the string key was most of its cost)
+const segKey = (cx, cz) => (cx + 32768) * 65536 + (cz + 32768);
+const NO_SEGS = [];
 
 /** Resample a polyline every `step` metres (keeps both ends). */
 export function resample(points, step) {
@@ -229,7 +233,7 @@ export function buildGradeModel({ roads, ground, sites = SITES, lots = LOTS }) {
       const a = st[i - 1], b = st[i], pad = Math.max(BANK_BAND, site.stations[i].width) + 2;
       for (let cx = Math.floor((Math.min(a.x, b.x) - pad) / CELL); cx <= Math.floor((Math.max(a.x, b.x) + pad) / CELL); cx++)
         for (let cz = Math.floor((Math.min(a.z, b.z) - pad) / CELL); cz <= Math.floor((Math.max(a.z, b.z) + pad) / CELL); cz++) {
-          const k = cx + ',' + cz;
+          const k = segKey(cx, cz);
           if (!segs.has(k)) segs.set(k, []);
           segs.get(k).push([si, i]);
         }
@@ -239,9 +243,17 @@ export function buildGradeModel({ roads, ground, sites = SITES, lots = LOTS }) {
    * Nearest wall position: {site, i (segment end index), f, t (metres along), d (inland +), level,
    * width, station}. Null when no wall is within the index padding.
    */
+  // (air-perf 2: the last answer is kept: drawnGround asks deckAt and then bankAt for the same point,
+  // both project it; the start calls it some million times)
+  let lastX = NaN, lastZ = NaN, lastP = null;
   function project(x, z) {
+    if (x === lastX && z === lastZ) return lastP;
+    lastP = projectOnce(x, z); lastX = x; lastZ = z;
+    return lastP;
+  }
+  function projectOnce(x, z) {
     let best = null, bd = Infinity;
-    for (const [si, i] of segs.get(cellKey(x, z)) ?? []) {
+    for (const [si, i] of segs.get(segKey(Math.floor(x / CELL), Math.floor(z / CELL))) ?? NO_SEGS) {
       const st = S[si].stations, a = st[i - 1], b = st[i];
       const ex = b.x - a.x, ez = b.z - a.z, l2 = ex * ex + ez * ez || 1;
       const f = clamp(((x - a.x) * ex + (z - a.z) * ez) / l2, 0, 1);

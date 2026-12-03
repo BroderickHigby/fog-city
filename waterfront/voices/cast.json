@@ -1,0 +1,49 @@
+{
+ "note": "The recorded voices of the game outside the Bay FM city guide (that one is waterfront/bay-fm/guide-lines.json). scripts/audio/generate-game-voices.mjs reads this file. Each voice: the ElevenLabs voice (voiceId, confirmed against the account by name before any line is sent; VOICE_<ID> in the environment overrides the id), its settings, and why it was picked.",
+ "modelId": "eleven_multilingual_v2",
+ "outputFormat": "mp3_44100_128",
+ "voices": {
+  "dax": {
+   "label": "Dax",
+   "voiceName": "Liam",
+   "voiceId": "TX3LPaxmHKxFdv7VOQHJ",
+   "settings": { "stability": 0.34, "similarityBoost": 0.78, "style": 0.55, "useSpeakerBoost": true },
+   "why": "A cocky young San Francisco street racer: Liam (young American man, energetic, social-media creator). Low stability and high style for a fast, smug delivery."
+  },
+  "bayfm-a": {
+   "label": "Bay FM host A (race traffic line)",
+   "voiceName": "Terri",
+   "voiceId": null,
+   "settings": { "stability": 0.5, "similarityBoost": 0.75, "style": 0.3, "useSpeakerBoost": true },
+   "why": "The same voice as Bay FM host A (guide-lines.json, found by name in the account), so the race's Bay FM traffic line sounds like the station."
+  },
+  "bayfm-b": {
+   "label": "Bay FM host B (race traffic line)",
+   "voiceName": "Chris",
+   "voiceId": "iP95p4xoKVk53GoZ742B",
+   "settings": { "stability": 0.5, "similarityBoost": 0.75, "style": 0.3, "useSpeakerBoost": true },
+   "why": "The voice the Bay FM host B recordings were made with (STATE 15:00: Chris - Charming, Down-to-Earth)."
+  },
+  "street-1": {
+   "label": "Walker (young woman)",
+   "voiceName": "Jessica",
+   "voiceId": "cgSgspJ2msm6clMCkdW9",
+   "settings": { "stability": 0.3, "similarityBoost": 0.75, "style": 0.6, "useSpeakerBoost": true },
+   "why": "A startled young woman on the crosswalk: Jessica (young American woman, bright)."
+  },
+  "street-2": {
+   "label": "Walker (older man)",
+   "voiceName": "Bill",
+   "voiceId": "pqHfZKP75CvOlQylNhV4",
+   "settings": { "stability": 0.3, "similarityBoost": 0.75, "style": 0.6, "useSpeakerBoost": true },
+   "why": "An annoyed older man: Bill (older American man)."
+  },
+  "street-3": {
+   "label": "Walker (young man)",
+   "voiceName": "Will",
+   "voiceId": "bIHbv24MWmeRgasZH58o",
+   "settings": { "stability": 0.3, "similarityBoost": 0.75, "style": 0.6, "useSpeakerBoost": true },
+   "why": "A young man who steps back: Will (young American man, relaxed)."
+  }
+ }
+}

@@ -537,6 +537,20 @@ export class FarLayer {
       budget ? retain ? budget.retainRadius : budget.radius : Infinity, budget?.maxCells);
   }
 
+  private readonly arrived: Array<() => void> = [];
+  private readonly buildArrived = (): void => {
+    // (air-perf 4) While the game waits for the city (the menu before the city is complete: the waterfront's
+    // air-perf/ready.js sets the flag), several cells are built in a frame, so the wait is short.
+    const airPhase = (globalThis as { __fcAirPhase?: { settling?: boolean; scale?: number } }).__fcAirPhase;
+    const settling = airPhase?.settling === true;
+    const t0 = performance.now();
+    do {
+      const next = this.arrived.shift();
+      if (next) next();
+    } while (settling && this.arrived.length > 0 && performance.now() - t0 < 30 * (airPhase?.scale ?? 1));
+    if (this.arrived.length) requestAnimationFrame(this.buildArrived);
+  };
+
   private pump(): void {
     if (!this.started || this.disposed) return;
     if (!this.opts.budget && this.loaded + this.failed >= this.cells.length) return;
@@ -546,9 +560,17 @@ export class FarLayer {
       this.loading.add(cell.id);
       this.opts.load(this.opts.base + cell.glb).then(
         (gltf) => {
-          this.loading.delete(cell.id);
-          this.add(cell, gltf);
-          this.pump();
+          // (air-perf 3) A cell's arrival is built one per animation frame: four cells arriving together
+          // were one frame of up to 0.5 s at CPU x3 in the first seconds of a drive. Where nothing
+          // schedules frames (node, tests), at once as before.
+          const build = (): void => {
+            this.loading.delete(cell.id);
+            this.add(cell, gltf);
+            this.pump();
+          };
+          if (typeof requestAnimationFrame !== "function") { build(); return; }
+          this.arrived.push(build);
+          if (this.arrived.length === 1) requestAnimationFrame(this.buildArrived);
         },
         (err: unknown) => {
           this.loading.delete(cell.id);

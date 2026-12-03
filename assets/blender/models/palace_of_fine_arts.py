@@ -27,13 +27,13 @@ import fc  # noqa: E402
 
 TAU = math.pi * 2
 APEX = 49.3776
-BUDGET = 40_000
+BUDGET = 95_000
 fc.reset()
-STONE = fc.material("palace_sandstone", "#c8ae88", .92)
-TRIM = fc.material("palace_limestone_trim", "#e0c9a5", .9)
-SHAFT = fc.material("palace_terracotta_columns", "#bc8e7d", .94)
-DOME = fc.material("palace_ivory_roof", "#e3ddd0", .87)
-RECESS = fc.material("palace_coffer_recess", "#887454", .96)
+STONE = fc.material("palace_sandstone", "#c09661", .92)
+TRIM = fc.material("palace_limestone_trim", "#cfae7e", .9)
+SHAFT = fc.material("palace_terracotta_columns", "#b98a66", .94)
+DOME = fc.material("palace_burnt_orange_roof", "#b77a52", .85)
+RECESS = fc.material("palace_coffer_recess", "#6c5638", .96)
 COLLIDERS = []
 
 
@@ -91,34 +91,69 @@ def column(mb, x, y, bottom, height, radius=.88, heading=0, shaft_material=SHAFT
         for i in range(flutes):
             j = (i + 1) % flutes
             mb.face([a[i], a[j], b[j], b[i]], shaft_material, True)
-    # Capital bell flares upwards; acanthus leaves are solid folded relief, not alpha cards.
+    # Corinthian capital: a concave bell, two rows of eight curled acanthus leaves with a raised
+    # midrib, corner volutes on stalks, and a concave-sided abacus with a fleuron on each face.
     z0 = height - cap
-    mb.lathe([(radius * .82, z0), (radius * .92, z0 + cap * .48), (radius * 1.23, height - cap * .15)], 16, TRIM)
+    abacus = cap * .16
+    zb = height - abacus
+    mb.lathe([(radius * .80, z0), (radius * .84, z0 + cap * .4), (radius * .98, zb - cap * .1), (radius * 1.08, zb)], 16, STONE)
+    mb.lathe([(radius * .86, z0 - cap * .04), (radius * .86, z0 + cap * .04)], 16, TRIM)   # astragal
+    def leaf(angle, low, tall, width, lean, mat):
+        mid = Vector((math.cos(angle), math.sin(angle), 0))
+        tangent = Vector((-math.sin(angle), math.cos(angle), 0))
+        rows = []
+        # Root hugs the bell; the leaf rises, swells outward and its tip curls out and down.
+        prof = [(0, .84, 1), (.38, .92, 1.08), (.72, 1.02 + lean * .5, .9), (.92, 1.12 + lean, .55), (.86, 1.22 + lean * 1.3, .12)]
+        for t, out, wid in prof:
+            z = z0 + low + tall * t
+            row = []
+            for k in (-1, 0, 1):
+                bump = .07 * (1 - abs(k)) - .04 * abs(k) * (1 - t)   # midrib proud, edges lobed back
+                c = mid * radius * (out + bump) + tangent * (k * width * wid) + Vector((0, 0, z - abs(k) * tall * .06))
+                row.append(mb.v(c))
+            rows.append(row)
+        for a, b in zip(rows, rows[1:]):
+            for k in range(2):
+                mb.face([a[k], a[k + 1], b[k + 1], b[k]], mat, True)
+        for k in range(2):   # the turned-over tip is seen from below: give it a back face
+            a, b = rows[-2], rows[-1]
+            mb.face([b[k], b[k + 1], a[k + 1], a[k]], mat, True)
     for i in range(8):
-        a = i * TAU / 8
-        mid = Vector((math.cos(a), math.sin(a), 0))
-        tangent = Vector((-math.sin(a), math.cos(a), 0))
-        root = mid * radius * .84 + Vector((0, 0, z0 + cap * .08))
-        tip = mid * radius * 1.3 + Vector((0, 0, z0 + cap * .78))
-        left = root + tangent * radius * .37
-        right = root - tangent * radius * .37
-        fold = mid * radius * 1.21 + Vector((0, 0, z0 + cap * .38))
-        mb.poly([left, right, fold], STONE)
-        mb.poly([left, fold, tip], TRIM)
-        mb.poly([fold, right, tip], TRIM)
+        leaf(math.pi / 8 + i * math.pi / 4, cap * .02, cap * .40, radius * .36, .05, TRIM)
+    for i in range(8):
+        leaf(i * math.pi / 4, cap * .22, cap * .48, radius * .33, .10, TRIM)
     for i in range(4):
         a = math.pi / 4 + i * math.pi / 2
-        mb.push(Matrix.Rotation(a, 4, "Z") @ translation(radius * 1.03, 0, height - cap * .26))
-        # Open spiral scroll in the vertical/tangent plane, three low-detail segments.
-        points = []
-        for j in range(4):
-            theta = -.5 * math.pi + j * TAU * .80 / 3
-            r = radius * (.31 - j * .05)
-            points.append((0, r * math.cos(theta), r * math.sin(theta)))
-        for p, q in zip(points, points[1:]):
-            mb.cyl_between(p, q, radius * .075, 3, TRIM, caps=False)
-        mb.pop()
-    mb.boxc(0, 0, height - cap * .06, radius * 2.75, radius * 2.75, cap * .16, TRIM)
+        d = Vector((math.cos(a), math.sin(a), 0))
+        # Stalk (caulicolus) from between the upper leaves to the volute under the abacus corner.
+        root = d * radius * .96 + Vector((0, 0, z0 + cap * .55))
+        eye = d * radius * 1.36 + Vector((0, 0, zb - cap * .13))
+        mb.cyl_between(root, eye, radius * .07, 5, TRIM, caps=False, r1=radius * .05)
+        mb.cyl_between(eye - d * radius * .09, eye + d * radius * .09, radius * .15, 10, TRIM, caps=True)
+        mb.cyl_between(eye - d * radius * .1, eye + d * radius * .1, radius * .07, 8, RECESS, caps=True)
+    # Concave-sided abacus: chamfered corners over the volutes, the faces curve inward.
+    pts = []
+    for i in range(4):
+        a = math.pi / 4 + i * math.pi / 2
+        for t in (-.16, 0, .16):
+            b = a + t
+            r = radius * 1.52 * (1 if t else .985) if t == 0 else radius * 1.42
+            pts.append((r * math.cos(b), r * math.sin(b)))
+        mid = a + math.pi / 4
+        pts.append((radius * 1.14 * math.cos(mid), radius * 1.14 * math.sin(mid)))
+    upper = [(x * 1.03, y * 1.03) for x, y in pts]
+    mb.prism(pts, zb, zb + abacus * .55, TRIM, top=False)
+    mb.prism(upper, zb + abacus * .55, height, STONE, top=False)
+    centre_top, centre_low = mb.v((0, 0, height)), mb.v((0, 0, zb))
+    for i in range(len(pts)):   # the concave outline is fanned from its centre
+        j = (i + 1) % len(pts)
+        mb.face([centre_top, mb.v((*upper[i], height)), mb.v((*upper[j], height))], STONE)
+        mb.face([centre_low, mb.v((*pts[j], zb)), mb.v((*pts[i], zb))], TRIM)
+    for i in range(4):
+        a = i * math.pi / 2
+        d = Vector((math.cos(a), math.sin(a), 0))
+        c = d * radius * 1.16 + Vector((0, 0, zb + abacus * .45))
+        mb.sphere(tuple(c), radius * .11, 6, 3, TRIM)
     mb.pop()
 
 
@@ -297,15 +332,22 @@ def colonnade(mb, points):
             angle = math.atan2(q[1] - p[1], q[0] - p[0])
             mb.push(translation((p[0] + q[0]) / 2, (p[1] + q[1]) / 2) @ Matrix.Rotation(angle, 4, "Z"))
             for offset in [-1.65, 1.65]:
-                mb.boxc(0, offset, 19.4, length, 1.55, 1.6, STONE)
-                mb.boxc(0, offset, 20.3, length + .25, 1.9, .3, TRIM)
+                # The entablature is deep (about 3 m over 18.6 m columns, as photographed): a
+                # three-fascia architrave, a tall frieze and a projecting corona with its drip.
+                mb.boxc(0, offset, 19.9, length, 1.55, 2.6, STONE)
+                mb.boxc(0, offset, 21.05, length + .25, 1.9, .3, TRIM)
                 mb.boxc(0, offset, 18.6, length, 1.75, .22, TRIM)
+                mb.boxc(0, offset, 18.98, length, 1.66, .12, TRIM)
+                mb.boxc(0, offset, 19.34, length, 1.69, .12, TRIM)
+                mb.boxc(0, offset, 19.72, length, 1.72, .14, TRIM)
+                mb.boxc(0, offset, 21.37, length + .35, 2.25, .34, STONE)
+                mb.boxc(0, offset, 21.58, length + .35, 2.1, .1, TRIM)
                 collider_box(mb, "colonnade-beam", -length / 2 - .125, offset - .95, 18.49,
-                             length / 2 + .125, offset + .95, 20.45, True)
+                             length / 2 + .125, offset + .95, 21.63, True)
                 # Greek fret on the frieze, cut as shallow relief and batched with the beam.
                 for k in range(max(1, int(length / 2))):
                     x = -length / 2 + (k + .5) * length / max(1, int(length / 2))
-                    mb.boxc(x, offset + math.copysign(.80, offset), 19.45, .85, .08, .14, TRIM)
+                    mb.boxc(x, offset + math.copysign(.80, offset), 20.4, .85, .08, .14, TRIM)
             mb.pop()
     # Tall planting boxes at the principal grouped-column pylons.
     for p in [points[0], points[2], points[4], points[-1]]:

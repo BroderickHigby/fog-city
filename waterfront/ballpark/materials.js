@@ -76,6 +76,8 @@ export function createMaterials({ fieldTexture = null, signTexture = null, graph
   const glass = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.26, metalness: 0.23, name: 'ballpark-glass', envMapIntensity: 0.9 });
   const lamp = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0, name: 'ballpark-lamp', emissive: 0xfff4dc, emissiveIntensity: 0 });
   const field = new T.MeshStandardMaterial({ map: fieldTexture, emissiveMap: fieldTexture, emissive: 0x000000, roughness: 0.92, metalness: 0, name: 'ballpark-field', color: fieldTexture ? 0xffffff : 0x4d7a3a });
+  // The paving floor and the terrain lie 5 to 6 cm under the field: from the air the depth buffer cannot tell them apart.
+  field.polygonOffset = true; field.polygonOffsetFactor = -4; field.polygonOffsetUnits = -8;
   const sign = new T.MeshStandardMaterial({ map: signTexture, roughness: 0.5, metalness: 0.1, name: 'ballpark-sign', emissive: 0xffffff, emissiveMap: signTexture, emissiveIntensity: 0, alphaTest: 0.45 });
   const rock = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0, name: 'ballpark-rock' });
   const screen = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0, name: 'ballpark-screen', emissive: 0xffffff, emissiveIntensity: 0.25 });
@@ -94,11 +96,17 @@ export function createMaterials({ fieldTexture = null, signTexture = null, graph
 export function applyNight(materials, night) {
   const on = Math.min(1, Math.max(0, (night - 0.3) / 0.45));
   materials.graphics.emissiveIntensity = .08 + .43 * on;
-  materials.lamp.emissiveIntensity = 4.5 * on;
+  materials.lamp.emissiveIntensity = 6.5 * on;
   materials.sign.emissiveIntensity = 0.15 + 0.85 * on;
   materials.screen.emissiveIntensity = 0.25 + 0.75 * on;
   // Floodlit field and seats: a lift of the base colour, not a light (no shader or shadow cost).
-  materials.field.emissive.setRGB(0.16 * on, 0.18 * on, 0.15 * on);
-  materials.seats.emissive.setRGB(0.03 * on, 0.035 * on, 0.03 * on);
+  // Game-night levels (2026-11-30, to the night photographs): the field is the brightest thing on the
+  // waterfront, the concourse windows are lit and the brick stands in the wash of the street lamps.
+  materials.field.emissive.setRGB(0.36 * on, 0.40 * on, 0.34 * on);
+  materials.seats.emissive.setRGB(0.07 * on, 0.085 * on, 0.07 * on);
+  materials.glass.emissive.setRGB(0.42 * on, 0.31 * on, 0.15 * on);
+  if (materials.brick.emissiveMap !== materials.brick.map) { materials.brick.emissiveMap = materials.brick.map; materials.brick.needsUpdate = true; }
+  materials.brick.emissive.setRGB(0.20 * on, 0.15 * on, 0.11 * on);
+  materials.solid.emissive.setRGB(0.035 * on, 0.03 * on, 0.025 * on);
   return on;
 }

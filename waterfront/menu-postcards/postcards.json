@@ -1,0 +1,697 @@
+{
+ "made": "scripts/qa/waterfront/menu-stills.mjs",
+ "views": [
+  {
+   "id": "ferry-front",
+   "name": "Ferry Building",
+   "place": "The Embarcadero",
+   "weather": "clear",
+   "eye": [
+    -125,
+    6,
+    17
+   ],
+   "target": [
+    1,
+    27,
+    0
+   ],
+   "fov": 46,
+   "pan": true,
+   "still": "ferry-front.webp"
+  },
+  {
+   "id": "golden-gate-fort-point-dusk",
+   "name": "Golden Gate Bridge at dusk",
+   "place": "Fort Point",
+   "weather": "dusk",
+   "eye": [
+    -7200,
+    7.6,
+    -1520
+   ],
+   "target": [
+    -7360,
+    50,
+    -1700
+   ],
+   "fov": 47,
+   "still": "golden-gate-fort-point-dusk.webp"
+  },
+  {
+   "id": "palace-fine-arts",
+   "name": "Palace of Fine Arts",
+   "place": "The Marina",
+   "weather": "clear",
+   "eye": [
+    -4707,
+    4.5,
+    -847
+   ],
+   "target": [
+    -4817.5,
+    18,
+    -824
+   ],
+   "fov": 45,
+   "pan": true,
+   "still": "palace-fine-arts.webp"
+  },
+  {
+   "id": "alamo-postcard",
+   "name": "The Painted Ladies",
+   "place": "Alamo Square",
+   "weather": "clear",
+   "eye": [
+    -3575,
+    81.5,
+    2185
+   ],
+   "target": [
+    -3448,
+    76.5,
+    2136
+   ],
+   "fov": 31,
+   "pan": true,
+   "still": "alamo-postcard.webp"
+  },
+  {
+   "id": "ggp-conservatory",
+   "name": "Conservatory of Flowers",
+   "place": "Golden Gate Park",
+   "weather": "clear",
+   "eye": [
+    -5857,
+    73.9,
+    2612
+   ],
+   "target": [
+    -5861,
+    82,
+    2545
+   ],
+   "fov": 60,
+   "pan": true,
+   "still": "ggp-conservatory.webp"
+  },
+  {
+   "id": "alcatraz-headlands",
+   "name": "Alcatraz Island",
+   "place": "San Francisco Bay",
+   "weather": "clear",
+   "eye": [
+    -2420,
+    110,
+    -2850
+   ],
+   "target": [
+    -2581,
+    12,
+    -3463
+   ],
+   "fov": 50,
+   "pan": true,
+   "still": "alcatraz-headlands.webp"
+  },
+  {
+   "id": "crissy-to-bridge",
+   "name": "Crissy Field",
+   "place": "The Presidio",
+   "weather": "clear",
+   "eye": [
+    -6192,
+    6.2,
+    -943
+   ],
+   "target": [
+    -7390,
+    70,
+    -1687
+   ],
+   "fov": 30,
+   "pan": true,
+   "still": "crissy-to-bridge.webp"
+  },
+  {
+   "id": "hyde-turnaround",
+   "name": "Hyde Street cable car turnaround",
+   "place": "Russian Hill",
+   "weather": "clear",
+   "eye": [
+    -2389.972,
+    11.79,
+    -1254.485
+   ],
+   "target": [
+    -2397.852,
+    12.976,
+    -1274.991
+   ],
+   "fov": 52.757,
+   "pan": true,
+   "still": "hyde-turnaround.webp"
+  },
+  {
+   "id": "golden-gate-air-800",
+   "name": "The Golden Gate from the air",
+   "place": "Golden Gate Bridge",
+   "weather": "clear",
+   "eye": [
+    -6450,
+    800,
+    -1050
+   ],
+   "target": [
+    -7450,
+    60,
+    -2450
+   ],
+   "fov": 45,
+   "pan": true,
+   "still": "golden-gate-air-800.webp"
+  },
+  {
+   "id": "marina-blvd-west-dusk",
+   "name": "Marina Boulevard at dusk",
+   "place": "The Marina",
+   "weather": "dusk",
+   "eye": [
+    -3952,
+    13,
+    -1211
+   ],
+   "target": [
+    -7445,
+    -57,
+    -1029
+   ],
+   "fov": 40,
+   "still": "marina-blvd-west-dusk.webp"
+  },
+  {
+   "id": "bay-bridge-under",
+   "name": "Under the Bay Bridge",
+   "place": "Rincon Point",
+   "weather": "clear",
+   "eye": [
+    330,
+    5.6,
+    470
+   ],
+   "target": [
+    1300,
+    146,
+    228
+   ],
+   "fov": 50,
+   "pan": true,
+   "still": "bay-bridge-under.webp"
+  },
+  {
+   "id": "ggp-bandshell",
+   "name": "Spreckels Temple of Music",
+   "place": "Golden Gate Park",
+   "weather": "clear",
+   "eye": [
+    -6576,
+    74.2,
+    2827
+   ],
+   "target": [
+    -6598,
+    83,
+    2847
+   ],
+   "fov": 62,
+   "pan": true,
+   "still": "ggp-bandshell.webp"
+  },
+  {
+   "id": "coit-north-beach",
+   "name": "Coit Tower and the bay",
+   "place": "Telegraph Hill",
+   "weather": "clear",
+   "eye": [
+    -1450,
+    125,
+    -480
+   ],
+   "target": [
+    -1070,
+    95,
+    -769
+   ],
+   "fov": 50,
+   "pan": true,
+   "still": "coit-north-beach.webp"
+  },
+  {
+   "id": "ferry-front-night",
+   "name": "Ferry Building at night",
+   "place": "The Embarcadero",
+   "weather": "night",
+   "eye": [
+    -125,
+    6,
+    17
+   ],
+   "target": [
+    1,
+    27,
+    0
+   ],
+   "fov": 46,
+   "still": "ferry-front-night.webp"
+  },
+  {
+   "id": "ferry-arcade-north",
+   "name": "Ferry Building arcade",
+   "place": "The Embarcadero",
+   "weather": "clear",
+   "eye": [
+    -38.4,
+    5,
+    -33.7
+   ],
+   "target": [
+    -1.05,
+    22,
+    7.2
+   ],
+   "fov": 62
+  },
+  {
+   "id": "ferry-arcade-south",
+   "name": "Ferry Building arcade, south end",
+   "place": "The Embarcadero",
+   "weather": "clear",
+   "eye": [
+    15.8,
+    5,
+    50.6
+   ],
+   "target": [
+    28.7,
+    5.5,
+    41.1
+   ],
+   "fov": 55
+  },
+  {
+   "id": "embarcadero-north-fog",
+   "name": "The Embarcadero",
+   "place": "Pier 1",
+   "weather": "fog",
+   "eye": [
+    -112.5,
+    6,
+    -104.1
+   ],
+   "target": [
+    -128.3,
+    4.5,
+    -126
+   ],
+   "fov": 56,
+   "pan": true
+  },
+  {
+   "id": "pier39-garage",
+   "name": "Pier 39",
+   "place": "Fisherman’s Wharf",
+   "weather": "clear",
+   "eye": [
+    -1462,
+    5.7,
+    -1425
+   ],
+   "target": [
+    -1452,
+    9,
+    -1470
+   ],
+   "fov": 60,
+   "pan": true
+  },
+  {
+   "id": "jefferson-street",
+   "name": "Jefferson Street",
+   "place": "Fisherman’s Wharf",
+   "weather": "clear",
+   "eye": [
+    -1997.9,
+    6,
+    -1403.2
+   ],
+   "target": [
+    -1922,
+    9.5,
+    -1428.6
+   ],
+   "fov": 48,
+   "pan": true
+  },
+  {
+   "id": "aquatic-park-fog",
+   "name": "Aquatic Park",
+   "place": "Maritime Museum",
+   "weather": "fog",
+   "eye": [
+    -2590,
+    7.5,
+    -1276
+   ],
+   "target": [
+    -2685,
+    8,
+    -1236
+   ],
+   "fov": 60,
+   "pan": true
+  },
+  {
+   "id": "cable-car-hill",
+   "name": "Cable car hill",
+   "place": "Russian Hill",
+   "weather": "clear",
+   "eye": [
+    -2281,
+    88.2,
+    -714
+   ],
+   "target": [
+    -2340,
+    3,
+    -1100
+   ],
+   "fov": 50,
+   "pan": true
+  },
+  {
+   "id": "yacht-harbor-air",
+   "name": "The yacht harbor from the air",
+   "place": "The Marina",
+   "weather": "clear",
+   "eye": [
+    -4900,
+    450,
+    -1800
+   ],
+   "target": [
+    -4300,
+    0,
+    -800
+   ],
+   "fov": 45,
+   "pan": true
+  },
+  {
+   "id": "coit-night",
+   "name": "Coit Tower at night",
+   "place": "Telegraph Hill",
+   "weather": "night",
+   "eye": [
+    -1470,
+    25.8,
+    -610
+   ],
+   "target": [
+    -1070,
+    108,
+    -769
+   ],
+   "fov": 30,
+   "pan": true
+  },
+  {
+   "id": "downtown-air-800",
+   "name": "Downtown from the air",
+   "place": "Financial District",
+   "weather": "clear",
+   "eye": [
+    -1900,
+    800,
+    1900
+   ],
+   "target": [
+    -450,
+    60,
+    350
+   ],
+   "fov": 45,
+   "pan": true
+  },
+  {
+   "id": "city-hall",
+   "name": "City Hall",
+   "place": "Civic Center",
+   "weather": "clear",
+   "eye": [
+    -2105,
+    21.5,
+    1795
+   ],
+   "target": [
+    -2248,
+    40,
+    1801
+   ],
+   "fov": 55,
+   "pan": true
+  },
+  {
+   "id": "sutro-hill",
+   "name": "Sutro Tower",
+   "place": "Twin Peaks",
+   "weather": "clear",
+   "eye": [
+    -4738,
+    276,
+    4506
+   ],
+   "target": [
+    -5218,
+    331,
+    4646
+   ],
+   "fov": 56,
+   "pan": true
+  },
+  {
+   "id": "residential-dusk",
+   "name": "A Victorian street at dusk",
+   "place": "Western Addition",
+   "weather": "dusk",
+   "eye": [
+    -2631.07,
+    24,
+    2074.3
+   ],
+   "target": [
+    -2653.99,
+    25.87,
+    2077.96
+   ],
+   "fov": 62,
+   "pan": true
+  },
+  {
+   "id": "ggp-de-young",
+   "name": "de Young Museum",
+   "place": "Golden Gate Park",
+   "weather": "clear",
+   "eye": [
+    -6503.7,
+    76.8,
+    2660.3
+   ],
+   "target": [
+    -6576.1,
+    92,
+    2639
+   ],
+   "fov": 55,
+   "pan": true
+  },
+  {
+   "id": "ggp-academy-100",
+   "name": "The Music Concourse from above",
+   "place": "Golden Gate Park",
+   "weather": "clear",
+   "eye": [
+    -6500,
+    110,
+    2700
+   ],
+   "target": [
+    -6380,
+    80,
+    2850
+   ],
+   "fov": 55,
+   "pan": true
+  },
+  {
+   "id": "ggp-concourse-air",
+   "name": "Golden Gate Park from the air",
+   "place": "Golden Gate Park",
+   "weather": "clear",
+   "eye": [
+    -6575,
+    118,
+    2610
+   ],
+   "target": [
+    -6420,
+    72,
+    2800
+   ],
+   "fov": 55,
+   "pan": true
+  },
+  {
+   "id": "alamo-postcard-night",
+   "name": "The Painted Ladies at night",
+   "place": "Alamo Square",
+   "weather": "night",
+   "eye": [
+    -3575,
+    81.5,
+    2185
+   ],
+   "target": [
+    -3448,
+    76.5,
+    2136
+   ],
+   "fov": 31
+  },
+  {
+   "id": "alamo-air-300",
+   "name": "Alamo Square from the air",
+   "place": "Alamo Square",
+   "weather": "clear",
+   "eye": [
+    -3610,
+    330,
+    2470
+   ],
+   "target": [
+    -3600,
+    70,
+    2110
+   ],
+   "fov": 50,
+   "pan": true
+  },
+  {
+   "id": "panhandle-fell",
+   "name": "The Panhandle",
+   "place": "Fell Street",
+   "weather": "clear",
+   "eye": [
+    -4649.8,
+    73.08,
+    2517.2
+   ],
+   "target": [
+    -4690.8,
+    76.2,
+    2569.7
+   ],
+   "fov": 62,
+   "pan": true
+  },
+  {
+   "id": "golden-gate-fort-point",
+   "name": "Golden Gate Bridge",
+   "place": "Fort Point",
+   "weather": "clear",
+   "eye": [
+    -7200,
+    7.6,
+    -1520
+   ],
+   "target": [
+    -7360,
+    50,
+    -1700
+   ],
+   "fov": 47,
+   "pan": true
+  },
+  {
+   "id": "marina-blvd-day",
+   "name": "Marina Boulevard",
+   "place": "The Marina",
+   "weather": "clear",
+   "eye": [
+    -3952,
+    13,
+    -1211
+   ],
+   "target": [
+    -7445,
+    -57,
+    -1029
+   ],
+   "fov": 40,
+   "pan": true
+  },
+  {
+   "id": "marina-blvd-houses",
+   "name": "Marina Green",
+   "place": "The Marina",
+   "weather": "clear",
+   "eye": [
+    -3950,
+    6,
+    -1206.4
+   ],
+   "target": [
+    -3984.5,
+    8.2,
+    -1172
+   ],
+   "fov": 38,
+   "pan": true
+  },
+  {
+   "id": "oracle-park",
+   "name": "Oracle Park",
+   "place": "Willie Mays Plaza",
+   "weather": "clear",
+   "eye": [
+    195.4,
+    6.6,
+    1942.2
+   ],
+   "target": [
+    228,
+    11,
+    1918
+   ],
+   "fov": 58,
+   "pan": true
+  },
+  {
+   "id": "oracle-park-air",
+   "name": "Oracle Park from the air",
+   "place": "McCovey Cove",
+   "weather": "clear",
+   "eye": [
+    640,
+    340,
+    2520
+   ],
+   "target": [
+    325,
+    40,
+    1880
+   ],
+   "fov": 28,
+   "pan": true
+  }
+ ]
+}

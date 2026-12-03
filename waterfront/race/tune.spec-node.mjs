@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RACE_TUNES, HOT_TUNE, RACE_KEYS, activeTune, carClass, tuneParam, TUNE_START_METRE } from './tune.mjs';
+import { RACE_TUNES, HOT_TUNE, CURRENT_TUNES, RACE_KEYS, activeTune, carClass, tuneParam, TUNE_START_METRE } from './tune.mjs';
 import { raceKeys, createRaceKeysState, raceStick } from './input.mjs';
 import { carLimits } from './car-step.mjs';
 import { keyboardSteering } from '../keyboard-steering.mjs';
 import { tireContactLimits } from '../landscape/driving-surface.mjs';
 import { restingSuspension } from '../suspension.mjs';
 import { makeCar } from '../../src/sim/car.ts';
-import { RACE_TURN_CAP, RACE_LATERAL_MARGIN } from '../../src/sim/race-driving.ts';
+import { RACE_TURN_CAP, RACE_LATERAL_MARGIN, raceLateral, AERO_FROM } from '../../src/sim/race-driving.ts';
 
 const dt = 1 / 60;
 
@@ -26,11 +26,34 @@ test('the race tunes: per-car order, inside the people-safety caps, no car over 
   assert.ok(HOT_TUNE.lateral > taxi.lateral && HOT_TUNE.steer > taxi.steer && HOT_TUNE.brake > taxi.brake);
 });
 
+test('the physics pass: brakes 16 to 17 m/s^2 (hot 19 to 20) on the old drive limit, a side grip rising over 25 m/s inside the cap, the push', () => {
+  for (const [key, t] of Object.entries(RACE_TUNES)) {
+    assert.ok(t.brake >= 16 && t.brake <= 17, key + ' brake ' + t.brake);
+    assert.equal(t.drive, CURRENT_TUNES[key].brake, 'drive and boost stay as they were');
+    assert.equal(t.driftReward, 'push');
+    // everything else is the tune as it was
+    const { brake, drive, aero, driftReward, ...rest } = t, { brake: b0, ...was } = CURRENT_TUNES[key];
+    assert.deepEqual(rest, was);
+  }
+  assert.ok(HOT_TUNE.brake >= 19 && HOT_TUNE.brake <= 20);
+  for (const t of [...Object.values(RACE_TUNES), HOT_TUNE]) {
+    assert.equal(raceLateral(t, AERO_FROM), raceLateral({ ...t, aero: 0 }, AERO_FROM), 'no rise up to 25 m/s');
+    for (const v of [30, 40, 54]) {
+      assert.ok(raceLateral(t, v) >= raceLateral({ ...t, aero: 0 }, v), 'never less grip');
+      assert.ok(raceLateral(t, v) * RACE_LATERAL_MARGIN <= RACE_TURN_CAP + 1e-9, 'inside the people-safety cap at ' + v);
+    }
+  }
+  const taxi = RACE_TUNES.taxi, flat = { ...taxi, aero: 0 };
+  assert.ok(Math.abs(raceLateral(taxi, 35) / raceLateral(flat, 35) - 1.06) < 1e-9 && Math.abs(raceLateral(taxi, 45) / raceLateral(flat, 45) - 1.12) < 1e-9);
+  for (const t of Object.values(CURRENT_TUNES)) assert.ok(t.aero === undefined && t.drive === undefined && t.driftReward === undefined, 'current: as before');
+});
+
 test('the owner\'s switch: ?tune=today|race|hot, and the race tune in race states only by default', () => {
   const p = (q) => new URLSearchParams(q);
   assert.equal(tuneParam(p('tune=race')), 'race');
   assert.equal(tuneParam(p('tune=hot')), 'hot');
   assert.equal(tuneParam(p('tune=today')), 'today');
+  assert.equal(tuneParam(p('tune=current')), 'current');
   assert.equal(tuneParam(p('tune=fast')), null);
   assert.equal(tuneParam(p('')), null);
   assert.equal(activeTune(null, false, 'taxi'), null, 'outside a race the taxi drives as today');
@@ -40,6 +63,8 @@ test('the owner\'s switch: ?tune=today|race|hot, and the race tune in race state
   assert.equal(activeTune('today', true, 'taxi'), null, '?tune=today drives today\'s handling also in a race');
   assert.equal(activeTune('race', false, 'taxi'), RACE_TUNES.taxi);
   assert.equal(activeTune('hot', false, 'riptide-spider'), HOT_TUNE);
+  assert.equal(activeTune('current', false, 'taxi'), CURRENT_TUNES.taxi, '?tune=current: the race tune before the physics pass');
+  assert.equal(activeTune('current', true, 'riptide-spider'), CURRENT_TUNES.riptide);
   assert.equal(carClass('sedan'), 'taxi');
   assert.ok(TUNE_START_METRE > 2200 && TUNE_START_METRE < 2577, 'on Beach St before the corner pair at 2,637 and 2,847');
 });

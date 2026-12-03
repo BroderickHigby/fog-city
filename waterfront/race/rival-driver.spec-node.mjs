@@ -264,3 +264,30 @@ test('the spin tune lets the tyres go and leaves the yaw to the driver model; no
   assert.ok(SPIN_TUNE.lateral < RACE_TUNES.riptide.lateral);
   assert.equal(RACE_TUNES.riptide.lateral, 19);
 });
+
+test('a big T-bone flips him by the player\'s rule, and after 2 s at rest on his side or roof he is put back on the course (physics pass)', () => {
+  let d = rolling(900, 8);
+  const fx = Math.sin(d.car.heading), fz = -Math.cos(d.car.heading), rx = -fz, rz = fx;
+  // the player's car 9 m to his right, nose at his door, 26 m/s
+  let car = { ...makeCar(d.car.x + rx * 9 + fx * 1, d.car.z + rz * 9 + fz * 1, Math.atan2(-rx, rz), ground(d.car.x, d.car.z)), speed: 26 };
+  let susp = restingSuspension(wheelSupports(car, () => 0));
+  const wheels = ['pavement', 'pavement', 'pavement', 'pavement'], road = { grip: 1, drag: 0, dragRight: 0, dragRear: 0, soft: 0, wheels };
+  let flipped = false, reset = null, hitAt = -1, closing = 0;
+  for (let i = 0; i < 60 * 12 && !reset; i++) {
+    const r = stepDax(d, base);
+    d = r.dax;
+    flipped ||= Boolean(d.susp.tumble);
+    reset = r.events.find((e) => e.type === 'reset') ?? null;
+    if (hitAt >= 0) continue;
+    const contacts = [];
+    ({ car, suspension: susp } = stepCarBody({ world, car, input: { throttle: 1, steer: 0, brake: 0, actions: 0 }, obstacles: daxCircles(d, 'race:dax'), contacts, suspension: susp,
+      limits: carLimits(car, susp, wheels, 0, { manual: true, tune: RACE_TUNES.taxi }), roadFeel: road, tireHeight: () => 0, dt }));
+    for (const k of contacts) if (k.key === 'race:dax') { d = receiveHit(d, k).dax; hitAt = i; closing = Math.max(closing, k.speed); car = { ...car, x: car.x - rx * 30, z: car.z - rz * 30, speed: 0 }; }
+  }
+  assert.ok(hitAt >= 0 && closing >= 13, 'a hit closing at ' + closing.toFixed(1));
+  assert.ok(flipped, 'the hit tumbles him');
+  assert.ok(reset, 'put back after the flip');
+  assert.equal(reset.why, 'flip');
+  assert.ok(!d.susp.tumble && d.resets === 1, 'back on his wheels, on the course');
+  assert.ok(Math.hypot(d.car.speed, d.car.lateral) >= 7, 'rolling');
+});

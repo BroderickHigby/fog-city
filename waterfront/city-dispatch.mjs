@@ -7,6 +7,7 @@ import { groundWater } from '../src/sim/world.ts';
 import { CAR } from '../src/sim/car.ts';
 import { makeRoute } from './route.mjs';
 import { guidedCurb, startFare } from './journey.mjs';
+import { firstFareMetres } from './sticky/first-fare.mjs'; // (a new player's first fare is short: waterfront/sticky)
 
 // DataSF block IDs put the cab on a legal travel lane near each neighborhood's main street.
 import districtStarts from './businesses/district-starts.json' with {type:'json'};
@@ -148,7 +149,7 @@ export function createCityDispatch(roads, world, parked) {
   function booking(car, sequence, canStop, hail, manual, previousNames = []) {
     const origin = locate(car);
     if (!origin) return null;
-    const desired = 650 + lottery(origin.dir.street.edge.id, sequence) * 950;
+    const desired = firstFareMetres(sequence) ?? 650 + lottery(origin.dir.street.edge.id, sequence) * 950;
     const first = { dir: origin.dir, prev: null, cost: 0, metres: origin.dir.street.path.len - origin.s };
     const open = [first],
       best = new Map(),

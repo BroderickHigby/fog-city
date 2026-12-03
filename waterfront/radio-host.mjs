@@ -1,8 +1,8 @@
 // Bay FM plays the songs on one continuous media clock. The host is the city guide: one
 // true fact about the place the cab is driving through (bay-fm/city-guide.mjs decides
 // which). A line has its own gain so that talking, skipping or muting never seeks the song.
-// A line with no recording for the chosen host is read by the browser's own voice (speak); with
-// no such voice it is shown as a caption for its spoken length.
+// A line with no recording for the chosen host is shown as a caption for its spoken length. The
+// game passes a `speak` (the browser's own voice) only with ?robotVoice=1 (radio.js, voices/robot.mjs).
 import { estimateSeconds } from './bay-fm/city-guide.mjs';
 import { OPEN_BUDGET } from './voice-budget.mjs';
 

@@ -1,3 +1,4 @@
+import { garageEntry } from './progress/entry.js';
 // The neighborhood selector uses the same mapped starting streets as dispatch.
 export function bindStartMenu({ cityStarts, params, sights }) {
   const area = document.querySelector('#intro-location');
@@ -36,6 +37,7 @@ export function bindStartMenu({ cityStarts, params, sights }) {
     url.searchParams.set('enter', mode);
     location.assign(url);
   }
+  garageEntry();
   return {
     ready: false,
     enter,
@@ -78,6 +80,11 @@ export function fillControlGuide(container, raceTune) {
     'Camera & sound': [
       ['Look around','Drag'], ['Look back','Hold Q'], ['Change camera','C'],
       ['Bay FM','B'], ['Weather','V'], ['Sound','M'], ['Menu','Esc'],
+    ],
+    Controller: [
+      ['Steer','Left stick'], ['Gas','RT'], ['Brake, then reverse','LT'], [raceTune ? 'Drift' : 'Brake','RB'],
+      ['Boost',raceTune ? 'LB / R3' : 'R3'], ['Sound horn','A'], ['Get out','B'], ['Find a fare','X'],
+      ['Return to route','D-pad ↑'], ['Start a race','View'],
     ],
     'Controller menu': [
       ['Open menu','Start'], ['Move focus','D-pad'], ['Choose','A'], ['Close','B'],

@@ -312,6 +312,8 @@ export function cellsMeet(cells: MeshCells, planes: readonly THREE.Plane[], marg
 
 /** Sub-pixel and shadow-reach culling for one screen render at a time (see the header). */
 export class DetailCull {
+  /** A multiplier on the sub-pixel sizes for every detail cull (2: meshes under 2 px leave; air-perf's Medium level). */
+  static pxScale = 1;
   private candidates: Array<{ mesh: THREE.Mesh; px: number; big: boolean; geometry: THREE.BufferGeometry; sphere: THREE.Sphere | null; e: number[] }> = [];
   private refreshedAt = -Infinity;
   private hidden: THREE.Object3D[] = [];
@@ -368,7 +370,7 @@ export class DetailCull {
         s = c.sphere;
       }
       if (!s) continue;
-      const px = c.px, big = c.big;
+      const px = c.px * DetailCull.pxScale, big = c.big;
       // The world sphere (an affine world matrix: no divide; the largest axis scale).
       const e = c.e, sc = s.center;
       _c.set(e[0]! * sc.x + e[4]! * sc.y + e[8]! * sc.z + e[12]!, e[1]! * sc.x + e[5]! * sc.y + e[9]! * sc.z + e[13]!, e[2]! * sc.x + e[6]! * sc.y + e[10]! * sc.z + e[14]!);

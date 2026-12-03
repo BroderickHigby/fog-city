@@ -259,6 +259,9 @@ export function createDriverTakeover({ scene, renderer = null, assetRoot = '/', 
     },
     /** Has the seated body of `v` loaded? */
     ready(v) { return !!figureOf(v)?.occ.driverBody(); },
+    /** The seated body of `v` ({root, mesh, poses, clips}) or null; claim(v) takes it to pose it out of the seat (trailer/wreck-driver.js). */
+    body(v) { return figureOf(v)?.occ.driverBody() ?? null; },
+    claim(v) { return figureOf(v)?.occ.claimDriver() ?? null; },
     /** The ride view now draws car `v`: the figure sits in that view's sprung body. */
     stage(v, view) {
       const fig = figureOf(v);

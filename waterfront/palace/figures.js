@@ -1,10 +1,10 @@
 import * as T from 'three';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
 import figureUrl from './sculptures.glb?url';
-import orderUrl from './order.glb?url';
 import planterUrl from './planter.webp?url';
 import reliefA from './relief-0.webp?url';
 import reliefB from './relief-1.webp?url';
+import { weatherPalace } from './weathering.js';
 
 const pylons=[[-28.4,-31.6],[-66.1,-10.9],[-80.8,23.5],[-106.8,23.5],[30.6,-28.1],[68.3,-2.3],[76,34],[103.6,36.3]];
 
@@ -50,17 +50,18 @@ function addCorinthianOrder(group,prototype) {
 
 export async function addPalaceFigures(model,isDisposed) {
   const loader=createGltfLoader();
-  const [figures,order]=await Promise.all([loader.loadAsync(figureUrl),loader.loadAsync(orderUrl)]);
-  if(isDisposed()){for(const gltf of [figures,order])gltf.scene.traverse(o=>o.geometry?.dispose());return;}
+  const figures=await loader.loadAsync(figureUrl);
+  if(isDisposed()){figures.scene.traverse(o=>o.geometry?.dispose());return;}
   const group=new T.Group();group.name='Panama-Pacific Palace sculptures';
-  const stone=new T.MeshStandardMaterial({color:0xcfb69a,roughness:.94});
+  const stone=new T.MeshStandardMaterial({color:0xc4a173,roughness:.94});
   const planter=new T.TextureLoader().load(planterUrl);planter.colorSpace=T.SRGBColorSpace;planter.anisotropy=4;
   const weeping=[],panels=[],piers=[],friezes=[[],[]];
   for(const [x,y] of pylons) {
-    // On opposing planter faces a pair rests their forearms on the 24.9 m lip.
+    // On opposing planter faces a pair stands on the deepened entablature (21.6 m) and rests
+    // their forearms on the 24.9 m lip, clear of the box so the whole figure reads from the lagoon.
     for(const side of [-1,1]) for(const edge of [-1,1]) {
       const facing=side<0?Math.PI:0;
-      weeping.push(pose(x+edge*2.05,y+side*2.55,20.55,facing+(side*edge*.36),4.93,4.93,4.93));
+      weeping.push(pose(x+edge*1.95,y+side*3.0,21.3,facing+(side*edge*.3),4.6,4.4,4.6));
     }
     for(let i=0;i<4;i++){
       const a=Math.PI*i/2,dx=Math.sin(a),dy=-Math.cos(a);
@@ -80,7 +81,8 @@ export async function addPalaceFigures(model,isDisposed) {
     const texture=new T.TextureLoader().load(url);texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=8;
     instances(new T.PlaneGeometry(1,1),new T.MeshStandardMaterial({map:texture,roughness:.91}),friezes[i],'Rotunda sculptural relief',group);
   });
-  addCorinthianOrder(group,order.scene);
+  // The Corinthian order is drawn once, in palace-of-fine-arts.glb (instancing order.glb over it z-fought).
   model.add(group);
+  weatherPalace(group);
   return group;
 }

@@ -5,7 +5,7 @@
 // at tech and venture-capital culture (the stand-up meeting, the founder pitching to ducks, the
 // phone call that keeps circling back).
 import { TAU, clamp, mix, smooth, rand, bodyDims } from './rig.mjs';
-import { stand, hang, walk, run, sit, sitBench, allFours, kneel, lie, laugh, wave, dance, blendPose, side, DANCES } from './moves.mjs';
+import { stand, hang, walk, run, run as runPose, sit, sitBench, allFours, kneel, lie, laugh, wave, dance, blendPose, side, DANCES } from './moves.mjs';
 
 const ease = smooth;
 const ring = (n, r, i, a0 = 0) => { const a = a0 + (i / n) * TAU; return [Math.sin(a) * r, -Math.cos(a) * r, a]; };
@@ -148,7 +148,7 @@ def('swing-class', {
       const F = { x: fx, z: fz, heading: face(fx, fz, lx, lz) + turn * TAU };
       const handY = 0.95 + 0.85 * Math.sin(turn * Math.PI);
       const lp = { ...step(lead.d, 1), handL: toMember(L, [hold[0], handY, hold[2]]), elbowL: [-1, -0.5, 0.3], handR: turn > 0 ? side(1, 0.15, -0.35, -0.15) : toMember(L, [fx - az * 0.25, 1.05, fz + ax * 0.25]), hNod: 0.1 };
-      const fp = { ...step(fol.d, -1), handR: toMember(F, [hold[0], handY, hold[2]]), elbowR: [1, -0.5, 0.3], handL: turn > 0 ? side(-1, 0.45, -0.1, 0) : side(-1, 0.2, -0.25, -0.15), hNod: 0.1 };
+      const fp = { ...step(fol.d, -1), handR: toMember(F, [hold[0], handY, hold[2]]), elbowR: [1, -0.5, 0.3], handL: turn > 0 ? side(-1, 0.28, 0.2, -0.1) : side(-1, 0.2, -0.25, -0.15), hNod: 0.1 };
       out[ms.indexOf(lead)] = { ...L, pose: bump ? laugh(lead.d, t, lp, { hands: false }) : lp };
       out[ms.indexOf(fol)] = { ...F, pose: bump ? laugh(fol.d, t, fp, { hands: false }) : fp };
       if (c === 0) { for (const m of [lead, fol]) { const o = out[ms.indexOf(m)]; const x = o.x, z = o.z; o.x = spots[0][0] + (x - cx); o.z = spots[0][1] + (z - cz); } }
@@ -184,24 +184,89 @@ def('tai-chi', {
   },
 });
 
+/**
+ * One person eating at a picnic: reaches to the food, brings it to the mouth, chews; talks with a hand, laughs.
+ * Returns the pose and whether the food is in the hand. `seed` staggers the people.
+ */
+function picnicker(d, t, base, seed) {
+  const u = cyc(t + seed * 2.3, 9);
+  const reach = pulse(u, 1.2, 2.2, 0.35), toMouth = pulse(u, 2.2, 4.6, 0.4), chew = toMouth > 0.5 ? 0.3 + 0.3 * Math.abs(Math.sin(t * 9)) : 0;
+  let handR = side(1, 0.12, -0.42, -0.3);
+  if (reach > 0) handR = { c: [mix(0.12, 0.05, reach), mix(-0.42, -0.62, reach), mix(-0.3, -0.48, reach)] };
+  if (toMouth > 0) handR = { c: [mix(0.12, -0.12, toMouth), mix(-0.42, 0.1, toMouth), mix(-0.3, -0.2, toMouth)] };
+  const talking = u > 5.4 && u < 8.4, gesture = talking ? 0.5 + 0.5 * Math.sin(t * 4.1 + seed) : 0;
+  const handL = talking ? side(-1, 0.18, -0.3 + 0.12 * gesture, -0.32) : side(-1, 0.12, -0.46, -0.22);
+  return { pose: { ...base, hTurn: 0.3 * Math.sin(t * 0.4 + seed * 2), hNod: toMouth > 0.5 ? -0.05 : 0.08, handL, handR, mouth: talking ? 0.3 * Math.abs(Math.sin(t * 7)) : chew }, food: reach > 0.4 || toMouth > 0 };
+}
+const PICNIC_FOOD = [{ type: 'basket', x: 0.35, y: 0, z: -0.15, yaw: 0.9 }, { type: 'plate', x: -0.2, y: 0, z: 0.2, yaw: 0 }, { type: 'plate', x: 0.3, y: 0, z: 0.35, yaw: 1.3 },
+  { type: 'bowl', x: -0.05, y: 0, z: -0.25, yaw: 0 }, { type: 'bottle', x: 0.12, y: 0, z: 0.05, yaw: 0 }, { type: 'watermelon', x: -0.42, y: 0, z: -0.05, yaw: 0.6 }, { type: 'sandwich', x: 0.05, y: 0.02, z: 0.32, yaw: 0.4 }];
 def('picnic', {
   label: 'Picnic', radius: 3.4, stare: 'look',
   cast: () => [adult('eater', { sitKind: 'cross', spot: 0 }), adult('eater', { sitKind: 'side', spot: 1 }), adult('eater', { sitKind: 'knees', spot: 2 }), adult('eater', { sitKind: 'legs', spot: 3 })],
   frame(g, t, ms) {
-    const out = [], props = [{ type: 'blanket', x: 0, y: 0, z: 0, yaw: 0.2 }, { type: 'basket', x: 0.35, y: 0, z: -0.15, yaw: 0.9 }, { type: 'plate', x: -0.2, y: 0, z: 0.2, yaw: 0 }];
+    const out = [], props = [{ type: 'blanket', x: 0, y: 0, z: 0, yaw: 0.2 }, ...PICNIC_FOOD];
     const spots = [[-0.75, -0.55], [0.85, 0.5], [0.8, -0.65], [-0.75, 0.6]];
     const toast = pulse(cyc(t, 24), 17, 20, 0.6);
     ms.forEach((m, i) => {
       const d = m.d, [x, z] = spots[m.spot], heading = face(x, z, 0, 0);
       let pose = m.sitKind === 'side' ? { ...lie(d, 'side'), handL: [0.05, 0.25, 0.25] } : sit(d, m.sitKind);
-      if (m.sitKind === 'side') { out.push({ x, z, heading: heading + Math.PI / 2, pose: { ...pose, hTurn: -0.5, hNod: 0.4 } }); return; }
-      const eat = pulse(cyc(t + i * 2.3, 7), 2, 3.4, 0.5);
-      const talk = 0.25 * Math.sin(t * 0.4 + i * 2);
-      pose = { ...pose, hTurn: talk, handL: side(-1, 0.12, -0.45, -0.25), handR: side(1, 0.05 - 0.1 * eat, -0.42 + 0.5 * eat, -0.28 - 0.04 * eat) };
+      if (m.sitKind === 'side') {
+        // lies on one side, propped on an elbow, and laughs at the jokes
+        const lol = cyc(t + 4, 31) < 3 ? 1 : 0;
+        out.push({ x, z, heading: heading + Math.PI / 2, pose: { ...pose, hTurn: -0.5, hNod: 0.4 - 0.3 * lol, mouth: 0.6 * lol } });
+        return;
+      }
+      const eat = picnicker(d, t, pose, i);
+      pose = eat.pose;
       if (toast) pose = blendPose(pose, { ...pose, handR: side(1, -0.05, 0.42, -0.35), hNod: -0.2 }, toast, d);
       if (cyc(t + i * 5, 31) < 3) pose = laugh(d, t, pose);
       out.push({ x, z, heading, pose });
-      props.push({ type: 'cup', attach: { m: i, joint: 'wrR', offset: [0, 0.04, 0] } });
+      props.push({ type: eat.food && !toast ? 'sandwich' : 'cup', attach: { m: i, joint: 'wrR', offset: [0, 0.04, 0] } });
+    });
+    return { members: out, props };
+  },
+});
+
+/** A family picnic: two parents on the blanket, one child eating watermelon, the other running round with the dog; their bikes lie in the grass. */
+def('picnic-family', {
+  label: 'A family picnic with the dog and the bikes', radius: 4, stare: 'look',
+  cast: () => [adult('parent', { sitKind: 'cross', spot: 0 }), adult('parent', { sitKind: 'knees', spot: 1 }), child('kid', { sitKind: 'cross', spot: 2 }), child('runner'), { kind: 'dog', role: 'dog', scale: 0.9 }],
+  frame(g, t, ms) {
+    const out = [], props = [{ type: 'blanket', x: 0, y: 0, z: 0, yaw: -0.3, color: g.seed }, ...PICNIC_FOOD.slice(0, 6),
+      { type: 'bike', x: 2.6, y: 0.16, z: -1.6, yaw: 1.2, roll: Math.PI / 2, color: g.seed }, { type: 'bike', x: 3.1, y: 0.16, z: -0.6, yaw: 1.5, roll: Math.PI / 2, color: g.seed + 2 },
+      { type: 'bike', x: 2.4, y: 0.11, z: 0.5, yaw: 1.4, roll: Math.PI / 2, s: 0.7, color: g.seed + 3 }];
+    const spots = [[-0.8, -0.45], [0.85, -0.5], [0.1, 0.8]];
+    const per = 22, u = cyc(t, per), run = u < 12;
+    ms.forEach((m, i) => {
+      const d = m.d;
+      if (m.role === 'runner' || m.role === 'dog') {
+        // the child runs a loop round the blanket, the dog bounds after; then both flop on the grass
+        const lag = m.role === 'dog' ? 0.55 : 0, a = ((Math.min(u, 12) - lag) / 12) * TAU * 1.5, r = 2.4;
+        const x = Math.sin(a) * r, z = -Math.cos(a) * r;
+        if (m.role === 'dog') {
+          if (run) out.push({ x, z, heading: a + Math.PI / 2, creature: { gait: 'run', phase: t * 3.4, wag: 1 } });
+          else out.push({ x: -1.9, z: 1.5, heading: 2.2, creature: { gait: 'sit', phase: t, wag: 1 } });
+          return;
+        }
+        if (run) out.push({ x, z, heading: a + Math.PI / 2, pose: { ...runPose(d, t * 1.6), mouth: 0.7 } });
+        else out.push({ x: -1.6, z: 2.1, heading: 0.5, pose: laugh(d, t, lie(d, 'back', { kneesUp: 0.3 }), { k: 0.8, hands: false }) });
+        return;
+      }
+      const [x, z] = spots[m.spot], heading = face(x, z, 0, 0);
+      let pose = sit(d, m.sitKind);
+      if (m.kind === 'child') {
+        // a slice of watermelon in both hands, a bite now and then
+        const bite = pulse(cyc(t, 4), 1, 2.4, 0.3);
+        pose = { ...pose, handL: side(-1, -0.02, -0.15 + 0.12 * bite, -0.22), handR: side(1, -0.02, -0.15 + 0.12 * bite, -0.22), hNod: 0.15 - 0.1 * bite, mouth: 0.4 * bite };
+        props.push({ type: 'watermelon', attach: { m: i, joint: 'wrR', offset: [-0.07, 0.03, -0.02] }, pitch: -1.3 });
+      } else {
+        const eat = picnicker(d, t, pose, i + 1);
+        pose = eat.pose;
+        // a parent watches the runner go round and cheers it on
+        if (i === 0 && run && cyc(t, 7) < 2) pose = { ...pose, handL: side(-1, 0.2, 0.4, -0.1), mouth: 0.6, hTurn: 0.7 };
+        props.push({ type: eat.food ? 'sandwich' : 'cup', attach: { m: i, joint: 'wrR', offset: [0, 0.04, 0] } });
+      }
+      out.push({ x, z, heading, pose });
     });
     return { members: out, props };
   },
@@ -292,7 +357,7 @@ def('juggler', {
         const bounce = fall >= 1 ? 0 : Math.abs(Math.sin(fall * 9)) * 0.25 * (1 - fall);
         props.push({ type: 'ball', x: mix(0, bx, fall), y: Math.max(0.035, Math.min(h, h + bounce)) + 0.035 * (h <= 0 ? 1 : 0), z: mix(jz - 0.3, jz + bz, fall), color: b });
       }
-      if (u < 11.4) jpose = { ...stand(d), hNod: -0.5 + 0.8 * fall, handL: side(-1, 0.25, -0.05, -0.3), handR: side(1, 0.25, -0.05, -0.3), mouth: 0.8 };
+      if (u < 11.4) jpose = { ...stand(d), hNod: -0.5 + 0.8 * fall, handL: side(-1, 0.14, -0.2, -0.36), handR: side(1, 0.14, -0.2, -0.36), mouth: 0.8 };
       else if (u < 13) { const k = pulse(u, 11.4, 13, 0.3); jpose = { ...stand(d), cLean: 0.05, hTilt: 0.25 * k, hNod: 0.1, handL: side(-1, 0.35 * k + 0.05, -0.25 + 0.1 * k, -0.25), handR: side(1, 0.35 * k + 0.05, -0.25 + 0.1 * k, -0.25), elbowL: { c: [-0.5, -1, 0] }, elbowR: { c: [0.5, -1, 0] } }; }
       else if (u < 19) {
         const b = clamp(Math.floor((u - 13) / 2), 0, 2), k = cyc(u - 13, 2), [bx, bz] = ballSpots[b];
@@ -325,7 +390,7 @@ def('hula-hoops', {
       const d = m.d, x = (m.slot - 1) * 2.6, z = m.slot === 1 ? -0.8 : 0.3, heading = 0.4 * (m.slot - 1);
       const w = TAU * 2.1, a = t * w + m.slot, waist = d.hipY + 0.1;
       let pose = { ...stand(d), px: 0.05 * Math.cos(a), pz: 0.05 * Math.sin(a), cLean: -0.05 * Math.cos(a), hipY: d.hipY * 0.96, footL: [-0.17, d.ankleY, 0.06], footR: [0.17, d.ankleY, -0.06],
-        handL: side(-1, 0.3, 0.05, -0.15), handR: side(1, 0.3, 0.05, -0.15), elbowL: { c: [-1, -0.2, 0] }, elbowR: { c: [1, -0.2, 0] } };
+        handL: side(-1, 0.2, 0.36, -0.12), handR: side(1, 0.2, 0.36, -0.12), elbowL: { c: [-1, -0.2, 0] }, elbowR: { c: [1, -0.2, 0] } };
       let hy = waist, off = 0.33, tilt = 0.18;
       if (m.style === 'arm') {
         pose = { ...stand(d), handR: side(1, 0.05, 0.62, -0.05), handL: side(-1, 0.15, -0.4, -0.1), hTurn: 0.3 };
@@ -337,7 +402,7 @@ def('hula-hoops', {
       if (m.style === 'drop') {
         const u = cyc(t, 9);
         if (u > 5.5 && u < 6.5) { hy = mix(waist, 0.06, ease(u - 5.5)); off = mix(0.33, 0.05, ease(u - 5.5)); tilt = mix(0.18, 0, ease(u - 5.5)); pose = { ...stand(d), hNod: 0.5, handL: side(-1, 0.25, -0.15, -0.25), handR: side(1, 0.25, -0.15, -0.25), mouth: 0.6 }; }
-        else if (u >= 6.5 && u < 8.5) { hy = mix(0.06, waist, ease((u - 7.6) / 0.9)); off = 0.05; tilt = 0; const k = pulse(u, 6.5, 7.8, 0.4); pose = { ...stand(d), hipY: mix(d.hipY, d.hipY * 0.6, k), cBend: 0.8 * k, hNod: 0.4, handL: side(-1, 0.25, -0.5 * k - 0.2, -0.3), handR: side(1, 0.25, -0.5 * k - 0.2, -0.3) }; if (u > 7.8) { pose = { ...stand(d), handL: side(-1, 0.35, -0.05, -0.2), handR: side(1, 0.35, -0.05, -0.2) }; } }
+        else if (u >= 6.5 && u < 8.5) { hy = mix(0.06, waist, ease((u - 7.6) / 0.9)); off = 0.05; tilt = 0; const k = pulse(u, 6.5, 7.8, 0.4); pose = { ...stand(d), hipY: mix(d.hipY, d.hipY * 0.6, k), cBend: 0.8 * k, hNod: 0.4, handL: side(-1, 0.25, -0.5 * k - 0.2, -0.3), handR: side(1, 0.25, -0.5 * k - 0.2, -0.3) }; if (u > 7.8) { pose = { ...stand(d), handL: side(-1, 0.18, 0.3, -0.2), handR: side(1, 0.18, 0.3, -0.2) }; } }
       }
       const c = Math.cos(heading), s = Math.sin(heading);
       const ox = -Math.cos(a) * off, oz = -Math.sin(a) * off;
@@ -560,7 +625,7 @@ const TOURIST_POSES = ['jump', 'flex', 'point', 'heart', 'karate'];
 function touristPose(d, kind, k, t) {
   const p = stand(d);
   switch (kind) {
-    case 'flex': return { ...p, handL: side(-1, 0.3, 0.12, 0.02), handR: side(1, 0.3, 0.12, 0.02), elbowL: { c: [-1, -0.5, 0] }, elbowR: { c: [1, -0.5, 0] }, mouth: 0.4 * k, hNod: -0.1 };
+    case 'flex': return { ...p, handL: side(-1, 0.2, 0.3, 0.0), handR: side(1, 0.2, 0.3, 0.0), elbowL: { c: [-1, -0.5, 0] }, elbowR: { c: [1, -0.5, 0] }, mouth: 0.4 * k, hNod: -0.1 };
     case 'point': return { ...p, handR: side(1, 0.25, 0.48, -0.32), handL: side(-1, 0.05, -0.38, 0.05), hTurn: 0.4, hNod: -0.4, pTurn: 0.2 };
     case 'heart': return { ...p, handL: side(-1, -0.12, 0.45, -0.1), handR: side(1, -0.12, 0.45, -0.1), elbowL: { c: [-1, 0.3, 0] }, elbowR: { c: [1, 0.3, 0] }, hTilt: 0.2 };
     case 'karate': return { ...p, cTurn: 0.4, footR: [0.25, 0.75, -0.35], kneeR: [0.3, 0.2, -1], handL: side(-1, 0.1, 0.0, -0.4), handR: side(1, -0.25, 0.05, -0.3), hTurn: -0.3 };
@@ -642,7 +707,7 @@ def('duck-pitch', {
     let fx = 1.1 * Math.sin(t * 0.45), fz = -2.2, fh = Math.PI, fpose;
     const g1 = Math.sin(t * 2.7), g2 = Math.sin(t * 1.9 + 1);
     const phase = cyc(t, 5.5);
-    if (phase < 1.6) fpose = { ...stand(d), handL: side(-1, 0.55, 0.05 + 0.05 * g1, -0.05), handR: side(1, 0.55, 0.05 + 0.05 * g2, -0.05), mouth: 0.7 }; // "huge market"
+    if (phase < 1.6) fpose = { ...stand(d), handL: side(-1, 0.3, 0.12 + 0.05 * g1, -0.32), handR: side(1, 0.3, 0.12 + 0.05 * g2, -0.32), elbowL: { c: [-1, -0.5, 0] }, elbowR: { c: [1, -0.5, 0] }, mouth: 0.7 }; // "huge market" (arms open to the front, not a T)
     else if (phase < 3) fpose = { ...stand(d), cTurn: 0.5, handR: side(1, 0.55, 0.25, 0.05), hTurn: 0.6, mouth: 0.5 }; // points at the hockey stick
     else if (phase < 3.6) fpose = { ...stand(d), handR: side(1, 0.05, 0.55, -0.1), handL: side(-1, 0.1, -0.35, -0.1), mouth: 1 }; // fist up
     else fpose = { ...walk(d, t * 0.9), handL: side(-1, 0.1 + 0.1 * g1, -0.15, -0.35), handR: side(1, 0.1 + 0.1 * g2, -0.1, -0.35), mouth: 0.4 * Math.abs(Math.sin(t * 6)) };
@@ -701,7 +766,7 @@ def('basketball', {
         const mark = i === defense[0] ? hp : [4.5 * (n % 2 ? -1 : 1), -half + 3];
         x = mark[0] * 0.85; z = mark[1] - 1.3 + (i === defense[0] ? 0 : 0.6); heading = face(x, z, mark[0], mark[1] + 1);
         const sh = Math.sin(t * 3 + i);
-        pose = { ...stand(d), hipY: d.hipY * 0.86, cBend: 0.2, footL: [-0.32, d.ankleY, 0.05 * sh], footR: [0.32, d.ankleY, -0.05 * sh], handL: side(-1, 0.4, -0.05, -0.15), handR: side(1, 0.4, -0.05 + (u > shootAt ? 0.6 : 0), -0.15) };
+        pose = { ...stand(d), hipY: d.hipY * 0.86, cBend: 0.2, footL: [-0.32, d.ankleY, 0.05 * sh], footR: [0.32, d.ankleY, -0.05 * sh], handL: side(-1, 0.26, -0.3, -0.3), handR: side(1, 0.26, -0.3 + (u > shootAt ? 0.85 : 0), -0.3) }; // a low defensive stance, hands forward
       }
       out[i] = { x, z, heading, pose };
     }
@@ -775,26 +840,109 @@ def('phone-pacer', {
 
 // --- v2: the Music Concourse audience and stage, and the Alamo Square postcard lawn ---------
 
-/** The keynote's clock: the audience claps on the same beats. */
-const KEYNOTE = 24;
-def('keynote', {
-  label: 'A demo-day keynote on the bandshell stage', radius: 6, stare: 'none', stage: true,
-  cast: () => [adult('founder', { vest: true }), adult('cofounder', { vest: true })],
+/**
+ * park-fun (2026-11-30): a band on the bandshell stage, as at the Sunday concerts in the Music Concourse. The song
+ * clock BAND: they play for 33 s, then the singer thanks the crowd and bows while everyone claps and cheers.
+ * Group frame: the audience is at +z; a member heading of PI faces the audience.
+ */
+export const BAND = 40, SONG = 33;
+const hipLevel = (d, k) => d.hipY + k * d.H / 1.72;
+def('band', {
+  label: 'A band playing on the bandshell stage', radius: 6, stare: 'none', stage: true,
+  cast: () => [adult('singer', { slot: 0 }), adult('sax', { slot: 1 }), adult('drummer', { slot: 2 }), adult('bass', { slot: 3 })],
   frame(g, t, ms) {
-    const u = cyc(t, KEYNOTE), d = ms[0].d, c = ms[1].d;
-    // the founder paces the stage and sells; at 11 s "one more thing", at 14 s the co-founder demos "the AI" as a robot dance
-    const pace = Math.sin(t * 0.32) * 2.6, walking = Math.abs(Math.cos(t * 0.32)) > 0.25 && u < 11;
-    let fp, fx = pace, fh = Math.PI + (walking ? Math.sign(Math.cos(t * 0.32)) * 1.2 : 0);
-    if (u < 11) fp = walking ? { ...walk(d, t * 0.55), handR: side(1, 0.15 + 0.1 * Math.sin(t * 2.2), -0.05, -0.35), mouth: 0.5 * Math.abs(Math.sin(t * 6)) } : { ...stand(d), handL: side(-1, 0.5, 0.05, -0.1), handR: side(1, 0.5, 0.05, -0.1), mouth: 0.7 };
-    else if (u < 14) { fx = Math.sin(11 * 0.32 + Math.floor(t / KEYNOTE) * 0) * 0.5; fh = Math.PI; fp = { ...stand(d), handR: side(1, 0.05, 0.58, -0.12), handL: side(-1, 0.05, -0.38, 0), hNod: -0.15, mouth: 0.6 }; }
-    else if (u < 19) { fh = Math.PI - 0.9; fp = { ...stand(d), cTurn: -0.4, handL: side(-1, 0.5, 0.1, -0.2), hTurn: -0.5, mouth: 0.3 }; }
-    else fp = { ...stand(d), cBend: 0.55 * pulse(u, 19.5, 23, 0.6), handL: side(-1, 0.3, -0.25, -0.1), handR: side(1, 0.3, -0.25, -0.1) }; // takes a bow
-    const demo = u > 14 && u < 19;
-    const cp = demo ? dance(c, 'robot', (u - 14) * 3) : { ...stand(c), handL: side(-1, -0.1, -0.25, -0.3), handR: side(1, -0.1, -0.25, -0.3), hNod: 0.3 };
-    return {
-      members: [{ x: fx, z: 0, heading: fh, pose: fp }, { x: -3.2 + (demo ? 1.2 : 0), z: 1.2, heading: Math.PI + (demo ? 0.3 : 0.5), pose: cp }],
-      props: [{ type: 'easel', x: 3.4, y: 0, z: 0.8, yaw: Math.PI - 0.4 }],
-    };
+    const u = cyc(t, BAND), playing = u < SONG, beat = t * 2, bob = Math.abs(Math.sin(beat * Math.PI));
+    const bow = pulse(u, SONG + 1, SONG + 5, 0.7), out = [], props = [];
+    for (const m of ms) {
+      const d = m.d;
+      if (m.role === 'singer') {
+        // sings into the microphone and strums the guitar; the right hand strums over the sound hole, the left holds the neck
+        const strum = playing ? Math.sin(beat * TAU) : 0;
+        let pose = { ...stand(d), hipY: d.hipY * (0.985 - 0.012 * bob * (playing ? 1 : 0)), cTurn: 0.08 * Math.sin(beat * 0.5), hNod: -0.04 + 0.06 * bob * (playing ? 1 : 0),
+          handR: [0.03, hipLevel(d, 0.18) + 0.05 * strum, -0.25], elbowR: [1, -0.4, 0.4],
+          handL: [-0.4 * d.H / 1.72, hipLevel(d, 0.36), -0.2], elbowL: [-1, -0.6, 0.2],
+          mouth: playing ? 0.35 + 0.45 * Math.abs(Math.sin(t * 5.3) * Math.sin(t * 1.7)) : 0.5 };
+        if (!playing) pose = { ...pose, handR: side(1, 0.15, 0.32, -0.2), cBend: 0.55 * bow, hNod: 0.2 * bow, mouth: 0.6 * (1 - bow) }; // "thank you!", a wave, a bow
+        out.push({ x: 0, z: 1.2, heading: Math.PI + 0.1 * Math.sin(t * 0.37), pose });
+        props.push({ type: 'guitar', attach: { m: ms.indexOf(m), joint: 'P', offset: [0, 0.2 * d.H / 1.72, -0.17] } });
+        props.push({ type: 'mic-stand', x: 0, y: 0, z: 1.68, yaw: Math.PI });
+      } else if (m.role === 'sax') {
+        // plays the breaks, sways between them and leans back for the solo
+        const solo = pulse(u, 14, 22, 1), plays = playing && (u < 4 || (u > 14 && u < 22) || u > 28);
+        const pose = { ...stand(d), hipY: d.hipY * (0.97 - 0.03 * bob), cBend: -0.14 * solo + 0.05, pTurn: 0.1 * Math.sin(beat * 0.5), hNod: plays ? -0.18 * solo + 0.12 : 0.08 * bob,
+          handL: [-0.04, hipLevel(d, 0.44), -0.2], handR: [0.06, hipLevel(d, 0.2), -0.25], elbowL: [-1, -0.3, 0.2], elbowR: [1, -0.4, 0.2],
+          footL: [-0.17, d.ankleY, 0.04], footR: [0.17, d.ankleY, -0.06], mouth: plays ? 0.2 : 0.1 };
+        const bowed = playing ? pose : { ...pose, cBend: 0.45 * bow };
+        out.push({ x: -2.7, z: 0.6, heading: Math.PI + 0.35, pose: bowed });
+        props.push({ type: 'sax', attach: { m: ms.indexOf(m), joint: 'P', offset: [0.02, 0.33 * d.H / 1.72, -0.21] }, pitch: 0.1 });
+      } else if (m.role === 'bass') {
+        // the bass player: guitar low, nods to the drummer
+        const pluck = playing ? Math.sin(beat * TAU * 0.5) : 0;
+        const pose = { ...stand(d), hipY: d.hipY * (0.975 - 0.02 * bob), hTurn: -0.35 + 0.2 * Math.sin(t * 0.3), hNod: 0.15 * bob,
+          handR: [0.04, hipLevel(d, 0.12) + 0.03 * pluck, -0.24], elbowR: [1, -0.4, 0.4], handL: [-0.42 * d.H / 1.72, hipLevel(d, 0.3), -0.2], elbowL: [-1, -0.6, 0.2],
+          footL: [-0.16, d.ankleY, 0], footR: [0.16, d.ankleY, 0] };
+        out.push({ x: 2.9, z: 0.3, heading: Math.PI - 0.4, pose: playing ? pose : { ...pose, cBend: 0.4 * bow } });
+        props.push({ type: 'guitar', attach: { m: ms.indexOf(m), joint: 'P', offset: [0, 0.12 * d.H / 1.72, -0.17] }, color: 1 });
+      } else {
+        // the drummer behind the kit: left stick on the snare, right on the hi-hat and toms, a fill before every chorus
+        const fill = playing && cyc(u, 8) > 7;
+        const hit = (ph) => (playing ? 0.13 * Math.max(0, Math.sin((beat * (fill ? 2 : 1) + ph) * Math.PI)) : 0);
+        const pose = { ...sitBench(d, { seat: 0.56, bend: 0.12 }), hNod: 0.12 + 0.1 * bob * (playing ? 1 : 0),
+          handL: [-0.22, 0.74 + hit(0), -0.44], handR: fill ? [0.24, 0.8 + hit(0.5), -0.52] : [-0.12, 0.9 + hit(0.5), -0.5], elbowL: [-1, -0.2, 0.3], elbowR: [1, -0.2, 0.3] };
+        if (!playing) Object.assign(pose, { handL: side(-1, 0.2, 0.5 * (1 - bow), -0.1), handR: side(1, 0.2, 0.5 * (1 - bow), -0.1) }); // sticks up
+        out.push({ x: 0.9, z: -2.3, heading: Math.PI, pose });
+        props.push({ type: 'drum-kit', x: 0.9, y: 0, z: -1.85, yaw: Math.PI });
+      }
+    }
+    props.push({ type: 'amp', x: -1.6, y: 0, z: -1.2, yaw: Math.PI + 0.3 }, { type: 'amp', x: 2.6, y: 0, z: -1.4, yaw: Math.PI - 0.3 });
+    return { members: out, props };
+  },
+});
+
+/** A small crowd standing in front of the stage: swaying, clapping, dancing, filming; cheers when a song ends. */
+def('stage-crowd', {
+  label: 'A crowd in front of the bandshell', radius: 4, stare: 'look',
+  cast: () => [
+    ...Array.from({ length: 9 }, (_, i) => adult('fan', { slot: i, kind2: ['sway', 'clap', 'nod', 'film', 'sway', 'dance', 'dance', 'clap', 'nod'][i] })),
+    child('fan', { slot: 9, kind2: 'jump' }), child('fan', { slot: 10, kind2: 'dance' }), adult('fan', { slot: 11, kind2: 'sway' }),
+  ],
+  frame(g, t, ms) {
+    const u = cyc(t, BAND), playing = u < SONG, beat = t * 2, out = [], props = [];
+    const cheer = playing ? 0 : pulse(u, SONG + 0.3, BAND - 0.3, 0.5);
+    const spots = [[-2.6, -1.4], [-1.3, -1.6], [0.1, -1.5], [1.4, -1.7], [2.7, -1.3], [-1.9, 0.0], [-0.95, 0.1], [0.9, 0.2], [2.2, 0.1], [-0.3, -2.7], [0.7, -2.6], [0.0, 1.4]];
+    ms.forEach((m, i) => {
+      const d = m.d, [x0, z0] = spots[m.slot], k = m.kind2, sw = Math.sin(beat * Math.PI * 0.5 + i);
+      let x = x0, z = z0, heading = 0.12 * Math.sin(i * 1.9) + 0.06 * sw, lift = 0;
+      let pose;
+      if (k === 'dance') {
+        // a couple (slots 5 and 6) dance facing each other a little; the child dances on its own
+        pose = dance(d, i % 2 ? 'twist' : 'sway', beat * 0.5 + i * 0.3);
+        heading += (m.slot === 5 ? 0.7 : m.slot === 6 ? -0.7 : 0) + (pose.turn ?? 0) * 0.5;
+      } else if (k === 'jump') {
+        const hop = Math.max(0, Math.sin(beat * Math.PI));
+        lift = playing ? 0.12 * hop : 0;
+        pose = { ...stand(d), hipY: d.hipY * (0.97 - 0.05 * (1 - hop)), handL: side(-1, 0.12, 0.45, -0.1), handR: side(1, 0.12, 0.45, -0.1), mouth: 0.6 };
+      } else if (k === 'film') {
+        pose = { ...stand(d), cBend: -0.03, handL: side(-1, -0.12, 0.28, -0.34), handR: side(1, -0.12, 0.3, -0.34), hNod: -0.12 };
+        props.push({ type: 'phone', attach: { m: i, joint: 'wrR', offset: [-0.05, 0.05, 0] }, yaw: 0 });
+      } else if (k === 'clap') {
+        const c = Math.abs(Math.sin(beat * Math.PI));
+        pose = { ...stand(d), hipY: d.hipY * (0.985 - 0.01 * c), handL: side(-1, -0.06 + 0.08 * c, -0.12, -0.32), handR: side(1, -0.06 + 0.08 * c, -0.12, -0.32), hNod: 0.06 * c };
+      } else if (k === 'nod') {
+        pose = { ...stand(d), hNod: 0.1 + 0.12 * Math.abs(Math.sin(beat * Math.PI)), pLean: 0.03 * sw, handL: side(-1, 0.02, -0.55, -0.05), handR: side(1, 0.02, -0.55, -0.05) };
+      } else pose = dance(d, 'sway', beat * 0.5 + i * 0.7);
+      if (cheer > 0.01 && k !== 'film') {
+        // the song ends: whoops with both arms up, or claps
+        const c = Math.abs(Math.sin(t * 9 + i));
+        const up = i % 3 === 0 ? { handL: side(-1, 0.18, 0.55, -0.08), handR: side(1, 0.18 + 0.05 * c, 0.55, -0.08), mouth: 0.9, hNod: -0.25 }
+          : { handL: side(-1, -0.08 + 0.09 * c, -0.16, -0.3), handR: side(1, -0.08 + 0.09 * c, -0.16, -0.3), elbowL: { c: [-0.4, -1, 0.2] }, elbowR: { c: [0.4, -1, 0.2] }, mouth: 0.6, hNod: -0.1 }; // claps in front of the chest
+        pose = blendPose({ ...stand(d), ...pose }, { ...stand(d), ...up }, cheer, d);
+        lift = 0;
+      }
+      if (pose.turn) { pose = { ...pose }; delete pose.turn; }
+      out.push({ x, z, heading, lift, pose });
+    });
+    return { members: out, props };
   },
 });
 
@@ -802,7 +950,7 @@ def('bench-audience', {
   label: 'An audience on the benches facing the bandshell', radius: 3, stare: 'look', benches: true,
   cast: (g) => Array.from({ length: Math.min(5, (g.seats ?? []).length) }, (_, i) => adult('listener', { slot: i, phone: i === 1, sleepy: i === 3 })),
   frame(g, t, ms) {
-    const u = cyc(t, KEYNOTE), clap = (u > 13.4 && u < 15.4) || u > 20.5, laughNow = u > 15 && u < 17.5;
+    const u = cyc(t, BAND), clap = u > SONG + 0.2 && u < BAND - 0.4, laughNow = u > 15 && u < 17.5, beat = t * 2;
     const out = [], props = [];
     const look = g.look ?? [0, -30];
     ms.forEach((m, i) => {
@@ -814,7 +962,57 @@ def('bench-audience', {
       else if (m.sleepy) pose = { ...pose, cBend: 0.18 + 0.02 * Math.sin(t * 1.3), hNod: 0.75, hTilt: 0.25, hTurn: 0 };
       else if (clap) { const k = Math.abs(Math.sin(t * 9 + i)); pose = { ...pose, handL: side(-1, -0.06 + 0.07 * k, -0.18, -0.32), handR: side(1, -0.06 + 0.07 * k, -0.18, -0.32) }; }
       else if (laughNow && i % 2 === 0) pose = laugh(d, t + i, pose, { k: 0.7, hands: false });
+      else if (i % 2 === 1) pose = { ...pose, hNod: 0.08 * Math.abs(Math.sin(beat * Math.PI)), footR: [0.14, d.ankleY + 0.04 * Math.max(0, Math.sin(beat * Math.PI)), pose.footR[2]] }; // nods and taps a foot
       out.push({ x, z, heading, pose });
+    });
+    return { members: out, props };
+  },
+});
+
+// park-polish (2026-11-30): the queue at the ice cream truck on Steiner Street (waterfront/ice-cream-truck/).
+// The group faces the serving window (-z); the line runs back along the sidewalk (-x). Every 13 s the one at the
+// window is handed a cone and strolls off licking it, then wanders back to the end of the line; everyone shuffles up.
+// The sidewalk strip stands 0.3 m over the park ground the group is lifted from.
+def('icecream-queue', {
+  label: 'A queue at the ice cream truck', radius: 3.5, stare: 'look', fixed: true,
+  cast: () => [adult('customer', { slot: 0 }), child('customer', { slot: 1 }), adult('customer', { slot: 2 }), adult('customer', { slot: 3 }), adult('customer', { slot: 4, phone: true })],
+  frame(g, t, ms) {
+    const per = 13, n = Math.floor(t / per), u = t - n * per, N = ms.length, gap = 0.85, out = [], props = [];
+    const spot = (p) => [-p * gap - (p > 0 ? 0.25 : 0), p === 0 ? 0 : 0.15 * Math.sin(p * 2.1)];
+    const EAT = [-4.6, 1.6], OUT = [-0.3, 1.25];
+    ms.forEach((m, i) => {
+      const d = m.d, p = (((i - n) % N) + N) % N, lift = 0.3;
+      let x, z, heading = 0, pose = stand(d), cone = false;
+      if (p === 0) {
+        // steps up to the window, points at the menu, pays, takes the cone
+        const w = stroll(d, u, 0.9, 2.0, spot(1), spot(0));
+        ({ x, z } = w);
+        if (w.moving) { pose = w.pose; heading = w.heading; }
+        const reach = pulse(u, 6.5, 9.5, 0.6);
+        if (!w.moving) pose = { ...stand(d), handR: side(1, 0.05 + 0.35 * reach, 0.15 + 0.3 * reach, -0.45 * reach - 0.05), hNod: -0.15 - 0.1 * reach };
+        if (u > 2.5 && u < 4.5) pose = { ...pose, handL: side(-1, 0.05, 0.42, -0.4), hNod: -0.25 };
+        cone = u > 9;
+      } else if (p === N - 1) {
+        // the last one served: off along the sidewalk with the cone, eats, then back to the end of the line
+        const w0 = u < 1.2 ? stroll(d, u, 0, 1.2, spot(0), OUT, { linear: true }) : stroll(d, u, 1.2, 3.5, OUT, EAT);
+        if (u < 3.5) { ({ x, z, heading, pose } = w0); heading = w0.moving ? w0.heading : 0; }
+        else if (u < 9.5) { [x, z] = EAT; heading = 1.2; pose = { ...stand(d), handR: side(1, 0.05, 0.45 + 0.03 * Math.sin(u * 3), -0.22), hNod: -0.05, hTilt: 0.1 }; }
+        else { const w = stroll(d, u, 9.5, 12.8, EAT, spot(N - 1)); ({ x, z, pose } = w); heading = w.moving ? w.heading : 0; }
+        cone = u < 9.5;
+      } else {
+        // waiting: step up one place at the start of the cycle, then shift weight, look at the menu or the phone
+        const w = stroll(d, u, 0.4 + p * 0.25, 1.6 + p * 0.25, spot(p + 1), spot(p));
+        ({ x, z, pose } = w);
+        heading = w.moving ? w.heading : 0.2 * Math.sin(t * 0.3 + i);
+        if (!w.moving) {
+          pose = { ...stand(d), hTurn: 0.4 * Math.sin(t * 0.21 + i * 1.3), cLean: 0.04 * Math.sin(t * 0.5 + i) };
+          if (m.phone) pose = { ...pose, cBend: 0.12, hNod: 0.55, hTurn: 0, handL: side(-1, -0.12, 0.12, -0.32), handR: side(1, -0.12, 0.14, -0.32) };
+          if (m.kind === 'child') pose = { ...pose, handR: side(1, 0.0, 0.3 + 0.05 * Math.sin(t * 4), -0.3), hNod: -0.3 };
+        }
+      }
+      out.push({ x, z, heading, lift, pose });
+      if (cone) props.push({ type: 'cone', attach: { m: i, joint: 'wrR', offset: [0, 0.06, 0] } });
+      if (m.phone && p > 0 && p < N - 1) props.push({ type: 'phone', attach: { m: i, joint: 'wrL', offset: [0.06, 0.03, 0] }, pitch: -1.0 });
     });
     return { members: out, props };
   },
@@ -853,6 +1051,84 @@ def('row-photos', {
       if (i === 2 && cyc(t, 13) < 4) pose = { ...stand(d), handR: side(1, 0.3, 0.4, -0.3), handL: side(-1, 0.05, -0.35, 0) }; // waves at someone across the street
       out.push({ x, z, heading: sweep * 0.5, pose });
       props.push({ type: 'phone', attach: { m: i, joint: 'wrR', offset: [-0.05, 0.05, 0] }, yaw: 0 });
+    });
+    return { members: out, props };
+  },
+});
+
+// --- park-fun (2026-11-30): photographs in front of the Conservatory, and bikes on the Panhandle path ---------
+
+/**
+ * A family has its picture taken in front of a landmark: the group faces the building (-z); the family stands with
+ * its back to it and faces the photographer. Every 14 s: line up, "closer!", smile, the children jump, look at
+ * the picture, laugh. A second photographer works with a tripod on the building itself.
+ */
+def('family-photo', {
+  label: 'A family photograph in front of the Conservatory, and a photographer with a tripod', radius: 4.2, stare: 'look',
+  cast: () => [adult('photographer'), adult('parent', { slot: 0 }), adult('parent', { slot: 1 }), child('kid', { slot: 2 }), child('kid', { slot: 3 }), adult('tripod')],
+  frame(g, t, ms) {
+    const u = cyc(t, 14), out = [], props = [];
+    const smile = pulse(u, 4, 9, 0.4), jump = u > 6.2 && u < 7.4 ? Math.sin(((u - 6.2) / 1.2) * Math.PI) : 0, look = pulse(u, 9.5, 13, 0.5);
+    const row = [-0.95, -0.32, 0.3, 0.92];
+    ms.forEach((m, i) => {
+      const d = m.d;
+      if (m.role === 'photographer') {
+        const closer = pulse(u, 1, 3.5, 0.4);
+        let pose = { ...stand(d), footL: [-0.17, d.ankleY, 0.05], footR: [0.15, d.ankleY, -0.1], hNod: 0.05,
+          handL: [-0.07, d.H * 0.89, -0.2], handR: [0.08, d.H * 0.89, -0.21], elbowL: [-1, -0.6, 0], elbowR: [1, -0.6, 0] };
+        if (closer > 0) pose = blendPose(pose, { ...pose, handL: side(-1, 0.05, -0.05 + 0.15 * Math.sin(t * 9), -0.35), handR: side(1, 0.1, -0.4, -0.1), hNod: -0.05, mouth: 0.6 }, closer, d);
+        if (look > 0) pose = blendPose(pose, { ...pose, handL: [-0.06, d.H * 0.62, -0.3], handR: [0.06, d.H * 0.62, -0.3], hNod: 0.5 }, look, d);
+        out.push({ x: 0, z: 3.4 - 0.6 * look, heading: 0, pose });
+        props.push({ type: 'camera', attach: { m: i, joint: 'wrR', offset: [-0.07, 0.02, -0.02] } });
+      } else if (m.role === 'tripod') {
+        const step = pulse(cyc(t + 5, 19), 10, 15, 0.8);
+        const pose = { ...stand(d), cBend: 0.18 * (1 - step), hNod: 0.25 * (1 - step) - 0.35 * step, handL: [-0.08, 1.46 - 0.0 * step, -0.33], handR: [0.09, 1.44, -0.35], elbowL: [-1, -0.5, 0], elbowR: [1, -0.5, 0] };
+        const p2 = step > 0.5 ? { ...stand(d), hNod: -0.35, handL: side(-1, 0.05, -0.5, 0.05), handR: side(1, -0.1, -0.15, -0.2) } : pose;
+        out.push({ x: 3.4, z: 2.4 + 0.5 * step, heading: -0.25, pose: p2 });
+        props.push({ type: 'tripod', x: 3.4 - 0.45 * Math.sin(-0.25), y: 0, z: 2.4 - 0.45 * Math.cos(-0.25), yaw: -0.25 });
+      } else {
+        // the family, backs to the building; the parents put an arm round each other, the children in front
+        const kid = m.kind === 'child', x = row[m.slot] * (kid ? 0.9 : 1), z = kid ? -1.0 : -1.7;
+        let pose = { ...stand(d), hTurn: 0.25 * Math.sin(t * 0.5 + i) * (1 - smile), mouth: 0.35 * smile };
+        if (!kid) pose = m.slot === 0 ? { ...pose, handL: [-0.42, d.H * 0.7, 0.12], elbowL: [-1, 0, 0.5], handR: side(1, 0.02, -0.5, -0.05) }
+          : { ...pose, handR: [0.42, d.H * 0.7, 0.12], elbowR: [1, 0, 0.5], handL: side(-1, 0.02, -0.5, -0.05) };
+        else if (jump > 0) pose = { ...pose, handL: side(-1, 0.2, 0.5, -0.05), handR: side(1, 0.2, 0.5, -0.05), mouth: 0.9 };
+        else pose = { ...pose, handL: side(-1, 0.1, -0.1 + 0.1 * smile, -0.3), handR: side(1, 0.1, 0.1 * smile, -0.3) }; // a peace sign for the camera
+        if (look > 0.3) pose = laugh(d, t + i, pose, { k: 0.6 * look, hands: false });
+        out.push({ x, z, heading: Math.PI, lift: kid ? 0.35 * jump : 0, pose });
+      }
+    });
+    return { members: out, props };
+  },
+});
+
+/** Riders on a park bike path: a family of three in a line one way, a commuter the other way; back and forth along the path. */
+function riding(d, travelled, o = {}) {
+  const s = d.H / 1.72, a = (travelled / 5.2) * TAU, r = 0.17 * s, cy = 0.3 * s;
+  const pedal = (ph, x) => [x, cy + r * Math.cos(ph) + d.ankleY * 0.9, -r * Math.sin(ph)];
+  return {
+    hipY: 0.96 * s, pz: 0.12 * s, pBend: 0.25, cBend: 0.32, hNod: -0.3 + (o.look ?? 0), seated: true,
+    footL: pedal(a, -0.12 * s), footR: pedal(a + Math.PI, 0.12 * s), kneeL: [-0.15, 0.4, -1], kneeR: [0.15, 0.4, -1], pointL: 0.25, pointR: 0.25,
+    handL: [-0.24 * s, 1.0 * s, -0.4 * s], handR: [0.24 * s, 1.0 * s, -0.4 * s], elbowL: [-0.6, -0.3, 0.3], elbowR: [0.6, -0.3, 0.3],
+  };
+}
+def('bike-ride', {
+  label: 'Bikes on the park path: a family in a line and a commuter', radius: 3, stare: 'look', path: true,
+  cast: () => [adult('rider', { slot: 0, speed: 3.6 }), child('rider', { slot: 1, speed: 3.6 }), adult('rider', { slot: 2, speed: 3.6 }), adult('rider', { slot: 3, speed: 5.4, commuter: true })],
+  frame(g, t, ms) {
+    const path = g.path ?? [[-60, 0], [60, 0]], total = pathLength(path), out = [], props = [];
+    ms.forEach((m, i) => {
+      const d = m.d, sc = d.H / 1.72;
+      // the family rides 4.5 m apart; the commuter starts half a lap round
+      const s0 = cyc(t * m.speed - (m.commuter ? total : m.slot * 4.5), 2 * total), back = s0 > total, s = back ? 2 * total - s0 : s0;
+      const [px, pz, dir] = alongPath(path, clamp(s, 0.5, total - 0.5));
+      const heading = back ? dir + Math.PI : dir, lateral = 0.9;
+      const x = px + Math.cos(heading) * lateral, z = pz + Math.sin(heading) * lateral;
+      let pose = riding(d, t * m.speed, { look: m.slot === 1 ? 0.1 * Math.sin(t) : 0 });
+      // the parent at the back rings the bell and points out something to the child now and then
+      if (m.slot === 2 && cyc(t, 17) < 2.5) pose = { ...pose, handR: side(1, 0.3, 0.1, -0.35), hTurn: 0.4 };
+      out.push({ x, z, heading, pose, turnable: false });
+      props.push({ type: 'bike', x, y: 0, z, yaw: heading, s: sc, color: g.seed + i });
     });
     return { members: out, props };
   },

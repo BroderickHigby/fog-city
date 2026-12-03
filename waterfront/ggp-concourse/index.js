@@ -6,6 +6,7 @@
 // landmarks (content/landmarks.json). Placement: layout.mjs. Built when the eye comes within
 // 1.4 km, drawn by distance tier; lamp globes follow the city's night level.
 import * as T from 'three';
+import { leafLook, bendLeafNormals } from '../../src/render/leaf-look.ts';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {CITY_ASSET_ROOT} from '../asset-root.mjs';
@@ -14,6 +15,7 @@ import {fcUniforms} from '../../src/render/materials.ts';
 import {CENTRE, FOUNTAINS, concourseTrees, benchRows, lamps, toWorld} from './layout.mjs';
 import {passCullFor, cullStaticInstances} from '../../src/render/pass-cull.ts';
 import {createConcourseFloor, createAcademyForecourt} from './surface.js';
+import {createDeYoungGarden} from './de-young-garden.js';
 import landmarksDoc from '../../content/landmarks.json';
 import {toLocal} from '../../src/geo/project.ts';
 
@@ -193,7 +195,8 @@ export function createMusicConcourse(scene, ground, renderer) {
     const spray = loader.load(sprayUrl);
     spray.colorSpace = T.SRGBColorSpace; spray.anisotropy = maxAniso;
     const woodMat = new T.MeshStandardMaterial({vertexColors: true, roughness: 0.92});
-    const leafMat = new T.MeshStandardMaterial({vertexColors: true, map: spray, alphaTest: 0.45, side: T.DoubleSide, roughness: 0.8});
+    // tree-leaves (2026-11-30): the shared leaf look (light through the leaf, soft edges, one crown volume)
+    const leafMat = leafLook(new T.MeshStandardMaterial({vertexColors: true, map: spray, alphaTest: 0.45, side: T.DoubleSide, roughness: 0.85}));
     const trees = concourseTrees();
     const passCull = scene.isScene ? passCullFor(scene) : null;
     // cells of trees, each with a near and a far instanced tier
@@ -204,6 +207,7 @@ export function createMusicConcourse(scene, ground, renderer) {
       cells.get(key).push(t);
     }
     const protos = [pollard(true, 11), pollard(true, 29)], far = pollard(false, 11);
+    for (const p of [...protos, far]) bendLeafNormals(p.leaves, {amount: 0.6, occlusion: 0.35});
     const o = new T.Object3D();
     for (const list of cells.values()) {
       let cx = 0, cz = 0;
@@ -293,6 +297,7 @@ export function createMusicConcourse(scene, ground, renderer) {
     return done === LANDMARKS.length;
   }
 
+  const garden = createDeYoungGarden(scene, ground);   // the de Young's lawn palms, path and sculpture, and the lawn's light on the copper
   const tiers2 = FAR_TIERS.map((t) => ({...t, root: null, far: null, loading: false, useFar: false}));
   function farTiers(eye) {
     for (const t of tiers2) {
@@ -321,6 +326,7 @@ export function createMusicConcourse(scene, ground, renderer) {
     group,
     update(eye) {
       farTiers(eye);
+      garden.update(eye, tiers2[0]);
       const d = Math.hypot(eye.x - CENTRE[0], eye.z - CENTRE[1], Math.max(0, eye.y - 200));
       const now = performance.now();
       if (aniso < 1 && now > anisoAt) { anisoAt = now + 1500; if (sharpenLandmarks()) aniso = 1; }

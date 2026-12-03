@@ -1,4 +1,5 @@
 import { rgb } from '../marina-landmarks/geometry.js';
+import { BOULEVARD } from './boulevard-options.mjs';
 
 const walls = ['#ddcfb1','#eadfcd','#d4b392','#c5c2b4','#ded5c9','#b3b9ad','#e7ddba',
   '#c3b5aa','#d7bcab','#b8c3c1','#d3caba','#ebe6de','#bdc0b3','#c4b099','#d9c4b5'];
@@ -6,6 +7,10 @@ const wood = ['#785648','#59483b','#493f3a','#856849','#644532','#655949','#503d
 const doors = ['#5a3930','#4e5950','#473d37','#3c5059','#665344','#4f443d','#394742'];
 const trims = ['#eee4d1','#ded8ca','#e0d9c7','#d4c5ac','#f2eae1','#cbbdaa'];
 const glazing = ['#52646a','#67797a','#536372','#687677','#5c6a6d','#596d72'];
+// Marina Boulevard pass 3 (boulevard-options.mjs, BOULEVARD.fine): glass that mirrors the open sky over the
+// Green, curtains behind it, and paint lifted to the row's real light creams, pinks and blues.
+const skyGlazing = ['#7d94a6','#8a9faa','#778fa5','#8fa2ab','#8398a4','#7c93a3'];
+const drapes = ['#f1ece0','#e9e1cf','#f4f1ea','#dcd6c8','#efe6d6','#e3ded3'];
 const roofTile = ['#8d5141','#a45e45','#855044','#96614d','#7c4d3c'];
 // Identifiable finishes in Figures 47 and 65 of SF Planning’s adopted Marina context
 // statement, plus the documented material of 369 and the white stucco at 465.
@@ -30,10 +35,36 @@ const overrides = {
 };
 const choose = (a,n) => rgb(a[n % a.length]);
 
+// Lift a documented wall colour toward the sunlit plaster of the photographs: the same hue, a little more
+// chroma and value. A grey stays a grey; a cream, pink or ochre reads as one from the Green.
+export function liftPaint(hex, { chroma = BOULEVARD.paint.chroma, value = BOULEVARD.paint.value } = {}) {
+  const v = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255), hi = Math.max(...v), lo = Math.min(...v);
+  const mean = (v[0] + v[1] + v[2]) / 3, gain = Math.min(value, .97 / Math.max(hi, .01));
+  const out = v.map(x => Math.max(0, Math.min(1, (mean + (x - mean) * (hi - lo > .035 ? chroma : 1)) * gain)));
+  return '#' + out.map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
+}
+
 export function finish(lot) {
-  const n = lot.seed, base = overrides[lot.address] || walls[n % walls.length];
+  const fine = BOULEVARD.fine;
+  const n = lot.seed, documented = overrides[lot.address] || walls[n % walls.length], base = fine ? liftPaint(documented) : documented;
   const siding = rgb(base);
   const scale = (c, factor) => c.map(v => v * factor);
+  if (fine) {
+    const glass = choose(skyGlazing, n >>> 4), trim = choose(trims, n >>> 2);
+    return {
+      wall: siding, plinth: scale(siding,.82), shadow: rgb('#4d4940'),
+      trim, door: choose(doors,n >>> 3), wood: choose(wood,n >>> 1),
+      // Garage doors on the row are painted to the house or left as stained wood: seldom darker than the wall.
+      garage: n % 3 ? (n % 2 ? scale(siding,.9) : rgb('#e9e4d8')) : choose(wood,n >>> 1),
+      sash: n % 5 ? choose(trims,n >>> 3) : rgb('#574f44'),
+      glass, skyGlass: scale(glass,1.16),
+      tile: choose(roofTile,n >>> 2), slate:rgb('#585756'), roof:rgb('#66625b'), rail:rgb('#33322e'),
+      cedar:rgb('#926a4a'), seam:scale(siding,.72), stone:rgb('#b6a99a'),
+      // Pass 3 extras: the switch `fine` turns the new window, roof and balcony detail on in model.js.
+      fine: true, drape: choose(drapes, n >>> 1), sheer: rgb('#cfd6d8'), pot: rgb('#a8684e'),
+      awning: rgb(['#2f4a3c','#7a2f2a','#27405e','#d8cfb8'][n % 4]), soffit: rgb('#5b4a3e'),
+    };
+  }
   return {
     wall: siding, plinth: scale(siding,.82), shadow: rgb('#4d4940'),
     trim: choose(trims, n >>> 2), door: choose(doors,n >>> 3), wood: choose(wood,n >>> 1),

@@ -11,7 +11,8 @@ export const FAN_LOT = Object.freeze({
 
 const STEEL = rgb(0x284941), BEAM = rgb(0x45615b), RAIL = rgb(0x9ba9a0);
 const DECK = rgb(0xb18b7b), FASCIA = rgb(0xb69580);
-const BOTTLE = rgb(0x176349), GREEN_EDGE = rgb(0x4eb490), INNER = rgb(0x244b44);
+// Sea-green ribs, as the Commons photographs show them (the frame was drawn darker and thinner before).
+const BOTTLE = rgb(0x2c7a66), GREEN_EDGE = rgb(0x58a88f), INNER = rgb(0x244b44);
 const RED = rgb(0xb3272c), RED_TRIM = rgb(0xe14d43);
 const LEATHER = rgb(0x996844), WELT = rgb(0x654128), LACE = rgb(0xbb9367);
 
@@ -80,16 +81,22 @@ function bottle(out, floor) {
   }
   for(const [i,[t,r]] of profile.entries()){
     // Radial webs are open to daylight. Their depth is quite visible on the real structure.
-    const wide=i===profile.length-1?.3:.13;
+    const wide=i===profile.length-1?.3:.16;
+    const deep=Math.min(.55,r*.32);
     skin(out.steel,t-wide,r,t+wide,r,GREEN_EDGE);
-    skin(out.steel,t+wide,r,t+wide,r-.36,BOTTLE);
-    skin(out.steel,t-wide,r-.36,t-wide,r,BOTTLE);
+    skin(out.steel,t+wide,r,t+wide,r-deep,BOTTLE);
+    skin(out.steel,t-wide,r-deep,t-wide,r,BOTTLE);
   }
-  for(let side=0;side<10;side++) {
-    const angle=TAU*side/10;
+  // Sixteen longitudinal ribs: a radial plate with an outer flange. With the rings they make the open cells.
+  for(let side=0;side<16;side++) {
+    const angle=TAU*side/16;
     for(let i=0;i<profile.length-1;i++){
       const [t,r]=profile[i],[t1,r1]=profile[i+1];
-      out.steel.beam(vertex(t,r-.16,angle),vertex(t1,r1-.16,angle),.21,BOTTLE,.23);
+      const d0=Math.min(.5,r*.3), d1=Math.min(.5,r1*.3), w0=.11/r, w1=.11/r1;
+      const a=vertex(t,r,angle),b=vertex(t1,r1,angle),c=vertex(t1,r1-d1,angle),d=vertex(t,r-d0,angle);
+      out.steel.quad(a,b,c,d,BOTTLE);out.steel.quad(d,c,b,a,BOTTLE);
+      const e=vertex(t,r+.01,angle-w0),f=vertex(t1,r1+.01,angle-w1),g=vertex(t1,r1+.01,angle+w1),h=vertex(t,r+.01,angle+w0);
+      out.steel.quad(e,f,g,h,GREEN_EDGE);out.steel.quad(h,g,f,e,GREEN_EDGE);
     }
   }
   // Wraparound fascia fitted in 2025. Its red face and returns read from both sidelines.

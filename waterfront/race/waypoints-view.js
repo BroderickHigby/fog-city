@@ -1,9 +1,11 @@
 // Race Dax: the waypoints drawn (waypoints.mjs places them) and their HUD. Shown only in a race.
-// Two instanced draws (the turn boards, the gates), emissive (unlit, untouched by fog, so they read
+// Four instanced draws (the turn boards, their posts, the posts' base plates and reflective bands, the gates); the boards
+// and gates emissive (unlit, untouched by fog, so they read
 // by day, at night, in fog and in the wet), no shadows, no colliders, each owned by
 // cullStaticInstances(mesh, passCullFor(scene)). The HUD: the next turn ("Left · 120 m") and, off the
 // course, an arrow back to it.
 import * as T from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { cullStaticInstances, passCullFor } from '../../src/render/pass-cull.ts';
 import { WAYPOINTS, courseCorners, cornerBoards, courseGates, turnWarning, backToCourse } from './waypoints.mjs';
 import { circleBlocked, segmentBlocked } from '../../src/sim/world.ts';
@@ -49,6 +51,14 @@ function hudElement(doc, id, css) {
   doc.body.append(el);
   return el;
 }
+/** The turn line's place (CSS px from the top): at least `top`, 8 px under a shown caption, and on a phone
+ * (width <= `phone`) 8 px under the position line; "Back to the course" goes `back` px under it. */
+export const TURN_LINE = Object.freeze({ top: 58, gap: 8, back: 46, phone: 640 });
+/** caption, status: the bottom (px) of Dax's caption and of the position line, 0 when not shown; width: the view's. */
+export function turnLineTop({ caption = 0, status = 0, width = 1024 } = {}) {
+  const L = TURN_LINE;
+  return Math.round(Math.max(L.top, caption > 0 ? caption + L.gap : 0, width <= L.phone && status > 0 ? status + L.gap : 0));
+}
 const ARROW = '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M12 2 L20 12 L15 12 L15 22 L9 22 L9 12 L4 12 Z" fill="currentColor"/></svg>';
 
 /**
@@ -79,6 +89,33 @@ export function createWaypoints({ scene, route, world, ground, from, to, camera 
     boardMesh.setColorAt(i, col.setRGB(1, 1, 1));
   });
   boardMesh.count = boards.length;
+  // The boards' posts (one draw): two galvanised round poles (0.24 m) under each board, from the ground to
+  // its lower edge, so a raised board reads as a sign beside the road, not a wall across it. Lit metal.
+  const postGeo = mergeGeometries([-1, 1].map((k) => new T.CylinderGeometry(.12, .12, 1, 10, 1, true).translate(k * (B.w / 2 - .55), .5, 0)));
+  const postMesh = new T.InstancedMesh(postGeo, new T.MeshStandardMaterial({ color: '#8b939b', metalness: .7, roughness: .45 }), Math.max(1, boards.length));
+  // Their fittings (one draw, not stretched with the pole): a square base plate on the ground and a
+  // reflective band (white over amber, unlit so it shows in the lights at night) 0.9 to 1.3 m up.
+  const fitGeo = mergeGeometries([-1, 1].flatMap((k) => {
+    const x = k * (B.w / 2 - .55);
+    const paint = (geo, hex) => { const c = new T.Color(hex), n = geo.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) c.toArray(a, i * 3); geo.setAttribute('color', new T.BufferAttribute(a, 3)); return geo; };
+    return [paint(new T.BoxGeometry(.62, .05, .62).translate(x, .025, 0), '#3a3f45'),
+      paint(new T.CylinderGeometry(.13, .13, .2, 10, 1, true).translate(x, 1.2, 0), '#f4f7fa'),
+      paint(new T.CylinderGeometry(.13, .13, .2, 10, 1, true).translate(x, .98, 0), '#ffb020')];
+  }));
+  const fitMesh = new T.InstancedMesh(fitGeo, new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), Math.max(1, boards.length));
+  fitMesh.name = 'race:turn-post-fittings';
+  postMesh.name = 'race:turn-posts';
+  const placePost = (i, k) => {
+    const b = boards[i], len = Math.max(.01, b.y - B.h / 2);
+    q.setFromAxisAngle(up, -b.heading + Math.PI);
+    p.set(b.x, b.ground, b.z); sc.set(k, len * k, k);
+    postMesh.setMatrixAt(i, k < .02 ? m.makeScale(0, 0, 0) : m.compose(p, q, sc));
+    // (the band shows only when the pole is long enough to carry it)
+    sc.set(k, k, k);
+    fitMesh.setMatrixAt(i, k < .02 ? m.makeScale(0, 0, 0) : m.compose(p, q, sc));
+  };
+  boards.forEach((_, i) => placePost(i, 1));
+  postMesh.count = boards.length; fitMesh.count = boards.length;
   const gateMesh = new T.InstancedMesh(new T.PlaneGeometry(G.w, G.h), unlit(gateTexture()), Math.max(1, gates.length));
   gateMesh.name = 'race:gates';
   gates.forEach((g, i) => {
@@ -88,15 +125,30 @@ export function createWaypoints({ scene, route, world, ground, from, to, camera 
     gateMesh.setColorAt(i, col.setRGB(.45, .45, .45));
   });
   gateMesh.count = gates.length;
-  for (const mesh of [boardMesh, gateMesh]) {
+  for (const mesh of [boardMesh, gateMesh, postMesh, fitMesh]) {
     mesh.castShadow = false; mesh.receiveShadow = false; mesh.visible = false; mesh.renderOrder = 3;
     scene.add(mesh);
     if (registry) cullStaticInstances(mesh, registry);
   }
   const doc = globalThis.document;
-  const turnEl = doc ? hudElement(doc, 'race-turn', 'position:fixed;left:50%;top:136px;transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:8px;padding:6px 14px 6px 10px;border-radius:6px;background:rgba(16,20,26,.82);color:#ffd23a;font:700 18px/1.1 system-ui,sans-serif;border-bottom:2px solid #ffb020;pointer-events:none') : null;
-  const backEl = doc ? hudElement(doc, 'race-back', 'position:fixed;left:50%;top:184px;transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:8px;padding:6px 14px 6px 10px;border-radius:6px;background:rgba(40,12,12,.85);color:#ffd0c8;font:700 16px/1.1 system-ui,sans-serif;border-bottom:2px solid #ff5b5b;pointer-events:none') : null;
-  let next = -1, shown = false, lastTurn = '', lastBack = '';
+  // (review 2026-11-30: the turn line sits high, under the standings, so it never covers the boards at 40 m)
+  const turnEl = doc ? hudElement(doc, 'race-turn', 'position:fixed;left:50%;top:58px;transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:8px;padding:6px 14px 6px 10px;border-radius:6px;background:rgba(16,20,26,.82);color:#ffd23a;font:700 18px/1.1 system-ui,sans-serif;border-bottom:2px solid #ffb020;pointer-events:none') : null;
+  const backEl = doc ? hudElement(doc, 'race-back', 'position:fixed;left:50%;top:104px;transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:8px;padding:6px 14px 6px 10px;border-radius:6px;background:rgba(40,12,12,.85);color:#ffd0c8;font:700 16px/1.1 system-ui,sans-serif;border-bottom:2px solid #ff5b5b;pointer-events:none') : null;
+  let next = -1, shown = false, lastTurn = '', lastBack = '', placeAge = 0;
+  // (repair 2026-11-30: the turn line goes under Dax's caption when one shows and, on a phone, under the
+  // position line at the right; "Back to the course" sits 46 px under the turn line)
+  const bottomOf = (id) => {
+    const el = doc?.getElementById?.(id);
+    if (!el || el.hidden) return 0;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 ? r.bottom : 0;
+  };
+  const placeHud = () => {
+    if (!doc) return;
+    const top = turnLineTop({ caption: bottomOf('race-caption'), status: bottomOf('race-status'), width: globalThis.innerWidth ?? 1024 });
+    if (turnEl && turnEl.style.top !== top + 'px') turnEl.style.top = top + 'px';
+    if (backEl && backEl.style.top !== top + TURN_LINE.back + 'px') backEl.style.top = top + TURN_LINE.back + 'px';
+  };
   // (a board the camera comes near shrinks away, so a board never fills the view as the chase
   // camera swings out through a turn: whole from WAYPOINTS.near[1] m, gone at near[0] m)
   const boardScale = new Float32Array(boards.length).fill(1), eye = new T.Vector3();
@@ -112,7 +164,7 @@ export function createWaypoints({ scene, route, world, ground, from, to, camera 
     corners, boards, gates, info: () => ({ ...info, shown }),
     /** Each frame. s: the race's counted metre; car: the player's car; racing: the race runs (else all hidden). */
     update(dt, { racing = false, s = 0, car = null, speed = 0, best = s } = {}) {
-      if (shown !== racing) { shown = racing; boardMesh.visible = gateMesh.visible = racing; }
+      if (shown !== racing) { shown = racing; boardMesh.visible = gateMesh.visible = postMesh.visible = fitMesh.visible = racing; }
       if (!racing) {
         if (turnEl && !turnEl.hidden) turnEl.hidden = true;
         if (backEl && !backEl.hidden) backEl.hidden = true;
@@ -125,7 +177,7 @@ export function createWaypoints({ scene, route, world, ground, from, to, camera 
         for (let i = 0; i < boards.length; i++) {
           const b = boards[i], d = Math.hypot(b.x - eye.x, b.ground + b.y - eye.y, b.z - eye.z);
           const k = d >= hi ? 1 : d <= lo ? 0 : (d - lo) / (hi - lo);
-          if (Math.abs(k - boardScale[i]) > .02 || (k === 1) !== (boardScale[i] === 1)) { boardScale[i] = k; placeBoard(i, k); }
+          if (Math.abs(k - boardScale[i]) > .02 || (k === 1) !== (boardScale[i] === 1)) { boardScale[i] = k; placeBoard(i, k); placePost(i, k); }
         }
       }
       // Gates: the next one bright, the ones after it dim, the passed ones gone.
@@ -149,6 +201,7 @@ export function createWaypoints({ scene, route, world, ground, from, to, camera 
           lastTurn = key;
           turnEl.hidden = !w;
           if (w) turnEl.innerHTML = `<span style="display:inline-flex;transform:rotate(${(Math.max(-1.6, Math.min(1.6, w.angle)) * 180 / Math.PI).toFixed(0)}deg)">${ARROW}</span><span>${w.text}</span>`;
+          if (w) { placeHud(); placeAge = 0; }
         }
       }
       // Off the course: an arrow back to it.
@@ -160,8 +213,11 @@ export function createWaypoints({ scene, route, world, ground, from, to, camera 
           lastBack = key;
           backEl.hidden = !b;
           if (b) backEl.innerHTML = `<span style="display:inline-flex;transform:rotate(${(b.bearing * 180 / Math.PI).toFixed(0)}deg)">${ARROW}</span><span>Back to the course · ${Math.round(b.dist)} m</span>`;
+          if (b) { placeHud(); placeAge = 0; }
         }
       }
+      // (a caption can come or go while a line shows: measure again 4 times a second)
+      if ((w || b) && (placeAge += dt) > .25) { placeAge = 0; placeHud(); }
     },
   };
 }

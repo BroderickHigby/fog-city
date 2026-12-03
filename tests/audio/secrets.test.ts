@@ -15,7 +15,7 @@ const HEADER = /xi-api-key/i;
 const API_HOST = /api\.elevenlabs\.io/i;
 /** The only files allowed to name the header and host: the generator, and this test. */
 // The two build-time generators (both read the key from the environment and write only audio and a manifest).
-const ALLOWED = new Set(["scripts/audio/generate-voices.ts", "scripts/audio/generate-bayfm-guide.mjs", "tests/audio/secrets.test.ts"]);
+const ALLOWED = new Set(["scripts/audio/generate-voices.ts", "scripts/audio/generate-bayfm-guide.mjs", "scripts/audio/generate-game-voices.mjs", "tests/audio/secrets.test.ts"]);
 const TEXT = /\.(ts|js|mjs|json|html|md|txt|css|map|py|sh|svg|csv|xml)$/i;
 
 function walk(dir: string, skip: (rel: string) => boolean = () => false): string[] {

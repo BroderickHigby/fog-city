@@ -9,12 +9,14 @@ import { makeCar, CAR, CAR_MAX_DV_PER_S, CAR_MAX_TURN_ACCEL } from '../../src/si
 import { DT } from '../../src/sim/contract.ts';
 import { buildWorld } from '../../src/sim/world.ts';
 import { vehicleOfCar, zoneDistance } from '../../src/sim/dodge.ts';
-import { RACE_TURN_CAP } from '../../src/sim/race-driving.ts';
+import { RACE_TURN_CAP, raceLateral, aeroGain } from '../../src/sim/race-driving.ts';
+import { REFERENCE_DRIVE } from '../../src/sim/reference-driving.ts';
 import { restingSuspension, wheelSupports } from '../suspension.mjs';
 import { collisionJolt } from '../contact-effects/jolt.mjs';
 import { keyboardSteering } from '../keyboard-steering.mjs';
 import { carLimits, stepCarBody } from './car-step.mjs';
-import { RACE_TUNES, HOT_TUNE } from './tune.mjs';
+import { RACE_TUNES, HOT_TUNE, CURRENT_TUNES } from './tune.mjs';
+import { crashReset } from './crash-view.js';
 import { raceKeys, createRaceKeysState } from './input.mjs';
 import { respawnPose, respawnSpeed, RESPAWN, createProgress } from './course.mjs';
 import { createRaceCar, stepRaceCar } from './race-car.mjs';
@@ -23,8 +25,8 @@ import { gainBoost } from './boost.mjs';
 const HZ = 60;
 const ROAD = Object.freeze({ grip: 1, drag: 0, dragRight: 0, dragRear: 0, soft: 0, wheels: ['pavement', 'pavement', 'pavement', 'pavement'] });
 const flatWorld = buildWorld([{ tileId: 'flat', buildings: [], ground: null }]);
-/** The tunes the harness compares: today's arcade cab (no race field) and the two race tunes, on the taxi. */
-export const TUNES = Object.freeze({ today: null, race: RACE_TUNES.taxi, hot: HOT_TUNE });
+/** The tunes the harness compares: today's arcade cab (no race field), the race tune before the physics pass (current) and the two race tunes, on the taxi. */
+export const TUNES = Object.freeze({ today: null, current: CURRENT_TUNES.taxi, race: RACE_TUNES.taxi, hot: HOT_TUNE });
 const powerOf = (tune) => (tune ? tune.power : 1.52);
 
 // ------------------------------------------------------------------ the rig
@@ -321,7 +323,7 @@ function handbrakeSlide(tune, v0 = 20) {
 // ------------------------------------------------------------------ M3: drift and boost
 
 /** One race car on a rig: race-car.mjs composes each tick's tune from the drift and the boost meter. */
-function raceRig(tune, car, units = 0, world = flatWorld) {
+function raceRig(tune, car, units = 0, world = flatWorld, strip = false) {
   const rig = createRig({ tune, world, car });
   let rc = createRaceCar(units);
   const events = [];
@@ -335,7 +337,8 @@ function raceRig(tune, car, units = 0, world = flatWorld) {
       const r = stepRaceCar(rc, tune, input, rig.car, DT);
       rc = r.raceCar;
       for (const e of r.events) events.push({ ...e, tick: rig.stats.ticks });
-      return rig.step({ ...input, tune: r.tune });
+      // (strip: the same drift with its reward taken out, to measure what the reward is worth)
+      return rig.step({ ...input, tune: strip ? { ...r.tune, kick: 0, powerScale: 1 } : r.tune });
     },
   };
 }
@@ -434,6 +437,80 @@ function driftExit(tune, v0 = 22) {
   };
   return { centred: once(0), steerIn: once(1) };
 }
+/**
+ * The drift reward (physics pass): a drift of `seconds` at 22 m/s on full gas, let go; the speed it
+ * gains over the same drift with its reward taken out, at its most within 4 s, and the time it lasts
+ * (the gain over 1 m/s).
+ */
+function driftReward(tune, seconds, v0 = 22) {
+  if (!tune) return null;
+  const run = (strip) => {
+    const r = raceRig(tune, startAt(v0), 0, flatWorld, strip);
+    const v = [];
+    for (let i = 0; i < (seconds + 4) * HZ; i++) {
+      const t = i / HZ, held = t < seconds;
+      r.step({ throttle: 1, steer: t < .1 ? 1 : 0, brake: 0, drift: held });
+      if (!held) v.push(Math.hypot(r.car.speed, r.car.lateral));
+    }
+    return v;
+  };
+  const a = run(false), b = run(true), gain = a.map((x, i) => x - b[i]);
+  const most = Math.max(...gain);
+  return { gain: most, lasts: gain.filter((g) => g > 1).length / HZ, at: gain.indexOf(most) / HZ };
+}
+
+/** The crash rows (physics pass): into a 2 m wall at a speed and angle (90: a broadside slide). Tumble, how far it rolled, where it rests, the reset. */
+function crashRows(tune) {
+  const out = {};
+  for (const [v, deg] of [[20, 10], [20, 60], [30, 30], [25, 90], [35, 60], [40, 90]]) {
+    const h = deg * Math.PI / 180;
+    const car = deg === 90 ? { ...makeCar(-4, 0, 0), lateral: v } : { ...makeCar(-7, 0, h), speed: v };
+    const rig = createRig({ tune, world: wallWorld, car });
+    let start = null, most = 0, rest = null, reset = null, wheels = null, impact = 0;
+    for (let i = 0; i < 9 * HZ; i++) {
+      rig.step({ throttle: 0, steer: 0, brake: 0 });
+      const s = rig.suspension, t = (i + 1) / HZ;
+      impact = Math.max(impact, rig.car.impactSpeed ?? 0);
+      if (s.tumble) {
+        if (start === null) start = t;
+        most = Math.max(most, Math.abs(s.tumble.angle));
+        if (rest === null && s.tumble.settled) rest = t;
+        if (crashReset(s)) { reset = t; break; }
+      } else if (start !== null) { wheels = t; break; }
+    }
+    out[`${v}@${deg}`] = { closing: impact, tumble: start !== null, rolledDeg: most * 180 / Math.PI, start, rest, reset, wheels };
+  }
+  return out;
+}
+
+/**
+ * Roll drag (reference, brief A9): each crash row that tumbles, as one mean deceleration from the tick
+ * the tumble starts to rest. `v`: the planar speed after that tick (m/s); `metres`: the path slid until
+ * the planar speed falls under 0.6 m/s, the wheels come down, or the reset is due (sum of v x dt);
+ * `g`: v^2 / (2 g metres), the measure the staged rollover papers give; `quarterTurns`: the largest body
+ * turn over 90 degrees. The car slides along the 2 m wall it hit, so a wall rub is in the number.
+ */
+export function rollDrag(tune) {
+  const out = {};
+  for (const [v, deg] of [[25, 90], [35, 60], [40, 90]]) {
+    const h = deg * Math.PI / 180;
+    const car = deg === 90 ? { ...makeCar(-4, 0, 0), lateral: v } : { ...makeCar(-7, 0, h), speed: v };
+    const rig = createRig({ tune, world: wallWorld, car });
+    let v0 = null, metres = 0, most = 0, time = 0, sliding = true;
+    for (let i = 0; i < 9 * HZ; i++) {
+      rig.step({ throttle: 0, steer: 0, brake: 0 });
+      const s = rig.suspension, planar = Math.hypot(rig.car.speed, rig.car.lateral);
+      if (v0 === null) { if (s.tumble) v0 = planar; else continue; }
+      if (!s.tumble || crashReset(s)) break;
+      most = Math.max(most, Math.abs(s.tumble.angle)); // the body may turn on after the slide stops
+      if (planar < .6) sliding = false;
+      if (sliding) { metres += planar * DT; time += DT; }
+    }
+    out[`${v}@${deg}`] = v0 === null ? null : { v: v0, metres, seconds: time, g: v0 * v0 / (2 * 9.81 * Math.max(metres, 1e-6)), quarterTurns: most / (Math.PI / 2) };
+  }
+  return out;
+}
+
 /** Test 24 (race tune): the boost punch: speed gained in 1.0 s at 30 m/s over the gas alone; from steady top speed, 1.0 s and the time to the boost ceiling with every pip. */
 function boostRace(tune) {
   if (!tune) return null;
@@ -862,6 +939,8 @@ async function lap(tune, use = { drift: true, boost: true }) {
   const { finishMetre, COURSE: course, createProgress: cp, advanceProgress, crossed } = await import('./course.mjs');
   const { layoutPickups, crosswalksNear, createPickups, stepPickups } = await import('./pickups.mjs');
   const { raceAutopilot } = await import('./autopilot.mjs');
+  // (the driver plans its braking at this tune's brake limit, so the lap shows the tune's brakes)
+  const brakePlan = tune.brake;
   const { buildProfile, createRail, stepRail, createDaxBoost, stepDaxBoost } = await import('./rival-rail.mjs');
   const { pipsReady, firing, gainBoost } = await import('./boost.mjs');
   const { circleBlocked } = await import('../../src/sim/world.ts');
@@ -878,7 +957,7 @@ async function lap(tune, use = { drift: true, boost: true }) {
     prog = advanceProgress(prog, near);
     if (crossed(prog, finish)) break;
     worstOff = Math.max(worstOff, near.dist);
-    const input = raceAutopilot(route, c, near, { lateral: tune.lateral, drift: use.drift, boost: use.boost, pips: pipsReady(r.rc.boost), firing: firing(r.rc.boost), drifting: r.rc.drift.phase === 'drift' });
+    const input = raceAutopilot(route, c, near, { lateral: tune.lateral, brakePlan, drift: use.drift, boost: use.boost, pips: pipsReady(r.rc.boost), firing: firing(r.rc.boost), drifting: r.rc.drift.phase === 'drift' });
     const t = stepPickups(pk, [{ who: 'player', x: c.x, z: c.z }], ticks);
     pk = t.pickups;
     for (const got of t.taken) r.gain(got.units, got.type);
@@ -940,6 +1019,224 @@ function fullLockCache(tune, v) {
   return lockCache.get(key);
 }
 
+// ------------------------------------------------------------------ the reference rows (race-reference-2a)
+// Like-for-like measures for the outside reference table (work/race-reference-2a/REFERENCE.md):
+// the g-g envelope, the tyre's side limit against the turn limit, the brake rise, the 63% and 90%
+// yaw response, stops on a 17% grade, the input lag of a 30 and a 120 fps frame. Times here count
+// from the tick the input first acts (t = 0), so the first sample is at 1/60 s. (The older `t63`
+// fields above count from the end of that first tick: one tick, 16.7 ms, less.)
+
+/** Every race tune the reference compares: before the physics pass (current), the race tunes, the hot tune (one for every car). */
+export const REFERENCE_TUNES = Object.freeze({
+  'current taxi': CURRENT_TUNES.taxi, 'current longshore': CURRENT_TUNES.longshore, 'current riptide': CURRENT_TUNES.riptide,
+  'race taxi': RACE_TUNES.taxi, 'race longshore': RACE_TUNES.longshore, 'race riptide': RACE_TUNES.riptide,
+  hot: HOT_TUNE,
+});
+/** The velocity of a car state on the ground plane, [x, z]. */
+const velocityOf = (c) => [Math.sin(c.heading) * c.speed + Math.cos(c.heading) * c.lateral, -Math.cos(c.heading) * c.speed + Math.sin(c.heading) * c.lateral];
+/** One tick's acceleration in the path frame, m/s^2: `along` the velocity (+ faster) and `across` it (size). */
+function pathAccel(before, after) {
+  const [x0, z0] = velocityOf(before), [x1, z1] = velocityOf(after);
+  const ax = (x1 - x0) / DT, az = (z1 - z0) / DT;
+  const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, m = Math.hypot(mx, mz) || 1;
+  return { along: (ax * mx + az * mz) / m, across: Math.abs(ax * -mz + az * mx) / m };
+}
+/** Moving mean over `n` samples (trailing), so one tick's step does not read as a peak. */
+const smooth = (a, n = 5) => a.map((_, i) => mean(a.slice(Math.max(0, i - n + 1), i + 1)));
+/** First time (s) a series sampled at t = 0, 1/HZ, ... reaches `level`, linear between samples. */
+const crossFrom0 = (series, level) => firstCross(series, level);
+
+/**
+ * The g-g envelope at v0 (brief A1): full brake with a steer from 0 to full lock, two ways: both at
+ * once from a straight cruise ("at once"), and the steer held 1.5 s first, then the brake ("trail").
+ * Per tick, the path-frame accelerations (5-tick mean) for 0.6 s or down to half of v0. Returns the
+ * largest total, the axes it is judged on (the straight full-brake peak and the steady full-lock
+ * lateral at v0) and the trace points (every third tick) for the plot.
+ */
+export function ggEnvelope(tune, v0) {
+  const steers = [0, .1, .2, .3, .4, .5, .6, .7, .8, .9, 1];
+  const runs = [];
+  for (const mode of ['at once', 'trail']) for (const steer of steers) {
+    const rig = createRig({ tune, car: startAt(v0) });
+    for (let i = 0; i < .5 * HZ; i++) rig.step({ throttle: cruise(tune, v0, rig.car.speed), steer: 0 });
+    if (mode === 'trail') for (let i = 0; i < 1.5 * HZ; i++) rig.step({ throttle: cruise(tune, v0, rig.car.speed), steer });
+    const along = [], across = [];
+    for (let i = 0; i < .6 * HZ && Math.hypot(rig.car.speed, rig.car.lateral) > v0 / 2; i++) {
+      const before = rig.car;
+      rig.step({ throttle: 0, brake: 1, steer });
+      const a = pathAccel(before, rig.car);
+      along.push(a.along); across.push(a.across);
+    }
+    const lo = smooth(along), la = smooth(across);
+    let peak = { total: 0, along: 0, across: 0 };
+    for (let i = 0; i < lo.length; i++) { const total = Math.hypot(lo[i], la[i]); if (total > peak.total) peak = { total, along: lo[i], across: la[i] }; }
+    runs.push({ mode, steer, peak, maxDecel: Math.max(...lo.map((x) => -x)), maxAcross: Math.max(...la), trace: lo.map((x, i) => [round(-x, 2), round(la[i], 2)]).filter((_, i) => i % 3 === 2) });
+  }
+  const brakeAxis = runs.find((r) => r.mode === 'at once' && r.steer === 0).maxDecel;
+  const lateralAxis = fullLock(tune, v0).lateral;
+  const top = runs.reduce((a, r) => (r.peak.total > a.peak.total ? r : a));
+  const larger = Math.max(brakeAxis, lateralAxis);
+  return { v0, brakeAxis, lateralAxis, total: top.peak.total, at: { mode: top.mode, steer: top.steer, decel: -top.peak.along, lateral: top.peak.across }, overLarger: top.peak.total / larger, circleBreak: top.peak.total > 1.15 * larger, runs };
+}
+
+/**
+ * The tyre's side limit against the turn limit at v (brief A2), m/s^2 on flat dry road at the static
+ * wheel load. `tyre`: what race-driving.ts lets the tyres hold (raceLateral: the lateral value with
+ * the arcade corner gain below 24 m/s and the speed rise above 25 m/s); `lock`: what full lock asks
+ * for (the steering geometry); `yawCap`: maxYaw x v; `measured`: the steady full-lock lateral of
+ * the harness. The turn at full lock is the least of the three: `limit` names which one holds it.
+ */
+export function sideLimits(tune, v) {
+  const tyre = raceLateral(tune, v);
+  const cornering = tune.lateral * tune.overdrive / 1.9 * aeroGain(tune, v) * (1 + .9 * Math.min(1, v / 24));
+  const turn = REFERENCE_DRIVE.wheelbase * cornering;
+  const lockAngle = Math.atan(turn / Math.max(v * v, turn / Math.tan(REFERENCE_DRIVE.steerLock)));
+  const lock = v * v * Math.tan(lockAngle) / REFERENCE_DRIVE.wheelbase;
+  const yawCap = tune.maxYaw * v;
+  const measured = fullLock(tune, v).lateral;
+  const least = Math.min(tyre, lock, yawCap);
+  return { v, tyre, lock, yawCap, measured, limit: least === tyre ? 'tyre' : least === yawCap ? 'yaw cap' : 'lock' };
+}
+
+/** Brake rise (brief A5): from the brake input to 90% of the stop's peak deceleration, by the brake key (race key map) and by a full pedal step. */
+export function brakeRise(tune, v0 = 27.78) {
+  const run = (useKey) => {
+    const rig = createRig({ tune, car: startAt(v0) });
+    const keys = keyMap(tune);
+    const decel = [0];
+    for (let i = 0; i < 1.2 * HZ; i++) {
+      const before = rig.car;
+      rig.step(useKey ? keys({ brake: true }, rig.car.speed) : { throttle: 0, brake: 1, steer: 0 });
+      decel.push(-pathAccel(before, rig.car).along);
+    }
+    const peak = Math.max(...decel);
+    return { peak, t90: crossFrom0(decel, .9 * peak), t50: crossFrom0(decel, .5 * peak) };
+  };
+  return { key: run(true), pedal: run(false) };
+}
+
+/**
+ * Steering response like for like (brief A6), properly timed from t = 0: a stick step to half the
+ * full-lock yaw (stickStep's steer), and the right key held (the key map's wind). Time to 63% and
+ * to 90% of the steady yaw (ISO 7401's response time is the 90% one), and the yaw overshoot. `ramp`:
+ * the time the input takes to reach its final value (stick: one tick; keys: to full lock).
+ */
+export function steerResponse(tune, v0 = 30) {
+  const stick = stickStep(tune, v0);
+  const s = holdSteer(tune, v0, stick.steer, 2.0, .25).yaw;
+  const yawS = [0, ...s], steadyS = mean(s.slice(-HZ / 2));
+  const rig = createRig({ tune, car: startAt(v0) });
+  const keys = keyMap(tune);
+  const yawK = [0];
+  for (let i = 0; i < 2.5 * HZ; i++) {
+    rig.step({ ...keys({ right: true }, rig.car.speed), throttle: cruise(tune, v0, rig.car.speed) });
+    yawK.push(yawOf(rig.car));
+  }
+  const steadyK = mean(yawK.slice(-HZ / 2));
+  return {
+    v0,
+    stick: { t63: crossFrom0(yawS, .632 * steadyS), t90: crossFrom0(yawS, .9 * steadyS), overshoot: Math.max(...yawS) / steadyS - 1, ramp: 1 / HZ },
+    keys: { t63: crossFrom0(yawK, .632 * steadyK), t90: crossFrom0(yawK, .9 * steadyK), overshoot: Math.max(...yawK) / steadyK - 1, ramp: keyStep(tune, v0).full },
+  };
+}
+
+/** A plane at `grade` (rise over run; + falls toward the north, the way a car at heading 0 drives). */
+function gradeWorld(grade) {
+  const nz = 81, cell = 5, z0 = -340;
+  const heights = [];
+  for (let iz = 0; iz < nz; iz++) for (let ix = 0; ix < 9; ix++) heights.push(grade * (z0 + iz * cell));
+  return buildWorld([{ tileId: 'grade', buildings: [], ground: { x0: -20, z0, cellSizeM: cell, nx: 9, nz, heights } }]);
+}
+/**
+ * A stop with the brake key from v0 (brief A3), after `settle` s of cruise at v0 so the car follows the
+ * slope (a car set down at speed on a down grade flies before it lands); `steer(car)` keeps it on its
+ * line. Distance along the path from the brake key; mean deceleration v0'^2 / 2d with v0' the speed
+ * at the key. `air`: ticks off the ground during the stop.
+ */
+function settledStop(tune, world, car, { v0 = 27.78, settle = 1.5, steer = () => 0 } = {}) {
+  const rig = createRig({ tune, world, car });
+  for (let i = 0; i < settle * HZ; i++) rig.step({ throttle: cruise(tune, v0, rig.car.speed), steer: steer(rig.car) });
+  const keys = keyMap(tune);
+  const vKey = Math.hypot(rig.car.speed, rig.car.lateral);
+  let t = 0, metres = 0, air = 0;
+  while (rig.car.speed > .3 && t < 20 * HZ) {
+    const { x, z } = rig.car;
+    rig.step({ ...keys({ brake: true }, rig.car.speed), steer: steer(rig.car) });
+    metres += Math.hypot(rig.car.x - x, rig.car.z - z);
+    if (rig.car.grounded === false) air++;
+    t++;
+  }
+  return { vKey, metres, seconds: t / HZ, decel: vKey * vKey / (2 * metres), air, hits: rig.car.hits };
+}
+/** The stop on a straight 17% plane: + down the slope, - up it. */
+function gradeStop(tune, grade, v0 = 27.78) {
+  return { grade, ...settledStop(tune, gradeWorld(grade), { ...startAt(v0), y: 0 }, { v0 }) };
+}
+/** The steepest 40 m of the north course (route metre, rise over run along the course) and a stop each way across it. */
+async function courseGradeStops(tune, v0 = 27.78) {
+  const { route, world } = await loadCity();
+  const { COURSE } = await import('./course.mjs');
+  const yAt = (s) => { const p = route.at(s, route.lane(s)); return meshY(world, p.x, p.z); };
+  let best = { s: 0, grade: 0 };
+  for (let s = COURSE.start + 40; s < COURSE.finish - 40; s += 5) {
+    const g = (yAt(s + 20) - yAt(s - 20)) / 40;
+    if (Math.abs(g) > Math.abs(best.grade)) best = { s, grade: g };
+  }
+  const run = (dir) => {
+    // (dir +1 drives the course's way, -1 against it: cruise in on the lane line 1.5 s, the brake key
+    // 15 m before the steep stretch's middle; pure pursuit keeps the lane)
+    const sKey = best.s - dir * 15, s0 = sKey - dir * v0 * 1.5;
+    const pts = [];
+    for (let s = s0 - dir * 20; dir > 0 ? s < sKey + 120 : s > sKey - 120; s += dir) { const q = route.at(s, route.lane(s)); pts.push([q.x, q.z]); }
+    const p = route.at(s0, route.lane(s0));
+    const heading = dir > 0 ? p.heading : p.heading + Math.PI;
+    const steerFor = pursuit(pts, (sp) => fullLockCache(tune, sp));
+    const r = settledStop(tune, world, { ...makeCar(p.x, p.z, heading, meshY(world, p.x, p.z)), speed: v0 }, { v0, steer: (c) => steerFor(c).steer });
+    return { down: dir * best.grade < 0, ...r };
+  };
+  return { metre: best.s, grade: best.grade, ways: [run(1), run(-1)] };
+}
+/**
+ * Frame rate (brief A7). main.js steps the sim at a fixed 1/60 s (an accumulator, frames up to 0.16 s),
+ * so a 30 or 120 fps display never changes the step: the stop and the side grip are the same ticks.
+ * This plays the 100 km/h stop through that frame loop (main.js frame(): accumulator += dt, a tick
+ * per 1/60 s), and gives the display lag a frame adds: from a key press to the first frame that shows
+ * its effect, at most one frame at 30 fps and one tick at 60 or 120 fps (at 120 fps every second
+ * frame runs no tick). `lagMetres`: that lag at 100 km/h.
+ */
+export function frameRate(tune, fps) {
+  const frame = 1 / fps;
+  const rig = createRig({ tune, car: startAt(27.78) });
+  const keys = keyMap(tune);
+  let acc = 0, ticks = 0;
+  for (let f = 0; f < 20 * fps && rig.car.speed > .3; f++) {
+    acc += frame;
+    while (acc >= DT - 1e-12 && rig.car.speed > .3) { acc -= DT; rig.step(keys({ brake: true }, rig.car.speed)); ticks++; }
+  }
+  const worstLag = Math.max(frame, DT);
+  return { fps, stopMetres: -rig.car.z, ticks, lateral30: fullLock(tune, 30).lateral, worstLag, lagMetres: 27.78 * worstLag };
+}
+
+/** Every reference row for one race tune; `withCity`: also the steepest 40 m of the north course. */
+export async function referenceRows(tune, { withCity = false } = {}) {
+  const sim = await import('../../src/sim/world.ts');
+  meshYFn = sim.meshGroundHeight;
+  const flat = stop(tune, 27.78);
+  return {
+    gg: Object.fromEntries([20, 30, 40].map((v) => [v, ggEnvelope(tune, v)])),
+    side: [8, 10, 15, 20, 30, 45].map((v) => sideLimits(tune, v)),
+    brakeRise: brakeRise(tune),
+    steer: steerResponse(tune, 30),
+    grade: { flat: { metres: flat.metres, decel: 27.78 * 27.78 / (2 * flat.metres) }, down17: gradeStop(tune, .17), up17: gradeStop(tune, -.17) },
+    course: withCity ? await courseGradeStops(tune) : null,
+    frames: [30, 60, 120].map((fps) => frameRate(tune, fps)),
+    wetBlind: (() => { const d = createRig({ tune, wetness: 0 }), w = createRig({ tune, wetness: 1 }); return JSON.stringify(carLimits(d.car, d.suspension, ROAD.wheels, 0, { tune })) === JSON.stringify(carLimits(w.car, w.suspension, ROAD.wheels, 1, { tune })); })(),
+    top: { plain: launch(tune).after20, boosted: boostRace(tune).maxEver },
+    rollDrag: rollDrag(tune),
+    stop100: flat.metres,
+  };
+}
+
 // ------------------------------------------------------------------ all rows
 
 /** Every row the harness can measure for one tune. `withCity`: also the corner pair and the crest. */
@@ -976,6 +1273,9 @@ export async function measure(name, { withCity = true, tune: override = undefine
   out.contact = carContact(tune);
   out.prop = propHit(tune);
   out.respawn = respawn(tune);
+  out.driftReward = { 1.2: driftReward(tune, 1.2), 2.0: driftReward(tune, 2.0) };
+  out.crash = crashRows(tune);
+  out.lateral45 = out.fullLock[45].lateral;
   // People safety over every trace above: the hardest path turn and velocity change seen.
   const traceRigs = [];
   for (const v of [8, 15, 20, 30, 45]) for (const steer of [1, -1, .5]) {
@@ -1025,6 +1325,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const names = process.argv.slice(2).filter((a) => !a.startsWith('--'));
   const withCity = process.argv.includes('--city');
   const result = {};
-  for (const name of names.length ? names : ['today']) result[name] = await measure(name, { withCity });
+  // (--reference: the reference rows of every race tune, or of the named ones: "race taxi", "hot", ...)
+  if (process.argv.includes('--reference')) for (const name of names.length ? names : Object.keys(REFERENCE_TUNES)) result[name] = await referenceRows(REFERENCE_TUNES[name], { withCity });
+  else for (const name of names.length ? names : ['today']) result[name] = await measure(name, { withCity });
   console.log(JSON.stringify(result, (k, v) => (typeof v === 'number' ? round(v, 4) : v), 1));
 }

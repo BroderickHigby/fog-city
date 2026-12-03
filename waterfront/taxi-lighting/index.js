@@ -8,6 +8,7 @@
 // It changes no vertex and no node transform of the cab. See README.md and API.md.
 import * as T from 'three';
 import { patchLens, lensBulbs } from './lens.js';
+import { registerSpot } from '../air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
 import { createGlow, GLOW_COLORS } from './glow.js';
 import { styleRoofSign, addFleetNumbers } from './sign.js';
 import { CAB_EMISSIVE, cabTargets, filament, lampWeather, setLampWeather, stopTail } from './conditions.mjs';
@@ -160,7 +161,7 @@ export function createTaxiLighting({ model, body, sign, occupants }) {
     const spill = model.getObjectByName('cab')?.userData?.lampPoints?.rearSpill ?? [0, .70, 2.38];
     rearSpill.position.fromArray(spill);
     rearSpill.target.position.set(spill[0], spill[1] - 1, spill[2] + 1.2);
-    model.add(rearSpill, rearSpill.target);
+    model.add(registerSpot(rearSpill), rearSpill.target);
   }
   // Glow anchors sit 2 cm out from each lens section, in the body group's frame.
   const modelToBody = new T.Matrix4().copy(body.matrixWorld).invert().multiply(model.matrixWorld);

@@ -1,7 +1,7 @@
 // Race Dax M3: hold to drift, release for the kick (race plan 2.4).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DRIFT, createDrift, stepDrift, driftLevel, driftHold, slipOf } from './drift.mjs';
+import { DRIFT, createDrift, stepDrift, driftLevel, driftHold, slipOf, driftPush } from './drift.mjs';
 import { createRaceCar, stepRaceCar, settleRaceCar } from './race-car.mjs';
 import { RACE_TUNES } from './tune.mjs';
 
@@ -112,4 +112,38 @@ test('race-car: the composed tune carries the drift, the kick, the thrust and th
   r = stepRaceCar(rc, tune, {}, { speed: 22, lateral: 0, sinceContact: 600 }, dt);
   assert.equal(r.tune.drift, null);
   assert.equal(r.tune.thrust, 0);
+});
+
+test('the push (physics pass): +4 m/s at 0.6 s of drift to +6.5 m/s at 2.0 s, paid evenly over 1.5 to 2.5 s, no power bonus', () => {
+  assert.deepEqual(driftPush(.5), { gain: 0, seconds: 0 });
+  assert.deepEqual(driftPush(.6), { gain: 4, seconds: 1.5 });
+  assert.deepEqual(driftPush(2), { gain: 6.5, seconds: 2.5 });
+  assert.deepEqual(driftPush(3), { gain: 6.5, seconds: 2.5 });
+  assert.ok(Math.abs(driftPush(1.3).gain - 5.25) < 1e-9 && Math.abs(driftPush(1.3).seconds - 2) < 1e-9);
+  for (const seconds of [.7, 1.2, 1.8, 2.4]) {
+    const ticks = Math.round(seconds * 60);
+    let d = createDrift(), paid = 0, most = 0, power = 0, first = -1, last = -1;
+    for (let i = 0; i < ticks + 240; i++) {
+      const r = stepDrift(d, { held: i < ticks, steer: i < 3 ? 1 : 0, throttle: 1, speed: 22, car: car(22, i < ticks ? 28 : 0), reward: 'push' }, dt);
+      d = r.drift; paid += r.kick * dt; most = Math.max(most, r.kick); if (r.powerScale > 1) power++;
+      if (r.kick > 0) { if (first < 0) first = i; last = i; }
+    }
+    const want = driftPush(Math.round(seconds * 60) / 60);
+    assert.ok(Math.abs(paid - want.gain) < 1e-6, seconds + ': paid ' + paid);
+    assert.ok(Math.abs((last - first + 1) / 60 - want.seconds) < 2 / 60, seconds + ': over ' + (last - first + 1) / 60);
+    assert.ok(most <= 2.7 + 1e-9, 'paid at about 2.6 m/s^2');
+    assert.equal(power, 0, 'no power bonus with the push');
+  }
+});
+
+test('the race tunes push, the current tune kicks', () => {
+  for (const [tune, want] of [[RACE_TUNES.taxi, 'push'], [{ ...RACE_TUNES.taxi, driftReward: undefined }, 'kick']]) {
+    let rc = createRaceCar(), most = 0, paid = 0;
+    for (let i = 0; i < 300; i++) {
+      const r = stepRaceCar(rc, tune, { drift: i < 72, steer: i < 3 ? 1 : 0, throttle: 1, brake: 0 }, car(22, i < 72 ? 28 : 0), dt);
+      rc = r.raceCar; most = Math.max(most, r.tune.kick); paid += r.tune.kick * dt;
+    }
+    if (want === 'push') assert.ok(most <= 2.7 + 1e-9 && Math.abs(paid - driftPush(1.2).gain) < 1e-6, 'push ' + paid);
+    else assert.ok(most === DRIFT.kickRate && Math.abs(paid - DRIFT.levels[1].kick) < 1e-6, 'kick ' + paid);
+  }
 });

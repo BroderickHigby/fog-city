@@ -2,7 +2,8 @@
 // harness). It is not Dax (Dax rides his rail until M4). Pure: the route object (route.mjs) and
 // the car state are its only inputs.
 // It steers the velocity (not the nose, so it can hold a drift) at a point ahead on its lane,
-// plans its speed from the bends ahead (a share of the car's lateral limit, braking at 8 m/s^2),
+// plans its speed from the bends ahead (a share of the car's lateral limit, braking at 7.5 m/s^2,
+// or at the car's own brake limit when the caller passes it as brakePlan: the feel lap does),
 // holds the drift button through the tight corners, and fires a boost burst on a long straight
 // when the meter holds a pip.
 
@@ -12,7 +13,7 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 export const AUTOPILOT = Object.freeze({
   grip: .78, // share of the lateral limit the speed plan corners at (grip)
   driftGrip: .9, // share in a drift (the drift path turns at 1.0 x, steer in 1.3 x)
-  brake: 7.5, // m/s^2 the speed plan brakes at
+  brake: 7.5, // m/s^2 the speed plan brakes at (the default: Dax's rail driver and the duel keep it)
   lookMin: 7, lookMax: 26, lookPerMps: .5,
   driftTurn: .85, // rad of turn in the next 45 m that make a corner worth a drift (about 50 degrees)
   driftSpeed: 14.5,

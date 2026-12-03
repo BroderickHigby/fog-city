@@ -25,15 +25,25 @@ const familiesWithTierFiles = new Set([
   'riptide-spider', 'sedan', 'short-pickup', 'utility-suv',
 ]);
 
-async function optionalFamily(id, file) {
-  if (!familiesWithTierFiles.has(id)) return null;
+const optional = new Map(); // url -> pending root or null (each tier file is fetched once)
+function optionalFamily(id, file) {
+  if (!familiesWithTierFiles.has(id)) return Promise.resolve(null);
   const url = CITY_ASSET_ROOT+'models/waterfront-fleet/'+id+file;
-  try {
-    const gltf = await loader.loadAsync(url);
-    return gltf.scene.getObjectByName(id) ?? gltf.scene;
-  } catch {
-    return null;
+  if (!optional.has(url)) {
+    const pending = loader.loadAsync(url)
+      .then(gltf => gltf.scene.getObjectByName(id) ?? gltf.scene)
+      .catch(() => null);
+    optional.set(url, pending);
   }
+  return optional.get(url);
+}
+/**
+ * The family's far tier alone (its .lod2 file, about 130 KB), or the middle root when it has no tier
+ * files: what the street fleet draws until vehicleFamilyTiers(id) has the near and middle files.
+ * The start (the menu) waits only for these; the near and middle tiers follow.
+ */
+export function vehicleFamilyFar(id) {
+  return optionalFamily(id, FLEET_TIER_FILES[2]).then((far) => far ?? vehicleFamily(id));
 }
 const tiers = new Map();
 /** {near, mid, far} family roots. A tier without its own file is the middle root. */

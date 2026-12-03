@@ -21,6 +21,7 @@ import {createMarketBags} from './market-bags.js';
 import {createPassengerHandoff} from '../boarding/handoff.mjs';
 import {DT} from '../../src/sim/contract.ts';
 import {createHumanoidVat,addVatAttributes,setVatInstance} from '../../assets/blender/runtime/humanoid-vat-three.ts';
+import {eagerHail} from '../lively-fares/pace.mjs';
 import {createRunnerBodies,addRunnerOutfits,runnerVatLook,runnerOf} from './runners/index.js';
 
 /** Skinned bodies at once (draw calls), the passenger included. */
@@ -116,7 +117,10 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
     loader.loadAsync(url('models/pigeon.glb')).catch(()=>null),
   ]);
   // ---- skinned near tier (loads in the background; VAT stands in until a body is ready)
-  const humans=new CrowdHumans(bytes,!low,RIDER_FILES,{activities:true,stream:true});
+  // Focused starts warm nearby bodies below. With no focus, preload the full rider roster.
+  const humans=initialFocus
+    ? new CrowdHumans(bytes,!low,RIDER_FILES,{activities:true,stream:true})
+    : new CrowdHumans(bytes,!low,RIDER_FILES,{activities:true});
   humans.group.name='promenade:humans';group.add(humans.group);
   // The fare's skinned pose across the walker/rider switch at the cab (waterfront/boarding).
   const passengerHandoff=createPassengerHandoff();group.userData.passengerHandoff=passengerHandoff;
@@ -262,6 +266,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
         // A body drawn for the first time starts its cycle at its own phase, not in step with the rest.
         const step=wasNear?dt:dt+lookOf(w).phase*.3;
         item.activity=activityFor(w,state.tick,speed);
+        if(state.lively&&w===pas)item.activity=eagerHail(item.activity); // (lively fares: the fare's rider waves hard)
         const rigId=w.id;
         if(w.jog?runners.add(rigId,x,y,z,w.heading,runners.drawSpeed(w,speed),step,pose):humans.add(rigId,x,y,z,w.heading,speed,step,pose,item.activity)){
           nearNow.add(w.id);shadows.add(x,y,z,w.heading,.62,.5);

@@ -2,7 +2,12 @@
 // Each model's many primitives are merged into two instanced meshes: the body paint (one colour per
 // car) and everything else (glass, trim, wheels, lamps) with the source materials' colours baked
 // into vertex colours. Five models cost ten draw calls however many cars are parked.
+// Far tier: where the fleet ships a far file (<id>.lod2.glb, about 850 triangles against 6,000), a
+// car more than the fleet's far edge (fleet-tiers.mjs, 90 m) from the viewer is drawn from it, as a
+// traffic car at that distance is: one more instanced mesh per model, the lot's cars split between
+// the two by setViewer(x, z).
 import * as T from 'three';
+import { FLEET_TIER_EDGES_M, FLEET_TIER_HYSTERESIS_M } from '../fleet-tiers.mjs';
 
 /** Float32 world-space copy of a mesh's triangles: positions, normals, one colour. */
 function bake(mesh, colour, pos, nor, col) {
@@ -45,11 +50,35 @@ export function mergeVehicle(root) {
   return { paint: geometry(...paint), rest: geometry(...rest), lift: -all.min.y };
 }
 
+/** The far file's one textured mesh in the model's own frame (uv kept), its material and its lift; null otherwise. */
+export function farVehicle(root) {
+  if (!root) return null;
+  root.updateMatrixWorld(true);
+  const meshes = [];
+  root.traverse((o) => { if (o.isMesh) meshes.push(o); });
+  if (meshes.length !== 1) return null;
+  const [mesh] = meshes;
+  const geometry = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
+  geometry.computeBoundingSphere();
+  const material = mesh.material.clone();
+  material.color?.setRGB(1, 1, 1);
+  material.name = 'marina:car-far';
+  const all = new T.Box3().setFromObject(root);
+  return { geometry, material, lift: -all.min.y };
+}
+
+/** Far tier for a car `d` m from the viewer, given its last tier (hysteresis as the street fleet). */
+export function lotTier(d, far) {
+  const edge = FLEET_TIER_EDGES_M[1], pad = FLEET_TIER_HYSTERESIS_M[1];
+  return far ? d > edge - pad : d > edge + pad;
+}
+
 /**
  * Instanced parked cars under `parent`. `cars`: [{ x, z, heading, nudge, model, colour }].
- * `load(id)` resolves a vehicle root. Returns { meshes, count, error }.
+ * `load(id)` resolves a vehicle root; `loadFar(id)` (optional) its far-tier root or null.
+ * Returns { meshes, count, error, setViewer(x, z) }.
  */
-export async function parkCars(parent, cars, { load, ground, shadows, disposed }) {
+export async function parkCars(parent, cars, { load, loadFar = null, ground, shadows, disposed }) {
   const byModel = new Map();
   for (const c of cars) { if (!byModel.has(c.model)) byModel.set(c.model, []); byModel.get(c.model).push(c); }
   const out = { meshes: [], count: 0, error: null };
@@ -59,30 +88,70 @@ export async function parkCars(parent, cars, { load, ground, shadows, disposed }
   restMat.name = 'marina:car-parts';
   out.materials = [paintMat, restMat];
   const pose = new T.Object3D(), col = new T.Color();
+  const sets = [];
+  const place = (mesh, i, c, lift) => {
+    pose.position.set(c.x + Math.sin(c.heading) * c.nudge, ground(c.x, c.z) + lift + 0.06, c.z - Math.cos(c.heading) * c.nudge);
+    pose.rotation.set(0, -c.heading, 0);
+    pose.updateMatrix();
+    mesh.setMatrixAt(i, pose.matrix);
+    if (mesh.instanceColor || mesh.userData.painted) mesh.setColorAt(i, col.set(c.colour));
+  };
+  const write = (set) => {
+    let n = 0, f = 0;
+    set.list.forEach((c, k) => {
+      if (set.far && set.isFar[k]) place(set.far, f++, c, set.farLift);
+      else { for (const m of set.near) place(m, n, c, set.lift); n++; }
+    });
+    for (const m of [...set.near, ...(set.far ? [set.far] : [])]) {
+      m.count = m === set.far ? f : n;
+      m.visible = m.count > 0;
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      m.computeBoundingSphere();
+    }
+  };
   for (const [id, list] of byModel) {
     let root;
     try { root = await load(id); } catch (error) { out.error = String(error?.message ?? error); continue; }
     if (disposed()) return out;
+    let far = null;
+    if (loadFar) { try { far = farVehicle(await loadFar(id)); } catch { far = null; } }
+    if (disposed()) return out;
     const merged = mergeVehicle(root);
+    const set = { list, near: [], far: null, lift: merged.lift, farLift: far?.lift ?? 0, isFar: list.map(() => false) };
     for (const [part, mat] of [['paint', paintMat], ['rest', restMat]]) {
       const mesh = new T.InstancedMesh(merged[part], mat, list.length);
       mesh.name = `marina:car:${id}:${part}`;
       mesh.castShadow = shadows;
       mesh.receiveShadow = true;
-      list.forEach((c, i) => {
-        pose.position.set(c.x + Math.sin(c.heading) * c.nudge, ground(c.x, c.z) + merged.lift + 0.06, c.z - Math.cos(c.heading) * c.nudge);
-        pose.rotation.set(0, -c.heading, 0);
-        pose.updateMatrix();
-        mesh.setMatrixAt(i, pose.matrix);
-        if (part === 'paint') mesh.setColorAt(i, col.set(c.colour));
-      });
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      mesh.computeBoundingSphere();
-      parent.add(mesh);
-      out.meshes.push(mesh);
+      mesh.userData.painted = part === 'paint';
+      set.near.push(mesh);
     }
+    if (far) {
+      const mesh = new T.InstancedMesh(far.geometry, far.material, list.length);
+      mesh.name = `marina:car:${id}:far`;
+      mesh.castShadow = shadows;
+      mesh.receiveShadow = true;
+      mesh.userData.painted = true;
+      set.far = mesh;
+      out.materials.push(far.material);
+    }
+    write(set);
+    for (const m of [...set.near, ...(set.far ? [set.far] : [])]) { parent.add(m); out.meshes.push(m); }
+    sets.push(set);
     out.count += list.length;
   }
+  /** Split the lot between the tiers by each car's distance from the viewer (x, z). */
+  out.setViewer = (x, z) => {
+    for (const set of sets) {
+      if (!set.far) continue;
+      let changed = false;
+      set.list.forEach((c, k) => {
+        const t = lotTier(Math.hypot(c.x - x, c.z - z), set.isFar[k]);
+        if (t !== set.isFar[k]) { set.isFar[k] = t; changed = true; }
+      });
+      if (changed) write(set);
+    }
+  };
   return out;
 }

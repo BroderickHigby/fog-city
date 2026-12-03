@@ -36,7 +36,7 @@ export function ballparkGraphics() {
       rect(0,0,512,324,'#172d37');
       for(let n=0;n<14;n++)outline([[0,n*24],[245,n*24],[335,(n+1)*24],[0,(n+1)*24]],n%2?'#234453':'#263f48');
       label('SAN FRANCISCO',24,68,248,42,'#dfab6a');
-      label('BASEBALL',22,165,275,100);
+      label('GIANTS',22,165,275,100,'#f6642a');
       outline([[306,25],[493,25],[493,291],[348,291],[309,143]],'#965235');
       g.save();g.translate(409,0);g.scale(.49,1);g.translate(-409,0);
       const ball=g.createRadialGradient(405,112,10,413,154,80);ball.addColorStop(0,'#fffbda');ball.addColorStop(1,'#bf9c78');
@@ -47,19 +47,19 @@ export function ballparkGraphics() {
       g.restore();
       label('TOP  7',23,262,108,54,'#ffbc68');
       rect(14,312,484,178,'#11201f');rect(14,310,484,6,'#c16e3d');
-      for(const [j,row] of ['INNING    1   2   3   4   5   6   7     R   H   E','AWAY       0   0   1   0   0   0   0      1   4   0','HOME       0   2   0   1   0   0   -      3   6   0'].entries())label(row,25,345+j*53,458,40,j?'#fbefd3':'#da904e','bold 72px monospace');
+      for(const [j,row] of ['INNING    1   2   3   4   5   6   7     R   H   E','AWAY       0   0   1   0   0   0   0      1   4   0','GIANTS    0   2   0   1   0   0   -      3   6   0'].entries())label(row,25,345+j*53,458,40,j?'#fbefd3':'#da904e','bold 72px monospace');
     } else if(key==='awards'){
       rect(0,0,512,512,'#baa58b');rect(9,8,494,496,'#dbccae');
       g.fillStyle='#aa8255';g.beginPath();g.arc(256,153,89,0,Math.PI*2);g.fill();
       g.strokeStyle='#d1af77';g.lineWidth=12;g.stroke();
       label('SAN FRANCISCO',43,315,426,53,'#6c5240','bold 72px Georgia');
-      label('BASEBALL',100,372,312,53,'#845f44','bold 72px Georgia');
+      label('GIANTS',100,372,312,53,'#845f44','bold 72px Georgia');
       for(let line=0;line<4;line++)rect(95+line*3,413+line*11,322-line*6,3,'#a58f75');
     } else if(key==='poster' || key==='banner'){
       rect(15,14,482,484,'#152827');rect(19,16,474,4,'#bd833f');
       pennant(87,70,330,150);
       label(key==='poster'?'SAN FRANCISCO':'ORACLE',45,330,422,73);
-      label(key==='poster'?'BASEBALL':'PARK',49,425,414,92,'#e99245');
+      label(key==='poster'?'GIANTS':'PARK',49,425,414,92,'#e99245');
       rect(45,463,422,5,'#c6a77a');
     } else {
       const text={tickets:'TICKETS',gate:"LEFTY O’DOUL GATE",portwalk:'PORTWALK',club:'McCOVEY COVE',clock:'ORACLE PARK'}[key];

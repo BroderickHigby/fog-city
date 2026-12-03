@@ -38,6 +38,51 @@
       "loop": false,
       "use": "The player's car hitting something solid; level and pitch follow the impact speed."
     },
+    "kerb-climb-1": {
+      "files": {
+        "ogg": "audio/kerb-climb-1.ogg",
+        "mp3": "audio/kerb-climb-1.mp3"
+      },
+      "durationS": 0.562,
+      "loop": false,
+      "use": "A tyre striking a kerb face and the suspension clunk, variant 1. Recorded: Freesound 445781 + 848307 (CC0)."
+    },
+    "kerb-climb-2": {
+      "files": {
+        "ogg": "audio/kerb-climb-2.ogg",
+        "mp3": "audio/kerb-climb-2.mp3"
+      },
+      "durationS": 0.565,
+      "loop": false,
+      "use": "A tyre striking a kerb face and the suspension clunk, variant 2. Recorded: Freesound 445781 + 848307 (CC0)."
+    },
+    "kerb-clunk": {
+      "files": {
+        "ogg": "audio/kerb-clunk.ogg",
+        "mp3": "audio/kerb-clunk.mp3"
+      },
+      "durationS": 0.55,
+      "loop": false,
+      "use": "The suspension bottoming out on a high kerb or a hard landing. Recorded: Freesound 848307 + 445781 (CC0)."
+    },
+    "kerb-drop": {
+      "files": {
+        "ogg": "audio/kerb-drop.ogg",
+        "mp3": "audio/kerb-drop.mp3"
+      },
+      "durationS": 0.42,
+      "loop": false,
+      "use": "A tyre dropping off a kerb (and a landing): the tyre lands, the body settles. Recorded: Freesound 446135 (CC BY 4.0, JustInvoke) + 445781 (CC0)."
+    },
+    "kerb-tap": {
+      "files": {
+        "ogg": "audio/kerb-tap.ogg",
+        "mp3": "audio/kerb-tap.mp3"
+      },
+      "durationS": 0.34,
+      "loop": false,
+      "use": "A tyre tapping a low kerb edge (contact-effects/kerb-sounds.mjs). Recorded: Freesound 445781 (CC0)."
+    },
     "melt-fizz": {
       "files": {
         "ogg": "audio/melt-fizz.ogg",
@@ -133,6 +178,15 @@
       "durationS": 0.18,
       "loop": false,
       "use": "Footstep on pavement, variant 4 of 4."
+    },
+    "underbody-scrape": {
+      "files": {
+        "ogg": "audio/underbody-scrape.ogg",
+        "mp3": "audio/underbody-scrape.mp3"
+      },
+      "durationS": 2.7,
+      "loop": true,
+      "use": "The car floor sliding on a kerb or step: a seamless loop; level and rate follow the slide. Recorded: Freesound 674024 (CC0)."
     }
   }
 }

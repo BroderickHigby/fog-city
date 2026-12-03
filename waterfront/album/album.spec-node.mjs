@@ -1,0 +1,170 @@
+// Specs of the postcard album: the collection rule, the pages, the store, the free camera and the filters.
+// LC_ALL=C node --test waterfront/album/album.spec-node.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { PAGES, AIR, albumPages, progress, judge, matchShot, framable, hint, compass, distanceWords, reachRadius, weatherOk } from './rules.mjs';
+import { createAlbumStore, memoryBlobs, parseRecord, STORE_KEY, ROLL_MAX } from './store.mjs';
+import { startCam, stepCam, forwardOf, eyeOf, applyFilter, FILTERS, fileName, caption } from './photo.mjs';
+
+const postcards = JSON.parse(readFileSync(new URL('../menu-postcards/postcards.json', import.meta.url)));
+const VIEWS = postcards.views;
+const view = (id) => VIEWS.find(v => v.id === id);
+const unit = (a, b) => { const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], n = Math.hypot(...d); return d.map(x => x / n); };
+const shotAt = (eye, target, extra = {}) => ({ eye, forward: unit(eye, target), fov: 50, aspect: 16 / 9, weather: 'clear', height: 1.5, ...extra });
+
+test('every postcard view is on exactly one page of six, and the pages cover the file', () => {
+  const pages = albumPages(VIEWS);
+  const ids = pages.flatMap(p => p.views.map(v => v.id));
+  assert.equal(new Set(ids).size, ids.length);
+  assert.equal(ids.length, VIEWS.length);
+  for (const p of PAGES) assert.equal(p.views.length, 6, p.id);
+  for (const id of AIR) assert.ok(view(id), id + ' is a postcard');
+});
+
+test('a photo from the postcard camera, subject in frame, collects it', () => {
+  const v = view('ferry-front');
+  const hits = matchShot(VIEWS, shotAt(v.eye, v.target));
+  assert.ok(hits.some(h => h.id === 'ferry-front'));
+  assert.ok(!hits.some(h => h.id === 'ferry-front-night'), 'the night postcard needs the night');
+  assert.ok(matchShot(VIEWS, shotAt(v.eye, v.target, { weather: 'night' })).some(h => h.id === 'ferry-front-night'));
+});
+
+test('the subject must be in the frame', () => {
+  const v = view('ferry-front');
+  const away = [v.eye[0] - (v.target[0] - v.eye[0]), v.eye[1], v.eye[2] - (v.target[2] - v.eye[2])];
+  assert.equal(judge(v, shotAt(v.eye, away)).why, 'frame');
+  // at the edge of a narrow frame: out
+  const side = [v.target[0], v.target[1], v.target[2] + 120];
+  assert.equal(judge(v, shotAt(v.eye, side, { fov: 20 })).ok, false);
+});
+
+test('the player must reach the place: far away with the subject framed does not count', () => {
+  const v = view('ferry-front');
+  const far = [v.eye[0] - 900, 6, v.eye[2]];
+  assert.equal(judge(v, shotAt(far, v.target)).why, 'far');
+  // a short sight: near the subject from another side counts
+  const other = [v.target[0] - 60, 4, v.target[2] - 90];
+  assert.equal(judge(v, shotAt(other, v.target)).ok, true);
+  assert.ok(reachRadius(v) >= 35 && reachRadius(v) <= 250);
+});
+
+test('a long view (down Marina Boulevard) needs its own camera place, not its far subject', () => {
+  const v = view('marina-blvd-day');
+  assert.equal(judge(v, shotAt(v.eye, v.target)).ok, true);
+  const nearTarget = [v.target[0] + 50, 6, v.target[2]];
+  assert.equal(judge(v, shotAt(nearTarget, v.target)).ok, false);
+});
+
+test('an air postcard needs the camera up in the air', () => {
+  const v = view('golden-gate-air-800');
+  assert.equal(judge(v, shotAt(v.eye, v.target, { height: 2 })).why, 'air');
+  assert.equal(judge(v, shotAt(v.eye, v.target, { height: 700 })).ok, true);
+});
+
+test('weather rule: daylight postcards take any weather; dusk takes blue hour', () => {
+  assert.equal(weatherOk(view('ferry-front'), 'night'), true);
+  assert.equal(weatherOk(view('golden-gate-fort-point-dusk'), 'blue-hour'), true);
+  assert.equal(weatherOk(view('aquatic-park-fog'), 'clear'), false);
+});
+
+test('framable lists the postcards near enough, with whether each is in frame', () => {
+  const v = view('ferry-front');
+  const away = [v.eye[0] - 100, v.eye[1], v.eye[2]];
+  const list = framable(VIEWS, shotAt(v.eye, away));
+  const f = list.find(x => x.id === 'ferry-front');
+  assert.ok(f && !f.inFrame);
+  assert.ok(framable(VIEWS, shotAt(v.eye, v.target)).find(x => x.id === 'ferry-front').inFrame);
+});
+
+test('progress counts found postcards and full pages', () => {
+  const pages = albumPages(VIEWS);
+  const found = Object.fromEntries(pages[0].views.map(v => [v.id, { at: 'x' }]));
+  const p = progress(pages, found);
+  assert.equal(p.found, 6);
+  assert.equal(p.total, VIEWS.length);
+  assert.equal(p.pages[0].done, true);
+  assert.equal(p.pages[1].done, false);
+});
+
+test('hints say when, how and where', () => {
+  assert.match(hint(view('coit-night')), /night/);
+  assert.match(hint(view('downtown-air-800')), /air/);
+  assert.match(hint(view('ferry-front'), [view('ferry-front').eye[0] + 2000, 0, view('ferry-front').eye[2]]), /2\.0 km west/);
+  assert.equal(compass([0, 0, 0], [0, 0, -10]), 'north');
+  assert.equal(compass([0, 0, 0], [10, 0, 10]), 'south-east');
+  assert.equal(distanceWords(432), '430 m');
+});
+
+function fakeStorage() {
+  const m = new Map();
+  return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), m };
+}
+
+test('store: a photo collects postcards once, survives a reload, keeps the first photo', async () => {
+  const storage = fakeStorage(), blobs = memoryBlobs();
+  let t = 0;
+  const now = () => new Date(Date.UTC(2026, 10, 30, 12, 0, t++));
+  const a = createAlbumStore({ storage, blobs, now });
+  const r1 = await a.addPhoto('blob-1', { weather: 'clear' }, ['ferry-front']);
+  assert.deepEqual(r1.newly, ['ferry-front']);
+  const r2 = await a.addPhoto('blob-2', { weather: 'clear' }, ['ferry-front', 'bay-bridge-under']);
+  assert.deepEqual(r2.newly, ['bay-bridge-under']);
+  const b = createAlbumStore({ storage, blobs, now });
+  assert.equal(b.has('ferry-front'), true);
+  assert.equal(await b.photo(b.found()['ferry-front'].key), 'blob-1');
+  assert.equal(b.roll().length, 2);
+  assert.ok(storage.m.has(STORE_KEY));
+});
+
+test('store: the roll keeps the last photos, and a postcard photo keeps its blob', async () => {
+  const blobs = memoryBlobs();
+  const a = createAlbumStore({ storage: fakeStorage(), blobs });
+  await a.addPhoto('first', {}, ['city-hall']);
+  for (let i = 0; i < ROLL_MAX + 3; i++) await a.addPhoto('p' + i, {}, []);
+  assert.equal(a.roll().length, ROLL_MAX);
+  assert.equal(await a.photo(a.found()['city-hall'].key), 'first');
+  assert.equal((await blobs.keys()).length, ROLL_MAX + 1);
+});
+
+test('store: a damaged record or no storage gives a working empty album', async () => {
+  assert.deepEqual(parseRecord('{nope'), { v: 1, found: {}, roll: [] });
+  assert.deepEqual(parseRecord(JSON.stringify({ v: 2, found: {} })).found, {});
+  const broken = { getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); } };
+  const a = createAlbumStore({ storage: broken });
+  assert.deepEqual((await a.addPhoto('x', {}, ['sutro-hill'])).newly, ['sutro-hill']);
+  assert.equal(a.persistent(), false);
+  const full = { getItem: () => null, setItem() { throw new Error('quota'); } };
+  const c = createAlbumStore({ storage: full });
+  await c.addPhoto('x', {}, ['city-hall']);
+  assert.equal(c.has('city-hall'), true, 'a full storage keeps the album for this visit');
+  await c.clear();
+  assert.equal(c.has('city-hall'), false);
+});
+
+test('free camera: stays in range, above the ground, and its forward is a unit vector', () => {
+  const anchor = [10, 2, 10];
+  let cam = startCam([10, 3.5, 18], [0, 0, -1], anchor);
+  assert.ok(Math.abs(cam.yaw) < 1e-9);
+  for (let i = 0; i < 200; i++) cam = stepCam(cam, { forward: 1, up: -1 }, 0.1, anchor, 14, () => 0);
+  const e = eyeOf(cam, anchor);
+  assert.ok(Math.hypot(...cam.off) <= 14 + 1e-9);
+  assert.ok(e[1] >= 0.5 - 1e-9);
+  cam = stepCam(cam, { turn: 0.4, tilt: 5, zoom: 500 }, 0.1, anchor, 14);
+  assert.ok(Math.abs(Math.hypot(...forwardOf(cam)) - 1) < 1e-9);
+  assert.ok(cam.pitch <= 1.45 && cam.fov >= 18);
+});
+
+test('filters: noir is grey, every filter keeps bytes in range', () => {
+  const px = () => Uint8ClampedArray.from([250, 20, 30, 255, 10, 200, 90, 255, 128, 128, 128, 255, 0, 0, 0, 255]);
+  const noir = applyFilter(px(), 2, 2, 'noir');
+  for (let i = 0; i < 16; i += 4) assert.ok(noir[i] === noir[i + 1] && noir[i + 1] === noir[i + 2]);
+  for (const f of FILTERS) { const d = applyFilter(px(), 2, 2, f.id); assert.ok(d.every(v => v >= 0 && v <= 255)); }
+  assert.deepEqual([...applyFilter(px(), 2, 2, 'natural')], [...px()]);
+});
+
+test('file names and captions', () => {
+  const d = new Date(Date.UTC(2026, 10, 30, 17, 5));
+  assert.equal(fileName(['Ferry Building'], d), 'fog-city-ferry-building-20261130-1705.jpeg');
+  assert.match(caption(['Ferry Building'], d, 'Clear afternoon'), /Ferry Building .* Clear afternoon .* 2026 .* Fog City/);
+});

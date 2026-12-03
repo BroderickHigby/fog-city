@@ -22,7 +22,8 @@ import { SHORE_HINGE, FLOAT_LANDING, FUEL_FLOAT } from './fuel-dock.js';
 import { rectFrame } from './parts.js';
 import { pierDeckTop } from './fort-mason.js';
 import { wallRuns, missingGangways, deckDistance } from './harbor-additions.js';
-import { createMarinaLandmarks, REPLACED_BUILDINGS, BUDGET, parkedCars } from './index.js';
+import { createMarinaLandmarks, REPLACED_BUILDINGS, BUDGET, parkedCars, SITES } from './index.js';
+import { lotTier } from './cars.js';
 import { streetGapFn, clearOfStreets } from './streets.mjs';
 
 const read = (f) => fs.readFileSync(new URL('../../public/tiles/sf/' + f, import.meta.url));
@@ -250,6 +251,31 @@ test('parked cars use the vehicle models as two instanced meshes per model', asy
       assert.ok(Math.abs(v.y - (ground(v.x, v.z) + 0.06)) < 0.4, `car ${i} at ${v.y.toFixed(2)}`);
     }
   }
+  marina.dispose();
+});
+
+test('lot cars past the fleet far edge draw from the far tier; near the lot from the full model', async () => {
+  const scene = new T.Scene();
+  const box = (name, w, h, l, y, color = 0xffffff) => { const m = new T.Mesh(new T.BoxGeometry(w, h, l), new T.MeshStandardMaterial({ name, color })); m.position.y = y; return m; };
+  const load = async () => { const root = new T.Group(); root.add(box('paint', 1.8, 1.2, 4.4, 0.75), box('glass.000', 1.6, 0.5, 2, 1.5, 0x223344)); return root; };
+  const loadFar = async () => { const root = new T.Group(); root.add(box('paint', 1.8, 1.6, 4.4, 0.8)); return root; };
+  const marina = createMarinaLandmarks(scene, { world, roads, harborPlan: plan, sites: ['grocery'], loadVehicle: load, loadVehicleFar: loadFar });
+  await marina.ready;
+  const meshes = [];
+  scene.traverse((o) => { if (o.isInstancedMesh) meshes.push(o); });
+  const models = new Set(parkedCars(lotStalls().stalls, GROCERY_LOT.occupancy).map((c) => c.model));
+  assert.equal(meshes.length, models.size * 3);
+  const count = (suffix) => meshes.filter((m) => m.name.endsWith(suffix)).reduce((s, m) => s + (m.visible ? m.count : 0), 0);
+  const placed = marina.info().cars.placed;
+  // From 200 m off the lot's edge every car is far; from the lot's middle none is.
+  marina.update({ x: SITES.grocery.centre[0] + 95 + 200, z: SITES.grocery.centre[1] });
+  assert.equal(count(':far'), placed);
+  assert.equal(count(':paint'), 0);
+  marina.update({ x: SITES.grocery.centre[0], z: SITES.grocery.centre[1] });
+  assert.equal(count(':paint'), placed);
+  assert.equal(count(':rest'), placed);
+  assert.equal(count(':far'), 0);
+  assert.ok(lotTier(100, false) && !lotTier(80, true) && lotTier(88, true) && !lotTier(93, false));
   marina.dispose();
 });
 

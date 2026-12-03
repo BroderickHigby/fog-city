@@ -51,7 +51,10 @@ test('street geometry builds in the normal scene, culls along either approach, a
   const expected=LOTS.filter(([id])=>id!=='marina-711').flatMap(([id])=>records.has(id+'-tower')?[id,id+'-tower']:[id]);
   assert.deepEqual(houses.replacedIds,expected);
   assert.equal(houses.info().homes,LOTS.length);
-  assert.ok(houses.info().triangles>22000 && houses.info().triangles<65000);
+  // Pass 3 (marina-blvd-3, owner: "highest-definition Marina Boulevard") raises the row's cap from 65,000.
+  // The fine tier draws inside BOULEVARD.fineRange only; the tiers that draw to 465 m stay under 80,000.
+  assert.ok(houses.info().triangles>22000 && houses.info().triangles<190000);
+  assert.ok(houses.info().triangles-houses.info().fineTriangles<80000);
   for(const camera of [{x:-3605,z:-1110},{x:-4510,z:-1100}]){
     houses.update(camera);
     assert.ok(houses.info().visibleDetails>1 && houses.info().visibleDetails<houses.info().blocks);

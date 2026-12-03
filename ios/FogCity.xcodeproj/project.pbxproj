@@ -15,7 +15,7 @@
 		674E832E712CC28352FBE126 /* GoldenGate.usdz in Resources */ = {isa = PBXBuildFile; fileRef = 43988C44278CA0D2E26C580B /* GoldenGate.usdz */; };
 		6C04C081B1245F74A8AC255E /* MarinaDriveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B6F2CAA06E4B0B846D43DA7 /* MarinaDriveTests.swift */; };
 		7E7EDD591C2A09794DB38A14 /* MarinaDrive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BFB9959E648E67B24C71A04 /* MarinaDrive.swift */; };
-		80FD2D8C536216EC03B97A21 /* MarinaSky.jpg in Resources */ = {isa = PBXBuildFile; fileRef = BEB06B8661DE92AA3EA2DE71 /* MarinaSky.jpg */; };
+		80FD2D8C536216EC03B97A21 /* MarinaSky.png in Resources */ = {isa = PBXBuildFile; fileRef = BEB06B8661DE92AA3EA2DE71 /* MarinaSky.png */; };
 		86E4C722FABAB24E99A59964 /* Credits.txt in Resources */ = {isa = PBXBuildFile; fileRef = FAB6238FF808AA366FFDB94D /* Credits.txt */; };
 		982CA800AB828D130FB17BFE /* Marina.usdz in Resources */ = {isa = PBXBuildFile; fileRef = 26C461D2A6BA0D386BB425E0 /* Marina.usdz */; };
 		9F8206ACEE5B59F559ACDF79 /* FogCityApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 680778AD3B39437F8E214FDF /* FogCityApp.swift */; };
@@ -54,7 +54,7 @@
 		964BCC9B43967C6A51460CF5 /* FogCityTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = FogCityTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		9EE986332535F7CDF4246D1A /* FogCity.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = FogCity.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		AEF1B68561D6C968E5ECA802 /* Cab.usdz */ = {isa = PBXFileReference; lastKnownFileType = file.usdz; path = Cab.usdz; sourceTree = "<group>"; };
-		BEB06B8661DE92AA3EA2DE71 /* MarinaSky.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = MarinaSky.jpg; sourceTree = "<group>"; };
+		BEB06B8661DE92AA3EA2DE71 /* MarinaSky.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = MarinaSky.png; sourceTree = "<group>"; };
 		FAB6238FF808AA366FFDB94D /* Credits.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = Credits.txt; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -88,7 +88,7 @@
 				FAB6238FF808AA366FFDB94D /* Credits.txt */,
 				43988C44278CA0D2E26C580B /* GoldenGate.usdz */,
 				26C461D2A6BA0D386BB425E0 /* Marina.usdz */,
-				BEB06B8661DE92AA3EA2DE71 /* MarinaSky.jpg */,
+				BEB06B8661DE92AA3EA2DE71 /* MarinaSky.png */,
 				916DF8D39E2F2D8A9068116E /* Route.json */,
 			);
 			path = Assets;
@@ -232,7 +232,7 @@
 				674E832E712CC28352FBE126 /* GoldenGate.usdz in Resources */,
 				3F9364A65CA27658726CE958 /* LICENSE.txt in Resources */,
 				982CA800AB828D130FB17BFE /* Marina.usdz in Resources */,
-				80FD2D8C536216EC03B97A21 /* MarinaSky.jpg in Resources */,
+				80FD2D8C536216EC03B97A21 /* MarinaSky.png in Resources */,
 				D64FA70C1058E3A4AE99BBEA /* Route.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

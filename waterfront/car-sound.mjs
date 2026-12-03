@@ -19,6 +19,7 @@ import { VehicleSynth, INLINE_FOUR, FLAT_PLANE_V8, CROSS_PLANE_V8 } from '../src
 import { ElectricDriveSynth, MOTOR_ORDER } from '../src/audio/ev-synth.ts';
 import { SampleEngine } from '../src/audio/sample-engine.ts';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
+import { squealCents } from './drift-visuals/squeal.mjs';
 
 const ease = (n, target, dt, time) => n + (target - n) * (1 - Math.exp(-dt / time));
 const unit = (n) => Math.max(0, Math.min(1, n));
@@ -265,7 +266,7 @@ export function createCarSound(ctx, bus, { base = CITY_ASSET_ROOT, wanted = WANT
       active = voice;
       activeKey = keyFor(state.model);
       sounding = true;
-      voice.set({ ...state.params, squealGain: tire * 0.08 });
+      voice.set({ ...state.params, squealGain: tire * 0.08, squealPitch: squealCents(tire) });
     },
     /** Test hook (main.js ?perf info): the voice last used, whether it plays, each voice's output gain now and state. */
     info() {
