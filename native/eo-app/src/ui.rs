@@ -2476,11 +2476,11 @@ mod tests {
 
     #[test]
     fn the_kit_look_switches_parse_with_ui() {
-        // `--stucco-variety` / `--wall-palette-v2` / `--stucco-storey-heights` / `--real-doors`
-        // (main.rs kit_look_switch); these forms leave the process-wide switches at their default
-        // for the other tests
+        // `--stucco-variety` / `--wall-palette-v2` / `--stucco-storey-heights` / `--real-doors` /
+        // `--front-walk-floor` / `--row-front-floor` / `--front-yards` (main.rs kit_look_switch);
+        // these forms leave the process-wide switches at their default for the other tests
         let base = args(&["--ui"], None);
-        assert!(same(&args(&["--ui", "--no-stucco-variety", "--no-wall-palette-v2", "--stucco-storey-heights", "--real-doors"], None), &base));
+        assert!(same(&args(&["--ui", "--no-stucco-variety", "--no-wall-palette-v2", "--stucco-storey-heights", "--real-doors", "--front-walk-floor", "--row-front-floor", "--front-yards"], None), &base));
     }
 
     /// (`--shop-patrons`) the `--ui` line takes it and its `--no-` form; off by default.
