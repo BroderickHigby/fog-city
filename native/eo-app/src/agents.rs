@@ -972,6 +972,51 @@ impl AgentRuntime {
                     let mut source = eo_server::configure_traffic_previews(eo_sim::native::load(&paths)?.with_levels(levels))?;
                     if let Some(sw) = street.as_ref().filter(|_| traffic_street_plan_on()) {
                         source = source.with_traffic_plan(sw.traffic_plan()).with_passing(traffic_passing_on());
+                        if sw.o.streetscape {
+                            let sw_c = sw.clone();
+                            source = source.with_contract_provider(Arc::new(move |(tx, tz)| {
+                                // Each 256 m eo-sim tile covers 2x2 of eo-street's 128 m tiles.
+                                let mut merged: Option<eo_sim::contract::StreetContract> = None;
+                                let mut seen_lanes = std::collections::HashSet::new();
+                                let mut seen_arcs = std::collections::HashSet::new();
+                                let mut seen_bays = std::collections::HashSet::new();
+                                let mut seen_plans = std::collections::HashSet::new();
+                                for dz in 0..=1 {
+                                    for dx in 0..=1 {
+                                        let Some(json) = sw_c.streetscape_contract_json((tx * 2 + dx, tz * 2 + dz)) else { continue };
+                                        let Ok(c) = serde_json::from_str::<eo_sim::contract::StreetContract>(&json) else { continue };
+                                        let dst = merged.get_or_insert_with(|| eo_sim::contract::StreetContract {
+                                            driving_side: c.driving_side,
+                                            rulebook_id: c.rulebook_id.clone(),
+                                            traffic_graph: Default::default(),
+                                            parking_map: Default::default(),
+                                            pedestrian_graph: Default::default(),
+                                            signal_plans: Vec::new(),
+                                        });
+                                        for l in c.traffic_graph.lanes {
+                                            if seen_lanes.insert(l.id) { dst.traffic_graph.lanes.push(l); }
+                                        }
+                                        for a in c.traffic_graph.turn_arcs {
+                                            if seen_arcs.insert(a.id) { dst.traffic_graph.turn_arcs.push(a); }
+                                        }
+                                        dst.traffic_graph.tapers.extend(c.traffic_graph.tapers);
+                                        dst.traffic_graph.merges.extend(c.traffic_graph.merges);
+                                        dst.traffic_graph.conflicts.extend(c.traffic_graph.conflicts);
+                                        dst.traffic_graph.emergency_shoulders.extend(c.traffic_graph.emergency_shoulders);
+                                        for b in c.parking_map.bays {
+                                            if seen_bays.insert(b.id) { dst.parking_map.bays.push(b); }
+                                        }
+                                        dst.parking_map.no_park_masks.extend(c.parking_map.no_park_masks);
+                                        dst.pedestrian_graph.crosswalks.extend(c.pedestrian_graph.crosswalks);
+                                        dst.pedestrian_graph.curb_ramps.extend(c.pedestrian_graph.curb_ramps);
+                                        for sp in c.signal_plans {
+                                            if seen_plans.insert(sp.junction_id) { dst.signal_plans.push(sp); }
+                                        }
+                                    }
+                                }
+                                merged
+                            }));
+                        }
                         if let Some(decks) = &structures {
                             source = source.with_deck_surfaces(decks.traffic_surfaces());
                         }

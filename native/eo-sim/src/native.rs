@@ -115,6 +115,8 @@ pub struct NativeSource {
     emergency_rule: EmergencyCorridorRule,
     /// Sourced city bikeways (`sf-bikeways.json.gz`), emitting `LaneRole::BikeOnly` lanes.
     bikeways: Option<Arc<eo_data::bikeways::Bikeways>>,
+    /// (`--streetscape`) Live per-256m-tile `StreetContract` provider from `eo-streetscape`.
+    contract_provider: Option<Arc<dyn Fn((i32, i32)) -> Option<crate::contract::StreetContract> + Send + Sync>>,
 }
 
 /// One straight piece of a drawn carriageway's centreline (`--crowd`;
@@ -789,11 +791,21 @@ impl NativeSource {
         for (i, s) in source.signals.iter().enumerate() {
             signal_tiles.entry(TileKey::of(s[0], s[1])).or_default().push(i as u32);
         }
-        NativeSource { roads, turn_restrictions: Arc::from([]), collapsed_roads, surveyed_routes: None, signals: source.signals, road_tiles, signal_tiles, dims, timing, model_footprints: None, levels: HashMap::new(), frontage: None, paths: vec![], path_tiles: HashMap::new(), sections: None, traffic_sections: HashMap::new(), pavement_patches: HashMap::new(), walk_gaps: HashMap::new(), walk_lane_clearance: None, junctions: Default::default(), limit_lines: Default::default(), stops: Default::default(), divided_pavement: HashMap::new(), deck_surfaces: HashMap::new(), deck_lanes: HashMap::new(), passing: true, bend_braking: false, crossings: None, zebras: None, driving_side: DrivingSide::Right, emergency_rule: EmergencyCorridorRule::CurbPullOver, bikeways: None }
+        NativeSource { roads, turn_restrictions: Arc::from([]), collapsed_roads, surveyed_routes: None, signals: source.signals, road_tiles, signal_tiles, dims, timing, model_footprints: None, levels: HashMap::new(), frontage: None, paths: vec![], path_tiles: HashMap::new(), sections: None, traffic_sections: HashMap::new(), pavement_patches: HashMap::new(), walk_gaps: HashMap::new(), walk_lane_clearance: None, junctions: Default::default(), limit_lines: Default::default(), stops: Default::default(), divided_pavement: HashMap::new(), deck_surfaces: HashMap::new(), deck_lanes: HashMap::new(), passing: true, bend_braking: false, crossings: None, zebras: None, driving_side: DrivingSide::Right, emergency_rule: EmergencyCorridorRule::CurbPullOver, bikeways: None, contract_provider: None }
     }
 
     pub fn with_bikeways(mut self, bikeways: Arc<eo_data::bikeways::Bikeways>) -> Self {
         self.bikeways = Some(bikeways);
+        self
+    }
+
+    /// Supply a live per-256m-tile `StreetContract` provider emitted by `eo-streetscape`
+    /// (`--streetscape`); each newly streamed tile feeds `Network::add_contract` directly.
+    pub fn with_contract_provider(
+        mut self,
+        provider: Arc<dyn Fn((i32, i32)) -> Option<crate::contract::StreetContract> + Send + Sync>,
+    ) -> Self {
+        self.contract_provider = Some(provider);
         self
     }
 
@@ -2157,6 +2169,13 @@ pub fn stream(world: &mut crate::World, source: &NativeSource, radius: f64) -> (
     let add: Vec<TileKey> = wanted.into_iter().filter(|t| !world.net.tiles.contains_key(t)).collect();
     if !add.is_empty() {
         world.net.add(source.build(&add));
+        if let Some(ref provider) = source.contract_provider {
+            for t in &add {
+                if let Some(contract) = provider((t.x, t.z)) {
+                    world.net.add_contract(&contract, &source.dims);
+                }
+            }
+        }
         for r in world.regions.iter_mut() {
             r.network_changed(&world.net);
         }
