@@ -366,7 +366,7 @@ impl TileMesh {
 
     /// `tri`, recording each vertex's across-the-marking coordinate (a
     /// marking's wear mask reads it; -1, `tri`'s, reads as worn away).
-    fn tri_kerb(&mut self, layer: Layer, p: [[f64; 3]; 3], c: [[u8; 3]; 3], kerb: [f32; 3]) {
+    pub(crate) fn tri_kerb(&mut self, layer: Layer, p: [[f64; 3]; 3], c: [[u8; 3]; 3], kerb: [f32; 3]) {
         let first = self.positions.len();
         self.tri(layer, p, c);
         if self.positions.len() == first + 3 {
@@ -374,7 +374,7 @@ impl TileMesh {
         }
     }
 
-    fn tri(&mut self, layer: Layer, p: [[f64; 3]; 3], c: [[u8; 3]; 3]) {
+    pub(crate) fn tri(&mut self, layer: Layer, p: [[f64; 3]; 3], c: [[u8; 3]; 3]) {
         if tri_area(&p[0], &p[1], &p[2]) <= 1e-9 {
             return;
         }
@@ -1076,6 +1076,10 @@ impl StreetWorld {
             if self.bikeway(ei).is_some() {
                 self.emit_bikeway(m, ei, i);
             }
+            // (`--kerb-stalls`) the metered kerbs' stall marks along this span.
+            if self.kerb_stalls.get(ei).is_some_and(|k| !k[0].is_empty() || !k[1].is_empty()) {
+                self.emit_kerb_stalls(m, ei, i);
+            }
             // (`--midblock-crossings`) a crossing between junctions whose centre lies in this span.
             if self.midblock.get(ei).is_some_and(|v| !v.is_empty()) {
                 self.emit_midblock(m, ei, i);
@@ -1226,6 +1230,59 @@ impl StreetWorld {
     /// symbol with its arrow downstream after each intersection, per
     /// direction the lane carries. Each piece is drawn by the span its start
     /// lies in.
+    /// (`--kerb-stalls`, `kerb_stalls`) Run `ei`'s stall marks in span `i`: on each kerb side's
+    /// parking lane line (`parking_lane_width` in from the kerb), a T where two stalls meet (its
+    /// bar along the line an arm each way, its stem an arm toward the kerb), an L at a run's end
+    /// (its bar into the stall alone), white, the stall line's width, a `marking_lift` up.
+    fn emit_kerb_stalls(&self, m: &mut TileMesh, ei: usize, i: usize) {
+        let (Some(d), Some(sides)) = (self.stall_dims, self.kerb_stalls.get(ei)) else { return };
+        let o = &self.o;
+        let e = &self.plan.entries[ei];
+        let g = &self.geoms[ei];
+        let (a, b) = (g.stations[i], g.stations[i + 1]);
+        let (da, db) = (g.datums[i], g.datums[i + 1]);
+        let span = (b.s - a.s).max(1e-9);
+        // a point on the drawn surface (its markings scaled with a taper as the paint is)
+        let pt = |s: f64, u: f64| -> [f64; 3] {
+            let h = self.half_at(ei, s);
+            let u = if h == e.half { u } else { u * h / e.half.max(1e-6) };
+            let t = (s - a.s) / span;
+            let (pa, pb) = (a.at(u), b.at(u));
+            let dat = da + (db - da) * t;
+            [pa[0] + (pb[0] - pa[0]) * t, o.cross_section_y(dat, u, h) + o.marking_lift, pa[1] + (pb[1] - pa[1]) * t]
+        };
+        let white = WHITE();
+        let hw = d.line / 2.0;
+        // a quad from s0 to s1 between u0 and u1, cut to the span
+        let mut paint = |s0: f64, s1: f64, u0: f64, u1: f64| {
+            let (s0, s1) = (s0.max(a.s), s1.min(b.s));
+            if s1 - s0 > 1e-4 {
+                m.quad_kerb(Layer::Marking, [pt(s0, u0), pt(s1, u0), pt(s1, u1), pt(s0, u1)], [white; 4], [0.0, 0.0, 1.0, 1.0]);
+            }
+        };
+        for (k, side) in [(0usize, 1.0f64), (1, -1.0)] {
+            if sides[k].is_empty() {
+                continue;
+            }
+            let line_u = side * (e.half - self.parking_lane_width(ei, k));
+            let (bar_lo, bar_hi) = (line_u - hw, line_u + hw);
+            // the stem from the line's kerb edge an arm toward the kerb
+            let (stem_a, stem_b) = (line_u + side * hw, line_u + side * (hw + d.arm));
+            let (stem_lo, stem_hi) = (stem_a.min(stem_b), stem_a.max(stem_b));
+            for mk in crate::kerb_stalls::marks(&sides[k]) {
+                let (at, from, to) = match mk {
+                    crate::kerb_stalls::Mark::T(s) => (s, s - d.arm, s + d.arm),
+                    crate::kerb_stalls::Mark::L(s, dir) => (s, s.min(s + dir * d.arm), s.max(s + dir * d.arm)),
+                };
+                if to < a.s || from > b.s {
+                    continue;
+                }
+                paint(from, to, bar_lo, bar_hi);
+                paint(at - hw, at + hw, stem_lo, stem_hi);
+            }
+        }
+    }
+
     fn emit_bikeway(&self, m: &mut TileMesh, ei: usize, i: usize) {
         let (Some(st), Some(d)) = (self.bikeway(ei).copied(), self.bike_dims) else { return };
         let o = &self.o;

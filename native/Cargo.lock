@@ -890,6 +890,7 @@ name = "eo-street"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "earcut",
  "eo-data",
  "eo-streetscape",
  "flate2",
