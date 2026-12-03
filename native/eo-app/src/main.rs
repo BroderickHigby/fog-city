@@ -646,6 +646,11 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--shots-only" | "--card8-fps" | "--card8-seconds" | "--card8-speed" | "--settle-timeout" => {
                 val()?;
             }
+            // the scale check card (bench/scale_card.rs reads the values; it wins over `--scene-cards`).
+            "--scale-card" => a.bench = true,
+            "--scale-card-at" | "--scale-card-tolerance" => {
+                val()?;
+            }
             "--msaa" => a.msaa = val()?.parse()?,
             // (the vegetation programme) the leaf pipeline's debug path: 1-5 (props.rs `VegSwitches`)
             "--leaf-diag" => a.props2.veg.leaf_diag = props::VegSwitches::parse_leaf_diag(&val()?)?,
@@ -1215,6 +1220,7 @@ Modes:\n\
   eo-app --bench [switches]              Offscreen 1920x1080 timing run (--check-budget, --check-max, --budget-ms MS)\n\
   eo-app --shots FILE.json --out DIR     Settled offscreen PNG captures + JSON manifests (--shots-only, --settle-timeout)\n\
   eo-app --scene-cards --out DIR         Eight visual-gate scene cards at 2560x1440 (--card8-fps, --card8-seconds, --card8-speed)\n\
+  eo-app --scale-card --out DIR          The scale check card: five stills with rulers against real sizes (--scale-card-at, --scale-card-tolerance)\n\
   eo-app --clip FILE.json --out DIR      Moving 60 Hz camera-path frame sequences\n\
   eo-app --capture-ui SCREEN --out DIR   Offscreen UI captures (title|loading|pause|settings|hud|map|all)\n\
   eo-app --ui-bench                      UI frame-time benchmark (HUD <= 0.3 ms, menus <= 1.0 ms)\n\
