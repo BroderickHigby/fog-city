@@ -6239,22 +6239,24 @@ mod market_shader_tests {
     }
 
     /// (`--garage-lights`) Every source the switches touch validates with the garages' lights
-    /// compiled in (their lenses, their light, the deck fill), the fill on and off.
+    /// compiled in (their lenses, their light, the deck fill, the enclosure), on and off.
     #[test]
     fn the_garage_lights_validate_in_every_source() {
         let _switches = crate::garage_lights::SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
-        for fill in [true, false] {
+        for (fill, enc) in [(true, true), (false, true), (true, false)] {
             crate::garage_lights::set_deck_fill(fill);
+            crate::garage_lights::set_enclosure(enc);
             let f = ShaderFeatures { garage_lights: true, rt_gi: true, rt_reflect: true, ..ShaderFeatures::ALL };
             with_shader_features(f, || {
                 // with the props thread's own modules (`props_city_base_source`: the draw and the leaves')
                 let props = [("props draw", crate::props::prop_draw_source()), ("props leaves", crate::props::leaf_pbr_source())];
                 for (label, src) in sources().into_iter().chain(props) {
-                    validate(&format!("{label} (garage lights, deck fill {fill})"), &src);
+                    validate(&format!("{label} (garage lights, deck fill {fill}, enclosure {enc})"), &src);
                 }
             });
         }
         crate::garage_lights::set_deck_fill(true);
+        crate::garage_lights::set_enclosure(true);
     }
 
     #[test]

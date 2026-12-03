@@ -741,6 +741,74 @@ fn gl_deck_e(li: SkyLight, world: vec3<f32>, n: vec3<f32>) -> f32 {
     // ceiling's, a wall's lower half) does not: a luminaire lights the floor, not its ceiling
     return li.size * (far * 0.5 * (1.0 + n.y) + GL_DECK_ALBEDO * 0.5 * (1.0 - n.y));
 }
+
+/// Whether `p` lies in deck piece `li` (its storey's box, a hand over its floor and soffit).
+fn gl_in_piece(li: SkyLight, p: vec3<f32>) -> bool {
+    let q = p - li.pos;
+    let u = vec2<f32>(li.dir.x, li.dir.z);
+    let s = dot(q.xz, u);
+    let w = dot(q.xz, vec2<f32>(-u.y, u.x));
+    return abs(q.y) <= li.dir.y + 0.1 && abs(w) <= li.color.z && s >= li.color.x + li.cos_outer * w && s <= li.color.y + li.cos_inner * w;
+}
+
+/// (`--garage-lights`, `--no-garage-enclosure` off) A point inside a garage storey (one of the
+/// deck fill's pieces in its cluster) sees the outdoors only through the storey's open sides: the
+/// share of the outdoor ambient that reaches it, from its distance d to the nearest open side (a
+/// piece's slanted ends are the footprint's walls; its long sides only where no other piece lies
+/// beyond them).
+/// INFERRED: the open band between the guard and the next slab's edge (about 1.3 m), seen
+/// from d, is about 0.6 / (1 + d / 1.2) of what an open facade sees (0.6 at the bay, 0.12 at
+/// 5 m, 0.04 at 15 m). 1 outside every storey or when `--no-garage-enclosure`.
+fn gl_enclosure(world: vec3<f32>) -> f32 {
+    if (!GL_ENCLOSURE || !GL_DECK_ON || !sky_on(skyu.flags.x, SKY_LIGHTS) || skyu.lights.x == 0u || frame.copy_step.z > 0.5) {
+        return 1.0;
+    }
+    let rel = world - skyu.eye.xyz;
+    let vz = dot(rel, skyu.cam_fwd.xyz);
+    if (vz < skyu.cluster.x || vz > skyu.cluster.y) {
+        return 1.0;
+    }
+    let vx = dot(rel, skyu.cam_right.xyz);
+    let vy = dot(rel, skyu.cam_up.xyz);
+    let ndc = vec2<f32>(vx / (vz * skyu.cluster.z * skyu.cluster.w), vy / (vz * skyu.cluster.z));
+    let g = skyu.lights.yzw;
+    let tx = u32(clamp((ndc.x * 0.5 + 0.5) * f32(g.x), 0.0, f32(g.x) - 1.0));
+    let ty = u32(clamp((0.5 - ndc.y * 0.5) * f32(g.y), 0.0, f32(g.y) - 1.0));
+    let tz = u32(clamp(log(vz / skyu.cluster.x) / log(skyu.cluster.y / skyu.cluster.x) * f32(g.z), 0.0, f32(g.z) - 1.0));
+    let c = (tz * g.y + ty) * g.x + tx;
+    let count = min(sky_clusters[c], SKY_CLUSTER_CAP);
+    let base = g.x * g.y * g.z + c * SKY_CLUSTER_CAP;
+    var share = 1.0;
+    for (var k = 0u; k < count; k = k + 1u) {
+        let li = sky_lights[sky_clusters[base + k]];
+        if (li.kind != GL_DECK_KIND || !gl_in_piece(li, world)) {
+            continue;
+        }
+        let q = world - li.pos;
+        let u = vec2<f32>(li.dir.x, li.dir.z);
+        let nw = vec2<f32>(-u.y, u.x);
+        let s = dot(q.xz, u);
+        let w = dot(q.xz, nw);
+        // to its slanted ends (the walls), along s
+        var d = min(s - (li.color.x + li.cos_outer * w), (li.color.y + li.cos_inner * w) - s);
+        // to a long side, where no other piece of the storey continues past it
+        let side = sign(w + 1e-4);
+        let beyond = world + vec3<f32>(nw.x, 0.0, nw.y) * side * (li.color.z - abs(w) + 0.4);
+        var open_side = true;
+        for (var j = 0u; j < count; j = j + 1u) {
+            let lj = sky_lights[sky_clusters[base + j]];
+            if (j != k && lj.kind == GL_DECK_KIND && gl_in_piece(lj, beyond)) {
+                open_side = false;
+                break;
+            }
+        }
+        if (open_side) {
+            d = min(d, li.color.z - abs(w));
+        }
+        share = min(share, clamp(0.6 / (1.0 + max(d, 0.0) / 1.2), 0.02, 1.0));
+    }
+    return share;
+}
 // sf:end
 
 /// Lit windows on the far boxes at night (the far ring and every building

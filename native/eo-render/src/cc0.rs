@@ -154,6 +154,18 @@ pub const SET_A_SETS: [(u32, ac::SetDef); 5] = [
 ];
 
 static SET_A_ON: AtomicU32 = AtomicU32::new(0);
+static GARAGE_FLOOR: AtomicBool = AtomicBool::new(true);
+
+/// (`--no-garage-floor`) Off: restores the earlier `deck-concrete` finish (`concrete_floor_worn_001`,
+/// `MODE_NATURAL`, `#8f8b84`, flat-roof seams included). Set before `material_table` runs.
+pub fn set_garage_floor(on: bool) {
+    GARAGE_FLOOR.store(on, Ordering::Relaxed);
+}
+
+/// Garage deck floor scan & wear (with `--garage-deck-finish`; on unless `--no-garage-floor`).
+pub fn garage_floor() -> bool {
+    GARAGE_FLOOR.load(Ordering::Relaxed)
+}
 
 /// The set A uses on (`SET_A_*` bits): set before the city's shaders and arrays are made.
 pub fn set_set_a(bits: u32) {
@@ -260,8 +272,11 @@ pub fn kit_class(name: &str) -> Option<ClassUse> {
         "sectional-garage-door" => cu("painted_metal_shutter", None, MODE_PAINTED, DRIVE_NONE, 1.10, 0.008, 0.35, 0.88),
         "asphalt-roof" => cu("tarred_gravel", None, MODE_NATURAL, DRIVE_NONE, 1.05, 0.0, 0.25, 1.0),
         "membrane-roof" => cu("concrete_floor_worn_001", None, MODE_NATURAL, DRIVE_NONE, 0.65, 0.0, 0.25, 0.70),
-        // (`--garage-deck-finish`) a garage's cast-in-place deck: the worn concrete floor scan, its
-        // grime a little heavier than a roof's (tyres, oil, dust tracked in)
+        // (`--garage-deck-finish`, `--no-garage-floor` off) a garage's cast-in-place deck: the dirty
+        // concrete scan's luminance under the deck's grey (its blotches read as stains; no kit finish
+        // but this one draws it, so cc0.wgsl knows a garage floor by it and gives it a garage floor's
+        // wear, not a flat roof's seams), its grime a little heavier than a roof's (tyres, oil, dust)
+        "deck-concrete" if garage_floor() => cu("dirty_concrete", None, MODE_PAINTED, DRIVE_NONE, 0.9, 0.0, 0.40, 0.75),
         "deck-concrete" => cu("concrete_floor_worn_001", None, MODE_NATURAL, DRIVE_NONE, 0.9, 0.0, 0.38, 0.9),
         // (`--garage-ceiling`) a garage's painted soffit and beams: cast-in-place concrete off its
         // plywood forms, painted, the cast concrete scan's luminance under the paint
@@ -424,7 +439,14 @@ pub fn material_table(mt: &MaterialTable, kit_means: &[[f32; 3]], layers: &[Laye
         let optic_tag = if g.flags & F_VERTEX_COLOUR != 0 { structure_optic_tag(name) } else { -1.0 };
         let (c, kit_mean) = if textured_kit {
             match (kit_class(base), kit_means.get(g.layer as usize)) {
-                (Some(c), Some(m)) => (c, *m),
+                (Some(c), Some(m)) => {
+                    let m = if base == "deck-concrete" && !garage_floor() {
+                        eo_assets::kit::hex_to_linear("#8f8b84").unwrap().map(|v| v as f32)
+                    } else {
+                        *m
+                    };
+                    (c, m)
+                }
                 _ => continue,
             }
         } else if g.flags & F_VERTEX_COLOUR != 0 {
@@ -1103,5 +1125,44 @@ mod tests {
             assert_eq!(structure_optic_tag("structure:dolores-landmarks:glass"), -1.0);
             assert_eq!(structure_optic_tag("structure:dolores-park:walkways"), -1.0);
         });
+    }
+
+    #[test]
+    fn garage_floor_switch_restores_old_deck_concrete() {
+        let _switches = crate::garage_lights::SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
+        let lib = eo_assets::kit::KitLibrary::load().expect("kit specs");
+        let mut mt = MaterialTable::new();
+        mt.register_kit_palette(&lib);
+        let idx = mt.by_name("deck-concrete").expect("deck-concrete") as usize;
+        let new_lin = eo_assets::kit::hex_to_linear("#9a968f").unwrap().map(|v| v as f32);
+        let old_lin = eo_assets::kit::hex_to_linear("#8f8b84").unwrap().map(|v| v as f32);
+        let kit_means = vec![new_lin; mt.layers.len()];
+        let infos: Vec<LayerInfo> = (0..material_layers())
+            .map(|i| LayerInfo { mean_rgb: [0.22 + 0.005 * i as f32, 0.21 + 0.005 * i as f32, 0.20 + 0.005 * i as f32], mean_rough: 0.8, mean_ao: 0.9, mean_height: 0.5, size_m: [2.0, 2.0] })
+            .collect();
+
+        set_garage_floor(true);
+        let on_c = kit_class("deck-concrete").unwrap();
+        assert_eq!((on_c.a, on_c.mode, on_c.grime, on_c.contrast), ("dirty_concrete", MODE_PAINTED, 0.40, 0.75));
+        let (on_t, _) = material_table(&mt, &kit_means, &infos);
+        let on_l = on_t[idx * MAT_VEC4][0] as u32;
+        assert_eq!(on_l, layer_of("dirty_concrete").unwrap());
+        let on_luma = infos[on_l as usize].luma();
+        for k in 0..3 {
+            assert!((on_t[idx * MAT_VEC4 + 1][k] * on_luma - new_lin[k]).abs() < 1e-4, "on channel {k}");
+        }
+
+        set_garage_floor(false);
+        let off_c = kit_class("deck-concrete").unwrap();
+        assert_eq!((off_c.a, off_c.mode, off_c.grime, off_c.contrast), ("concrete_floor_worn_001", MODE_NATURAL, 0.38, 0.9));
+        let (off_t, _) = material_table(&mt, &kit_means, &infos);
+        set_garage_floor(true);
+        let off_l = off_t[idx * MAT_VEC4][0] as u32;
+        assert_eq!(off_l, layer_of("concrete_floor_worn_001").unwrap());
+        assert_eq!((off_t[idx * MAT_VEC4 + 1][3] as u32) & 15, MODE_NATURAL);
+        for k in 0..3 {
+            let delivered = off_t[idx * MAT_VEC4 + 1][k] * infos[off_l as usize].mean_rgb[k];
+            assert!((delivered - old_lin[k]).abs() < 1e-4, "off channel {k}: {delivered} vs {}", old_lin[k]);
+        }
     }
 }

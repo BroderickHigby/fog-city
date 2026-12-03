@@ -668,6 +668,24 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
         alb = alb * (1.0 - 0.24 * flash - 0.20 * gutter);
         micro_ao = micro_ao * (1.0 - 0.42 * gutter);
     }
+    // (`--garage-floor`, `--no-garage-floor` off) a garage deck's floor (`deck-concrete`: the only
+    // kit finish on the dirty concrete scan, cc0.rs): the slab's cure and trowel mottle, and oil
+    // drips pooled where cars stand, a stall's width apart, darker in the middle and a little glossier
+    if (!vertex_colour && kind == 5u && n.y > 0.65 && layer == CC0_L_DIRTY_CONCRETE) {
+        let fw = max(length(dpx), length(dpy));
+        let near = 1.0 - smoothstep(0.3, 1.6, fw);
+        let mott = st_noise(world.xz / 6.3 + seed * 2.3) * 0.6 + st_noise(world.xz / 1.7 + seed * 7.1) * 0.4;
+        alb = alb * (0.88 + 0.24 * mott);
+        let cell = floor(world.xz / 2.6);
+        let h1 = st_hash(cell + vec2<f32>(seed * 5.7, 3.1));
+        let c = (cell + vec2<f32>(0.25, 0.25) + 0.5 * vec2<f32>(st_hash(cell + 11.3), st_hash(cell + 23.9))) * 2.6;
+        let rad = 0.3 + 0.6 * st_hash(cell + 41.7);
+        let d = (world.xz - c) / rad;
+        let edge = (st_noise((world.xz - c) * 2.7 + h1 * 19.0) - 0.5) * 0.7;
+        let pool = (1.0 - smoothstep(0.15, 1.0, length(d * vec2<f32>(1.0, 1.4)) + edge)) * step(0.6, h1);
+        alb = alb * (1.0 - 0.42 * pool);
+        micro_rough = mix(micro_rough, 0.45, pool * 0.6 * near);
+    }
     if (vertex_colour) {
         (*s).albedo = mix((*s).albedo, alb, vfade);
         (*s).rough = clamp((*s).rough * mix(1.0, t.rough / max(lx.x, 0.05), 0.7 * vfade), 0.04, 1.0);

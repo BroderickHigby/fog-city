@@ -990,6 +990,12 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
             }
         }
     }
+// sf:GARAGE_LIGHTS+
+    // (`--garage-lights`, `--no-garage-enclosure` off) inside a garage storey the outdoors reaches
+    // only through its open sides: the outdoor ambient (sky, ground lobe, bounce) by that share
+    // (the luminaires and the deck fill's bounce are the sky lights', untouched)
+    irr = irr * gl_enclosure(world);
+// sf:end
     // the playable house (`--house-*`, SF_HOUSE): inside, the room's daylight transfer
     // or its measured irradiance; outside, the measured site irradiance.
     let indoor_field = (0.30 + 0.70 * sqrt(room_daylight)) * vec3<f32>(1.0, 0.92, 0.80);
