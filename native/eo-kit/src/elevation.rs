@@ -59,6 +59,13 @@ pub fn real_doors_cache_tag() -> String {
     if real_doors() { "real-doors-v1".into() } else { String::new() }
 }
 
+/// The triangles a base plinth cut at its doors (`--real-doors`) costs over the one box it
+/// was (each piece after an edge's first, a 12-triangle box): an archetype's triangle budget
+/// leaves them out, so the cut sheds no other detail.
+pub fn base_cut_extra_triangles(parts: &[Part]) -> f64 {
+    12.0 * parts.iter().filter(|p| p.kind == "base" && p.meta.get("baseCut").and_then(|v| v.as_u64()).is_some_and(|k| k > 0)).count() as f64
+}
+
 /// The opening height an entrance asks for (`spec.height`), raised with `--real-doors` until
 /// its leaf is `DOOR_LEAF_M` tall: the leaf runs from its gap over the sill to the head frame
 /// of `frame_width`, or to the transom bar when the transom (with any sink) is at least as
@@ -1640,10 +1647,12 @@ fn layout_edge(plan: &mut Plan, ctx: &Ctx, edge: &Edge, spec: &J, defaults: &J) 
                 cuts.sort_by(|a, b| a.0.total_cmp(&b.0));
                 cuts.push((end, end));
                 let mut cur = start;
+                let mut piece = 0;
                 for (a, b) in cuts {
                     let to = a.min(end);
                     if to - cur > BASE_MIN_PIECE_M {
-                        plan.add_box(&basis, PartArgs::new("base", &slot, cur, to, 0.0, h, -0.01, p).edge(edge.index));
+                        plan.add_box(&basis, PartArgs::new("base", &slot, cur, to, 0.0, h, -0.01, p).edge(edge.index).meta(json!({ "baseCut": piece })));
+                        piece += 1;
                     }
                     cur = cur.max(b);
                 }
