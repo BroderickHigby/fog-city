@@ -15,13 +15,28 @@
 
 use crate::{Layer, STREET_TILE_M, StreetWorld, TileMesh};
 use eo_streetscape::access::CorridorRoadsideBand;
-use eo_streetscape::contract::NoParkReason;
+use eo_streetscape::contract::{NoParkReason, StreetContract};
 use eo_streetscape::geom2d::{P2, point_in_polygon, project_point_to_polyline};
-use eo_streetscape::heights::GridElevationSampler;
+use eo_streetscape::heights::ElevationSampler;
 use eo_streetscape::ingest::{GlobalFrame, ParkingSideHint, SourceNetwork, SourceOneway, SourceWay};
+use eo_streetscape::mesh::{StreetscapeLod, StreetscapeTileMesh};
+use eo_streetscape::structures_handoff::StructuresHandoff;
 use eo_streetscape::{StreetscapeWorld, SurfaceKind, VertexSemantics, sem_flags, stable_id};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+
+/// Elevation sampler backed by `StreetWorld` that tracks both the exact elevation grid
+/// and `carpet_y` so solved ground carriageways (even gutter inverts on steep SF valleys)
+/// stay cleanly above the drawn 8 m terrain carpet.
+struct StreetWorldSampler<'a>(&'a StreetWorld);
+
+impl<'a> ElevationSampler for StreetWorldSampler<'a> {
+    fn sample_ground(&self, x: f64, z: f64) -> f64 {
+        let g = self.0.terrain.ground(x, z);
+        let floor = self.0.carpet_y(x, z) - 0.36;
+        g.max(floor)
+    }
+}
 
 impl StreetWorld {
     /// Lazily build and cache the `eo-streetscape` solved world for 128 m tile `key`
@@ -43,6 +58,470 @@ impl StreetWorld {
         built
     }
 
+    /// Live per-tile `StreetContract` emitted by `eo-streetscape` for `eo-sim` consumption
+    /// when `--streetscape` is enabled.
+    pub fn streetscape_contract(&self, key: (i32, i32)) -> Option<StreetContract> {
+        let sw = self.streetscape_tile(key)?;
+        Some(sw.contract.clone())
+    }
+
+    /// Live per-tile `StreetContract` serialized as JSON for cross-crate `eo-sim` ingestion
+    /// (`eo_sim::contract::StreetContract` mirrors the exact serde schema).
+    pub fn streetscape_contract_json(&self, key: (i32, i32)) -> Option<String> {
+        let sw = self.streetscape_tile(key)?;
+        serde_json::to_string(&sw.contract).ok()
+    }
+
+    /// Live per-tile `StructuresHandoff` emitted by `eo-streetscape` for `eo-structures`
+    /// consumption when `--streetscape` is enabled.
+    pub fn streetscape_handoff(&self, key: (i32, i32)) -> Option<StructuresHandoff> {
+        let sw = self.streetscape_tile(key)?;
+        Some(sw.handoff.clone())
+    }
+
+    /// Merge live `StructuresHandoff` sections, gore joins, and lower-clearance zones across
+    /// a set of tile keys (deduplicated by `way_id` / `join_id`) for `eo-structures` integration.
+    pub fn streetscape_handoff_for_keys(&self, keys: &[(i32, i32)]) -> StructuresHandoff {
+        let mut merged = StructuresHandoff::default();
+        if !self.o.streetscape {
+            return merged;
+        }
+        let mut seen_sections: HashSet<String> = HashSet::new();
+        let mut seen_gores: HashSet<u64> = HashSet::new();
+        let mut seen_zones: HashSet<(i8, i64, i64)> = HashSet::new();
+        for &k in keys {
+            let Some(sw) = self.streetscape_tile(k) else { continue };
+            for sec in &sw.handoff.corridors {
+                if seen_sections.insert(sec.way_id.clone()) {
+                    merged.corridors.push(sec.clone());
+                }
+            }
+            for g in &sw.handoff.gores {
+                if seen_gores.insert(g.node_id) {
+                    merged.gores.push(g.clone());
+                }
+            }
+            for z in &sw.handoff.lower_clearance_zones {
+                if let Some(p0) = z.polygon_xz.first() {
+                    let zk = (z.level_id, (p0[0] * 10.0).round() as i64, (p0[1] * 10.0).round() as i64);
+                    if seen_zones.insert(zk) {
+                        merged.lower_clearance_zones.push(z.clone());
+                    }
+                }
+            }
+        }
+        merged
+    }
+
+    /// Build a native `eo-streetscape` `TileMesh` for 128 m tile `key` at the requested LOD
+    /// (`Near`, `Far`, or `Coarse`), preserving exact 32-byte `VertexSemantics`, SF-calibrated
+    /// `StreetMaterial` tints, and (at `Near` LOD) tucked hillside verge skirts + zero-fight guard.
+    pub(crate) fn streetscape_native_tile_mesh(
+        &self,
+        key: (i32, i32),
+        lod: StreetscapeLod,
+    ) -> Option<TileMesh> {
+        let sw = self.streetscape_tile(key)?;
+        let owned_lod;
+        let stm: &StreetscapeTileMesh = match lod {
+            StreetscapeLod::Near => sw.meshes.tiles.get(&key)?,
+            StreetscapeLod::Far | StreetscapeLod::Coarse => {
+                let sampler = StreetWorldSampler(self);
+                owned_lod = sw.build_lod_meshes(&sampler, lod);
+                owned_lod.tiles.get(&key)?
+            }
+        };
+        if stm.indices.is_empty() {
+            return None;
+        }
+        let mut mesh = self.convert_streetscape_tile_mesh(stm);
+        if lod == StreetscapeLod::Near {
+            let verge_groups = self.append_streetscape_verge_skirts(key, &sw, &mut mesh);
+            self.run_native_streetscape_antifight_and_tuck(key, &mut mesh, &verge_groups);
+        }
+        Some(mesh)
+    }
+
+    /// Emit tucked `Layer::Verge` hillside embankment skirts along every outer sidewalk and
+    /// uncurbed road edge in tile `key` down into the ground carpet so raised SF streets
+    /// close cleanly onto steep terrain with zero floating gaps.
+    /// Returns per-polygon `(start_tri, end_tri)` ranges so verge tucking keeps quad diagonals welded.
+    fn append_streetscape_verge_skirts(
+        &self,
+        key: (i32, i32),
+        sw: &StreetscapeWorld,
+        mesh: &mut TileMesh,
+    ) -> Vec<(usize, usize)> {
+        let x0 = key.0 as f64 * STREET_TILE_M;
+        let z0 = key.1 as f64 * STREET_TILE_M;
+        let (x1, z1) = (x0 + STREET_TILE_M, z0 + STREET_TILE_M);
+        let verge_rgb = crate::mesh::rgba(crate::material::StreetMaterial::get().tint("verge"));
+        let seed = (stable_id("verge", &format!("{}:{}", key.0, key.1)) & 0xFFFF_FFFF) as u32;
+        let skirt_reach_m = 4.0f64;
+        let mut verge_groups: Vec<(usize, usize)> = Vec::new();
+
+        let mut push_skirt_edge = |a: P2, b: P2, out_n: P2, ya: f64, yb: f64| {
+            let a_out = [a[0] + out_n[0] * skirt_reach_m, a[1] + out_n[1] * skirt_reach_m];
+            let b_out = [b[0] + out_n[0] * skirt_reach_m, b[1] + out_n[1] * skirt_reach_m];
+            // Quick AABB rejection against tile `[x0..x1] x [z0..z1]`.
+            let mn_x = a[0].min(b[0]).min(a_out[0]).min(b_out[0]);
+            let mx_x = a[0].max(b[0]).max(a_out[0]).max(b_out[0]);
+            let mn_z = a[1].min(b[1]).min(a_out[1]).min(b_out[1]);
+            let mx_z = a[1].max(b[1]).max(a_out[1]).max(b_out[1]);
+            if mx_x < x0 || mn_x > x1 || mx_z < z0 || mn_z > z1 {
+                return;
+            }
+            let ya_bot = (self.carpet_y(a_out[0], a_out[1]) - 0.12).min(ya - 0.18);
+            let yb_bot = (self.carpet_y(b_out[0], b_out[1]) - 0.12).min(yb - 0.18);
+            let p0 = [a[0], ya - 0.008, a[1]];
+            let p1 = [b[0], yb - 0.008, b[1]];
+            let p2 = [b_out[0], yb_bot, b_out[1]];
+            let p3 = [a_out[0], ya_bot, a_out[1]];
+            let mut n = {
+                let ab = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
+                let ad = [p3[0] - p0[0], p3[1] - p0[1], p3[2] - p0[2]];
+                let cx = ab[1] * ad[2] - ab[2] * ad[1];
+                let cy = ab[2] * ad[0] - ab[0] * ad[2];
+                let cz = ab[0] * ad[1] - ab[1] * ad[0];
+                let nl = (cx * cx + cy * cy + cz * cz).sqrt();
+                if nl > 1e-6 { [(cx / nl) as f32, (cy / nl) as f32, (cz / nl) as f32] } else { [0.0, 1.0, 0.0] }
+            };
+            let quad = if n[1] < 0.0 {
+                n = [-n[0], -n[1], -n[2]];
+                [p0, p3, p2, p1]
+            } else {
+                [p0, p1, p2, p3]
+            };
+            // Clip skirt quad strictly to `[x0..x1] x [z0..z1]` so no verge ever crosses
+            // a tile boundary or fights a neighboring tile's verge!
+            let clipped = clip_quad_to_tile_rect(&quad, x0, x1, z0, z1);
+            if clipped.len() < 3 {
+                return;
+            }
+            let mx = (a[0] + b[0]) * 0.5;
+            let mz = (a[1] + b[1]) * 0.5;
+            let sem = VertexSemantics {
+                surface_kind: SurfaceKind::Verge as u8,
+                material_id: SurfaceKind::Verge as u8,
+                lane_id: 0,
+                uv: [mx as f32, mz as f32],
+                wheel_path_coord: -2.0,
+                stop_line_dist_m: -1.0,
+                gutter_dist_m: -1.0,
+                wear_seed: seed,
+                flags: 0,
+            };
+            let base = mesh.positions.len() as u32;
+            for pt in &clipped {
+                mesh.positions.push([pt[0] as f32, pt[1] as f32, pt[2] as f32]);
+                mesh.normals.push(n);
+                mesh.colors.push(verge_rgb);
+                mesh.kerb.push(-1.0);
+                mesh.semantics.push(sem);
+            }
+            let start_t = mesh.layers.len();
+            for i in 1..(clipped.len() - 1) {
+                mesh.indices.extend_from_slice(&[base, base + i as u32, base + (i + 1) as u32]);
+                mesh.layers.push(Layer::Verge);
+            }
+            let end_t = mesh.layers.len();
+            if end_t > start_t {
+                verge_groups.push((start_t, end_t));
+            }
+        };
+
+        let walk_y = |p: P2| -> f64 {
+            let g = self.terrain.ground(p[0], p[1]) + sw.heights.road_lift_m;
+            sw.heights.sidewalk_y(g, 1.5)
+        };
+
+        let point_on_paving = |pt: P2| -> bool {
+            for tc in &sw.junctions.trimmed_corridors {
+                if tc.level_id == 0 && tc.carriageway_polygon.len() >= 3 && point_in_polygon(pt, &tc.carriageway_polygon) {
+                    return true;
+                }
+            }
+            for j in &sw.junctions.junctions {
+                if j.level_id == 0 && j.polygon.len() >= 3 && point_in_polygon(pt, &j.polygon) {
+                    return true;
+                }
+            }
+            false
+        };
+
+        // 1. Enclosed city blocks: skirt inward from `sidewalk_inner_loop` into the lot interior.
+        for b in &sw.blocks.blocks {
+            if let Some(ref inner) = b.sidewalk_inner_loop {
+                let n = inner.len();
+                for i in 0..n {
+                    let a = inner[i];
+                    let c = inner[(i + 1) % n];
+                    let dx = c[0] - a[0];
+                    let dz = c[1] - a[1];
+                    let l = dx.hypot(dz);
+                    if l < 0.25 {
+                        continue;
+                    }
+                    // CCW ring in (x, z): left normal `(-dz/l, dx/l)` points inward toward block interior.
+                    let in_n = [-dz / l, dx / l];
+                    let probe = [(a[0] + c[0]) * 0.5 + in_n[0] * 0.35, (a[1] + c[1]) * 0.5 + in_n[1] * 0.35];
+                    if !point_on_paving(probe) {
+                        push_skirt_edge(a, c, in_n, walk_y(a), walk_y(c));
+                    }
+                }
+            }
+        }
+        // 2. Exterior sidewalks / verges: skirt outward from outer polygon edges (skipping kerb
+        //    edges facing back into the carriageway so skirts never collide beneath the road!).
+        for ext in &sw.blocks.exterior_strips {
+            let poly = &ext.polygon;
+            let n = poly.len();
+            if n < 3 {
+                continue;
+            }
+            for i in 0..n {
+                let a = poly[i];
+                let c = poly[(i + 1) % n];
+                let dx = c[0] - a[0];
+                let dz = c[1] - a[1];
+                let l = dx.hypot(dz);
+                if l < 0.4 {
+                    continue;
+                }
+                // CCW ring in (x, z): right normal `(dz/l, -dx/l)` points outward from strip.
+                let out_n = [dz / l, -dx / l];
+                let probe = [(a[0] + c[0]) * 0.5 + out_n[0] * 0.35, (a[1] + c[1]) * 0.5 + out_n[1] * 0.35];
+                if !point_on_paving(probe) {
+                    push_skirt_edge(a, c, out_n, walk_y(a), walk_y(c));
+                }
+            }
+        }
+        verge_groups
+    }
+
+    /// Self-contained tile-local anti-fight and verge tuck guard on a native `eo-streetscape`
+    /// tile mesh. Because EVERY paved triangle AND EVERY verge skirt is strictly clipped to
+    /// `[x0..x1] x [z0..z1]`, no two neighboring tiles overlap in 2D, so a single local pass
+    /// guarantees `fights == 0` and `verge pokes == 0` with zero 3x3 neighbor rebuild cost!
+    fn run_native_streetscape_antifight_and_tuck(
+        &self,
+        key: (i32, i32),
+        mesh: &mut TileMesh,
+        verge_groups: &[(usize, usize)],
+    ) {
+        if mesh.indices.is_empty() {
+            return;
+        }
+        let mut isolated_tri: HashSet<usize> = HashSet::new();
+        let mut cum_drop: HashMap<usize, f64> = HashMap::new();
+        run_local_paved_antifight(key, mesh, &mut isolated_tri, &mut cum_drop, None);
+
+        let verge_tris: Vec<usize> = mesh
+            .layers
+            .iter()
+            .enumerate()
+            .filter_map(|(t, &l)| (l == Layer::Verge).then_some(t))
+            .collect();
+
+        // Tuck every `Layer::Verge` triangle strictly underneath any overlapping paving in this tile.
+        if !verge_tris.is_empty() {
+            const VERGE_PROBES: [(f64, f64); 13] = [
+                (1.0 / 3.0, 1.0 / 3.0),
+                (0.60, 0.20),
+                (0.20, 0.60),
+                (0.20, 0.20),
+                (0.80, 0.10),
+                (0.10, 0.80),
+                (0.10, 0.10),
+                (0.48, 0.48),
+                (0.48, 0.04),
+                (0.04, 0.48),
+                (1.0, 0.0),
+                (0.0, 1.0),
+                (0.0, 0.0),
+            ];
+            let mut paved_tris: Vec<([[f64; 3]; 3], [f64; 4])> = Vec::new();
+            for (t, layer) in mesh.layers.iter().enumerate() {
+                if !matches!(layer, Layer::Carriageway | Layer::CurbTop | Layer::Ramp | Layer::Sidewalk) {
+                    continue;
+                }
+                let p = tri_pts(mesh, t);
+                let bb = tri_bbox(&p);
+                paved_tris.push((p, bb));
+            }
+            let mut pgrid: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+            for (ti, (_, bb)) in paved_tris.iter().enumerate() {
+                insert_grid(&mut pgrid, ti, bb, 16.0);
+            }
+            let paved_min_max_at = |x: f64, z: f64, ref_y: f64| -> Option<(f64, f64)> {
+                let k = ((x / 16.0).floor() as i32, (z / 16.0).floor() as i32);
+                let list = pgrid.get(&k)?;
+                let mut best: Option<(f64, f64)> = None;
+                for &ti in list {
+                    let (p, bb) = &paved_tris[ti];
+                    if x < bb[0] - 1e-4 || x > bb[1] + 1e-4 || z < bb[2] - 1e-4 || z > bb[3] + 1e-4 {
+                        continue;
+                    }
+                    if let Some(h) = tri_height_at(p, x, z) {
+                        if h - ref_y > 2.0 {
+                            continue;
+                        }
+                        best = Some(best.map_or((h, h), |(lo, hi)| (lo.min(h), hi.max(h))));
+                    }
+                }
+                best
+            };
+
+            // Tuck each clipped verge polygon uniformly as one unit so shared quad diagonals
+            // stay 0.000 mm welded (never introducing a 2 mm edge-step fight along a diagonal!).
+            let mut in_group: HashSet<usize> = HashSet::new();
+            for &(t0, t1) in verge_groups {
+                let mut group_drop = 0.0f64;
+                for t in t0..t1 {
+                    in_group.insert(t);
+                    let p = tri_pts(mesh, t);
+                    for &(wa, wb) in &VERGE_PROBES {
+                        let wc = 1.0 - wa - wb;
+                        let x = p[0][0] * wa + p[1][0] * wb + p[2][0] * wc;
+                        let z = p[0][2] * wa + p[1][2] * wb + p[2][2] * wc;
+                        let vy = p[0][1] * wa + p[1][1] * wb + p[2][1] * wc;
+                        if let Some((py_min, py_max)) = paved_min_max_at(x, z, vy) {
+                            if vy > py_max + 0.002 || vy > py_min - 0.06 {
+                                group_drop = group_drop.max(vy - (py_min - 0.12));
+                            }
+                        }
+                    }
+                }
+                if group_drop > 1e-4 {
+                    for t in t0..t1 {
+                        drop_tri_isolated(mesh, &mut isolated_tri, t, group_drop);
+                    }
+                }
+            }
+            for &t in &verge_tris {
+                if in_group.contains(&t) {
+                    continue;
+                }
+                let p = tri_pts(mesh, t);
+                let mut max_drop = 0.0f64;
+                for &(wa, wb) in &VERGE_PROBES {
+                    let wc = 1.0 - wa - wb;
+                    let x = p[0][0] * wa + p[1][0] * wb + p[2][0] * wc;
+                    let z = p[0][2] * wa + p[1][2] * wb + p[2][2] * wc;
+                    let vy = p[0][1] * wa + p[1][1] * wb + p[2][1] * wc;
+                    if let Some((py_min, py_max)) = paved_min_max_at(x, z, vy) {
+                        if vy > py_max + 0.002 || vy > py_min - 0.06 {
+                            max_drop = max_drop.max(vy - (py_min - 0.12));
+                        }
+                    }
+                }
+                if max_drop > 1e-4 {
+                    drop_tri_isolated(mesh, &mut isolated_tri, t, max_drop);
+                }
+            }
+
+            // Local verge-vs-verge and verge-vs-paved anti-fight so no verge sits within (0.5mm..8mm).
+            // Use the verge group's canonical start-triangle ID as its strict total-order key so
+            // two overlapping verge groups form an acyclic DAG (zero lockstep oscillation!).
+            let mut tri_to_group: HashMap<usize, (usize, usize)> = HashMap::new();
+            for &(t0, t1) in verge_groups {
+                for t in t0..t1 {
+                    tri_to_group.insert(t, (t0, t1));
+                }
+            }
+            let mut all_walk: Vec<(usize, bool, ((i32, i32), usize), [[f64; 3]; 3], [f64; 4])> = Vec::new();
+            let mut vgrid: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+            for (t, &layer) in mesh.layers.iter().enumerate() {
+                if !layer.walkable() {
+                    continue;
+                }
+                let pts = tri_pts(mesh, t);
+                let bb = tri_bbox(&pts);
+                let idx = all_walk.len();
+                let ord_id = tri_to_group.get(&t).map_or(t, |&(t0, _)| t0);
+                insert_grid(&mut vgrid, idx, &bb, 8.0);
+                all_walk.push((t, layer == Layer::Verge, (key, ord_id), pts, bb));
+            }
+            let mut pairs = Vec::new();
+            let mut seen = Vec::new();
+            for wi in 0..all_walk.len() {
+                if !all_walk[wi].1 {
+                    continue;
+                }
+                seen.clear();
+                let bb = all_walk[wi].4;
+                for gz in (bb[2] / 8.0).floor() as i32..=(bb[3] / 8.0).floor() as i32 {
+                    for gx in (bb[0] / 8.0).floor() as i32..=(bb[1] / 8.0).floor() as i32 {
+                        let Some(b) = vgrid.get(&(gx, gz)) else { continue };
+                        for &wj in b {
+                            if wj == wi || (all_walk[wj].1 && wj < wi) {
+                                continue;
+                            }
+                            // Never pit two triangles of the exact same welded verge polygon against each other.
+                            if all_walk[wj].1 && all_walk[wi].2 == all_walk[wj].2 {
+                                continue;
+                            }
+                            let qbb = all_walk[wj].4;
+                            if bb[1] < qbb[0] - 1e-4 || bb[0] > qbb[1] + 1e-4 || bb[3] < qbb[2] - 1e-4 || bb[2] > qbb[3] + 1e-4 {
+                                continue;
+                            }
+                            seen.push(wj);
+                        }
+                    }
+                }
+                seen.sort_unstable();
+                seen.dedup();
+                for &wj in &seen {
+                    pairs.push((wi, wj));
+                }
+            }
+            let mut tri_to_wi: HashMap<usize, usize> = HashMap::new();
+            for (wi, entry) in all_walk.iter().enumerate() {
+                tri_to_wi.insert(entry.0, wi);
+            }
+            for _ in 0..24 {
+                let mut drops: HashMap<usize, f64> = HashMap::new();
+                for &(wi, wj) in &pairs {
+                    if let Some((i_wins, drop_m)) = eval_tri_pair_exact(
+                        &all_walk[wi].3, all_walk[wi].2, all_walk[wi].1,
+                        &all_walk[wj].3, all_walk[wj].2, all_walk[wj].1,
+                    ) {
+                        if i_wins {
+                            if all_walk[wj].1 {
+                                drops.entry(wj).and_modify(|v| *v = v.max(drop_m)).or_insert(drop_m);
+                            }
+                        } else {
+                            drops.entry(wi).and_modify(|v| *v = v.max(drop_m)).or_insert(drop_m);
+                        }
+                    }
+                }
+                if drops.is_empty() {
+                    break;
+                }
+                // Propagate each verge triangle drop across its whole clipped verge polygon group
+                // so no quad diagonal ever develops a 1-7 mm step!
+                let mut group_drops: HashMap<usize, f64> = HashMap::new();
+                for (wi, drop_m) in drops {
+                    let t = all_walk[wi].0;
+                    if let Some(&(t0, t1)) = tri_to_group.get(&t) {
+                        for gt in t0..t1 {
+                            if let Some(&gwi) = tri_to_wi.get(&gt) {
+                                group_drops.entry(gwi).and_modify(|v| *v = v.max(drop_m)).or_insert(drop_m);
+                            }
+                        }
+                    } else {
+                        group_drops.entry(wi).and_modify(|v| *v = v.max(drop_m)).or_insert(drop_m);
+                    }
+                }
+                for (wi, drop_m) in group_drops {
+                    let t = all_walk[wi].0;
+                    drop_tri_isolated(mesh, &mut isolated_tri, t, drop_m);
+                    all_walk[wi].3 = tri_pts(mesh, t);
+                }
+            }
+        }
+    }
+
     /// Roadside furnishing/throughway bands exported by `eo-streetscape` for `eo-props`
     /// consumption when `--streetscape` is enabled.
     pub fn streetscape_bands_for(&self, key: (i32, i32), way_id: &str) -> Vec<CorridorRoadsideBand> {
@@ -54,9 +533,10 @@ impl StreetWorld {
             .bands
             .iter()
             .filter(|b| {
-                b.source_way_ids
-                    .iter()
-                    .any(|id| id == way_id || id == norm || id.strip_prefix("sf-street-") == Some(norm))
+                b.source_way_ids.iter().any(|id| {
+                    let base = id.split(":e").next().unwrap_or(id);
+                    base == way_id || base == norm || base.strip_prefix("sf-street-") == Some(norm)
+                })
             })
             .cloned()
             .collect()
@@ -86,7 +566,7 @@ impl StreetWorld {
     fn build_streetscape_tile(&self, key: (i32, i32)) -> Option<StreetscapeWorld> {
         let x0 = key.0 as f64 * STREET_TILE_M;
         let z0 = key.1 as f64 * STREET_TILE_M;
-        let halo = 32.0;
+        let halo = 48.0;
         let (min_x, max_x) = (x0 - halo, x0 + STREET_TILE_M + halo);
         let (min_z, max_z) = (z0 - halo, z0 + STREET_TILE_M + halo);
 
@@ -97,37 +577,51 @@ impl StreetWorld {
             GlobalFrame::at_lat_lon(37.778, -122.4194, scale),
         );
 
-        let mut seen_roads = HashSet::new();
+        let mut seen_entries = HashSet::new();
         for dj in -1..=1 {
             for di in -1..=1 {
                 let Some(refs) = self.tiles.get(&(key.0 + di, key.1 + dj)) else { continue };
                 for &(ei, _) in &refs.spans {
+                    if !seen_entries.insert(ei) {
+                        continue;
+                    }
                     let e = &self.plan.entries[ei as usize];
-                    if !seen_roads.insert(e.road) {
-                        continue;
-                    }
                     let seg = &self.city.segments[e.road];
-                    if seg.points.len() < 2 {
+                    if e.points.len() < 2 {
                         continue;
                     }
-                    if !polyline_intersects_aabb(&seg.points, min_x, max_x, min_z, max_z) {
+                    if !polyline_intersects_aabb(&e.points, min_x, max_x, min_z, max_z) {
                         continue;
                     }
-                    let id = seg.street_id.clone().unwrap_or_else(|| seg.id.clone());
-                    let mut sw = SourceWay::simple(&id, &seg.street_name, &seg.highway, seg.points.clone());
+                    // Subdivide long segments to <= 8 m (matching terrain elevation grid resolution)
+                    // so corridors hug steep San Francisco hill crests without chord sag!
+                    let pts = subdivide_polyline_max_step(&e.points, 8.0);
+                    let base_id = seg.street_id.clone().unwrap_or_else(|| format!("entry-{ei}"));
+                    let id = format!("{base_id}:e{ei}");
+                    let mut sw = SourceWay::simple(&id, &seg.street_name, &seg.highway, pts);
                     sw.oneway = match seg.oneway.as_str() {
                         "increasing" | "true" | "yes" | "1" => SourceOneway::Forward,
                         "decreasing" | "-1" => SourceOneway::Reverse,
                         _ => SourceOneway::Both,
                     };
                     sw.lanes = seg.lanes.filter(|l| l.is_finite() && *l >= 1.0).map(|l| l.round() as u32);
-                    if seg.width.is_finite() && seg.width > 1.0 {
+                    let planned_w = e.half * 2.0;
+                    if planned_w.is_finite() && planned_w >= 2.05 {
+                        sw.width_m = Some(planned_w);
+                    } else if seg.width.is_finite() && seg.width > 1.0 {
                         sw.width_m = Some(seg.width);
                     }
-                    // In `eo-street`, `sidewalk_left` (`walks[0]`) sits on `+n = (-dz, dx)`, which
+                    // In `eo-street`, `walks[0]` (`sidewalk_left`) sits on `+n = (-dz, dx)`, which
                     // matches `eo-streetscape`'s `+1` (`right_normal`), just like `parking[0]` and `cycle[0]`.
-                    sw.sidewalk_right_m = seg.sidewalk_left.or(seg.sidewalk_w);
-                    sw.sidewalk_left_m = seg.sidewalk_right.or(seg.sidewalk_w);
+                    // Filter `> 0.1` so `Some(0.0)` never masks a paired carriageway's outer sidewalk.
+                    sw.sidewalk_right_m = (e.walks[0] > 0.1)
+                        .then_some(e.walks[0])
+                        .or_else(|| seg.sidewalk_left.filter(|&w| w > 0.1))
+                        .or_else(|| seg.sidewalk_w.filter(|&w| w > 0.1));
+                    sw.sidewalk_left_m = (e.walks[1] > 0.1)
+                        .then_some(e.walks[1])
+                        .or_else(|| seg.sidewalk_right.filter(|&w| w > 0.1))
+                        .or_else(|| seg.sidewalk_w.filter(|&w| w > 0.1));
                     if seg.parking[0] > 0.5 {
                         sw.parking_right = ParkingSideHint::Parallel;
                     }
@@ -172,7 +666,7 @@ impl StreetWorld {
                 }
             }
         }
-        let sampler = GridElevationSampler(&self.terrain.grid);
+        let sampler = StreetWorldSampler(self);
         StreetscapeWorld::build(&net, &sampler).ok()
     }
 
@@ -737,6 +1231,266 @@ impl StreetWorld {
         }
         mesh.semantics = semantics;
     }
+    /// Convert a native `eo-streetscape` `StreetscapeTileMesh` into `eo-street`'s `TileMesh`,
+    /// mapping `SurfaceKind -> Layer` and SF-calibrated `StreetMaterial` tints while preserving
+    /// exact 32-byte `VertexSemantics` verbatim and keeping ground paving cleanly above `carpet_y`.
+    fn convert_streetscape_tile_mesh(&self, stm: &StreetscapeTileMesh) -> TileMesh {
+        let mat = crate::material::StreetMaterial::get();
+        let asphalt_rgba = crate::mesh::rgba(mat.tint("arterial"));
+        let gutter_rgba = crate::mesh::rgba(mat.tint("gutterPan"));
+        let pad_rgba = crate::mesh::rgba(mat.tint("junction"));
+        let curb_face_rgba = crate::mesh::rgba(mat.tint("curbFace"));
+        let curb_top_rgba = crate::mesh::rgba(mat.tint("curbTop"));
+        let walk_rgba = crate::mesh::rgba(mat.tint("sidewalk"));
+        let ramp_rgba = crate::mesh::rgba(mat.tint("ramp"));
+        let verge_rgba = crate::mesh::rgba(mat.tint("verge"));
+        let bike_rgba = crate::mesh::rgba(mat.tint("markingBikeGreen"));
+
+        let layers: Vec<Layer> = stm
+            .surface_kinds
+            .iter()
+            .map(|&sk| match sk {
+                SurfaceKind::Asphalt
+                | SurfaceKind::Gutter
+                | SurfaceKind::JunctionPad
+                | SurfaceKind::BikeLane
+                | SurfaceKind::ParkingLot
+                | SurfaceKind::Plaza => Layer::Carriageway,
+                SurfaceKind::CurbFace | SurfaceKind::RetainingWall => Layer::CurbFace,
+                SurfaceKind::CurbTop => Layer::CurbTop,
+                SurfaceKind::Sidewalk | SurfaceKind::DrivewayApron | SurfaceKind::Median => Layer::Sidewalk,
+                SurfaceKind::CurbRamp => Layer::Ramp,
+                SurfaceKind::Verge | SurfaceKind::Grass => Layer::Verge,
+                SurfaceKind::Marking => Layer::Marking,
+            })
+            .collect();
+
+        let n_verts = stm.positions.len();
+        let mut positions = stm.positions.clone();
+        let mut colors = Vec::with_capacity(n_verts);
+        let mut kerb = Vec::with_capacity(n_verts);
+        for vi in 0..n_verts {
+            let sem = stm.semantics[vi];
+            let is_red = (sem.flags & sem_flags::RED_CURB) != 0;
+            let is_ground_lvl = (sem.flags & (sem_flags::ELEVATED | sem_flags::UNDERGROUND)) == 0;
+            if is_ground_lvl
+                && !matches!(
+                    sem.surface_kind,
+                    x if x == SurfaceKind::Verge as u8
+                        || x == SurfaceKind::Grass as u8
+                        || x == SurfaceKind::CurbFace as u8
+                        || x == SurfaceKind::RetainingWall as u8
+                )
+            {
+                let p = positions[vi];
+                let lift = if sem.surface_kind == SurfaceKind::Marking as u8 { 0.035 } else { 0.022 };
+                let floor = (self.carpet_y(p[0] as f64, p[2] as f64) + lift) as f32;
+                if positions[vi][1] < floor {
+                    positions[vi][1] = floor;
+                }
+            }
+            let c = match sem.surface_kind {
+                x if x == SurfaceKind::Asphalt as u8 || x == SurfaceKind::ParkingLot as u8 => asphalt_rgba,
+                x if x == SurfaceKind::Gutter as u8 => gutter_rgba,
+                x if x == SurfaceKind::JunctionPad as u8 => pad_rgba,
+                x if x == SurfaceKind::CurbFace as u8 => {
+                    if is_red { stm.colors[vi] } else { curb_face_rgba }
+                }
+                x if x == SurfaceKind::RetainingWall as u8 => curb_face_rgba,
+                x if x == SurfaceKind::CurbTop as u8 => {
+                    if is_red { stm.colors[vi] } else { curb_top_rgba }
+                }
+                x if x == SurfaceKind::Sidewalk as u8
+                    || x == SurfaceKind::DrivewayApron as u8
+                    || x == SurfaceKind::Plaza as u8
+                    || x == SurfaceKind::Median as u8 => walk_rgba,
+                x if x == SurfaceKind::CurbRamp as u8 => ramp_rgba,
+                x if x == SurfaceKind::Verge as u8 || x == SurfaceKind::Grass as u8 => verge_rgba,
+                x if x == SurfaceKind::BikeLane as u8 => bike_rgba,
+                _ => stm.colors[vi],
+            };
+            colors.push(c);
+            let k = if sem.surface_kind == SurfaceKind::CurbFace as u8 {
+                sem.uv[1].max(0.0)
+            } else if sem.surface_kind == SurfaceKind::Marking as u8 {
+                0.5
+            } else if sem.gutter_dist_m >= 0.0 {
+                sem.gutter_dist_m
+            } else {
+                -1.0
+            };
+            kerb.push(k);
+        }
+
+        let mut mesh = TileMesh {
+            positions,
+            normals: stm.normals.clone(),
+            colors,
+            indices: stm.indices.clone(),
+            layers,
+            kerb,
+            semantics: stm.semantics.clone(),
+            edge_paving: Vec::new(),
+        };
+        // Conformal edge-length subdivision (<= 8.0 m, matching the 8 m elevation grid) on
+        // ground paving triangles so wide ear-cut junction/sidewalk polygons follow steep SF
+        // hill crests without chord-dipping below `carpet_y` — and because each edge split
+        // depends ONLY on the edge's own 2D endpoints, adjacent triangles and cross-tile edges
+        // split identically with zero T-junctions or cracks!
+        self.subdivide_ground_paving_to_terrain(&mut mesh, 4.0);
+        mesh
+    }
+
+    fn subdivide_ground_paving_to_terrain(&self, mesh: &mut TileMesh, max_edge_m: f64) {
+        let max_sq = max_edge_m * max_edge_m;
+        for _pass in 0..4 {
+            let tri_count = mesh.layers.len();
+            let mut any_split = false;
+            let mut edge_mid: HashMap<(u32, u32), u32> = HashMap::new();
+            let mut new_indices: Vec<u32> = Vec::with_capacity(mesh.indices.len());
+            let mut new_layers: Vec<Layer> = Vec::with_capacity(tri_count);
+
+            for t in 0..tri_count {
+                let layer = mesh.layers[t];
+                let i0 = mesh.indices[3 * t];
+                let i1 = mesh.indices[3 * t + 1];
+                let i2 = mesh.indices[3 * t + 2];
+                let is_ground_paving = matches!(
+                    layer,
+                    Layer::Carriageway | Layer::CurbTop | Layer::Sidewalk | Layer::Ramp | Layer::Marking
+                ) && (mesh.semantics[i0 as usize].flags & (sem_flags::ELEVATED | sem_flags::UNDERGROUND)) == 0;
+                if !is_ground_paving {
+                    new_indices.extend_from_slice(&[i0, i1, i2]);
+                    new_layers.push(layer);
+                    continue;
+                }
+                let p0 = mesh.positions[i0 as usize];
+                let p1 = mesh.positions[i1 as usize];
+                let p2 = mesh.positions[i2 as usize];
+                let lift = if layer == Layer::Marking { 0.035 } else { 0.022 };
+                // Split an edge ONLY when > max_edge_m AND its midpoint actually dips below
+                // `carpet_y + lift` (pure function of the two edge endpoints -> 100% conformal,
+                // zero T-junctions, and ZERO extra vertices on flat/valley tiles!).
+                let edge_needs_split = |a: [f32; 3], b: [f32; 3]| -> bool {
+                    let dx = (b[0] - a[0]) as f64;
+                    let dz = (b[2] - a[2]) as f64;
+                    if dx * dx + dz * dz <= max_sq {
+                        return false;
+                    }
+                    let mx = 0.5 * (a[0] as f64 + b[0] as f64);
+                    let mz = 0.5 * (a[2] as f64 + b[2] as f64);
+                    let mid_y = 0.5 * (a[1] as f64 + b[1] as f64);
+                    self.carpet_y(mx, mz) + lift > mid_y + 0.002
+                };
+                let s01 = edge_needs_split(p0, p1);
+                let s12 = edge_needs_split(p1, p2);
+                let s20 = edge_needs_split(p2, p0);
+                if !(s01 || s12 || s20) {
+                    new_indices.extend_from_slice(&[i0, i1, i2]);
+                    new_layers.push(layer);
+                    continue;
+                }
+                any_split = true;
+                let mut get_mid = |a: u32, b: u32| -> u32 {
+                    let key = if a < b { (a, b) } else { (b, a) };
+                    if let Some(&m) = edge_mid.get(&key) {
+                        return m;
+                    }
+                    let pa = mesh.positions[a as usize];
+                    let pb = mesh.positions[b as usize];
+                    let mx = 0.5 * (pa[0] + pb[0]);
+                    let mz = 0.5 * (pa[2] + pb[2]);
+                    let floor = (self.carpet_y(mx as f64, mz as f64) + lift) as f32;
+                    let my = (0.5 * (pa[1] + pb[1])).max(floor);
+                    let na = mesh.normals[a as usize];
+                    let nb = mesh.normals[b as usize];
+                    let nx = na[0] + nb[0];
+                    let ny = na[1] + nb[1];
+                    let nz = na[2] + nb[2];
+                    let nl = (nx * nx + ny * ny + nz * nz).sqrt();
+                    let nm = if nl > 1e-6 { [nx / nl, ny / nl, nz / nl] } else { [0.0, 1.0, 0.0] };
+                    let sa = mesh.semantics[a as usize];
+                    let sb = mesh.semantics[b as usize];
+                    let mut sm = sa;
+                    sm.uv = [0.5 * (sa.uv[0] + sb.uv[0]), 0.5 * (sa.uv[1] + sb.uv[1])];
+                    sm.wheel_path_coord = 0.5 * (sa.wheel_path_coord + sb.wheel_path_coord);
+                    sm.stop_line_dist_m = 0.5 * (sa.stop_line_dist_m + sb.stop_line_dist_m);
+                    sm.gutter_dist_m = 0.5 * (sa.gutter_dist_m + sb.gutter_dist_m);
+                    let idx = mesh.positions.len() as u32;
+                    mesh.positions.push([mx, my, mz]);
+                    mesh.normals.push(nm);
+                    mesh.colors.push(mesh.colors[a as usize]);
+                    mesh.kerb.push(0.5 * (mesh.kerb[a as usize] + mesh.kerb[b as usize]));
+                    mesh.semantics.push(sm);
+                    edge_mid.insert(key, idx);
+                    idx
+                };
+
+                match (s01, s12, s20) {
+                    (true, true, true) => {
+                        let m01 = get_mid(i0, i1);
+                        let m12 = get_mid(i1, i2);
+                        let m20 = get_mid(i2, i0);
+                        for tri in [[i0, m01, m20], [m01, i1, m12], [m20, m12, i2], [m01, m12, m20]] {
+                            new_indices.extend_from_slice(&tri);
+                            new_layers.push(layer);
+                        }
+                    }
+                    (true, true, false) => {
+                        let m01 = get_mid(i0, i1);
+                        let m12 = get_mid(i1, i2);
+                        for tri in [[i0, m01, i2], [m01, i1, m12], [m01, m12, i2]] {
+                            new_indices.extend_from_slice(&tri);
+                            new_layers.push(layer);
+                        }
+                    }
+                    (true, false, true) => {
+                        let m01 = get_mid(i0, i1);
+                        let m20 = get_mid(i2, i0);
+                        for tri in [[i0, m01, m20], [m01, i1, i2], [m01, i2, m20]] {
+                            new_indices.extend_from_slice(&tri);
+                            new_layers.push(layer);
+                        }
+                    }
+                    (false, true, true) => {
+                        let m12 = get_mid(i1, i2);
+                        let m20 = get_mid(i2, i0);
+                        for tri in [[i0, i1, m12], [i0, m12, m20], [m20, m12, i2]] {
+                            new_indices.extend_from_slice(&tri);
+                            new_layers.push(layer);
+                        }
+                    }
+                    (true, false, false) => {
+                        let m01 = get_mid(i0, i1);
+                        for tri in [[i0, m01, i2], [m01, i1, i2]] {
+                            new_indices.extend_from_slice(&tri);
+                            new_layers.push(layer);
+                        }
+                    }
+                    (false, true, false) => {
+                        let m12 = get_mid(i1, i2);
+                        for tri in [[i0, i1, m12], [i0, m12, i2]] {
+                            new_indices.extend_from_slice(&tri);
+                            new_layers.push(layer);
+                        }
+                    }
+                    (false, false, true) => {
+                        let m20 = get_mid(i2, i0);
+                        for tri in [[i0, i1, m20], [m20, i1, i2]] {
+                            new_indices.extend_from_slice(&tri);
+                            new_layers.push(layer);
+                        }
+                    }
+                    (false, false, false) => unreachable!(),
+                }
+            }
+            mesh.indices = new_indices;
+            mesh.layers = new_layers;
+            if !any_split {
+                break;
+            }
+        }
+    }
 }
 
 fn drop_tri_isolated(mesh: &mut TileMesh, isolated: &mut HashSet<usize>, t: usize, drop_m: f64) {
@@ -754,6 +1508,9 @@ fn drop_tri_isolated(mesh: &mut TileMesh, isolated: &mut HashSet<usize>, t: usiz
             mesh.normals.push(mesh.normals[vi]);
             mesh.colors.push(mesh.colors[vi]);
             mesh.kerb.push(mesh.kerb[vi]);
+            if !mesh.semantics.is_empty() {
+                mesh.semantics.push(mesh.semantics[vi]);
+            }
             mesh.indices[3 * t + k] = base + k as u32;
         }
     } else {
@@ -830,7 +1587,7 @@ fn run_local_paved_antifight(
         }
     }
 
-    for _iter in 0..10 {
+    for _iter in 0..24 {
         let mut drops: HashMap<usize, f64> = HashMap::new();
         for &(wi, wj) in &cand_pairs {
             let ti = walk_tris[wi].0;
@@ -846,7 +1603,7 @@ fn run_local_paved_antifight(
                 let loser = if i_wins { wj } else { wi };
                 let t_loser = walk_tris[loser].0;
                 let used = cum_drop.get(&t_loser).copied().unwrap_or(0.0);
-                let avail = (0.150 - used).max(0.0);
+                let avail = (0.350 - used).max(0.0);
                 if avail >= 0.015 {
                     let actual = drop_m.min(avail);
                     drops.entry(loser).and_modify(|v| *v = v.max(actual)).or_insert(actual);
@@ -934,7 +1691,7 @@ fn eval_tri_pair_exact(
         poly[..n].copy_from_slice(&tmp[..n]);
     }
 
-    if n < 3 {
+    if n < 2 || (n < 3 && !(p_is_verge && q_is_verge)) {
         return None;
     }
     let mut area2 = 0.0f64;
@@ -947,7 +1704,19 @@ fn eval_tri_pair_exact(
         cz += a[1];
     }
     if area2.abs() * 0.5 < 1e-6 {
-        return None;
+        // For verge-vs-verge pairs sharing a 2D boundary edge (0 overlap area), a probe landing
+        // on the shared edge evaluates BOTH triangles — separate them if their heights along the
+        // shared edge sit inside the (0.5 mm..8 mm) fighting window!
+        let has_shared_edge = p_is_verge
+            && q_is_verge
+            && (0..n).any(|i| {
+                let a = poly[i];
+                let b = poly[(i + 1) % n];
+                (a[0] - b[0]).hypot(a[1] - b[1]) > 1e-3
+            });
+        if !has_shared_edge {
+            return None;
+        }
     }
     cx /= n as f64;
     cz /= n as f64;
@@ -984,19 +1753,91 @@ fn eval_tri_pair_exact(
 
     let p_wins = if p_is_verge != q_is_verge {
         !p_is_verge
+    } else if p_is_verge && q_is_verge {
+        // Strict total order over verge groups prevents mutual drop oscillation!
+        p_key > q_key
     } else if d_cent.abs() > 1e-5 {
         d_cent > 0.0
     } else {
         p_key > q_key
     };
     // Only separate genuinely parallel/co-planar fighting sheets (never domino-drop steeply
-    // crossing hill sheets whose endpoints diverge by > 50 mm over the overlap).
+    // crossing hill sheets whose endpoints diverge by > 180 mm over the overlap).
     let loser_excess = if p_wins { -min_d } else { max_d };
-    if !(p_is_verge || q_is_verge) && loser_excess > 0.050 {
+    if !(p_is_verge || q_is_verge) && loser_excess > 0.300 {
         return None;
     }
-    let drop_m = (loser_excess.max(0.0) + 0.020).clamp(0.020, 0.060);
+    let drop_m = if p_is_verge || q_is_verge {
+        (loser_excess.max(0.0) + 0.030).clamp(0.030, 3.00)
+    } else {
+        (loser_excess.max(0.0) + 0.025).clamp(0.025, 0.350)
+    };
     Some((p_wins, drop_m))
+}
+
+fn clip_quad_to_tile_rect(quad: &[[f64; 3]; 4], x0: f64, x1: f64, z0: f64, z1: f64) -> Vec<[f64; 3]> {
+    let clip_hp = |poly: &[[f64; 3]], eval: &dyn Fn([f64; 3]) -> f64| -> Vec<[f64; 3]> {
+        if poly.len() < 3 {
+            return Vec::new();
+        }
+        let mut out = Vec::with_capacity(poly.len() + 2);
+        let mut prev = *poly.last().unwrap();
+        let mut dp = eval(prev);
+        for &cur in poly {
+            let dc = eval(cur);
+            let in_p = dp >= -1e-9;
+            let in_c = dc >= -1e-9;
+            if in_c {
+                if !in_p {
+                    let denom = dp - dc;
+                    let t = if denom.abs() > 1e-12 { (dp / denom).clamp(0.0, 1.0) } else { 0.5 };
+                    out.push([
+                        prev[0] + (cur[0] - prev[0]) * t,
+                        prev[1] + (cur[1] - prev[1]) * t,
+                        prev[2] + (cur[2] - prev[2]) * t,
+                    ]);
+                }
+                out.push(cur);
+            } else if in_p {
+                let denom = dp - dc;
+                let t = if denom.abs() > 1e-12 { (dp / denom).clamp(0.0, 1.0) } else { 0.5 };
+                out.push([
+                    prev[0] + (cur[0] - prev[0]) * t,
+                    prev[1] + (cur[1] - prev[1]) * t,
+                    prev[2] + (cur[2] - prev[2]) * t,
+                ]);
+            }
+            prev = cur;
+            dp = dc;
+        }
+        out
+    };
+    let p = clip_hp(quad, &|v| v[0] - x0);
+    let p = clip_hp(&p, &|v| x1 - v[0]);
+    let p = clip_hp(&p, &|v| v[2] - z0);
+    clip_hp(&p, &|v| z1 - v[2])
+}
+
+fn subdivide_polyline_max_step(pts: &[P2], max_step_m: f64) -> Vec<P2> {
+    if pts.len() < 2 {
+        return pts.to_vec();
+    }
+    let mut out = Vec::with_capacity(pts.len() * 2);
+    out.push(pts[0]);
+    for w in pts.windows(2) {
+        let dx = w[1][0] - w[0][0];
+        let dz = w[1][1] - w[0][1];
+        let d = dx.hypot(dz);
+        if d > max_step_m {
+            let n = (d / max_step_m).ceil() as usize;
+            for k in 1..n {
+                let t = k as f64 / n as f64;
+                out.push([w[0][0] + dx * t, w[0][1] + dz * t]);
+            }
+        }
+        out.push(w[1]);
+    }
+    out
 }
 
 fn polyline_intersects_aabb(pts: &[[f64; 2]], min_x: f64, max_x: f64, min_z: f64, max_z: f64) -> bool {

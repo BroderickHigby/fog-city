@@ -1737,6 +1737,12 @@ impl StreetWorld {
 
     /// The near (full) street surface of one tile.
     pub fn tile_mesh(&self, key: (i32, i32)) -> TileMesh {
+        if self.o.streetscape {
+            if let Some(mut m) = self.streetscape_native_tile_mesh(key, eo_streetscape::mesh::StreetscapeLod::Near) {
+                self.apply_surface_overlays(key, &mut m);
+                return m;
+            }
+        }
         let mut m = self.draw_tile(key, true);
         if self.o.pavement_repairs {
             self.finish_paving(key, &mut m);
@@ -1831,6 +1837,12 @@ impl StreetWorld {
 
     /// The far level of one tile.
     pub fn far_tile_mesh(&self, key: (i32, i32)) -> TileMesh {
+        if self.o.streetscape {
+            if let Some(mut m) = self.streetscape_native_tile_mesh(key, eo_streetscape::mesh::StreetscapeLod::Far) {
+                self.apply_surface_overlays(key, &mut m);
+                return m;
+            }
+        }
         let mut m = TileMesh::default();
         if let Some(refs) = self.tiles.get(&key) {
             for (ei, i0, i1) in self.span_runs(&refs.spans, 2) {
@@ -1849,6 +1861,12 @@ impl StreetWorld {
 
     /// The coarse level of one tile: every 4th station of each run anchored here.
     pub fn coarse_tile_mesh(&self, key: (i32, i32)) -> TileMesh {
+        if self.o.streetscape {
+            if let Some(mut m) = self.streetscape_native_tile_mesh(key, eo_streetscape::mesh::StreetscapeLod::Coarse) {
+                self.apply_surface_overlays(key, &mut m);
+                return m;
+            }
+        }
         let mut m = TileMesh::default();
         let Some(refs) = self.tiles.get(&key) else { return m };
         for (ei, i0, i1) in self.span_runs(&refs.spans, 4) {
