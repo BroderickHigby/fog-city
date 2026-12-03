@@ -180,6 +180,7 @@ pub fn build_junctions_and_shed(
     let curb_h = rb.curb_height()?;
     let ramp_run = (curb_h / ramp_slope.max(0.01)).max(rb.detectable_warning_depth()?);
     let lane_w = rb.lane_width_urban()?;
+    let sedan_min = rb.vehicle_width_max()?.min(crate::validate::SEDAN_MIN_LANE_M);
 
     let mut final_corridors: Vec<TrimmedCorridor> = Vec::new();
     let mut final_junctions: Vec<JunctionArea> = Vec::new();
@@ -749,26 +750,50 @@ pub fn build_junctions_and_shed(
                     }
                 }
                 if !clips.is_empty() {
+                    let orig_area = crate::geom2d::polygon_area(&trimmed_corridors[ci].carriageway_polygon);
+                    let c_len = crate::geom2d::polyline_length(&trimmed_corridors[ci].centerline).max(1.0);
                     let diff = crate::geom2d::poly_difference(&trimmed_corridors[ci].carriageway_polygon, &clips);
                     let best = diff.into_iter().max_by(|a, b| {
                         crate::geom2d::polygon_area(&a.outer).total_cmp(&crate::geom2d::polygon_area(&b.outer))
                     });
+                    let mut folded = false;
                     if let Some(best) = best {
-                        if crate::geom2d::polygon_area(&best.outer) >= 0.25 {
+                        let best_area = crate::geom2d::polygon_area(&best.outer);
+                        let parallel_to_host = best_c.is_some_and(|(host_ci, _)| {
+                            let tc_a = &trimmed_corridors[ci];
+                            let tc_b = &trimmed_corridors[host_ci];
+                            if tc_a.centerline.len() >= 2 && tc_b.centerline.len() >= 2 {
+                                let da = normalize(sub(*tc_a.centerline.last().unwrap(), tc_a.centerline[0]));
+                                let db = normalize(sub(*tc_b.centerline.last().unwrap(), tc_b.centerline[0]));
+                                dot(da, db).abs() > 0.72
+                            } else {
+                                false
+                            }
+                        });
+                        let reduced_to_sliver = parallel_to_host
+                            && best_area < orig_area * 0.55
+                            && (best_area / c_len) < sedan_min;
+                        if best_area >= 0.25 && !reduced_to_sliver {
                             trimmed_corridors[ci].carriageway_polygon = best.outer;
                             trimmed_corridors[ci].seam_clipped = true;
                         } else if let Some((host_ci, _)) = best_c {
                             let c = &net.corridors[ci];
                             if !c.roundabout || c.length() < 15.0 {
                                 extra_fold.push((ci, host_ci));
+                                folded = true;
+                            } else if best_area >= 0.25 {
+                                trimmed_corridors[ci].carriageway_polygon = best.outer;
+                                trimmed_corridors[ci].seam_clipped = true;
                             }
                         }
                     } else if let Some((host_ci, _)) = best_c {
                         let c = &net.corridors[ci];
                         if !c.roundabout || c.length() < 15.0 {
                             extra_fold.push((ci, host_ci));
+                            folded = true;
                         }
                     }
+                    let _ = folded;
                 }
             }
 

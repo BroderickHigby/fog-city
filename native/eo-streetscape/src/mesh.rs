@@ -845,13 +845,109 @@ pub fn build_meshes_lod(
             }
         }
 
+        // Subdivide every junction perimeter edge (especially wide arterial leg mouths and
+        // 128 m tile border cuts!) at exact corridor strip boundaries plus <= 2.0 m steps so
+        // earcut never bridges a 30 m crowned boulevard mouth with a single sagging chord!
+        let subdivide_j_ring = |ring: &[P2], match_mouths: bool| -> Vec<P2> {
+            let n = ring.len();
+            if n < 3 {
+                return ring.to_vec();
+            }
+            let mut out = Vec::with_capacity(n * 4);
+            for i in 0..n {
+                let a = ring[i];
+                let b = ring[(i + 1) % n];
+                out.push(a);
+                let ab = [b[0] - a[0], b[1] - a[1]];
+                let ab_len = ab[0].hypot(ab[1]);
+                if ab_len < 0.05 {
+                    continue;
+                }
+                let ab_len2 = ab_len * ab_len;
+                let mut ts: Vec<f64> = Vec::new();
+                if ab_len > 2.0 {
+                    let steps = (ab_len / 2.0).ceil() as usize;
+                    for k in 1..steps {
+                        ts.push(k as f64 / steps as f64);
+                    }
+                }
+                if match_mouths {
+                    for m in &j.leg_mouths {
+                        let (_, _, d_a) = crate::geom2d::project_point_to_segment(a, m.left_pt, m.right_pt);
+                        let (_, _, d_b) = crate::geom2d::project_point_to_segment(b, m.left_pt, m.right_pt);
+                        if d_a > 0.05 || d_b > 0.05 {
+                            continue;
+                        }
+                        let sec = &sections[m.corridor_idx];
+                        let tc = &jlayout.trimmed_corridors[m.corridor_idx];
+                        let s_pos = if m.at_start {
+                            tc.trim_start_m
+                        } else {
+                            (net.corridors[m.corridor_idx].length() - tc.trim_end_m).max(0.0)
+                        };
+                        let hl = sec.carriageway_half_left_at(s_pos).max(0.1);
+                        let hr = sec.carriageway_half_right_at(s_pos).max(0.1);
+                        let base_l = sec.carriage_left_m.max(0.1);
+                        let base_r = sec.carriage_right_m.max(0.1);
+                        let map_u = |u: f64| -> P2 {
+                            let us = if u >= 0.0 { u * (hr / base_r) } else { u * (hl / base_l) };
+                            let f = if m.at_start {
+                                ((us + hl) / (hl + hr)).clamp(0.0, 1.0)
+                            } else {
+                                ((hr - us) / (hl + hr)).clamp(0.0, 1.0)
+                            };
+                            [
+                                m.left_pt[0] + (m.right_pt[0] - m.left_pt[0]) * f,
+                                m.left_pt[1] + (m.right_pt[1] - m.left_pt[1]) * f,
+                            ]
+                        };
+                        for st in &sec.strips {
+                            if !st.kind.is_carriageway() {
+                                continue;
+                            }
+                            for u in [st.u_lo, st.u_hi] {
+                                let p = map_u(u);
+                                let t = ((p[0] - a[0]) * ab[0] + (p[1] - a[1]) * ab[1]) / ab_len2;
+                                if t > 1e-4 && t < 1.0 - 1e-4 {
+                                    ts.push(t);
+                                }
+                            }
+                        }
+                        // Also pin centerline crown apex (`u = 0.0`).
+                        let p0 = map_u(0.0);
+                        let t0 = ((p0[0] - a[0]) * ab[0] + (p0[1] - a[1]) * ab[1]) / ab_len2;
+                        if t0 > 1e-4 && t0 < 1.0 - 1e-4 {
+                            ts.push(t0);
+                        }
+                    }
+                }
+                if !ts.is_empty() {
+                    ts.sort_by(|x, y| x.total_cmp(y));
+                    let min_dt = 0.02 / ab_len;
+                    let mut last_t = 0.0;
+                    for t in ts {
+                        if t - last_t >= min_dt && 1.0 - t >= min_dt {
+                            out.push([a[0] + ab[0] * t, a[1] + ab[1] * t]);
+                            last_t = t;
+                        }
+                    }
+                }
+            }
+            out
+        };
+
         let mut emit_j_surface = |outer: &[P2], holes: &[Vec<P2>], skind: SurfaceKind| {
             let rgba = color_for_surface(skind);
             let flags = j_lvl_flag
                 | (if skind == SurfaceKind::JunctionPad { sem_flags::JUNCTION } else { 0 })
                 | sem_flags::NO_PARK_ZONE;
             for (tkey, poly_outer, poly_holes) in clip_poly_per_tile(outer, holes) {
-                let (verts, tris) = triangulate_polygon(&poly_outer, &poly_holes);
+                let dense_outer = subdivide_j_ring(&poly_outer, true);
+                let dense_holes: Vec<Vec<P2>> = poly_holes
+                    .iter()
+                    .map(|h| subdivide_j_ring(h, false))
+                    .collect();
+                let (verts, tris) = triangulate_polygon(&dense_outer, &dense_holes);
                 let b = builders.entry(tkey).or_insert_with(|| TileBuilder::new(tkey));
                 for tri in tris {
                     let pts = tri.map(|vi| {
