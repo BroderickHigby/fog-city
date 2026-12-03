@@ -597,13 +597,17 @@ impl StreetWorld {
     /// stands on the ground (less than `CLEAR_M` over the street ground; the
     /// ground is drawn under a raised stub or ramp), if any.
     fn low_paving(&self, x: f64, z: f64) -> Option<f64> {
-        let p = self.paved_heights(x, z).into_iter().reduce(f64::min)?;
-        (p - self.street_ground(x, z) < CLEAR_M).then_some(p)
+        self.low_paving_layer(x, z).map(|(p, _)| p)
     }
 
-    /// `low_paving` with its layer.
+    /// `low_paving` with its layer. Under `--streetscape`, ignore buried `Layer::Verge`
+    /// skirts so they never punch trenches or trace bogus `island_faces` lips in plazas.
     fn low_paving_layer(&self, x: f64, z: f64) -> Option<(f64, Layer)> {
-        let (p, l) = self.paved_layers(x, z).into_iter().reduce(|a, b| if b.0 < a.0 { b } else { a })?;
+        let (p, l) = self
+            .paved_layers(x, z)
+            .into_iter()
+            .filter(|&(_, l)| !self.o.streetscape || l != Layer::Verge)
+            .reduce(|a, b| if b.0 < a.0 { b } else { a })?;
         (p - self.street_ground(x, z) < CLEAR_M).then_some((p, l))
     }
 
@@ -743,6 +747,19 @@ impl StreetWorld {
                     j_hi = j_hi.max(kj);
                 }
                 if i_hi - i_lo > ISLAND_MAX_STEPS || j_hi - j_lo > ISLAND_MAX_STEPS {
+                    continue;
+                }
+                // Never turn a viaduct/tunnel-portal slot bordering a terrain cut into a
+                // raised grassy `street_islands` mound sloping up into bridge parapets!
+                let touches_cut = members.iter().any(|&k| {
+                    let (ki, kj) = ((k % we) as i64, (k / we) as i64);
+                    let (x, z) = at(i0 + ki - wr, j0 + kj - wr);
+                    self.cut_floor(x, z).is_some()
+                        || [(-4.0, 0.0), (4.0, 0.0), (0.0, -4.0), (0.0, 4.0)]
+                            .iter()
+                            .any(|&(dx, dz)| self.cut_floor(x + dx, z + dz).is_some())
+                });
+                if touches_cut {
                     continue;
                 }
                 // the paving round it: the road's at least ISLAND_ROAD_SHARE; its plane

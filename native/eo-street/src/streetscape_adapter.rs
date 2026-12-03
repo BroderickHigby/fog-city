@@ -38,6 +38,16 @@ fn streetscape_road_lift_m(o: &crate::StreetOptions) -> f64 {
     o.curb_face_height * 3.0 + gd
 }
 
+/// Active `Rulebook` carriageway cross-slope (`m/m`) for crown-datum compensation on A6 approaches.
+fn streetscape_cross_slope() -> f64 {
+    static CS: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    *CS.get_or_init(|| {
+        eo_data::standards::Rulebook::bundled("us-ca-sf")
+            .and_then(|rb| rb.carriageway_cross_slope())
+            .unwrap_or(0.02)
+    })
+}
+
 /// Elevation sampler backed by `StreetWorld` that tracks both the exact elevation grid
 /// and `carpet_y` so solved ground carriageways (even gutter inverts on steep SF valleys)
 /// stay cleanly above the drawn 8 m terrain carpet.
@@ -100,7 +110,13 @@ impl<'a> ElevationSampler for StreetWorldSampler<'a> {
                         let dist = (x - px).hypot(z - pz);
                         if dist <= reach {
                             let d_at = geom.datums[i] + (geom.datums[i + 1] - geom.datums[i]) * t;
-                            let target = d_at - ss_road_lift;
+                            // `eo-street` places carriageway outer edges at `geom.datums[i]` and
+                            // crowns the center above it, whereas `eo-streetscape` drops outer
+                            // edges below `datum + road_lift` by `cross_slope * half.min(4.5)`.
+                            // Compensate by the crown rise so raised A6 viaduct/tunnel approaches
+                            // (e.g. Presidio Pkwy) clear `eo-structures` portal cap beams cleanly!
+                            let crown_comp = streetscape_cross_slope() * e.half.min(4.5);
+                            let target = d_at + crown_comp - ss_road_lift;
                             let w = if dist <= e.half + 0.5 {
                                 1.0
                             } else {
@@ -418,8 +434,8 @@ impl StreetWorld {
             }
             let (p0, p1, p2, p3, out_layer, out_rgba, out_skind) = if is_urban {
                 // Level concrete sidewalk frontage apron meeting urban storefronts cleanly.
-                let ya_f = (self.carpet_y(a_out[0], a_out[1]) + 0.024).max(ya - 0.015);
-                let yb_f = (self.carpet_y(b_out[0], b_out[1]) + 0.024).max(yb - 0.015);
+                let ya_f = (self.edge_ground(a_out[0], a_out[1]) + 0.024).max(ya - 0.015);
+                let yb_f = (self.edge_ground(b_out[0], b_out[1]) + 0.024).max(yb - 0.015);
                 (
                     [a[0], ya - 0.002, a[1]],
                     [b[0], yb - 0.002, b[1]],
@@ -430,10 +446,12 @@ impl StreetWorld {
                     SurfaceKind::Sidewalk,
                 )
             } else {
-                // Smooth verge skirt starting flush with the outer walk edge and grading gently
-                // into the open terrain carpet (zero 15 cm step lip, zero exposed sheer cliff).
-                let ya_bot = (self.carpet_y(a_out[0], a_out[1]) - 0.03).min(ya - 0.06);
-                let yb_bot = (self.carpet_y(b_out[0], b_out[1]) - 0.03).min(yb - 0.06);
+                // Smooth verge skirt starting flush with the outer walk edge and grading cleanly
+                // into `edge_ground` (`street_ground` when `--street-ground` is on, matching
+                // `eo-street/src/mesh.rs::bank` — never plunging below `edge_ground` to collide
+                // with `ground_overlay` in a jagged sawtooth or slice across flat plazas!).
+                let ya_bot = (self.edge_ground(a_out[0], a_out[1]) - self.o.verge_undercut).min(ya - 0.04);
+                let yb_bot = (self.edge_ground(b_out[0], b_out[1]) - self.o.verge_undercut).min(yb - 0.04);
                 (
                     [a[0], ya - 0.002, a[1]],
                     [b[0], yb - 0.002, b[1]],
@@ -586,58 +604,75 @@ impl StreetWorld {
                         break;
                     }
                 }
-                let (urban, reach) = if let Some(d) = bldg_d {
+                // Match `eo-street/src/mesh.rs::bank`: compute graded bank reach strictly from
+                // the drop to `edge_ground` (NOT a hardcoded 4 m reach!). Where `edge_ground` is
+                // already flush with or above the sidewalk (e.g. flat plazas, uphill banks where
+                // `ground_overlay` snaps directly to the walk edge), skip emitting a redundant
+                // `Layer::Verge` sheet so no solid-grey wedge slices over plazas or green lawns!
+                let eg_mid = self.edge_ground(mid[0] + out_n[0] * 0.3, mid[1] + out_n[1] * 0.3);
+                let drop_mid = walk_y(mid) - (eg_mid - self.o.verge_undercut);
+                let bank_r = if drop_mid > 0.08 && eg_mid - walk_y(mid) <= self.o.curb_face_height {
+                    self.o.graded_bank_reach(drop_mid).min(max_clear)
+                } else {
+                    0.0
+                };
+                let (active, urban, reach) = if let Some(d) = bldg_d {
                     let r = (d + 0.5).min(7.5).min(max_clear);
                     if r >= 0.25 {
-                        (true, r)
+                        (true, true, r)
+                    } else if bank_r >= 0.20 {
+                        (true, false, bank_r)
                     } else {
-                        (false, 4.0f64.min(max_clear.max(0.8)))
+                        (false, false, 0.0)
                     }
+                } else if bank_r >= 0.20 {
+                    (true, false, bank_r)
                 } else {
-                    (false, 4.0f64.min(max_clear.max(0.8)))
+                    (false, false, 0.0)
                 };
-                edges[i] = EdgeInfo { active: true, urban, out_n, reach, max_clear };
+                edges[i] = EdgeInfo { active, urban, out_n, reach, max_clear };
             }
             // Bridge single-edge doorway/recess gaps between adjacent urban frontage edges so
             // Market St & downtown blocks never punch jagged grass teeth between storefronts, and
             // demote isolated 1-edge long reaches grazing a far corner along an open lot!
             let raw_urban: Vec<bool> = edges.iter().map(|e| e.active && e.urban).collect();
             for i in 0..n {
-                if !edges[i].active {
-                    continue;
-                }
                 let prev = (i + n - 1) % n;
                 let next = (i + 1) % n;
-                if !edges[i].urban && edges[i].max_clear >= 0.4 && raw_urban[prev] && raw_urban[next] {
+                if (!edges[i].active || !edges[i].urban) && edges[i].max_clear >= 0.4 && raw_urban[prev] && raw_urban[next] {
                     let avg_r = 0.5 * (edges[prev].reach + edges[next].reach);
+                    edges[i].active = true;
                     edges[i].urban = true;
                     edges[i].reach = avg_r.min(edges[i].max_clear).max(0.4);
-                } else if edges[i].urban && !raw_urban[prev] && !raw_urban[next] && edges[i].reach > 4.2 {
+                } else if edges[i].active && edges[i].urban && !raw_urban[prev] && !raw_urban[next] && edges[i].reach > 4.2 {
                     edges[i].urban = false;
-                    edges[i].reach = 4.0f64.min(edges[i].max_clear.max(0.8));
+                    edges[i].reach = edges[i].reach.min(1.5).min(edges[i].max_clear);
+                    if edges[i].reach < 0.20 {
+                        edges[i].active = false;
+                    }
                 }
             }
-            // Smooth urban frontage reach along consecutive urban edges (2 passes) so outer
-            // apron lines flow smoothly without sawtooth steps.
+            // Smooth frontage and verge reach along consecutive same-mode edges (2 passes) so
+            // outer lines flow smoothly without sawtooth steps.
             for _ in 0..2 {
                 let prev_r: Vec<f64> = edges.iter().map(|e| e.reach).collect();
                 for i in 0..n {
-                    if !edges[i].active || !edges[i].urban {
+                    if !edges[i].active {
                         continue;
                     }
                     let mut acc = prev_r[i] * 2.0;
                     let mut w = 2.0;
                     let prev = (i + n - 1) % n;
                     let next = (i + 1) % n;
-                    if edges[prev].active && edges[prev].urban {
+                    if edges[prev].active && edges[prev].urban == edges[i].urban {
                         acc += prev_r[prev];
                         w += 1.0;
                     }
-                    if edges[next].active && edges[next].urban {
+                    if edges[next].active && edges[next].urban == edges[i].urban {
                         acc += prev_r[next];
                         w += 1.0;
                     }
-                    edges[i].reach = (acc / w).min(edges[i].max_clear).max(0.25);
+                    edges[i].reach = (acc / w).min(edges[i].max_clear).max(0.20);
                 }
             }
             // Emit continuous mitered quads sharing exact outer vertices across consecutive
