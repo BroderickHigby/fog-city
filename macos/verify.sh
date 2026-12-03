@@ -14,6 +14,14 @@ ditto -x -k "$archive" "$out"
 app="$out/Fog City.app"
 exe="$app/Contents/MacOS/FogCity"
 info="$app/Contents/Info.plist"
+site="$app/Contents/Resources/Game"
+if [[ "$mode" == release || -e "$site" ]]; then
+  for required in index.html release.json city-assets/tiles/sf/roads.json; do
+    [[ -f "$site/$required" && -s "$site/$required" ]] || { echo "Incomplete static game: missing $required" >&2; exit 1; }
+  done
+  revision=$(plutil -extract revision raw "$site/release.json")
+  [[ "$revision" =~ ^[a-f0-9]{40}$ ]] || { echo "Invalid bundled game revision." >&2; exit 1; }
+fi
 plutil -lint "$info"
 [[ "$(plutil -extract CFBundleIdentifier raw "$info")" == fun.fogcity.player ]]
 [[ "$(plutil -extract LSMinimumSystemVersion raw "$info")" == 15.0 ]]
@@ -26,7 +34,7 @@ done
 codesign --verify --strict --verbose=2 "$app"
 codesign --display --verbose=4 "$app" 2> "$out/signature.txt"
 codesign --display --entitlements - --xml "$app" > "$out/entitlements.plist" 2>/dev/null
-/usr/bin/python3 - "$out/entitlements.plist" <<'PY'
+/usr/bin/python3 -I - "$out/entitlements.plist" <<'PY'
 import plistlib, sys
 with open(sys.argv[1], "rb") as f: grants = plistlib.load(f)
 assert grants.get("com.apple.security.app-sandbox") is True
@@ -39,12 +47,13 @@ if [[ "$mode" == release ]]; then
   xcrun stapler validate "$app" > "$out/stapler.txt"
   spctl --assess --type execute --verbose=4 "$app" 2> "$out/gatekeeper.txt"
 fi
-/usr/bin/python3 - "$exe" "$out" <<'PY'
+/usr/bin/python3 -I - "$exe" "$out" "$mode" <<'PY'
 import base64, json, os, subprocess, sys
 from pathlib import Path
-exe, out = sys.argv[1], Path(sys.argv[2])
+exe, out, mode = sys.argv[1], Path(sys.argv[2]), sys.argv[3]
+native = mode == "release" or os.environ.get("FOG_CITY_COMPOSITOR_PROBE") == "1"
 with (out/"smoke.stdout").open("w") as stdout, (out/"smoke.stderr").open("w") as stderr:
-    flags = ["--system-frames"] if os.environ.get("FOG_CITY_COMPOSITOR_PROBE") == "1" else []
+    flags = ["--system-frames"] if native else []
     subprocess.run([exe, "--smoke-test", "--capture-drive", *flags], stdout=stdout, stderr=stderr, timeout=340, check=True)
 lines=(out/"smoke.stdout").read_text().splitlines()
 if not lines:
@@ -56,10 +65,13 @@ if image:
 (out/"smoke.json").write_text(json.dumps(result, indent=2)+"\n")
 if not (result.get("pass") and result["driving"]["soundOff"] and result["driving"]["metres"] >= 1 and result["driving"]["grounded"]):
     raise SystemExit("Game verification failed; see "+str(out/"smoke.json"))
-if (Path(exe).parents[1]/"Resources"/"Game"/"release.json").is_file():
-    assert result["source"] == "bundled" and result["driving"]["httpResources"] == 0
-if flags:
-    assert result["driving"]["presentation"]["nativeCount"] > 0 and result["driving"]["presentation"]["backgroundCount"] == 0
+if mode == "release" or (Path(exe).parents[1]/"Resources"/"Game").is_dir():
+    if result["source"] != "bundled" or result["driving"]["httpResources"] != 0:
+        raise SystemExit("Expected the embedded city with no HTTP resources")
+if native:
+    frames = result["driving"]["presentation"]
+    if frames["nativeCount"] < 1 or frames["backgroundCount"] != 0 or frames["visibility"] != "visible":
+        raise SystemExit("Expected an actual visible WebKit presentation with no QA ticks")
 assert any(key.lower() == "w" and trusted for key, trusted in result["driving"]["keys"])
 print("Full game started, drove %.2f m on the ground, and closed muted." % result["driving"]["metres"])
 PY

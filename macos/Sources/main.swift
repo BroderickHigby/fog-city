@@ -12,12 +12,13 @@ func isGameSite(_ url: URL) -> Bool {
 }
 
 @MainActor
-final class Player: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
+final class Player: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, NSMenuItemValidation {
     private let smoke = CommandLine.arguments.contains("--smoke-test")
     private let compositorProbe = CommandLine.arguments.contains("--system-frames")
     private var window: NSWindow!
     private var web: WKWebView!
     private var entryURL = gameSite
+    private var canOpenGame = false
     private var errorPane: NSView?
     private var smokeRunner: GameSmoke?
     private var launchEvents: [String] = []
@@ -99,9 +100,11 @@ final class Player: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
             WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "FogCityOfflineHTTP", encodedContentRuleList: rules) { [weak self] rules, _ in
                 guard let self, let rules else { self?.showError("The offline game could not start its local content policy. Quit and reopen Fog City.", retryable: false); return }
                 self.web.configuration.userContentController.add(rules)
+                self.canOpenGame = true
                 self.reloadGame()
             }
         } else {
+            canOpenGame = true
             reloadGame()
         }
         if smoke {
@@ -187,7 +190,12 @@ final class Player: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
         web.evaluateJavaScript("document.getElementById('mute')?.click()")
     }
 
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        menuItem.action != #selector(reloadGame) || canOpenGame
+    }
+
     @objc private func reloadGame() {
+        guard canOpenGame else { return }
         errorPane?.removeFromSuperview()
         errorPane = nil
         let url = smoke ? entryURL.appending(queryItems: [URLQueryItem(name: "perf", value: "1"), URLQueryItem(name: "view", value: "ferry")]) : entryURL
@@ -197,7 +205,7 @@ final class Player: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUID
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        guard let url = action.request.url else { decisionHandler(.cancel); return }
+        guard canOpenGame, let url = action.request.url else { decisionHandler(.cancel); return }
         if action.targetFrame?.isMainFrame == false {
             decisionHandler(.allow)
             return

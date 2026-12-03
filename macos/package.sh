@@ -34,7 +34,7 @@ xcrun lipo -create "$scratch/player-arm64" "$scratch/player-x86_64" -output "$ap
 if [[ -n "${FOG_CITY_SITE_DIR:-}" ]]; then
   site=$(cd "$FOG_CITY_SITE_DIR" && pwd)
   for required in index.html release.json city-assets/tiles/sf/roads.json; do
-    [[ -f "$site/$required" ]] || { echo "Incomplete static game: missing $required" >&2; exit 1; }
+    [[ -f "$site/$required" && -s "$site/$required" ]] || { echo "Incomplete static game: missing $required" >&2; exit 1; }
   done
   if [[ -n "$(find "$site" -type l -print -quit)" ]]; then echo "The embedded game must contain no symlinks." >&2; exit 1; fi
   ditto "$site" "$app/Contents/Resources/Game"

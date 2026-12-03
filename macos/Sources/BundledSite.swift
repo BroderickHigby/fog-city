@@ -40,9 +40,12 @@ final class BundledSite: NSObject, WKURLSchemeHandler {
         }
         guard url.scheme == "fogcity-game", url.host == "local", url.user == nil, url.password == nil,
               request.httpMethod == "GET" || request.httpMethod == "HEAD" else { return answer(403) }
-        var path = url.path
-        if path.hasSuffix("/") || path.isEmpty { path += "index.html" }
-        let file = root.appendingPathComponent(path).resolvingSymlinksInPath().standardizedFileURL
+        // Foundation removes the trailing slash from url.path (e.g. /mac/ becomes /mac).
+        var resource = root.appendingPathComponent(url.path)
+        if url.hasDirectoryPath || url.path.isEmpty {
+            resource.appendPathComponent("index.html")
+        }
+        let file = resource.resolvingSymlinksInPath().standardizedFileURL
         guard file.path.hasPrefix(root.path + "/") else { return answer(403) }
         guard let bytes = try? Data(contentsOf: file, options: .mappedIfSafe) else { return answer(404) }
         let ext = file.pathExtension.lowercased()
