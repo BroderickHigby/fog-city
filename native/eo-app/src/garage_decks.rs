@@ -404,4 +404,85 @@ mod tests {
         eo_kit::garages::pin(false);
     }
 
+    /// (`--garage-ceiling`) Both 833 Mission St's ground storey (in front of the middle lift lobby)
+    /// and a hill garage's upper-deck down-apron throat (Sutter Stockton `332238072`, deck 1) present
+    /// the soffit finish (`painted-concrete` / `concrete-precast`), never the deck's worn floor scan
+    /// (`deck-concrete`), to an upward ray from the storey below.
+    #[test]
+    fn every_storey_ceiling_and_upper_apron_has_soffit() {
+        let _rule = RULE.lock().unwrap_or_else(|e| e.into_inner());
+        eo_kit::garages::pin(true);
+        eo_kit::garages::pin_lights(true);
+        eo_kit::garages::pin_deck_finish(true);
+        eo_kit::garages::pin_pillars(true);
+        eo_kit::garages::pin_cores(true);
+        eo_kit::garages::pin_ceiling(true);
+        let paths = eo_data::DataPaths::discover().unwrap();
+        let street = eo_props::load_street_world(&paths).unwrap();
+        let root = eo_kit::repo_root().unwrap();
+        let (_, kc) = eo_kit::city::KitCity::load(&root).unwrap();
+        let first_up_hit = |mesh: &eo_kit::pipeline::RungMesh, origin: [f64; 3]| -> Option<(f64, String)> {
+            let mut best: Option<(f64, String)> = None;
+            let dir = [0.0f64, 1.0, 0.0];
+            for (name, _, sink) in &mesh.groups {
+                for t in sink.indices.chunks_exact(3) {
+                    let v0 = sink.positions[t[0] as usize].map(|v| v as f64);
+                    let v1 = sink.positions[t[1] as usize].map(|v| v as f64);
+                    let v2 = sink.positions[t[2] as usize].map(|v| v as f64);
+                    let e1 = [v1[0] - v0[0], v1[1] - v0[1], v1[2] - v0[2]];
+                    let e2 = [v2[0] - v0[0], v2[1] - v0[1], v2[2] - v0[2]];
+                    let h = [dir[1] * e2[2] - dir[2] * e2[1], dir[2] * e2[0] - dir[0] * e2[2], dir[0] * e2[1] - dir[1] * e2[0]];
+                    let a = e1[0] * h[0] + e1[1] * h[1] + e1[2] * h[2];
+                    if a.abs() < 1e-9 { continue; }
+                    let f = 1.0 / a;
+                    let s = [origin[0] - v0[0], origin[1] - v0[1], origin[2] - v0[2]];
+                    let u = f * (s[0] * h[0] + s[1] * h[1] + s[2] * h[2]);
+                    if !(0.0..=1.0).contains(&u) { continue; }
+                    let q = [s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0]];
+                    let v = f * (dir[0] * q[0] + dir[1] * q[1] + dir[2] * q[2]);
+                    if v < 0.0 || u + v > 1.0 { continue; }
+                    let dist = f * (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]);
+                    if dist > 0.05 && best.as_ref().is_none_or(|b| dist < b.0) {
+                        best = Some((dist, eo_kit::pipeline::base_material_name(name).to_string()));
+                    }
+                }
+            }
+            best
+        };
+        // 1. 833 Mission St ground storey over the lobby approach (1.6 m over ground deck)
+        let b = kc.records.iter().position(|r| r.key == KEY).unwrap();
+        let (floor, _, _) = eo_render::kit::kit_floor(&kc, &street, b as u32);
+        let fm = eo_render::kit::plan_kit_building(&kc, Some(&street), b as u32, floor.y).unwrap();
+        let fm_mesh = eo_kit::pipeline::build_rung_with(&fm, 0, 0);
+        for d in [0.0, 4.0, 8.0] {
+            let p = [1565.1654 + 0.698 * d, fm.plan.base_y + 1.6, -712.3730 + 0.715 * d];
+            let (_, mat) = first_up_hit(&fm_mesh, p).expect("833 Mission ground storey ceiling");
+            assert_ne!(mat, "deck-concrete", "833 Mission ground storey at d={d} hit floor scan instead of soffit");
+        }
+        // 2. Sutter Stockton (`332238072`) upper-deck down-apron throat: underside is soffit, not deck-concrete
+        let sb = kc.records.iter().position(|r| r.key == "332238072").unwrap();
+        let (sfloor, _, _) = eo_render::kit::kit_floor(&kc, &street, sb as u32);
+        let ss = eo_render::kit::plan_kit_building(&kc, Some(&street), sb as u32, sfloor.y).unwrap();
+        let ap = ss.plan.extra["archetype"]["aprons"].as_array().unwrap()
+            .iter()
+            .find(|a| a["deck"].as_u64().unwrap_or(0) > 0 && a["outsideY"].as_f64().unwrap() < a["deckY"].as_f64().unwrap())
+            .expect("Sutter Stockton upper-deck down-apron");
+        let ei = ap["edge"].as_u64().unwrap() as usize;
+        let sc = (ap["s"][0].as_f64().unwrap() + ap["s"][1].as_f64().unwrap()) / 2.0;
+        let len = ap["length"].as_f64().unwrap();
+        let k = ap["deck"].as_u64().unwrap() as usize;
+        let e = ss.frame.edges.iter().find(|e| e.index == ei).unwrap();
+        let (ax, az) = e.basis.at(sc, -len * 0.5);
+        let below_y = ss.plan.base_y + ss.plan.storeys[k - 1].y0 + 0.5;
+        let ss_mesh = eo_kit::pipeline::build_rung_with(&ss, 0, 0);
+        let (dist, mat) = first_up_hit(&ss_mesh, [ax, below_y, az]).expect("upper-deck down-apron underside");
+        eprintln!("Sutter Stockton upper-deck apron underside hit at dist={dist:.3}: {mat}");
+        assert_eq!(mat, ss.plan.material("soffit").unwrap(), "upper-deck down-apron underside must be soffit, not {mat}");
+        eo_kit::garages::pin_ceiling(false);
+        eo_kit::garages::pin_cores(false);
+        eo_kit::garages::pin_pillars(false);
+        eo_kit::garages::pin_deck_finish(false);
+        eo_kit::garages::pin_lights(false);
+        eo_kit::garages::pin(false);
+    }
 }
