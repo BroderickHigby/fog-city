@@ -338,27 +338,27 @@ fn door_leaf(m: &mut MeshArrays, k: &Frame, x: f64, z: f64, curtain: bool) {
     cuboid(m, k, [x0, 0.0, z - t * 0.5], [x1, dh, z + t * 0.5], steel);
     for s in [1.0, -1.0] {
         let zf = z + s * (t * 0.5);
-        let z_out = |d: f64| (zf + s * d).min(zf);
-        let z_hi = |d: f64| (zf + s * d).max(zf);
-        // Deep recessed smoked laminated vision glass pane
-        cuboid(m, k, [x - 0.056, dh * 0.39, z_out(0.0025)], [x + 0.056, dh * 0.81, z_hi(0.0025)], glass);
-        // Extruded 6 mm dark EPDM rubber glazing gasket standing proud around the smoked glass
+        let z_lo = |a: f64, b: f64| (zf + s * a).min(zf + s * b);
+        let z_hi = |a: f64, b: f64| (zf + s * a).max(zf + s * b);
+        // Deep recessed smoked laminated vision glass pane (offset +0.3 mm clear of door face)
+        cuboid(m, k, [x - 0.054, dh * 0.392, z_lo(0.0003, 0.0025)], [x + 0.054, dh * 0.808, z_hi(0.0003, 0.0025)], glass);
+        // Extruded 6 mm dark EPDM rubber glazing gasket standing proud around the smoked glass (strictly non-overlapping corners)
         for (gx0, gx1, gy0, gy1) in [
             (-0.064, -0.054, dh * 0.386, dh * 0.814),
             (0.054, 0.064, dh * 0.386, dh * 0.814),
-            (-0.064, 0.064, dh * 0.386, dh * 0.392),
-            (-0.064, 0.064, dh * 0.808, dh * 0.814),
+            (-0.054, 0.054, dh * 0.386, dh * 0.392),
+            (-0.054, 0.054, dh * 0.808, dh * 0.814),
         ] {
-            cuboid(m, k, [x + gx0, gy0, z_out(0.0058)], [x + gx1, gy1, z_hi(0.0058)], rubber);
+            cuboid(m, k, [x + gx0, gy0, z_lo(0.0003, 0.0058)], [x + gx1, gy1, z_hi(0.0003, 0.0058)], rubber);
         }
-        // Stepped brushed stainless outer glazing trim collar framing the rubber gasket
+        // Stepped brushed stainless outer glazing trim collar framing the rubber gasket (strictly non-overlapping)
         for (bx0, bx1, by0, by1) in [
-            (-0.072, -0.064, dh * 0.382, dh * 0.818),
-            (0.064, 0.072, dh * 0.382, dh * 0.818),
-            (-0.072, 0.072, dh * 0.382, dh * 0.386),
-            (-0.072, 0.072, dh * 0.814, dh * 0.818),
+            (-0.072, -0.0642, dh * 0.382, dh * 0.818),
+            (0.0642, 0.072, dh * 0.382, dh * 0.818),
+            (-0.0642, 0.0642, dh * 0.382, dh * 0.3858),
+            (-0.0642, 0.0642, dh * 0.8142, dh * 0.818),
         ] {
-            cuboid(m, k, [x + bx0, by0, z_out(0.0036)], [x + bx1, by1, z_hi(0.0036)], trim);
+            cuboid(m, k, [x + bx0, by0, z_lo(0.0003, 0.0036)], [x + bx1, by1, z_hi(0.0003, 0.0036)], trim);
         }
     }
     if curtain {
