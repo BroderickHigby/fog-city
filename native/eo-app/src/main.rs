@@ -1255,6 +1255,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --bridge-detail      Golden Gate & Bay Bridge architectural detail preview\n\
     --aaa-buildings      AAA building & skyline shaders, facade detail & glazing (--kit-detail, --facade-clutter)\n\
     --stucco-variety     Stucco row houses vary their fronts within their style, house to house (off in all presets)\n\
+    --kit-relief         Kit roofs and copings in relief: plant as equipment on curbs, flashing, drips and bevels (off in all presets)\n\
     --wall-palette-v2    The stucco wall palette measured from the street: fewer near-white rows (off in all presets)\n\
     --stucco-storey-heights Stucco rows as tall as SF Planning's measured garage + living storey + roof zone (on; --no-stucco-storey-heights: the old stack)\n\
     --real-doors         Door leaves at least the standard 2.03 m; base plinths stop at doors, garages & shop fronts (on; --no-real-doors: as before)\n\
@@ -1394,6 +1395,7 @@ pub(crate) fn kit_look_switch(flag: &str) -> bool {
         "--front-walk-floor" | "--no-front-walk-floor" => eo_street::grounding::set_front_walk_floor(flag == "--front-walk-floor"),
         "--row-front-floor" | "--no-row-front-floor" => eo_kit::pipeline::set_row_front_floor(flag == "--row-front-floor"),
         "--front-yards" | "--no-front-yards" => eo_street::grounding::set_front_yards(flag == "--front-yards"),
+        "--kit-relief" | "--no-kit-relief" => eo_kit::relief::set_enabled(flag == "--kit-relief"),
         _ => return false,
     }
     true
