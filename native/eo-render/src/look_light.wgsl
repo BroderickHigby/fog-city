@@ -1171,7 +1171,16 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     // (`--glass-rt`) Within the full-weight hardware RT reflection zone (< 290 m opaque,
     // < 180 m inline F_BLEND glass), `rt_composite` / `BLEND_GLASS_RT_HOOK` replaces
     // `indirect_s` completely; skip redundant 2.5D heightfield & vertical SSR ray-marches.
+// sf:LIGHT_BALANCE&GLASS_RT-
     let lk_rt_opaque_cov = SF_GLASS_RT && frame.copy_step.z < 0.5 && (m.flags & F_BLEND) == 0u && rough <= 0.58 && lk_vd > 0.0 && lk_vd < 290.0;
+// sf:LIGHT_BALANCE&GLASS_RT+
+    // (`--light-balance`, light_balance.rs) the wet film on the ground is not traced: its one
+    // ~0.45-0.5 lobe at half resolution is mostly sky misses, a light grey wash over the wet
+    // road. It keeps the screen-space reflection, the unified environment and its streaks;
+    // near-mirror water (puddles, ponds: LB_MIRROR_ROUGH) stays traced.
+    let lb_wet_film = (LB_PARTS & LB_PART_WET) != 0u && !glass && !kitchen && ng.y > 0.6 && sky_w2_water > 0.0 && rough > LB_MIRROR_ROUGH;
+    let lk_rt_opaque_cov = SF_GLASS_RT && frame.copy_step.z < 0.5 && (m.flags & F_BLEND) == 0u && rough <= 0.58 && lk_vd > 0.0 && lk_vd < 290.0 && !lb_wet_film;
+// sf:end
     let lk_rt_blend_cov = SF_GLASS_RT && frame.copy_step.z < 0.5 && glass && (m.flags & F_BLEND) != 0u && !kitchen && !(SF_HOUSE && room_enclosure > 0.5) && rough <= 0.20 && lk_vd > 0.0 && lk_vd < 180.0;
 // sf:UNIFIED_REFLECT+
     let ur_cls = lk_refl_class(rough, s.metal, glass, coat_on, sky_streak_w, s.env);
@@ -1275,6 +1284,14 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         // Hardware RT traces real curb/car/building occlusion; keep wet puddle/rut reflections crisp near curbs.
         lk_rt_fss = fss * mix(spec_occ, 1.0, 0.55 * clamp(sky_streak_w, 0.0, 1.0));
     }
+// sf:LIGHT_BALANCE&GLASS_RT+
+    if (lb_wet_film) {
+        // (`--light-balance`) the film past what the reflect pass traces (rt_reflect.wgsl skips
+        // it, the composite adds nothing); the occlusion boost only on the water still traced.
+        lk_rt_rough = LB_NO_TRACE_ROUGH;
+        lk_rt_fss = fss * spec_occ;
+    }
+// sf:end
     if (SF_GLASS_RT && glass && !kitchen && !(SF_HOUSE && room_enclosure > 0.5) && abs(ng.y) < 0.72 && rough <= 0.20) {
         // Double-pane insulated glazing unit (IGU) multi-interface Fresnel: `2R / (1 + R)` gives
         // physical ~18-32% oblique reflectance on residential/storefront panes and 30-45% on coated office glass.

@@ -85,8 +85,9 @@ const HOOK: &str = r#"    // (`--rt-gi`, `--rt-reflect`, `--rt-shadows`; rt_comp
     // (rt_gi_use.wgsl): the indirect diffuse, environment reflection, and direct sun
     // contribution as they reach the colour, what multiplies them on their way there,
     // the environment's class, the screen-space visibility, the roughness, the normal.
-    // Never in the probe pass.
-    if (frame.copy_step.z < 0.5) {
+    // Never in the probe pass, nor under the radiance probe (`EO_LOOK_DEBUG` >= 10:
+    // the composite then discards the zeroed texels and leaves the probe's term alone).
+    if (frame.copy_step.z < 0.5 && look.ao_params.z < 9.5) {
         let rg_fv = 0.04 + 0.96 * pow(1.0 - max(dot(ng, v), 1e-4), 5.0);
         var rg_keep = 1.0 - fog;
         if (glass && m.emissive.w > 0.0) {

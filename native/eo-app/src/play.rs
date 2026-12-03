@@ -199,6 +199,7 @@ pub fn intercept(process_start: Instant) -> Option<Result<()>> {
         eo_render::rt_scene::set_wanted(args.look.lighting.rt_gi || args.look.lighting.rt_reflect || args.look.glass_rt || args.look.rt_shadows);
         eo_render::shade_fix::set_from_args(&raw); // (`--shade-fix`) before any pipeline or the traced library
         eo_render::hybrid_rooms::set_enabled(args.look.hybrid_rooms);
+        eo_render::light_balance::set_enabled(eo_render::light_balance::in_args(&raw)); // (`--light-balance`)
         if opts.bench { bench(&args, &opts, process_start) } else { window::run(&args, &opts, &raw, settings_apply, process_start) }
     }))
 }
@@ -905,6 +906,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             flag if play_look_switches().iter().any(|n| n == flag) => {}
             // `--stucco-variety`, `--wall-palette-v2` (main.rs `kit_look_switch`)
             flag if crate::kit_look_switch(flag) => {}
+            // (`--light-balance`, eo-render light_balance.rs) read from `raw` in `intercept`
+            flag if eo_render::light_balance::is_switch(flag) => {}
             flag if test_character.parse(flag, &mut val)? => {}
             other => anyhow::bail!("--play: unknown argument {other} (see native/eo-app/src/play.rs)"),
         }

@@ -197,6 +197,7 @@ fn populate_occluder_lx(u: &mut LookUniform, phys_sky: bool) {
         u.lx[22][c] = g_lobe;
         u.lx[23][c] = u.hemi_ground[c] + p_gnd * (0.60 * w);
     }
+    crate::light_balance::fill_lx(&mut u.lx, &u.sh, u.key, u.key_dir, u.hemi_sky, w); // (`--light-balance`) lx[16..19].w
 }
 
 #[repr(C)]
@@ -1871,6 +1872,9 @@ pub struct ShaderFeatures {
     /// `// sf:FAR_CITY+`, hlod.rs `FC_*`; eo-render `facade::far_city_from_args`): compiled
     /// in only with the switch (`ALL` and `NONE` leave it false: no runtime gate).
     pub far_city: bool,
+    /// (`--light-balance`, light_balance.rs) indirect light of the right amount and kind:
+    /// `// sf:LIGHT_BALANCE` blocks. Opt-in (`ALL` and `NONE` leave it false).
+    pub light_balance: bool,
 }
 
 impl ShaderFeatures {
@@ -1914,6 +1918,7 @@ impl ShaderFeatures {
         escalators: false,
         lift_car: false,
         far_city: false,
+        light_balance: false,
     };
     /// No opt-in feature compiled in (the default frame's pipelines: the
     /// features on by default, `phys_sky`, `ap_lut`, `far_facade`, `volumetric_clouds` and `weather_fx`, stay in).
@@ -1953,6 +1958,7 @@ impl ShaderFeatures {
         escalators: false,
         lift_car: false,
         far_city: false,
+        light_balance: false,
     };
 
     /// The features the look's options ask for, with the world's (`structures`,
@@ -2047,6 +2053,7 @@ impl ShaderFeatures {
             escalators: false,
             lift_car: false,
             far_city: false,
+            light_balance: crate::light_balance::enabled(),
         }
     }
 
@@ -2448,6 +2455,7 @@ fn sf_select_with(src: &str, weather_fx_floor: bool, aaa_buildings: bool) -> Str
         "LIFT_CAR" => f.lift_car && weather_fx_floor,
         // (`--far-city`) the far layer's canyons and lit storeys (hlod_draw.wgsl; the one key-light hook in look_light.wgsl)
         "FAR_CITY" => f.far_city,
+        "LIGHT_BALANCE" => f.light_balance,
         _ => false,
     };
     // `A|B`: either bit in (code two features share); `A&B`: both (code that joins them);

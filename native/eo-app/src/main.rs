@@ -1355,6 +1355,8 @@ Display, world, capture, streaming & hardware:\n\
             // a play-look switch main.rs has no arm for (`--no-crowd`, `--no-yard-detail`, ...):
             // play_look_defaults reads it from `raw` below.
             flag if play_look && play::play_look_switches().iter().any(|n| n == flag) => {}
+            // (`--light-balance`, eo-render light_balance.rs) read from `raw` below
+            flag if eo_render::light_balance::is_switch(flag) => {}
             flag if test_character.parse(flag, &mut val)? => {}
             other => anyhow::bail!("unknown argument {other} (try --help)"),
         }
@@ -1385,6 +1387,8 @@ Display, world, capture, streaming & hardware:\n\
     eo_render::shade_fix::set_from_args(raw);
     // (`--hybrid-rooms`) Tier A instanced 3D rooms & near-rung kit glass partition.
     eo_render::hybrid_rooms::set_enabled(a.look.hybrid_rooms);
+    // (`--light-balance`) indirect light of the right amount and kind; off by default
+    eo_render::light_balance::set_enabled(eo_render::light_balance::in_args(raw));
     if scene_cards && !sized {
         (a.width, a.height) = (2560, 1440);
     }
