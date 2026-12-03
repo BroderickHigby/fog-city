@@ -270,6 +270,14 @@ impl Kit {
         v.into_iter().map(|(_, i)| i).collect()
     }
 
+    /// The record `--scale-card-pin` names for `pose`, if any.
+    fn pin(&self, pose: char) -> Option<usize> {
+        pins().into_iter().filter(|(k, _)| *k == pose).find_map(|(_, id)| {
+            let key = id.trim_start_matches("sf-building-").to_string();
+            self.kc.records.iter().position(|r| r.key == key || r.id == id)
+        })
+    }
+
     /// `order` with the pose's pinned building (`--scale-card-pin`) first.
     fn pinned(&self, order: &[usize], pose: char) -> Vec<usize> {
         let mut v = order.to_vec();
@@ -402,29 +410,48 @@ fn front_of(p: &Planned) -> Option<(&eo_kit::elevation::EdgeRecord, &Edge)> {
 /// a) Beside the roller garage door of the nearest stucco row whose street front stands on flat ground.
 fn garage(kit: &Kit, order: &[usize], lib: &Library, aspect: f64, far: f32) -> Result<Pose, String> {
     let mut tried = 0;
+    let pin = kit.pin('a');
     for &i in kit.pinned(order, 'a').iter().take(CANDIDATES) {
+        // a pinned building says why it is passed over, and may stand 0.35 m off level
+        let pinned = pin == Some(i);
+        let skip = |why: String| {
+            if pinned {
+                eprintln!("scale-card: a-garage-door: the pinned {} is passed over: {why}", kit.kc.records[i].id);
+            }
+        };
         if !kit.drawn(i) || eo_kit::pipeline::classify_loaded(&kit.kc.records[i]).is_none_or(|c| c.archetype != eo_kit::classify::STUCCO_ROW) {
+            skip("not a stucco row the kit draws".into());
             continue;
         }
         tried += 1;
         if tried > 400 {
             break;
         }
-        let Some((p, floor)) = kit.plan(i) else { continue };
+        let Some((p, floor)) = kit.plan(i) else {
+            skip("not planned".into());
+            continue;
+        };
         if p.front.source != "street" {
+            skip(format!("its front faces no street ({})", p.front.source));
             continue;
         }
         let Some((fe, edge)) = front_of(&p) else { continue };
-        let Some(g) = fe.openings.iter().find(|o| o.type_ == "roller" && o.storey == 0) else { continue };
+        let Some(g) = fe.openings.iter().find(|o| o.type_ == "roller" && o.storey == 0) else {
+            skip("no roller garage on its front".into());
+            continue;
+        };
         let mid = (g.s0 + g.s1) * 0.5;
         let out = at(edge, mid, 1.2);
-        if kit.inside(out) || (kit.ground(out) - g.y0).abs() > 0.15 {
+        let level = if pinned { 0.35 } else { 0.15 };
+        if kit.inside(out) || (kit.ground(out) - g.y0).abs() > level {
+            skip(format!("the ground before the garage is {:+.2} m off its sill", kit.ground(out) - g.y0));
             continue;
         }
         let busy: Vec<(f64, f64)> = fe.openings.iter().filter(|o| o.storey == 0 && o.id != g.id).map(|o| (o.s0, o.s1)).collect();
         let s_p = beside(g.s0, g.s1, edge.length, 0.42, &busy);
         let f2 = at(edge, s_p, STAND_OUT_M);
         if kit.inside(f2) {
+            skip("the place beside the garage is in a footprint".into());
             continue;
         }
         let feet = DVec3::new(f2.x, kit.ground(f2), f2.y);
@@ -475,7 +502,10 @@ fn garage(kit: &Kit, order: &[usize], lib: &Library, aspect: f64, far: f32) -> R
             top = top.max(l.y1);
         }
         let targets = vec![feet, feet + DVec3::Y * 1.9, at3(b, g.s0, 0.0, feet.y - 0.25), at3(b, g.s1, 0.0, g.y1), at3(b, s_st, 0.0, top + 0.3), at3(b, s_p, 0.0, feet.y - 0.25), at3(b, 0.0, 0.0, feet.y), at3(b, edge.length, 0.0, feet.y)];
-        let Some((cam, d)) = facade_camera(kit, edge, mid, -right_of_person, feet, &targets, aspect, far) else { continue };
+        let Some((cam, d)) = facade_camera(kit, edge, mid, -right_of_person, feet, &targets, aspect, far) else {
+            skip("no clear street-side camera frames it".into());
+            continue;
+        };
         items.insert(0, person_item(lib, &me, &cam));
         let rec = &kit.kc.records[i];
         return Ok(Pose {
