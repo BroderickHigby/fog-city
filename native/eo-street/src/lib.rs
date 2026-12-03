@@ -872,6 +872,7 @@ impl StreetWorld {
         self.mesh_cache.clear();
         self.drawn_cache.clear();
         self.overlay_cache.clear();
+        self.streetscape_cache.lock().unwrap().clear();
     }
 
     pub fn ground(&self, x: f64, z: f64) -> f64 {
@@ -1179,6 +1180,7 @@ impl StreetWorld {
             self.mesh_cache.clear();
             self.drawn_cache.clear();
             self.overlay_cache.clear();
+            self.streetscape_cache.lock().unwrap().clear();
         }
     }
 
@@ -1733,6 +1735,7 @@ impl StreetWorld {
         self.mesh_cache.clear();
         self.drawn_cache.clear();
         self.overlay_cache.clear();
+        self.streetscape_cache.lock().unwrap().clear();
     }
 
     /// Toggle opt-in `--streetscape` mode on a built `StreetWorld` and invalidate tile caches.

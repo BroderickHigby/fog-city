@@ -383,6 +383,10 @@ impl StreetWorld {
         if self.ground_cut.set(cut).is_ok() {
             self.drawn_cache.clear();
             self.overlay_cache.clear();
+            self.paving_cache.clear();
+            self.surface_cache.clear();
+            self.mesh_cache.clear();
+            self.streetscape_cache.lock().unwrap().clear();
         }
     }
 

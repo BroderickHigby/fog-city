@@ -25,6 +25,29 @@ use eo_streetscape::{StreetscapeWorld, SurfaceKind, VertexSemantics, sem_flags, 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+/// Exact `eo-streetscape` ground road lift (`3 * curb_height + gutter_depth`, read from the
+/// active `Rulebook`) so `curb_top_y` aligns with `eo-street`'s `footway_lift` and A6 bridge
+/// landing datums map with 0.000 m residual.
+fn streetscape_road_lift_m(o: &crate::StreetOptions) -> f64 {
+    static GUTTER_DEPTH: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    let gd = *GUTTER_DEPTH.get_or_init(|| {
+        eo_data::standards::Rulebook::bundled("us-ca-sf")
+            .and_then(|rb| Ok(rb.gutter_width()? * rb.gutter_cross_slope()?))
+            .unwrap_or(o.gutter_depth)
+    });
+    o.curb_face_height * 3.0 + gd
+}
+
+/// Caltrans Type 60 concrete barrier height and base width from `Rulebook` (zero literals).
+fn streetscape_barrier_dims(o: &crate::StreetOptions) -> (f64, f64) {
+    static DIMS: std::sync::OnceLock<(f64, f64)> = std::sync::OnceLock::new();
+    *DIMS.get_or_init(|| {
+        eo_data::standards::Rulebook::bundled("us-ca-sf")
+            .and_then(|rb| Ok((rb.barrier_height()?, rb.barrier_base_width()?)))
+            .unwrap_or((o.curb_face_height * 5.0, o.curb_top_width * 2.0))
+    })
+}
+
 /// Elevation sampler backed by `StreetWorld` that tracks both the exact elevation grid
 /// and `carpet_y` so solved ground carriageways (even gutter inverts on steep SF valleys)
 /// stay cleanly above the drawn 8 m terrain carpet.
@@ -33,74 +56,76 @@ struct StreetWorldSampler<'a>(&'a StreetWorld);
 impl<'a> ElevationSampler for StreetWorldSampler<'a> {
     fn sample_ground(&self, x: f64, z: f64) -> f64 {
         let g_raw = self.0.terrain.ground(x, z);
-        let g_cut = self.0.ground(x, z);
-        // `eo-streetscape` adds `heights.road_lift_m = curb_height_m * 3.0` on top of `sample_ground`,
-        // whereas `eo-street` + `eo-structures` lands at `g_cut + self.0.o.road_lift` inside tunnel
-        // approach cuts (e.g. Presidio Parkway). Preserve exact cut floor without lifting back up to
-        // the uncut hillside carpet!
-        let ss_road_lift = self.0.o.curb_face_height * 3.0;
-        let in_cut = g_cut < g_raw - 0.02;
-        let base = if in_cut {
-            g_cut + self.0.o.road_lift - ss_road_lift
-        } else {
-            let floor = self.0.carpet_y(x, z) - 0.36;
-            g_raw.max(floor)
-        };
+        let ss_road_lift = streetscape_road_lift_m(&self.0.o);
+        let floor = self.0.carpet_y(x, z) - 0.36;
+        let base = g_raw.max(floor);
         // When `--structures` stage A6 raised/cut street approaches (`self.geoms[ei].datums`)
         // to meet viaduct decks or tunnel portals (e.g. Presidio Pkwy), adopt the exact solved
         // A6 landing datum on the approach carriageway so streetscape meets decks to 0.000 m
         // instead of sinking underneath concrete pier caps or burying parapet walls!
         if self.0.o.structures.is_some() || !self.0.o.landings.is_empty() {
             let tk = crate::tile_key(x, z);
-            if let Some(refs) = self.0.tiles.get(&tk) {
-                let mut best: Option<(f64, f64)> = None;
-                for &(ei, si) in &refs.spans {
-                    let e = &self.0.plan.entries[ei as usize];
-                    if e.structure_leg.is_some() {
+            let mut best: Option<(f64, f64)> = None;
+            for dj in -1..=1 {
+                for di in -1..=1 {
+                    let Some(refs) = self.0.tiles.get(&(tk.0 + di, tk.1 + dj)) else {
                         continue;
-                    }
-                    let geom = &self.0.geoms[ei as usize];
-                    let i = si as usize;
-                    if i + 1 >= geom.stations.len() {
-                        continue;
-                    }
-                    let g0_raw = self.0.terrain.ground(geom.stations[i].x, geom.stations[i].z);
-                    let g1_raw = self.0.terrain.ground(geom.stations[i + 1].x, geom.stations[i + 1].z);
-                    let r0 = geom.datums[i] - (g0_raw + self.0.o.road_lift);
-                    let r1 = geom.datums[i + 1] - (g1_raw + self.0.o.road_lift);
-                    if r0.abs() < 0.05 && r1.abs() < 0.05 {
-                        continue;
-                    }
-                    let a = geom.stations[i];
-                    let b = geom.stations[i + 1];
-                    let dx = b.x - a.x;
-                    let dz = b.z - a.z;
-                    let l2 = dx * dx + dz * dz;
-                    if l2 < 1e-9 {
-                        continue;
-                    }
-                    let t = (((x - a.x) * dx + (z - a.z) * dz) / l2).clamp(0.0, 1.0);
-                    let px = a.x + dx * t;
-                    let pz = a.z + dz * t;
-                    let dist = (x - px).hypot(z - pz);
-                    let reach = e.half + 2.5;
-                    if dist <= reach {
-                        let d_at = geom.datums[i] + (geom.datums[i + 1] - geom.datums[i]) * t;
-                        let target = d_at - ss_road_lift;
-                        let w = if dist <= e.half + 0.5 {
-                            1.0
-                        } else {
-                            ((reach - dist) / 2.0).clamp(0.0, 1.0)
-                        };
-                        let y = base + (target - base) * w;
-                        if best.map_or(true, |(bd, _)| dist < bd) {
-                            best = Some((dist, y));
+                    };
+                    for &(ei, si) in &refs.spans {
+                        let e = &self.0.plan.entries[ei as usize];
+                        if e.structure_leg.is_some() {
+                            continue;
+                        }
+                        let geom = &self.0.geoms[ei as usize];
+                        let i = si as usize;
+                        if i + 1 >= geom.stations.len() {
+                            continue;
+                        }
+                        let a = geom.stations[i];
+                        let b = geom.stations[i + 1];
+                        let reach = e.half + 2.5;
+                        if x < a.x.min(b.x) - reach
+                            || x > a.x.max(b.x) + reach
+                            || z < a.z.min(b.z) - reach
+                            || z > a.z.max(b.z) + reach
+                        {
+                            continue;
+                        }
+                        let g0_raw = self.0.terrain.ground(a.x, a.z);
+                        let g1_raw = self.0.terrain.ground(b.x, b.z);
+                        let r0 = geom.datums[i] - (g0_raw + self.0.o.road_lift);
+                        let r1 = geom.datums[i + 1] - (g1_raw + self.0.o.road_lift);
+                        if r0.abs() < 0.05 && r1.abs() < 0.05 {
+                            continue;
+                        }
+                        let dx = b.x - a.x;
+                        let dz = b.z - a.z;
+                        let l2 = dx * dx + dz * dz;
+                        if l2 < 1e-9 {
+                            continue;
+                        }
+                        let t = (((x - a.x) * dx + (z - a.z) * dz) / l2).clamp(0.0, 1.0);
+                        let px = a.x + dx * t;
+                        let pz = a.z + dz * t;
+                        let dist = (x - px).hypot(z - pz);
+                        if dist <= reach {
+                            let d_at = geom.datums[i] + (geom.datums[i + 1] - geom.datums[i]) * t;
+                            let target = d_at - ss_road_lift;
+                            let w = if dist <= e.half + 0.5 {
+                                1.0
+                            } else {
+                                ((reach - dist) / 2.0).clamp(0.0, 1.0)
+                            };
+                            let y = base + (target - base) * w;
+                            if best.map_or(true, |(bd, _)| dist < bd) {
+                                best = Some((dist, y));
+                            }
                         }
                     }
                 }
-                if let Some((_, y)) = best {
-                    return y;
-                }
+            }
+            if let Some((_, y)) = best {
+                return y;
             }
         }
         base
@@ -415,13 +440,13 @@ impl StreetWorld {
                     SurfaceKind::Sidewalk,
                 )
             } else {
-                // Tucked verge skirt sloping gently underneath open terrain carpet (zero pokes,
-                // zero exposed sheer cliff on steep hills).
-                let ya_bot = (self.carpet_y(a_out[0], a_out[1]) - 0.14).min(ya - 0.16);
-                let yb_bot = (self.carpet_y(b_out[0], b_out[1]) - 0.14).min(yb - 0.16);
+                // Smooth verge skirt starting flush with the outer walk edge and grading gently
+                // into the open terrain carpet (zero 15 cm step lip, zero exposed sheer cliff).
+                let ya_bot = (self.carpet_y(a_out[0], a_out[1]) - 0.03).min(ya - 0.06);
+                let yb_bot = (self.carpet_y(b_out[0], b_out[1]) - 0.03).min(yb - 0.06);
                 (
-                    [a[0], ya - 0.008, a[1]],
-                    [b[0], yb - 0.008, b[1]],
+                    [a[0], ya - 0.002, a[1]],
+                    [b[0], yb - 0.002, b[1]],
                     [b_out[0], yb_bot, b_out[1]],
                     [a_out[0], ya_bot, a_out[1]],
                     Layer::Verge,
@@ -527,7 +552,7 @@ impl StreetWorld {
                 let mid = [(a[0] + c[0]) * 0.5, (a[1] + c[1]) * 0.5];
                 // Never emit terrain verge skirts inside an `eo-structures` tunnel/viaduct cut
                 // (e.g. Presidio Parkway concrete retaining walls).
-                if self.ground(mid[0], mid[1]) < self.terrain.ground(mid[0], mid[1]) - 0.05 {
+                if self.cut_floor(mid[0], mid[1]).is_some() {
                     continue;
                 }
                 let probe = [mid[0] + out_n[0] * 0.35, mid[1] + out_n[1] * 0.35];
@@ -673,6 +698,239 @@ impl StreetWorld {
         for (ei, ext) in sw.blocks.exterior_strips.iter().enumerate() {
             emit_ring_skirts(&ext.polygon, false, None, Some(ei));
         }
+
+        // 3. Uncurbed raised / over-cut motorway & ramp bridges (e.g. Presidio Parkway over the
+        //    tunnel underpass): emit vertical concrete retaining walls (`Layer::CurbFace`) down
+        //    to the cut floor / edge ground plus Caltrans concrete parapets (`CurbFace` + `CurbTop`)
+        //    strictly outside the carriageway wherever the road stands over an `eo-structures`
+        //    cut or steep fill drop (`> verge_max_drop`), matching `eo-street` `ring_edge`.
+        let (barrier_h, barrier_base_w) = streetscape_barrier_dims(&self.o);
+        let parapet_w_full = (barrier_base_w * 0.6).max(self.o.curb_top_width * 2.0);
+        let curb_face_rgb = crate::mesh::rgba(mat.tint("curbFace"));
+        let curb_top_rgb = crate::mesh::rgba(mat.tint("curbTop"));
+        let mut emit_clipped_wall_quad = |q: [[f64; 3]; 4], want_n: [f64; 3], layer: Layer, rgba: u32, skind: SurfaceKind| {
+            let clipped = clip_quad_to_tile_rect(&q, x0, x1, z0, z1);
+            if clipped.len() < 3 {
+                return;
+            }
+            let nl = (want_n[0] * want_n[0] + want_n[1] * want_n[1] + want_n[2] * want_n[2]).sqrt().max(1e-6);
+            let n = [(want_n[0] / nl) as f32, (want_n[1] / nl) as f32, (want_n[2] / nl) as f32];
+            // Ensure triangle winding agrees with `want_n`.
+            let ab = [clipped[1][0] - clipped[0][0], clipped[1][1] - clipped[0][1], clipped[1][2] - clipped[0][2]];
+            let ac = [clipped[2][0] - clipped[0][0], clipped[2][1] - clipped[0][1], clipped[2][2] - clipped[0][2]];
+            let cx = ab[1] * ac[2] - ab[2] * ac[1];
+            let cy = ab[2] * ac[0] - ab[0] * ac[2];
+            let cz = ab[0] * ac[1] - ab[1] * ac[0];
+            let flip = cx * want_n[0] + cy * want_n[1] + cz * want_n[2] < 0.0;
+            let base = mesh.positions.len() as u32;
+            for pt in &clipped {
+                let sem = VertexSemantics {
+                    surface_kind: skind as u8,
+                    material_id: skind as u8,
+                    lane_id: 0,
+                    uv: [pt[0] as f32, pt[1] as f32],
+                    wheel_path_coord: -2.0,
+                    stop_line_dist_m: -1.0,
+                    gutter_dist_m: 0.0,
+                    wear_seed: seed,
+                    flags: sem_flags::NO_PARK_ZONE,
+                };
+                mesh.positions.push([pt[0] as f32, pt[1] as f32, pt[2] as f32]);
+                mesh.normals.push(n);
+                mesh.colors.push(rgba);
+                mesh.kerb.push(0.0);
+                mesh.semantics.push(sem);
+            }
+            for i in 1..(clipped.len() - 1) {
+                if flip {
+                    mesh.indices.extend_from_slice(&[base, base + (i + 1) as u32, base + i as u32]);
+                } else {
+                    mesh.indices.extend_from_slice(&[base, base + i as u32, base + (i + 1) as u32]);
+                }
+                mesh.layers.push(layer);
+            }
+        };
+        for tc in &sw.junctions.trimmed_corridors {
+            if tc.level_id != 0 {
+                continue;
+            }
+            let sec = &sw.sections[tc.corridor_idx];
+            if sec.has_kerb {
+                continue;
+            }
+            for (side_k, kerb_pts) in [(0usize, &tc.left_kerb_edge), (1usize, &tc.right_kerb_edge)] {
+                if kerb_pts.len() < 2 {
+                    continue;
+                }
+                let m = kerb_pts.len() - 1;
+                #[derive(Clone, Copy)]
+                struct WallSeg {
+                    active: bool,
+                    parapet: bool,
+                    out_n: P2,
+                    w: f64,
+                }
+                let mut segs = vec![WallSeg { active: false, parapet: false, out_n: [0.0, 0.0], w: 0.0 }; m];
+                for i in 0..m {
+                    let a = kerb_pts[i];
+                    let b = kerb_pts[i + 1];
+                    if a[0].max(b[0]) < x0 - 4.0
+                        || a[0].min(b[0]) > x1 + 4.0
+                        || a[1].max(b[1]) < z0 - 4.0
+                        || a[1].min(b[1]) > z1 + 4.0
+                    {
+                        continue;
+                    }
+                    let dx = b[0] - a[0];
+                    let dz = b[1] - a[1];
+                    let l = dx.hypot(dz);
+                    if l < 0.15 {
+                        continue;
+                    }
+                    let out_n = if side_k == 1 { [-dz / l, dx / l] } else { [dz / l, -dx / l] };
+                    let mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+                    if tc.seam_clipped && tc.carriageway_polygon.len() >= 3 {
+                        let near_bnd = tc.carriageway_polygon.iter().enumerate().any(|(k, &p0)| {
+                            let p1 = tc.carriageway_polygon[(k + 1) % tc.carriageway_polygon.len()];
+                            eo_streetscape::geom2d::project_point_to_segment(mid, p0, p1).2 <= 0.30
+                        });
+                        if !near_bnd {
+                            continue;
+                        }
+                    }
+                    let p_in = [mid[0] + out_n[0] * 0.25, mid[1] + out_n[1] * 0.25];
+                    if point_on_other_paving(p_in, None, None) {
+                        continue;
+                    }
+                    let p_probe = [mid[0] + out_n[0] * 0.45, mid[1] + out_n[1] * 0.45];
+                    let a_probe = [a[0] + out_n[0] * 0.35, a[1] + out_n[1] * 0.35];
+                    let b_probe = [b[0] + out_n[0] * 0.35, b[1] + out_n[1] * 0.35];
+                    let in_cut = self.cut_floor(p_probe[0], p_probe[1]).is_some()
+                        || self.cut_floor(a_probe[0], a_probe[1]).is_some()
+                        || self.cut_floor(b_probe[0], b_probe[1]).is_some();
+                    let ya = sampler.sample_ground(a[0], a[1]) + sw.heights.road_lift_m;
+                    let yb = sampler.sample_ground(b[0], b[1]) + sw.heights.road_lift_m;
+                    let eg = self.edge_ground(p_probe[0], p_probe[1]);
+                    let drop = 0.5 * (ya + yb) - eg;
+                    if !in_cut && drop <= self.o.verge_max_drop {
+                        continue;
+                    }
+                    let room_full = !point_on_other_paving(
+                        [mid[0] + out_n[0] * (parapet_w_full + 0.15), mid[1] + out_n[1] * (parapet_w_full + 0.15)],
+                        None,
+                        None,
+                    );
+                    let w = if room_full { parapet_w_full } else { self.o.curb_top_width };
+                    let room_w = room_full
+                        || !point_on_other_paving(
+                            [mid[0] + out_n[0] * (w + 0.10), mid[1] + out_n[1] * (w + 0.10)],
+                            None,
+                            None,
+                        );
+                    let parapet = room_w && (in_cut || drop > barrier_h);
+                    segs[i] = WallSeg { active: true, parapet, out_n, w };
+                }
+                for i in 0..m {
+                    let si = segs[i];
+                    if !si.active {
+                        continue;
+                    }
+                    let a = kerb_pts[i];
+                    let b = kerb_pts[i + 1];
+                    let ya = sampler.sample_ground(a[0], a[1]) + sw.heights.road_lift_m;
+                    let yb = sampler.sample_ground(b[0], b[1]) + sw.heights.road_lift_m;
+                    let foot_at = |p: P2, y: f64| -> f64 {
+                        let eg = self.edge_ground(p[0], p[1]);
+                        let cut_min = self.cut_floor(p[0], p[1]).map_or(eg, |f| eg.min(f));
+                        (cut_min - self.o.verge_undercut).min(y) - 0.14
+                    };
+                    if !si.parapet {
+                        let fa = foot_at([a[0] + si.out_n[0] * 0.25, a[1] + si.out_n[1] * 0.25], ya);
+                        let fb = foot_at([b[0] + si.out_n[0] * 0.25, b[1] + si.out_n[1] * 0.25], yb);
+                        emit_clipped_wall_quad(
+                            [[a[0], ya, a[1]], [b[0], yb, b[1]], [b[0], fb, b[1]], [a[0], fa, a[1]]],
+                            [si.out_n[0], 0.0, si.out_n[1]],
+                            Layer::CurbFace,
+                            curb_face_rgb,
+                            SurfaceKind::RetainingWall,
+                        );
+                        continue;
+                    }
+                    let miter_out = |v: P2, adj: Option<WallSeg>| -> P2 {
+                        if let Some(aj) = adj.filter(|x| x.active && x.parapet) {
+                            let d = (si.out_n[0] * aj.out_n[0] + si.out_n[1] * aj.out_n[1]).clamp(-1.0, 1.0);
+                            if d > -0.2 {
+                                let mx = si.out_n[0] + aj.out_n[0];
+                                let mz = si.out_n[1] + aj.out_n[1];
+                                let ml = mx.hypot(mz);
+                                if ml > 1e-4 {
+                                    let dir = [mx / ml, mz / ml];
+                                    let cos_h = (dir[0] * si.out_n[0] + dir[1] * si.out_n[1]).max(0.6);
+                                    let w_avg = 0.5 * (si.w + aj.w);
+                                    let len = (w_avg / cos_h).min(w_avg * 1.4);
+                                    return [v[0] + dir[0] * len, v[1] + dir[1] * len];
+                                }
+                            }
+                        }
+                        [v[0] + si.out_n[0] * si.w, v[1] + si.out_n[1] * si.w]
+                    };
+                    let prev_s = (i > 0).then(|| segs[i - 1]);
+                    let next_s = (i + 1 < m).then(|| segs[i + 1]);
+                    let a_out = miter_out(a, prev_s);
+                    let b_out = miter_out(b, next_s);
+                    let ta = ya + barrier_h;
+                    let tb = yb + barrier_h;
+                    let fa = foot_at(a_out, ya);
+                    let fb = foot_at(b_out, yb);
+                    // Inner parapet face (facing roadway)
+                    emit_clipped_wall_quad(
+                        [[a[0], ya - 0.04, a[1]], [b[0], yb - 0.04, b[1]], [b[0], tb, b[1]], [a[0], ta, a[1]]],
+                        [-si.out_n[0], 0.0, -si.out_n[1]],
+                        Layer::CurbFace,
+                        curb_face_rgb,
+                        SurfaceKind::CurbFace,
+                    );
+                    // Parapet top cap
+                    emit_clipped_wall_quad(
+                        [[a[0], ta, a[1]], [b[0], tb, b[1]], [b_out[0], tb, b_out[1]], [a_out[0], ta, a_out[1]]],
+                        [0.0, 1.0, 0.0],
+                        Layer::CurbTop,
+                        curb_top_rgb,
+                        SurfaceKind::CurbTop,
+                    );
+                    // Outer vertical retaining wall dropping straight down to cut floor / edge ground
+                    emit_clipped_wall_quad(
+                        [[a_out[0], ta, a_out[1]], [b_out[0], tb, b_out[1]], [b_out[0], fb, b_out[1]], [a_out[0], fa, a_out[1]]],
+                        [si.out_n[0], 0.0, si.out_n[1]],
+                        Layer::CurbFace,
+                        curb_face_rgb,
+                        SurfaceKind::RetainingWall,
+                    );
+                    // End caps where the parapet run starts/ends
+                    let tan_len = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-6);
+                    let tx = (b[0] - a[0]) / tan_len;
+                    let tz = (b[1] - a[1]) / tan_len;
+                    if !prev_s.is_some_and(|x| x.active && x.parapet) {
+                        emit_clipped_wall_quad(
+                            [[a[0], fa, a[1]], [a_out[0], fa, a_out[1]], [a_out[0], ta, a_out[1]], [a[0], ta, a[1]]],
+                            [-tx, 0.0, -tz],
+                            Layer::CurbFace,
+                            curb_face_rgb,
+                            SurfaceKind::RetainingWall,
+                        );
+                    }
+                    if !next_s.is_some_and(|x| x.active && x.parapet) {
+                        emit_clipped_wall_quad(
+                            [[b[0], fb, b[1]], [b_out[0], fb, b_out[1]], [b_out[0], tb, b_out[1]], [b[0], tb, b[1]]],
+                            [tx, 0.0, tz],
+                            Layer::CurbFace,
+                            curb_face_rgb,
+                            SurfaceKind::RetainingWall,
+                        );
+                    }
+                }
+            }
+        }
         verge_groups
     }
 
@@ -702,6 +960,8 @@ impl StreetWorld {
 
         // Tuck every `Layer::Verge` triangle strictly underneath any overlapping paving in this tile.
         if !verge_tris.is_empty() {
+            // Probe strictly interior barycentric points so exact shared boundary vertices on the
+            // sidewalk outer edge never falsely trigger a 15 cm drop of the entire verge skirt!
             const VERGE_PROBES: [(f64, f64); 13] = [
                 (1.0 / 3.0, 1.0 / 3.0),
                 (0.60, 0.20),
@@ -713,9 +973,9 @@ impl StreetWorld {
                 (0.48, 0.48),
                 (0.48, 0.04),
                 (0.04, 0.48),
-                (1.0, 0.0),
-                (0.0, 1.0),
-                (0.0, 0.0),
+                (0.94, 0.03),
+                (0.03, 0.94),
+                (0.03, 0.03),
             ];
             let mut paved_tris: Vec<([[f64; 3]; 3], [f64; 4])> = Vec::new();
             for (t, layer) in mesh.layers.iter().enumerate() {
