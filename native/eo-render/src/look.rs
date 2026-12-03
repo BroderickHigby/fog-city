@@ -1867,6 +1867,10 @@ pub struct ShaderFeatures {
     /// in the world (`--no-lift-interior`: the plain car, none). The world's, as `escalators` (`of`, `ALL` and
     /// `NONE` leave it off: the shaders as before).
     pub lift_car: bool,
+    /// The far city's canyons and lit storeys (`--far-city`; hlod_draw.wgsl `SF_FAR_CITY`,
+    /// `// sf:FAR_CITY+`, hlod.rs `FC_*`; eo-render `facade::far_city_from_args`): compiled
+    /// in only with the switch (`ALL` and `NONE` leave it false: no runtime gate).
+    pub far_city: bool,
 }
 
 impl ShaderFeatures {
@@ -1909,6 +1913,7 @@ impl ShaderFeatures {
         station: false,
         escalators: false,
         lift_car: false,
+        far_city: false,
     };
     /// No opt-in feature compiled in (the default frame's pipelines: the
     /// features on by default, `phys_sky`, `ap_lut`, `far_facade`, `volumetric_clouds` and `weather_fx`, stay in).
@@ -1947,6 +1952,7 @@ impl ShaderFeatures {
         station: false,
         escalators: false,
         lift_car: false,
+        far_city: false,
     };
 
     /// The features the look's options ask for, with the world's (`structures`,
@@ -2040,6 +2046,7 @@ impl ShaderFeatures {
             station: false,
             escalators: false,
             lift_car: false,
+            far_city: false,
         }
     }
 
@@ -2278,6 +2285,7 @@ impl ShaderFeatures {
                 ("SF_DOF", self.dof),
                 ("SF_MOTION_BLUR", self.motion_blur),
                 ("SF_BLOOM_KARIS", self.bloom_karis),
+                ("SF_FAR_CITY", self.far_city),
             ]
             .iter()
             .map(|(name, on)| format!("const {name}: bool = {on};\n"))
@@ -2436,6 +2444,8 @@ fn sf_select_with(src: &str, weather_fx_floor: bool, aaa_buildings: bool) -> Str
         "ESCALATORS" => f.escalators && weather_fx_floor,
         // a lift car's finishes: the city's near pipelines only, as the escalators'
         "LIFT_CAR" => f.lift_car && weather_fx_floor,
+        // (`--far-city`) the far layer's canyons and lit storeys (hlod_draw.wgsl; the one key-light hook in look_light.wgsl)
+        "FAR_CITY" => f.far_city,
         _ => false,
     };
     // `A|B`: either bit in (code two features share); `A&B`: both (code that joins them);
