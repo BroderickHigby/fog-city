@@ -189,8 +189,8 @@ def stipe(part, sides, rings):
         u = j / (rings - 1)
         s = 1 - (1 - u) ** 1.45                                      # rings closer toward the float
         r = 0.0065 + 0.0125 * s ** 2.3 + 0.010 * max(0.0, (s - 0.88) / 0.12) ** 2
-        # Warm fucoxanthin amber-olive (low blue so water attenuation keeps golden warmth)
-        rgb = lerp((0.20, 0.14, 0.028), (0.42, 0.28, 0.042), s ** 1.15)
+        # Rich copper-brown / warm honey-amber fucoxanthin pigment (never neon chartreuse under blue water)
+        rgb = lerp((0.16, 0.085, 0.015), (0.30, 0.145, 0.018), s ** 1.15)
         for k in range(sides):
             a = 2 * math.pi * k / sides
             part.add((r * math.cos(a), 0, r * math.sin(a)), (math.cos(a), 0, math.sin(a)), rgb, 1, s, 0, 0)
@@ -222,7 +222,7 @@ def pneumatocyst(part, sides, keep):
     normals = blender_normals(coords, faces)
     for p, n in zip(coords, normals):
         t = p[1] / 0.242
-        part.add(p, n, lerp((0.44, 0.30, 0.048), (0.36, 0.24, 0.036), t), 2, t, 0, 0)
+        part.add(p, n, lerp((0.32, 0.155, 0.018), (0.26, 0.125, 0.016), t), 2, t, 0, 0)
     for f in faces:
         a, b, c, d = (first + i for i in f)
         part.quad(a, b, c, d)
@@ -244,10 +244,10 @@ def blades(part, count, rows, width_gain, across=2):
             w = 0.052 * width_gain * min(1.0, (a + 0.04) / 0.16) ** 0.8 * (1 - 0.28 * a)
             if a > 0.86:
                 w *= math.sqrt(max(0.0, 1 - ((a - 0.86) / 0.14) ** 2)) * 0.9 + 0.1
-            # Rich golden-amber bull kelp fucoxanthin pigment (very low blue)
-            rgb = lerp((0.34, 0.22, 0.032), (0.48, 0.32, 0.045), min(1.0, a / 0.35))
+            # Rich warm honey-amber / copper-brown bull kelp lamina (zero chartreuse plastic)
+            rgb = lerp((0.30, 0.145, 0.016), (0.44, 0.225, 0.022), min(1.0, a / 0.35))
             if a > 0.68:
-                rgb = lerp(rgb, (0.56, 0.41, 0.075), (a - 0.68) / 0.32)    # sunlit worn golden tips
+                rgb = lerp(rgb, (0.50, 0.29, 0.038), (a - 0.68) / 0.32)    # sunlit worn amber tips
             for edge in edges:
                 part.add((length, azimuth, w), (0, 1, 0), rgb, 3, a, b, edge)
             if i:

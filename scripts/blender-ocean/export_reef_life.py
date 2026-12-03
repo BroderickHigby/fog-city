@@ -340,17 +340,19 @@ def fam_greenstone_block(rng):
 
 
 def fam_greenstone_split(rng):
-    """A tall greenstone block cleft by a deep open joint, with a fallen
-    fragment at its foot."""
+    """A craggy weathered greenstone outcrop split by an irregular tilted cleft
+    with an eroded companion boulder at its foot (organic Franciscan relief,
+    never parallel concrete slabs)."""
     yaw = rng.uniform(0, TAU)
     F = rot("Z", yaw)
-    j = (F @ Vector((1, rng.uniform(-0.2, 0.2), rng.uniform(-0.15, 0.15)))).normalized()
-    base = box_planes((0, 0, 0.25), (0.85, 0.75, 0.62), F, rng, jitter=0.18)
-    a = chipped(base + [(-j, 0.06), (Vector((0.08, 0.05, 1)).normalized(), 0.94)], rng, n=18, lo=0.06, hi=0.28)
-    b = chipped(base + [(j, -0.14), (Vector((-0.09, 0.04, 1)).normalized(), 0.68)], rng, n=18, lo=0.06, hi=0.28)
-    frag_c = F @ Vector((0.2, -1.0, 0.05))
-    frag = chipped(box_planes(frag_c, (0.32, 0.24, 0.2), F @ rot("X", 0.45) @ rot("Y", 0.3), rng, jitter=0.18), rng, n=12, keep_base=False)
-    return [a, b, frag], dict(crack=2.2, crack_depth=0.042, lump=0.038, chip=0.011, geology="greenstone", wear=6)
+    j = (F @ Vector((1, rng.uniform(-0.32, 0.32), rng.uniform(-0.28, 0.28)))).normalized()
+    base = box_planes((0, 0, 0.20), (0.90, 0.78, 0.58), F @ rot("X", rng.uniform(-0.18, 0.18)), rng, jitter=0.28)
+    a = chipped(base + [(-j, 0.04), (Vector((0.22, -0.14, 1)).normalized(), 0.90)], rng, n=24, lo=0.07, hi=0.34)
+    b = chipped(base + [(j, -0.16), (Vector((-0.24, 0.18, 1)).normalized(), 0.64)], rng, n=24, lo=0.07, hi=0.34)
+    shoulder = boulder(rng, F @ Vector((-0.38, 0.35, 0.22)), (0.44, 0.36, 0.34), F @ rot("Z", 0.6), points=28)
+    frag_c = F @ Vector((0.24, -0.92, 0.06))
+    frag = boulder(rng, frag_c, (0.36, 0.28, 0.22), F @ rot("X", 0.35) @ rot("Y", 0.28), points=24)
+    return [a, b, shoulder, frag], dict(crack=2.4, crack_depth=0.048, lump=0.052, chip=0.014, geology="greenstone", wear=8)
 
 
 def fam_pillow_mound(rng):
@@ -473,15 +475,15 @@ def fam_slab_overhang(rng):
 
 
 def fam_cobble_round(rng):
-    return [ellipsoid((0, 0, 0.28), (1.0, 0.8, 0.52), rot("Z", rng.uniform(0, TAU)), seg=20, rings=12)], dict(crack=0, crack_depth=0, lump=0.04, chip=0.004, geology="mixed")
+    return [ellipsoid((0, 0, 0.26), (1.0, 0.82, 0.50), rot("Z", rng.uniform(0, TAU)), seg=28, rings=16)], dict(crack=1.6, crack_depth=0.014, lump=0.034, chip=0.008, geology="mixed", wear=7)
 
 
 def fam_cobble_angular(rng):
-    return [boulder(rng, (0, 0, 0.3), (0.95, 0.75, 0.55), rot("Z", rng.uniform(0, TAU)), points=22)], dict(crack=0, crack_depth=0, lump=0.02, chip=0.006, geology="greenstone", wear=6)
+    return [boulder(rng, (0, 0, 0.28), (0.95, 0.78, 0.52), rot("Z", rng.uniform(0, TAU)), points=34)], dict(crack=1.8, crack_depth=0.018, lump=0.028, chip=0.009, geology="greenstone", wear=7)
 
 
 def fam_cobble_slab(rng):
-    return [boulder(rng, (0, 0, 0.12), (1.0, 0.78, 0.3), rot("Z", rng.uniform(0, TAU)) @ rot("X", 0.12), points=18)], dict(crack=0, crack_depth=0, lump=0.012, chip=0.005, geology="greywacke", wear=6)
+    return [boulder(rng, (0, 0, 0.20), (0.98, 0.80, 0.40), rot("Z", rng.uniform(0, TAU)) @ rot("X", 0.08), points=30)], dict(crack=1.6, crack_depth=0.016, lump=0.024, chip=0.008, geology="greywacke", wear=8)
 
 
 def rock_colour(geology, p, ao, extra=0.0):
@@ -713,11 +715,13 @@ def star(name, R, core, thick, sharp, seed, arm_lift=0.0, rgb=(0.8, 0.8, 0.8)):
         rho, arm, bend = outline(th)
         s = v
         th_cur = th + bend * s * s
-        # Organic raised central disc, dorsal arm ridges, and fine ossicle roughness
-        ridge = (1.0 - s * s) ** 0.65 * (0.50 + 0.50 * (1.0 - s) + 0.35 * arm)
-        bump = 1.0 + 0.14 * math.sin(19 * th + 9 * s) * math.cos(13 * s - 7 * th) * (1.0 - 0.5 * s)
-        y = 0.002 + thick * ridge * bump + arm_lift * s ** 2 * arm
-        shade = 0.62 + 0.38 * (1.0 - 0.65 * s * s) * (0.85 + 0.15 * arm)
+        # Soft fleshy pillowed dorsal dome & rounded arm crests (no sharp origami creases)
+        arm_soft = arm ** 0.65
+        dome = (1.0 - s * s) ** 0.55
+        ridge = dome * (0.62 + 0.38 * (1.0 - s) + 0.22 * arm_soft * (0.3 + 0.7 * s))
+        bump = 1.0 + 0.08 * math.sin(17 * th + 7 * s) * math.cos(11 * s - 5 * th) * (1.0 - 0.4 * s)
+        y = 0.002 + thick * ridge * bump + arm_lift * s ** 2 * arm_soft
+        shade = 0.66 + 0.34 * (1.0 - 0.55 * s * s) * (0.88 + 0.12 * arm_soft)
         return v3(rho * s * math.cos(th_cur), y, rho * s * math.sin(th_cur)), (rgb[0] * shade, rgb[1] * shade, rgb[2] * shade, 1.0 - s)
     first = m.grid(top, seg, rings, closed_u=True)
     # Darkened grounded rim hugging the substrate for clean contact AO
@@ -760,45 +764,59 @@ def metridium(name, h, seed):
         return v3(cx + r * math.cos(th), y, cz + r * math.sin(th)), (ao, ao, ao, 0.08 * v)
     m.grid(column, 12, 8, closed_u=True)
 
-    # Organic billowing cauliflower plume crown: overlapping rounded fluffy lobes
-    # arranged on a golden-angle hemisphere (no discrete pancake tiers or flat mushroom cap).
+    # Soft inner oral-disc cushion hidden inside the plume base for solid warm core occlusion
     top_x, top_z = lean_x, lean_z
-    n_lobes = 11
+    def core_disc(u, v):
+        th = u * TAU
+        phi = v * math.pi
+        rr = 0.105 * h * math.sin(phi) * (1.0 + 0.14 * math.sin(5 * th))
+        yy = 0.68 * h - 0.065 * h * math.cos(phi)
+        return v3(top_x + rr * math.cos(th), yy, top_z + rr * math.sin(th)), (0.48, 0.44, 0.40, 0.18)
+    m.grid(core_disc, 10, 4, closed_u=True)
+
+    # Feathery plumose crown: 60 delicate overlapping curved multi-filament plume fronds
+    # fanning out from the oral disc in organic billowing clusters (reads as feathery cilia,
+    # never solid clay spheres or mushroom umbrellas).
+    n_fronds = 60
     golden = 2.399963229728653
     az0 = rng.uniform(0, TAU)
-    for k in range(n_lobes):
-        f = (k + 0.5) / n_lobes
-        elev = 0.25 + 0.68 * (f ** 0.72)  # lower outer puffs smoothly rising into rounded dome top
-        rc = (0.145 * (1.0 - 0.72 * elev) + rng.uniform(-0.015, 0.015)) * h
+    for k in range(n_fronds):
+        f = (k + 0.5) / n_fronds
+        elev = 0.12 + 0.85 * (f ** 0.78)  # drooping outer skirts rising to upright central tufts
         az = az0 + k * golden + rng.uniform(-0.18, 0.18)
-        cx = top_x + rc * math.cos(az)
-        cz = top_z + rc * math.sin(az)
-        cy = (0.64 + 0.24 * elev + rng.uniform(-0.025, 0.025)) * h
-        sw = (0.115 + 0.025 * (1.0 - elev)) * h * rng.uniform(0.85, 1.15)
-        sh = (0.115 + 0.020 * elev) * h * rng.uniform(0.85, 1.15)
-        ph1 = rng.uniform(0, TAU)
-        ph2 = rng.uniform(0, TAU)
-        n_off = Vector((rng.uniform(-5, 5), rng.uniform(-5, 5), rng.uniform(-5, 5)))
-        tilt_x = math.cos(az) * 0.26 * (1.0 - elev)
-        tilt_z = math.sin(az) * 0.26 * (1.0 - elev)
+        cluster = 0.15 * math.sin(5.0 * az + 1.1)  # 5 gentle organic oral-lobe undulations
+        r0 = (0.04 + 0.085 * (1.0 - elev)) * h
+        bx = top_x + r0 * math.cos(az)
+        bz = top_z + r0 * math.sin(az)
+        by = (0.63 + 0.13 * elev + cluster * 0.04 * h) * h
+        # Frond direction: flares outward on skirt, arches upward on crown
+        rad_dir = Vector((math.cos(az), 0.0, math.sin(az)))
+        tang = Vector((-math.sin(az), 0.0, math.cos(az)))
+        tilt = rng.uniform(-0.45, 0.45)
+        side = (tang * math.cos(tilt) + Vector((0, 1, 0)) * math.sin(tilt)).normalized()
+        out_ang = (0.18 + 1.12 * elev) + rng.uniform(-0.18, 0.18)
+        fdir = (rad_dir * math.cos(out_ang) + Vector((0, 1, 0)) * math.sin(out_ang)).normalized()
+        L = (0.14 + 0.075 * (1.0 - 0.35 * elev)) * h * rng.uniform(0.82, 1.18)
+        W = (0.036 + 0.018 * (1.0 - 0.3 * elev)) * h * rng.uniform(0.80, 1.20)
+        droop = (0.42 - 0.32 * elev) * rng.uniform(0.7, 1.3)
+        curl = rng.uniform(-0.22, 0.22)
+        ph = rng.uniform(0, TAU)
 
-        def plume(u, v, cx=cx, cy=cy, cz=cz, sw=sw, sh=sh, ph1=ph1, ph2=ph2, n_off=n_off, tx=tilt_x, tz=tilt_z):
-            th = u * TAU
-            phi = v * math.pi
-            d = Vector((math.sin(phi) * math.cos(th), -math.cos(phi), math.sin(phi) * math.sin(th)))
-            billow = 1.0 + 0.20 * noise.noise(d * 2.6 + n_off) + 0.11 * math.sin(5 * th + ph1) * math.sin(phi) + 0.06 * math.cos(7 * phi + ph2)
-            lx = d.x * sw * billow
-            ly = d.y * sh * billow
-            lz = d.z * sw * billow
-            px = cx + lx + tx * ly
-            pz = cz + lz + tz * ly
-            py = cy + ly
-            # Deep inner crevice AO toward column center; luminous feathery tips outward
-            out_r = math.hypot(px - top_x, pz - top_z) / max(0.24 * h, 1e-4)
-            tip = min(1.0, max(0.0, 0.18 + 0.55 * out_r + 0.35 * max(0.0, (py - 0.58 * h) / (0.38 * h))))
-            shade = 0.50 + 0.50 * tip
-            return v3(px, py, pz), (shade, shade, shade, tip)
-        m.grid(plume, 14, 6, closed_u=True)
+        def frond(u, v, bx=bx, by=by, bz=bz, fdir=fdir, side=side, L=L, W=W, droop=droop, curl=curl, ph=ph, elev=elev):
+            s = v
+            eu = (u - 0.5) * 2.0  # -1..1 across frond width
+            # Tapered feathery plume outline with notched margin ruffles
+            taper = math.sin(math.pi * min(1.0, 0.12 + 0.88 * s)) ** 0.65 * (1.0 - 0.25 * s)
+            notch = 0.78 + 0.22 * math.sin(14.0 * s + ph)
+            w = W * taper * notch
+            arch = fdir * (L * s) + Vector((0.0, -droop * L * s * s, 0.0)) + side * (curl * L * s * s)
+            cup = Vector((0.0, 0.22 * w * (1.0 - eu * eu), 0.0))
+            q = Vector((bx, by, bz)) + arch + side * (eu * w) + cup
+            # Soft warm inner base -> luminous feathery edge/tip (vertex alpha drives shader filament cutout & SSS)
+            tip = min(1.0, max(0.0, 0.18 + 0.58 * s + 0.28 * abs(eu) * (0.4 + 0.6 * s)))
+            shade = 0.44 + 0.56 * tip * (0.85 + 0.15 * elev)
+            return v3(q.x, q.y, q.z), (shade, shade, shade, tip)
+        m.grid(frond, 3, 5)
     m.emit(name)
 
 
@@ -1070,7 +1088,7 @@ FAMILIES = [
 for name, fam, seed in FAMILIES:
     build_rock(name, fam, seed, 0.022, (2200, 480))
 for name, fam, seed in [("cobble-round", fam_cobble_round, 5), ("cobble-angular", fam_cobble_angular, 7), ("cobble-slab", fam_cobble_slab, 13)]:
-    build_rock(name, fam, seed, 0.035, (320,), crease=58.0)
+    build_rock(name, fam, seed, 0.022, (640,), crease=58.0)
 
 # Linear vertex pigments; the shader multiplies by each species' palette.
 urchin("urchin-purple", 0.065, 0.026, 62, (0.05, 0.02, 0.06), (0.13, 0.045, 0.16), (0.24, 0.13, 0.27), 3)

@@ -1,10 +1,10 @@
 {
   "url": "/assets/ocean/reef-life.glb",
-  "bytes": 1030460,
-  "sha256": "4e1afdd5c671d5f55ac1c7823eae63872ddb98286951e8671d2f90c199703d14",
+  "bytes": 1075888,
+  "sha256": "20e7021eb3a282ca34a63a383288fcc0b06114549fc465f2d7ad72905323cdf0",
   "source": "procedural",
   "builder": "scripts/blender-ocean/export_reef_life.py",
-  "builderSha256": "cb29ac856b305ebfd4d29d80add1a2efca6fb46df4844d365c3455605c6d3afe",
+  "builderSha256": "bd12ddf7f31ccca262f38372c1d7d5113e0d959f7926299dfc1a41dea6c8c3d1",
   "author": "Earth Online contributors",
   "license": "Project license (LICENSE)",
   "blender": "5.3.0",
@@ -32,12 +32,12 @@
     },
     {
       "name": "greenstone-split",
-      "vertices": 2503,
+      "vertices": 2689,
       "triangles": 2200
     },
     {
       "name": "greenstone-split-lod1",
-      "vertices": 489,
+      "vertices": 639,
       "triangles": 480
     },
     {
@@ -102,18 +102,18 @@
     },
     {
       "name": "cobble-round",
-      "vertices": 229,
-      "triangles": 320
+      "vertices": 381,
+      "triangles": 640
     },
     {
       "name": "cobble-angular",
-      "vertices": 224,
-      "triangles": 320
+      "vertices": 466,
+      "triangles": 640
     },
     {
       "name": "cobble-slab",
-      "vertices": 211,
-      "triangles": 320
+      "vertices": 478,
+      "triangles": 640
     },
     {
       "name": "urchin-purple",
@@ -137,8 +137,8 @@
     },
     {
       "name": "plumose-anemone",
-      "vertices": 1186,
-      "triangles": 2040
+      "vertices": 1598,
+      "triangles": 2072
     },
     {
       "name": "strawberry-anemones",
@@ -207,7 +207,7 @@
       "origin_top": 1.0
     },
     "greenstone-split": {
-      "top": 1.0925269148233083,
+      "top": 1.2042989528461476,
       "origin_top": 1.0
     },
     "pillow-mound": {
@@ -235,15 +235,15 @@
       "origin_top": 1.0
     },
     "cobble-round": {
-      "top": 1.0123603580006244,
+      "top": 1.0098390910462514,
       "origin_top": 1.0
     },
     "cobble-angular": {
-      "top": 1.0624009838913648,
+      "top": 1.0096977680036434,
       "origin_top": 1.0
     },
     "cobble-slab": {
-      "top": 1.114566485145657,
+      "top": 1.074011477057667,
       "origin_top": 1.0
     }
   }
