@@ -820,7 +820,9 @@ impl StreetWorld {
                 // (`--front-walk-floor`) on into the outline, up to FRONTAGE_INTO_OUTLINE_M or
                 // until it leaves it: the recesses and the strips the kit's straightened walls
                 // leave inside it are paved in the walk's own concrete, level with the yard.
-                if !crate::grounding::front_walk_floor() {
+                // (`--ground-level`) not into it: the paving ends a step inside the outline,
+                // under the kit's foundation slab, which floors the recesses and strips.
+                if !crate::grounding::front_walk_floor() || crate::grounding::ground_level() {
                     return met;
                 }
                 let mut d = met;
@@ -1092,6 +1094,8 @@ impl StreetWorld {
                 let (mut ox_a, mut ox_b, mut oy_a, mut oy_b) = (lerp(out_x_a, out_x_b, ta), lerp(out_x_a, out_x_b, tb), eya, eyb);
                 if fa > step || fb > step {
                     let (ya, yb) = (eya + o.frontage_lift, eyb + o.frontage_lift);
+                    // (`--ground-level`) the house's own yard past the property line, from its planned front
+                    if !(crate::grounding::ground_level() && self.frontage_ground_level(m, ei, &a, &b, side, walk, fa, fb, ya, yb, walk_tint)) {
                     m.quad(
                         Layer::Sidewalk,
                         [
@@ -1103,6 +1107,7 @@ impl StreetWorld {
                         [walk_tint; 4],
                         None,
                     );
+                    }
                     ox_a += fa;
                     ox_b += fb;
                     oy_a = ya;

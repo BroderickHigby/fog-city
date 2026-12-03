@@ -947,7 +947,10 @@ pub fn cook_tile(ctx: &CookContext, tile: u32) -> ([Pack; 2], CookStats) {
                 // (`--front-walk-floor`) the foundation slab: the outline floored at the floor
                 let apron = if eo_street::grounding::front_walk_floor() {
                     let ring: Vec<[f64; 2]> = kc.records[i].polygon.iter().map(|p| [p.x, p.z]).collect();
-                    footprint_slab(&ring).map(|p| (p, (floor.y - SLAB_BELOW_FLOOR_M) as f32))
+                    // (`--ground-level`) the street's paving stops at the outline: the slab floors the
+                    // recesses at the floor (a centimetre under the paving tucked under it)
+                    let below = if crate::ground_level::on() { crate::ground_level::SLAB_BELOW_FLOOR_M } else { SLAB_BELOW_FLOOR_M };
+                    footprint_slab(&ring).map(|p| (p, (floor.y - below) as f32))
                 } else {
                     None
                 };
@@ -1140,6 +1143,8 @@ pub fn cook_tile(ctx: &CookContext, tile: u32) -> ([Pack; 2], CookStats) {
             // (`--front-walk-floor`) the foundation slab at the floor, as the skirt's concrete
             // (none without it: the packs as before).
             if let Some((poly, y)) = &apron {
+                // (`--ground-level`) in smooth cast stone, not the skirt's board-formed concrete
+                let skirt_pal = if crate::ground_level::on() { *set.palette_index.get("cast-stone").unwrap_or(&skirt_pal) } else { skirt_pal };
                 let color = 0xffffff | ((skirt_pal as u32) << 24);
                 let (mut av, mut ai) = (vec![], vec![]);
                 apron_triangles(poly, *y, color, &mut av, &mut ai);
