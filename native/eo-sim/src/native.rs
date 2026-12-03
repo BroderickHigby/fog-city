@@ -2168,13 +2168,41 @@ pub fn stream(world: &mut crate::World, source: &NativeSource, radius: f64) -> (
     }
     let add: Vec<TileKey> = wanted.into_iter().filter(|t| !world.net.tiles.contains_key(t)).collect();
     if !add.is_empty() {
-        world.net.add(source.build(&add));
         if let Some(ref provider) = source.contract_provider {
-            for t in &add {
-                if let Some(contract) = provider((t.x, t.z)) {
-                    world.net.add_contract(&contract, &source.dims);
+            for &t in &add {
+                if let Some(mut contract) = provider((t.x, t.z)) {
+                    // Keep strictly tile-owned contract lanes so 48 m halo corridors never duplicate
+                    // across neighboring tiles, and replace legacy vehicle lanes cleanly instead
+                    // of stacking two overlapping traffic graphs on top of each other!
+                    contract.traffic_graph.lanes.retain(|dl| {
+                        dl.centerline_3d.len() >= 2 && {
+                            let m = dl.centerline_3d[dl.centerline_3d.len() / 2];
+                            TileKey::of(m[0], m[2]) == t
+                        }
+                    });
+                    if !contract.traffic_graph.lanes.is_empty() {
+                        let mut b = source.build(&[t]);
+                        b.lanes.clear();
+                        b.passing.clear();
+                        b.vehicle_envelopes.clear();
+                        b.lane_surfaces.clear();
+                        b.lane_carriageway_spans.clear();
+                        b.lane_junctions.clear();
+                        b.lane_pavement_patches.clear();
+                        b.lane_through_bends.clear();
+                        b.lane_outer_side.clear();
+                        b.split_pockets.clear();
+                        b.zipper_merges.clear();
+                        b.emergency_shoulders.clear();
+                        world.net.add(b);
+                        world.net.add_contract(&contract, &source.dims);
+                        continue;
+                    }
                 }
+                world.net.add(source.build(&[t]));
             }
+        } else {
+            world.net.add(source.build(&add));
         }
         for r in world.regions.iter_mut() {
             r.network_changed(&world.net);
