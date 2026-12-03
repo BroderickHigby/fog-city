@@ -443,6 +443,11 @@ fn garage(kit: &Kit, order: &[usize], lib: &Library, aspect: f64, far: f32) -> R
                 .note("a single garage door is 8 to 9 ft (2.44 to 2.74 m) wide")
                 .ruler(at3(b, g.s0, 0.03, g.y1 + 0.08), at3(b, g.s1, 0.03, g.y1 + 0.08)),
         );
+        items.push(
+            Item::new("front_width", "the front's width", edge.length, None, "eo-kit frame: the front edge's length (the footprint on the ground plan)")
+                .note("a Sunset tract lot is 25 ft (7.62 m) wide; the 1.25 plan drew every front 1.25 times its survey")
+                .ruler(at3(b, 0.0, 0.03, feet.y + 0.06), at3(b, edge.length, 0.03, feet.y + 0.06)),
+        );
         if let Some(leaf) = p.plan.parts.iter().find(|q| q.kind == "roller-door" && q.edge == Some(fe.index) && q.s0 < g.s1 && q.s1 > g.s0) {
             items.push(Item::new("garage_leaf", "roller door leaf (height)", leaf.y1 - leaf.y0, None, "eo-kit plan: the roller-door part, y1 - y0"));
         }
@@ -469,7 +474,7 @@ fn garage(kit: &Kit, order: &[usize], lib: &Library, aspect: f64, far: f32) -> R
             );
             top = top.max(l.y1);
         }
-        let targets = vec![feet, feet + DVec3::Y * 1.9, at3(b, g.s0, 0.0, feet.y - 0.25), at3(b, g.s1, 0.0, g.y1), at3(b, s_st, 0.0, top + 0.3), at3(b, s_p, 0.0, feet.y - 0.25)];
+        let targets = vec![feet, feet + DVec3::Y * 1.9, at3(b, g.s0, 0.0, feet.y - 0.25), at3(b, g.s1, 0.0, g.y1), at3(b, s_st, 0.0, top + 0.3), at3(b, s_p, 0.0, feet.y - 0.25), at3(b, 0.0, 0.0, feet.y), at3(b, edge.length, 0.0, feet.y)];
         let Some((cam, d)) = facade_camera(kit, edge, mid, -right_of_person, feet, &targets, aspect, far) else { continue };
         items.insert(0, person_item(lib, &me, &cam));
         let rec = &kit.kc.records[i];
