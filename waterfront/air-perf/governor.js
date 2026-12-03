@@ -1,7 +1,7 @@
 // The frame-rate watch (air-perf, 2026-12-01). One call in main.js, right after the look is made:
 //   installAirPerf({ renderer, look });
 // airWetPavement() gives the wet road's mirror (waterfront/wet-pavement) its Medium settings; the call also
-// installs the shader gate (air-perf/shader-gate.js) and Medium's every-second-frame sun shadow.
+// installs the shader gate (air-perf/shader-gate.js) and the opt-in every-second-frame sun shadow (?shadowEvery=2).
 //
 // On a page whose quality was chosen by the GPU class (no ?quality= flag and no saved menu choice,
 // load-time/quality.js), the watch measures the frame interval once the city is playable. When the
@@ -39,6 +39,17 @@ export function median(values) {
 }
 
 /**
+ * Frames between two draws of the sun's shadow map (pure, for the spec). 1 at every level: the map follows
+ * every frame. Drawing it on every second frame (Medium's default until 2026-12-03) left a moving car's
+ * shadow, and the shading on its own body, one frame behind on alternate frames: at speed the player's
+ * cab and the traffic flickered 30 times a second. ?shadowEvery=2 still asks for it on Medium, to measure.
+ */
+export function shadowEveryFor({ level, cinema = false, trailer = false, flag = null }) {
+  if (level !== 'medium' || cinema || trailer) return 1;
+  return Math.max(1, Math.floor(Number(flag ?? 1)) || 1);
+}
+
+/**
  * Wet-road mirror options for this page's level (spread into createWetPavement's options). Medium (the
  * MacBook Air level): the mirror starts at the wet pass's smaller steps (0.3 of the screen, objects within
  * 500 m, then 0.25 and 280 m) with 2x MSAA: the stock first step drew some 700 objects again (a second
@@ -62,10 +73,9 @@ export function installAirPerf({ renderer, look }) {
   // What is still arriving for the picture on screen (air-perf/ready.js): a short reason, or null.
   state.busy = () => (textureGate.waiting > 0 ? 'textures' : (shaderGate.busy?.() ?? 0) > 0 ? 'shaders' : (window.__loadGate?.stats?.().inflight ?? 0) > 0 ? 'files' : null);
   window.__airPerf = { info: () => ({ ...state, busy: state.busy(), pixelRatio: renderer.getPixelRatio(), shadowEvery, shaderGate: { ...shaderGate }, textureGate: { ...textureGate }, shadowProxies: { ...shadowProxies }, hiddenSkip: { ...hiddenSkip }, deliveries: { ...deliveryStats } }) };
-  // Medium: the sun's shadow map is drawn on every second frame. The receivers read the shadow matrix of
-  // the frame it was drawn in (three keeps it with the map), so the still city's shadows stay put; a moving
-  // car's shadow is one frame late. The shadow pass was a third of the scene's draws. ?shadowEvery=1 turns it off.
-  const shadowEvery = pageQuality.level === 'medium' && !pageQuality.cinema && !params.has('trailer') ? Math.max(1, Number(params.get('shadowEvery') ?? 2) || 1) : 1;
+  // The sun's shadow map is drawn on every frame. ?shadowEvery=2 on Medium draws it on every second frame
+  // (a measurement flag, shadowEveryFor above): it was Medium's default until 2026-12-03 and made moving cars flicker.
+  const shadowEvery = shadowEveryFor({ level: pageQuality.level, cinema: pageQuality.cinema, trailer: params.has('trailer'), flag: params.get('shadowEvery') });
   if (shadowEvery > 1 && renderer.shadowMap) {
     let n = 0;
     const sm = renderer.shadowMap;

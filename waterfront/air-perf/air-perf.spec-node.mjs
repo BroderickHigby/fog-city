@@ -1,7 +1,7 @@
 // air-perf: the GPU class and the frame-rate watch.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nextStep, median } from './governor.js';
+import { nextStep, median, shadowEveryFor } from './governor.js';
 import { gpuClassLevel, qualityLevel } from '../load-time/quality.js';
 
 test('GPU class: an Air-class Apple chip gets Medium, Pro/Max/Ultra High, integrated and software Low', () => {
@@ -129,4 +129,14 @@ test('light balance (air-perf 4): the furthest spot lights sit out over the budg
   assert.deepEqual(overBudget(lit, 5), []);
   assert.deepEqual(overBudget(lit, 2), ['a', 'c']);
   assert.equal(lit[0].light, 'a', 'the input is not reordered');
+});
+
+test('sun shadow: drawn on every frame at every level; every second frame only when Medium asks with the flag', () => {
+  for (const level of ['low', 'medium', 'high']) assert.equal(shadowEveryFor({ level }), 1, level);
+  assert.equal(shadowEveryFor({ level: 'medium', flag: '2' }), 2);
+  assert.equal(shadowEveryFor({ level: 'medium', flag: '1' }), 1);
+  assert.equal(shadowEveryFor({ level: 'medium', flag: 'x' }), 1);
+  assert.equal(shadowEveryFor({ level: 'high', flag: '2' }), 1, 'High never skips');
+  assert.equal(shadowEveryFor({ level: 'medium', flag: '2', cinema: true }), 1);
+  assert.equal(shadowEveryFor({ level: 'medium', flag: '2', trailer: true }), 1);
 });
