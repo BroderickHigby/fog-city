@@ -554,6 +554,7 @@ Every major visual and world feature is organized into **26 canonical feature gr
 | `--card8-seconds S`, `--card8-fps N`, `--card8-speed M` | Card 8's length (30 s), frames written per second (10) and speed (the player's run, 5.6 m/s) |
 | `--scale-card --out DIR` | The scale check card: five stills with the player at a garage door, a front door, on a stoop, beside a parked car and in the 21 Beaver Street bedroom, each size measured from the geometry and drawn as a ruler against its real target (below); it wins over `--scene-cards` |
 | `--scale-card-at LAT,LON`, `--scale-card-tolerance F` | Where the scale card looks for its buildings and cars, nearest first (37.75245, -122.4959, the Sunset's 37th Avenue), and the pass band (0.03, 3 %) |
+| `--scale-card-pin a=ID,b=ID,c=ID` | The building the scale card's garage, front-door and stoop poses try first (a record id from a card's manifest), so a run on another plan stands at the same doors |
 
 Neither needs `--bench`. Every world switch and kill switch applies, and
 `--time-of-day` and `--weather` set the hour and weather of a shot that
@@ -692,7 +693,8 @@ through the shot's camera with the real size ticked in yellow;
 ruler frames side by side. The traffic, the people and the parked cars (but
 the one measured) between the camera and what it measures are left out of
 the frame. `--ground-scale 1.25` runs the same card on the withdrawn wider
-plan for comparison.
+plan for comparison (`--scale-card-pin` with the first run's buildings keeps
+it at the same doors).
 
 ```sh
 ./target/release/eo-app --scale-card --play-look --out scale-card

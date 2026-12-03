@@ -99,6 +99,14 @@ fn anchor() -> Result<[f64; 2]> {
     }
 }
 
+/// `--scale-card-pin a=ID,b=ID,c=ID`: the building a pose tries first (its record id,
+/// `sf-building-...`, or its key), so a run on another plan can stand at the same doors.
+fn pins() -> Vec<(char, String)> {
+    arg("--scale-card-pin")
+        .map(|v| v.split(',').filter_map(|p| p.split_once('=')).filter_map(|(k, id)| Some((k.trim().chars().next()?, id.trim().to_string()))).collect())
+        .unwrap_or_default()
+}
+
 fn tolerance() -> Result<f64> {
     let t = shots::arg_f64("--scale-card-tolerance")?.unwrap_or(TOLERANCE);
     anyhow::ensure!(t > 0.0 && t < 1.0, "--scale-card-tolerance {t} is not a fraction (0.03 is 3 %)");
@@ -262,6 +270,19 @@ impl Kit {
         v.into_iter().map(|(_, i)| i).collect()
     }
 
+    /// `order` with the pose's pinned building (`--scale-card-pin`) first.
+    fn pinned(&self, order: &[usize], pose: char) -> Vec<usize> {
+        let mut v = order.to_vec();
+        for (_, id) in pins().into_iter().filter(|(k, _)| *k == pose) {
+            let key = id.trim_start_matches("sf-building-");
+            if let Some(at) = v.iter().position(|&i| self.kc.records[i].key == key || self.kc.records[i].id == id) {
+                let i = v.remove(at);
+                v.insert(0, i);
+            }
+        }
+        v
+    }
+
     /// The building planned exactly as its kit tile cooks it: on the street-front floor (eo-render `kit_floor`).
     fn plan(&self, i: usize) -> Option<(Planned, f64)> {
         let (floor, _, _) = eo_render::kit::kit_floor(&self.kc, &self.sw, i as u32);
@@ -381,7 +402,7 @@ fn front_of(p: &Planned) -> Option<(&eo_kit::elevation::EdgeRecord, &Edge)> {
 /// a) Beside the roller garage door of the nearest stucco row whose street front stands on flat ground.
 fn garage(kit: &Kit, order: &[usize], lib: &Library, aspect: f64, far: f32) -> Result<Pose, String> {
     let mut tried = 0;
-    for &i in order.iter().take(CANDIDATES) {
+    for &i in kit.pinned(order, 'a').iter().take(CANDIDATES) {
         if !kit.drawn(i) || eo_kit::pipeline::classify_loaded(&kit.kc.records[i]).is_none_or(|c| c.archetype != eo_kit::classify::STUCCO_ROW) {
             continue;
         }
@@ -466,10 +487,11 @@ fn garage(kit: &Kit, order: &[usize], lib: &Library, aspect: f64, far: f32) -> R
     Err(format!("no stucco row with a street-front roller garage on flat ground among the {tried} nearest the anchor"))
 }
 
-/// b) Beside the front door of the nearest home whose door is at grade (its leaf's sill on the floor, the floor on the ground before it).
+/// b) Beside the front door of the nearest home whose door is at grade (its leaf's sill on the
+/// floor, the floor on the ground before it; no shopfront on its ground storey).
 fn front_door(kit: &Kit, order: &[usize], lib: &Library, aspect: f64, far: f32) -> Result<Pose, String> {
     let mut tried = 0;
-    for &i in order.iter().take(CANDIDATES) {
+    for &i in kit.pinned(order, 'b').iter().take(CANDIDATES) {
         let rec = &kit.kc.records[i];
         if !kit.drawn(i) || rec.usage != "residential" {
             continue;
@@ -483,7 +505,12 @@ fn front_door(kit: &Kit, order: &[usize], lib: &Library, aspect: f64, far: f32) 
             continue;
         }
         let Some((fe, edge)) = front_of(&p) else { continue };
-        let leaves: Vec<_> = p.plan.parts.iter().filter(|q| q.kind == "door-leaf" && q.edge == Some(fe.index) && q.y0 - floor < 0.25 && (1.6..2.8).contains(&(q.y1 - q.y0)) && (0.6..1.3).contains(&(q.s1 - q.s0))).collect();
+        // a home's door: no shopfront on the ground storey, the leaf in an entrance
+        if fe.openings.iter().any(|o| o.storey == 0 && o.type_ == "storefront") {
+            continue;
+        }
+        let entrance = |q: &&eo_kit::elevation::Part| eo_kit::js::JExt::s(&q.meta, "aperture").is_none_or(|a| fe.openings.iter().any(|o| o.id == a && o.type_ == "entrance"));
+        let leaves: Vec<_> = p.plan.parts.iter().filter(|q| q.kind == "door-leaf" && q.edge == Some(fe.index) && q.y0 - floor < 0.25 && (1.6..2.8).contains(&(q.y1 - q.y0)) && (0.6..1.3).contains(&(q.s1 - q.s0))).filter(entrance).collect();
         let Some(l) = leaves.first().copied() else { continue };
         let mid = (l.s0 + l.s1) * 0.5;
         let out = at(edge, mid, 1.2);
@@ -532,7 +559,7 @@ fn front_door(kit: &Kit, order: &[usize], lib: &Library, aspect: f64, far: f32) 
 /// c) On the top step of the nearest stoop, at its door.
 fn stoop(kit: &Kit, order: &[usize], lib: &Library, aspect: f64, far: f32) -> Result<Pose, String> {
     let mut tried = 0;
-    for &i in order.iter().take(CANDIDATES) {
+    for &i in kit.pinned(order, 'c').iter().take(CANDIDATES) {
         if !kit.drawn(i) || eo_kit::pipeline::classify_loaded(&kit.kc.records[i]).is_none_or(|c| c.archetype != eo_kit::classify::VICTORIAN_ROW) {
             continue;
         }
