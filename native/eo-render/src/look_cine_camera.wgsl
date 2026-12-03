@@ -255,8 +255,15 @@ fn cam_sharpen(p: vec2<i32>, c: vec3<f32>, e: f32, strength: f32) -> vec3<f32> {
             dsum = dsum + l;
         }
         let blur = (4.0 * ec + 2.0 * sum + dsum) / 16.0;
-        let ov = CAM_SHARPEN_OVERSHOOT * (mx9 - mn9);
-        ls = clamp(ls + cine.cam5.y * nz * gate * (ec - blur), max(mn9 - ov, 0.0), min(mx9 + ov, 0.999));
+        var ov = CAM_SHARPEN_OVERSHOOT * (mx9 - mn9);
+        var amt = cine.cam5.y * nz * gate;
+        if (SF_AIR_LENS) {
+            // (`--air-lens`) no band and no overshoot across a silhouette (`CAM_AIR_SHARPEN_EDGE`):
+            // texture keeps the band's gain, a dark shape on the sky takes no ring.
+            amt = amt * (1.0 - smoothstep(CAM_AIR_SHARPEN_EDGE.x, CAM_AIR_SHARPEN_EDGE.y, (mx9 - mn9) / max(mx9, 1e-5)));
+            ov = 0.0;
+        }
+        ls = clamp(ls + amt * (ec - blur), max(mn9 - ov, 0.0), min(mx9 + ov, 0.999));
     }
     let ratio = (ls / (1.0 - ls)) / max(lc0, 1e-9);
     return c * select(1.0, clamp(ratio, 0.5, 2.0), lc0 > 1e-9);
