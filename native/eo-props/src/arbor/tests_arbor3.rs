@@ -2,6 +2,7 @@
 //! construction, the same tree every time, and a pollard's head in plausible numbers.
 
 use super::grow3::{Hero, Season, grow_pollard, knuckle_depth, off_tube};
+use super::weld3::{CELL_M, Field, WoodMesh, simplify, weld};
 
 /// Pool variants across the size classes (small, medium, large).
 const VS: [usize; 5] = [1, 3, 6, 9, 13];
@@ -122,4 +123,103 @@ fn dump_hero3() {
     });
     std::fs::write(&path, serde_json::to_string(&out).unwrap()).unwrap();
     eprintln!("wrote {path}: v{v}, {} limbs, {} knuckles, {} shoots, {} leaves", h.wood.len(), h.knuckles.len(), h.shoots.len(), h.leaves.len());
+}
+
+fn welded(v: usize) -> (Hero, Field, WoodMesh) {
+    let h = grow_pollard(v, Season::May);
+    let f = Field::new(&h);
+    let m = weld(&f, CELL_M);
+    (h, f, m)
+}
+
+/// The welded wood is closed: every edge of its triangles shared by two (its open edges none),
+/// before and after it is simplified to the near and mid levels' targets.
+#[test]
+fn the_welded_wood_is_closed() {
+    for v in [1, 13] {
+        let (_, _, m) = welded(v);
+        for (name, mesh) in [("hero", m.clone()), ("near", simplify(&m, 6000, 0.02)), ("mid", simplify(&m, 1000, 0.1))] {
+            let mut edges: std::collections::HashMap<(u32, u32), i32> = std::collections::HashMap::new();
+            for t in mesh.indices.chunks_exact(3) {
+                for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                    *edges.entry((a.min(b), a.max(b))).or_default() += 1;
+                }
+            }
+            let open = edges.values().filter(|n| **n == 1).count();
+            assert_eq!(open, 0, "v{v} {name}: {open} open edges of {}", edges.len());
+        }
+    }
+}
+
+/// The weld covers the wood and holds its shape: every limb's axis inside the surface, and the
+/// surface on the field's zero (within a cell); the shoots' feet inside it (they leave through
+/// its surface), and its normals out of it.
+#[test]
+fn the_welded_wood_covers_every_limb_and_holds_the_shoots() {
+    for v in [1, 6, 13] {
+        let (h, f, m) = welded(v);
+        for (i, limb) in h.wood.iter().enumerate() {
+            for (k, p) in limb.pts.iter().enumerate() {
+                if p[1] < 0.0 {
+                    continue;
+                }
+                assert!(f.sdf(*p) < -0.3 * limb.radii[k], "v{v} limb {i}: its axis outside the weld at {p:?}");
+            }
+        }
+        // (above the flat cut under the ground, whose crease no cell's vertex sits on)
+        let off: Vec<f64> = m.positions.iter().filter(|p| p[1] as f64 > super::weld3::FOOT_M + 2.0 * CELL_M).map(|p| f.sdf([p[0] as f64, p[1] as f64, p[2] as f64]).abs()).collect();
+        let worst = off.iter().copied().fold(0.0, f64::max);
+        let far = off.iter().filter(|d| **d > 0.002).count();
+        assert!(worst < 0.5 * CELL_M && far * 1000 < off.len(), "v{v}: the surface up to {:.1} mm off the field, {far} of {} vertices past 2 mm", worst * 1000.0, off.len());
+        for (i, s) in h.shoots.iter().enumerate().filter(|(_, s)| s.parent.is_none()) {
+            assert!(f.sdf(s.pts[0]) < 0.0, "v{v} shoot {i}: its foot outside the welded wood");
+        }
+        // the normals point out: a step along one leaves the solid
+        let out = m.positions.iter().zip(&m.normals).filter(|(p, n)| f.sdf([(p[0] + 0.005 * n[0]) as f64, (p[1] + 0.005 * n[1]) as f64, (p[2] + 0.005 * n[2]) as f64]) > 0.0).count();
+        assert!(out as f64 > 0.99 * m.positions.len() as f64, "v{v}: {out} of {} normals out", m.positions.len());
+    }
+}
+
+/// `cargo test --release -p eo-props --lib arbor::tests_arbor3::weld_probe -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn weld_probe() {
+    for v in [1, 6, 13] {
+        let t = std::time::Instant::now();
+        let (h, _, m) = welded(v);
+        let dt = t.elapsed();
+        let t2 = std::time::Instant::now();
+        let near = simplify(&m, 6000, 0.02);
+        let mid = simplify(&m, 1000, 0.1);
+        eprintln!("v{v}: {} limbs, {} knuckles -> weld {} tris in {:.0} ms; near {} tris, mid {} tris in {:.0} ms", h.wood.len(), h.knuckles.len(), m.triangles(), dt.as_secs_f64() * 1e3, near.triangles(), mid.triangles(), t2.elapsed().as_secs_f64() * 1e3);
+        let f = Field::new(&h);
+        let mut bad: Vec<(f64, [f32; 3])> = m.positions.iter().map(|p| (f.sdf([p[0] as f64, p[1] as f64, p[2] as f64]), *p)).filter(|x| x.0.abs() > 0.002).collect();
+        bad.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
+        for (d, p) in bad.iter().take(6) {
+            let kn = h.knuckles.iter().map(|k| super::grow3::knuckle_depth(k, [p[0] as f64, p[1] as f64, p[2] as f64])).fold(f64::INFINITY, f64::min);
+            eprintln!("   off {:.1} mm at {:?} (nearest knuckle depth {kn:.2}; fork y {:.2})", d * 1000.0, p, h.fork[1]);
+        }
+    }
+}
+
+/// `EO_HERO3_OBJ=/dir cargo test --release -p eo-props --lib arbor::tests_arbor3::dump_weld3 -- --ignored`
+/// The welded wood at its levels as OBJ (y up) for the hero scene.
+#[test]
+#[ignore]
+fn dump_weld3() {
+    let dir = std::path::PathBuf::from(std::env::var("EO_HERO3_OBJ").expect("EO_HERO3_OBJ"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let v: usize = std::env::var("EO_HERO3_VARIANT").ok().and_then(|s| s.parse().ok()).unwrap_or(13);
+    let (_, _, m) = welded(v);
+    for (name, mesh) in [("hero", simplify(&m, 30000, 0.004)), ("near", simplify(&m, 6000, 0.02)), ("mid", simplify(&m, 1000, 0.1))] {
+        let mut s = String::new();
+        for (p, n) in mesh.positions.iter().zip(&mesh.normals) {
+            s += &format!("v {} {} {}\nvn {} {} {}\n", p[0], p[1], p[2], n[0], n[1], n[2]);
+        }
+        for t in mesh.indices.chunks_exact(3) {
+            s += &format!("f {0}//{0} {1}//{1} {2}//{2}\n", t[0] + 1, t[1] + 1, t[2] + 1);
+        }
+        std::fs::write(dir.join(format!("wood-v{v}-{name}.obj")), s).unwrap();
+        eprintln!("wood-v{v}-{name}.obj: {} tris", mesh.triangles());
+    }
 }

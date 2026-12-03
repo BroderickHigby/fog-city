@@ -813,6 +813,7 @@ dependencies = [
  "eo-streetscape",
  "eo-structures",
  "flate2",
+ "meshopt",
  "png",
  "serde",
  "serde_json",

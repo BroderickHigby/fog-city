@@ -66,6 +66,7 @@ mod foliage;
 mod form;
 pub mod grow2;
 pub mod grow3;
+pub mod weld3;
 mod hero;
 mod mesh;
 mod routing;
