@@ -553,6 +553,29 @@ impl SurfaceTile {
     }
 }
 
+/// How far under and over the ground a street-surface opening clips, m
+/// (the sidewalk stands a kerb's height or so over the bare ground; a
+/// junction's paving within a few tenths of it).
+pub const GROUND_OPENING_DEPTH_M: f64 = 2.0;
+
+static GROUND_OPENINGS: std::sync::RwLock<Vec<Vec<[f64; 2]>>> = std::sync::RwLock::new(Vec::new());
+
+/// Open the street surface over underground decks: a subway station's
+/// stairwells down from the sidewalk (eo-landmarks `subway_deck::opening_rings`,
+/// `--subway`): plan rings of cross-sections, game metres: one side from the
+/// entrance end to the far end, then the other side back, so corner k and
+/// corner n-1-k are one cross-section's two ends (four corners: a straight
+/// well; more: a well with a rounded far end). Process-wide, set once at
+/// start-up before any street world draws a tile; none: the street as before.
+pub fn set_ground_openings(rings: Vec<Vec<[f64; 2]>>) {
+    *GROUND_OPENINGS.write().unwrap_or_else(|e| e.into_inner()) = rings;
+}
+
+/// The street-surface openings `set_ground_openings` set.
+pub fn ground_openings() -> Vec<Vec<[f64; 2]>> {
+    GROUND_OPENINGS.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 pub struct StreetWorld {
     pub o: StreetOptions,
     pub city: StreetCity,
@@ -574,6 +597,8 @@ pub struct StreetWorld {
     surface_cache: tile_cache::TileCache<Arc<SurfaceTile>>,
     mesh_cache: tile_cache::TileCache<Arc<TileMesh>>,
     road_openings: Arc<road_openings::RoadOpenings>,
+    /// The street surface's openings over underground decks (`set_ground_openings`), on this world's ground.
+    ground_openings: std::sync::OnceLock<road_openings::RoadOpenings>,
     driveway_openings: HashMap<usize, road_openings::RoadOpenings>,
     divided_carriageways: HashMap<String, road_openings::RoadOpenings>,
     pavement_overlap: pavement_overlap::PavementOverlap,
@@ -837,6 +862,7 @@ impl StreetWorld {
             surface_cache: tile_cache::TileCache::new(SURFACE_CACHE_BYTES),
             mesh_cache: tile_cache::TileCache::new(MESH_CACHE_BYTES),
             road_openings: Arc::default(),
+            ground_openings: std::sync::OnceLock::new(),
             driveway_openings: HashMap::new(),
             divided_carriageways: HashMap::new(),
             pavement_overlap: Default::default(),
@@ -970,6 +996,29 @@ impl StreetWorld {
 
     pub fn ground(&self, x: f64, z: f64) -> f64 {
         self.terrain.ground(x, z)
+    }
+
+    /// The street surface's openings (`ground_openings()`), as clip volumes
+    /// round this world's ground: each ring's cross-sections (corners k and
+    /// n-1-k, `set_ground_openings`), a volume between each two in turn, from
+    /// `GROUND_OPENING_DEPTH_M` under the ground to as far over it, so the
+    /// sidewalk, kerb and verge faces inside are left out
+    /// (`TileMesh::open_roadways`: every layer but the carriageway's and the
+    /// markings'), and the street ground's (`ground_overlay`).
+    fn build_ground_openings(&self) -> road_openings::RoadOpenings {
+        let mut out = road_openings::RoadOpenings::default();
+        for (k, ring) in ground_openings().iter().enumerate() {
+            let n = ring.len();
+            if n < 4 || n % 2 != 0 {
+                continue;
+            }
+            let p = |q: [f64; 2]| [q[0], self.ground(q[0], q[1]), q[1]];
+            for i in 0..n / 2 - 1 {
+                let (a, b) = ([p(ring[i]), p(ring[n - 1 - i])], [p(ring[i + 1]), p(ring[n - 2 - i])]);
+                out.add(u32::MAX - k as u32, a, b, GROUND_OPENING_DEPTH_M, GROUND_OPENING_DEPTH_M);
+            }
+        }
+        out
     }
 
     /// (`--street-tapers`) The half-width run `ei` is drawn at, at arc length
@@ -1814,6 +1863,7 @@ impl StreetWorld {
             surface.draw(key, mesh, self.o.junction_paint_lift);
         }
         mesh.open_roadways(&self.road_openings);
+        mesh.open_roadways(self.ground_openings.get_or_init(|| self.build_ground_openings()));
     }
 
     fn street_tile(&self, key: (i32, i32), with_edges: bool) -> TileMesh {

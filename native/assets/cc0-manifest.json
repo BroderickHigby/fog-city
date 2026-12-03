@@ -4,7 +4,7 @@
  "licence": "CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
  "rootEnv": "EO_CC0_ROOT",
  "note": "Downloads stay outside the repository; paths are relative to the root. The renderer verifies every file it reads against sha256 here.",
- "downloadedBytes": 2114241908,
+ "downloadedBytes": 2129033981,
  "assets": [
   {
    "source": "polyhaven",
@@ -3479,6 +3479,60 @@
      "sha256": "a2c01eebcfe0bf702cd1cb8e44dfadd0c46b24120f27ac8f55a876d50969d2e3",
      "archive": "ambientcg/RoadLines001/RoadLines001_1K-JPG.zip",
      "resolution": "1K-JPG"
+    }
+   ]
+  },
+  {
+   "source": "ambientcg",
+   "id": "Marble012",
+   "page": "https://ambientcg.com/a/Marble012",
+   "name": "Marble 012",
+   "authors": [
+    "ambientCG (ambientcg.com)"
+   ],
+   "licence": "CC0-1.0",
+   "size_m": [],
+   "use": "the stations' marble floors and wall cladding (--subway-art)",
+   "files": [
+    {
+     "role": "archive",
+     "path": "ambientcg/Marble012/Marble012_2K-JPG.zip",
+     "bytes": 14792073,
+     "sha256": "585c73d1e2dc8747074ef4fa4027795e3556fbe0fa43362c90c90b633f6956db",
+     "url": "https://ambientcg.com/get?file=Marble012_2K-JPG.zip",
+     "resolution": "2K-JPG"
+    },
+    {
+     "role": "albedo",
+     "path": "ambientcg/Marble012/x/Marble012_2K-JPG_Color.jpg",
+     "bytes": 5139092,
+     "sha256": "1e1ef2d556dcda237181590b4a7543a66ea49223ccf2d455000e05f37e8a8ec5",
+     "archive": "ambientcg/Marble012/Marble012_2K-JPG.zip",
+     "resolution": "2K-JPG"
+    },
+    {
+     "role": "height",
+     "path": "ambientcg/Marble012/x/Marble012_2K-JPG_Displacement.jpg",
+     "bytes": 3211210,
+     "sha256": "677a47612b1d6f61fbff7951a966150b1787c963b6a7d8d6450b6e471937fad7",
+     "archive": "ambientcg/Marble012/Marble012_2K-JPG.zip",
+     "resolution": "2K-JPG"
+    },
+    {
+     "role": "normal",
+     "path": "ambientcg/Marble012/x/Marble012_2K-JPG_NormalGL.jpg",
+     "bytes": 1418258,
+     "sha256": "0e295859c9e55ba2dd147aed37a674aba90decaf91d3622d5aa8386441020649",
+     "archive": "ambientcg/Marble012/Marble012_2K-JPG.zip",
+     "resolution": "2K-JPG"
+    },
+    {
+     "role": "roughness",
+     "path": "ambientcg/Marble012/x/Marble012_2K-JPG_Roughness.jpg",
+     "bytes": 2166701,
+     "sha256": "d4a906a9739f30f386914a8b8393e64100f340851dc50328e5b91e24fa95ce7a",
+     "archive": "ambientcg/Marble012/Marble012_2K-JPG.zip",
+     "resolution": "2K-JPG"
     }
    ]
   }

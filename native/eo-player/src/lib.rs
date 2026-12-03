@@ -27,4 +27,4 @@ pub mod world;
 
 pub use player::{CameraView, Mode, Player, PlayerState, StepInput}; // + PlayerState
 pub use weather::WeatherPhysics;
-pub use world::{BuildingSet, CollisionWorld, DeckPart, Decks, ElevationGround, GroundProvider, LiftDef, PrismCut, SurfaceMesh, TileFeed, TileKey}; // + TileFeed, decks
+pub use world::{BuildingSet, CollisionWorld, DeckOpening, DeckPart, Decks, ElevationGround, GroundProvider, LiftDef, PrismCut, SurfaceMesh, TileFeed, TileKey, UndergroundRegion}; // + TileFeed, decks, deck openings

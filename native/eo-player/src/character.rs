@@ -506,6 +506,25 @@ impl Character {
         (moved, limited)
     }
 
+    /// Carry the body by `delta` (a running escalator's belt, eo-landmarks `Conveyor`), swept against the
+    /// world as a moving floor carries it (no snap, no step-up); returns the motion made.
+    pub fn ride(&mut self, world: &CollisionWorld, delta: DVec3) -> DVec3 {
+        if delta == DVec3::ZERO {
+            return DVec3::ZERO;
+        }
+        let (x, z, _) = self.limit_building_sweep(world, delta);
+        let filter = QueryFilter::default().groups(InteractionGroups::new(layer::CHARACTER, Self::filter(), InteractionTestMode::And));
+        let queries = world.physics.query_pipeline_with_filter(filter);
+        let mut ctl = self.controller;
+        ctl.snap_to_ground = None;
+        ctl.autostep = None;
+        let pose = Pose::from_translation(Vector::from_array(self.position.as_vec3().to_array()));
+        let carried = ctl.move_shape(0.0, &queries, &self.shape(), &pose, Vector::new(x as f32, delta.y as f32, z as f32), |_| {});
+        let moved = DVec3::from_array(carried.translation.to_array().map(f64::from));
+        self.position += moved;
+        moved
+    }
+
     /// Advance a standalone controller using the current floor motion.
     pub fn step(
         &mut self,

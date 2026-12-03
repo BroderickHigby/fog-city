@@ -141,6 +141,10 @@ struct LookUniform {
     deck_room_min: [f32; 4],
     deck_room_max: [f32; 4],
     deck_player: [f32; 4],
+    // the lift cars this frame (lift_car.rs `uniform`; lift_car.wgsl): each shown car's floor middle and heading.
+    lift_cars: [[f32; 4]; crate::lift_car::SLOTS],
+    // each car's light scale (lift_car.rs `light_scales`: 1, or in a station's zone the station's)
+    lift_light: [[f32; 4]; crate::lift_car::SLOTS / 4],
     // the lighting additions (`LightingOptions`), all zero while every one is off.
     // Rows (`LX_*`; mirrored in look_common.wgsl):
     //   0      flags: x the feature bits (`LightingOptions::flags_word`, read with
@@ -1850,6 +1854,19 @@ pub struct ShaderFeatures {
     /// Pillar 5 Karis-averaged firefly-free bloom prefilter (`--bloom-karis`; `SF_BLOOM_KARIS`,
     /// `// sf:BLOOM_KARIS+`). Opt-in (`ALL` and `NONE` leave it false).
     pub bloom_karis: bool,
+    /// The subway station's baked light (eo-app `--subway-art`; `// sf:STATION`, draw.wgsl
+    /// `st_baked_light`): a model vertex with normal w byte 24 carries its Cycles light pass
+    /// in its colour and is lit by it alone. The world's, as `supermarket` (`of`, `ALL` and
+    /// `NONE` leave it off: the shaders as before).
+    pub station: bool,
+    /// (`--subway`) The running escalators' steps along their belts (escalators.rs; `// sf:ESCALATORS`,
+    /// draw.wgsl `esc_move`): on with a belt in the world (`--no-running-escalators`: none). The world's, as
+    /// `station` (`of`, `ALL` and `NONE` leave it off: the shaders as before).
+    pub escalators: bool,
+    /// A lift car's finishes (lift_car.rs; `// sf:LIFT_CAR`, lift_car.wgsl `lift_surface`): on with a finished car
+    /// in the world (`--no-lift-interior`: the plain car, none). The world's, as `escalators` (`of`, `ALL` and
+    /// `NONE` leave it off: the shaders as before).
+    pub lift_car: bool,
 }
 
 impl ShaderFeatures {
@@ -1889,6 +1906,9 @@ impl ShaderFeatures {
         dof: false,
         motion_blur: false,
         bloom_karis: false,
+        station: false,
+        escalators: false,
+        lift_car: false,
     };
     /// No opt-in feature compiled in (the default frame's pipelines: the
     /// features on by default, `phys_sky`, `ap_lut`, `far_facade`, `volumetric_clouds` and `weather_fx`, stay in).
@@ -1924,6 +1944,9 @@ impl ShaderFeatures {
         dof: false,
         motion_blur: false,
         bloom_karis: false,
+        station: false,
+        escalators: false,
+        lift_car: false,
     };
 
     /// The features the look's options ask for, with the world's (`structures`,
@@ -2014,6 +2037,9 @@ impl ShaderFeatures {
             dof: o.sky.dof,
             motion_blur: o.sky.motion_blur,
             bloom_karis: o.sky.bloom_karis,
+            station: false,
+            escalators: false,
+            lift_car: false,
         }
     }
 
@@ -2403,6 +2429,13 @@ fn sf_select_with(src: &str, weather_fx_floor: bool, aaa_buildings: bool) -> Str
         "DOF" => f.dof,
         "MOTION_BLUR" => f.motion_blur,
         "BLOOM_KARIS" => f.bloom_karis,
+        // (`--subway-art`) the station's baked light: the city's near pipelines only (the far
+        // layer, props and agents never draw the station: their shaders as before)
+        "STATION" => f.station && weather_fx_floor,
+        // (`--subway`) the running escalators' steps: the city's near pipelines only, as the station's
+        "ESCALATORS" => f.escalators && weather_fx_floor,
+        // a lift car's finishes: the city's near pipelines only, as the escalators'
+        "LIFT_CAR" => f.lift_car && weather_fx_floor,
         _ => false,
     };
     // `A|B`: either bit in (code two features share); `A&B`: both (code that joins them);
@@ -3519,6 +3552,9 @@ fn city_shader_parts_ex(ambient: crate::ambient::ShaderLevels, shadow: ShadowLev
         + "\n" + &crate::light_shadow::use_wgsl(shadow != ShadowLevels::Far && shader_features().light_shadows()) // lamp and headlight shadows; the far layer lies past the lights' clusters, and without the option the test is compiled out (lighting, stage P1)
         + &crate::landmarks::city_wgsl() // landmarks
         + "\n" + include_str!("cc0.wgsl") + &crate::cc0::wgsl_constants(crate::cc0::scoring_pitch_m()) // cc0
+        + &crate::station::wgsl() // (`--subway-art`) the station's textured materials (`// sf:STATION`: out without it)
+        + &crate::escalators::wgsl() // (`--subway`) the running escalators' belts (`// sf:ESCALATORS`: out without one)
+        + &crate::lift_car::wgsl() // a lift car's finishes (`// sf:LIFT_CAR`: out without a finished car)
         + &crate::aerial_ground::wgsl() // the open ground's colour from the aerial survey (`--no-aerial-ground`)
         + "\n" + include_str!("far_box.wgsl") // the far box's facade
         + if shader_features().park_margins { include_str!("park_margins.wgsl") } else { "\nfn park_margin_sample(p:vec2<f32>) -> vec4<f32> {return vec4<f32>(3.0,9.0,-128.0,0.0); }\n" }
@@ -5523,6 +5559,8 @@ impl LookGpu {
             deck_room_min: deck.0,
             deck_room_max: deck.1,
             deck_player: deck.2,
+            lift_cars: crate::lift_car::uniform(),
+            lift_light: crate::lift_car::light_scales(),
             lx: self.lighting_params(), // zeros while every lighting addition is off
         };
         let mut u = u;
@@ -5544,6 +5582,7 @@ impl LookGpu {
             static CLI_NO_DOF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
             let cli_no_dof = *CLI_NO_DOF.get_or_init(|| std::env::args().any(|a| a == "--no-dof"));
             let allow_legacy_dof = !cli_no_dof && !sky_o.dof && !self.compiled.dof;
+            let lift_car_w = crate::lift_car::eye_weight(cam.eye).0;
             c.write_with_options(
                 queue,
                 photo.as_ref(),
@@ -5554,6 +5593,7 @@ impl LookGpu {
                 bore_depth_m,
                 sky_o.auto_exposure_v2,
                 allow_legacy_dof,
+                lift_car_w,
             );
         }
         let mut planes = [[0f32; 4]; 18];
@@ -6179,6 +6219,174 @@ mod rt_refine_tests {
         let rt = LookOptions { rt_refine: true, lighting: LightingOptions { rt_gi: true, ..LightingOptions::OFF }, ..o };
         assert!(ShaderFeatures::of(&rt, false, false, false).rt_refine);
         assert!(!ShaderFeatures::NONE.limit(&rt).rt_refine && !ShaderFeatures::ALL.rt_refine);
+    }
+}
+
+#[cfg(test)]
+mod station_shader_tests {
+    //! (`--subway-art`) The station's baked light: out of every source without the station,
+    //! and in the city's near pipelines only (validating there) with it.
+    use super::*;
+    use wgpu::naga;
+
+    fn validate(label: &str, src: &str) {
+        let m = naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+            .validate(&m)
+            .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+    }
+
+    fn sources() -> Vec<(&'static str, String)> {
+        vec![
+            ("city", city_shader_source()),
+            ("city general", city_shader_source_class(CITY_GENERAL)),
+            ("city street", city_shader_source_class(CITY_STREET)),
+            ("city landmark", city_shader_source_class(CITY_LANDMARK)),
+            ("city blend", city_shader_source_blend()),
+            ("far", city_shader_source_far()),
+            ("props", props_city_source(city_shader_source_variant_probes(crate::ambient::ShaderLevels::Plane, ShadowLevels::Near, false))),
+        ]
+    }
+
+    #[test]
+    fn off_the_sources_hold_none_of_it() {
+        for aaa in [0, AAA_ALL] {
+            with_shader_features(ShaderFeatures { aaa_buildings: aaa, ..ShaderFeatures::ALL }, || {
+                for (label, src) in sources() {
+                    assert!(!src.contains("st_baked") && !src.contains("ST_BAKED_W") && !src.contains("fn st_tex"), "{label} holds the station without it (aaa {aaa})");
+                    assert!(!src.contains("// sf:STATION"), "{label}: a marker left");
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn on_the_city_validates_and_the_far_layer_and_props_stay_without_it() {
+        // a textured material in the table (station.rs), as eo-app sets it with the art loaded
+        let marble = crate::station::StationTexture {
+            material: 3,
+            layer: 0,
+            repeat_m: 0.8,
+            albedo: [0.42, 0.42, 0.46],
+            flatten: 0.35,
+            saturation: 1.0,
+            tile_tone: [0.6, 0.6, 0.95],
+            tile_shift: [0.6, 0.6],
+            joints: [0.6, 0.6, 0.0096],
+            joint_colour: [0.32, 0.32, 0.31],
+            rough_base: 0.12,
+            rough_gain: 1.6,
+            normal: 1.0,
+        };
+        crate::station::set_textures([0.7071, -0.7071], vec![marble]);
+        for aaa in [0, AAA_ALL] {
+            for tunnels in [false, true] {
+                let f = ShaderFeatures { station: true, aaa_buildings: aaa, tunnels, structures: tunnels, ..ShaderFeatures::ALL };
+                with_shader_features(f, || {
+                    for (label, src) in sources() {
+                        let what = format!("{label} (aaa {aaa}, tunnels {tunnels})");
+                        validate(&what, &src);
+                        let here = label.starts_with("city");
+                        assert_eq!(src.contains("fn st_baked_light"), here, "{what}: the station's light");
+                        assert_eq!(src.contains("fn st_textured") && src.contains("case 3u:"), here, "{what}: the station's textures");
+                    }
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn the_station_is_the_worlds() {
+        let o = LookOptions::default();
+        assert!(!ShaderFeatures::of(&o, true, true, true).station, "`of` leaves it off: eo-app sets it with the station loaded");
+        assert!(!ShaderFeatures::ALL.station && !ShaderFeatures::NONE.station);
+    }
+}
+
+#[cfg(test)]
+mod escalator_shader_tests {
+    //! (`--subway`) The running escalators' steps: out of every source without a belt, and in the city's
+    //! near pipelines only (validating there) with one.
+    use super::*;
+    use wgpu::naga;
+
+    fn validate(label: &str, src: &str) {
+        let m = naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+            .validate(&m)
+            .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+    }
+
+    fn sources() -> Vec<(&'static str, String)> {
+        vec![
+            ("city", city_shader_source()),
+            ("city general", city_shader_source_class(CITY_GENERAL)),
+            ("city landmark", city_shader_source_class(CITY_LANDMARK)),
+            ("city blend", city_shader_source_blend()),
+            ("far", city_shader_source_far()),
+            ("props", props_city_source(city_shader_source_variant_probes(crate::ambient::ShaderLevels::Plane, ShadowLevels::Near, false))),
+        ]
+    }
+
+    #[test]
+    fn off_the_sources_hold_none_of_it_and_on_the_city_validates() {
+        let _held = crate::escalators::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        with_shader_features(ShaderFeatures::ALL, || {
+            for (label, src) in sources() {
+                assert!(!src.contains("esc_move") && !src.contains("// sf:ESCALATORS"), "{label} holds the escalators without them");
+            }
+        });
+        let belt = eo_landmarks::access::Conveyor { p: [1.0, 2.0], u: [0.0, 1.0], x: -0.8, half: 0.6, s0: 1.6, s1: 16.0, s_top: 2.8, s_foot: 15.0, top_y: 3.0, floor_y: -4.0, tan: 0.57735, pitch: 0.4, speed: -0.5 };
+        crate::escalators::set_belts(vec![belt]);
+        with_shader_features(ShaderFeatures { escalators: true, ..ShaderFeatures::ALL }, || {
+            for (label, src) in sources() {
+                validate(label, &src);
+                let here = label.starts_with("city");
+                assert_eq!(src.contains("fn esc_move") && src.contains("case 0u: { return EscBelt("), here, "{label}: the belts");
+            }
+        });
+        crate::escalators::set_belts(vec![]);
+    }
+}
+
+#[cfg(test)]
+mod lift_car_shader_tests {
+    //! A lift car's finishes (`--no-lift-interior` off): out of every source without a finished car, and in the
+    //! city's near pipelines only (validating there) with one.
+    use super::*;
+    use wgpu::naga;
+
+    fn validate(label: &str, src: &str) {
+        let m = naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+            .validate(&m)
+            .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+    }
+
+    #[test]
+    fn off_the_sources_hold_none_of_it_and_on_the_city_validates() {
+        let sources = || {
+            vec![
+                ("city", city_shader_source()),
+                ("city general", city_shader_source_class(CITY_GENERAL)),
+                ("city landmark", city_shader_source_class(CITY_LANDMARK)),
+                ("city blend", city_shader_source_blend()),
+                ("far", city_shader_source_far()),
+                ("props", props_city_source(city_shader_source_variant_probes(crate::ambient::ShaderLevels::Plane, ShadowLevels::Near, false))),
+            ]
+        };
+        with_shader_features(ShaderFeatures::ALL, || {
+            for (label, src) in sources() {
+                assert!(!src.contains("fn lift_surface") && !src.contains("// sf:LIFT_CAR"), "{label} holds the lift finishes without them");
+            }
+        });
+        with_shader_features(ShaderFeatures { lift_car: true, ..ShaderFeatures::ALL }, || {
+            for (label, src) in sources() {
+                validate(label, &src);
+                let here = label.starts_with("city");
+                assert_eq!(src.contains("fn lift_surface") && src.contains("const LIFT_LAMP_CD"), here, "{label}: the lift finishes");
+            }
+        });
     }
 }
 

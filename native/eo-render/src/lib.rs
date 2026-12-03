@@ -82,6 +82,9 @@ pub mod shop_lights; // lit shop windows at night (`--shop-light`, stage N1)
 pub mod sign_letters; // the shop signs' words (`--facade-clutter`, stage S1)
 pub mod aerial_ground; // the open ground's colour from the aerial survey (`--no-aerial-ground`, Docs/HILLS-PLAN.md H2)
 pub mod sky; // sky
+pub mod station; // (`--subway-art`) the station's CC0 textures under its baked light (draw.wgsl `st_textured`)
+pub mod escalators;
+pub mod lift_car; // (`--subway`) the running escalators' steps along their belts (draw.wgsl `esc_move`)
 pub mod skyline_field; // citywide 2.5D skyline heightfield + horizon sky-vis / bent normal / distant sun shadows
 mod sky_reflect; // (`--screen-reflect`) the histories' mip chain (the reflect track)
 pub mod smooth_time; // the drawn hour following the clock (`--smooth-time`)
@@ -2297,6 +2300,12 @@ impl Renderer {
         &self.look.device
     }
 
+    /// Rewrite static vertices in place from `vertex_at` (a lift's car and doors, moved on a ride: eo-app
+    /// lifts.rs). Their objects' bounds stay as built; the ray-traced scene keeps the geometry it was built with.
+    pub fn write_vertices(&self, queue: &wgpu::Queue, vertex_at: u32, vertices: &[Vertex]) {
+        queue.write_buffer(&self.vertex_buf, vertex_at as u64 * std::mem::size_of::<Vertex>() as u64, bytemuck::cast_slice(vertices));
+    }
+
     fn write_untimed(&self, queue: &wgpu::Queue, target: upload::Target, offset: u64, data: &[u8]) {
         use upload::Target;
         match target {
@@ -2862,15 +2871,19 @@ impl Renderer {
         // photo mode (nothing without a photo set), after the look: this frame's exposure and bloom.
         let out_size = self.look.out_size();
         self.photo_mode.update(queue, cam, out_size, self.look.post_bloom(), self.look.sky.drawn_exposure().unwrap_or(1.0));
-        // Pillar 5 subtle real-time gameplay DoF & per-pixel Motion Blur (suppressed while Photo Mode is active).
+        // Pillar 5 subtle real-time gameplay DoF & per-pixel Motion Blur (suppressed while Photo Mode is active;
+        // also suppressed inside moving finished lift cars so static-world reprojection never smears the cab, and
+        // when standing right in front of an open lift doorway so half-res near-DoF never blurs the doorway frame).
         let photo_active = self.photo_mode.active();
+        let lift_eye_w = crate::lift_car::eye_weight(cam.eye).0;
+        let lift_door_w = crate::lift_car::near_doorway_weight(cam.eye);
         if let Some(dof) = &self.dof {
             let nightness = eo_sky::night::nightness(self.look.frame().model.sun.altitude_deg) as f32;
-            let enabled = !photo_active && self.look.options.sky.dof;
+            let enabled = !photo_active && self.look.options.sky.dof && lift_door_w <= 0.15;
             dof.update(queue, cam, out_size, nightness, dof::DofParams { enabled, nightness, ..Default::default() });
         }
         if let Some(mb) = &self.motion_blur {
-            let enabled = !photo_active && self.look.options.sky.motion_blur;
+            let enabled = !photo_active && self.look.options.sky.motion_blur && lift_eye_w <= 0.5;
             let taps = if self.look.options.photo_finish >= 2 || self.look.options.lighting.lit_fog >= 2 {
                 motion_blur::TAPS_HYPER
             } else {

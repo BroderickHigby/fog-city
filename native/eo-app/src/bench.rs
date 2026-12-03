@@ -451,7 +451,68 @@ fn segments(world: &World, args: &Args, aspect: f32, far: f32) -> Vec<Segment> {
     .chain(structures_bench::under_viaduct_segment(world, frames, aspect, far))
     .chain(landmarks_bench::segments(world, frames, aspect, far)) // landmarks
     .chain(view_bench::turn_segments(world, frames, args.warmup, aspect, far))
+    .chain(subway_segment(world, frames, aspect, far)) // (`--subway`) None without the stations
     .collect()
+}
+
+/// (`--subway`; with `--subway-art` the station's baked art) Embarcadero from the street down:
+/// the eye down the first street flight to the concourse, then along each level's walk (its
+/// floor's centre, the box's axis +-30 m), teleporting between levels. The waypoints are the
+/// deck's (on eo-net's ground, as station.rs builds it), not literals.
+fn subway_segment(world: &World, frames: usize, aspect: f32, far: f32) -> Option<Segment> {
+    if !eo_landmarks::features::subway() {
+        return None;
+    }
+    let elev = &world.elevation;
+    let b = eo_landmarks::subway_deck::build(eo_landmarks::subway::station(crate::station::STATION).ok()?, eo_landmarks::subway::dimensions().ok()?, &|x, z| elev.sample(x, z).unwrap_or(0.0)).ok()?;
+    let ramp = b.ramps.iter().find(|r| r.upper == 0)?;
+    let eye = |p: [f64; 3]| Vec3::new(p[0] as f32, p[1] as f32 + EYE_HEIGHT_M, p[2] as f32);
+    let axis = {
+        let h = b.deck.view.heading_deg.to_radians() as f32;
+        Vec3::new(h.sin(), 0.0, -h.cos())
+    };
+    // each level's walk: the mean of its walkable triangles at its height
+    let centre = |level: i32| -> Option<Vec3> {
+        let y = *b.level_y.get(&level)?;
+        let pts: Vec<[f64; 3]> = b.deck.walk.iter().filter(|t| t.iter().all(|p| (p[1] - y).abs() < 0.05)).map(|t| [(t[0][0] + t[1][0] + t[2][0]) / 3.0, y, (t[0][2] + t[1][2] + t[2][2]) / 3.0]).collect();
+        (!pts.is_empty()).then(|| {
+            let n = pts.len() as f64;
+            eye([pts.iter().map(|p| p[0]).sum::<f64>() / n, y, pts.iter().map(|p| p[2]).sum::<f64>() / n])
+        })
+    };
+    let mut legs: Vec<(Vec3, Vec3)> = vec![(eye(ramp.line[0]) + Vec3::Y * 0.3, eye(ramp.line[ramp.line.len() - 1]))];
+    for level in [-1, -2, -3] {
+        let c = centre(level)?;
+        legs.push((c - axis * 30.0, c + axis * 30.0));
+    }
+    let total: f32 = legs.iter().map(|(a, z)| a.distance(*z)).sum();
+    Some(Segment {
+        name: "subway_walk",
+        description: format!(
+            "Embarcadero station (--subway{}): down the street flight from ({:.0}, {:.0}), then 60 m along the concourse, the Muni and the BART platforms' walks (the eye {EYE_HEIGHT_M} m up, looking along the way), {total:.0} m over the segment",
+            if eo_landmarks::features::subway_art() { " --subway-art" } else { "" },
+            ramp.line[0][0],
+            ramp.line[0][2]
+        ),
+        camera: Box::new(move |i, n| {
+            let mut d = total * i as f32 / n.max(1) as f32;
+            let last = legs[legs.len() - 1];
+            let (mut pos, mut dir) = (last.1, (last.1 - last.0).normalize_or(axis));
+            for l in &legs {
+                let len = l.0.distance(l.1);
+                if d <= len {
+                    pos = l.0.lerp(l.1, d / len.max(1e-3));
+                    dir = (l.1 - l.0).normalize_or(axis);
+                    break;
+                }
+                d -= len;
+            }
+            Camera { far, ..Camera::new(pos, yaw_of(dir), (dir.y * 0.6).asin(), aspect) }
+        }),
+        frames,
+        paced: false,
+        streams: false,
+    })
 }
 
 /// Middle of the drawn buildings' extent (x -8348..5434, z -5964..8100), surveyed (`plan32` scales it).

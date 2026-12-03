@@ -17,6 +17,7 @@ mod car_access;
 mod house;
 mod supermarket; // the walkable Bay Market (`--supermarket`)
 mod park;
+mod station; // Embarcadero station's baked art (`--subway-art`, with `--subway`)
 mod play;
 mod props; // props
 mod bench;
@@ -32,6 +33,7 @@ mod cc0_runtime; // the CC0 scanned sets at run time
 mod farshore; // the far terrain's load and attach
 mod ground_tone; // the terrain's vertex tone and the far land (the scene build's closures)
 mod fade; // the landmark lift's fade and prompt
+mod lifts; // the lifts' cars on a ride (eo-player lift.rs), moved in the scene's vertices
 mod models;
 mod net; // net
 mod photo; // photo mode (--play, --connect; `--no-photo-mode`, `--no-dof`)
@@ -1072,6 +1074,14 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
                 eo_assets::cc0::set_material_res(res)?;
             }
             "--no-landmarks2" => a.landmarks2 = false,
+            "--no-rail-tunnel-filter" => eo_landmarks::features::set_rail_tunnel_filter(false), // underground rail ways drawn in the street, as before
+            "--subway" | "--no-subway" => eo_landmarks::features::set_subway(s == "--subway"), // the underground stations (opt-in; a world switch)
+            // (with `--subway`; opt-in) the station drawn as its baked Blender art (station.rs), the deck drawing only its street entrances
+            "--subway-art" | "--no-subway-art" => eo_landmarks::features::set_subway_art(s == "--subway-art"),
+            "--no-station-textures" => {} // (with --subway-art) its materials flat, as before its textures (station.rs `textures_on`)
+            "--no-running-escalators" => eo_landmarks::features::set_running_escalators(false), // (with --subway) the escalators stand still, as before: nothing carried, the steps not run
+            "--no-lift-interior" => eo_landmarks::features::set_lift_interior(false), // a lift car as the plain box before its finished interior (panels, handrails, operating panel, lit ceiling, studded floor)
+            "--no-well-daylight" => eo_landmarks::features::set_well_daylight(false), // (with --subway) the street wells lit as open ground, without the sky they see through their openings
             // canonical group 10: bridge architectural detail (`--bridge-detail`; `--no-bridge-detail` in suspension::SWITCHES)
             "--bridge-detail" => {}
             s if eo_landmarks::suspension::SWITCHES.contains(&s) => {} // read by eo_landmarks::suspension::features (the bridges)
@@ -1512,6 +1522,16 @@ pub struct World {
     /// (`--supermarket`) the walkable Bay Market and where its doors and objects are in the scene.
     pub supermarket: Option<Arc<supermarket::Supermarket>>,
     pub supermarket_handles: Option<supermarket::SupermarketSceneHandles>,
+    /// (`--subway-art`) the station art's objects in the scene's table (station.rs).
+    pub station_objects: Option<(usize, usize)>,
+    /// (`--subway-art`) the station's camera zone (sky.rs `set_station`).
+    pub station_zone: Option<eo_render::sky::StationZone>,
+    /// (`--subway-art`) its textured materials, resolved to the CC0 layers in models.rs.
+    pub station_textures: Option<station::Textures>,
+    /// The lifts in the collision world's order (eo-net `decks_of`), and their cars as drawn (lifts.rs), cut from
+    /// the scene's vertices while it holds them: the clip bench's rides (`"ride"`).
+    pub lift_defs: Vec<eo_player::LiftDef>,
+    pub lift_cars: Option<std::sync::Mutex<lifts::LiftVisuals>>,
     pub house_vertex_base: usize,
     pub house: Option<Arc<house::House>>,
     pub park: Option<Arc<park::Preview>>,
@@ -1821,6 +1841,13 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         landmark_claims.insert(supermarket::ID.to_string());
         let ground = |x, z| street_world.as_ref().map_or_else(|| elevation.ground(x, z), |w| w.surface_at(x, z, None));
         Some(supermarket::Supermarket::load(record, &ground, &paths.repo_root, kit_lib.as_ref().unwrap(), &mut authored.materials)?)
+    } else { None };
+    // (`--subway-art`, with `--subway`) Embarcadero station's baked art, on the layout the deck builds
+    // on eo-net's ground (the elevation grid: game.rs `decks_of`), so the art stands on the collision.
+    let mut station = if eo_landmarks::features::subway() && eo_landmarks::features::subway_art() {
+        let st = station::Station::load(&paths.repo_root, &|x, z| elevation.sample(x, z).unwrap_or(0.0), &mut authored.materials)?;
+        eprintln!("subway: {} station art, {} triangles", station::STATION, st.triangles());
+        Some(st)
     } else { None };
     // Kit buildings: every building the authored registry does not draw.
     let t = Instant::now();
@@ -2327,6 +2354,9 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     let house_vertex_base = scene.vertices.len();
     if let Some(house) = &house { house.append(&mut scene, &authored.materials, args.house_photo_lod); }
     let supermarket_handles = supermarket.as_ref().map(|sm| sm.append(&mut scene, &authored.materials)); // (`--supermarket`)
+    let station_objects = station.as_ref().map(|st| st.append(&mut scene, &authored.materials)); // (`--subway-art`)
+    let station_zone = station.as_ref().map(station::Station::zone);
+    let station_textures = station.as_mut().and_then(station::Station::take_textures);
     let mut dive_sites = vec![];
     if args.look.water && (args.underwater_habitats || args.cove_detail || args.dive_site.is_some() || args.capture || args.bench)
         && let (Some(data), Some(height)) = (&water, &carpet_fn)
@@ -2350,6 +2380,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     let mut footway_decks = Vec::new();
     let mut bridge_walk = None;
     let mut promenades = Vec::new();
+    let (mut lift_defs, mut lift_cars) = (vec![], None);
     let landmarks = if let Some(mut set) = landmark_set {
         let _ = landmark_wait_ms;
         set.structures.extend(park_structures);
@@ -2385,11 +2416,22 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         if args.agents && set.landmarks.iter().any(|l| l.id == "golden-gate-bridge") {
             bridge_walk = Some(agents::bridge_walk(set.access.as_deref(), &elevation));
         }
+        // (`--subway`) the running escalators' belts for the city's vertex shader (eo-render escalators.rs), the
+        // ones the player rides: set before the shaders are made
+        eo_render::escalators::set_belts(set.access.as_ref().map(|a| a.decks.iter().flat_map(|d| d.conveyors.iter().cloned()).collect()).unwrap_or_default());
         if keep_footways {
             footway_decks = agents::footway_decks(&set.structures);
             footway_decks.extend(eo_landmarks::floating_docks::walkable(&set.docks, eo_landmarks::LandmarksJs::get().sea_level_y));
         }
         let lm = eo_render::landmarks::append(&mut scene, &set, &mut authored.materials, base);
+        lift_defs = set.access.as_deref().map(|a| eo_net::game::decks_of(a).lifts).unwrap_or_default();
+        lift_cars = (!lm.lift_parts.is_empty()).then(|| std::sync::Mutex::new(lifts::LiftVisuals::new(&scene.vertices, &lm.lift_parts, &lift_defs)));
+        // the cars as they stand between rides, in the scene before it is drawn in any mode (a tower's out of sight)
+        if let Some(Ok(mut cars)) = lift_cars.as_ref().map(|c| c.lock()) {
+            for (at, v) in cars.update(None, 0.0) {
+                scene.vertices[at as usize..at as usize + v.len()].copy_from_slice(&v);
+            }
+        }
         Some(Arc::new(lm))
     } else {
         None
@@ -2486,7 +2528,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         Some(Err(_)) => anyhow::bail!("the place index loader panicked"),
         None => None,
     };
-    let mut world = World { park, places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, supermarket_layer_count, supermarket, supermarket_handles, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), pier_piles, fleet, fleet_bodies, footway_decks: Arc::new(footway_decks), bridge_walk, promenades }; // hlod
+    let mut world = World { park, places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, supermarket_layer_count, supermarket, supermarket_handles, station_objects, station_zone, station_textures, lift_defs, lift_cars, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), pier_piles, fleet, fleet_bodies, footway_decks: Arc::new(footway_decks), bridge_walk, promenades }; // hlod
     let marine = args.look.ocean_life && args.look.water;
     // the vegetation's (props.rs) and the ocean floor's ground, copied before the scene's vertices are freed.
     if marine || eo_landmarks::vegetation::switches().any() {
@@ -2678,6 +2720,10 @@ fn main() -> Result<()> {
     }
     // ---- end eo-ui ----
     let args = parse_args()?;
+    // `--subway`: the street surface and the terrain opened over the stations' stairwells, before any street world draws.
+    if eo_landmarks::features::subway() {
+        eo_net::game::set_subway(true);
+    }
     // the ground plants' parts (`--basin-plants` .. `--wall-ivy`; on in the play look).
     props::ground_plants::apply(&args);
     // `--play-look`: the play look's statics, before the world loads or any worker starts.

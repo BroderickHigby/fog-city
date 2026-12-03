@@ -434,6 +434,20 @@ pub use eo_structures::cut_ground::{CUT_REACH_CELLS, terrain_cut_floor};
 use eo_structures::cut_ground::GroundSection;
 
 /// Apply the excavation footprints to the high-resolution relief patches.
+/// A street-surface opening's ring (one side from its entrance end to its far
+/// end, then the other side back, as a cut's footprint is; a rounded far end
+/// adds corners) as a canopy cut: the terrain cells meeting it are left out,
+/// not lowered.
+fn opening_cut(chain: u32, ring: Vec<[f64; 2]>) -> Option<eo_structures::TerrainCut> {
+    if ring.len() < 4 {
+        return None;
+    }
+    let min = [ring.iter().map(|p| p[0]).fold(f64::MAX, f64::min), ring.iter().map(|p| p[1]).fold(f64::MAX, f64::min)];
+    let max = [ring.iter().map(|p| p[0]).fold(f64::MIN, f64::max), ring.iter().map(|p| p[1]).fold(f64::MIN, f64::max)];
+    let len = (ring[1][0] - ring[0][0]).hypot(ring[1][1] - ring[0][1]);
+    Some(eo_structures::TerrainCut { chain, s0: 0.0, s1: len, ring, floor: f64::NEG_INFINITY, min, max, canopy: true, buried_roof: None })
+}
+
 fn tunnel_relief_cuts() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| !std::env::args().any(|a| a == "--no-tunnel-relief-cuts"))
@@ -577,6 +591,10 @@ pub fn build_scene_with_park(inp: &SceneInputs, cuts: Option<&eo_structures::Str
 
 pub fn build_scene_with_park_patches(inp: &SceneInputs, cuts: Option<&eo_structures::StructureWorld>, patches: Option<&terrain_detail::ParkPatches>) -> anyhow::Result<Scene> {
     let cuts = cuts.filter(|w| !w.terrain_cuts().is_empty());
+    // the street surface's openings (a subway station's stairwells,
+    // `eo_street::ground_openings`, `--subway`): the terrain under each is left
+    // out as a tunnel portal's canopy is (`TerrainCut::canopy`).
+    let opening_cuts: Vec<eo_structures::TerrainCut> = eo_street::ground_openings().into_iter().enumerate().filter_map(|(k, ring)| opening_cut(u32::MAX - k as u32, ring)).collect();
     let t0 = Instant::now();
     let g = inp.elevation;
     let cell = g.meta.cell_size as f32;
@@ -817,14 +835,14 @@ pub fn build_scene_with_park_patches(inp: &SceneInputs, cuts: Option<&eo_structu
         let mut verts = Vec::with_capacity(side * side);
         let mut any_land = false;
         // the tunnels' cuts near the tile (its vertices and the ring of cells round it).
-        let near: Vec<&eo_structures::TerrainCut> = match cuts {
-            Some(w) => {
-                let lo = |c: usize, o: f32| (o + (c as f32 - 1.5) * cell) as f64 - reach;
-                let hi = |c: usize, o: f32| (o + (c as f32 + TILE_CELLS as f32 + 1.5) * cell) as f64 + reach;
-                w.terrain_cuts_in([lo(tx * TILE_CELLS, ox), lo(tz * TILE_CELLS, oz)], [hi(tx * TILE_CELLS, ox), hi(tz * TILE_CELLS, oz)])
-            }
+        let lo = |c: usize, o: f32| (o + (c as f32 - 1.5) * cell) as f64 - reach;
+        let hi = |c: usize, o: f32| (o + (c as f32 + TILE_CELLS as f32 + 1.5) * cell) as f64 + reach;
+        let (tlo, thi) = ([lo(tx * TILE_CELLS, ox), lo(tz * TILE_CELLS, oz)], [hi(tx * TILE_CELLS, ox), hi(tz * TILE_CELLS, oz)]);
+        let mut near: Vec<&eo_structures::TerrainCut> = match cuts {
+            Some(w) => w.terrain_cuts_in(tlo, thi),
             None => vec![],
         };
+        near.extend(opening_cuts.iter().filter(|c| c.max[0] >= tlo[0] && c.min[0] <= thi[0] && c.max[1] >= tlo[1] && c.min[1] <= thi[1]));
         let height = |cx: i64, cz: i64| -> f32 {
             // Vertices sit on cell centres; past the grid's last
             // column/row the sampler clamps.

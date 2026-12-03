@@ -331,6 +331,8 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     // (`--supermarket`, `--interior-pbr`) the market's materials and lights, and its interior shading: with
     // the market loaded (its interior only with the option on); off, compiled out (the frame as before).
     let features = eo_render::look::ShaderFeatures { supermarket: world.supermarket.is_some(), interior_pbr: world.supermarket.is_some() && args.look.interior_pbr, ..features };
+    // (`--subway-art`) the station's baked light, with the station's art in the scene.
+    let features = eo_render::look::ShaderFeatures { station: world.station_objects.is_some(), ..features };
     // (`--supermarket`) its opaque models in the traced scene (`--rt-gi`, `--rt-reflect`); none without it.
     eo_render::rt_scene::set_traced_models(world.supermarket_handles.map_or(0..0, |h| h.objects.0..h.objects.1));
     // other players' ground contact: in an online session that draws it (net.rs, `--no-player-contact`).
@@ -338,7 +340,7 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     // photo mode's term in a shared pass (the cinematic look's bloom), unless `--no-photo-mode`.
     let features = eo_render::look::ShaderFeatures { photo_mode: crate::photo::enabled(), ..features };
     // the landmark decks' rooms and the player on them: with the decks built (`--no-landmark-access` builds none).
-    let features = eo_render::look::ShaderFeatures { landmark_access: world.landmarks.as_ref().is_some_and(|l| l.access), ..features };
+    let features = eo_render::look::ShaderFeatures { landmark_access: world.landmarks.as_ref().is_some_and(|l| l.access), escalators: eo_render::escalators::any(), lift_car: world.lift_cars.is_some() && eo_landmarks::features::lift_interior(), ..features };
     // the sea bed's habitats (`--underwater-habitats`, `--cove-detail`, `--black-point-intertidal`): with a seabed object in the world.
     let mut features = eo_render::look::ShaderFeatures { seabed: objects.iter().any(|o| o.kind & 255 == eo_render::scene::ObjectKind::Seabed as u32), ..features };
     // the facades track's switches (`--facade-glass`, `--far-facades`, `--facade-weather`, `--canyon-glass`; off: compiled out, the frame as before).
@@ -386,6 +388,15 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     // not in the play look, the last of `--<name>` / `--no-<name>` winning; set before the shaders,
     // the CC0 arrays and the material table are made, which read them
     eo_render::cc0::set_set_a(eo_render::cc0::set_a_from_args(&std::env::args().collect::<Vec<_>>()));
+    // (`--subway-art`) the station's textured materials: its own CC0 sets loaded after set A's, each
+    // recipe on its set's layer (a set not loaded leaves its material flat); set before the shaders
+    // and the CC0 arrays are made, which read them
+    eo_render::cc0::set_station_sets(world.station_textures.is_some());
+    if let Some(t) = &world.station_textures {
+        let (axis, table) = t.resolve(|set| eo_render::cc0::layer_of(set));
+        eprintln!("subway: {} of {} station materials textured from the CC0 sets", table.len(), t.sets().count());
+        eo_render::station::set_textures(axis, table);
+    }
     eo_render::look::set_shader_features(features);
     let mut r = Renderer::from_init_with_park_surfaces(
         ctx,
@@ -447,6 +458,9 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     }
     if let Some(camera) = world.house.as_ref().and_then(|h| h.site_camera()) {
         r.look.sky.set_exterior_camera(camera);
+    }
+    if let Some(zone) = world.station_zone {
+        r.look.sky.set_station(zone); // (`--subway-art`) the station's camera under the street
     }
     if let Some(meter) = world.house.as_ref().and_then(|h| h.interior_meter()) {
         r.look.enclosure_frame = meter.world_to_local();
