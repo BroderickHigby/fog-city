@@ -568,8 +568,18 @@ impl Character {
         d.z = bz;
         // (the floor under the body: one level, the ground; with decks the
         // ground only where it is under the body, `CollisionWorld::floor_under`.)
+        // Guard against vertical cliff teleports: when standing above our own
+        // floor and stepping toward a sheer wall/cliff whose floor rises above
+        // our capsule centre, clamp to our current floor so Rapier collides and
+        // slides against the cliff instead of vaulting vertically up it.
+        let cur_floor = world.floor_under(self.position.x, self.position.z, self.position.y);
         let target_ground = world.floor_under(self.position.x + d.x, self.position.z + d.z, self.position.y);
-        d.y = d.y.max(target_ground + self.half_extent_y() - self.position.y);
+        let clamp_floor = if cur_floor <= self.position.y && target_ground > self.position.y {
+            cur_floor
+        } else {
+            target_ground
+        };
+        d.y = d.y.max(clamp_floor + self.half_extent_y() - self.position.y);
         // KERB LIP: a perched capsule still driven forward gets one lift, then a cooldown.
         if self.perch_lift_cooldown > 0 {
             self.perch_lift_cooldown -= 1;
@@ -727,10 +737,13 @@ fn kerb_contact_toward(world: &CollisionWorld, contacts: &[CharacterCollision], 
     if !(length > 1e-6) {
         return None;
     }
+    let walkable_cos = capsule::MAX_SLOPE_DEGREES.to_radians().cos();
     let mut best: Option<(f64, f64, f64)> = None;
     for c in contacts {
-        let vehicle = world.physics.colliders.get(c.handle).map(|co| co.collision_groups().memberships.intersects(layer::VEHICLE | layer::BOAT)).unwrap_or(true);
-        if vehicle {
+        let Some(co) = world.physics.colliders.get(c.handle) else {
+            continue;
+        };
+        if co.collision_groups().memberships.intersects(layer::VEHICLE | layer::BOAT) {
             continue;
         }
         let n = c.hit.normal1;
@@ -739,8 +752,18 @@ fn kerb_contact_toward(world: &CollisionWorld, contacts: &[CharacterCollision], 
         if !(-0.02..=kerb::STEP_MAX_RISE_M + 0.04).contains(&rise) {
             continue;
         }
+        let len = (nx * nx + ny * ny + nz * nz).sqrt();
+        if !(len > 1e-9) {
+            continue;
+        }
+        // Walkable hillsides (<= MAX_SLOPE_DEGREES) and heightfield terrain banks
+        // are slopes, not vertical street kerbs; treating them as kerbs triggers
+        // false kerb-lift hops and disables `snap_to_ground` on 20-45 deg grades.
+        if ny >= walkable_cos * len || (co.shape().as_heightfield().is_some() && ny >= 0.5 * len) {
+            continue;
+        }
         let h = nx.hypot(nz);
-        if !(h > 0.3 * (nx * nx + ny * ny + nz * nz).sqrt()) {
+        if !(h > 0.3 * len) {
             continue;
         }
         let (mut tx, mut tz) = (nx / h, nz / h);

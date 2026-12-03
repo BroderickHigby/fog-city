@@ -326,11 +326,24 @@ impl Player {
         if !world.lockstep {
             let start = self.position(world);
             let (end, radius) = match self.mode {
-                Mode::OnFoot => (start + self.character.support_velocity * dt, tuning::capsule::RADIUS_M + speed::SPRINT_MPS * dt),
+                Mode::OnFoot => {
+                    let vel = DVec3::new(
+                        self.character.support_velocity.x + self.momentum.vx,
+                        self.character.support_velocity.y + self.character.vertical_velocity,
+                        self.character.support_velocity.z + self.momentum.vz,
+                    );
+                    (
+                        start + vel * dt,
+                        tuning::capsule::RADIUS_M + speed::SPRINT_MPS * dt,
+                    )
+                }
                 Mode::Driving(i) => {
                     let car = &self.vehicles[i];
                     let velocity = world.physics.bodies[car.body].linvel().to_array().map(f64::from);
-                    (start + DVec3::from_array(velocity) * dt, car.spec.length.hypot(car.spec.width) * 0.5)
+                    (
+                        start + DVec3::from_array(velocity) * dt,
+                        car.spec.length.hypot(car.spec.width) * 0.5,
+                    )
                 }
             };
             world.prepare_support(start, end, radius);

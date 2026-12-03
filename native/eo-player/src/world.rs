@@ -1367,6 +1367,12 @@ impl CollisionWorld {
             }
         }
         self.stats.tiles_resident = self.resident.len();
+        if inserted > 0 {
+            // Synchronize Rapier's query pipeline immediately so vertical fall
+            // sweeps and floor probes after fast travel or steep mountain descent
+            // always see newly inserted tile colliders on the very first step.
+            self.physics.detect_collisions(&(), &());
+        }
         inserted
     }
 
@@ -1639,17 +1645,46 @@ impl CollisionWorld {
     /// The height a body moving to (x, z) is never let below (the on-foot
     /// controller's floor clamp, `containmentFloorY`): the floor where it is
     /// under `from_y` (the capsule's centre); where the ground stands over
-    /// `from_y` (a body under the terrain, in a future tunnel: the old clamp
-    /// would push it up through the ground) the street layer's surface under
-    /// it, or no clamp (`NEG_INFINITY`). On a deck the floor is the ground
-    /// far below and the deck's own collider holds the body; under a deck
-    /// the floor is the street's ground as before. One level: `floor_y`.
+    /// `from_y` (a body under the terrain, in a tunnel: the old clamp would
+    /// push it up through the ground) resolve safely through:
+    /// 1. direct `street_below` hit on `layer::STREET`;
+    /// 2. seam-bridging micro-offsets (`±0.15 m`) on `layer::STREET`;
+    /// 3. verified `terrain_cut(x, z)` floor at or below `from_y + LEVEL_REACH_M`;
+    /// 4. downward ray on `layer::WORLD | layer::STREET` hitting an upward face;
+    /// 5. terrain recovery (`floor`) when no lower structural level exists,
+    ///    so a body can never receive `f64::NEG_INFINITY` and fall into the void.
     pub fn floor_under(&self, x: f64, z: f64, from_y: f64) -> f64 {
         let floor = self.floor_y(x, z);
         if !self.multi_level || floor <= from_y {
             return floor;
         }
-        self.street_below(x, z, from_y, floor).unwrap_or(f64::NEG_INFINITY)
+        if let Some(y) = self.street_below(x, z, from_y, floor) {
+            return y;
+        }
+        // Bridge hairline triangle seams between adjacent bore/deck segments.
+        let seam_eps = 0.15;
+        let mut best_seam: Option<f64> = None;
+        for (dx, dz) in [(seam_eps, 0.0), (-seam_eps, 0.0), (0.0, seam_eps), (0.0, -seam_eps)] {
+            if let Some(y) = self.street_below(x + dx, z + dz, from_y, floor) {
+                best_seam = Some(best_seam.map_or(y, |b| b.max(y)));
+            }
+        }
+        if let Some(y) = best_seam {
+            return y;
+        }
+        if let Some(cut_y) = self.ground.terrain_cut(x, z)
+            && cut_y <= from_y + LEVEL_REACH_M
+        {
+            return cut_y;
+        }
+        // Catch solid structural concrete floors or rock ledges under `from_y`.
+        if let Some(hit) = self.raycast(DVec3::new(x, from_y, z), DVec3::NEG_Y, 32.0, layer::WORLD | layer::STREET, None)
+            && hit.normal.y > 0.1
+        {
+            return hit.point.y;
+        }
+        // No lower structural surface or tunnel cut exists here: recover to terrain.
+        floor
     }
 
     /// The first street-layer hit (street, kerb tops, deck tops) of a ray
