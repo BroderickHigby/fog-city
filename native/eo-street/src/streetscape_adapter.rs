@@ -51,7 +51,7 @@ impl StreetWorld {
         }
         let built = self.build_streetscape_tile(key).map(Arc::new);
         let mut cache = self.streetscape_cache.lock().unwrap();
-        if cache.len() > 512 {
+        if cache.len() > 2048 {
             cache.clear();
         }
         cache.insert(key, built.clone());
@@ -201,10 +201,26 @@ impl StreetWorld {
         let (x1, z1) = (x0 + STREET_TILE_M, z0 + STREET_TILE_M);
         let verge_rgb = crate::mesh::rgba(crate::material::StreetMaterial::get().tint("verge"));
         let seed = (stable_id("verge", &format!("{}:{}", key.0, key.1)) & 0xFFFF_FFFF) as u32;
-        let skirt_reach_m = 4.0f64;
         let mut verge_groups: Vec<(usize, usize)> = Vec::new();
 
         let mut push_skirt_edge = |a: P2, b: P2, out_n: P2, ya: f64, yb: f64| {
+            // Only emit hillside embankment skirts where paving genuinely stands > 22 cm above
+            // the terrain carpet AND outside building footprints (no jagged dark ramps in front
+            // of flat urban storefronts on Taraval St or Market St!).
+            let drop_a = ya - self.carpet_y(a[0], a[1]);
+            let drop_b = yb - self.carpet_y(b[0], b[1]);
+            let max_drop = drop_a.max(drop_b);
+            if max_drop <= 0.22 {
+                return;
+            }
+            let mid_probe = [
+                (a[0] + b[0]) * 0.5 + out_n[0] * 0.5,
+                (a[1] + b[1]) * 0.5 + out_n[1] * 0.5,
+            ];
+            if self.buildings.contains(mid_probe[0], mid_probe[1]) {
+                return;
+            }
+            let skirt_reach_m = (max_drop * 2.0).clamp(0.7, 2.4);
             let a_out = [a[0] + out_n[0] * skirt_reach_m, a[1] + out_n[1] * skirt_reach_m];
             let b_out = [b[0] + out_n[0] * skirt_reach_m, b[1] + out_n[1] * skirt_reach_m];
             // Quick AABB rejection against tile `[x0..x1] x [z0..z1]`.
@@ -1340,9 +1356,10 @@ impl StreetWorld {
                 }
             }
             let c = match sem.surface_kind {
-                x if x == SurfaceKind::Asphalt as u8 || x == SurfaceKind::ParkingLot as u8 => asphalt_rgba,
+                x if x == SurfaceKind::Asphalt as u8
+                    || x == SurfaceKind::JunctionPad as u8
+                    || x == SurfaceKind::ParkingLot as u8 => asphalt_rgba,
                 x if x == SurfaceKind::Gutter as u8 => gutter_rgba,
-                x if x == SurfaceKind::JunctionPad as u8 => pad_rgba,
                 x if x == SurfaceKind::CurbFace as u8 => {
                     if is_red { stm.colors[vi] } else { curb_face_rgba }
                 }
