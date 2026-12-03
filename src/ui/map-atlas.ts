@@ -91,8 +91,10 @@ function label(road:MapRoad):{x:number;z:number;angle:number;length:number}|null
   let left=total/2;for(let i=1;i<road.points.length;i++){const a=road.points[i-1]!,b=road.points[i]!,length=Math.hypot(b[0]-a[0],b[1]-a[1]);if(left<=length&&length>0)return{x:a[0]+(b[0]-a[0])*left/length,z:a[1]+(b[1]-a[1])*left/length,angle:Math.atan2(b[1]-a[1],b[0]-a[0]),length:total};left-=length;}return null;
 }
 /** Bounded neighborhood paint; native Path2D is temporary and the caller retains only its raster. */
-export function paintAtlas(c:CanvasRenderingContext2D,atlas:MapAtlas,center:MapPoint,radius:number,size:number,pixelRatio=1,heading=0):void {
+/** layers: "all" (default), "base" (no street names: a map tile) or "labels" (street names only, on a clear canvas). */
+export function paintAtlas(c:CanvasRenderingContext2D,atlas:MapAtlas,center:MapPoint,radius:number,size:number,pixelRatio=1,heading=0,layers:"all"|"base"|"labels"="all"):void {
   const scale=size/(2*radius),box:MapBounds=[center.x-radius*1.42,center.z-radius*1.42,center.x+radius*1.42,center.z+radius*1.42],features=atlas.query(box);
+  if(layers==="labels"){c.clearRect(0,0,size,size);paintLabels(c,features.filter((f):f is MapRoad=>f.kind==="road"),center,scale,size,pixelRatio,heading);return;}
   c.fillStyle=atlas.hasGround?MAP_COLORS.water:MAP_COLORS.land;c.fillRect(0,0,size,size);
   c.save();c.translate(size/2,size/2);c.rotate(-heading);c.scale(scale,scale);c.translate(-center.x,-center.z);c.lineJoin="round";c.lineCap="round";
   c.fillStyle=MAP_COLORS.land;
@@ -110,6 +112,9 @@ export function paintAtlas(c:CanvasRenderingContext2D,atlas:MapAtlas,center:MapP
   const groups=new Map<string,MapRoad[]>();for(const road of roads){const key=`${road.width}:${road.highway}`;const rows=groups.get(key);if(rows)rows.push(road);else groups.set(key,[road]);}
   for(const rows of groups.values()){const path=typeof Path2D!=="undefined"?new Path2D():null;if(!path)c.beginPath();for(const road of rows)line(path??c,road.points);c.lineWidth=rows[0]!.width+2;c.strokeStyle=MAP_COLORS.streetEdge;if(path)c.stroke(path);else c.stroke();c.lineWidth=rows[0]!.width;c.strokeStyle=rows[0]!.highway?MAP_COLORS.highway:MAP_COLORS.street;if(path)c.stroke(path);else c.stroke();}
   c.strokeStyle=MAP_COLORS.shore;c.lineWidth=1.2/scale;c.beginPath();for(const f of features)if(f.kind==="shore")line(c,f.points);c.stroke();c.restore();
+  if(layers==="all")paintLabels(c,roads,center,scale,size,pixelRatio,heading);
+}
+function paintLabels(c:CanvasRenderingContext2D,roads:readonly MapRoad[],center:MapPoint,scale:number,size:number,pixelRatio:number,heading:number):void {
   if(typeof c.fillText!=="function")return;
   c.font=`600 ${10*pixelRatio}px system-ui`;c.textAlign="center";c.textBaseline="middle";c.lineWidth=3*pixelRatio;
   const used=new Set<string>(),placed:MapBounds[]=[];let count=0;
