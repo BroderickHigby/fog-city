@@ -803,6 +803,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-lawn-tone" => a.look.nature &= !eo_render::look::NATURE_LAWN_TONE,
             "--lawn-keep" => a.look.nature |= eo_render::look::NATURE_LAWN_KEEP,
             "--no-lawn-keep" => a.look.nature &= !eo_render::look::NATURE_LAWN_KEEP,
+            // (`--turf-sward`; off by default, in every tier and the play look) the mapped lawns as a mown sward
+            "--turf-sward" | "--no-turf-sward" => a.look.turf_sward = s == "--turf-sward",
             "--camera-hue" => a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_HUE,
             "--no-camera-hue" => a.look.sky.cam_bits &= !eo_render::cine_post::CAM_BIT_HUE,
             // (`--npc-life`; off by default, not part of the play look) resident NPC life.
