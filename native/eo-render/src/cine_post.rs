@@ -152,8 +152,8 @@ pub const CAM_MAX_CUT_EV_DAY_V2: f64 = 1.0;
 /// covered parking garage storey (~250-350 lux vs ~85,000 lux noon street, ~8.4 EV darker). INFERRED.
 pub const CAM_GARAGE_INDOOR_LIFT_EV: f64 = 9.0;
 /// (`--garage-enclosure`) daytime indoor key compensation (EV over middle grey) so pale aged
-/// concrete decks render naturally grounded (`floor_Y ~ 0.12-0.16`) rather than dark or washed out. INFERRED.
-pub const CAM_GARAGE_INDOOR_COMP_EV: f64 = 0.35;
+/// concrete decks render naturally grounded (`floor_Y ~ 0.12-0.19`) rather than dark or washed out. INFERRED.
+pub const CAM_GARAGE_INDOOR_COMP_EV: f64 = 0.12;
 /// (`--garage-enclosure`) daytime indoor histogram metering window so sunlit exterior facades and
 /// sky seen through open perimeter bays (top ~22% of frame) do not pull interior exposure down. INFERRED.
 pub const CAM_GARAGE_INDOOR_WINDOW: [f64; 2] = [0.25, 0.78];

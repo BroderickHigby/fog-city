@@ -1005,7 +1005,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     // and sunlit street bounce (`look.lx[22].xyz`): upward decks see the bright perimeter band
     // directly while downward soffits see only secondary bounce off the deck.
     let gl_open_sky = look.lx[17].xyz * 0.54 + look.lx[22].xyz * 0.46;
-    irr = mix(irr, gl_open_sky * (gl_e * mix(0.46, 1.0, clamp(n.y * 0.5 + 0.5, 0.0, 1.0))), select(0.0, 1.0, GL_ENCLOSURE && gl_e < 0.99));
+    irr = mix(irr, gl_open_sky * (gl_e * mix(0.28, 1.0, clamp(n.y * 0.5 + 0.5, 0.0, 1.0))), select(0.0, 1.0, GL_ENCLOSURE && gl_e < 0.99));
 // sf:end
     // the playable house (`--house-*`, SF_HOUSE): inside, the room's daylight transfer
     // or its measured irradiance; outside, the measured site irradiance.
