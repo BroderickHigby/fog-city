@@ -96,7 +96,7 @@ fn safe_inset(ring: &[P2], target_m: f64) -> Option<Vec<P2>> {
 /// True if point `p` lies strictly inside any ground-level carriageway or junction polygon.
 fn inside_any_ground_road(p: P2, jlayout: &JunctionLayout) -> bool {
     for tc in &jlayout.trimmed_corridors {
-        if tc.level_id == 0 && point_in_polygon(p, &tc.carriageway_polygon) {
+        if tc.level_id == 0 && tc.all_carriageway_polygons().any(|poly| point_in_polygon(p, poly)) {
             return true;
         }
     }
@@ -136,14 +136,16 @@ pub fn build_blocks_and_sidewalks(
         if tc.level_id != 0 {
             continue;
         }
-        if tc.carriageway_polygon.len() >= 3 {
-            ground_road_polys.push(tc.carriageway_polygon.clone());
+        for poly in tc.all_carriageway_polygons() {
+            ground_road_polys.push(poly.clone());
         }
         if c.shared_plaza {
-            plazas.push(PlazaArea {
-                id: stable_id("plaza", &c.id.to_string()),
-                polygon: tc.carriageway_polygon.clone(),
-            });
+            for poly in tc.all_carriageway_polygons() {
+                plazas.push(PlazaArea {
+                    id: stable_id("plaza", &c.id.to_string()),
+                    polygon: poly.clone(),
+                });
+            }
             continue;
         }
         let _ = sec;
@@ -194,23 +196,25 @@ pub fn build_blocks_and_sidewalks(
             .iter()
             .zip(net.corridors.iter().zip(sections.iter()))
         {
-            if tc.level_id != 0 || tc.carriageway_polygon.len() < 3 {
+            if tc.level_id != 0 {
                 continue;
             }
-            if crate::geom2d::bboxes_overlap(fbb, crate::geom2d::bbox(&tc.carriageway_polygon), 3.5) {
-                let near_face = face_samples
-                    .iter()
-                    .any(|&v| crate::geom2d::distance_to_ring_boundary(v, &tc.carriageway_polygon) <= 3.5);
-                if near_face {
-                    if matches!(c.highway.as_str(), "motorway" | "motorway_link") {
-                        touches_motorway = true;
-                    } else if sec.has_kerb && (sec.walk_left_m > 0.1 || sec.walk_right_m > 0.1) {
-                        touches_curbed_walk = true;
+            for poly in tc.all_carriageway_polygons() {
+                if crate::geom2d::bboxes_overlap(fbb, crate::geom2d::bbox(poly), 3.5) {
+                    let near_face = face_samples
+                        .iter()
+                        .any(|&v| crate::geom2d::distance_to_ring_boundary(v, poly) <= 3.5);
+                    if near_face {
+                        if matches!(c.highway.as_str(), "motorway" | "motorway_link") {
+                            touches_motorway = true;
+                        } else if sec.has_kerb && (sec.walk_left_m > 0.1 || sec.walk_right_m > 0.1) {
+                            touches_curbed_walk = true;
+                        }
                     }
-                }
-                let w = sec.walk_left_m.max(sec.walk_right_m);
-                if w.is_finite() && w > incident_walk {
-                    incident_walk = w.min(12.0);
+                    let w = sec.walk_left_m.max(sec.walk_right_m);
+                    if w.is_finite() && w > incident_walk {
+                        incident_walk = w.min(12.0);
+                    }
                 }
             }
         }
@@ -566,7 +570,11 @@ fn overlaps_any_ground_road(poly: &[P2], _own_tc: &TrimmedCorridor, jlayout: &Ju
 
 fn overlaps_any_ground_road_poly(poly: &[P2], jlayout: &JunctionLayout) -> bool {
     for tc in &jlayout.trimmed_corridors {
-        if tc.level_id == 0 && polygons_strictly_overlap(poly, &tc.carriageway_polygon, 0.12) {
+        if tc.level_id == 0
+            && tc
+                .all_carriageway_polygons()
+                .any(|p| polygons_strictly_overlap(poly, p, 0.12))
+        {
             return true;
         }
     }

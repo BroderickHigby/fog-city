@@ -75,6 +75,8 @@ pub struct Corridor {
     pub stairway: bool,
     pub shared_plaza: bool,
     pub cul_de_sac: bool,
+    #[serde(default)]
+    pub over_cut: bool,
     pub taper_hint: crate::ingest::TaperHintKind,
     pub points: Vec<P2>,
     pub start_cluster: usize,
@@ -724,6 +726,7 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
                 stairway: w.stairway,
                 shared_plaza: w.shared_plaza,
                 cul_de_sac: w.cul_de_sac,
+                over_cut: w.over_cut,
                 taper_hint: w.taper_hint,
                 points: pts,
                 start_cluster: 0,

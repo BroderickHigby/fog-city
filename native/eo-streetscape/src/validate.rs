@@ -139,11 +139,11 @@ pub fn validate_world(world: &StreetscapeWorld) -> ValidationReport {
     let mut road_polys: Vec<(i8, u64, &[P2], bool)> = Vec::new();
     let mut items: Vec<BBoxItem> = Vec::new();
     for tc in &world.junctions.trimmed_corridors {
-        if tc.carriageway_polygon.len() >= 3 {
+        for poly in tc.all_carriageway_polygons() {
             let id = road_polys.len();
-            let (mn, mx) = bbox(&tc.carriageway_polygon);
+            let (mn, mx) = bbox(poly);
             items.push(BBoxItem { id, min: mn, max: mx });
-            road_polys.push((tc.level_id, tc.corridor_id, &tc.carriageway_polygon, false));
+            road_polys.push((tc.level_id, tc.corridor_id, poly, false));
         }
     }
     for j in &world.junctions.junctions {
@@ -319,8 +319,8 @@ pub fn validate_world(world: &StreetscapeWorld) -> ValidationReport {
 
     // 4. Inverted / backwards-folding quads & self-intersecting road polygons (`inverted_quads == 0`).
     for tc in &world.junctions.trimmed_corridors {
-        if tc.carriageway_polygon.len() >= 3 {
-            if signed_area(&tc.carriageway_polygon) <= 0.0 {
+        for poly in tc.all_carriageway_polygons() {
+            if signed_area(poly) <= 0.0 {
                 rep.inverted_quads += 1;
                 push_defect(
                     &mut rep,
@@ -329,6 +329,8 @@ pub fn validate_world(world: &StreetscapeWorld) -> ValidationReport {
                     format!("Corridor {} carriageway polygon has non-positive winding", tc.corridor_id),
                 );
             }
+        }
+        if tc.carriageway_polygon.len() >= 3 {
             if tc.left_kerb_edge.len() == tc.centerline.len()
                 && tc.right_kerb_edge.len() == tc.centerline.len()
             {

@@ -441,8 +441,9 @@ pub fn solve_heights(
                 let mid_rw = [(a2[0] + b2[0]) * 0.5, (a2[1] + b2[1]) * 0.5];
                 let cuts_road = jlayout.trimmed_corridors.iter().any(|otc| {
                     otc.level_id == 0
-                        && otc.carriageway_polygon.len() >= 3
-                        && crate::geom2d::point_in_polygon(mid_rw, &otc.carriageway_polygon)
+                        && otc
+                            .all_carriageway_polygons()
+                            .any(|p| crate::geom2d::point_in_polygon(mid_rw, p))
                 }) || jlayout.junctions.iter().any(|j| {
                     j.level_id == 0
                         && j.polygon.len() >= 3

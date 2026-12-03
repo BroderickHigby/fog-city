@@ -1549,12 +1549,12 @@ pub fn build_street_contract(
     // ground sidewalks/blocks so ZERO markings ever escape onto sidewalks or outside roads!
     let mut road_polys_by_level: HashMap<i8, Vec<(Vec<P2>, (P2, P2))>> = HashMap::new();
     for tc in &jlayout.trimmed_corridors {
-        if tc.carriageway_polygon.len() >= 3 {
-            let bb = crate::geom2d::bbox(&tc.carriageway_polygon);
+        for poly in tc.all_carriageway_polygons() {
+            let bb = crate::geom2d::bbox(poly);
             road_polys_by_level
                 .entry(tc.level_id)
                 .or_default()
-                .push((tc.carriageway_polygon.clone(), bb));
+                .push((poly.clone(), bb));
         }
     }
     for j in &jlayout.junctions {

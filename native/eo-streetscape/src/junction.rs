@@ -41,12 +41,25 @@ pub struct TrimmedCorridor {
     pub right_kerb_edge: Vec<P2>,
     /// Closed carriageway polygon (positive winding), exact match at both mouths.
     pub carriageway_polygon: Vec<P2>,
+    /// Additional disconnected carriageway pieces preserved when exact `i_overlay` seam clipping
+    /// splits a corridor around a crossing deck or wide junction (e.g. toll-plaza fan).
+    #[serde(default)]
+    pub extra_carriageway_polygons: Vec<Vec<P2>>,
     /// Start mouth edge `[left_pt, right_pt]` in corridor local frame.
     pub start_mouth: [P2; 2],
     /// End mouth edge `[left_pt, right_pt]` in corridor local frame.
     pub end_mouth: [P2; 2],
     /// True if `carriageway_polygon` was exact-clipped against a grazing junction or corridor seam.
     pub seam_clipped: bool,
+}
+
+impl TrimmedCorridor {
+    /// Iterate over every valid carriageway polygon piece (primary + any preserved split pieces).
+    pub fn all_carriageway_polygons(&self) -> impl Iterator<Item = &Vec<P2>> {
+        std::iter::once(&self.carriageway_polygon)
+            .chain(self.extra_carriageway_polygons.iter())
+            .filter(|p| p.len() >= 3)
+    }
 }
 
 /// One corner fillet kerb polyline connecting leg `leg_a`'s right kerb to leg `leg_b`'s left kerb.
@@ -181,6 +194,14 @@ pub fn build_junctions_and_shed(
     let ramp_run = (curb_h / ramp_slope.max(0.01)).max(rb.detectable_warning_depth()?);
     let lane_w = rb.lane_width_urban()?;
     let sedan_min = rb.vehicle_width_max()?.min(crate::validate::SEDAN_MIN_LANE_M);
+    let fwy_sh_right = rb.shoulder_right_width()?;
+    let (fwy_sh_left, _) = rb.ramp_shoulders()?;
+
+    // Pre-pass: weld narrow grass slivers between parallel same-direction ground motorway lanes
+    // (e.g. toll-plaza approach fans where individual 1-lane OSM ways sit 4.8-7.0 m apart) by
+    // expanding ONLY their facing Caltrans paved `EmergencyShoulder` (never widening over a
+    // tunnel cut, across opposing medians, or shifting any travel lane centerline!).
+    weld_parallel_motorway_shoulders(net, sections, fwy_sh_left, fwy_sh_right);
 
     let mut final_corridors: Vec<TrimmedCorridor> = Vec::new();
     let mut final_junctions: Vec<JunctionArea> = Vec::new();
@@ -268,9 +289,15 @@ pub fn build_junctions_and_shed(
                             }
                         }
                     }
-                    // Smooth collinear width-change transitions (e.g. Market St 4-lane -> 2-lane)
-                    // over a gradual taper on the wider leg instead of an abrupt 45° trapezoid!
-                    if cos_bend < -0.85 && delta_w > 0.35 {
+                    // Smooth collinear width-change transitions on urban streets (e.g. Market St
+                    // 4-lane -> 2-lane) over a gradual taper on the wider leg instead of an abrupt
+                    // 45° trapezoid — never crushing a multi-lane motorway/toll plaza (e.g. 8-lane
+                    // Presidio Pkwy) down to a 1-lane slip!
+                    let urban_step = !ca.is_motorway_or_ramp()
+                        && !cb.is_motorway_or_ramp()
+                        && delta_w > 0.35
+                        && delta_w <= 5.0;
+                    if cos_bend < -0.85 && urban_step {
                         let taper_len = (delta_w * 4.5).min(18.0);
                         if ha_l + ha_r >= hb_l + hb_r {
                             ta_req = ta_req.max(taper_len.min(ca.length() * 0.35));
@@ -476,20 +503,18 @@ pub fn build_junctions_and_shed(
                     // Parallel side-by-side corridors: apply rulebook Shedding Ladder ONLY when
                     // the two corridors genuinely overlap along a substantial fraction of their
                     // length (>= 25% of the smaller corridor's area), NOT when an off-ramp or
-                    // Y-branch merely grazes one end by a few percent, and NEVER shrink parallel
-                    // same-direction single-lane motorway/ramp lanes (e.g. toll plaza lanes)
-                    // below their lane width — exact `i_overlay` seam clipping joins touching
-                    // lanes cleanly at 0.000 m without opening grass strips between lanes!
+                    // Y-branch merely grazes one end by a few percent, and NEVER shed lanes off
+                    // parallel same-direction motorways/toll-plaza fans (`parallel_fwy`) —
+                    // exact `i_overlay` seam clipping (preserving split pieces) joins them
+                    // cleanly at 0.000 m without crushing multi-lane toll plazas or opening
+                    // grass strips between lanes!
                     let parallel_fwy = ca.is_motorway_or_ramp()
                         && cb.is_motorway_or_ramp()
                         && ca.oneway != crate::ingest::SourceOneway::Both
                         && cb.oneway != crate::ingest::SourceOneway::Both
                         && dot(dir_a, dir_b) > 0.72;
-                    let parallel_single_motorway = parallel_fwy
-                        && sections[ci].strips.iter().filter(|s| s.kind.is_drivable_motor_lane()).count() <= 1
-                        && sections[cj].strips.iter().filter(|s| s.kind.is_drivable_motor_lane()).count() <= 1;
                     if !share_cluster
-                        && !parallel_single_motorway
+                        && !parallel_fwy
                         && dot(dir_a, dir_b).abs() > 0.72
                         && overlap_a >= 0.25 * area_a.min(area_b).max(1e-3)
                     {
@@ -689,10 +714,15 @@ pub fn build_junctions_and_shed(
                 let mut clips: Vec<Vec<P2>> = Vec::new();
                 let mut best_j: Option<(usize, f64)> = None;
                 for (lvl, cl_idx, jp) in &j_polys_by_level {
-                    if *lvl == tc.level_id
-                        && crate::geom2d::polygons_strictly_overlap(&tc.carriageway_polygon, jp, 0.08)
-                    {
-                        let ov = crate::geom2d::poly_overlap_area(&tc.carriageway_polygon, jp);
+                    if *lvl != tc.level_id {
+                        continue;
+                    }
+                    let ov: f64 = tc
+                        .all_carriageway_polygons()
+                        .filter(|p| crate::geom2d::polygons_strictly_overlap(p, jp, 0.08))
+                        .map(|p| crate::geom2d::poly_overlap_area(p, jp))
+                        .sum();
+                    if ov > 0.0 {
                         if best_j.is_none_or(|b| ov > b.1) {
                             best_j = Some((*cl_idx, ov));
                         }
@@ -700,20 +730,26 @@ pub fn build_junctions_and_shed(
                     }
                 }
                 if !clips.is_empty() {
-                    let diff = crate::geom2d::poly_difference(&tc.carriageway_polygon, &clips);
-                    let best = diff.into_iter().max_by(|a, b| {
-                        crate::geom2d::polygon_area(&a.outer).total_cmp(&crate::geom2d::polygon_area(&b.outer))
-                    });
-                    if let Some(best) = best {
-                        if crate::geom2d::polygon_area(&best.outer) >= 0.25 {
-                            tc.carriageway_polygon = best.outer;
-                            tc.seam_clipped = true;
-                        } else if let Some((cl_idx, _)) = best_j {
-                            let c = &net.corridors[ci];
-                            if !c.roundabout || c.length() < 15.0 {
-                                extra_absorb.push((ci, cl_idx));
+                    let mut pieces: Vec<(f64, Vec<P2>)> = Vec::new();
+                    for p in tc.all_carriageway_polygons() {
+                        for d in crate::geom2d::poly_difference(p, &clips) {
+                            let a = crate::geom2d::polygon_area(&d.outer);
+                            if a >= 0.25 {
+                                pieces.push((a, d.outer));
                             }
                         }
+                    }
+                    pieces.sort_by(|a, b| b.0.total_cmp(&a.0));
+                    if !pieces.is_empty() {
+                        let primary = pieces.remove(0).1;
+                        let extras: Vec<Vec<P2>> = pieces
+                            .into_iter()
+                            .filter(|(a, _)| *a >= 2.0)
+                            .map(|(_, poly)| poly)
+                            .collect();
+                        tc.carriageway_polygon = primary;
+                        tc.extra_carriageway_polygons = extras;
+                        tc.seam_clipped = true;
                     } else if let Some((cl_idx, _)) = best_j {
                         let c = &net.corridors[ci];
                         if !c.roundabout || c.length() < 15.0 {
@@ -733,11 +769,13 @@ pub fn build_junctions_and_shed(
                 }
                 let mut clips: Vec<Vec<P2>> = Vec::new();
                 for tc in &trimmed_corridors {
-                    if tc.level_id == j.level_id
-                        && tc.carriageway_polygon.len() >= 3
-                        && crate::geom2d::polygons_strictly_overlap(&j.polygon, &tc.carriageway_polygon, 0.08)
-                    {
-                        clips.push(tc.carriageway_polygon.clone());
+                    if tc.level_id != j.level_id {
+                        continue;
+                    }
+                    for p in tc.all_carriageway_polygons() {
+                        if crate::geom2d::polygons_strictly_overlap(&j.polygon, p, 0.08) {
+                            clips.push(p.clone());
+                        }
                     }
                 }
                 if !clips.is_empty() {
@@ -759,8 +797,15 @@ pub fn build_junctions_and_shed(
 
             let mut order: Vec<usize> = (0..trimmed_corridors.len()).collect();
             order.sort_by(|&a, &b| {
-                crate::geom2d::polygon_area(&trimmed_corridors[b].carriageway_polygon)
-                    .total_cmp(&crate::geom2d::polygon_area(&trimmed_corridors[a].carriageway_polygon))
+                let area_a: f64 = trimmed_corridors[a]
+                    .all_carriageway_polygons()
+                    .map(|p| crate::geom2d::polygon_area(p))
+                    .sum();
+                let area_b: f64 = trimmed_corridors[b]
+                    .all_carriageway_polygons()
+                    .map(|p| crate::geom2d::polygon_area(p))
+                    .sum();
+                area_b.total_cmp(&area_a)
             });
             for idx_pos in 0..order.len() {
                 let ci = order[idx_pos];
@@ -770,31 +815,47 @@ pub fn build_junctions_and_shed(
                     if trimmed_corridors[prev_ci].level_id != trimmed_corridors[ci].level_id {
                         continue;
                     }
-                    if crate::geom2d::polygons_strictly_overlap(
-                        &trimmed_corridors[ci].carriageway_polygon,
-                        &trimmed_corridors[prev_ci].carriageway_polygon,
-                        0.08,
-                    ) {
-                        let ov = crate::geom2d::poly_overlap_area(
-                            &trimmed_corridors[ci].carriageway_polygon,
-                            &trimmed_corridors[prev_ci].carriageway_polygon,
-                        );
-                        if best_c.is_none_or(|b| ov > b.1) {
-                            best_c = Some((prev_ci, ov));
+                    let mut ov_sum = 0.0f64;
+                    for pp in trimmed_corridors[prev_ci].all_carriageway_polygons() {
+                        let touches = trimmed_corridors[ci]
+                            .all_carriageway_polygons()
+                            .any(|cp| crate::geom2d::polygons_strictly_overlap(cp, pp, 0.08));
+                        if touches {
+                            for cp in trimmed_corridors[ci].all_carriageway_polygons() {
+                                ov_sum += crate::geom2d::poly_overlap_area(cp, pp);
+                            }
+                            clips.push(pp.clone());
                         }
-                        clips.push(trimmed_corridors[prev_ci].carriageway_polygon.clone());
+                    }
+                    if ov_sum > 0.0 && best_c.is_none_or(|b| ov_sum > b.1) {
+                        best_c = Some((prev_ci, ov_sum));
                     }
                 }
                 if !clips.is_empty() {
-                    let orig_area = crate::geom2d::polygon_area(&trimmed_corridors[ci].carriageway_polygon);
+                    let orig_area: f64 = trimmed_corridors[ci]
+                        .all_carriageway_polygons()
+                        .map(|p| crate::geom2d::polygon_area(p))
+                        .sum();
                     let c_len = crate::geom2d::polyline_length(&trimmed_corridors[ci].centerline).max(1.0);
-                    let diff = crate::geom2d::poly_difference(&trimmed_corridors[ci].carriageway_polygon, &clips);
-                    let best = diff.into_iter().max_by(|a, b| {
-                        crate::geom2d::polygon_area(&a.outer).total_cmp(&crate::geom2d::polygon_area(&b.outer))
-                    });
+                    let mut pieces: Vec<(f64, Vec<P2>)> = Vec::new();
+                    for cp in trimmed_corridors[ci].all_carriageway_polygons() {
+                        for d in crate::geom2d::poly_difference(cp, &clips) {
+                            let a = crate::geom2d::polygon_area(&d.outer);
+                            if a >= 0.25 {
+                                pieces.push((a, d.outer));
+                            }
+                        }
+                    }
+                    pieces.sort_by(|a, b| b.0.total_cmp(&a.0));
+                    let total_rem: f64 = pieces
+                        .iter()
+                        .enumerate()
+                        .filter(|(k, (a, _))| *k == 0 || *a >= 2.0)
+                        .map(|(_, (a, _))| *a)
+                        .sum();
                     let mut folded = false;
-                    if let Some(best) = best {
-                        let best_area = crate::geom2d::polygon_area(&best.outer);
+                    if !pieces.is_empty() {
+                        let best_area = total_rem;
                         let parallel_to_host = best_c.is_some_and(|(host_ci, _)| {
                             let tc_a = &trimmed_corridors[ci];
                             let tc_b = &trimmed_corridors[host_ci];
@@ -810,7 +871,14 @@ pub fn build_junctions_and_shed(
                             && best_area < orig_area * 0.55
                             && (best_area / c_len) < sedan_min;
                         if best_area >= 0.25 && !reduced_to_sliver {
-                            trimmed_corridors[ci].carriageway_polygon = best.outer;
+                            let primary = pieces.remove(0).1;
+                            let extras: Vec<Vec<P2>> = pieces
+                                .into_iter()
+                                .filter(|(a, _)| *a >= 2.0)
+                                .map(|(_, poly)| poly)
+                                .collect();
+                            trimmed_corridors[ci].carriageway_polygon = primary;
+                            trimmed_corridors[ci].extra_carriageway_polygons = extras;
                             trimmed_corridors[ci].seam_clipped = true;
                         } else if let Some((host_ci, _)) = best_c {
                             let c = &net.corridors[ci];
@@ -818,7 +886,14 @@ pub fn build_junctions_and_shed(
                                 extra_fold.push((ci, host_ci));
                                 folded = true;
                             } else if best_area >= 0.25 {
-                                trimmed_corridors[ci].carriageway_polygon = best.outer;
+                                let primary = pieces.remove(0).1;
+                                let extras: Vec<Vec<P2>> = pieces
+                                    .into_iter()
+                                    .filter(|(a, _)| *a >= 2.0)
+                                    .map(|(_, poly)| poly)
+                                    .collect();
+                                trimmed_corridors[ci].carriageway_polygon = primary;
+                                trimmed_corridors[ci].extra_carriageway_polygons = extras;
                                 trimmed_corridors[ci].seam_clipped = true;
                             }
                         }
@@ -934,6 +1009,7 @@ fn build_trimmed_corridors(
             left_kerb_edge,
             right_kerb_edge,
             carriageway_polygon,
+            extra_carriageway_polygons: Vec::new(),
             start_mouth,
             end_mouth,
             seam_clipped: false,
@@ -1299,15 +1375,178 @@ fn build_junction_areas(
             }
             let hits_tc = trimmed_corridors.iter().any(|tc| {
                 tc.level_id == 0
-                    && tc.carriageway_polygon.len() >= 3
-                    && (crate::geom2d::point_in_polygon(c, &tc.carriageway_polygon)
-                        || crate::geom2d::poly_overlap_area(&r.polygon, &tc.carriageway_polygon) > r_area * 0.15)
+                    && tc.all_carriageway_polygons().any(|p| {
+                        crate::geom2d::point_in_polygon(c, p)
+                            || crate::geom2d::poly_overlap_area(&r.polygon, p) > r_area * 0.15
+                    })
             });
             !hits_tc
         });
     }
 
     junctions
+}
+
+/// Weld narrow grass gaps between parallel same-direction ground motorway lanes (e.g. toll-plaza
+/// approach fans) by expanding ONLY their facing Caltrans paved `EmergencyShoulder`, capped by
+/// `fwy_sh_right` (`rb.freeway_shoulder_right_min()`). Never widens over a tunnel cut, across
+/// opposing divided medians, or shifts any travel-lane centerline.
+fn weld_parallel_motorway_shoulders(
+    net: &CleanedNetwork,
+    sections: &mut [CorridorSection],
+    fwy_sh_left: f64,
+    fwy_sh_right: f64,
+) {
+    let n = net.corridors.len();
+    let mut need_l = vec![0.0f64; n];
+    let mut need_r = vec![0.0f64; n];
+    let travel_dir = |c: &crate::network::Corridor| -> P2 {
+        let d = normalize(sub(*c.points.last().unwrap(), c.points[0]));
+        if c.oneway == crate::ingest::SourceOneway::Reverse {
+            scale(d, -1.0)
+        } else {
+            d
+        }
+    };
+    let sample_at = |pts: &[P2], cum: &[f64], s: f64| -> (P2, P2) {
+        let total = *cum.last().unwrap_or(&0.0);
+        let s = s.clamp(0.0, total);
+        for k in 0..pts.len().saturating_sub(1) {
+            if s <= cum[k + 1] + 1e-6 || k + 2 == pts.len() {
+                let seg = (cum[k + 1] - cum[k]).max(1e-6);
+                let t = ((s - cum[k]) / seg).clamp(0.0, 1.0);
+                let p = [
+                    pts[k][0] + (pts[k + 1][0] - pts[k][0]) * t,
+                    pts[k][1] + (pts[k + 1][1] - pts[k][1]) * t,
+                ];
+                let d = normalize(sub(pts[k + 1], pts[k]));
+                return (p, d);
+            }
+        }
+        (pts[0], [1.0, 0.0])
+    };
+
+    let cums: Vec<Vec<f64>> = net
+        .corridors
+        .iter()
+        .map(|c| crate::geom2d::arc_lengths(&c.points))
+        .collect();
+
+    for ci in 0..n {
+        let ca = &net.corridors[ci];
+        if ca.level_id != 0
+            || ca.over_cut
+            || ca.highway != "motorway"
+            || ca.oneway == crate::ingest::SourceOneway::Both
+            || ca.points.len() < 2
+        {
+            continue;
+        }
+        let len_a = *cums[ci].last().unwrap_or(&0.0);
+        if len_a < 12.0 {
+            continue;
+        }
+        let dir_a = travel_dir(ca);
+        let bba = crate::geom2d::bbox(&ca.points);
+        for cj in (ci + 1)..n {
+            let cb = &net.corridors[cj];
+            if cb.level_id != 0
+                || cb.over_cut
+                || cb.highway != "motorway"
+                || cb.oneway == crate::ingest::SourceOneway::Both
+                || cb.points.len() < 2
+            {
+                continue;
+            }
+            let len_b = *cums[cj].last().unwrap_or(&0.0);
+            if len_b < 12.0 || dot(dir_a, travel_dir(cb)) <= 0.85 {
+                continue;
+            }
+            let bbb = crate::geom2d::bbox(&cb.points);
+            if !crate::geom2d::bboxes_overlap(bba, bbb, fwy_sh_right * 4.0 + 10.0) {
+                continue;
+            }
+            let mut count = 0usize;
+            let mut s_lo = f64::INFINITY;
+            let mut s_hi = f64::NEG_INFINITY;
+            let mut min_gap = f64::INFINITY;
+            let mut max_gap = f64::NEG_INFINITY;
+            let mut vote_right_a = 0i32;
+            let mut vote_right_b = 0i32;
+            for &frac in &[0.15, 0.27, 0.39, 0.50, 0.61, 0.73, 0.85] {
+                let sa = len_a * frac;
+                let (pa, mut ta) = sample_at(&ca.points, &cums[ci], sa);
+                if ca.oneway == crate::ingest::SourceOneway::Reverse {
+                    ta = scale(ta, -1.0);
+                }
+                let Some((sb, signed_b, sep, pt_b)) =
+                    crate::geom2d::project_point_to_polyline(pa, &cb.points)
+                else {
+                    continue;
+                };
+                if sb <= 0.5 || sb >= len_b - 0.5 || sep < 2.2 {
+                    continue;
+                }
+                let (_, mut tb) = sample_at(&cb.points, &cums[cj], sb);
+                if cb.oneway == crate::ingest::SourceOneway::Reverse {
+                    tb = scale(tb, -1.0);
+                }
+                if dot(ta, tb) <= 0.85 {
+                    continue;
+                }
+                let Some((_, signed_a, _, _)) =
+                    crate::geom2d::project_point_to_polyline(pt_b, &ca.points)
+                else {
+                    continue;
+                };
+                let ha = if signed_a >= 0.0 {
+                    sections[ci].carriage_right_m
+                } else {
+                    sections[ci].carriage_left_m
+                };
+                let hb = if signed_b >= 0.0 {
+                    sections[cj].carriage_right_m
+                } else {
+                    sections[cj].carriage_left_m
+                };
+                let gap = sep - (ha + hb);
+                count += 1;
+                s_lo = s_lo.min(sa);
+                s_hi = s_hi.max(sa);
+                min_gap = min_gap.min(gap);
+                max_gap = max_gap.max(gap);
+                vote_right_a += if signed_a >= 0.0 { 1 } else { -1 };
+                vote_right_b += if signed_b >= 0.0 { 1 } else { -1 };
+            }
+            if count >= 2
+                && (s_hi - s_lo) >= 10.0
+                && max_gap > 0.02
+                && max_gap <= fwy_sh_right * 1.10
+                && min_gap <= fwy_sh_left
+            {
+                let add_each = (0.5 * max_gap + 0.18).min(fwy_sh_right);
+                if vote_right_a >= 0 {
+                    need_r[ci] = need_r[ci].max(add_each);
+                } else {
+                    need_l[ci] = need_l[ci].max(add_each);
+                }
+                if vote_right_b >= 0 {
+                    need_r[cj] = need_r[cj].max(add_each);
+                } else {
+                    need_l[cj] = need_l[cj].max(add_each);
+                }
+            }
+        }
+    }
+
+    for ci in 0..n {
+        if need_l[ci] > 0.02 {
+            sections[ci].expand_motorway_shoulder_side(false, need_l[ci], fwy_sh_right);
+        }
+        if need_r[ci] > 0.02 {
+            sections[ci].expand_motorway_shoulder_side(true, need_r[ci], fwy_sh_right);
+        }
+    }
 }
 
 /// Smooth quadratic Bezier / circular corner kerb curve from `p_a` (leg A right edge,

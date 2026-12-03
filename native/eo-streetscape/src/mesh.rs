@@ -376,50 +376,54 @@ pub fn build_meshes_lod(
         let seed_base = (c.id & 0xFFFF_FFFF) as u32;
 
         // Populate LowerClearanceZone for ground corridors (Near LOD only; avoids duplicates).
-        if lod == StreetscapeLod::Near && c.level_id == 0 && !tc.carriageway_polygon.is_empty() {
+        if lod == StreetscapeLod::Near && c.level_id == 0 {
             let mid_y = prof.datum_at_s(total_len * 0.5);
-            handoff.lower_clearance_zones.push(LowerClearanceZone {
-                level_id: 0,
-                polygon_xz: tc.carriageway_polygon.clone(),
-                surface_y: mid_y,
-                required_headroom_m: heights.headroom_local_m,
-                forbid_columns: true,
-            });
+            for poly in tc.all_carriageway_polygons() {
+                handoff.lower_clearance_zones.push(LowerClearanceZone {
+                    level_id: 0,
+                    polygon_xz: poly.clone(),
+                    surface_y: mid_y,
+                    required_headroom_m: heights.headroom_local_m,
+                    forbid_columns: true,
+                });
+            }
         }
 
         if lod != StreetscapeLod::Near {
-            // Far/Coarse LOD: single clean triangulated carriageway polygon per corridor.
+            // Far/Coarse LOD: single clean triangulated carriageway polygon(s) per corridor.
             let rgba = color_for_surface(SurfaceKind::Asphalt);
-            let (verts, tris) = triangulate_polygon(&tc.carriageway_polygon, &[]);
-            for tri in tris {
-                let pts = tri.map(|vi| {
-                    let p = verts[vi];
-                    let y = if let Some((s_proj, _, _, _)) = project_point_to_polyline(p, &tc.centerline) {
-                        prof.datum_at_s(s_proj)
+            for poly in tc.all_carriageway_polygons() {
+                let (verts, tris) = triangulate_polygon(poly, &[]);
+                for tri in tris {
+                    let pts = tri.map(|vi| {
+                        let p = verts[vi];
+                        let y = if let Some((s_proj, _, _, _)) = project_point_to_polyline(p, &tc.centerline) {
+                            prof.datum_at_s(s_proj)
+                        } else {
+                            terrain.sample_ground(p[0], p[1]) + heights.road_lift_m
+                        };
+                        [p[0], y, p[1]]
+                    });
+                    let lvl_flag = if c.level_id > 0 {
+                        sem_flags::ELEVATED
+                    } else if c.level_id < 0 {
+                        sem_flags::UNDERGROUND
                     } else {
-                        terrain.sample_ground(p[0], p[1]) + heights.road_lift_m
+                        0
                     };
-                    [p[0], y, p[1]]
-                });
-                let lvl_flag = if c.level_id > 0 {
-                    sem_flags::ELEVATED
-                } else if c.level_id < 0 {
-                    sem_flags::UNDERGROUND
-                } else {
-                    0
-                };
-                let sems = tri.map(|vi| VertexSemantics {
-                    surface_kind: SurfaceKind::Asphalt as u8,
-                    material_id: material_id_for(SurfaceKind::Asphalt),
-                    lane_id: 0,
-                    uv: [verts[vi][0] as f32, verts[vi][1] as f32],
-                    wheel_path_coord: -2.0,
-                    stop_line_dist_m: -1.0,
-                    gutter_dist_m: -1.0,
-                    wear_seed: seed_base,
-                    flags: lvl_flag,
-                });
-                emit_tri!(pts, rgba, SurfaceKind::Asphalt, sems);
+                    let sems = tri.map(|vi| VertexSemantics {
+                        surface_kind: SurfaceKind::Asphalt as u8,
+                        material_id: material_id_for(SurfaceKind::Asphalt),
+                        lane_id: 0,
+                        uv: [verts[vi][0] as f32, verts[vi][1] as f32],
+                        wheel_path_coord: -2.0,
+                        stop_line_dist_m: -1.0,
+                        gutter_dist_m: -1.0,
+                        wear_seed: seed_base,
+                        flags: lvl_flag,
+                    });
+                    emit_tri!(pts, rgba, SurfaceKind::Asphalt, sems);
+                }
             }
             continue;
         }
@@ -549,42 +553,44 @@ pub fn build_meshes_lod(
                 if tc.seam_clipped {
                     let mut quad2d = vec![edge_lo[i], edge_lo[i + 1], edge_hi[i + 1], edge_hi[i]];
                     crate::geom2d::ensure_positive_winding(&mut quad2d);
-                    for clipped in crate::geom2d::poly_intersection(&quad2d, &tc.carriageway_polygon) {
-                        let (cv, ct) = triangulate_polygon(&clipped.outer, &clipped.holes);
-                        for tri in ct {
-                            let pts = tri.map(|vi| {
-                                let p2 = cv[vi];
-                                let (sp, up) = project_point_to_polyline(p2, &tc.centerline)
-                                    .map(|(s, u, _, _)| (s, u))
-                                    .unwrap_or((sa, u_lo_a));
-                                let d_v = if c.level_id == 0 {
-                                    terrain.sample_ground(p2[0], p2[1]) + heights.road_lift_m
-                                } else {
-                                    prof.datum_at_s(sp)
-                                };
-                                let h_v = if up >= 0.0 {
-                                    sec.carriageway_half_right_at(s0 + sp)
-                                } else {
-                                    sec.carriageway_half_left_at(s0 + sp)
-                                };
-                                [p2[0], heights.cross_section_y(d_v, up, h_v, sec.has_kerb), p2[1]]
-                            });
-                            let sems = tri.map(|vi| {
-                                let p2 = cv[vi];
-                                let (sp, up) = project_point_to_polyline(p2, &tc.centerline)
-                                    .map(|(s, u, _, _)| (s, u))
-                                    .unwrap_or((sa, u_lo_a));
-                                let h_v = if up >= 0.0 {
-                                    sec.carriageway_half_right_at(s0 + sp)
-                                } else {
-                                    sec.carriageway_half_left_at(s0 + sp)
-                                };
-                                let w_mid = (strip.u_lo + strip.u_hi) * 0.5;
-                                let w_half = ((strip.u_hi - strip.u_lo) * 0.5).max(0.1);
-                                let wheel = ((up - w_mid) / w_half).clamp(-1.0, 1.0) as f32;
-                                make_sem(sp, up, wheel, (h_v - up.abs()).max(0.0) as f32)
-                            });
-                            emit_tri!(pts, rgba, skind, sems);
+                    for clip_poly in tc.all_carriageway_polygons() {
+                        for clipped in crate::geom2d::poly_intersection(&quad2d, clip_poly) {
+                            let (cv, ct) = triangulate_polygon(&clipped.outer, &clipped.holes);
+                            for tri in ct {
+                                let pts = tri.map(|vi| {
+                                    let p2 = cv[vi];
+                                    let (sp, up) = project_point_to_polyline(p2, &tc.centerline)
+                                        .map(|(s, u, _, _)| (s, u))
+                                        .unwrap_or((sa, u_lo_a));
+                                    let d_v = if c.level_id == 0 {
+                                        terrain.sample_ground(p2[0], p2[1]) + heights.road_lift_m
+                                    } else {
+                                        prof.datum_at_s(sp)
+                                    };
+                                    let h_v = if up >= 0.0 {
+                                        sec.carriageway_half_right_at(s0 + sp)
+                                    } else {
+                                        sec.carriageway_half_left_at(s0 + sp)
+                                    };
+                                    [p2[0], heights.cross_section_y(d_v, up, h_v, sec.has_kerb), p2[1]]
+                                });
+                                let sems = tri.map(|vi| {
+                                    let p2 = cv[vi];
+                                    let (sp, up) = project_point_to_polyline(p2, &tc.centerline)
+                                        .map(|(s, u, _, _)| (s, u))
+                                        .unwrap_or((sa, u_lo_a));
+                                    let h_v = if up >= 0.0 {
+                                        sec.carriageway_half_right_at(s0 + sp)
+                                    } else {
+                                        sec.carriageway_half_left_at(s0 + sp)
+                                    };
+                                    let w_mid = (strip.u_lo + strip.u_hi) * 0.5;
+                                    let w_half = ((strip.u_hi - strip.u_lo) * 0.5).max(0.1);
+                                    let wheel = ((up - w_mid) / w_half).clamp(-1.0, 1.0) as f32;
+                                    make_sem(sp, up, wheel, (h_v - up.abs()).max(0.0) as f32)
+                                });
+                                emit_tri!(pts, rgba, skind, sems);
+                            }
                         }
                     }
                 } else {
@@ -610,13 +616,15 @@ pub fn build_meshes_lod(
                     }
                 }
                 for otc in &jlayout.trimmed_corridors {
-                    if otc.corridor_id == tc.corridor_id || otc.level_id != 0 || otc.carriageway_polygon.len() < 3 {
+                    if otc.corridor_id == tc.corridor_id || otc.level_id != 0 {
                         continue;
                     }
-                    if point_in_polygon(p, &otc.carriageway_polygon)
-                        || (margin > 0.0 && crate::geom2d::distance_to_ring_boundary(p, &otc.carriageway_polygon) <= margin)
-                    {
-                        return true;
+                    for poly in otc.all_carriageway_polygons() {
+                        if point_in_polygon(p, poly)
+                            || (margin > 0.0 && crate::geom2d::distance_to_ring_boundary(p, poly) <= margin)
+                        {
+                            return true;
+                        }
                     }
                 }
                 for cw in &contract.pedestrian_graph.crosswalks {
@@ -646,10 +654,12 @@ pub fn build_meshes_lod(
                 if pt_in_or_near_road(out_probe, 0.0) {
                     return true;
                 }
-                if tc.seam_clipped && tc.carriageway_polygon.len() >= 3 {
-                    let near_bnd = tc.carriageway_polygon.iter().enumerate().any(|(k, &p0)| {
-                        let p1 = tc.carriageway_polygon[(k + 1) % tc.carriageway_polygon.len()];
-                        crate::geom2d::project_point_to_segment(mid, p0, p1).2 <= 0.25
+                if tc.seam_clipped {
+                    let near_bnd = tc.all_carriageway_polygons().any(|poly| {
+                        poly.iter().enumerate().any(|(k, &p0)| {
+                            let p1 = poly[(k + 1) % poly.len()];
+                            crate::geom2d::project_point_to_segment(mid, p0, p1).2 <= 0.25
+                        })
                     });
                     if !near_bnd {
                         return true;
@@ -1305,10 +1315,10 @@ pub fn build_meshes_lod(
     //    (RedCurbPaint is already rendered directly onto CurbFace & CurbTop via `red_curb_polys`!)
     let eval_marking_y = |p: P2, level_id: i8| -> f64 {
         for (tc, sec) in jlayout.trimmed_corridors.iter().zip(sections.iter()) {
-            if tc.level_id != level_id || tc.centerline.len() < 2 || tc.carriageway_polygon.len() < 3 {
+            if tc.level_id != level_id || tc.centerline.len() < 2 {
                 continue;
             }
-            if point_in_polygon(p, &tc.carriageway_polygon) {
+            if tc.all_carriageway_polygons().any(|poly| point_in_polygon(p, poly)) {
                 if let Some((s_proj, u_signed, _, _)) = project_point_to_polyline(p, &tc.centerline) {
                     let datum = if level_id == 0 {
                         terrain.sample_ground(p[0], p[1]) + heights.road_lift_m

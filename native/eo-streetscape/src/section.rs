@@ -612,6 +612,89 @@ impl CorridorSection {
 
         Ok(changed)
     }
+
+    /// Expand ONLY the facing side (`right = true` -> `+u`, `right = false` -> `-u`) of a
+    /// motorway's `EmergencyShoulder` by `extra_m` (capped at `max_shoulder_m` total paved
+    /// shoulder on that side) WITHOUT shifting any `Travel` lane `[u_lo, u_hi]` or the
+    /// opposite outer kerb edge. Used to weld narrow grass gaps between parallel same-direction
+    /// toll-plaza / freeway lanes cleanly asphalt-to-asphalt.
+    pub fn expand_motorway_shoulder_side(
+        &mut self,
+        right: bool,
+        extra_m: f64,
+        max_shoulder_m: f64,
+    ) -> bool {
+        if extra_m <= 0.02 || max_shoulder_m <= 0.0 {
+            return false;
+        }
+        let mut sh_idx: Option<usize> = None;
+        for (i, s) in self.strips.iter().enumerate() {
+            if s.kind == StripKind::EmergencyShoulder {
+                if right && s.center_u() >= 0.0 {
+                    sh_idx = Some(i);
+                } else if !right && s.center_u() <= 0.0 {
+                    sh_idx = Some(i);
+                }
+            }
+        }
+        let cur_sh = sh_idx.map_or(0.0, |i| self.strips[i].width());
+        let add = extra_m.min((max_shoulder_m - cur_sh).max(0.0));
+        if add <= 0.02 {
+            return false;
+        }
+        if right {
+            if let Some(i) = sh_idx {
+                self.strips[i].u_hi += add;
+            } else {
+                let u0 = self.carriage_right_m;
+                let ord = self.strips.len() as u16;
+                let dir = self.strips.iter().find(|s| s.direction != 0).map_or(1, |s| s.direction);
+                self.strips.push(StripSpec {
+                    ordinal: ord,
+                    kind: StripKind::EmergencyShoulder,
+                    role: Some(LaneRole::EmergencyShoulder),
+                    direction: dir,
+                    u_lo: u0,
+                    u_hi: u0 + add,
+                    parking_hint: ParkingSideHint::None,
+                });
+            }
+            for s in &mut self.strips {
+                if s.kind == StripKind::Barrier && s.center_u() >= 0.0 {
+                    s.u_lo += add;
+                    s.u_hi += add;
+                }
+            }
+            self.carriage_right_m += add;
+        } else {
+            if let Some(i) = sh_idx {
+                self.strips[i].u_lo -= add;
+            } else {
+                let u0 = -self.carriage_left_m;
+                let ord = self.strips.len() as u16;
+                let dir = self.strips.iter().find(|s| s.direction != 0).map_or(1, |s| s.direction);
+                self.strips.push(StripSpec {
+                    ordinal: ord,
+                    kind: StripKind::EmergencyShoulder,
+                    role: Some(LaneRole::EmergencyShoulder),
+                    direction: dir,
+                    u_lo: u0 - add,
+                    u_hi: u0,
+                    parking_hint: ParkingSideHint::None,
+                });
+            }
+            for s in &mut self.strips {
+                if s.kind == StripKind::Barrier && s.center_u() <= 0.0 {
+                    s.u_lo -= add;
+                    s.u_hi -= add;
+                }
+            }
+            self.carriage_left_m += add;
+        }
+        self.strips
+            .sort_by(|a, b| a.u_lo.total_cmp(&b.u_lo).then(a.ordinal.cmp(&b.ordinal)));
+        true
+    }
 }
 
 fn lane_width_for_class(highway: &str, rb: &Rulebook) -> Result<f64> {
