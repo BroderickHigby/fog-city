@@ -911,6 +911,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             flag if crate::kit_look_switch(flag) => {}
             // (`--light-balance`, eo-render light_balance.rs) read from `raw` in `intercept`
             flag if eo_render::light_balance::is_switch(flag) => {}
+            // (`--window-glass`; off by default, not in the play look) read by eo_render::hybrid_rooms::window_glass_from_args
+            "--window-glass" | "--no-window-glass" => {}
             flag if test_character.parse(flag, &mut val)? => {}
             other => anyhow::bail!("--play: unknown argument {other} (see native/eo-app/src/play.rs)"),
         }

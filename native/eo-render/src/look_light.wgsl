@@ -1314,6 +1314,11 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     }
     var indirect_s = sky_sr_spec(rad_e, ssr, fss, spec_occ); // (`--screen-reflect`) the occlusion on what the trace did not find
     // BLEND_GLASS_RT_HOOK
+// sf:WINDOW_GLASS+
+    if (glass) {
+        indirect_s = indirect_s * (1.0 - WG_FILM_REFL * wg_dirt); // (`--window-glass`, rooms.wgsl `wg_film`) the old glass's film
+    }
+// sf:end
     if (SF_HOUSE && measured_wall > 0.0) {
         // Rough plaster sees the enclosing passage in its broad reflection (the house's measured walls).
         let spec_e = mix(mix(rad_e, ssr.rgb, ssr.a), front_ambient / LK_PI, measured_wall * smoothstep(0.30, 0.75, rough));
@@ -1358,6 +1363,13 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         lk_rt_n = n;
         lk_rt_fss = max(fss, igu_f) * mix(0.86, 1.0, spec_occ);
         lk_rt_is_glass = true;
+// sf:WINDOW_GLASS+
+        // (`--window-glass`, rooms.wgsl `wg_single`, `wg_film`) a home's single glazing (two faces of
+        // F0 0.04, Schlick) in place of the sealed unit, and the old glass's film
+        let wg_r1 = 0.04 + 0.96 * pow(1.0 - max(dot(n, v), 1e-3), 4.0);
+        let wg_sg = (2.0 * wg_r1) / (1.0 + wg_r1) * mix(0.86, 1.0, spec_occ);
+        lk_rt_fss = mix(lk_rt_fss, min(lk_rt_fss, vec3<f32>(wg_sg)), wg_single) * (1.0 - WG_FILM_REFL * wg_dirt);
+// sf:end
     }
 // sf:AAA_BUILDINGS+
     if (SF_AAA_BRDF) {
