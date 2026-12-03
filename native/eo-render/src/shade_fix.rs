@@ -223,6 +223,34 @@ mod tests {
         with_enabled(false, || assert!(palms.iter().all(|k| !traced_palm(V_SPECIMEN + k))));
     }
 
+    /// The city pass's raster floor: the contact term leaves the sun only in the near city
+    /// pipelines, with `--rt-shadows` and the switch both on (the far layer and the props keep it).
+    #[test]
+    fn city_drops_the_contact_term_only_under_the_traced_shadow() {
+        let mark = "key = lk_key_unsh * kv.x;";
+        for base in [crate::look::ShaderFeatures::NONE, crate::look::ShaderFeatures::ALL] {
+            for rt_shadows in [false, true] {
+                for on in [false, true] {
+                    let f = crate::look::ShaderFeatures { rt_shadows, rt_reflect: rt_shadows, glass_rt: rt_shadows, ..base };
+                    let label = format!("rt_shadows={rt_shadows} shade_fix={on}");
+                    with_enabled(on, || {
+                        crate::look::with_shader_features(f, || {
+                            let city = crate::look::city_shader_source();
+                            assert_eq!(city.contains(mark), on && rt_shadows, "{label}: city");
+                            assert!(!crate::look::city_shader_source_far().contains(mark), "{label}: far layer");
+                            let props = crate::look::city_shader_source_variant_probes(crate::ambient::ShaderLevels::Plane, crate::look::ShadowLevels::Near, false);
+                            assert!(!props.contains(mark), "{label}: props");
+                            let m = wgpu::naga::front::wgsl::parse_str(&city).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(&city)));
+                            wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                                .validate(&m)
+                                .unwrap_or_else(|e| panic!("{label}: {e:?}"));
+                        })
+                    });
+                }
+            }
+        }
+    }
+
     /// The composite with the block in and out: both validate, the `min` is only in the on
     /// source, and the off source is byte-for-byte the source without the block's lines.
     #[test]
