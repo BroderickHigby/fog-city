@@ -391,8 +391,22 @@ pub fn solve_heights(
                 let g0 = terrain.sample_ground(a2[0], a2[1]);
                 let g1 = terrain.sample_ground(b2[0], b2[1]);
                 // If height drop/rise over a 2 m run exceeds the rulebook bank slope limit -> vertical retaining wall!
+                // Never emit a retaining wall whose midpoint cuts through a ground carriageway or junction!
+                let mid_rw = [(a2[0] + b2[0]) * 0.5, (a2[1] + b2[1]) * 0.5];
+                let cuts_road = jlayout.trimmed_corridors.iter().any(|otc| {
+                    otc.level_id == 0
+                        && otc.carriageway_polygon.len() >= 3
+                        && crate::geom2d::point_in_polygon(mid_rw, &otc.carriageway_polygon)
+                }) || jlayout.junctions.iter().any(|j| {
+                    j.level_id == 0
+                        && j.polygon.len() >= 3
+                        && crate::geom2d::point_in_polygon(mid_rw, &j.polygon)
+                });
+                if cuts_road {
+                    continue;
+                }
                 let bank_limit = bank_slope_max * 2.0 + curb_height_m;
-                if (y0 - g0).abs() > bank_limit || (y1 - g1).abs() > bank_limit {
+                if (y0 - g0).abs() > bank_limit * 1.45 || (y1 - g1).abs() > bank_limit * 1.45 {
                     let top0 = y0.max(g0);
                     let bot0 = y0.min(g0) - curb_height_m;
                     let top1 = y1.max(g1);

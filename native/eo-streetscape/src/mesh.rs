@@ -583,13 +583,49 @@ pub fn build_meshes_lod(
             }
         }
 
-        // Emit vertical kerb faces along left & right kerb edges on curbed ground corridors!
+        // Emit vertical kerb faces along left & right kerb edges on curbed ground corridors,
+        // skipping any segment whose midpoint crosses a junction, another ground carriageway,
+        // a crosswalk, or (when seam-clipped) sits interior to a clipped-away edge.
         if sec.has_kerb && c.level_id == 0 {
             let kf_rgba = color_for_surface(SurfaceKind::CurbFace);
+            let seg_is_blocked = |a: P2, b: P2| -> bool {
+                let mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+                for j in &jlayout.junctions {
+                    if j.level_id == 0 && j.polygon.len() >= 3 && point_in_polygon(mid, &j.polygon) {
+                        return true;
+                    }
+                }
+                for otc in &jlayout.trimmed_corridors {
+                    if otc.corridor_id == tc.corridor_id || otc.level_id != 0 || otc.carriageway_polygon.len() < 3 {
+                        continue;
+                    }
+                    if point_in_polygon(mid, &otc.carriageway_polygon) {
+                        return true;
+                    }
+                }
+                for cw in &contract.pedestrian_graph.crosswalks {
+                    if cw.level_id == 0 && cw.polygon_2d.len() >= 3 && point_in_polygon(mid, &cw.polygon_2d) {
+                        return true;
+                    }
+                }
+                if tc.seam_clipped && tc.carriageway_polygon.len() >= 3 {
+                    let near_bnd = tc.carriageway_polygon.iter().enumerate().any(|(k, &p0)| {
+                        let p1 = tc.carriageway_polygon[(k + 1) % tc.carriageway_polygon.len()];
+                        crate::geom2d::project_point_to_segment(mid, p0, p1).2 <= 0.25
+                    });
+                    if !near_bnd {
+                        return true;
+                    }
+                }
+                false
+            };
             for (side_k, kerb_pts) in [(0usize, &tc.left_kerb_edge), (1usize, &tc.right_kerb_edge)] {
                 for i in 0..kerb_pts.len().saturating_sub(1) {
                     let a = kerb_pts[i];
                     let b = kerb_pts[i + 1];
+                    if seg_is_blocked(a, b) {
+                        continue;
+                    }
                     let da = prof.datum_at_s(cum[i]);
                     let db = prof.datum_at_s(cum[i + 1]);
                     let ya_bot = da - heights.gutter_depth_m;

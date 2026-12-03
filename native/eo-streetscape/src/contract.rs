@@ -697,6 +697,22 @@ pub fn build_street_contract(
             let p_l = add(mouth.left_pt, scale(mouth.out_dir, 0.2 + cw_min_w * 0.5));
             let p_r = add(mouth.right_pt, scale(mouth.out_dir, 0.2 + cw_min_w * 0.5));
             let cw_poly = rect_along(p_l, p_r, cw_min_w * 0.5);
+            let cw_mid = [(p_l[0] + p_r[0]) * 0.5, (p_l[1] + p_r[1]) * 0.5];
+            let cw_area = crate::geom2d::polygon_area(&cw_poly).max(0.1);
+            // Skip degenerate or overlapping crosswalks at tight acute 5-6 leg junctions
+            // (e.g. Geary & Masonic) so two legs never paint overlapping skewed zebras!
+            let in_any_junction = jlayout.junctions.iter().any(|oj| {
+                oj.level_id == j.level_id
+                    && oj.polygon.len() >= 3
+                    && crate::geom2d::point_in_polygon(cw_mid, &oj.polygon)
+            });
+            let overlaps_existing_cw = crosswalks.iter().any(|prev| {
+                prev.level_id == j.level_id
+                    && crate::geom2d::poly_overlap_area(&cw_poly, &prev.polygon_2d) > cw_area * 0.12
+            });
+            if in_any_junction || overlaps_existing_cw {
+                continue;
+            }
 
             // Match the two curb ramps on this leg mouth!
             let ramp_l = j
