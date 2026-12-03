@@ -9,7 +9,7 @@
 //! fields; its `stoop` is recorded).
 
 use crate::classify::Classified;
-use crate::elevation::{BayRecord, OpeningRecord, Part, PartArgs, Plan, Shape, arc_points, trim_profile, trim_profile_d};
+use crate::elevation::{BayRecord, DOOR_LEAF_FOOT_M, DOOR_LEAF_GAPS_M, DOOR_LEAF_M, OpeningRecord, Part, PartArgs, Plan, Shape, arc_points, real_doors, trim_profile, trim_profile_d};
 use crate::frame::{Basis, Edge, Frame, P2, point_in_polygon};
 use crate::js::*;
 use crate::rng::Rng;
@@ -48,6 +48,8 @@ const GARAGE_DOOR_WIDTH: f64 = 2.55;
 const GARAGE_DOOR_HEIGHT: f64 = 2.15;
 const RISER_M: f64 = 0.18;
 const DOOR_CLEAR_M: f64 = 2.0;
+/// The entry's door frame (`entranceSpec.frameWidth`) and the stair porch's.
+const ENTRY_FRAME_M: f64 = 0.07;
 const PORCH_RECESS_M: f64 = 0.9;
 const WALL_THICKNESS_M: f64 = 0.28;
 const PICTURE_MAX_M: f64 = 3.0;
@@ -71,6 +73,19 @@ const STAIR_MAX_WIDTH: f64 = 1.3;
 const STAIR_DOOR: f64 = 2.05;
 pub const STUCCO_ROW_TRIANGLE_BUDGET: f64 = 2200.0;
 const ROOF_PLANT_RESERVE_TRI: f64 = 100.0;
+
+/// The stair porch's door opening over its top tread: `STAIR_DOOR`, or with `--real-doors`
+/// tall enough for a standard leaf (`DOOR_LEAF_M`) under the frame's head (2.13 m).
+fn stair_door() -> f64 {
+    if real_doors() { STAIR_DOOR.max(DOOR_LEAF_M + DOOR_LEAF_GAPS_M + ENTRY_FRAME_M) } else { STAIR_DOOR }
+}
+
+/// The stoop entry's opening over its top step: `DOOR_CLEAR_M` and 0.08 m of frame, or with
+/// `--real-doors` tall enough for a standard leaf under the frame's head (2.13 m).
+fn stoop_door_clear() -> f64 {
+    let before = DOOR_CLEAR_M + 0.08;
+    if real_doors() { before.max(DOOR_LEAF_M + DOOR_LEAF_GAPS_M + ENTRY_FRAME_M) } else { before }
+}
 
 /// Look development only (the `kit_export_obj` example): a list of (style, pitched
 /// roof) that every stucco row takes in turn by its seed, so one street shows the
@@ -791,7 +806,7 @@ pub fn spec(c: &Classified, frame: &Frame) -> J {
         let start = FRONT_END_PIER_M + widths[..eb].iter().fold(0.0, |a, b| a + b);
         stair = fit_stair_porch(frame, front, [start, start + widths[eb]], storeys[0]);
     }
-    let porch_head = if stair.is_some() { storeys[0] - 0.12 } else { (storeys[0] - 0.12).min(risers as f64 * RISER_M + DOOR_CLEAR_M + 0.08) };
+    let porch_head = if stair.is_some() { storeys[0] - 0.12 } else { (storeys[0] - 0.12).min(risers as f64 * RISER_M + stoop_door_clear()) };
     let front_elevation = json!({
         "bays": bays,
         "endPier": FRONT_END_PIER_M,
@@ -806,7 +821,7 @@ pub fn spec(c: &Classified, frame: &Frame) -> J {
             "recess": stair.as_ref().map(|s| s.num("depth")).unwrap_or(PORCH_RECESS_M),
             "transom": 0,
             "leaf": if style == "tract-postwar" || retail { "single-glass" } else { "single-solid" },
-            "frameWidth": 0.07,
+            "frameWidth": ENTRY_FRAME_M,
         },
         "rollerSpec": { "width": GARAGE_DOOR_WIDTH, "height": GARAGE_DOOR_HEIGHT, "inset": 0.1, "hood": 0, "slat": 0.52 },
         "storefrontSpec": {
@@ -1204,7 +1219,8 @@ fn add_stair_porch(plan: &mut Plan, entry_edge: &Edge, entry: &OpeningRecord, en
     }
     let base = entry.y0;
     let top = base + rise;
-    let head = top + STAIR_DOOR + 0.15;
+    let door = stair_door();
+    let head = top + door + 0.15;
     let mut k = 1.0;
     while k <= risers {
         plan.add_box(
@@ -1225,20 +1241,20 @@ fn add_stair_porch(plan: &mut Plan, entry_edge: &Edge, entry: &OpeningRecord, en
     plan.add_profile(&basis, PartArgs::profile("recess", "recess", entry.s1, entry.s1 + cheek, wall).edge(ei).meta(tag("stair-wall")));
     plan.add_box(
         &basis,
-        PartArgs::new("recess", "recess", entry.s0, entry.s1, top + STAIR_DOOR, head + 0.12, -depth - 0.1, -depth + 0.02).edge(ei).storey(0).bay(entry_bay).meta(tag("stair-head")),
+        PartArgs::new("recess", "recess", entry.s0, entry.s1, top + door, head + 0.12, -depth - 0.1, -depth + 0.02).edge(ei).storey(0).bay(entry_bay).meta(tag("stair-head")),
     );
-    let fw = 0.07;
+    let fw = ENTRY_FRAME_M;
     let w_leaf = -depth;
     for (s0, s1, y0, y1) in [
-        (entry.s0, entry.s0 + fw, top, top + STAIR_DOOR),
-        (entry.s1 - fw, entry.s1, top, top + STAIR_DOOR),
-        (entry.s0, entry.s1, top + STAIR_DOOR - fw, top + STAIR_DOOR),
+        (entry.s0, entry.s0 + fw, top, top + door),
+        (entry.s1 - fw, entry.s1, top, top + door),
+        (entry.s0, entry.s1, top + door - fw, top + door),
     ] {
         plan.add_box(&basis, PartArgs::new("door-frame", "door", s0, s1, y0, y1, w_leaf - 0.05, w_leaf + 0.05).edge(ei).storey(0).bay(entry_bay));
     }
     plan.add_box(
         &basis,
-        PartArgs::new("door-leaf", "door", entry.s0 + fw + 0.01, entry.s1 - fw - 0.01, top + 0.02, top + STAIR_DOOR - fw - 0.01, w_leaf - 0.02, w_leaf + 0.02)
+        PartArgs::new("door-leaf", "door", entry.s0 + fw + 0.01, entry.s1 - fw - 0.01, top + 0.02, top + door - fw - 0.01, w_leaf - 0.02, w_leaf + 0.02)
             .edge(ei)
             .storey(0)
             .bay(entry_bay)
@@ -1416,6 +1432,16 @@ pub fn detail(plan: &mut Plan, frame: &Frame, spec: &J) {
         None
     };
     let risers = meta.f("risers").unwrap_or(2.0);
+    // (`--real-doors`) a stoop takes no more risers than leave a standard leaf under the entry's
+    // head (a low storey or a shop's signband caps the head; the stoop lifts the leaf's foot)
+    let risers = match &entry {
+        Some(e) if real_doors() && meta.get_nn("stair").filter(|s| truthy(Some(s))).is_none() => {
+            let top = plan.parts.iter().filter(|p| p.kind == "door-leaf" && p.meta.s("aperture") == Some(e.id.as_str())).fold(f64::NAN, |m, p| m.max(p.y1));
+            let room = top - (e.y0 + DOOR_LEAF_FOOT_M) - DOOR_LEAF_M;
+            if room.is_finite() { risers.min((room / RISER_M + 1e-9).floor().max(0.0)) } else { risers }
+        }
+        _ => risers,
+    };
     let stoop_rise = RISER_M * risers;
     let recess = meta.f("porchRecess").unwrap_or(PORCH_RECESS_M);
     let outside = meta.f("stoopOutside").unwrap_or(0.0);
