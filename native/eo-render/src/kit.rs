@@ -407,6 +407,54 @@ pub fn kit_floor(kc: &KitCity, streets: &eo_street::StreetWorld, b: u32) -> (eo_
     (floor, foundation, front)
 }
 
+/// The smallest stepped-front projection `front_apron` paves (m out of the front
+/// edge, and its area in m²): below them the outline is the drawn wall.
+const APRON_MIN_OUT_M: f64 = 0.1;
+const APRON_MIN_AREA_M2: f64 = 0.1;
+
+/// (`--front-walk-floor`) The part of a kit building's outline in front of its
+/// archetype front edge: a stepped front's projecting bay or garage, which the
+/// facade drawn on the front edge leaves out and the street pass leaves
+/// unpaved (it is inside the outline). The outline clipped to the front edge's
+/// outer side, or None when it does not stand proud of it.
+pub fn front_apron(ring: &[[f64; 2]], e: &eo_street::grounding::FrontEdge) -> Option<Vec<[f64; 2]>> {
+    let r = eo_street::grounding::open_ring(ring);
+    let out = |p: [f64; 2]| (p[0] - e.start[0]) * e.n[0] + (p[1] - e.start[1]) * e.n[1];
+    if r.len() < 3 || r.iter().map(|p| out(*p)).fold(f64::MIN, f64::max) < APRON_MIN_OUT_M {
+        return None;
+    }
+    let mut clip = vec![];
+    for k in 0..r.len() {
+        let (a, b) = (r[k], r[(k + 1) % r.len()]);
+        let (da, db) = (out(a), out(b));
+        if da >= 0.0 {
+            clip.push(a);
+        }
+        if (da >= 0.0) != (db >= 0.0) {
+            let t = da / (da - db);
+            clip.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+        }
+    }
+    let area = (0..clip.len()).map(|k| {
+        let (a, b) = (clip[k], clip[(k + 1) % clip.len()]);
+        a[0] * b[1] - b[0] * a[1]
+    });
+    (clip.len() >= 3 && area.sum::<f64>().abs() / 2.0 >= APRON_MIN_AREA_M2).then_some(clip)
+}
+
+/// A flat polygon at `y` as triangles facing both ways (a front apron).
+fn apron_triangles(poly: &[[f64; 2]], y: f32, color: u32, verts: &mut Vec<Vertex>, idx: &mut Vec<u32>) {
+    let mut tri: Vec<u32> = vec![];
+    earcut::Earcut::<f64>::new().earcut(poly.iter().copied(), &[] as &[u32], &mut tri);
+    let o = verts.len() as u32;
+    for p in poly {
+        verts.push(Vertex { pos: [p[0] as f32, y, p[1] as f32], normal: 0, color });
+    }
+    for t in tri.chunks_exact(3) {
+        idx.extend_from_slice(&[o + t[0], o + t[1], o + t[2], o + t[0], o + t[2], o + t[1]]);
+    }
+}
+
 /// a cheap estimate of a kit building's street-front floor for its
 /// far box (no plan, no street mesh: the analytic street corridors only).
 /// From the middle of each footprint edge, step outward until a street's paved
@@ -795,12 +843,19 @@ pub fn cook_tile(ctx: &CookContext, tile: u32) -> ([Pack; 2], CookStats) {
     let skirt_pal = *set.palette_index.get("concrete-precast").unwrap_or(&fallback);
     for &b in &t.buildings {
         let i = b as usize;
-        let (base_y, skirt) = match &set.streets {
+        let (base_y, skirt, apron) = match &set.streets {
             Some(sw) => {
-                let (floor, f, _) = kit_floor(kc, sw, b);
-                (floor.y, Some(f.bottom_y))
+                let (floor, f, front) = kit_floor(kc, sw, b);
+                // (`--front-walk-floor`) the outline in front of the drawn wall, paved at the floor
+                let apron = if eo_street::grounding::front_walk_floor() {
+                    let ring: Vec<[f64; 2]> = kc.records[i].polygon.iter().map(|p| [p.x, p.z]).collect();
+                    front.and_then(|e| front_apron(&ring, &e)).map(|p| (p, (floor.y + sw.o.frontage_lift) as f32))
+                } else {
+                    None
+                };
+                (floor.y, Some(f.bottom_y), apron)
             }
-            None => (set.base_y[i] as f64, None),
+            None => (set.base_y[i] as f64, None, None),
         };
         let planned = eo_kit::pipeline::plan_building(&kc.records[i], &kc.world, b, base_y);
         let Some(planned) = planned else {
@@ -919,6 +974,26 @@ pub fn cook_tile(ctx: &CookContext, tile: u32) -> ([Pack; 2], CookStats) {
                     splits.push((split_start, pack.indices.len() as u32 - split_start, skirt_pal));
                 }
             }
+            // (`--front-walk-floor`) a stepped front's projection paved at the floor, as the
+            // skirt's concrete (none without it: the packs as before).
+            if let Some((poly, y)) = &apron {
+                let color = 0xd8d8d8 | ((skirt_pal as u32) << 24);
+                let (mut av, mut ai) = (vec![], vec![]);
+                apron_triangles(poly, *y, color, &mut av, &mut ai);
+                if !ai.is_empty() {
+                    let first_vertex = pack.vertices.len() as u32 - vertex_start;
+                    let split_start = pack.indices.len() as u32;
+                    for v in &av {
+                        for a in 0..3 {
+                            mn[a] = mn[a].min(v.pos[a]);
+                            mx[a] = mx[a].max(v.pos[a]);
+                        }
+                    }
+                    pack.vertices.extend(av);
+                    pack.indices.extend(ai.iter().map(|ix| ix + first_vertex));
+                    splits.push((split_start, pack.indices.len() as u32 - split_start, skirt_pal));
+                }
+            }
             let index_count = pack.indices.len() as u32 - index_start;
             if index_count == 0 {
                 continue;
@@ -971,6 +1046,11 @@ pub fn inputs_key_with(repo_root: &Path, palette: &[String], streets: bool, stre
         // Slice 4: floors and skirts stand on the street surface.
         h.update(eo_street::STREET_PORT_VERSION.as_bytes());
         h.update(eo_street::STREET_SOURCE_HASH.as_bytes());
+        // (`--front-walk-floor`) floors raised to the walk and stepped fronts paved (off: the key is unchanged)
+        let walk = eo_street::grounding::cache_tag();
+        if !walk.is_empty() {
+            h.update(walk.as_bytes());
+        }
         if !street_tag.is_empty() {
             h.update(street_tag.as_bytes()); // the structures' joins (none: the key is unchanged)
         }
