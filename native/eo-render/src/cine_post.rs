@@ -149,14 +149,16 @@ pub const CAM_ADAPT_DEADBAND_EV: f64 = 0.03;
 /// (`--auto-exposure-v2`) daytime stop-down headroom (EV) so glare and tunnel exits adapt smoothly.
 pub const CAM_MAX_CUT_EV_DAY_V2: f64 = 1.0;
 /// (`--garage-enclosure`) daytime auto-exposure lift headroom (EV) when the eye stands inside a
-/// covered parking garage storey (~250-350 lux vs ~85,000 lux noon street, ~8.4 EV darker). INFERRED.
-pub const CAM_GARAGE_INDOOR_LIFT_EV: f64 = 9.0;
-/// (`--garage-enclosure`) daytime indoor key compensation (EV over middle grey) so pale aged
-/// concrete decks render naturally grounded (`floor_Y ~ 0.12-0.19`) rather than dark or washed out. INFERRED.
-pub const CAM_GARAGE_INDOOR_COMP_EV: f64 = 0.12;
-/// (`--garage-enclosure`) daytime indoor histogram metering window so sunlit exterior facades and
-/// sky seen through open perimeter bays (top ~22% of frame) do not pull interior exposure down. INFERRED.
-pub const CAM_GARAGE_INDOOR_WINDOW: [f64; 2] = [0.25, 0.78];
+/// covered parking garage storey (~500 lux multi-bounce interior vs ~85,000 lux noon street,
+/// bounded so sunlit exterior streetscapes outside open bays stay readable rather than `#FFFFFF`). INFERRED.
+pub const CAM_GARAGE_INDOOR_LIFT_EV: f64 = 5.8;
+/// (`--garage-enclosure`) daytime indoor key compensation (EV over middle grey) so covered decks
+/// hold moody architectural shadow contrast (`floor_Y ~ 0.09-0.15`, `ceil/floor ~ 0.55-0.78`)
+/// without washing out interiors or blowing out open perimeter bays. INFERRED.
+pub const CAM_GARAGE_INDOOR_COMP_EV: f64 = -0.52;
+/// (`--garage-enclosure`) daytime indoor histogram metering window balancing dark shaded bays and
+/// luminous open perimeter edges. INFERRED.
+pub const CAM_GARAGE_INDOOR_WINDOW: [f64; 2] = [0.30, 0.86];
 
 /// (`--auto-exposure-v2`) tunnel-bore awareness factor (`0.0` outside a tunnel,
 /// smoothly rising to `1.0` over `structures::BORE_ADAPT_M` inside a bore) for `cine.cam9.x`.

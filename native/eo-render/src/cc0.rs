@@ -288,7 +288,7 @@ pub fn kit_class(name: &str) -> Option<ClassUse> {
         // concrete scan's luminance under the deck's grey (its blotches read as stains; no kit finish
         // but this one draws it, so cc0.wgsl knows a garage floor by it and gives it a garage floor's
         // wear, not a flat roof's seams), its grime a little heavier than a roof's (tyres, oil, dust)
-        "deck-concrete" if garage_floor() => cu("dirty_concrete", None, MODE_PAINTED, DRIVE_NONE, 0.9, 0.0, 0.40, 0.75),
+        "deck-concrete" if garage_floor() => cu("dirty_concrete", None, MODE_PAINTED, DRIVE_NONE, 0.9, 0.0, 0.40, 0.44),
         "deck-concrete" => cu("concrete_floor_worn_001", None, MODE_NATURAL, DRIVE_NONE, 0.9, 0.0, 0.38, 0.9),
         // (`--garage-ceiling`) a garage's painted soffit and beams: cast-in-place concrete off its
         // plywood forms, painted, the cast concrete scan's luminance under the paint
@@ -1175,7 +1175,7 @@ mod tests {
 
         set_garage_floor(true);
         let on_c = kit_class("deck-concrete").unwrap();
-        assert_eq!((on_c.a, on_c.mode, on_c.grime, on_c.contrast), ("dirty_concrete", MODE_PAINTED, 0.40, 0.75));
+        assert_eq!((on_c.a, on_c.mode, on_c.grime, on_c.contrast), ("dirty_concrete", MODE_PAINTED, 0.40, 0.44));
         let (on_t, _) = material_table(&mt, &kit_means, &infos);
         let on_l = on_t[idx * MAT_VEC4][0] as u32;
         assert_eq!(on_l, layer_of("dirty_concrete").unwrap());

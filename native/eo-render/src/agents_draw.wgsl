@@ -622,6 +622,11 @@ fn ag_surface(in: AgOut, bore: bool) -> AgSurf {
     }
     if (lamp != 0u) {
         var em = m.emissive.rgb * ag_lamp(a.flags, m.flags, in.local.x);
+        // (`--garage-enclosure`) Parked vehicles inside covered parking garages keep tail/brake/head
+        // lamps off at night even when `--car-lamps` is compiled out for Metal compiler headroom.
+        if (look.lx[17].w > 0.0 && ((a.flags & AG_FLAG_PARKED) != 0u || ag_car_parked(a))) {
+            em = vec3<f32>(0.0);
+        }
 // sf:CAR_SIGNALS+
         if (SF_CAR_SIGNALS && ag_car_signals_on() && ag_pipe_cars()) {
             em = ag_sig_lamp_eval(in.agent, m.flags, in.local.x, m.emissive.rgb);

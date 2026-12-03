@@ -818,7 +818,7 @@ fn gl_enclosure(world: vec3<f32>) -> f32 {
             d = min(d, li.color.z - abs(w));
         }
         let dd = max(d, 0.0);
-        share = min(share, clamp(0.55 / (1.0 + dd / 1.4 + 0.04 * dd * dd), 0.022, 0.55));
+        share = min(share, clamp(0.32 / (1.0 + dd / 1.8 + 0.025 * dd * dd), 0.042, 0.32));
     }
     return share;
 }

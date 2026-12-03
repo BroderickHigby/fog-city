@@ -419,11 +419,16 @@ fn ag_contact_fs(in: AgCtOut) -> @location(0) vec4<f32> {
     let ao = ao_multi_bounce(ao4.a);
     let rim = look.rim.xyz * max(dot(n, look.rim_dir.xyz), 0.0);
     let bounce = ao4.rgb * LK_PI;
-    let stand = key;
+    // (`--garage-enclosure`) Inside covered garage decks, suppress leaked outdoor direct-sun
+    // cascade bleed and deepen undercarriage/tyre ambient grounding so parked cars sit firmly
+    // in dark contact shadows instead of floating under diffuse lateral daylight.
+    let gl_car = clamp(look.lx[17].w, 0.0, 1.0) * (1.0 - smoothstep(28.0, 48.0, length(P)));
+    let stand = key * mix(1.0, 0.08, gl_car);
+    let vis_g = mix(vis, vis * vis * 0.55, gl_car);
     // the lamps' shadows of the car fade out with the reach as the occlusion does (the maps carry them on)
     let lamps_left = mix(lamps.lit, lamps.left, up * fade);
     let taken = irr * ao + rim + bounce + lamps.lit;
-    let left = irr * min(ao, vis) + (rim + bounce) * vis + lamps_left;
+    let left = irr * min(ao, vis_g) + (rim + bounce) * vis_g + lamps_left;
     if (occ < 0.004 && all(lamps_left >= lamps.lit * 0.996)) {
         return wet_out;
     }

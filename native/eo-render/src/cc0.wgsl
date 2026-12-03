@@ -487,41 +487,43 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
             alb = alb * (1.0 - 0.24 * damp_s - 0.26 * tight_s);
             micro_ao = micro_ao * (1.0 - 0.48 * contact_s) * (1.0 - 0.34 * tight_s);
             micro_rough = micro_rough * (1.0 - 0.12 * damp_s);
-        } else if (CC0_GARAGE_PATINA && layer == CC0_L_CONCRETE_WALL_008 && mode == CC0_MODE_PAINTED) {
-            // (`--garage-patina`) Interior cast-in-place painted concrete (garage columns, beams, walls):
-            // no exterior precast cladding V-grooves; instead subtle poured-concrete mineral mottle,
-            // matte latex roller patina & chalky wear on colour-coded bands, per-deck base grime,
-            // car-bumper/door scuffs, and slab-cove contact shading.
+        } else if (CC0_GARAGE_PATINA && mode == CC0_MODE_PAINTED && (layer == CC0_L_CONCRETE_WALL_008 || (look.lx[17].w > 0.0 && layer != CC0_L_DIRTY_CONCRETE))) {
+            // (`--garage-patina`) Interior cast-in-place painted concrete (garage columns, beams)
+            // and painted CMU elevator lobby walls: no exterior precast cladding V-grooves; subtle
+            // mineral mottle, matte latex roller patina & chalky wear on colour-coded bands, clean
+            // subtle floor-contact crease (no smeared black splash), car-bumper scuffs, and genuine
+            // top-down soffit-to-wall / beam-to-slab corner crevice shadow shading.
             let m0 = st_noise(vec2<f32>(wall_u, wall_v) / 1.6 + seed * 1.9);
             let m1 = st_noise(vec2<f32>(wall_u, wall_v) / 0.42 + seed * 5.3);
             let m2 = st_noise(vec2<f32>(wall_u, wall_v) * 6.5 + seed * 11.1);
-            alb = alb * (0.93 + 0.09 * m0 + 0.06 * (m1 - 0.5));
+            alb = alb * (0.94 + 0.08 * m0 + 0.05 * (m1 - 0.5));
             let rel_y = max(world.y - kit_base_y, 0.0);
             let h_deck = fract((rel_y + 0.02) / CC0_GARAGE_DECK_H) * CC0_GARAGE_DECK_H;
-            let base_grime = 1.0 - smoothstep(0.0, 0.42, h_deck);
-            let base_tight = 1.0 - smoothstep(0.0, 0.14, h_deck);
-            let top_cove = smoothstep(CC0_GARAGE_DECK_H - 0.42, CC0_GARAGE_DECK_H - 0.28, h_deck) * (1.0 - smoothstep(CC0_GARAGE_DECK_H - 0.28, CC0_GARAGE_DECK_H - 0.16, h_deck));
+            let base_grime = 1.0 - smoothstep(0.0, 0.24, h_deck);
+            let base_tight = 1.0 - smoothstep(0.0, 0.08, h_deck);
+            let top_grad = smoothstep(1.35, CC0_GARAGE_DECK_H - 0.28, h_deck);
+            let top_cove = smoothstep(CC0_GARAGE_DECK_H - 0.62, CC0_GARAGE_DECK_H - 0.26, h_deck);
             let scuff_band = smoothstep(0.38, 0.54, h_deck) * (1.0 - smoothstep(0.95, 1.25, h_deck));
             let scuff_n = smoothstep(0.58, 0.86, st_noise(vec2<f32>(wall_u * 2.4, wall_v * 4.1) + seed * 8.7));
             let scuff = scuff_band * scuff_n;
-            // Colour-coded painted bands (level paint on columns/walls): subtle matte roller stipple,
-            // faint chalky concrete grain bleed-through in relief pits, and door-height rub wear.
+            // Colour-coded painted bands (level paint on columns/lobby walls): subtle matte roller
+            // stipple, chalky concrete pore bleed-through, and door-height rub wear.
             let c_max = max(alb.r, max(alb.g, alb.b));
             let c_min = min(alb.r, min(alb.g, alb.b));
-            let paint_band = smoothstep(0.12, 0.32, (c_max - c_min) / max(c_max, 1e-4));
+            let paint_band = smoothstep(0.10, 0.28, (c_max - c_min) / max(c_max, 1e-4));
             if (paint_band > 0.01) {
                 let pore = (1.0 - smoothstep(lx.z - 0.28, lx.z + 0.05, t.h)) * (1.0 - smoothstep(0.012, 0.06, fw));
-                let chalk = (0.06 + 0.08 * m0 + 0.12 * pore + 0.18 * scuff) * paint_band;
+                let chalk = (0.08 + 0.08 * m0 + 0.14 * pore + 0.22 * scuff) * paint_band;
                 let concrete_under = vec3<f32>(0.36, 0.35, 0.33);
-                alb = mix(alb, concrete_under, clamp(chalk, 0.0, 0.38));
+                alb = mix(alb, concrete_under, clamp(chalk, 0.0, 0.42));
                 alb = alb * (1.0 + (m2 - 0.5) * 0.05 * paint_band * (1.0 - smoothstep(0.01, 0.05, fw)));
-                micro_rough = clamp(micro_rough * (0.96 + 0.12 * m1 + 0.10 * scuff), 0.78, 1.12);
+                micro_rough = clamp(micro_rough * (0.98 + 0.12 * m1 + 0.10 * scuff), 0.82, 1.15);
             } else {
-                alb = mix(alb, vec3<f32>(0.34, 0.33, 0.31), scuff * 0.24);
+                alb = mix(alb, vec3<f32>(0.34, 0.33, 0.31), scuff * 0.22);
                 micro_rough = clamp(micro_rough * (1.04 + 0.08 * scuff), 0.84, 1.15);
             }
-            alb = alb * (1.0 - 0.24 * base_grime - 0.15 * base_tight - 0.09 * top_cove);
-            micro_ao = micro_ao * (1.0 - 0.36 * base_grime) * (1.0 - 0.26 * base_tight) * (1.0 - 0.22 * top_cove);
+            alb = alb * (1.0 - 0.09 * base_grime - 0.12 * base_tight - 0.14 * top_grad - 0.18 * top_cove);
+            micro_ao = micro_ao * (1.0 - 0.14 * base_grime) * (1.0 - 0.18 * base_tight) * (1.0 - 0.18 * top_grad) * (1.0 - 0.34 * top_cove);
         } else if (layer == CC0_L_CONCRETE_WALL_008 || layer == CC0_L_WOOD_TEXTURED_CONCRETE) {
             // Architectural precast panel V-grooves (1.8 m x 3.2 m modules) + subtle per-panel pour variation.
             let pu = wall_u / 1.8;
@@ -739,7 +741,7 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
         let fw = max(length(dpx), length(dpy));
         let near = 1.0 - smoothstep(0.3, 1.6, fw);
         let mott = st_noise(world.xz / 6.3 + seed * 2.3) * 0.6 + st_noise(world.xz / 1.7 + seed * 7.1) * 0.4;
-        alb = alb * (0.90 + 0.20 * mott);
+        alb = alb * (0.95 + 0.10 * mott);
         if (CC0_GARAGE_FLOOR_DECALS) {
             cc0_garage_floor_decals(world, dpx, dpy, &alb, &micro_rough, near);
         } else {
@@ -764,7 +766,7 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
         // (both non-metal roofs and weathered metal roof decks stay above `SKY_CINE_SSR_ROUGH.y = 0.50`,
         // excluding playable-house interior floors/counters; worn garage deck tracks & oil stay >= 0.56).
         if ((kind == 5u || (kind == 4u && (*s).env <= 0 && (!SF_HOUSE || (ob.kind & 0xfffffe00u) == 0u))) && n.y > 0.65) {
-            let rough_floor = select(0.78, 0.56, layer == CC0_L_DIRTY_CONCRETE && CC0_GARAGE_FLOOR_DECALS);
+            let rough_floor = select(0.78, 0.42, layer == CC0_L_DIRTY_CONCRETE && CC0_GARAGE_FLOOR_DECALS);
             out_rough = max(out_rough, select(rough_floor, 0.62, m.params.y >= 0.25));
         }
         if (kit_skirt) {
@@ -2268,13 +2270,13 @@ fn cc0_garage_floor_decals(world: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, alb
     let dw = clamp(dust_w, 0.0, 1.0);
     let tw = clamp(track_w, 0.0, 1.0);
     let ow = clamp(oil_w, 0.0, 1.0);
-    // Aged pale dusty concrete in unworn spine/edges vs darker rubber-worn tyre tracks vs dark oil drips
-    *alb = mix(*alb, *alb * vec3<f32>(1.08, 1.07, 1.05), dw * 0.65);
-    *alb = *alb * (1.0 - 0.24 * tw);
-    *alb = *alb * mix(vec3<f32>(1.0), vec3<f32>(0.50, 0.48, 0.45), ow);
-    *rough = mix(*rough, 1.10, dw * 0.55);
-    *rough = mix(*rough, 0.72, tw * 0.72 * near);
-    *rough = mix(*rough, 0.60, ow * 0.75 * near);
+    // Aged pale dusty concrete in unworn spine/edges vs glossy rubber-rubbed directional tyre tracks vs dark oil drips
+    *alb = mix(*alb, *alb * vec3<f32>(1.07, 1.06, 1.04), dw * 0.58);
+    *alb = *alb * (1.0 - 0.34 * tw);
+    *alb = *alb * mix(vec3<f32>(1.0), vec3<f32>(0.42, 0.40, 0.38), ow);
+    *rough = mix(*rough, 1.08, dw * 0.55);
+    *rough = mix(*rough, 0.44, tw * 0.86 * near);
+    *rough = mix(*rough, 0.40, ow * 0.82 * near);
 }
 
 // Street decals (cc0_decals.rs): the tile's grid cell under the fragment, each
