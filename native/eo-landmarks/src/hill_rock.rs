@@ -44,8 +44,8 @@ pub const ROCK_SHADE: f32 = 0.8;
 /// no slope piece is placed, the blocks plant as before.
 pub fn plant(x0: f64, z0: f64, x1: f64, z1: f64, site: &dyn Fn(f64, f64) -> Option<Site>, out: &mut Vec<Plant>) {
     let placed = crate::rocks::scan::placed();
-    let hill_scans = placed.as_ref().is_some_and(|p| p.pieces.iter().any(|x| x.source == crate::rocks::scan::Source::Hill));
-    plant_inner(placed.as_ref().map(|p| &p.claims), hill_scans, x0, z0, x1, z1, site, out);
+    let has_scans = placed.as_ref().is_some_and(|p| !p.pieces.is_empty());
+    plant_inner(placed.as_ref().map(|p| &p.claims), has_scans, x0, z0, x1, z1, site, out);
 }
 
 /// `plant` with the scans' footprints given (None: nothing claimed).
@@ -53,7 +53,7 @@ pub fn plant_with(claims: Option<&crate::rocks::scan::Claims>, x0: f64, z0: f64,
     plant_inner(claims, false, x0, z0, x1, z1, site, out);
 }
 
-fn plant_inner(claims: Option<&crate::rocks::scan::Claims>, hill_scans: bool, x0: f64, z0: f64, x1: f64, z1: f64, site: &dyn Fn(f64, f64) -> Option<Site>, out: &mut Vec<Plant>) {
+fn plant_inner(claims: Option<&crate::rocks::scan::Claims>, has_scans: bool, x0: f64, z0: f64, x1: f64, z1: f64, site: &dyn Fn(f64, f64) -> Option<Site>, out: &mut Vec<Plant>) {
     lattice(x0, z0, x1, z1, ROCK_PITCH_M, 3, &mut |x, z, ix, iz| {
         if claims.is_some_and(|c| c.covers(x, z)) {
             return;
@@ -63,10 +63,10 @@ fn plant_inner(claims: Option<&crate::rocks::scan::Claims>, hill_scans: bool, x0
         let slope = s.slope_deg();
         let steep = smoothstep(30.0, 50.0, slope);
         let outcrop = matches!(cover, Cover::Rock | Cover::Cliff);
-        // When CC0 scanned hill outcrops (`--hill-outcrops`) are active, let them
-        // dress steep inland SF hill slopes rather than stacking smooth procedural
-        // V_ROCK blocks beside the scans on Twin Peaks / Corona / Bernal ridges.
-        if hill_scans && !outcrop && z > crate::vegetation::marin_z() && s.lithology != Lithology::Serpentinite {
+        // When CC0 scanned rocks (`--scan-rocks` / `--hill-outcrops`) are loaded,
+        // suppress low-poly procedural V_ROCK potato blocks on SF hills and coastal
+        // bluffs so genuine CC0 scanned rocks dress them cleanly without Play-Doh blobs.
+        if has_scans && z > crate::vegetation::marin_z() {
             return;
         }
         // outcrops (mapped bare rock, the cliffs over the beaches): whole patches of the

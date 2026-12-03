@@ -722,6 +722,14 @@ impl VegGround {
         if self.street.buildings.contains(x, z) || self.street.paved_at(x, z).is_some() {
             return None;
         }
+        // Keep grass and scrub off concrete retaining skirts / tilted road-cut aprons
+        // beside elevated sidewalks and hillside roadways (e.g. Twin Peaks Overlook).
+        if [(1.2, 0.0), (-1.2, 0.0), (0.0, 1.2), (0.0, -1.2), (2.2, 0.0), (-2.2, 0.0), (0.0, 2.2), (0.0, -2.2)]
+            .into_iter()
+            .any(|(dx, dz)| self.street.paved_at(x + dx, z + dz).is_some_and(|py| (py - y) > 0.18))
+        {
+            return None;
+        }
         let class = self.land.as_ref().map(|l| l.class_at(x, z)).unwrap_or(0);
         let cover = if mapped_rock {
             Some(Cover::Rock)
