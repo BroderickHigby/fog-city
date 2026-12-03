@@ -119,23 +119,22 @@ fn sward_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) ->
             case 5u: { q = vec2<f32>(-1.0, 1.0); }
             default: {}
         }
-        let a = seed * 6.2831853;
-        // shrinks to nothing toward its reach (no pop)
+        // world-aligned squares 1.9 pitches wide on the ground's plane: neighbours overlap at any jitter
         let reach = sw_draw.clock.w;
         let dcam = distance(root, frame.cam_pos.xyz);
-        let half_side = sw_draw.clock.y * 0.8 * (1.0 - smoothstep(reach - 1.5, reach, dcam));
-        let qr = ts_turn(q, a) * half_side;
-        let world = root + n_terr * 0.012 + t1 * qr.x + t2 * qr.y;
+        let qr = q * (sw_draw.clock.y * 0.95);
+        let dy = -(n_terr.x * qr.x + n_terr.y * 0.0 + n_terr.z * qr.y) / max(n_terr.y, 0.3);
+        let world = root + vec3<f32>(qr.x, dy + 0.012, qr.y);
         out.clip = frame.view_proj * vec4<f32>(world, 1.0);
         out.world = world;
         out.n_terr = n_terr;
         out.n_blade = n_terr;
-        // dead leaves and stems: the canopy's own colour going to straw and soil
-        let thatch = mix(pr.straw * 0.8, pr.soil, 0.35);
-        out.albedo = mix(green * pr.leaf_gain * 0.75, thatch, clamp(0.35 + 0.4 * cure + 0.25 * fld.y, 0.0, 1.0)) * mix(0.88, 1.08, sw_hb(seed, 99u, 0x3u));
-        // its light: the canopy floor's, opener where the edge and the wear thin the canopy
+        out.albedo = vec3<f32>(0.0);
+        // its light: the canopy floor's (opener where the edge and the wear thin the canopy),
+        // rising to the open lawn's toward its reach so it meets the ground's material there
         let open = clamp(max(c.lod.z * (1.0 - pr.edge_d), fld.y * 0.5), 0.0, 1.0);
-        out.blade = vec4<f32>(-1.0, 2.0, f32(preset), mix(0.15, 0.9, open));
+        let to_ground = smoothstep(2.0, reach - 0.4, dcam);
+        out.blade = vec4<f32>(-1.0 - to_ground, fld.y, f32(preset), mix(mix(0.15, 0.9, open), 1.0, to_ground));
         return out;
     }
 
@@ -214,7 +213,7 @@ fn sward_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) ->
 fn sw_shade(in: SwOut, front: bool) -> vec4<f32> {
     let v = normalize(frame.cam_pos.xyz - in.world);
     let n_terr = normalize(in.n_terr);
-    let is_floor = in.blade.x < -0.5;
+    let is_floor = in.blade.x < -0.5; // the floor: -1 - its blend to the ground
     var nb = normalize(in.n_blade);
     if (!front && !is_floor) {
         nb = -nb;
@@ -224,7 +223,14 @@ fn sw_shade(in: SwOut, front: bool) -> vec4<f32> {
     let tp = TsPatch(preset, 0.0, 1.0e4);
     let t = select(clamp(in.blade.x, 0.0, 1.0), in.blade.w, is_floor);
     var alb = in.albedo;
-    if (!is_floor && in.blade.x > in.blade.y) {
+    if (is_floor) {
+        // the floor's colour from the field at the point (world-locked: no seam between quads),
+        // dead thatch near the eye, the ground's own colour toward the floor's reach
+        let f = ts_field(in.world.xz, TsPatch(preset, in.blade.y, 1.0e4));
+        let ground = ts_albedo(f, TsPatch(preset, in.blade.y, 1.0e4));
+        let thatch = mix(pr.straw * 0.8, pr.soil, 0.35);
+        alb = mix(mix(ground * 1.1, thatch, 0.35 + 0.3 * f.cure), ground, clamp(-in.blade.x - 1.0, 0.0, 1.0));
+    } else if (in.blade.x > in.blade.y) {
         alb = mix(alb, pr.straw * 0.95, 0.5);
     }
     let l = look.key_dir.xyz;

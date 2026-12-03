@@ -82,8 +82,9 @@ pub const FULL_M: f32 = 4.5;
 /// The blades fade into the ground's material between these (m).
 pub const FADE_START_M: f32 = 14.0;
 pub const FADE_END_M: f32 = 21.0;
-/// The thatch floor quads reach to here (m), shrinking over its last 1.5 m: the dark gaps of
-/// a lawn seen from close above; past it the blades hide the floor.
+/// The thatch floor quads reach to about here (m, +-0.4 by the clump), their light rising to the
+/// open lawn's from 2 m: the dark gaps of a lawn seen from close above; past it the blades hide
+/// the floor and the ground's material carries it.
 pub const FLOOR_M: f32 = 4.5;
 /// The worn edge's search radius (m): past the widest preset band.
 pub const EDGE_SEARCH_M: f32 = 1.6;
