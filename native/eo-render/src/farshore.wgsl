@@ -549,14 +549,16 @@ fn fs_rot(p: vec2<f32>, c: f32, s: f32) -> vec2<f32> {
 }
 
 // Close-up coastal hillside surface micro-height (0..1) using domain-warped,
-// golden-angle rotated octaves (4.8 m, 1.65 m, 0.52 m, 0.14 m) anti-aliased
-// against pixel footprint `fp` so close-up farshore slopes show organic soil,
-// bunchgrass clumps, and gravelly scree with zero directional striping.
+// golden-angle rotated octaves (4.8 m down to 0.024 m soil crumbs & gravel grit)
+// anti-aliased against pixel footprint `fp` so close-up farshore slopes show crisp
+// organic soil, dry grass thatch, and gravelly scree with zero striping or smooth mud.
 fn fs_micro_h(p: vec2<f32>, fp: f32) -> f32 {
     let k0 = 1.0 - smoothstep(0.90, 2.40, fp);
     let k1 = 1.0 - smoothstep(0.32, 0.95, fp);
     let k2 = 1.0 - smoothstep(0.10, 0.34, fp);
     let k3 = 1.0 - smoothstep(0.025, 0.11, fp);
+    let k4 = 1.0 - smoothstep(0.008, 0.038, fp);
+    let k5 = 1.0 - smoothstep(0.003, 0.015, fp);
     let w = vec2<f32>(
         fs_noise(fs_rot(p, 0.80, 0.60) / 13.5 + vec2<f32>(4.1, 19.7)),
         fs_noise(fs_rot(p, -0.60, 0.80) / 13.5 + vec2<f32>(31.3, 7.9)),
@@ -565,12 +567,16 @@ fn fs_micro_h(p: vec2<f32>, fp: f32) -> f32 {
     let p0 = fs_rot(pw, 0.80, -0.60) / 4.80 + vec2<f32>(3.1, 17.4);
     let p1 = fs_rot(pw, -0.36, -0.933) / 1.65 + vec2<f32>(29.7, 5.2);
     let p2 = fs_rot(pw, -0.88, 0.475) / 0.52 + vec2<f32>(11.3, 41.9);
-    let p3 = fs_rot(p, 0.22, 0.975) / 0.14 + vec2<f32>(53.1, 19.7);
+    let p3 = fs_rot(p, 0.22, 0.975) / 0.15 + vec2<f32>(53.1, 19.7);
+    let p4 = fs_rot(p, 0.93, -0.37) / 0.058 + vec2<f32>(17.9, 83.4);
+    let p5 = fs_rot(p, -0.52, -0.854) / 0.024 + vec2<f32>(91.2, 13.6);
     let n0 = mix(0.5, fs_noise(p0), k0);
     let n1 = mix(0.5, fs_noise(p1), k1);
     let n2 = mix(0.5, fs_noise(p2), k2);
     let n3 = mix(0.5, fs_noise(p3), k3);
-    return 0.34 * n0 + 0.30 * n1 + 0.22 * n2 + 0.14 * n3;
+    let n4 = mix(0.5, fs_noise(p4), k4);
+    let n5 = mix(0.5, fs_noise(p5), k5);
+    return 0.24 * n0 + 0.22 * n1 + 0.18 * n2 + 0.15 * n3 + 0.12 * n4 + 0.09 * n5;
 }
 
 @fragment
@@ -608,31 +614,41 @@ fn fs_fs(i: FsOut) -> @location(0) vec4<f32> {
     var micro_earth = vec3<f32>(0.15, 0.13, 0.09);
     var micro_blend = 0.0;
     if (close > 0.0) {
-        let md = max(fp * 0.70, 0.055);
+        let md = max(fp * 0.95, 0.014);
         let mh = fs_micro_h(p, fp);
         let mgx = (fs_micro_h(p + vec2<f32>(md, 0.0), fp) - fs_micro_h(p - vec2<f32>(md, 0.0), fp)) / (2.0 * md);
         let mgz = (fs_micro_h(p + vec2<f32>(0.0, md), fp) - fs_micro_h(p - vec2<f32>(0.0, md), fp)) / (2.0 * md);
-        let bump = close * mix(0.11, 0.22, smoothstep(0.15, 0.60, slope));
+        let bump = close * mix(0.28, 0.44, smoothstep(0.10, 0.55, slope));
         n_lit = normalize(vec3<f32>(n.x - mgx * bump, n.y, n.z - mgz * bump));
-        // Multi-scale isotropic coastal patches: cured golden bunchgrass, olive sage soil,
-        // sandy trail dirt, and reddish-brown Franciscan chert scree/pebbles.
+        // Multi-scale isotropic coastal ground beneath grass: golden dry thatch litter,
+        // granular sandy loam, soil crumbs, pebbles, and Franciscan chert scree.
         let p_mac = fs_noise(fs_rot(p, 0.64, -0.77) / 9.5 + vec2<f32>(13.7, 2.9));
-        let p_clump = fs_noise(fs_rot(p, -0.77, -0.64) / 2.6 + vec2<f32>(41.2, 18.5));
-        let p_grit = mix(0.5, fs_noise(fs_rot(p, 0.91, 0.41) / 0.09 + vec2<f32>(7.3, 61.1)), 1.0 - smoothstep(0.015, 0.07, fp));
+        let p_clump = fs_noise(fs_rot(p, -0.77, -0.64) / 2.2 + vec2<f32>(41.2, 18.5));
+        let kf_grit = 1.0 - smoothstep(0.005, 0.045, fp);
+        let p_grit = mix(0.5, fs_noise(fs_rot(p, 0.91, 0.41) / 0.065 + vec2<f32>(7.3, 61.1)), kf_grit);
+        let p_peb = mix(0.5, fs_noise(fs_rot(p, -0.44, 0.898) / 0.026 + vec2<f32>(37.1, 19.4)), 1.0 - smoothstep(0.002, 0.018, fp));
+        // Crisp directional dry grass-litter straw streaks (two crossed rotated bands so zero tiling).
+        let t_a = fs_noise(vec2<f32>(dot(p, vec2<f32>(0.83, 0.56)) / 0.24, dot(p, vec2<f32>(-0.56, 0.83)) / 0.032) + vec2<f32>(5.1, 19.2));
+        let t_b = fs_noise(vec2<f32>(dot(p, vec2<f32>(-0.34, 0.94)) / 0.22, dot(p, vec2<f32>(-0.94, -0.34)) / 0.030) + vec2<f32>(42.7, 8.3));
+        let thatch = smoothstep(0.54, 0.84, max(t_a, t_b)) * kf_grit;
+        let pebble = smoothstep(0.66, 0.88, p_peb * 0.65 + p_grit * 0.35) * kf_grit;
         let dry_s = mix(fu.misc.x, look.tone2.w, fu.season.x);
-        let straw = mix(vec3<f32>(0.095, 0.115, 0.045), vec3<f32>(0.245, 0.190, 0.100), dry_s);
-        let loam = vec3<f32>(0.088, 0.076, 0.052);
-        let dirt = vec3<f32>(0.185, 0.148, 0.106);
-        let chert = vec3<f32>(0.165, 0.120, 0.098);
-        var surf = mix(loam, straw, smoothstep(0.28, 0.72, p_mac * 0.65 + p_clump * 0.35));
-        let bare_w = smoothstep(0.54, 0.80, p_clump * 0.6 + mh * 0.4) * (0.35 + 0.65 * smoothstep(0.12, 0.45, slope));
-        surf = mix(surf, dirt, bare_w * 0.75);
-        let scree_w = smoothstep(0.58, 0.82, mh * 0.7 + p_grit * 0.3) * smoothstep(0.14, 0.52, slope);
-        surf = mix(surf, chert, scree_w * 0.72);
-        let micro_ao = 0.78 + 0.44 * mh + 0.18 * (p_grit - 0.5);
+        let straw = mix(vec3<f32>(0.115, 0.130, 0.055), vec3<f32>(0.265, 0.205, 0.108), dry_s);
+        let loam = vec3<f32>(0.112, 0.092, 0.062);
+        let dirt = vec3<f32>(0.205, 0.160, 0.110);
+        let chert = vec3<f32>(0.195, 0.145, 0.112);
+        let pale_grit = vec3<f32>(0.285, 0.245, 0.185);
+        var surf = mix(loam, straw, smoothstep(0.24, 0.72, p_mac * 0.55 + p_clump * 0.45));
+        let bare_w = smoothstep(0.46, 0.78, p_clump * 0.55 + mh * 0.45) * (0.45 + 0.55 * smoothstep(0.10, 0.45, slope));
+        surf = mix(surf, dirt, bare_w * 0.78);
+        let scree_w = smoothstep(0.55, 0.82, mh * 0.65 + p_grit * 0.35) * (0.25 + 0.75 * smoothstep(0.12, 0.48, slope));
+        surf = mix(surf, chert, scree_w * 0.68);
+        surf = mix(surf, straw * 1.18, thatch * 0.62);
+        surf = mix(surf, pale_grit, pebble * 0.48);
+        let micro_ao = clamp(0.64 + 0.68 * mh + 0.36 * (p_grit - 0.5) + 0.24 * (p_peb - 0.5), 0.45, 1.38);
         micro_earth = surf * micro_ao;
-        micro_tint = mix(vec3<f32>(1.0), vec3<f32>(micro_ao) * mix(vec3<f32>(0.93, 0.96, 0.89), vec3<f32>(1.09, 1.03, 0.92), mh), close);
-        micro_blend = close * 0.68;
+        micro_tint = mix(vec3<f32>(1.0), vec3<f32>(micro_ao) * mix(vec3<f32>(0.92, 0.94, 0.86), vec3<f32>(1.10, 1.04, 0.92), mh), close);
+        micro_blend = close * 0.84;
     }
     let c = textureSampleLevel(fs_class, fs_samp, fs_uv(p), max(mip - 1.0, 0.0));
     let urban = c.r;

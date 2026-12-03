@@ -1450,6 +1450,29 @@ fn gg3_terrain(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: v
         let gxt = st_noise((world.xz + vec2<f32>(0.32, 0.0)) / 1.5 + vec2<f32>(1.9, 14.3)) - c2;
         let gzt = st_noise((world.xz + vec2<f32>(0.0, 0.32)) / 1.5 + vec2<f32>(1.9, 14.3)) - c2;
         tn = clamp(tn + vec2<f32>(gxt, -gzt) * (1.25 * kf_t * mf_t), vec2<f32>(-0.78), vec2<f32>(0.78));
+        // Close-range (< 28 m) tactile hillside soil crumbs, chert scree gravel, and
+        // dry grass-litter micro-grain so near bare earth never reads as airbrushed clay.
+        let near_grit = (1.0 - smoothstep(10.0, 28.0, dist)) * (1.0 - smoothstep(0.008, 0.045, fw_t));
+        if (near_grit > 0.005) {
+            let r1 = vec2<f32>(world.x * 0.809 - world.z * 0.588, world.x * 0.588 + world.z * 0.809);
+            let r2 = vec2<f32>(world.x * 0.309 + world.z * 0.951, -world.x * 0.951 + world.z * 0.309);
+            let g0 = st_noise(r1 / 0.36 + vec2<f32>(5.3, 11.7));
+            let g1 = st_noise(r2 / 0.11 + vec2<f32>(19.4, 3.1));
+            let g2 = st_noise(r1 / 0.036 + vec2<f32>(43.2, 27.8));
+            let grit = 0.42 * g0 + 0.36 * g1 + 0.22 * g2;
+            let peb = smoothstep(0.64, 0.88, g1 * 0.55 + g2 * 0.45);
+            let crumb = mix(0.70, 1.32, grit);
+            rel = rel * mix(1.0, crumb, 0.72 * near_grit);
+            rel = mix(rel, rel * vec3<f32>(1.14, 1.08, 0.98) + vec3<f32>(0.012, 0.010, 0.008), peb * 0.42 * near_grit);
+            let de = 0.025;
+            let r1x = vec2<f32>((world.x + de) * 0.809 - world.z * 0.588, (world.x + de) * 0.588 + world.z * 0.809);
+            let r1z = vec2<f32>(world.x * 0.809 - (world.z + de) * 0.588, world.x * 0.588 + (world.z + de) * 0.809);
+            let r2x = vec2<f32>((world.x + de) * 0.309 + world.z * 0.951, -(world.x + de) * 0.951 + world.z * 0.309);
+            let r2z = vec2<f32>(world.x * 0.309 + (world.z + de) * 0.951, -world.x * 0.951 + (world.z + de) * 0.309);
+            let hx = (st_noise(r2x / 0.11 + vec2<f32>(19.4, 3.1)) * 0.6 + st_noise(r1x / 0.036 + vec2<f32>(43.2, 27.8)) * 0.4) - (g1 * 0.6 + g2 * 0.4);
+            let hz = (st_noise(r2z / 0.11 + vec2<f32>(19.4, 3.1)) * 0.6 + st_noise(r1z / 0.036 + vec2<f32>(43.2, 27.8)) * 0.4) - (g1 * 0.6 + g2 * 0.4);
+            tn = clamp(tn + vec2<f32>(hx, -hz) * (2.2 * near_grit), vec2<f32>(-0.82), vec2<f32>(0.82));
+        }
     }
     // (cc0_ground_apply multiplies the albedo by the detail: start from one)
     if (codes.x + codes.y > 0.0) {
