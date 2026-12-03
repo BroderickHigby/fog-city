@@ -1981,6 +1981,11 @@ async function start() {
       // One camera from the seat to the street: its subject moves from the car to the walker.
       const subject = activeDoor().camera(car, suspension.offset);
       footChase(subject.pose, dt, false, subject.lift, cameraInput.sample(dt,currentPad()));
+    } else if (filmCam?.takeover && takeover.info().hips) {
+      // (a film of the pulled-out driver, film({ takeover: true, side: [dx, dz] }): beside the figure, heights over its ground)
+      const t = takeover.info(), [hx, , hz] = t.hips, g = t.ground ?? t.hips[1] - 0.9;
+      camera.position.set(hx + filmCam.dx * filmCam.dist, g + filmCam.y, hz + filmCam.dz * filmCam.dist);
+      camera.lookAt(hx, g + filmCam.lookY, hz);
     } else if (walking.player && filmCam) {
       const p = walking.player;
       camera.position.set(p.x + filmCam.dx * filmCam.dist, filmCam.y, p.z + filmCam.dz * filmCam.dist);
@@ -2386,10 +2391,10 @@ async function start() {
       // Put the player's car at (x, z) facing `heading`, rolling at `speed` (driving tests).
       placeCar(x, z, heading, speed = 0) { if (!recoverCab({ x, z, heading, y: ground(x, z) })) return false; car = { ...car, speed }; previousCar = car; return true; },
       // Frame-by-frame film (waterfront/foot-moves): film({ clock: true }) holds the sim until
-      // tick(seconds) hands the next frame its time; film({ side: [dx, dz], dist, y, lookY }) films the walker from there.
+      // tick(seconds) hands the next frame its time; film({ side: [dx, dz], dist, y, lookY }) films the walker from there; with takeover: true it films the pulled-out driver (heights over his ground).
       film(options = null) {
         filmClock = options?.clock ? { pending: 0 } : null;
-        filmCam = options?.side ? { dx: options.side[0], dz: options.side[1], dist: options.dist ?? 6, y: options.y ?? 1.4, lookY: options.lookY ?? 1, car: Boolean(options.car), side: options.side } : null;
+        filmCam = options?.side ? { dx: options.side[0], dz: options.side[1], dist: options.dist ?? 6, y: options.y ?? 1.4, lookY: options.lookY ?? 1, car: Boolean(options.car), takeover: Boolean(options.takeover), side: options.side } : null;
         if (filmCam) { camera.fov = options.fov ?? 50; camera.updateProjectionMatrix(); }
         return true;
       },
