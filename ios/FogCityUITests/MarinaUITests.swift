@@ -1,0 +1,58 @@
+import XCTest
+
+final class MarinaUITests: XCTestCase {
+  #if targetEnvironment(macCatalyst)
+  @MainActor func testDesktopDrivingControls() throws {
+    let app = XCUIApplication()
+    app.launch()
+    defer { app.terminate() }
+    let readout = app.staticTexts["speedometer"]
+    XCTAssertTrue(readout.waitForExistence(timeout: 75))
+    let guide = app.descendants(matching: .any).matching(identifier: "keyboard-guide").firstMatch
+    XCTAssertTrue(guide.exists)
+    for stick in ["drive-stick", "steer-stick"] {
+      XCTAssertFalse(app.descendants(matching: .any).matching(identifier: stick).firstMatch.exists)
+    }
+    XCTAssertTrue(app.buttons["Restart cab"].exists)
+  }
+  #else
+  @MainActor func testDrivingInBothOrientations() throws {
+    let app = XCUIApplication()
+    for orient in [UIDeviceOrientation.portrait, .landscapeLeft] {
+      XCUIDevice.shared.orientation = orient
+      app.launch()
+      let readout = app.staticTexts["speedometer"]
+      XCTAssertTrue(readout.waitForExistence(timeout: 75))
+      let drive = app.descendants(matching: .any).matching(identifier: "drive-stick").firstMatch
+      let steer = app.descendants(matching: .any).matching(identifier: "steer-stick").firstMatch
+      XCTAssertTrue(drive.isHittable && steer.isHittable)
+      XCTAssertFalse(steer.frame.intersects(drive.frame))
+      let viewport = app.windows.firstMatch.frame
+      XCTAssertGreaterThan(steer.frame.minX, viewport.minX)
+      XCTAssertLessThan(drive.frame.maxX, viewport.maxX)
+      XCTAssertEqual(viewport.width > viewport.height, orient != .portrait)
+      let initial = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+      initial.name = orient == .portrait ? "portrait" : "landscape"
+      initial.lifetime = .keepAlways
+      add(initial)
+      let center = drive.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
+      let forward = drive.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.09))
+      center.press(
+        forDuration: 0.09, thenDragTo: forward, withVelocity: .fast, thenHoldForDuration: 1.1)
+      XCTAssertTrue((readout.value as? String)?.contains("· D") == true, readout.debugDescription)
+      let back = drive.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95))
+      center.press(
+        forDuration: 0.09, thenDragTo: back, withVelocity: .fast, thenHoldForDuration: 2.4)
+      XCTAssertTrue((readout.value as? String)?.contains("· R") == true, readout.debugDescription)
+      XCTAssertEqual(drive.value as? String, "Centered")
+      let moving = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+      moving.name = orient == .portrait ? "portrait-reverse" : "landscape-reverse"
+      moving.lifetime = .keepAlways
+      add(moving)
+      app.buttons["Restart cab"].tap()
+      XCTAssertEqual(readout.value as? String, "0 MPH · N")
+      app.terminate()
+    }
+  }
+  #endif
+}

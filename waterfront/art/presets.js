@@ -164,3 +164,15 @@ export const WEATHER_CHOICES = Object.freeze({
 });
 export const WEATHER_IDS = Object.freeze(Object.keys(PRESETS));
 export const DEFAULT_WEATHER = 'dusk';
+
+// Local clock at the waterfront, including Pacific daylight saving time. A shared
+// weather link always takes precedence, so postcard cameras remain reproducible.
+export function sanFranciscoTimePreset(date = new Date()) {
+  const hour = Number(new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23',
+  }).format(date));
+  if (hour < 6 || hour >= 20) return 'night';
+  if (hour < 10) return 'morning';
+  if (hour < 18) return 'clear';
+  return 'blue-hour';
+}

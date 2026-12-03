@@ -11,6 +11,10 @@
   <body>
     <img id="loading-view" src="./art/marina-menu.webp" alt="" fetchpriority="high" />
     <main id="world" tabindex="-1" aria-label="Fog City waterfront driving game"></main>
+    <dialog id="game-recovery" aria-labelledby="recovery-message">
+      <p id="recovery-message"></p>
+      <button id="retry-game" type="button">Reload game</button>
+    </dialog>
     <div id="vignette"></div>
     <section id="intro" aria-labelledby="title">
       <div class="mast"><span class="line"></span> SAN FRANCISCO</div>
@@ -19,8 +23,6 @@
       <div class="start-panel">
         <div class="start-fields">
           <label class="start-location">Starting area<select id="intro-location"><option value="">Surprise me</option></select></label>
-          <label>Cab<select id="cab-style"><option value="convertible">Convertible</option><option value="sedan">Sedan</option></select></label>
-          <label>Weather<select id="intro-weather" disabled><option>Wet dusk</option></select></label>
         </div>
         <div class="entry" role="group" aria-label="Play mode">
           <button id="drive" disabled>Take the wheel</button>
@@ -34,7 +36,8 @@
           <span><kbd>W</kbd><kbd>↑</kbd> Gas</span><span><kbd>A</kbd><kbd>D</kbd> Steer</span>
           <span><kbd>S</kbd> Brake / reverse</span><span><kbd>E</kbd> Fare</span>
         </div>
-        <p class="touch-guide">Drag the wheel to steer. Hold Gas to drive. Tap Get out when stopped.</p>
+        <p class="touch-guide">Left stick to steer. Right stick up for gas, down to brake. Hold down to reverse.</p>
+        <a class="mac-link" href="./mac/">Play on Mac</a>
         <details id="help"><summary>Controls guide</summary><div id="intro-keys" class="control-groups"></div></details>
       </div>
     </section>
@@ -125,21 +128,19 @@
       <div id="race-caption" role="status" aria-live="polite" hidden></div>
       <button id="touch-interact" type="button" hidden></button>
       <div id="touch">
-        <label class="steer-control" title="Drag left or right to steer">
-          <svg class="wheel-face" viewBox="0 0 100 100" fill="none" aria-hidden="true">
-            <circle cx="50" cy="50" r="44" fill="#172326" fill-opacity=".7" stroke="#dfded3" stroke-opacity=".55" stroke-width="2"/>
-            <circle cx="50" cy="50" r="36" stroke="#10191c" stroke-width="11"/>
-            <circle cx="50" cy="50" r="38" stroke="#c6c6ba" stroke-opacity=".8" stroke-width="3"/>
-            <path d="M15 43 43 48M85 43 57 48M50 82V57" stroke="#afa99b" stroke-width="7" stroke-linecap="round"/>
-            <circle cx="50" cy="50" r="12" fill="#29383a" stroke="#b0a99a" stroke-width="2"/>
-            <path d="M46 13h8" stroke="#ffce76" stroke-width="5" stroke-linecap="round"/>
-          </svg>
-          <input id="steering" type="range" min="-100" max="100" step="1" value="0" aria-label="Steering" aria-valuetext="Straight" />
-
+        <label class="thumbstick steer-stick" title="Drag left or right to steer">
+          <span class="stick-legend" aria-hidden="true">Steer</span>
+          <span class="stick-knob" aria-hidden="true"></span>
+          <input id="steering" type="range" min="-100" max="100" value="0" aria-label="Steering" aria-valuetext="Straight" />
         </label>
-        <button data-key="brake" aria-label="Brake">Brake</button>
-        <button data-key="w" aria-label="Throttle">Gas</button>
-        <button data-key="s" aria-label="Reverse">Rev</button>
+        <label class="thumbstick drive-stick" title="Push up for gas. Pull down to brake, then reverse.">
+          <span class="stick-legend" aria-hidden="true">Gas</span>
+          <span class="stick-legend stick-lower" aria-hidden="true">Brake / R</span>
+          <span class="stick-knob" aria-hidden="true"></span>
+          <input id="drive-stick" type="range" min="-100" max="100" value="0" aria-orientation="vertical" aria-label="Gas, brake and reverse" aria-valuetext="Coast" />
+        </label>
+        <button data-key="w" aria-label="Walk" hidden>Walk</button>
+        <button data-key="s" aria-label="Back" hidden>Back</button>
         <button data-key="shift" aria-label="Boost">Boost</button>
         <button data-key="drift" aria-label="Drift" title="Hold to drift (Space)">Drift</button>
         <button data-key="horn" aria-label="Horn" title="Horn: honk twice to race Dax (H)">Horn</button>

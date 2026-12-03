@@ -85,3 +85,18 @@ test('on a wet road it is mostly spray: lower, thinner and shorter than the smok
   const plain = drift({ seconds: 1, wet: 1, lateral: 0, speed: 22, smoking: false }).made;
   assert.ok(plain.length > 0 && plain.every(({ p }) => p.kind === 'spray'));
 });
+
+test('unpooled asphalt and airborne wheels throw no race spray; drifting still produces tyre smoke', () => {
+  const pose = { x: 0, y: 2, z: 0, heading: 0, speed: 20, lateral: 0, grounded: true };
+  const effects = (car, puddleAt, smoking = false) => {
+    const sim = createSmoke(11);
+    for (let i = 0; i < 30; i++) emitTyres(sim, 'player', car, { wet: 0.6, puddleAt, dt: DT, smoking });
+    return sim.list;
+  };
+  assert.equal(effects(pose, () => 0).length, 0);
+  assert.equal(effects({ ...pose, grounded: false, lateral: 8 }, () => 1, true).length, 0);
+  const spray = effects(pose, x => x > 0 ? 1 : 0);
+  assert(spray.length > 0 && spray.every(p => p.kind === 'spray' && p.x > 0));
+  const smoke = effects({ ...pose, lateral: 8 }, () => 0, true);
+  assert(smoke.length > 0 && smoke.every(p => p.kind === 'smoke'));
+});

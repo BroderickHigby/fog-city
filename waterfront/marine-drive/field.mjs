@@ -62,6 +62,28 @@ const PAVED_SHARE = 0.04;
 const marine = { points: MARINE_LINE, cum: arcLengths(MARINE_LINE), profile: { step: baked.stepM, heights: baked.marine }, ...SECTION.marine };
 const long = { points: LONG_LINE, cum: arcLengths(LONG_LINE), profile: { step: baked.stepM, heights: baked.long }, ...SECTION.long };
 
+// Most samples in these four tiles are nowhere near either road. Bound each
+// road segment in horizontal strips, padding enough for both the bank and
+// the end fade. Inside these conservative bounds use the original projection.
+const STRIP_HEIGHT = 16;
+function influenceStrips(corridor) {
+  const { half, left, right, points } = corridor;
+  const pad = half + Math.max(left.flat + left.ease, right.flat + right.ease) +
+    Math.max(corridor.endFade ?? 0, corridor.startFade ?? 0, 2);
+  const strips = new Map();
+  for (let i = 1; i < points.length; i++) {
+    const [ax, az] = points[i - 1], [bx, bz] = points[i];
+    const low = Math.min(ax, bx) - pad, high = Math.max(ax, bx) + pad;
+    for (let row = Math.floor((Math.min(az, bz) - pad) / STRIP_HEIGHT);
+         row <= Math.floor((Math.max(az, bz) + pad) / STRIP_HEIGHT); row++) {
+      const span = strips.get(row);
+      strips.set(row, span ? [Math.min(low, span[0]), Math.max(high, span[1])] : [low, high]);
+    }
+  }
+  return strips;
+}
+const corridors = [marine, long].map(corridor => ({corridor, strips: influenceStrips(corridor)}));
+
 /** Distance from (x, z) to a polygon: 0 inside. */
 export function polygonDistance(ring, x, z) {
   let inside = false, best = Infinity;
@@ -87,7 +109,10 @@ const across = (side, half, d) => 1 - smoothstep(half + side.flat, half + side.f
  */
 export function gradeAt(x, z, ground) {
   let wSum = 0, ySum = 0, wMax = 0, flat = false, paved = false, marineOwn = 0;
-  for (const c of [marine, long]) {
+  const row = Math.floor(z / STRIP_HEIGHT);
+  for (const {corridor: c, strips} of corridors) {
+    const span = strips.get(row);
+    if (!span || x < span[0] || x > span[1]) continue;
     const p = project(c.points, c.cum, x, z);
     const side = p.d >= 0 ? c.left : c.right, ad = Math.abs(p.d);
     // How much this point is the street's own carriageway and shoulder (1) rather than its toe (0).

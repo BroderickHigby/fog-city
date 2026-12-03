@@ -33,3 +33,14 @@ test('soft soil takes an impression in proportion to contact load while the whee
     assert(tireFeedback(state, loads, 0, 0.9, surfaces).every(p => p.compression === 0));
   }
 });
+
+test('only a loaded, paved wheel in standing water throws drops', () => {
+  const surfaces = ['pavement', 'pavement', 'meadow', 'pavement'];
+  const springs = { ...suspension, normalLoad: [1, 1, 1, 0] };
+  const sample = (x) => x > cab.x ? 1 : 0;
+  const patches = tireFeedback(cab, springs, 0, 1, surfaces, { puddleAt: sample });
+  assert.deepEqual(patches.map(p => p.spray > 0), [false, true, false, false]);
+  const dry = tireFeedback({ ...cab, lateral: 6 }, springs, 0, 1, surfaces, { puddleAt: () => 0 });
+  assert(dry.every(p => p.spray === 0));
+  assert(dry.some(p => p.rubber > 0), 'a slip on unpooled asphalt still lays rubber');
+});

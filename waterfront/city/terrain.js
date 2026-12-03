@@ -122,12 +122,6 @@ export class TerrainCache {
       if (!c || typeof c !== 'object') return null;
       const collider = this.transform({ tileId: c.tileId ?? id, ground: c.ground ?? null, buildings: Array.isArray(c.buildings) ? c.buildings : [] });
       this.map.set(id, collider);
-      const delta = conformField(collider.ground, this.routeHeight, this.authoredHeight);
-      if (delta) {
-        this.deltas.set(id, delta);
-        this.stats.conformedTiles++;
-        for (const d of delta.heights) this.stats.maxDeltaM = Math.max(this.stats.maxDeltaM, Math.abs(d));
-      }
       this.stats.fetched++;
       this.trim(Infinity, 0, 0);
       return collider;
@@ -159,7 +153,20 @@ export class TerrainCache {
   }
 
   deltaAt(x, z) {
-    const d = this.deltas.get(this.idAt(x, z));
+    const id = this.idAt(x, z);
+    let d = this.deltas.get(id);
+    if (d === undefined) {
+      // Neighbour tiles also supply building records. Their full ground lattice
+      // only needs conforming when a drawn surface actually samples this tile.
+      const field = this.map.get(id)?.ground;
+      if (!field) return 0;
+      d = conformField(field, this.routeHeight, this.authoredHeight);
+      this.deltas.set(id, d);
+      if (d) {
+        this.stats.conformedTiles++;
+        for (const h of d.heights) this.stats.maxDeltaM = Math.max(this.stats.maxDeltaM, Math.abs(h));
+      }
+    }
     return d && inField(d, x, z) ? heightOnField(d, x, z) : 0;
   }
 

@@ -173,6 +173,29 @@ function setShadows(root) {
   });
 }
 
+/** Start the shared street materials and files while the simulation is loading its road network. */
+export function loadCityAppearance({ heightFog = false, streetDetail = true } = {}) {
+  setGpuMaterialsEnabled(false);
+  const assets = looseAssets(CITY_ASSET_ROOT);
+  const materials = createCityMaterials({ heightFog });
+  const crosswalkFinish = createThirdCrosswalkFinish();
+  const bytes = path => assets.bytes(path);
+  const shared = materials.shared;
+  // Install these patches before the scans and atlas wrap the same shared shaders.
+  installNearCover(shared.ground);
+  const transitPaint = installThirdStreetPaint(shared);
+  const surfaces = loadSurfaceTextures(shared, bytes, { anisotropy: 8, onAsphaltAlbedo: crosswalkFinish.setScan });
+  const facadeKit = loadFacadeTextures(shared, bytes, { anisotropy: 8 });
+  void facadeKit.ready.then(r => { if (r.error) console.warn('[city] facade kit', r.error); });
+  // The low quality setting (?quality=low, or a phone: device-profile.mjs) loads the 1024 px window sheets.
+  const low = typeof location !== 'undefined' && browserProfile().low;
+  const windowAtlas = loadWindowAtlas(shared, bytes, { anisotropy: 8, tier: low ? 'low' : 'high' });
+  const loader = createTileLoader();
+  const signalKit = streetDetail && loadSignalKit(CITY_ASSET_ROOT + 'models/street/signal-kit.glb');
+  const palms = streetDetail && loadPalmModels(url => loader.loadAsync(url), CITY_ASSET_ROOT);
+  return { assets, materials, crosswalkFinish, transitPaint, surfaces, facadeKit, windowAtlas, loader, signalKit, palms };
+}
+
 /**
  * Build the city around `initialPosition` ({x, z}, optional y, speed, heading) and resolve
  * once the spawn's tiles and nearest landmarks are in `scene` (or after a timeout).
@@ -187,7 +210,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   root.name = 'waterfront-city';
   scene.add(root);
 
-  const assets = looseAssets(CITY_ASSET_ROOT);
+  const { assets, materials, crosswalkFinish, transitPaint, surfaces, facadeKit, windowAtlas, loader, signalKit, palms } =
+    options.appearance ?? loadCityAppearance({ heightFog: options.heightFog === true, streetDetail: !!options.streetJson });
   const manifest = await assets.json(`${TILE_DIR}manifest.json`);
   const spawn = { x: finite(initialPosition?.x), z: finite(initialPosition?.z) };
   const focus = { x: spawn.x, z: spawn.z, dirX: 0, dirZ: -1, lastX: spawn.x, lastZ: spawn.z };
@@ -217,12 +241,9 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     authoredHeight: (x, z, h) => courseGradeAt(x, z, palaceBasinGrade(x,z,lincolnRoadGrade(x,z,potreroRoadGrade(x,z,streetTerrainGrade(x, z, northWaterfrontGrade(x, z, h)))))),
     transform: replaceRecords,
   });
-  const materials = createCityMaterials({ heightFog: options.heightFog === true });
   const shared = materials.shared;
   // Ground that is not road, sidewalk, plaza or building grows grass and scrub (city/ground-cover.js).
   const cover = createGroundCover({ roads: options.roads, cells: options.buildingCells });
-  installNearCover(shared.ground);
-  const transitPaint = installThirdStreetPaint(shared);
   const foliage = options.streetJson ? new FoliageLayer('near', wharfPlanePrototype, planeSprayTexture(), {prototype:magnoliaPrototype, map:magnoliaSprayTexture()}) : null;
   // Street-tree crowns: generated at once, then the tree models (public/models/vegetation) when they arrive.
   if(foliage) void installStreetCrowns(foliage, CITY_ASSET_ROOT);
@@ -232,10 +253,9 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   if(foliage && passCull) foliage.usePassCull(passCull);
   const grassDetail=foliage && new THREE.TextureLoader().load(new URL('./landscape/turf-detail.webp',import.meta.url).href);
   if(grassDetail){ grassDetail.wrapS=grassDetail.wrapT=THREE.RepeatWrapping; grassDetail.anisotropy=8; }
-  const crosswalkFinish = createThirdCrosswalkFinish();
   // Signal poles, mast arms, heads and backplates from public/models/street/signal-kit.glb. The cells
   // built after this resolve use it; on a slow or failed load the procedural signals stay.
-  if (foliage) await Promise.race([loadSignalKit(CITY_ASSET_ROOT + 'models/street/signal-kit.glb'), sleep(4000)]);
+  if (foliage) await Promise.race([signalKit, sleep(4000)]);
   const detail = foliage && new StreetDetailLayer({
     paintForCell: (junctions, base) => wornJunctionPaint(crosswalkFinish.materialFor(junctions, base)),
     surfaces:options.footSurfaces, grassDetail,
@@ -252,17 +272,13 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     void detail.load();
   }
 
-  const surfaces = loadSurfaceTextures(shared, (path) => assets.bytes(path), { anisotropy: 8, onAsphaltAlbedo: crosswalkFinish.setScan });
-  // Optional wall sets and window rooms for the generic buildings (public/textures/facades/).
-  const facadeKit = loadFacadeTextures(shared, (path) => assets.bytes(path), { anisotropy: 8 });
-  void facadeKit.ready.then((r) => { if (r.error) console.warn('[city] facade kit', r.error); });
-  const loader = createTileLoader();
   // GLB palms (public/models/vegetation/palm-*.glb): the street palms switch from the procedural
   // ones when all files have loaded; a missing file keeps the procedural palms. Startup waits for
   // them (inside its usual timeout) so the first frame does not show the palms changing.
   let palmsSettled = !detail;
-  if (detail) void loadPalmModels((url) => loader.loadAsync(url), CITY_ASSET_ROOT).then(() => { palmsSettled = true; });
-  const districts = await assets.json(`${TILE_DIR}${manifest.layers?.districts ?? 'districts.json'}`).catch(() => null);
+  if (detail) void palms.then(() => { palmsSettled = true; });
+  const districtFile = TILE_DIR + (manifest.layers?.districts ?? 'districts.json');
+  const districts = await (options.streetJson ? options.streetJson(districtFile) : assets.json(districtFile)).catch(() => null);
   const parks = parkShapes(districts);
 
   // Window light and street wetness ease toward the weather's look.
@@ -272,11 +288,6 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   fcUniforms.fcNight.value = look.night;
   const lights = new NightLights();
   lights.setNight(look.night);
-  // Rendered rooms behind generic building windows (public/textures/facades/window-atlas-*.webp); optional.
-  // The low quality setting (?quality=low, or a phone: device-profile.mjs) loads the 1024 px sheets and skips the depth reveal.
-  const windowAtlasTier = typeof location !== 'undefined' && browserProfile().low ? 'low' : 'high';
-  const windowAtlas = loadWindowAtlas(shared, (path) => assets.bytes(path), { anisotropy: 8, tier: windowAtlasTier });
-
   // A tile's glb waits for its collider and its neighbours' (building detail, paving drape
   // and the route conform read them); all fetches run together.
   const loadTile = async (url) => {
@@ -526,14 +537,16 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   if (!startupDone()) console.warn(`[city] startup timed out after ${startupMs} ms; streaming continues`);
   // The window atlas recompiles the building shader: have it in before the first frame (bounded wait).
   if (windowAtlas.state === 'loading') await Promise.race([windowAtlas.ready, sleep(3000)]);
-  // The streamer reselects after 20 m of travel; a selection from a point 21 m off makes the
-  // wider radius apply at once, even for a car that has not moved yet.
-  streamer.radius = TILE_RADIUS_M;
-  streamer.update(spawn.x + 21, spawn.z, 0);
-  let disposed = false;
-  void spawnKeys.then(() => (disposed ? null : placeLandmarks(laterLandmarks)))
-    .catch((err) => console.warn('[city] landmarks', err))
-    .then(() => { if (!disposed) startFar(); });
+  let disposed = false, startupFrames = 0;
+  // The startup radius already contains the playable block. Issue the wider tile and
+  // landmark work after its first frame so distant collider parses do not delay input.
+  function expandFrom(x, z) {
+    streamer.radius = TILE_RADIUS_M;
+    streamer.update(x + 21, z, 0); // A 20 m movement invalidates the streamer's selection.
+    void spawnKeys.then(() => (disposed ? null : placeLandmarks(laterLandmarks)))
+      .catch(err => console.warn('[city] landmarks', err))
+      .then(() => { if (!disposed) startFar(); });
+  }
 
   let clockAt = 0, trimAt = 0, time = 0;
   return {
@@ -542,6 +555,10 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     update(position, dt, camera, tick=0) {
       if (disposed || !position) return;
       const x = finite(position.x, focus.x), z = finite(position.z, focus.z);
+      if (startupFrames < 2) {
+        startupFrames++;
+        if (startupFrames === 2) expandFrom(x, z);
+      }
       const step = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.25) : 1 / 60;
       const mx = x - focus.lastX, mz = z - focus.lastZ, moved = Math.hypot(mx, mz);
       if (Number.isFinite(position.heading)) { focus.dirX = Math.sin(position.heading); focus.dirZ = -Math.cos(position.heading); }

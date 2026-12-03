@@ -15,6 +15,8 @@ import type { HumanSupportHeight } from "./human-feet.ts";
 import { activityPhase, loadActivityBank, type ActivityBank, type ActivityRequest } from "./crowd-activities.ts";
 
 export interface CrowdHumansOptions {
+  /** Request each rig when its person approaches. Other callers can continue preloading the full cast. */
+  readonly stream?: boolean;
   /** Load the shared activity bank so add() can take an ActivityRequest. Off by default. */
   readonly activities?: boolean;
   /** Stable model selection when a population has assigned outfits. */
@@ -44,6 +46,7 @@ export class CrowdHumans {
   readonly group = new THREE.Group();
   private readonly characterIndex: (id: number) => number;
   private readonly kinds: (PlayerBodies | null)[];
+  private readonly requestKind: (index: number) => void;
   private readonly seen = new Map<number, number>();
   private time = 0;
   private lastSweep = 0;
@@ -68,7 +71,11 @@ export class CrowdHumans {
         for (const k of this.kinds) k?.useActivities(bank);
       });
     }
-    files.forEach((file, i) => {
+    const requested = new Set<number>();
+    this.requestKind = (i: number) => {
+      const file = files[i];
+      if (!file || this.disposed || requested.has(i)) return;
+      requested.add(i);
       void PlayerBodies.load(bytes, shadows, file, { compactCrowd: true }).then((bodies) => {
         if (this.disposed) { bodies.dispose(); return; }
         if (this.supportHeight) bodies.setSupportHeight(this.supportHeight);
@@ -79,7 +86,13 @@ export class CrowdHumans {
       }).catch((error: unknown) => {
         console.warn(`[fog-city] crowd model ${file}: ${error instanceof Error ? error.message : String(error)}`);
       });
-    });
+    };
+    if (!options.stream) files.forEach((_, i) => this.requestKind(i));
+  }
+
+  /** Warm this person’s assigned body before crossing from the instanced tier to the skinned tier. */
+  preload(id: number): void {
+    this.requestKind(this.characterIndex(id));
   }
 
   /** Apply actual road/ground support to current characters and ones still loading. */
@@ -127,8 +140,9 @@ export class CrowdHumans {
    */
   add(id: number, x: number, y: number, z: number, heading: number, speed: number, dt: number, dodge: Readonly<DodgeState> | null = null, activity: ActivityRequest | null = null): boolean {
     if (this.disposed || this.drawnCount >= CROWD_NEAR_MAX) return false;
-    const bodies = this.kinds[this.characterIndex(id)];
-    if (!bodies) return false;
+    const index = this.characterIndex(id);
+    const bodies = this.kinds[index];
+    if (!bodies) { this.requestKind(index); return false; }
     const cost = bodies.renderCost;
     if (this.calls + cost.drawCalls > this.drawBudget) return false;
     let play = null;

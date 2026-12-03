@@ -18,3 +18,7 @@ assets/audio/.cache/
 /public/landmark-studies/city/*
 !/public/landmark-studies/city/street-sites.json
 __pycache__/
+
+# Local leaderboard database
+/server/leaderboard/data/
+.wrangler/

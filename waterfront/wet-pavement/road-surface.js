@@ -36,11 +36,11 @@ function buildIndex(mesh) {
   for (let k = 0; k < tris; k++) {
     for (let j = box[k * 4 + 2]; j <= box[k * 4 + 3]; j++) for (let i = box[k * 4]; i <= box[k * 4 + 1]; i++) list[fill[j * nx + i]++] = k * 3;
   }
-  return { world, tri, start, list, nx, nz, minX, minZ, maxX, maxZ };
+  return { world, tri, start, list, nx, nz, minX, minZ, maxX, maxZ, colors: geo.attributes.color };
 }
 
 /** The y of the triangle under (x, z) in one index, or NaN. The highest wins where ribbons overlap. */
-function heightIn(ix, x, z) {
+function heightIn(ix, x, z, color, contactY) {
   if (x < ix.minX || x > ix.maxX || z < ix.minZ || z > ix.maxZ) return NaN;
   const cell = Math.floor((z - ix.minZ) / CELL_M) * ix.nx + Math.floor((x - ix.minX) / CELL_M);
   const w = ix.world;
@@ -56,7 +56,21 @@ function heightIn(ix, x, z) {
     const l3 = 1 - l1 - l2;
     if (l1 < -1e-6 || l2 < -1e-6 || l3 < -1e-6) continue;
     const y = l1 * w[a + 1] + l2 * w[b + 1] + l3 * w[c + 1];
-    if (Number.isNaN(best) || y > best) best = y;
+    // Wheel height follows the chassis datum, including the road ribbon's small lift.
+    // A road deck on a different storey cannot spray a tyre on this one.
+    if (contactY !== undefined && Math.abs(contactY - y) > 0.65) continue;
+    if (Number.isFinite(best) && y <= best) continue;
+    best = y;
+    if (color) {
+      const attr = ix.colors;
+      if (attr) {
+        color.setRGB(
+          l1 * attr.getX(a / 3) + l2 * attr.getX(b / 3) + l3 * attr.getX(c / 3),
+          l1 * attr.getY(a / 3) + l2 * attr.getY(b / 3) + l3 * attr.getY(c / 3),
+          l1 * attr.getZ(a / 3) + l2 * attr.getZ(b / 3) + l3 * attr.getZ(c / 3),
+        );
+      } else color.setRGB(1, 1, 1);
+    }
   }
   return best;
 }
@@ -71,6 +85,7 @@ export function roadSurface(scene, materials) {
   let meshes = [];
   const stats = { meshes: 0, indexed: 0, builds: 0, buildMs: 0 };
   let built = false;
+  let sampleColor;
   return {
     stats,
     /** Re-collect the road meshes (tiles stream in and out). */
@@ -81,10 +96,10 @@ export function roadSurface(scene, materials) {
     },
     /** Allow one more index build (call once per frame). */
     tick() { built = false; },
-    height(x, z) {
+    height(x, z, color, contactY) {
       let best = NaN;
       for (const mesh of meshes) {
-        if (!mesh.parent) continue;
+        if (!mesh.parent || (color && (!mesh.visible || !mesh.material.visible))) continue;
         let ix = indexes.get(mesh);
         if (ix === undefined) {
           let b = boxes.get(mesh);
@@ -102,8 +117,12 @@ export function roadSurface(scene, materials) {
           if (ix) stats.indexed++;
         }
         if (!ix) continue;
-        const y = heightIn(ix, x, z);
-        if (!Number.isNaN(y) && (Number.isNaN(best) || y > best)) best = y;
+        if (color && !sampleColor) sampleColor = color.clone();
+        const y = heightIn(ix, x, z, color && sampleColor, contactY);
+        if (Number.isFinite(y) && (Number.isNaN(best) || y > best)) {
+          best = y;
+          if (color) color.copy(sampleColor);
+        }
       }
       return best;
     },

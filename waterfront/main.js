@@ -12,6 +12,7 @@ import { benchSites, LAYER_KINDS } from './street-furniture-kit/placements.mjs';
 import { createTrailLife } from './marina-trail/view.js';
 import * as T from 'three';
 import { bindStartMenu, fillControlGuide } from './start-menu.js';
+import { startAudioContext } from './audio-start.mjs';
 import { cityStarts, neighborhoodStart, createCityDispatch } from './city-dispatch.mjs';
 import { makeBallparkRoute, makeRoute } from './route.mjs';
 import { drivingRule } from './intersections.mjs';
@@ -45,6 +46,7 @@ import { setGltfRenderer } from '../src/render/gltf-loader.ts';
 import { impactFeedback } from './gamepad-feedback.mjs';
 import { createTaximeter, priceFare, scoreRide, dollars, signedDollars } from './taximeter.mjs';
 import { createRace, carLimits, stepCarBody, activeTune, tuneParam, TUNE_START_METRE, raceKeys, createRaceKeysState } from './race/index.js';
+import { attachProfile } from './profile/index.js';
 import { createKnocks } from './knockables/knocks.mjs';
 import { drivingPose, createBodyFilter } from './driving-pose.mjs';
 import { createPassengerDoor } from './passenger-door.mjs';
@@ -148,9 +150,9 @@ import {
 import { createChase } from './chase.js';
 import { createBusinessFronts } from './businesses/index.js';
 import businessSites from './businesses/sites.json';
-import { createCity } from './city.js';
+import { createCity, loadCityAppearance } from './city.js';
 import { createLowSky } from './low-sky.js';
-import { DEFAULT_WEATHER, PRESETS, WEATHER_CHOICES } from './art/presets.js';
+import { PRESETS, WEATHER_CHOICES, sanFranciscoTimePreset } from './art/presets.js';
 
 import { createCurbView, createRoadside } from './roadside.js';
 import { createInstruments } from './instruments.js';
@@ -187,14 +189,26 @@ import { browserProfile, capTextureSize } from './device-profile.mjs';
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const weatherIds = Object.keys(WEATHER_CHOICES);
-const weatherPickers = [$('intro-weather'), $('weather')];
-for (const picker of weatherPickers) {
-  picker.replaceChildren(...weatherIds.map(id => new Option(WEATHER_CHOICES[id].label,id)));
-}
+const weatherPicker = $('weather');
+weatherPicker.replaceChildren(...weatherIds.map(id => new Option(WEATHER_CHOICES[id].label,id)));
 const wetResponse = -Math.expm1(-DT / 1.2);
 const openTop = params.get('cab') !== 'sedan';
-const startingWeather = Object.hasOwn(WEATHER_CHOICES, params.get('weather')) ? params.get('weather') : DEFAULT_WEATHER;
-const introMenu = bindStartMenu({ cityStarts, params, weather: startingWeather, sights: WATERFRONT_VIEWS });
+const startingWeather = Object.hasOwn(WEATHER_CHOICES, params.get('weather')) ? params.get('weather') : sanFranciscoTimePreset();
+const introMenu = bindStartMenu({ cityStarts, params, sights: WATERFRONT_VIEWS });
+const recovery = $('game-recovery');
+let needsReload = false;
+const retryGame = $('retry-game');
+retryGame.onclick = () => location.reload();
+recovery.addEventListener('cancel', event => event.preventDefault());
+function showRecovery(message) {
+  $('recovery-message').textContent = message;
+  if (!recovery.open) recovery.showModal();
+}
+function failGame(error, message) {
+  needsReload = true;
+  console.error('[waterfront]', error);
+  showRecovery(message);
+}
 fillControlGuide($('intro-keys'), Boolean(activeTune(tuneParam(params), false, params.get('cab'))));
 async function start() {
   // Phones and tablets start at the low setting with smaller textures (device-profile.mjs).
@@ -202,6 +216,16 @@ async function start() {
   const low = profile.low;
   // (a stencil buffer: the race's tyre smoke is kept off the player's own car with it, race/tyre-smoke-view.js)
   const renderer = new T.WebGLRenderer({ antialias: !low, powerPreference: 'high-performance', stencil: true });
+  let graphicsPaused = false;
+  renderer.domElement.addEventListener('webglcontextlost', event => {
+    event.preventDefault();
+    graphicsPaused = true;
+    if (!needsReload) showRecovery('Graphics paused. Fog City will resume if the graphics connection returns.');
+  });
+  renderer.domElement.addEventListener('webglcontextrestored', () => {
+    graphicsPaused = false;
+    if (!needsReload && recovery.open) recovery.close();
+  });
   setGltfRenderer(renderer);
   capTextureSize(renderer, profile.textureLimit);
   renderer.shadowMap.enabled = !low;
@@ -222,12 +246,13 @@ async function start() {
   }
   resizeView();
   new ResizeObserver(resizeView).observe(viewport);
-  const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, parking, lawns, districts, boundary }, cab, env] =
+  const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, parking, lawns, districts, boundary }, cab, env, appearance] =
     await Promise.all([
       low ? null : import('./atmosphere.js'),
       loadWorld(),
       createCab(scene, renderer, openTop),
       addReflection(renderer).catch(e => console.warn('Cab reflection', e.message)),
+      loadCityAppearance(),
     ]);
   const sky = (fullSky?.createAtmosphere ?? createLowSky)(scene, renderer, {
     surveyedIsland: true, environment: false, shadows: !low,
@@ -251,7 +276,7 @@ async function start() {
     }
   }
   const surveyId = reviewCamera !== sight ? params.get('buildingId') : null;
-  const surveyViewer = surveyId || sight?.streamFromEye ? { x: reviewCamera.eye[0], z: reviewCamera.eye[2], speed: 0 } : null;
+  const surveyViewer = reviewCamera !== sight || sight?.streamFromEye ? { x: reviewCamera.eye[0], z: reviewCamera.eye[2], speed: 0 } : null;
   // ?tune=today|race|hot (Race Dax feel switch): starts before the Beach St, Mason St and Bay St corners.
   const tuneSwitch = tuneParam(params);
   const viewName=sight?.start ?? params.get('view') ?? (tuneSwitch ? 'race-corners' : null);
@@ -433,7 +458,18 @@ async function start() {
   // show car of each pair, and about one in three of the others, by the car's seed.
   const occupiedCars = markOccupied(parked.cars);
   const frontages = createPresidioFrontagesView(scene, presidio, { ground, renderer, quality });
-  const [trafficView, showParked, promenade] = await Promise.all([
+  const flightPanel = $('flight');
+  const freeFlight = createFreeFlight({ camera, canvas: renderer.domElement, panel: flightPanel, world, districts: districts.districts, roads });
+  let flightStart = null;
+  if (params.get('fly') === '1') {
+    const position = toLocal(parseFloat(params.get('lat')), parseFloat(params.get('lon')));
+    const at = freeFlight.contains(position.x, position.z) ? position : car;
+    freeFlight.moveTo(at.x, at.z, at.heading ?? 0);
+    if (params.has('district')) freeFlight.visit(params.get('district'));
+    flightStart = { ...freeFlight.pose };
+  }
+  const startupFocus = flightStart ?? surveyViewer ?? car;
+  const transportViews = Promise.all([
     createTrafficView(scene, traffic),
     createParkedView(scene, parked),
     createPromenade(scene, {
@@ -447,6 +483,7 @@ async function start() {
       convertible: cab.vaultEntry,
       vaultExit: cab.vaultExit,
       riderReady: cab.boarding.ready,
+      initialFocus: startupFocus,
       density: low ? 0.62 : 1,
       areas: south ? southWalks(route) : undefined,
       low,
@@ -457,23 +494,23 @@ async function start() {
   ]);
   clipStripes(addRoadMarkings(scene, route, roads, ground));
   const updateNeighborhoodPaint = createNeighborhoodMarkings(scene,route,roads,ground);
-  const crossings = promenade && createCrosswalks({ world, route, curbs, markings, intersections, roadside: street, low });
-  const neighborhoodWalkers = promenade && createNeighborhoodWalkers(curbs.stream,world);
   const marinaRestaurants = createMarinaRestaurants(scene, world, { quality });
   const marinaHouses = createMarinaHouses(scene, world, { quality });
   const pradoFrontages = createPradoFrontages(scene, world, { quality });
   const alamoSquare = createAlamoSquare(scene, world, { quality, ground, terrain: terrainGround });
   const replacedIds = new Set([...marinaReplacements, ...presidioReplacements, ...marinaHouses.replacedIds, ...marinaRestaurants.replacedIds, ...pradoFrontages.replacedIds, ...alamoSquare.replacedIds]);
   const replacedBuildings = world.tiles.flatMap(tile => (tile.buildings ?? []).filter(building => replacedIds.has(building.id)));
-  const museumParc=addMuseumParc(scene,world);
+  marinaHouses.update(startupFocus);
+  const museumParc=addMuseumParc(scene,world,startupFocus);
   const footPavement=createFootPavement();
   addStreetFixes(scene, { world, roads, routeCurbs, stream: curbs.stream, footSurfaces: footPavement.surfaces });
   // The WebGL renderer's name picks the far-skyline budget by the game's rule (whole skyline on a GPU).
   const glContext = renderer.getContext(), glDebug = glContext.getExtension?.('WEBGL_debug_renderer_info');
   const rendererName = String(glContext.getParameter(glDebug ? glDebug.UNMASKED_RENDERER_WEBGL : glContext.RENDERER) ?? '');
   introMenu.status('Loading the starting block…');
-  const city = await createCity(scene, car, terrainGround, {
+  const cityLoad = createCity(scene, startupFocus, terrainGround, {
     rendererName,
+    appearance,
     footSurfaces:footPavement.surfaces,
     lagoonMaterial:sky.lagoonMaterial, lagoonReflection:sky.lagoonReflection,
     surveyedMarin: !!scene.getObjectByName('atmosphere-landforms'),
@@ -484,6 +521,9 @@ async function start() {
       footPavement.register(root);
     },
   });
+  const [city, [trafficView, showParked, promenade]] = await Promise.all([cityLoad, transportViews]);
+  const crossings = promenade && createCrosswalks({ world, route, curbs, markings, intersections, roadside: street, low });
+  const neighborhoodWalkers = promenade && createNeighborhoodWalkers(curbs.stream,world);
   createStreetCrossings(scene, ground, !low);
   const ballpark = createBallpark(scene, { ground, quality, shadows: !low });
   const ferries = createFerries(scene);
@@ -520,6 +560,7 @@ async function start() {
     },
     quality: low ? 'off' : 'auto',
   });
+  const tirePuddleAt = (x, z, y) => curbs.contact(x, z) > 0.005 ? 0 : wetPavement.puddleAt(x, z, y);
   const waterCrash=createWaterCrash(), drawWaterCrash=createWaterCrashView(scene);
   function deckAt(x,z) {
     return pier19ArchFloor(x,z,terrainGround) ?? pier19Floor(x,z,terrainGround) ?? gableFloor(x,z,terrainGround) ?? pier17Floor(x,z,terrainGround) ?? northApronFloor(x,z,terrainGround) ?? gateFloor(x,z,terrainGround) ?? pierFifteenFloor(x,z) ?? northFloor(x,z) ?? pierFloor(x,z) ?? westBluff.deckAt(x,z) ?? southWaterfront.deckHeight(x,z) ?? chinaBasin.deckHeight(x,z)
@@ -580,9 +621,8 @@ async function start() {
     renderer.domElement,
     () => mode !== 'intro' && mode !== 'flight',
   );
-  const flightPanel = $('flight');
   // QA ride (waterfront/qa-ride): rides every street in fly mode for building checks and voice notes.
-  const flight = attachQaRide(createFreeFlight({ camera, canvas: renderer.domElement, panel: flightPanel, world, districts: districts.districts, roads }), { camera, renderer, scene, world, roads, districts: districts.districts, ground, terrainGround, city, streetJson, weather: () => ({ id: weather, label: WEATHER_CHOICES[weather].label }), player: () => walking.player ?? car, enter: (at) => startFlight(at), leave: () => leaveFlight() });
+  const flight = attachQaRide(freeFlight, { camera, renderer, scene, world, roads, districts: districts.districts, ground, terrainGround, city, streetJson, weather: () => ({ id: weather, label: WEATHER_CHOICES[weather].label }), player: () => walking.player ?? car, enter: (at) => startFlight(at), leave: () => leaveFlight() });
   let returnMode = 'intro', returnFov = camera.fov;
 
   function clearMotion() {
@@ -625,16 +665,17 @@ async function start() {
   }
   const touchScreen = matchMedia('(pointer: coarse)');
   const steering = $('steering');
+  const driveStick = $('drive-stick');
   let touchDriving = false,
     keySteer = 0,
     keyPedal = 0,
     gamepadDriving = false,
     nextPulse = 0;
-  const touch = bindTouchDriving(steering, document.querySelectorAll('#touch [data-key]'), () => {
+  const touch = bindTouchDriving(steering, driveStick, document.querySelectorAll('#touch [data-key]'), () => {
     if (mode === 'tour') chooseMode('driver');
     touchDriving = true;
     gamepadDriving = false;
-  }, amount => steering.parentElement.style.setProperty('--steer-angle', (amount * 75) + 'deg'));
+  });
   function requestJump() {
     if (mode === 'driver' && walking.player && $('options').hidden) walking.jump();
   }
@@ -1016,12 +1057,12 @@ async function start() {
     $('jump').hidden = !outside;
     // (no grab step on foot any more: Space jumps on; item 9 of 2026-11-29)
     $('grab').hidden = true;
-    for (const [key, driving, onFoot] of [['w','Gas','Walk'],['s','Rev','Back'],['shift','Boost','Run']]) {
-      const button = document.querySelector('#touch [data-key="'+key+'"]');
-      button.textContent = outside ? onFoot : driving;
-      button.setAttribute('aria-label', outside ? onFoot : {w:'Throttle',s:'Reverse',shift:'Boost'}[key]);
-    }
-    for (const key of ['brake', 'drift', 'horn']) document.querySelector('#touch [data-key="' + key + '"]').hidden = outside;
+    driveStick.parentElement.hidden = outside;
+    for (const key of ['w', 's']) document.querySelector('#touch [data-key="' + key + '"]').hidden = !outside;
+    for (const key of ['drift', 'horn']) document.querySelector('#touch [data-key="' + key + '"]').hidden = outside;
+    const boost = document.querySelector('#touch [data-key="shift"]');
+    boost.textContent = outside ? 'Run' : 'Boost';
+    boost.setAttribute('aria-label', boost.textContent);
     parkedTapAt = null;
     // A move key held to hurry the door sequence stays held when walking begins.
     if (clearKeys) { keys.clear(); touch.clear(); }
@@ -1182,10 +1223,8 @@ async function start() {
     publicArt.setWeather(lamps);
     streetcars.setWeather(lamps);
     cablecars.setWeather(lamps);
-    for (const picker of weatherPickers) {
-      picker.value = weather;
-      picker.disabled = false;
-    }
+    weatherPicker.value = weather;
+    weatherPicker.disabled = false;
   }
   function chooseWeather(id) {
     if (!Object.hasOwn(WEATHER_CHOICES, id) || weather === id) return;
@@ -1220,7 +1259,7 @@ async function start() {
         $('caption-toggle').hidden = !line;
         if (line) caption.replaceChildren(Object.assign(document.createElement('small'), {textContent: line.place ? 'BAY FM · '+line.place.toUpperCase() : 'BAY FM'}), line.text);
       }, () => muted, voiceBudget);
-      audioContext.resume().catch(() => {});
+      startAudioContext(audioContext);
     } catch {
       /* Keyboard driving remains available on devices without a sound context. */
     }
@@ -1256,6 +1295,7 @@ async function start() {
   }
   function menu(open) {
     if (open) {
+      touch.clear();
       updateStreetView();
       fillControlGuide($('pause-keys'), Boolean(tuneNow()));
     }
@@ -1405,7 +1445,7 @@ async function start() {
   try { store=localStorage; } catch { store=null; }
   const meter=createTaximeter(store);
   // Race Dax (waterfront/race): honk for an offer, honk again to race him to Marina Green.
-  race = createRace({ scene, route: northRoute, ground, $, meter, traffic, takeover, audio: () => streetAudio, world, crosswalks: markings.junctions, chase, camera,
+  race = createRace({ scene, route: northRoute, ground, puddleAt: tirePuddleAt, $, meter, traffic, takeover, audio: () => streetAudio, world, crosswalks: markings.junctions, chase, camera,
     body: { obstacles: (p) => [...nearbyObjects(p), ...beachCarBarrier(p)], feel: (c, s) => surface.sample(c, s, curbs.contact), tireHeight,
       // (the taxi the player left parked: Dax takes it when the player takes his car, and drives it)
       taxi: { get: () => taxiPark?.car ?? null, set: (c, springs) => { if (taxiPark) { taxiPark.car = c; if (springs) taxiPark.springs = springs; } }, view: cab },
@@ -1422,6 +1462,8 @@ async function start() {
       if (navigation !== course) changeLeg(course);
       recoverCab(p);
     } });
+  // Leaderboard and driver profile (waterfront/profile): off unless the URL has ?board=1.
+  if (params.get('board') === '1') attachProfile({ race });
   /** Why no race can start now, or null. */
   const raceBlocked = () => fareTarget(fare) || lettingRiderOut() ? 'fare'
     : walking.player || doorWalk || doorBusy() || staged || rideLoading ? 'foot'
@@ -1531,13 +1573,17 @@ async function start() {
     next.searchParams.set('weather',weather);
     location.assign(next);
   };
-  $('fly-start').onclick = () => startFlight();
+  function startSelectedMode(mode) {
+    if (mode === 'flight') startFlight();
+    else chooseMode(mode);
+  }
+  $('fly-start').onclick = () => introMenu.enter('flight', startSelectedMode);
   $('fly-drive').onclick = () => startFlight();
   $('flight-return').onclick = leaveFlight;
-  $('drive').onclick = () => chooseMode('driver');
-  $('tour').onclick = () => chooseMode('tour');
+  $('drive').onclick = () => introMenu.enter('driver', startSelectedMode);
+  $('tour').onclick = () => introMenu.enter('tour', startSelectedMode);
   $('ride').onclick = () => chooseMode(mode === 'tour' ? 'driver' : 'tour');
-  for (const picker of weatherPickers) picker.onchange = () => chooseWeather(picker.value);
+  weatherPicker.onchange = () => chooseWeather(weatherPicker.value);
   if (photoView || sight?.sourcePhoto) {
     const sourceLink=$('location-photo-source');
     sourceLink.href='https://commons.wikimedia.org/?curid='+(photoId || sight.sourcePhoto);
@@ -1595,14 +1641,14 @@ async function start() {
   }
   addEventListener('keydown', (event) => {
     const k = event.key.toLowerCase();
-    if (mode === 'intro' || event.altKey || event.metaKey || event.ctrlKey) return;
+    if (mode === 'intro' || recovery.open || event.altKey || event.metaKey || event.ctrlKey) return;
     if (event.target instanceof HTMLSelectElement && ['arrowup','arrowdown','arrowleft','arrowright',' ','enter','home','end'].includes(k)) return;
     if (mode === 'flight') {
       if (k === 'escape' && !event.repeat) { event.preventDefault(); leaveFlight(); }
       else if (flight.key(k,true)) event.preventDefault();
       return;
     }
-    if (event.target === steering && ['arrowleft', 'arrowright', 'home', 'end'].includes(k)) return;
+    if ((event.target === steering || event.target === driveStick) && ['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'home', 'end'].includes(k)) return;
     // Keys typed while a menu item has focus work the menu, not the car.
     if (event.target instanceof Element && $('options').contains(event.target)) {
       if (k === 'escape') { event.preventDefault(); menu(false); }
@@ -1880,7 +1926,7 @@ async function start() {
     }
     if (driverDoorEvents.length) suspension = driverDoor.kick(suspension, driverDoorEvents);
     suspension = collisionJolt(suspension, before, advanced, contacts, DT);
-    const tires = tireFeedback(car, suspension, input.brake, wetness, roadFeel.wheels, { ...limits, throttle: input.throttle });
+    const tires = tireFeedback(car, suspension, input.brake, wetness, roadFeel.wheels, { ...limits, throttle: input.throttle, puddleAt: tirePuddleAt });
     trails.tick(tires, DT);
     const actuator = pad?.vibrationActuator;
     if (
@@ -2089,6 +2135,18 @@ async function start() {
   // ?perf test hooks (window.__waterfront.film): a script-driven clock (each frame runs only the
   // time the script hands it) and a fixed side camera on the walker, for frame-by-frame film.
   let filmClock = null, filmCam = null;
+  function nextFrame(ms) {
+    if (graphicsPaused) {
+      previous = ms;
+    } else {
+      try { frame(ms); }
+      catch (error) {
+        failGame(error, 'Fog City could not draw the street. Reload to try again.');
+        return;
+      }
+    }
+    requestAnimationFrame(nextFrame);
+  }
   function frame(ms) {
     const raw = Math.max(0, (ms - previous) / 1000);
     previous = ms;
@@ -2307,7 +2365,7 @@ async function start() {
     const warming = warmViews[0], warmLights = Boolean(walking.player);
     warming?.warm.before(2, warmLights);
     renderer.render(scene, camera);
-    if (!introMenu.ready) introMenu.firstFrame();
+    if (!introMenu.ready) introMenu.firstFrame(startSelectedMode);
     if (warming) {
       warming.warm.after();
       if (warming.warm.done && !(warmLights && warming.warm.lightsDue)) warmViews.shift();
@@ -2330,7 +2388,6 @@ async function start() {
         intervals = [];
       }
     }
-    requestAnimationFrame(frame);
   }
   document.addEventListener('visibilitychange', () => {
     parkedTapAt = null;
@@ -2507,18 +2564,8 @@ async function start() {
     });
   if (startRide) await enterRide(startRide, true);
   applyWeather(true);
-  if (params.get('fly') === '1') {
-    const lat = parseFloat(params.get('lat')), lon = parseFloat(params.get('lon'));
-    const at = toLocal(lat,lon);
-    startFlight(flight.contains(at.x,at.z) ? at : car, params.get('district'));
-  }
+  if (flightStart) startFlight(flightStart);
   previous = performance.now();
-  requestAnimationFrame(frame);
+  requestAnimationFrame(nextFrame);
 }
-start().catch((error) => {
-  console.error(error);
-  $('drive').textContent = 'Retry loading';
-  $('drive').disabled = false;
-  $('drive').onclick = () => location.reload();
-  introMenu.status('The city could not load. Retry to reconnect.');
-});
+start().catch(error => failGame(error, 'The starting block could not load. Reload to try again.'));

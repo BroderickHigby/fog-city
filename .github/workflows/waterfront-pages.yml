@@ -55,7 +55,7 @@ jobs:
           name: artifact-game-latency
           path: ${{ runner.temp }}/artifact-probe
           if-no-files-found: ignore
-      - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      - if: (github.ref == 'refs/heads/main' && github.event_name != 'pull_request') || github.event_name == 'workflow_dispatch'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
         with:
           path: ${{ runner.temp }}/site
@@ -92,7 +92,9 @@ jobs:
   # release above does not wait for it. It runs only when the owner has added both secrets.
   preview:
     name: Cloudflare preview
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    # A manual run on another branch deploys to a separate test Worker, so a
+    # change can be measured on Cloudflare before it reaches main.
+    if: (github.ref == 'refs/heads/main' && github.event_name != 'pull_request') || github.event_name == 'workflow_dispatch'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -137,7 +139,9 @@ jobs:
         id: deploy
         if: steps.secrets.outputs.present == 'true'
         run: |
-          pnpm dlx wrangler@4.165.0 deploy --config deploy/cloudflare/wrangler.jsonc --assets "$RUNNER_TEMP/site" | tee "$RUNNER_TEMP/wrangler.log"
+          name=fog-city-preview
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then name=fog-city-preview-test; fi
+          pnpm dlx wrangler@4.165.0 deploy --config deploy/cloudflare/wrangler.jsonc --name "$name" --assets "$RUNNER_TEMP/site" | tee "$RUNNER_TEMP/wrangler.log"
           url=$(grep -o 'https://[a-z0-9.-]*\.workers\.dev' "$RUNNER_TEMP/wrangler.log" | head -n 1)
           test -n "$url"
           echo "url=$url/" >> "$GITHUB_OUTPUT"
