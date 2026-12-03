@@ -24,6 +24,9 @@ pub const NON_COLLIDING_KINDS: [&str; 5] = ["door-leaf", "glass", "transom-glass
 /// door (R311.2: a clear height of at least 78 in, 1.98 m, from the threshold to the stop).
 /// A leaf drawn shorter than this reads as a doll's-house door beside a person of real height.
 pub const DOOR_LEAF_M: f64 = 80.0 * 0.0254;
+/// How far under `DOOR_LEAF_M` a leaf may stand where the alternative is a missing stoop
+/// riser (a shop's signband caps the head): half a centimetre is not seen, a lost step is.
+pub const DOOR_LEAF_TOLERANCE_M: f64 = 0.005;
 /// The leaf's gap over its sill (the entrance's leaf in `emit_opening`, the stair porch's in
 /// stucco_row.rs).
 pub const DOOR_LEAF_FOOT_M: f64 = 0.02;

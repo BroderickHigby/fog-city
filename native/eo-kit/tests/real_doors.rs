@@ -4,7 +4,7 @@
 //! a process-wide static.
 
 use eo_kit::city::KitCity;
-use eo_kit::elevation::{self, DOOR_LEAF_M, Plan};
+use eo_kit::elevation::{self, DOOR_LEAF_M, DOOR_LEAF_TOLERANCE_M, Plan};
 use eo_kit::pipeline::plan_building;
 use std::collections::BTreeMap;
 
@@ -71,7 +71,7 @@ fn real_doors_are_on_by_default_keyed_standard_and_off_restores_the_plans() {
 
     let tally = |v: &[(String, Plan)]| {
         let all: Vec<f64> = v.iter().flat_map(|(_, p)| leaves(p)).collect();
-        let short = all.iter().filter(|&&h| h < DOOR_LEAF_M - 1e-6).count();
+        let short = all.iter().filter(|&&h| h < DOOR_LEAF_M - DOOR_LEAF_TOLERANCE_M - 1e-6).count();
         let lowest = all.iter().copied().fold(f64::INFINITY, f64::min);
         let across: usize = v.iter().map(|(_, p)| plinths_across(p)).sum();
         (all.len(), short, lowest, across)
@@ -79,9 +79,10 @@ fn real_doors_are_on_by_default_keyed_standard_and_off_restores_the_plans() {
     let (n_off, short_off, low_off, across_off) = tally(&off);
     let (n_on, short_on, low_on, across_on) = tally(&on);
     eprintln!(
-        "{} buildings: leaves {n_off} -> {n_on}, under {DOOR_LEAF_M:.3} m {short_off} -> {short_on}, lowest {low_off:.3} -> {low_on:.3} m, \
+        "{} buildings: leaves {n_off} -> {n_on}, under {:.3} m {short_off} -> {short_on}, lowest {low_off:.3} -> {low_on:.3} m, \
          plinths across a ground door {across_off} -> {across_on}",
-        picks.len()
+        picks.len(),
+        DOOR_LEAF_M - DOOR_LEAF_TOLERANCE_M
     );
     assert_eq!(n_on, n_off, "the same doors either way");
     assert!(short_off > n_off / 4 && across_off > 0, "off, the doll's-house doors and plinths are there to fix");

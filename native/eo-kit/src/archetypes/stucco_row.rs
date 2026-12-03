@@ -9,7 +9,7 @@
 //! fields; its `stoop` is recorded).
 
 use crate::classify::Classified;
-use crate::elevation::{BayRecord, DOOR_LEAF_FOOT_M, DOOR_LEAF_GAPS_M, DOOR_LEAF_M, OpeningRecord, Part, PartArgs, Plan, Shape, arc_points, real_doors, trim_profile, trim_profile_d};
+use crate::elevation::{BayRecord, DOOR_LEAF_FOOT_M, DOOR_LEAF_GAPS_M, DOOR_LEAF_M, DOOR_LEAF_TOLERANCE_M, OpeningRecord, Part, PartArgs, Plan, Shape, arc_points, real_doors, trim_profile, trim_profile_d};
 use crate::frame::{Basis, Edge, Frame, P2, point_in_polygon};
 use crate::js::*;
 use crate::rng::Rng;
@@ -1439,7 +1439,7 @@ pub fn detail(plan: &mut Plan, frame: &Frame, spec: &J) {
         Some(e) if real_doors() && meta.get_nn("stair").filter(|s| truthy(Some(s))).is_none() => {
             let top = plan.parts.iter().filter(|p| p.kind == "door-leaf" && p.meta.s("aperture") == Some(e.id.as_str())).fold(f64::NAN, |m, p| m.max(p.y1));
             let room = top - (e.y0 + DOOR_LEAF_FOOT_M) - DOOR_LEAF_M;
-            if room.is_finite() { risers.min((room / RISER_M + 1e-9).floor().max(0.0)) } else { risers }
+            if room.is_finite() { risers.min(((room + DOOR_LEAF_TOLERANCE_M) / RISER_M).floor().max(0.0)) } else { risers }
         }
         _ => risers,
     };
