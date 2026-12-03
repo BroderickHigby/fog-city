@@ -2019,10 +2019,12 @@ async function start() {
     tireSound = Math.max(...tires.map((t) => t.sound));
     street.update(DT, contacts);
     southWaterfront.impact(DT,contacts);
-    parked.update(contacts);
-    city.streetLife.step?.(contacts, world, DT); // (the neighborhood kerb cars the cab shoved: street-life/kerb-cars.mjs)
+    // (a car the cab shoved stops short of anyone near it: street-vehicles.mjs keepClearOf)
+    const peopleNear = (p) => { const out = nearbyObjects(p).filter((o) => o.person); if (walking.player) out.push({ x: walking.player.x, z: walking.player.z, r: .4, person: true }); return out; };
+    parked.update(contacts, peopleNear);
+    city.streetLife.step?.(contacts, world, DT, peopleNear); // (the neighborhood kerb cars the cab shoved: street-life/kerb-cars.mjs)
     race.impacts(contacts);
-    traffic.update(contacts, car, simTick, movingPeople);
+    traffic.update(contacts, car, simTick, movingPeople, [], peopleNear);
     crossings?.step(car, traffic.vehicles, simTick);
     // On a streetcar W and S set its speed along its own track; the service keeps the spacing.
     let driven = null, cableDriven = null;

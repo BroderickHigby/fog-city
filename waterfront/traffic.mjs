@@ -7,6 +7,7 @@ import {
   receiveVehicleImpulse,
   kickRock,
   stepRock,
+  keepClearOf,
 } from './street-vehicles.mjs';
 import { makeCar } from '../src/sim/car.ts';
 import { meshGroundHeight } from '../src/sim/world.ts';
@@ -336,7 +337,8 @@ export function createTraffic(world, route, roads, intersections) {
     return circles;
   }
   // `others`: more cars it gives way to as to the player (a race's cars: race/race-traffic.mjs).
-  function update(contacts, player, tick = 0, pedestrians = [], others = []) {
+  // `people(point)`: the people near a point (circles with `person`); a car coasting from a hit stops short of them.
+  function update(contacts, player, tick = 0, pedestrians = [], others = [], people = () => []) {
     for (const v of vehicles) {
       if (!v.active || v.taken) continue;
       let c = v.state;
@@ -383,7 +385,7 @@ export function createTraffic(world, route, roads, intersections) {
       )
         inputs = { ...inputs, throttle: 0, brake: 0.95 };
       v.braking = inputs.brake > 0.12;
-      v.state = advanceCab(world, c, inputs, [], [], 1, v.model.dimensions);
+      v.state = advanceCab(world, c, inputs, v.hitTime ? keepClearOf(people(c)) : [], [], 1, v.model.dimensions);
     }
   }
   reset();

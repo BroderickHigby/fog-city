@@ -92,6 +92,13 @@ export function receiveVehicleImpulse(vehicle, hit) {
 // lifts. About 6 degrees of lean for a 10 m/s shove across, 3 of pitch along; up to ROCK.most rad. Drawn on top of the ground's pitch and roll (traffic-view.js, parked-view.js).
 export const ROCK = Object.freeze({ roll: 0.016, pitch: 0.009, hz: 1.6, damping: 0.3, most: 0.2, rest: 0.002 }); // roll, pitch: rad of kick per m/s
 
+// A shoved car never runs into anyone (CLAUDE.md: vehicles never hurt people). The people near it are
+// circles grown by KEEP_CLEAR m that it stops against without a blow (src/sim/car.ts: a circle marked
+// `person` stops a car and gives nothing back), so it halts short of them.
+export const KEEP_CLEAR = 0.6;
+/** The people (circles with `person`) as stops a shoved car halts short of. */
+export const keepClearOf = (people = []) => people.filter((o) => o.person).map((o) => ({ x: o.x, z: o.z, r: (o.r ?? 0.3) + KEEP_CLEAR, person: true }));
+
 /** The rock a hit gives a struck car: `before` and `after` are its states either side of the impulse. */
 export function kickRock(rock, before, after) {
   const s = Math.sin(before.heading), co = Math.cos(before.heading);

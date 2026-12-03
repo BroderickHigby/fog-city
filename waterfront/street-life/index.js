@@ -5,7 +5,7 @@
 //   onUnload(group) { ...; life.unload(group); }
 //   life.attach(streamer, { foliage });     // after the streamer: follows its hidden parcels
 //   life.update(camera); life.nearby(point); life.keepOut(zones); life.info(); life.dispose();
-//   life.step(contacts, world, dt);       // each sim tick, after the cab: struck kerb cars move (kerb-cars.mjs)
+//   life.step(contacts, world, dt, people); // each sim tick, after the cab: struck kerb cars move (kerb-cars.mjs)
 //
 // Drawing: two BatchedMeshes hold every piece (kit.mjs) as one multi-draw each: the near set (bays,
 // cornices, doors, stairs, garages, awnings, tile roofs and near cars; it casts shadows) and the
@@ -373,11 +373,14 @@ export function createStreetLife(parent, options = {}) {
       }
       return out;
     },
-    /** Each sim tick, after the cab's step: the kerb cars it struck (`contacts`) take the blow, and every struck car slides on. */
-    step(contacts, world, dt) {
+    /**
+     * Each sim tick, after the cab's step: the kerb cars it struck (`contacts`) take the blow, and every
+     * struck car slides on, stopping short of the people `people(point)` lists (circles with `person`).
+     */
+    step(contacts, world, dt, people = () => []) {
       kerb.hit(contacts);
       if (!kerb.moving()) return;
-      for (const c of kerb.step(world, dt, (c) => carsNear(c.x, c.z, 7))) {
+      for (const c of kerb.step(world, dt, (c) => carsNear(c.x, c.z, 7), people)) {
         const cell = Math.floor(c.x / 20) + ',' + Math.floor(c.z / 20);
         if (cell !== c.cell) { unindexCar(c); indexCar(c); }
         moveDrawn(c);

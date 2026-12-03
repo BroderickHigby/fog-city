@@ -10,7 +10,7 @@
 import { makeCar, stepCar, bodyAfter, spinKick } from '../../src/sim/car.ts';
 import { SIM_VERSION } from '../../src/sim/contract.ts';
 import { propsNear } from '../../src/sim/props.ts';
-import { kickRock, stepRock } from '../street-vehicles.mjs';
+import { kickRock, stepRock, keepClearOf } from '../street-vehicles.mjs';
 
 /** Curb weights (kg) by kit type; the fleet's (street-vehicles.mjs). */
 export const KERB_MASS = Object.freeze({ sedan: 1480, hatch: 1130, suv: 2050, pickup: 1940, van: 2270, wagon: 2075 });
@@ -51,13 +51,14 @@ export function createKerbCars() {
   }
   /**
    * One tick for every car still moving: it slides on its parking brake and stops against walls and
-   * props; `others(c)` lists the kerb cars near it, which it shoves in turn. Returns the cars that moved.
+   * props; `others(c)` lists the kerb cars near it, which it shoves in turn; `people(c)` the people near
+   * it (circles with `person`), which it stops short of and never touches. Returns the cars that moved.
    */
-  function step(world, dt, others = () => []) {
+  function step(world, dt, others = () => [], people = () => []) {
     const moved = [], struck = [];
     for (const c of awake) {
       const contacts = []; // (each car's own: one car's exchange never stands in for another's)
-      const obstacles = propsNear(world, c.x, c.z, 9).map((p) => ({ x: p.x, z: p.z, r: p.r, person: false }));
+      const obstacles = [...keepClearOf(people(c)), ...propsNear(world, c.x, c.z, 9).map((p) => ({ x: p.x, z: p.z, r: p.r, person: false }))];
       for (const o of others(c)) if (o !== c) {
         const b = body(o), fx = Math.sin(o.angle), fz = Math.cos(o.angle), along = o.half - o.r;
         for (const a of [-along, 0, along]) obstacles.push({ x: o.x + fx * a, z: o.z + fz * a, r: o.r, person: false, body: b });

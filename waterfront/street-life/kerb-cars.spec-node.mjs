@@ -20,8 +20,14 @@ const circles = (kerb, c) => {
   return [-along, 0, along].map((a) => ({ x: c.x + fx * a, z: c.z + fz * a, r: c.r, person: false, body }));
 };
 
+/** How far a person's circle is from a kerb car's body box (m; under 0 they overlap). */
+const gap = (c, p) => {
+  const fx = Math.sin(c.angle), fz = Math.cos(c.angle), dx = p.x - c.x, dz = p.z - c.z;
+  const along = Math.max(0, Math.abs(dx * fx + dz * fz) - c.half), across = Math.max(0, Math.abs(dx * fz - dz * fx) - c.r);
+  return Math.hypot(along, across) - p.r;
+};
 /** The cab heading north (-z) at `v` m/s into kerb cars `cars`; `seconds` of it. */
-function shove(v, cars, seconds = 5) {
+function shove(v, cars, seconds = 5, people = []) {
   const kerb = createKerbCars();
   let car = { ...makeCar(0, 10, 0), speed: v };
   let s = restingSuspension(wheelSupports(car, () => 0));
@@ -33,7 +39,8 @@ function shove(v, cars, seconds = 5) {
     car = n.car; s = n.suspension;
     tumbled ||= Boolean(s.tumble);
     kerb.hit(contacts);
-    kerb.step(flat, DT, () => cars);
+    kerb.step(flat, DT, () => cars, () => people);
+    for (const p of people) for (const c of cars) p.closest = Math.min(p.closest ?? Infinity, gap(c, p));
     for (const c of cars) rocked = Math.max(rocked, Math.abs(c.rock?.roll ?? 0), Math.abs(c.rock?.pitch ?? 0));
   }
   return { kerb, car, tumbled, rocked };
@@ -76,4 +83,12 @@ test('an untouched kerb car never moves', () => {
   const { kerb } = shove(10, [c], 2);
   assert.deepEqual([c.x, c.z, c.angle], [6, 0, 0]);
   assert.equal(kerb.moving(), false);
+});
+
+test('a shoved kerb car stops short of a person on the sidewalk and never touches them', () => {
+  // Struck broadside at 20 m/s, it would slide ~9 m north; someone stands 3 m beyond it.
+  const c = kerbCar(0, 0, Math.PI / 2), person = { x: 0, z: -4, r: 0.3, person: true };
+  shove(20, [c], 5, [person]);
+  assert.ok(Math.abs(c.z) > 0.5, 'it was still shoved: ' + c.z.toFixed(2));
+  assert.ok(person.closest > 0.3, 'kept clear by ' + person.closest.toFixed(2) + ' m');
 });
