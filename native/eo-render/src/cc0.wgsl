@@ -1532,7 +1532,7 @@ fn cc0_street_concrete(f: ptr<function, StTap>, p: vec2<f32>, gx: vec2<f32>, gy:
         if (warm > 0.5 * (pb.r - pb.b) / max(dot(pb, CC0_LUMA), 1e-3)) {
             la = CC0_L_HERRINGBONE_PAVEMENT;
             plaza = true;
-        } else if (l < 1.25 * dot(ps, CC0_LUMA) && abs(warm) < 0.06) {
+        } else if (l < 1.25 * dot(ps, CC0_LUMA) && warm > -0.08 && warm < 0.05) {
             la = CC0_L_COBBLESTONE_FLOOR_08;
             plaza = true;
         } else if (warm > 0.5 * (pc.r - pc.b) / max(dot(pc, CC0_LUMA), 1e-3)) {
