@@ -3186,12 +3186,15 @@ fn plan_roof(planned: &Planned, ap: &crate::appearance::Appearance, year: f64, m
     let footprint = |c: [f64; 2], h: [f64; 2]| -> ([f64; 2], [f64; 2], bool) {
         let v = [-u[1], u[0]];
         let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(a, b)| [c[0] + u[0] * h[0] * a + v[0] * h[1] * b, c[1] + u[1] * h[0] * a + v[1] * h[1] * b]);
-        let inside = corners.iter().all(|p| frame.signed_distance(p[0], p[1]) < -inset);
         let (mut a, mut b) = ([f64::MAX; 2], [f64::MIN; 2]);
         for p in &corners {
             a = [a[0].min(p[0]), a[1].min(p[1])];
             b = [b[0].max(p[0]), b[1].max(p[1])];
         }
+        // the piece inside by the inset, and the world box it is kept as (`roof_boxes`,
+        // `taken`) on the roof too: on a turned or notched outline that box reaches
+        // further than the piece (a small 1:1 roof has no slack to hide it).
+        let inside = corners.iter().all(|p| frame.signed_distance(p[0], p[1]) < -inset) && [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]].iter().all(|p| frame.signed_distance(p[0], p[1]) < 0.0);
         (a, b, inside)
     };
     let fits = |c: [f64; 2], h: [f64; 2], taken: &Vec<([f64; 2], [f64; 2])>| -> bool {

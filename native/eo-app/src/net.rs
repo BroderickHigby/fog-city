@@ -419,6 +419,7 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             s if eo_render::cc0::SET_A_FLAGS.contains(&s) => {}
             // the kit look switches (main.rs `kit_look_switch`): the client plans the buildings it draws
             flag if crate::kit_look_switch(flag) => {}
+            "--no-real-stature" => {} // read by eo-data (stature.rs): drawn people only
             other => anyhow::bail!("--connect: unknown argument {other} (see native/eo-app/src/net.rs)"),
         }
     }
@@ -985,12 +986,13 @@ impl NetSession {
                     }
                     // `--no-remote-bodies`: the previous drawing.
                     let r = self.remote.entry(s.id).or_insert((0.0, 0.0));
-                    let height = lib.meta.family_heights.first().copied().unwrap_or(1.75) as f64;
+                    let height = lib.meta.drawn_height(0);
                     r.0 = eo_agents::gait::advance_phase(r.0, s.speed, dt, height);
                     if s.flags & 1 == 0 {
                         if let Some(mut b) = eo_agents::feed::player_body(lib, s.pos, s.yaw, s.speed, r.0, v.sim_time) {
                             if !lib.meta.people_models.is_empty() {
                                 b.model = lib.meta.people_models[s.kind as usize % lib.meta.people_models.len()];
+                                b.scale = lib.meta.model_scale(b.model) as f32;
                             }
                             agents.extras.push(b);
                         }
@@ -1043,6 +1045,7 @@ impl NetSession {
                 e.pos[2] += offset.z as f32;
                 if e.model == lib.meta.player_model && !lib.meta.people_models.is_empty() {
                     e.model = lib.meta.people_models[look as usize % lib.meta.people_models.len()];
+                    e.scale = lib.meta.model_scale(e.model) as f32;
                 } else {
                     e.color = eo_agents::hex_packed(PAINTS[look as usize % PAINTS.len()]);
                 }

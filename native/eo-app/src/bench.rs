@@ -802,7 +802,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                 let lib = agents.lib.as_ref().expect("capture has an agent library");
                 let height = lib.test_player.as_ref().map(|p| p.height).or_else(|| lib.meta.family_heights.first().copied());
                 agents.extras.push(body);
-                println!("scale reference {name}: {} at {:?}, model height {height:?} m, people scale {}", lib.meta.model_names[body.model as usize], p.feet, body.scale);
+                println!("scale reference {name}: {} at {:?}, model height {height:?} m, drawn scale {} (drawn height {:?} m)", lib.meta.model_names[body.model as usize], p.feet, body.scale, height.map(|h| h * body.scale));
             }
             settle_p(&ctx, &renderer, &world, &mut models, Some(&mut props), &cam, 600.0)?;
             crate::props::sync_parked(&ctx, &renderer, &mut props, &mut agents, &cam);

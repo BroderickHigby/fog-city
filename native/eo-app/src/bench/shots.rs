@@ -1429,6 +1429,7 @@ pub fn run(io: &mut Io, mode: Mode, dir: &Path) -> Result<()> {
                         let mut a = eo_agents::feed::player_body(l, feet, yaw, speed, phase, 0.0)?;
                         if let Some(m) = model.and_then(|k| l.meta.people_models.get(k)) {
                             a.model = *m;
+                            a.scale = l.meta.model_scale(a.model) as f32;
                         }
                         Some(a)
                     });
@@ -1447,7 +1448,7 @@ pub fn run(io: &mut Io, mode: Mode, dir: &Path) -> Result<()> {
                         shot.notes.push("no person: the agent library has no people (the optional people assets are absent)".into());
                     }
                     // the body on a landmark deck: its contact occlusion and the room's light (eo-render deck_rooms.rs).
-                    let height = io.agents.lib.as_deref().and_then(|l| l.meta.family_heights.first().copied()).unwrap_or(1.75) as f64;
+                    let height = io.agents.lib.as_deref().map_or(1.75, |l| l.meta.drawn_height(0));
                     eo_render::deck_rooms::set_player(body.is_some().then_some((feet.to_array(), height)));
                     shot.extras.extend(body);
                     io.agents.hide_near.push((feet.as_vec3().to_array(), 0.8));
