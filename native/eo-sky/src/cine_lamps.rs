@@ -535,3 +535,74 @@ mod tests {
         assert!(peak > SPEC_CAP);
     }
 }
+
+// ---- (`--night-light`, the night-light track) the low beam on the road, a props
+// street light's pool and a dry road's sheen (sky_light.wgsl `sky_nl_*`, compiled in
+// only with the switch; eo-render tests/cine_lamps.rs holds the shader's constants to these) ----
+
+/// (`--night-light`) The low beam's cut-off as the road shows it (deg): the regulation
+/// edge is a tenth of a degree sharp on the aiming screen (`LOW_BEAM_EDGE_DEG`), but a
+/// moving car pitches on its springs and the road's grade bends under it (SAE J1383
+/// aim tolerance +-0.4 deg; INFERRED: 1.2 deg in all), so on the asphalt the beam's
+/// edge fades over tens of metres instead of a line.
+pub const NL_BEAM_EDGE_DEG: f64 = 1.2;
+/// (`--night-light`) The share of that edge above the regulation cut-off.
+pub const NL_BEAM_EDGE_ABOVE: f64 = 0.25;
+/// (`--night-light`) A dry road's luminance coefficient toward the eye at the most
+/// grazing light (cd m^-2 lx^-1): the CIE's R3 class rises to ~1-2.5 toward a standard
+/// observer with the light far ahead (CIE 144:2001 r-table, beta 0, tan gamma 6-12;
+/// INFERRED 1.5): the local lights' specular on a dry, rough, upward surface stays
+/// under it (the GGX lobe widened by the lamp allowed `SPEC_CAP`, 16: a white patch
+/// before an oncoming car).
+pub const NL_ROAD_Q_MAX: f64 = 1.5;
+/// (`--night-light`) A props street light's spot (the JS practical's cone): its
+/// penumbra over this share of the cone (from its edge toward the nadir), so its pool
+/// falls off under the lamp instead of ending in a ring.
+pub const NL_SPOT_PENUMBRA: f64 = 0.6;
+
+/// (`--night-light`) `low_beam_shape` with the cut-off's edge on the road
+/// (`NL_BEAM_EDGE_DEG`) and the foreground's (2.5 deg / depression)^2 joined to the hot
+/// spot without a knee (a soft minimum of 1 and it: (1 + (dep / 2.5)^8)^(-1/4)).
+pub fn nl_low_beam_shape(dep_deg: f64, h_deg: f64) -> f64 {
+    let cut = LOW_BEAM_CUT_LEFT_DEG + (LOW_BEAM_CUT_RIGHT_DEG - LOW_BEAM_CUT_LEFT_DEG) * smoothstep(0.0, LOW_BEAM_STEP_DEG, h_deg);
+    let under = smoothstep(cut - NL_BEAM_EDGE_ABOVE * NL_BEAM_EDGE_DEG, cut + (1.0 - NL_BEAM_EDGE_ABOVE) * NL_BEAM_EDGE_DEG, dep_deg);
+    let hot = LOW_BEAM_SPREAD + (1.0 - LOW_BEAM_SPREAD) * (-((h_deg - LOW_BEAM_HOT_DEG[0]) / LOW_BEAM_HOT_DEG[1]).powi(2)).exp();
+    let q = dep_deg.max(0.0) / 2.5;
+    let fall = (1.0 + q.powi(8)).powf(-0.25);
+    LOW_BEAM_GLARE + (hot * fall - LOW_BEAM_GLARE) * under
+}
+
+#[cfg(test)]
+mod night_light_tests {
+    use super::*;
+
+    #[test]
+    fn the_beam_on_the_road_fades_where_the_regulation_one_steps() {
+        // the hot spot and the far foreground as before
+        let h = LOW_BEAM_HOT_DEG[0];
+        assert!((nl_low_beam_shape(1.8, h) - low_beam_shape(1.8, h)).abs() < 0.1);
+        assert!((nl_low_beam_shape(10.0, h) - low_beam_shape(10.0, h)).abs() / low_beam_shape(10.0, h) < 0.02);
+        // no step: its largest change over 0.05 deg is a fraction of the regulation edge's
+        let step = |f: &dyn Fn(f64) -> f64| (0..200).map(|i| (f(i as f64 * 0.05 + 0.05) - f(i as f64 * 0.05)).abs()).fold(0.0, f64::max);
+        let nl = step(&|d| nl_low_beam_shape(d, 0.0));
+        let reg = step(&|d| low_beam_shape(d, 0.0));
+        assert!(nl < 0.4 * reg, "edge {nl} against {reg}");
+        // the glare zone high over it and full light under it, as before
+        assert!((nl_low_beam_shape(-8.0, h) - LOW_BEAM_GLARE).abs() < 1e-9);
+        assert!(nl_low_beam_shape(2.0, h) > 0.9);
+        // monotone falling through the foreground
+        let mut last = f64::INFINITY;
+        for i in 0..60 {
+            let v = nl_low_beam_shape(2.0 + i as f64 * 0.5, h);
+            assert!(v <= last + 1e-12);
+            last = v;
+        }
+    }
+
+    #[test]
+    fn the_road_sheen_and_the_spot_stay_in_their_bands() {
+        // the R3 class's q0 (0.07) well under the cap, the GGX cap well over it
+        assert!(NL_ROAD_Q_MAX > 10.0 * 0.07 && NL_ROAD_Q_MAX < SPEC_CAP / 4.0);
+        assert!(NL_SPOT_PENUMBRA > 0.0 && NL_SPOT_PENUMBRA < 1.0);
+    }
+}
