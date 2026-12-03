@@ -1087,12 +1087,12 @@ fn lm_conservatory_vault_refl(world: vec3<f32>, r_dir: vec3<f32>) -> vec3<f32> {
     let sky_raw = lk_sky_sample(r_up) * env_i;
     let sky_l = max(lk_luma(sky_raw), 0.28);
 
-    // Deep atmospheric glassy vault panes (rich dark slate-cyan reflection, NEVER washed-out baby-blue),
-    // so crisp sunlit white Victorian arch ribs pop cleanly with high photographic contrast.
-    let glass_tint = mix(sky_raw * vec3<f32>(0.42, 0.56, 0.62), vec3<f32>(sky_l * 0.48) * vec3<f32>(0.76, 0.90, 0.94), 0.38);
-    var vault = glass_tint * (0.62 + 0.58 * lm_ss(0.12, 0.85, r_up.y));
+    // Deep atmospheric glassy vault panes (rich translucent slate-emerald reflection, never milky grey),
+    // so sunlit white Victorian arch ribs pop crisply with high photographic contrast at noon & golden hour.
+    let glass_tint = mix(sky_raw * vec3<f32>(0.54, 0.68, 0.74), vec3<f32>(sky_l * 0.58) * vec3<f32>(0.84, 0.94, 0.98), 0.38);
+    var vault = glass_tint * (0.68 + 0.56 * lm_ss(0.10, 0.84, r_up.y));
     let sun_align = max(dot(r_up, look.key_dir.xyz), 0.0);
-    vault = vault + (pow(sun_align, 8.0) * 0.28 + pow(sun_align, 2.4) * 0.06) * look.key.xyz;
+    vault = vault + (pow(sun_align, 7.0) * 0.34 + pow(sun_align, 2.2) * 0.09) * look.key.xyz;
 
     // Project reflection ray onto curved barrel/dome vault overhead (curved vault height ~6.8 m).
     let hit_p = world.xz + r_up.xz * (6.8 / max(r_up.y, 0.16));
@@ -1102,33 +1102,33 @@ fn lm_conservatory_vault_refl(world: vec3<f32>, r_dir: vec3<f32>) -> vec3<f32> {
     // gently bent along the curved glasshouse vault so reflections read as overhead arches rather than floor tiles.
     let arch_warp = sin(hit_p.y * 0.28) * 0.42 + lm_noise(vec3<f32>(hit_p.x * 0.18, 1.1, hit_p.y * 0.18)) * 0.12;
     let arch_d = abs(fract((hit_p.x + arch_warp) / 2.45) - 0.5);
-    let rib_arch = (1.0 - lm_ss(0.015, 0.048, arch_d)) * horizon_aa;
-    let rib_edge = (1.0 - lm_ss(0.040, 0.078, arch_d)) * (1.0 - rib_arch) * horizon_aa;
+    let rib_arch = (1.0 - lm_ss(0.016, 0.052, arch_d)) * horizon_aa;
+    let rib_edge = (1.0 - lm_ss(0.044, 0.082, arch_d)) * (1.0 - rib_arch) * horizon_aa;
     let purlin_d = abs(fract((hit_p.y + cos(hit_p.x * 0.22) * 0.25) / 1.55) - 0.5);
-    let rib_purlin = (1.0 - lm_ss(0.008, 0.026, purlin_d)) * horizon_aa * 0.58;
+    let rib_purlin = (1.0 - lm_ss(0.009, 0.028, purlin_d)) * horizon_aa * 0.62;
 
     // Deep obsidian-emerald tropical palm & fern frond reflections framing oblique pool banks.
     let f1 = lm_noise(vec3<f32>(hit_p.x * 0.48, 2.3, hit_p.y * 0.48));
     let f2 = lm_noise(vec3<f32>(hit_p.x * 1.85, 5.1, hit_p.y * 1.85));
     let f3 = lm_noise(vec3<f32>(hit_p.x * 4.6, 8.7, hit_p.y * 4.6));
     let frond_n = f1 * 0.52 + f2 * 0.34 + f3 * 0.14;
-    let bank_reach = 1.0 - lm_ss(0.18, 0.72, r_up.y);
-    let canopy_ref = lm_ss(-0.18, 0.36, frond_n) * bank_reach;
+    let bank_reach = 1.0 - lm_ss(0.16, 0.68, r_up.y);
+    let canopy_ref = lm_ss(-0.14, 0.40, frond_n) * bank_reach;
     let frond_col = mix(
-        vec3<f32>(0.004, 0.018, 0.009),
-        vec3<f32>(0.022, 0.058, 0.016),
+        vec3<f32>(0.006, 0.024, 0.012),
+        vec3<f32>(0.028, 0.072, 0.020),
         lm_ss(0.12, 0.72, f2 * 0.6 + f3 * 0.4),
-    ) * sky_l * 1.10;
+    ) * sky_l * 1.15;
 
-    // Assemble crisp liquid mirror reflection: dark glassy panes -> iron shadow edge -> luminous white arches -> emerald canopy.
-    var refl = vault * (1.0 - 0.38 * rib_edge);
-    let white_rib = vec3<f32>(sky_l * 1.58) * vec3<f32>(1.04, 1.02, 0.96);
+    // Assemble crisp liquid mirror reflection: deep glassy panes -> iron shadow edge -> bright white arches -> emerald canopy.
+    var refl = vault * (1.0 - 0.36 * rib_edge);
+    let white_rib = vec3<f32>(sky_l * 1.92) * vec3<f32>(1.04, 1.02, 0.96);
     let rib_mask = clamp(rib_arch + rib_purlin, 0.0, 1.0);
-    refl = mix(refl, white_rib, rib_mask * 0.90);
-    refl = mix(refl, frond_col, canopy_ref * 0.90);
+    refl = mix(refl, white_rib, rib_mask * 0.92);
+    refl = mix(refl, frond_col, canopy_ref * 0.86);
 
     // Smooth exposure-aware HDR shoulder matching `lm_conservatory_glass`.
-    let cap = 2.45 / max(look.key.w, 0.05);
+    let cap = 2.65 / max(look.key.w, 0.05);
     let rl = lk_luma(refl);
     if (rl > cap) {
         refl = refl * (cap * (1.0 + 0.18 * log(rl / cap)) / max(rl, 1e-5));
@@ -1283,16 +1283,17 @@ fn lm_conservatory_floor(
             bn = normalize(n - ft * du_h - fb * dv_h);
         }
 
-        (*s).albedo = col_t * mix(1.0, 0.78, damp_t) * mix(1.0, self_sh, 0.65);
+        (*s).albedo = col_t * mix(1.0, 0.84, damp_t) * mix(1.0, self_sh, 0.65);
         (*s).ao = clamp((*s).ao * (1.0 - 0.34 * grout) * mix(1.0, self_sh, 0.50), 0.20, 1.0);
         (*s).rough = clamp(mix(0.32, 0.11, damp_t) + 0.38 * grout + 0.04 * vein + 0.04 * stone_4k - 0.05 * bevel_catch, 0.08, 0.88);
         (*s).n = bn;
         (*s).metal = 0.0;
-        if (damp_t > 0.08 && !SF_GLASS_RT) {
+        // Horizontal Conservatory floors do not route through vertical glass-RT; apply crisp vault sheen unconditionally.
+        if (damp_t > 0.08) {
             let v_t = normalize(frame.cam_pos.xyz - world_p);
             let pn_t = normalize(mix(bn, n, damp_t * 0.65));
-            let fres_t = 0.03 + 0.90 * pow(1.0 - max(dot(pn_t, v_t), 0.0), 4.4);
-            rm_emit = rm_emit + lm_conservatory_vault_refl(world_p, reflect(-v_t, pn_t)) * (fres_t * damp_t * (1.0 - grout * 0.6) * 0.30);
+            let fres_t = 0.036 + 0.90 * pow(1.0 - max(dot(pn_t, v_t), 0.0), 4.2);
+            rm_emit = rm_emit + lm_conservatory_vault_refl(world_p, reflect(-v_t, pn_t)) * (fres_t * damp_t * (1.0 - grout * 0.6) * 0.38);
         }
 // sf:AAA_BUILDINGS+
         aaa_bldg_on = true;
@@ -1366,17 +1367,18 @@ fn lm_conservatory_floor(
     var dry_col = mix(brick_col, mortar_col, mortar * 0.90);
 
     // Physical depression-first greenhouse watering & condensation puddles:
-    // water fills recessed mortar crevices and low worn bricks first before sheeting across damp patches.
-    let wet_field = lm_noise(world_p * 0.54 + vec3<f32>(1.9, 0.0, 6.3)) * 0.64
-        + lm_noise(world_p * 1.68 + vec3<f32>(8.2, 0.0, 3.1)) * 0.36;
-    let water_level = lm_ss(0.04, 0.62, wet_field) * 0.96;
-    let puddle = lm_ss(hit_h - 0.09, hit_h + 0.06, water_level);
-    let meniscus = exp(-abs(water_level - hit_h) / 0.042) * lm_ss(0.10, 0.35, water_level);
-    let mortar_damp = lm_ss(-0.24, 0.24, wet_field) * mortar * 0.85;
-    let damp = clamp(lm_ss(-0.14, 0.38, wet_field) + puddle * 0.90 + mortar_damp * 0.45 + meniscus * 0.42, 0.0, 1.0);
+    // broad, smoothly feathered organic watering runoff sheets filling depressed mortar & worn bricks first
+    // (avoiding small dark polka-dot spots in raking golden-hour sunlight).
+    let wet_field = lm_noise(world_p * vec3<f32>(0.28, 0.4, 0.42) + vec3<f32>(1.9, 0.0, 6.3)) * 0.70
+        + lm_noise(world_p * 1.15 + vec3<f32>(8.2, 0.0, 3.1)) * 0.30;
+    let water_level = lm_ss(-0.02, 0.66, wet_field) * 0.94;
+    let puddle = lm_ss(hit_h - 0.14, hit_h + 0.08, water_level);
+    let meniscus = exp(-abs(water_level - hit_h) / 0.055) * lm_ss(0.10, 0.36, water_level);
+    let mortar_damp = lm_ss(-0.28, 0.24, wet_field) * mortar * 0.82;
+    let damp = clamp(lm_ss(-0.22, 0.46, wet_field) * 0.78 + puddle * 0.55 + mortar_damp * 0.35 + meniscus * 0.28, 0.0, 1.0);
 
-    // Wet porous kiln brick deepens & saturates richly (burnt terracotta -> glossy mahogany-sienna), never grey.
-    let wet_darken = mix(vec3<f32>(1.0), vec3<f32>(0.52, 0.44, 0.40), damp);
+    // Subtle rich capillary darkening (warm glazed terracotta-sienna, never black oil stains in golden-hour sun).
+    let wet_darken = mix(vec3<f32>(1.0), vec3<f32>(0.72, 0.62, 0.56), damp);
     var final_col = dry_col * wet_darken;
 
     // 2-tap directional sun self-shadowing across recessed mortar & brick shoulders (reduced where water fills recess).
@@ -1430,18 +1432,18 @@ fn lm_conservatory_floor(
     (*s).rough = final_rough;
     (*s).metal = 0.0;
 
-    // Crisp Fresnel reflection of the sunlit glasshouse dome & curved white Victorian ribs in standing puddles.
-    let sheen_w = clamp(puddle + meniscus * 0.22 + damp * 0.10 * (1.0 - mortar), 0.0, 1.0);
+    // Crisp Fresnel reflection of the sunlit glasshouse dome & curved white Victorian ribs in standing water films.
+    // Horizontal Conservatory floors do not route through vertical glass-RT (`abs(ng.y) < 0.72`), so keep full mirror
+    // vault reflections active identically under both live Metal `SF_GLASS_RT=true` and raster/SSR.
+    let sheen_w = clamp(puddle + meniscus * 0.28 + damp * 0.18 * (1.0 - mortar), 0.0, 1.0);
     if (sheen_w > 0.02) {
         let v_b = normalize(frame.cam_pos.xyz - world_p);
         let r_b = reflect(-v_b, bn);
         let vault_r = lm_conservatory_vault_refl(world_p, r_b);
         let nv_b = max(dot(bn, v_b), 0.02);
-        let fres_b = 0.026 + 0.90 * pow(1.0 - nv_b, 4.6);
-        let rt_scale = select(0.68, 0.22, SF_GLASS_RT);
-        // Keep standing open-aisle puddles bright and glassy while preventing chalky blue rim inside deep shaded mortar.
-        let pool_mask = clamp(mix(damp * 0.09 + meniscus * 0.12, 1.0, puddle * (1.0 - mortar * 0.35)), 0.0, 1.0);
-        rm_emit = rm_emit + vault_r * (fres_b * pool_mask * rt_scale);
+        let fres_b = 0.042 + 0.92 * pow(1.0 - nv_b, 4.1);
+        let pool_mask = clamp(mix(damp * 0.14 + meniscus * 0.18, 1.0, puddle * (1.0 - mortar * 0.25)), 0.0, 1.0);
+        rm_emit = rm_emit + vault_r * (fres_b * pool_mask * 0.86);
     }
 // sf:AAA_BUILDINGS+
     aaa_bldg_on = true;
@@ -1482,28 +1484,27 @@ fn lm_conservatory_water(
     let r = reflect(-v, wn);
     let vault_refl = lm_conservatory_vault_refl(world, r);
 
-    // Physical water Schlick Fresnel: keeps steep foreground pool obsidian-emerald dark while grazing
-    // angles reflect crisp luminous white Victorian arches across the entire mirror pool.
-    let fres = clamp(0.024 + 0.90 * pow(1.0 - nv, 4.4), 0.024, 0.94);
+    // Physical water Schlick Fresnel calibrated so both steep Palm Dome basin views and grazing West Wing
+    // lily pool views reflect crisp luminous white Victorian arches across deep obsidian-emerald liquid glass.
+    let fres = clamp(0.048 + 0.90 * pow(1.0 - nv, 3.8), 0.048, 0.94);
 
     // Deep obsidian-emerald absorption + subtle sunlit underwater limestone caustics visible at steep gaze.
     let calm_v = 0.5 + 0.5 * lm_noise(vec3<f32>(world.x * 1.4, 0.6, world.z * 1.4));
-    let depth_col = mix(vec3<f32>(0.0008, 0.0048, 0.0032), vec3<f32>(0.0020, 0.0096, 0.0058), calm_v);
+    let depth_col = mix(vec3<f32>(0.0010, 0.0060, 0.0040), vec3<f32>(0.0026, 0.0118, 0.0072), calm_v);
     let refr_xz = world.xz - v.xz * 0.38;
     let c1 = abs(lm_noise(vec3<f32>(refr_xz.x * 3.8 + t * 0.22, 0.4, refr_xz.y * 3.8 - t * 0.16)));
     let c2 = abs(lm_noise(vec3<f32>(refr_xz.x * 6.4 - t * 0.18, 2.7, refr_xz.y * 6.1 + t * 0.24)));
     let caustic_net = pow(1.0 - min(c1, c2), 4.8);
     let sun_up = lm_ss(0.05, 0.42, look.key_dir.y);
     let env_i = mix(look.ambient.w * look.env_class.y, 1.0, lk_phys());
-    let caustic_emit = vec3<f32>(0.012, 0.044, 0.026) * look.key.xyz * (caustic_net * sun_up * (1.0 - fres) * (1.0 - fres) * 0.075 * env_i);
+    let caustic_emit = vec3<f32>(0.014, 0.048, 0.028) * look.key.xyz * (caustic_net * sun_up * (1.0 - fres) * (1.0 - fres) * 0.085 * env_i);
 
-    let rt_scale = select(0.95, 0.28, SF_GLASS_RT);
-    rm_emit = rm_emit + vault_refl * (fres * rt_scale) + caustic_emit;
+    // Horizontal Conservatory pools (`ng.y == 1.0`, `aaa_bldg_on = true`) never route through vertical `SF_GLASS_RT`;
+    // apply full mirror vault reflections & suppress muddy interior ambient-volume wash identically on all backends.
+    rm_emit = rm_emit + vault_refl * fres + caustic_emit;
 
     (*s).albedo = depth_col * (1.0 - fres * 0.90);
-    // On non-RT paths suppress smoky ambient-volume specular wash (`spec_occ`) so only crisp mirror reflections read;
-    // on hardware `--glass-rt` keep full AO=1.0 so RT reflections get full Fresnel energy.
-    (*s).ao = select(0.14, 1.0, SF_GLASS_RT);
+    (*s).ao = 0.14;
     (*s).n = wn;
     (*s).rough = 0.022;
     (*s).metal = 0.0;
