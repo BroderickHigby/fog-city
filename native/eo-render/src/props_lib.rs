@@ -1628,7 +1628,8 @@ impl PropLibrary {
                 }
                 out
             };
-            let is_palm = mid == eo_props::Model::Palm as u32;
+            // (`--shade-fix`) the park specimen palms keep their fronds as foliage too (shade_fix.rs)
+            let is_palm = mid == eo_props::Model::Palm as u32 || crate::shade_fix::traced_palm(mid);
             let op_idx = push_range(gm.first, gm.count, false);
             let cut_idx_opt = if gm.cut_count >= 3 && (is_palm || !is_tree) {
                 Some(push_range(gm.cut_first, gm.cut_count, true))
@@ -1960,6 +1961,8 @@ pub fn is_rt_tree_model(model: u32) -> bool {
         || (V_GARDEN..V_GARDEN + V_GARDEN_SHRUBS).contains(&model)
         || (V_GARDEN_TREE..V_GARDEN_TREE + V_GARDEN_TREES).contains(&model)
         || model >= ARBOR_BASE
+        // (`--shade-fix`) the park specimens (shade_fix.rs; the forked park trees and tea trees stay out)
+        || crate::shade_fix::extra_traced_tree(model)
 }
 
 /// Whether a prop render model should join the RT TLAS (trees, palms, shrubs, streetlamps,

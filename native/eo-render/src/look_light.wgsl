@@ -896,6 +896,13 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         lk_key_unsh = look.key.xyz * max(nl, 0.0) * g_term * kv.y * lm_key_vis * (1.0 - lm_unlit);
         lk_sun_vis = kv.x * kv.z;
 // sf:end
+// sf:SHADE_FIX&RT_SHADOWS+
+        // (`--shade-fix`, shade_fix.rs) the traced pass draws the contact-scale shadows: the raster floor
+        // the composite clamps to is the shadow map alone (the screen-space contact term's halo behind a
+        // walker's legs would otherwise stay as a ghost beside the traced shadow).
+        key = lk_key_unsh * kv.x;
+        lk_sun_vis = kv.x;
+// sf:end
         lk_key_vis = kv.x * kv.y * kv.z; // (`--people-shading`)
 // sf:CROWN+
         key = key * lk_leaf_sun; // (`--crown-light`)
