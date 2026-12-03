@@ -423,14 +423,16 @@ fn play_look_balances_the_shade() {
     assert_eq!(bits(&main_parse(&[])) & sb, 0, "opt-in outside the play look");
 }
 
-/// `--glass-rt`, `--rt-shadows`, and `--hybrid-rooms` are ON by default in `--play`
-/// and `--play-look` (with `--no-glass-rt`, `--no-rt-shadows`, `--no-hybrid-rooms`,
-/// and `--no-rt-reflect` kill switches), while plain runs and `--quality` tiers keep them OFF.
+/// `--glass-rt` and `--hybrid-rooms` are ON by default in `--play` and `--play-look`
+/// (with `--no-glass-rt`, `--no-hybrid-rooms` and `--no-rt-reflect` kill switches), while
+/// plain runs and `--quality` tiers keep them OFF. `--rt-shadows` left the play look on
+/// 2026-12-03 (PR #49's straight-edged sunlit blocks in the leaf shadows on the road): it
+/// is opt-in everywhere, and `--rt-shadows` still turns it on in the play look.
 #[test]
 fn play_look_enables_rt_and_hybrid_rooms_with_kill_switches() {
     let (p, g) = play(&[]);
     assert!(p.look.glass_rt && p.look.lighting.rt_reflect && p.look.unified_reflect && p.look.window_sunlight, "--play enables --glass-rt");
-    assert!(p.look.rt_shadows, "--play enables --rt-shadows");
+    assert!(!p.look.rt_shadows, "--play leaves --rt-shadows off");
     assert!(p.look.hybrid_rooms, "--play enables --hybrid-rooms");
     assert!(!p.look.rt_refine && !p.look.lighting.rt_gi, "--play does not force --rt-refine or --rt-gi");
 
@@ -446,13 +448,20 @@ fn play_look_enables_rt_and_hybrid_rooms_with_kill_switches() {
     // Individual kill switches work cleanly without turning off the others.
     let no_glass = play(&["--no-glass-rt"]).0;
     assert!(!no_glass.look.glass_rt && !no_glass.look.lighting.rt_reflect && !no_glass.look.unified_reflect);
-    assert!(no_glass.look.rt_shadows && no_glass.look.hybrid_rooms && no_glass.look.window_sunlight);
+    assert!(!no_glass.look.rt_shadows && no_glass.look.hybrid_rooms && no_glass.look.window_sunlight);
 
-    let no_shadows = play(&["--no-rt-shadows"]).0;
-    assert!(no_shadows.look.glass_rt && !no_shadows.look.rt_shadows && no_shadows.look.hybrid_rooms);
+    // `--rt-shadows` opts in, in --play and --play-look alike, and changes nothing else.
+    let shadows = play(&["--rt-shadows"]);
+    assert!(shadows.0.look.glass_rt && shadows.0.look.rt_shadows && shadows.0.look.hybrid_rooms);
+    let shadows_m = main_parse(&["--play-look", "--rt-shadows"]);
+    assert_same_frame(&shadows.0, &shadows.1, &shadows_m, "--play-look --rt-shadows");
+    assert!(!play(&["--rt-shadows", "--no-rt-shadows"]).0.look.rt_shadows);
+    let mut back = shadows.0.clone();
+    back.look.rt_shadows = false;
+    assert_same_frame(&back, &shadows.1, &m, "--rt-shadows moves only its own switch");
 
     let no_hybrid = play(&["--no-hybrid-rooms"]).0;
-    assert!(no_hybrid.look.glass_rt && no_hybrid.look.rt_shadows && !no_hybrid.look.hybrid_rooms && no_hybrid.look.window_sunlight);
+    assert!(no_hybrid.look.glass_rt && !no_hybrid.look.rt_shadows && !no_hybrid.look.hybrid_rooms && no_hybrid.look.window_sunlight);
 
     // Plain runs and quality tiers keep all three opt-in.
     for tier in [&[][..], &["--quality", "low"][..], &["--quality", "medium"][..], &["--quality", "high"][..], &["--quality", "hyper"][..]] {

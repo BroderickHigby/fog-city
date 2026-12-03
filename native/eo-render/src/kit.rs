@@ -496,7 +496,11 @@ pub fn kit_floor(kc: &KitCity, streets: &eo_street::StreetWorld, b: u32) -> (eo_
             if front.source != "street" && front.source != "service" {
                 return None;
             }
-            frame.edges.iter().find(|e| e.index == front.index).map(|e| eo_street::grounding::FrontEdge {
+            // (`--row-front-floor`) the frame's own front: a stucco row's frame is rebuilt by
+            // `row_house_front` with an edge numbering of its own, where the chooser's index
+            // (`front.index`, the source outline's) names a side or rear wall, or no edge.
+            let fi = eo_kit::pipeline::front_edge_index(&frame, &front);
+            frame.edges.iter().find(|e| e.index == fi).map(|e| eo_street::grounding::FrontEdge {
                 start: [e.start.x, e.start.z],
                 u: [e.u.x, e.u.z],
                 n: [e.n.x, e.n.z],
@@ -957,6 +961,8 @@ pub fn cook_tile(ctx: &CookContext, tile: u32) -> ([Pack; 2], CookStats) {
             continue;
         };
         st.buildings += 1;
+        // (`--front-yards`) the front yard's driveways, paths, beds and lawn (none without it)
+        let yard = set.streets.as_ref().and_then(|sw| crate::front_yard::plan(&planned, sw, b));
         // the building's appearance, packed as the JS tile stream packs it.
         let age = eo_kit::appearance::planned_appearance(&kc.records[i], &planned, base_y);
         let ft = FACADE_TEST.load(Ordering::Relaxed);
@@ -1150,6 +1156,10 @@ pub fn cook_tile(ctx: &CookContext, tile: u32) -> ([Pack; 2], CookStats) {
                     pack.indices.extend(ai.iter().map(|ix| ix + first_vertex));
                     splits.push((split_start, pack.indices.len() as u32 - split_start, skirt_pal));
                 }
+            }
+            // (`--front-yards`) the front yard's dressing, on the near rung (the packs as before without it)
+            if let Some(y) = yard.as_ref().filter(|_| k == 0) {
+                crate::front_yard::emit(y, &set.palette_index, vertex_start, &mut pack.vertices, &mut pack.indices, &mut splits, &mut mn, &mut mx);
             }
             // Pack Tier A glass indices contiguously at the tail of this building's index slice so
             // `rt_pending` keeps the building's full index range solid for opposing-window RT reflections.

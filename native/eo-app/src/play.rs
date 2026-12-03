@@ -1222,7 +1222,7 @@ fn play_look_defaults_with(
     a.look.sky.dof = query("--dof", "--no-dof", None);
     a.look.sky.motion_blur = query("--motion-blur", "--no-motion-blur", None);
     a.look.sky.bloom_karis = query("--bloom-karis", "--no-bloom-karis", None);
-    // 10c. Hardware RT glass reflections, hardware RT sun shadows, and Stage 2 Hybrid 3D rooms
+    // 10c. Hardware RT glass reflections and Stage 2 Hybrid 3D rooms
     // (on in --play / --play-look; off in plain/tier runs; every switch individually toggleable).
     let glass_rt = query("--glass-rt", "--no-glass-rt", None);
     a.look.glass_rt = glass_rt;
@@ -1233,7 +1233,9 @@ fn play_look_defaults_with(
         a.look.unified_reflect = true;
         a.look.window_sunlight = true;
     }
-    a.look.rt_shadows = query("--rt-shadows", "--no-rt-shadows", None);
+    // (`--rt-shadows`: out of the play look since 2026-12-03, opt-in as in every tier: it
+    // cut straight-edged sunlit blocks into the leaf shadows on the road, PR #49's street
+    // regression; the tier's own switch, `quality.rs`, still turns it on.)
     let hybrid_rooms = query("--hybrid-rooms", "--no-hybrid-rooms", None);
     a.look.hybrid_rooms = hybrid_rooms;
     if hybrid_rooms {

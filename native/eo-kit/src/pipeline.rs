@@ -198,6 +198,37 @@ pub struct Planned {
     pub plan: Plan,
 }
 
+static ROW_FRONT_FLOOR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// `--row-front-floor` (on by default; `--no-row-front-floor` restores the
+/// lookup as before): the consumers of a planned frame (the kit floor, the
+/// facade clutter, the shop lights, the back yards) find its archetype front by
+/// the frame's own `front_edge_index`. Off, they look the chooser's index
+/// (`FrontChoice::index`, an index into the source outline) up among the frame's
+/// edges; a stucco row's frame is rebuilt by `row_house_front` from its
+/// flattened outline with an edge numbering of its own, so that index named a
+/// side or rear wall, or no edge, in about half the rows. Every other frame is
+/// numbered as the source outline, where both give the same edge.
+pub fn set_row_front_floor(on: bool) {
+    ROW_FRONT_FLOOR.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether `--row-front-floor` is on.
+pub fn row_front_floor() -> bool {
+    ROW_FRONT_FLOOR.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `--row-front-floor`'s tag for the kit tile cache key (`rules_cache_tag`; empty off).
+pub fn row_front_cache_tag() -> &'static str {
+    if row_front_floor() { "row-front-floor-v1" } else { "" }
+}
+
+/// The `Edge::index` of a planned frame's archetype front (`--row-front-floor`:
+/// the frame's own; off, the chooser's index into the source outline, as before).
+pub fn front_edge_index(frame: &Frame, front: &FrontChoice) -> usize {
+    if row_front_floor() { frame.front_edge_index } else { front.index }
+}
+
 /// `resolveArchetypeFrame` + `markLotLineWalls`.
 pub fn resolve_frame(rec: &LoadedRecord, c: &Classified, world: &KitWorld, self_id: u32) -> Option<(Frame, FrontChoice, Vec<usize>)> {
     let opts = FrameOptions { allowance: Some(ARCHETYPE_FRAME_ALLOWANCE_M), ..Default::default() };
