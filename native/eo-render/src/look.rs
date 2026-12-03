@@ -5860,6 +5860,11 @@ impl LookGpu {
         (t.view.clone(), t.scaled_depth.clone())
     }
 
+    /// (`--scale-card`) The scene's own depth target while it renders at a scaled size (TAAU), else None.
+    pub fn scaled_depth_view(&self) -> Option<wgpu::TextureView> {
+        self.post.lock().unwrap().as_ref().and_then(|t| t.scaled_depth.clone())
+    }
+
     /// (`--photo-finish`) the photo pass's bind groups over the post's sources, once its pipeline exists.
     fn ensure_photo_bind(&self, t: &mut PostTarget) {
         if let (Some(photo), None) = (&self.photo, &t.photo_bind) {

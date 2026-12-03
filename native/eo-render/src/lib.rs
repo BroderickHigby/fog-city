@@ -852,6 +852,9 @@ pub struct Renderer {
     last_frustum: std::sync::Mutex<Option<[[f32; 4]; 6]>>,
     /// photo mode's depth of field and finish (photo_mode.rs); nothing runs until a photo is set.
     pub photo_mode: photo_mode::PhotoModeGpu,
+    /// (`--scale-card`) the scene depth is stored after the frame for a bench to read back
+    /// (`set_keep_depth`; off: the depth is kept or discarded as before).
+    keep_depth_readback: std::sync::atomic::AtomicBool,
     /// Pillar 5 subtle real-time gameplay depth of field (`--dof`; `None` when compiled out for 0 VRAM on `medium`).
     pub dof: Option<dof::DofPass>,
     /// Pillar 5 per-pixel camera & object motion blur (`--motion-blur`; `None` when compiled out for 0 VRAM on `medium`).
@@ -1824,9 +1827,22 @@ impl Renderer {
             frame_ranges: std::sync::Mutex::new(None),
             last_frustum: std::sync::Mutex::new(None),
             photo_mode: photo_mode::PhotoModeGpu::new(&ctx.device, &ctx.queue), // photo mode
+            keep_depth_readback: std::sync::atomic::AtomicBool::new(false),
             dof: look::shader_features().dof.then(|| dof::DofPass::new(&ctx.device)),
             motion_blur: look::shader_features().motion_blur.then(|| motion_blur::MotionBlurPass::new(&ctx.device)),
         })
+    }
+
+    /// (`--scale-card`) Keep the scene depth stored after each frame (a bench reads it
+    /// back with `scene_depth`); off by default, when the frame keeps or discards it as before.
+    pub fn set_keep_depth(&self, on: bool) {
+        self.keep_depth_readback.store(on, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// (`--scale-card`) The depth the scene was drawn into last frame: the TAAU target's
+    /// own depth when the scene renders at a scaled size, else `depth` (the caller's).
+    pub fn scene_depth(&self, depth: &wgpu::TextureView) -> wgpu::TextureView {
+        self.look.scaled_depth_view().unwrap_or_else(|| depth.clone())
     }
 
     /// Bytes allocated by Pillar 5 gameplay DoF (`0` when compiled out / off).
@@ -3280,6 +3296,8 @@ impl Renderer {
         let keep_depth = keep_depth || (self.photo_mode.active() && active_depth.texture().usage().contains(wgpu::TextureUsages::TEXTURE_BINDING) && active_depth.texture().sample_count() == 1);
         // (`--car-contact`) the cars' occlusion of the street reads it after the city pass.
         let keep_depth = keep_depth || self.agents.get().is_some_and(|a| a.contact_reads(active_depth));
+        // (`--scale-card`) a bench reads the scene depth back after the frame.
+        let keep_depth = keep_depth || self.keep_depth_readback.load(std::sync::atomic::Ordering::Relaxed);
         let draw_bg = self.draw_bg.lock().unwrap()[self.probe.front().0].clone(); // the front cube's
         let frame_ranges = self.frame_ranges.lock().unwrap().clone(); // (fixed-slot lists) this frame's ranges
         // with occlusion on the city is two passes, the early
