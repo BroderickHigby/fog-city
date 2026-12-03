@@ -1545,10 +1545,12 @@ mod tests {
             let a = parse(line);
             assert!(!a.look.rt_shadows, "{line:?}");
         }
+        // (out of the play look since 2026-12-03: opt-in there too)
         for line in [&["--play-look"][..], &["--play-look", "--quality", "hyper"]] {
-            assert!(parse(line).look.rt_shadows, "{line:?}");
+            assert!(!parse(line).look.rt_shadows, "{line:?}");
         }
-        assert!(!parse(&["--play-look", "--no-rt-shadows"]).look.rt_shadows);
+        assert!(parse(&["--play-look", "--rt-shadows"]).look.rt_shadows);
+        assert!(!parse(&["--play-look", "--rt-shadows", "--no-rt-shadows"]).look.rt_shadows);
         let on = parse(&["--rt-shadows", "--quality", "hyper"]);
         assert!(on.look.rt_shadows);
         assert!(!on.look.glass_rt && !on.look.lighting.rt_reflect && !on.look.lighting.rt_gi, "--rt-shadows must not force other RT passes");
