@@ -1332,6 +1332,12 @@ impl House {
             .collect()
     }
 
+    /// (`--scale-card`) Every component name of the manifest's furniture
+    /// assemblies (`metric_assemblies`), for `assembly_boxes`.
+    pub fn assembly_components(&self) -> Vec<String> {
+        self.measure_assemblies.iter().flat_map(|(names, _)| names.iter().cloned()).collect()
+    }
+
     /// (`--scale-card`) The doorways in the shell's walls, from the
     /// manifest's collision boxes (`doorway_gaps`), in the world.
     pub fn doorways(&self) -> Vec<Doorway> {

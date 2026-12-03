@@ -140,6 +140,7 @@ mod water_bench; // water
 pub(crate) use water_bench::dive_camera;
 mod scene_cards; // the visual gate's eight scene cards (`--scene-cards`)
 mod scale_card; // the scale check card (`--scale-card`)
+mod depth_probe; // the scale card's read of the scene depth
 mod clip; // moving clips along camera paths (`--clip FILE.json`)
 pub(crate) mod shots; // offscreen geo-referenced shots (`--shots FILE.json`); play.rs's tests read `look_digest`
 
