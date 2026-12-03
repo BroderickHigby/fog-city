@@ -101,8 +101,8 @@ pub(super) struct Job {
     done: usize,
 }
 
-/// The frames a `Job` takes: the crossing's own and two more.
-pub(super) const SLICES: usize = 3;
+/// The frames a `Job` takes to spread discs, plus one final frame to convert & upload.
+pub(super) const SLICES: usize = 4;
 
 impl Job {
     pub(super) fn new<'a>(
@@ -116,10 +116,11 @@ impl Job {
         Self { origin, density, occupied, discs, done: 0 }
     }
 
-    /// Spread this frame's share; when the last is spread, upload the map
-    /// and give its bands and origin (bands 0: nothing to draw, nothing uploaded).
+    /// Spread this frame's share; once all slices are spread, convert & upload
+    /// on the next frame so `cover` + mip generation never stack onto a spread slice.
     pub(super) fn step(&mut self, q: &wgpu::Queue, texture: &wgpu::Texture) -> Option<(u8, Vec2)> {
-        if !self.advance() {
+        if self.done < self.discs.len() {
+            self.advance();
             return None;
         }
         if self.occupied != 0 {

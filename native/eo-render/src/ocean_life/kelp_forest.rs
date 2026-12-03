@@ -82,17 +82,17 @@ pub const STAGES: [f32; 3] = [0.70, 0.17, 0.13];
 /// The distance bands (m) between the templates: near to mid across the first
 /// pair, mid to far across the second, the far plants fading out across the
 /// third. Measured from the eye to the plant's column (horizontal radius in
-/// midwater, so 10.5 m covers a 21 m diameter around the diver in full near
-/// LOD while mid LOD with its 10-haptera holdfast takes over cleanly beyond).
-pub const LOD_M: [f32; 6] = [10.5, 13.0, 20.0, 24.0, 38.0, 44.0];
+/// midwater: 8 m keeps a 16 m diameter around the diver in near LOD while
+/// 10-haptera mid LOD smoothly covers 8-21.5 m).
+pub const LOD_M: [f32; 6] = [8.0, 10.5, 18.0, 21.5, 36.0, 42.0];
 /// Tiles each way round the eye's tile with plants (and far rocks): the far
 /// layer reaches `FAR_RING` x 6 m (42 m) at least.
 pub const FAR_RING: i32 = 7;
 /// Far copies of the reef rocks stand from this distance (m): the window draws
 /// its own rocks fully nearer than 10 m (habitat.wgsl).
 const FAR_ROCK_FROM_M: f32 = 8.5;
-/// New tiles generated per frame beyond the window (keeps streaming frames under 0.5 ms).
-const TILES_PER_FRAME: usize = 2;
+/// New tiles generated per frame beyond the window (keeps streaming frames under 0.4 ms).
+const TILES_PER_FRAME: usize = 1;
 pub const MAX_INSTANCES: usize = 16384;
 
 pub(super) fn hash(x: i32, z: i32) -> u32 {
@@ -342,7 +342,17 @@ pub fn plants_on_reef(
                 continue;
             }
             let Some(bed_y) = floor_at(p) else { continue };
-            let Some((rock_y, _n)) = reef_rock_top(p, &surface_rocks, tris) else { continue };
+            let mut near_p = Vec::with_capacity(4);
+            for &r in &surface_rocks {
+                let reach = r.size.x.max(r.size.z) * 1.15 + 0.25;
+                if (r.base.x - p.x).abs() <= reach && (r.base.z - p.y).abs() <= reach {
+                    near_p.push(r);
+                }
+            }
+            if near_p.is_empty() {
+                continue;
+            }
+            let Some((rock_y, _n)) = reef_rock_top(p, &near_p, tris) else { continue };
             if rock_y < bed_y + 0.04 {
                 continue;
             }
@@ -361,7 +371,7 @@ pub fn plants_on_reef(
             };
             // Seat gnarled haptera root knot proudly on the rock crown while its -8.5 cm
             // downward root skirt clasps convex boulders cleanly with zero air gap.
-            let Some(seat_y) = reef_rock_seat(p, rock_y, 0.16 * size, &surface_rocks, tris) else { continue };
+            let Some(seat_y) = reef_rock_seat(p, rock_y, 0.16 * size, &near_p, tris) else { continue };
             let root_y = rock_y.min(seat_y + 0.045 * size) - 0.015 * size;
             let column = SEA - CANOPY_DEPTH_M - root_y;
             out.push(Plant {

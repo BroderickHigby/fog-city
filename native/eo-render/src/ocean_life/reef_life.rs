@@ -287,6 +287,9 @@ pub fn rock_surface(rock: &Rock, tris: &[[Vec3; 3]], p: Vec2) -> Option<(f32, Ve
     let (sn, cs) = rock.yaw.sin_cos();
     // Inverse of rotate_xz (Quat::from_rotation_y(-yaw)) then signed scale.
     let local = Vec2::new((cs * d.x + sn * d.y) / s.x, (-sn * d.x + cs * d.y) / s.z);
+    if local.x.abs() > 1.12 || local.y.abs() > 1.12 {
+        return None;
+    }
     let mut best: Option<(f32, Vec3)> = None;
     for t in tris {
         let (a, b, c) = (t[0], t[1], t[2]);
@@ -874,7 +877,7 @@ const MAX_LIFE: usize = 24_576;
 const MAX_FAR_ROCKS: usize = 4_096;
 /// How far a rock's nearest edge is from the window's centre before it draws
 /// its coarse level (m).
-const LOD_FAR: f32 = 10.;
+const LOD_FAR: f32 = 7.5;
 /// Attachment sites sampled per rock mesh.
 const SITES: usize = 420;
 

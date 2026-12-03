@@ -327,27 +327,30 @@ fn uw_mote_class(acc: vec4<f32>, origin: vec3<f32>, ray: vec3<f32>, t_min: f32, 
                 let r = mix(radius.x, radius.y, size * size);
                 let filtered = max(r, t * pixel_cone * 1.25);
                 let perp = v - ray * t;
-                // Give each floc a slight random elongation so specks never read as stamped bokeh circles.
-                let axis = normalize(vec3<f32>(fract(seed * 37.1) - 0.5, fract(seed * 53.7) - 0.5, fract(seed * 71.3) - 0.5) + vec3<f32>(1e-4));
-                let ax = axis - ray * dot(axis, ray);
-                let ax_len = length(ax);
-                var dist = length(perp);
-                if (ax_len > 1e-3) {
-                    let u_dir = ax / ax_len;
-                    let along = dot(perp, u_dir);
-                    let across = length(perp - u_dir * along);
-                    let stretch = 0.72 + 0.55 * fract(seed * 119.3);
-                    dist = length(vec2<f32>(along / stretch, across * stretch));
-                }
-                let near_fade = smoothstep(t_min, t_fade, t);
-                let shape = 1.0 - smoothstep(0.12 * filtered, filtered, dist);
-                let cover = opacity * near_fade * (r / filtered) * (r / filtered) * shape * sqrt(max(shape, 0.0));
-                if (cover > 0.0) {
-                    let depth = max(down0 - ray.y * t, 0.0);
-                    let lit = lit_base * exp(-w.kd * depth);
-                    let through = exp(-w.c * t);
-                    let seen = lit * through + behind_lit * (1.0 - through);
-                    out = vec4<f32>(out.rgb + (1.0 - out.a) * cover * seen, out.a + (1.0 - out.a) * cover);
+                // Coarse squared-radius reject before vector normalize, elongation & two exp() calls.
+                if (dot(perp, perp) < filtered * filtered * 1.75) {
+                    // Give each floc a slight random elongation so specks never read as stamped bokeh circles.
+                    let axis = normalize(vec3<f32>(fract(seed * 37.1) - 0.5, fract(seed * 53.7) - 0.5, fract(seed * 71.3) - 0.5) + vec3<f32>(1e-4));
+                    let ax = axis - ray * dot(axis, ray);
+                    let ax_len = length(ax);
+                    var dist = length(perp);
+                    if (ax_len > 1e-3) {
+                        let u_dir = ax / ax_len;
+                        let along = dot(perp, u_dir);
+                        let across = length(perp - u_dir * along);
+                        let stretch = 0.72 + 0.55 * fract(seed * 119.3);
+                        dist = length(vec2<f32>(along / stretch, across * stretch));
+                    }
+                    let near_fade = smoothstep(t_min, t_fade, t);
+                    let shape = 1.0 - smoothstep(0.12 * filtered, filtered, dist);
+                    let cover = opacity * near_fade * (r / filtered) * (r / filtered) * shape * sqrt(max(shape, 0.0));
+                    if (cover > 0.0) {
+                        let depth = max(down0 - ray.y * t, 0.0);
+                        let lit = lit_base * exp(-w.kd * depth);
+                        let through = exp(-w.c * t);
+                        let seen = lit * through + behind_lit * (1.0 - through);
+                        out = vec4<f32>(out.rgb + (1.0 - out.a) * cover * seen, out.a + (1.0 - out.a) * cover);
+                    }
                 }
             }
         }
@@ -364,8 +367,8 @@ fn uw_motes(radiance: vec3<f32>, origin: vec3<f32>, ray: vec3<f32>, path: f32, d
     let albedo = mix(vec3<f32>(0.28, 0.24, 0.17), vec3<f32>(0.42, 0.44, 0.40), ocean);
     let opacity = mix(0.42, 0.28, ocean);
     var acc = vec4<f32>(0.0);
-    acc = uw_mote_class(acc, origin, ray, 0.14, 0.42, min(path, 0.85), UW_MOTE_FINE_M, 0.0, mix(0.65, 0.22, ocean), vec2<f32>(0.00018, 0.00048), 7, pixel_cone, w, ed0, down0, albedo, opacity, sway);
-    acc = uw_mote_class(acc, origin, ray, 0.28, 0.72, min(path, min(3.2, 3.2 / max(w.c.g, 0.01))), UW_MOTE_COARSE_M, 17.0, mix(0.50, 0.16, ocean), vec2<f32>(0.00038, 0.00115), 8, pixel_cone, w, ed0, down0, albedo, opacity, sway);
+    acc = uw_mote_class(acc, origin, ray, 0.14, 0.42, min(path, 0.72), UW_MOTE_FINE_M, 0.0, mix(0.65, 0.22, ocean), vec2<f32>(0.00018, 0.00048), 5, pixel_cone, w, ed0, down0, albedo, opacity, sway);
+    acc = uw_mote_class(acc, origin, ray, 0.28, 0.72, min(path, min(2.5, 2.5 / max(w.c.g, 0.01))), UW_MOTE_COARSE_M, 17.0, mix(0.50, 0.16, ocean), vec2<f32>(0.00038, 0.00115), 6, pixel_cone, w, ed0, down0, albedo, opacity, sway);
     return acc.rgb + (1.0 - acc.a) * radiance;
 }
 
@@ -441,8 +444,8 @@ fn uw_cover_sky(e: vec3<f32>) -> f32 {
 // about 0.45 to 0.25 ms (post pass medians, ocean_coast and ocean_reef bench
 // paths, a shared machine).
 const UW_BEAM_TAPS: u32 = 6u;
-// (`--dive-shafts`) 6 stratified jittered taps keep volumetric sunbeams crisp under the 10 ms frame budget.
-const UW_SHAFT_TAPS: u32 = 6u;
+// (`--dive-shafts`) 5 stratified jittered taps keep volumetric sunbeams crisp under the 10 ms frame budget.
+const UW_SHAFT_TAPS: u32 = 5u;
 // (`--dive-shafts`: z, else z = x) z the sun's mean with each tap's wave focus
 // (`uw_shaft_focus`) and the kelp canopy over it (ocean_life canopy.wgsl
 // `reef_transmission`, the blade cover the kelp track keeps current): points
@@ -463,8 +466,19 @@ fn uw_beam_light(origin: vec3<f32>, ray: vec3<f32>, path: f32, d0: f32, ext: f32
     var sky_weight = 0.0;
     var shaft = 0.0;
     // Gate wave-focus/canopy lookups strictly outside the smooth blend range in `uw_fs`
-    // (`dot > -0.20` and `exp > 0.016`) so the optimization never produces a visible seam.
-    let reads = UW_SHAFTS && dot(ray, sun_up) > -0.22 && exp(-sun_ext * max(d0 - max(ray.y, 0.0) * span, 0.0) / mu) > 0.015;
+    // (`ray.y > -0.14`, `dot > -0.20` and `exp > 0.015`) so downward floor pixels pay zero shaft work.
+    let reads = UW_SHAFTS && ray.y > -0.14 && dot(ray, sun_up) > -0.20 && exp(-sun_ext * max(d0 - max(ray.y, 0.0) * span, 0.0) / mu) > 0.015;
+    var swell_curv = 0.0;
+    if reads {
+        let mid_p = origin + ray * (0.5 * span);
+        let mid_d = max(d0 - ray.y * (0.5 * span), 0.0);
+        let mid_m = mid_d / mu;
+        let mid_e = mid_p.xz + sun_up.xz * mid_m;
+        let spread = mid_m * sqrt(1.0 - exp(-ext * mid_m)) * (1.0 - WO_PHASE_G);
+        let b1 = wu.sizes.y * (3.0 / 256.0);
+        let h1 = w_cascade_curvature(mid_e, 1u, 3.0) * (wg_cascade_amp(mid_e.x).y * b1 * b1 / (b1 * b1 + spread * spread));
+        swell_curv = (h1.x + h1.w) * 1.65;
+    }
     for (var k = 0u; k < taps; k++) {
         let t = span * (f32(k) + jitter) / f32(taps);
         let depth = max(d0 - ray.y * t, 0.0);
@@ -472,7 +486,7 @@ fn uw_beam_light(origin: vec3<f32>, ray: vec3<f32>, path: f32, d0: f32, ext: f32
         if UW_SHAFTS {
             w = exp(-ext * t - sun_ext * (depth - d0) / mu);
         }
-        let cover = k == 1u || k == 4u;
+        let cover = k == 1u || k == 3u;
         let p = origin + ray * t;
         let light = uw_entry_light(p, depth, sun_up, cam, cover);
         sun += w * light.x;
@@ -481,7 +495,7 @@ fn uw_beam_light(origin: vec3<f32>, ray: vec3<f32>, path: f32, d0: f32, ext: f32
             let entry_xz = p.xz + sun_up.xz * (depth / mu);
             let curtain = 0.22 + 2.05 * uw_caustic_layer(entry_xz * 0.40, wu.cam.w);
             let gap = pow(max(reef_transmission(p, sun_up).x, 0.0), 1.55);
-            let foc = clamp(uw_shaft_focus(p, depth, sun_up, ext), 0.15, 2.8) * curtain;
+            let foc = clamp(uw_shaft_focus(p, depth, sun_up, ext, swell_curv), 0.15, 2.8) * curtain;
             shaft += w * light.x * foc * gap;
         } else if UW_SHAFTS {
             shaft += w * light.x;
@@ -496,19 +510,17 @@ fn uw_beam_light(origin: vec3<f32>, ray: vec3<f32>, path: f32, d0: f32, ext: f32
 }
 
 // (`--dive-shafts`) The wave focus a point under the surface gets, from the
-// second and third cascades' curvature at its entry (swell and medium waves whose
-// convergence sheets form crisp volumetric shafts down through a kelp forest):
-// small-angle scattering widens the focus with depth (`b^2 / (b^2 + spread^2)`).
-fn uw_shaft_focus(p: vec3<f32>, depth: f32, sun_up: vec3<f32>, ext: f32) -> f32 {
+// second and third cascades' curvature at its entry (400 m swell `swell_curv`
+// evaluated once per ray plus the medium wave cascade per tap): small-angle
+// scattering widens the focus with depth (`b^2 / (b^2 + spread^2)`).
+fn uw_shaft_focus(p: vec3<f32>, depth: f32, sun_up: vec3<f32>, ext: f32, swell_curv: f32) -> f32 {
     let metres = depth / max(sun_up.y, 0.1);
     let entry = p.xz + sun_up.xz * metres;
     let spread = metres * sqrt(1.0 - exp(-ext * metres)) * (1.0 - WO_PHASE_G);
     let amp = wg_cascade_amp(entry.x);
-    let b1 = wu.sizes.y * (3.0 / 256.0);
-    let h1 = w_cascade_curvature(entry, 1u, 3.0) * (amp.y * b1 * b1 / (b1 * b1 + spread * spread));
     let b2 = wu.sizes.z * (2.5 / 256.0);
     let h2 = w_cascade_curvature(entry, 2u, 2.5) * (amp.z * b2 * b2 / (b2 * b2 + spread * spread));
-    let curv = (h1.x + h1.w) * 1.65 + (h2.x + h2.w) * 0.75;
+    let curv = swell_curv + (h2.x + h2.w) * 0.75;
     return clamp(1.0 - depth * (1.0 - 1.0 / WO_IOR) * curv, 0.06, 6.5);
 }
 
@@ -934,7 +946,7 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
             let blur = metres * angular_spread / baseline;
             var focus_change = (focus - 1.) / (1. + blur*blur);
             if W_CAUSTIC_DETILE { focus_change = focus - 1.; } // (the scatter's blur is in `w_caustic_soft`)
-            if UW_RADIANCE {
+            if UW_RADIANCE && receiver_normal.y > 0.05 && down1 < 18.0 && ray.y < 0.25 {
                 let web = uw_caustic_web(end.xz + sun_up.xz * metres, wu.cam.w);
                 let web_mask = smoothstep(0.05, 0.55, receiver_normal.y) * exp(-0.075 * down1) * mix(0.20, 1.0, ocean);
                 focus_change += web * 1.15 * web_mask;

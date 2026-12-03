@@ -248,7 +248,8 @@ fn kf_fs(i:Out)->vec4f {
         // mottling and faint bryozoan/worn edge patina on close-up kelp straps.
         let a=i.local.x; let e=i.local.y;
         let streak=0.5+0.5*sin(e*22.+6.*a+3.5*sin(11.*a));
-        let bull=stone_noise(world*28.+vec3f(0.,a*8.,0.));
+        var bull=0.5;
+        if near_detail>.04 { bull=stone_noise(world*28.+vec3f(0.,a*8.,0.)); }
         let resolved=1.-smoothstep(0.4,1.6,fwidth(e*22.));
         let mottle=0.78+0.36*stone_noise(world*11.)+0.16*(bull-0.5);
         alb*=mottle*(0.86+0.24*streak*resolved)*mix(vec3f(0.92,0.96,0.88),vec3f(1.12,1.06,0.86),smoothstep(0.55,1.,abs(e)));
@@ -261,11 +262,14 @@ fn kf_fs(i:Out)->vec4f {
         // on stipe and pneumatocyst float (zero smooth glossy plastic balloon look).
         let s=select(i.local.x,1.,role==2u);
         let b_mottle=stone_noise(world*34.);
-        let b_fine=stone_noise(world*110.);
+        var b_fine=0.5;
+        if near_detail>.04 { b_fine=stone_noise(world*110.); }
         let rib=sin(world.x*55.+world.z*55.+4.*b_mottle);
-        let speck=smoothstep(0.72,0.92,stone_noise(world*85.+vec3f(5.1,2.3,7.9)));
+        if near_detail>.04 {
+            let speck=smoothstep(0.72,0.92,stone_noise(world*85.+vec3f(5.1,2.3,7.9)));
+            alb=mix(alb,vec3f(0.36,0.34,0.26),speck*0.32*near_detail);
+        }
         alb*=0.72+0.40*b_mottle+0.18*(b_fine-0.5);
-        alb=mix(alb,vec3f(0.36,0.34,0.26),speck*0.32*near_detail);
         bump_h=(0.0038*(b_mottle-0.5)+0.0018*(b_fine-0.5)+0.0014*rib)*near_detail;
         thin=mix(0.20,0.52,smoothstep(0.15,0.95,s));
         sheen=select(0.026,0.020*(0.35+0.90*b_mottle),role==2u);
@@ -276,8 +280,9 @@ fn kf_fs(i:Out)->vec4f {
         alb*=vec3f(0.68,0.62,0.48)*(0.76+0.44*hf_n);
         bump_h=0.0042*(hf_n-0.5)*near_detail;
     }
-    if abs(bump_h)>1e-5 { n=kf_bump(n,bump_h,i.world); }
-    let caustic=kf_caustic(world,sun,depth);
+    if abs(bump_h)>1e-4 && near_detail>.04 { n=kf_bump(n,bump_h,i.world); }
+    var caustic=1.0;
+    if depth<18.0 { caustic=kf_caustic(world,sun,depth); }
     let lambert=max(dot(n,sun),0.);
     var ambient=mix(light.ground.rgb,light.sky.rgb,clamp(.52+.46*n.y,0.,1.))+light.ambient.rgb;
     if CANOPY_LIGHT { ambient+=reef_sky(n)*light.ambient.w*light.environment.w; }

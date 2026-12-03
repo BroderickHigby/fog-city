@@ -1087,10 +1087,10 @@ impl FishLife {
             .collect();
         missing.sort();
         let streaming = !w.fish.is_empty() && missing.len() <= 16;
-        let mut budget = if streaming { 2 } else { PLACEMENTS_PER_FRAME };
+        let mut budget = if streaming { 1 } else { PLACEMENTS_PER_FRAME };
         let mut populated = 0usize;
         for (_, (x, z)) in missing {
-            if streaming && populated >= 2 {
+            if streaming && populated >= 1 {
                 return;
             }
             for dz in -1..=1 {

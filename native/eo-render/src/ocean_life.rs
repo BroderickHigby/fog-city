@@ -619,10 +619,11 @@ impl OceanLife {
                 w.canopy_job = None;
             }
         }
+        let job_busy = smooth_step || w.canopy_job.is_some();
         if let Some(kelp) = &self.kelp {
-            kelp.update(q, cam, &self.sampler, smooth_step);
+            kelp.update(q, cam, &self.sampler, job_busy);
             if let Some(life) = &self.reef_life {
-                life.step_far(q, &self.sampler, self.reef, self.coastal_habitat && self.rock_aprons, if smooth_step { 0 } else { 2 });
+                life.step_far(q, &self.sampler, self.reef, self.coastal_habitat && self.rock_aprons, if job_busy { 0 } else { 1 });
             }
         }
         if let Some(f) = &self.fish {
@@ -638,7 +639,7 @@ impl OceanLife {
             };
             let reef_cb: Option<&dyn Fn(i32, i32, &[Vec<Instance>; KINDS.len()], bool) -> Vec<Stone>> =
                 self.reef_life.as_ref().map(|_| &get_reef as _);
-            f.rebuild(cell, &self.stone_forms(), &self.sampler, &w.tiles, &piles, reef_cb, smooth_step);
+            f.rebuild(cell, &self.stone_forms(), &self.sampler, &w.tiles, &piles, reef_cb, job_busy);
             f.prepare(q, cam, clock, diver.map(|d| (d.at, d.velocity)), column);
         }
         let mut view = View {
