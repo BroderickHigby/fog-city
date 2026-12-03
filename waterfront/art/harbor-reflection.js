@@ -13,6 +13,17 @@ export function createHarborReflection(scene, renderer, uniforms, lights, {bound
   const tagged = new Set();
   const lastPosition = new T.Vector3(), lastRotation = new T.Quaternion();
   let target=null, lastCapture=-Infinity, captures=0;
+  // Every light the main view sees also lights the mirror pass. three.js bumps its light-state
+  // version whenever the set of lights (counts per type and shadow) changes between two renders
+  // of one scene, and a bump makes every lit material rebuild its program parameters on its next
+  // draw. A mirror pass with only the sun and sky made both passes do that for ~600 draws.
+  const sceneLights=[], lit=[];
+  let lightScan=-Infinity;
+  function scanLights(seconds) {
+    if(seconds>=lightScan && seconds-lightScan<2) return;
+    lightScan=seconds; sceneLights.length=0;
+    scene.traverse(obj => { if(obj.isLight) sceneLights.push(obj); });
+  }
   function tag(root) {
     root?.traverse(obj => {
       if((obj.isMesh || obj.isLight) && !obj.layers.isEnabled(reflectionLayer)){
@@ -47,7 +58,10 @@ export function createHarborReflection(scene, renderer, uniforms, lights, {bound
       const oldTarget=renderer.getRenderTarget(), oldBackground=scene.background;
       const autoShadow=renderer.shadowMap.autoUpdate, alpha=renderer.getClearAlpha(), xr=renderer.xr.enabled;
       renderer.getClearColor(savedColor);
+      scanLights(seconds); lit.length=0;
+      for(const light of sceneLights) if(light.layers.test(camera.layers) && !light.layers.isEnabled(reflectionLayer)) lit.push(light);
       try {
+        for(const light of lit) light.layers.enable(reflectionLayer);
         renderer.xr.enabled=false;
         renderer.shadowMap.autoUpdate=false;
         scene.background=null;
@@ -56,6 +70,7 @@ export function createHarborReflection(scene, renderer, uniforms, lights, {bound
         renderer.clear();
         renderer.render(scene,mirror);
       } finally {
+        for(const light of lit) light.layers.disable(reflectionLayer);
         scene.background=oldBackground;
         renderer.setRenderTarget(oldTarget);
         renderer.setClearColor(savedColor,alpha);
