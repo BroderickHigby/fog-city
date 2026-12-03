@@ -168,7 +168,15 @@ fn rs_fallback_fog(dist: f32, ray: vec3<f32>) -> vec4<f32> {
         let dh = ray.y * dist;
         let dens = sky_path_density(dh);
         let ray_e = AT_RAY * 0.001 * exp(-max(eye.y + 0.5 * dh, 0.0) / 8000.0);
-        let tau = (ray_e + vec3<f32>(skyu.atmo3.y * dens)) * dist;
+        var tau = (ray_e + vec3<f32>(skyu.atmo3.y * dens)) * dist;
+// sf:AIR_LENS+
+        // (`--air-lens`) the city's aerosol layer the volume carries (`RS_AIR_URBAN_*`), so a
+        // pole or a cable whose texels all missed it takes the haze its neighbours took
+        if (SF_CINEMATIC && sky_on(skyu.flags.x, SKY_CINEMATIC) && skyu.atmo_m.w > 0.5) {
+            let du = rs_air_mean_exp(max(eye.y, 0.0) * 0.001, max(eye.y + dh, 0.0) * 0.001, RS_AIR_URBAN_H_KM);
+            tau = tau + RS_AIR_URBAN_EXT_KM * du * skyu.atmo_s.rgb * (dist * 0.001);
+        }
+// sf:end
         let tl = dot(exp(-tau), vec3<f32>(0.2126, 0.7152, 0.0722));
         let dh_dir = normalize(vec3<f32>(ray.x, max(abs(ray.y), 0.03), ray.z));
         let dome = lk_sky_dome(dh_dir);
@@ -487,8 +495,8 @@ fn rs_scene(p: vec2<i32>, dims: vec2<i32>, vol: vec4<f32>) -> vec3<f32> {
 
 // sf:AIR_LENS+
 /// (`--air-lens`) the city's aerosol layer (sky_volume.wgsl `VOL_AIR_URBAN_EXT_KM`, `_H_KM`).
-const RS_AIR_URBAN_EXT_KM: f32 = 0.03;
-const RS_AIR_URBAN_H_KM: f32 = 0.4;
+const RS_AIR_URBAN_EXT_KM: f32 = 0.08;
+const RS_AIR_URBAN_H_KM: f32 = 0.5;
 
 /// (`--air-lens`) the mean of exp(-h / H) between two heights (km).
 fn rs_air_mean_exp(h0: f32, h1: f32, hs: f32) -> f32 {

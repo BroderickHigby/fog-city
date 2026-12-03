@@ -194,7 +194,8 @@ fn cam_local(pos: vec2<f32>, lx: f32) -> f32 {
 /// local base: a lamp a few pixels across is detail to the bilateral grid.
 fn cam_push(x: vec3<f32>) -> vec3<f32> {
     let k = clamp(cam_state.k_high, 1.0, 2.0);
-    let u = log2(max(dot(x, CAM_LW), 1e-12) / 0.18) - cine.cam3.w;
+    // (`--air-lens`) over the push's own knee (`cam9.z`: by day under the local exposure's)
+    let u = log2(max(dot(x, CAM_LW), 1e-12) / 0.18) - select(cine.cam3.w, cine.cam9.z, SF_AIR_LENS);
     if (k <= 1.0 || u <= 0.0) {
         return x;
     }

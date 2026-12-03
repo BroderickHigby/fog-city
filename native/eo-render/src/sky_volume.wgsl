@@ -422,34 +422,135 @@ const VOL_AIR_URBAN_ZENITH_MAG: f32 = 18.0;
 /// 2-5 EV under the street's grey in a night photograph).
 const VOL_AIR_TWI_CAP: f32 = 0.18;
 
-/// (`--air-lens`) the gain on the sky tables' twilight (sun 6.5-15 deg down). The tables' sky is
-/// held to the look's dark dome zenith (`vol_atmo_gain`), so under a nautical twilight the city's
-/// orange glow outshone it and the sky drew brown-black: here its zenith is the natural twilight's
-/// (`vol_air_twilight_mag`) on the glow's photometric scale (the glow's clear zenith is
-/// `VOL_AIR_URBAN_ZENITH_MAG`; sky.rs fades the glow in from -6 to -12 deg, undone here), never
-/// darker than the tables'. The shape and colour stay the tables' (their ozone keeps it blue).
-fn vol_air_twi_gain() -> f32 {
+/// (`--air-lens`) the analytic twilight sky's horizon over its zenith all round (the long
+/// path's in-scatter: 1 + this on the horizon, falling with an e-fold of 15 deg of elevation),
+/// and over the set sun's azimuth its glow (1 + this on the horizon at 6 deg down, at 14;
+/// falling with an e-fold of 12 deg of elevation at 6 down, 6 deg at 14, and with the cube of
+/// the half-cosine of the azimuth from the sun). INFERRED from measured twilight sky
+/// distributions (the horizon about 1.5-2 x the zenith opposite the sun; the glow over the
+/// sun 5-10 x the zenith at the start of nautical twilight, 1.5-2 x at its end).
+const VOL_AIR_TWI_HORIZON: f32 = 0.6;
+const VOL_AIR_TWI_GLOW: vec2<f32> = vec2<f32>(7.0, 1.2);
+/// (`--air-lens`) the twilight's colours (linear, unit luminance before `lk_luma`): the zenith's
+/// deep blue (the ozone's Chappuis band takes the red and green from the light that reached the
+/// high air over the shadow), the low sky's paler lavender-blue, and the glow over the set sun,
+/// warm at 6 deg down, grey-rose by 14. INFERRED from the tables' own twilight colour where they
+/// still resolve it (sun 4-6 deg down).
+const VOL_AIR_TWI_ZENITH_RGB: vec3<f32> = vec3<f32>(0.40, 0.85, 3.3);
+const VOL_AIR_TWI_LOW_RGB: vec3<f32> = vec3<f32>(0.75, 0.92, 2.0);
+const VOL_AIR_TWI_GLOW_RGB: vec3<f32> = vec3<f32>(1.7, 0.98, 0.5);
+const VOL_AIR_TWI_LATE_RGB: vec3<f32> = vec3<f32>(1.15, 0.95, 1.05);
+
+/// (`--air-lens`) the cosine of the view's angle from the sun past which the light a veiling
+/// deck scattered onto the clouds under it takes no forward lobe (about 70 deg: the diffuse
+/// transmission of an altostratus veil of optical depth 1-3 is near cosine-weighted over its
+/// underside; INFERRED).
+const VOL_AIR_VEIL_COS: f32 = 0.35;
+
+/// (`--air-lens`) the twilight's window (sun 6.5-16 deg down). The sky tables hold radiance per
+/// unit solar illuminance in half floats, which past about 7 deg down run into their subnormals:
+/// the twilight sky drawn from them, brought up to the natural twilight's brightness, stepped
+/// into flat terraces with coloured rims. Inside the window the analytic twilight sky
+/// (`vol_air_twi_sky`) stands in for them.
+fn vol_air_twi_w() -> f32 {
     let alt = asin(clamp(skyu.atmo.y, -1.0, 1.0)) * 57.29578;
-    let w = smoothstep(-6.5, -8.0, alt) * smoothstep(-16.0, -14.0, alt);
+    return smoothstep(-6.5, -8.0, alt) * smoothstep(-16.0, -14.0, alt);
+}
+
+/// (`--air-lens`) the twilight's zenith luminance (look units): the natural twilight's
+/// (`vol_air_twilight_mag`) on the city glow's photometric scale (the glow's clear zenith is
+/// `VOL_AIR_URBAN_ZENITH_MAG`; sky.rs fades the glow in from -6 to -12 deg, undone here), held
+/// under `VOL_AIR_TWI_CAP` of the hour's middle grey. Without a glow, the cap.
+fn vol_air_twi_zenith() -> f32 {
+    let alt = asin(clamp(skyu.atmo.y, -1.0, 1.0)) * 57.29578;
+    let cap = VOL_AIR_TWI_CAP * 0.18 / max(look.key.w, 1e-6);
     let fade = 1.0 - smoothstep(-12.0, -6.0, alt);
-    if (w <= 0.0 || skyu.amb_top.w <= 0.0 || fade < 0.05) {
-        return 1.0;
+    if (skyu.amb_top.w <= 0.0 || fade < 0.05) {
+        return cap;
     }
     let glow_z = lk_luma(sky_city_glow(vec3<f32>(0.0, 1.0, 0.0), skyu.eye.xyz, skyu.amb_top.w / fade));
     let natural = glow_z * exp2(0.4 * 3.321928 * (VOL_AIR_URBAN_ZENITH_MAG - vol_air_twilight_mag(-alt)));
-    let tgt = min(natural, VOL_AIR_TWI_CAP * 0.18 / max(look.key.w, 1e-6));
-    let z = lk_luma(vol_atmo_sky(vec3<f32>(0.0, 1.0, 0.0)));
-    return mix(1.0, clamp(tgt / max(z, 1e-9), 1.0, 64.0), w);
+    return min(natural, cap);
+}
+
+/// (`--air-lens`) the twilight sky along `d` (look units), the sun 6-16 deg down: the zenith's
+/// blue (`vol_air_twi_zenith`), brighter and paler toward the horizon all round, and the glow
+/// over the set sun's azimuth (`VOL_AIR_TWI_HORIZON`, `VOL_AIR_TWI_GLOW`), smooth everywhere.
+/// Under the horizon it continues the horizon's (the far land and sea fade into it).
+fn vol_air_twi_sky(d: vec3<f32>) -> vec3<f32> {
+    let dep = clamp(-asin(clamp(skyu.atmo.y, -1.0, 1.0)) * 57.29578, 6.0, 18.0);
+    let el = max(asin(clamp(d.y, -1.0, 1.0)) * 57.29578, 0.0);
+    let sl = length(skyu.atmo.xz);
+    let dl = length(d.xz);
+    var ca = 0.0;
+    if (sl > 1e-5 && dl > 1e-5) {
+        ca = dot(d.xz / dl, skyu.atmo.xz / sl);
+    }
+    let toward = 0.5 + 0.5 * ca;
+    let late = smoothstep(6.0, 14.0, dep);
+    let hor = VOL_AIR_TWI_HORIZON * exp(-el / 15.0);
+    let glow = mix(VOL_AIR_TWI_GLOW.x, VOL_AIR_TWI_GLOW.y, late) * toward * toward * toward * exp(-el / mix(12.0, 6.0, late));
+    let zc = VOL_AIR_TWI_ZENITH_RGB / lk_luma(VOL_AIR_TWI_ZENITH_RGB);
+    let lc = VOL_AIR_TWI_LOW_RGB / lk_luma(VOL_AIR_TWI_LOW_RGB);
+    let gc0 = mix(VOL_AIR_TWI_GLOW_RGB, VOL_AIR_TWI_LATE_RGB, late);
+    let gc = gc0 / lk_luma(gc0);
+    let col = zc + lc * hor + gc * glow;
+    return col / max(lk_luma(col), 1e-6) * (vol_air_twi_zenith() * (1.0 + hor + glow));
+}
+
+/// (`--air-lens`) the sky the volume draws along `d` from the tables' (`a`, `vol_atmo_sky`):
+/// inside the twilight's window, the analytic twilight sky.
+fn vol_air_sky_from(a: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
+    let w = vol_air_twi_w();
+    if (w <= 0.0) {
+        return a;
+    }
+    return mix(a, vol_air_twi_sky(d), w);
+}
+
+fn vol_air_sky(d: vec3<f32>) -> vec3<f32> {
+    return vol_air_sky_from(vol_atmo_sky(d), d);
+}
+
+/// (`--air-lens`) the tables' clear sky seen under a deck: its sunward excess (the aerosol's
+/// aureole, the forward glow round the sun) by the beam through the deck (`cloud1.w`), the rest
+/// the sky at the same elevation 90 deg round from the sun. Through the gaps and the thin edges
+/// of a drizzle deck's clouds the clear sky's aureole drew a bright disc round a sun the street
+/// under it showed no shadow of.
+fn vol_air_veiled(a: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
+    let beam = clamp(skyu.cloud1.w, 0.0, 1.0);
+    if (beam >= 0.999) {
+        return a;
+    }
+    let sl = length(skyu.atmo.xz);
+    var rh = vec2<f32>(1.0, 0.0);
+    if (sl > 1e-5) {
+        rh = vec2<f32>(-skyu.atmo.z, skyu.atmo.x) / sl;
+    }
+    let hd = sqrt(max(1.0 - d.y * d.y, 0.0));
+    return mix(vol_atmo_sky(vec3<f32>(rh.x * hd, d.y, rh.y * hd)), a, beam);
+}
+
+/// (`--air-lens`) `vol_cine_sky` with the twilight's sky (`vol_air_sky`).
+fn vol_air_cine_sky(dir: vec3<f32>) -> vec3<f32> {
+    let dh_dir = normalize(vec3<f32>(dir.x, max(abs(dir.y), 0.03), dir.z));
+    var col = lk_sky_dome(dh_dir);
+    if (skyu.atmo2.x > 0.5) {
+        col = mix(col, vol_air_sky(dh_dir), skyu.atmo2.y);
+    }
+    return col;
 }
 
 /// (`--air-lens`) the city's own aerosol under its mixing height, over the tables' column aerosol
 /// (`atmo_m`, a column's optical depth spread over a 1-2 km scale height): extinction at the
-/// ground (1/km, 550 nm) and scale height (km). INFERRED: IMPROVE's coastal Point Reyes median is
-/// ~49 Mm^-1 (the tables' order); an urban surface layer adds about as much again (PM2.5 of
-/// ~8 ug/m^3 at a mass extinction of ~4 m^2/g grown by the marine humidity, with NO2's absorption),
-/// held under the summer marine inversion's 300-600 m. Mirrored in sky_resolve.wgsl.
-const VOL_AIR_URBAN_EXT_KM: f32 = 0.03;
-const VOL_AIR_URBAN_H_KM: f32 = 0.4;
+/// ground (1/km, 550 nm) and scale height (km). INFERRED: the tables' clear column puts ~0.09 /km
+/// at the ground (Koschmieder's 39 km); the city's surface air under the summer marine inversion
+/// (300-700 m) carries its own: PM2.5 of ~8 ug/m^3 at a mass extinction of ~4 m^2/g, about doubled
+/// by hygroscopic growth at the marine layer's 75-85 % humidity, with NO2's absorption, ~0.08 /km.
+/// The sum, ~0.18 /km, is a 22 km visual range, the order of the city's summer afternoon reports
+/// (10-15 mi). Mirrored in sky_resolve.wgsl.
+const VOL_AIR_URBAN_EXT_KM: f32 = 0.08;
+const VOL_AIR_URBAN_H_KM: f32 = 0.5;
 
 /// (`--air-lens`) the clear air's extinction (1/m, green) at a height (m): the tables' Rayleigh
 /// and aerosol (`atmo_r`, `atmo_m`, `atmo_s`) and the city's layer.
@@ -477,9 +578,22 @@ fn vol_air_aerial(dir: vec3<f32>, dist: f32, eye_y: f32, has_veil: bool, wv: f32
     let reach = skyu.atmo_s.w * 1000.0;
     let dl = min(dist, reach);
     let ap = vol_ap(dir, dl);
-    let tw = vol_air_twi_gain();
-    var ins = at_spectral(ap.ins * vol_atmo_scale(), clamp(vol_phys(), 0.0, 1.0)) * tw;
+    var ins = at_spectral(ap.ins * vol_atmo_scale(), clamp(vol_phys(), 0.0, 1.0));
     var tr = ap.tr;
+    // the aerial-perspective table underflows with the sky's (`vol_air_twi_w`): inside the
+    // twilight's window the path fades toward the twilight sky over the horizon in this azimuth.
+    let tww = vol_air_twi_w();
+    let hd = normalize(vec3<f32>(dir.x, max(dir.y, 0.0), dir.z) + vec3<f32>(1e-6, 0.0, 0.0));
+    if (tww > 0.0) {
+        ins = mix(ins, vol_air_twi_sky(hd) * (1.0 - dot(tr, vec3<f32>(0.2126, 0.7152, 0.0722))), tww);
+    }
+    // under a deck the sun reaches the air through it (`cloud1.w`, the beam): the table's sunlit
+    // in-scatter by that share, the rest the light under the deck (the sky the frame draws over the
+    // horizon, the weather's dome by its overcast), so no glow round a hidden sun.
+    let beam = clamp(skyu.cloud1.w, 0.0, 1.0);
+    if (beam < 0.999) {
+        ins = mix(vol_air_cine_sky(dir) * (1.0 - dot(tr, vec3<f32>(0.2126, 0.7152, 0.0722))), ins, beam);
+    }
     // (deltas on the table's path) the city's layer (`VOL_AIR_URBAN_EXT_KM`) and stage L4's golden
     // haze (the low sun's denser marine air), lit as the cinematic haze is: by the key through
     // its phase (VOL_CINE_G, held under VOL_CINE_SUNWARD_CAP x the sky) and by the sky over
@@ -489,15 +603,14 @@ fn vol_air_aerial(dir: vec3<f32>, dist: f32, eye_y: f32, has_veil: bool, wv: f32
     let tau_x = (urban + golden) * dl;
     if (tau_x > 1e-5) {
         let tg = exp(-tau_x * skyu.atmo_s.rgb);
-        let col = vol_cine_sky(dir) * tw;
-        let lg = mix(col, vol_cine_direct(dir, col) + col * VOL_CINE_SKY_SHARE, VOL_CINE_DIRECT_SHARE * vol_cine_day());
+        let col = vol_air_cine_sky(dir);
+        let lg = mix(col, vol_cine_direct(dir, col) * beam + col * VOL_CINE_SKY_SHARE, VOL_CINE_DIRECT_SHARE * vol_cine_day());
         ins = ins * tg + lg * (vec3<f32>(1.0) - tg);
         tr = tr * tg;
     }
     // past the table's reach: toward the sky drawn over the horizon in this azimuth.
     if (dist > reach) {
-        let hd = normalize(vec3<f32>(dir.x, max(dir.y, 0.0), dir.z) + vec3<f32>(1e-6, 0.0, 0.0));
-        let sky_h = vol_atmo_sky(hd) * tw;
+        let sky_h = vol_air_sky(hd);
         let tx = exp(-vol_air_ext(0.5 * max(eye_y, 0.0)) * (dist - reach));
         ins = mix(sky_h, ins, tx);
         tr = tr * tx;
@@ -604,7 +717,13 @@ fn vol_aerial(dir: vec3<f32>, dist: f32, eye_y: f32) -> vec4<f32> {
         let ta = aer * dens * dist;
         let tr = dot(ray, vec3<f32>(0.2126, 0.7152, 0.0722)) * dist;
         let share = ta / max(ta + tr, 1e-12);
-        let direct = vol_cine_direct(dir, col);
+        var direct = vol_cine_direct(dir, col);
+        if (SF_AIR_LENS) {
+            // (`--air-lens`) the key's phase in the haze by the beam through the deck (`cloud1.w`):
+            // capped under the sky's 2.5 x, a veiled sun drew a flat white disc in the haze
+            // before the drizzle deck.
+            direct = direct * clamp(skyu.cloud1.w, 0.0, 1.0);
+        }
         // x the path's transmittance: a far point hazed out meets the sky drawn behind it (the
         // sky pixels take no phase term; at full weight the far land stood darker than the sky
         // above it away from the sun, a line along the horizon from the air).
@@ -1843,6 +1962,17 @@ fn vol_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                             let spike_w = twi_spike_soft * (1.0 - 0.65 * smoothstep(32000.0, 74000.0, t));
                             let sub_top = ao_res.y * mix(1.0, 1.32 - 0.52 * s.z, day_hi);
                             sun = e_sun * vc_ms(tl.x, tl.y, tl.z, s.w, sub_top, spike_w, cl_cs, low_sun, strat) * VC_SUN_GAIN;
+                            if (SF_AIR_LENS && cine_on && skyu.cloud1.w < 0.999 && cl_cs > VOL_AIR_VEIL_COS) {
+                                // (`--air-lens`) a veiled sun (`cloud1.w`, the beam through the deck over
+                                // these clouds) reaches them as the beam, with the droplets' forward lobe, and
+                                // as the rest of `vc_beam`, the light the veil scattered, which arrives from a
+                                // wide patch of its underside round the sun: no forward lobe past
+                                // `VOL_AIR_VEIL_COS` (the drizzle deck's sunward clouds drew a hard white disc
+                                // over a shadowless street).
+                                let bs = clamp(heavy * clamp(skyu.cloud1.w, 0.0, 1.0) / max(vc_beam, 1e-4), 0.0, 1.0);
+                                let veiled = e_sun * vc_ms(tl.x, tl.y, tl.z, s.w, sub_top, spike_w, VOL_AIR_VEIL_COS, low_sun, strat) * VC_SUN_GAIN;
+                                sun = sun * bs + veiled * (1.0 - bs);
+                            }
                         }
                     }
                     hit_n = hit_n + 1;
@@ -2468,8 +2598,8 @@ fn vol_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         let w = skyu.atmo2.y;
         var a = vol_atmo_sky(dir);
         if (SF_AIR_LENS && cine_on) {
-            // (`--air-lens`) the twilight's own brightness over the city's glow
-            a = a * vol_air_twi_gain();
+            // (`--air-lens`) the twilight's own sky over the city's glow; under a deck, no aureole
+            a = vol_air_sky_from(vol_air_veiled(a, dir), dir);
         }
         if (vc_on) {
             // Chappuis-ozone warm rose-peach balance across the low golden-hour horizon transition
