@@ -955,7 +955,7 @@ const SLAB_M: f64 = 0.3;
 /// 1933 cast-in-place shell), each a slightly different tone.
 const COIT_LIFT_M: f64 = 0.61;
 /// Segments of each round arch head.
-const ARCH_SEGS: usize = 10;
+const ARCH_SEGS: usize = 20;
 
 /// A small deterministic tone step per formwork lift: 0.94 to 1.04.
 fn lift_tone(k: i64, salt: u64) -> f64 {
@@ -1043,18 +1043,19 @@ fn coit(js: &LandmarksJs, height_at: &dyn Fn(f64, f64) -> Option<f64>) -> Deck {
     for k in 0..arches {
         let a0 = (k as f64 + o0) / n * TAU;
         let a1 = (k as f64 + o1) / n * TAU;
-        let am = (a0 + a1) / 2.0;
         let a2 = (k as f64 + 1.0 + o0) / n * TAU;
-        let ap = (a1 + a2) / 2.0;
-        // the outer face (open sky) and the inner face (the gallery's).
+        // the outer face (open sky) and the inner face (the gallery's): 6 smooth angular facets per pier & sill
         for (r, lo, c, inside) in [(r1, bel0, outer_c, false), (r_in, floor - SLAB_M, inner_c, true)] {
             let m = if inside { b.mi("coit-concrete") } else { b.m("coit-concrete") };
-            // the pier to the next arch, in two facets.
-            for (u, w) in [(a1, ap), (ap, a2)] {
+            let pier_segs = 6usize;
+            for j in 0..pier_segs {
+                let u = a1 + (a2 - a1) * j as f64 / pier_segs as f64;
+                let w = a1 + (a2 - a1) * (j + 1) as f64 / pier_segs as f64;
                 face(m, r, u, w, lo, bel1, c, inside);
             }
-            // under the sill.
-            for (u, w) in [(a0, am), (am, a1)] {
+            for j in 0..pier_segs {
+                let u = a0 + (a1 - a0) * j as f64 / pier_segs as f64;
+                let w = a0 + (a1 - a0) * (j + 1) as f64 / pier_segs as f64;
                 face(m, r, u, w, lo, sill, c, inside);
             }
             // over the round head: the spandrel from the intrados up to the band's top.
@@ -1073,22 +1074,27 @@ fn coit(js: &LandmarksJs, height_at: &dyn Fn(f64, f64) -> Option<f64>) -> Deck {
             let ((ua, ya), (ub, yb)) = (head(k, j), head(k, j + 1));
             m.quad(p(ua, r1, ya), p(ub, r1, yb), p(ub, r_in, yb), p(ua, r_in, ya), reveal_c);
         }
-        for (u, w) in [(a0, am), (am, a1)] {
+        let sill_segs = 6usize;
+        for j in 0..sill_segs {
+            let u = a0 + (a1 - a0) * j as f64 / sill_segs as f64;
+            let w = a0 + (a1 - a0) * (j + 1) as f64 / sill_segs as f64;
             m.quad(p(u, r1, sill - 0.025), p(w, r1, sill - 0.025), p(w, r_in, sill), p(u, r_in, sill), shade(concrete, 0.86));
         }
         let mo = b.m("coit-concrete");
-        for (u, w) in [(a0, am), (am, a1)] {
+        for j in 0..sill_segs {
+            let u = a0 + (a1 - a0) * j as f64 / sill_segs as f64;
+            let w = a0 + (a1 - a0) * (j + 1) as f64 / sill_segs as f64;
             mo.quad(p(u, r1 + 0.05, sill - 0.085), p(w, r1 + 0.05, sill - 0.085), p(w, r1 + 0.05, sill - 0.025), p(u, r1 + 0.05, sill - 0.025), outer_c);
             mo.quad(p(u, r1, sill - 0.025), p(w, r1, sill - 0.025), p(w, r1 + 0.05, sill - 0.025), p(u, r1 + 0.05, sill - 0.025), outer_c);
             mo.quad(p(w, r1, sill - 0.085), p(u, r1, sill - 0.085), p(u, r1 + 0.05, sill - 0.085), p(w, r1 + 0.05, sill - 0.085), shade(outer_c, 0.7));
         }
     }
     {
-        // The gallery's floor, its ceiling under the skylit cornice, and the stair shaft.
+        // The gallery's floor, its ceiling under the skylit cornice, and the stair shaft (96 segments: smooth curves).
         let m = b.mi("coit-concrete");
-        m.lathe(cx, cz, &[[r_in, floor], [r_core, floor]], 48, shade(concrete, 0.62), None, None);
-        m.lathe(cx, cz, &[[r_core, floor - SLAB_M], [r_in, floor - SLAB_M]], 48, inner_c, None, None);
-        m.lathe(cx, cz, &[[r_in, bel1], [r_core, bel1]], 48, shade(concrete, 0.95), None, None);
+        m.lathe(cx, cz, &[[r_in, floor], [r_core, floor]], 96, shade(concrete, 0.62), None, None);
+        m.lathe(cx, cz, &[[r_core, floor - SLAB_M], [r_in, floor - SLAB_M]], 96, inner_c, None, None);
+        m.lathe(cx, cz, &[[r_in, bel1], [r_core, bel1]], 96, shade(concrete, 0.95), None, None);
         let mut prof = vec![];
         let mut y = floor;
         while y < bel1 - 1e-6 {
@@ -1097,7 +1103,7 @@ fn coit(js: &LandmarksJs, height_at: &dyn Fn(f64, f64) -> Option<f64>) -> Deck {
         }
         prof.push([r_core, bel1]);
         let core_c = shade(concrete, 0.86);
-        m.lathe(cx, cz, &prof, 40, core_c, None, Some(&|k: usize, _y: f64| shade(core_c, if k == 0 { 0.82 } else { lift_tone(k as i64, 7) })));
+        m.lathe(cx, cz, &prof, 96, core_c, None, Some(&|k: usize, _y: f64| shade(core_c, if k == 0 { 0.82 } else { lift_tone(k as i64, 7) })));
     }
     // The lift door in the stair shaft, facing west (the entrance side).
     {
@@ -1127,28 +1133,40 @@ fn coit(js: &LandmarksJs, height_at: &dyn Fn(f64, f64) -> Option<f64>) -> Deck {
             quads.push([p(ua, r1, ya), p(ud, r1, yd), p(uc, r1, yc), p(ub, r1, yb)]);
         }
         if k != k_view {
-            // the pane: the same outline at the pane's radius, in a thin frame.
-            let at_pane = |q: V3| {
+            // the pane: offset slightly outward of the bronze mullion centerline (r_pane + 0.008) and inset inside
+            // the jamb reveals so glass, bronze mullions, and concrete reveals never overlap or Z-fight.
+            let da_mull = 0.024 / r_pane;
+            let (ma0, ma1) = (a0 + da_mull, a1 - da_mull);
+            let r_glass = r_pane + 0.008;
+            let at_glass = |q: V3| {
                 let (dx, dz) = (q[0] - cx, q[2] - cz);
                 let l = dx.hypot(dz).max(1e-9);
-                [cx + dx / l * r_pane, q[1], cz + dz / l * r_pane]
+                [cx + dx / l * r_glass, q[1], cz + dz / l * r_glass]
             };
-            for q in &quads {
-                let g = b.m("glass");
-                g.quad(at_pane(q[0]), at_pane(q[1]), at_pane(q[2]), at_pane(q[3]), pane_c);
+            let g = b.m("glass");
+            g.quad(p(ma0, r_glass, sill + 0.024), p(ma1, r_glass, sill + 0.024), p(ma1, r_glass, spring), p(ma0, r_glass, spring), pane_c);
+            for q in quads.iter().skip(1) {
+                g.quad(at_glass(q[0]), at_glass(q[1]), at_glass(q[2]), at_glass(q[3]), pane_c);
             }
-            // the frame: a 40 mm bronze-anodised bar round the pane and across at the spring (INFERRED).
+            // the frame: a 38 mm bronze-anodised bar strictly inside the concrete jamb reveals (24 mm inset >= 19 mm half-width)
             let fr = b.m("mullion");
             let frame_c = srgb_hex(0x4a4036);
             let up = |a: f64| Some([a.cos(), 0.0, -a.sin()]);
-            fr.beam_up(p(a0, r_pane, sill + 0.02), p(a1, r_pane, sill + 0.02), 0.04, 0.05, frame_c, up((a0 + a1) / 2.0));
-            fr.beam_up(p(a0, r_pane, spring), p(a1, r_pane, spring), 0.04, 0.05, frame_c, up((a0 + a1) / 2.0));
-            for a in [a0, a1] {
-                fr.beam_up(p(a, r_pane, sill), p(a, r_pane, spring), 0.04, 0.05, frame_c, up(a));
+            let am_k = (a0 + a1) * 0.5;
+            fr.beam_up(p(ma0, r_pane, sill + 0.024), p(ma1, r_pane, sill + 0.024), 0.038, 0.048, frame_c, up(am_k));
+            fr.beam_up(p(ma0, r_pane, spring), p(ma1, r_pane, spring), 0.038, 0.048, frame_c, up(am_k));
+            for a in [ma0, ma1] {
+                fr.beam_up(p(a, r_pane, sill + 0.024), p(a, r_pane, spring), 0.038, 0.048, frame_c, up(a));
             }
+            let head_in = |j: usize| -> (f64, f64) {
+                let th = PI * j as f64 / ARCH_SEGS as f64;
+                let rw = (half_w - 0.024).max(0.05);
+                let x = -rw * th.cos();
+                (am_k + (x / r_pane).clamp(-1.0, 1.0).asin(), spring + rw * th.sin())
+            };
             for j in 0..ARCH_SEGS {
-                let ((ua, ya), (ub, yb)) = (head(k, j), head(k, j + 1));
-                fr.beam_up(p(ua, r_pane, ya), p(ub, r_pane, yb), 0.04, 0.05, frame_c, up((ua + ub) / 2.0));
+                let ((ua, ya), (ub, yb)) = (head_in(j), head_in(j + 1));
+                fr.beam_up(p(ua, r_pane, ya), p(ub, r_pane, yb), 0.038, 0.048, frame_c, up((ua + ub) / 2.0));
             }
         }
         for q in quads {

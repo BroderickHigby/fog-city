@@ -85,14 +85,15 @@ const CUT_SECTIONS: usize = 6;
 
 const WALL: Rgb = [0.60, 0.55, 0.46];
 const WALL_DIRT: Rgb = [0.36, 0.33, 0.29];
-const FLOOR: Rgb = [0.50, 0.49, 0.46];
+const FLOOR: Rgb = [0.46, 0.45, 0.43];
 const GRANITE: Rgb = [0.62, 0.61, 0.58];
-const STEEL: Rgb = [0.72, 0.72, 0.74];
-const ALU: Rgb = [0.60, 0.60, 0.62];
-const ALU_DARK: Rgb = [0.26, 0.26, 0.27];
+const STEEL: Rgb = [0.66, 0.67, 0.69];
+const STEEL_DARK: Rgb = [0.34, 0.35, 0.38];
+const ALU: Rgb = [0.36, 0.37, 0.39];
+const ALU_DARK: Rgb = [0.18, 0.19, 0.21];
 const BRONZE: Rgb = [0.16, 0.12, 0.09];
-const RUBBER: Rgb = [0.03, 0.03, 0.03];
-const YELLOW: Rgb = [0.85, 0.68, 0.08];
+const RUBBER: Rgb = [0.028, 0.028, 0.030];
+const YELLOW: Rgb = [0.82, 0.62, 0.06];
 
 /// One street well: its frame and its lengths along the run from the open end (game metres; the plan is
 /// scaled, the escalator, the stair and the walls are not).
@@ -439,17 +440,31 @@ impl Well {
         if yt > yb + 0.05 {
             Self::face(m, self.at(sb, -h, yb), self.at(sb, h, yb), self.at(sb, h, yt), self.at(sb, -h, yt), WALL, self.dir(-1.0, 0.0, 0.0));
         }
-        // the concrete landing at the open end, across the well
-        self.floor_quad(b.mi("well-floor"), 0.0, MOUTH_M, -h, h, self.top_y, FLOOR);
+        // the concrete landing at the open end across the full well width, plus continuous sub-landing sealing
+        // under the balustrade/newel zones and floor plate so zero void light-leak crack ever opens beside the divider
+        let (_, xs0, xs1, _) = self.esc_x();
+        let wf = b.mi("well-floor");
+        self.floor_quad(wf, 0.0, MOUTH_M, -h, h, self.top_y, FLOOR);
+        self.floor_quad(wf, MOUTH_M - 0.02, self.s_top + 0.04, -h, xs0 + 0.02, self.top_y - 0.002, FLOOR);
+        self.floor_quad(wf, MOUTH_M - 0.02, self.s_top + 0.04, xs1 - 0.02, h, self.top_y - 0.002, FLOOR);
+        self.floor_quad(wf, MOUTH_M - 0.02, MOUTH_M + PLATE_M + 0.02, xs0, xs1, self.top_y - 0.002, FLOOR);
     }
 
     fn draw_escalator(&self, b: &mut B) {
         let (xl, xs0, xs1, xr) = self.esc_x();
-        // floor plates and their yellow combs at both ends
+        // floor plates (brushed stainless access hatch with recessed seam frame) and their yellow combs at both ends
         {
             let m = b.mi("stainless");
             self.floor_quad(m, MOUTH_M, MOUTH_M + PLATE_M, xs0, xs1, self.top_y + 0.004, STEEL);
             self.floor_quad(m, self.s_end - PLATE_M, self.s_end, xs0, xs1, self.floor_y + 0.004, STEEL);
+            // recessed dark perimeter & center access-hatch seam lines on the comb floor plates
+            for (s0, s1, y) in [(MOUTH_M, MOUTH_M + PLATE_M, self.top_y + 0.0055), (self.s_end - PLATE_M, self.s_end, self.floor_y + 0.0055)] {
+                let smid = (s0 + s1) * 0.5;
+                self.floor_quad(m, s0, s0 + 0.015, xs0, xs1, y, STEEL_DARK);
+                self.floor_quad(m, smid - 0.008, smid + 0.008, xs0, xs1, y, STEEL_DARK);
+                self.floor_quad(m, s0, s1, xs0, xs0 + 0.022, y, STEEL_DARK);
+                self.floor_quad(m, s0, s1, xs1 - 0.022, xs1, y, STEEL_DARK);
+            }
         }
         {
             let m = b.mi("paint");
@@ -476,8 +491,8 @@ impl Well {
             self.floor_quad(m, s0, s1 - 0.035, xs1 - 0.04, xs1 - 0.005, y + 0.003, YELLOW);
             Self::face(m, self.at(s1, xs0 + 0.005, low), self.at(s1, xs1 - 0.005, low), self.at(s1, xs1 - 0.005, y), self.at(s1, xs0 + 0.005, y), ALU_DARK, self.dir(1.0, 0.0, 0.0));
         }
-        // the balustrades: brushed stainless from the truss up to the handrail line, newels rounded at both ends,
-        // and the black handrail along the top and round each newel
+        // the balustrades: brushed stainless from the truss up to the handrail line, darker inner kick skirts along
+        // the steps, smooth 28-segment rounded newels, and continuous black rubber handrails (in `rubber` mesh)
         let top_newel = MOUTH_M + NEWEL_R;
         let bot_newel = self.s_end - PLATE_M + 0.2 - NEWEL_R;
         let hand = |s: f64| self.flight_y(s) + BALUSTRADE_H;
@@ -497,35 +512,50 @@ impl Well {
             for w in prof.windows(2) {
                 let (s0, s1) = (w[0], w[1]);
                 let (lo0, lo1) = (self.flight_y(s0) - 0.3, self.flight_y(s1) - 0.3);
+                let (sk0, sk1) = (self.flight_y(s0) + 0.24, self.flight_y(s1) + 0.24);
                 let (hi0, hi1) = (hand(s0), hand(s1));
-                for x in [x_in, x_out] {
-                    Self::face(sm, self.at(s0, x, lo0), self.at(s1, x, lo1), self.at(s1, x, hi1), self.at(s0, x, hi0), STEEL, normal(x));
-                }
-                Self::face(sm, self.at(s0, x_in, hi0), self.at(s1, x_in, hi1), self.at(s1, x_out, hi1), self.at(s0, x_out, hi0), STEEL, [0.0, 1.0, 0.0]);
+                // inner face: darker kick-skirt panel below + brushed stainless upper balustrade
+                Self::face(sm, self.at(s0, x_in, lo0), self.at(s1, x_in, lo1), self.at(s1, x_in, sk1), self.at(s0, x_in, sk0), STEEL_DARK, normal(x_in));
+                Self::face(sm, self.at(s0, x_in, sk0), self.at(s1, x_in, sk1), self.at(s1, x_in, hi1), self.at(s0, x_in, hi0), STEEL, normal(x_in));
+                // outer face: full stainless cladding + dark horizontal trim reveal near base
+                Self::face(sm, self.at(s0, x_out, lo0), self.at(s1, x_out, lo1), self.at(s1, x_out, hi1), self.at(s0, x_out, hi0), STEEL, normal(x_out));
+                // top deck cap under the rubber handrail
+                Self::face(sm, self.at(s0, x_in, hi0), self.at(s1, x_in, hi1), self.at(s1, x_out, hi1), self.at(s0, x_out, hi0), STEEL_DARK, [0.0, 1.0, 0.0]);
             }
-            // the newels: a half disc each end, and the rounded edge
+            // the newels: smooth 28-segment circular stainless nose each end
+            let segs = 28;
             for (sc, dir, y0) in [(top_newel, -1.0, self.top_y), (bot_newel, 1.0, self.floor_y)] {
                 let yc = y0 + BALUSTRADE_H - NEWEL_R;
                 let pt = |a: f64, x: f64| self.at(sc + dir * NEWEL_R * a.sin(), x, yc + NEWEL_R * a.cos());
-                let segs = 10;
                 for i in 0..segs {
                     let (a0, a1) = (PI * i as f64 / segs as f64, PI * (i + 1) as f64 / segs as f64);
                     for x in [x_in, x_out] {
                         Self::face(sm, self.at(sc, x, yc), pt(a0, x), pt(a1, x), pt(a1, x), STEEL, normal(x));
                     }
                     let am = (a0 + a1) * 0.5;
-                    Self::face(sm, pt(a0, x_in), pt(a1, x_in), pt(a1, x_out), pt(a0, x_out), STEEL, self.dir(dir * am.sin(), 0.0, am.cos()));
-                    sm.beam(pt(a0, xm), pt(a1, xm), 0.09, 0.07, RUBBER);
+                    Self::face(sm, pt(a0, x_in), pt(a1, x_in), pt(a1, x_out), pt(a0, x_out), STEEL_DARK, self.dir(dir * am.sin(), 0.0, am.cos()));
                 }
-                // the newel's foot down to the landing
+                // the newel's foot down to the landing (seated cleanly into the concrete slab)
                 let low = pt(PI, x_in);
                 for x in [x_in, x_out] {
-                    Self::face(sm, self.at(sc, x, y0 - 0.02), self.at(sc + dir * NEWEL_R, x, y0 - 0.02), self.at(sc + dir * NEWEL_R, x, low[1]), self.at(sc, x, low[1]), STEEL, normal(x));
+                    Self::face(sm, self.at(sc, x, y0 - 0.02), self.at(sc + dir * NEWEL_R, x, y0 - 0.02), self.at(sc + dir * NEWEL_R, x, low[1]), self.at(sc, x, low[1]), STEEL_DARK, normal(x));
                 }
             }
+            // continuous smooth black rubber handrail in `rubber` material along top runs AND 28-segment newel loops
             let rm = b.mi("rubber");
+            for (sc, dir, y0) in [(top_newel, -1.0, self.top_y), (bot_newel, 1.0, self.floor_y)] {
+                let yc = y0 + BALUSTRADE_H - NEWEL_R;
+                let r_hr = NEWEL_R + 0.032;
+                let hpt = |a: f64| self.at(sc + dir * r_hr * a.sin(), xm, yc + r_hr * a.cos());
+                for i in 0..segs {
+                    // slight angular overlap eliminates facet seams around the curved newel
+                    let a0 = (PI * i as f64 / segs as f64 - 0.015).max(0.0);
+                    let a1 = (PI * (i + 1) as f64 / segs as f64 + 0.015).min(PI);
+                    rm.beam(hpt(a0), hpt(a1), 0.088, 0.062, RUBBER);
+                }
+            }
             for w in prof.windows(2) {
-                rm.beam(self.at(w[0], xm, hand(w[0]) + 0.035), self.at(w[1], xm, hand(w[1]) + 0.035), 0.09, 0.07, RUBBER);
+                rm.beam(self.at(w[0], xm, hand(w[0]) + 0.032), self.at(w[1], xm, hand(w[1]) + 0.032), 0.088, 0.062, RUBBER);
             }
         }
     }
@@ -548,7 +578,8 @@ impl Well {
         }
         self.floor_quad(b.mi("paint"), self.s_top - 0.05, self.s_top, xa, xb, self.top_y + 0.003, YELLOW);
         self.floor_quad(b.mi("well-floor"), self.s_foot, self.s_end, xa, xb, self.floor_y + 0.003, FLOOR);
-        // handrails: on brackets off the wall, and on posts beside the escalator; level past the top and the foot
+        // handrails: grounded on stainless stanchions where above the retaining wall (including top landing) and
+        // wall-bracketed once down inside the concrete retaining wall, eliminating any floating return hooks
         let nose = |s: f64| self.flight_y(s) + rise * 0.5 + self.handrail;
         let (s0, s1) = (self.s_top - 0.3, self.s_foot + 0.3);
         let pts = [s0, self.s_top, self.s_foot, s1];
@@ -560,12 +591,16 @@ impl Well {
             let posts = ((s1 - s0) / 1.5).ceil() as usize;
             for k in 0..=posts {
                 let s = s0 + (s1 - s0) * k as f64 / posts as f64;
-                if wall {
-                    sm.beam(self.at(s, xb, nose(s) - 0.07), self.at(s, x, nose(s) - 0.07), 0.025, 0.025, STEEL);
-                    sm.beam(self.at(s, x, nose(s) - 0.07), self.at(s, x, nose(s)), 0.02, 0.02, STEEL);
+                let hy = nose(s);
+                let has_wall = wall && hy <= self.top_y - 0.08;
+                if has_wall {
+                    sm.beam(self.at(s, xb, hy - 0.07), self.at(s, x, hy - 0.07), 0.025, 0.025, STEEL);
+                    sm.beam(self.at(s, x, hy - 0.07), self.at(s, x, hy), 0.022, 0.022, STEEL);
                 } else {
                     let foot = if s < self.s_top { self.top_y } else if s > self.s_foot { self.floor_y } else { self.flight_y(s) + rise * 0.5 };
-                    sm.beam(self.at(s, x, foot), self.at(s, x, nose(s)), 0.045, 0.045, STEEL);
+                    sm.beam(self.at(s, x, foot), self.at(s, x, hy), 0.042, 0.042, STEEL);
+                    // seated stainless floor flange at the foot of each stanchion
+                    sm.beam(self.at(s, x, foot), self.at(s, x, foot + 0.018), 0.09, 0.09, STEEL_DARK);
                 }
             }
         }
@@ -643,8 +678,13 @@ impl Well {
             }
         }
         let dp = self.xz(0.3, self.divider_x());
-        sm.beam([dp[0], y(dp), dp[1]], [dp[0], y(dp) + 1.1, dp[1]], 0.16, 0.16, STEEL);
-        sm.beam([dp[0], y(dp), dp[1]], [dp[0], y(dp) + 0.03, dp[1]], 0.3, 0.3, STEEL);
+        let yd = y(dp);
+        // Stepped brushed stainless divider bollard with dark recessed collar, beveled cap, and anchor base plate
+        sm.beam([dp[0], yd, dp[1]], [dp[0], yd + 0.024, dp[1]], 0.22, 0.22, STEEL_DARK);
+        sm.beam([dp[0], yd + 0.024, dp[1]], [dp[0], yd + 0.94, dp[1]], 0.115, 0.115, STEEL);
+        sm.beam([dp[0], yd + 0.94, dp[1]], [dp[0], yd + 0.975, dp[1]], 0.102, 0.102, STEEL_DARK);
+        sm.beam([dp[0], yd + 0.975, dp[1]], [dp[0], yd + 1.045, dp[1]], 0.115, 0.115, STEEL);
+        sm.beam([dp[0], yd + 1.045, dp[1]], [dp[0], yd + 1.065, dp[1]], 0.128, 0.128, STEEL_DARK);
     }
 }
 

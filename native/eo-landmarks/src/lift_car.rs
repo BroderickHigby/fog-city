@@ -322,27 +322,55 @@ pub fn lamp_tint(colour: Rgb, nits: f64) -> Rgb {
     [colour[0] * k, colour[1] * k, colour[2] * k]
 }
 
-/// A door leaf: its panel, its vision panel (black glass) on both faces; with `curtain`, the car door's light curtain
-/// (a black strip up its leading edge, at the car's middle). `x` its middle across the car, `z` its face's middle.
+/// A door leaf: its panel, its recessed vision panel (smoked glass in an extruded EPDM rubber gasket and stepped
+/// stainless glazing collar) on both faces; with `curtain`, the car door's full-height safety light curtain /
+/// rubber parting astragal up its leading edge from floor to header (`0..dh`) with a crisp 5 mm shadow parting gap
+/// between the two leaves. `x` its middle across the car, `z` its face's middle.
 fn door_leaf(m: &mut MeshArrays, k: &Frame, x: f64, z: f64, curtain: bool) {
     let (w, t, dh) = (CAR_DOOR_M * 0.5, 0.035, CAR_DOOR_H_M);
     let steel: Rgb = [1.0, 1.0, 1.0];
-    let glass: Rgb = [0.025, 0.028, 0.03];
-    cuboid(m, k, [x - w * 0.5, 0.0, z - t * 0.5], [x + w * 0.5, dh, z + t * 0.5], steel);
+    let trim: Rgb = [0.90, 0.90, 0.92];
+    let glass: Rgb = [0.022, 0.025, 0.028];
+    let rubber: Rgb = [0.020, 0.020, 0.022];
+    // Leave a 5 mm physical parting gap at the car centre (x = 0) so the sliding leaves never fuse above the curtain.
+    let gap = 0.0025;
+    let (x0, x1) = if x < 0.0 { (x - w * 0.5, x + w * 0.5 - gap) } else { (x - w * 0.5 + gap, x + w * 0.5) };
+    cuboid(m, k, [x0, 0.0, z - t * 0.5], [x1, dh, z + t * 0.5], steel);
     for s in [1.0, -1.0] {
-        let zf = z + s * (t * 0.5 + 0.001);
-        cuboid(m, k, [x - 0.055, dh * 0.39, zf - 0.001], [x + 0.055, dh * 0.81, zf + 0.001], glass);
-        // the glazing bead round it
-        for (x0, x1, y0, y1) in [(-0.065, -0.055, 0.385, 0.815), (0.055, 0.065, 0.385, 0.815), (-0.065, 0.065, 0.385, 0.39), (-0.065, 0.065, 0.81, 0.815)] {
-            cuboid(m, k, [x + x0, dh * y0, zf - 0.0015], [x + x1, dh * y1, zf + 0.0015], [0.92, 0.92, 0.93]);
+        let zf = z + s * (t * 0.5);
+        let z_out = |d: f64| (zf + s * d).min(zf);
+        let z_hi = |d: f64| (zf + s * d).max(zf);
+        // Deep recessed smoked laminated vision glass pane
+        cuboid(m, k, [x - 0.056, dh * 0.39, z_out(0.0025)], [x + 0.056, dh * 0.81, z_hi(0.0025)], glass);
+        // Extruded 6 mm dark EPDM rubber glazing gasket standing proud around the smoked glass
+        for (gx0, gx1, gy0, gy1) in [
+            (-0.064, -0.054, dh * 0.386, dh * 0.814),
+            (0.054, 0.064, dh * 0.386, dh * 0.814),
+            (-0.064, 0.064, dh * 0.386, dh * 0.392),
+            (-0.064, 0.064, dh * 0.808, dh * 0.814),
+        ] {
+            cuboid(m, k, [x + gx0, gy0, z_out(0.0058)], [x + gx1, gy1, z_hi(0.0058)], rubber);
+        }
+        // Stepped brushed stainless outer glazing trim collar framing the rubber gasket
+        for (bx0, bx1, by0, by1) in [
+            (-0.072, -0.064, dh * 0.382, dh * 0.818),
+            (0.064, 0.072, dh * 0.382, dh * 0.818),
+            (-0.072, 0.072, dh * 0.382, dh * 0.386),
+            (-0.072, 0.072, dh * 0.814, dh * 0.818),
+        ] {
+            cuboid(m, k, [x + bx0, by0, z_out(0.0036)], [x + bx1, by1, z_hi(0.0036)], trim);
         }
     }
     if curtain {
-        // the leading edge: the leaf's side nearest the car's middle
-        let edge = if x < 0.0 { x + w * 0.5 } else { x - w * 0.5 };
+        // Full-height dark rubber parting astragal and infrared light-curtain housing along the leading edge,
+        // running cleanly from floor sill (0.003 m) all the way into the top door transom (dh = 2.13 m).
+        let edge = if x < 0.0 { x + w * 0.5 - gap } else { x - w * 0.5 + gap };
         let inward = if x < 0.0 { -1.0 } else { 1.0 };
         let (a, b) = (edge, edge + inward * 0.014);
-        cuboid(m, k, [a.min(b), 0.025, z - t * 0.5 - 0.003], [a.max(b), 1.85, z + t * 0.5 + 0.001], [0.02, 0.02, 0.022]);
+        cuboid(m, k, [a.min(b), 0.003, z - t * 0.5 - 0.0035], [a.max(b), dh, z + t * 0.5 + 0.002], rubber);
+        // Subtle 4 mm brushed stainless retainer channel along the inner edge of the light curtain
+        let (ra, rb) = (edge + inward * 0.014, edge + inward * 0.018);
+        cuboid(m, k, [ra.min(rb), 0.003, z - t * 0.5 - 0.0018], [ra.max(rb), dh, z - t * 0.5 + 0.001], trim);
     }
 }
 
@@ -515,9 +543,19 @@ impl Car {
                 _ => 0b0111111,
             }
         };
-        // the display: stainless trim frame, black glass, active amber LED up-arrow, dim down-arrow, and LED floor digit
-        cuboid(&mut self.steel, k, [xc - 0.092, 1.750, face - 0.0015], [xc + 0.092, 1.860, face], [0.90, 0.90, 0.92]);
-        cuboid(&mut self.plain, k, [xc - 0.086, 1.756, face - 0.0024], [xc + 0.086, 1.854, face - 0.001], dark);
+        // the display: deep beveled stainless trim frame, recessed smoked black glass, active amber LED up-arrow,
+        // dim down-arrow, and crisp LED floor digit
+        cuboid(&mut self.steel, k, [xc - 0.095, 1.747, face - 0.0042], [xc + 0.095, 1.863, face], [0.94, 0.94, 0.96]);
+        cuboid(&mut self.plain, k, [xc - 0.087, 1.755, face - 0.0024], [xc + 0.087, 1.855, face - 0.0005], dark);
+        // inner top/bottom/side frame lips projecting proud of the smoked glass so the screen looks recessed
+        for (fx0, fx1, fy0, fy1) in [
+            (-0.095, -0.087, 1.747, 1.863),
+            (0.087, 0.095, 1.747, 1.863),
+            (-0.095, 0.095, 1.747, 1.755),
+            (-0.095, 0.095, 1.855, 1.863),
+        ] {
+            cuboid(&mut self.steel, k, [xc + fx0, fy0, face - 0.0052], [xc + fx1, fy1, face - 0.0022], steel);
+        }
         let amber_lit = lamp_tint([1.0, 0.56, 0.14], 95.0);
         let amber_dim = lamp_tint([0.6, 0.28, 0.06], 3.0);
         for (s, x, col) in [(1.0, xc - 0.052, amber_lit), (-1.0, xc - 0.018, amber_dim)] {
@@ -526,60 +564,76 @@ impl Car {
             if s > 0.0 { self.lamp.tri(a, b, t, col) } else { self.lamp.tri(b, a, t, col) }
         }
         seg_digit(&mut self.lamp, xc + 0.036, 1.805, face - 0.0029, face - 0.0024, 0.030, 0.052, 0.0055, digit_mask(2), lamp_tint([1.0, 0.58, 0.14], 110.0));
-        // the speaker: a dark grille behind concentric rings
-        disc(&mut self.plain, on(xc, 1.64, 0.0005), into, 0.036, 24, dark);
-        for rr in [0.012, 0.022, 0.032] {
-            ring(&mut self.steel, on(xc, 1.64, 0.0012), into, rr, rr + 0.004, 24, steel);
+        // the speaker: 3D recessed circular stainless bezel with dark acoustic mesh backing and 7 louvered horizontal slats
+        boss(&mut self.steel, on(xc, 1.64, 0.0), into, 0.044, 0.0038, 32, [0.94, 0.94, 0.96]);
+        boss(&mut self.plain, on(xc, 1.64, 0.0012), into, 0.037, 0.0010, 32, dark);
+        for si in -3..=3 {
+            let sy = 1.64 + si as f64 * 0.0092;
+            let hw_s = (0.036_f64 * 0.036 - (si as f64 * 0.0092).powi(2)).max(0.0).sqrt();
+            if hw_s > 0.006 {
+                cuboid(&mut self.steel, k, [xc - hw_s, sy - 0.0022, face - 0.0034], [xc + hw_s, sy + 0.0022, face - 0.0018], steel);
+            }
         }
-        ring(&mut self.steel, on(xc, 1.64, 0.0016), into, 0.036, 0.042, 24, steel);
-        // the fire service cabinet: clean 4.5 mm flush seam, keyhole cylinder bezel, and muted red safety header bar
-        for (x0, x1, y0, y1) in [(-0.092, 0.092, 1.353, 1.3575), (-0.092, 0.092, 1.5375, 1.542), (-0.092, -0.0875, 1.353, 1.542), (0.0875, 0.092, 1.353, 1.542)] {
-            cuboid(&mut self.plain, k, [xc + x0, y0, face - 0.0008], [xc + x1, y1, face], dark);
+        cuboid(&mut self.steel, k, [xc - 0.0022, 1.605, face - 0.0034], [xc + 0.0022, 1.675, face - 0.0018], steel);
+        // the fire service cabinet: recessed dark perimeter channel, raised 3D stainless cabinet door, vertical hinge barrel,
+        // stepped 3D chrome cylinder lock with recessed vertical keyway, and raised enameled red safety header plate
+        cuboid(&mut self.plain, k, [xc - 0.095, 1.350, face - 0.0012], [xc + 0.095, 1.545, face], dark);
+        cuboid(&mut self.steel, k, [xc - 0.089, 1.356, face - 0.0034], [xc + 0.089, 1.539, face - 0.0008], [0.97, 0.97, 0.98]);
+        // left vertical piano-hinge barrel
+        tube(&mut self.steel, on(xc - 0.088, 1.364, 0.0034), on(xc - 0.088, 1.531, 0.0034), 0.0032, 12, [0.88, 0.88, 0.90]);
+        // stepped 3D chrome cylinder lock barrel on right side of cabinet door
+        boss(&mut self.steel, on(xc + 0.058, 1.448, 0.0032), into, 0.014, 0.0022, 22, [0.92, 0.92, 0.95]);
+        boss(&mut self.steel, on(xc + 0.058, 1.448, 0.0052), into, 0.0095, 0.0022, 20, [0.84, 0.84, 0.88]);
+        cuboid(&mut self.plain, k, [xc + 0.0562, 1.442, face - 0.0080], [xc + 0.0598, 1.454, face - 0.0068], dark);
+        // raised red enameled fire-service placard with crisp metallic border and white legend bars
+        cuboid(&mut self.steel, k, [xc - 0.076, 1.491, face - 0.0046], [xc + 0.038, 1.523, face - 0.0032], [0.88, 0.88, 0.90]);
+        cuboid(&mut self.plain, k, [xc - 0.073, 1.494, face - 0.0054], [xc + 0.035, 1.520, face - 0.0042], [0.46, 0.045, 0.038]);
+        cuboid(&mut self.plain, k, [xc - 0.064, 1.509, face - 0.0059], [xc + 0.024, 1.514, face - 0.0052], [0.84, 0.82, 0.78]);
+        cuboid(&mut self.plain, k, [xc - 0.056, 1.500, face - 0.0059], [xc + 0.016, 1.504, face - 0.0052], [0.76, 0.74, 0.72]);
+        // the capacity plate: raised stainless bezel, dark recessed anodized plate, corner rivets, engraved silver bars
+        cuboid(&mut self.steel, k, [xc - 0.086, 1.263, face - 0.0032], [xc + 0.086, 1.315, face], [0.92, 0.92, 0.94]);
+        cuboid(&mut self.plain, k, [xc - 0.080, 1.268, face - 0.0038], [xc + 0.080, 1.310, face - 0.0028], plaque_dark);
+        for (y, w) in [(1.300, 0.062), (1.289, 0.050), (1.278, 0.036)] {
+            cuboid(&mut self.plain, k, [xc - w, y - 0.0022, face - 0.0043], [xc + w, y + 0.0022, face - 0.0036], tactile_white);
         }
-        boss(&mut self.steel, on(xc + 0.058, 1.448, 0.0), into, 0.011, 0.0014, 16, [0.90, 0.90, 0.92]);
-        disc(&mut self.plain, on(xc + 0.058, 1.448, 0.0016), into, 0.0055, 12, dark);
-        cuboid(&mut self.plain, k, [xc - 0.074, 1.494, face - 0.0013], [xc + 0.034, 1.520, face], [0.42, 0.045, 0.038]);
-        cuboid(&mut self.plain, k, [xc - 0.064, 1.505, face - 0.0016], [xc + 0.022, 1.510, face - 0.0012], [0.80, 0.78, 0.75]);
-        // the capacity plate, its engraved lines
-        cuboid(&mut self.steel, k, [xc - 0.082, 1.266, face - 0.0012], [xc + 0.082, 1.312, face], [0.84, 0.84, 0.86]);
-        for (y, w) in [(1.299, 0.062), (1.288, 0.050), (1.277, 0.038)] {
-            cuboid(&mut self.plain, k, [xc - w, y - 0.002, face - 0.0015], [xc + w, y + 0.002, face - 0.0011], [0.06, 0.06, 0.065]);
-        }
-        // the buttons: two columns (a: door/emergency left, b: floors & door/emergency right), each with an anodized
-        // dark tactile plaque, raised silver numeral/symbol + Braille dots, dark bezel, and realistic halo state
+        // the buttons: two columns (a: door/emergency left, b: floors & door/emergency right), each with a 3D beveled
+        // anodized dark tactile plaque, raised tactile numeral/symbol + Braille dots, deep machined stainless outer collar,
+        // recessed LED halo channel, and proud brushed vandal-resistant stainless plunger
         let (col_a, col_b) = (xc - 0.042, xc + 0.062);
-        let ring_active = lamp_tint([1.0, 0.86, 0.62], 115.0);
-        let ring_idle = lamp_tint([0.75, 0.86, 1.0], 14.0);
-        let ring_emerg = lamp_tint([1.0, 0.24, 0.16], 20.0);
+        let ring_active = lamp_tint([1.0, 0.86, 0.62], 125.0);
+        let ring_idle = lamp_tint([0.75, 0.86, 1.0], 18.0);
+        let ring_emerg = lamp_tint([1.0, 0.24, 0.16], 28.0);
         let button = |s: &mut Self, x: f64, y: f64, halo: Rgb, glyph: u8| {
-            // dark anodized tactile plaque to the button's left, with raised matte ADA legend and Braille dots
-            cuboid(&mut s.plain, k, [x - 0.056, y - 0.015, face - 0.0016], [x - 0.024, y + 0.015, face], plaque_dark);
+            // 3D dark anodized tactile plaque with subtle metallic edge chamfer
+            cuboid(&mut s.steel, k, [x - 0.057, y - 0.016, face - 0.0016], [x - 0.023, y + 0.016, face], [0.85, 0.85, 0.88]);
+            cuboid(&mut s.plain, k, [x - 0.0555, y - 0.0145, face - 0.0026], [x - 0.0245, y + 0.0145, face - 0.0012], plaque_dark);
             let px = x - 0.040;
             if glyph > 0 && glyph < 128 {
-                seg_digit(&mut s.plain, px, y + 0.003, face - 0.0022, face - 0.0015, 0.009, 0.014, 0.0022, glyph, tactile_white);
+                seg_digit(&mut s.plain, px, y + 0.003, face - 0.0035, face - 0.0024, 0.009, 0.014, 0.0022, glyph, tactile_white);
             } else if glyph == 200 {
                 // door open: < | >
-                cuboid(&mut s.plain, k, [px - 0.001, y - 0.003, face - 0.0022], [px + 0.001, y + 0.009, face - 0.0015], tactile_white);
-                cuboid(&mut s.plain, k, [px - 0.009, y + 0.0015, face - 0.0022], [px - 0.003, y + 0.0045, face - 0.0015], tactile_white);
-                cuboid(&mut s.plain, k, [px + 0.003, y + 0.0015, face - 0.0022], [px + 0.009, y + 0.0045, face - 0.0015], tactile_white);
+                cuboid(&mut s.plain, k, [px - 0.001, y - 0.003, face - 0.0035], [px + 0.001, y + 0.009, face - 0.0024], tactile_white);
+                cuboid(&mut s.plain, k, [px - 0.009, y + 0.0015, face - 0.0035], [px - 0.003, y + 0.0045, face - 0.0024], tactile_white);
+                cuboid(&mut s.plain, k, [px + 0.003, y + 0.0015, face - 0.0035], [px + 0.009, y + 0.0045, face - 0.0024], tactile_white);
             } else if glyph == 201 {
                 // door close: > | <
-                cuboid(&mut s.plain, k, [px - 0.001, y - 0.003, face - 0.0022], [px + 0.001, y + 0.009, face - 0.0015], tactile_white);
-                cuboid(&mut s.plain, k, [px - 0.008, y - 0.001, face - 0.0022], [px - 0.003, y + 0.007, face - 0.0015], tactile_white);
-                cuboid(&mut s.plain, k, [px + 0.003, y - 0.001, face - 0.0022], [px + 0.008, y + 0.007, face - 0.0015], tactile_white);
+                cuboid(&mut s.plain, k, [px - 0.001, y - 0.003, face - 0.0035], [px + 0.001, y + 0.009, face - 0.0024], tactile_white);
+                cuboid(&mut s.plain, k, [px - 0.008, y - 0.001, face - 0.0035], [px - 0.003, y + 0.007, face - 0.0024], tactile_white);
+                cuboid(&mut s.plain, k, [px + 0.003, y - 0.001, face - 0.0035], [px + 0.008, y + 0.007, face - 0.0024], tactile_white);
             } else {
                 // alarm / help bar
-                cuboid(&mut s.plain, k, [px - 0.008, y + 0.001, face - 0.0022], [px + 0.008, y + 0.006, face - 0.0015], tactile_white);
+                cuboid(&mut s.plain, k, [px - 0.008, y + 0.001, face - 0.0035], [px + 0.008, y + 0.006, face - 0.0024], tactile_white);
             }
-            // Braille dots below the tactile glyph
+            // Raised Braille dots below the tactile glyph
             for dx in [-0.007, 0.0, 0.007] {
-                cuboid(&mut s.plain, k, [px + dx - 0.0012, y - 0.011, face - 0.0021], [px + dx + 0.0012, y - 0.0086, face - 0.0015], tactile_white);
+                cuboid(&mut s.plain, k, [px + dx - 0.0012, y - 0.011, face - 0.0034], [px + dx + 0.0012, y - 0.0086, face - 0.0024], tactile_white);
             }
-            // dark recessed button bezel, LED halo ring, and brushed vandal-resistant stainless cap (2 mm proud)
-            boss(&mut s.plain, on(x, y, 0.0), into, BUTTON_D_M * 0.5 + 0.0055, 0.0006, 28, dark);
-            ring(&mut s.lamp, on(x, y, 0.0009), into, BUTTON_D_M * 0.5 + 0.0002, BUTTON_D_M * 0.5 + 0.0038, 28, halo);
-            boss(&mut s.steel, on(x, y, 0.0), into, BUTTON_D_M * 0.5, 0.0020, 28, steel);
-            disc(&mut s.steel, on(x, y, 0.0022), into, BUTTON_D_M * 0.38, 24, [0.90, 0.90, 0.92]);
+            // Stepped 3D machined cylindrical stainless bezel, dark recessed halo channel, glowing LED ring, and proud plunger cap
+            boss(&mut s.steel, on(x, y, 0.0), into, BUTTON_D_M * 0.5 + 0.0072, 0.0036, 32, [0.94, 0.94, 0.96]);
+            boss(&mut s.plain, on(x, y, 0.0018), into, BUTTON_D_M * 0.5 + 0.0052, 0.0018, 32, dark);
+            ring(&mut s.lamp, on(x, y, 0.0038), into, BUTTON_D_M * 0.5 + 0.0004, BUTTON_D_M * 0.5 + 0.0044, 32, halo);
+            boss(&mut s.steel, on(x, y, 0.0020), into, BUTTON_D_M * 0.5, 0.0036, 32, steel);
+            boss(&mut s.steel, on(x, y, 0.0055), into, BUTTON_D_M * 0.39, 0.0009, 28, [0.92, 0.92, 0.95]);
         };
         let top = BUTTON_TOP_MAX_M - BUTTON_D_M * 0.5 - 0.005;
         let floors = levels.clamp(2, 6);
@@ -592,12 +646,15 @@ impl Car {
         button(self, col_b, 0.97, ring_idle, 201);
         button(self, col_a, EMERGENCY_ROW_M, ring_emerg, 202);
         button(self, col_b, EMERGENCY_ROW_M, ring_emerg, 202);
-        // the independent service key switch
-        boss(&mut self.steel, on(col_a, top, 0.0), into, 0.011, 0.003, 18, steel);
-        cuboid(&mut self.plain, k, [col_a - 0.0015, top - 0.006, face - 0.0035], [col_a + 0.0015, top + 0.006, face - 0.003], dark);
-        // over the doors, inside: the position indicator (stainless trim, black glass, active arrow + floor digit)
+        // the independent service key switch: dark anodized escutcheon plate + stepped 3D stainless collar + chrome
+        // lock cylinder + crisp vertical keyhole slot (clearly legible at any view angle)
+        cuboid(&mut self.plain, k, [col_a - 0.017, top - 0.022, face - 0.0020], [col_a + 0.017, top + 0.022, face], plaque_dark);
+        boss(&mut self.steel, on(col_a, top, 0.0018), into, 0.0135, 0.0032, 24, [0.95, 0.95, 0.97]);
+        boss(&mut self.steel, on(col_a, top, 0.0048), into, 0.0092, 0.0024, 22, [0.85, 0.85, 0.88]);
+        cuboid(&mut self.plain, k, [col_a - 0.0018, top - 0.0062, face - 0.0078], [col_a + 0.0018, top + 0.0062, face - 0.0068], dark);
+        // over the doors, inside: the position indicator (deep stainless bezel, recessed black glass, active arrow + floor digit)
         let zh = zf - 0.003;
-        cuboid(&mut self.steel, k, [-0.120, CAR_DOOR_H_M + 0.075, zf - 0.002], [0.120, CAR_DOOR_H_M + 0.148, zf], [0.90, 0.90, 0.92]);
+        cuboid(&mut self.steel, k, [-0.124, CAR_DOOR_H_M + 0.072, zf - 0.0045], [0.124, CAR_DOOR_H_M + 0.151, zf], [0.92, 0.92, 0.94]);
         cuboid(&mut self.plain, k, [-0.114, CAR_DOOR_H_M + 0.081, zh], [0.114, CAR_DOOR_H_M + 0.142, zf - 0.0015], dark);
         for (s, x, col) in [(1.0, -0.064, amber_lit), (-1.0, -0.026, amber_dim)] {
             let c = k.at(x, CAR_DOOR_H_M + 0.111, zh - 0.0005);
@@ -608,33 +665,60 @@ impl Car {
         seg_digit(&mut self.lamp, 0.040, CAR_DOOR_H_M + 0.111, zh - 0.0008, zh - 0.0002, 0.024, 0.040, 0.0045, digit_mask(2), lamp_tint([1.0, 0.58, 0.14], 110.0));
     }
 
-    /// The operating permit, framed on the left wall at eye height (California posts each lift's in its car): a
-    /// stainless frame, the paper and its printed lines.
+    /// The operating permit, framed on the left wall at eye height (California posts each lift's in its car): a deep
+    /// beveled stainless frame with corner fasteners, dark inner rabbet, crisp ivory state conveyance permit card,
+    /// dark header banner, two-column tabular inspection rows, official circular seal emblem, and signature line.
     fn permit(&mut self, k: &Frame) {
         let hw = CAR_WIDTH_M * 0.5;
         let x = -hw + PANEL_PROUD_M; // the left panels' face (it faces +x, into the car)
-        let (zc, yc, w, h) = (0.02, 1.5, 0.24, 0.31);
-        cuboid(&mut self.steel, k, [x, yc - h * 0.5, zc - w * 0.5], [x + 0.008, yc + h * 0.5, zc + w * 0.5], [0.95, 0.95, 0.96]);
-        let paper: Rgb = [0.82, 0.81, 0.76];
-        cuboid(&mut self.plain, k, [x, yc - h * 0.5 + 0.015, zc - w * 0.5 + 0.015], [x + 0.0085, yc + h * 0.5 - 0.015, zc + w * 0.5 - 0.015], paper);
-        let ink: Rgb = [0.16, 0.16, 0.18];
-        let lines: [(f64, f64, f64); 11] = [
-            (0.115, 0.16, 0.012),
-            (0.09, 0.12, 0.006),
-            (0.06, 0.17, 0.004),
-            (0.045, 0.15, 0.004),
-            (0.03, 0.17, 0.004),
-            (0.015, 0.11, 0.004),
-            (-0.01, 0.17, 0.004),
-            (-0.025, 0.16, 0.004),
-            (-0.04, 0.13, 0.004),
-            (-0.09, 0.08, 0.004),
-            (-0.105, 0.06, 0.004),
-        ];
-        for (dy, len, th) in lines {
-            let z0 = if dy > 0.08 { zc - len * 0.5 } else { zc - w * 0.5 + 0.03 };
-            cuboid(&mut self.plain, k, [x + 0.0085, yc + dy - th * 0.5, z0], [x + 0.0088, yc + dy + th * 0.5, z0 + len], ink);
+        let (zc, yc, w, h) = (0.02, 1.5, 0.25, 0.32);
+        let right = k.dir(1.0, 0.0, 0.0);
+        // Deep brushed stainless outer frame (11 mm proud) with recessed rabbet
+        cuboid(&mut self.steel, k, [x, yc - h * 0.5, zc - w * 0.5], [x + 0.011, yc + h * 0.5, zc + w * 0.5], [0.95, 0.95, 0.96]);
+        for (sz, sy) in [(-w * 0.5 + 0.009, -h * 0.5 + 0.009), (w * 0.5 - 0.009, -h * 0.5 + 0.009), (-w * 0.5 + 0.009, h * 0.5 - 0.009), (w * 0.5 - 0.009, h * 0.5 - 0.009)] {
+            boss(&mut self.steel, k.at(x + 0.011, yc + sy, zc + sz), right, 0.004, 0.0014, 12, [0.85, 0.85, 0.88]);
         }
+        // Dark inner mat & crisp ivory permit document
+        let dark_mat: Rgb = [0.045, 0.048, 0.055];
+        cuboid(&mut self.plain, k, [x + 0.009, yc - h * 0.5 + 0.014, zc - w * 0.5 + 0.014], [x + 0.0114, yc + h * 0.5 - 0.014, zc + w * 0.5 - 0.014], dark_mat);
+        let paper: Rgb = [0.86, 0.85, 0.80];
+        let (pw, ph) = (w - 0.036, h - 0.036);
+        cuboid(&mut self.plain, k, [x + 0.010, yc - ph * 0.5, zc - pw * 0.5], [x + 0.0119, yc + ph * 0.5, zc + pw * 0.5], paper);
+        let ink: Rgb = [0.12, 0.13, 0.16];
+        let navy: Rgb = [0.10, 0.16, 0.26];
+        let rule: Rgb = [0.42, 0.42, 0.44];
+        let seal_gold: Rgb = [0.64, 0.50, 0.18];
+        let xp0 = x + 0.0119;
+        let xp1 = x + 0.0124;
+        // Official dark navy header band + crisp white title strips
+        cuboid(&mut self.plain, k, [xp0, yc + ph * 0.5 - 0.036, zc - pw * 0.5 + 0.008], [xp1, yc + ph * 0.5 - 0.008, zc + pw * 0.5 - 0.008], navy);
+        cuboid(&mut self.plain, k, [xp1, yc + ph * 0.5 - 0.019, zc - 0.068], [xp1 + 0.0003, yc + ph * 0.5 - 0.013, zc + 0.068], [0.88, 0.88, 0.86]);
+        cuboid(&mut self.plain, k, [xp1, yc + ph * 0.5 - 0.030, zc - 0.048], [xp1 + 0.0003, yc + ph * 0.5 - 0.025, zc + 0.048], [0.82, 0.82, 0.78]);
+        // Thin inner rectangular border frame on the card
+        let (bz0, bz1, by0, by1) = (zc - pw * 0.5 + 0.008, zc + pw * 0.5 - 0.008, yc - ph * 0.5 + 0.008, yc + ph * 0.5 - 0.042);
+        for (y0, y1, z0, z1) in [(by0, by0 + 0.002, bz0, bz1), (by1 - 0.002, by1, bz0, bz1), (by0, by1, bz0, bz0 + 0.002), (by0, by1, bz1 - 0.002, bz1)] {
+            cuboid(&mut self.plain, k, [xp0, y0, z0], [xp1, y1, z1], rule);
+        }
+        // Structured 2-column specification table (labels on left, values on right, horizontal divider rules)
+        let rows: [(f64, f64, f64); 6] = [
+            (0.072, 0.052, 0.070),
+            (0.048, 0.060, 0.056),
+            (0.024, 0.044, 0.074),
+            (0.000, 0.056, 0.062),
+            (-0.024, 0.048, 0.066),
+            (-0.048, 0.062, 0.048),
+        ];
+        for (dy, lw, rw) in rows {
+            cuboid(&mut self.plain, k, [xp0, yc + dy - 0.0025, bz0 + 0.008], [xp1, yc + dy + 0.0025, bz0 + 0.008 + lw], ink);
+            cuboid(&mut self.plain, k, [xp0, yc + dy - 0.0025, zc + 0.004], [xp1, yc + dy + 0.0025, zc + 0.004 + rw], ink);
+            cuboid(&mut self.plain, k, [xp0, yc + dy - 0.012, bz0 + 0.005], [xp1, yc + dy - 0.0105, bz1 - 0.005], rule);
+        }
+        // Bottom-left circular state conveyance seal + bottom-right inspector signature & permit number
+        ring(&mut self.plain, k.at(xp1 + 0.0002, yc - 0.095, zc - 0.052), right, 0.014, 0.022, 24, seal_gold);
+        disc(&mut self.plain, k.at(xp1 + 0.0002, yc - 0.095, zc - 0.052), right, 0.010, 20, navy);
+        cuboid(&mut self.plain, k, [xp0, yc - 0.088, zc - 0.008], [xp1, yc - 0.084, bz1 - 0.014], ink);
+        cuboid(&mut self.plain, k, [xp0, yc - 0.104, zc - 0.008], [xp1, yc - 0.102, bz1 - 0.014], rule);
+        cuboid(&mut self.plain, k, [xp0, yc - 0.114, zc + 0.004], [xp1, yc - 0.110, bz1 - 0.024], ink);
     }
 
     /// The ceiling: a white powder-coated panel (INFERRED: the transit car's other usual finish beside brushed
@@ -689,11 +773,24 @@ impl Car {
         let rubber: Rgb = [1.0, 1.0, 1.0];
         let up = [0.0, 1.0, 0.0];
         rect(&mut self.floor, k.at(0.0, 0.0, (-hd + zf) * 0.5), k.dir(hw, 0.0, 0.0), k.dir(0.0, 0.0, (zf + hd) * 0.5), up, rubber);
-        // the sill: from the front wall's panels to the shell's front, the doors' width and a little
-        let alu: Rgb = [0.93, 0.94, 0.96];
-        cuboid(&mut self.steel, k, [-dw - 0.05, -0.003, zf], [dw + 0.05, 0.002, hd + 0.05], alu);
-        for z in [zf + 0.022, zf + 0.052, hd + 0.02] {
-            cuboid(&mut self.plain, k, [-dw - 0.05, 0.002, z - 0.004], [dw + 0.05, 0.0022, z + 0.004], [0.03, 0.03, 0.032]);
+        // the sill: extruded grooved aluminium threshold with 3D traction ribs and recessed door guide track slots
+        let alu: Rgb = [0.95, 0.96, 0.98];
+        let groove: Rgb = [0.025, 0.026, 0.030];
+        cuboid(&mut self.plain, k, [-dw - 0.05, -0.003, zf], [dw + 0.05, 0.0008, hd + 0.05], groove);
+        // Raised extruded aluminium sill ribs (with dark door-guide tracks at zf+0.022, zf+0.052, hd+0.020)
+        for (z0, z1) in [
+            (zf + 0.000, zf + 0.007),
+            (zf + 0.010, zf + 0.017),
+            (zf + 0.027, zf + 0.034),
+            (zf + 0.038, zf + 0.046),
+            (zf + 0.057, zf + 0.066),
+            (zf + 0.070, hd + 0.014),
+            (hd + 0.025, hd + 0.035),
+            (hd + 0.039, hd + 0.050),
+        ] {
+            if z1 > z0 + 0.001 {
+                cuboid(&mut self.steel, k, [-dw - 0.05, 0.0005, z0], [dw + 0.05, 0.0030, z1], alu);
+            }
         }
         // the floor's edge strips under the returns either side of the sill
         for (a, b) in [(-hw, -dw - 0.05), (dw + 0.05, hw)] {
