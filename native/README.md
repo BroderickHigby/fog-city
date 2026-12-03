@@ -807,6 +807,7 @@ online, and crate-level kill switches.
 | --- | --- |
 | Content | `--no-models`, `--no-kit`, `--no-streets`, `--no-props`, `--no-agents`, `--no-landmarks`, `--no-landmarks2`, `--no-water`, `--no-farshore`, `--no-sky`, `--no-cc0`, `--no-floating-docks` |
 | People's height | `--no-real-stature` (the Rocketbox adults at their authored 1.72-1.87 m instead of the mean US adult height of their sex) |
+| Doors and storeys (the 1:1 world) | `--no-real-doors` (door leaves as drawn before, down to 1.52 m, and base plinths across ground doors, garages and shop fronts), `--no-stucco-storey-heights` (the stucco rows' previous storey stack) |
 | The sea's plans | `--no-sea-ease` (a new sea plan drawn from its first frame instead of eased in over about 15 s) |
 | The weather schedule | `--no-continuous-weather` (the schedule's state taken at the whole world second and held for it, so the gust, severity, rain and wetness step once a second; the low cloud deck at the drift in force times the clock; the gust in the GPU's wind phases, the props' sway rate and the sea's plan) |
 | The sea and the moored boats | `--no-basin-chop` (no waves within 50 m of any shore, as before: the chop under 7 m no longer runs up to walls), `--no-dry-hulls` (the sea drawn inside the floating hulls, as before), `--no-water-foam-lace` (previous ocean foam & surf lace, subsurface scatter and foam relief lighting), `--no-sea-exact-height` (the boats' physics reads the sea's height over a point to first order, as before) |
@@ -1430,6 +1431,28 @@ Avenue block the median stucco row goes from 5.90 to 6.45 m
 (`eo-kit/tests/stucco_storey_heights.rs`). Each adds a tag to the kit tile
 cache key; off, the tiles and their key are as before.
 
+Since the switch to true 1:1 scale (2026-12-03) `--stucco-storey-heights` is
+on by default and `--no-stucco-storey-heights` restores the previous stack. At
+the Lincoln Way lidar survey (44 stucco rows, USGS 3DEP) the drawn front
+height minus the highest roof return goes from a median -0.39 m to -0.16 m.
+`--real-doors` (eo-kit `elevation::set_real_doors`, on by default;
+`--no-real-doors` restores the previous doors) removes two doll's-house
+cues across the kit, in every archetype and any city. Every entrance leaf is
+at least the standard 6'8" leaf (`elevation::DOOR_LEAF_M`, 2.032 m; IRC
+R311.2's egress door clears 78 in): an entrance asks for an opening tall
+enough for it (`entrance_height`), a low storey's head clearance gives way
+to it down to a 0.12 m lintel (a signband never does), the stucco stair
+porch's door is 2.13 m and its stoop door clears the leaf over its risers, and
+a stoop takes no more risers than leave a standard leaf under its head. An
+elevation's base plinth (the Edwardian 0.42 m base, the SoMa 0.65 m one)
+stops at the jambs of the ground doors, garage doors and shop fronts whose
+foot it would cover, as the Edwardian water table does, instead of running
+across them. Across the city's 170,072 kit buildings the leaves under 2.03 m
+go from 69,838 of 196,107 to 10 (civic buildings with 2.25 m ground storeys), the
+lowest from 1.52 to 2.00 m, and the ground openings with a plinth across them
+from 34,986 to 0. It adds a tag to the kit tile cache key
+(`eo-kit/tests/real_doors.rs`).
+
 **Far city.** Past the near bands, buildings are drawn from merged meshes
 prepared ahead of time: 256 m neighbourhood cells with a facade atlas, then
 2,048 m districts with flat facade colours, with distant lit windows and
@@ -1659,6 +1682,10 @@ mean height of US adults of its sex (CDC / NCHS anthropometric reference
 data, 2021-2023: 1.750 m men, 1.613 m women; eo-data `stature`), its crowd
 spread of +-4 % on top; the authored avatars are 1.72-1.87 m.
 `--no-real-stature` draws them at their authored size.
+They are drawn in shoes: 1.64 m women and 1.78 m men (the barefoot means
+and about 3 cm of shoe, the owner's figures for the 1:1 world, 2026-12-03;
+`stature::drawn_height_m`). The walk's stride and cadence read the drawn
+height, so the feet do not slide.
 
 With `--crowd`, a walker shortens its stride behind someone ahead on the same
 sidewalk who is walking in the same direction or has paused. People with room
