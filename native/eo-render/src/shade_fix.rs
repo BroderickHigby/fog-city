@@ -8,12 +8,16 @@
 //!   back) clamps the traced visibility to the raster one: the traced pass only adds shadow (cars,
 //!   poles, people and buildings the shadow map misses, sharper contact) and never removes a
 //!   raster shadow whose caster it cannot see. One `min`, no new pass.
-//! * Every drawn park crown joins the traced scene ([`extra_traced_tree`], asked by
-//!   `props_lib::is_rt_tree_model`): the park specimens (the Dolores fan and date palms, plum,
-//!   hedge, flax, weeping eucalyptus), the forked park trees and the tea trees. Their leaf cards
-//!   enter as foliage (stepped past by the shadow ray), never as opaque geometry; the specimen
-//!   palms keep their fronds verbatim as foliage, as `Model::Palm` does ([`traced_palm`]).
-//!   They also cast traced trunk shadows and show in the traced glass reflections.
+//! * The park specimens join the traced scene ([`extra_traced_tree`], asked by
+//!   `props_lib::is_rt_tree_model`): the Dolores fan and date palms, plum, hedge, flax and weeping
+//!   eucalyptus. Their leaf cards enter as foliage (stepped past by the shadow ray), never as
+//!   opaque geometry; the specimen palms keep their fronds verbatim as foliage, as `Model::Palm`
+//!   does ([`traced_palm`]). They cast traced trunk shadows and show in the traced glass
+//!   reflections. The forked park trees and the tea trees stay out ([`left_out_ranges`]): the
+//!   traced scene's shared dynamic pool (`rt_scene::DYN_VERT_CAP`) is already full today (the
+//!   play look drops about 230 pedestrian poses), and their LOD1 wood alone (5.3-6.5 k vertices a
+//!   forked tree) pushed a vehicle model out of it. With the clamp above, a crown outside the
+//!   traced set keeps its raster shadow; it only lacks a traced trunk and a reflection.
 //!
 //! Off: the `sf:SHADE_FIX` block is compiled out of every pipeline and the traced set is the one
 //! before, so the frame and its cost are today's. Without `--rt-shadows` the composite block is
@@ -82,15 +86,24 @@ pub const FORK_MODELS: u32 = 3;
 /// How many tea tree models there are (three hedge forms, two sprays; `WORN_TURF_BASE` follows).
 pub const TEA_TREE_MODELS: u32 = 5;
 
-/// The model ranges `--shade-fix` adds to the traced trees: the park specimens, the forked park
-/// trees, the tea trees (half-open id ranges).
-pub fn extra_tree_ranges() -> [std::ops::Range<u32>; 3] {
-    use crate::props_lib2::{
-        TEA_TREE_BASE,
-        vegetation_models::{V_FORK, V_SPECIMEN, V_SPECIMENS},
-    };
-    [V_SPECIMEN..V_SPECIMEN + V_SPECIMENS, V_FORK..V_FORK + FORK_MODELS, TEA_TREE_BASE..TEA_TREE_BASE + TEA_TREE_MODELS]
+/// The model range `--shade-fix` adds to the traced trees: the park specimens (half-open).
+pub fn extra_tree_ranges() -> [std::ops::Range<u32>; 1] {
+    use crate::props_lib2::vegetation_models::{V_SPECIMEN, V_SPECIMENS};
+    [V_SPECIMEN..V_SPECIMEN + V_SPECIMENS]
 }
+
+/// The drawn crowns that stay out of the traced scene even with the switch (the forked park
+/// trees, the tea trees): the shared dynamic pool has no room for their wood (module notes).
+pub fn left_out_ranges() -> [std::ops::Range<u32>; 2] {
+    use crate::props_lib2::{TEA_TREE_BASE, vegetation_models::V_FORK};
+    [V_FORK..V_FORK + FORK_MODELS, TEA_TREE_BASE..TEA_TREE_BASE + TEA_TREE_MODELS]
+}
+
+/// The most vertices the added models may take in the traced scene's dynamic pool (measured
+/// 8.6 k: the specimens' LOD1 opaque wood, the six palms' fronds verbatim, four canopy stand-ins
+/// of at most 378 vertices). The pool (`rt_scene::DYN_VERT_CAP`, 786 432) already overflows into
+/// the pedestrian poses today; a forked park tree alone is 5.3-6.5 k of wood.
+pub const EXTRA_TRACED_VERTS_BUDGET: usize = 9_000;
 
 /// Whether `--shade-fix` adds `model` to the traced trees (`props_lib::is_rt_tree_model`): the
 /// park crowns the traced scene left out. Always false when off.
@@ -175,18 +188,22 @@ mod tests {
     }
 
     #[test]
-    fn on_every_drawn_crown_is_traced() {
+    fn on_the_park_specimens_are_traced() {
         with_enabled(true, || {
-            // the park specimens (palms, plum, hedge, flax, eucalyptus), forked park trees, tea trees.
+            // the park specimens (palms, plum, hedge, flax, eucalyptus).
             for k in 0..V_SPECIMENS {
                 assert!(is_rt_tree_model(V_SPECIMEN + k), "park specimen {k} not traced");
                 assert!(is_rt_prop_model(V_SPECIMEN + k));
             }
+            // the forked park trees and the tea trees stay out (the dynamic pool's room).
             for k in 0..FORK_MODELS {
-                assert!(is_rt_tree_model(V_FORK + k), "forked park tree {k} not traced");
+                assert!(!is_rt_prop_model(V_FORK + k), "forked park tree {k} traced");
             }
             for k in 0..TEA_TREE_MODELS {
-                assert!(is_rt_tree_model(TEA_TREE_BASE + k), "tea tree {k} not traced");
+                assert!(!is_rt_prop_model(TEA_TREE_BASE + k), "tea tree {k} traced");
+            }
+            for r in left_out_ranges() {
+                assert!(r.clone().all(|m| !extra_traced_tree(m)));
             }
             // and everything traced before still is.
             for k in 0..V_TREES {
@@ -296,5 +313,36 @@ mod tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod pool_budget {
+    use super::*;
+    use crate::props_lib::{GpuPropModel, NONE};
+    use crate::props_lib2::vegetation_models::{V_SPECIMEN, V_SPECIMENS};
+
+    /// The added models' share of the traced scene's dynamic pool, counted as
+    /// `PropsLib::build_rt_library` builds them (LOD1; the opaque wood's unique vertices, a palm's
+    /// cut-out fronds verbatim, any other crown's canopy stand-in at its 9 x 42-vertex bound),
+    /// stays under [`EXTRA_TRACED_VERTS_BUDGET`].
+    #[test]
+    fn the_added_models_fit_the_budget() {
+        let (mut meshes, mut v, mut i, mut materials, mut layers, mut sources, mut missing) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let mut models = vec![GpuPropModel { meshes: [NONE; 4], ..Default::default() }; crate::props_lib2::RENDER_MODEL_COUNT.max(eo_props::MODEL_COUNT)];
+        let mut out = crate::props_lib2::Out { b: Default::default(), meshes: &mut meshes, v: &mut v, i: &mut i, models: &mut models, materials: &mut materials, layers: &mut layers, sources: &mut sources, missing: &mut missing };
+        crate::props_lib2::vegetation_models::cook(&mut out, None, 0, 0);
+        let uniq = |f: u32, c: u32| out.i[f as usize..(f + c) as usize].iter().copied().collect::<std::collections::HashSet<u32>>().len();
+        let mut total = 0usize;
+        for k in 0..V_SPECIMENS {
+            let model = V_SPECIMEN + k;
+            let m = out.models[model as usize];
+            assert_ne!(m.meshes[1], NONE, "specimen {k} has no LOD1");
+            let gm = out.meshes[m.meshes[1] as usize];
+            let crown = if is_specimen_palm(model) { uniq(gm.cut_first, gm.cut_count) } else { 9 * 42 };
+            total += uniq(gm.first, gm.count) + crown;
+        }
+        assert!(total <= EXTRA_TRACED_VERTS_BUDGET, "the park specimens take {total} traced vertices, over {EXTRA_TRACED_VERTS_BUDGET}");
+        assert!(EXTRA_TRACED_VERTS_BUDGET * 80 < crate::rt_scene::DYN_VERT_CAP, "a sliver of the pool");
     }
 }
