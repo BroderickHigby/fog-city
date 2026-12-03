@@ -4426,15 +4426,18 @@ mod play_defaults_tests {
     #[test]
     fn the_kit_look_switches_parse_in_every_mode() {
         // `--stucco-variety` and `--wall-palette-v2` were refused by --play and --connect. The
-        // `--no-` forms set the process-wide switches to their default (off), so the other tests
-        // in this binary are undisturbed; the `--` forms take the same arm (main.rs kit_look_switch).
-        for f in ["--no-stucco-variety", "--no-wall-palette-v2"] {
+        // `--no-` forms of the opt-ins and the `--` forms of the defaults (`--stucco-storey-heights`,
+        // `--real-doors`) set the process-wide switches to their default, so the other tests in
+        // this binary are undisturbed; the other forms take the same arm (main.rs kit_look_switch).
+        for f in ["--no-stucco-variety", "--no-wall-palette-v2", "--stucco-storey-heights", "--real-doors"] {
             assert!(crate::parse_args_from(&raw(&[f])).is_ok(), "free camera {f}");
             assert!(parse_full(&raw(&["--play", f])).is_ok(), "--play {f}");
             assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", f])).is_ok(), "--connect {f}");
         }
         assert!(crate::kit_look_switch("--stucco-variety") && crate::kit_look_switch("--no-stucco-variety"));
         assert!(!eo_kit::archetypes::stucco_row::variety() && !crate::kit_look_switch("--stucco-varieties"));
+        assert!(crate::kit_look_switch("--real-doors") && eo_kit::elevation::real_doors(), "on by default");
+        assert!(eo_kit::archetypes::stucco_row::storey_heights(), "on by default");
     }
 
     #[test]
