@@ -729,7 +729,7 @@ impl PropLibrary {
         if let Some(a) = x.arbor {
             h.update(b"arbor");
             h.update(include_bytes!("props_lib2/arbor_models.rs"));
-            h.update(eo_props::arbor::CARDS_PROVENANCE.as_bytes());
+            h.update(eo_props::arbor::cards_provenance().as_bytes());
             for f in a.forms.iter().flatten() {
                 h.update(bytemuck::cast_slice(&f.mesh.positions));
                 h.update(bytemuck::cast_slice(&f.mesh.colors));

@@ -1652,6 +1652,10 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     // the vegetation programme's switches (`--crown-v2` .. `--legacy-leaf-hue`, `--leaf-diag`,
     // `--veg-baseline`): before the arbor cook, the furniture walk and the props modules.
     args.props2.veg.apply();
+    // (`--arbor2`, with `--arbor`) the grown arbor trees: the cook's flag and the walk's placement
+    eo_props::arbor::set_arbor2(args.props2.arbor && args.props2.arbor2);
+    // (`--leaf-fall`) before the props modules are built
+    eo_render::props::set_leaf_fall(args.props2.leaf_fall);
     let street_plan = args.streets.then(|| streets::spawn_plan(args.golden_gate_park && args.park_widths));
     let paths = DataPaths::discover()?;
     let street_maps_job = args.streets.then(|| spawn_street_maps(paths.repo_root.clone(), cache_dir(args)));
