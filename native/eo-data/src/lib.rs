@@ -28,6 +28,7 @@ pub mod bikeways; // each street segment's bike facility: class, two-way, barrie
 pub mod lithology; // the city's bedrock map (USGS geologic map units as rock classes)
 pub mod pavement; // each street segment's pavement condition and last resurfacing (DataSF PCI)
 pub mod places; // semantic SF place index (homes, workplaces, supermarkets, cafes, landmarks) for `--npc-life`
+pub mod parking_census; // (parking plan P10) kerbside parking supply: census, meters, blue zones (DataSF / SFMTA)
 pub mod street_survey; // kerbside parking (regulations, meters) and mid-block signalised crossings (DataSF / SFMTA)
 pub mod roof_colours; // measured roof colours (aerial imagery)
 pub mod sim_source;
