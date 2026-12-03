@@ -356,10 +356,12 @@ fn parse_subject(name: &str, v: &Value) -> Result<SubjectSpec> {
 }
 
 /// Drawn surface height at game `(x, z)` for `geo_eye` cameras and `"subject"`
-/// feet: prefers live 2 m detail relief (`eo_data::detail_ground`) on open hills,
-/// then the solved street/carpet surface inside SF, falling back seamlessly to
-/// farshore mountain terrain outside the SF elevation grid.
+/// feet: prefers scanned CC0 rock outcrops and live 2 m detail relief
+/// (`eo_data::detail_ground`) on open hills, then the solved street/carpet
+/// surface inside SF, falling back seamlessly to farshore mountain terrain
+/// outside the SF elevation grid.
 fn shot_ground_y(world: &World, x: f64, z: f64) -> f64 {
+    let paved = world.street.as_ref().is_some_and(|st| st.world.paved_at(x, z).is_some());
     let base = world
         .street
         .as_ref()
@@ -369,10 +371,19 @@ fn shot_ground_y(world: &World, x: f64, z: f64) -> f64 {
         return base;
     }
     if world.elevation.has_data(x, z) {
-        if let Some(detail_y) = eo_data::detail_ground::height(x, z) {
-            return detail_y;
+        let mut y = if !paved {
+            eo_data::detail_ground::height(x, z).unwrap_or(base)
+        } else {
+            base
+        };
+        if !paved
+            && let Some(rock_y) = eo_player::world_ground::outcrop_top_y(x, z)
+            && rock_y > y
+            && rock_y - y < 8.0
+        {
+            y = rock_y;
         }
-        return base;
+        return y;
     }
     if base <= eo_data::SEA_FLOOR_Y + 0.5
         && let Some(fs) = &world.farshore

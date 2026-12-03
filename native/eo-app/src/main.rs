@@ -1938,9 +1938,31 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     // relief now installed: eo_data::detail_ground), beside the rest of the load; the renderer builds
     // the scans once this is done (rocks/hills.rs `late_pass`).
     if eo_landmarks::rocks::scan::hills_pending() {
-        let (g, root) = (elevation.clone(), paths.repo_root.clone());
+        let (g, root, sw) = (elevation.clone(), paths.repo_root.clone(), street_world.clone());
         std::thread::spawn(move || {
-            let ground = |x: f64, z: f64| eo_data::detail_ground::height(x, z).or_else(|| g.sample(x, z));
+            let ground = |x: f64, z: f64| {
+                let grid_y = g.sample(x, z);
+                let raw = eo_data::detail_ground::height(x, z).or(grid_y)?;
+                if let Some(sw) = sw.as_deref() {
+                    if sw.buildings.contains(x, z) || sw.paved_at(x, z).is_some() {
+                        return None;
+                    }
+                    // Exclude street-carved hillside cuts (e.g. Twin Peaks Blvd) where
+                    // eo-street lowered the drawn terrain carpet below the un-carved DEM
+                    // or 2 m hill relief, preventing open rock shells from floating above roads.
+                    let carpet = sw.carpet_y(x, z);
+                    if grid_y.is_some_and(|gy| (gy - carpet) > 0.35) {
+                        return None;
+                    }
+                    let near_road = [(4.0, 0.0), (-4.0, 0.0), (0.0, 4.0), (0.0, -4.0), (7.5, 0.0), (-7.5, 0.0), (0.0, 7.5), (0.0, -7.5)]
+                        .into_iter()
+                        .any(|(dx, dz)| sw.paved_at(x + dx, z + dz).is_some());
+                    if near_road && (raw - carpet) > 0.40 {
+                        return None;
+                    }
+                }
+                Some(raw)
+            };
             let mapped = |x: f64, z: f64| eo_landmarks::ground_cover::installed().is_some_and(|c| c.tone_name_at(x, z) == Some("bareRock"));
             eo_landmarks::rocks::hills::late_pass(&root, &ground, &mapped);
         });

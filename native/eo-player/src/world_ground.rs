@@ -463,6 +463,76 @@ impl OutcropColliders {
     }
 }
 
+/// Highest upward-facing rendered surface `y` of any placed CC0 scanned rock
+/// outcrop directly above/below game `(x, z)` (matching `rock_draw.wgsl`'s
+/// rim-sunk LOD-0 mesh). Used to seat characters and cameras cleanly atop
+/// rock ledges without clipping into or hovering above the scan.
+pub fn outcrop_top_y(x: f64, z: f64) -> Option<f64> {
+    scan::wait_hills_ready();
+    let placed = scan::placed()?;
+    let lib = scan::library()?;
+    let mut best: Option<f64> = None;
+    for piece in &placed.pieces {
+        let Some(kind) = lib.kinds.get(piece.kind as usize) else {
+            continue;
+        };
+        let (lo, hi) = scan::piece_world_bounds(piece, kind);
+        if x < lo[0] || x > hi[0] || z < lo[2] || z > hi[2] {
+            continue;
+        }
+        let Some(indices) = kind.mesh.lods.first() else {
+            continue;
+        };
+        let sunk = scan::rim_sunk_positions(kind);
+        let world_of = |vi: usize| {
+            let p = sunk[vi];
+            let scaled = [0, 1, 2].map(|i| f64::from(p[i]) * piece.scale[i]);
+            let r = scan::quat_rotate(piece.rot, scaled);
+            [piece.pos[0] + r[0], piece.pos[1] + r[1], piece.pos[2] + r[2]]
+        };
+        for tri in indices.chunks_exact(3) {
+            let a = world_of(tri[0] as usize);
+            let b = world_of(tri[1] as usize);
+            let c = world_of(tri[2] as usize);
+            let min_x = a[0].min(b[0]).min(c[0]);
+            let max_x = a[0].max(b[0]).max(c[0]);
+            let min_z = a[2].min(b[2]).min(c[2]);
+            let max_z = a[2].max(b[2]).max(c[2]);
+            if x < min_x || x > max_x || z < min_z || z > max_z {
+                continue;
+            }
+            let v0x = b[0] - a[0];
+            let v0z = b[2] - a[2];
+            let v1x = c[0] - a[0];
+            let v1z = c[2] - a[2];
+            let denom = v0x * v1z - v1x * v0z;
+            if denom.abs() < 1e-9 {
+                continue;
+            }
+            let px = x - a[0];
+            let pz = z - a[2];
+            let u = (px * v1z - v1x * pz) / denom;
+            let v = (v0x * pz - px * v0z) / denom;
+            if u < -1e-6 || v < -1e-6 || (u + v) > 1.0 + 1e-6 {
+                continue;
+            }
+            // Check upward surface normal (allow double-sided open shells with |ny| > 0.25).
+            let e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+            let e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+            let nx = e1[1] * e2[2] - e1[2] * e2[1];
+            let ny = e1[2] * e2[0] - e1[0] * e2[2];
+            let nz = e1[0] * e2[1] - e1[1] * e2[0];
+            let nl = (nx * nx + ny * ny + nz * nz).sqrt();
+            if nl < 1e-9 || (ny.abs() / nl) < 0.25 {
+                continue;
+            }
+            let y = a[1] + u * (b[1] - a[1]) + v * (c[1] - a[1]);
+            best = Some(best.map_or(y, |cur| cur.max(y)));
+        }
+    }
+    best
+}
+
 fn smoothstep(edge0: f64, edge1: f64, x: f64) -> f64 {
     let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
