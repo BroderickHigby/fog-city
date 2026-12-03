@@ -527,7 +527,7 @@ Every major visual and world feature is organized into **26 canonical feature gr
 | 17 | Nature & Yards | `--street-trees` / `--no-street-trees` | Expands to surveyed street tree placement, DBH allometry sizing, species forms, and SF Public Works basins (`--tree-keep`, `--tree-sizes`, `--tree-species`, `--tree-basins`; opt-in `--species-table`, `--allometry-fix`, `--young-trees`, `--species-lod`) |
 | 18 | Nature & Yards | `--yard-detail` / `--no-yard-detail` | Measured rear-yard fences, ground classes, garden trees/shrubs, yard items, and wooden back stairs (requires `EO_PARCELS_DIR`) |
 | 19 | Nature & Yards | `--water-detail` / `--no-water-detail` | Ocean cat's-paw wind texture, anisotropic cascade lean, and waterfront quay apron fill (`--water-wind-texture`, `--water-lean`, `--no-water-glint`, `--no-farshore`, `--no-floating-docks`) |
-| 20 | Nature & Yards | `--underwater-habitats` / `--no-underwater-habitats` | Coastal and Bay seabed habitats, kelp reefs, rocky reef materials, Aquatic Park Cove beach/canopy/sediment/daylight/pile contact, Black Point intertidal rockweed, water optics, and dive exposure (pairs with `--dive-site`, `--start-underwater`; opt-in parts, off unless asked for: `--pier-piles`, `--kelp-variety`, `--fish-flight`, `--bed-ripples`) |
+| 20 | Nature & Yards | `--underwater-habitats` / `--no-underwater-habitats` | Coastal and Bay seabed habitats, kelp reefs, rocky reef materials, Aquatic Park Cove beach/canopy/sediment/daylight/pile contact, Black Point intertidal rockweed, water optics, and dive exposure (pairs with `--dive-site`, `--start-underwater`; opt-in parts, off unless asked for: `--pier-piles`, `--kelp-variety`, `--fish-flight`, `--bed-ripples`, `--fish-life`, `--harbor-seals`) |
 | 21 | Nature & Yards | `--landmark-access` / `--no-landmark-access` | Walkable landmark decks, observation towers, and lifts |
 | 22 | Life & Camera | `--crowd` / `--no-crowd` | Place-and-hour crowd density, social groups, zebra crosswalks, shop window stops, staggered pairs, evening footfall, Fruin personal space, skin/cloth/hair shading, ground bounce, 13-capsule sky/lamp occlusion, steady heads, and standing idle repertoire (pairs with `--no-rocketbox`, `--no-rocketbox-motions`) |
 | 23 | Life & Camera | `--car-finish` / `--no-car-finish` | Vehicle clearcoat/glass/plate materials, body contact occlusion, far-light reflections, flake/grime/rain-bead finish, smoothed panels/badges, and street-class traffic density (pairs with `--car-detail [1\|2]`, `--car-door-animation`, `--contact-physics`, `--pedestrian-physics`, `--car-signals`, `--traffic-incidents`, `--traffic-emergencies`, `--injury-fx`, `--traffic-*`) |
@@ -755,7 +755,7 @@ schools and soft-bottom animals are procedural habitat suggestions. Outside
 the city, the relief represents a grid roughly 400 m across. The habitat window
 follows the diver. The start locations are bookmarks throughout the same sea.
 
-Four opt-in parts, each off unless its switch is given (`--no-<part>`
+Seven opt-in parts, each off unless its switch is given (`--no-<part>`
 turns it back off), add to the habitats while they await review:
 
 - `--pier-piles`: the piles under the piers within 2.2 km of the Ferry
@@ -770,7 +770,35 @@ turns it back off), add to the habitats while they await review:
 - `--kelp-variety`: each kelp plant carries its own share of its mesh's
   blades, each blade its own length; crowns stand at their own heights below
   the canopy; stipes lean down the tidal current (eo-water `climate`, half the
-  Gate's speed outside it) and crowns turn their blades down it.
+  Gate's speed outside it) and crowns turn their blades down it. It acts on
+  the older kelp forms only: with `--kelp-forest` they are not drawn and it
+  changes nothing.
+- `--kelp-forest`: a bull-kelp (Nereocystis luetkeana) forest on the exposed
+  Pacific rock (Mile Rocks, Lands End) in place of the older kelp forms (the
+  reef's kelp column and the four crowns): plants of one holdfast, one stipe
+  widening to a single float and up to 48 strap blades to 4 m long (eo-render
+  `ocean_life::kelp_forest`, the templates in `public/assets/ocean/kelp-forest.glb`
+  built by `scripts/blender-ocean/build_kelp_forest.py`), on the bed or on the
+  reef rocks' tops between 2 and 19 m, in clumps within patches about 26 m
+  across with clearings between them: 2.7 plants per square metre in a bed's
+  core, about 1.5 over the rocky bottom (a healthy late-summer bed, before the
+  post-2014 decline; the sources are in `kelp_forest.rs`). Most stipes reach
+  the canopy, where the slack stipe, the float and the blades lie 0.8 m under
+  the mean surface (the habitat cannot follow the drawn waves; at the surface
+  the clear day's swell would lift them into the air in its troughs; from
+  above the surface the canopy is not drawn, as the water paints contact foam
+  over anything within 2.5 m under it); some plants stand below it and some
+  are juveniles.
+  Each plant leans down the tidal current until its slack is spent and sways
+  with the swell's surge (linear-wave orbital excursion at its depth, each
+  plant on its own phase and lag, the mid-stipe lagging its top), its blades
+  streaming down the flow from the float, from a holdfast that does not move;
+  a blade or stipe within 0.7 m of the eye thins out. Plants carry on past the habitat's
+  window to about 42 m in three templates by distance with dithered
+  hand-overs, and the far ring's reef rocks stand beyond the window as cheap
+  copies that fill in where the window's own rocks dissolve. The canopy's
+  blade area goes into the kelp cover the water reads for the light under it
+  (`ocean_life::canopy`). `--connect` accepts it.
 - `--fish-flight`: schools keep their own pace and turning sense, and every
   fish gives way to the diver (the swimmer's body in play, the camera in the
   benches and captures) within about 2.6 m, a school splitting either side of
@@ -782,6 +810,67 @@ turns it back off), add to the habitats while they await review:
   their crests turned by refraction toward the shore and their troughs darker
   with coarse lag, and fade where the waves no longer move the sand or wash
   it flat (eo-render `ocean_life::ripples`).
+- `--fish-life`: the fish of a Northern California rocky reef and bull-kelp
+  bed over the Pacific's reef, wherever a tile or its neighbours hold rock
+  (eo-render `ocean_life::fish`, meshes in `public/assets/ocean/fish-life.glb`
+  from `scripts/blender-ocean/build_fish_life.py`): blue rockfish (some groups
+  mixed with black rockfish) in mid-water aggregations of 4 to 20 that hover
+  or mill slowly over the reef, schools of the year's juvenile rockfish, kelp
+  rockfish hovering beside the rock, gopher, black-and-yellow rockfish,
+  painted greenling, lingcod and cabezon resting on it, striped seaperch, pile
+  perch and kelp greenling foraging over it in loose groups that stop to pick
+  at the rock; in the Bay a few pile perch and striped seaperch circle the
+  piles (`--pier-piles`) and rocks. Densities follow Bodkin's 1986
+  kelp-forest belt transects off central California (blue rockfish 15 per
+  100 m^2, his giant-kelp mean; bottom fish 0.1 to 1.8 per 100 m^2, the larger
+  of his two forests' means), gathered on the rock. Every fish swims on its
+  own clock: a body wave about one length long whose tail-beat frequency
+  follows its speed (Bainbridge 1958), glides, pectoral rowing for perch,
+  heads that turn and wander within a school; resting fish twitch and turn now
+  and then. The habitat's own fish (shiner perch, topsmelt, sculpins,
+  sanddabs) keep their places and move onto the same swimming; its reef
+  baitfish swim the smelt mesh. Fish fade out between 11 and 15 m, keep 0.9 m
+  from the eye, and take `--fish-flight` as the habitat's fish do. Off: the
+  habitat's fish as before.
+- `--harbor-seals` (with `--fish-life`): now and then a harbor seal (Point
+  Bonita Cove, across the Gate, is a haul-out) passes a diver at the Pacific
+  sites: in each 150 s of the water's clock a pass with even odds, about one
+  every five minutes (INFERRED), a 1.5-1.8 m seal at 1.3 m/s on a course
+  across the diver's view 3-7 m away, beating its hind flippers side to side.
+  Its course is laid where the diver is when it begins. Off: no seal.
+
+Two more opt-in parts dress the rock and the bed (eo-render
+`ocean_life::reef_life` and `reef_life.wgsl`; the meshes in
+`public/assets/ocean/reef-life.glb`, built with its provenance by
+`blender -b --python-exit-code 1 --python scripts/blender-ocean/export_reef_life.py`),
+each off unless its switch is given (`--no-<part>` turns it back off):
+
+- `--reef-life`: on the Pacific side the habitat's stones keep their places,
+  sizes and collision but are drawn as Franciscan Complex rock families
+  (jointed greenstone blocks, pillow basalt, bedded and tilted greywacke with
+  recessed shale partings, ribbed chert, boulder piles, a slab over a hollow;
+  each with a coarse level for the window's outer ring), fitted to the
+  stone's footprint with its crown where the habitat's kelp and algae stand.
+  Where the bottom is rocky reef, outcrops 1.4-3.8 m across are added (solid
+  to `--swim-rocks` too) with cobble and broken-shell aprons at their feet.
+  The rock is covered by facing, shelter and depth: crustose coralline over
+  most faces, red algal turf and foliose reds on lit tops, strawberry anemone
+  carpets and encrusting sponges on walls and under ledges, sand on flat tops
+  and round the foot; urchin-barren patches (about a third) trade turf for
+  grazed crust and many more purple urchins. On it, as instances on the
+  surface sampled from each mesh: purple and red urchins (most in crevices),
+  bat and ochre stars, plumose anemones on walls below 6 m, strawberry
+  anemone clumps, sponge cushions, articulated coralline and red algal tufts,
+  and the understory kelps Pterygophora and Laminaria on lit tops (densities
+  from the north coast's surveys; see the module's comments). Small life
+  draws within the inner 3 x 3 tiles and fades out by its size (polyp
+  clumps, mussels and barnacles by 3.5 m, shells by 4.5 m, algal tufts by
+  5 m, the rest by 6 m; past that the vertex shader drops it), urchins hand
+  over to a coarse level at 2.5 m, and a rock draws its coarse level when its
+  nearest edge is over 10 m from the window's centre.
+- `--bay-bed-life`: in the Bay the same stones carry acorn barnacles, bay
+  mussels near the surface and silt on their upper faces, and shell and the
+  odd cobble lie on the bed near the shore, within the murk's metre or so.
 
 Run `./target/release/eo-app --play --dive-site kelp` to enter the
 Pacific kelp habitat. The additional rock outcrops, colonies and schooling fish
@@ -814,6 +903,7 @@ online, and crate-level kill switches.
 | The sea and the moored boats | `--no-basin-chop` (no waves within 50 m of any shore, as before: the chop under 7 m no longer runs up to walls), `--no-dry-hulls` (the sea drawn inside the floating hulls, as before), `--no-water-foam-lace` (previous ocean foam & surf lace, subsurface scatter and foam relief lighting), `--no-sea-exact-height` (the boats' physics reads the sea's height over a point to first order, as before) |
 | Swimming (opt-in) | `--swim-entry` / `--no-swim-entry`, `--swim-waves` / `--no-swim-waves`, `--swim-current` / `--no-swim-current`, `--swim-surge` / `--no-swim-surge`, `--swim-rocks` / `--no-swim-rocks` (see [Swim the Pacific and San Francisco Bay](#swim-the-pacific-and-san-francisco-bay); off: the swim as before) |
 | Under water | `--no-dive-shade` (sun shadow and sky cover taken above the eye only), `--no-dive-cloud-shadow` (the cloud shadow likewise; the beds keep the open sun under an overcast deck), `--no-caustic-detile` (caustics from the ripple cascade alone, repeating every 9.7 m), `--no-waterline-meniscus` (a hard waterline across the lens); opt-in `--silt-patches` (grains and near haze in drifting patches) |
+| Under water: the water's look (opt-in, under review) | `--dive-radiance` / `--no-dive-radiance` (the bay's measured murk and the light by view direction), `--dive-meter` / `--no-dive-meter` (the dive's exposure from the modelled light, not the scene meter's reading of the frame before the water), `--dive-motes` / `--no-dive-motes` (flocs and marine snow near the eye, in place of the grains), `--dive-shafts` / `--no-dive-shafts` (the sun's shafts from the wave focus and the canopy's gaps), `--sea-clarity` / `--no-sea-clarity` (the open Pacific's water by the season and the sea state); eo-water `dive`, eo-render underwater.wgsl `UW_RADIANCE`, `UW_METER`, `UW_MOTES`, `UW_SHAFTS`; each off unless given, its `--no-` form wins. See [What is drawn](#what-is-drawn), "The water's look under the surface" |
 | Lighting & Sky groups | `--no-soft-shadows`, `--no-screen-gi`, `--no-sun-bounce-reach`, `--no-volumetric-clouds`, `--god-rays` / `--no-god-rays`, `--marine-fog` / `--no-marine-fog`, `--fog` / `--no-fog`, `--shafts` / `--no-shafts`, `--no-weather-fx`, `--no-wet-surfaces`, `--wet [0..1]` / `--no-wet`, `--no-wet-relief`, `--no-screen-reflect`, `--no-lamp-streaks`, `--no-probe-sky`, `--no-night-photometry`, `--neon-lights` / `--no-neon-lights`, `--no-lit-rooms`, `--no-room-depth`, `--no-office-floors`, `--no-lamp-bounce`, `--no-lamp-units`, `--no-luminaires`, `--no-urban-sky`, `--no-wire-light`, `--no-rear-lamps`, `--no-signal-spill`, `--vehicle-signal-lights` / `--no-vehicle-signal-lights`, `--no-phys-sky`, `--no-shadows`, `--no-ao`, `--no-ssr`, `--no-contact-shadows`, `--no-bloom`, `--no-lamp-spread`, `--no-far-street-light`, `--no-fair-cumulus`, `--no-haze-medium`, `--no-sky-ground-light` |
 | Quality-tier & lighting overrides | `--no-cascade-blend`, `--no-far-shadows`, `--no-ambient-volume`, `--no-ground-bounce`, `--no-probe-grid`, `--no-light-shadows`, `--no-light-shadow-moving`, `--no-headlight-shadows`, `--no-lit-fog`, `--no-smooth-time`, `--no-shadow-slope-bias`, `--stable-car-shadows` / `--no-stable-car-shadows` (stabilised near-cascade depth, 60 Hz C0 refresh, slope bias, geometric vehicle shadow normals, and steered-tyre contact exclusion; `--no-stable-car-shadows` restores the prior staggered cascade behaviour), `--no-grime`, `--no-street-life`, `--no-stand-ins`, `--no-surveyed-furniture`, `--no-tree-basins`, `--no-photo-finish`, `--no-facade-clutter`, `--no-kit-detail`, `--no-stucco-variety`, `--no-wall-palette-v2`, `--no-stucco-storey-heights`, `--no-front-walk-floor`, `--no-shop-light`, `--no-car-detail`, `--no-look`, `--no-water-wind-texture`, `--no-water-lean`, `--no-water-glint`, `--no-aaa-buildings`, `--no-skyline-{aerial,bounce,brdf,detail,field}`, `--no-shade-fill`, `--no-night-indigo`, `--no-leaf-tint`, `--no-leaf-sky-wrap`, `--no-building-clouds`, `--no-facade-glass` |
 | World & Streets groups | `--no-structures`, `--no-tunnels`, `--no-bridge-detail`, `--no-street-pbr`, `--streetscape` / `--no-streetscape`, `--streetscape-look` / `--no-streetscape-look`, `--structure-weather` / `--no-structure-weather`, `--no-road-wear`, `--no-pavement-age`, `--no-street-survey`, `--no-street-tapers`, `--no-bikeways`, `--no-survey-parking`, `--no-midblock-crossings`, `--market-brick` / `--no-market-brick` (Market Street's footways from The Embarcadero to Octavia Boulevard in the surveyed red brick herringbone, standards entry `sidewalk-paving-sf-market-street`; on in the play look; off: scored concrete, as before), `--no-pavement-repairs`, `--no-surveyed-junction`, `--no-signals`, `--no-signal-light`, `--no-props2`, `--poster-hoardings` / `--no-poster-hoardings`, `--wall-meter-model` / `--no-wall-meter-model`, `--no-beaver-house`, `--no-house-*`, `--no-house-glazing`, `--no-interior-lighting` |
@@ -857,7 +947,8 @@ online, and crate-level kill switches.
 | Bike lane green (play look) | `--bike-lane-green` / `--no-bike-lane-green` (on in `--play` and `--play-look`, opt-in elsewhere; acts only with `--bikeways`, eo-street `bikeway::srgb_bytes`): the bike lane's green colored pavement is drawn at the standards' colour (inside the 23 CFR 655 green box, luminance `GREEN_LUMINANCE` 0.18). Its linear albedo is written as the sRGB bytes the street shader decodes; before, the linear values went in as they were and were decoded a second time, so the lane drew a near-black green at about a fifth of that luminance. `--no-bike-lane-green` restores main's frame |
 | Opt-in vegetation, camera & streetscape switches | `--species-table` (`eo-props/data/sf-tree-species-v1.json` archetype/form table), `--allometry-fix` (cited DBH overrides with `--tree-sizes`), `--young-trees` (3.0 in placeholder sizing rule with `--tree-sizes`), `--species-lod` (`eo_props::eztree::species_lod_enabled`: per-species window/far tree forms), `--camera-hue` (Oklab hue-preserving luminance curve under `--cine-camera`), `--streetscape` (`eo-streetscape` welded tile pass), `--streetscape-look` (layout-driven street/sidewalk PBR), `--structure-weather` (bridge/viaduct/tunnel weathering), `--car-signals` (live vehicle turn/brake/emergency lamps), `--traffic-incidents` / `--traffic-emergencies` / `--injury-fx` (each off by default except `--injury-fx`, each with its `--no-*` kill switch) |
 | Shop patrons by the hour (opt-in, under review) | `--shop-patrons` / `--no-shop-patrons` (off by default in plain runs, `--play`, `--play-look` and every `--quality` tier; acts only with `--shop-light`'s shop rooms): who stands behind a shop's window follows its trade's opening hours (cafes 06:30-19:30, bars 15:00-02:00, restaurants 11:00-23:00, markets and shelved shops 06:00-22:30, laundromats and gyms 06:00-23:00, other retail 09:00-20:30; the hour from the cinematic look's clock, every trade open without it) and, only after dusk (weighed by the windows' dusk, `rooms_env.x`), the shops' evening occupancy (`rooms_env.z`): by day an open trade has the people it has without the switch scaled by its hours alone (staff 62 %, a customer 42 %, each times the trade's open share; a shut trade empty), after dusk times the occupancy as well (x 0.88 from about 19:30); a busy trade's room 3.4 m wide or more may hold a second patron; the cards sway and stroll slowly by the world clock. Its code is compiled out when off (`// sf:SHOP_PATRONS` blocks in rooms.wgsl and shop_rooms.wgsl, `ShaderFeatures::shop_patrons`): the shader text is main's |
-| Underwater environment (opt-in, under review) | `--pier-piles` / `--no-pier-piles`, `--kelp-variety` / `--no-kelp-variety`, `--fish-flight` / `--no-fish-flight`, `--bed-ripples` / `--no-bed-ripples` (eo-render `ocean_life::ENV_*`; off by default in plain runs, `--play` and `--play-look`, drawn where the group-20 habitats are; the last form of each wins): fouled piles from the bed to the deck under the Ferry Building's and The Embarcadero's piers, kelp that varies blade by blade and plant by plant and leans with the tidal current, fish that give way to the diver, and ripples sized and turned by the waves working the bed. See [Swim the Pacific and San Francisco Bay](#swim-the-pacific-and-san-francisco-bay) |
+| Underwater environment (opt-in, under review) | `--pier-piles` / `--no-pier-piles`, `--kelp-variety` / `--no-kelp-variety`, `--fish-flight` / `--no-fish-flight`, `--bed-ripples` / `--no-bed-ripples`, `--kelp-forest` / `--no-kelp-forest`, `--fish-life` / `--no-fish-life`, `--harbor-seals` / `--no-harbor-seals` (eo-render `ocean_life::ENV_*`; off by default in plain runs, `--play` and `--play-look`, drawn where the group-20 habitats are; the last form of each wins): fouled piles from the bed to the deck under the Ferry Building's and The Embarcadero's piers, kelp that varies blade by blade and plant by plant and leans with the tidal current, fish that give way to the diver, ripples sized and turned by the waves working the bed, a bull-kelp forest with a surface canopy, surge motion and a far layer to about 42 m in place of the older kelp forms (off: the older kelp, the window's 15 m reach), the reef's and kelp bed's fish species with their own swimming, and (with `--fish-life`) a harbor seal passing the diver now and then. See [Swim the Pacific and San Francisco Bay](#swim-the-pacific-and-san-francisco-bay) |
+| Reef rock and life (opt-in, under review) | `--reef-life` / `--no-reef-life`, `--bay-bed-life` / `--no-bay-bed-life` (eo-render `ocean_life::ENV_REEF_LIFE`, `ENV_BAY_BED_LIFE`; off by default in plain runs, `--play` and `--play-look`, drawn where the group-20 habitats are; the last form of each wins): the Pacific stones drawn as Franciscan rock families with outcrops, aprons and the life on the rock, and the Bay's stones and bed with barnacles, mussels, silt and shell; off, the habitat draws its stones as before. See [Swim the Pacific and San Francisco Bay](#swim-the-pacific-and-san-francisco-bay) |
 | Cinematic grade retune (opt-in, under review) | `--grade-retune` / `--no-grade-retune` (off by default in plain runs, `--play`, `--play-look` and every `--quality` tier; acts only under `--look cinematic`): the grade's day and golden-hour keys are replaced by retuned ones, the night, blue-hour and overcast keys kept. Without the camera model (eo-look `RETUNE_GRADE_KEYS`): day contrast 1.06 -> 1.12 about pivot 0.45 -> 0.42, saturation 1.0/1.03 -> 1.02/1.12 (shadows/highlights); evening golden hour contrast 1.08 -> 1.14 about 0.42 -> 0.40, saturation 0.96/1.10 -> 0.99/1.18, shadow balance [0.95, 1.0, 1.06] -> [0.92, 0.992, 1.095], highlight balance [1.05, 1.0, 0.92] -> [1.075, 1.004, 0.885]; morning golden hour contrast 1.08 -> 1.11 about 0.42 -> 0.41, saturation 0.97/1.07 -> 0.99/1.12, a wider warm/cool split: more contrast, saturation and split than main's. Under `--cine-camera` (cine_post.rs `CAM_GRADE_KEYS_RETUNE`, and the `--white-balance` preset taken from them): golden hours' contrast 1.14/1.16 -> 1.13/1.15 (am/pm), highlight saturation 1.15/1.20/1.12 -> 1.12/1.15/1.10 (am/pm/day), the golden hours' and the day's warm cast milder (the day's preset blue/red 0.953 -> 0.990, the evening's 0.875 -> 0.926): under the camera model, which the play look draws, the retune is gentler than main's, not stronger. The keys are chosen when the grade's tables are baked at start (`ShaderFeatures::grade_retune`); off, the tables are main's |
 
 A new visual feature should come with its own switch, defaulting to on only
@@ -1542,6 +1633,64 @@ suspended grains hang in drifting patches about 1 to 3 m across that reform
 over tens of seconds, and the near water's in-scatter follows them. Where the surface crosses the
 lens a thin film darkens the frame above the waterline and a meniscus, dark
 with a bright foot, follows the line (`--no-waterline-meniscus`).
+
+**The water's look under the surface.** Five opt-in switches (eo-water
+`dive`, eo-render underwater.wgsl; each off unless given, `--no-<name>` turns
+it back off) model the light a diver sees:
+
+- `--dive-radiance`: the water the eye is in is one body per side of the
+  Gate. The bay's (Aquatic Park, Black Point and the Ferry Building alike) is
+  fitted to the diffuse attenuation measured at USGS station 20 (PAR 0.80 / m,
+  the median of 102 profiles 2016-2021) and to `optics::BAY`'s ~3 / m beam
+  extinction: lumped CDOM and detritus a(440) 0.87 / m and mineral silt
+  b(550) 2.71 / m (bb / b 0.03), so c is 2.8 / 3.0 / 3.8 per metre in red,
+  green and blue, a black object is lost at 1.6 m (Zaneveld and Pegau 2003,
+  4.8 / c) and the water seen level 1.5 m down is a dark olive green (0.73 as
+  red as green, 0.06 as blue). The dive drew the bay with c about 0.6 / m
+  before (8 m) and the cove with another water. The volume's light comes from
+  the in-water radiance by view direction, per wavelength log-linear in the
+  view's cosine between a nadir (Gordon et al. 1988, rrs of a and bb), a
+  horizon and a zenith set by the downwelling irradiance and Gershun's law
+  (the broad field's mean cosine held to 0.5-0.7, the sun's forward lobe
+  added on its own): in the bay about 0.03, 0.14 and 0.46 of Ed per steradian
+  looking down, level and up, so the water is bright overhead, dim level and
+  dark below (it was a white card's radiance in every direction), the
+  underside of the surface past Snell's window mirrors the dark water below,
+  and the sun adds its forward lobe round its refracted direction.
+- `--dive-meter`: under the water (the eye 0.3 m under mean sea level, wet)
+  the exposure's target is the in-air card's, unmetered: the scene meter read
+  the opaque frame before the water, lit as in air, which the submerged pass
+  replaces (the drawn exposure ran 0.41-0.68 for a 0.35 target across the
+  dive poses, a first frame after a cut at the target). The submerged pass
+  meters its own modelled light instead: the field round the view's middle at
+  the eye's depth and places its mean at 12 % (a reflected-light meter's
+  calibration, ISO 2720), opening by 0.85 of the stops it is darker (never
+  past the in-air exposure, at most 5), half the light's colour cast taken
+  out in log terms. It meters `--dive-radiance`'s field: without that switch
+  the drawn volume is the older, brighter one and Aquatic Park comes out near
+  black, so give the two together.
+- `--dive-motes`: the bay's silt flocs and the sea's marine snow near the eye,
+  a fine class (0.4-1.2 mm) within 0.7 m and a coarse one (1.5-6 mm) as far as
+  the water shows it, on lattices anchored to the water (its drift and the
+  swell's sway at the eye), lit by the light at their depth: bright over the
+  dark water below, dark against the bright water overhead. In place of the
+  grains. Their numbers are INFERRED (what reads in daylight without a strobe:
+  the bay's 1.4 fine and 0.09 coarse per litre, the sea's 0.4 and 0.025).
+- `--dive-shafts`: the sun's in-scatter along the sightline reads, at each of
+  eight taps, the wave focus of the second cascade (waves of 1.2-5.7 m, which
+  focus 5-15 m down) at the tap's entry (blurred by the beam's small-angle
+  scatter with depth) and the kelp canopy over it
+  (ocean_life `canopy`), so the focus and the canopy's gaps stand as shafts
+  down the refracted sun; read only where the beam is (not in the bay's murk
+  a metre down) and within 100 degrees of the refracted sun.
+- `--sea-clarity`: the open Pacific's water by the day of the year and the sea
+  state, in place of the one coastal water (28 m to a black target): Case-1
+  water of a seasonal chlorophyll (INFERRED climatology, the upwelling bloom of
+  late spring to the clear autumn; Bricaud et al. 1998 absorption, Morel and
+  Maritorena 2001 scattering) plus the silt a storm stirs (INFERRED 3 mg/L at
+  a full storm). On the game's default day (265) on a calm sea a black object
+  is lost at 11.4 m (c 0.42 / m in the green); on day 150, 3.9 m; in a winter
+  storm, 2.4 m.
 
 Start beside swaying eelgrass in Aquatic Park Cove with
 `./target/release/eo-app --dive-site bay`, or above wave-rippled sand and

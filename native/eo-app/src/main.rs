@@ -2740,6 +2740,7 @@ mod tests {
                 let a = super::parse_args_from(&[form.clone(), "--underwater-habitats".into()]).unwrap_or_else(|e| panic!("{form}: {e}"));
                 assert_eq!(a.look.habitat_env, if form.starts_with("--no-") { 0 } else { 1 << bit }, "{form}");
                 assert!(super::parse_args_from(&[form.clone(), "--play-look".into()]).is_ok(), "{form} with --play-look");
+                assert!(crate::net::parse_connect_for_test(&["--connect".into(), "local".into(), form.clone()]).is_ok(), "{form} with --connect");
             }
         }
         let a = super::parse_args_from(&raw(&["--play-look", "--pier-piles", "--fish-flight", "--kelp-variety", "--no-fish-flight"])).unwrap();

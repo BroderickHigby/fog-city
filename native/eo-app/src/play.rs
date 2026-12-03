@@ -3389,6 +3389,15 @@ mod house_tests {
         }
     }
 
+    /// `--connect` accepts the underwater light-and-effects switches too (render-only).
+    #[test]
+    fn connect_accepts_the_underwater_effect_switches() {
+        for name in eo_render::water::UNDERWATER_FX_SWITCHES.iter().chain(eo_render::water::UNDERWATER_FX_OPT_IN) {
+            let raw: Vec<String> = ["--connect", "local", name].iter().map(|s| s.to_string()).collect();
+            assert!(crate::net::parse_connect_for_test(&raw).is_ok(), "{name}");
+        }
+    }
+
     #[test]
     fn blender_bedroom_reads_its_cut_pattern_and_directional_light() {
         let _world = world_lock(); // (one whole-world load at a time: see world_lock)

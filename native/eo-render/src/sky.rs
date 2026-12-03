@@ -1003,6 +1003,10 @@ struct State {
     /// lamps are lit by day too). None and false without tunnels.
     bore_depth: Option<f64>,
     tunnel_lamps: bool,
+    /// (water-look, `--dive-meter`, `set_dive`) the eye is under the water: the
+    /// exposure is the in-air card's, the dive's own meter (underwater.wgsl
+    /// `uw_meter`) the rest; false without the switch.
+    dive: bool,
     /// Whether any local light is lit this frame (street lamps, vehicle lamps or
     /// a bore's lamps, with the lights on): the lit fog has nothing to scatter otherwise.
     lights_live: bool,
@@ -1871,6 +1875,7 @@ impl SkyGpu {
                 smooth: false,
                 bore_depth: None,
                 tunnel_lamps: false,
+                dive: false,
                 lights_live: false,
                 sprites_live: false,
                 shops_live: false,
@@ -1950,6 +1955,16 @@ impl SkyGpu {
         let mut s = self.state.lock().unwrap();
         s.bore_depth = depth;
         s.tunnel_lamps = tunnel_lamps;
+    }
+
+    /// (water-look, `--dive-meter`; Renderer::update, before the look's update)
+    /// whether the eye is under the water. While it is, the exposure's target
+    /// is the in-air incident card's (no meter: the scene meter would read the
+    /// opaque frame before the water, lit as in air, which the submerged pass
+    /// replaces; the dome meter the sky the eye cannot see), and the
+    /// submerged pass meters its own modelled light (underwater.wgsl `uw_meter`).
+    pub fn set_dive(&self, submerged: bool) {
+        self.state.lock().unwrap().dive = submerged;
     }
 
     /// the atmosphere tables for other passes: (sky view, transmittance),
@@ -2431,7 +2446,9 @@ impl SkyGpu {
             (d, zone, t, full)
         });
         let mut meter_had_reading = false;
-        let meter = if o.meter && let Some((reading, shoulder)) = &scene {
+        let meter = if s.dive {
+            1.0
+        } else if o.meter && let Some((reading, shoulder)) = &scene {
             // the scene meter: a reading of this view (taken after the last cut or
             // turn) sets the exposure; its first snaps the adaptation (a new shot).
             // (`--smooth-time`: only a camera cut, as below; `step_smooth` converges.)
