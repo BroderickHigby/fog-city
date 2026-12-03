@@ -111,7 +111,7 @@ pub fn ceiling() -> bool {
 }
 
 /// The cores' version (`--garage-cores`): in the kit cache's key with them.
-pub const CORES_VERSION: u32 = 2;
+pub const CORES_VERSION: u32 = 3;
 static CORES: AtomicBool = AtomicBool::new(true);
 static CORES_PINNED: AtomicU8 = AtomicU8::new(0);
 
