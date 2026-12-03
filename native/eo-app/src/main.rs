@@ -877,6 +877,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             | "--facade-weather" | "--no-facade-weather" | "--canyon-glass" | "--no-canyon-glass"
             | "--facade-patina" | "--no-facade-patina" | "--window-depth" | "--no-window-depth" => {}
             "--drip-grime" | "--no-drip-grime" => {} // read by eo_render::facade::drip_grime_from_args
+            "--far-city" | "--no-far-city" => {} // read by eo_render::facade::far_city_from_args
             "--no-agent-occlusion" => a.look.facade &= !eo_render::facade::RUN_AGENT_HZB, // agents not tested against the pyramid
             "--no-probe-defer" => a.look.facade &= !eo_render::facade::RUN_PROBE_DEFER, // a probe face on any frame
             // canonical group 1: soft & distant shadows (`--soft-shadows` / `--no-soft-shadows`)

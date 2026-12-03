@@ -836,6 +836,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--pavement-age" | "--no-pavement-age" => g.pavement_age = Some(s == "--pavement-age"),
             "--streetscape-look" | "--no-streetscape-look" => {}
             "--facade-glass" | "--no-facade-glass" | "--far-facades" | "--no-far-facades" => {}
+            "--far-city" | "--no-far-city" => {} // read by eo_render::facade::far_city_from_args (and the far plane below)
             "--traffic-street-plan" | "--no-traffic-street-plan" => g.traffic_street_plan = Some(s == "--traffic-street-plan"),
             "--no-traffic-passing" | "--no-traffic-model-footprints"
             | "--no-traffic-recycle-spread" | "--no-traffic-lane-openings"
@@ -897,6 +898,9 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
     }
     tier.apply(&mut a);
     a.bench = o.bench;
+    if eo_render::facade::far_city_from_args() {
+        a.far = eo_render::camera::FAR_CITY_FAR_M; // (`--far-city`) the play camera reaches across the Bay
+    }
     if let Some(on) = screen_gi {
         a.look.screen_gi = on;
         a.look.dome_env = on;
