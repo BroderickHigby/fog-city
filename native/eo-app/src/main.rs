@@ -1454,13 +1454,24 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                 // stands well over the carpet (ground + openGroundLift) the JS also keeps it above.
                 let o = &sw.o;
                 let mut s = eo_landmarks::LandmarkSet::default();
-                let r = s.add_plazas_with(&root, &|x, z| sw.buildings.contains(x, z), &fps, &|x, z| sw.ground(x, z) + o.footway_lift, &|x, z| sw.paved_at(x, z), o.verge_max_drop, bay_tones)?; // bay tones
+                // Real surface paving only — never let tucked `Layer::Verge` skirts punch holes
+                // out of granite plazas (e.g. Harry Bridges Plaza / Ferry Building forecourt)!
+                let surface_paved_at = |x: f64, z: f64| match sw.paved_layer_at(x, z) {
+                    Some(
+                        eo_street::Layer::Sidewalk
+                        | eo_street::Layer::CurbTop
+                        | eo_street::Layer::Ramp
+                        | eo_street::Layer::Carriageway,
+                    ) => sw.paved_at(x, z),
+                    _ => None,
+                };
+                let r = s.add_plazas_with(&root, &|x, z| sw.buildings.contains(x, z), &fps, &|x, z| sw.ground(x, z) + o.footway_lift, &surface_paved_at, o.verge_max_drop, bay_tones)?; // bay tones
                 let carpet = |x: f64, z: f64| sw.carpet_y(x, z);
                 let pr = s.add_promenades(&carpet, &carpet);
                 // the Ferry Building on the footway datum (eo-landmarks ferry_building.rs) and the
                 // corridor's streetcar rails in the drawn paving, a paint step over the junction paint.
                 if bay_tones {
-                    let _ = s.add_ferry_building(&|x, z| sw.ground(x, z) + o.footway_lift, &|x, z| sw.paved_at(x, z), &|x, z| sw.carpet_y(x, z));
+                    let _ = s.add_ferry_building(&|x, z| sw.ground(x, z) + o.footway_lift, &surface_paved_at, &|x, z| sw.carpet_y(x, z));
                     let lift = o.junction_paint_lift + (o.junction_paint_lift - o.marking_lift).abs();
                     if let Err(e) = s.add_tram_tracks(&root, &|x, z| sw.surface_at(x, z, None), lift) {
                         eprintln!("warning: streetcar rails not built ({e:#})");

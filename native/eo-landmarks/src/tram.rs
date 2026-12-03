@@ -108,7 +108,11 @@ pub fn load_corridor_ways(repo_root: &std::path::Path, centre_surveyed: [f64; 2]
     let k = eo_data::groundscale::scale();
     let mut out = Vec::new();
     for w in r.rail_ways {
-        if !(w.railway == "tram" || w.railway == "light_rail") || w.points.len() < 4 {
+        // In SF open data, `railway == "tram"` holds the surface historic F-Market & E-Embarcadero
+        // streetcar tracks, whereas `railway == "light_rail"` along the Market/Embarcadero corridor
+        // consists of underground Muni Metro subway tunnels & turnback loops (tunnel tag omitted on
+        // export) that must never be projected onto Market Street's surface sidewalks.
+        if w.railway != "tram" || w.points.len() < 4 {
             continue;
         }
         let pts: Vec<[f64; 2]> = w.points.chunks_exact(2).map(|c| [c[0], c[1]]).collect();
@@ -169,6 +173,13 @@ fn resample(line: &[[f64; 2]], step: f64) -> Vec<([f64; 2], [f64; 2])> {
         .collect()
 }
 
+/// Flush embedded concrete/asphalt trackway bed separating surface streetcar rails from
+/// scored pedestrian sidewalks (linear weathered dark-concrete & bituminous header edge).
+pub const BED_MARGIN_M: f64 = 0.28;
+pub const BED_HEADER_M: f64 = 0.06;
+pub const BED_LINEAR: Rgb = [0.145, 0.140, 0.132];
+pub const BED_HEADER_LINEAR: Rgb = [0.085, 0.082, 0.078];
+
 pub struct Tracks {
     /// The running heads (polished steel; with the finish, the worn band only).
     pub heads: Frozen,
@@ -178,6 +189,8 @@ pub struct Tracks {
     pub sides: Frozen,
     /// With the polish: the burnished strip down the middle of each band (else empty).
     pub polish: Frozen,
+    /// With the finish: flush weathered concrete trackway slab & header seam under the rails.
+    pub bed: Frozen,
     /// The burnished strips and the sealant joints are drawn (`features::rail_polish`).
     pub polished: bool,
     pub tracks: usize,
@@ -203,8 +216,20 @@ pub fn build_polished(ways: &[Vec<[f64; 2]>], surface_at: &dyn Fn(f64, f64) -> f
     let mut grooves = MeshArrays::new("tram:grooves");
     let mut sides = MeshArrays::new("tram:sides");
     let mut polished = MeshArrays::new("tram:polish");
+    let mut bed = MeshArrays::new("tram:bed");
     let mut metres = 0.0;
     let half = GAUGE_M / 2.0;
+    let bed_strips: Vec<(f64, f64, Rgb)> = if finish {
+        let m = BED_MARGIN_M;
+        let h = BED_HEADER_M;
+        vec![
+            (-half - m - h, -half - m, BED_HEADER_LINEAR),
+            (-half - m, half + m, BED_LINEAR),
+            (half + m, half + m + h, BED_HEADER_LINEAR),
+        ]
+    } else {
+        vec![]
+    };
     // lateral strips (from, to) off the centreline: each rail's head outside
     // the gauge face, its groove inside it.
     let (head_strips, groove_strips, side_strips): (Vec<(f64, f64)>, Vec<(f64, f64)>, Vec<(f64, f64)>) = if finish {
@@ -260,6 +285,18 @@ pub fn build_polished(ways: &[Vec<[f64; 2]>], surface_at: &dyn Fn(f64, f64) -> f
                 let (x, z) = (p[0] + n[0] * o, p[1] + n[1] * o);
                 [x, surface_at(x, z) + lift, z]
             };
+            let bed_lift = (lift - 0.004).max(0.006);
+            let at_bed = |p: [f64; 2], n: [f64; 2], o: f64| {
+                let (x, z) = (p[0] + n[0] * o, p[1] + n[1] * o);
+                [x, surface_at(x, z) + bed_lift, z]
+            };
+            for &(o0, o1, col) in &bed_strips {
+                let q = [at_bed(p0, n0, o0), at_bed(p1, n1, o0), at_bed(p1, n1, o1), at_bed(p0, n0, o1)];
+                let e1 = [q[1][0] - q[0][0], q[1][2] - q[0][2]];
+                let e2 = [q[3][0] - q[0][0], q[3][2] - q[0][2]];
+                let up = e1[1] * e2[0] - e1[0] * e2[1] > 0.0;
+                if up { bed.quad_n(q[0], q[1], q[2], q[3], col, [0.0, 1.0, 0.0]) } else { bed.quad_n(q[3], q[2], q[1], q[0], col, [0.0, 1.0, 0.0]) }
+            }
             for (strips, m) in [(&head_strips, &mut heads), (&polish_strips, &mut polished), (&groove_strips, &mut grooves), (&side_strips, &mut sides)] {
                 for &(o0, o1, col) in strips.iter() {
                     let (o0, o1) = (&o0, &o1);
@@ -273,7 +310,7 @@ pub fn build_polished(ways: &[Vec<[f64; 2]>], surface_at: &dyn Fn(f64, f64) -> f
             }
         }
     }
-    Tracks { heads: heads.freeze(), grooves: grooves.freeze(), sides: sides.freeze(), polish: polished.freeze(), polished: polish, tracks: ways.len(), metres }
+    Tracks { heads: heads.freeze(), grooves: grooves.freeze(), sides: sides.freeze(), polish: polished.freeze(), bed: bed.freeze(), polished: polish, tracks: ways.len(), metres }
 }
 
 #[cfg(test)]
