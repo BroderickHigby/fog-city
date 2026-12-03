@@ -81,10 +81,10 @@ pub const CANOPY_DEPTH_M: f32 = 0.8;
 pub const STAGES: [f32; 3] = [0.70, 0.17, 0.13];
 /// The distance bands (m) between the templates: near to mid across the first
 /// pair, mid to far across the second, the far plants fading out across the
-/// third. Measured from the eye to the plant's column. Keeps the 0-11 m
+/// third. Measured from the eye to the plant's column. Keeps the 0-17 m
 /// foreground and overhead canopy in the crisp near template without screen-door
 /// dither hand-over holes against Snell's window.
-pub const LOD_M: [f32; 6] = [11.0, 13.5, 20.0, 24.0, 38.0, 44.0];
+pub const LOD_M: [f32; 6] = [17.0, 19.5, 26.0, 30.0, 40.0, 46.0];
 /// Tiles each way round the eye's tile with plants (and far rocks): the far
 /// layer reaches `FAR_RING` x 6 m (42 m) at least.
 pub const FAR_RING: i32 = 7;
@@ -201,7 +201,7 @@ fn rock_top(p: Vec2, rocks: &[Instance], bounds: &[(Vec3, Vec3); 4]) -> Option<f
 }
 
 /// Surface lookup across Franciscan `reef_life::Rock` meshes at `p`: returns
-/// the highest hit `(y, normal)` on an upper rock surface (`normal.y >= 0.58`).
+/// the highest hit `(y, normal)` on a flat-enough upper rock crown (`normal.y >= 0.72`).
 fn reef_rock_top(p: Vec2, rocks: &[super::reef_life::Rock], tris: &[Vec<[Vec3; 3]>]) -> Option<(f32, Vec3)> {
     let mut best: Option<(f32, Vec3)> = None;
     for r in rocks {
@@ -211,7 +211,28 @@ fn reef_rock_top(p: Vec2, rocks: &[super::reef_life::Rock], tris: &[Vec<[Vec3; 3
             best = Some((y, n));
         }
     }
-    best.filter(|(_, n)| n.y >= 0.58)
+    best.filter(|(_, n)| n.y >= 0.72)
+}
+
+/// Check that the full holdfast footprint (`radius` around `p`) rests on solid rock
+/// without overhanging a cliff dropoff, returning the lowest supporting rim height.
+fn reef_rock_seat(p: Vec2, center_y: f32, radius: f32, rocks: &[super::reef_life::Rock], tris: &[Vec<[Vec3; 3]>]) -> Option<f32> {
+    let mut low = center_y;
+    for off in [Vec2::new(radius, 0.0), Vec2::new(-radius, 0.0), Vec2::new(0.0, radius), Vec2::new(0.0, -radius)] {
+        let mut hit: Option<f32> = None;
+        for r in rocks {
+            let Some(mesh_tris) = tris.get(r.mesh) else { continue };
+            if let Some((y, _)) = super::reef_life::rock_surface(r, mesh_tris, p + off) {
+                hit = Some(hit.map_or(y, |h| h.max(y)));
+            }
+        }
+        let y = hit?;
+        if (center_y - y).abs() > 0.14 {
+            return None;
+        }
+        low = low.min(y);
+    }
+    Some(low)
 }
 
 /// The plants of tile `(x, z)` anchored strictly to `reef_life` rocks (both
@@ -327,8 +348,9 @@ pub fn plants_on_reef(
                     ((0.3 + 1.7 * u1).min(prelim_col * 0.9), 0.32 + 0.28 * u2, 0.1 + 0.2 * u3)
                 }
             };
-            // Seat holdfast crown snugly into the rock so every hapteron grips stone.
-            let root_y = rock_y - 0.025 * size;
+            // Ensure the full holdfast haptera skirt lands on rock (never overhanging a cliff edge).
+            let Some(seat_y) = reef_rock_seat(p, rock_y, 0.16 * size, rocks, tris) else { continue };
+            let root_y = seat_y - 0.03 * size;
             let column = SEA - CANOPY_DEPTH_M - root_y;
             out.push(Plant {
                 root: Vec3::new(p.x, root_y, p.y),

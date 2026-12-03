@@ -138,6 +138,13 @@ fn rl_rock_cover(i:LifeOut,world:vec3f,n0:vec3f,footprint:f32)->RockCover {
     m=reef_material(14u,world,i.local,dpdx(i.world),dpdy(i.world),m,1.);
     let scan_luma=clamp(dot(m.colour,vec3f(.3,.5,.2))*3.4,.35,1.85);
     var bare=select(i.color.rgb*1.25,mix(m.colour*1.10,i.color.rgb*scan_luma*1.32,0.52),REEF_MATERIALS);
+    // Multi-scale Franciscan mineral speckle and micro-cleft grain so even small 0.3-0.5 m
+    // surf cobbles (smaller than the 2 m scan tile) keep crisp weathered stone texture.
+    let mineral_m=rl_fbm(p*6.2+vec3f(3.7,1.9,8.3));
+    let mineral_f=mix(0.5,stone_noise(p*24.0+mineral_m*2.4),exp(-45.*footprint));
+    let mineral_g=mix(0.5,stone_noise(p*68.0),exp(-180.*footprint));
+    let vein=smoothstep(0.66,0.92,abs(rl_fbm(p*9.5+vec3f(14.1,5.3,2.7))-0.5)*2.0);
+    bare=mix(bare,bare*vec3f(1.22,1.15,1.02),vein*0.32)*(0.74+0.34*mineral_m+0.24*(mineral_f-0.5)+0.16*(mineral_g-0.5));
     var n=m.n;
     let fine=exp(-180.*footprint);   // centimetre detail fades out before it can shimmer
     let mid=exp(-45.*footprint);
@@ -152,7 +159,7 @@ fn rl_rock_cover(i:LifeOut,world:vec3f,n0:vec3f,footprint:f32)->RockCover {
     let n3=rl_fbm(p*1.4+41.);
     let sand=vec3f(.27,.225,.145);
     var alb=bare;
-    var h=0.;
+    var h=0.0055*(mineral_m-0.5)*mid+0.0028*(mineral_f-0.5)*fine;
     var rough=m.rough;
     if region==2u {
         // The Bay: barnacles and mussels near the surface, silt over upper faces.
@@ -168,15 +175,19 @@ fn rl_rock_cover(i:LifeOut,world:vec3f,n0:vec3f,footprint:f32)->RockCover {
         let film=smoothstep(.4,.8,up)*(1.-smoothstep(.8,2.5,depth))*smoothstep(.4,.6,n3);
         alb=mix(alb,vec3f(.07,.12,.03),film*.65);
         alb=mix(alb,vec3f(.14,.115,.085)*(.8+.4*n2),silt*.85);
-        h=.004*cells.x*barnacle*(1.-silt)+.006*mussel*stone_noise(p*60.);
+        h+=.004*cells.x*barnacle*(1.-silt)+.006*mussel*stone_noise(p*60.);
     } else if region==1u {
-        // Surf-scoured shallow Pacific stone (e.g. Ocean Beach): keep the crisp
-        // triplanar coastal stone scan, subtle fracture contrast and fine sand dust
-        // near the foot — never flatten into untextured grey clay.
-        let algae_film=smoothstep(.45,.78,n2)*top*.30;
-        alb=mix(bare,vec3f(.09,.095,.055),algae_film);
-        alb=mix(alb,sand*(.85+.3*n1),foot*.38);
-        rough=mix(rough,0.52,0.35);
+        // Surf-scoured shallow Pacific stone (e.g. Ocean Beach): keep rich weathered
+        // Franciscan granite/greywacke mineral contrast, pitted micro-relief, thin olive
+        // biofilm on sheltered crowns, and sand burial round the foot.
+        let pit=stone_noise(p*vec3f(11.,19.,11.)+mineral_m*2.1);
+        let dark_speck=smoothstep(0.62,0.86,stone_noise(p*34.0));
+        alb=bare*mix(vec3f(1.06,1.02,0.94),vec3f(0.56,0.52,0.46),dark_speck*0.65)*(0.80+0.42*pit);
+        let algae_film=smoothstep(.48,.78,n2)*top*.26;
+        alb=mix(alb,vec3f(.10,.105,.055),algae_film);
+        alb=mix(alb,sand*(.85+.3*n1),foot*.46);
+        h+=0.008*(pit-0.5)*mid-0.0035*dark_speck*fine;
+        rough=mix(rough,0.58,0.35);
     } else {
         // Pacific rocky reef at 5-15 m: weathered Franciscan rock with smooth
         // organic patches of crustose coralline, red turf, strawberry anemones & sponges.
