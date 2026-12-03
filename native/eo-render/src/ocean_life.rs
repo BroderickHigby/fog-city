@@ -127,6 +127,10 @@ struct Draw {
 struct Window {
     cell: Option<(i32, i32)>,
     canopy_bands: u8,
+    /// The lower corner of the window the canopy map in the texture covers.
+    canopy_origin: Vec2,
+    /// (`--kelp-forest`) the next canopy map, made over a few frames.
+    canopy_job: Option<canopy::Job>,
     visible: bool,
     groups: [Draw; KINDS.len()],
     /// The fouled piles (`--pier-piles`) after every habitat kind.
@@ -145,6 +149,8 @@ struct Window {
 pub(crate) struct HabitatView {
     pub wet: bool,
     pub canopy_bands: u8,
+    /// Where the canopy map lies: its lower corner (x, z) in the world.
+    pub canopy_origin: Vec2,
 }
 
 /// The stones the habitat draws, as a body meets them (eo-player's swimmer,
@@ -510,6 +516,8 @@ impl OceanLife {
             window: Mutex::new(Window {
                 cell: None,
                 canopy_bands: 0,
+                canopy_origin: Vec2::ZERO,
+                canopy_job: None,
                 visible: false,
                 sediment_indices: 0,
                 bed: Vec::new(),
@@ -566,7 +574,7 @@ impl OceanLife {
         w.visible = column.is_some_and(|s| s.shore > -12. && cam.eye.y > s.floor - 1.);
         if !w.visible {
             w.diver = None;
-            return HabitatView { wet, canopy_bands: 0 };
+            return HabitatView { wet, canopy_bands: 0, canopy_origin: w.canopy_origin };
         }
         let diver = (self.env & ENV_FISH_FLIGHT != 0).then(|| {
             let threat = w.body.unwrap_or(cam.eye);
@@ -595,6 +603,12 @@ impl OceanLife {
         if w.cell != Some((cell.x, cell.y)) {
             self.rebuild(&mut w, q, cell, canopy_map, look);
         }
+        if let (Some(job), Some(texture)) = (&mut w.canopy_job, canopy_map) {
+            if let Some((bands, origin)) = job.step(q, texture) {
+                (w.canopy_bands, w.canopy_origin) = (bands, origin);
+                w.canopy_job = None;
+            }
+        }
         if let Some(kelp) = &self.kelp {
             kelp.update(q, cam, &self.sampler);
         }
@@ -614,7 +628,7 @@ impl OceanLife {
         };
         view.ripples.copy_from_slice(&w.ripples);
         q.write_buffer(&self.view, 0, bytemuck::bytes_of(&view));
-        HabitatView { wet, canopy_bands: w.canopy_bands }
+        HabitatView { wet, canopy_bands: w.canopy_bands, canopy_origin: w.canopy_origin }
     }
 
     /// A new tile under the eye: the window's placements, its bed and lattice.
@@ -708,8 +722,17 @@ impl OceanLife {
             }
             if let Some(texture) = canopy_map {
                 let discs = self.kelp.as_ref().map(|k| k.canopy(centre)).unwrap_or_default();
-                w.canopy_bands = canopy::write(q, texture, centre,
-                    self.leaf_area.iter().zip(field::CROWN_KINDS.map(plants)).map(|(leaves, stands)| (leaves.as_slice(), stands)), &discs);
+                let stands = self.leaf_area.iter().zip(field::CROWN_KINDS.map(plants)).map(|(leaves, stands)| (leaves.as_slice(), stands));
+                if discs.is_empty() {
+                    w.canopy_bands = canopy::write(q, texture, centre, stands, &discs);
+                    w.canopy_origin = canopy::origin(centre);
+                    w.canopy_job = None;
+                } else {
+                    // (`--kelp-forest`) a forest's map over this frame and the next two
+                    // (its ~2000 discs took ~1 ms in one frame); the old map stays
+                    // where it was until then (`update`).
+                    w.canopy_job = Some(canopy::Job::new(centre, stands, discs));
+                }
             }
         }
         if let Some(piles) = &self.piles {

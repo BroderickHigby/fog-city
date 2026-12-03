@@ -356,7 +356,8 @@ struct WaterUniform {
     // the identity (0, 0, 1, 1) without a field
     wv_extra: [f32; 4],
     // x the sea's reach's extra run south (m; `CINEMATIC_SOUTH_REACH_M` under the
-    // cinematic look, stage L5, else 0: water_common.wgsl `wg_reach`); y the occupied canopy depth bands
+    // cinematic look, stage L5, else 0: water_common.wgsl `wg_reach`); y the occupied canopy depth bands;
+    // zw the canopy map's lower corner (x, z; ocean_life canopy.wgsl)
     reach: [f32; 4],
     // (water-look) the open Pacific's water as the diver sees it (eo-water `dive::Channels::pack`):
     // c (1/m) with w the visibility (m), b, Kd, and the radiance looking down, level and up per unit Ed
@@ -1740,7 +1741,7 @@ impl WaterGpu {
             wv_gn: { let n = eo_water::waves::EXPO_WIND_NODES.map(|v| v as f32); [[n[0], n[1], n[2], n[3]], [n[4], n[5], n[6], n[7]]] },
             wv_xa: pg.xa,
             wv_extra: self.extra_frame,
-            reach: [st.south_m, mapped_ocean.map_or(0., |v| f32::from(v.canopy_bands)), 0.0, 0.0],
+            reach: [st.south_m, mapped_ocean.map_or(0., |v| f32::from(v.canopy_bands)), mapped_ocean.map_or(0., |v| v.canopy_origin.x), mapped_ocean.map_or(0., |v| v.canopy_origin.y)],
             dive: st.dive_rows,
         };
         queue.write_buffer(&self.uniform_buf, 0, bytemuck::bytes_of(&u));
