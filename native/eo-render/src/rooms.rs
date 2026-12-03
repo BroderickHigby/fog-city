@@ -559,17 +559,47 @@ impl RoomAtlas {
     }
 }
 
-/// Interior room atlas bound at `@group(0) @binding(30)` (`rm_atlas`), or a 1x1 stand-in.
+/// Interior room atlas bound at `@group(0) @binding(30)` (`rm_atlas`), plus the
+/// Stage 2 hybrid normal/roughness/night-lightmap/emissive array bound at
+/// `@group(0) @binding(37)` (`rm_atlas_nrd`, 1x1x1 neutral stand-in when
+/// `--no-hybrid-rooms` or Cycles assets are unavailable).
 pub struct RoomsGpu {
     pub texture: wgpu::Texture,
     pub view: wgpu::TextureView,
-    /// Bytes allocated on the GPU (0 for the stand-in).
+    pub nrd_texture: wgpu::Texture,
+    pub nrd_view: wgpu::TextureView,
+    /// Bytes allocated on the GPU (0 for stand-ins).
     pub bytes: u64,
     pub layers: u32,
+    /// True when the Cycles-baked dual hybrid atlas is loaded into both arrays.
+    pub is_hybrid: bool,
 }
 
 static ATLAS_JOB: std::sync::Mutex<Option<std::thread::JoinHandle<RoomAtlas>>> = std::sync::Mutex::new(None);
 static ATLAS_DONE: std::sync::OnceLock<std::sync::Arc<RoomAtlas>> = std::sync::OnceLock::new();
+type HybridAtlasEntry = (std::path::PathBuf, bool, std::sync::Arc<eo_assets::interiors::HybridRoomAtlas>);
+static HYBRID_ATLAS_CACHE: std::sync::Mutex<Option<HybridAtlasEntry>> = std::sync::Mutex::new(None);
+
+fn load_hybrid_atlas_cached(
+    repo_root: &std::path::Path,
+    bc7: bool,
+) -> anyhow::Result<Option<std::sync::Arc<eo_assets::interiors::HybridRoomAtlas>>> {
+    {
+        let guard = HYBRID_ATLAS_CACHE.lock().unwrap();
+        if let Some((ref cached_root, cached_bc7, ref atlas)) = *guard {
+            if cached_root == repo_root && cached_bc7 == bc7 {
+                return Ok(Some(atlas.clone()));
+            }
+        }
+    }
+    let loaded = eo_assets::interiors::load_atlas_cached(repo_root, Some(&eo_assets::default_cache_dir()), bc7)?;
+    let Some(atlas) = loaded else {
+        return Ok(None);
+    };
+    let arc = std::sync::Arc::new(atlas);
+    *HYBRID_ATLAS_CACHE.lock().unwrap() = Some((repo_root.to_path_buf(), bc7, arc.clone()));
+    Ok(Some(arc))
+}
 
 /// Start synthesizing or loading the interior room atlas on a worker thread.
 pub fn start_atlas() {
@@ -601,9 +631,68 @@ pub fn built_atlas() -> Option<std::sync::Arc<RoomAtlas>> {
     Some(ATLAS_DONE.get_or_init(|| std::sync::Arc::new(a)).clone())
 }
 
+fn nrd_stand_in(device: &wgpu::Device, queue: &wgpu::Queue) -> (wgpu::Texture, wgpu::TextureView) {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("rooms-atlas-nrd-stand-in"),
+        size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    // Neutral tangent-space normal (0, 0, +1) -> (128, 128), roughness 1.0 (255), zero night_lm/emit (0).
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+        &[128, 128, 255, 0],
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4), rows_per_image: Some(1) },
+        wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+    );
+    let view = texture.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
+    (texture, view)
+}
+
 impl RoomsGpu {
-    /// Upload the 24-room interior texture array (or a 1x1 stand-in when `--no-room-atlas`).
+    /// Upload the 24-room interior texture array (or dual Cycles-baked BC7 arrays when
+    /// `--hybrid-rooms` is active, falling back to a 1x1 stand-in when `--no-room-atlas`).
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        Self::new_with(device, queue, crate::look::shader_features().hybrid_rooms, None)
+    }
+
+    /// Explicit constructor allowing callers/tests to pass `hybrid_rooms` and `repo_root`.
+    pub fn new_with(device: &wgpu::Device, queue: &wgpu::Queue, hybrid_rooms: bool, repo_root: Option<&std::path::Path>) -> Self {
+        if hybrid_rooms {
+            let root = repo_root
+                .map(std::path::PathBuf::from)
+                .or_else(eo_kit::repo_root)
+                .or_else(|| eo_data::DataPaths::discover().ok().map(|p| p.repo_root));
+            let bc7 = device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
+            if let Some(root) = root {
+                match load_hybrid_atlas_cached(&root, bc7) {
+                    Ok(Some(a)) => {
+                        eprintln!(
+                            "rooms hybrid atlas: {} rooms ({} layers x {} px, {} mips, {}, {:.1} MB) {} in {:.0} ms",
+                            a.rooms,
+                            a.layers,
+                            a.res,
+                            a.mips,
+                            if a.bc7 { "BC7" } else { "RGBA8" },
+                            a.total_bytes() as f64 / (1024.0 * 1024.0),
+                            if a.from_cache { "loaded from cache" } else { "cooked" },
+                            a.ms
+                        );
+                        return Self::upload_hybrid(device, queue, &a);
+                    }
+                    Ok(None) => {
+                        eprintln!("rooms hybrid atlas: {} not present; falling back to legacy room atlas", eo_assets::interiors::PROVENANCE_REL);
+                    }
+                    Err(err) => {
+                        eprintln!("rooms hybrid atlas: refusing invalid/drifted assets ({err:#}); falling back to legacy room atlas");
+                    }
+                }
+            }
+        }
         start_atlas();
         match built_atlas() {
             Some(a) => {
@@ -621,6 +710,11 @@ impl RoomsGpu {
             }
             None => Self::stand_in(device, queue),
         }
+    }
+
+    /// Texture view bound at `@group(0) @binding(37)` (`rm_atlas_nrd`).
+    pub fn nrd_view(&self) -> &wgpu::TextureView {
+        &self.nrd_view
     }
 
     pub fn stand_in(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
@@ -641,7 +735,61 @@ impl RoomsGpu {
             wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
         );
         let view = texture.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
-        Self { texture, view, bytes: 0, layers: 1 }
+        let (nrd_texture, nrd_view) = nrd_stand_in(device, queue);
+        Self { texture, view, nrd_texture, nrd_view, bytes: 0, layers: 1, is_hybrid: false }
+    }
+
+    /// Upload a verified Stage 2 dual hybrid interior atlas (`rm_atlas` sRGB + `rm_atlas_nrd` linear).
+    pub fn upload_hybrid(device: &wgpu::Device, queue: &wgpu::Queue, a: &eo_assets::interiors::HybridRoomAtlas) -> Self {
+        let (color_fmt, nrd_fmt) = if a.bc7 {
+            (wgpu::TextureFormat::Bc7RgbaUnormSrgb, wgpu::TextureFormat::Bc7RgbaUnorm)
+        } else {
+            (wgpu::TextureFormat::Rgba8UnormSrgb, wgpu::TextureFormat::Rgba8Unorm)
+        };
+        let make_arr = |label: &str, format: wgpu::TextureFormat| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d { width: a.res, height: a.res, depth_or_array_layers: a.layers },
+                mip_level_count: a.mips,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            })
+        };
+        let write_arr = |tex: &wgpu::Texture, layers: &[Vec<Vec<u8>>]| {
+            for (layer, mips) in layers.iter().enumerate() {
+                for (mip, bytes) in mips.iter().enumerate() {
+                    let side = (a.res >> mip).max(1);
+                    let (bpr, rpi, w, h) = if a.bc7 {
+                        let blocks = side.div_ceil(4);
+                        (blocks * 16, blocks, blocks * 4, blocks * 4)
+                    } else {
+                        (side * 4, side, side, side)
+                    };
+                    debug_assert_eq!(bytes.len(), (bpr * rpi) as usize, "hybrid atlas layer {layer} mip {mip} size mismatch");
+                    queue.write_texture(
+                        wgpu::TexelCopyTextureInfo {
+                            texture: tex,
+                            mip_level: mip as u32,
+                            origin: wgpu::Origin3d { x: 0, y: 0, z: layer as u32 },
+                            aspect: wgpu::TextureAspect::All,
+                        },
+                        bytes,
+                        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bpr), rows_per_image: Some(rpi) },
+                        wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+                    );
+                }
+            }
+        };
+        let texture = make_arr("rooms-hybrid-atlas-color", color_fmt);
+        let nrd_texture = make_arr("rooms-hybrid-atlas-nrd", nrd_fmt);
+        write_arr(&texture, &a.color_layers);
+        write_arr(&nrd_texture, &a.nrd_layers);
+        let view = texture.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
+        let nrd_view = nrd_texture.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
+        Self { texture, view, nrd_texture, nrd_view, bytes: a.total_bytes() as u64, layers: a.layers, is_hybrid: true }
     }
 
     fn upload(device: &wgpu::Device, queue: &wgpu::Queue, a: &RoomAtlas) -> Self {
@@ -672,7 +820,8 @@ impl RoomsGpu {
             }
         }
         let view = texture.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
-        Self { texture, view, bytes: a.total_bytes(), layers: ATLAS_LAYERS }
+        let (nrd_texture, nrd_view) = nrd_stand_in(device, queue);
+        Self { texture, view, nrd_texture, nrd_view, bytes: a.total_bytes(), layers: ATLAS_LAYERS, is_hybrid: false }
     }
 }
 
@@ -2318,5 +2467,52 @@ mod tests {
         assert_eq!(decoded.layers, a.layers);
         encoded[64] ^= 0x55;
         assert!(atlas::decode_cache(&encoded).is_none(), "corrupted cache rejected");
+    }
+
+    #[test]
+    fn rooms_gpu_stand_in_and_dual_hybrid_upload() {
+        let opts = crate::GpuOptions::default();
+        let Ok(ctx) = crate::GpuContext::new(crate::GpuContext::create_instance(&opts), None, opts) else {
+            return;
+        };
+        let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let st = RoomsGpu::stand_in(&ctx.device, &ctx.queue);
+        assert!(!st.is_hybrid && st.bytes == 0 && st.layers == 1);
+        let _ = st.nrd_view();
+
+        // Synthetic 1-room (2-layer) dual atlas upload in both RGBA8 and BC7 (when supported).
+        let res = 64u32;
+        let mips = 4u32; // 64 -> 32 -> 16 -> 8 (4x4 per quadrant = 1 BC7 block)
+        let n_px = (res * res) as usize;
+        let c0: Vec<u8> = [180u8, 160, 140, 0].repeat(n_px);
+        let c1: Vec<u8> = [120u8, 95, 70, 200].repeat(n_px);
+        let n0: Vec<u8> = [128u8, 128, 180, 140].repeat(n_px);
+        let n1: Vec<u8> = [128u8, 128, 110, 40].repeat(n_px);
+        let mut formats = vec![false];
+        if ctx.device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC) {
+            formats.push(true);
+        }
+        for bc7 in formats {
+            let ([cl0, cl1], [nl0, nl1]) = eo_assets::interiors::cook_room_layers(&c0, &c1, &n0, &n1, res, mips, bc7).expect("cook synthetic room");
+            let atlas = eo_assets::interiors::HybridRoomAtlas {
+                rooms: 1,
+                layers: 2,
+                res,
+                mips,
+                bc7,
+                card_depths: eo_assets::interiors::DEFAULT_CARD_DEPTHS,
+                color_layers: vec![cl0, cl1],
+                nrd_layers: vec![nl0, nl1],
+                from_cache: false,
+                ms: 0.0,
+                manifest_sha256: String::new(),
+            };
+            let gpu = RoomsGpu::upload_hybrid(&ctx.device, &ctx.queue, &atlas);
+            assert!(gpu.is_hybrid && gpu.layers == 2 && gpu.bytes == atlas.total_bytes() as u64 && gpu.bytes > 0);
+            let _ = gpu.nrd_view();
+        }
+        if let Some(err) = pollster::block_on(scope.pop()) {
+            panic!("wgpu validation error in RoomsGpu dual hybrid upload: {err}");
+        }
     }
 }

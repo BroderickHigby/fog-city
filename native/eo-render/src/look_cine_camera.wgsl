@@ -408,10 +408,12 @@ fn cam_flare(pos: vec2<f32>, dims: vec2<f32>) -> vec3<f32> {
 /// The camera model's display value of a pixel.
 fn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {
     var c = cam_lens(pos, dims);
-    // keep gameplay crisp: only apply subtle shallow-focus soften past a 1.25 px circle of confusion.
+    // keep gameplay crisp: bypass legacy single-pass cam_dof when dedicated 3-pass DoF (`--dof`)
+    // runs or `--no-dof` zeroes `cam4.w`; otherwise only apply past a 1.25 px circle of confusion.
+    let pillar5_dof = SF_DOF && (u32(look.fog_color.w + 0.5) & 16u) != 0u;
     let a0 = textureLoad(hdr, vec2<i32>(pos), 0).a;
-    let coc0 = cam_coc(a0, dims);
-    if (coc0 > 1.25 && cine.cam2.z < 1.5) {
+    let coc0 = select(cam_coc(a0, dims), 0.0, pillar5_dof);
+    if (!pillar5_dof && coc0 > 1.25 && cine.cam2.z < 1.5) {
         c = cam_dof(pos, dims, c, a0, coc0);
     }
     if (any(c != c)) {
@@ -435,10 +437,12 @@ fn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {
     // (`--camera-sharpen`: stronger, `cam5.w`, with its unsharp band)
     c = mix(cam_sharpen(vec2<i32>(pos), c, e0 * cam_state.gain, select(CAM_SHARPEN, cine.cam5.w, SF_CAM_SHARPEN)), c, smoothstep(0.6, 1.5, coc0));
     // the bloom, energy kept: the pixel gives up the share the lens spreads
-    // (`cam_bloom_part`, as the prefilter took it) and the levels give it back.
-    if (skyu.bloom.w > 0.5) {
+    // (`cam_bloom_part`, as the prefilter took it at adapted exposure) and the levels give it back.
+    // Skipped when photo mode already composited bloom upstream (`SF_PHOTO_MODE && cine.bloom.y > 0.5`).
+    if (skyu.bloom.w > 0.5 && !(SF_PHOTO_MODE && cine.bloom.y > 0.5)) {
         let b = max(textureSampleLevel(bloom_tex, ph_lin, pos / dims, 0.0).rgb, vec3<f32>(0.0));
-        c = max(c - cam_bloom_part(c, e0), vec3<f32>(0.0)) + b;
+        let g_bloom = select(1.0, clamp(cam_state.gain, 0.0625, 16.0), cam_state.init > 0.5 && cam_state.gain > 0.0 && cam_state.gain == cam_state.gain);
+        c = max(c - cam_bloom_part(c, e0 * g_bloom), vec3<f32>(0.0)) + b;
     }
     // (`--white-balance`) the camera's balance on the scene's light (cine_camera.wgsl `cam_adapt`).
     // (and the hour's preset, `cam7`: a warm golden hour, a cool blue hour, in the scene before the curve)

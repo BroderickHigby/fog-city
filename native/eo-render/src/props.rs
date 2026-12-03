@@ -1062,6 +1062,8 @@ pub struct PropsGpu {
     wire_cull_bg_c: wgpu::BindGroup,
     wire_draw_bg: wgpu::BindGroup,
     wire_pipe: wgpu::RenderPipeline,
+    /// (`--taa-polish`) Post-resolve analytic tent-CDF street wire overlay pipeline (unjittered, `ColorWrites::COLOR`).
+    wire_overlay_pipe: Option<wgpu::RenderPipeline>,
     wire_look: WireLook,
     // lamp lights for the night lighting (kept, not read yet).
     lights: wgpu::Buffer,
@@ -1073,6 +1075,8 @@ pub struct PropsGpu {
     lens_scale: Mutex<f32>,
     face_count: u32,
     dome: [f32; 4],
+    /// (`--rt-reflect`, `--glass-rt`) cooked prop models for `RtScene::set_prop_library` (None when RT off).
+    rt_lib: Option<crate::rt_scene::RtDynLibrary>,
     /// GPU bytes allocated here.
     pub bytes: u64,
 }
@@ -1225,9 +1229,13 @@ impl PropsGpu {
             d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: &contents, usage })
         };
         let empty = |label: &str, size: u64, usage: wgpu::BufferUsages| d.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: size.max(16).next_multiple_of(16), usage, mapped_at_creation: false });
-        // (also read as storage by the lamp and headlight shadow maps' casters, light_shadow.rs)
-        let vbuf = init("prop-vertices", bytemuck::cast_slice(&lib.vertices), U::VERTEX | U::STORAGE);
-        let ibuf = init("prop-indices", bytemuck::cast_slice(&lib.indices), U::INDEX | U::STORAGE);
+        // (also read as storage by the lamp and headlight shadow maps' casters, light_shadow.rs,
+        // and as BLAS input when hardware RT is enabled)
+        let rt_on = crate::rt_scene::wanted() && d.features().contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY);
+        let blas_input = if rt_on { U::BLAS_INPUT } else { U::empty() };
+        let vbuf = init("prop-vertices", bytemuck::cast_slice(&lib.vertices), U::VERTEX | U::STORAGE | blas_input);
+        let ibuf = init("prop-indices", bytemuck::cast_slice(&lib.indices), U::INDEX | U::STORAGE | blas_input);
+        let rt_lib = rt_on.then(|| lib.build_rt_library());
         let meshes = init("prop-meshes", bytemuck::cast_slice(&lib.meshes), U::STORAGE);
         let models = init("prop-models", bytemuck::cast_slice(&lib.models), U::STORAGE);
         let materials = init("prop-materials", bytemuck::cast_slice(&lib.materials), U::STORAGE);
@@ -1590,7 +1598,7 @@ impl PropsGpu {
         let shadow_cut = shadow_pipe("prop-shadow-cut", true);
 
         // wires (cull in the props' compute passes, draw in a pass of its own).
-        let wsrc = include_str!("props_wires.wgsl");
+        let wsrc = crate::look::sf_select(include_str!("props_wires.wgsl"));
         let section = |tag: &str| -> String {
             let (open, close) = (format!("#ifdef_{tag}"), format!("#endif_{tag}"));
             let a = wsrc.find(&open).map(|i| i + open.len()).unwrap_or(0);
@@ -1644,6 +1652,30 @@ impl PropsGpu {
             }),
             multiview_mask: None,
             cache: None,
+        });
+        let wire_overlay_pipe = crate::look::shader_features().taa_polish.then(|| {
+            d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("prop-wires-overlay"),
+                layout: Some(&wlay_d),
+                vertex: wgpu::VertexState { module: &wmod_d, entry_point: Some("wire_overlay_vs"), compilation_options: Default::default(), buffers: &[] },
+                primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::Greater),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &wmod_d,
+                    entry_point: Some("wire_overlay_fs"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format: crate::look::HDR_FORMAT, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::COLOR })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
         });
         let bytes = [
             &vbuf, &ibuf, &meshes, &models, &materials, &faces, &lens, &objects, &instances, &lamps, &params_s, &params_c, &frame, &records, &visible, &counts, &cmds, &list_counts, &stats, &wires, &wire_vis, &wire_args, &lights, &light_count,
@@ -1751,6 +1783,7 @@ impl PropsGpu {
             wire_cull_bg_c,
             wire_draw_bg,
             wire_pipe,
+            wire_overlay_pipe,
             wire_look: WireLook::default(),
             lights,
             casters,
@@ -1760,8 +1793,14 @@ impl PropsGpu {
             lens_scale: Mutex::new(lib.lens[0][3]),
             face_count: lib.face_count,
             dome: lib.dome,
+            rt_lib,
             bytes,
         })
+    }
+
+    /// Cooked dynamic RT prop models for `RtScene::set_prop_library` (`None` when RT is off).
+    pub fn rt_library(&self) -> Option<crate::rt_scene::RtDynLibrary> {
+        self.rt_lib.clone()
     }
 
     /// Put the 12 compacted prop draw lists in the count emulation (no MULTI_DRAW_INDIRECT_COUNT).
@@ -2233,6 +2272,24 @@ impl PropsGpu {
         pass.draw_indirect(&self.wire_args, 0);
     }
 
+    /// (`--taa-polish`) Whether the post-resolve analytic tent-CDF street wire overlay pipeline is active.
+    pub fn wires_overlay_ready(&self) -> bool {
+        self.wire_overlay_pipe.is_some() && self.wires_active.load(Ordering::Relaxed)
+    }
+
+    /// (`--taa-polish`) Post-resolve street overhead wire overlay onto the non-history HDR target
+    /// before bloom (unjittered `skyu.vp`, analytic 1-px tent-CDF coverage, `ColorWrites::COLOR`).
+    pub fn draw_wires_overlay(&self, pass: &mut wgpu::RenderPass<'_>, look: &LookGpu) {
+        let Some(p) = &self.wire_overlay_pipe else { return };
+        if !self.wires_active.load(Ordering::Relaxed) {
+            return;
+        }
+        pass.set_pipeline(p);
+        pass.set_bind_group(0, &self.wire_draw_bg, &[]);
+        look.bind_main_resolved(pass);
+        pass.draw_indirect(&self.wire_args, 0);
+    }
+
     /// Write an empty timestamp span for the wire slot when wires were folded into another pass.
     pub fn empty_wires_ts(&self, enc: &mut wgpu::CommandEncoder) {
         let ts = self.timing.lock().unwrap().clone();
@@ -2494,5 +2551,31 @@ mod signal_light_tests {
         let planes = frustum_planes(cam.view_proj()).map(|p| p.to_array());
         assert!(prop_aabb_in_planes(r.min, r.max, &planes));
         assert!(!prop_aabb_in_planes([3900.0, 0.0, -50.0], [4100.0, 20.0, 50.0], &planes));
+    }
+
+    #[test]
+    fn wire_overlay_validates_with_and_without_taa_polish() {
+        use wgpu::naga;
+        for (label, f, expect_overlay) in [
+            ("medium/none", crate::look::ShaderFeatures::NONE, false),
+            ("medium/all", crate::look::ShaderFeatures::ALL, false),
+            ("taa_polish", crate::look::ShaderFeatures { taa_polish: true, ..crate::look::ShaderFeatures::ALL }, true),
+            ("taa_polish+wire_light", crate::look::ShaderFeatures { taa_polish: true, wire_light: true, ..crate::look::ShaderFeatures::ALL }, true),
+        ] {
+            crate::look::with_shader_features(f, || {
+                let wsrc = crate::look::sf_select(include_str!("props_wires.wgsl"));
+                let head = wsrc.split("#ifdef_cull").next().unwrap_or("");
+                let a = wsrc.find("#ifdef_draw").map(|i| i + "#ifdef_draw".len()).unwrap_or(0);
+                let b = wsrc.find("#endif_draw").unwrap_or(wsrc.len());
+                let draw = &wsrc[a..b];
+                assert_eq!(draw.contains("fn wire_overlay_vs"), expect_overlay, "{label}");
+                assert_eq!(draw.contains("fn wire_overlay_fs"), expect_overlay, "{label}");
+                let src = format!("{}\n{}\n{head}\n{draw}\n{}", crate::look::look_common_source(), super::pr_types_src(), crate::look::LOOK_EXT_WGSL);
+                let m = naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(&src)));
+                naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+                    .validate(&m)
+                    .unwrap_or_else(|e| panic!("{label}: {e:?}"));
+            });
+        }
     }
 }

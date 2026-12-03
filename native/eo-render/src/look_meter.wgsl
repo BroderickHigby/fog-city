@@ -6,8 +6,8 @@
 struct MeterU {
     // x: the prior grey's luminance (look units); y: 1 the whole frame averaged
     // (an averaging reflected meter, eo-sky `night::meter_averaging`), 0 the
-    // centre-weighted pattern below (scene_meter.rs writes 0 until its hand-off
-    // lands); z, w unused
+    // centre-weighted pattern below; z: 1 (`--auto-exposure-v2`) smooth lower-center
+    // Gaussian weighting with gentle sky taper; w unused
     grey: vec4<f32>,
 }
 
@@ -20,7 +20,15 @@ var<workgroup> mt_local: array<atomic<u32>, MT_BINS>;
 // a centre-weighted averaging pattern: 1 at the edges, 4 at the centre,
 // falling with a Gaussian of 0.25 frame heights (r in frame heights from the
 // centre); on a 16:9 frame 40 % of the weight falls on the central quarter of its area.
+// (`--auto-exposure-v2`, `mt.grey.z > 0.5`): smooth lower-center Gaussian weighting
+// with gentle sky suppression so streets and subjects stay stable as sky fraction varies.
 fn mt_weight(p: vec2<f32>, dims: vec2<f32>) -> f32 {
+    if (mt.grey.z > 0.5) {
+        let d = (p - vec2<f32>(0.5 * dims.x, 0.60 * dims.y)) / dims.y;
+        let g = exp(-dot(d, d) / (0.30 * 0.30));
+        let sky_taper = 0.35 + 0.65 * smoothstep(0.08, 0.50, p.y / dims.y);
+        return sky_taper * (1.0 + 3.0 * g);
+    }
     let d = (p - 0.5 * dims) / dims.y;
     let r2 = dot(d, d);
     return 1.0 + 3.0 * exp(-r2 / (0.25 * 0.25)) * (1.0 - clamp(mt.grey.y, 0.0, 1.0));

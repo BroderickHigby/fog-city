@@ -499,6 +499,21 @@ fn bloom_bright(c: vec3<f32>) -> vec3<f32> {
     return b * smoothstep(th, th + P.bloom.w * th, dot(b, lw));
 }
 
+// (`--cine-camera`) a pixel's spread share matching cine_post.rs `cam_bloom_part`
+// (veil 0.0018, mist 0.022 over [0.8, 3.0] EV, soft log cap 24.0).
+fn bloom_cam_part(c: vec3<f32>, e: f32) -> vec3<f32> {
+    let x = max(c, vec3<f32>(0.0)) * e;
+    let l = luma(x);
+    if (!(l > 1e-12) || !(e > 0.0)) {
+        return vec3<f32>(0.0);
+    }
+    let cap = 24.0;
+    let lc = select(l, cap * (1.0 + log(l / cap)), l > cap);
+    let mist = smoothstep(0.8, 3.0, log2(lc));
+    let share = 0.0018 + 0.022 * mist;
+    return x * (lc / l) * share / e;
+}
+
 fn far_up(p: vec2<i32>, k: f32) -> vec3<f32> {
     // the four half texels round the pixel, weighted bilinearly and by how
     // alike their blur is to this pixel's (no in-focus colour across an edge).
@@ -660,6 +675,8 @@ fn final_pass(@builtin(global_invocation_id) id: vec3<u32>) {
         let b = max(textureSampleLevel(bloom, lin, pf * P.size.zw, 0.0).rgb, vec3<f32>(0.0));
         if (P.bloom.y > 0.0) {
             c = max(c - P.bloom.x * P.bloom.y * bloom_bright(c), vec3<f32>(0.0));
+        } else if (P.bloom.y < 0.0) {
+            c = max(c - P.bloom.x * bloom_cam_part(c, max(P.vig.w * 0.6, 1e-6)), vec3<f32>(0.0));
         }
         c += P.bloom.x * b;
     }

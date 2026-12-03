@@ -1375,6 +1375,11 @@ impl Ui {
     }
 
     fn toggle_player_setting(&mut self, key: &str) {
+        if matches!(key, "dof" | "motionBlur") {
+            let tier = self.settings.performance.lighting.clone();
+            self.settings.features.toggle(key, &tier, self.play_defaults);
+            return;
+        }
         let pl = &mut self.settings.player;
         match key {
             "vsync" => pl.vsync = !pl.vsync,

@@ -56,12 +56,17 @@ fn ls_lamp(a: LtAgent, m: LtModel, side: f32) -> vec3<f32> {
     return a.pos + lt_rotate(a.rot, vec3<f32>(side * lat, up, back) * a.scale);
 }
 
-/// How bright the car's rear lamps are at the eye (0: not a car, its rear
+/// How bright the car's rear lamps are at the eye (0: not a car, parked, its rear
 /// turned from the eye, or out of view).
 fn ls_q(i: u32) -> f32 {
     let a = lt_agents[i];
     let m = lt_models[a.model];
     if (m.model_class != LT_VEHICLE) {
+        return 0.0;
+    }
+    // Parked vehicles keep their tail lamps off (consistent with `lights_agents` and `ag_lamp`).
+    let parked = ((a.flags & LT_FLAG_PARKED) != 0u) || (a.flags == 2u && a.speed == 0.0 && a.anim == 0.0);
+    if (parked) {
         return 0.0;
     }
     let c = ls_lamp(a, m, 0.0);

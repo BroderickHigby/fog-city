@@ -619,6 +619,8 @@ fn raw_decks(w: &WeatherState, smooth: bool) -> Decks {
         h = OVERCAST_HEIGHTS;
     } else if w.kind == Kind::SunRain {
         h = [800.0, 2200.0];
+    } else if w.kind == Kind::Marine {
+        h = HEIGHTS[0];
     }
     // Toward ESE (from 290 deg): east 0.94, south 0.34; the weather's own wind adds.
     let dir = LOW_DRIFT_DIR;
@@ -628,8 +630,13 @@ fn raw_decks(w: &WeatherState, smooth: bool) -> Decks {
     let stratus = (p.overcast - 0.5).max(0.0) * 2.0;
     let marine_top = match w.kind {
         Kind::Fog => 230.0,
+        Kind::Marine => 185.0,
         Kind::Drizzle | Kind::LightRain | Kind::Rain | Kind::HeavyRain | Kind::Storm => 150.0,
         _ => 180.0,
+    };
+    let marine_swing = match w.kind {
+        Kind::Marine => 55.0,
+        _ => 110.0,
     };
     let fair_share = if smooth {
         1.0 + (FAIR_WEATHER_COVER - 1.0) * clear_weight(p.overcast)
@@ -659,7 +666,7 @@ fn raw_decks(w: &WeatherState, smooth: bool) -> Decks {
         beam: p.beam,
         marine_sigma: p.marine,
         marine_top_m: marine_top,
-        marine_swing_m: 110.0,
+        marine_swing_m: marine_swing,
         marine_drift: [3.0 * dir[0], 3.0 * dir[1]],
         cirrus_alt_m: 0.0,
         cirrus_amount: 0.0,
@@ -705,6 +712,7 @@ const VOL_STRATUS_SIGMA: f64 = 0.028;
 pub fn volumetric_cover(kind: Kind) -> f64 {
     match kind {
         Kind::Clear => 0.40,
+        Kind::Marine => 0.34,
         Kind::Damp => 0.56,
         Kind::SunRain => 0.58,
         Kind::Overcast => 0.86,
@@ -791,6 +799,8 @@ pub fn volumetric_decks_with(w: &WeatherState, fair: bool) -> Decks {
         h = [600.0, 2900.0];
     } else if w.kind == Kind::HeavyRain {
         h = [520.0, 5200.0];
+    } else if w.kind == Kind::Marine {
+        h = VOL_HEIGHTS[0];
     }
     let p = &w.profile;
     let stratus = (p.overcast - 0.5).max(0.0) * 2.0;
@@ -808,8 +818,16 @@ pub fn volumetric_decks_with(w: &WeatherState, fair: bool) -> Decks {
     };
     d.extinction = VOL_CUMULUS_SIGMA + (VOL_STRATUS_SIGMA - VOL_CUMULUS_SIGMA) * stratus.min(1.0);
     d.high_alt_m = 9400.0;
+    // Honor `SkyState::Cloudless` on clear-rung skies (`Clear`, `Marine`) instead of forcing
+    // a fixed cirrus opacity when the sky state is cloudless.
+    let clear_high_keep = if eo_look::features::daylight().clear_sky_state {
+        (1.0 - clear_weight(p.overcast) * sky_mix(w).cloudless).clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
     d.high_opacity = match w.kind {
-        Kind::Clear => 0.16,
+        Kind::Clear => 0.16 * clear_high_keep,
+        Kind::Marine => 0.12 * clear_high_keep,
         Kind::Damp => 0.24,
         Kind::Fog => 0.10,
         Kind::Overcast => 0.30,
@@ -1341,15 +1359,50 @@ mod tests {
         let off = volumetric_decks_with(&clear, false);
         assert_eq!(format!("{off:?}"), format!("{:?}", volumetric_decks(&clear)), "off: the decks before");
         assert_eq!([off.low_base_m, off.low_top_m], VOL_HEIGHTS[0]);
-        for kind in [Kind::Damp, Kind::Overcast, Kind::Fog, Kind::Drizzle, Kind::LightRain, Kind::SunRain, Kind::Rain, Kind::HeavyRain, Kind::Storm] {
+        for kind in [Kind::Marine, Kind::Damp, Kind::Overcast, Kind::Fog, Kind::Drizzle, Kind::LightRain, Kind::SunRain, Kind::Rain, Kind::HeavyRain, Kind::Storm] {
             let w = crate::weather::preset(kind);
             assert_eq!(format!("{:?}", volumetric_decks_with(&w, true)), format!("{:?}", volumetric_decks(&w)), "{kind:?}");
         }
     }
 
     #[test]
+    fn marine_decks_keep_coastal_inversion_under_clear_sky_slab() {
+        let w = crate::weather::preset(Kind::Marine);
+        let d = volumetric_decks(&w);
+        assert_eq!([d.low_base_m, d.low_top_m], VOL_HEIGHTS[0], "sunny upper slab above marine layer");
+        assert!((140.0..=240.0).contains(&d.marine_top_m), "inversion top {} m", d.marine_top_m);
+        assert!(d.marine_swing_m <= 65.0, "crisp inversion cap swing {} m", d.marine_swing_m);
+        assert!(d.marine_sigma > 0.8 * crate::weather::MARINE_FOG_SIGMA);
+        assert!(d.beam > 0.9);
+    }
+
+    #[test]
+    fn volumetric_decks_zero_high_opacity_on_cloudless_days() {
+        let find_day = |want: SkyState| {
+            (0..200u32)
+                .find(|&g| day_sky(g).0 == want)
+                .expect("a game day with the requested sky state")
+        };
+        let noon_of = |g: u32, kind: Kind| WeatherState {
+            day: g,
+            clock_s: g as f64 * 86400.0 + 12.0 * 3600.0,
+            ..crate::weather::preset(kind)
+        };
+        let cloudless_clear = volumetric_decks(&noon_of(find_day(SkyState::Cloudless), Kind::Clear));
+        let fair_clear = volumetric_decks(&noon_of(find_day(SkyState::FairCumulus), Kind::Clear));
+        assert_eq!(cloudless_clear.high_opacity, 0.0, "SkyState::Cloudless must zero volumetric high_opacity");
+        assert_eq!(cloudless_clear.coverage, 0.0, "SkyState::Cloudless must zero volumetric coverage");
+        assert!(fair_clear.high_opacity > 0.10, "FairCumulus keeps high cirrus: {}", fair_clear.high_opacity);
+
+        let cloudless_marine = volumetric_decks(&noon_of(find_day(SkyState::Cloudless), Kind::Marine));
+        let fair_marine = volumetric_decks(&noon_of(find_day(SkyState::FairCumulus), Kind::Marine));
+        assert!(cloudless_marine.high_opacity < 0.01, "cloudless marine sky zeroes high_opacity: {}", cloudless_marine.high_opacity);
+        assert!(fair_marine.high_opacity > 0.08, "fair marine sky keeps high_opacity: {}", fair_marine.high_opacity);
+    }
+
+    #[test]
     fn volumetric_decks_preserve_slab_order_and_wrap_period() {
-        for kind in [Kind::Clear, Kind::Damp, Kind::Overcast, Kind::Fog, Kind::Drizzle, Kind::LightRain, Kind::SunRain, Kind::Rain, Kind::HeavyRain, Kind::Storm] {
+        for kind in [Kind::Clear, Kind::Marine, Kind::Damp, Kind::Overcast, Kind::Fog, Kind::Drizzle, Kind::LightRain, Kind::SunRain, Kind::Rain, Kind::HeavyRain, Kind::Storm] {
             let w = crate::weather::preset(kind);
             let d = volumetric_decks(&w);
             assert!(d.low_top_m > d.low_base_m + 200.0, "{kind:?}: thin slab {}..{}", d.low_base_m, d.low_top_m);

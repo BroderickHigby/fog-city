@@ -960,7 +960,13 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         // the lighting additions' passes, a query set beside each, only with one of them on
         // (all off, the frame records no lighting pass and the bench runs as before).
         let lq = eo_render::lighting::QUERIES_PER_FRAME;
-        let lighting_qsets: Vec<wgpu::QuerySet> = if ctx.timestamps && args.look.lighting.any() {
+        let lighting_qsets: Vec<wgpu::QuerySet> = if ctx.timestamps
+            && (args.look.lighting.any()
+                || args.look.rt_shadows
+                || args.look.sky.dof
+                || args.look.sky.motion_blur
+                || args.look.sky.cine_camera)
+        {
             (0..ring).map(|_| ctx.device.create_query_set(&wgpu::QuerySetDescriptor { label: Some("lighting-timestamps"), ty: wgpu::QueryType::Timestamp, count: lq * TS_FRAMES as u32 })).collect()
         } else {
             vec![]
@@ -1769,6 +1775,9 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         if let Some(r) = renderer.rt_reflect() {
             report["rt_reflect"] = r.stats().json();
         }
+        if let Some(r) = renderer.rt_shadow() {
+            report["rt_shadow"] = r.stats().json();
+        }
         if let Some(s) = renderer.rt_scene() {
             report["rt_scene"] = s.stats().json();
         }
@@ -2003,6 +2012,10 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             "shadow_slope_bias": renderer.look.options.shadow_slope_bias,
             "cascades_far_m_and_texel_m": renderer.look.cascade_summary(),
             "hdr_target_bytes": renderer.look.hdr_bytes(),
+            "render_scale": renderer.look.effective_render_scale(),
+            "render_size": renderer.look.render_size(),
+            "dof_bytes": renderer.dof_bytes(),
+            "motion_blur_bytes": renderer.motion_blur_bytes(),
         },
         "loaded": {
             "static_objects": st.objects, "objects_in_gpu_table": renderer.object_count, "static_triangles": st.triangles, "static_vertices": st.vertices,
@@ -2116,16 +2129,37 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     out["settings"]["quality"] = json!(args.quality.name());
     out["settings"]["budget_ms"] = json!(budget_ms);
     out["lighting"] = crate::quality::lighting_json(args);
-    out["rt"] = crate::quality::rt_json(args, &renderer); // (`--rt-gi`, `--rt-reflect`) whether the passes ran, their settings and what they traced
+    out["rt"] = crate::quality::rt_json(args, &renderer); // (`--rt-gi`, `--rt-reflect`, `--glass-rt`, `--rt-shadows`) whether the passes ran, their settings and what they traced
+    out["glass_rt"] = serde_json::json!(args.look.glass_rt); // true 3D hardware ray-traced glass reflections (`--glass-rt`)
+    out["rt_shadows"] = serde_json::json!(args.look.rt_shadows); // primary hardware RT sun shadows (`--rt-shadows`)
+    out["rt_local_lights"] = serde_json::json!(args.look.rt_local_lights); // real `lt_frame` local lights inside `RtScene` (`--rt-local-lights`)
+    out["neon_lights"] = serde_json::json!(args.look.sky.neon_lights); // analytical neon sign local lights & wet streaks (`--neon-lights`)
+    out["wet_override"] = serde_json::json!(args.look.sky.wet_override); // explicit damp/wet ground override (`--wet [0..1]` / `--no-wet`)
+    out["vehicle_signal_lights"] = serde_json::json!(args.look.sky.vehicle_signal_lights); // decoupled compute turn/hazard/strobe ground lights (`--vehicle-signal-lights`)
+    out["god_rays"] = serde_json::json!(args.look.sky.god_rays); // 3D shadow-occluded froxel + far sun shafts (`--god-rays`)
+    out["marine_fog"] = serde_json::json!(args.look.sky.marine_fog); // 2D SF geographic marine layer & 16-step march (`--marine-fog`)
+    out["hybrid_rooms"] = serde_json::json!({
+        "enabled": args.look.hybrid_rooms,
+        "live": renderer.hybrid_rooms_live(),
+        "atlas_hybrid": renderer.rooms.is_hybrid,
+        "stats": renderer.hybrid_rooms_stats().map(|s| serde_json::json!({
+            "resident_tiles": s.resident_tiles,
+            "resident_rooms": s.resident_rooms,
+            "resident_instances": s.resident_instances,
+            "kits_loaded": s.kits_loaded,
+            "gpu_bytes": s.gpu_bytes,
+        })),
+    });
     out["grime"] = crate::quality::grime_json(args); // surface weathering (`--grime`)
     out["street_life"] = crate::quality::street_life_json(args); // litter, graffiti, posters (`--street-life`)
     out["stand_ins"] = crate::quality::stand_ins_json(args); // procedural models for absent prop GLBs (`--stand-ins`)
     out["surveyed_furniture"] = crate::quality::surveyed_furniture_json(args); // the furniture walk's mode (`--surveyed-furniture`)
     out["tree_basins"] = crate::quality::tree_basins_json(args); // the street trees' basins (`--tree-basins`)
-    out["street_pbr"] = serde_json::json!(crate::street_pbr()); // the street's physically based surface (`--street-pbr`)
-    out["street_wear"] = serde_json::json!(crate::street_wear()); // the carriageway's distress by its causes (`--street-wear`)
-    out["road_wear"] = serde_json::json!(crate::road_wear()); // the lanes' traffic wear (`--road-wear`)
-    out["pavement_age"] = serde_json::json!(crate::pavement_age()); // the pavement by the city's survey (`--pavement-age`)
+    let street_pbr_on = args.look.street_pbr || crate::street_pbr();
+    out["street_pbr"] = serde_json::json!(street_pbr_on); // the street's physically based surface (`--street-pbr`)
+    out["street_wear"] = serde_json::json!(street_pbr_on || crate::street_wear()); // the carriageway's distress by its causes (`--street-wear`)
+    out["road_wear"] = serde_json::json!(street_pbr_on || crate::road_wear()); // the lanes' traffic wear (`--road-wear`)
+    out["pavement_age"] = serde_json::json!(street_pbr_on || crate::pavement_age()); // the pavement by the city's survey (`--pavement-age`)
     out["streetscape"] = serde_json::json!(eo_street::options::streetscape()); // worldwide streetscape layout & semantics (`--streetscape`)
     out["streetscape_look"] = serde_json::json!(crate::streetscape_look()); // layout-driven street/sidewalk PBR (`--streetscape-look`)
     out["structure_weather"] = serde_json::json!(args.look.structure_weather); // bridge/viaduct/tunnel weathering (`--structure-weather`)
@@ -2135,10 +2169,10 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     out["bikeways"] = serde_json::json!(crate::bikeways()); // the bike lanes as the network builds them (`--bikeways`)
     out["survey_parking"] = serde_json::json!(eo_street::options::survey_parking()); // parking from the city's survey (`--survey-parking`)
     out["midblock_crossings"] = serde_json::json!(eo_street::options::midblock()); // mid-block crossings (`--midblock-crossings`)
-    out["street_aggregate"] = serde_json::json!(crate::street_aggregate()); // the hot mix's stones near the eye (`--street-aggregate`)
-    out["plaza_setts"] = serde_json::json!(crate::plaza_setts()); // the setts' joints filled, their wear and polished crowns (`--plaza-setts`)
-    out["walk_relief"] = serde_json::json!(crate::walk_relief()); // the kerbs' segments and spalls, the walk's joints in relief (`--walk-relief`)
-    out["street_glare"] = serde_json::json!(crate::street_glare()); // the polished binder's layer toward grazing (`--street-glare`)
+    out["street_aggregate"] = serde_json::json!(street_pbr_on || crate::street_aggregate()); // the hot mix's stones near the eye (`--street-aggregate`)
+    out["plaza_setts"] = serde_json::json!(street_pbr_on || crate::plaza_setts()); // the setts' joints filled, their wear and polished crowns (`--plaza-setts`)
+    out["walk_relief"] = serde_json::json!(street_pbr_on || crate::walk_relief()); // the kerbs' segments and spalls, the walk's joints in relief (`--walk-relief`)
+    out["street_glare"] = serde_json::json!(street_pbr_on || crate::street_glare()); // the polished binder's layer toward grazing (`--street-glare`)
     out["quay_fill"] = serde_json::json!(crate::quay_fill()); // the promenade paved on to the street's walk (`--quay-fill`)
     out["car_detail"] = crate::quality::car_detail_json(args); // far bodies and nearer full-detail cars (`--car-detail`)
     out["fleet_v4"] = serde_json::json!(args.fleet_v4); // the fleet-v4 car bodies (`--fleet-v4`)

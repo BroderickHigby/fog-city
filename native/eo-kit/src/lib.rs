@@ -26,6 +26,7 @@ pub mod clutter; // facade clutter (`--facade-clutter`): fire escapes, awnings, 
 pub mod elevation;
 pub mod far_facade; // the far box's facade from the archetype's own spec
 pub mod frame;
+pub mod interiors; // Tier A 3D interior room-slot planner (`--hybrid-rooms`)
 pub mod js;
 pub mod lod;
 pub mod mesh;

@@ -710,6 +710,8 @@ enum Slot {
         extra: HashMap<&'static str, usize>,
         bounds: Option<eo_render::props::PropRegion>,
         wire_bounds: Option<eo_render::props::PropRegion>,
+        /// (`--rt-reflect`, `--glass-rt`, `--rt-gi`, `--rt-shadows`) nearby trees & major street props cached for `RtScene::sync_props`.
+        rt_props: Vec<eo_render::rt_scene::RtPropInstance>,
     },
 }
 
@@ -825,6 +827,13 @@ pub struct PropsRuntime {
     /// The measured rear-yard fences' block of the arena (`--yard-detail`, yards.rs).
     yards: crate::yards::FenceBlock,
     yards_bounds: Option<eo_render::props::PropRegion>,
+    /// (`--rt-reflect`, `--glass-rt`, `--rt-gi`, `--rt-shadows`) dynamic prop RT sync state.
+    rt_props_dirty: bool,
+    rt_last_eye: Option<Vec3>,
+    rt_scratch: Vec<eo_render::rt_scene::RtPropInstance>,
+    /// Moored boats (`boat_block`) and rear-yard fences/items (`yards.block`) cached for `RtScene::sync_props`.
+    rt_boats: Vec<eo_render::rt_scene::RtPropInstance>,
+    rt_yards: Vec<eo_render::rt_scene::RtPropInstance>,
 }
 
 impl PropsRuntime {
@@ -885,6 +894,11 @@ impl PropsRuntime {
             boat_motion: None,
             yards: Default::default(),
             yards_bounds: None,
+            rt_props_dirty: true,
+            rt_last_eye: None,
+            rt_scratch: Vec::new(),
+            rt_boats: Vec::new(),
+            rt_yards: Vec::new(),
         };
         if let (Some(f), Some(w)) = (&world.fleet, &world.water) {
             if args.props2.boats && args.props2.features & eo_render::props::F_AFLOAT != 0 {
@@ -1445,10 +1459,24 @@ impl PropsRuntime {
             match self.alloc.alloc(n) {
                 Some(at) => {
                     self.boat_bounds = eo_render::props::PropRegion::from_instances(&boats);
+                    let rt_boats: Vec<eo_render::rt_scene::RtPropInstance> = boats
+                        .iter()
+                        .filter(|p| eo_render::props_lib::is_rt_prop_model(p.model))
+                        .map(|p| eo_render::rt_scene::RtPropInstance {
+                            pos: p.pos,
+                            yaw: p.yaw,
+                            scale: p.scale,
+                            model: p.model,
+                            variant: p.variant,
+                            color: [1.0, 1.0, 1.0],
+                        })
+                        .collect();
                     let job = Job::new(TAG_PROPS | TAG_BOATS, vec![Write { target: Target::PropInstances, offset: at as u64 * 48, data: Data::Bytes(bytemuck::cast_slice(&boats).to_vec()) }], vec![]);
                     self.stats.bytes_queued += job.bytes();
                     uploads.push(job);
                     self.boat_block = (at, n);
+                    self.rt_boats = rt_boats;
+                    self.rt_props_dirty = true;
                 }
                 None => self.errors.push("props: instance arena full (boats)".into()),
             }
@@ -1460,10 +1488,24 @@ impl PropsRuntime {
             match self.alloc.alloc(n) {
                 Some(at) => {
                     self.yards_bounds = eo_render::props::PropRegion::from_instances(&fences);
+                    let rt_yards: Vec<eo_render::rt_scene::RtPropInstance> = fences
+                        .iter()
+                        .filter(|p| eo_render::props_lib::is_rt_prop_model(p.model))
+                        .map(|p| eo_render::rt_scene::RtPropInstance {
+                            pos: p.pos,
+                            yaw: p.yaw,
+                            scale: p.scale,
+                            model: p.model,
+                            variant: p.variant,
+                            color: [1.0, 1.0, 1.0],
+                        })
+                        .collect();
                     let job = Job::new(TAG_PROPS | TAG_BOATS, vec![Write { target: Target::PropInstances, offset: at as u64 * 48, data: Data::Bytes(bytemuck::cast_slice(&fences).to_vec()) }], vec![]);
                     self.stats.bytes_queued += job.bytes();
                     uploads.push(job);
                     self.yards.block = (at, n);
+                    self.rt_yards = rt_yards;
+                    self.rt_props_dirty = true;
                 }
                 None => self.errors.push("props: instance arena full (yard fences)".into()),
             }
@@ -1565,6 +1607,7 @@ impl PropsRuntime {
                     }
                     self.parked_dirty = true;
                     self.tiles_dirty = true;
+                    self.rt_props_dirty = true;
                 }
             }
         }
@@ -1667,9 +1710,32 @@ impl PropsRuntime {
                 }
                 let bounds = eo_render::props::PropRegion::from_instances(&pack.instances);
                 let wire_bounds = eo_render::props::PropRegion::from_wires(&pack.wires);
+                let rt_props = if renderer.rt_scene_live() {
+                    pack.instances
+                        .iter()
+                        .filter(|p| eo_render::props_lib::is_rt_prop_model(p.model))
+                        .map(|p| {
+                            let color = if eo_render::props_lib::is_rt_tree_model(p.model) {
+                                // Subtle per-tree foliage value/hue variance so rows of street trees
+                                // read organically in glass reflections.
+                                let h = ((p.pos[0] * 12.9898 + p.pos[2] * 78.233).sin() * 43758.5453).fract().abs();
+                                let v = 0.88 + 0.24 * h;
+                                [v * (0.96 + 0.08 * h), v * (1.02 - 0.04 * h), v * (0.92 + 0.08 * (1.0 - h))]
+                            } else {
+                                [1.0, 1.0, 1.0]
+                            };
+                            eo_render::rt_scene::RtPropInstance { pos: p.pos, yaw: p.yaw, scale: p.scale, model: p.model, variant: p.variant, color }
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                if !rt_props.is_empty() {
+                    self.rt_props_dirty = true;
+                }
                 if pack.ring > 0 { &mut self.rings[pack.ring as usize - 1].slots } else { &mut self.slots }.insert(
                     pack.key,
-                    Slot::Resident { at, n, lamps, parked: Arc::new(pack.parked), counts: pack.counts, wire_at: wat, wire_n: wn, light_at: lat, light_n: ln, extra: pack.extra_counts, bounds, wire_bounds },
+                    Slot::Resident { at, n, lamps, parked: Arc::new(pack.parked), counts: pack.counts, wire_at: wat, wire_n: wn, light_at: lat, light_n: ln, extra: pack.extra_counts, bounds, wire_bounds, rt_props },
                 );
                 if pack.ring == 0 {
                     self.tiles_dirty = true;
@@ -1788,6 +1854,29 @@ impl PropsRuntime {
             renderer.look.sky.set_signal_lights(&ctx.queue, &lenses);
         }
         self.stats.lamp_channels = self.lamp_src.len();
+        if let Some(scene) = renderer.rt_scene() {
+            if self.rt_props_dirty || self.rt_last_eye.is_none_or(|e| e.distance_squared(eye) > 4.0) {
+                self.rt_scratch.clear();
+                let r2 = eo_render::rt_scene::RT_PROP_RADIUS_M * eo_render::rt_scene::RT_PROP_RADIUS_M;
+                for s in self.slots.values().chain(self.rings.iter().flat_map(|r| r.slots.values())) {
+                    if let Slot::Resident { rt_props, .. } = s {
+                        for p in rt_props {
+                            if (Vec3::from(p.pos) - eye).length_squared() <= r2 {
+                                self.rt_scratch.push(*p);
+                            }
+                        }
+                    }
+                }
+                for p in self.rt_boats.iter().chain(self.rt_yards.iter()) {
+                    if (Vec3::from(p.pos) - eye).length_squared() <= r2 {
+                        self.rt_scratch.push(*p);
+                    }
+                }
+                scene.sync_props(eye, &self.rt_scratch);
+                self.rt_props_dirty = false;
+                self.rt_last_eye = Some(eye);
+            }
+        }
         let ms = t0.elapsed().as_secs_f64() * 1e3;
         self.stats.pump_ms_max = self.stats.pump_ms_max.max(ms);
     }
@@ -1880,6 +1969,7 @@ impl PropsRuntime {
                         }
                         renderer.write(&ctx.queue, Target::PropInstances, at as u64 * 48, bytemuck::cast_slice(&self.empty_instances[..n as usize]));
                         self.alloc.free(at, n);
+                        self.rt_props_dirty = true;
                     }
                 }
             }
