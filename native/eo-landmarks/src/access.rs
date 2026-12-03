@@ -157,20 +157,30 @@ impl Lift {
         for x in [-hw + 0.06, hw - 0.06] {
             car.beam(at(c, x, -hd + 0.06, 0.9), at(c, x, hd - 0.2, 0.9), 0.04, 0.04, steel);
         }
-        // the car operating panel on the front return beside the doors: dark, with a column of lit buttons
-        car.beam(at(c, dw + 0.22, hd - 0.01, 1.15), at(c, dw + 0.22, hd - 0.01, 1.45), 0.25, 0.012, [0.05, 0.05, 0.06]);
-        for k in 0..4 {
-            let y = 1.0 + k as f64 * 0.12;
-            car.beam(at(c, dw + 0.22, hd - 0.02, y), at(c, dw + 0.22, hd - 0.02, y + 0.035), 0.04, 0.012, [0.95, 0.9, 0.7]);
+        // (a vertical member's section turned to the car: its width across the car, its depth out of it)
+        let out3 = Some([f[0], 0.0, f[1]]);
+        // the car operating panel on the front return beside the doors: dark, with a column of lit buttons; a
+        // brushed kick plate round the foot of the walls; over the doors, the floor indicator (dark, a lit band)
+        car.beam_up(at(c, dw + 0.22, hd - 0.012, 0.95), at(c, dw + 0.22, hd - 0.012, 1.5), 0.22, 0.012, [0.05, 0.05, 0.06], out3);
+        for k in 0..5 {
+            let y = 1.02 + k as f64 * 0.09;
+            car.beam_up(at(c, dw + 0.22, hd - 0.02, y), at(c, dw + 0.22, hd - 0.02, y + 0.04), 0.045, 0.01, [0.98, 0.92, 0.72], out3);
         }
+        car.beam(at(c, -hw + 0.01, -hd + 0.01, 0.12), at(c, hw - 0.01, -hd + 0.01, 0.12), 0.012, 0.24, [0.42, 0.42, 0.44]);
+        for x in [-hw + 0.01, hw - 0.01] {
+            car.beam(at(c, x, -hd + 0.01, 0.12), at(c, x, hd - 0.01, 0.12), 0.012, 0.24, [0.42, 0.42, 0.44]);
+        }
+        car.beam(at(c, -0.3, hd - 0.012, dh + 0.11), at(c, 0.3, hd - 0.012, dh + 0.11), 0.012, 0.12, [0.04, 0.04, 0.05]);
+        car.beam(at(c, -0.12, hd - 0.02, dh + 0.11), at(c, 0.12, hd - 0.02, dh + 0.11), 0.01, 0.05, [0.95, 0.55, 0.15]);
         speck(&mut car);
         let door = |name: String, x: f64, o: V3, y_front: f64| {
             let mut d = MeshArrays::new(&name);
-            // a panel, its narrow vision panel (dark glass) on its face both ways
+            // a panel, its narrow vision panel (dark glass) on its face both ways, standing up (its section turned to
+            // the doors: across them and out of them)
             d.beam(at(o, x - dw * 0.5, y_front, dh * 0.5), at(o, x + dw * 0.5, y_front, dh * 0.5), 0.035, dh, steel);
             for side in [1.0, -1.0] {
                 let z = y_front + side * 0.019;
-                d.beam(at(o, x, z, dh * 0.6), at(o, x, z, dh * 0.6 + 0.0001), 0.11, dh * 0.42, [0.04, 0.05, 0.06]);
+                d.beam_up(at(o, x, z, dh * 0.39), at(o, x, z, dh * 0.81), 0.11, 0.006, [0.04, 0.05, 0.06], Some([f[0], 0.0, f[1]]));
             }
             d
         };
