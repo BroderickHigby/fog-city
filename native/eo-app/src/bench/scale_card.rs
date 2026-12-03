@@ -11,9 +11,10 @@
 //! * `e-bedroom`: in the 21 Beaver Street house (`--beaver-house`), beside the
 //!   bed (judged against a queen, the owner's target), the bedroom's doorway in view;
 //! * `f-street`: the street in front of pose a's stucco row, looked along from
-//!   its centreline: kerb to kerb, each sidewalk, the right of way and facade
-//!   to facade, each judged against the street's and the footprints' surveyed
-//!   (1:1) records, so a run on a wider ground plan fails them.
+//!   its centreline at its plain section nearest the row (`find_section`): kerb
+//!   to kerb, each sidewalk, the right of way and facade to facade (where a
+//!   facade stands on each side), each judged against the street's and the
+//!   footprints' surveyed (1:1) records, so a run on a wider ground plan fails them.
 //!
 //! Every place is found from the data, nearest the anchor first
 //! (`--scale-card-at LAT,LON`; the Sunset's 37th Avenue by default): the kit
@@ -120,6 +121,17 @@ const BODY_DEPTH_M: f64 = 0.03;
 /// The street section is read in steps of this (m) and out to this from the centreline (m).
 const SECTION_STEP_M: f64 = 0.02;
 const SECTION_REACH_M: f64 = 45.0;
+/// Stations for the section are tried this far apart along the street (m), this far clear of its junction trims (m).
+const SECTION_STRIDE_M: f64 = 0.25;
+const SECTION_TRIM_CLEAR_M: f64 = 3.0;
+/// A plain section: the street the same (each kerb and walk's back edge within
+/// `SECTION_SAME_M`, no ramp) this far either way along it (m).
+const SECTION_GUARD_M: f64 = 0.5;
+const SECTION_SAME_M: f64 = 0.03;
+/// A wall this close behind the walk's back edge (m) is what ends the walk: not a plain walk.
+const SECTION_WALL_M: f64 = 0.05;
+/// The street's other runs are tried within this of the subject (m), when its own run has no plain section.
+const SECTION_STREET_REACH_M: f64 = 150.0;
 /// The street camera stands this far along the centreline from the section (m), the first that frames it.
 const STREET_CAMERA_M: [f64; 3] = [22.0, 26.0, 30.0];
 /// The surveyed records near pose a's building are kept within this (m).
@@ -284,6 +296,7 @@ impl Item {
         let (v, rel, abs) = self.verdict(tol);
         let mut t = match (v, self.target) {
             ("UNSEEN", _) => format!("unseen  {}: {:.2} m  ·  not in view: not judged", self.label, self.measured),
+            ("INFO", _) if !self.measured.is_finite() => format!("info  {}: not measured", self.label),
             ("INFO", _) => format!("info  {}: {:.2} m", self.label, self.measured),
             (_, Some(t)) if !self.measured.is_finite() => format!("{v}  {}: none drawn  ·  real {t:.2} m", self.label),
             (_, Some(_)) if abs.is_some() => format!("{v}  {}: {:+.2} m  ·  within ±{:.2} m", self.label, self.measured, self.abs_tol.unwrap_or(0.0)),
@@ -1357,6 +1370,161 @@ struct Side {
     walk_y: f64,
 }
 
+impl Side {
+    /// Why this walk is not plain (None: it is): a ramp across it (a driveway or a
+    /// kerb ramp), narrower than `min_walk`, or a wall at its back edge (a footprint
+    /// standing in the walk: the back edge is then the wall's, not the walk's own).
+    fn not_plain(&self, min_walk: f64) -> Option<&'static str> {
+        if self.ramp {
+            Some("a ramp or driveway across a walk")
+        } else if self.back - self.kerb < min_walk {
+            Some("a walk narrower than the street's minimum")
+        } else if self.facade.is_some_and(|f| f <= self.back + SECTION_WALL_M) {
+            Some("a wall at a walk's back edge")
+        } else {
+            None
+        }
+    }
+    /// The same section as `o`: no ramp, the kerb and the walk's back edge within `SECTION_SAME_M`.
+    fn same(&self, o: &Side) -> bool {
+        !o.ramp && (self.kerb - o.kerb).abs() <= SECTION_SAME_M && (self.back - o.back).abs() <= SECTION_SAME_M
+    }
+}
+
+/// How plain a section is, from its two sides at the station (`here`, `there`)
+/// and `SECTION_GUARD_M` either way along the street (`along`; None where the
+/// street gives no section there): Err(why) when either walk is not plain or the
+/// street changes along it (a driveway, a taper, the frontage paving starting or
+/// stopping), else the number of sides with no facade (0: facade to facade is
+/// measured; 1: one side is open, as a park or a greenbelt is).
+fn plainness(here: &Side, there: &Side, along: &[Option<(Side, Side)>], min_walk: f64) -> Result<u8, &'static str> {
+    if let Some(why) = here.not_plain(min_walk).or(there.not_plain(min_walk)) {
+        return Err(why);
+    }
+    if !along.iter().all(|a| a.is_some_and(|(h, t)| here.same(&h) && there.same(&t))) {
+        return Err("the section changes along the street (a driveway, a taper or the frontage paving)");
+    }
+    Ok(here.facade.is_none() as u8 + there.facade.is_none() as u8)
+}
+
+/// The street section's station, picked from `cands` (rank, distance from the
+/// subject, run, station), ordered by rank (0: the subject's own run of street,
+/// 1: the street's other runs) and then distance: within the first rank that has
+/// any plain station, the nearest with a facade on each side, else the nearest
+/// with the fewest open sides. `eval` grades a station (`plainness`) with what it
+/// measured; the reasons stations were turned down are counted.
+fn pick_section<T>(cands: &[(u8, f64, usize, f64)], mut eval: impl FnMut(usize, f64) -> Result<(u8, T), &'static str>) -> (Option<(u8, T)>, Vec<(&'static str, usize)>) {
+    let mut best: Option<(u8, T)> = None;
+    let mut why: Vec<(&'static str, usize)> = vec![];
+    for (k, &(rank, _, run, s)) in cands.iter().enumerate() {
+        if k > 0 && cands[k - 1].0 != rank && best.is_some() {
+            break;
+        }
+        match eval(run, s) {
+            Ok((open, t)) => {
+                if best.as_ref().is_none_or(|b| open < b.0) {
+                    best = Some((open, t));
+                }
+                if open == 0 {
+                    break;
+                }
+            }
+            Err(w) => match why.iter_mut().find(|(x, _)| *x == w) {
+                Some(n) => n.1 += 1,
+                None => why.push((w, 1)),
+            },
+        }
+    }
+    (best, why)
+}
+
+/// A street section picked for pose f.
+#[derive(Clone, Copy, Debug)]
+struct Section {
+    s: f64,
+    c: DVec2,
+    t: DVec2,
+    /// +1 when the subject's side is the tangent's left (`(-t.y, t.x)`), else -1.
+    near: f64,
+    here: Side,
+    there: Side,
+    /// Sides with no facade (0: facade to facade is measured).
+    open: u8,
+    /// On the subject's own run of the street (else another run of the same street).
+    own_run: bool,
+}
+
+/// The two sides of run `run`'s section at station `s`, the subject's side (toward `mid`) first.
+fn section_at(sw: &StreetWorld, run: usize, s: f64, mid: DVec2) -> Option<(DVec2, DVec2, f64, Side, Side)> {
+    let (c, t) = station(&sw.plan.entries[run].points, s)?;
+    let nl = DVec2::new(-t.y, t.x);
+    let near = if (mid - c).dot(nl) >= 0.0 { 1.0 } else { -1.0 };
+    Some((c, t, near, side_profile(sw, c, nl * near)?, side_profile(sw, c, -nl * near)?))
+}
+
+/// f's section: on the vehicle way the front at `mid` (outward `n`) faces, the
+/// plain station nearest the front (`pick_section`); when that run of street has
+/// none, the street's other runs (the same name) within `SECTION_STREET_REACH_M`.
+/// Read from the drawn street and the plan's runs alone, so it works on any street.
+/// With the run it is on, the stations tried and why the others were turned down.
+fn find_section(sw: &StreetWorld, mid: DVec2, n: DVec2) -> Result<(Section, usize, usize, Vec<(&'static str, usize)>), String> {
+    // the carriageway the front faces: the nearest vehicle way ahead of it
+    let (ei, _) = sw
+        .plan
+        .entries
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| eo_data::standards::is_vehicle_way(&e.highway) && e.points.len() >= 2)
+        .filter_map(|(i, e)| on_line(&e.points, mid).filter(|(_, q, _)| (*q - mid).dot(n) > 0.5 && q.distance(mid) < 40.0).map(|x| (i, x)))
+        .min_by(|a, b| a.1.1.distance(mid).total_cmp(&b.1.1.distance(mid)))
+        .ok_or("no street ahead of the front within 40 m")?;
+    let street = sw.city.segments[sw.plan.entries[ei].road].street_name.clone();
+    let mut cands: Vec<(u8, f64, usize, f64)> = vec![];
+    for (j, e) in sw.plan.entries.iter().enumerate() {
+        let rank = if j == ei {
+            0
+        } else if !street.is_empty()
+            && eo_data::standards::is_vehicle_way(&e.highway)
+            && e.points.len() >= 2
+            && sw.city.segments[e.road].street_name == street
+            && on_line(&e.points, mid).is_some_and(|(_, q, _)| q.distance(mid) < SECTION_STREET_REACH_M)
+        {
+            1
+        } else {
+            continue;
+        };
+        let (lo, hi) = (e.trim_start + SECTION_TRIM_CLEAR_M, e.length - e.trim_end - SECTION_TRIM_CLEAR_M);
+        let mut s = lo;
+        while s <= hi {
+            if let Some((c, _)) = station(&e.points, s) {
+                let d = c.distance(mid);
+                if rank == 0 || d < SECTION_STREET_REACH_M {
+                    cands.push((rank, d, j, s));
+                }
+            }
+            s += SECTION_STRIDE_M;
+        }
+    }
+    cands.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    let min_walk = sw.o.min_sidewalk_width;
+    let mut tried = 0;
+    let (best, why) = pick_section(&cands, |run, s| {
+        tried += 1;
+        let (c, t, near, here, there) = section_at(sw, run, s, mid).ok_or("no carriageway at the centreline")?;
+        let along: Vec<Option<(Side, Side)>> = [-SECTION_GUARD_M, SECTION_GUARD_M].iter().map(|g| section_at(sw, run, s + g, mid).filter(|x| x.2 == near).map(|x| (x.3, x.4))).collect();
+        let open = plainness(&here, &there, &along, min_walk)?;
+        Ok((open, (run, Section { s, c, t, near, here, there, open, own_run: run == ei })))
+    });
+    match best {
+        Some((_, (run, sec))) => Ok((sec, run, tried, why)),
+        None => Err(format!(
+            "no plain section of {} (both walks without a ramp, as wide as the street's minimum, ended by their own back edge and the same {SECTION_GUARD_M} m either way) on its run in front of the stucco row or within {SECTION_STREET_REACH_M} m: {tried} stations tried; {}",
+            if street.is_empty() { "the street" } else { street.as_str() },
+            why.iter().map(|(w, k)| format!("{w}: {k}")).collect::<Vec<_>>().join(", ")
+        )),
+    }
+}
+
 /// The drawn street from centre `c` out along unit `dir`: the carriageway, the
 /// walk (kerb top, sidewalk, ramps) to its back edge (the frontage paving starts
 /// `frontage_lift` proud of the walk), then the first footprint.
@@ -1484,46 +1652,18 @@ fn station(points: &[[f64; 2]], s: f64) -> Option<(DVec2, DVec2)> {
 fn street(kit: &Kit, survey: &Survey, front: &Front, aspect: f64, far: f32) -> Result<Pose, String> {
     let sw = &kit.sw;
     let mid = (front.start + front.end) * 0.5;
-    let flen = front.start.distance(front.end);
-    // the carriageway the front faces: the nearest vehicle way ahead of it
-    let (ei, (s_c, _, _)) = sw
-        .plan
-        .entries
-        .iter()
-        .enumerate()
-        .filter(|(_, e)| eo_data::standards::is_vehicle_way(&e.highway) && e.points.len() >= 2)
-        .filter_map(|(i, e)| on_line(&e.points, mid).filter(|(_, q, _)| (*q - mid).dot(front.n) > 0.5 && q.distance(mid) < 40.0).map(|x| (i, x)))
-        .min_by(|a, b| a.1.1.distance(mid).total_cmp(&b.1.1.distance(mid)))
-        .ok_or("no street ahead of the front within 40 m")?;
-    let e = &sw.plan.entries[ei];
+    // the section: the plain station nearest the front's middle (`find_section`)
+    let (sec, run, tried, turned_down) = find_section(sw, mid, front.n)?;
+    let Section { s: s_sec, c, t, near, here, there, open, own_run } = sec;
+    eprintln!(
+        "scale-card: f-street: the section at {s_sec:.2} m along run {run} ({}), {tried} stations tried{}{}",
+        if own_run { "the stucco row's own run" } else { "another run of its street" },
+        if open > 0 { ", a side with no facade" } else { "" },
+        turned_down.iter().map(|(w, k)| format!("; {w}: {k}")).collect::<String>()
+    );
+    let e = &sw.plan.entries[run];
     let seg = &sw.city.segments[e.road];
     let raw = survey.by_seed.get(seg.seed()).map(|&k| &survey.streets[k]).ok_or_else(|| format!("{} is not among the surveyed street records", seg.seed()))?;
-    // the section: the station along the front nearest its middle where both walks are plain
-    // (no ramp or driveway across the line) and a facade stands on each side
-    let lo = e.trim_start + 3.0;
-    let hi = e.length - e.trim_end - 3.0;
-    let mut found = None;
-    let mut k = 0;
-    while (k as f64) * 0.25 <= flen * 0.5 + 2.0 {
-        for sgn in [1.0, -1.0] {
-            let s = s_c + sgn * k as f64 * 0.25;
-            if s < lo || s > hi || found.is_some() {
-                continue;
-            }
-            let Some((c, t)) = station(&e.points, s) else { continue };
-            let nl = DVec2::new(-t.y, t.x);
-            let near = if (mid - c).dot(nl) >= 0.0 { 1.0 } else { -1.0 };
-            let (Some(a), Some(b)) = (side_profile(sw, c, nl * near), side_profile(sw, c, -nl * near)) else { continue };
-            if !a.ramp && !b.ramp && a.facade.is_some() && b.facade.is_some() && a.back - a.kerb > 0.5 && b.back - b.kerb > 0.5 {
-                found = Some((s, c, t, near, a, b));
-            }
-        }
-        if found.is_some() {
-            break;
-        }
-        k += 1;
-    }
-    let (s_sec, c, t, near, here, there) = found.ok_or("no plain section (both walks clear of ramps, a facade each side) in front of the stucco row")?;
     let nl = DVec2::new(-t.y, t.x);
     let n_near = nl * near;
     let pt = |u: f64, y: f64| {
@@ -1567,7 +1707,19 @@ fn street(kit: &Kit, survey: &Survey, front: &Front, aspect: f64, far: f32) -> R
             let r = row_target.unwrap_or(0.0);
             (Some(a1 + b1), format!("target: the surveyed footprints across the surveyed centreline, {:.2} m: the right of way {r:.2} m plus the surveyed facades' setbacks behind its lines, {:.2} m this side and {:.2} m across", a1 + b1, setback(a1, w_near), setback(b1, w_far)))
         }
-        _ => (None, "not judged: no surveyed footprint on one side of the surveyed section".into()),
+        (a1, b1) => {
+            let open = |x: Option<f64>| if x.is_some() { "a facade" } else { "none" };
+            let drawn = match (here.facade, there.facade) {
+                (Some(a), Some(b)) => format!("drawn: {:.2} m", a + b),
+                (a, b) => format!("drawn: {} this side, {} across", open(a), open(b)),
+            };
+            let which = match (a1, b1) {
+                (None, None) => "both sides",
+                (None, _) => "this side",
+                _ => "the far side",
+            };
+            (None, format!("not judged: no surveyed footprint on {which} of the surveyed section within {SECTION_REACH_M} m (open ground: a park, a greenbelt or an empty lot); {drawn}"))
+        }
     };
     let (wn_t, wn_note) = walk_target(w_near);
     let (wf_t, wf_note) = walk_target(w_far);
@@ -1590,13 +1742,17 @@ fn street(kit: &Kit, survey: &Survey, front: &Front, aspect: f64, far: f32) -> R
     items.push(Item::new("sidewalk_far", "the sidewalk, across", there.back - there.kerb, wf_t, &format!("{drawn_src}; target: {rec_src}")).note(wf_note).ruler(b0, b1).probe(vec![pt(-there.kerb, wy2), pt(-there.back, wy2)]));
     let (r0, r1) = lifted(-there.back, here.back, wy.max(wy2) + 1.0);
     items.push(Item::new("right_of_way", "the right of way (walk's back to walk's back)", here.back + there.back, row_target, &format!("{drawn_src}; target: {rec_src}")).note(row_note).ruler(r0, r1).probe(vec![pt(-there.back, wy2), pt(here.back, wy)]));
-    let (f0, f1) = lifted(-fb, fa, wy.max(wy2) + 1.9);
-    items.push(
-        Item::new("facade_to_facade", "facade to facade across the street", fa + fb, facade_t, "the drawn footprints (eo-street's building index) along the section; target: the surveyed footprints (eo-data City at 1:1) along the surveyed street record's normal at the same place")
-            .note(facade_note)
-            .ruler(f0, f1)
-            .probe(vec![pt(-fb + 0.05, wy2 + 1.5), pt(fa - 0.05, wy + 1.5)]),
-    );
+    // facade to facade: a ruler only with a drawn facade each side; with none across, drawn or
+    // surveyed (open ground, as a park or a greenbelt is), not judged
+    let ff_src = "the drawn footprints (eo-street's building index) along the section; target: the surveyed footprints (eo-data City at 1:1) along the surveyed street record's normal at the same place";
+    let ff = match (here.facade, there.facade) {
+        (Some(a), Some(b)) => {
+            let (f0, f1) = lifted(-b, a, wy.max(wy2) + 1.9);
+            Item::new("facade_to_facade", "facade to facade across the street", a + b, facade_t, ff_src).ruler(f0, f1).probe(vec![pt(-b + 0.05, wy2 + 1.5), pt(a - 0.05, wy + 1.5)])
+        }
+        _ => Item::new("facade_to_facade", "facade to facade across the street", f64::NAN, facade_t, ff_src),
+    };
+    items.push(ff.note(facade_note));
     // the player on this side's walk, a step along toward the camera; the camera on the centreline down the street
     let mut pick = None;
     'cams: for d in STREET_CAMERA_M {
@@ -1630,13 +1786,25 @@ fn street(kit: &Kit, survey: &Survey, front: &Front, aspect: f64, far: f32) -> R
     let sights: Vec<DVec3> = vec![pt(here.kerb, ry), pt(-there.kerb, ry), pt(here.back, wy), pt(-there.back, wy2), pt(fa, wy + 1.0), pt(-fb, wy2 + 1.0)];
     let place = json!({
         "building": rec.id, "street": seg.street_name, "street_record": raw.seed(), "street_type": st, "section_station_m": s_sec,
+        "section": {
+            "run": e.id, "own_run": own_run, "along_from_front_middle_m": (c - mid).dot(t).abs(), "sides_without_facade": open, "stations_tried": tried,
+            "turned_down": turned_down.iter().map(|(w, k)| json!({ "why": w, "stations": k })).collect::<Vec<_>>(),
+            "plain": format!("both walks without a ramp, at least {:.2} m wide, ended by their own back edge (not a wall), the same within {SECTION_SAME_M} m {SECTION_GUARD_M} m either way along the street", sw.o.min_sidewalk_width),
+        },
         "drawn": { "this_side": { "kerb_m": here.kerb, "walk_back_m": here.back, "facade_m": here.facade, "frontage_paving": here.frontage }, "across": { "kerb_m": there.kerb, "walk_back_m": there.back, "facade_m": there.facade, "frontage_paving": there.frontage } },
         "surveyed": { "width_m": raw.width, "sidewalk_left_m": raw.sidewalk_left, "sidewalk_right_m": raw.sidewalk_right, "sidewalk_m": raw.sidewalk_w, "right_of_way_m": raw.right_of_way, "near_side": if left_near { "left" } else { "right" } },
         "sidewalk_standard_m": std_band.map(|(a, b)| json!({ "minimum": a, "recommended": b })),
     });
     Ok(Pose {
         name: POSES[5],
-        what: format!("{} in front of the stucco row of pose a ({}), its section drawn against its surveyed records; the player on the near sidewalk, the camera on the centreline {d:.0} m down the street at a standing eye", seg.street_name, rec.id),
+        what: format!(
+            "{} {} the stucco row of pose a ({}), its plain section {:.1} m along the street from the row's front middle drawn against its surveyed records{}; the player on the near sidewalk, the camera on the centreline {d:.0} m down the street at a standing eye",
+            seg.street_name,
+            if own_run { "in front of" } else { "on another block from" },
+            rec.id,
+            (c - mid).dot(t).abs(),
+            if there.facade.is_none() { " (no facade across: open ground)" } else { "" }
+        ),
         cam,
         people: vec![me],
         items,
@@ -2292,6 +2460,88 @@ mod tests {
         assert!(a.bench);
         assert!(crate::parse_args_from(&raw(&["--scale-card-pin"])).is_err(), "a pin needs a value");
         assert!(crate::parse_args_from(&raw(&["--scale-card-match"])).is_err(), "a match needs a file");
+    }
+
+    fn side(kerb: f64, back: f64, facade: Option<f64>) -> Side {
+        Side { kerb, back, facade, ..Default::default() }
+    }
+
+    #[test]
+    fn a_plain_section_has_its_own_walk_edges_and_stays_the_same_along_the_street() {
+        let (here, there) = (side(5.49, 11.89, Some(14.2)), side(5.49, 11.89, None));
+        let same = Some((here, there));
+        assert_eq!(plainness(&here, &there, &[same, same], 0.5), Ok(1), "a greenbelt across: one open side");
+        assert_eq!(plainness(&here, &side(5.49, 11.89, Some(13.0)), &[Some((here, side(5.49, 11.89, Some(13.5)))); 2], 0.5), Ok(0), "a facade each side (the facade may change along)");
+        let ramp = Side { ramp: true, ..here };
+        assert!(plainness(&ramp, &there, &[same, same], 0.5).is_err(), "a driveway across the walk");
+        assert!(plainness(&here, &there, &[Some((ramp, there)), same], 0.5).is_err(), "a driveway's flare half a metre along");
+        assert!(plainness(&side(5.49, 10.8, Some(10.81)), &there, &[same, same], 0.5).is_err(), "a wall stands in the walk: its back edge is the wall's");
+        assert!(plainness(&side(5.49, 5.8, None), &there, &[same, same], 0.5).is_err(), "too narrow");
+        assert!(plainness(&here, &there, &[Some((side(5.49, 11.2, Some(14.2)), there)), same], 0.5).is_err(), "the frontage paving starts half a metre along");
+        assert!(plainness(&here, &there, &[None, same], 0.5).is_err(), "no section half a metre along (the run ends)");
+    }
+
+    #[test]
+    fn the_section_picker_takes_the_nearest_with_a_facade_each_side_on_the_rows_own_run_first() {
+        // stations every metre along run 0 (the row's own) from the front's middle at 50, then run 1
+        let mut cands: Vec<(u8, f64, usize, f64)> = (0..100).map(|s| (0, (s as f64 - 50.0).abs(), 0, s as f64)).collect();
+        cands.extend((0..100).map(|s| (1, 60.0 + s as f64, 1, s as f64)));
+        cands.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        // ramps at 40..60 on run 0, one open side everywhere but 80..85
+        let grade = |run: usize, s: f64| -> Result<(u8, f64), &'static str> {
+            if run == 0 && (40.0..60.0).contains(&s) {
+                Err("ramp")
+            } else {
+                Ok((if run == 0 && (80.0..85.0).contains(&s) { 0 } else { 1 }, s))
+            }
+        };
+        let (best, why) = pick_section(&cands, grade);
+        assert_eq!(best, Some((0, 80.0)), "a facade each side 30 m along beats one open side 10 m along");
+        assert_eq!(why, vec![("ramp", 20)]);
+        // no facade across anywhere: the nearest plain station
+        let (best, _) = pick_section(&cands, |run, s| grade(run, s).map(|(_, s)| (1, s)));
+        assert!(matches!(best, Some((1, s)) if s == 60.0 || s == 39.0), "{best:?}");
+        // nothing plain on the row's own run: the street's other run, nearest first
+        let (best, why) = pick_section(&cands, |run, s| if run == 0 { Err("wall") } else { Ok((1, s)) });
+        assert_eq!(best, Some((1, 0.0)));
+        assert_eq!(why, vec![("wall", 100)]);
+        let (best, why) = pick_section(&cands, |_, _| Err::<(u8, f64), _>("ramp"));
+        assert!(best.is_none() && why == vec![("ramp", 200)]);
+    }
+
+    #[test]
+    fn the_sunset_stucco_row_has_a_plain_section_on_37th_avenue() {
+        // the street world as the game builds it (fauna.rs's and agents.rs's tests do the same)
+        use eo_data::{City, DataPaths, ElevationGrid};
+        let paths = DataPaths::discover().unwrap();
+        let city = City::load(&paths).unwrap();
+        let elev = ElevationGrid::load(&paths).unwrap();
+        let o = eo_street::StreetOptions::load().unwrap();
+        let sc = eo_street::StreetCity::load().unwrap();
+        let plan = eo_street::plan::build_plan(&sc, &o);
+        let rings: Vec<Vec<[f64; 2]>> = city.buildings.iter().map(|b| b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect()).collect();
+        let lift = o.open_ground_lift;
+        let sw = StreetWorld::from_plan(o, sc, plan, eo_street::Terrain { grid: Arc::new(elev), carpet_lift: lift }, eo_street::BuildingIndex::new(rings));
+        // pose a's stucco row (sf-building-ds91422): its ring's edge nearest 37th Avenue, facing it
+        let ring: Vec<DVec2> = city.buildings.iter().find(|b| b.id == "ds91422").expect("the stucco row").ring.iter().map(|p| DVec2::new(p[0] as f64, p[1] as f64)).collect();
+        let avenue = sw.plan.entries.iter().filter(|e| sw.city.segments[e.road].street_name == "37th Avenue").min_by(|a, b| on_line(&a.points, ring[0]).unwrap().1.distance(ring[0]).total_cmp(&on_line(&b.points, ring[0]).unwrap().1.distance(ring[0]))).unwrap();
+        let gap = |m: DVec2| on_line(&avenue.points, m).unwrap().1.distance(m);
+        let mid = ring.windows(2).map(|w| (w[0] + w[1]) * 0.5).min_by(|a, b| gap(*a).total_cmp(&gap(*b))).unwrap();
+        let n = (on_line(&avenue.points, mid).unwrap().1 - mid).normalize();
+        let (sec, run, tried, why) = find_section(&sw, mid, n).unwrap_or_else(|e| panic!("{e}"));
+        eprintln!("{sec:?}, run {run}, {tried} tried, {why:?}");
+        let seg = &sw.city.segments[sw.plan.entries[run].road];
+        assert_eq!(seg.street_name, "37th Avenue");
+        assert!(sec.own_run && (sec.c - mid).dot(sec.t).abs() < 8.0, "in front of the row: {:.1} m along", (sec.c - mid).dot(sec.t));
+        // the record: 10.98 m kerb to kerb, 6.40 m walks; the row's walk ends at the frontage paving
+        let g = eo_data::groundscale::scale();
+        let walk = seg.sidewalk_left.unwrap();
+        for (sd, what) in [(sec.here, "this side"), (sec.there, "across")] {
+            assert!((sd.kerb - seg.width * 0.5).abs() < 0.05 && (sd.back - sd.kerb - walk).abs() < 0.05, "{what}: {sd:?} against {} and {walk} (plan {g})", seg.width);
+        }
+        assert!(sec.here.frontage && sec.here.facade.is_some_and(|f| f > sec.here.back + 1.0), "the row behind its paved front yard: {:?}", sec.here);
+        // across is Sunset Boulevard's greenbelt: no facade, so facade to facade is not measured there
+        assert!(sec.there.facade.is_none() && sec.open == 1, "{:?}", sec.there);
     }
 
     #[test]
