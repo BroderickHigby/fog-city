@@ -594,6 +594,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-tree-variety" => {} // read by props/lidar_trees.rs
             "--no-city-relief" => {} // read by eo-render (terrain_detail.rs `cooked`)
             "--no-mountain-collision" => {} // read by eo-player (world_ground.rs)
+            "--no-hillside-grounding" => {} // read by eo-street (grounding.rs)
             "--no-city-planting" => {} // read by props/vegetation.rs
             "--no-ground-cover" => {} // read by eo-landmarks/src/vegetation.rs
             s if s == crate::props::vegetation::CITY_LITHOLOGY_SWITCH => {} // read by props/vegetation.rs (the city's bedrock map)

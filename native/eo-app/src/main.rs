@@ -816,6 +816,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             }
             "--no-farshore" => {} // farshore.rs reads it (no far terrain)
             "--no-mountain-collision" => {} // eo-player world_ground.rs reads it (A/B diagnostic switch)
+            "--no-hillside-grounding" => {} // eo-street grounding.rs reads it (A/B diagnostic switch)
             "--start-underwater" => a.start_underwater = true,
             "--dive-site" => {
                 let s_site = val()?;

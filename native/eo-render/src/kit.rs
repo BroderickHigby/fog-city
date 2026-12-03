@@ -784,6 +784,78 @@ pub struct CookStats {
     pub unknown_materials: BTreeMap<String, usize>,
 }
 
+/// Extend solid concrete/stone retaining plinths down to the drawn hillside
+/// sidewalk under any outward-projecting ground-level stoop (`stoop`,
+/// `stoop-step`, `entry-step`) whose underside hovers over a sloped street.
+fn append_stoop_plinths(
+    plan: &eo_kit::elevation::Plan,
+    sw: &eo_street::StreetWorld,
+    base_y: f64,
+    foundation_bottom: f64,
+    color: u32,
+    verts: &mut Vec<Vertex>,
+    idx: &mut Vec<u32>,
+) {
+    let embed = sw.o.foundation_embed_m.max(0.12);
+    for part in plan.parts.iter().chain(plan.stoop_parts.iter()) {
+        let is_stoop = part.kind == "stoop"
+            || part.kind == "stoop-step"
+            || (part.kind == "canopy"
+                && part.meta.get("part").and_then(|v| v.as_str()) == Some("entry-step"));
+        if !is_stoop || !(part.s1 > part.s0 + 1e-3) {
+            continue;
+        }
+        let (w0, w1, y0) = match &part.shape {
+            eo_kit::elevation::Shape::Box => (part.w0, part.w1, part.y0),
+            eo_kit::elevation::Shape::Profile(pts) if !pts.is_empty() => {
+                let mut w_lo = f64::INFINITY;
+                let mut w_hi = f64::NEG_INFINITY;
+                let mut y_lo = f64::INFINITY;
+                for p in pts {
+                    w_lo = w_lo.min(p[0]);
+                    w_hi = w_hi.max(p[0]);
+                    y_lo = y_lo.min(p[1]);
+                }
+                (w_lo, w_hi, y_lo)
+            }
+            _ => continue,
+        };
+        if !(w1 > 0.05 && y0 <= base_y + 0.08) {
+            continue;
+        }
+        let w_in = w0.max(-0.04).min(0.0);
+        let b = &part.basis;
+        let corners = [
+            b.at(part.s0, w_in),
+            b.at(part.s1, w_in),
+            b.at(part.s1, w1),
+            b.at(part.s0, w1),
+        ];
+        let mid_front = b.at(0.5 * (part.s0 + part.s1), w1);
+        let mut lo_ground = f64::INFINITY;
+        for (x, z) in corners.into_iter().chain(std::iter::once(mid_front)) {
+            lo_ground = lo_ground.min(sw.surface_at(x, z, Some(b.n)));
+        }
+        if !lo_ground.is_finite() || y0 <= lo_ground + 0.02 {
+            continue;
+        }
+        let mut ring: [[f32; 2]; 4] = corners.map(|(x, z)| [x as f32, z as f32]);
+        // `skirt_quads` emits outward normals for rings with negative x-z shoelace area.
+        let mut area2 = 0.0f64;
+        for k in 0..4 {
+            let a = corners[k];
+            let c = corners[(k + 1) % 4];
+            area2 += a.0 * c.1 - c.0 * a.1;
+        }
+        if area2 > 0.0 {
+            ring.reverse();
+        }
+        let top = (y0 + 0.02) as f32;
+        let bot = (lo_ground - embed).min(foundation_bottom) as f32;
+        crate::scene::skirt_quads(&ring, top, bot, color, verts, idx);
+    }
+}
+
 /// Cook one tile: plan every kit building, mesh rungs 0 and 2.
 pub fn cook_tile(ctx: &CookContext, tile: u32) -> ([Pack; 2], CookStats) {
     let set = &ctx.set;
@@ -898,13 +970,20 @@ pub fn cook_tile(ctx: &CookContext, tile: u32) -> ([Pack; 2], CookStats) {
                 }
             }
             // The foundation skirt: the outline walled from the floor down to
-            // below the lowest ground round it (planBuildingFoundation).
+            // below the lowest ground round it (planBuildingFoundation), plus
+            // solid retaining plinths under outward-projecting stoops on sloped
+            // hillsides so steps never hover over downhill sidewalks.
             if let Some(bottom) = skirt {
                 let ring: Vec<[f32; 2]> = kc.records[i].polygon.iter().map(|p| [p.x as f32, p.z as f32]).collect();
                 let color = 0xd8d8d8 | ((skirt_pal as u32) << 24);
                 let mut sv = vec![];
                 let mut si = vec![];
                 crate::scene::skirt_quads(&ring, base_y as f32, bottom as f32, color, &mut sv, &mut si);
+                if eo_street::grounding::hillside_grounding_enabled()
+                    && let Some(sw) = &set.streets
+                {
+                    append_stoop_plinths(&planned.plan, sw, base_y, bottom, color, &mut sv, &mut si);
+                }
                 if !si.is_empty() {
                     let first_vertex = pack.vertices.len() as u32 - vertex_start;
                     let split_start = pack.indices.len() as u32;
@@ -974,6 +1053,9 @@ pub fn inputs_key_with(repo_root: &Path, palette: &[String], streets: bool, stre
         if !street_tag.is_empty() {
             h.update(street_tag.as_bytes()); // the structures' joins (none: the key is unchanged)
         }
+    }
+    if !eo_street::grounding::hillside_grounding_enabled() {
+        h.update(b"no-hillside-grounding-v1");
     }
     h.update(KIT_TILE_M.to_le_bytes());
     // a scaled ground plan cooks into its own folder (scale and plan
