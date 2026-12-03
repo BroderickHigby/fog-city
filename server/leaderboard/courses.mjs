@@ -6,6 +6,8 @@ export const COURSES = Object.freeze({
   north: Object.freeze({ name: 'Ferry Building to the Marina', floorMs: 45_000 }),
   wharf: Object.freeze({ name: "Fisherman's Wharf sprint", floorMs: 25_000 }),
   ggp: Object.freeze({ name: 'Golden Gate Park loop', floorMs: 60_000 }),
+  // A 2.81 km loop on the current road graph (40 s at 70 m/s).
+  hills: Object.freeze({ name: 'Russian Hill', floorMs: 35_000 }),
   alamo: Object.freeze({ name: 'Alamo Square and the Panhandle', floorMs: 25_000 }),
   // (2.22 km, 31.7 s at 70 m/s. The game's course of this id is not on GitHub yet: the length is the owner's figure)
   opening: Object.freeze({ name: 'Opening race', floorMs: 30_000 }),

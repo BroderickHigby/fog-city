@@ -4,7 +4,8 @@
 export const DEFAULT_RATES = Object.freeze({
   ip: { limit: 120, windowMs: 60_000 },          // any request, per client IP
   player: { limit: 60, windowMs: 60_000 },       // any signed-in request, per player
-  create: { limit: 10, windowMs: 60 * 60_000 },  // new players, per IP
+  // (many players can share one address: a campus, an office, a phone carrier. 10 an hour shut them out.)
+  create: { limit: 60, windowMs: 60 * 60_000 },  // new players, per IP
   email: { limit: 5, windowMs: 60 * 60_000 },    // email sign-ups, per player
   emailLink: { limit: 20, windowMs: 60 * 60_000 }, // confirm and unsubscribe links, per IP
   dailyRun: { limit: 60, windowMs: 10 * 60_000 }, // daily shift starts, per player

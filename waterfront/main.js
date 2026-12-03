@@ -1531,8 +1531,8 @@ async function start() {
       recoverCab(p);
     } });
   startProgress({ race, meter, cab, scene, audio: () => streetAudio, car: () => car, vehicle: () => riding?.record.model.id ?? 'taxi', parked, ground, params }); // waterfront/progress: shop, garage, rival stories
-  // Leaderboard and driver profile (waterfront/profile): off unless the URL has ?board=1.
-  if (params.get('board') === '1') attachProfile({ race });
+  // Hosted pages use the configured leaderboard; loopback is opt-in.
+  attachProfile({ race });
   /** Why no race can start now, or null. */
   const raceBlocked = () => fareTarget(fare) || lettingRiderOut() ? 'fare'
     : walking.player || doorWalk || doorBusy() || staged || rideLoading ? 'foot'
