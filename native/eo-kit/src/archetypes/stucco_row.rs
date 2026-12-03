@@ -115,13 +115,14 @@ pub fn variety() -> bool {
     VARIETY.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-static STOREY_HEIGHTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static STOREY_HEIGHTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
-/// `--stucco-storey-heights`: a stucco row's front is at least as tall as SF Planning's
-/// measured section of the type ("one story over integrated garage"): a garage storey,
-/// one living storey and the parapet and roof zone above it (`MEASURED_*`). The record's
-/// height (a roof median, which runs lower than the front parapet the street sees) is
-/// kept where it is taller. Off: the storeys as before.
+/// `--stucco-storey-heights` (on by default since the 1:1 world, 2026-12-03): a stucco row's
+/// front is at least as tall as SF Planning's measured section of the type ("one story over
+/// integrated garage"): a garage storey, one living storey and the parapet and roof zone
+/// above it (`MEASURED_*`). The record's height (a roof median, which runs lower than the
+/// front parapet the street sees) is kept where it is taller. `--no-stucco-storey-heights`:
+/// the storeys as before.
 pub fn set_storey_heights(on: bool) {
     STOREY_HEIGHTS.store(on, std::sync::atomic::Ordering::Relaxed);
 }
