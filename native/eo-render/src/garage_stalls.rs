@@ -125,19 +125,25 @@ pub fn letter_signs(planned: &mut eo_kit::pipeline::Planned) -> usize {
         };
         let cap_share = match sign.kind.as_str() {
             "exit-sign" => 0.58,
-            "level-sign" => 0.62,
+            "level-sign" => 0.54,
             _ => LOBBY_SIGN_CAP_SHARE,
         };
-        let cap = (sign.y1 - sign.y0) * cap_share;
-        let Some(word) = word_pieces(label, cap) else { return added };
+        let mut cap = (sign.y1 - sign.y0) * cap_share;
+        let max_w = (sign.s1 - sign.s0) - 0.05;
+        let Some(mut word) = word_pieces(label, cap) else { return added };
+        if word.1 > max_w && word.1 > 1e-4 && max_w > 0.04 {
+            cap *= max_w / word.1;
+            let Some(fitted) = word_pieces(label, cap) else { return added };
+            word = fitted;
+        }
+        if word.1 > (sign.s1 - sign.s0) - 0.02 {
+            continue;
+        }
         let b = sign.basis;
         // facing the wall (+n) from the deck: the reader's right ((x, z) -> (-z, x)) along +s or -s
         let right = [-b.n[1], b.n[0]];
         let way = if right[0] * b.u[0] + right[1] * b.u[1] >= 0.0 { 1.0 } else { -1.0 };
         let (sc, yc) = ((sign.s0 + sign.s1) / 2.0, (sign.y0 + sign.y1) / 2.0);
-        if word.1 > (sign.s1 - sign.s0) - 0.04 {
-            continue;
-        }
         let face = sign.w0.min(sign.w1);
         for piece in &word.0 {
             let profile: Vec<[f64; 2]> = piece.iter().map(|p| [sc + way * (p[0] - word.1 / 2.0), yc - cap / 2.0 + p[1]]).collect();
@@ -159,13 +165,21 @@ pub fn letter_signs(planned: &mut eo_kit::pipeline::Planned) -> usize {
 /// Weather and desaturate a surveyed linear RGB paint colour toward matte municipal concrete paint
 /// (prevents electric neon purple/baby-blue concrete under indoor auto-exposure while preserving
 /// exact surveyed hue identity; INFERRED).
-fn weather_concrete_paint(c: [f64; 3], desat: f64, gain: f64) -> [f64; 3] {
+fn weather_concrete_paint(c: [f64; 3], desat: f64, gain: f64, floor_y: f64) -> [f64; 3] {
     let y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-    [
+    let mut out = [
         ((c[0] + (y - c[0]) * desat) * gain).clamp(0.0, 1.0),
         ((c[1] + (y - c[1]) * desat) * gain).clamp(0.0, 1.0),
         ((c[2] + (y - c[2]) * desat) * gain).clamp(0.0, 1.0),
-    ]
+    ];
+    let y_out = 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2];
+    if y_out < floor_y {
+        let add = floor_y - y_out;
+        for v in &mut out {
+            *v = (*v + add).clamp(0.0, 1.0);
+        }
+    }
+    out
 }
 
 /// The street palette's marking colour a garage's survey names ("yellow"; else the white).
@@ -273,8 +287,8 @@ pub fn place_pillars(planned: &mut eo_kit::pipeline::Planned, rec: &eo_kit::pipe
         planned.plan.materials.insert("level-sign".into(), "painted-white@28323c".into());
         for (i, c) in p.level_colours.iter().enumerate() {
             // Weathered matte municipal concrete paint (desaturated from raw Oklab chroma so
-            // columns never glow neon pink/magenta under indoor exposure).
-            planned.plan.materials.insert(format!("pillar-level-{i}"), paint_on(PAINT_BASE, weather_concrete_paint(*c, 0.48, 0.78)));
+            // columns never glow neon pink/magenta under indoor exposure while staying legible).
+            planned.plan.materials.insert(format!("pillar-level-{i}"), paint_on(PAINT_BASE, weather_concrete_paint(*c, 0.44, 0.90, 0.075)));
         }
     }
     let base = planned.plan.base_y;
@@ -296,7 +310,7 @@ pub fn place_pillars(planned: &mut eo_kit::pipeline::Planned, rec: &eo_kit::pipe
                         let bay_ch = (b'A' + ((ci / 2) % 6) as u8) as char;
                         let label = format!("{lvl}{bay_ch}");
                         let sm = serde_json::json!({ "archetype": "parking-structure", "part": "level-sign", "storey": k, "label": label });
-                        planned.plan.add_box(&basis, PartArgs::new("level-sign", "level-sign", -0.18, 0.18, floor + 1.54, floor + 1.84, -h - 0.012, -h).meta(sm).shadow(false));
+                        planned.plan.add_box(&basis, PartArgs::new("level-sign", "level-sign", -0.22, 0.22, floor + 1.54, floor + 1.84, -h - 0.012, -h).meta(sm).shadow(false));
                     }
                 }
                 None => {
@@ -311,8 +325,8 @@ pub fn place_pillars(planned: &mut eo_kit::pipeline::Planned, rec: &eo_kit::pipe
     if let Some(p) = paint {
         // (weathered matte SF municipal utility slate/teal/plum over CMU coursing & steel bollards)
         for (i, c) in p.level_colours.iter().enumerate() {
-            planned.plan.materials.insert(format!("core-level-{i}"), paint_on("painted-block", weather_concrete_paint(*c, 0.52, 0.62)));
-            planned.plan.materials.insert(format!("bollard-level-{i}"), paint_on("painted-steel-light", weather_concrete_paint(*c, 0.36, 0.72)));
+            planned.plan.materials.insert(format!("core-level-{i}"), paint_on("painted-block", weather_concrete_paint(*c, 0.52, 0.68, 0.055)));
+            planned.plan.materials.insert(format!("bollard-level-{i}"), paint_on("painted-steel-light", weather_concrete_paint(*c, 0.36, 0.76, 0.055)));
         }
         for part in planned.plan.parts.iter_mut().filter(|q| q.kind == "core-face" || q.kind == "bollard") {
             if let Some(k) = part.meta.get("storey").and_then(|v| v.as_u64()) {

@@ -151,14 +151,14 @@ pub const CAM_MAX_CUT_EV_DAY_V2: f64 = 1.0;
 /// (`--garage-enclosure`) daytime auto-exposure lift headroom (EV) when the eye stands inside a
 /// covered parking garage storey (~500 lux multi-bounce interior vs ~85,000 lux noon street,
 /// bounded so sunlit exterior streetscapes outside open bays stay readable rather than `#FFFFFF`). INFERRED.
-pub const CAM_GARAGE_INDOOR_LIFT_EV: f64 = 5.8;
+pub const CAM_GARAGE_INDOOR_LIFT_EV: f64 = 6.6;
 /// (`--garage-enclosure`) daytime indoor key compensation (EV over middle grey) so covered decks
-/// hold moody architectural shadow contrast (`floor_Y ~ 0.09-0.15`, `ceil/floor ~ 0.55-0.78`)
+/// hold moody architectural shadow contrast (`floor_Y ~ 0.09-0.15`, `ceil/floor ~ 0.50-0.78`)
 /// without washing out interiors or blowing out open perimeter bays. INFERRED.
-pub const CAM_GARAGE_INDOOR_COMP_EV: f64 = -0.52;
+pub const CAM_GARAGE_INDOOR_COMP_EV: f64 = -0.22;
 /// (`--garage-enclosure`) daytime indoor histogram metering window balancing dark shaded bays and
 /// luminous open perimeter edges. INFERRED.
-pub const CAM_GARAGE_INDOOR_WINDOW: [f64; 2] = [0.30, 0.86];
+pub const CAM_GARAGE_INDOOR_WINDOW: [f64; 2] = [0.28, 0.85];
 
 /// (`--auto-exposure-v2`) tunnel-bore awareness factor (`0.0` outside a tunnel,
 /// smoothly rising to `1.0` over `structures::BORE_ADAPT_M` inside a bore) for `cine.cam9.x`.

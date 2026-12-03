@@ -622,16 +622,16 @@ fn ag_surface(in: AgOut, bore: bool) -> AgSurf {
     }
     if (lamp != 0u) {
         var em = m.emissive.rgb * ag_lamp(a.flags, m.flags, in.local.x);
-        // (`--garage-enclosure`) Parked vehicles inside covered parking garages keep tail/brake/head
-        // lamps off at night even when `--car-lamps` is compiled out for Metal compiler headroom.
-        if (look.lx[17].w > 0.0 && ((a.flags & AG_FLAG_PARKED) != 0u || ag_car_parked(a))) {
-            em = vec3<f32>(0.0);
-        }
 // sf:CAR_SIGNALS+
         if (SF_CAR_SIGNALS && ag_car_signals_on() && ag_pipe_cars()) {
             em = ag_sig_lamp_eval(in.agent, m.flags, in.local.x, m.emissive.rgb);
         }
 // sf:end
+        // (`--garage-enclosure`) Parked vehicles inside covered parking garages keep tail/brake/head
+        // lamps off at night even when `--car-lamps` is off or `--car-signals` is active.
+        if (look.lx[17].w > 0.0 && ((a.flags & AG_FLAG_PARKED) != 0u || ag_car_parked(a))) {
+            em = vec3<f32>(0.0);
+        }
         if (SF_AAA_BRDF) {
             let night_l = max(1.0 - smoothstep(-0.04, 0.08, look.sun.y), ag_lamp_night());
             if (night_l > 0.02) {
@@ -1961,6 +1961,10 @@ fn ag_car_badge(g: ptr<function, AgSurf>, uv: vec2<f32>, d: AgCarD, nb: vec3<f32
 // indicator lamp's, a clear one the headlamp's in front, the reversing
 // lamp's behind.
 fn ag_car_lens(tinted: bool, red: bool, local: vec3<f32>, md: AgModel, a: AgAgent, agent_idx: u32) -> vec3<f32> {
+    // (`--garage-enclosure`) Parked vehicles inside covered parking garages keep taillight covers dark at night.
+    if (look.lx[17].w > 0.0 && ((a.flags & AG_FLAG_PARKED) != 0u || ag_car_parked(a))) {
+        return vec3<f32>(0.0);
+    }
 // sf:CAR_SIGNALS+
     if (SF_CAR_SIGNALS && ag_car_signals_on()) {
         return ag_sig_lens(tinted, red, local, md.center, agent_idx);

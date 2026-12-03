@@ -424,7 +424,9 @@ fn ag_contact_fs(in: AgCtOut) -> @location(0) vec4<f32> {
     // in dark contact shadows instead of floating under diffuse lateral daylight.
     let gl_car = clamp(look.lx[17].w, 0.0, 1.0) * (1.0 - smoothstep(28.0, 48.0, length(P)));
     let stand = key * mix(1.0, 0.08, gl_car);
-    let vis_g = mix(vis, vis * vis * 0.55, gl_car);
+    // Deepen undercarriage/tyre AO strictly where `vis < 1.0` so the shadow reaches `1.0`
+    // continuously at `occ -> 0` with zero hard edge step at the contact quad boundary.
+    let vis_g = mix(vis, pow(max(vis, 0.0), 2.4), gl_car);
     // the lamps' shadows of the car fade out with the reach as the occlusion does (the maps carry them on)
     let lamps_left = mix(lamps.lit, lamps.left, up * fade);
     let taken = irr * ao + rim + bounce + lamps.lit;
