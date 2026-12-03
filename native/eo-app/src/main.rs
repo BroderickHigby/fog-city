@@ -1261,6 +1261,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --front-walk-floor   Kit floors raised to the walk beside their front; front yards paved to the facade; foundation slabs (on by default)\n\
     --row-front-floor    Kit floors, clutter, shop lights and back yards find a stucco row's front by its own frame (on by default)\n\
     --front-yards        Front yards paved to the facade at the walk's level, dressed with driveways, entry paths, beds and lawns (on by default; needs --front-walk-floor)\n\
+    --ground-level       Houses that meet their street: the frontage stops at the outline, front yards drawn from the house's planned front (the walk's concrete before doors, a lawn or bed elsewhere, nothing before shops), stucco storeys in a real band (off by default; yards need --front-walk-floor and --front-yards)\n\
     --street-pbr         Physically based street surfaces, aggregate, setts, walk relief & wear (--road-wear, --pavement-age, --grime, --street-life)\n\
     --street-survey      Surveyed street geometry: tapers, bikeways, parking & midblock crossings (--street-tapers, --bikeways, --survey-parking, --midblock-crossings)\n\
     --signals            Modelled traffic signals, mast arms, cabinets, signs & street furniture (--signal-light, --surveyed-furniture, --stand-ins, --poster-hoardings)\n\
@@ -1394,6 +1395,7 @@ pub(crate) fn kit_look_switch(flag: &str) -> bool {
         "--front-walk-floor" | "--no-front-walk-floor" => eo_street::grounding::set_front_walk_floor(flag == "--front-walk-floor"),
         "--row-front-floor" | "--no-row-front-floor" => eo_kit::pipeline::set_row_front_floor(flag == "--row-front-floor"),
         "--front-yards" | "--no-front-yards" => eo_street::grounding::set_front_yards(flag == "--front-yards"),
+        "--ground-level" | "--no-ground-level" => eo_render::ground_level::set(flag == "--ground-level"),
         _ => return false,
     }
     true
