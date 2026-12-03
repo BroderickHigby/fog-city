@@ -18,6 +18,10 @@ final class MarinaScene: UIResponder, UIWindowSceneDelegate {
     _ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions
   ) {
     guard let scene = scene as? UIWindowScene else { return }
+    #if targetEnvironment(macCatalyst)
+      scene.title = "Fog City Marina"
+      scene.sizeRestrictions?.minimumSize = CGSize(width: 720, height: 460)
+    #endif
     let window = UIWindow(windowScene: scene)
     window.rootViewController = MarinaController()
     self.window = window

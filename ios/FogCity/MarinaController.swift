@@ -10,6 +10,55 @@ final class MarinaController: UIViewController {
   private let left = Thumbstick(.steering), right = Thumbstick(.drive)
   private let place = UILabel(), trip = UILabel(), speed = UILabel(), loading = UILabel()
   private let restart = UIButton(type: .system)
+  #if targetEnvironment(macCatalyst)
+    private let keyboardGuide = UILabel()
+    private var keys = Set<UIKeyboardHIDUsage>()
+    override var canBecomeFirstResponder: Bool { true }
+
+    override func viewDidAppear(_ animated: Bool) {
+      super.viewDidAppear(animated)
+      becomeFirstResponder()
+    }
+
+    private func handleKeys(_ presses: Set<UIPress>, isDown: Bool) -> Set<UIPress> {
+      let driveKeys: Set<UIKeyboardHIDUsage> = [
+        .keyboardW, .keyboardUpArrow, .keyboardS, .keyboardDownArrow,
+        .keyboardA, .keyboardLeftArrow, .keyboardD, .keyboardRightArrow,
+      ]
+      let handled = presses.filter { press in
+        guard let key = press.key, driveKeys.contains(key.keyCode) else { return false }
+        if isDown {
+          guard key.modifierFlags.intersection([.command, .control, .alternate]).isEmpty else {
+            return false
+          }
+          keys.insert(key.keyCode)
+        } else {
+          keys.remove(key.keyCode)
+        }
+        return true
+      }
+      let gas: Float = !keys.isDisjoint(with: [.keyboardW, .keyboardUpArrow]) ? 1 : 0
+      let brake: Float = !keys.isDisjoint(with: [.keyboardS, .keyboardDownArrow]) ? 1 : 0
+      let left: Float = !keys.isDisjoint(with: [.keyboardA, .keyboardLeftArrow]) ? 1 : 0
+      let right: Float = !keys.isDisjoint(with: [.keyboardD, .keyboardRightArrow]) ? 1 : 0
+      drive?.throttle = gas - brake
+      drive?.steering = right - left
+      return presses.subtracting(handled)
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+      let rest = handleKeys(presses, isDown: true)
+      if !rest.isEmpty { super.pressesBegan(rest, with: event) }
+    }
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+      let rest = handleKeys(presses, isDown: false)
+      if !rest.isEmpty { super.pressesEnded(rest, with: event) }
+    }
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+      let rest = handleKeys(presses, isDown: false)
+      if !rest.isEmpty { super.pressesCancelled(rest, with: event) }
+    }
+  #endif
   private var taxi: Entity?
   private var drive: MarinaDrive?
   private var timer: CADisplayLink?
@@ -96,7 +145,14 @@ final class MarinaController: UIViewController {
       marker.addChild(post)
       world.addChild(marker)
       loading.isHidden = true
-      for v in [left as UIView, right, restart, place, trip, speed] { v.isHidden = false }
+      for v in [restart as UIView, place, trip, speed] { v.isHidden = false }
+      #if targetEnvironment(macCatalyst)
+        keyboardGuide.isHidden = false
+        becomeFirstResponder()
+      #else
+        left.isHidden = false
+        right.isHidden = false
+      #endif
       updateFrame(delta: 0)
       resume()
     } catch {
@@ -141,6 +197,25 @@ final class MarinaController: UIViewController {
       v.isHidden = v !== loading
     }
     let safe = view.safeAreaLayoutGuide
+    #if targetEnvironment(macCatalyst)
+      badge(keyboardGuide, font: .systemFont(ofSize: 13, weight: .medium))
+      keyboardGuide.text = "W / ↑  Gas     S / ↓  Brake & reverse     A D / ← →  Steer"
+      keyboardGuide.translatesAutoresizingMaskIntoConstraints = false
+      keyboardGuide.isHidden = true
+      view.addSubview(keyboardGuide)
+      NSLayoutConstraint.activate([
+        keyboardGuide.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 14),
+        keyboardGuide.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -14),
+        keyboardGuide.heightAnchor.constraint(equalToConstant: 32),
+        keyboardGuide.widthAnchor.constraint(equalToConstant: 358),
+      ])
+    #endif
+    #if targetEnvironment(macCatalyst)
+      let speedPosition = speed.trailingAnchor.constraint(
+        equalTo: safe.trailingAnchor, constant: -14)
+    #else
+      let speedPosition = speed.centerXAnchor.constraint(equalTo: safe.centerXAnchor)
+    #endif
     let size = left.widthAnchor.constraint(equalTo: safe.widthAnchor, multiplier: 0.225)
     size.priority = .defaultHigh
     NSLayoutConstraint.activate([
@@ -165,7 +240,7 @@ final class MarinaController: UIViewController {
       right.heightAnchor.constraint(equalTo: left.heightAnchor),
       right.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -16),
       right.bottomAnchor.constraint(equalTo: left.bottomAnchor),
-      speed.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
+      speedPosition,
       speed.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -15),
       speed.widthAnchor.constraint(equalToConstant: 105),
       speed.heightAnchor.constraint(equalToConstant: 36),
@@ -178,11 +253,18 @@ final class MarinaController: UIViewController {
   @objc private func restartCab() {
     drive?.resetCar()
     cameraPosition = nil
+    #if targetEnvironment(macCatalyst)
+      keys.removeAll()
+      becomeFirstResponder()
+    #endif
     left.reset()
     right.reset()
     updateFrame(delta: 0)
   }
   @objc private func pause() {
+    #if targetEnvironment(macCatalyst)
+      keys.removeAll()
+    #endif
     left.reset()
     right.reset()
     timer?.invalidate()

@@ -19,6 +19,12 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: fun.fogcity.marina
         PRODUCT_NAME: FogCity
+        SUPPORTS_MACCATALYST: YES
+        "PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]": fun.fogcity.marina.mac
+        "PRODUCT_NAME[sdk=macosx*]": Fog City Marina
+        "INFOPLIST_KEY_CFBundleDisplayName[sdk=macosx*]": Fog City Marina
+        "ENABLE_APP_SANDBOX[sdk=macosx*]": YES
+        "INFOPLIST_KEY_LSApplicationCategoryType[sdk=macosx*]": public.app-category.racing-games
         MARKETING_VERSION: 0.1.0
         CURRENT_PROJECT_VERSION: 1
         GENERATE_INFOPLIST_FILE: YES

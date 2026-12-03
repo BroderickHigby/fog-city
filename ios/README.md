@@ -1,8 +1,23 @@
-# Fog City for iPhone and iPad
+# Fog City Marina for iPhone, iPad and Mac
 
 Open [FogCity.xcodeproj](FogCity.xcodeproj) in Xcode, select the FogCity scheme and an iPhone or iPad simulator, and run. The application uses UIKit and RealityKit in non-AR mode. Its bundled Marina Boulevard scene works offline. The deployment target is iOS 18.
 
 Slide the left thumbstick sideways to steer. Slide the right thumbstick upward for gas and downward to brake. Keep holding down through a stop to reverse. Both sticks are analog and spring back when released. Stop near the gold pickup marker to collect a fare, then stop at the drop-off marker. The restart button returns the cab to its lane.
+
+## Play on Mac
+
+In Xcode, select the FogCity scheme and **My Mac (Mac Catalyst)**. Run to open the offline Marina game in a resizable desktop window. W or Up accelerates, S or Down brakes through a stop into reverse, and A/D or Left/Right steer. The Mac window displays the keyboard controls. iPhone and iPad use the two on-screen thumbsticks.
+
+For a local Release bundle without a developer account, run from the repository root:
+
+```sh
+xcodebuild -project ios/FogCity.xcodeproj -scheme FogCity -configuration Release \
+  -destination 'platform=macOS,variant=Mac Catalyst' -derivedDataPath "$output" \
+  CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- build
+open "$output/Build/Products/Release-maccatalyst/Fog City Marina.app"
+```
+
+Set `output` to a local build directory first. This produces an ad-hoc-signed app for local use with a macOS 15 (Sequoia) minimum. The Mac app uses bundled USDZ and sky assets and has no network client or server entitlement.
 
 ## Included in this slice
 
