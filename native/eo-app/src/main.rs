@@ -1080,7 +1080,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways"
             | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings" => {}
             // the open-air car parks' paving and stalls (opt-in in every mode, not in the play look until it wins a blind A/B)
-            "--lot-surface" | "--no-lot-surface" | "--lot-oil" | "--no-lot-oil" | "--lot-cars" | "--no-lot-cars" | "--garage-structures" | "--no-garage-structures" | "--garage-excavation" | "--no-garage-excavation" | "--garage-lights" | "--no-garage-lights" | "--garage-deck-fill" | "--no-garage-deck-fill" | "--garage-deck-finish" | "--no-garage-deck-finish" | "--garage-arrows" | "--no-garage-arrows" | "--garage-pillars" | "--no-garage-pillars" | "--garage-bays" | "--no-garage-bays" | "--garage-recorded-levels" | "--no-garage-recorded-levels" | "--garage-cores" | "--no-garage-cores" | "--garage-ceiling" | "--no-garage-ceiling" | "--kerb-stalls" | "--no-kerb-stalls" => {}
+            "--lot-surface" | "--no-lot-surface" | "--lot-oil" | "--no-lot-oil" | "--lot-cars" | "--no-lot-cars" | "--garage-structures" | "--no-garage-structures" | "--garage-excavation" | "--no-garage-excavation" | "--garage-lights" | "--no-garage-lights" | "--garage-deck-fill" | "--no-garage-deck-fill" | "--garage-enclosure" | "--no-garage-enclosure" | "--garage-deck-finish" | "--no-garage-deck-finish" | "--garage-floor" | "--no-garage-floor" | "--garage-arrows" | "--no-garage-arrows" | "--garage-pillars" | "--no-garage-pillars" | "--garage-bays" | "--no-garage-bays" | "--garage-recorded-levels" | "--no-garage-recorded-levels" | "--garage-cores" | "--no-garage-cores" | "--garage-ceiling" | "--no-garage-ceiling" | "--kerb-stalls" | "--no-kerb-stalls" => {}
             // the CC0 set A uses (opt-in in every mode, in no tier and not in the play look): read where the
             // shaders are chosen (models.rs, eo-render cc0.rs `set_a_from_args`) and the rock library loads
             // (`--rock-variety`, eo-landmarks rocks::scan `Switches`)
@@ -1264,7 +1264,9 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --no-garage-excavation  With --garage-structures: leave the terrain inside the garages' footprints (the excavation off)\n\
     --garage-lights  With --garage-structures: the decks' luminaires, lit at all hours to the CBC egress minimum (opt-in)\n\
     --no-garage-deck-fill  With --garage-lights: no deck fill (the decks past the near luminaires' reach, and those seen from the street, unlit)\n\
+    --no-garage-enclosure  With --garage-lights: unattenuated outdoor ambient inside garage storeys (no open-side enclosure scale)\n\
     --no-garage-deck-finish  With --garage-structures: the decks in the roof membrane they first took, unpainted (no bare concrete, no stall lines)\n\
+    --no-garage-floor        With the deck finish: restore the earlier worn-concrete floor scan (#8f8b84, flat-roof seams included) instead of dirty concrete with mottle and oil pools\n\
     --no-garage-arrows       With the deck finish: no direction arrows in the decks' drive aisles (the approved garage-aisle-arrows: CA MUTCD's 18 ft Type I arrow on the aisle's centre line, one each way near its upstream end)\n\
     --no-garage-pillars      With --garage-structures: the plan's own column grid (some in the aisles) and white paint instead of columns along the aisles' edges at the stall lines, and where a garage is photographed its line colour and its levels' column colours\n\
     --no-garage-bays         With the surveyed paint: no car-share or reserved bays marked (833 Mission St: four green car-share bays by the main entrance, twelve reserved on decks 1 and 2 by the entrances; their words stencilled 12 in)\n\
@@ -2630,7 +2632,9 @@ fn main() -> Result<()> {
     eo_render::kit::set_garage_excavation(last_switch("garage-excavation").unwrap_or(true));
     eo_kit::garages::set_lights(last_switch("garage-lights").unwrap_or(false));
     eo_render::garage_lights::set_deck_fill(last_switch("garage-deck-fill").unwrap_or(true));
+    eo_render::garage_lights::set_enclosure(last_switch("garage-enclosure").unwrap_or(true));
     eo_kit::garages::set_deck_finish(last_switch("garage-deck-finish").unwrap_or(true));
+    eo_render::cc0::set_garage_floor(last_switch("garage-floor").unwrap_or(true));
     eo_kit::garages::set_aisle_arrows(last_switch("garage-arrows").unwrap_or(true));
     eo_kit::garages::set_pillars(last_switch("garage-pillars").unwrap_or(true));
     eo_kit::garages::set_bays(last_switch("garage-bays").unwrap_or(true));
