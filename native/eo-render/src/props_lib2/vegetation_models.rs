@@ -769,15 +769,18 @@ fn mound(b: &mut Builder, mats: &MoundMats, kind: u8, lod: u32, seed: u32) {
             ([MOUND_R * u * a.cos(), y, MOUND_R * u * a.sin()], 0.26 + 0.14 * hash3(k as i32, 4, 7, seed))
         };
         // the far level's fewer clumps a little larger to keep the volume.
-        // near and mid the leaves make the surface: the clump's core sits inside them.
+        // near and mid the leaves make the surface: tuck the solid interior core well
+        // inside the leaf envelope so steep-slope views never expose dark floating balls.
         let r = r * [0.82f32, 0.92, 1.22][lod as usize];
         balls.push((c, r));
+        let core_r = r * [0.46f32, 0.65, 1.0][lod as usize];
+        let core_cy = c[1] * [0.82f32, 0.90, 1.0][lod as usize];
         let first = b.v.len() as u32;
         for p in &unit {
             // lumpy: two octaves of noise on the radius (leaf masses, not a smooth ball).
             let q = [p[0] * 2.2 + c[0] * 3.0, p[1] * 2.2 + c[1] * 3.0, p[2] * 2.2 + c[2] * 3.0];
-            let rr = r * (1.0 + 0.24 * fbm(q, seed + k, 2));
-            let mut pos = [c[0] + p[0] * rr, c[1] + p[1] * rr * 0.85, c[2] + p[2] * rr];
+            let rr = core_r * (1.0 + 0.24 * fbm(q, seed + k, 2));
+            let mut pos = [c[0] + p[0] * rr, core_cy + p[1] * rr * 0.85, c[2] + p[2] * rr];
             pos[1] = pos[1].max(-0.02);
             let out_dir = norm3([pos[0] - centre[0], pos[1] - centre[1], pos[2] - centre[2]]);
             // the shading normal: the clump's own and the mound's, so each clump catches the
@@ -936,11 +939,16 @@ fn shrub_body(b: &mut Builder, mats: &MoundMats, m_sprig: u32, f: eo_landmarks::
         };
         let r = r * [0.8f32, 0.88, 1.05][lod as usize];
         balls.push((c, r));
+        // Near/mid LODs draw hundreds of detailed sprig cards around `balls`: shrink
+        // the opaque interior core deep inside the sprigs so steep slopes never show
+        // exposed dark spheres bulging underneath the bush.
+        let core_r = r * [0.40f32, 0.60, 1.0][lod as usize];
+        let core_cy = c[1] * [0.78f32, 0.88, 1.0][lod as usize];
         let first = b.v.len() as u32;
         for p in &unit {
             let q = [p[0] * 2.2 + c[0] * 3.0, p[1] * 2.2 + c[1] * 3.0, p[2] * 2.2 + c[2] * 3.0];
-            let rr = r * (1.0 + 0.28 * fbm(q, seed + k, 2));
-            let mut pos = [c[0] + p[0] * rr, c[1] + p[1] * rr * f.upright, c[2] + p[2] * rr];
+            let rr = core_r * (1.0 + 0.24 * fbm(q, seed + k, 2));
+            let mut pos = [c[0] + p[0] * rr, core_cy + p[1] * rr * f.upright, c[2] + p[2] * rr];
             pos[1] = pos[1].max(-0.02);
             let out_dir = norm3([pos[0] - centre[0], pos[1] - centre[1], pos[2] - centre[2]]);
             let n = norm3([0, 1, 2].map(|i| 0.5 * p[i] + 0.5 * out_dir[i]));
@@ -975,10 +983,10 @@ fn shrub_body(b: &mut Builder, mats: &MoundMats, m_sprig: u32, f: eo_landmarks::
             pick -= bb.1 * bb.1;
         }
         let (c, r) = ball;
-        let d = norm3([hash3(k as i32, 12, 9, seed) * 2.0 - 1.0, hash3(k as i32, 13, 9, seed) * 2.0 - 0.8, hash3(k as i32, 14, 9, seed) * 2.0 - 1.0]);
+        let d = norm3([hash3(k as i32, 12, 9, seed) * 2.0 - 1.0, hash3(k as i32, 13, 9, seed) * 2.0 - 0.95, hash3(k as i32, 14, 9, seed) * 2.0 - 1.0]);
         // rooted a little inside the mass (depth in the canopy) to just past its surface.
-        let o = 0.7 + 0.35 * hash3(k as i32, 15, 9, seed);
-        let p = [c[0] + d[0] * r * o, (c[1] + d[1] * r * f.upright * o).max(0.03), c[2] + d[2] * r * o];
+        let o = 0.65 + 0.38 * hash3(k as i32, 15, 9, seed);
+        let p = [c[0] + d[0] * r * o, (c[1] + d[1] * r * f.upright * o).max(0.01), c[2] + d[2] * r * o];
         let out_dir = norm3([p[0] - centre[0], (p[1] - centre[1]) * 0.8, p[2] - centre[2]]);
         if d[0] * out_dir[0] + d[1] * out_dir[1] + d[2] * out_dir[2] < -0.15 {
             continue;
