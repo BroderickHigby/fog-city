@@ -1292,6 +1292,9 @@ fn collision_world(
         }
         decks.parts.push(sm.collision.clone());
     }
+    if let Some(park) = &world.park {
+        park.exclude_walkable_buildings(&world.city, &mut buildings);
+    }
     let ground = crate::ocean_habitat::swim_ground(world, ground);
     let mut collision = CollisionWorld::new(ground, Arc::new(buildings.with_decks(decks)), threads);
     // (the door's leaf is cut from the scene's vertices: once the renderer has taken them, as

@@ -54,12 +54,47 @@ pub struct Preview {
     observed_ground: Option<eo_landmarks::park_ground_cover::GroundCoverField>,
     trails: Option<eo_landmarks::park_trails::TrailMask>,
     collision: HashMap<TileKey, SurfaceMesh>,
+    excluded_buildings: Vec<&'static str>,
+    windmill_camera: eo_landmarks::park_buildings::WindmillCamera,
+    conservatory_cameras: Option<eo_landmarks::conservatory::InteriorCameras>,
     survey: Option<std::collections::BTreeMap<(i32, i32), Vec<PlacedCrown>>>,
     woodland: HashMap<(i32, i32), Vec<eo_landmarks::ground_cover::ParkTree>>,
     flowers: HashMap<(i32, i32), Vec<eo_landmarks::vegetation::Plant>>,
 }
 
 impl Preview {
+    /// Sample the highest walkable triangle in `eo-street`'s drawn mesh at `(x, z)`
+    /// (captures raised `Layer::Ground` park islands surrounded by mapped paths).
+    fn drawn_street_max_y(streets: &StreetWorld, x: f64, z: f64) -> Option<f64> {
+        let m = streets.drawn_mesh(eo_street::tile_key(x, z));
+        let mut best = f64::NEG_INFINITY;
+        for (tri, layer) in m.indices.chunks_exact(3).zip(m.layers.iter()) {
+            if !layer.walkable() {
+                continue;
+            }
+            let p = [0, 1, 2].map(|k| m.positions[tri[k] as usize].map(f64::from));
+            let (ax, az) = (p[0][0], p[0][2]);
+            let (bx, bz) = (p[1][0], p[1][2]);
+            let (cx, cz) = (p[2][0], p[2][2]);
+            if x < ax.min(bx).min(cx) || x > ax.max(bx).max(cx)
+                || z < az.min(bz).min(cz) || z > az.max(bz).max(cz)
+            {
+                continue;
+            }
+            let det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+            if det.abs() < 1e-10 {
+                continue;
+            }
+            let w0 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / det;
+            let w1 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det;
+            let w2 = 1.0 - w0 - w1;
+            if w0 >= -1e-6 && w1 >= -1e-6 && w2 >= -1e-6 {
+                best = best.max(w0 * p[0][1] + w1 * p[1][1] + w2 * p[2][1]);
+            }
+        }
+        best.is_finite().then_some(best)
+    }
+
     pub fn build(
         root: &Path,
         city: &City,
@@ -312,11 +347,26 @@ impl Preview {
             !options.canopy,
             cycle_verge.then_some(&drawn_ground),
         );
-        structures.extend(eo_landmarks::park_buildings::build_exteriors(
+        let windmill_ground = |x, z| {
+            let base = ground(x, z).max(drawn_ground(x, z));
+            streets
+                .and_then(|w| Self::drawn_street_max_y(w, x, z))
+                .map_or(base, |y| base.max(y))
+        };
+        structures.extend(eo_landmarks::park_buildings::build_exteriors_with_grounds(
             city,
             &ground,
+            &windmill_ground,
             options.conservatory,
         )?);
+        let mut excluded_buildings = Vec::new();
+        for wm in eo_landmarks::park_buildings::windmill_interiors(city, &windmill_ground)? {
+            excluded_buildings.push(wm.record_id);
+            bridge.deck.extend(wm.walk);
+            bridge.parapets.extend(wm.barrier);
+        }
+        let windmill_camera =
+            eo_landmarks::park_buildings::dutch_windmill_camera(city, &windmill_ground)?;
         let mut flowers: HashMap<_, Vec<_>> = HashMap::new();
         if options.verge_life {
             use eo_landmarks::park_verge_life::{self, FORMS};
@@ -485,6 +535,7 @@ impl Preview {
                 counts[0], counts[1], counts[2], counts[3], counts[4]
             );
         }
+        let mut conservatory_cameras = None;
         if options.conservatory {
             let bed_ground = |x, z| {
                 grid.base_height_at(x, z, &|x, z| {
@@ -504,6 +555,26 @@ impl Preview {
                     .or_default()
                     .push(plant);
             }
+            let conservatory_ring: Vec<[f64; 2]> = city
+                .buildings
+                .iter()
+                .find(|b| {
+                    b.id.trim_start_matches("sf-building-")
+                        == eo_landmarks::conservatory::RECORD_ID
+                })
+                .context("Conservatory of Flowers building footprint missing from city")?
+                .ring
+                .iter()
+                .map(|p| p.map(f64::from))
+                .collect();
+            let interior = eo_landmarks::conservatory::interior_collision(&conservatory_ring, &ground);
+            excluded_buildings.push(eo_landmarks::conservatory::RECORD_ID);
+            bridge.deck.extend(interior.walk);
+            bridge.parapets.extend(interior.barrier);
+            conservatory_cameras = Some(eo_landmarks::conservatory::interior_cameras(
+                &conservatory_ring,
+                &ground,
+            ));
         }
         let mut woodland: HashMap<_, Vec<_>> = HashMap::new();
         for tree in trees {
@@ -551,6 +622,9 @@ impl Preview {
                 observed_ground,
                 trails: trail_mask,
                 collision,
+                excluded_buildings,
+                windmill_camera,
+                conservatory_cameras,
                 woodland,
                 flowers,
                 survey,
@@ -561,6 +635,32 @@ impl Preview {
 
     pub fn flower_tile(&self, key: (i32, i32)) -> &[eo_landmarks::vegetation::Plant] {
         self.flowers.get(&key).map_or(&[], Vec::as_slice)
+    }
+
+    /// Exclude walkable park landmark footprints (Conservatory of Flowers when
+    /// `--park-conservatory` is active, plus Dutch & Murphy Windmills) from the
+    /// solid extruded `BuildingSet` collision prisms so the player enters their
+    /// authored walkable interiors cleanly.
+    pub fn exclude_walkable_buildings(
+        &self,
+        city: &City,
+        buildings: &mut eo_player::BuildingSet,
+    ) {
+        if self.excluded_buildings.is_empty() {
+            return;
+        }
+        let mut excluded = Vec::new();
+        for (index, b) in city.buildings.iter().enumerate() {
+            let id = b.id.trim_start_matches("sf-building-");
+            if self.excluded_buildings.contains(&id) {
+                excluded.push(index as u32);
+            }
+        }
+        if !excluded.is_empty() {
+            for ids in buildings.by_tile.values_mut() {
+                ids.retain(|id| !excluded.contains(id));
+            }
+        }
     }
 
     pub fn has_survey(&self) -> bool {
@@ -785,6 +885,82 @@ pub fn flowerbed_camera(world: &crate::World, aspect: f32, far: f32) -> Camera {
     let eye = Vec3::new(x as f32,(path_elevation(world,x,z)+f64::from(crate::bench::EYE_HEIGHT_M)) as f32,z as f32);
     let target = Vec3::new(tx as f32,(path_elevation(world,tx,tz)+0.44) as f32,tz as f32);
     crate::bench::look_at(eye,target,far,aspect,GAME_FOV_Y_DEG)
+}
+
+fn conservatory_interior_cameras(world: &crate::World) -> eo_landmarks::conservatory::InteriorCameras {
+    if let Some(cams) = world.park.as_ref().and_then(|p| p.conservatory_cameras) {
+        return cams;
+    }
+    let ground = |x, z| {
+        world.street.as_ref().map_or_else(
+            || world.elevation.ground(x, z),
+            |s| s.world.surface_at(x, z, None).max(s.world.carpet_y(x, z)),
+        )
+    };
+    let ring: Vec<[f64; 2]> = world
+        .city
+        .buildings
+        .iter()
+        .find(|b| b.id.trim_start_matches("sf-building-") == eo_landmarks::conservatory::RECORD_ID)
+        .expect("Conservatory of Flowers building footprint")
+        .ring
+        .iter()
+        .map(|p| p.map(f64::from))
+        .collect();
+    eo_landmarks::conservatory::interior_cameras(&ring, &ground)
+}
+
+fn look_at_v3(eye: [f64; 3], target: [f64; 3], aspect: f32, far: f32) -> Camera {
+    crate::bench::look_at(
+        Vec3::new(eye[0] as f32, eye[1] as f32, eye[2] as f32),
+        Vec3::new(target[0] as f32, target[1] as f32, target[2] as f32),
+        far,
+        aspect,
+        GAME_FOV_Y_DEG,
+    )
+}
+
+/// Eye-level inside the South Vestibule / Palm Dome looking across the central
+/// octagonal lily basin and up into the soaring Victorian glass dome.
+pub fn conservatory_interior_camera(world: &crate::World, aspect: f32, far: f32) -> Camera {
+    let cam = conservatory_interior_cameras(world).palm_dome;
+    look_at_v3(cam.eye, cam.target, aspect, far)
+}
+
+/// Eye-level inside the West Aquatic Plants wing looking along the brick aisle,
+/// Victoria amazonica lily pool, mossy rockery, and arched Victorian ribs.
+pub fn conservatory_wing_camera(world: &crate::World, aspect: f32, far: f32) -> Camera {
+    let cam = conservatory_interior_cameras(world).west_wing;
+    look_at_v3(cam.eye, cam.target, aspect, far)
+}
+
+/// Eye-level inside the East Potted Plants wing looking along the brick aisle
+/// and stepped Victorian redwood staging benches.
+pub fn conservatory_east_wing_camera(world: &crate::World, aspect: f32, far: f32) -> Camera {
+    let cam = conservatory_interior_cameras(world).east_wing;
+    look_at_v3(cam.eye, cam.target, aspect, far)
+}
+
+/// Eye-level camera inside the Dutch Windmill ground chamber looking past the
+/// foreground oak posts toward the central iron-banded drive shaft, spoked wooden
+/// crown gearwheel, brick hearth, timber staircase, and arched daylight windows.
+pub fn windmill_interior_camera(world: &crate::World, aspect: f32, far: f32) -> Camera {
+    let cam = world.park.as_ref().map(|p| p.windmill_camera).unwrap_or_else(|| {
+        let ground = |x, z| {
+            let base = world.street.as_ref().map_or_else(
+                || world.elevation.ground(x, z),
+                |s| s.world.surface_at(x, z, None).max(s.world.carpet_y(x, z)),
+            );
+            world
+                .street
+                .as_ref()
+                .and_then(|s| Preview::drawn_street_max_y(&s.world, x, z))
+                .map_or(base, |y| base.max(y))
+        };
+        eo_landmarks::park_buildings::dutch_windmill_camera(&world.city, &ground)
+            .expect("Dutch Windmill footprint")
+    });
+    look_at_v3(cam.eye, cam.target, aspect, far)
 }
 
 /// The matched duck-view camera beside the east bank of North Lake.
@@ -1068,6 +1244,285 @@ mod tests {
         panic!(
             "the standing player stopped on the Valley steps at {feet:?}, floor {}",
             floor(&world, feet)
+        );
+    }
+
+    fn walk_to_waypoint(
+        player: &mut Player,
+        world: &mut CollisionWorld,
+        target: DVec3,
+        min_floor_y: f64,
+        label: &str,
+    ) {
+        let start = player.character.feet();
+        let dist = (target.x - start.x).hypot(target.z - start.z);
+        let budget = ((dist * 3.0 + 4.0)
+            / (eo_player::tuning::speed::WALK_MPS * eo_player::tuning::FIXED_STEP_S))
+            .ceil() as usize;
+        for _ in 0..budget {
+            let feet = player.character.feet();
+            assert!(
+                feet.y >= min_floor_y - 0.35,
+                "{label}: player fell below walkable floor (feet.y={:.3} < min={:.3}) at {feet:?}",
+                feet.y,
+                min_floor_y
+            );
+            let dx = target.x - feet.x;
+            let dz = target.z - feet.z;
+            if dx.hypot(dz) <= 0.40 {
+                return;
+            }
+            player.yaw = dx.atan2(dz);
+            let input = StepInput {
+                move_y: 1.0,
+                ..Default::default()
+            };
+            player.fixed_step(world, &input);
+        }
+        let feet = player.character.feet();
+        panic!(
+            "{label}: standing player stopped at {feet:?} (dist {:.2} m from target {target:?}, grounded={})",
+            (target.x - feet.x).hypot(target.z - feet.z),
+            player.character.grounded,
+        );
+    }
+
+    #[test]
+    fn standing_player_walks_into_dutch_and_murphy_windmills() {
+        let paths = DataPaths::discover().unwrap();
+        let city = City::load(&paths).unwrap();
+        let elevation = Arc::new(ElevationGrid::load(&paths).unwrap());
+        let streets = Arc::new(StreetGround::build(&city, elevation.clone()).unwrap());
+        let (park, _) = Preview::build(
+            &paths.repo_root,
+            &city,
+            &elevation,
+            None,
+            Some(&streets.world),
+            SiteOptions {
+                water: false,
+                ground_cover: false,
+                habitat: false,
+                margins: false,
+                polo_track: false,
+                cycle_alignment: false,
+                cycle_grade: false,
+                cycle_verge: false,
+                upper_track: false,
+                upper_wear: false,
+                verge_life: false,
+                turf_fibres: false,
+                polo_hedge: false,
+                canopy: false,
+                conservatory: false,
+                flower_detail: false,
+                bed_edges: false,
+                bank_relief: false,
+                bank_flowers: false,
+                birds: false,
+                trails: false,
+                widths: false,
+                lake_optics: false,
+            },
+        )
+        .unwrap();
+        let park = Arc::new(park);
+        let lift = eo_assets::placement::PlacementConstants::load()
+            .unwrap()
+            .construction_lift_m;
+        let mut buildings = BuildingSet::from_city(&city, lift);
+        park.exclude_walkable_buildings(&city, &mut buildings);
+        let ground = Arc::new(ParkGround {
+            base: streets.clone(),
+            park: park.clone(),
+        });
+        let mut world = CollisionWorld::new(ground, Arc::new(buildings), 2);
+        let surface_ground = |x: f64, z: f64| {
+            let base = streets
+                .world
+                .surface_at(x, z, None)
+                .max(streets.world.carpet_y(x, z));
+            Preview::drawn_street_max_y(&streets.world, x, z).map_or(base, |y| base.max(y))
+        };
+        let interiors =
+            eo_landmarks::park_buildings::windmill_interiors(&city, &surface_ground).unwrap();
+        assert_eq!(interiors.len(), 2);
+        assert!(
+            !park.excluded_buildings.contains(&eo_landmarks::conservatory::RECORD_ID),
+            "Conservatory footprint must remain solid when --park-conservatory is off"
+        );
+
+        for wm in interiors {
+            let outside = DVec3::from_array(wm.entry_outside);
+            world.load_blocking(outside, 24.0);
+            let start_y = world.surface_y(outside.x, outside.z);
+            let mut player = Player::new(DVec3::new(outside.x, start_y, outside.z), 0.0);
+            assert!((player.character.half_extent_y() * 2.0 - 1.80).abs() < 1e-6);
+
+            let min_y = start_y.min(wm.floor_y);
+            walk_to_waypoint(
+                &mut player,
+                &mut world,
+                DVec3::from_array(wm.entry_threshold),
+                min_y,
+                &format!("{}: approach threshold", wm.name),
+            );
+            walk_to_waypoint(
+                &mut player,
+                &mut world,
+                DVec3::from_array(wm.chamber_south),
+                wm.floor_y,
+                &format!("{}: enter south chamber", wm.name),
+            );
+            assert!(
+                (player.character.feet().y - wm.floor_y).abs() < 0.12,
+                "{}: feet {:.3} diverged from chamber floor {:.3}",
+                wm.name,
+                player.character.feet().y,
+                wm.floor_y
+            );
+            walk_to_waypoint(
+                &mut player,
+                &mut world,
+                DVec3::from_array(wm.chamber_west),
+                wm.floor_y,
+                &format!("{}: walk around drive shaft west", wm.name),
+            );
+            walk_to_waypoint(
+                &mut player,
+                &mut world,
+                DVec3::from_array(wm.chamber_north),
+                wm.floor_y,
+                &format!("{}: reach north chamber", wm.name),
+            );
+            assert!(
+                (player.character.feet().y - wm.floor_y).abs() < 0.12,
+                "{}: feet {:.3} diverged from chamber floor {:.3} at north side",
+                wm.name,
+                player.character.feet().y,
+                wm.floor_y
+            );
+            eprintln!(
+                "{}: standing player walked smoothly outside -> threshold -> south -> west -> north at floor y={:.3} m",
+                wm.name,
+                player.character.feet().y
+            );
+        }
+    }
+
+    #[test]
+    fn standing_player_walks_from_valley_steps_into_conservatory_dome_and_wings() {
+        let paths = DataPaths::discover().unwrap();
+        let city = City::load(&paths).unwrap();
+        let elevation = Arc::new(ElevationGrid::load(&paths).unwrap());
+        let streets = Arc::new(StreetGround::build(&city, elevation.clone()).unwrap());
+        let (park, _) = Preview::build(
+            &paths.repo_root,
+            &city,
+            &elevation,
+            None,
+            Some(&streets.world),
+            SiteOptions {
+                water: true,
+                ground_cover: false,
+                habitat: false,
+                margins: false,
+                polo_track: false,
+                cycle_alignment: false,
+                cycle_grade: false,
+                cycle_verge: false,
+                upper_track: false,
+                upper_wear: false,
+                verge_life: false,
+                turf_fibres: false,
+                polo_hedge: false,
+                canopy: false,
+                conservatory: true,
+                flower_detail: false,
+                bed_edges: false,
+                bank_relief: false,
+                bank_flowers: false,
+                birds: false,
+                trails: true,
+                widths: false,
+                lake_optics: false,
+            },
+        )
+        .unwrap();
+        let park = Arc::new(park);
+        assert!(
+            park.excluded_buildings
+                .contains(&eo_landmarks::conservatory::RECORD_ID),
+            "Conservatory footprint must be excluded from BuildingSet when --park-conservatory is active"
+        );
+        let lift = eo_assets::placement::PlacementConstants::load()
+            .unwrap()
+            .construction_lift_m;
+        let mut buildings = BuildingSet::from_city(&city, lift);
+        park.exclude_walkable_buildings(&city, &mut buildings);
+        let ground = Arc::new(ParkGround {
+            base: streets.clone(),
+            park: park.clone(),
+        });
+        let mut world = CollisionWorld::new(ground, Arc::new(buildings), 2);
+
+        let conservatory_ring: Vec<[f64; 2]> = city
+            .buildings
+            .iter()
+            .find(|b| {
+                b.id.trim_start_matches("sf-building-") == eo_landmarks::conservatory::RECORD_ID
+            })
+            .unwrap()
+            .ring
+            .iter()
+            .map(|p| p.map(f64::from))
+            .collect();
+        let surface_ground = |x: f64, z: f64| {
+            streets
+                .world
+                .surface_at(x, z, None)
+                .max(streets.world.carpet_y(x, z))
+        };
+        let ci = eo_landmarks::conservatory::interior_collision(&conservatory_ring, &surface_ground);
+
+        // Start at the top of the 18 Conservatory Valley steps and walk straight across
+        // the upper terrace landing, up the entrance steps through the open South Vestibule
+        // double doors, into the Central Palm Dome, around the central lily basin into the
+        // West Aquatic Plants wing, and back across the Palm Dome into the East Wing!
+        let [sx, sz] = groundscale::plan([-3590.15, 634.0]);
+        let valley_top = DVec3::new(sx, 0.0, sz);
+        world.load_blocking(DVec3::from_array(ci.palm_dome_south), 64.0);
+        let start_y = world.surface_y(valley_top.x, valley_top.z);
+        let mut player = Player::new(DVec3::new(valley_top.x, start_y, valley_top.z), 0.0);
+        assert!((player.character.half_extent_y() * 2.0 - 1.80).abs() < 1e-6);
+
+        let approach_min = start_y.min(ci.entry_outside[1]).min(ci.floor_y);
+        let legs: [(&str, DVec3, f64, bool); 9] = [
+            ("conservatory approach outside", DVec3::from_array(ci.entry_outside), approach_min, false),
+            ("through open South Vestibule doors", DVec3::from_array(ci.entry_vestibule), approach_min, true),
+            ("enter Central Palm Dome south", DVec3::from_array(ci.palm_dome_south), ci.floor_y, true),
+            ("circle Palm Dome west of lily basin", DVec3::from_array(ci.palm_dome_west), ci.floor_y, true),
+            ("enter West Aquatic Plants wing", DVec3::from_array(ci.west_wing), ci.floor_y, true),
+            ("return to Palm Dome west", DVec3::from_array(ci.palm_dome_west), ci.floor_y, true),
+            ("return to Palm Dome south", DVec3::from_array(ci.palm_dome_south), ci.floor_y, true),
+            ("circle Palm Dome east of lily basin", DVec3::from_array(ci.palm_dome_east), ci.floor_y, true),
+            ("enter East Potted Plants wing", DVec3::from_array(ci.east_wing), ci.floor_y, true),
+        ];
+        for (label, target, min_y, check_floor) in legs {
+            walk_to_waypoint(&mut player, &mut world, target, min_y, label);
+            if check_floor {
+                let feet = player.character.feet();
+                assert!(
+                    (feet.y - ci.floor_y).abs() < 0.16,
+                    "{label}: feet y={:.3} diverged from Conservatory floor {:.3} at {feet:?}",
+                    feet.y,
+                    ci.floor_y
+                );
+            }
+        }
+        eprintln!(
+            "conservatory walkthrough: standing player walked Valley stair top -> open vestibule -> Palm Dome -> West Wing -> East Wing at floor y={:.3} m",
+            player.character.feet().y
         );
     }
 }
