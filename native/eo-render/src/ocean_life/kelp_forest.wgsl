@@ -45,52 +45,63 @@ fn kf_plant(at:vec4f,size:vec4f)->KfPlant {
     // excursion, each plant a little behind or ahead of its neighbours, a long
     // slack one further behind.
     p.amp=excursion*(0.7+0.25*r1);
-    let lag=0.6*(r2-0.5)+0.25*min(p.L/max(p.H,1.),1.5);
+    let lag=1.35*(r2-0.5)+0.30*min(p.L/max(p.H,1.),1.5);
     p.d1=vec2f(cos(SWELL_DIR),sin(SWELL_DIR));
     p.d2=vec2f(cos(SWELL_DIR+0.6),sin(SWELL_DIR+0.6));
     p.ph1=t*SWELL_OMEGA-k*dot(at.xz,p.d1)-lag;
     p.ph2=0.77*t*SWELL_OMEGA-0.6*k*dot(at.xz,p.d2)+6.28*r1;
     var D=p.amp*(p.d1*sin(p.ph1)+0.32*p.d2*sin(p.ph2));
     // The tidal current leans the stipe down it (habitat.wgsl LEAN_U2: tan(lean) = u^2/LEAN_U2).
-    // The flow round the rocks turns each plant's a little (INFERRED +-20 degrees).
+    // Individual surge swirl around reef outcrops breaks up parallel alignment.
     let u=view.current.xz;
     let speed=length(u);
-    let lean=atan(speed*speed/LEAN_U2)*(0.45+0.7*r2);
-    let turn=0.7*(hash1(p.seed*3.7+1.1)-0.5);
+    let lean=atan(speed*speed/LEAN_U2)*(0.40+0.85*r2);
+    let turn=1.25*(hash1(p.seed*3.7+1.1)-0.5);
     let along=u/max(speed,1e-4);
-    // A canopy plant leans until its slack is spent before the current pulls
-    // its float under (INFERRED: a tenth of the column past it); a plant
-    // below the canopy leans at most a third of its length.
     let slack=sqrt(max(p.L*p.L-p.H*p.H,0.));
-    let reach=select(0.35*p.L,0.9*slack+0.1*p.H,p.L>=p.H);
+    let reach=select(0.38*p.L,0.9*slack+0.12*p.H,p.L>=p.H);
     D+=vec2f(along.x*cos(turn)-along.y*sin(turn),along.x*sin(turn)+along.y*cos(turn))*min(min(p.H,p.L)*tan(lean),reach);
-    // The middle of the stipe lags its top through each surge, so it bows (INFERRED lag).
-    p.flex=0.5*p.amp*(p.d1*(sin(p.ph1-0.9)-sin(p.ph1))+0.32*p.d2*(sin(p.ph2-0.9)-sin(p.ph2)));
+    // Natural individual resting drift so plants never form parallel ruler-straight lines.
+    let rest=kf_rest(p.seed);
+    D+=rest*min(p.L,p.H)*(0.06+0.11*r1);
+    // The middle of the stipe lags its top through each surge, so it bows organically.
+    p.flex=0.65*p.amp*(p.d1*(sin(p.ph1-1.0)-sin(p.ph1))+0.35*p.d2*(sin(p.ph2-1.0)-sin(p.ph2)));
     let Dl=length(D);
     if Dl>0.97*p.L { D*=0.97*p.L/Dl; }
     let vt=min(p.H,sqrt(max(p.L*p.L-dot(D,D),0.)));
     p.T=vec3f(D.x,vt,D.y);
     p.l1=max(length(p.T),1e-3);
     p.canopy=select(0.,1.,vt>=p.H-1e-3);
-    let rest=kf_rest(p.seed);
     p.tail=normalize(rest*0.9+u*1.5+D*0.5/max(p.amp,0.3)+vec2f(1e-4,0.));
-    p.kfil=clamp(0.7/p.l1,0.02,0.4);
-    // A slight, slow bow across the stipe so no two stand ruler-straight. INFERRED.
-    let side=normalize(vec2f(-p.T.z,p.T.x)+rest*0.3+vec2f(1e-4,0.));
-    p.bow=vec3f(side.x,0.,side.y)*p.l1*(0.02+0.03*r1)*sin(0.37*t+p.seed);
+    p.kfil=clamp(0.85/p.l1,0.03,0.42);
+    // Organic S-curve & helical slack amplitude so stipes sway sinuously, never as taut cables.
+    let side=normalize(vec2f(-p.T.z,p.T.x)+rest*0.45+vec2f(1e-4,0.));
+    let bow_mag=p.l1*(0.045+0.065*r1)*(0.60+0.40*sin(0.37*t+p.seed));
+    p.bow=vec3f(side.x,0.,side.y)*bow_mag;
     p.flow=u+p.amp*SWELL_OMEGA*(p.d1*cos(p.ph1)+0.25*p.d2*cos(p.ph2));
     return p;
 }
-// The stipe's centreline at share s of its length, from the holdfast.
+// The stipe's centreline at share s of its length, from the closed holdfast collar.
 fn kf_stipe(p:KfPlant,s:f32)->vec3f {
     let v=s*p.L/p.l1;
     let a=kf_smin(v,1.,p.kfil);
     let lying=p.l1*(v-a);
-    var c=p.T*a+vec3f(p.tail.x,0.,p.tail.y)*lying;
-    // The floating stretch snakes a little across the surface.
-    c+=vec3f(-p.tail.y,0.,p.tail.x)*0.18*sin(1.6*lying+p.seed)*smoothstep(0.,1.5,lying);
     let mid=clamp(a,0.,1.);
-    c+=p.bow*sin(3.14159*mid)+vec3f(p.flex.x,0.,p.flex.y)*(4.*mid*(1.-mid));
+    // Rise cleanly out of the center of the closed holdfast collar (y=0.09*p.g)
+    // vertically before smoothly curving into the lean direction.
+    let collar=0.09*p.g;
+    let ease_h=smoothstep(0.0,0.14,mid);
+    let h_scale=mix(mid*mid*3.0,1.0,ease_h);
+    var c=vec3f(p.T.x*a*h_scale,collar+(p.T.y-collar)*a,p.T.z*a*h_scale)+vec3f(p.tail.x,0.,p.tail.y)*lying;
+    // The floating stretch snakes across the surface.
+    c+=vec3f(-p.tail.y,0.,p.tail.x)*0.22*sin(1.6*lying+p.seed)*smoothstep(0.,1.5,lying);
+    // Multi-mode sinuous S-curve and gentle helical slack along the rising stipe.
+    let arch=sin(3.14159*mid);
+    let perp=vec3f(-p.bow.z,0.,p.bow.x);
+    let scurve=p.bow*arch + perp*(0.62*sin(6.28318*mid+p.seed*0.73)*arch);
+    let curl_ang=5.5*mid+p.seed*1.3+0.25*view.eye_time.w;
+    let curl=vec3f(cos(curl_ang),0.,sin(curl_ang))*(0.09*smoothstep(0.35,0.95,mid)*arch*p.g);
+    c+=scurve+curl+vec3f(p.flex.x,0.,p.flex.y)*(4.*mid*(1.-mid));
     return c;
 }
 // A blade's centreline at share a of its length from the float's top (m).
@@ -134,10 +145,9 @@ fn kf_vs(pos:vec3f,normal:vec3f,color:vec4f,at:vec4f,size:vec4f,traits:vec4f,bla
         let tan=normalize(kf_stipe(p,min(s+0.01,1.))-kf_stipe(p,max(s-0.01,0.)));
         let f=kf_frame(tan);
         let r=max(length(pos.xz),1e-4);
-        // At least about 0.7 pixel across where it stands, so a far stipe thins
-        // out without breaking into dashes.
+        // Keep distant stipes smoothly visible without turning into bloated dark wires.
         let here=0.0012*max(distance(at.xyz+c,eye),1.);
-        let widen=max(p.g,0.35*here/r);
+        let widen=max(p.g,0.28*here/r);
         local=c+(pos.x*f[0]+pos.z*f[1])*widen;
         n=normal.x*f[0]+normal.z*f[1];
     } else {
@@ -145,29 +155,20 @@ fn kf_vs(pos:vec3f,normal:vec3f,color:vec4f,at:vec4f,size:vec4f,traits:vec4f,bla
         let tan=normalize(top-kf_stipe(p,0.98));
         let f=kf_frame(tan);
         if role==2u {
-            let gf=max(p.g,0.6*pixel/0.05);
+            let gf=max(p.g,0.55*pixel/0.05);
             local=top+(pos.x*f[0]+pos.y*tan+pos.z*f[1])*gf;
             n=normal.x*f[0]+normal.y*tan+normal.z*f[1];
         } else {
             let id=blade.z;
             let a=blade.y;
-            // A plant keeps 62-100 % of the near template's 48 blades (30-60 in
-            // a mature plant: Abbott and Hollenberg 1976), a young one fewer
-            // (kelp_forest.rs `blade_share`); the mid and far templates carry
-            // the canopy's area in fewer, wider blades.
             let keep=(0.62+0.38*fract(p.seed*0.618))*mix(0.12,1.,smoothstep(0.35,0.85,p.g));
             dropped=kind==KF_NEAR && hash1(id*0.618+p.seed*0.1)>keep;
             let len=KF_BLADE_MAX*share*pos.x*(0.8+0.4*hash1(id*1.3+p.seed*0.07));
             let az=pos.y+at.w;
-            // The blades leave the float as a bunch turned down the water's
-            // flow (the fan from its four branches spread about it), a
-            // submerged plant's up along the stipe before they fall over.
             let fan=vec2f(cos(az),sin(az));
             let flow=normalize(view.current.xz*1.5+kf_rest(p.seed)*0.6+p.flow*0.3+vec2f(1e-4,0.));
             let bunch=normalize(fan*0.45+flow);
             let d0=normalize(mix(vec3f(bunch.x*0.5,0.15,bunch.y*0.5)+tan*1.2,vec3f(bunch.x,0.04,bunch.y)+tan*0.6,p.canopy));
-            // Blades sink a little from the float: they hang under a submerged
-            // float and droop from the canopy's (INFERRED weights).
             let droop=mix(2.2,0.22,p.canopy);
             let base=top+tan*0.235*p.g;
             let surface=KF_CANOPY_Y-at.y-base.y;
@@ -175,12 +176,15 @@ fn kf_vs(pos:vec3f,normal:vec3f,color:vec4f,at:vec4f,size:vec4f,traits:vec4f,bla
             let qt=kf_blade(p,min(a+0.03,1.),len,d0,droop,surface,id)-kf_blade(p,max(a-0.03,0.),len,d0,droop,surface,id);
             let tb=normalize(qt+vec3f(0.,1e-5,0.));
             var across=normalize(cross(tb,vec3f(0.,1.,0.))+vec3f(-sin(az),0.,cos(az))*0.05);
-            // Hanging blades twist along their length; floating ones lie flat.
             let tw=(1.-0.85*p.canopy)*0.7*sin(2.1*a+hash1(id+p.seed)*6.28+0.3*view.eye_time.w);
             across=across*cos(tw)+cross(tb,across)*sin(tw);
-            let w=max(pos.z*p.g,0.5*pixel);
-            local=base+q+across*w*blade.w;
-            n=normalize(cross(across,tb));
+            let w=max(pos.z*p.g,0.45*pixel);
+            let n0=normalize(cross(across,tb));
+            // Organic cross-blade cupping and ruffled margins on 3-column near blades.
+            let cup=(1.-blade.w*blade.w)*0.16*w;
+            let ruffle=0.12*w*sin(19.*a+id*2.3+p.seed)*abs(blade.w)*smoothstep(0.08,0.35,a);
+            local=base+q+across*w*blade.w+n0*(cup+ruffle);
+            n=normalize(n0-across*(blade.w*0.30));
         }
     }
     var world=at.xyz+local;
@@ -197,18 +201,27 @@ fn kf_vs(pos:vec3f,normal:vec3f,color:vec4f,at:vec4f,size:vec4f,traits:vec4f,bla
 }
 // Interleaved gradient noise (Jimenez 2014): the screen dither between templates.
 fn kf_dither(px:vec2f)->f32 { return fract(52.9829189*fract(dot(px,vec2f(0.06711056,0.00583715)))); }
+// Animated sunlit refracted caustic shimmer on submerged kelp fronds.
+fn kf_caustic(world:vec3f,sun:vec3f,depth:f32)->f32 {
+    let t=view.eye_time.w;
+    let p=world.xz+sun.xz*(depth/max(sun.y,0.25));
+    let w1=sin(p.x*2.1+p.y*1.4+t*1.6+0.9*sin(p.y*1.7-t*1.1));
+    let w2=sin(-p.x*1.6+p.y*2.3-t*1.35+0.8*sin(p.x*2.0+t*0.9));
+    let web=pow(max(0.,0.5+0.25*(w1+w2)),3.0);
+    return 1.0+0.65*web*exp(-0.10*depth);
+}
 fn kf_fs(i:Out)->vec4f {
     let dither=kf_dither(floor(i.clip.xy));
     if dither<i.fade.x || dither>=i.fade.y { discard; }
     let to_eye=-i.world;
-    // A blade or stipe the eye swims into thins out over its last 0.7 m
-    // instead of filling the lens (the diver would push it aside).
-    if dither<smoothstep(0.7,0.2,length(to_eye)) { discard; }
+    let dist=length(to_eye);
+    // Thin out only right against the lens (<0.38 m) so close touch shots stay solid.
+    if dither<smoothstep(0.38,0.10,dist) { discard; }
     // Seen from above the surface the water paints contact foam over anything
-    // within 2.5 m under it (water.wgsl's shore collar, `column < 2.5`), so the
-    // canopy would read as white mats: from the air it is not drawn (a stopgap
-    // until the water tells kelp from rock).
+    // within 2.5 m under it (water.wgsl's shore collar, `column < 2.5`).
     if view.eye_time.y > SEA_Y - 0.2 && i.world.y + view.eye_time.y > SEA_Y - 2.6 { discard; }
+    let world=i.world+view.eye_time.xyz;
+    let depth=max(SEA_Y-world.y,0.0);
     let v=normalize(to_eye+vec3f(0.,1e-6,0.));
     var n=normalize(i.normal+vec3f(0.,1e-6,0.));
     n=faceForward(n,-v,n);
@@ -217,25 +230,36 @@ fn kf_fs(i:Out)->vec4f {
     let role=u32(i.local.z+.5);
     var alb=i.color;
     var thin=0.;
+    var sheen=0.03;
     if role==3u {
-        // Fine lengthwise striations, paler worn margins (INFERRED pattern).
+        // Fine lengthwise bullations, warm golden-amber lamina and paler worn margins.
         let a=i.local.x; let e=i.local.y;
         let streak=0.5+0.5*sin(e*19.+5.*a+3.*sin(9.*a));
         let resolved=1.-smoothstep(0.4,1.6,fwidth(e*19.));
-        alb*=(0.92+0.12*streak*resolved)*mix(1.,1.12,smoothstep(0.55,1.,abs(e)));
-        thin=1.;
+        alb*=(0.90+0.16*streak*resolved)*mix(1.,1.14,smoothstep(0.55,1.,abs(e)));
+        thin=1.0;
+        sheen=0.065;
     } else if role==1u || role==2u {
-        // The upper stipe is a hollow, thin-walled tube swelling into the float:
-        // it passes some light too (INFERRED: a third of a blade's, from half way up).
-        thin=0.35*smoothstep(0.5,1.,select(i.local.x,1.,role==2u));
+        // Hollow amber upper stipe and glossy pneumatocyst bulb pass warm light.
+        let s=select(i.local.x,1.,role==2u);
+        let grain_s=0.92+0.16*stone_noise(world*12.);
+        alb*=grain_s;
+        thin=mix(0.22,0.68,smoothstep(0.15,0.95,s));
+        sheen=select(0.055,0.095,role==2u);
     }
+    let caustic=kf_caustic(world,sun,depth);
     let lambert=max(dot(n,sun),0.);
     var ambient=mix(light.ground.rgb,light.sky.rgb,clamp(.52+.46*n.y,0.,1.))+light.ambient.rgb;
     if CANOPY_LIGHT { ambient+=reef_sky(n)*light.ambient.w*light.environment.w; }
-    var radiance=alb*(ambient+light.key.rgb*lambert)/3.14159;
-    // A blade is a thin lamina: sun and sky behind it pass through, tinted
-    // golden by its pigment (INFERRED: transmission about its reflectance).
+    var radiance=alb*(ambient+light.key.rgb*lambert*caustic)/3.14159;
+    // Translucent golden-amber subsurface scattering through bull kelp blades & upper stipes:
+    // fucoxanthin absorbs blue and transmits glowing honey-amber against cool Pacific water.
     let back=max(-dot(n,sun),0.);
-    radiance+=thin*alb*vec3f(1.,0.78,0.42)*(back*light.key.rgb+0.3*max(-n.y,0.)*light.sky.rgb)/3.14159;
+    let wrap_sun=0.26*max(0.35+0.65*dot(n,sun),0.);
+    let golden=vec3f(1.52,0.98,0.16);
+    radiance+=thin*alb*golden*((1.20*back+wrap_sun)*light.key.rgb*caustic+0.50*(0.35+0.65*abs(n.y))*light.sky.rgb)/3.14159;
+    // Wet organic mucilage specular glint catching overhead refracted sun.
+    let hv=normalize(sun+v);
+    radiance+=light.key.rgb*vec3f(1.15,0.96,0.58)*sheen*pow(max(dot(n,hv),0.),26.)*caustic;
     return vec4f(max(radiance,vec3f(0.)),1.);
 }

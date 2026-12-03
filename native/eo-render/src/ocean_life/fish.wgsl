@@ -421,22 +421,30 @@ fn spots(p:vec2f,cell:f32,radius:f32,seed:f32,blur:f32)->f32 {
     let v=normalize(to_eye);
     var sun=light.dir.xyz;
     if CANOPY_LIGHT { sun=-refract(-sun,vec3f(0.,1.,0.),1./1.333); }
+    let world=i.rel+view.eye_time.xyz;
+    let depth=max(SEA_Y-world.y,0.);
+    let t_c=view.eye_time.w;
+    let cp=world.xz+sun.xz*(depth/max(sun.y,0.25));
+    let caustic=1.0+0.55*pow(max(0.,0.5+0.25*(sin(cp.x*2.2+cp.y*1.5+t_c*1.7)+sin(-cp.x*1.7+cp.y*2.3-t_c*1.4))),3.0)*exp(-0.11*depth);
     let lambert=max(dot(n,sun),0.);
-    var ambient=mix(light.ground.rgb,light.sky.rgb,clamp(.52+.46*n.y,0.,1.))+light.ambient.rgb;
+    // Sculptural 3D countershading: overhead sky + sunlit flank + sandy reef ventral bounce.
+    var ambient=mix(light.ground.rgb*1.45+light.sky.rgb*0.18,light.sky.rgb,clamp(.52+.46*n.y,0.,1.))+light.ambient.rgb;
     if CANOPY_LIGHT { ambient+=reef_sky(n)*light.ambient.w*light.environment.w; }
-    var radiance=alb*(ambient+light.key.rgb*lambert)/3.14159;
+    var radiance=alb*(ambient+light.key.rgb*lambert*caustic)/3.14159;
     let fin=part>=1u && part<=4u && species!=18u;
     if fin {
-        // Thin membranes pass some light through.
-        radiance+=alb*light.key.rgb*0.20*max(-dot(n,sun),0.)/3.14159+alb*light.sky.rgb*0.10/3.14159;
+        // Thin fin membranes glow softly with transmitted sunlight and skylight.
+        radiance+=alb*light.key.rgb*0.32*max(-dot(n,sun),0.)*caustic/3.14159+alb*light.sky.rgb*0.18/3.14159;
     }
-    // Mucus and scales: a weak, broad sheen (matte; INFERRED), the cornea a glint.
+    // Wet iridescent fish scales: distinct 3D cylindrical specular highlight & grazing rim.
     let h=normalize(sun+v);
-    let silver=select(1.,2.2,species==5u);
-    radiance+=light.key.rgb*(0.018*silver*pow(max(dot(n,h),0.),16.)*select(1.,0.,fin)+0.25*gloss*pow(max(dot(n,h),0.),90.));
+    let fres=pow(1.-clamp(dot(n,v),0.,1.),3.0);
+    let silver=select(1.0,2.4,species==5u || species==10u || species==11u || species==14u);
+    radiance+=light.key.rgb*caustic*(0.045*silver*pow(max(dot(n,h),0.),18.)*select(1.,0.,fin)+0.28*gloss*pow(max(dot(n,h),0.),90.));
+    radiance+=light.sky.rgb*0.045*silver*fres*select(1.,0.3,fin);
     if species==10u || species==11u || species==14u {
-        // The habitat's silvery schooling fish keep their sheen (habitat.wgsl).
-        radiance+=light.key.rgb*.11*pow(max(dot(n,h),0.),24.)*(.32+.68*alb);
+        // Silvery schooling baitfish flash brightly as they bank in the current.
+        radiance+=light.key.rgb*caustic*.14*pow(max(dot(n,h),0.),24.)*(.38+.62*alb);
     }
     return vec4f(max(radiance,vec3f(0.)),1.);
 }
