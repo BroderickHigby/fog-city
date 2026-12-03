@@ -12,7 +12,9 @@
 //   - GC pauses (CDP heap events are not exposed here; JS heap size before and after is).
 // A small canvas (--size) keeps the software GPU off the critical path in the cloud, so the numbers show
 // main-thread hitches (builds, uploads, compiles, GC). On a real laptop use --chrome and the full size.
-// --cpu=N slows the CPU N times (Chrome DevTools throttle; 3 to 4 approximates a MacBook Air under load).
+// --cpu=N slows the CPU N times (Chrome DevTools throttle; fractions work). An M1 MacBook Air core is
+// about half as fast as an M5 Max core (cpu2); cpu4 is a worst case. The throttle does not slow the
+// GPU: gpuMs (main scene pass, EXT_disjoint_timer_query) shows how much of a frame the GPU needs.
 import { chromium } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 
@@ -59,6 +61,19 @@ await page.evaluate(() => { window.__frameRec.on = true; window.__frameRec.start
 const button = mode === 'tour' ? 'tour' : mode;
 await page.waitForFunction(id => !document.getElementById(id)?.disabled, button, { timeout: 120000 });
 await page.evaluate(id => document.getElementById(id).click(), button);
+// GPU time of the main scene pass (shadow maps included) per frame, where the browser exposes timer queries.
+await page.evaluate(() => { const t = window.__fcFrameTest; if (!t) return;
+  const { renderer, scene } = t, gl = renderer.getContext(), ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+  const g = (window.__frameGpu = { ms: [], lost: 0, none: !ext }); if (!ext) return;
+  const pending = [], render = renderer.render.bind(renderer);
+  renderer.render = (s, c) => {
+    while (pending.length && gl.getQueryParameter(pending[0], gl.QUERY_RESULT_AVAILABLE)) {
+      const q = pending.shift(); if (gl.getParameter(ext.GPU_DISJOINT_EXT)) g.lost++; else g.ms.push(gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6); gl.deleteQuery(q); }
+    const rt = renderer.getRenderTarget(); // (mirror passes draw into small targets; post effects into a full-size one)
+    if (s !== scene || rt && rt.width < gl.drawingBufferWidth * .9 || pending.length > 6) return render(s, c);
+    const q = gl.createQuery(); gl.beginQuery(ext.TIME_ELAPSED_EXT, q);
+    try { return render(s, c); } finally { gl.endQuery(ext.TIME_ELAPSED_EXT); pending.push(q); } };
+});
 if (args.profile) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 500 }); await cdp.send('Profiler.start'); }
 const trace = [];
 const end = Date.now() + seconds * 1000;
@@ -76,7 +91,7 @@ const scene = await page.evaluate(() => { const t = window.__fcFrameTest; if (!t
     draws: t.renderer.info.render.calls, triangles: t.renderer.info.render.triangles, pixelRatio: t.renderer.getPixelRatio() }; }).catch(() => null);
 let profile = null;
 if (args.profile) profile = (await cdp.send('Profiler.stop')).profile;
-const raw = await page.evaluate(() => { const r = window.__frameRec; r.on = false; return { t: r.t, loaf: r.loaf, noLoaf: r.noLoaf, started: r.started,
+const raw = await page.evaluate(() => { const r = window.__frameRec; r.on = false; return { t: r.t, loaf: r.loaf, noLoaf: r.noLoaf, started: r.started, gpuTimes: window.__frameGpu ?? null,
   air: (() => { try { const i = window.__airPerf?.info?.(); return i && { shaderGate: i.shaderGate, textureGate: i.textureGate, level: i.level, steps: i.steps }; } catch { return null; } })(),
   heap: performance.memory?.usedJSHeapSize ?? 0, gpu: (() => { try { const gl = document.createElement('canvas').getContext('webgl2'); const d = gl.getExtension('WEBGL_debug_renderer_info'); return gl.getParameter(d ? d.UNMASKED_RENDERER_WEBGL : gl.RENDERER); } catch { return null; } })() }; });
 await browser.close();
@@ -106,6 +121,9 @@ const report = {
   loafRenderMs: Math.round(renderMs), heapMB: [Math.round(heap0 / 1e6), Math.round(raw.heap / 1e6)],
   causes: [...causes].sort((a, b) => b[1].ms - a[1].ms).slice(0, 25).map(([k, c]) => ({ fn: k, ms: Math.round(c.ms), n: c.n, max: Math.round(c.max) })),
   worstFrames, scene, air: raw.air, trace, noLoaf: raw.noLoaf,
+  gpuMs: (() => { const g = raw.gpuTimes; if (!g || g.none || !g.ms.length) return g?.none ? 'no timer queries' : null;
+    const v = g.ms.slice().sort((a, b) => a - b), q = p => r1(v[Math.min(v.length - 1, Math.floor(p * v.length))]);
+    return { median: q(.5), p95: q(.95), max: r1(v.at(-1)), samples: v.length, disjoint: g.lost }; })(),
 };
 if (profile) {
   // Self time per function (ms), and inclusive time for the top callers, from the CPU samples.
