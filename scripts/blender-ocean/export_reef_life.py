@@ -760,40 +760,45 @@ def metridium(name, h, seed):
         return v3(cx + r * math.cos(th), y, cz + r * math.sin(th)), (ao, ao, ao, 0.08 * v)
     m.grid(column, 12, 8, closed_u=True)
 
-    # Multi-tiered billowing 3D plume lobes: soft cloud-like cauliflower ruffles
+    # Organic billowing cauliflower plume crown: overlapping rounded fluffy lobes
+    # arranged on a golden-angle hemisphere (no discrete pancake tiers or flat mushroom cap).
     top_x, top_z = lean_x, lean_z
-    tiers = [
-        (6, 0.145 * h, 0.68 * h, 0.125 * h, 0.120 * h, -0.02 * h, 0.92),
-        (5, 0.095 * h, 0.77 * h, 0.110 * h, 0.130 * h,  0.04 * h, 0.98),
-        (3, 0.038 * h, 0.85 * h, 0.090 * h, 0.110 * h,  0.06 * h, 1.00),
-    ]
-    for ti, (n_lobes, rc, yb, lw, lh, lift, ahi) in enumerate(tiers):
-        az0 = rng.uniform(0, TAU)
-        for k in range(n_lobes):
-            az = az0 + k * TAU / n_lobes + rng.uniform(-0.22, 0.22)
-            cx = top_x + rc * math.cos(az)
-            cz = top_z + rc * math.sin(az)
-            cy = yb + rng.uniform(-0.02, 0.025) * h
-            ph1 = rng.uniform(0, TAU)
-            ph2 = rng.uniform(0, TAU)
-            sw = lw * rng.uniform(0.84, 1.16)
-            sh = lh * rng.uniform(0.84, 1.16)
-            tilt_x = math.cos(az) * (0.24 if ti == 0 else 0.12)
-            tilt_z = math.sin(az) * (0.24 if ti == 0 else 0.12)
+    n_lobes = 11
+    golden = 2.399963229728653
+    az0 = rng.uniform(0, TAU)
+    for k in range(n_lobes):
+        f = (k + 0.5) / n_lobes
+        elev = 0.25 + 0.68 * (f ** 0.72)  # lower outer puffs smoothly rising into rounded dome top
+        rc = (0.145 * (1.0 - 0.72 * elev) + rng.uniform(-0.015, 0.015)) * h
+        az = az0 + k * golden + rng.uniform(-0.18, 0.18)
+        cx = top_x + rc * math.cos(az)
+        cz = top_z + rc * math.sin(az)
+        cy = (0.64 + 0.24 * elev + rng.uniform(-0.025, 0.025)) * h
+        sw = (0.115 + 0.025 * (1.0 - elev)) * h * rng.uniform(0.85, 1.15)
+        sh = (0.115 + 0.020 * elev) * h * rng.uniform(0.85, 1.15)
+        ph1 = rng.uniform(0, TAU)
+        ph2 = rng.uniform(0, TAU)
+        n_off = Vector((rng.uniform(-5, 5), rng.uniform(-5, 5), rng.uniform(-5, 5)))
+        tilt_x = math.cos(az) * 0.26 * (1.0 - elev)
+        tilt_z = math.sin(az) * 0.26 * (1.0 - elev)
 
-            def plume(u, v, cx=cx, cy=cy, cz=cz, sw=sw, sh=sh, ph1=ph1, ph2=ph2, lift=lift, ahi=ahi, tx=tilt_x, tz=tilt_z):
-                th = u * TAU
-                phi = v * math.pi
-                ruffle = 1.0 + 0.22 * math.sin(4 * th + ph1) * math.sin(phi) + 0.09 * math.sin(7 * th + ph2 + 2.0 * v) * math.sin(phi)
-                rr = sw * math.sin(phi) * ruffle
-                yy = -sh * 0.45 * math.cos(phi) + lift * math.sin(phi) + 0.015 * h * math.sin(6 * th + ph2) * math.sin(phi)
-                px = cx + rr * math.cos(th) + tx * yy
-                pz = cz + rr * math.sin(th) + tz * yy
-                py = cy + yy
-                tip = min(1.0, max(0.0, 0.22 + 0.78 * math.sin(phi * 0.85) * (0.75 + 0.25 * ruffle)))
-                shade = 0.56 + 0.44 * tip
-                return v3(px, py, pz), (shade, shade, shade, tip * ahi)
-            m.grid(plume, 14, 5, closed_u=True)
+        def plume(u, v, cx=cx, cy=cy, cz=cz, sw=sw, sh=sh, ph1=ph1, ph2=ph2, n_off=n_off, tx=tilt_x, tz=tilt_z):
+            th = u * TAU
+            phi = v * math.pi
+            d = Vector((math.sin(phi) * math.cos(th), -math.cos(phi), math.sin(phi) * math.sin(th)))
+            billow = 1.0 + 0.20 * noise.noise(d * 2.6 + n_off) + 0.11 * math.sin(5 * th + ph1) * math.sin(phi) + 0.06 * math.cos(7 * phi + ph2)
+            lx = d.x * sw * billow
+            ly = d.y * sh * billow
+            lz = d.z * sw * billow
+            px = cx + lx + tx * ly
+            pz = cz + lz + tz * ly
+            py = cy + ly
+            # Deep inner crevice AO toward column center; luminous feathery tips outward
+            out_r = math.hypot(px - top_x, pz - top_z) / max(0.24 * h, 1e-4)
+            tip = min(1.0, max(0.0, 0.18 + 0.55 * out_r + 0.35 * max(0.0, (py - 0.58 * h) / (0.38 * h))))
+            shade = 0.50 + 0.50 * tip
+            return v3(px, py, pz), (shade, shade, shade, tip)
+        m.grid(plume, 14, 6, closed_u=True)
     m.emit(name)
 
 

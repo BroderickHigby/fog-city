@@ -1,10 +1,10 @@
 {
   "url": "/assets/ocean/reef-life.glb",
-  "bytes": 1033872,
-  "sha256": "ba1c9e66e7007a8ea1c0c7080715737b83c66b7aac73a75e9093fd98b94cfeec",
+  "bytes": 1030460,
+  "sha256": "4e1afdd5c671d5f55ac1c7823eae63872ddb98286951e8671d2f90c199703d14",
   "source": "procedural",
   "builder": "scripts/blender-ocean/export_reef_life.py",
-  "builderSha256": "43d7aba7c1df30c4cf637fc00ab1b419a4bbd5139ebff97c81b373d07b9e7d3f",
+  "builderSha256": "cb29ac856b305ebfd4d29d80add1a2efca6fb46df4844d365c3455605c6d3afe",
   "author": "Earth Online contributors",
   "license": "Project license (LICENSE)",
   "blender": "5.3.0",
@@ -137,8 +137,8 @@
     },
     {
       "name": "plumose-anemone",
-      "vertices": 1284,
-      "triangles": 2152
+      "vertices": 1186,
+      "triangles": 2040
     },
     {
       "name": "strawberry-anemones",
