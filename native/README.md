@@ -669,39 +669,76 @@ EO_NATIVE_CACHE=... ./target/release/eo-app --scene-cards --out cards-out
 ```
 
 **Scale card.** `--scale-card` is the acceptance test for the 1:1 world:
-five stills at 12.5 h in clear weather, 1920 x 1080 unless a size is given,
+six stills at 12.5 h in clear weather, 1920 x 1080 unless a size is given,
 each with the player's body standing at a known spot: `a-garage-door`
 beside the roller garage door of the stucco row nearest the anchor whose
 front stands on flat ground; `b-front-door` beside the nearest home's front
-door at grade; `c-stoop` on the top step of the nearest Victorian stoop, at
-its door; `d-parked-car` on the footway beside the nearest parked sedan,
-with a man beside her; `e-bedroom` in the 21 Beaver Street house
-(`--beaver-house`, furnished) beside the bed, its doorway in view. Each
-place is found from the data: the kit buildings planned exactly as their
-tiles cook them (eo-kit `plan_building` on eo-render's `kit_floor`), the
-parked cars the props place, the house's own collision boxes. Each size is
-read from that geometry or from the model's metadata, never from the
-picture: the person's bind-pose height (sole to crown) times the scale it is
-drawn at, the door leaf, the garage opening, the storeys, the car's chassis
-bounds, the mattress and the doorway. The real targets: a woman 1.64 m and a
-man 1.78 m in shoes, an entry leaf 2.03 m, an interior door 2.03 x 0.81 m, a
-garage opening 2.13 m, a Sunset upper storey 2.67 m, a sedan's roof 1.45 m,
-the nearest standard US mattress (the Beaver bed is drawn as a king, 1.93 x
-2.03 m) with its top at about 0.60 m. Beside each `DIR/<pose>.png` its
-manifest's `scale_card` entry lists every size with its source, target,
-difference and PASS / FAIL within the tolerance (INFO: recorded, not
-judged); `DIR/<pose>-ruler.png` draws each size as a ruler projected
-through the shot's camera with the real size ticked in yellow;
-`DIR/scale-card.json` sums them up and `DIR/scale-card-sheet.png` sets the
-ruler frames side by side. The traffic, the people and the parked cars (but
-the one measured) between the camera and what it measures are left out of
-the frame. `--ground-scale 1.25` runs the same card on the withdrawn wider
-plan for comparison (`--scale-card-pin` with the first run's buildings keeps
-it at the same doors).
+door at grade that the camera sees; `c-stoop` on the top step of the nearest
+Victorian stoop, at its door; `d-parked-car` on the footway beside the
+nearest parked sedan, with a man beside her; `e-bedroom` in the 21 Beaver
+Street house (`--beaver-house`, furnished) beside the bed, its doorway in
+view; `f-street` the street in front of pose a's stucco row, looked along
+from its centreline. Each place is found from the data: the kit buildings
+planned exactly as their tiles cook them (eo-kit `plan_building` on
+eo-render's `kit_floor`), the parked cars the props place, the house's own
+collision boxes, the street world's drawn layers.
+
+What is judged, and against what:
+
+- Heights from the geometry: the door leaf, the garage opening, the upper
+  storey, the car's roof, the bed's top, the bedroom doorway. Targets: an
+  entry leaf 2.03 m, a garage opening 2.13 m, a Sunset upper storey 2.67 m,
+  a sedan's roof 1.45 m, a mattress top 0.60 m, an interior door 2.03 x
+  0.81 m.
+- The bed against a queen (1.52 x 2.03 m), the size the owner asked for;
+  the nearest standard (the Beaver bed is a king) is recorded beside it.
+  The bedroom door leaf fails when no door assembly stands in the doorway.
+- Horizontal sizes the ground plan changes, against the records as
+  surveyed, before the plan scales them: the stucco row's front against
+  the same record's footprint (eo-data `City::load_at(.., 1.0)`); in
+  `f-street` the street kerb to kerb against the street record's width
+  (`street-city.json.gz` as the file carries it), each sidewalk (kerb face
+  to the walk's back edge, where the frontage paving stands proud of it)
+  against the record's sidewalk (or SF Better Streets' recommended width
+  for its street type, through eo-data `standards.rs`, where it has none),
+  the right of way (walk's back to walk's back) against the record's right
+  of way (its width plus its sidewalks where it carries none), and facade to
+  facade against the surveyed footprints along the surveyed centreline's
+  normal at the same place (the right of way plus the surveyed facades'
+  setbacks). A `--ground-scale 1.25` run fails all of these.
+- Each person from the frame: after each still the frame is drawn twice
+  more with its depth kept, with the people and without them, and the
+  difference is the drawn bodies. Her height is her crown over the drawn
+  ground round her soles (a woman 1.64 m, a man 1.78 m in shoes), and her
+  soles must be on that ground within 3 cm: floating, sunk (the drawn
+  ground over her soles) or hidden fails. The model's own height (bind
+  pose times drawn scale) is recorded beside it, not judged.
+- What is in view: the same depth says whether a measured thing is in the
+  frame and not behind something nearer. A door is judged only when the
+  camera sees its leaf (`UNSEEN` otherwise; pose b passes over a home
+  whose door is not in view), and no ruler is drawn over anything out of
+  view.
+
+Beside each `DIR/<pose>.png` its manifest's `scale_card` entry lists every
+size with its source, target, difference, share in view and PASS / FAIL
+within the tolerance (INFO: recorded, not judged); `DIR/<pose>-ruler.png`
+draws each size in view as a ruler projected through the shot's camera
+with the real size ticked in yellow; `DIR/scale-card.json` sums them up and
+`DIR/scale-card-sheet.png` sets the ruler frames side by side. The traffic,
+the people and the parked cars (but the one measured) between the camera
+and what it measures are left out of the frame. Each pose records its
+camera in the frame of its subject (`camera_local`: a door's sill, the
+car, the bed, the street's centreline); `--scale-card-match FILE` takes
+every pose's camera from an earlier run's `scale-card.json` (the same lens
+and pitch, at the same place relative to the subject), so a before/after
+pair, or a run on the withdrawn wider plan (`--ground-scale 1.25` with
+`--scale-card-pin` naming the first run's buildings), is camera-matched.
 
 ```sh
 ./target/release/eo-app --scale-card --play-look --out scale-card
-./target/release/eo-app --scale-card --play-look --ground-scale 1.25 --out scale-card-125
+./target/release/eo-app --scale-card --play-look --ground-scale 1.25 \
+  --scale-card-pin a=sf-building-ds91422,b=sf-building-ds68108,c=sf-building-162470893 \
+  --scale-card-match scale-card/scale-card.json --out scale-card-125
 ```
 
 ### Swim the Pacific and San Francisco Bay

@@ -895,7 +895,7 @@ impl Io<'_> {
     }
 
     /// Pump with dt 0 until the instance list stops changing (the feed caught up).
-    fn hold_agents(&mut self, focus: [f64; 3]) {
+    pub(crate) fn hold_agents(&mut self, focus: [f64; 3]) {
         let mut last: Vec<GpuAgent> = vec![];
         let mut same = 0;
         for _ in 0..400 {
