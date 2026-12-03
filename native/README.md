@@ -552,6 +552,9 @@ Every major visual and world feature is organized into **26 canonical feature gr
 | `--settle-timeout S` | The most a shot waits for streaming to settle (600 s) |
 | `--no-settle-pace` | A settle (shots and bench paths) pumps every millisecond throughout, as before; by default it pumps once a frame (60 Hz) while only worker threads are left to wait on, and every millisecond while it has uploads, evictions or the ambient volume to land |
 | `--card8-seconds S`, `--card8-fps N`, `--card8-speed M` | Card 8's length (30 s), frames written per second (10) and speed (the player's run, 5.6 m/s) |
+| `--scale-card --out DIR` | The scale check card: five stills with the player at a garage door, a front door, on a stoop, beside a parked car and in the 21 Beaver Street bedroom, each size measured from the geometry and drawn as a ruler against its real target (below); it wins over `--scene-cards` |
+| `--scale-card-at LAT,LON`, `--scale-card-tolerance F` | Where the scale card looks for its buildings and cars, nearest first (37.75245, -122.4959, the Sunset's 37th Avenue), and the pass band (0.03, 3 %) |
+| `--scale-card-pin a=ID,b=ID,c=ID` | The building the scale card's garage, front-door and stoop poses try first (a record id from a card's manifest), so a run on another plan stands at the same doors |
 
 Neither needs `--bench`. Every world switch and kill switch applies, and
 `--time-of-day` and `--weather` set the hour and weather of a shot that
@@ -660,6 +663,42 @@ optional people assets, so no pedestrians and no character; no traffic with
 ```sh
 EO_NATIVE_CACHE=... ./target/release/eo-app --shots views.json --out shots-out --width 1600 --height 900 --time-of-day 13 --weather clear
 EO_NATIVE_CACHE=... ./target/release/eo-app --scene-cards --out cards-out
+```
+
+**Scale card.** `--scale-card` is the acceptance test for the 1:1 world:
+five stills at 12.5 h in clear weather, 1920 x 1080 unless a size is given,
+each with the player's body standing at a known spot: `a-garage-door`
+beside the roller garage door of the stucco row nearest the anchor whose
+front stands on flat ground; `b-front-door` beside the nearest home's front
+door at grade; `c-stoop` on the top step of the nearest Victorian stoop, at
+its door; `d-parked-car` on the footway beside the nearest parked sedan,
+with a man beside her; `e-bedroom` in the 21 Beaver Street house
+(`--beaver-house`, furnished) beside the bed, its doorway in view. Each
+place is found from the data: the kit buildings planned exactly as their
+tiles cook them (eo-kit `plan_building` on eo-render's `kit_floor`), the
+parked cars the props place, the house's own collision boxes. Each size is
+read from that geometry or from the model's metadata, never from the
+picture: the person's bind-pose height (sole to crown) times the scale it is
+drawn at, the door leaf, the garage opening, the storeys, the car's chassis
+bounds, the mattress and the doorway. The real targets: a woman 1.64 m and a
+man 1.78 m in shoes, an entry leaf 2.03 m, an interior door 2.03 x 0.81 m, a
+garage opening 2.13 m, a Sunset upper storey 2.67 m, a sedan's roof 1.45 m,
+the nearest standard US mattress (the Beaver bed is drawn as a king, 1.93 x
+2.03 m) with its top at about 0.60 m. Beside each `DIR/<pose>.png` its
+manifest's `scale_card` entry lists every size with its source, target,
+difference and PASS / FAIL within the tolerance (INFO: recorded, not
+judged); `DIR/<pose>-ruler.png` draws each size as a ruler projected
+through the shot's camera with the real size ticked in yellow;
+`DIR/scale-card.json` sums them up and `DIR/scale-card-sheet.png` sets the
+ruler frames side by side. The traffic, the people and the parked cars (but
+the one measured) between the camera and what it measures are left out of
+the frame. `--ground-scale 1.25` runs the same card on the withdrawn wider
+plan for comparison (`--scale-card-pin` with the first run's buildings keeps
+it at the same doors).
+
+```sh
+./target/release/eo-app --scale-card --play-look --out scale-card
+./target/release/eo-app --scale-card --play-look --ground-scale 1.25 --out scale-card-125
 ```
 
 ### Swim the Pacific and San Francisco Bay

@@ -805,6 +805,10 @@ pub struct AgentRuntime {
     /// (a traffic car driven through the player's car or the lens; the simulation does
     /// not see the player's car).
     pub hide_near: Vec<([f32; 3], f32)>,
+    /// (`--scale-card` only, empty otherwise) the parked cars standing at these
+    /// points (within 5 cm) are left out when the settle places them
+    /// (props.rs `sync_parked`): a car between a measurement's camera and what it measures.
+    pub hide_parked: Vec<[f32; 3]>,
     /// online (`net.rs`): street people drawn in one of these bodies are
     /// drawn in the other (from, to) instead, so no passer-by wears a
     /// player's body (empty: as simulated).
@@ -1063,6 +1067,7 @@ impl AgentRuntime {
             test_rows: vec![],
             parked: vec![], // props
             hide_near: vec![],
+            hide_parked: vec![],
             remap_people: vec![],
             started: Instant::now(),
             sim_ready_ms: None,
@@ -2806,6 +2811,7 @@ mod tests {
             test_rows: vec![],
             parked: vec![],
             hide_near: vec![],
+            hide_parked: vec![],
             remap_people: vec![],
             started: Instant::now(),
             sim_ready_ms: None,
