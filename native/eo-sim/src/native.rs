@@ -2194,6 +2194,75 @@ pub fn stream(world: &mut crate::World, source: &NativeSource, radius: f64) -> (
                         b.split_pockets.clear();
                         b.zipper_merges.clear();
                         b.emergency_shoulders.clear();
+                        // Keep ground sidewalk footways strictly outside wider `eo-streetscape`
+                        // carriageways (e.g. Taraval St where solved carriageway exceeds legacy
+                        // `e.half` so walkers never stroll in the outer asphalt travel lane!).
+                        let lane_segs: Vec<([f64; 2], [f64; 2], f64)> = contract
+                            .traffic_graph
+                            .lanes
+                            .iter()
+                            .filter(|dl| dl.level_id == 0 && dl.centerline_3d.len() >= 2)
+                            .flat_map(|dl| {
+                                let hw = dl.width_m * 0.5;
+                                dl.centerline_3d
+                                    .windows(2)
+                                    .map(move |w| ([w[0][0], w[0][2]], [w[1][0], w[1][2]], hw))
+                            })
+                            .collect();
+                        if !lane_segs.is_empty() {
+                            for fb in &mut b.footways {
+                                if fb.points.len() < 2 || fb.highway == "plaza" || fb.highway == "path" {
+                                    continue;
+                                }
+                                let p0 = fb.points[0];
+                                let p1 = *fb.points.last().unwrap();
+                                let fdx = p1[0] - p0[0];
+                                let fdz = p1[1] - p0[1];
+                                let fl = fdx.hypot(fdz);
+                                if fl < 2.0 {
+                                    continue;
+                                }
+                                let fdir = [fdx / fl, fdz / fl];
+                                for pt in &mut fb.points {
+                                    for &(a, c, hw) in &lane_segs {
+                                        let dx = c[0] - a[0];
+                                        let dz = c[1] - a[1];
+                                        let l2 = dx * dx + dz * dz;
+                                        if l2 < 1e-4 {
+                                            continue;
+                                        }
+                                        let l = l2.sqrt();
+                                        let ldir = [dx / l, dz / l];
+                                        if (fdir[0] * ldir[0] + fdir[1] * ldir[1]).abs() < 0.72 {
+                                            continue;
+                                        }
+                                        let u = (((pt[0] - a[0]) * dx + (pt[1] - a[1]) * dz) / l2).clamp(0.0, 1.0);
+                                        let qx = a[0] + dx * u;
+                                        let qz = a[1] + dz * u;
+                                        let rx = pt[0] - qx;
+                                        let rz = pt[1] - qz;
+                                        let d = rx.hypot(rz);
+                                        let min_clear = hw + 0.75;
+                                        if d < min_clear {
+                                            let push = min_clear + 0.65 - d;
+                                            // Prefer pushing along footway's own outward normal so we
+                                            // always move toward the building edge, never across the road!
+                                            let nlen = fb.normal[0].hypot(fb.normal[1]);
+                                            let (nx, nz) = if nlen > 0.5 {
+                                                let sgn = if rx * fb.normal[0] + rz * fb.normal[1] >= 0.0 { 1.0 } else { -1.0 };
+                                                (fb.normal[0] / nlen * sgn, fb.normal[1] / nlen * sgn)
+                                            } else if d > 1e-4 {
+                                                (rx / d, rz / d)
+                                            } else {
+                                                (-ldir[1], ldir[0])
+                                            };
+                                            pt[0] += nx * push;
+                                            pt[1] += nz * push;
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         world.net.add(b);
                         world.net.add_contract(&contract, &source.dims);
                         continue;

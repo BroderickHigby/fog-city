@@ -970,7 +970,8 @@ impl AgentRuntime {
             .spawn(move || {
                 let r = (|| -> Result<(SimWorld, Arc<eo_sim::native::NativeSource>)> {
                     let mut source = eo_server::configure_traffic_previews(eo_sim::native::load(&paths)?.with_levels(levels))?;
-                    if let Some(sw) = street.as_ref().filter(|_| traffic_street_plan_on()) {
+                    let streetscape_on = street.as_ref().is_some_and(|sw| sw.o.streetscape);
+                    if let Some(sw) = street.as_ref().filter(|_| traffic_street_plan_on() || streetscape_on) {
                         source = source.with_traffic_plan(sw.traffic_plan()).with_passing(traffic_passing_on());
                         if sw.o.streetscape {
                             let sw_c = sw.clone();
