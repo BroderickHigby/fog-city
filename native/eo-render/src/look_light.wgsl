@@ -900,7 +900,11 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
             lk_key_unsh = lk_key_unsh * sp_sun_vis;
 // sf:end
         }
+// sf:FAR_CITY-
         if (SF_FAR_RELIEF || SF_WINDOW_DEPTH) {
+// sf:FAR_CITY+
+        if (SF_FAR_RELIEF || SF_WINDOW_DEPTH || SF_FAR_CITY) { // (`--far-city`, hlod_draw.wgsl `fc_sun`) the far canyons' shade
+// sf:end
             key = key * fr_sun_vis; // (`--far-relief`, hlod_draw.wgsl) the far layer's relief over the key; (`--window-depth`, rooms.wgsl) a kit pane's reveal
 // sf:RT_SHADOWS+
             lk_key_unsh = lk_key_unsh * fr_sun_vis;
