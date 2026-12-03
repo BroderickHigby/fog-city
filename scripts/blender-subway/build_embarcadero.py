@@ -69,8 +69,8 @@ COLUMN_PITCH = 9.0  # island columns (INFERRED from refs 5, 7)
 # little more, 30 m deep, dark concrete with dim lamps on one side, fading to black (INFERRED from the refs'
 # dark tunnel ends; BART cars are 3.2 m wide and 3.86 m to the roof).
 TUN_HALF, TUN_H, TUN_LEN = 2.2, 4.8, 30.0
-TUBE_SPREAD_DEG = 130.0  # measured on the BART view against ref 2 (wall / floor / luminance sd): 180 gave 150 / 197 / 52, 110 gave 69 / 183 / 59, 130 gives 105 / 188 / 57; the photo 111 / 180 / 61
-UPLIGHT = 0.10  # soft indirect ceiling-coffer bounce from wider low-mounted uplight emitters (zero bright tile cutouts)
+TUBE_SPREAD_DEG = 148.0  # broad downward fixture spread with gentle beam-side wrap
+UPLIGHT = 0.0  # replaced upward rectangular coffer emitters with soft omnidirectional warm tube-halo point lights (zero bright tile cutouts, warm beam-side wash)
 
 # ------------------------------------------------------------------ helpers
 def G(x, y, z):
@@ -555,24 +555,26 @@ M = {
     # the platforms' dark ceilings between lighter beams (refs 2, 5); the Muni level's board-formed beams (ref 7)
     "ceiling": material("ceiling", rough=0.9, maps=(ph("concrete_wall_008", "diff"), ph("concrete_wall_008", "nor_gl"), ph("concrete_wall_008", "arm")), scale=2.5, albedo=(0.15, 0.15, 0.14), sat=0.3),
     "beam": material("beam", rough=0.9, maps=(ph("wood_textured_concrete", "diff"), ph("wood_textured_concrete", "nor_gl"), ph("wood_textured_concrete", "arm")), scale=2.0, albedo=(0.42, 0.41, 0.39), sat=0.3, grime=(STAIN, 5.0, 0.38, (0.4, 0.4, 0.4))),
-    # light warm-grey/beige ribbed precast concrete track walls matching refs 2, 3, 5, 10
-    "trackwall": material("trackwall", rough=0.68, maps=(ph("plastered_wall_02", "diff"), ph("plastered_wall_02", "nor_gl"), ph("plastered_wall_02", "arm")), scale=3.0, albedo=(0.58, 0.56, 0.53), grime=(STAIN, 6.0, 0.52, (0.56, 0.54, 0.50)), sat=0.22),
+    # light warm-grey/beige architectural precast concrete track walls with crisp 2.4 m vertical slab joints (refs 2, 3, 5, 10)
+    "trackwall": material("trackwall", rough=0.68, maps=(ph("plastered_wall_02", "diff"), ph("plastered_wall_02", "nor_gl"), ph("plastered_wall_02", "arm")), scale=3.0, albedo=(0.58, 0.56, 0.53), tile_tone=(2.4, 6.0, 0.90), joints=(2.4, 6.0, 0.007, (0.28, 0.27, 0.25)), grime=(STAIN, 6.0, 0.52, (0.56, 0.54, 0.50)), sat=0.22),
     "dark_panel": material("dark_panel", base=(0.045, 0.048, 0.055), rough=0.38, metal=0.35),
     "dark_glass": material("dark_glass", base=(0.035, 0.040, 0.048), rough=0.10, spec=0.75),
     # the concourse's room walls: jointed sea-green glass panels over a dark base (ref 7, left)
     "panel_wall": material("panel_wall", base=(0.30, 0.50, 0.47), rough=0.24, maps=(ph("plastered_wall_02", "diff"), None, None), scale=4.0, tint=(0.42, 0.66, 0.62), joints=(1.5, 1.1, 0.012, (0.06, 0.07, 0.07))),
-    "screen": material("screen", base=(0.04, 0.08, 0.14), rough=0.14, emission=((0.24, 0.44, 0.68), 1.4)),
+    "screen": material("screen", base=(0.03, 0.07, 0.13), rough=0.10, emission=((0.14, 0.28, 0.46), 1.2)),
     "ticket_header": material("ticket_header", base=(0.06, 0.14, 0.28), rough=0.35, emission=((0.08, 0.22, 0.46), 1.5)),
-    "ui_cyan": material("ui_cyan", base=(0.25, 0.62, 0.82), rough=0.15, emission=((0.35, 0.78, 0.98), 2.4)),
-    "ui_card": material("ui_card", base=(0.85, 0.88, 0.92), rough=0.15, emission=((0.85, 0.90, 0.96), 1.8)),
+    "ui_cyan": material("ui_cyan", base=(0.25, 0.62, 0.82), rough=0.12, emission=((0.32, 0.76, 0.98), 2.3)),
+    "ui_card": material("ui_card", base=(0.14, 0.22, 0.34), rough=0.12, emission=((0.22, 0.34, 0.52), 1.5)),
+    "ui_amber": material("ui_amber", base=(0.92, 0.64, 0.18), rough=0.15, emission=((0.98, 0.68, 0.20), 2.1)),
     "exit": material("exit", base=(0.9, 0.75, 0.1), rough=0.5, emission=((1.0, 0.8, 0.15), 5.0)),
     "led": material("led", base=(0.05, 0.0, 0.0), rough=0.5, emission=((1.0, 0.08, 0.02), 6.0)),
     # sculpted warm precast concrete circle & diagonal wall reliefs (refs 3, 10)
     "relief": material("relief", base=(0.54, 0.52, 0.49), rough=0.72),
-    # warm honey-bronze architectural concourse tiles (ref 4)
-    "bronze_tile": material("bronze_tile", rough=0.48, maps=(ph("rectangular_facade_tiles", "diff"), ph("rectangular_facade_tiles", "nor_gl"), ph("rectangular_facade_tiles", "arm")), scale=1.5, albedo=(0.26, 0.18, 0.12)),
+    # warm architectural honey-bronze concourse tiles (ref 4)
+    "bronze_tile": material("bronze_tile", rough=0.44, maps=(ph("rectangular_facade_tiles", "diff"), ph("rectangular_facade_tiles", "nor_gl"), ph("rectangular_facade_tiles", "arm")), scale=1.5, albedo=(0.34, 0.24, 0.16)),
     # brushed stainless: bright architectural 304 stainless steel (rough enough to carry broad sheen without mirror blotches)
-    "steel": material("steel", base=(0.74, 0.75, 0.76), rough=0.36, metal=0.92),
+    "steel": material("steel", base=(0.74, 0.75, 0.76), rough=0.34, metal=0.94),
+    "bin_flute": material("bin_flute", base=(0.34, 0.36, 0.39), rough=0.36, metal=0.88),
     "rail": material("rail", base=(0.16, 0.13, 0.11), rough=0.7, metal=0.6),
     "railhead": material("railhead", base=(0.80, 0.80, 0.81), rough=0.34, metal=1.0),
     "fastener": material("fastener", base=(0.05, 0.05, 0.05), rough=0.55, metal=0.3),
@@ -666,10 +668,22 @@ for lv in L["levels"]:
         length = d.length
         d.normalize()
         n = Vector((-d.y, d.x))
-        mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-        if not on_floor((mid[0] + n.x * 0.2, mid[1] + n.y * 0.2)):
+        pos_hits = neg_hits = 0
+        for frac in (0.15, 0.35, 0.50, 0.65, 0.85):
+            px, pz = a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac
+            if on_floor((px + n.x * 0.25, pz + n.y * 0.25)):
+                pos_hits += 1
+            if on_floor((px - n.x * 0.25, pz - n.y * 0.25)):
+                neg_hits += 1
+        if neg_hits > pos_hits:
             n = -n
         return d, n, length
+
+    def orient_wall(a, b, n_face):
+        """Order (a, b) so B.quad(mat, G(a, lo), G(b, lo), G(b, hi), G(a, hi)) has its
+        Blender front-face normal aligned with game-XZ vector n_face (so Cycles bakes the visible side)."""
+        qx, qz = -(b[1] - a[1]), (b[0] - a[0])
+        return (a, b) if (qx * n_face.x + qz * n_face.y) >= 0.0 else (b, a)
 
     if lv["trackbed_y"] is not None:
         ty = lv["trackbed_y"]
@@ -683,11 +697,13 @@ for lv in L["levels"]:
             d, n, length = inward(a, b)
             if length < 0.4:
                 continue
-            B.quad(M["concrete"], G(a[0], ty, a[1]), G(b[0], ty, b[1]), G(b[0], y, b[1]), G(a[0], y, a[1]))
+            wa, wb = orient_wall(a, b, -n)
+            B.quad(M["concrete"], G(wa[0], ty, wa[1]), G(wb[0], ty, wb[1]), G(wb[0], y, wb[1]), G(wa[0], y, wa[1]))
             inset = lambda p, s: (p[0] + n.x * s, p[1] + n.y * s)
             if abs(d.x * fu[0] + d.y * fu[1]) > 0.9:
+                sa, sb = orient_wall(a, b, n)
                 for s0, s1, mat in ((0.0, NOSING_W, M["nosing"]), (NOSING_W, NOSING_W + WARN_W, M["warning"]), (NOSING_W + WARN_W, NOSING_W + WARN_W + 0.04, M["nosing_strip"])):  # a dark border tile inside the strip (ref 2)
-                    B.quad(mat, G(inset(a, s0)[0], y + 0.004, inset(a, s0)[1]), G(inset(b, s0)[0], y + 0.004, inset(b, s0)[1]), G(inset(b, s1)[0], y + 0.004, inset(b, s1)[1]), G(inset(a, s1)[0], y + 0.004, inset(a, s1)[1]))
+                    B.quad(mat, G(inset(sa, s0)[0], y + 0.004, inset(sa, s0)[1]), G(inset(sb, s0)[0], y + 0.004, inset(sb, s0)[1]), G(inset(sb, s1)[0], y + 0.004, inset(sb, s1)[1]), G(inset(sa, s1)[0], y + 0.004, inset(sa, s1)[1]))
             else:
                 pa, pb = inset(a, 0.3), inset(b, 0.3)
                 B.bar(M["steel"], (pa[0], y + GUARD_H, pa[1]), (pb[0], y + GUARD_H, pb[1]), 0.05, 0.05)
@@ -701,7 +717,8 @@ for lv in L["levels"]:
         d, n, length = inward(a, b)
         if length < 0.2:
             continue
-        B.quad(M["marble_wall"], G(a[0], under, a[1]), G(b[0], under, b[1]), G(b[0], y, b[1]), G(a[0], y, a[1]))
+        wa, wb = orient_wall(a, b, -n)
+        B.quad(M["marble_wall"], G(wa[0], under, wa[1]), G(wb[0], under, wb[1]), G(wb[0], y, wb[1]), G(wa[0], y, wa[1]))
         mid = ((a[0] + b[0]) / 2 + n.x * 0.09, (a[1] + b[1]) / 2 + n.y * 0.09)
         B.box(M["marble_wall"], mid, (d.x, d.y), (n.x, n.y), length / 2, 0.09, y, y + 0.12)
         # Brushed stainless bottom glass shoe channel seated on the marble curb
@@ -728,15 +745,23 @@ for lv in L["levels"]:
         d, n, length = inward(a, b)
         if length < 0.2:
             continue
-        B.quad(M["dark_panel"], G(a[0], y, a[1]), G(b[0], y, b[1]), G(b[0], y + 0.9, b[1]), G(a[0], y + 0.9, a[1]))
-        B.quad(M["panel_wall"], G(a[0], y + 0.9, a[1]), G(b[0], y + 0.9, b[1]), G(b[0], top, b[1]), G(a[0], top, a[1]))
+        wa, wb = orient_wall(a, b, n)
+        B.quad(M["dark_panel"], G(wa[0], y, wa[1]), G(wb[0], y, wb[1]), G(wb[0], y + 0.9, wb[1]), G(wa[0], y + 0.9, wa[1]))
+        B.quad(M["panel_wall"], G(wa[0], y + 0.9, wa[1]), G(wb[0], y + 0.9, wb[1]), G(wb[0], top, wb[1]), G(wa[0], top, wa[1]))
         if length > 8.0:
             for j in range(int(length // 9.0)):
                 c = (a[0] + d.x * (4.5 + 9.0 * j) + n.x * 0.06, a[1] + d.y * (4.5 + 9.0 * j) + n.y * 0.06)
-                pa, pb = (c[0] - d.x * 0.6, c[1] - d.y * 0.6), (c[0] + d.x * 0.6, c[1] + d.y * 0.6)
-                B.box(M["steel"], (c[0] - n.x * 0.03, c[1] - n.y * 0.03), (d.x, d.y), (n.x, n.y), 0.72, 0.032, y + 0.93, y + 2.87)
-                B.box(M["dark_panel"], (c[0] - n.x * 0.015, c[1] - n.y * 0.015), (d.x, d.y), (n.x, n.y), 0.66, 0.022, y + 0.99, y + 2.81)
-                B.quad(POSTERS[(k + j) % len(POSTERS)], G(pa[0], y + 1.05, pa[1]), G(pb[0], y + 1.05, pb[1]), G(pb[0], y + 2.75, pb[1]), G(pa[0], y + 2.75, pa[1]))
+                # Backlit CC0 photographic poster cleanly proud (+0.015 m) of its dark recess & brushed stainless bezel
+                B.box(M["steel"], (c[0] - n.x * 0.032, c[1] - n.y * 0.032), (d.x, d.y), (n.x, n.y), 0.72, 0.028, y + 0.93, y + 2.87)
+                B.box(M["dark_panel"], (c[0] - n.x * 0.018, c[1] - n.y * 0.018), (d.x, d.y), (n.x, n.y), 0.66, 0.018, y + 0.99, y + 2.81)
+                cf = (c[0] + n.x * 0.012, c[1] + n.y * 0.012)
+                pa, pb = orient_wall((cf[0] - d.x * 0.6, cf[1] - d.y * 0.6), (cf[0] + d.x * 0.6, cf[1] + d.y * 0.6), n)
+                pi = (k + j) % len(POSTERS)
+                B.quad(POSTERS[pi], G(pa[0], y + 1.05, pa[1]), G(pb[0], y + 1.05, pb[1]), G(pb[0], y + 2.75, pb[1]), G(pa[0], y + 2.75, pa[1]))
+                B.quad(AD_BANDS[pi % len(AD_BANDS)], G(pa[0] + n.x * 0.003, y + 1.05, pa[1] + n.y * 0.003), G(pb[0] + n.x * 0.003, y + 1.05, pb[1] + n.y * 0.003), G(pb[0] + n.x * 0.003, y + 1.48, pb[1] + n.y * 0.003), G(pa[0] + n.x * 0.003, y + 1.48, pa[1] + n.y * 0.003))
+                face_m = Vector((n.x, -n.y, 0.0))
+                texts.append((AD_WORDS[pi % len(AD_WORDS)], G(cf[0] + n.x * 0.006, y + 2.38, cf[1] + n.y * 0.006), face_m, 0.135, M["sign_face"]))
+                texts.append(("san francisco  /  open daily", G(cf[0] + n.x * 0.006, y + 1.26, cf[1] + n.y * 0.006), face_m, 0.056, M["sign_face"] if (pi % len(AD_BANDS)) != 0 else M["sign"]))
 
 # the lift core (refs 7, 9): brushed stainless corner pilasters, stainless floor spandrel bands, translucent tinted
 # shaft glass revealing warm-lit interior structural steel rails & bracing, brushed stainless doorway portals
@@ -867,6 +892,26 @@ for l in order:
     xz = lambda q: (o[0] + q[0] * u[0] + q[1] * v[0], o[1] + q[0] * u[1] + q[1] * v[1])
     # each track's line across the level's frame (the layout lists each track's two rails in turn)
     tvs = sorted({round(uvq(((ra["a"][0] + rb["a"][0]) / 2, (ra["a"][2] + rb["a"][2]) / 2))[1], 2) for ra, rb in zip(L["rails"][0::2], L["rails"][1::2]) if ra["level"] == l}) if not is_concourse else []
+    def wall_inward(a, b, d_w):
+        """Pick the horizontal normal pointing INTO the level room by majority-sampling along the run
+        (robust even when a long wall edge's midpoint sits opposite a street-well or room cutout)."""
+        n_cand = Vector((-d_w.y, d_w.x))
+        pos_hits = neg_hits = 0
+        for frac in (0.08, 0.20, 0.35, 0.50, 0.65, 0.80, 0.92):
+            px = a[0] + (b[0] - a[0]) * frac
+            pz = a[1] + (b[1] - a[1]) * frac
+            qp = uvq((px + n_cand.x * 0.8, pz + n_cand.y * 0.8))
+            qn = uvq((px - n_cand.x * 0.8, pz - n_cand.y * 0.8))
+            if covered(room, qp[0], qp[1]):
+                pos_hits += 1
+            if covered(room, qn[0], qn[1]):
+                neg_hits += 1
+        return n_cand if pos_hits >= neg_hits else -n_cand
+
+    def orient_w(a, b, n_face):
+        qx, qz = -(b[1] - a[1]), (b[0] - a[0])
+        return (a, b) if (qx * n_face.x + qz * n_face.y) >= 0.0 else (b, a)
+
     # the level's walls: the layout's (a platform level ends at its track walls, round 10)
     for a, b in merge_edges(lv["wall_edges"], fr):
         auv, buv = uvq(a), uvq(b)
@@ -875,15 +920,16 @@ for l in order:
             vlo, vhi = sorted((auv[1], buv[1]))
             ue = (auv[0] + buv[0]) / 2
             out = 1.0 if covered(room, ue - 0.5, (vlo + vhi) / 2) else -1.0
+            n_end = Vector((-out * u[0], -out * u[1]))
             th = min(ceil - low, TUN_H)
             cuts = sorted((tv - TUN_HALF, tv + TUN_HALF) for tv in tvs if vlo + TUN_HALF < tv < vhi - TUN_HALF)
             stops = [vlo] + [x for c in cuts for x in c] + [vhi]
             for i in range(0, len(stops) - 1, 2):
                 if stops[i + 1] - stops[i] > 0.01:
-                    p0, p1 = xz((ue, stops[i])), xz((ue, stops[i + 1]))
+                    p0, p1 = orient_w(xz((ue, stops[i])), xz((ue, stops[i + 1])), n_end)
                     B.quad(wall_mat, G(p0[0], low, p0[1]), G(p1[0], low, p1[1]), G(p1[0], ceil, p1[1]), G(p0[0], ceil, p0[1]))
             for c0, c1 in cuts:
-                p0, p1 = xz((ue, c0)), xz((ue, c1))
+                p0, p1 = orient_w(xz((ue, c0)), xz((ue, c1)), n_end)
                 B.quad(wall_mat, G(p0[0], low + th, p0[1]), G(p1[0], low + th, p1[1]), G(p1[0], ceil, p1[1]), G(p0[0], ceil, p0[1]))
                 u1 = ue + out * TUN_LEN
                 corners = [xz(q) for q in ((ue, c0), (u1, c0), (u1, c1), (ue, c1))]
@@ -896,18 +942,20 @@ for l in order:
                     lq = xz((ue + out * 7.0 * k, c0 + 0.06))
                     B.box(M["tunnel_lamp"], lq, u, v, 0.15, 0.03, low + 3.2, low + 3.3)
             continue
-        B.quad(wall_mat, G(a[0], low, a[1]), G(b[0], low, b[1]), G(b[0], ceil, b[1]), G(a[0], ceil, a[1]))
+        dw_w = Vector((b[0] - a[0], b[1] - a[1]))
+        if dw_w.length > 1e-4:
+            nw_in = wall_inward(a, b, dw_w.normalized())
+            wa, wb = orient_w(a, b, nw_in)
+        else:
+            nw_in = Vector((0.0, 0.0))
+            wa, wb = a, b
+        B.quad(wall_mat, G(wa[0], low, wa[1]), G(wb[0], low, wb[1]), G(wb[0], ceil, wb[1]), G(wa[0], ceil, wa[1]))
         if not is_concourse:
             # brake dust darkens the foot of the track walls (ref 2): a dark band and a fainter one over it
-            dw = Vector((b[0] - a[0], b[1] - a[1]))
-            if dw.length > 0.3:
-                nw = Vector((-dw.y, dw.x)).normalized() * 0.006
-                mid_ = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-                mq = ((mid_[0] - o[0]) * u[0] + (mid_[1] - o[1]) * u[1], (mid_[0] - o[0]) * v[0] + (mid_[1] - o[1]) * v[1])
-                if not covered(room, mq[0] + (nw.x * u[0] + nw.y * u[1]) * 40, mq[1] + (nw.x * v[0] + nw.y * v[1]) * 40):
-                    nw = -nw
+            if dw_w.length > 0.3:
+                nw = nw_in * 0.006
                 for h0, h1, mat in ((0.0, 0.7, M["brake_dust"]), (0.7, 1.2, M["brake_dust_light"])):
-                    B.quad(mat, G(a[0] + nw.x, low + h0, a[1] + nw.y), G(b[0] + nw.x, low + h0, b[1] + nw.y), G(b[0] + nw.x, low + h1, b[1] + nw.y), G(a[0] + nw.x, low + h1, a[1] + nw.y))
+                    B.quad(mat, G(wa[0] + nw.x, low + h0, wa[1] + nw.y), G(wb[0] + nw.x, low + h0, wb[1] + nw.y), G(wb[0] + nw.x, low + h1, wb[1] + nw.y), G(wa[0] + nw.x, low + h1, wa[1] + nw.y))
     o = fr["origin"]
     uv = [((p[0] - o[0]) * u[0] + (p[1] - o[1]) * u[1], (p[0] - o[0]) * v[0] + (p[1] - o[1]) * v[1]) for p in outline]
     u0, u1 = min(q[0] for q in uv), max(q[0] for q in uv)
@@ -948,17 +996,16 @@ for l in order:
                         t0, t1 = 2 * math.pi * q / seg_n, 2 * math.pi * (q + 1) / seg_n
                         p0 = (c[0] + d.x * r * math.cos(t0), cy + r * math.sin(t0), c[1] + d.y * r * math.cos(t0))
                         p1 = (c[0] + d.x * r * math.cos(t1), cy + r * math.sin(t1), c[1] + d.y * r * math.cos(t1))
-                        if min(p0[1], p1[1]) < low + 0.35 or max(p0[1], p1[1]) > ceil - BEAM_DEPTH - 0.1:
+                        if min(p0[1], p1[1]) < low - 0.05 or max(p0[1], p1[1]) > ceil - BEAM_DEPTH + 0.05:
                             continue
-                        B.bar(M["relief"], p0, p1, 0.09, 0.055)
+                        B.bar(M["relief"], p0, p1, 0.095, 0.058)
                 for k, uu in enumerate([g0 + gi * 1.6 for g0 in range(int(u0 + 12), int(u1 - 12), 18) for gi in range(3)]):
                     c = wall_at(uu)
                     if c is None:
                         continue
                     c = (c[0] + n.x * 0.08, c[1] + n.y * 0.08)
                     w, h = 1.3, 1.9
-                    pa = (c[0] - d.x * w / 2, c[1] - d.y * w / 2)
-                    pb = (c[0] + d.x * w / 2, c[1] + d.y * w / 2)
+                    pa, pb = orient_w((c[0] - d.x * w / 2, c[1] - d.y * w / 2), (c[0] + d.x * w / 2, c[1] + d.y * w / 2), n)
                     pm = POSTERS[k % len(POSTERS)]
                     B.quad(pm, G(pa[0], y + 0.2, pa[1]), G(pb[0], y + 0.2, pb[1]), G(pb[0], y + 0.2 + h, pb[1]), G(pa[0], y + 0.2 + h, pa[1]))
                     # a tasteful backlit civic/nature poster with brushed stainless bezel, coloured footer band & clean typography (brand-free)
@@ -970,15 +1017,15 @@ for l in order:
                     B.box(M["steel"], ((pa[0] + pb[0]) / 2 - n.x * 0.045, (pa[1] + pb[1]) / 2 - n.y * 0.045), (d.x, d.y), (n.x, n.y), w / 2 + 0.11, 0.032, y + 0.09, y + 0.31 + h)
                     B.box(M["dark_panel"], ((pa[0] + pb[0]) / 2 - n.x * 0.032, (pa[1] + pb[1]) / 2 - n.y * 0.032), (d.x, d.y), (n.x, n.y), w / 2 + 0.06, 0.025, y + 0.14, y + 0.26 + h)
             else:
-                # Muni: sculpted warm-precast diagonal ribs seated flush on the track walls (ref 10)
+                # Muni: sculpted warm-precast diagonal ribs grounded cleanly into the track curb & ceiling soffit (ref 10)
                 for uu in [u0 + 4.0 + k * 1.4 for k in range(int((u1 - u0 - 8.0) / 1.4))]:
                     c = wall_at(uu)
                     if c is None:
                         continue
                     base = (c[0] + n.x * 0.018, c[1] + n.y * 0.018)
-                    rise = ceil - BEAM_DEPTH - low - 0.9
-                    tip = (base[0] + d.x * rise * 0.55, base[1] + d.y * rise * 0.55)
-                    B.bar(M["relief"], (base[0], low + 0.5, base[1]), (tip[0], low + 0.5 + rise, tip[1]), 0.10, 0.065)
+                    rise = ceil - BEAM_DEPTH + 0.05 - low
+                    tip = (base[0] + d.x * rise * 0.52, base[1] + d.y * rise * 0.52)
+                    B.bar(M["relief"], (base[0], low, base[1]), (tip[0], low + rise, tip[1]), 0.105, 0.068)
             # Continuous overhead track-wall valance/cove wash lights matching refs 2, 3, 5, 10 (keeps precast walls bright warm concrete)
             for uu in [u0 + 6.0 + k * 4.5 for k in range(int((u1 - u0 - 12.0) / 4.5))]:
                 c = wall_at(uu)
@@ -986,28 +1033,53 @@ for l in order:
                     continue
                 wp = (c[0] + n.x * 0.85, c[1] + n.y * 0.85)
                 wy = ceil - BEAM_DEPTH - 0.15
-                wall_lights.append((G(wp[0], wy, wp[1]), Vector((n.x, -n.y, 0.0)), Vector((d.x, -d.y, 0.0)), 115.0))
+                wall_lights.append((G(wp[0], wy, wp[1]), Vector((n.x, -n.y, 0.0)), Vector((d.x, -d.y, 0.0)), 135.0))
     else:
-        # Warm perimeter corridor wall-wash along EVERY concourse bronze-tile & sea-green wall segment (ref 4, 7)
+        crs_c = rects(lv["ceiling"], fr)
+        # Warm perimeter corridor wall-wash along EVERY concourse bronze-tile & sea-green wall segment (ref 4, 7),
+        # including open street-entrance wells (no ceiling slab -> daylight/ambient spill; skips closed rooms)
         for a, b in merge_edges(lv["wall_edges"] + lv.get("room_edges", []), fr):
             dw = Vector((b[0] - a[0], b[1] - a[1]))
             ln_w = dw.length
-            if ln_w < 3.5:
+            if ln_w < 3.0:
                 continue
             d_w = dw / ln_w
-            n_w = Vector((-d_w.y, d_w.x))
-            mid_ = ((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5)
-            test_q = uvq((mid_[0] + n_w.x * 0.6, mid_[1] + n_w.y * 0.6))
-            if not covered(room, test_q[0], test_q[1]):
-                n_w = -n_w
-            n_st = max(1, int(ln_w / 5.0))
+            n_w = wall_inward(a, b, d_w)
+            n_st = max(1, int(math.ceil(ln_w / 4.2)))
             for k in range(n_st):
                 t_w = (k + 0.5) / n_st
-                px = a[0] + dw.x * t_w + n_w.x * 1.05
-                pz = a[1] + dw.y * t_w + n_w.y * 1.05
+                px = a[0] + dw.x * t_w + n_w.x * 0.85
+                pz = a[1] + dw.y * t_w + n_w.y * 0.85
                 pq = uvq((px, pz))
-                if covered(room, pq[0], pq[1]):
-                    wall_lights.append((G(px, ceil - BEAM_DEPTH - 0.08, pz), Vector((n_w.x, -n_w.y, 0.0)), Vector((d_w.x, -d_w.y, 0.0)), 95.0))
+                if covered(room, pq[0], pq[1]) or (not covered(crs_c, pq[0], pq[1]) and inside((px, pz), outline)):
+                    wall_lights.append((G(px, ceil - BEAM_DEPTH - 0.14, pz), Vector((n_w.x, -n_w.y, 0.0)), Vector((d_w.x, -d_w.y, 0.0)), 215.0))
+        # Outer concourse bronze-tile walls: brushed stainless baseboard, architectural divider pilasters every 6 m,
+        # and backlit CC0 photo lightboxes every 12 m (eliminating dark featureless corridor expanses!)
+        for wi_e, (a, b) in enumerate(merge_edges(lv["wall_edges"], fr)):
+            dw = Vector((b[0] - a[0], b[1] - a[1]))
+            ln_w = dw.length
+            if ln_w < 6.0:
+                continue
+            d_w = dw / ln_w
+            n_w = wall_inward(a, b, d_w)
+            mid_ = ((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5)
+            B.box(M["steel"], (mid_[0] + n_w.x * 0.015, mid_[1] + n_w.y * 0.015), (d_w.x, d_w.y), (n_w.x, n_w.y), ln_w * 0.5, 0.015, y, y + 0.16)
+            for pj in range(1, int(ln_w // 6.0)):
+                pp = (a[0] + d_w.x * (6.0 * pj) + n_w.x * 0.025, a[1] + d_w.y * (6.0 * pj) + n_w.y * 0.025)
+                B.box(M["steel"], pp, (d_w.x, d_w.y), (n_w.x, n_w.y), 0.06, 0.025, y, ceil - BEAM_DEPTH)
+            for pj in range(int((ln_w - 6.0) // 12.0)):
+                off_t = 3.0 + 12.0 * pj
+                cp = (a[0] + d_w.x * off_t + n_w.x * 0.055, a[1] + d_w.y * off_t + n_w.y * 0.055)
+                B.box(M["steel"], (cp[0] - n_w.x * 0.032, cp[1] - n_w.y * 0.032), (d_w.x, d_w.y), (n_w.x, n_w.y), 0.72, 0.026, y + 0.88, y + 2.74)
+                B.box(M["dark_panel"], (cp[0] - n_w.x * 0.018, cp[1] - n_w.y * 0.018), (d_w.x, d_w.y), (n_w.x, n_w.y), 0.66, 0.016, y + 0.94, y + 2.68)
+                cf = (cp[0] + n_w.x * 0.012, cp[1] + n_w.y * 0.012)
+                pa, pb = orient_w((cf[0] - d_w.x * 0.60, cf[1] - d_w.y * 0.60), (cf[0] + d_w.x * 0.60, cf[1] + d_w.y * 0.60), n_w)
+                pi = (wi_e + pj * 3) % len(POSTERS)
+                B.quad(POSTERS[pi], G(pa[0], y + 1.00, pa[1]), G(pb[0], y + 1.00, pb[1]), G(pb[0], y + 2.62, pb[1]), G(pa[0], y + 2.62, pa[1]))
+                B.quad(AD_BANDS[pi % len(AD_BANDS)], G(pa[0] + n_w.x * 0.003, y + 1.00, pa[1] + n_w.y * 0.003), G(pb[0] + n_w.x * 0.003, y + 1.00, pb[1] + n_w.y * 0.003), G(pb[0] + n_w.x * 0.003, y + 1.40, pb[1] + n_w.y * 0.003), G(pa[0] + n_w.x * 0.003, y + 1.40, pa[1] + n_w.y * 0.003))
+                face_c = Vector((n_w.x, -n_w.y, 0.0))
+                texts.append((AD_WORDS[pi % len(AD_WORDS)], G(cf[0] + n_w.x * 0.006, y + 2.28, cf[1] + n_w.y * 0.006), face_c, 0.13, M["sign_face"]))
+                texts.append(("san francisco  /  open daily", G(cf[0] + n_w.x * 0.006, y + 1.20, cf[1] + n_w.y * 0.006), face_c, 0.055, M["sign_face"] if (pi % len(AD_BANDS)) != 0 else M["sign"]))
     # the ceiling slab (the layout's: open under the wells and the void above), its beams across the box
     # where it is, lights between them
     crs = rects(lv["ceiling"], fr)
@@ -1329,13 +1401,16 @@ for fg in PLAN.get("faregates", []):
         # Transit-navy backlit header box with crisp white lettering (generic, brand-free)
         B.box(M["ticket_header"], face, (d0.x, d0.y), n0, 0.43, 0.012, y + 1.64, y + 1.83)
         texts.append(("TICKETS  &  FARES", G(out(face, 0.018)[0], y + 1.735, out(face, 0.018)[1]), Vector((-n0[0], n0[1], 0.0)), 0.068, M["sign_face"]))
-        # Recessed illuminated touchscreen UI with cyan banner + 4 glowing fare cards (no dead black rectangle!)
+        # Recessed illuminated touchscreen UI: sleek multi-tier brand-free transit fare UI (cyan header,
+        # 3 slate fare-option rows with emerald/amber price pills, bottom transit route strip — zero plain white squares)
         B.box(M["dark_panel"], out(at(-0.09), 0.012), (d0.x, d0.y), n0, 0.26, 0.014, y + 1.12, y + 1.56)
         B.box(M["screen"], out(at(-0.09), 0.022), (d0.x, d0.y), n0, 0.22, 0.005, y + 1.16, y + 1.52)
-        B.box(M["ui_cyan"], out(at(-0.09), 0.026), (d0.x, d0.y), n0, 0.205, 0.003, y + 1.44, y + 1.50)
-        for ux in (-0.175, -0.005):
-            for uy in (1.33, 1.21):
-                B.box(M["ui_card"], out(at(ux), 0.026), (d0.x, d0.y), n0, 0.078, 0.003, y + uy, y + uy + 0.085)
+        B.box(M["ui_cyan"], out(at(-0.09), 0.026), (d0.x, d0.y), n0, 0.205, 0.003, y + 1.455, y + 1.505)
+        for ri, ry in enumerate((1.385, 1.315, 1.245)):
+            B.box(M["ui_card"], out(at(-0.14), 0.026), (d0.x, d0.y), n0, 0.145, 0.003, y + ry, y + ry + 0.052)
+            B.box(M["indicator"] if ri == 0 else M["ui_amber"], out(at(0.065), 0.026), (d0.x, d0.y), n0, 0.045, 0.003, y + ry, y + ry + 0.052)
+        B.box(M["ticket_header"], out(at(-0.09), 0.026), (d0.x, d0.y), n0, 0.205, 0.003, y + 1.175, y + 1.220)
+        B.box(M["ui_cyan"], out(at(-0.09), 0.028), (d0.x, d0.y), n0, 0.16, 0.002, y + 1.193, y + 1.202)
         B.box(M["steel"], out(at(-0.09), 0.045), (d0.x, d0.y), n0, 0.28, 0.045, y + 1.56, y + 1.595)  # anti-glare hood
         # Contactless card pad + bill acceptor + coin slot with stainless trim bezels
         B.box(M["dark_panel"], out(at(0.29), 0.012), (d0.x, d0.y), n0, 0.075, 0.014, y + 1.38, y + 1.52)
@@ -1360,7 +1435,7 @@ for fg in PLAN.get("faregates", []):
     B.box(M["sign"], mc, (md.x, md.y), mn, 1.3, 0.04, y + 2.75, y + 3.05)
     for e in (-1, 1):
         rc = (mc[0] + md.x * e * 1.1, mc[1] + md.y * e * 1.1)
-        B.box(M["steel"], rc, (md.x, md.y), mn, 0.01, 0.01, y + 3.05, y + DROPPED_CONCOURSE - BEAM_DEPTH * 0.8)
+        B.box(M["steel"], rc, (md.x, md.y), mn, 0.018, 0.018, y + 3.05, y + DROPPED_CONCOURSE)
     for e, words in ((1, "To Trains  ->"), (-1, "<-  Exit to Street")):
         texts.append((words, G(mc[0] + mn[0] * e * 0.045, y + 2.9, mc[1] + mn[1] * e * 0.045), Vector((mn[0] * e, -mn[1] * e, 0.0)), 0.17, M["sign_face"]))
     # the station agent's booth past the line's last cabinet (ref 6): brushed stainless plinth & counter, translucent
@@ -1434,15 +1509,15 @@ for lv in L["levels"]:
                 B.cylinder(M["rubber"], cx_, cz_, y, y + 0.055, 0.255, 0.265, segs=24, cap_top=True)
                 B.cylinder(M["steel"], cx_, cz_, y + 0.055, y + 0.12, 0.275, 0.285, segs=24, cap_top=True)
                 B.cylinder(M["dark_panel"], cx_, cz_, y + 0.12, y + 0.145, 0.276, 0.276, segs=24, cap_top=False)
-                # Brushed-steel main drum with dark vertical architectural fluting bands (12 recessed vertical flutes)
+                # Brushed-steel main drum with subtle satin gunmetal-stainless flutes (12 vertical architectural flutes)
                 B.cylinder(M["steel"], cx_, cz_, y + 0.145, y + 0.76, 0.285, 0.285, segs=24, cap_top=True)
                 for fi in range(12):
                     ang = 2 * math.pi * fi / 12.0
                     fx = cx_ + 0.286 * math.cos(ang)
                     fz = cz_ + 0.286 * math.sin(ang)
-                    B.box(M["bin"], (fx, fz), (math.cos(ang), math.sin(ang)), (-math.sin(ang), math.cos(ang)), 0.010, 0.022, y + 0.17, y + 0.72)
-                # Upper dark waste-header trim band + polished steel lip collar
-                B.cylinder(M["dark_panel"], cx_, cz_, y + 0.725, y + 0.775, 0.289, 0.289, segs=24, cap_top=True)
+                    B.box(M["bin_flute"], (fx, fz), (math.cos(ang), math.sin(ang)), (-math.sin(ang), math.cos(ang)), 0.008, 0.019, y + 0.17, y + 0.72)
+                # Upper satin gunmetal waste-header trim band + brushed steel lip collar
+                B.cylinder(M["bin_flute"], cx_, cz_, y + 0.725, y + 0.775, 0.289, 0.289, segs=24, cap_top=True)
                 B.cylinder(M["steel"], cx_, cz_, y + 0.775, y + 0.815, 0.294, 0.286, segs=24, cap_top=True)
                 # Recessed dark inner waste liner throat (360-deg toss opening)
                 B.cylinder(M["dark_panel"], cx_, cz_, y + 0.80, y + 0.96, 0.215, 0.215, segs=20, cap_top=True)
@@ -1452,11 +1527,11 @@ for lv in L["levels"]:
                     sx = cx_ + 0.262 * math.cos(ang)
                     sz = cz_ + 0.262 * math.sin(ang)
                     B.box(M["steel"], (sx, sz), (math.cos(ang), math.sin(ang)), (-math.sin(ang), math.cos(ang)), 0.016, 0.032, y + 0.80, y + 1.00)
-                # Curved domed brushed-stainless rain canopy (multi-ring lathe dome)
-                B.cylinder(M["dark_panel"], cx_, cz_, y + 0.985, y + 1.005, 0.298, 0.306, segs=24, cap_top=False, cap_bot=True)
+                # Curved domed brushed-stainless rain canopy (multi-ring lathe dome with metallic sheen)
+                B.cylinder(M["bin_flute"], cx_, cz_, y + 0.985, y + 1.005, 0.298, 0.306, segs=24, cap_top=False, cap_bot=True)
                 B.cylinder(M["steel"], cx_, cz_, y + 1.005, y + 1.055, 0.308, 0.275, segs=24, cap_top=False)
                 B.cylinder(M["steel"], cx_, cz_, y + 1.055, y + 1.095, 0.275, 0.185, segs=24, cap_top=False)
-                B.cylinder(M["steel"], cx_, cz_, y + 1.095, y + 1.115, 0.185, 0.06, segs=24, cap_top=True)
+                B.cylinder(M["bin_flute"], cx_, cz_, y + 1.095, y + 1.115, 0.185, 0.06, segs=24, cap_top=True)
             else:
                 BENCHES.append((c, u_, v_, y))
                 # Sculpted brushed-stainless & dark-cast-iron transit island bench with cast anchor plinths,
@@ -1496,13 +1571,12 @@ for r in L["ramps"]:
     B.box(M["sign"], c, (-d.y, d.x), (d.x, d.y), 0.55, 0.035, hy, hy + 0.28)
     for e in (-1, 1):
         q = (c[0] - d.y * e * 0.4, c[1] + d.x * e * 0.4)
-        B.box(M["steel"], q, (1.0, 0.0), (0.0, 1.0), 0.008, 0.008, hy + 0.28, lvl["ceiling_y"] - BEAM_DEPTH)
+        B.box(M["steel"], q, (1.0, 0.0), (0.0, 1.0), 0.016, 0.016, hy + 0.28, lvl["ceiling_y"])
     texts.append(("EXIT  ->", G(c[0] + d.x * 0.04, hy + 0.14, c[1] + d.y * 0.04), Vector((d.x, -d.y, 0.0)), 0.19, M["exit"]))
 
 # --------------------------------------------------------------- signs
 # Hanging signs over each island's middle (refs 2, 7): a dark station-name sign and a red arrival board,
-# back to back along the platform, hung from the beams on two rods. Generic: the place name only, no agency
-# marks. Pitch and sizes INFERRED from ref 2 (about one pair every 36 m; the name sign about 2.4 by 0.45 m).
+# back to back along the platform, hung cleanly from the ceiling slab on brushed stainless conduit rods.
 SIGN_PITCH = 24.0
 for lv in L["levels"]:
     if lv["trackbed_y"] is None:
@@ -1523,8 +1597,8 @@ for lv in L["levels"]:
             c = (o_[0] + uc * u_[0] + pv * v_[0], o_[1] + uc * u_[1] + pv * v_[1])
             B.box(mat, c, u_, v_, 0.04, w / 2, bottom, bottom + h)
             for e in (-1, 1):
-                rc = (c[0] + v_[0] * e * (w / 2 - 0.15), c[1] + v_[1] * e * (w / 2 - 0.15))
-                B.box(M["steel"], rc, u_, v_, 0.01, 0.01, bottom + h, lv["ceiling_y"] - BEAM_DEPTH)
+                rc = (c[0] + v_[0] * e * (w / 2 - 0.18), c[1] + v_[1] * e * (w / 2 - 0.18))
+                B.box(M["steel"], rc, u_, v_, 0.018, 0.018, bottom + h, lv["ceiling_y"])
             face = Vector((u_[0] * side, -u_[1] * side, 0.0))  # the face's outward normal, Blender
             centre = G(c[0] + u_[0] * side * 0.045, bottom + h / 2, c[1] + u_[1] * side * 0.045)
             texts.append((text, centre, face, h * 0.62, M[colour]))
@@ -1535,13 +1609,16 @@ for lv in L["levels"]:
             c = (o_[0] + ue * u_[0] + ve * v_[0], o_[1] + ue * u_[1] + ve * v_[1])
             B.box(M["sign"], c, u_, v_, 0.04, 1.4, bottom, bottom + 0.5)
             for e in (-1, 1):
-                rc = (c[0] + v_[0] * e * 1.25, c[1] + v_[1] * e * 1.25)
-                B.box(M["steel"], rc, u_, v_, 0.01, 0.01, bottom + 0.5, lv["ceiling_y"] - BEAM_DEPTH)
+                rc = (c[0] + v_[0] * e * 1.22, c[1] + v_[1] * e * 1.22)
+                B.box(M["steel"], rc, u_, v_, 0.018, 0.018, bottom + 0.5, lv["ceiling_y"])
             for side in (-1, 1):
                 texts.append(("Embarcadero", G(c[0] + u_[0] * side * 0.045, bottom + 0.25, c[1] + u_[1] * side * 0.045), Vector((u_[0] * side, -u_[1] * side, 0.0)), 0.3, M["sign_face"]))
-            # a red LED arrival board hung just beyond it (ref 2)
+            # a red LED arrival board hung just beyond it with full-height stainless hanger rods to the ceiling slab (ref 2)
             cb = (c[0] + u_[0] * 1.2, c[1] + u_[1] * 1.2)
             B.box(M["sign"], cb, u_, v_, 0.05, 0.75, bottom - 0.1, bottom + 0.25)
+            for e in (-1, 1):
+                rc = (cb[0] + v_[0] * e * 0.58, cb[1] + v_[1] * e * 0.58)
+                B.box(M["steel"], rc, u_, v_, 0.018, 0.018, bottom + 0.25, lv["ceiling_y"])
             for side in (-1, 1):
                 texts.append(("Millbrae  3 min" if lv["level"] == min(levels) else "Inbound  3 min", G(cb[0] + u_[0] * side * 0.055, bottom + 0.075, cb[1] + u_[1] * side * 0.055), Vector((u_[0] * side, -u_[1] * side, 0.0)), 0.17, M["led"]))
 
@@ -1659,17 +1736,16 @@ for i, (p, u, v, tube) in enumerate(lights):
     vb = (v[0], -v[1])  # the fixture's long axis (the level's v) in Blender's plan
     lo.rotation_euler = (0.0, 0.0, math.atan2(-vb[0], vb[1]))
     bpy.context.scene.collection.objects.link(lo)
-    # Soft wide indirect ceiling-coffer bounce positioned lower in the bay so ceiling coffers grade smoothly
-    # without rectangular light cutouts directly above individual luminaires
-    ud = bpy.data.lights.new(f"fixture_up{i}", "AREA")
-    ud.shape = "RECTANGLE"
-    ud.size, ud.size_y = 1.85, 2.15
-    ud.energy = 190.0 * UPLIGHT
-    ud.color = ld.color
-    uo = bpy.data.objects.new(f"fixture_up{i}", ud)
-    uo.location = p + Vector((0.0, 0.0, -0.32))
-    uo.rotation_euler = (math.pi, 0.0, math.atan2(-vb[0], vb[1]))
-    bpy.context.scene.collection.objects.link(uo)
+    # Soft omnidirectional warm-white luminaire halo directly beneath each diffuser: casts physical warm light
+    # wash onto adjacent concrete ceiling beam sides & spreads smooth indirect bounce across neighboring coffers
+    # without creating bright rectangular tile cutouts directly over individual fixtures.
+    hd = bpy.data.lights.new(f"fixture_halo{i}", "POINT")
+    hd.energy = 42.0 * TUBES[tube][1]
+    hd.shadow_soft_size = 0.42
+    hd.color = (1.0, 0.96, 0.88)
+    ho = bpy.data.objects.new(f"fixture_halo{i}", hd)
+    ho.location = p + Vector((0.0, 0.0, -0.08))
+    bpy.context.scene.collection.objects.link(ho)
 # Warm interior lights inside the glazed elevator hoistway & station agent booths (lit cleanly during opaque-glass bake)
 for ei, (ep, e_energy, e_rad, e_col) in enumerate(enclosure_lights):
     eld = bpy.data.lights.new(f"enclosure{ei}", "POINT")
@@ -1679,19 +1755,22 @@ for ei, (ep, e_energy, e_rad, e_col) in enumerate(enclosure_lights):
     elo = bpy.data.objects.new(f"enclosure{ei}", eld)
     elo.location = ep
     bpy.context.scene.collection.objects.link(elo)
-# Continuous overhead track-wall grazing cove lights & concourse bronze-tile perimeter wall-wash (refs 2, 3, 4, 10)
+# Continuous overhead track-wall grazing cove lights & concourse bronze-tile perimeter wall-wash (refs 2, 3, 4, 10):
+# explicit orthonormal basis aligns `size_y = 2.6 m` strictly HORIZONTALLY along the wall tangent `wd`!
 for wi, (wp, wn, wd, w_energy) in enumerate(wall_lights):
     wld = bpy.data.lights.new(f"wall_wash{wi}", "AREA")
     wld.shape = "RECTANGLE"
-    wld.size, wld.size_y = 0.45, 3.2
+    wld.size, wld.size_y = 0.28, 2.6
     wld.energy = w_energy
-    wld.spread = math.radians(145.0)
-    wld.color = (1.0, 0.97, 0.91)
+    wld.spread = math.radians(150.0)
+    wld.color = (1.0, 0.95, 0.86)
     wlo = bpy.data.objects.new(f"wall_wash{wi}", wld)
-    wlo.location = wp
-    # Aim diagonally downward and outward toward the track/concourse wall (-wn + -Z)
-    aim = (-wn * 0.72 + Vector((0.0, 0.0, -0.70))).normalized()
-    wlo.rotation_euler = aim.to_track_quat("-Z", "Y").to_euler()
+    aim = (-wn * 0.78 + Vector((0.0, 0.0, -0.62))).normalized()
+    z_ax = -aim  # Blender AREA light emits along local -Z
+    y_ax = wd.normalized()
+    x_ax = y_ax.cross(z_ax).normalized()
+    y_ax = z_ax.cross(x_ax).normalized()
+    wlo.matrix_world = Matrix.Translation(wp) @ Matrix((x_ax, y_ax, z_ax)).transposed().to_4x4()
     bpy.context.scene.collection.objects.link(wlo)
 
 # --------------------------------------------------------------- render
@@ -1841,26 +1920,31 @@ def export_station(path):
         verts.extend(mw @ v.co for v in o.data.vertices)
         polys.extend([base + i for i in poly.vertices] for poly in o.data.polygons)
     tree = BVHTree.FromPolygons(verts, polys, all_triangles=True)
+    # Analytically oriented single-sided wall materials already face into the illuminated station;
+    # never let the heuristic BVH ray-length flip turn them into a hollow back-of-house room!
+    NO_BVH_FLIP = {"bronze_tile", "panel_wall", "trackwall", "brake_dust", "brake_dust_light"}
     flipped = 0
     for o in meshes:
-        mw = o.matrix_world
-        nm = mw.to_3x3().inverted().transposed()
-        bm = bmesh.new()
-        bm.from_mesh(o.data)
-        for f in bm.faces:
-            c = mw @ f.calc_center_median()
-            n = (nm @ f.normal).normalized()
-            if n.length < 0.5:
-                continue
-            hp = tree.ray_cast(c + n * 0.002, n, 80.0)
-            hm = tree.ray_cast(c - n * 0.002, -n, 80.0)
-            dp = hp[3] if hp[0] is not None else 0.0
-            dm = hm[3] if hm[0] is not None else 0.0
-            if dm > dp + 1e-3:
-                f.normal_flip()
-                flipped += 1
-        bm.to_mesh(o.data)
-        bm.free()
+        mat_n = o.data.materials[0].name if o.data.materials and o.data.materials[0] else ""
+        if mat_n not in NO_BVH_FLIP:
+            mw = o.matrix_world
+            nm = mw.to_3x3().inverted().transposed()
+            bm = bmesh.new()
+            bm.from_mesh(o.data)
+            for f in bm.faces:
+                c = mw @ f.calc_center_median()
+                n = (nm @ f.normal).normalized()
+                if n.length < 0.5:
+                    continue
+                hp = tree.ray_cast(c + n * 0.002, n, 80.0)
+                hm = tree.ray_cast(c - n * 0.002, -n, 80.0)
+                dp = hp[3] if hp[0] is not None else 0.0
+                dm = hm[3] if hm[0] is not None else 0.0
+                if dm > dp + 1e-3:
+                    f.normal_flip()
+                    flipped += 1
+            bm.to_mesh(o.data)
+            bm.free()
         attr = o.data.color_attributes.new("baked_light", "FLOAT_COLOR", "POINT")
         o.data.color_attributes.active_color = attr
     print(f"export: {len(meshes)} meshes, {tris} triangles, {flipped} faces turned to their open side", flush=True)

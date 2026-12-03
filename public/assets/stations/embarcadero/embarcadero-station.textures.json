@@ -63,9 +63,9 @@
    "set": "rectangular_facade_tiles",
    "repeat_m": 1.5,
    "albedo": [
-    0.26,
-    0.18,
-    0.12
+    0.34,
+    0.24,
+    0.16
    ],
    "flatten": 0.0,
    "saturation": 1.0,
@@ -74,7 +74,7 @@
    "joints": null,
    "roughness": {
     "base": 0.0,
-    "gain": 0.96
+    "gain": 0.88
    },
    "normal": 1.0
   },
@@ -443,9 +443,24 @@
    ],
    "flatten": 0.0,
    "saturation": 0.22,
-   "tile_tone": null,
+   "tile_tone": [
+    2.4,
+    6.0,
+    0.9
+   ],
    "tile_shift": null,
-   "joints": null,
+   "joints": {
+    "tile_m": [
+     2.4,
+     6.0
+    ],
+    "width_m": 0.0168,
+    "colour": [
+     0.28,
+     0.27,
+     0.25
+    ]
+   },
    "roughness": {
     "base": 0.0,
     "gain": 1.36
