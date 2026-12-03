@@ -555,6 +555,9 @@ Every major visual and world feature is organized into **26 canonical feature gr
 | `--settle-timeout S` | The most a shot waits for streaming to settle (600 s) |
 | `--no-settle-pace` | A settle (shots and bench paths) pumps every millisecond throughout, as before; by default it pumps once a frame (60 Hz) while only worker threads are left to wait on, and every millisecond while it has uploads, evictions or the ambient volume to land |
 | `--card8-seconds S`, `--card8-fps N`, `--card8-speed M` | Card 8's length (30 s), frames written per second (10) and speed (the player's run, 5.6 m/s) |
+| `--scale-card --out DIR` | The scale check card: five stills with the player at a garage door, a front door, on a stoop, beside a parked car and in the 21 Beaver Street bedroom, each size measured from the geometry and drawn as a ruler against its real target (below); it wins over `--scene-cards` |
+| `--scale-card-at LAT,LON`, `--scale-card-tolerance F` | Where the scale card looks for its buildings and cars, nearest first (37.75245, -122.4959, the Sunset's 37th Avenue), and the pass band (0.03, 3 %) |
+| `--scale-card-pin a=ID,b=ID,c=ID` | The building the scale card's garage, front-door and stoop poses try first (a record id from a card's manifest), so a run on another plan stands at the same doors |
 
 Neither needs `--bench`. Every world switch and kill switch applies, and
 `--time-of-day` and `--weather` set the hour and weather of a shot that
@@ -663,6 +666,42 @@ optional people assets, so no pedestrians and no character; no traffic with
 ```sh
 EO_NATIVE_CACHE=... ./target/release/eo-app --shots views.json --out shots-out --width 1600 --height 900 --time-of-day 13 --weather clear
 EO_NATIVE_CACHE=... ./target/release/eo-app --scene-cards --out cards-out
+```
+
+**Scale card.** `--scale-card` is the acceptance test for the 1:1 world:
+five stills at 12.5 h in clear weather, 1920 x 1080 unless a size is given,
+each with the player's body standing at a known spot: `a-garage-door`
+beside the roller garage door of the stucco row nearest the anchor whose
+front stands on flat ground; `b-front-door` beside the nearest home's front
+door at grade; `c-stoop` on the top step of the nearest Victorian stoop, at
+its door; `d-parked-car` on the footway beside the nearest parked sedan,
+with a man beside her; `e-bedroom` in the 21 Beaver Street house
+(`--beaver-house`, furnished) beside the bed, its doorway in view. Each
+place is found from the data: the kit buildings planned exactly as their
+tiles cook them (eo-kit `plan_building` on eo-render's `kit_floor`), the
+parked cars the props place, the house's own collision boxes. Each size is
+read from that geometry or from the model's metadata, never from the
+picture: the person's bind-pose height (sole to crown) times the scale it is
+drawn at, the door leaf, the garage opening, the storeys, the car's chassis
+bounds, the mattress and the doorway. The real targets: a woman 1.64 m and a
+man 1.78 m in shoes, an entry leaf 2.03 m, an interior door 2.03 x 0.81 m, a
+garage opening 2.13 m, a Sunset upper storey 2.67 m, a sedan's roof 1.45 m,
+the nearest standard US mattress (the Beaver bed is drawn as a king, 1.93 x
+2.03 m) with its top at about 0.60 m. Beside each `DIR/<pose>.png` its
+manifest's `scale_card` entry lists every size with its source, target,
+difference and PASS / FAIL within the tolerance (INFO: recorded, not
+judged); `DIR/<pose>-ruler.png` draws each size as a ruler projected
+through the shot's camera with the real size ticked in yellow;
+`DIR/scale-card.json` sums them up and `DIR/scale-card-sheet.png` sets the
+ruler frames side by side. The traffic, the people and the parked cars (but
+the one measured) between the camera and what it measures are left out of
+the frame. `--ground-scale 1.25` runs the same card on the withdrawn wider
+plan for comparison (`--scale-card-pin` with the first run's buildings keeps
+it at the same doors).
+
+```sh
+./target/release/eo-app --scale-card --play-look --out scale-card
+./target/release/eo-app --scale-card --play-look --ground-scale 1.25 --out scale-card-125
 ```
 
 ### Swim the Pacific and San Francisco Bay
@@ -898,6 +937,9 @@ online, and crate-level kill switches.
 | Area | Switches |
 | --- | --- |
 | Content | `--no-models`, `--no-kit`, `--no-streets`, `--no-props`, `--no-agents`, `--no-landmarks`, `--no-landmarks2`, `--no-water`, `--no-farshore`, `--no-sky`, `--no-cc0`, `--cc0-4k` / `--no-cc0-4k`, `--cc0-res 2048\|4096` (selects 4K 4096 px CC0 PBR material arrays by default; `--no-cc0-4k` / `--cc0-res 2048` restores 2048 px), `--no-floating-docks` |
+| People's height | `--no-real-stature` (the Rocketbox adults at their authored 1.72-1.87 m instead of the mean US adult height of their sex) |
+| Doors and storeys (the 1:1 world) | `--no-real-doors` (door leaves as drawn before, down to 1.52 m, and base plinths across ground doors, garages and shop fronts), `--no-stucco-storey-heights` (the stucco rows' previous storey stack) |
+| Houses on their walks (on by default) | `--no-row-front-floor` (a stucco row's front looked up by the chooser's outline index, as before), `--no-front-walk-floor` (kit floors as before PR #54), `--no-front-yards` (the frontage stops at the property line again; no driveways, paths, beds or lawns) |
 | The corridor's streetcar rails | `--no-rail-tunnel-filter` (the rail ways that run underground, the Central Subway and the Muni Metro under Market Street and The Embarcadero, drawn in the street with the surface tracks, as before) |
 | Underground stations (opt-in) | `--subway` / `--no-subway` (Embarcadero station's walkable blockout: concourse, Muni Metro and BART platforms at their derived depths, stairs and escalators, the stairwells opened in the sidewalk and the terrain, an eye-level camera inside; a world switch the server and its clients must share; off: no station and the street as before) |
 | Station art (opt-in, with `--subway`) | `--subway-art` / `--no-subway-art` (Embarcadero drawn as its Blender art, `public/assets/stations/embarcadero/`: hash-verified, checked against the deck's layout, lit by its Cycles-baked vertex light alone (draw.wgsl `st_baked_light`, `// sf:STATION`), the camera exposing for it below the street (sky.rs `StationZone`); the deck keeps its walk and barriers and draws only the street entrances; its marble, plaster and concrete from the CC0 sets in the station's frame (the recipes in `embarcadero-station.textures.json`, Marble012 and the track walls' plaster loaded only with it; `--no-station-textures`: flat, as before); bench path `subway_walk`; off: the blockout as before) |
@@ -932,7 +974,7 @@ online, and crate-level kill switches.
 | Window sunlight & dielectric glass (off everywhere) | `--window-sunlight` / `--no-window-sunlight`: projects real exterior sunlight (`look.key_dir`, gated by exterior `lk_shadow` and cloud transmittance) through each 3D window aperture onto interior room floors, walls, mid-cards, curtains and blinds (`rm_ws_eval_point` across `rm_atlas_room`, `rm_room`, `rm_office_floor`, `rm_shop_pane`) with solid-angle sky fill and warm sunlit room bounce; switches clean window glass to pure dielectric transmission (`s.albedo = 0`, single double-pane `F0`, no duplicate `0.152` clearcoat halo) with transmitted daylight radiance in `rm_emit`. Its code sits behind `// sf:WINDOW_SUNLIGHT` and `SF_WINDOW_SUNLIGHT`; off, the frame is as before. Off by default, in every tier and the play look |
 | True 3D glass reflections (on in `--play` / `--play-look`; opt-in in tiers) | `--glass-rt` / `--no-glass-rt`: upgrades hardware ray-traced reflections (`rt_scene`, `rt_reflect`, `rt_composite`) and transparent building glass (`blend_pipeline`) for crisp full-resolution architectural glass reflections of real 3D opposing facades, near streets, trees, vehicles, clouds, Bay water and distant >420 m skyline silhouettes from any viewing angle: writes per-pane bowed glass normals and glass classification into `GSlot::N`, dispatches a full-res tile-culled glass ray trace (`rr_trace_glass`) with 1:1 compositing, traces transparent (`F_BLEND`) building glass inline via `@group(2)` ray queries with Fresnel alpha compensation, fixes FiDi curtain-wall & Victorian/Blender glass optics, and removes `PG_GLAZING_FLOOR` in `probe_grid.wgsl`. Automatically activates `--rt-reflect`, `--unified-reflect` and `--window-sunlight` (plus `--rt-refine` when explicitly passed on the CLI; never forces `--rt-gi`). Sits behind `// sf:GLASS_RT` / `SF_GLASS_RT` (folded out of props, agents, far layer and streets); off, every shader and the `medium` default frame stay unchanged. On by default in `--play` and `--play-look` (`--no-glass-rt` disables it); off in plain runs and `--quality` tiers unless passed |
 | Hybrid 3D interiors (on in `--play` / `--play-look`; opt-in in tiers) | `--hybrid-rooms` / `--no-hybrid-rooms`: two-tier citywide architectural interior system pairing real instanced 3D Tier A rooms behind ground-floor and lower-storey openings within 56 m with an upgraded 24-room Cycles-baked dual BC7 parallax Tier B atlas (`rm_atlas` @ binding 30 + `rm_atlas_nrd` @ binding 37) across upper storeys and distance. Tier A (`eo-kit::interiors`, `eo-assets::interiors`, `eo-render::hybrid_rooms`) partitions qualified `RUNG_NEAR` openings into `ObjectKind::Kit | BLEND_BIT` glass (keeping full index slices in `rt_pending` for opposing-building RT reflections), GPU-culls rooms in `hzb+cull-late` (frustum + `< 56 m` + HZB), renders parametric inward-facing architectural shells plus 8 unstretched Blender 3D furniture cluster GLBs (`public/assets/interiors/kits/*.glb`, hash-verified via `hybrid-rooms-v1.provenance.json`) lit by real cascaded sun shadows (`lk_shadow`), sky fill, sunlit floor bounce GI, `lk_ao`, `sky_local_lights_ao`, and per-room practical lamps, and crossfades smoothly into Tier B over 44–56 m (combinable with `--glass-rt` for inline hardware RT reflections over real 3D interiors). Sits behind `// sf:HYBRID_ROOMS` / `SF_HYBRID_ROOMS` and a dedicated `|hybrid-rooms-v2` kit tile cache tag; off, every shader, cache key and the `medium` default frame stay unchanged. On by default in `--play` and `--play-look` (`--no-hybrid-rooms` disables it); off in plain runs and `--quality` tiers unless passed |
-| Primary RT sun shadows (on in `--play` / `--play-look`; opt-in in tiers) | `--rt-shadows` / `--no-rt-shadows`: primary hardware ray-traced sun shadows over the full traced scene (`rt_scene`, `rt_shadow`, `rt_composite`, Metal with `EXPERIMENTAL_RAY_QUERY` only): exports unshadowed direct sun irradiance and raster CSM/contact visibility into `GSlot::K` (`Rgba16Float`, keeping combined RT MRT tile memory `<= 52 B/px <= 64 B/px`), traces a half-resolution 0.5334 deg physical solar-disc ray query against static city/streets/landmarks plus moving/parked vehicles, 5-pose pre-skinned pedestrians, expanded street props/signs/boats/fences, and dappled tree canopies (with every-frame dynamic TLAS refresh), denoises via velocity-aware temporal accumulation and 2-pass edge-aware a-trous filtering, and composites the exact energy-preserving shadow delta onto HDR color without double-shadowing. Reports `rt_shadow` in `lighting_passes_ms` and `rt.shadows` in bench JSON. Sits behind `// sf:RT_SHADOWS` / `SF_RT_SHADOWS` (folded out of props, agents, far layer and blend); off, every shader, G-buffer layout and the `medium` default frame stay unchanged. On by default in `--play` and `--play-look` (`--no-rt-shadows` disables it); off in plain runs and `--quality` tiers unless passed |
+| Primary RT sun shadows (opt-in everywhere since 2026-12-03) | `--rt-shadows` / `--no-rt-shadows`: primary hardware ray-traced sun shadows over the full traced scene (`rt_scene`, `rt_shadow`, `rt_composite`, Metal with `EXPERIMENTAL_RAY_QUERY` only): exports unshadowed direct sun irradiance and raster CSM/contact visibility into `GSlot::K` (`Rgba16Float`, keeping combined RT MRT tile memory `<= 52 B/px <= 64 B/px`), traces a half-resolution 0.5334 deg physical solar-disc ray query against static city/streets/landmarks plus moving/parked vehicles, 5-pose pre-skinned pedestrians, expanded street props/signs/boats/fences, and dappled tree canopies (with every-frame dynamic TLAS refresh), denoises via velocity-aware temporal accumulation and 2-pass edge-aware a-trous filtering, and composites the exact energy-preserving shadow delta onto HDR color without double-shadowing. Reports `rt_shadow` in `lighting_passes_ms` and `rt.shadows` in bench JSON. Sits behind `// sf:RT_SHADOWS` / `SF_RT_SHADOWS` (folded out of props, agents, far layer and blend); off, every shader, G-buffer layout and the `medium` default frame stay unchanged. Opt-in in every run, tier and the play look since 2026-12-03 (`--rt-shadows` turns it on): it had been on in `--play` and `--play-look`, where the traced sun lit pixels the raster map has in leaf shadow and cut straight-edged sunlit blocks into the tree shadows on the road (PR #49's street regression; `EO_RT_SHADOW_DEBUG=3` shows it); its proper fix is its own track |
 | Analytical neon lights & wet-night controls | `--neon-lights` / `--no-neon-lights` (OFF in `low`/`medium`, ON in `high`/`hyper`/`--play-look`): records `SignLightRecord`s for kit glowing neon fascia, dual-sided projecting neon blade signs, window neon, and backlit lightboxes (`eo-kit::clutter`), concatenates them into the existing `sky-shop-lights` GPU buffer (`NEON_LIGHT_KIND = 9`, zero new bind-group slots), shades them with soft rect/line area lobes + SSAO occlusion (`sky_light.wgsl`), and stretches saturated colored reflections across wet asphalt (`STREAK_CAP = 48`). `--wet [0..1]` / `--no-wet` (opt-in override, no tier sets it; bare `--wet` uses `0.75`): overrides ground wetness and puddle fill without forcing rainfall so damp/wet coastal nights work cleanly under clear or foggy skies (`--no-wet` forces dry streets even in rain). `--rt-local-lights` / `--no-rt-local-lights` (default ON when RT is active, inert when RT is off): binds `SkyGpu`'s per-frame `lt_frame` + `lt_count` buffers into `RtScene` so night RT reflections on wet asphalt and architectural glass reflect real streetlamps, storefronts, neon signs, and moving car lights instead of the legacy 28 m procedural streetlamp grid (`--no-rt-local-lights` restores the legacy fallback). `--vehicle-signal-lights` / `--no-vehicle-signal-lights` (ON in `high`/`hyper`/`--play-look`; `--no-car-signals` also disables it): runs decoupled compute-only turn/hazard/reverse/emergency-strobe ground lights (`sky_lights.wgsl` / `agents_lamps.wgsl`) without touching `agents_draw.wgsl` fragment register pressure |
 | Volumetrics, god rays & SF marine layer | `--god-rays` / `--no-god-rays` (OFF in `low`/`medium`, ON in `high`/`hyper`/`--play`): runs 3D shadow-occluded daytime sun shafts inside the `lit_fog` froxel volume (`0.5–300 m`, cascaded + far + cloud shadows with dual-lobe Mie scattering) seamlessly handed off to `300–900 m` far shafts in `sky_volume.wgsl`; `--no-god-rays` skips daytime froxel dispatch (`0 ms`) while keeping nighttime lamp mist halos intact. `--marine-fog` / `--no-marine-fog` (OFF in `low`/`medium`, ON in `high`/`hyper`/`--play`): replaces the legacy 1D offshore fog bank with a 2D San Francisco geographic coastal advection field (Pacific -> Ocean Beach -> Golden Gate Strait funnel tongue -> Twin Peaks / Marin Headlands pooling, matched 1:1 between `sky_volume.wgsl` and `lit_fog.wgsl`), 16-step shadowed marine march, 10-step cloud-gap shafts, and anti-triple-stacking weather veil coordination. `--weather marine` (`marine-layer`, `eo_sky::Kind::Marine`): bright downtown/Bay sky with a low coastal Pacific marine advection bank (`top ~185 m ± 55 m`). `--fog` / `--no-fog` and `--shafts` / `--no-shafts` work symmetrically across every parser (`main`, `--play`, `--ui`, `--connect`) |
 | Camera, TAA/TAAU & post-processing | `--taa` / `--no-taa` (temporal anti-aliasing resolve; ON by default). `--taa-polish` / `--no-taa-polish` (OFF in `low`/`medium`, ON in `high`/`hyper`/`--play`): unjittered agent velocity, 3x3 closest-depth velocity dilation, sub-pixel post-resolve tent-CDF wire AA on a non-history HDR target, and curb/window grazing-angle specular AA (`SF_TAA_POLISH`). `--render-scale <0.5..1.0>` / `--taau` / `--no-taau` (default `1.0` = OFF in all tiers; bare `--taau` sets `0.75`, `--no-taau` restores `1.0`; also wired live to Settings -> Display `Render Scale` & `Resolution`): renders geometry/lighting/volumetrics at scaled internal dimensions with texture MIP bias and upscales temporally into native history/bloom/post/HUD (`SF_TAAU`). `--rcas` / `--no-rcas` (OFF in `low`/`medium`, ON in `high`/`hyper`/`--play`): standalone post-TAA Robust Contrast-Adaptive Sharpening (`SF_RCAS`). `--auto-exposure-v2` / `--no-auto-exposure-v2` (OFF in `low`/`medium`, ON in `high`/`hyper`/`--play`): percentile log-average metering, asymmetric eye adaptation, daytime stop-down, and tunnel mouth stabilization (`SF_AUTO_EXP_V2`). `--dof` / `--no-dof` (OFF in `low`/`medium`, ON in `high`/`hyper`/`--play`; also in Settings -> Display): subtle real-time half-res separated Near/Far gameplay depth of field (`SF_DOF`); `--no-dof` disables both live gameplay DoF and Photo Mode DoF. `--motion-blur` / `--no-motion-blur` (OFF in `low`/`medium`, ON in `high`/`hyper`/`--play`; also in Settings -> Display): per-pixel camera and object motion blur with 180° shutter clamped to 20 px at 1080p (9-tap `high` / 13-tap `hyper`, `SF_MOTION_BLUR`). `--bloom` / `--no-bloom` (symmetric bloom toggle, overrides `low`'s default off) and `--bloom-karis` / `--no-bloom-karis` (OFF in `low`/`medium`, ON in `high`/`hyper`/`--play`): Karis-averaged firefly-free bloom prefilter synchronized with camera exposure (`SF_BLOOM_KARIS`) |
@@ -1095,12 +1137,15 @@ both `--ui` and `--play`). It is organized into **7 category tabs** (`Quality`,
 
 ### Scale of the ground plan
 
-The street plan is drawn wider than the survey about the map origin, an
-approved deviation from the California street standards recorded in
-`eo-data/src/standards.rs`. `--ground-scale`, `--height-scale`,
-`--people-scale` and `--vehicle-scale` override the factors for experiments,
-and `--low-camera` / `--default-camera` choose the player camera height.
-Experiments are not shipped defaults.
+The city is drawn 1:1: the street plan, the footprints, the terrain and the
+buildings at their surveyed size. From 2026-11-15 to 2026-12-03 the plan was
+drawn 1.25 times wider (and the hills 1.25 times higher), a deviation from
+the California street standards the owner then withdrew; its entries stay in
+`eo-data/src/standards.rs` as `Rejected`. `--ground-scale 1.25
+--height-scale 1.25` still draws it for A/B. `--ground-scale`,
+`--height-scale`, `--people-scale` and `--vehicle-scale` override the factors
+for experiments, and `--low-camera` / `--default-camera` choose the player
+camera height. Experiments are not shipped defaults.
 
 ## Environment variables
 
@@ -1509,10 +1554,14 @@ paving beside its front (`front_walk_level`, the median over the floor
 probes of the first drawn surface past the outlines) is raised to it, by at
 most `frontClampM`, never lowered. With it the front yard's paving is read
 every metre along a span (`FRONTAGE_SAMPLE_M`) instead of at the span's two
-frames, so it reaches each house's own facade. And a stepped front's
-projection (the outline in front of the archetype front edge, which the
-drawn wall leaves out) is paved at the floor in the skirt's concrete
-(eo-render `kit::front_apron`). Without it, houses stood up to 0.48 m below
+frames, so it reaches each house's own facade, and runs on into the
+outline up to 6 m (`FRONTAGE_INTO_OUTLINE_M`) or until it leaves it: where
+the kit's walls stand inside the outline (a straightened stepped or notched
+outline, an entry, stair or garage recess) the strip is paved in the walk's
+own concrete, level with the yard; it had stood over the lowered ground
+inside the outline as a dark pit. Under it each house's outline is floored
+3 cm below its floor, a foundation slab (eo-render `kit::footprint_slab`),
+showing only where the paving does not reach. Without it, houses stood up to 0.48 m below
 the walk with a strip of lowered ground against their wall; on the 37th
 Avenue block every street-front house now stands at or above its walk
 (`eo-render/tests/front_walk_floor.rs`; probe:
@@ -1526,6 +1575,83 @@ runs lower than the front parapet, is kept where taller. On the 37th
 Avenue block the median stucco row goes from 5.90 to 6.45 m
 (`eo-kit/tests/stucco_storey_heights.rs`). Each adds a tag to the kit tile
 cache key; off, the tiles and their key are as before.
+
+Since the switch to true 1:1 scale (2026-12-03) `--stucco-storey-heights` is
+on by default and `--no-stucco-storey-heights` restores the previous stack. At
+the Lincoln Way lidar survey (44 stucco rows, USGS 3DEP) the drawn front
+height minus the highest roof return goes from a median -0.39 m to -0.16 m.
+`--real-doors` (eo-kit `elevation::set_real_doors`, on by default;
+`--no-real-doors` restores the previous doors) removes two doll's-house
+cues across the kit, in every archetype and any city. Every entrance leaf is
+at least the standard 6'8" leaf (`elevation::DOOR_LEAF_M`, 2.032 m; IRC
+R311.2's egress door clears 78 in): an entrance asks for an opening tall
+enough for it (`entrance_height`), a low storey's head clearance gives way
+to it down to a 0.12 m lintel (a signband never does), the stucco stair
+porch's door is 2.13 m and its stoop door clears the leaf over its risers, and
+a stoop takes no more risers than leave a standard leaf under its head (to
+within 5 mm, `DOOR_LEAF_TOLERANCE_M`). An
+elevation's base plinth (the Edwardian 0.42 m base, the SoMa 0.65 m one)
+stops at the jambs of the ground doors, garage doors and shop fronts whose
+foot it would cover, as the Edwardian water table does, instead of running
+across them. Across the city's 170,072 kit buildings the leaves under 2.027 m
+go from 69,824 of 196,107 to 10 (civic buildings with 2.25 m ground storeys), the
+lowest from 1.52 to 2.00 m, and the ground openings with a plinth across them
+from 34,986 to 0. 1,679 stucco entries whose head a shop's signband or a low
+storey caps lose one or both stoop risers (668 both; they had left a 1.70-1.98 m
+leaf, and their nosings and rails go with them), 115 cottages with a 2.3-2.4 m
+eave lose the porch roof the raised door leaves no room for, and 8 civic
+buildings the signband over a raised door. The plinth's extra pieces are left
+out of the Edwardian triangle budget (`base_cut_extra_triangles`), so the cut
+sheds no other detail. It adds a tag to the kit tile cache key
+(`eo-kit/tests/real_doors.rs`).
+
+**Houses on their walks, front yards (on by default since 2026-12-03, the
+owner's true 1:1 decision).** `--front-walk-floor` above is on by default
+now, and two switches join it; each `--no-` form restores the frame as it
+was, and each keys the kit tile cache. `--row-front-floor` (eo-kit
+`pipeline::set_row_front_floor`) finds a planned frame's archetype front by
+the frame's own `front_edge_index`: a stucco row's frame is rebuilt by
+`row_house_front` with an edge numbering of its own, and the chooser's
+outline index the kit floor (eo-render `kit::kit_floor`), the facade
+clutter, the shop lights and the back yards looked up in it named a side or
+rear wall, or no edge, in 3,276 of 6,248 rebuilt rows of a citywide sample
+(`eo-kit/tests/row_front_floor.rs`); half the stucco rows took their floor
+from the wrong wall (garages on plinths about a metre over the walk,
+shopfronts sunk up to 2 m under it). `--front-yards` (eo-street `grounding::set_front_yards`,
+with `--front-walk-floor`) runs the frontage on past the property line to a
+facade within 10 m of the walk (`FRONT_YARD_REACH_M`), paving the front yard
+at the walk's level where it had been lowered ground, but not over another
+street's walk or frontage, nor over ground rising over the walk or more than
+1.2 m under it (an uphill yard keeps its bank; no cliff at its sides). On
+that paving the kit dresses each house's own ground, from its wall to the
+street's right of way (`StreetWorld::in_right_of_way`: the surveyed property
+line, or the walk) and from its planned front (eo-render `front_yard`): a
+driveway before each garage door with the SF standard driveway's wings
+(`driveway-width-sf-bsp`), an entry path before each entrance, and elsewhere
+(not before a shop) a planting bed in a concrete kerb along the wall and,
+where the yard is 2.4 m deep or more, a lawn before it, in matte concrete
+and planting finishes of the kit palette, on the near rung only
+(`eo-render/tests/front_yards.rs`). Measured citywide on every 11th
+residential house with a street front (14,393; `cargo run --release -p
+eo-render --example front_yard_scan`, at the frame's own front): walk minus
+floor p90 0.900 m and 45.8 % more than 5 cm under the walk with all three
+off; 0.754 m and 23.2 % with `--front-walk-floor` alone; 0.100 m and 10.8 %
+with `--row-front-floor` too; 0.012 m and 8.9 % with all three (a third of
+the rest are cottages set deep behind their walks). Bare ground (no paving,
+no building) more than 2 m deep before the middle of the front: 11.2 %
+off, 10.0 % with `--front-walk-floor`, 8.1 % with all three; of the last,
+half stand more than 10 m from their walk and half are yards the guards
+keep (uphill or deep-sunk ground, another street's paving). The eo-street
+geometry gate (`tests/geometry_gate.rs`) fails on the 1:1 plan: with every
+switch off on sunken gaps (1,961 against its 1,460 m2 per km2 of paving),
+and with `--front-walk-floor` on also on stacked paving (8,752 against
+2,400), ground poking (7,612 against 330) and cliff edges (3,425 against
+1,850), most of them inside the outlines its frontage runs into (stacked
+6,936, poking 6,892, cliffs 2,586), where the buildings hide them;
+`--front-yards` adds little to it (8,775, 7,704 and 3,456; sunken gaps
+4,869 down to 4,693). Of the yard fronts dressed, 81 % of the garage doors
+get a driveway and 78 % of the entrances a path; beds run along 32 % of
+the front, lawns along 14 %.
 
 **Far city.** Past the near bands, buildings are drawn from merged meshes
 prepared ahead of time: 256 m neighbourhood cells with a facade atlas, then
@@ -1756,7 +1882,7 @@ that second, as before. A preset's weather is the same either way.
 **Landmarks.** The two bridges, the quay wall and piers, seawalls, plazas,
 landmark towers and the bridges' lights are generated by `eo-landmarks`. The
 bridges' heights and members follow the drawn terrain's height scale, so
-each keeps its published proportions on the wider ground plan; they wear
+each keeps its published proportions on the ground plan; they wear
 their cited paint (International Orange, the west span's aluminium grey);
 the Golden Gate towers carry their notched legs and ribbed portal struts and
 its deck its painted steel underside; the cables and suspenders are drawn
@@ -1809,7 +1935,15 @@ at a fixed step and deterministic for a given seed, with population and
 detail tiers around the camera. `eo-agents` draws the cars (with wheel rigs
 and lamps) and the people as skinned, instanced meshes. With the optional
 copies present, the people are Rocketbox avatars that stand, talk and phone
-with Rocketbox clips and walk in 100STYLE styles.
+with Rocketbox clips and walk in 100STYLE styles. Each adult is drawn at the
+mean height of US adults of its sex (CDC / NCHS anthropometric reference
+data, 2021-2023: 1.750 m men, 1.613 m women; eo-data `stature`), its crowd
+spread of +-4 % on top; the authored avatars are 1.72-1.87 m.
+`--no-real-stature` draws them at their authored size.
+They are drawn in shoes: 1.64 m women and 1.78 m men (the barefoot means
+and about 3 cm of shoe, the owner's figures for the 1:1 world, 2026-12-03;
+`stature::drawn_height_m`). The walk's stride and cadence read the drawn
+height, so the feet do not slide.
 
 With `--crowd`, a walker shortens its stride behind someone ahead on the same
 sidewalk who is walking in the same direction or has paused. People with room

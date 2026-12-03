@@ -3021,7 +3021,8 @@ pub fn sync_parked(ctx: &GpuContext, renderer: &Renderer, props: &mut PropsRunti
     let focus = crate::agents::AgentRuntime::focus_of(cam.eye, cam.forward());
     if props.on {
         props.set_occupied_stalls(agents.occupied_stalls()); // (`--npc-life`; empty without it)
-        agents.parked = props.parked_agents(agents.lib.as_deref(), cam.eye).to_vec();
+        let hide = &agents.hide_parked; // (`--scale-card`; empty: every car)
+        agents.parked = props.parked_agents(agents.lib.as_deref(), cam.eye).iter().filter(|a| !hide.iter().any(|p| (Vec3::from(a.pos) - Vec3::from(*p)).length() < 0.05)).copied().collect();
         agents.pump(ctx, renderer, focus, 0.0);
     }
     agents.settle(ctx, renderer, focus, 120.0); // `--crowd`: a cut's street, settled (nothing without it)

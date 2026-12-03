@@ -2654,13 +2654,15 @@ mod tests {
         let flat_lawn = |_x: f64, _z: f64| {
             Some(Site { y: 35.0, normal: [0.0, 1.0, 0.0], ground: [0.06, 0.10, 0.04], cover: Some(Cover::Lawn), lithology: Lithology::Sandstone, shore_m: 1500.0, hollow_m: 0.0 })
         };
-        // Partition Mission Dolores Park across 128 m tiles and verify exact count parity with one big box.
+        // Partition Mission Dolores Park across 128 m tiles and verify exact count parity with one big box
+        // (the park's box surveyed, on the process's ground plan).
+        let (bx0, bz0, bx1, bz1) = (-960.0 * scale, 1760.0 * scale, -480.0 * scale, 2320.0 * scale);
         let mut whole = Vec::new();
-        plant_dolores_park(-1200.0, 2200.0, -600.0, 2900.0, &flat_lawn, &mut whole);
+        plant_dolores_park(bx0, bz0, bx1, bz1, &flat_lawn, &mut whole);
         assert_eq!(whole.len(), DOLORES_PARK_PLANTS.len(), "every curated plant places on open ground");
         let mut tiled = Vec::new();
-        for ix in -10..-4 {
-            for iz in 17..23 {
+        for ix in (bx0 / 128.0).floor() as i64..(bx1 / 128.0).ceil() as i64 {
+            for iz in (bz0 / 128.0).floor() as i64..(bz1 / 128.0).ceil() as i64 {
                 let (x0, z0) = (ix as f64 * 128.0, iz as f64 * 128.0);
                 plant_dolores_park(x0, z0, x0 + 128.0, z0 + 128.0, &flat_lawn, &mut tiled);
             }

@@ -805,6 +805,10 @@ pub struct AgentRuntime {
     /// (a traffic car driven through the player's car or the lens; the simulation does
     /// not see the player's car).
     pub hide_near: Vec<([f32; 3], f32)>,
+    /// (`--scale-card` only, empty otherwise) the parked cars standing at these
+    /// points (within 5 cm) are left out when the settle places them
+    /// (props.rs `sync_parked`): a car between a measurement's camera and what it measures.
+    pub hide_parked: Vec<[f32; 3]>,
     /// online (`net.rs`): street people drawn in one of these bodies are
     /// drawn in the other (from, to) instead, so no passer-by wears a
     /// player's body (empty: as simulated).
@@ -1063,6 +1067,7 @@ impl AgentRuntime {
             test_rows: vec![],
             parked: vec![], // props
             hide_near: vec![],
+            hide_parked: vec![],
             remap_people: vec![],
             started: Instant::now(),
             sim_ready_ms: None,
@@ -1879,9 +1884,14 @@ impl AgentRuntime {
                         self.scratch.extend(base.iter().filter(|a| !hide.iter().any(|(p, r)| (a.pos[0] - p[0]).hypot(a.pos[2] - p[2]) < clear(a, *r) + body(a))));
                     }
                     if !self.remap_people.is_empty() {
+                        let lib = self.lib.as_deref();
                         for a in self.scratch.iter_mut() {
-                            if let Some(&(_, to)) = self.remap_people.iter().find(|(from, _)| *from == a.model) {
+                            if let Some(&(from, to)) = self.remap_people.iter().find(|(from, _)| *from == a.model) {
                                 a.model = to;
+                                // the stature of the body it now wears (its crowd spread kept)
+                                if let Some(l) = lib {
+                                    a.scale *= (l.meta.model_scale(to) / l.meta.model_scale(from)) as f32;
+                                }
                             }
                         }
                     }
@@ -2516,7 +2526,7 @@ impl PlayerVisual {
             }
         }
         self.step_lounge_blend(dt);
-        let height = lib.meta.family_heights.first().copied().unwrap_or(1.75) as f64;
+        let height = lib.meta.drawn_height(0);
         self.phase = eo_agents::gait::advance_phase(self.phase, player.ground_speed, dt, height);
         let mut drawn = None;
         if player.mode == Mode::OnFoot && body_visible {
@@ -2801,6 +2811,7 @@ mod tests {
             test_rows: vec![],
             parked: vec![],
             hide_near: vec![],
+            hide_parked: vec![],
             remap_people: vec![],
             started: Instant::now(),
             sim_ready_ms: None,
@@ -3107,7 +3118,9 @@ mod tests {
         let crowd = cfg.crowd.expect("the crowd by place and hour");
         cfg.crowd = Some(eo_sim::consts::CrowdDensity { evening: true, ..crowd });
         (cfg.groups, cfg.windows, cfg.stagger) = (true, true, true);
-        let mut w = build_sim_with(&src, [2577.0, -2139.0, 0.0], 1, Some(12.0), cfg, None, WARMUP_STEPS, &life);
+        // the Embarcadero at Market, surveyed, on the process's plan
+        let [fx, fz] = eo_data::groundscale::plan([2061.6, -1711.2]);
+        let mut w = build_sim_with(&src, [fx, fz, 0.0], 1, Some(12.0), cfg, None, WARMUP_STEPS, &life);
         assert!(w.regions[0].life.as_ref().is_some_and(|l| l.citizens.iter().any(|c| c.materialized)), "residents round the focus");
         assert!(w.regions[0].crowd.walkers.iter().any(|w| w.party.is_some()), "the crowd's groups");
         // the play look's cook: the far bodies, the cars' materials and panels, the steady heads, the wider idles.
@@ -3193,7 +3206,9 @@ mod tests {
         walks.extend(plaza_paths(&prings, inset));
         let src = base_src.with_frontage(frontage_edges(&city)).with_paths(walks).with_sections(drawn_sections(&sw)).with_crossings(crossing_points(&paths)).with_zebras(drawn_zebras(&sw));
         // the region as `build_sim` makes it for the play look (`region_config` with `--crowd` and `--car-density`).
-        let focus = [2577.0, -2139.0, 0.0];
+        // the Embarcadero at Market, surveyed, on the process's plan
+        let [fx, fz] = eo_data::groundscale::plan([2061.6, -1711.2]);
+        let focus = [fx, fz, 0.0];
         let mut net = src.new_network();
         net.add(src.build(&src.resident_tiles(focus[0], focus[1], SIM_RADIUS_M)));
         let mut w = SimWorld::new(net);

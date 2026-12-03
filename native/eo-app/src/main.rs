@@ -649,6 +649,11 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--shots-only" | "--card8-fps" | "--card8-seconds" | "--card8-speed" | "--settle-timeout" => {
                 val()?;
             }
+            // the scale check card (bench/scale_card.rs reads the values; it wins over `--scene-cards`).
+            "--scale-card" => a.bench = true,
+            "--scale-card-at" | "--scale-card-tolerance" | "--scale-card-pin" => {
+                val()?;
+            }
             "--msaa" => a.msaa = val()?.parse()?,
             // (the vegetation programme) the leaf pipeline's debug path: 1-5 (props.rs `VegSwitches`)
             "--leaf-diag" => a.props2.veg.leaf_diag = props::VegSwitches::parse_leaf_diag(&val()?)?,
@@ -1177,6 +1182,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-hill-outcrops" => {} // read by eo-landmarks (rocks/hills.rs: the hills' scanned rock faces, stones and cliffs)
             "--no-dolores-park" | "--no-dolores-landmarks" | "--no-dolores-foliage" | "--no-lawn-blades" | "--no-dolores-life" | "--dolores-optics" | "--no-dolores-optics" => {} // read by their crates (Mission Dolores Park 1:1)
             "--no-deck-ground" => {} // read by eo-data (decks.rs: the roof decks the survey keeps as ground, Moscone South's, down to the streets' grade)
+            "--no-real-stature" => {} // read by eo-data (stature.rs: the drawn adults at their authored size)
             "--no-city-relief" => {} // read by eo-render (terrain_detail.rs `cooked`: the hill builder's 2 m relief over the city's hills)
             "--no-city-planting" => {} // read by props/vegetation.rs (the hill builder's planting map)
             s if s == crate::props::vegetation::CITY_LITHOLOGY_SWITCH => {} // read by props/vegetation.rs (the rock by the city's bedrock map)
@@ -1238,6 +1244,7 @@ Modes:\n\
   eo-app --bench [switches]              Offscreen 1920x1080 timing run (--check-budget, --check-max, --budget-ms MS)\n\
   eo-app --shots FILE.json --out DIR     Settled offscreen PNG captures + JSON manifests (--shots-only, --settle-timeout)\n\
   eo-app --scene-cards --out DIR         Eight visual-gate scene cards at 2560x1440 (--card8-fps, --card8-seconds, --card8-speed)\n\
+  eo-app --scale-card --out DIR          The scale check card: five stills with rulers against real sizes (--scale-card-at, --scale-card-tolerance, --scale-card-pin)\n\
   eo-app --clip FILE.json --out DIR      Moving 60 Hz camera-path frame sequences\n\
   eo-app --capture-ui SCREEN --out DIR   Offscreen UI captures (title|loading|pause|settings|hud|map|all)\n\
   eo-app --ui-bench                      UI frame-time benchmark (HUD <= 0.3 ms, menus <= 1.0 ms)\n\
@@ -1273,8 +1280,11 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --aaa-buildings      AAA building & skyline shaders, facade detail & glazing (--kit-detail, --facade-clutter)\n\
     --stucco-variety     Stucco row houses vary their fronts within their style, house to house (off in all presets)\n\
     --wall-palette-v2    The stucco wall palette measured from the street: fewer near-white rows (off in all presets)\n\
-    --stucco-storey-heights Stucco rows as tall as SF Planning's measured garage + living storey + roof zone (off in all presets)\n\
-    --front-walk-floor   Kit floors raised to the walk beside their front; stepped fronts paved (off in all presets)\n\
+    --stucco-storey-heights Stucco rows as tall as SF Planning's measured garage + living storey + roof zone (on; --no-stucco-storey-heights: the old stack)\n\
+    --real-doors         Door leaves at least the standard 2.03 m; base plinths stop at doors, garages & shop fronts (on; --no-real-doors: as before)\n\
+    --front-walk-floor   Kit floors raised to the walk beside their front; front yards paved to the facade; foundation slabs (on by default)\n\
+    --row-front-floor    Kit floors, clutter, shop lights and back yards find a stucco row's front by its own frame (on by default)\n\
+    --front-yards        Front yards paved to the facade at the walk's level, dressed with driveways, entry paths, beds and lawns (on by default; needs --front-walk-floor)\n\
     --street-pbr         Physically based street surfaces, aggregate, setts, walk relief & wear (--road-wear, --pavement-age, --grime, --street-life)\n\
     --street-survey      Surveyed street geometry: tapers, bikeways, parking & midblock crossings (--street-tapers, --bikeways, --survey-parking, --midblock-crossings)\n\
     --market-brick       Market Street's surveyed red brick herringbone footways, The Embarcadero to Octavia (on in the play look)\n\
@@ -1390,20 +1400,27 @@ pub fn street_pbr() -> bool {
     std::env::args().rev().find(|a| a == "--street-pbr" || a == "--no-street-pbr").is_some_and(|a| a == "--street-pbr")
 }
 
-/// The kit look switches, off by default in every run and tier: `--stucco-variety` (each
-/// stucco row varies its facade within its style), `--wall-palette-v2` (the stucco palette
-/// measured from the street), `--stucco-storey-heights` (stucco rows at least as tall as
-/// the type's measured section) and `--front-walk-floor` (kit floors raised to the walk
-/// beside their front, stepped fronts paved), with their `--no-` forms. Sets the switch when `flag` is one of
-/// them and says so. Every argument parser (this one, `--play`, `--ui`, `--connect`) passes its
-/// flags here before any kit tile is cooked; their tags join the tile cache key, so off, the
-/// tiles are as before.
+/// The kit look switches. Off by default in every run and tier: `--stucco-variety` (each
+/// stucco row varies its facade within its style) and `--wall-palette-v2` (the stucco palette
+/// measured from the street). On by default since the owner's 1:1 decision of 2026-12-03:
+/// `--stucco-storey-heights` (stucco rows at least as tall as the type's measured section),
+/// `--real-doors` (door leaves at least the standard 2.03 m, base plinths stopped at the
+/// doors), `--front-walk-floor` (kit floors raised to the walk beside their front, foundation
+/// slabs), `--row-front-floor` (each planned frame's own front: a stucco row's floor, clutter,
+/// shop lights and back yards) and `--front-yards` (the front yard paved to the facade and
+/// dressed). Each has its `--no-` form. Sets the switch when `flag` is one of them and says so.
+/// Every argument parser (this one, `--play`, `--ui`, `--connect`) passes its flags here before
+/// any kit tile is cooked; their tags join the tile cache key, so with a switch off its tiles
+/// are as before.
 pub(crate) fn kit_look_switch(flag: &str) -> bool {
     match flag {
         "--stucco-variety" | "--no-stucco-variety" => eo_kit::archetypes::stucco_row::set_variety(flag == "--stucco-variety"),
         "--wall-palette-v2" | "--no-wall-palette-v2" => eo_kit::wall_paint::set_palette_v2(flag == "--wall-palette-v2"),
         "--stucco-storey-heights" | "--no-stucco-storey-heights" => eo_kit::archetypes::stucco_row::set_storey_heights(flag == "--stucco-storey-heights"),
+        "--real-doors" | "--no-real-doors" => eo_kit::elevation::set_real_doors(flag == "--real-doors"),
         "--front-walk-floor" | "--no-front-walk-floor" => eo_street::grounding::set_front_walk_floor(flag == "--front-walk-floor"),
+        "--row-front-floor" | "--no-row-front-floor" => eo_kit::pipeline::set_row_front_floor(flag == "--row-front-floor"),
+        "--front-yards" | "--no-front-yards" => eo_street::grounding::set_front_yards(flag == "--front-yards"),
         _ => return false,
     }
     true

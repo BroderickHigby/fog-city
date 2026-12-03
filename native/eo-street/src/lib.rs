@@ -1559,6 +1559,40 @@ impl StreetWorld {
         best
     }
 
+    /// (`--front-yards`) Whether (x, z) lies in a street's right of way: within its
+    /// surveyed property line (half its `right_of_way` from the centreline), or,
+    /// where the survey has none, within its carriageway and walk. Past it a
+    /// house's front yard is its own (eo-render `front_yard`).
+    pub fn in_right_of_way(&self, x: f64, z: f64) -> bool {
+        let k = ((x / 32.0).floor() as i32, (z / 32.0).floor() as i32);
+        for gz in k.1 - 1..=k.1 + 1 {
+            for gx in k.0 - 1..=k.0 + 1 {
+                let Some(list) = self.road_cells.get(&(gx, gz)) else { continue };
+                for &id in list {
+                    let (ei, a, b, half) = self.road_pieces[id as usize];
+                    let e = &self.plan.entries[ei as usize];
+                    let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+                    let len2 = dx * dx + dz * dz;
+                    if len2 < 1e-12 {
+                        continue;
+                    }
+                    let t = ((x - a[0]) * dx + (z - a[1]) * dz) / len2;
+                    if !(0.0..=1.0).contains(&t) {
+                        continue;
+                    }
+                    let (px, pz) = (a[0] + dx * t, a[1] + dz * t);
+                    let left = (x - px) * -dz + (z - pz) * dx > 0.0;
+                    let walk = if left { e.walks[0] } else { e.walks[1] };
+                    let row = self.city.segments[e.road].right_of_way.filter(|r| *r > 0.0).map_or(0.0, |r| r / 2.0);
+                    if ((x - px).powi(2) + (z - pz).powi(2)).sqrt() <= row.max(half + walk) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
     /// the lowest paving another run lays at (x, z): its gutter
     /// invert over its carriageway, its walk level over its footway, and its
     /// frontage level (walk + frontageLift) out to its surveyed property line

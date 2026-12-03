@@ -840,6 +840,7 @@ impl Flags {
                     val()?;
                 }
                 "--low-camera" | "--default-camera" => {}
+                "--no-real-stature" => {} // read by eo-data (stature.rs)
                 "--no-roof-colours" | "--no-roof-contrast" | "--no-roof-parapet" | "--no-roof-patches" | "--no-roof-plant" => {} // main's `roofs_flags`
                 "--no-wall-paint" | "--no-ground-green" | "--no-ground-hills" | "--no-ground-contact" | "--yard-lidar-trees" | "--no-yard-lidar-trees" | "--yard-detail" | "--no-yard-detail" | "--no-yard-plants" | "--no-yard-objects" | "--no-yard-stairs" | "--no-yard-wood" | "--tree-crowns" | "--no-tree-crowns" | "--species-lod" | "--no-species-lod" => {} // main's `roofs_flags`
                 s if eo_landmarks::suspension::SWITCHES.contains(&s) => {} // eo_landmarks::suspension::features
@@ -2480,10 +2481,11 @@ mod tests {
 
     #[test]
     fn the_kit_look_switches_parse_with_ui() {
-        // `--stucco-variety` / `--wall-palette-v2` (main.rs kit_look_switch); the `--no-` forms
-        // leave the process-wide switches at their default for the other tests
+        // `--stucco-variety` / `--wall-palette-v2` / `--stucco-storey-heights` / `--real-doors` /
+        // `--front-walk-floor` / `--row-front-floor` / `--front-yards` (main.rs kit_look_switch);
+        // these forms leave the process-wide switches at their default for the other tests
         let base = args(&["--ui"], None);
-        assert!(same(&args(&["--ui", "--no-stucco-variety", "--no-wall-palette-v2"], None), &base));
+        assert!(same(&args(&["--ui", "--no-stucco-variety", "--no-wall-palette-v2", "--stucco-storey-heights", "--real-doors", "--front-walk-floor", "--row-front-floor", "--front-yards"], None), &base));
     }
 
     /// (`--shop-patrons`) the `--ui` line takes it and its `--no-` form; off by default.

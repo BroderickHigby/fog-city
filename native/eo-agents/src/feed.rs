@@ -1321,7 +1321,7 @@ impl Feeder {
             let f = ((eo_sim::rng::keyed_random(&k, "civilian-family") * fams.len() as f64) as usize).min(fams.len() - 1);
             // `NPC_HEIGHT_SHAPE_RANGE`: height x (1 +- 0.04 shape).
             let shape = eo_sim::rng::keyed_random(&k, "civilian-height") * 2.0 - 1.0;
-            Walker { model: fams[f], scale: ((1.0 + 0.04 * shape) * eo_data::groundscale::people()) as f32, offset: eo_sim::rng::keyed_random(&k, "civilian-clip") as f32, pool: f, motion: Default::default(), at: [0.0; 2], support_y: None, seen: 0.0, first_seen: -10.0, vis_yaw: None, vis_speed: None, vis_bank: 0.0 } // * people(), the trial's visual people scale, 1.0 unless set
+            Walker { model: fams[f], scale: ((1.0 + 0.04 * shape) * lib.meta.person_scale(f)) as f32, offset: eo_sim::rng::keyed_random(&k, "civilian-clip") as f32, pool: f, motion: Default::default(), at: [0.0; 2], support_y: None, seen: 0.0, first_seen: -10.0, vis_yaw: None, vis_speed: None, vis_bank: 0.0 } // * person_scale: the mean stature of its sex, times the trial's people scale
         })
     }
 
@@ -1599,7 +1599,7 @@ impl Feeder {
                                     }
                                 }
                             }
-                            (m, pool, ((1.0 + 0.04 * shape) * people) as f32)
+                            (m, pool, ((1.0 + 0.04 * shape) * lib.meta.person_scale(pool)) as f32)
                         };
                         let w = Walker { model, scale, offset, pool, motion: Default::default(), at: [sx, sz], support_y: None, seen: frame.time, first_seen: spawn_first_seen, vis_yaw: None, vis_speed: None, vis_bank: 0.0 };
                         self.walkers.insert(key, w);
@@ -1624,7 +1624,7 @@ impl Feeder {
                     }
                     // `NPC_HEIGHT_SHAPE_RANGE`: height x (1 +- 0.04 shape).
                     let shape = eo_sim::rng::keyed_random(&k, "civilian-height") * 2.0 - 1.0;
-                    let w = Walker { model: fams[f], scale: ((1.0 + 0.04 * shape) * eo_data::groundscale::people()) as f32, offset: eo_sim::rng::keyed_random(&k, "civilian-clip") as f32, pool: f, motion: Default::default(), at: [sx, sz], support_y: None, seen: frame.time, first_seen: spawn_first_seen, vis_yaw: None, vis_speed: None, vis_bank: 0.0 }; // * people(), the trial's visual people scale, 1.0 unless set
+                    let w = Walker { model: fams[f], scale: ((1.0 + 0.04 * shape) * lib.meta.person_scale(f)) as f32, offset: eo_sim::rng::keyed_random(&k, "civilian-clip") as f32, pool: f, motion: Default::default(), at: [sx, sz], support_y: None, seen: frame.time, first_seen: spawn_first_seen, vis_yaw: None, vis_speed: None, vis_bank: 0.0 }; // * person_scale: the mean stature of its sex, times the trial's people scale
                     self.walkers.insert(key, w);
                 }
                 let smooth_motion = self.life.handheld_props || self.life.npc_fade;
@@ -2151,7 +2151,7 @@ pub fn player_body(lib: &Library, feet: [f64; 3], yaw: f64, speed: f64, walk_pha
         anim,
         steer: 0.0,
         speed: speed as f32,
-        scale: eo_data::groundscale::people() as f32, // the trial's visual people scale, 1.0 unless set
+        scale: lib.meta.person_scale(0) as f32, // the first pool person: the mean stature of its sex, times the trial's people scale
         clip_phase,
         clip: CLIP_IDLE,
     })

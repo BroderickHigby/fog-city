@@ -19,19 +19,21 @@
 //! its front yard has its floor raised to the walk) and the door notches the
 //! skirt turns round. The front walk rule (an entry where the walk is higher
 //! than the mean has its floor raised to the walk) is `--front-walk-floor`
-//! (`front_walk_level`), off by default.
+//! (`front_walk_level`), on by default since 2026-12-03 (`--no-front-walk-floor`:
+//! the floor as before).
 
 use crate::StreetWorld;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-static FRONT_WALK_FLOOR: AtomicBool = AtomicBool::new(false);
+static FRONT_WALK_FLOOR: AtomicBool = AtomicBool::new(true);
 
 /// `--front-walk-floor`: the front walk rule for a street-front floor. A floor
 /// below the paving drawn beside its front (`front_walk_level`) is raised to it,
 /// by at most `front_clamp_m`; it is never lowered. Without it a front whose
 /// outline stands proud of the drawn wall (a stepped front: a bay or garage
 /// projecting past the archetype front edge) read the unpaved ground inside the
-/// outline, and the house stood sunk below the walk. Off: the floor as before.
+/// outline, and the house stood sunk below the walk. On by default (the owner's
+/// 1:1 decision, 2026-12-03); off: the floor as before.
 pub fn set_front_walk_floor(on: bool) {
     FRONT_WALK_FLOOR.store(on, Ordering::Relaxed);
 }
@@ -41,9 +43,28 @@ pub fn front_walk_floor() -> bool {
     FRONT_WALK_FLOOR.load(Ordering::Relaxed)
 }
 
+static FRONT_YARDS: AtomicBool = AtomicBool::new(true);
+
+/// `--front-yards` (on by default; `--no-front-yards`: the frontage as
+/// `--front-walk-floor` alone draws it). With `--front-walk-floor` only.
+pub fn set_front_yards(on: bool) {
+    FRONT_YARDS.store(on, Ordering::Relaxed);
+}
+
+/// Whether `--front-yards` is on (with `--front-walk-floor`).
+pub fn front_yards() -> bool {
+    front_walk_floor() && FRONT_YARDS.load(Ordering::Relaxed)
+}
+
 /// A tag for the kit tile cache key (empty when off: the key is unchanged).
-pub fn cache_tag() -> &'static str {
-    if front_walk_floor() { "front-walk-floor-v1" } else { "" }
+pub fn cache_tag() -> String {
+    match (front_walk_floor(), front_yards()) {
+        (false, _) => String::new(),
+        (true, false) => "front-walk-floor-v5".into(),
+        // (bump `front-yards-v<n>` whenever the yards or their dressing, eo-render
+        // `front_yard`, draw differently: the kit tiles carry the dressing)
+        (true, true) => "front-walk-floor-v5+front-yards-v5".into(),
+    }
 }
 
 /// A footprint edge in world metres, `n` its outward normal.

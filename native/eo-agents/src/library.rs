@@ -107,6 +107,50 @@ pub struct Meta {
     pub child_pools: Vec<usize>,
 }
 
+impl Meta {
+    /// Whether person `i` (an index into `family_heights`) is a woman: a pool
+    /// person's by its avatar id (`female-adult-01`, `business-male-02`), else
+    /// its proportion group's; None when neither is known.
+    pub fn person_female(&self, i: usize) -> Option<bool> {
+        if let Some(id) = self.people_models.get(i).and_then(|&m| self.model_names.get(m as usize)) {
+            if id.contains("female") || id.contains("male") {
+                return Some(id.contains("female"));
+            }
+        }
+        let g = *self.motion.person_group.get(i)?;
+        self.motion.group_female.get(g as usize).copied()
+    }
+
+    /// The drawn scale of person `i`: an adult's authored height brought to
+    /// the mean height of its sex (`eo_data::stature`, off with
+    /// `--no-real-stature`), times the trial's people scale; a child
+    /// (`child_pools`) or a person of unknown sex at the people scale alone.
+    pub fn person_scale(&self, i: usize) -> f64 {
+        let people = eo_data::groundscale::people();
+        if self.child_pools.contains(&i) {
+            return people;
+        }
+        match (self.family_heights.get(i), self.person_female(i)) {
+            (Some(&h), Some(f)) => eo_data::stature::adult_factor(h as f64, f) * people,
+            _ => people,
+        }
+    }
+
+    /// `person_scale` of the pool person that wears `model` (the people scale
+    /// alone for any other model).
+    pub fn model_scale(&self, model: u32) -> f64 {
+        match self.people_models.iter().position(|&m| m == model) {
+            Some(i) => self.person_scale(i),
+            None => eo_data::groundscale::people(),
+        }
+    }
+
+    /// The drawn height of person `i` at `person_scale`, metres (1.75 when unknown).
+    pub fn drawn_height(&self, i: usize) -> f64 {
+        self.family_heights.get(i).map_or(1.75, |&h| h as f64 * self.person_scale(i))
+    }
+}
+
 /// where the street people come from.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PeopleSource {

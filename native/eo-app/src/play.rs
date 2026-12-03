@@ -696,6 +696,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             s if eo_landmarks::vegetation::GRASS2_SWITCHES.contains(&s) || eo_landmarks::vegetation::GRASS3_SWITCHES.contains(&s) => {} // read by its crate (the grass passes)
             "--no-aerial-ground" => {} // read by eo-render (aerial_ground.rs)
             "--no-deck-ground" => {} // read by eo-data (decks.rs)
+            "--no-real-stature" => {} // read by eo-data (stature.rs)
             "--no-hill-outcrops" => {} // read by eo-landmarks (rocks/hills.rs)
             "--no-dolores-park" | "--no-dolores-landmarks" | "--no-dolores-foliage" | "--no-lawn-blades" | "--no-dolores-life" | "--dolores-optics" | "--no-dolores-optics" => {} // read by their crates (Mission Dolores Park 1:1)
             "--no-city-canopy-trees" => {} // read by props/vegetation.rs (park_tree_canopy_ok)
@@ -1236,7 +1237,7 @@ fn play_look_defaults_with(
     a.look.sky.dof = query("--dof", "--no-dof", None);
     a.look.sky.motion_blur = query("--motion-blur", "--no-motion-blur", None);
     a.look.sky.bloom_karis = query("--bloom-karis", "--no-bloom-karis", None);
-    // 10c. Hardware RT glass reflections, hardware RT sun shadows, and Stage 2 Hybrid 3D rooms
+    // 10c. Hardware RT glass reflections and Stage 2 Hybrid 3D rooms
     // (on in --play / --play-look; off in plain/tier runs; every switch individually toggleable).
     let glass_rt = query("--glass-rt", "--no-glass-rt", None);
     a.look.glass_rt = glass_rt;
@@ -1247,7 +1248,9 @@ fn play_look_defaults_with(
         a.look.unified_reflect = true;
         a.look.window_sunlight = true;
     }
-    a.look.rt_shadows = query("--rt-shadows", "--no-rt-shadows", None);
+    // (`--rt-shadows`: out of the play look since 2026-12-03, opt-in as in every tier: it
+    // cut straight-edged sunlit blocks into the leaf shadows on the road, PR #49's street
+    // regression; the tier's own switch, `quality.rs`, still turns it on.)
     let hybrid_rooms = query("--hybrid-rooms", "--no-hybrid-rooms", None);
     a.look.hybrid_rooms = hybrid_rooms;
     if hybrid_rooms {
@@ -4458,15 +4461,20 @@ mod play_defaults_tests {
     #[test]
     fn the_kit_look_switches_parse_in_every_mode() {
         // `--stucco-variety` and `--wall-palette-v2` were refused by --play and --connect. The
-        // `--no-` forms set the process-wide switches to their default (off), so the other tests
-        // in this binary are undisturbed; the `--` forms take the same arm (main.rs kit_look_switch).
-        for f in ["--no-stucco-variety", "--no-wall-palette-v2"] {
+        // `--no-` forms of the opt-ins and the `--` forms of the defaults (`--stucco-storey-heights`,
+        // `--real-doors`, `--front-walk-floor`, `--row-front-floor`, `--front-yards`) set the
+        // process-wide switches to their default, so the other tests in this binary are
+        // undisturbed; the other forms take the same arm (main.rs kit_look_switch).
+        for f in ["--no-stucco-variety", "--no-wall-palette-v2", "--stucco-storey-heights", "--real-doors", "--front-walk-floor", "--row-front-floor", "--front-yards"] {
             assert!(crate::parse_args_from(&raw(&[f])).is_ok(), "free camera {f}");
             assert!(parse_full(&raw(&["--play", f])).is_ok(), "--play {f}");
             assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", f])).is_ok(), "--connect {f}");
         }
         assert!(crate::kit_look_switch("--stucco-variety") && crate::kit_look_switch("--no-stucco-variety"));
         assert!(!eo_kit::archetypes::stucco_row::variety() && !crate::kit_look_switch("--stucco-varieties"));
+        assert!(crate::kit_look_switch("--real-doors") && eo_kit::elevation::real_doors(), "on by default");
+        assert!(eo_kit::archetypes::stucco_row::storey_heights(), "on by default");
+        assert!(eo_street::grounding::front_walk_floor() && eo_kit::pipeline::row_front_floor() && eo_street::grounding::front_yards(), "on by default");
     }
 
     #[test]

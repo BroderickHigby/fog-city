@@ -120,6 +120,8 @@ pub enum Mode {
     SceneCards,
     /// `--clip FILE.json`: moving clips along camera paths (clip.rs).
     Clip(PathBuf),
+    /// `--scale-card`: the scale check card (scale_card.rs).
+    ScaleCard,
 }
 
 impl Mode {
@@ -129,6 +131,7 @@ impl Mode {
             Mode::File(_) => "shots",
             Mode::SceneCards => "scene-cards",
             Mode::Clip(_) => "clip",
+            Mode::ScaleCard => "scale-card",
         }
     }
 }
@@ -151,6 +154,10 @@ pub fn requested() -> Option<Mode> {
     }
     if let Some(f) = arg("--clip") {
         return Some(Mode::Clip(f.into()));
+    }
+    // (before `--scene-cards`, so a scene-card capture script runs the card by adding the switch)
+    if std::env::args().any(|a| a == "--scale-card") {
+        return Some(Mode::ScaleCard);
     }
     std::env::args().any(|a| a == "--scene-cards").then_some(Mode::SceneCards)
 }
@@ -809,6 +816,7 @@ pub fn first_camera(world: &World, args: &Args, aspect: f32) -> Result<Option<Ca
         }
         Some(Mode::SceneCards) => Ok(super::scene_cards::first_camera(world, args, aspect)),
         Some(Mode::Clip(p)) => super::clip::first_camera(&p, args.far.max(SHOTS_FAR_M), aspect),
+        Some(Mode::ScaleCard) => super::scale_card::first_camera(world, args, aspect).map(Some),
         None => Ok(None),
     }
 }
@@ -1435,6 +1443,7 @@ pub fn run(io: &mut Io, mode: Mode, dir: &Path) -> Result<()> {
                         let mut a = eo_agents::feed::player_body(l, feet, yaw, speed, phase, 0.0)?;
                         if let Some(m) = model.and_then(|k| l.meta.people_models.get(k)) {
                             a.model = *m;
+                            a.scale = l.meta.model_scale(a.model) as f32;
                         }
                         Some(a)
                     });
@@ -1453,7 +1462,7 @@ pub fn run(io: &mut Io, mode: Mode, dir: &Path) -> Result<()> {
                         shot.notes.push("no person: the agent library has no people (the optional people assets are absent)".into());
                     }
                     // the body on a landmark deck: its contact occlusion and the room's light (eo-render deck_rooms.rs).
-                    let height = io.agents.lib.as_deref().and_then(|l| l.meta.family_heights.first().copied()).unwrap_or(1.75) as f64;
+                    let height = io.agents.lib.as_deref().map_or(1.75, |l| l.meta.drawn_height(0));
                     eo_render::deck_rooms::set_player(body.is_some().then_some((feet.to_array(), height)));
                     shot.extras.extend(body);
                     io.agents.hide_near.push((feet.as_vec3().to_array(), 0.8));
@@ -1468,6 +1477,7 @@ pub fn run(io: &mut Io, mode: Mode, dir: &Path) -> Result<()> {
         }
         Mode::SceneCards => super::scene_cards::run(io, dir, timeout),
         Mode::Clip(path) => super::clip::run(io, &path, dir, timeout),
+        Mode::ScaleCard => super::scale_card::run(io, dir, timeout),
     };
     let base = io.args.look.sky;
     // back to the live calendar (the game's date at the start, `--no-live-calendar` always)

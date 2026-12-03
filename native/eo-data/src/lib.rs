@@ -22,7 +22,8 @@ pub mod decks; // roof decks the bare-earth survey keeps as ground, brought down
 pub mod detail_ground; // a finer drawn ground than the 8 m grid, when a provider is set (none yet)
 pub mod external; // where the optional open assets are read from (<repo>/external/<set>, or the set's variable)
 pub mod geo; // latitude, longitude and height above mean sea level to game coordinates
-pub mod groundscale; // the street size (the approved ground-plan deviation, 1.25)
+pub mod stature; // the drawn adults at the mean US adult height of their sex (`--no-real-stature`)
+pub mod groundscale; // the street size (1:1 since 2026-12-03; the withdrawn 1.25 plan for A/B)
 pub mod lidar_buildings; // per-building 3D roof, setback and penthouse massing from external/lidar
 pub mod bikeways; // each street segment's bike facility: class, two-way, barrier, green paint (DataSF / SFMTA)
 pub mod lithology; // the city's bedrock map (USGS geologic map units as rock classes)
