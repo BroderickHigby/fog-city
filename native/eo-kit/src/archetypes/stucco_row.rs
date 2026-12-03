@@ -100,10 +100,40 @@ pub fn variety() -> bool {
     VARIETY.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// A tag for the kit tile cache key (empty when off).
-pub fn cache_tag() -> String {
-    if variety() { "stucco-variety-v1".to_string() } else { String::new() }
+static STOREY_HEIGHTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `--stucco-storey-heights`: a stucco row's front is at least as tall as SF Planning's
+/// measured section of the type ("one story over integrated garage"): a garage storey,
+/// one living storey and the parapet and roof zone above it (`MEASURED_*`). The record's
+/// height (a roof median, which runs lower than the front parapet the street sees) is
+/// kept where it is taller. Off: the storeys as before.
+pub fn set_storey_heights(on: bool) {
+    STOREY_HEIGHTS.store(on, std::sync::atomic::Ordering::Relaxed);
 }
+
+/// Whether `--stucco-storey-heights` is on.
+pub fn storey_heights() -> bool {
+    STOREY_HEIGHTS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// A tag for the kit tile cache key (empty with both switches off).
+pub fn cache_tag() -> String {
+    let tags: Vec<&str> = [(variety(), "stucco-variety-v1"), (storey_heights(), "stucco-storeys-v1")].into_iter().filter(|t| t.0).map(|t| t.1).collect();
+    tags.join("+")
+}
+
+/// The measured section of an Outer Sunset tract house (`--stucco-storey-heights`), from
+/// SF Planning's discretionary-review packets of the type (sections and elevations of the
+/// existing houses): the garage storey floor to floor 8'6" (2.59 m; 1856 29th Ave,
+/// 2019-012023DRP; 2375 Funston Ave, 2019-015785DRP) to 9'0" (2.74 m; 3627 Ortega St,
+/// 2020-001090DRP); the upper storey 8'9" (2.67 m) and the parapet and roof zone above it
+/// 3'6" to 3'10" (1.07-1.17 m; 2375 Funston Ave). Whole heights in the same notices:
+/// 19'6" to 23'0" (5.94-7.01 m).
+const MEASURED_GARAGE_STOREY_M: (f64, f64) = (2.59, 2.74);
+const MEASURED_UPPER_STOREY_M: f64 = 2.67;
+const MEASURED_ROOF_ZONE_M: (f64, f64) = (1.07, 1.17);
+/// The roof deck under a flat roof's parapet (the planner's own `reserve` rule).
+const ROOF_DECK_M: f64 = 0.06;
 
 /// The style's own features a house may have or not, with each one's share of houses
 /// (`--stucco-variety`). INFERRED shares from the city's tract fronts (reference
@@ -610,13 +640,24 @@ pub fn spec(c: &Classified, frame: &Frame) -> J {
     }
     let st = spread(Some(&style_base(style)), Some(&treatment));
     let retail = c.has_retail_ground;
-    let height = if c.height == 0.0 || c.height.is_nan() { 6.5 } else { c.height };
+    let mut height = if c.height == 0.0 || c.height.is_nan() { 6.5 } else { c.height };
 
     let pitched = forced.map(|f| f.1).unwrap_or(evidence.pitched == Some(true));
+    let mut parapet_h = 0.15f64.max(st.num("parapet").min(height - ROOF_DECK_M - 2.3));
+    let mut reserve = if pitched { 0.45 } else { parapet_h + ROOF_DECK_M };
+    let mut garage_storey = GARAGE_STOREY_MIN + r_garage * (GARAGE_STOREY_MAX - GARAGE_STOREY_MIN);
+    if storey_heights() && !retail {
+        // the measured section, each house its own place in the measured ranges (own stream)
+        let mut m = Rng::new(&format!("{}|stucco-row-storeys", c.seed));
+        let (g, z) = (m.next(), m.next());
+        garage_storey = MEASURED_GARAGE_STOREY_M.0 + g * (MEASURED_GARAGE_STOREY_M.1 - MEASURED_GARAGE_STOREY_M.0);
+        if !pitched {
+            reserve = MEASURED_ROOF_ZONE_M.0 + z * (MEASURED_ROOF_ZONE_M.1 - MEASURED_ROOF_ZONE_M.0);
+            parapet_h = reserve - ROOF_DECK_M;
+        }
+        height = height.max(garage_storey + MEASURED_UPPER_STOREY_M + reserve);
+    }
     let excess = evidence.peak.map(|p| p - height);
-    let parapet_h = 0.15f64.max(st.num("parapet").min(height - 0.06 - 2.3));
-    let reserve = if pitched { 0.45 } else { parapet_h + 0.06 };
-    let garage_storey = GARAGE_STOREY_MIN + r_garage * (GARAGE_STOREY_MAX - GARAGE_STOREY_MIN);
     let storeys = storey_stack(height, reserve, garage_storey);
     let living = storeys.len() as i64 - 1;
 
