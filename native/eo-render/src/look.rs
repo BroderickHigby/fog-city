@@ -523,6 +523,13 @@ pub struct LookOptions {
     /// Physically based street surface pass (`street_pbr.wgsl`, `SF_STREET_PBR`) and its
     /// carriageway relief, wear, glare, aggregate, plaza setts, and walk/kerb relief features.
     pub street_pbr: bool,
+    /// (`--air-lens` / `--no-air-lens`; off in every tier and in the play look; under `--look
+    /// cinematic`) the air and the lens (`ShaderFeatures::air_lens`, `SF_AIR_LENS`): the
+    /// aerial-perspective table under the cinematic haze, its colour through the resolve, a
+    /// horizon the far haze meets, the twilight sky, the overcast sun and the camera's
+    /// highlights and sharpen (sky_volume.wgsl, sky_resolve.wgsl, look_cine_camera.wgsl,
+    /// cine_post.rs). Off: its code compiled out, the frame as before.
+    pub air_lens: bool,
 }
 
 /// (`--interior-pbr`) An oriented ground-floor enclosure (the walkable market's):
@@ -808,6 +815,7 @@ impl Default for LookOptions {
             rt_shadows: false,
             rt_local_lights: true,
             street_pbr: false,
+            air_lens: false,
         } // + rooms, agent pyramid test, probe deferral // water // sky
     }
 }
@@ -1875,6 +1883,9 @@ pub struct ShaderFeatures {
     /// (`--light-balance`, light_balance.rs) indirect light of the right amount and kind:
     /// `// sf:LIGHT_BALANCE` blocks. Opt-in (`ALL` and `NONE` leave it false).
     pub light_balance: bool,
+    /// The air and the lens (`--air-lens`, under `--look cinematic`; `SF_AIR_LENS`,
+    /// `// sf:AIR_LENS+`). Opt-in (`ALL` and `NONE` leave it false).
+    pub air_lens: bool,
 }
 
 impl ShaderFeatures {
@@ -1919,6 +1930,7 @@ impl ShaderFeatures {
         lift_car: false,
         far_city: false,
         light_balance: false,
+        air_lens: false,
     };
     /// No opt-in feature compiled in (the default frame's pipelines: the
     /// features on by default, `phys_sky`, `ap_lut`, `far_facade`, `volumetric_clouds` and `weather_fx`, stay in).
@@ -1959,6 +1971,7 @@ impl ShaderFeatures {
         lift_car: false,
         far_city: false,
         light_balance: false,
+        air_lens: false,
     };
 
     /// The features the look's options ask for, with the world's (`structures`,
@@ -2054,6 +2067,7 @@ impl ShaderFeatures {
             lift_car: false,
             far_city: false,
             light_balance: crate::light_balance::enabled(),
+            air_lens: o.look.is_cinematic() && o.air_lens,
         }
     }
 
@@ -2178,6 +2192,7 @@ impl ShaderFeatures {
         l.sky.dof &= self.dof;
         l.sky.motion_blur &= self.motion_blur;
         l.sky.bloom_karis &= self.bloom_karis;
+        l.air_lens &= self.air_lens;
         l
     }
 
@@ -2293,6 +2308,7 @@ impl ShaderFeatures {
                 ("SF_MOTION_BLUR", self.motion_blur),
                 ("SF_BLOOM_KARIS", self.bloom_karis),
                 ("SF_FAR_CITY", self.far_city),
+                ("SF_AIR_LENS", self.air_lens),
             ]
             .iter()
             .map(|(name, on)| format!("const {name}: bool = {on};\n"))
@@ -2456,6 +2472,7 @@ fn sf_select_with(src: &str, weather_fx_floor: bool, aaa_buildings: bool) -> Str
         // (`--far-city`) the far layer's canyons and lit storeys (hlod_draw.wgsl; the one key-light hook in look_light.wgsl)
         "FAR_CITY" => f.far_city,
         "LIGHT_BALANCE" => f.light_balance,
+        "AIR_LENS" => f.air_lens,
         _ => false,
     };
     // `A|B`: either bit in (code two features share); `A&B`: both (code that joins them);

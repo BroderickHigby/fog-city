@@ -939,6 +939,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--shop-patrons" | "--no-shop-patrons" => a.look.shop_patrons = s == "--shop-patrons",
             // the cinematic grade's retuned day and golden hours (opt-in, under `--look cinematic`; eo-render `LookOptions::grade_retune`)
             "--grade-retune" | "--no-grade-retune" => a.look.grade_retune = s == "--grade-retune",
+            // the air and the lens (opt-in, under `--look cinematic`; eo-render `LookOptions::air_lens`)
+            "--air-lens" | "--no-air-lens" => a.look.air_lens = s == "--air-lens",
             "--injury-fx" | "--no-injury-fx" => {
                 let on = s == "--injury-fx";
                 a.look.injury_fx = on;

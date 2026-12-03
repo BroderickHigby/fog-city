@@ -754,6 +754,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--shop-patrons" | "--no-shop-patrons" => a.look.shop_patrons = s == "--shop-patrons",
             // the cinematic grade's retuned keys: opt-in, not a play-look default until it passes its gate
             "--grade-retune" | "--no-grade-retune" => a.look.grade_retune = s == "--grade-retune",
+            // the air and the lens: opt-in, not a play-look default until it passes its gate
+            "--air-lens" | "--no-air-lens" => a.look.air_lens = s == "--air-lens",
             "--injury-fx" => {
                 a.look.injury_fx = true;
                 g.injury_fx = Some(true);
