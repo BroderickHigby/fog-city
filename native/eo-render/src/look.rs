@@ -497,6 +497,10 @@ pub struct LookOptions {
     /// 0.5334 deg solar-disc shadow pass with temporal + edge-aware filtering, and applies the
     /// exact shadow delta in `rt_composite`.
     pub rt_shadows: bool,
+    /// (`--turf-sward` / `--no-turf-sward`; off by default, in every tier and the play look)
+    /// the mapped lawns as a mown sward: clumped narrow blades lit as a canopy (eo-render
+    /// lawn_blades_sward.rs) and the lawn material past them (turf_sward.wgsl, `sf:TURF_SWARD`).
+    pub turf_sward: bool,
     /// (`--rt-local-lights` / `--no-rt-local-lights`; default on when RT is active) Evaluate
     /// `SkyGpu`'s real per-frame `lt_frame` local lights (streetlamps, storefronts, neon signs,
     /// vehicle headlights/taillights) on night `RtScene` hits instead of the legacy 28 m
@@ -788,6 +792,7 @@ impl Default for LookOptions {
             glass_rt: false,
             hybrid_rooms: false,
             rt_shadows: false,
+            turf_sward: false,
             rt_local_lights: true,
             street_pbr: false,
         } // + rooms, agent pyramid test, probe deferral // water // sky
@@ -1816,6 +1821,9 @@ pub struct ShaderFeatures {
     /// raster visibility into `GSlot::K` (`rtg_k`) and composites the traced shadow delta.
     /// Opt-in (`ALL` and `NONE` leave it false).
     pub rt_shadows: bool,
+    /// (`--turf-sward`) the lawn sward's material (turf_sward.wgsl, `// sf:TURF_SWARD+`, with
+    /// `NATURE_TURF`). Opt-in (`ALL` and `NONE` leave it false: the shader text as before).
+    pub turf_sward: bool,
     /// Pillar 5 TAA polish + wire/curb/window anti-shimmer (`--taa-polish`; `SF_TAA_POLISH`,
     /// `// sf:TAA_POLISH+`). Opt-in (`ALL` and `NONE` leave it false so `medium` stays bit-identical).
     pub taa_polish: bool,
@@ -1869,6 +1877,7 @@ impl ShaderFeatures {
         glass_rt: false,
         hybrid_rooms: false,
         rt_shadows: false,
+        turf_sward: false,
         taa_polish: false,
         taau: false,
         rcas: false,
@@ -1904,6 +1913,7 @@ impl ShaderFeatures {
         glass_rt: false,
         hybrid_rooms: false,
         rt_shadows: false,
+        turf_sward: false,
         taa_polish: false,
         taau: false,
         rcas: false,
@@ -1994,6 +2004,7 @@ impl ShaderFeatures {
             glass_rt: o.glass_rt,
             hybrid_rooms: o.hybrid_rooms,
             rt_shadows: o.rt_shadows,
+            turf_sward: o.turf_sward,
             taa_polish: o.sky.taa_polish,
             taau: o.sky.render_scale < 0.999 || o.sky.taa_polish,
             rcas: o.sky.rcas,
@@ -2378,6 +2389,8 @@ fn sf_select_with(src: &str, weather_fx_floor: bool, aaa_buildings: bool) -> Str
         // (`--rt-shadows`) Primary hardware RT sun shadows (GSlot::K export in city near pipelines; full pass in rt_shadow/rt_composite)
         "RT_SHADOWS" => f.rt_shadows && weather_fx_floor,
         "RT_SHADOWS_ALL" => f.rt_shadows,
+        // (`--turf-sward`) the lawn sward's material, with the turf (`--no-turf` drops it as it drops the blades)
+        "TURF_SWARD" => f.turf_sward && f.nature & NATURE_TURF != 0,
         // Pillar 5 camera & post-processing polish (opt-in; compiled out when off so `medium` stays bit-identical).
         // `TAA_POLISH` and `TAAU` stay out of `props_city_base_source()` (`prop-opaque`/`prop-cutout`),
         // `agents`, and `hlod-draw` (`weather_fx_floor == false`), keeping those shaders well under
@@ -3508,6 +3521,7 @@ fn city_shader_parts_ex(ambient: crate::ambient::ShaderLevels, shadow: ShadowLev
         + "\n" + include_str!("cc0.wgsl") + &crate::cc0::wgsl_constants(crate::cc0::scoring_pitch_m()) // cc0
         + &crate::aerial_ground::wgsl() // the open ground's colour from the aerial survey (`--no-aerial-ground`)
         + "\n" + include_str!("far_box.wgsl") // the far box's facade
+        + &crate::lawn_blades::sward::wgsl() // (`--turf-sward`) the lawn sward's material and presets: nothing without it
         + if shader_features().park_margins { include_str!("park_margins.wgsl") } else { "\nfn park_margin_sample(p:vec2<f32>) -> vec4<f32> {return vec4<f32>(3.0,9.0,-128.0,0.0); }\n" }
         + if shader_features().park_aerial_ground { include_str!("park_aerial.wgsl") } else { "\nfn park_observation(p:vec2<f32>, dx:vec2<f32>, dy:vec2<f32>) -> vec4<f32> {return vec4<f32>(0.0); }\n" }
         + "\n" + include_str!("park_materials.wgsl") + "\n" + include_str!("fitted_finish.wgsl") + "\n" + include_str!("window_optics.wgsl") + "\n" + include_str!("porch_light.wgsl") // the playable house (`--house-*`; every term behind SF_HOUSE)
