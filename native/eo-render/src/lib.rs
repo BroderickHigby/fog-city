@@ -95,6 +95,7 @@ pub mod view_detail;
 pub mod weathering; // surface weathering that reads (`--grime`, stage W1)
 pub mod street_life; // litter, graffiti, posters (`--street-life`, stage W2b)
 pub mod street_pbr; // the street's physically based surface (`--street-pbr`)
+pub mod kerb_cuts; // (`--street-dress`) the kit's garage doors the street cuts its kerbs at
 pub mod seabed;
 pub mod ocean_life;
 pub mod draw_ranges; // the fixed-slot lists drawn in conservative ranges
