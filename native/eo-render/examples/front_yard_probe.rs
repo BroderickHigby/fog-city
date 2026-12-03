@@ -111,6 +111,7 @@ fn main() {
             println!("  {name:44} p10 {:6.2}  p50 {:6.2}  p90 {:6.2}  max {:6.2}", pct(v, 10.0), pct(v, 50.0), pct(v, 90.0), pct(v, 100.0));
         }
     };
+    println!("  street-front houses more than 5 cm below their walk: {} of {}", gap.iter().filter(|g| **g > 0.05).count(), gap.len());
     show("wall to the walk's outer edge (m)", &setback);
     show("walk level minus the floor (m)", &gap);
     show("walk level minus the probes' surface (m)", &probe_below);
