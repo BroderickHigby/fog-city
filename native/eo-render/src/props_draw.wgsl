@@ -117,13 +117,28 @@ fn pr_vs_core(pos: vec3<f32>, normal: vec4<f32>, uv: vec2<f32>, color: vec4<f32>
     let is_leaf = (mflags & PR_LEAF) != 0u || ((mflags & (PR_PARK_BOT | PR_CUT)) == (PR_PARK_BOT | PR_CUT));
     var vpos = pos;
     if (PR_VERGE_LIFE && inst.model == PR_VERGE_BASE + 6u) {
-        // Smooth GPU distance thinning and height taper for 3D Golden Gate Park lawn sward (22..66 m).
+        // Uniform height taper into sunlit turf plane (24..56 m) with gentle late thinning (>34 m)
+        // so distant lawns blend seamlessly without sparse mid-range speckles.
         let cam_d = distance(inst.pos, pr.cam.xyz);
-        let keep = mix(1.0, 0.16, clamp((cam_d - 22.0) / 42.0, 0.0, 1.0));
-        let thin_k = 1.0 - smoothstep(keep, keep + 0.09, inst.slope);
-        let far_fade = 1.0 - smoothstep(46.0, 66.0, cam_d);
+        let keep = mix(1.0, 0.24, clamp((cam_d - 34.0) / 30.0, 0.0, 1.0));
+        let thin_k = 1.0 - smoothstep(keep, keep + 0.12, inst.slope);
+        let far_fade = 1.0 - smoothstep(24.0, 56.0, cam_d);
         let lh = thin_k * far_fade;
-        vpos = vec3<f32>(pos.x * mix(0.35, 1.0, lh), pos.y * lh, pos.z * mix(0.35, 1.0, lh));
+        vpos = vec3<f32>(pos.x * mix(0.45, 1.0, lh), pos.y * lh, pos.z * mix(0.45, 1.0, lh));
+    } else if (inst.model >= PR_HUMMINGBIRD - 3u && inst.model < PR_HUMMINGBIRD && pos.y > 0.024) {
+        // Organic per-plant height and gentle stem-lean variation across Conservatory annual beds
+        // (pinned below 2.4 cm so basal soil mulch chips & fallen petals stay planted flush).
+        let bcell = floor(inst.pos.xz * 20.0);
+        let bh = fract(sin(dot(bcell, vec2<f32>(12.9898, 78.233))) * 43758.5453);
+        let bx = fract(sin(dot(bcell + vec2<f32>(7.1, 3.3), vec2<f32>(39.346, 11.135))) * 43758.5453) - 0.5;
+        let bz = fract(sin(dot(bcell + vec2<f32>(2.9, 9.7), vec2<f32>(27.183, 63.726))) * 43758.5453) - 0.5;
+        let stem_k = clamp((pos.y - 0.024) / 0.36, 0.0, 1.0);
+        let h_scale = 0.84 + 0.34 * bh;
+        vpos = vec3<f32>(
+            pos.x + bx * 0.13 * stem_k,
+            0.024 + (pos.y - 0.024) * h_scale,
+            pos.z + bz * 0.13 * stem_k,
+        );
     }
     let world = pr_world_leaf(inst, vpos, uv, sway, is_leaf);
     var out: PrOut;
@@ -1965,44 +1980,57 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
         let near_k = 1.0 - smoothstep(0.0025, 0.022, fw);
         let mottle = pr_noise3(in.world * 22.0 + vec3<f32>(3.1, 1.7, 5.3));
         let is_green_leaf = s.albedo.g > max(s.albedo.r, s.albedo.b) * 1.04;
+        let is_leaf_litter = PR_VERGE_LIFE && inst.model == PR_VERGE_BASE + 9u;
+        let is_bed_mulch = is_park_bedding && !is_green_leaf && in.local.y < 0.026 && s.albedo.r < 0.34 && s.albedo.r >= s.albedo.b && s.albedo.r < s.albedo.g * 1.95;
         if (is_park_bedding || is_park_monkey) {
             let ph = st_hash(floor(inst.pos.xz * 20.0) + vec2<f32>(1.7, 4.3));
             let pv = st_hash(floor(inst.pos.xz * 20.0) + vec2<f32>(8.9, 2.1));
             if (is_green_leaf) {
-                let plant_tint = mix(vec3<f32>(0.84, 0.92, 0.80), vec3<f32>(1.14, 1.08, 0.88), ph) * (0.88 + 0.24 * pv);
+                // Organic per-plant leaf-age chlorophyll variety & deeper shaded lower-canopy AO.
+                let plant_tint = mix(vec3<f32>(0.78, 0.90, 0.78), vec3<f32>(1.16, 1.08, 0.84), ph) * (0.84 + 0.30 * pv);
+                let canopy_ao = mix(0.68, 1.04, smoothstep(0.02, 0.24, in.local.y));
                 s.albedo = s.albedo * plant_tint;
-            } else {
-                s.albedo = s.albedo * (0.90 + 0.20 * pv);
+                s.ao = s.ao * canopy_ao;
+            } else if (!is_bed_mulch) {
+                let bloom_shift = mix(vec3<f32>(0.90, 0.88, 0.92), vec3<f32>(1.08, 1.04, 0.96), ph);
+                s.albedo = s.albedo * bloom_shift * (0.88 + 0.24 * pv);
             }
         }
-        if (is_green_leaf) {
+        if (is_leaf_litter || is_bed_mulch) {
+            // Matte dried eucalyptus leaves, shredded bark strips, twigs, and organic bed mulch.
+            let bark_g = pr_noise3(in.world * 38.0 + vec3<f32>(5.2, 2.1, 8.7));
+            s.albedo = s.albedo * mix(1.0, 0.80 + 0.36 * (0.6 * bark_g + 0.4 * mottle), near_k);
+            s.rough = clamp(0.84 + 0.12 * (bark_g - 0.5), 0.76, 0.96);
+            s.ao = s.ao * mix(0.82, 1.0, smoothstep(0.0, 0.022, in.local.y));
+        } else if (is_green_leaf) {
             let is_lawn_sward = PR_VERGE_LIFE && inst.model == PR_VERGE_BASE + 6u;
             if (is_lawn_sward) {
-                // Velvety upward-biased turf normals & soft tip glow so blades melt seamlessly into park lawns.
+                // Terrain-calibrated sunlit velvety turf shading: smooth root-to-tip warmth without dark pinholes.
                 let along = clamp(in.uv.y, 0.0, 1.0);
-                let lawn_n = normalize(mix(s.n, vec3<f32>(0.0, 1.0, 0.0), 0.72));
+                let turf_drift = pr_noise3(in.world * 1.35 + vec3<f32>(2.4, 0.0, 6.1));
+                let lawn_n = normalize(mix(s.n, vec3<f32>(0.0, 1.0, 0.0), 0.84));
                 s.n = lawn_n;
                 n_light = lawn_n;
-                s.ao = s.ao * mix(0.86, 1.0, along);
-                s.albedo = s.albedo * (0.94 + 0.14 * mottle);
-                s.rough = clamp(0.60 + 0.10 * (mottle - 0.5), 0.48, 0.76);
-                blade_t = s.albedo * vec3<f32>(0.76, 0.98, 0.28) * (0.38 + 0.28 * along);
+                s.ao = s.ao * mix(0.90, 1.07, smoothstep(0.0, 0.78, along));
+                s.albedo = s.albedo * (0.98 + 0.12 * mottle) * (0.96 + 0.14 * turf_drift);
+                s.rough = clamp(0.76 + 0.10 * (mottle - 0.5), 0.66, 0.90);
+                blade_t = s.albedo * vec3<f32>(0.84, 1.02, 0.32) * (0.24 + 0.34 * along);
             } else {
-                // Botanical micro-veins (central midrib + chevron lateral veins) and waxy cuticle sheen.
+                // Soft velvety botanical satin (eliminating bright plastic highlights) with subtle venation.
                 let across = in.uv.x - 0.5;
                 let midrib = exp(-across * across * 85.0) * (1.0 - smoothstep(0.75, 1.0, in.uv.y));
                 let chevron = sin((in.uv.y - abs(across) * 0.72) * 56.0);
-                let vein = 1.0 + near_k * (0.14 * midrib + 0.065 * chevron + 0.14 * (mottle - 0.5));
+                let vein = 1.0 + near_k * (0.12 * midrib + 0.055 * chevron + 0.15 * (mottle - 0.5));
                 s.albedo = s.albedo * vein;
-                s.rough = clamp(mix(0.50, 0.36, near_k) + 0.08 * (mottle - 0.5), 0.30, 0.68);
-                // Backlit chlorophyll leaf translucency via shared blade transmission path.
-                blade_t = s.albedo * vec3<f32>(0.68, 0.96, 0.24) * select(0.45, 0.62, is_park_bedding || is_park_monkey);
+                s.rough = clamp(mix(0.72, 0.62, near_k) + 0.10 * (mottle - 0.5), 0.56, 0.84);
+                // Soft backlit chlorophyll leaf translucency via shared blade transmission path.
+                blade_t = s.albedo * vec3<f32>(0.64, 0.92, 0.22) * select(0.40, 0.54, is_park_bedding || is_park_monkey);
             }
         } else if (is_park_bedding || is_park_monkey) {
-            // Silky flower petals and crimson salvia calyces: soft velvety micro-grain + backlit glow.
-            s.albedo = s.albedo * mix(1.0, 0.92 + 0.18 * mottle, near_k);
-            s.rough = clamp(0.48 + 0.08 * (mottle - 0.5), 0.38, 0.64);
-            blade_t = s.albedo * vec3<f32>(0.96, 0.70, 0.56) * 0.68;
+            // Velvety flower petals and crimson salvia calyces: matte-silky micro-grain + backlit glow.
+            s.albedo = s.albedo * mix(1.0, 0.90 + 0.20 * mottle, near_k);
+            s.rough = clamp(0.62 + 0.10 * (mottle - 0.5), 0.52, 0.78);
+            blade_t = s.albedo * vec3<f32>(0.94, 0.68, 0.52) * 0.62;
         }
     } else if (pr_mallard(inst)) {
         let fw = length(dpx) + length(dpy);
