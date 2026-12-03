@@ -833,19 +833,21 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
             }
         }
         let cos_s = max(dot(ray, n), 0.0);
+        let cos_c = sqrt(1.0 - 1.0 / (WO_IOR * WO_IOR));
         if UW_RADIANCE {
             // Smooth Snell's-window transmission attenuation over a wide 25-deg cone around the
             // critical angle so turbid Bay water never snaps color from slate-blue to olive across 3 deg.
-            let win = smoothstep(0.50, 0.84, cos_s);
+            let win = smoothstep(cos_c - 0.05, cos_c + 0.22, cos_s);
             boundary_ext = mix(path_ext, kd * mix(0.68, 0.82, ocean), win);
         }
         if (f < 1.0) {
             w_atmo_g = i.atmo_gain;
             let air = refract(ray, -n, WO_IOR);
-            // Radiance / n² is invariant across a lossless interface; smooth pixel-averaged grazing
-            // Fresnel rolloff in turbid Bay water so ferry-pier-up shows silky glossy wave transitions.
-            let f_bay = mix(smoothstep(0.0, 0.98, f), 1.0 - smoothstep(0.54, 0.78, cos_s), 0.48 * (1.0 - ocean));
-            let f_blend = select(f, f_bay, UW_RADIANCE);
+            // Radiance / n² is invariant across a lossless interface; raise Fresnel C1-smoothly
+            // to 1.0 at the critical angle (cos_c) so turbid Bay grazing ripples in ferry-pier-up
+            // never jump discontinuously into TIR while interior Snell's window stays crisp.
+            let f_soft = max(f, 1.0 - smoothstep(cos_c, cos_c + mix(0.20, 0.05, ocean), cos_s));
+            let f_blend = select(f, f_soft, UW_RADIANCE);
             boundary = mix(uw_air_light(end, air) * (WO_IOR * WO_IOR), boundary, f_blend);
         }
         // Whitecap bubbles diffuse incident light on the underside.

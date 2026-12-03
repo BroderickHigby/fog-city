@@ -238,7 +238,7 @@ fn kf_fs(i:Out)->vec4f {
     let near_detail=exp(-60.*fp);
     // Natural golden-olive-amber Monterey bull kelp chlorophyll-fucoxanthin balance
     // (never pastel salmon-peach or flat cartoon orange).
-    var alb=i.color*vec3f(1.06,0.96,0.42);
+    var alb=i.color*vec3f(1.18,0.92,0.34);
     var thin=0.;
     var sheen=0.024;
     var spec_pow=14.;
@@ -271,9 +271,9 @@ fn kf_fs(i:Out)->vec4f {
         sheen=select(0.026,0.020*(0.35+0.90*b_mottle),role==2u);
         spec_pow=select(14.,9.,role==2u);
     } else {
-        // Gnarled holdfast root-knot bark texture
+        // Gnarled woody olive-brown holdfast root-knot bark texture
         let hf_n=stone_noise(world*42.);
-        alb*=0.76+0.44*hf_n;
+        alb*=vec3f(0.68,0.62,0.48)*(0.76+0.44*hf_n);
         bump_h=0.0042*(hf_n-0.5)*near_detail;
     }
     if abs(bump_h)>1e-5 { n=kf_bump(n,bump_h,i.world); }

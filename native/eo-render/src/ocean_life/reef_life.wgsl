@@ -75,10 +75,14 @@ fn rl_hash3(c:vec3f)->vec3f { return vec3f(grain(c),grain(c+vec3f(17.,3.,5.)),gr
 // A packed layer of round bodies of `cell` metres (polyps, barnacles):
 // x the body (1 at its centre, 0 between), y its rim, z the cell's hash.
 fn rl_cells(p:vec3f,cell:f32,fill:f32)->vec3f {
-    // The lattice turned off the rock's axes, with wide jitter: packed, not in rows.
+    // The lattice turned off the rock's axes; clamp radius <= 0.47 and keep the cell centre
+    // strictly inside [rad, 1-rad] so every body falls C1-smoothly to 0 BEFORE any cube wall
+    // (zero discontinuous step edges under screen-space dpdx/dpdy normal bump).
     let turn=mat3x3f(vec3f(.788,.497,-.363),vec3f(-.401,.862,.310),vec3f(.467,-.098,.879));
-    let q=turn*p/cell; let c=floor(q); let j=.12+.76*rl_hash3(c);
-    let r=length(q-c-j)/(fill*(.75+.25*grain(c+vec3f(3.,1.,9.))));
+    let q=turn*p/cell; let c=floor(q);
+    let rad=min(fill*(.75+.25*grain(c+vec3f(3.,1.,9.))),0.47);
+    let j=rad+(1.-2.*rad)*rl_hash3(c);
+    let r=length(q-c-j)/max(rad,1e-4);
     return vec3f(1.-smoothstep(.55,1.,r),smoothstep(.55,.8,r)*(1.-smoothstep(.85,1.,r)),grain(c));
 }
 // Smooth organic 2-octave FBM noise (no cell borders or polygonal steps).
@@ -214,25 +218,28 @@ fn rl_rock_cover(i:LifeOut,world:vec3f,n0:vec3f,footprint:f32)->RockCover {
         alb=bare*vec3f(0.84,0.88,0.82);
         rough=mix(0.42,0.78,mineral_m);
         if crust_w>.01 {
-            // Calcified crustose coralline: bumpy overlapping scalloped plates with raised rims
-            // and deep wine-rose/crimson tone (never smooth airbrushed pink clay).
-            let c_plates=rl_cells(p,.042,.78);
-            var mottle=0.5; var knob=0.;
-            if mid>.02 { mottle=mix(0.5,rl_fbm(p*7.5+3.),mid); }
-            if fine>.02 { knob=stone_noise(p*52.)*fine; }
-            var crust=mix(vec3f(.28,.085,.095),vec3f(.42,.135,.145),smoothstep(0.28,0.76,mottle))*(.76+.40*c_plates.x+.24*c_plates.y)*(.82+.34*scan_luma);
+            // Calcified crustose coralline: continuous organic scalloped lobes & crusty mineral
+            // texture (100% C1-continuous FBM/noise — zero cube-grid seams or tiled scales).
+            var mottle=0.5; var lobe=0.5; var knob=0.5;
+            if mid>.02 {
+                mottle=mix(0.5,rl_fbm(p*7.5+vec3f(3.1,7.4,1.9)),mid);
+                lobe=mix(0.5,0.5+0.5*sin(rl_fbm(p*5.2+vec3f(8.3,2.1,13.7))*11.5+mottle*3.0),mid);
+            }
+            if fine>.02 { knob=mix(0.5,stone_noise(p*58.+mottle*2.0),fine); }
+            let rim=smoothstep(0.62,0.92,lobe)*(1.-smoothstep(0.92,1.0,lobe));
+            var crust=mix(vec3f(.28,.09,.10),vec3f(.44,.15,.16),smoothstep(0.25,0.78,mottle))*(.80+.28*lobe+.18*rim)*(.82+.34*scan_luma);
             crust=mix(crust,vec3f(.26,.12,.13),barren*.22)*(1.-.10*barren);
-            alb=mix(alb,crust,crust_w*0.58);
-            h+=(.0095*c_plates.x*mid+.0065*(knob-0.5)*fine)*crust_w;
+            alb=mix(alb,crust,crust_w*0.56);
+            h+=(.0075*(lobe-0.5)*mid+.0070*(knob-0.5)*fine)*crust_w;
             rough=mix(rough,0.68,crust_w*0.55);
         }
         // Scattered rocky-reef barnacle rosettes & encrusting calcareous bumps on rock crowns.
-        let barn_patch=smoothstep(.56,.78,n3)*(top*0.75+wall*0.65)*(1.-foot);
+        let barn_patch=smoothstep(.58,.80,n3)*(top*0.75+wall*0.65)*(1.-foot);
         if barn_patch>.01 && mid>.02 {
-            let b_cells=rl_cells(p,.024,.54);
-            let b_alb=mix(vec3f(.34,.32,.27),vec3f(.08,.075,.07),smoothstep(.72,1.,b_cells.x));
-            alb=mix(alb,b_alb,b_cells.x*barn_patch*0.72*mid);
-            h+=.008*b_cells.x*barn_patch*mid;
+            let b_cells=rl_cells(p,.024,.44);
+            let b_alb=mix(vec3f(.24,.23,.19),vec3f(.06,.055,.05),smoothstep(.72,1.,b_cells.x));
+            alb=mix(alb,b_alb,b_cells.x*barn_patch*0.64*mid);
+            h+=.0065*b_cells.x*barn_patch*mid;
         }
         if turf_w>.01 {
             // Red algal turf: dark wet crimson-maroon velvety moss preserving crisp rock bump.
@@ -328,11 +335,11 @@ fn rl_life_albedo(i:LifeOut,footprint:f32)->vec3f {
             let osc=rl_cells(p,.03,.22);
             return rl_sponge_colour(h)*(.85+.25*stone_noise(p*140.)*fine)*(1.-.75*osc.x);
         }
-        case RL_CORALLINE: { return mix(vec3f(.38,.17,.22),vec3f(.62,.40,.44),a*a); }
+        case RL_CORALLINE: { return mix(vec3f(.44,.08,.09),vec3f(.70,.22,.20),a*a); }
         case RL_RED_TUFT: {
             // Rich wet burgundy-crimson Monterey foliose red algae on bushy 24-frond cluster
             // (modulated by baked inner-base cushion AO, never bright lavender origami stars).
-            let c=select(vec3f(.28,.042,.052),vec3f(.36,.065,.082),h>.5);
+            let c=select(vec3f(.36,.048,.055),vec3f(.46,.075,.085),h>.5);
             let rib=0.80+0.34*sin(p.y*110.+p.x*65.+3.*stone_noise(p*24.));
             return c*i.color.rgb*rib*(.75+.45*a);
         }
