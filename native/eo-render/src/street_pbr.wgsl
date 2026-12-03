@@ -2912,14 +2912,14 @@ fn ssl_walk(
         (*s).albedo = (*s).albedo * vec3<f32>(1.08, 1.07, 1.04) * (1.0 + 0.05 * broom);
         (*s).rough = clamp((*s).rough + 0.05 * broom, 0.55, 0.98);
 
-        // Recessed dirt-packed contraction joints with subtle normal bevel (always draw on
-        // semantic sidewalks where `sp_slabs` had no kerb gradient, e.g. corner aprons).
-        if (!SF_STREET_PBR || !SF_WALK_RELIEF || kd < 0.0 || gl < 0.3) {
-            let j_str = select(strength, 0.90, has_sem && (kd < 0.0 || gl < 0.3));
-            let jk = wx_band(dj, pitch * 0.0085, fw) * (0.65 + 0.35 * keep) * j_str;
-            (*s).albedo = (*s).albedo * (1.0 - 0.54 * jk);
-            (*s).ao = (*s).ao * (1.0 - 0.48 * jk);
-            (*s).rough = min(1.0, (*s).rough + 0.10 * jk);
+        // Recessed dirt-packed contraction joints with subtle normal bevel (always draw crisp
+        // 3 ft SF broom-finish scoring slabs on semantic `--streetscape-look` sidewalks!).
+        if (has_sem || !SF_STREET_PBR || !SF_WALK_RELIEF || kd < 0.0 || gl < 0.3) {
+            let j_str = select(strength, 0.92, has_sem);
+            let jk = wx_band(dj, pitch * 0.011, fw) * (0.72 + 0.28 * keep) * j_str;
+            (*s).albedo = (*s).albedo * (1.0 - 0.58 * jk);
+            (*s).ao = (*s).ao * (1.0 - 0.50 * jk);
+            (*s).rough = min(1.0, (*s).rough + 0.12 * jk);
             let nose = wx_band(abs(dj - 0.012), 0.008, fw) * keep * j_str;
             if (nose > 0.01) {
                 let da = min(pl.x, pitch - pl.x);

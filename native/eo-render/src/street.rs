@@ -215,8 +215,30 @@ pub fn set_semantics_provider(f: SemanticsProvider) {
 }
 
 pub fn tile_semantics(key: (i32, i32), mesh: &TileMesh) -> Option<Vec<StreetVertexSemantics>> {
-    let sem = SEMANTICS_PROVIDER.get()?(key, mesh)?;
-    (sem.len() == mesh.positions.len()).then_some(sem)
+    if let Some(sem) = SEMANTICS_PROVIDER.get().and_then(|f| f(key, mesh)) {
+        if sem.len() == mesh.positions.len() {
+            return Some(sem);
+        }
+    }
+    if mesh.semantics.len() == mesh.positions.len() && !mesh.semantics.is_empty() {
+        return Some(
+            mesh.semantics
+                .iter()
+                .map(|s| StreetVertexSemantics {
+                    surface_kind: s.surface_kind,
+                    material_id: s.material_id,
+                    lane_id: s.lane_id,
+                    uv: s.uv,
+                    wheel_path_coord: s.wheel_path_coord,
+                    stop_line_dist_m: s.stop_line_dist_m,
+                    gutter_dist_m: s.gutter_dist_m,
+                    wear_seed: s.wear_seed,
+                    flags: s.flags,
+                })
+                .collect(),
+        );
+    }
+    None
 }
 
 impl StreetPalette {

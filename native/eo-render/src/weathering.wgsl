@@ -190,6 +190,11 @@ fn wx_walk(s: ptr<function, Surface>, world: vec3<f32>, rel: vec3<f32>, cls: u32
             let g2 = wx_gum(q * 1.37 + vec2<f32>(5.1, 2.3), fw * 1.37, dens * 0.6);
             gum = select(gum, g2, g2.x > gum.x);
         }
+// sf:STREETSCAPE_LOOK+
+        if (SF_STREETSCAPE_LOOK) {
+            gum.x = gum.x * 0.22;
+        }
+// sf:end
         (*s).albedo = mix((*s).albedo, vec3<f32>(mix(WX_GUM_ALBEDO, WX_GUM_ALBEDO_OLD, gum.y)), gum.x);
         (*s).rough = mix((*s).rough, WX_GUM_ROUGH, gum.x);
     }
