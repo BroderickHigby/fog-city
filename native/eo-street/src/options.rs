@@ -40,6 +40,8 @@ pub struct StreetOptions {
     pub curb_top_fall: f64,
     pub sidewalk_cross_slope: f64,
     pub min_sidewalk_width: f64,
+    /// Legal maximum vehicle width (CVC 35100(a), `vehicle-width-max`), metres.
+    pub vehicle_width_max: f64,
     // verge bank and frontage
     pub verge_reach: f64,
     pub verge_grade_tan: f64,
@@ -273,8 +275,9 @@ impl StreetOptions {
         let l = root.get("lists").ok_or_else(|| anyhow!("street-options.json: no lists"))?;
         let w = root.get("centreLineWarrant").ok_or_else(|| anyhow!("street-options.json: no centreLineWarrant"))?;
         let lwl = d.get("lineWidthLocalM").and_then(|x| x.as_array()).ok_or_else(|| anyhow!("no lineWidthLocalM"))?;
+        let ca = CaStandards::bundled()?;
         Ok(Self {
-            driveway: crate::driveway::Dimensions::load(&CaStandards::bundled()?)?,
+            driveway: crate::driveway::Dimensions::load(&ca)?,
             pavement_repairs: PAVEMENT_REPAIRS.load(std::sync::atomic::Ordering::Relaxed),
             surveyed_junction: None,
             road_lift: num(o, "roadLift")?,
@@ -286,6 +289,7 @@ impl StreetOptions {
             curb_top_fall: num(o, "curbTopFall")?,
             sidewalk_cross_slope: num(o, "sidewalkCrossSlope")?,
             min_sidewalk_width: num(o, "minSidewalkWidth")?,
+            vehicle_width_max: ca.metric("vehicle-width-max")?,
             verge_reach: num(o, "vergeReach")?,
             verge_grade_tan: num(o, "vergeGradeTan")?,
             verge_min_reach: num(o, "vergeMinReach")?,

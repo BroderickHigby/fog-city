@@ -450,6 +450,12 @@ pub struct EntryGeom {
     /// where it is drawn whole; empty where no station is clipped.
     pub lo: Vec<f64>,
     pub hi: Vec<f64>,
+    /// (`seams`) when whole-lane snapping pulls `lo`/`hi` inward from the busier
+    /// road's edge to avoid leaving an undrivable partial-lane sliver, these hold
+    /// the raw clipped boundary so the snapped-off wedge is paved as a raised
+    /// concrete gore/median instead of an open gap; empty where none.
+    pub seam_gore_lo: Vec<f64>,
+    pub seam_gore_hi: Vec<f64>,
     /// (`seams`) the datums were moved to meet a busier run's surface.
     pub seamed: bool,
     /// (`seams`) a run clipped by a busier one at another level: the busier
@@ -916,6 +922,49 @@ impl StreetWorld {
                         ([apex, p0, p1, apex], [col(inner, gsn), col(u0, gsw), col(u1, gsw), col(inner, gsn)], [kd(hn, inner), kd(hw, u0), kd(hw, u1), kd(hn, inner)])
                     };
                     m.quad_kerb(Layer::Carriageway, q, c, k);
+                }
+            }
+            // (`seams`) flush paved shoulder/gore over any partial-lane strip
+            // snapped off to prevent undrivable seam slivers (keeps surface closed
+            // without introducing a sudden raised curb inside a merge/parallel zone).
+            if !g.seam_gore_lo.is_empty() && ch - cl > 1e-4 {
+                let gore_lo_a = g.seam_gore_lo[i].clamp(-ha, cla);
+                let gore_lo_b = g.seam_gore_lo[i + 1].clamp(-hb, clb);
+                if (cla - gore_lo_a > 0.02) || (clb - gore_lo_b > 0.02) {
+                    let ya_in = g.pavement_y(o, i, cla, ha);
+                    let yb_in = g.pavement_y(o, i + 1, clb, hb);
+                    let ya_out = g.pavement_y(o, i, gore_lo_a, ha);
+                    let yb_out = g.pavement_y(o, i + 1, gore_lo_b, hb);
+                    m.quad_kerb(
+                        Layer::Carriageway,
+                        [
+                            p3(a.at(gore_lo_a), ya_out),
+                            p3(b.at(gore_lo_b), yb_out),
+                            p3(b.at(clb), yb_in),
+                            p3(a.at(cla), ya_in),
+                        ],
+                        [gutter; 4],
+                        [0.0, 0.0, kd(hb, clb), kd(ha, cla)],
+                    );
+                }
+                let gore_hi_a = g.seam_gore_hi[i].clamp(cha, ha);
+                let gore_hi_b = g.seam_gore_hi[i + 1].clamp(chb, hb);
+                if (gore_hi_a - cha > 0.02) || (gore_hi_b - chb > 0.02) {
+                    let ya_in = g.pavement_y(o, i, cha, ha);
+                    let yb_in = g.pavement_y(o, i + 1, chb, hb);
+                    let ya_out = g.pavement_y(o, i, gore_hi_a, ha);
+                    let yb_out = g.pavement_y(o, i + 1, gore_hi_b, hb);
+                    m.quad_kerb(
+                        Layer::Carriageway,
+                        [
+                            p3(a.at(cha), ya_in),
+                            p3(b.at(chb), yb_in),
+                            p3(b.at(gore_hi_b), yb_out),
+                            p3(a.at(gore_hi_a), ya_out),
+                        ],
+                        [gutter; 4],
+                        [kd(ha, cha), kd(hb, chb), 0.0, 0.0],
+                    );
                 }
             }
             // (`seams`) a busier run at another level along a clipped edge: a face between the two.
