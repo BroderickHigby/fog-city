@@ -151,6 +151,10 @@ impl LiftVisuals {
             }
             (None, None) => {}
         }
+        // each shown car's pose for the city shader's lift finishes (eo-render lift_car.rs), every frame
+        if eo_landmarks::features::lift_interior() {
+            eo_render::lift_car::set_cars(&self.cars.iter().map(|c| c.map(|c| ([c.centre.x, c.centre.y, c.centre.z], c.yaw))).collect::<Vec<_>>());
+        }
         if self.started && self.cars == before {
             return vec![];
         }
