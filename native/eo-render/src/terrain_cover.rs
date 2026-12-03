@@ -71,10 +71,10 @@ pub const SCRUB_LITTER: [f32; 3] = [0.075, 0.064, 0.046];
 /// Coastal scrub's foliage (coyote brush, *Baccharis pilularis*: dark olive), between the far
 /// layer's `FAR_SCRUB` and the macro map's scrub class (INFERRED); wood the far layer's `FAR_TREE`.
 pub const SCRUB: [f32; 3] = [0.058, 0.066, 0.034];
-/// Coastal scrub's mounds: cells of 2.4 m, radii 0.34-0.6 of the cell (0.8-1.4 m), domes 0.7
+/// Coastal scrub's mounds: cells of 2.4 m, radii 0.3-0.75 of the cell (0.7-1.8 m), domes 0.7
 /// of the radius high (`landmarks_surface.wgsl` `nt_cover`'s brush; mounds 1-4 m across, the brief).
 pub const SCRUB_CELL: f32 = 2.4;
-pub const SCRUB_R: [f32; 2] = [0.34, 0.6];
+pub const SCRUB_R: [f32; 2] = [0.3, 0.75];
 pub const SCRUB_HR: f32 = 0.7;
 pub const SCRUB_BR: f32 = 0.7;
 pub const SCRUB_HB: f32 = 1.0;
@@ -96,6 +96,13 @@ pub const WOOD_CROWNS_M: [f32; 2] = [150.0, 300.0];
 /// scrub tone is g/r 1.29 at 0.053, its groves 1.76 at 0.032, its straw 0.91.
 pub const TENDED_GR: [f32; 2] = [1.35, 1.5];
 pub const TENDED_L: [f32; 2] = [0.065, 0.085];
+/// A park lawn's tone (ground2.rs `LAWN_PAIR`, luminance 0.15-0.19) against a yard's (0.094).
+pub const LAWN_L: [f32; 2] = [0.11, 0.13];
+/// A park lawn's tone on a face steeper than this (rise over run) is a wild park's vegetated
+/// slope, not a mown lawn: ground2.rs `hill_tone` greens toward the park's own lawn tone where
+/// the measured vegetation share is high, and the mown, irrigated lawns `--mown-grass` keeps
+/// on slopes lie on gentle ground (Dolores Park's to about 0.25; INFERRED).
+pub const LAWN_STEEP: [f32; 2] = [0.32, 0.5];
 /// The share of a material vertex's open ground left grass on a face too steep for the old
 /// sward rule (the rest the image's pale share; INFERRED).
 pub const REGROW_OPEN: f32 = 0.85;
@@ -206,6 +213,9 @@ pub fn constants_wgsl() -> String {
     s += &v2("NG_Q_SCRUB", d.q_scrub);
     s += &v2("NG_TENDED_GR", TENDED_GR);
     s += &v2("NG_TENDED_L", TENDED_L);
+    s += &v2("NG_LAWN_L", LAWN_L);
+    s += &v2("NG_LAWN_STEEP", LAWN_STEEP);
+    s += &v3("NG_ROCK", crate::farshore::FAR_ROCK);
     s += &v3("NG_SOIL", soil);
     s += &v3("NG_FAR_SCRUB", fs);
     s += &v2("NG_SWARD_SLOPE", [sw[0] as f32, sw[1] as f32]);
@@ -215,7 +225,7 @@ pub fn constants_wgsl() -> String {
 }
 
 const SRC: &str = include_str!("terrain_cover.wgsl");
-const CITY_MARK: &str = "// ng:city";
+const CITY_MARK: &str = "\n// ng:city\n";
 
 /// The core (no bindings, no globals): the far layer's part.
 pub fn core_wgsl() -> String {
@@ -277,13 +287,15 @@ pub fn decode(c: [f32; 3], d: &Decode) -> [f32; 6] {
 
 /// `ng_wild`: the share of a vertex tone that is unbuilt, unirrigated ground.
 #[cfg_attr(not(test), allow(dead_code))]
-pub fn wild(t: [f32; 3], d: &Decode) -> f32 {
+pub fn wild(t: [f32; 3], slope: f32, d: &Decode) -> f32 {
     let lum = luma(t);
     let gr = t[1] / t[0].max(1e-5);
     let bg = t[2] / t[1].max(1e-5);
-    let lawn = smoothstep(TENDED_GR[0], TENDED_GR[1], gr) * smoothstep(TENDED_L[0], TENDED_L[1], lum);
+    let green = smoothstep(TENDED_GR[0], TENDED_GR[1], gr);
+    let yard = green * smoothstep(TENDED_L[0], TENDED_L[1], lum) * (1.0 - smoothstep(LAWN_L[0], LAWN_L[1], lum));
+    let lawn = green * smoothstep(LAWN_L[0], LAWN_L[1], lum) * (1.0 - smoothstep(LAWN_STEEP[0], LAWN_STEEP[1], slope));
     let neutral = smoothstep(d.bg_pave[0], d.bg_pave[1], bg);
-    (1.0 - lawn) * (1.0 - neutral) * smoothstep(0.006, 0.012, lum)
+    (1.0 - yard) * (1.0 - lawn) * (1.0 - neutral) * smoothstep(0.006, 0.012, lum)
 }
 
 /// `ng_culm` and `ng_floor`.
@@ -300,6 +312,24 @@ pub fn culm(dry: f32, green_k: f32) -> [f32; 3] {
 pub fn floor(dry: f32) -> [f32; 3] {
     let d = dry.clamp(0.0, 1.0);
     [0, 1, 2].map(|i| FLOOR_GREEN[i] + (FLOOR_CURED[i] - FLOOR_GREEN[i]) * d)
+}
+
+/// `ng_far_grass`: the sward's mean seen from afar.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn far_grass(dry: f32, green_k: f32) -> [f32; 3] {
+    let (c, f) = (culm(dry, green_k), floor(dry));
+    [0, 1, 2].map(|i| (0.7 * c[i] + 0.3 * f[i]) * 0.92)
+}
+
+/// `ng_sward_gain`: the gain that puts the sward's mean at the reference geometry on `target`.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn sward_gain(c: [f32; 3], f: [f32; 3], target: [f32; 3]) -> f32 {
+    let lam = -(1.0 - GRASS_COVER).ln();
+    let s = go(lam, 1.0, 1.0, 0.0, TUFT_BR, TUFT_HB);
+    let sun: [f32; 3] = [0, 1, 2].map(|i| s[3] * c[i] + s[0] * f[i]);
+    let sky: [f32; 3] = [0, 1, 2].map(|i| s[2] * c[i] + s[1] * f[i] * (0.5 + 0.5 * (-lam).exp()));
+    let m = [0, 1, 2].map(|i| sky[i] + (sun[i] - sky[i]) * 0.8);
+    luma(target) / luma(m).max(1e-4)
 }
 
 /// The geometry of one pixel: the ground normal, toward the sun, toward the eye.
@@ -343,8 +373,9 @@ pub fn ground_albedo(shares: [f32; 4], dry: f32, north: f32, g: &View, share: f3
     let a = angles(g);
     let green_k = (0.5 * north.max(0.0)).clamp(0.0, 1.0);
     let cover = (GRASS_COVER * (1.0 + 0.12 * north)).clamp(0.05, 0.95);
-    let c = culm(dry, green_k);
-    let f = floor(dry);
+    let (c, f) = (culm(dry, green_k), floor(dry));
+    let k = sward_gain(c, f, far_grass(dry, green_k));
+    let (c, f) = (c.map(|v| v * k), f.map(|v| v * k));
     let lam = -(1.0 - cover.clamp(0.02, 0.97)).ln();
     let s = go(lam, a[0], a[1], a[2], TUFT_BR, TUFT_HB);
     let mut sun = [0, 1, 2].map(|i| s[3] * c[i] + s[0] * f[i]);
@@ -450,6 +481,9 @@ mod tests {
         assert_eq!(a, b);
         assert!(!crate::look::ShaderFeatures::ALL.natural_ground && !crate::look::ShaderFeatures::NONE.natural_ground);
         assert!(!crate::look::LookOptions::default().natural_ground);
+        // the far layer's part is the core alone, the whole core
+        assert_eq!(SRC.matches(CITY_MARK).count(), 1);
+        assert!(core_wgsl().contains("fn ng_far_grass") && !core_wgsl().contains("fn ng_ground"));
     }
 
     /// Two climates: a north-facing 30 degree shrub slope in spring is darker and greener
@@ -468,6 +502,17 @@ mod tests {
         // and the cured grass reads as straw: r/g 1.1-1.35 (the brief's cured-grass target)
         let rg = 1.0 / gr(summer);
         assert!((1.05..1.4).contains(&rg), "summer r/g {rg}");
+    }
+
+    /// The sward's mean at the reference geometry is the far layer's grass (one brightness
+    /// where the city's ground meets the far land), in every season.
+    #[test]
+    fn the_sward_meets_the_far_grass() {
+        for dry in [0.0, 0.5, 1.0] {
+            let a = ground_albedo([1.0, 0.0, 0.0, 0.0], dry, 0.0, &View { n: [0.0, 1.0, 0.0], l: dir(45.0, 180.0), v: dir(45.0, 90.0) }, 0.8);
+            let t = far_grass(dry, 0.0);
+            assert!((lum(a) / luma(t) - 1.0).abs() < 0.03, "dry {dry}: {a:?} against {t:?}");
+        }
     }
 
     /// A closed canopy hides its floor at a grazing view: the floor seen falls toward zero
@@ -520,13 +565,15 @@ mod tests {
         assert!(k([0.25, 0.25, 0.25])[5] > 0.9, "paving");
         let tone = |c: [u8; 3]| c.map(|v| (v as f32 / 255.0).powf(2.2));
         // ground2.rs: the lawn pair, the yard green, paving; the straw, scrub and grove line
-        for t in [[0x56, 0x76, 0x3f], [0x66, 0x81, 0x4b], [74, 92, 56], [90, 90, 87], [122, 122, 117]] {
-            assert!(wild(tone(t), &d) < 0.05, "{t:?} is tended or paved: {}", wild(tone(t), &d));
+        for (t, slope) in [([0x56, 0x76, 0x3f], 0.1), ([0x66, 0x81, 0x4b], 0.25), ([74, 92, 56], 0.6), ([90, 90, 87], 0.0), ([122, 122, 117], 0.3)] {
+            assert!(wild(tone(t), slope, &d) < 0.05, "{t:?} at {slope} is tended or paved: {}", wild(tone(t), slope, &d));
         }
         for t in [[146, 140, 108], [160, 154, 120], [60, 68, 44], [40, 54, 34]] {
-            assert!(wild(tone(t), &d) > 0.95, "{t:?} is wild: {}", wild(tone(t), &d));
+            assert!(wild(tone(t), 0.1, &d) > 0.95, "{t:?} is wild: {}", wild(tone(t), 0.1, &d));
         }
+        // a wild park's lawn-toned steep face (ground2.rs `hill_tone` at a high share) is wild
+        assert!(wild(tone([0x56, 0x76, 0x3f]), 0.6, &d) > 0.95);
         let far = crate::farshore::FAR_GRASS_GOLDEN;
-        assert!(wild(far, &d) > 0.95 && k(far)[0] > 0.9);
+        assert!(wild(far, 0.3, &d) > 0.95 && k(far)[0] > 0.9);
     }
 }

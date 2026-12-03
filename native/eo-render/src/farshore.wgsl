@@ -372,7 +372,14 @@ fn fs_cover(p: vec2<f32>, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, fp: f32, woo
     // the grass: drier on the south faces and the ridges, greener in the swales
     let dry_g = clamp(dry + 0.22 * south - 0.18 * smoothstep(0.5, 0.7, valley), 0.0, 1.0);
     let tone = 0.82 + 0.36 * fs_fbm(p + vec2<f32>(41.0, 5.0), 120.0, 4, fp);
+// sf:end
+// sf:HILLS&!NATURAL_GROUND+
     var grass = mix(vec3<f32>(0.065, 0.100, 0.034), vec3<f32>(0.230, 0.172, 0.092), dry_g) * tone;
+// sf:end
+// sf:HILLS&NATURAL_GROUND+
+    var grass = ng_far_grass(dry_g, 0.5 * clamp(north, 0.0, 1.0) + 0.6 * smoothstep(0.5, 0.7, valley)) * tone; // (`--natural-ground`) the city's sward seen from afar
+// sf:end
+// sf:HILLS+
     grass = mix(grass, vec3<f32>(0.165, 0.152, 0.128), rock * 0.85); // weathered sandstone and greywacke
     grass = mix(grass, vec3<f32>(0.065, 0.075, 0.048), marsh);
     let town = vec3<f32>(0.092, 0.094, 0.088) * (0.75 + 0.55 * fs_fbm(p + vec2<f32>(3.0, 77.0), 200.0, 4, fp));

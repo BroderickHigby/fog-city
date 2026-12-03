@@ -3,8 +3,8 @@
 // statistical canopy over its floor, from class shares, the ground's slope and aspect,
 // the season, the sun and the eye. This file is in a shader only with the switch on.
 //
-// The core (to `// ng:city`) is pure: no bindings, no globals but its constants (the NG_*
-// header terrain_cover.rs generates). The city terrain's entry `ng_ground` follows it.
+// The core (to the city mark below) is pure: no bindings, no globals but its constants (the
+// NG_* header terrain_cover.rs generates). The city terrain's entry `ng_ground` follows it.
 //
 // The model (each constant's source in terrain_cover.rs):
 // * Classes, not colours. The aerial macro map (or the vertex tone where it has none) is
@@ -108,6 +108,12 @@ fn ng_floor(dry: f32) -> vec3<f32> {
     return mix(NG_FLOOR_GREEN, NG_FLOOR_CURED, clamp(dry, 0.0, 1.0));
 }
 
+// The sward's mean seen from afar (the far layer's grass): most of what the eye sees is
+// culms, most of them lit, the floor's share between (INFERRED: 70 % culms, 0.92 lit).
+fn ng_far_grass(dry: f32, green_k: f32) -> vec3<f32> {
+    return (0.7 * ng_culm(dry, green_k) + 0.3 * ng_floor(dry)) * 0.92;
+}
+
 // The grass sward (tufts of `cover` over the floor) as (sun, sky) albedos, with the
 // culms' forward scatter toward the sun (`fwd`, 0..1: the sun behind the tips).
 struct NgPair {
@@ -122,6 +128,16 @@ fn ng_sward(cover: f32, ang: vec4<f32>, culm: vec3<f32>, floor_c: vec3<f32>, fwd
     o.sun = go.w * culm + go.x * floor_c + go.z * transmit * culm * fwd;
     o.sky = go.z * culm + go.y * floor_c * (0.5 + 0.5 * exp(-lam));
     return o;
+}
+
+// The gain that puts the sward's mean (80 % sun) at the reference geometry (the sun and
+// the eye 45 degrees up, 90 degrees of azimuth apart) on `goal`'s luminance: the far
+// layer's grass and the city's sward meet in one brightness, the model keeping only the
+// angular play (the hotspot, the grazing views, the backlit tips) and the cover's.
+fn ng_sward_gain(c: vec3<f32>, f: vec3<f32>, goal: vec3<f32>) -> f32 {
+    let r = ng_sward(NG_GRASS_COVER, vec4<f32>(1.0, 1.0, 0.0, 1.0), c, f, 0.0, vec3<f32>(0.0));
+    let y = vec3<f32>(0.2126, 0.7152, 0.0722);
+    return dot(goal, y) / max(dot(mix(r.sky, r.sun, 0.8), y), 1e-4);
 }
 
 // One layer of crowns over a floor (sun, sky albedos) as the aggregate: crowns of albedo
@@ -279,13 +295,19 @@ fn ng_decode(c: vec3<f32>) -> NgShares {
 // a yard's green (bright and green: ground2.rs's lawn and yard tones, g/r over 1.45 and
 // luminance over 0.08; the hills' scrub tone is darker, their straw redder), not paving
 // or bare fill (near neutral: b/g over 0.7; natural ground's tones 0.35-0.6).
-fn ng_wild(t: vec3<f32>) -> f32 {
+fn ng_wild(t: vec3<f32>, slope: f32) -> f32 {
     let lum = dot(t, vec3<f32>(0.2126, 0.7152, 0.0722));
     let gr = t.g / max(t.r, 1e-5);
     let bg = t.b / max(t.g, 1e-5);
-    let lawn = smoothstep(NG_TENDED_GR.x, NG_TENDED_GR.y, gr) * smoothstep(NG_TENDED_L.x, NG_TENDED_L.y, lum);
+    let green = smoothstep(NG_TENDED_GR.x, NG_TENDED_GR.y, gr);
+    // a yard's green (darker than a park lawn's) is tended anywhere; a park lawn's tone on
+    // gentle ground too, but on a face steeper than NG_LAWN_STEEP it is a wild park's
+    // vegetated slope (ground2.rs `hill_tone` greens toward the park's own lawn tone where
+    // the measured vegetation share is high; mown, irrigated lawns are on gentle ground)
+    let yard = green * smoothstep(NG_TENDED_L.x, NG_TENDED_L.y, lum) * (1.0 - smoothstep(NG_LAWN_L.x, NG_LAWN_L.y, lum));
+    let lawn = green * smoothstep(NG_LAWN_L.x, NG_LAWN_L.y, lum) * (1.0 - smoothstep(NG_LAWN_STEEP.x, NG_LAWN_STEEP.y, slope));
     let neutral = smoothstep(NG_BG_PAVE.x, NG_BG_PAVE.y, bg);
-    return (1.0 - lawn) * (1.0 - neutral) * smoothstep(0.006, 0.012, lum);
+    return (1.0 - yard) * (1.0 - lawn) * (1.0 - neutral) * smoothstep(0.006, 0.012, lum);
 }
 
 // The material patches' vertex (terrain_detail.rs `Materials`): the substrate's colour is
@@ -345,7 +367,7 @@ fn ng_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: vec
         let vl = dot(vcol, vec3<f32>(0.2126, 0.7152, 0.0722));
         wild = 1.0 - step(aux.y, 0.5 / 127.0) * smoothstep(1.55, 1.4, vq) * smoothstep(0.11, 0.14, vl);
     } else {
-        wild = ng_wild(vcol);
+        wild = ng_wild(vcol, slope);
         if (wild <= 0.0) {
             return;
         }
@@ -356,7 +378,7 @@ fn ng_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: vec
         }
         sh = ng_decode(src);
     }
-    let kmix = wild * (1.0 - sh.own) * (1.0 - rock);
+    let kmix = wild * (1.0 - sh.own);
     if (kmix <= 0.0) {
         return;
     }
@@ -379,7 +401,8 @@ fn ng_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: vec
     // the trails and slips: soil against the sward with a worn edge (thinner, shorter grass)
     let floor_w = grass + soil;
     var bare = soil / max(floor_w, 1e-4);
-    bare = smoothstep(0.2, 0.8, bare + (tuft - 0.5) * 0.45);
+    let wear = ng_fbm(p + vec2<f32>(17.0, 3.0), 3.0, 3, fw);
+    bare = smoothstep(0.08, 0.92, bare + (wear - 0.5) * 0.55 + (tuft - 0.5) * 0.25);
     let worn = 1.0 - abs(bare * 2.0 - 1.0); // the edge band
     // the sun's share of the light here (its shadows taken), luminance-weighed
     let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
@@ -395,8 +418,11 @@ fn ng_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: vec
     // (herb), thinner at the worn edge; the culms seen against the sun transmit
     let green_k = clamp(0.5 * max(north, 0.0) + sh.herb / nat, 0.0, 1.0);
     let cover = clamp(NG_GRASS_COVER * (0.7 + 0.6 * tuft) * (1.0 - NG_WORN_THIN * worn) * (1.0 + 0.12 * north) * mix(0.9, 1.1, f_mid), 0.05, 0.95);
-    let culm = ng_culm(dry, green_k) * (0.88 + 0.24 * f_big) * (0.92 + 0.16 * f_mid);
-    var floor_c = ng_floor(dry);
+    let c0 = ng_culm(dry, green_k);
+    let f0 = ng_floor(dry);
+    let k_ref = ng_sward_gain(c0, f0, ng_far_grass(dry, green_k));
+    let culm = c0 * k_ref * (0.88 + 0.24 * f_big) * (0.92 + 0.16 * f_mid);
+    var floor_c = f0 * k_ref;
     // the fine thatch and litter near the eye: stems, duff and bare crumbs at 5-20 cm
     let fine = 1.0 - smoothstep(0.012, 0.04, fw);
     if (fine > 0.0) {
@@ -424,7 +450,12 @@ fn ng_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: vec
     scrub = scrub * scrub_far;
     wood = wood * wood_far;
     let thin = ng_fbm(p + vec2<f32>(7.0, 29.0), 12.0, 3, fw);
-    let f_s = clamp(scrub * (0.8 + 0.35 * thin) * (1.0 + 0.15 * north), 0.0, 0.94);
+    // coastal scrub grows in clumps and masses, not as an even scatter: the share decides
+    // how much of the ground the clumps hold (a dithered threshold on a 1-6 m field)
+    let clump = ng_fbm(p + vec2<f32>(53.0, 19.0), 6.0, 3, fw);
+    let ce = clamp(fw / 3.0, 0.06, 0.3);
+    let scrub_in = smoothstep(0.5 - ce, 0.5 + ce, scrub * (1.0 + 0.15 * north) + (clump - 0.5) * 0.9);
+    let f_s = clamp(scrub_in * (0.8 + 0.2 * thin), 0.0, 0.94);
     let f_w = clamp(wood * (0.75 + 0.3 * thin), 0.0, 0.95);
     let tone = 0.85 + 0.3 * ng_fbm(p + vec2<f32>(91.0, 3.0), 22.0, 2, fw);
     let scrub_c = NG_SCRUB * tone;
@@ -477,6 +508,12 @@ fn ng_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: vec
             lw.sky = mix(lw.sky, r.sky, k_w);
         }
         alb = mix(lw.sky, lw.sun, share);
+    }
+    if (rock > 0.0) {
+        // the bare rock past where a soil holds: weathered greywacke and chert, lit as the
+        // ground is (the scan's relief stays in the normal)
+        let rk = ng_fbm(p + vec2<f32>(23.0, 61.0), 7.0, 3, fw);
+        alb = mix(alb, NG_ROCK * (0.78 + 0.44 * rk) * (0.9 + 0.2 * f_mid), rock);
     }
     (*s).albedo = mix((*s).albedo, max(alb, vec3<f32>(0.0)), kmix);
     (*s).rough = mix((*s).rough, 0.94, kmix);
