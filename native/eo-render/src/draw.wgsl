@@ -2265,6 +2265,11 @@ fn shade(in: VOut) -> vec4<f32> {
         nt_bare(&s, nb_w, in.world, n, dpx, dpy); // (`--bare-ground`) gravel, fines and weeds; a revetment's rock (landmarks_surface.wgsl)
     }
 // sf:end
+// sf:NATURAL_GROUND+
+    if (cc0_plain || gg3_ground) {
+        ng_ground(&s, in.world, n, dpx, dpy, vcol, in.aux, gg3_ground); // (`--natural-ground`) wild grass, scrub, wood and trails as a canopy (terrain_cover.wgsl)
+    }
+// sf:end
     if (LM_GG_SURFACES && cc0_terrain && textureNumLayers(street_albedo) == 3u && in.world.y > LM_SEA_LEVEL_Y) {
         let p = in.world.xz;
         let wide = marin_image(s.albedo, LM_MARIN_WIDE, 0., p, dpx.xz, dpy.xz);

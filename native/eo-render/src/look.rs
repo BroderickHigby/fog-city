@@ -518,6 +518,11 @@ pub struct LookOptions {
     /// the mapped lawns as a mown sward: clumped narrow blades lit as a canopy (eo-render
     /// lawn_blades_sward.rs) and the lawn material past them (turf_sward.wgsl, `sf:TURF_SWARD`).
     pub turf_sward: bool,
+    /// (`--natural-ground` / `--no-natural-ground`; off by default in every tier and in the play
+    /// look) Unbuilt, unirrigated ground (hills, coastal scrub, wild grassland, trails) as a
+    /// statistical canopy over its floor from class shares, slope, aspect and the season
+    /// (terrain_cover.rs, terrain_cover.wgsl; `ShaderFeatures::natural_ground`).
+    pub natural_ground: bool,
     /// (`--rt-local-lights` / `--no-rt-local-lights`; default on when RT is active) Evaluate
     /// `SkyGpu`'s real per-frame `lt_frame` local lights (streetlamps, storefronts, neon signs,
     /// vehicle headlights/taillights) on night `RtScene` hits instead of the legacy 28 m
@@ -823,6 +828,7 @@ impl Default for LookOptions {
             hybrid_rooms: false,
             rt_shadows: false,
             turf_sward: false,
+            natural_ground: false,
             rt_local_lights: true,
             street_pbr: false,
             air_lens: false,
@@ -1856,6 +1862,10 @@ pub struct ShaderFeatures {
     /// (`--turf-sward`) the lawn sward's material (turf_sward.wgsl, `// sf:TURF_SWARD+`, with
     /// `NATURE_TURF`). Opt-in (`ALL` and `NONE` leave it false: the shader text as before).
     pub turf_sward: bool,
+    /// (`--natural-ground`) the natural ground's canopy model: terrain_cover.wgsl appended to the
+    /// city and far-layer shaders, draw.wgsl's `// sf:NATURAL_GROUND+` hook. Opt-in (`ALL` and
+    /// `NONE` leave it false).
+    pub natural_ground: bool,
     /// Pillar 5 TAA polish + wire/curb/window anti-shimmer (`--taa-polish`; `SF_TAA_POLISH`,
     /// `// sf:TAA_POLISH+`). Opt-in (`ALL` and `NONE` leave it false so `medium` stays bit-identical).
     pub taa_polish: bool,
@@ -1948,6 +1958,7 @@ impl ShaderFeatures {
         hybrid_rooms: false,
         rt_shadows: false,
         turf_sward: false,
+        natural_ground: false,
         taa_polish: false,
         taau: false,
         rcas: false,
@@ -1994,6 +2005,7 @@ impl ShaderFeatures {
         hybrid_rooms: false,
         rt_shadows: false,
         turf_sward: false,
+        natural_ground: false,
         taa_polish: false,
         taau: false,
         rcas: false,
@@ -2095,6 +2107,7 @@ impl ShaderFeatures {
             hybrid_rooms: o.hybrid_rooms,
             rt_shadows: o.rt_shadows,
             turf_sward: o.turf_sward,
+            natural_ground: o.natural_ground,
             taa_polish: o.sky.taa_polish,
             taau: o.sky.render_scale < 0.999 || o.sky.taa_polish,
             rcas: o.sky.rcas,
@@ -2226,6 +2239,7 @@ impl ShaderFeatures {
         l.glass_rt &= self.glass_rt;
         l.hybrid_rooms &= self.hybrid_rooms;
         l.rt_shadows &= self.rt_shadows;
+        l.natural_ground &= self.natural_ground;
         l.street_pbr &= self.street_pbr;
         l.sky.taa_polish &= self.taa_polish;
         if !self.taau {
@@ -2498,6 +2512,9 @@ fn sf_select_with(src: &str, weather_fx_floor: bool, aaa_buildings: bool) -> Str
         "SHADE_FIX" => crate::shade_fix::enabled(),
         // (`--turf-sward`) the lawn sward's material, with the turf (`--no-turf` drops it as it drops the blades)
         "TURF_SWARD" => f.turf_sward && f.nature & NATURE_TURF != 0,
+        // (`--natural-ground`) the terrain's hook: the city's pipelines and the far layer only (the
+        // props', agents' and hlod pipelines never draw the terrain: their shaders as before)
+        "NATURAL_GROUND" => f.natural_ground && weather_fx_floor,
         // Pillar 5 camera & post-processing polish (opt-in; compiled out when off so `medium` stays bit-identical).
         // `TAA_POLISH` and `TAAU` stay out of `props_city_base_source()` (`prop-opaque`/`prop-cutout`),
         // `agents`, and `hlod-draw` (`weather_fx_floor == false`), keeping those shaders well under
@@ -3649,6 +3666,7 @@ fn city_shader_parts_ex(ambient: crate::ambient::ShaderLevels, shadow: ShadowLev
         + &crate::escalators::wgsl() // (`--subway`) the running escalators' belts (`// sf:ESCALATORS`: out without one)
         + &crate::lift_car::wgsl() // a lift car's finishes (`// sf:LIFT_CAR`: out without a finished car)
         + &crate::aerial_ground::wgsl() // the open ground's colour from the aerial survey (`--no-aerial-ground`)
+        + &if shader_features().natural_ground { crate::farshore::terrain_cover::city_wgsl() } else { String::new() } // (`--natural-ground`) the natural ground's canopy model
         + "\n" + include_str!("far_box.wgsl") // the far box's facade
         + &crate::lawn_blades::sward::wgsl() // (`--turf-sward`) the lawn sward's material and presets: nothing without it
         + if shader_features().park_margins { include_str!("park_margins.wgsl") } else { "\nfn park_margin_sample(p:vec2<f32>) -> vec4<f32> {return vec4<f32>(3.0,9.0,-128.0,0.0); }\n" }
