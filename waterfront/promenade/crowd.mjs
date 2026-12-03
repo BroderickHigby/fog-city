@@ -25,6 +25,8 @@ export {DT};
 export const PROFILE=DODGE_PROFILE.person;
 /** People farther than this from the cab are not stepped (they wait where they are). */
 export const SIM_RADIUS=230;
+/** Beyond this many metres from the cab a person replans their walking line a third as often. */
+const FAR_R=60;
 const BODY_R=.26,LOOK_AHEAD=3.6,PASS_GAP=.62,MAX_CROSSING=24,LATERAL_MPS=.75,ACCEL=1.6;
 const SEED=0x5f3759df;
 
@@ -279,15 +281,17 @@ function obstacleBlocks(track,s,dir,u,ahead,pad=0){
 }
 function grid(state,active,guests){
   const cells=new Map();
-  const add=w=>{const k=Math.floor(w.x/3)+','+Math.floor(w.z/3);let c=cells.get(k);if(!c)cells.set(k,c=[]);c.push(w);};
+  // (numeric cell keys: a string per person per tick was most of the crowd's garbage; air-perf 2026-12-03)
+  const add=w=>{const k=cellKey(Math.floor(w.x/3),Math.floor(w.z/3));let c=cells.get(k);if(!c)cells.set(k,c=[]);c.push(w);};
   for(const w of active)add(w);
   for(const w of guests)if(w.visible!==false)add(w);
   if(state.passenger?.visible)add(state.passenger);
   return cells;
 }
+const cellKey=(cx,cz)=>(cx+32768)*65536+(cz+32768);
 function near(cells,x,z,fn){
   const cx=Math.floor(x/3),cz=Math.floor(z/3);
-  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){const c=cells.get((cx+i)+','+(cz+j));if(c)for(const o of c)fn(o);}
+  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){const c=cells.get(cellKey(cx+i,cz+j));if(c)for(const o of c)fn(o);}
 }
 /** People in the corridor ahead: the nearest along-distance at lateral offset u, or Infinity. */
 function peopleBlock(cells,w,track,u,ahead,tx,tz,nx,nz){
@@ -460,7 +464,7 @@ function steer(state,w,track,cells,car){
   // Choose a lateral line every few ticks (staggered), or at once when the current one is blocked.
   const ahead=LOOK_AHEAD+w.v*1.2;
   const here=together?Infinity:blocked(w.u,ahead);
-  if(!together&&((state.tick+w.id)%8===0||here<1.6)){
+  if(!together&&((state.tick+w.id)%(w.far?24:8)===0||here<1.6)){
     let pick=w.uLine??w.uPref,cost=Infinity;
     for(let u=a;u<=b+1e-6;u+=.16){
       const base=Math.abs(u-w.uPref)*.9+Math.abs(u-w.u)*.6;
@@ -934,6 +938,8 @@ export function stepCrowd(state,car,fare=null,doorFraction=1,boardPoint,guests=[
   const cells=grid(state,active,guests);
   const dodgers=active.filter(w=>w.dodge);
   for(const w of active){
+    // Far from the cab (small on screen), people reconsider their line less often.
+    w.far=(w.x-car.x)**2+(w.z-car.z)**2>FAR_R*FAR_R;
     stepPerson(state,w,v,car,cells,dodgers);
     if(w.dodge&&!dodgers.includes(w))dodgers.push(w);
     if(!w.dodge&&w.attention&&state.tick>=w.attention.start&&w.v<.2){
