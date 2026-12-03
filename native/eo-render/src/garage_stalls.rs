@@ -91,30 +91,51 @@ fn quad_clear_lines(q: &[[f64; 2]; 4], ring: &[[f64; 2]], columns: &[[f64; 2]]) 
 
 /// The lift lobby signs' word (the photographed garage's sign).
 pub const LOBBY_SIGN_WORD: &str = "ELEVATORS";
+/// The stairwell door exit signs' word.
+pub const EXIT_SIGN_WORD: &str = "EXIT";
 /// The sign's letters' height over its plate's (INFERRED from the photograph).
 pub const LOBBY_SIGN_CAP_SHARE: f64 = 0.5;
 
-/// (`--garage-cores`) Letters the lift lobbies' signs (eo-kit `parking_structure::build_cores`'s
-/// `lobby-sign` plates): ELEVATORS in white, raised a centimetre off the plate's face, centred on
-/// it, reading left to right to someone on the deck facing it (the sign art's Overpass Bold, cut
-/// as `eo_props::stencil` cuts it). Returns the letter pieces added (none without the sign art).
+/// (`--garage-cores`, `--garage-pillars`) Letters the lift lobbies' signs (`lobby-sign`: ELEVATORS),
+/// stairwell door signs (`exit-sign`: EXIT), and column wayfinding plates (`level-sign`: 2A, 2B, ...):
+/// white Overpass Bold raised a centimetre off each plate's face, centred on it, reading left to
+/// right to someone on the deck facing it. Returns the letter pieces added (none without the sign art).
 pub fn letter_signs(planned: &mut eo_kit::pipeline::Planned) -> usize {
     use eo_kit::elevation::PartArgs;
-    let signs: Vec<eo_kit::elevation::Part> = planned.plan.parts.iter().filter(|q| q.kind == "lobby-sign").cloned().collect();
+    let signs: Vec<eo_kit::elevation::Part> = planned
+        .plan
+        .parts
+        .iter()
+        .filter(|q| matches!(q.kind.as_str(), "lobby-sign" | "exit-sign" | "level-sign"))
+        .cloned()
+        .collect();
     if signs.is_empty() {
         return 0;
     }
     planned.plan.materials.insert("sign-letters".into(), "painted-white".into());
     let mut added = 0;
     for sign in signs {
-        let cap = (sign.y1 - sign.y0) * LOBBY_SIGN_CAP_SHARE;
-        let Some(word) = word_pieces(LOBBY_SIGN_WORD, cap) else { return added };
+        let label = match sign.kind.as_str() {
+            "lobby-sign" => LOBBY_SIGN_WORD,
+            "exit-sign" => EXIT_SIGN_WORD,
+            _ => match sign.meta.get("label").and_then(|v| v.as_str()) {
+                Some(s) if !s.is_empty() => s,
+                _ => continue,
+            },
+        };
+        let cap_share = match sign.kind.as_str() {
+            "exit-sign" => 0.58,
+            "level-sign" => 0.62,
+            _ => LOBBY_SIGN_CAP_SHARE,
+        };
+        let cap = (sign.y1 - sign.y0) * cap_share;
+        let Some(word) = word_pieces(label, cap) else { return added };
         let b = sign.basis;
         // facing the wall (+n) from the deck: the reader's right ((x, z) -> (-z, x)) along +s or -s
         let right = [-b.n[1], b.n[0]];
         let way = if right[0] * b.u[0] + right[1] * b.u[1] >= 0.0 { 1.0 } else { -1.0 };
         let (sc, yc) = ((sign.s0 + sign.s1) / 2.0, (sign.y0 + sign.y1) / 2.0);
-        if word.1 > (sign.s1 - sign.s0) - 0.05 {
+        if word.1 > (sign.s1 - sign.s0) - 0.04 {
             continue;
         }
         let face = sign.w0.min(sign.w1);
@@ -123,12 +144,28 @@ pub fn letter_signs(planned: &mut eo_kit::pipeline::Planned) -> usize {
             let mut a = PartArgs::profile("sign-letters", "sign-letters", sign.s0, sign.s1, profile);
             a.w0 = face - 0.01;
             a.w1 = face;
-            if planned.plan.add_plate(&b, a.meta(serde_json::json!({ "archetype": "parking-structure", "part": "sign-letters", "storey": sign.meta.get("storey").cloned() }))).is_some() {
+            if planned
+                .plan
+                .add_plate(&b, a.meta(serde_json::json!({ "archetype": "parking-structure", "part": "sign-letters", "storey": sign.meta.get("storey").cloned() })))
+                .is_some()
+            {
                 added += 1;
             }
         }
     }
     added
+}
+
+/// Weather and desaturate a surveyed linear RGB paint colour toward matte municipal concrete paint
+/// (prevents electric neon purple/baby-blue concrete under indoor auto-exposure while preserving
+/// exact surveyed hue identity; INFERRED).
+fn weather_concrete_paint(c: [f64; 3], desat: f64, gain: f64) -> [f64; 3] {
+    let y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    [
+        ((c[0] + (y - c[0]) * desat) * gain).clamp(0.0, 1.0),
+        ((c[1] + (y - c[1]) * desat) * gain).clamp(0.0, 1.0),
+        ((c[2] + (y - c[2]) * desat) * gain).clamp(0.0, 1.0),
+    ]
 }
 
 /// The street palette's marking colour a garage's survey names ("yellow"; else the white).
@@ -204,7 +241,7 @@ pub fn place_pillars(planned: &mut eo_kit::pipeline::Planned, rec: &eo_kit::pipe
     let bay = ((reg.column_spacing / spacing).round() as i64).max(1);
     let zones = keep_clear(&planned.plan, &planned.frame);
     let h = COLUMN_M / 2.0;
-    let mut at: Vec<([f64; 2], [f64; 2])> = vec![]; // (centre, the aisle's direction)
+    let mut at: Vec<([f64; 2], [f64; 2], [f64; 2])> = vec![]; // (centre, aisle tangent, inward normal into stall)
     for a in &deck.aisles {
         let (dx, dz) = (a.b[0] - a.a[0], a.b[1] - a.a[1]);
         let l = dx.hypot(dz);
@@ -222,8 +259,8 @@ pub fn place_pillars(planned: &mut eo_kit::pipeline::Planned, rec: &eo_kit::pipe
                 let foot = [-1.0, 1.0].map(|i| [-1.0, 1.0].map(|j| [centre[0] + (t[0] * i - t[1] * j) * (h + 0.3), centre[1] + (t[1] * i + t[0] * j) * (h + 0.3)]));
                 let foot = [foot[0][0], foot[1][0], foot[1][1], foot[0][1]];
                 let clear = inside(centre, &ring) && ring_dist(centre, &ring) > COLUMN_M + WALL_CLEAR_M && !zones.iter().any(|z| overlaps(&foot, &z.quad));
-                if clear && !at.iter().any(|(p, _)| (p[0] - centre[0]).hypot(p[1] - centre[1]) < 0.1) {
-                    at.push((centre, t));
+                if clear && !at.iter().any(|(p, _, _)| (p[0] - centre[0]).hypot(p[1] - centre[1]) < 0.1) {
+                    at.push((centre, t, s.inward));
                 }
             }
         }
@@ -233,14 +270,18 @@ pub fn place_pillars(planned: &mut eo_kit::pipeline::Planned, rec: &eo_kit::pipe
     let paint = eo_kit::garages::survey(&rec.key).filter(|p| !p.level_colours.is_empty());
     if let Some(p) = paint {
         planned.plan.materials.insert("pillar-base".into(), PAINT_BASE.into());
+        planned.plan.materials.insert("level-sign".into(), "painted-white@28323c".into());
         for (i, c) in p.level_colours.iter().enumerate() {
-            planned.plan.materials.insert(format!("pillar-level-{i}"), paint_on(PAINT_BASE, *c));
+            // Weathered matte municipal concrete paint (desaturated from raw Oklab chroma so
+            // columns never glow neon pink/magenta under indoor exposure).
+            planned.plan.materials.insert(format!("pillar-level-{i}"), paint_on(PAINT_BASE, weather_concrete_paint(*c, 0.48, 0.78)));
         }
     }
     let base = planned.plan.base_y;
     let storeys: Vec<(usize, f64, f64)> = planned.plan.storeys.iter().map(|s| (s.index, base + s.y0, base + s.y1 - SLAB_M)).collect();
-    for (centre, t) in &at {
-        let basis = Basis { origin: *centre, u: *t, n: [-t[1], t[0]] };
+    for (ci, (centre, t, inward)) in at.iter().enumerate() {
+        // Basis with +n pointing into the stall (away from the drive aisle) so w = -h is the aisle face.
+        let basis = Basis { origin: *centre, u: *t, n: *inward };
         for &(k, floor, soffit) in &storeys {
             let meta = serde_json::json!({ "archetype": "parking-structure", "part": "column", "storey": k, "pillar": true });
             match paint {
@@ -249,6 +290,14 @@ pub fn place_pillars(planned: &mut eo_kit::pipeline::Planned, rec: &eo_kit::pipe
                     planned.plan.add_box(&basis, PartArgs::new("column", "pillar-base", -h, h, floor, band, -h, h).meta(meta.clone()));
                     let slot = format!("pillar-level-{}", k % p.level_colours.len());
                     planned.plan.add_box(&basis, PartArgs::new("column", &slot, -h, h, band, soffit, -h, h).meta(meta));
+                    // (BP-01C) Stenciled bay/level marker plates facing the drive aisle on alternating columns (INFERRED).
+                    if ci % 2 == 0 && soffit - floor >= 2.2 {
+                        let lvl = if k == 0 { "G".to_string() } else { k.to_string() };
+                        let bay_ch = (b'A' + ((ci / 2) % 6) as u8) as char;
+                        let label = format!("{lvl}{bay_ch}");
+                        let sm = serde_json::json!({ "archetype": "parking-structure", "part": "level-sign", "storey": k, "label": label });
+                        planned.plan.add_box(&basis, PartArgs::new("level-sign", "level-sign", -0.18, 0.18, floor + 1.54, floor + 1.84, -h - 0.012, -h).meta(sm).shadow(false));
+                    }
                 }
                 None => {
                     planned.plan.add_box(&basis, PartArgs::new("column", "column", -h, h, floor, soffit, -h, h).meta(meta));
@@ -260,10 +309,10 @@ pub fn place_pillars(planned: &mut eo_kit::pipeline::Planned, rec: &eo_kit::pipe
     // lobbies are (833 Mission St: a blue level's lobby walls blue), the block's coursing kept
     // (`painted-block` in the colour); the lobbies' bollards in it as well
     if let Some(p) = paint {
-        // (the lobbies' block walls painted over their coursing; the bollards painted steel pipe)
+        // (weathered matte SF municipal utility slate/teal/plum over CMU coursing & steel bollards)
         for (i, c) in p.level_colours.iter().enumerate() {
-            planned.plan.materials.insert(format!("core-level-{i}"), paint_on("painted-block", *c));
-            planned.plan.materials.insert(format!("bollard-level-{i}"), paint_on("painted-steel-light", *c));
+            planned.plan.materials.insert(format!("core-level-{i}"), paint_on("painted-block", weather_concrete_paint(*c, 0.52, 0.62)));
+            planned.plan.materials.insert(format!("bollard-level-{i}"), paint_on("painted-steel-light", weather_concrete_paint(*c, 0.36, 0.72)));
         }
         for part in planned.plan.parts.iter_mut().filter(|q| q.kind == "core-face" || q.kind == "bollard") {
             if let Some(k) = part.meta.get("storey").and_then(|v| v.as_u64()) {
@@ -477,6 +526,7 @@ pub fn paint(planned: &mut eo_kit::pipeline::Planned, rec: &eo_kit::pipeline::Lo
     let arrows = paint_arrows(planned, rec, &decks, lift);
     let (bays, words) = paint_bays(planned, rec, &decks, lift, stencil_cap());
     let mut lines = 0;
+    let has_ws = planned.plan.materials.contains_key("wheel-stop");
     for d in decks {
         for (a, b) in eo_street::lots::stall_lines(&d.layout) {
             let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
@@ -491,6 +541,29 @@ pub fn paint(planned: &mut eo_kit::pipeline::Planned, rec: &eo_kit::pipeline::Lo
                 // its top alone: a line's 12 mm sides and its underside lie in the deck's top
                 planned.plan.parts[at].bottom_cap = false;
                 lines += 1;
+            }
+        }
+        // (BP-06C) Precast chamfered concrete wheel stops centered near the head of every regular stall
+        // (1.80 m x 0.15 m x 0.11 m, stepped bevel profile, 0.78 m off the back line; INFERRED).
+        if has_ws {
+            for (_, st) in d.stalls.iter().filter(|(_, s)| s.kind == eo_street::lots::StallKind::Regular) {
+                let [fl, fr, br, bl] = st.corners;
+                let back = [(bl[0] + br[0]) * 0.5, (bl[1] + br[1]) * 0.5];
+                let front = [(fl[0] + fr[0]) * 0.5, (fl[1] + fr[1]) * 0.5];
+                let (ax, az) = (back[0] - front[0], back[1] - front[1]);
+                let slen = ax.hypot(az);
+                if slen < 3.0 {
+                    continue;
+                }
+                let fwd = [ax / slen, az / slen];
+                let right = [-fwd[1], fwd[0]];
+                let sw = ((fr[0] - fl[0]) * right[0] + (fr[1] - fl[1]) * right[1]).abs();
+                let hl = (sw - 0.58).clamp(1.20, 1.80) * 0.5;
+                let wc = [back[0] - fwd[0] * 0.78, back[1] - fwd[1] * 0.78];
+                let basis = eo_kit::frame::Basis { origin: wc, u: right, n: fwd };
+                let wm = serde_json::json!({ "archetype": "parking-structure", "part": "wheel-stop", "storey": d.storey });
+                planned.plan.add_box(&basis, PartArgs::new("wheel-stop", "wheel-stop", -hl, hl, d.y, d.y + 0.065, -0.075, 0.075).meta(wm.clone()).shadow(false));
+                planned.plan.add_box(&basis, PartArgs::new("wheel-stop", "wheel-stop", -hl + 0.04, hl - 0.04, d.y + 0.065, d.y + 0.110, -0.048, 0.048).meta(wm).shadow(false));
             }
         }
     }
@@ -709,6 +782,7 @@ fn paint_arrows(planned: &mut eo_kit::pipeline::Planned, rec: &eo_kit::pipeline:
                 let off = 0.0;
                 let mut s = if way > 0.0 { lo + ARROW_SET_IN_M } else { hi - ARROW_SET_IN_M };
                 let mid = (lo + hi) / 2.0;
+                let mut placed_first = false;
                 while (s + way * len - mid) * way <= 0.0 {
                     let tail = at(s);
                     let base = [tail[0] + right[0] * off, tail[1] + right[1] * off];
@@ -721,7 +795,15 @@ fn paint_arrows(planned: &mut eo_kit::pipeline::Planned, rec: &eo_kit::pipeline:
                             planned.plan.parts[at].bottom_cap = false;
                             painted += 1;
                         }
-                        break;
+                        if !placed_first {
+                            placed_first = true;
+                            // Repeat directional arrows every 32 m down long drive aisles so long
+                            // aisle sightlines carry realistic painted wayfinding.
+                            s += way * 32.0;
+                            continue;
+                        }
+                        s += way * 32.0;
+                        continue;
                     }
                     s += way * ARROW_STEP_M;
                 }

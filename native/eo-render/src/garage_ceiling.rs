@@ -62,9 +62,10 @@ pub const ROD_M: f64 = 0.0095;
 /// its length (INFERRED).
 pub const PIPE_LENGTH_M: f64 = 6.4;
 pub const COUPLING_M: [f64; 2] = [0.016, 0.07];
-/// The luminaires' conduit: 3/4 in EMT (0.922 in) on the soffit, and a 4 in square box, 2-1/8 in deep.
-pub const FEED_M: f64 = 0.0234;
-pub const BOX_M: [f64; 2] = [0.102, 0.054];
+/// The luminaires' conduit: 1-5/8 in galvanized fixture raceway channel on the soffit, and a 4 in
+/// square junction box, 2-1/8 in deep.
+pub const FEED_M: f64 = 0.042;
+pub const BOX_M: [f64; 2] = [0.108, 0.058];
 /// How far a luminaire may move to clear a beam or a run, at most.
 pub const NUDGE_MAX_M: f64 = 3.0;
 /// The clear gap kept round a luminaire.
@@ -375,6 +376,15 @@ pub fn build(planned: &mut eo_kit::pipeline::Planned, rec: &eo_kit::pipeline::Lo
                 }
                 let basis = Basis { origin: b.c, u: b.u, n: perp(b.u) };
                 planned.plan.add_box(&basis, PartArgs::new("ceiling-beam", "beam", -b.hl, b.hl, bottom, under, -b.hw, b.hw).meta(tag("beam", k)));
+                // (BP-01C) Chamfered beam-to-soffit upper haunch flares along the beam sides so drop-beams
+                // transition architecturally into the slab instead of reading as raw 90-deg blocks (INFERRED).
+                let haunch_h = ((under - bottom) * 0.24).clamp(0.06, 0.14);
+                planned.plan.add_box(
+                    &basis,
+                    PartArgs::new("beam-haunch", "beam", -b.hl + 0.06, b.hl - 0.06, under - haunch_h, under, -b.hw - 0.045, b.hw + 0.045)
+                        .meta(tag("beam-haunch", k))
+                        .shadow(false),
+                );
                 // the columns under it stop at its underside (their paint not up its sides)
                 for q in planned.plan.parts.iter_mut().filter(|q| q.kind == "column" && q.meta.get("storey").and_then(|v| v.as_u64()) == Some(k as u64)) {
                     let c = q.basis.origin;
@@ -386,6 +396,48 @@ pub fn build(planned: &mut eo_kit::pipeline::Planned, rec: &eo_kit::pipeline::Lo
             }
             if k == storeys[storeys.len() / 2].0 {
                 beams_drawn = planned.plan.parts.iter().filter(|q| q.kind == "ceiling-beam" && q.meta.get("storey").and_then(|v| v.as_u64()) == Some(k as u64)).count();
+            }
+        }
+        // (BP-01C) Vertical 4 in cast-iron storm drain downspouts (every 3rd column) and crimson red
+        // 4 in fire standpipes with valve manifold (every 6th column) mounted cleanly on column flanks (INFERRED).
+        let has_drain = planned.plan.materials.contains_key("drain-pipe");
+        let has_fire = planned.plan.materials.contains_key("fire-pipe");
+        if has_drain || has_fire {
+            let pipe_top = bottom.min(soffit);
+            for (pi, &(c, t)) in pillars.iter().enumerate() {
+                if zoned(k, c) || pipe_top - floor < 1.8 {
+                    continue;
+                }
+                if has_drain && pi % 3 == 0 {
+                    let at = add(c, mul(t, h + 0.065));
+                    let pts: Vec<eo_kit::frame::P2> = (0..8)
+                        .map(|q| {
+                            let a = std::f64::consts::TAU * q as f64 / 8.0;
+                            eo_kit::frame::P2 { x: at[0] + 0.056 * a.cos(), z: at[1] + 0.056 * a.sin() }
+                        })
+                        .collect();
+                    planned.plan.add_prism(PartArgs { kind: "column-drain".into(), slot: "drain-pipe".into(), points: pts, y0: floor, y1: pipe_top, ..Default::default() }.meta(tag("column-drain", k)).shadow(false));
+                    let cb = Basis { origin: at, u: t, n: perp(t) };
+                    for cy in [floor + 0.95, floor + 1.85] {
+                        if cy + 0.04 < pipe_top {
+                            planned.plan.add_box(&cb, PartArgs::new("column-drain", "hanger", -0.070, 0.070, cy, cy + 0.032, -0.072, 0.072).meta(tag("column-drain", k)).shadow(false));
+                        }
+                    }
+                }
+                if has_fire && pi % 6 == 2 {
+                    let at = add(c, mul(t, -(h + 0.065)));
+                    let pts: Vec<eo_kit::frame::P2> = (0..8)
+                        .map(|q| {
+                            let a = std::f64::consts::TAU * q as f64 / 8.0;
+                            eo_kit::frame::P2 { x: at[0] + 0.054 * a.cos(), z: at[1] + 0.054 * a.sin() }
+                        })
+                        .collect();
+                    planned.plan.add_prism(PartArgs { kind: "fire-standpipe".into(), slot: "fire-pipe".into(), points: pts, y0: floor, y1: pipe_top, ..Default::default() }.meta(tag("fire-standpipe", k)).shadow(false));
+                    let cb = Basis { origin: at, u: t, n: perp(t) };
+                    // Brass/steel valve manifold & handwheel housing at ADA 1.15 m height
+                    planned.plan.add_box(&cb, PartArgs::new("fire-standpipe", "fire-pipe", -0.085, 0.085, floor + 1.06, floor + 1.24, -0.095, 0.095).meta(tag("fire-standpipe", k)).shadow(false));
+                    planned.plan.add_box(&cb, PartArgs::new("fire-standpipe", "hanger", -0.072, 0.072, floor + 1.80, floor + 1.84, -0.072, 0.072).meta(tag("fire-standpipe", k)).shadow(false));
+                }
             }
         }
         // the runs: the trapezes, then each service on them
