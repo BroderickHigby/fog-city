@@ -1177,6 +1177,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             s if s == eo_render::water::SEA_EASE_SWITCH => {} // read by its crate (a new sea plan eased in)
             s if eo_render::water::UNDERWATER_FX_SWITCHES.contains(&s) || eo_render::water::UNDERWATER_FX_OPT_IN.contains(&s) => {} // read by its crate (the underwater light and effects)
             s if eo_landmarks::suspension::GG3_SWITCHES.contains(&s) => {} // read by its crate (the bridge finish)
+            s if eo_render::shade_fix::SWITCHES.contains(&s) => {} // read by its crate (`--shade-fix`: the traced sun shadow only darkens)
             s if crate::ROAD_REVIEW_SWITCHES.contains(&s) => {}
             s if eo_landmarks::suspension::AGING_SWITCHES.contains(&s) => {} // read by its crate (the Golden Gate's aging)
             "--segments" => a.segments = Some(val()?.split(',').map(|s| s.trim().to_string()).collect()),
@@ -1339,6 +1340,8 @@ Display, world, capture, streaming & hardware:\n\
     }
     // (`--rt-gi`, `--rt-reflect`, `--glass-rt`, `--rt-shadows`) the device asks for ray queries.
     eo_render::rt_scene::set_wanted(a.look.lighting.rt_gi || a.look.lighting.rt_reflect || a.look.glass_rt || a.look.rt_shadows);
+    // (`--shade-fix`, off by default) before any pipeline or the traced prop library is made.
+    eo_render::shade_fix::set_from_args(raw);
     // (`--hybrid-rooms`) Tier A instanced 3D rooms & near-rung kit glass partition.
     eo_render::hybrid_rooms::set_enabled(a.look.hybrid_rooms);
     if scene_cards && !sized {
