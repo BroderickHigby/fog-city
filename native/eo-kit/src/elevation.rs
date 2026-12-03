@@ -877,6 +877,28 @@ fn opening_for(type_: &str, bay: &Bay, storey: &Storey, elev: &J, defaults: &J, 
             op.door_top = door_top;
             Some(op)
         }
+        // (`--garage-structures`, `parking_structure`) an opening left empty: the bay less half
+        // a column each side, over the deck's guard (a `portal`, a ground entrance: from the
+        // floor, and up to the next deck's slab) and under the next deck's slab edge. Nothing
+        // is drawn in it.
+        "open" | "portal" => {
+            let o = elev.get_nn("openSpec")?;
+            let (pier, guard, edge) = (o.f("pier")?, o.f("spandrelHeight")?, o.f("headClear")?);
+            // (a portal's head: under the next deck's slab, not its edge band; a portal's throat
+            // under an upper deck's portal: up to the deck, its storey's `portalHeadClear`)
+            let edge = if type_ == "portal" { so.f("portalHeadClear").or(o.f("portalHeadClear")).unwrap_or(edge) } else { edge };
+            let (s0, s1) = (bay.s0 + pier / 2.0, bay.s1 - pier / 2.0);
+            // (an open bay walled up to the ground outside it on a hillside: its storey's
+            // `groundSill`, measured, so not a window's design draw like `sillHeight`)
+            let sill = so.f("groundSill").map(|h| h.max(guard)).unwrap_or(guard);
+            let y0 = storey.y0 + if type_ == "portal" { so.f("groundSill").unwrap_or(0.0) } else { sill };
+            let y1 = storey.y1 - edge;
+            // (a portal of any height: a throat under an upper deck's portal may be a hand's height)
+            if s1 - s0 < 0.5 || y1 - y0 < if type_ == "portal" { 0.02 } else { 0.6 } {
+                return None;
+            }
+            Some(mk(s0, s1, y0, y1, o.clone(), Some("spandrel")))
+        }
         _ => None,
     }
 }
@@ -1038,6 +1060,8 @@ fn emit_opening(plan: &mut Plan, ctx: &Ctx, edge: &Edge, op: &Opening, storey: &
     let reveal_pref = bay.spec.f("reveal").or(elev.f("reveal")).unwrap_or(defaults.num("reveal"));
     let reveal = (if detail && op.type_ == "punched" { reveal_pref.max(0.24) } else { reveal_pref }).min(ctx.wall_thickness - 0.02);
     match op.type_.as_str() {
+        // a parking structure's open bays: nothing in them
+        "open" | "portal" => {}
         "punched" | "ribbon" => {
             let w = &op.spec;
             let so = &op.storey_overrides;

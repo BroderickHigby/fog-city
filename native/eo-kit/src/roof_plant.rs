@@ -15,7 +15,7 @@ pub const ROOF_PLANT_VERSION: &str = "sf-archetype-roof-plant-v5";
 pub const ROOF_DETAIL_KIND: &str = "roof-plant-detail";
 /// Solar rails and module seams; dropped from LOD1.
 pub const SOLAR_RACK_KIND: &str = "roof-solar-rack";
-const SKIP: [&str; 2] = ["downtown-tower", "industrial-shed"];
+const SKIP: [&str; 3] = ["downtown-tower", "industrial-shed", "parking-structure"];
 const RESIDENTIAL: [&str; 6] = ["bay-window-apartment", "victorian-row", "midcentury-stucco", "stucco-row", "edwardian-flats", "cottage-garage"];
 const EDGE_MARGIN_M: f64 = 1.2;
 const M2_PER_UNIT: f64 = 170.0;
