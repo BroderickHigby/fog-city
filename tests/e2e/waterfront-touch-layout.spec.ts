@@ -42,8 +42,11 @@ test("phone menus and driving controls fit the screen and accept touch in both o
       await page.evaluate(() => {
         document.getElementById("intro")!.hidden = true;
         document.getElementById("hud")!.hidden = false;
+        document.getElementById("race-start")!.hidden = false;
         document.body.classList.add("playing");
       });
+      await expect(page.locator("#race-start")).toBeVisible();
+      await expect(page.locator("#hail")).toBeVisible();
       for (const selector of ["#hud header", "#hud nav", "#navcard", "#meter"]) {
         await expectInsideSafeArea(page.locator(selector), safe);
       }
@@ -135,4 +138,29 @@ test("phone menus and driving controls fit the screen and accept touch in both o
       }
     });
   }
+});
+
+test.describe("keyboard and mouse", () => {
+  test.use({ isMobile: false, hasTouch: false });
+
+  test("driving actions stay off the desktop HUD even in a narrow window", async ({ page }) => {
+    await page.route("**/waterfront/main.js*", route =>
+      route.fulfill({ contentType: "text/javascript", body: "" }));
+    await page.goto("/waterfront/");
+    // Model an idle cab with every touch action available in the game state.
+    await page.evaluate(() => {
+      document.getElementById("intro")!.hidden = true;
+      for (const id of ["hud", "race-start", "hail", "touch-interact"]) {
+        document.getElementById(id)!.hidden = false;
+      }
+      document.body.classList.add("playing");
+    });
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const id of ["touch", "touch-interact", "race-start", "hail"]) {
+        await expect(page.locator(`#${id}`)).toBeHidden();
+      }
+      await expect(page.locator("#map")).toBeVisible();
+    }
+  });
 });
