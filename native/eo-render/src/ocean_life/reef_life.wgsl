@@ -128,7 +128,7 @@ fn rl_caustic(world:vec3f,sun:vec3f,depth:f32,up:f32)->f32 {
     let p=world.xz+sun.xz*(depth/max(sun.y,0.25));
     let web=0.65*rl_caustic_layer(p*1.12,t)+0.45*rl_caustic_layer(p*1.82+vec2f(4.3,-2.7),-t*0.82);
     let mask=smoothstep(-0.08,0.60,up)*exp(-0.075*depth);
-    return clamp(1.0+(web-0.24)*1.38*mask,0.65,2.45);
+    return clamp(1.0+(web-0.24)*1.65*mask,0.62,2.65);
 }
 
 struct RockCover { alb:vec3f, n:vec3f, ao:f32, rough:f32 };
@@ -138,7 +138,7 @@ fn rl_rock_cover(i:LifeOut,world:vec3f,n0:vec3f,footprint:f32)->RockCover {
     let barren=i.traits.w;
     let cobble=i.mesh>=RL_COBBLE;
     let p=i.local;
-    let pm=select(p,p*4.5,cobble);
+    let pm=select(p,p*2.4,cobble);
     let scan_mul=select(1.0,3.8,cobble);
     let ao=i.color.a;
     // Preserve full high-resolution triplanar coastal rock scan detail (albedo,
@@ -147,14 +147,14 @@ fn rl_rock_cover(i:LifeOut,world:vec3f,n0:vec3f,footprint:f32)->RockCover {
     var m=ReefSurface(i.color.rgb,n0,1.,0.72);
     m=reef_material(14u,world*scan_mul,i.local*scan_mul,dpdx(i.world)*scan_mul,dpdy(i.world)*scan_mul,m,1.);
     let scan_luma=clamp(dot(m.colour,vec3f(.3,.5,.2))*3.4,.35,1.85);
-    var bare=select(i.color.rgb*1.25,mix(m.colour*1.12,i.color.rgb*scan_luma*1.32,0.48),REEF_MATERIALS);
+    var bare=select(i.color.rgb*1.15,mix(m.colour*1.04,i.color.rgb*scan_luma*1.20,0.48),REEF_MATERIALS);
     // Multi-scale Franciscan mineral speckle and micro-cleft grain so even tiny
     // surf cobbles (smaller than the 2 m scan tile) keep crisp weathered stone texture.
     let mineral_m=rl_fbm(pm*6.2+vec3f(3.7,1.9,8.3));
     let mineral_f=mix(0.5,stone_noise(pm*24.0+mineral_m*2.4),exp(-45.*footprint));
     let mineral_g=mix(0.5,stone_noise(pm*68.0),exp(-180.*footprint));
     let vein=smoothstep(0.66,0.92,abs(rl_fbm(pm*9.5+vec3f(14.1,5.3,2.7))-0.5)*2.0);
-    bare=mix(bare,bare*vec3f(1.24,1.16,1.02),vein*0.36)*(0.72+0.36*mineral_m+0.26*(mineral_f-0.5)+0.18*(mineral_g-0.5));
+    bare=mix(bare,bare*vec3f(1.20,1.13,1.00),vein*0.30)*(0.74+0.34*mineral_m+0.22*(mineral_f-0.5)+0.14*(mineral_g-0.5));
     var n=m.n;
     let fine=exp(-180.*footprint);   // centimetre detail fades out before it can shimmer
     let mid=exp(-45.*footprint);
@@ -169,7 +169,8 @@ fn rl_rock_cover(i:LifeOut,world:vec3f,n0:vec3f,footprint:f32)->RockCover {
     let n3=rl_fbm(p*1.4+41.);
     let sand=vec3f(.27,.225,.145);
     var alb=bare;
-    var h=0.0065*(mineral_m-0.5)*mid+0.0034*(mineral_f-0.5)*fine;
+    let bump_s=select(1.0,0.25,cobble);
+    var h=(0.0055*(mineral_m-0.5)*mid+0.0028*(mineral_f-0.5)*fine)*bump_s;
     var rough=m.rough;
     if region==2u {
         // The Bay: barnacles and mussels near the surface, silt over upper faces.
@@ -188,18 +189,17 @@ fn rl_rock_cover(i:LifeOut,world:vec3f,n0:vec3f,footprint:f32)->RockCover {
         h+=.004*cells.x*barnacle*(1.-silt)+.006*mussel*stone_noise(p*60.);
     } else if region==1u {
         // Surf-scoured shallow Pacific stone (e.g. Ocean Beach): keep rich weathered
-        // Franciscan granite/greywacke mineral contrast, pitted micro-relief, thin olive
-        // biofilm on sheltered crowns, and sand burial round the foot.
+        // Franciscan granite/greywacke mineral contrast without harsh bump squiggles.
         let pit=stone_noise(pm*vec3f(11.,19.,11.)+mineral_m*2.1);
-        let dark_speck=smoothstep(0.58,0.84,stone_noise(pm*34.0));
-        let quartz_speck=smoothstep(0.68,0.88,stone_noise(pm*42.0+vec3f(7.3,2.9,11.1)));
-        alb=bare*mix(vec3f(1.08,1.03,0.95),vec3f(0.46,0.43,0.38),dark_speck*0.72)*(0.78+0.44*pit);
-        alb=mix(alb,vec3f(0.46,0.42,0.34),quartz_speck*0.32);
+        let dark_speck=smoothstep(0.62,0.88,stone_noise(pm*30.0));
+        let quartz_speck=smoothstep(0.68,0.88,stone_noise(pm*38.0+vec3f(7.3,2.9,11.1)));
+        alb=bare*mix(vec3f(1.04,1.00,0.92),vec3f(0.58,0.55,0.50),dark_speck*0.58)*(0.82+0.36*pit);
+        alb=mix(alb,vec3f(0.44,0.40,0.33),quartz_speck*0.26);
         let algae_film=smoothstep(.48,.78,n2)*top*.26;
         alb=mix(alb,vec3f(.10,.105,.055),algae_film);
         alb=mix(alb,sand*(.85+.3*n1),foot*.46);
-        h+=0.010*(pit-0.5)*mid-0.0045*dark_speck*fine;
-        rough=mix(rough,0.58,0.35);
+        h+=(0.006*(pit-0.5)*mid-0.0025*dark_speck*fine)*bump_s;
+        rough=mix(rough,0.62,0.35);
     } else {
         // Pacific rocky reef at 5-15 m: weathered Franciscan rock with rich Monterey-style
         // organic patches of pink crustose coralline, crimson red turf, strawberry anemones & sponges.
@@ -211,13 +211,14 @@ fn rl_rock_cover(i:LifeOut,world:vec3f,n0:vec3f,footprint:f32)->RockCover {
         // Light organic diatom film preserving crisp rock micro-contrast underneath.
         alb=mix(bare,bare*vec3f(.74,.78,.58)+vec3f(.035,.030,.016),.24);
         if crust_w>.01 {
-            // Crustose coralline: vibrant rose-pink / lilac calcified mottling.
+            // Crustose coralline: matte rose-plum calcified algae (low green/blue reflectance
+            // so barren rocks never glow pale white-cyan under 9 m of Pacific red attenuation).
             var mottle=0.5; var knob=0.;
             if mid>.02 { mottle=mix(0.5,rl_fbm(p*6.5+3.),mid); }
             if fine>.02 { knob=stone_noise(p*48.)*fine; }
-            var crust=mix(vec3f(.38,.16,.21),vec3f(.56,.26,.30),smoothstep(0.32,0.74,mottle))*(.88+.24*n2);
-            crust=mix(crust,vec3f(.40,.25,.27),barren*.2)*(1.-.12*barren);
-            alb=mix(alb,crust,crust_w*0.86);
+            var crust=mix(vec3f(.30,.085,.105),vec3f(.44,.13,.15),smoothstep(0.32,0.74,mottle))*(.88+.24*n2);
+            crust=mix(crust,vec3f(.28,.12,.14),barren*.25)*(1.-.15*barren);
+            alb=mix(alb,crust,crust_w*0.80);
             h+=.0035*knob*crust_w*(1.-turf_w);
         }
         if turf_w>.01 {
@@ -296,14 +297,14 @@ fn rl_life_albedo(i:LifeOut,footprint:f32)->vec3f {
             return mix(c,vec3f(.55,.50,.45),spines.x*.6*fine)*i.color.rgb;
         }
         case RL_METRIDIUM: {
-            // Giant plumose anemone: warm cream-ivory, salmon-peach or warm champagne
-            // (never cold mint) with delicate feathery radial tentacle breakup.
-            var c=vec3f(.84,.72,.52);
-            if h>.50 { c=vec3f(.88,.52,.28); }
-            if h>.82 { c=vec3f(.76,.62,.44); }
+            // Giant plumose anemone: warm apricot-cream / peach-salmon tones calibrated
+            // to stay softly warm ivory & salmon even after 8-10 m Pacific red attenuation.
+            var c=vec3f(1.08,.68,.36);
+            if h>.50 { c=vec3f(1.15,.48,.22); }
+            if h>.82 { c=vec3f(.96,.58,.30); }
             let ang=atan2(p.z,p.x);
             let feather=0.5+0.5*sin(ang*64.+length(p.xz)*135.+5.*stone_noise(p*32.));
-            let soft_fringe=mix(0.84,1.10+0.20*mix(0.5,feather,fine),smoothstep(0.18,0.95,a));
+            let soft_fringe=mix(0.84,1.10+0.18*mix(0.5,feather,fine),smoothstep(0.18,0.95,a));
             return c*i.color.rgb*soft_fringe;
         }
         case RL_CORYNACTIS: {
@@ -320,9 +321,9 @@ fn rl_life_albedo(i:LifeOut,footprint:f32)->vec3f {
             return c*(.75+.5*a);
         }
         case RL_PTERYGOPHORA, RL_LAMINARIA: {
-            // Warm woody amber-brown stipes and rich golden-chestnut kelp blades.
-            if i.color.b<.6 { return vec3f(.24,.14,.022)*(.85+.30*stone_noise(p*30.)); }
-            return mix(vec3f(.38,.21,.024),vec3f(.52,.30,.034),a)*(.85+.3*h);
+            // Dark earthy-brown holdfast root & woody stipe; rich golden-chestnut blades.
+            if i.height<.14 || i.color.b<.6 { return vec3f(.24,.12,.024)*(.85+.30*stone_noise(p*30.)); }
+            return mix(vec3f(.44,.20,.020),vec3f(.58,.28,.026),a)*(.85+.3*h);
         }
         case RL_MUSSELS: { return vec3f(.032,.036,.048)*(.8+.6*stone_noise(p*70.)); }
         case RL_BARNACLES: { return mix(vec3f(.44,.42,.37),vec3f(.10,.09,.08),smoothstep(.75,1.,a)); }
@@ -346,14 +347,13 @@ fn rl_life_albedo(i:LifeOut,footprint:f32)->vec3f {
     let small=(flags&1u)!=0u;
     let fade=rl_fade(i.mesh);
     if small && fade.y-fade.x>.2 && grain(floor(world*97.)+3.)<smoothstep(fade.x,fade.y,d) { discard; }
-    if i.mesh==RL_METRIDIUM && i.color.a>0.52 {
-        // Feathery marginal cilia alpha cutout on plume frond outer margins & tips
-        // (column & warm inner oral cushion below a=0.52 stay solid).
+    if i.mesh==RL_METRIDIUM && i.color.a>0.55 {
+        // Silky feathery marginal cilia cutout on outer plume tips (keeps lush velvety fullness).
         let ang=atan2(i.local.z,i.local.x);
         let r_cyl=length(i.local.xz);
         let cilia=0.5+0.5*sin(ang*95.+i.local.y*160.+4.5*stone_noise(i.local*45.))*cos(r_cyl*140.-i.local.y*85.);
-        let edge_fade=smoothstep(0.55,0.98,i.color.a);
-        if cilia<edge_fade*0.72 { discard; }
+        let edge_fade=smoothstep(0.58,0.98,i.color.a);
+        if cilia<edge_fade*0.45 { discard; }
     }
     let footprint=max(length(dpdx(i.world)),length(dpdy(i.world)));
     var n=normalize(i.normal+vec3f(0.,1e-6,0.));

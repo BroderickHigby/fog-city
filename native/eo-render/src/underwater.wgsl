@@ -164,30 +164,26 @@ fn uw_meter(ocean: f32, depth: f32, fwd_y: f32) -> vec3<f32> {
     let l_md = max(lk_luma(uw_field(w, at) * light), 1e-6);
     let l_lo = max(lk_luma(uw_field(w, clamp(at - 0.35, -1.0, 1.0)) * light), 1e-6);
     let meter = exp(0.25 * log(l_hi) + 0.5 * log(l_md) + 0.25 * log(l_lo));
-    let goal = 0.105 / WG_PI;
-    let gain = clamp(pow(goal / meter, 0.82), 1.0, 36.0);
+    let goal = 0.088 / WG_PI;
+    let gain = clamp(pow(goal / meter, 0.80), 1.0, 28.0);
     let level = lk_luma(light);
-    // Keep Pacific sapphire-emerald jewel color intact (gentle 18% red adaptation, capped at 1.2x)
-    // while giving turbid SF Bay modest olive-cast compensation (40%, capped at 1.55x).
-    let wb_power = mix(0.40, 0.18, ocean);
-    let wb_min = mix(0.68, 0.85, ocean);
-    let wb_max = mix(1.55, 1.20, ocean);
+    // Keep Pacific sapphire-emerald jewel color intact (subtle 16% red adaptation, capped at 1.12x)
+    // while giving turbid SF Bay modest olive-cast compensation (36%, capped at 1.42x).
+    let wb_power = mix(0.36, 0.16, ocean);
+    let wb_min = mix(0.72, 0.88, ocean);
+    let wb_max = mix(1.42, 1.12, ocean);
     let balance = clamp(pow(level / max(light, vec3f(1e-4)), vec3f(wb_power)), vec3f(wb_min), vec3f(wb_max));
     return balance * gain;
 }
 
 // The sun's single scatter off the forward lobe alone (`wo_phase` without its
-// isotropic 30 %, which the diffuse field `uw_field` already carries): a tight
-// two-term Petzold-like coastal forward lobe so sunward shafts carve crisp
-// diagonal god-rays without washing the upper frame in broad white fog glare.
+// isotropic 30 %, which the diffuse field `uw_field` already carries): a single
+// clean coastal forward lobe softly capped near cos_t = 1 so sunward views carve
+// crisp diagonal god-rays without clipping the solar core into a broad white fog blob.
 fn uw_phase_forward(cos_t: f32) -> f32 {
-    let g1 = WO_PHASE_G;
-    let g2 = 0.80;
-    let g1_2 = g1 * g1;
-    let g2_2 = g2 * g2;
-    let p1 = ((1.0 - g1_2) / (4.0 * WG_PI)) / pow(max(1.0 + g1_2 - 2.0 * g1 * cos_t, 1e-4), 1.5);
-    let p2 = ((1.0 - g2_2) / (4.0 * WG_PI)) / pow(max(1.0 + g2_2 - 2.0 * g2 * cos_t, 1e-4), 1.5);
-    return 0.82 * p1 + 0.12 * p2;
+    let g = 0.86;
+    let g2 = g * g;
+    return 0.78 * ((1.0 - g2) / (4.0 * WG_PI)) / pow(max(1.0 + g2 - 2.0 * g * cos_t, 0.055), 1.5);
 }
 
 // Integral along the sightline of attenuated downwelling light, with
@@ -478,8 +474,10 @@ fn uw_beam_light(origin: vec3<f32>, ray: vec3<f32>, path: f32, d0: f32, ext: f32
         sun += w * light.x;
         weight += w;
         if reads {
-            let gap = pow(max(reef_transmission(p, sun_up).x, 0.0), 1.85);
-            let foc = pow(uw_shaft_focus(p, depth, sun_up, ext), 1.35);
+            let entry_xz = p.xz + sun_up.xz * (depth / mu);
+            let curtain = 0.18 + 2.15 * clamp(uw_caustic_web(entry_xz * 0.42, wu.cam.w) + 0.24, 0.0, 1.35);
+            let gap = pow(max(reef_transmission(p, sun_up).x, 0.0), 1.55);
+            let foc = clamp(uw_shaft_focus(p, depth, sun_up, ext), 0.15, 2.8) * curtain;
             shaft += w * light.x * foc * gap;
         } else if UW_SHAFTS {
             shaft += w * light.x;
@@ -743,26 +741,28 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
     // window air-sky transmission blends cleanly across the Fresnel factor `f` below.
     var path_ext = ext;
     if UW_RADIANCE {
-        let near_m = mix(0.18, 0.14, ocean);
-        let far_m = mix(0.65, 0.42, ocean);
+        let near_m = mix(0.10, 0.12, ocean);
+        let far_m = mix(0.42, 0.32, ocean);
         let base_mix = mix(near_m, far_m, smoothstep(0.5, mix(5.5, 11.0, ocean), path));
-        let up_clear = mix(base_mix, min(base_mix, mix(0.14, 0.12, ocean)), 0.72 * smoothstep(0.10, 0.65, ray.y));
+        let up_clear = mix(base_mix, min(base_mix, mix(0.10, 0.10, ocean)), 0.72 * smoothstep(0.10, 0.65, ray.y));
         path_ext = mix(kd, ext, up_clear);
-        let canopy_sky = mix(0.45, 1.0, volume_light.y);
-        let ed0 = ambient * canopy_sky + direct * max(sun.y, 0.0) * mix(volume_light.y, volume_light.x, 0.45);
+        let canopy_sky = mix(0.36, 0.82, volume_light.y);
+        let ed0 = ambient * canopy_sky + direct * max(sun.y, 0.0) * mix(volume_light.y, volume_light.x, 0.48);
         let source = uw_field(water, ray.y) * max(path_ext - kd * ray.y, vec3<f32>(0.0));
-        let sun_ext = mix(kd, ext, 0.18);
-        let sun_path = uw_skylight_path(path_ext, sun_ext / max(sun_up.y, 0.1), path, down0, down1);
+        // Collimated sun shafts attenuate by beam extinction `ext` (conserving single-scatter
+        // albedo b/c <= 1 so turbid Bay never explodes into a blinding white sun-cloud).
+        let sun_path = uw_integral(ext, path, down0, down1, max(sun_up.y, 0.1));
         var sun_lit = direct * beam_focus * volume_light.x;
         if UW_SHAFTS {
-            let shaft_dir = smoothstep(-0.20, 0.10, dot(ray, sun_up));
+            let shaft_dir = smoothstep(-0.18, 0.12, dot(ray, sun_up)) * smoothstep(-0.12, 0.25, ray.y);
             let shaft_span = min(path, 2.4 / max(lk_luma(ext), 0.01));
             let shaft_min_d = max(down0 - max(ray.y, 0.0) * shaft_span, 0.0);
-            let shaft_vis = smoothstep(0.016, 0.055, exp(-lk_luma(sun_ext) * shaft_min_d / max(sun_up.y, 0.1)));
-            sun_lit = mix(sun_lit, direct_shaft * 2.55, shaft_dir * shaft_vis);
+            let shaft_vis = smoothstep(0.016, 0.055, exp(-lk_luma(mix(kd, ext, 0.22)) * shaft_min_d / max(sun_up.y, 0.1)));
+            sun_lit = mix(sun_lit, direct_shaft * mix(0.28, 1.35, ocean), shaft_dir * shaft_vis);
         }
+        let sun_glare = mix(0.24, 1.0, ocean) * smoothstep(-0.22, 0.18, ray.y);
         vol = ed0 * source * uw_skylight_path(path_ext, kd, path, down0, down1)
-            + sun_lit * scatter * uw_phase_forward(dot(ray, sun_up)) * sun_path;
+            + sun_lit * sun_glare * scatter * uw_phase_forward(dot(ray, sun_up)) * sun_path;
     }
     var boundary = vec3<f32>(0.0);
     var boundary_ext = path_ext;
@@ -837,9 +837,10 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
             // Radiance / n² is invariant across a lossless interface.
             boundary = mix(uw_air_light(end, air) * (WO_IOR * WO_IOR), boundary, f);
             if UW_RADIANCE {
-                // Broad upward skylight inside Snell's window transmits at measured Kd,
-                // blending C1-continuously via Fresnel `f` into `path_ext` along wave ripples.
-                boundary_ext = mix(kd, path_ext, f);
+                // Broad upward skylight inside Snell's window transmits with low diffuse loss,
+                // blending C1-continuously via Fresnel `f` into `path_ext` along wave ripples
+                // so overhead Bay wave facets and pier beams stay crisp without any circle seam.
+                boundary_ext = mix(kd * mix(0.62, 0.82, ocean), path_ext, f);
             }
         }
         // Whitecap bubbles diffuse incident light on the underside.
@@ -913,7 +914,7 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
             if UW_RADIANCE {
                 let web = uw_caustic_web(end.xz + sun_up.xz * metres, wu.cam.w);
                 let web_mask = smoothstep(0.05, 0.55, receiver_normal.y) * exp(-0.075 * down1) * mix(0.20, 1.0, ocean);
-                focus_change += web * 0.72 * web_mask;
+                focus_change += web * 1.15 * web_mask;
             }
             let canopy_sun = select(bed_light.x, mix(bed_light.y * 0.42, 1.0, bed_light.x), UW_RADIANCE);
             var sun_part = beam * (direct_share * incidence);
@@ -967,8 +968,8 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
         let cam_canopy = reef_transmission(wu.cam.xyz, sun_up);
         let sun_share = lk_luma(open_sun * max(sun.y, 0.0)) / max(lk_luma(open_sun * max(sun.y, 0.0) + ambient_open), 1e-4);
         let canopy_ed = mix(mix(0.55, 1.0, cam_canopy.y), mix(cam_canopy.y, cam_canopy.x, 0.25), sun_share);
-        let raw_gain = clamp(pow(1.0 / max(canopy_ed, 0.32), 0.42), 1.0, 1.55);
-        let up_taper = 1.0 - 0.88 * smoothstep(0.02, 0.58, wu.fwd.y);
+        let raw_gain = clamp(pow(1.0 / max(canopy_ed, 0.34), 0.40), 1.0, 1.50);
+        let up_taper = 1.0 - 0.95 * smoothstep(-0.05, 0.48, wu.fwd.y);
         exposure *= mix(1.0, raw_gain, up_taper);
     }
     var shown = max(radiance, vec3<f32>(0.0)) * exposure;

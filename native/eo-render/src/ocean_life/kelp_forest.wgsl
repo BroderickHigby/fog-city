@@ -228,7 +228,9 @@ fn kf_fs(i:Out)->vec4f {
     var sun=light.dir.xyz;
     if CANOPY_LIGHT { sun=-refract(-sun,vec3f(0.,1.,0.),1./1.333); }
     let role=u32(i.local.z+.5);
-    var alb=i.color;
+    // Warm copper-chestnut fucoxanthin pigment balance so bull kelp stays rich
+    // golden-amber/brown even after 8-10 m Pacific red-channel attenuation.
+    var alb=i.color*vec3f(1.28,0.72,0.34);
     var thin=0.;
     var sheen=0.03;
     if role==3u {
@@ -256,7 +258,7 @@ fn kf_fs(i:Out)->vec4f {
     // fucoxanthin absorbs blue and transmits glowing honey-amber against cool Pacific water.
     let back=max(-dot(n,sun),0.);
     let wrap_sun=0.28*max(0.35+0.65*dot(n,sun),0.);
-    let golden=vec3f(1.62,0.82,0.12);
+    let golden=vec3f(1.95,0.78,0.08);
     radiance+=thin*alb*golden*((1.24*back+wrap_sun)*light.key.rgb*caustic+0.52*(0.35+0.65*abs(n.y))*light.sky.rgb)/3.14159;
     // Wet organic mucilage specular glint catching overhead refracted sun.
     let hv=normalize(sun+v);

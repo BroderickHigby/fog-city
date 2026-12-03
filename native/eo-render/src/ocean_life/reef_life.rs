@@ -524,8 +524,8 @@ const PACIFIC: &[Rule] = &[
     Rule { mesh: SPONGE, up: (-1.0, 0.5), depth: (3.0, 40.), kelp: 0.6, barren: 0.6, crevice: 0.6, size: (0.6, 1.5), lift: 0.0, small: true },
     Rule { mesh: CORALLINE, up: (0.35, 1.0), depth: (0.5, 25.), kelp: 1.6, barren: 0.2, crevice: 0.0, size: (0.7, 1.4), lift: 0.6, small: true },
     Rule { mesh: RED_TUFT, up: (0.25, 1.0), depth: (0.5, 25.), kelp: 1.6, barren: 0.15, crevice: 0.0, size: (0.6, 1.3), lift: 0.7, small: true },
-    Rule { mesh: PTERYGOPHORA, up: (0.55, 1.0), depth: (4.0, 22.), kelp: 0.5, barren: 0.04, crevice: 0.0, size: (0.55, 1.35), lift: 0.85, small: false },
-    Rule { mesh: LAMINARIA, up: (0.5, 1.0), depth: (2.0, 16.), kelp: 0.45, barren: 0.04, crevice: 0.0, size: (0.6, 1.25), lift: 0.8, small: false },
+    Rule { mesh: PTERYGOPHORA, up: (0.76, 1.0), depth: (4.0, 22.), kelp: 0.5, barren: 0.04, crevice: 0.0, size: (0.55, 1.35), lift: 0.85, small: false },
+    Rule { mesh: LAMINARIA, up: (0.76, 1.0), depth: (2.0, 16.), kelp: 0.45, barren: 0.04, crevice: 0.0, size: (0.6, 1.25), lift: 0.8, small: false },
 ];
 // Ocean Beach's surf-scoured stones: sand-tolerant turf and crust only.
 const SCOURED: &[Rule] = &[
