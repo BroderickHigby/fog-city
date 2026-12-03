@@ -335,7 +335,7 @@ impl WindmillFrame {
             min_g = min_g.min(g);
             max_g = max_g.max(g);
         }
-        let [dx, dz] = to_xz(0.0, a_out + 1.55);
+        let [dx, dz] = to_xz(0.0, a_out + 0.95);
         let door_ground = ground(dx, dz);
         let floor_y = max_g + 0.24;
         let h_chamber = if spec.murphy { 4.55 } else { 4.35 };
@@ -1215,10 +1215,11 @@ fn build_windmill_interior_furnishings(
         }
     }
 
-    // 3. Weathered carved limestone entrance threshold, beveled approach steps & low cheek curbs (+v).
-    let step_hw = 1.26;
+    // 3. Weathered carved limestone entrance threshold, beveled approach steps & low cheek curbs (+v),
+    //    sized cleanly inside the verge island so the bottom step seats flush before the front street curb.
+    let step_hw = 1.12;
     let v_thresh_in = f.a_in - 0.04;
-    let v_thresh_out = f.a_out + 0.68;
+    let v_thresh_out = f.a_out + 0.26;
     let box_local = |mesh: &mut MeshArrays, u0: f64, u1: f64, y0: f64, y1: f64, v0: f64, v1: f64, col: Rgb| {
         let b = [
             f.pt(u0, y0, v1),
@@ -1257,7 +1258,7 @@ fn build_windmill_interior_furnishings(
     );
     let rise_total = (f.floor_y - f.door_ground).max(0.08);
     let n_steps = ((rise_total / 0.16).ceil() as usize).clamp(1, 4);
-    let tread_d = 0.34;
+    let tread_d = 0.23;
     for s_idx in 0..n_steps {
         let frac = 1.0 - (s_idx + 1) as f64 / (n_steps + 1) as f64;
         let y_top = f.door_ground + rise_total * frac;
@@ -2074,12 +2075,12 @@ fn build_windmill_collision(
 
     // 2. Walkable threshold slab + continuous-incline approach ramp across the stone steps
     //    so a standing capsule walks smoothly up from bare park ground straight inside.
-    let door_hw = 1.15;
+    let door_hw = 1.12;
     let v_in = f.a_in - 0.12;
-    let v_land = f.a_out + 0.68;
+    let v_land = f.a_out + 0.26;
     let rise_total = (f.floor_y - f.door_ground).max(0.08);
     let n_steps = ((rise_total / 0.16).ceil() as usize).clamp(1, 4);
-    let v_foot = v_land + n_steps as f64 * 0.34 + 0.35;
+    let v_foot = v_land + n_steps as f64 * 0.23 + 0.30;
     push_walk_quad(
         &mut walk,
         f.pt(-door_hw, f.floor_y, v_in),
