@@ -171,6 +171,7 @@ import { createChase } from './chase.js';
 import { createBusinessFronts } from './businesses/index.js';
 import businessSites from './businesses/sites.json';
 import { createCity, loadCityAppearance } from './city.js';
+import { buildingRecords } from './city/building-records.mjs';
 import { attachNightLights } from './night-lights/index.js';
 import { createLowSky } from './low-sky.js';
 import { createLook } from './look/index.js';
@@ -535,14 +536,14 @@ async function start() {
   const updateNeighborhoodPaint = createNeighborhoodMarkings(scene,route,roads,ground);
   // (far from the start: built after the first frame, air-perf/start-queue.js; `null` until then)
   let marinaRestaurants = null, marinaHouses = null, pradoFrontages = null, alamoSquare = null, lombard = null;
-  const hideLate = (r) => { const ids = new Set(r.replacedIds ?? []); city.hideBuildings(ids, world.tiles.flatMap(tile => (tile.buildings ?? []).filter(building => ids.has(building.id)))); };
+  const hideLate = (r) => { const ids = new Set(r.replacedIds ?? []); city.hideBuildings(ids, buildingRecords(world.tiles, ids)); };
   startQueue.later('marina-restaurants', LATE_SITES.chestnut, () => createMarinaRestaurants(scene, world, { quality }), r => { marinaRestaurants = r; }, r => { hideLate(r); r.setWeather(weather); });
   startQueue.later('marina-houses', LATE_SITES.marina, () => createMarinaHouses(scene, world, { quality }), r => { marinaHouses = r; r.update(startupFocus); }, r => { hideLate(r); r.setWeather(weather); });
   startQueue.later('prado-frontages', LATE_SITES.marina, () => createPradoFrontages(scene, world, { quality }), r => { pradoFrontages = r; }, r => { hideLate(r); r.setWeather(weather); });
   startQueue.later('alamo-square', LATE_SITES.alamo, () => createAlamoSquare(scene, world, { quality, ground, terrain: terrainGround }), r => { alamoSquare = r; }, hideLate);
   startQueue.later('lombard', LATE_SITES.lombard, () => createLombard(scene, world, { quality, ground }), r => { lombard = r; }, hideLate); // Lombard Street's crooked block (waterfront/lombard)
   const replacedIds = new Set([...marinaReplacements, ...presidioReplacements, ...(marinaHouses?.replacedIds ?? []), ...(marinaRestaurants?.replacedIds ?? []), ...(pradoFrontages?.replacedIds ?? []), ...(alamoSquare?.replacedIds ?? []), ...(lombard?.replacedIds ?? [])]);
-  const replacedBuildings = world.tiles.flatMap(tile => (tile.buildings ?? []).filter(building => replacedIds.has(building.id)));
+  const replacedBuildings = buildingRecords(world.tiles, replacedIds);
   const museumParc=addMuseumParc(scene,world,startupFocus);
   const footPavement=createFootPavement();
   addStreetFixes(scene, { world, roads, routeCurbs, stream: curbs.stream, footSurfaces: footPavement.surfaces });
