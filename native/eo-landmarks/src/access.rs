@@ -1064,12 +1064,11 @@ fn coit(js: &LandmarksJs, height_at: &dyn Fn(f64, f64) -> Option<f64>) -> Deck {
                 m.quad(p(ua, r, ya), p(ub, r, yb), p(ub, r, bel1), p(ua, r, bel1), c);
             }
         }
-        // the reveals: the jambs, the round soffit, the sill with its fall
-        // and drip (INFERRED: a 25 mm fall outward, a 50 mm drip lip).
+        // the reveals: the jambs (each wound facing INTO the window opening so neither is backface-culled!),
+        // the round soffit, and the sill with its fall and drip (INFERRED: a 25 mm fall outward, a 50 mm drip lip).
         let m = b.mi("coit-concrete");
-        for a in [a0, a1] {
-            m.quad(p(a, r1, sill), p(a, r_in, sill), p(a, r_in, spring), p(a, r1, spring), reveal_c);
-        }
+        m.quad(p(a0, r_in, sill), p(a0, r1, sill), p(a0, r1, spring), p(a0, r_in, spring), reveal_c);
+        m.quad(p(a1, r1, sill), p(a1, r_in, sill), p(a1, r_in, spring), p(a1, r1, spring), reveal_c);
         for j in 0..ARCH_SEGS {
             let ((ua, ya), (ub, yb)) = (head(k, j), head(k, j + 1));
             m.quad(p(ua, r1, ya), p(ub, r1, yb), p(ub, r_in, yb), p(ua, r_in, ya), reveal_c);
@@ -1119,9 +1118,9 @@ fn coit(js: &LandmarksJs, height_at: &dyn Fn(f64, f64) -> Option<f64>) -> Deck {
     // spring, the head in strips), the stair shaft in the way.
     let mut portals: Vec<Portal> = vec![];
     let mut transmit: Vec<f64> = vec![];
-    // the acrylic panes 0.1 m in from the outer face (INFERRED), every arch
-    // but the view's; weathered acrylic's faint grey haze (INFERRED).
-    let r_pane = r1 - 0.1;
+    // the acrylic panes seated flush near the outer arch face (`r1 - 0.028` mullion, `r1 - 0.004` pane),
+    // every arch but the view's; weathered acrylic's faint grey haze (INFERRED).
+    let r_pane = r1 - 0.028;
     let pane_c = srgb_hex(0x3a3f3d);
     for k in 0..arches {
         let (a0, a1) = ((k as f64 + o0) / n * TAU, (k as f64 + o1) / n * TAU);
