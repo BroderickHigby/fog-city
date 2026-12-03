@@ -55,4 +55,4 @@ python3 assets/imports/rocketbox-crowd/dax.py /tmp/fog-crowd public/models/crowd
 | `Male_Adult_08.glb` | 1.85 MB |
 | `Male_Adult_10.glb` | 1.82 MB |
 | `Male_Adult_12.glb` | 1.45 MB |
-| `dax.glb` | 2.35 MB |
+| `dax.glb` | 2.26 MB |
