@@ -64,8 +64,16 @@ const trace = [];
 const end = Date.now() + seconds * 1000;
 while (Date.now() < end) {
   await page.waitForTimeout(1000);
-  trace.push(await page.evaluate(() => { const v = window.__waterfront.info(); return { t: performance.now(), x: Math.round(v.car.x), z: Math.round(v.car.z), speed: +v.car.speed.toFixed(1), mode: v.mode, fps: v.fps, p95: v.p95 }; }));
+  trace.push(await page.evaluate(() => { const v = window.__waterfront.info(); return { t: performance.now(), x: Math.round(v.car.x), z: Math.round(v.car.z), speed: +v.car.speed.toFixed(1), mode: v.mode, fps: v.fps, p95: v.p95, draws: v.draws, tris: v.triangles }; }));
 }
+// Scene counts at the end of the drive (what three walks every frame).
+const scene = await page.evaluate(() => { const t = window.__fcFrameTest; if (!t) return null;
+  let objects = 0, visible = 0, meshes = 0, auto = 0, instanced = 0, instances = 0, lights = 0, casters = 0;
+  t.scene.traverse(o => { objects++; if (o.matrixAutoUpdate) auto++; if (o.isMesh) { meshes++; if (o.castShadow) casters++; } if (o.isInstancedMesh) { instanced++; instances += o.count; } if (o.isLight) lights++; });
+  t.scene.traverseVisible(() => visible++);
+  return { objects, visible, meshes, matrixAutoUpdate: auto, instanced, instances, lights, shadowCasters: casters,
+    programs: t.renderer.info.programs?.length ?? null, textures: t.renderer.info.memory.textures, geometries: t.renderer.info.memory.geometries,
+    draws: t.renderer.info.render.calls, triangles: t.renderer.info.render.triangles, pixelRatio: t.renderer.getPixelRatio() }; }).catch(() => null);
 let profile = null;
 if (args.profile) profile = (await cdp.send('Profiler.stop')).profile;
 const raw = await page.evaluate(() => { const r = window.__frameRec; r.on = false; return { t: r.t, loaf: r.loaf, noLoaf: r.noLoaf, started: r.started,
@@ -97,7 +105,7 @@ const report = {
   hitchSeconds: r1(iv.filter(v => v > 50).reduce((a, b) => a + b, 0) / 1000),
   loafRenderMs: Math.round(renderMs), heapMB: [Math.round(heap0 / 1e6), Math.round(raw.heap / 1e6)],
   causes: [...causes].sort((a, b) => b[1].ms - a[1].ms).slice(0, 25).map(([k, c]) => ({ fn: k, ms: Math.round(c.ms), n: c.n, max: Math.round(c.max) })),
-  worstFrames, air: raw.air, trace, noLoaf: raw.noLoaf,
+  worstFrames, scene, air: raw.air, trace, noLoaf: raw.noLoaf,
 };
 if (profile) {
   // Self time per function (ms), and inclusive time for the top callers, from the CPU samples.
@@ -117,7 +125,8 @@ if (profile) {
   console.log('self time:'); for (const r of report.profile.self.slice(0, 25)) console.log(`  ${String(r.ms).padStart(6)} ms  ${r.fn}`);
   console.log('inclusive:'); for (const r of report.profile.inclusive.slice(0, 40)) console.log(`  ${String(r.ms).padStart(6)} ms  ${r.fn}`);
 }
-const brief = { ...report }; delete brief.trace; delete brief.causes; delete brief.worstFrames; delete brief.air; delete brief.profile;
+const brief = { ...report }; delete brief.trace; delete brief.causes; delete brief.worstFrames; delete brief.air; delete brief.profile; delete brief.scene;
+console.log('scene:', JSON.stringify(report.scene));
 console.log(JSON.stringify(brief, null, 1));
 console.log('top causes:'); for (const c of report.causes.slice(0, 15)) console.log(`  ${String(c.ms).padStart(6)} ms  n=${c.n} max=${c.max}  ${c.fn}`);
 console.log('worst frames:'); for (const f of worstFrames) console.log(`  t=${f.at}s ${f.ms}ms  ${f.scripts.join(' | ')}`);
