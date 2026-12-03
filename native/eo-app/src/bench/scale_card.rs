@@ -449,11 +449,12 @@ fn garage(kit: &Kit, order: &[usize], lib: &Library, aspect: f64, far: f32) -> R
         }
         let busy: Vec<(f64, f64)> = fe.openings.iter().filter(|o| o.storey == 0 && o.id != g.id).map(|o| (o.s0, o.s1)).collect();
         let s_p = beside(g.s0, g.s1, edge.length, 0.42, &busy);
-        let f2 = at(edge, s_p, STAND_OUT_M);
-        if kit.inside(f2) {
-            skip("the place beside the garage is in a footprint".into());
+        // (pinned) further out where the outline runs in front of the front edge (the wider plan's held street line)
+        let outs: &[f64] = if pinned { &[STAND_OUT_M, 0.6, 0.75, 0.9, 1.05, 1.2, 1.35, 1.5] } else { &[STAND_OUT_M] };
+        let Some(f2) = outs.iter().map(|&w| at(edge, s_p, w)).find(|p| !kit.inside(*p)) else {
+            skip(format!("the place beside the garage is in a footprint up to {:.2} m out", outs[outs.len() - 1]));
             continue;
-        }
+        };
         let feet = DVec3::new(f2.x, kit.ground(f2), f2.y);
         let me = Person { feet, pool: 0 };
         let b = &edge.basis;
@@ -510,7 +511,7 @@ fn garage(kit: &Kit, order: &[usize], lib: &Library, aspect: f64, far: f32) -> R
         let rec = &kit.kc.records[i];
         return Ok(Pose {
             name: POSES[0],
-            what: format!("the player beside the roller garage door of a stucco row ({}, {}), {STAND_OUT_M} m out from the wall; the camera {d:.1} m out in the street at a standing eye", rec.id, p.classified.variant),
+            what: format!("the player beside the roller garage door of a stucco row ({}, {}), {:.2} m out from the wall; the camera {d:.1} m out in the street at a standing eye", rec.id, p.classified.variant, f2.distance(at(edge, s_p, 0.0))),
             cam,
             people: vec![me],
             items,
