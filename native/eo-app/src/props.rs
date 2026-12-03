@@ -1772,13 +1772,13 @@ impl PropsRuntime {
                 let k = (tx, tz);
                 let want = if fine {
                     let (gx, gz) = ((tx as f32 + 0.5) * c, (tz as f32 + 0.5) * c);
-                    let gy = veg.ground_y(gx as f64, gz as f64).unwrap_or(eye.y as f64) as f32;
+                    let gy = veg.fast_height(gx as f64, gz as f64).unwrap_or(eye.y as f64) as f32;
                     let d = h2.sqrt().hypot((eye.y - gy).abs());
                     if d > drop {
                         false
                     } else if d <= load || r.slots.contains_key(&k) {
                         let (x0d, z0d) = (tx as f64 * c as f64, tz as f64 * c as f64);
-                        [(0.5, 0.5), (0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].iter().any(|(u, v)| veg.ground_y(x0d + u * c as f64, z0d + v * c as f64).is_some_and(|y| y > eo_water::SEA_LEVEL_Y + 0.3))
+                        [(0.5, 0.5), (0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].iter().any(|(u, v)| veg.fast_height(x0d + u * c as f64, z0d + v * c as f64).is_some_and(|y| y > eo_water::SEA_LEVEL_Y + 0.3))
                     } else {
                         false
                     }

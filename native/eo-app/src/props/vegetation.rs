@@ -539,6 +539,14 @@ impl VegGround {
         Some(Site { y, normal, ground: season_grass(x, z), cover, lithology, shore_m, hollow_m })
     }
 
+    /// Lock-free O(1) terrain elevation for render-thread streaming distance
+    /// checks (`PropsRuntime::pump_ring`): avoids synchronous
+    /// `street.overlay_height` tile builds on the render thread while still
+    /// resolving SF terrain and regional farshore peaks.
+    pub fn fast_height(&self, x: f64, z: f64) -> Option<f64> {
+        self.grid.height(x, z).or_else(|| self.farshore_height(x, z))
+    }
+
     /// The drawn ground's height at (x, z): the detail ground where one is
     /// set (`eo_data::detail_ground`, none yet), else the terrain triangle,
     /// or the street ground's triangle where it is drawn over it (eo-street
