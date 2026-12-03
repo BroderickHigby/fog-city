@@ -255,11 +255,11 @@ fn kf_fs(i:Out)->vec4f {
     // Translucent golden-amber subsurface scattering through bull kelp blades & upper stipes:
     // fucoxanthin absorbs blue and transmits glowing honey-amber against cool Pacific water.
     let back=max(-dot(n,sun),0.);
-    let wrap_sun=0.26*max(0.35+0.65*dot(n,sun),0.);
-    let golden=vec3f(1.52,0.98,0.16);
-    radiance+=thin*alb*golden*((1.20*back+wrap_sun)*light.key.rgb*caustic+0.50*(0.35+0.65*abs(n.y))*light.sky.rgb)/3.14159;
+    let wrap_sun=0.28*max(0.35+0.65*dot(n,sun),0.);
+    let golden=vec3f(1.62,0.82,0.12);
+    radiance+=thin*alb*golden*((1.24*back+wrap_sun)*light.key.rgb*caustic+0.52*(0.35+0.65*abs(n.y))*light.sky.rgb)/3.14159;
     // Wet organic mucilage specular glint catching overhead refracted sun.
     let hv=normalize(sun+v);
-    radiance+=light.key.rgb*vec3f(1.15,0.96,0.58)*sheen*pow(max(dot(n,hv),0.),26.)*caustic;
+    radiance+=light.key.rgb*vec3f(1.25,0.90,0.42)*sheen*pow(max(dot(n,hv),0.),26.)*caustic;
     return vec4f(max(radiance,vec3f(0.)),1.);
 }

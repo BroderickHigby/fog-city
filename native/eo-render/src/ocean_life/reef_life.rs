@@ -600,7 +600,14 @@ fn dress(rock: &Rock, forms: &Forms, sample: &Bed, rng: &mut Rng, out: &mut Vec<
     // the mesh's 420, and a new tile's placement stays well under a millisecond.
     let box_area = 4. * rock.size.x * rock.size.z + 4. * rock.size.y * (rock.size.x + rock.size.z);
     let stride = ((SITES as f32 / (40. * box_area)).round() as usize).clamp(1, 64);
-    for s in forms.sites[rock.mesh].iter().step_by(stride) {
+    let sites = &forms.sites[rock.mesh];
+    let n_sites = sites.len();
+    let take = n_sites.div_ceil(stride);
+    let start = if n_sites > 0 { (rng.unit() * n_sites as f32) as usize % n_sites } else { 0 };
+    // Coprime walk (73 is prime and coprime to SITES=420) scatters site picks
+    // across the rock so urchins never cluster in sequential vertex-order rows.
+    for k in 0..take {
+        let s = &sites[(start + k * 73) % n_sites];
         if s.pos.y < 0.04 {
             continue;
         }

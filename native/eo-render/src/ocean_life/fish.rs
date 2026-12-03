@@ -648,17 +648,16 @@ fn school(rng: &mut Rng, corner: Vec2, site: &TileSite, kind: usize, size: [usiz
         (0., rng.between(0., 0.6))
     };
     let Some(floor) = site.ceiling(p, loop_r + radius + 0.6) else { return };
-    let low = floor + 0.9 + radius * 0.6;
+    let low = floor + 0.85 + radius * 0.58;
     let high = SEA - 1.2 - radius * 0.6;
     if high < low {
         return;
     }
-    // From just above the rock to well up the column (blue rockfish range from
-    // the bed to the surface: Love et al. 2002); within 6 m of the reef, most
-    // within 2 m of it (INFERRED: Bodkin searched the midwater mainly 3 m
-    // over the bed, with ascents every 5 m).
+    // From just above the rock to mid-column (blue rockfish range from the bed
+    // to the surface: Love et al. 2002); within 3.6 m of the reef, most within
+    // 1.5-2 m (Bodkin searched the midwater mainly ~3 m over the bed).
     let u = rng.unit();
-    let y = low + (high.min(low + 6.) - low) * u * u;
+    let y = low + (high.min(low + 3.6) - low) * u * u;
     let heading = rng.between(0., std::f32::consts::TAU);
     let seed = rng.unit();
     let mut placed: Vec<Vec3> = Vec::with_capacity(n);

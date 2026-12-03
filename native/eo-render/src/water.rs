@@ -668,7 +668,7 @@ pub(crate) fn draw_source(common: &str, o: &crate::look::LookOptions) -> String 
         draw_src + &format!("\nconst UW_DEPTH_EXPOSURE: bool = {};\nconst UW_DIVE_DETAIL: bool = {};\nconst UW_COASTAL_HABITAT: bool = {};\nconst UW_DIVE_DAYLIGHT: bool = {};\n", o.dive_exposure, o.dive_detail, o.coastal_habitat, o.dive_daylight)
             + &format!("const UW_SHADE: bool = {};\nconst UW_CLOUD_SHADOW: bool = {};\nconst UW_SILT_PATCHES: bool = {};\nconst UW_MENISCUS: bool = {};\nconst UW_DEBUG: u32 = {}u;\n", uw_fx_on(UW_FX_SHADE), uw_fx_on(UW_FX_CLOUD_SHADOW), uw_fx_on(UW_FX_SILT_PATCHES), uw_fx_on(UW_FX_MENISCUS), uw_debug())
             // (water-look) the in-water light field, the dive's meter, the motes and the shafts, and the bay's water (eo-water `dive`)
-            + &format!("const UW_RADIANCE: bool = {};\nconst UW_METER: bool = {};\nconst UW_MOTES: bool = {};\nconst UW_SHAFTS: bool = {};\n", uw_fx_on(UW_FX_RADIANCE), uw_fx_on(UW_FX_METER), uw_fx_on(UW_FX_MOTES), uw_fx_on(UW_FX_SHAFTS)) + &eo_water::dive::wgsl_constants()
+            + &format!("const UW_RADIANCE: bool = {};\nconst UW_METER: bool = {};\nconst UW_MOTES: bool = {};\nconst UW_SHAFTS: bool = {};\nconst UW_KELP_FOREST: bool = {};\n", uw_fx_on(UW_FX_RADIANCE), uw_fx_on(UW_FX_METER), uw_fx_on(UW_FX_MOTES), uw_fx_on(UW_FX_SHAFTS), o.habitat_env & crate::ocean_life::ENV_KELP_FOREST != 0) + &eo_water::dive::wgsl_constants()
             + crate::look::DISPLAY_SHADER + &crate::look::camera_wgsl_at(0, 16, 17) + if o.reef_canopy_light { include_str!("ocean_life/canopy.wgsl") } else { "\nfn reef_transmission(p:vec3f, sun:vec3f) -> vec2f { return vec2f(1.); }\n" } + include_str!("underwater.wgsl")
     } else {
         draw_src
@@ -2515,7 +2515,7 @@ mod tests {
                 for &b in &bits {
                     set_uw_fx(b, mask & b != 0);
                 }
-                let o = look::LookOptions { water_optics: true, dive_exposure: true, dive_detail: true, coastal_habitat: daylight, dive_daylight: daylight, reef_canopy_light: daylight, ..Default::default() };
+                let o = look::LookOptions { water_optics: true, dive_exposure: true, dive_detail: true, coastal_habitat: daylight, dive_daylight: daylight, reef_canopy_light: daylight, habitat_env: if daylight { crate::ocean_life::ENV_KELP_FOREST } else { 0 }, ..Default::default() };
                 let common = common_source(false, ShaderBits { features: u32::MAX, parts: eo_water::switches::ALL, debug: 0.0, optics: true });
                 let src = draw_source(&common, &o);
                 assert_eq!(src.contains("const W_CAUSTIC_DETILE: bool = true"), mask & UW_FX_CAUSTIC_DETILE != 0);
