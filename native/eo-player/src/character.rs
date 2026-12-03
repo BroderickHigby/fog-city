@@ -563,6 +563,33 @@ impl Character {
             self.vertical_velocity -= tuning::GRAVITY_MPS2 * step;
             d.y += self.vertical_velocity * step;
         }
+        // On steep walkable mountain slopes (22-45 deg), align a grounded
+        // horizontal stride along the slope plane instead of driving the
+        // capsule horizontally into the bank with downward gravity. Without
+        // this, Rapier's slide projection reduces horizontal progress by
+        // cos^2(theta) minus gravity*sin(theta), causing `Momentum::settle` to
+        // mistake the slope for a wall and stall walking speed to ~0.1 m/s.
+        if was_grounded && apply_gravity && self.vertical_velocity <= 0.0 && d.x.hypot(d.z) > 1e-6 && floor.is_none() {
+            let feet = self.feet();
+            let walkable_cos = capsule::MAX_SLOPE_DEGREES.to_radians().cos();
+            let steep_cos = 22.0_f64.to_radians().cos();
+            if let Some(hit) = world.raycast(
+                feet + DVec3::Y * 0.05,
+                DVec3::NEG_Y,
+                0.25,
+                layer::WORLD | layer::STREET,
+                None,
+            ) && hit.normal.y >= walkable_cos
+                && hit.normal.y < steep_cos
+            {
+                let slope_dy = -(d.x * hit.normal.x + d.z * hit.normal.z) / hit.normal.y;
+                d.y = if slope_dy >= 0.0 {
+                    slope_dy
+                } else {
+                    slope_dy - 0.002
+                };
+            }
+        }
         let (bx, bz, building_limited) = self.limit_building_sweep(world, d);
         d.x = bx;
         d.z = bz;
