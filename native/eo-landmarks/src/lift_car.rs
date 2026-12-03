@@ -368,6 +368,11 @@ fn door_leaf(m: &mut MeshArrays, k: &Frame, x: f64, z: f64, curtain: bool) {
         let inward = if x < 0.0 { -1.0 } else { 1.0 };
         let (a, b) = (edge, edge + inward * 0.014);
         cuboid(m, k, [a.min(b), 0.003, z - t * 0.5 - 0.0035], [a.max(b), dh, z + t * 0.5 + 0.002], rubber);
+        // Interlocking rear EPDM astragal light-baffle lip on the right leaf closing the 5 mm center groove
+        // from behind so the parting shadow seam reads crisp inside the cab with zero exterior light/sky leak.
+        if x > 0.0 {
+            cuboid(m, k, [edge - gap * 2.4, 0.0, z + 0.004], [edge + 0.002, dh, z + t * 0.5], rubber);
+        }
         // Subtle 4 mm brushed stainless retainer channel along the inner edge of the light curtain
         let (ra, rb) = (edge + inward * 0.014, edge + inward * 0.018);
         cuboid(m, k, [ra.min(rb), 0.003, z - t * 0.5 - 0.0018], [ra.max(rb), dh, z - t * 0.5 + 0.001], trim);

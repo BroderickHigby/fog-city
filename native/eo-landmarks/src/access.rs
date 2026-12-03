@@ -489,8 +489,8 @@ fn finish(key: &str) -> (Material, bool) {
         // reflection (a honed floor's roughness about 0.25 to 0.3), its pour
         // mottle in the vertex colour (`mottled`), not the formed concrete's scan.
         "slab" => plain_material(0.28, 0.0, "facade-masonry"),
-        // Brushed aluminium mullions and frames (anodised, INFERRED).
-        "mullion" => plain_material(0.38, 0.85, "facade-metal"),
+        // Dark architectural anodised bronze mullions and frames (matte satin, no mirror sky patches).
+        "mullion" => plain_material(0.62, 0.25, "facade-metal"),
         // Lit diffuser panels and signs (INFERRED).
         "fixtures" => plain_material(0.6, 0.0, "facade-masonry"),
         // A station's street wells (subway_well.rs), as the street-entrance references show them:
@@ -1133,11 +1133,11 @@ fn coit(js: &LandmarksJs, height_at: &dyn Fn(f64, f64) -> Option<f64>) -> Deck {
             quads.push([p(ua, r1, ya), p(ud, r1, yd), p(uc, r1, yc), p(ub, r1, yb)]);
         }
         if k != k_view {
-            // the pane: offset slightly outward of the bronze mullion centerline (r_pane + 0.008) and inset inside
-            // the jamb reveals so glass, bronze mullions, and concrete reveals never overlap or Z-fight.
+            // Acrylic glazing pane placed cleanly outside the satin bronze mullion depth (r_pane + 0.022) so the
+            // glass never slices through the mullion side face, and mullions inset strictly inside the concrete jambs.
             let da_mull = 0.024 / r_pane;
             let (ma0, ma1) = (a0 + da_mull, a1 - da_mull);
-            let r_glass = r_pane + 0.008;
+            let r_glass = r_pane + 0.022;
             let at_glass = |q: V3| {
                 let (dx, dz) = (q[0] - cx, q[2] - cz);
                 let l = dx.hypot(dz).max(1e-9);
@@ -1148,15 +1148,16 @@ fn coit(js: &LandmarksJs, height_at: &dyn Fn(f64, f64) -> Option<f64>) -> Deck {
             for q in quads.iter().skip(1) {
                 g.quad(at_glass(q[0]), at_glass(q[1]), at_glass(q[2]), at_glass(q[3]), pane_c);
             }
-            // the frame: a 38 mm bronze-anodised bar strictly inside the concrete jamb reveals (24 mm inset >= 19 mm half-width)
-            let fr = b.m("mullion");
-            let frame_c = srgb_hex(0x4a4036);
+            // Interior satin dark-bronze window frame (36 mm wide x 28 mm deep, interior sky-baked so direct exterior
+            // shadow-cascade stripes never patch the vertical jamb face)
+            let fr = b.mi("mullion");
+            let frame_c = srgb_hex(0x2e2a25);
             let up = |a: f64| Some([a.cos(), 0.0, -a.sin()]);
             let am_k = (a0 + a1) * 0.5;
-            fr.beam_up(p(ma0, r_pane, sill + 0.024), p(ma1, r_pane, sill + 0.024), 0.038, 0.048, frame_c, up(am_k));
-            fr.beam_up(p(ma0, r_pane, spring), p(ma1, r_pane, spring), 0.038, 0.048, frame_c, up(am_k));
+            fr.beam_up(p(ma0, r_pane, sill + 0.024), p(ma1, r_pane, sill + 0.024), 0.036, 0.028, frame_c, up(am_k));
+            fr.beam_up(p(ma0, r_pane, spring), p(ma1, r_pane, spring), 0.036, 0.028, frame_c, up(am_k));
             for a in [ma0, ma1] {
-                fr.beam_up(p(a, r_pane, sill + 0.024), p(a, r_pane, spring), 0.038, 0.048, frame_c, up(a));
+                fr.beam_up(p(a, r_pane, sill + 0.024), p(a, r_pane, spring), 0.036, 0.028, frame_c, up(a));
             }
             let head_in = |j: usize| -> (f64, f64) {
                 let th = PI * j as f64 / ARCH_SEGS as f64;
@@ -1166,7 +1167,7 @@ fn coit(js: &LandmarksJs, height_at: &dyn Fn(f64, f64) -> Option<f64>) -> Deck {
             };
             for j in 0..ARCH_SEGS {
                 let ((ua, ya), (ub, yb)) = (head_in(j), head_in(j + 1));
-                fr.beam_up(p(ua, r_pane, ya), p(ub, r_pane, yb), 0.038, 0.048, frame_c, up((ua + ub) / 2.0));
+                fr.beam_up(p(ua, r_pane, ya), p(ub, r_pane, yb), 0.036, 0.028, frame_c, up((ua + ub) / 2.0));
             }
         }
         for q in quads {
