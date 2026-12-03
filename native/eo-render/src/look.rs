@@ -1837,6 +1837,9 @@ pub struct ShaderFeatures {
     /// Pillar 5 Karis-averaged firefly-free bloom prefilter (`--bloom-karis`; `SF_BLOOM_KARIS`,
     /// `// sf:BLOOM_KARIS+`). Opt-in (`ALL` and `NONE` leave it false).
     pub bloom_karis: bool,
+    /// Night practicals: the lamps' pools, glare and low beams (`--night-light`; `SF_NIGHT_LIGHT`,
+    /// `// sf:NIGHT_LIGHT+`; eo-sky `night::night_light`). Opt-in (`ALL` and `NONE` leave it false).
+    pub night_light: bool,
 }
 
 impl ShaderFeatures {
@@ -1876,6 +1879,7 @@ impl ShaderFeatures {
         dof: false,
         motion_blur: false,
         bloom_karis: false,
+        night_light: false,
     };
     /// No opt-in feature compiled in (the default frame's pipelines: the
     /// features on by default, `phys_sky`, `ap_lut`, `far_facade`, `volumetric_clouds` and `weather_fx`, stay in).
@@ -1911,6 +1915,7 @@ impl ShaderFeatures {
         dof: false,
         motion_blur: false,
         bloom_karis: false,
+        night_light: false,
     };
 
     /// The features the look's options ask for, with the world's (`structures`,
@@ -2001,6 +2006,7 @@ impl ShaderFeatures {
             dof: o.sky.dof,
             motion_blur: o.sky.motion_blur,
             bloom_karis: o.sky.bloom_karis,
+            night_light: eo_sky::night::night_light(),
         }
     }
 
@@ -2239,6 +2245,7 @@ impl ShaderFeatures {
                 ("SF_DOF", self.dof),
                 ("SF_MOTION_BLUR", self.motion_blur),
                 ("SF_BLOOM_KARIS", self.bloom_karis),
+                ("SF_NIGHT_LIGHT", self.night_light),
             ]
             .iter()
             .map(|(name, on)| format!("const {name}: bool = {on};\n"))
@@ -2390,6 +2397,8 @@ fn sf_select_with(src: &str, weather_fx_floor: bool, aaa_buildings: bool) -> Str
         "DOF" => f.dof,
         "MOTION_BLUR" => f.motion_blur,
         "BLOOM_KARIS" => f.bloom_karis,
+        // (`--night-light`) the lamps' pools, glare and low beams: their code out of every pipeline without it
+        "NIGHT_LIGHT" => f.night_light,
         _ => false,
     };
     // `A|B`: either bit in (code two features share); `A&B`: both (code that joins them);

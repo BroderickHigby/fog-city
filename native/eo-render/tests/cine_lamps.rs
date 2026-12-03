@@ -189,3 +189,32 @@ fn the_cinematic_rooms_light_more_homes_and_only_under_the_look() {
     println!("lit homes at 21 h: {b} -> {c}");
     assert!(c > b * 1.14 && c < b * 1.16);
 }
+
+/// (`--night-light`) The shader's night-light constants (sky_light.wgsl `SKY_NL_*`, compiled in
+/// only with the switch) are eo-sky's (`cine_lamps::NL_*`), and every line of them sits in
+/// the switch's own blocks (`// sf:NIGHT_LIGHT+`), so the pipelines without it are as before.
+#[test]
+fn the_night_light_constants_are_eo_skys() {
+    let src = include_str!("../src/sky_light.wgsl");
+    for (k, v) in [
+        ("SKY_NL_BEAM_EDGE", cine_lamps::NL_BEAM_EDGE_DEG),
+        ("SKY_NL_BEAM_EDGE_ABOVE", cine_lamps::NL_BEAM_EDGE_ABOVE),
+        ("SKY_NL_ROAD_Q_MAX", cine_lamps::NL_ROAD_Q_MAX),
+        ("SKY_NL_SPOT_PENUMBRA", cine_lamps::NL_SPOT_PENUMBRA),
+    ] {
+        assert!(src.contains(&format!("const {k}: f32 = {v:?};")), "{k} is not {v}");
+    }
+    for file in [src, include_str!("../src/look_light.wgsl")] {
+        let mut inside = false;
+        for line in file.lines() {
+            match line.trim() {
+                "// sf:NIGHT_LIGHT+" => inside = true,
+                "// sf:end" => inside = false,
+                l if l.contains("SKY_NL_") || l.contains("LK_NL_") || l.contains("lk_nl_") || l.contains("sky_nl_") || l.contains("SF_NIGHT_LIGHT") => {
+                    assert!(inside, "outside the switch's blocks: {l}")
+                }
+                _ => {}
+            }
+        }
+    }
+}
