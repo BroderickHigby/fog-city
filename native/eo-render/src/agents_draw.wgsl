@@ -1129,23 +1129,12 @@ fn ag_shade(in: AgOut) -> vec4<f32> {
         let refl_v = reflect(-g.v, g.n);
         var nr_v = select(vec3<f32>(0.0), ag_aaa_night_refl(refl_v, in.world, night_w), night_w > 0.01);
 // sf:GARAGE_LIGHTS+
-        let ag_gl = gl_enc_last;
-        let ag_gl_w = select(0.0, ag_gl.y * (1.0 - smoothstep(0.18, 0.52, ag_gl.x)), GL_ENCLOSURE && ag_gl.y > 0.0);
-        if (ag_gl_w > 0.0) {
-            nr_v = nr_v * (1.0 - ag_gl_w * 0.88);
-        }
+        nr_v = nr_v * gl_e_last;
 // sf:end
         if (ag_is_window) {
             var live_env = ag_aaa_glass_env(refl_v, g.s.rough);
 // sf:GARAGE_LIGHTS+
-            if (ag_gl_w > 0.0) {
-                // (`--garage-enclosure`) parked car glass under a covered deck reflects the dark
-                // interior and overhead lights rather than unobstructed outdoor sky and clouds.
-                let ag_day = (look.hemi_sky.xyz + look.ambient.xyz) * (ag_gl.x / LK_PI);
-                let ag_lum = GL_RGB * (ag_gl.z / LK_PI);
-                let ag_g_env = (ag_day * 0.32 + ag_lum * 0.24) * mix(0.65, 1.15, clamp(refl_v.y * 0.5 + 0.5, 0.0, 1.0));
-                live_env = mix(live_env, ag_g_env, ag_gl_w);
-            }
+            live_env = live_env * gl_e_last;
 // sf:end
             if (night_w > 0.01) {
                 live_env = max(live_env, nr_v * 0.65) + nr_v * 0.55;

@@ -763,25 +763,22 @@ fn gl_in_piece(li: SkyLight, p: vec3<f32>) -> bool {
     return abs(q.y) <= li.dir.y + 0.1 && abs(w) <= li.color.z && s >= li.color.x + li.cos_outer * w && s <= li.color.y + li.cos_inner * w;
 }
 
-/// Cached result of `gl_enclosure_info` from `look_light` so downstream car-window shading in
-/// `agents_draw.wgsl` reuses it without a second cluster walk (`(share, inside, deck_lux)`).
-var<private> gl_enc_last: vec3<f32> = vec3<f32>(1.0, 0.0, 0.0);
+/// Cached result of `gl_enclosure` from `look_light` so downstream car-window shading in
+/// `agents_draw.wgsl` reuses it without a second cluster walk (`1.0` outdoors or off).
+var<private> gl_e_last: f32 = 1.0;
 
-/// (`--garage-lights`, `--no-garage-enclosure` off) Covered-storey enclosure query at `world`:
-/// returns `vec3(share, inside, deck_lux)`:
-/// - `share`: lateral daylight fraction entering through the storey's open perimeter band
-///   (INFERRED from ~1.3 m parapet opening view factor + multi-bounce: 0.55 at bay edge, 0.073 at
-///   5 m, 0.017 at 15 m, clamped to 0.012 deep inside; 1.0 outside every storey or when off).
-/// - `inside`: 1.0 inside any covered deck piece, 0.0 outside or when off.
-/// - `deck_lux`: the storey's mean luminaire illuminance (`li.size`, in this frame's radiance units).
-fn gl_enclosure_info(world: vec3<f32>) -> vec3<f32> {
+/// (`--garage-lights`, `--no-garage-enclosure` off) Lateral daylight share entering a covered
+/// garage storey through its open perimeter band: INFERRED from ~1.3 m parapet opening view
+/// factor + multi-bounce (`0.55` at bay edge, `0.073` at 5 m, `0.017` at 15 m, clamped to
+/// `0.012` deep inside; `1.0` outside every storey or when `--no-garage-enclosure`).
+fn gl_enclosure(world: vec3<f32>) -> f32 {
     if (!GL_ENCLOSURE || !GL_DECK_ON || !sky_on(skyu.flags.x, SKY_LIGHTS) || skyu.lights.x == 0u || frame.copy_step.z > 0.5) {
-        return vec3<f32>(1.0, 0.0, 0.0);
+        return 1.0;
     }
     let rel = world - skyu.eye.xyz;
     let vz = dot(rel, skyu.cam_fwd.xyz);
     if (vz < skyu.cluster.x || vz > skyu.cluster.y) {
-        return vec3<f32>(1.0, 0.0, 0.0);
+        return 1.0;
     }
     let vx = dot(rel, skyu.cam_right.xyz);
     let vy = dot(rel, skyu.cam_up.xyz);
@@ -794,8 +791,6 @@ fn gl_enclosure_info(world: vec3<f32>) -> vec3<f32> {
     let count = min(sky_clusters[c], SKY_CLUSTER_CAP);
     let base = g.x * g.y * g.z + c * SKY_CLUSTER_CAP;
     var share = 1.0;
-    var inside = 0.0;
-    var deck_lux = 0.0;
     for (var k = 0u; k < count; k = k + 1u) {
         let li = sky_lights[sky_clusters[base + k]];
         if (li.kind != GL_DECK_KIND || !gl_in_piece(li, world)) {
@@ -824,24 +819,8 @@ fn gl_enclosure_info(world: vec3<f32>) -> vec3<f32> {
         }
         let dd = max(d, 0.0);
         share = min(share, clamp(0.55 / (1.0 + dd / 1.1 + 0.08 * dd * dd), 0.012, 0.55));
-        inside = 1.0;
-        deck_lux = max(deck_lux, li.size);
     }
-    return vec3<f32>(share, inside, deck_lux);
-}
-
-fn gl_enclosure(world: vec3<f32>) -> f32 {
-    return gl_enclosure_info(world).x;
-}
-
-/// (`--garage-enclosure`) Covered-garage interior reflection environment along reflection ray `dir`:
-/// dark concrete deck below, open perimeter bays near the horizon, concrete soffit above.
-fn gl_interior_env(dir: vec3<f32>, open_sky: vec3<f32>, gl_share: f32, gl_lum: f32) -> vec3<f32> {
-    let day_r = open_sky * (gl_share / LK_PI);
-    let lum_r = GL_RGB * (gl_lum / LK_PI);
-    let up = smoothstep(-0.12, 0.35, dir.y);
-    let hi = smoothstep(0.25, 0.80, dir.y);
-    return mix(mix(day_r * 0.28 + lum_r * 0.30, day_r * 0.55 + lum_r * 0.22, up), day_r * 0.16 + lum_r * 0.18, hi);
+    return share;
 }
 // sf:end
 
