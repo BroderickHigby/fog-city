@@ -2184,6 +2184,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     out["injury_fx"] = serde_json::json!(args.look.injury_fx); // optional incident smoke/debris (`--no-injury-fx`)
     out["street_tapers"] = serde_json::json!(crate::street_tapers()); // the kerbs tapered at plain joints (`--street-tapers`)
     out["bikeways"] = serde_json::json!(crate::bikeways()); // the bike lanes as the network builds them (`--bikeways`)
+    out["bike_lane_green"] = serde_json::json!(eo_street::options::bike_lane_green()); // their green at the standards' colour (`--bike-lane-green`)
     out["survey_parking"] = serde_json::json!(eo_street::options::survey_parking()); // parking from the city's survey (`--survey-parking`)
     out["midblock_crossings"] = serde_json::json!(eo_street::options::midblock()); // mid-block crossings (`--midblock-crossings`)
     out["street_aggregate"] = serde_json::json!(street_pbr_on || crate::street_aggregate()); // the hot mix's stones near the eye (`--street-aggregate`)

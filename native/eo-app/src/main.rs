@@ -1084,6 +1084,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             | "--streetscape-look" | "--no-streetscape-look"
             | "--road-wear" | "--no-road-wear" | "--pavement-age" | "--no-pavement-age"
             | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways"
+            | "--bike-lane-green" | "--no-bike-lane-green"
             | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings" => {}
             // the CC0 set A uses (opt-in in every mode, in no tier and not in the play look): read where the
             // shaders are chosen (models.rs, eo-render cc0.rs `set_a_from_args`) and the rock library loads
@@ -1441,6 +1442,13 @@ pub fn street_tapers() -> bool {
 
 pub fn bikeways() -> bool {
     group_switch("bikeways", "street-survey").unwrap_or(false)
+}
+
+/// `--bike-lane-green` (with `--bikeways`; on in `--play` and `--play-look`,
+/// play.rs): the bike lane's green drawn at the standards' colour (eo-street
+/// `bikeway::srgb_bytes`); `--no-bike-lane-green` draws it as before.
+pub fn bike_lane_green() -> bool {
+    last_switch("bike-lane-green").unwrap_or(false)
 }
 
 pub fn street_glare() -> bool {
@@ -2625,6 +2633,7 @@ fn main() -> Result<()> {
     // `--street-survey` expands to the 4 surveyed street switches (individual switches override).
     eo_street::options::set_tapers(street_tapers());
     eo_street::options::set_bikeways(bikeways());
+    eo_street::options::set_bike_lane_green(bike_lane_green());
     eo_street::options::set_survey_parking(group_switch("survey-parking", "street-survey").unwrap_or(false));
     eo_street::options::set_midblock(group_switch("midblock-crossings", "street-survey").unwrap_or(false));
     eo_street::options::set_streetscape(streetscape());

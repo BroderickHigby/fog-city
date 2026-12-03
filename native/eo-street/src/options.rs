@@ -150,6 +150,12 @@ pub struct StreetOptions {
     /// and arrow after each intersection. Off, the default: as before. The
     /// island is part of the collision world (the handshake compares it).
     pub bikeways: bool,
+    /// (`--bike-lane-green`, with `--bikeways`) the bike lane's green colored
+    /// pavement drawn at the standards' colour: its linear albedo written as
+    /// the sRGB bytes the street shader decodes (`bikeway::srgb_bytes`). Off:
+    /// as before, the linear values written as they are and decoded a second
+    /// time (a near-black green at about a fifth of `bikeway::GREEN_LUMINANCE`).
+    pub bike_lane_green: bool,
     /// (`--survey-parking`, `StreetCity::apply_parking_survey`) a kerbside bike
     /// lane's side that the city's parking regulations or meters show cars park
     /// along, and that the street data drew with no parking lane, given one
@@ -211,6 +217,17 @@ pub fn set_bikeways(on: bool) {
 
 pub fn bikeways() -> bool {
     BIKEWAYS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `--bike-lane-green` for every street world this process builds (as `set_bikeways`).
+static BIKE_LANE_GREEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_bike_lane_green(on: bool) {
+    BIKE_LANE_GREEN.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn bike_lane_green() -> bool {
+    BIKE_LANE_GREEN.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// `--street-tapers` for every street world this process builds (eo-app,
@@ -380,6 +397,7 @@ impl StreetOptions {
             landings: vec![],
             tapers: tapers(),
             bikeways: bikeways(),
+            bike_lane_green: bike_lane_green(),
             survey_parking: survey_parking(),
             midblock: midblock(),
             streetscape: streetscape(),

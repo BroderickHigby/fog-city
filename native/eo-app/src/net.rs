@@ -419,6 +419,7 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             | "--traffic-bend-braking" | "--no-traffic-bend-braking"
             | "--street-survey" | "--no-street-survey"
             | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways"
+            | "--bike-lane-green" | "--no-bike-lane-green"
             | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings" => {}
             // the CC0 set A uses (render-only: the server needs none; models.rs, eo-landmarks rocks::scan read them)
             s if eo_render::cc0::SET_A_FLAGS.contains(&s) => {}
