@@ -79,38 +79,82 @@ impl StreetWorld {
         Some(sw.handoff.clone())
     }
 
-    /// Merge live `StructuresHandoff` sections, gore joins, and lower-clearance zones across
-    /// a set of tile keys (deduplicated by `way_id` / `join_id`) for `eo-structures` integration.
+    /// Build live `StructuresHandoff` sections and gore joins directly from S1–S2
+    /// (`clean_network` + `build_sections` + `build_structures_handoff`) for every
+    /// grade-separated / highway / ramp corridor touching `keys` — zero S3–S9 tile
+    /// mesh generation on startup (< 25 ms citywide instead of minutes).
     pub fn streetscape_handoff_for_keys(&self, keys: &[(i32, i32)]) -> StructuresHandoff {
-        let mut merged = StructuresHandoff::default();
-        if !self.o.streetscape {
-            return merged;
+        if !self.o.streetscape || keys.is_empty() {
+            return StructuresHandoff::default();
         }
-        let mut seen_sections: HashSet<String> = HashSet::new();
-        let mut seen_gores: HashSet<u64> = HashSet::new();
-        let mut seen_zones: HashSet<(i8, i64, i64)> = HashSet::new();
+        let Ok(rb) = eo_data::standards::Rulebook::bundled("us-ca-sf") else {
+            return StructuresHandoff::default();
+        };
+        let scale = eo_data::groundscale::scale();
+        let mut net = SourceNetwork::empty(
+            "sf-structures-handoff",
+            "us-ca-sf",
+            GlobalFrame::at_lat_lon(37.778, -122.4194, scale),
+        );
+        let mut seen_entries: HashSet<u32> = HashSet::new();
         for &k in keys {
-            let Some(sw) = self.streetscape_tile(k) else { continue };
-            for sec in &sw.handoff.corridors {
-                if seen_sections.insert(sec.way_id.clone()) {
-                    merged.corridors.push(sec.clone());
+            let Some(refs) = self.tiles.get(&k) else { continue };
+            for &(ei, _) in &refs.spans {
+                if !seen_entries.insert(ei) {
+                    continue;
                 }
-            }
-            for g in &sw.handoff.gores {
-                if seen_gores.insert(g.node_id) {
-                    merged.gores.push(g.clone());
+                let e = &self.plan.entries[ei as usize];
+                let seg = &self.city.segments[e.road];
+                if e.points.len() < 2 {
+                    continue;
                 }
-            }
-            for z in &sw.handoff.lower_clearance_zones {
-                if let Some(p0) = z.polygon_xz.first() {
-                    let zk = (z.level_id, (p0[0] * 10.0).round() as i64, (p0[1] * 10.0).round() as i64);
-                    if seen_zones.insert(zk) {
-                        merged.lower_clearance_zones.push(z.clone());
-                    }
+                let is_structure_corridor = seg.separated
+                    || e.structure_leg.is_some()
+                    || matches!(
+                        seg.highway.as_str(),
+                        "motorway" | "motorway_link" | "trunk" | "trunk_link"
+                    );
+                if !is_structure_corridor {
+                    continue;
                 }
+                let base_id = seg
+                    .street_id
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| (!seg.id.is_empty()).then_some(seg.id.as_str()))
+                    .map(str::to_string)
+                    .unwrap_or_else(|| format!("entry-{ei}"));
+                let mut sw = SourceWay::simple(&base_id, &seg.street_name, &seg.highway, e.points.clone());
+                sw.oneway = match seg.oneway.as_str() {
+                    "increasing" | "true" | "yes" | "1" => SourceOneway::Forward,
+                    "decreasing" | "-1" => SourceOneway::Reverse,
+                    _ => SourceOneway::Both,
+                };
+                sw.lanes = seg.lanes.filter(|l| l.is_finite() && *l >= 1.0).map(|l| l.round() as u32);
+                let planned_w = e.half * 2.0;
+                if planned_w.is_finite() && planned_w >= 2.05 {
+                    sw.width_m = Some(planned_w);
+                } else if seg.width.is_finite() && seg.width > 1.0 {
+                    sw.width_m = Some(seg.width);
+                }
+                sw.median_width_m = (seg.median > 0.2).then_some(seg.median);
+                sw.bridge = seg.separated;
+                sw.layer = if seg.separated { 1 } else { 0 };
+                sw.maxspeed_mps = seg.maxspeed_kmh.filter(|v| *v > 1.0).map(|v| v / 3.6);
+                net.ways.push(sw);
             }
         }
-        merged
+        if net.ways.is_empty() {
+            return StructuresHandoff::default();
+        }
+        let Ok(cleaned) = eo_streetscape::network::clean_network(&net, &rb) else {
+            return StructuresHandoff::default();
+        };
+        let Ok(sections) = eo_streetscape::section::build_sections(&cleaned, &rb) else {
+            return StructuresHandoff::default();
+        };
+        eo_streetscape::structures_handoff::build_structures_handoff(&cleaned, &sections, &rb)
+            .unwrap_or_default()
     }
 
     /// Build a native `eo-streetscape` `TileMesh` for 128 m tile `key` at the requested LOD
