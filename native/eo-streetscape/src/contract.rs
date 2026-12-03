@@ -1379,6 +1379,84 @@ pub fn build_street_contract(
             .collect(),
     };
 
+    // Final strict marking-containment filter: clip every carriageway marking strictly to the
+    // solved same-level carriageway + junction polygons (with 2 cm inward margin) and clear of
+    // ground sidewalks/blocks so ZERO markings ever escape onto sidewalks or outside roads!
+    let mut road_polys_by_level: HashMap<i8, Vec<(Vec<P2>, (P2, P2))>> = HashMap::new();
+    for tc in &jlayout.trimmed_corridors {
+        if tc.carriageway_polygon.len() >= 3 {
+            let bb = crate::geom2d::bbox(&tc.carriageway_polygon);
+            road_polys_by_level
+                .entry(tc.level_id)
+                .or_default()
+                .push((tc.carriageway_polygon.clone(), bb));
+        }
+    }
+    for j in &jlayout.junctions {
+        if j.polygon.len() >= 3 {
+            let bb = crate::geom2d::bbox(&j.polygon);
+            road_polys_by_level
+                .entry(j.level_id)
+                .or_default()
+                .push((j.polygon.clone(), bb));
+        }
+    }
+    let mut clipped_markings: Vec<MarkingSpec> = Vec::with_capacity(markings.len());
+    for m in markings {
+        if m.kind == MarkingKind::RedCurbPaint || m.points.len() < 2 {
+            clipped_markings.push(m);
+            continue;
+        }
+        let Some(level_polys) = road_polys_by_level.get(&m.level_id) else {
+            continue;
+        };
+        let mbb = crate::geom2d::bbox(&m.points);
+        let local_polys: Vec<&[P2]> = level_polys
+            .iter()
+            .filter(|(_, bb)| crate::geom2d::bboxes_overlap(mbb, *bb, 0.25))
+            .map(|(p, _)| p.as_slice())
+            .collect();
+        if local_polys.is_empty() {
+            continue;
+        }
+        let margin = if m.kind == MarkingKind::ParkingStallTick {
+            0.0
+        } else {
+            (m.width_m * 0.5).max(0.02)
+        };
+        let mut search_polys: Vec<&[P2]> = local_polys;
+        if m.kind == MarkingKind::ParkingStallTick && m.level_id == 0 {
+            for lot in &access.parking_lots {
+                if lot.polygon.len() >= 3
+                    && crate::geom2d::bboxes_overlap(mbb, crate::geom2d::bbox(&lot.polygon), 0.25)
+                {
+                    search_polys.push(&lot.polygon);
+                }
+            }
+        }
+        let sub_polylines = crate::geom2d::clip_polyline_to_polygons(&m.points, &search_polys, margin);
+        for (si, pts) in sub_polylines.into_iter().enumerate() {
+            if pts.len() < 2 || crate::geom2d::polyline_length(&pts) < 0.10 {
+                continue;
+            }
+            let id = if si == 0 {
+                m.id
+            } else {
+                stable_id("mark-clip", &format!("{}:{si}", m.id))
+            };
+            clipped_markings.push(MarkingSpec {
+                id,
+                kind: m.kind,
+                color_rgb: m.color_rgb,
+                width_m: m.width_m,
+                dashed: m.dashed,
+                points: pts,
+                level_id: m.level_id,
+            });
+        }
+    }
+    let markings = clipped_markings;
+
     Ok(StreetContract {
         driving_side: side,
         rulebook_id: rb.id().to_string(),

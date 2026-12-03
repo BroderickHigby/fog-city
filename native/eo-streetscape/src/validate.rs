@@ -159,23 +159,30 @@ pub fn validate_world(world: &StreetscapeWorld) -> ValidationReport {
     // Check ALL same-level road polygon pairs: corridor<->corridor, corridor<->junction,
     // and junction<->junction!
     for i in 0..road_polys.len() {
-        let (li, idi, pi, _) = road_polys[i];
+        let (li, idi, pi, is_ji) = road_polys[i];
         let (mn, mx) = bbox(pi);
         for j_idx in rtree.query_aabb(mn, mx) {
             if j_idx <= i {
                 continue;
             }
-            let (lj, idj, pj, _) = road_polys[j_idx];
+            let (lj, idj, pj, is_jj) = road_polys[j_idx];
             if li != lj {
                 continue;
             }
             if polygons_strictly_overlap(pi, pj, 0.12) {
                 rep.surface_overlaps += 1;
+                let ki = if is_ji { "J" } else { "C" };
+                let kj = if is_jj { "J" } else { "C" };
+                let oa = crate::geom2d::poly_overlap_area(pi, pj);
                 push_defect(
                     &mut rep,
                     "OVERLAP",
                     polygon_centroid(pi),
-                    format!("Surface overlap between {idi} and {idj} on level {li}"),
+                    format!(
+                        "Surface overlap ({oa:.2} m^2) between {ki}:{idi} ({:.1} m^2) and {kj}:{idj} ({:.1} m^2) on level {li}",
+                        polygon_area(pi),
+                        polygon_area(pj)
+                    ),
                 );
             }
         }
@@ -554,35 +561,83 @@ pub fn validate_world(world: &StreetscapeWorld) -> ValidationReport {
             }
         }
     }
-    let mut boundary_heights: HashMap<(i64, i64, u8), f32> = HashMap::new();
+    // Cross-tile seam weld check: on every 128 m tile boundary (`dist_to_border <= 0.02 m`),
+    // every vertex height on tile A at `(x_cm, z_cm, surface_kind, grade_tier)` must have a
+    // welded partner within 10 mm on every adjacent tile B sharing that boundary point.
+    let mut boundary_by_pt: HashMap<(i64, i64, u8, u32), HashMap<(i32, i32), Vec<(f32, [f64; 2])>>> =
+        HashMap::new();
     for tile in world.meshes.tiles.values() {
         for (vi, p) in tile.positions.iter().enumerate() {
             let sk = tile.semantics[vi].surface_kind;
             if matches!(sk, x if x == SurfaceKind::CurbFace as u8 || x == SurfaceKind::RetainingWall as u8) {
                 continue;
             }
-            let near_x = (p[0] as f64 / crate::mesh::TILE_M).fract().abs();
-            let near_z = (p[2] as f64 / crate::mesh::TILE_M).fract().abs();
-            if near_x < 0.01 || near_x > 0.99 || near_z < 0.01 || near_z > 0.99 {
-                let k = ((p[0] as f64 * 100.0).round() as i64, (p[2] as f64 * 100.0).round() as i64, sk);
-                if let Some(&prev_y) = boundary_heights.get(&k) {
-                    if (prev_y - p[1]).abs() > 0.01 {
+            let grade_tier = tile.semantics[vi].flags
+                & (crate::sem_flags::ELEVATED | crate::sem_flags::UNDERGROUND);
+            let rx = (p[0] as f64).rem_euclid(crate::mesh::TILE_M);
+            let rz = (p[2] as f64).rem_euclid(crate::mesh::TILE_M);
+            let dist_x = rx.min(crate::mesh::TILE_M - rx);
+            let dist_z = rz.min(crate::mesh::TILE_M - rz);
+            if dist_x <= 0.02 || dist_z <= 0.02 {
+                let k = (
+                    (p[0] as f64 * 100.0).round() as i64,
+                    (p[2] as f64 * 100.0).round() as i64,
+                    sk,
+                    grade_tier,
+                );
+                let ys = boundary_by_pt.entry(k).or_default().entry(tile.key).or_default();
+                if !ys.iter().any(|&(y, _)| (y - p[1]).abs() < 1e-4) {
+                    ys.push((p[1], [p[0] as f64, p[2] as f64]));
+                }
+            }
+        }
+    }
+    for ((_, _, sk, _), tile_map) in &boundary_by_pt {
+        if tile_map.len() < 2 {
+            continue;
+        }
+        let entries: Vec<(&(i32, i32), &Vec<(f32, [f64; 2])>)> = tile_map.iter().collect();
+        for a in 0..entries.len() {
+            for b in (a + 1)..entries.len() {
+                let (tk_a, ys_a) = entries[a];
+                let (tk_b, ys_b) = entries[b];
+                for &(ya, pos_a) in ys_a {
+                    let best = ys_b
+                        .iter()
+                        .map(|&(yb, _)| ((ya - yb).abs(), yb))
+                        .min_by(|x, y| x.0.total_cmp(&y.0))
+                        .unwrap();
+                    if best.0 > 0.01 {
                         rep.unwelded_seams += 1;
                         push_defect(
                             &mut rep,
                             "SEAM",
-                            [p[0] as f64, p[2] as f64],
+                            pos_a,
                             format!(
-                                "Tile-boundary height step {:.3}m on surface_kind {} ({:.3} vs {:.3})",
-                                (prev_y - p[1]).abs(),
-                                sk,
-                                prev_y,
-                                p[1]
+                                "Tile-boundary height step {:.3}m on surface_kind {} ({:?} y={:.3} vs {:?} y={:.3})",
+                                best.0, sk, tk_a, ya, tk_b, best.1
                             ),
                         );
                     }
-                } else {
-                    boundary_heights.insert(k, p[1]);
+                }
+                for &(yb, pos_b) in ys_b {
+                    let best = ys_a
+                        .iter()
+                        .map(|&(ya, _)| ((yb - ya).abs(), ya))
+                        .min_by(|x, y| x.0.total_cmp(&y.0))
+                        .unwrap();
+                    if best.0 > 0.01 {
+                        rep.unwelded_seams += 1;
+                        push_defect(
+                            &mut rep,
+                            "SEAM",
+                            pos_b,
+                            format!(
+                                "Tile-boundary height step {:.3}m on surface_kind {} ({:?} y={:.3} vs {:?} y={:.3})",
+                                best.0, sk, tk_b, yb, tk_a, best.1
+                            ),
+                        );
+                    }
                 }
             }
         }

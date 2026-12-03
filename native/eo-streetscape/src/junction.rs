@@ -12,7 +12,7 @@
 
 use crate::geom2d::{
     P2, add, arc_lengths, clean_ring, dist, dot, ensure_positive_winding, fillet_arc,
-    intersect_lines, left_normal, normalize, offset_polyline_varying, right_normal,
+    intersect_lines, left_normal, normalize, right_normal,
     sample_polyline, scale, signed_area, slice_polyline, sub,
 };
 use crate::network::{CleanedNetwork, JunctionKind};
@@ -45,6 +45,8 @@ pub struct TrimmedCorridor {
     pub start_mouth: [P2; 2],
     /// End mouth edge `[left_pt, right_pt]` in corridor local frame.
     pub end_mouth: [P2; 2],
+    /// True if `carriageway_polygon` was exact-clipped against a grazing junction or corridor seam.
+    pub seam_clipped: bool,
 }
 
 /// One corner fillet kerb polyline connecting leg `leg_a`'s right kerb to leg `leg_b`'s left kerb.
@@ -182,7 +184,7 @@ pub fn build_junctions_and_shed(
     let mut final_corridors: Vec<TrimmedCorridor> = Vec::new();
     let mut final_junctions: Vec<JunctionArea> = Vec::new();
 
-    for _outer in 0..10 {
+    for _outer in 0..16 {
         let mut trim_start = vec![0.0f64; net.corridors.len()];
         let mut trim_end = vec![0.0f64; net.corridors.len()];
 
@@ -288,7 +290,7 @@ pub fn build_junctions_and_shed(
         let mut junctions = build_junction_areas(net, sections, &trimmed_corridors, &cluster_trims, lane_w, corner_r_min, corner_r_max, ramp_w, ramp_run);
 
         let mut topology_changed = false;
-        for _refine in 0..8 {
+        for _refine in 0..16 {
             // 1. Overlapping same-level JunctionAreas -> merge their clusters cleanly in `net`!
             let mut cluster_merges: Vec<(usize, usize)> = Vec::new();
             for a in 0..junctions.len() {
@@ -356,7 +358,7 @@ pub fn build_junctions_and_shed(
                             pulled = true;
                         }
                     }
-                    if !pulled && !c.roundabout {
+                    if !pulled && (!c.roundabout || c_len < 15.0) {
                         // Corridor cannot clear this junction without shrinking < 0.6m:
                         // absorb it cleanly into the junction cluster (uniting endpoints if short connector)!
                         absorb_into_cluster.push((ci, j.cluster_idx));
@@ -396,6 +398,25 @@ pub fn build_junctions_and_shed(
                         || ca.start_cluster == cb.end_cluster
                         || ca.end_cluster == cb.start_cluster
                         || ca.end_cluster == cb.end_cluster;
+
+                    // If one corridor is >= 70% physically inside the other (co-located duplicate
+                    // or embedded slip/tram way), fold it immediately into the larger host corridor
+                    // without chewing back the host boulevard's length!
+                    let area_a = crate::geom2d::polygon_area(&tci.carriageway_polygon);
+                    let area_b = crate::geom2d::polygon_area(&tcj.carriageway_polygon);
+                    let overlap_a = crate::geom2d::poly_overlap_area(
+                        &tci.carriageway_polygon,
+                        &tcj.carriageway_polygon,
+                    );
+                    if overlap_a >= 0.70 * area_a.min(area_b).max(1e-3) {
+                        if area_a >= area_b && (!cb.roundabout || cb.length() < 15.0) {
+                            fold_into_corridor.push((cj, ci));
+                            continue;
+                        } else if !ca.roundabout || ca.length() < 15.0 {
+                            fold_into_corridor.push((ci, cj));
+                            continue;
+                        }
+                    }
 
                     // Parallel side-by-side corridors: apply rulebook Shedding Ladder (NEVER 0.25x squashing!).
                     if !share_cluster && dot(dir_a, dir_b).abs() > 0.72 {
@@ -471,14 +492,14 @@ pub fn build_junctions_and_shed(
                             } else {
                                 ca.end_cluster
                             };
-                            if len_a <= len_b && !ca.roundabout {
+                            if len_a <= len_b && (!ca.roundabout || len_a < 15.0) {
                                 absorb_into_cluster.push((ci, shared_cl));
-                            } else if !cb.roundabout {
+                            } else if !cb.roundabout || len_b < 15.0 {
                                 absorb_into_cluster.push((cj, shared_cl));
                             }
-                        } else if area_a >= area_b && !cb.roundabout {
+                        } else if area_a >= area_b && (!cb.roundabout || len_b < 15.0) {
                             fold_into_corridor.push((cj, ci));
-                        } else if !ca.roundabout {
+                        } else if !ca.roundabout || len_a < 15.0 {
                             fold_into_corridor.push((ci, cj));
                         }
                     }
@@ -523,6 +544,37 @@ pub fn build_junctions_and_shed(
 
     // Final exact `i_overlay` seam clip for any rare grazing corridor corner against a same-level
     // junction or higher-area corridor (never clears a corridor and never drops a junction!).
+    let mut j_order: Vec<usize> = (0..final_junctions.len()).collect();
+    j_order.sort_by(|&a, &b| {
+        crate::geom2d::polygon_area(&final_junctions[b].polygon)
+            .total_cmp(&crate::geom2d::polygon_area(&final_junctions[a].polygon))
+    });
+    for idx_pos in 0..j_order.len() {
+        let ji = j_order[idx_pos];
+        let mut clips = Vec::new();
+        for &prev_ji in &j_order[..idx_pos] {
+            if final_junctions[prev_ji].level_id != final_junctions[ji].level_id {
+                continue;
+            }
+            if crate::geom2d::polygons_strictly_overlap(
+                &final_junctions[ji].polygon,
+                &final_junctions[prev_ji].polygon,
+                0.08,
+            ) {
+                clips.push(final_junctions[prev_ji].polygon.clone());
+            }
+        }
+        if !clips.is_empty() {
+            let diff = crate::geom2d::poly_difference(&final_junctions[ji].polygon, &clips);
+            if let Some(best) = diff.into_iter().max_by(|a, b| {
+                crate::geom2d::polygon_area(&a.outer).total_cmp(&crate::geom2d::polygon_area(&b.outer))
+            }) {
+                if crate::geom2d::polygon_area(&best.outer) >= 0.25 {
+                    final_junctions[ji].polygon = best.outer;
+                }
+            }
+        }
+    }
     let j_polys_by_level: Vec<(i8, Vec<P2>)> = final_junctions
         .iter()
         .filter(|j| j.polygon.len() >= 3)
@@ -544,6 +596,7 @@ pub fn build_junctions_and_shed(
             }) {
                 if crate::geom2d::polygon_area(&best.outer) >= 0.25 {
                     tc.carriageway_polygon = best.outer;
+                    tc.seam_clipped = true;
                 }
             }
         }
@@ -576,6 +629,7 @@ pub fn build_junctions_and_shed(
             }) {
                 if crate::geom2d::polygon_area(&best.outer) >= 0.25 {
                     final_corridors[ci].carriageway_polygon = best.outer;
+                    final_corridors[ci].seam_clipped = true;
                 }
             }
         }
@@ -604,8 +658,22 @@ fn build_trimmed_corridors(
             let (p, d) = sample_polyline(&c.points, &cum, mid_s);
             vec![sub(p, scale(d, 0.025)), add(p, scale(d, 0.025))]
         };
-        let left_kerb_edge = offset_polyline_varying(&center_pts, |ds| -sec.carriageway_half_left_at(s0 + ds));
-        let right_kerb_edge = offset_polyline_varying(&center_pts, |ds| sec.carriageway_half_right_at(s0 + ds));
+        let cum_c = arc_lengths(&center_pts);
+        let station_vecs = crate::geom2d::offset_station_vecs(
+            &center_pts,
+            |ds| sec.carriageway_half_left_at(s0 + ds),
+            |ds| sec.carriageway_half_right_at(s0 + ds),
+        );
+        let left_kerb_edge: Vec<P2> = center_pts
+            .iter()
+            .enumerate()
+            .map(|(i, &p)| add(p, scale(station_vecs[i], -sec.carriageway_half_left_at(s0 + cum_c[i]))))
+            .collect();
+        let right_kerb_edge: Vec<P2> = center_pts
+            .iter()
+            .enumerate()
+            .map(|(i, &p)| add(p, scale(station_vecs[i], sec.carriageway_half_right_at(s0 + cum_c[i]))))
+            .collect();
 
         let start_mouth = [left_kerb_edge[0], right_kerb_edge[0]];
         let end_mouth = [*left_kerb_edge.last().unwrap(), *right_kerb_edge.last().unwrap()];
@@ -631,6 +699,7 @@ fn build_trimmed_corridors(
             carriageway_polygon,
             start_mouth,
             end_mouth,
+            seam_clipped: false,
         });
     }
     trimmed_corridors

@@ -888,9 +888,10 @@ pub(crate) fn merge_clusters_and_fold_corridors(
         }
     }
 
-    // Absorb any corridor whose two endpoints now fall in the same merged cluster.
+    // Absorb any corridor whose two endpoints now fall in the same merged cluster
+    // (preserving true standalone roundabout rings >= 15 m).
     for (ci, c) in net.corridors.iter().enumerate() {
-        if drop_corr[ci] || c.roundabout {
+        if drop_corr[ci] || (c.roundabout && c.length() >= 15.0) {
             continue;
         }
         let r0 = find(&mut parent, c.start_cluster);

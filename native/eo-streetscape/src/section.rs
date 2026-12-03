@@ -1125,17 +1125,26 @@ pub fn build_sections(net: &CleanedNetwork, rb: &Rulebook) -> Result<Vec<Corrido
     }
 
     // Add automatic smooth width-change tapers at 2-leg through joints where adjacent
-    // corridors have different carriageway widths (never abrupt kerb steps!).
+    // motor corridors have different carriageway widths (never abrupt kerb steps, and never
+    // tapering a motor street down to a pedestrian footway or below sedan minimum!).
     for cl in &net.clusters {
         if cl.legs.len() != 2 {
             continue;
         }
         let a = cl.legs[0];
         let b = cl.legs[1];
+        if net.corridors[a.corridor_idx].is_pedestrian_only()
+            || net.corridors[b.corridor_idx].is_pedestrian_only()
+        {
+            continue;
+        }
         let wa_l = sections[a.corridor_idx].carriage_left_m;
         let wb_l = sections[b.corridor_idx].carriage_left_m;
         let wa_r = sections[a.corridor_idx].carriage_right_m;
         let wb_r = sections[b.corridor_idx].carriage_right_m;
+        if (wa_l + wa_r).min(wb_l + wb_r) < crate::validate::SEDAN_MIN_LANE_M {
+            continue;
+        }
         let diff = (wa_l - wb_l).abs().max((wa_r - wb_r).abs());
         if diff > 0.25 {
             // Apply ruled transition on the wider corridor approaching the joint.

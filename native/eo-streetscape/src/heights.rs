@@ -158,34 +158,59 @@ impl HeightSolution {
         self.curb_top_y(datum) + self.sidewalk_cross_slope * dist_from_kerb.max(0.0)
     }
 
-    /// Evaluate smooth elevation inside a junction area matching every approach mouth datum!
+    /// Evaluate smooth harmonic / Coons-like boundary-interpolating elevation inside a
+    /// junction area, pinning every leg mouth's exact cambered `(left_gutter, crown, right_gutter)`
+    /// points so every corridor-junction mouth welds with 0.000 m vertical step even on steep hills!
     pub fn junction_surface_y(&self, j: &JunctionArea, xz: P2) -> f64 {
         let center_y = self.cluster_datums.get(j.cluster_idx).copied().unwrap_or(0.0);
         if j.leg_mouths.is_empty() {
             return center_y;
         }
-        let mut w_sum = 0.0;
-        let mut y_sum = 0.0;
-        // Include center anchor + each leg mouth anchor for smooth harmonic/IDW hill blending.
-        let dc = dist(xz, j.center);
-        let wc = 1.0 / (dc * dc + 1.0);
-        w_sum += wc;
-        y_sum += wc * center_y;
+        // Exact boundary-pinning harmonic weights (`1 / d^2` with Dirichlet pin for `d < 1e-3`)
+        // across every leg mouth's left gutter, crown center, and right gutter!
+        let mut w_sum = 0.0f64;
+        let mut y_sum = 0.0f64;
 
         for m in &j.leg_mouths {
-            let prof = &self.profiles[m.corridor_idx];
-            let mouth_mid = [(m.left_pt[0] + m.right_pt[0]) * 0.5, (m.left_pt[1] + m.right_pt[1]) * 0.5];
+            let Some(prof) = self.profiles.get(m.corridor_idx) else { continue };
             let s_mouth = if m.at_start {
                 prof.stations_s.first().copied().unwrap_or(0.0)
             } else {
                 prof.stations_s.last().copied().unwrap_or(0.0)
             };
-            let my = prof.datum_at_s(s_mouth);
-            let dm = dist(xz, mouth_mid);
-            let wm = 1.0 / (dm * dm + 0.25);
-            w_sum += wm;
-            y_sum += wm * my;
+            let datum = prof.datum_at_s(s_mouth);
+            let ab = [m.right_pt[0] - m.left_pt[0], m.right_pt[1] - m.left_pt[1]];
+            let ab_len2 = ab[0] * ab[0] + ab[1] * ab[1];
+            let mouth_w = ab_len2.sqrt();
+            let half = (mouth_w * 0.5).max(0.5);
+            let has_kerb = j.level_id == 0;
+            // Continuous transfinite boundary projection onto mouth segment `[left_pt, right_pt]`
+            // so EVERY millimeter of the leg mouth matches the incoming corridor's exact cambered
+            // + guttered `cross_section_y` to 0.000 m!
+            let t = if ab_len2 > 1e-9 {
+                (((xz[0] - m.left_pt[0]) * ab[0] + (xz[1] - m.left_pt[1]) * ab[1]) / ab_len2)
+                    .clamp(0.0, 1.0)
+            } else {
+                0.5
+            };
+            let qx = m.left_pt[0] + ab[0] * t;
+            let qz = m.left_pt[1] + ab[1] * t;
+            let u_at_t = (t - 0.5) * mouth_w;
+            let py = self.cross_section_y(datum, u_at_t, half, has_kerb);
+            let d2 = (xz[0] - qx).powi(2) + (xz[1] - qz).powi(2);
+            if d2 < 1e-6 {
+                return py;
+            }
+            let w = 1.0 / d2;
+            w_sum += w;
+            y_sum += w * py;
         }
+        // Soft center anchor keeps interior convex/smooth without overriding mouth boundaries.
+        let dc2 = (xz[0] - j.center[0]).powi(2) + (xz[1] - j.center[1]).powi(2);
+        let wc = 0.35 / (dc2 + 2.0);
+        w_sum += wc;
+        y_sum += wc * center_y;
+
         y_sum / w_sum.max(1e-9)
     }
 }

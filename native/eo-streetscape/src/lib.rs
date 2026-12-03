@@ -80,6 +80,8 @@ pub mod sem_flags {
     pub const TAPER: u32 = 1 << 5;
     pub const BUS_STOP: u32 = 1 << 6;
     pub const NO_PARK_ZONE: u32 = 1 << 7;
+    pub const ELEVATED: u32 = 1 << 8;
+    pub const UNDERGROUND: u32 = 1 << 9;
 }
 
 /// Exact 32-byte GPU-ready per-vertex layout semantics (zero padding, `std430`-aligned,

@@ -362,7 +362,9 @@ pub fn polygons_strictly_overlap(a: &[P2], b: &[P2], tol_m: f64) -> bool {
             let eps_b = (tol_m / lb).min(0.45);
             if let Some((_, ta, tb)) = intersect_lines(a1, sub(a2, a1), b1, sub(b2, b1)) {
                 if ta > eps_a && ta < 1.0 - eps_a && tb > eps_b && tb < 1.0 - eps_b {
-                    return true;
+                    if poly_overlap_area(a, b) > tol_m * tol_m {
+                        return true;
+                    }
                 }
             }
         }
@@ -387,6 +389,108 @@ pub fn polygons_strictly_overlap(a: &[P2], b: &[P2], tol_m: f64) -> bool {
         }
     }
     false
+}
+
+/// Compute one shared clamped miter vector per polyline station simultaneously constrained
+/// for both left (`-half_left[i]`) and right (`+half_right[i]`) carriageway extents so every
+/// span quad `(l0, l1, r1, r0)` advances strictly forward AND stays strictly convex
+/// (`orient2d(l0, l1, r1) > 0` and `orient2d(l0, r1, r0) > 0`) with exact preserved width.
+pub fn offset_station_vecs(
+    pts: &[P2],
+    half_left_at_s: impl Fn(f64) -> f64,
+    half_right_at_s: impl Fn(f64) -> f64,
+) -> Vec<P2> {
+    let n = pts.len();
+    if n < 2 {
+        return vec![[0.0, 1.0]; n];
+    }
+    let cum = arc_lengths(pts);
+    let hl: Vec<f64> = (0..n).map(|i| half_left_at_s(cum[i]).max(0.0)).collect();
+    let hr: Vec<f64> = (0..n).map(|i| half_right_at_s(cum[i]).max(0.0)).collect();
+    let spans: Vec<(f64, P2, P2)> = (0..n - 1)
+        .map(|i| {
+            let d = sub(pts[i + 1], pts[i]);
+            let l = len(d);
+            if l < 1e-6 {
+                (0.0, [1.0, 0.0], [0.0, 1.0])
+            } else {
+                let t = [d[0] / l, d[1] / l];
+                (l, t, right_normal(t))
+            }
+        })
+        .collect();
+    let mut vecs: Vec<P2> = Vec::with_capacity(n);
+    for i in 0..n {
+        let normal = if i == 0 {
+            spans[0].2
+        } else if i == n - 1 {
+            spans[n - 2].2
+        } else {
+            let n0 = spans[i - 1].2;
+            let n1 = spans[i].2;
+            let bis = add(n0, n1);
+            let bl = len(bis);
+            if bl < 1e-6 {
+                n0
+            } else {
+                let unit = scale(bis, 1.0 / bl);
+                let cos_half = dot(unit, n0).clamp(0.45, 1.0);
+                scale(unit, 1.0 / cos_half)
+            }
+        };
+        vecs.push(normal);
+    }
+
+    for _ in 0..128 {
+        let mut max_viol = 0.0f64;
+        for (i, &(l, t, _)) in spans.iter().enumerate() {
+            if l < 1e-6 {
+                continue;
+            }
+            // 1. Both outer edges must advance forward along `t`.
+            for (ua, ub) in [(-hl[i], -hl[i + 1]), (hr[i], hr[i + 1])] {
+                let denom = ua * ua + ub * ub;
+                if denom < 1e-8 {
+                    continue;
+                }
+                let a_t = dot(vecs[i], t);
+                let b_t = dot(vecs[i + 1], t);
+                let proj = l + ub * b_t - ua * a_t;
+                let min_proj = 0.02 * l;
+                if proj < min_proj {
+                    let deficit = min_proj - proj;
+                    let da = -deficit * ua / denom;
+                    let db = deficit * ub / denom;
+                    vecs[i][0] += da * t[0];
+                    vecs[i][1] += da * t[1];
+                    vecs[i + 1][0] += db * t[0];
+                    vecs[i + 1][1] += db * t[1];
+                    max_viol = max_viol.max(deficit);
+                }
+            }
+            // 2. Both quad triangles `(l0, l1, r1)` and `(l0, r1, r0)` must stay strictly positive.
+            let l0 = add(pts[i], scale(vecs[i], -hl[i]));
+            let r0 = add(pts[i], scale(vecs[i], hr[i]));
+            let l1 = add(pts[i + 1], scale(vecs[i + 1], -hl[i + 1]));
+            let r1 = add(pts[i + 1], scale(vecs[i + 1], hr[i + 1]));
+            let o0 = orient2d(l0, l1, r1);
+            let o1 = orient2d(l0, r1, r0);
+            if o0 < 1e-3 || o1 < 1e-3 {
+                // Damp tangential miter shear along `t` toward perpendicular normal `n`.
+                let a_t = dot(vecs[i], t);
+                let b_t = dot(vecs[i + 1], t);
+                vecs[i][0] -= 0.35 * a_t * t[0];
+                vecs[i][1] -= 0.35 * a_t * t[1];
+                vecs[i + 1][0] -= 0.35 * b_t * t[0];
+                vecs[i + 1][1] -= 0.35 * b_t * t[1];
+                max_viol = max_viol.max((-o0).max(-o1).max(0.01));
+            }
+        }
+        if max_viol <= 1e-5 {
+            break;
+        }
+    }
+    vecs
 }
 
 /// Offset a polyline laterally by `offset_fn(station_s)` along `right_normal`,
