@@ -355,11 +355,41 @@ fn parse_subject(name: &str, v: &Value) -> Result<SubjectSpec> {
     })
 }
 
+/// Drawn surface height at game `(x, z)` for `geo_eye` cameras and `"subject"`
+/// feet: prefers live 2 m detail relief (`eo_data::detail_ground`) on open hills,
+/// then the solved street/carpet surface inside SF, falling back seamlessly to
+/// farshore mountain terrain outside the SF elevation grid.
+fn shot_ground_y(world: &World, x: f64, z: f64) -> f64 {
+    let base = world
+        .street
+        .as_ref()
+        .map(|st| st.world.surface_at(x, z, None))
+        .unwrap_or_else(|| world.elevation.ground(x, z));
+    if !eo_player::world_ground::mountain_collision_enabled() {
+        return base;
+    }
+    if world.elevation.has_data(x, z) {
+        if let Some(detail_y) = eo_data::detail_ground::height(x, z) {
+            return detail_y;
+        }
+        return base;
+    }
+    if base <= eo_data::SEA_FLOOR_Y + 0.5
+        && let Some(fs) = &world.farshore
+    {
+        let y = fs.sample_game(x, z, eo_data::groundscale::scale(), eo_data::groundscale::height_scale());
+        if y.is_finite() {
+            return y;
+        }
+    }
+    base
+}
+
 /// The subject's feet on the drawn street (or the ground) and its body yaw
 /// (eo-agents: facing (sin yaw, cos yaw) in x, z).
 fn subject_place(world: &World, s: &SubjectSpec, eye: DVec3) -> ([f64; 3], f64) {
     let [x, z] = s.at;
-    let y = world.street.as_ref().map(|st| st.world.surface_at(x, z, None)).unwrap_or_else(|| world.elevation.ground(x, z));
+    let y = shot_ground_y(world, x, z);
     let face = match s.facing_deg {
         Some(c) => {
             let r = c.to_radians();
@@ -674,7 +704,7 @@ pub fn resolve(spec: &Spec, world: &World, gf: &GeoFrame, args: &Args, aspect: f
         Pose::GeoEye { lat, lon, height_m, heading, pitch } => {
             let g = gf.to_game(lat, lon, 0.0, grid);
             let (x, z) = (g.p[0], g.p[2]);
-            let surface = world.street.as_ref().map(|st| st.world.surface_at(x, z, None)).unwrap_or_else(|| world.elevation.ground(x, z));
+            let surface = shot_ground_y(world, x, z);
             let eye = DVec3::new(x, surface + height_m * eo_data::groundscale::people(), z);
             let lim = MAX_PITCH_DEG;
             info.insert(
