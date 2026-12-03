@@ -266,14 +266,27 @@ mod tests {
     #[test]
     fn the_unlit_city_falls_darker_and_the_lamps_brighter_on_screen() {
         // clear, 21 h, the cinematic look: the natural light's display falls,
-        // a lamp's rises, against the unlit-ground solve.
+        // a lamp's rises, against the unlit-ground solve the meter was set
+        // against: the cinematic night's 3.5 / 255 (`CINE_NIGHT_UNLIT_DISPLAY_255`;
+        // natural x0.78, lamps x1.56). `--night-lift` (2026-11-22, on unless
+        // `--no-night-lift`, read from the process's arguments) moves the solve
+        // in force to 7 / 255, a brighter baseline the meter does not read:
+        // against it the same metered frame shows natural x0.56, lamps x1.12.
         let (f0, t0) = frame_at(21.0, crate::Kind::Clear, CINE);
         let (mut f, mut t) = (f0, t0);
         apply(&mut f, &mut t, true);
-        let natural = t.exposure_target / t0.exposure_target;
-        let lamps = natural * t.lamp_units_per_lux / t0.lamp_units_per_lux;
+        // the frame as the 3.5 / 255 solve carries it: its night share moved as `apply` moves it.
+        let n = night::exposure_nightness(f0.model.sun.altitude_deg);
+        let set_against = t0.exposure_target
+            + (night::cinematic_night_exposure_to(&f0, 0.0, night::CINE_NIGHT_UNLIT_DISPLAY_255) - night::cinematic_night_exposure(&f0, 0.0)) * n;
+        let lamp_gain = t.lamp_units_per_lux / t0.lamp_units_per_lux;
+        let natural = t.exposure_target / set_against;
+        let lamps = natural * lamp_gain;
         assert!(natural > 0.6 && natural < 0.85, "natural x{natural}");
         assert!(lamps > 1.25 && lamps < 1.7, "lamps x{lamps}");
+        // against the solve in force (lifted or not) the unlit city still falls darker and the lamps rise.
+        let natural_now = t.exposure_target / t0.exposure_target;
+        assert!(natural_now < 1.0 && natural_now * lamp_gain > 1.0, "against the solve in force: natural x{natural_now}, lamps x{}", natural_now * lamp_gain);
     }
 
     #[test]
