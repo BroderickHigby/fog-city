@@ -199,28 +199,51 @@ impl StreetWorld {
         let x0 = key.0 as f64 * STREET_TILE_M;
         let z0 = key.1 as f64 * STREET_TILE_M;
         let (x1, z1) = (x0 + STREET_TILE_M, z0 + STREET_TILE_M);
-        let verge_rgb = crate::mesh::rgba(crate::material::StreetMaterial::get().tint("verge"));
+        let mat = crate::material::StreetMaterial::get();
+        let verge_rgb = crate::mesh::rgba(mat.tint("verge"));
+        let walk_rgb = crate::mesh::rgba(mat.tint("sidewalk"));
         let seed = (stable_id("verge", &format!("{}:{}", key.0, key.1)) & 0xFFFF_FFFF) as u32;
         let mut verge_groups: Vec<(usize, usize)> = Vec::new();
 
+        let point_on_road = |pt: P2| -> bool {
+            for tc in &sw.junctions.trimmed_corridors {
+                if tc.level_id == 0 && tc.carriageway_polygon.len() >= 3 && point_in_polygon(pt, &tc.carriageway_polygon) {
+                    return true;
+                }
+            }
+            for j in &sw.junctions.junctions {
+                if j.level_id == 0 && j.polygon.len() >= 3 && point_in_polygon(pt, &j.polygon) {
+                    return true;
+                }
+            }
+            false
+        };
+
         let mut push_skirt_edge = |a: P2, b: P2, out_n: P2, ya: f64, yb: f64| {
-            // Only emit hillside embankment skirts where paving genuinely stands > 22 cm above
-            // the terrain carpet AND outside building footprints (no jagged dark ramps in front
-            // of flat urban storefronts on Taraval St or Market St!).
             let drop_a = ya - self.carpet_y(a[0], a[1]);
             let drop_b = yb - self.carpet_y(b[0], b[1]);
             let max_drop = drop_a.max(drop_b);
-            if max_drop <= 0.22 {
-                return;
+            let mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+            let near_bldg = self.buildings.contains(mid[0] + out_n[0] * 0.8, mid[1] + out_n[1] * 0.8)
+                || self.buildings.contains(mid[0] + out_n[0] * 2.2, mid[1] + out_n[1] * 2.2);
+            let is_urban_frontage = max_drop <= 0.40 || near_bldg;
+
+            // Compute safe outward reach without crossing into any road carriageway or junction.
+            let mut skirt_reach_m = 4.0f64;
+            if is_urban_frontage {
+                for &d in &[0.8f64, 1.6, 2.4, 3.2, 4.0] {
+                    let pa = [a[0] + out_n[0] * d, a[1] + out_n[1] * d];
+                    let pb = [b[0] + out_n[0] * d, b[1] + out_n[1] * d];
+                    let pm = [mid[0] + out_n[0] * d, mid[1] + out_n[1] * d];
+                    if point_on_road(pa) || point_on_road(pb) || point_on_road(pm) {
+                        skirt_reach_m = (d - 0.8).max(0.0);
+                        break;
+                    }
+                }
+                if skirt_reach_m < 0.25 {
+                    return;
+                }
             }
-            let mid_probe = [
-                (a[0] + b[0]) * 0.5 + out_n[0] * 0.5,
-                (a[1] + b[1]) * 0.5 + out_n[1] * 0.5,
-            ];
-            if self.buildings.contains(mid_probe[0], mid_probe[1]) {
-                return;
-            }
-            let skirt_reach_m = (max_drop * 2.0).clamp(0.7, 2.4);
             let a_out = [a[0] + out_n[0] * skirt_reach_m, a[1] + out_n[1] * skirt_reach_m];
             let b_out = [b[0] + out_n[0] * skirt_reach_m, b[1] + out_n[1] * skirt_reach_m];
             // Quick AABB rejection against tile `[x0..x1] x [z0..z1]`.
@@ -231,12 +254,33 @@ impl StreetWorld {
             if mx_x < x0 || mn_x > x1 || mx_z < z0 || mn_z > z1 {
                 return;
             }
-            let ya_bot = (self.carpet_y(a_out[0], a_out[1]) - 0.12).min(ya - 0.18);
-            let yb_bot = (self.carpet_y(b_out[0], b_out[1]) - 0.12).min(yb - 0.18);
-            let p0 = [a[0], ya - 0.008, a[1]];
-            let p1 = [b[0], yb - 0.008, b[1]];
-            let p2 = [b_out[0], yb_bot, b_out[1]];
-            let p3 = [a_out[0], ya_bot, a_out[1]];
+            let (p0, p1, p2, p3, out_layer, out_rgba, out_skind) = if is_urban_frontage {
+                // Level concrete sidewalk frontage apron extending cleanly to urban storefronts
+                // (zero jagged dark embankment ramps on flat Taraval St / Market St blocks!).
+                let ya_f = (self.carpet_y(a_out[0], a_out[1]) + 0.024).max(ya - 0.015);
+                let yb_f = (self.carpet_y(b_out[0], b_out[1]) + 0.024).max(yb - 0.015);
+                (
+                    [a[0], ya - 0.002, a[1]],
+                    [b[0], yb - 0.002, b[1]],
+                    [b_out[0], yb_f, b_out[1]],
+                    [a_out[0], ya_f, a_out[1]],
+                    Layer::Sidewalk,
+                    walk_rgb,
+                    SurfaceKind::Sidewalk,
+                )
+            } else {
+                let ya_bot = (self.carpet_y(a_out[0], a_out[1]) - 0.12).min(ya - 0.18);
+                let yb_bot = (self.carpet_y(b_out[0], b_out[1]) - 0.12).min(yb - 0.18);
+                (
+                    [a[0], ya - 0.008, a[1]],
+                    [b[0], yb - 0.008, b[1]],
+                    [b_out[0], yb_bot, b_out[1]],
+                    [a_out[0], ya_bot, a_out[1]],
+                    Layer::Verge,
+                    verge_rgb,
+                    SurfaceKind::Verge,
+                )
+            };
             let mut n = {
                 let ab = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
                 let ad = [p3[0] - p0[0], p3[1] - p0[1], p3[2] - p0[2]];
@@ -258,34 +302,32 @@ impl StreetWorld {
             if clipped.len() < 3 {
                 return;
             }
-            let mx = (a[0] + b[0]) * 0.5;
-            let mz = (a[1] + b[1]) * 0.5;
-            let sem = VertexSemantics {
-                surface_kind: SurfaceKind::Verge as u8,
-                material_id: SurfaceKind::Verge as u8,
-                lane_id: 0,
-                uv: [mx as f32, mz as f32],
-                wheel_path_coord: -2.0,
-                stop_line_dist_m: -1.0,
-                gutter_dist_m: -1.0,
-                wear_seed: seed,
-                flags: 0,
-            };
             let base = mesh.positions.len() as u32;
             for pt in &clipped {
+                let sem = VertexSemantics {
+                    surface_kind: out_skind as u8,
+                    material_id: out_skind as u8,
+                    lane_id: 0,
+                    uv: [pt[0] as f32, pt[2] as f32],
+                    wheel_path_coord: -2.0,
+                    stop_line_dist_m: -1.0,
+                    gutter_dist_m: if out_skind == SurfaceKind::Sidewalk { 1.5 } else { -1.0 },
+                    wear_seed: seed,
+                    flags: if out_skind == SurfaceKind::Sidewalk { sem_flags::NO_PARK_ZONE } else { 0 },
+                };
                 mesh.positions.push([pt[0] as f32, pt[1] as f32, pt[2] as f32]);
                 mesh.normals.push(n);
-                mesh.colors.push(verge_rgb);
-                mesh.kerb.push(-1.0);
+                mesh.colors.push(out_rgba);
+                mesh.kerb.push(if out_skind == SurfaceKind::Sidewalk { 1.5 } else { -1.0 });
                 mesh.semantics.push(sem);
             }
             let start_t = mesh.layers.len();
             for i in 1..(clipped.len() - 1) {
                 mesh.indices.extend_from_slice(&[base, base + i as u32, base + (i + 1) as u32]);
-                mesh.layers.push(Layer::Verge);
+                mesh.layers.push(out_layer);
             }
             let end_t = mesh.layers.len();
-            if end_t > start_t {
+            if out_layer == Layer::Verge && end_t > start_t {
                 verge_groups.push((start_t, end_t));
             }
         };
@@ -1304,7 +1346,6 @@ impl StreetWorld {
         let mat = crate::material::StreetMaterial::get();
         let asphalt_rgba = crate::mesh::rgba(mat.tint("arterial"));
         let gutter_rgba = crate::mesh::rgba(mat.tint("gutterPan"));
-        let pad_rgba = crate::mesh::rgba(mat.tint("junction"));
         let curb_face_rgba = crate::mesh::rgba(mat.tint("curbFace"));
         let curb_top_rgba = crate::mesh::rgba(mat.tint("curbTop"));
         let walk_rgba = crate::mesh::rgba(mat.tint("sidewalk"));
