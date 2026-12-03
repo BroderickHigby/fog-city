@@ -1003,7 +1003,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     // outdoor daylight enters laterally through the open perimeter bays: upward decks see the bright
     // perimeter sky strip directly while downward soffits see only secondary bounce off the deck.
     let gl_open_sky = (look.hemi_sky.xyz + look.ambient.xyz) * vec3<f32>(0.97, 0.99, 1.03);
-    irr = mix(irr, gl_open_sky * (gl_e * mix(0.26, 1.0, clamp(n.y * 0.5 + 0.5, 0.0, 1.0))), select(0.0, 1.0, GL_ENCLOSURE && gl_e < 0.99));
+    irr = mix(irr, gl_open_sky * (gl_e * mix(0.46, 1.0, clamp(n.y * 0.5 + 0.5, 0.0, 1.0))), select(0.0, 1.0, GL_ENCLOSURE && gl_e < 0.99));
 // sf:end
     // the playable house (`--house-*`, SF_HOUSE): inside, the room's daylight transfer
     // or its measured irradiance; outside, the measured site irradiance.
@@ -1269,6 +1269,11 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     // The bounce is outgoing Lambert radiance (bounce x diffuse albedo), added
     // outside the occlusion multiply as the JS adds it on the emissive slot.
     var bounce = ao4.rgb * diffuse;
+// sf:GARAGE_LIGHTS+
+    // (`--garage-enclosure`) attenuate outdoor far-sun-map `ao_sun_bounce` and screen-space
+    // exterior bleed inside covered decks so IGN bounce noise never amplifies under indoor exposure.
+    bounce = bounce * gl_e;
+// sf:end
     var lk_rt_rough = rough;
     var lk_rt_fss = fss * spec_occ;
     var lk_rt_n = ng;
@@ -1826,6 +1831,10 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         }
     }
     var fog = lk_smooth(look.fog.x, look.fog.y, lm_fog_depth(m, vd)); // the set's capped sight distance
+// sf:GARAGE_LIGHTS+
+    // (`--garage-enclosure`) outdoor marine-layer sky haze does not fill a covered parking deck.
+    fog = fog * gl_e;
+// sf:end
 // sf:AAA_AERIAL+
     if (frame.copy_step.z < 0.5 && skyu.atmo2.x > 0.5 && skyu.flags.w == 1u) {
         fog = 0.0; // physical volume aerial perspective owns atmospheric attenuation (zero double-fog)
