@@ -1,7 +1,7 @@
 // air-perf: the GPU class and the frame-rate watch.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nextStep, median, shadowEveryFor } from './governor.js';
+import { nextStep, median, shadowEveryFor, fastWindow, shouldRaise } from './governor.js';
 import { gpuClassLevel, qualityLevel } from '../load-time/quality.js';
 
 test('GPU class: an Air-class Apple chip gets Medium, Pro/Max/Ultra High, integrated and software Low', () => {
@@ -139,4 +139,32 @@ test('sun shadow: drawn on every frame at every level; every second frame only w
   assert.equal(shadowEveryFor({ level: 'high', flag: '2' }), 1, 'High never skips');
   assert.equal(shadowEveryFor({ level: 'medium', flag: '2', cinema: true }), 1);
   assert.equal(shadowEveryFor({ level: 'medium', flag: '2', trailer: true }), 1);
+});
+
+test('step up: five healthy windows raise a Medium page once; a hitchy or short window does not count', () => {
+  const steady = Array.from({ length: 180 }, () => 16.7);
+  assert.equal(fastWindow(steady), true);
+  assert.equal(fastWindow(steady.map((v, i) => (i % 10 === 0 ? 40 : v))), false, 'one frame in ten over 25 ms');
+  assert.equal(fastWindow(steady.map(() => 20)), false, 'median over 18 ms');
+  assert.equal(fastWindow(steady.slice(0, 30)), false, 'too few frames');
+  const base = { level: 'medium', step: 0, raised: false, wasRaised: false, fastWindows: 5 };
+  assert.equal(shouldRaise(base), true);
+  assert.equal(shouldRaise({ ...base, fastWindows: 4 }), false);
+  assert.equal(shouldRaise({ ...base, level: 'high' }), false);
+  assert.equal(shouldRaise({ ...base, level: 'low' }), false);
+  assert.equal(shouldRaise({ ...base, step: 1 }), false, 'a page that stepped down stays down');
+  assert.equal(shouldRaise({ ...base, wasRaised: true }), false, 'only once in a page');
+});
+
+test('saved step: a Medium machine starts on High after a step up, and a saved lower level still wins', () => {
+  const store = new Map();
+  globalThis.window = {}; globalThis.localStorage = { getItem: (k) => store.get(k) ?? null };
+  try {
+    assert.equal(qualityLevel('', 'Apple M2'), 'medium');
+    store.set('fogcity.quality.auto', 'high');
+    assert.equal(qualityLevel('', 'Apple M2'), 'high');
+    assert.equal(qualityLevel('', 'Intel Iris'), 'low', 'never above Medium\'s neighbour');
+    store.set('fogcity.quality.auto', 'low');
+    assert.equal(qualityLevel('', 'Apple M2'), 'low');
+  } finally { delete globalThis.window; delete globalThis.localStorage; }
 });
