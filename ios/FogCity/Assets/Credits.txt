@@ -2,8 +2,9 @@ Fog City Marina
 
 Yellow Fog City cab and vehicle markings: Fog City contributors, MIT. The complete permission notice is bundled in LICENSE.txt.
 
-City streets, building footprints, terrain and street trees: City and County of San Francisco, DataSF, Open Data Commons PDDL 1.0.
-Marin Headlands terrain: USGS 3D Elevation Program, public domain.
+Street centerlines (3psu-pn9h) and building footprints (ynuv-fyni): City and County of San Francisco, DataSF. Open Data Commons Public Domain Dedication and License 1.0.
+Street Tree Inventory (tkzw-k3nq): San Francisco Public Works via DataSF. Open Data Commons Public Domain Dedication and License 1.0.
+Marina ground elevations and Marin Headlands terrain: USGS National Map 3D Elevation Program (3DEP), public domain.
 Original Marina house geometry, Golden Gate span and weather shader: Fog City.
 Asphalt 02: Rob Tuytel / Poly Haven, CC0 https://polyhaven.com/a/asphalt_02
 Concrete 048: ambientCG, CC0 https://ambientcg.com/a/Concrete048
