@@ -27,6 +27,8 @@ pub const STEADY_HEADS_VERSION: u32 = 1;
 pub const MORE_IDLES_VERSION: u32 = 1;
 /// (`--npc-life`) Bump when the rich motions or the child avatars' cook change (part of the key with the option on).
 pub const RICH_MOTIONS_COOK_VERSION: u32 = 2;
+/// (`lounge_motions`) Bump when the park-lounging bake changes (part of the key only when enabled).
+pub const LOUNGE_MOTIONS_COOK_VERSION: u32 = 1;
 /// Bump when the cooked layout or the cook changes.
 pub const COOK_VERSION: u32 = 8; // -> 8 (GpuModel carries both driver_door and pad)
 const MAGIC: &[u8; 4] = b"EOAL";
@@ -164,6 +166,10 @@ pub struct CookOptions {
     /// loading (`Library::install_handheld_props`). Not cooked: the cache and its key
     /// are the same with or without it.
     pub handheld_props: bool,
+    /// Park-lounging & sunbathing loops (`motion::LOUNGE_ROLES`, slot 3) baked
+    /// after the other standing roles. Off by default in `CookOptions::default()`
+    /// so default tables, `clip_phase` hashes, and cache keys stay byte-identical.
+    pub lounge_motions: bool,
     /// (`--npc-life` dogs, `--pigeons`) the animals (`creatures::ALL`), a leash's
     /// segment and the dog's props appended after loading
     /// (`Library::install_creatures`). Not cooked: the cache and its key are the
@@ -316,6 +322,15 @@ fn cache_key(repo_root: &Path, js: &AgentsJs, people: &PeopleSource, motions: &M
                 h.update([phone as u8]);
             }
             for r in &crate::motion::RICH_ROLES {
+                h.update(format!("{}|{}|{}|{}|{}|{}|{}|{}|{:?}", r.name, r.slot, r.female, r.male, r.start_s, r.start_m, r.seconds, r.fps, r.family).as_bytes());
+            }
+        }
+        // Park-lounging loops; nothing added when off so existing cache keys stay untouched.
+        if opts.lounge_motions && motions.any() {
+            h.update(b"lounge-motions");
+            h.update(LOUNGE_MOTIONS_COOK_VERSION.to_le_bytes());
+            h.update(crate::motion::LOUNGE_MOTIONS_VERSION.to_le_bytes());
+            for r in &crate::motion::LOUNGE_ROLES {
                 h.update(format!("{}|{}|{}|{}|{}|{}|{}|{}|{:?}", r.name, r.slot, r.female, r.male, r.start_s, r.start_m, r.seconds, r.fps, r.family).as_bytes());
             }
         }
@@ -637,14 +652,21 @@ impl Library {
 
     /// Bounds of the finest drawn body, in the model's road-datum frame.
     /// The bottom of the main shell gives the collider room for its tyres.
+    /// Thin lateral protrusions (side mirrors spanning a small fraction of
+    /// length) are excluded from `min.x` / `max.x` while keeping full
+    /// wheelhouse, fender, bumper, and body extents accurate.
     pub fn vehicle_chassis_bounds(&self, model: u32) -> Option<(glam::Vec3, glam::Vec3)> {
         use glam::Vec3;
+        const Z_SLICES: usize = 32;
+        const MIN_SLICES_FOR_TRIM: usize = 8;
         let model = self.models.get(model as usize).filter(|m| m.class == CLASS_VEHICLE)?;
         let mesh = self.meshes.get(model.meshes[0] as usize)?;
         let base = usize::try_from(mesh.base_vertex).ok()?;
         let (mut min, mut max) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
+        let (mut wheel_min_x, mut wheel_max_x) = (f32::INFINITY, f32::NEG_INFINITY);
         let mut shell_bottom = f32::INFINITY;
-        for (first, count) in [(mesh.first_index, mesh.index_count), (mesh.glass_first, mesh.glass_count)] {
+        let ranges = [(mesh.first_index, mesh.index_count), (mesh.glass_first, mesh.glass_count)];
+        for (first, count) in ranges {
             let indices = self.indices.get(first as usize..first as usize + count as usize)?;
             for &i in indices {
                 let v = self.vertices.get(base + i as usize)?;
@@ -652,10 +674,49 @@ impl Library {
                 min = min.min(p);
                 max = max.max(p);
                 let part = (v.tag >> 16) & 0xff;
+                if (1..=8).contains(&part) {
+                    wheel_min_x = wheel_min_x.min(p.x);
+                    wheel_max_x = wheel_max_x.max(p.x);
+                }
                 if (part == crate::WHEEL_NONE || part == crate::PART_DRIVER_DOOR)
                     && self.materials[(v.tag & 0xffff) as usize].flags & crate::M_PAINT != 0
                 {
                     shell_bottom = shell_bottom.min(p.y);
+                }
+            }
+        }
+        let length = max.z - min.z;
+        if length.is_finite() && length > 0.1 {
+            let mut slice_min_x = [f32::INFINITY; Z_SLICES];
+            let mut slice_max_x = [f32::NEG_INFINITY; Z_SLICES];
+            for (first, count) in ranges {
+                let indices = self.indices.get(first as usize..first as usize + count as usize)?;
+                for &i in indices {
+                    let v = self.vertices.get(base + i as usize)?;
+                    let p = v.pos;
+                    let k = (((p[2] - min.z) / length) * Z_SLICES as f32)
+                        .floor()
+                        .clamp(0.0, (Z_SLICES - 1) as f32) as usize;
+                    slice_min_x[k] = slice_min_x[k].min(p[0]);
+                    slice_max_x[k] = slice_max_x[k].max(p[0]);
+                }
+            }
+            let mut hi: Vec<f32> = slice_max_x.into_iter().filter(|v| v.is_finite()).collect();
+            let mut lo: Vec<f32> = slice_min_x.into_iter().filter(|v| v.is_finite()).collect();
+            if hi.len() >= MIN_SLICES_FOR_TRIM && lo.len() >= MIN_SLICES_FOR_TRIM {
+                hi.sort_by(f32::total_cmp);
+                lo.sort_by(|a, b| b.total_cmp(a));
+                let mut trimmed_max_x = hi[((hi.len() - 1) * 85) / 100];
+                let mut trimmed_min_x = lo[((lo.len() - 1) * 85) / 100];
+                if wheel_max_x.is_finite() {
+                    trimmed_max_x = trimmed_max_x.max(wheel_max_x);
+                }
+                if wheel_min_x.is_finite() {
+                    trimmed_min_x = trimmed_min_x.min(wheel_min_x);
+                }
+                if trimmed_max_x > trimmed_min_x {
+                    min.x = trimmed_min_x.max(min.x);
+                    max.x = trimmed_max_x.min(max.x);
                 }
             }
         }
@@ -880,13 +941,13 @@ pub const MAX_MESHES: usize = 511;
 /// motion). The player's body is the first pool avatar. Returns the atlas
 /// side. Nothing is appended to the library unless at least one avatar cooked.
 fn cook_rocketbox(b: &mut Builder, root: &Path, motions: &MotionRoots, opts: CookOptions) -> Result<u32> {
-    let (steady, more_idles, rich_motions) = (opts.steady_heads, opts.more_idles, opts.rich_motions);
+    let (steady, more_idles, rich_motions, lounge_motions) = (opts.steady_heads, opts.more_idles, opts.rich_motions, opts.lounge_motions);
     let manifest = rocketbox::Manifest::load()?;
     // The licence travels with the copy: no LICENSES.md (as the manifest pins it), no people.
     rocketbox::read_verified(root, &manifest, "LICENSES.md").context("the copy's LICENSES.md")?;
     // The motions first: without them nothing could move the avatars.
     let mut motion = crate::motion::MotionMeta::default();
-    let mo = motion_sources(motions, &mut motion, more_idles, rich_motions)?;
+    let mo = motion_sources(motions, &mut motion, more_idles, rich_motions, lounge_motions)?;
     // (`--npc-life`) room kept for the props and the dog appended after loading.
     let reserve = if rich_motions { crate::props::HANDHELD_PROP_COUNT + 1 } else { 0 };
     let budget = MAX_MESHES.saturating_sub(b.lib.meshes.len() + reserve) / LODS;
@@ -1065,9 +1126,9 @@ struct MotionSources {
 }
 
 /// Both motion sources, or why the people cannot move.
-fn motion_sources(roots: &MotionRoots, meta: &mut crate::motion::MotionMeta, more_idles: bool, rich_motions: bool) -> Result<MotionSources> {
+fn motion_sources(roots: &MotionRoots, meta: &mut crate::motion::MotionMeta, more_idles: bool, rich_motions: bool, lounge_motions: bool) -> Result<MotionSources> {
     use crate::motion::{Manifest, load_rb_clip};
-    let roles = crate::motion::roles_opts(more_idles, rich_motions);
+    let roles = crate::motion::roles_all(more_idles, rich_motions, lounge_motions);
     let style_list = crate::motion::styles(rich_motions);
     if !crate::motion::enabled() {
         bail!("the Rocketbox motions are switched off (--no-rocketbox-motions), and nothing else moves the people");
@@ -1295,4 +1356,77 @@ pub fn read_cache(path: &Path) -> Result<Library> {
         atlases.push(Atlas { res, maps, bc, bc_levels });
     }
     Ok(Library { vertices, indices, meshes, materials, models, bones, atlases, test_player: None, meta, from_cache: true, load_ms: 0.0, cache_path: None })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vehicle_chassis_bounds_excludes_side_mirror_overhang_on_fleet_v4() {
+        let root = eo_data::DataPaths::discover().expect("repo root").repo_root;
+        let lib = Library::load_opts(
+            &root,
+            None,
+            &PeopleSource::Off,
+            CookOptions { fleet_v4: true, ..Default::default() },
+        )
+        .expect("load fleet-v4 library");
+
+        let raw_bounds = |model: u32| -> (glam::Vec3, glam::Vec3) {
+            let m = &lib.models[model as usize];
+            let mesh = &lib.meshes[m.meshes[0] as usize];
+            let base = mesh.base_vertex as usize;
+            let (mut lo, mut hi) = (glam::Vec3::splat(f32::INFINITY), glam::Vec3::splat(f32::NEG_INFINITY));
+            for (first, count) in [(mesh.first_index, mesh.index_count), (mesh.glass_first, mesh.glass_count)] {
+                for &i in &lib.indices[first as usize..first as usize + count as usize] {
+                    let p = glam::Vec3::from_array(lib.vertices[base + i as usize].pos);
+                    lo = lo.min(p);
+                    hi = hi.max(p);
+                }
+            }
+            (lo, hi)
+        };
+
+        for (name, min_w, max_w, min_trim) in [
+            ("sedan", 1.82_f32, 1.93_f32, 0.25_f32),
+            ("compactSuv", 1.82, 1.93, 0.25),
+            ("deliveryVan", 2.00, 2.12, 0.40),
+            ("cityBus", 2.54, 2.66, 0.40),
+        ] {
+            let model = lib.model(name).unwrap_or_else(|| panic!("missing model {name}"));
+            let (raw_lo, raw_hi) = raw_bounds(model);
+            let raw_w = raw_hi.x - raw_lo.x;
+            let (lo, hi) = lib.vehicle_chassis_bounds(model).expect("chassis bounds");
+            let trimmed_w = hi.x - lo.x;
+            assert!(
+                (min_w..=max_w).contains(&trimmed_w),
+                "{name}: trimmed width {trimmed_w:.3} m outside [{min_w}, {max_w}] (raw {raw_w:.3} m)"
+            );
+            assert!(
+                raw_w - trimmed_w >= min_trim,
+                "{name}: expected at least {min_trim:.2} m mirror trim, raw {raw_w:.3} -> {trimmed_w:.3}"
+            );
+            assert!((lo.z - raw_lo.z).abs() < 1e-4 && (hi.z - raw_hi.z).abs() < 1e-4, "{name}: bumper z changed");
+            assert!((hi.y - raw_hi.y).abs() < 1e-4, "{name}: roof y changed");
+            let geom = lib.vehicle_chassis_geometry(model, 1.0).expect("chassis geometry");
+            assert!(geom.valid(), "{name}: chassis geometry invalid");
+        }
+    }
+
+    #[test]
+    fn vehicle_chassis_bounds_preserves_box_fallback_width() {
+        let mut b = Builder { lib: Library::default(), mat_ids: HashMap::new() };
+        let body = crate::vehicles::box_body([-0.92, 0.0, -2.4], [0.92, 1.45, 2.4]);
+        let mesh = b.body(&body);
+        b.lib.models.push(GpuModel {
+            meshes: [mesh; LODS],
+            class: CLASS_VEHICLE,
+            ..Default::default()
+        });
+        let (lo, hi) = b.lib.vehicle_chassis_bounds(0).expect("box bounds");
+        let expected_x = 0.92 * 0.98;
+        assert!((hi.x - expected_x).abs() < 1e-4 && (lo.x + expected_x).abs() < 1e-4, "lo={lo:?} hi={hi:?}");
+        assert!((lo.z + 2.4).abs() < 1e-4 && (hi.z - 2.4).abs() < 1e-4);
+    }
 }

@@ -1,9 +1,9 @@
 //! Contact between authoritative vehicles integrated in different streaming worlds.
-use super::Vehicle;
+use super::{Vehicle, chassis_round_cuboid};
 use crate::CollisionWorld;
 use glam::{DQuat, DVec3};
 use rapier3d::{
-    parry::query::{ContactManifold, details::contact_manifold_cuboid_cuboid},
+    parry::query::{ContactManifold, DefaultQueryDispatcher, PersistentQueryDispatcher},
     prelude::*,
 };
 
@@ -15,27 +15,32 @@ fn inverse_mass_at(body: &RigidBody, at: Vector, axis: Vector) -> f32 {
 
 fn contact(
     pa: &Pose,
-    sa: &Cuboid,
+    sa: &dyn Shape,
     pb: &Pose,
-    sb: &Cuboid,
+    sb: &dyn Shape,
     reach: f32,
 ) -> Option<(Vector, Vector, f32)> {
     let mut contacts = ContactManifold::<(), ()>::new();
-    contact_manifold_cuboid_cuboid(&pa.inv_mul(pb), sa, sb, reach, &mut contacts);
-    if contacts.points.is_empty() {
-        return None;
-    }
-    let mut at = Vector::ZERO;
+    DefaultQueryDispatcher
+        .contact_manifold_convex_convex(&pa.inv_mul(pb), sa, sb, None, None, reach, &mut contacts)
+        .ok()?;
+    let mut pts = Vec::with_capacity(contacts.points.len());
     let mut gap = f32::INFINITY;
     for c in &contacts.points {
-        at += (*pa * c.local_p1 + *pb * c.local_p2) * 0.5;
+        if c.dist > reach {
+            continue;
+        }
+        let pt = (*pa * c.local_p1 + *pb * c.local_p2) * 0.5;
         gap = gap.min(c.dist);
+        if pts.iter().all(|q: &Vector| (*q - pt).length_squared() > 1e-6) {
+            pts.push(pt);
+        }
     }
-    Some((
-        pa.rotation * contacts.local_n1,
-        at / contacts.points.len() as f32,
-        gap,
-    ))
+    if pts.is_empty() {
+        return None;
+    }
+    let at = pts.iter().copied().fold(Vector::ZERO, |a, b| a + b) / pts.len() as f32;
+    Some((pa.rotation * contacts.local_n1, at, gap))
 }
 
 /// Test the scripted body against a real chassis before spending a dynamic body on it.
@@ -49,18 +54,15 @@ pub(crate) fn approaching_traffic(
 ) -> bool {
     let collider = &world.physics.colliders[car.collider];
     let body = &world.physics.bodies[car.body];
-    let Some(shape) = collider.shape().as_cuboid() else {
-        return false;
-    };
     let dt = crate::tuning::FIXED_STEP_S as f32;
     let velocity = Vector::from_array(velocity.as_vec3().to_array());
     let pose = Pose::from_parts(
         Vector::from_array(centre.as_vec3().to_array()),
         Rotation::from_array(rotation.as_quat().to_array()),
     );
-    let bounds = Cuboid::new(Vector::from_array(half.as_vec3().to_array()));
+    let bounds = chassis_round_cuboid(half);
     let reach = (body.linvel() - velocity).length() * dt + 0.004;
-    contact(collider.position(), shape, &pose, &bounds, reach).is_some_and(|(normal, at, gap)| {
+    contact(collider.position(), collider.shape(), &pose, &bounds, reach).is_some_and(|(normal, at, gap)| {
         let closing = (body.velocity_at_point(at) - velocity).dot(normal);
         closing > 0.01 && closing * dt >= gap
     })
@@ -79,9 +81,6 @@ pub fn resolve_peer_contact(
         &wa.physics.colliders[a.collider],
         &wb.physics.colliders[b.collider],
     );
-    let (Some(sa), Some(sb)) = (ca.shape().as_cuboid(), cb.shape().as_cuboid()) else {
-        return false;
-    };
     let (ba, bb) = (
         &mut wa.physics.bodies[a.body],
         &mut wb.physics.bodies[b.body],
@@ -91,7 +90,7 @@ pub fn resolve_peer_contact(
     }
     let dt = crate::tuning::FIXED_STEP_S as f32;
     let approach = (ba.linvel() - bb.linvel()).length() * dt + 0.004;
-    let Some((normal, at, gap)) = contact(ca.position(), sa, cb.position(), sb, approach) else {
+    let Some((normal, at, gap)) = contact(ca.position(), ca.shape(), cb.position(), cb.shape(), approach) else {
         return false;
     };
     let relative = bb.velocity_at_point(at) - ba.velocity_at_point(at);

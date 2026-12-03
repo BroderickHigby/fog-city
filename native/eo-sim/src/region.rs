@@ -649,9 +649,28 @@ impl Region {
     fn spawn_fleet(&mut self, net: &Network) {
         let near = self.cfg.spawn_radius.map(|radius| ([self.focus.x, self.focus.z], radius));
         let lanes: Vec<LaneId> = match self.cfg.spawn_radius {
-            None => net.alive_lanes().collect(),
+            None => {
+                let open: Vec<LaneId> = net
+                    .alive_lanes()
+                    .filter(|&l| {
+                        let lane = &net.lanes[l as usize];
+                        !lane.terminus
+                            && lane.links.iter().any(|k| k.drivable && !net.lanes[k.to as usize].terminus)
+                    })
+                    .collect();
+                if !open.is_empty() {
+                    open
+                } else {
+                    let non_term: Vec<LaneId> = net
+                        .alive_lanes()
+                        .filter(|&l| !net.lanes[l as usize].terminus)
+                        .collect();
+                    if !non_term.is_empty() { non_term } else { net.alive_lanes().collect() }
+                }
+            }
             Some(radius) => {
-                net.alive_lanes()
+                let near_open: Vec<LaneId> = net
+                    .alive_lanes()
                     .filter(|&l| {
                         let lane = &net.lanes[l as usize];
                         lane.alive
@@ -659,7 +678,18 @@ impl Region {
                             && geom::dist_to_polyline(&lane.pts, self.focus.x, self.focus.z) <= radius
                             && lane.length > 8.0
                     })
-                    .collect()
+                    .collect();
+                let continuing: Vec<LaneId> = near_open
+                    .iter()
+                    .copied()
+                    .filter(|&l| {
+                        net.lanes[l as usize]
+                            .links
+                            .iter()
+                            .any(|k| k.drivable && !net.lanes[k.to as usize].terminus)
+                    })
+                    .collect();
+                if !continuing.is_empty() { continuing } else { near_open }
             }
         };
         if let Some(t) = self.cfg.traffic {
@@ -938,6 +968,20 @@ impl Region {
         recycle_placements(net, focus, LOCAL_LIFE_RADIUS - 8.0, spread, &mut self.placements);
         if self.placements.is_empty() {
             return;
+        }
+        // Prefer lanes that do not dead-end at the very next junction whenever continuing exits exist.
+        if self.placements.iter().any(|&(_, l, _)| {
+            net.lanes[l as usize]
+                .links
+                .iter()
+                .any(|k| k.drivable && !net.lanes[k.to as usize].terminus)
+        }) {
+            self.placements.retain(|&(_, l, _)| {
+                net.lanes[l as usize]
+                    .links
+                    .iter()
+                    .any(|k| k.drivable && !net.lanes[k.to as usize].terminus)
+            });
         }
         self.donors.clear();
         for i in 0..n {
@@ -1361,6 +1405,19 @@ impl Region {
             recycle_placements(net, focus, LOCAL_LIFE_RADIUS - 8.0, spread, &mut self.placements);
             if self.placements.is_empty() {
                 continue;
+            }
+            if self.placements.iter().any(|&(_, l, _)| {
+                net.lanes[l as usize]
+                    .links
+                    .iter()
+                    .any(|k| k.drivable && !net.lanes[k.to as usize].terminus)
+            }) {
+                self.placements.retain(|&(_, l, _)| {
+                    net.lanes[l as usize]
+                        .links
+                        .iter()
+                        .any(|k| k.drivable && !net.lanes[k.to as usize].terminus)
+                });
             }
             self.placements.dedup_by_key(|p| p.1);
             let mut placed = 0usize;

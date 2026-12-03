@@ -249,20 +249,39 @@ pub fn weather_of(w: &eo_sky::WeatherState) -> Weather {
 }
 
 /// The simulated cars within reach of `eye` and the walkers near it.
-pub fn cars_near<'a>(bufs: impl Iterator<Item = &'a eo_sim::output::AgentBuffer>, eye: [f32; 3], elevation: &eo_data::ElevationGrid, out: &mut Vec<city::Car>) -> f32 {
+/// When `physical` carries a live contact-physics pose for a car's `(region, id)`
+/// key, horns and engine sounds originate from that physical position and velocity.
+pub fn cars_near<'a>(
+    bufs: impl Iterator<Item = &'a eo_sim::output::AgentBuffer>,
+    eye: [f32; 3],
+    elevation: &eo_data::ElevationGrid,
+    physical: Option<&eo_agents::feed::TrafficPoses>,
+    out: &mut Vec<city::Car>,
+) -> f32 {
     out.clear();
     let mut walkers = 0.0;
     let r2 = CAR_RADIUS_M * CAR_RADIUS_M;
-    for b in bufs {
+    for (ri, b) in bufs.enumerate() {
         for v in &b.vehicles {
-            let (x, z) = ((b.origin[0] + v.pos[0] as f64) as f32, (b.origin[1] + v.pos[2] as f64) as f32);
-            let (dx, dz) = (x - eye[0], z - eye[2]);
-            if dx * dx + dz * dz > r2 {
-                continue;
-            }
-            let y = elevation.ground(x as f64, z as f64) as f32 + 0.6;
-            let (s, c) = v.heading.sin_cos();
-            out.push(city::Car { id: v.id, pos: [x, y, z], vel: [s * v.speed, 0.0, c * v.speed], speed: v.speed, kind: v.kind as u8, horn: v.flags & eo_sim::output::FLAG_HORN != 0 });
+            let key = ((ri as u64) << 32) | u64::from(v.id);
+            let (pos, vel, speed) = if let Some(&(p, rot, spd)) = physical.and_then(|m| m.get(&key)) {
+                let (dx, dz) = (p[0] - eye[0], p[2] - eye[2]);
+                if dx * dx + dz * dz > r2 {
+                    continue;
+                }
+                let fwd = glam::Quat::from_array(rot) * glam::Vec3::Z;
+                ([p[0], p[1] + 0.6, p[2]], [fwd.x * spd, fwd.y * spd, fwd.z * spd], spd.abs())
+            } else {
+                let (x, z) = ((b.origin[0] + v.pos[0] as f64) as f32, (b.origin[1] + v.pos[2] as f64) as f32);
+                let (dx, dz) = (x - eye[0], z - eye[2]);
+                if dx * dx + dz * dz > r2 {
+                    continue;
+                }
+                let y = elevation.ground(x as f64, z as f64) as f32 + 0.6;
+                let (s, c) = v.heading.sin_cos();
+                ([x, y, z], [s * v.speed, 0.0, c * v.speed], v.speed)
+            };
+            out.push(city::Car { id: v.id, pos, vel, speed, kind: v.kind as u8, horn: v.flags & eo_sim::output::FLAG_HORN != 0 });
         }
         for p in &b.walkers {
             let (dx, dz) = ((b.origin[0] + p.pos[0] as f64) as f32 - eye[0], (b.origin[1] + p.pos[2] as f64) as f32 - eye[2]);
@@ -615,7 +634,7 @@ impl AudioRuntime {
                         if let (Some(feed), Some(c)) = (&mut self.cues, self.director.cues.as_deref_mut()) {
                             feed.step(fr, f.elevation, c); // (`--audio-cues`)
                         }
-                        cars_near(fr.regions.iter(), f.eye, f.elevation, &mut self.cars)
+                        cars_near(fr.regions.iter(), f.eye, f.elevation, Some(&a.physical_traffic), &mut self.cars)
                     }
                     None => {
                         self.cars.clear();
@@ -835,6 +854,35 @@ mod timing_tests {
     fn optional_cpu_counter_keeps_missing_readings_out_of_percentiles() {
         assert_eq!(on_cpu_summary([f64::NAN; 2].into_iter()), "unavailable");
         assert_eq!(on_cpu_summary([0.0, f64::NAN, 0.5, 1.0].into_iter()), "0.5000 / 1.0000 / 1.0000 ms");
+    }
+
+    #[test]
+    fn cars_near_overrides_horn_and_engine_pose_from_physical_traffic() {
+        use eo_sim::output::{AgentBuffer, AgentInstance, FLAG_HORN, KIND_SEDAN};
+        let paths = eo_data::DataPaths::discover().unwrap();
+        let elevation = eo_data::ElevationGrid::load(&paths).unwrap();
+        let buf = AgentBuffer {
+            origin: [100.0, 200.0],
+            vehicles: vec![
+                AgentInstance { id: 7, kind: KIND_SEDAN, pos: [1.0, 0.0, 2.0], heading: 0.0, speed: 5.0, flags: FLAG_HORN, ..Default::default() },
+                AgentInstance { id: 8, kind: KIND_SEDAN, pos: [5.0, 0.0, 6.0], heading: 0.0, speed: 4.0, flags: 0, ..Default::default() },
+            ],
+            ..Default::default()
+        };
+        let rot = glam::Quat::from_rotation_y(std::f32::consts::FRAC_PI_2).to_array();
+        let mut physical = eo_agents::feed::TrafficPoses::new();
+        physical.insert(7u64, ([120.0, 14.0, 230.0], rot, 9.5));
+        let mut cars = vec![];
+        super::cars_near(std::iter::once(&buf), [110.0, 15.0, 210.0], &elevation, Some(&physical), &mut cars);
+        assert_eq!(cars.len(), 2);
+        let c7 = cars.iter().find(|c| c.id == 7).unwrap();
+        assert_eq!(c7.pos, [120.0, 14.6, 230.0]);
+        assert!((c7.vel[0] - 9.5).abs() < 1e-4 && c7.vel[2].abs() < 1e-4);
+        assert!((c7.speed - 9.5).abs() < 1e-5);
+        assert!(c7.horn);
+        let c8 = cars.iter().find(|c| c.id == 8).unwrap();
+        assert_eq!((c8.pos[0], c8.pos[2]), (105.0, 206.0));
+        assert!((c8.speed - 4.0).abs() < 1e-5);
     }
 }
 
@@ -1163,7 +1211,7 @@ fn render_main(raw: &[String], k: usize, process_start: Instant) -> Result<()> {
             // The game asks for the surface on a worker thread (a new street tile may need its surface built): not timed here either.
             let surface = surface_of(Some(street.as_ref()), land.as_ref(), player.character.feet().x, player.character.feet().z);
             let (t0, c0) = (Instant::now(), eo_render::hitch::thread_cycles());
-            let walkers = cars_near(world.regions.iter().map(|r| &r.out), eye, &elevation, &mut cars);
+            let walkers = cars_near(world.regions.iter().map(|r| &r.out), eye, &elevation, None, &mut cars);
             let ci = CityInput {
                 dt: dt as f32,
                 listener: Listener { pos: eye, forward: [fwd.x as f32, fwd.y as f32, fwd.z as f32], up: [0.0, 1.0, 0.0], vel: [0.0; 3] },

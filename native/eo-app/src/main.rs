@@ -198,6 +198,10 @@ pub struct Args {
     /// holds draw from its files instead of fleet-v3's (eo-agents
     /// `CookOptions::fleet_v4`); `--no-fleet-v4`: fleet-v3's, as before.
     pub fleet_v4: bool,
+    /// (`--lounge` / `--no-lounge`; on by default) baked ground-lounging loops (`eo-agents`
+    /// `CookOptions::lounge_motions`) and player lounging controls (`L`, `5..8`); `--no-lounge`
+    /// restores the pre-lounge cook/cache key and upright visitor fallback.
+    pub lounge_motions: bool,
     pub test_character: Option<eo_agents::test_characters::Selection>,
     /// street props, trees and parked cars (`--no-props` turns them off).
     pub props: bool,
@@ -573,6 +577,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
         agent_density: 1,
         rocketbox: true, // people
         fleet_v4: false, // `--fleet-v4`
+        lounge_motions: true, // `--no-lounge` turns off
         test_character: None,
         props: true, // props
         props2: Default::default(),
@@ -1082,6 +1087,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-rocketbox" => a.rocketbox = false, // people
             // the fleet-v4 car bodies (`--fleet-v4`; off in plain runs and tiers, on in the play look)
             "--fleet-v4" | "--no-fleet-v4" => a.fleet_v4 = s == "--fleet-v4",
+            "--lounge" | "--no-lounge" => a.lounge_motions = s == "--lounge",
             "--no-rocketbox-motions" => eo_agents::motion::set_enabled(false), // no motion, so no people
             // (`--npc-interact`; off by default) interactive play's bumps and car theft (play.rs); nothing here.
             "--npc-interact" | "--no-npc-interact" => {}

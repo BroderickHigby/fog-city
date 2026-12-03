@@ -460,6 +460,13 @@ fn straight_join(p_in: P2, p_out: P2, yaw_in: f64, yaw_out: f64) -> Plan {
 
 /// `buildCornerFillet(edge, next, tangentCap)`.
 pub fn corner_fillet(inp: &[P2], in_len: f64, out: &[P2], out_len: f64, tangent_cap: f64) -> Option<Plan> {
+    corner_fillet_with_radius(inp, in_len, out, out_len, TURN_RADIUS_WANT, tangent_cap)
+}
+
+/// `corner_fillet` targeting a caller-chosen fillet radius clamped to `[TURN_RADIUS_MIN, TURN_RADIUS_MAX]`.
+pub(crate) fn corner_fillet_with_radius(
+    inp: &[P2], in_len: f64, out: &[P2], out_len: f64, wanted_radius: f64, tangent_cap: f64,
+) -> Option<Plan> {
     if inp.len() < 2 || out.len() < 2 {
         return None;
     }
@@ -503,7 +510,7 @@ pub fn corner_fillet(inp: &[P2], in_len: f64, out: &[P2], out_len: f64, tangent_
     if !(tangent_max >= tangent_min) {
         return Some(straight);
     }
-    let wanted = TURN_RADIUS_WANT.clamp(TURN_RADIUS_MIN, TURN_RADIUS_MAX) * half_tan;
+    let wanted = wanted_radius.clamp(TURN_RADIUS_MIN, TURN_RADIUS_MAX) * half_tan;
     let tangent = js_clamp(wanted.min(tangent_cap), tangent_min, tangent_max);
     let radius = tangent / half_tan;
     if !(radius >= TURN_RADIUS_FLOOR) {
