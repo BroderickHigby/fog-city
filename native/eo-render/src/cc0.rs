@@ -155,6 +155,7 @@ pub const SET_A_SETS: [(u32, ac::SetDef); 5] = [
 
 static SET_A_ON: AtomicU32 = AtomicU32::new(0);
 static GARAGE_FLOOR: AtomicBool = AtomicBool::new(true);
+static GARAGE_PATINA: AtomicBool = AtomicBool::new(true);
 
 /// (`--no-garage-floor`) Off: restores the earlier `deck-concrete` finish (`concrete_floor_worn_001`,
 /// `MODE_NATURAL`, `#8f8b84`, flat-roof seams included). Set before `material_table` runs.
@@ -165,6 +166,17 @@ pub fn set_garage_floor(on: bool) {
 /// Garage deck floor scan & wear (with `--garage-deck-finish`; on unless `--no-garage-floor`).
 pub fn garage_floor() -> bool {
     GARAGE_FLOOR.load(Ordering::Relaxed)
+}
+
+/// (`--no-garage-patina`) Off: disables garage interior concrete patina (removes exterior precast
+/// V-grooves on painted beams/columns, adds deck-base grime, bumper scuffs, soffit formwork patina,
+/// and traffic-worn stall paint).
+pub fn set_garage_patina(on: bool) {
+    GARAGE_PATINA.store(on, Ordering::Relaxed);
+}
+
+pub fn garage_patina() -> bool {
+    GARAGE_PATINA.load(Ordering::Relaxed)
 }
 
 /// The set A uses on (`SET_A_*` bits): set before the city's shaders and arrays are made.
@@ -623,8 +635,19 @@ pub fn wgsl_constants(scoring_m: f32) -> String {
         ("WALK_EDGE", crate::cc0_decals::DK_WALK_EDGE),
         ("SURFACE", crate::cc0_decals::DK_SURFACE),
         ("LANE", crate::cc0_decals::DK_LANE),
+        ("GARAGE_AISLE", crate::cc0_decals::DK_GARAGE_AISLE),
+        ("GARAGE_STALL_ROW", crate::cc0_decals::DK_GARAGE_STALL_ROW),
     ] {
         s.push_str(&format!("const CC0_DK_{k}: u32 = {v}u;\n"));
+    }
+    // (`--garage-floor-decals`, `--garage-patina`) garage aisle tyre tracks, stall oil drips & interior patina
+    {
+        use crate::cc0_decals as d;
+        let deck_h = eo_kit::garages::registry().map(|r| r.floor_to_floor as f32).unwrap_or(3.0);
+        s.push_str(&format!(
+            "const CC0_GARAGE_FLOOR_DECALS: bool = {};\nconst CC0_GARAGE_PATINA: bool = {};\nconst CC0_GARAGE_DECK_H: f32 = {deck_h:.4};\nconst CC0_GARAGE_AISLE_ONE_WAY: u32 = {}u;\nconst CC0_GARAGE_ROW_PITCH_SHIFT: u32 = {}u;\nconst CC0_GARAGE_ROW_INWARD_NEG: u32 = {}u;\nconst CC0_HALF_TRACK_M: f32 = {:.4};\n",
+            d::garage_floor_decals(), garage_patina(), d::GARAGE_AISLE_ONE_WAY, d::GARAGE_ROW_PITCH_SHIFT, d::GARAGE_ROW_INWARD_NEG, d::HALF_TRACK_M
+        ));
     }
     // (`--road-wear`, `--pavement-age`) the parameters a lane or surface record carries above its kind.
     {
@@ -1032,12 +1055,21 @@ mod tests {
     /// is made on a GPU).
     #[test]
     fn city_shader_with_cc0_parses_and_validates() {
+        let _switches = crate::garage_lights::SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
         use wgpu::naga;
-        let src = crate::look::city_shader_source();
-        let module = naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("city shader: {}", e.emit_to_string(&src)));
-        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
-            .validate(&module)
-            .unwrap_or_else(|e| panic!("city shader: {}", e.emit_to_string(&src)));
+        for (gfd, gp) in [(true, true), (false, true), (true, false)] {
+            crate::cc0_decals::set_garage_floor_decals(gfd);
+            set_garage_patina(gp);
+            let src = crate::look::city_shader_source();
+            assert!(src.contains(&format!("const CC0_GARAGE_FLOOR_DECALS: bool = {gfd};")));
+            assert!(src.contains(&format!("const CC0_GARAGE_PATINA: bool = {gp};")));
+            let module = naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("city shader (gfd={gfd}, gp={gp}): {}", e.emit_to_string(&src)));
+            naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+                .validate(&module)
+                .unwrap_or_else(|e| panic!("city shader (gfd={gfd}, gp={gp}): {}", e.emit_to_string(&src)));
+        }
+        crate::cc0_decals::set_garage_floor_decals(true);
+        set_garage_patina(true);
     }
 
     /// The set A switches: off in plain runs unless its own `--<name>` comes last; the play look

@@ -278,6 +278,111 @@ pub fn place_pillars(planned: &mut eo_kit::pipeline::Planned, rec: &eo_kit::pipe
     at.len()
 }
 
+/// (`--garage-floor-decals`) Per-garage directional aisle tyre tracks and grouped stall-row oil
+/// drip decals built from `layouts` for every registry multi-storey garage in `city`. Empty when
+/// `--garage-structures` or `--garage-floor-decals` is off.
+pub fn floor_decals(city: &eo_data::City) -> Vec<crate::cc0_decals::Decal> {
+    if !eo_kit::garages::enabled() || !crate::cc0_decals::garage_floor_decals() {
+        return vec![];
+    }
+    let Some(reg) = eo_kit::garages::registry() else { return vec![] };
+    let mut out = vec![];
+    for b in &city.buildings {
+        let key = b.id.trim_start_matches("sf-building-");
+        let Some(g) = reg.garages.get(key) else { continue };
+        let mut ring: Vec<[f64; 2]> = b.points.chunks_exact(2).map(|p| [p[0], p[1]]).collect();
+        if ring.len() > 1 && ring.first() == ring.last() {
+            ring.pop();
+        }
+        if ring.len() < 3 {
+            continue;
+        }
+        let Some(solved) = layouts(key, &ring, &g.entrances) else { continue };
+        floor_decals_for_layout(key, &solved[1], &mut out);
+    }
+    out
+}
+
+/// Build `DK_GARAGE_AISLE` and `DK_GARAGE_STALL_ROW` decals from one garage's solved deck layout.
+pub(crate) fn floor_decals_for_layout(key: &str, deck: &LotLayout, out: &mut Vec<crate::cc0_decals::Decal>) {
+    use crate::cc0_decals::{Decal, garage_aisle_kind, garage_stall_row_kind};
+    let h32 = |a: u32, b: u32| -> f32 {
+        let mut h = a.wrapping_mul(0x9e37_79b1) ^ b.wrapping_mul(0x85eb_ca77).rotate_left(13);
+        h ^= h >> 15;
+        h = h.wrapping_mul(0x2c1b_3c6d);
+        h ^= h >> 12;
+        h = h.wrapping_mul(0x297a_2d39);
+        h ^= h >> 15;
+        (h >> 8) as f32 / 16_777_216.0
+    };
+    let run_id = eo_street::hash32(key);
+    let mut row_idx = 0u32;
+    for (ai, aisle) in deck.aisles.iter().enumerate() {
+        let (dx, dz) = (aisle.b[0] - aisle.a[0], aisle.b[1] - aisle.a[1]);
+        let len = dx.hypot(dz);
+        if len < 1.0 || aisle.width < 1.5 {
+            continue;
+        }
+        let t = [dx / len, dz / len];
+        let n = [-t[1], t[0]]; // +px in cc0.wgsl (`vec2(-ax.y, ax.x)`)
+        let c = [(aisle.a[0] + aisle.b[0]) * 0.5, (aisle.a[1] + aisle.b[1]) * 0.5];
+        out.push(Decal {
+            c: [c[0] as f32, c[1] as f32],
+            a: [t[0] as f32, t[1] as f32],
+            half: [(len * 0.5) as f32, (aisle.width * 0.5 + 0.35) as f32],
+            kind: garage_aisle_kind(aisle.one_way),
+            seed: h32(run_id, ai as u32),
+        });
+        for side in [1.0f64, -1.0] {
+            let mut row_stalls: Vec<(f64, f64, f64)> = deck
+                .stalls
+                .iter()
+                .filter(|s| aisle.fronted_by(s) && (s.inward[0] * n[0] + s.inward[1] * n[1]) * side > 0.5)
+                .map(|s| {
+                    let s_mid = (s.centre[0] - aisle.a[0]) * t[0] + (s.centre[1] - aisle.a[1]) * t[1];
+                    let w_front = (s.corners[1][0] - s.corners[0][0]).hypot(s.corners[1][1] - s.corners[0][1]);
+                    let fm = [(s.corners[0][0] + s.corners[1][0]) * 0.5, (s.corners[0][1] + s.corners[1][1]) * 0.5];
+                    let bm = [(s.corners[2][0] + s.corners[3][0]) * 0.5, (s.corners[2][1] + s.corners[3][1]) * 0.5];
+                    let depth = ((bm[0] - fm[0]) * s.inward[0] + (bm[1] - fm[1]) * s.inward[1]).abs();
+                    (s_mid, w_front, depth)
+                })
+                .collect();
+            if row_stalls.is_empty() {
+                continue;
+            }
+            row_stalls.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let base_pitch = row_stalls[row_stalls.len() / 2].1.max(1.8);
+            let mut i = 0usize;
+            while i < row_stalls.len() {
+                let mut j = i;
+                while j + 1 < row_stalls.len() && (row_stalls[j + 1].0 - row_stalls[j].0) <= base_pitch * 1.45 {
+                    j += 1;
+                }
+                let count = j - i + 1;
+                let s0 = row_stalls[i].0;
+                let s1 = row_stalls[j].0;
+                let pitch = if count > 1 { (s1 - s0) / (count - 1) as f64 } else { row_stalls[i].1.max(1.8) };
+                let depth = row_stalls[i + count / 2].2.max(2.5);
+                let s_min = s0 - pitch * 0.5;
+                let s_max = s1 + pitch * 0.5;
+                let s_c = (s_min + s_max) * 0.5;
+                let hl = (s_max - s_min) * 0.5;
+                let off_c = side * (aisle.width * 0.5 + depth * 0.5);
+                let rc = [aisle.a[0] + t[0] * s_c + n[0] * off_c, aisle.a[1] + t[1] * s_c + n[1] * off_c];
+                out.push(Decal {
+                    c: [rc[0] as f32, rc[1] as f32],
+                    a: [t[0] as f32, t[1] as f32],
+                    half: [hl as f32, (depth * 0.5) as f32],
+                    kind: garage_stall_row_kind(pitch, side < 0.0),
+                    seed: h32(run_id ^ 0x51a1_1000, row_idx),
+                });
+                row_idx += 1;
+                i = j + 1;
+            }
+        }
+    }
+}
+
 /// The survey and the standards the solver reads (None when either is missing: no stalls).
 fn inputs() -> Option<&'static (Survey, eo_data::standards::Rulebook)> {
     static INPUTS: OnceLock<Option<(Survey, eo_data::standards::Rulebook)>> = OnceLock::new();
@@ -974,6 +1079,32 @@ mod tests {
         eo_kit::garages::pin_pillars(false);
         eo_kit::garages::pin_aisle_arrows(false);
         eo_kit::garages::pin_deck_finish(false);
+        eo_kit::garages::pin(false);
+    }
+
+    #[test]
+    fn floor_decals_cover_833_mission_aisles_and_stall_rows() {
+        let _switches = crate::garage_lights::SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
+        eo_kit::garages::pin(true);
+        crate::cc0_decals::set_garage_floor_decals(true);
+        let root = eo_kit::repo_root().expect("repo root");
+        let (city, kc) = eo_kit::city::KitCity::load(&root).expect("city");
+        let rec = kc.records.iter().find(|r| r.key == "156123224").unwrap();
+        let ring: Vec<[f64; 2]> = rec.polygon.iter().map(|p| [p.x, p.z]).collect();
+        let g = eo_kit::garages::registry().unwrap().garages.get("156123224").unwrap();
+        let solved = layouts(&rec.key, &ring, &g.entrances).unwrap();
+        let mut fm = vec![];
+        floor_decals_for_layout(&rec.key, &solved[1], &mut fm);
+        let aisles = fm.iter().filter(|d| (d.kind & 255) == crate::cc0_decals::DK_GARAGE_AISLE).count();
+        let rows = fm.iter().filter(|d| (d.kind & 255) == crate::cc0_decals::DK_GARAGE_STALL_ROW).count();
+        eprintln!("833 Mission St floor decals: {aisles} aisles, {rows} stall rows ({} total)", fm.len());
+        assert_eq!(aisles, solved[1].aisles.len());
+        assert!(rows >= aisles && fm.len() < 120, "compact grouped decals: {aisles} aisles, {rows} rows");
+        let all = floor_decals(&city);
+        assert!(all.len() > fm.len(), "citywide garage floor decals: {}", all.len());
+        crate::cc0_decals::set_garage_floor_decals(false);
+        assert!(floor_decals(&city).is_empty(), "kill switch turns off floor decals");
+        crate::cc0_decals::set_garage_floor_decals(true);
         eo_kit::garages::pin(false);
     }
 }
