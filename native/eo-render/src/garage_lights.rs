@@ -11,9 +11,9 @@
 /// The lens's code in a kit vertex normal's w byte.
 pub const GLOW_CODE: u8 = 63;
 
-/// The luminaires' colour, linear RGB at unit luminance: a neutral-white LED (about 4000 K, as
-/// garages relamped with LED commonly are). INFERRED.
-pub const RGB: [f32; 3] = [1.0, 0.92, 0.80];
+/// The luminaires' colour, linear RGB at unit luminance: a crisp neutral-white commercial LED
+/// (about 4500 K, as modern relamped garages commonly are). INFERRED.
+pub const RGB: [f32; 3] = [0.99, 0.99, 0.96];
 
 /// The frame list's kind of a luminaire's light (sky_lights.wgsl `lt_garage`, sky_light.wgsl):
 /// a Lambertian downlight lighting only its own storey, down to `size` under it.
@@ -49,6 +49,92 @@ pub const HANDOVER_M: f64 = 6.0;
 
 static DECK_FILL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 static ENCLOSURE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// One garage's coarse bounding box and covered-storey pieces, kept on the CPU once `shop_entries`
+/// plans the garages so the camera meter (`cine_post.rs`) knows when the eye stands inside a
+/// covered deck and can open up daytime exposure cleanly (0 outdoors, zero frame-time cost).
+struct GarageEnclosureBox {
+    min: [f32; 3],
+    max: [f32; 3],
+    pieces: Vec<eo_kit::archetypes::parking_structure::DeckFill>,
+}
+
+static ENCLOSURE_BOXES: std::sync::RwLock<Vec<GarageEnclosureBox>> = std::sync::RwLock::new(Vec::new());
+
+/// Vertical margin (m) on deck-piece Y tests so points right on a floor or soffit stay inside
+/// their own storey without ever bleeding across the 0.30 m slab into the next.
+pub const DECK_Y_MARGIN_M: f32 = 0.06;
+
+/// Distance (m) inward from a garage's nearest open perimeter edge over which indoor daytime
+/// camera exposure adaptation ramps from 0 to 1. INFERRED.
+pub const INDOOR_ADAPT_M: f64 = 2.5;
+
+fn build_enclosure_box(pieces: Vec<eo_kit::archetypes::parking_structure::DeckFill>) -> Option<GarageEnclosureBox> {
+    if pieces.is_empty() {
+        return None;
+    }
+    let (mut min, mut max) = ([f32::MAX; 3], [f32::MIN; 3]);
+    for f in &pieces {
+        for c in f.corners() {
+            min[0] = min[0].min(c[0] as f32);
+            max[0] = max[0].max(c[0] as f32);
+            min[2] = min[2].min(c[1] as f32);
+            max[2] = max[2].max(c[1] as f32);
+        }
+        min[1] = min[1].min(f.y[0] as f32 - 0.15);
+        max[1] = max[1].max(f.y[1] as f32 + 0.15);
+    }
+    Some(GarageEnclosureBox { min, max, pieces })
+}
+
+fn eye_indoor_share_in(boxes: &[GarageEnclosureBox], eye: [f32; 3]) -> f32 {
+    let (ex, ey, ez) = (eye[0] as f64, eye[1] as f64, eye[2] as f64);
+    let mut best = 0.0_f64;
+    for b in boxes {
+        if eye[0] < b.min[0] || eye[0] > b.max[0] || eye[1] < b.min[1] || eye[1] > b.max[1] || eye[2] < b.min[2] || eye[2] > b.max[2] {
+            continue;
+        }
+        for (k, f) in b.pieces.iter().enumerate() {
+            if ey < f.y[0] - 0.10 || ey > f.y[1] + 0.10 || !f.holds(ex, ez) {
+                continue;
+            }
+            let (dx, dz) = (ex - f.centre[0], ez - f.centre[1]);
+            let s = dx * f.along[0] + dz * f.along[1];
+            let w = -dx * f.along[1] + dz * f.along[0];
+            // Distance to slanted ends (perimeter walls)
+            let mut d = (s - (f.edges[0] + f.edges[1] * w)).min((f.edges[2] + f.edges[3] * w) - s);
+            // Distance to open long sides (where no sibling piece continues past the edge)
+            let nw = [-f.along[1], f.along[0]];
+            let side = if w >= 0.0 { 1.0 } else { -1.0 };
+            let step = (f.half_w - w.abs()).max(0.0) + 0.4;
+            let bx = ex + nw[0] * side * step;
+            let bz = ez + nw[1] * side * step;
+            let open_side = !b.pieces.iter().enumerate().any(|(j, g)| {
+                j != k && ey >= g.y[0] - 0.10 && ey <= g.y[1] + 0.10 && g.holds(bx, bz)
+            });
+            if open_side {
+                d = d.min(f.half_w - w.abs());
+            }
+            let share = eo_look::math::smoothstep(0.0, INDOOR_ADAPT_M, d.max(0.0));
+            best = best.max(share);
+        }
+    }
+    best as f32
+}
+
+/// (`--garage-lights`, `--no-garage-enclosure` off) How far inside a covered garage storey the
+/// camera eye stands (`0.0` outside every garage or when enclosure / deck fill is off, rising
+/// smoothly to `1.0` over `INDOOR_ADAPT_M` inside a covered deck).
+pub fn eye_indoor_share(eye: [f32; 3]) -> f32 {
+    if !enclosure() || !deck_fill() {
+        return 0.0;
+    }
+    let boxes = ENCLOSURE_BOXES.read().unwrap_or_else(|e| e.into_inner());
+    if boxes.is_empty() {
+        return 0.0;
+    }
+    eye_indoor_share_in(&boxes, eye)
+}
 
 /// (`--no-garage-deck-fill`) Off: the luminaires lit one by one near the eye alone, as before it.
 pub fn set_deck_fill(on: bool) {
@@ -127,8 +213,14 @@ pub fn deck_entry(f: &eo_kit::archetypes::parking_structure::DeckFill) -> crate:
 /// and `BAND_MARGIN_M`, in `area`), lit at all hours (`span` 24).
 pub fn shop_entries(kc: &eo_kit::city::KitCity, set: &crate::kit::KitSet) -> Vec<crate::shop_lights::GpuShopLight> {
     use eo_kit::archetypes::parking_structure::luminaires;
-    let (Some(reg), Some(sw)) = (eo_kit::garages::registry().filter(|_| eo_kit::garages::lights()), set.streets.as_deref()) else { return vec![] };
+    let (Some(reg), Some(sw)) = (eo_kit::garages::registry().filter(|_| eo_kit::garages::lights()), set.streets.as_deref()) else {
+        if let Ok(mut b) = ENCLOSURE_BOXES.write() {
+            b.clear();
+        }
+        return vec![];
+    };
     let mut out = vec![];
+    let mut boxes = vec![];
     for (b, rec) in kc.records.iter().enumerate() {
         if !reg.garages.contains_key(&rec.key) || kc.excluded.contains(&b) || rec.polygon.len() < 3 {
             continue;
@@ -142,7 +234,11 @@ pub fn shop_entries(kc: &eo_kit::city::KitCity, set: &crate::kit::KitSet) -> Vec
             // (the deck fill) each piece: its middle and deck (pos), its axis and soffit (dir),
             // its walls (colour: s at w 0 either end and its half width; area and open: their
             // slopes), its mean light (candela, lux)
-            out.extend(eo_kit::archetypes::parking_structure::deck_fills(&p.plan).iter().map(deck_entry));
+            let fills = eo_kit::archetypes::parking_structure::deck_fills(&p.plan);
+            out.extend(fills.iter().map(deck_entry));
+            if let Some(gb) = build_enclosure_box(fills) {
+                boxes.push(gb);
+            }
         }
         for l in luminaires(&p.plan) {
             let range = (l.candela * l.mount * l.mount / FLOOR_LUX).powf(0.25);
@@ -159,6 +255,9 @@ pub fn shop_entries(kc: &eo_kit::city::KitCity, set: &crate::kit::KitSet) -> Vec
                 kind: ENTRY_KIND,
             });
         }
+    }
+    if let Ok(mut b) = ENCLOSURE_BOXES.write() {
+        *b = boxes;
     }
     out
 }
@@ -220,12 +319,12 @@ mod tests {
             // lt_deck: the frame list's light
             let hy = 0.5 * (e.dir[1] - e.pos[1]);
             let (pos, dir, color, co, ci) = ([e.pos[0], e.pos[1] + hy, e.pos[2]], [e.dir[0], hy, e.dir[2]], e.colour, e.area, e.open);
-            // gl_deck_e's test
+            // gl_deck_e's test (with DECK_Y_MARGIN_M so exact floor and soffit faces never drop out)
             let holds = |x: f32, y: f32, z: f32| {
                 let q = [x - pos[0], y - pos[1], z - pos[2]];
                 let s = q[0] * dir[0] + q[2] * dir[2];
                 let w = -q[0] * dir[2] + q[2] * dir[0];
-                !(q[1].abs() > dir[1] || w.abs() > color[2] || s < color[0] + co * w || s > color[1] + ci * w)
+                !(q[1].abs() > dir[1] + DECK_Y_MARGIN_M || w.abs() > color[2] || s < color[0] + co * w || s > color[1] + ci * w)
             };
             let cs = f.corners();
             let lo = cs.iter().fold([f64::MAX; 2], |a, c| [a[0].min(c[0]), a[1].min(c[1])]);
@@ -240,6 +339,9 @@ mod tests {
                     let walls = (0..4).map(|k| { let (a, b) = (cs[k], cs[(k + 1) % 4]); let (dx, dz) = (b[0] - a[0], b[1] - a[1]); let l2 = (dx * dx + dz * dz).max(1e-12); let t = (((x - a[0]) * dx + (z - a[1]) * dz) / l2).clamp(0.0, 1.0); (x - a[0] - dx * t).hypot(z - a[1] - dz * t) }).fold(f64::MAX, f64::min);
                     if walls > 0.02 {
                         assert_eq!(holds(x as f32, mid, z as f32), want, "storey {}: ({x:.2}, {z:.2})", f.storey);
+                        assert_eq!(holds(x as f32, f.y[0] as f32, z as f32), want, "exact floor storey {}: ({x:.2}, {z:.2})", f.storey);
+                        assert_eq!(holds(x as f32, f.y[0] as f32 - 0.01, z as f32), want, "floor eps storey {}: ({x:.2}, {z:.2})", f.storey);
+                        assert_eq!(holds(x as f32, f.y[1] as f32, z as f32), want, "exact soffit storey {}: ({x:.2}, {z:.2})", f.storey);
                         assert!(!holds(x as f32, f.y[1] as f32 + 0.5, z as f32) && !holds(x as f32, f.y[0] as f32 - 0.5, z as f32), "above its soffit or under its deck");
                         inside += want as usize;
                         checked += 1;
@@ -251,6 +353,29 @@ mod tests {
         }
         eprintln!("{} pieces: {inside} of {checked} points held", fills.len());
         assert!(inside > 1000 && inside < checked);
+        // Verify CPU eye_indoor_share matches 833 Mission St covered deck interior and respects switches.
+        let gb = build_enclosure_box(fills.clone()).expect("box");
+        let f2 = fills.iter().find(|f| f.storey == 2).expect("storey 2");
+        let inside_eye = [f2.centre[0] as f32, (0.5 * (f2.y[0] + f2.y[1])) as f32, f2.centre[1] as f32];
+        let above_roof = [f2.centre[0] as f32, gb.max[1] + 5.0, f2.centre[1] as f32];
+        let street_eye = [gb.min[0] - 20.0, inside_eye[1], gb.min[2] - 20.0];
+        assert!(eye_indoor_share_in(&[gb], inside_eye) > 0.9, "center of deck 2 is indoors");
+        let gb2 = build_enclosure_box(fills.clone()).expect("box");
+        assert_eq!(eye_indoor_share_in(&[gb2], above_roof), 0.0, "above roof is outdoors");
+        let gb3 = build_enclosure_box(fills).expect("box");
+        assert_eq!(eye_indoor_share_in(&[gb3], street_eye), 0.0, "street outside is outdoors");
+        {
+            let mut lock = ENCLOSURE_BOXES.write().unwrap();
+            *lock = build_enclosure_box(eo_kit::archetypes::parking_structure::deck_fills(&p.plan)).into_iter().collect();
+        }
+        assert!(eye_indoor_share(inside_eye) > 0.9, "enclosure on");
+        set_enclosure(false);
+        assert_eq!(eye_indoor_share(inside_eye), 0.0, "enclosure off returns 0");
+        set_enclosure(true);
+        set_deck_fill(false);
+        assert_eq!(eye_indoor_share(inside_eye), 0.0, "deck fill off returns 0");
+        set_deck_fill(true);
+        ENCLOSURE_BOXES.write().unwrap().clear();
         eo_kit::garages::pin_lights(false);
         eo_kit::garages::pin(false);
     }

@@ -2857,6 +2857,7 @@ impl Renderer {
         } else {
             self.look.set_bore_depth(None);
         }
+        self.look.set_garage_indoor(garage_lights::eye_indoor_share([cam.eye.x, cam.eye.y, cam.eye.z]));
         self.look.update(queue, cam, frame.copy_step[0]); // look
         // photo mode (nothing without a photo set), after the look: this frame's exposure and bloom.
         let out_size = self.look.out_size();

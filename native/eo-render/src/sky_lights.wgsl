@@ -781,7 +781,7 @@ fn lt_deck_meets(l: SkyLight, lo: vec3<f32>, hi: vec3<f32>) -> bool {
     let hw = l.color.z;
     let s0 = l.color.x - abs(l.cos_outer) * hw;
     let s1 = l.color.y + abs(l.cos_inner) * hw;
-    let d = vec3<f32>(s - clamp(s, s0, s1), w - clamp(w, -hw, hw), q.y - clamp(q.y, -l.dir.y, l.dir.y));
+    let d = vec3<f32>(s - clamp(s, s0, s1), w - clamp(w, -hw, hw), q.y - clamp(q.y, -(l.dir.y + 0.06), l.dir.y + 0.06));
     return dot(d, d) <= cr * cr;
 }
 

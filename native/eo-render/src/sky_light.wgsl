@@ -580,6 +580,12 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
             // deep masonry crevices and never bleeds through walls/alcoves.
             e = e * ao;
         }
+// sf:GARAGE_LIGHTS+
+        else if (li.kind == GL_KIND && e > 0.0) {
+            // (`--garage-lights`) SSAO grounds parked cars, tyres, columns and bollards under the ceiling luminaires.
+            e = e * mix(1.0, ao, 0.82);
+        }
+// sf:end
 // sf:INTERIOR_PBR+
         else if (LK_INTERIOR_PBR && interior_diffuser && int_pbr && e > 0.0) {
             e = e * mix(1.0, ao, 0.68); // (`--interior-pbr`) the shelves' and crates' cavities
@@ -654,7 +660,13 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
             var re = rough;
             if (cine || is_neon || is_shop) {
                 // (`--look cinematic`, neon area sign, or shop bay) the source's size widens the lobe.
-                let src = select(select(SKY_CINE_SRC_STREET, SKY_CINE_SRC_HEADLAMP, li.kind == 1u), 0.5 * sqrt(max(li.size, 0.0)), li.kind >= 4u);
+                var src = select(select(SKY_CINE_SRC_STREET, SKY_CINE_SRC_HEADLAMP, li.kind == 1u), 0.5 * sqrt(max(li.size, 0.0)), li.kind >= 4u);
+// sf:GARAGE_LIGHTS+
+                // (`--garage-lights`) `li.size` holds mount height, not lens area; a linear LED batten is ~0.22 m across.
+                if (li.kind == GL_KIND) {
+                    src = 0.22;
+                }
+// sf:end
                 re = sqrt(min(rough * rough + src / (2.0 * dist), 1.0));
             }
 // sf:SUPERMARKET+
@@ -729,7 +741,7 @@ fn gl_deck_e(li: SkyLight, world: vec3<f32>, n: vec3<f32>) -> f32 {
     let u = vec2<f32>(li.dir.x, li.dir.z);
     let s = dot(q.xz, u);
     let w = dot(q.xz, vec2<f32>(-u.y, u.x));
-    if (abs(q.y) > li.dir.y || abs(w) > li.color.z || s < li.color.x + li.cos_outer * w || s > li.color.y + li.cos_inner * w) {
+    if (abs(q.y) > li.dir.y + 0.06 || abs(w) > li.color.z || s < li.color.x + li.cos_outer * w || s > li.color.y + li.cos_inner * w) {
         return 0.0;
     }
     let e = skyu.eye.xyz;
@@ -751,22 +763,25 @@ fn gl_in_piece(li: SkyLight, p: vec3<f32>) -> bool {
     return abs(q.y) <= li.dir.y + 0.1 && abs(w) <= li.color.z && s >= li.color.x + li.cos_outer * w && s <= li.color.y + li.cos_inner * w;
 }
 
-/// (`--garage-lights`, `--no-garage-enclosure` off) A point inside a garage storey (one of the
-/// deck fill's pieces in its cluster) sees the outdoors only through the storey's open sides: the
-/// share of the outdoor ambient that reaches it, from its distance d to the nearest open side (a
-/// piece's slanted ends are the footprint's walls; its long sides only where no other piece lies
-/// beyond them).
-/// INFERRED: the open band between the guard and the next slab's edge (about 1.3 m), seen
-/// from d, is about 0.6 / (1 + d / 1.2) of what an open facade sees (0.6 at the bay, 0.12 at
-/// 5 m, 0.04 at 15 m). 1 outside every storey or when `--no-garage-enclosure`.
-fn gl_enclosure(world: vec3<f32>) -> f32 {
+/// Cached result of `gl_enclosure_info` from `look_light` so downstream car-window shading in
+/// `agents_draw.wgsl` reuses it without a second cluster walk (`(share, inside, deck_lux)`).
+var<private> gl_enc_last: vec3<f32> = vec3<f32>(1.0, 0.0, 0.0);
+
+/// (`--garage-lights`, `--no-garage-enclosure` off) Covered-storey enclosure query at `world`:
+/// returns `vec3(share, inside, deck_lux)`:
+/// - `share`: lateral daylight fraction entering through the storey's open perimeter band
+///   (INFERRED from ~1.3 m parapet opening view factor + multi-bounce: 0.55 at bay edge, 0.073 at
+///   5 m, 0.017 at 15 m, clamped to 0.012 deep inside; 1.0 outside every storey or when off).
+/// - `inside`: 1.0 inside any covered deck piece, 0.0 outside or when off.
+/// - `deck_lux`: the storey's mean luminaire illuminance (`li.size`, in this frame's radiance units).
+fn gl_enclosure_info(world: vec3<f32>) -> vec3<f32> {
     if (!GL_ENCLOSURE || !GL_DECK_ON || !sky_on(skyu.flags.x, SKY_LIGHTS) || skyu.lights.x == 0u || frame.copy_step.z > 0.5) {
-        return 1.0;
+        return vec3<f32>(1.0, 0.0, 0.0);
     }
     let rel = world - skyu.eye.xyz;
     let vz = dot(rel, skyu.cam_fwd.xyz);
     if (vz < skyu.cluster.x || vz > skyu.cluster.y) {
-        return 1.0;
+        return vec3<f32>(1.0, 0.0, 0.0);
     }
     let vx = dot(rel, skyu.cam_right.xyz);
     let vy = dot(rel, skyu.cam_up.xyz);
@@ -779,6 +794,8 @@ fn gl_enclosure(world: vec3<f32>) -> f32 {
     let count = min(sky_clusters[c], SKY_CLUSTER_CAP);
     let base = g.x * g.y * g.z + c * SKY_CLUSTER_CAP;
     var share = 1.0;
+    var inside = 0.0;
+    var deck_lux = 0.0;
     for (var k = 0u; k < count; k = k + 1u) {
         let li = sky_lights[sky_clusters[base + k]];
         if (li.kind != GL_DECK_KIND || !gl_in_piece(li, world)) {
@@ -805,9 +822,16 @@ fn gl_enclosure(world: vec3<f32>) -> f32 {
         if (open_side) {
             d = min(d, li.color.z - abs(w));
         }
-        share = min(share, clamp(0.6 / (1.0 + max(d, 0.0) / 1.2), 0.02, 1.0));
+        let dd = max(d, 0.0);
+        share = min(share, clamp(0.55 / (1.0 + dd / 1.1 + 0.08 * dd * dd), 0.012, 0.55));
+        inside = 1.0;
+        deck_lux = max(deck_lux, li.size);
     }
-    return share;
+    return vec3<f32>(share, inside, deck_lux);
+}
+
+fn gl_enclosure(world: vec3<f32>) -> f32 {
+    return gl_enclosure_info(world).x;
 }
 // sf:end
 

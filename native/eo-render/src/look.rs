@@ -1343,6 +1343,8 @@ pub struct LookGpu {
     compiled: ShaderFeatures,
     /// Optional tunnel bore depth (metres) for `--auto-exposure-v2` tunnel mouth stabilization.
     bore_depth_m: Mutex<Option<f64>>,
+    /// Covered parking-garage indoor share (`0.0..=1.0`) for `--garage-enclosure` daytime exposure.
+    garage_indoor: Mutex<f32>,
     /// Lazy depth-only upsample pipeline created only when TAAU (`render_scale < 1.0`) runs.
     taau_depth: Mutex<Option<TaauDepthUpsample>>,
     /// Cached live post bind groups when reading non-history HDR targets (`post_hdr` / DoF / Motion Blur).
@@ -4153,6 +4155,7 @@ impl LookGpu {
             post_source: std::sync::atomic::AtomicU32::new(0),       // sky
             compiled: shader_features(),
             bore_depth_m: Mutex::new(None),
+            garage_indoor: Mutex::new(0.0),
             taau_depth: Mutex::new(None),
             post_binds_live: Mutex::new(None),
             post_hdr_override: Mutex::new(None),
@@ -4674,6 +4677,11 @@ impl LookGpu {
     /// Record tunnel bore depth (metres inside bore, `None` outside) for `--auto-exposure-v2`.
     pub fn set_bore_depth(&self, depth_m: Option<f64>) {
         *self.bore_depth_m.lock().unwrap() = depth_m;
+    }
+
+    /// Record covered parking-garage indoor share (`0.0..=1.0`, `0.0` outdoors) for `--garage-enclosure`.
+    pub fn set_garage_indoor(&self, share: f32) {
+        *self.garage_indoor.lock().unwrap() = share;
     }
 
     /// Set or clear the per-frame non-history HDR view override for `post_source_view` (Photo Mode).
@@ -5534,6 +5542,7 @@ impl LookGpu {
             let photo = (self.options.photo_finish > 0).then(|| crate::photo::params(self.options.photo_finish, frame_index, out_size, cam, m.sun.altitude_deg, lamps, dome));
             let overcast = terms.map(|t| t.weather.profile.overcast).unwrap_or(0.0);
             let bore_depth_m = *self.bore_depth_m.lock().unwrap();
+            let garage_indoor = *self.garage_indoor.lock().unwrap();
             let sky_o = self.sky.options();
             static CLI_NO_DOF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
             let cli_no_dof = *CLI_NO_DOF.get_or_init(|| std::env::args().any(|a| a == "--no-dof"));
@@ -5548,6 +5557,7 @@ impl LookGpu {
                 bore_depth_m,
                 sky_o.auto_exposure_v2,
                 allow_legacy_dof,
+                garage_indoor,
             );
         }
         let mut planes = [[0f32; 4]; 18];

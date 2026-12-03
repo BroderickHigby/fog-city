@@ -944,6 +944,18 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         rim = rim * (1.0 - sm_enc); // (`--interior-pbr`) no outdoor rim light inside the market
     }
 // sf:end
+// sf:GARAGE_LIGHTS+
+    // (`--garage-lights`, `--no-garage-enclosure` off) evaluate covered-storey enclosure once
+    // (`(share, inside, deck_lux)`) and cache in `gl_enc_last` for `agents_draw.wgsl`.
+    let gl_enc = gl_enclosure_info(world);
+    gl_enc_last = gl_enc;
+    let gl_share = gl_enc.x;
+    let gl_in = gl_enc.y;
+    let gl_lum = gl_enc.z;
+    if (GL_ENCLOSURE && gl_in > 0.0) {
+        rim = rim * gl_share; // outdoor rim enters only through open perimeter bays
+    }
+// sf:end
     direct_d = direct_d + rim * diffuse / LK_PI;
 // sf:WEATHER_FX_FLOOR+
     var rim_spec_w = select(1.0, 0.0, lake || s.env == ENV_WET_FILM || s.env == ENV_LOCAL_PROBE || s.env == ENV_INTERIOR_FLOOR); // the rig's rim light draws no false sun in a water film
@@ -991,10 +1003,15 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         }
     }
 // sf:GARAGE_LIGHTS+
-    // (`--garage-lights`, `--no-garage-enclosure` off) inside a garage storey the outdoors reaches
-    // only through its open sides: the outdoor ambient (sky, ground lobe, bounce) by that share
-    // (the luminaires and the deck fill's bounce are the sky lights', untouched)
-    irr = irr * gl_enclosure(world);
+    // (`--garage-lights`, `--no-garage-enclosure` off) inside a covered garage storey, outdoor
+    // daylight enters laterally through the open perimeter bays: upward decks see the bright
+    // perimeter sky strip directly while downward soffits see only secondary bounce off the
+    // concrete floor (never the sunlit outdoor street ground lobe).
+    if (GL_ENCLOSURE && gl_in > 0.0) {
+        let gl_open_sky = (look.hemi_sky.xyz + look.ambient.xyz + lk_sh(vec3<f32>(0.0, 1.0, 0.0)) * env_i) * vec3<f32>(0.97, 0.99, 1.03);
+        let gl_dir_w = mix(0.26, 1.0, clamp(n.y * 0.5 + 0.5, 0.0, 1.0));
+        irr = gl_open_sky * (gl_share * gl_dir_w);
+    }
 // sf:end
     // the playable house (`--house-*`, SF_HOUSE): inside, the room's daylight transfer
     // or its measured irradiance; outside, the measured site irradiance.
@@ -1049,9 +1066,13 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         // prevents ambient volume + SSAO from double-crushing urban courtyards & canyons into
         // muddy dark brown/black (`04`, `05a`, `05b`) while keeping tight contact crevices crisp.
 // sf:AAA_BUILDINGS&!INTERIOR_PBR+
-        let day_cool = smoothstep(0.03, 0.18, look.sun.y) * (1.0 - clamp(look.wx.x, 0.0, 1.0) * 0.75);
+        var day_cool = smoothstep(0.03, 0.18, look.sun.y) * (1.0 - clamp(look.wx.x, 0.0, 1.0) * 0.75);
 // sf:AAA_BUILDINGS&INTERIOR_PBR+
-        let day_cool = smoothstep(0.03, 0.18, look.sun.y) * (1.0 - clamp(look.wx.x, 0.0, 1.0) * 0.75) * out_w;
+        var day_cool = smoothstep(0.03, 0.18, look.sun.y) * (1.0 - clamp(look.wx.x, 0.0, 1.0) * 0.75) * out_w;
+// sf:AAA_BUILDINGS&GARAGE_LIGHTS+
+        if (GL_ENCLOSURE && gl_in > 0.0) {
+            day_cool = day_cool * gl_share; // no unshadowed outdoor sky fill through garage slabs
+        }
 // sf:AAA_BUILDINGS+
         // (`--shade-fill`, `SF_AAA_SHADE_FILL`; look.rs `AAA_SHADE_FILL`)
         if (SF_AAA_SHADE_FILL && day_cool > 0.001) {
@@ -1074,9 +1095,13 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         // Subtle cool midnight-indigo skylight ambient at night so unlit upper facades, roofs & asphalt
         // read photographic midnight-navy instead of flat brown-black (`06a`, `06b`).
 // sf:AAA_BUILDINGS&!INTERIOR_PBR+
-        let night_cool = smoothstep(0.55, 0.95, skyu.night.z) * (1.0 - smoothstep(-0.08, 0.02, look.sun.y));
+        var night_cool = smoothstep(0.55, 0.95, skyu.night.z) * (1.0 - smoothstep(-0.08, 0.02, look.sun.y));
 // sf:AAA_BUILDINGS&INTERIOR_PBR+
-        let night_cool = smoothstep(0.55, 0.95, skyu.night.z) * (1.0 - smoothstep(-0.08, 0.02, look.sun.y)) * out_w;
+        var night_cool = smoothstep(0.55, 0.95, skyu.night.z) * (1.0 - smoothstep(-0.08, 0.02, look.sun.y)) * out_w;
+// sf:AAA_BUILDINGS&GARAGE_LIGHTS+
+        if (GL_ENCLOSURE && gl_in > 0.0) {
+            night_cool = night_cool * gl_share;
+        }
 // sf:AAA_BUILDINGS+
         // (`--night-indigo`, `SF_AAA_NIGHT_INDIGO`; look.rs `AAA_NIGHT_INDIGO`)
         if (SF_AAA_NIGHT_INDIGO && night_cool > 0.001) {
@@ -1228,6 +1253,19 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
             // (`--interior-pbr`) the terrazzo, the deli glass, the chrome and the bottles reflect the
             // store (and the tubes, the traced reflections), not the outdoor sky.
             rad_e = mix(rad_e, lk_sm_env_rad(r, sm_base), sm_enc);
+        }
+// sf:end
+// sf:GARAGE_LIGHTS+
+        if (GL_ENCLOSURE && gl_in > 0.0) {
+            // (`--garage-enclosure`) inside a covered deck, chrome, car bodies and concrete
+            // reflect the garage floor, columns and soffit rather than unobstructed outdoor sky.
+            let gl_spec_w = gl_in * (1.0 - smoothstep(0.18, 0.52, gl_share));
+            let gl_day_r = (look.hemi_sky.xyz + look.ambient.xyz + lk_sh(vec3<f32>(0.0, 1.0, 0.0)) * env_i) * (gl_share / LK_PI);
+            let gl_lum_r = GL_RGB * (gl_lum / LK_PI);
+            let gl_up = smoothstep(-0.12, 0.35, r.y);
+            let gl_hi = smoothstep(0.25, 0.80, r.y);
+            let gl_env = mix(mix(gl_day_r * 0.28 + gl_lum_r * 0.30, gl_day_r * 0.55 + gl_lum_r * 0.22, gl_up), gl_day_r * 0.16 + gl_lum_r * 0.18, gl_hi);
+            rad_e = mix(rad_e, gl_env, gl_spec_w);
         }
 // sf:end
     }
@@ -1734,6 +1772,19 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
             let awc = amb_reflection(av, rc);
             rad_ce = rad_ce * awc.x + amb_occluder_light() * (env_s * awc.y / LK_PI);
         }
+// sf:GARAGE_LIGHTS+
+        if (GL_ENCLOSURE && gl_in > 0.0) {
+            // (`--garage-enclosure`) car paint clearcoat inside a covered deck reflects the deck
+            // and soffit (plus overhead luminaires via `sky_coat_lights`), never outdoor blue sky.
+            let gl_spec_w = gl_in * (1.0 - smoothstep(0.18, 0.52, gl_share));
+            let gl_day_r = (look.hemi_sky.xyz + look.ambient.xyz + lk_sh(vec3<f32>(0.0, 1.0, 0.0)) * env_i) * (gl_share / LK_PI);
+            let gl_lum_r = GL_RGB * (gl_lum / LK_PI);
+            let gl_up = smoothstep(-0.12, 0.35, rc.y);
+            let gl_hi = smoothstep(0.25, 0.80, rc.y);
+            let gl_env_c = mix(mix(gl_day_r * 0.28 + gl_lum_r * 0.30, gl_day_r * 0.55 + gl_lum_r * 0.22, gl_up), gl_day_r * 0.16 + gl_lum_r * 0.18, gl_hi);
+            rad_ce = mix(rad_ce, gl_env_c, gl_spec_w);
+        }
+// sf:end
         rad_c = mix(rad_ce, ssr.rgb, ssr.a); // the street it stands on, where the reflection finds it
         let dfg_c = lk_dfg(nvc, ccr);
         var cc_dir = vec3<f32>(0.0);

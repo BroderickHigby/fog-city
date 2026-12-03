@@ -490,22 +490,38 @@ fn cc0_surface(s: ptr<function, Surface>, m: Material, mi: u32, world: vec3<f32>
         } else if (CC0_GARAGE_PATINA && layer == CC0_L_CONCRETE_WALL_008 && mode == CC0_MODE_PAINTED) {
             // (`--garage-patina`) Interior cast-in-place painted concrete (garage columns, beams, walls):
             // no exterior precast cladding V-grooves; instead subtle poured-concrete mineral mottle,
-            // per-deck base dust/splash grime, car-bumper scuffing, and slab-cove contact shading.
+            // matte latex roller patina & chalky wear on colour-coded bands, per-deck base grime,
+            // car-bumper/door scuffs, and slab-cove contact shading.
             let m0 = st_noise(vec2<f32>(wall_u, wall_v) / 1.6 + seed * 1.9);
             let m1 = st_noise(vec2<f32>(wall_u, wall_v) / 0.42 + seed * 5.3);
-            alb = alb * (0.94 + 0.08 * m0 + 0.05 * (m1 - 0.5));
+            let m2 = st_noise(vec2<f32>(wall_u, wall_v) * 6.5 + seed * 11.1);
+            alb = alb * (0.93 + 0.09 * m0 + 0.06 * (m1 - 0.5));
             let rel_y = max(world.y - kit_base_y, 0.0);
             let h_deck = fract((rel_y + 0.02) / CC0_GARAGE_DECK_H) * CC0_GARAGE_DECK_H;
-            let base_grime = 1.0 - smoothstep(0.0, 0.38, h_deck);
-            let base_tight = 1.0 - smoothstep(0.0, 0.12, h_deck);
+            let base_grime = 1.0 - smoothstep(0.0, 0.42, h_deck);
+            let base_tight = 1.0 - smoothstep(0.0, 0.14, h_deck);
             let top_cove = smoothstep(CC0_GARAGE_DECK_H - 0.42, CC0_GARAGE_DECK_H - 0.28, h_deck) * (1.0 - smoothstep(CC0_GARAGE_DECK_H - 0.28, CC0_GARAGE_DECK_H - 0.16, h_deck));
-            let scuff_band = smoothstep(0.38, 0.54, h_deck) * (1.0 - smoothstep(0.84, 1.05, h_deck));
-            let scuff_n = smoothstep(0.62, 0.88, st_noise(vec2<f32>(wall_u * 2.4, wall_v * 4.1) + seed * 8.7));
+            let scuff_band = smoothstep(0.38, 0.54, h_deck) * (1.0 - smoothstep(0.95, 1.25, h_deck));
+            let scuff_n = smoothstep(0.58, 0.86, st_noise(vec2<f32>(wall_u * 2.4, wall_v * 4.1) + seed * 8.7));
             let scuff = scuff_band * scuff_n;
-            alb = mix(alb, vec3<f32>(0.34, 0.33, 0.31), scuff * 0.22);
-            alb = alb * (1.0 - 0.22 * base_grime - 0.14 * base_tight - 0.08 * top_cove);
-            micro_ao = micro_ao * (1.0 - 0.34 * base_grime) * (1.0 - 0.24 * base_tight) * (1.0 - 0.20 * top_cove);
-            micro_rough = clamp(micro_rough * (1.04 + 0.08 * scuff), 0.84, 1.15);
+            // Colour-coded painted bands (level paint on columns/walls): subtle matte roller stipple,
+            // faint chalky concrete grain bleed-through in relief pits, and door-height rub wear.
+            let c_max = max(alb.r, max(alb.g, alb.b));
+            let c_min = min(alb.r, min(alb.g, alb.b));
+            let paint_band = smoothstep(0.12, 0.32, (c_max - c_min) / max(c_max, 1e-4));
+            if (paint_band > 0.01) {
+                let pore = (1.0 - smoothstep(lx.z - 0.28, lx.z + 0.05, t.h)) * (1.0 - smoothstep(0.012, 0.06, fw));
+                let chalk = (0.06 + 0.08 * m0 + 0.12 * pore + 0.18 * scuff) * paint_band;
+                let concrete_under = vec3<f32>(0.36, 0.35, 0.33);
+                alb = mix(alb, concrete_under, clamp(chalk, 0.0, 0.38));
+                alb = alb * (1.0 + (m2 - 0.5) * 0.05 * paint_band * (1.0 - smoothstep(0.01, 0.05, fw)));
+                micro_rough = clamp(micro_rough * (0.96 + 0.12 * m1 + 0.10 * scuff), 0.78, 1.12);
+            } else {
+                alb = mix(alb, vec3<f32>(0.34, 0.33, 0.31), scuff * 0.24);
+                micro_rough = clamp(micro_rough * (1.04 + 0.08 * scuff), 0.84, 1.15);
+            }
+            alb = alb * (1.0 - 0.24 * base_grime - 0.15 * base_tight - 0.09 * top_cove);
+            micro_ao = micro_ao * (1.0 - 0.36 * base_grime) * (1.0 - 0.26 * base_tight) * (1.0 - 0.22 * top_cove);
         } else if (layer == CC0_L_CONCRETE_WALL_008 || layer == CC0_L_WOOD_TEXTURED_CONCRETE) {
             // Architectural precast panel V-grooves (1.8 m x 3.2 m modules) + subtle per-panel pour variation.
             let pu = wall_u / 1.8;
