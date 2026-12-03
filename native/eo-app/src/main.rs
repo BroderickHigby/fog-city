@@ -988,6 +988,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-lawn-tone" => a.look.nature &= !eo_render::look::NATURE_LAWN_TONE,
             "--lawn-keep" => a.look.nature |= eo_render::look::NATURE_LAWN_KEEP,
             "--no-lawn-keep" => a.look.nature &= !eo_render::look::NATURE_LAWN_KEEP,
+            // (`--natural-ground`; off by default, not part of the play look) the hills' natural ground as a canopy (eo-render terrain_cover.rs)
+            "--natural-ground" | "--no-natural-ground" => a.look.natural_ground = s == "--natural-ground",
             // `--fog`/`--no-fog`, `--shafts`/`--no-shafts`, `--god-rays`/`--no-god-rays`, `--marine-fog`/`--no-marine-fog`,
             // `--taa`/`--no-taa`, `--taa-polish`/`--no-taa-polish`, `--render-scale`/`--taau`/`--no-taau`, `--rcas`/`--no-rcas`,
             // `--auto-exposure-v2`/`--no-auto-exposure-v2`, `--dof`/`--no-dof`, `--motion-blur`/`--no-motion-blur`,
