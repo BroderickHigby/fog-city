@@ -312,10 +312,10 @@ def emit(name, pos, nrm, rgba, tris, yup=True):
 # Linear pigments of the bare stone, before any growth (INFERRED from the
 # mapped lithologies' hand-specimen colours in Schlocker 1974: dark green-grey
 # greenstone, grey to brownish greywacke, red and green radiolarian chert).
-GREENSTONE = (0.050, 0.060, 0.047)
-GREYWACKE = (0.105, 0.098, 0.080)
-CHERT_RED = (0.118, 0.050, 0.036)
-CHERT_GREEN = (0.070, 0.078, 0.062)
+GREENSTONE = (0.095, 0.112, 0.092)
+GREYWACKE = (0.155, 0.146, 0.125)
+CHERT_RED = (0.165, 0.082, 0.058)
+CHERT_GREEN = (0.110, 0.122, 0.098)
 
 
 def fam_greenstone_block(rng):
@@ -323,20 +323,20 @@ def fam_greenstone_block(rng):
     blocks of differing height with open joints between them."""
     yaw = rng.uniform(0, TAU)
     F = rot("Z", yaw)
-    j1 = (F @ Vector((1, rng.uniform(-0.2, 0.2), 0))).normalized()
-    j2 = (F @ Vector((rng.uniform(-0.25, 0.25), 1, 0))).normalized()
-    d1, d2, gap = rng.uniform(-0.75, -0.45), rng.uniform(0.35, 0.6), 0.03
-    base = box_planes((0, 0, 0.2), (1.0, 0.86, 0.55), F @ rot("X", rng.uniform(-0.05, 0.05)), rng)
+    j1 = (F @ Vector((1, rng.uniform(-0.25, 0.25), rng.uniform(-0.12, 0.12)))).normalized()
+    j2 = (F @ Vector((rng.uniform(-0.28, 0.28), 1, rng.uniform(-0.12, 0.12)))).normalized()
+    d1, d2, gap = rng.uniform(-0.72, -0.45), rng.uniform(0.35, 0.58), 0.035
+    base = box_planes((0, 0, 0.2), (1.0, 0.86, 0.55), F @ rot("X", rng.uniform(-0.08, 0.08)), rng, jitter=0.19)
     blocks = [
         ([(-j1, -(d1 + gap)), (j2, d2 - gap)], 0.80),
         ([(j1, d1 - gap)], rng.uniform(0.42, 0.62)),
-        ([(-j1, -(d1 + gap)), (-j2, -(d2 + gap))], rng.uniform(0.55, 0.92)),
+        ([(-j1, -(d1 + gap)), (-j2, -(d2 + gap))], rng.uniform(0.55, 0.90)),
     ]
     pieces = []
     for cuts, top in blocks:
-        t = Vector((rng.uniform(-0.2, 0.2), rng.uniform(-0.2, 0.2), 1)).normalized()
-        pieces.append(chipped(base + cuts + [(t, top)], rng, n=16))
-    return pieces, dict(crack=2.4, crack_depth=0.030, lump=0.022, chip=0.006, geology="greenstone")
+        t = Vector((rng.uniform(-0.25, 0.25), rng.uniform(-0.25, 0.25), 1)).normalized()
+        pieces.append(chipped(base + cuts + [(t, top)], rng, n=22, lo=0.06, hi=0.30))
+    return pieces, dict(crack=2.6, crack_depth=0.040, lump=0.036, chip=0.011, geology="greenstone", wear=6)
 
 
 def fam_greenstone_split(rng):
@@ -344,27 +344,27 @@ def fam_greenstone_split(rng):
     fragment at its foot."""
     yaw = rng.uniform(0, TAU)
     F = rot("Z", yaw)
-    j = (F @ Vector((1, rng.uniform(-0.15, 0.15), rng.uniform(-0.1, 0.1)))).normalized()
-    base = box_planes((0, 0, 0.25), (0.85, 0.75, 0.62), F, rng)
-    a = chipped(base + [(-j, 0.06), (Vector((0.05, 0.03, 1)).normalized(), 0.95)], rng, n=12)
-    b = chipped(base + [(j, -0.14), (Vector((-0.06, 0.02, 1)).normalized(), 0.68)], rng, n=12)
+    j = (F @ Vector((1, rng.uniform(-0.2, 0.2), rng.uniform(-0.15, 0.15)))).normalized()
+    base = box_planes((0, 0, 0.25), (0.85, 0.75, 0.62), F, rng, jitter=0.18)
+    a = chipped(base + [(-j, 0.06), (Vector((0.08, 0.05, 1)).normalized(), 0.94)], rng, n=18, lo=0.06, hi=0.28)
+    b = chipped(base + [(j, -0.14), (Vector((-0.09, 0.04, 1)).normalized(), 0.68)], rng, n=18, lo=0.06, hi=0.28)
     frag_c = F @ Vector((0.2, -1.0, 0.05))
-    frag = chipped(box_planes(frag_c, (0.32, 0.24, 0.2), F @ rot("X", 0.45) @ rot("Y", 0.3), rng), rng, n=8, keep_base=False)
-    return [a, b, frag], dict(crack=2.0, crack_depth=0.032, lump=0.024, chip=0.006, geology="greenstone")
+    frag = chipped(box_planes(frag_c, (0.32, 0.24, 0.2), F @ rot("X", 0.45) @ rot("Y", 0.3), rng, jitter=0.18), rng, n=12, keep_base=False)
+    return [a, b, frag], dict(crack=2.2, crack_depth=0.042, lump=0.038, chip=0.011, geology="greenstone", wear=6)
 
 
 def fam_pillow_mound(rng):
-    """Pillow basalt (greenstone): rounded lobes stacked on a bedrock base,
-    with re-entrant creases between them."""
-    pieces = [ellipsoid((0, 0, -0.18), (1.05, 0.95, 0.38), rot("Z", rng.uniform(0, TAU)))]
-    pieces.append(ellipsoid((0, 0, 0.5), (0.55, 0.47, 0.5), rot("Z", rng.uniform(0, TAU)) @ rot("X", 0.15)))
+    """Pillow basalt (greenstone): craggy weathered basalt lobes stacked on a
+    bedrock base, with re-entrant creases and fractured relief between them."""
+    pieces = [boulder(rng, (0, 0, -0.16), (1.04, 0.94, 0.40), rot("Z", rng.uniform(0, TAU)), points=36)]
+    pieces.append(boulder(rng, (0, 0, 0.48), (0.56, 0.48, 0.50), rot("Z", rng.uniform(0, TAU)) @ rot("X", 0.18), points=32))
     for k in range(7):
         a = k * TAU / 7 + rng.uniform(-0.3, 0.3)
-        r = rng.uniform(0.52, 0.78)
-        c = (r * math.cos(a), r * math.sin(a), rng.uniform(0.05, 0.3))
+        r = rng.uniform(0.50, 0.76)
+        c = (r * math.cos(a), r * math.sin(a), rng.uniform(0.06, 0.30))
         radii = (rng.uniform(0.32, 0.48), rng.uniform(0.26, 0.38), rng.uniform(0.25, 0.36))
-        pieces.append(ellipsoid(c, radii, rot("Z", a + rng.uniform(-0.5, 0.5)) @ rot("Y", rng.uniform(-0.3, 0.3))))
-    return pieces, dict(crack=3.4, crack_depth=0.022, lump=0.018, chip=0.004, geology="greenstone", radial=True)
+        pieces.append(boulder(rng, c, radii, rot("Z", a + rng.uniform(-0.5, 0.5)) @ rot("Y", rng.uniform(-0.3, 0.3)), points=26))
+    return pieces, dict(crack=3.4, crack_depth=0.036, lump=0.032, chip=0.010, geology="greenstone", radial=True, wear=5)
 
 
 def bed_stack(rng, beds, F, shift_dir, sides=7):
@@ -375,15 +375,15 @@ def bed_stack(rng, beds, F, shift_dir, sides=7):
     for z0, z1, radius, shift in beds:
         wander = Vector((rng.uniform(-0.22, 0.22), rng.uniform(-0.22, 0.22), 0))
         c = shift_dir * shift + wander * (z1 > 0.12)
-        planes = [(Vector((rng.uniform(-0.05, 0.05), rng.uniform(-0.05, 0.05), -1)).normalized(), -z0),
-                  (Vector((rng.uniform(-0.07, 0.07), rng.uniform(-0.07, 0.07), 1)).normalized(), z1)]
+        planes = [(Vector((rng.uniform(-0.08, 0.08), rng.uniform(-0.08, 0.08), -1)).normalized(), -z0),
+                  (Vector((rng.uniform(-0.10, 0.10), rng.uniform(-0.10, 0.10), 1)).normalized(), z1)]
         a0 = rng.uniform(0, TAU)
         for k in range(sides):
-            a = a0 + k * TAU / sides + rng.uniform(-0.3, 0.3)
-            n = Vector((math.cos(a), math.sin(a) * 0.86, rng.uniform(-0.2, 0.2))).normalized()
-            planes.append((n, n.dot(c) + radius * rng.uniform(0.74, 1.1)))
+            a = a0 + k * TAU / sides + rng.uniform(-0.32, 0.32)
+            n = Vector((math.cos(a), math.sin(a) * 0.86, rng.uniform(-0.28, 0.28))).normalized()
+            planes.append((n, n.dot(c) + radius * rng.uniform(0.72, 1.1)))
         planes = [(F @ n, d) for n, d in planes]
-        pieces.append(chipped(planes, rng, n=6, lo=0.02, hi=0.10))
+        pieces.append(chipped(planes, rng, n=12, lo=0.04, hi=0.18))
     return pieces
 
 
@@ -395,7 +395,7 @@ def fam_greywacke_ledge(rng):
             (0.40, 0.46, 0.74, 0.12), (0.46, 0.74, 0.86, 0.22), (0.74, 0.79, 0.62, 0.20),
             (0.79, 1.0, 0.70, 0.14)]
     pieces = bed_stack(rng, beds, F, out)
-    return pieces, dict(crack=1.6, crack_depth=0.026, lump=0.014, chip=0.005, geology="greywacke", lamination=(F @ Vector((0, 0, 1)), 36.0))
+    return pieces, dict(crack=1.9, crack_depth=0.036, lump=0.028, chip=0.009, geology="greywacke", lamination=(F @ Vector((0, 0, 1)), 36.0), wear=7)
 
 
 def fam_greywacke_tilted(rng):
@@ -439,37 +439,37 @@ def fam_chert_ribs(rng):
     resistant chert ribs separated by recessed shale partings."""
     yaw = rng.uniform(0, TAU)
     F = rot("Z", yaw)
-    base = box_planes((0, 0, 0.2), (1.0, 0.62, 0.62), F @ rot("X", rng.uniform(-0.1, 0.1)), rng, jitter=0.08)
+    base = box_planes((0, 0, 0.2), (1.0, 0.62, 0.62), F @ rot("X", rng.uniform(-0.1, 0.1)), rng, jitter=0.15)
     ridge = [(F @ Vector((0, s * 0.8, 1)).normalized(), 0.92) for s in (-1, 1)]
-    body = chipped(base + ridge, rng, n=14, lo=0.04, hi=0.2)
-    knob = chipped(box_planes(F @ Vector((0.55, 0.1, 0.45)), (0.38, 0.4, 0.4), F @ rot("Z", 0.4), rng), rng, n=8)
+    body = chipped(base + ridge, rng, n=18, lo=0.05, hi=0.24)
+    knob = chipped(box_planes(F @ Vector((0.55, 0.1, 0.45)), (0.38, 0.4, 0.4), F @ rot("Z", 0.4), rng, jitter=0.15), rng, n=12)
     bed_n = (F @ rot("Y", rng.uniform(1.05, 1.25)) @ Vector((0, 0, 1))).normalized()
     fold = (F @ Vector((0, 1, 0))).normalized()
-    return [body, knob], dict(crack=1.5, crack_depth=0.02, lump=0.012, chip=0.005, geology="chert", ribs=(bed_n, fold, 9.0, 0.024))
+    return [body, knob], dict(crack=1.8, crack_depth=0.028, lump=0.022, chip=0.008, geology="chert", ribs=(bed_n, fold, 9.0, 0.026), wear=5)
 
 
 def fam_boulder_pile(rng):
     """Sub-angular boulders heaped together with open gaps between them."""
-    pieces = [boulder(rng, (0, 0, 0.56), (0.52, 0.45, 0.4), rot("Z", rng.uniform(0, TAU)) @ rot("X", 0.2))]
+    pieces = [boulder(rng, (0, 0, 0.54), (0.52, 0.45, 0.42), rot("Z", rng.uniform(0, TAU)) @ rot("X", 0.2), points=32)]
     for k in range(5):
         a = k * TAU / 5 + rng.uniform(-0.35, 0.35)
-        r = rng.uniform(0.55, 0.85)
-        s = rng.uniform(0.3, 0.46)
+        r = rng.uniform(0.52, 0.82)
+        s = rng.uniform(0.30, 0.46)
         c = (r * math.cos(a), r * math.sin(a), s * 0.45)
-        pieces.append(boulder(rng, c, (s * 1.1, s * 0.9, s * 0.8), rot("Z", rng.uniform(0, TAU)) @ rot("X", rng.uniform(-0.4, 0.4))))
-    pieces.append(ellipsoid((0, 0, -0.25), (0.9, 0.85, 0.22), Matrix.Identity(3), seg=16, rings=8))
-    return pieces, dict(crack=2.6, crack_depth=0.02, lump=0.016, chip=0.006, geology="mixed")
+        pieces.append(boulder(rng, c, (s * 1.1, s * 0.9, s * 0.8), rot("Z", rng.uniform(0, TAU)) @ rot("X", rng.uniform(-0.4, 0.4)), points=26))
+    pieces.append(boulder(rng, (0, 0, -0.22), (0.88, 0.84, 0.24), Matrix.Identity(3), points=24))
+    return pieces, dict(crack=2.8, crack_depth=0.034, lump=0.030, chip=0.010, geology="mixed", wear=5)
 
 
 def fam_slab_overhang(rng):
-    """A thick slab resting on a block and a boulder: an overhang with a
-    shaded hollow under it."""
+    """A thick weathered slab resting on a block and a boulder: an overhang
+    with a shaded hollow under it."""
     yaw = rng.uniform(0, TAU)
     F = rot("Z", yaw)
-    base = chipped(box_planes(F @ Vector((-0.3, 0, 0.0)), (0.62, 0.6, 0.38), F, rng), rng, n=10)
-    slab = chipped(box_planes(F @ Vector((0.12, 0.0, 0.6)), (0.95, 0.66, 0.14), F @ rot("Y", -0.16) @ rot("X", 0.05), rng), rng, n=12, keep_base=False)
-    prop = boulder(rng, F @ Vector((0.82, 0.12, 0.14)), (0.26, 0.24, 0.22), F)
-    return [base, slab, prop], dict(crack=1.8, crack_depth=0.024, lump=0.014, chip=0.006, geology="greywacke")
+    base = chipped(box_planes(F @ Vector((-0.3, 0, 0.0)), (0.62, 0.6, 0.38), F, rng, jitter=0.18), rng, n=16, lo=0.05, hi=0.26)
+    slab = chipped(box_planes(F @ Vector((0.12, 0.0, 0.6)), (0.95, 0.66, 0.16), F @ rot("Y", -0.16) @ rot("X", 0.05), rng, jitter=0.16), rng, n=18, lo=0.05, hi=0.24, keep_base=False)
+    prop = boulder(rng, F @ Vector((0.80, 0.12, 0.14)), (0.28, 0.25, 0.24), F, points=24)
+    return [base, slab, prop], dict(crack=2.2, crack_depth=0.036, lump=0.030, chip=0.010, geology="greywacke", wear=7)
 
 
 def fam_cobble_round(rng):
@@ -554,7 +554,13 @@ def build_rock(name, family, seed, voxel, lods, crease=62.0):
     sx = 1.0 / max(np.abs(above[:, 0]).max(), 1e-3)
     sy = 1.0 / max(np.abs(above[:, 1]).max(), 1e-3)
     co = co * np.array([sx, sy, 1.0 / hit.z])
-    co[:, 2] = np.maximum(co[:, 2], -0.35)
+    co[:, 2] = np.clip(co[:, 2], -0.35, 1.26)
+    # Tuck the buried skirt smoothly inward so no dark base shards poke past the footprint
+    below = co[:, 2] < -0.02
+    if np.any(below):
+        tuck = 1.0 - 0.14 * np.clip((-co[below, 2] - 0.02) / 0.33, 0.0, 1.0)
+        co[below, 0] *= tuck
+        co[below, 1] *= tuck
     set_coords(ob, co)
     rock_meta[name] = dict(top=float(co[:, 2].max()), origin_top=1.0)
     full_tris = len(tris)
@@ -691,28 +697,37 @@ def star(name, R, core, thick, sharp, seed, arm_lift=0.0, rgb=(0.8, 0.8, 0.8)):
     CDFW Marine Species Portal)."""
     rng = random.Random(seed)
     m = Mesh()
-    seg, rings = 40, 3
+    seg, rings = 45, 5
     phase = rng.uniform(0, TAU)
+    arm_len = [rng.uniform(0.90, 1.08) for _ in range(5)]
+    arm_bend = [rng.uniform(-0.11, 0.11) for _ in range(5)]
 
     def outline(th):
+        a5 = (th - phase) % TAU
+        idx = int(5 * a5 / TAU) % 5
         arm = (0.5 + 0.5 * math.cos(5 * (th - phase))) ** sharp
-        return core + (R - core) * arm, arm
+        return (core + (R - core) * arm) * (0.94 + 0.06 * arm_len[idx]), arm, arm_bend[idx]
 
     def top(u, v):
         th = u * TAU
-        rho, arm = outline(th)
+        rho, arm, bend = outline(th)
         s = v
-        y = 0.004 + thick * (1 - s * s) ** 0.7 * (0.55 + 0.45 * (1 - s) + 0.25 * arm) + arm_lift * s ** 2 * arm
-        return v3(rho * s * math.cos(th), y, rho * s * math.sin(th)), (*rgb, 1.0 - s)
+        th_cur = th + bend * s * s
+        # Organic raised central disc, dorsal arm ridges, and fine ossicle roughness
+        ridge = (1.0 - s * s) ** 0.65 * (0.50 + 0.50 * (1.0 - s) + 0.35 * arm)
+        bump = 1.0 + 0.14 * math.sin(19 * th + 9 * s) * math.cos(13 * s - 7 * th) * (1.0 - 0.5 * s)
+        y = 0.002 + thick * ridge * bump + arm_lift * s ** 2 * arm
+        shade = 0.62 + 0.38 * (1.0 - 0.65 * s * s) * (0.85 + 0.15 * arm)
+        return v3(rho * s * math.cos(th_cur), y, rho * s * math.sin(th_cur)), (rgb[0] * shade, rgb[1] * shade, rgb[2] * shade, 1.0 - s)
     first = m.grid(top, seg, rings, closed_u=True)
-    # The rim down to the rock.
+    # Darkened grounded rim hugging the substrate for clean contact AO
     cols = seg
     rim0 = first + rings * cols
     base = len(m.p)
     for i in range(seg):
         x, y, z = m.p[rim0 + i]
-        m.p.append((x * 1.02, 0.0005, z * 1.02))
-        m.c.append((*rgb, 0.0))
+        m.p.append((x * 1.01, -0.003, z * 1.01))
+        m.c.append((rgb[0] * 0.35, rgb[1] * 0.35, rgb[2] * 0.35, 0.0))
     for i in range(seg):
         a, b = rim0 + i, rim0 + (i + 1) % seg
         m.t.append((a, base + (i + 1) % seg, b))
@@ -721,35 +736,64 @@ def star(name, R, core, thick, sharp, seed, arm_lift=0.0, rgb=(0.8, 0.8, 0.8)):
 
 
 def metridium(name, h, seed):
-    """Plumose anemone Metridium farcimen / M. senile: a smooth column, a
-    collar and a lobed crown of fine tentacles. M. farcimen grows to about
-    1 m tall on deep walls and piles, M. senile to about 10 cm (Fautin and
-    Hand 2000; Morris, Abbott and Haderlie 1980). Unit height, scaled per site."""
+    """Plumose anemone Metridium farcimen / M. senile: a graceful fleshy
+    column with a flared pedal disc and a billowing, multi-tiered cauliflower
+    crown of hundreds of fine feathery ruffled tentacle lobes (not a flat
+    umbrella cap). Unit height, scaled per site."""
     rng = random.Random(seed)
     m = Mesh()
-    col_r = 0.11 * h
+    col_r = 0.088 * h
+    lean_x = rng.uniform(-0.04, 0.04) * h
+    lean_z = rng.uniform(-0.04, 0.04) * h
 
     def column(u, v):
         th = u * TAU
-        y = v * 0.8 * h
-        r = col_r * (1.35 - 0.55 * math.sin(math.pi * min(v * 1.3, 1)) ** 0.5 + 0.25 * v ** 4)
-        if v < 0.06:
-            r *= 1.25
-        return v3(r * math.cos(th), y, r * math.sin(th)), (1.0, 1.0, 1.0, 0.0)
-    m.grid(column, 10, 7, closed_u=True)
-    lobes = rng.choice((4, 5, 6))
-    lp = rng.uniform(0, TAU)
+        y = -0.025 * h + v * 0.66 * h
+        # Gentle fleshy pedal flare gripping the rock (not a wide lamp stand), soft waist
+        flare = 0.42 * max(0.0, 1.0 - v / 0.16) ** 1.5
+        waist = 1.0 - 0.22 * math.sin(math.pi * min(1.0, max(0.0, (v - 0.12) / 0.78)))
+        crease = 1.0 + 0.045 * math.sin(5 * th + 2.0 * v) + 0.025 * math.sin(12 * v * math.pi)
+        r = col_r * (waist + flare) * crease
+        cx = lean_x * v * v
+        cz = lean_z * v * v
+        ao = 0.55 + 0.45 * min(1.0, v / 0.25)
+        return v3(cx + r * math.cos(th), y, cz + r * math.sin(th)), (ao, ao, ao, 0.08 * v)
+    m.grid(column, 12, 8, closed_u=True)
 
-    def crown(u, v):
-        # The oral disc closes the top; the tentacle crown domes over it in
-        # many small ruffled lobes and falls back at its rim: a fluffy cap,
-        # not a ring.
-        th = u * TAU
-        R = v * (col_r * 1.15 + h * 0.2 * (1 + 0.16 * math.sin(lobes * th + lp)))
-        frill = 0.04 * h * (math.sin(17 * th + 3 * v) + 0.6 * math.sin(29 * th + lp)) * v ** 1.5
-        y = 0.8 * h + 0.11 * h * math.sin(math.pi * min(1.0, 0.25 + 0.75 * v)) + frill - 0.05 * h * v ** 3
-        return v3(R * math.cos(th), y, R * math.sin(th)), (1.0, 1.0, 1.0, 0.5 + 0.5 * v)
-    m.grid(crown, 48, 5, closed_u=True)
+    # Multi-tiered billowing 3D plume lobes: soft cloud-like cauliflower ruffles
+    top_x, top_z = lean_x, lean_z
+    tiers = [
+        (6, 0.145 * h, 0.68 * h, 0.125 * h, 0.120 * h, -0.02 * h, 0.92),
+        (5, 0.095 * h, 0.77 * h, 0.110 * h, 0.130 * h,  0.04 * h, 0.98),
+        (3, 0.038 * h, 0.85 * h, 0.090 * h, 0.110 * h,  0.06 * h, 1.00),
+    ]
+    for ti, (n_lobes, rc, yb, lw, lh, lift, ahi) in enumerate(tiers):
+        az0 = rng.uniform(0, TAU)
+        for k in range(n_lobes):
+            az = az0 + k * TAU / n_lobes + rng.uniform(-0.22, 0.22)
+            cx = top_x + rc * math.cos(az)
+            cz = top_z + rc * math.sin(az)
+            cy = yb + rng.uniform(-0.02, 0.025) * h
+            ph1 = rng.uniform(0, TAU)
+            ph2 = rng.uniform(0, TAU)
+            sw = lw * rng.uniform(0.84, 1.16)
+            sh = lh * rng.uniform(0.84, 1.16)
+            tilt_x = math.cos(az) * (0.24 if ti == 0 else 0.12)
+            tilt_z = math.sin(az) * (0.24 if ti == 0 else 0.12)
+
+            def plume(u, v, cx=cx, cy=cy, cz=cz, sw=sw, sh=sh, ph1=ph1, ph2=ph2, lift=lift, ahi=ahi, tx=tilt_x, tz=tilt_z):
+                th = u * TAU
+                phi = v * math.pi
+                ruffle = 1.0 + 0.22 * math.sin(4 * th + ph1) * math.sin(phi) + 0.09 * math.sin(7 * th + ph2 + 2.0 * v) * math.sin(phi)
+                rr = sw * math.sin(phi) * ruffle
+                yy = -sh * 0.45 * math.cos(phi) + lift * math.sin(phi) + 0.015 * h * math.sin(6 * th + ph2) * math.sin(phi)
+                px = cx + rr * math.cos(th) + tx * yy
+                pz = cz + rr * math.sin(th) + tz * yy
+                py = cy + yy
+                tip = min(1.0, max(0.0, 0.22 + 0.78 * math.sin(phi * 0.85) * (0.75 + 0.25 * ruffle)))
+                shade = 0.56 + 0.44 * tip
+                return v3(px, py, pz), (shade, shade, shade, tip * ahi)
+            m.grid(plume, 14, 5, closed_u=True)
     m.emit(name)
 
 
@@ -875,59 +919,62 @@ def kelp_blade(m, base, direction, side, L, W, droop, ripple, rgb, along0=0.4):
 
 
 def pterygophora(name, seed):
-    """Pterygophora californica: a woody, erect stipe about 1 m (to 2 m)
-    with lateral sporophyll blades along its upper part and one terminal
-    blade (Abbott and Hollenberg 1976; Reed 1990, Ecology 71: 776-787).
-    1 m tall; scaled per site."""
+    """Pterygophora californica: a woody, gently arched stipe about 1 m with
+    a flared holdfast base, lateral sporophyll blades along its upper part
+    and a seamless terminal blade (Abbott and Hollenberg 1976; Reed 1990)."""
     rng = random.Random(seed)
     m = Mesh()
-    H = 1.0
-    bend = Vector((rng.uniform(-0.06, 0.06), 0, rng.uniform(-0.06, 0.06)))
+    H = 0.92
+    bend = Vector((rng.uniform(0.08, 0.14), 0, rng.uniform(-0.08, 0.08)))
 
     def centre(s):
-        return Vector((0, H * s, 0)) + bend * s * s
+        return Vector((0, H * s, 0)) + bend * (s * s)
 
     def stipe(u, v):
         th = u * TAU
-        r = 0.013 * (1 - 0.55 * v)
+        # Grounded holdfast flare at base, tapering smoothly into the terminal blade neck
+        flare = 0.022 * max(0.0, 1.0 - v / 0.12) ** 1.8
+        r = 0.011 * (1.0 - 0.62 * v) + flare
         c = centre(v)
-        return v3(c.x + r * math.cos(th), c.y, c.z + r * math.sin(th)), (0.75, 0.62, 0.45, 0.15 * v)
-    m.grid(stipe, 6, 10, closed_u=True)
-    count = rng.randint(9, 13)
+        return v3(c.x + r * math.cos(th), c.y - 0.012 * (1.0 - v), c.z + r * math.sin(th)), (0.75, 0.62, 0.45, 0.22 * v)
+    m.grid(stipe, 8, 12, closed_u=True)
+    count = rng.randint(10, 14)
     for k in range(count):
-        s = 0.62 + 0.36 * k / count
-        a = (k % 2) * math.pi + rng.uniform(-0.4, 0.4) + 0.3
-        d = Vector((math.cos(a), rng.uniform(0.6, 1.1), math.sin(a))).normalized()
+        s = 0.54 + 0.42 * k / count
+        a = (k % 2) * math.pi + rng.uniform(-0.35, 0.35) + 0.3
+        d = Vector((math.cos(a) * 0.85, rng.uniform(0.55, 0.95), math.sin(a) * 0.85)).normalized()
         side = Vector((-d.z, 0, d.x)).normalized()
-        kelp_blade(m, centre(s), d, side, rng.uniform(0.24, 0.36), rng.uniform(0.022, 0.034), rng.uniform(0.25, 0.5), 0.3, (1, 1, 1), 0.3)
-    top = centre(1.0)
-    d = Vector((bend.x * 3, 1, bend.z * 3)).normalized()
-    # The terminal blade: long, narrow and limp (it read as a paddle).
-    kelp_blade(m, top, d, Vector((1, 0, 0)), 0.6, 0.026, 0.95, 0.35, (1, 1, 1), 0.3)
+        kelp_blade(m, centre(s), d, side, rng.uniform(0.24, 0.38), rng.uniform(0.022, 0.034), rng.uniform(0.22, 0.42), 0.32, (1, 1, 1), 0.28)
+    top = centre(0.98)
+    tan = (centre(1.0) - centre(0.85)).normalized()
+    d = (tan + Vector((bend.x * 2.5, 0.2, bend.z * 2.5))).normalized()
+    side = Vector((-d.z, 0, d.x)).normalized()
+    # Seamless flowing terminal blade emerging along the arched stipe tangent
+    kelp_blade(m, top, d, side, 0.48, 0.028, 0.42, 0.35, (1, 1, 1), 0.25)
     m.emit(name)
 
 
 def laminaria(name, seed):
-    """Laminaria setchellii: a stiff erect stipe 20-80 cm and a blade split
-    into many digits (Abbott and Hollenberg 1976; Druehl 2000, "Pacific
-    Seaweeds", Harbour Publishing). 0.8 m tall; scaled per site."""
+    """Laminaria setchellii: a stiff gently arched stipe 25-60 cm with a flared
+    holdfast and a palmate fan of split golden-olive blades."""
     rng = random.Random(seed)
     m = Mesh()
-    S = 0.38
+    S = 0.36
 
     def stipe(u, v):
         th = u * TAU
-        r = 0.009 * (1 - 0.35 * v)
-        return v3(r * math.cos(th) + 0.02 * v * v, S * v, r * math.sin(th)), (0.75, 0.62, 0.45, 0.1 * v)
-    m.grid(stipe, 6, 8, closed_u=True)
-    top = Vector((0.02, S, 0))
-    digits = rng.randint(7, 10)
+        flare = 0.018 * max(0.0, 1.0 - v / 0.16) ** 1.8
+        r = 0.0085 * (1.0 - 0.40 * v) + flare
+        return v3(r * math.cos(th) + 0.045 * v * v, S * v - 0.01 * (1.0 - v), r * math.sin(th)), (0.75, 0.62, 0.45, 0.15 * v)
+    m.grid(stipe, 8, 9, closed_u=True)
+    top = Vector((0.044, S - 0.005, 0))
+    digits = rng.randint(8, 11)
     face = rng.uniform(0, TAU)
     for k in range(digits):
-        spread = (k / (digits - 1) - 0.5) * 1.3
-        d = Vector((math.sin(spread) * math.cos(face), math.cos(spread) * 0.9 + 0.2, math.sin(spread) * math.sin(face))).normalized()
+        spread = (k / (digits - 1) - 0.5) * 1.35
+        d = Vector((math.sin(spread) * math.cos(face) + 0.18, math.cos(spread) * 0.88 + 0.2, math.sin(spread) * math.sin(face))).normalized()
         side = Vector((-math.sin(face), 0, math.cos(face)))
-        kelp_blade(m, top, d, side, rng.uniform(0.32, 0.44), rng.uniform(0.012, 0.018), rng.uniform(0.3, 0.6), 0.2, (1, 1, 1), 0.35)
+        kelp_blade(m, top, d, side, rng.uniform(0.32, 0.46), rng.uniform(0.014, 0.022), rng.uniform(0.28, 0.52), 0.24, (1, 1, 1), 0.25)
     m.emit(name)
 
 
@@ -1018,7 +1065,7 @@ FAMILIES = [
 for name, fam, seed in FAMILIES:
     build_rock(name, fam, seed, 0.022, (2200, 480))
 for name, fam, seed in [("cobble-round", fam_cobble_round, 5), ("cobble-angular", fam_cobble_angular, 7), ("cobble-slab", fam_cobble_slab, 13)]:
-    build_rock(name, fam, seed, 0.05, (150,), crease=55.0)
+    build_rock(name, fam, seed, 0.035, (320,), crease=58.0)
 
 # Linear vertex pigments; the shader multiplies by each species' palette.
 urchin("urchin-purple", 0.065, 0.026, 62, (0.05, 0.02, 0.06), (0.13, 0.045, 0.16), (0.24, 0.13, 0.27), 3)

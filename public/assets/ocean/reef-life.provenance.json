@@ -1,10 +1,10 @@
 {
   "url": "/assets/ocean/reef-life.glb",
-  "bytes": 866420,
-  "sha256": "57d20aac1d23e586778f5bd52bbc44f38b68ec43075dd0b348bec4942d7fb47f",
+  "bytes": 1033872,
+  "sha256": "ba1c9e66e7007a8ea1c0c7080715737b83c66b7aac73a75e9093fd98b94cfeec",
   "source": "procedural",
   "builder": "scripts/blender-ocean/export_reef_life.py",
-  "builderSha256": "a99a22cc64cb38e3127ed09317f56c1c31235ad5329e50da990cda8b772fddfc",
+  "builderSha256": "43d7aba7c1df30c4cf637fc00ab1b419a4bbd5139ebff97c81b373d07b9e7d3f",
   "author": "Earth Online contributors",
   "license": "Project license (LICENSE)",
   "blender": "5.3.0",
@@ -22,98 +22,98 @@
   "meshes": [
     {
       "name": "greenstone-block",
-      "vertices": 1944,
+      "vertices": 2183,
       "triangles": 2200
     },
     {
       "name": "greenstone-block-lod1",
-      "vertices": 428,
+      "vertices": 500,
       "triangles": 480
     },
     {
       "name": "greenstone-split",
-      "vertices": 2252,
+      "vertices": 2503,
       "triangles": 2200
     },
     {
       "name": "greenstone-split-lod1",
-      "vertices": 425,
+      "vertices": 489,
       "triangles": 480
     },
     {
       "name": "pillow-mound",
-      "vertices": 1659,
+      "vertices": 2626,
       "triangles": 2200
     },
     {
       "name": "pillow-mound-lod1",
-      "vertices": 423,
+      "vertices": 682,
       "triangles": 480
     },
     {
       "name": "greywacke-ledge",
-      "vertices": 2320,
+      "vertices": 2614,
       "triangles": 2200
     },
     {
       "name": "greywacke-ledge-lod1",
-      "vertices": 578,
+      "vertices": 616,
       "triangles": 480
     },
     {
       "name": "greywacke-tilted",
-      "vertices": 1564,
+      "vertices": 1535,
       "triangles": 2200
     },
     {
       "name": "greywacke-tilted-lod1",
-      "vertices": 298,
+      "vertices": 307,
       "triangles": 480
     },
     {
       "name": "chert-ribs",
-      "vertices": 2102,
+      "vertices": 2717,
       "triangles": 2200
     },
     {
       "name": "chert-ribs-lod1",
-      "vertices": 396,
+      "vertices": 412,
       "triangles": 480
     },
     {
       "name": "boulder-pile",
-      "vertices": 1972,
+      "vertices": 2479,
       "triangles": 2200
     },
     {
       "name": "boulder-pile-lod1",
-      "vertices": 609,
+      "vertices": 671,
       "triangles": 480
     },
     {
       "name": "slab-overhang",
-      "vertices": 2104,
+      "vertices": 2651,
       "triangles": 2200
     },
     {
       "name": "slab-overhang-lod1",
-      "vertices": 467,
+      "vertices": 503,
       "triangles": 480
     },
     {
       "name": "cobble-round",
-      "vertices": 162,
-      "triangles": 150
+      "vertices": 229,
+      "triangles": 320
     },
     {
       "name": "cobble-angular",
-      "vertices": 149,
-      "triangles": 150
+      "vertices": 224,
+      "triangles": 320
     },
     {
       "name": "cobble-slab",
-      "vertices": 140,
-      "triangles": 150
+      "vertices": 211,
+      "triangles": 320
     },
     {
       "name": "urchin-purple",
@@ -127,18 +127,18 @@
     },
     {
       "name": "bat-star",
-      "vertices": 200,
-      "triangles": 320
+      "vertices": 315,
+      "triangles": 540
     },
     {
       "name": "ochre-star",
-      "vertices": 200,
-      "triangles": 320
+      "vertices": 315,
+      "triangles": 540
     },
     {
       "name": "plumose-anemone",
-      "vertices": 368,
-      "triangles": 620
+      "vertices": 1284,
+      "triangles": 2152
     },
     {
       "name": "strawberry-anemones",
@@ -162,13 +162,13 @@
     },
     {
       "name": "pterygophora",
-      "vertices": 318,
-      "triangles": 408
+      "vertices": 377,
+      "triangles": 504
     },
     {
       "name": "laminaria",
-      "vertices": 243,
-      "triangles": 312
+      "vertices": 290,
+      "triangles": 384
     },
     {
       "name": "mussel-clump",
@@ -203,19 +203,19 @@
   ],
   "rockTops": {
     "greenstone-block": {
-      "top": 1.0509675216101146,
+      "top": 1.0578202889581418,
       "origin_top": 1.0
     },
     "greenstone-split": {
-      "top": 1.089658475772169,
+      "top": 1.0925269148233083,
       "origin_top": 1.0
     },
     "pillow-mound": {
-      "top": 1.0088063425616813,
+      "top": 1.0974247888781996,
       "origin_top": 1.0
     },
     "greywacke-ledge": {
-      "top": 1.0179233482402008,
+      "top": 1.041883261722954,
       "origin_top": 1.0
     },
     "greywacke-tilted": {
@@ -223,27 +223,27 @@
       "origin_top": 1.0
     },
     "chert-ribs": {
-      "top": 1.1072037109367532,
+      "top": 1.1281267639866293,
       "origin_top": 1.0
     },
     "boulder-pile": {
-      "top": 1.008236448297056,
+      "top": 1.0198971622547142,
       "origin_top": 1.0
     },
     "slab-overhang": {
-      "top": 1.1604367469086683,
+      "top": 1.26,
       "origin_top": 1.0
     },
     "cobble-round": {
-      "top": 1.0077483362798623,
+      "top": 1.0123603580006244,
       "origin_top": 1.0
     },
     "cobble-angular": {
-      "top": 1.053470884405133,
+      "top": 1.0624009838913648,
       "origin_top": 1.0
     },
     "cobble-slab": {
-      "top": 1.109626638097912,
+      "top": 1.114566485145657,
       "origin_top": 1.0
     }
   }

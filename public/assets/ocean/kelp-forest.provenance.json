@@ -1,7 +1,7 @@
 {
   "url": "/assets/ocean/kelp-forest.glb",
-  "bytes": 143676,
-  "sha256": "3d8c75ec6dd8b3024af9b20040caf4992e778f073aa4db7ebd9f125ad298d9a6",
+  "bytes": 198912,
+  "sha256": "83cd9731f4716f3480e00e0b8dec316bfee6f116bab31d3084b9d34f2a61b4f4",
   "author": "Earth Online contributors",
   "license": "Project license (LICENSE)",
   "builder": "scripts/blender-ocean/build_kelp_forest.py",
