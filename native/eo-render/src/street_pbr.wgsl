@@ -2496,12 +2496,18 @@ fn ssl_road(
     var lean = vec2<f32>(0.0);
 
     // Protected green bikeways (`SurfaceKind::BikeLane`): clean anti-skid FHWA green resin
-    // with fine quartz-grit roughness — NEVER overlaid with black cross-lane tyre skids or oil!
+    // with rotated multi-octave quartz-grit roughness (zero axis-aligned honeycomb tiling!)
+    // and NEVER overlaid with black cross-lane tyre skids or oil.
     if (is_bike) {
-        let grit = st_noise(q / 0.12 + 3.1) * 0.6 + st_noise(q / 0.035 + 7.7) * 0.4;
-        let wear = 0.92 + 0.08 * st_noise(q / 4.5 + 1.9);
-        var ba = tint * vec3<f32>(0.90, 0.98, 0.90) * wear * (0.94 + 0.12 * grit * wx_keep(0.08, fw));
-        var br = clamp(0.76 + (grit - 0.5) * 0.14 - 0.34 * wet, 0.22, 0.95);
+        let q1 = vec2<f32>(q.x * 0.80 - q.y * 0.60, q.x * 0.60 + q.y * 0.80);
+        let q2 = vec2<f32>(q.x * 0.36 + q.y * 0.933, -q.x * 0.933 + q.y * 0.36);
+        let warp = vec2<f32>(st_noise(q1 / 0.65 + 2.3), st_noise(q2 / 0.65 + 8.9)) * 0.045;
+        let grit = st_noise((q1 + warp) / 0.13 + 3.1) * 0.45
+            + st_noise((q2 - warp) / 0.055 + 7.7) * 0.35
+            + st_noise((q1 * 1.37 + q2 * 0.61) / 0.027 + 13.4) * 0.20;
+        let wear = 0.92 + 0.08 * st_noise(q1 / 4.8 + 1.9);
+        var ba = tint * vec3<f32>(0.90, 0.98, 0.90) * wear * (0.95 + 0.10 * grit * wx_keep(0.08, fw));
+        var br = clamp(0.76 + (grit - 0.5) * 0.12 - 0.34 * wet, 0.22, 0.95);
         if (wet > 0.01) {
             ba = ba * mix(1.0, 0.68, wet);
         }
@@ -2511,8 +2517,8 @@ fn ssl_road(
     }
 
     // Calibrate aged SF asphalt under `--streetscape-look` to realistic coarse-aggregate
-    // charcoal-slate (strong tonal contrast against warm light-grey concrete sidewalks)
-    // with multi-scale stone micro-grain and subtle sun-bleached binder variation.
+    // charcoal-slate (strong tonal contrast against warm light-grey concrete sidewalks, while
+    // keeping shaded downtown lanes legible rather than pitch black).
     if (!SF_STREET_PBR) {
         let m1 = st_noise(q / 34.0 + 3.7);
         let m2 = st_noise(q / 8.7 + 9.1);
@@ -2526,7 +2532,7 @@ fn ssl_road(
     let agg_c = st_noise(q / 0.14 + 5.3);
     let agg_f = st_noise(q / 0.032 + 11.7);
     let agg = (agg_c * 0.55 + agg_f * 0.45 - 0.5) * wx_keep(0.05, fw);
-    a = a * vec3<f32>(0.54, 0.56, 0.60) * (1.0 + 0.16 * agg);
+    a = a * vec3<f32>(0.62, 0.64, 0.67) * (1.0 + 0.16 * agg);
     rough = clamp(mix(rough, 0.84, 0.35) + 0.08 * agg, 0.35, 0.98);
     let agg_nx = (st_noise(q / 0.045 + vec2<f32>(1.7, 4.1)) - 0.5) * 0.06 * wx_keep(0.045, fw);
     let agg_nz = (st_noise(q / 0.045 + vec2<f32>(8.3, 2.9)) - 0.5) * 0.06 * wx_keep(0.045, fw);
