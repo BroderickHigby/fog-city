@@ -644,13 +644,13 @@ impl Director {
                     let road = e.play(Play {
                         source: Source::Noise { seed: h | 1 },
                         bus: Bus::Traffic,
-                        priority: 3,
+                        priority: 2,
                         gain: 0.0,
                         pitch: 1.0,
                         pan: 0.0,
-                        spatial: Some(Spatial { pos: c.pos, vel: c.vel, falloff: Falloff::new(3.0, CAR_KEEP_M + 10.0, 1.0), doppler: 1.0 }),
+                        spatial: Some(Spatial { pos: c.pos, vel: c.vel, falloff: Falloff::new(2.5, 75.0, 1.15), doppler: 1.0 }),
                         fade_in_s: 0.4,
-                        lowpass_hz: 600.0,
+                        lowpass_hz: 1_900.0,
                     });
                     let pitch0 = 0.92 + 0.16 * ((h >> 8) & 0xff) as f32 / 255.0;
                     self.cars.push(CarVoice { id: c.id, engine, road, pitch0, horn_active: false, seen: true });
@@ -667,9 +667,15 @@ impl Director {
             let eg = (0.9 + 0.9 * smooth(0.0, 12.0, sp)) * heavy;
             let ep = v.pitch0 * (0.85 + 0.55 * (sp / 15.0).min(1.3));
             e.update(v.engine, c.pos, c.vel, eg, ep, 6_000.0 + 400.0 * sp);
-            // Tyres on the road: the roar grows with speed; a wet road hisses.
-            let rg = ((sp / 14.0).powf(1.6) * 1.4 * (1.0 + 0.6 * wet)).min(2.0) * heavy;
-            e.update(v.road, c.pos, c.vel, rg, 1.0, 450.0 + 120.0 * sp + 2_500.0 * wet);
+            // Tyres on the road: grows with speed (below engine at city speeds, catching up on
+            // fast arterials); `pitch` shifts the tire cavity, tread whir and contact bands with
+            // speed, class and Doppler; `lowpass_hz` stays <= 2.4 kHz dry and opens past 2.6 kHz
+            // for wet spray.
+            let heavy_road = if c.kind >= 2 { 1.15 } else { 1.0 };
+            let rg = ((sp / 15.0).powf(1.6) * 1.15 * (1.0 + 0.35 * wet)).min(1.8) * heavy_road;
+            let rp = v.pitch0 * (0.72 + 0.025 * sp.min(28.0)) * if c.kind >= 2 { 0.78 } else { 1.0 };
+            let rlp = (1_500.0 + 65.0 * sp).min(2_400.0) + 4_500.0 * wet;
+            e.update(v.road, c.pos, c.vel, rg, rp, rlp);
             if new_horn && d < 70.0 {
                 let pitch = 0.97 + 0.06 * (hash32(c.id) & 0xff) as f32 / 255.0;
                 self.stats.horns += 1;
@@ -807,7 +813,7 @@ impl Director {
             let sq = self.pick(bank, role::TYRE_SQUEAL);
             self.drive.lo = looped(e, lo, 0.0, 12_000.0, None);
             self.drive.hi = looped(e, hi, 0.0, 12_000.0, None);
-            self.drive.road = looped(e, None, 0.0, 800.0, Some(Source::Noise { seed: 0x5eed }));
+            self.drive.road = looped(e, None, 0.0, 1_900.0, Some(Source::Noise { seed: 0x5eed }));
             self.drive.squeal = looped(e, sq, 0.0, 20_000.0, None);
             self.drive.gear = 1;
             self.drive.rpm = 800.0;
@@ -833,8 +839,10 @@ impl Director {
         e.update(self.drive.lo, d.pos, d.vel, (1.0 - x) * load * 0.32, (rpm / 900.0).clamp(0.75, 2.2), 12_000.0);
         e.update(self.drive.hi, d.pos, d.vel, x * load * 0.35, (rpm / 3_200.0).clamp(0.6, 1.9), 9_000.0 + 1_500.0 * d.throttle);
         let wet = inp.weather.wetness;
-        let road = ((v / 14.0).powf(1.5) * 0.45 * (1.0 + 0.6 * wet)).min(0.8);
-        e.update(self.drive.road, d.pos, d.vel, road, 1.0, 500.0 + 110.0 * v + 2_500.0 * wet);
+        let road = ((v / 16.0).powf(1.5) * 0.30 * (1.0 + 0.45 * wet)).min(0.65);
+        let road_pitch = 0.72 + 0.024 * v.min(30.0);
+        let road_lp = (1_500.0 + 60.0 * v).min(2_400.0) + 4_500.0 * wet;
+        e.update(self.drive.road, d.pos, d.vel, road, road_pitch, road_lp);
         // Squeal: sliding sideways, the handbrake at speed, or a locked stop.
         let slide = smooth(2.5, 6.0, d.lateral.abs()) * smooth(3.0, 8.0, v);
         let hand = if d.handbrake && v > 5.0 { 0.8 } else { 0.0 };
