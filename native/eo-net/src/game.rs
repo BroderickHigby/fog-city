@@ -66,7 +66,7 @@ impl GameWorld {
                 .flatten();
             Arc::new(
                 eo_player::WorldGround::with_farshore(ground, elevation.clone(), farshore)
-                    .with_detail_or_cached_relief(),
+                    .with_installed_detail_ground(),
             )
         } else {
             ground

@@ -112,11 +112,13 @@ impl RegionalDem for FarshoreDem {
 
 /// Headless 2 m hill-relief sampler backed directly by `eo_hills::relief::Relief`
 /// (`<cache>/hills/relief-v1.bin`). Matches `eo-render/src/terrain_detail.rs`'s
-/// block selection, edge fade (`EDGE_FADE_M = 24 m`), `cell_tri` interpolation
-/// and `±MAX_RELIEF_M` clamp when the renderer's `eo_data::detail_ground` is not
-/// installed (headless tests and dedicated servers).
+/// block selection (`COOKED_BUILT_MAX`, `COOKED_RELIEF_MIN`, `COOKED_GREEN_MIN`
+/// via `eo_landmarks::ground_cover`), edge fade (`EDGE_FADE_M = 24 m`), `cell_tri`
+/// interpolation and `±MAX_RELIEF_M` clamp when the renderer's
+/// `eo_data::detail_ground` is not installed (headless tests and dedicated servers).
 pub struct HillRelief {
     relief: Arc<eo_hills::relief::Relief>,
+    cover: Option<Arc<eo_landmarks::ground_cover::GroundCover>>,
     kept: HashSet<(i64, i64)>,
     origin_x: f64,
     origin_z: f64,
@@ -130,7 +132,20 @@ impl HillRelief {
     /// Block-selection constants mirrored from `eo-render/src/terrain_detail.rs`.
     pub const COOKED_BUILT_MAX: f32 = 0.2;
     pub const COOKED_RELIEF_MIN: f32 = 0.5;
+    pub const COOKED_GREEN_MIN: f64 = 0.5;
     pub const EDGE_FADE_M: f64 = 24.0;
+    pub const OPEN_TONES: [&'static str; 6] = [
+        "wildGrass",
+        "dryGrass",
+        "wildScrub",
+        "understory",
+        "bareEarth",
+        "bareRock",
+    ];
+
+    fn is_hill_tone(tone: &str) -> bool {
+        Self::OPEN_TONES.contains(&tone) || tone == "grass"
+    }
 
     /// Wrap cooked hill relief at the process's current ground plan and height scales.
     pub fn new(relief: Arc<eo_hills::relief::Relief>) -> Self {
@@ -139,6 +154,19 @@ impl HillRelief {
             eo_data::groundscale::scale(),
             eo_data::groundscale::height_scale(),
         )
+    }
+
+    fn load_ground_cover() -> Option<Arc<eo_landmarks::ground_cover::GroundCover>> {
+        static COVER: OnceLock<Option<Arc<eo_landmarks::ground_cover::GroundCover>>> =
+            OnceLock::new();
+        COVER
+            .get_or_init(|| {
+                let paths = eo_data::DataPaths::discover().ok()?;
+                eo_landmarks::ground_cover::GroundCover::load(&paths.repo_root)
+                    .ok()
+                    .map(Arc::new)
+            })
+            .clone()
     }
 
     /// Wrap cooked hill relief with explicit plan and height scales.
@@ -151,6 +179,11 @@ impl HillRelief {
         let patch_cells = h.patch_cells as i64;
         let pw = (h.grid_width as i64) / patch_cells;
         let ph = (h.grid_height as i64) / patch_cells;
+        let cell = h.cell_m * plan_scale;
+        let step_m = cell / h.steps as f64;
+        let patch_m = h.patch_cells as f64 * cell;
+        let origin_x = h.origin_x * plan_scale;
+        let origin_z = h.origin_z * plan_scale;
         let mut on_deck: HashSet<(i64, i64)> = HashSet::new();
         for (i, j) in eo_data::decks::table().into_iter().flat_map(|t| t.cells()) {
             let (i, j) = (i as i64, j as i64);
@@ -160,6 +193,21 @@ impl HillRelief {
                 }
             }
         }
+        let cover = Self::load_ground_cover();
+        let green = |k: &(i64, i64)| -> f64 {
+            let Some(c) = cover.as_deref() else {
+                return 0.0;
+            };
+            let (x0, z0) = (origin_x + k.0 as f64 * patch_m, origin_z + k.1 as f64 * patch_m);
+            let hit = (0..16)
+                .filter(|s| {
+                    let sx = x0 + ((s % 4) as f64 + 0.5) * patch_m / 4.0;
+                    let sz = z0 + ((s / 4) as f64 + 0.5) * patch_m / 4.0;
+                    c.tone_name_at(sx, sz).is_some_and(Self::is_hill_tone)
+                })
+                .count();
+            hit as f64 / 16.0
+        };
         let kept: HashSet<(i64, i64)> = relief
             .keys()
             .filter(|k| {
@@ -172,19 +220,18 @@ impl HillRelief {
                         b.built_share <= Self::COOKED_BUILT_MAX
                             && b.max_abs_m >= Self::COOKED_RELIEF_MIN
                     })
+                    && green(k) >= Self::COOKED_GREEN_MIN
             })
             .collect();
-        let cell = h.cell_m * plan_scale;
-        let step_m = cell / h.steps as f64;
-        let patch_m = h.patch_cells as f64 * cell;
         Self {
-            origin_x: h.origin_x * plan_scale,
-            origin_z: h.origin_z * plan_scale,
+            origin_x,
+            origin_z,
             step_m,
             patch_m,
             edge_fade_m: Self::EDGE_FADE_M,
             height_scale,
             relief,
+            cover,
             kept,
         }
     }
@@ -229,6 +276,11 @@ impl HillRelief {
         let (ix, iz) = (fx.floor() as i64, fz.floor() as i64);
         let key = (ix.div_euclid(n), iz.div_euclid(n));
         if !self.kept.contains(&key) {
+            return 0.0;
+        }
+        if let Some(c) = self.cover.as_deref()
+            && c.tone_name_at(x, z).is_some_and(|t| !Self::is_hill_tone(t))
+        {
             return 0.0;
         }
         let Some(block) = self.relief.block(key.0, key.1) else {
@@ -475,6 +527,17 @@ impl WorldGround {
         Self::new(inner, elevation, regional)
     }
 
+    /// Attach the live rendered `eo_data::detail_ground` provider when one has
+    /// been installed in this process, leaving headless worlds without a
+    /// renderer bit-identical to their inner `StreetGround`.
+    pub fn with_installed_detail_ground(mut self) -> Self {
+        if let Some(p) = eo_data::detail_ground::provider() {
+            self.detail_provider = Some(p);
+            self.detail_coverage = eo_data::detail_ground::coverage();
+        }
+        self
+    }
+
     /// Attach the live rendered `eo_data::detail_ground` provider when installed,
     /// otherwise fall back to cooked `<cache>/hills/relief-v1.bin` (`HillRelief`).
     pub fn with_detail_or_cached_relief(mut self) -> Self {
@@ -565,17 +628,22 @@ impl GroundProvider for WorldGround {
             if has_city_data {
                 return self.sample_city_with_relief(x, z);
             }
-            if let Some(far_y) = regional.sample_game(x, z)
-                && far_y > SEA_FLOOR_Y + 0.5
+            let inner_y = self.inner.ground_y(x, z);
+            if inner_y <= SEA_FLOOR_Y + 0.5
+                && let Some(far_y) = regional.sample_game(x, z)
+                && far_y > eo_water::SEA_LEVEL_Y + 0.5
             {
                 return far_y;
             }
-            return self.inner.ground_y(x, z);
+            return inner_y;
         }
         let Some(far_y) = regional.sample_game(x, z) else {
             return self.sample_inner_safe(x, z);
         };
-        if !has_city_data && far_y > SEA_FLOOR_Y + 0.5 {
+        if !has_city_data
+            && self.inner.ground_y(x, z) <= SEA_FLOOR_Y + 0.5
+            && far_y > eo_water::SEA_LEVEL_Y + 0.5
+        {
             return far_y;
         }
         let city_y = self.sample_inner_safe(x, z);
