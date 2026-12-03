@@ -2062,12 +2062,11 @@ fn plan_carriageway_yield(entries: &mut [Entry], nodes: &[Node], o: &StreetOptio
         }
     }
     // Pass 2: footway strips lying on somebody else's drawn road.
-    let crossover_cos = (20.0f64).to_radians().cos();
     let entries_r: &[Entry] = entries;
     // (`walk_yield_strict`) and on a junction's pad its run is not an approach
     // of (`pads`): the pad's fan stands at its approaches' datums, and a walk
     // of another run under or over it is a slab.
-    let on_roadway = |x: f64, z: f64, me: usize, ux: f64, uz: f64| -> bool {
+    let on_roadway = |x: f64, z: f64, me: usize, _ux: f64, _uz: f64| -> bool {
         let (gx, gz) = ((x / road.cell).floor() as i64, (z / road.cell).floor() as i64);
         let Some(list) = road.buckets.get(&(gx, gz)) else { return false };
         for &k in list {
@@ -2076,7 +2075,7 @@ fn plan_carriageway_yield(entries: &mut [Entry], nodes: &[Node], o: &StreetOptio
             let len2 = dx * dx + dz * dz;
             let raw = if len2 > 1e-9 { ((x - e.a[0]) * dx + (z - e.a[1]) * dz) / len2 } else { 0.0 };
             let t = clamp(raw, 0.0, 1.0);
-            if hypot(x - (e.a[0] + dx * t), z - (e.a[1] + dz * t)) > e.half - 0.35 {
+            if hypot(x - (e.a[0] + dx * t), z - (e.a[1] + dz * t)) > e.half - 0.02 {
                 continue;
             }
             let owner = e.owner;
@@ -2084,13 +2083,6 @@ fn plan_carriageway_yield(entries: &mut [Entry], nodes: &[Node], o: &StreetOptio
                 continue;
             }
             let (ow, se) = (&entries_r[owner], &entries_r[me]);
-            if ow.class_rank <= 1 && se.class_rank > ow.class_rank {
-                let el = len2.sqrt().max(1e-12);
-                let cos = ((dx * ux + dz * uz) / el).abs();
-                if cos < crossover_cos {
-                    continue;
-                }
-            }
             let station = e.arc0 + len2.sqrt() * raw;
             // (`seams`: a slip merging alongside a through road is drawn from the
             // through leg's mouth, `Approach::merge_trim`; a walk of that road lying
