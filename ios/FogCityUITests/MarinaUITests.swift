@@ -1,6 +1,21 @@
 import XCTest
 
 final class MarinaUITests: XCTestCase {
+  #if targetEnvironment(macCatalyst)
+  @MainActor func testDesktopDrivingControls() throws {
+    let app = XCUIApplication()
+    app.launch()
+    defer { app.terminate() }
+    let readout = app.staticTexts["speedometer"]
+    XCTAssertTrue(readout.waitForExistence(timeout: 75))
+    let guide = app.descendants(matching: .any).matching(identifier: "keyboard-guide").firstMatch
+    XCTAssertTrue(guide.exists)
+    for stick in ["drive-stick", "steer-stick"] {
+      XCTAssertFalse(app.descendants(matching: .any).matching(identifier: stick).firstMatch.exists)
+    }
+    XCTAssertTrue(app.buttons["Restart cab"].exists)
+  }
+  #else
   @MainActor func testDrivingInBothOrientations() throws {
     let app = XCUIApplication()
     for orient in [UIDeviceOrientation.portrait, .landscapeLeft] {
@@ -39,4 +54,5 @@ final class MarinaUITests: XCTestCase {
       app.terminate()
     }
   }
+  #endif
 }

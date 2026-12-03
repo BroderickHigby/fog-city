@@ -19,6 +19,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: fun.fogcity.marina
         PRODUCT_NAME: FogCity
+        PRODUCT_MODULE_NAME: FogCity
         SUPPORTS_MACCATALYST: YES
         "PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]": fun.fogcity.marina.mac
         "PRODUCT_NAME[sdk=macosx*]": Fog City Marina
@@ -42,6 +43,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: fun.fogcity.marina.tests
+        SUPPORTS_MACCATALYST: YES
+        "TEST_HOST[sdk=macosx*]": "$(BUILT_PRODUCTS_DIR)/Fog City Marina.app/Contents/MacOS/Fog City Marina"
         GENERATE_INFOPLIST_FILE: YES
   FogCityUITests:
     type: bundle.ui-testing
@@ -52,7 +55,12 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: fun.fogcity.marina.uitests
+        SUPPORTS_MACCATALYST: YES
         GENERATE_INFOPLIST_FILE: YES
+      configs:
+        Debug:
+          # The locally signed XCTest runner loads its separately ad-hoc-signed test bundle.
+          "ENABLE_HARDENED_RUNTIME[sdk=macosx*]": NO
 schemes:
   FogCity:
     build:

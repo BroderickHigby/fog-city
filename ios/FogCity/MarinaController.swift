@@ -2,6 +2,38 @@ import RealityKit
 import UIKit
 import simd
 
+#if targetEnvironment(macCatalyst)
+struct MarinaKeyboardInput {
+  private var held = Set<UIKeyboardHIDUsage>()
+  private static let driveKeys: Set<UIKeyboardHIDUsage> = [
+    .keyboardW, .keyboardUpArrow, .keyboardS, .keyboardDownArrow,
+    .keyboardA, .keyboardLeftArrow, .keyboardD, .keyboardRightArrow,
+  ]
+
+  mutating func apply(_ key: UIKeyboardHIDUsage, modifiers: UIKeyModifierFlags, down: Bool) -> Bool {
+    guard Self.driveKeys.contains(key) else { return false }
+    if down {
+      guard modifiers.intersection([.command, .control, .alternate]).isEmpty else { return false }
+      held.insert(key)
+      return true
+    }
+    return held.remove(key) != nil
+  }
+
+  var throttle: Float {
+    axis(positive: [.keyboardW, .keyboardUpArrow], negative: [.keyboardS, .keyboardDownArrow])
+  }
+  var steering: Float {
+    axis(positive: [.keyboardD, .keyboardRightArrow], negative: [.keyboardA, .keyboardLeftArrow])
+  }
+  private func axis(positive: Set<UIKeyboardHIDUsage>, negative: Set<UIKeyboardHIDUsage>) -> Float {
+    let forward: Float = held.isDisjoint(with: positive) ? 0 : 1
+    let backward: Float = held.isDisjoint(with: negative) ? 0 : 1
+    return forward - backward
+  }
+}
+#endif
+
 @MainActor
 final class MarinaController: UIViewController {
   private let render = ARView(
@@ -12,7 +44,7 @@ final class MarinaController: UIViewController {
   private let restart = UIButton(type: .system)
   #if targetEnvironment(macCatalyst)
     private let keyboardGuide = UILabel()
-    private var keys = Set<UIKeyboardHIDUsage>()
+    private var keyboard = MarinaKeyboardInput()
     override var canBecomeFirstResponder: Bool { true }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -21,28 +53,12 @@ final class MarinaController: UIViewController {
     }
 
     private func handleKeys(_ presses: Set<UIPress>, isDown: Bool) -> Set<UIPress> {
-      let driveKeys: Set<UIKeyboardHIDUsage> = [
-        .keyboardW, .keyboardUpArrow, .keyboardS, .keyboardDownArrow,
-        .keyboardA, .keyboardLeftArrow, .keyboardD, .keyboardRightArrow,
-      ]
       let handled = presses.filter { press in
-        guard let key = press.key, driveKeys.contains(key.keyCode) else { return false }
-        if isDown {
-          guard key.modifierFlags.intersection([.command, .control, .alternate]).isEmpty else {
-            return false
-          }
-          keys.insert(key.keyCode)
-        } else {
-          keys.remove(key.keyCode)
-        }
-        return true
+        guard let key = press.key else { return false }
+        return keyboard.apply(key.keyCode, modifiers: key.modifierFlags, down: isDown)
       }
-      let gas: Float = !keys.isDisjoint(with: [.keyboardW, .keyboardUpArrow]) ? 1 : 0
-      let brake: Float = !keys.isDisjoint(with: [.keyboardS, .keyboardDownArrow]) ? 1 : 0
-      let left: Float = !keys.isDisjoint(with: [.keyboardA, .keyboardLeftArrow]) ? 1 : 0
-      let right: Float = !keys.isDisjoint(with: [.keyboardD, .keyboardRightArrow]) ? 1 : 0
-      drive?.throttle = gas - brake
-      drive?.steering = right - left
+      drive?.throttle = keyboard.throttle
+      drive?.steering = keyboard.steering
       return presses.subtracting(handled)
     }
 
@@ -200,6 +216,7 @@ final class MarinaController: UIViewController {
     #if targetEnvironment(macCatalyst)
       badge(keyboardGuide, font: .systemFont(ofSize: 13, weight: .medium))
       keyboardGuide.text = "W / ↑  Gas     S / ↓  Brake & reverse     A D / ← →  Steer"
+      keyboardGuide.accessibilityIdentifier = "keyboard-guide"
       keyboardGuide.translatesAutoresizingMaskIntoConstraints = false
       keyboardGuide.isHidden = true
       view.addSubview(keyboardGuide)
@@ -254,7 +271,7 @@ final class MarinaController: UIViewController {
     drive?.resetCar()
     cameraPosition = nil
     #if targetEnvironment(macCatalyst)
-      keys.removeAll()
+      keyboard = MarinaKeyboardInput()
       becomeFirstResponder()
     #endif
     left.reset()
@@ -263,7 +280,7 @@ final class MarinaController: UIViewController {
   }
   @objc private func pause() {
     #if targetEnvironment(macCatalyst)
-      keys.removeAll()
+      keyboard = MarinaKeyboardInput()
     #endif
     left.reset()
     right.reset()

@@ -305,6 +305,7 @@
 				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = fun.fogcity.marina;
 				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = fun.fogcity.marina.mac;
+				PRODUCT_MODULE_NAME = FogCity;
 				PRODUCT_NAME = FogCity;
 				"PRODUCT_NAME[sdk=macosx*]" = "Fog City Marina";
 				SDKROOT = iphoneos;
@@ -325,8 +326,10 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = fun.fogcity.marina.tests;
 				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/FogCity.app/FogCity";
+				"TEST_HOST[sdk=macosx*]" = "$(BUILT_PRODUCTS_DIR)/Fog City Marina.app/Contents/MacOS/Fog City Marina";
 			};
 			name = Release;
 		};
@@ -334,6 +337,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
+				"ENABLE_HARDENED_RUNTIME[sdk=macosx*]" = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -342,6 +346,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = fun.fogcity.marina.uitests;
 				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = FogCity;
 			};
@@ -359,6 +364,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = fun.fogcity.marina.uitests;
 				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = FogCity;
 			};
@@ -376,8 +382,10 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = fun.fogcity.marina.tests;
 				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/FogCity.app/FogCity";
+				"TEST_HOST[sdk=macosx*]" = "$(BUILT_PRODUCTS_DIR)/Fog City Marina.app/Contents/MacOS/Fog City Marina";
 			};
 			name = Debug;
 		};
@@ -403,6 +411,7 @@
 				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = fun.fogcity.marina;
 				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = fun.fogcity.marina.mac;
+				PRODUCT_MODULE_NAME = FogCity;
 				PRODUCT_NAME = FogCity;
 				"PRODUCT_NAME[sdk=macosx*]" = "Fog City Marina";
 				SDKROOT = iphoneos;

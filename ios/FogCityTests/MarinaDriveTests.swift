@@ -32,6 +32,31 @@ final class MarinaDriveTests: XCTestCase {
     for _ in 0..<30 { full.step(1 / 120) }
     XCTAssertGreaterThan(full.speed, backwards)
   }
+  #if targetEnvironment(macCatalyst)
+  func testDesktopKeyboardAxesAndShortcutRelease() {
+    var keys = MarinaKeyboardInput()
+    XCTAssertFalse(keys.apply(.keyboardW, modifiers: .command, down: true))
+    XCTAssertFalse(keys.apply(.keyboardW, modifiers: .command, down: false))
+    XCTAssertEqual(keys.throttle, 0)
+    XCTAssertTrue(keys.apply(.keyboardW, modifiers: [], down: true))
+    XCTAssertTrue(keys.apply(.keyboardUpArrow, modifiers: [], down: true))
+    XCTAssertTrue(keys.apply(.keyboardA, modifiers: [], down: true))
+    XCTAssertEqual(keys.throttle, 1)
+    XCTAssertEqual(keys.steering, -1)
+    XCTAssertTrue(keys.apply(.keyboardW, modifiers: [], down: false))
+    XCTAssertEqual(keys.throttle, 1)
+    XCTAssertTrue(keys.apply(.keyboardDownArrow, modifiers: [], down: true))
+    XCTAssertEqual(keys.throttle, 0)
+    XCTAssertTrue(keys.apply(.keyboardUpArrow, modifiers: [], down: false))
+    XCTAssertEqual(keys.throttle, -1)
+    XCTAssertTrue(keys.apply(.keyboardA, modifiers: [], down: false))
+    XCTAssertTrue(keys.apply(.keyboardRightArrow, modifiers: [], down: true))
+    XCTAssertEqual(keys.steering, 1)
+    XCTAssertTrue(keys.apply(.keyboardRightArrow, modifiers: [], down: false))
+    XCTAssertEqual(keys.steering, 0)
+  }
+  #endif
+
   func testPickupDropoffAndResumeService() {
     var game = MarinaDrive(route)
     for _ in 0..<2 {
