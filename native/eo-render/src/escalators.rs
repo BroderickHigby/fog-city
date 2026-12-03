@@ -83,6 +83,38 @@ fn esc_move(p: vec3<f32>, clock: f32) -> vec3<f32> {
     }
     return p;
 }
+// Grooved anodized cast-aluminium tread & cleated riser detail for running escalator steps (anti-aliased).
+fn esc_step_finish(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) {
+    // Keep safety-yellow demarcation stripes crisp and matte painted
+    if ((*s).albedo.r - (*s).albedo.b > 0.14) {
+        (*s).rough = 0.56;
+        return;
+    }
+    var across_dir = vec2<f32>(1.0, 0.0);
+    for (var i = 0u; i < ESC_N; i++) {
+        let b = esc_belt(i);
+        let d = world.xz - b.p;
+        let s_pos = dot(d, b.u);
+        let x_pos = -d.x * b.u.y + d.y * b.u.x;
+        if (s_pos >= b.s0 - b.pitch - 0.15 && s_pos <= b.s1 + b.pitch + 0.15 && abs(x_pos - b.x) <= b.half + 0.15) {
+            across_dir = vec2<f32>(-b.u.y, b.u.x);
+            break;
+        }
+    }
+    let u = dot(world.xz, across_dir);
+    let fu = abs(dot(dpx.xz, across_dir)) + abs(dot(dpy.xz, across_dir));
+    let pitch = 0.011;
+    let keep = 1.0 - smoothstep(pitch * 0.22, pitch * 0.65, fu);
+    let ph = u * 6.2831853 / pitch;
+    let rib = sin(ph);
+    let slope = cos(ph);
+    let k = mix(0.86, 1.0 + 0.36 * rib, keep);
+    (*s).albedo = (*s).albedo * k;
+    (*s).metal = mix(0.55, clamp(0.45 + 0.32 * rib, 0.24, 0.84), keep);
+    (*s).rough = mix(0.46, clamp(0.48 - 0.18 * rib, 0.24, 0.72), keep);
+    let tang = vec3<f32>(across_dir.x, 0.0, across_dir.y);
+    (*s).n = normalize(n + tang * (0.26 * slope * keep));
+}
 // sf:end
 "#;
     s

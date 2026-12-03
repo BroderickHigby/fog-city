@@ -341,6 +341,18 @@ pub fn structure_class(key: &str) -> Option<ClassUse> {
             return Some(cu("concrete_wall_008", None, MODE_DETAIL, DRIVE_NONE, 0.45, 0.0, 0.18, 0.35));
         }
     }
+    if key == "structure:access:coit-gallery:coit-concrete:interior" {
+        return Some(cu("wood_textured_concrete", None, MODE_DETAIL, DRIVE_NONE, 0.72, 0.0, 0.16, 0.42));
+    }
+    if key.starts_with("structure:access:") {
+        if key.ends_with(":well-floor:interior") {
+            // Fine mineral concrete grain for street-well landings & stair treads without promenade X-scoring.
+            return Some(cu("white_stucco", None, MODE_DETAIL, DRIVE_NONE, 0.72, 0.0, 0.18, 0.44));
+        }
+        if key.ends_with(":well-wall:interior") {
+            return Some(cu("concrete_wall_008", None, MODE_DETAIL, DRIVE_NONE, 0.80, 0.0, 0.25, 0.55));
+        }
+    }
     if key.ends_with(":planting") {
         return Some(cu("park_dirt", None, MODE_DETAIL, DRIVE_NONE, 1.0, 0.0, 0.0, 0.9));
     }

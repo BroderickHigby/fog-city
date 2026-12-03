@@ -1830,21 +1830,66 @@ fn st_baked(in: VOut) -> bool {
 // A station surface lit by its bake alone, as a bore by its lamps (structures.wgsl `sx_bore_light_at`):
 // no sun, sky, probes or screen GI reach it underground. `light` is the pass in the rig's units (the
 // house's bakes' too): Cycles' diffuse pass is the light a white diffuser sends, so albedo x light.
-fn st_baked_light(s: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, light: vec3<f32>) -> vec4<f32> {
-    let n = s.n;
-    let rough = clamp(s.rough, 0.03, 1.0);
+fn st_baked_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, light: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -> vec4<f32> {
+    var s = s_in;
+    var n = s.n;
+    var rough = clamp(s.rough, 0.03, 1.0);
+    let ua = vec3<f32>(ST_AXIS.x, 0.0, ST_AXIS.y);
+    let wa = vec3<f32>(-ST_AXIS.y, 0.0, ST_AXIS.x);
+    let fw = length(dpx) + length(dpy);
+    // ADA 705.1 yellow platform-edge tactile warning strip: 60 mm truncated dome bumps, dark inter-dome grime,
+    // and subtle foot-traffic wear along the platform edge.
+    if (s.metal < 0.1 && s.alpha > 0.95 && n.y > 0.7 && s.albedo.r > 0.60 && s.albedo.g > 0.30 && s.albedo.b < 0.12) {
+        let p = vec2<f32>(dot(world, ua), dot(world, wa));
+        let cell = (fract(p / 0.06) - 0.5) * 0.06;
+        let d = length(cell);
+        let keep = 1.0 - smoothstep(0.008, 0.024, fw);
+        let e = max(fw * 0.6, 0.0012);
+        let dome = 1.0 - smoothstep(0.012 - e, 0.015 + e, d);
+        let shoulder = smoothstep(0.009, 0.013, d) * (1.0 - smoothstep(0.013, 0.0165 + e, d));
+        let grime = st_noise(p * 1.4 + vec2<f32>(4.1, 7.3));
+        let edge_wear = 0.88 + 0.14 * st_noise(p * 0.55 + vec2<f32>(1.7, 9.2));
+        let dome_k = mix(0.60 + 0.12 * grime, 1.05, dome);
+        s.albedo = s.albedo * mix(0.84 + 0.08 * grime, dome_k, keep) * edge_wear;
+        rough = clamp(mix(0.78, mix(0.86, 0.58, dome), keep), 0.45, 0.94);
+        let dir = cell / max(d, 1e-5);
+        n = normalize(n + (ua * dir.x + wa * dir.y) * (0.45 * shoulder * keep));
+    }
+    // Brushed stainless station hardware (fare gates, ticket machines, agent booth, elevator cladding, rails):
+    // enforce a true brushed roughness floor with subtle directional grain so SSR never smears mirror blotches.
+    if (s.metal > 0.5 && s.alpha > 0.95) {
+        rough = max(rough, 0.35);
+        let h_coord = dot(world, ua) + dot(world, wa);
+        let g_keep = 1.0 - smoothstep(0.003, 0.018, fw);
+        let brush = (st_noise(vec2<f32>(h_coord / 0.012, world.y / 0.32)) - 0.5) * g_keep;
+        let panel_mottle = (st_noise(vec2<f32>(h_coord * 0.45, world.y * 0.45) + vec2<f32>(3.7, 8.1)) - 0.5);
+        s.albedo = s.albedo * (1.0 + 0.07 * brush + 0.05 * panel_mottle);
+        rough = clamp(rough + 0.06 * brush + 0.04 * panel_mottle, 0.34, 0.65);
+    }
     let diffuse = s.albedo * (1.0 - s.metal);
     let f0 = mix(vec3<f32>(0.04), s.albedo, s.metal);
     let nv = max(dot(n, v), 1e-4);
     let dfg = lk_dfg(nv, rough);
     let fss = f0 * dfg.x + vec3<f32>(dfg.y);
     var lit = diffuse * light * (vec3<f32>(1.0) - fss) * s.ao;
-    // the station mirrored: the screen trace's hit where it finds one, the baked surroundings where not.
-    let ssr = sky_ssr(world, n, v, rough);
-    lit = lit + sky_sr_spec(light * ST_ENV_SHARE, ssr, fss, s.ao);
-    // the tubes, signs and screens (the glTF's emission x strength, the bake's units).
-    lit = lit + m.emissive.rgb;
-    return vec4<f32>(lit, s.alpha);
+    // Smooth directional station environment bounce (darker toward the floor, brighter toward the overhead fixtures)
+    let refl = reflect(-v, n);
+    let env_grad = light * mix(ST_ENV_SHARE * 0.62, ST_ENV_SHARE * 1.48, smoothstep(-0.55, 0.65, refl.y));
+    // Gate screen-space reflections cleanly by roughness and metalness to eliminate jagged mirror-white SSR blotches
+    // on brushed stainless fare gates, ticket machines, stair rails, and the agent booth.
+    let ssr_w = (1.0 - smoothstep(0.10, 0.34, rough)) * select(1.0, 0.18, s.metal > 0.5) * select(1.0, 0.35, s.alpha < 0.95);
+    var ssr = vec4<f32>(0.0);
+    if (ssr_w > 0.01) {
+        ssr = sky_ssr(world, n, v, rough);
+        ssr = vec4<f32>(min(ssr.rgb, light * 2.0 + vec3<f32>(0.45)), ssr.a * ssr_w);
+    }
+    lit = lit + sky_sr_spec(env_grad, ssr, fss, s.ao);
+    // the tubes, signs, screens, and backlit textured photo lightboxes (modulate emission by CC0 photo albedo when textured).
+    let tex_emit = select(m.emissive.rgb, m.emissive.rgb * clamp(s.albedo / max(m.base.rgb, vec3<f32>(0.04)), vec3<f32>(0.0), vec3<f32>(4.0)), any(m.emissive.rgb > vec3<f32>(0.001)) && any(abs(s.albedo - m.base.rgb) > vec3<f32>(0.005)));
+    lit = lit + tex_emit;
+    // Tempered architectural balustrade & elevator shaft glass: physical Fresnel grazing visibility from both sides.
+    let out_a = select(s.alpha, clamp(s.alpha + 0.36 * pow(1.0 - nv, 3.0), 0.22, 0.88), s.alpha < 0.95);
+    return vec4<f32>(lit, out_a);
 }
 
 // A station surface from the CC0 sets (station.rs `st_tex`), as the look-dev's material draws it: the scan in the
@@ -2261,6 +2306,11 @@ fn shade(in: VOut) -> vec4<f32> {
             lm_surface(&s, m, in.world, n, dpx, dpy, in.color.r);
 // sf:LIFT_CAR+
             lift_surface(&s, m, in.world, in.color, in.aux, n, dpx, dpy); // a lift car's finishes, in its frame (lift_car.wgsl)
+// sf:end
+// sf:ESCALATORS+
+            if (((objects[in.object].kind & 255u) == 9u || (objects[in.object].kind & 255u) == 10u) && abs(in.aux.y - ESC_TAG) < 0.004) {
+                esc_step_finish(&s, in.world, n, dpx, dpy);
+            }
 // sf:end
             if (gate_deck && distance(in.color, LM_GG_MEDIAN) < 0.0001) {
                 // Pinned units remain physically continuous. Fade the recessed
@@ -3445,7 +3495,7 @@ fn shade(in: VOut) -> vec4<f32> {
         if (st_baked(in)) {
             var st_s = s;
             st_textured(&st_s, in.material, in.world, n, dpx, dpy); // (`--subway-art`) the station's CC0 textures
-            return st_baked_light(st_s, m, v, in.world, in.color); // its bake
+            return st_baked_light(st_s, m, v, in.world, in.color, dpx, dpy); // its bake
         }
 // sf:end
         if (sx_in_bore(in.object)) {

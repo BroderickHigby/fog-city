@@ -135,6 +135,34 @@ pub fn eye_weight(eye: glam::Vec3) -> (f64, Option<[f32; 4]>) {
     best
 }
 
+/// Whether the eye is inside a finished lift car or standing directly in front of its open doorway (within `1.4 m`
+/// outside the doorway threshold), used to suppress foreground doorframe DoF bokeh halos during boarding/alighting.
+pub fn near_doorway_weight(eye: glam::Vec3) -> f64 {
+    use eo_landmarks::access::{CAR_DEPTH_M, CAR_DOOR_H_M, CAR_DOOR_M, CAR_HEIGHT_M, CAR_WIDTH_M};
+    let front = CAR_DEPTH_M * 0.5 - eo_landmarks::lift_car::FRONT_IN_M;
+    let cars = uniform();
+    let doors = *DOORS.read().unwrap_or_else(|e| e.into_inner());
+    let mut best = 0.0f64;
+    for (c, open) in cars.into_iter().zip(doors) {
+        if c[0] >= NONE_X {
+            continue;
+        }
+        let (fx, fz) = (f64::from(c[3]).sin(), f64::from(c[3]).cos());
+        let rel = [f64::from(eye.x - c[0]), f64::from(eye.y - c[1]), f64::from(eye.z - c[2])];
+        let (x, y, z) = (rel[0] * -fz + rel[2] * fx, rel[1], rel[0] * fx + rel[2] * fz);
+        let w = if x.abs() < CAR_WIDTH_M * 0.5 && y > 0.0 && y < CAR_HEIGHT_M && z > -CAR_DEPTH_M * 0.5 && z <= front {
+            1.0
+        } else if open > 0.02 && z > front && z < front + 1.45 && x.abs() < CAR_DOOR_M * 0.5 + 0.35 && y > 0.0 && y < CAR_DOOR_H_M + 0.25 {
+            let t = ((front + 1.45 - z) / 1.45).clamp(0.0, 1.0);
+            t * f64::from(open).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        best = best.max(w);
+    }
+    best
+}
+
 /// The exposure target for an eye at `eye`: `ordinary` (the meter's, the station's) blended in log to its car's.
 pub fn exposure_target(eye: glam::Vec3, ordinary: f64, lamp_units_per_lux: f64) -> f64 {
     let (w, car) = eye_weight(eye);
