@@ -83,7 +83,8 @@ pub mod sign_letters; // the shop signs' words (`--facade-clutter`, stage S1)
 pub mod aerial_ground; // the open ground's colour from the aerial survey (`--no-aerial-ground`, Docs/HILLS-PLAN.md H2)
 pub mod sky; // sky
 pub mod station; // (`--subway-art`) the station's CC0 textures under its baked light (draw.wgsl `st_textured`)
-pub mod escalators; // (`--subway`) the running escalators' steps along their belts (draw.wgsl `esc_move`)
+pub mod escalators;
+pub mod lift_car; // (`--subway`) the running escalators' steps along their belts (draw.wgsl `esc_move`)
 pub mod skyline_field; // citywide 2.5D skyline heightfield + horizon sky-vis / bent normal / distant sun shadows
 mod sky_reflect; // (`--screen-reflect`) the histories' mip chain (the reflect track)
 pub mod smooth_time; // the drawn hour following the clock (`--smooth-time`)

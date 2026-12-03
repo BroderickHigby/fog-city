@@ -2259,6 +2259,9 @@ fn shade(in: VOut) -> vec4<f32> {
             rm_emit += lm_bridge_bounce(in.world, n, s.albedo, s.ao);
         } else {
             lm_surface(&s, m, in.world, n, dpx, dpy, in.color.r);
+// sf:LIFT_CAR+
+            lift_surface(&s, m, in.world, in.color, in.aux, n, dpx, dpy); // a lift car's finishes, in its frame (lift_car.wgsl)
+// sf:end
             if (gate_deck && distance(in.color, LM_GG_MEDIAN) < 0.0001) {
                 // Pinned units remain physically continuous. Fade the recessed
                 // joint before its repeating pitch is narrower than two pixels.

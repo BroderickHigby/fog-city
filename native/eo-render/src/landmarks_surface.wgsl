@@ -172,6 +172,11 @@ fn lm_surface_kind(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: 
         }
         return;
     }
+// sf:LIFT_CAR+
+    if (lift_finish(m) >= 0) {
+        return; // a lift car's finishes (lift_car.wgsl `lift_surface`), carried on the far item's kind
+    }
+// sf:end
     if (kind == 8u) {
         // the Golden Gate's far item: only the towers' floodlighting (and, with
         // `finish`, the sea's light on its faces turned down).

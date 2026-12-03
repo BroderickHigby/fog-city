@@ -141,6 +141,10 @@ struct LookUniform {
     deck_room_min: [f32; 4],
     deck_room_max: [f32; 4],
     deck_player: [f32; 4],
+    // the lift cars this frame (lift_car.rs `uniform`; lift_car.wgsl): each shown car's floor middle and heading.
+    lift_cars: [[f32; 4]; crate::lift_car::SLOTS],
+    // each car's light scale (lift_car.rs `light_scales`: 1, or in a station's zone the station's)
+    lift_light: [[f32; 4]; crate::lift_car::SLOTS / 4],
     // the lighting additions (`LightingOptions`), all zero while every one is off.
     // Rows (`LX_*`; mirrored in look_common.wgsl):
     //   0      flags: x the feature bits (`LightingOptions::flags_word`, read with
@@ -1846,6 +1850,10 @@ pub struct ShaderFeatures {
     /// draw.wgsl `esc_move`): on with a belt in the world (`--no-running-escalators`: none). The world's, as
     /// `station` (`of`, `ALL` and `NONE` leave it off: the shaders as before).
     pub escalators: bool,
+    /// A lift car's finishes (lift_car.rs; `// sf:LIFT_CAR`, lift_car.wgsl `lift_surface`): on with a finished car
+    /// in the world (`--no-lift-interior`: the plain car, none). The world's, as `escalators` (`of`, `ALL` and
+    /// `NONE` leave it off: the shaders as before).
+    pub lift_car: bool,
 }
 
 impl ShaderFeatures {
@@ -1887,6 +1895,7 @@ impl ShaderFeatures {
         bloom_karis: false,
         station: false,
         escalators: false,
+        lift_car: false,
     };
     /// No opt-in feature compiled in (the default frame's pipelines: the
     /// features on by default, `phys_sky`, `ap_lut`, `far_facade`, `volumetric_clouds` and `weather_fx`, stay in).
@@ -1924,6 +1933,7 @@ impl ShaderFeatures {
         bloom_karis: false,
         station: false,
         escalators: false,
+        lift_car: false,
     };
 
     /// The features the look's options ask for, with the world's (`structures`,
@@ -2016,6 +2026,7 @@ impl ShaderFeatures {
             bloom_karis: o.sky.bloom_karis,
             station: false,
             escalators: false,
+            lift_car: false,
         }
     }
 
@@ -2410,6 +2421,8 @@ fn sf_select_with(src: &str, weather_fx_floor: bool, aaa_buildings: bool) -> Str
         "STATION" => f.station && weather_fx_floor,
         // (`--subway`) the running escalators' steps: the city's near pipelines only, as the station's
         "ESCALATORS" => f.escalators && weather_fx_floor,
+        // a lift car's finishes: the city's near pipelines only, as the escalators'
+        "LIFT_CAR" => f.lift_car && weather_fx_floor,
         _ => false,
     };
     // `A|B`: either bit in (code two features share); `A&B`: both (code that joins them);
@@ -3528,6 +3541,7 @@ fn city_shader_parts_ex(ambient: crate::ambient::ShaderLevels, shadow: ShadowLev
         + "\n" + include_str!("cc0.wgsl") + &crate::cc0::wgsl_constants(crate::cc0::scoring_pitch_m()) // cc0
         + &crate::station::wgsl() // (`--subway-art`) the station's textured materials (`// sf:STATION`: out without it)
         + &crate::escalators::wgsl() // (`--subway`) the running escalators' belts (`// sf:ESCALATORS`: out without one)
+        + &crate::lift_car::wgsl() // a lift car's finishes (`// sf:LIFT_CAR`: out without a finished car)
         + &crate::aerial_ground::wgsl() // the open ground's colour from the aerial survey (`--no-aerial-ground`)
         + "\n" + include_str!("far_box.wgsl") // the far box's facade
         + if shader_features().park_margins { include_str!("park_margins.wgsl") } else { "\nfn park_margin_sample(p:vec2<f32>) -> vec4<f32> {return vec4<f32>(3.0,9.0,-128.0,0.0); }\n" }
@@ -5530,6 +5544,8 @@ impl LookGpu {
             deck_room_min: deck.0,
             deck_room_max: deck.1,
             deck_player: deck.2,
+            lift_cars: crate::lift_car::uniform(),
+            lift_light: crate::lift_car::light_scales(),
             lx: self.lighting_params(), // zeros while every lighting addition is off
         };
         let mut u = u;
@@ -6313,6 +6329,47 @@ mod escalator_shader_tests {
             }
         });
         crate::escalators::set_belts(vec![]);
+    }
+}
+
+#[cfg(test)]
+mod lift_car_shader_tests {
+    //! A lift car's finishes (`--no-lift-interior` off): out of every source without a finished car, and in the
+    //! city's near pipelines only (validating there) with one.
+    use super::*;
+    use wgpu::naga;
+
+    fn validate(label: &str, src: &str) {
+        let m = naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+            .validate(&m)
+            .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+    }
+
+    #[test]
+    fn off_the_sources_hold_none_of_it_and_on_the_city_validates() {
+        let sources = || {
+            vec![
+                ("city", city_shader_source()),
+                ("city general", city_shader_source_class(CITY_GENERAL)),
+                ("city landmark", city_shader_source_class(CITY_LANDMARK)),
+                ("city blend", city_shader_source_blend()),
+                ("far", city_shader_source_far()),
+                ("props", props_city_source(city_shader_source_variant_probes(crate::ambient::ShaderLevels::Plane, ShadowLevels::Near, false))),
+            ]
+        };
+        with_shader_features(ShaderFeatures::ALL, || {
+            for (label, src) in sources() {
+                assert!(!src.contains("fn lift_surface") && !src.contains("// sf:LIFT_CAR"), "{label} holds the lift finishes without them");
+            }
+        });
+        with_shader_features(ShaderFeatures { lift_car: true, ..ShaderFeatures::ALL }, || {
+            for (label, src) in sources() {
+                validate(label, &src);
+                let here = label.starts_with("city");
+                assert_eq!(src.contains("fn lift_surface") && src.contains("const LIFT_LAMP_CD"), here, "{label}: the lift finishes");
+            }
+        });
     }
 }
 

@@ -795,7 +795,7 @@ pub fn bore_interior_units(f: &eo_look::LookFrame, terms: &eo_sky::SkyTerms) -> 
 /// `BORE_EXPOSURE_UNDER` short. A camera that adapts to the bore shows it
 /// alike by day and by night (its lamps are dimmed at night, the camera opens
 /// up less).
-fn bore_key() -> f64 {
+pub(crate) fn bore_key() -> f64 {
     static K: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
     *K.get_or_init(|| {
         let mut f = eo_look::LookFrame::new(12.0);

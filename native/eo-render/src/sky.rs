@@ -2037,6 +2037,7 @@ impl SkyGpu {
     /// (`--subway-art`) An underground station's camera zone: below the street there the
     /// camera exposes for the station's own light (`StationZone`).
     pub fn set_station(&self, zone: StationZone) {
+        crate::lift_car::set_station_zone(Some(zone)); // a car standing in it takes its scale (lift_car.rs)
         self.state.lock().unwrap().station = Some(zone);
     }
 
@@ -2545,6 +2546,8 @@ impl SkyGpu {
         if let Some(z) = &s.station {
             ordinary = z.target(cam.eye, ordinary);
         }
+        // inside a lift car: the camera adapts to the car's own light (lift_car.rs; none without a finished car)
+        ordinary = crate::lift_car::exposure_target(cam.eye, ordinary, terms.lamp_units_per_lux);
         // the playable house's site camera (`--house-site-camera`): its registered exposure near the house.
         let target = s.exterior_camera.as_ref().filter(|_| o.meter).map_or(ordinary, |camera| {
             let daylight = (1.-terms.nightness)*(1.-terms.weather.profile.overcast);
