@@ -793,6 +793,7 @@ dependencies = [
  "earcut",
  "eo-data",
  "eo-farshore",
+ "eo-hills",
  "eo-landmarks",
  "eo-street",
  "eo-structures",

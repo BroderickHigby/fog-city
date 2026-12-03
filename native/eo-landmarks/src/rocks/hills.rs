@@ -401,6 +401,16 @@ pub fn late_pass(repo_root: &std::path::Path, ground: &(dyn Fn(f64, f64) -> Opti
     if !scan::hills_pending() {
         return;
     }
+    // Always clear `hills_pending` on exit or panic so waiters never stall.
+    struct PendingGuard;
+    impl Drop for PendingGuard {
+        fn drop(&mut self) {
+            if scan::hills_pending() {
+                scan::set_hills_pending(false);
+            }
+        }
+    }
+    let _guard = PendingGuard;
     let Some(lib) = scan::library() else {
         scan::set_hills_pending(false);
         return;

@@ -64,7 +64,10 @@ impl GameWorld {
             let farshore = (!std::env::args().any(|a| a == "--no-farshore"))
                 .then(|| eo_farshore::load_or_bake(&paths.repo_root, Some(&eo_assets::default_cache_dir())).ok().flatten().map(Arc::new))
                 .flatten();
-            Arc::new(eo_player::WorldGround::with_farshore(ground, elevation.clone(), farshore))
+            Arc::new(
+                eo_player::WorldGround::with_farshore(ground, elevation.clone(), farshore)
+                    .with_detail_or_cached_relief(),
+            )
         } else {
             ground
         };

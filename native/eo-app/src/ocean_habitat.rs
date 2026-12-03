@@ -118,6 +118,9 @@ impl GroundProvider for SeaGround {
     fn surface_tile(&self, key: TileKey) -> Option<SurfaceMesh> {
         self.land.surface_tile(key)
     }
+    fn tile_spacing_m(&self, key: TileKey) -> Option<f64> {
+        self.land.tile_spacing_m(key)
+    }
     fn terrain_cuts_in(&self, min: [f64; 2], max: [f64; 2]) -> Vec<&eo_structures::TerrainCut> {
         self.land.terrain_cuts_in(min, max)
     }

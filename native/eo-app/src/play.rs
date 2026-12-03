@@ -1133,7 +1133,13 @@ fn collision_world(
         None => Arc::new(ElevationGround(elevation.clone())),
     };
     let ground: Arc<dyn GroundProvider> = if eo_player::world_ground::mountain_collision_enabled() {
-        Arc::new(eo_player::WorldGround::with_farshore(ground, elevation, world.farshore.clone()))
+        let openings = world.structures.as_ref().map(|s| s.road_openings());
+        let outcrops = eo_player::world_ground::OutcropColliders::from_global(openings).map(Arc::new);
+        Arc::new(
+            eo_player::WorldGround::with_farshore(ground, elevation, world.farshore.clone())
+                .with_detail_or_cached_relief()
+                .with_outcrops(outcrops),
+        )
     } else {
         ground
     };

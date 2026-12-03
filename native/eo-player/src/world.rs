@@ -147,6 +147,12 @@ pub trait GroundProvider: Send + Sync {
     fn surface_tile(&self, _key: TileKey) -> Option<SurfaceMesh> {
         None
     }
+    /// Optional per-tile heightfield sample spacing in game metres (for tiles
+    /// carrying 2 m detail relief so Rapier matches rendered hill vertices
+    /// without densifying flat city tiles). `None` uses `heightfield_spacing_m()`.
+    fn tile_spacing_m(&self, _key: TileKey) -> Option<f64> {
+        None
+    }
     /// True when walkable surfaces stand over other walkable surfaces (the
     /// decks of the grade-separated roads, `--structures`): the collision
     /// world's level queries (`CollisionWorld::surface_below`,
@@ -489,19 +495,44 @@ fn shape_open_cut_ground(heights: &mut [f32], n: usize, origin: [f64; 2], spacin
     }
 }
 
+/// Heightfield spacing matching the rendered 2 m relief lattice (4 steps per
+/// 8 m surveyed cell: 2.0 m at 1:1, 2.5 m at 1.25x).
+pub fn relief_spacing_m() -> f64 {
+    2.0 * eo_data::groundscale::scale()
+}
+
 /// Cook one tile: heightfield, building prisms, provider surface. Pure; runs on any thread.
 pub fn cook_tile(key: TileKey, ground: &dyn GroundProvider, buildings: &BuildingSet) -> BuiltTile {
     let t = Instant::now();
-    let spacing = heightfield_spacing_m();
     let (tx0, tz0) = key.origin();
-    // an offset lattice (`heightfield_offset_m`) starts one spacing
-    // before the tile and has one cell more, so it still covers the tile
-    // (neighbours overlap by a strip of the same surface).
-    let off = heightfield_offset_m();
-    let shifted = off != [0.0, 0.0];
-    let cells = (TILE_SIZE_M / spacing).round() as usize + usize::from(shifted);
+    let (spacing, cells, x0, z0) = if let Some(sp) = ground.tile_spacing_m(key).filter(|sp| sp.is_finite() && *sp > 0.25) {
+        // Align the tile's heightfield directly to the elevation/relief lattice
+        // (`ELEVATION_ORIGIN_SURVEYED_M * s + 4 * s + k * sp`) so every relief
+        // vertex and 8 m/10 m grid node lands on an exact heightfield sample.
+        let s = eo_data::groundscale::scale();
+        let first = ELEVATION_ORIGIN_SURVEYED_M.map(|o| o * s + 4.0 * s);
+        let snap = |t0: f64, f0: f64| -> f64 {
+            let k = ((t0 - f0) / sp).floor();
+            let v = f0 + k * sp;
+            if (v + sp - t0).abs() < 1e-9 { t0 } else { v }
+        };
+        let x0 = snap(tx0, first[0]);
+        let z0 = snap(tz0, first[1]);
+        let cx = (((tx0 + TILE_SIZE_M - x0) / sp) - 1e-9).ceil().max(1.0) as usize;
+        let cz = (((tz0 + TILE_SIZE_M - z0) / sp) - 1e-9).ceil().max(1.0) as usize;
+        (sp, cx.max(cz), x0, z0)
+    } else {
+        let spacing = heightfield_spacing_m();
+        // an offset lattice (`heightfield_offset_m`) starts one spacing
+        // before the tile and has one cell more, so it still covers the tile
+        // (neighbours overlap by a strip of the same surface).
+        let off = heightfield_offset_m();
+        let shifted = off != [0.0, 0.0];
+        let cells = (TILE_SIZE_M / spacing).round() as usize + usize::from(shifted);
+        let (x0, z0) = if shifted { (tx0 + off[0] - spacing, tz0 + off[1] - spacing) } else { (tx0, tz0) };
+        (spacing, cells, x0, z0)
+    };
     let n = cells + 1;
-    let (x0, z0) = if shifted { (tx0 + off[0] - spacing, tz0 + off[1] - spacing) } else { (tx0, tz0) };
     let span = cells as f64 * spacing;
     let mut h = vec![0f32; n * n];
     for iz in 0..n {
