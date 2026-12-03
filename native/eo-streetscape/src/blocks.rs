@@ -198,11 +198,11 @@ pub fn build_blocks_and_sidewalks(
                 continue;
             }
             if crate::geom2d::bboxes_overlap(fbb, crate::geom2d::bbox(&tc.carriageway_polygon), 3.5) {
-                let near_face = face_samples.iter().any(|&v| {
-                    crate::geom2d::distance_to_ring_boundary(v, &tc.carriageway_polygon) <= 3.5
-                });
+                let near_face = face_samples
+                    .iter()
+                    .any(|&v| crate::geom2d::distance_to_ring_boundary(v, &tc.carriageway_polygon) <= 3.5);
                 if near_face {
-                    if c.is_motorway_or_ramp() {
+                    if matches!(c.highway.as_str(), "motorway" | "motorway_link") {
                         touches_motorway = true;
                     } else if sec.has_kerb && (sec.walk_left_m > 0.1 || sec.walk_right_m > 0.1) {
                         touches_curbed_walk = true;
@@ -222,7 +222,7 @@ pub fn build_blocks_and_sidewalks(
                 let j_has_mway = j
                     .leg_mouths
                     .iter()
-                    .any(|lm| net.corridors[lm.corridor_idx].is_motorway_or_ramp());
+                    .any(|lm| matches!(net.corridors[lm.corridor_idx].highway.as_str(), "motorway" | "motorway_link"));
                 if !j_has_mway {
                     continue;
                 }
@@ -236,9 +236,9 @@ pub fn build_blocks_and_sidewalks(
                 }
             }
         }
-        // Never pave an enclosed freeway gore / viaduct abutment pit bordered by motorways/ramps
-        // (e.g. Presidio Pkwy bridge abutment cavity) as a 3 ft scored urban concrete sidewalk!
-        if touches_motorway && (!touches_curbed_walk || area_m2 < 4_500.0) {
+        // Never pave a pure freeway gore or a motorway-abutting viaduct cavity (< 3500 m^2,
+        // e.g. Presidio Pkwy bridge abutment pit) as a 3 ft scored urban concrete sidewalk.
+        if touches_motorway && (!touches_curbed_walk || area_m2 < 3_500.0) {
             continue;
         }
         let total_sw = (curb_h + furn_w + through_w).max(incident_walk);
@@ -280,7 +280,7 @@ pub fn build_blocks_and_sidewalks(
             || !matches!(c.level_kind, LevelKind::Ground | LevelKind::Ramp)
             || c.shared_plaza
             || c.is_pedestrian_only()
-            || c.is_motorway_or_ramp()
+            || matches!(c.highway.as_str(), "motorway" | "motorway_link")
         {
             continue;
         }
@@ -407,20 +407,22 @@ pub fn build_blocks_and_sidewalks(
         if j.level_id != 0 || j.polygon.len() < 3 || j.leg_mouths.len() < 2 {
             continue;
         }
-        // Never wrap pedestrian sidewalks around motorway/freeway/ramp junctions!
+        // Never wrap pedestrian sidewalks around motorway/freeway junctions (urban `trunk`
+        // boulevards like Van Ness Ave & 19th Ave have real sidewalks when `walk > 0.1`).
+        let is_freeway = |c: &crate::network::Corridor| matches!(c.highway.as_str(), "motorway" | "motorway_link");
         if j.leg_mouths
             .iter()
-            .all(|lm| net.corridors[lm.corridor_idx].is_motorway_or_ramp())
+            .all(|lm| is_freeway(&net.corridors[lm.corridor_idx]))
         {
             continue;
         }
-        // Maximum sidewalk width of any curbed non-motorway leg meeting this junction (so an embedded
+        // Maximum sidewalk width of any curbed non-freeway leg meeting this junction (so an embedded
         // 0-walk tram/service leg entering a sidewalked intersection never breaks corner
         // sidewalk continuity around the junction perimeter, while motorway barriers never count).
         let j_walk_fallback = j
             .leg_mouths
             .iter()
-            .filter(|lm| !net.corridors[lm.corridor_idx].is_motorway_or_ramp())
+            .filter(|lm| !is_freeway(&net.corridors[lm.corridor_idx]))
             .map(|lm| {
                 let s = &sections[lm.corridor_idx];
                 let wl = if s.walk_left_m > 0.1 { s.walk_left_m + s.kerb_width_left_m } else { 0.0 };
@@ -439,12 +441,12 @@ pub fn build_blocks_and_sidewalks(
             let lb = &j.leg_mouths[fillet.leg_b];
             let ca = &net.corridors[la.corridor_idx];
             let cb = &net.corridors[lb.corridor_idx];
-            if ca.is_motorway_or_ramp() && cb.is_motorway_or_ramp() {
+            if is_freeway(ca) && is_freeway(cb) {
                 continue;
             }
             let sa = &sections[la.corridor_idx];
             let sb = &sections[lb.corridor_idx];
-            let wa = if ca.is_motorway_or_ramp() {
+            let wa = if is_freeway(ca) {
                 0.0
             } else if la.at_start {
                 if sa.walk_right_m > 0.1 { sa.walk_right_m + sa.kerb_width_right_m } else { 0.0 }
@@ -453,7 +455,7 @@ pub fn build_blocks_and_sidewalks(
             } else {
                 0.0
             };
-            let wb = if cb.is_motorway_or_ramp() {
+            let wb = if is_freeway(cb) {
                 0.0
             } else if lb.at_start {
                 if sb.walk_left_m > 0.1 { sb.walk_left_m + sb.kerb_width_left_m } else { 0.0 }

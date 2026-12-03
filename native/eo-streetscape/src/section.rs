@@ -583,12 +583,26 @@ fn speed_for_corridor(c: &Corridor, rb: &Rulebook) -> Result<f64> {
     }
 }
 
+fn is_barrier_freeway(c: &Corridor) -> bool {
+    if !c.is_motorway_or_ramp() {
+        return false;
+    }
+    // Urban surface `trunk` boulevards with surveyed pedestrian sidewalks (e.g. 19th Ave,
+    // Van Ness Ave, Lombard St, Park Presidio Blvd) have real curbs and sidewalks rather
+    // than concrete freeway barriers!
+    let has_surveyed_walk = c.highway == "trunk"
+        && c.level_id == 0
+        && c.level_kind == LevelKind::Ground
+        && (c.sidewalk_left_m.is_some_and(|v| v > 0.1) || c.sidewalk_right_m.is_some_and(|v| v > 0.1));
+    !has_surveyed_walk
+}
+
 fn sidewalk_width_for_class(c: &Corridor, rb: &Rulebook) -> Result<f64> {
-    if c.kerb_free || c.rural_verge_ditch || c.is_motorway_or_ramp() {
+    if c.kerb_free || c.rural_verge_ditch || is_barrier_freeway(c) {
         return Ok(0.0);
     }
     match c.highway.as_str() {
-        "primary" | "secondary" => rb.sidewalk_width_commercial(),
+        "trunk" | "primary" | "secondary" => rb.sidewalk_width_commercial(),
         "tertiary" | "residential" | "unclassified" => rb.sidewalk_width_residential(),
         "service" | "living_street" => rb.sidewalk_width_alley(),
         _ => rb.sidewalk_width_industrial(),
@@ -890,8 +904,9 @@ pub fn build_sections(net: &CleanedNetwork, rb: &Rulebook) -> Result<Vec<Corrido
             cursor_l -= pw;
         }
 
-        // Emergency shoulders on highways, ramps, and rural roads.
-        if c.is_motorway_or_ramp() || c.rural_verge_ditch {
+        let barrier_fwy = is_barrier_freeway(c);
+        // Emergency shoulders on barrier freeways, ramps, and rural roads.
+        if barrier_fwy || c.rural_verge_ditch {
             let (sh_l, sh_r) = if c.level_kind == LevelKind::Ramp {
                 (ramp_sh_l, ramp_sh_r)
             } else {
@@ -922,7 +937,7 @@ pub fn build_sections(net: &CleanedNetwork, rb: &Rulebook) -> Result<Vec<Corrido
         }
 
         // Gutter pan on curbed streets.
-        let has_kerb = !c.kerb_free && !c.rural_verge_ditch && !c.shared_plaza && !c.is_motorway_or_ramp();
+        let has_kerb = !c.kerb_free && !c.rural_verge_ditch && !c.shared_plaza && !barrier_fwy;
         if has_kerb {
             strips.push(StripSpec {
                 ordinal: ord,
@@ -959,7 +974,7 @@ pub fn build_sections(net: &CleanedNetwork, rb: &Rulebook) -> Result<Vec<Corrido
         let mut verge_l = 0.0;
         let mut verge_r = 0.0;
 
-        if c.is_motorway_or_ramp() {
+        if barrier_fwy {
             strips.push(StripSpec {
                 ordinal: ord,
                 kind: StripKind::Barrier,
