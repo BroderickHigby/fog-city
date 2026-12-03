@@ -2076,8 +2076,11 @@ impl PropsRuntime {
         }
         cars.sort_by(|a, b| a.0.total_cmp(&b.0));
         // Ring caps, nearest first: at most the ring's cap inside each radius (cumulative).
+        // (`--lot-cars`) the car parks' cars have a budget of their own, `LOT_RING_SHARE`
+        // times the kerbs' in each ring, so a lot full of cars does not empty the kerbs.
         let mut out = vec![];
         let mut taken = 0usize;
+        let mut lot_taken = 0usize;
         let mut cap = 0usize;
         let mut ri = 0;
         let veh_scale = eo_data::groundscale::vehicles() as f32;
@@ -2090,7 +2093,8 @@ impl PropsRuntime {
                 break;
             }
             cap = cap.max(ring[..=ri].iter().map(|r| r.1).sum());
-            if taken >= cap {
+            let in_lot = c.entry == eo_props::lots::LOT_ENTRY;
+            if in_lot && lot_taken >= cap * LOT_RING_SHARE || !in_lot && taken >= cap {
                 continue;
             }
             let Some(model) = lib.model(&c.spec).or_else(|| lib.model("sedan")) else { continue };
@@ -2107,7 +2111,11 @@ impl PropsRuntime {
                 clip_phase: 0.0,
                 clip: 0,
             });
-            taken += 1;
+            if in_lot {
+                lot_taken += 1;
+            } else {
+                taken += 1;
+            }
         }
         self.parked = out;
         self.stats.parked_submitted = self.parked.len();
@@ -2158,6 +2166,13 @@ fn parked_wheel_footprint(spec: Option<&eo_props::data::VehicleSpec>, scale: f64
 ///
 /// Only carriageway samples (`carriageway_near`) within a continuous grade bound are used
 /// so a wheel close to a curb never steps up onto the raised sidewalk and tips the car.
+/// (`--lot-cars`) The car parks' parked cars may fill this many times the kerbs'
+/// ring caps (`vehicleRings`), on a budget of their own: a perf budget, set so
+/// a large lot reads full within the near rings (its stalls hold about 280 cars
+/// within 80 m of a corner at 64 % occupancy), to be trimmed if the bench's
+/// lot path says so.
+const LOT_RING_SHARE: usize = 4;
+
 fn parked_car_pose(
     x: f64,
     ref_y: f64,
@@ -2367,7 +2382,11 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
     // a tile with no street tile is the vegetation's alone (land beyond the street world),
     // unless a tunnel's bore runs under it (`--tunnels`): its lamps come through `plan_tile`.
     let planned = world.street.tiles.contains_key(&key) || !world.tunnel_lights(key).is_empty();
-    let TilePlacement { mut props, parked, lights, fittings, trees: settled } = if planned { world.plan_tile(key) } else { TilePlacement::default() }; // mut
+    let TilePlacement { mut props, mut parked, lights, fittings, trees: settled } = if planned { world.plan_tile(key) } else { TilePlacement::default() }; // mut
+    if planned {
+        // (`--garage-structures` with `--lot-cars`) the cars on the garages' decks
+        parked.extend(crate::garage_cars::cars_in_tile(&world, key));
+    }
     let veg = facts.veg.as_deref();
     let mut plants: Vec<eo_landmarks::vegetation::Plant> = vec![];
     // the park trees (tile-trees.js `plantTileTrees` over the
@@ -3159,7 +3178,7 @@ pub fn props2_poses(world: &crate::World, aspect: f32, far: f32) -> Vec<(String,
         for h in t.props.iter().filter(|p| p.model == Model::Hydrant) {
             let d0 = (h.pos[0] - soma[0]).hypot(h.pos[2] - soma[1]);
             for (_, t2) in &near {
-                for c in &t2.parked {
+                for c in t2.parked.iter().filter(|c| c.entry != eo_props::lots::LOT_ENTRY) {
                     let d = (c.pos[0] - h.pos[0]).hypot(c.pos[2] - h.pos[2]);
                     if d > 5.0 && d < 15.0 && best.as_ref().is_none_or(|b| d0 < b.0) {
                         best = Some((d0, *h, c.clone()));

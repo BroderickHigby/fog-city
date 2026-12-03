@@ -21,6 +21,8 @@ mod play;
 mod props; // props
 mod bench;
 mod boats; // the moored boats' poses each frame (on the drawn sea, the physics near the player)
+mod garage_decks; // (`--garage-structures`) the garages' decks, ramps and walls as collision
+mod garage_cars; // (`--garage-structures` with `--lot-cars`) the cars on the garages' decks
 mod yards; // the measured rear-yard fences' block of the props arena (`--yard-detail`)
 mod dive_sites;
 mod environment;
@@ -52,7 +54,7 @@ use eo_data::{CaStandards, City, DataPaths, ElevationGrid, LandCover};
 use eo_render::KitUpload;
 use eo_render::authored::AuthoredSet;
 use eo_render::kit::{KitRadii, KitSet};
-use eo_render::scene::{Scene, SceneInputs, build_scene_with_park_patches};
+use eo_render::scene::{CutSources, Scene, SceneInputs, build_scene_with_park_patches};
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
@@ -1077,6 +1079,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             | "--road-wear" | "--no-road-wear" | "--pavement-age" | "--no-pavement-age"
             | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways"
             | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings" => {}
+            // the open-air car parks' paving and stalls (opt-in in every mode, not in the play look until it wins a blind A/B)
+            "--lot-surface" | "--no-lot-surface" | "--lot-oil" | "--no-lot-oil" | "--lot-cars" | "--no-lot-cars" | "--garage-structures" | "--no-garage-structures" | "--garage-excavation" | "--no-garage-excavation" | "--garage-lights" | "--no-garage-lights" | "--garage-deck-fill" | "--no-garage-deck-fill" | "--garage-deck-finish" | "--no-garage-deck-finish" | "--garage-arrows" | "--no-garage-arrows" | "--garage-pillars" | "--no-garage-pillars" | "--garage-bays" | "--no-garage-bays" | "--garage-recorded-levels" | "--no-garage-recorded-levels" | "--garage-cores" | "--no-garage-cores" | "--garage-ceiling" | "--no-garage-ceiling" | "--kerb-stalls" | "--no-kerb-stalls" => {}
             // the CC0 set A uses (opt-in in every mode, in no tier and not in the play look): read where the
             // shaders are chosen (models.rs, eo-render cc0.rs `set_a_from_args`) and the rock library loads
             // (`--rock-variety`, eo-landmarks rocks::scan `Switches`)
@@ -1253,6 +1257,21 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --front-walk-floor   Kit floors raised to the walk beside their front; stepped fronts paved (off in all presets)\n\
     --street-pbr         Physically based street surfaces, aggregate, setts, walk relief & wear (--road-wear, --pavement-age, --grime, --street-life)\n\
     --street-survey      Surveyed street geometry: tapers, bikeways, parking & midblock crossings (--street-tapers, --bikeways, --survey-parking, --midblock-crossings)\n\
+    --lot-surface        The open-air car parks drawn as paving with surveyed stall rows and the CBC's accessible spaces (opt-in; --no-lot-surface)\n\
+    --no-lot-oil         With --lot-surface: no oil drips under the stalls\n\
+    --lot-cars           With --lot-surface: parked cars in the lots' stalls (opt-in; --no-lot-cars)\n\
+    --garage-structures  The city's multi-storey garages as open-deck parking structures: decks, columns, open bays, entrances (opt-in)\n\
+    --no-garage-excavation  With --garage-structures: leave the terrain inside the garages' footprints (the excavation off)\n\
+    --garage-lights  With --garage-structures: the decks' luminaires, lit at all hours to the CBC egress minimum (opt-in)\n\
+    --no-garage-deck-fill  With --garage-lights: no deck fill (the decks past the near luminaires' reach, and those seen from the street, unlit)\n\
+    --no-garage-deck-finish  With --garage-structures: the decks in the roof membrane they first took, unpainted (no bare concrete, no stall lines)\n\
+    --no-garage-arrows       With the deck finish: no direction arrows in the decks' drive aisles (the approved garage-aisle-arrows: CA MUTCD's 18 ft Type I arrow on the aisle's centre line, one each way near its upstream end)\n\
+    --no-garage-pillars      With --garage-structures: the plan's own column grid (some in the aisles) and white paint instead of columns along the aisles' edges at the stall lines, and where a garage is photographed its line colour and its levels' column colours\n\
+    --no-garage-bays         With the surveyed paint: no car-share or reserved bays marked (833 Mission St: four green car-share bays by the main entrance, twelve reserved on decks 1 and 2 by the entrances; their words stencilled 12 in)\n\
+    --no-garage-recorded-levels  With --garage-structures: a garage's decks from its height again where only the area guesses it (9 decks for any garage over 2,600 m2), not from its surveyed or recorded storeys (833 Mission St: 6 and the roof)\n\
+    --no-garage-cores        With --garage-structures: no stair or elevator cores (the towers set in each garage's longest wall, their doors on every deck, a headhouse over the roof)\n\
+    --no-garage-ceiling      With --garage-structures: the slab's underside in the deck's concrete and no beams, pipes or conduit under it (the built ceiling: each column's downstand beam across its stall rows, a run of pipes on hangers along each aisle, the luminaires' conduit)\n\
+    --kerb-stalls  The metered kerbs' parallel stalls marked, T and L marks from the city's meter inventory (opt-in; parking plan P10)\n\
     --signals            Modelled traffic signals, mast arms, cabinets, signs & street furniture (--signal-light, --surveyed-furniture, --stand-ins, --poster-hoardings)\n\
     --beaver-house [basic|furnished|photo|fitted]  Walkable 21 Beaver Street terrace house\n\
   Nature & Yards:\n\
@@ -1537,6 +1556,9 @@ pub struct World {
     /// Rendered landmark footways: quay aprons, pier decks and plazas.
     /// Local play uses these triangles for collision and the crowd for footing.
     pub footway_decks: Arc<Vec<[[f32; 3]; 3]>>,
+    /// (`--garage-structures`) The garages' excavations the scene's terrain was cut with, for
+    /// play's collision ground (None without the rule).
+    pub garage_cuts: Option<Arc<eo_structures::cut_ground::CutIndex>>,
     /// The drawn east sidewalk, kept at its own elevation for crowd contacts.
     pub bridge_walk: Option<Arc<eo_agents::feed::Decks>>,
     pub promenades: Vec<eo_landmarks::promenade::Surfaces>,
@@ -2255,6 +2277,19 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     } else { carpet_fn };
     // the tunnels' open cuts and portal canopies (`--structures --tunnels`; none otherwise) cut the terrain.
     let terrain_cuts = structures_job.as_ref().and_then(|j| j.world()).map(|w| w.as_ref());
+    // (`--garage-structures`) the garages the kit draws stand on their own ground deck: the terrain
+    // inside their footprints is cut out (eo-render `kit::garage_terrain_cuts`), here and in play's
+    // collision ground. None without the rule, the kit or the streets.
+    let garage_cuts: Option<Arc<eo_structures::cut_ground::CutIndex>> = match street_world.as_ref() {
+        Some(sw) if args.kit && eo_kit::garages::enabled() => {
+            let excluded: HashSet<String> = eo_kit::city::load_exclusions().iter().map(|id| id.trim_start_matches("sf-building-").to_string()).collect();
+            let skip = |k: &str| authored.group_of_record.contains_key(k) || landmark_claims.contains(k) || excluded.contains(k);
+            let cuts = eo_render::kit::garage_terrain_cuts(&city, sw, &skip);
+            eprintln!("garage excavations: {} cuts", cuts.len());
+            Some(Arc::new(eo_structures::cut_ground::CutIndex::new(cuts)))
+        }
+        _ => None,
+    };
     let mut scene = build_scene_with_park_patches(&SceneInputs { // mut (the landmarks are appended)
         city: &city,
         elevation: &elevation,
@@ -2270,7 +2305,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         skip_building: if landmark_claims.is_empty() { None } else { Some(&skip_claimed) },
         ground_tone: if cover.is_some() { Some(&ground_tone_fn) } else { None },
         smooth_terrain: args.landmarks && args.landmarks2,
-    }, terrain_cuts, park.as_ref().map(|p| &p.terrain_patches))?;
+    }, CutSources { structures: terrain_cuts, extra: garage_cuts.as_deref() }, park.as_ref().map(|p| &p.terrain_patches))?;
     if args.park_materials && let (Some(site), Some(cover)) = (&park, &cover) {
         site.tag_terrain(&mut scene, cover, land.as_deref());
     }
@@ -2445,7 +2480,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         Some(Err(_)) => anyhow::bail!("the place index loader panicked"),
         None => None,
     };
-    let mut world = World { park, places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, supermarket_layer_count, supermarket, supermarket_handles, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), pier_piles, fleet, fleet_bodies, footway_decks: Arc::new(footway_decks), bridge_walk, promenades }; // hlod
+    let mut world = World { park, places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, supermarket_layer_count, supermarket, supermarket_handles, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), pier_piles, fleet, fleet_bodies, footway_decks: Arc::new(footway_decks), garage_cuts, bridge_walk, promenades }; // hlod
     let marine = args.look.ocean_life && args.look.water;
     // the vegetation's (props.rs) and the ocean floor's ground, copied before the scene's vertices are freed.
     if marine || eo_landmarks::vegetation::switches().any() {
@@ -2588,6 +2623,21 @@ fn main() -> Result<()> {
     eo_street::options::set_bikeways(bikeways());
     eo_street::options::set_survey_parking(group_switch("survey-parking", "street-survey").unwrap_or(false));
     eo_street::options::set_midblock(group_switch("midblock-crossings", "street-survey").unwrap_or(false));
+    eo_street::options::set_lot_surface(last_switch("lot-surface").unwrap_or(false));
+    eo_street::options::set_lot_oil(last_switch("lot-oil").unwrap_or(true));
+    eo_props::lots::set_lot_cars(last_switch("lot-cars").unwrap_or(false));
+    eo_kit::garages::set_enabled(last_switch("garage-structures").unwrap_or(false));
+    eo_render::kit::set_garage_excavation(last_switch("garage-excavation").unwrap_or(true));
+    eo_kit::garages::set_lights(last_switch("garage-lights").unwrap_or(false));
+    eo_render::garage_lights::set_deck_fill(last_switch("garage-deck-fill").unwrap_or(true));
+    eo_kit::garages::set_deck_finish(last_switch("garage-deck-finish").unwrap_or(true));
+    eo_kit::garages::set_aisle_arrows(last_switch("garage-arrows").unwrap_or(true));
+    eo_kit::garages::set_pillars(last_switch("garage-pillars").unwrap_or(true));
+    eo_kit::garages::set_bays(last_switch("garage-bays").unwrap_or(true));
+    eo_kit::garages::set_recorded_levels(last_switch("garage-recorded-levels").unwrap_or(true));
+    eo_kit::garages::set_cores(last_switch("garage-cores").unwrap_or(true));
+    eo_kit::garages::set_ceiling(last_switch("garage-ceiling").unwrap_or(true));
+    eo_street::options::set_kerb_stalls(last_switch("kerb-stalls").unwrap_or(false));
     eo_street::options::set_streetscape(streetscape());
     let process_start = Instant::now();
     // `--connect ADDR|local` (online: window, --net-bench, --net-capture), see net.rs.

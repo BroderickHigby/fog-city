@@ -875,7 +875,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             | "--canyon-glass" | "--no-canyon-glass" | "--far-relief" | "--no-far-relief" | "--facade-patina" | "--no-facade-patina" | "--drip-grime" | "--no-drip-grime"
             | "--window-depth" | "--no-window-depth" | "--room-atlas" | "--no-room-atlas"
             | "--street-pbr" | "--no-street-pbr" | "--street-wear" | "--no-street-wear" | "--street-glare" | "--no-street-glare"
-            | "--road-wear" | "--no-road-wear" | "--pavement-age" | "--no-pavement-age" | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways" | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings"
+            | "--road-wear" | "--no-road-wear" | "--pavement-age" | "--no-pavement-age" | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways" | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings" | "--lot-surface" | "--no-lot-surface" | "--lot-oil" | "--no-lot-oil" | "--lot-cars" | "--no-lot-cars" | "--garage-structures" | "--no-garage-structures" | "--garage-excavation" | "--no-garage-excavation" | "--garage-lights" | "--no-garage-lights" | "--garage-deck-fill" | "--no-garage-deck-fill" | "--garage-deck-finish" | "--no-garage-deck-finish" | "--garage-arrows" | "--no-garage-arrows" | "--garage-pillars" | "--no-garage-pillars" | "--garage-bays" | "--no-garage-bays" | "--garage-recorded-levels" | "--no-garage-recorded-levels" | "--garage-cores" | "--no-garage-cores" | "--garage-ceiling" | "--no-garage-ceiling" | "--kerb-stalls" | "--no-kerb-stalls"
             | "--street-aggregate" | "--no-street-aggregate" | "--plaza-setts" | "--no-plaza-setts" | "--walk-relief" | "--no-walk-relief" | "--matte-wheel-paths" | "--no-matte-wheel-paths" | "--aged-aggregate" | "--no-aged-aggregate" => {}
             // the CC0 set A uses: opt-in, not in the play look (models.rs, eo-landmarks rocks::scan read them)
             s if eo_render::cc0::SET_A_FLAGS.contains(&s) => {}
@@ -1275,7 +1275,14 @@ fn collision_world(
         });
     }
     let ground: Arc<dyn GroundProvider> = match &world.street {
-        Some(s) => Arc::new(StreetGround::new(s.world.clone(), world.structures.clone())),
+        Some(s) => {
+            let g = StreetGround::new(s.world.clone(), world.structures.clone());
+            // (`--garage-structures`) the terrain the scene leaves out under the garages
+            Arc::new(match &world.garage_cuts {
+                Some(c) => g.with_extra_cuts(c.clone()),
+                None => g,
+            })
+        }
         None => Arc::new(ElevationGround(Arc::new(eo_data::ElevationGrid::load(&world.paths)?))),
     };
     let ground: Arc<dyn GroundProvider> = match &world.park {
@@ -1296,6 +1303,15 @@ fn collision_world(
     }
     if let Some(park) = &world.park {
         park.exclude_walkable_buildings(&world.city, &mut buildings);
+    }
+    if let Some(s) = world.street.as_ref().filter(|_| eo_kit::garages::enabled()) {
+        // (`--garage-structures`) each garage's decks, ramps, walls and columns in place of its footprint's box
+        for (key, part) in crate::garage_decks::collision_parts(&s.world) {
+            if let Some(index) = world.city.buildings.iter().position(|b| b.id == key) {
+                for ids in buildings.by_tile.values_mut() { ids.retain(|&id| id as usize != index); }
+            }
+            decks.parts.push(part);
+        }
     }
     let ground = crate::ocean_habitat::swim_ground(world, ground);
     let mut collision = CollisionWorld::new(ground, Arc::new(buildings.with_decks(decks)), threads);
