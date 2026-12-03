@@ -40,18 +40,16 @@ struct Rest {
     landing: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Shown {
-    lift: usize,
-    car: eo_player::lift::CarState,
-    /// after its ride: the seconds since it ended (None: on the ride; INFINITY: parked)
-    after: Option<f64>,
-}
-
 pub struct LiftVisuals {
     parts: Vec<Part>,
     rests: Vec<Rest>,
-    shown: Option<Shown>,
+    /// Each lift's shaft: the first lift whose car stands in the same plan place (a station's three lifts share
+    /// one shaft and one car: only one of them is drawn at a time).
+    shaft: Vec<usize>,
+    /// Where each lift's car is drawn now (None: out of sight).
+    cars: Vec<Option<eo_player::lift::CarState>>,
+    /// After a ride: its lift, its car as it arrived, the seconds since the ride ended.
+    after: Option<(usize, eo_player::lift::CarState, f64)>,
     started: bool,
 }
 
@@ -59,6 +57,11 @@ pub struct LiftVisuals {
 fn frame(yaw: f64) -> (DVec3, DVec3) {
     let f = DVec3::new(yaw.sin(), 0.0, yaw.cos());
     (f, DVec3::new(-f.z, 0.0, f.x))
+}
+
+/// One lift's car at rest at its bottom stop, doors shut.
+fn at_rest(r: &Rest) -> eo_player::lift::CarState {
+    eo_player::lift::CarState { centre: r.centre, yaw: r.yaw, doors: 0.0, speed: 0.0 }
 }
 
 impl LiftVisuals {
@@ -102,7 +105,12 @@ impl LiftVisuals {
             let stops = [eo_player::lift::car_at(l, false), eo_player::lift::car_at(l, true)];
             rests[i].landing = out.iter().any(|p| matches!(p.role, Role::Landing(_)) && stops.iter().any(|c| (*c - p.car).length() < 0.5));
         }
-        Self { parts: out, rests, shown: None, started: false }
+        let shaft: Vec<usize> = (0..rests.len())
+            .map(|i| (0..=i).find(|&j| (rests[j].centre.x - rests[i].centre.x).hypot(rests[j].centre.z - rests[i].centre.z) < 0.3).unwrap_or(i))
+            .collect();
+        // between rides: a shaft's car parked at its first lift's bottom stop (behind landing doors), a tower's none
+        let cars = (0..rests.len()).map(|i| (shaft[i] == i && rests[i].landing).then(|| at_rest(&rests[i]))).collect();
+        Self { parts: out, rests, shaft, cars, after: None, started: false }
     }
 
     /// The parts it moves.
@@ -113,37 +121,52 @@ impl LiftVisuals {
     /// The frame's writes: the ride's car (`ride`: its lift and state) or the last one's after it, `dt` s since
     /// the last frame. Each part to write: its first vertex and its vertices; none when nothing moved.
     pub fn update(&mut self, ride: Option<(usize, eo_player::lift::CarState)>, dt: f64) -> Vec<(u32, Vec<Vertex>)> {
-        let before = self.shown;
-        self.shown = match (ride, before) {
-            (Some((lift, car)), _) => Some(Shown { lift, car, after: None }),
-            (None, Some(s)) if s.after == Some(f64::INFINITY) => Some(s),
-            (None, Some(s)) => {
-                let t = s.after.unwrap_or(0.0) + dt;
-                if t >= DWELL_S + CLOSE_S {
-                    // closed: parked behind landing doors, or out of sight
-                    self.rests[s.lift].landing.then_some(Shown { car: eo_player::lift::CarState { doors: 0.0, ..s.car }, after: Some(f64::INFINITY), ..s })
-                } else {
-                    let x = ((t - DWELL_S) / CLOSE_S).clamp(0.0, 1.0);
-                    Some(Shown { car: eo_player::lift::CarState { doors: 1.0 - x * x * (3.0 - 2.0 * x), ..s.car }, after: Some(t), ..s })
+        let before = self.cars.clone();
+        let show = |cars: &mut Vec<Option<eo_player::lift::CarState>>, shaft: &[usize], l: usize, c: Option<eo_player::lift::CarState>| {
+            // one car to a shaft: the others in it out of sight
+            for m in 0..cars.len() {
+                if m != l && shaft[m] == shaft[l] {
+                    cars[m] = None;
                 }
             }
-            (None, None) => None,
+            cars[l] = c;
         };
-        if self.started && self.shown == before {
+        match (ride, self.after) {
+            (Some((l, c)), _) => {
+                show(&mut self.cars, &self.shaft, l, Some(c));
+                self.after = Some((l, c, 0.0));
+            }
+            (None, Some((l, c, t))) => {
+                let t = t + dt;
+                if t >= DWELL_S + CLOSE_S {
+                    // closed: parked behind landing doors, or out of sight
+                    let parked = self.rests[l].landing.then_some(eo_player::lift::CarState { doors: 0.0, ..c });
+                    show(&mut self.cars, &self.shaft, l, parked);
+                    self.after = None;
+                } else {
+                    let x = ((t - DWELL_S) / CLOSE_S).clamp(0.0, 1.0);
+                    show(&mut self.cars, &self.shaft, l, Some(eo_player::lift::CarState { doors: c.doors * (1.0 - x * x * (3.0 - 2.0 * x)), ..c }));
+                    self.after = Some((l, c, t));
+                }
+            }
+            (None, None) => {}
+        }
+        if self.started && self.cars == before {
             return vec![];
         }
         let first = !self.started;
         self.started = true;
         let mut writes = vec![];
         for p in &self.parts {
-            let mine = self.shown.filter(|s| s.lift == p.lift);
-            let verts = match (p.role, mine) {
-                (Role::Car | Role::Door(_), Some(s)) => Some(self.placed(p, s.car)),
-                // out of sight: a tower's car between rides (at the start, and once its doors have closed)
-                (Role::Car | Role::Door(_), None) if !self.rests[p.lift].landing && (first || before.is_some_and(|b| b.lift == p.lift)) => Some(collapsed(&p.rest)),
-                (Role::Landing(side), _) => {
+            let changed = first || self.cars[p.lift] != before[p.lift];
+            let verts = match p.role {
+                Role::Car | Role::Door(_) if changed => Some(match self.cars[p.lift] {
+                    Some(c) => self.placed(p, c),
+                    None => collapsed(&p.rest),
+                }),
+                Role::Landing(side) => {
                     // a landing's doors open with the car standing behind them
-                    let open = self.shown.filter(|s| (s.car.centre - p.car).length() < 0.5).map_or(0.0, |s| s.car.doors);
+                    let open = self.cars.iter().flatten().filter(|c| (c.centre - p.car).length() < 0.5).map(|c| c.doors).fold(0.0, f64::max);
                     Some(slid(&p.rest, open, side, self.rests[p.lift].yaw))
                 }
                 _ => None,
@@ -197,6 +220,34 @@ fn slid(rest: &[Vertex], open: f64, side: f64, yaw: f64) -> Vec<Vertex> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_ridden_car_moves_with_its_ride_and_its_shaft_shows_one_car() {
+        use eo_player::LiftDef;
+        let def = |id: &str, top: f64| LiftDef { id: id.into(), name: "top".into(), bottom_name: "bottom".into(), bottom: DVec3::ZERO, bottom_yaw: 0.0, top: DVec3::new(0.0, top, 0.0), top_yaw: 0.0, speed: 1.0, accel: 1.0 };
+        let lifts = vec![def("a", 6.0), def("b", 12.0)];
+        let c = eo_player::lift::car_at(&lifts[0], false);
+        let v = |p: DVec3| Vertex { pos: [p.x as f32, p.y as f32, p.z as f32], normal: 0, color: 0 };
+        let tri = [v(c), v(c + DVec3::X), v(c + DVec3::Y)];
+        let scene: Vec<Vertex> = tri.iter().chain(tri.iter()).copied().collect();
+        let parts = vec![("access:a:lift-car".to_string(), 0, 3), ("access:b:lift-car".to_string(), 3, 3)];
+        let mut lv = LiftVisuals::new(&scene, &parts, &lifts);
+        // between rides a tower's cars are out of sight: each collapsed to a point
+        let w = lv.update(None, 0.0);
+        assert_eq!(w.len(), 2);
+        assert!(w.iter().all(|(_, vs)| vs.iter().all(|x| x.pos == vs[0].pos)));
+        // riding b up: its car where the ride has it, a's untouched
+        let r = eo_player::lift::LiftRide { lift: 1, up: true, step: eo_player::lift::phases(&lifts[1]).close + 300 };
+        let car = eo_player::lift::car_state(&lifts[1], r);
+        assert!(car.centre.y > 1.0 && car.centre.y < 12.0, "mid-travel {car:?}");
+        let w = lv.update(Some((1, car)), 1.0 / 60.0);
+        assert_eq!(w.len(), 1, "only the ridden car is written");
+        let (at, vs) = &w[0];
+        assert_eq!(*at, 3);
+        assert!((DVec3::new(vs[0].pos[0] as f64, vs[0].pos[1] as f64, vs[0].pos[2] as f64) - car.centre).length() < 1e-4);
+        // the same frame again: nothing to write
+        assert!(lv.update(Some((1, car)), 1.0 / 60.0).is_empty());
+    }
 
     #[test]
     fn the_right_of_a_car_is_the_right_seen_from_in_it() {
