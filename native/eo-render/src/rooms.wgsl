@@ -1214,6 +1214,7 @@ fn rm_hybrid_room(
         depth * mix(0.35, 0.85, rm_h(seed, 85.0)),
     );
     var wg_hide = 0.0;
+    var wg_cov = 0.0;
 // sf:HYBRID_ROOMS+
 
     for (var ci = 0; ci < 3; ci = ci + 1) {
@@ -1421,6 +1422,9 @@ fn rm_hybrid_room(
                 let fold = rm_filtered(sin(cov_xy.x * 16.0 + seed * 37.0) * 0.16 + sin(cov_xy.x * 6.5 + seed * 11.0) * 0.09, 0.0, glass_fp, 0.22) + 0.82;
                 let ccol = mix(mix(vec3<f32>(0.80, 0.75, 0.65), vec3<f32>(0.48, 0.24, 0.20), step(0.64, rm_h(seed, 33.0))), vec3<f32>(0.28, 0.36, 0.46), step(0.84, rm_h(seed, 33.0)));
                 radiance = mix(radiance, ccol * fold * light_rad * 0.48 + radiance * 0.12, c_edge);
+// sf:HYBRID_ROOMS&WINDOW_GLASS+
+                wg_cov = c_edge;
+// sf:HYBRID_ROOMS+
                 day_room = mix(day_room, ccol * fold * 0.24, c_edge);
                 ws_rad = mix(ws_rad, (ccol * fold / LK_PI) * ws_cov_e * 0.82, c_edge);
             }
@@ -1431,12 +1435,18 @@ fn rm_hybrid_room(
                 let gap = rm_filtered(rm_ss(0.72, 0.84, slat), 0.20, glass_fp, 0.044) * detail;
                 let bcol = mix(vec3<f32>(0.78, 0.75, 0.68), vec3<f32>(0.48, 0.35, 0.22), step(0.68, rm_h(seed, 36.0)));
                 radiance = mix(radiance, mix(bcol * light_rad * 0.42, radiance * 0.72, gap), covered);
+// sf:HYBRID_ROOMS&WINDOW_GLASS+
+                wg_cov = covered * (1.0 - gap);
+// sf:HYBRID_ROOMS+
                 day_room = mix(day_room, mix(bcol * 0.25, day_room * 0.58, gap), covered);
                 ws_rad = mix(ws_rad, mix((bcol / LK_PI) * ws_cov_e * 0.80, ws_rad * 0.72, gap), covered);
             }
         } else if (style < 0.62) {
             let fold = rm_filtered(sin(cov_xy.x * 19.0 + seed * 23.0) * 0.09, 0.0, glass_fp, 0.18) + 0.92;
             radiance = radiance * 0.55 + light_rad * vec3<f32>(0.26, 0.25, 0.23) * fold;
+// sf:HYBRID_ROOMS&WINDOW_GLASS+
+            wg_cov = 0.8;
+// sf:HYBRID_ROOMS+
             day_room = day_room * 0.55 + vec3<f32>(0.085, 0.082, 0.076) * fold;
             ws_rad = ws_rad * 0.52 + (vec3<f32>(0.78, 0.76, 0.72) * fold / LK_PI) * ws_cov_e * 0.34;
         }
@@ -1497,7 +1507,10 @@ fn rm_hybrid_room(
             let shade = 1.0 - rm_ss(0.12, 0.19, dp);
             let halo = exp(-dp * dp / 0.09) * 0.22;
             let warm = mix(vec3<f32>(1.0), lamp_tint, 0.6) * vec3<f32>(1.0, 0.86, 0.66);
-            radiance = radiance + warm * light_rad * ((shade * 8.0 + halo) * (1.0 - 0.85 * min(wg_hide, 1.0)) * exp2(0.5 * wg_ev));
+            // a curtain, blind or sheer between: the lamp is a glow on the fabric, not a shade (curtains glow)
+            let fabric = exp(-dp * dp / 0.35) * 1.4;
+            let seen = (shade * 8.0 + halo) * (1.0 - wg_cov) + fabric * wg_cov;
+            radiance = radiance + warm * light_rad * (seen * (1.0 - 0.85 * min(wg_hide, 1.0)) * exp2(0.5 * wg_ev));
         }
     }
 // sf:HYBRID_ROOMS+
