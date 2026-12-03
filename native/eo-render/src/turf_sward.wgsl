@@ -112,14 +112,14 @@ fn ts_field_fw(xz: vec2<f32>, p: TsPatch, fw: f32) -> TsField {
         + mix(0.5, ts_noise(ts_turn(q / 2.1, 2.0) + vec2<f32>(5.1, 8.8)), k2) * 0.26
         + mix(0.5, ts_noise(ts_turn(xz / 0.7, 0.4) + vec2<f32>(7.7, 1.3)), k3) * 0.12;
     let thr = 0.715 - 0.41 * pr.cure;
-    let base_cure = smoothstep(thr - 0.06, thr + 0.06, cn - 0.08 * vig);
+    let base_cure = smoothstep(thr - 0.1, thr + 0.1, cn - 0.08 * vig);
     // the worn band along the lawn's edge, ragged
     let rag = mix(0.5, ts_noise(ts_turn(xz / 0.55, 1.3) + vec2<f32>(2.2, 4.9)), k3) - 0.5;
     let edge = 1.0 - smoothstep(0.0, pr.edge_band_m, p.edge_m + rag * 0.4 * pr.edge_band_m);
     let wear = clamp(max(p.wear * pr.wear_resp, edge * 0.8), 0.0, 1.0);
     // worn ground cures in a ragged mottle of straw and green, never a flat sheet
     let wrag = mix(0.5, ts_noise(ts_turn(xz / 0.9, 0.7) + vec2<f32>(4.4, 3.1)), k3) - 0.5;
-    let worn_cure = smoothstep(0.15, 0.8, wear + wrag * 0.5) * 0.85;
+    let worn_cure = smoothstep(0.2, 0.9, wear + wrag * 0.5) * 0.75;
     let cure = clamp(max(base_cure, worn_cure), 0.0, 1.0);
     let soil = smoothstep(0.62, 1.0, wear + (mix(0.5, ts_noise(xz / 0.45 + vec2<f32>(9.9, 0.3)), k3) - 0.5) * 0.5) * 0.75;
     let thatch = clamp(cure * 0.55 + wear * 0.45, 0.0, 1.0);

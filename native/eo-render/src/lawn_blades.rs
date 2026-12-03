@@ -700,6 +700,7 @@ impl LawnBladesData {
             }
         }
 
+        let t_a = t0.elapsed().as_secs_f64() * 1e3;
         // Pass B: relief patches -> overwrite matching chunks with exact quarter-cell relief vertices.
         for &oi in &patches_fine {
             let bv = objects[oi].base_vertex as usize;
@@ -741,6 +742,7 @@ impl LawnBladesData {
             return None;
         }
 
+        let t_b = t0.elapsed().as_secs_f64() * 1e3;
         // Build tight 2D chunk index grid.
         let mut min_cx = i32::MAX;
         let mut max_cx = i32::MIN;
@@ -919,6 +921,7 @@ impl LawnBladesData {
             }
         }
 
+        let t_c = t0.elapsed().as_secs_f64() * 1e3;
         // Pass D: extract curated park palms/trees/shrubs for darker lush trunk-base & canopy moisture rings.
         let mut trees: Vec<[f32; 4]> = Vec::new();
         if eo_landmarks::vegetation::switches().coastal_trees && eo_landmarks::vegetation::dolores_foliage() {
@@ -1006,6 +1009,9 @@ impl LawnBladesData {
         }
 
         let ms = t0.elapsed().as_secs_f64() * 1e3;
+        if tended {
+            eprintln!("lawn sward: build phases (ms): tiles {t_a:.1}, relief {:.1}, hardscape {:.1}, trees {:.1}", t_b - t_a, t_c - t_b, ms - t_c);
+        }
         eprintln!(
             "{}: {} park lawn chunks ({}x{} grid, {:.1} m chunks / {:.2} m step, {} tree rings, {:.1} MB), built in {:.1} ms",
             if tended { "lawn sward" } else { "lawn blades" },

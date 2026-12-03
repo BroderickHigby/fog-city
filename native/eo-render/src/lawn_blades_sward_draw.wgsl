@@ -26,7 +26,7 @@ struct SwClump {
 struct SwDraw {
     // x, y the wind's direction (x, z), z the sway at a blade tip (m), w storm 0..1
     wind: vec4<f32>,
-    // x the clock (s), y the clump pitch (m), z the crown radius (m), w unused
+    // x the clock (s), y the clump pitch (m), z the crown radius (m), w the thatch floor's reach (m)
     clock: vec4<f32>,
 };
 
@@ -39,7 +39,8 @@ struct SwOut {
     @location(1) n_terr: vec3<f32>,
     @location(2) n_blade: vec3<f32>,
     @location(3) albedo: vec3<f32>,
-    // x height fraction (0 root .. 1 tip; -1 the floor), y where the torn tip starts, z preset, w the tip's straw
+    // x height fraction (0 root .. 1 tip; -1 the floor), y where the torn tip starts, z preset,
+    // w (the floor) the canopy height its light is taken at
     @location(4) blade: vec4<f32>,
 };
 
@@ -119,16 +120,22 @@ fn sward_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) ->
             default: {}
         }
         let a = seed * 6.2831853;
-        let half_side = sw_draw.clock.y * 0.72;
+        // shrinks to nothing toward its reach (no pop)
+        let reach = sw_draw.clock.w;
+        let dcam = distance(root, frame.cam_pos.xyz);
+        let half_side = sw_draw.clock.y * 0.8 * (1.0 - smoothstep(reach - 1.5, reach, dcam));
         let qr = ts_turn(q, a) * half_side;
         let world = root + n_terr * 0.012 + t1 * qr.x + t2 * qr.y;
         out.clip = frame.view_proj * vec4<f32>(world, 1.0);
         out.world = world;
         out.n_terr = n_terr;
         out.n_blade = n_terr;
-        let thatch = mix(pr.soil, pr.straw * 0.6, 0.5);
-        out.albedo = mix(green * 0.8, thatch, clamp(0.45 + 0.45 * cure + 0.25 * fld.y, 0.0, 1.0)) * mix(0.85, 1.1, sw_hb(seed, 99u, 0x3u));
-        out.blade = vec4<f32>(-1.0, 2.0, f32(preset), 0.0);
+        // dead leaves and stems: the canopy's own colour going to straw and soil
+        let thatch = mix(pr.straw * 0.8, pr.soil, 0.35);
+        out.albedo = mix(green * pr.leaf_gain * 0.75, thatch, clamp(0.35 + 0.4 * cure + 0.25 * fld.y, 0.0, 1.0)) * mix(0.88, 1.08, sw_hb(seed, 99u, 0x3u));
+        // its light: the canopy floor's, opener where the edge and the wear thin the canopy
+        let open = clamp(max(c.lod.z * (1.0 - pr.edge_d), fld.y * 0.5), 0.0, 1.0);
+        out.blade = vec4<f32>(-1.0, 2.0, f32(preset), mix(0.15, 0.9, open));
         return out;
     }
 
@@ -190,10 +197,8 @@ fn sward_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) ->
     let bj = sw_hb(seed, i, 0x16u);
     var alb = green * mix(0.82, 1.16, sw_hb(seed, i, 0x17u));
     alb = alb * mix(vec3<f32>(1.0), vec3<f32>(0.8, 0.92, 0.82), c.moist * 0.6);
-    var tip_straw = smoothstep(0.1, 0.6, cure) * 0.5;
     if (bj < cure) {
         alb = mix(pr.straw, pr.soil, 0.3 * sw_hb(seed, i, 0x18u)) * mix(0.78, 1.15, sw_hb(seed, i, 0x19u));
-        tip_straw = 0.0;
     }
     out.clip = frame.view_proj * vec4<f32>(world, 1.0);
     out.world = world;
@@ -202,7 +207,7 @@ fn sward_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) ->
     out.albedo = alb;
     // the torn mown tip: its last 1-3 mm paler
     let tip_m = mix(0.001, 0.003, sw_hb(seed, i, 0x1au));
-    out.blade = vec4<f32>(t, 1.0 - tip_m / max(bh, 0.005), f32(preset), tip_straw);
+    out.blade = vec4<f32>(t, 1.0 - tip_m / max(bh, 0.005), f32(preset), 0.0);
     return out;
 }
 
@@ -217,12 +222,11 @@ fn sw_shade(in: SwOut, front: bool) -> vec4<f32> {
     let preset = u32(in.blade.z + 0.5);
     let pr = ts_preset(preset);
     let tp = TsPatch(preset, 0.0, 1.0e4);
-    let t = select(clamp(in.blade.x, 0.0, 1.0), 0.0, is_floor);
+    let t = select(clamp(in.blade.x, 0.0, 1.0), in.blade.w, is_floor);
     var alb = in.albedo;
     if (!is_floor && in.blade.x > in.blade.y) {
         alb = mix(alb, pr.straw * 0.95, 0.5);
     }
-    alb = mix(alb, pr.straw, in.blade.w * smoothstep(0.55, 1.0, t));
     let l = look.key_dir.xyz;
     let c = ts_canopy_light(select(alb * pr.leaf_gain, alb, is_floor), nb, v, l, t, tp);
 

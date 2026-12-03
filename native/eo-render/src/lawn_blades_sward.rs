@@ -16,7 +16,8 @@
 //!   (coverage kept) and never below 0.85 px. The blades fade from `FADE_START_M` to
 //!   `FADE_END_M`, where the ground's material (turf_sward.wgsl `ts_surface`) carries the
 //!   same field. A clump writes one instance per 4 blades; its first carries a thatch floor
-//!   quad to `FLOOR_M` (the canopy floor's light: the dark gaps of a real close-up).
+//!   quad to `FLOOR_M` (the canopy floor's light, about 0.3 of the top's: the dark gaps of a
+//!   real close-up; opener where the edge or the wear thins the canopy).
 //! - **Light.** Per blade: the shadow map at the blade, the canopy's self-shadow on the sun
 //!   and the sky (exp(-k L (1 - t)^2), `ts_canopy_light`), the ambient through `look_light`
 //!   from the blade's own normal and the canopy AO, the light through the leaf from the sun
@@ -81,8 +82,9 @@ pub const FULL_M: f32 = 4.5;
 /// The blades fade into the ground's material between these (m).
 pub const FADE_START_M: f32 = 14.0;
 pub const FADE_END_M: f32 = 21.0;
-/// The thatch floor quads reach to about here (m, plus up to 3 m by the clump's hash).
-pub const FLOOR_M: f32 = 8.0;
+/// The thatch floor quads reach to here (m), shrinking over its last 1.5 m: the dark gaps of
+/// a lawn seen from close above; past it the blades hide the floor.
+pub const FLOOR_M: f32 = 4.5;
 /// The worn edge's search radius (m): past the widest preset band.
 pub const EDGE_SEARCH_M: f32 = 1.6;
 /// Chunk slots kept for patch-only chunks past the terrain's.
@@ -1083,7 +1085,7 @@ impl SwardGpu {
         // mown blades sway 1-3 cm at the tip (brief; INFERRED)
         let sway = 0.012 + 0.018 * storm.clamp(0.0, 1.0);
         let t = look.sky.world_time().rem_euclid(3600.0) as f32;
-        let w = SwDraw { wind: [dir[0], dir[1], sway, storm], clock: [t, CLUMP_PITCH_M, CLUMP_PITCH_M * 0.62, 0.0] };
+        let w = SwDraw { wind: [dir[0], dir[1], sway, storm], clock: [t, CLUMP_PITCH_M, CLUMP_PITCH_M * 0.62, FLOOR_M] };
         queue.write_buffer(&self.draw_u, 0, bytemuck::bytes_of(&w));
     }
 

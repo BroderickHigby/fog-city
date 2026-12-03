@@ -289,7 +289,7 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
     var width = pr.blade_w_m / sqrt(max(keep, 0.04));
     width = max(width, 0.85 * sw.lod.w * dist);
     let h = pr.height_m * (1.0 + pr.height_jitter * (h3 * 2.0 - 1.0)) * mix(1.0, pr.edge_h, f.edge) * mix(1.0, 0.72, f.cure) * mix(1.0, 1.12, lush) * fade;
-    let floor_on = dist < sw.misc.y + 3.0 * h4;
+    let floor_on = dist < sw.misc.y;
     var groups = u32(ceil(max(n_f, 0.0) / 4.0));
     if (groups == 0u && floor_on) {
         groups = 1u;
