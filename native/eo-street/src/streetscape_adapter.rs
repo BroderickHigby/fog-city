@@ -32,13 +32,24 @@ struct StreetWorldSampler<'a>(&'a StreetWorld);
 
 impl<'a> ElevationSampler for StreetWorldSampler<'a> {
     fn sample_ground(&self, x: f64, z: f64) -> f64 {
-        let g = self.0.terrain.ground(x, z);
-        let floor = self.0.carpet_y(x, z) - 0.36;
-        let base = g.max(floor);
+        let g_raw = self.0.terrain.ground(x, z);
+        let g_cut = self.0.ground(x, z);
+        // `eo-streetscape` adds `heights.road_lift_m = curb_height_m * 3.0` on top of `sample_ground`,
+        // whereas `eo-street` + `eo-structures` lands at `g_cut + self.0.o.road_lift` inside tunnel
+        // approach cuts (e.g. Presidio Parkway). Preserve exact cut floor without lifting back up to
+        // the uncut hillside carpet!
+        let ss_road_lift = self.0.o.curb_face_height * 3.0;
+        let in_cut = g_cut < g_raw - 0.02;
+        let base = if in_cut {
+            g_cut + self.0.o.road_lift - ss_road_lift
+        } else {
+            let floor = self.0.carpet_y(x, z) - 0.36;
+            g_raw.max(floor)
+        };
         // When `--structures` stage A6 raised/cut street approaches (`self.geoms[ei].datums`)
         // to meet viaduct decks or tunnel portals (e.g. Presidio Pkwy), adopt the exact solved
         // A6 landing datum on the approach carriageway so streetscape meets decks to 0.000 m
-        // instead of sinking underneath concrete pier caps and abutment walls!
+        // instead of sinking underneath concrete pier caps or burying parapet walls!
         if self.0.o.structures.is_some() || !self.0.o.landings.is_empty() {
             let tk = crate::tile_key(x, z);
             if let Some(refs) = self.0.tiles.get(&tk) {
@@ -53,8 +64,10 @@ impl<'a> ElevationSampler for StreetWorldSampler<'a> {
                     if i + 1 >= geom.stations.len() {
                         continue;
                     }
-                    let r0 = geom.datums[i] - (self.0.ground(geom.stations[i].x, geom.stations[i].z) + self.0.o.road_lift);
-                    let r1 = geom.datums[i + 1] - (self.0.ground(geom.stations[i + 1].x, geom.stations[i + 1].z) + self.0.o.road_lift);
+                    let g0_raw = self.0.terrain.ground(geom.stations[i].x, geom.stations[i].z);
+                    let g1_raw = self.0.terrain.ground(geom.stations[i + 1].x, geom.stations[i + 1].z);
+                    let r0 = geom.datums[i] - (g0_raw + self.0.o.road_lift);
+                    let r1 = geom.datums[i + 1] - (g1_raw + self.0.o.road_lift);
                     if r0.abs() < 0.05 && r1.abs() < 0.05 {
                         continue;
                     }
@@ -73,7 +86,7 @@ impl<'a> ElevationSampler for StreetWorldSampler<'a> {
                     let reach = e.half + 2.5;
                     if dist <= reach {
                         let d_at = geom.datums[i] + (geom.datums[i + 1] - geom.datums[i]) * t;
-                        let target = d_at - self.0.o.road_lift;
+                        let target = d_at - ss_road_lift;
                         let w = if dist <= e.half + 0.5 {
                             1.0
                         } else {
@@ -367,8 +380,9 @@ impl StreetWorld {
             false
         };
 
+        let sampler = StreetWorldSampler(self);
         let walk_y = |p: P2| -> f64 {
-            let g = self.terrain.ground(p[0], p[1]) + sw.heights.road_lift_m;
+            let g = sampler.sample_ground(p[0], p[1]) + sw.heights.road_lift_m;
             sw.heights.sidewalk_y(g, 1.5)
         };
 
@@ -511,6 +525,11 @@ impl StreetWorld {
                 }
                 let out_n = if inward { [-dz / l, dx / l] } else { [dz / l, -dx / l] };
                 let mid = [(a[0] + c[0]) * 0.5, (a[1] + c[1]) * 0.5];
+                // Never emit terrain verge skirts inside an `eo-structures` tunnel/viaduct cut
+                // (e.g. Presidio Parkway concrete retaining walls).
+                if self.ground(mid[0], mid[1]) < self.terrain.ground(mid[0], mid[1]) - 0.05 {
+                    continue;
+                }
                 let probe = [mid[0] + out_n[0] * 0.35, mid[1] + out_n[1] * 0.35];
                 if point_on_road(probe) {
                     continue;
@@ -565,18 +584,22 @@ impl StreetWorld {
                 edges[i] = EdgeInfo { active: true, urban, out_n, reach, max_clear };
             }
             // Bridge single-edge doorway/recess gaps between adjacent urban frontage edges so
-            // Market St & downtown blocks never punch jagged grass teeth between storefronts!
+            // Market St & downtown blocks never punch jagged grass teeth between storefronts, and
+            // demote isolated 1-edge long reaches grazing a far corner along an open lot!
             let raw_urban: Vec<bool> = edges.iter().map(|e| e.active && e.urban).collect();
             for i in 0..n {
-                if !edges[i].active || edges[i].urban || edges[i].max_clear < 0.4 {
+                if !edges[i].active {
                     continue;
                 }
                 let prev = (i + n - 1) % n;
                 let next = (i + 1) % n;
-                if raw_urban[prev] && raw_urban[next] {
+                if !edges[i].urban && edges[i].max_clear >= 0.4 && raw_urban[prev] && raw_urban[next] {
                     let avg_r = 0.5 * (edges[prev].reach + edges[next].reach);
                     edges[i].urban = true;
                     edges[i].reach = avg_r.min(edges[i].max_clear).max(0.4);
+                } else if edges[i].urban && !raw_urban[prev] && !raw_urban[next] && edges[i].reach > 4.2 {
+                    edges[i].urban = false;
+                    edges[i].reach = 4.0f64.min(edges[i].max_clear.max(0.8));
                 }
             }
             // Smooth urban frontage reach along consecutive urban edges (2 passes) so outer
