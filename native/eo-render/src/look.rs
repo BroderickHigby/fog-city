@@ -1837,6 +1837,10 @@ pub struct ShaderFeatures {
     /// Pillar 5 Karis-averaged firefly-free bloom prefilter (`--bloom-karis`; `SF_BLOOM_KARIS`,
     /// `// sf:BLOOM_KARIS+`). Opt-in (`ALL` and `NONE` leave it false).
     pub bloom_karis: bool,
+    /// The windows' glass, rooms and night light (`--window-glass`; `// sf:WINDOW_GLASS`,
+    /// `// sf:WINDOW_GLASS_ALL`: rooms.wgsl, rt_reflect.wgsl; `hybrid_rooms::window_glass_from_args`).
+    /// Compiled in only with the switch (no runtime gate): `ALL` and `NONE` leave it false.
+    pub window_glass: bool,
 }
 
 impl ShaderFeatures {
@@ -1876,6 +1880,7 @@ impl ShaderFeatures {
         dof: false,
         motion_blur: false,
         bloom_karis: false,
+        window_glass: false,
     };
     /// No opt-in feature compiled in (the default frame's pipelines: the
     /// features on by default, `phys_sky`, `ap_lut`, `far_facade`, `volumetric_clouds` and `weather_fx`, stay in).
@@ -1911,6 +1916,7 @@ impl ShaderFeatures {
         dof: false,
         motion_blur: false,
         bloom_karis: false,
+        window_glass: false,
     };
 
     /// The features the look's options ask for, with the world's (`structures`,
@@ -2001,6 +2007,7 @@ impl ShaderFeatures {
             dof: o.sky.dof,
             motion_blur: o.sky.motion_blur,
             bloom_karis: o.sky.bloom_karis,
+            window_glass: crate::hybrid_rooms::window_glass_from_args(),
         }
     }
 
@@ -2390,6 +2397,10 @@ fn sf_select_with(src: &str, weather_fx_floor: bool, aaa_buildings: bool) -> Str
         "DOF" => f.dof,
         "MOTION_BLUR" => f.motion_blur,
         "BLOOM_KARIS" => f.bloom_karis,
+        // (`--window-glass`) the windows' glass, rooms and night light: `WINDOW_GLASS` the city's
+        // near pipelines (not the props', agents' or far layer's), `WINDOW_GLASS_ALL` the traced passes
+        "WINDOW_GLASS" => f.window_glass && weather_fx_floor,
+        "WINDOW_GLASS_ALL" => f.window_glass,
         _ => false,
     };
     // `A|B`: either bit in (code two features share); `A&B`: both (code that joins them);
