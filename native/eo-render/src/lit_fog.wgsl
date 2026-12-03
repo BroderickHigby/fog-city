@@ -281,9 +281,15 @@ fn lf_cloud_t(p: vec3<f32>) -> f32 {
     return mix(tc, skyu.cloud1.w, clamp((skyu.cloud0.z - 0.75) / 0.2, 0.0, 1.0));
 }
 
-/// (`--god-rays`) Directional shadow-occluded sun scatter per unit optical depth at froxel `p`.
-/// Hand-off to `sky_volume.wgsl` far shafts occurs cleanly at the froxel frustum far plane (`300 m`).
-fn lf_sun_scatter(p: vec3<f32>, vd: f32, dir: vec3<f32>, marine_sig: f32, marine_top: f32) -> vec3<f32> {
+/// (`--god-rays`) Directional shadow-occluded sun in-scatter per metre (`sigma_eff * L`) at froxel `p`.
+/// Combines:
+/// 1. Base outdoor crepuscular god-rays (`sigma * base_sun_rgb`), handing off cleanly to
+///    `sky_volume.wgsl` far shafts at the froxel frustum far plane (`300 m`);
+/// 2. Confined humid/dusty volumetric sunbeams (`vd < 52 m`) where sunlight cuts past
+///    overhead & lateral shadow frames (Conservatory Victorian glasshouse roof ribs/palms,
+///    Dutch Windmill arched windows & doorway, and coastal forest canopies);
+/// 3. Soft Mie forward-scattered coastal sunlight glow around the sun & sunlit horizon.
+fn lf_sun_scatter(p: vec3<f32>, vd: f32, dir: vec3<f32>, sigma: f32, marine_sig: f32, marine_top: f32, jit: f32) -> vec3<f32> {
     if (skyu.cam_fwd.w <= 0.5 || !sky_on(skyu.flags.x, SKY_SHAFTS) || look.key_dir.w <= 0.0 || skyu.sun_rad.w >= 0.5 || skyu.atmo.y <= -0.05) {
         return vec3<f32>(0.0);
     }
@@ -309,13 +315,83 @@ fn lf_sun_scatter(p: vec3<f32>, vd: f32, dir: vec3<f32>, marine_sig: f32, marine
         sun_atten = exp(-tau_up * 0.12);
     }
     let cloud_t = lf_cloud_t(p);
+    let sun_luma_ref = max(dot(skyu.sun_rad.xyz, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.1);
     var sun_rgb = skyu.sun_rad.xyz * (vis_sun * cloud_t * sun_atten * ph_sun * gain * LF_ALBEDO);
-    let sun_cap = max(dot(skyu.sun_rad.xyz, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.1) * 1.45;
+    let sun_cap = sun_luma_ref * 1.45;
     let sl = dot(sun_rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
     if (sl > sun_cap) {
         sun_rgb = sun_rgb * (sun_cap / sl);
     }
-    return sun_rgb;
+    var in_scat = sun_rgb * sigma;
+
+    // Cinematic confined humid/dusty sunbeams + soft coastal Mie solar/horizon aureole
+    // (C1-smooth angular/vertical/depth envelopes and jittered probe radii so 4K stays banding-free).
+    if (SF_CINEMATIC && sky_on(skyu.flags.x, SKY_CINEMATIC)) {
+        let clear_air = 1.0 - clamp(skyu.atmo3.x, 0.0, 1.0) * 0.85;
+        let warm_beam = mix(vec3<f32>(1.04, 0.99, 0.90), vec3<f32>(1.18, 0.95, 0.68), low_sun);
+
+        // (1) Confined interior / glasshouse / canopy sunbeams (`0.7 .. 34 m`, smooth vertical window).
+        let dy_eye = p.y - skyu.eye.y;
+        let y_env = smoothstep(-10.0, -4.0, dy_eye) * (1.0 - smoothstep(15.0, 22.0, dy_eye));
+        let cas_env = 1.0 - smoothstep(look.cascade_split.z * 0.80, look.cascade_split.z, vd);
+        if (vis_sun > 0.04 && vd > 0.7 && vd < 34.0 && y_env > 0.001 && cas_env > 0.001) {
+            let su_raw = vec3<f32>(-sun_dir.z, 0.0, sun_dir.x);
+            let su = select(vec3<f32>(1.0, 0.0, 0.0), normalize(su_raw), dot(su_raw, su_raw) > 1e-4);
+            let sv = normalize(cross(su, sun_dir));
+            let r_rib = mix(0.65, 1.35, jit);
+            let h_up = mix(2.10, 3.10, fract(jit * 1.324718));
+            let r_lat = mix(1.15, 2.05, fract(jit * 1.618034));
+            let v_u1 = lf_cascade_vis(p + sv * r_rib, vd);
+            let v_u2 = lf_cascade_vis(p + vec3<f32>(0.0, h_up, 0.0), vd);
+            let v_l = lf_cascade_vis(p + su * r_lat, vd);
+            let v_r = lf_cascade_vis(p - su * r_lat, vd);
+            let shade_avg = 1.0 - 0.25 * (v_u1 + v_u2 + v_l + v_r);
+            let overhead_occ = max(1.0 - v_u1, 1.0 - v_u2);
+            // Require true multi-sided architectural/canopy framing (`shade_avg > 0.32`) so open
+            // exterior walls, eaves, and outer tree faces stay crystal clear with zero smoke.
+            let rib_frame = overhead_occ * smoothstep(0.32, 0.72, shade_avg);
+            let window_frame = (1.0 - v_l) * (1.0 - v_r) * smoothstep(0.35, 0.70, shade_avg);
+            let tunnel_frame = smoothstep(0.48, 0.85, shade_avg);
+            let beam_mask = clamp(max(max(rib_frame, window_frame), tunnel_frame), 0.0, 1.0);
+            if (beam_mask > 0.005) {
+                let dist_env = smoothstep(0.7, 2.2, vd) * (1.0 - smoothstep(16.0, 34.0, vd)) * y_env * cas_env;
+                let drift = vec3<f32>(skyu.wet.w * 0.012, -skyu.wet.w * 0.008, skyu.wet.w * 0.006);
+                let mist_n = textureSampleLevel(lf_noise, lf_rep, p * 0.05 + drift, 0.0).r;
+                let wisp = 0.88 + 0.24 * mist_n;
+                // Balanced Tyndall/humid-mist phase keeps side-viewed glasshouse & windmill
+                // shafts silky and legible without milky smoke or forward-glance blowouts.
+                let ph_mist = mix(0.20, 0.52, clamp(cos_sun * 0.5 + 0.5, 0.0, 1.0)) + 0.48 * min(ph_sun, 1.5);
+                let sig_beam = max(0.0, 0.0195 * beam_mask * dist_env * wisp - sigma);
+                var beam_rgb = skyu.sun_rad.xyz * warm_beam * (vis_sun * cloud_t * sun_atten * ph_mist * mix(0.60, 0.90, low_sun) * day_sun);
+                let beam_cap = sun_luma_ref * 0.68;
+                let bl = dot(beam_rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+                if (bl > beam_cap) {
+                    beam_rgb = beam_rgb * (beam_cap / bl);
+                }
+                in_scat = in_scat + beam_rgb * sig_beam;
+            }
+        }
+
+        // (2) Soft coastal Mie forward-scattered sunlight glow around the sun & horizon
+        // (C1-smooth angular gate avoids any faint circular horizon contour at 4K).
+        if (clear_air > 0.05 && vd > 14.0 && cos_sun > 0.0) {
+            let cs = max(cos_sun, 0.0);
+            let ang_gate = smoothstep(0.0, 0.24, cs);
+            let mie_fwd = (pow(cs, 4.5) * 0.28 + min(lf_hg(cs, 0.84), 2.2) * 0.13) * ang_gate;
+            let hz_glow = exp(-max(dir.y, 0.0) * 6.5) * (0.28 + 0.72 * low_sun) * pow(cs, 2.2) * 0.18 * ang_gate;
+            let mie_dist = smoothstep(14.0, 75.0, vd) * exp(-max(p.y - 25.0, 0.0) / 420.0);
+            let sig_mie = mix(0.00013, 0.00038, low_sun) * mie_dist * clear_air;
+            let mie_col = mix(vec3<f32>(1.05, 0.99, 0.90), vec3<f32>(1.22, 0.92, 0.62), low_sun);
+            var mie_rgb = skyu.sun_rad.xyz * mie_col * (vis_sun * cloud_t * sun_atten * (mie_fwd + hz_glow) * day_sun);
+            let mie_cap = sun_luma_ref * 0.65;
+            let ml = dot(mie_rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+            if (ml > mie_cap) {
+                mie_rgb = mie_rgb * (mie_cap / ml);
+            }
+            in_scat = in_scat + mie_rgb * sig_mie;
+        }
+    }
+    return in_scat;
 }
 
 /// (lighting, `--light-shadows`, `--headlight-shadows`; light_shadow.rs) A
@@ -534,8 +610,11 @@ fn lf_inject(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(local_invoc
         if (lf_norm > 2.2) {
             lf_rgb = lf_rgb * ((2.2 + log(lf_norm / 2.2) * 0.45) / lf_norm);
         }
-        lf_rgb = lf_rgb + lf_sun_scatter(p, z, -to_eye, di.y, di.z);
-        cur = vec4<f32>(lf_rgb, sigma);
+        let in_scat = lf_rgb * sigma + lf_sun_scatter(p, z, -to_eye, sigma, di.y, di.z, jit);
+        cur = vec4<f32>(in_scat, sigma);
+    } else if (skyu.cam_fwd.w > 0.5) {
+        let in_scat = lf_sun_scatter(p, z, -to_eye, 0.0, di.y, di.z, jit);
+        cur = vec4<f32>(in_scat, 0.0);
     }
     if (any(cur != cur) || any(abs(cur) > vec4<f32>(6e4))) {
         cur = vec4<f32>(0.0, 0.0, 0.0, sigma);
@@ -583,11 +662,13 @@ fn lf_integrate(@builtin(global_invocation_id) gid: vec3<u32>) {
         let z1 = lf_depth(f32(k) + 1.0, slices);
         let ds = (z1 - z0) * vlen;
         let f = textureLoad(lf_src, vec3<i32>(vec2<i32>(gid.xy), i32(k)), 0);
-        // the slice's own transmittance; the light it scatters in, attenuated by what lies in front
-        // and through itself (Hillaire 2015's energy-conserving step: (1 - T) / sigma of the source).
-        let od = max(f.a, 0.0) * ds;
+        // the slice's own transmittance; f.rgb carries in-scatter per metre (`sigma * L`),
+        // integrated with Hillaire 2015's energy-conserving step `(1 - T) / sigma`.
+        let sig = max(f.a, 0.0);
+        let od = sig * ds;
         let t = exp(-od);
-        l = l + tr * f.rgb * select(od, 1.0 - t, od > 1e-4);
+        let step_len = select(ds, (1.0 - t) / max(sig, 1e-6), od > 1e-4);
+        l = l + tr * f.rgb * step_len;
         tr = tr * t;
         textureStore(lf_integ, vec3<i32>(vec2<i32>(gid.xy), i32(k)), vec4<f32>(l, tr));
         z0 = z1;

@@ -562,11 +562,11 @@ fn ft_survey_albedo(in: FtOut, leaf: vec4<f32>, n: vec3<f32>, fw: f32) -> vec3<f
         let gl = dot(alb, luma_w);
         alb = mix(alb, vec3<f32>(gl * 0.94, gl * 1.03, gl * 1.08), 0.16);
     }
-    let detail_w = 1.0 - smoothstep(0.15, 0.58, fw);
+    let detail_w = 1.0 - smoothstep(0.08, 0.58, fw);
     let uv_seed = vec2<f32>(h0 * 17.3, h1 * 13.7);
     let clump_n = st_noise(in.uv * vec2<f32>(16.0, 20.0) + uv_seed);
-    let sprig_n = st_noise(in.uv * vec2<f32>(34.0, 42.0) + uv_seed * 1.9);
-    let micro = mix(1.0, 0.89 + 0.16 * clump_n + 0.10 * sprig_n, detail_w);
+    let sprig_n = st_noise(in.uv * vec2<f32>(36.0, 44.0) + uv_seed * 1.9);
+    let micro = mix(1.0, 0.88 + 0.16 * clump_n + 0.13 * sprig_n, detail_w);
     let tree_warm = mix(vec3<f32>(0.94, 0.99, 1.05), vec3<f32>(1.06, 1.01, 0.93), h0);
     let tree_val = 0.92 + 0.18 * h1;
     let crown_open = clamp(in.uv.y * 0.62 + clamp(n.y * 0.5 + 0.5, 0.0, 1.0) * 0.38, 0.0, 1.0);
@@ -575,17 +575,17 @@ fn ft_survey_albedo(in: FtOut, leaf: vec4<f32>, n: vec3<f32>, fw: f32) -> vec3<f
 }
 
 // Anti-aliased micro-lace edge modulation for surveyed park canopies so outer
-// silhouettes break cleanly into fine leafy boughs without dither speckle.
+// silhouettes break cleanly into fine leafy boughs at 1080p and 4K without dither speckle.
 fn ft_survey_covered(in: FtOut, leaf_a: f32, dither: f32, fw: f32) -> bool {
-    let detail_w = 1.0 - smoothstep(0.16, 0.62, fw);
+    let detail_w = 1.0 - smoothstep(0.08, 0.62, fw);
     let uv_seed = vec2<f32>(in.tint.x * 19.1, in.tint.y * 11.3);
-    let lace = (st_noise(in.uv * vec2<f32>(32.0, 38.0) + uv_seed) - 0.5) * 0.085 * detail_w;
+    let lace = (st_noise(in.uv * vec2<f32>(36.0, 42.0) + uv_seed) - 0.5) * 0.095 * detail_w;
     return leaf_a + lace >= mix(0.32, 0.39, dither);
 }
 
 // Photographic distant park canopy lighting: soft wrap sun-scatter across the
-// crown terminator, sunlit crown-top / outer-fringe translucency, sky-ambient
-// bounce inside shadowed interiors, and gentle SF coastal aerial perspective.
+// crown terminator, golden backlit leaf-rim scatter, cool-sky shadow contrast
+// inside cavities, and airy 35mm SF coastal marine atmospheric depth fade.
 fn ft_survey_post_light(
     lit: vec3<f32>,
     albedo: vec3<f32>,
@@ -598,8 +598,8 @@ fn ft_survey_post_light(
 ) -> vec3<f32> {
     let l = look.key_dir.xyz;
     let nl = dot(n, l);
-    let fringe = 1.0 - smoothstep(0.34, 0.86, leaf_a);
-    let crown_top = clamp(smoothstep(0.38, 0.94, uv_y) * 0.65 + smoothstep(0.10, 0.85, n.y) * 0.35, 0.0, 1.0);
+    let fringe = 1.0 - smoothstep(0.32, 0.88, leaf_a);
+    let crown_top = clamp(smoothstep(0.36, 0.94, uv_y) * 0.65 + smoothstep(0.08, 0.85, n.y) * 0.35, 0.0, 1.0);
     var sun_vis = lk_key_vis;
     if (nl <= 0.02) {
         let sh_n = normalize(n + vec3<f32>(0.0, 0.55, 0.0));
@@ -607,33 +607,37 @@ fn ft_survey_post_light(
     }
     sun_vis = clamp(sun_vis, 0.0, 1.0);
 
-    // Soft wrap sun-scatter + backlit / sunlit rim translucency through porous outer foliage.
+    // Soft wrap sun-scatter + golden backlit leaf-rim scatter through porous outer foliage.
+    let low_sun = smoothstep(0.45, 0.08, look.sun.y);
     let wrap_nl = clamp((nl + 0.44) / 1.44, 0.0, 1.0);
     let wrap_fill = max(wrap_nl - max(nl, 0.0), 0.0);
-    let fwd = pow(max(dot(-v, l), 0.0), 2.5);
+    let cb = max(dot(-v, l), 0.0);
+    let fwd = cb * cb * cb;
     let back_through = max(dot(-n, l), 0.0);
-    let trans_col = albedo * vec3<f32>(0.97, 1.14, 0.56);
-    let rim_term = (0.30 * back_through + 0.46 * fwd) * (0.40 * crown_top + 0.60 * fringe);
-    let sun_scatter = look.key.xyz * trans_col * sun_vis * (wrap_fill * 0.34 + rim_term) / LK_PI;
+    let trans_col = albedo * mix(vec3<f32>(1.02, 1.16, 0.54), vec3<f32>(1.28, 1.06, 0.42), low_sun);
+    let rim_term = (0.30 * back_through + (0.58 + 0.55 * low_sun) * fwd) * (0.36 * crown_top + 0.64 * fringe);
+    let sun_scatter = look.key.xyz * trans_col * sun_vis * (wrap_fill * 0.36 + rim_term) / LK_PI;
 
-    // Richer cool-sky ambient & warm-ground bounce inside shadowed foliage cavities.
-    let shade_w = 1.0 - smoothstep(-0.15, 0.62, nl) * sun_vis;
-    let sky_bounce = look.hemi_sky.xyz * vec3<f32>(0.78, 0.91, 1.10) * (0.21 + 0.14 * crown_top)
-        + look.hemi_ground.xyz * 0.10;
-    let interior_fill = albedo * sky_bounce * (0.40 + 0.60 * shade_w) / LK_PI;
+    // Rich cool-sky ambient & subtle ground bounce inside shadowed foliage cavities
+    // (sharper warm-sun vs cool-shadow separation for 3D woodland depth).
+    let shade_w = 1.0 - smoothstep(-0.15, 0.60, nl) * sun_vis;
+    let sky_bounce = look.hemi_sky.xyz * vec3<f32>(0.72, 0.89, 1.16) * (0.20 + 0.14 * crown_top)
+        + look.hemi_ground.xyz * 0.09;
+    let interior_fill = albedo * sky_bounce * (0.38 + 0.62 * shade_w) / LK_PI;
 
     let clear = 1.0 - lk_fog_out;
     var col = lit + (sun_scatter + interior_fill) * clear;
 
-    // Gentle San Francisco coastal marine-air aerial perspective softening on mid/far treelines
-    // (damped when looking down from high altitude so aerial canopy views remain crisp).
-    let aerial_damp = 1.0 - 0.65 * smoothstep(0.28, 0.82, v.y);
-    let dist_veil = smoothstep(130.0, 760.0, dist);
-    let edge_veil = fringe * smoothstep(60.0, 240.0, dist);
-    let haze = clamp((0.20 * dist_veil + 0.13 * edge_veil) * aerial_damp, 0.0, 0.29);
-    let mist_col = (look.hemi_sky.xyz * vec3<f32>(0.84, 0.91, 1.03)
-        + look.ambient.xyz * 0.42
-        + look.key.xyz * (0.042 + 0.075 * fwd)) / LK_PI;
+    // Airy San Francisco coastal marine-air atmospheric depth fade & soft optical edge
+    // feathering so distant treelines read like 35mm cinema photography rather than CG cards
+    // (damped when looking steep down so aerial canopy views remain crisp).
+    let aerial_damp = 1.0 - 0.68 * smoothstep(0.28, 0.82, v.y);
+    let dist_veil = smoothstep(95.0, 680.0, dist);
+    let edge_veil = fringe * smoothstep(42.0, 210.0, dist);
+    let haze = clamp((0.24 * dist_veil + 0.17 * edge_veil) * aerial_damp, 0.0, 0.35);
+    let mist_col = (look.hemi_sky.xyz * vec3<f32>(0.80, 0.90, 1.07)
+        + look.ambient.xyz * 0.40
+        + look.key.xyz * mix(vec3<f32>(1.04, 0.99, 0.90), vec3<f32>(1.24, 0.94, 0.62), low_sun) * (0.044 + (0.095 + 0.075 * low_sun) * fwd)) / LK_PI;
     col = mix(col, mist_col, haze * clear);
     return col;
 }
