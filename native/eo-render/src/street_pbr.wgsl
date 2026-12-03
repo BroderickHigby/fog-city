@@ -2499,8 +2499,8 @@ fn ssl_road(
     // with fine quartz-grit roughness — NEVER overlaid with black cross-lane tyre skids or oil!
     if (is_bike) {
         let grit = st_noise(q / 0.12 + 3.1) * 0.6 + st_noise(q / 0.035 + 7.7) * 0.4;
-        let wear = 0.90 + 0.10 * st_noise(q / 4.5 + 1.9);
-        var ba = tint * vec3<f32>(0.78, 0.88, 0.80) * wear * (0.94 + 0.12 * grit * wx_keep(0.08, fw));
+        let wear = 0.92 + 0.08 * st_noise(q / 4.5 + 1.9);
+        var ba = tint * vec3<f32>(0.90, 0.98, 0.90) * wear * (0.94 + 0.12 * grit * wx_keep(0.08, fw));
         var br = clamp(0.76 + (grit - 0.5) * 0.14 - 0.34 * wet, 0.22, 0.95);
         if (wet > 0.01) {
             ba = ba * mix(1.0, 0.68, wet);
@@ -2871,8 +2871,18 @@ fn ssl_walk(
         k_off = dot(tile, vec2<f32>(131.0, 977.0));
     }
 
+    // Subtle broom-finish concrete micro-grain + warm light-concrete contrast vs dark asphalt.
+    let broom = (st_noise(world.xz / 0.06 + 4.3) - 0.5) * wx_keep(0.06, fw);
+    (*s).albedo = (*s).albedo * vec3<f32>(1.06, 1.05, 1.02) * (1.0 + 0.05 * broom);
+    (*s).rough = clamp((*s).rough + 0.05 * broom, 0.55, 0.98);
+
     // 1. Slab scoring, varied pour tones, settlement tilt, cracks, and recessed joints.
-    if (has_frame && (!SF_STREET_PBR || has_sem)) {
+    //    When `SF_STREET_PBR && gl > 0.3`, `sp_slabs` + `wr_joints` already rendered crisp
+    //    kerb-aligned 3 ft SF concrete squares from the linear kerb gradient — do NOT double-draw
+    //    a competing world-X/Z grid on top; apply semantic slab scoring only when `!SF_STREET_PBR`
+    //    or on wide islands/plazas where `gl <= 0.3`.
+    let need_ssl_slabs = has_frame && (!SF_STREET_PBR || gl <= 0.3);
+    if (need_ssl_slabs) {
         let cell = floor(vec2<f32>(along, across) / pitch) + vec2<f32>(k_off, 0.0);
         let la = fract(along / pitch);
         let lc = fract(across / pitch);
@@ -2884,7 +2894,7 @@ fn ssl_walk(
         let h6 = st_hash(cell + vec2<f32>(37.3, 88.1));
         let h7 = st_hash(cell + vec2<f32>(63.7, 29.9));
 
-        let strength = select(1.0, 0.55, SF_STREET_PBR);
+        let strength = select(1.0, 0.72, SF_STREET_PBR);
         var tilt = (vec2<f32>(h1, h2) - 0.5) * 2.0 * SP_SLAB_TILT * strength;
         if (h3 < SP_SLAB_HEAVE_SHARE) {
             tilt = tilt * 3.0;
@@ -2907,30 +2917,22 @@ fn ssl_walk(
         let pk = (1.0 - smoothstep(pitch * 0.3, pitch * 0.9, fw)) * seam * strength;
         (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), hue * pour, pk);
 
-        // Subtle broom-finish concrete micro-grain + warm light-concrete contrast vs dark asphalt.
-        let broom = (st_noise(world.xz / 0.06 + 4.3) - 0.5) * wx_keep(0.06, fw);
-        (*s).albedo = (*s).albedo * vec3<f32>(1.08, 1.07, 1.04) * (1.0 + 0.05 * broom);
-        (*s).rough = clamp((*s).rough + 0.05 * broom, 0.55, 0.98);
-
-        // Recessed dirt-packed contraction joints with subtle normal bevel (always draw crisp
-        // 3 ft SF broom-finish scoring slabs on semantic `--streetscape-look` sidewalks!).
-        if (has_sem || !SF_STREET_PBR || !SF_WALK_RELIEF || kd < 0.0 || gl < 0.3) {
-            let j_str = select(strength, 0.92, has_sem);
-            let jk = wx_band(dj, pitch * 0.011, fw) * (0.72 + 0.28 * keep) * j_str;
-            (*s).albedo = (*s).albedo * (1.0 - 0.58 * jk);
-            (*s).ao = (*s).ao * (1.0 - 0.50 * jk);
-            (*s).rough = min(1.0, (*s).rough + 0.12 * jk);
-            let nose = wx_band(abs(dj - 0.012), 0.008, fw) * keep * j_str;
-            if (nose > 0.01) {
-                let da = min(pl.x, pitch - pl.x);
-                let dc = min(pl.y, pitch - pl.y);
-                let jdir = select(
-                    nrm * select(1.0, -1.0, pl.y < pitch * 0.5),
-                    tan * select(1.0, -1.0, pl.x < pitch * 0.5),
-                    da < dc,
-                );
-                sp_lean(s, jdir * 0.16 * nose);
-            }
+        // Recessed dirt-packed contraction joints with subtle normal bevel.
+        let j_str = select(strength, 0.85, has_sem);
+        let jk = wx_band(dj, pitch * 0.011, fw) * (0.72 + 0.28 * keep) * j_str;
+        (*s).albedo = (*s).albedo * (1.0 - 0.58 * jk);
+        (*s).ao = (*s).ao * (1.0 - 0.50 * jk);
+        (*s).rough = min(1.0, (*s).rough + 0.12 * jk);
+        let nose = wx_band(abs(dj - 0.012), 0.008, fw) * keep * j_str;
+        if (nose > 0.01) {
+            let da = min(pl.x, pitch - pl.x);
+            let dc = min(pl.y, pitch - pl.y);
+            let jdir = select(
+                nrm * select(1.0, -1.0, pl.y < pitch * 0.5),
+                tan * select(1.0, -1.0, pl.x < pitch * 0.5),
+                da < dc,
+            );
+            sp_lean(s, jdir * 0.16 * nose);
         }
 
         // Occasional hairline crack across older slabs
