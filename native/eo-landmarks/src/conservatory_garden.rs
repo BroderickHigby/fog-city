@@ -177,16 +177,10 @@ fn flights(
         let y_top = y(i + 1);
         let y_lip_bot = y_top - nosing_h;
         let y_cove_bot = y_lip_bot - shadow_h;
-        let step_tone = 0.985 + 0.03 * tree_hash(i as i64, 0, 71);
-        let tread_front = shade(srgb_hex(0xcbc4b8), step_tone);
-        let tread_back = shade(srgb_hex(0xaba498), step_tone);
-        let nosing_top = shade(srgb_hex(0xd1cac0), step_tone);
-        let nosing_bot = shade(srgb_hex(0xbdb6ab), step_tone);
-        let soffit_col = shade(srgb_hex(0x4b4640), step_tone);
-        let riser_cove = shade(srgb_hex(0x544f48), step_tone);
-        let riser_mid = shade(srgb_hex(0x807970), step_tone);
-        let riser_base = shade(srgb_hex(0x6e6860), step_tone);
-        let cheek_col = shade(srgb_hex(0x8a837a), step_tone);
+        let step_tone = 0.965 + 0.055 * tree_hash(i as i64, 0, 71);
+        let cheek_col = shade(srgb_hex(0x888178), step_tone);
+        let cheek_nosing_top = shade(srgb_hex(0xd1cac0), step_tone);
+        let cheek_nosing_bot = shade(srgb_hex(0xbbb4a8), step_tone);
 
         let a = front.map(|p| point(p, y_bot));
         let cove_lo = front.map(|p| point(p, y_cove_bot));
@@ -196,41 +190,80 @@ fn flights(
         let b = front.map(|p| point(p, y_top));
         let c = back.map(|p| point(p, y_top));
 
-        // Recessed vertical riser: lower shaded concrete body + upper under-nosing shadow cove.
-        let (q, col) = orient(
-            [a[0], a[1], cove_lo[1], cove_lo[0]],
-            [riser_base, riser_base, riser_mid, riser_mid],
-            out_dir,
-        );
-        shaded_quad(&mut mesh, q, col, out_dir);
-        let (q, col) = orient(
-            [cove_lo[0], cove_lo[1], cove_hi[1], cove_hi[0]],
-            [riser_mid, riser_mid, riser_cove, riser_cove],
-            out_dir,
-        );
-        shaded_quad(&mut mesh, q, col, out_dir);
+        // Subdivide each step across 7 cast-in-place concrete bays with weathered per-slab
+        // aggregate mottling, subtle foot-traffic darkening near the central approach, and
+        // crisp expansion-joint control seams breaking up uniform horizontal stripes.
+        let bays = 7usize;
+        let lerp3 = |u: V3, v: V3, t: f64| -> V3 {
+            [
+                u[0] + (v[0] - u[0]) * t,
+                u[1] + (v[1] - u[1]) * t,
+                u[2] + (v[2] - u[2]) * t,
+            ]
+        };
+        let joint_half = (0.009 / across_len).clamp(0.0004, 0.0025);
+        for bay in 0..bays {
+            let t0 = bay as f64 / bays as f64;
+            let t1 = (bay + 1) as f64 / bays as f64;
+            let tm = 0.5 * (t0 + t1);
+            // Subtle central foot-traffic patina flanking the central handrail.
+            let traffic = 1.0 - 0.055 * (1.0 - ((tm - 0.5).abs() / 0.28).min(1.0)).powi(2);
+            let slab_tone =
+                step_tone * traffic * (0.955 + 0.09 * tree_hash(i as i64 * 11 + bay as i64, bay as i64, 73));
+            let tread_front = shade(srgb_hex(0xc9c2b5), slab_tone);
+            let tread_back = shade(srgb_hex(0xa69f92), slab_tone);
+            let nosing_top = shade(srgb_hex(0xd1cac0), slab_tone);
+            let nosing_bot = shade(srgb_hex(0xbbb4a8), slab_tone);
+            let soffit_col = shade(srgb_hex(0x49443e), slab_tone);
+            let riser_cove = shade(srgb_hex(0x524d46), slab_tone);
+            let riser_mid = shade(srgb_hex(0x7e776e), slab_tone);
+            let riser_base = shade(srgb_hex(0x6b655d), slab_tone);
+            let joint_tread = shade(srgb_hex(0x6e685f), slab_tone);
+            let joint_riser = shade(srgb_hex(0x45413b), slab_tone);
 
-        // Overhanging tread nosing: shadowed soffit underside + sunlit bevelled bullnose lip.
-        let (q, col) = orient(
-            [cove_hi[0], cove_hi[1], lip_lo[1], lip_lo[0]],
-            [soffit_col; 4],
-            [0.0, -1.0, 0.0],
-        );
-        shaded_quad(&mut mesh, q, col, [0.0, -1.0, 0.0]);
-        let (q, col) = orient(
-            [lip_lo[0], lip_lo[1], lip_hi[1], lip_hi[0]],
-            [nosing_bot, nosing_bot, nosing_top, nosing_top],
-            out_dir,
-        );
-        shaded_quad(&mut mesh, q, col, nosing_normal);
+            let s0 = if bay > 0 { t0 + joint_half } else { t0 };
+            let s1 = if bay + 1 < bays { t1 - joint_half } else { t1 };
 
-        // Sunlit concrete tread tapering slightly darker toward the back riser crease.
-        let (q, col) = orient(
-            [lip_hi[0], lip_hi[1], c[1], c[0]],
-            [tread_front, tread_front, tread_back, tread_back],
-            [0.0, 1.0, 0.0],
-        );
-        shaded_quad(&mut mesh, q, col, [0.0, 1.0, 0.0]);
+            let (a0, a1) = (lerp3(a[0], a[1], s0), lerp3(a[0], a[1], s1));
+            let (cl0, cl1) = (lerp3(cove_lo[0], cove_lo[1], s0), lerp3(cove_lo[0], cove_lo[1], s1));
+            let (ch0, ch1) = (lerp3(cove_hi[0], cove_hi[1], s0), lerp3(cove_hi[0], cove_hi[1], s1));
+            let (ll0, ll1) = (lerp3(lip_lo[0], lip_lo[1], s0), lerp3(lip_lo[0], lip_lo[1], s1));
+            let (lh0, lh1) = (lerp3(lip_hi[0], lip_hi[1], s0), lerp3(lip_hi[0], lip_hi[1], s1));
+            let (c0, c1) = (lerp3(c[0], c[1], s0), lerp3(c[0], c[1], s1));
+
+            // Recessed vertical riser: lower shaded concrete body + upper under-nosing shadow cove.
+            let (q, col) = orient([a0, a1, cl1, cl0], [riser_base, riser_base, riser_mid, riser_mid], out_dir);
+            shaded_quad(&mut mesh, q, col, out_dir);
+            let (q, col) = orient([cl0, cl1, ch1, ch0], [riser_mid, riser_mid, riser_cove, riser_cove], out_dir);
+            shaded_quad(&mut mesh, q, col, out_dir);
+
+            // Overhanging tread nosing: shadowed soffit underside + sunlit bevelled bullnose lip.
+            let (q, col) = orient([ch0, ch1, ll1, ll0], [soffit_col; 4], [0.0, -1.0, 0.0]);
+            shaded_quad(&mut mesh, q, col, [0.0, -1.0, 0.0]);
+            let (q, col) = orient([ll0, ll1, lh1, lh0], [nosing_bot, nosing_bot, nosing_top, nosing_top], out_dir);
+            shaded_quad(&mut mesh, q, col, nosing_normal);
+
+            // Sunlit concrete tread tapering slightly darker toward the back riser crease.
+            let (q, col) = orient([lh0, lh1, c1, c0], [tread_front, tread_front, tread_back, tread_back], [0.0, 1.0, 0.0]);
+            shaded_quad(&mut mesh, q, col, [0.0, 1.0, 0.0]);
+
+            // Subtle dark concrete expansion-joint control crease between adjacent poured slabs.
+            if bay + 1 < bays {
+                let (ja0, ja1) = (lerp3(a[0], a[1], s1), lerp3(a[0], a[1], t1 + joint_half));
+                let (jch0, jch1) = (lerp3(cove_hi[0], cove_hi[1], s1), lerp3(cove_hi[0], cove_hi[1], t1 + joint_half));
+                let (jll0, jll1) = (lerp3(lip_lo[0], lip_lo[1], s1), lerp3(lip_lo[0], lip_lo[1], t1 + joint_half));
+                let (jlh0, jlh1) = (lerp3(lip_hi[0], lip_hi[1], s1), lerp3(lip_hi[0], lip_hi[1], t1 + joint_half));
+                let (jc0, jc1) = (lerp3(c[0], c[1], s1), lerp3(c[0], c[1], t1 + joint_half));
+                let (q, col) = orient([ja0, ja1, jch1, jch0], [joint_riser; 4], out_dir);
+                shaded_quad(&mut mesh, q, col, out_dir);
+                let (q, col) = orient([jch0, jch1, jll1, jll0], [soffit_col; 4], [0.0, -1.0, 0.0]);
+                shaded_quad(&mut mesh, q, col, [0.0, -1.0, 0.0]);
+                let (q, col) = orient([jll0, jll1, jlh1, jlh0], [joint_tread; 4], out_dir);
+                shaded_quad(&mut mesh, q, col, nosing_normal);
+                let (q, col) = orient([jlh0, jlh1, jc1, jc0], [joint_tread; 4], [0.0, 1.0, 0.0]);
+                shaded_quad(&mut mesh, q, col, [0.0, 1.0, 0.0]);
+            }
+        }
         let mut floor_q = [b[0], b[1], c[1], c[0]];
         if (floor_q[1][0] - floor_q[0][0]) * (floor_q[2][2] - floor_q[0][2])
             > (floor_q[1][2] - floor_q[0][2]) * (floor_q[2][0] - floor_q[0][0])
@@ -259,7 +292,7 @@ fn flights(
             shaded_quad(&mut mesh, q, col, side_n);
             let (q, col) = orient(
                 [lip_lo[side], cove_hi[side], b[side], lip_hi[side]],
-                [nosing_bot, nosing_bot, nosing_top, nosing_top],
+                [cheek_nosing_bot, cheek_nosing_bot, cheek_nosing_top, cheek_nosing_top],
                 side_n,
             );
             shaded_quad(&mut mesh, q, col, side_n);
@@ -311,7 +344,8 @@ fn flights(
     walkable.extend_from_slice(&floor[landing_start..]);
     let mut steps = finish(mesh);
     steps.cast = true;
-    steps.material.surface = Some("concrete".into());
+    steps.material.surface = Some("lm-park-concrete".into());
+    steps.material.surface_options = Some(serde_json::json!({ "floorY": y0 }));
     let mut paving = finish(apron);
     paving.material.surface = Some("park-path".into());
     let rail_id = "public-stair-circular-handrail";
@@ -339,19 +373,44 @@ fn flights(
     for pair in [lower_return, lower_slope, upper_slope, upper_return].windows(2) {
         rail_tube(&mut metal, &mut rails, pair[0], pair[1], side, radius);
     }
-    for grip in [
-        lower_return,
-        pin(run * 0.25, height_at(run * 0.25)),
-        pin(run * 0.55, height_at(run * 0.55)),
-        pin(run * 0.82, height_at(run * 0.82)),
-        upper_return,
+    let flange_col = srgb_hex(0x2d3433);
+    for (grip, tread_d) in [
+        (lower_return, -tread - extra),
+        (pin(run * 0.25, height_at(run * 0.25)), run * 0.25),
+        (pin(run * 0.55, height_at(run * 0.55)), run * 0.55),
+        (pin(run * 0.82, height_at(run * 0.82)), run * 0.82),
+        (upper_return, run - tread + extra),
     ] {
         let base = [grip[0], ground(grip[0], grip[2]), grip[2]];
         rail_tube(&mut metal, &mut rails, base, grip, side, radius);
+        // Anchored cast-iron circular mounting flange seated cleanly onto the tread/landing.
+        let seat_y = if tread_d < 0.0 {
+            y(0)
+        } else if tread_d >= run {
+            y(n)
+        } else {
+            y(((tread_d / tread).floor() as usize + 1).min(n))
+        };
+        metal.lathe(
+            grip[0],
+            grip[2],
+            &[
+                [radius * 2.35, seat_y],
+                [radius * 2.35, seat_y + 0.018],
+                [radius * 1.48, seat_y + 0.032],
+                [radius * 1.10, seat_y + 0.056],
+            ],
+            10,
+            flange_col,
+            None,
+            None,
+        );
     }
     let mut railing = finish(metal);
     railing.cast = true;
-    railing.material = plain_material(0.54, 0.42, "sidewalk");
+    railing.material = plain_material(0.46, 0.72, "sidewalk");
+    railing.material.surface = Some("lm-forged-iron".into());
+    railing.material.surface_options = Some(serde_json::json!({ "floorY": y0 }));
     Ok(Flight {
         surfaces: vec![steps, paving, railing],
         floor,
@@ -671,7 +730,7 @@ mod tests {
             .find(|s| s.name == "conservatory:valley-steps")
             .expect("valley steps mesh");
         assert!(steps.cast);
-        assert_eq!(steps.material.surface.as_deref(), Some("concrete"));
+        assert_eq!(steps.material.surface.as_deref(), Some("lm-park-concrete"));
 
         let luma = |c: &[f32]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
         let (mut tread_sum, mut tread_n) = (0.0_f64, 0usize);
@@ -734,6 +793,7 @@ mod tests {
             .iter()
             .find(|s| s.name == "conservatory:central-handrail")
             .expect("central handrail mesh");
+        assert_eq!(rail.material.surface.as_deref(), Some("lm-forged-iron"));
         let (mut lat_min, mut lat_max) = (f64::INFINITY, f64::NEG_INFINITY);
         for p in rail.mesh.positions.chunks_exact(3) {
             let d = (f64::from(p[0]) - flight_mid_low[0]) * lateral[0]

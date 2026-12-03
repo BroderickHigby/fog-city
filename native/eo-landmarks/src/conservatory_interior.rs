@@ -12,7 +12,7 @@
 //!   staging benches with red-clay terracotta pots & colorful orchids/anthuriums/ferns, cast-iron
 //!   benches, East End Pavilion)
 
-use super::{Site, barrel_vault_y, clamp_to_dome, conservatory_precast};
+use super::{Site, barrel_vault_y, clamp_to_dome, conservatory_precast, landmark_surface};
 use crate::geometry::{MeshArrays, Rgb, V3, shade, srgb_hex};
 use crate::ground_cover::tree_hash;
 use crate::set::Structure;
@@ -537,38 +537,70 @@ fn bromeliad_rosette(
     );
 }
 
-/// Delicate small multi-petal flower blossom (water lily or individual orchid bloom).
+/// Delicate double-tier multi-petal tropical water lily or individual orchid bloom.
 fn water_blossom(mesh: &mut MeshArrays, site: &Site, center: [f64; 3], radius: f64, petal_col: Rgb, core_col: Rgb) {
-    let c = site.point(center[0], center[1] + radius * 0.16, center[2]);
-    let petals = 6usize;
-    for k in 0..petals {
-        let a0 = TAU * k as f64 / petals as f64;
-        let a1 = a0 + TAU / (petals as f64 * 2.0);
+    let c_lo = site.point(center[0], center[1] + radius * 0.14, center[2]);
+    let c_hi = site.point(center[0], center[1] + radius * 0.24, center[2]);
+    // Outer open ring of 8 broad petals
+    let outer_n = 8usize;
+    for k in 0..outer_n {
+        let a0 = TAU * k as f64 / outer_n as f64;
+        let a1 = a0 + TAU / (outer_n as f64 * 1.65);
         let am = (a0 + a1) * 0.5;
         let tip = site.point(
             center[0] + radius * am.cos(),
-            center[1] + radius * 0.36,
+            center[1] + radius * 0.32,
             center[2] + radius * am.sin(),
         );
         let p0 = site.point(
-            center[0] + radius * 0.45 * a0.cos(),
+            center[0] + radius * 0.44 * a0.cos(),
             center[1] + radius * 0.12,
-            center[2] + radius * 0.45 * a0.sin(),
+            center[2] + radius * 0.44 * a0.sin(),
         );
         let p1 = site.point(
-            center[0] + radius * 0.45 * a1.cos(),
+            center[0] + radius * 0.44 * a1.cos(),
             center[1] + radius * 0.12,
-            center[2] + radius * 0.45 * a1.sin(),
+            center[2] + radius * 0.44 * a1.sin(),
         );
-        mesh.quad(c, p0, tip, p1, shade(petal_col, 0.90 + 0.16 * (k % 2) as f64));
+        mesh.quad(c_lo, p1, tip, p0, shade(petal_col, 0.88 + 0.16 * (k % 2) as f64));
     }
-    let r = radius * 0.22;
-    mesh.quad(
-        site.point(center[0] - r, center[1] + radius * 0.28, center[2] - r),
-        site.point(center[0] + r, center[1] + radius * 0.28, center[2] - r),
-        site.point(center[0] + r, center[1] + radius * 0.28, center[2] + r),
-        site.point(center[0] - r, center[1] + radius * 0.28, center[2] + r),
+    // Inner upright crown of 6 smaller, brighter petals framing the golden stamen core
+    let inner_n = 6usize;
+    let inner_col = shade(petal_col, 1.10);
+    for k in 0..inner_n {
+        let a0 = 0.28 + TAU * k as f64 / inner_n as f64;
+        let a1 = a0 + TAU / (inner_n as f64 * 1.8);
+        let am = (a0 + a1) * 0.5;
+        let tip = site.point(
+            center[0] + radius * 0.58 * am.cos(),
+            center[1] + radius * 0.56,
+            center[2] + radius * 0.58 * am.sin(),
+        );
+        let p0 = site.point(
+            center[0] + radius * 0.26 * a0.cos(),
+            center[1] + radius * 0.22,
+            center[2] + radius * 0.26 * a0.sin(),
+        );
+        let p1 = site.point(
+            center[0] + radius * 0.26 * a1.cos(),
+            center[1] + radius * 0.22,
+            center[2] + radius * 0.26 * a1.sin(),
+        );
+        mesh.quad(c_hi, p1, tip, p0, inner_col);
+    }
+    let wp = site.point(center[0], 0.0, center[2]);
+    mesh.lathe(
+        wp[0],
+        wp[2],
+        &[
+            [radius * 0.24, site.floor + center[1] + radius * 0.18],
+            [radius * 0.20, site.floor + center[1] + radius * 0.38],
+            [0.0, site.floor + center[1] + radius * 0.46],
+        ],
+        6,
         core_col,
+        None,
+        None,
     );
 }
 
@@ -614,7 +646,9 @@ fn orchid_spray(
     }
 }
 
-/// Add a circular water-lily pad (`upturned_rim > 0` creates iconic giant *Victoria amazonica* platter!).
+/// Add a circular water-lily pad (`upturned_rim > 0` creates an iconic giant *Victoria amazonica*
+/// platter with radial venation ribs, two-tone crimson-bronze outer / olive inner upturned rim
+/// wall, rolled top lip, and authentic opposing rainwater drainage notches!).
 fn lily_pad(
     mesh: &mut MeshArrays,
     site: &Site,
@@ -625,32 +659,231 @@ fn lily_pad(
     upturned_rim: f64,
     notch_ang: f64,
     col: Rgb,
-    rim_col: Rgb,
+    rim_outer_col: Rgb,
 ) {
-    let segs = if upturned_rim > 0.0 { 16usize } else { 10usize };
-    let center = site.point(u, y, v);
-    let edge_col = shade(col, 1.14);
+    let segs = if upturned_rim > 0.0 { 24usize } else { 12usize };
+    let center = site.point(u, y + if upturned_rim > 0.0 { 0.004 } else { 0.0 }, v);
+    let mid_col = shade(col, 1.08);
+    let edge_col = shade(col, 1.18);
+    let rim_inner_col = shade(col, 0.94);
+    let lip_col = shade(rim_outer_col, 1.24);
+    let vein_col = shade(srgb_hex(0x6e8939), 0.92 + 0.12 * (notch_ang.sin() * 0.5 + 0.5));
+
     for k in 0..segs {
-        // Leave a natural V-notch on standard Nymphaea pads; Victoria amazonica is a full platter.
+        // Standard Nymphaea pads have a single deep V-notch cleft; Victoria amazonica is a full platter.
         if upturned_rim <= 0.0 && k == 0 {
             continue;
         }
         let a0 = notch_ang + TAU * k as f64 / segs as f64;
         let a1 = notch_ang + TAU * (k + 1) as f64 / segs as f64;
-        let p0 = site.point(u + radius * a0.cos(), y, v + radius * a0.sin());
-        let p1 = site.point(u + radius * a1.cos(), y, v + radius * a1.sin());
-        mesh.tri(center, p0, p1, if k % 2 == 0 { col } else { edge_col });
         if upturned_rim > 0.0 {
-            let r_top = radius * 1.015;
-            let q0 = site.point(u + r_top * a0.cos(), y + upturned_rim, v + r_top * a0.sin());
-            let q1 = site.point(u + r_top * a1.cos(), y + upturned_rim, v + r_top * a1.sin());
-            mesh.quad(p0, p1, q1, q0, rim_col);
+            let r_mid = radius * 0.56;
+            let m0 = site.point(u + r_mid * a0.cos(), y + 0.002, v + r_mid * a0.sin());
+            let m1 = site.point(u + r_mid * a1.cos(), y + 0.002, v + r_mid * a1.sin());
+            let p0 = site.point(u + radius * a0.cos(), y, v + radius * a0.sin());
+            let p1 = site.point(u + radius * a1.cos(), y, v + radius * a1.sin());
+            // Counter-clockwise from +Y (`a1` before `a0`) so top platter normals point strictly +Y!
+            mesh.tri(center, m1, m0, if k % 2 == 0 { col } else { mid_col });
+            upward_quad(mesh, m0, m1, p1, p0, if k % 2 == 0 { mid_col } else { edge_col });
+
+            // Raised radial primary rib veins fanning from center hub to outer rim (every 2nd sector = 12 ribs)
+            if k % 2 == 0 {
+                let rib_w = (radius * 0.022).clamp(0.007, 0.015);
+                mesh.beam(
+                    site.point(u, y + 0.007, v),
+                    site.point(u + radius * 0.96 * a0.cos(), y + 0.006, v + radius * 0.96 * a0.sin()),
+                    rib_w,
+                    0.008,
+                    vein_col,
+                );
+            }
+            // Delicate secondary cross-vein ring at r = 0.58 * radius
+            mesh.beam(
+                site.point(u + radius * 0.58 * a0.cos(), y + 0.005, v + radius * 0.58 * a0.sin()),
+                site.point(u + radius * 0.58 * a1.cos(), y + 0.005, v + radius * 0.58 * a1.sin()),
+                0.007,
+                0.006,
+                shade(vein_col, 0.92),
+            );
+
+            // Authentic opposing rainwater drainage notches in the upturned platter wall (`k == 0` & `k == 12`)
+            let drain_notch = k == 0 || k == segs / 2;
+            let rim_h = if drain_notch { upturned_rim * 0.26 } else { upturned_rim };
+            let r_in = radius * 0.985;
+            let r_out = radius * 1.022;
+            let pi0 = site.point(u + r_in * a0.cos(), y, v + r_in * a0.sin());
+            let pi1 = site.point(u + r_in * a1.cos(), y, v + r_in * a1.sin());
+            let qi0 = site.point(u + r_in * a0.cos(), y + rim_h, v + r_in * a0.sin());
+            let qi1 = site.point(u + r_in * a1.cos(), y + rim_h, v + r_in * a1.sin());
+            let qo0 = site.point(u + r_out * a0.cos(), y + rim_h, v + r_out * a0.sin());
+            let qo1 = site.point(u + r_out * a1.cos(), y + rim_h, v + r_out * a1.sin());
+            let po0 = site.point(u + r_out * a0.cos(), y - 0.004, v + r_out * a0.sin());
+            let po1 = site.point(u + r_out * a1.cos(), y - 0.004, v + r_out * a1.sin());
+            // Outward-facing crimson-bronze outer wall, inward-facing green inner wall, and +Y top lip
+            mesh.quad(po1, po0, qo0, qo1, rim_outer_col);
+            mesh.quad(pi0, pi1, qi1, qi0, rim_inner_col);
+            upward_quad(mesh, qi0, qi1, qo1, qo0, lip_col);
+        } else {
+            let p0 = site.point(u + radius * a0.cos(), y, v + radius * a0.sin());
+            let p1 = site.point(u + radius * a1.cos(), y, v + radius * a1.sin());
+            mesh.tri(center, p1, p0, if k % 2 == 0 { col } else { edge_col });
         }
     }
 }
 
-/// Ornate Victorian white-painted cast-iron column with molded square plinth, slender shaft,
-/// decorative collar rings, and flared Corinthian-style capital.
+/// Sculpted irregular volcanic basalt rock boulder (multi-strata craggy polyhedron with organic
+/// angular overhangs & flattened ledges, replacing simple faceted cones in West Wing rockery).
+#[allow(clippy::too_many_arguments)]
+fn basalt_boulder(
+    mesh: &mut MeshArrays,
+    site: &Site,
+    u: f64,
+    v: f64,
+    y0: f64,
+    rx: f64,
+    rz: f64,
+    rh: f64,
+    base_col: Rgb,
+    seed: i64,
+) {
+    let az_n = 10usize;
+    let ring_n = 5usize;
+    // Stratified height fractions & radial envelope (wide anchored base, slight overhang ledge, terraced top)
+    let profile: [(f64, f64); 5] = [
+        (0.00, 1.08),
+        (0.28, 1.04),
+        (0.58, 0.90),
+        (0.84, 0.64),
+        (1.00, 0.24),
+    ];
+    let pt = |r_idx: usize, a_idx: usize| -> V3 {
+        let a_k = a_idx % az_n;
+        let (hf, rf) = profile[r_idx];
+        let ang = TAU * a_k as f64 / az_n as f64 + 0.22 * tree_hash(seed, a_k as i64, 91);
+        // Angular rock ridge lobe + per-vertex irregular volcanic fracture perturbation
+        let lobe = 0.80 + 0.34 * ((ang * 2.0 + seed as f64 * 1.17).sin() * 0.5 + 0.5)
+            + 0.18 * ((ang * 3.0 - seed as f64 * 0.73).cos() * 0.5 + 0.5);
+        let jitter = 0.84 + 0.32 * tree_hash(seed * 17 + r_idx as i64, a_k as i64, 97);
+        let r_scale = rf * lobe * jitter;
+        // Slight strata shift as the boulder rises so it looks naturally tilted/layered
+        let shift_u = (tree_hash(seed, 3, 93) - 0.5) * rx * 0.35 * hf;
+        let shift_v = (tree_hash(seed, 4, 94) - 0.5) * rz * 0.35 * hf;
+        let y_jit = if r_idx == 0 {
+            0.0
+        } else {
+            (tree_hash(seed * 13 + r_idx as i64, a_k as i64, 99) - 0.5) * rh * 0.14
+        };
+        site.point(
+            u + shift_u + rx * r_scale * ang.cos(),
+            y0 + (rh * hf + y_jit).max(0.0),
+            v + shift_v + rz * r_scale * ang.sin(),
+        )
+    };
+    for r_idx in 0..(ring_n - 1) {
+        let strata_tone = 0.86 + 0.22 * (r_idx as f64 / (ring_n - 1) as f64);
+        for a_idx in 0..az_n {
+            let c = shade(
+                base_col,
+                strata_tone * (0.86 + 0.26 * tree_hash(seed * 11 + r_idx as i64, a_idx as i64, 103)),
+            );
+            // Counter-clockwise seen from outside (`a_idx + 1` before `a_idx`) -> outward normals!
+            mesh.quad(
+                pt(r_idx, a_idx + 1),
+                pt(r_idx, a_idx),
+                pt(r_idx + 1, a_idx),
+                pt(r_idx + 1, a_idx + 1),
+                c,
+            );
+        }
+    }
+    // Craggy top cap (CCW seen from +Y -> upward normals!)
+    let top_c = site.point(
+        u + (tree_hash(seed, 3, 93) - 0.5) * rx * 0.35,
+        y0 + rh * 1.03,
+        v + (tree_hash(seed, 4, 94) - 0.5) * rz * 0.35,
+    );
+    let cap_col = shade(base_col, 1.12);
+    for a_idx in 0..az_n {
+        mesh.tri(top_c, pt(ring_n - 1, a_idx + 1), pt(ring_n - 1, a_idx), cap_col);
+    }
+}
+
+/// Flush Victorian slotted cast-iron walkway floor drainage grate (purely visual at `FLOOR_H + 0.004`).
+fn floor_drain_grate(mesh: &mut MeshArrays, site: &Site, u: f64, v: f64, iron: Rgb) {
+    let half = 0.14;
+    let y = FLOOR_H + 0.004;
+    let dark_well = shade(iron, 0.45);
+    upward_quad(
+        mesh,
+        site.point(u - half, y, v + half),
+        site.point(u + half, y, v + half),
+        site.point(u + half, y, v - half),
+        site.point(u - half, y, v - half),
+        dark_well,
+    );
+    let bar_y = y + 0.005;
+    for (a, b) in [
+        (site.point(u - half, bar_y, v - half), site.point(u + half, bar_y, v - half)),
+        (site.point(u - half, bar_y, v + half), site.point(u + half, bar_y, v + half)),
+        (site.point(u - half, bar_y, v - half), site.point(u - half, bar_y, v + half)),
+        (site.point(u + half, bar_y, v - half), site.point(u + half, bar_y, v + half)),
+    ] {
+        mesh.beam(a, b, 0.022, 0.010, iron);
+    }
+    for k in 1..6 {
+        let off = -half + (2.0 * half) * k as f64 / 6.0;
+        mesh.beam(
+            site.point(u - half + 0.015, bar_y, v + off),
+            site.point(u + half - 0.015, bar_y, v + off),
+            0.012,
+            0.008,
+            shade(iron, 1.12),
+        );
+    }
+}
+
+/// Victorian wrought-iron & brushed-brass botanical specimen plaque tucked inside planter curbs.
+fn botanical_plaque(
+    mesh: &mut MeshArrays,
+    site: &Site,
+    u: f64,
+    v: f64,
+    y0: f64,
+    yaw: f64,
+    iron: Rgb,
+    brass: Rgb,
+) {
+    let (sn, cs) = yaw.sin_cos();
+    let h = 0.54;
+    mesh.beam(site.point(u, y0, v), site.point(u, y0 + h, v), 0.018, 0.018, iron);
+    let pw = 0.11;
+    let ph = 0.068;
+    let tilt = 0.045;
+    let pt = |side: f64, up: f64, fwd: f64| {
+        site.point(
+            u + cs * side + sn * fwd,
+            y0 + h + up,
+            v - sn * side + cs * fwd,
+        )
+    };
+    mesh.quad(
+        pt(-pw, -ph * 0.4, tilt),
+        pt(pw, -ph * 0.4, tilt),
+        pt(pw, ph * 0.6, -tilt),
+        pt(-pw, ph * 0.6, -tilt),
+        iron,
+    );
+    mesh.quad(
+        pt(-pw * 0.86, -ph * 0.30, tilt + 0.006),
+        pt(pw * 0.86, -ph * 0.30, tilt + 0.006),
+        pt(pw * 0.86, ph * 0.50, -tilt + 0.006),
+        pt(-pw * 0.86, ph * 0.50, -tilt + 0.006),
+        brass,
+    );
+}
+
+/// Ornate Victorian white-painted cast-iron column with stepped chamfered plinth, Attic torus base,
+/// subtly entasis-tapered shaft, astragal collar ring, fluted Corinthian capital & scroll brackets.
 fn cast_iron_column(
     mesh: &mut MeshArrays,
     site: &Site,
@@ -663,30 +896,49 @@ fn cast_iron_column(
     trim: Rgb,
 ) {
     let p = site.point(u, 0.0, v);
-    let base_h = 0.34_f64.min((y1 - y0) * 0.14);
-    let cap_h = 0.32_f64.min((y1 - y0) * 0.12);
-    // Square plinth pedestal at foot of column.
-    let s = radius * 1.32;
-    solid_box(mesh, site, u - s, u + s, v - s, v + s, y0, y0 + base_h, trim);
-    // Turned slender cast-iron shaft with collar and flared capital.
+    let base_h = 0.36_f64.min((y1 - y0) * 0.14);
+    let cap_h = 0.36_f64.min((y1 - y0) * 0.13);
+    // Stepped molded Victorian plinth pedestal at foot of column
+    let s0 = radius * 1.44;
+    let s1 = radius * 1.30;
+    solid_box(mesh, site, u - s0, u + s0, v - s0, v + s0, y0, y0 + base_h * 0.26, trim);
+    solid_box(mesh, site, u - s1, u + s1, v - s1, v + s1, y0 + base_h * 0.24, y0 + base_h * 0.88, trim);
+    solid_box(mesh, site, u - s0 * 0.96, u + s0 * 0.96, v - s0 * 0.96, v + s0 * 0.96, y0 + base_h * 0.86, y0 + base_h, white);
+    // Smooth 12-sided turned cast-iron shaft with Attic base torus, astragal necking & flared Corinthian capital
     mesh.lathe(
         p[0],
         p[2],
         &[
-            [radius * 1.38, site.floor + y0 + base_h],
-            [radius * 1.06, site.floor + y0 + base_h + 0.10],
-            [radius, site.floor + y0 + base_h + 0.16],
-            [radius * 0.90, site.floor + y1 - cap_h - 0.08],
-            [radius * 1.18, site.floor + y1 - cap_h],
-            [radius * 1.02, site.floor + y1 - cap_h + 0.06],
-            [radius * 1.55, site.floor + y1 - 0.08],
-            [radius * 1.65, site.floor + y1],
+            [radius * 1.36, site.floor + y0 + base_h],
+            [radius * 1.42, site.floor + y0 + base_h + 0.04],
+            [radius * 1.18, site.floor + y0 + base_h + 0.09],
+            [radius * 1.26, site.floor + y0 + base_h + 0.13],
+            [radius * 1.02, site.floor + y0 + base_h + 0.19],
+            [radius * 0.96, site.floor + (y0 + y1) * 0.52],
+            [radius * 0.88, site.floor + y1 - cap_h - 0.06],
+            [radius * 1.16, site.floor + y1 - cap_h],
+            [radius * 0.96, site.floor + y1 - cap_h + 0.05],
+            [radius * 1.24, site.floor + y1 - cap_h * 0.45],
+            [radius * 1.54, site.floor + y1 - 0.08],
+            [radius * 1.68, site.floor + y1],
         ],
-        10,
+        12,
         white,
         None,
         None,
     );
+    // Molded square abacus cap & 4 cast Victorian scroll brackets flaring beneath the arches
+    let ab = radius * 1.66;
+    solid_box(mesh, site, u - ab, u + ab, v - ab, v + ab, y1 - 0.075, y1 + 0.02, trim);
+    for &(du, dv) in &[(-1.0_f64, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
+        mesh.beam(
+            site.point(u + du * radius * 0.95, y1 - cap_h * 0.85, v + dv * radius * 0.95),
+            site.point(u + du * radius * 2.10, y1 - 0.04, v + dv * radius * 2.10),
+            0.032,
+            0.044,
+            trim,
+        );
+    }
 }
 
 /// Decorative white Victorian arched truss / spandrel spanning between two local endpoints `(u0,v0)` and `(u1,v1)`.
@@ -728,13 +980,21 @@ fn spandrel_arch(
     }
 }
 
-/// Build all 5 photoreal walkable interior `Structure` meshes (`interior-floor`, `interior-water`,
-/// `interior-stone`, `interior-arch`, and the enriched 3D botanical `collection`).
-pub(super) fn build_structures(site: &Site, inside: &mut MeshArrays) -> Vec<Structure> {
+/// Build all photoreal walkable interior `Structure` meshes (`interior-floor`, `interior-water`,
+/// `interior-stone`, `interior-arch`, `interior-metal`, `interior-wood`, `interior-terracotta`,
+/// `interior-rockery`, plus the enriched 3D botanical `collection`).
+pub(super) fn build_structures(
+    site: &Site,
+    inside: &mut MeshArrays,
+    mut metal_m: MeshArrays,
+) -> Vec<Structure> {
     let mut floor_m = MeshArrays::new("conservatory:interior-floor");
     let mut water_m = MeshArrays::new("conservatory:interior-water");
     let mut stone_m = MeshArrays::new("conservatory:interior-stone");
     let mut arch_m = MeshArrays::new("conservatory:interior-arch");
+    let mut wood_m = MeshArrays::new("conservatory:interior-wood");
+    let mut pot_m = MeshArrays::new("conservatory:interior-terracotta");
+    let mut rock_m = MeshArrays::new("conservatory:interior-rockery");
 
     let white = srgb_hex(0xf4f2e8);
     let trim = srgb_hex(0xe7e3d6);
@@ -1049,7 +1309,7 @@ pub(super) fn build_structures(site: &Site, inside: &mut MeshArrays) -> Vec<Stru
     for k in 0..ring_segs {
         let a0 = TAU * k as f64 / ring_segs as f64;
         let a1 = TAU * (k + 1) as f64 / ring_segs as f64;
-        arch_m.beam(
+        metal_m.beam(
             site.point(ring_r * a0.sin(), ring_y, ring_r * a0.cos()),
             site.point(ring_r * a1.sin(), ring_y, ring_r * a1.cos()),
             0.095,
@@ -1061,7 +1321,7 @@ pub(super) fn build_structures(site: &Site, inside: &mut MeshArrays) -> Vec<Stru
         let a = (k as f64 + 0.5) * TAU / 16.0;
         let outer_r = if k % 2 == 0 { 6.35 } else { 5.90 };
         let outer_y = if k % 2 == 0 { 11.20 } else { 11.55 };
-        arch_m.beam(
+        metal_m.beam(
             site.point(ring_r * a.sin(), ring_y, ring_r * a.cos()),
             site.point(outer_r * a.sin(), outer_y, outer_r * a.cos()),
             0.036,
@@ -1070,7 +1330,7 @@ pub(super) fn build_structures(site: &Site, inside: &mut MeshArrays) -> Vec<Stru
         );
         if k % 2 == 0 {
             let (cu, cv) = oct_uv(k / 2, 5.25);
-            arch_m.beam(
+            metal_m.beam(
                 site.point(ring_r * a.sin(), ring_y + 0.04, ring_r * a.cos()),
                 site.point(cu, 13.55, cv),
                 0.028,
@@ -1080,41 +1340,40 @@ pub(super) fn build_structures(site: &Site, inside: &mut MeshArrays) -> Vec<Stru
         }
     }
 
-    // Grand Molded White Victorian Entry Archway (`v = 7.90`, South Vestibule -> Palm Dome)
-    // and Wing Transition Archways (`u = ±7.85`, Palm Dome -> West/East Wings)
+    // Grand Molded & Fluted White Victorian Entry Archway (`v = 7.90`, South Vestibule -> Palm Dome)
     for sign in [-1.0_f64, 1.0] {
-        // Flanking entrance arch pilasters framing the Palm Dome vista
-        solid_box(
-            &mut arch_m,
-            site,
-            sign * 2.15 - 0.24,
-            sign * 2.15 + 0.24,
-            7.72,
-            8.12,
-            FLOOR_H,
-            3.35,
-            white,
-        );
-        solid_box(
-            &mut arch_m,
-            site,
-            sign * 2.15 - 0.30,
-            sign * 2.15 + 0.30,
-            7.66,
-            8.18,
-            3.25,
-            3.42,
-            trim,
-        );
+        let pu = sign * 2.15;
+        // Stepped molded pier base pedestal
+        solid_box(&mut arch_m, site, pu - 0.30, pu + 0.30, 7.66, 8.18, FLOOR_H, FLOOR_H + 0.14, trim);
+        solid_box(&mut arch_m, site, pu - 0.27, pu + 0.27, 7.69, 8.15, FLOOR_H + 0.13, FLOOR_H + 0.44, white);
+        solid_box(&mut arch_m, site, pu - 0.29, pu + 0.29, 7.67, 8.17, FLOOR_H + 0.43, FLOOR_H + 0.50, trim);
+        // Main pier shaft with raised Victorian wainscot dado collar & molded vertical corner beads
+        solid_box(&mut arch_m, site, pu - 0.23, pu + 0.23, 7.73, 8.11, FLOOR_H + 0.49, 3.16, white);
+        solid_box(&mut arch_m, site, pu - 0.26, pu + 0.26, 7.70, 8.14, 1.24, 1.32, trim);
+        // Recessed shadow flute strips on front & back pier faces for crisp architectural relief
+        for &fu in &[-0.10_f64, 0.0, 0.10] {
+            arch_m.beam(site.point(pu + fu, 1.42, 8.12), site.point(pu + fu, 3.04, 8.12), 0.030, 0.024, trim);
+            arch_m.beam(site.point(pu + fu, 1.42, 7.72), site.point(pu + fu, 3.04, 7.72), 0.030, 0.024, trim);
+        }
+        // Three-tier classical cornice capital crowning each entrance pier
+        solid_box(&mut arch_m, site, pu - 0.27, pu + 0.27, 7.69, 8.15, 3.14, 3.22, trim);
+        solid_box(&mut arch_m, site, pu - 0.31, pu + 0.31, 7.65, 8.19, 3.21, 3.31, white);
+        solid_box(&mut arch_m, site, pu - 0.35, pu + 0.35, 7.61, 8.23, 3.30, 3.42, trim);
     }
-    let arch_segs = 14usize;
+    let arch_segs = 16usize;
     let mut prev_a = site.point(-2.15, 3.35, 7.92);
+    let mut prev_outer = site.point(-2.30, 3.35, 7.92);
     for k in 1..=arch_segs {
         let th = PI * k as f64 / arch_segs as f64;
         let cur = site.point(-2.15 * th.cos(), 3.35 + 1.85 * th.sin(), 7.92);
-        arch_m.beam(prev_a, cur, 0.22, 0.34, white);
+        let cur_out = site.point(-2.30 * th.cos(), 3.35 + 1.98 * th.sin(), 7.92);
+        arch_m.beam(prev_a, cur, 0.20, 0.32, white);
+        arch_m.beam(prev_outer, cur_out, 0.075, 0.38, trim);
         prev_a = cur;
+        prev_outer = cur_out;
     }
+    // Sculpted central Victorian keystone block at apex of Vestibule portal arch
+    solid_box(&mut arch_m, site, -0.15, 0.15, 7.70, 8.14, 5.06, 5.42, trim);
 
     // West Wing & East Wing Paired White Cast-Iron Colonnades, Curved Scroll Arches & Barrel Ribs
     for sign in [-1.0_f64, 1.0] {
@@ -1151,7 +1410,7 @@ pub(super) fn build_structures(site: &Site, inside: &mut MeshArrays) -> Vec<Stru
                 }
             }
             // Horizontal wrought-iron tension tie-rod spanning high across the wing (`y = 4.22`)
-            arch_m.beam(site.point(u, 4.22, -2.45), site.point(u, 4.22, 0.28), 0.024, 0.024, iron);
+            metal_m.beam(site.point(u, 4.22, -2.45), site.point(u, 4.22, 0.28), 0.024, 0.024, iron);
 
             // Longitudinal Victorian filigree spandrel arches between adjacent columns along both flanks
             if idx + 1 < stations.len() {
@@ -1164,6 +1423,8 @@ pub(super) fn build_structures(site: &Site, inside: &mut MeshArrays) -> Vec<Stru
         let up = sign * 27.35;
         solid_box(&mut arch_m, site, up - 0.14, up + 0.14, -2.56, -2.30, FLOOR_H, 2.95, white);
         solid_box(&mut arch_m, site, up - 0.14, up + 0.14, 0.10, 0.36, FLOOR_H, 2.95, white);
+        solid_box(&mut arch_m, site, up - 0.18, up + 0.18, -2.60, -2.26, 2.86, 2.98, trim);
+        solid_box(&mut arch_m, site, up - 0.18, up + 0.18, 0.06, 0.40, 2.86, 2.98, trim);
         let mut prev_p = site.point(up, 2.95, -2.42);
         for k in 1..=10 {
             let th = PI * k as f64 / 10.0;
@@ -1175,14 +1436,14 @@ pub(super) fn build_structures(site: &Site, inside: &mut MeshArrays) -> Vec<Stru
 
     // West Wing Dark Bronze Pipe Handrail along the South Mossy Volcanic Rockery (`west_wing.jpg`!)
     let rail_v = 0.16;
-    arch_m.beam(
+    metal_m.beam(
         site.point(-26.4, FLOOR_H + 0.86, rail_v),
         site.point(-9.3, FLOOR_H + 0.86, rail_v),
         0.044,
         0.044,
         bronze,
     );
-    arch_m.beam(
+    metal_m.beam(
         site.point(-26.4, FLOOR_H + 0.48, rail_v),
         site.point(-9.3, FLOOR_H + 0.48, rail_v),
         0.028,
@@ -1191,62 +1452,128 @@ pub(super) fn build_structures(site: &Site, inside: &mut MeshArrays) -> Vec<Stru
     );
     for k in 0..=9 {
         let u = -26.3 + 16.9 * k as f64 / 9.0;
-        arch_m.beam(
+        metal_m.beam(
             site.point(u, FLOOR_H, rail_v),
             site.point(u, FLOOR_H + 0.86, rail_v),
             0.036,
             0.036,
             bronze,
         );
+        // Cast-bronze bolted base flange collar anchoring each handrail stanchion to the brick floor
+        let fp = site.point(u, 0.0, rail_v);
+        metal_m.lathe(
+            fp[0],
+            fp[2],
+            &[
+                [0.056, site.floor + FLOOR_H],
+                [0.056, site.floor + FLOOR_H + 0.016],
+                [0.030, site.floor + FLOOR_H + 0.036],
+            ],
+            8,
+            shade(bronze, 0.86),
+            None,
+            None,
+        );
+    }
+
+    // Flush Cast-Iron Victorian Floor Drainage Grates along walkway curb edges (zero walk obstruction!)
+    for &(du, dv) in &[
+        (-3.60_f64, 3.35),
+        (3.60, 3.35),
+        (-3.60, -3.55),
+        (3.60, -3.55),
+        (-12.2, -2.06),
+        (-18.0, -2.06),
+        (-23.8, -2.06),
+        (12.2, -2.14),
+        (18.0, -2.14),
+        (23.8, -2.14),
+    ] {
+        floor_drain_grate(&mut metal_m, site, du, dv, iron);
+    }
+
+    // Victorian Wrought-Iron & Brushed-Brass Botanical Specimen Plaques tucked inside curbs
+    for &(pu, pv, py, yaw) in &[
+        (0.0_f64, 5.42, FLOOR_H + 0.36, 0.0),      // Palm Dome north rainforest plaque
+        (-13.8, -2.52, pool_y + 0.08, 0.0),         // West Wing Victoria amazonica plaque
+        (-20.4, -2.52, pool_y + 0.08, 0.0),         // West Wing Nymphaea water lily plaque
+        (-15.5, 0.48, FLOOR_H + 0.24, PI),          // West Wing Highland Cloud Forest plaque
+        (13.2, -2.70, FLOOR_H + 0.72, 0.0),         // East Wing Orchid Collection plaque
+        (19.6, 0.50, FLOOR_H + 0.72, PI),           // East Wing Bromeliad & Fern plaque
+    ] {
+        botanical_plaque(&mut metal_m, site, pu, pv, py, yaw, iron, brass);
     }
 
     // =========================================================================
     // 4. FURNISHINGS: Vestibule Welcome Desk, East Wing Stepped Staging Benches & Cast-Iron Benches
     // =========================================================================
-    // South Entry Vestibule Victorian Timber Welcome / Info Desk (east alcove `u in [1.95, 3.15], v in [10.8, 12.6]`)
-    solid_box(inside, site, 1.98, 2.95, 10.85, 12.55, FLOOR_H, FLOOR_H + 1.02, cedar_dark);
-    solid_box(inside, site, 1.90, 3.04, 10.78, 12.62, FLOOR_H + 1.00, FLOOR_H + 1.09, cedar);
-    // Brass gallery rail & botanical display sign atop welcome desk
-    arch_m.beam(
-        site.point(1.94, FLOOR_H + 1.18, 10.84),
-        site.point(1.94, FLOOR_H + 1.18, 12.56),
+    // South Entry Vestibule Paneled Victorian Mahogany/Redwood Welcome Desk (east alcove)
+    solid_box(&mut wood_m, site, 1.96, 2.98, 10.82, 12.58, FLOOR_H, FLOOR_H + 0.12, shade(cedar_dark, 0.82));
+    solid_box(&mut wood_m, site, 1.98, 2.95, 10.85, 12.55, FLOOR_H + 0.11, FLOOR_H + 1.02, cedar_dark);
+    solid_box(&mut wood_m, site, 1.90, 3.04, 10.78, 12.62, FLOOR_H + 1.00, FLOOR_H + 1.09, cedar);
+    // Molded Victorian wainscot stiles & rails framing recessed front desk panels
+    for vv in [10.90_f64, 11.44, 11.98, 12.50] {
+        wood_m.beam(site.point(1.96, FLOOR_H + 0.14, vv), site.point(1.96, FLOOR_H + 0.98, vv), 0.055, 0.055, cedar);
+    }
+    for hy in [FLOOR_H + 0.18, FLOOR_H + 0.94] {
+        wood_m.beam(site.point(1.96, hy, 10.86), site.point(1.96, hy, 12.54), 0.050, 0.055, cedar);
+    }
+    // Brushed brass gallery rail & stanchions atop welcome desk
+    metal_m.beam(
+        site.point(1.94, FLOOR_H + 1.19, 10.84),
+        site.point(1.94, FLOOR_H + 1.19, 12.56),
         0.024,
         0.024,
         brass,
     );
     for vv in [10.90, 11.70, 12.50] {
-        arch_m.beam(
+        metal_m.beam(
             site.point(1.94, FLOOR_H + 1.08, vv),
-            site.point(1.94, FLOOR_H + 1.18, vv),
+            site.point(1.94, FLOOR_H + 1.19, vv),
             0.022,
             0.022,
             brass,
         );
     }
-    // Matching Victorian Visitor Benches tucked cleanly into side alcoves (keeping aisles 100% open!)
+    // Matching Victorian Slatted Visitor Benches tucked cleanly into side alcoves (aisles 100% open!)
     for &(bu, bv0, bv1) in &[(-2.55_f64, 10.95, 12.45), (8.65, -4.6, -2.85), (8.65, 0.65, 2.40)] {
         let seat_y = FLOOR_H + 0.45;
         let dir = if bu < 0.0 { 1.0 } else { -1.0 };
         let w = 0.48;
-        solid_box(inside, site, bu - w * 0.5, bu + w * 0.5, bv0, bv1, seat_y, seat_y + 0.06, cedar);
-        solid_box(
-            inside,
-            site,
-            bu - dir * w * 0.44 - 0.04,
-            bu - dir * w * 0.44 + 0.04,
-            bv0,
-            bv1,
-            seat_y + 0.06,
-            seat_y + 0.46,
-            cedar_dark,
-        );
+        // 3 slatted redwood seat planks with subtle spacing
+        for s in 0..3 {
+            let su = bu - w * 0.46 + (s as f64) * (w * 0.34);
+            solid_box(&mut wood_m, site, su, su + w * 0.27, bv0, bv1, seat_y, seat_y + 0.048, cedar);
+        }
+        // 2 slatted backrest planks
+        for b in 0..2 {
+            let by = seat_y + 0.12 + b as f64 * 0.18;
+            solid_box(
+                &mut wood_m,
+                site,
+                bu - dir * w * 0.44 - 0.032,
+                bu - dir * w * 0.44 + 0.032,
+                bv0,
+                bv1,
+                by,
+                by + 0.14,
+                cedar_dark,
+            );
+        }
         for lv in [bv0 + 0.14, bv1 - 0.14] {
-            arch_m.beam(site.point(bu - w * 0.4, FLOOR_H, lv), site.point(bu - w * 0.4, seat_y, lv), 0.045, 0.045, bench_iron);
-            arch_m.beam(site.point(bu + w * 0.4, FLOOR_H, lv), site.point(bu + w * 0.4, seat_y, lv), 0.045, 0.045, bench_iron);
+            metal_m.beam(site.point(bu - w * 0.4, FLOOR_H, lv), site.point(bu - w * 0.4, seat_y, lv), 0.045, 0.045, bench_iron);
+            metal_m.beam(site.point(bu + w * 0.4, FLOOR_H, lv), site.point(bu + w * 0.4, seat_y, lv), 0.045, 0.045, bench_iron);
+            metal_m.beam(
+                site.point(bu - dir * w * 0.44, seat_y, lv),
+                site.point(bu - dir * w * 0.44, seat_y + 0.44, lv),
+                0.036,
+                0.036,
+                bench_iron,
+            );
         }
     }
 
-    // East Wing Stepped 3-Tier Victorian Redwood Staging Benches (BOTH north & south sides!)
+    // East Wing Stepped 3-Tier Victorian Slatted Redwood Staging Benches (BOTH north & south sides!)
     for (v_front, step_dir) in [(-2.65_f64, -1.0_f64), (0.45, 1.0)] {
         for bay in 0..3 {
             let u0 = 9.9 + bay as f64 * 5.4;
@@ -1257,72 +1584,155 @@ pub(super) fn build_structures(site: &Site, inside: &mut MeshArrays) -> Vec<Stru
                 let vb = va + step_dir * td;
                 let (v_lo, v_hi) = if va < vb { (va, vb) } else { (vb, va) };
                 let shelf_y = FLOOR_H + 0.72 + tier as f64 * 0.36;
-                // Slatted redwood shelf top
-                solid_box(inside, site, u0, u1, v_lo, v_hi, shelf_y - 0.05, shelf_y, cedar);
-                // Timber frame legs
-                for lu in [u0 + 0.12, (u0 + u1) * 0.5, u1 - 0.12] {
-                    inside.beam(site.point(lu, FLOOR_H, v_lo + 0.08), site.point(lu, shelf_y - 0.04, v_lo + 0.08), 0.075, 0.075, cedar_dark);
-                    inside.beam(site.point(lu, FLOOR_H, v_hi - 0.08), site.point(lu, shelf_y - 0.04, v_hi - 0.08), 0.075, 0.075, cedar_dark);
+                // Individual 4-plank slatted redwood shelf top with realistic greenhouse drainage gaps
+                let slats = 4usize;
+                let gap = 0.028;
+                let slat_w = (td - gap * (slats as f64 - 1.0)) / slats as f64;
+                for sl in 0..slats {
+                    let sv0 = v_lo + sl as f64 * (slat_w + gap);
+                    let sv1 = sv0 + slat_w;
+                    let plank_col = shade(cedar, 0.93 + 0.14 * tree_hash((bay * 10 + tier) as i64, sl as i64, 691));
+                    solid_box(&mut wood_m, site, u0, u1, sv0, sv1, shelf_y - 0.042, shelf_y, plank_col);
                 }
-                // Clay Terracotta Pots + Feathered Ferns, Bromeliad Rosettes & Graceful Orchid Sprays!
-                let pots = 6usize;
+                // Longitudinal apron stringers beneath each slatted tier
+                wood_m.beam(
+                    site.point(u0 + 0.04, shelf_y - 0.08, v_lo + 0.08),
+                    site.point(u1 - 0.04, shelf_y - 0.08, v_lo + 0.08),
+                    0.055,
+                    0.095,
+                    cedar_dark,
+                );
+                wood_m.beam(
+                    site.point(u0 + 0.04, shelf_y - 0.08, v_hi - 0.08),
+                    site.point(u1 - 0.04, shelf_y - 0.08, v_hi - 0.08),
+                    0.055,
+                    0.095,
+                    cedar_dark,
+                );
+                // Timber frame legs + lower horizontal stretcher rails for authentic greenhouse joinery
+                for lu in [u0 + 0.14, (u0 + u1) * 0.5, u1 - 0.14] {
+                    wood_m.beam(site.point(lu, FLOOR_H, v_lo + 0.08), site.point(lu, shelf_y - 0.04, v_lo + 0.08), 0.072, 0.072, cedar_dark);
+                    wood_m.beam(site.point(lu, FLOOR_H, v_hi - 0.08), site.point(lu, shelf_y - 0.04, v_hi - 0.08), 0.072, 0.072, cedar_dark);
+                    wood_m.beam(site.point(lu, FLOOR_H + 0.24, v_lo + 0.08), site.point(lu, FLOOR_H + 0.24, v_hi - 0.08), 0.048, 0.058, cedar_dark);
+                }
+                // Organic Varied Clay Terracotta Pots (`lm-terracotta`) + Damp Potting Soil + Saucers
+                // + Feathered Ferns, Bromeliads, Multi-Spike Orchids & Anthuriums!
+                let pots = 5 + ((bay + tier) % 3); // 5..7 pots per bay tier to break up grid uniformity!
                 for p in 0..pots {
-                    let seed = (bay * 40 + tier * 12 + p) as i64 + if step_dir > 0.0 { 500 } else { 0 };
-                    let pu = u0 + 0.42 + (u1 - u0 - 0.84) * (p as f64 / (pots - 1) as f64)
-                        + (tree_hash(seed, 1, 701) - 0.5) * 0.16;
-                    let pv = (v_lo + v_hi) * 0.5 + (tree_hash(seed, 2, 702) - 0.5) * 0.24;
-                    let pot_r = 0.13 + 0.045 * tree_hash(seed, 3, 703);
-                    let pot_h = 0.20 + 0.075 * tree_hash(seed, 4, 704);
+                    let seed = (bay * 47 + tier * 13 + p * 3) as i64 + if step_dir > 0.0 { 500 } else { 0 };
+                    let frac = (p as f64 + 0.5) / pots as f64;
+                    let pu = u0 + 0.36 + (u1 - u0 - 0.72) * frac
+                        + (tree_hash(seed, 1, 701) - 0.5) * 0.24;
+                    let pv = (v_lo + v_hi) * 0.5 + (tree_hash(seed, 2, 702) - 0.5) * 0.30;
+                    // 3 distinct authentic nursery terracotta pot silhouettes:
+                    // 0 = wide low azalea bowl, 1 = classic rolled-rim pot, 2 = tall slender orchid cylinder
+                    let style = (seed.rem_euclid(3)) as usize;
+                    let (pot_r, pot_h) = match style {
+                        0 => (0.165 + 0.045 * tree_hash(seed, 3, 703), 0.145 + 0.045 * tree_hash(seed, 4, 704)),
+                        1 => (0.130 + 0.042 * tree_hash(seed, 3, 703), 0.215 + 0.070 * tree_hash(seed, 4, 704)),
+                        _ => (0.108 + 0.032 * tree_hash(seed, 3, 703), 0.265 + 0.075 * tree_hash(seed, 4, 704)),
+                    };
                     let wp = site.point(pu, 0.0, pv);
-                    let pot_col = shade(terracotta, 0.84 + 0.30 * tree_hash(seed, 5, 705));
-                    inside.lathe(
+                    let pot_col = shade(terracotta, 0.80 + 0.36 * tree_hash(seed, 5, 705));
+                    // Optional terracotta clay drip saucer under ~45% of pots
+                    let has_saucer = tree_hash(seed, 11, 706) > 0.55;
+                    let pot_y0 = shelf_y + if has_saucer { 0.016 } else { 0.0 };
+                    if has_saucer {
+                        pot_m.lathe(
+                            wp[0],
+                            wp[2],
+                            &[
+                                [pot_r * 0.92, site.floor + shelf_y],
+                                [pot_r * 1.12, site.floor + shelf_y + 0.032],
+                                [pot_r * 1.04, site.floor + shelf_y + 0.034],
+                                [pot_r * 0.84, site.floor + shelf_y + 0.014],
+                            ],
+                            12,
+                            shade(pot_col, 0.90),
+                            None,
+                            None,
+                        );
+                    }
+                    // Smooth 12-sided clay terracotta pot profile with rolled rim collar & hollow inner lip
+                    pot_m.lathe(
                         wp[0],
                         wp[2],
                         &[
-                            [pot_r * 0.68, site.floor + shelf_y],
-                            [pot_r * 0.95, site.floor + shelf_y + pot_h * 0.82],
-                            [pot_r * 1.10, site.floor + shelf_y + pot_h * 0.86],
-                            [pot_r * 1.10, site.floor + shelf_y + pot_h],
-                            [pot_r * 0.88, site.floor + shelf_y + pot_h],
+                            [pot_r * 0.66, site.floor + pot_y0],
+                            [pot_r * 0.95, site.floor + pot_y0 + pot_h * 0.78],
+                            [pot_r * 1.11, site.floor + pot_y0 + pot_h * 0.83],
+                            [pot_r * 1.11, site.floor + pot_y0 + pot_h],
+                            [pot_r * 0.94, site.floor + pot_y0 + pot_h],
+                            [pot_r * 0.88, site.floor + pot_y0 + pot_h - 0.030],
                         ],
-                        8,
+                        12,
                         pot_col,
                         None,
                         None,
                     );
-                    let top_y = shelf_y + pot_h;
+                    // Recessed dark damp potting soil disc nestled cleanly inside every terracotta pot rim!
+                    let soil_y = pot_y0 + pot_h - 0.022;
+                    let soil_c = site.point(pu, soil_y, pv);
+                    let soil_r = pot_r * 0.89;
+                    let soil_col = shade(loam, 0.85 + 0.25 * tree_hash(seed, 12, 707));
+                    for k in 0..8 {
+                        let a0 = TAU * k as f64 / 8.0;
+                        let a1 = TAU * (k + 1) as f64 / 8.0;
+                        inside.tri(
+                            soil_c,
+                            site.point(pu + soil_r * a1.cos(), soil_y, pv + soil_r * a1.sin()),
+                            site.point(pu + soil_r * a0.cos(), soil_y, pv + soil_r * a0.sin()),
+                            soil_col,
+                        );
+                    }
+                    // Occasional small slanted brass botanical label stake tucked into pot soil
+                    if p % 3 == 1 && tier < 2 {
+                        let lx = pu + pot_r * 0.46;
+                        metal_m.beam(
+                            site.point(lx, soil_y, pv),
+                            site.point(lx + 0.02, soil_y + 0.14, pv),
+                            0.012,
+                            0.004,
+                            brass,
+                        );
+                    }
+                    let top_y = soil_y + 0.015;
                     let pot_bound = |q: [f64; 3]| {
                         let max_y = barrel_vault_y(q[2] + 1.1, 5.5, 2.7, 4.8, 0.50);
                         [q[0].clamp(8.4, 26.8), q[1].clamp(shelf_y, max_y), q[2].clamp(-6.1, 4.0)]
                     };
-                    match seed % 3 {
-                        // Delicate lacy Boston / Maidenhair fern pot
+                    match seed.rem_euclid(4) {
+                        // Delicate lacy cascading Boston / Maidenhair fern pot
                         0 => {
-                            for k in 0..7 {
-                                let a = TAU * (k as f64 / 7.0 + 0.14 * tree_hash(seed, k, 710));
-                                let len = 0.36 + 0.22 * tree_hash(seed, k, 711);
-                                let leaf_col = shade(srgb_hex(0x3f732e), 0.82 + 0.34 * tree_hash(seed, k, 712));
+                            for k in 0..8 {
+                                let a = TAU * (k as f64 / 8.0 + 0.14 * tree_hash(seed, k, 710));
+                                let len = 0.34 + 0.26 * tree_hash(seed, k, 711);
+                                let leaf_col = shade(srgb_hex(0x3f732e), 0.80 + 0.38 * tree_hash(seed, k, 712));
                                 pinnate_frond(
                                     inside,
                                     site,
                                     [pu, top_y, pv],
                                     a,
                                     len,
-                                    0.95,
+                                    0.92,
                                     0.11,
-                                    7,
+                                    8,
                                     leaf_col,
                                     &pot_bound,
                                 );
                             }
                         }
-                        // Spiky Bromeliad rosette w/ vivid coral/crimson bract
+                        // Spiky Bromeliad rosette w/ vivid coral/crimson/tangerine bract
                         1 => {
-                            let bcol = if seed % 2 == 0 { srgb_hex(0xd43542) } else { srgb_hex(0xe87b35) };
-                            bromeliad_rosette(inside, site, [pu, top_y, pv], 0.92 + 0.22 * tree_hash(seed, 6, 713), srgb_hex(0x35642a), bcol, seed);
+                            let bcol = match (seed / 4).rem_euclid(3) {
+                                0 => srgb_hex(0xd43542),
+                                1 => srgb_hex(0xe87b35),
+                                _ => srgb_hex(0xd94b82),
+                            };
+                            bromeliad_rosette(inside, site, [pu, top_y, pv], 0.88 + 0.28 * tree_hash(seed, 6, 713), srgb_hex(0x35642a), bcol, seed);
                         }
-                        // Broad foliage + graceful arching Orchid flower spray
-                        _ => {
+                        // Broad foliage + graceful arching Orchid flower spray (sometimes twin-spike!)
+                        2 => {
                             for k in 0..5 {
                                 let a = TAU * (k as f64 / 5.0 + 0.12 * tree_hash(seed, k, 710));
                                 broad_leaf(
@@ -1330,27 +1740,68 @@ pub(super) fn build_structures(site: &Site, inside: &mut MeshArrays) -> Vec<Stru
                                     site,
                                     [pu, top_y, pv],
                                     a,
-                                    0.28 + 0.14 * tree_hash(seed, k, 711),
+                                    0.26 + 0.16 * tree_hash(seed, k, 711),
                                     0.85,
                                     0.075,
-                                    shade(srgb_hex(0x285626), 0.85 + 0.28 * tree_hash(seed, k, 712)),
+                                    shade(srgb_hex(0x285626), 0.84 + 0.30 * tree_hash(seed, k, 712)),
                                     &pot_bound,
                                 );
                             }
-                            let bloom_col = match (seed / 3) % 4 {
+                            let bloom_col = match (seed / 4).rem_euclid(4) {
                                 0 => srgb_hex(0xde6ba0), // pastel rose orchid
                                 1 => srgb_hex(0xf6f0e6), // ivory phalaenopsis
                                 2 => srgb_hex(0xc93a6e), // magenta cattleya
                                 _ => srgb_hex(0xf0be3e), // golden oncidium
                             };
+                            let spray_a = tree_hash(seed, 7, 714) * TAU;
                             orchid_spray(
                                 inside,
                                 site,
                                 [pu, top_y, pv],
-                                tree_hash(seed, 7, 714) * TAU,
-                                0.42 + 0.16 * tree_hash(seed, 8, 715),
+                                spray_a,
+                                0.42 + 0.18 * tree_hash(seed, 8, 715),
                                 bloom_col,
                             );
+                            if seed % 2 == 0 {
+                                orchid_spray(
+                                    inside,
+                                    site,
+                                    [pu, top_y, pv],
+                                    spray_a + 2.35,
+                                    0.34 + 0.14 * tree_hash(seed, 9, 716),
+                                    bloom_col,
+                                );
+                            }
+                        }
+                        // Glossy variegated Anthurium / Calathea with vibrant crimson/coral spathe blooms
+                        _ => {
+                            for k in 0..6 {
+                                let a = TAU * (k as f64 / 6.0 + 0.14 * tree_hash(seed, k, 720));
+                                let lcol = shade(
+                                    if k % 2 == 0 { srgb_hex(0x224c25) } else { srgb_hex(0x437831) },
+                                    0.84 + 0.30 * tree_hash(seed, k, 721),
+                                );
+                                broad_leaf(
+                                    inside,
+                                    site,
+                                    [pu, top_y, pv],
+                                    a,
+                                    0.32 + 0.18 * tree_hash(seed, k, 722),
+                                    0.98,
+                                    0.105,
+                                    lcol,
+                                    &pot_bound,
+                                );
+                            }
+                            let spathe = if seed % 2 == 0 { srgb_hex(0xc92c34) } else { srgb_hex(0xdf6478) };
+                            for sp in 0..2 {
+                                let sa = tree_hash(seed, sp + 15, 723) * TAU;
+                                let sh = 0.28 + 0.12 * tree_hash(seed, sp + 18, 724);
+                                let bx = pu + sa.cos() * 0.08;
+                                let bz = pv + sa.sin() * 0.08;
+                                inside.beam(site.point(pu, top_y, pv), site.point(bx, top_y + sh, bz), 0.008, 0.008, srgb_hex(0x3a6128));
+                                water_blossom(inside, site, [bx, top_y + sh, bz], 0.068, spathe, srgb_hex(0xf2d26b));
+                            }
                         }
                     }
                 }
@@ -1361,7 +1812,7 @@ pub(super) fn build_structures(site: &Site, inside: &mut MeshArrays) -> Vec<Stru
     // =========================================================================
     // 5. WATER LILIES (Central Basin & Giant Victoria amazonica West Wing Pool)
     // =========================================================================
-    // Central Octagonal Basin: 18 lush water-lily pads & 8 blooming pink/ivory lilies
+    // Central Octagonal Basin: 18 lush water-lily pads & 8 double-tier blooming pink/ivory lilies
     let basin_water_y = FLOOR_H + 0.352;
     for i in 0..18 {
         let a = TAU * (i as f64 / 18.0 + 0.09 * tree_hash(i, 0, 801));
@@ -1376,32 +1827,47 @@ pub(super) fn build_structures(site: &Site, inside: &mut MeshArrays) -> Vec<Stru
         lily_pad(inside, site, u, v, basin_water_y, pr, 0.0, a + 1.1, pad_col, pad_col);
         if i % 2 == 0 && i < 14 {
             let bcol = if i % 4 == 0 { srgb_hex(0xf3eef0) } else { srgb_hex(0xea9bb5) };
-            water_blossom(inside, site, [u, basin_water_y + 0.01, v], 0.085, bcol, srgb_hex(0xf2c849));
+            water_blossom(inside, site, [u, basin_water_y + 0.01, v], 0.095, bcol, srgb_hex(0xf2c849));
         }
     }
 
-    // West Wing Aquatic Pool: 14 Iconic Giant Victoria amazonica platters (0.76..1.32 m diameter
-    // with upturned bronze-green rims!) + 26 smaller water-lily pads + 12 tropical water blooms!
+    // West Wing Aquatic Pool: 15 Iconic Giant Victoria amazonica platters (0.68..1.38 m diameter
+    // with radial venation ribs, deep crimson-bronze outer rim walls & drainage notches!)
+    // + 30 smaller Nymphaea water-lily pads + 16 double-tier tropical water blooms!
     let pool_water_y = FLOOR_H + 0.612;
-    for i in 0..14 {
+    for i in 0..15 {
         let col_idx = i % 7;
         let row_idx = i / 7;
-        let u = -11.4 - col_idx as f64 * 2.18 + (tree_hash(i, 0, 821) - 0.5) * 0.72;
-        let v = -3.35 - row_idx as f64 * 1.48 + (tree_hash(i, 1, 822) - 0.5) * 0.44;
-        let radius = 0.38 + 0.26 * tree_hash(i, 2, 823);
-        let pad_col = shade(srgb_hex(0x4c822c), 0.86 + 0.26 * tree_hash(i, 3, 824));
-        let rim_col = shade(srgb_hex(0x6b6030), 0.85 + 0.28 * tree_hash(i, 4, 825));
-        lily_pad(inside, site, u, v, pool_water_y, radius, 0.088, tree_hash(i, 5, 826) * TAU, pad_col, rim_col);
+        let u = if i == 14 {
+            -18.2 + (tree_hash(i, 0, 821) - 0.5) * 1.4
+        } else {
+            -11.2 - col_idx as f64 * 2.18 + (tree_hash(i, 0, 821) - 0.5) * 0.78
+        };
+        let v = if i == 14 {
+            -4.15
+        } else {
+            -3.32 - row_idx as f64 * 1.48 + (tree_hash(i, 1, 822) - 0.5) * 0.46
+        };
+        let radius = 0.34 + 0.33 * tree_hash(i, 2, 823);
+        let rim_h = (0.068 + 0.036 * (radius / 0.65)).clamp(0.065, 0.104);
+        let pad_col = shade(srgb_hex(0x4b802b), 0.84 + 0.28 * tree_hash(i, 3, 824));
+        // Authentic Victoria amazonica deep crimson-bronze upturned outer wall
+        let rim_outer_col = shade(srgb_hex(0x632428), 0.86 + 0.28 * tree_hash(i, 4, 825));
+        lily_pad(inside, site, u, v, pool_water_y, radius, rim_h, tree_hash(i, 5, 826) * TAU, pad_col, rim_outer_col);
     }
-    for i in 0..26 {
+    for i in 0..30 {
         let u = -25.4 + 15.0 * tree_hash(i, 0, 831);
         let v = -5.35 + 2.45 * tree_hash(i, 1, 832);
-        let radius = 0.13 + 0.12 * tree_hash(i, 2, 833);
+        let radius = 0.12 + 0.13 * tree_hash(i, 2, 833);
         let pad_col = shade(srgb_hex(0x376625), 0.80 + 0.36 * tree_hash(i, 3, 834));
         lily_pad(inside, site, u, v, pool_water_y, radius, 0.0, tree_hash(i, 4, 835) * TAU, pad_col, pad_col);
         if i % 2 == 0 {
-            let bcol = if i % 4 == 0 { srgb_hex(0xe980a8) } else { srgb_hex(0xf6f0ea) };
-            water_blossom(inside, site, [u, pool_water_y + 0.015, v], 0.095, bcol, srgb_hex(0xf4cf4e));
+            let bcol = match (i / 2) % 3 {
+                0 => srgb_hex(0xe980a8),
+                1 => srgb_hex(0xf6f0ea),
+                _ => srgb_hex(0xf2b5ce),
+            };
+            water_blossom(inside, site, [u, pool_water_y + 0.015, v], 0.105, bcol, srgb_hex(0xf4cf4e));
         }
     }
 
@@ -1414,54 +1880,38 @@ pub(super) fn build_structures(site: &Site, inside: &mut MeshArrays) -> Vec<Stru
         let max_y = barrel_vault_y(v + 1.1, 5.5, 2.7, 4.8, 0.48);
         [u, p[1].clamp(FLOOR_H + 0.1, max_y), v]
     };
-    // Natural tiered dark charcoal-brown volcanic basalt rockery ledges draped with dense cascading
-    // emerald cloud-forest ferns, broad tropical philodendrons, bromeliads & hanging highland orchids
-    // (`west_wing.jpg`!) — organic low rugged boulder shelves instead of tall pointy cones.
+    // Sculpted multi-strata craggy volcanic basalt rockery outcrops (`lm-basalt-rockery`!) draped
+    // with dense cascading emerald cloud-forest ferns, glossy philodendrons, bromeliads & highland orchids.
     for i in 0..56 {
         let u = -26.2 + 16.8 * tree_hash(i, 0, 851);
-        let depth = tree_hash(i, 1, 852); // 0 = near bronze rail, 1 = terraced back against south glass
-        let v = 0.52 + depth * 3.18;
-        let rx = 0.28 + 0.34 * tree_hash(i, 2, 853);
-        let rh = 0.28 + depth * 0.96 + 0.26 * tree_hash(i, 4, 855);
-        // Textured porous dark charcoal-warm-basalt tones (triggers micro-pitted volcanic rock bump!).
-        let rock_base = if i % 2 == 0 { srgb_hex(0x2d2b28) } else { srgb_hex(0x383530) };
-        let rock_col = shade(rock_base, 0.80 + 0.38 * tree_hash(i, 5, 856));
-        let wp = site.point(u, 0.0, v);
-        inside.lathe(
-            wp[0],
-            wp[2],
-            &[
-                [rx * 1.08, site.floor + FLOOR_H + 0.10],
-                [rx * 1.02, site.floor + FLOOR_H + 0.10 + rh * 0.42],
-                [rx * 0.84, site.floor + FLOOR_H + 0.10 + rh * 0.78],
-                [rx * 0.56, site.floor + FLOOR_H + 0.10 + rh * 0.94],
-                [0.0, site.floor + FLOOR_H + 0.10 + rh],
-            ],
-            7,
-            rock_col,
-            None,
-            None,
-        );
-        // Secondary staggered smaller lava rock ledge beside the main boulder for organic craggy breakup
+        let depth = tree_hash(i, 1, 852); // 0 = low ledges near bronze rail, 1 = terraced cliffs against south glass
+        let v = 0.54 + depth * 3.16;
+        let rx = 0.30 + 0.38 * tree_hash(i, 2, 853);
+        let rz = 0.26 + 0.32 * tree_hash(i, 3, 854);
+        let rh = 0.28 + depth * 1.05 + 0.28 * tree_hash(i, 4, 855);
+        // Natural weathered volcanic basalt charcoal-umber-slate variation (shaded by `lm-basalt-rockery`)
+        let rock_base = match i % 3 {
+            0 => srgb_hex(0x3a3733),
+            1 => srgb_hex(0x47433c),
+            _ => srgb_hex(0x2f2e2b),
+        };
+        let rock_col = shade(rock_base, 0.84 + 0.32 * tree_hash(i, 5, 856));
+        basalt_boulder(&mut rock_m, site, u, v, FLOOR_H + 0.10, rx, rz, rh, rock_col, i * 19 + 7);
+        // Secondary interlocking craggy lava outcrop shelf beside the main boulder for natural geology
         if i % 2 == 0 {
-            let off_u = (tree_hash(i, 7, 858) - 0.5) * 0.45;
-            let off_v = (tree_hash(i, 8, 859) - 0.5) * 0.35;
-            let sw = site.point((u + off_u).clamp(-26.4, -9.2), 0.0, (v + off_v).clamp(0.45, 3.85));
-            let srx = rx * 0.68;
-            let srh = rh * 0.62;
-            inside.lathe(
-                sw[0],
-                sw[2],
-                &[
-                    [srx, site.floor + FLOOR_H + 0.10],
-                    [srx * 0.92, site.floor + FLOOR_H + 0.10 + srh * 0.58],
-                    [srx * 0.55, site.floor + FLOOR_H + 0.10 + srh * 0.92],
-                    [0.0, site.floor + FLOOR_H + 0.10 + srh],
-                ],
-                6,
-                shade(srgb_hex(0x252422), 0.84 + 0.30 * tree_hash(i, 9, 859)),
-                None,
-                None,
+            let off_u = (tree_hash(i, 7, 858) - 0.5) * 0.52;
+            let off_v = (tree_hash(i, 8, 859) - 0.5) * 0.38;
+            basalt_boulder(
+                &mut rock_m,
+                site,
+                (u + off_u).clamp(-26.3, -9.2),
+                (v + off_v).clamp(0.46, 3.85),
+                FLOOR_H + 0.10,
+                rx * 0.72,
+                rz * 0.68,
+                rh * 0.62,
+                shade(srgb_hex(0x33312d), 0.86 + 0.28 * tree_hash(i, 9, 859)),
+                i * 23 + 31,
             );
         }
         // Dense cascading cloud-forest ferns, glossy broad leaves, bromeliads & highland orchids
@@ -1746,6 +2196,7 @@ pub(super) fn build_structures(site: &Site, inside: &mut MeshArrays) -> Vec<Stru
         }
     }
 
+    let interior_floor_y = site.floor + FLOOR_H;
     vec![
         Structure {
             name: floor_m.name.clone(),
@@ -1768,7 +2219,7 @@ pub(super) fn build_structures(site: &Site, inside: &mut MeshArrays) -> Vec<Stru
             cast: true,
             footway: false,
             kit: None,
-            material: conservatory_precast(0.84, -3.0, site.floor),
+            material: landmark_surface(0.84, 0.0, "lm-carved-limestone", interior_floor_y, None),
             mesh: stone_m.freeze(),
         },
         Structure {
@@ -1776,8 +2227,40 @@ pub(super) fn build_structures(site: &Site, inside: &mut MeshArrays) -> Vec<Stru
             cast: true,
             footway: false,
             kit: None,
-            material: conservatory_precast(0.42, -2.2, site.floor),
+            material: landmark_surface(0.42, 0.0, "lm-victorian-woodwork", site.floor, Some(true)),
             mesh: arch_m.freeze(),
+        },
+        Structure {
+            name: metal_m.name.clone(),
+            cast: true,
+            footway: false,
+            kit: None,
+            material: landmark_surface(0.36, 0.78, "lm-forged-iron", interior_floor_y, None),
+            mesh: metal_m.freeze(),
+        },
+        Structure {
+            name: wood_m.name.clone(),
+            cast: true,
+            footway: false,
+            kit: None,
+            material: landmark_surface(0.62, 0.0, "lm-redwood-bench", interior_floor_y, None),
+            mesh: wood_m.freeze(),
+        },
+        Structure {
+            name: pot_m.name.clone(),
+            cast: true,
+            footway: false,
+            kit: None,
+            material: landmark_surface(0.78, 0.0, "lm-terracotta", interior_floor_y, None),
+            mesh: pot_m.freeze(),
+        },
+        Structure {
+            name: rock_m.name.clone(),
+            cast: true,
+            footway: false,
+            kit: None,
+            material: landmark_surface(0.86, 0.0, "lm-basalt-rockery", interior_floor_y, None),
+            mesh: rock_m.freeze(),
         },
     ]
 }
@@ -1831,7 +2314,7 @@ mod tests {
         let cams = interior_cameras(&ring, &floor);
         let parts = build(&ring, &floor);
 
-        // Verify all 9 exterior + walkable interior structures are emitted.
+        // Verify all 13 exterior + dedicated Phase 5 walkable interior structures are emitted.
         for expected in [
             "conservatory:stone-plinth",
             "conservatory:wood-sash",
@@ -1842,10 +2325,14 @@ mod tests {
             "conservatory:interior-water",
             "conservatory:interior-stone",
             "conservatory:interior-arch",
+            "conservatory:interior-metal",
+            "conservatory:interior-wood",
+            "conservatory:interior-terracotta",
+            "conservatory:interior-rockery",
         ] {
             assert!(
-                parts.iter().any(|s| s.name == expected),
-                "missing structure {expected}"
+                parts.iter().any(|s| s.name == expected && !s.mesh.is_empty()),
+                "missing or empty structure {expected}"
             );
         }
 
@@ -1853,6 +2340,20 @@ mod tests {
         let roof = parts.iter().find(|s| s.name == "conservatory:roof-glazing").unwrap();
         let clear = parts.iter().find(|s| s.name == "conservatory:clear-glazing").unwrap();
         assert!(!roof.cast && !clear.cast);
+
+        // Volcanic rockery boulders must have outward/upward normals (no inverted shells!).
+        let rockery = parts.iter().find(|s| s.name == "conservatory:interior-rockery").unwrap();
+        let rock_mean_ny: f64 = rockery
+            .mesh
+            .normals
+            .chunks_exact(3)
+            .map(|n| f64::from(n[1]))
+            .sum::<f64>()
+            / (rockery.mesh.normals.len() / 3).max(1) as f64;
+        assert!(
+            rock_mean_ny > 0.25,
+            "expected outward/upward basalt rockery normals, got mean ny={rock_mean_ny:.3}"
+        );
 
         // Every walkable triangle must face upward (`ny > 0`) and support the walkthrough height.
         assert!(!col.walk.is_empty() && !col.barrier.is_empty());
