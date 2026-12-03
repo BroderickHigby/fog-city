@@ -329,7 +329,7 @@ impl Hull {
         let at = Vec3::new(s.instance.at[0], s.instance.at[1], s.instance.at[2]);
         Self {
             centre: at + Vec3::new(cs * c.x - sn * c.z, c.y, sn * c.x + cs * c.z),
-            half: (s.max - s.min) * 0.5 * scale,
+            half: (s.max - s.min) * 0.5 * scale.abs(),
             yaw,
         }
     }
@@ -348,9 +348,30 @@ impl Hull {
     }
 }
 
-/// The stones' meshes for resting fish on them: local triangles per kind.
+/// First `Stone::kind` index representing a Franciscan `reef_life::Rock` mesh.
+pub const REEF_ROCK_KIND_BASE: usize = KINDS.len();
+
+/// Convert a placed `reef_life::Rock` (claimed stone or Pacific outcrop) into
+/// a `Stone` for fish resting and school rock-clearance queries.
+pub fn stone_of_reef_rock(r: &super::reef_life::Rock) -> Stone {
+    let sx = if r.mirror { -r.size.x } else { r.size.x };
+    Stone {
+        kind: REEF_ROCK_KIND_BASE + r.mesh,
+        instance: Instance {
+            at: [r.base.x, r.base.y, r.base.z, r.yaw],
+            shape: [sx, r.size.y, r.size.z, 0.],
+            traits: [0.; 4],
+        },
+        min: Vec3::new(-1.05, super::reef_life::ROCK_SKIRT, -1.05),
+        max: Vec3::new(1.05, super::reef_life::ROCK_TOP, 1.05),
+    }
+}
+
+/// The stones' meshes for resting fish on them: local triangles per habitat
+/// kind, plus (`--reef-life`) coarse LOD1 triangles per Franciscan rock family.
 pub struct StoneMeshes {
     pub tris: Vec<Vec<[Vec3; 3]>>,
+    pub reef_tris: std::sync::Arc<Vec<Vec<[Vec3; 3]>>>,
 }
 
 impl StoneMeshes {
@@ -361,16 +382,24 @@ impl StoneMeshes {
             if Hull::of(s).top(p).is_none() {
                 continue;
             }
-            let Some(tris) = self.tris.get(s.kind) else { continue };
+            let tris = if s.kind >= REEF_ROCK_KIND_BASE {
+                self.reef_tris.get(s.kind - REEF_ROCK_KIND_BASE)
+            } else {
+                self.tris.get(s.kind)
+            };
+            let Some(tris) = tris else { continue };
             let i = &s.instance;
-            let scale = Vec3::new(i.shape[0], i.shape[1], i.shape[2]).max(Vec3::splat(1e-4));
+            let sx = i.shape[0].abs().max(1e-4).copysign(i.shape[0]);
+            let sy = i.shape[1].max(1e-4);
+            let sz = i.shape[2].max(1e-4);
+            let scale = Vec3::new(sx, sy, sz);
             let (sn, cs) = i.at[3].sin_cos();
             let d = p - Vec2::new(i.at[0], i.at[2]);
-            // The inverse of the habitat's rotate_xz, then of the scale.
-            let local = Vec2::new(cs * d.x + sn * d.y, -sn * d.x + cs * d.y) / Vec2::new(scale.x, scale.z);
+            // The inverse of the habitat's rotate_xz, then of the signed scale.
+            let local = Vec2::new((cs * d.x + sn * d.y) / sx, (-sn * d.x + cs * d.y) / sz);
             for t in tris {
                 let Some((y, n)) = vertical_hit(t, local) else { continue };
-                let world_y = i.at[1] + y * scale.y;
+                let world_y = i.at[1] + y * sy;
                 if best.is_none_or(|(b, _)| world_y > b) {
                     let n = n / scale;
                     let n = Vec3::new(cs * n.x - sn * n.z, n.y, sn * n.x + cs * n.z).normalize_or(Vec3::Y);
@@ -1018,6 +1047,7 @@ impl FishLife {
         sampler: &Sampler,
         known: &HashMap<(i32, i32), [Vec<Instance>; KINDS.len()]>,
         piles: &dyn Fn(i32, i32) -> Vec<Instance>,
+        reef_rocks: Option<&dyn Fn(i32, i32, &[Vec<Instance>; KINDS.len()], bool) -> Vec<Stone>>,
     ) {
         let mut w = self.window.lock().unwrap();
         if w.cell != Some((cell.x, cell.y)) {
@@ -1045,20 +1075,28 @@ impl FishLife {
                         continue;
                     }
                     let owned;
-                    let groups = match known.get(&k) {
-                        Some(g) => g,
+                    let (groups, in_window) = match known.get(&k) {
+                        Some(g) => (g, true),
                         None => {
                             if budget == 0 {
                                 return;
                             }
                             budget -= 1;
                             owned = tile_groups(forms, sampler, k.0, k.1);
-                            &owned
+                            (&owned, false)
                         }
                     };
                     let mut habitat = vec![];
                     habitat_fish(groups, &mut habitat);
-                    w.tiles.insert(k, Tile { stones: tile_stones(forms, groups), habitat_fish: habitat });
+                    let mut stones = tile_stones(forms, groups);
+                    if let Some(get_reef) = reef_rocks {
+                        if !in_window {
+                            // Outer halo tile was not claimed: avoid duplicating stones replaced by reef_life.
+                            stones.clear();
+                        }
+                        stones.extend(get_reef(k.0, k.1, groups, in_window));
+                    }
+                    w.tiles.insert(k, Tile { stones, habitat_fish: habitat });
                 }
             }
             let mut stones = vec![];
@@ -1202,7 +1240,7 @@ mod tests {
         ];
         let mut tris = vec![Vec::new(); KINDS.len()];
         tris[14] = top.to_vec();
-        StoneMeshes { tris }
+        StoneMeshes { tris, reef_tris: std::sync::Arc::new(Vec::new()) }
     }
 
     fn census(x: i32, z: i32, sampler: &Sampler, stones: &[Stone], meshes: &StoneMeshes) -> Vec<Fish> {
@@ -1379,5 +1417,23 @@ mod tests {
         assert_eq!(f.instances.len(), 4);
         let lods: Vec<(usize, usize)> = f.draws.iter().map(|d| (d.0, d.1)).collect();
         assert_eq!(lods, vec![(BLUE, 0), (BLUE, 1), (BLUE, 2), (LINGCOD, 0)]);
+    }
+
+    #[test]
+    fn mirrored_reef_life_rock_triangles_seat_resting_fish() {
+        // Sloped triangle on +x half only in local space; mirroring flips it to -x.
+        let tri = [Vec3::new(0., 1., -1.), Vec3::new(1., 0.8, -1.), Vec3::new(0.5, 0.9, 1.)];
+        let meshes = StoneMeshes { tris: vec![Vec::new(); KINDS.len()], reef_tris: std::sync::Arc::new(vec![vec![tri]]) };
+        let rock = super::super::reef_life::Rock {
+            base: Vec3::new(10., -9., 4.),
+            size: Vec3::new(2., 1., 2.),
+            yaw: 0.,
+            mesh: 0,
+            mirror: true,
+        };
+        let st = stone_of_reef_rock(&rock);
+        let hit = meshes.surface(&[st], Vec2::new(9.2, 4.0)).expect("mirrored rock hit on -x side");
+        assert!(hit.0 > -8.3 && hit.0 < -7.9 && hit.1.y > 0.9, "{hit:?}");
+        assert!(meshes.surface(&[st], Vec2::new(10.8, 4.0)).is_none(), "unoccupied +x side misses");
     }
 }

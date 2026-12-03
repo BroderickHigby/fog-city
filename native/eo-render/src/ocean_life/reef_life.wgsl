@@ -289,8 +289,12 @@ fn rl_life_albedo(i:LifeOut,footprint:f32)->vec3f {
     let d=length(i.world);
     // The habitat window's far fade (habitat.wgsl); small life fades out
     // before the window's outer ring drops it (reef_life.rs `upload`).
-    if d>10. && grain(floor(world*74.))<smoothstep(10.,15.,d) { discard; }
-    let small=(u32(i.traits.z+.5)&1u)!=0u;
+    let flags=u32(i.traits.z+.5);
+    let far_rock=(flags&RL_FAR_ROCK)!=0u;
+    if far_rock {
+        if d>KF_FAR_FADE.x && grain(floor(world*74.))<smoothstep(KF_FAR_FADE.x,KF_FAR_FADE.y,d) { discard; }
+    } else if d>10. && grain(floor(world*74.))<smoothstep(10.,15.,d) { discard; }
+    let small=(flags&1u)!=0u;
     let fade=rl_fade(i.mesh);
     if small && fade.y-fade.x>.2 && grain(floor(world*97.)+3.)<smoothstep(fade.x,fade.y,d) { discard; }
     let footprint=max(length(dpdx(i.world)),length(dpdy(i.world)));

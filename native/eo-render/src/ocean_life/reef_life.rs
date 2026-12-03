@@ -102,6 +102,8 @@ const BED_LIFT: f32 = 0.012;
 
 /// Instance flags (`Life::traits[3]`).
 pub const SMALL: u32 = 1;
+/// Far-ring rock copy (`--kelp-forest` + `--reef-life`): fades across `KF_FAR_FADE` instead of 10-15 m.
+pub const FAR_ROCK: u32 = 2;
 
 /// One drawn form: place and Bay/Pacific barren share, rotation, size (metres
 /// per mesh unit; x < 0 mirrors) and sway phase, and mesh id, palette pick,
@@ -143,10 +145,13 @@ pub struct Forms {
     pub regions: u32,
 }
 
-/// One tile's take: the stones claimed from the habitat and what is drawn.
+/// One tile's take: the stones claimed from the habitat, the placed Franciscan
+/// rocks (claimed + outcrops, reused by kelp holdfasts and resting fish), and
+/// what is drawn.
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct TileLife {
     pub claimed: Vec<(usize, Instance)>,
+    pub rocks: Vec<Rock>,
     pub life: Vec<Life>,
 }
 
@@ -270,8 +275,45 @@ fn heading(yaw: f32) -> Quat {
 // Placement.
 // ---------------------------------------------------------------------------
 
+/// Where a vertical ray at world `(x, z)` meets a rock's mesh triangles:
+/// returns the highest surface `(world_y, upward_world_normal)`.
+pub fn rock_surface(rock: &Rock, tris: &[[Vec3; 3]], p: Vec2) -> Option<(f32, Vec3)> {
+    let reach = rock.size.x.max(rock.size.z) * 1.12;
+    let d = p - Vec2::new(rock.base.x, rock.base.z);
+    if d.length_squared() > reach * reach {
+        return None;
+    }
+    let s = rock.scale();
+    let (sn, cs) = rock.yaw.sin_cos();
+    // Inverse of rotate_xz (Quat::from_rotation_y(-yaw)) then signed scale.
+    let local = Vec2::new((cs * d.x + sn * d.y) / s.x, (-sn * d.x + cs * d.y) / s.z);
+    let mut best: Option<(f32, Vec3)> = None;
+    for t in tris {
+        let (a, b, c) = (t[0], t[1], t[2]);
+        let v0 = Vec2::new(b.x - a.x, b.z - a.z);
+        let v1 = Vec2::new(c.x - a.x, c.z - a.z);
+        let v2 = local - Vec2::new(a.x, a.z);
+        let den = v0.x * v1.y - v1.x * v0.y;
+        if den.abs() < 1e-9 {
+            continue;
+        }
+        let u = (v2.x * v1.y - v1.x * v2.y) / den;
+        let v = (v0.x * v2.y - v2.x * v0.y) / den;
+        if u < 0. || v < 0. || u + v > 1. {
+            continue;
+        }
+        let y = rock.base.y + (a.y + u * (b.y - a.y) + v * (c.y - a.y)) * s.y;
+        if best.is_none_or(|(by, _)| y > by) {
+            let nl = (b - a).cross(c - a) / s;
+            let nw = Vec3::new(cs * nl.x - sn * nl.z, nl.y, sn * nl.x + cs * nl.z).normalize_or(Vec3::Y);
+            best = Some((y, if nw.y < 0. { -nw } else { nw }));
+        }
+    }
+    best
+}
+
 /// Where a claimed or added stone stands: its bed point, size and heading.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rock {
     pub base: Vec3,
     /// Half-width (x, z) and height to the crown over its origin (m).
@@ -477,7 +519,7 @@ const PACIFIC: &[Rule] = &[
     Rule { mesh: URCHIN_RED, up: (-0.6, 0.7), depth: (3.0, 30.), kelp: 0.15, barren: 0.3, crevice: 0.8, size: (0.6, 1.25), lift: 0.0, small: true },
     Rule { mesh: BAT_STAR, up: (0.15, 1.0), depth: (1.0, 40.), kelp: 0.35, barren: 0.5, crevice: 0.0, size: (0.6, 1.3), lift: 0.0, small: true },
     Rule { mesh: OCHRE_STAR, up: (-0.4, 0.7), depth: (0.5, 20.), kelp: 0.05, barren: 0.05, crevice: 0.0, size: (0.7, 1.3), lift: 0.0, small: true },
-    Rule { mesh: METRIDIUM, up: (-1.0, 0.45), depth: (6.0, 40.), kelp: 0.35, barren: 0.35, crevice: 0.3, size: (0.14, 0.42), lift: 0.7, small: false },
+    Rule { mesh: METRIDIUM, up: (-1.0, 0.45), depth: (6.0, 40.), kelp: 0.35, barren: 0.35, crevice: 0.3, size: (0.12, 0.30), lift: 0.7, small: false },
     Rule { mesh: CORYNACTIS, up: (-1.0, 0.55), depth: (3.0, 40.), kelp: 1.2, barren: 1.2, crevice: 0.0, size: (0.8, 1.3), lift: 0.0, small: true },
     Rule { mesh: SPONGE, up: (-1.0, 0.5), depth: (3.0, 40.), kelp: 0.6, barren: 0.6, crevice: 0.6, size: (0.6, 1.5), lift: 0.0, small: true },
     Rule { mesh: CORALLINE, up: (0.35, 1.0), depth: (0.5, 25.), kelp: 1.6, barren: 0.2, crevice: 0.0, size: (0.7, 1.4), lift: 0.6, small: true },
@@ -639,6 +681,37 @@ fn palette_offset(rock: &Rock) -> f32 {
     fract(rock.base.x * 0.137 + rock.base.z * 0.071) * 50.
 }
 
+/// The Franciscan rocks of tile `(x, z)` (outcrops + claimed stones) without
+/// dressing small life: identical rock placement to `tile()`, used by
+/// `kelp_forest` holdfast anchoring, `fish` halo tiles, and far-ring LOD1 rocks.
+pub fn tile_rocks(x: i32, z: i32, groups: &[Vec<Instance>; KINDS.len()], sampler: &Sampler, forms: &Forms) -> Vec<Rock> {
+    let mut rng = Rng(hash(x, z, 0x7ee1_1fe5));
+    let mut rocks = Vec::new();
+    if forms.regions & REGION_PACIFIC != 0 {
+        let anchors: Vec<Instance> = groups[14].iter().chain(&groups[15]).copied().collect();
+        rocks.extend(outcrops(x, z, sampler, &anchors));
+    }
+    let bed = Bed::new(sampler);
+    let sample = &bed;
+    let mut previous = None;
+    for kind in STONE_KINDS {
+        for &stone in &groups[kind] {
+            let p = Vec2::new(stone.at[0], stone.at[2]);
+            let region = sample.get(p).map_or(0, |s| region_of(&s));
+            let fitted = (forms.regions & region != 0)
+                .then(|| fit(kind, &stone, forms.original[kind], sample))
+                .flatten();
+            let Some((base, size)) = fitted else {
+                continue;
+            };
+            let mesh = family(kind, size.x.max(size.z), region, &mut rng, previous);
+            previous = Some(mesh);
+            rocks.push(Rock { base, size, yaw: stone.at[3], mesh, mirror: rng.chance(0.5) });
+        }
+    }
+    rocks
+}
+
 /// One tile's reef life: claim the stones of the enabled regions from the
 /// habitat's groups, fit a family to each, add the reef's outcrops and the
 /// Bay's bed scatter, and dress them.
@@ -674,6 +747,7 @@ pub fn tile(x: i32, z: i32, groups: &mut [Vec<Instance>; KINDS.len()], sampler: 
     for rock in &rocks {
         dress(rock, forms, sample, &mut rng, &mut take.life);
     }
+    take.rocks = rocks;
     if forms.regions & REGION_BAY != 0 {
         bay_bed(x, z, sample, &mut rng, &mut take.life);
     }
@@ -762,18 +836,29 @@ struct LifeWindow {
     tiles: HashMap<(i32, i32), TileLife>,
     draws: Vec<Range<u32>>,
     cell: Option<(i32, i32)>,
+    /// (`--kelp-forest` + `--reef-life`) coarse LOD1 Franciscan rocks beyond the
+    /// 5x5 window out to `kelp_forest::FAR_RING`, replacing old blob far rocks.
+    far_tiles: HashMap<(i32, i32), Vec<Life>>,
+    far_pending: Vec<(i32, i32)>,
+    far_draws: Vec<Range<u32>>,
+    far_dirty: bool,
 }
 
 pub struct ReefLife {
     pub forms: Forms,
+    /// Coarse LOD1 triangles per rock family (`0..FAMILIES`) and cobbles (`COBBLE..COBBLE+3`)
+    /// for fast exact rock surface queries (kelp holdfast anchoring and resting fish).
+    rock_tris: std::sync::Arc<Vec<Vec<[Vec3; 3]>>>,
     pipeline: wgpu::RenderPipeline,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     instances: wgpu::Buffer,
+    far_instances: wgpu::Buffer,
     ranges: Vec<Range<u32>>,
     window: Mutex<LifeWindow>,
 }
 const MAX_LIFE: usize = 24_576;
+const MAX_FAR_ROCKS: usize = 4_096;
 /// How far a rock's nearest edge is from the window's centre before it draws
 /// its coarse level (m).
 const LOD_FAR: f32 = 10.;
@@ -786,7 +871,8 @@ pub fn shader() -> String {
         "const RL_FAMILIES: u32 = {FAMILIES}u;\nconst RL_COBBLE: u32 = {COBBLE}u;\nconst RL_URCHIN_PURPLE: u32 = {URCHIN_PURPLE}u;\nconst RL_URCHIN_RED: u32 = {URCHIN_RED}u;\n\
          const RL_BAT_STAR: u32 = {BAT_STAR}u;\nconst RL_OCHRE_STAR: u32 = {OCHRE_STAR}u;\nconst RL_METRIDIUM: u32 = {METRIDIUM}u;\nconst RL_CORYNACTIS: u32 = {CORYNACTIS}u;\n\
          const RL_SPONGE: u32 = {SPONGE}u;\nconst RL_CORALLINE: u32 = {CORALLINE}u;\nconst RL_RED_TUFT: u32 = {RED_TUFT}u;\nconst RL_PTERYGOPHORA: u32 = {PTERYGOPHORA}u;\n\
-         const RL_URCHIN_COARSE: u32 = {URCHIN_COARSE}u;\nconst RL_LAMINARIA: u32 = {LAMINARIA}u;\nconst RL_MUSSELS: u32 = {MUSSELS}u;\nconst RL_BARNACLES: u32 = {BARNACLES}u;\nconst RL_SHELL_CLAM: u32 = {SHELL_CLAM}u;\nconst RL_SHELL_MUSSEL: u32 = {SHELL_MUSSEL}u;\n{}",
+         const RL_URCHIN_COARSE: u32 = {URCHIN_COARSE}u;\nconst RL_LAMINARIA: u32 = {LAMINARIA}u;\nconst RL_MUSSELS: u32 = {MUSSELS}u;\nconst RL_BARNACLES: u32 = {BARNACLES}u;\nconst RL_SHELL_CLAM: u32 = {SHELL_CLAM}u;\nconst RL_SHELL_MUSSEL: u32 = {SHELL_MUSSEL}u;\n\
+         const RL_FAR_ROCK: u32 = {FAR_ROCK}u;\n{}",
         include_str!("reef_life.wgsl")
     )
 }
@@ -805,6 +891,7 @@ impl ReefLife {
         let mut indices: Vec<u32> = Vec::new();
         let mut ranges = Vec::new();
         let mut sites = Vec::new();
+        let mut rock_tris: Vec<Vec<[Vec3; 3]>> = vec![Vec::new(); COBBLE + 3];
         for (id, name) in MESHES.iter().enumerate() {
             let mesh = glb.meshes().find(|m| m.name() == Some(name)).with_context(|| format!("missing reef-life mesh {name}"))?;
             let start = indices.len() as u32;
@@ -830,6 +917,12 @@ impl ReefLife {
             ranges.push(start..indices.len() as u32);
             let rock = id < FAMILIES || (COBBLE..COBBLE + 3).contains(&id);
             sites.push(if rock { sample_sites(&pos, &nrm, &ao, &tris, SITES) } else { vec![] });
+            // Keep LOD1 triangles for the 8 rock families (id in FAMILIES..2*FAMILIES) and cobbles.
+            if (FAMILIES..2 * FAMILIES).contains(&id) {
+                rock_tris[id - FAMILIES] = tris.iter().map(|t| [pos[t[0] as usize], pos[t[1] as usize], pos[t[2] as usize]]).collect();
+            } else if (COBBLE..COBBLE + 3).contains(&id) {
+                rock_tris[id] = tris.iter().map(|t| [pos[t[0] as usize], pos[t[1] as usize], pos[t[2] as usize]]).collect();
+            }
         }
         let d = &ctx.device;
         let fixed = |label, contents: &[u8], usage| d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage });
@@ -873,6 +966,7 @@ impl ReefLife {
         });
         Ok(Self {
             forms: Forms { sites, original, regions },
+            rock_tris: std::sync::Arc::new(rock_tris),
             pipeline,
             vertices: fixed("reef-life vertices", bytemuck::cast_slice(&vertices), wgpu::BufferUsages::VERTEX),
             indices: fixed("reef-life indices", bytemuck::cast_slice(&indices), wgpu::BufferUsages::INDEX),
@@ -882,9 +976,33 @@ impl ReefLife {
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
+            far_instances: d.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("far reef rocks"),
+                size: (MAX_FAR_ROCKS * size_of::<Life>()) as u64,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
             ranges,
-            window: Mutex::new(LifeWindow { tiles: HashMap::new(), draws: vec![0..0; MESHES.len()], cell: None }),
+            window: Mutex::new(LifeWindow {
+                tiles: HashMap::new(),
+                draws: vec![0..0; MESHES.len()],
+                cell: None,
+                far_tiles: HashMap::new(),
+                far_pending: Vec::new(),
+                far_draws: vec![0..0; MESHES.len()],
+                far_dirty: false,
+            }),
         })
+    }
+
+    /// Coarse LOD1 triangles per rock family (`0..FAMILIES`) and cobbles.
+    pub fn rock_tris(&self) -> std::sync::Arc<Vec<Vec<[Vec3; 3]>>> {
+        self.rock_tris.clone()
+    }
+
+    /// Cached rocks placed in window tile `(x, z)` (claimed + outcrops).
+    pub fn window_rocks(&self, x: i32, z: i32) -> Option<Vec<Rock>> {
+        self.window.lock().unwrap().tiles.get(&(x, z)).map(|t| t.rocks.clone())
     }
 
     /// Take a new tile's stones (the habitat's tile closure calls this once per tile).
@@ -894,7 +1012,9 @@ impl ReefLife {
     }
 
     /// The window moved to `cell`: drop far tiles, choose the levels and upload.
-    pub fn upload(&self, q: &wgpu::Queue, cell: glam::IVec2) {
+    /// When `kelp_far` is true (`--kelp-forest` + `--reef-life`), window rocks
+    /// carry `FAR_ROCK` so they fade at `KF_FAR_FADE` seamlessly into the far ring.
+    pub fn upload(&self, q: &wgpu::Queue, cell: glam::IVec2, kelp_far: bool) {
         let mut w = self.window.lock().unwrap();
         w.tiles.retain(|&(x, z), _| (x - cell.x).abs() <= RING && (z - cell.y).abs() <= RING);
         let mut by_mesh: Vec<Vec<Life>> = vec![Vec::new(); MESHES.len()];
@@ -919,6 +1039,9 @@ impl ReefLife {
                     }
                     let mut l = *life;
                     l.traits[0] = mesh as f32;
+                    if kelp_far && mesh < 2 * FAMILIES {
+                        l.traits[3] = ((l.traits[3] as u32) | FAR_ROCK) as f32;
+                    }
                     by_mesh[mesh].push(l);
                     if matches!(mesh, URCHIN_PURPLE | URCHIN_RED) {
                         // Both levels: the vertex shader keeps each on its side of 2.5 m.
@@ -937,7 +1060,115 @@ impl ReefLife {
         if !all.is_empty() {
             q.write_buffer(&self.instances, 0, bytemuck::cast_slice(&all));
         }
+        if kelp_far {
+            let far_ring = super::kelp_forest::FAR_RING;
+            w.far_tiles.retain(|&(x, z), _| {
+                let d = (x - cell.x).abs().max((z - cell.y).abs());
+                d > RING && d <= far_ring
+            });
+            let mut missing = Vec::new();
+            for z in cell.y - far_ring..=cell.y + far_ring {
+                for x in cell.x - far_ring..=cell.x + far_ring {
+                    let d = (x - cell.x).abs().max((z - cell.y).abs());
+                    if d > RING && !w.far_tiles.contains_key(&(x, z)) {
+                        missing.push((x, z));
+                    }
+                }
+            }
+            missing.sort_by_key(|&(x, z)| std::cmp::Reverse((x - cell.x).pow(2) + (z - cell.y).pow(2)));
+            w.far_pending = missing;
+            w.far_dirty = true;
+        } else {
+            w.far_tiles.clear();
+            w.far_pending.clear();
+            for r in &mut w.far_draws {
+                *r = 0..0;
+            }
+            w.far_dirty = false;
+        }
         w.cell = Some((cell.x, cell.y));
+    }
+
+    /// Incrementally populate far-ring Franciscan LOD1 rocks (when `--kelp-forest`
+    /// and `--reef-life` are both active) and upload when changed.
+    pub fn step_far(&self, q: &wgpu::Queue, sample: &Sampler, reef: bool, rock_aprons: bool) {
+        let mut w = self.window.lock().unwrap();
+        let mut built = 0;
+        while built < 8 {
+            let Some((x, z)) = w.far_pending.pop() else { break };
+            let mut groups: [Vec<Instance>; KINDS.len()] = Default::default();
+            if reef {
+                super::field::reef(x, z, sample, &mut groups);
+                if rock_aprons {
+                    super::field::rock_aprons(x, z, sample, &mut groups);
+                }
+            }
+            let rocks = tile_rocks(x, z, &groups, sample, &self.forms);
+            let bed = Bed::new(sample);
+            let mut rng = Rng(hash(x, z, 0xfa12_10c5));
+            let mut life = Vec::with_capacity(rocks.len());
+            for r in &rocks {
+                if r.mesh >= FAMILIES {
+                    continue;
+                }
+                let centre = Vec2::new(r.base.x, r.base.z);
+                let Some(site) = bed.get(centre) else { continue };
+                let code = if region_of(&site) == REGION_BAY {
+                    2
+                } else if site.beach > 0.4 || SEA - site.floor < 2.5 {
+                    1
+                } else {
+                    0
+                };
+                let b = if code == 0 { barren(centre) } else { 0. };
+                let mut inst = rock_instance(r, code, b, rng.unit());
+                inst.traits[0] = (r.mesh + FAMILIES) as f32;
+                inst.traits[3] = FAR_ROCK as f32;
+                life.push(inst);
+            }
+            w.far_tiles.insert((x, z), life);
+            w.far_dirty = true;
+            built += 1;
+        }
+        if !w.far_dirty {
+            return;
+        }
+        w.far_dirty = false;
+        let mut by_mesh: Vec<Vec<Life>> = vec![Vec::new(); MESHES.len()];
+        for list in w.far_tiles.values() {
+            for &l in list {
+                by_mesh[l.traits[0] as usize].push(l);
+            }
+        }
+        let mut all = Vec::new();
+        for (m, list) in by_mesh.iter().enumerate() {
+            let start = all.len().min(MAX_FAR_ROCKS) as u32;
+            all.extend_from_slice(&list[..list.len().min(MAX_FAR_ROCKS.saturating_sub(all.len()))]);
+            w.far_draws[m] = start..all.len() as u32;
+        }
+        if !all.is_empty() {
+            q.write_buffer(&self.far_instances, 0, bytemuck::cast_slice(&all));
+        }
+    }
+
+    /// All placed Franciscan rocks in the window as contact-shade footprints
+    /// (so added Pacific outcrops cast grounded bed contact AO too).
+    pub fn rock_contacts(&self) -> Vec<(Instance, Vec3)> {
+        let w = self.window.lock().unwrap();
+        let mut out = Vec::new();
+        for t in w.tiles.values() {
+            for r in &t.rocks {
+                if r.mesh < FAMILIES {
+                    let inst = Instance {
+                        at: [r.base.x, r.base.y, r.base.z, r.yaw],
+                        shape: [r.size.x, r.size.y, r.size.z, 0.],
+                        traits: [super::field::BOULDER as f32, 0., 0., 1.],
+                    };
+                    out.push((inst, Vec3::new(1.0, ROCK_TOP, 1.0)));
+                }
+            }
+        }
+        out
     }
 
     /// The stones of `kind` claimed in the window (for the bed's contact shade).
@@ -948,22 +1179,35 @@ impl ReefLife {
 
     /// Instances drawn now (the bench's and tests' count).
     pub fn drawn(&self) -> usize {
-        self.window.lock().unwrap().draws.iter().map(|r| r.len()).sum()
+        let w = self.window.lock().unwrap();
+        w.draws.iter().chain(&w.far_draws).map(|r| r.len()).sum()
     }
 
     /// Draw after the habitat (its bind groups stay bound: the same layout).
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         let w = self.window.lock().unwrap();
-        if w.draws.iter().all(|r| r.is_empty()) {
+        let has_near = w.draws.iter().any(|r| !r.is_empty());
+        let has_far = w.far_draws.iter().any(|r| !r.is_empty());
+        if !has_near && !has_far {
             return;
         }
         pass.set_pipeline(&self.pipeline);
         pass.set_vertex_buffer(0, self.vertices.slice(..));
-        pass.set_vertex_buffer(1, self.instances.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-        for (m, r) in w.draws.iter().enumerate() {
-            if !r.is_empty() && !self.ranges[m].is_empty() {
-                pass.draw_indexed(self.ranges[m].clone(), 0, r.clone());
+        if has_near {
+            pass.set_vertex_buffer(1, self.instances.slice(..));
+            for (m, r) in w.draws.iter().enumerate() {
+                if !r.is_empty() && !self.ranges[m].is_empty() {
+                    pass.draw_indexed(self.ranges[m].clone(), 0, r.clone());
+                }
+            }
+        }
+        if has_far {
+            pass.set_vertex_buffer(1, self.far_instances.slice(..));
+            for (m, r) in w.far_draws.iter().enumerate() {
+                if !r.is_empty() && !self.ranges[m].is_empty() {
+                    pass.draw_indexed(self.ranges[m].clone(), 0, r.clone());
+                }
             }
         }
     }

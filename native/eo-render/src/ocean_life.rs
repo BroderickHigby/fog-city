@@ -365,7 +365,7 @@ impl OceanLife {
                         .collect()
                 })
                 .collect();
-            Some((meshes, fish::StoneMeshes { tris }))
+            Some((meshes, tris))
         } else {
             None
         };
@@ -379,13 +379,7 @@ impl OceanLife {
         } else {
             0..0
         };
-        // (`--kelp-forest`) where the reef's kelp is drawn; the window's two cheapest rock meshes for its far rocks.
-        let kelp = (env & ENV_KELP_FOREST != 0 && reef.is_some() && look.options.coastal_habitat && look.options.reef_kelp)
-            .then(|| {
-                let bounds = kelp_forest::ROCK_KINDS.map(|k| stone_bounds[k]);
-                kelp_forest::KelpForest::new(ctx, root, [ranges[14].clone(), ranges[15].clone()], bounds, true, look.options.reef_rocks)
-            })
-            .transpose()?;
+        let kelp_on = env & ENV_KELP_FOREST != 0 && reef.is_some() && look.options.coastal_habitat && look.options.reef_kelp;
         let d = &ctx.device;
         let fixed = |name, contents, usage| {
             d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -440,7 +434,7 @@ impl OceanLife {
         let shader = d.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("marine life"),
             source: wgpu::ShaderSource::Wgsl(
-                (shader_source(materials.as_ref().map(|m| m.shader.as_str()), &look.options, piles.is_some(), kelp.is_some())
+                (shader_source(materials.as_ref().map(|m| m.shader.as_str()), &look.options, piles.is_some(), kelp_on)
                     + &if regions != 0 { reef_life::shader() } else { String::new() })
                     .into(),
             ),
@@ -459,7 +453,22 @@ impl OceanLife {
                 reef_life::ReefLife::new(ctx, &load("reef-life")?, &pl, &shader, samples, regions, stone_bounds)
             })
             .transpose()?;
-        let fish = fish_meshes.map(|(meshes, stones)| fish::FishLife::new(ctx, look, samples, meshes, stones, env & ENV_HARBOR_SEALS != 0));
+        // (`--kelp-forest`) anchor holdfasts to Franciscan reef_life rocks when `--reef-life` is also active.
+        let kelp = kelp_on
+            .then(|| {
+                let bounds = kelp_forest::ROCK_KINDS.map(|k| stone_bounds[k]);
+                let anchor = reef_life.as_ref().filter(|l| l.forms.regions & reef_life::REGION_PACIFIC != 0).map(|l| kelp_forest::ReefAnchor {
+                    original: l.forms.original,
+                    regions: l.forms.regions,
+                    tris: l.rock_tris(),
+                });
+                kelp_forest::KelpForest::new(ctx, root, [ranges[14].clone(), ranges[15].clone()], bounds, true, look.options.reef_rocks, anchor)
+            })
+            .transpose()?;
+        let fish = fish_meshes.map(|(meshes, tris)| {
+            let reef_tris = reef_life.as_ref().map_or_else(|| std::sync::Arc::new(Vec::new()), reef_life::ReefLife::rock_tris);
+            fish::FishLife::new(ctx, look, samples, meshes, fish::StoneMeshes { tris, reef_tris }, env & ENV_HARBOR_SEALS != 0)
+        });
         let bed_inst = Instance {
             at: [0.; 4],
             shape: [1., 1., 1., 0.],
@@ -611,10 +620,24 @@ impl OceanLife {
         }
         if let Some(kelp) = &self.kelp {
             kelp.update(q, cam, &self.sampler);
+            if let Some(life) = &self.reef_life {
+                life.step_far(q, &self.sampler, self.reef, self.coastal_habitat && self.rock_aprons);
+            }
         }
         if let Some(f) = &self.fish {
             let piles = |x, z| self.piles.as_ref().map_or_else(Vec::new, |p| p.instances(x, z, &self.sampler));
-            f.rebuild(cell, &self.stone_forms(), &self.sampler, &w.tiles, &piles);
+            let get_reef = |x, z, groups: &[Vec<Instance>; KINDS.len()], in_window: bool| -> Vec<Stone> {
+                let Some(life) = &self.reef_life else { return Vec::new() };
+                let rocks = if in_window {
+                    life.window_rocks(x, z).unwrap_or_default()
+                } else {
+                    reef_life::tile_rocks(x, z, groups, &self.sampler, &life.forms)
+                };
+                rocks.iter().map(fish::stone_of_reef_rock).collect()
+            };
+            let reef_cb: Option<&dyn Fn(i32, i32, &[Vec<Instance>; KINDS.len()], bool) -> Vec<Stone>> =
+                self.reef_life.as_ref().map(|_| &get_reef as _);
+            f.rebuild(cell, &self.stone_forms(), &self.sampler, &w.tiles, &piles, reef_cb);
             f.prepare(q, cam, clock, diver.map(|d| (d.at, d.velocity)), column);
         }
         let mut view = View {
@@ -699,7 +722,7 @@ impl OceanLife {
             q.write_buffer(&self.instances, 0, bytemuck::cast_slice(&all));
         }
         if let Some(life) = &self.reef_life {
-            life.upload(q, cell);
+            life.upload(q, cell, self.kelp.is_some());
         }
         let centre = (cell.as_vec2() + 0.5) * TILE;
         if let Some(kelp) = &self.kelp {
@@ -717,6 +740,11 @@ impl OceanLife {
                     materials::bed_contact(&mut v, plants(kind), self.rock_extent[kind]);
                     if let Some(life) = &self.reef_life {
                         materials::bed_contact(&mut v, &life.claimed(kind), self.rock_extent[kind]);
+                    }
+                }
+                if let Some(life) = &self.reef_life {
+                    for (inst, ext) in life.rock_contacts() {
+                        materials::bed_contact(&mut v, &[inst], ext);
                     }
                 }
             }

@@ -81,8 +81,10 @@ pub const CANOPY_DEPTH_M: f32 = 0.8;
 pub const STAGES: [f32; 3] = [0.70, 0.17, 0.13];
 /// The distance bands (m) between the templates: near to mid across the first
 /// pair, mid to far across the second, the far plants fading out across the
-/// third. Measured from the eye to the plant's column.
-pub const LOD_M: [f32; 6] = [6.0, 8.0, 15.0, 18.0, 36.0, 42.0];
+/// third. Measured from the eye to the plant's column. Keeps the 0-11 m
+/// foreground and overhead canopy in the crisp near template without screen-door
+/// dither hand-over holes against Snell's window.
+pub const LOD_M: [f32; 6] = [11.0, 13.5, 20.0, 24.0, 38.0, 44.0];
 /// Tiles each way round the eye's tile with plants (and far rocks): the far
 /// layer reaches `FAR_RING` x 6 m (42 m) at least.
 pub const FAR_RING: i32 = 7;
@@ -198,6 +200,151 @@ fn rock_top(p: Vec2, rocks: &[Instance], bounds: &[(Vec3, Vec3); 4]) -> Option<f
     top
 }
 
+/// Surface lookup across Franciscan `reef_life::Rock` meshes at `p`: returns
+/// the highest hit `(y, normal)` on an upper rock surface (`normal.y >= 0.58`).
+fn reef_rock_top(p: Vec2, rocks: &[super::reef_life::Rock], tris: &[Vec<[Vec3; 3]>]) -> Option<(f32, Vec3)> {
+    let mut best: Option<(f32, Vec3)> = None;
+    for r in rocks {
+        let Some(mesh_tris) = tris.get(r.mesh) else { continue };
+        let Some((y, n)) = super::reef_life::rock_surface(r, mesh_tris, p) else { continue };
+        if best.is_none_or(|(by, _)| y > by) {
+            best = Some((y, n));
+        }
+    }
+    best.filter(|(_, n)| n.y >= 0.58)
+}
+
+/// The plants of tile `(x, z)` anchored strictly to `reef_life` rocks (both
+/// claimed stones and added Pacific outcrops): every clump picks a real rock
+/// in or overlapping the tile, and every holdfast seats on an upper rock
+/// triangle (`normal.y >= 0.58`), never on bare sand or vertical cliff sides.
+pub fn plants_on_reef(
+    x: i32,
+    z: i32,
+    sample: &Sampler,
+    rocks: &[super::reef_life::Rock],
+    tris: &[Vec<[Vec3; 3]>],
+) -> Vec<Plant> {
+    let mut rng = Rng(hash(x, z));
+    let origin = Vec2::new(x as f32, z as f32) * TILE;
+    let mut floor = [[f32::NAN; 3]; 3];
+    let mut exposed = false;
+    let mut sandy = 0.;
+    for (j, row) in floor.iter_mut().enumerate() {
+        for (i, f) in row.iter_mut().enumerate() {
+            if let Some(s) = sample(origin + Vec2::new(i as f32, j as f32) * (TILE * 0.5)).filter(|s| s.shore > 1.5) {
+                *f = s.floor;
+                exposed |= s.pacific > 0.55;
+                sandy += s.beach / 9.;
+            }
+        }
+    }
+    if !exposed || sandy > 0.42 {
+        return Vec::new();
+    }
+    let tile_rocks: Vec<&super::reef_life::Rock> = rocks
+        .iter()
+        .filter(|r| {
+            r.mesh < super::reef_life::FAMILIES
+                && r.base.x >= origin.x - 1.5
+                && r.base.x <= origin.x + TILE + 1.5
+                && r.base.z >= origin.y - 1.5
+                && r.base.z <= origin.y + TILE + 1.5
+        })
+        .collect();
+    if tile_rocks.is_empty() {
+        return Vec::new();
+    }
+    let floor_at = |p: Vec2| -> Option<f32> {
+        let g = ((p - origin) / (TILE * 0.5)).clamp(Vec2::ZERO, Vec2::splat(1.999));
+        let c = g.floor();
+        let (i, j) = (c.x as usize, c.y as usize);
+        let t = g - c;
+        let v = [floor[j][i], floor[j][i + 1], floor[j + 1][i], floor[j + 1][i + 1]];
+        if v.iter().any(|f| f.is_nan()) {
+            return None;
+        }
+        Some((v[0] * (1. - t.x) + v[1] * t.x) * (1. - t.y) + (v[2] * (1. - t.x) + v[3] * t.x) * t.y)
+    };
+    let mut out = Vec::new();
+    let clumps = (TILE * TILE * CORE_DENSITY / CLUMP_PLANTS).ceil() as usize;
+    for _ in 0..clumps {
+        let pick_centre = origin + Vec2::new(rng.unit(), rng.unit()) * TILE;
+        let count = 1 + (rng.unit() * (2. * CLUMP_PLANTS - 2.)).round() as usize;
+        let keep = rng.unit();
+        let weight = floor_at(pick_centre).map_or(0., |f| {
+            let depth = SEA - f;
+            bed(pick_centre) * smoothstep(DEPTH_M[0], DEPTH_M[1], depth) * (1. - smoothstep(DEPTH_M[2], DEPTH_M[3], depth))
+        });
+        if keep >= weight {
+            for _ in 0..count * 10 {
+                rng.unit();
+            }
+            continue;
+        }
+        // Anchor this clump onto the nearest substantial rock within reach (never bare sand).
+        let Some(&anchor) = tile_rocks
+            .iter()
+            .filter(|r| Vec2::new(r.base.x, r.base.z).distance(pick_centre) <= r.size.x.max(r.size.z) + 2.4)
+            .min_by(|a, b| {
+                let da = Vec2::new(a.base.x, a.base.z).distance_squared(pick_centre);
+                let db = Vec2::new(b.base.x, b.base.z).distance_squared(pick_centre);
+                da.total_cmp(&db)
+            })
+        else {
+            for _ in 0..count * 10 {
+                rng.unit();
+            }
+            continue;
+        };
+        let rock_c = Vec2::new(anchor.base.x, anchor.base.z);
+        let rock_r = (anchor.size.x.min(anchor.size.z) * 0.72).clamp(0.25, CLUMP_RADIUS_M);
+        for _ in 0..count {
+            let a = rng.unit() * std::f32::consts::TAU;
+            let r = rock_r * rng.unit().sqrt();
+            let p = rock_c + Vec2::new(a.cos(), a.sin()) * r;
+            let stage = rng.unit();
+            let (u1, u2, u3, u4, u5, u6, u7) = (rng.unit(), rng.unit(), rng.unit(), rng.unit(), rng.unit(), rng.unit(), rng.unit());
+            // Keep ownership unique to the tile containing `p`.
+            if p.x < origin.x || p.x >= origin.x + TILE || p.y < origin.y || p.y >= origin.y + TILE {
+                continue;
+            }
+            let Some(bed_y) = floor_at(p) else { continue };
+            let Some((rock_y, _n)) = reef_rock_top(p, rocks, tris) else { continue };
+            if rock_y < bed_y + 0.04 {
+                continue;
+            }
+            let (length, size, blade) = {
+                let prelim_col = SEA - CANOPY_DEPTH_M - rock_y;
+                if prelim_col < 1.2 {
+                    continue;
+                }
+                if stage < STAGES[0] {
+                    (prelim_col * (1.06 + 0.4 * u1), 0.85 + 0.3 * u2, 0.62 + 0.3 * u3)
+                } else if stage < STAGES[0] + STAGES[1] {
+                    (prelim_col * (0.45 + 0.47 * u1), 0.7 + 0.3 * u2, 0.45 + 0.3 * u3)
+                } else {
+                    ((0.3 + 1.7 * u1).min(prelim_col * 0.9), 0.32 + 0.28 * u2, 0.1 + 0.2 * u3)
+                }
+            };
+            // Seat holdfast crown snugly into the rock so every hapteron grips stone.
+            let root_y = rock_y - 0.025 * size;
+            let column = SEA - CANOPY_DEPTH_M - root_y;
+            out.push(Plant {
+                root: Vec3::new(p.x, root_y, p.y),
+                length,
+                column,
+                size,
+                blade,
+                seed: u4 * 997.,
+                yaw: u5 * std::f32::consts::TAU,
+                pigment: 0.82 + 0.18 * u6 + 0.18 * u7,
+            });
+        }
+    }
+    out
+}
+
 /// The plants of tile (x, z), stable for the tile whatever the window does.
 /// `rocks` are the reef rocks round the tile (its own and its neighbours').
 pub fn plants(x: i32, z: i32, sample: &Sampler, rocks: &[Instance], bounds: &[(Vec3, Vec3); 4]) -> Vec<Plant> {
@@ -254,7 +401,12 @@ pub fn plants(x: i32, z: i32, sample: &Sampler, rocks: &[Instance], bounds: &[(V
             let stage = rng.unit();
             let (u1, u2, u3, u4, u5, u6, u7) = (rng.unit(), rng.unit(), rng.unit(), rng.unit(), rng.unit(), rng.unit(), rng.unit());
             let Some(bed_y) = floor_at(p) else { continue };
-            let root_y = rock_top(p, rocks, bounds).map_or(bed_y, |t| t.max(bed_y));
+            let root_y = if rocks.is_empty() {
+                bed_y
+            } else {
+                let Some(t) = rock_top(p, rocks, bounds) else { continue };
+                t.max(bed_y)
+            };
             let column = SEA - CANOPY_DEPTH_M - root_y;
             if column < 1.2 {
                 continue;
@@ -317,11 +469,22 @@ struct State {
     tiles: HashMap<(i32, i32), Tile>,
     /// Reef rocks per tile (a tile's plants read its neighbours' too).
     rocks: HashMap<(i32, i32), Vec<Instance>>,
+    /// (`--reef-life` + `--kelp-forest`) Franciscan rocks per tile (claimed + outcrops).
+    reef_rocks: HashMap<(i32, i32), Vec<super::reef_life::Rock>>,
     pending: Vec<(i32, i32)>,
     frame: Frame,
     /// This frame's instance lists (near, mid, far, the two rock meshes), kept for their allocations.
     lists: [Vec<(f32, Instance)>; 5],
     all: Vec<Instance>,
+}
+
+/// Optional link to `reef_life` when both `--kelp-forest` and `--reef-life`
+/// are active: provides Franciscan rock placement and LOD1 mesh triangles for
+/// holdfast anchoring, while `ReefLife` takes over far-ring rock rendering.
+pub struct ReefAnchor {
+    pub original: [(Vec3, Vec3); field::KINDS.len()],
+    pub regions: u32,
+    pub tris: std::sync::Arc<Vec<Vec<[Vec3; 3]>>>,
 }
 
 pub struct KelpForest {
@@ -335,6 +498,7 @@ pub struct KelpForest {
     rock_bounds: [(Vec3, Vec3); 4],
     reef: bool,
     rock_aprons: bool,
+    reef_anchor: Option<ReefAnchor>,
     state: Mutex<State>,
 }
 
@@ -368,7 +532,15 @@ fn template(glb: &gltf::Gltf, name: &str, vertices: &mut Vec<Vertex>, indices: &
 impl KelpForest {
     /// `rock_meshes`: the habitat's index ranges of kinds 14 and 15;
     /// `rock_bounds`: the mesh bounds of `ROCK_KINDS`.
-    pub fn new(ctx: &GpuContext, root: &Path, rock_meshes: [Range<u32>; 2], rock_bounds: [(Vec3, Vec3); 4], reef: bool, rock_aprons: bool) -> Result<Self> {
+    pub fn new(
+        ctx: &GpuContext,
+        root: &Path,
+        rock_meshes: [Range<u32>; 2],
+        rock_bounds: [(Vec3, Vec3); 4],
+        reef: bool,
+        rock_aprons: bool,
+        reef_anchor: Option<ReefAnchor>,
+    ) -> Result<Self> {
         let dir = root.join("public/assets/ocean");
         let source: eo_assets::AssetRef = serde_json::from_slice(&std::fs::read(dir.join("kelp-forest.provenance.json"))?)?;
         let bytes = eo_assets::glb::read_verified(&source.path(root), &source)?;
@@ -395,10 +567,12 @@ impl KelpForest {
             rock_bounds,
             reef,
             rock_aprons,
+            reef_anchor,
             state: Mutex::new(State {
                 cell: None,
                 tiles: HashMap::new(),
                 rocks: HashMap::new(),
+                reef_rocks: HashMap::new(),
                 pending: Vec::new(),
                 frame: Frame::default(),
                 lists: Default::default(),
@@ -424,7 +598,37 @@ impl KelpForest {
         rocks
     }
 
+    /// The Franciscan rocks of tile `(x, z)` (claimed stones + outcrops) when `--reef-life` is on.
+    fn reef_rocks_of(&self, st: &mut State, x: i32, z: i32, sample: &Sampler, anchor: &ReefAnchor) -> Vec<super::reef_life::Rock> {
+        if let Some(r) = st.reef_rocks.get(&(x, z)) {
+            return r.clone();
+        }
+        let mut groups: [Vec<Instance>; field::KINDS.len()] = Default::default();
+        if self.reef {
+            field::reef(x, z, sample, &mut groups);
+            if self.rock_aprons {
+                field::rock_aprons(x, z, sample, &mut groups);
+            }
+        }
+        let forms = super::reef_life::Forms { sites: Vec::new(), original: anchor.original, regions: anchor.regions };
+        let rocks = super::reef_life::tile_rocks(x, z, &groups, sample, &forms);
+        st.reef_rocks.insert((x, z), rocks.clone());
+        rocks
+    }
+
     fn generate(&self, st: &mut State, x: i32, z: i32, sample: &Sampler) {
+        if let Some(anchor) = &self.reef_anchor {
+            let mut near_rocks = Vec::new();
+            for dz in -1..=1 {
+                for dx in -1..=1 {
+                    near_rocks.extend(self.reef_rocks_of(st, x + dx, z + dz, sample, anchor));
+                }
+            }
+            let plants = plants_on_reef(x, z, sample, &near_rocks, &anchor.tris);
+            // ReefLife draws Franciscan LOD1 far rocks cleanly, so no old blob copies here.
+            st.tiles.insert((x, z), Tile::new(plants, Vec::new()));
+            return;
+        }
         let mut near_rocks = Vec::new();
         for dz in -1..=1 {
             for dx in -1..=1 {
@@ -447,6 +651,7 @@ impl KelpForest {
         let inside = |&(x, z): &(i32, i32), ring: i32| (x - cell.x).abs() <= ring && (z - cell.y).abs() <= ring;
         st.tiles.retain(|k, _| inside(k, FAR_RING));
         st.rocks.retain(|k, _| inside(k, FAR_RING + 1));
+        st.reef_rocks.retain(|k, _| inside(k, FAR_RING + 1));
         let mut missing = Vec::new();
         for z in cell.y - FAR_RING..=cell.y + FAR_RING {
             for x in cell.x - FAR_RING..=cell.x + FAR_RING {
@@ -840,6 +1045,36 @@ mod tests {
                 assert!(world(&r, a).distance(world(&copy, b)) < 1e-4, "{kind}");
             }
         }
+    }
+
+    #[test]
+    fn holdfasts_on_reef_life_rocks_never_sit_on_bare_sand() {
+        let s = reef_sampler(SEA - 9., 0.9, 0.);
+        // A 2 m x 2 m flat-topped Franciscan rock sitting at (3, 3) inside tile (0, 0).
+        let rock = super::super::reef_life::Rock {
+            base: Vec3::new(3., SEA - 9. - 0.02, 3.),
+            size: Vec3::new(1.2, 0.9, 1.2),
+            yaw: 0.3,
+            mesh: 0,
+            mirror: false,
+        };
+        let top_tris = vec![vec![
+            [Vec3::new(-1., 1., -1.), Vec3::new(1., 1., -1.), Vec3::new(1., 1., 1.)],
+            [Vec3::new(-1., 1., -1.), Vec3::new(1., 1., 1.), Vec3::new(-1., 1., 1.)],
+        ]];
+        // Tile with no rocks produces zero plants (bare sand stays bare).
+        assert!(plants_on_reef(0, 0, &s, &[], &top_tris).is_empty());
+        // Over several tiles with a rock present, every placed holdfast sits on the rock crown.
+        let mut total = 0;
+        for tx in -6..6 {
+            let mut r = rock;
+            r.base.x = tx as f32 * TILE + 3.;
+            for p in plants_on_reef(tx, 0, &s, &[r], &top_tris) {
+                assert!(p.root.y > SEA - 9. + 0.6, "holdfast not on rock: {:?}", p.root);
+                total += 1;
+            }
+        }
+        assert!(total > 0, "rock-anchored bed grew plants");
     }
 
     #[test]
