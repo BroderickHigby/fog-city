@@ -7,14 +7,15 @@ import { TUMBLE } from '../suspension.mjs';
 export const crashReset = (suspension) => Boolean(suspension?.tumble?.reset);
 
 /**
- * Seconds left before a car on its side or roof is put back (a race car) or rights itself (any other),
- * or null when none is coming (no tumble, still rolling, righting, or on its wheels).
+ * Seconds left before a car on its side or roof is put back (a race car, or any car still not righted
+ * near TUMBLE.most s), or null when none is coming (no tumble, still rolling, righting, or on its wheels).
  */
 export function resetIn(suspension) {
   const t = suspension?.tumble;
   if (!t || !t.flipped || !t.settled || t.righting) return null;
   if (t.putBack) return Math.max(0, Math.min(TUMBLE.resetAfter - t.still, TUMBLE.most - t.t));
-  return Math.max(0, Math.min(TUMBLE.rightAfter - (t.slow ?? 0), TUMBLE.most - t.t));
+  // (any other car rights itself within a second of settling: no countdown to flash; only the TUMBLE.most backstop)
+  return t.t >= TUMBLE.most - TUMBLE.resetAfter ? Math.max(0, TUMBLE.most - t.t) : null;
 }
 
 /** The banner: one element over the road, shown while a flipped car waits. `parent`: the HUD layer (document.body by default). */

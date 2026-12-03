@@ -44,7 +44,6 @@ export function createKerbCars() {
         yawRate: before.yawRate + spinKick(b.mass, k2, k.x - c.x, k.z - c.z, jx, jz) };
       c.rock = kickRock(c.rock, before, moved);
       c.sim = moved;
-      if (c.y0 === undefined) { c.y0 = c.y; c.simY0 = before.y; }
       awake.add(c);
       out.push(c);
     }
@@ -55,8 +54,9 @@ export function createKerbCars() {
    * props; `others(c)` lists the kerb cars near it, which it shoves in turn. Returns the cars that moved.
    */
   function step(world, dt, others = () => []) {
-    const moved = [], contacts = [];
+    const moved = [], struck = [];
     for (const c of awake) {
+      const contacts = []; // (each car's own: one car's exchange never stands in for another's)
       const obstacles = propsNear(world, c.x, c.z, 9).map((p) => ({ x: p.x, z: p.z, r: p.r, person: false }));
       for (const o of others(c)) if (o !== c) {
         const b = body(o), fx = Math.sin(o.angle), fz = Math.cos(o.angle), along = o.half - o.r;
@@ -64,14 +64,19 @@ export function createKerbCars() {
       }
       const s = stepCar(world, c.sim, PARKING_BRAKE, obstacles, 1, contacts, dims(c), SIM_VERSION);
       c.sim = s;
+      // (the drawn height keeps the plan's offset over the sim's ground, taken on the first tick it moves)
+      c.yOffset ??= c.y - s.y;
       c.x = s.x; c.z = s.z; c.angle = Math.PI - s.heading;
-      c.y = c.y0 + (s.y - c.simY0);
+      c.y = s.y + c.yOffset;
+      // (the ground's slope under it where it now stands; the kit's frame has the nose at +z, so pitch turns the other way)
+      c.pitch = -s.pitch; c.roll = s.roll;
+      struck.push(...contacts);
       c.rock = stepRock(c.rock, dt);
       moved.push(c);
       if (Math.abs(s.speed) + Math.abs(s.lateral) + Math.abs(s.yawRate) < AWAKE && !c.rock) awake.delete(c);
     }
     // (a car this one ran into takes the blow next tick, as a struck car does)
-    hit(contacts);
+    hit(struck);
     return moved;
   }
   return {

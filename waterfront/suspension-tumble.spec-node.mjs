@@ -66,10 +66,8 @@ test('a broadside into a wall at 25 m/s: the body rolls with its weight, slaps, 
   assert.ok((back - settled) * DT < 1.5, 'back on its wheels ' + ((back - settled) * DT).toFixed(2) + ' s after settling');
   assert.ok(tr.slice(righting, back).some((p) => p.tumble.hop > .1), 'it hops as it rolls back over');
   assert.equal(tr[back].s.roll, 0);
-  // The banner counts down to the righting, then goes.
-  const banner = tr.slice(settled, righting).map((p) => resetIn(p.s)).filter((b) => b !== null);
-  assert.ok(banner.length && banner.every((b) => b <= TUMBLE.rightAfter + 1e-9));
-  assert.equal(resetIn(tr[righting].s), null);
+  // No countdown flashes up for a car that rights itself within the second.
+  assert.ok(tr.slice(settled, back).every((p) => resetIn(p.s) === null));
 });
 
 test('a race car is put back on the course instead, 2 s at rest on its side or roof', () => {

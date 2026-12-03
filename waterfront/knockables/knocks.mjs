@@ -70,7 +70,7 @@ export function createKnocks() {
       const back = { ...car, x: car.x - (Math.sin(car.heading) * car.speed + Math.cos(car.heading) * (car.lateral ?? 0)) * dt * .5,
         z: car.z - (-Math.cos(car.heading) * car.speed + Math.sin(car.heading) * (car.lateral ?? 0)) * dt * .5 };
       // An object the car's body reaches is thrown off along its path and to the side it was struck on.
-      const strike = (key, it, at, base) => {
+      const strike = (key, it, at, base, lying = false) => {
         const m = it.mass ?? knockMass(it.kind), share = (1 + KNOCK.restitution) * m / (CAR.mass + m);
         keep *= 1 - Math.min(KNOCK.most, share);
         const fx = Math.sin(car.heading), fz = -Math.cos(car.heading), rx = -fz, rz = fx;
@@ -83,7 +83,7 @@ export function createKnocks() {
         loose.set(key, {
           ...base, vx: dx * u, vz: dz * u,
           vy: Math.min(KNOCK.hopMost, KNOCK.hopBase + KNOCK.hop * v),
-          spin: Math.min(KNOCK.spinMost, KNOCK.spinBase + KNOCK.spin * v), ax: dz, az: -dx, rest: false, kind: it.kind,
+          spin: Math.min(KNOCK.spinMost, KNOCK.spinBase + KNOCK.spin * v), ax: lying ? base.ax : dz, az: lying ? base.az : -dx, rest: false, kind: it.kind,
         });
         knocked++;
       };
@@ -98,7 +98,8 @@ export function createKnocks() {
         if (!it.rest || Math.abs(it.x - car.x) > CAR.halfLength + 2 || Math.abs(it.z - car.z) > CAR.halfLength + 2) continue;
         const lying = { ...it, r: it.r ?? 0.35 };
         const at = inBox(car, lying) ?? inBox(back, lying);
-        if (at) { strike(key, lying, at, { ...it, y: 0, tilt: it.tilt }); knocked--; }
+        // (it keeps its tilt axis, so it rolls on from how it lay rather than snapping to a new one)
+        if (at) { strike(key, lying, at, { ...it, y: 0, tilt: it.tilt }, true); knocked--; }
       }
       return keep < 1 ? { ...car, speed: car.speed * keep, lateral: (car.lateral ?? 0) * keep } : car;
     },

@@ -219,7 +219,7 @@ export function createStreetLife(parent, options = {}) {
     set.mesh.setVisibleAt(i, true);
   }
   // (the kit's frame has the nose at +z, so a struck car's rock, in the taxi's frame, turns the other way)
-  function carEuler(p) { e.set((p.pitch ?? 0) - (p.rock?.pitch ?? 0), p.angle, -(p.rock?.roll ?? 0), 'YXZ'); }
+  function carEuler(p) { e.set((p.pitch ?? 0) - (p.rock?.pitch ?? 0), p.angle, (p.roll ?? 0) - (p.rock?.roll ?? 0), 'YXZ'); }
   /** Redraw a struck kerb car where it now is, in the slots the last refresh gave it. */
   function moveDrawn(c) {
     if (c.slot?.gen === drawGen) {
@@ -360,12 +360,15 @@ export function createStreetLife(parent, options = {}) {
     },
     /** No parked car inside these circles ([{ x, z, r }], [] for none): a trailer shot's drive line. */
     keepOut(zones = []) { keptOut = zones.map(({ x, z, r }) => ({ x, z, r })); dirty = true; return keptOut.length; },
-    /** Parked cars near a point as circles (three along each car) carrying the car's body (kerb-cars.mjs). */
-    nearby(point) {
+    /**
+     * Parked cars near a point as circles (three along each car) carrying the car's body (kerb-cars.mjs).
+     * `fixed`: plain circles with no body, as before (a race: its boost, grace and rivals count bodies).
+     */
+    nearby(point, { fixed = false } = {}) {
       const out = [];
       if (!point) return out;
       for (const c of carsNear(point.x, point.z, 11)) {
-        const fx = Math.sin(c.angle), fz = Math.cos(c.angle), along = c.half - c.r, body = kerb.body(c);
+        const fx = Math.sin(c.angle), fz = Math.cos(c.angle), along = c.half - c.r, body = fixed ? undefined : kerb.body(c);
         for (const a of [-along, 0, along]) out.push({ x: c.x + fx * a, z: c.z + fz * a, r: c.r, person: false, body });
       }
       return out;

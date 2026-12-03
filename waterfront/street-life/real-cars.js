@@ -148,7 +148,7 @@ export function createRealCars(parent, { load = REAL_CAR_SOURCE.near ? nearFamil
   // (a struck car's rock is in the taxi's frame; the nose here is +z, so it turns the other way: kerb-cars.mjs)
   function compose(c, rec) {
     const k = Math.min(1.1, Math.max(0.9, (2 * c.half) / rec.length));
-    e.set((c.pitch ?? 0) - (c.rock?.pitch ?? 0), c.angle, -(c.rock?.roll ?? 0), 'YXZ');
+    e.set((c.pitch ?? 0) - (c.rock?.pitch ?? 0), c.angle, (c.roll ?? 0) - (c.rock?.roll ?? 0), 'YXZ');
     m4.compose(v.set(c.x, c.y + 0.01, c.z), q.setFromEuler(e), s.set(k, k, k));
   }
   return {
