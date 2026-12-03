@@ -833,6 +833,16 @@ fn gl_enclosure_info(world: vec3<f32>) -> vec3<f32> {
 fn gl_enclosure(world: vec3<f32>) -> f32 {
     return gl_enclosure_info(world).x;
 }
+
+/// (`--garage-enclosure`) Covered-garage interior reflection environment along reflection ray `dir`:
+/// dark concrete deck below, open perimeter bays near the horizon, concrete soffit above.
+fn gl_interior_env(dir: vec3<f32>, open_sky: vec3<f32>, gl_share: f32, gl_lum: f32) -> vec3<f32> {
+    let day_r = open_sky * (gl_share / LK_PI);
+    let lum_r = GL_RGB * (gl_lum / LK_PI);
+    let up = smoothstep(-0.12, 0.35, dir.y);
+    let hi = smoothstep(0.25, 0.80, dir.y);
+    return mix(mix(day_r * 0.28 + lum_r * 0.30, day_r * 0.55 + lum_r * 0.22, up), day_r * 0.16 + lum_r * 0.18, hi);
+}
 // sf:end
 
 /// Lit windows on the far boxes at night (the far ring and every building

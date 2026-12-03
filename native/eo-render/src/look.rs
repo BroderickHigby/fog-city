@@ -3361,7 +3361,10 @@ pub fn props_city_base_source() -> String {
         crate::light_shadow::use_wgsl(shader_features().light_shadows()),
         crate::cc0::wgsl_constants(crate::cc0::scoring_pitch_m()),
     ) + &crate::garage_lights::consts_wgsl(); // (`--garage-lights`) the constants sky_light.wgsl's garage blocks read (the city's come with the rooms')
-    props_city_source(sf_select_with(&raw, false, false))
+    // Street props (trees, signs, lamps) sit outdoors and `prop-cutout` stands at Apple's Metal
+    // compiler limit: fold `GL_ENCLOSURE` out so `gl_enclosure_info` is dead-code-eliminated.
+    let props = props_city_source(sf_select_with(&raw, false, false));
+    props.replacen("const GL_ENCLOSURE: bool = true;", "const GL_ENCLOSURE: bool = false;", 1)
 }
 
 pub fn city_shader_source_variant_probes(ambient: crate::ambient::ShaderLevels, shadow: ShadowLevels, single_probe: bool) -> String {
@@ -3487,6 +3490,8 @@ fn city_shader_source_variant_ex(ambient: crate::ambient::ShaderLevels, shadow: 
             "SF_DOF",
             "SF_MOTION_BLUR",
             "SF_BLOOM_KARIS",
+            "GL_ENCLOSURE",
+            "GL_DECK_ON",
         ] {
             s = s.replacen(&format!("const {name}: bool = true;"), &format!("const {name}: bool = false;"), 1);
         }
@@ -6263,6 +6268,10 @@ mod market_shader_tests {
                 for (label, src) in sources().into_iter().chain(props) {
                     validate(&format!("{label} (garage lights, deck fill {fill}, enclosure {enc})"), &src);
                 }
+                // `hlod-draw` (far layer) and `prop-cutout` sit at Apple Metal's compiler limit
+                // and draw no covered garage interiors: `GL_ENCLOSURE` must fold false in both.
+                assert!(city_shader_source_far().contains("const GL_ENCLOSURE: bool = false;"), "far layer folds GL_ENCLOSURE off");
+                assert!(props_city_base_source().contains("const GL_ENCLOSURE: bool = false;"), "props fold GL_ENCLOSURE off");
             });
         }
         crate::garage_lights::set_deck_fill(true);

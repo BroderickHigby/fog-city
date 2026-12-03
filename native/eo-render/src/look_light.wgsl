@@ -946,9 +946,13 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
 // sf:end
 // sf:GARAGE_LIGHTS+
     // (`--garage-lights`, `--no-garage-enclosure` off) evaluate covered-storey enclosure once
-    // (`(share, inside, deck_lux)`) and cache in `gl_enc_last` for `agents_draw.wgsl`.
-    let gl_enc = gl_enclosure_info(world);
-    gl_enc_last = gl_enc;
+    // (`(share, inside, deck_lux)`) and cache in `gl_enc_last` for `agents_draw.wgsl`. Guarded
+    // by `GL_ENCLOSURE` so far-layer and prop shaders dead-code-eliminate the cluster walk.
+    var gl_enc = vec3<f32>(1.0, 0.0, 0.0);
+    if (GL_ENCLOSURE) {
+        gl_enc = gl_enclosure_info(world);
+        gl_enc_last = gl_enc;
+    }
     let gl_share = gl_enc.x;
     let gl_in = gl_enc.y;
     let gl_lum = gl_enc.z;
@@ -1260,12 +1264,8 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
             // (`--garage-enclosure`) inside a covered deck, chrome, car bodies and concrete
             // reflect the garage floor, columns and soffit rather than unobstructed outdoor sky.
             let gl_spec_w = gl_in * (1.0 - smoothstep(0.18, 0.52, gl_share));
-            let gl_day_r = (look.hemi_sky.xyz + look.ambient.xyz + lk_sh(vec3<f32>(0.0, 1.0, 0.0)) * env_i) * (gl_share / LK_PI);
-            let gl_lum_r = GL_RGB * (gl_lum / LK_PI);
-            let gl_up = smoothstep(-0.12, 0.35, r.y);
-            let gl_hi = smoothstep(0.25, 0.80, r.y);
-            let gl_env = mix(mix(gl_day_r * 0.28 + gl_lum_r * 0.30, gl_day_r * 0.55 + gl_lum_r * 0.22, gl_up), gl_day_r * 0.16 + gl_lum_r * 0.18, gl_hi);
-            rad_e = mix(rad_e, gl_env, gl_spec_w);
+            let gl_sky = look.hemi_sky.xyz + look.ambient.xyz + lk_sh(vec3<f32>(0.0, 1.0, 0.0)) * env_i;
+            rad_e = mix(rad_e, gl_interior_env(r, gl_sky, gl_share, gl_lum), gl_spec_w);
         }
 // sf:end
     }
@@ -1777,12 +1777,8 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
             // (`--garage-enclosure`) car paint clearcoat inside a covered deck reflects the deck
             // and soffit (plus overhead luminaires via `sky_coat_lights`), never outdoor blue sky.
             let gl_spec_w = gl_in * (1.0 - smoothstep(0.18, 0.52, gl_share));
-            let gl_day_r = (look.hemi_sky.xyz + look.ambient.xyz + lk_sh(vec3<f32>(0.0, 1.0, 0.0)) * env_i) * (gl_share / LK_PI);
-            let gl_lum_r = GL_RGB * (gl_lum / LK_PI);
-            let gl_up = smoothstep(-0.12, 0.35, rc.y);
-            let gl_hi = smoothstep(0.25, 0.80, rc.y);
-            let gl_env_c = mix(mix(gl_day_r * 0.28 + gl_lum_r * 0.30, gl_day_r * 0.55 + gl_lum_r * 0.22, gl_up), gl_day_r * 0.16 + gl_lum_r * 0.18, gl_hi);
-            rad_ce = mix(rad_ce, gl_env_c, gl_spec_w);
+            let gl_sky = look.hemi_sky.xyz + look.ambient.xyz + lk_sh(vec3<f32>(0.0, 1.0, 0.0)) * env_i;
+            rad_ce = mix(rad_ce, gl_interior_env(rc, gl_sky, gl_share, gl_lum), gl_spec_w);
         }
 // sf:end
         rad_c = mix(rad_ce, ssr.rgb, ssr.a); // the street it stands on, where the reflection finds it
