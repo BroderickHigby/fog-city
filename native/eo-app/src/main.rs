@@ -646,6 +646,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--blender-camera" => a.look.blender_camera = true,
             "--no-blender-camera" => a.look.blender_camera = false,
             "--no-shadows" => a.look.shadows = false,
+            "--stable-car-shadows" | "--no-stable-car-shadows" => a.look.stable_car_shadows = s == "--stable-car-shadows",
             "--no-ao" => a.look.ao = false, // no occlusion + bounce pass
             "--no-atlas2" => a.look.facade &= !eo_render::facade::RUN_ATLAS2, // facade
             "--no-probe" => a.look.facade &= !eo_render::facade::RUN_PROBE, // facade
@@ -1067,7 +1068,7 @@ Display, world, capture, streaming & hardware:\n\
   --cache DIR --no-cache --no-external --stream-threads N --stream-radius M --kit-threads N --upload-budget-mb MB --agent-density N\n\
   --cc0-4k --no-cc0-4k --cc0-res 2048|4096 --no-cc0\n\
   --ground-scale F --height-scale F --people-scale F --vehicle-scale F --low-camera|--default-camera\n\
-  --no-models --no-kit --no-streets --no-props --no-agents --no-landmarks --no-water --no-farshore --no-sky --no-shadows --no-audio --audio-null\n\
+  --no-models --no-kit --no-streets --no-props --no-agents --no-landmarks --no-water --no-farshore --no-sky --no-shadows --stable-car-shadows|--no-stable-car-shadows --no-audio --audio-null\n\
   --no-occlusion --occlusion-check --no-view-detail --no-upload-ring --no-submit-pacing --no-thread-priority --no-indirect-count --no-count-emulation --bounded-draws|--no-bounded-draws\n\
   --play --test-character ID [--test-clip NAME] [--car-door-animation] [--no-test-character]"
                 );
@@ -2366,6 +2367,15 @@ mod tests {
         assert!(args(&["--bounded-draws"]).bounded_draws);
         assert!(!args(&["--no-bounded-draws", "--bounded-draws"]).bounded_draws);
         assert!(!args(&["--bounded-draws", "--no-bounded-draws"]).bounded_draws);
+    }
+
+    #[test]
+    fn stable_car_shadows_defaults_on_and_kill_switch_restores_off() {
+        let args = |line: &[&str]| super::parse_args_from(&line.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap();
+        assert!(args(&[]).look.stable_car_shadows);
+        assert!(!args(&["--no-stable-car-shadows"]).look.stable_car_shadows);
+        assert!(args(&["--no-stable-car-shadows", "--stable-car-shadows"]).look.stable_car_shadows);
+        assert!(!args(&["--stable-car-shadows", "--no-stable-car-shadows"]).look.stable_car_shadows);
     }
 
     /// All 26 canonical feature groups parse in both `--<group>` and `--no-<group>` forms and expand cleanly.

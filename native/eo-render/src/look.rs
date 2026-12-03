@@ -190,6 +190,11 @@ struct ShadowCullParams {
 /// steady state is ONE shadow pass a frame. A camera jump (or a new clock)
 /// refits all three at once (the module's pose convergence).
 pub const REFRESH_SCHEDULE: [usize; 4] = [0, 1, 0, 2];
+/// Cascade refresh masks with `--stable-car-shadows` (default on): cascade 0
+/// refreshes every frame (60 Hz) so moving vehicles never desynchronise from
+/// their near shadow on alternating frames, while cascades 1 and 2 keep their
+/// 4-frame cadence. `--no-stable-car-shadows` restores `REFRESH_SCHEDULE`.
+pub const REFRESH_MASKS_STABLE: [u32; 4] = [0b001, 0b011, 0b001, 0b101];
 /// A camera move larger than this between two updates refreshes every cascade.
 pub const CONVERGE_JUMP_M: f32 = 4.0;
 
@@ -275,6 +280,13 @@ pub struct LookOptions {
     /// (`--shadow-slope-bias`; `SLOPE_BIAS_SCALE`): surfaces the sun grazes
     /// stop shadowing themselves in stripes. Off: the maps as before.
     pub shadow_slope_bias: bool,
+    /// Stable vehicle shadows (`--stable-car-shadows`, default on;
+    /// `--no-stable-car-shadows` restores the prior staggered schedule and
+    /// unbiased agent caster pass): refreshes cascade 0 every frame, applies
+    /// slope-scaled depth bias to vehicle shadow casters, uses geometric
+    /// normals for vehicle shadow bias, casts player car at LOD 0 in C0, and
+    /// suppresses stale previous-frame half-res contact shadows on vehicles.
+    pub stable_car_shadows: bool,
     /// Surface weathering that reads (`--grime 1|2`, stage W1; weathering.rs):
     /// 0 off (the frame as before), 1 high, 2 hyper. Carried to the shaders in
     /// the frame switches (`facade::grime_bits`).
@@ -685,6 +697,7 @@ impl Default for LookOptions {
             cc0: crate::cc0::RUN_DEFAULT,
             lighting: LightingOptions::OFF,
             shadow_slope_bias: false,
+            stable_car_shadows: true,
             grime: 0,
             street_life: 0,
             photo_finish: 0,
@@ -3663,8 +3676,8 @@ impl LookGpu {
         if !options.ao {
             self.state.lock().unwrap().ao_made = None;
         }
-        if options.shadow_slope_bias != self.options.shadow_slope_bias {
-            self.state.lock().unwrap().force_all = true; // the maps were drawn with the other bias
+        if options.shadow_slope_bias != self.options.shadow_slope_bias || options.stable_car_shadows != self.options.stable_car_shadows {
+            self.state.lock().unwrap().force_all = true; // the maps were drawn with the other bias or schedule
         }
         // the stages and the weather; a new weather rebuilds the frame.
         self.set_sky_options(options.sky);
@@ -4172,6 +4185,8 @@ impl LookGpu {
         let turned = smooth && st.cascade_dirs.iter().any(|d| d.is_none_or(|d| crate::smooth_time::angle_deg(d, f.key_dir) > crate::smooth_time::REFIT_DEG));
         let mask = if st.force_all || jumped || turned {
             (1u32 << CASCADES) - 1
+        } else if self.options.stable_car_shadows {
+            REFRESH_MASKS_STABLE[st.rotation % REFRESH_MASKS_STABLE.len()]
         } else {
             1u32 << REFRESH_SCHEDULE[st.rotation % REFRESH_SCHEDULE.len()]
         };
@@ -5062,5 +5077,18 @@ mod market_shader_tests {
         assert!(ShaderFeatures::of(&rt, false, false, false).rt_refine);
         assert!(!ShaderFeatures::NONE.limit(&LookOptions { interior_pbr: true, rt_refine: true, ..o }).interior_pbr);
         assert!(!ShaderFeatures::ALL.supermarket && !ShaderFeatures::ALL.interior_pbr && !ShaderFeatures::ALL.rt_refine);
+    }
+
+    #[test]
+    fn stable_car_shadows_refreshes_c0_every_frame_and_preserves_staggered_schedule() {
+        assert!(LookOptions::default().stable_car_shadows);
+        assert_eq!(REFRESH_SCHEDULE, [0, 1, 0, 2]);
+        assert_eq!(REFRESH_MASKS_STABLE, [0b001, 0b011, 0b001, 0b101]);
+        for m in REFRESH_MASKS_STABLE {
+            assert_ne!(m & 0b001, 0, "cascade 0 must refresh every frame");
+            assert_ne!(m, 0b111, "rotation must advance every steady-state frame");
+        }
+        assert_eq!(REFRESH_MASKS_STABLE.iter().filter(|&&m| m & 0b010 != 0).count(), 1, "cascade 1 refreshes once per 4 frames");
+        assert_eq!(REFRESH_MASKS_STABLE.iter().filter(|&&m| m & 0b100 != 0).count(), 1, "cascade 2 refreshes once per 4 frames");
     }
 }

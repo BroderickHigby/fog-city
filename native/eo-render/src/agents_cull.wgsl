@@ -258,6 +258,8 @@ fn assign(@builtin(global_invocation_id) gid: vec3<u32>) {
         var floor_lod = 1u + c;
         if (cls == 1u) {
             floor_lod = min(2u + c, 3u);
+        } else if (c == 0u && (a.flags & AG_PLAYER) != 0u && (ag.misc.z & 32u) != 0u) {
+            floor_lod = 0u;
         }
         let lod = min(max(by_distance, floor_lod), 3u);
         ag_records[i * AG_VIEWS + 1u + c] = ag_take(1u + c, m.meshes[lod], lod);
