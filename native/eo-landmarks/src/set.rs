@@ -1039,7 +1039,7 @@ impl LandmarkSet {
             }
             let is_cov = |p: [f64; 2]| {
                 let level = level_at(p[0], p[1]);
-                paved_at(p[0], p[1]).is_some_and(|h| h >= level - 0.15 && h - level <= band_m)
+                paved_at(p[0], p[1]).is_some_and(|h| h >= level - 0.65 && h - level <= band_m)
             };
             let m = crate::plaza::convex_centroid(poly);
             let m_cov = is_cov(m);
