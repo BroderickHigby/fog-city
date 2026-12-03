@@ -510,6 +510,11 @@ pub fn kit_floor(kc: &KitCity, streets: &eo_street::StreetWorld, b: u32) -> (eo_
 
 /// The smallest slab drawn (m²).
 const SLAB_MIN_AREA_M2: f64 = 0.1;
+/// How far the slab's top lies under the floor (m): under the street's paving,
+/// which with `--front-walk-floor` runs on into the outline at the floor's
+/// level and draws its visible part in the walk's own concrete; the slab shows
+/// only where the paving does not reach (deeper inside the house).
+const SLAB_BELOW_FLOOR_M: f64 = 0.03;
 
 /// (`--front-walk-floor`) A kit building's foundation slab: its whole outline,
 /// floored at the floor. The street pass paves up to the outline and no further,
@@ -938,7 +943,7 @@ pub fn cook_tile(ctx: &CookContext, tile: u32) -> ([Pack; 2], CookStats) {
                 // (`--front-walk-floor`) the foundation slab: the outline floored at the floor
                 let apron = if eo_street::grounding::front_walk_floor() {
                     let ring: Vec<[f64; 2]> = kc.records[i].polygon.iter().map(|p| [p.x, p.z]).collect();
-                    footprint_slab(&ring).map(|p| (p, (floor.y + sw.o.frontage_lift) as f32))
+                    footprint_slab(&ring).map(|p| (p, (floor.y - SLAB_BELOW_FLOOR_M) as f32))
                 } else {
                     None
                 };
@@ -1129,7 +1134,7 @@ pub fn cook_tile(ctx: &CookContext, tile: u32) -> ([Pack; 2], CookStats) {
             // (`--front-walk-floor`) the foundation slab at the floor, as the skirt's concrete
             // (none without it: the packs as before).
             if let Some((poly, y)) = &apron {
-                let color = 0xd8d8d8 | ((skirt_pal as u32) << 24);
+                let color = 0xffffff | ((skirt_pal as u32) << 24);
                 let (mut av, mut ai) = (vec![], vec![]);
                 apron_triangles(poly, *y, color, &mut av, &mut ai);
                 if !ai.is_empty() {
