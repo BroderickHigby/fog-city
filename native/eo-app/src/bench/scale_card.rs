@@ -425,8 +425,11 @@ fn garage(kit: &Kit, order: &[usize], lib: &Library, aspect: f64, far: f32) -> R
         if let Some(leaf) = p.plan.parts.iter().find(|q| q.kind == "roller-door" && q.edge == Some(fe.index) && q.s0 < g.s1 && q.s1 > g.s0) {
             items.push(Item::new("garage_leaf", "roller door leaf (height)", leaf.y1 - leaf.y0, None, "eo-kit plan: the roller-door part, y1 - y0"));
         }
-        // the storeys, beside the garage away from the person
-        let s_st = if s_p > mid { (g.s0 - 0.3).max(0.15) } else { (g.s1 + 0.3).min(edge.length - 0.15) };
+        // the storeys, at the end of the front on the person's side (clear of the openings' rulers), else the other end
+        let s_st = {
+            let near_end = if s_p < mid { 0.3 } else { edge.length - 0.3 };
+            if (near_end - s_p).abs() >= 0.6 { near_end } else { edge.length - near_end }
+        };
         let base = p.plan.base_y;
         if let Some(st) = p.plan.storeys.first() {
             items.push(Item::new("ground_storey", "ground (garage) storey", st.height, None, "eo-kit plan: storeys[0]").note("SF Planning Sunset tract sections: garage storey 2.59 to 2.74 m").ruler(at3(b, s_st, 0.03, base + st.y0), at3(b, s_st, 0.03, base + st.y1)));
@@ -503,7 +506,7 @@ fn front_door(kit: &Kit, order: &[usize], lib: &Library, aspect: f64, far: f32) 
                 .ruler(at3(b, s_r, l.w1 + 0.02, l.y0), at3(b, s_r, l.w1 + 0.02, l.y1)),
             Item::new("door_leaf_width", "front door leaf (width)", l.s1 - l.s0, None, "eo-kit plan: the door-leaf part, s1 - s0")
                 .note("the standard entry leaf is 3 ft (0.91 m) wide")
-                .ruler(at3(b, l.s0, l.w1 + 0.02, l.y1 + 0.06), at3(b, l.s1, l.w1 + 0.02, l.y1 + 0.06)),
+                .ruler(at3(b, l.s0, l.w1 + 0.02, l.y0 + 0.12), at3(b, l.s1, l.w1 + 0.02, l.y0 + 0.12)),
             Item::new("threshold", "the door's sill over the ground before it", l.y0 - kit.ground(out), None, "eo-kit leaf sill y0 less the drawn ground 1.2 m out"),
         ];
         if let Some(o) = fe.openings.iter().find(|o| o.type_ == "entrance" && o.s0 <= l.s0 + 0.05 && o.s1 >= l.s1 - 0.05) {
@@ -648,9 +651,9 @@ fn parked_car(io: &mut Io, near: DVec3, timeout: f64, aspect: f64, far: f32) -> 
         let corners: Vec<DVec3> = [mn.x, mx.x].iter().flat_map(|&x| [mn.y, mx.y].map(move |y| (x, y))).flat_map(|(x, y)| [mn.z, mx.z].map(move |z| local(x, y, z))).collect();
         // the camera along the footway ahead of (or behind) the car, on the kerb's side of her
         let mut pick = None;
-        for along in [1.0, -1.0] {
+        for (along, ahead) in [(1.0, 6.0), (-1.0, 6.0), (1.0, 4.5), (-1.0, 4.5), (1.0, 3.6), (-1.0, 3.6)] {
             let him = her + out * 0.8 - fwd * along * 0.5;
-            let e2 = her + fwd * along * ((mx.z - mn.z) * 0.5 + 3.6) - out * 0.3;
+            let e2 = her + fwd * along * ((mx.z - mn.z) * 0.5 + ahead) - out * 0.3;
             if !walkway(&sw, flat(e2)) || !line_clear(&sw, flat(e2), flat(her)) {
                 continue;
             }
@@ -746,7 +749,9 @@ fn bedroom(world: &World, lib: &Library, aspect: f64, far: f32) -> Result<Pose, 
         while zu <= hi[2] as f64 - 0.45 {
             let p = house.point(xu, fu, zu);
             zu += 0.2;
-            if door.normal.dot(p - door.jambs[0]).signum() != bed_side || door.normal.dot(p - door.jambs[0]).abs() < 0.6 {
+            // on the bed's side of the doorway's wall, and in front of the opening (within 60 degrees of its normal)
+            let off = (p - door_mid).with_y(0.0);
+            if door.normal.dot(p - door.jambs[0]).signum() != bed_side || door.normal.dot(off).abs() < 0.5 * off.length() {
                 continue;
             }
             if house.floor_below(p.x, p.z, floor + 0.3).is_none_or(|y| (y - floor).abs() > 0.08) {
@@ -1089,7 +1094,7 @@ fn draw_rulers(png: &Path, out: &Path, pose: &Pose, tol: f64, ts: &mut TextSyste
     let head = TextStyle::new(Stack::HudSans, 700, (26.0 * k).round() as f32);
     // the panel: what, the plan, and each size against its target
     let mut lines: Vec<(String, [u8; 3], TextStyle)> = vec![(format!("SCALE CARD  {}", pose.name), [255, 255, 255], head)];
-    lines.push((format!("plan 1:{:.2}  ·  people {}  ·  pass within ±{:.0} %", eo_data::groundscale::scale(), if eo_data::stature::real() { "at real stature" } else { "as authored" }, tol * 100.0), [205, 210, 220], small));
+    lines.push((format!("plan 1:{:.2}  ·  people {}  ·  pass within ±{:.0} %  ·  yellow tick: the real size", eo_data::groundscale::scale(), if eo_data::stature::real() { "at real stature" } else { "as authored" }, tol * 100.0), [205, 210, 220], small));
     for it in &pose.items {
         let (d, v) = it.verdict(tol);
         let t = match (it.target, d) {
@@ -1102,7 +1107,23 @@ fn draw_rulers(png: &Path, out: &Path, pose: &Pose, tol: f64, ts: &mut TextSyste
     let lh = |s: &TextStyle| s.size as f64 * 1.38;
     let pw = lines.iter().map(|(s, _, st)| Canvas::width(ts, s, *st)).fold(0.0, f64::max) + pad * 2.0;
     let ph = lines.iter().map(|(_, _, st)| lh(st)).sum::<f64>() + pad * 2.0;
-    let panel = [pad, pad, pad + pw, pad + ph];
+    // the panel in the corner that hides the fewest of the rulers and the people (top left on a tie)
+    let mut marks: Vec<DVec2> = vec![];
+    for it in &pose.items {
+        if let Some([a, b]) = it.ruler {
+            marks.extend((0..=8).filter_map(|t| project(&pose.cam, w, h, a.lerp(b, t as f64 / 8.0))));
+        }
+    }
+    for p in &pose.people {
+        marks.extend((0..=10).filter_map(|t| project(&pose.cam, w, h, p.feet + DVec3::Y * (t as f64 * 0.19))));
+    }
+    let foot_h = lh(&small) + 14.0 * k;
+    let corners = [[pad, pad], [w - pad - pw, pad], [pad, h - foot_h - pad - ph], [w - pad - pw, h - foot_h - pad - ph]];
+    let panel = corners
+        .iter()
+        .map(|c| [c[0], c[1], c[0] + pw, c[1] + ph])
+        .min_by_key(|r| marks.iter().filter(|m| m.x >= r[0] && m.x <= r[2] && m.y >= r[1] && m.y <= r[3]).count())
+        .unwrap();
     let mut placed = vec![panel];
     // the rulers first, the labels over them
     let mut labels = vec![];
@@ -1159,10 +1180,15 @@ fn draw_rulers(png: &Path, out: &Path, pose: &Pose, tol: f64, ts: &mut TextSyste
         cv.text(ts, panel[0] + pad, y + st.size as f64 * 1.05, s, *st, *c);
         y += lh(st);
     }
-    // what the pose is, and the key to the colours
-    let foot = format!("{}  ·  yellow tick: the real size measured from the same base", pose.what);
+    // what the pose is (cut to the frame's width)
+    let mut chars: Vec<char> = pose.what.chars().collect();
+    let mut foot = pose.what.clone();
+    while Canvas::width(ts, &foot, small) > w - 24.0 * k && chars.len() > 8 {
+        chars.pop();
+        foot = chars.iter().collect::<String>() + "…";
+    }
     let fw = Canvas::width(ts, &foot, small) + 16.0 * k;
-    cv.rect(0.0, h - lh(&small) - 14.0 * k, fw.min(w), h, INK, 0.7);
+    cv.rect(0.0, h - foot_h, fw.min(w), h, INK, 0.7);
     cv.text(ts, 8.0 * k, h - 10.0 * k - small.size as f64 * 0.2, &foot, small, [225, 228, 235]);
     cv.write(out)
 }
