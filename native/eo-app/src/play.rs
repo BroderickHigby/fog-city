@@ -593,7 +593,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-lidar-trees" => {} // read by props/lidar_trees.rs
             "--no-tree-variety" => {} // read by props/lidar_trees.rs
             "--no-city-relief" => {} // read by eo-render (terrain_detail.rs `cooked`)
-            "--no-mountain-collision" => {} // read by eo-player (world_ground.rs)
+            "--no-mountain-collision" => eo_render::farshore::set_close_detail_on(false), // also read by eo-player (world_ground.rs)
             "--no-hillside-grounding" => {} // read by eo-street (grounding.rs)
             "--no-city-planting" => {} // read by props/vegetation.rs
             "--no-ground-cover" => {} // read by eo-landmarks/src/vegetation.rs

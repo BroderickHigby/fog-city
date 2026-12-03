@@ -815,7 +815,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
                 a.look.sky.sky_vis = on;
             }
             "--no-farshore" => {} // farshore.rs reads it (no far terrain)
-            "--no-mountain-collision" => {} // eo-player world_ground.rs reads it (A/B diagnostic switch)
+            "--no-mountain-collision" => eo_render::farshore::set_close_detail_on(false), // eo-player world_ground.rs also reads it (A/B diagnostic switch)
             "--no-hillside-grounding" => {} // eo-street grounding.rs reads it (A/B diagnostic switch)
             "--start-underwater" => a.start_underwater = true,
             "--dive-site" => {
