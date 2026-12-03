@@ -32,6 +32,8 @@ pub enum StripKind {
     Ditch,
     Barrier,
     SharedStreet,
+    /// Explicit narrow single-lane bidirectional yield street/alley (`>= 2.03 m` sedan envelope).
+    SharedYield,
     Alley,
     Ramp,
     BridgeDeck,
@@ -53,6 +55,7 @@ impl StripKind {
                 | StripKind::EmergencyShoulder
                 | StripKind::Gutter
                 | StripKind::SharedStreet
+                | StripKind::SharedYield
                 | StripKind::Alley
                 | StripKind::Ramp
                 | StripKind::BridgeDeck
@@ -67,6 +70,7 @@ impl StripKind {
                 | StripKind::TurnOnly
                 | StripKind::BusOnly
                 | StripKind::SharedStreet
+                | StripKind::SharedYield
                 | StripKind::Alley
                 | StripKind::Ramp
                 | StripKind::BridgeDeck

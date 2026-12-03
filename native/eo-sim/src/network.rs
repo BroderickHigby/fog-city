@@ -1131,7 +1131,9 @@ impl Network {
                 street,
                 highway: match dl.kind {
                     crate::contract::StripKind::Ramp => "motorway_link",
-                    crate::contract::StripKind::SharedStreet | crate::contract::StripKind::Alley => "living_street",
+                    crate::contract::StripKind::SharedStreet
+                    | crate::contract::StripKind::SharedYield
+                    | crate::contract::StripKind::Alley => "living_street",
                     _ => "secondary",
                 }
                 .to_string(),
