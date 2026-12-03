@@ -82,6 +82,7 @@ pub mod rt_reflect; // ray-traced reflections (`--rt-reflect`)
 pub mod rt_scene; // the traced scene every ray-traced pass shares (`--rt-gi`, `--rt-reflect`, `--rt-shadows`)
 pub mod rt_shadow; // primary hardware ray-traced sun shadows (`--rt-shadows`)
 pub mod shade_fix; // (`--shade-fix`) the traced sun shadow only darkens; every drawn park crown traced
+pub mod rt_contact; // ray-traced contact grounding: near-field occlusion (`--rt-contact`)
 pub mod shop_lights; // lit shop windows at night (`--shop-light`, stage N1)
 pub mod sign_letters; // the shop signs' words (`--facade-clutter`, stage S1)
 pub mod aerial_ground; // the open ground's colour from the aerial survey (`--no-aerial-ground`, Docs/HILLS-PLAN.md H2)
@@ -847,6 +848,8 @@ pub struct Renderer {
     rt_gi: Option<rt_gi::RtGi>,
     rt_reflect: Option<rt_reflect::RtReflect>,
     rt_shadow: Option<rt_shadow::RtShadow>,
+    /// (`--rt-contact`) the traced near-field occlusion folded into the occlusion target.
+    rt_contact: Option<rt_contact::RtContact>,
     /// grade-separated roads, attached once built (`attach_structures`).
     pub structures: std::sync::OnceLock<structures::StructuresGpu>,
     /// (no multi-draw-indirect-count) the CPU copy of the object table and the
@@ -1698,6 +1701,11 @@ impl Renderer {
             eprintln!("rt-shadow: on ({:?})", r.config);
             r
         });
+        let rt_contact = rt_scene.as_ref().filter(|_| rt_features.rt_contact).map(|s| {
+            let r = rt_contact::RtContact::new(d, &ctx.queue, s);
+            eprintln!("rt-contact: on ({:?})", r.config);
+            r
+        });
         let groundcover = groundcover::GroundCover::default();
         groundcover.set_debug_ids(init.debug_ids);
         if n == 1 {
@@ -1830,6 +1838,7 @@ impl Renderer {
             rt_gi,
             rt_reflect,
             rt_shadow,
+            rt_contact,
             ranges: (!ctx.compaction() && n == 1 && pace::draw_ranges_on()).then(|| std::sync::Mutex::new(draw_ranges::DrawRanges::new(&objects, hlod::HlodOptions::from_env().on))),
             frame_ranges: std::sync::Mutex::new(None),
             last_frustum: std::sync::Mutex::new(None),
@@ -1925,6 +1934,11 @@ impl Renderer {
     /// (`--rt-shadows`) The primary hardware RT sun shadows pass, when it runs.
     pub fn rt_shadow(&self) -> Option<&rt_shadow::RtShadow> {
         self.rt_shadow.as_ref()
+    }
+
+    /// (`--rt-contact`) The traced near-field occlusion pass, when it runs.
+    pub fn rt_contact(&self) -> Option<&rt_contact::RtContact> {
+        self.rt_contact.as_ref()
     }
 
     /// (`--rt-gi`, `--rt-reflect`) The G-buffer and composite, when a traced pass runs.
@@ -3702,6 +3716,9 @@ impl Renderer {
             }
         }
         self.look.encode_ao(enc, active_depth, &hdr, ts); // surfaces
+        if let (Some(c), Some((scene, _, _))) = (&self.rt_contact, &rt) {
+            c.encode(enc, scene, &self.look, active_depth); // (`--rt-contact`) the traced near field into the occlusion target
+        }
         // Staged HDR chain:
         //   sky_resolve -> [taau depth upsample] -> [post-resolve non-history wire overlay]
         //   -> DoF -> Motion Blur -> cine_camera adapt -> sky_bloom (with cam_state sync)
