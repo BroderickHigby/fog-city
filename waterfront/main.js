@@ -2451,7 +2451,10 @@ async function start() {
       sceneLook.render(scene, camera);
     }
     if (!introMenu.ready) introMenu.firstFrame(startSelectedMode);
-    startQueue.pump(camera.position, mode === 'intro' || mode === 'flight'); // (air-perf 3: one far district after this frame, when one waits)
+    // A player can leave the menu before distant districts have had a frame.
+    // Finish those jobs while parked, keeping moving frames for nearby streets.
+    const parkedDriver = mode === 'driver' && car.grounded && Math.hypot(car.speed, car.lateral) < .15 && !race.locked();
+    startQueue.pump(camera.position, mode === 'intro' || mode === 'flight' || parkedDriver);
     // (air-perf 4) Is the city round the player complete? The menu's view stands still until it is, and a kept start begins.
     cityReady = worldReady.check();
     airPhase.settling = readyHold && !cityReady && (mode === 'intro' || race.worldHold());
