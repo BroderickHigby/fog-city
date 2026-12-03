@@ -15,6 +15,8 @@ use glam::{Vec3, Vec4};
 use std::sync::Mutex;
 
 pub mod outer; // the outer ring (stage L5, the cinematic look)
+#[path = "terrain_cover.rs"]
+pub(crate) mod terrain_cover; // (`--natural-ground`) the natural ground's canopy model (terrain_cover.wgsl)
 
 /// Quads a side of one node's patch (farshore.wgsl divides by the same 32).
 pub const PATCH: u32 = 32;
@@ -291,7 +293,13 @@ fn shader_parts() -> String {
         include_str!("sky_light_core.wgsl"),
         crate::look::LOOK_EXT_WGSL, // group 1 bindings 12-18
         include_str!("farshore.wgsl")
-    )
+    ) + &if crate::look::shader_features().natural_ground { terrain_cover::core_wgsl() } else { String::new() } // (`--natural-ground`) the canopy model's core
+}
+
+/// The far layer's shader as its pipeline composes it (terrain_cover.rs tests).
+#[cfg(test)]
+pub(crate) fn shader_source_for_tests() -> String {
+    shader_source()
 }
 
 /// Whether the far layer draws the water at a plan point (a mirror of
