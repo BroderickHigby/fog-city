@@ -2501,6 +2501,8 @@ async function start() {
     intervals = [];
     lastStat = previous;
   });
+  // (?perf only) the scene and renderer for the frame test's scene counts (scripts/qa/waterfront/frame-test.mjs)
+  if (perf) window.__fcFrameTest = { scene, renderer };
   if (perf)
     window.__waterfront = Object.freeze({
       // Test hooks (?perf only, waterfront/any-car): put the walker on a clear spot; list the

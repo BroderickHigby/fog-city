@@ -144,7 +144,14 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     }
   };
   const decode = (urgent, ...args) => new Promise((resolve, reject) => { lanes[urgent ? 0 : 1].push({ args, resolve, reject }); pumpDecodes(); });
-  window.createImageBitmap = (...args) => decode(false, ...args);
+  // (frame test, 2026-12-03) A bitmap decoded from a file's bytes (a glTF map) keeps those bytes, so its
+  // half-size copy can be decoded from them in the worker (see halfInWorker).
+  const bitmapBytes = new WeakMap(); // ImageBitmap -> { blob, opts }
+  window.createImageBitmap = (...args) => {
+    const p = decode(false, ...args);
+    if (!halve || !(args[0] instanceof Blob) || args.length > 2) return p;
+    return p.then((bmp) => { try { bitmapBytes.set(bmp, { blob: args[0], opts: { ...(args[1] ?? {}) } }); } catch { /* not an object */ } return bmp; });
+  };
 
   const release = (texture) => { waiting.delete(texture); stats.released++; plainSet.call(texture, true); };
   const sameColor = (texture) => {
@@ -183,11 +190,15 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
   // (air-perf 4) The half-size copy of a decoded glTF map is made in a worker. createImageBitmap of an
   // ImageBitmap with a resize does the resize in the calling thread: on the main thread it took 7 % of the
   // first seconds of a drive. Without a worker (or when it fails) the copy is made here as before.
+  // (frame test, 2026-12-03) Posting the ImageBitmap itself copies its pixels on the main thread (a
+  // structured clone, and a read back from the GPU for an accelerated bitmap): 100 to 125 ms per 2048 px
+  // map at CPU x1. The worker now gets the file's bytes (a Blob: no copy) and decodes the half-size copy
+  // from them; only a bitmap without known bytes is posted as before.
   const HALF_OPTS = { resizeQuality: 'medium', imageOrientation: 'from-image', premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
   let halfWorker = null, halfSeq = 0;
   const halfJobs = new Map();
   try {
-    const src = `onmessage = async (e) => { const { id, bmp, w, h, opts } = e.data; try { const out = await createImageBitmap(bmp, { ...opts, resizeWidth: w, resizeHeight: h }); postMessage({ id, out }, [out]); } catch (err) { postMessage({ id, out: null }); } };`;
+    const src = `onmessage = async (e) => { const { id, bmp, w, h, opts } = e.data; try { const out = await createImageBitmap(bmp, { ...opts, resizeWidth: w, resizeHeight: h, resizeQuality: 'medium' }); postMessage({ id, out }, [out]); } catch (err) { postMessage({ id, out: null }); } };`;
     const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
     halfWorker = new Worker(url);
     halfWorker.onmessage = (e) => { const job = halfJobs.get(e.data.id); halfJobs.delete(e.data.id); job?.(e.data.out); };
@@ -197,7 +208,9 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
   const halfInWorker = (img, half) => new Promise((resolve) => {
     const id = ++halfSeq;
     halfJobs.set(id, resolve);
-    try { halfWorker.postMessage({ id, bmp: img, w: half[0], h: half[1], opts: HALF_OPTS }); } catch { halfJobs.delete(id); resolve(null); }
+    const bytes = bitmapBytes.get(img);
+    try { halfWorker.postMessage(bytes ? { id, bmp: bytes.blob, w: half[0], h: half[1], opts: bytes.opts } : { id, bmp: img, w: half[0], h: half[1], opts: HALF_OPTS }); } catch { halfJobs.delete(id); resolve(null); }
+    if (bytes) { bitmapBytes.delete(img); stats.blobHalves = (stats.blobHalves ?? 0) + 1; }
   }).then((out) => { if (out) { stats.workerHalves++; return out; } return halfHere(img, half); });
   const halves = new WeakMap(); // ImageBitmap -> Promise<TextureSource|null> (shared by the textures that share it)
   function halfBitmap(img, half) {
