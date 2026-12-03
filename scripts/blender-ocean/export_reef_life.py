@@ -907,27 +907,52 @@ def coralline_tuft(name, seed):
 
 
 def red_tuft(name, seed):
-    """Foliose red algae (Mazzaella, Chondracanthus, Callophyllis): a few
-    lanceolate to divided blades 10-20 cm long from a small holdfast (Abbott
-    and Hollenberg 1976)."""
+    """Bushy foliose red algae cluster (Mazzaella, Chondracanthus, Gelidium):
+    24 slender ruffled, arching curved ribbons with rounded tips rising from a
+    grounded dark holdfast cushion (never stiff wide origami spikes)."""
     rng = random.Random(seed)
     m = Mesh()
-    for k in range(7):
-        a = k * TAU / 7 + rng.uniform(-0.3, 0.3)
-        lean = rng.uniform(0.25, 0.75)
-        L = rng.uniform(0.09, 0.17)
-        W = rng.uniform(0.018, 0.035)
-        curl = rng.uniform(-0.6, 0.6)
+    # Grounded dark holdfast cushion anchoring every tuft into the rock
+    def cushion(u, v):
+        th = u * TAU
+        phi = v * math.pi
+        rr = 0.022 * math.sin(phi) * (1.0 + 0.18 * math.sin(5 * th))
+        yy = -0.008 + 0.016 * (1.0 - math.cos(phi)) * 0.5
+        return (rr * math.cos(th), yy, rr * math.sin(th)), (0.35, 0.32, 0.34, 0.0)
+    m.grid(cushion, 8, 3, closed_u=True)
+
+    golden = 2.399963229728653
+    n_fronds = 24
+    for k in range(n_fronds):
+        f = (k + 0.5) / n_fronds
+        a = k * golden + rng.uniform(-0.22, 0.22)
+        elev = 0.18 + 0.78 * (f ** 0.75)
+        L = rng.uniform(0.065, 0.135) * (0.85 + 0.30 * elev)
+        W = rng.uniform(0.006, 0.014)
+        droop = rng.uniform(0.32, 0.65) * (1.15 - 0.55 * elev)
+        wave = rng.uniform(0.35, 0.85)
+        ph = rng.uniform(0, TAU)
         d = Vector((math.cos(a), 0, math.sin(a)))
         side = Vector((-d.z, 0, d.x))
+        r0 = rng.uniform(0.002, 0.016) * (1.0 - 0.5 * elev)
+        base = Vector((r0 * math.cos(a), 0.002, r0 * math.sin(a)))
 
-        def blade(u, v, d=d, side=side, lean=lean, L=L, W=W, curl=curl):
+        def frond(u, v, base=base, d=d, side=side, elev=elev, L=L, W=W, droop=droop, wave=wave, ph=ph):
             s = v
-            w = W * math.sin(math.pi * min(1.0, 0.15 + s * 0.95)) ** 0.7
-            centre = d * (L * s * lean + 0.3 * L * s * s * lean) + Vector((0, L * s * (1 - 0.5 * lean * s), 0))
-            q = centre + side * ((u - 0.5) * 2 * w) + Vector((0, curl * w * (u - 0.5) ** 2 * 2, 0))
-            return tuple(q), (1, 1, 1, s)
-        m.grid(blade, 2, 5)
+            eu = (u - 0.5) * 2.0
+            # Soft rounded lobed blade outline with fine ruffled margin (no sharp point)
+            taper = math.sin(math.pi * min(0.96, 0.10 + 0.86 * s)) ** 0.55
+            ruffle = 1.0 + 0.26 * math.sin(14.0 * s + ph) * abs(eu)
+            w = W * taper * ruffle
+            # Graceful arching & drooping curve
+            horiz = (1.0 - 0.55 * elev) * L * s + 0.28 * droop * L * s * s
+            vert = (0.35 + 0.65 * elev) * L * s - droop * L * s * s * 0.72
+            sway = side * (0.14 * L * s * math.sin(5.5 * s + ph) + eu * w)
+            cup = Vector((0.0, wave * w * (0.5 * math.sin(11.0 * s + ph) * eu + 0.25 * (1.0 - eu * eu)), 0.0))
+            q = base + d * horiz + Vector((0.0, vert, 0.0)) + sway + cup
+            shade = 0.42 + 0.58 * (0.30 + 0.70 * s) * (0.82 + 0.18 * elev)
+            return tuple(q), (shade, shade, shade, s)
+        m.grid(frond, 3, 6)
     m.emit(name)
 
 

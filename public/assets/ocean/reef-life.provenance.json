@@ -1,10 +1,10 @@
 {
   "url": "/assets/ocean/reef-life.glb",
-  "bytes": 1075888,
-  "sha256": "20e7021eb3a282ca34a63a383288fcc0b06114549fc465f2d7ad72905323cdf0",
+  "bytes": 1096700,
+  "sha256": "87761adfb05c9cd19a432542b2d2ca9eda23abd283e92e13aedf74795c4ab557",
   "source": "procedural",
   "builder": "scripts/blender-ocean/export_reef_life.py",
-  "builderSha256": "bd12ddf7f31ccca262f38372c1d7d5113e0d959f7926299dfc1a41dea6c8c3d1",
+  "builderSha256": "eff7a6f29b7453099d43617d294a3c7aed25cc07363c6b1c1d694276961b5831",
   "author": "Earth Online contributors",
   "license": "Project license (LICENSE)",
   "blender": "5.3.0",
@@ -157,8 +157,8 @@
     },
     {
       "name": "red-tuft",
-      "vertices": 126,
-      "triangles": 140
+      "vertices": 704,
+      "triangles": 912
     },
     {
       "name": "pterygophora",

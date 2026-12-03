@@ -102,35 +102,35 @@ def lerp(a, b, t):
 
 
 def holdfast(part, haptera, sides, rings):
-    """A compact, gnarled mound of branching haptera hugging the rock at the
-    stipe's foot, closed cleanly around the stipe junction (no hollow apex)."""
+    """A sculpted, gnarled mound of branching intertwined haptera clasping the
+    rock at the stipe's foot (rising visibly to 14-16 cm with a -8.5 cm
+    downward root skirt gripping convex rock crowns cleanly)."""
     first = len(part.pos)
     coords, faces = [], []
     golden = 2.39996
     for h in range(haptera):
-        az = h * golden + 0.17 * math.sin(h * 3.1)
+        az = h * golden + 0.19 * math.sin(h * 3.1)
         tier = h % 3
-        # Compact, varied organic reach hugging down onto the rock (6.5-12.5 cm)
-        reach = 0.068 + 0.056 * (((h * 7 + 3) % 11) / 10.0) * (1.0 - 0.18 * tier)
-        top = 0.062 - 0.016 * tier
-        r0, r1 = 0.015 - 0.0025 * tier, 0.0055
+        reach = 0.095 + 0.075 * (((h * 7 + 3) % 11) / 10.0) * (1.0 - 0.16 * tier)
+        top = 0.132 - 0.028 * tier
+        r0, r1 = 0.018 - 0.003 * tier, 0.0065
         d = (math.cos(az), math.sin(az))
         start = len(coords)
         for j in range(rings):
             t = j / (rings - 1)
-            out_r = 0.022 + (reach - 0.022) * (t ** 0.78)
-            # Steep downward arch gripping into the rock surface (-0.042 m at tip)
-            y = top * ((1.0 - t) ** 1.65) - 0.042 * (t ** 1.35)
-            wob = 0.014 * math.sin(4.2 * t + h * 1.7) * t
+            out_r = 0.018 + (reach - 0.018) * (t ** 0.80)
+            # Arches visibly out from the knotted stipe collar then grips down (-0.085 m) onto rock
+            y = top * ((1.0 - t) ** 1.45) - 0.085 * (t ** 1.55)
+            wob = 0.020 * math.sin(4.8 * t + h * 1.9) * t
             c = (d[0] * out_r - d[1] * wob, y, d[1] * out_r + d[0] * wob)
-            tx = d[0] * (reach - 0.022)
-            ty = -1.65 * top * max(1.0 - t, 1e-3) ** 0.65 - 0.057 * (max(t, 1e-3) ** 0.35)
-            tz = d[1] * (reach - 0.022)
+            tx = d[0] * (reach - 0.018)
+            ty = -1.45 * top * max(1.0 - t, 1e-3) ** 0.45 - 0.132 * (max(t, 1e-3) ** 0.55)
+            tz = d[1] * (reach - 0.018)
             n1 = (-d[1], 0.0, d[0])
             tl = math.sqrt(tx * tx + ty * ty + tz * tz)
             tx, ty, tz = tx / tl, ty / tl, tz / tl
             n2 = (n1[1] * tz - n1[2] * ty, n1[2] * tx - n1[0] * tz, n1[0] * ty - n1[1] * tx)
-            r = (r0 + (r1 - r0) * t) * (1.0 + 0.18 * math.sin(9.0 * t + h))
+            r = (r0 + (r1 - r0) * t) * (1.0 + 0.22 * math.sin(10.0 * t + h))
             for k in range(sides):
                 a = 2 * math.pi * k / sides
                 coords.append(tuple(c[i] + r * (math.cos(a) * n1[i] + math.sin(a) * n2[i]) for i in range(3)))
@@ -139,23 +139,23 @@ def holdfast(part, haptera, sides, rings):
                     a0 = start + (j - 1) * sides + k
                     b0 = start + (j - 1) * sides + (k + 1) % sides
                     faces.append((a0, b0, b0 + sides, a0 + sides))
-    # Closed gnarled central mound tapering tightly into the stipe collar at y=0.095
+    # Closed gnarled central root-knot tapering cleanly into the stipe collar at y=0.145
     start = len(coords)
     around = 12
     profile = [
-        (-0.040, 0.072),
-        (-0.005, 0.070),
-        (0.025, 0.058),
-        (0.052, 0.040),
-        (0.075, 0.022),
-        (0.095, 0.010),
-        (0.112, 0.006),
+        (-0.075, 0.092),
+        (-0.020, 0.095),
+        (0.025, 0.084),
+        (0.068, 0.062),
+        (0.105, 0.038),
+        (0.138, 0.016),
+        (0.162, 0.007),
     ]
     for j, (y, r) in enumerate(profile):
         t = j / (len(profile) - 1)
         for k in range(around):
             a = 2 * math.pi * k / around
-            knob = 1.0 + 0.18 * math.sin(5 * a + 11 * y + 1.3) * math.sin(3 * a - 13 * y) * (1.0 - t)
+            knob = 1.0 + 0.22 * math.sin(5 * a + 11 * y + 1.3) * math.sin(3 * a - 13 * y) * (1.0 - t)
             coords.append((r * knob * math.cos(a), y, r * knob * math.sin(a)))
         if j:
             for k in range(around):
@@ -165,14 +165,14 @@ def holdfast(part, haptera, sides, rings):
     # Close the top cap completely so no hollow opening is ever visible
     top_ring = start + (len(profile) - 1) * around
     cap_idx = len(coords)
-    coords.append((0.0, 0.116, 0.0))
+    coords.append((0.0, 0.168, 0.0))
     for k in range(around):
         faces.append((top_ring + k, top_ring + (k + 1) % around, cap_idx))
     normals = blender_normals(coords, faces)
     for p, n in zip(coords, normals):
-        ao = 0.55 + 0.45 * min(1.0, max(0.0, (p[1] + 0.04) / 0.13))
-        shade = (0.82 + 0.30 * (0.5 + 0.5 * math.sin(47 * p[0] + 41 * p[2] + 19 * p[1]))) * ao
-        part.add(p, n, (0.16 * shade, 0.115 * shade, 0.028 * shade), 0, 0, 0, 0)
+        ao = 0.50 + 0.50 * min(1.0, max(0.0, (p[1] + 0.06) / 0.18))
+        shade = (0.78 + 0.34 * (0.5 + 0.5 * math.sin(47 * p[0] + 41 * p[2] + 19 * p[1]))) * ao
+        part.add(p, n, (0.14 * shade, 0.11 * shade, 0.028 * shade), 0, 0, 0, 0)
     for f in faces:
         if len(f) == 4:
             a, b, c, d = (first + i for i in f)
@@ -189,8 +189,8 @@ def stipe(part, sides, rings):
         u = j / (rings - 1)
         s = 1 - (1 - u) ** 1.45                                      # rings closer toward the float
         r = 0.0065 + 0.0125 * s ** 2.3 + 0.010 * max(0.0, (s - 0.88) / 0.12) ** 2
-        # Rich copper-brown / warm honey-amber fucoxanthin pigment (never neon chartreuse under blue water)
-        rgb = lerp((0.16, 0.085, 0.015), (0.30, 0.145, 0.018), s ** 1.15)
+        # Rich olive-amber / golden-brown Nereocystis pigment (never cartoon orange or chartreuse)
+        rgb = lerp((0.15, 0.115, 0.022), (0.28, 0.215, 0.030), s ** 1.15)
         for k in range(sides):
             a = 2 * math.pi * k / sides
             part.add((r * math.cos(a), 0, r * math.sin(a)), (math.cos(a), 0, math.sin(a)), rgb, 1, s, 0, 0)
@@ -206,14 +206,18 @@ FLOAT_PROFILE = [(0.0, 0.028), (0.045, 0.033), (0.095, 0.044), (0.14, 0.054), (0
 
 
 def pneumatocyst(part, sides, keep):
-    """The float: the stipe's end swelling into a bulb (frame: y along the stipe)."""
+    """The float: organic pear-shaped gas bulb with subtle longitudinal growth ribs."""
     profile = [FLOAT_PROFILE[i] for i in keep]
     first = len(part.pos)
     coords, faces = [], []
     for j, (y, r) in enumerate(profile):
+        t = y / 0.242
         for k in range(sides):
             a = 2 * math.pi * k / sides
-            coords.append((max(r, 1e-4) * math.cos(a), y, max(r, 1e-4) * math.sin(a)))
+            # Subtle biological asymmetry and growth creases (kills machined balloon look)
+            flute = 1.0 + (0.045 * math.sin(5 * a + 9 * t) + 0.030 * math.sin(9 * a - 14 * t)) * math.sin(math.pi * t)
+            rr = max(r * flute, 1e-4)
+            coords.append((rr * math.cos(a), y, rr * math.sin(a)))
         if j:
             for k in range(sides):
                 a0 = (j - 1) * sides + k
@@ -222,7 +226,9 @@ def pneumatocyst(part, sides, keep):
     normals = blender_normals(coords, faces)
     for p, n in zip(coords, normals):
         t = p[1] / 0.242
-        part.add(p, n, lerp((0.32, 0.155, 0.018), (0.26, 0.125, 0.016), t), 2, t, 0, 0)
+        m = 0.88 + 0.24 * (0.5 + 0.5 * math.sin(42 * p[0] + 37 * p[2] + 29 * p[1]))
+        base = lerp((0.28, 0.215, 0.032), (0.22, 0.175, 0.026), t)
+        part.add(p, n, tuple(c * m for c in base), 2, t, 0, 0)
     for f in faces:
         a, b, c, d = (first + i for i in f)
         part.quad(a, b, c, d)
@@ -244,10 +250,10 @@ def blades(part, count, rows, width_gain, across=2):
             w = 0.052 * width_gain * min(1.0, (a + 0.04) / 0.16) ** 0.8 * (1 - 0.28 * a)
             if a > 0.86:
                 w *= math.sqrt(max(0.0, 1 - ((a - 0.86) / 0.14) ** 2)) * 0.9 + 0.1
-            # Rich warm honey-amber / copper-brown bull kelp lamina (zero chartreuse plastic)
-            rgb = lerp((0.30, 0.145, 0.016), (0.44, 0.225, 0.022), min(1.0, a / 0.35))
+            # Rich olive-amber / honey-golden chlorophyll-fucoxanthin bull kelp lamina
+            rgb = lerp((0.24, 0.195, 0.028), (0.36, 0.285, 0.038), min(1.0, a / 0.35))
             if a > 0.68:
-                rgb = lerp(rgb, (0.50, 0.29, 0.038), (a - 0.68) / 0.32)    # sunlit worn amber tips
+                rgb = lerp(rgb, (0.43, 0.34, 0.050), (a - 0.68) / 0.32)    # sunlit worn golden tips
             for edge in edges:
                 part.add((length, azimuth, w), (0, 1, 0), rgb, 3, a, b, edge)
             if i:
@@ -271,18 +277,20 @@ def write(name, part):
     print(name, len(part.pos), "vertices", len(part.tris), "triangles")
 
 
-# Near: every part. Mid: no holdfast, fewer and wider blades (the canopy's
-# blade area kept). Far: a three-sided stipe, a small float and eight blades.
+# Near: gnarled holdfast, ribbed float, 48 ruffled blades.
+# Mid: compact holdfast so mid-range stipes never impale bare rock without a knot.
+# Far: a three-sided stipe, a small float and eight blades.
 near = Part()
-holdfast(near, 18, 5, 5)
+holdfast(near, 24, 6, 6)
 stipe(near, 7, 34)
-pneumatocyst(near, 10, range(len(FLOAT_PROFILE)))
+pneumatocyst(near, 14, range(len(FLOAT_PROFILE)))
 blades(near, 48, 16, 1.0, across=3)
 write("nereo-near", near)
 
 mid = Part()
+holdfast(mid, 10, 4, 4)
 stipe(mid, 5, 16)
-pneumatocyst(mid, 6, [0, 2, 4, 6, 8])
+pneumatocyst(mid, 8, [0, 2, 4, 6, 8])
 blades(mid, 24, 8, 1.25)
 write("nereo-mid", mid)
 
