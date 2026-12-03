@@ -549,37 +549,37 @@ impl Car {
             }
         };
         // the display: deep beveled stainless trim frame, recessed smoked black glass, active amber LED up-arrow,
-        // dim down-arrow, and crisp LED floor digit
-        cuboid(&mut self.steel, k, [xc - 0.095, 1.747, face - 0.0042], [xc + 0.095, 1.863, face], [0.94, 0.94, 0.96]);
-        cuboid(&mut self.plain, k, [xc - 0.087, 1.755, face - 0.0024], [xc + 0.087, 1.855, face - 0.0005], dark);
-        // inner top/bottom/side frame lips projecting proud of the smoked glass so the screen looks recessed
+        // dim down-arrow, and crisp LED floor digit (strictly layered forward along -z so glass & LEDs sit clear of backing)
+        cuboid(&mut self.steel, k, [xc - 0.095, 1.747, face - 0.0016], [xc + 0.095, 1.863, face], [0.94, 0.94, 0.96]);
+        cuboid(&mut self.plain, k, [xc - 0.087, 1.755, face - 0.0032], [xc + 0.087, 1.855, face - 0.0014], dark);
+        // outer perimeter frame lips projecting proud of the smoked glass so the screen sits cleanly recessed (non-overlapping)
         for (fx0, fx1, fy0, fy1) in [
             (-0.095, -0.087, 1.747, 1.863),
             (0.087, 0.095, 1.747, 1.863),
-            (-0.095, 0.095, 1.747, 1.755),
-            (-0.095, 0.095, 1.855, 1.863),
+            (-0.087, 0.087, 1.747, 1.755),
+            (-0.087, 0.087, 1.855, 1.863),
         ] {
-            cuboid(&mut self.steel, k, [xc + fx0, fy0, face - 0.0052], [xc + fx1, fy1, face - 0.0022], steel);
+            cuboid(&mut self.steel, k, [xc + fx0, fy0, face - 0.0058], [xc + fx1, fy1, face - 0.0014], steel);
         }
         let amber_lit = lamp_tint([1.0, 0.56, 0.14], 95.0);
         let amber_dim = lamp_tint([0.6, 0.28, 0.06], 3.0);
         for (s, x, col) in [(1.0, xc - 0.052, amber_lit), (-1.0, xc - 0.018, amber_dim)] {
-            let (c, h) = (on(x, 1.805, 0.0028), 0.015);
+            let (c, h) = (on(x, 1.805, 0.0038), 0.015);
             let (a, b, t) = (add(c, k.dir(-h, -s * h * 0.85, 0.0)), add(c, k.dir(h, -s * h * 0.85, 0.0)), add(c, k.dir(0.0, s * h * 0.85, 0.0)));
             if s > 0.0 { self.lamp.tri(a, b, t, col) } else { self.lamp.tri(b, a, t, col) }
         }
-        seg_digit(&mut self.lamp, xc + 0.036, 1.805, face - 0.0029, face - 0.0024, 0.030, 0.052, 0.0055, digit_mask(2), lamp_tint([1.0, 0.58, 0.14], 110.0));
-        // the speaker: 3D recessed circular stainless bezel with dark acoustic mesh backing and 7 louvered horizontal slats
-        boss(&mut self.steel, on(xc, 1.64, 0.0), into, 0.044, 0.0038, 32, [0.94, 0.94, 0.96]);
-        boss(&mut self.plain, on(xc, 1.64, 0.0012), into, 0.037, 0.0010, 32, dark);
+        seg_digit(&mut self.lamp, xc + 0.036, 1.805, face - 0.0040, face - 0.0033, 0.030, 0.052, 0.0055, digit_mask(2), lamp_tint([1.0, 0.58, 0.14], 110.0));
+        // the speaker: 3D stepped circular stainless bezel, deep dark acoustic mesh backing, and 7 proud louvered slats
+        boss(&mut self.steel, on(xc, 1.64, 0.0), into, 0.044, 0.0018, 32, [0.94, 0.94, 0.96]);
+        boss(&mut self.plain, on(xc, 1.64, 0.0016), into, 0.037, 0.0014, 32, dark);
         for si in -3..=3 {
             let sy = 1.64 + si as f64 * 0.0092;
             let hw_s = (0.036_f64 * 0.036 - (si as f64 * 0.0092).powi(2)).max(0.0).sqrt();
             if hw_s > 0.006 {
-                cuboid(&mut self.steel, k, [xc - hw_s, sy - 0.0022, face - 0.0034], [xc + hw_s, sy + 0.0022, face - 0.0018], steel);
+                cuboid(&mut self.steel, k, [xc - hw_s, sy - 0.0020, face - 0.0046], [xc + hw_s, sy + 0.0020, face - 0.0028], steel);
             }
         }
-        cuboid(&mut self.steel, k, [xc - 0.0022, 1.605, face - 0.0034], [xc + 0.0022, 1.675, face - 0.0018], steel);
+        cuboid(&mut self.steel, k, [xc - 0.0020, 1.605, face - 0.0046], [xc + 0.0020, 1.675, face - 0.0028], steel);
         // the fire service cabinet: recessed dark perimeter channel, raised 3D stainless cabinet door, vertical hinge barrel,
         // stepped 3D chrome cylinder lock with recessed vertical keyway, and raised enameled red safety header plate
         cuboid(&mut self.plain, k, [xc - 0.095, 1.350, face - 0.0012], [xc + 0.095, 1.545, face], dark);
