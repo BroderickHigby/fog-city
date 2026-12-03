@@ -1287,6 +1287,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --row-front-floor    Kit floors, clutter, shop lights and back yards find a stucco row's front by its own frame (on by default)\n\
     --front-yards        Front yards paved to the facade at the walk's level, dressed with driveways, entry paths, beds and lawns (on by default; needs --front-walk-floor)\n\
     --ground-level       Houses that meet their street: the frontage stops at the outline, front yards drawn from the house's planned front (the walk's concrete before doors, a lawn or bed elsewhere, nothing before shops), stucco storeys in a real band (off by default; yards need --front-walk-floor and --front-yards)\n\
+    --street-dress       A kerb cut and driveway apron at every kit garage or loading door facing a street; parked cars keep off them (off in all presets)\n\
     --street-pbr         Physically based street surfaces, aggregate, setts, walk relief & wear (--road-wear, --pavement-age, --grime, --street-life)\n\
     --street-survey      Surveyed street geometry: tapers, bikeways, parking & midblock crossings (--street-tapers, --bikeways, --survey-parking, --midblock-crossings)\n\
     --market-brick       Market Street's surveyed red brick herringbone footways, The Embarcadero to Octavia (on in the play look)\n\
@@ -1425,6 +1426,7 @@ pub(crate) fn kit_look_switch(flag: &str) -> bool {
         "--front-yards" | "--no-front-yards" => eo_street::grounding::set_front_yards(flag == "--front-yards"),
         "--ground-level" | "--no-ground-level" => eo_render::ground_level::set(flag == "--ground-level"),
         "--kit-relief" | "--no-kit-relief" => eo_kit::relief::set_enabled(flag == "--kit-relief"),
+        "--street-dress" | "--no-street-dress" => eo_street::street_dress::set_street_dress(flag == "--street-dress"),
         _ => return false,
     }
     true
@@ -1899,6 +1901,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         let street_tag = street_world.as_ref().map(|w| {
             let mut tag = w.o.structures_tag();
             if !w.o.pavement_repairs { tag.push_str(":no-pavement-repairs"); }
+            tag.push_str(&eo_street::street_dress::cache_tag()); // (`--street-dress`; off: empty, the key as before)
             tag
         }).unwrap_or_default();
         // the facade clutter the kit tiles are cooked with (`--facade-clutter`; 0: none, the tiles and their key as before).

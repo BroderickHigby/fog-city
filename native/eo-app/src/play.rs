@@ -4465,7 +4465,7 @@ mod play_defaults_tests {
         // `--real-doors`, `--front-walk-floor`, `--row-front-floor`, `--front-yards`) set the
         // process-wide switches to their default, so the other tests in this binary are
         // undisturbed; the other forms take the same arm (main.rs kit_look_switch).
-        for f in ["--no-stucco-variety", "--no-wall-palette-v2", "--stucco-storey-heights", "--real-doors", "--front-walk-floor", "--row-front-floor", "--front-yards"] {
+        for f in ["--no-stucco-variety", "--no-wall-palette-v2", "--stucco-storey-heights", "--real-doors", "--front-walk-floor", "--row-front-floor", "--front-yards", "--no-street-dress"] {
             assert!(crate::parse_args_from(&raw(&[f])).is_ok(), "free camera {f}");
             assert!(parse_full(&raw(&["--play", f])).is_ok(), "--play {f}");
             assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", f])).is_ok(), "--connect {f}");

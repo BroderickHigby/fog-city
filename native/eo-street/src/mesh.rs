@@ -1043,11 +1043,14 @@ impl StreetWorld {
             );
             let (wya, wyb) = (o.sidewalk_surface_y(da, ha + ra, ha), o.sidewalk_surface_y(db, hb + rb, hb));
             let (ramp_c, top_c) = (RAMP(), CURB_TOP());
-            let top_col = |d: f64| if d > 0.0 { ramp_c } else { top_c };
+            // (`--street-dress`) a driveway apron with no crossing ramp in it is poured like the
+            // walk it crosses, in the walk's tint, not the crossing ramp's near white (off: as before).
+            let apron = |j: usize| crate::street_dress::street_dress() && mesh_dep(g, k, j) <= 0.0;
+            let top_col = |d: f64, j: usize| if d > 0.0 { if apron(j) { walk_tint } else { ramp_c } } else { top_c };
             m.quad(
                 if pa > 0.0 || pb > 0.0 { Layer::Ramp } else { Layer::CurbTop },
                 [p3(a.at(side * ha), ka), p3(b.at(side * hb), kb), p3(b.at(side * (hb + rb)), wyb), p3(a.at(side * (ha + ra)), wya)],
-                [top_col(pa), top_col(pb), top_col(pb), top_col(pa)],
+                [top_col(pa, i), top_col(pb, i + 1), top_col(pb, i + 1), top_col(pa, i)],
                 None,
             );
             // (`seams`) a walk narrowed to a busier one alongside meets it at its edge;

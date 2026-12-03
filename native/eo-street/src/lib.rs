@@ -39,6 +39,7 @@ pub mod seams;
 pub mod special_paving; // (`--market-brick`) Market Street's surveyed brick footways
 pub mod tile_cache;
 pub mod streetscape_adapter;
+pub mod street_dress; // (`--street-dress`) kerb cuts at the kit's garage doors
 
 pub use city::StreetCity;
 pub use mesh::TileMesh;
