@@ -626,8 +626,8 @@ body.playing #perf { top: 109px; }
 #trip-meter.urgent #trip-time { color:#ff946e; }
 @media (max-width:640px) { #trip-meter { top:66px; left:auto; right:12px; transform:none; gap:10px; padding:6px 8px; } #trip-meter strong { font-size:18px; } }
 
-#intro-weather, #weather { color-scheme: dark; cursor: pointer; font-family: inherit; }
-#intro-weather option, #weather option { background: #17252a; color: #f7efde; }
+#weather { color-scheme: dark; cursor: pointer; font-family: inherit; }
+#weather option { background: #17252a; color: #f7efde; }
 
 #flight { position: absolute; inset: 0; pointer-events: none; }
 .flight-bar, .flight-help, .flight-pad { position: absolute; background: var(--panel); border-radius: 6px; }
@@ -724,7 +724,7 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
 #intro h1 { font-size: clamp(52px, 5.8vw, 86px); margin: 12px 0 4px; line-height: .97; }
 #intro.scenic h1 { font-size: clamp(30px, 4vw, 50px); }
 #intro .itinerary { color: #d9dece; font-size: 14px; margin: 0 0 17px; }
-.start-fields { display: grid; grid-template-columns: 1.45fr .92fr 1fr; gap: 8px; }
+.start-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .start-fields label { display: grid; gap: 5px; min-width: 0; color: #d5dddb; font-size: 11px; font-weight: 600; }
 .start-fields select { width: 100%; min-width: 0; height: 41px; padding: 0 18px 0 8px; color: var(--ink); background: #233337; border: 1px solid #85928c77; border-radius: 4px; font: inherit; font-size: 13px; font-weight: 600; text-overflow: ellipsis; cursor: pointer; }
 #intro :is(select,button,summary,a):focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
@@ -737,6 +737,7 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
 .quick-keys kbd:last-of-type { margin-right: 2px; }
 #help { color: #d0d9d1; margin: 5px 0 0; font: inherit; letter-spacing: normal; }
 #intro #help { display: block; }
+.mac-link { float: right; padding: 9px 0 4px 12px; color: var(--gold); font-size: 13px; }
 #help summary { list-style: none; width: fit-content; padding: 9px 3px 4px 0; cursor: pointer; font-size: 13px; font-weight: 600; }
 #help summary::-webkit-details-marker { display: none; }
 #help summary::after { content: '+'; color: var(--gold); margin-left: 10px; }
@@ -754,7 +755,6 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
 @media (pointer:coarse) { .quick-keys { display: none; } .touch-guide { display: block; margin: 12px 0 0; font-size: 12px; color: #d5dddb; } }
 @media (max-width: 545px) {
   #intro { left: max(10px,env(safe-area-inset-left)); bottom: max(10px,env(safe-area-inset-bottom)); width: calc(100% - 20px); padding: 16px; max-height: calc(100dvh - 22px); }
-  .start-fields { grid-template-columns: 1fr 1fr; } .start-location { grid-column: 1/-1; }
   #intro h1 { margin-top: 6px; } #intro .itinerary { margin-bottom: 10px; }
 }
 @media (max-height: 490px) and (min-width:546px) {
@@ -790,9 +790,9 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
 
 @media (pointer: coarse) {
   #hud {
-    --primary-height: clamp(76px, 13vh, 100px);
+    --primary-height: clamp(90px, 15vh, 122px);
     --utility-size: clamp(44px, 11.5vw, 54px);
-    --pedal-width: clamp(46px, 13vw, 62px);
+    --side-width: max(var(--utility-size), calc((var(--primary-height) - var(--pad-gap)) / 2));
     --pad-gap: 8px;
     --pad-height: calc(var(--primary-height) + var(--utility-size) + var(--pad-gap));
     --map-width: clamp(110px, 30vw, 148px);
@@ -803,9 +803,9 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
     position: absolute;
     inset: auto var(--pad-right) var(--pad-bottom) var(--pad-left);
     display: grid;
-    grid-template-columns: repeat(2, var(--utility-size)) 1fr repeat(2, var(--pedal-width));
+    grid-template-columns: repeat(2, var(--side-width)) 1fr repeat(2, var(--side-width));
     grid-template-rows: var(--utility-size) var(--primary-height);
-    grid-template-areas: "reverse horn . drift boost" "wheel wheel . brake gas";
+    grid-template-areas: "horn . . drift boost" "steer steer . drive drive";
     gap: var(--pad-gap);
     align-items: end;
     pointer-events: none;
@@ -829,57 +829,44 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
     touch-action: none;
   }
   #touch button:active { transform: translateY(2px); filter: brightness(1.28); }
-  #touch [data-key="s"] { grid-area: reverse; }
-  #touch [data-key="horn"], #touch #grab { grid-area: horn; }
+  #touch [data-key="horn"] { grid-area: horn; }
   #touch [data-key="drift"], #touch #jump { grid-area: drift; }
   #touch [data-key="shift"] { grid-area: boost; }
-  #touch [data-key="w"] { grid-area: gas; }
-  #touch [data-key="brake"] { grid-area: brake; }
-  #touch:not(:has(#jump:not([hidden]))) :is([data-key="w"], [data-key="brake"]) {
-    --tread: #33270f5c;
-    background: linear-gradient(140deg, #ffe3a2, #e9b45d);
-    color: #352811;
-    border-color: #ffdf9b;
-    border-radius: 16px 16px 12px 12px;
-    box-shadow: inset 0 -4px 0 #0002, 0 2px 5px #0004;
-    text-shadow: none;
-    font-size: 13px;
-  }
-  #touch:not(:has(#jump:not([hidden]))) [data-key="brake"] {
-    --tread: #eed0b896;
-    background: linear-gradient(145deg, #714c49, #44363a);
-    border-color: #bc9d90;
-    color: #fff1df;
-    height: 78%;
-  }
-  #touch:not(:has(#jump:not([hidden]))) :is([data-key="w"], [data-key="brake"])::before {
-    content: "";
-    display: block;
-    width: 55%;
-    height: 15px;
-    margin: 0 auto 7px;
-    background: repeating-linear-gradient(0deg, var(--tread) 0 2px, transparent 2px 6px);
-  }
-  .steer-control {
-    grid-area: wheel;
-    height: 100%;
+  #touch [data-key="w"] { grid-area: walk; }
+  #touch [data-key="s"] { grid-area: back; }
+  #touch #grab { grid-area: horn; }
+  #touch:has(#jump:not([hidden])) { grid-template-areas: "back horn . drift boost" "steer steer . walk walk"; }
+  .thumbstick {
+    --accent: #f0ead2;
     position: relative;
-    display: grid;
-    place-items: center;
-    border-radius: 50%;
-    pointer-events: auto;
-    touch-action: none;
+    width: var(--primary-height); height: var(--primary-height);
+    border: 1px solid var(--rim); border-radius: 50%; box-sizing: border-box;
+    background: radial-gradient(circle at 50% 47%, #344447aa 0 38%, #172629c9 67%, #0b191dd1 100%);
+    box-shadow: inset 0 0 0 4px #e9ddb610, 0 2px 5px #0005;
+    pointer-events: auto; touch-action: none;
   }
-  .wheel-face { width: 100%; height: 100%; transform: rotate(var(--steer-angle, 0deg)); }
-  #steering { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; touch-action: none; }
-  .steer-control:focus-within { outline: 2px solid var(--gold); outline-offset: 1px; }
-  #touch:has(#jump:not([hidden])) { grid-template-areas: "reverse horn . drift boost" "wheel wheel . gas gas"; }
-  #touch:has(#jump:not([hidden])) .wheel-face { visibility: hidden; }
-  #touch:has(#jump:not([hidden])) .steer-control::before {
-    content: "‹     ›"; position: absolute; inset: 12% 0; display: grid; place-items: center;
-    border: 1px solid var(--rim); border-radius: 36px; background: var(--glass);
-    color: #ffdd9a; font: 600 24px/1 system-ui; white-space: pre;
+  .steer-stick { grid-area: steer; justify-self: start; }
+  .drive-stick { grid-area: drive; justify-self: end; --accent: #ffd183; }
+  .thumbstick::before {
+    content: ""; position: absolute; inset: 50% 9% auto; height: 2px;
+    background: var(--accent); opacity: .38;
   }
+  .drive-stick::before { inset: 22% auto 22% 50%; width: 2px; height: auto; }
+  .stick-legend {
+    position: absolute; top: 9%; width: 100%; text-align: center;
+    font: 700 10px/1 system-ui, sans-serif; letter-spacing: .045em; text-transform: uppercase; color: #fff0d4;
+  }
+  .stick-lower { top: auto; bottom: 8%; }
+  .stick-knob {
+    position: absolute; left: 50%; top: 50%; width: 34%; height: 34%; border-radius: 50%; box-sizing: border-box;
+    background: radial-gradient(circle at 40% 28%, #51605c, #293b3d 72%);
+    border: 2px solid var(--accent); box-shadow: inset 0 0 0 3px #17232677, 0 2px 4px #0007;
+    transform: translate(calc(-50% + var(--stick-offset, 0%)), -50%);
+  }
+  .drive-stick .stick-knob { transform: translate(-50%, calc(-50% + var(--stick-offset, 0%))); }
+  .thumbstick input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; touch-action: none; }
+  #drive-stick { writing-mode: vertical-lr; direction: rtl; }
+  .thumbstick:focus-within { outline: 2px solid var(--gold); outline-offset: 1px; }
   #hud header { width: min(45%, 225px); }
   #hud header > small, #hud .shift-label { display: none; }
   #hud header > strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 20px; }
@@ -937,18 +924,17 @@ body:not(.city-ready) #world canvas { visibility: hidden; }
 }
 @media (pointer: coarse) and (max-height: 480px) and (min-width: 510px) {
   #hud {
-    --primary-height: 65px; --pad-height: var(--primary-height); --utility-size: 44px; --pedal-width: 52px;
+    --primary-height: clamp(72px, 21vh, 88px); --pad-height: var(--primary-height); --utility-size: 44px;
     --status-width: clamp(144px, 28vw, 212px);
     --fare-message-offset: 53px;
   }
   #touch {
-    grid-template-columns: 78px var(--utility-size) var(--utility-size) 1fr var(--utility-size) var(--utility-size) var(--pedal-width) var(--pedal-width);
+    grid-template-columns: var(--primary-height) var(--utility-size) 1fr var(--utility-size) var(--utility-size) var(--primary-height);
     grid-template-rows: var(--primary-height);
-    grid-template-areas: "wheel reverse horn . drift boost brake gas";
+    grid-template-areas: "steer horn . drift boost drive";
   }
   #touch button { height: 44px; }
-  #touch [data-key="w"] { height: 100%; }
-  #touch:has(#jump:not([hidden])) { grid-template-areas: "wheel reverse horn . drift boost gas gas"; }
+  #touch:has(#jump:not([hidden])) { grid-template-areas: "steer back . drift boost walk"; }
   #hud :is(#trip-meter, #race-status, #touch-interact) { max-width: var(--status-width); }
   #hud #race-status { flex-wrap: wrap; white-space: normal; }
   #hud-messages {

@@ -30,7 +30,7 @@ const galleries = [
 // The galleries cross-link each other and use a separately installed photo archive.
 const hasPhotoArchive = !release && galleries.every(([, , index]) =>
   existsSync(path.join(source, 'landmark-studies', index)));
-const entries = {game: path.join(root, 'index.html'), storefrontCredits: path.join(root, 'north-beach/credits.html')};
+const entries = {game: path.join(root, 'index.html'), mac: path.join(root, 'mac/index.html'), storefrontCredits: path.join(root, 'north-beach/credits.html')};
 const links = [];
 if (hasPhotoArchive) {
   for (const [key, directory, , label] of galleries) {
@@ -68,6 +68,7 @@ await build({
     rollupOptions: {input: entries},
   },
 });
+await fs.copyFile(path.join(root, 'mac/Fog-City.webloc'), path.join(outDir, 'mac/Fog-City.webloc'));
 if (checkHost) {
   const { checkHostLimits, BINARY_LIMITS } = await import('../scripts/build-web.ts');
   const report = checkHostLimits(outDir, BINARY_LIMITS);

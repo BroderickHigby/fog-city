@@ -151,7 +151,7 @@ import { createBusinessFronts } from './businesses/index.js';
 import businessSites from './businesses/sites.json';
 import { createCity } from './city.js';
 import { createLowSky } from './low-sky.js';
-import { DEFAULT_WEATHER, PRESETS, WEATHER_CHOICES } from './art/presets.js';
+import { PRESETS, WEATHER_CHOICES, sanFranciscoTimePreset } from './art/presets.js';
 
 import { createCurbView, createRoadside } from './roadside.js';
 import { createInstruments } from './instruments.js';
@@ -187,14 +187,12 @@ import { menuItems, stepMenuFocus } from './menu-nav.mjs';
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const weatherIds = Object.keys(WEATHER_CHOICES);
-const weatherPickers = [$('intro-weather'), $('weather')];
-for (const picker of weatherPickers) {
-  picker.replaceChildren(...weatherIds.map(id => new Option(WEATHER_CHOICES[id].label,id)));
-}
+const weatherPicker = $('weather');
+weatherPicker.replaceChildren(...weatherIds.map(id => new Option(WEATHER_CHOICES[id].label,id)));
 const wetResponse = -Math.expm1(-DT / 1.2);
 const openTop = params.get('cab') !== 'sedan';
-const startingWeather = Object.hasOwn(WEATHER_CHOICES, params.get('weather')) ? params.get('weather') : DEFAULT_WEATHER;
-const introMenu = bindStartMenu({ cityStarts, params, weather: startingWeather, sights: WATERFRONT_VIEWS });
+const startingWeather = Object.hasOwn(WEATHER_CHOICES, params.get('weather')) ? params.get('weather') : sanFranciscoTimePreset();
+const introMenu = bindStartMenu({ cityStarts, params, sights: WATERFRONT_VIEWS });
 fillControlGuide($('intro-keys'), Boolean(activeTune(tuneParam(params), false, params.get('cab'))));
 async function start() {
   const low = params.get('quality') === 'low';
@@ -622,16 +620,17 @@ async function start() {
   }
   const touchScreen = matchMedia('(pointer: coarse)');
   const steering = $('steering');
+  const driveStick = $('drive-stick');
   let touchDriving = false,
     keySteer = 0,
     keyPedal = 0,
     gamepadDriving = false,
     nextPulse = 0;
-  const touch = bindTouchDriving(steering, document.querySelectorAll('#touch [data-key]'), () => {
+  const touch = bindTouchDriving(steering, driveStick, document.querySelectorAll('#touch [data-key]'), () => {
     if (mode === 'tour') chooseMode('driver');
     touchDriving = true;
     gamepadDriving = false;
-  }, amount => steering.parentElement.style.setProperty('--steer-angle', (amount * 75) + 'deg'));
+  });
   function requestJump() {
     if (mode === 'driver' && walking.player && $('options').hidden) walking.jump();
   }
@@ -1013,12 +1012,12 @@ async function start() {
     $('jump').hidden = !outside;
     // (no grab step on foot any more: Space jumps on; item 9 of 2026-11-29)
     $('grab').hidden = true;
-    for (const [key, driving, onFoot] of [['w','Gas','Walk'],['s','Rev','Back'],['shift','Boost','Run']]) {
-      const button = document.querySelector('#touch [data-key="'+key+'"]');
-      button.textContent = outside ? onFoot : driving;
-      button.setAttribute('aria-label', outside ? onFoot : {w:'Throttle',s:'Reverse',shift:'Boost'}[key]);
-    }
-    for (const key of ['brake', 'drift', 'horn']) document.querySelector('#touch [data-key="' + key + '"]').hidden = outside;
+    driveStick.parentElement.hidden = outside;
+    for (const key of ['w', 's']) document.querySelector('#touch [data-key="' + key + '"]').hidden = !outside;
+    for (const key of ['drift', 'horn']) document.querySelector('#touch [data-key="' + key + '"]').hidden = outside;
+    const boost = document.querySelector('#touch [data-key="shift"]');
+    boost.textContent = outside ? 'Run' : 'Boost';
+    boost.setAttribute('aria-label', boost.textContent);
     parkedTapAt = null;
     // A move key held to hurry the door sequence stays held when walking begins.
     if (clearKeys) { keys.clear(); touch.clear(); }
@@ -1179,10 +1178,8 @@ async function start() {
     publicArt.setWeather(lamps);
     streetcars.setWeather(lamps);
     cablecars.setWeather(lamps);
-    for (const picker of weatherPickers) {
-      picker.value = weather;
-      picker.disabled = false;
-    }
+    weatherPicker.value = weather;
+    weatherPicker.disabled = false;
   }
   function chooseWeather(id) {
     if (!Object.hasOwn(WEATHER_CHOICES, id) || weather === id) return;
@@ -1253,6 +1250,7 @@ async function start() {
   }
   function menu(open) {
     if (open) {
+      touch.clear();
       updateStreetView();
       fillControlGuide($('pause-keys'), Boolean(tuneNow()));
     }
@@ -1530,13 +1528,17 @@ async function start() {
     next.searchParams.set('weather',weather);
     location.assign(next);
   };
-  $('fly-start').onclick = () => startFlight();
+  function startSelectedMode(mode) {
+    if (mode === 'flight') startFlight();
+    else chooseMode(mode);
+  }
+  $('fly-start').onclick = () => introMenu.enter('flight', startSelectedMode);
   $('fly-drive').onclick = () => startFlight();
   $('flight-return').onclick = leaveFlight;
-  $('drive').onclick = () => chooseMode('driver');
-  $('tour').onclick = () => chooseMode('tour');
+  $('drive').onclick = () => introMenu.enter('driver', startSelectedMode);
+  $('tour').onclick = () => introMenu.enter('tour', startSelectedMode);
   $('ride').onclick = () => chooseMode(mode === 'tour' ? 'driver' : 'tour');
-  for (const picker of weatherPickers) picker.onchange = () => chooseWeather(picker.value);
+  weatherPicker.onchange = () => chooseWeather(weatherPicker.value);
   if (photoView || sight?.sourcePhoto) {
     const sourceLink=$('location-photo-source');
     sourceLink.href='https://commons.wikimedia.org/?curid='+(photoId || sight.sourcePhoto);
@@ -1601,7 +1603,7 @@ async function start() {
       else if (flight.key(k,true)) event.preventDefault();
       return;
     }
-    if (event.target === steering && ['arrowleft', 'arrowright', 'home', 'end'].includes(k)) return;
+    if ((event.target === steering || event.target === driveStick) && ['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'home', 'end'].includes(k)) return;
     // Keys typed while a menu item has focus work the menu, not the car.
     if (event.target instanceof Element && $('options').contains(event.target)) {
       if (k === 'escape') { event.preventDefault(); menu(false); }
@@ -2306,7 +2308,7 @@ async function start() {
     const warming = warmViews[0], warmLights = Boolean(walking.player);
     warming?.warm.before(2, warmLights);
     renderer.render(scene, camera);
-    if (!introMenu.ready) introMenu.firstFrame();
+    if (!introMenu.ready) introMenu.firstFrame(startSelectedMode);
     if (warming) {
       warming.warm.after();
       if (warming.warm.done && !(warmLights && warming.warm.lightsDue)) warmViews.shift();

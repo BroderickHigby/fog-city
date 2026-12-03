@@ -63,13 +63,15 @@ test('the service brake retains steering and grip, and a released parking brake 
 test('simultaneous pedal and steering touches own their captures independently and recover on cancellation', () => {
   class Control extends EventTarget {
     dataset = {};
+    style = { setProperty() {} };
     setPointerCapture(id) { this.captured=id; }
     setAttribute() {}
-    getBoundingClientRect() { return {width:145}; }
+    getBoundingClientRect() { return {width:145,height:145}; }
   }
   const pad=new Control(), slider=new Control(), gas=new Control(), brake=new Control();
   slider.parentElement=pad; gas.dataset.key='w'; brake.dataset.key='brake';
-  const controls=bindTouchDriving(slider,[gas,brake],()=>{});
+  const driveSlider = new Control(); driveSlider.parentElement = new Control();
+  const controls=bindTouchDriving(slider,driveSlider,[gas,brake],()=>{});
   const pointer=(control,type,id,x=0)=>control.dispatchEvent(Object.assign(new Event(type,{cancelable:true}),{pointerId:id,pointerType:'touch',clientX:x}));
   pointer(gas,'pointerdown',3); pointer(gas,'pointerdown',4);
   pointer(pad,'pointerdown',1,80); pointer(pad,'pointerdown',2,132);
@@ -94,14 +96,16 @@ test('simultaneous pedal and steering touches own their captures independently a
 test('the touch Horn and Drift buttons: held keys the game reads, Drift brakes like Space, and race gas is automatic', () => {
   class Control extends EventTarget {
     dataset = {};
+    style = { setProperty() {} };
     setPointerCapture(id) { this.captured=id; }
     setAttribute() {}
-    getBoundingClientRect() { return {width:145}; }
+    getBoundingClientRect() { return {width:145,height:145}; }
   }
   const pad=new Control(), slider=new Control(), horn=new Control(), drift=new Control();
   slider.parentElement=pad; horn.dataset.key='horn'; drift.dataset.key='drift';
   let engaged=0;
-  const controls=bindTouchDriving(slider,[horn,drift],()=>{engaged++;});
+  const driveSlider = new Control(); driveSlider.parentElement = new Control();
+  const controls=bindTouchDriving(slider,driveSlider,[horn,drift],()=>{engaged++;});
   const pointer=(control,type,id)=>control.dispatchEvent(Object.assign(new Event(type,{cancelable:true}),{pointerId:id,pointerType:'touch',clientX:0}));
   pointer(horn,'pointerdown',7);
   assert.ok(controls.has('horn') && controls.active && engaged===1, 'a held Horn reads as the horn and engages touch driving');
@@ -140,4 +144,43 @@ test('M3, while the race tune drives: Drift is the drift button (no brake, the g
   // Outside the race tune the Drift button is still the hand brake.
   const city=touchDrivingInput({steer:0,throttle:0},1,new Set(['drift']),18,dt);
   assert.ok(city.handbrake===true && city.brake===1 && city.drift===undefined);
+});
+
+test('right thumb travel meters the gas, brakes to a stop and then reverses without a second gesture', () => {
+  const neutral = { steer: 0, throttle: 0 };
+  const sample = (pedal, speed) => touchDrivingInput(neutral, 0, new Set(), speed, 1, false, false, pedal);
+  assert.ok(sample(.5, 2).throttle > 0);
+  assert.equal(sample(.5, 2).throttle, sample(1, 2).throttle / 2);
+  assert.equal(sample(-.4, 3).brake, .4);
+  assert.equal(sample(-.4, 3).throttle, 0);
+  assert.ok(sample(-.4, 0).throttle < 0);
+  assert.equal(sample(-.4, 0).brake, 0);
+  assert.equal(sample(0, -2).throttle, 0);
+});
+
+test('cancelling either thumb neutralizes only that axis', () => {
+  class Pad extends EventTarget {
+    style = { setProperty() {} };
+    setPointerCapture() {}
+    setAttribute() {}
+    getBoundingClientRect() { return { width: 100, height: 100 }; }
+  }
+  const steering = new Pad(), pedal = new Pad();
+  steering.parentElement = new Pad();
+  pedal.parentElement = new Pad();
+  const controls = bindTouchDriving(steering, pedal, [], () => {});
+  const send = (pad, type, id, x = 50, y = 50) => pad.parentElement.dispatchEvent(
+    Object.assign(new Event(type, {cancelable:true}), {pointerId:id, pointerType:'touch', clientX:x, clientY:y}));
+  for (const [cancel, other] of [[steering, pedal], [pedal, steering]]) {
+    controls.clear();
+    send(steering, 'pointerdown', 11); send(pedal, 'pointerdown', 13);
+    send(steering, 'pointermove', 11, 90); send(pedal, 'pointermove', 13, 50, 10);
+    assert.equal(controls.sample(2, 1).steer, 1);
+    send(cancel, 'pointercancel', cancel === pedal ? 13 : 11);
+    const result = controls.sample(2, 1);
+    assert.equal(cancel.value, '0');
+    assert.equal(other.value, '100');
+    assert.equal(result.steer > 0, other === steering);
+    assert.equal(result.throttle > 0, other === pedal);
+  }
 });

@@ -1,0 +1,14 @@
+:root { color-scheme: dark; font: 500 17px/1.5 'Avenir Next', system-ui, sans-serif; color: #f8f1df; background: #172326; }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; min-height: 100svh; display: grid; align-items: end;
+  background: linear-gradient(90deg,rgba(10,20,24,.96),rgba(10,20,24,.75) 48%,rgba(10,20,24,.18)), url('../art/marina-menu.webp') center/cover; }
+main { max-width: 39rem; padding: clamp(1.5rem,5vw,5rem); }
+h1 { margin: 0; font: 500 clamp(4rem,10vw,7.2rem)/1.05 Georgia, serif; letter-spacing: -.07em; }
+h1 span, a { color: #f7c774; }
+h2 { font-size: 1.6rem; margin: .55rem 0; }
+h3 { margin: 1.75rem 0 .35rem; font-size: 1.15rem; }
+p { margin: .4rem 0 1rem; }
+.button { display: inline-flex; align-items: center; min-height: 46px; padding: .65rem 1.3rem; border-radius: .35rem;
+  background: #f7c774; color: #142326; font-weight: 700; text-decoration: none; }
+#mac-release:not([hidden]) ~ .button { background: transparent; color: #f7c774; border: 1px solid; }
+a:focus-visible { outline: 3px solid white; outline-offset: 4px; }

@@ -1,8 +1,8 @@
 // The neighborhood selector uses the same mapped starting streets as dispatch.
-export function bindStartMenu({ cityStarts, params, weather, sights }) {
+export function bindStartMenu({ cityStarts, params, sights }) {
   const area = document.querySelector('#intro-location');
-  const cab = document.querySelector('#cab-style');
   const status = document.querySelector('#load-status');
+  document.querySelector('.mac-link').hidden = !navigator.platform.startsWith('Mac') || navigator.maxTouchPoints > 1;
   const group = (name, entries) => {
     const list = document.createElement('optgroup');
     list.label = name;
@@ -23,32 +23,37 @@ export function bindStartMenu({ cityStarts, params, weather, sights }) {
     area.add(new Option(sights[sight]?.name ?? view?.replaceAll('-', ' ') ?? 'Photo location', 'current'));
     area.value = 'current';
   } else area.value = view ?? '';
-  const cabId = params.get('cab') ?? 'convertible';
-  if (![...cab.options].some(o => o.value === cabId)) cab.add(new Option(cabId.replaceAll('-', ' '), cabId));
-  cab.value = cabId;
-  const weatherPicker = document.querySelector('#intro-weather');
-  weatherPicker.value = weather;
-  function applySelection() {
-    const url = new URL(location.href);
-    if (area.value !== 'current') {
-      for (const key of ['sight', 'reviewCamera', 'buildingId', 'photo', 'view']) url.searchParams.delete(key);
-      if (area.value) url.searchParams.set('view', area.value);
+  const initialArea = area.value;
+  // Changing the select with a keyboard or touch never navigates by itself.
+  // If the player chooses a different district, carry the requested play mode to its first frame.
+  function enter(mode, start) {
+    if (area.value === initialArea) {
+      start(mode);
+      return;
     }
-    url.searchParams.set('cab', cab.value);
-    url.searchParams.set('weather', weatherPicker.value || weather);
+    const url = new URL(location.href);
+    for (const key of ['sight', 'reviewCamera', 'buildingId', 'photo', 'view', 'fly', 'district', 'lat', 'lon']) url.searchParams.delete(key);
+    if (area.value) url.searchParams.set('view', area.value);
+    url.searchParams.set('enter', mode);
     location.assign(url);
   }
-  area.addEventListener('change', applySelection);
-  cab.addEventListener('change', applySelection);
   return {
     ready: false,
+    enter,
     status(message) { status.textContent = message; },
-    firstFrame() {
+    firstFrame(start) {
       this.ready = true;
       document.querySelector('#loading-view').hidden = true;
       document.body.classList.add('city-ready');
       status.hidden = true;
       for (const id of ['drive','tour','fly-start']) document.getElementById(id).disabled = false;
+      const mode = params.get('enter');
+      if (['driver', 'tour', 'flight'].includes(mode)) {
+        const url = new URL(location.href);
+        url.searchParams.delete('enter');
+        history.replaceState(history.state, '', url);
+        start(mode);
+      }
     },
   };
 }

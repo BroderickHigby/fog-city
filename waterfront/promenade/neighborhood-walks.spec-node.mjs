@@ -26,7 +26,7 @@ const { world, roads, route, markings } = game;
 const stream = createNeighborhoodCurbs(roads, world, { route, markings });
 const dt = 1 / 60;
 
-test('four continuous adult walking routes on each of the three approaches use both sidewalks and clear walls and fixtures', () => {
+test('four adult walking routes on each resident block use both sidewalks and clear walls and fixtures', () => {
   const ids = new Set();
   for (const block of RESIDENT_BLOCKS) {
     const routes = residentRoutes(block, stream, world);
@@ -45,6 +45,23 @@ test('four continuous adult walking routes on each of the three approaches use b
       }
     }
   }
+});
+
+test('Irving Street residents walk both blocks adjoining 19th Avenue and leave the roster when the player leaves', () => {
+  const walkers = createNeighborhoodWalkers(stream, world);
+  const focus = { x: -7352.05, z: 3545.16 };
+  const car = { ...focus, heading: 0 };
+  const first = walkers.step(focus, car, null, dt).map(({ id, x, z }) => ({ id, x, z }));
+  assert.deepEqual(first.map((person) => person.id), [760440, 760441, 760442, 760443]);
+  assert.ok(first.some((person) => person.x < focus.x) && first.some((person) => person.x > focus.x));
+  let people;
+  for (let tick = 0; tick < 180; tick++) people = walkers.step(focus, car, null, dt);
+  for (const [i, person] of people.entries()) {
+    assert.ok(Math.hypot(person.x - first[i].x, person.z - first[i].z) > 2.5);
+    assert.ok(walkers.nearby(person).some((p) => p.id === person.id));
+  }
+  assert.deepEqual(walkers.step({ x: focus.x + 250, z: focus.z }, car, null, dt), []);
+  assert.deepEqual(walkers.nearby(people[0]), []);
 });
 
 test('residents walk, turn, yield to a sidewalk cab and replay with stable IDs after reset', () => {
