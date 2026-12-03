@@ -330,6 +330,7 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--shop-patrons" | "--no-shop-patrons" => a.look.shop_patrons = s == "--shop-patrons",
             // the cinematic grade's retuned day and golden hours (render-only, opt-in)
             "--grade-retune" | "--no-grade-retune" => a.look.grade_retune = s == "--grade-retune",
+            "--stable-car-shadows" | "--no-stable-car-shadows" => a.look.stable_car_shadows = s == "--stable-car-shadows",
             "--bridge-detail" | "--no-bridge-detail" => {} // read by `crate::bridge_detail`
             "--no-vsync" => a.vsync = false,
             "--out" => a.out_dir = Some(val()?.into()),
@@ -2719,5 +2720,16 @@ mod tests {
         assert_eq!(args(&[]), (false, false, false));
         assert_eq!(args(&["--species-table", "--allometry-fix", "--young-trees"]), (true, true, true));
         assert_eq!(args(&["--young-trees", "--no-young-trees", "--no-species-table", "--no-allometry-fix"]), (false, false, false));
+    }
+
+    #[test]
+    fn stable_car_shadows_switch_online() {
+        let on = |flags: &[&str]| {
+            let raw: Vec<String> = ["--connect", "local"].iter().chain(flags).map(|s| s.to_string()).collect();
+            parse(&raw).expect("the online arguments parse").0.look.stable_car_shadows
+        };
+        assert!(on(&[]));
+        assert!(!on(&["--no-stable-car-shadows"]));
+        assert!(on(&["--no-stable-car-shadows", "--stable-car-shadows"]));
     }
 }

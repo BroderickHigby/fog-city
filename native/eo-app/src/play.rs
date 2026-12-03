@@ -475,6 +475,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--collision-threads" => o.collision_threads = val()?.parse::<usize>()?.max(1),
             "--blender-camera" => a.look.blender_camera = true,
             "--no-blender-camera" => a.look.blender_camera = false,
+            "--stable-car-shadows" | "--no-stable-car-shadows" => a.look.stable_car_shadows = s == "--stable-car-shadows",
             "--dive-site" => o.dive = Some(val()?.to_string()),
             // the swimmer (eo-player swim.rs): each off by default, its `--no-` form wins when last
             "--swim-waves" | "--no-swim-waves" => o.swim.waves = s == "--swim-waves",
@@ -4129,5 +4130,13 @@ mod play_defaults_tests {
             m = window::next_weather(m);
         }
         assert_eq!(m, window::WEATHER_CYCLE[0]);
+    }
+
+    #[test]
+    fn stable_car_shadows_switch_works_in_play() {
+        assert!(parse_full(&raw(&["--play"])).unwrap().0.look.stable_car_shadows);
+        assert!(!parse_full(&raw(&["--play", "--no-stable-car-shadows"])).unwrap().0.look.stable_car_shadows);
+        assert!(parse_full(&raw(&["--play", "--no-stable-car-shadows", "--stable-car-shadows"])).unwrap().0.look.stable_car_shadows);
+        assert!(!parse_full(&raw(&["--play", "--bench", "--no-stable-car-shadows"])).unwrap().0.look.stable_car_shadows);
     }
 }

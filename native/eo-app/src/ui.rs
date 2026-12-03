@@ -645,6 +645,7 @@ impl Flags {
                 "--no-models" => args.models = false,
                 "--no-kit" => args.kit = false,
                 "--no-shadows" => args.look.shadows = false,
+                "--stable-car-shadows" | "--no-stable-car-shadows" => args.look.stable_car_shadows = s == "--stable-car-shadows",
                 "--no-settings-apply" => {} // read by `settings_apply`
                 "--time-of-day" | "--time" => args.time_of_day = val()?.parse()?,
                 "--weather" => args.look.sky.weather = parse_weather_mode(&val()?)?,
@@ -2278,5 +2279,13 @@ mod tests {
         assert!(!args(&["--ui"], None).look.grade_retune);
         assert!(args(&["--ui", "--grade-retune"], None).look.grade_retune);
         assert!(!args(&["--ui", "--grade-retune", "--no-grade-retune"], None).look.grade_retune);
+    }
+
+    /// (`--stable-car-shadows`) on by default in `--ui`; `--no-stable-car-shadows` restores off.
+    #[test]
+    fn the_ui_line_takes_stable_car_shadows() {
+        assert!(args(&["--ui"], None).look.stable_car_shadows);
+        assert!(!args(&["--ui", "--no-stable-car-shadows"], None).look.stable_car_shadows);
+        assert!(args(&["--ui", "--no-stable-car-shadows", "--stable-car-shadows"], None).look.stable_car_shadows);
     }
 }
