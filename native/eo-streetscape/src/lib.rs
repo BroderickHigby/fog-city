@@ -183,6 +183,28 @@ impl StreetscapeWorld {
         })
     }
 
+    /// Build tile-clipped meshes at an alternate LOD (`Far` or `Coarse`) from this already-solved
+    /// world without re-running S1–S8.
+    pub fn build_lod_meshes(
+        &self,
+        terrain: &dyn heights::ElevationSampler,
+        lod: mesh::StreetscapeLod,
+    ) -> mesh::MeshWorld {
+        let mut dummy_handoff = structures_handoff::StructuresHandoff::default();
+        mesh::build_meshes_lod(
+            &self.network,
+            &self.sections,
+            &self.junctions,
+            &self.blocks,
+            &self.access,
+            &self.contract,
+            &self.heights,
+            terrain,
+            &mut dummy_handoff,
+            lod,
+        )
+    }
+
     /// Convert this solved world into an offline SVG/HTML `ReportScene` with validation defects!
     pub fn to_report_scene(&self, id: &str, title: &str, description: &str) -> report::ReportScene {
         let val = validate::validate_world(self);

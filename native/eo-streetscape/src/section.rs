@@ -254,53 +254,26 @@ impl CorridorSection {
         outer_right.sort_by(|a, b| a.u_lo.total_cmp(&b.u_lo));
 
         let mut packed = Vec::new();
-        let mut cur_l = 0.0f64;
-        let mut cur_r = 0.0f64;
-
-        if !carr_center.is_empty() {
-            let total_c: f64 = carr_center.iter().map(|s| s.width()).sum();
-            let mut u = -0.5 * total_c;
-            for mut s in carr_center {
-                let w = s.width();
-                s.u_lo = u;
-                s.u_hi = u + w;
-                u += w;
-                packed.push(s);
-            }
-            cur_l = -0.5 * total_c;
-            cur_r = 0.5 * total_c;
-        } else if carr_left.is_empty() || carr_right.is_empty() {
-            // Single-sided or one-way stack: center carriageway symmetrically around u = 0.
-            let mut all_c: Vec<StripSpec> = carr_left.into_iter().rev().chain(carr_right).collect();
-            let total_w: f64 = all_c.iter().map(|s| s.width()).sum();
-            let mut u = -0.5 * total_w;
-            for s in &mut all_c {
-                let w = s.width();
-                s.u_lo = u;
-                s.u_hi = u + w;
-                u += w;
-            }
-            packed.extend(all_c);
-            cur_l = -0.5 * total_w;
-            cur_r = 0.5 * total_w;
-            carr_left = Vec::new();
-            carr_right = Vec::new();
-        }
-
-        for mut s in carr_left {
+        // Pack ALL carriageway strips cleanly edge-to-edge centered symmetrically on u = 0
+        // (matching surveyed curb-to-curb road centerlines so curbs sit at ±0.5 * total_w
+        // while preserving exact strip ordering and opposing-lane divider offset!).
+        let mut all_c: Vec<StripSpec> = carr_left
+            .into_iter()
+            .rev()
+            .chain(carr_center)
+            .chain(carr_right)
+            .collect();
+        let total_w: f64 = all_c.iter().map(|s| s.width()).sum();
+        let mut u = -0.5 * total_w;
+        for s in &mut all_c {
             let w = s.width();
-            s.u_hi = cur_l;
-            s.u_lo = cur_l - w;
-            cur_l -= w;
-            packed.push(s);
+            s.u_lo = u;
+            s.u_hi = u + w;
+            u += w;
         }
-        for mut s in carr_right {
-            let w = s.width();
-            s.u_lo = cur_r;
-            s.u_hi = cur_r + w;
-            cur_r += w;
-            packed.push(s);
-        }
+        packed.extend(all_c);
+        let cur_l = -0.5 * total_w;
+        let cur_r = 0.5 * total_w;
 
         self.carriage_left_m = (-cur_l).max(0.0);
         self.carriage_right_m = cur_r.max(0.0);
@@ -495,8 +468,10 @@ impl CorridorSection {
             }
         }
 
-        // Stage 10: If a single standard motor lane still exceeds budget, convert to explicit
-        // `StripKind::SharedYield` (clamped strictly >= SEDAN_MIN_LANE_M = 2.03 m, never narrower!).
+        // Stage 10: If a single motor lane still exceeds budget, trim it strictly to fit the
+        // remaining budget (`>= SEDAN_MIN_LANE_M = 2.03 m`, never narrower!). Keep `Travel`
+        // whenever `target_w >= bus_min`; only downgrade to explicit `SharedYield` when
+        // `target_w < bus_min` (never crushing a 6 m budget down to 2.59 m!).
         (over_l, over_r) = exceeds(self);
         if over_l || over_r {
             let max_total = match (max_left_m, max_right_m) {
@@ -505,12 +480,15 @@ impl CorridorSection {
                 (None, Some(r)) => r * 2.0,
                 (None, None) => bus_min,
             };
-            let target_w = max_total.clamp(sedan_min, bus_min);
+            let target_w = max_total.max(sedan_min);
             if let Some(m) = self.strips.iter_mut().find(|s| s.kind.is_drivable_motor_lane()) {
-                if m.kind != StripKind::SharedYield || (m.width() - target_w).abs() > 0.05 {
-                    m.kind = StripKind::SharedYield;
-                    m.role = Some(LaneRole::AllMovements);
-                    m.direction = 0;
+                let cur_w = m.width();
+                if target_w < cur_w - 0.05 {
+                    if target_w < bus_min {
+                        m.kind = StripKind::SharedYield;
+                        m.role = Some(LaneRole::AllMovements);
+                        m.direction = 0;
+                    }
                     m.u_lo = -0.5 * target_w;
                     m.u_hi = 0.5 * target_w;
                     self.repack_strips();
@@ -1113,12 +1091,38 @@ pub fn build_sections(net: &CleanedNetwork, rb: &Rulebook) -> Result<Vec<Corrido
             speed_limit_mps: speed_mps,
             tapers,
         };
-        // Honor surveyed narrower corridor width cleanly through the Shedding Ladder
-        // (never squashing any motor lane below vehicle minimum!).
+        // Always center the initial carriageway symmetrically on u = 0 (when no explicit
+        // pre-computed Drop2To1 taper already adjusted base width) so curbs match surveyed
+        // curb-to-curb road centerlines even for asymmetric lane/parking counts.
+        if sec.tapers.is_empty() {
+            sec.repack_strips();
+        }
+        // Honor surveyed corridor width cleanly: narrow through the Shedding Ladder (never
+        // squashing below vehicle minimum!), and symmetrically expand surviving motor lanes
+        // to match surveyed `w_ov` whenever initial strips or discrete shedding undershoot it.
         if let Some(w_ov) = c.width_override_m {
-            if w_ov.is_finite() && w_ov >= crate::validate::SEDAN_MIN_LANE_M && w_ov < sec.carriage_left_m + sec.carriage_right_m - 0.1 {
+            let cur_w = sec.carriage_left_m + sec.carriage_right_m;
+            if w_ov.is_finite() && w_ov >= crate::validate::SEDAN_MIN_LANE_M && w_ov < cur_w - 0.1 {
                 let half_budget = 0.5 * w_ov;
                 let _ = sec.apply_shedding_ladder(Some(half_budget), Some(half_budget), rb)?;
+            }
+            let cur_w2 = sec.carriage_left_m + sec.carriage_right_m;
+            if w_ov.is_finite() && w_ov > cur_w2 + 0.15 && w_ov <= 48.0 {
+                let extra = w_ov - cur_w2;
+                let motor_count = sec
+                    .strips
+                    .iter()
+                    .filter(|s| s.kind.is_drivable_motor_lane())
+                    .count();
+                if motor_count > 0 {
+                    let per_lane = extra / motor_count as f64;
+                    for s in &mut sec.strips {
+                        if s.kind.is_drivable_motor_lane() {
+                            s.u_hi += per_lane;
+                        }
+                    }
+                    sec.repack_strips();
+                }
             }
         }
         sections.push(sec);
@@ -1147,7 +1151,8 @@ pub fn build_sections(net: &CleanedNetwork, rb: &Rulebook) -> Result<Vec<Corrido
         }
         let diff = (wa_l - wb_l).abs().max((wa_r - wb_r).abs());
         if diff > 0.25 {
-            // Apply ruled transition on the wider corridor approaching the joint.
+            // Apply ruled transition on the wider corridor approaching the joint, capped so
+            // consecutive surveyed blocks hold their full width over >= 75% of the block span.
             let (wider_leg, narrow_l, narrow_r) = if (wa_l + wa_r) > (wb_l + wb_r) {
                 (a, wb_l, wb_r)
             } else {
@@ -1156,7 +1161,10 @@ pub fn build_sections(net: &CleanedNetwork, rb: &Rulebook) -> Result<Vec<Corrido
             let sec = &mut sections[wider_leg.corridor_idx];
             if sec.tapers.is_empty() {
                 let len_m = net.corridors[wider_leg.corridor_idx].length();
-                let taper_len = rb.taper_lane_reduction(sec.speed_limit_mps, diff)?.min(len_m * 0.7);
+                let taper_len = rb
+                    .taper_lane_reduction(sec.speed_limit_mps, diff)?
+                    .min(len_m * 0.25)
+                    .min(12.0);
                 let dl = (sec.carriage_left_m - narrow_l).max(0.0);
                 let dr = (sec.carriage_right_m - narrow_r).max(0.0);
                 // Base shifts to narrower end and tapers up away from the joint.

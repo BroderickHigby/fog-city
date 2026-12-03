@@ -305,8 +305,10 @@ pub fn solve_heights(
             raw_y.push(y_target);
         }
 
-        // Pin endpoints strictly to cluster datums for zero abutment/junction step discontinuity!
-        if !raw_y.is_empty() {
+        // Pin grade-separated bridge/tunnel endpoints strictly to cluster datums for zero
+        // abutment/portal discontinuity; ground corridors hug true terrain at their trimmed
+        // mouths so steep hillside intersections tilt naturally instead of burying into hills!
+        if c.level_kind != LevelKind::Ground && !raw_y.is_empty() {
             raw_y[0] = y_start;
             *raw_y.last_mut().unwrap() = y_end;
         }

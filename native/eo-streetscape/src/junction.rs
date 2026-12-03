@@ -227,9 +227,15 @@ pub fn build_junctions_and_shed(
                     trims[k] = trims[k].max(ta);
                     trims[next] = trims[next].max(tb);
                 }
+                let max_j_half = cl
+                    .legs
+                    .iter()
+                    .map(|l| sections[l.corridor_idx].max_carriage_half())
+                    .fold(lane_w, f64::max);
+                let max_abs_trim = (max_j_half * 2.2 + corner_r_max).min(24.0);
                 for k in 0..n {
                     let leg = cl.legs[k];
-                    let max_t = net.corridors[leg.corridor_idx].length() * 0.42;
+                    let max_t = (net.corridors[leg.corridor_idx].length() * 0.42).min(max_abs_trim);
                     trims[k] = trims[k].min(max_t);
                     if leg.at_start {
                         trim_start[leg.corridor_idx] = trim_start[leg.corridor_idx].max(trims[k]);
@@ -259,8 +265,10 @@ pub fn build_junctions_and_shed(
                         }
                     }
                     let margin = (lane_w * 0.15).max(0.25);
-                    let ta = (ta_req + margin).min(ca.length() * 0.38);
-                    let tb = (tb_req + margin).min(cb.length() * 0.38);
+                    let max_a = (ha_l.max(ha_r) * 1.5 + margin).min(ca.length() * 0.25);
+                    let max_b = (hb_l.max(hb_r) * 1.5 + margin).min(cb.length() * 0.25);
+                    let ta = (ta_req + margin).min(max_a);
+                    let tb = (tb_req + margin).min(max_b);
                     trims[0] = ta;
                     trims[1] = tb;
                     for (leg, t) in [(la, ta), (lb, tb)] {
@@ -338,29 +346,47 @@ pub fn build_junctions_and_shed(
                     if !crate::geom2d::polygons_strictly_overlap(&tc.carriageway_polygon, &j.polygon, 0.10) {
                         continue;
                     }
-                    let d_start = dist(tc.centerline[0], j.center);
-                    let d_end = dist(*tc.centerline.last().unwrap(), j.center);
+                    let tc_area = crate::geom2d::polygon_area(&tc.carriageway_polygon);
+                    if c_len <= 22.0
+                        && (!c.roundabout || c_len < 15.0)
+                        && crate::geom2d::poly_overlap_area(&tc.carriageway_polygon, &j.polygon) >= 0.70 * tc_area.max(1e-3)
+                    {
+                        absorb_into_cluster.push((ci, j.cluster_idx));
+                        continue;
+                    }
+                    // Only pull back an endpoint toward its OWN incident junction cluster (so the
+                    // junction polygon bridges the setback cleanly!). If a corridor grazes an
+                    // unrelated junction, leave it for exact `i_overlay` seam clipping below so
+                    // we never chew a 60 m hole into a freeway or curved arterial!
+                    if j.cluster_idx != c.start_cluster && j.cluster_idx != c.end_cluster {
+                        continue;
+                    }
                     let step = (sections[ci].max_carriage_half() * 0.45).max(1.5);
-                    let pull_start = j.cluster_idx == c.start_cluster || (j.cluster_idx != c.end_cluster && d_start <= d_end);
+                    let max_pull = (sections[ci].max_carriage_half() * 2.4 + corner_r_max).min(24.0);
+                    let pull_start = j.cluster_idx == c.start_cluster;
                     let mut pulled = false;
                     if pull_start {
-                        let next_t = (trim_start[ci] + step).min((c_len - trim_end[ci] - 0.6).max(trim_start[ci]));
+                        let next_t = (trim_start[ci] + step)
+                            .min(max_pull)
+                            .min((c_len - trim_end[ci] - 0.6).max(trim_start[ci]));
                         if next_t > trim_start[ci] + 0.05 {
                             trim_start[ci] = next_t;
                             adjusted = true;
                             pulled = true;
                         }
                     } else {
-                        let next_t = (trim_end[ci] + step).min((c_len - trim_start[ci] - 0.6).max(trim_end[ci]));
+                        let next_t = (trim_end[ci] + step)
+                            .min(max_pull)
+                            .min((c_len - trim_start[ci] - 0.6).max(trim_end[ci]));
                         if next_t > trim_end[ci] + 0.05 {
                             trim_end[ci] = next_t;
                             adjusted = true;
                             pulled = true;
                         }
                     }
-                    if !pulled && (!c.roundabout || c_len < 15.0) {
-                        // Corridor cannot clear this junction without shrinking < 0.6m:
-                        // absorb it cleanly into the junction cluster (uniting endpoints if short connector)!
+                    if !pulled && c_len <= 22.0 && (!c.roundabout || c_len < 15.0) {
+                        // Short connector cannot clear this junction without shrinking < 0.6m:
+                        // absorb it cleanly into the junction cluster (never absorb real >22m blocks!).
                         absorb_into_cluster.push((ci, j.cluster_idx));
                     }
                 }
@@ -418,25 +444,41 @@ pub fn build_junctions_and_shed(
                         }
                     }
 
-                    // Parallel side-by-side corridors: apply rulebook Shedding Ladder (NEVER 0.25x squashing!).
-                    if !share_cluster && dot(dir_a, dir_b).abs() > 0.72 {
+                    // Parallel side-by-side corridors: apply rulebook Shedding Ladder ONLY when
+                    // the two corridors genuinely overlap along a substantial fraction of their
+                    // length (>= 25% of the smaller corridor's area), NOT when an off-ramp or
+                    // Y-branch merely grazes one end by a few percent (exact `i_overlay` seam
+                    // clipping handles end-grazing wedges cleanly without dropping a whole lane
+                    // along 100+ m of freeway!).
+                    if !share_cluster
+                        && dot(dir_a, dir_b).abs() > 0.72
+                        && overlap_a >= 0.25 * area_a.min(area_b).max(1e-3)
+                    {
                         let mid_a = tci.centerline[tci.centerline.len() / 2];
                         let mid_b = tcj.centerline[tcj.centerline.len() / 2];
+                        let ha = sections[ci].max_carriage_half().max(1.0);
+                        let hb = sections[cj].max_carriage_half().max(1.0);
                         let mut shed_any = false;
                         if let Some((_, signed_off, _, _)) = crate::geom2d::project_point_to_polyline(mid_b, &tci.centerline) {
-                            let avail = (signed_off.abs() * 0.5 - 0.08).max(0.0);
-                            if signed_off >= 0.0 {
-                                shed_any |= sections[ci].apply_shedding_ladder(None, Some(avail), rb)?;
-                            } else {
-                                shed_any |= sections[ci].apply_shedding_ladder(Some(avail), None, rb)?;
+                            let sep = signed_off.abs();
+                            if sep >= 2.2 {
+                                let avail = (sep * (ha / (ha + hb)) - 0.08).max(0.0);
+                                if signed_off >= 0.0 {
+                                    shed_any |= sections[ci].apply_shedding_ladder(None, Some(avail), rb)?;
+                                } else {
+                                    shed_any |= sections[ci].apply_shedding_ladder(Some(avail), None, rb)?;
+                                }
                             }
                         }
                         if let Some((_, signed_off, _, _)) = crate::geom2d::project_point_to_polyline(mid_a, &tcj.centerline) {
-                            let avail = (signed_off.abs() * 0.5 - 0.08).max(0.0);
-                            if signed_off >= 0.0 {
-                                shed_any |= sections[cj].apply_shedding_ladder(None, Some(avail), rb)?;
-                            } else {
-                                shed_any |= sections[cj].apply_shedding_ladder(Some(avail), None, rb)?;
+                            let sep = signed_off.abs();
+                            if sep >= 2.2 {
+                                let avail = (sep * (hb / (ha + hb)) - 0.08).max(0.0);
+                                if signed_off >= 0.0 {
+                                    shed_any |= sections[cj].apply_shedding_ladder(None, Some(avail), rb)?;
+                                } else {
+                                    shed_any |= sections[cj].apply_shedding_ladder(Some(avail), None, rb)?;
+                                }
                             }
                         }
                         if shed_any {
@@ -445,45 +487,67 @@ pub fn build_junctions_and_shed(
                         }
                     }
 
-                    // Pull back closest/shared endpoints cleanly.
+                    // Only pull back endpoints when corridors SHARE a junction cluster (so the
+                    // shared junction polygon bridges the setback cleanly!). Non-sharing grazing
+                    // corridors are handled by the Shedding Ladder above and exact `i_overlay`
+                    // seam clipping below — never chewing multi-block holes into an unrelated road!
+                    if !share_cluster {
+                        continue;
+                    }
                     let step_a = (sections[ci].max_carriage_half() * 0.45).max(1.5);
                     let step_b = (sections[cj].max_carriage_half() * 0.45).max(1.5);
-                    let mut pull_a_start = ca.start_cluster == cb.start_cluster || ca.start_cluster == cb.end_cluster;
-                    let mut pull_a_end = ca.end_cluster == cb.start_cluster || ca.end_cluster == cb.end_cluster;
-                    let mut pull_b_start = cb.start_cluster == ca.start_cluster || cb.start_cluster == ca.end_cluster;
-                    let mut pull_b_end = cb.end_cluster == ca.start_cluster || cb.end_cluster == ca.end_cluster;
-                    if !(pull_a_start || pull_a_end || pull_b_start || pull_b_end) {
-                        let candidates = [
-                            (dist(pa_s, pb_s), true, true),
-                            (dist(pa_s, pb_e), true, false),
-                            (dist(pa_e, pb_s), false, true),
-                            (dist(pa_e, pb_e), false, false),
-                        ];
-                        let best = candidates.into_iter().min_by(|x, y| x.0.total_cmp(&y.0)).unwrap();
-                        if best.1 { pull_a_start = true; } else { pull_a_end = true; }
-                        if best.2 { pull_b_start = true; } else { pull_b_end = true; }
-                    }
+                    let pull_a_start = ca.start_cluster == cb.start_cluster || ca.start_cluster == cb.end_cluster;
+                    let pull_a_end = ca.end_cluster == cb.start_cluster || ca.end_cluster == cb.end_cluster;
+                    let pull_b_start = cb.start_cluster == ca.start_cluster || cb.start_cluster == ca.end_cluster;
+                    let pull_b_end = cb.end_cluster == ca.start_cluster || cb.end_cluster == ca.end_cluster;
                     let len_a = ca.length();
                     let len_b = cb.length();
+                    let max_pull_a_s = if net.clusters[ca.start_cluster].legs.len() <= 2 {
+                        sections[ci].max_carriage_half() * 2.0
+                    } else {
+                        (sections[ci].max_carriage_half() * 2.4 + corner_r_max).min(24.0)
+                    };
+                    let max_pull_a_e = if net.clusters[ca.end_cluster].legs.len() <= 2 {
+                        sections[ci].max_carriage_half() * 2.0
+                    } else {
+                        (sections[ci].max_carriage_half() * 2.4 + corner_r_max).min(24.0)
+                    };
+                    let max_pull_b_s = if net.clusters[cb.start_cluster].legs.len() <= 2 {
+                        sections[cj].max_carriage_half() * 2.0
+                    } else {
+                        (sections[cj].max_carriage_half() * 2.4 + corner_r_max).min(24.0)
+                    };
+                    let max_pull_b_e = if net.clusters[cb.end_cluster].legs.len() <= 2 {
+                        sections[cj].max_carriage_half() * 2.0
+                    } else {
+                        (sections[cj].max_carriage_half() * 2.4 + corner_r_max).min(24.0)
+                    };
                     let mut pulled = false;
                     if pull_a_start {
-                        let nt = (trim_start[ci] + step_a).min((len_a - trim_end[ci] - 0.6).max(trim_start[ci]));
+                        let nt = (trim_start[ci] + step_a).min(max_pull_a_s).min((len_a - trim_end[ci] - 0.6).max(trim_start[ci]));
                         if nt > trim_start[ci] + 0.05 { trim_start[ci] = nt; adjusted = true; pulled = true; }
                     }
                     if pull_a_end {
-                        let nt = (trim_end[ci] + step_a).min((len_a - trim_start[ci] - 0.6).max(trim_end[ci]));
+                        let nt = (trim_end[ci] + step_a).min(max_pull_a_e).min((len_a - trim_start[ci] - 0.6).max(trim_end[ci]));
                         if nt > trim_end[ci] + 0.05 { trim_end[ci] = nt; adjusted = true; pulled = true; }
                     }
                     if pull_b_start {
-                        let nt = (trim_start[cj] + step_b).min((len_b - trim_end[cj] - 0.6).max(trim_start[cj]));
+                        let nt = (trim_start[cj] + step_b).min(max_pull_b_s).min((len_b - trim_end[cj] - 0.6).max(trim_start[cj]));
                         if nt > trim_start[cj] + 0.05 { trim_start[cj] = nt; adjusted = true; pulled = true; }
                     }
                     if pull_b_end {
-                        let nt = (trim_end[cj] + step_b).min((len_b - trim_start[cj] - 0.6).max(trim_end[cj]));
+                        let nt = (trim_end[cj] + step_b).min(max_pull_b_e).min((len_b - trim_start[cj] - 0.6).max(trim_end[cj]));
                         if nt > trim_end[cj] + 0.05 { trim_end[cj] = nt; adjusted = true; pulled = true; }
                     }
-                    if !pulled {
-                        // Already at minimum width & pullback: fold smaller co-located corridor into larger host!
+                    // If pullback hit its cap on a real (>22 m) road or 2-leg gore, do NOT
+                    // absorb/delete either road: let exact `i_overlay` seam clipping trim only
+                    // the overlapping gore wedge below!
+                    let hit_cap = (pull_a_start && trim_start[ci] >= max_pull_a_s - 0.05)
+                        || (pull_a_end && trim_end[ci] >= max_pull_a_e - 0.05)
+                        || (pull_b_start && trim_start[cj] >= max_pull_b_s - 0.05)
+                        || (pull_b_end && trim_end[cj] >= max_pull_b_e - 0.05);
+                    if !pulled && !hit_cap {
+                        // Already at minimum length: fold short (<=22 m) co-located connector cleanly!
                         let area_a = crate::geom2d::polygon_area(&tci.carriageway_polygon);
                         let area_b = crate::geom2d::polygon_area(&tcj.carriageway_polygon);
                         if share_cluster {
@@ -492,14 +556,14 @@ pub fn build_junctions_and_shed(
                             } else {
                                 ca.end_cluster
                             };
-                            if len_a <= len_b && (!ca.roundabout || len_a < 15.0) {
+                            if len_a <= len_b && len_a <= 22.0 && (!ca.roundabout || len_a < 15.0) {
                                 absorb_into_cluster.push((ci, shared_cl));
-                            } else if !cb.roundabout || len_b < 15.0 {
+                            } else if len_b <= 22.0 && (!cb.roundabout || len_b < 15.0) {
                                 absorb_into_cluster.push((cj, shared_cl));
                             }
-                        } else if area_a >= area_b && (!cb.roundabout || len_b < 15.0) {
+                        } else if area_a >= area_b && len_b <= 22.0 && (!cb.roundabout || len_b < 15.0) {
                             fold_into_corridor.push((cj, ci));
-                        } else if !ca.roundabout || len_a < 15.0 {
+                        } else if len_a <= 22.0 && (!ca.roundabout || len_a < 15.0) {
                             fold_into_corridor.push((ci, cj));
                         }
                     }
@@ -535,103 +599,156 @@ pub fn build_junctions_and_shed(
             junctions = build_junction_areas(net, sections, &trimmed_corridors, &cluster_trims, lane_w, corner_r_min, corner_r_max, ramp_w, ramp_run);
         }
 
+        if !topology_changed {
+            // Run exact `i_overlay` seam clipping against junctions and larger post-junction
+            // corridors; if any corridor would be completely annihilated (< 0.25 m^2 remaining),
+            // cleanly absorb/fold it in `net` and re-solve so zero overlap or suppressed corridor remains!
+            let mut j_order: Vec<usize> = (0..junctions.len()).collect();
+            j_order.sort_by(|&a, &b| {
+                crate::geom2d::polygon_area(&junctions[b].polygon)
+                    .total_cmp(&crate::geom2d::polygon_area(&junctions[a].polygon))
+            });
+            for idx_pos in 0..j_order.len() {
+                let ji = j_order[idx_pos];
+                let mut clips = Vec::new();
+                for &prev_ji in &j_order[..idx_pos] {
+                    if junctions[prev_ji].level_id != junctions[ji].level_id {
+                        continue;
+                    }
+                    if crate::geom2d::polygons_strictly_overlap(
+                        &junctions[ji].polygon,
+                        &junctions[prev_ji].polygon,
+                        0.08,
+                    ) {
+                        clips.push(junctions[prev_ji].polygon.clone());
+                    }
+                }
+                if !clips.is_empty() {
+                    let diff = crate::geom2d::poly_difference(&junctions[ji].polygon, &clips);
+                    if let Some(best) = diff.into_iter().max_by(|a, b| {
+                        crate::geom2d::polygon_area(&a.outer).total_cmp(&crate::geom2d::polygon_area(&b.outer))
+                    }) {
+                        if crate::geom2d::polygon_area(&best.outer) >= 0.25 {
+                            junctions[ji].polygon = best.outer;
+                        }
+                    }
+                }
+            }
+
+            let mut extra_absorb: Vec<(usize, usize)> = Vec::new();
+            let mut extra_fold: Vec<(usize, usize)> = Vec::new();
+            let j_polys_by_level: Vec<(i8, usize, Vec<P2>)> = junctions
+                .iter()
+                .filter(|j| j.polygon.len() >= 3)
+                .map(|j| (j.level_id, j.cluster_idx, j.polygon.clone()))
+                .collect();
+            for (ci, tc) in trimmed_corridors.iter_mut().enumerate() {
+                let mut clips: Vec<Vec<P2>> = Vec::new();
+                let mut best_j: Option<(usize, f64)> = None;
+                for (lvl, cl_idx, jp) in &j_polys_by_level {
+                    if *lvl == tc.level_id
+                        && crate::geom2d::polygons_strictly_overlap(&tc.carriageway_polygon, jp, 0.08)
+                    {
+                        let ov = crate::geom2d::poly_overlap_area(&tc.carriageway_polygon, jp);
+                        if best_j.is_none_or(|b| ov > b.1) {
+                            best_j = Some((*cl_idx, ov));
+                        }
+                        clips.push(jp.clone());
+                    }
+                }
+                if !clips.is_empty() {
+                    let diff = crate::geom2d::poly_difference(&tc.carriageway_polygon, &clips);
+                    let best = diff.into_iter().max_by(|a, b| {
+                        crate::geom2d::polygon_area(&a.outer).total_cmp(&crate::geom2d::polygon_area(&b.outer))
+                    });
+                    if let Some(best) = best {
+                        if crate::geom2d::polygon_area(&best.outer) >= 0.25 {
+                            tc.carriageway_polygon = best.outer;
+                            tc.seam_clipped = true;
+                        } else if let Some((cl_idx, _)) = best_j {
+                            let c = &net.corridors[ci];
+                            if !c.roundabout || c.length() < 15.0 {
+                                extra_absorb.push((ci, cl_idx));
+                            }
+                        }
+                    } else if let Some((cl_idx, _)) = best_j {
+                        let c = &net.corridors[ci];
+                        if !c.roundabout || c.length() < 15.0 {
+                            extra_absorb.push((ci, cl_idx));
+                        }
+                    }
+                }
+            }
+
+            let mut order: Vec<usize> = (0..trimmed_corridors.len()).collect();
+            order.sort_by(|&a, &b| {
+                crate::geom2d::polygon_area(&trimmed_corridors[b].carriageway_polygon)
+                    .total_cmp(&crate::geom2d::polygon_area(&trimmed_corridors[a].carriageway_polygon))
+            });
+            for idx_pos in 0..order.len() {
+                let ci = order[idx_pos];
+                let mut clips = Vec::new();
+                let mut best_c: Option<(usize, f64)> = None;
+                for &prev_ci in &order[..idx_pos] {
+                    if trimmed_corridors[prev_ci].level_id != trimmed_corridors[ci].level_id {
+                        continue;
+                    }
+                    if crate::geom2d::polygons_strictly_overlap(
+                        &trimmed_corridors[ci].carriageway_polygon,
+                        &trimmed_corridors[prev_ci].carriageway_polygon,
+                        0.08,
+                    ) {
+                        let ov = crate::geom2d::poly_overlap_area(
+                            &trimmed_corridors[ci].carriageway_polygon,
+                            &trimmed_corridors[prev_ci].carriageway_polygon,
+                        );
+                        if best_c.is_none_or(|b| ov > b.1) {
+                            best_c = Some((prev_ci, ov));
+                        }
+                        clips.push(trimmed_corridors[prev_ci].carriageway_polygon.clone());
+                    }
+                }
+                if !clips.is_empty() {
+                    let diff = crate::geom2d::poly_difference(&trimmed_corridors[ci].carriageway_polygon, &clips);
+                    let best = diff.into_iter().max_by(|a, b| {
+                        crate::geom2d::polygon_area(&a.outer).total_cmp(&crate::geom2d::polygon_area(&b.outer))
+                    });
+                    if let Some(best) = best {
+                        if crate::geom2d::polygon_area(&best.outer) >= 0.25 {
+                            trimmed_corridors[ci].carriageway_polygon = best.outer;
+                            trimmed_corridors[ci].seam_clipped = true;
+                        } else if let Some((host_ci, _)) = best_c {
+                            let c = &net.corridors[ci];
+                            if !c.roundabout || c.length() < 15.0 {
+                                extra_fold.push((ci, host_ci));
+                            }
+                        }
+                    } else if let Some((host_ci, _)) = best_c {
+                        let c = &net.corridors[ci];
+                        if !c.roundabout || c.length() < 15.0 {
+                            extra_fold.push((ci, host_ci));
+                        }
+                    }
+                }
+            }
+
+            if !extra_absorb.is_empty() || !extra_fold.is_empty() {
+                if crate::network::merge_clusters_and_fold_corridors(
+                    net,
+                    sections,
+                    &[],
+                    &extra_absorb,
+                    &extra_fold,
+                ) {
+                    continue;
+                }
+            }
+        }
+
         final_corridors = trimmed_corridors;
         final_junctions = junctions;
         if !topology_changed {
             break;
-        }
-    }
-
-    // Final exact `i_overlay` seam clip for any rare grazing corridor corner against a same-level
-    // junction or higher-area corridor (never clears a corridor and never drops a junction!).
-    let mut j_order: Vec<usize> = (0..final_junctions.len()).collect();
-    j_order.sort_by(|&a, &b| {
-        crate::geom2d::polygon_area(&final_junctions[b].polygon)
-            .total_cmp(&crate::geom2d::polygon_area(&final_junctions[a].polygon))
-    });
-    for idx_pos in 0..j_order.len() {
-        let ji = j_order[idx_pos];
-        let mut clips = Vec::new();
-        for &prev_ji in &j_order[..idx_pos] {
-            if final_junctions[prev_ji].level_id != final_junctions[ji].level_id {
-                continue;
-            }
-            if crate::geom2d::polygons_strictly_overlap(
-                &final_junctions[ji].polygon,
-                &final_junctions[prev_ji].polygon,
-                0.08,
-            ) {
-                clips.push(final_junctions[prev_ji].polygon.clone());
-            }
-        }
-        if !clips.is_empty() {
-            let diff = crate::geom2d::poly_difference(&final_junctions[ji].polygon, &clips);
-            if let Some(best) = diff.into_iter().max_by(|a, b| {
-                crate::geom2d::polygon_area(&a.outer).total_cmp(&crate::geom2d::polygon_area(&b.outer))
-            }) {
-                if crate::geom2d::polygon_area(&best.outer) >= 0.25 {
-                    final_junctions[ji].polygon = best.outer;
-                }
-            }
-        }
-    }
-    let j_polys_by_level: Vec<(i8, Vec<P2>)> = final_junctions
-        .iter()
-        .filter(|j| j.polygon.len() >= 3)
-        .map(|j| (j.level_id, j.polygon.clone()))
-        .collect();
-    for tc in &mut final_corridors {
-        let clips: Vec<Vec<P2>> = j_polys_by_level
-            .iter()
-            .filter(|(lvl, jp)| {
-                *lvl == tc.level_id
-                    && crate::geom2d::polygons_strictly_overlap(&tc.carriageway_polygon, jp, 0.08)
-            })
-            .map(|(_, jp)| jp.clone())
-            .collect();
-        if !clips.is_empty() {
-            let diff = crate::geom2d::poly_difference(&tc.carriageway_polygon, &clips);
-            if let Some(best) = diff.into_iter().max_by(|a, b| {
-                crate::geom2d::polygon_area(&a.outer).total_cmp(&crate::geom2d::polygon_area(&b.outer))
-            }) {
-                if crate::geom2d::polygon_area(&best.outer) >= 0.25 {
-                    tc.carriageway_polygon = best.outer;
-                    tc.seam_clipped = true;
-                }
-            }
-        }
-    }
-    // Same exact `i_overlay` seam trim between any rare remaining grazing corridor pair (by area order).
-    let mut order: Vec<usize> = (0..final_corridors.len()).collect();
-    order.sort_by(|&a, &b| {
-        crate::geom2d::polygon_area(&final_corridors[b].carriageway_polygon)
-            .total_cmp(&crate::geom2d::polygon_area(&final_corridors[a].carriageway_polygon))
-    });
-    for idx_pos in 0..order.len() {
-        let ci = order[idx_pos];
-        let mut clips = Vec::new();
-        for &prev_ci in &order[..idx_pos] {
-            if final_corridors[prev_ci].level_id != final_corridors[ci].level_id {
-                continue;
-            }
-            if crate::geom2d::polygons_strictly_overlap(
-                &final_corridors[ci].carriageway_polygon,
-                &final_corridors[prev_ci].carriageway_polygon,
-                0.08,
-            ) {
-                clips.push(final_corridors[prev_ci].carriageway_polygon.clone());
-            }
-        }
-        if !clips.is_empty() {
-            let diff = crate::geom2d::poly_difference(&final_corridors[ci].carriageway_polygon, &clips);
-            if let Some(best) = diff.into_iter().max_by(|a, b| {
-                crate::geom2d::polygon_area(&a.outer).total_cmp(&crate::geom2d::polygon_area(&b.outer))
-            }) {
-                if crate::geom2d::polygon_area(&best.outer) >= 0.25 {
-                    final_corridors[ci].carriageway_polygon = best.outer;
-                    final_corridors[ci].seam_clipped = true;
-                }
-            }
         }
     }
 
@@ -649,8 +766,8 @@ fn build_trimmed_corridors(
         let sec = &sections[ci];
         let total_len = c.length();
         let s0 = trim_start[ci].clamp(0.0, (total_len - 0.05).max(0.0));
-        let s1 = (total_len - trim_end[ci]).clamp(s0 + 0.05, total_len);
-        let center_pts = if s1 - s0 >= 0.05 {
+        let s1 = (total_len - trim_end[ci]).clamp((s0 + 0.05).min(total_len), total_len);
+        let mut center_pts = if s1 - s0 >= 0.05 {
             slice_polyline(&c.points, s0, s1)
         } else {
             let mid_s = total_len * 0.5;
@@ -658,6 +775,25 @@ fn build_trimmed_corridors(
             let (p, d) = sample_polyline(&c.points, &cum, mid_s);
             vec![sub(p, scale(d, 0.025)), add(p, scale(d, 0.025))]
         };
+        // Strip any degenerate interior 180-deg hairpin spike (< 3 m) left by raw GIS digitizing
+        // or endpoint snapping so station offset quads stay strictly positive and non-folding.
+        let mut idx = 1usize;
+        while idx + 1 < center_pts.len() {
+            let d0 = sub(center_pts[idx], center_pts[idx - 1]);
+            let d1 = sub(center_pts[idx + 1], center_pts[idx]);
+            let l0 = d0[0].hypot(d0[1]);
+            let l1 = d1[0].hypot(d1[1]);
+            if l0.min(l1) < 3.0 && l0 > 1e-6 && l1 > 1e-6 && dot(normalize(d0), normalize(d1)) < -0.5 {
+                if dist(center_pts[idx - 1], center_pts[idx + 1]) > 0.05 {
+                    center_pts.remove(idx);
+                } else {
+                    // Pure out-and-back fold `[A, B, A]`: keep the single outgoing leg `[A, B]`.
+                    center_pts.remove(idx + 1);
+                }
+            } else {
+                idx += 1;
+            }
+        }
         let cum_c = arc_lengths(&center_pts);
         let station_vecs = crate::geom2d::offset_station_vecs(
             &center_pts,
@@ -733,13 +869,42 @@ fn build_junction_areas(
             } else {
                 (tc.end_mouth[1], tc.end_mouth[0])
             };
+            // Derive actual outward tangent AT the trimmed mouth so curved corridors and merged
+            // clusters always orient corner fillets accurately along the mouth itself.
+            let mouth_out_dir = if tc.centerline.len() >= 2 {
+                let d = if leg.at_start {
+                    sub(tc.centerline[1], tc.centerline[0])
+                } else {
+                    let lp = tc.centerline.len();
+                    sub(tc.centerline[lp - 2], tc.centerline[lp - 1])
+                };
+                if d[0].hypot(d[1]) > 1e-4 { normalize(d) } else { leg.out_dir }
+            } else {
+                leg.out_dir
+            };
             leg_mouths.push(LegMouth {
                 corridor_idx: leg.corridor_idx,
                 at_start: leg.at_start,
                 trim_m: cluster_trims[cl_idx][k],
                 left_pt,
                 right_pt,
-                out_dir: leg.out_dir,
+                out_dir: mouth_out_dir,
+            });
+        }
+        // For multi-leg junctions, sort `leg_mouths` strictly by actual mouth-midpoint cyclic
+        // angle around the junction center so curved approaches or snapped clusters can NEVER
+        // produce a bowtie/figure-8 self-intersecting ring!
+        if leg_mouths.len() >= 3 {
+            let m_center = [
+                leg_mouths.iter().map(|m| 0.5 * (m.left_pt[0] + m.right_pt[0])).sum::<f64>() / leg_mouths.len() as f64,
+                leg_mouths.iter().map(|m| 0.5 * (m.left_pt[1] + m.right_pt[1])).sum::<f64>() / leg_mouths.len() as f64,
+            ];
+            leg_mouths.sort_by(|a, b| {
+                let ma = [0.5 * (a.left_pt[0] + a.right_pt[0]), 0.5 * (a.left_pt[1] + a.right_pt[1])];
+                let mb = [0.5 * (b.left_pt[0] + b.right_pt[0]), 0.5 * (b.left_pt[1] + b.right_pt[1])];
+                let aa = (ma[1] - m_center[1]).atan2(ma[0] - m_center[0]);
+                let ab = (mb[1] - m_center[1]).atan2(mb[0] - m_center[0]);
+                aa.total_cmp(&ab)
             });
         }
 
@@ -800,7 +965,41 @@ fn build_junction_areas(
                 if arc1.len() > 2 {
                     ring.extend_from_slice(&arc1[1..arc1.len() - 1]);
                 }
-                let poly = sanitize_simple_polygon(&ring, cl.center);
+                let mut poly = sanitize_simple_polygon(&ring, cl.center);
+                // If an acute 2-leg bend/gore caused `[m0.L, m0.R, m1.L, m1.R]` to twist into a
+                // bowtie (missing `cl.center` or either mouth), union star triangles to `cl.center`
+                // so the bend/gore apex stays completely paved!
+                let two_leg_broken = [m0, m1].iter().any(|m| {
+                    let mid = [0.5 * (m.left_pt[0] + m.right_pt[0]), 0.5 * (m.left_pt[1] + m.right_pt[1])];
+                    !crate::geom2d::point_in_polygon(mid, &poly)
+                        && crate::geom2d::distance_to_ring_boundary(mid, &poly) > 0.25
+                });
+                if two_leg_broken {
+                    let mut pieces: Vec<Vec<P2>> = Vec::new();
+                    if poly.len() >= 3 {
+                        pieces.push(poly.clone());
+                    }
+                    for (a, b) in [
+                        (m0.left_pt, m0.right_pt),
+                        (m1.left_pt, m1.right_pt),
+                        (m0.right_pt, m1.left_pt),
+                        (m1.right_pt, m0.left_pt),
+                    ] {
+                        let mut tri = vec![cl.center, a, b];
+                        ensure_positive_winding(&mut tri);
+                        if signed_area(&tri).abs() > 1e-3 {
+                            pieces.push(tri);
+                        }
+                    }
+                    let shapes = crate::geom2d::poly_union(&pieces);
+                    if let Some(best) = shapes.into_iter().max_by(|a, b| {
+                        crate::geom2d::polygon_area(&a.outer).total_cmp(&crate::geom2d::polygon_area(&b.outer))
+                    }) {
+                        if crate::geom2d::polygon_area(&best.outer) > crate::geom2d::polygon_area(&poly) {
+                            poly = best.outer;
+                        }
+                    }
+                }
                 if poly.len() >= 3 && signed_area(&poly).abs() > 1e-3 {
                     let f0 = CornerFillet { leg_a: 0, leg_b: 1, radius_m: corner_r_min, kerb_points: arc0 };
                     let f1 = CornerFillet { leg_a: 1, leg_b: 0, radius_m: corner_r_min, kerb_points: arc1 };
@@ -916,7 +1115,47 @@ fn build_junction_areas(
             }
         }
 
-        let polygon = sanitize_simple_polygon(&ring, cl.center);
+        let mut polygon = sanitize_simple_polygon(&ring, cl.center);
+        // Safety net: verify EVERY leg mouth midpoint is covered by `polygon` (never discard
+        // half of a junction due to a freak corner self-crossing!). If any mouth was clipped off,
+        // union star wedges from the junction center to all mouths and fillets cleanly via `i_overlay`.
+        let mouth_center = [
+            leg_mouths.iter().map(|m| 0.5 * (m.left_pt[0] + m.right_pt[0])).sum::<f64>() / leg_mouths.len().max(1) as f64,
+            leg_mouths.iter().map(|m| 0.5 * (m.left_pt[1] + m.right_pt[1])).sum::<f64>() / leg_mouths.len().max(1) as f64,
+        ];
+        let any_mouth_missing = leg_mouths.iter().any(|m| {
+            let mid = [0.5 * (m.left_pt[0] + m.right_pt[0]), 0.5 * (m.left_pt[1] + m.right_pt[1])];
+            !crate::geom2d::point_in_polygon(mid, &polygon)
+                && crate::geom2d::distance_to_ring_boundary(mid, &polygon) > 0.25
+        });
+        if any_mouth_missing {
+            let mut pieces: Vec<Vec<P2>> = Vec::new();
+            if polygon.len() >= 3 {
+                pieces.push(polygon.clone());
+            }
+            for k in 0..leg_mouths.len() {
+                let ma = &leg_mouths[k];
+                let mb = &leg_mouths[(k + 1) % leg_mouths.len()];
+                let mut t1 = vec![mouth_center, ma.left_pt, ma.right_pt];
+                ensure_positive_winding(&mut t1);
+                if signed_area(&t1).abs() > 1e-3 {
+                    pieces.push(t1);
+                }
+                let mut t2 = vec![mouth_center, ma.right_pt, mb.left_pt];
+                ensure_positive_winding(&mut t2);
+                if signed_area(&t2).abs() > 1e-3 {
+                    pieces.push(t2);
+                }
+            }
+            let shapes = crate::geom2d::poly_union(&pieces);
+            if let Some(best) = shapes.into_iter().max_by(|a, b| {
+                crate::geom2d::polygon_area(&a.outer).total_cmp(&crate::geom2d::polygon_area(&b.outer))
+            }) {
+                if crate::geom2d::polygon_area(&best.outer) > crate::geom2d::polygon_area(&polygon) {
+                    polygon = best.outer;
+                }
+            }
+        }
 
         junctions.push(JunctionArea {
             cluster_idx: cl_idx,

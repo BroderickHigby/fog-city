@@ -476,13 +476,23 @@ pub fn offset_station_vecs(
             let o0 = orient2d(l0, l1, r1);
             let o1 = orient2d(l0, r1, r0);
             if o0 < 1e-3 || o1 < 1e-3 {
-                // Damp tangential miter shear along `t` toward perpendicular normal `n`.
+                // Damp tangential miter shear along `t` toward perpendicular normal `n`,
+                // and if a 180-deg hairpin flipped `vecs` across `n_span`, pull it back.
                 let a_t = dot(vecs[i], t);
                 let b_t = dot(vecs[i + 1], t);
                 vecs[i][0] -= 0.35 * a_t * t[0];
                 vecs[i][1] -= 0.35 * a_t * t[1];
                 vecs[i + 1][0] -= 0.35 * b_t * t[0];
                 vecs[i + 1][1] -= 0.35 * b_t * t[1];
+                let n_span = spans[i].2;
+                if dot(vecs[i], n_span) <= 0.05 {
+                    vecs[i][0] += 0.35 * (n_span[0] - vecs[i][0]);
+                    vecs[i][1] += 0.35 * (n_span[1] - vecs[i][1]);
+                }
+                if dot(vecs[i + 1], n_span) <= 0.05 {
+                    vecs[i + 1][0] += 0.35 * (n_span[0] - vecs[i + 1][0]);
+                    vecs[i + 1][1] += 0.35 * (n_span[1] - vecs[i + 1][1]);
+                }
                 max_viol = max_viol.max((-o0).max(-o1).max(0.01));
             }
         }

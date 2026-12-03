@@ -139,6 +139,62 @@ fn classify_level(w: &SourceWay) -> LevelKind {
     }
 }
 
+/// Snap one end of a corridor polyline to `center`, strip any short backtracking fold
+/// created when a merged cluster moves past an adjacent vertex, and compute the true
+/// outgoing direction away from `center` along the corridor (never flipped 180° by a
+/// tiny snapped stub!).
+fn snap_corridor_end_and_out_dir(pts: &mut Vec<P2>, at_start: bool, center: P2) -> P2 {
+    if pts.len() < 2 {
+        return [1.0, 0.0];
+    }
+    let old_end = if at_start { pts[0] } else { *pts.last().unwrap() };
+    let move_d = dist(old_end, center);
+    if at_start {
+        pts[0] = center;
+        while pts.len() >= 3 && dist(center, pts[1]) <= move_d + 0.5 {
+            let v0 = normalize(sub(pts[1], center));
+            let v1 = normalize(sub(pts[2], pts[1]));
+            if dot(v0, v1) < -0.15 {
+                pts.remove(1);
+            } else {
+                break;
+            }
+        }
+    } else {
+        *pts.last_mut().unwrap() = center;
+        while pts.len() >= 3 {
+            let n = pts.len();
+            if dist(center, pts[n - 2]) <= move_d + 0.5 {
+                let v0 = normalize(sub(pts[n - 2], center));
+                let v1 = normalize(sub(pts[n - 3], pts[n - 2]));
+                if dot(v0, v1) < -0.15 {
+                    pts.remove(n - 2);
+                    continue;
+                }
+            }
+            break;
+        }
+    }
+    let cleaned = dedupe_polyline(pts, 1e-3);
+    if cleaned.len() >= 2 {
+        *pts = cleaned;
+    }
+    let cum = arc_lengths(pts);
+    let tot = *cum.last().unwrap_or(&0.0);
+    let probe = (tot * 0.35).clamp(1.0, 10.0).min(tot);
+    let sample_s = if at_start { probe } else { (tot - probe).max(0.0) };
+    let (probe_pt, _) = sample_polyline(pts, &cum, sample_s);
+    let delta = sub(probe_pt, center);
+    if dist(probe_pt, center) > 1e-3 {
+        normalize(delta)
+    } else if at_start {
+        normalize(sub(pts[1.min(pts.len() - 1)], pts[0]))
+    } else {
+        let lp = pts.len();
+        normalize(sub(pts[lp.saturating_sub(2)], pts[lp - 1]))
+    }
+}
+
 fn is_foldable_non_motor_way(hw: &str) -> bool {
     matches!(hw, "footway" | "path" | "cycleway" | "pedestrian" | "bridleway" | "track")
 }
@@ -312,11 +368,21 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
                 if let Some((sj, _, d, _)) = project_point_to_polyline(mi, &wj.points) {
                     if d > lane_w * 0.5 && d <= divided_merge_max_dist {
                         let cj = arc_lengths(&wj.points);
+                        let len_i = polyline_length(&wi.points);
+                        let len_j = *cj.last().unwrap_or(&0.0);
+                        let len_ratio = if len_j > 1e-3 { len_i / len_j } else { 999.0 };
+                        // Require both carriageways to have comparable span AND aligned endpoints
+                        // (same or reversed vertex order) so a short side ramp never bends a boulevard!
+                        let e_same = dist(wi.points[0], wj.points[0]) <= divided_merge_max_dist * 1.5
+                            && dist(*wi.points.last().unwrap(), *wj.points.last().unwrap()) <= divided_merge_max_dist * 1.5;
+                        let e_opp = dist(wi.points[0], *wj.points.last().unwrap()) <= divided_merge_max_dist * 1.5
+                            && dist(*wi.points.last().unwrap(), wj.points[0]) <= divided_merge_max_dist * 1.5;
+                        let e_ok = e_same || e_opp;
                         let (_, dj) = sample_polyline(&wj.points, &cj, sj);
                         // Check opposite travel direction.
                         let travel_i = if wi.oneway == SourceOneway::Reverse { [-di[0], -di[1]] } else { di };
                         let travel_j = if wj.oneway == SourceOneway::Reverse { [-dj[0], -dj[1]] } else { dj };
-                        if dot(travel_i, travel_j) <= -0.85 {
+                        if (0.70..=1.43).contains(&len_ratio) && e_ok && dot(travel_i, travel_j) <= -0.85 {
                             if paired.is_none_or(|p| d < p.1) {
                                 paired = Some((j, d));
                             }
@@ -348,8 +414,21 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
             comb.lanes_forward = Some(lf);
             comb.lanes_backward = Some(lb);
             comb.lanes = Some(lf + lb);
-            let approx_carriage = (lf.max(lb) as f64) * lane_w;
-            let median_w = (sep_m - approx_carriage).max(rulebook.twltl_width()? * 0.45);
+            let w_i = wi.width_m.unwrap_or((lf as f64) * lane_w);
+            let w_j = wj.width_m.unwrap_or((lb as f64) * lane_w);
+            let median_w = (sep_m - 0.5 * (w_i + w_j)).max(rulebook.twltl_width()? * 0.45);
+            comb.width_m = Some(sep_m + 0.5 * (w_i + w_j));
+            let pos_opt = |o: Option<f64>| o.filter(|&v| v.is_finite() && v > 0.1);
+            let max_opt = |a: Option<f64>, b: Option<f64>| match (pos_opt(a), pos_opt(b)) {
+                (Some(x), Some(y)) => Some(x.max(y)),
+                (Some(x), None) => Some(x),
+                (None, Some(y)) => Some(y),
+                (None, None) => None,
+            };
+            // `wj` runs opposite to `wi`, so `wj`'s outer right sidewalk sits on `wi`'s left side
+            // and `wj`'s outer left sidewalk sits on `wi`'s right side.
+            comb.sidewalk_left_m = max_opt(wi.sidewalk_left_m, wj.sidewalk_right_m);
+            comb.sidewalk_right_m = max_opt(wi.sidewalk_right_m, wj.sidewalk_left_m);
             let mut ev = sidewalk_ev[i].clone();
             ev.left_present |= sidewalk_ev[j].left_present;
             ev.right_present |= sidewalk_ev[j].right_present;
@@ -600,7 +679,7 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
         .collect();
 
     let mut absorbed = vec![false; corridors.len()];
-    for _pass in 0..4 {
+    for _pass in 0..2 {
         let mut changed = false;
         let mut deg: BTreeMap<usize, usize> = BTreeMap::new();
         let mut root_max_half: BTreeMap<usize, f64> = BTreeMap::new();
@@ -621,7 +700,9 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
             root_pts.entry(r).or_insert_with(|| (lvl, Vec::new())).1.push(pt);
         }
 
-        // 5a. Absorb short connectors whose length cannot fit both endpoint junction footprints.
+        // 5a. Absorb short connectors between two multi-way intersections (`d >= 3`) whose
+        //     length cannot fit both endpoint junction footprints (capped at 16 m so real
+        //     25-35 m arterial blocks like Clipper St / Portola Dr are never swallowed!).
         for ci in 0..corridors.len() {
             if absorbed[ci] || corridors[ci].roundabout {
                 continue;
@@ -629,31 +710,38 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
             let r0 = find(&mut parent, 2 * ci);
             let r1 = find(&mut parent, 2 * ci + 1);
             if r0 == r1 {
-                absorbed[ci] = true;
-                changed = true;
+                if corridors[ci].length() <= 10.0 {
+                    absorbed[ci] = true;
+                    changed = true;
+                }
                 continue;
             }
             let d0 = deg.get(&r0).copied().unwrap_or(0);
             let d1 = deg.get(&r1).copied().unwrap_or(0);
-            if d0 >= 2 && d1 >= 2 {
+            if d0 >= 3 && d1 >= 3 {
                 let h0 = root_max_half.get(&r0).copied().unwrap_or(lane_w);
                 let h1 = root_max_half.get(&r1).copied().unwrap_or(lane_w);
-                let min_clear_len = h0 + h1 + corner_r * 1.5;
+                let min_clear_len = (h0 + h1 + corner_r).min(16.0);
                 if corridors[ci].length() <= min_clear_len {
                     unite(&mut parent, 2 * ci, 2 * ci + 1);
                     absorbed[ci] = true;
                     changed = true;
                 }
+            } else if d0 >= 2 && d1 >= 2 && corridors[ci].length() <= 0.8 {
+                unite(&mut parent, 2 * ci, 2 * ci + 1);
+                absorbed[ci] = true;
+                changed = true;
             }
         }
 
-        // 5b. Merge distinct clusters (deg >= 2 with deg >= 3, or both >= 3) on the same level
-        // whose estimated junction footprints overlap.
+        // 5b. Merge distinct multi-leg intersection clusters (both `deg >= 3`) on the same level
+        // whose estimated junction footprints overlap (capped at 14 m to prevent multi-block
+        // chain merging across wide boulevards).
         let multi_roots: Vec<(usize, i8, P2, f64, usize)> = root_pts
             .iter()
             .filter_map(|(&r, (lvl, pts))| {
                 let d = deg.get(&r).copied().unwrap_or(0);
-                if d >= 2 && !pts.is_empty() {
+                if d >= 3 && !pts.is_empty() {
                     let n = pts.len() as f64;
                     let c = [
                         pts.iter().map(|p| p[0]).sum::<f64>() / n,
@@ -675,7 +763,7 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
                     continue;
                 }
                 let d_ab = dist(multi_roots[a].2, multi_roots[b].2);
-                if d_ab < multi_roots[a].3 + multi_roots[b].3 + corner_r * 0.75 {
+                if d_ab < (multi_roots[a].3 + multi_roots[b].3 + corner_r * 0.5).min(14.0) {
                     let ra = find(&mut parent, multi_roots[a].0);
                     let rb = find(&mut parent, multi_roots[b].0);
                     if ra != rb {
@@ -698,7 +786,7 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
     for (ci, c) in corridors.into_iter().enumerate() {
         let r0 = find(&mut parent, 2 * ci);
         let r1 = find(&mut parent, 2 * ci + 1);
-        if absorbed[ci] || r0 == r1 && !c.roundabout {
+        if absorbed[ci] || (r0 == r1 && !c.roundabout && (c.points.len() < 3 || c.length() <= 10.0)) {
             absorbed_by_root.entry(r0).or_default().extend(c.source_way_ids);
             continue;
         }
@@ -751,17 +839,7 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
         let mut has_cul_de_sac = false;
         for (ci, at_start) in raw_legs {
             let c = &mut kept_corridors[ci];
-            if at_start {
-                c.points[0] = center;
-            } else {
-                *c.points.last_mut().unwrap() = center;
-            }
-            let out_dir = if at_start {
-                normalize(sub(c.points[1.min(c.points.len() - 1)], c.points[0]))
-            } else {
-                let len_p = c.points.len();
-                normalize(sub(c.points[len_p.saturating_sub(2)], c.points[len_p - 1]))
-            };
+            let out_dir = snap_corridor_end_and_out_dir(&mut c.points, at_start, center);
             let angle_rad = out_dir[1].atan2(out_dir[0]);
             legs.push(ClusterLeg { corridor_idx: ci, at_start, out_dir, angle_rad });
             id_parts.push(format!("{}:{}", c.id, if at_start { "s" } else { "e" }));
@@ -932,10 +1010,10 @@ pub(crate) fn merge_clusters_and_fold_corridors(
         let r0 = find(&mut parent, c.start_cluster);
         let r1 = find(&mut parent, c.end_cluster);
         if let Some(&p0) = root_center.get(&r0) {
-            c.points[0] = p0;
+            let _ = snap_corridor_end_and_out_dir(&mut c.points, true, p0);
         }
         if let Some(&p1) = root_center.get(&r1) {
-            *c.points.last_mut().unwrap() = p1;
+            let _ = snap_corridor_end_and_out_dir(&mut c.points, false, p1);
         }
         c.points = dedupe_polyline(&c.points, 1e-3);
         if c.points.len() < 2 || polyline_length(&c.points) < 0.4 {
@@ -980,7 +1058,15 @@ pub(crate) fn merge_clusters_and_fold_corridors(
                 });
                 idx
             });
-            let out_dir = if is_start {
+            let center = new_clusters[new_cl_idx].center;
+            let cum = arc_lengths(&c.points);
+            let tot = *cum.last().unwrap_or(&0.0);
+            let probe = (tot * 0.35).clamp(1.0, 10.0).min(tot);
+            let sample_s = if is_start { probe } else { (tot - probe).max(0.0) };
+            let (probe_pt, _) = sample_polyline(&c.points, &cum, sample_s);
+            let out_dir = if dist(probe_pt, center) > 1e-3 {
+                normalize(sub(probe_pt, center))
+            } else if is_start {
                 normalize(sub(c.points[1.min(c.points.len() - 1)], c.points[0]))
             } else {
                 let lp = c.points.len();

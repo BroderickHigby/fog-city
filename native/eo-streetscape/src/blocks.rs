@@ -11,9 +11,8 @@
 //! intrusions, 0 holes!
 
 use crate::geom2d::{
-    P2, clean_ring, dist, ensure_positive_winding, extract_complement_blocks, inset_polygon,
-    offset_polyline_varying, point_in_polygon, poly_difference, polygon_area, polygon_centroid,
-    polygons_strictly_overlap, right_normal, scale, add, sub, normalize,
+    P2, ensure_positive_winding, extract_complement_blocks, inset_polygon,
+    point_in_polygon, poly_difference, polygon_area, polygon_centroid, polygons_strictly_overlap,
 };
 use crate::junction::{JunctionLayout, TrimmedCorridor};
 use crate::network::{CleanedNetwork, LevelKind};
@@ -134,7 +133,7 @@ pub fn build_blocks_and_sidewalks(
         .iter()
         .zip(net.corridors.iter().zip(sections.iter()))
     {
-        if tc.level_id != 0 || c.level_kind != LevelKind::Ground {
+        if tc.level_id != 0 {
             continue;
         }
         if tc.carriageway_polygon.len() >= 3 {
@@ -166,14 +165,32 @@ pub fn build_blocks_and_sidewalks(
     for (idx, mut face) in raw_faces.into_iter().enumerate() {
         ensure_positive_winding(&mut face);
         let centroid = polygon_centroid(&face);
-        // Reject tiny slivers or anything overlapping a ground carriageway/junction.
-        if inside_any_ground_road(centroid, jlayout) || overlaps_any_ground_road_poly(&face, jlayout) {
+        // Reject tiny slivers or anything genuinely overlapping a ground road.
+        // Note: `centroid` of a concave L/C-shaped city block can lie OUTSIDE `face`
+        // (on top of an adjacent street), so only test `inside_any_ground_road(centroid)`
+        // when `centroid` actually lies inside `face`!
+        if (point_in_polygon(centroid, &face) && inside_any_ground_road(centroid, jlayout))
+            || overlaps_any_ground_road_poly(&face, jlayout)
+        {
             continue;
         }
 
         let area_m2 = polygon_area(&face);
         let kerb_inner = inset_polygon(&face, curb_h);
-        let total_sw = (curb_h + furn_w + through_w).max(default_walk);
+        let fbb = crate::geom2d::bbox(&face);
+        let mut incident_walk = default_walk;
+        for (tc, sec) in jlayout.trimmed_corridors.iter().zip(sections.iter()) {
+            if tc.level_id != 0 || tc.carriageway_polygon.len() < 3 {
+                continue;
+            }
+            if crate::geom2d::bboxes_overlap(fbb, crate::geom2d::bbox(&tc.carriageway_polygon), 2.5) {
+                let w = sec.walk_left_m.max(sec.walk_right_m);
+                if w.is_finite() && w > incident_walk {
+                    incident_walk = w.min(12.0);
+                }
+            }
+        }
+        let total_sw = (curb_h + furn_w + through_w).max(incident_walk);
         let furn_inner = inset_polygon(&face, curb_h + furn_w);
         let sw_inner = safe_inset(&face, total_sw);
         let solid_island = sw_inner.is_none();
@@ -208,7 +225,11 @@ pub fn build_blocks_and_sidewalks(
         .iter()
         .zip(net.corridors.iter().zip(sections.iter()))
     {
-        if tc.level_id != 0 || c.level_kind != LevelKind::Ground || c.shared_plaza || c.is_pedestrian_only() {
+        if tc.level_id != 0
+            || !matches!(c.level_kind, LevelKind::Ground | LevelKind::Ramp)
+            || c.shared_plaza
+            || c.is_pedestrian_only()
+        {
             continue;
         }
         if tc.centerline.len() < 2 {
@@ -223,79 +244,233 @@ pub fn build_blocks_and_sidewalks(
             if outer_span <= 0.1 {
                 continue;
             }
-            // Probe midpoint slightly outside kerb to see if an interior CityBlock already owns this side!
-            let mid_i = tc.centerline.len() / 2;
-            let p_a = tc.centerline[mid_i.saturating_sub(1)];
-            let p_b = tc.centerline[mid_i.min(tc.centerline.len() - 1)];
-            let dir = normalize(sub(p_b, p_a));
-            let rn = right_normal(dir);
-            let s_mid = tc.trim_start_m + dist(tc.centerline[0], p_b);
-            let h_car = if side_sgn > 0 {
-                sec.carriageway_half_right_at(s_mid)
-            } else {
-                sec.carriageway_half_left_at(s_mid)
-            };
-            let probe = add(p_b, scale(rn, (side_sgn as f64) * (h_car + outer_span * 0.35)));
-            if blocks.iter().any(|b| point_in_polygon(probe, &b.kerb_loop)) {
-                continue;
-            }
+            // Note: do NOT skip based on a single midpoint probe! `poly_difference` below
+            // subtracts all enclosed CityBlocks exactly via `i_overlay`, cleanly preserving
+            // exterior sidewalks along partially-enclosed park/edge corridors.
 
             let s0 = tc.trim_start_m;
             let sign_f = side_sgn as f64;
-            let inner_edge = offset_polyline_varying(&tc.centerline, |ds| {
-                let h = if side_sgn > 0 {
-                    sec.carriageway_half_right_at(s0 + ds)
-                } else {
-                    sec.carriageway_half_left_at(s0 + ds)
-                };
-                sign_f * h
-            });
-            let outer_edge = offset_polyline_varying(&tc.centerline, |ds| {
-                let h = if side_sgn > 0 {
-                    sec.carriageway_half_right_at(s0 + ds)
-                } else {
-                    sec.carriageway_half_left_at(s0 + ds)
-                };
-                sign_f * (h + outer_span)
-            });
+            let cum_c = crate::geom2d::arc_lengths(&tc.centerline);
+            let station_vecs = crate::geom2d::offset_station_vecs(
+                &tc.centerline,
+                |ds| {
+                    let h = sec.carriageway_half_left_at(s0 + ds);
+                    if side_sgn < 0 { h + outer_span } else { h }
+                },
+                |ds| {
+                    let h = sec.carriageway_half_right_at(s0 + ds);
+                    if side_sgn > 0 { h + outer_span } else { h }
+                },
+            );
+            let inner_edge: Vec<P2> = tc
+                .centerline
+                .iter()
+                .enumerate()
+                .map(|(i, &p)| {
+                    let h = if side_sgn > 0 {
+                        sec.carriageway_half_right_at(s0 + cum_c[i])
+                    } else {
+                        sec.carriageway_half_left_at(s0 + cum_c[i])
+                    };
+                    crate::geom2d::add(p, crate::geom2d::scale(station_vecs[i], sign_f * h))
+                })
+                .collect();
+            let outer_edge: Vec<P2> = tc
+                .centerline
+                .iter()
+                .enumerate()
+                .map(|(i, &p)| {
+                    let h = if side_sgn > 0 {
+                        sec.carriageway_half_right_at(s0 + cum_c[i])
+                    } else {
+                        sec.carriageway_half_left_at(s0 + cum_c[i])
+                    };
+                    crate::geom2d::add(p, crate::geom2d::scale(station_vecs[i], sign_f * (h + outer_span)))
+                })
+                .collect();
 
-            let mut poly = inner_edge;
-            let mut rev_outer = outer_edge;
-            rev_outer.reverse();
-            poly.extend(rev_outer);
-            let mut clean = clean_ring(&poly, 1e-4);
-            ensure_positive_winding(&mut clean);
-            if clean.len() < 3 || polygon_area(&clean) < 0.25 {
+            // Build non-self-intersecting span quads unioned cleanly via `i_overlay` so even
+            // wide (8 m+) sidewalks around tight inside bends never fold or cancel out!
+            let mut span_quads: Vec<Vec<P2>> = Vec::with_capacity(inner_edge.len());
+            for i in 0..inner_edge.len().saturating_sub(1) {
+                let mut q = vec![inner_edge[i], inner_edge[i + 1], outer_edge[i + 1], outer_edge[i]];
+                ensure_positive_winding(&mut q);
+                if polygon_area(&q) > 0.05 {
+                    span_quads.push(q);
+                }
+            }
+            if span_quads.is_empty() {
                 continue;
             }
-            // Exact `i_overlay` boolean subtraction against nearby ground roads, blocks, and prior exterior walks.
-            let cbb = crate::geom2d::bbox(&clean);
-            let local_clips: Vec<Vec<P2>> = clip_obstacles
-                .iter()
-                .filter(|ob| crate::geom2d::bboxes_overlap(cbb, crate::geom2d::bbox(ob), 0.1))
-                .cloned()
-                .collect();
-            let pieces = if local_clips.is_empty() {
-                vec![crate::geom2d::PolyShape { outer: clean, holes: Vec::new() }]
-            } else {
-                poly_difference(&clean, &local_clips)
-            };
+            let unioned = crate::geom2d::poly_union(&span_quads);
             let kind = if c.rural_verge_ditch { StripKind::Verge } else { StripKind::SidewalkThroughway };
-            for (pi, shape) in pieces.into_iter().enumerate() {
-                if shape.outer.len() < 3 || polygon_area(&shape.outer) < 0.5 {
+            let mut piece_idx = 0usize;
+            for u_shape in unioned {
+                let clean = u_shape.outer;
+                if clean.len() < 3 || polygon_area(&clean) < 0.25 {
                     continue;
                 }
-                if overlaps_any_ground_road(&shape.outer, tc, jlayout) {
+                // Exact `i_overlay` boolean subtraction against nearby ground roads, blocks, and prior exterior walks.
+                let cbb = crate::geom2d::bbox(&clean);
+                let local_clips: Vec<Vec<P2>> = clip_obstacles
+                    .iter()
+                    .filter(|ob| crate::geom2d::bboxes_overlap(cbb, crate::geom2d::bbox(ob), 0.1))
+                    .cloned()
+                    .collect();
+                let pieces = if local_clips.is_empty() {
+                    vec![crate::geom2d::PolyShape { outer: clean, holes: Vec::new() }]
+                } else {
+                    poly_difference(&clean, &local_clips)
+                };
+                for shape in pieces {
+                    if shape.outer.len() < 3 || polygon_area(&shape.outer) < 0.5 {
+                        continue;
+                    }
+                    if overlaps_any_ground_road(&shape.outer, tc, jlayout) {
+                        continue;
+                    }
+                    clip_obstacles.push(shape.outer.clone());
+                    exterior_strips.push(ExteriorWalkStrip {
+                        id: stable_id("extwalk", &format!("{}:{side_sgn}:{piece_idx}", c.id)),
+                        corridor_idx: tc.corridor_idx,
+                        side: side_sgn,
+                        kind,
+                        polygon: shape.outer,
+                    });
+                    piece_idx += 1;
+                }
+            }
+        }
+    }
+
+    // 4. Exterior junction corner sidewalk aprons for non-enclosed intersections (e.g. park borders,
+    //    hillside T-junctions, waterfront edges): wrap every ground-level `CornerFillet` outward by
+    //    the adjacent legs' sidewalk width and subtract all roads, blocks, and prior sidewalks cleanly!
+    for j in &jlayout.junctions {
+        if j.level_id != 0 || j.polygon.len() < 3 || j.leg_mouths.len() < 2 {
+            continue;
+        }
+        // Maximum sidewalk width of any curbed leg meeting this junction (so an embedded
+        // 0-walk tram/service leg entering a sidewalked intersection never breaks corner
+        // sidewalk continuity around the junction perimeter).
+        let j_walk_fallback = j
+            .leg_mouths
+            .iter()
+            .map(|lm| {
+                let s = &sections[lm.corridor_idx];
+                (s.walk_left_m + s.kerb_width_left_m).max(s.walk_right_m + s.kerb_width_right_m)
+            })
+            .fold(0.0f64, f64::max);
+        for (fi, fillet) in j.corner_fillets.iter().enumerate() {
+            if fillet.kerb_points.len() < 2
+                || fillet.leg_a >= j.leg_mouths.len()
+                || fillet.leg_b >= j.leg_mouths.len()
+            {
+                continue;
+            }
+            let la = &j.leg_mouths[fillet.leg_a];
+            let lb = &j.leg_mouths[fillet.leg_b];
+            let sa = &sections[la.corridor_idx];
+            let sb = &sections[lb.corridor_idx];
+            let wa = if la.at_start {
+                sa.walk_right_m + sa.kerb_width_right_m
+            } else {
+                sa.walk_left_m + sa.kerb_width_left_m
+            };
+            let wb = if lb.at_start {
+                sb.walk_left_m + sb.kerb_width_left_m
+            } else {
+                sb.walk_right_m + sb.kerb_width_right_m
+            };
+            let apron_w = if wa.max(wb) > 0.1 {
+                wa.max(wb)
+            } else if j_walk_fallback > 0.1 {
+                j_walk_fallback.min(6.0)
+            } else {
+                0.0
+            };
+            if apron_w <= 0.1 {
+                continue;
+            }
+            let pts = &fillet.kerb_points;
+            let mut apron_quads: Vec<Vec<P2>> = Vec::new();
+            let mut out_dirs: Vec<P2> = Vec::with_capacity(pts.len() - 1);
+            for seg in pts.windows(2) {
+                let d = crate::geom2d::sub(seg[1], seg[0]);
+                let l = crate::geom2d::len(d);
+                if l < 1e-4 {
+                    out_dirs.push([0.0, 0.0]);
                     continue;
                 }
-                clip_obstacles.push(shape.outer.clone());
-                exterior_strips.push(ExteriorWalkStrip {
-                    id: stable_id("extwalk", &format!("{}:{side_sgn}:{pi}", c.id)),
-                    corridor_idx: tc.corridor_idx,
-                    side: side_sgn,
-                    kind,
-                    polygon: shape.outer,
-                });
+                let unit = [d[0] / l, d[1] / l];
+                let mut out_n = crate::geom2d::left_normal(unit);
+                let mid = [(seg[0][0] + seg[1][0]) * 0.5, (seg[0][1] + seg[1][1]) * 0.5];
+                let probe = crate::geom2d::add(mid, crate::geom2d::scale(out_n, 0.25));
+                if point_in_polygon(probe, &j.polygon) {
+                    out_n = [-out_n[0], -out_n[1]];
+                }
+                out_dirs.push(out_n);
+                let o0 = crate::geom2d::add(seg[0], crate::geom2d::scale(out_n, apron_w));
+                let o1 = crate::geom2d::add(seg[1], crate::geom2d::scale(out_n, apron_w));
+                let mut q = vec![seg[0], seg[1], o1, o0];
+                ensure_positive_winding(&mut q);
+                if polygon_area(&q) > 0.05 {
+                    apron_quads.push(q);
+                }
+            }
+            // Bridge convex corner bevel wedges between consecutive fillet segments.
+            for k in 0..out_dirs.len().saturating_sub(1) {
+                let n0 = out_dirs[k];
+                let n1 = out_dirs[k + 1];
+                if crate::geom2d::len(n0) > 0.5 && crate::geom2d::len(n1) > 0.5 {
+                    let v = pts[k + 1];
+                    let p0 = crate::geom2d::add(v, crate::geom2d::scale(n0, apron_w));
+                    let p1 = crate::geom2d::add(v, crate::geom2d::scale(n1, apron_w));
+                    let mut tri = vec![v, p0, p1];
+                    ensure_positive_winding(&mut tri);
+                    if polygon_area(&tri) > 0.02 {
+                        apron_quads.push(tri);
+                    }
+                }
+            }
+            if apron_quads.is_empty() {
+                continue;
+            }
+            let unioned = crate::geom2d::poly_union(&apron_quads);
+            let mut piece_idx = 0usize;
+            for u_shape in unioned {
+                let clean = u_shape.outer;
+                if clean.len() < 3 || polygon_area(&clean) < 0.25 {
+                    continue;
+                }
+                let cbb = crate::geom2d::bbox(&clean);
+                let local_clips: Vec<Vec<P2>> = clip_obstacles
+                    .iter()
+                    .filter(|ob| crate::geom2d::bboxes_overlap(cbb, crate::geom2d::bbox(ob), 0.1))
+                    .cloned()
+                    .collect();
+                let pieces = if local_clips.is_empty() {
+                    vec![crate::geom2d::PolyShape { outer: clean, holes: Vec::new() }]
+                } else {
+                    poly_difference(&clean, &local_clips)
+                };
+                for shape in pieces {
+                    if shape.outer.len() < 3 || polygon_area(&shape.outer) < 0.35 {
+                        continue;
+                    }
+                    if overlaps_any_ground_road_poly(&shape.outer, jlayout) {
+                        continue;
+                    }
+                    clip_obstacles.push(shape.outer.clone());
+                    exterior_strips.push(ExteriorWalkStrip {
+                        id: stable_id("extcorner", &format!("{}:{fi}:{piece_idx}", j.cluster_id)),
+                        corridor_idx: la.corridor_idx,
+                        side: if la.at_start { 1 } else { -1 },
+                        kind: StripKind::SidewalkThroughway,
+                        polygon: shape.outer,
+                    });
+                    piece_idx += 1;
+                }
             }
         }
     }

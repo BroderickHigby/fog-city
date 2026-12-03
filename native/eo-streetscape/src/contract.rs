@@ -610,10 +610,23 @@ pub fn build_street_contract(
             }
         }
 
-        // Centerline & lane-divider markings in regional color (Yellow US, White Japan/Netherlands).
+        // Centerline & lane-divider markings in regional color (Yellow US, White Japan/Netherlands),
+        // derived strictly from the S2 strip boundary between opposing-direction motor lanes.
         if c.oneway == crate::ingest::SourceOneway::Both && c.divided_median_m <= 0.05 {
+            let u_center = sec
+                .strips
+                .windows(2)
+                .find(|p| {
+                    p[0].kind.is_drivable_motor_lane()
+                        && p[1].kind.is_drivable_motor_lane()
+                        && p[0].direction != 0
+                        && p[1].direction != 0
+                        && p[0].direction != p[1].direction
+                })
+                .map(|p| p[0].u_hi)
+                .unwrap_or(0.0);
             let half_gap = 0.5 * (double_gap + line_w_max);
-            for (k, off) in [(-half_gap), half_gap].into_iter().enumerate() {
+            for (k, off) in [(u_center - half_gap), (u_center + half_gap)].into_iter().enumerate() {
                 markings.push(MarkingSpec {
                     id: stable_id("mark-cl", &format!("{}:{k}", c.id)),
                     kind: MarkingKind::CenterLineDouble,
