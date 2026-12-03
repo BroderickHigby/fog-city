@@ -88,7 +88,7 @@ import { attachQaRide } from './qa-ride/index.js';
 import { toLocal, toLatLon } from '../src/geo/project.ts';
 import { createMarinaRestaurants } from './marina-restaurants/index.js';
 import { createMarinaHouses } from './marina-houses/index.js';
-import { createAlamoSquare } from './alamo-square/index.js';
+import { createAlamoSquare, alamoReplacedIds } from './alamo-square/index.js';
 import { createPradoFrontages } from './prado-frontages/index.js';
 import { createMarinaLandmarks, REPLACED_BUILDINGS as marinaReplacements } from './marina-landmarks/index.js';
 import { beachWalkingGround, beachCarBarrier, beachRescuePose } from './aquatic-park/beach-access.mjs';
@@ -184,8 +184,13 @@ import { createBikeShareLayer } from './bike-share-layer.js';
 import { createPatioLayer } from './patio-layer.js';
 import { createVoiceBudget } from './voice-budget.mjs';
 import { menuItems, stepMenuFocus } from './menu-nav.mjs';
+import { browserProfile, capTextureSize } from './device-profile.mjs';
+import { createLazyPieces } from './lazy-pieces.mjs';
 
 const $ = (id) => document.getElementById(id);
+// Drawn extents (game metres) of the districts that phones build on approach (lazy-pieces.mjs).
+const ALAMO_AREA = { minX: -3780, maxX: -3440, minZ: 1990, maxZ: 2260 };
+const MARINA_SHORE_AREA = { minX: -5130, maxX: -2460, minZ: -1700, maxZ: -620 };
 const params = new URLSearchParams(location.search);
 const weatherIds = Object.keys(WEATHER_CHOICES);
 const weatherPicker = $('weather');
@@ -210,7 +215,9 @@ function failGame(error, message) {
 }
 fillControlGuide($('intro-keys'), Boolean(activeTune(tuneParam(params), false, params.get('cab'))));
 async function start() {
-  const low = params.get('quality') === 'low';
+  // Phones and tablets start at the low setting with smaller textures (device-profile.mjs).
+  const profile = browserProfile();
+  const low = profile.low;
   // (a stencil buffer: the race's tyre smoke is kept off the player's own car with it, race/tyre-smoke-view.js)
   const renderer = new T.WebGLRenderer({ antialias: !low, powerPreference: 'high-performance', stencil: true });
   let graphicsPaused = false;
@@ -224,6 +231,7 @@ async function start() {
     if (!needsReload && recovery.open) recovery.close();
   });
   setGltfRenderer(renderer);
+  capTextureSize(renderer, profile.textureLimit);
   renderer.shadowMap.enabled = !low;
   renderer.shadowMap.type = T.PCFShadowMap;
   renderer.setPixelRatio(Math.min(devicePixelRatio, low ? 1 : 1.5));
@@ -493,8 +501,11 @@ async function start() {
   const marinaRestaurants = createMarinaRestaurants(scene, world, { quality });
   const marinaHouses = createMarinaHouses(scene, world, { quality });
   const pradoFrontages = createPradoFrontages(scene, world, { quality });
-  const alamoSquare = createAlamoSquare(scene, world, { quality, ground, terrain: terrainGround });
-  const replacedIds = new Set([...marinaReplacements, ...presidioReplacements, ...marinaHouses.replacedIds, ...marinaRestaurants.replacedIds, ...pradoFrontages.replacedIds, ...alamoSquare.replacedIds]);
+  // Phones build far districts when the player comes within 1.2 km (lazy-pieces.mjs). The lazy pieces
+  // are drawn only; collisions and decks never wait for them.
+  const lazy = createLazyPieces({ enabled: profile.lite });
+  lazy.add('alamo-square', ALAMO_AREA, () => createAlamoSquare(scene, world, { quality, ground, terrain: terrainGround }));
+  const replacedIds = new Set([...marinaReplacements, ...presidioReplacements, ...marinaHouses.replacedIds, ...marinaRestaurants.replacedIds, ...pradoFrontages.replacedIds, ...alamoReplacedIds()]);
   const replacedBuildings = world.tiles.flatMap(tile => (tile.buildings ?? []).filter(building => replacedIds.has(building.id)));
   marinaHouses.update(startupFocus);
   const museumParc=addMuseumParc(scene,world,startupFocus);
@@ -526,19 +537,26 @@ async function start() {
   const sculptureGround = (x,z) => southWaterfront.deckHeight(x,z) ?? chinaBasin.deckHeight(x,z) ?? ground(x,z);
   const rincon = createRinconArt(scene,sculptureGround);
   const publicArt = createPublicArt(scene,{world,quality:low?'low':'high',shadows:!low,loopGround:sculptureGround});
-  const harbor = createHarbor(scene, {
-    world,
-    surveyedFuelDock:true,
-    ground: harborGrade.drawnGround,
-    roads,
-    waterY: sky.waterY,
-    quality: low ? 'low' : 'high',
+  // The Marina harbor and its shore landmarks, from Aquatic Park to East Beach: one lazy piece.
+  lazy.add('marina-shore', MARINA_SHORE_AREA, () => {
+    const harbor = createHarbor(scene, {
+      world,
+      surveyedFuelDock:true,
+      ground: harborGrade.drawnGround,
+      roads,
+      waterY: sky.waterY,
+      quality: low ? 'low' : 'high',
+    });
+    const landmarks = createMarinaLandmarks(scene, {
+      groceryName: 'Safeway',
+      world, roads, ground, quality, waterY: sky.waterY, harborPlan: harbor.plan,
+    });
+    sky.harborReflection?.setReflectors([harbor.group,landmarks.sites['fort-mason']?.main,landmarks.sites.harbor?.main,harborGrade.group]);
+    return { harbor, landmarks };
   });
-  const marinaLandmarks = createMarinaLandmarks(scene, {
-    groceryName: 'Safeway',
-    world, roads, ground, quality, waterY: sky.waterY, harborPlan: harbor.plan,
-  });
-  sky.harborReflection?.setReflectors([harbor.group,marinaLandmarks.sites['fort-mason']?.main,marinaLandmarks.sites.harbor?.main,harborGrade.group]);
+  const harbor = lazy.part('marina-shore', 'harbor'), marinaLandmarks = lazy.part('marina-shore', 'landmarks');
+  // A start near a lazy district builds it now.
+  while (lazy.update([startupFocus]));
   const wetPavement = createWetPavement({
     renderer,
     scene,
@@ -2238,6 +2256,7 @@ async function start() {
     city.update(sceneryViewer, dt, camera, simTick);
     updateBusinesses(sceneryViewer);
     updateNeighborhoodPaint(sceneryViewer);
+    lazy.update([car, walking.player, camera.position]);
     harbor.update(sceneryViewer, seconds);
     harborGrade.update(sceneryViewer, dt);
     westBluff.update(camera.position);
@@ -2526,6 +2545,7 @@ async function start() {
         engineSound: carSound?.info() ?? null,
         speechSynthesisSpeaking: Boolean(globalThis.speechSynthesis?.speaking),
         harbor: harbor.info(),
+        lazy: lazy.info(),
         harborReflection: sky.harborReflection?.info(),
         harborGrade: harborGrade.info(),
         marinaLandmarks: marinaLandmarks.info(),
@@ -2553,12 +2573,15 @@ async function start() {
         })),
         streetDetail: city.info().streetDetail,
         masonPavement: city.info().conformed.masonPavement,
+        profile,
         cityLoad: (({ tiles, far, landmarks, landmarksMissing, settled }) => ({ tiles, far, landmarks, landmarksMissing, settled,
           drawn: scene.getObjectByName('waterfront-city')?.children.filter(o => o.name.startsWith('tile:')).map(o => o.name.slice(5)) ?? [] }))(city.info()),
       }),
     });
   if (startRide) await enterRide(startRide, true);
   applyWeather(true);
+  // A district built later on the drive takes the current weather and lamps.
+  lazy.onBuilt(() => applyWeather());
   if (flightStart) startFlight(flightStart);
   previous = performance.now();
   requestAnimationFrame(nextFrame);

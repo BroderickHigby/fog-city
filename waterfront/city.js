@@ -21,6 +21,7 @@ import { correctBryantTile } from './bay-bridge/bryant-render.js';
 import { trimBayApproachTile } from './bay-bridge/approach-render.js';
 import {clubShopIds} from './hyde-pier/clubs-site.mjs';
 import {haslettShopIds} from './hyde-pier/visitor-site.mjs';
+import { browserProfile } from './device-profile.mjs';
 // The real San Francisco city for the waterfront drive, drawn from the game's own world files.
 //
 // What it draws, all through the game's render code (src/render/):
@@ -186,7 +187,8 @@ export function loadCityAppearance({ heightFog = false, streetDetail = true } = 
   const surfaces = loadSurfaceTextures(shared, bytes, { anisotropy: 8, onAsphaltAlbedo: crosswalkFinish.setScan });
   const facadeKit = loadFacadeTextures(shared, bytes, { anisotropy: 8 });
   void facadeKit.ready.then(r => { if (r.error) console.warn('[city] facade kit', r.error); });
-  const low = typeof location !== 'undefined' && new URLSearchParams(location.search).get('quality') === 'low';
+  // The low quality setting (?quality=low, or a phone: device-profile.mjs) loads the 1024 px window sheets.
+  const low = typeof location !== 'undefined' && browserProfile().low;
   const windowAtlas = loadWindowAtlas(shared, bytes, { anisotropy: 8, tier: low ? 'low' : 'high' });
   const loader = createTileLoader();
   const signalKit = streetDetail && loadSignalKit(CITY_ASSET_ROOT + 'models/street/signal-kit.glb');

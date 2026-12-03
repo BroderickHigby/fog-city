@@ -270,5 +270,10 @@ export function createNeighbours(materials, ground, { shadows = true } = {}) {
     lod.addLevel(nearG, 0); lod.addLevel(farG, NEAR_M);
     group.add(lod); lods.push(lod);
   }
-  return { group, ids: data.houses.map((r) => r[0]), info: () => ({ houses: data.houses.length, chunks: chunks.size, nearTriangles, farTriangles }) };
+  return { group, ids: neighbourIds(), info: () => ({ houses: data.houses.length, chunks: chunks.size, nearTriangles, farTriangles }) };
+}
+
+/** The city building ids of the neighbouring houses (neighbours.json), in file order. */
+export function neighbourIds() {
+  return data.houses.map((r) => r[0]);
 }
