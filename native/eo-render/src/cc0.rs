@@ -260,6 +260,12 @@ pub fn kit_class(name: &str) -> Option<ClassUse> {
         "sectional-garage-door" => cu("painted_metal_shutter", None, MODE_PAINTED, DRIVE_NONE, 1.10, 0.008, 0.35, 0.88),
         "asphalt-roof" => cu("tarred_gravel", None, MODE_NATURAL, DRIVE_NONE, 1.05, 0.0, 0.25, 1.0),
         "membrane-roof" => cu("concrete_floor_worn_001", None, MODE_NATURAL, DRIVE_NONE, 0.65, 0.0, 0.25, 0.70),
+        // (`--garage-deck-finish`) a garage's cast-in-place deck: the worn concrete floor scan, its
+        // grime a little heavier than a roof's (tyres, oil, dust tracked in)
+        "deck-concrete" => cu("concrete_floor_worn_001", None, MODE_NATURAL, DRIVE_NONE, 0.9, 0.0, 0.38, 0.9),
+        // (`--garage-ceiling`) a garage's painted soffit and beams: cast-in-place concrete off its
+        // plywood forms, painted, the cast concrete scan's luminance under the paint
+        "painted-concrete" => cu("concrete_wall_008", None, MODE_PAINTED, DRIVE_NONE, 1.0, 0.004, 0.5, 0.9),
         "clay-barrel-tile" => cu("clay_roof_tiles_02", None, MODE_NATURAL, DRIVE_NONE, 1.10, 0.022, 0.35, 0.95),
         _ => return None,
     })

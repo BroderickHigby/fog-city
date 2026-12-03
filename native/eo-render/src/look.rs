@@ -1794,6 +1794,10 @@ pub struct ShaderFeatures {
     /// The market's interior shading (`--interior-pbr` with `--supermarket`;
     /// `// sf:INTERIOR_PBR`, `LK_INTERIOR_PBR`). The world's, as `supermarket`.
     pub interior_pbr: bool,
+    /// The parking garages' luminaires (`--garage-lights` with `--garage-structures`;
+    /// `// sf:GARAGE_LIGHTS`, garage_lights.rs): their lenses' glow and their light. Opt-in
+    /// (`ALL`, `NONE` and `of` leave it false: new code, the shaders as before).
+    pub garage_lights: bool,
     /// The ray-traced light's refinements (`--rt-refine` with `--rt-gi` or `--rt-reflect`;
     /// `// sf:RT_REFINE`, rt_*.wgsl). Opt-in (`ALL` and `NONE` leave it false).
     pub rt_refine: bool,
@@ -1863,6 +1867,7 @@ impl ShaderFeatures {
         grade_retune: false,
         supermarket: false,
         interior_pbr: false,
+        garage_lights: false,
         rt_refine: false,
         unified_reflect: false,
         window_sunlight: false,
@@ -1898,6 +1903,7 @@ impl ShaderFeatures {
         grade_retune: false,
         supermarket: false,
         interior_pbr: false,
+        garage_lights: false,
         rt_refine: false,
         unified_reflect: false,
         window_sunlight: false,
@@ -1988,6 +1994,7 @@ impl ShaderFeatures {
             grade_retune: o.look.is_cinematic() && o.grade_retune,
             supermarket: false,
             interior_pbr: false,
+            garage_lights: false,
             rt_refine: o.rt_refine && (o.lighting.rt_gi || o.lighting.rt_reflect || o.glass_rt || o.rt_shadows),
             unified_reflect: o.unified_reflect || o.glass_rt,
             window_sunlight: o.window_sunlight || o.glass_rt || o.hybrid_rooms,
@@ -2362,6 +2369,7 @@ fn sf_select_with(src: &str, weather_fx_floor: bool, aaa_buildings: bool) -> Str
         // far layer's, the props' or the agents'), and in the traced scene's: the shaders as before without it
         "SUPERMARKET" => f.supermarket && weather_fx_floor,
         "INTERIOR_PBR" => f.interior_pbr && f.supermarket && weather_fx_floor,
+        "GARAGE_LIGHTS" => f.garage_lights,
         // (`--rt-refine`) the traced light's refinements (rt_*.wgsl)
         "RT_REFINE" => f.rt_refine,
         // (`--unified-reflect`) unified reflector tag + shared reflection resolver
@@ -3350,7 +3358,7 @@ pub fn props_city_base_source() -> String {
         crate::probe_grid::wgsl(false),
         crate::light_shadow::use_wgsl(shader_features().light_shadows()),
         crate::cc0::wgsl_constants(crate::cc0::scoring_pitch_m()),
-    );
+    ) + &crate::garage_lights::consts_wgsl(); // (`--garage-lights`) the constants sky_light.wgsl's garage blocks read (the city's come with the rooms')
     props_city_source(sf_select_with(&raw, false, false))
 }
 
@@ -3502,6 +3510,7 @@ fn city_shader_parts_ex(ambient: crate::ambient::ShaderLevels, shadow: ShadowLev
         + "\n" + crate::far_shadow::WGSL + &shadow_wgsl(shadow) // the far sun shadow map's lookup and the variant's shadow parts (lighting)
         + "\n" + &crate::ambient::wgsl(ambient) // the ambient volume's sampling (lighting)
         + "\n// sf:AAA_BUILDINGS|UNIFIED_REFLECT+\n" + crate::skyline_field::WGSL + "\n// sf:end\n" // citywide 2.5D skyline field (compiled out in medium / props / agents unless --unified-reflect)
+        + &crate::garage_lights::draw_wgsl() // (`--garage-lights`) the lenses' constants (compiled out without them)
         + "\n" + &crate::probe_grid::wgsl(shadow != ShadowLevels::Far) // the probe grid's lookups; the far layer lies past its reach (lighting)
         + "\n" + &crate::light_shadow::use_wgsl(shadow != ShadowLevels::Far && shader_features().light_shadows()) // lamp and headlight shadows; the far layer lies past the lights' clusters, and without the option the test is compiled out (lighting, stage P1)
         + &crate::landmarks::city_wgsl() // landmarks
@@ -6227,6 +6236,25 @@ mod market_shader_tests {
                 }
             });
         }
+    }
+
+    /// (`--garage-lights`) Every source the switches touch validates with the garages' lights
+    /// compiled in (their lenses, their light, the deck fill), the fill on and off.
+    #[test]
+    fn the_garage_lights_validate_in_every_source() {
+        let _switches = crate::garage_lights::SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
+        for fill in [true, false] {
+            crate::garage_lights::set_deck_fill(fill);
+            let f = ShaderFeatures { garage_lights: true, rt_gi: true, rt_reflect: true, ..ShaderFeatures::ALL };
+            with_shader_features(f, || {
+                // with the props thread's own modules (`props_city_base_source`: the draw and the leaves')
+                let props = [("props draw", crate::props::prop_draw_source()), ("props leaves", crate::props::leaf_pbr_source())];
+                for (label, src) in sources().into_iter().chain(props) {
+                    validate(&format!("{label} (garage lights, deck fill {fill})"), &src);
+                }
+            });
+        }
+        crate::garage_lights::set_deck_fill(true);
     }
 
     #[test]

@@ -2767,7 +2767,7 @@ fn shade(in: VOut) -> vec4<f32> {
     // surface, so nothing runs without it. One shop lookup a fragment (`fc_lit`).
     var fc = FcGlow();
     var fc_on = false;
-    if (SF_FACADE_CLUTTER && kit_object && (m.flags & F_GLASS) == 0u && in.aux.y > 0.49 && (fa_run() & 256u) == 0u) {
+    if (SF_FACADE_CLUTTER && kit_object && (m.flags & F_GLASS) == 0u && in.aux.y > 0.5 && (fa_run() & 256u) == 0u) {
         fc = fc_glow(s.albedo, in.aux.y, in.world, in.normal);
         fc_on = true;
     }
@@ -2778,6 +2778,13 @@ fn shade(in: VOut) -> vec4<f32> {
     if (fc_on) {
         rm_emit = rm_emit + fc.emit * fc_lit(fc.q, fc.n, fc.roll) * select(1.0, FC_CINE_SIGN_GAIN, SF_CINEMATIC && sky_on(skyu.flags.x, SKY_CINEMATIC)) * lk_practical_gain(); // (`--night-photometry`: the signs' gain)
     }
+// sf:GARAGE_LIGHTS+
+    // (`--garage-lights`) a garage luminaire's lens (code `GL_CODE` in the normal's w byte,
+    // garage_lights.rs): lit at all hours, at its lens's luminance in this frame's units
+    if (kit_object && abs(in.aux.y * 127.0 - GL_CODE) < 0.5) {
+        rm_emit = rm_emit + GL_RGB * (GL_LENS_NIT * gl_units());
+    }
+// sf:end
     if (house_bit(objects[in.object].kind, GRAVEL_BIT)) {
         // Granitic fines and larger chips share one world-space surface across
         // the authored bed and the site mesh. Fade subpixel grain at distance.

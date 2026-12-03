@@ -196,6 +196,12 @@ pub struct Skirt {
 
 /// Append a skirt wall round `ring` (closed or not) to vertex/index lists.
 pub fn skirt_quads(ring: &[[f32; 2]], base: f32, bottom: f32, color: u32, verts: &mut Vec<Vertex>, idx: &mut Vec<u32>) {
+    skirt_quads_cut(ring, base, bottom, &[], color, verts, idx)
+}
+
+/// `skirt_quads` with spans of the outline where the skirt's top is lower than `base`: each
+/// cut is two points on one of the ring's sides and the top there (a garage apron's mouth).
+pub fn skirt_quads_cut(ring: &[[f32; 2]], base: f32, bottom: f32, cuts: &[([f32; 2], [f32; 2], f32)], color: u32, verts: &mut Vec<Vertex>, idx: &mut Vec<u32>) {
     let mut r: Vec<[f32; 2]> = ring.to_vec();
     if r.len() > 1 && r[0] == r[r.len() - 1] {
         r.pop();
@@ -208,11 +214,42 @@ pub fn skirt_quads(ring: &[[f32; 2]], base: f32, bottom: f32, color: u32, verts:
         if (a[0] - b[0]).abs() < 1e-6 && (a[1] - b[1]).abs() < 1e-6 {
             continue;
         }
-        let s = verts.len() as u32;
-        for (p, y) in [(a, bottom), (b, bottom), (b, base), (a, base)] {
-            verts.push(Vertex { pos: [p[0], y, p[1]], normal: 0, color });
+        // the side split at the cuts that lie on it: (t along the side, top) runs
+        let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+        let l2 = dx * dx + dz * dz;
+        let t_of = |p: [f32; 2]| ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2;
+        let off = |p: [f32; 2], t: f32| (p[0] - a[0] - dx * t).hypot(p[1] - a[1] - dz * t);
+        let mut runs: Vec<(f32, f32, f32)> = vec![];
+        for &(p, q, top) in cuts {
+            let (tp, tq) = (t_of(p), t_of(q));
+            if off(p, tp) < 0.05 && off(q, tq) < 0.05 && tp.min(tq) < 1.0 && tp.max(tq) > 0.0 && top < base {
+                runs.push((tp.min(tq).max(0.0), tp.max(tq).min(1.0), top));
+            }
         }
-        idx.extend_from_slice(&[s, s + 1, s + 2, s, s + 2, s + 3]);
+        runs.sort_by(|x, y| x.0.total_cmp(&y.0));
+        let mut spans: Vec<(f32, f32, f32)> = vec![];
+        let mut t = 0.0;
+        for (t0, t1, top) in runs {
+            if t0 > t {
+                spans.push((t, t0, base));
+            }
+            spans.push((t0.max(t), t1, top));
+            t = t.max(t1);
+        }
+        if t < 1.0 {
+            spans.push((t, 1.0, base));
+        }
+        for (t0, t1, top) in spans {
+            if !(top > bottom) || t1 - t0 < 1e-6 {
+                continue;
+            }
+            let (p0, p1) = ([a[0] + dx * t0, a[1] + dz * t0], [a[0] + dx * t1, a[1] + dz * t1]);
+            let s = verts.len() as u32;
+            for (p, y) in [(p0, bottom), (p1, bottom), (p1, top), (p0, top)] {
+                verts.push(Vertex { pos: [p[0], y, p[1]], normal: 0, color });
+            }
+            idx.extend_from_slice(&[s, s + 1, s + 2, s, s + 2, s + 3]);
+        }
     }
 }
 
@@ -572,11 +609,39 @@ pub fn build_scene_with_park(inp: &SceneInputs, cuts: Option<&eo_structures::Str
     let g = &inp.elevation.meta;
     let lattice = terrain_detail::Lattice { ox: g.origin_x, oz: g.origin_z, cell: g.cell_size, width: g.width as i64, height: g.height as i64 };
     let patches = relief.map(|b| terrain_detail::ParkPatches::new(lattice,b,[]));
-    build_scene_with_park_patches(inp,cuts,patches.as_ref())
+    build_scene_with_park_patches(inp, CutSources { structures: cuts, extra: None }, patches.as_ref())
 }
 
-pub fn build_scene_with_park_patches(inp: &SceneInputs, cuts: Option<&eo_structures::StructureWorld>, patches: Option<&terrain_detail::ParkPatches>) -> anyhow::Result<Scene> {
-    let cuts = cuts.filter(|w| !w.terrain_cuts().is_empty());
+/// The terrain's cuts: the tunnels' (a structure world, `--tunnels`) and any from elsewhere
+/// (`extra`: the parking garages' excavations, `--garage-structures`), taken alike.
+#[derive(Clone, Copy, Default)]
+pub struct CutSources<'a> {
+    pub structures: Option<&'a eo_structures::StructureWorld>,
+    pub extra: Option<&'a eo_structures::cut_ground::CutIndex>,
+}
+
+impl<'a> CutSources<'a> {
+    fn is_empty(&self) -> bool {
+        self.structures.is_none_or(|w| w.terrain_cuts().is_empty()) && self.extra.is_none_or(|c| c.is_empty())
+    }
+
+    fn terrain_cuts_in(&self, min: [f64; 2], max: [f64; 2]) -> Vec<&'a eo_structures::TerrainCut> {
+        let mut v = self.structures.map(|w| w.terrain_cuts_in(min, max)).unwrap_or_default();
+        if let Some(c) = self.extra {
+            v.extend(c.terrain_cuts_in(min, max));
+        }
+        v
+    }
+}
+
+/// `build_scene_with_cuts` with the tunnels' cuts and any others (`CutSources`).
+pub fn build_scene_with_cut_sources(inp: &SceneInputs, sources: CutSources) -> anyhow::Result<Scene> {
+    build_scene_with_park_patches(inp, sources, None)
+}
+
+/// The scene with the terrain's cuts (`CutSources`) and the park's relief patches, if any.
+pub fn build_scene_with_park_patches(inp: &SceneInputs, sources: CutSources, patches: Option<&terrain_detail::ParkPatches>) -> anyhow::Result<Scene> {
+    let cuts = Some(sources).filter(|s| !s.is_empty());
     let t0 = Instant::now();
     let g = inp.elevation;
     let cell = g.meta.cell_size as f32;
