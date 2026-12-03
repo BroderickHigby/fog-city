@@ -638,7 +638,7 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
             if d0 >= 2 && d1 >= 2 {
                 let h0 = root_max_half.get(&r0).copied().unwrap_or(lane_w);
                 let h1 = root_max_half.get(&r1).copied().unwrap_or(lane_w);
-                let min_clear_len = h0 + h1 + corner_r;
+                let min_clear_len = h0 + h1 + corner_r * 1.5;
                 if corridors[ci].length() <= min_clear_len {
                     unite(&mut parent, 2 * ci, 2 * ci + 1);
                     absorbed[ci] = true;
@@ -647,18 +647,20 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
             }
         }
 
-        // 5b. Merge distinct multi-leg clusters on the same level whose junction radii overlap.
-        let multi_roots: Vec<(usize, i8, P2, f64)> = root_pts
+        // 5b. Merge distinct clusters (deg >= 2 with deg >= 3, or both >= 3) on the same level
+        // whose estimated junction footprints overlap.
+        let multi_roots: Vec<(usize, i8, P2, f64, usize)> = root_pts
             .iter()
             .filter_map(|(&r, (lvl, pts))| {
-                if deg.get(&r).copied().unwrap_or(0) >= 3 && !pts.is_empty() {
+                let d = deg.get(&r).copied().unwrap_or(0);
+                if d >= 2 && !pts.is_empty() {
                     let n = pts.len() as f64;
                     let c = [
                         pts.iter().map(|p| p[0]).sum::<f64>() / n,
                         pts.iter().map(|p| p[1]).sum::<f64>() / n,
                     ];
                     let h = root_max_half.get(&r).copied().unwrap_or(lane_w);
-                    Some((r, *lvl, c, h))
+                    Some((r, *lvl, c, h, d))
                 } else {
                     None
                 }
@@ -669,8 +671,11 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
                 if multi_roots[a].1 != multi_roots[b].1 {
                     continue;
                 }
+                if multi_roots[a].4 < 3 && multi_roots[b].4 < 3 {
+                    continue;
+                }
                 let d_ab = dist(multi_roots[a].2, multi_roots[b].2);
-                if d_ab < multi_roots[a].3 + multi_roots[b].3 + corner_r * 0.5 {
+                if d_ab < multi_roots[a].3 + multi_roots[b].3 + corner_r * 0.75 {
                     let ra = find(&mut parent, multi_roots[a].0);
                     let rb = find(&mut parent, multi_roots[b].0);
                     if ra != rb {
@@ -813,6 +818,227 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
         merged_divided_pairs,
         split_crossings,
     })
+}
+
+/// Merge colliding same-level clusters and absorb swallowed/duplicate corridors cleanly
+/// in place while preserving 100% way-ID provenance (`absorbed_way_ids` / `source_way_ids`)
+/// and keeping `net.corridors`, `net.clusters`, and `sections` strictly synchronized.
+pub(crate) fn merge_clusters_and_fold_corridors(
+    net: &mut CleanedNetwork,
+    sections: &mut Vec<crate::section::CorridorSection>,
+    cluster_merges: &[(usize, usize)],
+    absorb_into_cluster: &[(usize, usize)], // (corridor_idx, target_cluster_idx)
+    fold_into_corridor: &[(usize, usize)],  // (drop_corridor_idx, host_corridor_idx)
+) -> bool {
+    if cluster_merges.is_empty() && absorb_into_cluster.is_empty() && fold_into_corridor.is_empty() {
+        return false;
+    }
+    let n_cl = net.clusters.len();
+    let mut parent: Vec<usize> = (0..n_cl).collect();
+    fn find(p: &mut [usize], mut x: usize) -> usize {
+        while p[x] != x {
+            p[x] = p[p[x]];
+            x = p[x];
+        }
+        x
+    }
+    let unite = |p: &mut [usize], a: usize, b: usize| {
+        let ra = find(p, a);
+        let rb = find(p, b);
+        if ra != rb {
+            if ra < rb { p[rb] = ra; } else { p[ra] = rb; }
+        }
+    };
+
+    for &(a, b) in cluster_merges {
+        if a < n_cl && b < n_cl && net.clusters[a].level_id == net.clusters[b].level_id {
+            unite(&mut parent, a, b);
+        }
+    }
+
+    let mut drop_corr = vec![false; net.corridors.len()];
+    let mut extra_absorbed: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+
+    for &(ci, host_ci) in fold_into_corridor {
+        if ci < net.corridors.len() && host_ci < net.corridors.len() && ci != host_ci && !drop_corr[ci] {
+            let ways = net.corridors[ci].source_way_ids.clone();
+            net.corridors[host_ci].source_way_ids.extend(ways);
+            drop_corr[ci] = true;
+        }
+    }
+    for &(ci, cl_idx) in absorb_into_cluster {
+        if ci < net.corridors.len() && cl_idx < n_cl && !drop_corr[ci] {
+            let c = &net.corridors[ci];
+            // Only unite the corridor's two ends if both ends are multi-leg or the target cluster matches.
+            let c0 = c.start_cluster;
+            let c1 = c.end_cluster;
+            if c0 < n_cl && net.clusters[c0].level_id == net.clusters[cl_idx].level_id
+                && (c0 == cl_idx || net.clusters[c0].legs.len() >= 2)
+            {
+                unite(&mut parent, cl_idx, c0);
+            }
+            if c1 < n_cl && net.clusters[c1].level_id == net.clusters[cl_idx].level_id
+                && (c1 == cl_idx || net.clusters[c1].legs.len() >= 2)
+            {
+                unite(&mut parent, cl_idx, c1);
+            }
+            let r = find(&mut parent, cl_idx);
+            extra_absorbed.entry(r).or_default().extend(c.source_way_ids.clone());
+            drop_corr[ci] = true;
+        }
+    }
+
+    // Absorb any corridor whose two endpoints now fall in the same merged cluster.
+    for (ci, c) in net.corridors.iter().enumerate() {
+        if drop_corr[ci] || c.roundabout {
+            continue;
+        }
+        let r0 = find(&mut parent, c.start_cluster);
+        let r1 = find(&mut parent, c.end_cluster);
+        if r0 == r1 {
+            extra_absorbed.entry(r0).or_default().extend(c.source_way_ids.clone());
+            drop_corr[ci] = true;
+        }
+    }
+
+    // Compute new cluster centers as weighted average of merged old cluster centers.
+    let mut root_acc: BTreeMap<usize, (i8, P2, f64, bool, Vec<String>)> = BTreeMap::new();
+    for (ci_old, cl) in net.clusters.iter().enumerate() {
+        let r = find(&mut parent, ci_old);
+        let w = cl.legs.len().max(1) as f64;
+        let entry = root_acc.entry(r).or_insert_with(|| (cl.level_id, [0.0, 0.0], 0.0, false, Vec::new()));
+        entry.1[0] += cl.center[0] * w;
+        entry.1[1] += cl.center[1] * w;
+        entry.2 += w;
+        entry.3 |= cl.signalized;
+        entry.4.extend(cl.absorbed_way_ids.clone());
+    }
+    for (r, ways) in extra_absorbed {
+        if let Some(entry) = root_acc.get_mut(&r) {
+            entry.4.extend(ways);
+        }
+    }
+    let root_center: BTreeMap<usize, P2> = root_acc
+        .iter()
+        .map(|(&r, e)| (r, [e.1[0] / e.2.max(1.0), e.1[1] / e.2.max(1.0)]))
+        .collect();
+
+    // Update surviving corridors' endpoints to merged cluster centers; absorb any that collapse < 0.4 m.
+    for (ci, c) in net.corridors.iter_mut().enumerate() {
+        if drop_corr[ci] {
+            continue;
+        }
+        let r0 = find(&mut parent, c.start_cluster);
+        let r1 = find(&mut parent, c.end_cluster);
+        if let Some(&p0) = root_center.get(&r0) {
+            c.points[0] = p0;
+        }
+        if let Some(&p1) = root_center.get(&r1) {
+            *c.points.last_mut().unwrap() = p1;
+        }
+        c.points = dedupe_polyline(&c.points, 1e-3);
+        if c.points.len() < 2 || polyline_length(&c.points) < 0.4 {
+            if let Some(entry) = root_acc.get_mut(&r0) {
+                entry.4.extend(c.source_way_ids.clone());
+            }
+            drop_corr[ci] = true;
+        }
+    }
+
+    // Compact surviving corridors and sections in lockstep.
+    let mut new_corridors = Vec::with_capacity(net.corridors.len());
+    let mut new_sections = Vec::with_capacity(sections.len());
+    for (ci, (c, mut sec)) in net.corridors.drain(..).zip(sections.drain(..)).enumerate() {
+        if drop_corr[ci] {
+            continue;
+        }
+        sec.corridor_idx = new_corridors.len();
+        new_corridors.push(c);
+        new_sections.push(sec);
+    }
+
+    // Rebuild clusters strictly for roots that have at least one surviving incident leg.
+    let mut root_to_new_cl: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut new_clusters: Vec<JunctionCluster> = Vec::new();
+    for (new_ci, c) in new_corridors.iter_mut().enumerate() {
+        let r0 = find(&mut parent, c.start_cluster);
+        let r1 = find(&mut parent, c.end_cluster);
+        for (is_start, r) in [(true, r0), (false, r1)] {
+            let new_cl_idx = *root_to_new_cl.entry(r).or_insert_with(|| {
+                let idx = new_clusters.len();
+                let (lvl, _, _, signalized, absorbed_way_ids) = root_acc.get(&r).cloned().unwrap_or((c.level_id, [0.0, 0.0], 1.0, false, Vec::new()));
+                let center = root_center.get(&r).copied().unwrap_or([0.0, 0.0]);
+                new_clusters.push(JunctionCluster {
+                    id: 0,
+                    level_id: lvl,
+                    center,
+                    kind: JunctionKind::Standard,
+                    signalized,
+                    legs: Vec::new(),
+                    absorbed_way_ids,
+                });
+                idx
+            });
+            let out_dir = if is_start {
+                normalize(sub(c.points[1.min(c.points.len() - 1)], c.points[0]))
+            } else {
+                let lp = c.points.len();
+                normalize(sub(c.points[lp.saturating_sub(2)], c.points[lp - 1]))
+            };
+            let angle_rad = out_dir[1].atan2(out_dir[0]);
+            new_clusters[new_cl_idx].legs.push(ClusterLeg {
+                corridor_idx: new_ci,
+                at_start: is_start,
+                out_dir,
+                angle_rad,
+            });
+            if is_start {
+                c.start_cluster = new_cl_idx;
+            } else {
+                c.end_cluster = new_cl_idx;
+            }
+        }
+    }
+
+    for cl in &mut new_clusters {
+        let mut seen = HashSet::new();
+        cl.legs.retain(|l| seen.insert((l.corridor_idx, l.at_start)));
+        cl.legs.sort_by(|a, b| a.angle_rad.total_cmp(&b.angle_rad));
+        let mut id_parts: Vec<String> = cl
+            .legs
+            .iter()
+            .map(|l| format!("{}:{}", new_corridors[l.corridor_idx].id, if l.at_start { "s" } else { "e" }))
+            .collect();
+        id_parts.sort();
+        cl.id = stable_id("cluster", &format!("L{}:{}", cl.level_id, id_parts.join(",")));
+        let has_roundabout = cl.legs.iter().any(|l| new_corridors[l.corridor_idx].roundabout);
+        let has_ramp = cl.legs.iter().any(|l| new_corridors[l.corridor_idx].highway.ends_with("_link"));
+        let has_cul = cl.legs.iter().any(|l| new_corridors[l.corridor_idx].cul_de_sac);
+        cl.kind = if has_roundabout {
+            JunctionKind::Roundabout
+        } else if cl.legs.len() == 1 {
+            if has_cul { JunctionKind::CulDeSac } else { JunctionKind::DeadEnd }
+        } else if cl.legs.len() == 2 {
+            JunctionKind::ThroughJoint
+        } else if has_ramp && cl.legs.len() == 3 {
+            let mut min_ang = std::f64::consts::PI;
+            for i in 0..cl.legs.len() {
+                for j in (i + 1)..cl.legs.len() {
+                    let a = dot(cl.legs[i].out_dir, cl.legs[j].out_dir).clamp(-1.0, 1.0).acos();
+                    min_ang = min_ang.min(a);
+                }
+            }
+            if min_ang < 0.85 { JunctionKind::DivergeGore } else { JunctionKind::Standard }
+        } else {
+            JunctionKind::Standard
+        };
+        cl.signalized = cl.signalized && cl.legs.len() >= 3;
+    }
+
+    net.corridors = new_corridors;
+    net.clusters = new_clusters;
+    *sections = new_sections;
+    true
 }
 
 #[cfg(test)]

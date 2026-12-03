@@ -721,19 +721,57 @@ pub fn poly_offset(ring: &[P2], delta_m: f64) -> Vec<PolyShape> {
 }
 
 /// Extract exact enclosed city blocks as the interior holes of `Union(all_road_polygons)`.
+/// Uses a tiny 2 cm morphological close to seal diagonal floating-point quantization slits
+/// across corridor-junction mouths, then restores exact un-dilated kerb boundaries via
+/// boolean difference against the original road polygons.
 /// Guaranteed by construction: ZERO overlap with any carriageway or junction polygon,
 /// ZERO dead-end leaks, O((N+K) log N) via snap-rounded `i_overlay`.
 pub fn extract_complement_blocks(road_polys: &[Vec<P2>], min_area_m2: f64, max_area_m2: f64) -> Vec<Vec<P2>> {
-    let union_shapes = poly_union(road_polys);
+    const CLOSE_EPS_M: f64 = 0.02;
+    let mut dilated: Vec<Vec<P2>> = Vec::with_capacity(road_polys.len());
+    for p in road_polys {
+        let exp = poly_offset(p, CLOSE_EPS_M);
+        if exp.is_empty() {
+            if let Some(prepped) = prep_poly_for_overlay(p) {
+                dilated.push(prepped);
+            }
+        } else {
+            for s in exp {
+                dilated.push(s.outer);
+            }
+        }
+    }
+    let union_shapes = poly_union(&dilated);
     let mut blocks = Vec::new();
     for shape in union_shapes {
         for mut hole in shape.holes {
             ensure_positive_winding(&mut hole);
             let area = signed_area(&hole);
-            if area >= min_area_m2 && area <= max_area_m2 {
-                let cleaned = clean_ring(&hole, 1e-3);
-                if cleaned.len() >= 3 && signed_area(&cleaned) >= min_area_m2 {
-                    blocks.push(cleaned);
+            if area < (min_area_m2 * 0.5).max(0.5) || area > max_area_m2 {
+                continue;
+            }
+            // Restore exact un-dilated kerb edges by expanding back by CLOSE_EPS_M and
+            // subtracting nearby exact road polygons.
+            let expanded: Vec<Vec<P2>> = poly_offset(&hole, CLOSE_EPS_M)
+                .into_iter()
+                .map(|s| s.outer)
+                .collect();
+            let cand_rings = if expanded.is_empty() { vec![hole] } else { expanded };
+            for cand in cand_rings {
+                let cbb = bbox(&cand);
+                let local_roads: Vec<Vec<P2>> = road_polys
+                    .iter()
+                    .filter(|rp| rp.len() >= 3 && bboxes_overlap(cbb, bbox(rp), 0.1))
+                    .cloned()
+                    .collect();
+                let exact_pieces = poly_difference(&cand, &local_roads);
+                for piece in exact_pieces {
+                    let mut ring = clean_ring(&piece.outer, 1e-3);
+                    ensure_positive_winding(&mut ring);
+                    let exact_area = signed_area(&ring);
+                    if ring.len() >= 3 && exact_area >= min_area_m2 && exact_area <= max_area_m2 {
+                        blocks.push(ring);
+                    }
                 }
             }
         }

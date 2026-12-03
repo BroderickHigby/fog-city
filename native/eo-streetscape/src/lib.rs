@@ -154,9 +154,9 @@ impl StreetscapeWorld {
         terrain: &dyn heights::ElevationSampler,
     ) -> Result<Self> {
         let coverage = source.coverage_summary();
-        let network = network::clean_network(source, rb)?;
-        let sections = section::build_sections(&network, rb)?;
-        let junctions = junction::build_junctions(&network, &sections, rb)?;
+        let mut network = network::clean_network(source, rb)?;
+        let mut sections = section::build_sections(&network, rb)?;
+        let junctions = junction::build_junctions_and_shed(&mut network, &mut sections, rb)?;
         let blocks = blocks::build_blocks_and_sidewalks(&network, &sections, &junctions, rb)?;
         let access = access::build_access_and_roadside(source, &network, &sections, &junctions, &blocks, rb)?;
         let mut contract = contract::build_street_contract(source, &network, &sections, &junctions, &blocks, &access, rb)?;

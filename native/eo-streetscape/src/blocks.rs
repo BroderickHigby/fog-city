@@ -11,8 +11,8 @@
 //! intrusions, 0 holes!
 
 use crate::geom2d::{
-    P2, PlanarDcel, clean_ring, dist, ensure_positive_winding, inset_polygon,
-    offset_polyline_varying, point_in_polygon, polygon_area, polygon_centroid,
+    P2, clean_ring, dist, ensure_positive_winding, extract_complement_blocks, inset_polygon,
+    offset_polyline_varying, point_in_polygon, poly_difference, polygon_area, polygon_centroid,
     polygons_strictly_overlap, right_normal, scale, add, sub, normalize,
 };
 use crate::junction::{JunctionLayout, TrimmedCorridor};
@@ -124,9 +124,9 @@ pub fn build_blocks_and_sidewalks(
     let through_w = rb.sidewalk_throughway_default()?;
     let default_walk = rb.sidewalk_width_residential()?;
 
-    // 1. Gather all ground-level outer kerb boundary edges (corridor edges + junction corner fillets)
-    //    for curbed streets, and track shared plazas separately.
-    let mut kerb_segments: Vec<(P2, P2)> = Vec::new();
+    // 1. Gather all ground-level road polygons (carriageways + junctions) for exact
+    //    snap-rounded `i_overlay` complement extraction, and track shared plazas separately.
+    let mut ground_road_polys: Vec<Vec<P2>> = Vec::new();
     let mut plazas: Vec<PlazaArea> = Vec::new();
 
     for (tc, (c, sec)) in jlayout
@@ -137,6 +137,9 @@ pub fn build_blocks_and_sidewalks(
         if tc.level_id != 0 || c.level_kind != LevelKind::Ground {
             continue;
         }
+        if tc.carriageway_polygon.len() >= 3 {
+            ground_road_polys.push(tc.carriageway_polygon.clone());
+        }
         if c.shared_plaza {
             plazas.push(PlazaArea {
                 id: stable_id("plaza", &c.id.to_string()),
@@ -144,60 +147,27 @@ pub fn build_blocks_and_sidewalks(
             });
             continue;
         }
-        if !sec.has_kerb {
-            continue;
-        }
-        for w in tc.left_kerb_edge.windows(2) {
-            if dist(w[0], w[1]) > 1e-4 {
-                kerb_segments.push((w[0], w[1]));
-            }
-        }
-        for w in tc.right_kerb_edge.windows(2) {
-            if dist(w[0], w[1]) > 1e-4 {
-                kerb_segments.push((w[0], w[1]));
-            }
-        }
+        let _ = sec;
     }
 
     for j in &jlayout.junctions {
-        if j.level_id != 0 {
+        if j.level_id != 0 || j.polygon.len() < 3 {
             continue;
         }
-        for cf in &j.corner_fillets {
-            for w in cf.kerb_points.windows(2) {
-                if dist(w[0], w[1]) > 1e-4 {
-                    kerb_segments.push((w[0], w[1]));
-                }
-            }
-        }
+        ground_road_polys.push(j.polygon.clone());
     }
 
-    // 2. Build planar DCEL and extract all minimal enclosed bounded faces (city blocks!).
-    let dcel = PlanarDcel::from_segments(&kerb_segments, 0.08);
-    let raw_faces = dcel.extract_bounded_faces(2.0, 2_500_000.0);
+    // 2. Extract every enclosed city block directly as an exact interior complement hole
+    //    of `Union(ground_road_polys)` via `i_overlay` (O((N+K) log N), guaranteed 0 road overlaps!).
+    let raw_faces = extract_complement_blocks(&ground_road_polys, 2.0, 2_500_000.0);
 
     let mut blocks: Vec<CityBlock> = Vec::new();
     let mut kerb_loops: Vec<Vec<P2>> = Vec::new();
     for (idx, mut face) in raw_faces.into_iter().enumerate() {
         ensure_positive_winding(&mut face);
         let centroid = polygon_centroid(&face);
-        // Exclude road-interior faces (only keep genuine enclosed city blocks / raised islands!).
-        if inside_any_ground_road(centroid, jlayout) {
-            continue;
-        }
-        // Double-check against multi-point probe slightly inset along an edge normal so concave
-        // U-shaped road faces cannot slip through.
-        let p0 = face[0];
-        let p1 = face[1];
-        let mid = [(p0[0] + p1[0]) * 0.5, (p0[1] + p1[1]) * 0.5];
-        let in_n = right_normal(normalize(sub(p1, p0)));
-        let probe = add(mid, scale(in_n, 0.25));
-        if point_in_polygon(probe, &face) && inside_any_ground_road(probe, jlayout) {
-            continue;
-        }
-        // Reject any DCEL face that overlaps a ground carriageway or junction (e.g. a dead-end
-        // stub or unjoined alley sticking into a block loop — prevents sidewalk-in-lane intrusion!).
-        if overlaps_any_ground_road_poly(&face, jlayout) {
+        // Reject tiny slivers or anything overlapping a ground carriageway/junction.
+        if inside_any_ground_road(centroid, jlayout) || overlaps_any_ground_road_poly(&face, jlayout) {
             continue;
         }
 
@@ -226,7 +196,12 @@ pub fn build_blocks_and_sidewalks(
 
     // 3. For ground corridors whose left or right kerb does NOT border an extracted interior block
     //    (e.g., open-boundary corridors, single intersections, cul-de-sacs, rural verge/ditch roads),
-    //    build clean non-overlapping exterior sidewalk/verge strips strictly outside all road polygons.
+    //    build clean exterior sidewalk/verge strips subtracted cleanly via `i_overlay` against
+    //    all ground roads, enclosed blocks, and already-emitted exterior strips!
+    let mut clip_obstacles: Vec<Vec<P2>> = ground_road_polys;
+    for b in &blocks {
+        clip_obstacles.push(b.kerb_loop.clone());
+    }
     let mut exterior_strips: Vec<ExteriorWalkStrip> = Vec::new();
     for (tc, (c, sec)) in jlayout
         .trimmed_corridors
@@ -265,22 +240,21 @@ pub fn build_blocks_and_sidewalks(
                 continue;
             }
 
-            // Build exact exterior ribbon (clipped cleanly clear of any neighboring road/junction!).
             let s0 = tc.trim_start_m;
             let sign_f = side_sgn as f64;
             let inner_edge = offset_polyline_varying(&tc.centerline, |ds| {
                 let h = if side_sgn > 0 {
-                    sec.carriageway_half_right_at(s0 + ds) * tc.right_scale
+                    sec.carriageway_half_right_at(s0 + ds)
                 } else {
-                    sec.carriageway_half_left_at(s0 + ds) * tc.left_scale
+                    sec.carriageway_half_left_at(s0 + ds)
                 };
                 sign_f * h
             });
             let outer_edge = offset_polyline_varying(&tc.centerline, |ds| {
                 let h = if side_sgn > 0 {
-                    sec.carriageway_half_right_at(s0 + ds) * tc.right_scale
+                    sec.carriageway_half_right_at(s0 + ds)
                 } else {
-                    sec.carriageway_half_left_at(s0 + ds) * tc.left_scale
+                    sec.carriageway_half_left_at(s0 + ds)
                 };
                 sign_f * (h + outer_span)
             });
@@ -294,18 +268,35 @@ pub fn build_blocks_and_sidewalks(
             if clean.len() < 3 || polygon_area(&clean) < 0.25 {
                 continue;
             }
-            // Strict no-intrusion guard: never emit an exterior sidewalk strip that overlaps a road/junction!
-            if overlaps_any_ground_road(&clean, tc, jlayout) {
-                continue;
-            }
+            // Exact `i_overlay` boolean subtraction against nearby ground roads, blocks, and prior exterior walks.
+            let cbb = crate::geom2d::bbox(&clean);
+            let local_clips: Vec<Vec<P2>> = clip_obstacles
+                .iter()
+                .filter(|ob| crate::geom2d::bboxes_overlap(cbb, crate::geom2d::bbox(ob), 0.1))
+                .cloned()
+                .collect();
+            let pieces = if local_clips.is_empty() {
+                vec![crate::geom2d::PolyShape { outer: clean, holes: Vec::new() }]
+            } else {
+                poly_difference(&clean, &local_clips)
+            };
             let kind = if c.rural_verge_ditch { StripKind::Verge } else { StripKind::SidewalkThroughway };
-            exterior_strips.push(ExteriorWalkStrip {
-                id: stable_id("extwalk", &format!("{}:{side_sgn}", c.id)),
-                corridor_idx: tc.corridor_idx,
-                side: side_sgn,
-                kind,
-                polygon: clean,
-            });
+            for (pi, shape) in pieces.into_iter().enumerate() {
+                if shape.outer.len() < 3 || polygon_area(&shape.outer) < 0.5 {
+                    continue;
+                }
+                if overlaps_any_ground_road(&shape.outer, tc, jlayout) {
+                    continue;
+                }
+                clip_obstacles.push(shape.outer.clone());
+                exterior_strips.push(ExteriorWalkStrip {
+                    id: stable_id("extwalk", &format!("{}:{side_sgn}:{pi}", c.id)),
+                    corridor_idx: tc.corridor_idx,
+                    side: side_sgn,
+                    kind,
+                    polygon: shape.outer,
+                });
+            }
         }
     }
 

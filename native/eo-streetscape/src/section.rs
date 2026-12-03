@@ -221,6 +221,306 @@ impl CorridorSection {
         let dr: f64 = self.tapers.iter().map(|t| t.delta_right_m).sum();
         (self.carriage_left_m + dl).max(self.carriage_right_m + dr)
     }
+
+    /// Re-pack surviving strips cleanly edge-to-edge without gaps and refresh
+    /// `carriage_left_m`, `carriage_right_m`, `verge_*`, and `walk_*` extents.
+    pub fn repack_strips(&mut self) {
+        let mut carr_left: Vec<StripSpec> = Vec::new();
+        let mut carr_center: Vec<StripSpec> = Vec::new();
+        let mut carr_right: Vec<StripSpec> = Vec::new();
+        let mut outer_left: Vec<StripSpec> = Vec::new();
+        let mut outer_right: Vec<StripSpec> = Vec::new();
+
+        for s in self.strips.drain(..) {
+            if s.kind.is_carriageway() {
+                if s.u_lo < -1e-6 && s.u_hi > 1e-6 {
+                    carr_center.push(s);
+                } else if s.center_u() < 0.0 {
+                    carr_left.push(s);
+                } else {
+                    carr_right.push(s);
+                }
+            } else if s.center_u() < 0.0 {
+                outer_left.push(s);
+            } else {
+                outer_right.push(s);
+            }
+        }
+
+        // Sort inner-to-outer on each side.
+        carr_left.sort_by(|a, b| b.u_hi.total_cmp(&a.u_hi));
+        carr_right.sort_by(|a, b| a.u_lo.total_cmp(&b.u_lo));
+        outer_left.sort_by(|a, b| b.u_hi.total_cmp(&a.u_hi));
+        outer_right.sort_by(|a, b| a.u_lo.total_cmp(&b.u_lo));
+
+        let mut packed = Vec::new();
+        let mut cur_l = 0.0f64;
+        let mut cur_r = 0.0f64;
+
+        if !carr_center.is_empty() {
+            let total_c: f64 = carr_center.iter().map(|s| s.width()).sum();
+            let mut u = -0.5 * total_c;
+            for mut s in carr_center {
+                let w = s.width();
+                s.u_lo = u;
+                s.u_hi = u + w;
+                u += w;
+                packed.push(s);
+            }
+            cur_l = -0.5 * total_c;
+            cur_r = 0.5 * total_c;
+        } else if carr_left.is_empty() || carr_right.is_empty() {
+            // Single-sided or one-way stack: center carriageway symmetrically around u = 0.
+            let mut all_c: Vec<StripSpec> = carr_left.into_iter().rev().chain(carr_right).collect();
+            let total_w: f64 = all_c.iter().map(|s| s.width()).sum();
+            let mut u = -0.5 * total_w;
+            for s in &mut all_c {
+                let w = s.width();
+                s.u_lo = u;
+                s.u_hi = u + w;
+                u += w;
+            }
+            packed.extend(all_c);
+            cur_l = -0.5 * total_w;
+            cur_r = 0.5 * total_w;
+            carr_left = Vec::new();
+            carr_right = Vec::new();
+        }
+
+        for mut s in carr_left {
+            let w = s.width();
+            s.u_hi = cur_l;
+            s.u_lo = cur_l - w;
+            cur_l -= w;
+            packed.push(s);
+        }
+        for mut s in carr_right {
+            let w = s.width();
+            s.u_lo = cur_r;
+            s.u_hi = cur_r + w;
+            cur_r += w;
+            packed.push(s);
+        }
+
+        self.carriage_left_m = (-cur_l).max(0.0);
+        self.carriage_right_m = cur_r.max(0.0);
+
+        let mut ol = cur_l;
+        let mut kerb_l = 0.0;
+        let mut walk_l = 0.0;
+        let mut verge_l = 0.0;
+        for mut s in outer_left {
+            let w = s.width();
+            s.u_hi = ol;
+            s.u_lo = ol - w;
+            ol -= w;
+            match s.kind {
+                StripKind::Kerb | StripKind::Barrier => kerb_l += w,
+                k if k.is_sidewalk_zone() => walk_l += w,
+                StripKind::Verge | StripKind::Ditch => verge_l += w,
+                _ => {}
+            }
+            packed.push(s);
+        }
+        let mut or = cur_r;
+        let mut kerb_r = 0.0;
+        let mut walk_r = 0.0;
+        let mut verge_r = 0.0;
+        for mut s in outer_right {
+            let w = s.width();
+            s.u_lo = or;
+            s.u_hi = or + w;
+            or += w;
+            match s.kind {
+                StripKind::Kerb | StripKind::Barrier => kerb_r += w,
+                k if k.is_sidewalk_zone() => walk_r += w,
+                StripKind::Verge | StripKind::Ditch => verge_r += w,
+                _ => {}
+            }
+            packed.push(s);
+        }
+        self.kerb_width_left_m = kerb_l;
+        self.kerb_width_right_m = kerb_r;
+        self.walk_left_m = walk_l;
+        self.walk_right_m = walk_r;
+        self.verge_left_m = verge_l;
+        self.verge_right_m = verge_r;
+
+        packed.sort_by(|a, b| a.u_lo.total_cmp(&b.u_lo));
+        for (idx, s) in packed.iter_mut().enumerate() {
+            s.ordinal = idx as u16;
+        }
+        self.strips = packed;
+    }
+
+    /// Rulebook-driven Shedding Ladder: fit this corridor's carriageway inside optional
+    /// `(max_left_m, max_right_m)` budgets by dropping whole secondary strips in strict
+    /// priority order — NEVER squashing any motor lane below vehicle minimum!
+    ///
+    /// Shedding order:
+    /// 1. Verge / Ditch
+    /// 2. Parking
+    /// 3. BikeBuffer
+    /// 4. Median
+    /// 5. EmergencyShoulder
+    /// 6. TurnOnly / tapers on constrained side
+    /// 7. BikeOnly
+    /// 8. Excess Travel/BusOnly/Ramp/Deck/Bore lanes (one whole lane at a time, keeping >= 1)
+    /// 9. Gutter (only when down to 1 lane and still tight)
+    /// 10. Explicit `StripKind::SharedYield` (`>= SEDAN_MIN_LANE_M = 2.03 m`, never narrower!)
+    ///
+    /// Returns `Ok(true)` if any strip/taper was shed.
+    pub fn apply_shedding_ladder(
+        &mut self,
+        max_left_m: Option<f64>,
+        max_right_m: Option<f64>,
+        rb: &Rulebook,
+    ) -> Result<bool> {
+        let bus_min = rb.vehicle_width_max()?.max(crate::validate::BUS_MIN_LANE_M);
+        let sedan_min = crate::validate::SEDAN_MIN_LANE_M;
+
+        let exceeds = |sec: &Self| -> (bool, bool) {
+            let dl: f64 = sec.tapers.iter().map(|t| t.delta_left_m).sum();
+            let dr: f64 = sec.tapers.iter().map(|t| t.delta_right_m).sum();
+            let over_l = max_left_m.is_some_and(|m| sec.carriage_left_m + dl > m + 0.02);
+            let over_r = max_right_m.is_some_and(|m| sec.carriage_right_m + dr > m + 0.02);
+            (over_l, over_r)
+        };
+
+        let mut changed = false;
+        let (mut over_l, mut over_r) = exceeds(self);
+        if !over_l && !over_r {
+            return Ok(false);
+        }
+
+        // Drop tapers expanding into the constrained side(s) first.
+        if !self.tapers.is_empty() {
+            let before = self.tapers.len();
+            self.tapers.retain(|t| {
+                !(over_l && t.delta_left_m > 1e-4) && !(over_r && t.delta_right_m > 1e-4)
+            });
+            if self.tapers.len() != before {
+                changed = true;
+            }
+        }
+
+        // Priority shedding stages (whole strip removal only).
+        let stages: &[&[StripKind]] = &[
+            &[StripKind::Verge, StripKind::Ditch],
+            &[StripKind::Parking],
+            &[StripKind::BikeBuffer],
+            &[StripKind::Median],
+            &[StripKind::EmergencyShoulder],
+            &[StripKind::TurnOnly],
+            &[StripKind::BikeOnly],
+        ];
+
+        for stage in stages {
+            (over_l, over_r) = exceeds(self);
+            if !over_l && !over_r {
+                return Ok(changed);
+            }
+            // Prefer removing from the constrained side(s) first; fall back to either side
+            // since symmetric repacking shrinks both sides for single-sided/median removals.
+            let mut removed = false;
+            for pass in 0..2 {
+                let idx = self.strips.iter().enumerate().find_map(|(i, s)| {
+                    if !stage.contains(&s.kind) {
+                        return None;
+                    }
+                    let on_l = s.center_u() <= 0.0;
+                    let on_r = s.center_u() >= 0.0;
+                    if pass == 0 && !((over_l && on_l) || (over_r && on_r)) {
+                        return None;
+                    }
+                    Some(i)
+                });
+                if let Some(i) = idx {
+                    self.strips.remove(i);
+                    self.repack_strips();
+                    changed = true;
+                    removed = true;
+                    break;
+                }
+            }
+            if removed {
+                // Re-check this stage in case both sides carry e.g. Parking.
+                (over_l, over_r) = exceeds(self);
+                if over_l || over_r {
+                    let idx2 = self.strips.iter().position(|s| stage.contains(&s.kind));
+                    if let Some(i) = idx2 {
+                        self.strips.remove(i);
+                        self.repack_strips();
+                        changed = true;
+                    }
+                }
+            }
+        }
+
+        // Stage 8: Shed excess motor lanes ONE WHOLE LANE at a time (keep at least 1!).
+        loop {
+            (over_l, over_r) = exceeds(self);
+            if !over_l && !over_r {
+                return Ok(changed);
+            }
+            let motor_indices: Vec<usize> = self
+                .strips
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.kind.is_drivable_motor_lane())
+                .map(|(i, _)| i)
+                .collect();
+            if motor_indices.len() <= 1 {
+                break;
+            }
+            // Remove outermost motor lane on the constrained side.
+            let drop_idx = if over_r {
+                *motor_indices.last().unwrap()
+            } else {
+                motor_indices[0]
+            };
+            self.strips.remove(drop_idx);
+            self.repack_strips();
+            changed = true;
+        }
+
+        // Stage 9: If 1 motor lane + gutters still exceed budget, shed gutters cleanly.
+        (over_l, over_r) = exceeds(self);
+        if over_l || over_r {
+            let before = self.strips.len();
+            self.strips.retain(|s| s.kind != StripKind::Gutter);
+            if self.strips.len() != before {
+                self.repack_strips();
+                changed = true;
+            }
+        }
+
+        // Stage 10: If a single standard motor lane still exceeds budget, convert to explicit
+        // `StripKind::SharedYield` (clamped strictly >= SEDAN_MIN_LANE_M = 2.03 m, never narrower!).
+        (over_l, over_r) = exceeds(self);
+        if over_l || over_r {
+            let max_total = match (max_left_m, max_right_m) {
+                (Some(l), Some(r)) => l + r,
+                (Some(l), None) => l * 2.0,
+                (None, Some(r)) => r * 2.0,
+                (None, None) => bus_min,
+            };
+            let target_w = max_total.clamp(sedan_min, bus_min);
+            if let Some(m) = self.strips.iter_mut().find(|s| s.kind.is_drivable_motor_lane()) {
+                if m.kind != StripKind::SharedYield || (m.width() - target_w).abs() > 0.05 {
+                    m.kind = StripKind::SharedYield;
+                    m.role = Some(LaneRole::AllMovements);
+                    m.direction = 0;
+                    m.u_lo = -0.5 * target_w;
+                    m.u_hi = 0.5 * target_w;
+                    self.repack_strips();
+                    changed = true;
+                }
+            }
+        }
+
+        Ok(changed)
+    }
 }
 
 fn lane_width_for_class(highway: &str, rb: &Rulebook) -> Result<f64> {
@@ -796,7 +1096,7 @@ pub fn build_sections(net: &CleanedNetwork, rb: &Rulebook) -> Result<Vec<Corrido
         // Sort strips strictly from left (-u) to right (+u) for canonical ordering.
         strips.sort_by(|a, b| a.u_lo.total_cmp(&b.u_lo).then(a.ordinal.cmp(&b.ordinal)));
 
-        sections.push(CorridorSection {
+        let mut sec = CorridorSection {
             corridor_idx: ci,
             corridor_id: c.id,
             driving_side: side,
@@ -812,7 +1112,16 @@ pub fn build_sections(net: &CleanedNetwork, rb: &Rulebook) -> Result<Vec<Corrido
             has_kerb,
             speed_limit_mps: speed_mps,
             tapers,
-        });
+        };
+        // Honor surveyed narrower corridor width cleanly through the Shedding Ladder
+        // (never squashing any motor lane below vehicle minimum!).
+        if let Some(w_ov) = c.width_override_m {
+            if w_ov.is_finite() && w_ov >= crate::validate::SEDAN_MIN_LANE_M && w_ov < sec.carriage_left_m + sec.carriage_right_m - 0.1 {
+                let half_budget = 0.5 * w_ov;
+                let _ = sec.apply_shedding_ladder(Some(half_budget), Some(half_budget), rb)?;
+            }
+        }
+        sections.push(sec);
     }
 
     // Add automatic smooth width-change tapers at 2-leg through joints where adjacent
