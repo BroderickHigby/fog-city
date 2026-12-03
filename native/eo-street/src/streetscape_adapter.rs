@@ -38,16 +38,6 @@ fn streetscape_road_lift_m(o: &crate::StreetOptions) -> f64 {
     o.curb_face_height * 3.0 + gd
 }
 
-/// Caltrans Type 60 concrete barrier height and base width from `Rulebook` (zero literals).
-fn streetscape_barrier_dims(o: &crate::StreetOptions) -> (f64, f64) {
-    static DIMS: std::sync::OnceLock<(f64, f64)> = std::sync::OnceLock::new();
-    *DIMS.get_or_init(|| {
-        eo_data::standards::Rulebook::bundled("us-ca-sf")
-            .and_then(|rb| Ok((rb.barrier_height()?, rb.barrier_base_width()?)))
-            .unwrap_or((o.curb_face_height * 5.0, o.curb_top_width * 2.0))
-    })
-}
-
 /// Elevation sampler backed by `StreetWorld` that tracks both the exact elevation grid
 /// and `carpet_y` so solved ground carriageways (even gutter inverts on steep SF valleys)
 /// stay cleanly above the drawn 8 m terrain carpet.
@@ -700,12 +690,13 @@ impl StreetWorld {
         }
 
         // 3. Uncurbed raised / over-cut motorway & ramp bridges (e.g. Presidio Parkway over the
-        //    tunnel underpass): emit vertical concrete retaining walls (`Layer::CurbFace`) down
-        //    to the cut floor / edge ground plus Caltrans concrete parapets (`CurbFace` + `CurbTop`)
-        //    strictly outside the carriageway wherever the road stands over an `eo-structures`
-        //    cut or steep fill drop (`> verge_max_drop`), matching `eo-street` `ring_edge`.
-        let (barrier_h, barrier_base_w) = streetscape_barrier_dims(&self.o);
-        let parapet_w_full = (barrier_base_w * 0.6).max(self.o.curb_top_width * 2.0);
+        //    tunnel underpass): emit clean grey concrete edge curbs (`curb_face_height` x
+        //    `curb_top_width`) and vertical retaining walls (`SurfaceKind::RetainingWall`, `flags = 0`,
+        //    `kerb = -1.0` so no red no-park paint or curb-gutter dark streaks appear!) down to the
+        //    cut floor / edge ground strictly outside the carriageway wherever the road stands over
+        //    an `eo-structures` cut or steep fill drop (`> verge_max_drop`), matching `eo-street`.
+        let curb_h = self.o.curb_face_height;
+        let curb_w = self.o.curb_top_width;
         let curb_face_rgb = crate::mesh::rgba(mat.tint("curbFace"));
         let curb_top_rgb = crate::mesh::rgba(mat.tint("curbTop"));
         let mut emit_clipped_wall_quad = |q: [[f64; 3]; 4], want_n: [f64; 3], layer: Layer, rgba: u32, skind: SurfaceKind| {
@@ -728,17 +719,17 @@ impl StreetWorld {
                     surface_kind: skind as u8,
                     material_id: skind as u8,
                     lane_id: 0,
-                    uv: [pt[0] as f32, pt[1] as f32],
+                    uv: [pt[0] as f32, pt[2] as f32],
                     wheel_path_coord: -2.0,
                     stop_line_dist_m: -1.0,
-                    gutter_dist_m: 0.0,
+                    gutter_dist_m: -1.0,
                     wear_seed: seed,
-                    flags: sem_flags::NO_PARK_ZONE,
+                    flags: 0,
                 };
                 mesh.positions.push([pt[0] as f32, pt[1] as f32, pt[2] as f32]);
                 mesh.normals.push(n);
                 mesh.colors.push(rgba);
-                mesh.kerb.push(0.0);
+                mesh.kerb.push(-1.0);
                 mesh.semantics.push(sem);
             }
             for i in 1..(clipped.len() - 1) {
@@ -815,20 +806,13 @@ impl StreetWorld {
                     if !in_cut && drop <= self.o.verge_max_drop {
                         continue;
                     }
-                    let room_full = !point_on_other_paving(
-                        [mid[0] + out_n[0] * (parapet_w_full + 0.15), mid[1] + out_n[1] * (parapet_w_full + 0.15)],
+                    let room_w = !point_on_other_paving(
+                        [mid[0] + out_n[0] * (curb_w + 0.12), mid[1] + out_n[1] * (curb_w + 0.12)],
                         None,
                         None,
                     );
-                    let w = if room_full { parapet_w_full } else { self.o.curb_top_width };
-                    let room_w = room_full
-                        || !point_on_other_paving(
-                            [mid[0] + out_n[0] * (w + 0.10), mid[1] + out_n[1] * (w + 0.10)],
-                            None,
-                            None,
-                        );
-                    let parapet = room_w && (in_cut || drop > barrier_h);
-                    segs[i] = WallSeg { active: true, parapet, out_n, w };
+                    let parapet = room_w && (in_cut || drop > self.o.verge_max_drop);
+                    segs[i] = WallSeg { active: true, parapet, out_n, w: curb_w };
                 }
                 for i in 0..m {
                     let si = segs[i];
@@ -878,19 +862,19 @@ impl StreetWorld {
                     let next_s = (i + 1 < m).then(|| segs[i + 1]);
                     let a_out = miter_out(a, prev_s);
                     let b_out = miter_out(b, next_s);
-                    let ta = ya + barrier_h;
-                    let tb = yb + barrier_h;
+                    let ta = ya + curb_h;
+                    let tb = yb + curb_h;
                     let fa = foot_at(a_out, ya);
                     let fb = foot_at(b_out, yb);
-                    // Inner parapet face (facing roadway)
+                    // Inner concrete bridge edge curb face (facing roadway)
                     emit_clipped_wall_quad(
                         [[a[0], ya - 0.04, a[1]], [b[0], yb - 0.04, b[1]], [b[0], tb, b[1]], [a[0], ta, a[1]]],
                         [-si.out_n[0], 0.0, -si.out_n[1]],
                         Layer::CurbFace,
                         curb_face_rgb,
-                        SurfaceKind::CurbFace,
+                        SurfaceKind::RetainingWall,
                     );
-                    // Parapet top cap
+                    // Concrete bridge edge curb top cap
                     emit_clipped_wall_quad(
                         [[a[0], ta, a[1]], [b[0], tb, b[1]], [b_out[0], tb, b_out[1]], [a_out[0], ta, a_out[1]]],
                         [0.0, 1.0, 0.0],
@@ -898,7 +882,7 @@ impl StreetWorld {
                         curb_top_rgb,
                         SurfaceKind::CurbTop,
                     );
-                    // Outer vertical retaining wall dropping straight down to cut floor / edge ground
+                    // Outer vertical concrete retaining wall dropping straight down to cut floor / edge ground
                     emit_clipped_wall_quad(
                         [[a_out[0], ta, a_out[1]], [b_out[0], tb, b_out[1]], [b_out[0], fb, b_out[1]], [a_out[0], fa, a_out[1]]],
                         [si.out_n[0], 0.0, si.out_n[1]],
@@ -906,7 +890,7 @@ impl StreetWorld {
                         curb_face_rgb,
                         SurfaceKind::RetainingWall,
                     );
-                    // End caps where the parapet run starts/ends
+                    // End caps where the bridge curb run starts/ends
                     let tan_len = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-6);
                     let tx = (b[0] - a[0]) / tan_len;
                     let tz = (b[1] - a[1]) / tan_len;
