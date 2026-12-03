@@ -396,8 +396,8 @@ fn rock(b: &mut Builder, m: u32, subdiv: u32, seed: u32, bedded: bool, blocky: b
         }
         let q = [p[0] * 2.3, p[1] * 2.3, p[2] * 2.3];
         let big = fbm(q, seed, 3);
-        let fine = fbm([q[0] * 4.0, q[1] * 4.0, q[2] * 4.0], seed + 101, 2);
-        r *= 1.0 + 0.05 * big + 0.025 * fine;
+        let fine = fbm([q[0] * 4.5, q[1] * 4.5, q[2] * 4.5], seed + 101, 2);
+        r *= 1.0 + 0.095 * big + 0.048 * fine;
         if bedded {
             // the beds' partings: a thin groove every quarter of the block along the bedding normal.
             let along = p[0] * bed[0] + p[1] * bed[1] + p[2] * bed[2];
@@ -943,8 +943,8 @@ fn shrub_body(b: &mut Builder, mats: &MoundMats, m_sprig: u32, f: eo_landmarks::
         // interior core sprigs below), so omit the solid opaque icosphere completely at
         // lod 0 — eliminating exposed dark spheres peeking under shrubs on steep slopes.
         if lod > 0 {
-            let core_r = r * [0.0f32, 0.58, 1.0][lod as usize];
-            let core_cy = c[1] * [1.0f32, 0.88, 1.0][lod as usize];
+            let core_r = r * [0.0f32, 0.42, 0.92][lod as usize];
+            let core_cy = c[1] * [1.0f32, 0.85, 0.96][lod as usize];
             let first = b.v.len() as u32;
             for p in &unit {
                 let q = [p[0] * 2.2 + c[0] * 3.0, p[1] * 2.2 + c[1] * 3.0, p[2] * 2.2 + c[2] * 3.0];
@@ -966,7 +966,11 @@ fn shrub_body(b: &mut Builder, mats: &MoundMats, m_sprig: u32, f: eo_landmarks::
     }
     // the sprigs, each on a mass weighted by its surface.
     let uv = sprig_cell(f.sprig);
-    let n_cards = if lod == 0 { (f.cards[0] * 5) / 4 } else { f.cards[lod as usize] };
+    let n_cards = match lod {
+        0 => (f.cards[0] * 5) / 4,
+        1 => (f.cards[1] * 6) / 5,
+        _ => f.cards[2],
+    };
     let size = f.card * [1.05f32, 1.7, 2.6][lod as usize];
     let area: f32 = balls.iter().map(|b| b.1 * b.1).sum();
     let mut k = 0u32;
@@ -1262,15 +1266,23 @@ fn mustard(b: &mut Builder, mats: &MeadowMats, m_flower: u32, lod: u32, seed: u3
 /// planting scales it to its host), white (`BLOOM_WHITE`) under the instance
 /// tint, which carries the species' flower colour.
 fn bloom(b: &mut Builder, m: u32, lod: u32, seed: u32) {
-    let w = (eo_landmarks::flora::BLOOM_WHITE.powf(1.0 / 2.2) * 255.0) as u8;
+    let w = (eo_landmarks::flora::BLOOM_WHITE.powf(1.0 / 2.2) * 255.0) as f32;
     let sprays = [9u32, 7, 5][lod as usize];
     for k in 0..sprays {
         let a = hash3(k as i32, 97, 3, seed) * std::f32::consts::TAU;
         let u = 0.25 + 0.75 * hash3(k as i32, 98, 3, seed).sqrt();
-        let top = [0.6 * u * a.cos(), 0.95 - 0.35 * u * u, 0.6 * u * a.sin()];
-        let n = [14u32, 6, 3][lod as usize];
+        let top = [0.58 * u * a.cos(), 0.92 - 0.34 * u * u, 0.58 * u * a.sin()];
+        // Fine coastal scrub florets (coyote brush / buckwheat umbels are 4-10 mm,
+        // NOT giant blank white squares when scaled onto a 2-3 m coastal bush).
+        let n = [18u32, 8, 4][lod as usize];
+        let shade = 0.80 + 0.18 * hash3(k as i32, 99, 3, seed);
+        let col = [
+            (w * shade).clamp(0.0, 255.0) as u8,
+            (w * shade * 0.98).clamp(0.0, 255.0) as u8,
+            (w * shade * 0.91).clamp(0.0, 255.0) as u8,
+        ];
         let base = b.v.len();
-        heads(b, m, n, 0.07, -0.02, 0.06, [0.014f32, 0.024, 0.04][lod as usize], [w, w, w], seed + k * 5);
+        heads(b, m, n, 0.055, -0.02, 0.045, [0.0052f32, 0.0082, 0.0125][lod as usize], col, seed + k * 5);
         for vtx in &mut b.v[base..] {
             vtx.pos[0] += top[0];
             vtx.pos[1] += top[1];
