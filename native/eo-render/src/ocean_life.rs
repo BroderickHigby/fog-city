@@ -609,6 +609,7 @@ impl OceanLife {
             [0.; 4]
         };
         let cell = (p / TILE).floor().as_ivec2();
+        let smooth_step = w.cell.is_some_and(|(ox, oz)| (ox - cell.x).abs().max((oz - cell.y).abs()) == 1);
         if w.cell != Some((cell.x, cell.y)) {
             self.rebuild(&mut w, q, cell, canopy_map, look);
         }
@@ -619,9 +620,9 @@ impl OceanLife {
             }
         }
         if let Some(kelp) = &self.kelp {
-            kelp.update(q, cam, &self.sampler);
+            kelp.update(q, cam, &self.sampler, smooth_step);
             if let Some(life) = &self.reef_life {
-                life.step_far(q, &self.sampler, self.reef, self.coastal_habitat && self.rock_aprons);
+                life.step_far(q, &self.sampler, self.reef, self.coastal_habitat && self.rock_aprons, if smooth_step { 0 } else { 2 });
             }
         }
         if let Some(f) = &self.fish {
@@ -637,7 +638,7 @@ impl OceanLife {
             };
             let reef_cb: Option<&dyn Fn(i32, i32, &[Vec<Instance>; KINDS.len()], bool) -> Vec<Stone>> =
                 self.reef_life.as_ref().map(|_| &get_reef as _);
-            f.rebuild(cell, &self.stone_forms(), &self.sampler, &w.tiles, &piles, reef_cb);
+            f.rebuild(cell, &self.stone_forms(), &self.sampler, &w.tiles, &piles, reef_cb, smooth_step);
             f.prepare(q, cam, clock, diver.map(|d| (d.at, d.velocity)), column);
         }
         let mut view = View {
@@ -743,9 +744,8 @@ impl OceanLife {
                     }
                 }
                 if let Some(life) = &self.reef_life {
-                    for (inst, ext) in life.rock_contacts() {
-                        materials::bed_contact(&mut v, &[inst], ext);
-                    }
+                    let contacts = life.rock_contacts();
+                    materials::bed_contact(&mut v, &contacts, Vec3::new(1.0, reef_life::ROCK_TOP, 1.0));
                 }
             }
             if let Some(texture) = canopy_map {

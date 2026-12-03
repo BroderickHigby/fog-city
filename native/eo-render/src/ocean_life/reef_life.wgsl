@@ -151,18 +151,20 @@ fn rl_rock_cover(i:LifeOut,world:vec3f,n0:vec3f,footprint:f32)->RockCover {
     m=reef_material(14u,world*scan_mul,i.local*scan_mul,dpdx(i.world)*scan_mul,dpdy(i.world)*scan_mul,m,1.);
     let scan_luma=clamp(dot(m.colour,vec3f(.3,.5,.2))*3.4,.35,1.85);
     var bare=select(i.color.rgb*1.08,mix(m.colour*0.98,i.color.rgb*scan_luma*1.12,0.46),REEF_MATERIALS);
-    // Multi-scale wet Franciscan basalt/greywacke pores, mineral speckles and hairline fissures.
-    let mineral_m=rl_fbm(pm*6.8+vec3f(3.7,1.9,8.3));
-    let mineral_f=mix(0.5,stone_noise(pm*26.0+mineral_m*2.4),exp(-16.*footprint));
-    let mineral_g=mix(0.5,stone_noise(pm*68.0),exp(-55.*footprint));
-    let fracture=1.0-smoothstep(0.0,0.11,abs(rl_fbm(pm*4.4+vec3f(2.3,7.1,4.9))-0.5));
-    let vein=smoothstep(0.68,0.92,abs(rl_fbm(pm*9.5+vec3f(14.1,5.3,2.7))-0.5)*2.0);
-    bare=mix(bare,bare*vec3f(1.18,1.16,1.08),vein*0.26)*(0.72+0.34*mineral_m+0.28*(mineral_f-0.5)+0.18*(mineral_g-0.5))*(1.0-0.42*fracture);
-    var n=m.n;
     // Relaxed screen-space filter so centimetre pores, coralline plates & barnacle rosettes
     // stay crisp across 1-6 m instead of fading into smooth clay on rock crowns.
     let fine=exp(-55.*footprint);
     let mid=exp(-14.*footprint);
+    // Multi-scale wet Franciscan basalt/greywacke pores, mineral speckles and hairline fissures.
+    let mineral_m=rl_fbm(pm*6.8+vec3f(3.7,1.9,8.3));
+    var mineral_f=0.5;
+    if mid>.02 { mineral_f=mix(0.5,stone_noise(pm*26.0+mineral_m*2.4),mid); }
+    var mineral_g=0.5;
+    if fine>.02 { mineral_g=mix(0.5,stone_noise(pm*68.0),fine); }
+    let fracture=1.0-smoothstep(0.0,0.11,abs(rl_fbm(pm*4.4+vec3f(2.3,7.1,4.9))-0.5));
+    let vein=smoothstep(0.68,0.92,abs(rl_fbm(pm*9.5+vec3f(14.1,5.3,2.7))-0.5)*2.0);
+    bare=mix(bare,bare*vec3f(1.18,1.16,1.08),vein*0.26)*(0.72+0.34*mineral_m+0.28*(mineral_f-0.5)+0.18*(mineral_g-0.5))*(1.0-0.42*fracture);
+    var n=m.n;
     let up=n0.y;
     let top=smoothstep(.3,.75,up);
     let under=smoothstep(-.1,-.55,up);
@@ -403,7 +405,8 @@ fn rl_life_albedo(i:LifeOut,footprint:f32)->vec3f {
     if CANOPY_LIGHT { sun=-refract(-sun,vec3f(0.,1.,0.),1./1.333); }
     let depth=max(SEA_Y-world.y,0.);
     let region=u32(i.traits.y+.5);
-    let caustic=select(1.0,rl_caustic(world,sun,depth,n.y),region<2u);
+    var caustic=1.0;
+    if region<2u && n.y>-0.08 && depth<22.0 { caustic=rl_caustic(world,sun,depth,n.y); }
     let lambert=max(dot(n,sun),0.);
     var ambient=mix(light.ground.rgb,light.sky.rgb,clamp(.52+.46*n.y,0.,1.))+light.ambient.rgb;
     if CANOPY_LIGHT { ambient+=reef_sky(n)*light.ambient.w*light.environment.w; }

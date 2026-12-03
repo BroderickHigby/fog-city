@@ -81,18 +81,18 @@ pub const CANOPY_DEPTH_M: f32 = 0.8;
 pub const STAGES: [f32; 3] = [0.70, 0.17, 0.13];
 /// The distance bands (m) between the templates: near to mid across the first
 /// pair, mid to far across the second, the far plants fading out across the
-/// third. Measured from the eye to the plant's column. Keeps the 0-17 m
-/// foreground and overhead canopy in the crisp near template without screen-door
-/// dither hand-over holes against Snell's window.
-pub const LOD_M: [f32; 6] = [17.0, 19.5, 26.0, 30.0, 40.0, 46.0];
+/// third. Measured from the eye to the plant's column (horizontal radius in
+/// midwater, so 10.5 m covers a 21 m diameter around the diver in full near
+/// LOD while mid LOD with its 10-haptera holdfast takes over cleanly beyond).
+pub const LOD_M: [f32; 6] = [10.5, 13.0, 20.0, 24.0, 38.0, 44.0];
 /// Tiles each way round the eye's tile with plants (and far rocks): the far
 /// layer reaches `FAR_RING` x 6 m (42 m) at least.
 pub const FAR_RING: i32 = 7;
 /// Far copies of the reef rocks stand from this distance (m): the window draws
 /// its own rocks fully nearer than 10 m (habitat.wgsl).
 const FAR_ROCK_FROM_M: f32 = 8.5;
-/// New tiles generated per frame beyond the window (the window's own tiles at once).
-const TILES_PER_FRAME: usize = 8;
+/// New tiles generated per frame beyond the window (keeps streaming frames under 0.5 ms).
+const TILES_PER_FRAME: usize = 2;
 pub const MAX_INSTANCES: usize = 16384;
 
 pub(super) fn hash(x: i32, z: i32) -> u32 {
@@ -202,7 +202,7 @@ fn rock_top(p: Vec2, rocks: &[Instance], bounds: &[(Vec3, Vec3); 4]) -> Option<f
 
 /// Surface lookup across Franciscan `reef_life::Rock` meshes at `p`: returns
 /// the highest hit `(y, normal)` on a flat-enough upper rock crown (`normal.y >= 0.72`).
-fn reef_rock_top(p: Vec2, rocks: &[super::reef_life::Rock], tris: &[Vec<[Vec3; 3]>]) -> Option<(f32, Vec3)> {
+fn reef_rock_top(p: Vec2, rocks: &[&super::reef_life::Rock], tris: &[Vec<[Vec3; 3]>]) -> Option<(f32, Vec3)> {
     let mut best: Option<(f32, Vec3)> = None;
     for r in rocks {
         let Some(mesh_tris) = tris.get(r.mesh) else { continue };
@@ -216,7 +216,7 @@ fn reef_rock_top(p: Vec2, rocks: &[super::reef_life::Rock], tris: &[Vec<[Vec3; 3
 
 /// Check that the full holdfast footprint (`radius` around `p`) rests on solid rock
 /// without overhanging a cliff dropoff, returning the lowest supporting rim height.
-fn reef_rock_seat(p: Vec2, center_y: f32, radius: f32, rocks: &[super::reef_life::Rock], tris: &[Vec<[Vec3; 3]>]) -> Option<f32> {
+fn reef_rock_seat(p: Vec2, center_y: f32, radius: f32, rocks: &[&super::reef_life::Rock], tris: &[Vec<[Vec3; 3]>]) -> Option<f32> {
     let mut low = center_y;
     for off in [Vec2::new(radius, 0.0), Vec2::new(-radius, 0.0), Vec2::new(0.0, radius), Vec2::new(0.0, -radius)] {
         let mut hit: Option<f32> = None;
@@ -276,6 +276,17 @@ pub fn plants_on_reef(
     if tile_rocks.is_empty() {
         return Vec::new();
     }
+    // Include any neighbouring rock whose footprint can reach inside `[origin, origin + TILE]`.
+    let surface_rocks: Vec<&super::reef_life::Rock> = rocks
+        .iter()
+        .filter(|r| {
+            let reach = r.size.x.max(r.size.z) * 1.15 + 0.35;
+            r.base.x >= origin.x - reach
+                && r.base.x <= origin.x + TILE + reach
+                && r.base.z >= origin.y - reach
+                && r.base.z <= origin.y + TILE + reach
+        })
+        .collect();
     let floor_at = |p: Vec2| -> Option<f32> {
         let g = ((p - origin) / (TILE * 0.5)).clamp(Vec2::ZERO, Vec2::splat(1.999));
         let c = g.floor();
@@ -331,7 +342,7 @@ pub fn plants_on_reef(
                 continue;
             }
             let Some(bed_y) = floor_at(p) else { continue };
-            let Some((rock_y, _n)) = reef_rock_top(p, rocks, tris) else { continue };
+            let Some((rock_y, _n)) = reef_rock_top(p, &surface_rocks, tris) else { continue };
             if rock_y < bed_y + 0.04 {
                 continue;
             }
@@ -350,7 +361,7 @@ pub fn plants_on_reef(
             };
             // Seat gnarled haptera root knot proudly on the rock crown while its -8.5 cm
             // downward root skirt clasps convex boulders cleanly with zero air gap.
-            let Some(seat_y) = reef_rock_seat(p, rock_y, 0.16 * size, rocks, tris) else { continue };
+            let Some(seat_y) = reef_rock_seat(p, rock_y, 0.16 * size, &surface_rocks, tris) else { continue };
             let root_y = rock_y.min(seat_y + 0.045 * size) - 0.015 * size;
             let column = SEA - CANOPY_DEPTH_M - root_y;
             out.push(Plant {
@@ -664,12 +675,14 @@ impl KelpForest {
     }
 
     /// A new window cell: keep the ring's tiles, make the window's own tiles
-    /// now and queue the rest nearest first.
+    /// now and queue the rest nearest first. On a live 1-tile step, only the
+    /// immediate 3x3 ring builds synchronously so crossing frames stay under 10 ms.
     pub fn enter(&self, cell: IVec2, sample: &Sampler) {
         let mut st = self.state.lock().unwrap();
         if st.cell == Some(cell) {
             return;
         }
+        let smooth_step = st.cell.is_some_and(|old| (old.x - cell.x).abs().max((old.y - cell.y).abs()) == 1);
         st.cell = Some(cell);
         let inside = |&(x, z): &(i32, i32), ring: i32| (x - cell.x).abs() <= ring && (z - cell.y).abs() <= ring;
         st.tiles.retain(|k, _| inside(k, FAR_RING));
@@ -686,7 +699,8 @@ impl KelpForest {
         // Farthest first in the list: `pop` takes the nearest.
         missing.sort_by_key(|&(x, z)| std::cmp::Reverse((x - cell.x).pow(2) + (z - cell.y).pow(2)));
         st.pending = missing;
-        while st.pending.last().is_some_and(|k| inside(k, field::RING)) {
+        let sync_ring = if smooth_step { 1 } else { field::RING };
+        while st.pending.last().is_some_and(|k| inside(k, sync_ring)) {
             let (x, z) = st.pending.pop().unwrap();
             self.generate(&mut st, x, z, sample);
         }
@@ -725,13 +739,18 @@ impl KelpForest {
     }
 
     /// Choose the plants and far rocks in view this frame and upload them.
-    pub fn update(&self, q: &wgpu::Queue, cam: &camera::Camera, sample: &Sampler) {
+    /// `defer_gen`: skip background far-tile generation on a live tile-crossing frame
+    /// so `rebuild` and `kelp` never stack CPU work on the same frame.
+    pub fn update(&self, q: &wgpu::Queue, cam: &camera::Camera, sample: &Sampler, defer_gen: bool) {
         let mut guard = self.state.lock().unwrap();
         let st = &mut *guard;
         let Some(cell) = st.cell else { return };
-        for _ in 0..TILES_PER_FRAME {
-            let Some((x, z)) = st.pending.pop() else { break };
-            self.generate(st, x, z, sample);
+        if !defer_gen {
+            let budget = if st.pending.len() > 80 { 8 } else { TILES_PER_FRAME };
+            for _ in 0..budget {
+                let Some((x, z)) = st.pending.pop() else { break };
+                self.generate(st, x, z, sample);
+            }
         }
         let planes = camera::frustum_planes(cam.view_proj());
         let eye = cam.eye;

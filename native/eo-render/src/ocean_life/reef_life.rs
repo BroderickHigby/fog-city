@@ -1104,10 +1104,11 @@ impl ReefLife {
 
     /// Incrementally populate far-ring Franciscan LOD1 rocks (when `--kelp-forest`
     /// and `--reef-life` are both active) and upload when changed.
-    pub fn step_far(&self, q: &wgpu::Queue, sample: &Sampler, reef: bool, rock_aprons: bool) {
+    pub fn step_far(&self, q: &wgpu::Queue, sample: &Sampler, reef: bool, rock_aprons: bool, limit: usize) {
         let mut w = self.window.lock().unwrap();
         let mut built = 0;
-        while built < 8 {
+        let cap = if limit == 0 { 0 } else if w.far_pending.len() > 80 { 8 } else { limit };
+        while built < cap {
             let Some((x, z)) = w.far_pending.pop() else { break };
             let mut groups: [Vec<Instance>; KINDS.len()] = Default::default();
             if reef {
@@ -1166,18 +1167,17 @@ impl ReefLife {
 
     /// All placed Franciscan rocks in the window as contact-shade footprints
     /// (so added Pacific outcrops cast grounded bed contact AO too).
-    pub fn rock_contacts(&self) -> Vec<(Instance, Vec3)> {
+    pub fn rock_contacts(&self) -> Vec<Instance> {
         let w = self.window.lock().unwrap();
         let mut out = Vec::new();
         for t in w.tiles.values() {
             for r in &t.rocks {
                 if r.mesh < FAMILIES {
-                    let inst = Instance {
+                    out.push(Instance {
                         at: [r.base.x, r.base.y, r.base.z, r.yaw],
                         shape: [r.size.x, r.size.y, r.size.z, 0.],
                         traits: [super::field::BOULDER as f32, 0., 0., 1.],
-                    };
-                    out.push((inst, Vec3::new(1.0, ROCK_TOP, 1.0)));
+                    });
                 }
             }
         }

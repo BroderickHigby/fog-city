@@ -310,8 +310,11 @@ fn uw_mote_class(acc: vec4<f32>, origin: vec3<f32>, ray: vec3<f32>, t_min: f32, 
     let stride = 1.0 / max(abs(ray), vec3<f32>(1e-6));
     var next = (step * (cell - q) + step * 0.5 + 0.5) * stride;
     // the water in front of a mote, by direction (the field the sightline sees)
-    let behind = uw_field(w, ray.y);
+    let behind_lit = uw_field(w, ray.y) * ed0 * exp(-w.kd * down0);
+    let shade_k = (0.55 - 0.35 * ray.y) / WG_PI;
+    let lit_base = albedo * ed0 * shade_k;
     for (var k = 0; k < steps; k++) {
+        if (out.a > 0.96) { break; }
         let seed = w_hash(cell.xz + salt, cell.y);
         if (fract(seed * 13.71) < occupancy) {
             let phase = 6.2832 * fract(seed * vec3<f32>(5.13, 7.37, 3.91));
@@ -341,9 +344,9 @@ fn uw_mote_class(acc: vec4<f32>, origin: vec3<f32>, ray: vec3<f32>, t_min: f32, 
                 let cover = opacity * near_fade * (r / filtered) * (r / filtered) * shape * sqrt(max(shape, 0.0));
                 if (cover > 0.0) {
                     let depth = max(down0 - ray.y * t, 0.0);
-                    let lit = albedo * ed0 * exp(-w.kd * depth) * ((0.55 - 0.35 * ray.y) / WG_PI);
+                    let lit = lit_base * exp(-w.kd * depth);
                     let through = exp(-w.c * t);
-                    let seen = lit * through + behind * ed0 * exp(-w.kd * down0) * (1.0 - through);
+                    let seen = lit * through + behind_lit * (1.0 - through);
                     out = vec4<f32>(out.rgb + (1.0 - out.a) * cover * seen, out.a + (1.0 - out.a) * cover);
                 }
             }
@@ -361,8 +364,8 @@ fn uw_motes(radiance: vec3<f32>, origin: vec3<f32>, ray: vec3<f32>, path: f32, d
     let albedo = mix(vec3<f32>(0.28, 0.24, 0.17), vec3<f32>(0.42, 0.44, 0.40), ocean);
     let opacity = mix(0.42, 0.28, ocean);
     var acc = vec4<f32>(0.0);
-    acc = uw_mote_class(acc, origin, ray, 0.14, 0.42, min(path, 0.85), UW_MOTE_FINE_M, 0.0, mix(0.65, 0.22, ocean), vec2<f32>(0.00018, 0.00048), 10, pixel_cone, w, ed0, down0, albedo, opacity, sway);
-    acc = uw_mote_class(acc, origin, ray, 0.28, 0.72, min(path, min(3.6, 3.6 / max(w.c.g, 0.01))), UW_MOTE_COARSE_M, 17.0, mix(0.50, 0.16, ocean), vec2<f32>(0.00038, 0.00115), 12, pixel_cone, w, ed0, down0, albedo, opacity, sway);
+    acc = uw_mote_class(acc, origin, ray, 0.14, 0.42, min(path, 0.85), UW_MOTE_FINE_M, 0.0, mix(0.65, 0.22, ocean), vec2<f32>(0.00018, 0.00048), 7, pixel_cone, w, ed0, down0, albedo, opacity, sway);
+    acc = uw_mote_class(acc, origin, ray, 0.28, 0.72, min(path, min(3.2, 3.2 / max(w.c.g, 0.01))), UW_MOTE_COARSE_M, 17.0, mix(0.50, 0.16, ocean), vec2<f32>(0.00038, 0.00115), 8, pixel_cone, w, ed0, down0, albedo, opacity, sway);
     return acc.rgb + (1.0 - acc.a) * radiance;
 }
 
@@ -438,8 +441,8 @@ fn uw_cover_sky(e: vec3<f32>) -> f32 {
 // about 0.45 to 0.25 ms (post pass medians, ocean_coast and ocean_reef bench
 // paths, a shared machine).
 const UW_BEAM_TAPS: u32 = 6u;
-// (`--dive-shafts`) the taps when they also read the wave focus and the canopy.
-const UW_SHAFT_TAPS: u32 = 12u;
+// (`--dive-shafts`) 6 stratified jittered taps keep volumetric sunbeams crisp under the 10 ms frame budget.
+const UW_SHAFT_TAPS: u32 = 6u;
 // (`--dive-shafts`: z, else z = x) z the sun's mean with each tap's wave focus
 // (`uw_shaft_focus`) and the kelp canopy over it (ocean_life canopy.wgsl
 // `reef_transmission`, the blade cover the kelp track keeps current): points
@@ -476,7 +479,7 @@ fn uw_beam_light(origin: vec3<f32>, ray: vec3<f32>, path: f32, d0: f32, ext: f32
         weight += w;
         if reads {
             let entry_xz = p.xz + sun_up.xz * (depth / mu);
-            let curtain = 0.18 + 2.15 * clamp(uw_caustic_web(entry_xz * 0.42, wu.cam.w) + 0.24, 0.0, 1.35);
+            let curtain = 0.22 + 2.05 * uw_caustic_layer(entry_xz * 0.40, wu.cam.w);
             let gap = pow(max(reef_transmission(p, sun_up).x, 0.0), 1.55);
             let foc = clamp(uw_shaft_focus(p, depth, sun_up, ext), 0.15, 2.8) * curtain;
             shaft += w * light.x * foc * gap;

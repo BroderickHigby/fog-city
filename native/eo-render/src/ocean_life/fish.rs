@@ -1064,6 +1064,7 @@ impl FishLife {
         known: &HashMap<(i32, i32), [Vec<Instance>; KINDS.len()]>,
         piles: &dyn Fn(i32, i32) -> Vec<Instance>,
         reef_rocks: Option<&dyn Fn(i32, i32, &[Vec<Instance>; KINDS.len()], bool) -> Vec<Stone>>,
+        defer: bool,
     ) {
         let mut w = self.window.lock().unwrap();
         if w.cell != Some((cell.x, cell.y)) {
@@ -1071,6 +1072,9 @@ impl FishLife {
             w.tiles.retain(|k, _| near(k, RING + 1));
             w.fish.retain(|k, _| near(k, RING));
             w.cell = Some((cell.x, cell.y));
+        }
+        if defer {
+            return;
         }
         // The window's missing tiles, nearest first, a few placements a frame:
         // a tile's fish need the stones of its eight neighbours, and placing a
@@ -1082,8 +1086,13 @@ impl FishLife {
             .map(|k| ((k.0 - cell.x).pow(2) + (k.1 - cell.y).pow(2), k))
             .collect();
         missing.sort();
-        let mut budget = PLACEMENTS_PER_FRAME;
+        let streaming = !w.fish.is_empty() && missing.len() <= 16;
+        let mut budget = if streaming { 2 } else { PLACEMENTS_PER_FRAME };
+        let mut populated = 0usize;
         for (_, (x, z)) in missing {
+            if streaming && populated >= 2 {
+                return;
+            }
             for dz in -1..=1 {
                 for dx in -1..=1 {
                     let k = (x + dx, z + dz);
@@ -1125,6 +1134,7 @@ impl FishLife {
             let piles = piles(x, z);
             populate(x, z, &TileSite { sampler, stones: &stones, meshes: &self.stone_meshes, piles: &piles }, &mut fish);
             w.fish.insert((x, z), fish);
+            populated += 1;
         }
     }
 
