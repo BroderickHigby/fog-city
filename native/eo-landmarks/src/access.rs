@@ -93,10 +93,11 @@ pub struct Lift {
 }
 
 /// A lift's car (eo-player lift.rs rides it): it stands behind its stop, its doors' line `CAR_SILL_M` behind the
-/// stop's feet; inside `CAR_WIDTH_M` across, `CAR_DEPTH_M` deep and `CAR_HEIGHT_M` high, its two centre-opening
-/// doors `CAR_DOOR_M` wide in all and `CAR_DOOR_H_M` high (INFERRED: a transit lift's stretcher-sized car with a
-/// 42 in door, as the station's reference shows its doors: brushed stainless, a narrow vision panel each).
-pub const CAR_SILL_M: f64 = 0.35;
+/// stop's feet (INFERRED: a person waits about a metre from a lift's doors, clear of them as they open); inside
+/// `CAR_WIDTH_M` across, `CAR_DEPTH_M` deep and `CAR_HEIGHT_M` high, its two centre-opening doors `CAR_DOOR_M`
+/// wide in all and `CAR_DOOR_H_M` high (INFERRED: a transit lift's stretcher-sized car with a 42 in door, as the
+/// station's reference shows its doors: brushed stainless, a narrow vision panel each).
+pub const CAR_SILL_M: f64 = 0.9;
 pub const CAR_WIDTH_M: f64 = 2.0;
 pub const CAR_DEPTH_M: f64 = 1.6;
 pub const CAR_HEIGHT_M: f64 = 2.35;
