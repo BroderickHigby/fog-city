@@ -1,23 +1,23 @@
 {
  "url": "assets/stations/embarcadero/embarcadero-station.glb",
- "sha256": "ebd808c86ffe96aa2e01cb8b65509f5d3a024114689e15765aed041a84aac341",
- "bytes": 49509940,
+ "sha256": "b3c3c068cbaf5339523199f915e4b3e0e8219ea4275cc8d524d7feaca3f25be6",
+ "bytes": 64499904,
  "layout_sha256": "49f530ad16b321c2f51748e25af3e9e4b2b61b56588fd56f1fe955e33e54a797",
  "builder": "scripts/blender-subway/build_embarcadero.py",
- "blender": "4.5.3 LTS",
- "triangles": 859169,
- "meshes": 401,
+ "blender": "5.3.0",
+ "triangles": 1152137,
+ "meshes": 66,
  "bake": {
   "engine": "Cycles",
   "type": "DIFFUSE (direct + indirect, no colour; metals and glass baked as diffuse)",
   "target": "per-vertex colour baked_light (COLOR_0)",
   "encoding": "E = sqrt(L / (1 + L)) per channel; L = E^2 / (1 - E^2)",
-  "samples": 256,
+  "samples": 64,
   "vertex_grid_m": 0.5,
-  "smooth_passes": 3,
+  "smooth_passes": 4,
   "lights": 737,
   "tube_spread_deg": 130.0,
-  "uplight": 0.5
+  "uplight": 0.1
  },
  "materials": [
   "adband0",
@@ -43,8 +43,8 @@
   "exit",
   "fastener",
   "flap",
-  "glass",
   "grate",
+  "guard_glass",
   "housing",
   "indicator",
   "led",
@@ -68,10 +68,13 @@
   "relief",
   "rubber",
   "screen",
+  "shaft_glass",
+  "shaft_glow",
   "sign",
   "sign_face",
   "smoked",
   "steel",
+  "ticket_header",
   "trackbed",
   "trackwall",
   "tube0",
@@ -80,8 +83,9 @@
   "tube3",
   "tunnel",
   "tunnel_lamp",
+  "ui_card",
+  "ui_cyan",
   "warning"
  ],
- "sources": "CC0 textures from external/cc0 (Poly Haven, ambientCG: record in external/cc0/subway-2026-12-01.json); the plan from OpenStreetMap (ODbL, native/eo-landmarks/data/sf-subway.json)",
- "note": "Built by scripts/blender-subway/build_embarcadero.py --export from the deck layout (cargo run -p eo-landmarks --example subway_layout); layout_sha256 ties it to that layout. Regenerate with the script, never by hand."
+ "sources": "CC0 textures from external/cc0 (Poly Haven, ambientCG: record in external/cc0/subway-2026-12-01.json); the plan from OpenStreetMap (ODbL, native/eo-landmarks/data/sf-subway.json)"
 }
