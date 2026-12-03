@@ -65,6 +65,7 @@ mod crown_bake;
 mod foliage;
 mod form;
 pub mod grow2;
+pub mod grow3;
 mod hero;
 mod mesh;
 mod routing;
@@ -227,3 +228,5 @@ mod tests_trunk;
 mod tests_variety;
 #[cfg(test)]
 mod tests_arbor2;
+#[cfg(test)]
+mod tests_arbor3;
