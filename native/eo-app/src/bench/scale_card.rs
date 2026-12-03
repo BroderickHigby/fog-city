@@ -1297,6 +1297,14 @@ mod tests {
     }
 
     #[test]
+    fn the_cards_switches_parse() {
+        let raw = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let a = crate::parse_args_from(&raw(&["--scale-card", "--scale-card-at", "37.75,-122.49", "--scale-card-tolerance", "0.05", "--scale-card-pin", "a=sf-building-ds91422,c=162470893", "--play-look"])).expect("the card's switches parse");
+        assert!(a.bench);
+        assert!(crate::parse_args_from(&raw(&["--scale-card-pin"])).is_err(), "a pin needs a value");
+    }
+
+    #[test]
     fn a_station_beside_an_opening_keeps_off_the_others() {
         // a garage 1..3.5 on a 7.6 m front, the entry 4..5.3: the person stands on the garage's far side
         assert!((beside(1.0, 3.5, 7.6, 0.42, &[(4.0, 5.3)]) - 0.58).abs() < 1e-9);
