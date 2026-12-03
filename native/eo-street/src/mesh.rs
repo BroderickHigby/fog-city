@@ -43,6 +43,19 @@ const FRONTAGE_SAMPLES_MAX: f64 = 64.0;
 /// outline (m): the deepest recess a front cuts (a stucco row's stair porch,
 /// about 5 m), with room to spare; it stops sooner where it leaves the outline.
 const FRONTAGE_INTO_OUTLINE_M: f64 = 6.0;
+/// (`--front-yards`) How far past the walk's back edge the frontage runs on to
+/// a facade set back behind the property line (m): a front yard. INFERRED from
+/// the citywide sample of residential fronts (eo-render `examples/front_yard_scan`:
+/// the facade stands within 10 m of the walk for 94.5 % of them at 1:1); a facade
+/// farther back keeps the ground before it (a deep lawn, a forecourt).
+pub const FRONT_YARD_REACH_M: f64 = 10.0;
+/// (`--front-yards`) The yard is paved at the walk's level only over ground
+/// between this far under it (m; deeper, its side edges would stand as cliffs
+/// over the lowered ground) and `FRONT_YARD_RISE_M` over it (higher, the ground
+/// would show through it: an uphill yard keeps its bank). INFERRED: the lowered
+/// ground in front of houses lies about 0.5 m under the walk (front_yard_scan).
+const FRONT_YARD_DROP_M: f64 = 1.2;
+const FRONT_YARD_RISE_M: f64 = 0.03;
 
 use crate::plan::{self, Approach, CurbStation, Entry, Frame, Node, RampWin};
 use crate::{Layer, StreetWorld};
@@ -772,14 +785,36 @@ impl StreetWorld {
             Some(l) => (l + o.frontage_past_line).max(o.frontage_reach),
             None => o.frontage_reach,
         };
+        // (`--front-yards`) on past the property line to a facade within FRONT_YARD_REACH_M:
+        // the front yard between them is paved at the walk's level too, not left as the
+        // lowered ground. Past where the frontage stopped without it (the property line and
+        // `frontagePastLine`, or without a surveyed line the frontage reach), not over another
+        // street's paving or frontage, nor over ground that rises over the walk or falls far
+        // under it.
+        let yards = crate::grounding::front_yards();
+        let past = to_line.map_or(o.frontage_reach, |l| l + o.frontage_past_line);
+        let far = if yards { far.max(FRONT_YARD_REACH_M) } else { far };
+        let walk_y = if yards {
+            let u = side * (base - 0.1);
+            self.walk_level_beside(f.x + f.nx * u * f.miter, f.z + f.nz * u * f.miter, None)
+        } else {
+            None
+        };
         let step = o.frontage_step.max(0.05);
         let mut t = step;
         while t <= far + 1e-6 {
             let u = side * (base + t);
             let x = f.x + f.nx * u * f.miter;
             let z = f.z + f.nz * u * f.miter;
+            if yards && t > past + 1e-6 && !self.buildings.contains(x, z) {
+                let ground = self.carpet_y(x, z).max(self.edge_ground(x, z));
+                let off = walk_y.is_none_or(|y| ground > y + FRONT_YARD_RISE_M || ground < y - FRONT_YARD_DROP_M);
+                if off || self.paving_level_beside(x, z, Some(ei)).is_some() {
+                    return to_line.unwrap_or(0.0);
+                }
+            }
             if self.buildings.contains(x, z) {
-                let met = if t <= limit + o.frontage_past_line + 1e-6 || to_line.is_none() { t } else { return to_line.unwrap_or(0.0) };
+                let met = if t <= limit + o.frontage_past_line + 1e-6 || to_line.is_none() || yards { t } else { return to_line.unwrap_or(0.0) };
                 // (`--front-walk-floor`) on into the outline, up to FRONTAGE_INTO_OUTLINE_M or
                 // until it leaves it: the recesses and the strips the kit's straightened walls
                 // leave inside it are paved in the walk's own concrete, level with the yard.
