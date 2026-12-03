@@ -1954,7 +1954,7 @@ pub fn is_rt_tree_model(model: u32) -> bool {
         || (V_GARDEN..V_GARDEN + V_GARDEN_SHRUBS).contains(&model)
         || (V_GARDEN_TREE..V_GARDEN_TREE + V_GARDEN_TREES).contains(&model)
         || model >= ARBOR_BASE
-        // (`--shade-fix`) the park specimens, forked park trees and tea trees (shade_fix.rs)
+        // (`--shade-fix`) the park specimens (shade_fix.rs; the forked park trees and tea trees stay out)
         || crate::shade_fix::extra_traced_tree(model)
 }
 
