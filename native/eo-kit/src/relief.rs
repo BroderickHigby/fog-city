@@ -1150,7 +1150,8 @@ fn offset_ring(pts: &[P2], d: f64) -> Vec<P2> {
         let (a, b) = (pts[i], pts[(i + 1) % n]);
         area += a.x * b.z - b.x * a.z;
     }
-    let sign = if area > 0.0 { -1.0 } else { 1.0 };
+    // (x, z) with z the second axis: a ring of positive area turns counter-clockwise, its outside on the right
+    let sign = if area > 0.0 { 1.0 } else { -1.0 };
     let normal = |a: P2, b: P2| {
         let (dx, dz) = (b.x - a.x, b.z - a.z);
         let l = dx.hypot(dz).max(1e-9);
