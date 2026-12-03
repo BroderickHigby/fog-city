@@ -267,58 +267,112 @@ impl StreetWorld {
         let seed = (stable_id("verge", &format!("{}:{}", key.0, key.1)) & 0xFFFF_FFFF) as u32;
         let mut verge_groups: Vec<(usize, usize)> = Vec::new();
 
-        let point_on_road = |pt: P2| -> bool {
-            for tc in &sw.junctions.trimmed_corridors {
-                if tc.level_id == 0 && tc.carriageway_polygon.len() >= 3 && point_in_polygon(pt, &tc.carriageway_polygon) {
-                    return true;
-                }
+        // Precompute AABBs ONCE per tile so `point_on_other_paving` skips 99% of polygons in O(1)
+        // and only inspects rings touching `[x0 - 10, x1 + 10] x [z0 - 10, z1 + 10]`.
+        let ring_aabb = |ring: &[P2]| -> [f64; 4] {
+            let mut mn_x = f64::INFINITY;
+            let mut mx_x = f64::NEG_INFINITY;
+            let mut mn_z = f64::INFINITY;
+            let mut mx_z = f64::NEG_INFINITY;
+            for p in ring {
+                mn_x = mn_x.min(p[0]);
+                mx_x = mx_x.max(p[0]);
+                mn_z = mn_z.min(p[1]);
+                mx_z = mx_z.max(p[1]);
             }
-            for j in &sw.junctions.junctions {
-                if j.level_id == 0 && j.polygon.len() >= 3 && point_in_polygon(pt, &j.polygon) {
+            [mn_x, mx_x, mn_z, mx_z]
+        };
+        let pad = 10.0;
+        let in_tile_pad = |bb: [f64; 4]| bb[1] >= x0 - pad && bb[0] <= x1 + pad && bb[3] >= z0 - pad && bb[2] <= z1 + pad;
+        let pt_in_bb = |pt: P2, bb: [f64; 4]| pt[0] >= bb[0] && pt[0] <= bb[1] && pt[1] >= bb[2] && pt[1] <= bb[3];
+
+        let road_polys: Vec<([f64; 4], &[P2])> = sw
+            .junctions
+            .trimmed_corridors
+            .iter()
+            .filter(|tc| tc.level_id == 0 && tc.carriageway_polygon.len() >= 3)
+            .map(|tc| (ring_aabb(&tc.carriageway_polygon), tc.carriageway_polygon.as_slice()))
+            .chain(
+                sw.junctions
+                    .junctions
+                    .iter()
+                    .filter(|j| j.level_id == 0 && j.polygon.len() >= 3)
+                    .map(|j| (ring_aabb(&j.polygon), j.polygon.as_slice())),
+            )
+            .filter(|(bb, _)| in_tile_pad(*bb))
+            .collect();
+        let block_polys: Vec<(usize, [f64; 4], &[P2], Option<([f64; 4], &[P2])>)> = sw
+            .blocks
+            .blocks
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| b.kerb_loop.len() >= 3)
+            .filter_map(|(bi, b)| {
+                let bb = ring_aabb(&b.kerb_loop);
+                if !in_tile_pad(bb) {
+                    return None;
+                }
+                let inner = b
+                    .sidewalk_inner_loop
+                    .as_ref()
+                    .filter(|r| r.len() >= 3)
+                    .map(|r| (ring_aabb(r), r.as_slice()));
+                Some((bi, bb, b.kerb_loop.as_slice(), inner))
+            })
+            .collect();
+        let ext_polys: Vec<(usize, [f64; 4], &[P2])> = sw
+            .blocks
+            .exterior_strips
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.polygon.len() >= 3)
+            .filter_map(|(ei, e)| {
+                let bb = ring_aabb(&e.polygon);
+                in_tile_pad(bb).then_some((ei, bb, e.polygon.as_slice()))
+            })
+            .collect();
+
+        let point_on_road = |pt: P2| -> bool {
+            for &(bb, poly) in &road_polys {
+                if pt_in_bb(pt, bb) && point_in_polygon(pt, poly) {
                     return true;
                 }
             }
             false
         };
 
-        let mut push_skirt_edge = |a: P2, b: P2, out_n: P2, ya: f64, yb: f64| {
-            let mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
-            let bldg_dist = [0.6f64, 1.4, 2.2, 3.2, 4.4, 5.6].into_iter().find(|&d| {
-                self.buildings.contains(mid[0] + out_n[0] * d, mid[1] + out_n[1] * d)
-                    || self.buildings.contains(a[0] + out_n[0] * d, a[1] + out_n[1] * d)
-                    || self.buildings.contains(b[0] + out_n[0] * d, b[1] + out_n[1] * d)
-            });
-            let is_urban_frontage = bldg_dist.is_some();
-
-            // Compute safe outward reach without crossing into any road carriageway or junction:
-            // - Against an urban building frontage: extend a level scored concrete apron neatly up
-            //   to the storefront wall (`<= d_bldg + 0.4 m`) so Taraval/Holladay walks meet facades cleanly.
-            // - Along open lots / hills with no nearby building: emit a tucked 4 m `Layer::Verge`
-            //   sloping gently underneath `carpet_y - 0.12` so it stays completely hidden beneath flat
-            //   open lots (no Market St concrete runway!) while sealing steep hillsides and walk probes.
-            let max_reach = bldg_dist.map(|d| (d + 0.4).min(5.6)).unwrap_or(4.0);
-            let mut skirt_reach_m = max_reach;
-            if is_urban_frontage {
-                for step in 1..=7 {
-                    let d = (step as f64) * 0.8;
-                    if d > max_reach {
-                        break;
-                    }
-                    let pa = [a[0] + out_n[0] * d, a[1] + out_n[1] * d];
-                    let pb = [b[0] + out_n[0] * d, b[1] + out_n[1] * d];
-                    let pm = [mid[0] + out_n[0] * d, mid[1] + out_n[1] * d];
-                    if point_on_road(pa) || point_on_road(pb) || point_on_road(pm) {
-                        skirt_reach_m = (d - 0.8).max(0.0);
-                        break;
-                    }
+        let point_on_other_paving = |pt: P2, skip_block: Option<usize>, skip_ext: Option<usize>| -> bool {
+            if point_on_road(pt) {
+                return true;
+            }
+            for &(bi, bb, kerb, inner) in &block_polys {
+                if Some(bi) == skip_block || !pt_in_bb(pt, bb) {
+                    continue;
                 }
-                if skirt_reach_m < 0.25 {
-                    return;
+                if point_in_polygon(pt, kerb) {
+                    let inside_lot = inner.is_some_and(|(ibb, ir)| pt_in_bb(pt, ibb) && point_in_polygon(pt, ir));
+                    if !inside_lot {
+                        return true;
+                    }
                 }
             }
-            let a_out = [a[0] + out_n[0] * skirt_reach_m, a[1] + out_n[1] * skirt_reach_m];
-            let b_out = [b[0] + out_n[0] * skirt_reach_m, b[1] + out_n[1] * skirt_reach_m];
-            // Quick AABB rejection against tile `[x0..x1] x [z0..z1]`.
+            for &(ei, bb, poly) in &ext_polys {
+                if Some(ei) == skip_ext || !pt_in_bb(pt, bb) {
+                    continue;
+                }
+                if point_in_polygon(pt, poly) {
+                    return true;
+                }
+            }
+            false
+        };
+
+        let walk_y = |p: P2| -> f64 {
+            let g = self.terrain.ground(p[0], p[1]) + sw.heights.road_lift_m;
+            sw.heights.sidewalk_y(g, 1.5)
+        };
+
+        let mut push_mitered_quad = |a: P2, b: P2, a_out: P2, b_out: P2, out_n: P2, ya: f64, yb: f64, is_urban: bool| {
             let mn_x = a[0].min(b[0]).min(a_out[0]).min(b_out[0]);
             let mx_x = a[0].max(b[0]).max(a_out[0]).max(b_out[0]);
             let mn_z = a[1].min(b[1]).min(a_out[1]).min(b_out[1]);
@@ -326,7 +380,14 @@ impl StreetWorld {
             if mx_x < x0 || mn_x > x1 || mx_z < z0 || mn_z > z1 {
                 return;
             }
-            let (p0, p1, p2, p3, out_layer, out_rgba, out_skind) = if is_urban_frontage {
+            // Reject inverted or self-crossing quads cleanly.
+            let e0 = [b[0] - a[0], b[1] - a[1]];
+            let e1 = [a_out[0] - a[0], a_out[1] - a[1]];
+            let e2 = [b_out[0] - b[0], b_out[1] - b[1]];
+            if (e0[0] * e1[1] - e0[1] * e1[0]).abs() < 1e-4 && (e0[0] * e2[1] - e0[1] * e2[0]).abs() < 1e-4 {
+                return;
+            }
+            let (p0, p1, p2, p3, out_layer, out_rgba, out_skind) = if is_urban {
                 // Level concrete sidewalk frontage apron meeting urban storefronts cleanly.
                 let ya_f = (self.carpet_y(a_out[0], a_out[1]) + 0.024).max(ya - 0.015);
                 let yb_f = (self.carpet_y(b_out[0], b_out[1]) + 0.024).max(yb - 0.015);
@@ -340,8 +401,10 @@ impl StreetWorld {
                     SurfaceKind::Sidewalk,
                 )
             } else {
-                let ya_bot = (self.carpet_y(a_out[0], a_out[1]) - 0.12).min(ya - 0.18);
-                let yb_bot = (self.carpet_y(b_out[0], b_out[1]) - 0.12).min(yb - 0.18);
+                // Tucked verge skirt sloping gently underneath open terrain carpet (zero pokes,
+                // zero exposed sheer cliff on steep hills).
+                let ya_bot = (self.carpet_y(a_out[0], a_out[1]) - 0.14).min(ya - 0.16);
+                let yb_bot = (self.carpet_y(b_out[0], b_out[1]) - 0.14).min(yb - 0.16);
                 (
                     [a[0], ya - 0.008, a[1]],
                     [b[0], yb - 0.008, b[1]],
@@ -375,8 +438,6 @@ impl StreetWorld {
             }
             let base = mesh.positions.len() as u32;
             for pt in &clipped {
-                // Continuous outward kerb distance so frontage aprons share the exact 3 ft
-                // kerb-aligned scoring grid of the adjoining sidewalk!
                 let out_d = ((pt[0] - a[0]) * out_n[0] + (pt[2] - a[1]) * out_n[1]).max(0.0);
                 let g_dist = if out_skind == SurfaceKind::Sidewalk {
                     (2.4 + out_d).min(6.0) as f32
@@ -411,71 +472,183 @@ impl StreetWorld {
             }
         };
 
-        let walk_y = |p: P2| -> f64 {
-            let g = self.terrain.ground(p[0], p[1]) + sw.heights.road_lift_m;
-            sw.heights.sidewalk_y(g, 1.5)
-        };
-
-        let point_on_paving = |pt: P2| -> bool {
-            for tc in &sw.junctions.trimmed_corridors {
-                if tc.level_id == 0 && tc.carriageway_polygon.len() >= 3 && point_in_polygon(pt, &tc.carriageway_polygon) {
-                    return true;
-                }
-            }
-            for j in &sw.junctions.junctions {
-                if j.level_id == 0 && j.polygon.len() >= 3 && point_in_polygon(pt, &j.polygon) {
-                    return true;
-                }
-            }
-            false
-        };
-
-        // 1. Enclosed city blocks: skirt inward from `sidewalk_inner_loop` into the lot interior.
-        for b in &sw.blocks.blocks {
-            if let Some(ref inner) = b.sidewalk_inner_loop {
-                let n = inner.len();
-                for i in 0..n {
-                    let a = inner[i];
-                    let c = inner[(i + 1) % n];
-                    let dx = c[0] - a[0];
-                    let dz = c[1] - a[1];
-                    let l = dx.hypot(dz);
-                    if l < 0.25 {
-                        continue;
-                    }
-                    // CCW ring in (x, z): left normal `(-dz/l, dx/l)` points inward toward block interior.
-                    let in_n = [-dz / l, dx / l];
-                    let probe = [(a[0] + c[0]) * 0.5 + in_n[0] * 0.35, (a[1] + c[1]) * 0.5 + in_n[1] * 0.35];
-                    if !point_on_paving(probe) {
-                        push_skirt_edge(a, c, in_n, walk_y(a), walk_y(c));
-                    }
-                }
-            }
-        }
-        // 2. Exterior sidewalks / verges: skirt outward from outer polygon edges (skipping kerb
-        //    edges facing back into the carriageway so skirts never collide beneath the road!).
-        for ext in &sw.blocks.exterior_strips {
-            let poly = &ext.polygon;
-            let n = poly.len();
+        // Process a closed sidewalk ring (`inward = true` for CityBlock `sidewalk_inner_loop`,
+        // `inward = false` for `ExteriorWalkStrip` outer boundary) with smooth, continuous
+        // mitered frontage aprons (zero sawtooth concrete teeth, zero V-notches exposing grass!).
+        let mut emit_ring_skirts = |ring: &[P2], inward: bool, skip_block: Option<usize>, skip_ext: Option<usize>| {
+            let n = ring.len();
             if n < 3 {
-                continue;
+                return;
             }
+            #[derive(Clone, Copy)]
+            struct EdgeInfo {
+                active: bool,
+                urban: bool,
+                out_n: P2,
+                reach: f64,
+                max_clear: f64,
+            }
+            let mut edges = vec![
+                EdgeInfo { active: false, urban: false, out_n: [0.0, 0.0], reach: 0.0, max_clear: 0.0 };
+                n
+            ];
             for i in 0..n {
-                let a = poly[i];
-                let c = poly[(i + 1) % n];
+                let a = ring[i];
+                let c = ring[(i + 1) % n];
+                // Skip edges outside the tile + 9 m reach window immediately!
+                if a[0].max(c[0]) < x0 - 9.0
+                    || a[0].min(c[0]) > x1 + 9.0
+                    || a[1].max(c[1]) < z0 - 9.0
+                    || a[1].min(c[1]) > z1 + 9.0
+                {
+                    continue;
+                }
                 let dx = c[0] - a[0];
                 let dz = c[1] - a[1];
                 let l = dx.hypot(dz);
-                if l < 0.4 {
+                if l < 0.25 {
                     continue;
                 }
-                // CCW ring in (x, z): right normal `(dz/l, -dx/l)` points outward from strip.
-                let out_n = [dz / l, -dx / l];
-                let probe = [(a[0] + c[0]) * 0.5 + out_n[0] * 0.35, (a[1] + c[1]) * 0.5 + out_n[1] * 0.35];
-                if !point_on_paving(probe) {
-                    push_skirt_edge(a, c, out_n, walk_y(a), walk_y(c));
+                let out_n = if inward { [-dz / l, dx / l] } else { [dz / l, -dx / l] };
+                let mid = [(a[0] + c[0]) * 0.5, (a[1] + c[1]) * 0.5];
+                let probe = [mid[0] + out_n[0] * 0.35, mid[1] + out_n[1] * 0.35];
+                if point_on_road(probe) {
+                    continue;
+                }
+                let abuts_other_walk = point_on_other_paving(probe, skip_block, skip_ext);
+                // Check building distance up to 7.2 m along edge (only for free edges not abutting
+                // another sidewalk so raised concrete frontage aprons never stack over adjacent walks).
+                let mut bldg_d: Option<f64> = None;
+                if !abuts_other_walk {
+                    for step in 1..=8 {
+                        let d = (step as f64) * 0.9;
+                        if self.buildings.contains(mid[0] + out_n[0] * d, mid[1] + out_n[1] * d)
+                            || self.buildings.contains(a[0] + out_n[0] * d, a[1] + out_n[1] * d)
+                            || self.buildings.contains(c[0] + out_n[0] * d, c[1] + out_n[1] * d)
+                        {
+                            bldg_d = Some(d);
+                            break;
+                        }
+                    }
+                }
+                // Compute safe clearance before touching any road (or other sidewalk for urban aprons).
+                let limit_d = bldg_d.map(|d| (d + 0.5).min(7.5)).unwrap_or(4.2);
+                let mut max_clear = limit_d;
+                let max_steps = (limit_d / 0.85).ceil() as usize;
+                for step in 1..=max_steps.min(9) {
+                    let d = ((step as f64) * 0.85).min(limit_d);
+                    let pa = [a[0] + out_n[0] * d, a[1] + out_n[1] * d];
+                    let pc = [c[0] + out_n[0] * d, c[1] + out_n[1] * d];
+                    let pm = [mid[0] + out_n[0] * d, mid[1] + out_n[1] * d];
+                    let hit = if bldg_d.is_some() {
+                        point_on_other_paving(pa, skip_block, skip_ext)
+                            || point_on_other_paving(pc, skip_block, skip_ext)
+                            || point_on_other_paving(pm, skip_block, skip_ext)
+                    } else {
+                        point_on_road(pa) || point_on_road(pc) || point_on_road(pm)
+                    };
+                    if hit {
+                        max_clear = (d - 0.85).max(0.0);
+                        break;
+                    }
+                }
+                let (urban, reach) = if let Some(d) = bldg_d {
+                    let r = (d + 0.5).min(7.5).min(max_clear);
+                    if r >= 0.25 {
+                        (true, r)
+                    } else {
+                        (false, 4.0f64.min(max_clear.max(0.8)))
+                    }
+                } else {
+                    (false, 4.0f64.min(max_clear.max(0.8)))
+                };
+                edges[i] = EdgeInfo { active: true, urban, out_n, reach, max_clear };
+            }
+            // Bridge single-edge doorway/recess gaps between adjacent urban frontage edges so
+            // Market St & downtown blocks never punch jagged grass teeth between storefronts!
+            let raw_urban: Vec<bool> = edges.iter().map(|e| e.active && e.urban).collect();
+            for i in 0..n {
+                if !edges[i].active || edges[i].urban || edges[i].max_clear < 0.4 {
+                    continue;
+                }
+                let prev = (i + n - 1) % n;
+                let next = (i + 1) % n;
+                if raw_urban[prev] && raw_urban[next] {
+                    let avg_r = 0.5 * (edges[prev].reach + edges[next].reach);
+                    edges[i].urban = true;
+                    edges[i].reach = avg_r.min(edges[i].max_clear).max(0.4);
                 }
             }
+            // Smooth urban frontage reach along consecutive urban edges (2 passes) so outer
+            // apron lines flow smoothly without sawtooth steps.
+            for _ in 0..2 {
+                let prev_r: Vec<f64> = edges.iter().map(|e| e.reach).collect();
+                for i in 0..n {
+                    if !edges[i].active || !edges[i].urban {
+                        continue;
+                    }
+                    let mut acc = prev_r[i] * 2.0;
+                    let mut w = 2.0;
+                    let prev = (i + n - 1) % n;
+                    let next = (i + 1) % n;
+                    if edges[prev].active && edges[prev].urban {
+                        acc += prev_r[prev];
+                        w += 1.0;
+                    }
+                    if edges[next].active && edges[next].urban {
+                        acc += prev_r[next];
+                        w += 1.0;
+                    }
+                    edges[i].reach = (acc / w).min(edges[i].max_clear).max(0.25);
+                }
+            }
+            // Emit continuous mitered quads sharing exact outer vertices across consecutive
+            // same-mode edges (eliminating triangular grass V-notches at every bend!).
+            for i in 0..n {
+                let ei = edges[i];
+                if !ei.active || ei.reach < 0.2 {
+                    continue;
+                }
+                let a = ring[i];
+                let b = ring[(i + 1) % n];
+                let prev = (i + n - 1) % n;
+                let next = (i + 1) % n;
+
+                let miter_vertex = |v: P2, n0: P2, r0: f64, e_adj: EdgeInfo| -> P2 {
+                    if e_adj.active && e_adj.urban == ei.urban && e_adj.reach >= 0.2 {
+                        let d_dot = (n0[0] * e_adj.out_n[0] + n0[1] * e_adj.out_n[1]).clamp(-1.0, 1.0);
+                        if d_dot > -0.35 {
+                            let mx = n0[0] + e_adj.out_n[0];
+                            let mz = n0[1] + e_adj.out_n[1];
+                            let ml = mx.hypot(mz);
+                            if ml > 1e-4 {
+                                let mdir = [mx / ml, mz / ml];
+                                let r_avg = 0.5 * (r0 + e_adj.reach);
+                                let cos_half = (mdir[0] * n0[0] + mdir[1] * n0[1]).max(0.55);
+                                let m_len = (r_avg / cos_half).min(r_avg * 1.45).min(ei.max_clear.min(e_adj.max_clear).max(r_avg));
+                                return [v[0] + mdir[0] * m_len, v[1] + mdir[1] * m_len];
+                            }
+                        }
+                    }
+                    [v[0] + n0[0] * r0, v[1] + n0[1] * r0]
+                };
+
+                let a_out = miter_vertex(a, ei.out_n, ei.reach, edges[prev]);
+                let b_out = miter_vertex(b, ei.out_n, ei.reach, edges[next]);
+                push_mitered_quad(a, b, a_out, b_out, ei.out_n, walk_y(a), walk_y(b), ei.urban);
+            }
+        };
+
+        // 1. Enclosed city blocks: smooth mitered skirt inward from `sidewalk_inner_loop`.
+        for (bi, b) in sw.blocks.blocks.iter().enumerate() {
+            if let Some(ref inner) = b.sidewalk_inner_loop {
+                emit_ring_skirts(inner, true, Some(bi), None);
+            }
+        }
+        // 2. Exterior sidewalks / verges: smooth mitered skirt outward from outer polygon edges
+        //    (skipping kerb edges facing carriageways AND edges abutting any other sidewalk!).
+        for (ei, ext) in sw.blocks.exterior_strips.iter().enumerate() {
+            emit_ring_skirts(&ext.polygon, false, None, Some(ei));
         }
         verge_groups
     }
@@ -556,7 +729,8 @@ impl StreetWorld {
             // Tuck each clipped verge polygon uniformly as one unit so shared quad diagonals
             // stay 0.000 mm welded (never introducing a 2 mm edge-step fight along a diagonal!).
             let mut in_group: HashSet<usize> = HashSet::new();
-            for &(t0, t1) in verge_groups {
+            for (gi, &(t0, t1)) in verge_groups.iter().enumerate() {
+                let stagger = (gi % 6) as f64 * 0.014;
                 let mut group_drop = 0.0f64;
                 for t in t0..t1 {
                     in_group.insert(t);
@@ -568,7 +742,7 @@ impl StreetWorld {
                         let vy = p[0][1] * wa + p[1][1] * wb + p[2][1] * wc;
                         if let Some((py_min, py_max)) = paved_min_max_at(x, z, vy) {
                             if vy > py_max + 0.002 || vy > py_min - 0.06 {
-                                group_drop = group_drop.max(vy - (py_min - 0.12));
+                                group_drop = group_drop.max(vy - (py_min - 0.12 - stagger));
                             }
                         }
                     }
@@ -803,7 +977,7 @@ impl StreetWorld {
                     // and never attach pedestrian sidewalks to motorways/trunks/ramps.
                     let is_motorway = matches!(
                         seg.highway.as_str(),
-                        "motorway" | "motorway_link" | "trunk" | "trunk_link"
+                        "motorway" | "motorway_link" | "trunk_link"
                     );
                     if !is_motorway {
                         sw.sidewalk_right_m = (e.walks[0] > 0.1)

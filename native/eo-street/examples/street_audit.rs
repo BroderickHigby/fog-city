@@ -504,11 +504,25 @@ fn main() -> Result<()> {
     let mut sample_step: usize = 1;
     let mut json_out: Option<String> = None;
     let mut skip_streetscape_tiles = false;
+    let mut check_walk_holes = false;
+    let mut probes: Vec<(String, f64, f64)> = Vec::new();
     let mut idx = 0;
     while idx < args.len() {
         match args[idx].as_str() {
             "--streetscape" => streetscape_mode = true,
             "--skip-streetscape-tiles" => skip_streetscape_tiles = true,
+            "--walk-holes" => check_walk_holes = true,
+            "--probe" => {
+                idx += 1;
+                if let Some(spec) = args.get(idx) {
+                    let parts: Vec<&str> = spec.split(':').collect();
+                    if parts.len() == 3 {
+                        if let (Ok(x), Ok(z)) = (parts[1].parse::<f64>(), parts[2].parse::<f64>()) {
+                            probes.push((parts[0].to_string(), x, z));
+                        }
+                    }
+                }
+            }
             "--sample" => {
                 idx += 1;
                 sample_step = args.get(idx).and_then(|s| s.parse().ok()).unwrap_or(1).max(1);
@@ -555,6 +569,154 @@ fn main() -> Result<()> {
         w.plan.nodes.len(),
         w.tiles.len()
     );
+
+    if check_walk_holes {
+        let mut keys = w.tile_keys();
+        keys.sort_unstable();
+        let step = sample_step.max(1);
+        let (mut wp, mut wh, mut fights) = (0usize, 0usize, 0usize);
+        let mut by_hw: BTreeMap<String, usize> = BTreeMap::new();
+        for k in keys.into_iter().step_by(step) {
+            let _ = w.cached_mesh(k);
+            let refs = w.tiles[&k].clone();
+            for (ei, i) in refs.spans {
+                let (ei, i) = (ei as usize, i as usize);
+                let e = &w.plan.entries[ei];
+                let g = &w.geoms[ei];
+                let s = (g.stations[i].s + g.stations[i + 1].s) / 2.0;
+                if s < e.s0() + 1.0 || s > e.s1() - 1.0 || e.in_yield_span(s) {
+                    continue;
+                }
+                let f = e.frame(s, false);
+                for kk in -3..=3 {
+                    let p = f.at(e.half * 0.9 * kk as f64 / 3.0);
+                    let mut hs = w.paved_heights(p[0], p[1]);
+                    hs.sort_by(|x, y| x.partial_cmp(y).unwrap());
+                    if hs.windows(2).any(|q| q[1] - q[0] > 0.0005 && q[1] - q[0] < 0.008) {
+                        if fights < 8 {
+                            println!("FIGHT at {:?} tile={:?}: {:?}", p, k, w.paved_layers(p[0], p[1]));
+                        }
+                        fights += 1;
+                    }
+                }
+                for (kk, side) in [(0usize, 1.0f64), (1, -1.0)] {
+                    let walk = e.walks[kk];
+                    if walk < w.o.min_sidewalk_width || e.walk_yield_spans[kk].iter().any(|sp| s >= sp[0] && s <= sp[1]) {
+                        continue;
+                    }
+                    let p = f.at(side * (e.half + walk * 0.5));
+                    wp += 1;
+                    if w.paved_heights(p[0], p[1]).is_empty() {
+                        wh += 1;
+                        let seg = &w.city.segments[e.road];
+                        *by_hw.entry(seg.highway.clone()).or_default() += 1;
+                        if wh <= 20 {
+                            println!(
+                                "WALK_HOLE #{wh}: tile={:?} '{}' hw={} half={:.1} walk={:.1} p=({:.1},{:.1})",
+                                k, seg.street_name, seg.highway, e.half, walk, p[0], p[1]
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        println!("SUMMARY (step={step}): walk_holes={wh}/{wp} ({:.3}%), fights={fights}, by_hw={by_hw:?}",
+            100.0 * wh as f64 / wp.max(1) as f64);
+        return Ok(());
+    }
+
+    if !probes.is_empty() {
+        for (pname, px, pz) in &probes {
+            let (px, pz) = (*px, *pz);
+            let tk = eo_street::tile_key(px, pz);
+            println!("\n==================== PROBE {pname} ({px:.1}, {pz:.1}) tile={tk:?} ====================");
+            println!("  tile rect: x=[{:.1}..{:.1}] z=[{:.1}..{:.1}] ground={:.2} carpet={:.2} paved_at={:?} layer={:?}",
+                tk.0 as f64 * 128.0, (tk.0 + 1) as f64 * 128.0,
+                tk.1 as f64 * 128.0, (tk.1 + 1) as f64 * 128.0,
+                w.ground(px, pz), w.carpet_y(px, pz), w.paved_at(px, pz), w.paved_layer_at(px, pz));
+            let go = w.ground_overlay(tk);
+            let mut go_hits = Vec::new();
+            for (ti, &l) in go.layers.iter().enumerate() {
+                let a = go.positions[go.indices[3*ti] as usize];
+                let b = go.positions[go.indices[3*ti+1] as usize];
+                let c = go.positions[go.indices[3*ti+2] as usize];
+                let det = (b[2]-c[2])*(a[0]-c[0]) + (c[0]-b[0])*(a[2]-c[2]);
+                if det.abs() < 1e-9 { continue; }
+                let w0 = ((b[2]-c[2])*(px as f32 - c[0]) + (c[0]-b[0])*(pz as f32 - c[2])) / det;
+                let w1 = ((c[2]-a[2])*(px as f32 - c[0]) + (a[0]-c[0])*(pz as f32 - c[2])) / det;
+                let w2 = 1.0 - w0 - w1;
+                if w0 >= -1e-4 && w1 >= -1e-4 && w2 >= -1e-4 {
+                    go_hits.push((l, w0*a[1] + w1*b[1] + w2*c[1]));
+                }
+            }
+            if !go_hits.is_empty() {
+                println!("  GROUND_OVERLAY hits: {:?} (plaza_y={:.2})", go_hits, w.ground(px, pz) + w.o.footway_lift);
+            }
+            if let Some(sw) = w.streetscape_tile(tk) {
+                println!("  StreetscapeWorld: corridors={} clusters={} junctions={} blocks={} ext_strips={} walls={} markings={}",
+                    sw.network.corridors.len(), sw.network.clusters.len(),
+                    sw.junctions.junctions.len(), sw.blocks.blocks.len(),
+                    sw.blocks.exterior_strips.len(), sw.heights.retaining_walls.len(),
+                    sw.contract.markings.len());
+                for (ci, c) in sw.network.corridors.iter().enumerate() {
+                    let bb = eo_streetscape::geom2d::bbox(&c.points);
+                    if px >= bb.0[0] - 35.0 && px <= bb.1[0] + 35.0 && pz >= bb.0[1] - 35.0 && pz <= bb.1[1] + 35.0 {
+                        let sec = &sw.sections[ci];
+                        let tc = &sw.junctions.trimmed_corridors[ci];
+                        let p0 = c.points[0];
+                        let p1 = *c.points.last().unwrap();
+                        let prof = &sw.heights.profiles[ci];
+                        let y0 = prof.datums_y.first().copied().unwrap_or(0.0);
+                        let y1 = prof.datums_y.last().copied().unwrap_or(0.0);
+                        let strips: Vec<String> = sec.strips.iter().map(|s| format!("{:?}({:.1})", s.kind, s.u_hi - s.u_lo)).collect();
+                        println!("    CORR[{ci}] '{}' hw={} lvl={} {:?} oneway={:?} half=({:.1},{:.1}) walk=({:.1},{:.1}) trim=({:.1},{:.1}) p0=({:.1},{:.1}) p1=({:.1},{:.1}) y=({:.2},{:.2}) strips=[{}]",
+                            c.name, c.highway, c.level_id, c.level_kind, c.oneway,
+                            sec.carriage_left_m, sec.carriage_right_m,
+                            sec.walk_left_m, sec.walk_right_m, tc.trim_start_m, tc.trim_end_m,
+                            p0[0], p0[1], p1[0], p1[1], y0, y1, strips.join(","));
+                    }
+                }
+                for (ji, j) in sw.junctions.junctions.iter().enumerate() {
+                    let bb = eo_streetscape::geom2d::bbox(&j.polygon);
+                    if px >= bb.0[0] - 35.0 && px <= bb.1[0] + 35.0 && pz >= bb.0[1] - 35.0 && pz <= bb.1[1] + 35.0 {
+                        println!("    JUNC[{ji}] cluster={} lvl={} legs={} fillets={} poly_v={} holes={} bbox=({:.1}..{:.1},{:.1}..{:.1})",
+                            j.cluster_id, j.level_id, j.leg_mouths.len(), j.corner_fillets.len(),
+                            j.polygon.len(), j.holes.len(), bb.0[0], bb.1[0], bb.0[1], bb.1[1]);
+                    }
+                }
+                for (bi, b) in sw.blocks.blocks.iter().enumerate() {
+                    let bb = eo_streetscape::geom2d::bbox(&b.kerb_loop);
+                    if px >= bb.0[0] - 25.0 && px <= bb.1[0] + 25.0 && pz >= bb.0[1] - 25.0 && pz <= bb.1[1] + 25.0 {
+                        println!("    BLOCK[{bi}] area={:.1} solid={} sw_inner={} bbox=({:.1}..{:.1},{:.1}..{:.1})",
+                            b.area_m2, b.solid_pedestrian_island, b.sidewalk_inner_loop.is_some(),
+                            bb.0[0], bb.1[0], bb.0[1], bb.1[1]);
+                    }
+                }
+                for (ei, ext) in sw.blocks.exterior_strips.iter().enumerate() {
+                    let bb = eo_streetscape::geom2d::bbox(&ext.polygon);
+                    if px >= bb.0[0] - 25.0 && px <= bb.1[0] + 25.0 && pz >= bb.0[1] - 25.0 && pz <= bb.1[1] + 25.0 {
+                        println!("    EXT[{ei}] corr={} side={} kind={:?} area={:.1} bbox=({:.1}..{:.1},{:.1}..{:.1})",
+                            ext.corridor_idx, ext.side, ext.kind, eo_streetscape::geom2d::polygon_area(&ext.polygon),
+                            bb.0[0], bb.1[0], bb.0[1], bb.1[1]);
+                    }
+                }
+                for (wi, rw) in sw.heights.retaining_walls.iter().enumerate() {
+                    if (rw.a_top[0] - px).hypot(rw.a_top[2] - pz) < 35.0 {
+                        println!("    WALL[{wi}] corr={} side={} a_top=({:.1},{:.2},{:.1}) b_top=({:.1},{:.2},{:.1}) drop={:.2}m",
+                            rw.corridor_idx, rw.side, rw.a_top[0], rw.a_top[1], rw.a_top[2],
+                            rw.b_top[0], rw.b_top[1], rw.b_top[2], rw.a_top[1] - rw.a_bot[1]);
+                    }
+                }
+            }
+            let mesh = w.tile_mesh(tk);
+            let mut layer_counts: BTreeMap<String, usize> = BTreeMap::new();
+            for &l in &mesh.layers {
+                *layer_counts.entry(format!("{l:?}")).or_default() += 1;
+            }
+            println!("  TileMesh tris={} layers={:?}", mesh.layers.len(), layer_counts);
+        }
+        return Ok(());
+    }
 
     let entry_index = SpatialEntryIndex::build(&w);
 
