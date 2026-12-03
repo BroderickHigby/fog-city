@@ -682,6 +682,18 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             let cam = crate::park::conservatory_camera(&world, aspect, args.far);
             segs.push(Segment { name: "park_conservatory", description: "Standing on the Conservatory Valley garden path".into(), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
         }
+        if only.iter().any(|s| s == "park_conservatory_interior") {
+            let cam = crate::park::conservatory_interior_camera(&world, aspect, args.far);
+            segs.push(Segment { name: "park_conservatory_interior", description: "Eye-level inside the Conservatory South Vestibule / Central Palm Dome".into(), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
+        }
+        if only.iter().any(|s| s == "park_conservatory_wing") {
+            let cam = crate::park::conservatory_wing_camera(&world, aspect, args.far);
+            segs.push(Segment { name: "park_conservatory_wing", description: "Eye-level inside the Conservatory West Aquatic Plants wing".into(), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
+        }
+        if only.iter().any(|s| s == "park_conservatory_east") {
+            let cam = crate::park::conservatory_east_wing_camera(&world, aspect, args.far);
+            segs.push(Segment { name: "park_conservatory_east", description: "Eye-level inside the Conservatory East Potted Plants wing".into(), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
+        }
         // Match the standing and aerial review cameras for the cycling oval.
         for (name, description, eye, target, fov) in [
             ("park_cycle_verge", "Standing at the mown edge of the cycle track",
@@ -714,6 +726,10 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         if only.iter().any(|s| s == "park_flowerbeds") {
             let cam = crate::park::flowerbed_camera(&world, aspect, args.far);
             segs.push(Segment { name: "park_flowerbeds", description: "At the eastern Conservatory beds at player eye height".into(), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
+        }
+        if only.iter().any(|s| s == "park_windmill_interior") {
+            let cam = crate::park::windmill_interior_camera(&world, aspect, args.far);
+            segs.push(Segment { name: "park_windmill_interior", description: "Eye-level inside the Dutch Windmill octagonal timber ground chamber".into(), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
         }
         segs.retain(|s| only.iter().any(|o| o == s.name));
     }
@@ -2153,8 +2169,16 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             // (the frames were captured at the default noon, clear, before).
             let sky = sky_shots::enter(&renderer, args, seg.name);
             for i in frames {
-                // a frame looking into a wall or standing in a building moves on along the path.
-                let (i, moved) = clear_path_frame(seg, i, total);
+                // a frame looking into a wall or standing in a building moves on along the path
+                // (except interior showcase segments which intentionally stand inside walkable landmarks).
+                let is_interior = matches!(
+                    seg.name,
+                    "park_conservatory_interior"
+                        | "park_conservatory_wing"
+                        | "park_conservatory_east"
+                        | "park_windmill_interior"
+                );
+                let (i, moved) = if is_interior { (i, None) } else { clear_path_frame(seg, i, total) };
                 if let Some(m) = moved {
                     println!("capture: {}: {m}", seg.name);
                 }
