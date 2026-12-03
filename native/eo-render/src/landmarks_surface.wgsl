@@ -1605,17 +1605,12 @@ fn lm_oak_vertical(
     if (keep_fine > 0.01) {
         let gx = lm_oak_vertical_sample(world + dpx, uv + du, end_grain);
         let gy = lm_oak_vertical_sample(world + dpy, uv + dv, end_grain);
-        let h0 = (0.0034 * g0.x - 0.0075 * g0.y + 0.0022 * g0.z + 0.0012 * fine_splinter) * keep_med;
-        let hx = (0.0034 * gx.x - 0.0075 * gx.y + 0.0022 * gx.z) * keep_med;
-        let hy = (0.0034 * gy.x - 0.0075 * gy.y + 0.0022 * gy.z) * keep_med;
+        let fx_s = lm_noise(vec3<f32>((uv.x + du.x) * 64.0, (world.y + dpx.y) * 4.5, 4.1)) * keep_fine;
+        let fy_s = lm_noise(vec3<f32>((uv.x + dv.x) * 64.0, (world.y + dpy.y) * 4.5, 4.1)) * keep_fine;
+        let h0 = (0.0036 * g0.x - 0.0075 * g0.y + 0.0022 * g0.z + 0.0018 * fine_splinter) * keep_med;
+        let hx = (0.0036 * gx.x - 0.0075 * gx.y + 0.0022 * gx.z + 0.0018 * fx_s) * keep_med;
+        let hy = (0.0036 * gy.x - 0.0075 * gy.y + 0.0022 * gy.z + 0.0018 * fy_s) * keep_med;
         bn = lm_bump(n, dpx, dpy, h0, hx, hy);
-    }
-    if (cc0_on(CC0_RUN_WALLS) && !end_grain) {
-        // Rotate CC0 planks 90 deg and stretch across U so fine scanned oak fibers run strictly vertically.
-        let tap = lm_cc0_tap(uv, du, dv, CC0_L_PLANKS010, vec2<f32>(0.42, 0.52), true);
-        alb = alb * mix(vec3<f32>(1.0), tap.alb.rgb, 0.28 * keep_med);
-        rough = clamp(rough * mix(1.0, tap.rough, 0.32 * keep_med), 0.56, 0.96);
-        bn = lm_blend_cc0_normal(bn, ft, fb, tap.n, 0.34 * keep_med);
     }
 
     (*s).albedo = alb;
@@ -1718,7 +1713,7 @@ fn lm_timber_plank(
 
 // -10.0 ("lm-lime-plaster"):
 // Historic aged hand-troweled lime-plaster interior walls: warm plaster mottling,
-// trowel sweep micro-relief, faint hairline craquelure, damp base & cornice patina.
+// trowel sweep micro-relief, mineral sand grit, and damp base & cornice patina.
 fn lm_lime_plaster_height(world: vec3<f32>, uv: vec2<f32>, keep_fine: f32) -> f32 {
     let sweep_w = lm_noise(world * 0.85 + vec3<f32>(3.1, 7.4, 2.2));
     let trowel = lm_noise(vec3<f32>(uv.x * 2.6 + sweep_w * 0.9, uv.y * 1.9 - sweep_w * 0.7, 5.4));
@@ -1749,15 +1744,10 @@ fn lm_lime_plaster(
     let sweep = lm_noise(vec3<f32>(uv.x * 2.6 + cloud1 * 1.1, uv.y * 1.9 - cloud2 * 0.9, 5.4));
     let grit = lm_noise(world * 24.0 + vec3<f32>(8.3, 1.7, 11.4)) * keep_fine;
 
-    // Sparse faint historic hairline plaster craquelure.
-    let crack_f = lm_noise(world * 1.35 + vec3<f32>(sweep * 0.45, cloud2 * 0.35, 3.1));
-    let crack_mask = lm_ss(0.25, 0.65, cloud2);
-    let crack = (1.0 - lm_ss(0.004, 0.018, abs(crack_f))) * crack_mask * keep_fine;
-
     let lime_tint = mix(vec3<f32>(0.92, 0.90, 0.85), vec3<f32>(1.03, 1.01, 0.96), cloud1 * 0.62 + cloud2 * 0.38);
-    var alb = (*s).albedo * lime_tint * (1.0 + 0.048 * sweep * keep_med + 0.026 * grit) * (1.0 - 0.16 * crack);
+    var alb = (*s).albedo * lime_tint * (1.0 + 0.048 * sweep * keep_med + 0.026 * grit);
     var rough = clamp(0.87 + 0.06 * (cloud2 - 0.5) - 0.05 * sweep * keep_med + 0.04 * grit, 0.76, 0.97);
-    var ao = (*s).ao * (1.0 - 0.18 * crack);
+    var ao = (*s).ao;
 
     // Baseboard/wainscot rising damp & upper cornice shadow patina.
     if (abs(floor_y) > 0.01) {
@@ -1771,7 +1761,7 @@ fn lm_lime_plaster(
 
     var bn = n;
     if (keep_med > 0.01) {
-        let h0 = lm_lime_plaster_height(world, uv, keep_fine) * keep_med - 0.002 * crack;
+        let h0 = lm_lime_plaster_height(world, uv, keep_fine) * keep_med;
         let hx = lm_lime_plaster_height(world + dpx, uv + du, keep_fine) * keep_med;
         let hy = lm_lime_plaster_height(world + dpy, uv + dv, keep_fine) * keep_med;
         bn = lm_bump(n, dpx, dpy, h0, hx, hy);
