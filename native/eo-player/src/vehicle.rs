@@ -112,9 +112,9 @@ impl VehicleSpec {
             braking_scale: 1.6,
             fade_exponent: 4.0,
             tyre_friction: 1.3,
-            suspension_stiffness: 22.0,
-            suspension_compression: 1.4,
-            suspension_relaxation: 2.3,
+            suspension_stiffness: 21.0,
+            suspension_compression: 2.55,
+            suspension_relaxation: 4.0,
             handbrake_decel_mps2: 4.2,
             max_suspension_force: 120000.0,
             max_suspension_travel: 0.3,
@@ -126,9 +126,9 @@ impl VehicleSpec {
     pub fn design_gap(&self) -> f64 {
         (self.wheel_radius * 0.94).min(0.46).max(0.24)
     }
-    /// Free length = design gap + static deflection `2.18 / k`.
+    /// Free length = design gap + curb static deflection `g / (4 * k)`.
     pub fn suspension_free_length(&self) -> f64 {
-        self.design_gap() + 2.18 / self.suspension_stiffness
+        self.design_gap() + tuning::GRAVITY_MPS2 / 4.0 / self.suspension_stiffness
     }
     pub fn wheel_connection_height(&self) -> f64 {
         self.wheel_radius + self.design_gap() - self.height / 2.0
@@ -185,14 +185,21 @@ impl VehicleSpec {
     }
 }
 
-/// `DRIVE_FEEL` (src/player/drive-feel.js), the values the port uses.
+/// `DRIVE_FEEL` steering authority and keyboard shaping parameters.
 pub mod feel {
-    pub const LATERAL_ACCEL_TARGET_MPS2: f64 = 8.5;
+    pub const LATERAL_ACCEL_TARGET_MPS2: f64 = 7.5;
     pub const MAX_STEER_ANGLE_RAD: f64 = 0.5;
-    pub const AUTHORITY_HOLD_SPEED_MPS: f64 = 17.5;
-    pub const MIN_STEER_AUTHORITY: f64 = 0.12;
-    pub const STEER_RISE_SECONDS: f64 = 0.16;
-    pub const STEER_RELEASE_SECONDS: f64 = 0.125;
+    pub const AUTHORITY_HOLD_SPEED_MPS: f64 = 34.0;
+    pub const MIN_STEER_AUTHORITY: f64 = 0.06;
+    pub const STEER_RISE_SECONDS: f64 = 0.28;
+    pub const STEER_RELEASE_SECONDS: f64 = 0.17;
+    /// Extra rise-time factor applied smoothly up to `STEER_SPEED_RAMP_REF_MPS`
+    /// so highway keyboard inputs steer calmly while parking stays responsive.
+    pub const STEER_SPEED_RAMP_GAIN: f64 = 0.65;
+    pub const STEER_SPEED_RAMP_REF_MPS: f64 = 25.0;
+    /// Subtle progressive curve on keyboard normalized steering so brief taps
+    /// produce gentle lane adjustments rather than abrupt swerves.
+    pub const STEER_KEYBOARD_EXPONENT: f64 = 1.35;
     pub const STEER_RACK_REFERENCE_WHEELBASE_M: f64 = 2.82;
     pub const STEER_RACK_WHEELBASE_EXPONENT: f64 = 0.6;
     pub const MAX_RANGE_SHIFT_SPEED_MPS: f64 = 0.25;
@@ -236,17 +243,25 @@ impl DriveShaper {
         ((LATERAL_ACCEL_TARGET_MPS2 * self.wheelbase) / (s * s * MAX_STEER_ANGLE_RAD)).clamp(self.authority_floor(), 1.0)
     }
 
-    /// `steerRampSeconds`: (rise, release).
+    /// `steerRampSeconds`: (rise, release) at rest.
     pub fn ramp_seconds(&self) -> (f64, f64) {
         use feel::*;
         let scale = (self.wheelbase / STEER_RACK_REFERENCE_WHEELBASE_M).powf(STEER_RACK_WHEELBASE_EXPONENT);
         (STEER_RISE_SECONDS * scale, STEER_RELEASE_SECONDS * scale)
     }
 
+    /// Speed-scaled `(rise, release)` seconds for keyboard steering.
+    pub fn ramp_seconds_at(&self, speed: f64) -> (f64, f64) {
+        use feel::*;
+        let (base_rise, release) = self.ramp_seconds();
+        let speed_factor = (speed.abs() / STEER_SPEED_RAMP_REF_MPS).clamp(0.0, 1.0);
+        (base_rise * (1.0 + STEER_SPEED_RAMP_GAIN * speed_factor), release)
+    }
+
     pub fn update(&mut self, steer_in: f64, throttle_in: f64, brake_in: f64, handbrake: bool, analog: bool, speed: f64, delta: f64) -> Controls {
         let dt = delta.clamp(0.0, feel::MAX_DELTA_SECONDS);
         let steer_input = steer_in.clamp(-1.0, 1.0);
-        let (rise, release) = self.ramp_seconds();
+        let (rise, release) = self.ramp_seconds_at(speed);
         let analog = analog || (steer_input != 0.0 && steer_input.abs() < 0.999);
         if analog {
             self.steer_normalized = steer_input;
@@ -260,7 +275,12 @@ impl DriveShaper {
             self.steer_normalized = if self.steer_normalized > 0.0 { (self.steer_normalized - step).max(0.0) } else { (self.steer_normalized + step).min(0.0) };
         }
         self.steer_normalized = self.steer_normalized.clamp(-1.0, 1.0);
-        let steer = (self.steer_normalized * self.authority_at(speed)).clamp(-1.0, 1.0);
+        let shaped = if analog {
+            self.steer_normalized
+        } else {
+            self.steer_normalized.signum() * self.steer_normalized.abs().powf(feel::STEER_KEYBOARD_EXPONENT)
+        };
+        let steer = (shaped * self.authority_at(speed)).clamp(-1.0, 1.0);
         let brake = brake_in.clamp(0.0, 1.0);
         let throttle = if brake > 0.0 { 0.0 } else { throttle_in.clamp(0.0, 1.0) };
         Controls { throttle, brake, steer, handbrake }
@@ -394,6 +414,11 @@ impl Vehicle {
         let body = RigidBodyBuilder::dynamic()
             .pose(Pose::from_parts(Vector::new(center.x as f32, center.y as f32, center.z as f32), Rotation::from_array(rot.as_quat().to_array())))
             .ccd_enabled(true)
+            // Rapier's sleep detector tracks an unexposed `sleep_prev_pose` that
+            // `set_state` cannot restore on rebuilt network clients; with well-damped
+            // shocks a settled fleet chassis falls below the sleep drift threshold,
+            // causing `time_since_can_sleep` to diverge between server and client.
+            .can_sleep(spec.powertrain.is_none())
             .additional_mass_properties(MassProperties::new(
                 Vector::new(0.0, spec.com_offset_y as f32, spec.com_offset_z as f32),
                 spec.mass_kg as f32,
@@ -437,13 +462,19 @@ impl Vehicle {
             let mut axle_tuning = tuning;
             let mut rest = spec.suspension_free_length();
             if spec.powertrain.is_some() {
+                let is_front = z == spec.front_axle_z;
                 let curb_fraction = spec.curb_mass_kg / spec.mass_kg;
-                let share = if z == spec.front_axle_z { spec.curb_front_share } else { 1.0 - spec.curb_front_share };
+                let share = if is_front { spec.curb_front_share } else { 1.0 - spec.curb_front_share };
                 let per_wheel = 0.5 * share;
                 let stiffness = spec.suspension_stiffness * per_wheel * 4.0;
                 axle_tuning.suspension_stiffness = (stiffness * curb_fraction) as f32;
                 axle_tuning.suspension_compression *= (curb_fraction * per_wheel * 4.0) as f32;
                 axle_tuning.suspension_damping *= (curb_fraction * per_wheel * 4.0) as f32;
+                let loaded_front_share = ((spec.com_offset_z - spec.rear_axle_z) / spec.wheelbase).clamp(0.1, 0.9);
+                let loaded_share = if is_front { loaded_front_share } else { 1.0 - loaded_front_share };
+                let curb_wheel_load = per_wheel * spec.curb_mass_kg * tuning::GRAVITY_MPS2;
+                let loaded_wheel_load = 0.5 * loaded_share * spec.mass_kg * tuning::GRAVITY_MPS2;
+                axle_tuning.max_suspension_force = (4.5 * curb_wheel_load).max(3.2 * loaded_wheel_load) as f32;
                 rest = spec.design_gap() + tuning::GRAVITY_MPS2 * per_wheel / stiffness;
             }
             controller.add_wheel(Vector::new(x as f32, y, z as f32), Vector::new(0.0, -1.0, 0.0), Vector::new(-1.0, 0.0, 0.0), rest as f32, spec.wheel_radius as f32, &axle_tuning);

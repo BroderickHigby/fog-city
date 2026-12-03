@@ -756,6 +756,7 @@ pub struct AgentsGpu {
     contact: Option<crate::agents_contact::Contact>,
     models_buf: wgpu::Buffer,
     shadow: wgpu::RenderPipeline,
+    shadow_sloped: wgpu::RenderPipeline,
     /// (`--people-contact`) the people's ground occlusion (None without it).
     people_contact: Option<wgpu::RenderPipeline>,
     timing: Mutex<Option<(wgpu::QuerySet, u32)>>,
@@ -1768,28 +1769,35 @@ impl AgentsGpu {
             bind_group_layouts: &[Some(&view_bgl), None, Some(&data_bgl)],
             immediate_size: 0,
         });
-        let shadow = d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("agent-shadow"),
-            layout: Some(&shadow_layout),
-            vertex: wgpu::VertexState {
-                module: &shadow_module,
-                entry_point: Some("agent_shadow_vs"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout { array_stride: stride, step_mode: wgpu::VertexStepMode::Vertex, attributes: &attrs })],
-            },
-            primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: crate::look::SHADOW_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            fragment: None,
-            multiview_mask: None,
-            cache: None,
-        });
+        let shadow_with = |label: &str, bias: wgpu::DepthBiasState| {
+            d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&shadow_layout),
+                vertex: wgpu::VertexState {
+                    module: &shadow_module,
+                    entry_point: Some("agent_shadow_vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout { array_stride: stride, step_mode: wgpu::VertexStepMode::Vertex, attributes: &attrs })],
+                },
+                primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: crate::look::SHADOW_FORMAT,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
+                    stencil: Default::default(),
+                    bias,
+                }),
+                multisample: Default::default(),
+                fragment: None,
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let shadow = shadow_with("agent-shadow", Default::default());
+        let shadow_sloped = shadow_with(
+            "agent-shadow (slope bias)",
+            wgpu::DepthBiasState { constant: 1, slope_scale: crate::look::SLOPE_BIAS_SCALE, clamp: crate::look::SLOPE_BIAS_CLAMP },
+        );
 
         let lamp = |k: &str| js.hero_lamp.get(k).map(|l| (l.day as f32, l.night as f32)).unwrap_or((0.0, 0.0));
         let (tail, brake, head, ind) = (lamp("tail"), lamp("brake"), lamp("head"), lamp("indicator"));
@@ -1842,6 +1850,7 @@ impl AgentsGpu {
             contact,
             models_buf: models.clone(), // sky
             shadow,
+            shadow_sloped,
             people_contact: people_contact_pipe,
             timing: Mutex::new(None),
             casters,
@@ -2066,7 +2075,7 @@ impl AgentsGpu {
             // before the shadows only the cascades refreshed this frame, and the camera only
             // without an occlusion pass this frame.
             // y: (`--car-materials`) the cars' materials' level (agents_draw.wgsl `ag_car_on`; 0 as before).
-            // z: bit 0 `--car-lamps`, bit 1 `--car-wet`, bit 2 `--car-finish`, bit 3 `--car-signals`, bit 4 `injury_fx` (`!no_injury_fx`).
+            // z: bit 0 `--car-lamps`, bit 1 `--car-wet`, bit 2 `--car-finish`, bit 3 `--car-signals`, bit 4 `injury_fx` (`!no_injury_fx`), bit 5 `--stable-car-shadows`.
             // w: corridor boxes to the far plane (agents_cull.wgsl).
             misc: [
                 ((look.encoded_shadow_mask() & 0b111) << 1) | if self.camera_late.load(Ordering::Relaxed) { 0 } else { 1 },
@@ -2075,7 +2084,8 @@ impl AgentsGpu {
                     | ((look.options.car_wet > 0) as u32) << 1
                     | ((look.options.car_finish > 0) as u32) << 2
                     | (look.options.car_signals as u32) << 3
-                    | (look.options.injury_fx as u32) << 4,
+                    | (look.options.injury_fx as u32) << 4
+                    | (look.options.stable_car_shadows as u32) << 5,
                 1,
             ],
             view_proj: vp.to_cols_array_2d(),
@@ -2147,6 +2157,7 @@ impl AgentsGpu {
             }
             return;
         }
+        let shadow_pipe = if look.options.shadow_slope_bias || look.options.stable_car_shadows { &self.shadow_sloped } else { &self.shadow };
         for (k, &c) in list.iter().enumerate() {
             let tw = ts.as_ref().and_then(|(q, b)| {
                 let begin = (k == 0).then_some(*b + 2);
@@ -2165,7 +2176,7 @@ impl AgentsGpu {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.shadow);
+            pass.set_pipeline(shadow_pipe);
             pass.set_bind_group(0, &self.view_bg, &[(c as u64 * 256) as u32]);
             pass.set_bind_group(2, &self.data_bg, &[]);
             pass.set_vertex_buffer(0, self.vbuf.slice(..));
@@ -2967,6 +2978,45 @@ mod tests {
                 let naga::TypeInner::Struct { span, .. } = ty.inner else { panic!() };
                 assert_eq!(span as usize, std::mem::size_of::<super::AgPrevAgent>(), "{label} struct span");
             }
+        }
+    }
+
+    #[test]
+    fn stable_car_shadows_shaders_validate() {
+        use crate::look::{ShaderFeatures, with_shader_features};
+        let validate = |label: &str, src: &str| {
+            let module = wgpu::naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+            wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                .validate(&module)
+                .unwrap_or_else(|e| panic!("{label}: {e:?}"));
+        };
+        let cull_src = format!("{}\n{}\nfn ag_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n", include_str!("agents_types.wgsl"), include_str!("agents_cull.wgsl"));
+        validate("agents-cull", &cull_src);
+        let hzb_src = format!(
+            "{}\n{}\nstruct HzbInfo {{ screen: vec4<f32> }};\n@group(1) @binding(0) var hzb: texture_2d<f32>;\n@group(1) @binding(1) var<uniform> hzb_info: HzbInfo;\n{}\nfn ag_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return hzb_occluded(mn, mx, ag.view_proj, hzb_info.screen.xy); }}\n",
+            include_str!("agents_types.wgsl"),
+            include_str!("agents_cull.wgsl"),
+            crate::occlusion::OCCLUSION_WGSL
+        );
+        validate("agents-cull-hzb", &hzb_src);
+        let shadow_src = format!("{}\n{}\n{}", include_str!("agents_types.wgsl"), include_str!("agents_common.wgsl"), include_str!("agents_shadow.wgsl"));
+        validate("agents-shadow", &shadow_src);
+        for soft in [false, true] {
+            let f = ShaderFeatures { soft_shadows: soft, car_materials: true, car_wet: true, car_finish: true, cinematic: true, ..ShaderFeatures::NONE };
+            with_shader_features(f, || {
+                let draw_contact_src = format!(
+                    "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
+                    super::agents_city_source(),
+                    super::people_shading_wgsl(),
+                    super::car_wgsl(),
+                    include_str!("agents_types.wgsl"),
+                    include_str!("agents_common.wgsl"),
+                    crate::look::sf_select(include_str!("agents_draw.wgsl")),
+                    crate::look::sf_select(include_str!("sky_velocity.wgsl")),
+                    include_str!("agents_contact.wgsl"),
+                );
+                validate(&format!("agents-draw-contact-soft-{soft}"), &draw_contact_src);
+            });
         }
     }
 }

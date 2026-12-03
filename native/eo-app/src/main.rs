@@ -862,6 +862,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--blender-camera" => a.look.blender_camera = true,
             "--no-blender-camera" => a.look.blender_camera = false,
             "--no-shadows" => a.look.shadows = false,
+            "--stable-car-shadows" | "--no-stable-car-shadows" => a.look.stable_car_shadows = s == "--stable-car-shadows",
             "--no-ao" => a.look.ao = false, // no occlusion + bounce pass
             "--no-atlas2" => a.look.facade &= !eo_render::facade::RUN_ATLAS2, // facade
             "--no-probe" => a.look.facade &= !eo_render::facade::RUN_PROBE, // facade
@@ -1062,6 +1063,13 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-props" => a.props = false, // props
             "--no-landmarks" => a.landmarks = false, // landmarks
             "--no-cc0" => a.look.cc0 = 0, // disable CC0 scanned texture sets
+            "--cc0-4k" => eo_assets::cc0::set_material_res(eo_assets::cc0::MATERIAL_RES_4K)?,
+            "--no-cc0-4k" => eo_assets::cc0::set_material_res(eo_assets::cc0::MATERIAL_RES_2K)?,
+            "--cc0-res" => {
+                let v = val()?;
+                let res: u32 = v.parse().map_err(|_| anyhow::anyhow!("--cc0-res expects 2048 or 4096, got {v}"))?;
+                eo_assets::cc0::set_material_res(res)?;
+            }
             "--no-landmarks2" => a.landmarks2 = false,
             // canonical group 10: bridge architectural detail (`--bridge-detail`; `--no-bridge-detail` in suspension::SWITCHES)
             "--bridge-detail" => {}
@@ -1300,8 +1308,9 @@ Display, world, capture, streaming & hardware:\n\
   --width W --height H --msaa 1|4 --no-vsync --far M --time-of-day H --weather KIND --weather-seed N --world-time S --moon-day D\n\
   --frames N --warmup N --drive-frames N --segments LIST --out DIR --label NAME --capture --pace realtime|60hz|all-60hz|none --worst-frames N\n\
   --cache DIR --no-cache --no-external --stream-threads N --stream-radius M --kit-threads N --upload-budget-mb MB --agent-density N\n\
+  --cc0-4k --no-cc0-4k --cc0-res 2048|4096 --no-cc0\n\
   --ground-scale F --height-scale F --people-scale F --vehicle-scale F --low-camera|--default-camera\n\
-  --no-models --no-kit --no-streets --no-props --no-agents --no-landmarks --no-water --no-farshore --no-sky --no-shadows --no-audio --audio-null\n\
+  --no-models --no-kit --no-streets --no-props --no-agents --no-landmarks --no-water --no-farshore --no-sky --no-shadows --stable-car-shadows|--no-stable-car-shadows --no-audio --audio-null\n\
   --no-occlusion --occlusion-check --no-view-detail --no-upload-ring --no-submit-pacing --no-thread-priority --no-indirect-count --no-count-emulation --bounded-draws|--no-bounded-draws\n\
   --play --test-character ID [--test-clip NAME] [--car-door-animation] [--no-test-character]"
                 );
@@ -2416,6 +2425,12 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         }
         None => (None, None),
     };
+    if structures_drawn.is_some() {
+        authored.materials.named(
+            eo_render::structures::BRIDGE_STEEL_MATERIAL_NAME,
+            eo_render::structures::bridge_steel_material(),
+        );
+    }
     // the moored boats: which lies in each berth (eo-props `boats`), as the physics floats them (eo-player `harbour`).
     let (fleet, fleet_bodies) = match (args.props && args.props2.boats && !berths.is_empty()).then(|| eo_props::boats::load_bodies(&paths.repo_root)) {
         Some(Ok(bodies)) => {
@@ -2553,6 +2568,29 @@ fn external_flag() {
     }
 }
 
+/// `--cc0-4k`, `--no-cc0-4k`, `--cc0-res 2048|4096`: set the CC0 material
+/// texture resolution before any mode runs or worker starts (default 4096;
+/// `--no-cc0-4k` / `--cc0-res 2048` restores 2048 px). Last switch wins.
+fn cc0_res_flags() -> Result<()> {
+    let a: Vec<String> = std::env::args().collect();
+    let mut i = 1;
+    while i < a.len() {
+        match a[i].as_str() {
+            "--cc0-4k" => eo_assets::cc0::set_material_res(eo_assets::cc0::MATERIAL_RES_4K)?,
+            "--no-cc0-4k" => eo_assets::cc0::set_material_res(eo_assets::cc0::MATERIAL_RES_2K)?,
+            "--cc0-res" => {
+                i += 1;
+                let v = a.get(i).ok_or_else(|| anyhow::anyhow!("--cc0-res needs a value (2048 or 4096)"))?;
+                let res: u32 = v.parse().map_err(|_| anyhow::anyhow!("--cc0-res expects 2048 or 4096, got {v}"))?;
+                eo_assets::cc0::set_material_res(res)?;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     // SAFETY: the environment file is applied before startup reads settings or starts workers.
     unsafe { environment::load()? };
@@ -2564,6 +2602,7 @@ fn main() -> Result<()> {
     groundscale_flags()?;
     roofs_flags();
     external_flag();
+    cc0_res_flags()?;
     if std::env::args_os().any(|a| a == "--no-pavement-repairs") {
         if std::env::args_os().any(|a| a == "--connect") {
             anyhow::bail!("multiplayer uses the standard pavement geometry on both peers");
@@ -2737,6 +2776,15 @@ mod tests {
         assert!(!args(&["--bounded-draws", "--no-bounded-draws"]).bounded_draws);
     }
 
+    #[test]
+    fn stable_car_shadows_defaults_on_and_kill_switch_restores_off() {
+        let args = |line: &[&str]| super::parse_args_from(&line.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap();
+        assert!(args(&[]).look.stable_car_shadows);
+        assert!(!args(&["--no-stable-car-shadows"]).look.stable_car_shadows);
+        assert!(args(&["--no-stable-car-shadows", "--stable-car-shadows"]).look.stable_car_shadows);
+        assert!(!args(&["--stable-car-shadows", "--no-stable-car-shadows"]).look.stable_car_shadows);
+    }
+
     /// All 26 canonical feature groups parse in both `--<group>` and `--no-<group>` forms and expand cleanly.
     #[test]
     fn all_26_canonical_feature_groups_parse_and_expand() {
@@ -2845,5 +2893,22 @@ mod tests {
         assert!(both.look.unified_reflect && both.look.window_sunlight);
         let off = parse(&["--unified-reflect", "--window-sunlight", "--no-unified-reflect", "--no-window-sunlight"]);
         assert!(!off.look.unified_reflect && !off.look.window_sunlight);
+    }
+
+    /// `--cc0-4k`, `--no-cc0-4k`, and `--cc0-res 2048|4096` switch the runtime CC0
+    /// material resolution cleanly and reject unsupported resolutions.
+    #[test]
+    fn cc0_resolution_switches_parse_and_restore_2k() {
+        let raw = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        super::parse_args_from(&raw(&["--no-cc0-4k"])).unwrap();
+        assert_eq!(eo_assets::cc0::material_res(), eo_assets::cc0::MATERIAL_RES_2K);
+        super::parse_args_from(&raw(&["--cc0-4k"])).unwrap();
+        assert_eq!(eo_assets::cc0::material_res(), eo_assets::cc0::MATERIAL_RES_4K);
+        super::parse_args_from(&raw(&["--cc0-res", "2048"])).unwrap();
+        assert_eq!(eo_assets::cc0::material_res(), eo_assets::cc0::MATERIAL_RES_2K);
+        super::parse_args_from(&raw(&["--cc0-res", "4096"])).unwrap();
+        assert_eq!(eo_assets::cc0::material_res(), eo_assets::cc0::MATERIAL_RES_4K);
+        assert!(super::parse_args_from(&raw(&["--cc0-res", "1024"])).is_err());
+        assert_eq!(eo_assets::cc0::material_res(), eo_assets::cc0::MATERIAL_RES_4K);
     }
 }

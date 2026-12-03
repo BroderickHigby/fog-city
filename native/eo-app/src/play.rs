@@ -575,6 +575,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--collision-threads" => o.collision_threads = val()?.parse::<usize>()?.max(1),
             "--blender-camera" => a.look.blender_camera = true,
             "--no-blender-camera" => a.look.blender_camera = false,
+            "--stable-car-shadows" | "--no-stable-car-shadows" => a.look.stable_car_shadows = s == "--stable-car-shadows",
             "--dive-site" => o.dive = Some(val()?.to_string()),
             // the swimmer (eo-player swim.rs): each off by default, its `--no-` form wins when last
             "--swim-waves" | "--no-swim-waves" => o.swim.waves = s == "--swim-waves",
@@ -702,6 +703,10 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             s if s == crate::props::vegetation::CITY_LITHOLOGY_SWITCH => {} // read by props/vegetation.rs (the city's bedrock map)
             s if s == eo_landmarks::vegetation::CITY_GRASS_SWITCH => {} // read by its crate (the city's annual grassland)
             "--no-external" => {} // main's `external_flag`
+            "--cc0-4k" | "--no-cc0-4k" => {} // main's `cc0_res_flags`
+            "--cc0-res" => {
+                val()?;
+            }
             // Canonical feature groups & test-locked overrides
             "--soft-shadows" | "--no-soft-shadows" => a.look.soft_shadows = s == "--soft-shadows",
             "--screen-gi" | "--no-screen-gi" => screen_gi = Some(s == "--screen-gi"),
@@ -4886,5 +4891,13 @@ mod play_defaults_tests {
         assert!(parse_full(&raw(&["--play", "--no-lounge", "--lounge"])).unwrap().0.lounge_motions);
         assert!(crate::parse_args_from(&raw(&["--play-look"])).unwrap().lounge_motions);
         assert!(!crate::parse_args_from(&raw(&["--play-look", "--no-lounge"])).unwrap().lounge_motions);
+    }
+
+    #[test]
+    fn stable_car_shadows_switch_works_in_play() {
+        assert!(parse_full(&raw(&["--play"])).unwrap().0.look.stable_car_shadows);
+        assert!(!parse_full(&raw(&["--play", "--no-stable-car-shadows"])).unwrap().0.look.stable_car_shadows);
+        assert!(parse_full(&raw(&["--play", "--no-stable-car-shadows", "--stable-car-shadows"])).unwrap().0.look.stable_car_shadows);
+        assert!(!parse_full(&raw(&["--play", "--bench", "--no-stable-car-shadows"])).unwrap().0.look.stable_car_shadows);
     }
 }

@@ -464,6 +464,10 @@ var<private> lm_unlit: f32;
 var<private> lk_key_vis: f32;
 var<private> lk_fog_out: f32;
 var<private> lk_vis_wrap: f32;
+// (`--stable-car-shadows`, agents_draw.wgsl `ag_shade`) bypass the previous
+// frame's half-resolution screen-space contact shadow raymarch on vehicles so
+// moving/bouncing cars do not flicker against stale Halton-jittered depth.
+var<private> lk_no_contact_shadow: bool;
 // sf:CROWN+
 // (`--crown-light`) the share of the key `look_light` lays on the surface's own
 // normal: 0 for a far crown, whose sun the far trees add as a volume's
@@ -876,7 +880,11 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
             sun_vis = lk_shadow(world, ng);
         }
         cloud_t = sky_cloud_transmittance(world);
-        let kv = vec3<f32>(sun_vis, cloud_t, sky_contact_shadow(world, ng));
+        var contact_vis = 1.0;
+        if (!lk_no_contact_shadow) {
+            contact_vis = sky_contact_shadow(world, ng);
+        }
+        let kv = vec3<f32>(sun_vis, cloud_t, contact_vis);
         // Smooth geometric horizon terminator: prevents normal-mapped back-faces
         // and near-parallel grazing faces from flashing stretched shadow texels.
         var g_term = 1.0;
@@ -1178,12 +1186,13 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     var ssr = vec4<f32>(0.0);
     if (!kitchen && !lk_rt_opaque_cov && !(SF_GLASS_RT && (glass || n.y < 0.6))) {
         sky_sr_glass = glass; // (`--screen-reflect`) panes trace too
+        let ssr_n = select(n, select(ng, n, lk_no_contact_shadow), coat_on);
 // sf:UNIFIED_REFLECT-
-        ssr = sky_surface_reflection(world, select(n, ng, coat_on), v, select(rough, sky_coat_rough, coat_on), lake);
+        ssr = sky_surface_reflection(world, ssr_n, v, select(rough, sky_coat_rough, coat_on), lake);
 // sf:end
 // sf:UNIFIED_REFLECT+
         let ssr_r = select(select(rough, min(rough, 0.08), glass), sky_coat_rough, coat_on);
-        ssr = sky_surface_reflection(world, select(n, ng, coat_on), v, ssr_r, lake);
+        ssr = sky_surface_reflection(world, ssr_n, v, ssr_r, lake);
 // sf:end
     }
     var rad_e = rad;
@@ -1503,7 +1512,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     if (SF_AAA_BRDF) {
         // Anti-firefly roughness broadening for point/spot lamps on normal-mapped/bumped facades
         // and vehicles so steep micro-normal texels never produce isolated red/white GGX dots at night.
-        let n_dev = clamp(1.0 - dot(n, ng), 0.0, 1.0);
+        let n_dev = clamp(1.0 - dot(n, select(ng, n, lk_no_contact_shadow)), 0.0, 1.0);
 // sf:AAA_BUILDINGS&INTERIOR_PBR+
         if (LK_INTERIOR_PBR && sm_enc > 0.05 && (m.flags & F_UV0_MAPS) != 0u) {
             // (`--interior-pbr`) the honed terrazzo and the glossy tiles and produce keep their
@@ -1713,10 +1722,13 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         // the sky or the probe grid along its reflection (the street where the
         // screen-space reflection finds it), the key, and the street's lights
         // (gathered in the clusters' loop, `sky_coat_lights`).
+        // Keep car clearcoat reflections smooth on `n` when `ng` carries the flat geometric
+        // triangle normal for shadow bias (`lk_no_contact_shadow`), preserving `ng` for streets.
+        let coat_n = select(ng, n, lk_no_contact_shadow);
         let ccr = sky_coat_rough;
-        let nvc = max(dot(ng, v), 1e-4);
+        let nvc = max(dot(coat_n, v), 1e-4);
         let fcc = 0.04 + 0.96 * pow(1.0 - nvc, 5.0);
-        let rc = reflect(-v, ng);
+        let rc = reflect(-v, coat_n);
         var rad_c = mix(lk_sh(rc) / LK_PI, lk_sky_sample(rc), 1.0 - lk_smooth(0.15, 0.5, ccr));
         if (pg && pgs.cover > 0.0) {
             rad_c = mix(rad_c, pg_reflect(pgs, rc, world, ccr, false), pgs.cover);
@@ -1732,7 +1744,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         let dfg_c = lk_dfg(nvc, ccr);
         var cc_dir = vec3<f32>(0.0);
         if (nl > 0.0) {
-            cc_dir = key * lk_ggx(ng, v, l, vec3<f32>(0.04), ccr) / max(nl, 1e-4) * max(dot(ng, l), 0.0);
+            cc_dir = key * lk_ggx(coat_n, v, l, vec3<f32>(0.04), ccr) / max(nl, 1e-4) * max(dot(coat_n, l), 0.0);
         }
         var coat_l = sky_coat_lights;
 // sf:AAA_BUILDINGS+
@@ -1823,6 +1835,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         lk_rt_k = vec4<f32>(0.0);
     }
 // sf:end
+    lk_no_contact_shadow = false;
     // RT_GI_HOOK
     return vec4<f32>(lit, alpha);
 }

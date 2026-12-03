@@ -740,6 +740,7 @@ impl Flags {
                 "--no-models" => args.models = false,
                 "--no-kit" => args.kit = false,
                 "--no-shadows" => args.look.shadows = false,
+                "--stable-car-shadows" | "--no-stable-car-shadows" => args.look.stable_car_shadows = s == "--stable-car-shadows",
                 "--no-settings-apply" => {} // read by `settings_apply`
                 "--time-of-day" | "--time" => args.time_of_day = val()?.parse()?,
                 "--weather" => args.look.sky.weather = parse_weather_mode(&val()?)?,
@@ -847,6 +848,10 @@ impl Flags {
                 "--no-dolores-park" | "--no-dolores-landmarks" | "--no-dolores-foliage" | "--no-lawn-blades" | "--no-dolores-life" | "--dolores-optics" | "--no-dolores-optics" => {} // Mission Dolores Park 1:1
                 "--lounge" | "--no-lounge" => args.lounge_motions = s == "--lounge",
                 flag if crate::kit_look_switch(flag) => {} // `--stucco-variety`, `--wall-palette-v2`
+                "--cc0-4k" | "--no-cc0-4k" => {} // main's `cc0_res_flags`
+                "--cc0-res" => {
+                    val()?;
+                }
                 other => anyhow::bail!("unknown argument {other} with --ui (see native/eo-app/src/ui.rs)"),
             }
         }
@@ -2555,5 +2560,13 @@ mod tests {
         let live_med = live_look(&med, &scaled.look);
         assert!((live_med.sky.render_scale - 1.0).abs() < 1e-6);
         assert!(!live_med.sky.dof && !live_med.sky.motion_blur);
+    }
+
+    /// (`--stable-car-shadows`) on by default in `--ui`; `--no-stable-car-shadows` restores off.
+    #[test]
+    fn the_ui_line_takes_stable_car_shadows() {
+        assert!(args(&["--ui"], None).look.stable_car_shadows);
+        assert!(!args(&["--ui", "--no-stable-car-shadows"], None).look.stable_car_shadows);
+        assert!(args(&["--ui", "--no-stable-car-shadows", "--stable-car-shadows"], None).look.stable_car_shadows);
     }
 }

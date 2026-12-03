@@ -359,7 +359,7 @@ fn ag_contact_fs(in: AgCtOut) -> @location(0) vec4<f32> {
     let upper_lo = vec3<f32>(-s.upper.y, s.upper.x, s.upper.z);
     let upper_hi = vec3<f32>(s.upper.y, s.top, s.upper.w);
     // the car's own surfaces are not under it.
-    let grow = vec3<f32>(0.02);
+    let grow = vec3<f32>(0.028);
     if (ag_ct_inside(p, lower_lo - grow, lower_hi + grow) || ag_ct_inside(p, upper_lo - grow, upper_hi + grow)) {
         return none;
     }
@@ -389,12 +389,20 @@ fn ag_contact_fs(in: AgCtOut) -> @location(0) vec4<f32> {
         if (abs(p.z - w.z) > 1.5 || abs(p.x - w.x) > 1.5) {
             continue;
         }
+        var pw = p;
+        if (i < 2u && abs(a.steer) > 1e-4) {
+            // Front wheels steer about y by +a.steer (agents_common.wgsl); undo it before the wheel AABB test.
+            let d = p - w;
+            let cs = cos(a.steer);
+            let sn = sin(a.steer);
+            pw = w + vec3<f32>(d.x * cs - d.z * sn, d.y, d.x * sn + d.z * cs);
+        }
         let tlo = vec3<f32>(w.x - s.tyre, 0.0, w.z - AG_CT_TYRE_LEN * wr);
         let thi = vec3<f32>(w.x + s.tyre, w.y + wr, w.z + AG_CT_TYRE_LEN * wr);
-        if (ag_ct_inside(p, tlo - grow, thi + grow)) {
+        if (ag_ct_inside(pw, tlo - grow, thi + grow)) {
             return none; // the tyre itself
         }
-        tyres = tyres + ag_ct_box(p, tlo, thi);
+        tyres = tyres + ag_ct_box(pw, tlo, thi);
         let dw = distance(p.xz, w.xz);
         if (dw < near_d) {
             near_d = dw;

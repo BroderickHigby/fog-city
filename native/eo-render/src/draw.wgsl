@@ -1976,7 +1976,7 @@ fn shade(in: VOut) -> vec4<f32> {
                 * (1.0 + (fleck - 0.5) * 0.9 * fleck_weight);
             s.rough = 0.91;
         }
-        if (CITY_CLASS == CITY_ALL && (paint_kind == 7u || paint_kind == 11u)) {
+        if (CITY_CLASS == CITY_ALL && (paint_kind == 7u || paint_kind == 11u) && lm_kind(m.flags) == 0u) {
             s = street_paint_surface(in, m, n, dpx, dpy, paint_kind);
         }
     }
@@ -2070,9 +2070,11 @@ fn shade(in: VOut) -> vec4<f32> {
         let wide = marin_image(s.albedo, LM_MARIN_WIDE, 0., p, dpx.xz, dpy.xz);
         s.albedo = marin_image(wide, LM_MARIN_FINE, 0.5, p, dpx.xz, dpy.xz);
     }
+    var lm_road_or_marking = false;
     if ((CITY_CLASS == CITY_ALL || CITY_CLASS == CITY_LANDMARK) && lm_kind(m.flags) != 0u) { // (the landmark class's own pipeline, or the one pipeline)
         let gate_deck = LM_GG_APPROACH && lm_kind(m.flags) == 2u && lm_is_gg(in.world);
         if (gate_deck && n.y > 0.8 && distance(in.color, LM_GG_PAVEMENT) < 0.0001) {
+            lm_road_or_marking = true;
             // The steel roadway has an epoxy-asphalt wearing course. Use the
             // city's asphalt scans, without projecting street furniture decals onto the deck.
             let scan = lm_gate_pavement(in.world.xz, dpx.xz, dpy.xz);
@@ -2118,6 +2120,7 @@ fn shade(in: VOut) -> vec4<f32> {
                 sky_wet_street(&s, in.world, n, -1., true);
             }
         } else if (LM_BAY_PAVEMENT && abs(in.aux.y * 127. + 64.) < 0.1 && !lm_is_gg(in.world)) {
+            lm_road_or_marking = true;
             // Caltrans identifies the wearing course on both western decks as
             // polyester concrete. Only the exposed road receives rainfall.
             bridge_polyester_concrete(&s, in.world.xz, dpx.xz, dpy.xz, n);
@@ -2132,6 +2135,7 @@ fn shade(in: VOut) -> vec4<f32> {
         } else if (LM_BRIDGE_MARKINGS && (lm_kind(m.flags) == 1u || lm_kind(m.flags) == 2u)
                 && (!lm_is_gg(in.world) || distance(in.color, LM_GG_PAVEMENT) > 0.0001)
                 && in.aux.y >= 31.5/127. && in.aux.y <= 52.5/127.) {
+            lm_road_or_marking = true;
             // Authored white and yellow marking quads share the streets' scan
             // of worn marking paint. The offset keeps unmarked vertices at zero.
             let across = clamp((in.aux.y * 127. - 32.) / 20., 0., 1.);
@@ -2193,8 +2197,8 @@ fn shade(in: VOut) -> vec4<f32> {
     if (cc0_sand) {
         cc0_beach(&s, in.world, n, dpx, dpy, in.aux.x / 1.5 - 64.0); // the dry and damp sand scans under lm_beach's bands
     }
-    // an open space's paving, sand or concrete: the scan's detail around its vertex colour.
-    if ((m.flags & F_VERTEX_COLOUR) != 0u && (objects[in.object].kind & 255u) != 1u) {
+    // Bridges, landmarks, open spaces, and tagged structures: 4K CC0 PBR detail around their vertex/surface colour.
+    if ((m.flags & F_VERTEX_COLOUR) != 0u && (objects[in.object].kind & 255u) != 1u && !lm_road_or_marking) {
         let vc_hit = cc0_surface(&s, m, in.material, in.world, n, dpx, dpy, s.albedo, in.object, true);
     }
     // a finish drawn from the scanned facade atlas (`atlasId`): the JS
