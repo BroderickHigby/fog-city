@@ -4478,6 +4478,23 @@ mod play_defaults_tests {
     }
 
     #[test]
+    fn kit_relief_parses_in_every_mode_and_is_off_by_default() {
+        // `--kit-relief` (eo-kit relief.rs) goes through kit_look_switch like the stucco switches;
+        // the `--no-` form keeps the process-wide switch at its default (off) for the other tests.
+        assert!(!eo_kit::relief::enabled(), "off by default");
+        for f in ["--no-kit-relief"] {
+            assert!(crate::parse_args_from(&raw(&[f])).is_ok(), "free camera {f}");
+            assert!(crate::parse_args_from(&raw(&["--play-look", f])).is_ok(), "--play-look {f}");
+            assert!(crate::parse_args_from(&raw(&["--bench", "--play-look", f])).is_ok(), "--bench --play-look {f}");
+            assert!(crate::parse_args_from(&raw(&["--scene-cards", "--play-look", f])).is_ok(), "--scene-cards {f}");
+            assert!(parse_full(&raw(&["--play", f])).is_ok(), "--play {f}");
+            assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", f])).is_ok(), "--connect {f}");
+        }
+        assert!(crate::kit_look_switch("--kit-relief") && crate::kit_look_switch("--no-kit-relief"));
+        assert!(!eo_kit::relief::enabled() && eo_kit::relief::cache_tag().is_empty());
+    }
+
+    #[test]
     fn the_market_and_its_shading_are_off_in_play_and_every_tier_until_asked_for() {
         // (`--supermarket`, `--interior-pbr`, `--rt-refine`) off in plain play, the play look and every tier
         for line in [&["--play"][..], &["--play", "--bench"], &["--play", "--bench", "--play-look"], &["--play", "--quality", "hyper"], &["--play", "--quality", "low"]] {
