@@ -1,7 +1,7 @@
 // Repeatable frame-time test for the waterfront game (2026-12-03).
 //
 //   node scripts/qa/waterfront/frame-test.mjs URL [--view=mission] [--seconds=60] [--cpu=1] [--size=640x400]
-//        [--mode=tour] [--out=report.json] [--extra=a=1&b=2] [--chrome]
+//        [--mode=tour] [--out=report.json] [--extra=a=1&b=2] [--chrome [--headed]] [--profile=cpu.cpuprofile]
 //
 // Opens URL?view=…&perf=1&readyHold=1 (the start waits for the city, as a player's does), starts Ride Along
 // (the cab drives itself through new streets) and records every frame for --seconds. Report:
@@ -28,7 +28,7 @@ url.searchParams.set('view', view); url.searchParams.set('perf', '1'); url.searc
 url.searchParams.set('weather', args.weather ?? 'clear');
 if (args.extra) for (const [k, v] of new URLSearchParams(String(args.extra))) url.searchParams.set(k, v);
 
-const browser = await chromium.launch(args.chrome ? { channel: 'chrome', headless: false } : { executablePath: process.env.FT_CHROMIUM ?? '/opt/pw-browsers/chromium', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch(args.chrome ? { channel: 'chrome', headless: !args.headed } : { executablePath: process.env.FT_CHROMIUM ?? '/opt/pw-browsers/chromium', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
 const cdp = await page.context().newCDPSession(page);
 if (cpu > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpu });
