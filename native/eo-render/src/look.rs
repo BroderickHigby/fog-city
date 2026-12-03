@@ -1893,6 +1893,11 @@ pub struct ShaderFeatures {
     /// `// sf:WINDOW_GLASS_ALL`: rooms.wgsl, rt_reflect.wgsl; `hybrid_rooms::window_glass_from_args`).
     /// Compiled in only with the switch (no runtime gate): `ALL` and `NONE` leave it false.
     pub window_glass: bool,
+    /// (`--car-rt`) Traced reflections on the near cars' lacquer, glass and bare metal
+    /// (agents_rt.wgsl; agents.rs `car_rt_source`, `AgentsGpu::enable_car_rt`): the cars' own
+    /// traced pipelines are made only with it (and the traced scene), the agents' other
+    /// pipelines and every other shader as before. Opt-in (`ALL` and `NONE` leave it false).
+    pub car_rt: bool,
 }
 
 impl ShaderFeatures {
@@ -1940,6 +1945,7 @@ impl ShaderFeatures {
         air_lens: false,
         night_light: false,
         window_glass: false,
+        car_rt: false,
     };
     /// No opt-in feature compiled in (the default frame's pipelines: the
     /// features on by default, `phys_sky`, `ap_lut`, `far_facade`, `volumetric_clouds` and `weather_fx`, stay in).
@@ -1983,6 +1989,7 @@ impl ShaderFeatures {
         air_lens: false,
         night_light: false,
         window_glass: false,
+        car_rt: false,
     };
 
     /// The features the look's options ask for, with the world's (`structures`,
@@ -2081,6 +2088,7 @@ impl ShaderFeatures {
             air_lens: o.look.is_cinematic() && o.air_lens,
             night_light: eo_sky::night::night_light(),
             window_glass: crate::hybrid_rooms::window_glass_from_args(),
+            car_rt: crate::agents::car_rt() && o.car_materials > 0,
         }
     }
 

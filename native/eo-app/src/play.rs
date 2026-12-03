@@ -888,6 +888,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-people-evening" => g.people_evening = Some(false),
             "--people-motion" => g.people_motion = Some(true),
             "--no-people-motion" => g.people_motion = Some(false),
+            // (`--car-rt`; off in the play look too) traced reflections on the near cars (main.rs)
+            "--car-rt" | "--no-car-rt" => eo_render::agents::set_car_rt(s == "--car-rt"),
             "--people-idles" => g.people_idles = Some(true),
             "--no-people-idles" => g.people_idles = Some(false),
             "--facade-glass" | "--no-facade-glass" | "--far-facades" | "--no-far-facades" | "--facade-weather" | "--no-facade-weather"
