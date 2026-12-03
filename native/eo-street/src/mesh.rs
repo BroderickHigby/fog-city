@@ -34,6 +34,12 @@ pub(crate) mod junction;
 pub(crate) mod surveyed_junction;
 pub(crate) use apron::Apron;
 
+/// (`--front-walk-floor`) How often the frontage depth is read along a span
+/// (m), and at most how many pieces a span is drawn in: a sampling interval,
+/// not a street standard.
+const FRONTAGE_SAMPLE_M: f64 = 1.0;
+const FRONTAGE_SAMPLES_MAX: f64 = 64.0;
+
 use crate::plan::{self, Approach, CurbStation, Entry, Frame, Node, RampWin};
 use crate::{Layer, StreetWorld};
 use std::f64::consts::PI;
@@ -1009,37 +1015,52 @@ impl StreetWorld {
             if level {
                 continue;
             }
-            // Frontage: level with the walk edge, FRONTAGE_LIFT_M proud.
-            let (fa, fb) = if met { (0.0, 0.0) } else { (self.frontage_depth(ei, &a, side, walk), self.frontage_depth(ei, &b, side, walk)) };
-            let step = o.frontage_step;
-            let (mut ox_a, mut ox_b, mut oy_a, mut oy_b) = (ha + wa.max(ra), hb + wb.max(rb), eya, eyb);
-            if fa > step || fb > step {
-                let (ya, yb) = (eya + o.frontage_lift, eyb + o.frontage_lift);
-                m.quad(
-                    Layer::Sidewalk,
-                    [
-                        p3(a.at(side * (half + walk)), ya),
-                        p3(b.at(side * (half + walk)), yb),
-                        p3(b.at(side * (half + walk + fb)), yb),
-                        p3(a.at(side * (half + walk + fa)), ya),
-                    ],
-                    [walk_tint; 4],
-                    None,
-                );
-                ox_a += fa;
-                ox_b += fb;
-                oy_a = ya;
-                oy_b = yb;
-            }
-            if !with_edges { continue; }
-            // Verge bank from the outer edge down (or up) to the carpet.
-            let out_a = [side * a.nx, side * a.nz];
-            let out_b = [side * b.nx, side * b.nz];
-            if retained || self.by_leg_junction(e, mid_s) {
-                // (by a junction with a structure's leg: a face, as its corners.)
-                self.ring_edge(m, a.at(side * ox_a), oy_a, out_a, b.at(side * ox_b), oy_b, out_b, true);
-            } else {
-                self.bank(m, Some(ei), a.at(side * ox_a), oy_a, out_a, b.at(side * ox_b), oy_b, out_b);
+            // Frontage: level with the walk edge, FRONTAGE_LIFT_M proud. Its depth is
+            // read at the span's two frames; with `--front-walk-floor` also at frames
+            // every FRONTAGE_SAMPLE_M between them, so a front yard is paved up to its
+            // own facade, not to the line between the facades met at the span's ends
+            // (a deeper-set house kept a strip of lowered ground against its wall).
+            let pieces = if crate::grounding::front_walk_floor() && !met { ((b.s - a.s).abs() / FRONTAGE_SAMPLE_M).ceil().clamp(1.0, FRONTAGE_SAMPLES_MAX) as usize } else { 1 };
+            let (out_x_a, out_x_b) = (ha + wa.max(ra), hb + wb.max(rb));
+            // a value at a fraction of the span (its ends exact: one piece draws as before)
+            let lerp = |va: f64, vb: f64, t: f64| if t <= 0.0 { va } else if t >= 1.0 { vb } else { va + (vb - va) * t };
+            let frame_at = |j: usize| if j == 0 { a } else if j == pieces { b } else { a.split(b, a.s + (b.s - a.s) * j as f64 / pieces as f64) };
+            let by_leg = retained || self.by_leg_junction(e, mid_s);
+            for j in 0..pieces {
+                let (ta, tb) = (j as f64 / pieces as f64, (j + 1) as f64 / pieces as f64);
+                let (a, b) = (frame_at(j), frame_at(j + 1));
+                let (eya, eyb) = (lerp(eya, eyb, ta), lerp(eya, eyb, tb));
+                let (fa, fb) = if met { (0.0, 0.0) } else { (self.frontage_depth(ei, &a, side, walk), self.frontage_depth(ei, &b, side, walk)) };
+                let step = o.frontage_step;
+                let (mut ox_a, mut ox_b, mut oy_a, mut oy_b) = (lerp(out_x_a, out_x_b, ta), lerp(out_x_a, out_x_b, tb), eya, eyb);
+                if fa > step || fb > step {
+                    let (ya, yb) = (eya + o.frontage_lift, eyb + o.frontage_lift);
+                    m.quad(
+                        Layer::Sidewalk,
+                        [
+                            p3(a.at(side * (half + walk)), ya),
+                            p3(b.at(side * (half + walk)), yb),
+                            p3(b.at(side * (half + walk + fb)), yb),
+                            p3(a.at(side * (half + walk + fa)), ya),
+                        ],
+                        [walk_tint; 4],
+                        None,
+                    );
+                    ox_a += fa;
+                    ox_b += fb;
+                    oy_a = ya;
+                    oy_b = yb;
+                }
+                if !with_edges { continue; }
+                // Verge bank from the outer edge down (or up) to the carpet.
+                let out_a = [side * a.nx, side * a.nz];
+                let out_b = [side * b.nx, side * b.nz];
+                if by_leg {
+                    // (by a junction with a structure's leg: a face, as its corners.)
+                    self.ring_edge(m, a.at(side * ox_a), oy_a, out_a, b.at(side * ox_b), oy_b, out_b, true);
+                } else {
+                    self.bank(m, Some(ei), a.at(side * ox_a), oy_a, out_a, b.at(side * ox_b), oy_b, out_b);
+                }
             }
         }
         // Up to the fitted seam the service drive owns the floor. Retaining

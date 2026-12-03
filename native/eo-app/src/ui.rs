@@ -846,6 +846,7 @@ impl Flags {
                 "--no-external" => {} // main's `external_flag`
                 "--no-dolores-park" | "--no-dolores-landmarks" | "--no-dolores-foliage" | "--no-lawn-blades" | "--no-dolores-life" | "--dolores-optics" | "--no-dolores-optics" => {} // Mission Dolores Park 1:1
                 "--lounge" | "--no-lounge" => args.lounge_motions = s == "--lounge",
+                flag if crate::kit_look_switch(flag) => {} // `--stucco-variety`, `--wall-palette-v2`
                 other => anyhow::bail!("unknown argument {other} with --ui (see native/eo-app/src/ui.rs)"),
             }
         }
@@ -2470,6 +2471,14 @@ mod tests {
         let before = format!("{play_args:?}");
         apply_play_settings(&Settings::default(), &line(&["--play"]), &mut play_args);
         assert_eq!(format!("{play_args:?}"), before);
+    }
+
+    #[test]
+    fn the_kit_look_switches_parse_with_ui() {
+        // `--stucco-variety` / `--wall-palette-v2` (main.rs kit_look_switch); the `--no-` forms
+        // leave the process-wide switches at their default for the other tests
+        let base = args(&["--ui"], None);
+        assert!(same(&args(&["--ui", "--no-stucco-variety", "--no-wall-palette-v2"], None), &base));
     }
 
     /// (`--shop-patrons`) the `--ui` line takes it and its `--no-` form; off by default.
