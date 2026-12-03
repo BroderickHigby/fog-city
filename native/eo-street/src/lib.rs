@@ -1735,6 +1735,20 @@ impl StreetWorld {
         self.overlay_cache.clear();
     }
 
+    /// Toggle opt-in `--streetscape` mode on a built `StreetWorld` and invalidate tile caches.
+    pub fn set_streetscape(&mut self, on: bool) {
+        if self.o.streetscape == on {
+            return;
+        }
+        self.o.streetscape = on;
+        self.paving_cache.clear();
+        self.surface_cache.clear();
+        self.mesh_cache.clear();
+        self.drawn_cache.clear();
+        self.overlay_cache.clear();
+        self.streetscape_cache.lock().unwrap().clear();
+    }
+
     /// The near (full) street surface of one tile.
     pub fn tile_mesh(&self, key: (i32, i32)) -> TileMesh {
         if self.o.streetscape {
@@ -1765,6 +1779,9 @@ impl StreetWorld {
     fn apply_surface_overlays(&self, key: (i32, i32), mesh: &mut TileMesh) {
         if let Some(surface) = &self.surveyed_junction {
             surface.draw(key, mesh, self.o.junction_paint_lift);
+            if !mesh.semantics.is_empty() && mesh.semantics.len() < mesh.positions.len() {
+                mesh.semantics.resize(mesh.positions.len(), Default::default());
+            }
         }
         mesh.open_roadways(&self.road_openings);
     }

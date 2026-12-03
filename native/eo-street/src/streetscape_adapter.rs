@@ -165,18 +165,24 @@ impl StreetWorld {
         key: (i32, i32),
         lod: StreetscapeLod,
     ) -> Option<TileMesh> {
-        let sw = self.streetscape_tile(key)?;
+        let Some(sw) = self.streetscape_tile(key) else {
+            // When `--streetscape` is enabled and no ways intersect this tile's halo,
+            // return an empty native mesh rather than leaking unclipped legacy `draw_tile`!
+            return Some(TileMesh::default());
+        };
         let owned_lod;
-        let stm: &StreetscapeTileMesh = match lod {
-            StreetscapeLod::Near => sw.meshes.tiles.get(&key)?,
+        let Some(stm): Option<&StreetscapeTileMesh> = (match lod {
+            StreetscapeLod::Near => sw.meshes.tiles.get(&key),
             StreetscapeLod::Far | StreetscapeLod::Coarse => {
                 let sampler = StreetWorldSampler(self);
                 owned_lod = sw.build_lod_meshes(&sampler, lod);
-                owned_lod.tiles.get(&key)?
+                owned_lod.tiles.get(&key)
             }
+        }) else {
+            return Some(TileMesh::default());
         };
         if stm.indices.is_empty() {
-            return None;
+            return Some(TileMesh::default());
         }
         let mut mesh = self.convert_streetscape_tile_mesh(stm);
         if lod == StreetscapeLod::Near {
@@ -220,18 +226,28 @@ impl StreetWorld {
         };
 
         let mut push_skirt_edge = |a: P2, b: P2, out_n: P2, ya: f64, yb: f64| {
-            let drop_a = ya - self.carpet_y(a[0], a[1]);
-            let drop_b = yb - self.carpet_y(b[0], b[1]);
-            let max_drop = drop_a.max(drop_b);
             let mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
-            let near_bldg = self.buildings.contains(mid[0] + out_n[0] * 0.8, mid[1] + out_n[1] * 0.8)
-                || self.buildings.contains(mid[0] + out_n[0] * 2.2, mid[1] + out_n[1] * 2.2);
-            let is_urban_frontage = max_drop <= 0.40 || near_bldg;
+            let bldg_dist = [0.6f64, 1.4, 2.2, 3.2, 4.4, 5.6].into_iter().find(|&d| {
+                self.buildings.contains(mid[0] + out_n[0] * d, mid[1] + out_n[1] * d)
+                    || self.buildings.contains(a[0] + out_n[0] * d, a[1] + out_n[1] * d)
+                    || self.buildings.contains(b[0] + out_n[0] * d, b[1] + out_n[1] * d)
+            });
+            let is_urban_frontage = bldg_dist.is_some();
 
-            // Compute safe outward reach without crossing into any road carriageway or junction.
-            let mut skirt_reach_m = 4.0f64;
+            // Compute safe outward reach without crossing into any road carriageway or junction:
+            // - Against an urban building frontage: extend a level scored concrete apron neatly up
+            //   to the storefront wall (`<= d_bldg + 0.4 m`) so Taraval/Holladay walks meet facades cleanly.
+            // - Along open lots / hills with no nearby building: emit a tucked 4 m `Layer::Verge`
+            //   sloping gently underneath `carpet_y - 0.12` so it stays completely hidden beneath flat
+            //   open lots (no Market St concrete runway!) while sealing steep hillsides and walk probes.
+            let max_reach = bldg_dist.map(|d| (d + 0.4).min(5.6)).unwrap_or(4.0);
+            let mut skirt_reach_m = max_reach;
             if is_urban_frontage {
-                for &d in &[0.8f64, 1.6, 2.4, 3.2, 4.0] {
+                for step in 1..=7 {
+                    let d = (step as f64) * 0.8;
+                    if d > max_reach {
+                        break;
+                    }
                     let pa = [a[0] + out_n[0] * d, a[1] + out_n[1] * d];
                     let pb = [b[0] + out_n[0] * d, b[1] + out_n[1] * d];
                     let pm = [mid[0] + out_n[0] * d, mid[1] + out_n[1] * d];
@@ -255,8 +271,7 @@ impl StreetWorld {
                 return;
             }
             let (p0, p1, p2, p3, out_layer, out_rgba, out_skind) = if is_urban_frontage {
-                // Level concrete sidewalk frontage apron extending cleanly to urban storefronts
-                // (zero jagged dark embankment ramps on flat Taraval St / Market St blocks!).
+                // Level concrete sidewalk frontage apron meeting urban storefronts cleanly.
                 let ya_f = (self.carpet_y(a_out[0], a_out[1]) + 0.024).max(ya - 0.015);
                 let yb_f = (self.carpet_y(b_out[0], b_out[1]) + 0.024).max(yb - 0.015);
                 (
@@ -304,6 +319,14 @@ impl StreetWorld {
             }
             let base = mesh.positions.len() as u32;
             for pt in &clipped {
+                // Continuous outward kerb distance so frontage aprons share the exact 3 ft
+                // kerb-aligned scoring grid of the adjoining sidewalk!
+                let out_d = ((pt[0] - a[0]) * out_n[0] + (pt[2] - a[1]) * out_n[1]).max(0.0);
+                let g_dist = if out_skind == SurfaceKind::Sidewalk {
+                    (2.4 + out_d).min(6.0) as f32
+                } else {
+                    -1.0
+                };
                 let sem = VertexSemantics {
                     surface_kind: out_skind as u8,
                     material_id: out_skind as u8,
@@ -311,14 +334,14 @@ impl StreetWorld {
                     uv: [pt[0] as f32, pt[2] as f32],
                     wheel_path_coord: -2.0,
                     stop_line_dist_m: -1.0,
-                    gutter_dist_m: if out_skind == SurfaceKind::Sidewalk { 1.5 } else { -1.0 },
+                    gutter_dist_m: g_dist,
                     wear_seed: seed,
                     flags: if out_skind == SurfaceKind::Sidewalk { sem_flags::NO_PARK_ZONE } else { 0 },
                 };
                 mesh.positions.push([pt[0] as f32, pt[1] as f32, pt[2] as f32]);
                 mesh.normals.push(n);
                 mesh.colors.push(out_rgba);
-                mesh.kerb.push(if out_skind == SurfaceKind::Sidewalk { 1.5 } else { -1.0 });
+                mesh.kerb.push(g_dist);
                 mesh.semantics.push(sem);
             }
             let start_t = mesh.layers.len();
@@ -581,44 +604,39 @@ impl StreetWorld {
             for (wi, entry) in all_walk.iter().enumerate() {
                 tri_to_wi.insert(entry.0, wi);
             }
-            for _ in 0..24 {
-                let mut drops: HashMap<usize, f64> = HashMap::new();
+            for _ in 0..64 {
+                // Gauss-Seidel immediate group drops (never Jacobi lockstep!) so chains of
+                // overlapping verge skirts separate monotonically in 1-2 sweeps.
+                let mut any_dropped = false;
                 for &(wi, wj) in &pairs {
                     if let Some((i_wins, drop_m)) = eval_tri_pair_exact(
                         &all_walk[wi].3, all_walk[wi].2, all_walk[wi].1,
                         &all_walk[wj].3, all_walk[wj].2, all_walk[wj].1,
                     ) {
-                        if i_wins {
-                            if all_walk[wj].1 {
-                                drops.entry(wj).and_modify(|v| *v = v.max(drop_m)).or_insert(drop_m);
-                            }
+                        let loser_wi = if i_wins {
+                            if all_walk[wj].1 { Some(wj) } else { None }
                         } else {
-                            drops.entry(wi).and_modify(|v| *v = v.max(drop_m)).or_insert(drop_m);
-                        }
-                    }
-                }
-                if drops.is_empty() {
-                    break;
-                }
-                // Propagate each verge triangle drop across its whole clipped verge polygon group
-                // so no quad diagonal ever develops a 1-7 mm step!
-                let mut group_drops: HashMap<usize, f64> = HashMap::new();
-                for (wi, drop_m) in drops {
-                    let t = all_walk[wi].0;
-                    if let Some(&(t0, t1)) = tri_to_group.get(&t) {
-                        for gt in t0..t1 {
-                            if let Some(&gwi) = tri_to_wi.get(&gt) {
-                                group_drops.entry(gwi).and_modify(|v| *v = v.max(drop_m)).or_insert(drop_m);
+                            Some(wi)
+                        };
+                        if let Some(lwi) = loser_wi {
+                            let t = all_walk[lwi].0;
+                            if let Some(&(t0, t1)) = tri_to_group.get(&t) {
+                                for gt in t0..t1 {
+                                    if let Some(&gwi) = tri_to_wi.get(&gt) {
+                                        drop_tri_isolated(mesh, &mut isolated_tri, gt, drop_m);
+                                        all_walk[gwi].3 = tri_pts(mesh, gt);
+                                    }
+                                }
+                            } else {
+                                drop_tri_isolated(mesh, &mut isolated_tri, t, drop_m);
+                                all_walk[lwi].3 = tri_pts(mesh, t);
                             }
+                            any_dropped = true;
                         }
-                    } else {
-                        group_drops.entry(wi).and_modify(|v| *v = v.max(drop_m)).or_insert(drop_m);
                     }
                 }
-                for (wi, drop_m) in group_drops {
-                    let t = all_walk[wi].0;
-                    drop_tri_isolated(mesh, &mut isolated_tri, t, drop_m);
-                    all_walk[wi].3 = tri_pts(mesh, t);
+                if !any_dropped {
+                    break;
                 }
             }
         }
@@ -668,7 +686,10 @@ impl StreetWorld {
     fn build_streetscape_tile(&self, key: (i32, i32)) -> Option<StreetscapeWorld> {
         let x0 = key.0 as f64 * STREET_TILE_M;
         let z0 = key.1 as f64 * STREET_TILE_M;
-        let halo = 48.0;
+        // 72 m halo (within the 3x3 fetched 128 m tile neighborhood) so intersections,
+        // multi-node clusters, and corridor trims straddling a tile border solve identically
+        // on both sides without bloating per-tile cook cost!
+        let halo = 72.0;
         let (min_x, max_x) = (x0 - halo, x0 + STREET_TILE_M + halo);
         let (min_z, max_z) = (z0 - halo, z0 + STREET_TILE_M + halo);
 
@@ -741,6 +762,26 @@ impl StreetWorld {
                     }
                     if seg.cycle[1] > 0.5 {
                         sw.bike_left = true;
+                    }
+                    // Also honor SF surveyed bikeways joined onto `self.lines[ei]` & `self.bikeway(ei)`
+                    // (Embarcadero, Polk St, Market St Class II/IV green protected bike lanes + buffers!).
+                    if let Some(lines) = self.lines.get(ei as usize) {
+                        for l in lines {
+                            if l.role == "cycle-lane" {
+                                if l.u >= 0.0 {
+                                    sw.bike_right = true;
+                                } else {
+                                    sw.bike_left = true;
+                                }
+                            } else if l.role == "cycle-buffer" && l.width > 0.2 {
+                                sw.bike_separated = true;
+                            }
+                        }
+                    }
+                    if let Some(st) = self.bikeway(ei as usize) {
+                        if st.class == 4 || st.island || st.posts {
+                            sw.bike_separated = true;
+                        }
                     }
                     sw.median_width_m = (seg.median > 0.2).then_some(seg.median);
                     sw.bridge = seg.separated;
@@ -1351,7 +1392,12 @@ impl StreetWorld {
         let walk_rgba = crate::mesh::rgba(mat.tint("sidewalk"));
         let ramp_rgba = crate::mesh::rgba(mat.tint("ramp"));
         let verge_rgba = crate::mesh::rgba(mat.tint("verge"));
-        let bike_rgba = crate::mesh::rgba(mat.tint("markingBikeGreen"));
+        let bike_rgba = self
+            .bike_dims
+            .as_ref()
+            .filter(|_| self.o.bikeways)
+            .map(|d| crate::mesh::rgba(crate::bikeway::albedo_bytes(d.green)))
+            .unwrap_or_else(|| crate::mesh::rgba(mat.tint("markingBikeGreen")));
 
         let layers: Vec<Layer> = stm
             .surface_kinds
@@ -1748,7 +1794,7 @@ fn eval_tri_pair_exact(
     let mut poly = [[p[0][0], p[0][2]], [p[1][0], p[1][2]], [p[2][0], p[2][2]], [0.0; 2], [0.0; 2], [0.0; 2], [0.0; 2], [0.0; 2]];
     let mut n = 3usize;
     let p_area = cross2(poly[0], poly[1], poly[2]);
-    if p_area.abs() < 1e-9 {
+    if p_area.abs() < 1e-12 {
         return None;
     }
     if p_area < 0.0 {
@@ -1757,7 +1803,7 @@ fn eval_tri_pair_exact(
 
     let mut q2 = [[q[0][0], q[0][2]], [q[1][0], q[1][2]], [q[2][0], q[2][2]]];
     let q_area = cross2(q2[0], q2[1], q2[2]);
-    if q_area.abs() < 1e-9 {
+    if q_area.abs() < 1e-12 {
         return None;
     }
     if q_area < 0.0 {
@@ -1765,19 +1811,24 @@ fn eval_tri_pair_exact(
     }
 
     // Sutherland-Hodgman clip `poly` against the 3 CCW half-planes of `q2`.
+    // For verge-vs-verge pairs, include a 0.1 mm collinear-edge halo (wider than
+    // `SurfaceTile::hits_at`'s `1e-6` barycentric tolerance) so opposite-facing skirts
+    // meeting along a collinear edge still separate cleanly!
     let mut tmp = [[0.0f64; 2]; 8];
+    let eps_scale = if p_is_verge && q_is_verge { 1e-4 } else { 1e-10 };
     for e in 0..3 {
         let a = q2[e];
         let b = q2[(e + 1) % 3];
+        let edge_tol = eps_scale * (b[0] - a[0]).hypot(b[1] - a[1]).max(1.0);
         let mut out_n = 0usize;
         if n == 0 {
             return None;
         }
         let mut prev = poly[n - 1];
-        let mut prev_in = cross2(a, b, prev) >= -1e-10;
+        let mut prev_in = cross2(a, b, prev) >= -edge_tol;
         for i in 0..n {
             let cur = poly[i];
-            let cur_in = cross2(a, b, cur) >= -1e-10;
+            let cur_in = cross2(a, b, cur) >= -edge_tol;
             if cur_in != prev_in {
                 let d_prev = cross2(a, b, prev);
                 let d_cur = cross2(a, b, cur);
@@ -1811,20 +1862,8 @@ fn eval_tri_pair_exact(
         cx += a[0];
         cz += a[1];
     }
-    if area2.abs() * 0.5 < 1e-6 {
-        // For verge-vs-verge pairs sharing a 2D boundary edge (0 overlap area), a probe landing
-        // on the shared edge evaluates BOTH triangles — separate them if their heights along the
-        // shared edge sit inside the (0.5 mm..8 mm) fighting window!
-        let has_shared_edge = p_is_verge
-            && q_is_verge
-            && (0..n).any(|i| {
-                let a = poly[i];
-                let b = poly[(i + 1) % n];
-                (a[0] - b[0]).hypot(a[1] - b[1]) > 1e-3
-            });
-        if !has_shared_edge {
-            return None;
-        }
+    if area2.abs() * 0.5 < 1e-6 && !(p_is_verge && q_is_verge) {
+        return None;
     }
     cx /= n as f64;
     cz /= n as f64;
@@ -1852,9 +1891,9 @@ fn eval_tri_pair_exact(
 
     // Since `y_p - y_q` is affine over convex `poly`, `[min_d, max_d]` is its exact range.
     // A fighting point (`0.5 mm < |y_p - y_q| < 8 mm`) exists iff `[min_d, max_d]` overlaps
-    // `(0.0005, 0.008)` or `(-0.008, -0.0005)`.
-    let fights_pos = max_d > 0.0005 && min_d < 0.008;
-    let fights_neg = min_d < -0.0005 && max_d > -0.008;
+    // `(0.0004, 0.010)` or `(-0.010, -0.0004)` (extra margin covers f32 vertex rounding!).
+    let fights_pos = max_d > 0.0004 && min_d < 0.010;
+    let fights_neg = min_d < -0.0004 && max_d > -0.010;
     if !(fights_pos || fights_neg) {
         return None;
     }

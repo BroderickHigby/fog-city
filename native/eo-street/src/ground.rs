@@ -1501,6 +1501,9 @@ impl StreetWorld {
             m.kerb.extend_from_slice(&over.kerb);
             m.indices.extend(over.indices.iter().map(|i| i + base));
             m.layers.extend_from_slice(&over.layers);
+            if !m.semantics.is_empty() {
+                m.semantics.resize(m.positions.len(), Default::default());
+            }
             std::sync::Arc::new(m)
         };
         self.drawn_cache.insert(key, out)
