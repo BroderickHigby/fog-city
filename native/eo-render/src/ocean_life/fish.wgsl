@@ -356,24 +356,24 @@ fn spots(p:vec2f,cell:f32,radius:f32,seed:f32,blur:f32)->f32 {
         // faded to their mean where a pixel would alias them.
         let fine=1.-smoothstep(0.004,0.012,footprint);
         if species==4u {
-            // Striped seaperch: blue stripes along the lower sides.
+            // Striped seaperch: vivid copper-orange flanks with iridescent electric-blue stripes.
+            alb=mix(alb,alb*vec3f(1.55,1.10,0.72),0.65);
             let band=0.5+0.5*sin(TAU*(p.y+0.012*sin(9.*p.x))/0.024);
-            let lower=smoothstep(0.06,0.0,p.y)*smoothstep(-0.16,-0.10,p.y)*smoothstep(-0.30,-0.18,p.x)*smoothstep(0.42,0.32,p.x);
-            let stripe=smoothstep(0.55,0.8,band)*lower;
-            alb=mix(alb,vec3f(.045,.09,.17),stripe*mix(.35,.85,fine));
-            // Blue scribbles on the cheek.
+            let lower=smoothstep(0.08,0.0,p.y)*smoothstep(-0.16,-0.10,p.y)*smoothstep(-0.32,-0.18,p.x)*smoothstep(0.42,0.32,p.x);
+            let stripe=smoothstep(0.52,0.8,band)*lower;
+            alb=mix(alb,vec3f(.08,.28,.62),stripe*mix(.45,.90,fine));
+            // Electric blue cheek scribbles.
             let cheek=smoothstep(0.30,0.36,p.x)*smoothstep(0.46,0.40,p.x);
-            alb=mix(alb,vec3f(.05,.10,.18),cheek*smoothstep(.6,.8,vnoise(vec3f(p.x*60.,p.y*60.,1.)))*fine);
+            alb=mix(alb,vec3f(.09,.30,.64),cheek*smoothstep(.58,.8,vnoise(vec3f(p.x*60.,p.y*60.,1.)))*fine);
         } else if species==6u || species==7u {
-            // Kelp greenling: the male's blue spots ringed in rust on the front
-            // half, the female's red-gold spots all over.
+            // Kelp greenling: male's electric turquoise spots ringed in rust, female's warm gold spots.
             let male=species==6u;
             let reach=select(1.,smoothstep(-0.05,0.15,p.x),male);
             let s=spots(vec2f(p.x,p.y+0.3*p.z),0.035,0.42,select(5.,2.,male),0.06);
             let ring=spots(vec2f(p.x,p.y+0.3*p.z),0.035,0.55,select(5.,2.,male),0.06)-s;
-            let spot=select(vec3f(.26,.12,.045),vec3f(.06,.12,.22),male);
-            alb=mix(alb,spot,s*reach*mix(.4,.9,fine));
-            if male { alb=mix(alb,vec3f(.16,.07,.03),ring*reach*fine*.7); }
+            let spot=select(vec3f(.52,.26,.06),vec3f(.10,.36,.62),male);
+            alb=mix(alb*1.22,spot,s*reach*mix(.45,.92,fine));
+            if male { alb=mix(alb,vec3f(.34,.14,.04),ring*reach*fine*.7); }
         } else if species==18u {
             // Harbor seal: dark spots and rings over the grey (fine, scattered).
             let s=spots(vec2f(p.x,p.y+0.4*p.z),0.028,0.32,17.,0.10);
@@ -382,10 +382,21 @@ fn spots(p:vec2f,cell:f32,radius:f32,seed:f32,blur:f32)->f32 {
             // Lingcod: dark copper blotches and spots over the mottle.
             let s=spots(vec2f(p.x,p.y+0.2*p.z),0.05,0.5,11.,0.12);
             alb=mix(alb,alb*vec3f(.45,.38,.30),s*.8*smoothstep(-.06,0.,p.y));
-        } else if species<=3u || species==9u || species==15u || species==17u {
-            // Rockfish and cabezon: fine mottling.
+        } else if species<=3u || species==5u || species==9u || species==15u || species==16u || species==17u {
+            // Pacific rockfish, perch & greenling: crisp mottled flanks & bright countershaded bellies.
             let m=vnoise(vec3f(p.x*45.,p.y*45.,p.z*20.+f32(species)));
-            alb*=1.+(m-.5)*.35*fine;
+            alb*=1.22+(m-.5)*.38*fine;
+            // Bright silvery-cream ventral flank countershading so 3D bodies pop off dark reef rock.
+            let belly=smoothstep(0.03,-0.12,p.y);
+            alb=mix(alb,max(alb*1.45,vec3f(.38,.44,.48)),belly*0.52);
+            if species==3u || species==15u {
+                // Gopher & black-and-yellow rockfish: warm golden-ochre dorsal saddles.
+                let saddle=smoothstep(0.55,0.78,vnoise(vec3f(p.x*16.,p.y*12.,f32(species))));
+                alb=mix(alb,vec3f(.68,.46,.08),saddle*smoothstep(-0.04,0.08,p.y)*0.72);
+            } else if species==2u {
+                // Kelp rockfish: warm olive-gold camouflage over kelp gallery.
+                alb*=vec3f(1.25,1.18,0.78);
+            }
         }
         if species==13u {
             // Sanddabs take the sand's tone, speckled (camouflage; INFERRED).
@@ -428,24 +439,24 @@ fn spots(p:vec2f,cell:f32,radius:f32,seed:f32,blur:f32)->f32 {
     let cw=min(abs(sin(cp.x*1.9+cp.y*1.1+t_c*1.4)),abs(sin(-cp.x*1.3+cp.y*1.8-t_c*1.1)));
     let caustic=1.0+0.95*pow(1.0-cw,4.0)*smoothstep(-0.1,0.6,n.y)*exp(-0.08*depth);
     let lambert=max(dot(n,sun),0.);
-    // Sculptural 3D countershading: sunlit dorsal ridge, curved flank & reef ventral bounce.
-    var ambient=mix(light.ground.rgb*1.65+light.sky.rgb*0.24,light.sky.rgb*1.12,clamp(.52+.46*n.y,0.,1.))+light.ambient.rgb;
+    // Sculptural 3D countershading: sunlit dorsal ridge, curved flank & sandy reef bounce.
+    var ambient=mix(light.ground.rgb*1.85+light.sky.rgb*0.30,light.sky.rgb*1.25,clamp(.52+.46*n.y,0.,1.))+light.ambient.rgb;
     if CANOPY_LIGHT { ambient+=reef_sky(n)*light.ambient.w*light.environment.w; }
-    var radiance=alb*(ambient+light.key.rgb*lambert*caustic*1.15)/3.14159;
+    var radiance=alb*(ambient*1.32+light.key.rgb*lambert*caustic*1.48)/3.14159;
     let fin=part>=1u && part<=4u && species!=18u;
     if fin {
         // Thin fin membranes glow softly with transmitted sunlight and skylight.
-        radiance+=alb*light.key.rgb*0.38*max(-dot(n,sun),0.)*caustic/3.14159+alb*light.sky.rgb*0.22/3.14159;
+        radiance+=alb*light.key.rgb*0.44*max(-dot(n,sun),0.)*caustic/3.14159+alb*light.sky.rgb*0.26/3.14159;
     }
     // Wet iridescent fish scales: distinct 3D cylindrical specular highlight & grazing rim.
     let h=normalize(sun+v);
-    let fres=pow(1.-clamp(dot(n,v),0.,1.),2.8);
-    let silver=select(1.0,2.5,species==5u || species==10u || species==11u || species==14u);
-    radiance+=light.key.rgb*caustic*(0.085*silver*pow(max(dot(n,h),0.),16.)*select(1.,0.,fin)+0.32*gloss*pow(max(dot(n,h),0.),90.));
-    radiance+=light.sky.rgb*0.075*silver*fres*select(1.,0.3,fin);
+    let fres=pow(1.-clamp(dot(n,v),0.,1.),2.6);
+    let silver=select(1.15,2.6,species==0u || species==4u || species==5u || species==10u || species==11u || species==14u);
+    radiance+=light.key.rgb*caustic*(0.13*silver*pow(max(dot(n,h),0.),14.)*select(1.,0.,fin)+0.35*gloss*pow(max(dot(n,h),0.),90.));
+    radiance+=light.sky.rgb*0.11*silver*fres*select(1.,0.35,fin);
     if species==10u || species==11u || species==14u {
         // Silvery schooling baitfish flash brightly as they bank in the current.
-        radiance+=light.key.rgb*caustic*.18*pow(max(dot(n,h),0.),22.)*(.40+.60*alb);
+        radiance+=light.key.rgb*caustic*.22*pow(max(dot(n,h),0.),20.)*(.42+.58*alb);
     }
     return vec4f(max(radiance,vec3f(0.)),1.);
 }

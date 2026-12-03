@@ -233,6 +233,7 @@ fn kf_fs(i:Out)->vec4f {
     var alb=i.color*vec3f(1.28,0.72,0.34);
     var thin=0.;
     var sheen=0.03;
+    var spec_pow=22.;
     if role==3u {
         // Fine lengthwise bullations, warm golden-amber lamina and paler worn margins.
         let a=i.local.x; let e=i.local.y;
@@ -240,14 +241,17 @@ fn kf_fs(i:Out)->vec4f {
         let resolved=1.-smoothstep(0.4,1.6,fwidth(e*19.));
         alb*=(0.90+0.16*streak*resolved)*mix(1.,1.14,smoothstep(0.55,1.,abs(e)));
         thin=1.0;
-        sheen=0.065;
+        sheen=0.055;
     } else if role==1u || role==2u {
-        // Hollow amber upper stipe and glossy pneumatocyst bulb pass warm light.
+        // Organic mottled olive-copper patina & subtle bryozoan roughness on stipe and float
+        // so close-up pneumatocysts read as wet leathery kelp, never glossy plastic balloons.
         let s=select(i.local.x,1.,role==2u);
-        let grain_s=0.92+0.16*stone_noise(world*12.);
-        alb*=grain_s;
-        thin=mix(0.22,0.68,smoothstep(0.15,0.95,s));
-        sheen=select(0.055,0.095,role==2u);
+        let b_mottle=stone_noise(world*36.);
+        let b_fine=stone_noise(world*115.);
+        alb*=0.76+0.36*b_mottle+0.16*(b_fine-0.5);
+        thin=mix(0.22,0.58,smoothstep(0.15,0.95,s));
+        sheen=select(0.036,0.032*(0.42+0.95*b_mottle),role==2u);
+        spec_pow=select(18.,11.,role==2u);
     }
     let caustic=kf_caustic(world,sun,depth);
     let lambert=max(dot(n,sun),0.);
@@ -262,6 +266,6 @@ fn kf_fs(i:Out)->vec4f {
     radiance+=thin*alb*golden*((1.24*back+wrap_sun)*light.key.rgb*caustic+0.52*(0.35+0.65*abs(n.y))*light.sky.rgb)/3.14159;
     // Wet organic mucilage specular glint catching overhead refracted sun.
     let hv=normalize(sun+v);
-    radiance+=light.key.rgb*vec3f(1.25,0.90,0.42)*sheen*pow(max(dot(n,hv),0.),26.)*caustic;
+    radiance+=light.key.rgb*vec3f(1.25,0.90,0.42)*sheen*pow(max(dot(n,hv),0.),spec_pow)*caustic;
     return vec4f(max(radiance,vec3f(0.)),1.);
 }

@@ -172,7 +172,8 @@ fn uw_meter(ocean: f32, depth: f32, fwd_y: f32) -> vec3<f32> {
     let wb_power = mix(0.36, 0.16, ocean);
     let wb_min = mix(0.72, 0.88, ocean);
     let wb_max = mix(1.42, 1.12, ocean);
-    let balance = clamp(pow(level / max(light, vec3f(1e-4)), vec3f(wb_power)), vec3f(wb_min), vec3f(wb_max));
+    let balance = clamp(pow(level / max(light, vec3f(1e-4)), vec3f(wb_power)), vec3f(wb_min), vec3f(wb_max))
+        * mix(vec3f(1.0), vec3f(1.00, 0.94, 1.16), ocean);
     return balance * gain;
 }
 
@@ -834,13 +835,14 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
         if (f < 1.0) {
             w_atmo_g = i.atmo_gain;
             let air = refract(ray, -n, WO_IOR);
-            // Radiance / n² is invariant across a lossless interface.
-            boundary = mix(uw_air_light(end, air) * (WO_IOR * WO_IOR), boundary, f);
+            // Radiance / n² is invariant across a lossless interface; smooth the steep
+            // critical-angle cliff across pixel wave spread so grazing Bay waves never posterize.
+            let f_blend = select(f, mix(f, smoothstep(0.05, 0.95, f), 0.50), UW_RADIANCE);
+            boundary = mix(uw_air_light(end, air) * (WO_IOR * WO_IOR), boundary, f_blend);
             if UW_RADIANCE {
                 // Broad upward skylight inside Snell's window transmits with low diffuse loss,
-                // blending C1-continuously via Fresnel `f` into `path_ext` along wave ripples
-                // so overhead Bay wave facets and pier beams stay crisp without any circle seam.
-                boundary_ext = mix(kd * mix(0.62, 0.82, ocean), path_ext, f);
+                // blending smoothly via pow(f, 0.55) into `path_ext` along wave ripples.
+                boundary_ext = mix(kd * mix(0.65, 0.82, ocean), path_ext, pow(f, 0.55));
             }
         }
         // Whitecap bubbles diffuse incident light on the underside.
@@ -858,6 +860,10 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
             // The top returns 0.40–0.58 of incident light. The underside
             // can diffuse at most the remaining flux toward the swimmer.
             transmission = 1.-mix(0.4,0.58,smoothstep(0.3,0.9,cover));
+        }
+        if UW_RADIANCE || UW_KELP_FOREST {
+            // Keep underside breaking-wave foam as translucent bubbly lace rather than an opaque flat mint disc.
+            cover *= 0.24 * (0.55 + 0.45 * uw_value_noise(end * 4.5));
         }
         var foam_sun = direct;
         if UW_SHADE || UW_CLOUD_SHADOW { foam_sun = open_sun * uw_entry_light(end, 0.0, sun_up, cam_light, false).x; }
@@ -896,12 +902,21 @@ fn uw_fs(i: UwView) -> @location(0) vec4<f32> {
         incident *= mix(bed_light.y,bed_light.x,direct_share);
         if UW_DIVE_DAYLIGHT {
             let metres = down1 / max(sun_up.y, 0.1);
-            let flux = exp(-kd * down1);
+            var obj_kd = kd;
+            if UW_RADIANCE {
+                // Broad-band amber/orange pigments (585-605 nm: bull kelp fucoxanthin,
+                // orange sponges, bat stars, pink coralline, rockfish gold) attenuate less
+                // rapidly than deep 650 nm red (Pope & Fry 1997), preserving backlit canopy
+                // warmth & close-range Monterey reef color while the water volume stays pure sapphire.
+                obj_kd = mix(kd, vec3<f32>(kd.r * 0.52, kd.g * 0.94, kd.b * 0.88), ocean);
+                boundary_ext = mix(path_ext, vec3<f32>(path_ext.r * 0.52, path_ext.g * 0.95, path_ext.b * 0.88), ocean);
+            }
+            let flux = exp(-obj_kd * down1);
             var beam = min(flux, exp(-ext * metres));
             if UW_RADIANCE {
                 // Wave-focused caustics are macro convergence sheets (cm-dm scale): small-angle
-                // forward scatter blurs fine folds, while sheet energy attenuates near Kd.
-                beam = min(flux, exp(-mix(kd, ext, 0.10) * metres));
+                // forward scatter blurs fine folds, while sheet energy attenuates near obj_kd.
+                beam = min(flux, exp(-mix(obj_kd, ext, 0.10) * metres));
             }
             let incidence = clamp(dot(receiver_normal, sun_up) / max(sun_up.y, 0.1), 0., 1.);
             // Small-angle scattering widens the solar image and erases fine

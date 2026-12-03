@@ -170,7 +170,7 @@ fn rl_rock_cover(i:LifeOut,world:vec3f,n0:vec3f,footprint:f32)->RockCover {
     let sand=vec3f(.27,.225,.145);
     var alb=bare;
     let bump_s=select(1.0,0.25,cobble);
-    var h=(0.0055*(mineral_m-0.5)*mid+0.0028*(mineral_f-0.5)*fine)*bump_s;
+    var h=(0.0095*(mineral_m-0.5)*mid+0.0055*(mineral_f-0.5)*fine)*bump_s;
     var rough=m.rough;
     if region==2u {
         // The Bay: barnacles and mussels near the surface, silt over upper faces.
@@ -202,38 +202,38 @@ fn rl_rock_cover(i:LifeOut,world:vec3f,n0:vec3f,footprint:f32)->RockCover {
         rough=mix(rough,0.62,0.35);
     } else {
         // Pacific rocky reef at 5-15 m: weathered Franciscan rock with rich Monterey-style
-        // organic patches of pink crustose coralline, crimson red turf, strawberry anemones & sponges.
-        let turf_w=smoothstep(.40,.60,n1+.14-.52*barren-.25*wall-.5*under)*(1.-foot*.75)*(top+.52*wall);
-        let fol_w=smoothstep(.60,.80,n2)*(1.-barren)*top;
-        let carpet_w=smoothstep(.48,.66,n3+.12*(1.-ao))*(wall+under)*smoothstep(2.5,4.,depth);
-        let sponge_w=smoothstep(.66,.82,n2+.14*under)*(wall*.60+under);
-        let crust_w=smoothstep(.28,.58,rl_fbm(p*2.1+9.)+.24*barren);
-        // Light organic diatom film preserving crisp rock micro-contrast underneath.
-        alb=mix(bare,bare*vec3f(.74,.78,.58)+vec3f(.035,.030,.016),.24);
+        // organic patches of rose coralline, velvety burgundy turf, strawberry anemones & sponges,
+        // keeping crisp triplanar mineral detail and caustic sheen visible across all rock crowns.
+        let turf_w=smoothstep(.40,.64,n1+.12-.52*barren-.25*wall-.5*under)*(1.-foot*.75)*(top+.45*wall)*0.58;
+        let fol_w=smoothstep(.60,.80,n2)*(1.-barren)*top*0.65;
+        let carpet_w=smoothstep(.48,.66,n3+.12*(1.-ao))*(wall+under+top*.22)*smoothstep(2.5,4.,depth);
+        let sponge_w=smoothstep(.58,.78,n2+.14*under)*(wall*.65+under+top*.45);
+        let crust_w=smoothstep(.24,.55,rl_fbm(p*2.1+9.)+.22*barren);
+        // Preserve crisp mineral contrast and warm sunlit tone across non-barren boulders too.
+        alb=mix(bare*1.12,bare*vec3f(.86,.82,.64)+vec3f(.042,.034,.018),.22);
         if crust_w>.01 {
-            // Crustose coralline: matte rose-plum calcified algae (low green/blue reflectance
-            // so barren rocks never glow pale white-cyan under 9 m of Pacific red attenuation).
+            // Crustose coralline: rich rose-coral / lilac calcified mottling with pitted micro-grain.
             var mottle=0.5; var knob=0.;
             if mid>.02 { mottle=mix(0.5,rl_fbm(p*6.5+3.),mid); }
             if fine>.02 { knob=stone_noise(p*48.)*fine; }
-            var crust=mix(vec3f(.30,.085,.105),vec3f(.44,.13,.15),smoothstep(0.32,0.74,mottle))*(.88+.24*n2);
-            crust=mix(crust,vec3f(.28,.12,.14),barren*.25)*(1.-.15*barren);
-            alb=mix(alb,crust,crust_w*0.80);
-            h+=.0035*knob*crust_w*(1.-turf_w);
+            var crust=mix(vec3f(.38,.11,.13),vec3f(.56,.17,.19),smoothstep(0.30,0.74,mottle))*(.84+.32*scan_luma)*(.88+.24*n2);
+            crust=mix(crust,vec3f(.32,.13,.15),barren*.25)*(1.-.12*barren);
+            alb=mix(alb,crust,crust_w*0.76);
+            h+=.0055*(knob-0.5)*crust_w;
         }
         if turf_w>.01 {
-            // Red algal turf: deep crimson-maroon velvety fuzz.
+            // Red algal turf: warm maroon-rose velvety cover letting underlying rock relief read cleanly.
             var fuzz=.5;
             if fine>.02 { fuzz=mix(.5,stone_noise(p*vec3f(120.,90.,120.)),fine); }
             var mottle=.5;
             if mid>.02 { mottle=mix(.5,stone_noise(p*9.+23.),mid); }
-            alb=mix(alb,vec3f(.18,.048,.038)*(.65+.7*fuzz)*(.75+.5*mottle)*(.85+.3*n3),turf_w);
-            h+=.0045*(fuzz-.5)*2.*fine*turf_w;
-            rough=mix(rough,0.92,turf_w);
+            alb=mix(alb,vec3f(.34,.11,.085)*(.68+.52*scan_luma)*(.68+.64*fuzz)*(.78+.44*mottle)*(.85+.3*n3),turf_w);
+            h+=.0055*(fuzz-.5)*2.*fine*turf_w;
+            rough=mix(rough,0.72,turf_w*0.65);
         }
         if fol_w>.01 {
-            // Foliose reds: rich wine-burgundy blades.
-            alb=mix(alb,vec3f(.24,.052,.058)*(.8+.4*stone_noise(p*13.)),fol_w);
+            // Foliose reds: luminous wine-crimson blades.
+            alb=mix(alb,vec3f(.38,.085,.095)*(.8+.4*stone_noise(p*13.)),fol_w);
         }
         if carpet_w>.01 {
             // Corynactis: smooth FBM-blended warm Pacific clones (zero polygonal/vertical seams).
@@ -317,13 +317,18 @@ fn rl_life_albedo(i:LifeOut,footprint:f32)->vec3f {
         }
         case RL_CORALLINE: { return mix(vec3f(.38,.17,.22),vec3f(.62,.40,.44),a*a); }
         case RL_RED_TUFT: {
-            let c=select(vec3f(.24,.048,.044),vec3f(.20,.055,.088),h>.5);
-            return c*(.75+.5*a);
+            // Translucent ruby-garnet / rose-magenta Irish moss & sea lettuce fronds
+            // with longitudinal corrugation (never opaque black paper triangles).
+            let c=select(vec3f(.62,.14,.18),vec3f(.52,.17,.26),h>.5);
+            let rib=0.78+0.36*sin(p.y*125.+p.x*75.+3.*stone_noise(p*24.));
+            return c*rib*(.78+.48*a);
         }
         case RL_PTERYGOPHORA, RL_LAMINARIA: {
-            // Dark earthy-brown holdfast root & woody stipe; rich golden-chestnut blades.
-            if i.height<.14 || i.color.b<.6 { return vec3f(.24,.12,.024)*(.85+.30*stone_noise(p*30.)); }
-            return mix(vec3f(.44,.20,.020),vec3f(.58,.28,.026),a)*(.85+.3*h);
+            // Earthy woody stipe and leathery mottled golden-chestnut corrugated kelp blades.
+            if i.height<.14 || i.color.b<.6 { return vec3f(.26,.13,.024)*(.82+.36*stone_noise(p*32.)); }
+            let bull=0.78+0.34*sin((p.x+p.z)*145.+4.*stone_noise(p*22.));
+            let mottle=0.78+0.44*stone_noise(p*28.+vec3f(3.1,1.7,5.3));
+            return mix(vec3f(.50,.21,.020),vec3f(.66,.32,.028),a)*bull*mottle*(.85+.3*h);
         }
         case RL_MUSSELS: { return vec3f(.032,.036,.048)*(.8+.6*stone_noise(p*70.)); }
         case RL_BARNACLES: { return mix(vec3f(.44,.42,.37),vec3f(.10,.09,.08),smoothstep(.75,1.,a)); }
@@ -366,7 +371,12 @@ fn rl_life_albedo(i:LifeOut,footprint:f32)->vec3f {
         alb=c.alb; n=c.n; ao=c.ao; rough=c.rough;
     } else {
         if !front { n=-n; }
-        alb=rl_matte(rl_life_albedo(i,footprint),.15)*.86;
+        if i.mesh==RL_PTERYGOPHORA || i.mesh==RL_LAMINARIA {
+            // Corrugated bullation normal relief on understory kelp blades (kills smooth plastic look).
+            let rib_h=0.0045*sin((i.local.x+i.local.z)*145.+4.*stone_noise(i.local*22.))*exp(-60.*footprint);
+            n=rl_bump(n,rib_h,i.world);
+        }
+        alb=rl_matte(rl_life_albedo(i,footprint),.14)*.88;
     }
     let v=normalize(-i.world);
     var sun=light.dir.xyz;
@@ -394,7 +404,10 @@ fn rl_life_albedo(i:LifeOut,footprint:f32)->vec3f {
         radiance+=alb*vec3f(1.32,1.06,0.74)*(0.30*max(-dot(n,sun),0.)*light.key.rgb*caustic+0.20*tip*light.sky.rgb)/3.14159;
     } else if i.mesh==RL_PTERYGOPHORA || i.mesh==RL_LAMINARIA {
         // Rich honey-amber translucency through understory kelp blades.
-        radiance+=alb*vec3f(1.55,0.85,0.14)*(0.42*max(-dot(n,sun),0.)*light.key.rgb*caustic+0.15*light.sky.rgb)/3.14159;
+        radiance+=alb*vec3f(1.55,0.85,0.14)*(0.44*max(-dot(n,sun),0.)*light.key.rgb*caustic+0.16*light.sky.rgb)/3.14159;
+    } else if i.mesh==RL_RED_TUFT {
+        // Soft ruby translucency through thin foliose red algae blades.
+        radiance+=alb*vec3f(1.35,0.65,0.75)*(0.45*max(-dot(n,sun),0.)*light.key.rgb*caustic+0.22*light.sky.rgb)/3.14159;
     } else if rl_sways(i.mesh) || i.mesh==RL_CORYNACTIS {
         radiance+=alb*light.key.rgb*.14*max(-dot(n,sun),0.)*caustic;
     }

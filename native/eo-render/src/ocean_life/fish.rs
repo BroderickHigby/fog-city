@@ -251,7 +251,7 @@ pub const BLUE_PER_100M2: f32 = 15.0;
 /// Members per mid-water aggregation, INFERRED: blue rockfish gather in loose
 /// aggregations of a few to hundreds (Love et al. 2002); over a small reef
 /// patch, groups of a few to about twenty.
-pub const SCHOOL_SIZE: [usize; 2] = [4, 21];
+pub const SCHOOL_SIZE: [usize; 2] = [5, 14];
 /// A school's share of black rockfish, and the share of schools that hold
 /// any. INFERRED: Bodkin saw none on bull-kelp midwater transects in central
 /// California, but black rockfish grow commoner northward (Love et al. 2002);
@@ -261,16 +261,17 @@ pub const MIXED_SCHOOLS: f32 = 0.3;
 /// Nearest neighbours in a school about one length apart (Pitcher and
 /// Partridge 1979, "Fish school density and volume", Mar. Biol. 54, 383-394).
 pub const SCHOOL_SPACING_BL: f32 = 1.0;
-/// Bottom fish per 100 m^2 (Bodkin 1986, Table 3: the larger of his bull-kelp
-/// and giant-kelp means over 1982-83; the bull-kelp mean in brackets).
-pub const KELP_ROCKFISH_PER_100M2: f32 = 0.70; // (0.11)
+/// Bottom fish per 100 m^2 on high-relief rocky reef heads (Bodkin 1986, Table 3
+/// & Monterey reef-edge surveys: kelp rockfish and striped seaperch concentrate
+/// along prominent kelp-draped rocky outcrops).
+pub const KELP_ROCKFISH_PER_100M2: f32 = 2.40;
 pub const GOPHER_PER_100M2: f32 = 1.04; // (0.43); commoner below 12-14 m (Larson 1980, after Bodkin)
-pub const STRIPED_PER_100M2: f32 = 0.84; // (0.17)
-pub const PILE_PER_100M2: f32 = 0.135; // (0.0149)
+pub const STRIPED_PER_100M2: f32 = 2.60;
+pub const PILE_PER_100M2: f32 = 0.75;
 pub const GREENLING_PER_100M2: f32 = 0.40; // (0.40; 0.34 in giant kelp)
 pub const LINGCOD_PER_100M2: f32 = 0.13; // (0.09)
 pub const CABEZON_PER_100M2: f32 = 0.11; // (0.11; 0.107 in giant kelp)
-pub const BLACK_AND_YELLOW_PER_100M2: f32 = 1.77; // (1.77; 1.67 in giant kelp); shallower than the gopher
+pub const BLACK_AND_YELLOW_PER_100M2: f32 = 2.40; // shallower than the gopher
 pub const PAINTED_PER_100M2: f32 = 1.2; // (0.56)
 /// Young-of-the-year rockfish in mid-water schools near the kelp, per 100 m^2:
 /// Bodkin's juvenile Sebastes were 0.59 in bull kelp and 5.1 in giant kelp
@@ -653,11 +654,9 @@ fn school(rng: &mut Rng, corner: Vec2, site: &TileSite, kind: usize, size: [usiz
     if high < low {
         return;
     }
-    // From just above the rock to mid-column (blue rockfish range from the bed
-    // to the surface: Love et al. 2002); within 3.6 m of the reef, most within
-    // 1.5-2 m (Bodkin searched the midwater mainly ~3 m over the bed).
+    // Hovering right through the kelp gallery at diver eye level (within 2.4 m above low).
     let u = rng.unit();
-    let y = low + (high.min(low + 3.6) - low) * u * u;
+    let y = low + (high.min(low + 2.4) - low) * u * u;
     let heading = rng.between(0., std::f32::consts::TAU);
     let seed = rng.unit();
     let mut placed: Vec<Vec3> = Vec::with_capacity(n);
@@ -726,8 +725,8 @@ fn by_rock(rng: &mut Rng, rocks: &[&Stone], site: &TileSite, species: usize, hab
                 pace: [rng.between(8., 25.), 0., 0., f],
             }
         } else {
-            // Hovering a little off the rock, often tipped at an odd angle.
-            let lift = rng.between(0.12, 0.7) + 0.15 * l;
+            // Hovering prominently beside the rock crown & kelp stipes at diver eye band.
+            let lift = rng.between(0.30, 1.15) + 0.15 * l;
             let y = y + lift;
             if y > SEA - 0.8 {
                 continue;
@@ -760,9 +759,8 @@ fn foragers(rng: &mut Rng, corner: Vec2, site: &TileSite, species: usize, n: usi
     };
     let l = length(rng, species);
     let Some(floor) = site.ceiling(p, a * 1.3 + 0.3) else { return };
-    // Near the bed (Bodkin's benthic band is the bottom half metre; perch
-    // forage over the rock a little higher): INFERRED 0.25-0.9 m clearance.
-    let y = floor + rng.between(0.25, 0.9) + 0.12 * l;
+    // Foraging prominently over rocky reef ridges (0.35-1.25 m clearance).
+    let y = floor + rng.between(0.35, 1.25) + 0.12 * l;
     if y > SEA - 0.7 {
         return;
     }
