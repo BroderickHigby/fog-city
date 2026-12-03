@@ -1,0 +1,565 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0CB1338BF693C2EC5ACE480E /* Thumbstick.swift in Sources */ = {isa = PBXBuildFile; fileRef = 393A308C8ADDF4E793506876 /* Thumbstick.swift */; };
+		1F516EFB5F171235A89B32BF /* MarinaUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CB968144E93A88D50AD3594 /* MarinaUITests.swift */; };
+		3F9364A65CA27658726CE958 /* LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = 5EF44ED47E3E6B894707AB90 /* LICENSE.txt */; };
+		60F8B813816FDAD6ED5E5C2B /* MarinaController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F6F15A2DBE593A113FE21F9 /* MarinaController.swift */; };
+		62B34FB961870F9AA9B7A087 /* Cab.usdz in Resources */ = {isa = PBXBuildFile; fileRef = AEF1B68561D6C968E5ECA802 /* Cab.usdz */; };
+		674E832E712CC28352FBE126 /* GoldenGate.usdz in Resources */ = {isa = PBXBuildFile; fileRef = 43988C44278CA0D2E26C580B /* GoldenGate.usdz */; };
+		6C04C081B1245F74A8AC255E /* MarinaDriveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B6F2CAA06E4B0B846D43DA7 /* MarinaDriveTests.swift */; };
+		7E7EDD591C2A09794DB38A14 /* MarinaDrive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BFB9959E648E67B24C71A04 /* MarinaDrive.swift */; };
+		80FD2D8C536216EC03B97A21 /* MarinaSky.jpg in Resources */ = {isa = PBXBuildFile; fileRef = BEB06B8661DE92AA3EA2DE71 /* MarinaSky.jpg */; };
+		86E4C722FABAB24E99A59964 /* Credits.txt in Resources */ = {isa = PBXBuildFile; fileRef = FAB6238FF808AA366FFDB94D /* Credits.txt */; };
+		982CA800AB828D130FB17BFE /* Marina.usdz in Resources */ = {isa = PBXBuildFile; fileRef = 26C461D2A6BA0D386BB425E0 /* Marina.usdz */; };
+		9F8206ACEE5B59F559ACDF79 /* FogCityApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 680778AD3B39437F8E214FDF /* FogCityApp.swift */; };
+		D64FA70C1058E3A4AE99BBEA /* Route.json in Resources */ = {isa = PBXBuildFile; fileRef = 916DF8D39E2F2D8A9068116E /* Route.json */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		566D094089150B91428842DB /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 178744437E994F972B746508 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 5BE741A6C557682AA2118A9F;
+			remoteInfo = FogCity;
+		};
+		574DC2134C8C7FB30726A220 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 178744437E994F972B746508 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 5BE741A6C557682AA2118A9F;
+			remoteInfo = FogCity;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		1CB968144E93A88D50AD3594 /* MarinaUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarinaUITests.swift; sourceTree = "<group>"; };
+		26C461D2A6BA0D386BB425E0 /* Marina.usdz */ = {isa = PBXFileReference; lastKnownFileType = file.usdz; path = Marina.usdz; sourceTree = "<group>"; };
+		2B6F2CAA06E4B0B846D43DA7 /* MarinaDriveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarinaDriveTests.swift; sourceTree = "<group>"; };
+		2F6F15A2DBE593A113FE21F9 /* MarinaController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarinaController.swift; sourceTree = "<group>"; };
+		393A308C8ADDF4E793506876 /* Thumbstick.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Thumbstick.swift; sourceTree = "<group>"; };
+		398F7A309A7A428637D8DD91 /* FogCityUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = FogCityUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		43988C44278CA0D2E26C580B /* GoldenGate.usdz */ = {isa = PBXFileReference; lastKnownFileType = file.usdz; path = GoldenGate.usdz; sourceTree = "<group>"; };
+		4BFB9959E648E67B24C71A04 /* MarinaDrive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarinaDrive.swift; sourceTree = "<group>"; };
+		5EF44ED47E3E6B894707AB90 /* LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = LICENSE.txt; sourceTree = "<group>"; };
+		680778AD3B39437F8E214FDF /* FogCityApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FogCityApp.swift; sourceTree = "<group>"; };
+		916DF8D39E2F2D8A9068116E /* Route.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = Route.json; sourceTree = "<group>"; };
+		964BCC9B43967C6A51460CF5 /* FogCityTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = FogCityTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		9EE986332535F7CDF4246D1A /* FogCity.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = FogCity.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AEF1B68561D6C968E5ECA802 /* Cab.usdz */ = {isa = PBXFileReference; lastKnownFileType = file.usdz; path = Cab.usdz; sourceTree = "<group>"; };
+		BEB06B8661DE92AA3EA2DE71 /* MarinaSky.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = MarinaSky.jpg; sourceTree = "<group>"; };
+		FAB6238FF808AA366FFDB94D /* Credits.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = Credits.txt; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		00E47BF1C1E515BABFF6C552 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				9EE986332535F7CDF4246D1A /* FogCity.app */,
+				964BCC9B43967C6A51460CF5 /* FogCityTests.xctest */,
+				398F7A309A7A428637D8DD91 /* FogCityUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		0A0FAEC8C3CED79D72424626 /* FogCity */ = {
+			isa = PBXGroup;
+			children = (
+				680778AD3B39437F8E214FDF /* FogCityApp.swift */,
+				2F6F15A2DBE593A113FE21F9 /* MarinaController.swift */,
+				4BFB9959E648E67B24C71A04 /* MarinaDrive.swift */,
+				393A308C8ADDF4E793506876 /* Thumbstick.swift */,
+				473BC76CB6FF72E3AC1A08B5 /* Assets */,
+			);
+			path = FogCity;
+			sourceTree = "<group>";
+		};
+		473BC76CB6FF72E3AC1A08B5 /* Assets */ = {
+			isa = PBXGroup;
+			children = (
+				AEF1B68561D6C968E5ECA802 /* Cab.usdz */,
+				FAB6238FF808AA366FFDB94D /* Credits.txt */,
+				43988C44278CA0D2E26C580B /* GoldenGate.usdz */,
+				26C461D2A6BA0D386BB425E0 /* Marina.usdz */,
+				BEB06B8661DE92AA3EA2DE71 /* MarinaSky.jpg */,
+				916DF8D39E2F2D8A9068116E /* Route.json */,
+			);
+			path = Assets;
+			sourceTree = "<group>";
+		};
+		58C8B03CF85866B135EBA577 /* FogCityTests */ = {
+			isa = PBXGroup;
+			children = (
+				2B6F2CAA06E4B0B846D43DA7 /* MarinaDriveTests.swift */,
+			);
+			path = FogCityTests;
+			sourceTree = "<group>";
+		};
+		86E7E0141C943FCFDFDF0DC8 /* cab */ = {
+			isa = PBXGroup;
+			children = (
+				5EF44ED47E3E6B894707AB90 /* LICENSE.txt */,
+			);
+			name = cab;
+			path = ../waterfront/assets/cab;
+			sourceTree = "<group>";
+		};
+		87FF8C57F8410E8741283FCF = {
+			isa = PBXGroup;
+			children = (
+				86E7E0141C943FCFDFDF0DC8 /* cab */,
+				0A0FAEC8C3CED79D72424626 /* FogCity */,
+				58C8B03CF85866B135EBA577 /* FogCityTests */,
+				AAC349EBAB53E8C105804895 /* FogCityUITests */,
+				00E47BF1C1E515BABFF6C552 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		AAC349EBAB53E8C105804895 /* FogCityUITests */ = {
+			isa = PBXGroup;
+			children = (
+				1CB968144E93A88D50AD3594 /* MarinaUITests.swift */,
+			);
+			path = FogCityUITests;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		54F03FBADA9F1210EE9E5C05 /* FogCityTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E0DBC8A95B7AF44AE0497EA3 /* Build configuration list for PBXNativeTarget "FogCityTests" */;
+			buildPhases = (
+				7A0AAF113D257D0CEE1C4FC1 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				B0F2B8AB2ED410F4CA352909 /* PBXTargetDependency */,
+			);
+			name = FogCityTests;
+			packageProductDependencies = (
+			);
+			productName = FogCityTests;
+			productReference = 964BCC9B43967C6A51460CF5 /* FogCityTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		5BE741A6C557682AA2118A9F /* FogCity */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C5993648EF3754C76FBC5D3E /* Build configuration list for PBXNativeTarget "FogCity" */;
+			buildPhases = (
+				7124D34D3A851514B2D3143A /* Sources */,
+				63B33C753DFF3949D52B720E /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = FogCity;
+			packageProductDependencies = (
+			);
+			productName = FogCity;
+			productReference = 9EE986332535F7CDF4246D1A /* FogCity.app */;
+			productType = "com.apple.product-type.application";
+		};
+		B001591D1C6DDD0855476F1F /* FogCityUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 53E23FC150F5AA95C0F27B4A /* Build configuration list for PBXNativeTarget "FogCityUITests" */;
+			buildPhases = (
+				2156A8B4BD2E2B675646E3F6 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				C2469E39FBADA594023DD0CA /* PBXTargetDependency */,
+			);
+			name = FogCityUITests;
+			packageProductDependencies = (
+			);
+			productName = FogCityUITests;
+			productReference = 398F7A309A7A428637D8DD91 /* FogCityUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		178744437E994F972B746508 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					B001591D1C6DDD0855476F1F = {
+						TestTargetID = 5BE741A6C557682AA2118A9F;
+					};
+				};
+			};
+			buildConfigurationList = 99C0688557D7DADEA6C62FEC /* Build configuration list for PBXProject "FogCity" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 87FF8C57F8410E8741283FCF;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 00E47BF1C1E515BABFF6C552 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				5BE741A6C557682AA2118A9F /* FogCity */,
+				54F03FBADA9F1210EE9E5C05 /* FogCityTests */,
+				B001591D1C6DDD0855476F1F /* FogCityUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		63B33C753DFF3949D52B720E /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				62B34FB961870F9AA9B7A087 /* Cab.usdz in Resources */,
+				86E4C722FABAB24E99A59964 /* Credits.txt in Resources */,
+				674E832E712CC28352FBE126 /* GoldenGate.usdz in Resources */,
+				3F9364A65CA27658726CE958 /* LICENSE.txt in Resources */,
+				982CA800AB828D130FB17BFE /* Marina.usdz in Resources */,
+				80FD2D8C536216EC03B97A21 /* MarinaSky.jpg in Resources */,
+				D64FA70C1058E3A4AE99BBEA /* Route.json in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		2156A8B4BD2E2B675646E3F6 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1F516EFB5F171235A89B32BF /* MarinaUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7124D34D3A851514B2D3143A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9F8206ACEE5B59F559ACDF79 /* FogCityApp.swift in Sources */,
+				60F8B813816FDAD6ED5E5C2B /* MarinaController.swift in Sources */,
+				7E7EDD591C2A09794DB38A14 /* MarinaDrive.swift in Sources */,
+				0CB1338BF693C2EC5ACE480E /* Thumbstick.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7A0AAF113D257D0CEE1C4FC1 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6C04C081B1245F74A8AC255E /* MarinaDriveTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		B0F2B8AB2ED410F4CA352909 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 5BE741A6C557682AA2118A9F /* FogCity */;
+			targetProxy = 566D094089150B91428842DB /* PBXContainerItemProxy */;
+		};
+		C2469E39FBADA594023DD0CA /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 5BE741A6C557682AA2118A9F /* FogCity */;
+			targetProxy = 574DC2134C8C7FB30726A220 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		1DE6F5DFCB9B2887BBC5D434 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Fog City";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = fun.fogcity.marina;
+				PRODUCT_NAME = FogCity;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		2CB56C6F2AAAC914F95A99BF /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = fun.fogcity.marina.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/FogCity.app/FogCity";
+			};
+			name = Release;
+		};
+		5F7DADCBF02734E24A1C03FB /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = fun.fogcity.marina.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = FogCity;
+			};
+			name = Debug;
+		};
+		8A85BE243528D28994DEA55F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = fun.fogcity.marina.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = FogCity;
+			};
+			name = Release;
+		};
+		9B954D9601DE57D237CA7CA6 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = fun.fogcity.marina.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/FogCity.app/FogCity";
+			};
+			name = Debug;
+		};
+		B28D00C9DB86F160D9DA542C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Fog City";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = fun.fogcity.marina;
+				PRODUCT_NAME = FogCity;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		BF6884E1B1B4E8905AC0B565 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		EA9C1CFCF0EB8D5C7979ABF1 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		53E23FC150F5AA95C0F27B4A /* Build configuration list for PBXNativeTarget "FogCityUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5F7DADCBF02734E24A1C03FB /* Debug */,
+				8A85BE243528D28994DEA55F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		99C0688557D7DADEA6C62FEC /* Build configuration list for PBXProject "FogCity" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BF6884E1B1B4E8905AC0B565 /* Debug */,
+				EA9C1CFCF0EB8D5C7979ABF1 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		C5993648EF3754C76FBC5D3E /* Build configuration list for PBXNativeTarget "FogCity" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B28D00C9DB86F160D9DA542C /* Debug */,
+				1DE6F5DFCB9B2887BBC5D434 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		E0DBC8A95B7AF44AE0497EA3 /* Build configuration list for PBXNativeTarget "FogCityTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				9B954D9601DE57D237CA7CA6 /* Debug */,
+				2CB56C6F2AAAC914F95A99BF /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 178744437E994F972B746508 /* Project object */;
+}
