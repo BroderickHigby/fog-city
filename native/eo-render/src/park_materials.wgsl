@@ -560,76 +560,145 @@ fn park_blocks(uv: vec2<f32>) -> vec4<f32> {
     return vec4<f32>(height, stone, bh, bw);
 }
 
+// Normalized [0, 1] relief heightfield for `park_blocks` POM & self-shadowing on the Rustic Stone Bridge.
+fn park_blocks_pom_h(uv: vec2<f32>) -> f32 {
+    return clamp((park_blocks(uv).x + 0.012) / 0.053, 0.0, 1.0);
+}
+
 fn park_masonry(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) {
-    let frame = fa_frame(n);
-    let p = vec2<f32>(dot(world, frame.t), dot(world, frame.b));
-    let dx = vec2<f32>(dot(dpx, frame.t), dot(dpx, frame.b));
-    let dy = vec2<f32>(dot(dpy, frame.t), dot(dpy, frame.b));
+    let fr = fa_frame(n);
+    let p0 = vec2<f32>(dot(world, fr.t), dot(world, fr.b));
+    let dx = vec2<f32>(dot(dpx, fr.t), dot(dpx, fr.b));
+    let dy = vec2<f32>(dot(dpy, fr.t), dot(dpy, fr.b));
     let fp = max(length(dx), length(dy));
     let amount = 1.0 - smoothstep(0.055, 0.30, fp);
     let keep_fine = 1.0 - smoothstep(0.012, 0.095, fp);
+    let keep_4k = 1.0 - smoothstep(0.0014, 0.014, fp);
+
+    // Distance-, footprint-, and grazing-angle-gated adaptive 6/10-step POM on rough-dressed Franciscan stone ashlar.
+    let v_vec = frame.cam_pos.xyz - world;
+    let cam_dist = length(v_vec);
+    let v_dir = v_vec / max(cam_dist, 1e-4);
+    let nv = max(dot(v_dir, n), 0.0);
+    let pom_w = (1.0 - smoothstep(5.0, 16.0, cam_dist))
+        * (1.0 - smoothstep(0.010, 0.044, fp))
+        * smoothstep(0.14, 0.44, nv);
+    let depth_m = 0.022 * pom_w;
+    var p = p0;
+    var hit_h = 0.85;
+    if (pom_w > 0.01) {
+        let n_steps = select(6, 10, fp < 0.0045);
+        let inv_st = 1.0 / f32(n_steps);
+        let duv_max = -vec2<f32>(dot(v_dir, fr.t), dot(v_dir, fr.b)) * (depth_m / max(nv, 0.36));
+        let step_uv = duv_max * inv_st;
+        var cur_l = 1.0;
+        var cur_uv = p0;
+        var cur_h = park_blocks_pom_h(cur_uv);
+        var prev_l = 1.0;
+        var prev_h = cur_h;
+        var prev_uv = cur_uv;
+        for (var i = 0; i < n_steps; i = i + 1) {
+            if (cur_h >= cur_l) {
+                break;
+            }
+            prev_l = cur_l;
+            prev_h = cur_h;
+            prev_uv = cur_uv;
+            cur_l = cur_l - inv_st;
+            cur_uv = cur_uv + step_uv;
+            cur_h = park_blocks_pom_h(cur_uv);
+        }
+        let after_d = cur_h - cur_l;
+        let before_d = prev_l - prev_h;
+        let t_ref = clamp(before_d / max(after_d + before_d, 1e-4), 0.0, 1.0);
+        p = mix(prev_uv, cur_uv, t_ref);
+        hit_h = clamp(mix(prev_h, cur_h, t_ref), 0.0, 1.0);
+    } else {
+        hit_h = park_blocks_pom_h(p);
+    }
+    let d_off = p - p0;
+    let world_p = world + fr.t * d_off.x + fr.b * d_off.y;
 
     let blk = park_blocks(p);
     let stone = blk.y;
     let mortar = (1.0 - stone) * amount;
     let grain = st_noise(p * 16.5 + vec2<f32>(4.2, 11.8)) * keep_fine;
-    let macro_patina = st_noise(world.xz * 0.48 + vec2<f32>(world.y * 0.65, 3.1));
+    let quartz_4k = (st_noise(p * 94.0 + vec2<f32>(8.7, 3.3)) - 0.5) * 2.0 * keep_4k;
+    let macro_patina = st_noise(world_p.xz * 0.48 + vec2<f32>(world_p.y * 0.65, 3.1));
 
-    // Dressed Franciscan greywacke/sandstone mineral diversity across rustic blocks.
+    // 2-tap directional sun self-shadowing across deep mortar joints & rough-dressed stone bevels.
+    var self_sh = 1.0;
+    let l_dir = look.key_dir.xyz;
+    let nl_g = dot(l_dir, n);
+    if (pom_w > 0.01 && nl_g > 0.06 && hit_h < 0.94) {
+        let l_duv = vec2<f32>(dot(l_dir, fr.t), dot(l_dir, fr.b)) * (depth_m / max(nl_g, 0.30));
+        let climb = 1.0 - hit_h;
+        let s1 = park_blocks_pom_h(p + l_duv * (climb * 0.42)) - (hit_h + climb * 0.42);
+        let s2 = park_blocks_pom_h(p + l_duv * (climb * 0.86)) - (hit_h + climb * 0.86);
+        let occ = clamp(max(s1 * 2.8, s2 * 2.1), 0.0, 1.0) * pom_w * smoothstep(0.06, 0.24, nl_g);
+        self_sh = 1.0 - occ * 0.64;
+    }
+
+    // Dressed Franciscan greywacke/sandstone mineral diversity + 4K sub-cm quartz/mica sparkle.
     let warm_stone = vec3<f32>(1.10, 1.02, 0.90);
     let cool_stone = vec3<f32>(0.88, 0.92, 0.95);
     let olive_stone = vec3<f32>(0.94, 0.98, 0.85);
     var blk_tint = mix(cool_stone, warm_stone, blk.w);
     blk_tint = mix(blk_tint, olive_stone, smoothstep(0.55, 0.95, blk.z) * 0.45);
-    let blk_val = 0.78 + 0.36 * blk.z + 0.14 * (grain - 0.5) + 0.12 * (macro_patina - 0.5);
+    let blk_val = 0.78 + 0.36 * blk.z + 0.14 * (grain - 0.5) + 0.12 * (macro_patina - 0.5) + 0.065 * quartz_4k;
 
     // Bridge deck tread vs vertical walls & parapet cap stones.
     let is_top = n.y > 0.74;
-    let mortar_col = vec3<f32>(0.055, 0.052, 0.044) * (0.82 + 0.32 * grain);
+    let mortar_col = vec3<f32>(0.052, 0.049, 0.042) * (0.82 + 0.32 * grain + 0.14 * quartz_4k);
     var alb = (*s).albedo * mix(vec3<f32>(1.0), blk_tint * blk_val, amount * select(1.0, 0.72, is_top));
-    alb = mix(alb, mortar_col, mortar * select(0.84, 0.56, is_top));
-    var rough = clamp(0.84 + 0.08 * (0.5 - blk.z) + 0.10 * mortar + 0.05 * (grain - 0.5), 0.62, 0.98);
-    var ao = (*s).ao * (1.0 - 0.44 * mortar);
+    alb = mix(alb, mortar_col, mortar * select(0.86, 0.58, is_top)) * mix(1.0, self_sh, 0.66);
+    var rough = clamp(0.84 + 0.08 * (0.5 - blk.z) + 0.11 * mortar + 0.05 * (grain - 0.5) + 0.05 * quartz_4k, 0.58, 0.98);
+    var ao = (*s).ao * (1.0 - 0.48 * mortar) * mix(1.0, self_sh, 0.52);
 
     // Coastal moss & damp waterline darkening near Blue Heron Lake and in damp mortar crevices.
-    let moss_n = 0.58 * st_noise(world.xz * 1.45 + vec2<f32>(world.y * 1.1, 7.3))
+    let moss_n = 0.58 * st_noise(world_p.xz * 1.45 + vec2<f32>(world_p.y * 1.1, 7.3))
                + 0.42 * st_noise(p * 6.8 + vec2<f32>(2.1, 13.4));
-    let crevice_moss = smoothstep(0.46, 0.78, moss_n + 0.22 * mortar + select(0.0, 0.14, is_top)) * (0.28 + 0.52 * mortar);
-    let moss_col = mix(vec3<f32>(0.024, 0.054, 0.017), vec3<f32>(0.052, 0.092, 0.026), grain);
-    alb = mix(alb, moss_col, crevice_moss * 0.55 * amount);
+    let crevice_moss = smoothstep(0.44, 0.76, moss_n + 0.24 * mortar + select(0.0, 0.14, is_top)) * (0.30 + 0.54 * mortar);
+    let moss_col = mix(vec3<f32>(0.028, 0.064, 0.019), vec3<f32>(0.062, 0.112, 0.028), grain);
+    alb = mix(alb, moss_col, crevice_moss * 0.58 * amount);
 
     if (SF_PARK_MARGINS) {
-        let margin = park_margin_sample(world.xz);
+        let margin = park_margin_sample(world_p.xz);
         if (margin.y < 8.5) {
-            let h_water = world.y - margin.z;
+            let h_water = world_p.y - margin.z;
             let wet_band = 1.0 - smoothstep(-0.08, 0.48 + 0.25 * moss_n, h_water);
             let water_moss = (1.0 - smoothstep(0.05, 1.35 + 0.45 * moss_n, h_water)) * smoothstep(0.32, 0.74, moss_n);
             alb = alb * mix(1.0, 0.52, wet_band);
             alb = mix(alb, moss_col * 0.85, water_moss * 0.68);
-            rough = clamp(mix(rough, 0.34, wet_band * 0.72), 0.30, 0.98);
+            rough = clamp(mix(rough, 0.32, wet_band * 0.74), 0.28, 0.98);
             ao = ao * (1.0 - 0.25 * wet_band);
         }
     }
 
     var bn = n;
     if (amount > 0.01) {
-        let h0 = blk.x * amount;
-        let hx = park_blocks(p + dx).x * amount;
-        let hy = park_blocks(p + dy).x * amount;
-        bn = lm_bump(n, dpx, dpy, h0, hx, hy);
+        let eps = clamp(fp * 0.65, 0.00060, 0.026);
+        let h_c = blk.x * amount + 0.00075 * quartz_4k;
+        let qu = (st_noise((p + vec2<f32>(eps, 0.0)) * 94.0 + vec2<f32>(8.7, 3.3)) - 0.5) * 2.0 * keep_4k;
+        let qv = (st_noise((p + vec2<f32>(0.0, eps)) * 94.0 + vec2<f32>(8.7, 3.3)) - 0.5) * 2.0 * keep_4k;
+        let h_u = park_blocks(p + vec2<f32>(eps, 0.0)).x * amount + 0.00075 * qu;
+        let h_v = park_blocks(p + vec2<f32>(0.0, eps)).x * amount + 0.00075 * qv;
+        let du_h = clamp((h_u - h_c) / eps, -1.25, 1.25);
+        let dv_h = clamp((h_v - h_c) / eps, -1.25, 1.25);
+        bn = normalize(n - fr.t * du_h - fr.b * dv_h);
     }
     if (cc0_on(CC0_RUN_WALLS)) {
         let tap = lm_cc0_tap(p, dx, dy, CC0_L_GRANITE_WALL, vec2<f32>(1.2, 1.2), false);
         alb = alb * mix(vec3<f32>(1.0), tap.alb.rgb, 0.42 * amount);
-        rough = clamp(rough * mix(1.0, tap.rough, 0.34 * amount), 0.30, 0.98);
-        ao = clamp(ao * mix(1.0, tap.ao, 0.36 * amount), 0.20, 1.0);
-        bn = lm_blend_cc0_normal(bn, frame.t, frame.b, tap.n, 0.48 * amount);
+        rough = clamp(rough * mix(1.0, tap.rough, 0.34 * amount), 0.28, 0.98);
+        ao = clamp(ao * mix(1.0, tap.ao, 0.36 * amount), 0.18, 1.0);
+        bn = lm_blend_cc0_normal(bn, fr.t, fr.b, tap.n, 0.48 * amount);
     }
 
     (*s).albedo = alb;
     (*s).n = bn;
     (*s).rough = rough;
-    (*s).ao = clamp(ao, 0.20, 1.0);
+    (*s).ao = clamp(ao, 0.18, 1.0);
     (*s).metal = 0.0;
 }
 
