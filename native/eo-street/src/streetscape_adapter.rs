@@ -95,7 +95,9 @@ impl<'a> ElevationSampler for StreetWorldSampler<'a> {
                         let g1_raw = self.0.terrain.ground(b.x, b.z);
                         let r0 = geom.datums[i] - (g0_raw + self.0.o.road_lift);
                         let r1 = geom.datums[i + 1] - (g1_raw + self.0.o.road_lift);
-                        if r0.abs() < 0.05 && r1.abs() < 0.05 {
+                        let cut_a = self.0.cut_floor(a.x, a.z).is_some();
+                        let cut_b = self.0.cut_floor(b.x, b.z).is_some();
+                        if !cut_a && !cut_b && r0.abs() < 0.05 && r1.abs() < 0.05 {
                             continue;
                         }
                         let dx = b.x - a.x;
@@ -113,9 +115,26 @@ impl<'a> ElevationSampler for StreetWorldSampler<'a> {
                             // `eo-street` places carriageway outer edges at `geom.datums[i]` and
                             // crowns the center above it, whereas `eo-streetscape` drops outer
                             // edges below `datum + road_lift` by `cross_slope * half.min(4.5)`.
-                            // Compensate by the crown rise so raised A6 viaduct/tunnel approaches
-                            // (e.g. Presidio Pkwy) clear `eo-structures` portal cap beams cleanly!
-                            let crown_comp = streetscape_cross_slope() * e.half.min(4.5);
+                            // Compensate by the crown rise over raised A6 approaches AND over
+                            // `eo-structures` tunnel cuts (blending smoothly across portal edges)
+                            // so bridge decks clear tunnel portal cap beams cleanly!
+                            let cut_w = match (cut_a, cut_b) {
+                                (true, true) => 1.0,
+                                (true, false) => 1.0 - t,
+                                (false, true) => t,
+                                (false, false) => 0.0,
+                            };
+                            let raise_w = if r0.abs() >= 0.05 || r1.abs() >= 0.05 {
+                                1.0
+                            } else {
+                                cut_w
+                            };
+                            let base_comp = streetscape_cross_slope() * e.half.min(4.5);
+                            let crown_comp = if cut_w > 0.0 {
+                                base_comp.max(0.06) * raise_w
+                            } else {
+                                base_comp * raise_w
+                            };
                             let target = d_at + crown_comp - ss_road_lift;
                             let w = if dist <= e.half + 0.5 {
                                 1.0
@@ -334,8 +353,8 @@ impl StreetWorld {
             .junctions
             .trimmed_corridors
             .iter()
-            .filter(|tc| tc.level_id == 0 && tc.carriageway_polygon.len() >= 3)
-            .map(|tc| (ring_aabb(&tc.carriageway_polygon), tc.carriageway_polygon.as_slice()))
+            .filter(|tc| tc.level_id == 0)
+            .flat_map(|tc| tc.all_carriageway_polygons().map(|p| (ring_aabb(p), p.as_slice())))
             .chain(
                 sw.junctions
                     .junctions
@@ -815,10 +834,12 @@ impl StreetWorld {
                     }
                     let out_n = if side_k == 1 { [-dz / l, dx / l] } else { [dz / l, -dx / l] };
                     let mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
-                    if tc.seam_clipped && tc.carriageway_polygon.len() >= 3 {
-                        let near_bnd = tc.carriageway_polygon.iter().enumerate().any(|(k, &p0)| {
-                            let p1 = tc.carriageway_polygon[(k + 1) % tc.carriageway_polygon.len()];
-                            eo_streetscape::geom2d::project_point_to_segment(mid, p0, p1).2 <= 0.30
+                    if tc.seam_clipped {
+                        let near_bnd = tc.all_carriageway_polygons().any(|poly| {
+                            poly.iter().enumerate().any(|(k, &p0)| {
+                                let p1 = poly[(k + 1) % poly.len()];
+                                eo_streetscape::geom2d::project_point_to_segment(mid, p0, p1).2 <= 0.30
+                            })
                         });
                         if !near_bnd {
                             continue;
@@ -1325,6 +1346,16 @@ impl StreetWorld {
                     }
                     sw.median_width_m = (seg.median > 0.2).then_some(seg.median);
                     sw.bridge = seg.separated;
+                    let cut_hits = sw
+                        .points
+                        .iter()
+                        .filter(|p| self.cut_floor(p[0], p[1]).is_some())
+                        .count();
+                    sw.over_cut = cut_hits >= 2
+                        || (!sw.points.is_empty() && {
+                            let mid = sw.points[sw.points.len() / 2];
+                            self.cut_floor(mid[0], mid[1]).is_some()
+                        });
                     sw.layer = if seg.separated { 1 } else { 0 };
                     sw.maxspeed_mps = seg.maxspeed_kmh.filter(|v| *v > 1.0).map(|v| v / 3.6);
                     net.ways.push(sw);
