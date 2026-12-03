@@ -189,9 +189,13 @@ test("a race finish survives reload on the mobile leaderboard", async ({ page })
     expect(creates).toBe(0);
     await panel.locator("summary").tap();
     await expect(panel.locator("summary")).toContainText(/-\d{4}/);
-    await panel.getByRole("textbox", { name: "New driver name" }).fill("Fog Test Driver");
+    const driverName = panel.getByRole("textbox", { name: "New driver name" });
+    await driverName.fill("Fog Test Driver");
     await panel.getByRole("button", { name: "Rename" }).tap();
-    await expect(panel.locator("summary")).toHaveText("Leaderboard · Fog Test Driver");
+    await expect(panel.getByRole("status")).toContainText("Use 3 to 20");
+    await driverName.fill("Fog-Test-Driver");
+    await panel.getByRole("button", { name: "Rename" }).tap();
+    await expect(panel.locator("summary")).toHaveText("Leaderboard · Fog-Test-Driver");
     const course = panel.getByRole("combobox", { name: "Race course" });
     await course.selectOption("hills");
     await expect(panel.getByRole("list")).toHaveText("No times yet. Be the first.");
@@ -210,9 +214,9 @@ test("a race finish survives reload on the mobile leaderboard", async ({ page })
     const result = page.getByRole("status", { name: "Race result" });
     await expect(result).toContainText("#1 of 1");
     await expect(result).toContainText("1:01.25");
-    await expect(panel.getByRole("list")).toContainText("Fog Test Driver");
+    await expect(panel.getByRole("list")).toContainText("Fog-Test-Driver");
     await page.reload();
-    await expect(panel.locator("summary")).toHaveText("Leaderboard · Fog Test Driver");
+    await expect(panel.locator("summary")).toHaveText("Leaderboard · Fog-Test-Driver");
     await panel.locator("summary").tap();
     await course.selectOption("hills");
     await expect(panel.getByRole("list")).toContainText("1:01.25");
