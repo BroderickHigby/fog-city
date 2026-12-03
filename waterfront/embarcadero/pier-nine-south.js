@@ -1,3 +1,4 @@
+import { loadFinishMap } from '../air-perf/finish-map.js';
 import * as T from 'three';
 import {agricultureKit} from './agriculture-materials.js';
 import {pierNineSouth as site} from './pier-nine-south-site.mjs';
@@ -206,10 +207,9 @@ export function finishPierNineWing(group,builders,profile=site) {
     materials.paving.customProgramCacheKey=()=>'pier-nine-scored-paving';
   }
   if(typeof document!=='undefined'&&document.createElementNS){
-    const loader=new T.TextureLoader();
     for(const [name,urls] of Object.entries(maps)){
       if(!builders.has(name))continue;
-      const [map,normal]=urls.map(url=>loader.load(url.href));
+      const [map,normal]=urls.map(url=>loadFinishMap(url.href));
       for(const tex of [map,normal]){tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=8;textures.push(tex);}
       map.colorSpace=T.SRGBColorSpace;
       Object.assign(materials[name],{map,normalMap:normal});

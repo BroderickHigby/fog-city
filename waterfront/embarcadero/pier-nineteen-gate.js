@@ -1,3 +1,4 @@
+import { loadFinishMap } from '../air-perf/finish-map.js';
 import * as T from 'three';
 import {agricultureKit} from './agriculture-materials.js';
 import {applyPierNineStoneCoating,pierNineStoneMaps} from './pier-nine-south.js';
@@ -373,12 +374,11 @@ function finishes(){
     diffuseColor.rgb*=.6-.28*deep;
   `,'#include <color_fragment>');
   if(typeof document!=='undefined'&&document.createElementNS){
-    const loader=new T.TextureLoader();
     const maps={stone:pierNineStoneMaps,paving:[new URL('../deck-surfaces/marine-concrete_albedo.webp',import.meta.url),new URL('../deck-surfaces/marine-concrete_normal.webp',import.meta.url)],
       steel:[new URL('../marina-houses/textures/steel-painted_albedo.webp',import.meta.url),new URL('../marina-houses/textures/steel-painted_normal.webp',import.meta.url)],
       cloth:[new URL('../marina-houses/textures/canvas-plain_albedo.webp',import.meta.url),new URL('../marina-houses/textures/canvas-plain_normal.webp',import.meta.url)]};
     for(const [k,pair] of Object.entries(maps)){
-      const [map,normal]=pair.map(u=>loader.load(u.href));map.colorSpace=T.SRGBColorSpace;
+      const [map,normal]=pair.map(u=>loadFinishMap(u.href));map.colorSpace=T.SRGBColorSpace;
       for(const t of [map,normal]){t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=8;textures.push(t);}
       m[k].map=map;m[k].normalMap=normal;m[k].normalScale.setScalar(k==='stone'?.18:.21);
     }

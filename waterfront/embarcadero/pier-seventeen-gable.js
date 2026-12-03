@@ -1,3 +1,4 @@
+import { loadFinishMap } from '../air-perf/finish-map.js';
 import * as T from 'three';
 import {agricultureKit} from './agriculture-materials.js';
 import {SKY_PARS,SKY_FUNCS} from '../art/sky.js';
@@ -218,8 +219,7 @@ function materials(sky){
     shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vPierGable;uniform float uPierGableNight;');
   }
   if(typeof document!=='undefined'&&document.createElementNS){
-    const loader=new T.TextureLoader();
-    const load=(a,b)=>[a,b].map((u,i)=>{const t=loader.load(u.href);if(i===0)t.colorSpace=T.SRGBColorSpace;
+    const load=(a,b)=>[a,b].map((u,i)=>{const t=loadFinishMap(u.href);if(i===0)t.colorSpace=T.SRGBColorSpace;
       t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=8;textures.push(t);return t;});
     const plaster=load(new URL('../marina-houses/textures/plaster-ornament_albedo.webp',import.meta.url),new URL('../marina-houses/textures/plaster-ornament_normal.webp',import.meta.url));
     const wood=load(new URL('../marina-houses/textures/garage-wood_albedo.webp',import.meta.url),new URL('../marina-houses/textures/garage-wood_normal.webp',import.meta.url));

@@ -1,3 +1,4 @@
+import { loadFinishMap } from '../air-perf/finish-map.js';
 import * as T from 'three';
 import {agricultureKit} from './agriculture-materials.js';
 import {applyPierNineStoneCoating,pierNineStoneMaps} from './pier-nine-south.js';
@@ -314,9 +315,9 @@ function materials(){
     mat.customProgramCacheKey=()=>previousKey+'-pavilion-lights-'+key;
   }
   if(typeof document!=='undefined'&&document.createElementNS){
-    const loader=new T.TextureLoader(),pavement=[new URL('../deck-surfaces/marine-concrete_albedo.webp',import.meta.url),new URL('../deck-surfaces/marine-concrete_normal.webp',import.meta.url)];
+    const pavement=[new URL('../deck-surfaces/marine-concrete_albedo.webp',import.meta.url),new URL('../deck-surfaces/marine-concrete_normal.webp',import.meta.url)];
     for(const [material,urls] of [[mats.stone,pierNineStoneMaps],[mats.pavement,pavement]]){
-      [material.map,material.normalMap]=urls.map(u=>loader.load(u.href));
+      [material.map,material.normalMap]=urls.map(u=>loadFinishMap(u.href));
       material.map.colorSpace=T.SRGBColorSpace;material.normalScale.setScalar(material===mats.stone?.36:.32);
       for(const t of [material.map,material.normalMap]){t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=8;maps.push(t);}
     }

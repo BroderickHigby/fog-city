@@ -1,3 +1,4 @@
+import { loadFinishMap } from '../air-perf/finish-map.js';
 // The seven-suite rotunda at Mission and The Embarcadero, from Heller Manus's
 // plan and LDA's two-street photograph. Only the curved corner is in this model.
 import * as THREE from 'three';
@@ -46,9 +47,8 @@ function finishes(bayWidth) {
       shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',sample);
     };
     brick.customProgramCacheKey=()=>'mission-corner-ironspot';
-    const loader=new THREE.TextureLoader();
-    stone.map=loader.load(new URL('../marina-houses/textures/cast-stone_albedo.webp',import.meta.url).href);
-    stone.normalMap=loader.load(new URL('../marina-houses/textures/cast-stone_normal.webp',import.meta.url).href);
+    stone.map=loadFinishMap(new URL('../marina-houses/textures/cast-stone_albedo.webp',import.meta.url).href);
+    stone.normalMap=loadFinishMap(new URL('../marina-houses/textures/cast-stone_normal.webp',import.meta.url).href);
     stone.map.colorSpace=THREE.SRGBColorSpace;
     for(const texture of [stone.map,stone.normalMap]) {
       texture.wrapS=texture.wrapT=THREE.RepeatWrapping;

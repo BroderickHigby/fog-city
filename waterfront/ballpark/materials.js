@@ -1,3 +1,4 @@
+import { loadFinishMap } from '../air-perf/finish-map.js';
 // Masonry uses a metrically scaled CC0 brick scan. Seats and paving use shader patterns.
 import * as T from 'three';
 
@@ -48,9 +49,8 @@ function patterned(kind, params) {
 }
 
 export function masonryTextures() {
-  const loader=new T.TextureLoader();
-  const color=loader.load(new URL('./textures/brick-color.webp',import.meta.url).href);
-  const normal=loader.load(new URL('./textures/brick-normal.webp',import.meta.url).href);
+  const color=loadFinishMap(new URL('./textures/brick-color.webp',import.meta.url).href);
+  const normal=loadFinishMap(new URL('./textures/brick-normal.webp',import.meta.url).href);
   color.colorSpace=T.SRGBColorSpace;
   for(const t of [color,normal]){
     t.wrapS=t.wrapT=T.RepeatWrapping;

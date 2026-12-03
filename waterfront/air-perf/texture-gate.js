@@ -112,7 +112,7 @@ function cachedBlob(url) {
 }
 
 export function installTextureGate({ renderer = null, enabled = true, halve = false } = {}) {
-  const stats = { on: false, halve, halved: 0, held: 0, decoded: 0, released: 0, failed: 0, shared: 0, waiting: 0, queued: 0, ready: 0, inflight: 0, frames: 0, uploadMs: 0, uploaded: 0, wanted: 0, decodeMs: 0, fromBlob: 0, refetched: 0, forced: 0, skippedDraws: 0, workerHalves: 0 };
+  const stats = { on: false, halve, halved: 0, held: 0, decoded: 0, released: 0, failed: 0, shared: 0, waiting: 0, queued: 0, ready: 0, inflight: 0, frames: 0, uploadMs: 0, uploaded: 0, wanted: 0, decodeMs: 0, fromBlob: 0, refetched: 0, sharedReleases: 0, forced: 0, skippedDraws: 0, workerHalves: 0 };
   if (!enabled || typeof window === 'undefined' || typeof createImageBitmap !== 'function') return stats;
   const proto = T.Texture.prototype;
   const desc = Object.getOwnPropertyDescriptor(proto, 'needsUpdate');
@@ -121,7 +121,8 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
   const plainSet = desc.set;
   const waiting = new Set(); // textures waiting for a decode or their turn
   const ready = []; // { texture, pixels }
-  const sources = new WeakMap(); // <img> -> Map(flagsKey -> Promise<TextureSource|null>)
+  const sources = new WeakMap(); // <img> -> encoded bytes and decoded sources by bitmap options
+  const releasedImages = new WeakMap(); // TextureSource -> immutable ImageBitmap on its last release
   let inflight = 0;
   const MAX_INFLIGHT = 24, MAX_BACKGROUND = 6; // (a decode takes some 10 ms, but its answer waits for a free moment of the main thread)
   const decodeQueue = [];
@@ -146,7 +147,28 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
   const decode = (urgent, ...args) => new Promise((resolve, reject) => { lanes[urgent ? 0 : 1].push({ args, resolve, reject }); pumpDecodes(); });
   window.createImageBitmap = (...args) => decode(false, ...args);
 
-  const release = (texture) => { waiting.delete(texture); stats.released++; plainSet.call(texture, true); };
+  const stopWaiting = (texture) => {
+    waiting.delete(texture);
+    texture.removeEventListener('dispose', onWaitingDispose);
+  };
+  const onWaitingDispose = ({ target }) => stopWaiting(target);
+  const release = (texture) => {
+    stopWaiting(texture);
+    stats.released++;
+    const source = texture.source, image = texture.image;
+    const immutable = typeof ImageBitmap !== 'undefined' && image instanceof ImageBitmap &&
+      source.dataReady && texture.mipmaps.length === 0 && !texture.onUpdate;
+    if (immutable && texture.version === 0 && releasedImages.get(source) === image) {
+      // A new handle needs binding, but dirtying the same immutable pixels would
+      // reupload them on every facade. Three still allocates each distinct sampler.
+      texture.version++;
+      stats.sharedReleases++;
+    } else {
+      plainSet.call(texture, true);
+    }
+    if (immutable) releasedImages.set(source, image);
+    else releasedImages.delete(source);
+  };
   const sameColor = (texture) => {
     if (texture.colorSpace === T.NoColorSpace || texture.colorSpace === '') return true;
     try { return T.ColorManagement.getPrimaries(T.ColorManagement.workingColorSpace) === T.ColorManagement.getPrimaries(texture.colorSpace); } catch { return true; }
@@ -158,13 +180,16 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     const half = halve && playable ? halvedSize(img.naturalWidth, img.naturalHeight) : null;
     if (half) Object.assign(opts, { resizeWidth: half[0], resizeHeight: half[1], resizeQuality: 'medium' });
     const key = `${opts.imageOrientation}|${opts.premultiplyAlpha}|${opts.colorSpaceConversion}|${half ?? ''}`;
-    let byFlags = sources.get(img);
-    if (!byFlags) sources.set(img, (byFlags = new Map()));
+    let entry = sources.get(img);
+    if (!entry) {
+      entry = { byFlags: new Map(), blob: img.__fcBlob };
+      delete img.__fcBlob;
+      sources.set(img, entry);
+    }
+    const { byFlags, blob } = entry;
     if (byFlags.has(key)) { stats.shared++; return byFlags.get(key); }
     const url = img.currentSrc || img.src;
     // the bytes the load kept (load-time/index.js), else the file again from the HTTP cache
-    const blob = img.__fcBlob;
-    delete img.__fcBlob;
     if (blob) stats.fromBlob++; else stats.refetched++;
     const bytes = blob ? Promise.resolve(blob) : url && !/^(data:image\/svg|blob:)|\.svg(\?|$)/i.test(url) ? cachedBlob(url) : null;
     const fromBytes = bytes && !(blob && /svg/i.test(blob.type))
@@ -272,7 +297,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
   const usable = (texture) => {
     if (!waiting.has(texture)) return false;
     // (a model disposed while its maps waited: player-body.ts closes their ImageBitmaps)
-    if (!texture.image || texture.image.width === 0) { waiting.delete(texture); return false; }
+    if (!texture.image || texture.image.width === 0) { stopWaiting(texture); return false; }
     return true;
   };
   // Before the menu is playable, decoded textures are released at once (the start draws nothing yet).
@@ -339,7 +364,12 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     set(value) {
       if (value === true && stats.on) {
         if (gated(this, playable ? MIN_BITMAP_PIXELS_PLAY : MIN_BITMAP_PIXELS)) {
-          if (!waiting.has(this)) { waiting.add(this); decodeQueue.push(this); stats.held++; }
+          if (!waiting.has(this)) {
+            waiting.add(this);
+            this.addEventListener('dispose', onWaitingDispose);
+            decodeQueue.push(this);
+            stats.held++;
+          }
           return;
         }
         if (this.image?.__fcBlob) delete this.image.__fcBlob; // (a small image: its bytes are not needed)

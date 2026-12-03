@@ -1,3 +1,4 @@
+import { loadFinishMap } from '../air-perf/finish-map.js';
 // The signed waterfront entrance is on the short, three-bay south building
 // on parcel 3715/025. The restaurant's registration points to an office farther north.
 import * as THREE from 'three';
@@ -185,9 +186,9 @@ function finishes() {
     const brick=materials.brick;
     [brick.map,brick.normalMap]=masonryTextures();
     brick.normalScale.set(.38,.38);
-    const stone=materials.stone,loader=new THREE.TextureLoader();
-    stone.map=loader.load(new URL('../marina-houses/textures/cast-stone_albedo.webp',import.meta.url).href);
-    stone.normalMap=loader.load(new URL('../marina-houses/textures/cast-stone_normal.webp',import.meta.url).href);
+    const stone=materials.stone;
+    stone.map=loadFinishMap(new URL('../marina-houses/textures/cast-stone_albedo.webp',import.meta.url).href);
+    stone.normalMap=loadFinishMap(new URL('../marina-houses/textures/cast-stone_normal.webp',import.meta.url).href);
     stone.map.colorSpace=THREE.SRGBColorSpace;
     for(const texture of [stone.map,stone.normalMap]){
       texture.wrapS=texture.wrapT=THREE.RepeatWrapping;

@@ -1,3 +1,4 @@
+import { loadFinishMap } from '../air-perf/finish-map.js';
 import * as THREE from 'three';
 import { Builder, rgb } from '../marina-landmarks/geometry.js';
 import { masonryTextures } from '../ballpark/materials.js';
@@ -78,9 +79,8 @@ function makeFinishes() {
       shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',sampled);
     };
     brick.customProgramCacheKey=()=>'agriculture-pressed-brick';
-    const loader=new THREE.TextureLoader();
-    stone.map=loader.load(new URL('../marina-houses/textures/cast-stone_albedo.webp',import.meta.url).href);
-    stone.normalMap=loader.load(new URL('../marina-houses/textures/cast-stone_normal.webp',import.meta.url).href);
+    stone.map=loadFinishMap(new URL('../marina-houses/textures/cast-stone_albedo.webp',import.meta.url).href);
+    stone.normalMap=loadFinishMap(new URL('../marina-houses/textures/cast-stone_normal.webp',import.meta.url).href);
     stone.map.colorSpace=THREE.SRGBColorSpace;
     for(const tex of [stone.map,stone.normalMap]){
       tex.wrapS=tex.wrapT=THREE.RepeatWrapping;tex.anisotropy=8;textures.push(tex);

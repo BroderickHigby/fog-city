@@ -1,3 +1,4 @@
+import { loadFinishMap } from '../air-perf/finish-map.js';
 import * as T from 'three';
 import { addDavisServiceWall } from './davis-north-return.js';
 import {agricultureKit} from './agriculture-materials.js';
@@ -48,8 +49,8 @@ function finishes() {
     promenade=loader.load(new URL('./harbor-dining-reflection.webp',import.meta.url).href);
     promenade.colorSpace=T.SRGBColorSpace;
     textures.push(promenade);
-    sill.map=loader.load(new URL('../marina-houses/textures/cast-stone_albedo.webp',import.meta.url).href);
-    sill.normalMap=loader.load(new URL('../marina-houses/textures/cast-stone_normal.webp',import.meta.url).href);
+    sill.map=loadFinishMap(new URL('../marina-houses/textures/cast-stone_albedo.webp',import.meta.url).href);
+    sill.normalMap=loadFinishMap(new URL('../marina-houses/textures/cast-stone_normal.webp',import.meta.url).href);
     sill.map.colorSpace=T.SRGBColorSpace;
     for(const tx of [sill.map,sill.normalMap]){tx.wrapS=tx.wrapT=T.RepeatWrapping;tx.repeat.set(.67,.67);tx.anisotropy=6;textures.push(tx);}
     sill.normalScale.set(.39,.39);

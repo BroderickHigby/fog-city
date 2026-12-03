@@ -1,3 +1,4 @@
+import { loadFinishMap } from '../air-perf/finish-map.js';
 import * as T from 'three';
 import {agricultureKit} from './agriculture-materials.js';
 import {applyPierNineStoneCoating,pierNineStoneMaps} from './pier-nine-south.js';
@@ -277,9 +278,8 @@ function makeMaterials(sky,caseLighting){
   };
   paving.customProgramCacheKey=()=>'pier-fifteen-paving';
   if(typeof document!=='undefined'&&document.createElementNS){
-    const loader=new T.TextureLoader();
     for(const [mat,maps,relief] of [[stone,pierNineStoneMaps,.36],[paving,pavementMaps,.32]]){
-      [mat.map,mat.normalMap]=maps.map(url=>loader.load(url.href));
+      [mat.map,mat.normalMap]=maps.map(url=>loadFinishMap(url.href));
       for(const tex of [mat.map,mat.normalMap]){tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=8;textures.push(tex);}
       mat.map.colorSpace=T.SRGBColorSpace;mat.normalScale.setScalar(relief);
     }

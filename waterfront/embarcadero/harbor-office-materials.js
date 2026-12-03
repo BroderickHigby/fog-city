@@ -1,3 +1,4 @@
+import { loadFinishMap } from '../air-perf/finish-map.js';
 // Tinted office glass and buff masonry above the signed restaurant at 132.
 import * as THREE from 'three';
 import { masonryTextures } from '../ballpark/materials.js';
@@ -121,8 +122,8 @@ export function createOfficeFinishes() {
       float soot=trail*(.28*underCap+.18*underSill+.19*underBand);
       vec3 brickTone=mix(vec3(.50,.49,.47),vec3(1.16,1.14,1.09),face);
       diffuseColor.rgb*=mix(brickTone,vec3(.73,.73,.70),joint)*(1.-soot);`);
-    stone.map=loader.load(new URL('../marina-houses/textures/cast-stone_albedo.webp',import.meta.url).href);
-    stone.normalMap=loader.load(new URL('../marina-houses/textures/cast-stone_normal.webp',import.meta.url).href);
+    stone.map=loadFinishMap(new URL('../marina-houses/textures/cast-stone_albedo.webp',import.meta.url).href);
+    stone.normalMap=loadFinishMap(new URL('../marina-houses/textures/cast-stone_normal.webp',import.meta.url).href);
     stone.map.colorSpace=THREE.SRGBColorSpace;
     for (const map of [stone.map,stone.normalMap]) {
       map.wrapS=map.wrapT=THREE.RepeatWrapping;
