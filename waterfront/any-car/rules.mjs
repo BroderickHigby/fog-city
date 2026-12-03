@@ -10,6 +10,8 @@ export const TAKE_SPEED = 2;
 export const STOP_SPEED = 0.4;
 /** Reach (m) from the walker to a vehicle body. */
 export const REACH = 2.5;
+/** How far (m) the on-foot guide looks for a car the player can drive. */
+export const GUIDE_RANGE = 60;
 
 const NAMES = {
   'compact-hatch': 'compact hatch',
@@ -61,10 +63,11 @@ export function pickTarget(candidates, reach = REACH) {
  *   speed: the vehicle's speed (m/s); busy: a door sequence plays.
  * Returns { label, action } where action is null when F does nothing now.
  */
-export function promptFor({ onFoot, target = null, vehicle = 'taxi', speed = 0, busy = false, name = '' }) {
+export function promptFor({ onFoot, target = null, vehicle = 'taxi', speed = 0, busy = false, name = '', guide = '' }) {
   if (busy) return { label: '', action: null };
   if (onFoot) {
-    if (!target) return { label: 'Walk up to any car or streetcar', action: null };
+    // Nothing in reach: the on-foot guide (footGuide) says what is near, never a promise F can't keep.
+    if (!target) return { label: guide, action: null };
     if (target.kind === 'taxi') return { label: 'F · Get in taxi', action: 'enter' };
     if (target.kind === 'tram') return { label: 'F · Board the streetcar', action: 'board' };
     if (target.kind === 'cable') return { label: 'F · Hop on the cable car', action: 'board' };
@@ -80,6 +83,21 @@ export function promptFor({ onFoot, target = null, vehicle = 'taxi', speed = 0, 
   const limit = vehicle === 'tram' ? TAKE_SPEED : STOP_SPEED;
   if (Math.abs(speed) > limit) return { label: vehicle === 'tram' ? 'Slow down to get off' : 'Stop to get out', action: null };
   return { label: vehicle === 'tram' ? 'F · Get off' : 'F · Get out', action: 'leave' };
+}
+
+const metres = (d) => Math.max(1, Math.round(d)) + ' m';
+/**
+ * What to do next on foot when F has nothing in reach. Only names things that work:
+ *   drivable: the nearest car the player can drive ({ name, d }), marked with the gold ring;
+ *   taxi: metres to the player's parked taxi; fare: a fare is underway; racing: a race runs.
+ * Cars parked along the kerb without a ring are scenery, so the guide never says "any car".
+ */
+export function footGuide({ drivable = null, taxi = null, fare = false, racing = false } = {}) {
+  if (racing) return '';
+  if (fare && taxi !== null) return 'Your fare is waiting · walk back to the taxi · ' + metres(taxi);
+  if (drivable) return 'Gold ring: a ' + (drivable.name || 'car') + ' you can drive · ' + metres(drivable.d);
+  if (taxi !== null) return 'Taxi ' + metres(taxi) + ' away · drive it for fares and races · L Playground';
+  return '';
 }
 
 /** The streetcar's speed setting after one tick: W raises it, S lowers it (m/s per second). */
