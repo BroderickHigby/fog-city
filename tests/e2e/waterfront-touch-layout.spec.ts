@@ -165,3 +165,63 @@ test.describe("keyboard and mouse", () => {
     }
   });
 });
+
+test("a race finish survives reload on the mobile leaderboard", async ({ page }) => {
+  const { startBoard } = await import("../../server/leaderboard/test/helpers.mjs");
+  const board = await startBoard();
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    // Use the shipping page and widgets. Replace only the costly 3D bootstrap with race events
+    // in the exact format race.info() emits. All requests go to a real, isolated local board.
+    await page.route("**/waterfront/main.js*", route => route.fulfill({
+      contentType: "text/javascript",
+      body: `import { attachProfile } from '/waterfront/profile/index.js';
+        window.raceState = { phase: 'idle' };
+        attachProfile({ race: { info: () => window.raceState }, pollMs: 50 });`,
+    }));
+    let creates = 0;
+    page.on("request", request => {
+      if (request.url() === board.base + "/players" && request.method() === "POST") creates++;
+    });
+    await page.goto(`/waterfront/?board=1&boardUrl=${encodeURIComponent(board.base)}`);
+    const panel = page.locator(".board-panel");
+    await expect(panel.locator("summary")).toHaveText("Leaderboard · fastest times");
+    expect(creates).toBe(0);
+    await panel.locator("summary").tap();
+    await expect(panel.locator("summary")).toContainText(/-\d{4}/);
+    const driverName = panel.getByRole("textbox", { name: "New driver name" });
+    await driverName.fill("Fog Test Driver");
+    await panel.getByRole("button", { name: "Rename" }).tap();
+    await expect(panel.getByRole("status")).toContainText("Use 3 to 20");
+    await driverName.fill("Fog-Test-Driver");
+    await panel.getByRole("button", { name: "Rename" }).tap();
+    await expect(panel.locator("summary")).toHaveText("Leaderboard · Fog-Test-Driver");
+    const course = panel.getByRole("combobox", { name: "Race course" });
+    await course.selectOption("hills");
+    await expect(panel.getByRole("list")).toHaveText("No times yet. Be the first.");
+    const started = page.waitForResponse(r => r.url() === board.base + "/runs" && r.request().method() === "POST");
+    await page.evaluate(() => {
+      Object.assign(window, { raceState: { phase: "grid", raceId: 1, course: { id: "hills", name: "Russian Hill" } } });
+    });
+    expect((await started).status()).toBe(201);
+    board.advance(68_000);
+    const finished = page.waitForResponse(r => r.url() === board.base + "/runs/finish");
+    await page.evaluate(() => {
+      Object.assign(window, { raceState: { phase: "racing", raceId: 1, course: { id: "hills", name: "Russian Hill" },
+        field: { crossed: { player: 61.25 } } } });
+    });
+    expect((await finished).status()).toBe(200);
+    const result = page.getByRole("status", { name: "Race result" });
+    await expect(result).toContainText("#1 of 1");
+    await expect(result).toContainText("1:01.25");
+    await expect(panel.getByRole("list")).toContainText("Fog-Test-Driver");
+    await page.reload();
+    await expect(panel.locator("summary")).toHaveText("Leaderboard · Fog-Test-Driver");
+    await panel.locator("summary").tap();
+    await course.selectOption("hills");
+    await expect(panel.getByRole("list")).toContainText("1:01.25");
+    expect(creates).toBe(1);
+  } finally {
+    await board.close();
+  }
+});

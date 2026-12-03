@@ -29,6 +29,7 @@ export function createRaceWatch() {
 
 /** 83456 -> "1:23.46" */
 export function formatTime(ms) {
-  const s = ms / 1000, m = Math.floor(s / 60);
-  return m + ':' + (s - m * 60).toFixed(2).padStart(5, '0');
+  const hundredths = Math.round(ms / 10);
+  const m = Math.floor(hundredths / 6000);
+  return m + ':' + ((hundredths % 6000) / 100).toFixed(2).padStart(5, '0');
 }
