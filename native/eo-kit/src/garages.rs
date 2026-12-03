@@ -218,7 +218,7 @@ pub fn bays() -> bool {
 }
 
 /// The pillars' version (`--garage-pillars`): in the kit cache's key with them.
-pub const PILLARS_VERSION: u32 = 3;
+pub const PILLARS_VERSION: u32 = 4;
 static PILLARS: AtomicBool = AtomicBool::new(true);
 static PILLARS_PINNED: AtomicU8 = AtomicU8::new(0);
 
