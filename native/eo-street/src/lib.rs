@@ -151,6 +151,26 @@ impl Terrain {
     }
 }
 
+/// The nearest building exterior wall edge intersected by a 2D ray.
+#[derive(Clone, Copy, Debug)]
+pub struct WallHit {
+    pub building: u32,
+    /// Edge index within `BuildingIndex::rings[building]`.
+    pub edge: usize,
+    /// Distance along the unit ray direction from `origin` to `point`.
+    pub t: f64,
+    pub point: [f64; 2],
+    /// Endpoints of the intersected wall edge.
+    pub a: [f64; 2],
+    pub b: [f64; 2],
+    /// Length of edge `a..b` (m).
+    pub length: f64,
+    /// Distance along `a..b` from `a` to `point` (m).
+    pub s: f64,
+    /// Unit outward normal of the wall edge (pointing outside the building).
+    pub normal: [f64; 2],
+}
+
 /// Footprints, for the frontage march and the measurement.
 pub struct BuildingIndex {
     pub rings: Vec<Vec<[f64; 2]>>,
@@ -333,6 +353,68 @@ impl BuildingIndex {
             moved = true;
         }
         moved.then_some([px, pz])
+    }
+
+    /// Cast a 2D ray from `origin` along unit `dir` up to `max_t` and return
+    /// the nearest building exterior wall intersection.
+    pub fn ray_wall(&self, origin: [f64; 2], dir: [f64; 2], max_t: f64) -> Option<WallHit> {
+        let dl = dir[0].hypot(dir[1]);
+        if !(dl > 1e-9 && max_t > 0.0) {
+            return None;
+        }
+        let r = [dir[0] / dl, dir[1] / dl];
+        let mid = [origin[0] + r[0] * (max_t * 0.5), origin[1] + r[1] * (max_t * 0.5)];
+        let mut cands = Vec::new();
+        self.nearby(mid[0], mid[1], max_t * 0.5 + 1.0, &mut cands);
+        if cands.is_empty() {
+            return None;
+        }
+        let ring_sign = |ring: &[[f64; 2]]| -> f64 {
+            let mut a = 0.0;
+            for i in 0..ring.len() {
+                let (p, q) = (ring[i], ring[(i + 1) % ring.len()]);
+                a += p[0] * q[1] - q[0] * p[1];
+            }
+            if a >= 0.0 { 1.0 } else { -1.0 }
+        };
+        let cross = |u: [f64; 2], v: [f64; 2]| u[0] * v[1] - u[1] * v[0];
+        let mut best: Option<WallHit> = None;
+        for &bi in &cands {
+            let ring = &self.rings[bi as usize];
+            if ring.len() < 3 {
+                continue;
+            }
+            let sign = ring_sign(ring);
+            for k in 0..ring.len() {
+                let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+                let e = [b[0] - a[0], b[1] - a[1]];
+                let len = e[0].hypot(e[1]);
+                if len < 1e-6 {
+                    continue;
+                }
+                let denom = cross(r, e);
+                if denom.abs() < 1e-10 {
+                    continue;
+                }
+                let ap = [a[0] - origin[0], a[1] - origin[1]];
+                let t = cross(ap, e) / denom;
+                let u = cross(ap, r) / denom;
+                if t < 0.0 || t > max_t || !(0.0..=1.0).contains(&u) {
+                    continue;
+                }
+                if best.is_some_and(|w| t >= w.t) {
+                    continue;
+                }
+                let point = [origin[0] + r[0] * t, origin[1] + r[1] * t];
+                let mut normal = if sign > 0.0 { [e[1] / len, -e[0] / len] } else { [-e[1] / len, e[0] / len] };
+                // Verify normal points strictly outside the polygon.
+                if point_in_ring(point[0] + normal[0] * 0.05, point[1] + normal[1] * 0.05, ring) {
+                    normal = [-normal[0], -normal[1]];
+                }
+                best = Some(WallHit { building: bi, edge: k, t, point, a, b, length: len, s: u * len, normal });
+            }
+        }
+        best
     }
 }
 
@@ -1970,5 +2052,20 @@ mod tests {
         let g = idx.push_outside(-0.1, 5.0, 0.4).expect("grazing wall");
         assert!(!idx.contains(g[0], g[1]));
         assert!((g[0] + 0.4).abs() < 1e-6 && (g[1] - 5.0).abs() < 1e-6, "got {g:?}");
+    }
+
+    #[test]
+    fn building_index_ray_wall_returns_nearest_edge_and_outward_normal() {
+        let b1 = vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
+        let b2 = vec![[0.0, 14.0], [10.0, 14.0], [10.0, 24.0], [0.0, 24.0]];
+        let idx = BuildingIndex::new(vec![b1, b2]);
+        let hit = idx.ray_wall([4.0, -3.0], [0.0, 1.0], 10.0).expect("hits south wall of b1");
+        assert_eq!(hit.building, 0);
+        assert_eq!(hit.edge, 0);
+        assert!((hit.t - 3.0).abs() < 1e-6);
+        assert!((hit.point[0] - 4.0).abs() < 1e-6 && hit.point[1].abs() < 1e-6);
+        assert!((hit.length - 10.0).abs() < 1e-6);
+        assert!((hit.normal[0]).abs() < 1e-6 && (hit.normal[1] + 1.0).abs() < 1e-6, "outward south normal: {:?}", hit.normal);
+        assert!(idx.ray_wall([4.0, -3.0], [0.0, -1.0], 10.0).is_none());
     }
 }
