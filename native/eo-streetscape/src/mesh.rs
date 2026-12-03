@@ -865,12 +865,7 @@ pub fn build_meshes_lod(
                 }
                 let ab_len2 = ab_len * ab_len;
                 let mut ts: Vec<f64> = Vec::new();
-                if ab_len > 2.0 {
-                    let steps = (ab_len / 2.0).ceil() as usize;
-                    for k in 1..steps {
-                        ts.push(k as f64 / steps as f64);
-                    }
-                }
+                let mut on_mouth = false;
                 if match_mouths {
                     for m in &j.leg_mouths {
                         let (_, _, d_a) = crate::geom2d::project_point_to_segment(a, m.left_pt, m.right_pt);
@@ -878,6 +873,7 @@ pub fn build_meshes_lod(
                         if d_a > 0.05 || d_b > 0.05 {
                             continue;
                         }
+                        on_mouth = true;
                         let sec = &sections[m.corridor_idx];
                         let tc = &jlayout.trimmed_corridors[m.corridor_idx];
                         let s_pos = if m.at_start {
@@ -921,6 +917,14 @@ pub fn build_meshes_lod(
                         }
                     }
                 }
+                // Never insert arbitrary 2 m T-junction vertices along a leg mouth (they do not
+                // exist on the incoming corridor strip edge and open 1 px green terrain slits!).
+                if !on_mouth && ab_len > 2.0 {
+                    let steps = (ab_len / 2.0).ceil() as usize;
+                    for k in 1..steps {
+                        ts.push(k as f64 / steps as f64);
+                    }
+                }
                 if !ts.is_empty() {
                     ts.sort_by(|x, y| x.total_cmp(y));
                     let min_dt = 0.02 / ab_len;
@@ -952,7 +956,47 @@ pub fn build_meshes_lod(
                 for tri in tris {
                     let pts = tri.map(|vi| {
                         let p2 = verts[vi];
-                        let y = (heights.junction_surface_y_with_terrain(j, p2, terrain) * 1000.0).round() * 0.001;
+                        // Pin mouth boundary vertices bit-identically to the adjacent incoming
+                        // corridor strip's exact `cross_section_y` (exact asymmetric `hl/hr`,
+                        // `has_kerb`, and unrounded elevation) so junction-to-corridor mouths
+                        // weld at 0.000 mm with zero 1 px slits or notched crosswalk stripes!
+                        let mut mouth_y: Option<f64> = None;
+                        for m in &j.leg_mouths {
+                            let (_, f, d) = crate::geom2d::project_point_to_segment(p2, m.left_pt, m.right_pt);
+                            if d <= 0.025 {
+                                let sec = &sections[m.corridor_idx];
+                                let tc = &jlayout.trimmed_corridors[m.corridor_idx];
+                                let s_pos = if m.at_start {
+                                    tc.trim_start_m
+                                } else {
+                                    (net.corridors[m.corridor_idx].length() - tc.trim_end_m).max(0.0)
+                                };
+                                let hl = sec.carriageway_half_left_at(s_pos).max(0.1);
+                                let hr = sec.carriageway_half_right_at(s_pos).max(0.1);
+                                let u = if m.at_start {
+                                    f * (hl + hr) - hl
+                                } else {
+                                    hr - f * (hl + hr)
+                                };
+                                let half = if u >= 0.0 { hr } else { hl };
+                                let datum = if j.level_id == 0 {
+                                    terrain.sample_ground(p2[0], p2[1]) + heights.road_lift_m
+                                } else {
+                                    let prof = &heights.profiles[m.corridor_idx];
+                                    let sm = if m.at_start {
+                                        prof.stations_s.first().copied().unwrap_or(0.0)
+                                    } else {
+                                        prof.stations_s.last().copied().unwrap_or(0.0)
+                                    };
+                                    prof.datum_at_s(sm)
+                                };
+                                mouth_y = Some(heights.cross_section_y(datum, u, half, sec.has_kerb));
+                                break;
+                            }
+                        }
+                        let y = mouth_y.unwrap_or_else(|| {
+                            (heights.junction_surface_y_with_terrain(j, p2, terrain) * 1000.0).round() * 0.001
+                        });
                         [p2[0], y, p2[1]]
                     });
                     let sems = tri.map(|vi| {

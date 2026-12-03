@@ -396,6 +396,58 @@ impl CorridorSection {
             if !over_l && !over_r {
                 return Ok(changed);
             }
+            // For `EmergencyShoulder`, smoothly trim the shoulder width to fit the available
+            // budget (down to >= 0.20 m paved asphalt) instead of dropping the entire 3.05 m
+            // shoulder all at once — prevents parallel freeway/toll-plaza approaches from
+            // opening 1 m grass wedges between adjacent asphalt lanes!
+            if *stage == [StripKind::EmergencyShoulder] {
+                let dl: f64 = self.tapers.iter().map(|t| t.delta_left_m).sum();
+                let dr: f64 = self.tapers.iter().map(|t| t.delta_right_m).sum();
+                let ex_l = max_left_m.map_or(0.0, |m| (self.carriage_left_m + dl - m).max(0.0));
+                let ex_r = max_right_m.map_or(0.0, |m| (self.carriage_right_m + dr - m).max(0.0));
+                let need_total = 2.0 * ex_l.max(ex_r);
+                if need_total > 0.02 {
+                    let mut rem = need_total;
+                    // Prefer trimming constrained side's shoulder first, then the opposite side.
+                    for pass in 0..2 {
+                        if rem <= 0.02 {
+                            break;
+                        }
+                        let mut drop_idxs = Vec::new();
+                        for (i, s) in self.strips.iter_mut().enumerate() {
+                            if rem <= 0.02 || s.kind != StripKind::EmergencyShoulder {
+                                continue;
+                            }
+                            let on_l = s.center_u() <= 0.0;
+                            let on_r = s.center_u() >= 0.0;
+                            if pass == 0 && !((over_l && on_l) || (over_r && on_r)) {
+                                continue;
+                            }
+                            let w = s.width();
+                            if w - rem >= 0.20 {
+                                if on_l {
+                                    s.u_lo += rem;
+                                } else {
+                                    s.u_hi -= rem;
+                                }
+                                rem = 0.0;
+                                changed = true;
+                            } else {
+                                drop_idxs.push(i);
+                                rem = (rem - w).max(0.0);
+                                changed = true;
+                            }
+                        }
+                        for i in drop_idxs.into_iter().rev() {
+                            self.strips.remove(i);
+                        }
+                        if changed {
+                            self.repack_strips();
+                        }
+                    }
+                }
+                continue;
+            }
             // Prefer removing from the constrained side(s) first; fall back to either side
             // since symmetric repacking shrinks both sides for single-sided/median removals.
             let mut removed = false;

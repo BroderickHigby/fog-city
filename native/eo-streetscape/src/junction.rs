@@ -248,26 +248,39 @@ pub fn build_junctions_and_shed(
                 let la = cl.legs[0];
                 let lb = cl.legs[1];
                 let cos_bend = dot(la.out_dir, lb.out_dir).clamp(-1.0, 1.0);
-                if cos_bend > -0.995 {
-                    let ca = &net.corridors[la.corridor_idx];
-                    let cb = &net.corridors[lb.corridor_idx];
-                    let (ha_l, ha_r) = leg_half_widths_outward(&sections[la.corridor_idx], ca.length(), la.at_start, 0.0);
-                    let (hb_l, hb_r) = leg_half_widths_outward(&sections[lb.corridor_idx], cb.length(), lb.at_start, 0.0);
+                let ca = &net.corridors[la.corridor_idx];
+                let cb = &net.corridors[lb.corridor_idx];
+                let (ha_l, ha_r) = leg_half_widths_outward(&sections[la.corridor_idx], ca.length(), la.at_start, 0.0);
+                let (hb_l, hb_r) = leg_half_widths_outward(&sections[lb.corridor_idx], cb.length(), lb.at_start, 0.0);
+                let delta_w = (ha_l - hb_r).abs().max((ha_r - hb_l).abs());
+                if cos_bend > -0.995 || delta_w > 0.35 {
                     let mut ta_req = 0.0f64;
                     let mut tb_req = 0.0f64;
-                    let pairs = [
-                        (add(cl.center, scale(right_normal(la.out_dir), ha_r)), add(cl.center, scale(left_normal(lb.out_dir), hb_l))),
-                        (add(cl.center, scale(left_normal(la.out_dir), ha_l)), add(cl.center, scale(right_normal(lb.out_dir), hb_r))),
-                    ];
-                    for (pa, pb) in pairs {
-                        if let Some((_, t_a, t_b)) = intersect_lines(pa, la.out_dir, pb, lb.out_dir) {
-                            ta_req = ta_req.max(t_a.max(0.0));
-                            tb_req = tb_req.max(t_b.max(0.0));
+                    if cos_bend > -0.995 {
+                        let pairs = [
+                            (add(cl.center, scale(right_normal(la.out_dir), ha_r)), add(cl.center, scale(left_normal(lb.out_dir), hb_l))),
+                            (add(cl.center, scale(left_normal(la.out_dir), ha_l)), add(cl.center, scale(right_normal(lb.out_dir), hb_r))),
+                        ];
+                        for (pa, pb) in pairs {
+                            if let Some((_, t_a, t_b)) = intersect_lines(pa, la.out_dir, pb, lb.out_dir) {
+                                ta_req = ta_req.max(t_a.max(0.0));
+                                tb_req = tb_req.max(t_b.max(0.0));
+                            }
+                        }
+                    }
+                    // Smooth collinear width-change transitions (e.g. Market St 4-lane -> 2-lane)
+                    // over a gradual taper on the wider leg instead of an abrupt 45° trapezoid!
+                    if cos_bend < -0.85 && delta_w > 0.35 {
+                        let taper_len = (delta_w * 4.5).min(18.0);
+                        if ha_l + ha_r >= hb_l + hb_r {
+                            ta_req = ta_req.max(taper_len.min(ca.length() * 0.35));
+                        } else {
+                            tb_req = tb_req.max(taper_len.min(cb.length() * 0.35));
                         }
                     }
                     let margin = (lane_w * 0.15).max(0.25);
-                    let max_a = (ha_l.max(ha_r) * 1.5 + margin).min(ca.length() * 0.25);
-                    let max_b = (hb_l.max(hb_r) * 1.5 + margin).min(cb.length() * 0.25);
+                    let max_a = (ha_l.max(ha_r) * 1.5 + margin).max(ta_req).min(ca.length() * 0.35);
+                    let max_b = (hb_l.max(hb_r) * 1.5 + margin).max(tb_req).min(cb.length() * 0.35);
                     let ta = (ta_req + margin).min(max_a);
                     let tb = (tb_req + margin).min(max_b);
                     trims[0] = ta;
@@ -434,14 +447,23 @@ pub fn build_junctions_and_shed(
 
                     // If one corridor is >= 70% physically inside the other (co-located duplicate
                     // or embedded slip/tram way), fold it immediately into the larger host corridor
-                    // without chewing back the host boulevard's length!
+                    // without chewing back the host boulevard's length — but NEVER fold distinct
+                    // parallel highway/viaduct decks whose centerlines are >= 1.8 m apart!
                     let area_a = crate::geom2d::polygon_area(&tci.carriageway_polygon);
                     let area_b = crate::geom2d::polygon_area(&tcj.carriageway_polygon);
                     let overlap_a = crate::geom2d::poly_overlap_area(
                         &tci.carriageway_polygon,
                         &tcj.carriageway_polygon,
                     );
-                    if overlap_a >= 0.70 * area_a.min(area_b).max(1e-3) {
+                    let distinct_parallel_fwy = ca.is_motorway_or_ramp()
+                        && cb.is_motorway_or_ramp()
+                        && dot(dir_a, dir_b) > 0.72
+                        && {
+                            let mid_b = tcj.centerline[tcj.centerline.len() / 2];
+                            crate::geom2d::project_point_to_polyline(mid_b, &tci.centerline)
+                                .is_some_and(|(_, off, _, _)| off.abs() >= 1.8)
+                        };
+                    if !distinct_parallel_fwy && overlap_a >= 0.70 * area_a.min(area_b).max(1e-3) {
                         if area_a >= area_b && (!cb.roundabout || cb.length() < 15.0) {
                             fold_into_corridor.push((cj, ci));
                             continue;
@@ -458,11 +480,12 @@ pub fn build_junctions_and_shed(
                     // same-direction single-lane motorway/ramp lanes (e.g. toll plaza lanes)
                     // below their lane width — exact `i_overlay` seam clipping joins touching
                     // lanes cleanly at 0.000 m without opening grass strips between lanes!
-                    let parallel_single_motorway = ca.is_motorway_or_ramp()
+                    let parallel_fwy = ca.is_motorway_or_ramp()
                         && cb.is_motorway_or_ramp()
                         && ca.oneway != crate::ingest::SourceOneway::Both
                         && cb.oneway != crate::ingest::SourceOneway::Both
-                        && dot(dir_a, dir_b) > 0.72
+                        && dot(dir_a, dir_b) > 0.72;
+                    let parallel_single_motorway = parallel_fwy
                         && sections[ci].strips.iter().filter(|s| s.kind.is_drivable_motor_lane()).count() <= 1
                         && sections[cj].strips.iter().filter(|s| s.kind.is_drivable_motor_lane()).count() <= 1;
                     if !share_cluster
@@ -474,11 +497,15 @@ pub fn build_junctions_and_shed(
                         let mid_b = tcj.centerline[tcj.centerline.len() / 2];
                         let ha = sections[ci].max_carriage_half().max(1.0);
                         let hb = sections[cj].max_carriage_half().max(1.0);
+                        // For parallel same-direction freeway/toll-plaza approaches, allow +0.12 m
+                        // shoulder contact so exact `i_overlay` seam clipping welds adjacent lanes
+                        // asphalt-to-asphalt at 0.000 m with zero grass wedges between lanes!
+                        let seam_pad = if parallel_fwy { 0.12 } else { -0.08 };
                         let mut shed_any = false;
                         if let Some((_, signed_off, _, _)) = crate::geom2d::project_point_to_polyline(mid_b, &tci.centerline) {
                             let sep = signed_off.abs();
                             if sep >= 2.2 {
-                                let avail = (sep * (ha / (ha + hb)) - 0.08).max(0.0);
+                                let avail = (sep * (ha / (ha + hb)) + seam_pad).max(0.0);
                                 if signed_off >= 0.0 {
                                     shed_any |= sections[ci].apply_shedding_ladder(None, Some(avail), rb)?;
                                 } else {
@@ -489,7 +516,7 @@ pub fn build_junctions_and_shed(
                         if let Some((_, signed_off, _, _)) = crate::geom2d::project_point_to_polyline(mid_a, &tcj.centerline) {
                             let sep = signed_off.abs();
                             if sep >= 2.2 {
-                                let avail = (sep * (hb / (ha + hb)) - 0.08).max(0.0);
+                                let avail = (sep * (hb / (ha + hb)) + seam_pad).max(0.0);
                                 if signed_off >= 0.0 {
                                     shed_any |= sections[cj].apply_shedding_ladder(None, Some(avail), rb)?;
                                 } else {
