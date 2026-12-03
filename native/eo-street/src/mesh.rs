@@ -574,7 +574,9 @@ impl StreetWorld {
         let e = &self.plan.entries[ei];
         let seg = &self.city.segments[e.road];
         let m = crate::material::StreetMaterial::get();
-        (m.carriageway_tint(&seg.id, seg.street_id.as_deref(), &e.highway), m.footway_tint(&seg.id, seg.street_id.as_deref()))
+        // (`--market-brick`) a surveyed brick footway's tint (special_paving).
+        let walk = if self.brick_walk(ei) { m.brick_tint(&seg.id, seg.street_id.as_deref()) } else { m.footway_tint(&seg.id, seg.street_id.as_deref()) };
+        (m.carriageway_tint(&seg.id, seg.street_id.as_deref(), &e.highway), walk)
     }
 
     /// Kerb top at a station with depression `dep`: the full kerb at 0, the
@@ -1002,13 +1004,14 @@ impl StreetWorld {
             if wa > ra + 0.02 || wb > rb + 0.02 {
                 let wc = walk_tint;
                 let (wa2, wb2) = (wa.max(ra), wb.max(rb));
-                // each vertex's distance across the walk from the kerb line.
-                m.quad_kerb(
-                    Layer::Sidewalk,
-                    [p3(a.at(side * (ha + ra)), wya), p3(b.at(side * (hb + rb)), wyb), p3(b.at(side * (hb + wb2)), eyb), p3(a.at(side * (ha + wa2)), eya)],
-                    [wc; 4],
-                    [ra as f32, rb as f32, wb2 as f32, wa2 as f32],
-                );
+                let walk_quad = [p3(a.at(side * (ha + ra)), wya), p3(b.at(side * (hb + rb)), wyb), p3(b.at(side * (hb + wb2)), eyb), p3(a.at(side * (ha + wa2)), eya)];
+                if self.brick_walk(ei) {
+                    // (`--market-brick`) laid pavers, not a scored pour: no kerb distance (special_paving).
+                    m.quad(Layer::Sidewalk, walk_quad, [wc; 4], None);
+                } else {
+                    // each vertex's distance across the walk from the kerb line.
+                    m.quad_kerb(Layer::Sidewalk, walk_quad, [wc; 4], [ra as f32, rb as f32, wb2 as f32, wa2 as f32]);
+                }
             }
             // a walk meeting a busier one at its level: no frontage, no bank (the other walk goes on).
             let level = met && [i, i + 1].iter().all(|&j| g.walk_y[k].get(j).is_some_and(|y| y.is_finite()) || !g.walk_met(k, j, walk));
@@ -1714,12 +1717,18 @@ impl StreetWorld {
                     _ => 0.0,
                 })
                 .collect();
+            // (`--market-brick`) a corner beside a surveyed brick run is laid in its brick (special_paving).
+            let walk_c = [path.a, path.b]
+                .iter()
+                .filter_map(|&k| node.approaches.get(k).map(|ap| ap.entry))
+                .find(|&ei| self.brick_walk(ei))
+                .map_or_else(WALK, |ei| self.run_tints(ei).1);
             for k in 0..st.len().saturating_sub(1) {
                 let (sa, sb) = (&st[k], &st[k + 1]);
                 if (sa.x - sb.x).abs() < 1e-7 && (sa.z - sb.z).abs() < 1e-7 {
                     continue;
                 }
-                self.ring_span(m, ni, sa, sb, datums[k], datums[k + 1], deps[k], deps[k + 1], retained, with_edges);
+                self.ring_span(m, ni, sa, sb, datums[k], datums[k + 1], deps[k], deps[k + 1], retained, with_edges, walk_c);
             }
         }
         self.trim_arterial_corner(m, node, first_corner_face, first_corner_vertex);
@@ -1992,7 +2001,7 @@ impl StreetWorld {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn ring_span(&self, m: &mut TileMesh, ni: usize, sa: &CurbStation, sb: &CurbStation, da: f64, db: f64, pa: f64, pb: f64, leg: bool, with_edges: bool) {
+    fn ring_span(&self, m: &mut TileMesh, ni: usize, sa: &CurbStation, sb: &CurbStation, da: f64, db: f64, pa: f64, pb: f64, leg: bool, with_edges: bool, walk_c: [u8; 3]) {
         let o = &self.o;
         let off = |s: &CurbStation, d: f64| [s.x + s.out[0] * d * s.scale, s.z + s.out[1] * d * s.scale];
         // a corner return lying on a neighbouring junction's pad (a cluster of
@@ -2033,7 +2042,7 @@ impl StreetWorld {
             m.quad(
                 Layer::Sidewalk,
                 [p3(off(sa, ra), walk_y(da, ra)), p3(off(sb, rb), walk_y(db, rb)), p3(off(sb, wb2), walk_y(db, wb2)), p3(off(sa, wa2), walk_y(da, wa2))],
-                [WALK(); 4],
+                [walk_c; 4],
                 None,
             );
         }

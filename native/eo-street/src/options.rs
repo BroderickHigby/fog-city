@@ -174,6 +174,23 @@ pub struct StreetOptions {
     /// zones, zero-fight surface cleanup, and retaining-wall verge closure.
     /// Off by default so the legacy `eo-street` builder stays the untouched fallback.
     pub streetscape: bool,
+    /// (`--market-brick`, crate::special_paving) Market Street's footways
+    /// between the cross streets the standards table cites laid in red brick
+    /// herringbone, as surveyed, instead of scored concrete. Colour and the
+    /// renderer's footway terms only: no vertex moves (the collision world and
+    /// the kit's floors are unchanged). Off, the default: as before.
+    pub market_brick: bool,
+}
+
+/// `--market-brick` for every street world this process builds (as `set_tapers`).
+static MARKET_BRICK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_market_brick(on: bool) {
+    MARKET_BRICK.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn market_brick() -> bool {
+    MARKET_BRICK.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// `--streetscape` / `--no-streetscape` for every street world this process builds (default: false).
@@ -401,6 +418,7 @@ impl StreetOptions {
             survey_parking: survey_parking(),
             midblock: midblock(),
             streetscape: streetscape(),
+            market_brick: market_brick(),
         })
     }
 
