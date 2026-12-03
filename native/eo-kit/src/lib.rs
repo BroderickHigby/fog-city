@@ -43,10 +43,14 @@ pub mod typology; // the window module and a tower's facade system per building
 pub mod wall_paint; // the wall paint per building on a neutral primer
 
 /// The kit's rule switches for the tile cache key (typology, the measured
-/// roofs' neutral rule, `--stucco-variety`; the wall paint has its own `wall_paint::cache_tag`):
-/// empty with all of them off.
+/// roofs' neutral rule, `--stucco-variety`, `--real-doors`; the wall paint has its own
+/// `wall_paint::cache_tag`): empty with all of them off.
 pub fn rules_cache_tag() -> String {
-    [typology::cache_tag(), roof_measured::cache_tag(), archetypes::stucco_row::cache_tag()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("+")
+    [typology::cache_tag(), roof_measured::cache_tag(), archetypes::stucco_row::cache_tag(), elevation::real_doors_cache_tag()]
+        .into_iter()
+        .filter(|t| !t.is_empty())
+        .collect::<Vec<_>>()
+        .join("+")
 }
 
 use std::collections::HashMap;
