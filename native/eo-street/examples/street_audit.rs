@@ -307,7 +307,8 @@ impl SpatialEntryIndex {
             }
             let e = &w.plan.entries[ei];
             let mut min_d = f64::INFINITY;
-            for seg in e.points.windows(2) {
+            let mut best_s = 0.0;
+            for (idx, seg) in e.points.windows(2).enumerate() {
                 let (dx, dz) = (seg[1][0] - seg[0][0], seg[1][1] - seg[0][1]);
                 let l2 = dx * dx + dz * dz;
                 let t = if l2 > 1e-9 {
@@ -318,11 +319,13 @@ impl SpatialEntryIndex {
                 let d = (x - (seg[0][0] + dx * t)).hypot(z - (seg[0][1] + dz * t));
                 if d < min_d {
                     min_d = d;
+                    best_s = e.cum[idx] + t * l2.sqrt();
                 }
             }
+            let h_drawn = w.half_at(ei, best_s);
             let reach = e.half + e.walks[0].max(e.walks[1]) + 6.0;
             if min_d <= reach {
-                best.push((ei, min_d, min_d - e.half));
+                best.push((ei, min_d, min_d - h_drawn));
             }
         }
         best.sort_by(|a, b| a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal));
@@ -360,7 +363,7 @@ impl SpatialEntryIndex {
                 continue;
             }
             let e = &w.plan.entries[ei];
-            for seg in e.points.windows(2) {
+            for (idx, seg) in e.points.windows(2).enumerate() {
                 let (dx, dz) = (seg[1][0] - seg[0][0], seg[1][1] - seg[0][1]);
                 let l2 = dx * dx + dz * dz;
                 if l2 < 1e-9 {
@@ -371,10 +374,15 @@ impl SpatialEntryIndex {
                     continue;
                 }
                 let len = l2.sqrt();
+                let s = (e.cum[idx] + t.clamp(0.0, 1.0) * len).clamp(0.0, e.length);
+                let delta = (e.half - w.half_at(ei, s)).max(0.0);
                 let u = ((x - seg[0][0]) * (-dz / len)) + ((z - seg[0][1]) * (dx / len));
                 for l in &w.lines[ei] {
-                    if l.role == "cycle-buffer" && (u - l.u).abs() <= l.width * 0.5 + 0.25 {
-                        return true;
+                    if l.role == "cycle-buffer" {
+                        let lu = if delta > 1e-4 { l.u - l.u.signum() * delta } else { l.u };
+                        if (u - lu).abs() <= l.width * 0.5 + 0.25 {
+                            return true;
+                        }
                     }
                 }
             }
@@ -1093,10 +1101,21 @@ fn main() -> Result<()> {
                                 };
 
                                 // Check actual emitted taper escape whenever this marking triangle sits on a sidewalk/curb
-                                // adjacent to a tapered entry!
+                                // adjacent to a tapered entry (and is not on another street's own drawn carriageway).
                                 if let Some(&(ei, _, _)) = near.first() {
+                                    let on_other_carr = near.iter().any(|&(oi, _, _)| {
+                                        if oi == ei {
+                                            return false;
+                                        }
+                                        let oe = &w_ref.plan.entries[oi];
+                                        SpatialEntryIndex::project_onto(w_ref, oi, cx, cz).is_some_and(|(os, ou)| {
+                                            os >= oe.s0() - 0.5
+                                                && os <= oe.s1() + 0.5
+                                                && ou <= w_ref.half_at(oi, os) + 0.05
+                                        })
+                                    });
                                     let taper = w_ref.tapers.get(ei).copied().unwrap_or([(0.0, 0.0); 2]);
-                                    if taper[0].0 > 0.01 || taper[1].0 > 0.01 {
+                                    if !on_other_carr && (taper[0].0 > 0.01 || taper[1].0 > 0.01) {
                                         let e = &w_ref.plan.entries[ei];
                                         if let Some((s, abs_u)) = SpatialEntryIndex::project_onto(w_ref, ei, cx, cz) {
                                             if s >= e.s0() && s <= e.s1() {
@@ -1203,11 +1222,15 @@ fn main() -> Result<()> {
                                 let datum = 0.5 * (g.datums[i] + g.datums[i + 1]);
                                 let seg = &w_ref.city.segments[e.road];
                                 let has_island = w_ref.bikeway(ei).is_some_and(|st| st.island);
+                                let delta_mid = (e.half - h_mid).max(0.0);
                                 let island_buffers: Vec<(f64, f64)> = if has_island {
                                     w_ref.lines[ei]
                                         .iter()
                                         .filter(|l| l.role == "cycle-buffer")
-                                        .map(|l| (l.u - l.width * 0.5 - 0.20, l.u + l.width * 0.5 + 0.20))
+                                        .map(|l| {
+                                            let lu = if delta_mid > 1e-4 { l.u - l.u.signum() * delta_mid } else { l.u };
+                                            (lu - l.width * 0.5 - 0.20, lu + l.width * 0.5 + 0.20)
+                                        })
                                         .collect()
                                 } else {
                                     vec![]
