@@ -889,13 +889,18 @@ fn lm_fin_integral(t: f32) -> f32 {
     return floor(t) * LM_FC_FIN_SHARE + max(fract(t) - (1.0 - LM_FC_FIN_SHARE), 0.0);
 }
 
-// Conservatory of Flowers glasshouse surface path (eo-landmarks conservatory.rs).
+// Conservatory of Flowers glasshouse surface path (eo-landmarks conservatory.rs & conservatory_interior.rs).
 // Dispatched via `precast` negative `bayM` sentinels (`m.rough_flatten < -0.5`):
-//   -1.0: curved dome / barrel / fanlight greenhouse glass with per-pane bow,
-//         lapped course seams, 3D-parallax tropical interior foliage & crisp Fresnel sky glints.
-//   -2.0: white-painted Victorian redwood sash, ribs, cornices, cupola & cresting.
-//   -3.0: coursed SF limestone/cast-stone foundation plinth with ground-contact patina.
-//   -4.0: terrace projection kiosks (glossy dark glass panes, white Victorian trim & metal roof).
+//   -1.0: dual-sided curved dome / barrel / clerestory / fanlight greenhouse glass —
+//         exterior keeps dark glossy specular emerald-teal glass with Fresnel sky glints & parallax palms;
+//         interior underside / close enclosed clerestory transmits luminous misty daylight & soft outer park trees.
+//   -2.0 / -2.2: white-painted Victorian redwood/cast-iron sash, ribs, columns & arches (-2.2 = interior bounce),
+//         plus dark wrought-iron tie-rods, bronze pipe handrails & brushed brass pulls.
+//   -3.0: coursed SF limestone/cast-stone plinth, carved interior planter curbs, basin rims & steps.
+//   -4.0: terrace projection kiosks (glossy dark glass panes, white Victorian trim & dark slate metal roof).
+//   -5.0: interior floors — damp weathered red herringbone brick w/ wet dome-reflecting puddles & foyer tile.
+//   -6.0: mirror-glossy dark botanical lily-pool & central octagonal water basin surface.
+//   -7.0: botanical interior collection (waxy sunlit tropical foliage, volcanic lava basalt & terracotta/wood).
 fn lm_conservatory_glass(
     s: ptr<function, Surface>,
     world: vec3<f32>,
@@ -924,6 +929,57 @@ fn lm_conservatory_glass(
     let lap_edge = min(pane_f.y, 1.0 - pane_f.y);
     let lap = select((1.0 - lm_ss(0.0, 0.034, lap_edge)) * near_w, 0.0, kiosk);
     let edge_dust = (1.0 - lm_ss(0.0, 0.16, lap_edge)) * near_w * select(0.016, 0.008, kiosk);
+
+    // Interior view of the glasshouse roof, dome, clerestory & cupola: luminous, misty,
+    // warm sky-transmissive Victorian greenhouse glazing with soft sunlit haze & outer park foliage.
+    let cam_dist_xz = length(world.xz - frame.cam_pos.xz);
+    let inside_clerestory = abs(n.y) <= 0.08 && world.y > floor_y + 11.0 && cam_dist_xz < 17.0 && frame.cam_pos.y < world.y - 2.0;
+    let inside_view = !kiosk && (n.y < -0.04 || inside_clerestory);
+    if (inside_view) {
+        let view_dir = normalize(world - frame.cam_pos.xyz);
+        let sky_dir = normalize(vec3<f32>(view_dir.x, max(view_dir.y, 0.06), view_dir.z));
+        let env_i = mix(look.ambient.w * look.env_class.y, 1.0, lk_phys());
+        let sky_raw = lk_sky_sample(sky_dir) * env_i;
+        let sky_l = max(lk_luma(sky_raw), 0.35);
+        // Authentic 1879 San Francisco Conservatory translucent whitewashed / humid greenhouse glass:
+        // bright misty cream-silver daylight glowing overhead while preserving soft sky blue tint.
+        let mist_col = vec3<f32>(sky_l * 1.48) * vec3<f32>(1.02, 1.01, 0.97);
+        let mist_k = clamp(0.56 + 0.16 * pane_v + 0.14 * (1.0 - lm_ss(0.0, 0.28, lap_edge)) * near_w, 0.46, 0.84);
+        var trans = mix(sky_raw * 1.18, mist_col, mist_k) * (0.92 + 0.14 * pane_v);
+        // Warm forward-scattered California sunlight glowing through the cupola and curved vault.
+        let sun_align = max(dot(view_dir, look.key_dir.xyz), 0.0);
+        let sun_glow = (pow(sun_align, 4.0) * 0.22 + pow(sun_align, 1.8) * 0.08) * look.key.xyz;
+        trans = trans + sun_glow;
+        // On lower curved wing vaults, softly reveal sunlit Golden Gate Park trees veiled behind misty glass.
+        let rel_h = clamp((world.y - floor_y) / 14.0, 0.0, 1.0);
+        let low_side = (1.0 - lm_ss(0.24, 0.52, rel_h)) * (1.0 - lm_ss(0.20, 0.46, view_dir.y));
+        if (low_side > 0.01) {
+            let p_out = world + view_dir * 7.5;
+            let canopy = lm_ss(-0.22, 0.44,
+                lm_noise(p_out * vec3<f32>(0.24, 0.19, 0.24) + vec3<f32>(4.2, 1.3, 7.1)) * 0.65
+                + lm_noise(p_out * vec3<f32>(0.78, 0.65, 0.78)) * 0.35);
+            let outer_tree = mix(vec3<f32>(0.24, 0.38, 0.18), vec3<f32>(0.48, 0.64, 0.29), canopy) * sky_l * 1.15;
+            trans = mix(trans, outer_tree, low_side * canopy * 0.58);
+        }
+        // Subtle horizontal lapped glass edge line.
+        trans = trans * (1.0 - 0.15 * lap);
+        // Smooth luminous shoulder so white Victorian ribs & dark iron tie-rods pop crisply.
+        let cap = 2.65 / max(look.key.w, 0.05);
+        let tl = lk_luma(trans);
+        if (tl > cap) {
+            trans = trans * (cap * (1.0 + 0.18 * log(tl / cap)) / max(tl, 1e-5));
+        }
+        rm_emit = rm_emit + trans;
+        (*s).albedo = vec3<f32>(0.03, 0.036, 0.038);
+        (*s).n = gn;
+        (*s).rough = clamp(0.10 + 0.04 * pane_v, 0.06, 0.18);
+        (*s).metal = 0.0;
+// sf:AAA_BUILDINGS+
+        aaa_bldg_on = true;
+        aaa_glass_cov = 0.0;
+// sf:end
+        return;
+    }
 
     var room = vec3<f32>(0.012, 0.025, 0.024);
     if (!kiosk) {
@@ -991,6 +1047,234 @@ fn lm_conservatory_glass(
 // sf:end
 }
 
+fn lm_conservatory_herringbone(p: vec2<f32>) -> vec4<f32> {
+    // Exact seamless 2:1 interlocking herringbone brick at 45 degrees (brick W = 0.095 m, L = 0.19 m).
+    // Returns (brick_id.x, brick_id.y, local_u in [0,1], local_v in [0,1]).
+    let sc = vec2<f32>(p.x + p.y, p.y - p.x) * (0.70710678 / 0.095);
+    let fl = floor(sc);
+    let fr = fract(sc);
+    let d = fl.x - fl.y;
+    let m = d - floor(d * 0.25) * 4.0;
+    if (m < 0.5) {
+        return vec4<f32>(fl.x, fl.y, fr.x * 0.5, fr.y);
+    }
+    if (m < 1.5) {
+        return vec4<f32>(fl.x - 1.0, fl.y, 0.5 + fr.x * 0.5, fr.y);
+    }
+    if (m < 2.5) {
+        return vec4<f32>(fl.x, fl.y - 1.0, 0.5 + fr.y * 0.5, fr.x);
+    }
+    return vec4<f32>(fl.x, fl.y, fr.y * 0.5, fr.x);
+}
+
+fn lm_conservatory_floor(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    n: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+    uv: vec2<f32>,
+    du: vec2<f32>,
+    dv: vec2<f32>,
+) {
+    let fp = max(length(du), length(dv));
+    let lum = dot((*s).albedo, vec3<f32>(0.2126, 0.7152, 0.0722));
+    if (lum > 0.42) {
+        // South Entry Vestibule: diagonal warm cream limestone & Victorian terracotta-slate checkerboard tile.
+        let t_sz = 0.42;
+        let rot = vec2<f32>(uv.x + uv.y, uv.y - uv.x) * (0.70710678 / t_sz);
+        let tc = floor(rot);
+        let tf = fract(rot);
+        let parity = abs((tc.x + tc.y) - floor((tc.x + tc.y) * 0.5) * 2.0);
+        let tv = lm_cell_hash(vec3<f32>(tc.x, tc.y, 61.0)) - 0.5;
+        let vein = lm_noise(world * 5.2 + vec3<f32>(1.4, 2.7, 3.9));
+        let near_t = 1.0 - lm_ss(0.012, 0.085, fp);
+        let edge = min(min(tf.x, 1.0 - tf.x), min(tf.y, 1.0 - tf.y));
+        let grout = (1.0 - lm_ss(0.0, 0.024, edge)) * near_t;
+        let cream = vec3<f32>(0.64, 0.57, 0.46) * (1.0 + 0.06 * tv + 0.04 * vein);
+        let slate = vec3<f32>(0.24, 0.14, 0.10) * (1.0 + 0.08 * tv + 0.05 * vein);
+        let base_t = mix(cream, slate, step(0.5, parity));
+        let col_t = mix(base_t, vec3<f32>(0.11, 0.10, 0.09), grout * 0.85);
+        let damp_t = lm_ss(0.28, 0.72, lm_noise(world * 0.85 + vec3<f32>(2.1, 0.0, 4.4)));
+        (*s).albedo = col_t * mix(1.0, 0.84, damp_t);
+        (*s).rough = clamp(mix(0.36, 0.17, damp_t) + 0.35 * grout + 0.05 * vein, 0.12, 0.85);
+        (*s).metal = 0.0;
+        let ft_fade = lm_fade(fp, t_sz);
+        if (ft_fade > 0.0) {
+            let rx = vec2<f32>((uv.x + du.x) + (uv.y + du.y), (uv.y + du.y) - (uv.x + du.x)) * (0.70710678 / t_sz);
+            let fx = fract(rx);
+            let gx = (1.0 - lm_ss(0.0, 0.024, min(min(fx.x, 1.0 - fx.x), min(fx.y, 1.0 - fx.y)))) * near_t;
+            let ry = vec2<f32>((uv.x + dv.x) + (uv.y + dv.y), (uv.y + dv.y) - (uv.x + dv.x)) * (0.70710678 / t_sz);
+            let fy = fract(ry);
+            let gy = (1.0 - lm_ss(0.0, 0.024, min(min(fy.x, 1.0 - fy.x), min(fy.y, 1.0 - fy.y)))) * near_t;
+            (*s).n = lm_bump(n, dpx, dpy, -0.005 * grout * ft_fade, -0.005 * gx * ft_fade, -0.005 * gy * ft_fade);
+        }
+// sf:AAA_BUILDINGS+
+        aaa_bldg_on = true;
+        aaa_glass_cov = 0.0;
+// sf:end
+        return;
+    }
+
+    // Damp weathered red herringbone brick walkway (Palm Dome & West/East Wings).
+    let hb = lm_conservatory_herringbone(uv);
+    let near_b = 1.0 - lm_ss(0.008, 0.065, fp);
+    let bv1 = lm_cell_hash(vec3<f32>(hb.x, hb.y, 11.0));
+    let bv2 = lm_cell_hash(vec3<f32>(hb.x, hb.y, 37.0)) - 0.5;
+    let clay = lm_noise(world * 18.0 + vec3<f32>(3.1, 1.2, 7.4));
+    let wear = lm_noise(world * 2.2 + vec3<f32>(5.4, 0.0, 2.8));
+    let edge_u = min(hb.z, 1.0 - hb.z);
+    let edge_v = min(hb.w, 1.0 - hb.w);
+    let mu = 1.0 - lm_ss(0.0, 0.032, edge_u);
+    let mv = 1.0 - lm_ss(0.0, 0.064, edge_v);
+    let mortar = clamp(mu + mv - mu * mv, 0.0, 1.0) * near_b;
+
+    // Warm Victorian kiln-fired brick palette: terracotta, burnt sienna, weathered rose-brown & occasional clinker.
+    let brick_a = vec3<f32>(0.34, 0.135, 0.088);
+    let brick_b = vec3<f32>(0.24, 0.095, 0.065);
+    let brick_c = vec3<f32>(0.42, 0.185, 0.118);
+    var brick_col = mix(brick_a, brick_b, lm_ss(0.25, 0.85, bv1));
+    brick_col = mix(brick_col, brick_c, lm_ss(0.68, 0.96, bv1) * 0.72);
+    brick_col = brick_col * (1.0 + 0.10 * bv2 + 0.08 * clay + 0.07 * wear);
+    let mortar_col = vec3<f32>(0.075, 0.070, 0.058) * (1.0 + 0.15 * clay);
+    let dry_col = mix(brick_col, mortar_col, mortar * 0.88);
+
+    // Organic greenhouse watering & condensation puddles: dark wet brick with glossy sky/dome reflection.
+    let wet_field = lm_noise(world * 0.62 + vec3<f32>(1.9, 0.0, 6.3)) * 0.65
+        + lm_noise(world * 1.85 + vec3<f32>(8.2, 0.0, 3.1)) * 0.35;
+    let damp = lm_ss(-0.10, 0.42, wet_field);
+    let puddle = lm_ss(0.22, 0.56, wet_field) * (1.0 - mortar * 0.45);
+    let final_col = dry_col * mix(1.0, 0.56, damp);
+
+    var bn = n;
+    let fb_fade = lm_fade(fp, 0.095);
+    if (fb_fade > 0.0) {
+        let h0 = (-0.008 * mortar + 0.0025 * clay * (1.0 - puddle * 0.8)) * fb_fade;
+        let hbx = lm_conservatory_herringbone(uv + du);
+        let mx = clamp((1.0 - lm_ss(0.0, 0.032, min(hbx.z, 1.0 - hbx.z))) + (1.0 - lm_ss(0.0, 0.064, min(hbx.w, 1.0 - hbx.w))), 0.0, 1.0) * near_b;
+        let hby = lm_conservatory_herringbone(uv + dv);
+        let my = clamp((1.0 - lm_ss(0.0, 0.032, min(hby.z, 1.0 - hby.z))) + (1.0 - lm_ss(0.0, 0.064, min(hby.w, 1.0 - hby.w))), 0.0, 1.0) * near_b;
+        bn = lm_bump(n, dpx, dpy, h0, -0.008 * mx * fb_fade, -0.008 * my * fb_fade);
+    }
+
+    (*s).albedo = final_col;
+    (*s).n = bn;
+    (*s).rough = clamp(mix(0.76, 0.16, damp) + 0.18 * mortar * (1.0 - puddle), 0.12, 0.94);
+    (*s).metal = 0.0;
+    // Direct sunlit glasshouse sky reflection in wet brick puddles (bypasses ambient building-prism
+    // occlusion that would otherwise reflect flat grey wall light inside the Conservatory).
+    if (puddle > 0.01) {
+        let v_b = normalize(frame.cam_pos.xyz - world);
+        let pn = normalize(mix(bn, n, 0.72));
+        let r_b = reflect(-v_b, pn);
+        let env_i = mix(look.ambient.w * look.env_class.y, 1.0, lk_phys());
+        let sky_b = lk_sky_sample(normalize(vec3<f32>(r_b.x, max(r_b.y, 0.06), r_b.z))) * env_i;
+        let sky_bl = max(lk_luma(sky_b), 0.25);
+        let dome_glint = mix(sky_b, vec3<f32>(sky_bl * 1.28) * vec3<f32>(1.02, 1.00, 0.96), 0.52);
+        let fres_b = 0.04 + 0.92 * pow(1.0 - max(dot(pn, v_b), 0.0), 4.0);
+        rm_emit = rm_emit + dome_glint * (fres_b * puddle * 0.48);
+    }
+// sf:AAA_BUILDINGS+
+    aaa_bldg_on = true;
+    aaa_glass_cov = 0.0;
+// sf:end
+}
+
+fn lm_conservatory_water(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    n: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+) {
+    // Deep, mirror-reflective dark conservatory lily-pool water reflecting the luminous overhead
+    // glass dome, white Victorian arches & lush emerald foliage (immune to interior ambient prism occlusion).
+    let w1 = lm_noise(world * vec3<f32>(3.4, 1.0, 4.1) + vec3<f32>(1.2, 0.0, 5.7));
+    let w2 = lm_noise(world * vec3<f32>(8.2, 1.0, 7.6) + vec3<f32>(9.4, 0.0, 2.3));
+    let w1x = lm_noise((world + dpx) * vec3<f32>(3.4, 1.0, 4.1) + vec3<f32>(1.2, 0.0, 5.7));
+    let w1y = lm_noise((world + dpy) * vec3<f32>(3.4, 1.0, 4.1) + vec3<f32>(1.2, 0.0, 5.7));
+    let wn = lm_bump(n, dpx, dpy, (w1 * 0.65 + w2 * 0.35) * 0.0014, w1x * 0.0011, w1y * 0.0011);
+
+    let v = normalize(frame.cam_pos.xyz - world);
+    let r = reflect(-v, wn);
+    let r_up = normalize(vec3<f32>(r.x, max(r.y, 0.05), r.z));
+    let env_i = mix(look.ambient.w * look.env_class.y, 1.0, lk_phys());
+    let sky_r = lk_sky_sample(r_up) * env_i;
+    let sky_l = max(lk_luma(sky_r), 0.24);
+    // Deep mirror-like botanical pond reflecting luminous dome vault, crisp curved white ribs & emerald canopy.
+    let vault_p = world.xz + r_up.xz * (6.2 / max(r_up.y, 0.22));
+    let rib_u = 1.0 - lm_ss(0.0, 0.075, abs(fract(vault_p.x * 0.32) - 0.5));
+    let rib_v = 1.0 - lm_ss(0.0, 0.065, abs(fract(vault_p.y * 0.45) - 0.5));
+    let rib = clamp(rib_u + rib_v * 0.65, 0.0, 1.0);
+    let canopy_ref = lm_ss(-0.14, 0.44, lm_noise(vec3<f32>(vault_p.x * 0.38, 1.7, vault_p.y * 0.38)))
+        * (1.0 - lm_ss(0.28, 0.78, r_up.y));
+    var refl = mix(sky_r * 0.62, vec3<f32>(sky_l * 0.86) * vec3<f32>(0.96, 1.00, 0.98), 0.42);
+    refl = mix(refl, vec3<f32>(0.018, 0.048, 0.022) * sky_l, canopy_ref * 0.84);
+    refl = mix(refl, vec3<f32>(sky_l * 1.18) * vec3<f32>(0.98, 0.97, 0.93), rib * 0.62);
+
+    let fres = clamp(0.032 + 0.72 * pow(1.0 - max(dot(wn, v), 0.0), 4.4), 0.032, 0.72);
+    let depth_col = mix(vec3<f32>(0.004, 0.013, 0.010), vec3<f32>(0.010, 0.024, 0.016), 0.5 + 0.5 * w1);
+    rm_emit = rm_emit + refl * fres;
+
+    (*s).albedo = depth_col * (1.0 - fres * 0.82);
+    (*s).n = wn;
+    (*s).rough = 0.035;
+    (*s).metal = 0.0;
+// sf:AAA_BUILDINGS+
+    aaa_bldg_on = true;
+    aaa_glass_cov = 0.0;
+// sf:end
+}
+
+fn lm_conservatory_botanical(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    n: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+) {
+    // Rich Conservatory interior collection shading (-7.0):
+    // waxy sunlit tropical foliage w/ leaf translucency, rough volcanic lava basalt, terracotta & cedar wood.
+    let col = (*s).albedo;
+    let lum = dot(col, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let is_foliage = col.g > col.r * 1.06 && col.g > col.b * 1.12;
+    let is_rock = lum < 0.10 && abs(col.r - col.g) < 0.020 && abs(col.g - col.b) < 0.020;
+    if (is_foliage) {
+        let vein = lm_noise(world * 24.0 + vec3<f32>(1.3, 4.7, 2.9));
+        let mottle = lm_noise(world * 5.2 + vec3<f32>(7.1, 2.3, 5.4));
+        let leaf_c = col * (0.92 + 0.14 * mottle + 0.07 * vein);
+        (*s).albedo = leaf_c;
+        (*s).rough = clamp(0.38 + 0.10 * vein, 0.28, 0.54);
+        (*s).metal = 0.0;
+        // Warm sunlit chlorophyll subsurface translucency inside the sunlit glasshouse.
+        let env_i = mix(look.ambient.w * look.env_class.y, 1.0, lk_phys());
+        let sun_back = 0.35 + 0.65 * clamp(0.5 + 0.5 * dot(n, look.key_dir.xyz), 0.0, 1.0);
+        let trans = leaf_c * vec3<f32>(0.72, 1.05, 0.28) * (look.hemi_sky.xyz + look.key.xyz * 0.12) * (0.095 * sun_back * env_i / LK_PI);
+        rm_emit = rm_emit + trans;
+    } else if (is_rock) {
+        // Porous dark volcanic basalt lava rockery with micro-pitted relief bump.
+        let r0 = lm_noise(world * 14.0 + vec3<f32>(2.1, 3.3, 5.7));
+        let r1 = lm_noise(world * 36.0 + vec3<f32>(8.4, 1.9, 6.2));
+        let rx = lm_noise((world + dpx) * 14.0 + vec3<f32>(2.1, 3.3, 5.7));
+        let ry = lm_noise((world + dpy) * 14.0 + vec3<f32>(2.1, 3.3, 5.7));
+        (*s).albedo = col * (0.82 + 0.32 * r0 + 0.14 * r1);
+        (*s).n = lm_bump(n, dpx, dpy, (r0 * 0.6 + r1 * 0.4) * 0.014, rx * 0.014, ry * 0.014);
+        (*s).rough = clamp(0.88 + 0.08 * r1, 0.78, 0.98);
+        (*s).metal = 0.0;
+    } else {
+        // Terracotta pots, cedar staging benches, palm trunks & delicate orchid/lily petals.
+        let grain = lm_noise(world * vec3<f32>(8.0, 18.0, 8.0) + vec3<f32>(3.1, 1.5, 6.2));
+        let is_petal = lum > 0.40 || (col.r > 0.35 && col.b > 0.18);
+        (*s).albedo = col * (1.0 + select(0.08, 0.04, is_petal) * grain);
+        (*s).rough = select(clamp(0.72 + 0.10 * grain, 0.58, 0.88), 0.42, is_petal);
+        (*s).metal = 0.0;
+    }
+// sf:AAA_BUILDINGS+
+    aaa_bldg_on = true;
+    aaa_glass_cov = 0.0;
+// sf:end
+}
+
 fn lm_conservatory_surface(
     s: ptr<function, Surface>,
     m: Material,
@@ -1011,13 +1295,28 @@ fn lm_conservatory_surface(
     }
     let fp = max(length(du), length(dv));
     if (m.rough_flatten > -2.5) {
-        // Crisp bright white-painted Victorian redwood sash & ornamentation.
-        let grain = lm_noise(world * vec3<f32>(4.2, 8.5, 4.2) + vec3<f32>(1.7, 3.3, 5.1));
-        let fine = lm_noise(world * 19.0) * (1.0 - lm_ss(0.015, 0.08, fp));
-        let under = mix(0.90, 1.0, lm_ss(-0.65, 0.25, n.y));
-        (*s).albedo = (*s).albedo * (1.0 + 0.032 * grain + 0.018 * fine) * under;
-        (*s).rough = clamp(0.41 + 0.07 * grain, 0.32, 0.56);
-        (*s).metal = 0.0;
+        // White-painted Victorian redwood/cast-iron sash, columns & arches (-2.2 = interior bounce),
+        // plus dark wrought-iron tie-rods, bronze pipe handrails & brushed brass pulls.
+        let lum = dot((*s).albedo, vec3<f32>(0.2126, 0.7152, 0.0722));
+        if (lum <= 0.35) {
+            let grain_m = lm_noise(world * 12.0 + vec3<f32>(3.1, 1.7, 5.9));
+            let warm_metal = (*s).albedo.r > (*s).albedo.b * 1.35;
+            (*s).albedo = (*s).albedo * (1.0 + 0.06 * grain_m);
+            (*s).rough = select(clamp(0.42 + 0.08 * grain_m, 0.32, 0.56), clamp(0.28 + 0.06 * grain_m, 0.20, 0.42), warm_metal);
+            (*s).metal = select(0.68, 0.85, warm_metal);
+        } else {
+            let grain = lm_noise(world * vec3<f32>(4.2, 8.5, 4.2) + vec3<f32>(1.7, 3.3, 5.1));
+            let fine = lm_noise(world * 19.0) * (1.0 - lm_ss(0.015, 0.08, fp));
+            let under = mix(0.90, 1.0, lm_ss(-0.65, 0.25, n.y));
+            (*s).albedo = (*s).albedo * (1.0 + 0.032 * grain + 0.018 * fine) * under;
+            (*s).rough = clamp(0.41 + 0.07 * grain, 0.32, 0.56);
+            (*s).metal = 0.0;
+            // Subtle sunlit skylight bounce fill on interior white cast-iron columns & filigree arches (-2.2).
+            if (m.rough_flatten < -2.1) {
+                let env_i = mix(look.ambient.w * look.env_class.y, 1.0, lk_phys());
+                rm_emit = rm_emit + (*s).albedo * (look.hemi_sky.xyz + look.ambient.xyz * 0.5) * (0.16 * env_i / LK_PI);
+            }
+        }
 // sf:AAA_BUILDINGS+
         aaa_bldg_on = true;
         aaa_glass_cov = 0.0;
@@ -1025,7 +1324,7 @@ fn lm_conservatory_surface(
         return;
     }
     if (m.rough_flatten > -3.5) {
-        // Coursed weathered SF cast-stone / limestone plinth with deep mortar & ground-contact patina.
+        // Coursed weathered SF cast-stone / limestone plinth, carved curbs, basin rims & steps.
         let course_h = 0.30;
         let block_w = 0.82;
         let row = floor((world.y - floor_y) / course_h);
@@ -1064,33 +1363,45 @@ fn lm_conservatory_surface(
 // sf:end
         return;
     }
-    // Kiosk multi-material dispatch (-4.0): bright white woodwork, dark slate standing-seam roof, or glossy dark glass.
-    let lum = dot((*s).albedo, vec3<f32>(0.2126, 0.7152, 0.0722));
-    if (lum > 0.35) {
-        let grain = lm_noise(world * 7.5 + vec3<f32>(2.1, 4.3, 6.5));
-        let damp = mix(0.76, 1.0, lm_ss(-0.05, 0.38, world.y - floor_y));
-        (*s).albedo = (*s).albedo * (1.0 + 0.032 * grain) * damp;
-        (*s).rough = clamp(0.46 + 0.08 * grain, 0.36, 0.62);
-        (*s).metal = 0.0;
+    if (m.rough_flatten > -4.5) {
+        // Kiosk multi-material dispatch (-4.0): bright white woodwork, dark slate standing-seam roof, or glossy dark glass.
+        let lum = dot((*s).albedo, vec3<f32>(0.2126, 0.7152, 0.0722));
+        if (lum > 0.35) {
+            let grain = lm_noise(world * 7.5 + vec3<f32>(2.1, 4.3, 6.5));
+            let damp = mix(0.76, 1.0, lm_ss(-0.05, 0.38, world.y - floor_y));
+            (*s).albedo = (*s).albedo * (1.0 + 0.032 * grain) * damp;
+            (*s).rough = clamp(0.46 + 0.08 * grain, 0.36, 0.62);
+            (*s).metal = 0.0;
 // sf:AAA_BUILDINGS+
-        aaa_bldg_on = true;
-        aaa_glass_cov = 0.0;
+            aaa_bldg_on = true;
+            aaa_glass_cov = 0.0;
 // sf:end
-    } else if (abs(n.y) > 0.35) {
-        // Standing-seam dark weathered charcoal-slate sheet-metal canopy.
-        let seam = 1.0 - lm_ss(0.0, 0.032, lm_line(uv.x, 0.44));
-        let near_r = 1.0 - lm_ss(0.04, 0.22, fp);
-        let patina = lm_noise(world * 3.8);
-        (*s).albedo = (*s).albedo * (1.0 + 0.09 * patina - 0.16 * seam * near_r);
-        (*s).rough = clamp(0.50 + 0.09 * patina, 0.38, 0.68);
-        (*s).metal = 0.16;
+        } else if (abs(n.y) > 0.35) {
+            // Standing-seam dark weathered charcoal-slate sheet-metal canopy.
+            let seam = 1.0 - lm_ss(0.0, 0.032, lm_line(uv.x, 0.44));
+            let near_r = 1.0 - lm_ss(0.04, 0.22, fp);
+            let patina = lm_noise(world * 3.8);
+            (*s).albedo = (*s).albedo * (1.0 + 0.09 * patina - 0.16 * seam * near_r);
+            (*s).rough = clamp(0.50 + 0.09 * patina, 0.38, 0.68);
+            (*s).metal = 0.16;
 // sf:AAA_BUILDINGS+
-        aaa_bldg_on = true;
-        aaa_glass_cov = 0.0;
+            aaa_bldg_on = true;
+            aaa_glass_cov = 0.0;
 // sf:end
-    } else {
-        lm_conservatory_glass(s, world, n, ft, fb, uv, du, dv, floor_y, true);
+        } else {
+            lm_conservatory_glass(s, world, n, ft, fb, uv, du, dv, floor_y, true);
+        }
+        return;
     }
+    if (m.rough_flatten > -5.5) {
+        lm_conservatory_floor(s, world, n, dpx, dpy, uv, du, dv);
+        return;
+    }
+    if (m.rough_flatten > -6.5) {
+        lm_conservatory_water(s, world, n, dpx, dpy);
+        return;
+    }
+    lm_conservatory_botanical(s, world, n, dpx, dpy);
 }
 
 fn lm_building_surface(s: ptr<function, Surface>, m: Material, kind: u32, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) {
