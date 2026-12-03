@@ -101,6 +101,7 @@ pub struct PlayGlobals {
     survey_parking: Option<bool>,
     midblock_crossings: Option<bool>,
     streetscape: Option<bool>,
+    market_brick: Option<bool>,
     rocketbox_motions: Option<bool>,
     palm_detail: Option<bool>,
     mown_grass: Option<bool>,
@@ -148,6 +149,7 @@ impl PlayGlobals {
         if let Some(v) = self.survey_parking { eo_street::options::set_survey_parking(v); }
         if let Some(v) = self.midblock_crossings { eo_street::options::set_midblock(v); }
         if let Some(v) = self.streetscape { eo_street::options::set_streetscape(v); }
+        if let Some(v) = self.market_brick { eo_street::options::set_market_brick(v); }
         if let Some(v) = self.rocketbox_motions { eo_agents::motion::set_enabled(v); }
         if let Some(v) = self.palm_detail { eo_landmarks::features::set_palm_detail(v); }
         if let Some(v) = self.mown_grass { eo_landmarks::ground_cover::set_mown_grass(v); }
@@ -822,6 +824,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--bikeways" | "--no-bikeways" => g.bikeways = Some(s == "--bikeways"),
             "--survey-parking" | "--no-survey-parking" => g.survey_parking = Some(s == "--survey-parking"),
             "--midblock-crossings" | "--no-midblock-crossings" => g.midblock_crossings = Some(s == "--midblock-crossings"),
+            "--market-brick" | "--no-market-brick" => g.market_brick = Some(s == "--market-brick"),
             "--street-pbr" | "--no-street-pbr" => {
                 let on = s == "--street-pbr";
                 g.road_wear = Some(on);
@@ -1049,6 +1052,8 @@ fn play_look_defaults_with(
     g.bikeways = Some(query("--bikeways", "--no-bikeways", Some(("--street-survey", "--no-street-survey"))));
     g.survey_parking = Some(query("--survey-parking", "--no-survey-parking", Some(("--street-survey", "--no-street-survey"))));
     g.midblock_crossings = Some(query("--midblock-crossings", "--no-midblock-crossings", Some(("--street-survey", "--no-street-survey"))));
+    // Market Street's footways in the surveyed red brick herringbone (eo-street `special_paving`, HALS CA-164)
+    g.market_brick = Some(query("--market-brick", "--no-market-brick", None));
     // Vegetation V1/V2: each street species' own distant forms (`--species-lod`), the SF
     // species table's street forms, and the cited size corrections and young-tree sizing
     // (`--allometry-fix`, `--young-trees`, read with `--tree-sizes`). Each its own switch.
@@ -4554,6 +4559,16 @@ mod play_defaults_tests {
         assert_eq!(g.midblock_crossings, Some(false));
         assert_eq!(g.crowd, Some(false));
         assert_eq!(g.people_groups, Some(false));
+    }
+
+    /// (`--market-brick`, eo-street `special_paving`) Market Street's surveyed brick footways:
+    /// on in the play look, `--no-market-brick` turns them off, and the play look's line names both forms.
+    #[test]
+    fn market_brick_is_a_play_default_with_its_kill_switch() {
+        assert_eq!(parse_full(&raw(&["--play"])).unwrap().2.market_brick, Some(true));
+        assert_eq!(parse_full(&raw(&["--play", "--no-market-brick"])).unwrap().2.market_brick, Some(false));
+        let names = play_look_switches();
+        assert!(names.iter().any(|n| n == "--market-brick") && names.iter().any(|n| n == "--no-market-brick"));
     }
 
     #[test]

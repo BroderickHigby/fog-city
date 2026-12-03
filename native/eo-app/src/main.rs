@@ -1092,7 +1092,9 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             | "--streetscape-look" | "--no-streetscape-look"
             | "--road-wear" | "--no-road-wear" | "--pavement-age" | "--no-pavement-age"
             | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways"
-            | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings" => {}
+            | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings"
+            // (`--market-brick`; on in the play look) Market Street's surveyed brick footways, read at startup
+            | "--market-brick" | "--no-market-brick" => {}
             // the CC0 set A uses (opt-in in every mode, in no tier and not in the play look): read where the
             // shaders are chosen (models.rs, eo-render cc0.rs `set_a_from_args`) and the rock library loads
             // (`--rock-variety`, eo-landmarks rocks::scan `Switches`)
@@ -1263,6 +1265,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --wall-palette-v2    The stucco wall palette measured from the street: fewer near-white rows (off in all presets)\n\
     --street-pbr         Physically based street surfaces, aggregate, setts, walk relief & wear (--road-wear, --pavement-age, --grime, --street-life)\n\
     --street-survey      Surveyed street geometry: tapers, bikeways, parking & midblock crossings (--street-tapers, --bikeways, --survey-parking, --midblock-crossings)\n\
+    --market-brick       Market Street's surveyed red brick herringbone footways, The Embarcadero to Octavia (on in the play look)\n\
     --signals            Modelled traffic signals, mast arms, cabinets, signs & street furniture (--signal-light, --surveyed-furniture, --stand-ins, --poster-hoardings)\n\
     --beaver-house [basic|furnished|photo|fitted]  Walkable 21 Beaver Street terrace house\n\
   Nature & Yards:\n\
@@ -1427,6 +1430,13 @@ pub fn street_tapers() -> bool {
 
 pub fn bikeways() -> bool {
     group_switch("bikeways", "street-survey").unwrap_or(false)
+}
+
+/// `--market-brick`: Market Street's footways between The Embarcadero and Octavia
+/// Boulevard in the surveyed red brick herringbone (eo-street `special_paving`).
+/// Off by default, on in the play look; the last of it and `--no-market-brick` wins.
+pub fn market_brick() -> bool {
+    last_switch("market-brick").unwrap_or(false)
 }
 
 pub fn street_glare() -> bool {
@@ -2580,6 +2590,7 @@ fn main() -> Result<()> {
     eo_street::options::set_survey_parking(group_switch("survey-parking", "street-survey").unwrap_or(false));
     eo_street::options::set_midblock(group_switch("midblock-crossings", "street-survey").unwrap_or(false));
     eo_street::options::set_streetscape(streetscape());
+    eo_street::options::set_market_brick(market_brick());
     let process_start = Instant::now();
     // `--connect ADDR|local` (online: window, --net-bench, --net-capture), see net.rs.
     if let Some(r) = net::intercept(process_start) {
