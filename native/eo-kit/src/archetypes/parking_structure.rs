@@ -192,20 +192,20 @@ pub fn spec(c: &Classified, frame: &Frame) -> J {
             for (slot, name) in [
                 ("core-wall", "painted-block"),
                 ("core-face", "painted-block"),
-                ("core-door", "painted-steel"),
-                ("lift-door", "anodized-aluminium"),
-                ("lift-trim", "painted-steel@2a2d30"),
+                ("core-door", "painted-steel-mid"),
+                ("lift-door", "painted-steel-light@e4e8ec"),
+                ("lift-trim", "painted-steel@484d52"),
                 // (the lift lobbies, per BP-06C & BP-01C: teal sign plate, green stair exit sign,
                 // domed 6" pipe bollards w/ bolted base plates & reflective white collar bands,
                 // spun brushed-stainless Ø500x900 mm lobby bin w/ rubber plinth & recessed throat)
-                ("bollard", "painted-steel"),
-                ("bollard-plate", "painted-steel@3c4044"),
-                ("bollard-band", "painted-white@f0f2f4"),
-                ("lobby-sign", "painted-steel@1e5d63"),
-                ("exit-sign", "painted-steel@1f7a3e"),
-                ("bin", "anodized-aluminium@c6cacf"),
-                ("bin-plinth", "painted-steel@1c1e20"),
-                ("bin-throat", "painted-steel@121315"),
+                ("bollard", "painted-steel-light"),
+                ("bollard-plate", "painted-steel@484d52"),
+                ("bollard-band", "painted-white@f4f6f8"),
+                ("lobby-sign", "painted-white@1e5d63"),
+                ("exit-sign", "painted-white@1f7a3e"),
+                ("bin", "painted-steel-light@e8ecf0"),
+                ("bin-plinth", "painted-steel@2a2d30"),
+                ("bin-throat", "painted-steel@16181a"),
                 ("canopy", "painted-white"),
                 ("canopy-post", "painted-steel-light"),
             ] {
@@ -703,13 +703,16 @@ pub fn build_cores(plan: &mut Plan, frame: &Frame, cores: &[Core], storeys: &[cr
                 // the leaf, set in half the wall
                 let dh = (y0 + DOOR_H_M).min(y1);
                 plan.add_box(&e.basis, PartArgs::new("core-door", slot, d0, d1, y0, dh, w0 + t / 2.0, w0 + t).meta(meta("core-door", Some(k))));
-                // (BP-01C) elevator doors: dark center-parting reveal seam, head frame & overhead lantern bezel
+                // (BP-01C) elevator doors: dark center-parting reveal seam, head frame & overhead lantern bezel;
+                // stairwell fire doors: stainless steel panic push-bar at ADA 0.98 m height (INFERRED).
                 if slot == "lift-door" {
                     plan.add_box(&e.basis, PartArgs::new("lift-trim", "lift-trim", dm - 0.008, dm + 0.008, y0, dh, w0 + t / 2.0 - 0.008, w0 + t / 2.0 + 0.004).meta(meta("lift-trim", Some(k))));
                     plan.add_box(&e.basis, PartArgs::new("lift-trim", "lift-trim", d0 - 0.04, d1 + 0.04, dh - 0.04, dh + 0.04, w0 - 0.015, w0 + t / 2.0).meta(meta("lift-trim", Some(k))));
                     if dh + 0.11 < y1 {
                         plan.add_box(&e.basis, PartArgs::new("lift-trim", "lift-trim", dm - 0.12, dm + 0.12, dh + 0.04, dh + 0.10, w0 - 0.025, w0).meta(meta("lift-trim", Some(k))));
                     }
+                } else {
+                    plan.add_box(&e.basis, PartArgs::new("lift-trim", "bin", d0 + 0.12, d1 - 0.12, y0 + 0.95, y0 + 1.02, w0 + t / 2.0 - 0.06, w0 + t / 2.0).meta(meta("lift-trim", Some(k))));
                 }
                 from = d1;
             }
