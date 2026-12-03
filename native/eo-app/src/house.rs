@@ -1021,10 +1021,15 @@ impl House {
             return;
         };
         let start = a[2];
+        // (`--front-yards`) the street paves the front yard up to the facade, at the
+        // walk's level: the private path still runs to the public paving, the street's
+        // right of way, and lies on the yard paving between (`ground` reads it). Off:
+        // any paving, as before.
+        let yards = eo_street::grounding::front_yards();
         let edge = |x, start| -> Option<f64> {
             let paved = |z| {
                 let p = self.point(x, 0., z);
-                street.paved_layer_at(p.x, p.z)
+                street.paved_layer_at(p.x, p.z).filter(|_| !yards || street.in_right_of_way(p.x, p.z))
             };
             if paved(start).is_some() {
                 return None;
