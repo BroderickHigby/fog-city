@@ -20,6 +20,7 @@
 //
 // Every addition sits behind a uniform branch: with fcWpState zero the road is the unpatched road.
 import * as T from 'three';
+import { puddleHashGLSL } from './puddles.mjs';
 import {
   PUDDLE_SCALES, PUDDLE_MID_FADE, PUDDLE_FINE_FADE, WATER_LEVEL_DRY, WATER_LEVEL_WET, WATER_RISE_FROM,
   WATER_RISE_SPAN, DAMP_BELOW, POOL_EDGE, DAMP_WETNESS, POOL_WETNESS, FILM_WETNESS, DAMP_ALBEDO,
@@ -27,7 +28,7 @@ import {
 } from '../../src/render/road-water.ts';
 
 /** Cache key suffix: bump when the GLSL changes. */
-export const SHADER_KEY = 'wf:wet-pavement:v1';
+export const SHADER_KEY = 'wf:wet-pavement:v2';
 /** Water's reflectance at normal incidence (road-water.ts waterFresnel at cos 1). */
 export const WATER_F0 = waterFresnel(1);
 
@@ -73,7 +74,7 @@ uniform vec4 fcWpFade;    // x..y height off the plane, z..w distance from the c
 uniform vec4 fcWpState;   // x water masks on, y local image weight, z top mip, w tone-mapping exposure
 uniform vec2 fcWpSize;    // mirror image size, pixels
 uniform float fcWpWet;    // wetness the water masks read (the city's fcWet times wetnessScale)
-float fcWpHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+${puddleHashGLSL}
 float fcWpNoise( vec2 p ) {
   vec2 i = floor( p ), u = fract( p );
   u = u * u * ( 3.0 - 2.0 * u );

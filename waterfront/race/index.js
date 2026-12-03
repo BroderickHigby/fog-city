@@ -112,7 +112,7 @@ function finishGate(route, s, ground) {
  * $ (getElementById). M4: body = { obstacles(point) (what a car meets there: main.js
  * nearbyObjects), feel(car, suspension) (the road under each wheel), tireHeight(x, z) }.
  */
-export function createRace({ scene, route, ground, springs, createView, takeover, meter, audio, traffic, onGrid, $, world = null, crosswalks = [], chase = null, camera = null, body = null,
+export function createRace({ scene, route, ground, puddleAt, springs, createView, takeover, meter, audio, traffic, onGrid, $, world = null, crosswalks = [], chase = null, camera = null, body = null,
   roads = null, rivalView = null, parkLife = () => globalThis.__parkLife ?? null, onEnd = null }) {
   let state = createRaceState();
   // Courses (courses.mjs): the north route is the first; the race runs on `route` (the chosen course's).
@@ -180,7 +180,7 @@ export function createRace({ scene, route, ground, springs, createView, takeover
   }
   let { cells, pickupsView, waypoints } = kitOf(course);
   let pickups = createPickups(cells);
-  const fx = createRaceFx(scene, camera, ground);
+  const fx = createRaceFx(scene, camera, ground, puddleAt);
   /** The course of the next race: its route, finish, cells, waypoints and gate become the race's. */
   function useCourse(c) {
     if (c === course && route === c.route) return;

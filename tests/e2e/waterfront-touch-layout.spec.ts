@@ -21,6 +21,7 @@ test("phone menus and driving controls fit the screen and accept touch in both o
   for (const [width, height, top, right, bottom, left] of [
     [320, 568, 0, 0, 0, 0], [390, 844, 44, 0, 34, 0],
     [568, 320, 0, 0, 0, 0], [844, 390, 0, 47, 21, 47],
+    [820, 1180, 24, 0, 20, 0], [1180, 820, 24, 0, 20, 0],
   ] as const) {
     await test.step(`${width} × ${height}`, async () => {
       await page.setViewportSize({ width, height });
@@ -55,7 +56,7 @@ test("phone menus and driving controls fit the screen and accept touch in both o
       await expectInsideSafeArea(options, safe);
       await options.evaluate(el => el.setAttribute("hidden", ""));
       const wheel = page.getByRole("slider", { name: "Steering" });
-      const gas = page.getByRole("button", { name: "Throttle", exact: true });
+      const gas = page.getByRole("slider", { name: "Gas, brake and reverse" });
       const wheelBox = (await wheel.boundingBox())!;
       const gasBox = (await gas.boundingBox())!;
       expect(wheelBox.x + wheelBox.width).toBeLessThan(width / 2);
@@ -67,8 +68,8 @@ test("phone menus and driving controls fit the screen and accept touch in both o
       await interact.evaluate(el => { el.textContent = "Get in taxi"; el.removeAttribute("hidden"); });
       await expectInsideSafeArea(interact, safe);
       await interact.tap({ trial: true });
-      const controls = page.locator("#steering, #touch button:visible");
-      for (const name of ["Throttle", "Brake", "Reverse", "Boost", "Drift", "Horn"]) {
+      const controls = page.locator("#touch input:visible, #touch button:visible");
+      for (const name of ["Boost", "Drift", "Horn"]) {
         await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
       }
       await expect(page.getByRole("slider", { name: "Steering" })).toBeVisible();
@@ -102,7 +103,7 @@ test("phone menus and driving controls fit the screen and accept touch in both o
       }, safe);
       expect(problems).toEqual([]);
 
-      if (width > height) {
+      if (width > height && height <= 480) {
         // A stopped cab can show a fare notice, the fare meter, Get out and Bay FM together.
         await page.evaluate(() => {
           const text = (id: string, value: string) => {
@@ -131,7 +132,7 @@ test("phone menus and driving controls fit the screen and accept touch in both o
           expect(panel.y + panel.height + 8).toBeLessThanOrEqual(wheelBox.y);
         }
         const box = (await caption.boundingBox())!;
-        // Long lines remain reachable inside the caption without spilling onto a pedal.
+        // Long lines remain reachable inside the caption without covering either stick.
         expect(box.height).toBeGreaterThan(32);
         expect(box.y + box.height + 8).toBeLessThanOrEqual(wheelBox.y);
         expect(await caption.evaluate(el => { el.scrollTop = el.scrollHeight; return el.scrollTop; })).toBeGreaterThan(0);

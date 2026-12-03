@@ -29,8 +29,6 @@ async function optionalFamily(id, file) {
   if (!familiesWithTierFiles.has(id)) return null;
   const url = CITY_ASSET_ROOT+'models/waterfront-fleet/'+id+file;
   try {
-    const head = await fetch(url, {method:'HEAD'});
-    if (!head.ok || /text\/html/i.test(head.headers.get('content-type') ?? '')) return null;
     const gltf = await loader.loadAsync(url);
     return gltf.scene.getObjectByName(id) ?? gltf.scene;
   } catch {
