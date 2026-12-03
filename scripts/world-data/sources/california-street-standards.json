@@ -1105,6 +1105,34 @@
       "confidence": "primary-source-checked"
     },
     {
+      "id": "sidewalk-paving-sf-market-street",
+      "topic": "sidewalk paving",
+      "value": {
+        "street": "Market Street",
+        "from": "The Embarcadero",
+        "to": "Octavia Boulevard",
+        "material": "red clay brick pavers",
+        "pattern": "herringbone",
+        "curb": "granite"
+      },
+      "unit": null,
+      "metricValue": {
+        "street": "Market Street",
+        "from": "The Embarcadero",
+        "to": "Octavia Boulevard",
+        "material": "red clay brick pavers",
+        "pattern": "herringbone",
+        "curb": "granite"
+      },
+      "condition": "Surveyed special paving: the sidewalks of the 1970s Market Street Redevelopment Plan streetscape (completed 1979), named by the street and the two cross streets that bound it; the source's 'Embarcadero Plaza' end is where Market Street meets The Embarcadero. Between Octavia Boulevard and Castro Street the sidewalks are concrete with areas of brick edging along the curb (same page); no brick size or colour is specified.",
+      "source": "Market Street (The Market Street Cultural Landscape District), Embarcadero Plaza to Octavia Street, Historic American Landscapes Survey HALS No. CA-164, report by ICF, March 2024 (published by San Francisco Public Works). Corroborated by the Better Market Street Project Draft EIR, San Francisco Planning, Case No. 2014.0012E, February 27, 2019, Vol. I p. 2-18 (sidewalks constructed of red bricks with a granite curb) and Vol. II p. 4.A-55, Table 4.A-3 (red brick paving in herringbone pattern)",
+      "section": "Circulation, booklet p. 50 (PDF p. 26)",
+      "url": "https://sfpublicworks.org/sites/default/files/Market%20Street%20Cultural%20Landscape%20District%20-2024%20Historical%20Landscape%20Survey%20Booklet.pdf",
+      "quote": "sidewalks between Embarcadero Plaza and Octavia Boulevard",
+      "applicability": "local agency standard",
+      "confidence": "primary-source-checked"
+    },
+    {
       "id": "sidewalk-width-sf-industrial",
       "topic": "sidewalk width",
       "value": {
