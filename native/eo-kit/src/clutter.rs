@@ -1439,6 +1439,8 @@ fn is_escape_part(kind: &str) -> bool {
 fn faces<'a>(planned: &'a Planned, l: &Limits) -> Vec<Face<'a>> {
     let frame = &planned.frame;
     let plan = &planned.plan;
+    // the archetype front among the frame's edges (`--row-front-floor`: the frame's own).
+    let front_i = crate::pipeline::front_edge_index(frame, &planned.front);
     let front_ok = matches!(planned.front.source, "street" | "service") && planned.front.occluded != Some(true);
     let alley = planned.front.source == "service";
     let shop_edges: Vec<usize> = plan
@@ -1449,14 +1451,14 @@ fn faces<'a>(planned: &'a Planned, l: &Limits) -> Vec<Face<'a>> {
         .map(|a| a.iter().filter_map(|v| v.as_f64()).map(|v| v as usize).collect())
         .unwrap_or_default();
     let is_public_street = |e: &Edge| {
-        (e.index == planned.front.index && !alley)
+        (e.index == front_i && !alley)
             || e.street_return
             || e.role == "front-secondary"
             || (e.role == "front" && !alley)
     };
     let mut out = vec![];
     for edge in &frame.edges {
-        let street = ((edge.index == planned.front.index && front_ok) || edge.street_return)
+        let street = ((edge.index == front_i && front_ok) || edge.street_return)
             && !edge.party
             && edge.lot_line.is_none()
             && edge.length >= 3.0;
@@ -1469,7 +1471,7 @@ fn faces<'a>(planned: &'a Planned, l: &Limits) -> Vec<Face<'a>> {
             1
         } else if !is_public_street(edge) && edge.role == "back" {
             2
-        } else if alley && edge.index == planned.front.index && front_ok && edge.lot_line.is_none() {
+        } else if alley && edge.index == front_i && front_ok && edge.lot_line.is_none() {
             3
         } else {
             0
@@ -1521,7 +1523,7 @@ fn faces<'a>(planned: &'a Planned, l: &Limits) -> Vec<Face<'a>> {
         let reach = if !l.read {
             0.0
         } else if street {
-            if alley && edge.index == planned.front.index { l.alley_reach_m } else { l.street_reach_m }
+            if alley && edge.index == front_i { l.alley_reach_m } else { l.street_reach_m }
         } else {
             l.frontage_m.min(edge.allowance)
         };
@@ -2078,6 +2080,7 @@ pub fn plan(planned: &Planned, level: u8) -> ClutterPlan {
     let seed = c.seed;
     let mut faces = faces(planned, l);
     out.bases = faces.iter().map(|f| (f.edge.index, f.e)).collect();
+    let front_i = crate::pipeline::front_edge_index(&planned.frame, &planned.front);
     let density = street_density(district);
     let multi = matches!(use_code, "MRES" | "COMR") || matches!(c.archetype, "bay-window-apartment" | "edwardian-flats" | "downtown-tower" | "retail-strip" | "soma-warehouse");
 
@@ -2395,7 +2398,7 @@ pub fn plan(planned: &Planned, level: u8) -> ClutterPlan {
     if storeys >= 4 && mrng.next() < 0.85 {
         let fdc_colour = if mrng.next() < 0.6 { BRASS } else { FDC_RED };
         for fi in 0..faces.len() {
-            if !faces[fi].street || !(faces[fi].edge.index == planned.front.index || faces[fi].shop) {
+            if !faces[fi].street || !(faces[fi].edge.index == front_i || faces[fi].shop) {
                 continue;
             }
             if let Some(fdc) = fit_fdc(&faces[fi], fi, floor, fdc_colour) {
@@ -2456,7 +2459,7 @@ pub fn plan(planned: &Planned, level: u8) -> ClutterPlan {
         }
         // pipe scaffolding on a building under work (rare).
         if storeys >= 2 && arng.next() < 0.009 {
-            if let Some(fi) = faces.iter().position(|f| f.street && f.edge.index == planned.front.index) {
+            if let Some(fi) = faces.iter().position(|f| f.street && f.edge.index == front_i) {
                 if let Some(sc) = fit_scaffold(&faces[fi], fi, floor, base + plan.envelope.wall_top) {
                     out.put(&mut faces[fi], "scaffold", &[Bx::new(sc.s0, sc.s1, sc.floor, sc.top, sc.w0, sc.w0 + 1.1)]);
                     out.census.scaffolds += 1;

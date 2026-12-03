@@ -169,7 +169,7 @@ fn bays_boards_and_signs(
         Some(sw) => {
             let ring: Vec<[f64; 2]> = rec.polygon.iter().map(|p| [p.x, p.z]).collect();
             let front = (planned.front.source == "street" || planned.front.source == "service")
-                .then(|| planned.frame.edges.iter().find(|e| e.index == planned.front.index))
+                .then(|| planned.frame.edges.iter().find(|e| e.index == eo_kit::pipeline::front_edge_index(&planned.frame, &planned.front)))
                 .flatten()
                 .map(|e| eo_street::grounding::FrontEdge { start: [e.start.x, e.start.z], u: [e.u.x, e.u.z], n: [e.n.x, e.n.z], length: e.length });
             sw.street_front_floor(&ring, front.as_ref()).y

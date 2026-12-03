@@ -496,7 +496,11 @@ pub fn kit_floor(kc: &KitCity, streets: &eo_street::StreetWorld, b: u32) -> (eo_
             if front.source != "street" && front.source != "service" {
                 return None;
             }
-            frame.edges.iter().find(|e| e.index == front.index).map(|e| eo_street::grounding::FrontEdge {
+            // (`--row-front-floor`) the frame's own front: a stucco row's frame is rebuilt by
+            // `row_house_front` with an edge numbering of its own, where the chooser's index
+            // (`front.index`, the source outline's) names a side or rear wall, or no edge.
+            let fi = eo_kit::pipeline::front_edge_index(&frame, &front);
+            frame.edges.iter().find(|e| e.index == fi).map(|e| eo_street::grounding::FrontEdge {
                 start: [e.start.x, e.start.z],
                 u: [e.u.x, e.u.z],
                 n: [e.n.x, e.n.z],
