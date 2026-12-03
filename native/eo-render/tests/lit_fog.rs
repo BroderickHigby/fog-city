@@ -10,12 +10,18 @@
 //! and the passes raise no validation error.
 
 use eo_render::camera::Camera;
-use eo_render::look::{LightingOptions, LookOptions};
+use eo_render::look::{LightingOptions, LookOptions, ShaderFeatures, with_shader_features};
 use eo_render::scene::{GpuObject, ObjectKind, Vertex};
+use eo_render::shop_lights::{GpuShopLight, SIGN_NEON_GPU_KIND};
 use eo_render::sky::{SkyOptions, WeatherMode};
 use eo_render::{GpuContext, GpuOptions, Renderer, Targets, lighting, read_mapped, wgpu};
 use eo_sky::lights::{LampKind, LampLight};
 use glam::Vec3;
+use std::sync::RwLock;
+
+/// Guards tests that switch `LookProfile::Cinematic` (which updates process-global tone state in
+/// `eo_look::tone::camera::set_camera_look`) from racing with default-look parallel tests.
+static LOOK_TONE_LOCK: RwLock<()> = RwLock::new(());
 
 fn ctx() -> GpuContext {
     let opts = GpuOptions::default();
@@ -165,6 +171,7 @@ fn the_lamp_views(ctx: &GpuContext, r: &Renderer) -> (Vec<u8>, Vec<u8>) {
 
 #[test]
 fn a_lamp_in_fog_lights_the_rays_through_its_light_and_not_the_rays_that_miss_it() {
+    let _g = LOOK_TONE_LOCK.read().unwrap();
     let ctx = ctx();
     let off = renderer(&ctx, 0, 21.0, eo_sky::Kind::Fog);
     let on = renderer(&ctx, 1, 21.0, eo_sky::Kind::Fog);
@@ -208,6 +215,7 @@ fn a_lamp_in_fog_lights_the_rays_through_its_light_and_not_the_rays_that_miss_it
 
 #[test]
 fn by_day_the_lamps_are_off_and_nothing_changes() {
+    let _g = LOOK_TONE_LOCK.read().unwrap();
     let ctx = ctx();
     // a clear noon: no lamp of any kind is lit, the passes do not run and the resolve adds nothing:
     // the frames are the frames without the feature (within the renderer's own run-to-run level).
@@ -233,6 +241,7 @@ fn by_day_the_lamps_are_off_and_nothing_changes() {
 
 #[test]
 fn two_renders_of_the_same_frames_are_bit_equal() {
+    let _g = LOOK_TONE_LOCK.read().unwrap();
     // the lit fog's volume after the same frames on two renderers: bit for bit (its jitter is the frame
     // index's, its history the last frame's, no atomics). (The rest of the frame may differ by a level
     // in a few pixels between two renderers on its own: the run-to-run noise the occlusion check
@@ -252,6 +261,7 @@ fn two_renders_of_the_same_frames_are_bit_equal() {
 
 #[test]
 fn a_moving_headlamp_leaves_no_trail() {
+    let _g = LOOK_TONE_LOCK.read().unwrap();
     // a headlamp 0.8 m up, 14 m ahead of the eye, moving across the view (+x) 0.25 m a frame
     // (15 m/s) for 40 frames, aimed ahead and partly toward the eye (its glow straight on), against
     // the same lamp standing at its last place for 40 frames: light the moving lamp's last frame has
@@ -361,4 +371,328 @@ fn half(h: u16) -> f32 {
     let (s, e, m) = ((h >> 15) as u32, ((h >> 10) & 0x1f) as u32, (h & 0x3ff) as u32);
     let v = if e == 0 { m as f32 * 2f32.powi(-24) } else if e == 31 { f32::INFINITY } else { (1.0 + m as f32 / 1024.0) * 2f32.powi(e as i32 - 15) };
     if s == 1 { -v } else { v }
+}
+
+fn read_rgba16f(vol: &[u8], dims: [u32; 3], i: u32, j: u32, k: u32) -> [f32; 4] {
+    let [cols, rows, _] = dims;
+    let o = (((k * rows + j) * cols + i) * 8) as usize;
+    [0, 1, 2, 3].map(|c| half(u16::from_le_bytes([vol[o + 2 * c], vol[o + 2 * c + 1]])))
+}
+
+#[test]
+fn daytime_god_rays_occlude_behind_tower_and_respect_kill_switch() {
+    let ctx = ctx();
+    let hour = 15.0;
+    let sun = eo_look::rig::key_direction(hour);
+    let sun_v = Vec3::new(sun[0] as f32, sun[1] as f32, sun[2] as f32).normalize();
+    // Aim camera generally toward the afternoon sun azimuth (golden-hour forward scatter),
+    // and place an opaque tower blocking the sun to the left half of the camera frustum while
+    // leaving the right half open to sunlit volumetric shafts.
+    let fwd_h = Vec3::new(sun_v.x, 0.0, sun_v.z).normalize();
+    let right_h = Vec3::new(-fwd_h.z, 0.0, fwd_h.x);
+    let yaw = fwd_h.x.atan2(-fwd_h.z);
+    let eye = Vec3::new(0.0, 12.0, 0.0);
+    let target_l = eye + fwd_h * 45.0 - right_h * 18.0;
+    let tower_c = target_l + sun_v * 28.0;
+    let make = |god_rays: bool| {
+        let (mut v, mut i, mut o) = (vec![], vec![], vec![]);
+        quad_box(Vec3::new(-250.0, -1.0, -250.0), Vec3::new(250.0, 0.0, 250.0), &mut v, &mut i, &mut o);
+        quad_box(
+            Vec3::new(tower_c.x - 16.0, 0.0, tower_c.z - 16.0),
+            Vec3::new(tower_c.x + 16.0, 110.0, tower_c.z + 16.0),
+            &mut v,
+            &mut i,
+            &mut o,
+        );
+        let mut r = Renderer::from_parts(&ctx, &v, &i, &o, wgpu::TextureFormat::Rgba8UnormSrgb, 1).unwrap();
+        let opts = LookOptions { ao: false, lighting: LightingOptions { lit_fog: 1, ..LightingOptions::OFF }, ..r.look.options };
+        r.look.set_options(&ctx.device, opts);
+        r.look.set_time_of_day(hour);
+        r.look.set_sky_options(SkyOptions {
+            weather: WeatherMode::Preset(eo_sky::Kind::Fog),
+            god_rays,
+            marine_fog: true,
+            taa: false,
+            rain: false,
+            wet: false,
+            ssr: false,
+            ..SkyOptions::default()
+        });
+        r
+    };
+    let cam = Camera::new(eye, yaw, 0.06, W as f32 / H as f32);
+    let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let off = make(false);
+    let on = make(true);
+    let f = frame(&ctx);
+    for _ in 0..8 {
+        draw(&ctx, &off, &f, &cam, None);
+    }
+    for _ in 0..12 {
+        draw(&ctx, &on, &f, &cam, None);
+    }
+    let err = pollster::block_on(scope.pop());
+    assert!(err.is_none(), "validation error: {err:?}");
+    // `--no-god-rays` kill switch: daytime fog with no local lights injects zero sun scatter.
+    if let Some(v_off) = off.lit_fog.integrated_bytes(&ctx) {
+        let lit_off = v_off.chunks(8).filter(|t| t[..6].iter().any(|b| *b != 0)).count();
+        assert_eq!(lit_off, 0, "--no-god-rays must inject zero daytime sun scatter");
+    }
+    // `--god-rays`: daytime froxel pass runs, sunlit half glows, tower-shadowed half is occluded.
+    assert!(on.lit_fog.stats().frames >= 12, "{:?}", on.lit_fog.stats());
+    let vol = on.lit_fog.integrated_bytes(&ctx).expect("integrated god-ray volume");
+    let dims = eo_render::lit_fog::LEVELS[0];
+    let k_mid = (eo_render::lit_fog::depth_slice(110.0) * dims[2] as f32).clamp(1.0, (dims[2] - 1) as f32) as u32;
+    let avg_luma = |xs: std::ops::Range<u32>, ys: std::ops::Range<u32>| {
+        let n = (xs.len() * ys.len()) as f64;
+        ys.flat_map(|j| xs.clone().map(move |i| (i, j)))
+            .map(|(i, j)| {
+                let c = read_rgba16f(&vol, dims, i, j, k_mid);
+                0.2126 * c[0] as f64 + 0.7152 * c[1] as f64 + 0.0722 * c[2] as f64
+            })
+            .sum::<f64>()
+            / n
+    };
+    let shaded = avg_luma(dims[0] / 6..dims[0] * 3 / 8, dims[1] / 3..dims[1] * 2 / 3);
+    let sunlit = avg_luma(dims[0] * 5 / 8..dims[0] * 5 / 6, dims[1] / 3..dims[1] * 2 / 3);
+    println!("daytime froxel god rays (k={k_mid}): shaded={shaded:.4}, sunlit={sunlit:.4}");
+    assert!(sunlit > 0.005, "sunlit alley has no god-ray scatter: {sunlit}");
+    assert!(shaded < sunlit * 0.50, "tower shadow did not occlude god rays: shaded={shaded:.4} vs sunlit={sunlit:.4}");
+}
+
+#[test]
+fn storefront_and_neon_mist_halos_project_outward_without_back_wall_bleed() {
+    let ctx = ctx();
+    let r = renderer(&ctx, 1, 21.0, eo_sky::Kind::Fog);
+    r.look.set_sky_options(SkyOptions {
+        weather: WeatherMode::Preset(eo_sky::Kind::Fog),
+        shop_light: 1,
+        neon_lights: true,
+        taa: false,
+        rain: false,
+        wet: false,
+        ssr: false,
+        ..SkyOptions::default()
+    });
+    let shop = GpuShopLight {
+        pos: [0.0, 3.0, -18.0],
+        range: 24.0,
+        colour: [1.0, 0.85, 0.65],
+        candela: 1200.0,
+        dir: [0.0, 0.0, 1.0],
+        area: 8.0,
+        open: 0.0,
+        span: 24.0,
+        security: 1.0,
+        kind: 0,
+    };
+    let neon = GpuShopLight {
+        pos: [10.0, 3.5, -18.0],
+        range: 18.0,
+        colour: [1.8, 0.12, 1.1],
+        candela: 420.0,
+        dir: [0.0, 0.0, 1.0],
+        area: 2.0,
+        open: 0.0,
+        span: 24.0,
+        security: 1.0,
+        kind: SIGN_NEON_GPU_KIND,
+    };
+    r.look.sky.set_shop_lights(&ctx.queue, &[shop, neon]);
+    let f = frame(&ctx);
+    let aspect = W as f32 / H as f32;
+    let front_cam = Camera::new(Vec3::new(0.0, 2.5, 0.0), 0.0, 0.0, aspect);
+    // Back camera stands at z = -38 looking +z toward the solid back of the wall at z = -18.
+    let back_cam = Camera::new(Vec3::new(0.0, 2.5, -38.0), std::f32::consts::PI, 0.0, aspect);
+    let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+    for _ in 0..8 {
+        draw(&ctx, &r, &f, &front_cam, None);
+    }
+    let vol_front = r.lit_fog.integrated_bytes(&ctx).expect("front volume");
+    for _ in 0..8 {
+        draw(&ctx, &r, &f, &back_cam, None);
+    }
+    let vol_back = r.lit_fog.integrated_bytes(&ctx).expect("back volume");
+    let err = pollster::block_on(scope.pop());
+    assert!(err.is_none(), "validation error: {err:?}");
+
+    let dims = eo_render::lit_fog::LEVELS[0];
+    let k_front = dims[2] - 1;
+    let cx = dims[0] / 2;
+    let cy = dims[1] / 2;
+    let front_shop = read_rgba16f(&vol_front, dims, cx, cy, k_front);
+    let front_neon = read_rgba16f(&vol_front, dims, dims[0] * 3 / 4, cy, k_front);
+    println!("storefront front={front_shop:?}, neon front={front_neon:?}");
+    assert!(front_shop[0] > 1e-4 && front_shop[1] > 1e-4, "storefront failed to light mist in front: {front_shop:?}");
+    assert!(front_neon[0] > front_neon[1] * 2.0 && front_neon[2] > front_neon[1] * 1.5, "neon sign did not cast colored mist halo: {front_neon:?}");
+
+    // Slices strictly behind the storefront wall (view depth < 18 m from z = -38 => world z < -20).
+    let k_behind = (0..dims[2]).take_while(|&k| eo_render::lit_fog::slice_depth((k + 1) as f32, dims[2]) < 17.5).last().unwrap();
+    let max_back = (cx - 4..cx + 4)
+        .flat_map(|i| (cy - 4..cy + 4).map(move |j| (i, j)))
+        .map(|(i, j)| {
+            let c = read_rgba16f(&vol_back, dims, i, j, k_behind);
+            c[0].max(c[1]).max(c[2])
+        })
+        .fold(0.0f32, f32::max);
+    println!("storefront back-wall max bleed (k={k_behind}): {max_back:.6}");
+    assert!(max_back < 1e-5, "storefront mist halo bled behind solid wall: {max_back}");
+}
+
+#[test]
+fn traffic_signal_injects_directional_mist_halo_with_signal_spill() {
+    let _g = LOOK_TONE_LOCK.write().unwrap();
+    let ctx = ctx();
+    let feats = ShaderFeatures { cinematic: true, signal_spill: true, ..ShaderFeatures::ALL };
+    with_shader_features(feats, || {
+        let make = |signal_spill: bool| {
+            let (mut v, mut i, mut o) = (vec![], vec![], vec![]);
+            quad_box(Vec3::new(-200.0, -1.0, -200.0), Vec3::new(200.0, 0.0, 200.0), &mut v, &mut i, &mut o);
+            let mut r = Renderer::from_parts(&ctx, &v, &i, &o, wgpu::TextureFormat::Rgba8UnormSrgb, 1).unwrap();
+            let opts = LookOptions {
+                look: eo_look::cinematic::LookProfile::Cinematic,
+                ao: false,
+                lighting: LightingOptions { lit_fog: 1, ..LightingOptions::OFF },
+                ..r.look.options
+            };
+            r.look.set_options(&ctx.device, opts);
+            r.look.set_time_of_day(21.0);
+            r.look.set_sky_options(SkyOptions {
+                weather: WeatherMode::Preset(eo_sky::Kind::Fog),
+                cinematic: true,
+                signal_spill,
+                taa: false,
+                rain: false,
+                wet: false,
+                ssr: false,
+                ..SkyOptions::default()
+            });
+            r.look.sky.set_signal_lights(&ctx.queue, &[([0.0, 5.5, -20.0], [0.0, 0.0, 1.0], 0u32)]);
+            r
+        };
+        let on = make(true);
+        let off = make(false);
+        let f = frame(&ctx);
+        let cam = Camera::new(Vec3::new(0.0, 1.7, 0.0), 0.0, ((5.5_f32 - 1.7) / 20.0).atan(), W as f32 / H as f32);
+        let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        for _ in 0..8 {
+            draw(&ctx, &on, &f, &cam, None);
+            draw(&ctx, &off, &f, &cam, None);
+        }
+        let err = pollster::block_on(scope.pop());
+        assert!(err.is_none(), "validation error: {err:?}");
+
+        let dims = eo_render::lit_fog::LEVELS[0];
+        let v_on = on.lit_fog.integrated_bytes(&ctx).expect("signal-on volume");
+        let v_off = off.lit_fog.integrated_bytes(&ctx).expect("signal-off volume");
+        let (cx, cy, k) = (dims[0] / 2, dims[1] / 2, dims[2] - 1);
+        let c_on = read_rgba16f(&v_on, dims, cx, cy, k);
+        let c_off = read_rgba16f(&v_off, dims, cx, cy, k);
+        println!("traffic signal halo: on={c_on:?}, off={c_off:?}");
+        assert!(c_off[0] == 0.0 && c_off[1] == 0.0 && c_off[2] == 0.0, "signal off should inject zero: {c_off:?}");
+        assert!(c_on[0] > 1e-4 && c_on[0] > c_on[1] * 2.5 && c_on[0] > c_on[2] * 2.5, "red traffic signal did not inject red mist halo: {c_on:?}");
+    });
+}
+
+#[test]
+fn marine_fog_switch_and_marine_preset_concentrate_fog_at_golden_gate() {
+    let ctx = ctx();
+    let make = |weather: eo_sky::Kind, marine_fog: bool| {
+        let (mut v, mut i, mut o) = (vec![], vec![], vec![]);
+        quad_box(Vec3::new(-12000.0, -2.0, -12000.0), Vec3::new(6000.0, 0.0, 6000.0), &mut v, &mut i, &mut o);
+        let mut r = Renderer::from_parts(&ctx, &v, &i, &o, wgpu::TextureFormat::Rgba8UnormSrgb, 1).unwrap();
+        let opts = LookOptions { ao: false, lighting: LightingOptions { lit_fog: 1, ..LightingOptions::OFF }, ..r.look.options };
+        r.look.set_options(&ctx.device, opts);
+        r.look.set_time_of_day(17.0);
+        r.look.set_sky_options(SkyOptions {
+            weather: WeatherMode::Preset(weather),
+            god_rays: true,
+            marine_fog,
+            taa: false,
+            rain: false,
+            wet: false,
+            ssr: false,
+            ..SkyOptions::default()
+        });
+        r
+    };
+    let r_marine = make(eo_sky::Kind::Marine, true);
+    let r_legacy = make(eo_sky::Kind::Fog, false);
+    let f = frame(&ctx);
+    let aspect = W as f32 / H as f32;
+    let cam_gate = Camera::new(Vec3::new(-6480.0, 40.0, -5790.0), 0.0, 0.0, aspect);
+    let cam_dt = Camera::new(Vec3::new(2800.0, 40.0, -2400.0), 0.0, 0.0, aspect);
+    let mean_tr = |r: &Renderer, cam: &Camera| {
+        for _ in 0..4 {
+            draw(&ctx, r, &f, cam, None);
+        }
+        let vol = r.lit_fog.integrated_bytes(&ctx).expect("integrated volume");
+        let dims = eo_render::lit_fog::LEVELS[0];
+        let k = dims[2] - 1;
+        let mut s = 0.0f64;
+        let mut n = 0;
+        for j in dims[1] / 3..dims[1] * 2 / 3 {
+            for i in dims[0] / 3..dims[0] * 2 / 3 {
+                s += read_rgba16f(&vol, dims, i, j, k)[3] as f64;
+                n += 1;
+            }
+        }
+        s / n as f64
+    };
+    let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let tr_gate = mean_tr(&r_marine, &cam_gate);
+    let tr_dt = mean_tr(&r_marine, &cam_dt);
+    let tr_leg_gate = mean_tr(&r_legacy, &cam_gate);
+    let tr_leg_dt = mean_tr(&r_legacy, &cam_dt);
+    let err = pollster::block_on(scope.pop());
+    assert!(err.is_none(), "validation error: {err:?}");
+    println!("marine preset tr: gate={tr_gate:.4}, downtown={tr_dt:.4}; legacy fog tr: gate={tr_leg_gate:.4}, downtown={tr_leg_dt:.4}");
+    assert!(tr_gate < tr_dt - 0.10, "Kind::Marine must concentrate denser fog at Golden Gate ({tr_gate:.4}) than sunny downtown ({tr_dt:.4})");
+    assert!(tr_leg_gate < 0.7 && tr_leg_dt < 0.7, "--no-marine-fog keeps uniform fog extinction");
+}
+
+#[test]
+fn saturated_red_emitters_respect_peak_channel_shoulder_without_neon_blowout() {
+    let ctx = ctx();
+    let r = renderer(&ctx, 1, 21.0, eo_sky::Kind::Fog);
+    r.look.set_sky_options(SkyOptions {
+        weather: WeatherMode::Preset(eo_sky::Kind::Fog),
+        neon_lights: true,
+        taa: false,
+        rain: false,
+        wet: false,
+        ssr: false,
+        ..SkyOptions::default()
+    });
+    // Extreme pure-red emitter (SAE red unit-luma chromaticity R ~ 4.7) aimed straight back at
+    // the camera: peak-channel shoulder must keep integrated red radiance well-behaved instead of
+    // letting R bypass the luma clamp by 4.7x.
+    let red = eo_sky::lights::rear_lamp_color();
+    let bright_red = GpuShopLight {
+        pos: [0.0, 1.5, -14.0],
+        range: 24.0,
+        colour: [red[0] as f32, red[1] as f32, red[2] as f32],
+        candela: 18000.0,
+        dir: [0.0, 0.0, 1.0],
+        area: 0.2,
+        open: 0.0,
+        span: 24.0,
+        security: 1.0,
+        kind: SIGN_NEON_GPU_KIND,
+    };
+    r.look.sky.set_shop_lights(&ctx.queue, &[bright_red]);
+    let f = frame(&ctx);
+    let cam = Camera::new(Vec3::new(0.0, 1.5, 0.0), 0.0, 0.0, W as f32 / H as f32);
+    let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+    for _ in 0..8 {
+        draw(&ctx, &r, &f, &cam, None);
+    }
+    let err = pollster::block_on(scope.pop());
+    assert!(err.is_none(), "validation error: {err:?}");
+    let vol = r.lit_fog.integrated_bytes(&ctx).expect("integrated volume");
+    let dims = eo_render::lit_fog::LEVELS[0];
+    let c = read_rgba16f(&vol, dims, dims[0] / 2, dims[1] / 2, dims[2] - 1);
+    println!("saturated pure-red emitter integrated center: {c:?}");
+    assert!(c[0] > 0.05 && c[0] > c[1] * 10.0, "expected vivid red mist halo: {c:?}");
+    assert!(c[0] < 2.2, "saturated pure-red emitter bypassed highlight shoulder: {c:?}");
 }

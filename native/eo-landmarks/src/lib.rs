@@ -19,6 +19,9 @@ pub mod access_sky;
 pub mod bay_bridge;
 pub mod bridge_roads;
 pub mod data;
+pub mod dolores_landmarks;
+pub mod dolores_life;
+pub mod dolores_park;
 pub mod features;
 pub mod flora2; // the second flora pass: the Battery Spencer knoll's bare chert, the Baker bluff's serpentinite rock and boulders
 pub mod flora; // the flora pass: the scrub by species, the grassland's season, chert and serpentinite ground, flowers
@@ -31,6 +34,22 @@ pub mod ground_cover;
 pub mod grove; // the groves round Coit and Sutro towers
 pub mod lights;
 pub mod palms;
+pub mod park;
+pub mod park_buildings;
+pub mod park_canopy;
+pub mod park_ground_cover;
+pub mod park_habitat;
+pub mod park_lakes;
+pub mod park_margins;
+pub mod park_verge_life;
+pub mod park_surface;
+pub mod conservatory;
+pub mod conservatory_garden;
+pub mod park_relief;
+pub mod park_trails;
+pub mod park_upper_track;
+pub mod polo_hedge;
+mod park_verges;
 pub mod plaza;
 pub mod promenade;
 pub mod rocks; // the shore's boulders and the seawall's armour stone

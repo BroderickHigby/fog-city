@@ -49,6 +49,8 @@ fn props_world(structures: Option<Arc<StructureWorld>>) -> PropsWorld {
     // The poster hoardings drawn, as they were when `BEFORE` was recorded (eo-app
     // `--poster-hoardings`; set before any world plans, the same in every test here).
     eo_props::furniture::set_poster_hoardings(true);
+    // The kerbside stacks with the JS plates, as when `BEFORE` was recorded (eo-app `--no-sign-legends`).
+    eo_props::overhead::set_sign_legends(false);
     let r = real();
     let w = PropsWorld::new(r.street.clone(), Arc::new(eo_props::JsProps::load().unwrap()), standards()).with_structures(structures);
     w.install_furniture(&r.city.buildings).unwrap();
@@ -79,9 +81,21 @@ const SAMPLE: [(i32, i32); 180] = [
     (34, -21), (36, -23), (36, 45), (39, -26), (40, -57), (42, -31), (42, 52), (45, 61), (46, -36), (48, -37),
     (49, -33)
 ];
-/// The sample's hash and item count before the stage (its first run, the
-/// code as it was).
-const BEFORE: (u64, usize) = (0x0935487a81bb41be, 26011);
+/// The sample's hash and item count without structures. First taken before the stage (its
+/// first run, the code as it was: 0x0935487a81bb41be, 26011 items). Re-taken 2026-12-01 at
+/// main ab669f4b: the street geometry of PR #16 (integrate/aaa-main, 2026-11-28, the first
+/// main commit that moves it) changed where kerb-bound items go. By kind over the sample:
+/// tactile pads 956 -> 934, overhead sign stacks 2079 -> 2062, overhead wires 4580 -> 4565,
+/// overhead poles 681 -> 678, ten other kinds by one or two; parked cars, trees and the other
+/// kinds as they were (0x1d6ff79a48317e04, 25962). Re-taken 2026-12-02 at main b3db4f7c: the
+/// OSM way table of PR #29 (eo-data `way_traffic`, eo-street `apply_way_traffic`) turns the
+/// drawn directions round at Folsom and Essex Streets (tile (20, -10)): Essex one way away from
+/// Folsom, that piece of Folsom two way. The junction's signals follow its new approaches
+/// (4 signal poles and 4 heads -> 2 and 2, one pole now a mast arm with its arm), a kerbside
+/// regulation stack stands on the corner a pole left, one parked car turns round to face the
+/// traffic and one tactile pad moves 3 micrometres in height: 10 items out, 8 in. Every other
+/// tile as it was; with the table off (`--no-osm-way-tags`) the sample hashes as before.
+const BEFORE: (u64, usize) = (0x341de02cf0ea5539, 25960);
 
 fn hash_placement(t: &TilePlacement, h: &mut impl Hasher) {
     for p in &t.props {

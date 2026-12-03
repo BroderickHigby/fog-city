@@ -23,6 +23,8 @@ const AG_BORE_DEPTH_QUANT: f32 = 4.0;
 // pipeline draws: 0 every one (one pipeline, as before), 1 the cars, 2 the
 // people; each compiled without the other's code.
 const AG_PIPE: u32 = 0u;
+// (`--npc-fade`; specialized by agents.rs when enabled) Screen-space IGN dither fade.
+const SF_NPC_FADE: bool = false;
 
 fn ag_pipe_cars() -> bool {
     return AG_PIPE != 2u;
@@ -542,6 +544,18 @@ fn ag_surface(in: AgOut, bore: bool) -> AgSurf {
     if (SF_TUNNELS && ((a.flags & AG_IN_BORE) != 0u) != bore) {
         discard;
     }
+    // (`--npc-fade`; compiled out unless enabled) Smooth screen-space IGN dither fade from
+    // `a.color`'s high byte (skip ground-contact patches whose `color` carries weight/sun bits).
+    if (SF_NPC_FADE && (m.flags & AG_M_CONTACT) == 0u) {
+        let fade_u = (a.color >> 24u) & 255u;
+        if (fade_u < 255u) {
+            let fade = f32(fade_u) / 255.0;
+            let ign = fract(52.9829189 * fract(dot(floor(in.clip.xy), vec2<f32>(0.06711056, 0.00583715))));
+            if (fade <= ign) {
+                discard;
+            }
+        }
+    }
     let v = normalize(frame.cam_pos.xyz - in.world);
     var n = normalize(in.normal);
     if (dot(in.normal, in.normal) < 1e-8) {
@@ -1053,7 +1067,7 @@ fn ag_shade(in: AgOut) -> vec4<f32> {
         g.s.ao = g.s.ao * deck_room_vis(in.world);
     }
     let ag_role = (g.m.flags >> AG_ROLE_SHIFT) & 15u;
-    let ag_is_car = ag_pipe_cars() && ag_models[ag_agents[in.agent].model].model_class != AG_PERSON;
+    let ag_is_car = ag_pipe_cars() && ag_models[ag_agents[in.agent].model].model_class == AG_VEHICLE;
     // Note: `M_ROLE_SHIFT` is only populated when `--car-materials` is enabled, whereas
     // `vehicles.rs` sets `F_GLASS` unconditionally on `VehicleGlass` and `VehicleGlassTint` alone.
     let ag_is_window = ag_is_car && (g.m.flags & F_GLASS) != 0u && (ag_role == 0u || ag_role == AG_ROLE_GLASS || ag_role == AG_ROLE_GLASS_TINT);
@@ -1533,7 +1547,7 @@ fn ag_car_prepare(g: ptr<function, AgSurf>, in: AgOut, d: AgCarD) -> AgCar {
     var k = AgCar(0u, false, vec3<f32>(0.0), 0u, 0.0, vec4<f32>(0.0));
     let a = ag_agents[in.agent];
     let md = ag_models[a.model];
-    if (md.model_class == AG_PERSON) {
+    if (md.model_class != AG_VEHICLE) {
         return k;
     }
     let base = materials[in.material];
@@ -2507,7 +2521,7 @@ fn ag_shade_bore(in: AgOut) -> vec4<f32> {
 // sf:CAR_SIGNALS+
     if (SF_CAR_SIGNALS && ag_car_signals_on() && ag_pipe_cars()) {
         let m_sig = ag_models[ag_agents[in.agent].model];
-        if (m_sig.model_class != AG_PERSON) {
+        if (m_sig.model_class == AG_VEHICLE) {
             g.m.emissive = vec4<f32>(g.m.emissive.rgb + ag_sig_emissive(g.n, in.local, in.agent), 0.0);
             let inc = ag_sig_incident(g.s.albedo, g.s.rough, g.n, in.local, in.agent, (g.m.flags & F_GLASS) != 0u);
             g.s.albedo = inc.rgb;

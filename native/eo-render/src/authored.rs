@@ -47,6 +47,9 @@ pub const F_STOOP_LIGHT: u32 = 1 << 18;
 /// kit texture array, the vertex colour packing the f16 x 2 UV0 (draw.wgsl, compiled
 /// in only with `ShaderFeatures::supermarket`: no material carries it otherwise).
 pub const F_UV0_MAPS: u32 = 1 << 19;
+/// Playable house material routed to `CITY_SPECIAL` (`cull.wgsl::city_class`) so
+/// `CITY_GENERAL` can compile out `SF_HOUSE` and `HOUSE_VARYINGS` for all other buildings.
+pub const F_HOUSE_SPECIAL: u32 = 1 << 24;
 
 /// One material (64 bytes, std430).
 #[repr(C)]

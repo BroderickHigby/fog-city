@@ -149,6 +149,10 @@ impl UploadQueue {
     }
 
     pub fn push(&mut self, mut job: Job) {
+        // An empty vertex or index range has no bytes to transfer. Leaving it
+        // at the head makes both upload paths wait forever for a first word.
+        // Keep the job itself: its finish writes and completion tag still matter.
+        job.bulk.retain(|w| !w.data.bytes().is_empty());
         job.id = self.next_id;
         self.next_id += 1;
         self.jobs.push_back(job);

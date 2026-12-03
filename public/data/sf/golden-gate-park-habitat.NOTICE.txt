@@ -1,0 +1,22 @@
+Golden Gate Park fitted crown and understory sites, EOH1.
+Built by native/tools/build-park-habitat.py. Adjusted crown extents using contiguous elevated canopy, retained surveyed palms, inferred secondary crowns in uncovered canopy. Understory and littoral stands are inferred from park land use, lake margins, canopy and May 2022 greenness. Most individual stems and species are inferred. Palm sources are retained in their crown records.
+Lake and habitat references (no photographs reproduced):
+https://sfrecpark.org/1870/Golden-Gate-Park-Lakes
+https://goldengatebirdalliance.org/habitatrestoration/
+Little-endian header EOH1, u32 crown count, u32 understory count. Crown records follow EOC2 (see golden-gate-park-canopy.NOTICE.txt). Understory records: i16 east m, i16 south m, u8 growth form.
+7922 crowns and 26806 understory sites. SHA-256 bc8254b062a3c6f3a6a3842a19b09d9fb371289b389dc6f6a008644342441f55
+Local inputs: {"golden-gate-park-canopy.bin.gz": "9fadc371c803c8acf8d2ebcbd8b7021c82b61782bf1e03cbecafca171666a0c6", "sf-city.json.gz": "f1f41c398c24f6636c593a1aefb14e8e4d016b0a800d8f81d0fe7ad522639f1d", "sf-elevation.bin.gz": "0781798a1b3241ceba84664b53e348cac09ea578f25e48ddd5559d4258cae021", "sf-lots-parks.json.gz": "c790343c892594a51f0e426dcd45d6fc27826251abb923e9b41ddb31fd4b5d69"}. props-js.json.gz af3f8639c34314b6e4d3e34f582c6c1ed3f1583a1fb00a27ac2812463643619f (same street tree exclusion input as golden-gate-park-canopy.NOTICE.txt).
+© OpenStreetMap contributors, ODbL 1.0. Derived database distributed under ODbL 1.0. The following source credits and input digests also apply to this derivative.
+USDA FPAC-BC Geospatial Enterprise Operations, National Agriculture Imagery Program, California 2022, public domain.
+https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/ca_m_3712212_se_10_060_20220519 SHA-256 6dd12a40976da65e27eeb59dc5b98628d652713dd47b93832a000f1e0fb184f2
+https://planetarycomputer.microsoft.com/api/stac/v1/collections/naip/items/ca_m_3712213_sw_10_060_20220518 SHA-256 a3bb422c3d19065933df1220ef698bb5360fd6901f9599ec8a8f172ba48ff057
+Kyle Kristian Kabasares (2025), A 2-Meter Resolution Height Above Ground Map of San
+Francisco from USGS 3DEP Airborne LiDAR Data, v1, DOI 10.5281/zenodo.15443630.
+CC BY 4.0, https://creativecommons.org/licenses/by/4.0/. Original returns from USGS.
+City and County of San Francisco, Planning Department, Urban Tree Canopy (ni2e-vpbg),
+2013 Urban Forest Plan analysis, data revised 2016-07-12, Open Data Commons PDDL 1.0,
+https://opendatacommons.org/licenses/pddl/1-0/. Both inputs retrieved 2026-11-22.
+https://zenodo.org/api/records/15443630/files/CHM_SF_2m.tif/content
+CHM_SF_2m.tif SHA-256 dcd75c27ee82c829ef162f502c3970867ecf04de7f95f1fe93901991d648c509
+https://data.sfgov.org/resource/ni2e-vpbg.geojson?%24where=intersects%28the_geom%2C+%27POLYGON+%28%28-122.516+37.764%2C-122.451+37.764%2C-122.451+37.775%2C-122.516+37.775%2C-122.516+37.764%29%29%27%29&%24limit=50000&%24order=%3Aid
+urban-tree-canopy.geojson SHA-256 03967062e32f74afa43b2030317c6256b16d8a45bbcfcfa9f970da064c24d003

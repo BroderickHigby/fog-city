@@ -3569,6 +3569,40 @@
       "confidence": "secondary"
     },
     {
+      "id": "public-stair-circular-handrail",
+      "topic": "handrail at a public stair",
+      "value": {
+        "height": [
+          34,
+          38
+        ],
+        "diameter": [
+          1.25,
+          2
+        ],
+        "horizontalExtensionMin": 12
+      },
+      "unit": "in",
+      "metricValue": {
+        "height": [
+          0.864,
+          0.965
+        ],
+        "diameter": [
+          0.032,
+          0.051
+        ],
+        "horizontalExtensionMin": 0.305
+      },
+      "condition": "Top of gripping surface above stair nosings, circular grip outside diameter and minimum horizontal end extension. Below the lowest riser continue the slope one tread before the horizontal extension.",
+      "source": "2025 California Building Code, Title 24 Part 2, Division of the State Architect 2025 CBC Advisory Manual, effective January 1, 2026",
+      "section": "11B-505.4, 11B-505.7.1, 11B-505.10.2 and 11B-505.10.3",
+      "url": "https://www.dgs.ca.gov/-/media/Divisions/DSA/Publications/access/2025-CBC-Advisory-Manual-Triennial.pdf",
+      "quote": "34 inches (864 mm) minimum and 38 inches (965 mm) maximum",
+      "applicability": "binding statewide",
+      "confidence": "primary-source-checked"
+    },
+    {
       "id": "stair-riser-height",
       "topic": "step at a public entrance",
       "value": {

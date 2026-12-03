@@ -559,7 +559,7 @@ struct SpFoam {
 // water is churned and aerated (bubbles and stirred sand) for as long as the
 // bores keep breaking there: no glassy flat inside the break. A storm whitens
 // most of the zone.
-fn sp_foam(k: u32, s: f32, n: f32, x: f32, phi: f32, lift: f32, footprint: f32, dl: f32) -> SpFoam {
+fn sp_foam(k: u32, s: f32, n: f32, x: f32, phi: f32, lift: f32, footprint: f32, dl: f32, world_xz: vec2<f32>) -> SpFoam {
     let info = s_info[k];
     let t = wu.cam.w;
     let period = info.c.y;
@@ -643,24 +643,51 @@ fn sp_foam(k: u32, s: f32, n: f32, x: f32, phi: f32, lift: f32, footprint: f32, 
     let cover_a = clamp(max(1.0 - (1.0 - wake) * (1.0 - res), churn), 0.0, 1.0) * (1.0 - 0.8 * backwash);
     // the residual drifts shoreward and along the shore
     let qa = vec2<f32>(s + t * 0.25, n + t * 0.4);
-    // (the foam's bubbly fizz: a decimetre-scale noise that frays every edge and
-    // speckles the inside, faded where a pixel holds it)
-    let fizz = sp_tex(qa * 0.6 + vec2<f32>(0.71, 0.37), 2u) * fine_res;
-    o.speck = fizz;
-    let pa = sp_churn(qa, footprint) + 0.07 * fizz;
-    o.pat = pa;
-    o.dbg = backwash;
-    // (crisp near, soft only where a pixel holds metres)
-    let ea = 0.008 + 0.02 * (1.0 - wake) + 0.07 * wg_smooth(0.05, 2.0, footprint);
-    var vis = wg_smooth(1.0 - cover_a - ea, 1.0 - cover_a + ea, pa);
-    o.thick = wg_smooth(1.0 - cover_a, 1.0 - cover_a + 0.3, pa);
-    // (the thinning residue breaks into lace: bubbly holes of decimetres to a metre open in
-    // it, more toward its thin edges and as it ages, leaving filaments; fresh whitewater stays whole)
-    let hole_n = sp_tex(qa * 0.15 + vec2<f32>(0.19, 0.61), 3u) + 0.35 * fizz;
-    let hole_thr = -0.75 + 0.75 * (1.0 - wake) * (1.0 - 0.5 * o.thick) * (1.0 - 0.85 * wg_smooth(0.1, 0.55, storm));
-    vis = vis * mix(1.0, wg_smooth(hole_thr - 0.04, hole_thr + 0.04, hole_n), fine_res);
-    // (the water just outside a patch's edge, in its shade and wetted darker)
-    o.rim = wg_smooth(1.0 - cover_a - ea - 0.05, 1.0 - cover_a - ea, pa) * (1.0 - vis) * fine_res;
+    var fizz = 0.0;
+    var pa = 0.0;
+    var vis = 0.0;
+    var atlas_plume = 1.0;
+    if (wv_feat(8192u)) {
+        // (`FEAT_FOAM_LACE`) sample the shared fluid-advected foam atlas in a spatially-constant
+        // surf axis so the Pacific surf strip shares identical multi-scale rounded dark water
+        // windows, curved gossamer filaments, 3D cauliflower mound relief and subsurface aeration
+        // across the 330-395 m transition ring (without 10 km rotated-frame quantization artifacts).
+        let fm = w_foam_atlas_eval(world_xz, W_FOAM_SURF_AX, 1.12, 0.68, t, 16.5);
+        fizz = (fm.w - 0.5) * 2.0 * fine_res;
+        o.speck = fizz;
+        // Blend broad 10-25 m macro churn patchiness with crisp multi-scale fluid-advected lace.
+        let macro_c = sp_churn(qa, footprint);
+        pa = clamp(mix(fm.x, macro_c, 0.24) + (fm.w - 0.5) * 0.15 * fine_res, 0.0, 1.0);
+        o.pat = pa;
+        o.dbg = backwash;
+        let ea = 0.055 + 0.035 * (1.0 - wake) + 0.09 * wg_smooth(0.18, 2.0, footprint);
+        let s_core = wg_smooth(1.0 - cover_a - ea, 1.0 - cover_a + ea, pa);
+        let s_veil = wg_smooth(1.0 - cover_a - 0.30, 1.0 - cover_a + 0.04, pa) * 0.34 * wg_smooth(0.02, 0.22, cover_a);
+        vis = max(s_core, s_veil);
+        o.thick = s_core * wg_smooth(1.0 - cover_a, 1.0 - cover_a + 0.36, pa) * (0.42 + 0.58 * fm.y);
+        o.rim = wg_smooth(1.0 - cover_a - ea - 0.05, 1.0 - cover_a - ea, pa) * (1.0 - vis) * fine_res;
+        o.lump = clamp(mix(o.lump, (fm.y - 0.45) * 2.1, 0.60), -1.0, 1.0);
+        atlas_plume = pow(fm.z, 1.35);
+    } else {
+        // (the foam's bubbly fizz: a decimetre-scale noise that frays every edge and
+        // speckles the inside, faded where a pixel holds it)
+        fizz = sp_tex(qa * 0.6 + vec2<f32>(0.71, 0.37), 2u) * fine_res;
+        o.speck = fizz;
+        pa = sp_churn(qa, footprint) + 0.07 * fizz;
+        o.pat = pa;
+        o.dbg = backwash;
+        // (crisp near, soft only where a pixel holds metres)
+        let ea = 0.008 + 0.02 * (1.0 - wake) + 0.07 * wg_smooth(0.05, 2.0, footprint);
+        vis = wg_smooth(1.0 - cover_a - ea, 1.0 - cover_a + ea, pa);
+        o.thick = wg_smooth(1.0 - cover_a, 1.0 - cover_a + 0.3, pa);
+        // (the thinning residue breaks into lace: bubbly holes of decimetres to a metre open in
+        // it, more toward its thin edges and as it ages, leaving filaments; fresh whitewater stays whole)
+        let hole_n = sp_tex(qa * 0.15 + vec2<f32>(0.19, 0.61), 3u) + 0.35 * fizz;
+        let hole_thr = -0.75 + 0.75 * (1.0 - wake) * (1.0 - 0.5 * o.thick) * (1.0 - 0.85 * wg_smooth(0.1, 0.55, storm));
+        vis = vis * mix(1.0, wg_smooth(hole_thr - 0.04, hole_thr + 0.04, hole_n), fine_res);
+        // (the water just outside a patch's edge, in its shade and wetted darker)
+        o.rim = wg_smooth(1.0 - cover_a - ea - 0.05, 1.0 - cover_a - ea, pa) * (1.0 - vis) * fine_res;
+    }
     // the roller is solid, its edges torn by its lumps
     let pf = wg_smooth(-0.5, 0.5, lumps) * 0.8 + 0.2 * pa;
     let vr = wg_smooth(1.0 - roll - 0.1, 1.0 - roll + 0.1, pf);
@@ -683,7 +710,7 @@ fn sp_foam(k: u32, s: f32, n: f32, x: f32, phi: f32, lift: f32, footprint: f32, 
     // (and so is the face in a gap between breaking sections)
     let clear_face = wg_smooth(-0.07, -0.01, u) * (1.0 - wg_smooth(-0.006, 0.01, u)) * max(1.0 - cr.brk, gap_face);
     o.cover = o.cover * (1.0 - clear_face);
-    o.aer = clamp(max(aer, churn), 0.0, 1.0) * (1.0 - clear_face) * wg_smooth(0.0, 4.0, x) * (1.0 - 0.85 * backwash);
+    o.aer = clamp(max(aer, churn) * atlas_plume, 0.0, 1.0) * (1.0 - clear_face) * wg_smooth(0.0, 4.0, x) * (1.0 - 0.85 * backwash);
     // the steep, thin front face near an unbroken or just-breaking crest
     o.face = wg_smooth(-0.07, -0.006, u) * (1.0 - wg_smooth(-0.002, 0.02, u)) * wg_smooth(0.45, 0.95, cr.e) * (1.0 - fresh) * wg_smooth(0.1, 0.6, lift + cr.h_wave * 0.5);
     o.bored = cr.brk * select(0.0, 1.0, cr.age >= 0.0) * wg_smooth(0.1, 0.4, cr.age / cr.lam);
@@ -797,8 +824,12 @@ fn fs_surf(i: SurfOut) -> @location(0) vec4<f32> {
         let g = sp_glaze(i.world, wet);
         return g * cov;
     }
-    let footprint = clamp(sqrt(length(dpdx(i.world.xz)) * length(dpdy(i.world.xz))), 0.0, 64.0);
-    let fo = sp_foam(k, i.sn.x, i.sn.y, f.x, i.phi, i.lift.x, footprint, i.sn.z);
+    let s_wdx = dpdx(i.world.xz);
+    let s_wdy = dpdy(i.world.xz);
+    w_wdx = s_wdx;
+    w_wdy = s_wdy;
+    let footprint = clamp(sqrt(length(s_wdx) * length(s_wdy)), 0.0, 64.0);
+    let fo = sp_foam(k, i.sn.x, i.sn.y, f.x, i.phi, i.lift.x, footprint, i.sn.z, i.world.xz);
     // EO_SURF_DEBUG=1: r the surf's height over the still sea (2.5 m full), g how far it is breaking, b the foam
     if (su.misc.w > 0.5 && su.misc.w < 1.5) {
         return vec4<f32>(clamp(i.lift.x / 2.5, 0.0, 1.0), fo.crest.brk, fo.cover, 1.0);
@@ -873,7 +904,14 @@ fn fs_surf(i: SurfOut) -> @location(0) vec4<f32> {
     // (at a low sun the churned water keeps more of its mirror, darker and cooler: the warm
     // diffuse body under the evening light read as wet sand)
     let ak = 0.85 * fo.aer * (1.0 - 0.45 * low);
-    let ac = irr * 0.1 * vec3<f32>(0.86, 1.0, 0.82);
+    var aer_tint = vec3<f32>(0.86, 1.0, 0.82);
+    if (wv_feat(8192u)) {
+        // (`FEAT_FOAM_LACE`) match open-ocean cyan/turquoise subsurface bubble scatter (shifting
+        // gently toward coastal aqua-jade only in sandy inner shallows, never yellowish-green).
+        let shallow_silt = 1.0 - wg_smooth(15.0, 90.0, f.x);
+        aer_tint = mix(vec3<f32>(0.46, 0.94, 0.98), vec3<f32>(0.68, 0.95, 0.88), shallow_silt * 0.65);
+    }
+    let ac = irr * select(0.1, 0.145, wv_feat(8192u)) * aer_tint;
     let aer_col = mix(mix(ac, vec3<f32>(lk_luma(ac)) * vec3<f32>(0.9, 1.0, 1.05), 0.6 * low), look.fog_color.xyz, fog);
     let own = (s.own * (1.0 - 0.5 * ak) + aer_col * ak) * (1.0 - 0.22 * fo.rim);
     let rk = s.refl_k * (1.0 - 0.45 * ak);

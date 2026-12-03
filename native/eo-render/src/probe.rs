@@ -194,6 +194,9 @@ struct State {
     count_asked: Option<(Vec3, u64)>,
     count_due: bool,
     count_read_pos: Option<Vec3>,
+    /// Last `(pos, face)` written via `write_face` (probe grid), so recovery
+    /// bounds are invalidated only when the grid advances to a new face.
+    last_written_face: Option<(Vec3, u32)>,
     stats: ProbeStats,
 }
 
@@ -461,7 +464,7 @@ impl ProbeGpu {
             face_counts_on: ProbeFaceCounts::wanted(),
             pipeline,
             sampler,
-            state: Mutex::new(State { front_pos: None, front: 0, capturing: None, hour: f64::NAN, sky_up: f64::NAN, frame: 0, this_frame: None, lobe_pending: false, frozen: false, defer_run: 0, face_counts: None, count_asked: None, count_due: false, count_read_pos: None, stats: ProbeStats::default() }),
+            state: Mutex::new(State { front_pos: None, front: 0, capturing: None, hour: f64::NAN, sky_up: f64::NAN, frame: 0, this_frame: None, lobe_pending: false, frozen: false, defer_run: 0, face_counts: None, count_asked: None, count_due: false, count_read_pos: None, last_written_face: None, stats: ProbeStats::default() }),
             object_count: init.object_count,
             bytes,
         }
@@ -881,6 +884,19 @@ impl ProbeGpu {
         fu[32..36].copy_from_slice(&[0.0; 4]); // no probe inside the probe pass
         fu[38] = 1.0; // copy_step.z: the probe pass
         queue.write_buffer(&self.frame_buf, 0, bytemuck::cast_slice(&fu));
+        let key = Some((pos, face));
+        let changed = {
+            let mut s = self.state.lock().unwrap();
+            if s.last_written_face != key {
+                s.last_written_face = key;
+                true
+            } else {
+                false
+            }
+        };
+        if changed && let Some(c) = self.counted.get() {
+            c.invalidate_recovery();
+        }
     }
 
     /// The face written by `write_face`: its cull (timestamp `begin` at the

@@ -168,6 +168,14 @@ pub enum Family {
     Sit,
     /// Holding a camera up to the eye.
     Photo,
+    /// Lying supine on the ground/blanket watching the clouds.
+    LieBack,
+    /// Relaxed side-recline propped on one elbow.
+    LieSide,
+    /// Sunbathing prone on the stomach propped on both elbows.
+    LieStomach,
+    /// Seated on the ground/blanket leaning back on both hands.
+    SitLounge,
     // ---- Opt-in rich motion families (`CookOptions::rich_motions`, `--npc-life`) ----
     AngryTalk,
     AngryListen,
@@ -192,7 +200,7 @@ pub enum Family {
 /// families only, so the per-walker state is as before. The rich families
 /// (`--npc-life`, from `AngryTalk` on) are drawn again each time from the
 /// walker's key, which gives the same loop.
-pub const FAMILIES: usize = 10;
+pub const FAMILIES: usize = 14;
 const _: () = assert!(Family::AngryTalk as usize == FAMILIES);
 
 /// One standing loop: its slot, the clip for women and for men, the window
@@ -230,6 +238,27 @@ pub enum Edit {
     /// front of the face (two-bone IK), the hand turned to hold a phone
     /// toward the face, its fingers round the phone, the head toward it.
     Selfie,
+    /// Lying on the back watching the sky: hands behind the head, one knee
+    /// lazily bent up with foot planted flat, calm chest breathing & head sway.
+    LieBack,
+    /// Relaxed side-recline propped on the right elbow/forearm facing `+Z`,
+    /// upper arm draped casually on hip/thigh, staggered legs on the blanket.
+    LieSide,
+    /// Sunbathing prone on the stomach propped on both elbows/forearms,
+    /// gazing ahead with lazily raised alternating calves.
+    LieStomach,
+    /// Classic park sit leaning back on both palms planted behind the hips,
+    /// one knee drawn up and one leg stretched forward.
+    SitLounge,
+}
+
+impl Edit {
+    /// True for ground/blanket lounging poses that own their own exact `y = 0`
+    /// contact and natural head gaze (so the bake skips standing foot-lift and
+    /// horizontal `steady_head` clamping).
+    pub const fn is_lounge(self) -> bool {
+        matches!(self, Edit::LieBack | Edit::LieSide | Edit::LieStomach | Edit::SitLounge)
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -300,6 +329,19 @@ pub const ROLES: [Role; 16] = [
     role("photo", 3, Family::Photo, "f-idle-neutral-01", "m-idle-neutral-01", 5.0, 5.0, 3.0, 20.0).with(Edit::Selfie),
     role("sit", 3, Family::Sit, "f-crouch-idle", "m-crouch-idle", 1.0, 1.0, 4.0, 15.0),
 ];
+
+/// (`CookOptions::lounge_motions`) Park-lounging & sunbathing loops appended to
+/// slot 3 only when enabled, keeping default slot-3 frame counts and street
+/// walker `clip_phase` hashes byte-identical when off.
+pub const LOUNGE_ROLES: [Role; 4] = [
+    role("lie-back", 3, Family::LieBack, "f-sit-table-breathe-01", "m-sit-table-breathe-01", 1.0, 1.0, 7.5, 12.0).with(Edit::LieBack),
+    role("lie-side", 3, Family::LieSide, "f-sit-table-breathe-01", "m-sit-table-breathe-01", 1.0, 1.0, 6.5, 12.0).with(Edit::LieSide),
+    role("lie-stomach", 3, Family::LieStomach, "f-sit-table-idle-relaxed-01", "m-sit-table-idle-relaxed-01", 1.0, 1.0, 6.0, 12.0).with(Edit::LieStomach),
+    role("sit-lounge", 3, Family::SitLounge, "f-sit-table-idle-relaxed-01", "m-sit-table-idle-relaxed-01", 1.0, 1.0, 7.0, 12.0).with(Edit::SitLounge),
+];
+
+/// Bump when `LOUNGE_ROLES` or lounging `pose_edit` kinematics change (part of cache key only when `lounge_motions` is enabled).
+pub const LOUNGE_MOTIONS_VERSION: u32 = 2;
 
 /// (`--people-idles`) The standing repertoire past `ROLES`' three neutral
 /// idles and two waits, whose arms all hang at the sides (elbows bent about
@@ -373,10 +415,16 @@ pub fn roles(more: bool) -> Vec<Role> {
 
 /// `roles` with optional `RICH_ROLES` appended when `rich` is true.
 pub fn roles_opts(more: bool, rich: bool) -> Vec<Role> {
+    roles_all(more, rich, false)
+}
+
+/// `roles_opts` with optional `LOUNGE_ROLES` appended when `lounge` is true.
+pub fn roles_all(more: bool, rich: bool, lounge: bool) -> Vec<Role> {
     ROLES
         .iter()
         .chain(MORE_IDLES.iter().filter(|_| more))
         .chain(RICH_ROLES.iter().filter(|_| rich))
+        .chain(LOUNGE_ROLES.iter().filter(|_| lounge))
         .copied()
         .collect()
 }
@@ -1077,6 +1125,36 @@ impl MotionMeta {
         self.styles.iter().position(|s| s.name == name)
     }
 
+    /// True if `style` occupies the walker's hands (pockets, folded arms, or behind the back),
+    /// which would clip a carried handheld prop (`Briefcase`, `GroceryBag`, `CoffeeCup`, `Umbrella`).
+    pub fn is_hands_occupied_style(&self, style: usize) -> bool {
+        self.styles
+            .get(style)
+            .is_some_and(|s| matches!(s.name.as_str(), "HandsInPockets" | "ArmsBehindBack" | "ArmsFolded"))
+    }
+
+    /// Pick a deterministic non-phone walk style whose arms hang free for carrying a handheld prop.
+    pub fn pick_free_hands_style(&self, pool: usize, pace: f64, scale: f32, key: &str) -> Option<usize> {
+        let cands: Vec<usize> = (0..self.styles.len())
+            .filter(|&i| !self.styles[i].phone && !self.is_hands_occupied_style(i))
+            .collect();
+        if cands.is_empty() {
+            return None;
+        }
+        let ratio = |i: usize| pace / (self.walk_of(pool, i)[1] as f64 * scale as f64).max(0.1);
+        let need = 3.min(cands.len()).max(1);
+        let mut fits: Vec<usize> = vec![];
+        for widen in [1.0f64, 1.2, 1.5, 2.0, 100.0] {
+            fits = cands.iter().copied().filter(|&i| (0.78 / widen..=1.32 * widen).contains(&ratio(i))).collect();
+            if fits.len() >= need {
+                break;
+            }
+        }
+        let pool_pick = if fits.is_empty() { &cands } else { &fits };
+        let r = eo_sim::rng::keyed_random(key, "motion-walk-style-prop");
+        Some(pool_pick[((r * pool_pick.len() as f64) as usize).min(pool_pick.len() - 1)])
+    }
+
     /// Look up the standing `Family` implied by an `NpcRichState`, falling back to `None`
     /// when standard standing rules apply.
     pub fn rich_standing_family(rich: &eo_sim::output::NpcRichState) -> Option<Family> {
@@ -1206,8 +1284,15 @@ pub fn standing_for_family(m: &MotionMeta, w: &mut WalkerMotion, fam: Family, id
 /// The standing loop for this walker now (drawn once per family), or None
 /// when the slots hold no loops.
 pub fn standing(m: &MotionMeta, w: &mut WalkerMotion, activity: u16, flags: u32, id: u32) -> Option<(usize, usize)> {
+    standing_with_props(m, w, activity, flags, id, false)
+}
+
+/// Standing loop selection with optional handheld-prop awareness: when a phone
+/// prop is actually drawn (`has_phone_prop`), keep the texting loop instead of
+/// falling back to a phone-call loop.
+pub fn standing_with_props(m: &MotionMeta, w: &mut WalkerMotion, activity: u16, flags: u32, id: u32, has_phone_prop: bool) -> Option<(usize, usize)> {
     let mut fam = standing_family(activity, flags, id);
-    if m.steady && fam == Family::Text {
+    if m.steady && !has_phone_prop && fam == Family::Text {
         // (`--people-motion`) the texting clip looks down at a phone no one is drawn holding.
         fam = Family::Call;
     }
@@ -1355,5 +1440,24 @@ mod tests {
         }
         let cycles = (10.0f64 / 1.4).fract();
         assert!(((w.phase - p0).rem_euclid(1.0) - cycles).abs() < 1e-6, "phase moved {} cycles, want {cycles}", (w.phase - p0).rem_euclid(1.0));
+    }
+
+    #[test]
+    fn free_hands_style_excludes_occupied_arm_walks() {
+        let mut m = meta();
+        m.styles = vec![
+            StyleMeta { name: "Neutral".into(), phone: false, ..Default::default() },
+            StyleMeta { name: "HandsInPockets".into(), phone: false, ..Default::default() },
+            StyleMeta { name: "ArmsBehindBack".into(), phone: false, ..Default::default() },
+            StyleMeta { name: "ArmsFolded".into(), phone: false, ..Default::default() },
+            StyleMeta { name: "Rushed".into(), phone: false, ..Default::default() },
+            StyleMeta { name: "OnPhoneLeft".into(), phone: true, ..Default::default() },
+        ];
+        m.group_walk = vec![vec![[1.4, 1.3]; m.styles.len()]];
+        for id in 0..200 {
+            let pick = m.pick_free_hands_style(0, 1.3, 1.0, &format!("citizen-{id}")).unwrap();
+            assert!(!m.is_hands_occupied_style(pick), "must never pick arms-occupied walk for carried prop: {}", m.styles[pick].name);
+            assert!(!m.styles[pick].phone, "must never pick phone walk for non-phone prop");
+        }
     }
 }

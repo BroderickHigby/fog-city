@@ -33,21 +33,28 @@ struct TcParams {
 // [4] blocks past the near distance in the widened frustum, [5] past it within the ring (bounds.rs)
 @group(0) @binding(3) var<storage, read_write> tc_count: array<atomic<u32>, 8>;
 
+// Surveyed woodland uses distance to the camera in 3-D, including under
+// an aerial camera. Other blocks keep their planar near-tree handoff.
+fn tc_farthest(b: TreeBlock) -> f32 {
+    let far = max(abs(tc.cam.xyz - b.min), abs(tc.cam.xyz - b.max));
+    return select(length(far.xz), length(far), (b.first & 0x80000000u) != 0u);
+}
+
 // Whether block `i` draws (and the frustum and occlusion counters).
 fn tc_keep(i: u32) -> bool {
     let b = tc_blocks[i];
     if (b.count == 0u) {
         return false;
     }
-    let fx = max(abs(tc.cam.x - b.min.x), abs(tc.cam.x - b.max.x));
-    let fz = max(abs(tc.cam.z - b.min.z), abs(tc.cam.z - b.max.z));
     if (tc.counts.y != 0u) {
         // (`--tree-crowns`) a tree's 3D distance to its sphere is below its base's, which is below the far corner's.
+        let fx = max(abs(tc.cam.x - b.min.x), abs(tc.cam.x - b.max.x));
         let fy = max(abs(tc.cam.y - b.min.y), abs(tc.cam.y - b.max.y));
+        let fz = max(abs(tc.cam.z - b.min.z), abs(tc.cam.z - b.max.z));
         if (length(vec3<f32>(fx, fy, fz)) < tc.cam.w) {
             return false;
         }
-    } else if (length(vec2<f32>(fx, fz)) < tc.cam.w) {
+    } else if (tc_farthest(b) < tc.cam.w) {
         return false;
     }
     for (var p = 0u; p < 6u; p = p + 1u) {
@@ -73,15 +80,15 @@ fn tc_count_guards(i: u32) {
     if (tc.guard.y != 1.0 || b.count == 0u) {
         return;
     }
-    let fx = max(abs(tc.cam.x - b.min.x), abs(tc.cam.x - b.max.x));
-    let fz = max(abs(tc.cam.z - b.min.z), abs(tc.cam.z - b.max.z));
     if (tc.counts.y != 0u) {
         // a tree's 3D distance to its sphere is below its base's, which is below the far corner's.
+        let fx = max(abs(tc.cam.x - b.min.x), abs(tc.cam.x - b.max.x));
         let fy = max(abs(tc.cam.y - b.min.y), abs(tc.cam.y - b.max.y));
+        let fz = max(abs(tc.cam.z - b.min.z), abs(tc.cam.z - b.max.z));
         if (length(vec3<f32>(fx, fy, fz)) < tc.cam.w) {
             return;
         }
-    } else if (length(vec2<f32>(fx, fz)) < tc.cam.w) {
+    } else if (tc_farthest(b) < tc.cam.w) {
         return;
     }
     let gd = distance(clamp(tc.cam.xyz, b.min, b.max), tc.cam.xyz);
@@ -120,6 +127,6 @@ fn tree_cull(@builtin(global_invocation_id) gid: vec3<u32>) {
     tc_cmds[c] = 6u;
     tc_cmds[c + 1u] = b.count;
     tc_cmds[c + 2u] = 0u;
-    tc_cmds[c + 3u] = b.first;
+    tc_cmds[c + 3u] = b.first & 0x7fffffffu;
     atomicAdd(&tc_count[1], b.count);
 }

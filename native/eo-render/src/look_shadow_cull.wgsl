@@ -157,6 +157,11 @@ fn shadow_cull(@builtin(global_invocation_id) gid: vec3<u32>) {
         caster = base_caster && groups[o.lod_group].level == o.lod_role - LOD_STREET_NEAR;
         mid_caster = caster;
         far_caster = caster;
+    } else if (o.lod_role == 13u || o.lod_role == 14u) {
+        // Batched 4x4 street super-tiles never cast shadows.
+        caster = false;
+        mid_caster = false;
+        far_caster = false;
     } else if (o.lod_role == 10u || o.lod_role == 11u) {
         // the near draws cast while the landmark is near (the JS's one
         // shadow draw); the far item, the skirt and open ground (kind 10) never.

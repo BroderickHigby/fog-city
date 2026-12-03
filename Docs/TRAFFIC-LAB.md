@@ -306,6 +306,48 @@ straight ray through the opposing lane. Local traffic starts on lanes
 with a reachable continuation, so a disconnected service road cannot
 fill with cars at startup.
 
+## Audit the whole lane network
+
+`--audit-network` builds every road tile of the loaded map into one lane
+network and checks it against the map's tags. It runs no traffic. The
+report lists each problem way by its map way id, street name, class, tags,
+length and latitude and longitude, so a problem anywhere in a city can be
+found by searching the report rather than by watching traffic.
+
+```sh
+cargo run --release -p eo-sim --example traffic_lab -- bench-out/traffic-network.json --audit-network
+cargo run --release -p eo-sim --example traffic_lab -- bench-out/traffic-network-paved.json --audit-network --street-plan bench-out/traffic-streets.json
+```
+
+Each way can carry these problems:
+
+- `no lanes`: the builder made no lane for a drivable way.
+- `one direction`: a way tagged two-way has lanes in one direction only.
+- `against the tag`: a one-way way has a lane against its `oneway` tag.
+- `cannot be entered` and `cannot leave`: lanes that routing cannot reach
+  from, or return to, the largest set of lanes that can all reach each
+  other (`lanesInMainNetwork`).
+- `dead end`: lanes with no drivable successor. Cars that reach one are
+  respawned. A two-way dead-end street has one such lane, because a car
+  never turns back onto its own segment.
+
+The summary also gives the ten largest such sets of lanes with one point
+each, and `nodePairs`: every pair of an incoming and an outgoing lane of
+different segments at a node, by whether the link builder joined them.
+`entryLessLanes` lists every lane no drivable link enters, with its
+class, first point and whether other segments' lanes reach its start node
+(`atJunction`); routing reaches such a lane only by spawning on it. The
+summary's `entryLessLanes` counts them by kind: a dead-end street or the
+map edge, a lane added beside a through lane (one lane becoming two where
+one way meets the next), or another junction case; for an added lane that
+no lane opening enters (`--no-traffic-lane-openings` turns them all off),
+the reason: the lane beside it has no through exit of its own, it is
+shorter than `TURN_SETBACK_MAX`, it sits more than a lane and a quarter
+sideways, or there is no room for the merge curve.
+A city-scale window sweep (`--audit-city`) shows lanes missing at a window's
+edge, because each lane is delivered with the tile of its end node; this
+audit has no window edge.
+
 ## Pedestrian safety: detection and unexpected entry
 
 The two controlled probes capture every fixed step (60 Hz). They inject a

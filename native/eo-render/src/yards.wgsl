@@ -279,15 +279,31 @@ fn yd_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: vec
     var tb: Cc0Tap;
     var w = 0.0;
     if (share <= 0.0 || w0 <= -1.0) {
-        ta = cc0_ground_tap(world, dpx, dpy, la, 0.0, false);
+        if (cc0_is_grass(la)) {
+            ta = cc0_grass_cascade(world, dpx, dpy, la, 0.0);
+        } else {
+            ta = cc0_ground_tap(world, dpx, dpy, la, 0.0, false);
+        }
         tb = ta;
     } else if (w0 >= 2.0) {
-        tb = cc0_ground_tap(world, dpx, dpy, lb, 0.37, false);
+        if (cc0_is_grass(lb)) {
+            tb = cc0_grass_cascade(world, dpx, dpy, lb, 0.37);
+        } else {
+            tb = cc0_ground_tap(world, dpx, dpy, lb, 0.37, false);
+        }
         ta = tb;
         w = 1.0;
     } else {
-        ta = cc0_ground_tap(world, dpx, dpy, la, 0.0, false);
-        tb = cc0_ground_tap(world, dpx, dpy, lb, 0.37, false);
+        if (cc0_is_grass(la)) {
+            ta = cc0_grass_cascade(world, dpx, dpy, la, 0.0);
+        } else {
+            ta = cc0_ground_tap(world, dpx, dpy, la, 0.0, false);
+        }
+        if (cc0_is_grass(lb)) {
+            tb = cc0_grass_cascade(world, dpx, dpy, lb, 0.37);
+        } else {
+            tb = cc0_ground_tap(world, dpx, dpy, lb, 0.37, false);
+        }
         w = clamp(w0 + (tb.h - ta.h), 0.0, 1.0);
     }
     // the class's tone after the aerial's ratio, blended toward the runner-up's

@@ -107,6 +107,8 @@ fn main() -> Result<()> {
     eo_street::options::set_bikeways(f.switch("--bikeways", "--no-bikeways", false));
     eo_street::options::set_survey_parking(f.switch("--survey-parking", "--no-survey-parking", false));
     eo_street::options::set_midblock(f.switch("--midblock-crossings", "--no-midblock-crossings", false));
+    // `--no-traffic-lane-openings`: a lane opening beside a through lane gets no way in (eo-sim).
+    eo_sim::native::set_lane_openings(!f.has("--no-traffic-lane-openings"));
     // `--ground-scale S` before anything reads the scale.
     if let Some(v) = f.get("--ground-scale") {
         let s = eo_data::groundscale::parse_scale(&v)?;

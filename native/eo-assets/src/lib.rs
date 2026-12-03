@@ -7,6 +7,7 @@ pub mod cache;
 pub mod cc0; // the CC0 texture sets read from outside the repository
 pub mod facade_detail; // facade
 pub mod glb;
+pub mod interiors;
 pub mod jpeg;
 pub mod kit;
 pub mod street_maps;

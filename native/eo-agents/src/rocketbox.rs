@@ -775,6 +775,13 @@ pub fn bake_list(sk: &BipSkeleton, srcs: &[BakeSrc], relaxed: Option<&[Quat]>) -
 
 /// `bake_list`, with the heads held steady (`steady_head`) when `steady`.
 pub fn bake_list_opts(sk: &BipSkeleton, srcs: &[BakeSrc], relaxed: Option<&[Quat]>, steady: bool) -> Result<Baked> {
+    bake_list_rich(sk, srcs, relaxed, steady, false)
+}
+
+/// `bake_list_opts`, plus (`--npc-life`, `phone_grip = true`) ergonomic curled
+/// finger grips on phone walk styles (`OnPhoneLeft`, `OnPhoneRight`) and
+/// standing phone loops (`Family::Call`, `Family::Text`).
+pub fn bake_list_rich(sk: &BipSkeleton, srcs: &[BakeSrc], relaxed: Option<&[Quat]>, steady: bool, phone_grip: bool) -> Result<Baked> {
     let n = JOINTS.len();
     let mut out = Baked { rows: vec![], lifts: vec![], strides: vec![], nods: vec![] };
     for src in srcs {
@@ -792,12 +799,50 @@ pub fn bake_list_opts(sk: &BipSkeleton, srcs: &[BakeSrc], relaxed: Option<&[Quat
                         crate::pose_edit::apply(sk, &role.edit, p, q, i, n, other.as_deref());
                     }
                 }
+                if phone_grip {
+                    match role.family {
+                        crate::motion::Family::Call => {
+                            let lh = crate::pose_edit::Side::Left.j("Hand");
+                            let rh = crate::pose_edit::Side::Right.j("Hand");
+                            for (p, q) in out.iter_mut() {
+                                let side = if p[lh].y > p[rh].y + 0.10 {
+                                    crate::pose_edit::Side::Left
+                                } else {
+                                    crate::pose_edit::Side::Right
+                                };
+                                crate::pose_edit::apply_phone_call_grip(sk, p, q, side);
+                            }
+                        }
+                        crate::motion::Family::Text => {
+                            for (p, q) in out.iter_mut() {
+                                crate::pose_edit::apply_phone_text_grip(sk, p, q);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
                 out
             }
-            BakeSrc::Style { cycle } => style_frames(sk, cycle, relaxed)?,
+            BakeSrc::Style { cycle } => {
+                let mut out = style_frames(sk, cycle, relaxed)?;
+                if phone_grip {
+                    let side = match cycle.name.as_str() {
+                        "OnPhoneLeft" => Some(crate::pose_edit::Side::Left),
+                        "OnPhoneRight" => Some(crate::pose_edit::Side::Right),
+                        _ => None,
+                    };
+                    if let Some(side) = side {
+                        for (p, q) in out.iter_mut() {
+                            crate::pose_edit::apply_phone_call_grip(sk, p, q, side);
+                        }
+                    }
+                }
+                out
+            }
         };
-        out.nods.push(if steady { steady_head(sk, &mut frames) } else { None });
-        let lift = lift_of(sk, &frames);
+        let is_lounge = matches!(src, BakeSrc::Clip { role, .. } if role.edit.is_lounge());
+        out.nods.push(if steady && !is_lounge { steady_head(sk, &mut frames) } else { None });
+        let lift = if is_lounge { 0.0 } else { lift_of(sk, &frames) };
         out.lifts.push(lift);
         out.strides.push(if matches!(src, BakeSrc::Style { .. }) { stride_of(sk, &frames, lift) } else { None });
         for (p, r) in &frames {

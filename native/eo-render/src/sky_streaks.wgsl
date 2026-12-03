@@ -31,11 +31,24 @@ fn lt_streak_q(l: SkyLight) -> f32 {
     let r = l.pos - skyu.eye.xyz;
     // (`--car-lamps`, agents_lamps.wgsl) a vehicle lamp by what it sends toward the eye (1 without it)
     var q = lum * l.intensity / max(dot(r, r), 1.0) * lt_car_toward_eye(l, -r);
+    if (l.kind == NEON_KIND) {
+        // (`--neon-lights`) Eye-facing saturated neon signs earn high wet-asphalt streak priority
+        // so vivid colored blade/fascia/window signs cast long reflection trails alongside streetlamps.
+        let to_eye = -r / max(length(r), 1e-3);
+        let facing = smoothstep(-0.35, 0.35, dot(to_eye, l.dir));
+        let chroma = max(l.color.r, max(l.color.g, l.color.b)) / max(lum, 0.1);
+        q = q * facing * (1.8 + 1.1 * clamp(chroma - 1.0, 0.0, 3.0));
+    } else if (l.kind == SHOP_KIND && l.cos_outer >= 0.0) {
+        // Exterior shop windows only cast wet-asphalt reflection streaks when facing toward the eye;
+        // stops rear-facing bays from taking streak slots over eye-facing neon signs and lamps.
+        let to_eye = -r / max(length(r), 1e-3);
+        q = q * smoothstep(0.0, 0.45, dot(to_eye, l.dir)) * 0.55;
+    }
     if ((SG_ON || RL_ON) && (l.kind == NT_SIGNAL_KIND || l.kind == NT_REAR_KIND)) {
         // (`--signal-spill`, `--rear-lamps`) by its lobe toward the eye: a head or a car
         // facing away has no streak to give, and takes no lamp's place in the list
         let sig = l.kind == NT_SIGNAL_KIND;
-        q = q * nt_lobe(-r / max(length(r), 1e-3), l.dir, select(NT_REAR_V, NT_SIGNAL_V, sig), select(NT_REAR_H, NT_SIGNAL_H, sig));
+        q = q * nt_lobe(-r / max(length(r), 1e-3), l.dir, select(NT_REAR_V, NT_SIGNAL_V, sig), select(NT_REAR_H, NT_SIGNAL_H, sig)) * select(1.0, 1.6, sig);
     }
     if (lt.scale.z > 0.0 && ((LT_CAR_LAMPS && l.kind == LT_REAR_KIND) || (RL_ON && l.kind == NT_REAR_KIND))) {
         // (round 2 integration, `--lamp-streaks`) the cars' rear lamps streak through the lamp
@@ -78,7 +91,7 @@ fn lights_streaks(@builtin(local_invocation_index) lid: u32) {
     workgroupBarrier();
     if (lid == 0u) {
         var cum = 0u;
-        var cut = LT_STREAK_BINS - 1u;
+        var cut = LT_STREAK_BINS;
         for (var b = 0u; b < LT_STREAK_BINS; b = b + 1u) {
             cum = cum + atomicLoad(&lt_shist[b]);
             if (cum >= LT_STREAK_CAP) {
@@ -91,13 +104,26 @@ fn lights_streaks(@builtin(local_invocation_index) lid: u32) {
     let cut = workgroupUniformLoad(&lt_scut);
     let g = skyu.lights.yzw;
     let base = g.x * g.y * g.z * (1u + LT_CAP);
+    // Pass 1: every light strictly above the cutoff bin (all lights when cum < LT_STREAK_CAP).
     for (var i = lid; i < n; i = i + 256u) {
         let q = lt_streak_q(lt_frame[i]);
-        let b = lt_streak_bin(q, qmax);
-        if (q > 0.0 && (b < cut || (cut == 0u && b == 0u))) {
+        if (q > 0.0 && lt_streak_bin(q, qmax) < cut) {
             let k = atomicAdd(&lt_sn, 1u);
             if (k < LT_STREAK_CAP) {
                 lt_clusters[base + 1u + k] = i;
+            }
+        }
+    }
+    workgroupBarrier();
+    // Pass 2: fill any remaining slots from the cutoff bin itself so all `LT_STREAK_CAP` slots are used.
+    if (cut < LT_STREAK_BINS) {
+        for (var i = lid; i < n; i = i + 256u) {
+            let q = lt_streak_q(lt_frame[i]);
+            if (q > 0.0 && lt_streak_bin(q, qmax) == cut) {
+                let k = atomicAdd(&lt_sn, 1u);
+                if (k < LT_STREAK_CAP) {
+                    lt_clusters[base + 1u + k] = i;
+                }
             }
         }
     }

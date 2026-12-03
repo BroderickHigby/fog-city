@@ -206,9 +206,14 @@ fn the_joins_rescue_what_they_should_lose_nothing_and_leave_the_street_no_worse(
     }
     // At these two lane positions a neighbouring shoulder used to cross
     // into the asphalt. Check the drawn triangles on both sides of tile seams.
+    // Sickles Avenue's level is its north-east carriageway (a tertiary run)
+    // after the road seams (eo-street `seams.rs`) moved it 0.21 m down to meet
+    // the busier south-west carriageway alongside (a secondary run, datum
+    // 113.59 there): 113.8538 when this was first taken, as the street still
+    // draws it with the seams off (`eo_street::seams::set_road_seams(false)`).
     for (name, x, z, level) in [
         ("Saint Charles Avenue", -5492.07628285, 9619.54528420, 95.5354),
-        ("Sickles Avenue", -3959.63982137, 9289.27133176, 113.8538),
+        ("Sickles Avenue", -3959.63982137, 9289.27133176, 113.6369),
     ] {
         let y = streets.carriageway_near(x, z, level).expect(name);
         assert!((y - level).abs() < 0.02, "{name}: pavement at {y}");

@@ -162,7 +162,8 @@ fn pr_leaf_pbr(in: PrOut, front: bool) -> vec4<f32> {
     // the cuticle's lobe, widened where a pixel spans many leaves
     let fw = max(length(dpx), length(dpy));
     let a2 = rough * rough;
-    rough = sqrt(min(sqrt(a2 * a2 + 2.0 * LP_TOKSVIG * smoothstep(0.01, 0.08, fw)), 1.0));
+    let tok_k = select(LP_TOKSVIG, 0.045, SF_DOLORES_OPTICS);
+    rough = sqrt(min(sqrt(a2 * a2 + 2.0 * tok_k * smoothstep(0.01, 0.08, fw)), 1.0));
     // the tree's own tint (eo-app `ArborFacts::place`: its instance's `slope`, -1..1): +-6 % in
     // value, the red a little more than the blue (older and younger foliage)
     let jt = pr_instances[in.inst].slope;
@@ -186,13 +187,18 @@ fn pr_leaf_pbr(in: PrOut, front: bool) -> vec4<f32> {
     s.albedo = albedo;
     s.rough = clamp(rough, 0.03, 1.0);
     s.metal = 0.0;
-    s.ao = nt.a * tone;
+    s.ao = nt.a * select(tone, pow(tone, 1.32), SF_DOLORES_OPTICS);
     s.n = sn;
     s.alpha = 1.0;
     s.env = 0;
     // light through the leaf
     let thick = orm.a * LP_THICK_FULL_MM;
-    let t = upper * LP_T_OVER_R * m.rough_flatten * exp(-max(thick - m.thin_absorption, 0.0) / LP_T_MM);
+    var t = upper * LP_T_OVER_R * m.rough_flatten * exp(-max(thick - m.thin_absorption, 0.0) / LP_T_MM);
+    if (SF_DOLORES_OPTICS) {
+        // (`--dolores-optics`) Vivid warm golden-green backlit subsurface scatter on thin sunlit
+        // outer crown shells while deeper shadowed crown cores stay rich ink-dark olive.
+        t = t * mix(vec3<f32>(0.78, 0.84, 0.88), vec3<f32>(1.30, 1.34, 0.70), smoothstep(0.50, 0.95, tone));
+    }
     let sun_in = exp(-LP_CROWN_KL * clamp((1.0 - tone) / 0.6, 0.0, 1.0));
     var sh = 0.0;
     if (dot(-n, look.key_dir.xyz) > 0.0) {
