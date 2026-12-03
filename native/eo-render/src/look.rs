@@ -5567,6 +5567,7 @@ impl LookGpu {
             static CLI_NO_DOF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
             let cli_no_dof = *CLI_NO_DOF.get_or_init(|| std::env::args().any(|a| a == "--no-dof"));
             let allow_legacy_dof = !cli_no_dof && !sky_o.dof && !self.compiled.dof;
+            let lift_car_w = crate::lift_car::eye_weight(cam.eye).0;
             c.write_with_options(
                 queue,
                 photo.as_ref(),
@@ -5577,6 +5578,7 @@ impl LookGpu {
                 bore_depth_m,
                 sky_o.auto_exposure_v2,
                 allow_legacy_dof,
+                lift_car_w,
             );
         }
         let mut planes = [[0f32; 4]; 18];

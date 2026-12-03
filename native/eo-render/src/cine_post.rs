@@ -202,6 +202,19 @@ impl CineUniform {
         u
     }
 
+    /// Smoothly disable outdoor sunlit-street metering (`--sunlit-meter`, `cam8.z`), outdoor blue-sky shade
+    /// colour correction (`--shade-balance`, `cam8.w`), and daytime stop-down cut (`cam1.w`) while the eye is
+    /// inside an artificially lit finished lift car (`lift_car_w` in `0..1`, `0` outdoors and when
+    /// `--no-lift-interior` is set), where `look.key.w` is already calibrated to the car's own four downlights.
+    pub fn apply_lift_car_indoor(&mut self, lift_car_w: f64) {
+        let outdoor = (1.0 - lift_car_w.clamp(0.0, 1.0)) as f32;
+        if outdoor < 1.0 {
+            self.cam8[2] *= outdoor;
+            self.cam8[3] *= outdoor;
+            self.cam1[3] *= outdoor;
+        }
+    }
+
     /// (`--cine-camera`) as `with_camera` for the later features `bits` (`CAM_BIT_*`).
     pub fn with_camera_bits(sun_alt_deg: f64, bits: u32) -> Self {
         let mut u = Self::new();
@@ -2065,11 +2078,12 @@ impl CineGpu {
     /// `camera`: the camera model draws this frame (`--cine-camera`; sky.rs `camera_on`):
     /// its uniform terms, its meter's passes and its grade's keys.
     pub(crate) fn write(&self, queue: &wgpu::Queue, photo: Option<&crate::photo::PhotoUniform>, sun_alt_deg: f64, hour: f64, overcast: f64, camera: bool) -> bool {
-        self.write_with_options(queue, photo, sun_alt_deg, hour, overcast, camera, None, false, true)
+        self.write_with_options(queue, photo, sun_alt_deg, hour, overcast, camera, None, false, true, 0.0)
     }
 
     /// As `write`, with Pillar 5 `--auto-exposure-v2`, tunnel-bore awareness (`bore_depth_m`),
-    /// and legacy single-pass DoF bypass (`allow_legacy_dof = false` when `--dof` or `--no-dof`).
+    /// legacy single-pass DoF bypass (`allow_legacy_dof = false` when `--dof` or `--no-dof`),
+    /// and lift-car indoor adaptation weight (`lift_car_w`, `0.0` outside finished lift cars).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn write_with_options(
         &self,
@@ -2082,12 +2096,15 @@ impl CineGpu {
         bore_depth_m: Option<f64>,
         auto_exp_v2: bool,
         allow_legacy_dof: bool,
+        lift_car_w: f64,
     ) -> bool {
         let camera = camera && self.camera.is_some();
         let w = grade::key_weights(sun_alt_deg, hour, overcast);
         let bits = crate::look::shader_features().camera_bits;
         let mut u = if camera {
-            CineUniform::with_camera_v2(sun_alt_deg, bits, auto_exp_v2, bore_depth_m, allow_legacy_dof)
+            let mut u = CineUniform::with_camera_v2(sun_alt_deg, bits, auto_exp_v2, bore_depth_m, allow_legacy_dof);
+            u.apply_lift_car_indoor(lift_car_w);
+            u
         } else {
             CineUniform::new()
         };
@@ -2875,6 +2892,15 @@ mod tests {
         assert_eq!(on.cam8[1], base.cam8[1], "cam8.y print offset preserved");
         assert_eq!(on.cam8[2], day_share(30.0) as f32, "cam8.z sunlit-meter preserved");
         assert_eq!(on.cam8[3], day_share(30.0) as f32, "cam8.w shade-balance preserved");
+
+        let mut out_eq = on;
+        out_eq.apply_lift_car_indoor(0.0);
+        assert_eq!(out_eq, on, "lift_car_w=0.0 must be bit-identical outdoors");
+        let mut indoor = on;
+        indoor.apply_lift_car_indoor(1.0);
+        assert_eq!(indoor.cam8[2], 0.0, "sunlit-meter off inside lift car");
+        assert_eq!(indoor.cam8[3], 0.0, "shade-balance off inside lift car");
+        assert_eq!(indoor.cam1[3], 0.0, "daytime v2 stop-down off inside lift car");
     }
 
     /// (`--bloom-karis`, `--rcas`, `--dof`, Photo Mode + `--cine-camera`)

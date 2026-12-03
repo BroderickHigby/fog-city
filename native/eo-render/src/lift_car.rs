@@ -15,17 +15,29 @@ pub const SLOTS: usize = 16;
 const NONE_X: f32 = 1.0e9;
 
 static CARS: RwLock<[[f32; 4]; SLOTS]> = RwLock::new([[NONE_X, 0.0, 0.0, 0.0]; SLOTS]);
+static DOORS: RwLock<[f32; SLOTS]> = RwLock::new([1.0; SLOTS]);
 
-/// The cars this frame, in the world's lift order: each shown car's floor middle and its heading (the player's yaw
-/// convention, out of the doors `(sin, cos)`); None: out of sight.
-pub fn set_cars(cars: &[Option<([f64; 3], f64)>]) {
+/// The cars this frame, in the world's lift order: each shown car's floor middle, its heading (the player's yaw
+/// convention, out of the doors `(sin, cos)`), and how far its doors are open (`0.0` shut .. `1.0` open);
+/// None: out of sight.
+pub fn set_cars_open(cars: &[Option<([f64; 3], f64, f64)>]) {
     let mut out = [[NONE_X, 0.0, 0.0, 0.0]; SLOTS];
-    for (slot, c) in out.iter_mut().zip(cars) {
-        if let Some((p, yaw)) = c {
+    let mut doors = [0.0f32; SLOTS];
+    for ((slot, d), c) in out.iter_mut().zip(doors.iter_mut()).zip(cars) {
+        if let Some((p, yaw, open)) = c {
             *slot = [p[0] as f32, p[1] as f32, p[2] as f32, *yaw as f32];
+            *d = (*open).clamp(0.0, 1.0) as f32;
         }
     }
     *CARS.write().unwrap_or_else(|e| e.into_inner()) = out;
+    *DOORS.write().unwrap_or_else(|e| e.into_inner()) = doors;
+}
+
+/// The cars this frame, in the world's lift order: each shown car's floor middle and its heading (the player's yaw
+/// convention, out of the doors `(sin, cos)`); None: out of sight. Assumes doors open (`1.0`) for threshold blending.
+pub fn set_cars(cars: &[Option<([f64; 3], f64)>]) {
+    let open: Vec<_> = cars.iter().map(|c| c.map(|(p, yaw)| (p, yaw, 1.0))).collect();
+    set_cars_open(&open);
 }
 
 /// The look uniform's rows (`look.lift_cars`).
@@ -35,11 +47,10 @@ pub fn uniform() -> [[f32; 4]; SLOTS] {
 
 /// Inside a car the camera adapts to the car's own light, as a tunnel bore's to its lamps (structures.rs
 /// `bore_key`): the car's floor light exposed as the clear noon exposes its sunlit ground, this share of the way,
-/// over the first `CAR_ADAPT_M` in from the doors. INFERRED, a camera rule set in the play look against what
-/// photographs of lit lift cars show: the dark rubber floor near black, the stainless walls a light mid grey
-/// (at 0.7 both sat in the tone curve's shoulder, the floor at luma 136, the walls at 160; at 0.25 the floor
-/// still read 96).
-pub const CAR_EXPOSURE_UNDER: f64 = 0.15;
+/// over the first `CAR_ADAPT_M` outside the open doorway. INFERRED, calibrated in the play look on `cf1c3826`
+/// against photographs of lit transit lift cars: aged dark rubber floor median luma ~65-75, brushed stainless walls
+/// ~150-170, powder-coated ceiling ~100-120.
+pub const CAR_EXPOSURE_UNDER: f64 = 0.175;
 pub const CAR_ADAPT_M: f64 = 0.6;
 
 /// (`--subway-art`) The station's camera zone (sky.rs `StationZone`, set with it). The station's art is lit by its
@@ -90,24 +101,35 @@ pub fn light_scales() -> [[f32; 4]; SLOTS / 4] {
     out
 }
 
-/// How far an eye has adapted to a car (0 outside every shown car, 1 `CAR_ADAPT_M` in from its doors), and the car.
+/// How far an eye has adapted to a car: `1.0` anywhere strictly inside the car (`z <= front`, even standing right
+/// behind the doors), ramping smoothly `1.0 -> 0.0` over `CAR_ADAPT_M` outside the open doorway (`z in front ..
+/// front + CAR_ADAPT_M`, gated by door openness and doorway width so passing closed shaft doors or waiting at the
+/// lobby stop stays at `0.0`), and the car.
 pub fn eye_weight(eye: glam::Vec3) -> (f64, Option<[f32; 4]>) {
-    use eo_landmarks::access::{CAR_DEPTH_M, CAR_HEIGHT_M, CAR_WIDTH_M};
+    use eo_landmarks::access::{CAR_DEPTH_M, CAR_DOOR_H_M, CAR_DOOR_M, CAR_HEIGHT_M, CAR_WIDTH_M};
     let front = CAR_DEPTH_M * 0.5 - eo_landmarks::lift_car::FRONT_IN_M;
+    let cars = uniform();
+    let doors = *DOORS.read().unwrap_or_else(|e| e.into_inner());
     let mut best: (f64, Option<[f32; 4]>) = (0.0, None);
-    for c in uniform() {
+    for (c, open) in cars.into_iter().zip(doors) {
         if c[0] >= NONE_X {
             continue;
         }
         let (fx, fz) = (f64::from(c[3]).sin(), f64::from(c[3]).cos());
         let rel = [f64::from(eye.x - c[0]), f64::from(eye.y - c[1]), f64::from(eye.z - c[2])];
         let (x, y, z) = (rel[0] * -fz + rel[2] * fx, rel[1], rel[0] * fx + rel[2] * fz);
-        if x.abs() < CAR_WIDTH_M * 0.5 && y > 0.0 && y < CAR_HEIGHT_M && z > -CAR_DEPTH_M * 0.5 && z < CAR_DEPTH_M * 0.5 + 0.1 {
-            let t = ((front + 0.1 - z) / CAR_ADAPT_M).clamp(0.0, 1.0);
-            let w = t * t * (3.0 - 2.0 * t);
-            if w >= best.0 {
-                best = (w, Some(c));
-            }
+        let w = if x.abs() < CAR_WIDTH_M * 0.5 && y > 0.0 && y < CAR_HEIGHT_M && z > -CAR_DEPTH_M * 0.5 && z <= front {
+            1.0
+        } else if open > 0.0 && z > front && z < front + CAR_ADAPT_M && x.abs() < CAR_DOOR_M * 0.5 + 0.12 && y > 0.0 && y < CAR_DOOR_H_M + 0.15 {
+            let t = ((front + CAR_ADAPT_M - z) / CAR_ADAPT_M).clamp(0.0, 1.0);
+            let wz = t * t * (3.0 - 2.0 * t);
+            let wx = 1.0 - eo_look::math::smoothstep(CAR_DOOR_M * 0.5, CAR_DOOR_M * 0.5 + 0.12, x.abs());
+            wz * wx * f64::from(open).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        if w > best.0 {
+            best = (w, Some(c));
         }
     }
     best
@@ -132,7 +154,8 @@ pub fn wgsl() -> String {
     s += &format!("const LIFT_SLOTS: u32 = {SLOTS}u;\n");
     s += &format!("const LIFT_CARRIER: u32 = {}u;\nconst LIFT_FINISH_BASE: f32 = {};\n", crate::landmarks::LIFT_CARRIER, f(f64::from(crate::landmarks::LIFT_FINISH_BASE)));
     s += &format!("const LIFT_HW: f32 = {};\nconst LIFT_HD: f32 = {};\nconst LIFT_H: f32 = {};\nconst LIFT_FRONT: f32 = {};\n", f(CAR_WIDTH_M * 0.5), f(CAR_DEPTH_M * 0.5), f(CAR_HEIGHT_M), f(CAR_DEPTH_M * 0.5 - lc::FRONT_IN_M));
-    s += &format!("const LIFT_DOOR_W: f32 = {};\nconst LIFT_DOOR_TAG_SPAN: f32 = {};\n", f(CAR_DOOR_M * 0.5), f(lc::DOOR_TAG_SPAN));
+    s += &format!("const LIFT_DOOR_W: f32 = {};\nconst LIFT_DOOR_H: f32 = {};\nconst LIFT_DOOR_TAG_SPAN: f32 = {};\n", f(CAR_DOOR_M * 0.5), f(eo_landmarks::access::CAR_DOOR_H_M), f(lc::DOOR_TAG_SPAN));
+    s += &format!("const LIFT_BASE_H: f32 = {};\nconst LIFT_HANDRAIL_Y: f32 = {};\n", f(lc::BASE_H_M), f(lc::HANDRAIL_Y_M));
     let l = lc::LAMPS;
     s += &format!(
         "const LIFT_LAMP_0: vec2<f32> = vec2<f32>({}, {});\nconst LIFT_LAMP_1: vec2<f32> = vec2<f32>({}, {});\nconst LIFT_LAMP_2: vec2<f32> = vec2<f32>({}, {});\nconst LIFT_LAMP_3: vec2<f32> = vec2<f32>({}, {});\n",
@@ -185,10 +208,19 @@ mod tests {
         // an eye in the car's middle has adapted to it, one in front of its doors or over its roof has not (the car
         // far off, clear of any other test's camera: the table is process-wide)
         let o = 50_000.0f32;
-        set_cars(&[Some(([o as f64, 0.0, o as f64], 0.0))]);
+        set_cars_open(&[Some(([o as f64, 0.0, o as f64], 0.0, 1.0))]);
         assert_eq!(eye_weight(glam::Vec3::new(o, 1.6, o)).0, 1.0);
+        // right behind the doors inside the car stays fully adapted (no partial-adaptation darkening)
+        assert_eq!(eye_weight(glam::Vec3::new(o, 1.6, o + 0.62)).0, 1.0);
+        // open doorway threshold ramps smoothly over CAR_ADAPT_M
+        let mid = eye_weight(glam::Vec3::new(o, 1.6, o + 0.728 + 0.3)).0;
+        assert!((mid - 0.5).abs() < 0.05, "mid threshold {mid}");
         assert_eq!(eye_weight(glam::Vec3::new(o, 1.6, o + 1.5)).0, 0.0);
         assert_eq!(eye_weight(glam::Vec3::new(o, 3.0, o)).0, 0.0);
+        // closed doors never bleed car exposure outside the shaft
+        set_cars_open(&[Some(([o as f64, 0.0, o as f64], 0.0, 0.0))]);
+        assert_eq!(eye_weight(glam::Vec3::new(o, 1.6, o + 0.62)).0, 1.0);
+        assert_eq!(eye_weight(glam::Vec3::new(o, 1.6, o + 0.728 + 0.3)).0, 0.0);
         // out of every station its lamps keep their own scale
         assert_eq!(light_scales()[0][0], 1.0);
         assert!(exposure_target(glam::Vec3::new(o, 1.6, o), 1e-4, 0.01) != 1e-4);

@@ -11,6 +11,9 @@ const LIFT_AMBIENT: f32 = 0.0;
 // The studded rubber's studs (INFERRED from the trade's round-stud sheet: 27 mm studs at 50 mm centres).
 const LIFT_STUD_PITCH: f32 = 0.05;
 const LIFT_STUD_R: f32 = 0.0135;
+// Neutral-warm 3800 K LED lamp spectrum (unit Rec. 709 luminance) and subtle cool #4 stainless reflectance tint.
+const LIFT_LAMP_COL: vec3<f32> = vec3<f32>(1.035, 0.996, 0.935);
+const LIFT_STEEL_TINT: vec3<f32> = vec3<f32>(0.975, 0.992, 1.015);
 
 // A lift part's finish (landmarks.rs `LIFT_CARRIER`, `LIFT_FINISH_BASE`): its material on the carrier kind with
 // its finish in `thin_absorption`; -1 for any other material.
@@ -68,59 +71,148 @@ fn lift_grain(u: f32, v: f32, fu: f32) -> f32 {
     return 0.45 * fine + 0.35 * mid + 0.2 * wide;
 }
 
-// A wall's wear at a point of its car (`u` its across coordinate): greasy hand marks between waist and shoulder,
-// scuffs low down; (darkening, roughening).
-fn lift_wall_wear(u: f32, y: f32) -> vec2<f32> {
-    let hand = smoothstep(0.8, 1.0, y) * (1.0 - smoothstep(1.3, 1.65, y));
-    // two octaves turned off the panel's axes (value noise's cells read square on their own)
+// A wall's wear at a point of its car (`u` its across coordinate): subtle hand-oil sheen between waist and shoulder,
+// directional hairline bag/key micro-scratches, and lower-wall scuffs; (darkening, roughening).
+fn lift_wall_wear(u: f32, y: f32, fu: f32) -> vec2<f32> {
+    let hand = smoothstep(0.75, 1.0, y) * (1.0 - smoothstep(1.35, 1.72, y));
+    // rotated multi-octave oil prints (avoiding blocky value-noise cells)
     let q = vec2<f32>(0.8 * u + 0.6 * y, 0.6 * u - 0.8 * y);
     let q2 = vec2<f32>(0.5 * u - 0.866 * y, 0.866 * u + 0.5 * y);
-    let field = 0.6 * st_noise(q / 0.07 + vec2<f32>(5.3, 1.1)) + 0.4 * st_noise(q2 / 0.028 + vec2<f32>(2.2, 7.9));
-    let blot = smoothstep(0.58, 0.82, field);
-    let print = 0.6 + 0.4 * st_noise(q2 / 0.008 + vec2<f32>(9.1, 2.7));
+    let field = 0.55 * st_noise(q / 0.055 + vec2<f32>(5.3, 1.1)) + 0.45 * st_noise(q2 / 0.022 + vec2<f32>(2.2, 7.9));
+    let blot = smoothstep(0.60, 0.84, field);
+    let print = 0.55 + 0.45 * st_noise(q2 / 0.008 + vec2<f32>(9.1, 2.7));
     let smudge = hand * blot * print;
-    let low = 1.0 - smoothstep(0.02, 0.4, y);
-    let scuff = low * smoothstep(0.55, 0.85, st_noise(vec2<f32>(u / 0.06, y / 0.015) + vec2<f32>(3.7, 8.2)));
-    return vec2<f32>(0.045 * smudge + 0.12 * scuff, 0.08 * smudge + 0.08 * scuff);
+    // fine diagonal/arcing bag & luggage scuffs at mid-height and near kick base
+    let keep_sc = 1.0 - smoothstep(0.0008, 0.0035, fu);
+    let q_sc = vec2<f32>(0.94 * u + 0.34 * y, -0.34 * u + 0.94 * y);
+    let hair = smoothstep(0.78, 0.93, st_noise(vec2<f32>(q_sc.x / 0.085, q_sc.y / 0.0028) + vec2<f32>(11.4, 4.7)))
+        * smoothstep(0.25, 0.45, y) * (1.0 - smoothstep(1.1, 1.45, y)) * keep_sc;
+    let low = 1.0 - smoothstep(0.02, 0.38, y);
+    let scuff = low * smoothstep(0.52, 0.84, st_noise(vec2<f32>(u / 0.055, y / 0.014) + vec2<f32>(3.7, 8.2)));
+    return vec2<f32>(0.035 * smudge + 0.13 * scuff - 0.04 * hair, 0.10 * smudge + 0.10 * scuff + 0.08 * hair);
 }
 
-// The studded rubber at a plan point of its car (`q`: x, z), the pixel's footprint `fw` (m): the studs worn bright
-// on top and the dirt between, their shoulders' tilt; (albedo factor, roughness, tilt x, tilt z).
+// Per-panel sheet finish variation across the walls' brushed stainless sheets (subtle batch/brush shift).
+fn lift_panel_var(p: vec3<f32>, nl: vec3<f32>) -> vec2<f32> {
+    var id = 0.0;
+    if (abs(nl.z) > 0.7) {
+        id = floor((p.x + LIFT_HW) / (2.0 * LIFT_HW / 3.0)) + select(10.0, 0.0, nl.z > 0.0);
+    } else if (abs(nl.x) > 0.7) {
+        id = floor((p.z + LIFT_HD) / ((LIFT_FRONT + LIFT_HD) * 0.5)) + select(20.0, 30.0, nl.x > 0.0);
+    }
+    let h = st_noise(vec2<f32>(id * 3.7 + 1.3, 7.1)) * 2.0 - 1.0;
+    let h2 = st_noise(vec2<f32>(id * 5.1 + 4.9, 2.3)) * 2.0 - 1.0;
+    return vec2<f32>(0.024 * h, 0.028 * h2);
+}
+
+// The studded rubber at a plan point of its car (`q`: x, z), the pixel's footprint `fw` (m): vulcanized rubber
+// micro-grain, dust packed tightly round each stud's skirt, studs scuffed smoother on top, their shoulders' tilt;
+// (albedo factor, roughness, tilt x, tilt z).
 fn lift_studs(q: vec2<f32>, fw: f32) -> vec4<f32> {
     let cell = (fract(q / LIFT_STUD_PITCH) - 0.5) * LIFT_STUD_PITCH;
     let d = length(cell);
-    let keep = 1.0 - smoothstep(LIFT_STUD_PITCH * 0.12, LIFT_STUD_PITCH * 0.35, fw);
+    let keep = 1.0 - smoothstep(LIFT_STUD_PITCH * 0.14, LIFT_STUD_PITCH * 0.38, fw);
     let e = max(fw, 0.0004);
     let on = 1.0 - smoothstep(LIFT_STUD_R - e, LIFT_STUD_R + e, d);
-    let shoulder = smoothstep(LIFT_STUD_R - 0.003, LIFT_STUD_R - 0.0006, d) * (1.0 - smoothstep(LIFT_STUD_R - 0.0006, LIFT_STUD_R + e, d));
+    let shoulder = smoothstep(LIFT_STUD_R - 0.0032, LIFT_STUD_R - 0.0006, d) * (1.0 - smoothstep(LIFT_STUD_R - 0.0006, LIFT_STUD_R + e, d));
+    // packed grit collar right around each stud's base skirt
+    let collar = smoothstep(LIFT_STUD_R - 0.0004, LIFT_STUD_R + 0.0018, d) * (1.0 - smoothstep(LIFT_STUD_R + 0.0018, LIFT_STUD_R + 0.0065, d));
+    // fine vulcanized rubber micro-grain so the floor reads tactile and aged, never smooth plastic
+    let keep_mg = 1.0 - smoothstep(0.0015, 0.006, fw);
+    let mg = lift_sn(q / 0.0035 + vec2<f32>(13.1, 7.4)) * keep_mg;
+    let sc = st_noise(vec2<f32>(q.x / 0.14, q.y / 0.035) + vec2<f32>(6.2, 1.9));
     let dir = cell / max(d, 1e-5);
-    let k = mix(0.97, mix(0.95, 1.05, on), keep);
-    let rough = mix(0.7, mix(0.8, 0.5, on), keep);
-    return vec4<f32>(k, rough, dir * shoulder * 0.55 * keep);
+    let base_k = mix(0.92, 1.06, on) + 0.06 * collar * (0.6 + 0.4 * sc) + 0.045 * mg;
+    let k = mix(0.97 + 0.03 * mg, base_k, keep);
+    let rough = mix(0.74, mix(0.84 + 0.06 * collar, 0.54, on), keep) + 0.04 * mg;
+    return vec4<f32>(k, clamp(rough, 0.35, 0.94), dir * shoulder * 0.58 * keep);
 }
 
-// The bounce's corner darkening at a point of its car (`n` in its frame): each pair of faces the point does not
-// lie on, the nearer it is to one.
+// The bounce's corner darkening and analytical contact shadows at a point of its car (`n` in its frame):
+// box corners, soft shadow behind each handrail tube, floor-to-kick-base crevice, and faint ceiling vent dust.
 fn lift_corner(p: vec3<f32>, n: vec3<f32>) -> f32 {
     let dx = LIFT_HW - abs(p.x);
     let dy = min(p.y, LIFT_H - p.y);
     let dz = min(p.z + LIFT_HD, LIFT_FRONT - p.z);
-    let fx = select(0.62 + 0.38 * smoothstep(0.0, 0.35, dx), 1.0, abs(n.x) > 0.7);
-    let fy = select(0.62 + 0.38 * smoothstep(0.0, 0.35, dy), 1.0, abs(n.y) > 0.7);
-    let fz = select(0.62 + 0.38 * smoothstep(0.0, 0.35, max(dz, 0.0)), 1.0, abs(n.z) > 0.7);
-    return fx * fy * fz;
+    let fx = select(0.60 + 0.40 * smoothstep(0.0, 0.35, dx), 1.0, abs(n.x) > 0.7);
+    let fy = select(0.60 + 0.40 * smoothstep(0.0, 0.35, dy), 1.0, abs(n.y) > 0.7);
+    let fz = select(0.60 + 0.40 * smoothstep(0.0, 0.35, max(dz, 0.0)), 1.0, abs(n.z) > 0.7);
+    var ao = fx * fy * fz;
+    // soft shadow cast by the overhead downlights behind the back and side handrails
+    let rail_dy = (p.y - (LIFT_HANDRAIL_Y - 0.025)) / 0.055;
+    let rail_band = exp(-rail_dy * rail_dy);
+    if (n.z > 0.7 && abs(p.x) < LIFT_HW - 0.18 && p.z < -LIFT_HD + 0.04) {
+        ao = ao * (1.0 - 0.28 * rail_band);
+    } else if (abs(n.x) > 0.7 && p.z > -LIFT_HD + 0.18 && p.z < LIFT_FRONT - 0.28 && abs(p.x) > LIFT_HW - 0.04) {
+        ao = ao * (1.0 - 0.28 * rail_band);
+    }
+    // crisp crevice darkening right where the floor meets the walls/kick base
+    if (n.y > 0.7) {
+        let edge_d = min(dx, max(dz, 0.0));
+        ao = ao * (0.70 + 0.30 * smoothstep(0.0, 0.055, edge_d));
+    }
+    // subtle exhaust dust halo on the powder-coated ceiling around the back vent
+    if (n.y < -0.7 && p.y > LIFT_H - 0.02) {
+        let vd = max(vec2<f32>(abs(p.x) - 0.22, abs(p.z - (-LIFT_HD + 0.20)) - 0.05), vec2<f32>(0.0));
+        let vent_dust = exp(-dot(vd, vd) / (0.09 * 0.09)) * (0.7 + 0.3 * st_noise(p.xz / 0.04));
+        ao = ao * (1.0 - 0.11 * vent_dust);
+    }
+    return ao;
 }
 
-// What the steel mirrors in a direction `rd` (the car's frame), cd/m²: the car's own surfaces under its light (the
-// rubber floor below, the steel walls round, the ceiling above between its lamps, whose lenses the lamps' lobes
-// draw), the bands' edges softened by the lobe's width `w`.
-fn lift_env(rd: vec3<f32>, w: f32) -> f32 {
-    let floor = LIFT_RUBBER * LIFT_FLOOR_LUX / LK_PI;
-    let wall = LIFT_STEEL_RHO * LIFT_WALL_LUX / LK_PI;
-    let ceiling = LIFT_STEEL_F0 * floor;
-    let to_floor = smoothstep(-0.12 + w, -0.55 - w, rd.y);
-    let to_ceiling = smoothstep(0.2 - w, 0.6 + w, rd.y);
-    return mix(mix(wall, floor, to_floor), ceiling, to_ceiling);
+// What the car's surfaces mirror from `p` along `rd` (the car's frame), cd/m²: ray-box hit against the car's
+// powder-coated ceiling (with its 4 recessed downlights for smooth glass/dome reflections), brushed steel walls
+// (with sharp reveals/vision panels only on smooth glass so rough brushed steel stays free of ghost stripes),
+// and dark studded rubber floor, softened by the lobe width `w`.
+fn lift_env(p: vec3<f32>, rd: vec3<f32>, w: f32) -> vec3<f32> {
+    let floor_c = LIFT_LAMP_COL * (LIFT_RUBBER * LIFT_FLOOR_LUX / LK_PI);
+    let wall_c = LIFT_LAMP_COL * LIFT_STEEL_TINT * (LIFT_STEEL_RHO * LIFT_WALL_LUX / LK_PI);
+    let ceil_c = LIFT_LAMP_COL * (0.48 * LIFT_BOUNCE_LUX / LK_PI);
+    // analytical box hit inside [-HW, HW] x [0, H] x [-HD, FRONT]
+    let eps_d = select(rd, vec3<f32>(1e-5), abs(rd) < vec3<f32>(1e-5));
+    let tx = select((-LIFT_HW - p.x) / eps_d.x, (LIFT_HW - p.x) / eps_d.x, rd.x >= 0.0);
+    let ty = select((0.0 - p.y) / eps_d.y, (LIFT_H - p.y) / eps_d.y, rd.y >= 0.0);
+    let tz = select((-LIFT_HD - p.z) / eps_d.z, (LIFT_FRONT - p.z) / eps_d.z, rd.z >= 0.0);
+    let th = max(min(tx, min(ty, tz)), 0.02);
+    let hit = p + rd * th;
+    // crisp interior reflections only for glossy glass/dome (`w < 0.16`); brushed steel (`w ~ 0.32`) integrates smoothly
+    let sharp = 1.0 - smoothstep(0.05, 0.16, w);
+    var wall_mod = 0.88 + 0.24 * smoothstep(0.0, LIFT_H, hit.y);
+    wall_mod = wall_mod * mix(1.0 - 0.16 * sharp, 1.0, smoothstep(LIFT_BASE_H - 0.02, LIFT_BASE_H + 0.05 + 0.15 * w, hit.y));
+    if (sharp > 0.01) {
+        let rev_x = min(abs(hit.x - (-LIFT_HW * 0.333)), min(abs(hit.x - (LIFT_HW * 0.333)), abs(hit.x)));
+        let rev_z = abs(hit.z - (-LIFT_HD + LIFT_FRONT) * 0.5);
+        let on_fb = abs(hit.z) > LIFT_FRONT - 0.06;
+        let rev_d = select(rev_z, rev_x, on_fb);
+        wall_mod = wall_mod * (1.0 - 0.55 * sharp * (1.0 - smoothstep(0.005, 0.02 + 0.05 * w, rev_d)));
+        if (hit.z > LIFT_FRONT - 0.08) {
+            let vx = abs(abs(hit.x) - LIFT_DOOR_W * 0.5);
+            let in_v = (1.0 - smoothstep(0.045, 0.065 + 0.05 * w, vx))
+                * smoothstep(LIFT_DOOR_H * 0.37, LIFT_DOOR_H * 0.41, hit.y)
+                * (1.0 - smoothstep(LIFT_DOOR_H * 0.79, LIFT_DOOR_H * 0.83, hit.y));
+            wall_mod = wall_mod * (1.0 - 0.82 * sharp * in_v);
+        }
+        let rail_r = abs(hit.y - LIFT_HANDRAIL_Y);
+        wall_mod = wall_mod * (1.0 + 0.22 * sharp * exp(-(rail_r * rail_r) / (0.025 * 0.025)));
+    }
+    let w_col = wall_c * wall_mod;
+    // ceiling panel + stainless perimeter + blurred ceiling downlight discs for glossy black glass & smoked dome
+    let perim = min(LIFT_HW - abs(hit.x), min(hit.z + LIFT_HD, LIFT_FRONT - hit.z));
+    var c_col = mix(wall_c * 0.48, ceil_c, smoothstep(0.04, 0.10 + 0.2 * w, perim));
+    if (sharp > 0.01 && rd.y > 0.05) {
+        var md = 10.0;
+        md = min(md, length(hit.xz - LIFT_LAMP_0));
+        md = min(md, length(hit.xz - LIFT_LAMP_1));
+        md = min(md, length(hit.xz - LIFT_LAMP_2));
+        md = min(md, length(hit.xz - LIFT_LAMP_3));
+        let lamp_blur = LIFT_LAMP_R + 0.06 * w * th;
+        let spot = 1.0 - smoothstep(LIFT_LAMP_R * 0.6, lamp_blur + 0.03, md);
+        c_col = c_col + LIFT_LAMP_COL * (LIFT_LAMP_NITS * 0.045 * sharp * spot);
+    }
+    // smooth horizon blend: keep mid/lower walls reflecting opposite walls rather than prematurely dropping to black floor
+    let to_floor = smoothstep(-0.24 + w * 0.5, -0.72 - w * 0.5, rd.y);
+    let to_ceil = smoothstep(0.18 - w * 0.6, 0.56 + w * 0.6, rd.y);
+    return mix(mix(w_col, floor_c, to_floor), c_col, to_ceil);
 }
 
 // One downlight's light at a point of its car on a face turned `n` (both in the car's frame): its direction and
@@ -134,17 +226,20 @@ fn lift_lamp(p: vec3<f32>, n: vec3<f32>, lamp: vec2<f32>) -> vec4<f32> {
     return vec4<f32>(normalize(d), LIFT_LAMP_CD * down * facing / d2);
 }
 
-// The specular lobe for a light from `l` seen from `v` on a face turned `n` (the car's frame): an anisotropic GGX
-// (`a_t` along `t`, `a_b` across it), Schlick's Fresnel on `f0`, Kelemen's visibility.
-fn lift_spec(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, t: vec3<f32>, a_t: f32, a_b: f32, f0: vec3<f32>) -> vec3<f32> {
+// The specular lobe for a disc downlight (`alpha_s` = lamp radius / distance, representative-sphere widening so
+// close upper-wall brushed reflections stay silky instead of point-light white-out): anisotropic GGX (`a_t` along
+// `t`, `a_b` across it), Schlick's Fresnel on `f0`, Kelemen's visibility.
+fn lift_spec(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, t: vec3<f32>, a_t: f32, a_b: f32, alpha_s: f32, f0: vec3<f32>) -> vec3<f32> {
+    let ate = sqrt(a_t * a_t + alpha_s * alpha_s);
+    let abe = sqrt(a_b * a_b + alpha_s * alpha_s);
     let h = normalize(l + v);
     let b = normalize(cross(n, t));
     let tt = normalize(cross(b, n));
-    let x = dot(h, tt) / a_t;
-    let y = dot(h, b) / a_b;
+    let x = dot(h, tt) / ate;
+    let y = dot(h, b) / abe;
     let z = max(dot(h, n), 0.0);
     let q = x * x + y * y + z * z;
-    let d = 1.0 / (LK_PI * a_t * a_b * q * q);
+    let d = 1.0 / (LK_PI * ate * abe * q * q);
     let lh = max(dot(l, h), 0.0);
     let fr = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - lh, 5.0);
     return d * fr * 0.25 / max(lh * lh, 0.1);
@@ -182,16 +277,42 @@ fn lift_surface(s: ptr<function, Surface>, m: Material, world: vec3<f32>, vcol: 
     var a = vec2<f32>(0.3, 0.3);
     var nb = nl;
     var diffuse_k = 1.0; // the share of the lamps' light the finish scatters as a diffuser
+    var env_k = 0.0; // dielectric Fresnel reflection share of `lift_env` (glass, dome, permit glazing, worn rubber)
     var glow = vec3<f32>(0.0);
     if (kind == LIFT_LAMP) {
-        glow = vcol * max(vcol.r, max(vcol.g, vcol.b)) * LIFT_LAMP_NITS;
+        var radial = 1.0;
+        // frosted LED ceiling downlight lenses: soft radial diffuser falloff toward the recessed baffle rim
+        if (car.inside && p.y > LIFT_H - 0.05) {
+            var md = 1.0;
+            md = min(md, length(p.xz - LIFT_LAMP_0));
+            md = min(md, length(p.xz - LIFT_LAMP_1));
+            md = min(md, length(p.xz - LIFT_LAMP_2));
+            md = min(md, length(p.xz - LIFT_LAMP_3));
+            let rn = clamp(md / LIFT_LAMP_R, 0.0, 1.0);
+            radial = mix(1.06, 0.62, rn * rn);
+        }
+        glow = vcol * max(vcol.r, max(vcol.g, vcol.b)) * LIFT_LAMP_NITS * radial;
         albedo = vec3<f32>(0.0);
         rough = 0.3;
         diffuse_k = 0.0;
     } else if ((kind == LIFT_STEEL || kind == LIFT_PLAIN) && lum < 0.06) {
-        // black glass and gloss paint (the display, the vision panels, the dome, the reveals and seams)
-        rough = 0.08;
-        a = vec2<f32>(0.03, 0.03);
+        // black smoked glass and dark anodized hardware (vision panels, display, camera dome, plaques, reveals)
+        let in_reveal = (abs(nl.z) > 0.5 && p.z < -LIFT_HD + 0.008) || (abs(nl.x) > 0.5 && abs(p.x) > LIFT_HW - 0.008);
+        let is_plaque = (kind == LIFT_PLAIN) && lum > 0.038;
+        if (is_plaque) {
+            // matte dark anodized tactile plaques (non-glare ADA contrast)
+            albedo = vcol * 0.75;
+            rough = 0.58;
+            a = vec2<f32>(0.34, 0.34);
+            env_k = 0.18;
+        } else {
+            // deep smoked laminated glass & glossy dark enamel: near-black diffuse + crisp Fresnel car reflection
+            albedo = vcol * 0.18;
+            f0 = vec3<f32>(0.055);
+            rough = 0.05;
+            a = vec2<f32>(0.035, 0.035);
+            env_k = select(1.0, 0.12, in_reveal);
+        }
     } else if (kind == LIFT_STEEL) {
         // the grain: up a wall, along the car on a level face; a door leaf's across coordinate its own
         var u = p.x;
@@ -215,36 +336,58 @@ fn lift_surface(s: ptr<function, Surface>, m: Material, world: vec3<f32>, vcol: 
         let fu = abs(dot(dpx, tu)) + abs(dot(dpy, tu));
         let g = lift_grain(u, v, fu);
         var wear = vec2<f32>(0.0);
+        var pvar = vec2<f32>(0.0);
         if (abs(nl.y) < 0.5 && car.inside) {
-            wear = lift_wall_wear(u + 13.0 * nl.x + 29.0 * nl.z, p.y);
+            wear = lift_wall_wear(u + 13.0 * nl.x + 29.0 * nl.z, p.y, fu);
+            pvar = lift_panel_var(p, nl);
         }
-        albedo = LIFT_STEEL_F0 * vcol * (1.0 + 0.07 * g) * (1.0 - wear.x);
+        var sill_k = 1.0;
+        var sill_r = 0.0;
+        // extruded aluminium sill traction ribs (8 mm pitch, anti-aliased) with gritty darkened valleys
+        if (abs(nl.y) > 0.5 && p.y < 0.02 && p.z > LIFT_FRONT - 0.01) {
+            let rib_keep = 1.0 - smoothstep(0.0018, 0.0055, fu);
+            let rib = sin(p.z * 6.2831853 / 0.008);
+            sill_k = 1.0 + 0.14 * rib * rib_keep;
+            sill_r = -0.06 * rib * rib_keep;
+            nb = normalize(nl + vec3<f32>(0.0, 0.0, 0.18 * cos(p.z * 6.2831853 / 0.008) * rib_keep));
+        }
+        albedo = LIFT_STEEL_F0 * LIFT_STEEL_TINT * vcol * (1.0 + 0.08 * g + pvar.x) * (1.0 - wear.x) * sill_k;
         f0 = albedo;
         metal = 0.9;
-        rough = clamp(0.34 + 0.05 * g + wear.y, 0.2, 0.7);
+        rough = clamp(0.35 + 0.055 * g + wear.y + pvar.y + sill_r, 0.22, 0.72);
         // the lobe: tight along the grain, wide across it (grooves along `t` spread the light across them)
         let tl = vec3<f32>(dot(t, r), t.y, dot(t, f));
         t = tl;
-        a = vec2<f32>(0.07, 0.3 + 0.08 * g + wear.y);
-        diffuse_k = 0.06;
+        a = vec2<f32>(0.08, 0.32 + 0.08 * g + wear.y + pvar.y);
+        diffuse_k = 0.07;
     } else if (kind == LIFT_FLOOR) {
         let fw = length(dpx) + length(dpy);
         let st = lift_studs(p.xz, fw);
         // a wear path in from the doors, the dirt along the walls
         let path = exp(-p.x * p.x / (0.45 * 0.45)) * smoothstep(-0.6, 0.6, p.z);
-        let edge = 1.0 - smoothstep(0.0, 0.14, min(LIFT_HW - abs(p.x), min(p.z + LIFT_HD, LIFT_FRONT - p.z)));
-        albedo = LIFT_RUBBER * vcol * st.x * (1.0 + 0.22 * path) * (1.0 - 0.3 * edge);
-        rough = clamp(st.y - 0.12 * path + 0.1 * edge, 0.3, 0.9);
+        let edge = 1.0 - smoothstep(0.0, 0.15, min(LIFT_HW - abs(p.x), min(p.z + LIFT_HD, LIFT_FRONT - p.z)));
+        // slight warm-dusty shift near wall edges, neutral dark vulcanized rubber in traffic path
+        let dust_tint = mix(vec3<f32>(1.0, 0.99, 0.97), vec3<f32>(1.04, 1.01, 0.96), edge);
+        albedo = LIFT_RUBBER * vcol * dust_tint * st.x * (1.0 + 0.24 * path) * (1.0 - 0.26 * edge);
+        rough = clamp(st.y - 0.10 * path + 0.08 * edge, 0.34, 0.92);
         nb = normalize(nl + vec3<f32>(st.z, 0.0, st.w));
         a = vec2<f32>(rough * rough, rough * rough);
         t = vec3<f32>(1.0, 0.0, 0.0);
+        // worn rubber studs catch subtle grazing Fresnel reflections from the car interior
+        env_k = 0.55 * (1.0 - rough * 0.65);
     } else {
-        // plain matte (the ceiling's powder coat, the permit's paper and print): a fine orange peel in the coat
+        // plain matte (the ceiling's powder coat, the permit's paper and print, anodized plaques): fine orange peel
         let fw = length(dpx) + length(dpy);
         let peel = lift_sn(p.xz / 0.0015 + vec2<f32>(p.y * 31.0, 0.0)) * (1.0 - smoothstep(0.0008, 0.003, fw));
         albedo = vcol * (1.0 + 0.025 * peel);
-        rough = 0.75;
+        rough = 0.74;
         a = vec2<f32>(0.5, 0.5);
+        // protective clear acrylic glazing over the operating permit on the left wall
+        if (car.inside && nl.x > 0.7 && p.x < -LIFT_HW + 0.04 && p.y > 1.32 && p.y < 1.68 && abs(p.z - 0.02) < 0.13) {
+            rough = 0.12;
+            a = vec2<f32>(0.08, 0.08);
+            env_k = 0.45;
+        }
     }
     (*s).albedo = albedo;
     (*s).rough = rough;
@@ -266,22 +409,26 @@ fn lift_surface(s: ptr<function, Surface>, m: Material, world: vec3<f32>, vcol: 
                 case 3u: { lamp = LIFT_LAMP_3; }
                 default: {}
             }
+            let dvec = vec3<f32>(lamp.x - p.x, LIFT_LAMP_Y - p.y, lamp.y - p.z);
+            let dist = sqrt(dot(dvec, dvec) + LIFT_LAMP_R * LIFT_LAMP_R);
+            let alpha_s = clamp(LIFT_LAMP_R / dist, 0.0, 0.28);
             let q = lift_lamp(p, nb, lamp);
             e = e + q.w;
             if (q.w > 0.0) {
-                spec = spec + lift_spec(nb, vl, q.xyz, t, a.x, a.y, f0) * q.w;
+                spec = spec + lift_spec(nb, vl, q.xyz, t, a.x, a.y, alpha_s, f0) * q.w;
             }
         }
-        // the bounce darkened in the corners and round the player's body standing in the car (landmarks_deck.wgsl)
+        // the bounce darkened in the corners, behind handrails, at crevices, and round the player's body
         let occ = lift_corner(p, nb) * deck_player_occlusion(world, (*s).n);
+        let nv = max(dot(nb, vl), 0.0);
+        let fr = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - nv, 5.0);
         if (metal > 0.5) {
             // the steel: what it mirrors of the car (Schlick's Fresnel at the view), the lamps' lobes, and the
             // little its scratches scatter
-            let nv = max(dot(nb, vl), 0.0);
-            let fr = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - nv, 5.0);
-            light = fr * lift_env(reflect(-vl, nb), a.y) * occ + spec + f0 / LK_PI * e * diffuse_k;
+            light = fr * lift_env(p, reflect(-vl, nb), a.y) * occ + LIFT_LAMP_COL * (spec + f0 / LK_PI * e * diffuse_k);
         } else {
-            light = albedo / LK_PI * (e * diffuse_k + LIFT_BOUNCE_LUX * occ) + spec;
+            let env_dielectric = select(vec3<f32>(0.0), fr * lift_env(p, reflect(-vl, nb), rough) * occ * env_k, env_k > 0.0);
+            light = LIFT_LAMP_COL * (albedo / LK_PI * (e * diffuse_k + LIFT_BOUNCE_LUX * occ) + spec) + env_dielectric;
         }
     }
     rm_emit = rm_emit + light * skyu.bloom_w2.z * car.scale;
