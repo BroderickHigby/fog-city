@@ -299,12 +299,18 @@ pub fn build_junctions_and_shed(
 
         let mut topology_changed = false;
         for _refine in 0..16 {
-            // 1. Overlapping same-level JunctionAreas -> merge their clusters cleanly in `net`!
+            // 1. Overlapping same-level JunctionAreas -> merge their clusters cleanly in `net`,
+            //    capped at <= 14.0 m center separation so distinct intersections across a divided
+            //    boulevard or expressway (e.g. Geary & Masonic) never chain-merge and yank an
+            //    arterial centerline 18 m sideways! (Wider grazing pairs are seam-clipped cleanly.)
             let mut cluster_merges: Vec<(usize, usize)> = Vec::new();
             for a in 0..junctions.len() {
                 let bba = crate::geom2d::bbox(&junctions[a].polygon);
                 for b in (a + 1)..junctions.len() {
                     if junctions[a].level_id != junctions[b].level_id {
+                        continue;
+                    }
+                    if dist(junctions[a].center, junctions[b].center) > 14.0 {
                         continue;
                     }
                     let bbb = crate::geom2d::bbox(&junctions[b].polygon);
@@ -679,6 +685,40 @@ pub fn build_junctions_and_shed(
                     }
                 }
             }
+
+            // If a tiny 2-leg bend joint sits completely inside a larger same-level corridor
+            // (so `poly_difference(&corridor, &[j])` turned `j` into an interior hole of the
+            // corridor and `best.outer` couldn't subtract it), clip the 2-leg joint polygon
+            // against the corridor cleanly (dropping it if < 0.25 m^2 remains outside).
+            for j in &mut junctions {
+                if j.leg_mouths.len() > 2 || j.polygon.len() < 3 {
+                    continue;
+                }
+                let mut clips: Vec<Vec<P2>> = Vec::new();
+                for tc in &trimmed_corridors {
+                    if tc.level_id == j.level_id
+                        && tc.carriageway_polygon.len() >= 3
+                        && crate::geom2d::polygons_strictly_overlap(&j.polygon, &tc.carriageway_polygon, 0.08)
+                    {
+                        clips.push(tc.carriageway_polygon.clone());
+                    }
+                }
+                if !clips.is_empty() {
+                    let diff = crate::geom2d::poly_difference(&j.polygon, &clips);
+                    if let Some(best) = diff.into_iter().max_by(|a, b| {
+                        crate::geom2d::polygon_area(&a.outer).total_cmp(&crate::geom2d::polygon_area(&b.outer))
+                    }) {
+                        if crate::geom2d::polygon_area(&best.outer) >= 0.25 {
+                            j.polygon = best.outer;
+                        } else {
+                            j.polygon.clear();
+                        }
+                    } else {
+                        j.polygon.clear();
+                    }
+                }
+            }
+            junctions.retain(|j| j.polygon.len() >= 3);
 
             let mut order: Vec<usize> = (0..trimmed_corridors.len()).collect();
             order.sort_by(|&a, &b| {

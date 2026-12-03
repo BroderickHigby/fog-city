@@ -1189,29 +1189,59 @@ pub fn build_sections(net: &CleanedNetwork, rb: &Rulebook) -> Result<Vec<Corrido
         sections.push(sec);
     }
 
-    // Add automatic smooth width-change tapers at 2-leg through joints where adjacent
-    // motor corridors have different carriageway widths (never abrupt kerb steps, and never
-    // tapering a motor street down to a pedestrian footway or below sedan minimum!).
+    // Add automatic smooth width-change tapers ONLY at collinear 2-leg through joints on the
+    // same street/class where adjacent motor corridors have a realistic lane-width change
+    // (never at 90° L-corners like Geneva Ave & Santos St, and never crushing an 8-lane
+    // motorway like Presidio Pkwy down to a 1-lane slip!).
+    let norm_street_name = |s: &str| -> String {
+        let t = s.trim().to_ascii_lowercase();
+        for suf in [" eb", " wb", " nb", " sb"] {
+            if let Some(stripped) = t.strip_suffix(suf) {
+                return stripped.trim().to_string();
+            }
+        }
+        t
+    };
     for cl in &net.clusters {
         if cl.legs.len() != 2 {
             continue;
         }
         let a = cl.legs[0];
         let b = cl.legs[1];
-        if net.corridors[a.corridor_idx].is_pedestrian_only()
-            || net.corridors[b.corridor_idx].is_pedestrian_only()
+        let ca = &net.corridors[a.corridor_idx];
+        let cb = &net.corridors[b.corridor_idx];
+        if ca.is_pedestrian_only()
+            || cb.is_pedestrian_only()
+            || ca.is_motorway_or_ramp()
+            || cb.is_motorway_or_ramp()
         {
+            continue;
+        }
+        // Require genuinely collinear through-continuation (within ~41° of straight).
+        let cos_bend = crate::geom2d::dot(a.out_dir, b.out_dir).clamp(-1.0, 1.0);
+        if cos_bend > -0.75 {
+            continue;
+        }
+        // Require matching street identity or matching highway class so an arterial never
+        // gets crushed to match an unrelated residential/service side street.
+        let na = norm_street_name(&ca.name);
+        let nb = norm_street_name(&cb.name);
+        let same_name = !na.is_empty() && !na.starts_with("sf rd ") && na == nb;
+        let same_class = ca.highway == cb.highway;
+        if !same_name && !same_class {
             continue;
         }
         let wa_l = sections[a.corridor_idx].carriage_left_m;
         let wb_l = sections[b.corridor_idx].carriage_left_m;
         let wa_r = sections[a.corridor_idx].carriage_right_m;
         let wb_r = sections[b.corridor_idx].carriage_right_m;
-        if (wa_l + wa_r).min(wb_l + wb_r) < crate::validate::SEDAN_MIN_LANE_M {
+        let min_tot = (wa_l + wa_r).min(wb_l + wb_r);
+        let max_tot = (wa_l + wa_r).max(wb_l + wb_r);
+        if min_tot < crate::validate::SEDAN_MIN_LANE_M || min_tot < max_tot * 0.45 {
             continue;
         }
         let diff = (wa_l - wb_l).abs().max((wa_r - wb_r).abs());
-        if diff > 0.25 {
+        if diff > 0.25 && diff <= 5.0 {
             // Apply ruled transition on the wider corridor approaching the joint, capped so
             // consecutive surveyed blocks hold their full width over >= 75% of the block span.
             let (wider_leg, narrow_l, narrow_r) = if (wa_l + wa_r) > (wb_l + wb_r) {

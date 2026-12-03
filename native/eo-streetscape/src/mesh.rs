@@ -742,39 +742,153 @@ pub fn build_meshes_lod(
 
     // 2. Single-Polygon Junction Areas (clipped per 128 m tile before earcut for exact 0 mm seams!).
     for j in &jlayout.junctions {
-        let rgba = color_for_surface(SurfaceKind::JunctionPad);
         let j_seed = (j.cluster_id & 0xFFFF_FFFF) as u32;
-        for (tkey, poly_outer, poly_holes) in clip_poly_per_tile(&j.polygon, &j.holes) {
-            let (verts, tris) = triangulate_polygon(&poly_outer, &poly_holes);
-            let b = builders.entry(tkey).or_insert_with(|| TileBuilder::new(tkey));
-            for tri in tris {
-                let pts = tri.map(|vi| {
-                    let p2 = verts[vi];
-                    let y = (heights.junction_surface_y_with_terrain(j, p2, terrain) * 1000.0).round() * 0.001;
-                    [p2[0], y, p2[1]]
-                });
-                let j_lvl_flag = if j.level_id > 0 {
-                    sem_flags::ELEVATED
-                } else if j.level_id < 0 {
-                    sem_flags::UNDERGROUND
-                } else {
-                    0
+        let j_lvl_flag = if j.level_id > 0 {
+            sem_flags::ELEVATED
+        } else if j.level_id < 0 {
+            sem_flags::UNDERGROUND
+        } else {
+            0
+        };
+
+        // On collinear 2-leg through joints, bridge matching `BikeOnly` & `Median` strips across
+        // the joint and boolean-subtract them from `JunctionPad` so emerald bike lanes (e.g.
+        // The Embarcadero) continue seamlessly with zero coplanar overlap!
+        let mut bridged_strips: Vec<(SurfaceKind, Vec<P2>)> = Vec::new();
+        if j.leg_mouths.len() == 2 && j.polygon.len() >= 3 {
+            let m0 = &j.leg_mouths[0];
+            let m1 = &j.leg_mouths[1];
+            if crate::geom2d::dot(m0.out_dir, m1.out_dir) <= -0.75 {
+                let s0 = &sections[m0.corridor_idx];
+                let s1 = &sections[m1.corridor_idx];
+                let tc0 = &jlayout.trimmed_corridors[m0.corridor_idx];
+                let tc1 = &jlayout.trimmed_corridors[m1.corridor_idx];
+                let mouth_fracs = |m: &crate::junction::LegMouth, sec: &CorridorSection, tc: &crate::junction::TrimmedCorridor, u_lo: f64, u_hi: f64, flip: bool| -> (f64, f64) {
+                    let s_pos = if m.at_start {
+                        tc.trim_start_m
+                    } else {
+                        (net.corridors[m.corridor_idx].length() - tc.trim_end_m).max(0.0)
+                    };
+                    let hl = sec.carriageway_half_left_at(s_pos).max(0.1);
+                    let hr = sec.carriageway_half_right_at(s_pos).max(0.1);
+                    let base_l = sec.carriage_left_m.max(0.1);
+                    let base_r = sec.carriage_right_m.max(0.1);
+                    let map_f = |u: f64| {
+                        let us = if u >= 0.0 { u * (hr / base_r) } else { u * (hl / base_l) };
+                        let f = if m.at_start {
+                            ((us + hl) / (hl + hr)).clamp(0.0, 1.0)
+                        } else {
+                            ((hr - us) / (hl + hr)).clamp(0.0, 1.0)
+                        };
+                        if flip { 1.0 - f } else { f }
+                    };
+                    let a = map_f(u_lo);
+                    let b = map_f(u_hi);
+                    (a.min(b), a.max(b))
                 };
-                let sems = tri.map(|vi| {
-                    let p2 = verts[vi];
-                    VertexSemantics {
-                        surface_kind: SurfaceKind::JunctionPad as u8,
-                        material_id: material_id_for(SurfaceKind::JunctionPad),
-                        lane_id: 0,
-                        uv: [(p2[0] - j.center[0]) as f32, (p2[1] - j.center[1]) as f32],
-                        wheel_path_coord: -2.0,
-                        stop_line_dist_m: 0.0,
-                        gutter_dist_m: -1.0,
-                        wear_seed: j_seed,
-                        flags: j_lvl_flag | sem_flags::JUNCTION | sem_flags::NO_PARK_ZONE,
+                let b0: Vec<(SurfaceKind, f64, f64)> = s0
+                    .strips
+                    .iter()
+                    .filter_map(|st| {
+                        let sk = match st.kind {
+                            StripKind::BikeOnly => SurfaceKind::BikeLane,
+                            StripKind::Median => SurfaceKind::Median,
+                            _ => return None,
+                        };
+                        let (a, b) = mouth_fracs(m0, s0, tc0, st.u_lo, st.u_hi, false);
+                        Some((sk, a, b))
+                    })
+                    .collect();
+                let b1: Vec<(SurfaceKind, f64, f64)> = s1
+                    .strips
+                    .iter()
+                    .filter_map(|st| {
+                        let sk = match st.kind {
+                            StripKind::BikeOnly => SurfaceKind::BikeLane,
+                            StripKind::Median => SurfaceKind::Median,
+                            _ => return None,
+                        };
+                        let (a, b) = mouth_fracs(m1, s1, tc1, st.u_lo, st.u_hi, true);
+                        Some((sk, a, b))
+                    })
+                    .collect();
+                let mut used_b1 = vec![false; b1.len()];
+                for &(sk0, a0, c0) in &b0 {
+                    let mid0 = 0.5 * (a0 + c0);
+                    let mut best: Option<(usize, f64)> = None;
+                    for (j_idx, &(sk1, a1, c1)) in b1.iter().enumerate() {
+                        if used_b1[j_idx] || sk1 != sk0 {
+                            continue;
+                        }
+                        let dm = (mid0 - 0.5 * (a1 + c1)).abs();
+                        if dm <= 0.18 && best.is_none_or(|b| dm < b.1) {
+                            best = Some((j_idx, dm));
+                        }
                     }
-                });
-                b.push_tri(pts, rgba, SurfaceKind::JunctionPad, sems);
+                    if let Some((j_idx, _)) = best {
+                        used_b1[j_idx] = true;
+                        let (_, a1, c1) = b1[j_idx];
+                        let lerp_p = |p: P2, q: P2, t: f64| [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+                        let p0_lo = lerp_p(m0.left_pt, m0.right_pt, a0);
+                        let p0_hi = lerp_p(m0.left_pt, m0.right_pt, c0);
+                        let p1_lo = lerp_p(m1.right_pt, m1.left_pt, a1);
+                        let p1_hi = lerp_p(m1.right_pt, m1.left_pt, c1);
+                        let mut quad = vec![p0_lo, p0_hi, p1_hi, p1_lo];
+                        crate::geom2d::ensure_positive_winding(&mut quad);
+                        for clipped in crate::geom2d::poly_intersection(&quad, &j.polygon) {
+                            if clipped.outer.len() >= 3 && crate::geom2d::polygon_area(&clipped.outer) > 0.05 {
+                                bridged_strips.push((sk0, clipped.outer));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut emit_j_surface = |outer: &[P2], holes: &[Vec<P2>], skind: SurfaceKind| {
+            let rgba = color_for_surface(skind);
+            let flags = j_lvl_flag
+                | (if skind == SurfaceKind::JunctionPad { sem_flags::JUNCTION } else { 0 })
+                | sem_flags::NO_PARK_ZONE;
+            for (tkey, poly_outer, poly_holes) in clip_poly_per_tile(outer, holes) {
+                let (verts, tris) = triangulate_polygon(&poly_outer, &poly_holes);
+                let b = builders.entry(tkey).or_insert_with(|| TileBuilder::new(tkey));
+                for tri in tris {
+                    let pts = tri.map(|vi| {
+                        let p2 = verts[vi];
+                        let y = (heights.junction_surface_y_with_terrain(j, p2, terrain) * 1000.0).round() * 0.001;
+                        [p2[0], y, p2[1]]
+                    });
+                    let sems = tri.map(|vi| {
+                        let p2 = verts[vi];
+                        VertexSemantics {
+                            surface_kind: skind as u8,
+                            material_id: material_id_for(skind),
+                            lane_id: 0,
+                            uv: [(p2[0] - j.center[0]) as f32, (p2[1] - j.center[1]) as f32],
+                            wheel_path_coord: -2.0,
+                            stop_line_dist_m: 0.0,
+                            gutter_dist_m: -1.0,
+                            wear_seed: j_seed,
+                            flags,
+                        }
+                    });
+                    b.push_tri(pts, rgba, skind, sems);
+                }
+            }
+        };
+
+        if bridged_strips.is_empty() {
+            emit_j_surface(&j.polygon, &j.holes, SurfaceKind::JunctionPad);
+        } else {
+            let sub_polys: Vec<Vec<P2>> = bridged_strips.iter().map(|(_, p)| p.clone()).collect();
+            for shape in crate::geom2d::poly_difference(&j.polygon, &sub_polys) {
+                let mut all_holes = shape.holes;
+                all_holes.extend(j.holes.iter().cloned());
+                emit_j_surface(&shape.outer, &all_holes, SurfaceKind::JunctionPad);
+            }
+            for (skind, bpoly) in &bridged_strips {
+                emit_j_surface(bpoly, &[], *skind);
             }
         }
 

@@ -181,6 +181,14 @@ pub fn build_blocks_and_sidewalks(
         let mut incident_walk = default_walk;
         let mut touches_motorway = false;
         let mut touches_curbed_walk = false;
+        let face_samples: Vec<P2> = face
+            .iter()
+            .enumerate()
+            .flat_map(|(k, &v0)| {
+                let v1 = face[(k + 1) % face.len()];
+                [v0, [(v0[0] + v1[0]) * 0.5, (v0[1] + v1[1]) * 0.5]]
+            })
+            .collect();
         for (tc, (c, sec)) in jlayout
             .trimmed_corridors
             .iter()
@@ -189,9 +197,9 @@ pub fn build_blocks_and_sidewalks(
             if tc.level_id != 0 || tc.carriageway_polygon.len() < 3 {
                 continue;
             }
-            if crate::geom2d::bboxes_overlap(fbb, crate::geom2d::bbox(&tc.carriageway_polygon), 2.5) {
-                let near_face = face.iter().any(|&v| {
-                    crate::geom2d::distance_to_ring_boundary(v, &tc.carriageway_polygon) <= 2.0
+            if crate::geom2d::bboxes_overlap(fbb, crate::geom2d::bbox(&tc.carriageway_polygon), 3.5) {
+                let near_face = face_samples.iter().any(|&v| {
+                    crate::geom2d::distance_to_ring_boundary(v, &tc.carriageway_polygon) <= 3.5
                 });
                 if near_face {
                     if c.is_motorway_or_ramp() {
@@ -206,9 +214,31 @@ pub fn build_blocks_and_sidewalks(
                 }
             }
         }
+        if !touches_motorway {
+            for j in &jlayout.junctions {
+                if j.level_id != 0 || j.polygon.len() < 3 {
+                    continue;
+                }
+                let j_has_mway = j
+                    .leg_mouths
+                    .iter()
+                    .any(|lm| net.corridors[lm.corridor_idx].is_motorway_or_ramp());
+                if !j_has_mway {
+                    continue;
+                }
+                if crate::geom2d::bboxes_overlap(fbb, crate::geom2d::bbox(&j.polygon), 3.5)
+                    && face_samples
+                        .iter()
+                        .any(|&v| crate::geom2d::distance_to_ring_boundary(v, &j.polygon) <= 3.5)
+                {
+                    touches_motorway = true;
+                    break;
+                }
+            }
+        }
         // Never pave an enclosed freeway gore / viaduct abutment pit bordered by motorways/ramps
         // (e.g. Presidio Pkwy bridge abutment cavity) as a 3 ft scored urban concrete sidewalk!
-        if touches_motorway && (!touches_curbed_walk || area_m2 < 3_500.0) {
+        if touches_motorway && (!touches_curbed_walk || area_m2 < 4_500.0) {
             continue;
         }
         let total_sw = (curb_h + furn_w + through_w).max(incident_walk);
@@ -250,6 +280,7 @@ pub fn build_blocks_and_sidewalks(
             || !matches!(c.level_kind, LevelKind::Ground | LevelKind::Ramp)
             || c.shared_plaza
             || c.is_pedestrian_only()
+            || c.is_motorway_or_ramp()
         {
             continue;
         }
@@ -261,6 +292,11 @@ pub fn build_blocks_and_sidewalks(
             (-1i8, sec.walk_left_m, sec.kerb_width_left_m, sec.verge_left_m),
             (1i8, sec.walk_right_m, sec.kerb_width_right_m, sec.verge_right_m),
         ] {
+            // Never emit a pedestrian SidewalkThroughway strip from a motorway barrier alone
+            // (`walk_w <= 0.1`); require actual pedestrian walk width on urban streets!
+            if !c.rural_verge_ditch && walk_w <= 0.1 {
+                continue;
+            }
             let outer_span = if c.rural_verge_ditch { verge_w } else { kerb_w + walk_w };
             if outer_span <= 0.1 {
                 continue;
@@ -371,15 +407,25 @@ pub fn build_blocks_and_sidewalks(
         if j.level_id != 0 || j.polygon.len() < 3 || j.leg_mouths.len() < 2 {
             continue;
         }
-        // Maximum sidewalk width of any curbed leg meeting this junction (so an embedded
+        // Never wrap pedestrian sidewalks around motorway/freeway/ramp junctions!
+        if j.leg_mouths
+            .iter()
+            .all(|lm| net.corridors[lm.corridor_idx].is_motorway_or_ramp())
+        {
+            continue;
+        }
+        // Maximum sidewalk width of any curbed non-motorway leg meeting this junction (so an embedded
         // 0-walk tram/service leg entering a sidewalked intersection never breaks corner
-        // sidewalk continuity around the junction perimeter).
+        // sidewalk continuity around the junction perimeter, while motorway barriers never count).
         let j_walk_fallback = j
             .leg_mouths
             .iter()
+            .filter(|lm| !net.corridors[lm.corridor_idx].is_motorway_or_ramp())
             .map(|lm| {
                 let s = &sections[lm.corridor_idx];
-                (s.walk_left_m + s.kerb_width_left_m).max(s.walk_right_m + s.kerb_width_right_m)
+                let wl = if s.walk_left_m > 0.1 { s.walk_left_m + s.kerb_width_left_m } else { 0.0 };
+                let wr = if s.walk_right_m > 0.1 { s.walk_right_m + s.kerb_width_right_m } else { 0.0 };
+                wl.max(wr)
             })
             .fold(0.0f64, f64::max);
         for (fi, fillet) in j.corner_fillets.iter().enumerate() {
@@ -391,17 +437,30 @@ pub fn build_blocks_and_sidewalks(
             }
             let la = &j.leg_mouths[fillet.leg_a];
             let lb = &j.leg_mouths[fillet.leg_b];
+            let ca = &net.corridors[la.corridor_idx];
+            let cb = &net.corridors[lb.corridor_idx];
+            if ca.is_motorway_or_ramp() && cb.is_motorway_or_ramp() {
+                continue;
+            }
             let sa = &sections[la.corridor_idx];
             let sb = &sections[lb.corridor_idx];
-            let wa = if la.at_start {
-                sa.walk_right_m + sa.kerb_width_right_m
-            } else {
+            let wa = if ca.is_motorway_or_ramp() {
+                0.0
+            } else if la.at_start {
+                if sa.walk_right_m > 0.1 { sa.walk_right_m + sa.kerb_width_right_m } else { 0.0 }
+            } else if sa.walk_left_m > 0.1 {
                 sa.walk_left_m + sa.kerb_width_left_m
-            };
-            let wb = if lb.at_start {
-                sb.walk_left_m + sb.kerb_width_left_m
             } else {
+                0.0
+            };
+            let wb = if cb.is_motorway_or_ramp() {
+                0.0
+            } else if lb.at_start {
+                if sb.walk_left_m > 0.1 { sb.walk_left_m + sb.kerb_width_left_m } else { 0.0 }
+            } else if sb.walk_right_m > 0.1 {
                 sb.walk_right_m + sb.kerb_width_right_m
+            } else {
+                0.0
             };
             let apron_w = if wa.max(wb) > 0.1 {
                 wa.max(wb)
