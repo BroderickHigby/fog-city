@@ -145,6 +145,11 @@ pub fn plan(planned: &Planned, sw: &StreetWorld, b: u32) -> Option<YardDressing>
     if !eo_street::grounding::front_yards() || !RESIDENTIAL.contains(&planned.classified.archetype) {
         return None;
     }
+    // (`--ground-level`) the street pass draws the yard from the planned front
+    // (eo-render `ground_level`): no kit slabs, kerb boxes or pads
+    if crate::ground_level::on() {
+        return None;
+    }
     if !matches!(planned.front.source, "street" | "service") {
         return None;
     }
