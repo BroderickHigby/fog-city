@@ -939,35 +939,35 @@ fn shrub_body(b: &mut Builder, mats: &MoundMats, m_sprig: u32, f: eo_landmarks::
         };
         let r = r * [0.8f32, 0.88, 1.05][lod as usize];
         balls.push((c, r));
-        // Near/mid LODs draw hundreds of detailed sprig cards around `balls`: shrink
-        // the opaque interior core deep inside the sprigs so steep slopes never show
-        // exposed dark spheres bulging underneath the bush.
-        let core_r = r * [0.40f32, 0.60, 1.0][lod as usize];
-        let core_cy = c[1] * [0.78f32, 0.88, 1.0][lod as usize];
-        let first = b.v.len() as u32;
-        for p in &unit {
-            let q = [p[0] * 2.2 + c[0] * 3.0, p[1] * 2.2 + c[1] * 3.0, p[2] * 2.2 + c[2] * 3.0];
-            let rr = core_r * (1.0 + 0.24 * fbm(q, seed + k, 2));
-            let mut pos = [c[0] + p[0] * rr, core_cy + p[1] * rr * f.upright, c[2] + p[2] * rr];
-            pos[1] = pos[1].max(-0.02);
-            let out_dir = norm3([pos[0] - centre[0], pos[1] - centre[1], pos[2] - centre[2]]);
-            let n = norm3([0, 1, 2].map(|i| 0.5 * p[i] + 0.5 * out_dir[i]));
-            let facing = (p[0] * out_dir[0] + p[1] * out_dir[1] + p[2] * out_dir[2]).clamp(-1.0, 1.0);
-            let ao = (0.35 + 0.65 * ((facing + 0.4) / 1.4).clamp(0.0, 1.0)) * (0.35 + 0.65 * (pos[1] / (0.75 * f.h)).clamp(0.0, 1.0));
-            // the canopy's inside, seen between the sprigs: darker near, the far level's
-            // masses closer to the canopy's mean (fewer sprigs over them).
-            let vary = (0.85 + 0.3 * hash3(k as i32, 5, 9, seed)) * [0.28f32, 0.42, 0.75][lod as usize];
-            let c = live.map(|v| v * ao * vary);
-            b.vert(pos, n, [0.5, 0.5], lin3_to_srgb(c), mats.leaf);
-        }
-        for t in &faces {
-            b.tri(false, first + t[0], first + t[1], first + t[2]);
+        // Near LOD (< 14 m) draws dense alpha-tested leaf sprig cards (including dark
+        // interior core sprigs below), so omit the solid opaque icosphere completely at
+        // lod 0 — eliminating exposed dark spheres peeking under shrubs on steep slopes.
+        if lod > 0 {
+            let core_r = r * [0.0f32, 0.58, 1.0][lod as usize];
+            let core_cy = c[1] * [1.0f32, 0.88, 1.0][lod as usize];
+            let first = b.v.len() as u32;
+            for p in &unit {
+                let q = [p[0] * 2.2 + c[0] * 3.0, p[1] * 2.2 + c[1] * 3.0, p[2] * 2.2 + c[2] * 3.0];
+                let rr = core_r * (1.0 + 0.24 * fbm(q, seed + k, 2));
+                let mut pos = [c[0] + p[0] * rr, core_cy + p[1] * rr * f.upright, c[2] + p[2] * rr];
+                pos[1] = pos[1].max(-0.02);
+                let out_dir = norm3([pos[0] - centre[0], pos[1] - centre[1], pos[2] - centre[2]]);
+                let n = norm3([0, 1, 2].map(|i| 0.5 * p[i] + 0.5 * out_dir[i]));
+                let facing = (p[0] * out_dir[0] + p[1] * out_dir[1] + p[2] * out_dir[2]).clamp(-1.0, 1.0);
+                let ao = (0.35 + 0.65 * ((facing + 0.4) / 1.4).clamp(0.0, 1.0)) * (0.35 + 0.65 * (pos[1] / (0.75 * f.h)).clamp(0.0, 1.0));
+                let vary = (0.85 + 0.3 * hash3(k as i32, 5, 9, seed)) * [0.28f32, 0.42, 0.75][lod as usize];
+                let c = live.map(|v| v * ao * vary);
+                b.vert(pos, n, [0.5, 0.5], lin3_to_srgb(c), mats.leaf);
+            }
+            for t in &faces {
+                b.tri(false, first + t[0], first + t[1], first + t[2]);
+            }
         }
     }
     // the sprigs, each on a mass weighted by its surface.
     let uv = sprig_cell(f.sprig);
-    let n_cards = f.cards[lod as usize];
-    let size = f.card * [1.0f32, 1.7, 2.6][lod as usize];
+    let n_cards = if lod == 0 { (f.cards[0] * 5) / 4 } else { f.cards[lod as usize] };
+    let size = f.card * [1.05f32, 1.7, 2.6][lod as usize];
     let area: f32 = balls.iter().map(|b| b.1 * b.1).sum();
     let mut k = 0u32;
     let mut placed = 0u32;

@@ -123,7 +123,7 @@ pub const SITE_LATTICE_M: f64 = 4.0;
 /// the drawn slope (at most 60), on their plane, sunk [`FACE_SINK`] of their height;
 /// sinking them by the whole departure buried them in the relief's knobs.
 pub const FACE_SEAT: place::FaceSeat = place::FaceSeat { steepen_deg: 3.0, max_tilt_deg: 60.0, residual_lift: 0.0 };
-pub const FACE_SINK: f64 = 0.05;
+pub const FACE_SINK: f64 = 0.18;
 /// A face only where the DEM is at least this steep (degrees): there the slope
 /// itself hides its back from a walker above it; gentler rock (the mapped bare
 /// rock's lower parts) takes the scanned rock patches, whose own ground is cut
