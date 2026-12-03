@@ -134,6 +134,7 @@ import { correctMarineDriveCollider } from './marine-drive/index.mjs';
 import { correctMarineDriveGltf, correctMarineDriveLandmark } from './marine-drive/render.js';
 import { courseGradeAt } from './city-surfaces/course-grade.mjs';
 import { TerrainCache, conformGeometry } from './city/terrain.js';
+import { createStartingBlock } from './city/starting-block.js';
 import { deckLift, streetTerrainGrade } from './crossings/streets.mjs';
 import { northWaterfrontGrade } from './landscape/north-grades.mjs';
 import { correctBayBridge } from './bay-bridge/bridge.js';
@@ -199,7 +200,12 @@ export function loadCityAppearance({ heightFog = false, streetDetail = true } = 
   const loader = createTileLoader();
   const signalKit = streetDetail && loadSignalKit(CITY_ASSET_ROOT + 'models/street/signal-kit.glb');
   const palms = streetDetail && loadPalmModels(url => loader.loadAsync(url), CITY_ASSET_ROOT);
-  return { assets, materials, crosswalkFinish, transitPaint, surfaces, facadeKit, windowAtlas, loader, signalKit, palms };
+  const startingBlock = createStartingBlock({
+    readManifest: () => assets.json(TILE_DIR + 'manifest.json'),
+    readCollider: file => assets.json(TILE_DIR + file),
+    readModel: file => loader.loadAsync(TILE_BASE + file),
+  });
+  return { assets, materials, crosswalkFinish, transitPaint, surfaces, facadeKit, windowAtlas, loader, signalKit, palms, startingBlock };
 }
 
 /**
@@ -216,10 +222,11 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   root.name = 'waterfront-city';
   scene.add(root);
 
-  const { assets, materials, crosswalkFinish, transitPaint, surfaces, facadeKit, windowAtlas, loader, signalKit, palms } =
+  const { assets, materials, crosswalkFinish, transitPaint, surfaces, facadeKit, windowAtlas, loader, signalKit, palms, startingBlock } =
     options.appearance ?? loadCityAppearance({ heightFog: options.heightFog === true, streetDetail: !!options.streetJson });
-  const manifest = await assets.json(`${TILE_DIR}manifest.json`);
   const spawn = { x: finite(initialPosition?.x), z: finite(initialPosition?.z) };
+  startingBlock?.warm(spawn);
+  const manifest = await (startingBlock?.manifest ?? assets.json(TILE_DIR + 'manifest.json'));
   const focus = { x: spawn.x, z: spawn.z, dirX: 0, dirZ: -1, lastX: spawn.x, lastZ: spawn.z };
   // Each collider gets the world's own record replacements (replaceLandmarkWorld, as the game
   // and the route's sim world do): authored landmark parts, and footprint records cut where
@@ -241,7 +248,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   };
   const terrain = new TerrainCache({
     manifest,
-    load: (file) => assets.json(TILE_DIR + file),
+    load: (file) => startingBlock?.collider(file) ?? assets.json(TILE_DIR + file),
     routeHeight: typeof groundHeight === 'function' ? (x,z)=>palaceBasinGrade(x,z,groundHeight(x,z)) : null,
     // (the race course grade last: its samples are drawn where the car drives, however far they moved)
     authoredHeight: (x, z, h) => courseGradeAt(x, z, palaceBasinGrade(x,z,lincolnRoadGrade(x,z,potreroRoadGrade(x,z,streetTerrainGrade(x, z, northWaterfrontGrade(x, z, h)))))),
@@ -302,7 +309,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   // and the route conform read them); all fetches run together.
   const loadTile = async (url) => {
     const id = url.slice(TILE_BASE.length).replace(/\.glb$/, '');
-    const [gltf] = await Promise.all([loader.loadAsync(url), ...terrain.around(id).map((n) => terrain.ensure(n))]);
+    const model = startingBlock?.model(url.slice(TILE_BASE.length)) ?? loader.loadAsync(url);
+    const [gltf] = await Promise.all([model, ...terrain.around(id).map((n) => terrain.ensure(n))]);
     trimBayApproachTile(id,gltf.scene);
     correctSomaTile(id,gltf.scene,terrain.map);
     correctBryantTile(id,gltf.scene,terrain.map.get(id)?.ground);

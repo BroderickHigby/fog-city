@@ -377,6 +377,8 @@ async function start() {
     const bx = car.x - Math.sin(car.heading) * 8, bz = car.z + Math.cos(car.heading) * 8;
     car = makeCar(bx, bz, car.heading, ground(bx, bz));
   }
+  // A fly start chooses its camera below. Every street start already knows the tile it will draw.
+  if (params.get('fly') !== '1') appearance.startingBlock.warm(surveyViewer ?? car);
   const startQueue = createStartQueue({ at: car, enabled: deferStartAllowed(params) }); // (air-perf/start-queue.js)
   const routeCurbs = trimJunctionCurbs(makeCurbs(route, roads, world), { roads, world });
   const markings = await streetJson('street-markings.json');
