@@ -454,10 +454,19 @@ pub fn build_junctions_and_shed(
                     // Parallel side-by-side corridors: apply rulebook Shedding Ladder ONLY when
                     // the two corridors genuinely overlap along a substantial fraction of their
                     // length (>= 25% of the smaller corridor's area), NOT when an off-ramp or
-                    // Y-branch merely grazes one end by a few percent (exact `i_overlay` seam
-                    // clipping handles end-grazing wedges cleanly without dropping a whole lane
-                    // along 100+ m of freeway!).
+                    // Y-branch merely grazes one end by a few percent, and NEVER shrink parallel
+                    // same-direction single-lane motorway/ramp lanes (e.g. toll plaza lanes)
+                    // below their lane width — exact `i_overlay` seam clipping joins touching
+                    // lanes cleanly at 0.000 m without opening grass strips between lanes!
+                    let parallel_single_motorway = ca.is_motorway_or_ramp()
+                        && cb.is_motorway_or_ramp()
+                        && ca.oneway != crate::ingest::SourceOneway::Both
+                        && cb.oneway != crate::ingest::SourceOneway::Both
+                        && dot(dir_a, dir_b) > 0.72
+                        && sections[ci].strips.iter().filter(|s| s.kind.is_drivable_motor_lane()).count() <= 1
+                        && sections[cj].strips.iter().filter(|s| s.kind.is_drivable_motor_lane()).count() <= 1;
                     if !share_cluster
+                        && !parallel_single_motorway
                         && dot(dir_a, dir_b).abs() > 0.72
                         && overlap_a >= 0.25 * area_a.min(area_b).max(1e-3)
                     {

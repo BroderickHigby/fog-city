@@ -264,8 +264,10 @@ pub fn solve_heights(
     let max_grade_ramp = rb.max_grade_ramp()?;
     let bank_slope_max = rb.ramp_running_slope_max()?;
     let deck_clearance = headroom_fwy + rb.barrier_height()?;
-    // Road lift above bare terrain equals 3x curb height (matching standard pavement box thickness).
-    let road_lift_m = curb_height_m * 3.0;
+    // Road lift above bare terrain equals 3x curb height plus gutter pan drop so the gutter
+    // flowline stands at `3x curb_height` and `curb_top_y = road_lift - gutter_depth + curb_height`
+    // aligns with city footway/plaza datums (e.g. Harry Bridges Plaza and storefront thresholds).
+    let road_lift_m = curb_height_m * 3.0 + gutter_depth_m;
 
     // 1. Solve base cluster heights according to vertical level_id, pinning
     //    end-to-end regime transitions (bridge<->ground abutments, ground<->tunnel
