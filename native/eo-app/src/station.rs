@@ -364,4 +364,3 @@ mod tests {
         eprintln!("{} objects, marble median light {median}", b - a);
     }
 }
-
