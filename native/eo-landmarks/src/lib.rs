@@ -32,6 +32,7 @@ pub mod hill_rock; // the hill rock outcrops and blocks (the coarse vegetation l
 pub mod golden_gate;
 pub mod ground_cover;
 pub mod grove; // the groves round Coit and Sutro towers
+pub mod lift_car; // a lift car's interior as a transit lift's is finished (`--no-lift-interior`)
 pub mod lights;
 pub mod palms;
 pub mod park;

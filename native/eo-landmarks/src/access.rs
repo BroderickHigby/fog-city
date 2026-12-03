@@ -635,7 +635,25 @@ impl B {
         let lifts: Vec<Lift> = lifts.into_iter().map(|l| Lift { bottom: Stop { feet: mv(l.bottom.feet), ..l.bottom }, top: Stop { feet: mv(l.top.feet), ..l.top }, ..l }).collect();
         let mut doored = vec![];
         for l in &lifts {
-            structures.extend(l.car_structures(&mut doored));
+            if crate::features::lift_interior() {
+                // the levels the car's shaft serves (its operating panel's floor buttons): every stop of the lifts
+                // whose car stands where this one's does
+                let (c, _, _) = l.bottom.car();
+                let mut ys: Vec<f64> = vec![];
+                for o in lifts.iter().filter(|o| {
+                    let (oc, _, _) = o.bottom.car();
+                    (oc[0] - c[0]).hypot(oc[2] - c[2]) < 0.3
+                }) {
+                    for y in [o.bottom.feet[1], o.top.feet[1]] {
+                        if !ys.iter().any(|q| (q - y).abs() < 0.5) {
+                            ys.push(y);
+                        }
+                    }
+                }
+                structures.extend(l.finished_car_structures(&mut doored, ys.len()));
+            } else {
+                structures.extend(l.car_structures(&mut doored));
+            }
         }
         let room = self.room.as_ref();
         let (mut sky_sum, mut sky_n) = (0.0f64, 0usize);

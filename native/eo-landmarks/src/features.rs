@@ -67,6 +67,18 @@ pub fn set_running_escalators(on: bool) {
     RUNNING_ESCALATORS.store(on, Ordering::Relaxed);
 }
 
+/// A lift car finished inside as a transit lift's is (lift_car.rs: panels, handrails, operating panel, lit
+/// ceiling, studded floor, drawn by eo-render's lift finishes); off (`--no-lift-interior`): the plain car, as before.
+static LIFT_INTERIOR: AtomicBool = AtomicBool::new(true);
+
+pub fn lift_interior() -> bool {
+    LIFT_INTERIOR.load(Ordering::Relaxed)
+}
+
+pub fn set_lift_interior(on: bool) {
+    LIFT_INTERIOR.store(on, Ordering::Relaxed);
+}
+
 static SUBWAY_ART: AtomicBool = AtomicBool::new(false);
 
 /// The stations drawn as their baked art (eo-app `--subway-art`, with
