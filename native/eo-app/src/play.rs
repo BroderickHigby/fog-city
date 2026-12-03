@@ -593,6 +593,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-lidar-trees" => {} // read by props/lidar_trees.rs
             "--no-tree-variety" => {} // read by props/lidar_trees.rs
             "--no-city-relief" => {} // read by eo-render (terrain_detail.rs `cooked`)
+            "--no-mountain-collision" => {} // read by eo-player (world_ground.rs)
             "--no-city-planting" => {} // read by props/vegetation.rs
             "--no-ground-cover" => {} // read by eo-landmarks/src/vegetation.rs
             s if s == crate::props::vegetation::CITY_LITHOLOGY_SWITCH => {} // read by props/vegetation.rs (the city's bedrock map)
@@ -1126,9 +1127,15 @@ fn collision_world(
             ..Default::default()
         });
     }
+    let elevation = Arc::new(world.elevation.clone());
     let ground: Arc<dyn GroundProvider> = match &world.street {
         Some(s) => Arc::new(StreetGround::new(s.world.clone(), world.structures.clone())),
-        None => Arc::new(ElevationGround(Arc::new(eo_data::ElevationGrid::load(&world.paths)?))),
+        None => Arc::new(ElevationGround(elevation.clone())),
+    };
+    let ground: Arc<dyn GroundProvider> = if eo_player::world_ground::mountain_collision_enabled() {
+        Arc::new(eo_player::WorldGround::with_farshore(ground, elevation, world.farshore.clone()))
+    } else {
+        ground
     };
     if let Some(house) = &world.house {
         let index = world.city.buildings.iter().position(|b| crate::house::owns(&b.id)).unwrap();

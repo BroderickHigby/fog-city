@@ -815,6 +815,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
                 a.look.sky.sky_vis = on;
             }
             "--no-farshore" => {} // farshore.rs reads it (no far terrain)
+            "--no-mountain-collision" => {} // eo-player world_ground.rs reads it (A/B diagnostic switch)
             "--start-underwater" => a.start_underwater = true,
             "--dive-site" => {
                 let s_site = val()?;
@@ -1290,6 +1291,9 @@ pub struct World {
     /// parks, landmarks) the residents' routines read, loaded beside the world
     /// only with the switch (None without it).
     pub places: Option<Arc<eo_data::places::PlaceIndex>>,
+    /// Cooked regional farshore terrain (`eo-farshore`), shared by the far
+    /// layer renderer and `WorldGround` collision outside the SF grid.
+    pub farshore: Option<Arc<eo_farshore::FarTerrain>>,
 }
 
 impl World {
@@ -2077,7 +2081,8 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         Some(Err(_)) => anyhow::bail!("the place index loader panicked"),
         None => None,
     };
-    let mut world = World { places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, supermarket_layer_count, supermarket, supermarket_handles, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), pier_piles, fleet, fleet_bodies, footway_decks: Arc::new(footway_decks), bridge_walk, promenades }; // hlod
+    let farshore = farshore::take();
+    let mut world = World { farshore, places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, supermarket_layer_count, supermarket, supermarket_handles, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), pier_piles, fleet, fleet_bodies, footway_decks: Arc::new(footway_decks), bridge_walk, promenades }; // hlod
     let marine = args.look.ocean_life && args.look.water;
     // the vegetation's (props.rs) and the ocean floor's ground, copied before the scene's vertices are freed.
     if marine || eo_landmarks::vegetation::switches().any() {

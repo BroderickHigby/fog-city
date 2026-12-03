@@ -405,6 +405,11 @@ fn game_world(world: &World, access: bool) -> Result<Arc<GameWorld>> {
         Some(s) => Arc::new(eo_player::street_ground::StreetGround::new(s.world.clone(), world.structures.clone())),
         None => Arc::new(ElevationGround(elevation.clone())),
     };
+    let ground: Arc<dyn GroundProvider> = if eo_player::world_ground::mountain_collision_enabled() {
+        Arc::new(eo_player::WorldGround::with_farshore(ground, elevation.clone(), world.farshore.clone()))
+    } else {
+        ground
+    };
     let decks = eo_net::game::city_decks(&world.paths, &elevation, ground.as_ref(), access)?;
     let mut buildings = BuildingSet::from_city(&world.city, lift);
     buildings.open_tunnel_approaches(world.structures.as_deref());

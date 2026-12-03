@@ -822,6 +822,30 @@ impl ElevationGrid {
         self.sample(x, z).unwrap_or(SEA_FLOOR_Y)
     }
 
+    /// True when `(x, z)` lies inside the grid and at least one corner of its
+    /// bilinear cell holds surveyed LiDAR or topobathy data (not a nodata hole
+    /// that falls through to `SEA_FLOOR_Y`).
+    pub fn has_data(&self, x: f64, z: f64) -> bool {
+        let m = &self.meta;
+        if !(x >= m.origin_x && x <= self.max_x() && z >= m.origin_z && z <= self.max_z()) {
+            return false;
+        }
+        let (w, h) = (m.width as i64, m.height as i64);
+        let inv = 1.0 / m.cell_size;
+        let fx = (x - m.origin_x) * inv - 0.5;
+        let fz = (z - m.origin_z) * inv - 0.5;
+        let x0 = (fx.floor() as i64).clamp(0, w - 1);
+        let z0 = (fz.floor() as i64).clamp(0, h - 1);
+        let x1 = (x0 + 1).min(w - 1);
+        let z1 = (z0 + 1).min(h - 1);
+        let nd = m.nodata as i16;
+        let idx = |xx: i64, zz: i64| (zz * w + xx) as usize;
+        [(x0, z0), (x1, z0), (x0, z1), (x1, z1)].into_iter().any(|(xx, zz)| {
+            let i = idx(xx, zz);
+            !self.lidar[i].is_nan() || self.topobathy[i] != nd
+        })
+    }
+
     /// True where the cell holds lidar ground (not water, not topobathy only).
     pub fn is_lidar_ground_cell(&self, cx: usize, cz: usize) -> bool {
         let i = cz * self.meta.width + cx;

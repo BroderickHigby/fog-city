@@ -89,8 +89,14 @@ struct SeaGround {
 }
 
 impl GroundProvider for SeaGround {
+    fn traffic_plan(&self) -> eo_data::sim_source::TrafficPlan {
+        self.land.traffic_plan()
+    }
     fn water_column(&self, x: f64, z: f64) -> Option<(f64, f64)> {
         let sample = (self.sea)(Vec2::new(x as f32, z as f32))?;
+        if sample.offshore && self.land.ground_y(x, z) >= SEA as f64 {
+            return None;
+        }
         (sample.shore > 0. && sample.floor < SEA).then_some((sample.floor as f64, SEA as f64))
     }
     fn ground_y(&self, x: f64, z: f64) -> f64 {
@@ -100,8 +106,14 @@ impl GroundProvider for SeaGround {
     fn arrival_road_y(&self, x: f64, z: f64, near_y: f64) -> Option<f64> {
         self.land.arrival_road_y(x, z, near_y)
     }
+    fn arrival_on_ground_skirt(&self, x: f64, z: f64, y: f64) -> bool {
+        self.land.arrival_on_ground_skirt(x, z, y)
+    }
     fn multi_level(&self) -> bool {
         self.land.multi_level()
+    }
+    fn has_landmark_roads(&self) -> bool {
+        self.land.has_landmark_roads()
     }
     fn surface_tile(&self, key: TileKey) -> Option<SurfaceMesh> {
         self.land.surface_tile(key)

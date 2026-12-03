@@ -10,6 +10,7 @@ publish = false
 anyhow = "1.0.104"
 earcut = "0.4.12"
 eo-data = { path = "../eo-data" }
+eo-farshore = { path = "../eo-farshore" } # farshore mountain collision beyond the SF elevation grid
 eo-landmarks = { path = "../eo-landmarks" } # structures: the landmark bridges' decks
 eo-street = { path = "../eo-street" }
 eo-structures = { path = "../eo-structures" } # structures: grade-separated roads (`--structures`)
