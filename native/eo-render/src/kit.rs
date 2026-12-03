@@ -961,6 +961,8 @@ pub fn cook_tile(ctx: &CookContext, tile: u32) -> ([Pack; 2], CookStats) {
             continue;
         };
         st.buildings += 1;
+        // (`--front-yards`) the front yard's driveways, paths, beds and lawn (none without it)
+        let yard = set.streets.as_ref().and_then(|sw| crate::front_yard::plan(&planned, sw, b));
         // the building's appearance, packed as the JS tile stream packs it.
         let age = eo_kit::appearance::planned_appearance(&kc.records[i], &planned, base_y);
         let ft = FACADE_TEST.load(Ordering::Relaxed);
@@ -1154,6 +1156,10 @@ pub fn cook_tile(ctx: &CookContext, tile: u32) -> ([Pack; 2], CookStats) {
                     pack.indices.extend(ai.iter().map(|ix| ix + first_vertex));
                     splits.push((split_start, pack.indices.len() as u32 - split_start, skirt_pal));
                 }
+            }
+            // (`--front-yards`) the front yard's dressing, on the near rung (the packs as before without it)
+            if let Some(y) = yard.as_ref().filter(|_| k == 0) {
+                crate::front_yard::emit(y, &set.palette_index, vertex_start, &mut pack.vertices, &mut pack.indices, &mut splits, &mut mn, &mut mx);
             }
             // Pack Tier A glass indices contiguously at the tail of this building's index slice so
             // `rt_pending` keeps the building's full index range solid for opposing-window RT reflections.
