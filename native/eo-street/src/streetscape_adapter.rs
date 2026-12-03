@@ -34,7 +34,63 @@ impl<'a> ElevationSampler for StreetWorldSampler<'a> {
     fn sample_ground(&self, x: f64, z: f64) -> f64 {
         let g = self.0.terrain.ground(x, z);
         let floor = self.0.carpet_y(x, z) - 0.36;
-        g.max(floor)
+        let base = g.max(floor);
+        // When `--structures` stage A6 raised/cut street approaches (`self.geoms[ei].datums`)
+        // to meet viaduct decks or tunnel portals (e.g. Presidio Pkwy), adopt the exact solved
+        // A6 landing datum on the approach carriageway so streetscape meets decks to 0.000 m
+        // instead of sinking underneath concrete pier caps and abutment walls!
+        if self.0.o.structures.is_some() || !self.0.o.landings.is_empty() {
+            let tk = crate::tile_key(x, z);
+            if let Some(refs) = self.0.tiles.get(&tk) {
+                let mut best: Option<(f64, f64)> = None;
+                for &(ei, si) in &refs.spans {
+                    let e = &self.0.plan.entries[ei as usize];
+                    if e.structure_leg.is_some() {
+                        continue;
+                    }
+                    let geom = &self.0.geoms[ei as usize];
+                    let i = si as usize;
+                    if i + 1 >= geom.stations.len() {
+                        continue;
+                    }
+                    let r0 = geom.datums[i] - (self.0.ground(geom.stations[i].x, geom.stations[i].z) + self.0.o.road_lift);
+                    let r1 = geom.datums[i + 1] - (self.0.ground(geom.stations[i + 1].x, geom.stations[i + 1].z) + self.0.o.road_lift);
+                    if r0.abs() < 0.05 && r1.abs() < 0.05 {
+                        continue;
+                    }
+                    let a = geom.stations[i];
+                    let b = geom.stations[i + 1];
+                    let dx = b.x - a.x;
+                    let dz = b.z - a.z;
+                    let l2 = dx * dx + dz * dz;
+                    if l2 < 1e-9 {
+                        continue;
+                    }
+                    let t = (((x - a.x) * dx + (z - a.z) * dz) / l2).clamp(0.0, 1.0);
+                    let px = a.x + dx * t;
+                    let pz = a.z + dz * t;
+                    let dist = (x - px).hypot(z - pz);
+                    let reach = e.half + 2.5;
+                    if dist <= reach {
+                        let d_at = geom.datums[i] + (geom.datums[i + 1] - geom.datums[i]) * t;
+                        let target = d_at - self.0.o.road_lift;
+                        let w = if dist <= e.half + 0.5 {
+                            1.0
+                        } else {
+                            ((reach - dist) / 2.0).clamp(0.0, 1.0)
+                        };
+                        let y = base + (target - base) * w;
+                        if best.map_or(true, |(bd, _)| dist < bd) {
+                            best = Some((dist, y));
+                        }
+                    }
+                }
+                if let Some((_, y)) = best {
+                    return y;
+                }
+            }
+        }
+        base
     }
 }
 
@@ -710,7 +766,8 @@ impl StreetWorld {
                     }
                     let e = &self.plan.entries[ei as usize];
                     let seg = &self.city.segments[e.road];
-                    if e.points.len() < 2 {
+                    // Never duplicate grade-separated structure legs owned by `eo-structures`.
+                    if e.structure_leg.is_some() || e.points.len() < 2 {
                         continue;
                     }
                     if !polyline_intersects_aabb(&e.points, min_x, max_x, min_z, max_z) {
@@ -742,15 +799,22 @@ impl StreetWorld {
                     }
                     // In `eo-street`, `walks[0]` (`sidewalk_left`) sits on `+n = (-dz, dx)`, which
                     // matches `eo-streetscape`'s `+1` (`right_normal`), just like `parking[0]` and `cycle[0]`.
-                    // Filter `> 0.1` so `Some(0.0)` never masks a paired carriageway's outer sidewalk.
-                    sw.sidewalk_right_m = (e.walks[0] > 0.1)
-                        .then_some(e.walks[0])
-                        .or_else(|| seg.sidewalk_left.filter(|&w| w > 0.1))
-                        .or_else(|| seg.sidewalk_w.filter(|&w| w > 0.1));
-                    sw.sidewalk_left_m = (e.walks[1] > 0.1)
-                        .then_some(e.walks[1])
-                        .or_else(|| seg.sidewalk_right.filter(|&w| w > 0.1))
-                        .or_else(|| seg.sidewalk_w.filter(|&w| w > 0.1));
+                    // Filter `> 0.1` so `Some(0.0)` never masks a paired carriageway's outer sidewalk,
+                    // and never attach pedestrian sidewalks to motorways/trunks/ramps.
+                    let is_motorway = matches!(
+                        seg.highway.as_str(),
+                        "motorway" | "motorway_link" | "trunk" | "trunk_link"
+                    );
+                    if !is_motorway {
+                        sw.sidewalk_right_m = (e.walks[0] > 0.1)
+                            .then_some(e.walks[0])
+                            .or_else(|| seg.sidewalk_left.filter(|&w| w > 0.1))
+                            .or_else(|| seg.sidewalk_w.filter(|&w| w > 0.1));
+                        sw.sidewalk_left_m = (e.walks[1] > 0.1)
+                            .then_some(e.walks[1])
+                            .or_else(|| seg.sidewalk_right.filter(|&w| w > 0.1))
+                            .or_else(|| seg.sidewalk_w.filter(|&w| w > 0.1));
+                    }
                     if seg.parking[0] > 0.5 {
                         sw.parking_right = ParkingSideHint::Parallel;
                     }
