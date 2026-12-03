@@ -52,7 +52,25 @@ pub fn collision_parts(street: &Arc<eo_street::StreetWorld>) -> Vec<(String, Dec
         // (`--garage-deck-finish`) the stalls' paint: a hair over the deck, nothing a wheel meets
         // (and the aisles' arrows where they are a colour of their own, the bays' green and white words)
         // (`--garage-ceiling`) and the services hung under the soffit, over any car's roof
-        let paint: Vec<String> = ["marking", "marking-arrow", "bay-green", "marking-white", "pipe", "pipe-grey", "conduit", "hanger"].iter().filter_map(|s| planned.plan.material(s)).map(str::to_string).collect();
+        let paint: Vec<String> = [
+            "marking",
+            "marking-arrow",
+            "bay-green",
+            "marking-white",
+            "pipe",
+            "pipe-grey",
+            "conduit",
+            "hanger",
+            "fire-pipe",
+            "drain-pipe",
+            "wheel-stop",
+            "level-sign",
+            "sign-letters",
+        ]
+        .iter()
+        .filter_map(|s| planned.plan.material(s))
+        .map(str::to_string)
+        .collect();
         let mesh = eo_kit::pipeline::build_rung_with(&planned, 0, 0);
         let mut part = DeckPart { name: format!("garage {}", rec.key), building_floor: true, ..Default::default() };
         for (name, _, sink) in &mesh.groups {
@@ -79,7 +97,7 @@ pub fn collision_parts(street: &Arc<eo_street::StreetWorld>) -> Vec<(String, Dec
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use eo_kit::frame::Edge;
     use eo_kit::pipeline::Planned;
@@ -104,7 +122,7 @@ mod tests {
 
     /// The garage rule is a process-wide switch: these tests take turns with it, so one ending
     /// (`pin(false)`) never turns it off under another still planning.
-    static RULE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    pub(crate) static RULE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     fn garage() -> Garage {
         garage_of(KEY)
