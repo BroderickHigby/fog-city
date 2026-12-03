@@ -393,34 +393,37 @@ impl Well {
             let (h0, h1) = (self.head_at(p0.0), self.head_at(p1.0));
             let am = (a0 + a1) * 0.5;
             let inward = self.dir(-am.sin(), am.cos(), 0.0);
-            Self::face(m, self.at(p0.0, p0.1, h0), self.at(p1.0, p1.1, h1), [q1[0], sy(q1), q1[1]], [q0[0], sy(q0), q0[1]], WALL, inward);
-            // the head's soffit out to the side walls (the far end's corners), facing down: the left half's to the
-            // left wall, the right half's to the right
+            // Deeper weathered board-formed tone along curved portal head + darker shadow lip near soffit
+            let head_mid = (h0 + sy(q0)) * 0.5;
+            let head_mid1 = (h1 + sy(q1)) * 0.5;
+            Self::face(m, self.at(p0.0, p0.1, h0), self.at(p1.0, p1.1, h1), self.at(p1.0, p1.1, head_mid1), self.at(p0.0, p0.1, head_mid), [0.58, 0.54, 0.46], inward);
+            Self::face(m, self.at(p0.0, p0.1, head_mid), self.at(p1.0, p1.1, head_mid1), [q1[0], sy(q1), q1[1]], [q0[0], sy(q0), q0[1]], [0.68, 0.64, 0.55], inward);
+            // the head's soffit out to the side walls (the far end's corners), facing down: shaded concrete soffit
             let side = if 2 * k < ARC_SEGS { -h } else { h };
             let (y0, y1) = (h0 - 0.01, h1 - 0.01);
-            Self::face(m, self.at(p0.0, p0.1, y0), self.at(p0.0, side, y0), self.at(p1.0, side, y1), self.at(p1.0, p1.1, y1), WALL, [0.0, -1.0, 0.0]);
+            Self::face(m, self.at(p0.0, p0.1, y0), self.at(p0.0, side, y0), self.at(p1.0, side, y1), self.at(p1.0, p1.1, y1), [0.50, 0.47, 0.40], [0.0, -1.0, 0.0]);
         }
         let band = self.head_at(self.open) + 0.32;
         let n = (PI * h / FRIEZE_PITCH_M).floor() as usize;
         for k in 0..n {
             let a = (k as f64 + 0.5) / n as f64 * PI;
-            let (s, x) = arc(a, h - 0.03);
+            let (s, x) = arc(a, h - 0.045);
             let t = [a.cos() * self.u[0] + a.sin() * self.r[0], 0.0, a.cos() * self.u[1] + a.sin() * self.r[1]]; // along the arc
             let o = self.at(s, x, 0.0);
             let full = k % 2 == 0;
-            let segs = 10;
+            let segs = 12;
             let (cy, from, to) = if full { (band, 0.0, 2.0 * PI) } else { (band - FRIEZE_R, 0.0, PI) };
             let pt = |ang: f64| [o[0] + t[0] * FRIEZE_R * ang.cos(), cy + FRIEZE_R * ang.sin(), o[2] + t[2] * FRIEZE_R * ang.cos()];
             let centre = [o[0], cy, o[2]];
-            // out to the wall: the relief's rim
+            // out to the wall: deep 45 mm architectural cast-concrete relief rim
             let out = [a.sin() * self.u[0] - a.cos() * self.r[0], a.sin() * self.u[1] - a.cos() * self.r[1]];
-            let back = |q: V3| [q[0] + out[0] * 0.03, q[1], q[2] + out[1] * 0.03];
+            let back = |q: V3| [q[0] + out[0] * 0.045, q[1], q[2] + out[1] * 0.045];
             let inward = [-out[0], 0.0, -out[1]];
             for i in 0..segs {
                 let (e0, e1) = (from + (to - from) * i as f64 / segs as f64, from + (to - from) * (i + 1) as f64 / segs as f64);
-                Self::face(m, centre, pt(e0), pt(e1), pt(e1), [0.66, 0.61, 0.52], inward);
+                Self::face(m, centre, pt(e0), pt(e1), pt(e1), [0.54, 0.50, 0.42], inward);
                 let em = (e0 + e1) * 0.5;
-                Self::face(m, pt(e0), pt(e1), back(pt(e1)), back(pt(e0)), [0.66, 0.61, 0.52], [t[0] * em.cos(), em.sin(), t[2] * em.cos()]);
+                Self::face(m, pt(e0), pt(e1), back(pt(e1)), back(pt(e0)), [0.40, 0.37, 0.31], [t[0] * em.cos(), em.sin(), t[2] * em.cos()]);
             }
         }
         // the covered part's soffit, from the far end to the body's end (where the station's ceiling takes over: a
@@ -452,24 +455,22 @@ impl Well {
 
     fn draw_escalator(&self, b: &mut B) {
         let (xl, xs0, xs1, xr) = self.esc_x();
-        // floor plates (brushed stainless access hatch with recessed seam frame) and their yellow combs at both ends
+        // floor access plates recessed flush into machined stainless threshold frames (zero raised flap edge)
         {
             let m = b.mi("stainless");
-            self.floor_quad(m, MOUTH_M, MOUTH_M + PLATE_M, xs0, xs1, self.top_y + 0.004, STEEL);
-            self.floor_quad(m, self.s_end - PLATE_M, self.s_end, xs0, xs1, self.floor_y + 0.004, STEEL);
-            // recessed dark perimeter & center access-hatch seam lines on the comb floor plates
-            for (s0, s1, y) in [(MOUTH_M, MOUTH_M + PLATE_M, self.top_y + 0.0055), (self.s_end - PLATE_M, self.s_end, self.floor_y + 0.0055)] {
+            for (s0, s1, y0) in [(MOUTH_M, MOUTH_M + PLATE_M, self.top_y), (self.s_end - PLATE_M, self.s_end, self.floor_y)] {
                 let smid = (s0 + s1) * 0.5;
-                self.floor_quad(m, s0, s0 + 0.015, xs0, xs1, y, STEEL_DARK);
-                self.floor_quad(m, smid - 0.008, smid + 0.008, xs0, xs1, y, STEEL_DARK);
-                self.floor_quad(m, s0, s1, xs0, xs0 + 0.022, y, STEEL_DARK);
-                self.floor_quad(m, s0, s1, xs1 - 0.022, xs1, y, STEEL_DARK);
+                // Flush recessed stainless access plate (+1.2 mm above concrete slab) framed inside machined dark trim channel
+                self.floor_quad(m, s0 - 0.035, s1 + 0.015, xs0 - 0.015, xs1 + 0.015, y0 + 0.0008, STEEL_DARK);
+                self.floor_quad(m, s0 + 0.008, s1 - 0.004, xs0 + 0.012, xs1 - 0.012, y0 + 0.0016, STEEL);
+                // Crisp flush center hatch split seam
+                self.floor_quad(m, smid - 0.005, smid + 0.005, xs0 + 0.012, xs1 - 0.012, y0 + 0.0020, STEEL_DARK);
             }
         }
         {
             let m = b.mi("paint");
-            self.floor_quad(m, MOUTH_M + PLATE_M - 0.06, MOUTH_M + PLATE_M, xs0, xs1, self.top_y + 0.007, YELLOW);
-            self.floor_quad(m, self.s_end - PLATE_M, self.s_end - PLATE_M + 0.06, xs0, xs1, self.floor_y + 0.007, YELLOW);
+            self.floor_quad(m, MOUTH_M + PLATE_M - 0.06, MOUTH_M + PLATE_M, xs0, xs1, self.top_y + 0.0032, YELLOW);
+            self.floor_quad(m, self.s_end - PLATE_M, self.s_end - PLATE_M + 0.06, xs0, xs1, self.floor_y + 0.0032, YELLOW);
         }
         // the steps, one pitch apart along the run from under the top plate to under the bottom one (the
         // flat steps, the incline and the flat steps again: each tread at its back's height on the noses' path,
