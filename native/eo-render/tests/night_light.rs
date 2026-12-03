@@ -52,3 +52,24 @@ fn the_night_light_compiles_in_with_its_switch_and_out_without() {
         });
     }
 }
+
+/// (`--night-light`) The light gather (sky_lights.wgsl, its block selected by text: the
+/// gather takes none of the look's constants) validates with the switch's palette hunk in
+/// and out, and without the switch carries none of it.
+#[test]
+fn the_gather_validates_with_the_switch_and_without() {
+    for night_light in [false, true] {
+        let f = ShaderFeatures { night_light, ..ShaderFeatures::ALL };
+        let src = look::with_shader_features(f, || {
+            format!(
+                "{}\n{}\nconst LT_TILE_M: f32 = 1.0;\n{}{}",
+                include_str!("../src/sky_common.wgsl"),
+                eo_render::sky::sea_wgsl(),
+                eo_render::shop_lights::wgsl() + &eo_render::sky::cine_lamps_wgsl(true) + &eo_render::sky::night_photometry_wgsl() + &eo_render::sky::lamp_bounce_wgsl() + &eo_render::sky::lamp_units_wgsl(),
+                look::sf_select(include_str!("../src/sky_lights.wgsl"))
+            )
+        });
+        validate(&format!("gather (night_light {night_light})"), &src);
+        assert_eq!(src.contains("(`--night-light`, an append-only hunk"), night_light, "the palette hunk");
+    }
+}
