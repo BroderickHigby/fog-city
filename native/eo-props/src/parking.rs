@@ -251,6 +251,18 @@ pub fn kerb_mouths(w: &PropsWorld) -> &HashMap<(u32, i8), Vec<[f64; 2]>> {
                 }
             }
         }
+        // (`--street-dress`) the kit garages' kerb cuts (eo-street `street_dress`), flares
+        // included, are mouths too: no car parks across them, no tree stands in them.
+        // eo-street's side 0 (the `+half` side) is side +1 here. Off: none.
+        if eo_street::street_dress::street_dress() {
+            for (ei, e) in plan.entries.iter().enumerate() {
+                for (k, side) in [(0usize, 1i8), (1, -1)] {
+                    for [flare_lo, _, _, flare_hi] in eo_street::street_dress::garage_cuts(e, k) {
+                        windows.entry((ei as u32, side)).or_default().push([flare_lo - clear, flare_hi + clear]);
+                    }
+                }
+            }
+        }
         windows
     })
 }
