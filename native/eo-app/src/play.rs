@@ -853,6 +853,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--streetscape-look" | "--no-streetscape-look" => {}
             "--facade-glass" | "--no-facade-glass" | "--far-facades" | "--no-far-facades" => {}
             "--far-city" | "--no-far-city" => {} // read by eo_render::facade::far_city_from_args (and the far plane below)
+            "--night-light" | "--no-night-light" => {} // (the night-light track; off by default) read by eo_sky::night::night_light
             "--traffic-street-plan" | "--no-traffic-street-plan" => g.traffic_street_plan = Some(s == "--traffic-street-plan"),
             "--no-traffic-passing" | "--no-traffic-model-footprints"
             | "--no-traffic-recycle-spread" | "--no-traffic-lane-openings"

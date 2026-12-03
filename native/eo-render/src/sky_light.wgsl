@@ -68,6 +68,11 @@ const SKY_CINE_SPEC_CAP: f32 = 16.0;
 
 /// The cobra head's intensity over its nadir's toward `-l` (eo-sky `cobra_shape`).
 fn sky_cine_cobra(l: vec3<f32>, dir: vec3<f32>) -> f32 {
+// sf:NIGHT_LIGHT+
+    if (SF_NIGHT_LIGHT) {
+        return sky_nl_cobra(l, dir); // (`--night-light`) the pool as RP-8 draws it
+    }
+// sf:end
     let c = l.y;
     let ax = dir.xz;
     var along2 = SKY_CINE_COBRA_ROUND;
@@ -106,6 +111,11 @@ fn sky_head_glare(glare: f32, dep: f32) -> f32 {
 /// The low beam's vertical and horizontal shape (eo-sky `low_beam_shape`):
 /// `dep` deg below the horizontal, `h` deg right of the axis.
 fn sky_cine_low_beam(dep: f32, h: f32) -> f32 {
+// sf:NIGHT_LIGHT+
+    if (SF_NIGHT_LIGHT) {
+        return sky_nl_low_beam(dep, h); // (`--night-light`) its edge on the road
+    }
+// sf:end
     let cut = mix(SKY_CINE_BEAM_CUT.x, SKY_CINE_BEAM_CUT.y, smoothstep(0.0, SKY_CINE_BEAM_STEP, h));
     let under = smoothstep(cut, cut + SKY_CINE_BEAM_EDGE, dep);
     let x = (h - SKY_CINE_BEAM_HOT.x) / SKY_CINE_BEAM_HOT.y;
@@ -113,6 +123,60 @@ fn sky_cine_low_beam(dep: f32, h: f32) -> f32 {
     let fall = select(1.0, (2.5 / max(dep, 1e-3)) * (2.5 / max(dep, 1e-3)), dep > 2.5);
     return mix(sky_head_glare(SKY_CINE_BEAM_GLARE, dep), hot * fall, under);
 }
+// sf:NIGHT_LIGHT+
+// ---- (`--night-light`, the night-light track; eo-sky `cine_lamps::nl_*`, its values kept
+// equal by eo-render tests/cine_lamps.rs) ----
+// The low beam as the road shows it: the regulation cut-off is a tenth of a degree sharp
+// on the aiming screen, but a moving car pitches +-0.5 deg on its springs and the road's
+// grade bends under it (SAE J1383 aim tolerance +-0.4 deg; INFERRED: 1.2 deg in all), so
+// on the asphalt the beam's edge fades over tens of metres instead of a line; the
+// foreground's (2.5 deg / depression)^2 joins the hot spot without a knee. A dry road's
+// sheen toward the eye stays within the CIE's reflection tables: the R3 class's
+// luminance coefficient toward a standard observer rises to ~1-2.5 cd m^-2 lx^-1 at the
+// most grazing light (CIE 144:2001 r-table, beta 0, tan gamma 6-12; INFERRED 1.5), where
+// the GGX lobe widened by the lamp gave up to SKY_CINE_SPEC_CAP (16): a white patch.
+const SKY_NL_BEAM_EDGE: f32 = 1.2;
+const SKY_NL_BEAM_EDGE_ABOVE: f32 = 0.25;
+const SKY_NL_ROAD_Q_MAX: f32 = 1.5;
+/// A props street light's spot (the JS practical's cone): its penumbra over this share of the cone.
+const SKY_NL_SPOT_PENUMBRA: f32 = 0.6;
+
+/// (`--night-light`) `sky_cine_low_beam` with the cut-off's edge on the road and a smooth foreground.
+fn sky_nl_low_beam(dep: f32, h: f32) -> f32 {
+    let cut = mix(SKY_CINE_BEAM_CUT.x, SKY_CINE_BEAM_CUT.y, smoothstep(0.0, SKY_CINE_BEAM_STEP, h));
+    let under = smoothstep(cut - SKY_NL_BEAM_EDGE_ABOVE * SKY_NL_BEAM_EDGE, cut + (1.0 - SKY_NL_BEAM_EDGE_ABOVE) * SKY_NL_BEAM_EDGE, dep);
+    let x = (h - SKY_CINE_BEAM_HOT.x) / SKY_CINE_BEAM_HOT.y;
+    let hot = SKY_CINE_BEAM_SPREAD + (1.0 - SKY_CINE_BEAM_SPREAD) * exp(-x * x);
+    let q = max(dep, 0.0) / 2.5;
+    let q2 = q * q;
+    let fall = inverseSqrt(sqrt(1.0 + q2 * q2 * q2 * q2)); // a soft minimum of 1 and (2.5 / dep)^2
+    return mix(sky_head_glare(SKY_CINE_BEAM_GLARE, dep), hot * fall, under);
+}
+
+// The cobra head's pool as RP-8 draws it (eo-sky `cine_lamps::nl_cobra_shape`): the
+// batwing's gain 2.2 -> 1.0 and its roll-offs opened, the nadir kept at the RP-8 peak, so
+// each pool shows its inverse square and the pools overlap (avg 9-17 lux, 3-4.5:1 to min).
+const SKY_NL_COBRA_GAIN: f32 = 1.0;
+const SKY_NL_COBRA_ALONG_COS: vec2<f32> = vec2<f32>(0.6427876, 0.1736482);
+const SKY_NL_COBRA_ACROSS_COS: vec2<f32> = vec2<f32>(0.7660444, 0.3090170);
+/// A low beam's horizontal cone on the road: its outer edge at this many times the record's.
+const SKY_NL_BEAM_SIDE_WIDEN: f32 = 1.5;
+
+/// (`--night-light`) `sky_cine_cobra` with the NL gain and roll-offs.
+fn sky_nl_cobra(l: vec3<f32>, dir: vec3<f32>) -> f32 {
+    let c = l.y;
+    let ax = dir.xz;
+    var along2 = SKY_CINE_COBRA_ROUND;
+    if (dot(ax, ax) > 1e-6) {
+        let hd = -l.xz;
+        let k = dot(hd, ax);
+        along2 = k * k / max(dot(hd, hd) * dot(ax, ax), 1e-12);
+    }
+    let lo = mix(SKY_NL_COBRA_ACROSS_COS.x, SKY_NL_COBRA_ALONG_COS.x, along2);
+    let hi = mix(SKY_NL_COBRA_ACROSS_COS.y, SKY_NL_COBRA_ALONG_COS.y, along2);
+    return (1.0 + SKY_NL_COBRA_GAIN * max(1.0 - c * c, 0.0) * along2) * smoothstep(hi, lo, c);
+}
+// sf:end
 
 // ---- (`--weather damp` and `--look cinematic`, stage L3; eo-sky `cine_wet`,
 // its values kept equal by eo-render tests/cine_wet.rs) ----
@@ -502,12 +566,31 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
                 let hr = vec2<f32>(-ha.y, ha.x);
                 vert = sky_cine_low_beam(dep, atan2(dot(hl, hr), dot(hl, ha)) * 57.29578);
             }
+// sf:NIGHT_LIGHT+
+            if (SF_NIGHT_LIGHT && cine) {
+                // (`--night-light`) the cone's outer edge opened (its foreground's spread), so the
+                // pool fades sideways into the road instead of ending in two lines from the car
+                let wide = cos(min(acos(clamp(li.cos_outer, -1.0, 1.0)) * SKY_NL_BEAM_SIDE_WIDEN, 1.5));
+                let side_nl = smoothstep(wide, li.cos_inner, dot(hl, ha));
+                shape = vert * side_nl * near * near;
+            } else {
+// sf:end
             shape = vert * side * near * near;
+// sf:NIGHT_LIGHT+
+            }
+// sf:end
         } else if (li.kind >= 3u) {
             // A props street light: the JS lamp practical's spot (three.js
             // SpotLight: smoothstep(cos angle, cos (angle (1 - penumbra))));
             // a shop window's light (kind 4, `--shop-light`) its window's lobe the same way.
             shape = smoothstep(li.cos_outer, li.cos_inner, ca);
+// sf:NIGHT_LIGHT+
+            if (SF_NIGHT_LIGHT && li.kind == 3u && li.size > 0.0 && li.dir.y < -0.99) {
+                // (`--night-light`) a props street light hanging straight down: its cone's edge
+                // softened over most of the cone, so its pool falls off instead of ending in a ring
+                shape = smoothstep(li.cos_outer, mix(li.cos_outer, 1.0, SKY_NL_SPOT_PENUMBRA), ca);
+            }
+// sf:end
             if (SF_CAR_LAMPS && li.kind == SF_REAR_LAMP_KIND) {
                 shape = sf_rear_lamp_shape(-l, li.dir); // (`--car-lamps`) a car's rear lamp's field (agents.rs)
             }
@@ -644,6 +727,11 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
             } else if (is_neon || is_shop) {
                 spec = min(spec, vec3<f32>(4.0));
             }
+// sf:NIGHT_LIGHT+
+            if (SF_NIGHT_LIGHT && (li.kind <= 1u || li.kind == 3u) && n.y > 0.7 && rough > 0.3) {
+                spec = min(spec, vec3<f32>(SKY_NL_ROAD_Q_MAX)); // (`--night-light`) a dry road's sheen within the CIE's tables
+            }
+// sf:end
 // sf:SUPERMARKET+
             if (!cine && interior_diffuser) {
                 spec = min(spec, vec3<f32>(1.6));

@@ -876,6 +876,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-probe" => a.look.facade &= !eo_render::facade::RUN_PROBE, // facade
             "--no-lamp-spread" => {} // read by eo_render::sky::lamp_spread_enabled
             "--no-far-street-light" => {} // read by eo_render::sky::far_street_light_enabled
+            "--night-light" | "--no-night-light" => {} // (the night-light track; off by default) read by eo_sky::night::night_light
             // test-locked & experimental facade switches (`--aaa-buildings` expands the rest via `eo_render::facade::set_play_defaults`)
             "--facade-glass" | "--no-facade-glass" | "--far-facades" | "--no-far-facades"
             | "--facade-weather" | "--no-facade-weather" | "--canyon-glass" | "--no-canyon-glass"

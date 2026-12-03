@@ -77,9 +77,67 @@ fn lk_far_street_light(world: vec3<f32>, eye: vec3<f32>) -> vec3<f32> {
         return vec3<f32>(0.0);
     }
     let uv = (world.xz - vec2<f32>(LK_LAMP_MAP_ORIGIN_M)) / (LK_LAMP_MAP_TEXEL_M * LK_LAMP_MAP_SIZE);
-    let lux = textureSampleLevel(lk_lamp_map, lk_ao_samp, uv, 0.0).r;
+    var lux = textureSampleLevel(lk_lamp_map, lk_ao_samp, uv, 0.0).r;
+// sf:NIGHT_LIGHT+
+    if (SF_NIGHT_LIGHT) {
+        // (`--night-light`) the map read through a cubic B-spline (Sigg & Hadwiger 2005: four
+        // bilinear taps), a bell as wide as a pool's shoulder, in place of the bilinear tent
+        // whose 8 m texels drew each far pool as a flat-topped diamond and a street of them
+        // as one slab; each pool's peak over the street's mean restored (`lk_nl_far_pools`),
+        // so far streets read as chains of pools.
+        lux = lk_nl_far_pools(world.xz);
+    }
+// sf:end
     return skyu.spare.rgb * (lux * w / LK_PI);
 }
+// sf:NIGHT_LIGHT+
+/// (`--night-light`) The pools' contrast against the street's mean two texels each way:
+/// the cobra heads' pools stand ~1.6-2.5 x a lit street's mean (RP-8's 3:1 average to
+/// minimum); the batwing the map is baked with (sky.rs `bake_lamp_map`) flattens them to
+/// ~1.2 x. INFERRED: a power of 1.6 about the local mean.
+const LK_NL_FAR_CONTRAST: f32 = 0.6;
+
+/// (`--night-light`) The lamp map's lux at `p` (m, x and z) through a cubic B-spline.
+fn lk_nl_bspline(p: vec2<f32>) -> f32 {
+    let t = (p - vec2<f32>(LK_LAMP_MAP_ORIGIN_M)) / LK_LAMP_MAP_TEXEL_M - 0.5;
+    let i = floor(t);
+    let f = t - i;
+    let f2 = f * f;
+    let f3 = f2 * f;
+    let w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0;
+    let w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+    let w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0;
+    let w3 = f3 / 6.0;
+    let g0 = w0 + w1;
+    let g1 = w2 + w3;
+    let h0 = (i + 0.5 + w1 / g0 - 1.0) / LK_LAMP_MAP_SIZE;
+    let h1 = (i + 0.5 + w3 / g1 + 1.0) / LK_LAMP_MAP_SIZE;
+    let a = textureSampleLevel(lk_lamp_map, lk_ao_samp, vec2<f32>(h0.x, h0.y), 0.0).r;
+    let b = textureSampleLevel(lk_lamp_map, lk_ao_samp, vec2<f32>(h1.x, h0.y), 0.0).r;
+    let c = textureSampleLevel(lk_lamp_map, lk_ao_samp, vec2<f32>(h0.x, h1.y), 0.0).r;
+    let d = textureSampleLevel(lk_lamp_map, lk_ao_samp, vec2<f32>(h1.x, h1.y), 0.0).r;
+    return g0.y * (g0.x * a + g1.x * b) + g1.y * (g0.x * c + g1.x * d);
+}
+
+/// (`--night-light`) The far street's lux at `p`: the B-spline's, its contrast about the
+/// street's local mean raised by `LK_NL_FAR_CONTRAST` (a pool's centre gains, the gap between
+/// poles loses), held to 0.25-2.5 x that mean so a lone lamp's rim does not ring.
+fn lk_nl_far_pools(p: vec2<f32>) -> f32 {
+    let e = lk_nl_bspline(p);
+    let s = 2.0 * LK_LAMP_MAP_TEXEL_M;
+    let o = vec2<f32>(LK_LAMP_MAP_ORIGIN_M);
+    let k = 1.0 / (LK_LAMP_MAP_TEXEL_M * LK_LAMP_MAP_SIZE);
+    let m = 0.25 * (textureSampleLevel(lk_lamp_map, lk_ao_samp, (p + vec2<f32>(s, 0.0) - o) * k, 0.0).r
+        + textureSampleLevel(lk_lamp_map, lk_ao_samp, (p - vec2<f32>(s, 0.0) - o) * k, 0.0).r
+        + textureSampleLevel(lk_lamp_map, lk_ao_samp, (p + vec2<f32>(0.0, s) - o) * k, 0.0).r
+        + textureSampleLevel(lk_lamp_map, lk_ao_samp, (p - vec2<f32>(0.0, s) - o) * k, 0.0).r);
+    let mean = 0.5 * (e + m);
+    if (mean <= 1e-4) {
+        return e;
+    }
+    return mean * clamp(pow(max(e, 0.0) / mean, 1.0 + LK_NL_FAR_CONTRAST), 0.25, 2.5);
+}
+// sf:end
 
 // the physical daylight's weight in this frame (eo-look `phys`; 0 with the rig's light,
 // and compiled out with `--no-phys-sky` at start: look.rs `ShaderFeatures::phys_sky`)

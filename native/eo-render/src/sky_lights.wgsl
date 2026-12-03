@@ -304,6 +304,14 @@ fn lt_cine_lamp(l: ptr<function, SkyLight>, head: vec3<f32>, h: f32, tint: u32, 
     } else {
         (*l).color = LT_CINE_TINTS[t] * lum;
     }
+// sf:NIGHT_LIGHT+
+    // (`--night-light`, an append-only hunk of the night-light track) the street's own
+    // palette (eo-sky `cine_lamps::street_tint`: SFPUC's 3000 K LED on most streets, the
+    // 4000 K and the sodium heads its streets keep, a historic globe's 2700 K), as an eye
+    // adapted to 3000 K sees it, in place of the per-pole mix (56 % at ~5100 K: SFPUC's
+    // standard is 3000 K, eo-sky `lights::SF_LED_CCT_K`): warm pools against the night's fill.
+    (*l).color = LT_CINE_TINTS[t] * lum;
+// sf:end
     let ax = select(vec2<f32>(0.0), st.zw * LT_CINE_AXIS_TILT, st.y > 0.5 && !round);
     (*l).dir = normalize(vec3<f32>(ax.x, -1.0, ax.y));
     (*l).range = h * LT_CINE_RANGE_MH;
