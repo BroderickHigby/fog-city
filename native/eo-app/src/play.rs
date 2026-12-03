@@ -799,6 +799,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--supermarket" | "--no-supermarket" => a.supermarket = s == "--supermarket",
             // (`--audio-cues`; off by default, not part of the play look) the procedural sound cues.
             "--audio-cues" | "--no-audio-cues" => a.audio_cues = s == "--audio-cues",
+            // (`--rt-contact`; off by default, not part of the play look) traced contact grounding.
+            "--rt-contact" | "--no-rt-contact" => a.look.rt_contact = s == "--rt-contact",
             "--crowd" | "--no-crowd" => {
                 let on = s == "--crowd";
                 g.crowd = Some(on);
