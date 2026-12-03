@@ -179,16 +179,37 @@ pub fn build_blocks_and_sidewalks(
         let kerb_inner = inset_polygon(&face, curb_h);
         let fbb = crate::geom2d::bbox(&face);
         let mut incident_walk = default_walk;
-        for (tc, sec) in jlayout.trimmed_corridors.iter().zip(sections.iter()) {
+        let mut touches_motorway = false;
+        let mut touches_curbed_walk = false;
+        for (tc, (c, sec)) in jlayout
+            .trimmed_corridors
+            .iter()
+            .zip(net.corridors.iter().zip(sections.iter()))
+        {
             if tc.level_id != 0 || tc.carriageway_polygon.len() < 3 {
                 continue;
             }
             if crate::geom2d::bboxes_overlap(fbb, crate::geom2d::bbox(&tc.carriageway_polygon), 2.5) {
+                let near_face = face.iter().any(|&v| {
+                    crate::geom2d::distance_to_ring_boundary(v, &tc.carriageway_polygon) <= 2.0
+                });
+                if near_face {
+                    if c.is_motorway_or_ramp() {
+                        touches_motorway = true;
+                    } else if sec.has_kerb && (sec.walk_left_m > 0.1 || sec.walk_right_m > 0.1) {
+                        touches_curbed_walk = true;
+                    }
+                }
                 let w = sec.walk_left_m.max(sec.walk_right_m);
                 if w.is_finite() && w > incident_walk {
                     incident_walk = w.min(12.0);
                 }
             }
+        }
+        // Never pave an enclosed freeway gore / viaduct abutment pit bordered by motorways/ramps
+        // (e.g. Presidio Pkwy bridge abutment cavity) as a 3 ft scored urban concrete sidewalk!
+        if touches_motorway && (!touches_curbed_walk || area_m2 < 3_500.0) {
+            continue;
         }
         let total_sw = (curb_h + furn_w + through_w).max(incident_walk);
         let furn_inner = inset_polygon(&face, curb_h + furn_w);

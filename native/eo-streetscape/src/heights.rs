@@ -133,9 +133,11 @@ pub struct HeightSolution {
 
 impl HeightSolution {
     /// Exact cambered carriageway height at lateral offset `u` from centerline (`|u| <= half`).
+    /// Caps crown height to a realistic single-carriageway half-width (`<= 4.5 m`, ~9 cm max)
+    /// so wide 6-lane boulevards never form a 25 cm hump or cliff step where side streets join.
     pub fn cross_section_y(&self, datum: f64, u: f64, half: f64, has_kerb: bool) -> f64 {
         let a = u.abs().min(half);
-        let crown = self.cross_slope * half;
+        let crown = self.cross_slope * half.min(4.5);
         if !has_kerb {
             return datum + crown * (1.0 - a / half.max(0.1));
         }
@@ -158,33 +160,31 @@ impl HeightSolution {
         self.curb_top_y(datum) + self.sidewalk_cross_slope * dist_from_kerb.max(0.0)
     }
 
-    /// Evaluate smooth harmonic / Coons-like boundary-interpolating elevation inside a
-    /// junction area, pinning every leg mouth's exact cambered `(left_gutter, crown, right_gutter)`
-    /// points so every corridor-junction mouth welds with 0.000 m vertical step even on steep hills!
-    pub fn junction_surface_y(&self, j: &JunctionArea, xz: P2) -> f64 {
-        let center_y = self.cluster_datums.get(j.cluster_idx).copied().unwrap_or(0.0);
-        self.junction_surface_y_anchored(j, xz, center_y)
-    }
-
-    /// Terrain-aware variant of `junction_surface_y`: for ground-level junctions on steep hills,
-    /// anchors interior relief softly to `terrain.sample_ground(xz) + road_lift_m` rather than a
-    /// single constant `center_y` so wide intersections follow the real hillside without forming
-    /// flat shelves or tile-border steps, while still Dirichlet-pinning every leg mouth to 0.000 m!
     pub fn junction_surface_y_with_terrain(
         &self,
         j: &JunctionArea,
         xz: P2,
         terrain: &dyn ElevationSampler,
     ) -> f64 {
-        let anchor_y = if j.level_id == 0 {
-            terrain.sample_ground(xz[0], xz[1]) + self.road_lift_m
-        } else {
-            self.cluster_datums.get(j.cluster_idx).copied().unwrap_or(0.0)
-        };
-        self.junction_surface_y_anchored(j, xz, anchor_y)
+        if j.level_id == 0 {
+            return self.junction_surface_y_anchored(j, xz, terrain.sample_ground(xz[0], xz[1]) + self.road_lift_m, Some(terrain));
+        }
+        let center_y = self.cluster_datums.get(j.cluster_idx).copied().unwrap_or(0.0);
+        self.junction_surface_y_anchored(j, xz, center_y, None)
     }
 
-    fn junction_surface_y_anchored(&self, j: &JunctionArea, xz: P2, anchor_y: f64) -> f64 {
+    pub fn junction_surface_y(&self, j: &JunctionArea, xz: P2) -> f64 {
+        let center_y = self.cluster_datums.get(j.cluster_idx).copied().unwrap_or(0.0);
+        self.junction_surface_y_anchored(j, xz, center_y, None)
+    }
+
+    fn junction_surface_y_anchored(
+        &self,
+        j: &JunctionArea,
+        xz: P2,
+        anchor_y: f64,
+        terrain: Option<&dyn ElevationSampler>,
+    ) -> f64 {
         if j.leg_mouths.is_empty() {
             return anchor_y;
         }
@@ -200,7 +200,6 @@ impl HeightSolution {
             } else {
                 prof.stations_s.last().copied().unwrap_or(0.0)
             };
-            let datum = prof.datum_at_s(s_mouth);
             let ab = [m.right_pt[0] - m.left_pt[0], m.right_pt[1] - m.left_pt[1]];
             let ab_len2 = ab[0] * ab[0] + ab[1] * ab[1];
             let mouth_w = ab_len2.sqrt();
@@ -217,6 +216,11 @@ impl HeightSolution {
             };
             let qx = m.left_pt[0] + ab[0] * t;
             let qz = m.left_pt[1] + ab[1] * t;
+            let datum = if let (0, Some(terr)) = (j.level_id, terrain) {
+                terr.sample_ground(qx, qz) + self.road_lift_m
+            } else {
+                prof.datum_at_s(s_mouth)
+            };
             let u_at_t = (t - 0.5) * mouth_w;
             let py = self.cross_section_y(datum, u_at_t, half, has_kerb);
             let d2 = (xz[0] - qx).powi(2) + (xz[1] - qz).powi(2);

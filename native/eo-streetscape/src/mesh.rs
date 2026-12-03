@@ -497,10 +497,17 @@ pub fn build_meshes_lod(
                     (h - u.abs()).max(0.0) as f32
                 };
 
-                let p00 = [edge_lo[i][0], heights.cross_section_y(da, u_lo_a, half_for(u_lo_a, hl_a, hr_a), sec.has_kerb), edge_lo[i][1]];
-                let p01 = [edge_hi[i][0], heights.cross_section_y(da, u_hi_a, half_for(u_hi_a, hl_a, hr_a), sec.has_kerb), edge_hi[i][1]];
-                let p10 = [edge_lo[i + 1][0], heights.cross_section_y(db, u_lo_b, half_for(u_lo_b, hl_b, hr_b), sec.has_kerb), edge_lo[i + 1][1]];
-                let p11 = [edge_hi[i + 1][0], heights.cross_section_y(db, u_hi_b, half_for(u_hi_b, hl_b, hr_b), sec.has_kerb), edge_hi[i + 1][1]];
+                let datum_at = |p2: P2, fallback_d: f64| -> f64 {
+                    if c.level_id == 0 {
+                        terrain.sample_ground(p2[0], p2[1]) + heights.road_lift_m
+                    } else {
+                        fallback_d
+                    }
+                };
+                let p00 = [edge_lo[i][0], heights.cross_section_y(datum_at(edge_lo[i], da), u_lo_a, half_for(u_lo_a, hl_a, hr_a), sec.has_kerb), edge_lo[i][1]];
+                let p01 = [edge_hi[i][0], heights.cross_section_y(datum_at(edge_hi[i], da), u_hi_a, half_for(u_hi_a, hl_a, hr_a), sec.has_kerb), edge_hi[i][1]];
+                let p10 = [edge_lo[i + 1][0], heights.cross_section_y(datum_at(edge_lo[i + 1], db), u_lo_b, half_for(u_lo_b, hl_b, hr_b), sec.has_kerb), edge_lo[i + 1][1]];
+                let p11 = [edge_hi[i + 1][0], heights.cross_section_y(datum_at(edge_hi[i + 1], db), u_hi_b, half_for(u_hi_b, hl_b, hr_b), sec.has_kerb), edge_hi[i + 1][1]];
 
                 let stop_dist = |s_val: f64| -> f32 {
                     if !is_lane {
@@ -550,7 +557,11 @@ pub fn build_meshes_lod(
                                 let (sp, up) = project_point_to_polyline(p2, &tc.centerline)
                                     .map(|(s, u, _, _)| (s, u))
                                     .unwrap_or((sa, u_lo_a));
-                                let d_v = prof.datum_at_s(sp);
+                                let d_v = if c.level_id == 0 {
+                                    terrain.sample_ground(p2[0], p2[1]) + heights.road_lift_m
+                                } else {
+                                    prof.datum_at_s(sp)
+                                };
                                 let h_v = if up >= 0.0 {
                                     sec.carriageway_half_right_at(s0 + sp)
                                 } else {
@@ -588,9 +599,13 @@ pub fn build_meshes_lod(
         // or (when seam-clipped) interior to a clipped-away edge.
         if sec.has_kerb && c.level_id == 0 {
             let kf_rgba = color_for_surface(SurfaceKind::CurbFace);
-            let pt_in_road = |p: P2| -> bool {
+            let pt_in_or_near_road = |p: P2, margin: f64| -> bool {
                 for j in &jlayout.junctions {
-                    if j.level_id == 0 && j.polygon.len() >= 3 && point_in_polygon(p, &j.polygon) {
+                    if j.level_id == 0
+                        && j.polygon.len() >= 3
+                        && (point_in_polygon(p, &j.polygon)
+                            || (margin > 0.0 && crate::geom2d::distance_to_ring_boundary(p, &j.polygon) <= margin))
+                    {
                         return true;
                     }
                 }
@@ -598,7 +613,9 @@ pub fn build_meshes_lod(
                     if otc.corridor_id == tc.corridor_id || otc.level_id != 0 || otc.carriageway_polygon.len() < 3 {
                         continue;
                     }
-                    if point_in_polygon(p, &otc.carriageway_polygon) {
+                    if point_in_polygon(p, &otc.carriageway_polygon)
+                        || (margin > 0.0 && crate::geom2d::distance_to_ring_boundary(p, &otc.carriageway_polygon) <= margin)
+                    {
                         return true;
                     }
                 }
@@ -613,15 +630,20 @@ pub fn build_meshes_lod(
                 let mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
                 let q1 = [a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25];
                 let q3 = [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75];
-                if pt_in_road(mid) || pt_in_road(q1) || pt_in_road(q3) {
+                // Reject any curb face whose interior or endpoints cross/graze another ground road,
+                // junction mouth, or crosswalk (eliminates stray black curb bars across Geneva & Geary!).
+                if pt_in_or_near_road(mid, 0.35)
+                    || pt_in_or_near_road(q1, 0.25)
+                    || pt_in_or_near_road(q3, 0.25)
+                    || pt_in_or_near_road(a, 0.05)
+                    || pt_in_or_near_road(b, 0.05)
+                {
                     return true;
                 }
-                // Check just outside the kerb (0.35 m into the sidewalk side): if even the
-                // outward side sits on another road/junction, this is an internal overlap seam!
                 let dir = normalize(sub(b, a));
                 let out_n = if side_k == 1 { right_normal(dir) } else { crate::geom2d::left_normal(dir) };
-                let out_probe = add(mid, scale(out_n, 0.35));
-                if pt_in_road(out_probe) {
+                let out_probe = add(mid, scale(out_n, 0.45));
+                if pt_in_or_near_road(out_probe, 0.0) {
                     return true;
                 }
                 if tc.seam_clipped && tc.carriageway_polygon.len() >= 3 {
@@ -642,8 +664,8 @@ pub fn build_meshes_lod(
                     if seg_is_blocked(a, b, side_k) {
                         continue;
                     }
-                    let da = prof.datum_at_s(cum[i]);
-                    let db = prof.datum_at_s(cum[i + 1]);
+                    let da = terrain.sample_ground(a[0], a[1]) + heights.road_lift_m;
+                    let db = terrain.sample_ground(b[0], b[1]) + heights.road_lift_m;
                     let ya_bot = da - heights.gutter_depth_m;
                     let yb_bot = db - heights.gutter_depth_m;
                     let ya_top = heights.curb_top_y(da);
@@ -1034,8 +1056,11 @@ pub fn build_meshes_lod(
             }
             if point_in_polygon(p, &tc.carriageway_polygon) {
                 if let Some((s_proj, u_signed, _, _)) = project_point_to_polyline(p, &tc.centerline) {
-                    let prof = &heights.profiles[tc.corridor_idx];
-                    let datum = prof.datum_at_s(s_proj);
+                    let datum = if level_id == 0 {
+                        terrain.sample_ground(p[0], p[1]) + heights.road_lift_m
+                    } else {
+                        heights.profiles[tc.corridor_idx].datum_at_s(s_proj)
+                    };
                     let half = if u_signed >= 0.0 {
                         sec.carriageway_half_right_at(tc.trim_start_m + s_proj)
                     } else {
@@ -1065,8 +1090,11 @@ pub fn build_meshes_lod(
                 };
                 let excess = (u_signed.abs() - half).max(0.0);
                 if excess <= 0.6 {
-                    let prof = &heights.profiles[tc.corridor_idx];
-                    let datum = prof.datum_at_s(s_proj);
+                    let datum = if level_id == 0 {
+                        terrain.sample_ground(p[0], p[1]) + heights.road_lift_m
+                    } else {
+                        heights.profiles[tc.corridor_idx].datum_at_s(s_proj)
+                    };
                     let y = heights.cross_section_y(datum, u_signed.clamp(-half, half), half, sec.has_kerb) + 0.012;
                     if best_y.map_or(true, |(bd, _)| excess < bd) {
                         best_y = Some((excess, y));
