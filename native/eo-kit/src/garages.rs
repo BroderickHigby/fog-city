@@ -82,7 +82,7 @@ pub fn cache_tag() -> String {
 }
 
 /// The ceilings' version (`--garage-ceiling`): in the kit cache's key with them.
-pub const CEILING_VERSION: u32 = 3;
+pub const CEILING_VERSION: u32 = 4;
 static CEILING: AtomicBool = AtomicBool::new(true);
 static CEILING_PINNED: AtomicU8 = AtomicU8::new(0);
 
@@ -111,7 +111,7 @@ pub fn ceiling() -> bool {
 }
 
 /// The cores' version (`--garage-cores`): in the kit cache's key with them.
-pub const CORES_VERSION: u32 = 4;
+pub const CORES_VERSION: u32 = 5;
 static CORES: AtomicBool = AtomicBool::new(true);
 static CORES_PINNED: AtomicU8 = AtomicU8::new(0);
 
@@ -218,7 +218,7 @@ pub fn bays() -> bool {
 }
 
 /// The pillars' version (`--garage-pillars`): in the kit cache's key with them.
-pub const PILLARS_VERSION: u32 = 2;
+pub const PILLARS_VERSION: u32 = 3;
 static PILLARS: AtomicBool = AtomicBool::new(true);
 static PILLARS_PINNED: AtomicU8 = AtomicU8::new(0);
 
@@ -381,7 +381,7 @@ pub fn aisle_arrows() -> bool {
 }
 
 /// The decks' finish's version (`--garage-deck-finish`): in the kit cache's key with it.
-pub const FINISH_VERSION: u32 = 2;
+pub const FINISH_VERSION: u32 = 3;
 static FINISH: AtomicBool = AtomicBool::new(true);
 static FINISH_PINNED: AtomicU8 = AtomicU8::new(0);
 

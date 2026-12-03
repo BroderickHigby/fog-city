@@ -182,9 +182,18 @@ pub fn spec(c: &Classified, frame: &Frame) -> J {
                 ("pipe-grey", "painted-steel-light@ffffff"),
                 ("conduit", "painted-steel-light@f2f2f2"),
                 ("hanger", "painted-steel-light@e2e2e2"),
+                // (BP-01C column MEP downspouts & fire standpipes, INFERRED)
+                ("fire-pipe", "painted-white@9a2622"),
+                ("drain-pipe", "painted-steel-mid@4e5358"),
             ] {
                 m.insert(slot.into(), json!(name));
             }
+        }
+    }
+    if crate::garages::deck_finish() {
+        if let Some(m) = out.get_mut("materials").and_then(|m| m.as_object_mut()) {
+            // (BP-06C precast concrete wheel stops, INFERRED)
+            m.insert("wheel-stop".into(), json!("painted-concrete@bcb8b0"));
         }
     }
     if crate::garages::cores() {
@@ -195,14 +204,16 @@ pub fn spec(c: &Classified, frame: &Frame) -> J {
                 ("core-door", "painted-steel-mid"),
                 ("lift-door", "painted-steel-light@e4e8ec"),
                 ("lift-trim", "painted-steel@484d52"),
-                // (the lift lobbies, per BP-06C & BP-01C: teal sign plate, green stair exit sign,
-                // domed 6" pipe bollards w/ bolted base plates & reflective white collar bands,
-                // spun brushed-stainless Ø500x900 mm lobby bin w/ rubber plinth & recessed throat)
+                // (the lift lobbies, per BP-06C & BP-01C: raised concrete apron w/ safety-yellow curb,
+                // weathered teal sign plate, green stair EXIT sign, domed 6" pipe bollards w/ bolted
+                // base plates & reflective white collar bands, spun brushed-stainless Ø500x900 mm bin)
+                ("lobby-apron", "painted-concrete@c2bfb8"),
+                ("lobby-curb", "painted-white@d8a822"),
                 ("bollard", "painted-steel-light"),
                 ("bollard-plate", "painted-steel@484d52"),
                 ("bollard-band", "painted-white@f4f6f8"),
-                ("lobby-sign", "painted-white@1e5d63"),
-                ("exit-sign", "painted-white@1f7a3e"),
+                ("lobby-sign", "painted-white@22555a"),
+                ("exit-sign", "painted-white@226c3a"),
                 ("bin", "painted-steel-light@e8ecf0"),
                 ("bin-plinth", "painted-steel@2a2d30"),
                 ("bin-throat", "painted-steel@16181a"),
@@ -695,31 +706,44 @@ pub fn build_cores(plan: &mut Plan, frame: &Frame, cores: &[Core], storeys: &[cr
         // each deck's face: the storeys from their deck to their soffit, the roof's to the headhouse's top
         let levels: Vec<(usize, f64, f64)> = storeys.iter().map(|st| (st.index, base_y + st.y0, base_y + st.y1 - SLAB_M)).chain(std::iter::once((top.index + 1, roof, head))).collect();
         for (k, y0, y1) in levels {
+            // (BP-01C) Lift lobbies stand on a raised 12 cm concrete apron with a safety-yellow curb
+            // face along the drive edge (INFERRED).
+            let apron_h = if c.lift && k <= top.index { 0.12 } else { 0.0 };
+            let floor_y = y0 + apron_h;
+            if apron_h > 0.0 {
+                let edge_w = w0 - LOBBY_DEPTH_M + BOLLARD_D_M * 0.5;
+                plan.add_box(&e.basis, PartArgs::new("lobby-apron", "lobby-apron", s0, s1, y0, floor_y, edge_w + 0.08, w0).meta(meta("lobby-apron", Some(k))));
+                plan.add_box(&e.basis, PartArgs::new("lobby-curb", "lobby-curb", s0, s1, y0, floor_y, edge_w, edge_w + 0.08).meta(meta("lobby-curb", Some(k))));
+            }
             let mut from = s0 + t;
             for &(dm, dw, slot) in &doors {
                 let (d0, d1) = (dm - dw / 2.0, dm + dw / 2.0);
                 plan.add_box(&e.basis, PartArgs::new("core-face", "core-face", from, d0, y0, y1, w0, w0 + t).meta(meta("core-face", Some(k))));
-                plan.add_box(&e.basis, PartArgs::new("core-face", "core-face", d0, d1, (y0 + DOOR_H_M).min(y1), y1, w0, w0 + t).meta(meta("core-face", Some(k))));
-                // the leaf, set in half the wall
-                let dh = (y0 + DOOR_H_M).min(y1);
-                plan.add_box(&e.basis, PartArgs::new("core-door", slot, d0, d1, y0, dh, w0 + t / 2.0, w0 + t).meta(meta("core-door", Some(k))));
-                // (BP-01C) elevator doors: dark center-parting reveal seam, head frame & overhead lantern bezel;
+                let dh = (floor_y + DOOR_H_M).min(y1);
+                plan.add_box(&e.basis, PartArgs::new("core-face", "core-face", d0, d1, dh, y1, w0, w0 + t).meta(meta("core-face", Some(k))));
+                // the leaf, deeply recessed into the CMU wall opening with dark steel jamb surround
+                plan.add_box(&e.basis, PartArgs::new("core-door", slot, d0, d1, floor_y, dh, w0 + t * 0.62, w0 + t).meta(meta("core-door", Some(k))));
+                // Recessed side & head metal jamb surround on every door (BP-01C, INFERRED)
+                plan.add_box(&e.basis, PartArgs::new("lift-trim", "lift-trim", d0 - 0.045, d0 + 0.015, floor_y, dh + 0.04, w0 - 0.015, w0 + t * 0.64).meta(meta("lift-trim", Some(k))));
+                plan.add_box(&e.basis, PartArgs::new("lift-trim", "lift-trim", d1 - 0.015, d1 + 0.045, floor_y, dh + 0.04, w0 - 0.015, w0 + t * 0.64).meta(meta("lift-trim", Some(k))));
+                plan.add_box(&e.basis, PartArgs::new("lift-trim", "lift-trim", d0 - 0.045, d1 + 0.045, dh - 0.04, dh + 0.045, w0 - 0.015, w0 + t * 0.64).meta(meta("lift-trim", Some(k))));
+                // (BP-01C) elevator doors: dark center-parting reveal seam & overhead lantern bezel;
                 // stairwell fire doors: stainless steel panic push-bar at ADA 0.98 m height (INFERRED).
                 if slot == "lift-door" {
-                    plan.add_box(&e.basis, PartArgs::new("lift-trim", "lift-trim", dm - 0.008, dm + 0.008, y0, dh, w0 + t / 2.0 - 0.008, w0 + t / 2.0 + 0.004).meta(meta("lift-trim", Some(k))));
-                    plan.add_box(&e.basis, PartArgs::new("lift-trim", "lift-trim", d0 - 0.04, d1 + 0.04, dh - 0.04, dh + 0.04, w0 - 0.015, w0 + t / 2.0).meta(meta("lift-trim", Some(k))));
+                    plan.add_box(&e.basis, PartArgs::new("lift-trim", "lift-trim", dm - 0.009, dm + 0.009, floor_y, dh, w0 + t * 0.62 - 0.008, w0 + t * 0.62 + 0.004).meta(meta("lift-trim", Some(k))));
                     if dh + 0.11 < y1 {
-                        plan.add_box(&e.basis, PartArgs::new("lift-trim", "lift-trim", dm - 0.12, dm + 0.12, dh + 0.04, dh + 0.10, w0 - 0.025, w0).meta(meta("lift-trim", Some(k))));
+                        plan.add_box(&e.basis, PartArgs::new("lift-trim", "lift-trim", dm - 0.12, dm + 0.12, dh + 0.045, dh + 0.10, w0 - 0.025, w0).meta(meta("lift-trim", Some(k))));
                     }
                 } else {
-                    plan.add_box(&e.basis, PartArgs::new("lift-trim", "bin", d0 + 0.12, d1 - 0.12, y0 + 0.95, y0 + 1.02, w0 + t / 2.0 - 0.06, w0 + t / 2.0).meta(meta("lift-trim", Some(k))));
+                    plan.add_box(&e.basis, PartArgs::new("lift-trim", "bin", d0 + 0.12, d1 - 0.12, floor_y + 0.95, floor_y + 1.02, w0 + t * 0.62 - 0.06, w0 + t * 0.62).meta(meta("lift-trim", Some(k))));
                 }
                 from = d1;
             }
             plan.add_box(&e.basis, PartArgs::new("core-face", "core-face", from, s1 - t, y0, y1, w0, w0 + t).meta(meta("core-face", Some(k))));
-            // the stair door's green exit sign over it
+            // the stair door's green EXIT sign over it (lettered by eo-render `garage_stalls::letter_signs`)
             if let Some(&(dm, _, _)) = doors.iter().find(|d| d.2 == "core-door") {
-                plan.add_box(&e.basis, PartArgs::new("exit-sign", "exit-sign", dm - 0.18, dm + 0.18, y0 + DOOR_H_M + 0.08, y0 + DOOR_H_M + 0.28, w0 - 0.08, w0).meta(meta("exit-sign", Some(k))));
+                let ey0 = (floor_y + DOOR_H_M + 0.06).min(y1 - 0.22);
+                plan.add_box(&e.basis, PartArgs::new("exit-sign", "exit-sign", dm - 0.22, dm + 0.22, ey0, (ey0 + 0.20).min(y1 - 0.01), w0 - 0.06, w0).meta(meta("exit-sign", Some(k))));
             }
             if !c.lift {
                 continue;
@@ -727,38 +751,41 @@ pub fn build_cores(plan: &mut Plan, frame: &Frame, cores: &[Core], storeys: &[cr
             // the lift lobby: the sign over its two doors (its words: eo-render `letter_signs`), hall
             // call button plate, BP-06C Ø500x900 mm spun-stainless bin, and BP-06C 6" domed bollards
             let (l0, l1) = (doors[0].0 - doors[0].1 / 2.0, doors[1].0 + doors[1].1 / 2.0);
-            let sy = y0 + DOOR_H_M + 0.12;
+            let sy = (floor_y + DOOR_H_M + 0.08).min(y1 - SIGN_H_M - 0.02);
             if sy + SIGN_H_M < y1 {
                 plan.add_box(&e.basis, PartArgs::new("lobby-sign", "lobby-sign", l0 - 0.1, l1 + 0.1, sy, sy + SIGN_H_M, w0 - 0.04, w0).meta(meta("lobby-sign", Some(k))));
             }
             let bm = (doors[0].0 + doors[1].0) / 2.0;
             // Hall call button plate centered between lift doors at ADA 1.07 m height (INFERRED per BP-01C)
-            plan.add_box(&e.basis, PartArgs::new("lift-trim", "bin", bm - 0.06, bm + 0.06, y0 + 0.96, y0 + 1.20, w0 - 0.022, w0).meta(meta("lift-trim", Some(k))));
+            plan.add_box(&e.basis, PartArgs::new("lift-trim", "bin", bm - 0.06, bm + 0.06, floor_y + 0.96, floor_y + 1.20, w0 - 0.022, w0).meta(meta("lift-trim", Some(k))));
             // BP-06C hero spun-stainless lobby bin: Ø500x900 mm, 24-seg, recessed black rubber plinth,
             // 3 swage stiffening ribs, conical funnel hood, and dark recessed Ø210 mm disposal throat (INFERRED).
             let bw = w0 - 0.35;
-            plan.add_prism(PartArgs { kind: "bin-plinth".into(), slot: "bin-plinth".into(), points: ring_at(&e, bm, bw, 0.230, 24), y0, y1: y0 + 0.040, ..Default::default() }.meta(meta("bin-plinth", Some(k))));
-            plan.add_prism(PartArgs { kind: "bin".into(), slot: "bin".into(), points: ring_at(&e, bm, bw, 0.250, 24), y0: y0 + 0.040, y1: y0 + 0.845, ..Default::default() }.meta(meta("bin", Some(k))));
+            plan.add_prism(PartArgs { kind: "bin-plinth".into(), slot: "bin-plinth".into(), points: ring_at(&e, bm, bw, 0.230, 24), y0: floor_y, y1: floor_y + 0.040, ..Default::default() }.meta(meta("bin-plinth", Some(k))));
+            plan.add_prism(PartArgs { kind: "bin".into(), slot: "bin".into(), points: ring_at(&e, bm, bw, 0.250, 24), y0: floor_y + 0.040, y1: floor_y + 0.845, ..Default::default() }.meta(meta("bin", Some(k))));
             for rib_y in [0.140, 0.460, 0.780] {
-                plan.add_prism(PartArgs { kind: "bin-rib".into(), slot: "bin".into(), points: ring_at(&e, bm, bw, 0.255, 24), y0: y0 + rib_y - 0.007, y1: y0 + rib_y + 0.007, ..Default::default() }.meta(meta("bin", Some(k))));
+                plan.add_prism(PartArgs { kind: "bin-rib".into(), slot: "bin".into(), points: ring_at(&e, bm, bw, 0.255, 24), y0: floor_y + rib_y - 0.007, y1: floor_y + rib_y + 0.007, ..Default::default() }.meta(meta("bin", Some(k))));
             }
             for (r, dy0, dy1) in [(0.254, 0.845, 0.860), (0.242, 0.860, 0.875), (0.214, 0.875, 0.890), (0.175, 0.890, 0.900)] {
-                plan.add_prism(PartArgs { kind: "bin-top".into(), slot: "bin".into(), points: ring_at(&e, bm, bw, r, 24), y0: y0 + dy0, y1: y0 + dy1, ..Default::default() }.meta(meta("bin", Some(k))));
+                plan.add_prism(PartArgs { kind: "bin-top".into(), slot: "bin".into(), points: ring_at(&e, bm, bw, r, 24), y0: floor_y + dy0, y1: floor_y + dy1, ..Default::default() }.meta(meta("bin", Some(k))));
             }
-            plan.add_prism(PartArgs { kind: "bin-throat".into(), slot: "bin-throat".into(), points: ring_at(&e, bm, bw, 0.105, 20), y0: y0 + 0.896, y1: y0 + 0.903, ..Default::default() }.meta(meta("bin-throat", Some(k))));
-            // BP-06C 6" Sch-40 pipe bollards: Ø280x12 mm bolted flange plate, 20-seg level-painted shaft,
-            // 50 mm reflective white collar band @ 820-870 mm, and 3-ring R84 mm hemispherical dome cap (INFERRED).
-            let edge_w = w0 - LOBBY_DEPTH_M + BOLLARD_D_M;
+            plan.add_prism(PartArgs { kind: "bin-throat".into(), slot: "bin-throat".into(), points: ring_at(&e, bm, bw, 0.105, 20), y0: floor_y + 0.896, y1: floor_y + 0.903, ..Default::default() }.meta(meta("bin-throat", Some(k))));
+            // BP-06C 6" Sch-40 pipe bollards flanking the lobby & stair piers along the raised apron curb
+            // (unobstructed ADA approaches to both elevator doors, the lobby bin, and the stairwell door; INFERRED).
+            let edge_w = w0 - LOBBY_DEPTH_M + BOLLARD_D_M + 0.16;
             let br = BOLLARD_D_M / 2.0;
             let dome_base = BOLLARD_H_M - br;
-            let n = (((s1 - s0) - 1.0) / BOLLARD_STEP_M).floor().max(1.0) as usize;
-            for i in 0..=n {
-                let bs = s0 + 0.5 + (s1 - s0 - 1.0) * i as f64 / n as f64;
-                plan.add_prism(PartArgs { kind: "bollard-plate".into(), slot: "bollard-plate".into(), points: ring_at(&e, bs, edge_w, 0.140, 20), y0, y1: y0 + 0.014, ..Default::default() }.meta(meta("bollard-plate", Some(k))));
-                plan.add_prism(PartArgs { kind: "bollard".into(), slot: "bollard".into(), points: ring_at(&e, bs, edge_w, br, 20), y0: y0 + 0.014, y1: y0 + dome_base, ..Default::default() }.meta(meta("bollard", Some(k))));
-                plan.add_prism(PartArgs { kind: "bollard-band".into(), slot: "bollard-band".into(), points: ring_at(&e, bs, edge_w, br + 0.002, 20), y0: y0 + 0.820, y1: y0 + 0.870, ..Default::default() }.meta(meta("bollard-band", Some(k))));
+            let bollard_stations = [
+                s0 + 0.48,
+                (doors[1].0 + doors[2].0) * 0.5,
+                s1 - 0.48,
+            ];
+            for bs in bollard_stations {
+                plan.add_prism(PartArgs { kind: "bollard-plate".into(), slot: "bollard-plate".into(), points: ring_at(&e, bs, edge_w, 0.140, 20), y0: floor_y, y1: floor_y + 0.014, ..Default::default() }.meta(meta("bollard-plate", Some(k))));
+                plan.add_prism(PartArgs { kind: "bollard".into(), slot: "bollard".into(), points: ring_at(&e, bs, edge_w, br, 20), y0: floor_y + 0.014, y1: floor_y + dome_base, ..Default::default() }.meta(meta("bollard", Some(k))));
+                plan.add_prism(PartArgs { kind: "bollard-band".into(), slot: "bollard-band".into(), points: ring_at(&e, bs, edge_w, br + 0.002, 20), y0: floor_y + 0.820, y1: floor_y + 0.870, ..Default::default() }.meta(meta("bollard-band", Some(k))));
                 for (rf, dy0, dy1) in [(0.94, 0.00, 0.34), (0.76, 0.34, 0.68), (0.46, 0.68, 1.00)] {
-                    plan.add_prism(PartArgs { kind: "bollard".into(), slot: "bollard".into(), points: ring_at(&e, bs, edge_w, br * rf, 16), y0: y0 + dome_base + br * dy0, y1: y0 + dome_base + br * dy1, ..Default::default() }.meta(meta("bollard", Some(k))));
+                    plan.add_prism(PartArgs { kind: "bollard".into(), slot: "bollard".into(), points: ring_at(&e, bs, edge_w, br * rf, 16), y0: floor_y + dome_base + br * dy0, y1: floor_y + dome_base + br * dy1, ..Default::default() }.meta(meta("bollard", Some(k))));
                 }
             }
         }
