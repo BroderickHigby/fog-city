@@ -1453,9 +1453,11 @@ go from 69,824 of 196,107 to 10 (civic buildings with 2.25 m ground storeys), th
 lowest from 1.52 to 2.00 m, and the ground openings with a plinth across them
 from 34,986 to 0. 1,679 stucco entries whose head a shop's signband or a low
 storey caps lose one or both stoop risers (668 both; they had left a 1.70-1.98 m
-leaf), 115 cottages with a 2.3-2.4 m eave lose the porch roof the raised door
-leaves no room for, and 380 Edwardian flats near their triangle budget shed
-some roof vents or window trim for the extra plinth pieces. It adds a tag to the kit tile cache key
+leaf, and their nosings and rails go with them), 115 cottages with a 2.3-2.4 m
+eave lose the porch roof the raised door leaves no room for, and 8 civic
+buildings the signband over a raised door. The plinth's extra pieces are left
+out of the Edwardian triangle budget (`base_cut_extra_triangles`), so the cut
+sheds no other detail. It adds a tag to the kit tile cache key
 (`eo-kit/tests/real_doors.rs`).
 
 **Far city.** Past the near bands, buildings are drawn from merged meshes
