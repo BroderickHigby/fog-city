@@ -27,7 +27,7 @@ import { carCircles, makeCar, CAR } from '../src/sim/car.ts';
 import { createWaterCrash, dryCabPose, respawnNearWater, waterEntry, waterLevel } from './water-crash.mjs';
 import { createWaterCrashView } from './water-crash-view.js';
 import { recoveryPose, clearTourLane, createTourStallMonitor } from './recovery.mjs';
-import { createCarSound, powertrainFor, stepPowertrain } from './car-sound.mjs';
+import { powertrainFor, stepPowertrain } from './car-sound.mjs';
 import { loadWorld } from './world.mjs';
 import {
   advanceCab,
@@ -656,7 +656,6 @@ async function start() {
   let cameraMode = 'chase',
     audioContext,
     bus,
-    carSound,
     streetAudio,
     cableAudio,
     radio,
@@ -1300,7 +1299,6 @@ async function start() {
       bus = audioContext.createGain();
       bus.gain.value = muted ? 0 : 0.48;
       bus.connect(audioContext.destination);
-      carSound = createCarSound(audioContext, bus);
       voiceBudget = createVoiceBudget({ clock: () => audioContext.currentTime });
       voiceBudget.setOnFoot(Boolean(walking.player));
       streetAudio = createStreetAudio(audioContext, bus, () => !muted, voiceBudget);
@@ -2300,10 +2298,8 @@ async function start() {
         seconds,
         dt,streetViewer,promenade?.state.passenger?.visible?guests.concat(promenade.state.passenger):guests,
       );
-      // On foot the player's own engine is silent: frame(null) fades the engine, its road and wind
-      // layers and every other node of the car's sound out in 0.15 s (owner, 2026-11-28). A
-      // streetcar has no engine sound from car-sound.mjs either.
-      carSound?.frame(walking.player || riding?.tram ? null : engine, tireSound);
+      // The player's car makes no engine, road, wind or squeal sound (owner, 2026-12-03). The
+      // powertrain still steps for the instruments and gear shifts; car-sound.mjs's synths are unused.
     }
     camera.getWorldDirection(cameraDirection);
     Object.assign(streetViewer,{x:camera.position.x,z:camera.position.z,fx:cameraDirection.x,fz:cameraDirection.z});
@@ -2643,7 +2639,7 @@ async function start() {
         publicArt: publicArt.info(),
         radio: radio?.status(),
         voice: voiceBudget?.info() ?? null,
-        engineSound: carSound?.info() ?? null,
+        engineSound: null,
         speechSynthesisSpeaking: Boolean(globalThis.speechSynthesis?.speaking),
         harbor: harbor?.info() ?? null,
         harborReflection: sky.harborReflection?.info(),

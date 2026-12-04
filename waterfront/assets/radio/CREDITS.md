@@ -1,12 +1,6 @@
 # Bay FM
 
-The public Bay FM rotation opens with This Beat and includes 18 recordings. Spoken breaks play on a separate channel. Guest tracks were loudness-matched and encoded as stereo MP3 for the game.
-
-## Original music
-
-- **Marina Afterglow** · 118 BPM synth-pop with a two-bar lead, electric piano and a returning octave refrain. [Score and synthesizer](./compose.py)
-- **Scott Street Strut** · 109 BPM electro-funk with swung percussion, muted guitar and a synth horn section. [Score and synthesizer](./compose.py)
-- **Fort Point Frequency** · 128 BPM piano house with offbeat bass, organ and a sixteenth-note drum build. [Score and synthesizer](./compose.py)
+The public Bay FM rotation opens with This Beat and includes 15 recordings. Spoken breaks play on a separate channel. Guest tracks were loudness-matched and encoded as stereo MP3 for the game.
 
 ## Guest music
 
