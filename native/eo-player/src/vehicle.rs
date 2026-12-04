@@ -209,6 +209,9 @@ pub mod feel {
     pub const MIN_STEER_AUTHORITY: f64 = 0.12;
     pub const STEER_RISE_SECONDS: f64 = 0.10;
     pub const STEER_RELEASE_SECONDS: f64 = 0.09;
+    /// On a deliberate opposite keypress, cross the old half of the rack in
+    /// two to three fixed ticks before building steering toward the new side.
+    pub const COUNTERSTEER_CENTER_SECONDS: f64 = 0.035;
     pub const STEER_RACK_REFERENCE_WHEELBASE_M: f64 = 2.82;
     pub const STEER_RACK_WHEELBASE_EXPONENT: f64 = 0.6;
     pub const MAX_RANGE_SHIFT_SPEED_MPS: f64 = 0.25;
@@ -267,7 +270,9 @@ impl DriveShaper {
             self.steer_normalized = steer_input;
         } else if steer_input != 0.0 {
             let crossing = self.steer_normalized != 0.0 && steer_input.signum() != self.steer_normalized.signum();
-            let rate = if crossing { 1.0 / release } else { 1.0 / rise };
+            let rate = if crossing {
+                1.0 / (release * feel::COUNTERSTEER_CENTER_SECONDS / feel::STEER_RELEASE_SECONDS)
+            } else { 1.0 / rise };
             let step = rate * dt;
             self.steer_normalized = if self.steer_normalized < steer_input { steer_input.min(self.steer_normalized + step) } else { steer_input.max(self.steer_normalized - step) };
         } else {
