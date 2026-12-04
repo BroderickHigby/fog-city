@@ -474,7 +474,49 @@ fn agents_city_source() -> String {
     ag_f.seabed = false;
     ag_f.cove_sediment = false;
     ag_f.station = false;
-    let metal_ir_guard = (f.car_finish || f.car_signals) && f.tunnels;
+    ag_f.park_materials = false;
+    ag_f.park_margins = false;
+    ag_f.park_aerial_ground = false;
+    ag_f.park_upper_track = false;
+    ag_f.park_upper_wear = false;
+    ag_f.park_turf_fibres = false;
+    ag_f.park_aaa = false;
+    ag_f.supermarket = false;
+    ag_f.interior_pbr = false;
+    ag_f.escalators = false;
+    ag_f.lift_car = false;
+    ag_f.far_city = false;
+    ag_f.far_relief = false;
+    ag_f.facade_patina = false;
+    ag_f.window_depth = false;
+    ag_f.window_glass = false;
+    ag_f.hybrid_rooms = false;
+    ag_f.glass_rt = false;
+    // Agents render directly to HDR color without RT G-buffer MRT attachments (`agent_fs` returns
+    // `@location(0) vec4<f32>`), so stripping city-only RT G-buffer/shadow paths keeps `agent-opaque`
+    // well below Apple Metal AGX's IR limit when combined with `--garage-lights` + Wave 3 switches
+    // (`agents_rt.wgsl` splices into `agent-opaque-car-rt` via outer `shader_features()`).
+    ag_f.rt_gi = false;
+    ag_f.rt_reflect = false;
+    ag_f.rt_refine = false;
+    ag_f.rt_shadows = false;
+    ag_f.rt_contact = false;
+    ag_f.turf_sward = false;
+    ag_f.natural_ground = false;
+    ag_f.nature = 0;
+    ag_f.grime = false;
+    ag_f.shop_patrons = false;
+    ag_f.air_lens = false;
+    ag_f.cinematic_shaders = false;
+    ag_f.dof = false;
+    ag_f.motion_blur = false;
+    ag_f.bloom_karis = false;
+    ag_f.taa_polish = false;
+    ag_f.rcas = false;
+    ag_f.auto_exposure_v2 = false;
+    ag_f.photo_mode = false;
+    ag_f.wire_light = false;
+    let metal_ir_guard = (f.car_finish || f.car_signals || f.garage_lights) && f.tunnels;
     let ambient = if f.car_finish && (f.car_signals || f.garage_lights) && f.tunnels {
         crate::ambient::ShaderLevels::Plane
     } else {
@@ -497,7 +539,11 @@ fn agents_city_source() -> String {
         // keep full 3-cascade near shadows (`ShadowLevels::Near`), the tent and the
         // occluder light's stand-in (the city keeps all of them), and leave `SF_AAA_BRDF` /
         // `SF_AAA_CLOUD_REFL` off in `agents_draw.wgsl`.
-        return src.replacen("const LK_SHADOW_SOFT: bool = true;", "const LK_SHADOW_SOFT: bool = false;", 1).replacen("const SF_OCCLUDER_LIGHT: bool = true;", "const SF_OCCLUDER_LIGHT: bool = false;", 1);
+        return src
+            .replacen("const LK_SHADOW_SOFT: bool = true;", "const LK_SHADOW_SOFT: bool = false;", 1)
+            .replacen("const SF_OCCLUDER_LIGHT: bool = true;", "const SF_OCCLUDER_LIGHT: bool = false;", 1)
+            .replacen("const GL_ENCLOSURE: bool = true;", "const GL_ENCLOSURE: bool = false;", 1)
+            .replacen("const GL_ENCLOSURE_EYE: bool = false;", "const GL_ENCLOSURE_EYE: bool = true;", 1);
     }
     if f.aaa_buildings & crate::look::AAA_BRDF != 0 {
         src = src.replacen("const SF_AAA_BRDF: bool = false;", "const SF_AAA_BRDF: bool = true;", 1);

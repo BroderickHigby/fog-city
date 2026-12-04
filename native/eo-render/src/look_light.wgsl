@@ -1072,7 +1072,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     // (`--garage-lights`, `--no-garage-enclosure` off) evaluate covered-storey enclosure once
     // as a single scalar (`1.0` outdoors or off, `0.012..0.55` inside a covered deck), keeping
     // `look_light` branch-free and well inside Apple Metal's IR limit on `agent-opaque`.
-    let gl_e = select(1.0, gl_enclosure(world), GL_ENCLOSURE);
+    let gl_e = select(select(1.0, mix(1.0, 0.16, clamp(look.lx[17].w, 0.0, 1.0)), GL_ENCLOSURE_EYE), gl_enclosure(world), GL_ENCLOSURE);
     gl_e_last = gl_e;
     rim = rim * gl_e;
 // sf:end

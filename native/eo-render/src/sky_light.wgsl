@@ -901,6 +901,11 @@ fn gl_in_piece(li: SkyLight, p: vec3<f32>) -> bool {
 /// `agents_draw.wgsl` reuses it without a second cluster walk (`1.0` outdoors or off).
 var<private> gl_e_last: f32 = 1.0;
 
+/// Set `true` on `agent-opaque` under Apple Metal IR pressure (`agents.rs`) alongside
+/// `GL_ENCLOSURE = false` so agents attenuate outdoor sky IBL inside covered garages via
+/// `look.lx[17].w` (`eye_indoor_share`) without compiling a second cluster walk in `look_light`.
+const GL_ENCLOSURE_EYE: bool = false;
+
 /// (`--garage-lights`, `--no-garage-enclosure` off) Lateral daylight share entering a covered
 /// garage storey through its open perimeter band: INFERRED from ~1.3 m parapet opening view
 /// factor + multi-bounce (`0.55` at bay edge, `0.073` at 5 m, `0.017` at 15 m, clamped to

@@ -59,6 +59,7 @@ fn full_wave3_features(with_world: bool) -> ShaderFeatures {
         escalators: with_world,
         lift_car: with_world,
         park_aaa: with_world,
+        garage_lights: with_world,
         far_city: true,
         light_balance: true,
         air_lens: true,
@@ -113,6 +114,7 @@ fn all_wave3_switches_validate_together_with_naga() {
                     "// sf:FAR_CITY",
                     "// sf:PARK_AAA",
                     "// sf:UV0_MAPS",
+                    "// sf:GARAGE_LIGHTS",
                 ] {
                     assert!(
                         !src.lines().any(|line| line.trim_start().starts_with(marker)),
@@ -231,11 +233,12 @@ fn all_wave3_switches_compile_and_draw_on_metal_gpu_without_ir_abort() {
         escalators: true,
         lift_car: true,
         park_aaa: true,
+        garage_lights: true,
         ..ShaderFeatures::of(&look_opts, true, true, false)
     };
     assert!(
-        f.light_balance && f.air_lens && f.cinematic_shaders && f.park_aaa && f.night_light && f.window_glass && f.car_rt && f.rt_contact && f.turf_sward && f.natural_ground && f.far_city && f.rt_shadows && f.glass_rt && f.hybrid_rooms,
-        "every Wave 3 + Wave 4B feature must be enabled simultaneously"
+        f.light_balance && f.air_lens && f.cinematic_shaders && f.park_aaa && f.garage_lights && f.night_light && f.window_glass && f.car_rt && f.rt_contact && f.turf_sward && f.natural_ground && f.far_city && f.rt_shadows && f.glass_rt && f.hybrid_rooms,
+        "every Wave 3 + Wave 4B + Wave 5B feature must be enabled simultaneously"
     );
 
     let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
