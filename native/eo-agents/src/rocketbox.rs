@@ -464,7 +464,7 @@ fn is_finger(k: usize) -> bool {
 
 /// a 100STYLE gait cycle retargeted onto this skeleton
 /// (world rotation changes from the source T-pose on the lined-up limbs).
-fn style_frames(sk: &BipSkeleton, c: &StyleCycle, relaxed: Option<&[Quat]>) -> Result<Vec<Pose>> {
+fn style_frames_opts(sk: &BipSkeleton, c: &StyleCycle, relaxed: Option<&[Quat]>, realistic_gait: bool) -> Result<Vec<Pose>> {
     let n = JOINTS.len();
     let sidx: HashMap<&str, usize> = c.nodes.iter().enumerate().map(|(i, nd)| (nd.name.as_str(), i)).collect();
     let sorder = crate::motion::topo_nodes(&c.nodes);
@@ -498,7 +498,10 @@ fn style_frames(sk: &BipSkeleton, c: &StyleCycle, relaxed: Option<&[Quat]>) -> R
         let k = jidx(bip).ok_or_else(|| anyhow!("no joint {bip}"))?;
         let s = *sidx.get(src).ok_or_else(|| anyhow!("{}: no source joint {src}", c.name))?;
         map[k] = Some(s);
-        if child.is_empty() {
+        // (`--people-gait`) Keep feet in posture mode so Rocketbox's flat bind
+        // shoes are not tilted upward (+8.9 deg) or twisted asymmetrically by
+        // aligning Rocketbox's splayed Foot->Toe0 vector to 100STYLE's rest foot.
+        if child.is_empty() || (realistic_gait && bip.ends_with("Foot")) {
             posture[k] = true;
             continue;
         }
@@ -522,7 +525,11 @@ fn style_frames(sk: &BipSkeleton, c: &StyleCycle, relaxed: Option<&[Quat]>) -> R
     for (bip, src) in crate::motion::STYLE_TOES {
         let k = jidx(bip).ok_or_else(|| anyhow!("no joint {bip}"))?;
         map[k] = Some(*sidx.get(src).ok_or_else(|| anyhow!("{}: no source joint {src}", c.name))?);
-        align[k] = sk.parent[k].map(|p| align[p]).unwrap_or(Quat::IDENTITY);
+        if realistic_gait {
+            posture[k] = true;
+        } else {
+            align[k] = sk.parent[k].map(|p| align[p]).unwrap_or(Quat::IDENTITY);
+        }
     }
     let hip_scale = sk.pos[0].y / rest_p[hips].y.max(0.1);
     let mut out = Vec::with_capacity(c.frames.len());
@@ -553,8 +560,427 @@ fn style_frames(sk: &BipSkeleton, c: &StyleCycle, relaxed: Option<&[Quat]>) -> R
         }
         out.push((p, r));
     }
-    scale_stride(sk, &mut out, c.stride_scale);
+    if realistic_gait {
+        straighten_heading(&mut out, &c.name);
+        polish_gait(sk, &mut out, c);
+        scale_stride(sk, &mut out, c.stride_scale);
+        if c.run_warp > 1e-3 {
+            time_warp_cycle(sk, &mut out, c.run_warp);
+        }
+        ground_stance_feet(sk, &mut out, c.kind);
+    } else {
+        scale_stride(sk, &mut out, c.stride_scale);
+    }
     Ok(out)
+}
+
+/// Every joint at or under `top` in `sk`'s hierarchy.
+fn subtree(sk: &BipSkeleton, top: usize) -> Vec<usize> {
+    (0..JOINTS.len())
+        .filter(|&k| {
+            let mut j = Some(k);
+            let mut guard = 0;
+            while let Some(x) = j {
+                if x == top {
+                    return true;
+                }
+                j = sk.parent[x];
+                guard += 1;
+                if guard > JOINTS.len() {
+                    break;
+                }
+            }
+            false
+        })
+        .collect()
+}
+
+/// Rotate `sub` (starting with its pivot joint `sub[0]`) rigidly by world rotation `q`.
+fn rotate_subtree(sub: &[usize], p: &mut [Vec3], r: &mut [Quat], q: Quat) {
+    if sub.is_empty() {
+        return;
+    }
+    let c = p[sub[0]];
+    for &k in sub {
+        p[k] = c + q * (p[k] - c);
+        r[k] = (q * r[k]).normalize();
+    }
+}
+
+/// Solve two-bone leg IK (hip -> knee -> ankle, keeping knee in its existing
+/// bend plane and carrying toe rigidly with ankle) for both legs.
+fn solve_legs_ik(p: &mut [Vec3], r: &mut [Quat], legs: &[[usize; 4]], lens: &[(f32, f32)], targets: &[Vec3], max_drop: f32) {
+    let mut drop = 0f32;
+    for ((l, t), (l1, l2)) in legs.iter().zip(targets).zip(lens) {
+        let reach = 0.995 * (l1 + l2);
+        let hip = p[l[0]];
+        let h2 = (t.x - hip.x).powi(2) + (t.z - hip.z).powi(2);
+        if h2 < reach * reach {
+            drop = drop.max(hip.y - t.y - (reach * reach - h2).sqrt());
+        }
+    }
+    drop = drop.min(max_drop);
+    if drop > 0.0 {
+        for q in p.iter_mut() {
+            q.y -= drop;
+        }
+    }
+    for ((l, t), (l1, l2)) in legs.iter().zip(targets).zip(lens) {
+        let (hip, knee, ankle, toe) = (p[l[0]], p[l[1]], p[l[2]], p[l[3]]);
+        let d = *t - hip;
+        let dist = d.length().clamp((l1 - l2).abs() + 1e-3, 0.999 * (l1 + l2));
+        let dn = d.normalize_or(Vec3::NEG_Y);
+        let bend = (knee - hip) - dn * (knee - hip).dot(dn);
+        let pole = if bend.length_squared() > 1e-8 { bend.normalize() } else { Vec3::Z };
+        let ca = ((l1 * l1 + dist * dist - l2 * l2) / (2.0 * l1 * dist)).clamp(-1.0, 1.0);
+        let knee2 = hip + dn * (l1 * ca) + pole * (l1 * (1.0 - ca * ca).max(0.0).sqrt());
+        let ankle2 = hip + dn * dist;
+        let dthigh = Quat::from_rotation_arc((knee - hip).normalize_or(Vec3::NEG_Y), (knee2 - hip).normalize_or(Vec3::NEG_Y));
+        let calf_dir = dthigh * (ankle - knee).normalize_or(Vec3::NEG_Y);
+        let dcalf = Quat::from_rotation_arc(calf_dir, (ankle2 - knee2).normalize_or(Vec3::NEG_Y));
+        r[l[0]] = (dthigh * r[l[0]]).normalize();
+        r[l[1]] = (dcalf * dthigh * r[l[1]]).normalize();
+        p[l[1]] = knee2;
+        p[l[2]] = ankle2;
+        p[l[3]] = ankle2 + (toe - ankle);
+    }
+}
+
+/// Remove residual constant pelvis-yaw skew from straight cycles so the
+/// character faces and travels cleanly along `+Z`.
+fn straighten_heading(frames: &mut [Pose], style_name: &str) {
+    if frames.len() < 3 || matches!(style_name, "CrowdAvoidance" | "Followed") {
+        return;
+    }
+    let Some(lt) = JOINTS.iter().position(|(x, _)| *x == "Bip01 L Thigh") else { return };
+    let Some(rt) = JOINTS.iter().position(|(x, _)| *x == "Bip01 R Thigh") else { return };
+    let n = frames.len() - 1;
+    let mut sx = 0.0f32;
+    let mut sz = 0.0f32;
+    for (p, _) in &frames[..n] {
+        let lat = p[lt] - p[rt];
+        let fwd = Vec3::new(lat.x, 0.0, lat.z).normalize_or_zero().cross(Vec3::Y);
+        sx += fwd.x;
+        sz += fwd.z;
+    }
+    let mean_yaw = sx.atan2(sz);
+    if !mean_yaw.is_finite() || mean_yaw.abs() < 0.5f32.to_radians() {
+        return;
+    }
+    let fix = Quat::from_rotation_y(-mean_yaw.clamp(-25f32.to_radians(), 25f32.to_radians()));
+    for (p, r) in frames.iter_mut() {
+        let pivot = Vec3::new(p[0].x, 0.0, p[0].z);
+        for q in p.iter_mut() {
+            *q = pivot + fix * (*q - pivot);
+        }
+        for q in r.iter_mut() {
+            *q = (fix * *q).normalize();
+        }
+    }
+}
+
+/// Biomechanical gait polish grounded in Perry/Whittle walking and Novacheck
+/// running kinematics:
+/// - Restores natural relaxed elbow bend (`~14..34 deg`), contralateral arm
+///   swing (`~28..32 deg` arc), and subtle thoracic counter-rotation on
+///   ordinary walks (`Neutral`, lightly on `Proud`) captured slow in a studio;
+///   arm-constrained styles (pockets, folded, behind-back, phone) are untouched.
+/// - Enhances trunk lean, aerial buoyancy, swing knee fold, and arm drive on
+///   `Run` and `Sprint` cycles (and synthesizes full running/crouch posture
+///   when an older asset copy falls back from a walk cycle).
+fn polish_gait(sk: &BipSkeleton, frames: &mut [Pose], c: &StyleCycle) {
+    let n = frames.len().saturating_sub(1);
+    if n < 8 {
+        return;
+    }
+    let jid = |b: &str| JOINTS.iter().position(|(x, _)| *x == b);
+    let (Some(lf), Some(rf)) = (jid("Bip01 L Foot"), jid("Bip01 R Foot")) else { return };
+    let (Some(lt), Some(rt)) = (jid("Bip01 L Thigh"), jid("Bip01 R Thigh")) else { return };
+    let (Some(lc), Some(rc)) = (jid("Bip01 L Calf"), jid("Bip01 R Calf")) else { return };
+    let (Some(lu), Some(le), Some(lh)) = (jid("Bip01 L UpperArm"), jid("Bip01 L Forearm"), jid("Bip01 L Hand")) else { return };
+    let (Some(ru), Some(re), Some(rh)) = (jid("Bip01 R UpperArm"), jid("Bip01 R Forearm"), jid("Bip01 R Hand")) else { return };
+    let (Some(sp0), Some(sp1), Some(sp2), Some(neck)) = (jid("Bip01 Spine"), jid("Bip01 Spine1"), jid("Bip01 Spine2"), jid("Bip01 Neck")) else { return };
+
+    // Anchor contralateral phase to actual peak left-foot-ahead frame.
+    let k_lmax = (0..n)
+        .max_by(|&a, &b| (frames[a].0[lf].z - frames[a].0[rf].z).total_cmp(&(frames[b].0[lf].z - frames[b].0[rf].z)))
+        .unwrap_or(0);
+    // Mid-stance anchor for vertical bounce & flight buoyancy (lowest left foot).
+    let k_lmid = (0..n)
+        .min_by(|&a, &b| frames[a].0[lf].y.total_cmp(&frames[b].0[lf].y))
+        .unwrap_or(0);
+
+    let sub_sp0 = subtree(sk, sp0);
+    let sub_sp1 = subtree(sk, sp1);
+    let sub_sp2 = subtree(sk, sp2);
+    let sub_neck = subtree(sk, neck);
+    let sub_lu = subtree(sk, lu);
+    let sub_le = subtree(sk, le);
+    let sub_ru = subtree(sk, ru);
+    let sub_re = subtree(sk, re);
+    let sub_lc = subtree(sk, lc);
+    let sub_rc = subtree(sk, rc);
+
+    let apply_arm = |p: &mut [Vec3], r: &mut [Quat], is_left: bool, contra: f32, swing_deg: f32, target_elbow_deg: f32, inward_deg: f32| {
+        let (u, e, h, sub_u, sub_e) = if is_left { (lu, le, lh, &sub_lu, &sub_le) } else { (ru, re, rh, &sub_ru, &sub_re) };
+        if swing_deg.abs() > 1e-3 {
+            // Negative X rotation swings a hanging arm forward (+Z).
+            rotate_subtree(sub_u, p, r, Quat::from_rotation_x(-(contra * swing_deg).to_radians()));
+        }
+        if target_elbow_deg > 0.0 {
+            let ud = (p[e] - p[u]).normalize_or(Vec3::NEG_Y);
+            let fd = (p[h] - p[e]).normalize_or(Vec3::NEG_Y);
+            let cur_deg = ud.angle_between(fd).to_degrees();
+            let add_deg = (target_elbow_deg - cur_deg).max(0.0);
+            if add_deg > 0.25 {
+                rotate_subtree(sub_e, p, r, Quat::from_axis_angle(Vec3::NEG_X, add_deg.to_radians()));
+            }
+            if inward_deg > 0.1 {
+                let sign = if is_left { -1.0 } else { 1.0 };
+                let ang = sign * (inward_deg * (0.4 + 0.6 * (0.5 + 0.5 * contra))).to_radians();
+                rotate_subtree(sub_e, p, r, Quat::from_rotation_y(ang));
+            }
+        }
+    };
+
+    match c.kind {
+        crate::motion::GaitKind::Walk => {
+            if c.name == "Rushed" {
+                // Keep Rushed_FW's own vigorous arm swing, only preventing elbow hyper-straightening on backswing.
+                for k in 0..n {
+                    let (p, r) = &mut frames[k];
+                    apply_arm(p, r, true, 0.0, 0.0, 14.0, 0.0);
+                    apply_arm(p, r, false, 0.0, 0.0, 14.0, 0.0);
+                }
+                frames[n] = frames[0].clone();
+                return;
+            }
+            let strength = match c.name.as_str() {
+                "Neutral" => 1.0f32,
+                "Proud" => 0.35f32,
+                _ => 0.0f32,
+            };
+            if strength <= 0.0 {
+                return;
+            }
+            for k in 0..n {
+                let phi = std::f32::consts::TAU * (k as f32 - k_lmax as f32) / n as f32;
+                let c_l = -phi.cos();
+                let c_r = phi.cos();
+                let (p, r) = &mut frames[k];
+                // Subtle thoracic counter-rotation (right shoulder forward on left heel strike),
+                // counter-rotated at the neck so gaze stays straight ahead.
+                let twist = (-2.4 * strength * phi.cos()).to_radians();
+                rotate_subtree(&sub_sp1, p, r, Quat::from_rotation_y(twist * 0.4));
+                rotate_subtree(&sub_sp2, p, r, Quat::from_rotation_y(twist * 0.6));
+                rotate_subtree(&sub_neck, p, r, Quat::from_rotation_y(-twist));
+                // Natural relaxed elbow flex (14..34 deg) + subtle everyday arm swing.
+                apply_arm(p, r, true, c_l, 6.5 * strength, 24.0 + 10.0 * c_l, 5.0 * strength);
+                apply_arm(p, r, false, c_r, 6.5 * strength, 24.0 + 10.0 * c_r, 5.0 * strength);
+            }
+        }
+        crate::motion::GaitKind::Jog | crate::motion::GaitKind::Run | crate::motion::GaitKind::Sprint => {
+            let synthetic = c.speed < 1.35;
+            let (lean_deg, arm_boost_deg, elbow_floor_deg, knee_fold_deg, flight_lift_m, rev_bob_m): (f32, f32, f32, f32, f32, f32) = match (c.kind, synthetic) {
+                (crate::motion::GaitKind::Jog, false) => (1.0, 0.0, 75.0, 4.0, 0.008, 0.0),
+                (crate::motion::GaitKind::Run, false) => (3.5, 5.0, 88.0, 11.0, 0.018, 0.0),
+                (_, false) => (6.5, 11.0, 94.0, 18.0, 0.032, 0.0),
+                (crate::motion::GaitKind::Jog, true) => (7.0, 20.0, 88.0, 26.0, 0.020, 0.035),
+                (crate::motion::GaitKind::Run, true) => (10.5, 28.0, 94.0, 38.0, 0.035, 0.045),
+                (_, true) => (14.0, 34.0, 98.0, 46.0, 0.048, 0.052),
+            };
+            let lift0 = lift_of(sk, frames);
+            for k in 0..n {
+                let phi = std::f32::consts::TAU * (k as f32 - k_lmax as f32) / n as f32;
+                let psi = 2.0 * std::f32::consts::TAU * (k as f32 - k_lmid as f32) / n as f32;
+                let c_l = -phi.cos();
+                let c_r = phi.cos();
+                let (p, r) = &mut frames[k];
+                // Mid-flight buoyancy (0 at midstance, peak at mid-flight) + reversed bounce for fallback.
+                let dy = flight_lift_m * 0.5 * (1.0 - psi.cos()) - rev_bob_m * psi.cos();
+                if dy.abs() > 1e-4 {
+                    for q in p.iter_mut() {
+                        q.y += dy;
+                    }
+                }
+                // Forward athletic trunk lean (positive X rotation pitches +Y toward +Z).
+                if lean_deg > 0.1 {
+                    let q_lean = Quat::from_rotation_x((lean_deg * 0.5).to_radians());
+                    rotate_subtree(&sub_sp0, p, r, q_lean);
+                    rotate_subtree(&sub_sp1, p, r, q_lean);
+                }
+                // Athletic arm drive & bent elbows (~90-100 deg).
+                apply_arm(p, r, true, c_l, arm_boost_deg, elbow_floor_deg + 8.0 * c_l, 8.0);
+                apply_arm(p, r, false, c_r, arm_boost_deg, elbow_floor_deg + 8.0 * c_r, 8.0);
+                // Swing-phase heel recovery knee fold (only when foot is clear of the ground & behind/under hip).
+                for (hip, ankle, sub_c) in [(lt, lf, &sub_lc), (rt, rf, &sub_rc)] {
+                    let clear = (p[ankle].y + lift0 - sk.pos[ankle].y).max(0.0);
+                    let swing_w = ((clear - 0.045) / 0.14).clamp(0.0, 1.0);
+                    let rear_w = (0.55 - (p[ankle].z - p[hip].z) / 0.45).clamp(0.0, 1.0);
+                    let fold = knee_fold_deg * swing_w * rear_w;
+                    if fold > 0.5 {
+                        rotate_subtree(sub_c, p, r, Quat::from_rotation_x(fold.to_radians()));
+                    }
+                }
+            }
+        }
+        crate::motion::GaitKind::Crouch => {
+            // Genuine Crouched_FW already lowers the pelvis > 12 cm; only synthesize
+            // crouch posture if an older asset copy fell back from a standing walk.
+            let mean_drop = sk.pos[0].y - frames[..n].iter().map(|(p, _)| p[0].y).sum::<f32>() / n as f32;
+            if mean_drop < 0.12 {
+                let id = |b: &str| JOINTS.iter().position(|(x, _)| *x == b).unwrap();
+                let legs = [
+                    [id("Bip01 L Thigh"), id("Bip01 L Calf"), id("Bip01 L Foot"), id("Bip01 L Toe0")],
+                    [id("Bip01 R Thigh"), id("Bip01 R Calf"), id("Bip01 R Foot"), id("Bip01 R Toe0")],
+                ];
+                let lens: Vec<(f32, f32)> = legs.iter().map(|l| ((sk.pos[l[1]] - sk.pos[l[0]]).length(), (sk.pos[l[2]] - sk.pos[l[1]]).length())).collect();
+                for k in 0..n {
+                    let (p, r) = &mut frames[k];
+                    let targets = [p[legs[0][2]], p[legs[1][2]]];
+                    for q in p.iter_mut() {
+                        q.y -= 0.22;
+                    }
+                    let q_lean = Quat::from_rotation_x(9.0f32.to_radians());
+                    rotate_subtree(&sub_sp0, p, r, q_lean);
+                    rotate_subtree(&sub_sp1, p, r, q_lean);
+                    solve_legs_ik(p, r, &legs, &lens, &targets, 0.0);
+                }
+            }
+        }
+    }
+    frames[n] = frames[0].clone();
+}
+
+/// Time-warp a closed running cycle so stance duty factor compresses while
+/// aerial flight expands (`u_src = u + alpha * sin(4*pi*(u - u_contact)) / (4*pi)`),
+/// keeping `u -> u_src` strictly monotonic, C-infinity, and left/right symmetric.
+fn time_warp_cycle(sk: &BipSkeleton, frames: &mut [Pose], alpha: f32) {
+    let n = frames.len().saturating_sub(1);
+    if n < 8 || alpha <= 1e-3 {
+        return;
+    }
+    let Some(lf) = JOINTS.iter().position(|(x, _)| *x == "Bip01 L Foot") else { return };
+    let Some(lt0) = JOINTS.iter().position(|(x, _)| *x == "Bip01 L Toe0") else { return };
+    let k_contact = (0..n)
+        .min_by(|&a, &b| {
+            let ha = (frames[a].0[lf].y - sk.pos[lf].y).min(frames[a].0[lt0].y - sk.pos[lt0].y);
+            let hb = (frames[b].0[lf].y - sk.pos[lf].y).min(frames[b].0[lt0].y - sk.pos[lt0].y);
+            ha.total_cmp(&hb)
+        })
+        .unwrap_or(0);
+    let u_contact = k_contact as f32 / n as f32;
+    let alpha = alpha.clamp(0.0, 0.48);
+    let src = frames.to_vec();
+    let jn = JOINTS.len();
+    for k in 0..n {
+        let u = k as f32 / n as f32;
+        let tau4 = 2.0 * std::f32::consts::TAU;
+        let u_src = (u + alpha * (tau4 * (u - u_contact)).sin() / tau4).rem_euclid(1.0);
+        let f = u_src * n as f32;
+        let i0 = (f.floor() as usize) % n;
+        let i1 = (i0 + 1) % n;
+        let t = f - f.floor();
+        let mut p = Vec::with_capacity(jn);
+        let mut r = Vec::with_capacity(jn);
+        for j in 0..jn {
+            p.push(src[i0].0[j].lerp(src[i1].0[j], t));
+            let qa = src[i0].1[j];
+            let qb = if qa.dot(src[i1].1[j]) < 0.0 { -src[i1].1[j] } else { src[i1].1[j] };
+            r.push(qa.slerp(qb, t).normalize());
+        }
+        frames[k] = (p, r);
+    }
+    frames[n] = frames[0].clone();
+}
+
+/// Two-bone stance foot-grounding IK: pins planted feet smoothly to the bind
+/// ground plane and smooths stance backward speed to eliminate hover, ground
+/// penetration, and foot skating while leaving swing and running flight phases
+/// untouched.
+fn ground_stance_feet(sk: &BipSkeleton, frames: &mut [Pose], kind: crate::motion::GaitKind) {
+    let n = frames.len().saturating_sub(1);
+    if n < 8 {
+        return;
+    }
+    let id = |b: &str| JOINTS.iter().position(|(x, _)| *x == b).unwrap();
+    let legs = [
+        [id("Bip01 L Thigh"), id("Bip01 L Calf"), id("Bip01 L Foot"), id("Bip01 L Toe0")],
+        [id("Bip01 R Thigh"), id("Bip01 R Calf"), id("Bip01 R Foot"), id("Bip01 R Toe0")],
+    ];
+    let lens: Vec<(f32, f32)> = legs.iter().map(|l| ((sk.pos[l[1]] - sk.pos[l[0]]).length(), (sk.pos[l[2]] - sk.pos[l[1]]).length())).collect();
+    let lift0 = lift_of(sk, frames);
+    let stride_est = stride_of(sk, frames, lift0).map(|(s, _)| s).unwrap_or(1.2).max(0.4);
+    let h_thresh = if kind.is_run() { 0.040 } else { 0.044 };
+    let z_lim = if kind.is_run() { 0.085 } else { 0.055 };
+
+    // Per leg, per frame: target ankle position.
+    let mut leg_targets = [vec![Vec3::ZERO; n], vec![Vec3::ZERO; n]];
+    for (li, l) in legs.iter().enumerate() {
+        let (ankle, toe) = (l[2], l[3]);
+        let mut clear = vec![0.0f32; n];
+        let mut in_stance = vec![false; n];
+        for k in 0..n {
+            let p = &frames[k].0;
+            let ha = p[ankle].y + lift0 - sk.pos[ankle].y;
+            let ht = p[toe].y + lift0 - sk.pos[toe].y;
+            clear[k] = ha.min(ht).max(0.0);
+            let dz = -(frames[(k + 1) % n].0[ankle].z - frames[(k + n - 1) % n].0[ankle].z) * 0.5 * n as f32;
+            in_stance[k] = clear[k] < h_thresh && dz > 0.25 * stride_est;
+            leg_targets[li][k] = p[ankle];
+        }
+        // Smooth contact weight (every frame below 0.025 m gets full grounding).
+        let mut w = vec![0.0f32; n];
+        for k in 0..n {
+            if clear[k] >= h_thresh {
+                continue;
+            }
+            let c0 = in_stance[(k + n - 1) % n] as u8 as f32;
+            let c1 = in_stance[k] as u8 as f32;
+            let c2 = in_stance[(k + 1) % n] as u8 as f32;
+            let h_fade = ((h_thresh - clear[k]) / (0.30 * h_thresh)).clamp(0.0, 1.0);
+            w[k] = ((0.20 * c0 + 0.60 * c1 + 0.20 * c2) * h_fade).clamp(0.0, 1.0);
+        }
+        // Locate contiguous stance spans (wrapping around n) and equalize backward velocity.
+        let mut visited = vec![false; n];
+        for start in 0..n {
+            if !in_stance[start] || visited[start] {
+                continue;
+            }
+            // Walk back to the real start of this span.
+            let mut s0 = start;
+            while in_stance[(s0 + n - 1) % n] && (s0 + n - 1) % n != start {
+                s0 = (s0 + n - 1) % n;
+            }
+            let mut span = vec![];
+            let mut cur = s0;
+            while in_stance[cur] && !visited[cur] {
+                visited[cur] = true;
+                span.push(cur);
+                cur = (cur + 1) % n;
+            }
+            if span.len() < 3 {
+                continue;
+            }
+            let mid_idx = span.len() / 2;
+            let k_mid = span[mid_idx];
+            let z_mid = frames[k_mid].0[ankle].z;
+            let dz_step = stride_est / n as f32;
+            for (pos, &k) in span.iter().enumerate() {
+                let a = frames[k].0[ankle];
+                let z_ideal = z_mid - dz_step * (pos as f32 - mid_idx as f32);
+                let z_clamped = a.z + (z_ideal - a.z).clamp(-z_lim, z_lim);
+                let y_ground = a.y - w[k] * clear[k];
+                leg_targets[li][k] = Vec3::new(a.x, y_ground, a.z + (z_clamped - a.z) * (0.95 * w[k]));
+            }
+        }
+    }
+    for k in 0..n {
+        let targets = [leg_targets[0][k], leg_targets[1][k]];
+        let (p, r) = &mut frames[k];
+        solve_legs_ik(p, r, &legs, &lens, &targets, 0.045);
+    }
+    frames[n] = frames[0].clone();
 }
 
 /// lengthen a walk's stride by `k`: each ankle's fore-and-aft
@@ -572,40 +998,7 @@ fn scale_stride(sk: &BipSkeleton, frames: &mut [Pose], k: f32) {
     let zmean: Vec<f32> = legs.iter().map(|l| frames[..n].iter().map(|(p, _)| p[l[2]].z).sum::<f32>() / n as f32).collect();
     for (p, r) in frames.iter_mut() {
         let targets: Vec<Vec3> = legs.iter().zip(&zmean).map(|(l, zm)| { let a = p[l[2]]; Vec3::new(a.x, a.y, zm + k * (a.z - zm)) }).collect();
-        // Lower the body where a stretched leg would not reach its target.
-        let mut drop = 0f32;
-        for ((l, t), (l1, l2)) in legs.iter().zip(&targets).zip(&lens) {
-            let reach = 0.995 * (l1 + l2);
-            let hip = p[l[0]];
-            let h2 = (t.x - hip.x).powi(2) + (t.z - hip.z).powi(2);
-            if h2 < reach * reach {
-                drop = drop.max(hip.y - t.y - (reach * reach - h2).sqrt());
-            }
-        }
-        if drop > 0.0 {
-            for q in p.iter_mut() {
-                q.y -= drop;
-            }
-        }
-        for ((l, t), (l1, l2)) in legs.iter().zip(&targets).zip(&lens) {
-            let (hip, knee, ankle, toe) = (p[l[0]], p[l[1]], p[l[2]], p[l[3]]);
-            let d = *t - hip;
-            let dist = d.length().clamp((l1 - l2).abs() + 1e-3, 0.999 * (l1 + l2));
-            let dn = d.normalize_or(Vec3::NEG_Y);
-            let bend = (knee - hip) - dn * (knee - hip).dot(dn);
-            let pole = if bend.length_squared() > 1e-8 { bend.normalize() } else { Vec3::Z };
-            let ca = ((l1 * l1 + dist * dist - l2 * l2) / (2.0 * l1 * dist)).clamp(-1.0, 1.0);
-            let knee2 = hip + dn * (l1 * ca) + pole * (l1 * (1.0 - ca * ca).max(0.0).sqrt());
-            let ankle2 = hip + dn * dist;
-            let dthigh = Quat::from_rotation_arc((knee - hip).normalize_or(Vec3::NEG_Y), (knee2 - hip).normalize_or(Vec3::NEG_Y));
-            let calf_dir = dthigh * (ankle - knee).normalize_or(Vec3::NEG_Y);
-            let dcalf = Quat::from_rotation_arc(calf_dir, (ankle2 - knee2).normalize_or(Vec3::NEG_Y));
-            r[l[0]] = (dthigh * r[l[0]]).normalize();
-            r[l[1]] = (dcalf * dthigh * r[l[1]]).normalize();
-            p[l[1]] = knee2;
-            p[l[2]] = ankle2;
-            p[l[3]] = ankle2 + (toe - ankle);
-        }
+        solve_legs_ik(p, r, &legs, &lens, &targets, f32::MAX);
     }
 }
 
@@ -776,13 +1169,38 @@ pub fn bake_list(sk: &BipSkeleton, srcs: &[BakeSrc], relaxed: Option<&[Quat]>) -
 
 /// `bake_list`, with the heads held steady (`steady_head`) when `steady`.
 pub fn bake_list_opts(sk: &BipSkeleton, srcs: &[BakeSrc], relaxed: Option<&[Quat]>, steady: bool) -> Result<Baked> {
-    bake_list_rich(sk, srcs, relaxed, steady, false)
+    bake_list_all(sk, srcs, relaxed, steady, false, false)
+}
+
+/// `bake_list_opts`, with realistic gait retargeting, foot-grounding IK, and
+/// biomechanical polish when `realistic_gait` is true.
+pub fn bake_list_with(
+    sk: &BipSkeleton,
+    srcs: &[BakeSrc],
+    relaxed: Option<&[Quat]>,
+    steady: bool,
+    realistic_gait: bool,
+) -> Result<Baked> {
+    bake_list_all(sk, srcs, relaxed, steady, false, realistic_gait)
 }
 
 /// `bake_list_opts`, plus (`--npc-life`, `phone_grip = true`) ergonomic curled
 /// finger grips on phone walk styles (`OnPhoneLeft`, `OnPhoneRight`) and
 /// standing phone loops (`Family::Call`, `Family::Text`).
 pub fn bake_list_rich(sk: &BipSkeleton, srcs: &[BakeSrc], relaxed: Option<&[Quat]>, steady: bool, phone_grip: bool) -> Result<Baked> {
+    bake_list_all(sk, srcs, relaxed, steady, phone_grip, false)
+}
+
+/// Full option set for `bake_list`: steady heads, `--npc-life` curled phone
+/// grips, and `--people-gait` realistic gait retargeting / foot-grounding IK.
+pub fn bake_list_all(
+    sk: &BipSkeleton,
+    srcs: &[BakeSrc],
+    relaxed: Option<&[Quat]>,
+    steady: bool,
+    phone_grip: bool,
+    realistic_gait: bool,
+) -> Result<Baked> {
     let n = JOINTS.len();
     let mut out = Baked { rows: vec![], lifts: vec![], strides: vec![], nods: vec![] };
     for src in srcs {
@@ -825,7 +1243,7 @@ pub fn bake_list_rich(sk: &BipSkeleton, srcs: &[BakeSrc], relaxed: Option<&[Quat
                 out
             }
             BakeSrc::Style { cycle } => {
-                let mut out = style_frames(sk, cycle, relaxed)?;
+                let mut out = style_frames_opts(sk, cycle, relaxed, realistic_gait)?;
                 if phone_grip {
                     let side = match cycle.name.as_str() {
                         "OnPhoneLeft" => Some(crate::pose_edit::Side::Left),
@@ -848,7 +1266,8 @@ pub fn bake_list_rich(sk: &BipSkeleton, srcs: &[BakeSrc], relaxed: Option<&[Quat
             }
         };
         let retain_root = matches!(src, BakeSrc::Vehicle { .. }) || matches!(src, BakeSrc::Clip { role, .. } if role.edit.is_lounge());
-        out.nods.push(if steady && !retain_root { steady_head(sk, &mut frames) } else { None });
+        let keep_steady = (steady || (realistic_gait && matches!(src, BakeSrc::Style { .. }))) && !retain_root;
+        out.nods.push(if keep_steady { steady_head(sk, &mut frames) } else { None });
         let lift = if retain_root { 0.0 } else { lift_of(sk, &frames) };
         out.lifts.push(lift);
         out.strides.push(if matches!(src, BakeSrc::Style { .. }) { stride_of(sk, &frames, lift) } else { None });
@@ -953,7 +1372,7 @@ struct Frame {
     dequant: Mat4,
 }
 
-fn frame_of(g: &Glb, face: Option<Quat>) -> Result<Frame> {
+fn frame_of_opts(g: &Glb, face: Option<Quat>, symmetric_face: bool) -> Result<Frame> {
     let nodes = read_nodes(g);
     let world = world_of(&nodes);
     let skin = g.skins().first().ok_or_else(|| anyhow!("no skin"))?;
@@ -979,7 +1398,30 @@ fn frame_of(g: &Glb, face: Option<Quat>) -> Result<Frame> {
         None => {
             let pos = |name: &str| nodes.iter().position(|n| n.name == name).map(|i| world[i].w_axis.truncate());
             let (Some(foot), Some(toe), Some(lt), Some(rt)) = (pos("Bip01 L Foot"), pos("Bip01 L Toe0"), pos("Bip01 L Thigh"), pos("Bip01 R Thigh")) else { bail!("no Bip01 feet and thighs") };
-            let fwd = Vec3::new(toe.x - foot.x, 0.0, toe.z - foot.z);
+            let fwd = if symmetric_face {
+                // (`--people-gait`) Use the pelvis's lateral axis (cross-checked
+                // against both feet's averaged toe direction) so splayed bind feet
+                // (±14.3 deg toe-out) do not twist the whole avatar sideways.
+                let lfwd = Vec3::new(toe.x - foot.x, 0.0, toe.z - foot.z).normalize_or_zero();
+                let rfwd = match (pos("Bip01 R Foot"), pos("Bip01 R Toe0")) {
+                    (Some(rf), Some(rt0)) => Vec3::new(rt0.x - rf.x, 0.0, rt0.z - rf.z).normalize_or_zero(),
+                    _ => Vec3::ZERO,
+                };
+                let avg_toe = lfwd + rfwd;
+                let lat = Vec3::new(lt.x - rt.x, 0.0, lt.z - rt.z);
+                if lat.length() > 1e-4 {
+                    let hip_fwd = lat.normalize().cross(Vec3::Y);
+                    if avg_toe.length_squared() > 1e-4 && hip_fwd.dot(avg_toe) < 0.0 {
+                        -hip_fwd
+                    } else {
+                        hip_fwd
+                    }
+                } else {
+                    avg_toe
+                }
+            } else {
+                Vec3::new(toe.x - foot.x, 0.0, toe.z - foot.z)
+            };
             if fwd.length() < 1e-4 {
                 bail!("cannot tell which way the avatar faces");
             }
@@ -1530,12 +1972,17 @@ pub const TIER_FILES: [&str; 4] = ["web", "lod1", "lod2", "lod3"];
 
 /// Cook one avatar from its four verified files.
 pub fn cook_avatar(root: &Path, m: &Manifest, a: &ManifestAvatar) -> Result<RbAvatar> {
+    cook_avatar_opts(root, m, a, false)
+}
+
+/// `cook_avatar` with optional symmetric pelvis-aligned facing (`--people-gait`).
+pub fn cook_avatar_opts(root: &Path, m: &Manifest, a: &ManifestAvatar, symmetric_face: bool) -> Result<RbAvatar> {
     let t0 = std::time::Instant::now();
     let mut notes = vec![];
     let file = |k: &str| a.files.get(k).cloned().ok_or_else(|| anyhow!("{}: no {k} file", a.id));
     let full_bytes = read_verified(root, m, &file("web")?)?;
     let full = Glb::parse(&full_bytes)?;
-    let f = frame_of(&full, None)?;
+    let f = frame_of_opts(&full, None, symmetric_face)?;
     let skeleton = skeleton_of(&f)?;
     let regions = regions_of(&full)?;
     let hero = read_tier(&full, &f, &regions, 0)?;
@@ -1547,7 +1994,7 @@ pub fn cook_avatar(root: &Path, m: &Manifest, a: &ManifestAvatar) -> Result<RbAv
         let r = (|| -> Result<RbTier> {
             let bytes = read_verified(root, m, &file(TIER_FILES[k])?)?;
             let g = Glb::parse(&bytes)?;
-            let fk = frame_of(&g, Some(f.face))?;
+            let fk = frame_of_opts(&g, Some(f.face), symmetric_face)?;
             let sk = skeleton_of(&fk)?;
             let worst = (0..JOINTS.len()).map(|j| (sk.pos[j] - skeleton.pos[j]).length()).fold(0.0, f32::max);
             if worst > 0.002 {
@@ -1578,10 +2025,14 @@ pub fn cook_avatar(root: &Path, m: &Manifest, a: &ManifestAvatar) -> Result<RbAv
 /// an avatar's bind skeleton alone (its full mesh file verified
 /// and read, nothing cooked), for the motion checks.
 pub fn skeleton_only(root: &Path, m: &Manifest, a: &ManifestAvatar) -> Result<BipSkeleton> {
+    skeleton_only_opts(root, m, a, false)
+}
+
+pub fn skeleton_only_opts(root: &Path, m: &Manifest, a: &ManifestAvatar, symmetric_face: bool) -> Result<BipSkeleton> {
     let file = a.files.get("web").ok_or_else(|| anyhow!("{}: no web file", a.id))?;
     let bytes = read_verified(root, m, file)?;
     let g = Glb::parse(&bytes)?;
-    skeleton_of(&frame_of(&g, None)?)
+    skeleton_of(&frame_of_opts(&g, None, symmetric_face)?)
 }
 
 /// The avatars of the random pool, at most `max`, in manifest order.

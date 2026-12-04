@@ -98,6 +98,7 @@ struct NetOpts {
     weather_start_tick: u32,
     weather_physics: bool,
     day_rate: f64,
+    people_gait: Option<bool>,
 }
 
 /// What the client draws of the other players (each a kill switch).
@@ -125,6 +126,9 @@ pub fn intercept(process_start: Instant) -> Option<Result<()>> {
         return None;
     }
     Some(parse(&raw).and_then(|(args, o)| {
+        if let Some(v) = o.people_gait {
+            eo_agents::motion::set_realistic_gait(v);
+        }
         crate::props::ground_plants::apply(&args);
         Ok((args, o))
     }).and_then(|(args, o)| match o.mode {
@@ -281,7 +285,7 @@ pub(crate) fn parse_connect_for_test(raw: &[String]) -> Result<()> {
 
 fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
     let mut a = base_args();
-    let mut o = NetOpts { vehicle: eo_player::vehicle::VehicleConfig { model: eo_player::vehicle::VehicleModel::Sedan, ..Default::default() }, mode: Mode2::Window, connect: String::new(), name: "player".into(), spawn: None, cond: Conditions::NONE, frames: 16_000, seconds: 40.0, bots: 0, hud: true, presence: Presence::default(), shots: None, only: None, pair_before: None, weather: 0, weather_seed: a.look.sky.seed, weather_start_tick: 0, weather_physics: true, day_rate: 1.0 };
+    let mut o = NetOpts { vehicle: eo_player::vehicle::VehicleConfig { model: eo_player::vehicle::VehicleModel::Sedan, ..Default::default() }, mode: Mode2::Window, connect: String::new(), name: "player".into(), spawn: None, cond: Conditions::NONE, frames: 16_000, seconds: 40.0, bots: 0, hud: true, presence: Presence::default(), shots: None, only: None, pair_before: None, weather: 0, weather_seed: a.look.sky.seed, weather_start_tick: 0, weather_physics: true, day_rate: 1.0, people_gait: None };
     let mut tier = crate::quality::Switches::default(); // `--quality` and the lighting switches
     let mut it = raw.iter();
     while let Some(s) = it.next() {
@@ -396,6 +400,7 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--no-landmark-access" => a.landmark_access = false, // the landmark decks and lifts (a local server follows)
             "--no-agents" => a.agents = false,
             "--no-rocketbox" => a.rocketbox = false, // people
+            "--people-gait" | "--no-people-gait" => o.people_gait = Some(s == "--people-gait"),
             "--fleet-v4" | "--no-fleet-v4" => a.fleet_v4 = s == "--fleet-v4", // the fleet-v4 car bodies (off by default)
             "--lounge" | "--no-lounge" => a.lounge_motions = s == "--lounge", // ground-lounging loops & controls (on by default)
             "--no-thread-priority" => a.perf.thread_priority = false,

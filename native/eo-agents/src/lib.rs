@@ -26,6 +26,7 @@ pub mod creatures; // (`--npc-life` dogs, `--pigeons`) animals skinned from clip
 pub mod feed;
 pub mod gait;
 pub mod library;
+pub mod locomotion;
 pub mod motion;
 pub mod occupants;
 pub mod packed_glb; // people

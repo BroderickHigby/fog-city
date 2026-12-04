@@ -435,6 +435,116 @@ fn steady_heads_look_ahead() {
     }
 }
 
+/// (`--people-gait`) Symmetric avatar facing, flat-grounded foot retargeting,
+/// stance foot-lock IK, natural elbow bend & contralateral arm swing on walks,
+/// and genuine 100STYLE jog/run/sprint/crouch biomechanics on both proportion groups.
+#[test]
+fn realistic_gait_biomechanics() {
+    let Some(cp) = copies() else { return };
+    let cm = Manifest::clips().unwrap();
+    let sm = Manifest::styles().unwrap();
+    for (_, clip_id, _) in motion::GAIT_CLIPS {
+        assert!(sm.file(&motion::style_clip_file(clip_id)).is_some(), "{clip_id} missing from 100style manifest");
+    }
+    let m_people = rocketbox::Manifest::load().unwrap();
+    let mut gs: Vec<(String, BipSkeleton)> = vec![];
+    for a in rocketbox::pool(&m_people, 200) {
+        let sk = rocketbox::skeleton_only_opts(&cp.people, &m_people, a, true).unwrap();
+        if !gs.iter().any(|(_, s)| rocketbox::same_bind(s, &sk)) {
+            gs.push((a.id.clone(), sk));
+        }
+    }
+    assert_eq!(gs.len(), 2, "two symmetric proportion groups");
+    let (lt, rt, pel, lf, rf, ltoe, rtoe) = (
+        idx("Bip01 L Thigh"), idx("Bip01 R Thigh"), idx("Bip01 Pelvis"),
+        idx("Bip01 L Foot"), idx("Bip01 R Foot"), idx("Bip01 L Toe0"), idx("Bip01 R Toe0"),
+    );
+    // 1. Bind skeleton must face +Z symmetrically (0 deg pelvis yaw instead of -14.3 deg).
+    for (id, sk) in &gs {
+        let lat = sk.pos[lt] - sk.pos[rt];
+        let yaw_deg = (-lat.z).atan2(lat.x).to_degrees();
+        let ltoe_yaw = (sk.pos[ltoe].x - sk.pos[lf].x).atan2(sk.pos[ltoe].z - sk.pos[lf].z).to_degrees();
+        let rtoe_yaw = (sk.pos[rtoe].x - sk.pos[rf].x).atan2(sk.pos[rtoe].z - sk.pos[rf].z).to_degrees();
+        println!("symmetric bind {id}: pelvis yaw {yaw_deg:+.2} deg, toe-out L {ltoe_yaw:+.1} / R {rtoe_yaw:+.1} deg");
+        assert!(yaw_deg.abs() < 0.5, "{id}: pelvis yaw {yaw_deg}");
+        assert!((ltoe_yaw + rtoe_yaw).abs() < 1.5, "{id}: asymmetric toe-out L {ltoe_yaw} R {rtoe_yaw}");
+    }
+    // 2. Load all walk + extra gait cycles with clean heading.
+    let mut cycles: Vec<motion::StyleCycle> = STYLES
+        .iter()
+        .map(|(s, p)| motion::load_style_clip(&cp.styles, &sm, s, &format!("{s}_FW"), *p, motion::GaitKind::Walk, true).unwrap())
+        .collect();
+    let mut run_cycle = None;
+    for (name, clip_id, kind) in motion::GAIT_CLIPS {
+        let c = motion::load_style_clip(&cp.styles, &sm, name, clip_id, false, kind, true).unwrap();
+        if kind == motion::GaitKind::Run {
+            run_cycle = Some(c.clone());
+        }
+        cycles.push(c);
+    }
+    cycles.push(motion::derive_sprint_cycle(&run_cycle.unwrap()));
+    motion::level_heads(&mut cycles);
+
+    for (id, sk) in &gs {
+        let female = id.contains("female");
+        let idle = motion::load_rb_clip(&cp.clips, &cm, if female { ROLES[0].female } else { ROLES[0].male }).unwrap();
+        let relaxed = rocketbox::relaxed_hands(sk, &idle, &ROLES[0]).unwrap();
+        let srcs: Vec<BakeSrc> = cycles.iter().map(|c| BakeSrc::Style { cycle: c }).collect();
+        let bk = rocketbox::bake_list_with(sk, &srcs, Some(&relaxed), true, true).unwrap();
+        println!("== realistic_gait {id}");
+        let n = motion::WALK_FRAMES as usize;
+        for (i, c) in cycles.iter().enumerate() {
+            let f0 = i * (n + 1);
+            let (stride, slide) = bk.strides[i].unwrap_or_else(|| panic!("{id} {}: no planted foot", c.name));
+            // Pelvis heading yaw across cycle
+            let mean_yaw = (0..n)
+                .map(|k| {
+                    let lat = at(&bk.rows, sk, f0 + k, lt) - at(&bk.rows, sk, f0 + k, rt);
+                    (-lat.z).atan2(lat.x).to_degrees()
+                })
+                .sum::<f32>()
+                / n as f32;
+            // Elbow bend min/max & arm swing arc
+            let bends: Vec<f32> = (0..n).map(|k| elbow_bend(&bk.rows, sk, f0 + k, "L")).collect();
+            let (eb_min, eb_max) = (bends.iter().cloned().fold(f32::MAX, f32::min), bends.iter().cloned().fold(0.0, f32::max));
+            let arm_z: Vec<f32> = (0..n).map(|k| {
+                let d = at(&bk.rows, sk, f0 + k, idx("Bip01 L Forearm")) - at(&bk.rows, sk, f0 + k, idx("Bip01 L UpperArm"));
+                d.z.atan2(-d.y).to_degrees()
+            }).collect();
+            let arm_arc = arm_z.iter().cloned().fold(f32::MIN, f32::max) - arm_z.iter().cloned().fold(f32::MAX, f32::min);
+            // Aerial float fraction (both feet > 2.5 cm above bind ground)
+            let float_frames = (0..n)
+                .filter(|&k| {
+                    let hl = (at(&bk.rows, sk, f0 + k, lf).y - sk.pos[lf].y).min(at(&bk.rows, sk, f0 + k, ltoe).y - sk.pos[ltoe].y);
+                    let hr = (at(&bk.rows, sk, f0 + k, rf).y - sk.pos[rf].y).min(at(&bk.rows, sk, f0 + k, rtoe).y - sk.pos[rtoe].y);
+                    hl > 0.025 && hr > 0.025
+                })
+                .count();
+            let pel_drop = sk.pos[pel].y - (0..n).map(|k| at(&bk.rows, sk, f0 + k, pel).y).sum::<f32>() / n as f32;
+            println!(
+                "  {:<15} {:?} stride {stride:.3}m nat {:.2}m/s slide {:4.1}% yaw {:+5.1}deg elbow {:4.1}..{:5.1}deg arm_arc {:4.1}deg float {:2}/{} pel_drop {:+.3}m",
+                c.name, c.kind, stride / c.seconds, slide * 100.0, mean_yaw, eb_min, eb_max, arm_arc, float_frames, n, pel_drop
+            );
+            if !matches!(c.name.as_str(), "CrowdAvoidance" | "Followed") {
+                assert!(mean_yaw.abs() < 3.0, "{id} {}: pelvis yaw {mean_yaw}", c.name);
+            }
+            assert!(slide < 0.12, "{id} {}: planted-foot slide {:.1}% too high", c.name, slide * 100.0);
+            if c.name == "Neutral" {
+                assert!(eb_min >= 12.0 && eb_max >= 28.0, "{id} Neutral elbows too stiff: {eb_min:.1}..{eb_max:.1}");
+                assert!(arm_arc >= 22.0, "{id} Neutral arm swing arc too small: {arm_arc:.1}");
+            }
+            if c.kind == motion::GaitKind::Run || c.kind == motion::GaitKind::Sprint {
+                assert!(eb_max >= 80.0, "{id} {} elbows not bent for running: {eb_max:.1}", c.name);
+                assert!(stride > 2.0, "{id} {} running stride too short: {stride:.2}", c.name);
+                assert!(float_frames >= 2, "{id} {} has no aerial flight phase", c.name);
+            }
+            if c.kind == motion::GaitKind::Crouch {
+                assert!(pel_drop > 0.14, "{id} Crouched pelvis did not drop: {pel_drop:.3}");
+            }
+        }
+    }
+}
+
 /// (`--npc-life`) Curled finger grips on phone walks (`OnPhoneLeft`, `OnPhoneRight`)
 /// and standing phone clips (`Family::Call`, `Family::Text`) wrap the fingers around
 /// the handset while keeping palm frames and ear clearance intact.

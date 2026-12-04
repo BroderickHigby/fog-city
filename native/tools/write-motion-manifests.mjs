@@ -1,7 +1,7 @@
 // write native/assets/rocketbox-motions-manifest.json and
 // native/assets/100style-manifest.json from local copies of CodePawl's
 // `rocketbox-motions-glb` (objects/ tier: the Microsoft Rocketbox in-place
-// clips, MIT) and `100style-glb` (skeleton/ tier, forward walks: The 100STYLE
+// clips, MIT) and `100style-glb` (skeleton/ tier, forward walks and runs: The 100STYLE
 // Dataset - Ian Mason, CC BY 4.0). Hashes every file the copies hold and
 // checks each clip's row in the copy's metadata.jsonl (licence, upstream
 // source); nothing in the copies is executed, paths are checked.
@@ -93,7 +93,7 @@ const RB_CHANGES = 'Converted from FBX to GLB in Blender 5.2. Each clip is baked
   console.log(`wrote ${out}: ${files.length} files (${clips} clips), ${(files.reduce((a, f) => a + f.bytes, 0) / 1e6).toFixed(1)} MB`);
 }
 
-// ---------------------------------------------------------------- 100STYLE walks
+// ---------------------------------------------------------------- 100STYLE walks and runs
 const ST_DATASET = 'codepawl/100style-glb';
 const ST_CREDIT = 'The 100STYLE Dataset - Ian Mason';
 const ST_CHANGES = "Trimmed with the dataset's Frame_Cuts.csv, converted from centimetres to metres, exported as glTF 2.0; the source skeleton clips keep the original joint rotations and the root motion.";
@@ -119,7 +119,7 @@ const ST_CHANGES = "Trimmed with the dataset's Frame_Cuts.csv, converted from ce
   for (const rel of walk(stRoot, 'skeleton')) {
     const r = byFile.get(rel);
     if (!r) throw new Error(`${rel}: not in metadata.jsonl`);
-    if (r.movement !== 'FW') throw new Error(`${rel}: ${r.movement} is not a forward walk`);
+    if (r.movement !== 'FW' && r.movement !== 'FR') throw new Error(`${rel}: ${r.movement} is not a forward walk or run`);
     add(rel, { clip: r.id, style: r.style, description: r.description, seconds: r.seconds, frames: r.frames, fps: r.fps });
   }
   const manifest = {
@@ -138,7 +138,7 @@ const ST_CHANGES = "Trimmed with the dataset's Frame_Cuts.csv, converted from ce
     },
     credit: ST_CREDIT,
     changes_made: ST_CHANGES,
-    local_changes: 'Cooked at load by native/eo-agents/src/motion.rs and rocketbox.rs: one gait cycle cut from each forward walk, made in place and looped, retargeted onto the Rocketbox Bip01 skeletons (world rotation changes from the source T-pose; hips travel scaled by the leg length; relaxed fingers from a Rocketbox idle), sampled into the baked joint-matrix tables. The downloaded files are not modified.',
+    local_changes: 'Cooked at load by native/eo-agents/src/motion.rs and rocketbox.rs: one gait cycle cut from each forward walk or run, made in place and looped, retargeted onto the Rocketbox Bip01 skeletons (world rotation changes from the source T-pose; hips travel scaled by the leg length; relaxed fingers from a Rocketbox idle), sampled into the baked joint-matrix tables. The downloaded files are not modified.',
     files,
   };
   const out = path.join(outDir, '100style-manifest.json');

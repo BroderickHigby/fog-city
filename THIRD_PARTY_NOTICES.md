@@ -346,8 +346,9 @@ read from the folder `EO_SURVEY_ROOT` names.
   Hugging Face. Manifests: `native/assets/people-manifest.json` and
   `native/assets/rocketbox-motions-manifest.json`.
 - **100STYLE dataset**, Ian Mason: Creative Commons Attribution 4.0
-  International (CC BY 4.0). Walking styles for the street people, read
-  from a GLB repackaging. Manifest: `native/assets/100style-manifest.json`.
+  International (CC BY 4.0). Walking and running styles for the street people
+  and player, read from a GLB repackaging. Manifest:
+  `native/assets/100style-manifest.json`.
 - **Sounds**: clips from Freesound through the FSD50K dataset (Fonseca et
   al., 2020, https://zenodo.org/records/4060432; the dataset is CC BY 4.0,
   each clip keeps its own licence, and only CC0 1.0 and CC BY 3.0 clips are
