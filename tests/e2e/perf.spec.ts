@@ -162,7 +162,9 @@ async function measureWorld(page: Page, world: string): Promise<WorldReport> {
 }
 
 test("perf probe: frame times, draw calls and triangles per world (report only)", async ({ page, browserName }) => {
-  test.setTimeout(420_000);
+  // Three worlds, seven views. 3.2 minutes alone on a 4-core machine; beside a second worker on a
+  // GitHub runner it was still measuring at 7 minutes (2026-12-04). Report only, so the limit is loose.
+  test.setTimeout(1_200_000);
   await page.addInitScript(installGlCounter);
   const report = {
     schema: 1,

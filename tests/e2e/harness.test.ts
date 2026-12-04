@@ -9,6 +9,8 @@ import { describe, expect, it } from "vitest";
 import { canonicalJson, createGameSystems, createInitialState, hashState, step, type GameplayWorldData } from "../../src/sim/index.ts";
 import type { PipelineSidewalks } from "../../src/sim/agents/pipeline-navigation.ts";
 import type { TransitLayer } from "../../src/sim/agents/transit-runtime.ts";
+import { buildLoadedWorld } from "../../src/io/world-load.ts";
+import type { RoadsFile } from "../../src/sim/index.ts";
 import { ROOT, buildWorldWithRoads, loadWorldFiles, readJson } from "../helpers.ts";
 import { dmathDigest, makeWorld, recordSession, runScenario } from "./determinism-scenario.ts";
 import { distanceToPolyline, headingDelta } from "./fixtures.ts";
@@ -280,6 +282,22 @@ describe("helpers", () => {
     expect(nodeWorld.transit?.stops[0]?.id).toBe("stop");
   });
 
+  it("the scenario world carries the manifest's traffic signals, like the game's and Node's builders", () => {
+    // Ambient traffic obeys world.signals: a replay world without them parts from the game at the first red light.
+    const files = loadWorldFiles("sf");
+    expect(files.signals?.signals.length, "public/tiles/sf names a signals layer").toBeGreaterThan(0);
+    const scenario = makeWorld(files.tiles, files.roads, files.boundary, files);
+    const node = buildWorldWithRoads(files.tiles, files.roads, files.boundary, files);
+    const game = buildLoadedWorld({ ...files, roads: files.roads as RoadsFile | null });
+    expect(game.signals?.size).toBeGreaterThan(0);
+    for (const world of [scenario, node]) {
+      expect(world.signals?.size).toBe(game.signals!.size);
+      expect([...world.signals!.keys()]).toEqual([...game.signals!.keys()]);
+    }
+    // Colliders only: no road graph, so no signals either.
+    expect(makeWorld(files.tiles, null, null, files).signals).toBeUndefined();
+  });
+
   it("readJson names a Git LFS pointer instead of failing to parse it", () => {
     const dir = "test-results/harness-unit";
     mkdirSync(join(ROOT, dir), { recursive: true });
@@ -310,9 +328,13 @@ describe("harness wiring", () => {
     }
     // Every pull request runs CI; a push runs it again only on main.
     expect(ci).toMatch(/on:\s*\n(?:\s*#[^\n]*\n)*\s+push:\s*\n\s+branches: \[main\]\s*\n\s+pull_request:/);
-    // Failures retain their traces and reach artifact upload without spending time on later
-    // browser tests or informational screenshots. A successful run still exercises every spec.
-    expect(ci).toMatch(/\n\s+run: pnpm e2e --max-failures=1\n/);
+    // Every spec runs on every run. Stopping at the first failure (--max-failures=1, until
+    // 2026-12-04) hid 68 browser tests behind one failure for five weeks.
+    // The suite is split by spec file over six runners, one browser each; together the shards run all of it.
+    expect(ci).toMatch(/\n\s+run: pnpm e2e --shard=\$\{\{ matrix\.shard \}\}\/6 --workers=1\n/);
+    expect(ci).toMatch(/\n\s+shard: \[1, 2, 3, 4, 5, 6\]\n/);
+    expect(ci).toMatch(/\n\s+fail-fast: false\n/);
+    expect(ci).not.toContain("--max-failures");
     // The informational screenshots can never fail or cancel the job. A step that reaches its
     // timeout-minutes fails the job even under continue-on-error, so Playwright's global timeout
     // must end the captures a minute or more before that backstop, and the exit status is ignored.

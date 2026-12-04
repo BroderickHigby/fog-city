@@ -24,7 +24,7 @@ import { gunzipSync } from "node:zlib";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { BINARY_LIMITS, HOST_LIMITS, PACK_MAX_BYTES, buildWeb, checkHostLimits, partName, type BuildReport, type IndexPart, type WebIndex } from "../../scripts/build-web.ts";
 import { ROOT } from "../helpers.ts";
-import { FAST_VIEWPORT, THROTTLE, frames, gate, newSharedPage, optionalAbsent, type FogWindow } from "./fixtures.ts";
+import { FAST_VIEWPORT, THROTTLE, frames, gate, newSharedPage, optionalAbsent, surfaceScans, type FogWindow } from "./fixtures.ts";
 import { decodePng, imageStats, looksDrawn } from "./png.ts";
 
 const PUBLIC = process.env.WEB_BUILD_PUBLIC ? resolve(ROOT, process.env.WEB_BUILD_PUBLIC) : join(ROOT, "public");
@@ -207,7 +207,9 @@ test.describe("static web build (binary), served from a sub-path", () => {
     });
     await page.keyboard.press("KeyF");
     await page.waitForFunction(() => (window as unknown as FogWindow).__fogcity!.state().players.p1!.mode === "vehicle");
-    await page.waitForFunction(() => (window as unknown as FogWindow).__fogcity!.renderInfo!().surfaceTextures?.length === 2);
+    // The compatible renderer's surface scans come through the packed asset provider too.
+    const scans = await surfaceScans(page);
+    expect(scans.loaded, `surface scans on ${scans.backend}`).toEqual(scans.expected);
     // Relative URLs only: nothing asked for outside the sub-path, nothing the host would refuse.
     expect(requests.filter((r) => !r.path.startsWith(SUB)).map((r) => r.path), "requests outside the sub-path").toEqual([]);
     expect(requests.filter((r) => r.status !== 200).map((r) => `${r.status} ${r.path}`), "failed requests").toEqual([]);
@@ -241,14 +243,21 @@ test.describe("static web build (binary), served from a sub-path", () => {
     await page.waitForFunction(() => (window as unknown as FogWindow).__fogcity!.tilesSettled!() === true, null, { timeout: 180_000 });
     await frames(page, 3);
     const r = await page.evaluate(() => (window as unknown as FogWindow).__fogcity!.renderInfo!());
-    expect(r.tilesLoaded, "tiles loaded from the packs").toBeGreaterThan(10);
+    // Every tile within the default 600 m load radius (src/main.ts) of the settled chase camera,
+    // which is at most 10.9 m from the car, came from the packs. How many that is depends on where
+    // 10 s of driving ends on the waterfront (10 at the spawn itself, where the bay has no tiles).
+    const car = await page.evaluate(() => (window as unknown as FogWindow).__fogcity!.state().players.p1!.car);
+    const manifest = JSON.parse(readFileSync(join(PUBLIC, "tiles/sf/manifest.json"), "utf8")) as {
+      tiles: Array<{ bbox: [number, number, number, number] }>;
+      far: Array<{ bbox?: [number, number, number, number] }>;
+    };
+    const inReach = manifest.tiles.filter(({ bbox: b }) => Math.hypot(Math.max(b[0] - car.x, car.x - b[2], 0), Math.max(b[1] - car.z, car.z - b[3], 0)) <= 600 - 11).length;
+    expect(inReach, "tiles within the load radius of the car").toBeGreaterThan(5);
+    expect(r.tilesLoaded, "tiles loaded from the packs").toBeGreaterThanOrEqual(inReach);
     expect(r.tilesFailed).toBe(0);
     expect(r.farCellsTotal).toBeGreaterThan(20);
     if (r.farBudget?.radius !== null && r.farBudget?.radius !== undefined) {
-      const car = await page.evaluate(() => (window as unknown as FogWindow).__fogcity!.state().players.p1!.car);
-      const far = (JSON.parse(readFileSync(join(PUBLIC, "tiles/sf/manifest.json"), "utf8")) as {
-        far: Array<{ bbox?: [number, number, number, number] }>;
-      }).far;
+      const far = manifest.far;
       expect(r.farCellsTotal).toBe(far.length);
       // The reset chase camera is at most 10.9 m from the car. Every cell in
       // this inner region must therefore be loaded for the actual camera.

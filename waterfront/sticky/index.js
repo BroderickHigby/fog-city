@@ -14,13 +14,12 @@
 import { buildCourse } from '../race/courses.mjs';
 import { gridSlots } from '../race/field.mjs';
 import { toLocal } from '../../src/geo/project.ts';
-import { OPENING_COURSE, OPENING_SIGHTS, SIGHT_SHOW, sightAt, openingWanted } from './opening-course.mjs';
+import { OPENING_COURSE, OPENING_SIGHTS, SIGHT_SHOW, sightAt, openingWanted, needsGridPlace } from './opening-course.mjs';
 import { createStyle, stepStyle, multiplier, LABELS } from './combo.mjs';
 import { SHIFT, MOODS, startShift, createShift, tickShift, boarded, styleEvents, settleFare, dropFare, shiftDollars, clockText } from './fare-run.mjs';
 import { createStore } from './store.mjs';
 import { autoName, pickBoard, cleanName } from './board.mjs';
 import { nameKeeper } from '../menu-clean/name.mjs';
-import { nameRow } from '../menu-clean/index.js';
 import { thumbHelp } from './thumb-help.mjs';
 import { createStall, stepStall } from './ride-stall.mjs';
 
@@ -36,7 +35,12 @@ const RIDE_SIGHTS = Object.freeze([
   { id: 'oracle-park', name: 'Oracle Park', line: 'The ballpark', lat: 37.7786, lon: -122.3893 },
 ].map((s) => ({ ...s, ...toLocal(s.lat, s.lon) })));
 
+/** The finish notice stays this long (ms), then goes by itself. */
+export const FINISH_NOTE_MS = 7000;
 const CSS = `
+#sticky-finish-note{position:absolute;left:50%;top:84px;transform:translateX(-50%);text-align:center;background:rgba(15,26,29,.88);padding:10px 24px 12px;border-radius:14px;border-bottom:3px solid #f7c774;box-shadow:0 8px 30px rgba(0,0,0,.4);pointer-events:none;animation:sticky-note-in .3s ease-out}
+#sticky-finish-note small{display:block;color:#f7c774;font-size:11px;text-transform:uppercase;letter-spacing:.14em}#sticky-finish-note b{display:block;font:800 30px/1.15 system-ui}#sticky-finish-note span{display:block;color:#e9dcc0}#sticky-finish-note i{display:block;margin-top:4px;font-size:12px;color:#a9b6b3;font-style:normal}
+@keyframes sticky-note-in{from{opacity:0;transform:translate(-50%,-8px)}to{opacity:1;transform:translateX(-50%)}}
 #sticky-layer{position:fixed;inset:0;pointer-events:none;z-index:30;font:500 14px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;color:#f8f1df}
 #sticky-layer button{pointer-events:auto;font:inherit;cursor:pointer;border-radius:999px;border:1px solid #f7c774;background:rgba(15,26,29,.9);color:#f8f1df;padding:10px 18px}
 #sticky-layer button.go{background:#f7c774;color:#16272b;font-weight:700}
@@ -79,6 +83,11 @@ body.sticky-finish #race-card,body.sticky-finish #race-count{display:none!import
 
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+
+/** The player's place on the opening race's grid (Beach St by Pier 39): { x, z, heading }, or null without the course. */
+export function openingGrid(roads) {
+  try { return roads ? gridSlots(buildCourse(roads, OPENING_COURSE))[3] : null; } catch { return null; }
+}
 
 export function attachSticky(ctx) {
   const { $, race, meter, roads, params = new URLSearchParams(location.search), touch = null, get, act } = ctx;
@@ -124,7 +133,11 @@ export function attachSticky(ctx) {
     drive?.classList.add('quiet'); // (Race is the one first choice)
     introRace.onclick = () => { act.chooseMode('driver'); startOpening(); };
     // the game opens on the grid: the taxi stands on Beach St by Pier 39
-    if (opening.grid) act.place({ x: opening.grid.x, z: opening.grid.z, heading: opening.grid.heading });
+    // (main.js starts the game there already; this is for a page that started somewhere else. The grid's street
+    // has no kerb-parked cars from now: the menu's picture is the clear road the race runs on.)
+    // (opening-course.mjs needsGridPlace: a taxi waiting 8 m behind a ?cab= sports car stays there)
+    if (needsGridPlace(get().car, opening.grid)) act.place({ x: opening.grid.x, z: opening.grid.z, heading: opening.grid.heading });
+    race.clearKerbs?.('opening');
     const itin = document.querySelector('#intro .itinerary');
     if (itin) itin.textContent = 'Pier 39 · The Embarcadero · Ferry Building';
   }
@@ -148,30 +161,33 @@ export function attachSticky(ctx) {
 
   async function showFinish(info) {
     const r = info.field.result, seconds = info.raceSeconds, place = r.position, of = r.order.length;
-    store.opening(seconds, place);
+    const own = store.opening(seconds, place).best;
+    const time = (s) => Math.floor(s / 60) + ':' + (s % 60).toFixed(1).padStart(4, '0');
+    // (owner, 2026-12-03: "you should just get money, and then you should just continue": the result is a
+    // short notice at the top that asks nothing; the purse is already on the meter, the race ends at once and
+    // the taxi drives on, fares open as on any street. T or the Start race button races again. Neither waits
+    // for the board: its answer only adds the best time to the notice, when it comes while the notice shows.)
+    leaveRace();
+    const line = time(seconds) + (r.purse ? ' · purse +$' + Math.round(r.purse / 100) : '');
+    const note = showFinishNote(ordinal(place) + ' of ' + of, line);
     let rows = [];
     try { rows = await board.submit({ course: 'opening', name, seconds, place }); rows = (await board.top('opening', 5)) ?? rows; } catch { rows = []; }
     opening.result = { place, of, seconds, rows: rows.length };
-    const time = (s) => Math.floor(s / 60) + ':' + (s % 60).toFixed(1).padStart(4, '0');
-    const list = el('ol', {}, ...(rows.length ? rows : [{ name, seconds, you: true }]).slice(0, 5).map((row, i) =>
-      el('li', { className: row.you || row.name === name ? 'you' : '' }, el('span', { textContent: (i + 1) + '. ' + row.name }), el('b', { textContent: time(row.seconds) }))));
-    const again = el('button', { textContent: 'Race again' }), fares = el('button', { className: 'go', textContent: 'Take fares' }), explore = el('button', { textContent: 'Explore' });
-    again.onclick = () => startOpening();
-    fares.onclick = () => { leaveRace(); beginShift(true); };
-    explore.onclick = () => { leaveRace(); opening.explore = true; globalThis.__album?.open?.(); };
-    const sub = el('div', { className: 'sub', textContent: time(seconds) + (r.purse ? ' · purse +$' + Math.round(r.purse / 100) : '') + ' · ' + name });
-    // (menu-clean: after the first race the card asks for the name on the board; one tap keeps it)
-    let shown = name;
-    const ask = nameKeeper().shouldAsk() ? nameRow({ after: fares, onSaved: (n) => {
-      sub.textContent = sub.textContent.replace(' · ' + shown, ' · ' + n);
-      for (const span of list.querySelectorAll('li.you > span')) span.textContent = span.textContent.replace(shown, n);
-      shown = n;
-    } }) : '';
-    showCard('sticky-finish', el('small', { textContent: 'Pier 39 to the Ferry Building' }),
-      el('h2', { textContent: ordinal(place) + ' of ' + of }), sub, ask,
-      el('small', { textContent: board.shared ? 'Leaderboard' : 'Your best runs' }), list,
-      el('div', { className: 'choices' }, again, fares, explore));
-    if (ask) ask.focusFirst(); else fares.focus?.();
+    // (no rows, no claim: a board that did not answer says nothing about a best run)
+    if (rows.length && note.isConnected) {
+      // (the player's own stored best counts too: a faster run the board never received is still their best)
+      const best = rows.reduce((m, row) => Math.min(m, row.seconds), own ?? Infinity);
+      note.querySelector('span').textContent = line + (best < seconds ? ' · best ' + time(best) : ' · your best run');
+    }
+  }
+  let finishNote = null, finishNoteTimer = 0;
+  function showFinishNote(title, line) {
+    finishNote?.remove(); clearTimeout(finishNoteTimer);
+    finishNote = el('div', { id: 'sticky-finish-note', role: 'status' }, el('small', { textContent: 'Pier 39 to the Ferry Building' }), el('b', { textContent: title }), el('span', { textContent: line }),
+      el('i', { textContent: 'Keep driving · E finds a fare' }));
+    layer.append(finishNote);
+    finishNoteTimer = setTimeout(() => { finishNote?.remove(); finishNote = null; }, FINISH_NOTE_MS);
+    return finishNote;
   }
   function leaveRace() { clearCard(); const ph = race.info().phase; if (ph === 'result' || ph === 'banner') race.stop(get().car); }
 
