@@ -13,7 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { STILL_STARTS } from '../../../waterfront/menu-starts/pick.mjs';
+import { STILL_STARTS, OPENING_START } from '../../../waterfront/menu-starts/pick.mjs';
 
 const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../waterfront/menu-starts/stills');
 const argv = process.argv.slice(2);
@@ -39,7 +39,8 @@ async function one({ id, look }) {
   try {
     const at = new URL(url);
     // (perf: the test hook and no menu pan or postcard pile; texGate off: a slow renderer would hold textures back)
-    at.search = new URLSearchParams({ view: id, weather: WEATHER[look], quality, perf: '1', texGate: '0', analytics: 'off' });
+    // (the first race's grid is no view: the page starts on it when the opening race is offered)
+    at.search = new URLSearchParams({ ...(id === OPENING_START ? { opening: '1' } : { view: id }), weather: WEATHER[look], quality, perf: '1', texGate: '0', analytics: 'off' });
     await page.goto(at.href, { waitUntil: 'commit' });
     await page.waitForFunction(() => window.__waterfront?.info().mode === 'intro', null, { timeout: 900000, polling: 500 });
     await page.addStyleTag({ content: 'body > :not(#world) { display: none !important; }' });

@@ -25,10 +25,13 @@ import { foliagePlacements } from '../../src/render/street-trees.ts';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { createRealCars, REAL_CAR_RANGE_M, REAL_CAR_MAX, realCarZone } from './real-cars.js';
 import { createKerbCars, kerbCar, withoutTaken, KERB_REACH_M } from './kerb-cars.mjs';
+import { keepOutLookup } from './keep-out.mjs';
 import '../marina-boulevard/car-zone.mjs';   // registers the Marina Boulevard real-car zone
 
 /** 3D distances (camera to piece) at which each form shows. */
-export const RANGES = Object.freeze({ facadeNear: 150, smallNear: 110, facadeFar: 420, carNear: 80, carFar: 380, realNear: REAL_CAR_RANGE_M });
+// (carNear 80 -> 170, first-race polish 2026-12-03: past 80 m a kerb car was the 20-triangle far form, a plain dark
+// box in the open lots along The Embarcadero; the 150-triangle car with wheels, glass and lamps now holds to 170 m)
+export const RANGES = Object.freeze({ facadeNear: 150, smallNear: 110, facadeFar: 420, carNear: 170, carFar: 380, realNear: REAL_CAR_RANGE_M });
 const SMALL = new Set(['door', 'stairs', 'garage', 'awning', 'shopfront']);
 const TREE_RADIUS = 900, TREE_STEP = 150;
 const REFRESH_M = 10;
@@ -133,8 +136,9 @@ export function createStreetLife(parent, options = {}) {
   const byGroup = new Map();
   const hidden = new Set();
   // (keepOut: [{ x, z, r }]: no parked car drawn or met inside them; a trailer shot's drive line, waterfront/trailer)
-  let keptOut = [];
-  const kept = (c) => keptOut.length > 0 && keptOut.some((k) => Math.abs(c.x - k.x) < k.r && Math.abs(c.z - k.z) < k.r && Math.hypot(c.x - k.x, c.z - k.z) < k.r);
+  // (a race course hands several hundred zones: they are looked up by 32 m cell, not scanned)
+  // (keep-out.mjs)
+  let kept = keepOutLookup([]);
   // Kerb cars the player drove off (plan ids): never planned, drawn or met again.
   const taken = new Set();
   let dirty = true, treesDirty = true, lastX = Infinity, lastY = Infinity, lastZ = Infinity, treeX = Infinity, treeZ = Infinity;
@@ -362,7 +366,7 @@ export function createStreetLife(parent, options = {}) {
       if (!treesOff && (treesDirty || Math.hypot(p.x - treeX, p.z - treeZ) > TREE_STEP)) replant(p.x, p.z);
     },
     /** No parked car inside these circles ([{ x, z, r }], [] for none): a trailer shot's drive line. */
-    keepOut(zones = []) { keptOut = zones.map(({ x, z, r }) => ({ x, z, r })); dirty = true; return keptOut.length; },
+    keepOut(zones = []) { kept = keepOutLookup(zones); dirty = true; return kept.size; },
     /**
      * The kerb cars within r metres (at most KERB_REACH_M) of a point's plan position, as kerbCar() gives
      * them: each where it stands now (a car the cab shoved has moved), `speed` over 0 while it still slides.

@@ -217,7 +217,9 @@ export class StreetDetailLayer {
     const corner = cell.corners.find(r => r.id === prop.id);
     const curb = cell.curb.find(r => r.id === prop.id);
     const stop = cell.stopSigns.find(r => r.id === prop.id);
-    if (!tree && !corner && !curb && !stop) return false;
+    // (a signal pole falls as a stop sign does: first-race polish 2026-12-03, a pole at a corner's kerb stopped a car dead)
+    const signal = cell.signals.find(r => r.id === prop.id);
+    if (!tree && !corner && !curb && !stop && !signal) return false;
     const root = new THREE.Group();
     let dispose = () => {};
     if (tree) {
@@ -235,7 +237,7 @@ export class StreetDetailLayer {
         this.dropTrees(cell);
       }
     } else {
-      const owner = stop ? new FurnitureCell([], [{...stop, x:0, z:0}], () => 0) :
+      const owner = signal ? new FurnitureCell([{...signal, x:0, z:0}], [], () => 0) : stop ? new FurnitureCell([], [{...stop, x:0, z:0}], () => 0) :
         new SignCell(corner ? [{...corner,x:0,z:0}] : [], curb ? [{...curb,x:0,z:0}] : [], () => 0, undefined, this.atlas);
       root.add(owner.group);
       dispose = () => owner.dispose();
@@ -493,7 +495,7 @@ export class StreetDetailLayer {
       yield;
     }
     if (cell.signals.length || cell.stopSigns.length) {
-      built.furniture = new FurnitureCell(cell.signals, cell.stopSigns.filter(r => !this.knocked.has(r.id)), this.opts.ground, this.opts.signals, this.pool);
+      built.furniture = new FurnitureCell(cell.signals.filter(r => !this.knocked.has(r.id)), cell.stopSigns.filter(r => !this.knocked.has(r.id)), this.opts.ground, this.opts.signals, this.pool);
       built.furniture.group.name = `street furniture ${cell.key}`;
       show(built.furniture.group);
       yield;
