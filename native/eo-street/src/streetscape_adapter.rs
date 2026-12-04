@@ -48,152 +48,222 @@ fn streetscape_cross_slope() -> f64 {
     })
 }
 
+/// Pre-filtered A6 raised/cut approach span cached once per tile so `sample_ground`
+/// runs in O(1) on normal tiles and avoids redundant per-vertex `cut_floor` ring probes.
+struct ApproachSpan {
+    ax: f64,
+    az: f64,
+    dx: f64,
+    dz: f64,
+    inv_l2: f64,
+    d0: f64,
+    d1: f64,
+    half: f64,
+    reach: f64,
+    min_x: f64,
+    max_x: f64,
+    min_z: f64,
+    max_z: f64,
+    over_cut: bool,
+    cut_prev: bool,
+    cut_next: bool,
+    raised: bool,
+}
+
 /// Elevation sampler backed by `StreetWorld` that tracks both the exact elevation grid
 /// and `carpet_y` so solved ground carriageways (even gutter inverts on steep SF valleys)
 /// stay cleanly above the drawn 8 m terrain carpet.
-struct StreetWorldSampler<'a>(&'a StreetWorld);
+struct StreetWorldSampler<'a> {
+    world: &'a StreetWorld,
+    spans: Vec<ApproachSpan>,
+}
 
-impl<'a> ElevationSampler for StreetWorldSampler<'a> {
-    fn sample_ground(&self, x: f64, z: f64) -> f64 {
-        let g_raw = self.0.terrain.ground(x, z);
-        let ss_road_lift = streetscape_road_lift_m(&self.0.o);
-        let floor = self.0.carpet_y(x, z) - 0.36;
-        let base = g_raw.max(floor);
-        // When `--structures` stage A6 raised/cut street approaches (`self.geoms[ei].datums`)
-        // to meet viaduct decks or tunnel portals (e.g. Presidio Pkwy), adopt the exact solved
-        // A6 landing datum on the approach carriageway so streetscape meets decks to 0.000 m
-        // instead of sinking underneath concrete pier caps or burying parapet walls!
-        if self.0.o.structures.is_some() || !self.0.o.landings.is_empty() {
-            let tk = crate::tile_key(x, z);
-            // Smooth C1 inverse-distance-weighted blending across all nearby spans avoids
-            // Voronoi step cliffs between parallel motorway lanes with different A6 datums!
-            let mut w_sum = 0.0_f64;
-            let mut y_sum = 0.0_f64;
-            let mut depressed_approach = false;
-            for dj in -1..=1 {
-                for di in -1..=1 {
-                    let Some(refs) = self.0.tiles.get(&(tk.0 + di, tk.1 + dj)) else {
-                        continue;
-                    };
-                    for &(ei, si) in &refs.spans {
-                        let e = &self.0.plan.entries[ei as usize];
-                        if e.structure_leg.is_some() {
-                            continue;
-                        }
-                        let geom = &self.0.geoms[ei as usize];
-                        let i = si as usize;
-                        if i + 1 >= geom.stations.len() {
-                            continue;
-                        }
-                        let a = geom.stations[i];
-                        let b = geom.stations[i + 1];
-                        let reach = e.half + 4.5;
-                        if x < a.x.min(b.x) - reach
-                            || x > a.x.max(b.x) + reach
-                            || z < a.z.min(b.z) - reach
-                            || z > a.z.max(b.z) + reach
-                        {
-                            continue;
-                        }
-                        let g0_raw = self.0.terrain.ground(a.x, a.z);
-                        let g1_raw = self.0.terrain.ground(b.x, b.z);
-                        let r0 = geom.datums[i] - (g0_raw + self.0.o.road_lift);
-                        let r1 = geom.datums[i + 1] - (g1_raw + self.0.o.road_lift);
-                        let near_cut = |qx: f64, qz: f64| -> bool {
-                            if self.0.cut_floor(qx, qz).is_some() {
-                                return true;
-                            }
-                            // Detect open-cut retaining-wall copings (`0.6 m` outside bore) and
-                            // portal headwall wings (`WING_M = 3.0 m` outside bore + flanking lanes)
-                            // so flanking motorway lanes clear coping beams and match lifted decks.
-                            for r in [2.0_f64, 4.5_f64, 7.5_f64] {
-                                let d = r * 0.7071;
-                                for (ox, oz) in [
-                                    (r, 0.0), (-r, 0.0), (0.0, r), (0.0, -r),
-                                    (d, d), (d, -d), (-d, d), (-d, -d),
-                                ] {
-                                    if self.0.cut_floor(qx + ox, qz + oz).is_some() {
-                                        return true;
-                                    }
-                                }
-                            }
-                            false
-                        };
-                        let cut_a = near_cut(a.x, a.z);
-                        let cut_b = near_cut(b.x, b.z);
-                        let cut_prev = i > 0
-                            && near_cut(geom.stations[i - 1].x, geom.stations[i - 1].z);
-                        let cut_next = i + 2 < geom.stations.len()
-                            && near_cut(geom.stations[i + 2].x, geom.stations[i + 2].z);
-                        if !cut_a && !cut_b && !cut_prev && !cut_next && r0.abs() < 0.05 && r1.abs() < 0.05 {
-                            continue;
-                        }
-                        let dx = b.x - a.x;
-                        let dz = b.z - a.z;
-                        let l2 = dx * dx + dz * dz;
-                        if l2 < 1e-9 {
-                            continue;
-                        }
-                        let t = (((x - a.x) * dx + (z - a.z) * dz) / l2).clamp(0.0, 1.0);
-                        let px = a.x + dx * t;
-                        let pz = a.z + dz * t;
-                        let dist = (x - px).hypot(z - pz);
-                        if dist <= reach {
-                            let d_at = geom.datums[i] + (geom.datums[i + 1] - geom.datums[i]) * t;
-                            // `eo-street` places carriageway outer edges at `geom.datums[i]` and
-                            // crowns the center above it, whereas `eo-streetscape` drops outer
-                            // edges below `datum + road_lift` by `cross_slope * half.min(4.5)`.
-                            // Keep full portal-cap & open-cut coping clearance (`>= 0.18 m`, clearing
-                            // `PARAPET_M + coping_h = 0.53 m`) across every span touching or flanking
-                            // an `eo-structures` tunnel cut, ramping C0-continuously (`1.0 -> 0.0`)
-                            // across the immediately adjacent transition span (`cut_prev` / `cut_next`).
-                            let cut_here = near_cut(x, z);
-                            let over_cut_span = cut_a || cut_b || cut_here;
-                            let cut_w = if over_cut_span || (cut_prev && cut_next) {
-                                1.0
-                            } else if cut_prev {
-                                1.0 - t
-                            } else if cut_next {
-                                t
-                            } else {
-                                0.0
-                            };
-                            let raise_w = if over_cut_span || r0.abs() >= 0.05 || r1.abs() >= 0.05 {
-                                1.0
-                            } else {
-                                0.0
-                            };
-                            let base_comp = streetscape_cross_slope() * e.half.min(4.5);
-                            let base_raise = base_comp * raise_w;
-                            let cut_comp = base_comp.max(0.18);
-                            let crown_comp = base_raise + (cut_comp - base_raise) * cut_w;
-                            let target = d_at + crown_comp - ss_road_lift;
-                            if target < g_raw - 0.30 {
-                                depressed_approach = true;
-                            }
-                            let w = if dist <= e.half + 1.5 {
-                                1.0
-                            } else {
-                                ((reach - dist) / 3.0).clamp(0.0, 1.0)
-                            };
-                            let y = base + (target - base) * w;
-                            let u = ((reach - dist) / reach).clamp(0.0, 1.0);
-                            let smooth = u * u * (3.0 - 2.0 * u);
-                            let wt = smooth / (dist + 0.5).powi(2);
-                            w_sum += wt;
-                            y_sum += wt * y;
-                        }
+impl<'a> StreetWorldSampler<'a> {
+    fn for_tile(world: &'a StreetWorld, key: (i32, i32)) -> Self {
+        let mut spans = Vec::new();
+        if world.o.structures.is_none() && world.o.landings.is_empty() {
+            return Self { world, spans };
+        }
+        let tile_x0 = key.0 as f64 * crate::STREET_TILE_M - 60.0;
+        let tile_x1 = (key.0 + 1) as f64 * crate::STREET_TILE_M + 60.0;
+        let tile_z0 = key.1 as f64 * crate::STREET_TILE_M - 60.0;
+        let tile_z1 = (key.1 + 1) as f64 * crate::STREET_TILE_M + 60.0;
+        let has_cuts = world.ground_cut.get().is_some();
+        let near_cut_raw = |qx: f64, qz: f64| -> bool {
+            if !has_cuts {
+                return false;
+            }
+            if world.cut_floor(qx, qz).is_some() {
+                return true;
+            }
+            // Detect open-cut retaining-wall copings (`0.6 m` outside bore) and
+            // portal headwall wings (`WING_M = 3.0 m` outside bore + flanking lanes)
+            // so flanking motorway lanes clear coping beams and match lifted decks.
+            for r in [2.0_f64, 4.5_f64, 7.5_f64] {
+                let d = r * 0.7071;
+                for (ox, oz) in [
+                    (r, 0.0), (-r, 0.0), (0.0, r), (0.0, -r),
+                    (d, d), (d, -d), (-d, d), (-d, -d),
+                ] {
+                    if world.cut_floor(qx + ox, qz + oz).is_some() {
+                        return true;
                     }
                 }
             }
-            if w_sum > 1e-12 {
-                let y = y_sum / w_sum;
-                if depressed_approach {
-                    return y;
-                }
-                let carpet_floor = self.0.carpet_y(x, z) + 0.04 - ss_road_lift;
-                return y.max(floor).max(carpet_floor);
+            false
+        };
+        let mut seen_spans = std::collections::HashSet::<(u32, u32)>::new();
+        let mut station_cut_cache = std::collections::HashMap::<(u32, usize), bool>::new();
+        let mut station_near_cut = |ei: u32, idx: usize, sx: f64, sz: f64| -> bool {
+            if !has_cuts {
+                return false;
             }
+            *station_cut_cache
+                .entry((ei, idx))
+                .or_insert_with(|| near_cut_raw(sx, sz))
+        };
+        for dj in -1..=1 {
+            for di in -1..=1 {
+                let Some(refs) = world.tiles.get(&(key.0 + di, key.1 + dj)) else {
+                    continue;
+                };
+                for &(ei, si) in &refs.spans {
+                    if !seen_spans.insert((ei, si)) {
+                        continue;
+                    }
+                    let e = &world.plan.entries[ei as usize];
+                    if e.structure_leg.is_some() {
+                        continue;
+                    }
+                    let geom = &world.geoms[ei as usize];
+                    let i = si as usize;
+                    if i + 1 >= geom.stations.len() {
+                        continue;
+                    }
+                    let a = geom.stations[i];
+                    let b = geom.stations[i + 1];
+                    let reach = e.half + 8.0;
+                    let min_x = a.x.min(b.x) - reach;
+                    let max_x = a.x.max(b.x) + reach;
+                    let min_z = a.z.min(b.z) - reach;
+                    let max_z = a.z.max(b.z) + reach;
+                    if max_x < tile_x0 || min_x > tile_x1 || max_z < tile_z0 || min_z > tile_z1 {
+                        continue;
+                    }
+                    let dx = b.x - a.x;
+                    let dz = b.z - a.z;
+                    let l2 = dx * dx + dz * dz;
+                    if l2 < 1e-9 {
+                        continue;
+                    }
+                    let g0_raw = world.terrain.ground(a.x, a.z);
+                    let g1_raw = world.terrain.ground(b.x, b.z);
+                    let r0 = geom.datums[i] - (g0_raw + world.o.road_lift);
+                    let r1 = geom.datums[i + 1] - (g1_raw + world.o.road_lift);
+                    let raised = r0.abs() >= 0.05 || r1.abs() >= 0.05;
+                    let cut_a = station_near_cut(ei, i, a.x, a.z);
+                    let cut_b = station_near_cut(ei, i + 1, b.x, b.z);
+                    let cut_mid = !cut_a && !cut_b && has_cuts
+                        && near_cut_raw(0.5 * (a.x + b.x), 0.5 * (a.z + b.z));
+                    let over_cut = cut_a || cut_b || cut_mid;
+                    let cut_prev = i > 0
+                        && station_near_cut(ei, i - 1, geom.stations[i - 1].x, geom.stations[i - 1].z);
+                    let cut_next = i + 2 < geom.stations.len()
+                        && station_near_cut(ei, i + 2, geom.stations[i + 2].x, geom.stations[i + 2].z);
+                    if !over_cut && !cut_prev && !cut_next && !raised {
+                        continue;
+                    }
+                    spans.push(ApproachSpan {
+                        ax: a.x,
+                        az: a.z,
+                        dx,
+                        dz,
+                        inv_l2: 1.0 / l2,
+                        d0: geom.datums[i],
+                        d1: geom.datums[i + 1],
+                        half: e.half,
+                        reach,
+                        min_x,
+                        max_x,
+                        min_z,
+                        max_z,
+                        over_cut,
+                        cut_prev,
+                        cut_next,
+                        raised,
+                    });
+                }
+            }
+        }
+        Self { world, spans }
+    }
+}
+
+impl<'a> ElevationSampler for StreetWorldSampler<'a> {
+    fn sample_ground(&self, x: f64, z: f64) -> f64 {
+        let g_raw = self.world.terrain.ground(x, z);
+        let floor = self.world.carpet_y(x, z) - 0.36;
+        let base = g_raw.max(floor);
+        if self.spans.is_empty() {
+            return base;
+        }
+        let ss_road_lift = streetscape_road_lift_m(&self.world.o);
+        // Smooth C1 inverse-distance-weighted blending across all nearby prefiltered A6 spans
+        // avoids Voronoi step cliffs between parallel motorway lanes with different A6 datums!
+        let mut w_sum = 0.0_f64;
+        let mut y_sum = 0.0_f64;
+        let mut depressed_approach = false;
+        let cs = streetscape_cross_slope();
+        for sp in &self.spans {
+            if x < sp.min_x || x > sp.max_x || z < sp.min_z || z > sp.max_z {
+                continue;
+            }
+            let t = (((x - sp.ax) * sp.dx + (z - sp.az) * sp.dz) * sp.inv_l2).clamp(0.0, 1.0);
+            let px = sp.ax + sp.dx * t;
+            let pz = sp.az + sp.dz * t;
+            let dist = (x - px).hypot(z - pz);
+            if dist <= sp.reach {
+                let d_at = sp.d0 + (sp.d1 - sp.d0) * t;
+                let over_cut_span = sp.over_cut || self.world.cut_floor(x, z).is_some();
+                let cut_w = if over_cut_span || (sp.cut_prev && sp.cut_next) {
+                    1.0
+                } else if sp.cut_prev {
+                    1.0 - t
+                } else if sp.cut_next {
+                    t
+                } else {
+                    0.0
+                };
+                let raise_w = if over_cut_span || sp.raised { 1.0 } else { 0.0 };
+                let base_comp = cs * sp.half.min(4.5);
+                let base_raise = base_comp * raise_w;
+                let cut_comp = base_comp.max(0.18);
+                let crown_comp = base_raise + (cut_comp - base_raise) * cut_w;
+                let target = d_at + crown_comp - ss_road_lift;
+                if target < g_raw - 0.30 {
+                    depressed_approach = true;
+                }
+                let w = if dist <= sp.half + 1.0 {
+                    1.0
+                } else {
+                    let s = ((sp.reach - dist) / (sp.reach - (sp.half + 1.0)).max(1.0)).clamp(0.0, 1.0);
+                    s * s * (3.0 - 2.0 * s)
+                };
+                let y = base + (target - base) * w;
+                let u = ((sp.reach - dist) / sp.reach).clamp(0.0, 1.0);
+                let smooth = u * u * (3.0 - 2.0 * u);
+                let wt = smooth / (dist + 3.5).powi(2);
+                w_sum += wt;
+                y_sum += wt * y;
+            }
+        }
+        if w_sum > 1e-12 {
+            let y = y_sum / w_sum;
+            if depressed_approach {
+                return y;
+            }
+            let carpet_floor = self.world.carpet_y(x, z) + 0.04 - ss_road_lift;
+            return y.max(floor).max(carpet_floor);
         }
         base
     }
@@ -398,7 +468,7 @@ impl StreetWorld {
         let Some(stm): Option<&StreetscapeTileMesh> = (match lod {
             StreetscapeLod::Near => sw.meshes.tiles.get(&key),
             StreetscapeLod::Far | StreetscapeLod::Coarse => {
-                let sampler = StreetWorldSampler(self);
+                let sampler = StreetWorldSampler::for_tile(self, key);
                 owned_lod = sw.build_lod_meshes(&sampler, lod);
                 owned_lod.tiles.get(&key)
             }
@@ -535,7 +605,7 @@ impl StreetWorld {
             false
         };
 
-        let sampler = StreetWorldSampler(self);
+        let sampler = StreetWorldSampler::for_tile(self, key);
         let walk_y = |p: P2| -> f64 {
             let g = sampler.sample_ground(p[0], p[1]) + sw.heights.road_lift_m;
             sw.heights.sidewalk_y(g, 1.5)
@@ -912,10 +982,28 @@ impl StreetWorld {
             if sec.has_kerb {
                 continue;
             }
-            for (side_k, kerb_pts) in [(0usize, &tc.left_kerb_edge), (1usize, &tc.right_kerb_edge)] {
-                if kerb_pts.len() < 2 {
+            for (side_k, raw_kerb_pts) in [(0usize, &tc.left_kerb_edge), (1usize, &tc.right_kerb_edge)] {
+                if raw_kerb_pts.len() < 2 {
                     continue;
                 }
+                // Subdivide long uncurbed motorway/ramp edges (`> 1.5 m`) before evaluating
+                // parapet clearance so a concrete bridge parapet terminates cleanly right at a
+                // pinching merge nose instead of overshooting 2–3 m past the opposing parapet!
+                let mut kerb_pts: Vec<P2> = Vec::with_capacity(raw_kerb_pts.len() * 2);
+                for idx in 0..(raw_kerb_pts.len() - 1) {
+                    let p0 = raw_kerb_pts[idx];
+                    let p1 = raw_kerb_pts[idx + 1];
+                    kerb_pts.push(p0);
+                    let len = (p1[0] - p0[0]).hypot(p1[1] - p0[1]);
+                    if len > 1.5 {
+                        let steps = (len / 1.5).ceil() as usize;
+                        for s in 1..steps {
+                            let t = s as f64 / steps as f64;
+                            kerb_pts.push([p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t]);
+                        }
+                    }
+                }
+                kerb_pts.push(*raw_kerb_pts.last().unwrap());
                 let m = kerb_pts.len() - 1;
                 #[derive(Clone, Copy)]
                 struct WallSeg {
@@ -976,15 +1064,43 @@ impl StreetWorld {
                     if !in_cut && drop <= self.o.verge_max_drop {
                         continue;
                     }
+                    // Require barrier width + full Caltrans shy/slot clearance (`curb_w + 0.90 m`)
+                    // from any opposing ground carriageway so bridge parapets frame real viaduct
+                    // slots (`1.4–2.5 m`) and terminate cleanly side-by-side before pinching merges.
                     let room_w = ![a, mid, b].iter().any(|p| {
+                        let probe_d = curb_w + 0.90;
                         point_on_other_paving(
                             [p[0] + out_n[0] * (curb_w + 0.16), p[1] + out_n[1] * (curb_w + 0.16)],
+                            None,
+                            None,
+                        ) || point_on_other_paving(
+                            [p[0] + out_n[0] * (curb_w + 0.52), p[1] + out_n[1] * (curb_w + 0.52)],
+                            None,
+                            None,
+                        ) || point_on_other_paving(
+                            [p[0] + out_n[0] * probe_d, p[1] + out_n[1] * probe_d],
                             None,
                             None,
                         )
                     });
                     let parapet = room_w && (in_cut || drop > self.o.verge_max_drop);
                     segs[i] = WallSeg { active: true, parapet, in_cut, out_n, w: curb_w };
+                }
+                // Suppress isolated single-subsegment (`<= 2.2 m`) orphan parapet stubs at merges.
+                let orig_parapet: Vec<bool> = segs.iter().map(|s| s.parapet).collect();
+                for i in 0..m {
+                    if !orig_parapet[i] {
+                        continue;
+                    }
+                    let prev_p = i > 0 && orig_parapet[i - 1];
+                    let next_p = i + 1 < m && orig_parapet[i + 1];
+                    if !prev_p && !next_p {
+                        let l = (kerb_pts[i + 1][0] - kerb_pts[i][0]).hypot(kerb_pts[i + 1][1] - kerb_pts[i][1]);
+                        if l <= 2.2 {
+                            segs[i].parapet = false;
+                            segs[i].active = false;
+                        }
+                    }
                 }
                 for i in 0..m {
                     let si = segs[i];
@@ -1090,13 +1206,8 @@ impl StreetWorld {
                             .flatten()
                             .fold(0.0_f64, f64::max);
                         if s_max > 0.25 {
-                            let tan_len = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-6);
-                            let tx = (b[0] - a[0]) / tan_len;
-                            let tz = (b[1] - a[1]) / tan_len;
-                            let ext_a = if !prev_s.is_some_and(|x| x.active && x.parapet) { 0.55 } else { 0.0 };
-                            let ext_b = if !next_s.is_some_and(|x| x.active && x.parapet) { 0.55 } else { 0.0 };
-                            let a_s = [a_out[0] - tx * ext_a - si.out_n[0] * 0.06, a_out[1] - tz * ext_a - si.out_n[1] * 0.06];
-                            let b_s = [b_out[0] + tx * ext_b - si.out_n[0] * 0.06, b_out[1] + tz * ext_b - si.out_n[1] * 0.06];
+                            let a_s = [a_out[0] - si.out_n[0] * 0.06, a_out[1] - si.out_n[1] * 0.06];
+                            let b_s = [b_out[0] - si.out_n[0] * 0.06, b_out[1] - si.out_n[1] * 0.06];
                             let a_far = [a_s[0] + si.out_n[0] * (s_max + 0.10), a_s[1] + si.out_n[1] * (s_max + 0.10)];
                             let b_far = [b_s[0] + si.out_n[0] * (s_max + 0.10), b_s[1] + si.out_n[1] * (s_max + 0.10)];
                             let mut sq = vec![a_s, b_s, b_far, a_far];
@@ -1338,42 +1449,59 @@ impl StreetWorld {
                                 [p2[0], y, p2[1]]
                             })
                             .collect();
-                        // Compute true area-weighted surface normals matching the sloped motorway
-                        // decks so gore fills blend invisibly in sunlight (zero flat-up sheen!).
-                        let mut n_acc = vec![[0.0_f64; 3]; verts.len()];
-                        for &tri in &tris {
-                            let a = pts3[tri[0]];
-                            let b = pts3[tri[1]];
-                            let c = pts3[tri[2]];
-                            let e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-                            let e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-                            let mut nx = e1[1] * e2[2] - e1[2] * e2[1];
-                            let mut ny = e1[2] * e2[0] - e1[0] * e2[2];
-                            let mut nz = e1[0] * e2[1] - e1[1] * e2[0];
-                            if ny < 0.0 {
-                                nx = -nx;
-                                ny = -ny;
-                                nz = -nz;
-                            }
-                            for vi in tri {
-                                n_acc[vi][0] += nx;
-                                n_acc[vi][1] += ny;
-                                n_acc[vi][2] += nz;
-                            }
-                        }
+                        // Compute smooth shading normals: for paved motorway gore fills, sample the
+                        // wide 3 m ground gradient (matching adjacent flat motorway carriageways) so
+                        // narrow pinching gores never pick up a steep transverse ramp highlight!
                         let base = mesh.positions.len() as u32;
                         let flags = if skind == SurfaceKind::JunctionPad {
                             sem_flags::JUNCTION | sem_flags::NO_PARK_ZONE
                         } else {
                             0
                         };
+                        let mut n_acc = vec![[0.0_f64; 3]; verts.len()];
+                        if layer != Layer::Carriageway {
+                            for &tri in &tris {
+                                let a = pts3[tri[0]];
+                                let b = pts3[tri[1]];
+                                let c = pts3[tri[2]];
+                                let e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+                                let e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+                                let mut nx = e1[1] * e2[2] - e1[2] * e2[1];
+                                let mut ny = e1[2] * e2[0] - e1[0] * e2[2];
+                                let mut nz = e1[0] * e2[1] - e1[1] * e2[0];
+                                if ny < 0.0 {
+                                    nx = -nx;
+                                    ny = -ny;
+                                    nz = -nz;
+                                }
+                                for vi in tri {
+                                    n_acc[vi][0] += nx;
+                                    n_acc[vi][1] += ny;
+                                    n_acc[vi][2] += nz;
+                                }
+                            }
+                        }
                         for (vi, &p3) in pts3.iter().enumerate() {
-                            let na = n_acc[vi];
-                            let nl = (na[0] * na[0] + na[1] * na[1] + na[2] * na[2]).sqrt();
-                            let n = if nl > 1e-9 {
-                                [(na[0] / nl) as f32, (na[1] / nl) as f32, (na[2] / nl) as f32]
+                            let n = if layer == Layer::Carriageway {
+                                let h = 1.5_f64;
+                                let gx = (sampler.sample_ground(p3[0] + h, p3[2])
+                                    - sampler.sample_ground(p3[0] - h, p3[2]))
+                                    / (2.0 * h);
+                                let gz = (sampler.sample_ground(p3[0], p3[2] + h)
+                                    - sampler.sample_ground(p3[0], p3[2] - h))
+                                    / (2.0 * h);
+                                let gx = gx.clamp(-0.08, 0.08);
+                                let gz = gz.clamp(-0.08, 0.08);
+                                let nl = (gx * gx + 1.0 + gz * gz).sqrt();
+                                [(-gx / nl) as f32, (1.0 / nl) as f32, (-gz / nl) as f32]
                             } else {
-                                [0.0, 1.0, 0.0]
+                                let na = n_acc[vi];
+                                let nl = (na[0] * na[0] + na[1] * na[1] + na[2] * na[2]).sqrt();
+                                if nl > 1e-9 {
+                                    [(na[0] / nl) as f32, (na[1] / nl) as f32, (na[2] / nl) as f32]
+                                } else {
+                                    [0.0, 1.0, 0.0]
+                                }
                             };
                             let sem = VertexSemantics {
                                 surface_kind: skind as u8,
@@ -1438,7 +1566,7 @@ impl StreetWorld {
                 for u_shape in eo_streetscape::geom2d::poly_union(&gore_quads) {
                     for diff in eo_streetscape::geom2d::poly_difference(&u_shape.outer, &gore_cutters) {
                         if diff.outer.len() >= 3 && eo_streetscape::geom2d::polygon_area(&diff.outer) > 0.002 {
-                            emit_flat_poly(&diff.outer, &diff.holes, 0.0, Layer::Carriageway, asphalt_rgb, SurfaceKind::JunctionPad);
+                            emit_flat_poly(&diff.outer, &diff.holes, 0.0, Layer::Carriageway, asphalt_rgb, SurfaceKind::Asphalt);
                         }
                     }
                 }
@@ -1859,7 +1987,7 @@ impl StreetWorld {
                 }
             }
         }
-        let sampler = StreetWorldSampler(self);
+        let sampler = StreetWorldSampler::for_tile(self, key);
         StreetscapeWorld::build(&net, &sampler).ok()
     }
 
