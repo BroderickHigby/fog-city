@@ -70,3 +70,17 @@ jobs:
           done
           curl --fail --silent --max-time 20 "$url/" | grep -q 'name="fog-city-multiplayer" content="same-origin"'
           node server/multiplayer/cloudflare/smoke.mjs "$url" "$url"
+      - name: Install the browser
+        if: steps.secrets.outputs.present == 'true'
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Play on the deployed site
+        if: steps.secrets.outputs.present == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/shots"
+          node server/multiplayer/cloudflare/page-check.mjs "${{ steps.deploy.outputs.url }}" "$RUNNER_TEMP/shots"
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: multiplayer-dev-shots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
