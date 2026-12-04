@@ -147,6 +147,12 @@ pub trait GroundProvider: Send + Sync {
     fn surface_tile(&self, _key: TileKey) -> Option<SurfaceMesh> {
         None
     }
+    /// Optional per-tile heightfield sample spacing in game metres (for tiles
+    /// carrying 2 m detail relief so Rapier matches rendered hill vertices
+    /// without densifying flat city tiles). `None` uses `heightfield_spacing_m()`.
+    fn tile_spacing_m(&self, _key: TileKey) -> Option<f64> {
+        None
+    }
     /// True when walkable surfaces stand over other walkable surfaces (the
     /// decks of the grade-separated roads, `--structures`): the collision
     /// world's level queries (`CollisionWorld::surface_below`,
@@ -533,19 +539,44 @@ fn shape_open_cut_ground(heights: &mut [f32], n: usize, origin: [f64; 2], spacin
     }
 }
 
+/// Heightfield spacing matching the rendered 2 m relief lattice (4 steps per
+/// 8 m surveyed cell: 2.0 m at 1:1, 2.5 m at 1.25x).
+pub fn relief_spacing_m() -> f64 {
+    2.0 * eo_data::groundscale::scale()
+}
+
 /// Cook one tile: heightfield, building prisms, provider surface. Pure; runs on any thread.
 pub fn cook_tile(key: TileKey, ground: &dyn GroundProvider, buildings: &BuildingSet) -> BuiltTile {
     let t = Instant::now();
-    let spacing = heightfield_spacing_m();
     let (tx0, tz0) = key.origin();
-    // an offset lattice (`heightfield_offset_m`) starts one spacing
-    // before the tile and has one cell more, so it still covers the tile
-    // (neighbours overlap by a strip of the same surface).
-    let off = heightfield_offset_m();
-    let shifted = off != [0.0, 0.0];
-    let cells = (TILE_SIZE_M / spacing).round() as usize + usize::from(shifted);
+    let (spacing, cells, x0, z0) = if let Some(sp) = ground.tile_spacing_m(key).filter(|sp| sp.is_finite() && *sp > 0.25) {
+        // Align the tile's heightfield directly to the elevation/relief lattice
+        // (`ELEVATION_ORIGIN_SURVEYED_M * s + 4 * s + k * sp`) so every relief
+        // vertex and 8 m/10 m grid node lands on an exact heightfield sample.
+        let s = eo_data::groundscale::scale();
+        let first = ELEVATION_ORIGIN_SURVEYED_M.map(|o| o * s + 4.0 * s);
+        let snap = |t0: f64, f0: f64| -> f64 {
+            let k = ((t0 - f0) / sp).floor();
+            let v = f0 + k * sp;
+            if (v + sp - t0).abs() < 1e-9 { t0 } else { v }
+        };
+        let x0 = snap(tx0, first[0]);
+        let z0 = snap(tz0, first[1]);
+        let cx = (((tx0 + TILE_SIZE_M - x0) / sp) - 1e-9).ceil().max(1.0) as usize;
+        let cz = (((tz0 + TILE_SIZE_M - z0) / sp) - 1e-9).ceil().max(1.0) as usize;
+        (sp, cx.max(cz), x0, z0)
+    } else {
+        let spacing = heightfield_spacing_m();
+        // an offset lattice (`heightfield_offset_m`) starts one spacing
+        // before the tile and has one cell more, so it still covers the tile
+        // (neighbours overlap by a strip of the same surface).
+        let off = heightfield_offset_m();
+        let shifted = off != [0.0, 0.0];
+        let cells = (TILE_SIZE_M / spacing).round() as usize + usize::from(shifted);
+        let (x0, z0) = if shifted { (tx0 + off[0] - spacing, tz0 + off[1] - spacing) } else { (tx0, tz0) };
+        (spacing, cells, x0, z0)
+    };
     let n = cells + 1;
-    let (x0, z0) = if shifted { (tx0 + off[0] - spacing, tz0 + off[1] - spacing) } else { (tx0, tz0) };
     let span = cells as f64 * spacing;
     let mut h = vec![0f32; n * n];
     for iz in 0..n {
@@ -1416,6 +1447,12 @@ impl CollisionWorld {
             }
         }
         self.stats.tiles_resident = self.resident.len();
+        if inserted > 0 {
+            // Synchronize Rapier's query pipeline immediately so vertical fall
+            // sweeps and floor probes after fast travel or steep mountain descent
+            // always see newly inserted tile colliders on the very first step.
+            self.physics.detect_collisions(&(), &());
+        }
         inserted
     }
 
@@ -1688,17 +1725,46 @@ impl CollisionWorld {
     /// The height a body moving to (x, z) is never let below (the on-foot
     /// controller's floor clamp, `containmentFloorY`): the floor where it is
     /// under `from_y` (the capsule's centre); where the ground stands over
-    /// `from_y` (a body under the terrain, in a future tunnel: the old clamp
-    /// would push it up through the ground) the street layer's surface under
-    /// it, or no clamp (`NEG_INFINITY`). On a deck the floor is the ground
-    /// far below and the deck's own collider holds the body; under a deck
-    /// the floor is the street's ground as before. One level: `floor_y`.
+    /// `from_y` (a body under the terrain, in a tunnel: the old clamp would
+    /// push it up through the ground) resolve safely through:
+    /// 1. direct `street_below` hit on `layer::STREET`;
+    /// 2. seam-bridging micro-offsets (`±0.15 m`) on `layer::STREET`;
+    /// 3. verified `terrain_cut(x, z)` floor at or below `from_y + LEVEL_REACH_M`;
+    /// 4. downward ray on `layer::WORLD | layer::STREET` hitting an upward face;
+    /// 5. terrain recovery (`floor`) when no lower structural level exists,
+    ///    so a body can never receive `f64::NEG_INFINITY` and fall into the void.
     pub fn floor_under(&self, x: f64, z: f64, from_y: f64) -> f64 {
         let floor = self.floor_y(x, z);
         if floor <= from_y || !(self.multi_level || self.buildings.decks.is_underground(x, z, from_y)) {
             return floor;
         }
-        self.street_below(x, z, from_y, floor).unwrap_or(f64::NEG_INFINITY)
+        if let Some(y) = self.street_below(x, z, from_y, floor) {
+            return y;
+        }
+        // Bridge hairline triangle seams between adjacent bore/deck segments.
+        let seam_eps = 0.15;
+        let mut best_seam: Option<f64> = None;
+        for (dx, dz) in [(seam_eps, 0.0), (-seam_eps, 0.0), (0.0, seam_eps), (0.0, -seam_eps)] {
+            if let Some(y) = self.street_below(x + dx, z + dz, from_y, floor) {
+                best_seam = Some(best_seam.map_or(y, |b| b.max(y)));
+            }
+        }
+        if let Some(y) = best_seam {
+            return y;
+        }
+        if let Some(cut_y) = self.ground.terrain_cut(x, z)
+            && cut_y <= from_y + LEVEL_REACH_M
+        {
+            return cut_y;
+        }
+        // Catch solid structural concrete floors or rock ledges under `from_y`.
+        if let Some(hit) = self.raycast(DVec3::new(x, from_y, z), DVec3::NEG_Y, 32.0, layer::WORLD | layer::STREET, None)
+            && hit.normal.y > 0.1
+        {
+            return hit.point.y;
+        }
+        // No lower structural surface or tunnel cut exists here: recover to terrain.
+        floor
     }
 
     /// The first street-layer hit (street, kerb tops, deck tops) of a ray

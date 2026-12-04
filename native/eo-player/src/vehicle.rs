@@ -141,7 +141,12 @@ impl VehicleSpec {
         // other beyond suspension travel. Probe only at the chosen level.
         let level = DQuat::from_rotation_y(yaw);
         let reach = tuning::kerb::GROUND_CONTACT_TOLERANCE_M;
-        let hit = world.raycast(datum + DVec3::Y * reach, DVec3::NEG_Y, 2.0 * reach, layer::WORLD | layer::STREET, None);
+        let hit = world
+            .raycast(datum + DVec3::Y * reach, DVec3::NEG_Y, 2.0 * reach, layer::WORLD | layer::STREET, None)
+            .or_else(|| {
+                let wide = 0.25;
+                world.raycast(datum + DVec3::Y * wide, DVec3::NEG_Y, 2.0 * wide, layer::WORLD | layer::STREET, None)
+            });
         let rot = match hit {
             Some(hit) if hit.normal.y >= tuning::capsule::MAX_SLOPE_DEGREES.to_radians().cos() => {
                 let up = hit.normal.normalize();

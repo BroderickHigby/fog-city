@@ -1038,6 +1038,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
                 a.look.sky.sky_vis = on;
             }
             "--no-farshore" => {} // farshore.rs reads it (no far terrain)
+            "--no-mountain-collision" => eo_render::farshore::set_close_detail_on(false), // eo-player world_ground.rs also reads it (A/B diagnostic switch)
+            "--no-hillside-grounding" => {} // eo-street grounding.rs reads it (A/B diagnostic switch)
             "--start-underwater" => a.start_underwater = true,
             "--dive-site" => {
                 let s_site = val()?;
@@ -1651,6 +1653,9 @@ pub struct World {
     /// parks, landmarks) the residents' routines read, loaded beside the world
     /// only with the switch (None without it).
     pub places: Option<Arc<eo_data::places::PlaceIndex>>,
+    /// Cooked regional farshore terrain (`eo-farshore`), shared by the far
+    /// layer renderer and `WorldGround` collision outside the SF grid.
+    pub farshore: Option<Arc<eo_farshore::FarTerrain>>,
 }
 
 impl World {
@@ -2390,9 +2395,35 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     // relief now installed: eo_data::detail_ground), beside the rest of the load; the renderer builds
     // the scans once this is done (rocks/hills.rs `late_pass`).
     if eo_landmarks::rocks::scan::hills_pending() {
-        let (g, root) = (elevation.clone(), paths.repo_root.clone());
+        let (g, root, sw) = (elevation.clone(), paths.repo_root.clone(), street_world.clone());
         std::thread::spawn(move || {
-            let ground = |x: f64, z: f64| eo_data::detail_ground::height(x, z).or_else(|| g.sample(x, z));
+            let ground = |x: f64, z: f64| {
+                let grid_y = g.sample(x, z);
+                let raw = eo_data::detail_ground::height(x, z).or(grid_y)?;
+                if let Some(sw) = sw.as_deref() {
+                    if sw.buildings.contains(x, z) || sw.paved_at(x, z).is_some() {
+                        return None;
+                    }
+                    // Exclude street-carved hillside cuts (e.g. Twin Peaks Blvd) where
+                    // eo-street lowered the drawn terrain carpet beside a paved road below
+                    // the 2 m hill relief, preventing open rock shells from floating above
+                    // roadways while leaving natural hilltop summits (Corona Heights, etc.) intact.
+                    let near_road = [
+                        (4.0, 0.0), (-4.0, 0.0), (0.0, 4.0), (0.0, -4.0),
+                        (8.5, 0.0), (-8.5, 0.0), (0.0, 8.5), (0.0, -8.5),
+                        (6.0, 6.0), (-6.0, 6.0), (6.0, -6.0), (-6.0, -6.0),
+                    ]
+                    .into_iter()
+                    .any(|(dx, dz)| sw.paved_at(x + dx, z + dz).is_some());
+                    if near_road {
+                        let carpet = sw.carpet_y(x, z);
+                        if (raw - carpet) > 0.45 || grid_y.is_some_and(|gy| (gy - carpet) > 0.45) {
+                            return None;
+                        }
+                    }
+                }
+                Some(raw)
+            };
             let mapped = |x: f64, z: f64| eo_landmarks::ground_cover::installed().is_some_and(|c| c.tone_name_at(x, z) == Some("bareRock"));
             eo_landmarks::rocks::hills::late_pass(&root, &ground, &mapped);
         });
@@ -2578,7 +2609,8 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         Some(Err(_)) => anyhow::bail!("the place index loader panicked"),
         None => None,
     };
-    let mut world = World { park, places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, supermarket_layer_count, supermarket, supermarket_handles, station_objects, station_zone, station_textures, lift_defs, lift_cars, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), pier_piles, fleet, fleet_bodies, footway_decks: Arc::new(footway_decks), bridge_walk, promenades }; // hlod
+    let farshore = farshore::take();
+    let mut world = World { farshore, park, places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, supermarket_layer_count, supermarket, supermarket_handles, station_objects, station_zone, station_textures, lift_defs, lift_cars, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), pier_piles, fleet, fleet_bodies, footway_decks: Arc::new(footway_decks), bridge_walk, promenades }; // hlod
     let marine = args.look.ocean_life && args.look.water;
     // the vegetation's (props.rs) and the ocean floor's ground, copied before the scene's vertices are freed.
     if marine || eo_landmarks::vegetation::switches().any() {

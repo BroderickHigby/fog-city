@@ -950,6 +950,23 @@ pub fn build_scene_with_park_patches(inp: &SceneInputs, cuts: Option<&eo_structu
         // the props and rocks seat on the drawn relief (eo_data::detail_ground) where the relief
         // moved the ground; elsewhere (None) on their own ground, which is the drawn 8 m surface there
         let d = std::sync::Arc::new(d);
+        let d_cov = d.clone();
+        eo_data::detail_ground::set_coverage(Box::new(move |min, max| {
+            let l = &d_cov.lattice;
+            let pm = terrain_detail::PATCH_CELLS as f64 * l.cell;
+            let px0 = ((min[0] - l.vx(0)) / pm).floor() as i64;
+            let px1 = ((max[0] - l.vx(0)) / pm).floor() as i64;
+            let pz0 = ((min[1] - l.vz(0)) / pm).floor() as i64;
+            let pz1 = ((max[1] - l.vz(0)) / pm).floor() as i64;
+            for pz in pz0..=pz1 {
+                for px in px0..=px1 {
+                    if d_cov.keys.contains(&(px, pz)) {
+                        return true;
+                    }
+                }
+            }
+            false
+        }));
         let banks = patches.filter(|plan| plan.has_banks).cloned();
         eo_data::detail_ground::set_provider(Box::new(move |x, z| {
             if banks.as_ref().is_some_and(|plan| plan.weight(x, z) > 0.0) {

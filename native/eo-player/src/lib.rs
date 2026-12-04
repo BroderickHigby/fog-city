@@ -24,7 +24,9 @@ pub mod tuning;
 pub mod vehicle;
 pub mod weather;
 pub mod world;
+pub mod world_ground;
 
 pub use player::{CameraView, Mode, Player, PlayerState, StepInput}; // + PlayerState
 pub use weather::WeatherPhysics;
 pub use world::{BuildingSet, CollisionWorld, DeckOpening, DeckPart, Decks, ElevationGround, GroundProvider, LiftDef, PrismCut, SurfaceMesh, TileFeed, TileKey, UndergroundRegion}; // + TileFeed, decks, deck openings
+pub use world_ground::{FarshoreDem, RegionalDem, WorldGround};

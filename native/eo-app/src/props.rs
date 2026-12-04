@@ -1037,6 +1037,7 @@ impl PropsRuntime {
         // (the ground plants are planted in the vegetation's fine cells: the grid with them too.)
         let veg_grid = if veg_switches.any() || eo_props::ground_plants::any() { world.terrain_grid.clone() } else { None };
         let veg_water = world.water.clone();
+        let veg_farshore = eo_player::world_ground::mountain_collision_enabled().then(|| world.farshore.clone()).flatten();
         let city = world.city.clone(); // the furniture frontage and the service drops read the loaded buildings
         let structures = world.structures.clone(); // the grade-separated roads (`--structures`)
         let supermarket = world.supermarket.as_ref().map(|sm| sm.venue_layout()); // (`--supermarket`)
@@ -1251,7 +1252,7 @@ impl PropsRuntime {
                     let veg = veg_grid.map(|g| {
                         let land = eo_data::LandCover::load(&paths).map_err(|e| eprintln!("vegetation: land cover not read ({e:#}); classes from the greens only")).ok();
                         let cuts = vegetation::portal_ground(world.structures.as_ref()).cloned();
-                        Arc::new(vegetation::VegGround::new(g, world.street.clone(), cuts, land, veg_water, veg_switches, &paths.repo_root, park.clone().filter(|_| site_vegetation)))
+                        Arc::new(vegetation::VegGround::new(g, world.street.clone(), cuts, land, veg_water, veg_farshore, veg_switches, &paths.repo_root, park.clone().filter(|_| site_vegetation)))
                     });
                     // (`--tree-impostors`) the set's layout and the forms' sizes, where the library's street trees carry their camera end
                     let ti_facts = (ti_on && lib.models.iter().any(|m| m.cast[2] != 0))
@@ -2045,13 +2046,13 @@ impl PropsRuntime {
                 let k = (tx, tz);
                 let want = if fine {
                     let (gx, gz) = ((tx as f32 + 0.5) * c, (tz as f32 + 0.5) * c);
-                    let gy = veg.grid.height(gx as f64, gz as f64).unwrap_or(eye.y as f64) as f32;
+                    let gy = veg.fast_height(gx as f64, gz as f64).unwrap_or(eye.y as f64) as f32;
                     let d = h2.sqrt().hypot((eye.y - gy).abs());
                     if d > drop {
                         false
                     } else if d <= load || r.slots.contains_key(&k) {
                         let (x0d, z0d) = (tx as f64 * c as f64, tz as f64 * c as f64);
-                        [(0.5, 0.5), (0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].iter().any(|(u, v)| veg.grid.height(x0d + u * c as f64, z0d + v * c as f64).is_some_and(|y| y > eo_water::SEA_LEVEL_Y + 0.3))
+                        [(0.5, 0.5), (0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].iter().any(|(u, v)| veg.fast_height(x0d + u * c as f64, z0d + v * c as f64).is_some_and(|y| y > eo_water::SEA_LEVEL_Y + 0.3))
                     } else {
                         false
                     }

@@ -60,6 +60,17 @@ impl GameWorld {
         } else {
             (Arc::new(ElevationGround(elevation.clone())), None)
         };
+        let ground: Arc<dyn GroundProvider> = if eo_player::world_ground::mountain_collision_enabled() {
+            let farshore = (!std::env::args().any(|a| a == "--no-farshore"))
+                .then(|| eo_farshore::load_or_bake(&paths.repo_root, Some(&eo_assets::default_cache_dir())).ok().flatten().map(Arc::new))
+                .flatten();
+            Arc::new(
+                eo_player::WorldGround::with_farshore(ground, elevation.clone(), farshore)
+                    .with_installed_detail_ground(),
+            )
+        } else {
+            ground
+        };
         let floors = city_decks(paths, &elevation, ground.as_ref(), access)?;
         let mut buildings = BuildingSet::from_city(&city, lift);
         buildings.open_tunnel_approaches(decks.as_deref());

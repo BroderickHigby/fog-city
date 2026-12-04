@@ -23,7 +23,16 @@
 //! the floor as before).
 
 use crate::StreetWorld;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Kill switch (`--no-hillside-grounding`) restoring the legacy JS deep-lot
+/// floor clamp (`clamp_deep`) and `js_base.max(mean)` authored-building rule
+/// for matched A/B captures.
+pub fn hillside_grounding_enabled() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| !std::env::args().any(|a| a == "--no-hillside-grounding"))
+}
 
 static FRONT_WALK_FLOOR: AtomicBool = AtomicBool::new(true);
 
@@ -358,6 +367,13 @@ impl StreetWorld {
     }
 
     /// The street-front floor of a building (`createStreetFrontFloor`).
+    ///
+    /// With hillside grounding enabled (default; `--no-hillside-grounding`
+    /// restores the legacy clamp), a building with a street face seats flush at
+    /// the mean drawn sidewalk in front of its entrance instead of letting
+    /// `clamp_deep` yank steep-lot buildings up to 16 m below or 12 m above the
+    /// street; `foundation()` carries its retaining skirt down to the lowest
+    /// perimeter support.
     pub fn street_front_floor(&self, ring: &[[f64; 2]], front: Option<&FrontEdge>) -> Floor {
         let lowest = || {
             let g = self.surface_grade(ring);
@@ -366,7 +382,11 @@ impl StreetWorld {
         let Some(e) = front else { return lowest() };
         let probes = self.front_probes(e);
         let mean = probes.iter().map(|p| p.1).sum::<f64>() / probes.len() as f64;
-        let (mut y, clamped) = self.clamp_deep(ring, mean);
+        let (mut y, clamped) = if hillside_grounding_enabled() {
+            (mean, false)
+        } else {
+            self.clamp_deep(ring, mean)
+        };
         if front_walk_floor() {
             if let Some(w) = self.front_walk_level(e) {
                 y = y.max(w.min(y + self.o.front_clamp_m));
@@ -493,16 +513,16 @@ pub fn record_edge(record: &[[f64; 2]], i: usize) -> Option<FrontEdge> {
 }
 
 impl StreetWorld {
-    /// A Blender-built building's floor: the JS placement's (street-front
-    /// grade over its authored front edge + construction lift), raised to the
-    /// walk drawn in front of that edge where the walk is higher - the
-    /// direction the JS's front walk rule moves a floor (`yardFloorGrades`:
-    /// "raised to the walk along its front"; it never lowers one).
+    /// A Blender-built building's floor: aligned flush to the drawn sidewalk in
+    /// front of its authored street face (with `--no-hillside-grounding`, kept
+    /// at `js_base.max(mean)` as before so bare-terrain placements that stood
+    /// above the drawn walk stayed raised).
     pub fn authored_floor(&self, record: &[[f64; 2]], edge_index: usize, js_base: f64) -> (f64, Option<FrontEdge>) {
         let Some(e) = record_edge(record, edge_index) else { return (js_base, None) };
         let pr = self.front_probes(&e);
         let mean = pr.iter().map(|p| p.1).sum::<f64>() / pr.len() as f64;
-        (js_base.max(mean), Some(e))
+        let y = if hillside_grounding_enabled() { mean } else { js_base.max(mean) };
+        (y, Some(e))
     }
 }
 
