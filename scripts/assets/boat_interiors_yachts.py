@@ -11,6 +11,39 @@ def slab(craft, name, x0, x1, b0, b1, top, tile, depth=0.065, contact_seams=()):
     return part
 
 
+# Original single-stroke lettering for the three flybridge dials. Coordinates
+# are in glyph units, with +Y pointing towards the bow as seen by the skipper.
+DIAL_GLYPHS = {
+    '0': ('10 20 24 14 04 00 10',), '1': ('03 14 10', '00 20'),
+    '2': ('03 14 24 22 00 20',), '3': ('04 24 12 22 20 00',),
+    '4': ('14 02 22', '24 20'), '8': ('00 20 24 04 00', '02 22'),
+    'E': ('24 04 00 20', '02 12'), 'F': ('00 04 24', '02 12'),
+    'I': ('04 24', '14 10', '00 20'), 'L': ('04 00 20',),
+    'M': ('00 04 12 24 20',), 'O': ('10 20 23 14 04 01 10',),
+    'P': ('00 04 24 22 02',), 'R': ('00 04 24 22 02', '12 20'),
+    'S': ('24 04 02 22 20 00',), 'U': ('04 01 10 20 24',),
+    'X': ('04 20', '00 24'), '/': ('00 24',), ' ': (),
+}
+
+
+def dial_text(v1, part, aft, port, height, z, text, ink):
+    """Print level lettering into the existing mesh and material, in skipper view."""
+    unit = height / 4
+    offset = -(3.5 * (len(text) - 1) + 2) / 2
+    for char in text:
+        for stroke in DIAL_GLYPHS[char]:
+            points = [(int(uv[0]) + offset, int(uv[1]) - 2) for uv in stroke.split()]
+            for (u, v), (end_u, end_v) in zip(points, points[1:]):
+                du, dv = end_u - u, end_v - v
+                # A single quad per printed stroke, 0.37 units wide.
+                half = .185 / math.hypot(du, dv)
+                a, b = -dv * half, du * half
+                corners = [(u + a, v + b), (u - a, v - b),
+                           (end_u - a, end_v - b), (end_u + a, end_v + b)]
+                v1.ngon(part, [(aft - y * unit, port - x * unit, z) for x, y in corners], ink)
+        offset += 3.5
+
+
 def panel(craft, name, x0, x1, b0, b1, floor, top, tile):
     depth = top - floor
     return craft.box(name, ((x0 + x1) / 2, (b0 + b1) / 2, top - depth / 2),
@@ -268,10 +301,17 @@ def motor(v1, craft):
         dz = .175 * math.sin(math.radians(angle)) / math.sqrt(1.04)
         v1.tube(wheel, [centre, (centre[0] - dz * .2, centre[1] + dy, centre[2] + dz)], .009, 8, metal)
     v1.revolve(wheel, centre, (1, 0, .2), [(0, .033), (.023, .032), (.025, 0)], 24, metal)
-    # Etched index marks and individual pointers sit just above the dial faces.
-    for name, b, reading, extent in [('Engine tachometer', -.81, .63, .056),
-                                     ('Fuel level', -.55, .76, .046), ('Oil pressure', -.28, .48, .049)]:
+    # A diesel tachometer, fuel level and 80 psi oil gauge. The source catalog
+    # is recorded in the fleet provenance. The sweep reads clockwise from
+    # below-left to below-right when viewed from the helm.
+    dials = (
+        ('Engine tachometer', -.81, .63, .056, 'RPM X1000', ('0', '1', '2', '3', '4')),
+        ('Fuel level', -.55, .76, .046, 'FUEL', ('E', '1/2', 'F')),
+        ('Oil pressure', -.28, .48, .049, 'OIL PSI', ('0', '40', '80')),
+    )
+    for name, b, reading, extent, caption, scale_marks in dials:
         instrument = craft.group(name)
+        ink = instrument.spec('gel_cream', 'flat')
         z = upper + .954
         v1.revolve(instrument, (6.19, b, z), (0, 0, 1),
                    [(0, extent), (.009, extent), (.015, extent - .004), (.009, extent - .008), (.009, 0)],
@@ -279,13 +319,21 @@ def motor(v1, craft):
         v1.revolve(instrument, (6.19, b, z + .010), (0, 0, 1),
                    [(0, 0), (0, extent - .007)], 32, instrument.spec('vinyl_black', 'flat'))
         radius = extent - .012
+
+        def dial_point(fraction, r, above):
+            angle = math.radians(225 - 270 * fraction)
+            return (6.19 - r * math.sin(angle), b - r * math.cos(angle), z + above)
+
         for i in range(9):
-            a = math.radians(135 + i * 270 / 8)
-            v1.tube(instrument, [(6.19 + r * math.cos(a), b + r * math.sin(a), z + .012)
-                                 for r in (radius * .82, radius)], .0017, 5, instrument.spec('gel_cream', 'flat'))
-        a = math.radians(135 + reading * 270)
-        v1.tube(instrument, [(6.19, b, z + .015),
-                             (6.19 + radius * .86 * math.cos(a), b + radius * .86 * math.sin(a), z + .015)],
+            fraction = i / 8
+            inner = .82 if i % 2 == 0 else .91
+            v1.tube(instrument, [dial_point(fraction, r, .012) for r in (radius * inner, radius)],
+                    .0012 if i % 2 == 0 else .0008, 5, ink)
+        for i, mark in enumerate(scale_marks):
+            aft, port, level = dial_point(i / (len(scale_marks) - 1), radius * .61, .011)
+            dial_text(v1, instrument, aft, port, .0065, level, mark, ink)
+        dial_text(v1, instrument, 6.19 + extent + .024, b, .014, z, caption, ink)
+        v1.tube(instrument, [(6.19, b, z + .015), dial_point(reading, radius * .80, .015)],
                 .0024, 6, instrument.spec('orange', 'flat'))
     if variant == 'b':
         bolster(craft, 'Flybridge canvas helm stool', 7.76, -.66, upper, .40, .46, .55, fabric)

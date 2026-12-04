@@ -327,6 +327,7 @@ def main():
         'frame': 'glTF +Y up, +Z bow, +X port, metres; origin on the v1 design waterline',
         'referenceLayouts': [
             'https://www.catalinayachts.com/wp-content/uploads/2016/12/Cat-34-MKII-Brochure-2004.pdf',
+            'https://fariabeede.com/site_manuals/Faria_Beede-fm-002-0001-catalog-2020-Aftermarket.pdf#page=13',
             'https://www.manualslib.com/manual/1073510/Carver-42-Super-Sport.html',
             'https://dockstreetbrokers.com/vessels/co26-003',
             'https://cdn2.yamaha-motor.eu/prod/owner-manuals/Waverunners/F4G-F819T-72.pdf',

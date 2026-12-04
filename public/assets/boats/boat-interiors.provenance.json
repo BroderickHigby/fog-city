@@ -2,9 +2,9 @@
   "name": "Walkable boat fleet",
   "generator": "scripts/assets/build-boat-interiors.py",
   "sourceSha256": {
-    "scripts/assets/build-boat-interiors.py": "006f9a8eba4dfc4f74a0bb6eb5085112277617c0cdaf918c566587580fffff44",
+    "scripts/assets/build-boat-interiors.py": "6f6a43983f6dcc6b28d00b8cc01bbd5b7fa5057b17a876cec383790b15673bdb",
     "scripts/assets/build-boats-v1.py": "56f07a62968ebebe429c027964b66f414e4f8c2b60b3a736c4cc6ebae3659f90",
-    "scripts/assets/boat_interiors_yachts.py": "341ac5c7ea0837ee12d6cabc9dfda689d360ae665a122ccfe28f4ed9b5eba038",
+    "scripts/assets/boat_interiors_yachts.py": "ade07fce91f2b4902e16add92d3956ae9f562a6da52ca90331526cb0b26c55b0",
     "scripts/assets/boat_interiors_workboats.py": "1449d4d365e5c8e05d990dae8b93e49c39b417204ba961b88954c0fbbfff2f6d"
   },
   "blenderVersion": "5.3.0",
@@ -13,6 +13,7 @@
   "frame": "glTF +Y up, +Z bow, +X port, metres; origin on the v1 design waterline",
   "referenceLayouts": [
     "https://www.catalinayachts.com/wp-content/uploads/2016/12/Cat-34-MKII-Brochure-2004.pdf",
+    "https://fariabeede.com/site_manuals/Faria_Beede-fm-002-0001-catalog-2020-Aftermarket.pdf#page=13",
     "https://www.manualslib.com/manual/1073510/Carver-42-Super-Sport.html",
     "https://dockstreetbrokers.com/vessels/co26-003",
     "https://cdn2.yamaha-motor.eu/prod/owner-manuals/Waverunners/F4G-F819T-72.pdf"
@@ -4985,9 +4986,9 @@
     "motorYacht-a": {
       "model": {
         "file": "motorYacht-a-walkable.glb",
-        "sha256": "25c5ad2995e61b238cd1819ec5e20cd6b54a317bf2537a6a9831183a4212706e",
-        "bytes": 884912,
-        "triangles": 18618,
+        "sha256": "d608e14ff35d2987418c0338614722d36ed9725aed4e395352147838401b2b9b",
+        "bytes": 903056,
+        "triangles": 18890,
         "boundsM": {
           "min": [
             -2.295579671859741,
@@ -11789,9 +11790,9 @@
     "motorYacht-b": {
       "model": {
         "file": "motorYacht-b-walkable.glb",
-        "sha256": "bcfa92674712ca455e9eba0986112d1e7db169c3871866bc082b01e59eb6af75",
-        "bytes": 892012,
-        "triangles": 18845,
+        "sha256": "d613d82612f56bf8be639bd57930e3a3378ecca8781a2f07db12f369575c0cd2",
+        "bytes": 910156,
+        "triangles": 19117,
         "boundsM": {
           "min": [
             -2.295579671859741,
