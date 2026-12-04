@@ -2299,7 +2299,9 @@ async function start() {
     let dt = Math.min(raw, 0.16);
     if (filmClock) { dt = filmClock.pending; filmClock.pending = 0; }
     seconds += dt;
-    if (mode !== 'intro' && mode !== 'flight' && !race.paused(!$('options').hidden)) {
+    // (asked once a frame: race.paused has state of its own)
+    const racePaused = mode !== 'intro' && mode !== 'flight' && race.paused(!$('options').hidden);
+    if (mode !== 'intro' && mode !== 'flight' && !racePaused) {
       accumulator += dt;
       while (accumulator >= DT) {
         previousCar = car;
@@ -2358,7 +2360,8 @@ async function start() {
       // The car the player drives has a quiet drive sound that follows its speed (owner, 2026-12-04:
       // the taxi's soft hum is drive-sound.mjs; other cars play their recorded engine). On foot or on
       // a streetcar, frame(null) fades it out in 0.15 s. No wind and no squeal (owner, 2026-12-03).
-      carSound?.frame(walking.player || riding?.tram ? null : engine, tireSound);
+      // (a paused drive, with the menu open or a race on hold, keeps its last speed: no hum then)
+      carSound?.frame(walking.player || riding?.tram || racePaused ? null : engine, tireSound);
     }
     camera.getWorldDirection(cameraDirection);
     Object.assign(streetViewer,{x:camera.position.x,z:camera.position.z,fx:cameraDirection.x,fz:cameraDirection.z});
