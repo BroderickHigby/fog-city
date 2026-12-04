@@ -182,7 +182,14 @@ export function tourInput(route, car, projection, stop, cruiseSpeed = 17, laneOf
   const curb = route.nearest(destination.x, destination.z).d;
   const near = clamp(1 - remaining / 34, 0, 1);
   const offset = lane + (curb - lane) * near;
-  const target = remaining < look ? destination : route.at(s + look, offset);
+  // Look ahead along the lane, not along the street's middle: round a sharp corner on the lane's inside
+  // (a right turn in the right-hand lane) the lane is shorter by 2·offset·tan(turn/2) (a right angle's at
+  // most), and a point that far along the middle is still short of the corner, straight ahead. Steered for it, the car began its turn
+  // late and swung a lane wide. (Beach St into Scott St at the jog, 2026-12-04: a car turning right came
+  // round into the oncoming lane and stood there nose to nose with the guided cab.)
+  const bend = angle(route.at(s + look + 4).heading - route.at(s).heading);
+  const reach = look + (bend * offset > 0 ? 2 * Math.abs(offset) * Math.tan(Math.min(Math.abs(bend), 1.57) / 2) : 0);
+  const target = remaining < reach ? destination : route.at(s + reach, offset);
   const dx = target.x - car.x,
     dz = target.z - car.z;
   const bearing = Math.atan2(dx, -dz);

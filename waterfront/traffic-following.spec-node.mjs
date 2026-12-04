@@ -145,8 +145,10 @@ test('the guided cab pulling away from a stop sign holds short of a car standing
   const carPath = streets(edge('c2855000'), edge('c11721000'), edge('c2856000'));
   const v = trafficCar(carPath, 40);
   assert.deepEqual([v.rules.map((r) => r.kind + ' ' + r.node), intersections.forRoute(cabRoute).map((r) => r.kind + ' ' + r.node)], [['stop n26995000'], ['stop n26995000']]);
-  const far = { x: 0, z: 0, heading: 0, speed: 0 };
-  for (let t = 0; t < 60 * 9; t++) stepCar(v, far, t, true);
+  // (It stands where a car used to come to rest when it swung wide round the corner, before tourInput looked
+  // ahead along the lane: a car knocked askew there, or one the player leaves there, stands the same way.)
+  v.state = { ...v.state, x: -4246.96, z: -924.29, heading: 0.981, speed: 0, steer: 0.48 };
+  v.s = carPath.nearest(v.state.x, v.state.z).s;
   const skew = Math.abs(Math.sin(v.state.heading - cabRoute.at(cabRoute.nearest(v.state.x, v.state.z).s).heading));
   assert.ok(Math.abs(v.state.speed) < 0.2 && skew > 0.6, `standing askew: ${v.state.speed.toFixed(2)} m/s, sin ${skew.toFixed(2)}`);
   // The cab at its own line, its stop made: it pulls away while the car stands another 8 s, then the car goes on.
@@ -207,11 +209,52 @@ test('in the Beach St jog the guided cab drives on round the corner before a car
       if (round === null && cabRoute.nearest(cab.car.x, cab.car.z).s > corner + 12) round = t / 60;
       if (there === null && v.s > turn - 12) there = t / 60;
     }
+    // (a cab that never got round the corner waited for good; null < 4 would pass it below)
+    if (round === null) { waited.push(`${away} m off: never round the corner`); continue; }
     // (a car more than CROSSING_HORIZON_S off is no reason to stand: the cab is round first)
     if (there >= CROSSING_HORIZON_S && !(round < Math.min(4, there))) waited.push(`${away} m off: round the corner at ${round?.toFixed(1)} s, the car there at ${there.toFixed(1)} s`);
   }
   assert.deepEqual(touched, []);
   assert.deepEqual(waited, []);
+});
+
+test('a car turning right out of Beach St into the jog keeps to its own half of Scott St, and the guided cab standing at its line is soon on its way', () => {
+  // (2026-12-04, the first Ride Along fare from the Marina start: 6 of 241 start timings never finished. The car
+  // began its turn late, swung a lane wide into the southbound lane and stood there nose to nose with the
+  // cab at the jog's north end, a car queued close behind it so it could not back off.)
+  const carPath = streets(edge('c10449000'), edge('c2854000'), edge('c2855000'), edge('c11721000'), edge('c11722000'));
+  const turn = carPath.streets[3].s, jogEnd = carPath.streets[4].s;
+  const wide = [], stood = [], touched = [];
+  for (const cruise of [8.5, 10, 11.5]) {
+    const v = { ...trafficCar(carPath, turn - 120), cruise };
+    let least = Infinity;
+    for (let t = 0; t < 60 * 30 && v.s < jogEnd + 20; t++) {
+      stepCar(v, { x: 0, z: 0, heading: 0, speed: 0 }, t);
+      const pos = carPath.nearest(v.state.x, v.state.z);
+      if (pos.s > turn && pos.s < jogEnd) least = Math.min(least, pos.d);
+    }
+    // (its lane's middle is 1.75 m right of the street's: its body stays clear of the cab's lane's middle)
+    if (!(least > 0.8)) wide.push(`at ${cruise} m/s: ${least.toFixed(2)} m right of the middle`);
+  }
+  // The cab stands at its own sign at the north end of the jog and pulls away as the car comes round.
+  for (let start = 0; start <= 6; start += 0.5) {
+    const v = trafficCar(carPath, turn - 60), cab = cabAtItsLine();
+    let standing = 0, longest = 0;
+    for (let t = 0; t < 60 * 30; t++) {
+      stepCar(v, cab.car, t);
+      if (t >= start * 60) {
+        stepCab(cab, [v], t);
+        standing = Math.abs(cab.car.speed) < 0.3 && cabRoute.nearest(cab.car.x, cab.car.z).s < cabRoute.streets[2].s ? standing + DT : 0;
+        longest = Math.max(longest, standing);
+      }
+      if (touches(cab, v)) { touched.push(`the cab away at ${start} s: ${(t / 60).toFixed(2)} s`); break; }
+    }
+    const past = cabRoute.nearest(cab.car.x, cab.car.z).s;
+    if (longest > 5 || past < 110) stood.push(`the cab away at ${start} s: stood ${longest.toFixed(1)} s, at ${past.toFixed(0)} m`);
+  }
+  assert.deepEqual(wide, [], 'swung wide');
+  assert.deepEqual(touched, []);
+  assert.deepEqual(stood, []);
 });
 
 test('a traffic car standing nose to nose, or nose to side, with the standing player\'s car in its way backs off; one behind it in its lane waits', () => {

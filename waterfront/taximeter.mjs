@@ -57,7 +57,9 @@ export function creditTrafficStop(fare, waiting, speed) {
   if (fare?.phase !== 'drop' || fare.manual || !fare.tripId) return fare;
   if (Math.abs(speed) > RUNNING_MS) return fare.rolling ? fare : { ...fare, rolling: true };
   if (!fare.rolling || (waiting !== 'traffic' && waiting !== 'crosswalk')) return fare;
-  return { ...fare, rolling: false, left: fare.left + TRAFFIC_STOP_S, trafficStops: (fare.trafficStops ?? 0) + 1 };
+  // (the deadline ran out while it braked: the time first pays back what it has gone over, the rest is left)
+  const overdue = fare.overdue ?? 0, repaid = Math.min(overdue, TRAFFIC_STOP_S);
+  return { ...fare, rolling: false, overdue: overdue - repaid, left: fare.left + TRAFFIC_STOP_S - repaid, trafficStops: (fare.trafficStops ?? 0) + 1 };
 }
 
 export const priceFare = fare => Math.max(0, fare.quoteCents - (fare.damageCents ?? 0)

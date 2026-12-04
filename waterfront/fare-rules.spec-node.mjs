@@ -237,4 +237,12 @@ test('the guided driver, stopping for a car standing in its lane, is given a sto
   let driven = { ...booked, phase: 'drop', tripId: 'trip', left: 30, manual: true };
   driven = creditTrafficStop(creditTrafficStop(driven, null, 9), 'traffic', 0);
   assert.equal(driven.left, 30);
+  // A deadline that ran out while the cab braked for the stop: the time first pays back what it went over.
+  let over = { ...booked, phase: 'drop', tripId: 'trip', left: 0, overdue: 1.5 };
+  over = creditTrafficStop(creditTrafficStop(over, null, 9), 'traffic', 0);
+  assert.deepEqual([over.trafficStops, over.overdue, over.left], [1, 0, STOP_SIGN_S - 1.5]);
+  assert.equal(priceFare(over), booked.quoteCents, 'the stop it was given time for costs it nothing');
+  let long = { ...booked, phase: 'drop', tripId: 'trip', left: 0, overdue: 7 };
+  long = creditTrafficStop(creditTrafficStop(long, null, 9), 'traffic', 0);
+  assert.deepEqual([long.overdue, long.left], [7 - STOP_SIGN_S, 0], 'a ride already later than a stop\'s time stays late by the rest');
 });

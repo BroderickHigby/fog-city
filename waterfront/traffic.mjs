@@ -291,6 +291,8 @@ export const BACK_OFF_M = 5;
 const BACK_OFF_HOLD_S = 12;
 /** A player's car headed this nearly the traffic car's way (the cosine) is the head of its queue, not a standoff. */
 const QUEUE_ALIGNMENT = 0.7;
+/** How long a car standing off with the player's car may not give way to it, and the standoff still go on. */
+const FACING_GAP_S = 0.5;
 /**
  * Is the player's car clear of the way the traffic car's own `path` (a route, in its lane) runs on ahead of
  * it, with room for the car's body?
@@ -336,8 +338,14 @@ export function backsOff(v, c, player, dt) {
     }
     return 'hold';
   }
-  const facing = Math.abs(player.speed ?? 0) < 0.3 && Math.abs(c.speed) < 0.3 && givesWay(c, player);
-  v.facing = facing && v.path && (clearOfPath(c, player, v.path) || Math.cos(player.heading - c.heading) < QUEUE_ALIGNMENT) ? (v.facing ?? 0) + dt : 0;
+  const still = Math.abs(player.speed ?? 0) < 0.3 && Math.abs(c.speed) < 0.3;
+  const across = still && v.path && (clearOfPath(c, player, v.path) || Math.cos(player.heading - c.heading) < QUEUE_ALIGNMENT);
+  // (a car inching up on the player's car gives way to it only every other step, at the edge of the room it
+  // keeps ahead: the standoff goes on through that, and ends once it has not given way for FACING_GAP_S.
+  // Marina Blvd at Avila St, 2026-12-04: the guided cab stood 10 s while a car inched at 0.07 m/s.)
+  if (across && givesWay(c, player)) { v.facing = (v.facing ?? 0) + dt; v.facingGap = 0; }
+  else if (across && (v.facing ?? 0) > 0 && (v.facingGap = (v.facingGap ?? 0) + dt) < FACING_GAP_S) v.facing += dt;
+  else v.facing = 0;
   if (v.facing <= STANDOFF_SECONDS) return false;
   v.backOff = { m: 0, t: 0 };
   return 'back';
@@ -851,7 +859,8 @@ export function createTraffic(world, route, roads, intersections) {
         const pushing = v.push > 0;
         v.push = Math.max(0, v.push - DT);
         let backing = backsOff(v, c, player, DT);
-        if (backing === 'back' && vehicles.some((o) => o !== v && o.active && !o.taken && behind(c, o.state))) backing = 'hold';
+        // (not into a car close behind it, a race's car among them: it stands instead)
+        if (backing === 'back' && (vehicles.some((o) => o !== v && o.active && !o.taken && behind(c, o.state)) || others.some((o) => behind(c, o)))) backing = 'hold';
         const ahead = backing || givesWay(c, player) || others.some(yieldTo) ? 'player'
           : pushing ? null : vehicles.find((other) => other !== v && other.active && !other.taken && yieldTo(other.state));
         if (backing === 'back') {
