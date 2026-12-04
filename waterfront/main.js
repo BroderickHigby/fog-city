@@ -1963,8 +1963,9 @@ async function start() {
       nextDispatchTick=simTick+60;
       acceptHail(promenade?.localHail(car,canLoad,true));
     }
-    // (a stop's kerb is given back to the parked cars once the cab has driven away from it)
-    if (simTick % 30 === 0 && fareKerb.release(car, fare)) city.streetLife.clearway?.(fareKerb.zone());
+    // (a stop's kerb is given back to the parked cars once the cab has driven away from it; the cab may be
+    // parked while the player is in another car, and a settled fare no longer holds its stops)
+    if (simTick % 30 === 0 && fareKerb.release(taxiPark?.car ?? car, fareTarget(fare) ? fare : null)) city.streetLife.clearway?.(fareKerb.zone());
     const passenger = fareTarget(fare);
     const stopping = rule && (!passenger || rule.s < passenger.s) ? rule : null;
     waitingFor =

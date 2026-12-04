@@ -23,7 +23,7 @@ type Info = {
 };
 type Hooks = { info(): Info; advance(n: number): number };
 type Ride = {
-  met: string[]; people: number; seconds: number; quote: number; allowance: number; tripId: string; streets: string; least: number; phases: string[];
+  met: string[]; parked: number; people: number; seconds: number; quote: number; allowance: number; tripId: string; streets: string; least: number; phases: string[];
   receipt?: Info["lastReceipt"]; error: string | null;
 };
 
@@ -39,8 +39,8 @@ test("Ride Along's first fare from the Marina start meets no parked car and, wit
   // what the cab met on the way. (The receipt stays until the next booking, two seconds on.)
   const ride = await page.waitForFunction(() => {
     const w = (window as unknown as { __waterfront: Hooks; __ride?: unknown });
-    const seen = (w.__ride ??= { met: [], last: -1, people: 0, seconds: 0, quote: 0, allowance: 0, tripId: "", streets: "", least: Infinity, phases: [] }) as {
-      met: string[]; last: number; people: number; seconds: number; quote: number; allowance: number; tripId: string; streets: string; least: number; phases: string[] };
+    const seen = (w.__ride ??= { met: [], parked: 0, last: -1, people: 0, seconds: 0, quote: 0, allowance: 0, tripId: "", streets: "", least: Infinity, phases: [] }) as {
+      met: string[]; parked: number; last: number; people: number; seconds: number; quote: number; allowance: number; tripId: string; streets: string; least: number; phases: string[] };
     for (let i = 0; i < 20; i++) {
       w.__waterfront.advance(3);
       const f = w.__waterfront.info();
@@ -53,6 +53,7 @@ test("Ride Along's first fare from the Marina start meets no parked car and, wit
         const c = f.lastContact;
         if (c && c.tick !== seen.last) {
           seen.last = c.tick;
+          if (/^(kerb|parked)/.test(c.key ?? "")) seen.parked++;
           if (seen.met.length < 40) seen.met.push(`${c.key ?? "a wall or a prop"} at ${c.x.toFixed(1)}, ${c.z.toFixed(1)} (${c.speed.toFixed(1)} m/s, ${f.phase}, ${f.routeMetres.toFixed(0)} m along)`);
         }
       }
@@ -66,7 +67,7 @@ test("Ride Along's first fare from the Marina start meets no parked car and, wit
   expect(ride.phases).toEqual(["pickup", "drop", "complete"]);
   expect(ride.quote).toBeGreaterThan(1250);
   // No parked car, at the kerb of a stop or anywhere on the way, and nobody on foot.
-  expect(ride.met.filter((m) => /^(kerb|parked)/.test(m)), `${ride.streets}: parked cars met`).toEqual([]);
+  expect(ride.parked, `${ride.streets}: parked cars met: ${ride.met.join("; ")}`).toBe(0);
   expect(ride.people).toBe(0);
   expect(ride.receipt!.quote).toBe(ride.quote);
   expect(ride.receipt!.metres).toBeGreaterThan(200);
