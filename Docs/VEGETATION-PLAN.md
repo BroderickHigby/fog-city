@@ -3,10 +3,10 @@
 Status: plan only, written 2026-12-03. Nothing here is built. The code was
 read at `origin/main` `cf1c3826`. The plan starts on the true 1:1 line
 (`world/true-scale-1to1`) and plugs into the planet-scale plan
-([PLANET-SCALE-PLAN.md](PLANET-SCALE-PLAN.md), on branch
-`claude/planet-scale-plan-c68e71`; links to it resolve once that plan
-lands). The visual gate's recorded verdict is **REJECT**, and nothing in this
-plan changes it.
+(`PLANET-SCALE-PLAN.md`, commit `d19dd645`, not yet on `main`: it is on
+the local branch `integrate/aaa-photoreal` only, and is cited here by name
+and section until it lands). The visual gate's recorded verdict is
+**REJECT**, and nothing in this plan changes it.
 
 How to read the numbers:
 
@@ -334,7 +334,7 @@ branch (1). The leaf generator is not in any branch.
 | Park assets and 4K textures | `origin/feat/aaa-park-assets`, `origin/feat/park-4k-pbr-textures` | Opt-in. One-place assets, about 671 MB of VRAM for one park |
 | Rear-yard and lot plants from lidar | `--yard-lidar-trees` on `main`, more on `yards/photoreal` | A pilot in one area |
 | True 1:1 scale | `world/true-scale-1to1`, `aaa/base11` | The owner has decided on it. Not on `main` |
-| Planet-scale coordinates and streaming | [PLANET-SCALE-PLAN.md](PLANET-SCALE-PLAN.md) on its branch | Plan only |
+| Planet-scale coordinates and streaming | `PLANET-SCALE-PLAN.md` on its branch | Plan only |
 | Species photo review | Outside the repository | 155 of 315 species reviewed |
 | Light balance and canopy light | `wip/aaa-bounce-light-2026-12-04` (`--light-balance`), `wip/canopy-light` | Local only. Not judged at 1:1 |
 
@@ -598,7 +598,7 @@ three.
 ### 3.4 What a cell carries
 
 The levels and classes are those of
-[PLANET-SCALE-PLAN.md, sections 2.3 and 2.4](PLANET-SCALE-PLAN.md#23-levels-of-detail-planet-to-street).
+`PLANET-SCALE-PLAN.md`, sections 2.3 and 2.4.
 
 | Levels | Cell edge | Class | What the vegetation layer carries | Size (estimates, measured in V9) |
 | --- | --- | --- | --- | --- |
@@ -1141,7 +1141,7 @@ reach 423 species, let alone the Earth.
 ### 5.1 Rings
 
 The rings are those of
-[PLANET-SCALE-PLAN.md, section 2.3](PLANET-SCALE-PLAN.md#23-levels-of-detail-planet-to-street).
+`PLANET-SCALE-PLAN.md`, section 2.3.
 That plan gives vegetation two phrases: "tree cards" in the Mid ring and
 "grass, scatter" in Ground detail. This table fills them in.
 
@@ -1575,7 +1575,7 @@ Every source below allows commercial use. Each licence was read on the
 publisher's own page on 2026-12-03 and then checked a second time by an
 independent pass. Licences change between releases, so each is checked again
 at the version we pin, and recorded in its NOTICE and provenance. This table
-extends [PLANET-SCALE-PLAN.md, section 3.1](PLANET-SCALE-PLAN.md#31-sources-per-layer);
+extends `PLANET-SCALE-PLAN.md`, section 3.1;
 it does not replace it.
 
 ### 7.1 Where plants are, and how tall
@@ -1654,7 +1654,7 @@ Read and excluded. Each has a substitute in the tables above.
 
 - **Per cell.** Each published cell lists its vegetation sources by id,
   version, digest and licence, as
-  [PLANET-SCALE-PLAN.md, section 3.2](PLANET-SCALE-PLAN.md#32-licence-and-attribution-duties)
+  `PLANET-SCALE-PLAN.md`, section 3.2
   requires. The credits screen and the notices file are generated from that
   table, never written by hand.
 - **New credit lines:** the GBIF download DOI, Kew, World Flora Online, the
@@ -1822,6 +1822,27 @@ holds up at arm's length. V4: every street reads as its own trees. V5:
 woods with an understory, and canopy to the horizon. V6 and V7: the ground
 and the street edge. V8: it moves and has seasons. V9 onward: the same
 anywhere.
+
+**The corridor first: what the game's AAA milestone needs.** The project's
+master plan for an AAA-level game (`AAA-PLAN.md`, a draft not yet on
+`main`) asks one walkable corridor at the Ferry Building to pass the gate's
+eight cards before coverage widens, and counts this plan's V0, V2, V3 and V6
+in its plants track. For vegetation that corridor needs, in order:
+
+| Order | Step | What the corridor gets |
+| --- | --- | --- |
+| 1 | V0 | Its cards, its bench paths and today's cost, so every later change is measured |
+| 2 | V1 | Stable trees at 1:1, so the corridor's 122 trees stop moving between rounds |
+| 3 | V2a | Shade under its crowns. The master plan's light track counts the same work as "shade under trees"; V2a is its one implementation |
+| 4 | V2b | Far planes up Market Street that match the near ones |
+| 5 | V3 | The 77 London planes, grown to the leaf |
+| 6 | V4 wave 0 | The 35 date palms and 10 laurel figs |
+| 7 | V7, for the corridor only | Tree wells, root flare and planting strips along the Embarcadero |
+
+V2c, V5, V6 and V8 follow in their lanes; the corridor has no lawn, so V6
+is not on its path. The human round after V4 wave 0 (section 8.4) is the
+corridor's vegetation verdict. Everything from V9 on is the master plan's
+last milestone, past the city.
 
 **Relative size.** These are estimates from the design panel, not dates. S
 is under two weeks of one track, M is two to four weeks, L is one to three
