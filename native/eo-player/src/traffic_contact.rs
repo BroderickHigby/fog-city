@@ -4,7 +4,7 @@ use crate::traffic::{TrafficBodies, TrafficChassis, TrafficPose};
 use crate::vehicle::{Vehicle, VehicleConfig, VehicleModel, VehicleSpec};
 use crate::world::layer;
 use crate::{CollisionWorld, WeatherPhysics};
-use glam::{DQuat, DVec3};
+use glam::{DMat3, DQuat, DVec3};
 use rapier3d::prelude::ColliderHandle;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -148,15 +148,54 @@ impl TrafficTarget {
 
     fn spawn(&self, world: &mut CollisionWorld, datum: DVec3) -> Vehicle {
         let spec = self.spec();
-        let yaw = f64::from(self.pose.yaw);
-        if let TrafficChassis::Mesh { .. } = self.pose.chassis {
-            let rot = DQuat::from_rotation_y(yaw) * DQuat::from_rotation_x(-f64::from(self.pose.pitch));
-            let center = datum + rot * DVec3::Y * (spec.height / 2.0);
-            let (offset, half) = self.pose.chassis.road_box(&spec);
-            Vehicle::spawn_chassis(world, spec, (center, rot), offset - DVec3::Y * (spec.height / 2.0), half)
-        } else {
-            Vehicle::spawn(world, spec, datum, yaw)
+        let (datum, rot) = self
+            .supported_pose(world, &spec, datum)
+            .unwrap_or_else(|| (datum, self.rotation()));
+        let half_height = DVec3::Y * (spec.height / 2.0);
+        let (offset, half) = self.pose.chassis.road_box(&spec);
+        Vehicle::spawn_chassis(
+            world, spec, (datum + rot * half_height, rot), offset - half_height, half,
+        )
+    }
+
+    /// Initialise a promoted traffic body on the same support its wheel rays
+    /// will see. The route samples can straddle a grade seam differently from
+    /// the resident collision mesh, placing a tilted cuboid in an oncoming car.
+    fn supported_pose(
+        &self,
+        world: &CollisionWorld,
+        spec: &VehicleSpec,
+        datum: DVec3,
+    ) -> Option<(DVec3, DQuat)> {
+        let forward = self.rotation() * DVec3::Z;
+        let (max_forward_y, min_normal_y) = crate::tuning::capsule::MAX_SLOPE_DEGREES
+            .to_radians()
+            .sin_cos();
+        let support = |axle: f64| {
+            let along = forward * axle;
+            // Stay near the route's level, allowing the predicted rise or
+            // drop to disagree with the road by up to the suspension travel.
+            let reach = along.y.abs() + spec.max_suspension_travel;
+            let at = datum + DVec3::new(along.x, 0.0, along.z);
+            let hit = world.raycast(
+                at + DVec3::Y * reach,
+                DVec3::NEG_Y,
+                2.0 * reach,
+                layer::STREET | layer::WORLD,
+                None,
+            )?;
+            (hit.normal.y >= min_normal_y).then_some(hit)
+        };
+        let front = support(spec.front_axle_z)?;
+        let rear = support(spec.rear_axle_z)?;
+        let forward = (front.point - rear.point).try_normalize()?;
+        if forward.y.abs() > max_forward_y {
+            return None;
         }
+        let right = (front.normal + rear.normal).cross(forward).try_normalize()?;
+        let rot = DQuat::from_mat3(&DMat3::from_cols(right, forward.cross(right), forward));
+        let y = rear.point.y + (front.point.y - rear.point.y) * (-spec.rear_axle_z / spec.wheelbase);
+        Some((DVec3::new(datum.x, y, datum.z), rot))
     }
 
     pub fn rotation(&self) -> DQuat {
@@ -245,13 +284,10 @@ fn rejoined(world: &CollisionWorld, car: &Vehicle, target: &TrafficTarget) -> bo
 
 impl TrafficDriver {
     pub fn spawn(world: &mut CollisionWorld, target: TrafficTarget) -> Self {
-        let spec = target.spec();
-        let rot = target.rotation();
         let datum = DVec3::from(target.pose.datum.map(f64::from));
-        let half_height = DVec3::Y * (spec.height / 2.0);
-        let (offset, half) = target.pose.chassis.road_box(&spec);
-        let car = Vehicle::spawn_chassis(world, spec, (datum + rot * half_height, rot), offset - half_height, half);
-        world.physics.bodies[car.body].set_linvel((rot * DVec3::Z * f64::from(target.speed)).as_vec3().to_array().into(), true);
+        let car = target.spawn(world, datum);
+        let forward = car.pose(world).1 * DVec3::Z;
+        world.physics.bodies[car.body].set_linvel((forward * f64::from(target.speed)).as_vec3().to_array().into(), true);
         Self { car, target, quiet_ticks: QUIET_STEPS }
     }
 
@@ -364,6 +400,10 @@ pub struct ContactTraffic {
 pub type PosedTraffic = (u64, [f32; 3], [f32; 4], f32);
 
 impl ContactTraffic {
+    pub(crate) fn body(&self, id: u64) -> Option<rapier3d::prelude::RigidBodyHandle> {
+        self.drivers.get(&id).map(|driver| driver.car.body)
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.drivers.is_empty()
     }
