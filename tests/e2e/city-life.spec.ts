@@ -61,7 +61,6 @@ test("traffic goes round a car abandoned mid-lane on The Embarcadero, identicall
     planned.watch(driver.state, parked);
   }
   driver.hold(600);
-  await page.setViewportSize({ width: 960, height: 540 });
   const car = driver.state.players.p1!.car;
   expect(Math.hypot(car.x - parked.x, car.z - parked.z)).toBeLessThan(0.01);
   expect([...planned.done], `no robotaxi got round the car in ${WAIT_S} s (set out: ${[...planned.started].join(", ")})`).not.toEqual([]);
@@ -69,9 +68,14 @@ test("traffic goes round a car abandoned mid-lane on The Embarcadero, identicall
 
   // Replay in the page, watching it every 120 frames (2 s): a pass takes 4.6 s or more (23 m at
   // 5 m/s at most), so each one is seen under way, and the robotaxi is still in sight afterwards.
+  // The plan is about 14,000 frames now, so the page keeps the 1 px viewport it had while Node
+  // planned until the last 10 s, which it draws at full size for the screenshot: software WebGL
+  // at 960x540 took 3.5 of the replay's minutes here against 2.5 this way (2026-12-04), and a
+  // run on a loaded machine did not finish the full-size replay inside the 30 minute timeout.
   const inBrowser = new Rounds();
   let actual: SimState | undefined;
   for (let at = 0; at < driver.frames.length; at += 120) {
+    if (at + 600 >= driver.frames.length) await page.setViewportSize({ width: 960, height: 540 });
     actual = await page.evaluate((batch) => {
       const handle = (window as unknown as FogWindow).__fogcity!;
       handle.stepFrames!(batch);
