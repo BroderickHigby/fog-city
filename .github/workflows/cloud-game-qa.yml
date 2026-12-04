@@ -1,0 +1,72 @@
+name: Cloud game QA
+on:
+  push:
+    branches: [qa/cloud-game-check-20261203]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cloud-game-qa-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  drive:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Chromium driving and garage proof
+            runner: ubuntu-24.04
+            engine: chromium
+          - name: Safari driving and corner timing
+            runner: macos-15
+            engine: safari
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build the portable waterfront
+        run: pnpm build:waterfront "$RUNNER_TEMP/site"
+      - name: Install Chromium
+        if: matrix.engine == 'chromium'
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Drive in hosted Chromium
+        if: matrix.engine == 'chromium'
+        run: node scripts/qa/waterfront/cloud-drive.mjs --site "$RUNNER_TEMP/site" --out "$RUNNER_TEMP/proof"
+      - name: Enable hosted Safari automation
+        if: matrix.engine == 'safari'
+        run: |
+          mkdir -p "$RUNNER_TEMP/proof"
+          { sw_vers; uname -m; sysctl -n machdep.cpu.brand_string; /usr/bin/safaridriver --version; } | tee "$RUNNER_TEMP/proof/host.txt"
+          sudo -n /usr/bin/safaridriver --enable
+      - name: Drive and turn in Apple Safari
+        if: matrix.engine == 'safari'
+        run: python3 scripts/qa/waterfront/hosted-safari.py "$RUNNER_TEMP/site" "$RUNNER_TEMP/proof" --enforce-targets
+      - name: Publish screenshots and measurements
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: fog-city-${{ matrix.engine }}-proof
+          path: ${{ runner.temp }}/proof
+          retention-days: 14
+  tests:
+    name: Typecheck and waterfront unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test:waterfront
