@@ -168,3 +168,28 @@ test('saved step: a Medium machine starts on High after a step up, and a saved l
     assert.equal(qualityLevel('', 'Apple M2'), 'low');
   } finally { delete globalThis.window; delete globalThis.localStorage; }
 });
+
+test('slow frames: the play budgets keep their share of a slow frame, and only a steadily slow one', async () => {
+  const { createStretch } = await import('./ready.js');
+  const { playBudgetMs } = await import('./texture-gate.js');
+  const fast = createStretch();
+  for (let i = 0; i < 20; i++) assert.equal(fast.frame(16.7), 1, 'at 60 frames a second nothing changes');
+  const thirty = createStretch();
+  for (let i = 0; i < 20; i++) assert.equal(thirty.frame(33), 1, 'nor at 30');
+  const slow = createStretch();
+  let s = 1;
+  for (let i = 0; i < 7; i++) assert.equal(slow.frame(330), 1, 'not before eight frames are measured');
+  s = slow.frame(330);
+  assert.equal(s, 10, 'a frame ten times the base gets ten times the budget');
+  assert.equal(playBudgetMs(false, 0, 330, 1, s), 40);
+  // What the budgets spent is not drawing time: a wider budget does not widen the next one.
+  for (let i = 0; i < 20; i++) { slow.spend(120); s = slow.frame(450); }
+  assert.equal(s, 10);
+  // One long frame among fast ones (a hitch) widens nothing.
+  const hitch = createStretch();
+  for (let i = 0; i < 30; i++) assert.equal(hitch.frame(i % 5 === 0 ? 900 : 16.7), 1);
+  // The widest budget is bounded.
+  const crawl = createStretch();
+  for (let i = 0; i < 8; i++) s = crawl.frame(5000);
+  assert.equal(s, 16);
+});
