@@ -1,11 +1,10 @@
 // Race Dax: the waypoints drawn (waypoints.mjs places them) and their HUD. Shown only in a race.
-// Four instanced draws (the turn boards, their posts, the posts' base plates and reflective bands, the gates); the boards
+// Two instanced draws (the turn boards and the gates, both floating: nothing stands under them); the boards
 // and gates emissive (unlit, untouched by fog, so they read
 // by day, at night, in fog and in the wet), no shadows, no colliders, each owned by
 // cullStaticInstances(mesh, passCullFor(scene)). The HUD: the next turn ("Left · 120 m") and, off the
 // course, an arrow back to it.
 import * as T from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { cullStaticInstances, passCullFor } from '../../src/render/pass-cull.ts';
 import { WAYPOINTS, courseCorners, cornerBoards, courseGates, turnWarning, backToCourse } from './waypoints.mjs';
 import { circleBlocked, segmentBlocked } from '../../src/sim/world.ts';
@@ -89,33 +88,8 @@ export function createWaypoints({ scene, route, world, ground, from, to, camera 
     boardMesh.setColorAt(i, col.setRGB(1, 1, 1));
   });
   boardMesh.count = boards.length;
-  // The boards' posts (one draw): two galvanised round poles (0.24 m) under each board, from the ground to
-  // its lower edge, so a raised board reads as a sign beside the road, not a wall across it. Lit metal.
-  const postGeo = mergeGeometries([-1, 1].map((k) => new T.CylinderGeometry(.12, .12, 1, 10, 1, true).translate(k * (B.w / 2 - .55), .5, 0)));
-  const postMesh = new T.InstancedMesh(postGeo, new T.MeshStandardMaterial({ color: '#8b939b', metalness: .7, roughness: .45 }), Math.max(1, boards.length));
-  // Their fittings (one draw, not stretched with the pole): a square base plate on the ground and a
-  // reflective band (white over amber, unlit so it shows in the lights at night) 0.9 to 1.3 m up.
-  const fitGeo = mergeGeometries([-1, 1].flatMap((k) => {
-    const x = k * (B.w / 2 - .55);
-    const paint = (geo, hex) => { const c = new T.Color(hex), n = geo.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) c.toArray(a, i * 3); geo.setAttribute('color', new T.BufferAttribute(a, 3)); return geo; };
-    return [paint(new T.BoxGeometry(.62, .05, .62).translate(x, .025, 0), '#3a3f45'),
-      paint(new T.CylinderGeometry(.13, .13, .2, 10, 1, true).translate(x, 1.2, 0), '#f4f7fa'),
-      paint(new T.CylinderGeometry(.13, .13, .2, 10, 1, true).translate(x, .98, 0), '#ffb020')];
-  }));
-  const fitMesh = new T.InstancedMesh(fitGeo, new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), Math.max(1, boards.length));
-  fitMesh.name = 'race:turn-post-fittings';
-  postMesh.name = 'race:turn-posts';
-  const placePost = (i, k) => {
-    const b = boards[i], len = Math.max(.01, b.y - B.h / 2);
-    q.setFromAxisAngle(up, -b.heading + Math.PI);
-    p.set(b.x, b.ground, b.z); sc.set(k, len * k, k);
-    postMesh.setMatrixAt(i, k < .02 ? m.makeScale(0, 0, 0) : m.compose(p, q, sc));
-    // (the band shows only when the pole is long enough to carry it)
-    sc.set(k, k, k);
-    fitMesh.setMatrixAt(i, k < .02 ? m.makeScale(0, 0, 0) : m.compose(p, q, sc));
-  };
-  boards.forEach((_, i) => placePost(i, 1));
-  postMesh.count = boards.length; fitMesh.count = boards.length;
+  // (owner, 2026-12-03: "make sure the arrows are floating with no sticks down to the pavement": the boards
+  // hang in the air, lower edge 2.8 m up; no posts, base plates or bands under them)
   const gateMesh = new T.InstancedMesh(new T.PlaneGeometry(G.w, G.h), unlit(gateTexture()), Math.max(1, gates.length));
   gateMesh.name = 'race:gates';
   gates.forEach((g, i) => {
@@ -125,7 +99,7 @@ export function createWaypoints({ scene, route, world, ground, from, to, camera 
     gateMesh.setColorAt(i, col.setRGB(.45, .45, .45));
   });
   gateMesh.count = gates.length;
-  for (const mesh of [boardMesh, gateMesh, postMesh, fitMesh]) {
+  for (const mesh of [boardMesh, gateMesh]) {
     mesh.castShadow = false; mesh.receiveShadow = false; mesh.visible = false; mesh.renderOrder = 3;
     scene.add(mesh);
     if (registry) cullStaticInstances(mesh, registry);
@@ -164,7 +138,7 @@ export function createWaypoints({ scene, route, world, ground, from, to, camera 
     corners, boards, gates, info: () => ({ ...info, shown }),
     /** Each frame. s: the race's counted metre; car: the player's car; racing: the race runs (else all hidden). */
     update(dt, { racing = false, s = 0, car = null, speed = 0, best = s } = {}) {
-      if (shown !== racing) { shown = racing; boardMesh.visible = gateMesh.visible = postMesh.visible = fitMesh.visible = racing; }
+      if (shown !== racing) { shown = racing; boardMesh.visible = gateMesh.visible = racing; }
       if (!racing) {
         if (turnEl && !turnEl.hidden) turnEl.hidden = true;
         if (backEl && !backEl.hidden) backEl.hidden = true;
@@ -177,7 +151,7 @@ export function createWaypoints({ scene, route, world, ground, from, to, camera 
         for (let i = 0; i < boards.length; i++) {
           const b = boards[i], d = Math.hypot(b.x - eye.x, b.ground + b.y - eye.y, b.z - eye.z);
           const k = d >= hi ? 1 : d <= lo ? 0 : (d - lo) / (hi - lo);
-          if (Math.abs(k - boardScale[i]) > .02 || (k === 1) !== (boardScale[i] === 1)) { boardScale[i] = k; placeBoard(i, k); placePost(i, k); }
+          if (Math.abs(k - boardScale[i]) > .02 || (k === 1) !== (boardScale[i] === 1)) { boardScale[i] = k; placeBoard(i, k); }
         }
       }
       // Gates: the next one bright, the ones after it dim, the passed ones gone.

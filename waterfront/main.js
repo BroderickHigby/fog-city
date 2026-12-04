@@ -221,7 +221,9 @@ const weatherPicker = $('weather');
 weatherPicker.replaceChildren(...weatherIds.map(id => new Option(WEATHER_CHOICES[id].label,id)));
 const wetResponse = -Math.expm1(-DT / 1.2);
 const openTop = params.get('cab') !== 'sedan';
-const startingWeather = Object.hasOwn(WEATHER_CHOICES, params.get('weather')) ? params.get('weather') : sanFranciscoTimePreset();
+// (first-race polish, owner 2026-12-03: "make the race start in the daytime": the game opens in clear
+// daylight whatever the hour in San Francisco; ?weather=auto follows the city's clock as before)
+const startingWeather = Object.hasOwn(WEATHER_CHOICES, params.get('weather')) ? params.get('weather') : params.get('weather') === 'auto' ? sanFranciscoTimePreset() : 'clear';
 const introMenu = bindStartMenu({ cityStarts, params, sights: WATERFRONT_VIEWS });
 const recovery = $('game-recovery');
 let needsReload = false;
@@ -1518,7 +1520,9 @@ async function start() {
       // (the taxi the player left parked: Dax takes it when the player takes his car, and drives it)
       taxi: { get: () => taxiPark?.car ?? null, set: (c, springs) => { if (taxiPark) { taxiPark.car = c; if (springs) taxiPark.springs = springs; } }, view: cab },
       // (a race holds the streetcars and cable cars short of its course; null lets them go on)
-      rails: (held) => { streetcars.setHold?.(held); cablecars.setHold?.(held); } },
+      rails: (held) => { streetcars.setHold?.(held); cablecars.setHold?.(held); },
+      // (the opening race keeps kerb-parked cars off its street; [] lets them back)
+      kerbCars: (zones) => city.streetLife?.keepOut?.(zones) },
     springs: c => restingSuspension(wheelSupports(c, tireHeight)),
     createView: () => createCab(scene, renderer, true, 'riptide-spider').then(view => {
       view.setReflection(env); view.setWeather(WEATHER_CHOICES[weather].lamps, weather, { instant: true }); return view; }),

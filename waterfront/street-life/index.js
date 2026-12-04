@@ -127,8 +127,19 @@ export function createStreetLife(parent, options = {}) {
   const byGroup = new Map();
   const hidden = new Set();
   // (keepOut: [{ x, z, r }]: no parked car drawn or met inside them; a trailer shot's drive line, waterfront/trailer)
-  let keptOut = [];
-  const kept = (c) => keptOut.length > 0 && keptOut.some((k) => Math.abs(c.x - k.x) < k.r && Math.abs(c.z - k.z) < k.r && Math.hypot(c.x - k.x, c.z - k.z) < k.r);
+  // (a race course hands several hundred zones: they are looked up by 32 m cell, not scanned)
+  let keptOut = [], keptCells = null;
+  const KEPT_CELL = 32, inZone = (c, k) => Math.abs(c.x - k.x) < k.r && Math.abs(c.z - k.z) < k.r && Math.hypot(c.x - k.x, c.z - k.z) < k.r;
+  const indexKept = () => {
+    keptCells = null;
+    if (keptOut.length <= 24) return;
+    keptCells = new Map();
+    for (const k of keptOut) for (let i = Math.floor((k.x - k.r) / KEPT_CELL); i <= Math.floor((k.x + k.r) / KEPT_CELL); i++) for (let j = Math.floor((k.z - k.r) / KEPT_CELL); j <= Math.floor((k.z + k.r) / KEPT_CELL); j++) {
+      const key = i + ',' + j, list = keptCells.get(key);
+      if (list) list.push(k); else keptCells.set(key, [k]);
+    }
+  };
+  const kept = (c) => keptOut.length > 0 && (keptCells ? (keptCells.get(Math.floor(c.x / KEPT_CELL) + ',' + Math.floor(c.z / KEPT_CELL)) ?? []).some((k) => inZone(c, k)) : keptOut.some((k) => inZone(c, k)));
   let dirty = true, treesDirty = true, lastX = Infinity, lastY = Infinity, lastZ = Infinity, treeX = Infinity, treeZ = Infinity;
   let treesOff = false, foliage = null, shown = { near: 0, far: 0, cars: 0, trees: 0 }, carIndex = new Map(), planMs = 0;
 
@@ -332,7 +343,7 @@ export function createStreetLife(parent, options = {}) {
       if (!treesOff && (treesDirty || Math.hypot(p.x - treeX, p.z - treeZ) > TREE_STEP)) replant(p.x, p.z);
     },
     /** No parked car inside these circles ([{ x, z, r }], [] for none): a trailer shot's drive line. */
-    keepOut(zones = []) { keptOut = zones.map(({ x, z, r }) => ({ x, z, r })); dirty = true; return keptOut.length; },
+    keepOut(zones = []) { keptOut = zones.map(({ x, z, r }) => ({ x, z, r })); indexKept(); dirty = true; return keptOut.length; },
     /** Parked cars near a point as fixed circles (three along each car), as a stray car gives. */
     nearby(point) {
       const out = [];
