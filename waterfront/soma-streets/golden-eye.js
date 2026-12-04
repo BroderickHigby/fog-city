@@ -120,7 +120,7 @@ export function addGoldenEye(root, shell) {
   paneMesh.name='311 Third display and door glass';root.add(paneMesh);
   const geom=decals.geometry().applyMatrix4(local);
   geom.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
-  const material=new T.MeshStandardMaterial({name:'Golden Eye shop signs',side:T.DoubleSide,roughness:.69});
+  const material=new T.MeshStandardMaterial({name:'Gilded Gull shop signs',side:T.DoubleSide,roughness:.69});
   if(typeof document!=='undefined'){
     material.map=new T.TextureLoader().load(new URL('./golden-eye-signs.webp',import.meta.url).href);
     material.map.colorSpace=T.SRGBColorSpace;material.map.anisotropy=4;
@@ -133,7 +133,7 @@ export function addGoldenEye(root, shell) {
 // Batched static framing and transoms stay part of the streamed facade.
 export function addRestaurantDoors(scene) {
   const group = new T.Group();
-  group.name='Golden Eye Social · entrance doors';
+  group.name='Gilded Gull Social · entrance doors';
   const [x,z]=streetXZ(0,frontV);
   group.position.set(x,floorY,z);
   group.rotation.y=-heading;

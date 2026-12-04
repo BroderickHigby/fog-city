@@ -1,7 +1,7 @@
 // Marine terminal facade and open central concourse: Pi.1415926535, 27 Mar 2026,
 // https://commons.wikimedia.org/wiki/File:Pier_41_Marine_Terminal,_March_2026.jpg
-// Blue & Gold operates its separate box office at the West Marina near gates 3/4:
-// https://www.blueandgoldfleet.com/visitor-information/
+// The ferry operator box office sits at the West Marina near gates 3/4. The game uses an invented
+// operator, "Tern & Tide Fleet", and invented tenants on every sign (no real brands).
 import * as T from 'three';
 import {Builder,rgb,ringArea,triangulate} from '../marina-landmarks/geometry.js';
 import {TERMINAL,SERVICE,terminalPoint,ticketPoint,outline,ticketRing,boothFloor,arcadeSoffit,terminalEave,roofDeck,serviceCap,towerCap} from './building-records.mjs';

@@ -23,7 +23,7 @@ export function createInstruments(outbound, geography) {
     ctx = canvas.getContext('2d');
   const map = createStreetMap(geography);
   const gate = outbound.districts.find((d) => d.name === 'Presidio · Marina Gate')?.s;
-  const southern=outbound.districts.at(-1).name==='Oracle Park';
+  const southern=outbound.districts.at(-1).name==='Carpool Park';
   function drawMap(car, position, target) {
     const w = canvas.width,
       h = canvas.height,

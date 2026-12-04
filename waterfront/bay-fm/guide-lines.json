@@ -231,11 +231,11 @@
   },
   {
    "id": "ghirardelli-square",
-   "place": "Ghirardelli Square",
+   "place": "Cocoa Mill Square",
    "x": -2520,
    "z": -1150,
    "radius": 80,
-   "text": "Ghirardelli Square was a chocolate works. In 1964 it reopened as shops and restaurants, an early case of saving an old factory by filling it with lunch.",
+   "text": "The square up the hill was a chocolate works. In 1964 it reopened as shops and restaurants, an early case of saving an old factory by filling it with lunch.",
    "fact": "Block bought in 1893 for the chocolate company's headquarters; reopened in 1964 as a retail and restaurant complex, the first major adaptive reuse project in the United States.",
    "source": "https://en.wikipedia.org/wiki/Ghirardelli_Square",
    "road": "Larkin St",

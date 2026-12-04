@@ -81,7 +81,7 @@ function radialTruss(b,a,z){
   for(const r of [5.9,10.0,14.45])b.rod(radial(a,r,z),radial(a,r,innerZ+(z-innerZ)*(r/radius)),.037,alloy,5);
 }
 export function observationWheel(group,near,materials){
-  group.name='SkyStar observation wheel';
+  group.name='SkyTide observation wheel';
   const b=new Builder(), illumination=new Builder(),pinCenters=[];
   support(b,illumination,near);
   for(let i=0;i<36;i++){

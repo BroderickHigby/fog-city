@@ -254,7 +254,7 @@ test('the stock north pier fronts and cafe generate their labels while the resto
   const builder = new Builder();
   const labels = addNorthPierFronts(builder, records, ground);
   assert.deepEqual(labels.map(({ text }) => text), [
-    'PIER 23', 'PIER 23 CAFE', 'PIER 27', 'PIER 29', 'PIER 31', 'PIER 33', 'PIER 35',
+    'PIER 23', 'SEAWALL CAFE', 'PIER 27', 'PIER 29', 'PIER 31', 'PIER 33', 'PIER 35',
   ]);
   assert.ok(builder.triangles > 600 && builder.triangles < 3500);
   assert.ok(builder.p.every(Number.isFinite));

@@ -8,7 +8,7 @@ const id='201006.0001962';
 export function addWharfBakery(scene,world) {
   const source=world.tiles.flatMap(t=>t.buildings).find(b=>b.id===id);
   if(!source)return {replacedBuildings:[]};
-  const group=new T.Group();group.name='Boudin Bakery at the Wharf';
+  const group=new T.Group();group.name='Moreau Bakery at the Wharf';
   group.position.set(-1899.53,source.baseY,-1430.09);group.rotation.y=.1648;scene.add(group);
   const b=new Builder(),vertices=[],uv=[],concrete=rgb('#beb9aa'),roof=rgb('#666c6c'),iron=rgb('#384347'), red=rgb('#a04143');
   const point=(x,h,z)=>[x,h,z];

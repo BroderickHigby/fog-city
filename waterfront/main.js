@@ -603,7 +603,7 @@ async function start() {
   }), r => {
     harbor = r;
     startQueue.later('marina-landmarks', LATE_SITES.fortMason, () => createMarinaLandmarks(scene, {
-      groceryName: 'Safeway',
+      groceryName: 'Fairtide',
       world, roads, ground, quality, waterY: sky.waterY, harborPlan: harbor.plan,
     }), m => {
       marinaLandmarks = m;
@@ -1651,7 +1651,7 @@ async function start() {
   }
   const locations=$('waterfront-route');
   const startChoices={'palace-lagoon-bank':'Palace of Fine Arts · lagoon bank','ocean-beach-shore':'Ocean Beach · shoreline',marina:'Marina Green', fort:'Fort Mason', crissy:'Crissy Field', ferry:'Ferry Building',
-    'south-beach':'South Beach', ballpark:'Oracle Park', 'third-street-south':"Lefty O’Doul Bridge", 'rincon-road-south':'Rincon Park', ...Object.fromEntries(stuntSites.map(site=>[site.id,site.name])), ...Object.fromEntries(Object.entries(cityStarts).map(([id,[name]])=>[id,name]))};
+    'south-beach':'South Beach', ballpark:'Carpool Park', 'third-street-south':"Lefty O’Doul Bridge", 'rincon-road-south':'Rincon Park', ...Object.fromEntries(stuntSites.map(site=>[site.id,site.name])), ...Object.fromEntries(Object.entries(cityStarts).map(([id,[name]])=>[id,name]))};
   for(const [id,name] of Object.entries(startChoices))locations.add(new Option(name,id));
   const sightGroups = {
     Embarcadero:['rincon','rincon-lawn','pier14'],

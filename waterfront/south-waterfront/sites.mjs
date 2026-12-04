@@ -231,7 +231,7 @@ export const SUPPRESS = Object.freeze([
 
 /** Keep clear of other owners' work: the ballpark and the public-art placements. */
 export const EXCLUDE = Object.freeze([
-  Object.freeze({ id: 'ballpark', owner: 'waterfront/ballpark', kind: 'south-of', z: 1840, note: 'Oracle Park, the Portwalk and McCovey Cove.' }),
+  Object.freeze({ id: 'ballpark', owner: 'waterfront/ballpark', kind: 'south-of', z: 1840, note: 'Carpool Park, the Portwalk and McCovey Cove.' }),
   Object.freeze({ id: 'cupids-span', owner: 'waterfront/sights/rincon.js', kind: 'circle', x: 324.1, z: 440.5, r: 20, note: "Cupid's Span in Rincon Park (photo position)." }),
   Object.freeze({ id: 'promenade-ribbon', owner: 'waterfront/public-art', kind: 'line-south-start', note: 'The Promenade Ribbon starts at the Ferry Building south end; this module stays on the bay side.' }),
 ]);

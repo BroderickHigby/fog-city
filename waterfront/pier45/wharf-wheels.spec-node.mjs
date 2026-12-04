@@ -20,7 +20,7 @@ test('Both wharf wheels retain their silhouette and use fewer triangles at dista
   assert.ok(wheels.nearby(SIGN).some(p=>p.x===SIGN.x));
   assert.deepEqual(wheels.nearby({x:0,z:0}),[]);
 });
-test('SkyStar keeps 36 level, enclosed gondolas on the same suspension pins at either detail level',()=>{
+test('The SkyTide wheel keeps 36 level, enclosed gondolas on the same suspension pins at either detail level',()=>{
   const {wheel}=addWharfWheels(new T.Scene(),()=>3.4);
   const [close,far]=wheel.children;
   const cabins=[close.getObjectByName('Painted cabin shells, roof vents and benches'),far.getObjectByName('Distant glazed cabins')];
@@ -41,7 +41,7 @@ test('SkyStar keeps 36 level, enclosed gondolas on the same suspension pins at e
   }
   assert.deepEqual(cabins[0].instanceMatrix.array,cabins[1].instanceMatrix.array);
 });
-test('SkyStar rim, truss and cabin LEDs follow the scene light factor at both distances',()=>{
+test('The SkyTide wheel rim, truss and cabin LEDs follow the scene light factor at both distances',()=>{
   const ride=addWharfWheels(new T.Scene(),()=>3.4);
   const eye=new T.Vector3(WHEEL.x,4,WHEEL.z);
   for(const [distance,amount] of [[0,0],[10,.45],[600,1],[610,0]]){

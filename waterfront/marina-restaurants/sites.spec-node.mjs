@@ -27,7 +27,7 @@ test('restaurant footprints present the photographed front toward Chestnut and l
     assert.equal(WATERFRONT_VIEWS[s.id].start,'chestnut-shops');
   }
 });
-test('Bar Darling uses the street building on its L-shaped parcel and Ristobar retains its historical label',()=>{
+test('Bar Sweetpea uses the street building on its L-shaped parcel and Osterino retains its historical label',()=>{
   const darling=RESTAURANT_SITES.find(s=>s.id==='bar-darling');
   assert.equal(darling.building,'201006.0031128');
   assert.match(RESTAURANT_VIEWS.ristobar.name,/former/i);

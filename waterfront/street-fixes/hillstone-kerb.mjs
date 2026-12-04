@@ -81,7 +81,7 @@ export function correctHillstoneKerb(roads) {
   fixed[0] = [...e.points[0]]; fixed[fixed.length - 1] = [...e.points.at(-1)];
   if (e.widthM === width && same(e.points, fixed)) return roads;
   if (e.a !== want.a || e.b !== want.b || e.widthM !== want.widthM || e.lanes !== want.lanes || e.points.length !== want.points.length || !same(inner(e.points), inner(want.points))) {
-    throw new Error(`street-fixes: ${HILLSTONE_KERB.edge} in roads.json is not the record the Hillstone kerb correction was checked against`);
+    throw new Error(`street-fixes: ${HILLSTONE_KERB.edge} in roads.json is not the record the forecourt kerb correction was checked against`);
   }
   return { ...roads, edges: roads.edges.map((r) => (r === e ? { ...r, widthM: width, lanes: HILLSTONE_KERB.lanes, points: fixed } : r)) };
 }

@@ -37,8 +37,8 @@ export const OPENING_SIGHTS = Object.freeze([
   Object.freeze({ id: 'alcatraz-landing', name: 'Alcatraz Landing', line: 'Pier 33 · the island ferry', lat: 37.8066, lon: -122.4040, s: 745 }),
   Object.freeze({ id: 'cruise-terminal', name: 'Cruise Terminal', line: 'Pier 27', lat: 37.8054, lon: -122.4023, s: 943 }),
   Object.freeze({ id: 'coit-tower', name: 'Coit Tower', line: 'Up on Telegraph Hill, on your right', lat: 37.8024296, lon: -122.4058474, s: 1090 }),
-  Object.freeze({ id: 'levis-plaza', name: 'Levi\'s Plaza', line: 'On your right', lat: 37.8019, lon: -122.4015, s: 1283 }),
-  Object.freeze({ id: 'exploratorium', name: 'Exploratorium', line: 'Pier 15, on your left', lat: 37.8016, lon: -122.3976, s: 1507 }),
+  Object.freeze({ id: 'levis-plaza', name: 'Greenwich Plaza', line: 'On your right', lat: 37.8019, lon: -122.4015, s: 1283 }),
+  Object.freeze({ id: 'exploratorium', name: 'The science museum', line: 'Pier 15, on your left', lat: 37.8016, lon: -122.3976, s: 1507 }),
   Object.freeze({ id: 'pier7', name: 'Pier 7', line: 'The long fishing pier', lat: 37.7991, lon: -122.3966, s: 1786 }),
   Object.freeze({ id: 'ferry-building', name: 'Ferry Building', line: 'The clock tower · the finish', lat: 37.7954097, lon: -122.3936604, s: 2272 }),
 ]);

@@ -11,11 +11,11 @@ import { mergeStaticChildren } from '../air-perf/merge.js';
 // the shipped Columbus Avenue colliders. Each UV section retains its position
 // within the rectified photograph as glazing steps back and molding projects.
 const buildings = [
-  {name:'City Lights Booksellers', asset:'city-lights.webp', image:bookstoreImage,
+  {name:'Foglamp Booksellers', asset:'city-lights.webp', image:bookstoreImage,
     left:[-1124.58,-231.27], right:[-1142.63,-247.02], bottom:[19.69,21.21], roof:[31.95,31.95],
     bands:[[0,.435,.36],[.435,.477,.48],[.477,.551,.49],[.551,.94,.25],[.94,1,.44]],
     edge:'#b17a63'},
-  {name:'Vesuvio Cafe', asset:'vesuvio.webp', image:cafeImage,
+  {name:'Vulcano Cafe', asset:'vesuvio.webp', image:cafeImage,
     left:[-1106.08,-215.77], right:[-1118.55,-225.94], bottom:[17.68,18.97], roof:[29.07,29.56],
     bands:[[0,.36,.30],[.36,.393,.46],[.393,.53,.34],[.53,.555,.50],[.555,.96,.30],[.96,1,.59]],
     edge:'#bcad89', bay:true},

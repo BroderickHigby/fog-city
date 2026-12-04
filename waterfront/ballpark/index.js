@@ -1,4 +1,4 @@
-// The ballpark at King St and 3rd St (Oracle Park) and its waterfront edge on McCovey Cove,
+// The ballpark at King St and 3rd St (Carpool Park in the game; the real park carries a sponsor's name) and its waterfront edge on McCovey Cove,
 // for the waterfront drive. Original geometry built in code from the site plan (plan.mjs):
 // field, seating bowl, brick street halls with arched bays, the two 122 ft clock towers, the
 // 24 ft right-field brick arcade, light towers, scoreboard, Willie Mays Plaza paving and the
@@ -78,7 +78,7 @@ export function buildBallpark({ ground = () => 3.6, quality = 'high' } = {}) {
 /**
  * Add the ballpark to `scene`. Options: ground ((x, z) => drawn ground height, e.g.
  * meshGroundHeight(world, x, z)), quality ('low': 1024 field texture, no small parts' shadows),
- * shadows (default true), signText (the marquee lettering, default 'ORACLE PARK').
+ * shadows (default true), signText (the marquee lettering, default 'CARPOOL PARK').
  */
 export function createBallpark(scene, { ground, quality = 'high', shadows = true, signText } = {}) {
   if (!scene || typeof scene.add !== 'function') throw new TypeError('createBallpark: scene must be a THREE.Object3D');

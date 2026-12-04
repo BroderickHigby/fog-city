@@ -153,10 +153,13 @@ function buildTerminal(detail,groundLocal){
     Y:[[[0,1],[.43,.47],[.85,1]],[[.43,.47],[.43,0]]],
     T:[[[0,.98],[.88,.98]],[[.44,.98],[.44,0]]],
     A:[[[0,0],[.42,1],[.86,0]],[[.20,.44],[.65,.44]]],
-    R:[[[.10,0],[.10,1],[.55,1],[.77,.91],[.80,.73],[.70,.60],[.52,.52],[.12,.52]],[[.43,.52],[.86,0]]]
+    R:[[[.10,0],[.10,1],[.55,1],[.77,.91],[.80,.73],[.70,.60],[.52,.52],[.12,.52]],[[.43,.52],[.86,0]]],
+    I:[[[.44,0],[.44,1]],[[.22,1],[.66,1]],[[.22,0],[.66,0]]],
+    D:[[[.10,0],[.10,1],[.48,1],[.72,.88],[.84,.64],[.84,.36],[.72,.12],[.48,0],[.10,0]]],
+    E:[[[.82,1],[.10,1],[.10,0],[.82,0]],[[.10,.52],[.66,.52]]]
   };
   const red=rgb('#df3936');
-  const mark='SKYSTAR', spacing=1.0,width=.68,height=.78;
+  const mark='SKYTIDE', spacing=1.0,width=.68,height=.78;
   rod([-3.5,4.77,12.15],[3.5,4.77,12.15],.038,aluminum);
   for(let i=0;i<mark.length;i++){
     const x=(i-3)*spacing-width/2;
@@ -221,7 +224,7 @@ function buildTerminal(detail,groundLocal){
 }
 
 export function addSkyStarBoarding(scene,ground){
-  const group=new T.Group();group.name='SkyStar boarding platform and grounds';
+  const group=new T.Group();group.name='SkyTide boarding platform and grounds';
   const base=ground(WHEEL.x,WHEEL.z)+.14;
   group.position.set(WHEEL.x,base,WHEEL.z);group.rotation.y=WHEEL.heading;scene.add(group);
   const grade=(u,v)=>{const [x,z]=boardingWorld(u,v);return ground(x,z)+.24-base;};
@@ -235,7 +238,7 @@ export function addSkyStarBoarding(scene,ground){
     const level=new T.Group();level.name=near?'Boarding platform close':'Boarding platform distant';
     level.add(mesh(kit,mats.structure,'Enclosure, blue skirting, railings and canopy ribs'));
     const roof=mesh(sheet,mats.canopy,'Glazed fan canopy');roof.castShadow=false;
-    level.add(roof,mesh(letters,mats.lettering,'SKYSTAR channel letters'));group.add(level);return level;
+    level.add(roof,mesh(letters,mats.lettering,'SKYTIDE channel letters'));group.add(level);return level;
   }
   const close=level(true),far=level(false);far.visible=false;
   const paved=new Builder();paved.drape(lot,(u,v)=>grade(u,v),.003,[1,1,1],2.5);

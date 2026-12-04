@@ -1,9 +1,9 @@
 // Gate marquee lettering on a transparent canvas: orange-red slab capitals with a pale rim, as the
-// park's own signs (owner's ruling of 2026-11-30: real names and marks are allowed). The team band
+// park's own signs, but with an invented sponsor name (owner's 2026-12-04 brand sweep: no real names). The team band
 // under it, the tower letters and the roof sign are in the landmark model (public/models/oracle-park.glb).
 import * as T from 'three';
 
-export const DEFAULT_SIGN_TEXT = 'ORACLE PARK';
+export const DEFAULT_SIGN_TEXT = 'CARPOOL PARK';
 
 /** Canvas texture of `text`, 2048 x 256, letters filling the height. */
 export function signTexture(text = DEFAULT_SIGN_TEXT) {

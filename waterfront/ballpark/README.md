@@ -37,7 +37,7 @@ position and a heading, for tour navigation.
 | `ground` | `(x, z) => height` of the drawn ground (required) |
 | `quality` | `'low'` uses a 1024 px field texture and drops shadows from small parts |
 | `shadows` | Large parts cast and receive shadows (default `true`) |
-| `signText` | The marquee lettering (default `ORACLE PARK`) |
+| `signText` | The marquee lettering (default `CARPOOL PARK`) |
 
 ## What it replaces
 

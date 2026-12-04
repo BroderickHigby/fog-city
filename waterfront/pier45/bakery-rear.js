@@ -88,7 +88,7 @@ export function addNorthEntrance(group,b,makeMat) {
     transparent:true,depthWrite:false,color:new T.Color(2.55,2.5,2.45)
   });
   const letters=new T.Mesh(new T.PlaneGeometry(13.06,2.74),letterPaint);
-  letters.name='Boudin rooftop letters';letters.position.set(33.52,12.25,-15.24);letters.rotation.y=Math.PI;group.add(letters);
+  letters.name='Bakery rooftop letters';letters.position.set(33.52,12.25,-15.24);letters.rotation.y=Math.PI;group.add(letters);
 
   const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(vertices,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.computeVertexNormals();
   const glazing=makeMat(new URL('./bakery-rear.webp',import.meta.url).href,{color:new T.Color(3.10,3.04,2.98)});

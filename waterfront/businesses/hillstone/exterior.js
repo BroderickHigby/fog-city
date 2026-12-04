@@ -90,7 +90,7 @@ export function addHillstone(parent) {
     metal = new Builder(), wood = new Builder(), shades = new Builder();
   const lamps = [];
   const group = new T.Group();
-  group.name = 'Hillstone · 1800 Montgomery';
+  group.name = 'Waterfront grill · 1800 Montgomery';
   function box(batch, u, y, v, w, h, d, color) {
     const [x, base, z] = map(u, y, v);
     batch.box(x, base, z, w, h, d, angle, color);

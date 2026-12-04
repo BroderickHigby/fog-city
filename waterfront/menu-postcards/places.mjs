@@ -42,8 +42,8 @@ export const PLACES = Object.freeze({
   'alamo-postcard-night': ['The Painted Ladies at night', 'Alamo Square'],
   'alamo-air-300': ['Alamo Square from the air', 'Alamo Square'],
   'panhandle-fell': ['The Panhandle', 'Fell Street'],
-  'oracle-park': ['Oracle Park', 'Willie Mays Plaza'],
-  'oracle-park-air': ['Oracle Park from the air', 'McCovey Cove'],
+  'oracle-park': ['Carpool Park', 'Willie Mays Plaza'],
+  'oracle-park-air': ['Carpool Park from the air', 'McCovey Cove'],
 });
 
 /** The still pictures of the loading screen, in the order they are shown (14, about 20 kB each). */

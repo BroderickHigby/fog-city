@@ -223,6 +223,6 @@ export function saigoneseExterior() {
   }
   return [...parts.entries()].map(([material,geometries])=>{
     const geometry=mergeGeometries(geometries); for(const g of geometries)g.dispose();
-    const mesh=new T.Mesh(geometry,material);mesh.name='1 Union · Cowell warehouse and Saigonese Café';mesh.receiveShadow=true;return mesh;
+    const mesh=new T.Mesh(geometry,material);mesh.name='1 Union · Cowell warehouse and corner café';mesh.receiveShadow=true;return mesh;
   });
 }

@@ -1,10 +1,9 @@
 [
   {
     "id": "y-combinator",
-    "name": "Y Combinator",
+    "name": "Slipway Accelerator",
     "area": "Pier 70",
     "address": "560 20th St",
-    "source": "https://www.ycombinator.com/software",
     "building": "201006.0002646",
     "shop": null,
     "center": [
@@ -18,7 +17,7 @@
     ],
     "width": 6,
     "colors": [
-      "#e95717",
+      "#1f4e6b",
       "#fff9ec"
     ],
     "streetEdge": "c1024000",
@@ -38,10 +37,9 @@
   },
   {
     "id": "rh-san-francisco",
-    "name": "RH San Francisco",
+    "name": "Halyard House",
     "area": "Pier 70",
     "address": "590 20th St",
-    "source": "https://rh.com/us/en/store-locations/161.jsp",
     "building": "201006.0001084",
     "shop": "sf-856ddf0103f0",
     "center": [
@@ -68,10 +66,9 @@
   },
   {
     "id": "corgi-cafe",
-    "name": "Corgi Cafe",
+    "name": "Lapdog Cafe",
     "area": "Financial District",
     "address": "9 Claude Ln",
-    "source": "https://www.corgicafe.com/",
     "building": "201006.0001782",
     "shop": "sf-c8e1d689876a",
     "center": [
@@ -98,10 +95,9 @@
   },
   {
     "id": "capital-one-cafe",
-    "name": "Capital One Café",
+    "name": "Fogbank Café",
     "area": "Union Square",
     "address": "101 Post St",
-    "source": "https://www.capitalone.com/local/sanfrancisco-unionsquare/",
     "building": "201006.0008734",
     "shop": null,
     "center": [
@@ -128,10 +124,9 @@
   },
   {
     "id": "heath-ceramics",
-    "name": "Heath Ceramics",
+    "name": "Kilnworth Ceramics",
     "area": "Mission",
     "address": "2900 18th St",
-    "source": "https://www.heathceramics.com/pages/locations",
     "building": "201006.0000474",
     "shop": null,
     "center": [
@@ -158,10 +153,9 @@
   },
   {
     "id": "dandelion-chocolate",
-    "name": "Dandelion Chocolate",
+    "name": "Thistledown Chocolate",
     "area": "Mission",
     "address": "740 Valencia St",
-    "source": "https://www.dandelionchocolate.com/pages/visit-us",
     "building": "201006.0004518",
     "shop": "sf-9bdc9cc84153",
     "center": [
@@ -188,10 +182,9 @@
   },
   {
     "id": "bi-rite-market",
-    "name": "Bi-Rite Market",
+    "name": "Fair Measure Market",
     "area": "Mission",
     "address": "3639 18th St",
-    "source": "https://biritemarket.com/locations/",
     "building": "201006.0017417",
     "shop": "sf-8fd52049e101",
     "center": [
@@ -218,10 +211,9 @@
   },
   {
     "id": "green-apple-books",
-    "name": "Green Apple Books",
+    "name": "Red Quince Books",
     "area": "Inner Richmond",
     "address": "506 Clement St",
-    "source": "https://greenapplebooks.com/locations-directions-hours",
     "building": "201006.0017125",
     "shop": "sf-6fe3de978e70",
     "center": [

@@ -14,7 +14,7 @@ test('known indoor registrations keep their host but do not get a sidewalk shop 
   ]);
   for (const [id, host] of expectedHosts) {
     const tenant = tenants.find(row => row.shop === id);
-    assert.ok(tenant?.source && tenant.registration);
+    assert.ok(tenant?.name && tenant.address);
     assert.equal(registry.find(row => row.id === id)?.buildingId, host);
     assert.ok(BUSINESS_SHOPS.includes(id));
     assert.ok(!Object.values(BUSINESS_VIEWS).some(view => view.name === tenant.name));

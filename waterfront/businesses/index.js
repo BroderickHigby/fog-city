@@ -10,7 +10,7 @@ function fascia(site) {
   const rh=site.id==='rh-san-francisco';
   ctx.fillStyle=base;ctx.fillRect(0,0,1024,H);
   ctx.fillStyle=ink;ctx.textBaseline='middle';ctx.textAlign='center';
-  const title=rh?'RH':site.name, center=512;
+  const title=rh?'HH':site.name, center=512;
   ctx.font=(rh?'500 ':'bold ')+Math.round(H*(rh?.90:.57))+'px '+(rh || site.id==='green-apple-books' || site.id==='dandelion-chocolate'?'Georgia':'Arial');
   ctx.fillText(title,center,H*.53,1024-58);
   const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=8;
@@ -18,7 +18,7 @@ function fascia(site) {
   fixture.add(back);
   const face=new T.Mesh(new T.PlaneGeometry(width,h),new T.MeshStandardMaterial({map:texture,roughness:.77,emissiveMap:texture,emissive:0xffffff,emissiveIntensity:.14}));
   face.position.z=.069;fixture.add(face);
-  // Clear the existing entrance canopy on Heath's wide facade.
+  // Clear the existing entrance canopy on the ceramics studio's wide facade.
   if(site.id==='heath-ceramics'){
     back.position.y=.77;
     face.position.y=.77;

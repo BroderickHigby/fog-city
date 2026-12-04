@@ -207,7 +207,7 @@ export function addHaslettWarehouse(scene,world){
  const records=new Map();
  for(const t of world.tiles)for(const v of [...(t.haslettSources||[]),...t.buildings])if(v.id===WAREHOUSE||v.id===TOWER)records.set(v.id,v);
  if(!records.has(WAREHOUSE))return {replacedBuildings:[],update(){}};
- const group=new T.Group();group.name='Haslett Warehouse, Argonaut Hotel and National Park visitor center';
+ const group=new T.Group();group.name='Haslett Warehouse, Windlass Hotel and National Park visitor center';
  const masonry=surface(masonryURL,1.15),details=surface(detailURL,1.6),rooftop=surface(roofURL,1.05);
  masonry.vertexColors=true;
  const distant=surface(distantURL,1.15);distant.vertexColors=true;

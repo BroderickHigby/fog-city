@@ -94,7 +94,7 @@ const ballparkStops = [
   ['n24572000', 'Ferry Building'],
   ['n24545000', 'Rincon Park'],
   ['n23597000', 'South Beach Harbor'],
-  ['n23799000', 'Oracle Park'],
+  ['n23799000', 'Carpool Park'],
 ];
 
 export function makeBallparkRoute(roads, returning = false) {

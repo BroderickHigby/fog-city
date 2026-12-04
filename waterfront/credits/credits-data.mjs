@@ -23,7 +23,7 @@ export const GAME_CREDITS = [
     title: 'Map data',
     entries: [
       // ODbL: the linked notice is what the OpenStreetMap attribution guideline asks for.
-      { what: 'Park layouts, shorelines, pier and ferry-landing outlines, two building outlines, palm rows: the Panhandle, the Golden Gate Park ground and masks, park lawns, Rainbow Falls pond, the Palace of Fine Arts lagoon, the Fisherman’s Wharf and Pier 1½ decks, the Pier 41 landings, the Mira tower, the Oracle Park palms, the Pier 39 sculpture; storefront names',
+      { what: 'Park layouts, shorelines, pier and ferry-landing outlines, two building outlines, palm rows: the Panhandle, the Golden Gate Park ground and masks, park lawns, Rainbow Falls pond, the Palace of Fine Arts lagoon, the Fisherman’s Wharf and Pier 1½ decks, the Pier 41 landings, the Mira tower, the ballpark palms, the Pier 39 sculpture',
         who: OSM_NOTICE, licence: 'ODbL 1.0', licenceUrl: 'https://opendatacommons.org/licenses/odbl/1-0/', url: OSM_COPYRIGHT_URL, linkWho: true },
       { what: 'Building footprints and heights, streets, parcels, street trees, signs, transit, lawns and tree canopy',
         who: 'City and County of San Francisco, DataSF', licence: 'PDDL 1.0', licenceUrl: 'https://opendatacommons.org/licenses/pddl/1-0/', url: 'https://datasf.org/opendata/' },
@@ -40,10 +40,10 @@ export const GAME_CREDITS = [
         licence: 'CC0 1.0', licenceUrl: CC0, url: 'https://casual-effects.com/data/' },
       { what: 'Walkers, runners and drivers', who: 'Microsoft Rocketbox avatar library, © 2020 Microsoft',
         licence: 'MIT', licenceUrl: 'https://github.com/microsoft/Microsoft-Rocketbox/blob/master/LICENSE.md', url: 'https://github.com/microsoft/Microsoft-Rocketbox' },
-      // Oracle Park signs (public/textures/oracle-park/): two public-domain marks; the names and marks stay their owners' trademarks.
-      { what: 'Oracle Park: the Coca-Cola script on the left-field bottle', who: 'The Coca-Cola Company, via Wikimedia Commons',
+      // Ballpark signs (public/textures/oracle-park/): two public-domain marks; the names and marks stay their owners' trademarks.
+      { what: 'The ballpark: the soda script on the left-field bottle', who: 'The Coca-Cola Company, via Wikimedia Commons',
         licence: 'Public domain (trademark of its owner)', url: 'https://commons.wikimedia.org/wiki/File:Coca-Cola_logo.svg' },
-      { what: 'Oracle Park: the SF cap mark on the King Street banners and the flags', who: 'San Francisco Giants, via Wikimedia Commons',
+      { what: 'The ballpark: the SF cap mark on the King Street banners and the flags', who: 'San Francisco Giants, via Wikimedia Commons',
         licence: 'Public domain (trademark of its owner)', url: 'https://commons.wikimedia.org/wiki/File:San_Francisco_Giants_Cap_Insignia.svg' },
     ],
   },
@@ -66,9 +66,9 @@ export const GAME_CREDITS = [
         url: 'https://commons.wikimedia.org/wiki/File:Castro_Theatre,_San_Francisco.jpg' },
       { what: 'Castro Theatre portal and marquee', who: 'Tobias Kleinlercher / Wikipedia', licence: 'CC BY-SA 3.0', licenceUrl: CC_BY_SA_3,
         url: 'https://commons.wikimedia.org/wiki/File:Castro_Theatre_in_San_Francisco_(TK2).JPG' },
-      { what: 'SkyStar cabin undertray', who: 'Sharon Mollerus', licence: 'CC BY 4.0', licenceUrl: CC_BY_4,
+      { what: 'Observation wheel cabin undertray', who: 'Sharon Mollerus', licence: 'CC BY 4.0', licenceUrl: CC_BY_4,
         url: 'https://commons.wikimedia.org/wiki/File:Fisherman%27s_Wharf,_San_Francisco_11-27-2025_-_Explored_-_Flickr_-_Sharon_Mollerus.jpg' },
-      { what: 'City Lights shop windows', who: 'Mobilus In Mobili', licence: 'CC BY 2.0', licenceUrl: CC_BY_2,
+      { what: 'North Beach bookshop windows', who: 'Mobilus In Mobili', licence: 'CC BY 2.0', licenceUrl: CC_BY_2,
         url: 'https://commons.wikimedia.org/wiki/File:Beat_City_Lights_San_Francisco_2014_(15592587842).jpg' },
       { what: 'Ground, deck and stone scans; the street light probe for car reflections', who: 'Poly Haven (Rob Tuytel, Charlotte Baglioni and others) and ambientCG', licence: 'CC0 1.0', licenceUrl: CC0, url: 'https://polyhaven.com/license' },
     ],

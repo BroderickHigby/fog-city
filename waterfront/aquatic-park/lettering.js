@@ -19,8 +19,8 @@ export const LETTER_ENDS = Object.freeze([
 ]);
 // Second pass: the name a third larger (cap .98 m), as in the photographs it nearly fills the band.
 export const LETTERING = Object.freeze({ radius: 8.12 + .045, cap: .98, centre: 10.08, tracking: .13, space: .6 });
-/** The "Ghirardelli" sign (backdrop.js SIGN): cream serif letters on the open frame, lit at night. */
-export const SIGN_TEXT = 'Ghirardelli';
+/** The rooftop sign (backdrop.js SIGN): cream serif letters on the open frame, lit at night. Invented name. */
+export const SIGN_TEXT = 'Cocoa Mill';
 // A 256 px cell keeps thin strokes (the U's right stem) through the mipmaps at 100 m.
 const CELL = 256, FONT = 'bold 240px Arial, Helvetica, sans-serif', CAP_PX = 172;
 
@@ -101,7 +101,7 @@ export function museumLettering({ fill = '#3d494d', signFill = '#f6efdc' } = {})
   for (const [i, ch] of [...SIGN_TEXT].entries()) {
     const mid = at + advances[i] / 2, half = signSize / 2;
     const cx = SIGN.centre[0] + rx * mid + nx * out, cz = SIGN.centre[1] + rz * mid + nz * out;
-    quad([[-1, sy0], [1, sy0], [1, sy1], [-1, sy1]].map(([u, y]) => [cx + rx * half * u, y, cz + rz * half * u]), signLetters.indexOf(ch), 1);
+    if (ch !== ' ') quad([[-1, sy0], [1, sy0], [1, sy1], [-1, sy1]].map(([u, y]) => [cx + rx * half * u, y, cz + rz * half * u]), signLetters.indexOf(ch), 1);
     at += advances[i];
   }
   const geometry = new T.BufferGeometry();

@@ -66,7 +66,7 @@
     ],
     "edge": "#a3342a",
     "sight": {
-      "name": "A.C.T. Strand Theater",
+      "name": "Strand Theater",
       "place": "1127 Market St \u00b7 Mid-Market",
       "start": "strand-theater",
       "streetEdge": "c8751101",
@@ -329,7 +329,7 @@
     ],
     "edge": "#9e9784",
     "sight": {
-      "name": "Tosca Cafe",
+      "name": "Norma Cafe",
       "place": "242 Columbus Ave \u00b7 North Beach",
       "start": "tosca-cafe",
       "streetEdge": "c4290000",
@@ -401,7 +401,7 @@
     ],
     "edge": "#817b6e",
     "sight": {
-      "name": "Mission Bowling Club",
+      "name": "Billions Bowling Club",
       "place": "3176 17Th St \u00b7 Mission",
       "start": "mission-bowling-club",
       "streetEdge": "c794000",

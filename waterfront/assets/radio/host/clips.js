@@ -58,10 +58,10 @@ import corgiCafe from './corgi-cafe.mp3?url';
 import capitalOneCafe from './capital-one-cafe.mp3?url';
 
 export const HOST_CLIPS = Object.freeze({
-  'y-combinator': { kind: 'place', url: yCombinator, seconds: 5.29, label: "Y Combinator" },
-  'rh-san-francisco': { kind: 'place', url: rhSanFrancisco, seconds: 5.02, label: "RH San Francisco" },
-  'corgi-cafe': { kind: 'place', url: corgiCafe, seconds: 4.82, label: "Corgi Cafe" },
-  'capital-one-cafe': { kind: 'place', url: capitalOneCafe, seconds: 6.34, label: "Capital One Café" },
+  'y-combinator': { kind: 'place', url: yCombinator, seconds: 5.29, label: "Slipway Accelerator" },
+  'rh-san-francisco': { kind: 'place', url: rhSanFrancisco, seconds: 5.02, label: "Halyard House" },
+  'corgi-cafe': { kind: 'place', url: corgiCafe, seconds: 4.82, label: "Lapdog Cafe" },
+  'capital-one-cafe': { kind: 'place', url: capitalOneCafe, seconds: 6.34, label: "Fogbank Café" },
 
   'station-id': { kind: 'station', url: stationId, seconds: 3.91, label: "Studio microphone" },
   'dashboard': { kind: 'station', url: dashboard, seconds: 5.89, label: "The back seat" },
@@ -81,7 +81,7 @@ export const HOST_CLIPS = Object.freeze({
   'cashmere': { kind: 'station', url: cashmere, seconds: 4.00, label: "Marina fashion" },
   'mug': { kind: 'station', url: mug, seconds: 4.97, label: "The communal kitchen" },
   'aux': { kind: 'station', url: aux, seconds: 5.25, label: "Guest DJ" },
-  'bench-warmup': { kind: 'art', url: benchWarmup, seconds: 5.74, label: "Marina Run Club" },
+  'bench-warmup': { kind: 'art', url: benchWarmup, seconds: 5.74, label: "Fogline Run Club" },
   'bridge-paint': { kind: 'art', url: bridgePaint, seconds: 5.73, label: "The Golden Gate" },
   'grade': { kind: 'art', url: grade, seconds: 5.10, label: "The hill start" },
   'wharf-seal': { kind: 'art', url: wharfSeal, seconds: 6.08, label: "Wharf listener" },

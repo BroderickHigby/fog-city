@@ -24,7 +24,7 @@ function doorPanel(frames,panes,center,width,handleSide) {
 export function addGiftShopRoom(parent) {
   const {width:w,depth,leaf,centres,doorHeight:h}=frontage;
   const room=new T.Group(),[x,z]=shopPoint(0,0);
-  room.name='Only in San Francisco · shop floor';
+  room.name='Fog & Fortune Gifts · shop floor';
   room.position.set(x,frontage.floor,z);room.rotation.y=frontage.rotation;parent.add(room);
   const solids=new T.MeshStandardMaterial({vertexColors:true,roughness:.8});
   const glass=new T.MeshStandardMaterial({color:0x99b1b0,roughness:.2,metalness:.1,

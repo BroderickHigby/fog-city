@@ -49,5 +49,5 @@ export function drawPlaza(scene,ground) {
       #include <emissivemap_fragment>`);
   };
   mat.side=T.DoubleSide;
-  const mesh=new T.Mesh(g,mat);mesh.name="Levi's Plaza courts and paths";mesh.receiveShadow=true;scene.add(mesh);
+  const mesh=new T.Mesh(g,mat);mesh.name="Greenwich Plaza courts and paths";mesh.receiveShadow=true;scene.add(mesh);
 }

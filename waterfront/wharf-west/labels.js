@@ -5,8 +5,8 @@ import * as T from 'three';
 export const LABELS = Object.freeze({
   balclutha: [0, 0, 512, 64], hercules: [512, 0, 512, 64], thayer: [0, 64, 512, 64], alma: [512, 64, 256, 64],
   eureka: [768, 64, 256, 64], sanFrancisco: [0, 128, 512, 48],
-  crabStation: [0, 176, 512, 80], grotto: [512, 176, 512, 80], freshCrab: [0, 256, 512, 80],
-  alioto: [512, 256, 512, 80], chowder: [0, 336, 512, 80], wharfBanner: [512, 336, 256, 176], cocktail: [768, 336, 256, 88],
+  crabStand: [0, 176, 512, 80], stallNine: [512, 176, 512, 80], freshCrab: [0, 256, 512, 80],
+  stallEight: [512, 256, 512, 80], chowder: [0, 336, 512, 80], wharfBanner: [512, 336, 256, 176], cocktail: [768, 336, 256, 88],
   sourdough: [768, 424, 256, 88],
 });
 
@@ -25,10 +25,10 @@ function draw(ctx) {
   text('alma', 'ALMA', {fill: '#1c1c1c'});
   text('eureka', 'EUREKA', {fill: '#1b1b1b', bg: '#f2efe4', font: 'bold 44px Arial, sans-serif'});
   text('sanFrancisco', 'SAN FRANCISCO', {font: 'bold 32px Georgia, serif'});
-  text('crabStation', 'CRAB STATION', {fill: '#ffffff', bg: '#b3261e', font: 'bold 50px Arial, sans-serif'});
-  text('grotto', "FISHERMAN'S GROTTO No. 9", {fill: '#ffffff', bg: '#1f4f8a', font: 'bold 40px Arial, sans-serif'});
+  text('crabStand', 'CRAB LANDING', {fill: '#ffffff', bg: '#b3261e', font: 'bold 50px Arial, sans-serif'});
+  text('stallNine', 'SALT & STERN No. 9', {fill: '#ffffff', bg: '#1f4f8a', font: 'bold 40px Arial, sans-serif'});
   text('freshCrab', 'FRESH CRAB · SHRIMP COCKTAIL', {fill: '#b3261e', bg: '#f3efe2', font: 'bold 36px Arial, sans-serif'});
-  text('alioto', "ALIOTO'S No. 8", {fill: '#ffffff', bg: '#1e6b45', font: 'bold 48px Georgia, serif'});
+  text('stallEight', 'TIDELINE No. 8', {fill: '#ffffff', bg: '#1e6b45', font: 'bold 48px Georgia, serif'});
   text('chowder', 'CLAM CHOWDER IN A BREAD BOWL', {fill: '#ffffff', bg: '#2b2b2b', font: 'bold 32px Arial, sans-serif'});
   // Lamp-post banner: a blue pennant with a red crab and the district name.
   {

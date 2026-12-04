@@ -1,5 +1,5 @@
 // Third Street frontage. DPI Retail's frontal and oblique photographs and its
-// leasing plan place Chaat Corner beside the folded Crunch Fitness canopy.
+// leasing plan place Third St Chaat beside the folded Fogburn Fitness canopy.
 import * as T from 'three';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { Builder } from '../south-waterfront/models.js';

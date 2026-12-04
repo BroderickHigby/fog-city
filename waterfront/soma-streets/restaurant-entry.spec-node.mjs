@@ -22,7 +22,7 @@ test('all three street doors admit a pedestrian and swing shut after exit',()=>{
     let feet=makeFoot(x,meshGroundHeight(footWorld,x,z),z,Math.atan2(tx-x,z-tz));
     assert.equal(blocked(driveWorld,u,frontV+1),true);
     assert.equal(blocked(footWorld,u,frontV+1),false);
-    const group=scene.getObjectByName('Golden Eye Social · entrance doors');
+    const group=scene.getObjectByName('Gilded Gull Social · entrance doors');
     for(const target of [frontV+1.6,frontV-3.5]) {
       const inside=target>frontV;
       if(!inside)feet={...feet,heading:feet.heading+Math.PI};

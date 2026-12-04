@@ -279,7 +279,7 @@ function discFlight(p0, p1, u, curve) {
   return [x - (dz / l) * bend, mix(p0[1], p1[1], k) + 1.1 * Math.sin(k * Math.PI), z + (dx / l) * bend];
 }
 def('frisbee', {
-  label: 'Frisbee', radius: 9, stare: 'stop',
+  label: 'Flying disc', radius: 9, stare: 'stop',
   cast: () => [adult('player', { slot: 0 }), adult('player', { slot: 1 }), adult('player', { slot: 2 })],
   frame(g, t, ms) {
     const per = 3.2, n = Math.floor(t / per), u = (t - n * per) / per;

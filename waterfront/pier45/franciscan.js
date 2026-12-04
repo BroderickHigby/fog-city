@@ -323,7 +323,7 @@ export function addFranciscan(scene,world){
  for(const tile of world.tiles)for(const b of [...(tile.franciscanSources||[]),...tile.buildings]){
   if(b.id===RESTAURANT||b.id===BOX_OFFICE)byId.set(b.id,b);
  }
- const group=new T.Group();group.name='Franciscan Crab Restaurant and Red & White Fleet box office';
+ const group=new T.Group();group.name='Tidewater Crab Restaurant and harbor-cruise box office';
  const solid=new T.MeshStandardMaterial({vertexColors:true,roughness:.84});
  const levels=[true,false].map(near=>{
   const b=new Builder(),win={pos:[],uv:[]},art={pos:[],uv:[]};

@@ -694,7 +694,7 @@
   },
   {
    "id": "oracle-park",
-   "name": "Oracle Park",
+   "name": "Carpool Park",
    "place": "Willie Mays Plaza",
    "weather": "clear",
    "eye": [
@@ -712,7 +712,7 @@
   },
   {
    "id": "oracle-park-air",
-   "name": "Oracle Park from the air",
+   "name": "Carpool Park from the air",
    "place": "McCovey Cove",
    "weather": "clear",
    "eye": [

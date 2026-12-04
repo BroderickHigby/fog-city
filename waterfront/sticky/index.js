@@ -27,12 +27,12 @@ import { createStall, stepStall } from './ride-stall.mjs';
 const RIDE_SIGHTS = Object.freeze([
   ...OPENING_SIGHTS,
   { id: 'fishermans-wharf', name: 'Fisherman\'s Wharf', line: 'The crab stands', lat: 37.8080, lon: -122.4177 },
-  { id: 'ghirardelli', name: 'Ghirardelli Square', line: 'The chocolate sign', lat: 37.8059, lon: -122.4229 },
+  { id: 'ghirardelli', name: 'Cocoa Mill Square', line: 'The chocolate sign', lat: 37.8059, lon: -122.4229 },
   { id: 'aquatic-park', name: 'Aquatic Park', line: 'The bathhouse and the cove', lat: 37.8066, lon: -122.4237 },
   { id: 'fort-mason', name: 'Fort Mason', line: 'The old piers', lat: 37.8063, lon: -122.4310 },
   { id: 'marina-green', name: 'Marina Green', line: 'Kites, and the Golden Gate', lat: 37.8063, lon: -122.4408 },
   { id: 'palace', name: 'Palace of Fine Arts', line: 'The rotunda by the lagoon', lat: 37.8029, lon: -122.4484 },
-  { id: 'oracle-park', name: 'Oracle Park', line: 'The ballpark', lat: 37.7786, lon: -122.3893 },
+  { id: 'oracle-park', name: 'Carpool Park', line: 'The ballpark', lat: 37.7786, lon: -122.3893 },
 ].map((s) => ({ ...s, ...toLocal(s.lat, s.lon) })));
 
 /** The finish notice stays this long (ms), then goes by itself. */

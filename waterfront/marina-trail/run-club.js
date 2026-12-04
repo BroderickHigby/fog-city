@@ -53,7 +53,7 @@ function buildProps(group, ground) {
     van.position.set(x,ground(x,z)+.02,z);van.rotation.y=-Math.PI/2;
     van.traverse(o=>{if(o.isMesh){o.castShadow=o.name!=='coffee_truck_glass';o.receiveShadow=true;}});
     group.add(van);
-  }).catch(err=>console.warn('Marina Run Club coffee truck',err));
+  }).catch(err=>console.warn('Fogline Run Club coffee truck',err));
   const geom = mergeGeometries(boxes);boxes.forEach(g=>g.dispose());
   const mesh=new T.Mesh(geom,mat);mesh.castShadow=mesh.receiveShadow=true;group.add(mesh);
   function label(text,width,height,px,py,pz,angle=0,background='#493627',font='bold italic 78px Georgia') {
@@ -64,7 +64,7 @@ function buildProps(group, ground) {
     const sign=new T.Mesh(new T.PlaneGeometry(width,height),new T.MeshStandardMaterial({map,roughness:.78}));
     sign.position.set(px,py,pz);sign.rotation.y=angle;group.add(sign);return sign;
   }
-  const board=label('MARINA RUN CLUB',.74,.24,signX,signY+.50,signZ+.187,0,'#284d49','bold 59px sans-serif');
+  const board=label('FOGLINE RUN CLUB',.74,.24,signX,signY+.50,signZ+.187,0,'#284d49','bold 59px sans-serif');
   board.rotation.x=.27;
 }
 
@@ -113,7 +113,7 @@ function warmup(gltf,leader) {
 }
 export function createRunClub(scene,ground,socialSeed) {
   const social=createGreenVisitors(scene,ground,socialSeed);
-  const group=new T.Group();group.name='Marina Run Club';scene.add(group);
+  const group=new T.Group();group.name='Fogline Run Club';scene.add(group);
   const actors=[], models=new Map(), loader=createGltfLoader();
   const obstacles=positions.map(p=>({x:p.x,z:p.z,r:.33,person:true}));
   for(const dx of [-2.2,-.75,.75,2.2])obstacles.push({x:truck[0]+dx,z:truck[1],r:1.12});
@@ -143,7 +143,7 @@ export function createRunClub(scene,ground,socialSeed) {
             mixer.clipAction(clip).play();mixer.setTime(i*.137);mixer.timeScale=.87+(i%5)*.029;
             group.add(anchor);actors.push(mixer);
           }
-        }).catch(err=>{loaded=false;console.warn('Marina Run Club',err);});
+        }).catch(err=>{loaded=false;console.warn('Fogline Run Club',err);});
       }
       for(const mixer of actors)mixer.update(dt);
     },

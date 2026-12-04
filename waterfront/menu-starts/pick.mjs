@@ -12,7 +12,7 @@
 export const WATERFRONT_STARTS = Object.freeze({
   ferry: 'Ferry Building', wharf: 'Fisherman’s Wharf', fort: 'Fort Mason',
   marina: 'Marina Green', crissy: 'Crissy Field', 'fort-point': 'Fort Point',
-  'south-beach': 'South Beach', ballpark: 'Oracle Park',
+  'south-beach': 'South Beach', ballpark: 'Carpool Park',
 });
 
 /** The named neighborhood streets (city-dispatch.mjs cityStarts has the same names: the spec checks). */

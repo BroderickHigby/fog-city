@@ -24,10 +24,10 @@ export function streetPoint(x, off = 0) {
 // steam pots, an iced display and a sign board. `face` turns the counter to the street.
 export const CRAB_STANDS = Object.freeze([
   // West of Taylor the north sidewalk is 3.5 m deep: the stands back onto the restaurant fronts.
-  {x: -1989, off: 8.25, sign: 'crabStation', len: 3.6},
+  {x: -1989, off: 8.25, sign: 'crabStand', len: 3.6},
   {x: -1981.6, off: 8.25, sign: 'freshCrab', len: 3.2},
-  {x: -1974.6, off: 8.25, sign: 'grotto', len: 3.6},
-  {x: -1967, off: 8.25, sign: 'alioto', len: 3.6},
+  {x: -1974.6, off: 8.25, sign: 'stallNine', len: 3.6},
+  {x: -1967, off: 8.25, sign: 'stallEight', len: 3.6},
   // East of Taylor they stand on the open corner plaza by the wharf sign.
   {x: -1927, off: 10.6, sign: 'chowder', len: 3.2},
   {x: -1919.5, off: 10.6, sign: 'cocktail', len: 2.8},

@@ -238,7 +238,7 @@ function build(near,materials){
 }
 export function addHydeClubs(scene,world){
   const sources=(world.tiles??[]).flatMap(t=>t.hydeClubSources??t.buildings.filter(b=>clubSourceIds.has(b.id)));
-  const group=new T.Group();group.name='Dolphin Club and South End Rowing Club';
+  const group=new T.Group();group.name='Porpoise Swimming & Boating Club and Salt Eddy Rowing Club';
   group.position.set(clubOrigin[0],0,clubOrigin[1]);group.rotation.y=clubAngle;
   if(!sources.length)return {group,replacedBuildings:[],update(){}};
   const mats={siding:mapped(new URL('./clubs-siding.webp',import.meta.url),true),roof:mapped(new URL('./clubs-shingles.webp',import.meta.url),true),deck:mapped(new URL('./clubs-dock.webp',import.meta.url),true),decals:mapped(new URL('./clubs-decals.webp',import.meta.url),false,true),trim:new T.MeshStandardMaterial({vertexColors:true,roughness:.73})};

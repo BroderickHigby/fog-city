@@ -26,7 +26,7 @@ test('the measured canopy, lettering and public deck retain their shape across t
   const close=model.group.getObjectByName('Boarding platform close'),far=model.group.getObjectByName('Boarding platform distant');
   const count=g=>g.children.reduce((n,o)=>n+o.geometry.getAttribute('position').count/3,0);
   assert.ok(count(far)<.55*count(close));assert.equal(close.children.length,3);assert.equal(far.children.length,3);
-  for(const name of ['Glazed fan canopy','SKYSTAR channel letters']){
+  for(const name of ['Glazed fan canopy','SKYTIDE channel letters']){
     const a=new Box3().setFromObject(close.getObjectByName(name));
     const b=new Box3().setFromObject(far.getObjectByName(name));
     assert.ok(a.min.distanceTo(b.min)<.10 && a.max.distanceTo(b.max)<.10);

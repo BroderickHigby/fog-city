@@ -38,7 +38,7 @@ function surface(ground){
   for(let i=0;i<v.count;i++)uv.push((v.getX(i)+1870)*.32,(v.getZ(i)+1460)*.32);
   g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
   const m=new T.Mesh(g,new T.MeshStandardMaterial({map:aggregateTexture(),roughness:.93}));
-  m.name='Boudin north parking asphalt';m.receiveShadow=true;return m;
+  m.name='Bakery north parking asphalt';m.receiveShadow=true;return m;
 }
 function markings(kit,ground){
   for(const [a,b] of stripes)kit.stripe(a,b,.095,ground,.064,bayWhite,1.0);
@@ -102,7 +102,7 @@ function chair(kit,x,z,y,angle){
 }
 export function addBakeryCourt(scene,world){
   const ground=(x,z)=>meshGroundHeight(world,x,z);
-  const group=new T.Group();group.name='Boudin Bakery parking court';scene.add(group);
+  const group=new T.Group();group.name='Moreau Bakery parking court';scene.add(group);
   group.add(surface(ground));
   const kit=new Builder(),far=new Builder(),fixed=[];markings(kit,ground);
   kit.drape(patio,ground,.068,rgb('#afa390'),.95);
@@ -128,8 +128,8 @@ export function addBakeryCourt(scene,world){
   lod.position.set(-1872,5,-1461);
   mesh.position.copy(lod.position).multiplyScalar(-1);
   distant.position.copy(mesh.position);
-  distant.name='Distant Boudin patio and red canopies';
-  mesh.name='Boudin market umbrellas, outdoor tables and stall markings';
+  distant.name='Distant bakery patio and red canopies';
+  mesh.name='Bakery market umbrellas, outdoor tables and stall markings';
   mesh.castShadow=mesh.receiveShadow=true;
   lod.addLevel(mesh,0);lod.addLevel(distant,175,.12);group.add(lod);
   const parkedCars=cars.map(([x,z,heading,modelId,colour],i)=>{

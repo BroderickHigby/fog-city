@@ -9,7 +9,7 @@ const PIERS = [
   { id: '0000005', edges: [11, 14, 16], label: 'PIER 15', face: 'museum', portalEdge: 16, bays: 8, wall: [0.56, 0.55, 0.51] },
   { id: '0000010', edges: [15, 18], label: 'PIER 19', face: 'freight', bays: 4, wall: [0.58, 0.54, 0.45] },
   { id: '0000010', edges: [9, 11], label: 'PIER 23', face: 'pier23', portalEdge: 11, bays: 9, wall: [0.65, 0.61, 0.51] },
-  { id: '0014907', edges: [0, 1, 3, 5, 7, 8], label: 'PIER 23 CAFE', face: 'cafe', bays: 11, wall: [0.63, 0.63, 0.47] },
+  { id: '0014907', edges: [0, 1, 3, 5, 7, 8], label: 'SEAWALL CAFE', face: 'cafe', bays: 11, wall: [0.63, 0.63, 0.47] },
   { id: '0000169', edges: [7, 8, 12], label: 'PIER 27', face: 'terminal', bays: 26, wall: [0.31, 0.39, 0.43] },
   { id: '0000042', edges: [8, 10], label: 'PIER 29', face: 'parapet', bays: 5, wall: [0.65, 0.61, 0.51] },
   { id: '0001692', edges: [8], label: 'PIER 31', face: 'parapet', portalEdge: 8, bays: 13, wall: [0.63, 0.58, 0.49] },

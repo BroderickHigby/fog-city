@@ -1,5 +1,6 @@
 // Original geometry. The paired narrow doors and gold transom lettering follow
-// Mariko Reed's exterior for David Baker Architects, Saint Frank Mira (2024).
+// Mariko Reed's exterior for David Baker Architects, MIRA café (2024). The café's
+// name on the transom is invented (no real business names in the game).
 import { miraGlass } from './glass.js';
 import * as THREE from 'three';
 import { Builder } from '../../south-waterfront/models.js';
@@ -188,7 +189,7 @@ export function coffeeFront() {
   ctx.fillStyle = '#e5cf99';
   ctx.textAlign = 'center';
   ctx.font = '62px Georgia';
-  ctx.fillText('S A I N T  F R A N K', 384, 108);
+  ctx.fillText('S T I L L  P O I N T', 384, 108);
   ctx.font = '28px Georgia';
   ctx.fillText('C O F F E E', 384, 151);
   const map = new THREE.CanvasTexture(canvas);
@@ -202,6 +203,6 @@ export function coffeeFront() {
   label.rotation.y = Math.atan2(Math.sin(edge.heading), -Math.cos(edge.heading));
   label.renderOrder = 1;
   group.add(label);
-  group.name = 'Saint Frank Coffee · 120 Folsom';
+  group.name = 'Still Point Coffee · 120 Folsom';
   return group;
 }

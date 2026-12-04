@@ -101,7 +101,7 @@ export function buildUnionIronWorks() {
   }
   box(0,4.71,back+.095,.74,.28,.02,label('560','#fcf3dc','#485451',2.64));
   box(.45,2.66,back+.085,.51,.80,.028,amber);
-  box(.45,2.70,back+.115,.32,.32,.02,label('Y','#fff','#da5918',1));
+  box(.45,2.70,back+.115,.32,.32,.02,label('S','#fff','#1f4e6b',1));
   for(let n=0;n<=4;n++){
     const z=back+(lip-back)*n/4;
     for(let i=0;i<24;i++){

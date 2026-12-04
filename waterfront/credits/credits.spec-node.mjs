@@ -29,8 +29,11 @@ test('OpenStreetMap: linked notice to the copyright page, ODbL, for every shippe
   assert.ok(osm.what.includes('Fisherman’s Wharf'));
   assert.match(read('waterfront/palace/SOURCES.md'), /© OpenStreetMap contributors/);
   assert.ok(osm.what.includes('Palace of Fine Arts lagoon'));
-  assert.match(json('public/tiles/sf/storefront-names.json').attribution, /OpenStreetMap contributors \(ODbL\)/);
-  assert.ok(osm.what.includes('storefront names'));
+  // Storefront names are invented (no real business names), so they carry no OpenStreetMap source.
+  const storefrontNames = json('public/tiles/sf/storefront-names.json');
+  assert.match(storefrontNames.attribution, /Invented storefront names/);
+  assert.ok(Object.values(storefrontNames.names).every(row => !row.osm));
+  assert.ok(!osm.what.includes('storefront names'));
   // Five more shipped files with OpenStreetMap geometry (judge, repair round): each is named in the entry text.
   for (const [file, mark, words] of [
     ['waterfront/city-facades/mira/site.mjs', /OSM ways 693630796 and 693630795/, 'two building outlines'],
