@@ -1337,8 +1337,8 @@ Display, world, capture, streaming & hardware:\n\
         play::play_look_defaults(raw, &mut a, &mut g);
         a.play_globals = Some(g);
     }
-    // (`--rt-gi`, `--rt-reflect`, `--glass-rt`, `--rt-shadows`) the device asks for ray queries.
-    eo_render::rt_scene::set_wanted(a.look.lighting.rt_gi || a.look.lighting.rt_reflect || a.look.glass_rt || a.look.rt_shadows);
+    // (`--rt-gi`, `--rt-reflect`, `--path-trace`, `--glass-rt`, `--rt-shadows`) the device asks for ray queries.
+    eo_render::rt_scene::set_wanted(a.look.lighting.rt_gi || a.look.lighting.rt_reflect || a.look.lighting.path_trace || a.look.glass_rt || a.look.rt_shadows);
     // (`--hybrid-rooms`) Tier A instanced 3D rooms & near-rung kit glass partition.
     eo_render::hybrid_rooms::set_enabled(a.look.hybrid_rooms);
     if scene_cards && !sized {
@@ -2747,7 +2747,7 @@ mod tests {
             "aaa-buildings", "street-pbr", "street-survey", "signals", "beaver-house",
             "foliage-light", "street-trees", "yard-detail", "water-detail", "underwater-habitats",
             "landmark-access", "crowd", "car-finish", "cine-camera",
-            "rt-gi", "rt-reflect", "far-facades", "tree-crowns", "car-lamps", "car-wet",
+            "rt-gi", "rt-reflect", "path-trace", "far-facades", "tree-crowns", "car-lamps", "car-wet",
         ];
         for g in CANONICAL_GROUPS {
             let on = format!("--{g}");

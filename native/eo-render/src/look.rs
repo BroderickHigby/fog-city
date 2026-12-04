@@ -841,6 +841,9 @@ pub struct LightingOptions {
     /// Ray-traced reflections (`--rt-reflect`, rt_reflect.rs): as `rt_gi`
     /// (`ShaderFeatures::rt_reflect`); no tier turns it on.
     pub rt_reflect: bool,
+    /// Multi-bounce path tracer (`--path-trace`, rt_path_trace.rs): as `rt_gi`
+    /// (`ShaderFeatures::path_trace`); opt-in, no tier turns it on.
+    pub path_trace: bool,
 }
 
 /// Bits of `LightingOptions::mask` (`Look.lx[LX_FLAGS].x`, look_common.wgsl `LX_BIT_*`).
@@ -873,7 +876,7 @@ pub const LX_SPARE: usize = 15;
 
 impl LightingOptions {
     /// Every feature off.
-    pub const OFF: Self = Self { cascade_blend: false, far_shadows: 0, ambient_volume: 0, probe_grid: 0, light_shadows: 0, light_shadow_moving: false, headlight_shadows: 0, lit_fog: 0, smooth_time: false, ground_bounce: false, rt_gi: false, rt_reflect: false };
+    pub const OFF: Self = Self { cascade_blend: false, far_shadows: 0, ambient_volume: 0, probe_grid: 0, light_shadows: 0, light_shadow_moving: false, headlight_shadows: 0, lit_fog: 0, smooth_time: false, ground_bounce: false, rt_gi: false, rt_reflect: false, path_trace: false };
 
     /// Whether any feature is on.
     pub fn any(&self) -> bool {
@@ -1837,6 +1840,8 @@ pub struct ShaderFeatures {
     /// Pillar 5 Karis-averaged firefly-free bloom prefilter (`--bloom-karis`; `SF_BLOOM_KARIS`,
     /// `// sf:BLOOM_KARIS+`). Opt-in (`ALL` and `NONE` leave it false).
     pub bloom_karis: bool,
+    /// Multi-bounce path tracer (`--path-trace`, rt_path_trace.rs, `// sf:PATH_TRACE`). Opt-in (`ALL` and `NONE` leave it false).
+    pub path_trace: bool,
 }
 
 impl ShaderFeatures {
@@ -1876,6 +1881,7 @@ impl ShaderFeatures {
         dof: false,
         motion_blur: false,
         bloom_karis: false,
+        path_trace: false,
     };
     /// No opt-in feature compiled in (the default frame's pipelines: the
     /// features on by default, `phys_sky`, `ap_lut`, `far_facade`, `volumetric_clouds` and `weather_fx`, stay in).
@@ -1911,6 +1917,7 @@ impl ShaderFeatures {
         dof: false,
         motion_blur: false,
         bloom_karis: false,
+        path_trace: false,
     };
 
     /// The features the look's options ask for, with the world's (`structures`,
@@ -1988,7 +1995,7 @@ impl ShaderFeatures {
             grade_retune: o.look.is_cinematic() && o.grade_retune,
             supermarket: false,
             interior_pbr: false,
-            rt_refine: o.rt_refine && (o.lighting.rt_gi || o.lighting.rt_reflect || o.glass_rt || o.rt_shadows),
+            rt_refine: o.rt_refine && (o.lighting.rt_gi || o.lighting.rt_reflect || o.lighting.path_trace || o.glass_rt || o.rt_shadows),
             unified_reflect: o.unified_reflect || o.glass_rt,
             window_sunlight: o.window_sunlight || o.glass_rt || o.hybrid_rooms,
             glass_rt: o.glass_rt,
@@ -2001,6 +2008,7 @@ impl ShaderFeatures {
             dof: o.sky.dof,
             motion_blur: o.sky.motion_blur,
             bloom_karis: o.sky.bloom_karis,
+            path_trace: o.lighting.path_trace,
         }
     }
 
@@ -2040,6 +2048,7 @@ impl ShaderFeatures {
         g.smooth_time &= lx(LX_BIT_SMOOTH_TIME);
         g.rt_gi &= self.rt_gi;
         g.rt_reflect &= self.rt_reflect;
+        g.path_trace &= self.path_trace;
         if !self.grime {
             l.grime = 0;
         }
@@ -2390,6 +2399,8 @@ fn sf_select_with(src: &str, weather_fx_floor: bool, aaa_buildings: bool) -> Str
         "DOF" => f.dof,
         "MOTION_BLUR" => f.motion_blur,
         "BLOOM_KARIS" => f.bloom_karis,
+        // (`--path-trace`) multi-bounce path tracer composite path (rt_composite.wgsl)
+        "PATH_TRACE" => f.path_trace,
         _ => false,
     };
     // `A|B`: either bit in (code two features share); `A&B`: both (code that joins them);
@@ -3486,13 +3497,13 @@ fn city_shader_source_variant_ex(ambient: crate::ambient::ShaderLevels, shadow: 
 
 fn city_shader_parts_ex(ambient: crate::ambient::ShaderLevels, shadow: ShadowLevels, single_probe: bool, house_varyings: bool, streetscape_on: bool) -> String {
     let f = shader_features();
-    let rt_gbuf = f.rt_gi || f.rt_reflect || f.glass_rt || f.rt_shadows;
+    let rt_gbuf = f.rt_gi || f.rt_reflect || f.path_trace || f.glass_rt || f.rt_shadows;
     format!(
         "{}\n{}\n{}\n{}\n{}\n{}\n{}",
         draw_wgsl_with(house_varyings, streetscape_on), // the playable house's and streetscape's varyings only when active
         street_constants_wgsl(),
         look_common_source(),
-        crate::rt_composite::splice_look_light(include_str!("look_light.wgsl"), rt_gbuf), // (`--rt-gi`, `--rt-reflect`, `--glass-rt`, `--rt-shadows`) the hook, with an option only
+        crate::rt_composite::splice_look_light(include_str!("look_light.wgsl"), rt_gbuf), // (`--rt-gi`, `--rt-reflect`, `--path-trace`, `--glass-rt`, `--rt-shadows`) the hook, with an option only
         include_str!("surfaces_ao_use.wgsl"),
         include_str!("facade_age.wgsl"),             // facade
         crate::facade::facade_constants_wgsl()        // facade
@@ -3518,7 +3529,7 @@ fn city_shader_parts_ex(ambient: crate::ambient::ShaderLevels, shadow: ShadowLev
         + &crate::structures::wgsl() // the grade-separated roads' concrete (draw.wgsl kind 12)
         + &format!("\n// generated by look.rs city_shader_source_variant_probes\nconst FA_PROBE_SHADER: bool = {single_probe};\n") // the single probe's lookups (lighting)
         + CITY_CLASS_ALL_WGSL // every class's surface (draw.wgsl `CITY_CLASS`; `city_shader_source_class` picks one)
-        + &if rt_gbuf { crate::rt_composite::use_wgsl(f.rt_gi, f.rt_reflect || f.glass_rt, f.rt_shadows) } else { String::new() } // (`--rt-gi`, `--rt-reflect`, `--glass-rt`, `--rt-shadows`) the G-buffer's values and `fs_rtg`, with an option only
+        + &if rt_gbuf { crate::rt_composite::use_wgsl(f.rt_gi || f.path_trace, f.rt_reflect || f.path_trace || f.glass_rt, f.rt_shadows) } else { String::new() } // (`--rt-gi`, `--rt-reflect`, `--path-trace`, `--glass-rt`, `--rt-shadows`) the G-buffer's values and `fs_rtg`, with an option only
 }
 
 /// Group 1 bindings 12-18 (the lighting additions' resources). Every shader

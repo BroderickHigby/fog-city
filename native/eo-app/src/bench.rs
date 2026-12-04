@@ -1794,6 +1794,9 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         if let Some(r) = renderer.rt_shadow() {
             report["rt_shadow"] = r.stats().json();
         }
+        if let Some(r) = renderer.rt_path_trace() {
+            report["rt_path_trace"] = r.stats().json();
+        }
         if let Some(s) = renderer.rt_scene() {
             report["rt_scene"] = s.stats().json();
         }

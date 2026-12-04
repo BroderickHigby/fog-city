@@ -358,7 +358,7 @@ impl RtComposite {
         interior: Option<[[f32; 4]; 3]>,
         ts: lighting::Ts<'_>,
     ) {
-        self.encode_all(enc, depth, hdr, gi, refl, glass_refl, None, interior, ts);
+        self.encode_all_inner(enc, depth, hdr, gi, refl, glass_refl, None, false, interior, ts);
     }
 
     /// The composite into `hdr` of all active traced passes: diffuse GI (`--rt-gi`),
@@ -374,6 +374,41 @@ impl RtComposite {
         refl: Option<RtResult>,
         glass_refl: Option<&wgpu::TextureView>,
         shadow: Option<RtResult>,
+        interior: Option<[[f32; 4]; 3]>,
+        ts: lighting::Ts<'_>,
+    ) {
+        self.encode_all_inner(enc, depth, hdr, gi, refl, glass_refl, shadow, false, interior, ts);
+    }
+
+    /// The composite into `hdr` with `--path-trace` (optionally alongside `--rt-reflect`,
+    /// `--glass-rt`, and `--rt-shadows`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn encode_path_trace(
+        &self,
+        enc: &mut wgpu::CommandEncoder,
+        depth: &wgpu::TextureView,
+        hdr: &wgpu::TextureView,
+        pt: Option<RtResult>,
+        refl: Option<RtResult>,
+        glass_refl: Option<&wgpu::TextureView>,
+        shadow: Option<RtResult>,
+        interior: Option<[[f32; 4]; 3]>,
+        ts: lighting::Ts<'_>,
+    ) {
+        self.encode_all_inner(enc, depth, hdr, pt, refl, glass_refl, shadow, true, interior, ts);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn encode_all_inner(
+        &self,
+        enc: &mut wgpu::CommandEncoder,
+        depth: &wgpu::TextureView,
+        hdr: &wgpu::TextureView,
+        gi: Option<RtResult>,
+        refl: Option<RtResult>,
+        glass_refl: Option<&wgpu::TextureView>,
+        shadow: Option<RtResult>,
+        path_trace: bool,
         interior: Option<[[f32; 4]; 3]>,
         ts: lighting::Ts<'_>,
     ) {
@@ -435,11 +470,12 @@ impl RtComposite {
             shadow_bound.as_ref().map(|r| r.debug).unwrap_or(0),
         );
         let glass_on = if glass_bound.is_some() { 1.0 } else { 0.0 };
+        let gi_mode = if gi.is_some() { if path_trace { 2.0 } else { 1.0 } } else { 0.0 };
         let v = RtCompositeView {
             gi: gi.as_ref().map(|r| [r.keep, r.weight, r.fade.0, r.fade.1]).unwrap_or([0.0; 4]),
             refl: refl.as_ref().map(|r| [glass_on, r.weight, r.fade.0, r.fade.1]).unwrap_or([0.0; 4]),
             size: [half.0, half.1, size.0 as f32, size.1 as f32],
-            misc: [gi.is_some() as u32 as f32, refl.is_some() as u32 as f32, debug.0 as f32, debug.1 as f32],
+            misc: [gi_mode, refl.is_some() as u32 as f32, debug.0 as f32, debug.1 as f32],
             shadow: shadow_bound.as_ref().map(|r| [1.0, r.weight, r.fade.0, r.fade.1]).unwrap_or([0.0; 4]),
             shadow_dbg: [debug.2 as f32, shadow_bound.as_ref().map(|r| if r.keep > 0.0 { r.keep } else { 380.0 }).unwrap_or(380.0), 0.0, 0.0],
             int_origin_extent: interior.map_or([0.0; 4], |b| b[0]),
