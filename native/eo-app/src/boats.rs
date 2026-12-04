@@ -77,6 +77,7 @@ pub struct BoatMotion {
     physics: HashMap<usize, (DVec3, DQuat)>,
     unmoored: Vec<usize>,
     instances: Vec<GpuPropInstance>,
+    hulls_in_water: bool,
     /// (dry hulls) per body its hull form, once read (`hull_forms`, on a thread of its own)
     forms: Option<Vec<Option<eo_props::boats::HullForm>>>,
     forms_job: Option<std::thread::JoinHandle<Vec<Option<eo_props::boats::HullForm>>>>,
@@ -141,7 +142,7 @@ impl BoatMotion {
     pub fn new(fleet: Arc<Fleet>, models: Vec<u32>, water: Arc<eo_water::WaterData>, repo: std::path::PathBuf, dry_hulls: bool) -> Self {
         let instances = rest_instances(&fleet, &models);
         let forms_job = dry_hulls.then(|| std::thread::Builder::new().name("eo-boats-hulls".into()).spawn(move || hull_forms(&repo)).expect("spawn hull forms"));
-        Self { fleet, models, water, sea: None, state: None, building: None, physics: HashMap::new(), unmoored: vec![], instances, forms: None, forms_job, trace: Trace::open() }
+        Self { fleet, models, water, sea: None, state: None, building: None, physics: HashMap::new(), unmoored: vec![], instances, hulls_in_water: false, forms: None, forms_job, trace: Trace::open() }
     }
 
     /// The sea the boats float on, once built for the water's sea state.
@@ -231,32 +232,45 @@ impl BoatMotion {
             }
         }
         let (mut float_s, mut floated) = (0.0, 0usize);
-        // the sea at this frame's time, its grids looked up once for every boat (None: not yet built)
-        let now = sea.try_at(t);
+        // An inland camera needs no wave grids. All floating boats share one lookup.
+        let now = std::cell::LazyCell::new(|| sea.try_at(t));
+        let mut changed = self.instances.len()..0;
         for (i, m) in self.fleet.boats.iter().enumerate() {
             let physical = self.physics.get(&i);
             let [x, z] = physical.map_or(m.pos, |(p, _)| [p.x, p.z]);
-            let near = (x - eye.x as f64).hypot(z - eye.z as f64);
+            let distance_sq = (x - eye.x as f64).powi(2) + (z - eye.z as f64).powi(2);
             let (pose, source) = match physical {
                 Some(p) => (Some(*p), "body"),
-                None if near <= FLOAT_RADIUS_M => {
-                    let t0 = std::time::Instant::now();
-                    let how = if near <= EXACT_RADIUS_M { eo_water::sea::inverse() } else { eo_water::sea::Inverse::FirstOrder };
+                None if distance_sq <= FLOAT_RADIUS_M.powi(2) => {
+                    let t0 = self.trace.as_ref().map(|_| std::time::Instant::now());
+                    let how = if distance_sq <= EXACT_RADIUS_M.powi(2) { eo_water::sea::inverse() } else { eo_water::sea::Inverse::FirstOrder };
                     let pose = harbour::float_pose_with(m, sea_y, |x, z| now.as_ref().map(|s| s.sample_with(x, z, how).height));
-                    float_s += t0.elapsed().as_secs_f64();
+                    if let Some(t0) = t0 {
+                        float_s += t0.elapsed().as_secs_f64();
+                    }
                     floated += 1;
                     (pose, "float")
                 }
-                None => (Some((DVec3::new(m.pos[0], sea_y, m.pos[1]), DQuat::from_rotation_y(m.yaw()))), "rest"),
+                None => (None, "rest"),
             };
-            if let Some((p, q)) = pose {
-                self.instances[i] = instance(p, q, self.models[i]);
-                if let Some(tr) = self.trace.as_mut().filter(|_| near <= TRACE_RADIUS_M) {
+            let next = if let Some((p, q)) = pose {
+                if let Some(tr) = self.trace.as_mut().filter(|_| distance_sq <= TRACE_RADIUS_M.powi(2)) {
                     let yaw = q.to_euler(EulerRot::YXZ).0;
                     tr.pose(t, i, p.y - sea_y, q, yaw, now.as_ref().map(|s| s.sample(p.x, p.z).height), source);
                 }
-            } else if let Some(tr) = self.trace.as_mut().filter(|_| near <= TRACE_RADIUS_M) {
-                tr.pose(t, i, f64::NAN, DQuat::IDENTITY, 0.0, None, "unbuilt");
+                instance(p, q, self.models[i])
+            } else if distance_sq > FLOAT_RADIUS_M.powi(2) {
+                rest_instance(m, sea_y, self.models[i])
+            } else {
+                if let Some(tr) = self.trace.as_mut().filter(|_| distance_sq <= TRACE_RADIUS_M.powi(2)) {
+                    tr.pose(t, i, f64::NAN, DQuat::IDENTITY, 0.0, None, "unbuilt");
+                }
+                continue;
+            };
+            if self.instances[i] != next {
+                self.instances[i] = next;
+                changed.start = changed.start.min(i);
+                changed.end = i + 1;
             }
         }
         self.send_hulls(ctx, renderer, eye);
@@ -267,7 +281,10 @@ impl BoatMotion {
         }
         // The props cull reads each instance's current position. The city's lists
         // have their own bounds (eo-render `write_prop_poses`).
-        renderer.write_prop_poses(&ctx.queue, block.0 as u64 * 48, bytemuck::cast_slice(&self.instances));
+        if !changed.is_empty() {
+            let offset = (block.0 as u64 + changed.start as u64) * std::mem::size_of::<GpuPropInstance>() as u64;
+            renderer.write_prop_poses(&ctx.queue, offset, bytemuck::cast_slice(&self.instances[changed]));
+        }
     }
 }
 
@@ -285,8 +302,8 @@ impl BoatMotion {
             let body = (self.models[i] - eo_render::props_lib2::BOAT_BASE) as usize;
             let Some(Some(f)) = forms.get(body) else { continue };
             let p = DVec3::new(inst.pos[0] as f64, inst.pos[1] as f64, inst.pos[2] as f64);
-            let d = (p - eye).length();
-            if d > HULL_RADIUS_M {
+            let distance_sq = p.distance_squared(eye);
+            if distance_sq > HULL_RADIUS_M.powi(2) {
                 continue;
             }
             // the pose the props draw: yaw, then the afloat word's pitch and roll (`instance`)
@@ -299,11 +316,14 @@ impl BoatMotion {
                 (0.0, 0.0)
             };
             let q = DQuat::from_rotation_y(inst.yaw as f64) * DQuat::from_rotation_x(pitch) * DQuat::from_rotation_z(roll);
-            near.push((d, gpu_hull(f, p, q)));
+            near.push((distance_sq, gpu_hull(f, p, q)));
         }
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
         let hulls: Vec<_> = near.into_iter().take(eo_render::water::HULLS).map(|h| h.1).collect();
-        water.set_hulls(&ctx.queue, &hulls);
+        if !hulls.is_empty() || self.hulls_in_water {
+            water.set_hulls(&ctx.queue, &hulls);
+        }
+        self.hulls_in_water = !hulls.is_empty();
     }
 }
 
