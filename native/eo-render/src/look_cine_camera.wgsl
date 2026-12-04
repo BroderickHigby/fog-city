@@ -155,11 +155,22 @@ fn cam_hue_tone(x0: vec3<f32>) -> vec3<f32> {
 /// so an edge's other side takes no part) is raised by `cam3.z`, rolled off
 /// past `CAM_DETAIL_SPAN` so a step is not doubled. A print's local contrast:
 /// texture, mortar lines and a crevice's dark read, the blacks are not lifted.
-fn cam_local(pos: vec2<f32>, lx: f32) -> f32 {
+fn cam_local(pos: vec2<f32>, dims: vec2<f32>, lx: f32) -> f32 {
     let gd = vec3<f32>(textureDimensions(cam_grid));
     let span = CAM_GRID_HI - CAM_GRID_LO;
     let gz = clamp((lx - CAM_GRID_LO) / span, 0.0, 1.0);
-    let g = textureSampleLevel(cam_grid, ph_lin, vec3<f32>(pos / (f32(CAM_CELL_PX) * gd.xy), gz), 0.0);
+    let uv = pos / (f32(CAM_CELL_PX) * gd.xy);
+    var g = textureSampleLevel(cam_grid, ph_lin, vec3<f32>(uv, gz), 0.0);
+    if (dims.y > 1440.0) {
+        // Keep bilateral local-exposure angular support consistent at 4K (`CAM_CELL_PX = 32`
+        // doubles the grid cells along each axis, otherwise halving the spatial blur width).
+        let step_uv = vec2<f32>(dims.y / 1080.0 - 1.0) / max(gd.xy, vec2<f32>(1.0));
+        let g_r = textureSampleLevel(cam_grid, ph_lin, vec3<f32>(uv + vec2<f32>(step_uv.x, 0.0), gz), 0.0);
+        let g_l = textureSampleLevel(cam_grid, ph_lin, vec3<f32>(uv - vec2<f32>(step_uv.x, 0.0), gz), 0.0);
+        let g_u = textureSampleLevel(cam_grid, ph_lin, vec3<f32>(uv + vec2<f32>(0.0, step_uv.y), gz), 0.0);
+        let g_d = textureSampleLevel(cam_grid, ph_lin, vec3<f32>(uv - vec2<f32>(0.0, step_uv.y), gz), 0.0);
+        g = g * 0.4 + (g_r + g_l + g_u + g_d) * 0.15;
+    }
     let blur = select(gz, g.z / max(g.w, 1e-6), g.w > 1e-4);
     let bil = select(blur, g.x / max(g.y, 1e-6), g.y > 1e-5);
     let support = smoothstep(0.004, 0.06, g.y);
@@ -255,7 +266,19 @@ fn cam_sharpen(p: vec2<i32>, c: vec3<f32>, e: f32, strength: f32) -> vec3<f32> {
             mx9 = max(mx9, l);
             dsum = dsum + l;
         }
-        let blur = (4.0 * ec + 2.0 * sum + dsum) / 16.0;
+        var blur = (4.0 * ec + 2.0 * sum + dsum) / 16.0;
+        if (dims.y > 1440) {
+            // At 4K, mix a mild 2-px cross micro-clarity term into the unsharp blur while
+            // clamping strictly inside the native 3x3 envelope (zero ringing or edge halos).
+            var sum2 = 0.0;
+            for (var k = 0; k < 4; k = k + 1) {
+                let v = max(textureLoad(hdr, clamp(p + o[k] * 2, vec2<i32>(0), dims - 1), 0).rgb, vec3<f32>(0.0));
+                let l0 = dot(v, CAM_LW) * e;
+                let l = select(l0 / (1.0 + l0), ec, l0 != l0);
+                sum2 = sum2 + l;
+            }
+            blur = mix(blur, 0.5 * ec + 0.125 * sum2, 0.35);
+        }
         var ov = CAM_SHARPEN_OVERSHOOT * (mx9 - mn9);
         var amt = cine.cam5.y * nz * gate;
         if (SF_AIR_LENS) {
@@ -413,6 +436,96 @@ fn cam_flare(pos: vec2<f32>, dims: vec2<f32>) -> vec3<f32> {
     return out * s;
 }
 
+/// Filmic optical bloom silk & Kodak-style warm red-amber emulsion halation along
+/// high-contrast bright-to-dark optical boundaries (sunlit Victorian glass mullions,
+/// water specular glints, backlit palms, and sunlit Windmill window frames). Driven
+/// strictly by excess scattered bloom (`max(b - part, 0)`) with a resolution-independent
+/// angular halation gather (`2.8 / 1080` of frame height), so uniform clear skies
+/// and flat sunlit walls remain completely crisp and un-tinted at both 1080p and 4K.
+fn cam_filmic_halation(
+    c: vec3<f32>,
+    b: vec3<f32>,
+    part: vec3<f32>,
+    uv: vec2<f32>,
+    dims: vec2<f32>,
+    e_bloom: f32,
+) -> vec3<f32> {
+    if (!(e_bloom > 1e-6)) {
+        return vec3<f32>(0.0);
+    }
+    let excess = max(b - part, vec3<f32>(0.0));
+    let ex_y = dot(excess, CAM_LW) * e_bloom;
+    let r_uv = vec2<f32>(dims.y / max(dims.x, 1.0), 1.0) * (2.8 / 1080.0);
+    let b_wide = 0.25 * (
+        max(textureSampleLevel(bloom_tex, ph_lin, uv + vec2<f32>(r_uv.x, r_uv.y), 0.0).rgb, vec3<f32>(0.0)) +
+        max(textureSampleLevel(bloom_tex, ph_lin, uv + vec2<f32>(-r_uv.x, r_uv.y), 0.0).rgb, vec3<f32>(0.0)) +
+        max(textureSampleLevel(bloom_tex, ph_lin, uv + vec2<f32>(r_uv.x, -r_uv.y), 0.0).rgb, vec3<f32>(0.0)) +
+        max(textureSampleLevel(bloom_tex, ph_lin, uv + vec2<f32>(-r_uv.x, -r_uv.y), 0.0).rgb, vec3<f32>(0.0))
+    );
+    let ex_hal = max(mix(b, b_wide, 0.65) - part, vec3<f32>(0.0));
+    let ex_hal_y = dot(ex_hal, CAM_LW) * e_bloom;
+    if (!(ex_y > 1e-4) && !(ex_hal_y > 1e-4)) {
+        return vec3<f32>(0.0);
+    }
+    let gate = smoothstep(0.008, 0.085, ex_y);
+    let silk = excess * (0.42 * gate);
+    let cur_y = dot(c, CAM_LW) * e_bloom;
+    let dark_edge = 1.0 - smoothstep(0.24, 1.35, cur_y);
+    let hal_gate = smoothstep(0.008, 0.085, ex_hal_y);
+    let hal_e = min(ex_hal_y * (0.36 * hal_gate * dark_edge), 0.32);
+    let hal = vec3<f32>(1.0, 0.30, 0.08) * (hal_e / e_bloom);
+    return silk + hal;
+}
+
+/// Resolution-independent 35mm film grain: identical native `ph_grain` up to 1440p,
+/// and smooth variance-normalized two-octave film grain above 1440p (4K `3840x2160`)
+/// so grain stays fine and organic rather than shrinking into 1-px aliasing specks.
+fn cam_grain_4k(pos: vec2<f32>, dims: vec2<f32>, seed: u32) -> f32 {
+    if (dims.y <= 1440.0) {
+        return ph_grain(vec2<i32>(pos), seed, 5u);
+    }
+    let p0 = pos * (1440.0 / dims.y);
+    let i0 = vec2<i32>(floor(p0));
+    let f0 = fract(p0);
+    let w0 = f0 * f0 * (3.0 - 2.0 * f0);
+    let a0 = mix(ph_rand(i0, seed, 5u), ph_rand(i0 + vec2<i32>(1, 0), seed, 5u), w0.x);
+    let b0 = mix(ph_rand(i0 + vec2<i32>(0, 1), seed, 5u), ph_rand(i0 + vec2<i32>(1, 1), seed, 5u), w0.x);
+    let g0 = mix(a0, b0, w0.y);
+    let s0 = ((1.0 - w0.x) * (1.0 - w0.x) + w0.x * w0.x) * ((1.0 - w0.y) * (1.0 - w0.y) + w0.y * w0.y);
+
+    let p1 = p0 + vec2<f32>(0.5);
+    let i1 = vec2<i32>(floor(p1));
+    let f1 = fract(p1);
+    let w1 = f1 * f1 * (3.0 - 2.0 * f1);
+    let a1 = mix(ph_rand(i1, seed, 6u), ph_rand(i1 + vec2<i32>(1, 0), seed, 6u), w1.x);
+    let b1 = mix(ph_rand(i1 + vec2<i32>(0, 1), seed, 6u), ph_rand(i1 + vec2<i32>(1, 1), seed, 6u), w1.x);
+    let g1 = mix(a1, b1, w1.y);
+    let s1 = ((1.0 - w1.x) * (1.0 - w1.x) + w1.x * w1.x) * ((1.0 - w1.y) * (1.0 - w1.y) + w1.y * w1.y);
+
+    return (g0 + g1) * inverseSqrt(max((s0 + s1) * (1.0 / 3.0), 1e-4));
+}
+
+/// Delicate 35mm print-stock highlight rolloff & mid-shadow tonal density in exposed linear
+/// space: adds whisper-warm sunlit highlight rolloff (protected off clear blue skies) and
+/// subtle shadow separation without crushing blacks or altering middle grey (0.18).
+fn cam_filmic_finish(x0: vec3<f32>) -> vec3<f32> {
+    let x = max(x0, vec3<f32>(0.0));
+    let y = dot(x, CAM_LW);
+    if (!(y > 1e-9)) {
+        return x;
+    }
+    let ev = log2(y / 0.18);
+    // Subtle mid-to-deep shadow tonal sculpting (-4.2 .. -0.6 EV), zero lift or crush on black.
+    let shadow_band = smoothstep(-4.8, -2.6, ev) * (1.0 - smoothstep(-1.4, -0.2, ev));
+    let y_sculpt = 1.0 - 0.045 * shadow_band;
+    // Whisper-warm golden highlight shoulder (> +1.1 EV) kept strictly off cobalt blue skies.
+    let blue_excess = (x.b - 0.5 * (x.r + x.g)) / max(y, 1e-4);
+    let not_sky = 1.0 - smoothstep(0.02, 0.16, blue_excess);
+    let hi_w = smoothstep(1.1, 3.2, ev) * not_sky;
+    let warm_tint = mix(vec3<f32>(1.0), vec3<f32>(1.032, 1.004, 0.952), hi_w);
+    return x * (warm_tint * y_sculpt);
+}
+
 /// The camera model's display value of a pixel.
 fn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {
     var c = cam_lens(pos, dims);
@@ -448,9 +561,13 @@ fn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {
     // (`cam_bloom_part`, as the prefilter took it at adapted exposure) and the levels give it back.
     // Skipped when photo mode already composited bloom upstream (`SF_PHOTO_MODE && cine.bloom.y > 0.5`).
     if (skyu.bloom.w > 0.5 && !(SF_PHOTO_MODE && cine.bloom.y > 0.5)) {
-        let b = max(textureSampleLevel(bloom_tex, ph_lin, pos / dims, 0.0).rgb, vec3<f32>(0.0));
+        let uv = pos / dims;
+        let b = max(textureSampleLevel(bloom_tex, ph_lin, uv, 0.0).rgb, vec3<f32>(0.0));
         let g_bloom = select(1.0, clamp(cam_state.gain, 0.0625, 16.0), cam_state.init > 0.5 && cam_state.gain > 0.0 && cam_state.gain == cam_state.gain);
-        c = max(c - cam_bloom_part(c, e0 * g_bloom), vec3<f32>(0.0)) + b;
+        let e_bloom = e0 * g_bloom;
+        let part = cam_bloom_part(c, e_bloom);
+        let base_c = max(c - part, vec3<f32>(0.0)) + b;
+        c = base_c + cam_filmic_halation(c, b, part, uv, dims, e_bloom);
     }
     // (`--white-balance`) the camera's balance on the scene's light (cine_camera.wgsl `cam_adapt`).
     // (and the hour's preset, `cam7`: a warm golden hour, a cool blue hour, in the scene before the curve)
@@ -477,7 +594,7 @@ fn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {
     c = c * (1.0 - CAM_VIGNETTE * (1.0 - c2 * c2));
     // the exposure (the hour's x the meter's), the local exposure, the sun's glare.
     var x = c * (e0 * cam_state.gain);
-    x = x * cam_local(pos, log2(max(dot(c * e0, CAM_LW), 1e-12)));
+    x = x * cam_local(pos, dims, log2(max(dot(c * e0, CAM_LW), 1e-12)));
     x = cam_push(x);
     if (SF_CAM_SHADE_BAL && cam_state.shade_k > 0.0) {
         // (`--shade-balance`) the shade's cast taken off as far as the pixel lies in shade at the
@@ -503,6 +620,7 @@ fn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {
     if (SF_CAM_FLARE) {
         x = x + cam_spikes(pos, dims) * wbg;
     }
+    x = cam_filmic_finish(x);
     // (`--camera-hue`) the curve on the luminance, the colour the scene's; else per channel.
     var d: vec3<f32>;
     if (SF_CAM_HUE) {
@@ -527,9 +645,9 @@ fn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {
         // (`--camera-tone`) the sensor's noise follows its gain (the meter's lift over the
         // hour's exposure, whose own grain is the night's or the day's: `cam2.x`); luminance only.
         let amp = cine.cam2.x * sqrt(clamp(cam_state.gain, 0.5, 3.0)) * gw;
-        d = clamp(d + vec3<f32>(ph_grain(vec2<i32>(pos), seed, 5u) * amp), vec3<f32>(0.0), vec3<f32>(1.0));
+        d = clamp(d + vec3<f32>(cam_grain_4k(pos, dims, seed) * amp), vec3<f32>(0.0), vec3<f32>(1.0));
     } else {
-        let gn = ph_grain(vec2<i32>(pos), seed, 5u) * cine.cam2.x * gw;
+        let gn = cam_grain_4k(pos, dims, seed) * cine.cam2.x * gw;
         d = clamp(d + vec3<f32>(gn), vec3<f32>(0.0), vec3<f32>(1.0));
     }
     // Display dither: triangular, +-1 step of 8-bit (as `finish_color`).

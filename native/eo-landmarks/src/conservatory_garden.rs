@@ -5,7 +5,7 @@ use crate::geometry::{MeshArrays, Rgb, V3, cross, normalise, shade, srgb_hex, su
 use crate::ground_cover::tree_hash;
 use crate::plaza::footprint_bounds;
 use crate::set::{Structure, plain_material};
-use crate::vegetation::{Kind, Plant, TIP_NONE};
+use crate::vegetation::{Kind, Plant, TIP_NONE, field};
 use crate::waterfront::{point_in_ring, ring_distance};
 use anyhow::{Result, ensure};
 use flate2::read::GzDecoder;
@@ -177,16 +177,10 @@ fn flights(
         let y_top = y(i + 1);
         let y_lip_bot = y_top - nosing_h;
         let y_cove_bot = y_lip_bot - shadow_h;
-        let step_tone = 0.985 + 0.03 * tree_hash(i as i64, 0, 71);
-        let tread_front = shade(srgb_hex(0xcbc4b8), step_tone);
-        let tread_back = shade(srgb_hex(0xaba498), step_tone);
-        let nosing_top = shade(srgb_hex(0xd1cac0), step_tone);
-        let nosing_bot = shade(srgb_hex(0xbdb6ab), step_tone);
-        let soffit_col = shade(srgb_hex(0x4b4640), step_tone);
-        let riser_cove = shade(srgb_hex(0x544f48), step_tone);
-        let riser_mid = shade(srgb_hex(0x807970), step_tone);
-        let riser_base = shade(srgb_hex(0x6e6860), step_tone);
-        let cheek_col = shade(srgb_hex(0x8a837a), step_tone);
+        let step_tone = 0.965 + 0.055 * tree_hash(i as i64, 0, 71);
+        let cheek_col = shade(srgb_hex(0x888178), step_tone);
+        let cheek_nosing_top = shade(srgb_hex(0xd1cac0), step_tone);
+        let cheek_nosing_bot = shade(srgb_hex(0xbbb4a8), step_tone);
 
         let a = front.map(|p| point(p, y_bot));
         let cove_lo = front.map(|p| point(p, y_cove_bot));
@@ -196,41 +190,80 @@ fn flights(
         let b = front.map(|p| point(p, y_top));
         let c = back.map(|p| point(p, y_top));
 
-        // Recessed vertical riser: lower shaded concrete body + upper under-nosing shadow cove.
-        let (q, col) = orient(
-            [a[0], a[1], cove_lo[1], cove_lo[0]],
-            [riser_base, riser_base, riser_mid, riser_mid],
-            out_dir,
-        );
-        shaded_quad(&mut mesh, q, col, out_dir);
-        let (q, col) = orient(
-            [cove_lo[0], cove_lo[1], cove_hi[1], cove_hi[0]],
-            [riser_mid, riser_mid, riser_cove, riser_cove],
-            out_dir,
-        );
-        shaded_quad(&mut mesh, q, col, out_dir);
+        // Subdivide each step across 7 cast-in-place concrete bays with weathered per-slab
+        // aggregate mottling, subtle foot-traffic darkening near the central approach, and
+        // crisp expansion-joint control seams breaking up uniform horizontal stripes.
+        let bays = 7usize;
+        let lerp3 = |u: V3, v: V3, t: f64| -> V3 {
+            [
+                u[0] + (v[0] - u[0]) * t,
+                u[1] + (v[1] - u[1]) * t,
+                u[2] + (v[2] - u[2]) * t,
+            ]
+        };
+        let joint_half = (0.009 / across_len).clamp(0.0004, 0.0025);
+        for bay in 0..bays {
+            let t0 = bay as f64 / bays as f64;
+            let t1 = (bay + 1) as f64 / bays as f64;
+            let tm = 0.5 * (t0 + t1);
+            // Subtle central foot-traffic patina flanking the central handrail.
+            let traffic = 1.0 - 0.055 * (1.0 - ((tm - 0.5).abs() / 0.28).min(1.0)).powi(2);
+            let slab_tone =
+                step_tone * traffic * (0.955 + 0.09 * tree_hash(i as i64 * 11 + bay as i64, bay as i64, 73));
+            let tread_front = shade(srgb_hex(0xc9c2b5), slab_tone);
+            let tread_back = shade(srgb_hex(0xa69f92), slab_tone);
+            let nosing_top = shade(srgb_hex(0xd1cac0), slab_tone);
+            let nosing_bot = shade(srgb_hex(0xbbb4a8), slab_tone);
+            let soffit_col = shade(srgb_hex(0x49443e), slab_tone);
+            let riser_cove = shade(srgb_hex(0x524d46), slab_tone);
+            let riser_mid = shade(srgb_hex(0x7e776e), slab_tone);
+            let riser_base = shade(srgb_hex(0x6b655d), slab_tone);
+            let joint_tread = shade(srgb_hex(0x6e685f), slab_tone);
+            let joint_riser = shade(srgb_hex(0x45413b), slab_tone);
 
-        // Overhanging tread nosing: shadowed soffit underside + sunlit bevelled bullnose lip.
-        let (q, col) = orient(
-            [cove_hi[0], cove_hi[1], lip_lo[1], lip_lo[0]],
-            [soffit_col; 4],
-            [0.0, -1.0, 0.0],
-        );
-        shaded_quad(&mut mesh, q, col, [0.0, -1.0, 0.0]);
-        let (q, col) = orient(
-            [lip_lo[0], lip_lo[1], lip_hi[1], lip_hi[0]],
-            [nosing_bot, nosing_bot, nosing_top, nosing_top],
-            out_dir,
-        );
-        shaded_quad(&mut mesh, q, col, nosing_normal);
+            let s0 = if bay > 0 { t0 + joint_half } else { t0 };
+            let s1 = if bay + 1 < bays { t1 - joint_half } else { t1 };
 
-        // Sunlit concrete tread tapering slightly darker toward the back riser crease.
-        let (q, col) = orient(
-            [lip_hi[0], lip_hi[1], c[1], c[0]],
-            [tread_front, tread_front, tread_back, tread_back],
-            [0.0, 1.0, 0.0],
-        );
-        shaded_quad(&mut mesh, q, col, [0.0, 1.0, 0.0]);
+            let (a0, a1) = (lerp3(a[0], a[1], s0), lerp3(a[0], a[1], s1));
+            let (cl0, cl1) = (lerp3(cove_lo[0], cove_lo[1], s0), lerp3(cove_lo[0], cove_lo[1], s1));
+            let (ch0, ch1) = (lerp3(cove_hi[0], cove_hi[1], s0), lerp3(cove_hi[0], cove_hi[1], s1));
+            let (ll0, ll1) = (lerp3(lip_lo[0], lip_lo[1], s0), lerp3(lip_lo[0], lip_lo[1], s1));
+            let (lh0, lh1) = (lerp3(lip_hi[0], lip_hi[1], s0), lerp3(lip_hi[0], lip_hi[1], s1));
+            let (c0, c1) = (lerp3(c[0], c[1], s0), lerp3(c[0], c[1], s1));
+
+            // Recessed vertical riser: lower shaded concrete body + upper under-nosing shadow cove.
+            let (q, col) = orient([a0, a1, cl1, cl0], [riser_base, riser_base, riser_mid, riser_mid], out_dir);
+            shaded_quad(&mut mesh, q, col, out_dir);
+            let (q, col) = orient([cl0, cl1, ch1, ch0], [riser_mid, riser_mid, riser_cove, riser_cove], out_dir);
+            shaded_quad(&mut mesh, q, col, out_dir);
+
+            // Overhanging tread nosing: shadowed soffit underside + sunlit bevelled bullnose lip.
+            let (q, col) = orient([ch0, ch1, ll1, ll0], [soffit_col; 4], [0.0, -1.0, 0.0]);
+            shaded_quad(&mut mesh, q, col, [0.0, -1.0, 0.0]);
+            let (q, col) = orient([ll0, ll1, lh1, lh0], [nosing_bot, nosing_bot, nosing_top, nosing_top], out_dir);
+            shaded_quad(&mut mesh, q, col, nosing_normal);
+
+            // Sunlit concrete tread tapering slightly darker toward the back riser crease.
+            let (q, col) = orient([lh0, lh1, c1, c0], [tread_front, tread_front, tread_back, tread_back], [0.0, 1.0, 0.0]);
+            shaded_quad(&mut mesh, q, col, [0.0, 1.0, 0.0]);
+
+            // Subtle dark concrete expansion-joint control crease between adjacent poured slabs.
+            if bay + 1 < bays {
+                let (ja0, ja1) = (lerp3(a[0], a[1], s1), lerp3(a[0], a[1], t1 + joint_half));
+                let (jch0, jch1) = (lerp3(cove_hi[0], cove_hi[1], s1), lerp3(cove_hi[0], cove_hi[1], t1 + joint_half));
+                let (jll0, jll1) = (lerp3(lip_lo[0], lip_lo[1], s1), lerp3(lip_lo[0], lip_lo[1], t1 + joint_half));
+                let (jlh0, jlh1) = (lerp3(lip_hi[0], lip_hi[1], s1), lerp3(lip_hi[0], lip_hi[1], t1 + joint_half));
+                let (jc0, jc1) = (lerp3(c[0], c[1], s1), lerp3(c[0], c[1], t1 + joint_half));
+                let (q, col) = orient([ja0, ja1, jch1, jch0], [joint_riser; 4], out_dir);
+                shaded_quad(&mut mesh, q, col, out_dir);
+                let (q, col) = orient([jch0, jch1, jll1, jll0], [soffit_col; 4], [0.0, -1.0, 0.0]);
+                shaded_quad(&mut mesh, q, col, [0.0, -1.0, 0.0]);
+                let (q, col) = orient([jll0, jll1, jlh1, jlh0], [joint_tread; 4], out_dir);
+                shaded_quad(&mut mesh, q, col, nosing_normal);
+                let (q, col) = orient([jlh0, jlh1, jc1, jc0], [joint_tread; 4], [0.0, 1.0, 0.0]);
+                shaded_quad(&mut mesh, q, col, [0.0, 1.0, 0.0]);
+            }
+        }
         let mut floor_q = [b[0], b[1], c[1], c[0]];
         if (floor_q[1][0] - floor_q[0][0]) * (floor_q[2][2] - floor_q[0][2])
             > (floor_q[1][2] - floor_q[0][2]) * (floor_q[2][0] - floor_q[0][0])
@@ -259,7 +292,7 @@ fn flights(
             shaded_quad(&mut mesh, q, col, side_n);
             let (q, col) = orient(
                 [lip_lo[side], cove_hi[side], b[side], lip_hi[side]],
-                [nosing_bot, nosing_bot, nosing_top, nosing_top],
+                [cheek_nosing_bot, cheek_nosing_bot, cheek_nosing_top, cheek_nosing_top],
                 side_n,
             );
             shaded_quad(&mut mesh, q, col, side_n);
@@ -311,7 +344,8 @@ fn flights(
     walkable.extend_from_slice(&floor[landing_start..]);
     let mut steps = finish(mesh);
     steps.cast = true;
-    steps.material.surface = Some("concrete".into());
+    steps.material.surface = Some("lm-park-concrete".into());
+    steps.material.surface_options = Some(serde_json::json!({ "floorY": y0 }));
     let mut paving = finish(apron);
     paving.material.surface = Some("park-path".into());
     let rail_id = "public-stair-circular-handrail";
@@ -339,19 +373,44 @@ fn flights(
     for pair in [lower_return, lower_slope, upper_slope, upper_return].windows(2) {
         rail_tube(&mut metal, &mut rails, pair[0], pair[1], side, radius);
     }
-    for grip in [
-        lower_return,
-        pin(run * 0.25, height_at(run * 0.25)),
-        pin(run * 0.55, height_at(run * 0.55)),
-        pin(run * 0.82, height_at(run * 0.82)),
-        upper_return,
+    let flange_col = srgb_hex(0x2d3433);
+    for (grip, tread_d) in [
+        (lower_return, -tread - extra),
+        (pin(run * 0.25, height_at(run * 0.25)), run * 0.25),
+        (pin(run * 0.55, height_at(run * 0.55)), run * 0.55),
+        (pin(run * 0.82, height_at(run * 0.82)), run * 0.82),
+        (upper_return, run - tread + extra),
     ] {
         let base = [grip[0], ground(grip[0], grip[2]), grip[2]];
         rail_tube(&mut metal, &mut rails, base, grip, side, radius);
+        // Anchored cast-iron circular mounting flange seated cleanly onto the tread/landing.
+        let seat_y = if tread_d < 0.0 {
+            y(0)
+        } else if tread_d >= run {
+            y(n)
+        } else {
+            y(((tread_d / tread).floor() as usize + 1).min(n))
+        };
+        metal.lathe(
+            grip[0],
+            grip[2],
+            &[
+                [radius * 2.35, seat_y],
+                [radius * 2.35, seat_y + 0.018],
+                [radius * 1.48, seat_y + 0.032],
+                [radius * 1.10, seat_y + 0.056],
+            ],
+            10,
+            flange_col,
+            None,
+            None,
+        );
     }
     let mut railing = finish(metal);
     railing.cast = true;
-    railing.material = plain_material(0.54, 0.42, "sidewalk");
+    railing.material = plain_material(0.46, 0.72, "sidewalk");
+    railing.material.surface = Some("lm-forged-iron".into());
+    railing.material.surface_options = Some(serde_json::json!({ "floorY": y0 }));
     Ok(Flight {
         surfaces: vec![steps, paving, railing],
         floor,
@@ -443,7 +502,7 @@ pub fn build(
                 }
             }
         }
-        let spacing = if detailed { 0.39 } else { 0.55 };
+        let spacing = if detailed { 0.34 } else { 0.55 };
         let center = [
             (bounds.min_x + bounds.max_x) * 0.5,
             (bounds.min_z + bounds.max_z) * 0.5,
@@ -454,30 +513,92 @@ pub fn build(
                 (bounds.min_x / spacing).floor() as i64..=(bounds.max_x / spacing).ceil() as i64
             {
                 let h = |k| tree_hash(ix, iz, k);
-                let x =
-                    (ix as f64 + 0.16 + 0.26 * h(2) + 0.47 * (iz.rem_euclid(2) as f64)) * spacing;
-                let z = (iz as f64 + 0.22 + 0.30 * h(3)) * spacing;
+                // Break up rigid planting-lattice rows with full-cell jitter + smooth organic drift.
+                let (x, z) = if detailed {
+                    let bx = (ix as f64 + 0.06 + 0.88 * h(2)) * spacing;
+                    let bz = (iz as f64 + 0.06 + 0.88 * h(3)) * spacing;
+                    let wx = (field(bx, bz, 1.75, 311) - 0.5) * 0.28;
+                    let wz = (field(bx, bz, 1.75, 312) - 0.5) * 0.28;
+                    (bx + wx, bz + wz)
+                } else {
+                    (
+                        (ix as f64 + 0.16 + 0.26 * h(2) + 0.47 * (iz.rem_euclid(2) as f64))
+                            * spacing,
+                        (iz as f64 + 0.22 + 0.30 * h(3)) * spacing,
+                    )
+                };
                 if !point_in_ring(&ring, x, z) {
                     continue;
                 }
                 let rim = ring_distance(&ring, x, z);
-                if rim < if turf_ground.is_some() { 0.055 } else { 0.18 } {
+                let edge_wave = field(x, z, 1.35, 331);
+                let min_rim = if turf_ground.is_some() {
+                    0.042 + 0.065 * edge_wave
+                } else if detailed {
+                    0.14 + 0.075 * edge_wave
+                } else {
+                    0.18
+                };
+                if rim < min_rim {
                     continue;
                 }
-                let violet = (bed.way % 3 == 1) ^ (rim < 0.62);
+                let dist_center = (x - center[0]).hypot(z - center[1]);
+                let vigor = field(x, z, 2.05, 321);
+                let clump = field(x, z, 0.88, 322);
+                // Subtle organic breathing pockets of redwood mulch & shed petals between dense bloom drifts.
+                if detailed
+                    && clump < 0.16
+                    && h(12) < 0.30
+                    && !(bed.way == NECTAR_BED && dist_center < 1.25)
+                {
+                    continue;
+                }
+                let border_band = if detailed {
+                    0.50 + 0.30 * field(x, z, 1.65, 337)
+                } else {
+                    0.62
+                };
+                let mut violet = (bed.way % 3 == 1) ^ (rim < border_band);
+                if detailed && (rim - border_band).abs() < 0.20 && h(14) < 0.26 {
+                    violet = !violet;
+                }
                 let y = ground(x, z)
                     + if turf_ground.is_some() {
                         bed_contact::soil_lift(rim)
                     } else {
                         0.11
                     };
-                let size = (0.65 + 0.21 * h(4)) as f32;
+                let size = if detailed {
+                    let s = 0.54 + 0.42 * (0.56 * h(4) + 0.44 * vigor);
+                    // Keep center scarlet sage of NECTAR_BED inside hummingbird hover height range.
+                    if bed.way == NECTAR_BED && dist_center < 1.35 {
+                        s.clamp(0.64, 0.90) as f32
+                    } else {
+                        s as f32
+                    }
+                } else {
+                    (0.65 + 0.21 * h(4)) as f32
+                };
+                let accent_patch = field(x, z, 1.25, 343);
                 let flower = if detailed {
                     let form = if bed.way == NECTAR_BED {
-                        2
+                        if dist_center < 1.35 {
+                            2
+                        } else if rim < 0.62 + 0.16 * edge_wave && accent_patch > 0.60 && h(15) < 0.44
+                        {
+                            // Royal-violet pansy edging clusters hugging the crimson salvia border.
+                            1
+                        } else if accent_patch < 0.24 && rim > 0.42 && h(16) < 0.28 {
+                            // Occasional sunlit golden-amber marigold accents tucked in natural pockets.
+                            0
+                        } else {
+                            2
+                        }
                     } else if violet {
-                        1
+                        if accent_patch > 0.78 && h(15) < 0.14 { 0 } else { 1 }
                     } else if bed.way % 5 == 0 {
+                        if rim < 0.55 && accent_patch > 0.64 && h(15) < 0.24 { 1 } else { 2 }
+                    } else if accent_patch > 0.74 && h(15) < 0.14 {
                         2
                     } else {
                         0
@@ -486,24 +607,35 @@ pub fn build(
                 } else {
                     Kind::Flower(u8::from(violet))
                 };
-                if birds && bed.way == NECTAR_BED {
-                    let distance = (x - center[0]).hypot(z - center[1]);
-                    if nectar.is_none_or(|(best, _)| distance < best) {
+                let yaw = std::f64::consts::TAU * h(1);
+                let spread = if turf_ground.is_some() {
+                    (1.02 + 0.34 * h(7)) as f32
+                } else if detailed {
+                    (0.94 + 0.28 * h(7)) as f32
+                } else {
+                    1.0
+                };
+                let scale = [size * spread, size, size * spread];
+                if birds
+                    && bed.way == NECTAR_BED
+                    && matches!(flower, Kind::Bedding(2) | Kind::Flower(_))
+                {
+                    if nectar.is_none_or(|(best, _)| dist_center < best) {
                         // The body hovers east of a flower with its bill facing west.
                         // The first red spike is offset from its clump's root.
-                        let yaw = std::f64::consts::TAU * h(1);
-                        let size = f64::from(size);
+                        let size_xz = f64::from(scale[0]);
+                        let size_y = f64::from(scale[1]);
                         let (reach, height) = if detailed {
                             (
-                                size * 0.235 * (0.35_f64 / 8.0).sqrt(),
-                                size * (0.35 + 0.10 * (2.86_f64 * 2.7).sin().abs()),
+                                size_xz * 0.235 * (0.35_f64 / 8.0).sqrt(),
+                                size_y * (0.35 + 0.10 * (2.86_f64 * 2.7).sin().abs()),
                             )
                         } else {
-                            (0.0, size * 0.38)
+                            (0.0, size_y * 0.38)
                         };
                         let heading = 2.86 - yaw;
                         nectar = Some((
-                            distance,
+                            dist_center,
                             [
                                 x + reach * heading.cos() + 0.072,
                                 y + height - 0.019,
@@ -515,18 +647,43 @@ pub fn build(
                 plants.push(Plant {
                     kind: flower,
                     pos: [x, y, z],
-                    yaw: std::f64::consts::TAU * h(1),
-                    scale: if turf_ground.is_some() {
-                        let spread = (1.14 + 0.20 * h(7)) as f32;
-                        [size * spread, size, size * spread]
-                    } else {
-                        [size; 3]
-                    },
+                    yaw,
+                    scale,
                     rank: h(5) as f32,
                     tint: [1.0; 3],
                     grad: [0.0; 2],
                     tip: TIP_NONE,
                 });
+                // Emit tight organic companion sub-clumps in high-vigor drifts so blooms cluster naturally.
+                if detailed && vigor > 0.52 && clump > 0.48 && h(13) < 0.38 {
+                    let sub_ang = h(17) * std::f64::consts::TAU;
+                    let sub_r = 0.13 + 0.09 * h(18);
+                    let sx = x + sub_ang.cos() * sub_r;
+                    let sz = z + sub_ang.sin() * sub_r;
+                    if point_in_ring(&ring, sx, sz) {
+                        let srim = ring_distance(&ring, sx, sz);
+                        if srim >= min_rim {
+                            let sy = ground(sx, sz)
+                                + if turf_ground.is_some() {
+                                    bed_contact::soil_lift(srim)
+                                } else {
+                                    0.11
+                                };
+                            let sub_h = (size * (0.64 + 0.24 * h(19) as f32)).clamp(0.42, 0.86);
+                            let sub_sp = (0.94 + 0.30 * h(20)) as f32;
+                            plants.push(Plant {
+                                kind: flower,
+                                pos: [sx, sy, sz],
+                                yaw: std::f64::consts::TAU * h(21),
+                                scale: [sub_h * sub_sp, sub_h, sub_h * sub_sp],
+                                rank: h(22) as f32,
+                                tint: [1.0; 3],
+                                grad: [0.0; 2],
+                                tip: TIP_NONE,
+                            });
+                        }
+                    }
+                }
                 if detailed || turf_ground.is_some() {
                     continue;
                 }
@@ -671,7 +828,7 @@ mod tests {
             .find(|s| s.name == "conservatory:valley-steps")
             .expect("valley steps mesh");
         assert!(steps.cast);
-        assert_eq!(steps.material.surface.as_deref(), Some("concrete"));
+        assert_eq!(steps.material.surface.as_deref(), Some("lm-park-concrete"));
 
         let luma = |c: &[f32]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
         let (mut tread_sum, mut tread_n) = (0.0_f64, 0usize);
@@ -734,6 +891,7 @@ mod tests {
             .iter()
             .find(|s| s.name == "conservatory:central-handrail")
             .expect("central handrail mesh");
+        assert_eq!(rail.material.surface.as_deref(), Some("lm-forged-iron"));
         let (mut lat_min, mut lat_max) = (f64::INFINITY, f64::NEG_INFINITY);
         for p in rail.mesh.positions.chunks_exact(3) {
             let d = (f64::from(p[0]) - flight_mid_low[0]) * lateral[0]

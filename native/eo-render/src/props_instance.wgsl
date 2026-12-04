@@ -43,6 +43,19 @@ fn pr_local(i: PrInstance, p: vec3<f32>) -> vec3<f32> {
     if (pr_shaped_crown(i)) {
         let g = 4.0 * unpack2x16snorm(i.pad);
         local.x = p.x * (1.0 - abs(g.x)) + p.y * g.y * g.x;
+    } else if (i.model >= PR_HUMMINGBIRD - 3u && i.model < PR_HUMMINGBIRD && p.y > 0.024) {
+        // Organic per-plant height and gentle stem-lean variation across Conservatory annual beds
+        // (shared by color & shadow passes; pinned below 2.4 cm so basal redwood mulch stays planted).
+        let bcell = floor(i.pos.xz * 20.0);
+        let bh = fract(sin(dot(bcell, vec2<f32>(12.9898, 78.233))) * 43758.5453);
+        let bx = fract(sin(dot(bcell + vec2<f32>(7.1, 3.3), vec2<f32>(39.346, 11.135))) * 43758.5453) - 0.5;
+        let bz = fract(sin(dot(bcell + vec2<f32>(2.9, 9.7), vec2<f32>(27.183, 63.726))) * 43758.5453) - 0.5;
+        let stem_k = clamp((p.y - 0.024) / 0.36, 0.0, 1.0);
+        local = vec3<f32>(
+            p.x + bx * 0.13 * stem_k,
+            0.024 + (p.y - 0.024) * (0.84 + 0.34 * bh),
+            p.z + bz * 0.13 * stem_k,
+        );
     }
     var l = local * i.scale * pr_veg_scale(i);
     if (pr_afloat_on(i)) {

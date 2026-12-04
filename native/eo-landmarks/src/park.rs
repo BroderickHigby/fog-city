@@ -988,7 +988,8 @@ impl BridgeSite {
             footway: false,
             kit: None,
             material: crate::data::Material {
-                surface: rustic.then(|| "park-masonry".into()),
+                surface: Some(if rustic { "park-masonry" } else { "lm-carved-limestone" }.into()),
+                surface_options: (!rustic).then(|| serde_json::json!({ "floorY": y0 + 1.6 })),
                 ..plain_material(0.89, 0.0, "sidewalk")
             },
             mesh: mesh.freeze(),
