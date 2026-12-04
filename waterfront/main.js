@@ -2684,6 +2684,8 @@ async function start() {
         crossTrack: pos.dist,
         phase: fare?.phase,
         earnings: meter.read(), lastReceipt,
+        // (the booking's id: the wallet's line for the fare is kept under it, earnings.recent[tripId])
+        tripId: fare?.tripId,
         fareQuote:fare?.quoteCents, fareValue:fare ? priceFare(fare) : undefined, fareAllowance:fare?.allowance,
         hold: fare?.hold,
         hail: nearbyHail,
