@@ -91,6 +91,10 @@ pub struct RegionConfig {
     /// group's line turned from square across the walk by its own keyed
     /// angle (`GROUP_STAGGER_RAD`).
     pub stagger: bool,
+    /// (eo-app `--people-gait`; false, the default, as before) ~6% of solo
+    /// sidewalk pedestrians jog at 2.55..3.25 m/s while obeying signals,
+    /// crossings, and traffic clearances.
+    pub joggers: bool,
     /// The traffic by street class and hour (eo-app `--car-density`) in place of
     /// the JS pool's even spread and its fixed local target; None (the default) as before.
     pub traffic: Option<TrafficDensity>,
@@ -182,6 +186,7 @@ impl RegionConfig {
             groups: false,
             windows: false,
             stagger: false,
+            joggers: false,
             incidents: crate::incidents::IncidentConfig { seed: seed_int, ..Default::default() },
             npc_routines: false,
             npc_vehicles: false,
@@ -209,6 +214,7 @@ impl RegionConfig {
             groups: false,
             windows: false,
             stagger: false,
+            joggers: false,
             incidents: crate::incidents::IncidentConfig { seed: seed_int, ..Default::default() },
             npc_routines: false,
             npc_vehicles: false,
@@ -622,13 +628,19 @@ impl Region {
             let _cadence = rng.next_f64();
             let gait = rng.next_f64() * 6.28;
             let _bob = rng.next_f64();
-            let walker_speed = match solo {
+            let mut walker_speed = match solo {
                 Some(u) => solo_cruise_speed(speed, u),
                 None => speed,
             };
             let s = js_clamp(base + (m as f64 - (members - 1) as f64 / 2.0) * 0.9, lo, hi);
             let key = self.crowd.next_key;
             self.crowd.next_key += 1;
+            if self.cfg.joggers && !as_group {
+                let jr = crate::rng::keyed_random(&format!("ambient-{key}"), "jogger");
+                if jr < 0.06 {
+                    walker_speed = 2.55 + (jr / 0.06) * 0.70;
+                }
+            }
             self.crowd.push(Walker::new(key, footway, s, dir, walker_speed, lateral, f.road_side, as_group, gait));
         }
         // (`--people-groups`) the group keeps together: its first member leads
