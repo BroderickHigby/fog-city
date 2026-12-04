@@ -552,7 +552,7 @@ Every major visual and world feature is organized into **26 canonical feature gr
 | `--settle-timeout S` | The most a shot waits for streaming to settle (600 s) |
 | `--no-settle-pace` | A settle (shots and bench paths) pumps every millisecond throughout, as before; by default it pumps once a frame (60 Hz) while only worker threads are left to wait on, and every millisecond while it has uploads, evictions or the ambient volume to land |
 | `--card8-seconds S`, `--card8-fps N`, `--card8-speed M` | Card 8's length (30 s), frames written per second (10) and speed (the player's run, 5.6 m/s) |
-| `--scale-card --out DIR` | The scale check card: five stills with the player at a garage door, a front door, on a stoop, beside a parked car and in the 21 Beaver Street bedroom, each size measured from the geometry and drawn as a ruler against its real target (below); it wins over `--scene-cards` |
+| `--scale-card --out DIR` | The scale check card: six stills with the player at a garage door, a front door, on a stoop, beside a parked car, in the 21 Beaver Street bedroom and on the street in front of the garage door's stucco row, each size measured from the geometry and drawn as a ruler against its real target (below); `--shots-only f-street` takes one pose; it wins over `--scene-cards` |
 | `--scale-card-at LAT,LON`, `--scale-card-tolerance F` | Where the scale card looks for its buildings and cars, nearest first (37.75245, -122.4959, the Sunset's 37th Avenue), and the pass band (0.03, 3 %) |
 | `--scale-card-pin a=ID,b=ID,c=ID` | The building the scale card's garage, front-door and stoop poses try first (a record id from a card's manifest), so a run on another plan stands at the same doors |
 
@@ -675,7 +675,14 @@ Victorian stoop, at its door; `d-parked-car` on the footway beside the
 nearest parked sedan, with a man beside her; `e-bedroom` in the 21 Beaver
 Street house (`--beaver-house`, furnished) beside the bed, its doorway in
 view; `f-street` the street in front of pose a's stucco row, looked along
-from its centreline. Each place is found from the data: the kit buildings
+from its centreline at a plain section of it: the station nearest the row's
+front where both walks have no ramp across them, are as wide as the
+street's minimum, end at their own back edge (the frontage paving, a bank,
+the ground: not a wall standing in the walk) and stay the same 0.5 m either
+way along the street, a facade on each side preferred; when the row's own
+run of the street has none, the street's other runs within 150 m.
+`--shots-only <pose>,...` takes some of the poses (pose a is still placed
+when d or f is asked for). Each place is found from the data: the kit buildings
 planned exactly as their tiles cook them (eo-kit `plan_building` on
 eo-render's `kit_floor`), the parked cars the props place, the house's own
 collision boxes, the street world's drawn layers.
@@ -702,7 +709,9 @@ What is judged, and against what:
   of way (its width plus its sidewalks where it carries none), and facade to
   facade against the surveyed footprints along the surveyed centreline's
   normal at the same place (the right of way plus the surveyed facades'
-  setbacks). A `--ground-scale 1.25` run fails all of these.
+  setbacks), judged only where a facade stands on each side (not where one
+  side is open ground, as the Sunset Boulevard greenbelt across 37th Avenue
+  is). A `--ground-scale 1.25` run fails all of these.
 - Each person from the frame: after each still the frame is drawn twice
   more with its depth kept, with the people and without them, and the
   difference is the drawn bodies. Her height is her crown over the drawn
