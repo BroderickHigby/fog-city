@@ -541,13 +541,17 @@ export class FarLayer {
   private readonly buildArrived = (): void => {
     // (air-perf 4) While the game waits for the city (the menu before the city is complete: the waterfront's
     // air-perf/ready.js sets the flag), several cells are built in a frame, so the wait is short.
-    const airPhase = (globalThis as { __fcAirPhase?: { settling?: boolean; scale?: number } }).__fcAirPhase;
+    // In play one cell a frame, except where frames are slow (stretch over 1: the waterfront's ready.js
+    // measures it): there a cell a frame is a small share of the frame, and more are built within that share.
+    const airPhase = (globalThis as { __fcAirPhase?: { settling?: boolean; scale?: number; stretch?: number; spend?: (ms: number) => void } }).__fcAirPhase;
     const settling = airPhase?.settling === true;
+    const budget = settling ? 30 * (airPhase?.scale ?? 1) : 3 * ((airPhase?.stretch ?? 1) - 1);
     const t0 = performance.now();
     do {
       const next = this.arrived.shift();
       if (next) next();
-    } while (settling && this.arrived.length > 0 && performance.now() - t0 < 30 * (airPhase?.scale ?? 1));
+    } while (this.arrived.length > 0 && performance.now() - t0 < budget);
+    if (!settling) airPhase?.spend?.(performance.now() - t0);
     if (this.arrived.length) requestAnimationFrame(this.buildArrived);
   };
 
