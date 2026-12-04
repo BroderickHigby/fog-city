@@ -14,6 +14,8 @@ mod agents; // agents
 mod dolores_visitors;
 mod test_characters;
 mod car_access;
+mod bicycle;
+mod boarding;
 mod house;
 mod supermarket; // the walkable Bay Market (`--supermarket`)
 mod park;
@@ -21,6 +23,7 @@ mod station; // Embarcadero station's baked art (`--subway-art`, with `--subway`
 mod play;
 mod props; // props
 mod bench;
+mod boat_interiors;
 mod boats; // the moored boats' poses each frame (on the drawn sea, the physics near the player)
 mod yards; // the measured rear-yard fences' block of the props arena (`--yard-detail`)
 mod underpass; // the 7th & Harrison underpass's fences, in the same block (`--underpass-dressing`)
@@ -195,6 +198,9 @@ pub struct Args {
     pub agents: bool,
     /// population multiplier (1 = 42 moving cars + People medium).
     pub agent_density: u32,
+    pub bicycle: bool,
+    pub vehicle_occupants: bool,
+    pub vehicle_entry: bool,
     /// the Rocketbox people walk the streets when the people folder (external/people, or EO_PEOPLE_ROOT) holds a copy; `--no-rocketbox` draws no people.
     pub rocketbox: bool,
     /// (`--fleet-v4`; off in plain runs, on in the play look) the bodies public/assets/vehicles/fleet-v4
@@ -210,6 +216,7 @@ pub struct Args {
     pub props: bool,
     /// the furniture kinds, ez-tree trees, overhead, wires and their shading (`--no-props2` etc.).
     pub props2: props::Props2Args,
+    pub boat_interiors: bool,
     /// occlusion / hitch: visibility culling and frame-hitch options.
     pub perf: PerfArgs,
     /// the bridges, shore edges, piers and open spaces (`--no-landmarks` turns them off).
@@ -578,11 +585,16 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
         look: Default::default(),
         agents: true, // agents
         agent_density: 1,
+        bicycle: false,
+        vehicle_occupants: false,
+        vehicle_entry: false,
         rocketbox: true, // people
         fleet_v4: false, // `--fleet-v4`
         lounge_motions: true, // `--no-lounge` turns off
         test_character: None,
         props: true, // props
+        boat_interiors: raw.iter().any(|s| s == "--boat-interiors")
+            && !raw.iter().any(|s| s == "--no-boat-interiors"),
         props2: Default::default(),
         perf: Default::default(), // occlusion / hitch
         landmarks: true,          // landmarks
@@ -1079,6 +1091,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             | "--no-traffic-lane-openings"
             | "--traffic-bend-braking" | "--no-traffic-bend-braking" => {} // read when each traffic source is loaded
             "--no-props" => a.props = false, // props
+            "--boat-interiors" | "--no-boat-interiors" => {}
             "--no-landmarks" => a.landmarks = false, // landmarks
             "--no-cc0" => a.look.cc0 = 0, // disable CC0 scanned texture sets
             "--cc0-4k" => eo_assets::cc0::set_material_res(eo_assets::cc0::MATERIAL_RES_4K)?,
@@ -1129,6 +1142,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             // (`--npc-interact`; off by default) interactive play's bumps and car theft (play.rs); nothing here.
             "--npc-interact" | "--no-npc-interact" => {}
             // (`--npc-life`; off by default) resident NPC life: routines, cars, stalls, social, props.
+            "--vehicle-occupants" | "--no-vehicle-occupants" => a.vehicle_occupants = s == "--vehicle-occupants",
             "--npc-life" | "--no-npc-life" => a.npc = a.npc.relife(s == "--npc-life"),
             // (`--npc-life`; on with it) the residents' dogs as the skinned bulldog on a leash; off: the box dog as before.
             "--npc-dogs" | "--no-npc-dogs" => a.npc.no_dogs = s == "--no-npc-dogs",
@@ -1636,9 +1650,12 @@ pub struct World {
     /// without boats (`--no-boats`, `--no-props2`, no berths).
     pub fleet: Option<Arc<eo_player::harbour::Fleet>>,
     pub fleet_bodies: Arc<Vec<usize>>,
+    pub boat_interiors: Arc<Vec<boat_interiors::InteriorAsset>>,
     /// Rendered landmark footways: quay aprons, pier decks and plazas.
     /// Local play uses these triangles for collision and the crowd for footing.
     pub footway_decks: Arc<Vec<[[f32; 3]; 3]>>,
+    /// The visible float sides and guide piles used by local hull contacts.
+    pub dock_walls: Vec<[[f64; 3]; 3]>,
     /// The drawn east sidewalk, kept at its own elevation for crowd contacts.
     pub bridge_walk: Option<Arc<eo_agents::feed::Decks>>,
     pub promenades: Vec<eo_landmarks::promenade::Surfaces>,
@@ -1656,6 +1673,29 @@ pub struct World {
     /// Cooked regional farshore terrain (`eo-farshore`), shared by the far
     /// layer renderer and `WorldGround` collision outside the SF grid.
     pub farshore: Option<Arc<eo_farshore::FarTerrain>>,
+}
+
+fn floating_dock_walls(structures: &[eo_landmarks::set::Structure], sea: f64) -> Vec<[[f64; 3]; 3]> {
+    use eo_landmarks::floating_docks::{FLOAT_DRAFT_M, FREEBOARD_M};
+    let Some(docks) = structures.iter().find(|s| s.name == "waterfront:floating-docks") else {
+        return Vec::new();
+    };
+    let vertices = &docks.mesh.positions;
+    docks.mesh.indices.chunks_exact(3).filter_map(|indices| {
+        let point = |index: u32| {
+            let start = 3 * index as usize;
+            let p = vertices.get(start..start + 3)?;
+            Some(glam::DVec3::new(f64::from(p[0]), f64::from(p[1]), f64::from(p[2])))
+        };
+        let [a, b, c] = [point(indices[0])?, point(indices[1])?, point(indices[2])?];
+        let normal = (b - a).cross(c - a).normalize_or_zero();
+        let min_y = a.y.min(b.y).min(c.y);
+        let max_y = a.y.max(b.y).max(c.y);
+        // The deck tops already provide a separate walking surface.
+        (normal != glam::DVec3::ZERO && normal.y.abs() < 0.25
+            && min_y <= sea + FREEBOARD_M && max_y >= sea - FLOAT_DRAFT_M)
+            .then_some([a.to_array(), b.to_array(), c.to_array()])
+    }).collect()
 }
 
 impl World {
@@ -2459,6 +2499,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     let mut berths = Vec::new();
     let mut pier_piles = None;
     let mut footway_decks = Vec::new();
+    let mut dock_walls = Vec::new();
     let mut bridge_walk = None;
     let mut promenades = Vec::new();
     let (mut lift_defs, mut lift_cars) = (vec![], None);
@@ -2502,7 +2543,11 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         eo_render::escalators::set_belts(set.access.as_ref().map(|a| a.decks.iter().flat_map(|d| d.conveyors.iter().cloned()).collect()).unwrap_or_default());
         if keep_footways {
             footway_decks = agents::footway_decks(&set.structures);
-            footway_decks.extend(eo_landmarks::floating_docks::walkable(&set.docks, eo_landmarks::LandmarksJs::get().sea_level_y));
+            let sea = eo_landmarks::LandmarksJs::get().sea_level_y;
+            footway_decks.extend(eo_landmarks::floating_docks::walkable(&set.docks, sea));
+            if args.props && args.props2.boats && args.props2.features & eo_render::props::F_AFLOAT != 0 {
+                dock_walls = floating_dock_walls(&set.structures, sea);
+            }
         }
         let lm = eo_render::landmarks::append(&mut scene, &set, &mut authored.materials, base);
         lift_defs = set.access.as_deref().map(|a| eo_net::game::decks_of(a).lifts).unwrap_or_default();
@@ -2581,18 +2626,43 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         );
     }
     // the moored boats: which lies in each berth (eo-props `boats`), as the physics floats them (eo-player `harbour`).
-    let (fleet, fleet_bodies) = match (args.props && args.props2.boats && !berths.is_empty()).then(|| eo_props::boats::load_bodies(&paths.repo_root)) {
+    let boats_enabled = args.props && args.props2.boats && !berths.is_empty();
+    let boat_interiors = Arc::new(if boats_enabled && args.boat_interiors
+        && args.look.water && args.props2.features & eo_render::props::F_AFLOAT != 0
+    {
+        match boat_interiors::read(&paths.repo_root) {
+            Ok(assets) => assets,
+            Err(e) => {
+                eprintln!("boats: close-view interiors unavailable ({e:#})");
+                vec![]
+            }
+        }
+    } else {
+        vec![]
+    });
+    let (fleet, fleet_bodies) = match boats_enabled.then(|| eo_props::boats::load_bodies(&paths.repo_root)) {
         Some(Ok(bodies)) => {
             let moored = eo_props::boats::moor(&berths, &bodies);
             let boats = moored
                 .iter()
                 .map(|m| {
+                    use eo_player::harbour::Motor;
+                    use eo_props::boats::Kind;
                     let b = &bodies[m.body];
-                    eo_player::harbour::Moored { hull: eo_player::harbour::Hull { loa: b.loa, beam: b.beam, mass_kg: b.mass_kg }, pos: m.pos, heading: m.heading }
+                    let motor = match b.kind {
+                        Kind::Sail => None,
+                        Kind::Motor => Some(Motor::Yacht),
+                        Kind::Fishing => Some(Motor::Fishing),
+                        Kind::Jet => Some(Motor::Jet),
+                    };
+                    eo_player::harbour::Moored { hull: eo_player::harbour::Hull { loa: b.loa, beam: b.beam, mass_kg: b.mass_kg }, pos: m.pos, heading: m.heading, motor }
                 })
                 .collect();
             let sea_y = eo_landmarks::data::LandmarksJs::get().sea_level_y;
-            (Some(Arc::new(eo_player::harbour::Fleet { boats, sea_y })), Arc::new(moored.iter().map(|m| m.body).collect()))
+            let interiors = moored.iter().enumerate()
+                .filter_map(|(index, m)| Some((index, boat_interiors.get(m.body)?.layout.clone())))
+                .collect();
+            (Some(Arc::new(eo_player::harbour::Fleet { boats, sea_y, interiors })), Arc::new(moored.iter().map(|m| m.body).collect()))
         }
         Some(Err(e)) => {
             eprintln!("boats: not moored ({e:#})");
@@ -2610,7 +2680,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         None => None,
     };
     let farshore = farshore::take();
-    let mut world = World { farshore, park, places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, supermarket_layer_count, supermarket, supermarket_handles, station_objects, station_zone, station_textures, lift_defs, lift_cars, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), pier_piles, fleet, fleet_bodies, footway_decks: Arc::new(footway_decks), bridge_walk, promenades }; // hlod
+    let mut world = World { farshore, park, places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, supermarket_layer_count, supermarket, supermarket_handles, station_objects, station_zone, station_textures, lift_defs, lift_cars, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), pier_piles, fleet, fleet_bodies, boat_interiors, dock_walls, footway_decks: Arc::new(footway_decks), bridge_walk, promenades }; // hlod
     let marine = args.look.ocean_life && args.look.water;
     // the vegetation's (props.rs) and the ocean floor's ground, copied before the scene's vertices are freed.
     if marine || eo_landmarks::vegetation::switches().any() {

@@ -1,0 +1,216 @@
+use eo_agents::{GpuAgent, feed::{Feeder, Ground}, library::{CookOptions, Library, PeopleSource},
+    occupants::{CABIN_CLIP, MAX_NPC_DRIVERS, Posture}, pose_edit::joint, rig};
+use eo_sim::{output::{AVATAR_DEFAULT, AgentBuffer, AgentInstance, CarAccessPhase, FLAG_PARKED, ID_NONE,
+    KIND_SEDAN, KIND_WALKER_BASE, NpcRichState, VehicleBodyHint, VehicleRichState}, world::Frame};
+use glam::Vec3;
+use std::{sync::{Arc, OnceLock}, time::Instant};
+
+fn library() -> Option<Arc<Library>> {
+    static LIB: OnceLock<Option<Arc<Library>>> = OnceLock::new();
+    LIB.get_or_init(|| {
+        let source = PeopleSource::from_env();
+        if matches!(source, PeopleSource::Off) { return None; }
+        let repo = eo_data::DataPaths::discover().unwrap().repo_root;
+        let lib = Library::load_opts(&repo, Some(&repo.join("native/cache")), &source,
+            CookOptions { vehicle_poses: true, ..Default::default() }).unwrap();
+        assert!(lib.meta.vehicle_poses && !lib.meta.people_models.is_empty(), "{:?}", lib.meta.people_fallback);
+        Some(Arc::new(lib))
+    }).clone()
+}
+
+fn person<'a>(lib: &Library, instances: &'a [GpuAgent]) -> &'a GpuAgent {
+    let people: Vec<_> = instances.iter().filter(|a| lib.meta.people_models.contains(&a.model)).collect();
+    assert_eq!(people.len(), 1);
+    people[0]
+}
+
+#[test]
+fn the_same_resident_walks_reaches_and_sits_in_the_authored_seat() {
+    let Some(lib) = library() else { return };
+    let mut f = Feeder::new(lib.clone(), Ground::Flat, None, 44).unwrap();
+    f.driver_eye = Some(Vec3::new(3., 1., 1.));
+    f.separate = true;
+    let mut frame = Frame { regions: vec![AgentBuffer {
+        vehicles: vec![AgentInstance { id: 47, kind: KIND_SEDAN, ..Default::default() }],
+        walkers: vec![AgentInstance { id: 104, kind: KIND_WALKER_BASE, pos: [1.6, 0., 0.], ..Default::default() }],
+        vehicle_rich: vec![VehicleRichState { vehicle_id: 47, owner_citizen_id: 3, driver_avatar_override: 1, body_hint: VehicleBodyHint::Sedan, ..Default::default() }],
+        npc_rich: vec![NpcRichState { citizen_id: 3, walker_id: 104, vehicle_id: 47, avatar_override: 1, car_access: CarAccessPhase::ApproachCar, ..Default::default() }],
+        ..Default::default() }], ..Default::default() };
+    let mut out = Vec::new();
+    f.build(&frame, &mut out);
+    let walking = *person(&lib, &out);
+    let rich = &mut frame.regions[0].npc_rich[0];
+    rich.car_access = CarAccessPhase::EnterCar;
+    rich.car_access_progress = 0.39;
+    out.clear();
+    f.build(&frame, &mut out);
+    let reaching = *person(&lib, &out);
+    assert_eq!(walking.model, reaching.model);
+    assert!(reaching.clip == 3 && reaching.clip_phase != walking.clip_phase && reaching.pos[0] < walking.pos[0]);
+    frame.regions[0].walkers.clear();
+    frame.regions[0].vehicle_rich[0].seated_driver_citizen_id = 3;
+    out.clear();
+    f.build(&frame, &mut out);
+    let driver = person(&lib, &out);
+    assert_eq!(driver.model, walking.model);
+    assert_eq!(driver.scale, walking.scale);
+    assert_eq!(driver.clip, CABIN_CLIP);
+    let car = &out[0];
+    let seat = Vec3::from(car.pos) + Vec3::from(lib.meta.driver_cabins[&car.model].seat) * car.scale;
+    let hips = rig::joint_at(&lib, driver, joint("Bip01 Pelvis")).unwrap();
+    let head = rig::joint_at(&lib, driver, joint("Bip01 Head")).unwrap();
+    let hand = rig::joint_at(&lib, driver, joint("Bip01 R Hand")).unwrap();
+    assert!(hips.distance(seat + Vec3::Y * 0.11 * driver.scale) < 0.01, "{hips:?} {seat:?}");
+    assert!(head.y > hips.y + 0.45 && hand.z > hips.z + 0.28, "{head:?} {hand:?}");
+    frame.regions[0].vehicle_rich[0].seated_driver_citizen_id = ID_NONE;
+    out.clear();
+    f.build(&frame, &mut out);
+    assert_eq!(out.len(), 1, "an empty resident car only draws the body");
+    for name in ["sedan", "compactHatch", "deliveryVan", "cityBus"] {
+        let m = lib.model(name).unwrap();
+        assert!(lib.meta.driver_cabins[&m].seat[1] > 0.2 && lib.models[m as usize].driver_door[3] != 0.0, "{name}");
+    }
+    let mut body = walking;
+    assert!((Posture::Helm { fishing: false }).apply(&lib, &mut body));
+    let h = rig::joint_at(&lib, &body, joint("Bip01 Head")).unwrap();
+    assert!(h.y - body.pos[1] > 1.35);
+}
+
+#[test]
+fn every_driver_fits_below_the_sedan_roof_and_above_the_floor() {
+    let Some(lib) = library() else { return };
+    let car = GpuAgent { model: lib.model("sedan").unwrap(), rot: glam::Quat::IDENTITY.to_array(), scale: 1., ..Default::default() };
+    for &model in &lib.meta.people_models {
+        let body = eo_agents::occupants::seated(&lib, &car, model, 1.04).unwrap();
+        let crown = rig::head(&lib, &body).unwrap().crown.y;
+        let ankle = rig::joint_at(&lib, &body, joint("Bip01 R Foot")).unwrap();
+        assert!(crown <= 1.424 && ankle.y >= 0.25 && ankle.z >= 0.42, "model {model}, crown {crown:.3}, right ankle {ankle:?}");
+    }
+}
+
+#[test]
+fn pilots_reach_both_rendered_boat_wheels() {
+    let Some(lib) = library() else { return };
+    for &model in &lib.meta.people_models {
+        let mut person = GpuAgent { model, rot: glam::Quat::IDENTITY.to_array(), scale: 1., ..Default::default() };
+        for (fishing, centre) in [(false, Vec3::new(-0.04, 0.845, 0.590)), (true, Vec3::new(0.0, 1.015, 0.537))] {
+            assert!((Posture::Helm { fishing }).apply(&lib, &mut person));
+            for (sign, hand) in [(1.0, "Bip01 L Hand"), (-1.0, "Bip01 R Hand")] {
+                let actual = rig::joint_at(&lib, &person, joint(hand)).unwrap();
+                let grip = centre + Vec3::new(sign * 0.145, 0.085, -0.065);
+                assert!(actual.distance(grip) < 0.035, "{model} {hand} fishing={fishing}: {actual:?} needs {grip:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn traffic_uses_eight_nearby_drivers_with_no_extra_walker_bodies() {
+    let Some(lib) = library() else { return };
+    let mut f = Feeder::new(lib, Ground::Flat, None, 44).unwrap();
+    let mut frame = Frame { regions: vec![AgentBuffer::default()], ..Default::default() };
+    for id in 0..200 {
+        frame.regions[0].vehicles.push(AgentInstance { id, kind: KIND_SEDAN, pos: [id as f32 * 2.0, 0., 0.],
+            flags: if id == 0 { FLAG_PARKED } else { 0 }, ..Default::default() });
+        frame.regions[0].vehicle_rich.push(VehicleRichState { vehicle_id: id, seated_driver_citizen_id: if id == 0 { ID_NONE } else { id },
+            body_hint: VehicleBodyHint::Sedan, driver_avatar_override: AVATAR_DEFAULT, ..Default::default() });
+    }
+    let mut out = vec![];
+    let mut times = [Vec::new(), Vec::new()];
+    for i in 0..402 {
+        let on = i % 2;
+        frame.time += 0.05;
+        f.driver_eye = (on == 1).then_some(Vec3::ZERO);
+        out.clear();
+        let start = Instant::now();
+        f.build(&frame, &mut out);
+        if i > 1 { times[on].push(start.elapsed().as_secs_f64() * 1000.0); }
+        assert_eq!(out.len(), 200 + on * MAX_NPC_DRIVERS);
+        assert!(f.walker_slots.is_empty());
+        assert!(out[200..].iter().all(|d| d.pos[0] > 2.0 && d.pos[0] < 17.0));
+    }
+    for (i, times) in times.iter_mut().enumerate() {
+        times.sort_by(f64::total_cmp);
+        eprintln!("200-car feed, occupants {i}, 200 samples: median {:.4} ms, p95 {:.4} ms", times[100], times[189]);
+    }
+    f.driver_eye = Some(Vec3::Y * 100.);
+    out.clear();
+    f.build(&frame, &mut out);
+    assert_eq!(out.len(), 200);
+}
+
+#[test]
+fn the_exterior_pull_meets_the_handle_before_the_inside_foot_crosses_the_sill() {
+    use eo_agents::occupants::{HANDLE_SETBACK, HANDLE_STANDOFF, door_fraction, settling, sill_offset};
+    let Some(lib) = library() else { return };
+    let mut worst_gap = 0.0_f32;
+    for name in ["sedan", "compactHatch", "deliveryVan"] {
+        let model = lib.model(name).unwrap();
+        let cabin = &lib.meta.driver_cabins[&model];
+        let handle = Vec3::from(cabin.handle.expect("driver door has an authored handle"));
+        let seat = Vec3::from(cabin.seat);
+        let station = Vec3::new(handle.x + HANDLE_STANDOFF, 0.0, handle.z - HANDLE_SETBACK);
+        let m = &lib.models[model as usize];
+        let hinge = Vec3::from_slice(&m.driver_door[..3]);
+        let axis = Vec3::from(lib.meshes[m.meshes[0] as usize].pad.map(f32::from_bits));
+        let pose = |phase| {
+            let sit = settling(phase);
+            let mut person = GpuAgent { model: lib.meta.player_model, pos: (station.lerp(seat, sit) + sill_offset(sit)).to_array(),
+                rot: glam::Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2 * (1.0 - sit)).to_array(), scale: 1.0, ..Default::default() };
+            assert!(Posture::car_entry(phase, seat.y).apply(&lib, &mut person));
+            person
+        };
+        for phase in [0.08, 0.10, 0.13, 0.16] {
+            let person = pose(phase);
+            let wrist = rig::joint_at(&lib, &person, joint("Bip01 L Hand")).unwrap();
+            let knuckle = rig::joint_at(&lib, &person, joint("Bip01 L Finger2")).unwrap();
+            let mark = hinge + glam::Quat::from_axis_angle(axis, m.driver_door[3] * door_fraction(phase)) * (handle - hinge);
+            let gap = wrist.lerp(knuckle, 0.65).distance(mark);
+            assert!(gap < 0.06, "{name}, phase {phase:.2}: palm is {gap:.3} m from its latch");
+            worst_gap = worst_gap.max(gap);
+        }
+        let crossing = pose(0.41);
+        let lead = rig::joint_at(&lib, &crossing, joint("Bip01 R Toe0")).unwrap();
+        let support = rig::joint_at(&lib, &crossing, joint("Bip01 L Toe0")).unwrap();
+        assert!(lead.y > support.y + 0.09 && lead.x < support.x - 0.12, "{name}: feet at {lead:?}, {support:?}");
+    }
+    eprintln!("Largest measured opening palm gap: {worst_gap:.3} m");
+}
+
+#[test]
+fn reaching_the_helm_has_no_one_frame_jump_to_the_wheel() {
+    let Some(lib) = library() else { return };
+    for &model in &lib.meta.people_models {
+        for fishing in [false, true] {
+            let mut p = GpuAgent { model, rot: glam::Quat::IDENTITY.to_array(), scale: 1.0, ..Default::default() };
+            let hand = joint("Bip01 R Hand");
+            Posture::Entry(0.0).apply(&lib, &mut p);
+            let mut last = rig::joint_at(&lib, &p, hand).unwrap();
+            for tick in 0..=24 {
+                assert!((Posture::TakeHelm { fishing, progress: tick as f32 / 24.0 }).apply(&lib, &mut p));
+                let next = rig::joint_at(&lib, &p, hand).unwrap();
+                assert!(next.distance(last) < 0.09, "model {model}, tick {tick}: {last:?} -> {next:?}");
+                last = next;
+            }
+            (Posture::Helm { fishing }).apply(&lib, &mut p);
+            assert!(last.distance(rig::joint_at(&lib, &p, hand).unwrap()) < 0.001);
+        }
+    }
+}
+
+#[test]
+fn climbing_onto_the_personal_watercraft_joins_the_saddle_clip() {
+    let Some(lib) = library() else { return };
+    for &model in &lib.meta.people_models {
+        let mut person = GpuAgent { model, rot: glam::Quat::IDENTITY.to_array(), scale: 1.0, ..Default::default() };
+        for (from, to) in [(Posture::Climb(1.0), Posture::TakeSaddle(0.0)), (Posture::TakeSaddle(1.0), Posture::Saddle)] {
+            for name in ["Bip01 L Hand", "Bip01 R Hand", "Bip01 L Toe0", "Bip01 R Toe0"] {
+                assert!(from.apply(&lib, &mut person));
+                let a = rig::joint_at(&lib, &person, joint(name)).unwrap();
+                assert!(to.apply(&lib, &mut person));
+                let b = rig::joint_at(&lib, &person, joint(name)).unwrap();
+                assert!(a.distance(b) < 0.005, "model {model} {name} {from:?} -> {to:?}: {a:?}, {b:?}");
+            }
+        }
+    }
+}

@@ -357,6 +357,13 @@ read from the folder `EO_SURVEY_ROOT` names.
   Freesound ID and title in
   [native/assets/AUDIO-CREDITS.md](native/assets/AUDIO-CREDITS.md).
   Manifest: `native/assets/audio-manifest.json`.
+- **In-car radio music**: Kainotomic released the tracks under CC0 1.0 in
+  the [Kaino Free Asset Library](https://kaino.dev/library/music). Bay Jazz
+  plays “Tidal Satellite” and “Quiet Voltage”. Sunset Circuit plays “Quiet
+  Spark” and “Drifting Anthem”. Install with
+  `python3 scripts/setup-assets.py --only radio`. The
+  [radio manifest](native/assets/radio-manifest.json) pins each original WAV
+  and records its source page.
 - **Poly Haven and ambientCG scanned surface sets**: CC0 1.0. Per-file
   source, authors, URL and digest in `native/assets/cc0-manifest.json`
   (written by `native/tools/fetch-cc0.mjs`, or `fetch_cc0.py` without Node).

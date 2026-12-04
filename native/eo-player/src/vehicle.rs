@@ -137,15 +137,27 @@ impl VehicleSpec {
     /// Chassis pose with the wheel datum at the requested point and the nose
     /// facing the requested map heading. Used for both spawn and fast travel.
     pub fn ground_pose(&self, world: &CollisionWorld, datum: DVec3, yaw: f64) -> (DVec3, DQuat) {
+        self.ground_pose_excluding(world, datum, yaw, None)
+    }
+
+    /// Like [`Self::ground_pose`], excluding a rigid body (such as the vehicle
+    /// itself while recovering it from a flipped or wedged pose).
+    pub fn ground_pose_excluding(
+        &self,
+        world: &CollisionWorld,
+        datum: DVec3,
+        yaw: f64,
+        exclude: Option<RigidBodyHandle>,
+    ) -> (DVec3, DQuat) {
         // Starting horizontal on a grade buries one axle and leaves the
         // other beyond suspension travel. Probe only at the chosen level.
         let level = DQuat::from_rotation_y(yaw);
         let reach = tuning::kerb::GROUND_CONTACT_TOLERANCE_M;
         let hit = world
-            .raycast(datum + DVec3::Y * reach, DVec3::NEG_Y, 2.0 * reach, layer::WORLD | layer::STREET, None)
+            .raycast(datum + DVec3::Y * reach, DVec3::NEG_Y, 2.0 * reach, layer::WORLD | layer::STREET, exclude)
             .or_else(|| {
                 let wide = 0.25;
-                world.raycast(datum + DVec3::Y * wide, DVec3::NEG_Y, 2.0 * wide, layer::WORLD | layer::STREET, None)
+                world.raycast(datum + DVec3::Y * wide, DVec3::NEG_Y, 2.0 * wide, layer::WORLD | layer::STREET, exclude)
             });
         let rot = match hit {
             Some(hit) if hit.normal.y >= tuning::capsule::MAX_SLOPE_DEGREES.to_radians().cos() => {
@@ -211,8 +223,7 @@ pub mod feel {
     pub const MAX_DELTA_SECONDS: f64 = 0.1;
 }
 
-/// The drive input shaper (`createDriveInputShaper` with counter-steer and
-/// steering feel off).
+/// Ramps keyboard steering and resolves conflicts between the pedals.
 #[derive(Clone, Debug)]
 pub struct DriveShaper {
     pub wheelbase: f64,
@@ -436,7 +447,7 @@ impl Vehicle {
             .density(0.0)
             .friction(0.4)
             .restitution(0.05)
-            .collision_groups(InteractionGroups::new(layer::VEHICLE, layer::WORLD | layer::STREET | layer::VEHICLE | layer::CHARACTER | layer::BOAT | layer::PEDESTRIAN, InteractionTestMode::And))
+            .collision_groups(InteractionGroups::new(layer::VEHICLE, layer::WORLD | layer::STREET | layer::VEHICLE | layer::CHARACTER | layer::BOAT | layer::BOAT_HULL | layer::PEDESTRIAN, InteractionTestMode::And))
             .build();
         let collider = world.physics.insert_collider(collider, Some(body));
         // Mass properties are otherwise only computed on the next world step,
@@ -532,6 +543,51 @@ impl Vehicle {
 
     pub fn reverse_selected(&self) -> bool {
         self.transmission.reverse_selected
+    }
+
+    /// A held keyboard key commands travel in one direction. Brake while
+    /// switching range or when gravity has rolled the car the other way.
+    pub(crate) fn keyboard_pedals(&mut self, world: &CollisionWorld, reverse: bool) -> (f64, f64) {
+        if self.reverse_selected() != reverse {
+            self.toggle_drive_direction(world);
+        }
+        let direction = if reverse { -1.0 } else { 1.0 };
+        if self.reverse_selected() != reverse
+            || direction * self.forward_speed(world) < -feel::MAX_RANGE_SHIFT_SPEED_MPS
+        {
+            (0.0, 1.0)
+        } else {
+            (1.0, 0.0)
+        }
+    }
+
+    pub fn is_flooded(&self) -> bool {
+        self.flood_ticks > 0
+    }
+
+    /// Relocate the vehicle upright onto a verified clear road or ground datum,
+    /// zeroing velocity, steering, transmission state and water flooding.
+    pub fn recover_to(&mut self, world: &mut CollisionWorld, datum: DVec3, yaw: f64) {
+        let (center, rot) = self.spec.ground_pose_excluding(world, datum, yaw, Some(self.body));
+        let b = &mut world.physics.bodies[self.body];
+        if !b.is_enabled() {
+            b.set_enabled(true);
+        }
+        b.set_position(
+            Pose::from_parts(
+                Vector::new(center.x as f32, center.y as f32, center.z as f32),
+                Rotation::from_array(rot.as_quat().to_array()),
+            ),
+            true,
+        );
+        b.set_linvel(Vector::ZERO, true);
+        b.set_angvel(Vector::ZERO, true);
+        b.wake_up(true);
+        self.flood_ticks = 0;
+        self.transmission = Transmission::default();
+        self.shaper = DriveShaper::new(self.spec.wheelbase);
+        self.controls = Controls::default();
+        world.physics.detect_collisions(&(), &());
     }
 
     /// Submit this step's controls and run the wheel solve (before the world step),

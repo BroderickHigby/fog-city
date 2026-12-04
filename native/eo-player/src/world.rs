@@ -86,12 +86,14 @@ pub mod layer {
     pub const STREET: Group = Group::GROUP_2;
     pub const VEHICLE: Group = Group::GROUP_3;
     pub const CHARACTER: Group = Group::GROUP_4;
-    /// Moored boats (harbour.rs): met by vehicles, characters and each other.
+    /// Walkable boat surfaces and simple hulls without authored decks.
     pub const BOAT: Group = Group::GROUP_5;
     pub const PEDESTRIAN: Group = Group::GROUP_6;
     /// Static vertical faces still block the chassis. A suspension ray
     /// grazing one reaches the load-bearing surface behind it.
     pub const VERTICAL_FACE: Group = Group::GROUP_7;
+    /// Hulls with a separate walking mesh. Their exterior box blocks vehicles and shore.
+    pub const BOAT_HULL: Group = Group::GROUP_8;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]

@@ -19,12 +19,15 @@
 //! The numbers the JS computes are exported by the earlier browser version's exporter
 //! into `data/agents-js.json`.
 
+pub mod bicycle;
+mod bicycle_pedaling;
 pub mod catalog;
 pub mod creatures; // (`--npc-life` dogs, `--pigeons`) animals skinned from clip sets of their own (`CLASS_CREATURE`)
 pub mod feed;
 pub mod gait;
 pub mod library;
 pub mod motion;
+pub mod occupants;
 pub mod packed_glb; // people
 pub mod people;
 pub mod pose_edit; // the players' emotes, edited at the bake
@@ -225,6 +228,7 @@ pub struct AgentMaterial {
 /// draw.wgsl's flags this library uses.
 pub const F_BLEND: u32 = 4;
 pub const F_GLASS: u32 = 8;
+pub const F_THIN_GLASS: u32 = 16;
 /// Agent flags (above draw.wgsl's own bits).
 pub const M_PAINT: u32 = 1 << 8;
 pub const M_TAIL: u32 = 1 << 9;

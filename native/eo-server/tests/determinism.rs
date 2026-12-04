@@ -189,6 +189,7 @@ fn server_and_client_agree_bit_for_bit_walking_and_driving() {
         match server.mode {
             Mode::Driving(_) => drove += 1,
             Mode::OnFoot => walked += 1,
+            Mode::Boating(_) | Mode::Cycling(_) => panic!("the online world assigned a local-only vehicle"),
         }
         let p = server.position(&server_cw);
         travelled += (p - last).length();

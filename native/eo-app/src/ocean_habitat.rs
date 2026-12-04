@@ -85,23 +85,43 @@ use glam::DVec3;
 
 struct SeaGround {
     land: Arc<dyn GroundProvider>,
-    sea: Sampler,
+    sea: SeaFloor,
+}
+
+enum SeaFloor {
+    Habitat(Sampler),
+    Shore {
+        water: Arc<eo_water::WaterData>,
+        terrain: Option<Arc<crate::props::vegetation::TerrainGrid>>,
+    },
 }
 
 impl GroundProvider for SeaGround {
-    fn traffic_plan(&self) -> eo_data::sim_source::TrafficPlan {
-        self.land.traffic_plan()
-    }
     fn water_column(&self, x: f64, z: f64) -> Option<(f64, f64)> {
-        let sample = (self.sea)(Vec2::new(x as f32, z as f32))?;
-        if sample.offshore && self.land.ground_y(x, z) >= SEA as f64 {
-            return None;
-        }
-        (sample.shore > 0. && sample.floor < SEA).then_some((sample.floor as f64, SEA as f64))
+        let floor = match &self.sea {
+            SeaFloor::Habitat(sea) => {
+                let sample = sea(Vec2::new(x as f32, z as f32))?;
+                if sample.offshore && self.land.ground_y(x, z) >= f64::from(SEA) {
+                    return None;
+                }
+                (sample.shore > 0.0).then_some(f64::from(sample.floor))?
+            }
+            SeaFloor::Shore { water, terrain } => {
+                if water.field.signed_exact(x, z) <= 0.0 {
+                    return None;
+                }
+                terrain.as_ref().and_then(|grid| grid.height(x, z))
+                    .unwrap_or_else(|| self.land.ground_y(x, z))
+            }
+        };
+        (floor < f64::from(SEA)).then_some((floor, f64::from(SEA)))
     }
     fn ground_y(&self, x: f64, z: f64) -> f64 {
         self.water_column(x, z)
             .map_or_else(|| self.land.ground_y(x, z), |column| column.0)
+    }
+    fn traffic_plan(&self) -> eo_data::sim_source::TrafficPlan {
+        self.land.traffic_plan()
     }
     fn arrival_road_y(&self, x: f64, z: f64, near_y: f64) -> Option<f64> {
         self.land.arrival_road_y(x, z, near_y)
@@ -129,13 +149,15 @@ impl GroundProvider for SeaGround {
     }
 }
 pub fn swim_ground(world: &crate::World, land: Arc<dyn GroundProvider>) -> Arc<dyn GroundProvider> {
-    match &world.marine_floor {
-        Some(sea) => Arc::new(SeaGround {
-            land,
-            sea: sea.clone(),
-        }),
-        None => land,
-    }
+    let sea = if let Some(sea) = &world.marine_floor {
+        SeaFloor::Habitat(sea.clone())
+    } else if !world.dock_walls.is_empty() && world.fleet.is_some() && let Some(water) = &world.water {
+        // Leaving a powered boat needs a water column when habitat rendering is off.
+        SeaFloor::Shore { water: water.clone(), terrain: world.terrain_grid.clone() }
+    } else {
+        return land;
+    };
+    Arc::new(SeaGround { land, sea })
 }
 
 // Named entries are camera bookmarks. The distribution itself has no site list.

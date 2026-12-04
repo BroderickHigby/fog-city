@@ -1170,6 +1170,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                 }
                 agents.parked = hitch::timed(hitch::Phase::ParkedAgents, || props.parked_agents(agents.lib.as_deref(), cam.eye).to_vec()); // timed
             }
+            agents.driver_eye = Some(cam.eye);
             hitch::timed(hitch::Phase::Agents, || agents.pump(&ctx, &renderer, crate::agents::AgentRuntime::focus_of(cam.eye, cam.forward()), sim_dt)); // agents (counted in the pump)
             audio.frame(crate::audio::FrameIn::camera(&cam, sim_dt, &mut agents, &renderer, &world.elevation)); // audio (counted in the pump)
             if cam_i >= args.warmup && i % ANIMALS_EVERY == 0 {
@@ -2663,7 +2664,7 @@ pub(crate) fn capture(
 }
 
 /// The offscreen colour target written to `path` as a PNG.
-fn write_capture(ctx: &GpuContext, color: &wgpu::Texture, path: &std::path::Path) -> Result<()> {
+pub(crate) fn write_capture(ctx: &GpuContext, color: &wgpu::Texture, path: &std::path::Path) -> Result<()> {
     let rgba = read_color(ctx, color)?;
     write_png(path, color.width(), color.height(), &rgba)
 }

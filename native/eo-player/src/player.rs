@@ -1,4 +1,4 @@
-//! The player: on foot or driving, stepped at the fixed 60 Hz of the JS
+//! The player: on foot, driving or piloting a boat, stepped at the fixed 60 Hz of the JS
 //! physics clock, with the walk camera or the drive camera on top.
 //!
 //! On foot this is the per-step body of main.js's walk update: the stick
@@ -23,6 +23,9 @@ use crate::tuning::{self, speed};
 use crate::vehicle::{Vehicle, VehicleConfig};
 use crate::world::{CollisionWorld, layer};
 
+mod boat;
+pub use boat::BoardingTarget;
+
 /// One fixed step's commands (what a network peer would send).
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default)]
 pub struct StepInput {
@@ -36,6 +39,11 @@ pub struct StepInput {
     pub vehicle_toggle: bool,
     #[serde(default)]
     pub shift_direction: bool,
+    /// Held keyboard direction requests. The fixed step resolves braking and range.
+    #[serde(default)]
+    pub keyboard_forward: bool,
+    #[serde(default)]
+    pub keyboard_reverse: bool,
     pub throttle: f64,
     pub brake: f64,
     /// Positive left.
@@ -58,6 +66,8 @@ impl StepInput {
             aim: f.held(Action::Aim),
             vehicle_toggle: f.tapped(Action::VehicleToggle),
             shift_direction: f.tapped(Action::ShiftDirection),
+            keyboard_forward: f.held(Action::WalkForward),
+            keyboard_reverse: f.held(Action::WalkBackward),
             throttle: f.throttle,
             brake: f.brake,
             steer: f.steer,
@@ -83,7 +93,8 @@ pub struct PlayerState {
     pub sprint_held_s: f64,
     pub sprint: f64,
     pub ground_speed: f64,
-    /// The car being driven (index into `vehicles`), None on foot.
+    /// The car being driven (index into `vehicles`). Local boat helms belong
+    /// to the harbour and are outside the portable player snapshot.
     pub driving: Option<u32>,
     pub ticks: u64,
     pub vehicles: Vec<crate::vehicle::VehicleState>,
@@ -97,6 +108,10 @@ pub struct PlayerState {
 pub enum Mode {
     OnFoot,
     Driving(usize),
+    /// Local helms use the stable index in the harbour fleet.
+    Boating(usize),
+    /// Locally ridden bicycle, including mounting and stepping off.
+    Cycling(usize),
 }
 
 /// What the renderer needs.
@@ -145,6 +160,8 @@ pub struct Player {
     pub on_foot_cam: OnFootCamera,
     pub drive_cam: DriveCamera,
     pub vehicles: Vec<Vehicle>,
+    pub bicycles: Vec<crate::bicycle::Bicycle>,
+    pub(crate) bicycle_transfer: Option<crate::bicycle::Transfer>,
     pub spawn_config: VehicleConfig,
     pub mode: Mode,
     pub ticks: u64,
@@ -167,10 +184,11 @@ pub struct Player {
     /// The swimmer between steps, and what its last step read of the water.
     pub swim: crate::swim::SwimState,
     pub swim_reading: crate::swim::Reading,
-    swim_cam: crate::swim::SwimCamera,
+    pub(crate) swim_cam: crate::swim::SwimCamera,
     accumulator: f64,
-    pending_direction_shift: bool,
-    last_camera_distance: f64,
+    pub(crate) pending_vehicle_toggle: bool,
+    pub(crate) pending_direction_shift: bool,
+    pub(crate) last_camera_distance: f64,
 }
 
 impl Player {
@@ -187,6 +205,8 @@ impl Player {
             on_foot_cam: OnFootCamera::default(),
             drive_cam: DriveCamera::default(),
             vehicles: vec![],
+            bicycles: vec![],
+            bicycle_transfer: None,
             spawn_config: VehicleConfig::default(),
             mode: Mode::OnFoot,
             ticks: 0,
@@ -202,6 +222,7 @@ impl Player {
             swim_reading: Default::default(),
             swim_cam: Default::default(),
             accumulator: 0.0,
+            pending_vehicle_toggle: false,
             pending_direction_shift: false,
             last_camera_distance: camera::on_foot::walk_distance(), // walk_distance()
         }
@@ -268,11 +289,13 @@ impl Player {
         self.character.feet()
     }
 
-    /// Where the body is: the feet on foot, the road datum when driving.
+    /// The feet on foot, the road datum when driving, or the hull waterline.
     pub fn position(&self, world: &CollisionWorld) -> DVec3 {
         match self.mode {
             Mode::OnFoot => self.character.feet(),
             Mode::Driving(i) => self.vehicles[i].datum(world),
+            Mode::Cycling(i) => self.bicycles[i].datum,
+            Mode::Boating(_) => self.piloted_boat(world).map_or(self.character.feet(), |boat| boat.position),
         }
     }
 
@@ -283,7 +306,7 @@ impl Player {
                 self.yaw = (self.yaw + look_yaw).sin().atan2((self.yaw + look_yaw).cos());
                 self.pitch = (self.pitch + look_pitch).clamp(camera::WALK_PITCH_MIN, camera::WALK_PITCH_MAX);
             }
-            Mode::Driving(_) => self.drive_cam.apply_look(look_yaw, look_pitch),
+            Mode::Driving(_) | Mode::Boating(_) | Mode::Cycling(_) => self.drive_cam.apply_look(look_yaw, look_pitch),
         }
     }
 
@@ -292,18 +315,24 @@ impl Player {
     pub fn advance(&mut self, world: &mut CollisionWorld, input: &StepInput, frame_dt: f64) -> usize {
         self.accumulator += frame_dt.clamp(0.0, 0.25);
         let mut n = 0;
+        self.pending_vehicle_toggle |= input.vehicle_toggle;
         self.pending_direction_shift |= input.shift_direction && matches!(self.mode, Mode::Driving(_));
         let mut i = *input;
         while self.accumulator >= tuning::FIXED_STEP_S - 1e-9 {
             self.accumulator -= tuning::FIXED_STEP_S;
+            i.vehicle_toggle = std::mem::take(&mut self.pending_vehicle_toggle);
             i.shift_direction = std::mem::take(&mut self.pending_direction_shift);
             self.fixed_step(world, &i);
             if !self.is_swimming(world) { i.jump = false; }
-            i.vehicle_toggle = false;
             i.interact = false;
             n += 1;
         }
         n
+    }
+
+    /// Cancel a deferred F press when a local animation handles the action.
+    pub fn clear_vehicle_toggle(&mut self) {
+        self.pending_vehicle_toggle = false;
     }
 
     /// One 1/60 s step of the player and the physics world.
@@ -345,8 +374,20 @@ impl Player {
                         car.spec.length.hypot(car.spec.width) * 0.5,
                     )
                 }
+                Mode::Cycling(i) => {
+                    let bike = &self.bicycles[i];
+                    let velocity = world.physics.bodies[bike.body].linvel().to_array().map(f64::from);
+                    (start + DVec3::from_array(velocity) * dt, crate::bicycle::FRONT_AXLE_Z + crate::bicycle::WHEEL_RADIUS)
+                }
+                Mode::Boating(_) => self.piloted_boat(world).map_or(
+                    (start, tuning::capsule::RADIUS_M),
+                    |boat| (start + boat.velocity * dt, boat.hull.loa.hypot(boat.hull.beam) * 0.5),
+                ),
             };
             world.prepare_support(start, end, radius);
+        }
+        for (i, bike) in self.bicycles.iter().enumerate() {
+            if self.mode != Mode::Cycling(i) { bike.stream_parked(world); }
         }
         // A lift: interact at a stop calls the car; the ride carries the body in, up or down and out (lift.rs).
         // Interact again before the body is in chooses another lift serving the stop.
@@ -386,16 +427,23 @@ impl Player {
                 v.park_with_weather(world, &self.weather);
             }
             world.step_physics();
+            for bike in &mut self.bicycles { bike.sync(world); }
             self.ticks += 1;
             return;
         }
         if input.vehicle_toggle {
             match self.mode {
                 Mode::OnFoot => {
-                    let _ = self.try_enter(world);
+                    if !self.try_board_boat(world) && self.aboard_boat(world).is_none() && !self.try_mount_bicycle(world) {
+                        self.try_enter(world);
+                    }
                 }
                 Mode::Driving(_) => {
-                    let _ = self.try_exit(world);
+                    self.try_exit(world);
+                }
+                Mode::Cycling(i) => self.try_leave_bicycle(world, i),
+                Mode::Boating(_) => {
+                    self.try_leave_boat(world);
                 }
             }
         }
@@ -419,22 +467,48 @@ impl Player {
                 let wx = self.weather;
                 for (k, v) in self.vehicles.iter_mut().enumerate() {
                     if k == i {
-                        if input.shift_direction && !input.vehicle_toggle { v.toggle_drive_direction(world); }
-                        v.pre_step_with_weather(world, input.steer, input.throttle, input.brake, input.handbrake, input.analog_steer, &wx);
+                        let (throttle, brake) = match (input.keyboard_forward, input.keyboard_reverse) {
+                            (true, true) => (0.0, 1.0),
+                            (false, false) => {
+                                if input.shift_direction && !input.vehicle_toggle {
+                                    v.toggle_drive_direction(world);
+                                }
+                                (input.throttle, input.brake)
+                            }
+                            _ if input.brake > 0.0 => (0.0, input.brake),
+                            _ => v.keyboard_pedals(world, input.keyboard_reverse),
+                        };
+                        v.pre_step_with_weather(world, input.steer, throttle, brake, input.handbrake, input.analog_steer, &wx);
                     } else {
                         v.park_with_weather(world, &wx);
                     }
                 }
             }
+            Mode::Cycling(i) => {
+                for v in &mut self.vehicles { v.park_with_weather(world, &self.weather); }
+                self.cycle_step(world, input, i);
+            }
+            Mode::Boating(i) => {
+                for v in &mut self.vehicles {
+                    v.park_with_weather(world, &self.weather);
+                }
+                self.steer_boat(world, input, i);
+            }
         }
         world.step_physics();
+        for bike in &mut self.bicycles { bike.sync(world); }
         if let Some(floor) = floor { floor.finish(&mut self.character, world); }
-        if let Mode::Driving(i) = self.mode {
-            // The body rides in the seat.
-            let d = self.vehicles[i].datum(world);
-            self.character.teleport_feet(d);
-            self.momentum.reset();
-            self.drive_cam.update(dt, input.look_behind);
+        match self.mode {
+            Mode::Driving(i) => {
+                // The body rides in the seat.
+                let d = self.vehicles[i].datum(world);
+                self.character.teleport_feet(d);
+                self.momentum.reset();
+                self.drive_cam.update(dt, input.look_behind);
+            }
+            Mode::Boating(_) => self.follow_boat(world, dt, input.look_behind),
+            Mode::Cycling(i) => self.follow_bicycle(world, i, input.look_behind),
+            Mode::OnFoot => {}
         }
         self.ticks += 1;
     }
@@ -447,6 +521,7 @@ impl Player {
         let feet = self.character.feet();
         self.mode == Mode::OnFoot && self.lift.is_none() && world.ground.water_column(feet.x, feet.z)
             .is_some_and(|(floor, surface)| surface - floor > 1.22 && feet.y <= surface - 1.09 && feet.y >= floor - 0.35)
+            && self.aboard_boat(world).is_none()
     }
 
     fn swim_step(&mut self, world: &CollisionWorld, input: &StepInput, dt: f64) {
@@ -541,7 +616,7 @@ impl Player {
             sprint: self.sprint,
             ground_speed: self.ground_speed,
             driving: match self.mode {
-                Mode::OnFoot => None,
+                Mode::OnFoot | Mode::Boating(_) | Mode::Cycling(_) => None,
                 Mode::Driving(i) => Some(i as u32),
             },
             ticks: self.ticks,
@@ -554,6 +629,9 @@ impl Player {
     /// put the player back in a state `state` returned (the vehicles
     /// must be the same cars, spawned in the same order).
     pub fn set_state(&mut self, world: &mut CollisionWorld, s: &PlayerState) {
+        self.release_boat(world);
+        self.release_bicycle(world);
+        self.pending_vehicle_toggle = false;
         self.pending_direction_shift = false;
         self.character.set_state(&s.character);
         self.momentum = Momentum { vx: s.momentum[0], vz: s.momentum[1], ax: s.momentum[2], az: s.momentum[3], last: s.momentum_last, plant_yaw: s.plant_yaw };
@@ -569,7 +647,7 @@ impl Player {
         };
         if mode != self.mode {
             match mode {
-                Mode::Driving(_) => self.drive_cam = DriveCamera::default(),
+                Mode::Driving(_) | Mode::Boating(_) | Mode::Cycling(_) => self.drive_cam = DriveCamera::default(),
                 Mode::OnFoot => self.on_foot_cam.seed(self.character.feet(), self.last_camera_distance),
             }
         }
@@ -658,6 +736,7 @@ impl Player {
 
     /// Take control of the car selected at the start of a local entry animation.
     pub fn enter_vehicle(&mut self, i: usize) {
+        self.clear_vehicle_toggle();
         self.mode = Mode::Driving(i);
         self.drive_cam = DriveCamera::default();
         self.momentum.reset();
@@ -695,11 +774,22 @@ impl Player {
         world.physics.intersect_shape(pose, &shape, f).next().is_none().then_some(feet)
     }
 
-    fn leave_vehicle(&mut self, feet: DVec3, yaw: f64) {
-        self.character.teleport_feet(feet);
+    pub(crate) fn leave_vehicle(&mut self, feet: DVec3, yaw: f64) {
+        self.clear_vehicle_toggle();
+        self.lift = None;
+        self.swim = Default::default();
+        self.swim_reading = Default::default();
+        self.swim_cam = Default::default();
+        self.character.stand_at(feet);
         self.momentum.reset();
+        self.sprint_held_s = 0.0;
+        self.sprint = 0.0;
+        self.ground_speed = 0.0;
+        self.pending_direction_shift = false;
         self.mode = Mode::OnFoot;
         self.yaw = yaw;
+        self.facing_yaw = yaw;
+        self.pitch = 0.0;
         self.on_foot_cam.seed(feet, self.last_camera_distance);
     }
 
@@ -756,44 +846,79 @@ impl Player {
             return crate::swim::view(self);
         }
         match self.mode {
-            Mode::OnFoot => {
-                let mut probe = WorldProbe { world, exclude: None, filter: layer::WORLD | layer::STREET | layer::VEHICLE | layer::BOAT };
-                let feet = self.character.feet();
-                let pose: CameraPose = self.on_foot_cam.update(
-                    &OnFootInput {
-                        feet,
-                        yaw: self.yaw,
-                        pitch: self.pitch,
-                        speed: self.ground_speed,
-                        aiming: false,
-                        crouched: self.character.crouched,
-                        cover_lift: 0.0,
-                        shoulder_side: 1.0,
-                        in_cover: false,
-                        delta: frame_dt,
-                    },
-                    &mut probe,
-                );
-                self.last_camera_distance = (pose.position - feet).length();
-                CameraView { eye: pose.position, forward: (pose.target - pose.position).normalize_or(DVec3::Z), fov_deg: pose.fov_deg, body_visible: pose.body_visible, roll: 0.0 }
-            }
+            Mode::OnFoot => self.walk_camera(world, frame_dt),
             Mode::Driving(i) => {
                 let v = &self.vehicles[i];
                 let (_, rot) = v.pose(world);
                 let datum = v.datum(world);
-                let yaw = v.yaw(world);
-                let speed = v.forward_speed(world);
                 let cv = DriveCameraVehicle { length_m: v.spec.length, width_m: v.spec.width, height_m: v.spec.height, datum, rotation: rot };
-                let pose = self.drive_cam.pose(datum, yaw, speed, Some(&cv), aspect);
-                let mut probe = WorldProbe { world, exclude: Some(v.body), filter: layer::WORLD | layer::STREET | layer::BOAT };
-                let lens = camera::resolve_camera_collision(&mut probe, pose.pivot, pose.position, camera::drive::MIN_STANDOFF, true);
-                let full = (pose.position - pose.pivot).length();
-                if full > 0.0 {
-                    self.drive_cam.note_pull_in(lens.distance / full, frame_dt);
-                }
-                self.last_camera_distance = (lens.position - datum).length();
-                CameraView { eye: lens.position, forward: pose.look_dir, fov_deg: pose.fov_deg, body_visible: true, roll: 0.0 }
+                self.chase_camera(world, cv, v.body, v.forward_speed(world), frame_dt, aspect)
+            }
+            Mode::Cycling(i) => {
+                let bike = &self.bicycles[i];
+                let cv = DriveCameraVehicle {
+                    length_m: crate::bicycle::WHEELBASE + 2.0 * crate::bicycle::WHEEL_RADIUS, width_m: 0.65, height_m: 1.8,
+                    datum: bike.datum, rotation: bike.rotation(),
+                };
+                self.chase_camera(world, cv, bike.body, bike.speed, frame_dt, aspect)
+            }
+            Mode::Boating(_) => {
+                let Some(boat) = self.piloted_boat(world) else { return self.walk_camera(world, frame_dt) };
+                let cv = DriveCameraVehicle {
+                    length_m: boat.hull.loa,
+                    width_m: boat.hull.beam,
+                    height_m: 2.0 * boat.hull.freeboard(),
+                    datum: boat.position,
+                    rotation: boat.rotation,
+                };
+                let mut view = self.chase_camera(world, cv, boat.body, boat.forward_speed(), frame_dt, aspect);
+                view.body_visible = false;
+                view
             }
         }
+    }
+
+    fn walk_camera(&mut self, world: &CollisionWorld, frame_dt: f64) -> CameraView {
+        let mut probe = WorldProbe { world, exclude: None, filter: layer::WORLD | layer::STREET | layer::VEHICLE | layer::BOAT };
+        let feet = self.character.feet();
+        let pose: CameraPose = self.on_foot_cam.update(
+            &OnFootInput {
+                feet,
+                yaw: self.yaw,
+                pitch: self.pitch,
+                speed: self.ground_speed,
+                aiming: false,
+                crouched: self.character.crouched,
+                cover_lift: 0.0,
+                shoulder_side: 1.0,
+                in_cover: false,
+                delta: frame_dt,
+            },
+            &mut probe,
+        );
+        self.last_camera_distance = (pose.position - feet).length();
+        CameraView { eye: pose.position, forward: (pose.target - pose.position).normalize_or(DVec3::Z), fov_deg: pose.fov_deg, body_visible: pose.body_visible, roll: 0.0 }
+    }
+
+    fn chase_camera(
+        &mut self,
+        world: &CollisionWorld,
+        vehicle: DriveCameraVehicle,
+        body: RigidBodyHandle,
+        speed: f64,
+        frame_dt: f64,
+        aspect: f64,
+    ) -> CameraView {
+        let direction = vehicle.rotation * DVec3::Z;
+        let yaw = direction.x.atan2(direction.z);
+        let pose = self.drive_cam.pose(vehicle.datum, yaw, speed, Some(&vehicle), aspect);
+        let mut probe = WorldProbe { world, exclude: Some(body), filter: layer::WORLD | layer::STREET | layer::BOAT };
+        let lens = camera::resolve_camera_collision(&mut probe, pose.pivot, pose.position, camera::drive::MIN_STANDOFF, true);
+        let full = (pose.position - pose.pivot).length();
+        if full > 0.0 {
+            self.drive_cam.note_pull_in(lens.distance / full, frame_dt);
+        }
+        self.last_camera_distance = (lens.position - vehicle.datum).length();
+        CameraView { eye: lens.position, forward: pose.look_dir, fov_deg: pose.fov_deg, body_visible: true, roll: 0.0 }
     }
 }

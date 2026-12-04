@@ -244,12 +244,16 @@ fn base_args() -> Args {
         look: Default::default(),
         agents: true,
         agent_density: 1,
+        bicycle: false,
+        vehicle_occupants: false,
+        vehicle_entry: false,
         rocketbox: true, // people
         fleet_v4: false, // `--fleet-v4`
         lounge_motions: true, // `--no-lounge` turns off
         test_character: None,
         props: true,
         props2: Default::default(),
+        boat_interiors: false,
         perf: Default::default(),
         landmarks: true, // landmarks
         landmarks2: true,
@@ -314,8 +318,8 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--npc-interact" | "--no-npc-interact" => {}
             // (`--supermarket`) accepted, no effect online: the market's doors and venue run in local play only.
             "--supermarket" | "--no-supermarket" => {}
-            // (`--audio-cues`) accepted, no effect online: the client plays no sound, and the server has no residents.
-            "--audio-cues" | "--no-audio-cues" => {}
+            // The online client plays car radio only and reads output flags when opening it.
+            "--audio-cues" | "--no-audio-cues" | "--no-audio" | "--audio-null" => {}
             "--no-shared-sky" => o.presence.shared_sky = false,
             "--net-shots" => {
                 o.mode = Mode2::Shots;
@@ -1643,6 +1647,7 @@ fn bench(args: &Args, o: &NetOpts, process_start: Instant) -> Result<()> {
         match s.pred.as_ref().unwrap().player.mode {
             Mode::OnFoot => walked += 1,
             Mode::Driving(_) => drove += 1,
+            Mode::Boating(_) | Mode::Cycling(_) => {}
         }
         let (view, off) = s.camera(dt, aspect as f64).unwrap();
         s.draw(&mut agents, None, dt, view.body_visible, off);
@@ -1955,6 +1960,7 @@ mod window {
         pacer: eo_render::pace::WaitPacer, // the driver's submission spike, taken in the swapchain wait
         probe: TagProbe,
         fade: crate::fade::Fade, // the landmark lift's fade
+        radio: Option<crate::audio::RadioOutput>,
     }
 
     struct App {
@@ -2039,7 +2045,7 @@ mod window {
             let pacer = eo_render::pace::WaitPacer::new(self.args.perf.submit_pacing);
             let probe = TagProbe::new(&ctx.device);
             let fade = crate::fade::Fade::new(&ctx.device, format);
-            self.gfx = Some(Gfx { window, surface, config, ctx, renderer, targets, models, agents, props, ui, pacer, probe, fade });
+            self.gfx = Some(Gfx { window, surface, config, ctx, renderer, targets, models, agents, props, ui, pacer, probe, fade, radio: None });
             Ok(())
         }
 
@@ -2073,6 +2079,10 @@ mod window {
                     p.player.look(frame.look_yaw, frame.look_pitch);
                 }
                 s.step(&StepInput::from_frame(&frame), dt);
+            }
+            let driving = s.pred.as_ref().is_some_and(|p| matches!(p.player.mode, Mode::Driving(_)));
+            if let Some(radio) = &mut g.radio {
+                radio.frame(dt as f32, driving && !photo_on);
             }
             let (mut cam, mut body, off) = match s.camera(dt, aspect) {
                 Some((v, off)) => (to_camera(&v, aspect as f32, self.args.far), v.body_visible, off),
@@ -2138,7 +2148,7 @@ mod window {
                 g.ui.hud.player = [f.x as f32, f.z as f32];
                 g.ui.hud.heading = (std::f64::consts::PI - p.player.yaw) as f32;
                 g.ui.hud.mode = match p.player.mode {
-                    Mode::OnFoot => eo_ui::HudMode::OnFoot,
+                    Mode::OnFoot | Mode::Boating(_) | Mode::Cycling(_) => eo_ui::HudMode::OnFoot,
                     Mode::Driving(i) => eo_ui::HudMode::Drive { speed_kph: (p.player.vehicles[i].forward_speed(&p.cw).abs() * 3.6) as f32 },
                 };
             }
@@ -2168,10 +2178,16 @@ mod window {
                 let st = s.client.status();
                 let range = s.pred.as_ref().and_then(|p| match p.player.mode {
                     Mode::Driving(i) => Some(if p.player.vehicles[i].reverse_selected() { " (R)" } else { " (D)" }),
-                    Mode::OnFoot => None,
+                    Mode::OnFoot | Mode::Boating(_) | Mode::Cycling(_) => None,
                 }).unwrap_or("");
+                let radio_hint = if driving && !photo_on {
+                    g.radio.as_ref().map(|radio| format!(" - M: radio ({})", radio.label()))
+                        .unwrap_or_default()
+                } else {
+                    String::new()
+                };
                 g.window.set_title(&format!(
-                    "Earth Online native - online - {:.0} fps - {}{range} - ping {:.0} ms - net {:.3} ms max - F: car, L: lounge, P: photo mode, Esc: mouse",
+                    "Earth Online native - online - {:.0} fps - {}{range} - ping {:.0} ms - net {:.3} ms max - F: car, L: lounge, P: photo mode, Esc: mouse{radio_hint}",
                     self.fps_frames as f64 / el,
                     st.phase.label(),
                     st.rtt_ms,
@@ -2295,6 +2311,17 @@ mod window {
                                         KeyCode::Digit0 => self.session.emote(Emote::None),
                                         KeyCode::KeyT => self.session.travel_next(),
                                         _ => {}
+                                    }
+                                }
+                                if code == KeyCode::KeyM && !event.repeat && !photo_on
+                                    && self.session.pred.as_ref().is_some_and(|p| matches!(p.player.mode, Mode::Driving(_)))
+                                    && let Some(g) = self.gfx.as_mut()
+                                {
+                                    if g.radio.is_none() {
+                                        g.radio = crate::audio::RadioOutput::start();
+                                    }
+                                    if let Some(radio) = &mut g.radio {
+                                        radio.cycle();
                                     }
                                 }
                                 if code == KeyCode::KeyR {

@@ -121,7 +121,7 @@ fn classify(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let m = ag_models[a.model];
     let s = ag_sphere(a, m);
-    if (!ag_in_camera(s)) {
+    if (!ag_in_camera(s) || (m.model_class == AG_PERSON && a.clip == AG_CABIN_CLIP)) {
         return;
     }
     let cls = ag_class(m);
@@ -241,6 +241,15 @@ fn assign(@builtin(global_invocation_id) gid: vec3<u32>) {
     let cls = ag_class(m);
     let d = ag_tier_distance(cls, s);
     let by_distance = ag_tier_by_distance(cls, d);
+    // Cabin occupants have their own small feed budget. They consume no street crowd
+    // hero slots and the enclosing vehicle casts their exterior shadow.
+    if (cls == AG_PERSON && a.clip == AG_CABIN_CLIP) {
+        if ((views & 1u) != 0u && d <= 32.0 && ag_in_camera(s) && !ag_occluded(s.c - vec3<f32>(s.r), s.c + vec3<f32>(s.r))) {
+            let lod = max(by_distance, select(2u, 1u, d < 8.0));
+            if (lod < 4u) { ag_records[i * AG_VIEWS] = ag_take(0u, m.meshes[lod], lod); }
+        }
+        return;
+    }
     if ((views & 14u) != 0u) {
         atomicAdd(&ag_stats[8u + cls], 1u);
     }

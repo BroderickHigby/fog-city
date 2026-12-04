@@ -9,6 +9,7 @@
 
 use eo_player::harbour::{self, Fleet, Moored, Sea};
 use eo_render::props::GpuPropInstance;
+use eo_render::rt_scene::{DYN_PROP_YAW_RAD, RtPropInstance};
 use eo_render::{GpuContext, Renderer};
 use glam::{DQuat, DVec3, EulerRot, Vec3};
 use std::collections::HashMap;
@@ -74,6 +75,7 @@ pub struct BoatMotion {
     state: Option<eo_water::waves::SeaState>,
     building: Option<(eo_water::waves::SeaState, std::thread::JoinHandle<eo_water::sea::SeaField>)>,
     physics: HashMap<usize, (DVec3, DQuat)>,
+    unmoored: Vec<usize>,
     instances: Vec<GpuPropInstance>,
     /// (dry hulls) per body its hull form, once read (`hull_forms`, on a thread of its own)
     forms: Option<Vec<Option<eo_props::boats::HullForm>>>,
@@ -139,7 +141,7 @@ impl BoatMotion {
     pub fn new(fleet: Arc<Fleet>, models: Vec<u32>, water: Arc<eo_water::WaterData>, repo: std::path::PathBuf, dry_hulls: bool) -> Self {
         let instances = rest_instances(&fleet, &models);
         let forms_job = dry_hulls.then(|| std::thread::Builder::new().name("eo-boats-hulls".into()).spawn(move || hull_forms(&repo)).expect("spawn hull forms"));
-        Self { fleet, models, water, sea: None, state: None, building: None, physics: HashMap::new(), instances, forms: None, forms_job, trace: Trace::open() }
+        Self { fleet, models, water, sea: None, state: None, building: None, physics: HashMap::new(), unmoored: vec![], instances, forms: None, forms_job, trace: Trace::open() }
     }
 
     /// The sea the boats float on, once built for the water's sea state.
@@ -148,8 +150,47 @@ impl BoatMotion {
     }
 
     /// The poses the physics' bodies have this frame (fleet index, waterline middle, rotation).
-    pub fn set_physics(&mut self, poses: Vec<(usize, DVec3, DQuat)>) {
-        self.physics = poses.into_iter().map(|(i, p, q)| (i, (p, q))).collect();
+    pub fn set_physics(&mut self, poses: Vec<(usize, DVec3, DQuat)>, is_unmoored: impl Fn(usize) -> bool) {
+        self.physics.clear();
+        self.unmoored.clear();
+        for (index, pos, rot) in poses {
+            self.physics.insert(index, (pos, rot));
+            if is_unmoored(index) {
+                self.unmoored.push(index);
+            }
+        }
+    }
+
+    /// Include the current positions of hulls outside their original berths in the prop cull.
+    pub fn bounds(&self, mut moorings: eo_render::props::PropRegion) -> eo_render::props::PropRegion {
+        for index in &self.unmoored {
+            let p = self.physics[index].0.as_vec3().to_array();
+            moorings = moorings.union(eo_render::props::PropRegion { min: p, max: p, max_scale: 1.0 });
+        }
+        moorings
+    }
+
+    /// Move the traced instance of each released boat with its existing fleet index.
+    /// Batch this with the usual spatial refresh and trigger it for material boat
+    /// motion even when the camera is still, as viewed from a dock.
+    pub fn update_ray_poses(&self, boats: &mut [RtPropInstance], refresh: bool) -> bool {
+        const MOVE_M: f32 = 1.0;
+        let mut moved = false;
+        for &index in &self.unmoored {
+            let Some(boat) = boats.get_mut(index) else { continue };
+            let (pos, rot) = self.physics[&index];
+            let pos = pos.as_vec3();
+            let yaw = rot.to_euler(EulerRot::YXZ).0 as f32;
+            let turn = (yaw - boat.yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+            if refresh || pos.distance_squared(Vec3::from(boat.pos)) > MOVE_M * MOVE_M
+                || turn.abs() > DYN_PROP_YAW_RAD
+            {
+                boat.pos = pos.to_array();
+                boat.yaw = yaw;
+                moved = true;
+            }
+        }
+        moved
     }
 
     /// Keep the sea on the water's plan: a new sea state builds its field on a thread.
@@ -193,8 +234,10 @@ impl BoatMotion {
         // the sea at this frame's time, its grids looked up once for every boat (None: not yet built)
         let now = sea.try_at(t);
         for (i, m) in self.fleet.boats.iter().enumerate() {
-            let near = (m.pos[0] - eye.x as f64).hypot(m.pos[1] - eye.z as f64);
-            let (pose, source) = match self.physics.get(&i) {
+            let physical = self.physics.get(&i);
+            let [x, z] = physical.map_or(m.pos, |(p, _)| [p.x, p.z]);
+            let near = (x - eye.x as f64).hypot(z - eye.z as f64);
+            let (pose, source) = match physical {
                 Some(p) => (Some(*p), "body"),
                 None if near <= FLOAT_RADIUS_M => {
                     let t0 = std::time::Instant::now();
@@ -209,7 +252,8 @@ impl BoatMotion {
             if let Some((p, q)) = pose {
                 self.instances[i] = instance(p, q, self.models[i]);
                 if let Some(tr) = self.trace.as_mut().filter(|_| near <= TRACE_RADIUS_M) {
-                    tr.pose(t, i, p.y - sea_y, q, m.yaw(), now.as_ref().map(|s| s.sample(m.pos[0], m.pos[1]).height), source);
+                    let yaw = q.to_euler(EulerRot::YXZ).0;
+                    tr.pose(t, i, p.y - sea_y, q, yaw, now.as_ref().map(|s| s.sample(p.x, p.z).height), source);
                 }
             } else if let Some(tr) = self.trace.as_mut().filter(|_| near <= TRACE_RADIUS_M) {
                 tr.pose(t, i, f64::NAN, DQuat::IDENTITY, 0.0, None, "unbuilt");
@@ -221,8 +265,8 @@ impl BoatMotion {
             let _ = writeln!(tr.out, "frame,{t:.4},{:.4},{floated}", float_s * 1e3);
             let _ = tr.out.flush();
         }
-        // a pose write, not a visibility one: the city's emulated lists keep their
-        // motion-aware bounds while the boats ride (eo-render `write_prop_poses`).
+        // The props cull reads each instance's current position. The city's lists
+        // have their own bounds (eo-render `write_prop_poses`).
         renderer.write_prop_poses(&ctx.queue, block.0 as u64 * 48, bytemuck::cast_slice(&self.instances));
     }
 }
