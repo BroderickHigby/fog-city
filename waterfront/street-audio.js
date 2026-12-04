@@ -2,6 +2,7 @@ import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { createImpactTracker } from './contact-effects/impacts.mjs';
 import { createImpactVoices } from './contact-effects/voices.js';
 import { KERB_CLIPS } from './contact-effects/kerb-sounds.mjs';
+import { CRASH_CLIPS } from './contact-effects/crash-sounds.mjs';
 import {createStreetReactions} from './contact-effects/street-reactions.mjs';
 import {createFootsteps} from './promenade/footsteps.mjs';
 import { createGameVoices } from './voices/clips.js';
@@ -124,9 +125,9 @@ export function createStreetAudio(ctx, bus, audible = () => true, budget = undef
   }
   let inCar = false;
   // Collisions, scrapes, kerb strikes and landings, from the physics each tick.
-  // The recorded kerb clips (contact-effects/kerb-sounds.mjs): loaded once; until then the synthesised sounds play.
+  // The recorded kerb and crash clips (contact-effects/kerb-sounds.mjs, crash-sounds.mjs): loaded once; until then the synthesised sounds play.
   const kerbSamples = new Map();
-  for (const id of KERB_CLIPS)
+  for (const id of [...KERB_CLIPS, ...CRASH_CLIPS])
     fetch(CITY_ASSET_ROOT + 'audio/' + id + '.mp3')
       .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(Error(r.status))))
       .then((data) => ctx.decodeAudioData(data))
