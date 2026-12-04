@@ -1,0 +1,83 @@
+import { expect, test, type Page } from "@playwright/test";
+
+// Ride Along's own driver takes its first fare from the Marina start, in the shipped game: it meets no
+// parked car on the way, and a ride on which nothing is hit is inside its deadline and pays the quote.
+// (2026-12-04: it drove into the kerb-parked cars at the pickup on Marina Blvd, met a car parked across
+// the lane at the top of Avila St, and with four stop signs on the way was 25 s late: the fare paid $0.
+// waterfront/fare-kerb.mjs, street-life/plan.mjs KERB_BEND_M, taximeter.mjs controlSeconds.)
+// The sim is run by window.__waterfront.advance, the same fixed step the frame loop runs, so the ride
+// is the one a player watches. The rider's model loads in real time, so the moment the cab leaves the
+// kerb differs from run to run and the moving traffic with it: about one run in three the cab runs into
+// a traffic car just past the stop sign at Scott St and Beach St (the guided driver's own fault, and not
+// this test's subject). Such a run is noted on the test and its fare is not held to the quote.
+
+type Info = {
+  mode: string; simTick: number; phase?: string; tripId?: string;
+  fareQuote?: number; fareValue?: number; fareAllowance?: number; remaining?: number;
+  car: { hits: number; personBumps: number };
+  earnings: { cents: number; rides: number; recent: Record<string, number> };
+  lastReceipt: { amount: number; quote: number; metres: number; depleted: boolean } | null;
+  booking: { pickup: string; drop: string } | null;
+  routeMetres: number;
+  lastContact: { key?: string; x: number; z: number; speed: number; tick: number } | null;
+};
+type Hooks = { info(): Info; advance(n: number): number };
+type Ride = {
+  met: string[]; people: number; seconds: number; quote: number; allowance: number; tripId: string; streets: string; least: number; phases: string[];
+  receipt?: Info["lastReceipt"]; error: string | null;
+};
+
+test("Ride Along's first fare from the Marina start meets no parked car and, with nothing hit, pays its quote", async ({ page }: { page: Page }) => {
+  test.setTimeout(900_000);
+  await page.goto("/waterfront/?view=marina&weather=clear&quality=low&perf=1", { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => (window as unknown as { __waterfront?: Hooks }).__waterfront?.info().mode === "intro", null, { timeout: 600_000 });
+  // (under the software renderer a frame takes seconds: click from the page, not with the pointer)
+  await page.evaluate(() => (document.getElementById("tour") as HTMLButtonElement).click());
+  await page.waitForFunction(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info().mode === "tour", null, { timeout: 600_000 });
+
+  // Run the game a second at a time until the fare is paid (at most six minutes of the ride), keeping
+  // what the cab met on the way. (The receipt stays until the next booking, two seconds on.)
+  const ride = await page.waitForFunction(() => {
+    const w = (window as unknown as { __waterfront: Hooks; __ride?: unknown });
+    const seen = (w.__ride ??= { met: [], last: -1, people: 0, seconds: 0, quote: 0, allowance: 0, tripId: "", streets: "", least: Infinity, phases: [] }) as {
+      met: string[]; last: number; people: number; seconds: number; quote: number; allowance: number; tripId: string; streets: string; least: number; phases: string[] };
+    for (let i = 0; i < 20; i++) {
+      w.__waterfront.advance(3);
+      const f = w.__waterfront.info();
+      if (f.mode !== "tour") return { ...seen, error: "mode " + f.mode };
+      if (f.phase && seen.phases.at(-1) !== f.phase) seen.phases.push(f.phase);
+      if (f.phase === "pickup" || f.phase === "drop") {
+        seen.tripId ||= f.tripId!; seen.quote ||= f.fareQuote!; seen.allowance ||= f.fareAllowance!;
+        seen.streets ||= f.booking!.pickup + " to " + f.booking!.drop;
+        seen.people = Math.max(seen.people, f.car.personBumps);
+        const c = f.lastContact;
+        if (c && c.tick !== seen.last) {
+          seen.last = c.tick;
+          if (seen.met.length < 40) seen.met.push(`${c.key ?? "a wall or a prop"} at ${c.x.toFixed(1)}, ${c.z.toFixed(1)} (${c.speed.toFixed(1)} m/s, ${f.phase}, ${f.routeMetres.toFixed(0)} m along)`);
+        }
+      }
+      if (f.phase === "drop") { seen.seconds += 0.05; seen.least = Math.min(seen.least, f.remaining!); }
+      if (f.lastReceipt) return { ...seen, receipt: f.lastReceipt, error: null };
+    }
+    return seen.seconds > 360 || w.__waterfront.info().simTick > 60 * 900 ? { ...seen, error: "no receipt" } : null;
+  }, null, { timeout: 840_000, polling: 250 }).then((h) => h.jsonValue() as Promise<Ride>);
+
+  expect(ride.error, JSON.stringify(ride)).toBeNull();
+  expect(ride.phases).toEqual(["pickup", "drop", "complete"]);
+  expect(ride.quote).toBeGreaterThan(1250);
+  // No parked car, at the kerb of a stop or anywhere on the way, and nobody on foot.
+  expect(ride.met.filter((m) => /^(kerb|parked)/.test(m)), `${ride.streets}: parked cars met`).toEqual([]);
+  expect(ride.people).toBe(0);
+  expect(ride.receipt!.quote).toBe(ride.quote);
+  expect(ride.receipt!.metres).toBeGreaterThan(200);
+  if (ride.met.length) {
+    // (moving traffic: see the note at the top)
+    test.info().annotations.push({ type: "the cab met", description: ride.met.join("; ") });
+    expect(ride.receipt!.amount).toBeLessThanOrEqual(ride.quote);
+  } else {
+    expect(ride.least, `${ride.streets}: ${ride.seconds.toFixed(1)} s against ${ride.allowance} s`).toBeGreaterThan(0);
+    expect(ride.receipt).toEqual({ amount: ride.quote, quote: ride.quote, metres: expect.any(Number), depleted: false });
+    // The fare is in the wallet under its booking.
+    await expect.poll(() => page.evaluate((id) => (window as unknown as { __waterfront: Hooks }).__waterfront.info().earnings.recent[id], ride.tripId), { timeout: 60_000 }).toBe(ride.quote);
+  }
+});

@@ -27,6 +27,22 @@ export function quoteRide(route, pickup, drop) {
     allowance: Math.ceil(7 + distance / 15.2 + turns * 1.8) };
 }
 
+// The guided driver (Ride Along) makes every stop the street asks for, and the deadline above has no
+// time for one: it is the length at 15.2 m/s and 1.8 s a turn. Braking to a stop sign's line and
+// pulling away again costs the game's own driver about 3.5 s of running clock (the wait at the line
+// is free: journey.mjs updateFare), so on the Marina's stop-signed blocks a ride with nothing hit and
+// no time lost still came in 14 s late over four signs and paid two thirds of its quote. A fare booked
+// for the guided driver has this much more time: each stop sign on the way, and each signal at half
+// (it stops for the red ones). A fare the player books to drive keeps the deadline as it was.
+export const STOP_SIGN_S = 4.5, SIGNAL_S = 2.25;
+/** Seconds the route's stop signs and signals between a fare's two stops add (`rules`: intersections.mjs forRoute). */
+export function controlSeconds(rules, pickup, drop) {
+  const from = Math.min(pickup.s, drop.s), to = Math.max(pickup.s, drop.s);
+  let seconds = 0;
+  for (const rule of rules ?? []) if (rule.s > from && rule.s < to) seconds += rule.kind === 'stop' ? STOP_SIGN_S : rule.kind === 'signal' ? SIGNAL_S : 0;
+  return Math.ceil(seconds);
+}
+
 export const priceFare = fare => Math.max(0, fare.quoteCents - (fare.damageCents ?? 0)
   - Math.floor((fare.overdue ?? 0) * 50 + 1e-7));
 

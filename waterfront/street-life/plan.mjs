@@ -457,6 +457,23 @@ export function insideAnotherRoad(index, own, x, z, limit = KERB_INTRUDE_M) {
   return false;
 }
 
+// Nor on the inside of a bend in its own street. A car is placed off the one piece of the street's line
+// its middle is on; where the line turns sharply (Avila St's last 17 m swing 43 degrees to meet the
+// Marina Blvd junction) the car at the turn's inside stood at the old angle across the next piece's travel
+// lane, a metre from its centre line, and Ride Along's driver met it end on. No car is planned whose middle
+// or either end is more than KERB_BEND_M nearer its street's line than the kerb row is.
+export const KERB_BEND_M = 0.5;
+/** The distance from a point to a polyline [[x, z], ...]. */
+export function lineDistance(pts, x, z) {
+  let best = Infinity;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const ax = pts[i][0], az = pts[i][1], dx = pts[i + 1][0] - ax, dz = pts[i + 1][1] - az, l2 = dx * dx + dz * dz;
+    const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)) : 0;
+    best = Math.min(best, Math.hypot(ax + dx * t - x, az + dz * t - z));
+  }
+  return best;
+}
+
 export function planKerb(box, ctx) {
   const [bx0, bz0, bx1, bz1] = box, cars = [], trees = [];
   const inBox = (x, z) => x >= bx0 && x < bx1 && z >= bz0 && z < bz1;
@@ -507,6 +524,10 @@ export function planKerb(box, ctx) {
         const fx = e.oneway || dir > 0 ? p.tx : -p.tx, fz = e.oneway || dir > 0 ? p.tz : -p.tz;
         const reach = half * 0.9;
         if (junctions.near(x, z, KERB_NODE_M) || insideAnotherRoad(index, ei, x, z) || insideAnotherRoad(index, ei, x + fx * reach, z + fz * reach) || insideAnotherRoad(index, ei, x - fx * reach, z - fz * reach)) continue;
+        if (pts.length > 2) {
+          const least = Math.abs(off) - KERB_BEND_M;
+          if (lineDistance(pts, x, z) < least || lineDistance(pts, x + fx * half, z + fz * half) < least || lineDistance(pts, x - fx * half, z - fz * half) < least) continue;
+        }
         const halfW = type.W / 2 * (L / type.L);
         if (walls && someBuilding(walls, x, z, half + halfW + KERB_WALL_M, (bd) => rectTouchesRing(bd.pts, x, z, fx, fz, half + KERB_WALL_M, halfW + KERB_WALL_M))) continue;
         // Nor on open water: the ground under a bridge deck or a wharf is the water's surface.

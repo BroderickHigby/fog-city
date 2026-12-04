@@ -16,6 +16,7 @@ import { bindStartMenu, fillControlGuide } from './start-menu.js';
 import { startAudioContext } from './audio-start.mjs';
 import { attachMenuClean } from './menu-clean/index.js';
 import { cityStarts, neighborhoodStart, createCityDispatch } from './city-dispatch.mjs';
+import { createFareClearways } from './fare-kerb.mjs';
 import { makeBallparkRoute, makeRoute } from './route.mjs';
 import { drivingRule } from './intersections.mjs';
 import { secondsToGreen, signalAspect } from '../src/sim/traffic-signals.ts';
@@ -46,7 +47,7 @@ import { stepCurb, wheelSupports, restingSuspension } from './suspension.mjs';
 import { createCab, addReflection, SPORTS_RIDES } from './vehicle.js';
 import { setGltfRenderer } from '../src/render/gltf-loader.ts';
 import { impactFeedback } from './gamepad-feedback.mjs';
-import { createTaximeter, priceFare, scoreRide, dollars, signedDollars } from './taximeter.mjs';
+import { createTaximeter, priceFare, scoreRide, controlSeconds, dollars, signedDollars } from './taximeter.mjs';
 import { createRace, carLimits, stepCarBody, activeTune, tuneParam, TUNE_START_METRE, raceKeys, createRaceKeysState } from './race/index.js';
 import { attachProfile } from './profile/index.js';
 import { attachGhosts } from './ghost/index.js';
@@ -1581,6 +1582,8 @@ async function start() {
       : mode !== 'driver' || riding?.tram ? 'mode' : waterCrash.info().phase !== 'driving' ? 'busy' : null;
   function recover() { const p = race.reset(); if (p === null) return; if (recoverCab(p) && p?.speed) car = { ...car, speed: p.speed }; }
   let lastReceipt=null, nextDispatchTick = 0, nearbyHail = null, pullOverArmed = false, curbDwell = 0, farePadHeld = false;
+  // A booked fare's kerb is a clear loading zone: no kerb-parked car where the cab pulls in, waits or pulls out (fare-kerb.mjs).
+  const fareKerb = createFareClearways();
   const canLoad = target => clearFareStop(world, curbs, parked, target);
   const canPlanLoad = target => clearFareStop(world, dispatchCurbs, parked, target);
   function lettingRiderOut() {
@@ -1601,7 +1604,10 @@ async function start() {
     if(!trip)return;
     changeLeg(trip.route);
     leg++;
-    fare = { ...trip.fare, streetRoute:navigation, tripId:meter.newTrip() };
+    // (the guided driver stops at every sign on the way: its deadline has the time for them, taximeter.mjs)
+    fare = { ...trip.fare, allowance: trip.fare.allowance + (manual ? 0 : controlSeconds(rules, trip.fare.pickup, trip.fare.drop)), streetRoute:navigation, tripId:meter.newTrip() };
+    fareKerb.book(navigation, fare);
+    city.streetLife.clearway?.(fareKerb.zone());
     recentDropStreets.push(navigation.street(fare.drop.s).name);
     if(recentDropStreets.length>4)recentDropStreets.shift();
     lastReceipt=null;
@@ -1957,6 +1963,8 @@ async function start() {
       nextDispatchTick=simTick+60;
       acceptHail(promenade?.localHail(car,canLoad,true));
     }
+    // (a stop's kerb is given back to the parked cars once the cab has driven away from it)
+    if (simTick % 30 === 0 && fareKerb.release(car, fare)) city.streetLife.clearway?.(fareKerb.zone());
     const passenger = fareTarget(fare);
     const stopping = rule && (!passenger || rule.s < passenger.s) ? rule : null;
     waitingFor =
@@ -2686,6 +2694,7 @@ async function start() {
         earnings: meter.read(), lastReceipt,
         // (the booking's id: the wallet's line for the fare is kept under it, earnings.recent[tripId])
         tripId: fare?.tripId,
+        fareKerb: fareKerb.info(),
         fareQuote:fare?.quoteCents, fareValue:fare ? priceFare(fare) : undefined, fareAllowance:fare?.allowance,
         hold: fare?.hold,
         hail: nearbyHail,

@@ -135,3 +135,54 @@ test('a wallet that cannot be read starts at zero and one that cannot be written
   await fresh.adjust('', 100);
   assert.deepEqual([fresh.read().cents, fresh.read().rides, fresh.read().available], [0, 0, false]);
 });
+
+test('a guided fare\'s deadline has time for the stop signs and signals between its two stops', async () => {
+  const { controlSeconds, STOP_SIGN_S, SIGNAL_S } = await import('./taximeter.mjs');
+  const rule = (s, kind) => ({ s, kind });
+  const pickup = at(100), drop = at(700);
+  assert.equal(controlSeconds([], pickup, drop), 0);
+  assert.equal(controlSeconds(undefined, pickup, drop), 0);
+  assert.equal(controlSeconds([rule(200, 'stop'), rule(400, 'stop')], pickup, drop), Math.ceil(2 * STOP_SIGN_S));
+  assert.equal(controlSeconds([rule(200, 'signal'), rule(400, 'stop')], pickup, drop), Math.ceil(STOP_SIGN_S + SIGNAL_S));
+  // Only what lies between the stops counts, whichever way the ride runs.
+  assert.equal(controlSeconds([rule(50, 'stop'), rule(100, 'stop'), rule(400, 'stop'), rule(700, 'stop'), rule(900, 'signal')], pickup, drop), Math.ceil(STOP_SIGN_S));
+  assert.equal(controlSeconds([rule(400, 'stop')], drop, pickup), Math.ceil(STOP_SIGN_S));
+  assert.ok(STOP_SIGN_S > SIGNAL_S && SIGNAL_S > 0);
+});
+
+test('the guided driver, stopping at every sign, brings a fare in on its deadline once the signs are counted', async () => {
+  // (2026-12-04, the first Ride Along fare from the Marina start: 587 m with four stop signs, nothing hit
+  // and no time lost, took 64 s of running clock against 50 s and paid $12.91 of $19.86.)
+  const { controlSeconds } = await import('./taximeter.mjs');
+  const { spawnCab, advanceCab, tourInput, fareTarget, DT } = await import('./journey.mjs');
+  const { drivingRule } = await import('./intersections.mjs');
+  const { buildWorld } = await import('../src/sim/world.ts');
+  const flat = buildWorld([]);
+  const route = makeRoute({ edges: [{ id: 'e', name: 'Sign St', width: 11, lanes: 2, oneway: false, points: [[0, 0], [0, -900]] }], districts: [] });
+  const booked = startFare(route, 30, () => true);
+  // A stop sign every 110 m of the ride, as on the Marina's blocks.
+  const rules = [];
+  for (let s = booked.pickup.s + 80; s < booked.drop.s - 30; s += 110) rules.push({ ...route.at(s, route.lane(s)), kind: 'stop', node: 'n' + s, edge: 'e' });
+  assert.equal(rules.length, 3);
+  const extra = controlSeconds(rules, booked.pickup, booked.drop);
+  function ride(allowance) {
+    let car = spawnCab(flat, route, 30), fare = { ...booked, allowance, tripId: 'trip' };
+    const state = {};
+    let stopped = 0;
+    for (let t = 0; t < 60 * 200 && fareTarget(fare); t++) {
+      const pos = route.nearest(car.x, car.z), rule = drivingRule(rules, state, null, pos.s, car.speed, t + 1), passenger = fareTarget(fare);
+      const stop = rule && rule.s < passenger.s ? rule : null, waiting = Boolean(stop) && Math.abs(stop.s - pos.s) < 4 && Math.abs(car.speed) < 1;
+      if (waiting && fare.phase === 'drop') stopped++;
+      car = advanceCab(flat, car, tourInput(route, car, pos, stop ?? passenger, 17, route.lane(pos.s)));
+      fare = updateFare(fare, car, DT, waiting, true, false);
+    }
+    return { fare, stopped };
+  }
+  const before = ride(booked.allowance), after = ride(booked.allowance + extra);
+  assert.equal(before.fare.phase, 'complete');
+  assert.ok(before.stopped > 3 * 40, 'it stopped at the three signs: ' + before.stopped + ' ticks');
+  assert.ok(priceFare(before.fare) < booked.quoteCents - 300, 'without the signs\' time it is late: ' + priceFare(before.fare) + ' of ' + booked.quoteCents);
+  assert.equal(after.fare.phase, 'complete');
+  assert.equal(priceFare(after.fare), booked.quoteCents, 'with it the fare is paid in full');
+  assert.ok(after.fare.left < 8, 'and the deadline is still a deadline: ' + after.fare.left.toFixed(1) + ' s to spare');
+});
