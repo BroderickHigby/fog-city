@@ -4,8 +4,6 @@ name: Waterfront Safari load
 # publishes nothing. The numbers are in the job log and the uploaded artifact.
 on:
   workflow_dispatch:
-  push:
-    branches: ['claude/project-thread-ht6v6w']
 
 concurrency:
   group: waterfront-safari-load-${{ github.ref }}
