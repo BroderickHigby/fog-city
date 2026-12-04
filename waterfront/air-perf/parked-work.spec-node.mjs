@@ -57,3 +57,22 @@ test('a staged district publishes only when complete, and pauses when it becomes
   let local; nearby.later('visible at spawn',[4000,0],stage,r=>{local=r;},null,{stepped:true});
   assert.equal(local,'complete district'); assert.equal(nearby.pending(),0);
 });
+
+test('visible-range prefetch starts only the bounded job while driving at the Wharf', async () => {
+  const { HARBOR_PREFETCH } = await import('../harbor/index.js');
+  const wharf = {x:-1293.76,z:-1377.69};
+  const harbor = [-3990,-1221];
+  let exercised = false, completed = false, distant = 0, now = 0;
+  const q = createStartQueue({at:wharf,now:()=>now});
+  function* build() { exercised = true; now+=5; yield; return 'finished'; }
+  // Closer to the Wharf, but still beyond the ordinary driving radius. Even the same
+  // prefetch region cannot promote this monolithic job, or starve the eligible harbor.
+  q.later('closer monolithic',[-3670,-1221],()=>{distant++;},null,null,{prefetch:HARBOR_PREFETCH});
+  q.later('harbor',harbor,build,()=>{completed=true;},null,{stepped:true,prefetch:HARBOR_PREFETCH});
+  assert.equal(exercised,false,'visible range must not expand eager startup');
+  q.started();
+  async function pump(at,n) { for(let i=0;i<n;i++)q.pump(at,false); await new Promise(resolve=>setTimeout(resolve,12)); }
+  await pump({x:1000,z:wharf.z},6); assert.equal(exercised,false,'outside survey plus lead');
+  await pump(wharf,3); assert.equal(exercised,true); assert.equal(completed,false);
+  await pump(wharf,1); assert.equal(completed,true); assert.equal(distant,0); assert.equal(q.pending(),1);
+});

@@ -108,7 +108,7 @@ import { shoreSurface, shoreContact } from './aquatic-park/site.mjs';
 import { aquaticParkStart } from './aquatic-park/spawns.mjs';
 import { createPresidioSite, curbRoads, REPLACED_BUILDINGS as presidioReplacements } from './presidio-frontages/site.mjs';
 import { createPresidioFrontagesView } from './presidio-frontages/view.js';
-import { createHarborSteps } from './harbor/index.js';
+import { createHarborSteps, HARBOR_PREFETCH } from './harbor/index.js';
 import { wharfHeight } from './fishermans-wharf/sites.mjs';
 import { addBerths } from './pier39/berths.js';
 import { createPier39 } from './pier39/site.js';
@@ -598,7 +598,7 @@ async function start() {
       marinaLandmarks = m;
       sky.harborReflection?.setReflectors([harbor.group,marinaLandmarks.sites['fort-mason']?.main,marinaLandmarks.sites.harbor?.main,harborGrade.group]);
     }, m => m.setWeather(WEATHER_CHOICES[weather].lamps, weather));
-  }, r => r.setWeather(weather), { stepped: true });
+  }, r => r.setWeather(weather), { stepped: true, prefetch: HARBOR_PREFETCH });
   const wetPavement = createWetPavement({
     renderer,
     scene,

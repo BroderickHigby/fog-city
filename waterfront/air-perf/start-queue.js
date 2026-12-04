@@ -75,23 +75,35 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
   // A queued part runs in its own task after the frame (a MessageChannel message), not inside it.
   const channel = typeof MessageChannel === 'function' ? new MessageChannel() : null;
   let focus = at, allowDistant = true;
+  function eligible(job, position, wide) {
+    if (wide || !job.site || !position) return true;
+    if (Math.hypot(job.site[0] - position.x, job.site[1] - position.z) < DRIVE_NEAR_M) return true;
+    // Distant prefetch is exclusively for jobs that yield. Monolithic builders retain
+    // the driving radius and the idle-controls check even if given a prefetch region.
+    if (!job.stepped || !job.prefetch) return false;
+    const { bounds: [x0, z0, x1, z1], radius } = job.prefetch;
+    return Math.hypot(Math.max(x0 - position.x, 0, position.x - x1),
+      Math.max(z0 - position.z, 0, position.z - z1)) < radius;
+  }
   const wide = () => typeof allowDistant === 'function' ? allowDistant() : allowDistant;
   function next() {
     busy = false;
     if (!queue.length) return;
-    let best = 0, bestD = Infinity;
+    let best = -1, bestD = Infinity;
+    const distant = wide(); // Recheck after dispatch in case the player pressed gas.
     for (let i = 0; i < queue.length; i++) {
+      if (!eligible(queue[i], focus, distant)) continue;
       const s = queue[i].site, d = s && focus ? Math.hypot(s[0] - focus.x, s[1] - focus.z) : 0;
       if (d < bestD) { bestD = d; best = i; }
     }
-    if (!wide() && bestD >= DRIVE_NEAR_M) return; // Input may have arrived since this task was posted.
+    if (best < 0) return;
     const [job] = queue.splice(best, 1);
     run(job, true);
   }
   if (channel) { channel.port1.onmessage = next; channel.port1.unref?.(); } // (node: the port does not hold the process open)
   return {
-    later(name, site, build, assign, afterLate, { stepped = false } = {}) {
-      const job = { name, site, build, assign, afterLate, stepped };
+    later(name, site, build, assign, afterLate, { stepped = false, prefetch = null } = {}) {
+      const job = { name, site, build, assign, afterLate, stepped, prefetch };
       if (!enabled || (starting && near(site))) { stats.atStart++; run(job, !starting); return; }
       stats.deferred++;
       queue.push(job);
@@ -104,7 +116,7 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
       const distant = wide();
       if (busy) return;
       if (++gap <= GAP_FRAMES && !phase.settling && !queue[0]?.iterator) return; // (air-perf 4: no gap while the game waits for the city)
-      if (!distant && position && !queue.some((j) => !j.site || Math.hypot(j.site[0] - position.x, j.site[1] - position.z) < DRIVE_NEAR_M)) return;
+      if (!distant && !queue.some(job => eligible(job, position, false))) return;
       gap = 0; busy = true;
       if (position) focus = { x: position.x, z: position.z };
       if (channel) channel.port2.postMessage(0);

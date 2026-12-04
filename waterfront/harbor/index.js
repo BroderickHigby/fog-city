@@ -18,6 +18,7 @@
 // bob, roll, pitch and yaw in the vertex shader (motion.mjs); the CPU only re-sorts boats between
 // the near and far meshes when the car has moved REBUCKET_M metres.
 import * as T from 'three';
+import { PHOTO } from './layout.mjs';
 import { planHarborSteps, HULL_COLORS, CANVAS_COLORS } from './plan.mjs';
 import { createBoatGeometries, createDockGeometry, createPileGeometry, REF, triangles } from './models.js';
 import { MOTION_GLSL, PERIOD, sizeFactor, swellPhase, waveFactor } from './motion.mjs';
@@ -39,6 +40,12 @@ export const BUDGET = Object.freeze({
   heroRadius: 45, heroMax: 8,
 });
 const LOW = Object.freeze({ ...BUDGET, nearRadius: 80, nearLeave: 92, nearMax: 60 });
+// Every surveyed boat and floating dock is inside this orthophoto. At the nominal cab
+// cap of 54 m/s the extra 650 m allows 12 s of slices before even the nearest boat
+// reaches its distant LOD, for an approach from outside. Spawning inside the range
+// still uses the normal startup policy, so this is never a synchronous Wharf build.
+export const HARBOR_PREFETCH = Object.freeze({ bounds: PHOTO.bounds, radius: BUDGET.farCull + 650 });
+
 
 function linearColor(hex) { return new T.Color(hex); }
 
