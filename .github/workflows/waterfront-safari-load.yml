@@ -46,8 +46,7 @@ jobs:
           node scripts/qa/waterfront/safari-load.mjs "$RUNNER_TEMP/site" "$RUNNER_TEMP/safari-load"
           "quality=medium&weather=clear"
           "quality=medium&weather=clear"
-          "quality=medium&weather=clear&texFar=1"
-          "quality=medium&weather=clear&texEvict=0"
+          "quality=medium&weather=clear&readyAll=1"
           "quality=medium&weather=clear&texFar=1"
       - if: always()
         uses: actions/upload-artifact@v6

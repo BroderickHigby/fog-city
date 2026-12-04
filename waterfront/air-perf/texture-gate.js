@@ -71,6 +71,8 @@ export const SETTLE_FRAME_MS = 40;
 export const FRAME_MS = 5;
 // (a frame that already took long, as while a district streams in, may also spend up to 30 % of its length,
 // at most 60 ms: the asked-for maps then come in within a few frames instead of seconds)
+/** A waiting map asked for by a draw within this distance holds a start (stats.wantedNear). */
+export const WANT_NEAR_M = 600;
 export const frameBudgetMs = (waitingCount, frameMs = 16) => Math.max(FRAME_MS + Math.min(8, waitingCount * 0.04), Math.min(60, 0.3 * frameMs));
 /** In play (air-perf 4): a fixed, small budget. The rule above gave a slow frame more upload time, which kept it slow. */
 export const PLAY_FRAME_MS = 4;
@@ -527,7 +529,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
             held = true;
             if (!wanted.has(t)) {
               wanted.add(t); wantedAt.set(t, performance.now());
-              if (farOn && t.source && sc !== null && lookFrom()) { const d = distanceOf(object); if (!(drawn.get(t.source) <= d)) drawn.set(t.source, d); }
+              if (t.source && sc !== null && lookFrom()) { const d = distanceOf(object); if (!(drawn.get(t.source) <= d)) drawn.set(t.source, d); }
             }
           }
           if (held && playable && material.__fcShown !== true && sc !== null && sc.isScene) {
@@ -619,6 +621,10 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       scan(t0);
     }
     stats.waiting = waiting.size + (farOn ? stats.growing : 0); stats.queued = decodeQueue.length; stats.ready = ready.length; stats.inflight = inflight; stats.frames++;
+    // (maps a draw near the viewer is waiting for: a start waits for these, not for the far ones)
+    let near = 0;
+    for (const t of wanted) if (!((drawn.get(t.source) ?? 0) > WANT_NEAR_M)) near++;
+    stats.wantedNear = near;
     stats.wanted = wanted.size; stats.uploadMs += performance.now() - t0;
     phase.spend?.(performance.now() - t0);
     lastFrameAt = t0;
