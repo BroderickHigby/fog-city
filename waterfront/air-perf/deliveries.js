@@ -13,15 +13,23 @@ import { phase } from './ready.js';
 const params = typeof location === 'undefined' ? new URLSearchParams() : new URLSearchParams(location.search);
 const ON = typeof window !== 'undefined' && typeof requestAnimationFrame === 'function' && typeof MessageChannel === 'function' &&
   !pageQuality.cinema && !params.has('trailer') && params.get('paceLoads') !== '0';
+/** Slow frames: the time a frame may spend on further models, per base frame (33 ms) of its drawing time. */
+export const DELIVERY_SHARE_MS = 8;
 const queue = [];
 export const deliveryStats = { on: ON, paced: 0, direct: 0, longest: 0, waiting: 0 };
 let armed = false;
 const channel = ON ? new MessageChannel() : null;
 function run() {
   armed = false;
-  const job = queue.shift();
+  // One model a frame; where frames are slow (phase.stretch over 1, ready.js) one a frame is a queue of
+  // minutes, so more are handed over within the frame's share: DELIVERY_SHARE_MS for each extra base frame.
+  const t0 = performance.now(), budget = DELIVERY_SHARE_MS * ((phase.stretch ?? 1) - 1);
+  do {
+    const job = queue.shift();
+    if (job) { try { job(); } catch (error) { console.warn('[air-perf] a loaded model failed in its callback', error); } }
+  } while (queue.length && performance.now() - t0 < budget);
   deliveryStats.waiting = queue.length;
-  if (job) { try { job(); } catch (error) { console.warn('[air-perf] a loaded model failed in its callback', error); } }
+  phase.spend?.(performance.now() - t0);
   if (queue.length) arm();
 }
 // (after the next frame is drawn: a message posted from the frame callback runs once that frame is done)

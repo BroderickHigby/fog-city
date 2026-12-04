@@ -131,3 +131,41 @@ test('every kerb car names its type and its contact patch piece', () => {
   assert.ok(cars.length > 20);
   for (const c of cars) { assert.ok(kit[c.patch], c.patch); assert.ok(CAR_TYPES.some((t) => t.id === c.type)); assert.ok(kit[c.patch].triangles <= 2); }
 });
+
+test('a kerb car is a vehicle the player can use: its heading, model and body follow the plan', async () => {
+  const { kerbCar, kerbHeading, withoutTaken, REAL_CAR_MODELS } = await import('./kerb-cars.mjs');
+  const { vehicleBody, vehicleCircles } = await import('../street-vehicles.mjs');
+  // The kit's nose is +z turned by `angle`; the game's forward is (sin h, -cos h).
+  for (const angle of [0, 0.7, Math.PI / 2, -2.2, Math.PI]) {
+    const h = kerbHeading(angle);
+    assert.ok(Math.abs(Math.sin(h) - Math.sin(angle)) < 1e-9 && Math.abs(-Math.cos(h) - Math.cos(angle)) < 1e-9);
+  }
+  for (const t of CAR_TYPES) assert.ok(REAL_CAR_MODELS[t.id], 'every kit car has a fleet model: ' + t.id);
+  const box = [-1500, 500, -1000, 1000];
+  const { cars } = planKerb(box, { roads, rules: new Map(), degree: new Map(), ground: flat });
+  assert.ok(cars.length > 20);
+  for (const c of cars.slice(0, 40)) {
+    const k = kerbCar(c);
+    assert.equal(kerbCar(c), k, 'made once per car');
+    assert.equal(k.key, 'kerb:' + c.id);
+    assert.equal(k.model.id, REAL_CAR_MODELS[c.type]);
+    assert.deepEqual([k.x, k.z, k.state.x, k.state.z, k.state.heading], [c.x, c.z, c.x, c.z, k.heading]);
+    // The driven car stands where the kerb's own obstacle circles are: the same line, nose first.
+    const fx = Math.sin(c.angle), fz = Math.cos(c.angle);
+    const [tail, , nose] = vehicleCircles({ state: k.state, model: k.model });
+    assert.ok((nose.x - tail.x) * fx + (nose.z - tail.z) * fz > 0);
+    assert.ok(Math.abs((nose.x - tail.x) * fz - (nose.z - tail.z) * fx) < 1e-6);
+    // The walker's body is the shape a parked car gives (vehicleBody), on the kerb car's own length.
+    const like = vehicleBody({ id: k.key, state: { ...k.state, speed: 0, lateral: 0 }, model: k.model });
+    assert.equal(k.body.kind, like.kind);
+    assert.equal(k.body.height, like.height);
+    assert.equal(k.body.box.heading, like.box.heading);
+    assert.equal(k.body.box.hw, like.box.hw);
+    assert.equal(k.body.box.hl, c.half);
+  }
+  const taken = new Set([cars[3].id]);
+  assert.equal(withoutTaken(cars, new Set()), cars);
+  const left = withoutTaken(cars, taken);
+  assert.equal(left.length, cars.length - 1);
+  assert.ok(!left.includes(cars[3]));
+});

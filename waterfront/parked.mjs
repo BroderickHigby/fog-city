@@ -7,9 +7,12 @@ import {
   overlapsVehicleHeight,
   vehicleBody,
   receiveVehicleImpulse,
+  kickRock,
+  stepRock,
+  keepClearOf,
 } from './street-vehicles.mjs';
 import { makeCar, stepCar } from '../src/sim/car.ts';
-import { SIM_VERSION } from '../src/sim/contract.ts';
+import { SIM_VERSION, DT } from '../src/sim/contract.ts';
 import { makePath, pathPoint } from '../src/sim/roads.ts';
 import { circleBlockedBand, meshGroundHeight } from '../src/sim/world.ts';
 import { propsNear } from '../src/sim/props.ts';
@@ -106,19 +109,22 @@ export function createParked(world, roads, route, parking) {
     }
     return out;
   }
-  function update(contacts) {
+  /** `people(point)`: the people near a point (circles with `person`); a shoved car stops short of them. */
+  function update(contacts, people = () => []) {
     for (const v of cars) {
       const hit = contacts.find((h) => h.key === v.id);
-      if (!v.awake && !hit) continue;
+      if (!v.awake && !hit && !v.rock) continue;
       const c = hit && v.body ? receiveVehicleImpulse(v, hit) : v.state;
-      const fixed = propsNear(world, c.x, c.z, 9).map((p) => ({
+      if (c !== v.state) v.rock = kickRock(v.rock, v.state, c);
+      v.rock = stepRock(v.rock, DT);
+      const fixed = [...keepClearOf(people(c)), ...propsNear(world, c.x, c.z, 9).map((p) => ({
         x: p.x,
         z: p.z,
         r: p.r,
         person: false,
-      }));
+      }))];
       v.state = stepCar(world, c, brake, fixed, 1, [], v.model.dimensions, SIM_VERSION, undefined, v.rideSurface);
-      v.awake = Math.abs(v.state.speed) + Math.abs(v.state.lateral) + Math.abs(v.state.yawRate) > 0.025;
+      v.awake = Math.abs(v.state.speed) + Math.abs(v.state.lateral) + Math.abs(v.state.yawRate) > 0.025 || Boolean(v.rock);
     }
   }
   function open(x, z, clearance = 4.8) {
@@ -138,6 +144,7 @@ export function createParked(world, roads, route, parking) {
     reset() {
       for (const v of cars) {
         v.state = v.home;
+        v.rock = null;
         v.awake = false;
         v.body = null;
       }

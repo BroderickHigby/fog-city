@@ -198,7 +198,7 @@ import { createParked } from './parked.mjs';
 import { createParkedView, PARKED_COLORS } from './parked-view.js';
 import { sportsVehicles, vehicleCircles } from './street-vehicles.mjs';
 import { parkedTint, placeShowCars, rideRecord, sportsNear, bodyDistance } from './sports-cars.mjs';
-import { createFamilyRideView, createTramView, createTargetMarker, createPrompt, ringBell, createWalkOffs, pickTarget, promptFor, tramSetting, familyName, TAKE_SPEED, REACH } from './any-car/index.js';
+import { createFamilyRideView, createTramView, createTargetMarker, createPrompt, ringBell, createWalkOffs, pickTarget, promptFor, footGuide, tramSetting, familyName, TAKE_SPEED, REACH, GUIDE_RANGE } from './any-car/index.js';
 import { SERVICE as STREETCAR_SERVICE } from './streetcar/layout.mjs';
 import { createDriverTakeover, markOccupied, takeRate } from './driver-takeover/index.js';
 import { createEmbarcaderoMetro } from './metro/index.js';
@@ -214,6 +214,7 @@ import { createBikeShareLayer } from './bike-share-layer.js';
 import { createPatioLayer } from './patio-layer.js';
 import { createVoiceBudget } from './voice-budget.mjs';
 import { menuItems, stepMenuFocus } from './menu-nav.mjs';
+import { track } from './analytics.mjs';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -682,6 +683,7 @@ async function start() {
     streetAudio?.horn(false);
   }
   function startFlight(at = walking.player ?? car, districtId = null) {
+    if (mode === 'intro') track('game_start', { mode: 'flight', area: startId ?? 'default', picked: Boolean(viewName) });
     returnMode = mode;
     returnFov = camera.fov;
     clearMotion();
@@ -742,10 +744,11 @@ async function start() {
   const foot = (...names) => names.some((key) => keys.has(key));
   let race = null; // Race Dax (waterfront/race), made once the taximeter is there
   let cablecarJump = null; // the cable car jump: riders, ?trailer=cablecar-jump (waterfront/cablecar-jump)
-  function nearbyObjects(point) {
+  // (onFoot: the kerb cars come with their bodies, so the walker can jump onto one)
+  function nearbyObjects(point, onFoot = false) {
     const shopLeaves = pier39.shopDoors.nearby(point);
     return [...runClub.nearby(point), ...streetFurniture.nearby(point), ...shopLeaves, ...(neighborhoodWalkers?.nearby(point) ?? []), ...westBluff.nearby(point), ...lagoonWalk.nearby(point), ...turnaround.nearby(point), ...hydePier.nearby(point), ...bakeryCourt.nearby(point), ...wharfWheels.nearby(point), ...skyStarBoarding.nearby(point), ...pier41Plaza.nearby(point), ...littleEmbarcadero.nearby(point), ...street.nearby(point), ...presidio.nearby(point), ...southWaterfront.nearby(point), ...rincon.nearby(point),
-      ...publicArt.nearby(point), ...parked.nearby(point), ...traffic.nearby(point), ...streetcars.nearby(point), ...cablecars.nearby(point), ...metro.nearby(point), ...strayNearby(point), ...city.streetLife.nearby(point), ...(race?.obstacles(point) ?? [])];
+      ...publicArt.nearby(point), ...parked.nearby(point), ...traffic.nearby(point), ...streetcars.nearby(point), ...cablecars.nearby(point), ...metro.nearby(point), ...strayNearby(point), ...city.streetLife.nearby(point, { fixed: Boolean(race?.locked?.()), onFoot }), ...(race?.obstacles(point) ?? [])];
   }
   // Cars taken from traffic and left where the player got out (waterfront/any-car): each is drawn
   // by its own driven view and is a fixed obstacle until the player drives it again.
@@ -774,7 +777,7 @@ async function start() {
   }
   const restaurant = addRestaurantDoors(scene);
   const walking = createOnFoot(scene, {...footWorld,walkableGround:(x,z)=>footWorld.walkableGround?.(x,z) ?? pierFloor(x,z) ?? coffeeFloor(x,z) ?? restaurantFloor(x,z) ?? westBluff.deckAt(x,z) ?? beachWalkingGround(x,z)}, !low, point => [
-    ...restaurant.nearby(point), ...nearbyObjects(point), ...museumFootObstacles(point), ...city.frontageFootObstacles(point),
+    ...restaurant.nearby(point), ...nearbyObjects(point, true), ...museumFootObstacles(point), ...city.frontageFootObstacles(point),
     ...(promenade?.state.people ?? []).filter(p => Math.hypot(p.x-point.x, p.z-point.z) < 4).map(p => ({x:p.x, z:p.z, r:.32, person:true})),
   ], footPavement, footSupportHeight,
   // Every vehicle body near the walker whatever its height: a walker on a roof still stands on it.
@@ -988,7 +991,7 @@ async function start() {
   }
   // One rule for in and out (waterfront/any-car): F (or E) gets the walker into the nearest
   // vehicle and the driver out of the current one. The prompt says what it does right now.
-  let actTarget = null, actPrompt = { label: '', action: null }, tramRefused = 0, bellCount = 0, takenCount = 0;
+  let actTarget = null, actPrompt = { label: '', action: null }, tramRefused = 0, bellCount = 0, takenCount = 0, kerbCount = 0;
   const actMarker = createTargetMarker(scene), actPromptView = createPrompt($('hud-messages'));
   // The jump and grab keys' prompt, in the F prompt's style just above it.
   const movePromptView = document.createElement('div');
@@ -1016,6 +1019,8 @@ async function start() {
       if (v.taken || !v.active || !near(v, p, REACH) || Math.hypot(v.state.speed, v.state.lateral ?? 0) >= TAKE_SPEED) continue;
       list.push({ kind: 'traffic', d: bodyDistance(v, p.x, p.z), v, name: familyName(v.model.id) });
     }
+    // A car parked along the kerb (waterfront/street-life kerb-cars): F drives it off as any parked car.
+    for (const k of city.streetLife.kerbCarsNear(p, REACH + 4)) list.push({ kind: 'kerb', d: bodyDistance(k, p.x, p.z), v: k, name: familyName(k.modelId) });
     const dax = race.takeable(p, REACH);
     if (dax) list.push({ kind: 'sports', d: bodyDistance(dax, p.x, p.z), v: dax, occupied: true, name: 'Dax\'s Spider' });
     const tram = streetcars.boardable(p, REACH, TAKE_SPEED);
@@ -1038,6 +1043,7 @@ async function start() {
     else if (t.kind === 'sports') approachRide(t.v);
     else if (t.kind === 'family') enterRide(t.v);
     else if (t.kind === 'traffic') takeTraffic(t.v);
+    else if (t.kind === 'kerb') takeKerb(t.v);
     else if (t.kind === 'tram') boardTram(t.tram);
     else if (t.kind === 'cable') boardTram(t.tram, 'cable');
     return true;
@@ -1054,6 +1060,23 @@ async function start() {
     v.state = { ...v.state, x: v.state.x + 1e5, z: v.state.z + 1e5, speed: 0, lateral: 0, yawRate: 0 };
     takenCount++;
     walkOffs.add(state, v.model);
+    enterRide(record);
+  }
+  /**
+   * A car parked along the kerb (street-life): once its driven view has loaded, the kerb's copy
+   * goes for good and the car is the player's, a stray wherever it is left afterwards.
+   */
+  async function takeKerb(k) {
+    if (rideLoading || riding || staged || doorWalk || doorBusy()) return;
+    const id = k.key;
+    rideLoading = true;
+    try { await rideView(id, k.model); }
+    catch (error) { console.warn('Kerb car unavailable', error); return; }
+    finally { rideLoading = false; }
+    if (!walking.player || riding || staged || doorWalk || doorBusy() || !city.streetLife.take(k.key)) return;
+    const state = makeCar(k.x, k.z, k.heading, ground(k.x, k.z));
+    const record = { id, model: k.model, mass: k.model.mass, state, home: state, seed: 0, paint: new T.Color().setRGB(k.color[0], k.color[1], k.color[2]), awake: false, stray: true, viewKey: id, fromKerb: k.planId };
+    kerbCount++;
     enterRide(record);
   }
   /** The player's place on a streetcar: the car's own pose, as the vehicle `car` follows. */
@@ -1421,6 +1444,7 @@ async function start() {
     if (entering) {
       chase(car, 0, true);
       sound();
+      track('game_start', { mode: next === 'tour' ? 'ride_along' : 'drive', area: startId ?? 'default', picked: Boolean(viewName) });
     }
     menu(false);
     lastHud = -1;
@@ -1707,9 +1731,22 @@ async function start() {
       keys.add(key);
     } else keys.delete(key);
   }
+  // On a Mac, a key held while Command goes down (Cmd+Shift+4 for a screenshot, Cmd+Tab, Cmd+`) never gets
+  // its keyup, and the window may keep its focus: the car would steer or drive on by itself until the key is
+  // pressed again (owner, 2026-12-04: "stuck and always turning right"). Command lets go of every driving key.
+  function releaseDrivingKeys() {
+    parkedTapAt = null;
+    keys.clear();
+    streetAudio?.horn(false);
+    keySteer = 0;
+    keyPedal = 0;
+    cameraInput.setRear(false);
+    flight.clear();
+  }
   addEventListener('keydown', (event) => {
     const k = event.key.toLowerCase();
-    if (mode === 'intro' || recovery.open || event.altKey || event.metaKey || event.ctrlKey) return;
+    if (event.key === 'Meta' || event.metaKey) { releaseDrivingKeys(); return; }
+    if (mode === 'intro' || recovery.open || event.altKey || event.ctrlKey) return;
     if (event.target instanceof HTMLSelectElement && ['arrowup','arrowdown','arrowleft','arrowright',' ','enter','home','end'].includes(k)) return;
     if (mode === 'flight') {
       if (k === 'escape' && !event.repeat) { event.preventDefault(); leaveFlight(); }
@@ -1768,6 +1805,7 @@ async function start() {
     if (k === 'escape') menu($('options').hidden);
   });
   addEventListener('keyup', (e) => {
+    if (e.key === 'Meta') { releaseDrivingKeys(); return; }
     if (mode === 'flight') { flight.key(e.key.toLowerCase(), false); return; }
     if (e.key.toLowerCase() === 's' && parkedTapAt !== null) {
       const tapped = performance.now() - parkedTapAt < tapWindow && keys.size === 1;
@@ -1892,6 +1930,7 @@ async function start() {
       fare.settled=true;
       nextDispatchTick=simTick+120;
       lastReceipt={amount:priceFare(fare),quote:fare.quoteCents,metres:Math.round(fare.metres),depleted:!!fare.depleted};
+      track('fare_complete',{mode:mode==='tour'?'ride_along':'drive',cents:lastReceipt.amount,metres:lastReceipt.metres});
       meter.settle(fare).then(()=>{lastHud=-1;});
     }
     if (mode === 'tour' && !fareTarget(fare) && !lettingRiderOut() && simTick>=nextDispatchTick) {
@@ -2017,9 +2056,12 @@ async function start() {
     tireSound = Math.max(...tires.map((t) => t.sound));
     street.update(DT, contacts);
     southWaterfront.impact(DT,contacts);
-    parked.update(contacts);
+    // (a car the cab shoved stops short of anyone near it: street-vehicles.mjs keepClearOf)
+    const peopleNear = (p) => { const out = nearbyObjects(p).filter((o) => o.person); if (walking.player) out.push({ x: walking.player.x, z: walking.player.z, r: .4, person: true }); return out; };
+    parked.update(contacts, peopleNear);
+    city.streetLife.step?.(contacts, world, DT, peopleNear); // (the neighborhood kerb cars the cab shoved: street-life/kerb-cars.mjs)
     race.impacts(contacts);
-    traffic.update(contacts, car, simTick, movingPeople);
+    traffic.update(contacts, car, simTick, movingPeople, [], peopleNear);
     crossings?.step(car, traffic.vehicles, simTick);
     // On a streetcar W and S set its speed along its own track; the service keeps the spacing.
     let driven = null, cableDriven = null;
@@ -2180,11 +2222,36 @@ async function start() {
     const s = Math.sin(c.heading), co = Math.cos(c.heading), out = halfWidth + 0.35;
     return { x: c.x - co * out + s * 0.3, y: c.y, z: c.z - s * out - co * 0.3, top: height + 0.55 };
   }
+  /** The nearest car the walker can drive but is not yet beside (parked rides, strays, kerb cars within 30 m, a stopped traffic car), or null. */
+  function guideTarget() {
+    const p = walking.player;
+    if (!p || walking.busy) return null;
+    const far = (v, r) => Math.abs(v.state.x - p.x) > r || Math.abs(v.state.z - p.z) > r;
+    const list = [];
+    for (const v of parked.cars) {
+      if (v.taken || far(v, GUIDE_RANGE)) continue;
+      list.push({ kind: v.model.sports ? 'sports' : 'family', d: bodyDistance(v, p.x, p.z), v,
+        name: v.model.sports ? SPORTS_RIDES[v.model.id]?.name : familyName(v.model.id) });
+    }
+    for (const { record: v } of strays) if (!far(v, GUIDE_RANGE)) list.push({ kind: 'family', d: bodyDistance(v, p.x, p.z), v, name: familyName(v.model.id) });
+    for (const k of city.streetLife.kerbCarsNear(p, GUIDE_RANGE)) list.push({ kind: 'kerb', d: bodyDistance(k, p.x, p.z), v: k, name: familyName(k.modelId) });
+    // A traffic car only while it stands (it can be taken under TAKE_SPEED), and only close by.
+    for (const v of traffic.vehicles) {
+      if (v.taken || !v.active || far(v, 30) || Math.hypot(v.state.speed, v.state.lateral ?? 0) >= TAKE_SPEED / 2) continue;
+      list.push({ kind: 'traffic', d: bodyDistance(v, p.x, p.z), v, name: 'stopped ' + familyName(v.model.id) });
+    }
+    return pickTarget(list, GUIDE_RANGE);
+  }
+  let guideCar = null;
   function updatePrompt() {
     const busy = doorBusy() || Boolean(doorWalk) || Boolean(staged) || rideLoading;
     actTarget = walking.player ? interactTarget() : null;
     const speed = car.grounded ? Math.hypot(car.speed, car.lateral) : Infinity;
-    actPrompt = promptFor({ onFoot: Boolean(walking.player), target: actTarget, vehicle: riding?.tram ? (riding.tram.system === 'cable' ? (riding.tram.gripman ? 'grip' : 'cable') : 'tram') : riding ? 'car' : 'taxi', speed, busy, name: actTarget?.name });
+    // On foot with nothing in reach: point at what is near and works (waterfront/any-car footGuide).
+    guideCar = walking.player && !actTarget && !busy && !race.racing() ? guideTarget() : null;
+    const guide = walking.player && !actTarget && !busy ? footGuide({ drivable: guideCar, racing: race.racing(), fare: Boolean(fareTarget(fare)),
+      taxi: taxiPark || riding ? null : Math.hypot(walking.player.x - car.x, walking.player.z - car.z) }) : '';
+    actPrompt = promptFor({ onFoot: Boolean(walking.player), target: actTarget, vehicle: riding?.tram ? (riding.tram.system === 'cable' ? (riding.tram.gripman ? 'grip' : 'cable') : 'tram') : riding ? 'car' : 'taxi', speed, busy, name: actTarget?.name, guide });
     if (!walking.player && !riding && !busy && (promenade?.holdCab() || door.fraction > 0)) actPrompt = { label: 'Wait for your rider', action: null };
     if (riding?.tram && performance.now() < tramRefused) actPrompt = { label: 'No room to step off here', action: null };
     if (race.locked() && !walking.player && !race.canLeave(car)) actPrompt = { label: '', action: null };
@@ -2359,7 +2426,7 @@ async function start() {
     // The driver of an occupied car: pulled out, down on the pavement, up, and away.
     takeover.frame(dt, { fast: hurryHeld(currentPad()), camera });
     if (mode === 'intro' || mode === 'flight') { actTarget = null; actPromptView.hide(); }
-    actMarker.show(markerAt(actTarget), dt);
+    actMarker.show(markerAt(actTarget ?? guideCar), dt);
     if (mode === 'flight' && seconds-lastHud > .15) {
       $('flight-place').textContent = instruments.placeAt(flight.pose);
       lastHud = seconds;
@@ -2513,6 +2580,7 @@ async function start() {
         return {
           parked: parked.cars.filter(v => !v.taken && d(v) < r).map(v => ({ id: v.id, model: v.model.id, sports: Boolean(v.model.sports), x: v.state.x, z: v.state.z, y: v.state.y, heading: v.state.heading, halfWidth: v.model.dimensions.halfWidth, d: d(v) })).sort((a, b) => a.d - b.d),
           traffic: traffic.vehicles.filter(v => !v.taken && v.active && d(v) < r).map(v => ({ id: v.id, model: v.model.id, x: v.state.x, z: v.state.z, heading: v.state.heading, speed: v.state.speed, halfWidth: v.model.dimensions.halfWidth, d: d(v) })).sort((a, b) => a.d - b.d),
+          kerb: city.streetLife.kerbCarsNear({ x, z }, r).map(k => ({ id: k.id, model: k.modelId, x: k.x, z: k.z, y: k.y, heading: k.heading, halfWidth: k.model.dimensions.halfWidth, d: Math.hypot(k.x - x, k.z - z) })).sort((a, b) => a.d - b.d),
           streetcars: streetcars.state.cars.map(c => ({ id: c.id, ...(({ x, z, y, heading, tx, tz, v, mode }) => ({ x, z, y, heading, tx, tz, v, mode }))(streetcars.pose(c.id)) })),
           cablecars: cablecars.state.cars.map(c => ({ id: c.id, ...(({ x, z, y, heading, tx, tz, v, mode, s }) => ({ x, z, y, heading, tx, tz, v, mode, s }))(cablecars.pose(c.id)) })),
         };
@@ -2559,11 +2627,12 @@ async function start() {
         onFoot: walking.player && {...walking.player, avatarVisible:walking.visible, move:walking.move, movePrompt:movePromptLabel, movePromptShown:!movePromptView.hidden},
         vehicle: riding?.record.model.id ?? 'taxi',
         anyCar: { target: actTarget ? { kind: actTarget.kind, d: +actTarget.d.toFixed(2), id: actTarget.v?.id ?? actTarget.tram?.id ?? null, name: actTarget.name ?? null } : null,
+          guide: guideCar ? { kind: guideCar.kind, d: +guideCar.d.toFixed(2), name: guideCar.name ?? null } : null,
           prompt: actPrompt.label, promptShown: !actPromptView.el.hidden, action: actPrompt.action, marker: actMarker.group.visible,
           riding: riding ? (riding.tram ? 'tram' : riding.view.family ? 'family' : 'sports') : null, record: riding?.record.id ?? null,
           drive: riding?.view.drive ? { ...riding.view.drive, dimensions: undefined } : null,
           tram: riding?.tram ? { ...riding.tram, pose: (riding.tram.system === 'cable' ? cablecars : streetcars).pose(riding.tram.id) && (({ x, z, v, mode, hold, s, leg }) => ({ x, z, v, mode, hold, s, leg }))((riding.tram.system === 'cable' ? cablecars : streetcars).pose(riding.tram.id)) } : null,
-          bells: bellCount, taken: takenCount, strays: strays.map(st => ({ id: st.record.id, x: st.record.state.x, z: st.record.state.z })), walkOffs: walkOffs.info(),
+          bells: bellCount, taken: takenCount, kerbTaken: kerbCount, strays: strays.map(st => ({ id: st.record.id, x: st.record.state.x, z: st.record.state.z })), walkOffs: walkOffs.info(),
           walkButton: $('walk').textContent, hint: Boolean(document.getElementById('act-hint')) },
 
         taxiParked: taxiPark ? { ...taxiPark.car } : null,
