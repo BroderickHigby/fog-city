@@ -100,7 +100,12 @@
 // v27: measured side activities (Coit Recon, taxi fares, timed runs), collapsed robot projectile
 // silhouettes, physical 5 m junction hulls and robot weather scaling. Optional activity state
 // starts only when a run is booked; v26-and-earlier replays keep the old rules.
-export const SIM_VERSION = 27;
+// v28: three standing traffic jams are broken (agents.ts FLOW_VERSION): a pass stalled part-way out
+// plans again from where it stands (PassState.lat0, optional), a red light far ahead no longer
+// holds a robotaxi behind a vehicle it may go round, and a robot told to stand while part-way over a
+// street crossing walks on to the kerb first (agents/runtime.ts). No field rewrite: the save
+// upgrade only restamps; v27-and-earlier replays keep the old rules.
+export const SIM_VERSION = 28;
 export const TICK_HZ = 60;
 export const DT = 1 / 60;
 
