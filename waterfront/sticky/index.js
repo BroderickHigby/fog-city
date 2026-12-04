@@ -12,7 +12,7 @@
 // S6: ride along (the game's own tour) with one tap to take the wheel, one marker on the map at all
 //     times, and one-thumb steering help on a phone (thumb-help.mjs).
 import { buildCourse } from '../race/courses.mjs';
-import { gridSlots } from '../race/field.mjs';
+import { gridSlots, OPENING_SLOT } from '../race/field.mjs';
 import { toLocal } from '../../src/geo/project.ts';
 import { OPENING_COURSE, OPENING_SIGHTS, SIGHT_SHOW, sightAt, openingWanted, needsGridPlace } from './opening-course.mjs';
 import { createStyle, stepStyle, multiplier, LABELS } from './combo.mjs';
@@ -86,7 +86,7 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** The player's place on the opening race's grid (Beach St by Pier 39): { x, z, heading }, or null without the course. */
 export function openingGrid(roads) {
-  try { return roads ? gridSlots(buildCourse(roads, OPENING_COURSE))[3] : null; } catch { return null; }
+  try { return roads ? gridSlots(buildCourse(roads, OPENING_COURSE))[OPENING_SLOT] : null; } catch { return null; }
 }
 
 export function attachSticky(ctx) {
