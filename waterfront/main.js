@@ -1557,7 +1557,7 @@ async function start() {
   const raceBlocked = () => fareTarget(fare) || lettingRiderOut() ? 'fare'
     : walking.player || doorWalk || doorBusy() || staged || rideLoading ? 'foot'
       : mode !== 'driver' || riding?.tram ? 'mode' : waterCrash.info().phase !== 'driving' ? 'busy' : null;
-  function recover() { const p = race.racing() ? race.respawn() : undefined; if (recoverCab(p) && p?.speed) car = { ...car, speed: p.speed }; }
+  function recover() { const p = race.reset(); if (p === null) return; if (recoverCab(p) && p?.speed) car = { ...car, speed: p.speed }; }
   let lastReceipt=null, nextDispatchTick = 0, nearbyHail = null, pullOverArmed = false, curbDwell = 0, farePadHeld = false;
   const canLoad = target => clearFareStop(world, curbs, parked, target);
   const canPlanLoad = target => clearFareStop(world, dispatchCurbs, parked, target);

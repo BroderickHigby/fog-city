@@ -92,8 +92,10 @@ export function createPlaygroundView(scene, ground) {
   }
 
   let clock = 0;
-  /** Each frame: `eye` the camera position; `active` the running challenge's id (its own marker hides) or null; `hidden` all markers off. */
-  function update(dt, eye, { active = null, hidden = false, targetAt = null } = {}) {
+  /** Each frame: `eye` the camera position; `active` the running challenge's id (its own marker hides) or null; `hidden` all markers off;
+   * `quiet` (a fare is on): the light columns off, so the fare's own column is the one light that says where to go (owner,
+   * 2026-12-03: "a large light comes up in front of me but doesn't direct where i need to go"); the rings and badges stay. */
+  function update(dt, eye, { active = null, hidden = false, targetAt = null, quiet = false } = {}) {
     clock += dt;
     for (const [id, m] of markers) {
       const d = Math.hypot(m.g.position.x - eye.x, m.g.position.z - eye.z), air = eye.y - m.y;
@@ -105,6 +107,7 @@ export function createPlaygroundView(scene, ground) {
       m.badge.position.y = 5 + Math.min(40, d * 0.02);
       const w = Math.max(1, Math.min(6, d / 160 + air / 200));
       m.column.scale.set(w, 1, w); m.core.scale.set(w, 1, w);
+      m.column.visible = m.core.visible = !quiet;
       m.ring.material.opacity = 0.55 + 0.3 * Math.sin(clock * 3 + id.length);
       void id;
     }

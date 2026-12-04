@@ -15,7 +15,7 @@
 // box; when the player takes his car he runs to the player's taxi, takes it and races on in it
 // (swap.mjs, through main.js's body.taxi); the money settles at the line as the stake card says.
 import * as T from 'three';
-import { createRaceState, stepRace, requestRace, startNow, stopRace, restartCountdown, locked, brakesHeld, racing, noticeOpen, STAKE_CARD, STAKE_CENTS, LINES, TIMING, HZ } from './state.mjs';
+import { createRaceState, stepRace, requestRace, startNow, stopRace, restartCountdown, locked, brakesHeld, racing, resetKind, noticeOpen, STAKE_CARD, STAKE_CENTS, LINES, TIMING, HZ } from './state.mjs';
 import { START, startButton, startWhere, arrivalPlan, arrivalAt } from './start.mjs';
 import { createWaypoints } from './waypoints-view.js';
 import { COURSE, finishMetre, gridPoses, createProgress, advanceProgress, crossed, standings, respawnPose, respawnSpeed, RESPAWN, raceClock, wrongWay, createHelp, stepHelp, upright } from './course.mjs';
@@ -229,6 +229,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   const standingsHud = createStandingsHud();
   const menu = createCourseMenu({ onPick: (id) => pickCourse(id) });
   let pendingPick = null, lastCar = null;
+  let gridPose = null; // (the player's grid slot this race: where R puts the car on the grid and in the countdown)
   /** A course picked from the list: the race starts there (the grid at its start; far away, the player is taken there). */
   function pickCourse(id) {
     if (state.phase !== 'idle' && state.phase !== 'offered') return false;
@@ -313,6 +314,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         case 'caption': if (!(rematch && rematch.rival !== 'dax' && e.who === 'Dax')) say(e.who, e.text); break;
         case 'offer': ensureView(); break;
         case 'accept':
+          gridPose = null;
           // (after a car taken from him Dax has a new one: a new record and a new view)
           if (stolen) { record = newRecord(); view = null; loading = null; stolen = null; }
           daxOut = false; swap = null; leaveTaxi();
@@ -341,7 +343,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           fieldViews.prepare(others);
           if (dax) record.state = dax.car;
           const slot = gridSlots(gridCourse)[order.player];
-          onGrid({ x: slot.x, z: slot.z, heading: slot.heading, y: ground(slot.x, slot.z) }, course.north ? north : route);
+          gridPose = { x: slot.x, z: slot.z, heading: slot.heading, y: ground(slot.x, slot.z) };
+          onGrid(gridPose, course.north ? north : route);
           you = { ...createProgress(slot.s) };
           crossedAt = new Map(); dnfAfter = null; fieldResult = null;
           arrival = null;
@@ -388,6 +391,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           break;
         }
         case 'end':
+          gridPose = null;
           forfeit.end();
           story.cancel();
           car3 = settleRaceCar(car3);
@@ -1018,6 +1022,11 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     courseList: () => (menu.isOpen() ? menu.items() : null),
     courses: () => courses.map((c) => ({ id: c.id, name: c.name, km: +(c.length / 1000).toFixed(2), laps: c.laps, closed: c.closed, start: { x: c.startPose.x, z: c.startPose.z } })),
     stop(car = null) { if (story.chasing()) { story.letGo(); return; } const r = stopRace(state); state = r.state; handle(r.events, car); },
+    /** R: the pose to put the car at (race respawn, grid slot), undefined for the street pose, or null (wait: the grid fades in). */
+    reset() {
+      const k = resetKind(state);
+      return k === 'respawn' ? this.respawn() : k === 'grid' ? (gridPose ? { ...gridPose } : null) : undefined;
+    },
     /**
      * The race R key: back on the route behind the last counted metre, rolling (M3): the speed is
      * the larger of 12 m/s and 60% of the speed one second before; no car contact for 1.5 s.

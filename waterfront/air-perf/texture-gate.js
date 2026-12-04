@@ -61,7 +61,7 @@ export const SLOTS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap
   'lightMap', 'specularMap', 'displacementMap', 'clearcoatNormalMap', 'clearcoatMap', 'clearcoatRoughnessMap',
   'sheenColorMap', 'sheenRoughnessMap', 'transmissionMap', 'thicknessMap', 'specularIntensityMap', 'specularColorMap',
   'iridescenceMap', 'iridescenceThicknessMap', 'anisotropyMap', 'matcap', 'gradientMap'];
-/** Medium and Low (air-perf 3): a map this many pixels on a side or more arrives at half its size (a quarter of
+/** Low (air-perf 3; Medium too until 2026-12-03, now only on ?texHalf=1): a map this many pixels on a side or more arrives at half its size (a quarter of
  *  the upload and of the GPU memory) once the menu is playable. A 2048 px facade trim took 33 to 120 ms to
  *  upload at CPU x3; some 30 of them arrive in the first 20 s of the ride along. Mipmaps make the two the
  *  same picture from a few metres away. The start's own maps (before the first frame) keep their size. */

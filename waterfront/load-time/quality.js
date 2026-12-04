@@ -6,19 +6,20 @@
 // when a first visit drops frames.
 //
 //                      High                  Medium                 Low (main.js, ?quality=low)
-//   pixel ratio        up to 1.5             1.0                    1.0
+//   pixel ratio        up to 1.5             up to 1.5              1.0
 //   anti-aliasing      MSAA                  2x (look picture)      off
 //   ambient occlusion  12 taps               8 taps                 off
-//   sun shadow map     3072 px (look)        1024 px                no shadows
+//   sun shadow map     3072 px (look)        3072 px (look)         no shadows
+//   large textures     full size             full size              half size (air-perf/texture-gate.js)
 //   sky and water      full atmosphere       full atmosphere        light sky (low-sky.js)
 //   wet road mirror    on (auto)             on (auto)              off
 //   pedestrians        all                   all                    62 %
 //   draw distance      14 km, whole skyline  same                   same
 //   tree density       all trees             same                   same
 // Medium is High with the first rows lowered: main.js reads only "low", so Medium runs the
-// High path and this module lowers those settings (anti-aliasing at context creation, the rest in
-// applyQuality once the renderer exists, the shadow map size when the sun appears; the look's
-// own Medium row, look/settings.js, for the picture's MSAA and ambient occlusion).
+// High path and this module lowers anti-aliasing at context creation; the look's own Medium row
+// (look/settings.js) lowers the picture's MSAA and ambient occlusion. Pixel ratio, shadow map and
+// texture size are High's (2026-12-03: the lowered ones made cars and shadows visibly soft).
 // High and Cinematic (?quality=cinema) keep every setting they had.
 export const LEVELS = Object.freeze(['low', 'medium', 'high']);
 const KEY = 'fogcity.quality';
@@ -88,7 +89,8 @@ export function qualityLevel(search = typeof location === 'undefined' ? '' : loc
   if (LEVELS.includes(saved)) return saved;
   const byGpu = gpuClassLevel(gpu ?? (typeof window === 'undefined' ? '' : gpuName(search)), typeof navigator === 'undefined' ? 0 : navigator.hardwareConcurrency);
   const auto = storedAuto();
-  return LEVELS.includes(auto) && LEVELS.indexOf(auto) < LEVELS.indexOf(byGpu) ? auto : byGpu;
+  // (the watch's saved level: a lower one after slow frames, or High for a Medium machine whose frames were healthy)
+  return LEVELS.includes(auto) && (LEVELS.indexOf(auto) < LEVELS.indexOf(byGpu) || (auto === 'high' && byGpu === 'medium')) ? auto : byGpu;
 }
 
 const source = typeof window === 'undefined' ? 'flag' : qualitySource();
@@ -114,31 +116,13 @@ if (typeof window !== 'undefined') {
   }
 }
 
-/** Medium's settings on the running game (called once from trackLoads). */
-export function applyQuality({ scene, renderer }) {
-  if (level !== 'medium') return;
-  renderer.setPixelRatio(1);
-  renderer.setSize(innerWidth, innerHeight);
-  addEventListener('resize', () => renderer.setPixelRatio(1));
-  // The sun is made later in the start: lower its shadow map when it appears, before its first shadow.
-  const lower = () => {
-    let found = false;
-    scene.traverse((o) => {
-      if (o.isDirectionalLight && o.castShadow) {
-        if (o.shadow.mapSize.x > 1024) {
-          o.shadow.mapSize.set(1024, 1024);
-          o.shadow.map?.dispose(); o.shadow.map = null;
-        }
-        // (air-perf 3: a sun already at 1024 px also ends the watch; before, the whole scene was walked
-        // 20 times a second for two minutes when the look had made it 1024 px itself)
-        found = true;
-      }
-    });
-    return found;
-  };
-  const timer = setInterval(() => { if (lower()) clearInterval(timer); }, 50);
-  setTimeout(() => clearInterval(timer), 120000);
-}
+/**
+ * Medium's settings on the running game (called once from trackLoads). Nothing since 2026-12-03: Medium keeps
+ * High's pixel ratio (up to 1.5) and its 3072 px sun shadow (look/settings.js). At pixel ratio 1 and 1024 px
+ * every edge and every shadow was soft on a Retina screen, and Safari runs every Mac at Medium (it hides the
+ * chip). A slow machine still drops to pixel ratio 1 through the frame-rate watch (air-perf/governor.js).
+ */
+export function applyQuality() {}
 
 /** A Quality select in the start menu and the drive menu; a change saves it and reloads. */
 export function installQualityMenu() {
