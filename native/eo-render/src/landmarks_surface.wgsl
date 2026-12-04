@@ -2375,8 +2375,8 @@ fn lm_authored4(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
                     let travel = min(min(wall_dist.x, wall_dist.y), size.x);
                     let inside = clamp((origin + ray * travel) / size, vec2<f32>(0.0), vec2<f32>(1.0));
                     let ceiling = lm_ss(0.72, 0.98, inside.y);
-                    let partition = lm_ss(0.0, max(fu / bay, 0.04), min(inside.x, 1.0 - inside.x));
-                    let room = mix(0.24, 0.76, inside.y) + ceiling * mix(0.14, 0.50, partition);
+                    let away_from_side = lm_ss(0.0, max(fu / bay, 0.04), min(inside.x, 1.0 - inside.x));
+                    let room = mix(0.24, 0.76, inside.y) + ceiling * mix(0.14, 0.50, away_from_side);
                     let through = 1.0 - pow(1.0 - clamp(vn, 0.0, 1.0), 5.0);
                     lit_glazing = aaa_glass_cov * through * mix(room, 0.72, max(a_bay, a_fl));
                 }
