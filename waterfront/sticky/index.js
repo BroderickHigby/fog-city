@@ -153,16 +153,22 @@ export function attachSticky(ctx) {
   async function showFinish(info) {
     const r = info.field.result, seconds = info.raceSeconds, place = r.position, of = r.order.length;
     store.opening(seconds, place);
-    let rows = [];
-    try { rows = await board.submit({ course: 'opening', name, seconds, place }); rows = (await board.top('opening', 5)) ?? rows; } catch { rows = []; }
-    opening.result = { place, of, seconds, rows: rows.length };
     const time = (s) => Math.floor(s / 60) + ':' + (s % 60).toFixed(1).padStart(4, '0');
     // (owner, 2026-12-03: "you should just get money, and then you should just continue": the result is a
     // short notice at the top that asks nothing; the purse is already on the meter, the race ends at once and
-    // the taxi drives on, fares open as on any street. T or the Start race button races again.)
-    const best = rows.length ? rows.reduce((m, row) => Math.min(m, row.seconds), Infinity) : seconds;
+    // the taxi drives on, fares open as on any street. T or the Start race button races again. Neither waits
+    // for the board: its answer only adds the best time to the notice, when it comes while the notice shows.)
     leaveRace();
-    showFinishNote(ordinal(place) + ' of ' + of, time(seconds) + (r.purse ? ' · purse +$' + Math.round(r.purse / 100) : '') + (best < seconds ? ' · best ' + time(best) : ' · your best run'));
+    const line = time(seconds) + (r.purse ? ' · purse +$' + Math.round(r.purse / 100) : '');
+    const note = showFinishNote(ordinal(place) + ' of ' + of, line);
+    let rows = [];
+    try { rows = await board.submit({ course: 'opening', name, seconds, place }); rows = (await board.top('opening', 5)) ?? rows; } catch { rows = []; }
+    opening.result = { place, of, seconds, rows: rows.length };
+    // (no rows, no claim: a board that did not answer says nothing about a best run)
+    if (rows.length && note.isConnected) {
+      const best = rows.reduce((m, row) => Math.min(m, row.seconds), Infinity);
+      note.querySelector('span').textContent = line + (best < seconds ? ' · best ' + time(best) : ' · your best run');
+    }
   }
   let finishNote = null, finishNoteTimer = 0;
   function showFinishNote(title, line) {
@@ -171,6 +177,7 @@ export function attachSticky(ctx) {
       el('i', { textContent: 'Keep driving · E finds a fare' }));
     layer.append(finishNote);
     finishNoteTimer = setTimeout(() => { finishNote?.remove(); finishNote = null; }, FINISH_NOTE_MS);
+    return finishNote;
   }
   function leaveRace() { clearCard(); const ph = race.info().phase; if (ph === 'result' || ph === 'banner') race.stop(get().car); }
 

@@ -233,6 +233,7 @@ try { runStore = sessionStorage; } catch { runStore = null; }
 const lastRun = restartReport(takeLastRun(runStore));
 if (lastRun) track('unexpected_restart', lastRun);
 const runRecord = createRunRecord(runStore);
+runRecord.begin({ mode: 'loading', weather: startingWeather, quality: params.get('quality') ?? 'auto' }); // (from the first moment: a loss of graphics or a restart while the city loads is on the record too)
 addEventListener('pagehide', () => runRecord.end());
 const recovery = $('game-recovery');
 let needsReload = false;
@@ -2757,7 +2758,7 @@ async function start() {
   attachDaily({ $, scene, race, meter, roads, ground, params, get: () => ({ mode, car, walking: walking.player, vehicles: traffic.vehicles, menuOpen: !$('options').hidden }), act: { chooseMode, place: (p) => recoverCab({ ...p, y: ground(p.x, p.z) }) } });
   if (startRide) await enterRide(startRide, true);
   applyWeather(true);
-  runRecord.begin({ mode, weather, quality: document.getElementById('weather-quality')?.value ?? params.get('quality') ?? 'auto' });
+  runRecord.note({ mode, weather, quality: document.getElementById('weather-quality')?.value ?? params.get('quality') ?? 'auto' });
   addEventListener('pageshow', (event) => { if (event.persisted) runRecord.begin({ mode, weather }); });
   setInterval(() => runRecord.beat({ mode, weather, racing: race.racing(), quality: document.getElementById('weather-quality')?.value ?? params.get('quality') ?? 'auto' }), CRASH_REPORT.beatMs);
   if (flightStart) startFlight(flightStart);

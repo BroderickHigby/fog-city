@@ -289,7 +289,7 @@ export function attachAlbum({ $, renderer, scene, camera, meter, ground, menu, g
       el('p', {}, line, res.cents ? el('span', { className: 'reward', textContent: '  +$' + (res.cents / 100).toFixed(0) + ' on your shift' }) : null),
       el('div', { className: 'row' }, dl));
     ui.root.append(card);
-    const gone = () => { if (!card.isConnected) return; card.remove(); URL.revokeObjectURL(url); };
+    const gone = () => { card.remove(); URL.revokeObjectURL(url); }; // (also when a newer photo or leaving photo mode took the note away first)
     setTimeout(() => { card.classList.add('going'); setTimeout(gone, 400); }, res.newly.length ? RESULT_MS.postcard : RESULT_MS.photo);
   }
   function download(blob, name) {
