@@ -139,9 +139,11 @@ fn hm_ground(world: vec3<f32>, normal: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>
         let grazing = max(0.0001 * length(ray), 0.0001);
         let denominator = select(-1.0, 1.0, projection >= 0.0) * max(abs(projection), grazing);
         let slope = normal / denominator;
-        let pixel_m = dot(ray, skyu.cam_fwd.xyz) * (2.0 * skyu.cluster.z * skyu.res.w);
-        let right = skyu.cam_right.xyz;
-        let up = skyu.cam_up.xyz;
+        // The look camera also exists with the sky passes off. Its pixel angle
+        // follows the internal render size and the inverse projection carries roll.
+        let pixel_m = dot(ray, look.cam_fwd.xyz) * look.ao_params.y;
+        let right = normalize(look.inv_view_proj[0].xyz);
+        let up = normalize(look.inv_view_proj[1].xyz);
         gx = (right.xz - ray.xz * dot(slope, right)) * pixel_m;
         gy = (ray.xz * dot(slope, up) - up.xz) * pixel_m;
     }
