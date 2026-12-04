@@ -1589,7 +1589,7 @@ async function start() {
     return !fareTarget(fare) && (state === 'boarded' || state === 'exiting' || state === 'alighting');
   }
   function acceptHail(hail) {
-    if (fareTarget(fare) || lettingRiderOut() || race.locked()) return;
+    if (fareTarget(fare) || lettingRiderOut() || race.locked() || multiplayer?.racing()) return;
     const sequence=meter.read().rides+1;
     const manual=mode==='driver';
     let trip=dispatch.booking(car,sequence,canPlanLoad,hail,manual,recentDropStreets);
@@ -2502,7 +2502,7 @@ async function start() {
         finished,
         rider?.state, lastReceipt, signalWait,
       );
-      const raceNote = walking.player ? null : race.notice();
+      const raceNote = walking.player || multiplayer?.racing() ? null : race.notice();
       if (raceNote) { $('notice').hidden = false; $('notice').textContent = raceNote; }
       cab.interior.update(car.speed, fare?.phase === 'drop' ? dollars(priceFare(fare)) : 'VACANT');
       const onboard = fare?.phase === 'drop';

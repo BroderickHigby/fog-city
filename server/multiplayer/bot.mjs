@@ -5,13 +5,13 @@
 import { pathToFileURL } from 'node:url';
 import { MP, packPose } from '../../waterfront/multiplayer/protocol.mjs';
 
-export async function startBot({ base, room, x = 0, z = 0, y = 0, radius = 12, speed = 8, name = null, finishAfterMs = 25_000, log = () => {} }) {
+export async function startBot({ base, room, x = 0, z = 0, y = 0, radius = 12, speed = 8, name = null, finishAfterMs = 25_000, propose = null, log = () => {} }) {
   const session = await (await fetch(base + '/mp/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json();
   if (name) await fetch(base + '/mp/me', { method: 'PATCH', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + session.token }, body: JSON.stringify({ name }) });
   const ws = new WebSocket(base.replace(/^http/, 'ws') + '/mp/room/' + room);
   const send = (m) => { if (ws.readyState === 1) ws.send(JSON.stringify(m)); };
   let me = -1, timer = null, started = Date.now(), race = { phase: 'idle' }, metre = 0, finishTimer = null;
-  const state = { get me() { return me; }, get race() { return race; }, seen: new Map(), close() { clearInterval(timer); clearTimeout(finishTimer); ws.close(); } };
+  const state = { get me() { return me; }, get race() { return race; }, seen: new Map(), propose: (course) => send({ t: 'race', a: 'propose', course }), close() { clearInterval(timer); clearTimeout(finishTimer); ws.close(); } };
   ws.addEventListener('open', () => send({ t: 'hello', v: MP.version, session: session.token, car: 'riptide-spider' }));
   ws.addEventListener('message', (event) => {
     const m = JSON.parse(event.data);
@@ -26,6 +26,7 @@ export async function startBot({ base, room, x = 0, z = 0, y = 0, radius = 12, s
         send({ t: 'p', c: Math.round(performance.now()), s: packPose(car, 0.2), f: 0, ...(race.phase === 'racing' ? { m: metre } : {}) });
       }, 1000 / MP.poseHz);
       setInterval(() => send({ t: 'ping', c: Date.now() }), MP.pingMs).unref?.();
+      if (propose) send({ t: 'race', a: 'propose', course: propose });
     } else if (m.t === 'p') state.seen.set(m.i, m);
     else if (m.t === 'race') {
       const before = race.phase;
