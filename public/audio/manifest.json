@@ -187,6 +187,60 @@
       "durationS": 2.7,
       "loop": true,
       "use": "The car floor sliding on a kerb or step: a seamless loop; level and rate follow the slide. Recorded: Freesound 674024 (CC0)."
+    },
+    "crash-bump-1": {
+      "files": {
+        "ogg": "audio/crash-bump-1.ogg",
+        "mp3": "audio/crash-bump-1.mp3"
+      },
+      "durationS": 0.55,
+      "loop": false,
+      "use": "A low-speed knock into a car, wall or post: a body thud (contact-effects/crash-sounds.mjs). Recorded: Freesound 329516 (CC0)."
+    },
+    "crash-bump-2": {
+      "files": {
+        "ogg": "audio/crash-bump-2.ogg",
+        "mp3": "audio/crash-bump-2.mp3"
+      },
+      "durationS": 0.6,
+      "loop": false,
+      "use": "A low-speed knock, the second variant: a panel thud and a bumper crack. Recorded: Freesound 321482, 385940 (CC0)."
+    },
+    "crash-crunch-1": {
+      "files": {
+        "ogg": "audio/crash-crunch-1.ogg",
+        "mp3": "audio/crash-crunch-1.mp3"
+      },
+      "durationS": 0.6,
+      "loop": false,
+      "use": "A medium crash: sheet metal folding over a body thud. Recorded: Freesound 675475, 329516 (CC0)."
+    },
+    "crash-crunch-2": {
+      "files": {
+        "ogg": "audio/crash-crunch-2.ogg",
+        "mp3": "audio/crash-crunch-2.mp3"
+      },
+      "durationS": 0.85,
+      "loop": false,
+      "use": "A medium crash, the second variant. Recorded: Freesound 675475, 321482 (CC0)."
+    },
+    "crash-heavy": {
+      "files": {
+        "ogg": "audio/crash-heavy.ogg",
+        "mp3": "audio/crash-heavy.mp3"
+      },
+      "durationS": 1.5,
+      "loop": false,
+      "use": "A hard crash: a real car hitting a real car, then the panels settling. Recorded: Freesound 346299, 675475 (CC0)."
+    },
+    "crash-glass": {
+      "files": {
+        "ogg": "audio/crash-glass.ogg",
+        "mp3": "audio/crash-glass.mp3"
+      },
+      "durationS": 0.55,
+      "loop": false,
+      "use": "Glass breaking, laid over a hard, fast hit on a car. Recorded: Freesound 806423 (CC0)."
     }
   }
 }

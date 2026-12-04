@@ -21,7 +21,7 @@ export const TOP_MPS = 44;
 export const CHORD = Object.freeze([[1, 1], [1.004, 0.55], [1.5, 0.4], [2, 0.22]]);
 /** The loudest the tones and the tyre bed get, before the game's sound bus. */
 export const TONE_PEAK = 0.14;
-export const TYRE_PEAK = 0.07;
+export const TYRE_PEAK = 0.045;
 
 /**
  * What the drive sounds like at a road speed (m/s) and motor torque (-1 regenerating .. 1
