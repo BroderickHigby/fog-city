@@ -415,7 +415,8 @@ export function attachPlayground(ctx) {
     }
     if (phase !== 'run') { runBox.hidden = true; arrow.hidden = true; }
     if (phase !== 'count' && phase !== 'run') count.hidden = true;
-    view.update(dt, camera.position, { active: phase === 'run' || phase === 'count' ? current?.id : null, hidden: hideMarkers, targetAt: phase === 'run' ? run?.state.hud.target : null });
+    view.update(dt, camera.position, { active: phase === 'run' || phase === 'count' ? current?.id : null, hidden: hideMarkers, targetAt: phase === 'run' ? run?.state.hud.target : null,
+      quiet: phase !== 'run' && phase !== 'count' && (g.fare?.phase === 'pickup' || g.fare?.phase === 'drop') });
     drawMini(g);
   }
   requestAnimationFrame(frame);
