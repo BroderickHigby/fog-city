@@ -90,6 +90,18 @@ impl Margins {
         ground + (profile - ground) * (1.0 - t * t * (3.0 - 2.0 * t))
     }
 
+    /// Whether `(x, z)` lies within `BANK_RANGE` of any natural lake bank where
+    /// `bank_ground` and `ParkPatches` own the sculpted shoreline relief.
+    pub fn near_bank(&self, x: f64, z: f64) -> bool {
+        let u = ((x - self.origin[0]) / self.cell).floor() as i64;
+        let v = ((z - self.origin[1]) / self.cell).floor() as i64;
+        if u < 0 || v < 0 || u >= i64::from(self.width) || v >= i64::from(self.height) {
+            return false;
+        }
+        let i = 4 * (v as usize * self.width as usize + u as usize);
+        self.rgba[i + 1] < 255
+    }
+
     pub fn bank(&mut self, ring: &[[f64; 2]], level: f64) {
         for (a, b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
             self.segment(*a, *b, Some(level));
@@ -263,6 +275,8 @@ mod tests {
         let dry = m.bank_ground(13.5, 11.5, 89.0, || false);
         let wet = m.bank_ground(13.5, 12.5, 89.0, || true);
         assert!(wet < 86.25 && dry > 86.25 && dry < 87.0);
+        assert!(m.near_bank(13.5, 11.5) && m.near_bank(13.5, 12.5));
+        assert!(!m.near_bank(-10.0, 0.0) && !m.near_bank(13.5, 1.5));
         assert_eq!(m.bank_ground(-10.0, 0.0, 93.0, || panic!()), 93.0);
         assert_eq!(m.bank_ground(13.5, 5.5, 89.0, || panic!()), 89.0);
     }

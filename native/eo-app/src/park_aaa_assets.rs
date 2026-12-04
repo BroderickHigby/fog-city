@@ -697,17 +697,46 @@ impl ParkAaaAssets {
 
         // 1. Conservatory of Flowers interior hero & CC0 botanical placements
         if let Some(cons) = conservatory {
+            let start = scene.objects.len();
             self.append_conservatory(scene, materials, cons, &mut stats);
+            for o in &mut scene.objects[start..] {
+                let ext = Vec3::from(o.max) - Vec3::from(o.min);
+                let alpha = materials
+                    .gpu
+                    .get(o.material as usize)
+                    .is_some_and(|m| (m.flags & F_ALPHA_MASK) != 0);
+                o.lod_role = eo_render::scene::LOD_PARK_AAA;
+                // 68 m covers every interior view across Palm Dome + both wings while culling
+                // interior botanical GLBs when standing across the park or exterior lawns.
+                o.far_first_index = 68;
+                // Hero opaque benches, planters & boulders cast cascade-0 + RT shadows;
+                // tiny pads/pots and alpha-cutout leaf cards skip shadow-map & RT BVH bloat.
+                o.far_index_count = u32::from(!alpha && ext.max_element() >= 0.72);
+            }
         }
 
         // 2. Dutch & Murphy Windmill ground-chamber interiors
         for wm in windmills {
+            let start = scene.objects.len();
             self.append_windmill(scene, materials, wm, &mut stats);
+            for o in &mut scene.objects[start..] {
+                let ext = Vec3::from(o.max) - Vec3::from(o.min);
+                o.lod_role = eo_render::scene::LOD_PARK_AAA;
+                o.far_first_index = 38;
+                o.far_index_count = u32::from(ext.max_element() >= 0.45);
+            }
         }
 
         // 3. Outdoor Golden Gate Park boulders, fallen woodland branches & rustic benches
         if let Some(out) = outdoor {
+            let start = scene.objects.len();
             self.append_outdoor(scene, materials, out, &mut stats);
+            for o in &mut scene.objects[start..] {
+                let ext = Vec3::from(o.max) - Vec3::from(o.min);
+                o.lod_role = eo_render::scene::LOD_PARK_AAA;
+                o.far_first_index = 140;
+                o.far_index_count = u32::from(ext.y >= 0.35);
+            }
         }
 
         stats

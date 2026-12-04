@@ -11,9 +11,10 @@ script downloads exactly those files into one git-ignored folder per set:
     external/people-motions  native/assets/rocketbox-motions-manifest.json
     external/people-styles   native/assets/100style-manifest.json
     external/cc0             native/assets/cc0-manifest.json
-    external/park-models     native/assets/park-models-manifest.json
-    external/audio           native/assets/audio-manifest.json
-    external/radio           native/assets/radio-manifest.json (opt-in)
+    external/park-models       native/assets/park-models-manifest.json
+    external/park-textures-4k  native/assets/park-textures-4k-manifest.json
+    external/audio             native/assets/audio-manifest.json
+    external/radio             native/assets/radio-manifest.json (opt-in)
     external/sign-art        native/eo-props/data/sign-art-manifest.json
     external/dem             native/assets/dem-manifest.json
     external/human-dna       native/assets/human-dna-manifest.json
@@ -98,6 +99,7 @@ SETS = [
     ('people-styles', 'EO_PEOPLE_STYLES_ROOT', 'native/assets/100style-manifest.json'),
     ('cc0', 'EO_CC0_ROOT', 'native/assets/cc0-manifest.json'),
     ('park-models', 'EO_PARK_MODELS_ROOT', 'native/assets/park-models-manifest.json'),
+    ('park-textures-4k', 'EO_PARK_TEXTURES_4K_ROOT', 'native/assets/park-textures-4k-manifest.json'),
     ('audio', 'EO_AUDIO_ROOT', 'native/assets/audio-manifest.json'),
     ('radio', 'EO_RADIO_ROOT', 'native/assets/radio-manifest.json'),
     ('sign-art', 'EO_SIGN_ART_ROOT', 'native/eo-props/data/sign-art-manifest.json'),
@@ -223,6 +225,7 @@ PLANS = {
     'people-styles': plan_files,
     'cc0': plan_cc0,
     'park-models': plan_cc0,
+    'park-textures-4k': plan_cc0,
     'audio': plan_audio,
     'radio': plan_files,
     'sign-art': plan_sign_art,

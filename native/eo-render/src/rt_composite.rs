@@ -65,7 +65,10 @@ pub fn gbuffer_layout(gi: bool, refl: bool, shadows: bool) -> Vec<(GSlot, wgpu::
     }
     if refl {
         v.push((GSlot::C, f16));
-        v.push((GSlot::D, f16));
+        // `D` carries Fresnel weight `[0..1]` in RGB and `env_i * 0.25` `[0..1]` in A;
+        // `Rgba8Unorm` (4 B/px) keeps `--play-look` (`color + N + C + D + K`) at 32 B/px,
+        // fitting inside Apple Silicon TBDR's 32 B/px fast tile color cache without spilling.
+        v.push((GSlot::D, wgpu::TextureFormat::Rgba8Unorm));
     }
     if shadows {
         v.push((GSlot::K, f16));
@@ -110,7 +113,7 @@ const HOOK: &str = r#"    // (`--rt-gi`, `--rt-reflect`, `--rt-shadows`; rt_comp
         rtg_b = vec4<f32>(diffuse / LK_PI * (vec3<f32>(1.0) - fss) * s.ao * rg_keep, ao4.a);
         rtg_n = vec4<f32>(normalize(lk_rt_n) * 0.5 + 0.5, select(0.67, 1.0, lk_rt_is_glass));
         rtg_c = vec4<f32>(indirect_s * rg_keep_s + rg_cc_ind, rg_rough);
-        rtg_d = vec4<f32>(lk_rt_fss * rg_keep_s + rg_cc_w, env_i);
+        rtg_d = vec4<f32>(lk_rt_fss * rg_keep_s + rg_cc_w, clamp(env_i * 0.25, 0.0, 1.0));
 // sf:GARAGE_LIGHTS+
         // (`--garage-enclosure`) covered garage interiors are not sealed in the simplified far RT
         // BVH (`kit_near: false`): skip RT reflection/GI replacement inside covered decks (`gl_e < 0.99`)
@@ -120,7 +123,7 @@ const HOOK: &str = r#"    // (`--rt-gi`, `--rt-reflect`, `--rt-shadows`; rt_comp
         rtg_b = vec4<f32>(select(diffuse / LK_PI * (vec3<f32>(1.0) - fss) * s.ao * rg_keep, vec3<f32>(0.0), rg_gl_skip), ao4.a);
         rtg_n = vec4<f32>(normalize(lk_rt_n) * 0.5 + 0.5, select(0.67, 1.0, lk_rt_is_glass));
         rtg_c = vec4<f32>(select(indirect_s * rg_keep_s + rg_cc_ind, vec3<f32>(0.0), rg_gl_skip), select(rg_rough, 1.0, rg_gl_skip));
-        rtg_d = vec4<f32>(select(lk_rt_fss * rg_keep_s + rg_cc_w, vec3<f32>(0.0), rg_gl_skip), env_i);
+        rtg_d = vec4<f32>(select(lk_rt_fss * rg_keep_s + rg_cc_w, vec3<f32>(0.0), rg_gl_skip), clamp(env_i * 0.25, 0.0, 1.0));
 // sf:end
 // sf:RT_SHADOWS+
         rtg_k = lk_rt_k;
@@ -503,14 +506,17 @@ mod tests {
         assert_eq!(slots(true, false, true), [GSlot::A, GSlot::B, GSlot::N, GSlot::K]);
         assert_eq!(slots(false, true, true), [GSlot::N, GSlot::C, GSlot::D, GSlot::K]);
         assert_eq!(slots(true, true, true), [GSlot::A, GSlot::B, GSlot::N, GSlot::C, GSlot::D, GSlot::K]);
-        // colour (8B) + six targets = 52 B/px physical storage (56 B/px under wgpu's conservative
-        // `target_pixel_byte_cost`, which counts Rgb10a2Unorm as 8B) across 7 attachments:
-        // safely within Apple TBDR's 8 attachments and 64 B/px tile memory budget.
+        // colour (8B) + six targets = 48 B/px physical storage (`GSlot::D` is Rgba8Unorm 4B)
+        // across 7 attachments: safely within Apple TBDR's 8 attachments and 64 B/px budget,
+        // and `--play-look` (`gi=false, refl=true, shadows=true`) fits strictly inside 32 B/px!
         let all = gbuffer_layout(true, true, true);
         assert!(1 + all.len() <= 8, "attachments: {}", 1 + all.len());
         let storage_bytes: u32 = 8 + all.iter().map(|(_, f)| if *f == wgpu::TextureFormat::Rgba16Float { 8 } else { 4 }).sum::<u32>();
-        assert_eq!(storage_bytes, 52, "expected 52 B/px physical MRT storage with gi + refl + shadows");
+        assert_eq!(storage_bytes, 48, "expected 48 B/px physical MRT storage with gi + refl + shadows");
         assert!(storage_bytes <= 64, "{storage_bytes}");
+        let play_look = gbuffer_layout(false, true, true);
+        let play_look_bytes: u32 = 8 + play_look.iter().map(|(_, f)| if *f == wgpu::TextureFormat::Rgba16Float { 8 } else { 4 }).sum::<u32>();
+        assert_eq!(play_look_bytes, 32, "expected --play-look MRT storage to fit Apple TBDR 32 B/px tile wall");
         let wgpu_cost: u32 = 8 + all.iter().map(|(_, f)| f.target_pixel_byte_cost().unwrap()).sum::<u32>();
         assert!(wgpu_cost <= 64, "wgpu target_pixel_byte_cost {wgpu_cost} exceeds 64 B/px");
         // Non-rt_shadows layouts must omit GSlot::K completely.

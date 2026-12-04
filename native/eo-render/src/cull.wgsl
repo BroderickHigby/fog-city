@@ -349,6 +349,10 @@ fn lod_select(i: u32, o: Object) -> vec3<u32> {
             first = o.far_first_index;
             count = o.far_index_count;
         }
+    } else if (o.lod_role == 15u) {
+        if (o.far_first_index > 0u && distance(params.cam.xyz, clamp(params.cam.xyz, o.min, o.max)) > f32(o.far_first_index)) {
+            visible = false;
+        }
     } else if (o.lod_role == LOD_TERRAIN) {
         // Camera to the tile box.
         let c = clamp(params.cam.xyz, o.min, o.max);
