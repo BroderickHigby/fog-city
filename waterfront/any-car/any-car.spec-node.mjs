@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { familyDrive, pickTarget, promptFor, tramSetting, familyName, TAKE_SPEED } from './rules.mjs';
+import { familyDrive, pickTarget, promptFor, footGuide, tramSetting, familyName, TAKE_SPEED } from './rules.mjs';
 import { streetVehicles } from '../street-vehicles.mjs';
 
 test('every street family gets handling from its mass and size', () => {
@@ -35,6 +35,20 @@ test('the prompt always says what F does now', () => {
   assert.equal(promptFor({ onFoot: false, vehicle: 'tram', speed: TAKE_SPEED - 0.1 }).label, 'F · Get off');
   assert.equal(promptFor({ onFoot: false, vehicle: 'tram', speed: 6 }).action, null);
   assert.equal(promptFor({ onFoot: false, busy: true }).action, null);
+});
+
+test('on foot with nothing in reach, the guide only names things that work', () => {
+  const guide = footGuide({ taxi: 35.2 });
+  assert.equal(promptFor({ onFoot: true, guide }).label, guide);
+  assert.equal(promptFor({ onFoot: true, guide }).action, null);
+  assert.match(guide, /^Taxi 35 m away/);
+  assert.match(guide, /L Playground/);
+  assert.equal(footGuide({ taxi: 35, drivable: { name: 'sedan', d: 18.4 } }), 'Gold ring: a sedan you can drive · 18 m');
+  assert.match(footGuide({ taxi: 35, fare: true, drivable: { name: 'sedan', d: 5 } }), /^Your fare is waiting · walk back to the taxi · 35 m/);
+  assert.equal(footGuide({ taxi: 35, racing: true }), '');
+  assert.equal(footGuide({}), '');
+  for (const label of [guide, footGuide({ drivable: { name: 'sedan', d: 9 } }), footGuide({ taxi: 4, fare: true })])
+    assert.doesNotMatch(label, /any car|jump/i, 'never promises a car or a move that may not work: ' + label);
 });
 
 test('W and S set the streetcar speed between 0 and line speed', () => {

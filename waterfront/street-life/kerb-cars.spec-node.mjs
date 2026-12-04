@@ -92,3 +92,37 @@ test('a shoved kerb car stops short of a person on the sidewalk and never touche
   assert.ok(Math.abs(c.z) > 0.5, 'it was still shoved: ' + c.z.toFixed(2));
   assert.ok(person.closest > 0.3, 'kept clear by ' + person.closest.toFixed(2) + ' m');
 });
+
+test('the car the walker uses follows a shoved kerb car: its pose, its body and its speed', async () => {
+  const { kerbCar: usable, kerbHeading } = await import('./kerb-cars.mjs');
+  const c = { ...kerbCar(0, 0, Math.PI / 2), id: 'e1/L/0', color: [1, 1, 1] };
+  const k = usable(c), body = k.body;
+  assert.deepEqual([k.x, k.z, k.speed, k.key], [0, 0, 0, 'kerb:e1/L/0']);
+  // Mid-slide: the same descriptor, where the car is now, and it says it is moving.
+  const kerb = createKerbCars();
+  let car = { ...makeCar(0, 10, 0), speed: 14 }, s = restingSuspension(wheelSupports(car, () => 0)), fastest = 0;
+  for (let i = 0; i < 300; i++) {
+    const contacts = [];
+    const n = stepCarBody({ world: flat, car, input: IDLE, obstacles: circles(kerb, c), contacts, suspension: s,
+      limits: carLimits(car, s, ROAD.wheels, 0, { manual: true }), roadFeel: ROAD, tireHeight: () => 0, dt: DT });
+    car = n.car; s = n.suspension;
+    kerb.hit(contacts); kerb.step(flat, DT, () => [c], () => []);
+    const now = usable(c);
+    assert.equal(now, k);
+    assert.deepEqual([now.x, now.z, now.state.x, now.state.z, now.body.x, now.body.z], [c.x, c.z, c.x, c.z, c.x, c.z]);
+    assert.equal(now.heading, kerbHeading(c.angle));
+    assert.equal(now.body.box.heading, now.heading);
+    fastest = Math.max(fastest, now.speed);
+  }
+  assert.ok(Math.abs(c.z) > 1, 'it was shoved: ' + c.z.toFixed(2));
+  assert.ok(fastest > 1, 'and read as moving on the way: ' + fastest.toFixed(2));
+  assert.ok(!kerb.moving() && usable(c).speed < 0.05, 'at rest it can be taken again');
+  assert.equal(usable(c).body, body);
+  // The two names stay apart: the cab's body is 'kerb-N', the player's car 'kerb:<plan id>'.
+  assert.notEqual(kerb.body(c).key, k.key);
+  // Dropped (taken, or its tile unloaded), a blow naming it does nothing.
+  const key = kerb.body(c).key, at = [c.x, c.z];
+  kerb.drop(c);
+  assert.deepEqual(kerb.hit([{ key, x: c.x, z: c.z + 1, nx: 0, nz: -1, speed: 9 }]), []);
+  assert.deepEqual([c.x, c.z], at);
+});

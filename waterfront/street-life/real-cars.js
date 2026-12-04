@@ -10,6 +10,7 @@
 // Four draws per model shown, however many cars. The traffic fleet's cached roots are only read.
 import * as THREE from 'three';
 import { vehicleFamily, vehicleFamilyTiers } from '../family-models.js';
+import { REAL_CAR_MODELS } from './kerb-cars.mjs';
 
 export const REAL_CAR_RANGE_M = 45;
 export const REAL_CAR_MAX = 12;
@@ -24,10 +25,8 @@ export function realCarZone(x, z) {
 // 2 MB a model) when a trailer take asks for it (california-jump/detail.mjs). Read when the layer is made.
 export const REAL_CAR_SOURCE = { near: false };
 const nearFamily = (id) => vehicleFamilyTiers(id).then((t) => t.near);
-/** Kit body type -> fleet model id. */
-export const REAL_CAR_MODELS = Object.freeze({
-  sedan: 'sedan', hatch: 'compact-hatch', suv: 'utility-suv', pickup: 'short-pickup', van: 'cargo-van', wagon: 'surf-wagon',
-});
+// (kit body type -> fleet model id: kerb-cars.mjs, shared with the cars the player takes)
+export { REAL_CAR_MODELS };
 const SKIP = new Set(['lamp_cover', '']);
 
 function part() { return { pos: [], nrm: [], uv: [], col: [] }; }

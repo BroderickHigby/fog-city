@@ -7,10 +7,71 @@
 // shove the next car along the kerb. Pure and deterministic: no three.js, no DOM, no clock.
 // A record from plan.mjs planKerb ({ x, y, z, angle, half, r, type }) is moved in place: angle turns the
 // car's nose to (sin a, cos a), so its sim heading is PI - angle.
+//
+// Kerb cars the player can use (kerb-cars): a planned kerb car (plan.mjs planKerb) as a vehicle
+// the walker can drive or jump onto. Pure helpers, no three.js or DOM.
+//   kerbCar(c)   the car as { key, id, x, y, z, heading, speed, state, modelId, model, color, body }, made once per car
+//                and kept at the car's current pose (a shoved car moves);
+//   KERB_REACH_M how far kerbCarsNear() (index.js) may be asked to look.
+// The kit car's nose is +z turned by `angle` about y; the game's heading is a compass bearing
+// (clockwise from north, north is -z), so heading = pi - angle.
+// Two names for one car, on purpose: 'kerb:<plan id>' is the car the player uses (take, the stray it becomes,
+// the walker's body); 'kerb-N' (createKerbCars) is the body the cab's collisions name, for as long as its tile is loaded.
 import { makeCar, stepCar, bodyAfter, spinKick } from '../../src/sim/car.ts';
 import { SIM_VERSION } from '../../src/sim/contract.ts';
 import { propsNear } from '../../src/sim/props.ts';
-import { kickRock, stepRock, keepClearOf } from '../street-vehicles.mjs';
+import { streetVehicles, kickRock, stepRock, keepClearOf } from '../street-vehicles.mjs';
+
+/** Kit body type -> fleet model id (the model real-cars.js draws and the one the player drives). */
+export const REAL_CAR_MODELS = Object.freeze({
+  sedan: 'sedan', hatch: 'compact-hatch', suv: 'utility-suv', pickup: 'short-pickup', van: 'cargo-van', wagon: 'surf-wagon',
+});
+/** The farthest kerbCarsNear() looks (m): the lookup stays a few grid cells. */
+export const KERB_REACH_M = 30;
+
+const models = new Map(streetVehicles.map((m) => [m.id, m]));
+const turn = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+
+/** The compass heading of a kit car turned by `angle`. */
+export const kerbHeading = (angle) => turn(Math.PI - angle);
+
+/**
+ * A planned kerb car as a usable vehicle, or null when no fleet model matches its type.
+ * `body` is the walker's vehicle body (waterfront/on-foot.js: a box with a top to stand on).
+ * The result is kept on the car, so a car asked for every frame is made once; a car the cab has
+ * shoved since (createKerbCars().step moves the record in place) has the same object brought up to
+ * where it now stands, so whoever holds it never reads the old kerb. `speed` (m/s) is how fast it
+ * is sliding now, 0 at rest.
+ */
+export function kerbCar(c) {
+  if (c.use === undefined) {
+    const modelId = REAL_CAR_MODELS[c.type], model = models.get(modelId);
+    if (!model) return (c.use = null);
+    const key = 'kerb:' + c.id, d = model.dimensions;
+    c.use = {
+      key, id: key, planId: c.id, x: NaN, y: 0, z: 0, heading: 0, speed: 0, modelId, model, color: c.color,
+      // (the shape main.js reads a parked car by: bodyDistance, the door ring)
+      state: { x: 0, y: 0, z: 0, heading: 0 },
+      body: { key, x: 0, z: 0, y: 0, kind: modelId, height: d.bodyHeight, box: { heading: 0, hl: c.half, hw: d.halfWidth } },
+      angle: NaN,
+    };
+  }
+  const u = c.use;
+  if (!u) return u;
+  if (u.x !== c.x || u.z !== c.z || u.y !== c.y || u.angle !== c.angle) {
+    const heading = kerbHeading(c.angle);
+    u.x = u.state.x = u.body.x = c.x; u.y = u.state.y = u.body.y = c.y; u.z = u.state.z = u.body.z = c.z;
+    u.angle = c.angle; u.heading = u.state.heading = heading;
+    u.body.box = { heading, hl: c.half, hw: u.model.dimensions.halfWidth };
+  }
+  u.speed = c.sim ? Math.hypot(c.sim.speed, c.sim.lateral) : 0;
+  return u;
+}
+
+/** The taken set as the plan's filter: the cars still at the kerb. */
+export function withoutTaken(cars, taken) {
+  return taken.size ? cars.filter((c) => !taken.has(c.id)) : cars;
+}
 
 /** Curb weights (kg) by kit type; the fleet's (street-vehicles.mjs). */
 export const KERB_MASS = Object.freeze({ sedan: 1480, hatch: 1130, suv: 2050, pickup: 1940, van: 2270, wagon: 2075 });
