@@ -23,6 +23,11 @@ CREATE TABLE IF NOT EXISTS bests (
   ms INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (player_id, course_id)
 );
 CREATE INDEX IF NOT EXISTS bests_course_ms ON bests(course_id, ms, at);
+CREATE TABLE IF NOT EXISTS ghosts (
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE, course_id TEXT NOT NULL,
+  ms INTEGER NOT NULL, data TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (player_id, course_id)
+);
+CREATE INDEX IF NOT EXISTS ghosts_course_ms ON ghosts(course_id, ms);
 CREATE TABLE IF NOT EXISTS daily_bests (
   player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE, day TEXT NOT NULL,
   total_cents INTEGER NOT NULL, parts TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (player_id, day)
@@ -61,6 +66,15 @@ export function openSqliteStore(file = ':memory:') {
     count: q('SELECT COUNT(*) AS n FROM bests WHERE course_id = ?'),
     top: q(`SELECT p.name AS name, b.ms AS ms, b.at AS at FROM bests b JOIN players p ON p.id = b.player_id
       WHERE b.course_id = ? ORDER BY b.ms ASC, b.at ASC LIMIT ?`),
+    // (a ghost counts only while it is the run of the time on the board: the join drops a stale one)
+    putGhost: q(`INSERT INTO ghosts(player_id, course_id, ms, data, at) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(player_id, course_id) DO UPDATE SET ms = excluded.ms, data = excluded.data, at = excluded.at`),
+    ghost: q(`SELECT g.player_id AS playerId, p.name AS name, g.ms AS ms, g.data AS data FROM ghosts g JOIN players p ON p.id = g.player_id
+      JOIN bests b ON b.player_id = g.player_id AND b.course_id = g.course_id AND b.ms = g.ms WHERE g.player_id = ? AND g.course_id = ?`),
+    leaderGhost: q(`SELECT g.player_id AS playerId, p.name AS name, g.ms AS ms, g.data AS data FROM ghosts g JOIN players p ON p.id = g.player_id
+      JOIN bests b ON b.player_id = g.player_id AND b.course_id = g.course_id AND b.ms = g.ms WHERE g.course_id = ? ORDER BY g.ms ASC, b.at ASC LIMIT 1`),
+    ghostAhead: q(`SELECT g.player_id AS playerId, p.name AS name, g.ms AS ms, g.data AS data FROM ghosts g JOIN players p ON p.id = g.player_id
+      JOIN bests b ON b.player_id = g.player_id AND b.course_id = g.course_id AND b.ms = g.ms WHERE g.course_id = ? AND g.ms < ? AND g.player_id <> ? ORDER BY g.ms DESC, b.at DESC LIMIT 1`),
     dailyBest: q('SELECT player_id AS playerId, day, total_cents AS totalCents, parts, at FROM daily_bests WHERE player_id = ? AND day = ?'),
     // (a higher total replaces the row; an equal one does not, so the earlier finish keeps its place)
     upsertDaily: q(`INSERT INTO daily_bests(player_id, day, total_cents, parts, at) VALUES (?, ?, ?, ?, ?)
@@ -107,6 +121,10 @@ export function openSqliteStore(file = ':memory:') {
     async getBest(playerId, courseId) { return plain(s.best.get(playerId, courseId)); },
     async rankOf(courseId, ms) { return { rank: Number(s.faster.get(courseId, ms).n) + 1, of: Number(s.count.get(courseId).n) }; },
     async top(courseId, limit) { return s.top.all(courseId, limit).map((r, i) => ({ rank: i + 1, ...r })); },
+    async saveGhost(g) { s.putGhost.run(g.playerId, g.courseId, g.ms, g.data, g.at); },
+    async getGhost(playerId, courseId) { return plain(s.ghost.get(playerId, courseId)); },
+    async leaderGhost(courseId) { return plain(s.leaderGhost.get(courseId)); },
+    async ghostAhead(courseId, ms, playerId) { return plain(s.ghostAhead.get(courseId, ms, playerId)); },
     async saveDailyBest(b) {
       const improved = s.upsertDaily.run(b.playerId, b.day, b.totalCents, JSON.stringify(b.parts), b.at).changes > 0;
       return { improved, best: daily(s.dailyBest.get(b.playerId, b.day)) };

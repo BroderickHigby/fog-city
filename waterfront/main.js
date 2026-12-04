@@ -49,6 +49,7 @@ import { impactFeedback } from './gamepad-feedback.mjs';
 import { createTaximeter, priceFare, scoreRide, dollars, signedDollars } from './taximeter.mjs';
 import { createRace, carLimits, stepCarBody, activeTune, tuneParam, TUNE_START_METRE, raceKeys, createRaceKeysState } from './race/index.js';
 import { attachProfile } from './profile/index.js';
+import { attachGhosts } from './ghost/index.js';
 import { createKnocks } from './knockables/knocks.mjs';
 import { drivingPose, createBodyFilter } from './driving-pose.mjs';
 import { createPassengerDoor } from './passenger-door.mjs';
@@ -743,6 +744,7 @@ async function start() {
     controls = new Set(['shift','w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ']);
   const foot = (...names) => names.some((key) => keys.has(key));
   let race = null; // Race Dax (waterfront/race), made once the taximeter is there
+  let ghosts = null; // Ghost races (waterfront/ghost), made with the race
   let cablecarJump = null; // the cable car jump: riders, ?trailer=cablecar-jump (waterfront/cablecar-jump)
   // (onFoot: the kerb cars come with their bodies, so the walker can jump onto one)
   function nearbyObjects(point, onFoot = false) {
@@ -1555,7 +1557,8 @@ async function start() {
     } });
   startProgress({ race, meter, cab, scene, audio: () => streetAudio, car: () => car, vehicle: () => riding?.record.model.id ?? 'taxi', parked, ground, params }); // waterfront/progress: shop, garage, rival stories
   // Hosted pages use the configured leaderboard; loopback is opt-in.
-  attachProfile({ race });
+  ghosts = attachGhosts({ scene, race });
+  attachProfile({ race, ghosts });
   /** Why no race can start now, or null. */
   const raceBlocked = () => fareTarget(fare) || lettingRiderOut() ? 'fare'
     : walking.player || doorWalk || doorBusy() || staged || rideLoading ? 'foot'
@@ -1921,6 +1924,7 @@ async function start() {
     if(horn&&!hornHeld)promenade?.horn(car);
     race.tick({ car, horn: horn && !hornHeld, blocked: raceBlocked(), dt: DT, throttle: manual.throttle, touch: touchDriving, walker: walking.player, worldReady: readyHold ? cityReady : undefined, // (air-perf 4: undefined: a race start waits for nothing, as before)
       driving: mode === 'driver' && (Math.abs(manual.throttle) > .15 || Math.abs(manual.steer) > .15) });
+    ghosts?.tick(car);
     hornHeld=horn;
     if (mode === 'tour' && (Math.abs(manual.throttle) > .15 || manual.brake > .15 || Math.abs(manual.steer) > .15)) chooseMode('driver');
     simTick++;
@@ -2317,6 +2321,7 @@ async function start() {
     drawWaterCrash(crash);
     walking.draw(dt);
     race.frame(dt, accumulator / DT, walking.player ?? car, walking.player ? null : rendered.car, wetness, walking.player ? null : (riding ? riding.view : cab).body);
+    ghosts?.frame(accumulator / DT, camera.position);
     view(dt, rendered.car, rendered.suspension);
     cablecarJump?.frame(dt, accumulator / DT);
     globalThis.__trailerHold?.aim(camera); // (a trailer take: the main camera on the take's pose before the scenery updates: trailer/hold-world.js)
@@ -2624,6 +2629,7 @@ async function start() {
       info: () => ({
         mode,
         race: { ...race.info(), tune: tuneSwitch, raceTune: Boolean(tuneNow()) },
+        ghost: ghosts?.info() ?? null,
         onFoot: walking.player && {...walking.player, avatarVisible:walking.visible, move:walking.move, movePrompt:movePromptLabel, movePromptShown:!movePromptView.hidden},
         vehicle: riding?.record.model.id ?? 'taxi',
         anyCar: { target: actTarget ? { kind: actTarget.kind, d: +actTarget.d.toFixed(2), id: actTarget.v?.id ?? actTarget.tram?.id ?? null, name: actTarget.name ?? null } : null,

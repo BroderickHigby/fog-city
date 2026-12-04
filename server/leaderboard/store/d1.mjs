@@ -26,6 +26,14 @@ const SQL = {
   count: 'SELECT COUNT(*) AS n FROM bests WHERE course_id = ?',
   top: `SELECT p.name AS name, b.ms AS ms, b.at AS at FROM bests b JOIN players p ON p.id = b.player_id
     WHERE b.course_id = ? ORDER BY b.ms ASC, b.at ASC LIMIT ?`,
+  putGhost: `INSERT INTO ghosts(player_id, course_id, ms, data, at) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(player_id, course_id) DO UPDATE SET ms = excluded.ms, data = excluded.data, at = excluded.at`,
+  ghost: `SELECT g.player_id AS playerId, p.name AS name, g.ms AS ms, g.data AS data FROM ghosts g JOIN players p ON p.id = g.player_id
+      JOIN bests b ON b.player_id = g.player_id AND b.course_id = g.course_id AND b.ms = g.ms WHERE g.player_id = ? AND g.course_id = ?`,
+  leaderGhost: `SELECT g.player_id AS playerId, p.name AS name, g.ms AS ms, g.data AS data FROM ghosts g JOIN players p ON p.id = g.player_id
+      JOIN bests b ON b.player_id = g.player_id AND b.course_id = g.course_id AND b.ms = g.ms WHERE g.course_id = ? ORDER BY g.ms ASC, b.at ASC LIMIT 1`,
+  ghostAhead: `SELECT g.player_id AS playerId, p.name AS name, g.ms AS ms, g.data AS data FROM ghosts g JOIN players p ON p.id = g.player_id
+      JOIN bests b ON b.player_id = g.player_id AND b.course_id = g.course_id AND b.ms = g.ms WHERE g.course_id = ? AND g.ms < ? AND g.player_id <> ? ORDER BY g.ms DESC, b.at DESC LIMIT 1`,
   dailyBest: 'SELECT player_id AS playerId, day, total_cents AS totalCents, parts, at FROM daily_bests WHERE player_id = ? AND day = ?',
   upsertDaily: `INSERT INTO daily_bests(player_id, day, total_cents, parts, at) VALUES (?, ?, ?, ?, ?)
     ON CONFLICT(player_id, day) DO UPDATE SET total_cents = excluded.total_cents, parts = excluded.parts, at = excluded.at
@@ -84,6 +92,10 @@ export function openD1Store(db) {
       return { rank: Number(faster.results[0].n) + 1, of: Number(count.results[0].n) };
     },
     async top(courseId, limit) { return (await all('top', courseId, limit)).map((r, i) => ({ rank: i + 1, ...r })); },
+    async saveGhost(g) { await q('putGhost', g.playerId, g.courseId, g.ms, g.data, g.at).run(); },
+    getGhost: (playerId, courseId) => first('ghost', playerId, courseId),
+    leaderGhost: (courseId) => first('leaderGhost', courseId),
+    ghostAhead: (courseId, ms, playerId) => first('ghostAhead', courseId, ms, playerId),
     async saveDailyBest(b) {
       const improved = await changed('upsertDaily', b.playerId, b.day, b.totalCents, JSON.stringify(b.parts), b.at);
       return { improved, best: daily(await first('dailyBest', b.playerId, b.day)) };

@@ -8,6 +8,8 @@
 //   Run        { id, playerId, courseId, issuedAt, usedAt }     one per signed run token; courseId is a
 //                                                               course id, or "daily:<day>" for a daily shift
 //   Best       { playerId, courseId, ms, at }                   the best time per player and course
+//   Ghost      { playerId, courseId, ms, data, at }             the packed run of a best time (ghosts.mjs); it counts
+//                                                               only while `ms` is still that player's best on the course
 //   DailyBest  { playerId, day, totalCents, parts, at }         the best shift total per player and day;
 //                                                               parts is a small plain object of whole cents
 //   Email      { playerId, email, status: 'pending' | 'confirmed', consentAt, consentVersion,
@@ -21,7 +23,7 @@
 //   createPlayer(player)                     throws { code: 'name_taken' } on a name clash
 //   getPlayer(id) -> Player | null
 //   renamePlayer(id, name, nameKey)          throws { code: 'name_taken' }
-//   deletePlayer(id) -> boolean              removes the player, runs, bests, daily bests and email
+//   deletePlayer(id) -> boolean              removes the player, runs, bests, ghosts, daily bests and email
 //   issueRun(run)
 //   claimRun(id, usedAt) -> Run | null       marks the run used; null if unknown or already used
 //   pruneRuns(issuedBefore) -> number
@@ -29,6 +31,10 @@
 //   getBest(playerId, courseId) -> Best | null
 //   rankOf(courseId, ms) -> { rank, of }     rank 1 is fastest; of = players on the course
 //   top(courseId, limit) -> [{ rank, name, ms, at }]
+//   saveGhost(ghost)                         replaces the player's ghost on that course
+//   getGhost(playerId, courseId) -> { playerId, name, ms, data } | null
+//   leaderGhost(courseId) -> the same        the fastest time that has a ghost
+//   ghostAhead(courseId, ms, playerId) -> the same   the slowest ghost faster than `ms`, not this player's
 //   saveDailyBest(best) -> { improved, best } keeps the higher total; an equal total keeps the earlier one
 //   getDailyBest(playerId, day) -> DailyBest | null
 //   dailyRankOf(best) -> { rank, players }   the place of a stored DailyBest; players = players that day
@@ -41,7 +47,7 @@
 //   deleteEmail(playerId) -> boolean
 //   close()
 export const STORE_METHODS = Object.freeze(['createPlayer', 'getPlayer', 'renamePlayer', 'deletePlayer', 'issueRun',
-  'claimRun', 'pruneRuns', 'saveBest', 'getBest', 'rankOf', 'top', 'saveDailyBest', 'getDailyBest', 'dailyRankOf',
+  'claimRun', 'pruneRuns', 'saveBest', 'getBest', 'rankOf', 'top', 'saveGhost', 'getGhost', 'leaderGhost', 'ghostAhead', 'saveDailyBest', 'getDailyBest', 'dailyRankOf',
   'dailyTop', 'dailyHistory', 'putEmail', 'getEmail', 'confirmEmail', 'unsubscribe', 'deleteEmail', 'close']);
 
 export function assertStore(store) {
