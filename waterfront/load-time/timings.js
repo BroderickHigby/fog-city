@@ -82,6 +82,50 @@ export function timeShaderCalls(proto, now = () => performance.now()) {
   };
 }
 
+const UPLOAD_CALLS = ['texImage2D', 'texSubImage2D', 'texImage3D', 'texSubImage3D', 'texStorage2D', 'texStorage3D', 'compressedTexImage2D', 'compressedTexSubImage2D', 'generateMipmap', 'bufferData', 'renderbufferStorage', 'renderbufferStorageMultisample'];
+const mips = (levels) => (levels > 1 ? 4 / 3 : 1);
+
+/**
+ * What the page asks the GPU to hold, estimated from the calls that allocate it (4 bytes a pixel, a third more
+ * with mipmaps; nothing is taken off when a texture is deleted), and the time inside the upload calls.
+ * Only for the repo's checks (?loadTimings=detail, or an automated browser): returns { info, restore }.
+ */
+export function watchUploads(proto, now = () => performance.now()) {
+  const stats = { uploadMs: 0, textureBytes: 0, renderBytes: 0, bufferBytes: 0 };
+  const sizes = new Map(), plain = new Map();
+  const texture = (w, h, layers, levels) => {
+    if (!(w > 0 && h > 0)) return;
+    const bytes = w * h * 4 * layers * mips(levels);
+    stats.textureBytes += bytes;
+    const key = `${w}x${h}${layers > 1 ? 'x' + layers : ''}`, e = sizes.get(key) ?? [0, 0];
+    e[0]++; e[1] += bytes; sizes.set(key, e);
+  };
+  const note = (name, a) => {
+    if (name === 'texStorage2D') texture(a[3], a[4], a[0] === 0x8513 ? 6 : 1, a[1]);
+    else if (name === 'texStorage3D') texture(a[3], a[4], a[5], a[1]);
+    else if (name === 'texImage2D' && a[1] === 0) { if (a.length >= 9) texture(a[3], a[4], 1, 2); else texture(a[5]?.width ?? a[5]?.videoWidth, a[5]?.height ?? a[5]?.videoHeight, 1, 2); }
+    else if (name === 'texImage3D' && a[1] === 0) texture(a[3], a[4], a[5], 2);
+    else if (name === 'renderbufferStorage') stats.renderBytes += a[2] * a[3] * 4;
+    else if (name === 'renderbufferStorageMultisample') stats.renderBytes += a[3] * a[4] * 4 * Math.max(1, a[1]);
+    else if (name === 'bufferData') stats.bufferBytes += typeof a[1] === 'number' ? a[1] : a[1]?.byteLength ?? 0;
+  };
+  for (const name of UPLOAD_CALLS) {
+    const call = proto?.[name];
+    if (typeof call !== 'function') continue;
+    plain.set(name, call);
+    proto[name] = function (...args) {
+      const t0 = now();
+      try { return call.apply(this, args); } finally { stats.uploadMs += now() - t0; try { note(name, args); } catch { /* an estimate only */ } }
+    };
+  }
+  const mb = (n) => Math.round(n / 1e6);
+  return {
+    info: () => ({ uploadMs: Math.round(stats.uploadMs), textureMB: mb(stats.textureBytes), renderTargetMB: mb(stats.renderBytes), bufferMB: mb(stats.bufferBytes),
+      textures: [...sizes].sort((a, b) => b[1][1] - a[1][1]).slice(0, 14).map(([size, [count, bytes]]) => `${size} x${count} ${mb(bytes)} MB`) }),
+    restore() { for (const [name, call] of plain) proto[name] = call; plain.clear(); },
+  };
+}
+
 function install() {
   const params = new URLSearchParams(location.search);
   if (params.get('loadTimings') === '0') return;
@@ -90,6 +134,8 @@ function install() {
   const stalls = createStallMeter();
   const shaders = [globalThis.WebGL2RenderingContext, globalThis.WebGLRenderingContext].filter(Boolean).map((C) => timeShaderCalls(C.prototype));
   const shaderInfo = () => shaders.reduce((a, s) => { const i = s.info(); return { programs: a.programs + i.programs, shaderMs: a.shaderMs + i.shaderMs, longestShaderMs: Math.max(a.longestShaderMs, i.longestShaderMs) }; }, { programs: 0, shaderMs: 0, longestShaderMs: 0 });
+  const detailed = params.get('loadTimings') === 'detail' || Boolean(navigator.webdriver);
+  const uploads = detailed && globalThis.WebGL2RenderingContext ? watchUploads(WebGL2RenderingContext.prototype) : null;
   let hiddenSeen = document.hidden, done = false;
   const tick = () => {
     if (done) return;
@@ -106,7 +152,8 @@ function install() {
     hidden: hiddenSeen, quality: globalThis.__airPerf?.info?.().level ?? null,
   });
   // (detail: the marks, the long stalls and the long shader calls, for the repo's checks; not sent anywhere)
-  window.__fcLoad = { info: () => ({ playable, settled, now: snapshot(Infinity), detail: { marks: marks.slice(), stalls: stalls.long(), shaderCalls: shaders.flatMap((s) => s.long()) } }) };
+  window.__fcLoad = { info: () => ({ playable, settled, now: snapshot(Infinity), detail: { marks: marks.slice(), stalls: stalls.long(), shaderCalls: shaders.flatMap((s) => s.long()), gpu: uploads?.info() ?? null, gpuAtPlayable } }) };
+  let gpuAtPlayable = null;
   const finish = () => { done = true; for (const s of shaders) s.restore(); };
   const watchSettled = () => {
     const t0 = performance.now();
@@ -127,6 +174,7 @@ function install() {
   const onPlayable = () => {
     const ms = Math.round(performance.now());
     playable = { playableMs: ms, ...snapshot(ms) };
+    gpuAtPlayable = uploads?.info() ?? null;
     track('load_timing', { ...playable, ...Object.fromEntries(marks.map(([name, at]) => ['at_' + name, at])) });
     watchSettled();
   };

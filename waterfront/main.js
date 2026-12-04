@@ -283,12 +283,13 @@ async function start() {
   const lightBalance = installLightBalance({ renderer, scene, enabled: lightBalanceAllowed(params) });
   if (window.__airPerf) { const airInfo = window.__airPerf.info; window.__airPerf.info = () => ({ ...airInfo(), lightBalance: { ...lightBalance }, ready: (() => { try { return { cityReady, waitingFor: worldReady.waitingFor, log: worldReady.log(), hold: startHold.info() }; } catch { return null; } })() }); }
   trackLoads({ scene, camera, renderer });
+  markLoad('start');
   const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, parking, lawns, districts, boundary }, cab, env, appearance] =
     await Promise.all([
-      low ? null : import('./atmosphere.js'),
-      loadWorld(),
-      createCab(scene, renderer, openTop),
-      addReflection(renderer).catch(e => console.warn('Cab reflection', e.message)),
+      low ? null : import('./atmosphere.js').then(r => (markLoad('got-sky'), r)),
+      loadWorld().then(r => (markLoad('got-world'), r)),
+      createCab(scene, renderer, openTop).then(r => (markLoad('got-cab'), r)),
+      addReflection(renderer).catch(e => console.warn('Cab reflection', e.message)).then(r => (markLoad('got-reflection'), r)),
       loadCityAppearance(),
     ]);
   const sky = (fullSky?.createAtmosphere ?? createLowSky)(scene, renderer, {

@@ -102,7 +102,9 @@ for (const r of results) {
   else console.log('  not settled within', SETTLE_MS / 1000, 's; waiting for:', r.air?.ready?.waitingFor);
   const d = r.load?.detail;
   if (d) {
-    console.log('  marks:', d.marks.map(([n, t]) => `${n} ${(t / 1000).toFixed(1)}`).join(', '));
+    console.log('  script ran at', (p.startedMs / 1000).toFixed(1), 's; marks:', d.marks.map(([n, t]) => `${n} ${(t / 1000).toFixed(1)}`).join(', '));
+    for (const [when, g] of [['at playable', d.gpuAtPlayable], ['at the end', d.gpu]]) if (g) console.log(`  GPU ${when}: uploads ${(g.uploadMs / 1000).toFixed(1)} s, textures ${g.textureMB} MB, render targets ${g.renderTargetMB} MB, buffers ${g.bufferMB} MB; ${g.textures.join(' | ')}`);
+    console.log('  memory at playable, MB:', (r.memoryAtPlayable ?? []).slice(0, 3).map((m) => `${m.name} ${m.mb}${m.footprint ? ` (footprint ${m.footprint})` : ''}`).join(', '));
     console.log('  stalls of 250 ms or more (end s: length s):', d.stalls.map(([t, ms]) => `${(t / 1000).toFixed(1)}: ${(ms / 1000).toFixed(1)}`).join(', '));
     console.log('  shader calls of 50 ms or more (end s: ms):', d.shaderCalls.slice(0, 60).map(([t, ms, n]) => `${(t / 1000).toFixed(1)}: ${ms} ${n}`).join(', '));
   }
