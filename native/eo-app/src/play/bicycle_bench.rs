@@ -88,7 +88,12 @@ impl Ride {
 
     /// Sample the two instances that will be uploaded this frame, including their
     /// independent world transforms, crank, inclined headset and interpolated skin.
-    pub(super) fn contacts(&mut self, lib: &Library, instances: &[GpuAgent]) -> Result<()> {
+    pub(super) fn contacts(
+        &mut self,
+        lib: &Library,
+        instances: &[GpuAgent],
+        test_rows: &[[f32; 4]],
+    ) -> Result<()> {
         let model = lib
             .meta
             .bicycle
@@ -98,63 +103,77 @@ impl Ride {
             .iter()
             .find(|a| a.model == model.index)
             .context("bicycle mesh is missing")?;
+        let id = lib
+            .test_player
+            .as_ref()
+            .map_or(lib.meta.player_model, |body| body.model);
         let rider = instances
             .iter()
-            .find(|a| a.model == lib.meta.player_model && a.flags & eo_agents::AGENT_PLAYER != 0)
+            .find(|a| a.model == id && a.flags & eo_agents::AGENT_PLAYER != 0)
             .context("rider mesh is missing")?;
         let world =
             |a: &GpuAgent, p: Vec3| Vec3::from(a.pos) + Quat::from_array(a.rot) * (a.scale * p);
-        let neutral = GpuAgent {
-            pos: [0.0; 3],
-            rot: Quat::IDENTITY.to_array(),
-            scale: 1.0,
-            ..*rider
-        };
-        let joint =
-            |j| rig::joint_at(lib, &neutral, j).context("rider bind or baked pose is missing");
-        let person = lib
-            .meta
-            .people_models
-            .iter()
-            .position(|&m| m == rider.model)
-            .context("rider is outside the roster")?;
-        let bind = &lib.meta.motion.group_bind[lib.meta.motion.person_group[person] as usize];
         let anchors = &model.anchors;
         let saddle = Vec3::from(anchors.saddle);
         let headset = Vec3::from(anchors.steer_lower);
         let axis = (Vec3::from(anchors.steer_upper) - headset).normalize();
         let steer = |p: Vec3, angle| headset + Quat::from_axis_angle(axis, angle) * (p - headset);
+        let contact = if let Some(body) = &lib.test_player {
+            body.rig
+                .bicycle_contacts(test_rows)
+                .context("selected rider has no bicycle skin contacts")?
+        } else {
+            let neutral = GpuAgent {
+                pos: [0.0; 3],
+                rot: Quat::IDENTITY.to_array(),
+                scale: 1.0,
+                ..*rider
+            };
+            let joint =
+                |j| rig::joint_at(lib, &neutral, j).context("rider bind or baked pose is missing");
+            let person = lib
+                .meta
+                .people_models
+                .iter()
+                .position(|&m| m == rider.model)
+                .context("rider is outside the roster")?;
+            let bind = &lib.meta.motion.group_bind[lib.meta.motion.person_group[person] as usize];
+            let measure = |side: Side| -> Result<(Vec3, Vec3)> {
+                let palm = joint(side.j("Hand"))?.lerp(joint(side.j("Finger2"))?, 0.65);
+                let toe = side.j("Toe0");
+                Ok((
+                    steer(palm + saddle, rider.steer) - saddle,
+                    joint(toe)? - Vec3::Y * bind[toe][1].max(0.015),
+                ))
+            };
+            [measure(Side::Left)?, measure(Side::Right)?]
+        };
         let crank = Vec3::from(anchors.crank);
-        for (side, grip, pedal) in [
-            (Side::Left, anchors.grip_left, anchors.pedal_left),
-            (Side::Right, anchors.grip_right, anchors.pedal_right),
+        for ((palm, sole), grip, pedal) in [
+            (contact[0], anchors.grip_left, anchors.pedal_left),
+            (contact[1], anchors.grip_right, anchors.pedal_right),
         ] {
-            let palm = joint(side.j("Hand"))?.lerp(joint(side.j("Finger2"))?, 0.65);
-            let hand = world(rider, steer(palm + saddle, rider.steer) - saddle);
             self.max_palm_gap = self
                 .max_palm_gap
-                .max(hand.distance(world(frame, steer(grip.into(), frame.steer))));
-            let toe = side.j("Toe0");
-            let sole = world(rider, joint(toe)? - Vec3::Y * bind[toe][1].max(0.015));
+                .max(world(rider, palm).distance(world(frame, steer(grip.into(), frame.steer))));
             let top = crank
                 + Quat::from_rotation_x(frame.clip_phase) * (Vec3::from(pedal) - crank)
                 + 0.012 * Vec3::Y;
-            self.max_sole_gap = self.max_sole_gap.max(sole.distance(world(frame, top)));
+            self.max_sole_gap = self
+                .max_sole_gap
+                .max(world(rider, sole).distance(world(frame, top)));
         }
         self.contacts += 1;
         Ok(())
     }
 
-    pub(super) fn finish(&self, on_foot: bool, check_roster: bool) -> Result<()> {
+    pub(super) fn finish(&self, on_foot: bool, rendered: bool) -> Result<()> {
         println!(
-            "bicycle_ride: {:.2} crank revolutions, left/right heading changes {:+.1}°/{:+.1}°, peak {:.2} m/s; {} seated frames, max palm/grip {:.1} mm, sole/tread {:.1} mm",
+            "bicycle_ride: {:.2} crank revolutions, left/right heading changes {:+.1}°/{:+.1}°, peak {:.2} m/s",
             self.crank_travel / TAU,
             self.left_yaw.to_degrees(),
             self.right_yaw.to_degrees(),
-            self.peak_speed,
-            self.contacts,
-            self.max_palm_gap * 1000.0,
-            self.max_sole_gap * 1000.0
+            self.peak_speed
         );
         anyhow::ensure!(
             self.crank_travel >= TAU && self.peak_speed > 1.0,
@@ -165,7 +184,13 @@ impl Ride {
             "bicycle_ride must change heading in both directions"
         );
         anyhow::ensure!(on_foot, "bicycle_ride did not finish dismounting");
-        if check_roster {
+        if rendered {
+            println!(
+                "bicycle_ride: {} seated frames, max palm/grip {:.1} mm, sole/tread {:.1} mm",
+                self.contacts,
+                self.max_palm_gap * 1000.0,
+                self.max_sole_gap * 1000.0
+            );
             anyhow::ensure!(
                 self.contacts > 200 && self.max_palm_gap < 0.045 && self.max_sole_gap < 0.027,
                 "bicycle_ride lost hand or foot contact"

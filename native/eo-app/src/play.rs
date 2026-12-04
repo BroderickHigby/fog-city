@@ -1953,8 +1953,8 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
                     }
                     let body_visible = !npc_driver && (access_path || bicycle_mount || crossing || view.body_visible || boat_access && (args.vehicle_occupants || player.mode == Mode::OnFoot));
                     rt.set_player_entry(&mut visual, &player, &cw, body_visible, dt, transfer.as_ref(), boarding.as_ref());
-                    if bicycle_ride && args.test_character.is_none() && player.bicycle_rider().is_some_and(|r| r.mount_fraction >= 1.0) {
-                        ride.contacts(rt.lib.as_deref().context("bicycle_ride needs the rider library")?, &rt.extras)?;
+                    if bicycle_ride && player.bicycle_rider().is_some_and(|r| r.mount_fraction >= 1.0) {
+                        ride.contacts(rt.lib.as_deref().context("bicycle_ride needs the rider library")?, &rt.extras, &rt.test_rows)?;
                     }
                     rt.driver_eye = Some(cam.eye);
                     rt.pump(ctx, renderer, [pos.x, pos.z, player.yaw], dt);
@@ -2004,7 +2004,7 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
                 "pedestrian_crossing: unexpected contact count {}", cw.walking_bodies.vehicle_impacts);
         }
         if bicycle_ride && args.bicycle && frames >= bicycle_bench::FRAMES {
-            ride.finish(player.mode == Mode::OnFoot, opts.render && args.test_character.is_none())?;
+            ride.finish(player.mode == Mode::OnFoot, opts.render)?;
         }
         if name == "bicycle_mount" && args.bicycle && frames >= 215 {
             anyhow::ensure!(deepest_tire >= -0.03, "bicycle_mount: tire penetrated the road by {:.3} m", -deepest_tire);

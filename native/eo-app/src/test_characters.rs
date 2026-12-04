@@ -170,6 +170,8 @@ impl Playback {
                     self.pose.start_blend();
                     self.pose.sample(rig, ride, 0.0, false, seat);
                 }
+                let bike = &player.bicycles[rider.index];
+                self.pose.fit_bicycle(rig, bike.crank_angle as f32, bike.steer as f32, eo_agents::occupants::smooth(0.32, 0.94, t));
                 let hip = self.pose.hip(rig).unwrap_or(glam::Vec3::Y * body.height * 0.50);
                 let mut avatar = body.instance(position.as_vec3().to_array(), rotation.as_quat());
                 avatar.scale = 1.0;
