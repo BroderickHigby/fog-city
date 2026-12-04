@@ -121,6 +121,7 @@ models/coit-telegraph-hill_far.glb
 models/coit-tower.glb
 models/conservatory-of-flowers.glb
 models/conservatory-valley.glb
+models/crowd/dax.glb
 models/crowd/Female_Adult_01.glb
 models/crowd/Female_Adult_02.glb
 models/crowd/Female_Adult_03.glb

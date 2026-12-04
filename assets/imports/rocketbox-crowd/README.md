@@ -30,6 +30,17 @@ The conversion is the player's (`assets/imports/rocketbox/convert.py`):
 
 Crowd textures are capped at 512 pixels (colour as JPEG, normals and hair opacity as PNG), because pedestrians are seen from metres away.
 
+## Dax
+
+`public/models/crowd/dax.glb` is Race Dax's own body (`waterfront/race`, `DAX_FILE` in `waterfront/occupants/roster.mjs`). It is `Male_Adult_06.glb` with its body and head colour maps made again at 1024 pixels from the same pinned 2048-pixel upstream textures (`m011_body_color.tga`, `m011_head_color.tga`). The mesh, rig, clips, normal maps and hair are unchanged. He is the one crowd body seen up close (beside his car, pulled out of it, running for the taxi). The sharper colour maps add about 10 MB of GPU memory while he is loaded.
+
+```sh
+python3 assets/imports/rocketbox-crowd/fetch.py /tmp/fog-crowd
+python3 assets/imports/rocketbox-crowd/dax.py /tmp/fog-crowd public/models/crowd/Male_Adult_06.glb public/models/crowd/dax.glb
+```
+
+`dax.py` needs Python 3 with Pillow.
+
 | File | Size |
 |---|---|
 | `Female_Adult_01.glb` | 2.04 MB |
@@ -44,3 +55,4 @@ Crowd textures are capped at 512 pixels (colour as JPEG, normals and hair opacit
 | `Male_Adult_08.glb` | 1.85 MB |
 | `Male_Adult_10.glb` | 1.82 MB |
 | `Male_Adult_12.glb` | 1.45 MB |
+| `dax.glb` | 2.26 MB |

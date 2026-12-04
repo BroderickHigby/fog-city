@@ -245,7 +245,9 @@ export function runStep(state, points, dt, free = null) {
   if (free && !free(want)) for (const off of [0.5, -0.5, 1, -1, 1.5, -1.5]) if (free(want + off)) { want += off; break; }
   const err = Math.atan2(Math.sin(want - state.heading), Math.cos(want - state.heading));
   const heading = state.heading + Math.max(-7 * dt, Math.min(7 * dt, err));
-  const speed = Math.min(PATH.runSpeed, state.speed + 7 * dt) * (Math.abs(err) > 1.2 ? 0.45 : 1);
+  // (a sharp turn slows the run to under half: the speed eases down to it and back, never a jump)
+  const want2 = PATH.runSpeed * (Math.abs(err) > 1.2 ? 0.45 : 1);
+  const speed = state.speed < want2 ? Math.min(want2, state.speed + 7 * dt) : Math.max(want2, state.speed - 14 * dt);
   return { x: state.x + Math.sin(heading) * speed * dt, z: state.z - Math.cos(heading) * speed * dt, heading, speed, at };
 }
 
