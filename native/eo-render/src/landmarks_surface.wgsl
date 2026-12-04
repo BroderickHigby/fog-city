@@ -2363,7 +2363,9 @@ fn lm_authored4(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
                 let cw_n = lm_ss(0.35, 0.68, r0.z * r0.w);
                 let col_a = lm_aaa_night_col(bld_h, suite_h, cw_n, r5.z);
                 var lit_glazing = glass;
-                if (SF_ROOM_DEPTH && (skyu.flags.x & SKY_ROOM_DEPTH) != 0u && glass > 0.0) {
+                // The landmark pipeline folds out the kit-room shader. Its shared
+                // room-depth switch still controls these authored office facades.
+                if ((skyu.flags.x & SKY_ROOM_DEPTH) != 0u && glass > 0.0) {
                     // Project through the glazing into one tenant bay. A low observer
                     // sees the ceiling, an oblique observer the nearer partition. Only
                     // transparent pane area can carry the light out of the room.
@@ -2378,7 +2380,8 @@ fn lm_authored4(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
                     let away_from_side = lm_ss(0.0, max(fu / bay, 0.04), min(inside.x, 1.0 - inside.x));
                     let room = mix(0.24, 0.76, inside.y) + ceiling * mix(0.14, 0.50, away_from_side);
                     let through = 1.0 - pow(1.0 - clamp(vn, 0.0, 1.0), 5.0);
-                    lit_glazing = aaa_glass_cov * through * mix(room, 0.72, max(a_bay, a_fl));
+                    let aperture = select(glass, aaa_glass_cov, SF_AAA_BRDF);
+                    lit_glazing = aperture * through * mix(room, 0.72, max(a_bay, a_fl));
                 }
                 rm_emit = rm_emit + col_a * ka * lit_glazing * level * max(r3.w, 0.1) * 0.92;
             }
