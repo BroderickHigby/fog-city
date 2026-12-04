@@ -1136,8 +1136,11 @@ impl StreetWorld {
                                 continue;
                             }
                         }
+                        let adj_parapet = (i > 0 && segs[i - 1].parapet)
+                            || (i + 1 < m && segs[i + 1].parapet);
+                        let max_steps = if adj_parapet || segs[i].in_cut { 50 } else { 32 };
                         let probe_gore = |p: P2| -> Option<f64> {
-                            for step in 1..=32 {
+                            for step in 1..=max_steps {
                                 let d = step as f64 * 0.05;
                                 let q = [p[0] + out_n[0] * d, p[1] + out_n[1] * d];
                                 if point_on_road(q) {
@@ -1256,7 +1259,11 @@ impl StreetWorld {
                 for u_shape in eo_streetscape::geom2d::poly_union(&slot_quads) {
                     for diff in eo_streetscape::geom2d::poly_difference(&u_shape.outer, &cutters) {
                         if diff.outer.len() >= 3 && eo_streetscape::geom2d::polygon_area(&diff.outer) > 0.01 {
-                            emit_flat_poly(&diff.outer, &diff.holes, -0.06, Layer::CurbTop, curb_face_rgb, SurfaceKind::RetainingWall);
+                            // Sit flush at roadway deck elevation `y_off = 0.0` (still framed
+                            // 15 cm below the raised parapet curb tops on both sides!) so the
+                            // far tip welds seamlessly at 0.000 m vertical step to the converging
+                            // motorway asphalt with zero green slit underneath.
+                            emit_flat_poly(&diff.outer, &diff.holes, 0.0, Layer::CurbTop, curb_face_rgb, SurfaceKind::RetainingWall);
                             cutters.push(diff.outer);
                         }
                     }
