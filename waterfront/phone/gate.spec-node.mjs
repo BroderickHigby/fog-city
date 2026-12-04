@@ -46,7 +46,7 @@ test('the phone page names the same board and analytics project as the game page
   const game = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const phone = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
   for (const name of ['fog-city-board', 'fog-city-analytics']) {
-    const tag = new RegExp(`<meta name="${name}" content="([^"]*)"`);
+    const tag = new RegExp(`<meta name="${name}" (content="[^"]*"[^>]*)>`);
     assert.ok(tag.exec(game)[1]);
     assert.equal(tag.exec(phone)?.[1], tag.exec(game)[1], name);
   }
