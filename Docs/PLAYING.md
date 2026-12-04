@@ -18,10 +18,10 @@ build from source instead, see the [README](../README.md#quick-start).
   or newer.
 - **Memory.** 16 GB is comfortable; the game used about 7 GB on a first
   start on an Apple silicon Mac.
-- **Disk space.** About 8 GB in all. The zip is about 250 MB, and about
-  600 MB unzipped. On the first start, the game prepares models, building
-  tiles and textures and saves them inside its own folder, in
-  `native/cache/`, which grew to about 7 GB in the same test.
+- **Disk space.** The macOS archive is about 530 MB and expands to 1 GB.
+  On first start the game saves prepared models, tiles and textures in
+  `native/cache/`, which grew to about 7 GB in an Apple silicon playtest.
+  Allow another 865 MB for the optional vehicle playtest.
 
 ## Start the game
 
