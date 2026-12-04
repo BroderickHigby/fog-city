@@ -1,0 +1,72 @@
+// The multiplayer room server on this machine: `node server/multiplayer/main.mjs` (or `pnpm rooms`).
+// 127.0.0.1:8790, everything in memory. The hosted one is cloudflare/worker.mjs; both run the same
+// rooms (room.mjs), directory (directory.mjs) and HTTP routes (app.mjs).
+import http from 'node:http';
+import { pathToFileURL } from 'node:url';
+import { WebSocketServer } from 'ws';
+import { createApp, originAllowed } from './app.mjs';
+import { createDirectory, memoryKv } from './directory.mjs';
+import { createRoom } from './room.mjs';
+import { seatConnection } from './seat.mjs';
+import { CODE_RULE, MP } from '../../waterfront/multiplayer/protocol.mjs';
+
+export const TICK_MS = 250;
+
+export function startServer({ port = Number(process.env.MP_PORT ?? 8790), host = '127.0.0.1', origins = (process.env.MP_ORIGINS ?? '').split(',').filter(Boolean),
+  googleClientId = process.env.GOOGLE_CLIENT_ID ?? '', googleKeys = undefined, now = Date.now } = {}) {
+  const directory = createDirectory({ kv: memoryKv(), now, googleClientId, ...(googleKeys ? { googleKeys } : {}) });
+  const app = createApp({ directory, origins, clientIp: (request) => request.headers.get('x-test-ip') ?? 'local' });
+  const rooms = new Map();
+  function roomOf(code) {
+    let room = rooms.get(code);
+    if (!room) {
+      room = createRoom({ code, now, onChange: (count) => directory.report(code, count), onResult: (result) => { directory.record(result).catch(console.error); } });
+      rooms.set(code, room);
+    }
+    return room;
+  }
+  let ticks = 0;
+  const timer = setInterval(() => {
+    ticks++;
+    for (const [code, room] of rooms) {
+      room.tick();
+      if (!room.count) rooms.delete(code);
+      else if (ticks % 80 === 0) directory.report(code, room.count);
+    }
+  }, TICK_MS);
+  timer.unref();
+
+  const server = http.createServer(async (req, res) => {
+    const url = 'http://' + (req.headers.host ?? 'localhost') + req.url;
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of req) { size += chunk.length; if (size > 16 * 1024) { res.writeHead(413).end(); return; } chunks.push(chunk); }
+    const request = new Request(url, { method: req.method, headers: req.headers, body: chunks.length ? Buffer.concat(chunks) : undefined });
+    const response = await app.handle(request) ?? new Response('Not found', { status: 404 });
+    res.writeHead(response.status, Object.fromEntries(response.headers));
+    res.end(response.body ? Buffer.from(await response.arrayBuffer()) : undefined);
+  });
+  const sockets = new WebSocketServer({ noServer: true, maxPayload: MP.maxBytes });
+  server.on('upgrade', (req, socket, head) => {
+    const code = /^\/mp\/room\/([A-Z0-9]+)$/.exec(new URL(req.url, 'http://x').pathname)?.[1];
+    const origin = req.headers.origin;
+    // (a page on another site cannot open a room socket; a program with no Origin, such as a test, can)
+    if (!code || !CODE_RULE.test(code) || (origin && !originAllowed(origin, origins))) { socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); socket.destroy(); return; }
+    sockets.handleUpgrade(req, socket, head, (ws) => {
+      const seat = seatConnection({ room: roomOf(code), conn: { send: (text) => ws.send(text), close: (c, reason) => ws.close(c, reason) }, verify: (token) => directory.verify(token) });
+      ws.on('message', (data, binary) => { if (binary) ws.close(4007, 'text only'); else seat.message(data.toString()); });
+      ws.on('close', () => seat.closed());
+      ws.on('error', () => seat.closed());
+    });
+  });
+  return new Promise((resolve) => server.listen(port, host, () => resolve({
+    server, directory, rooms, url: `http://${host}:${server.address().port}`, ws: `ws://${host}:${server.address().port}`,
+    async close() { clearInterval(timer); for (const ws of sockets.clients) ws.terminate(); server.closeAllConnections?.(); await new Promise((r) => server.close(r)); },
+  })));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const running = await startServer();
+  console.log(`Fog City multiplayer rooms on ${running.url}`);
+  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => running.close().then(() => process.exit(0)));
+}
