@@ -801,6 +801,19 @@ impl Preview {
         }
     }
 
+    /// Whether `(x, z)` lies on a Golden Gate Park lake, sculpted shoreline bank,
+    /// or historic footbridge abutment where `ParkPatches` (2 m bank relief) owns
+    /// the ground and `eo-street`'s uncarved `ground_overlay` must stand down.
+    pub fn suppresses_street_ground(&self, x: f64, z: f64) -> bool {
+        if !self.contains(x, z) {
+            return false;
+        }
+        self.site.lake_level_at(x, z).is_some()
+            || self.margins.as_ref().is_some_and(|m| m.near_bank(x, z))
+            || self.site.near_bridge(x, z, 6.0)
+            || (self.cap_water && self.site.near_lake(x, z, 5.0))
+    }
+
     /// Terrain's normal.w is free on ordinary inland 8 m vertices. Preserve the
     /// separate coastal and survey encodings (colour alpha below 255).
     pub fn tag_terrain(
@@ -1688,7 +1701,7 @@ mod tests {
         let city = City::load(&paths).unwrap();
         let elevation = Arc::new(ElevationGrid::load(&paths).unwrap());
         let streets = Arc::new(StreetGround::build(&city, elevation.clone()).unwrap());
-        let (park, _) = Preview::build(
+        let (park, structures) = Preview::build(
             &paths.repo_root,
             &city,
             &elevation,
@@ -1716,11 +1729,20 @@ mod tests {
                 bank_flowers: false,
                 birds: false,
                 trails: false,
-                widths: true,
-                lake_optics: false,
+                widths: false,
+                lake_optics: true,
             },
         )
         .unwrap();
+        let park = Arc::new(park);
+        let park_water = park.clone();
+        streets
+            .world
+            .set_ground_water(Arc::new(move |x, z| park_water.suppresses_street_ground(x, z)));
+        let shore_stones = structures
+            .iter()
+            .find(|s| s.name == "golden-gate-park:shore-stone")
+            .expect("Blue Heron Lake shore stones");
         for (street_id, label, side_dist, along_off) in [
             (BRIDGE_WAYS[0].0, "rustic", 11.5, -4.0),
             (BRIDGE_WAYS[1].0, "roman", 11.5, -3.5),
@@ -1758,6 +1780,42 @@ mod tests {
             assert!(
                 water_eye.is_some(),
                 "{label} camera eye ({ex:.2}, {ez:.2}) should sit over open Blue Heron Lake water (opp={water_opp:?})"
+            );
+            // Verify zero uncarved street ground_overlay triangles hover over Blue Heron Lake
+            // or the sculpted bridge shorelines.
+            let ck = eo_street::tile_key(mid[0], mid[1]);
+            let mut leaked_overlay = 0usize;
+            for dj in -1..=1 {
+                for di in -1..=1 {
+                    let ov = streets.world.ground_overlay((ck.0 + di, ck.1 + dj));
+                    for tri in ov.indices.chunks_exact(3) {
+                        let pts = [0, 1, 2].map(|k| ov.positions[tri[k] as usize]);
+                        let cx = f64::from(pts[0][0] + pts[1][0] + pts[2][0]) / 3.0;
+                        let cz = f64::from(pts[0][2] + pts[1][2] + pts[2][2]) / 3.0;
+                        if (cx - mid[0]).hypot(cz - mid[1]) <= 26.0
+                            && (park.site.lake_level_at(cx, cz).is_some()
+                                || park.site.near_lake(cx, cz, 4.5)
+                                || park.site.near_bridge(cx, cz, 3.5))
+                        {
+                            leaked_overlay += 1;
+                        }
+                    }
+                }
+            }
+            assert_eq!(
+                leaked_overlay, 0,
+                "{label}: uncarved street ground_overlay leaked {leaked_overlay} triangles onto Blue Heron Lake / bridge bank"
+            );
+            // Verify shoreline boulder armor is placed along BOTH Rustic & Roman bridge banks.
+            let near_stones = shore_stones
+                .mesh
+                .positions
+                .chunks_exact(3)
+                .filter(|p| (f64::from(p[0]) - mid[0]).hypot(f64::from(p[2]) - mid[1]) <= 22.0)
+                .count();
+            assert!(
+                near_stones >= 60,
+                "{label}: expected shoreline boulders hugging bridge banks, got only {near_stones} vertices"
             );
         }
     }

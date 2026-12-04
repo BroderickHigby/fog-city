@@ -268,6 +268,26 @@ impl Park {
             .map(|lake| lake.level)
     }
 
+    /// Whether `(x, z)` lies inside or within `margin_m` of any mapped park lake or pond.
+    pub fn near_lake(&self, x: f64, z: f64, margin_m: f64) -> bool {
+        self.lakes.iter().any(|lake| {
+            let b = lake.outline.bounds;
+            x >= b.min_x - margin_m
+                && x <= b.max_x + margin_m
+                && z >= b.min_z - margin_m
+                && z <= b.max_z + margin_m
+                && (lake.outline.contains(x, z) || lake.outline.edge_distance(x, z) <= margin_m)
+        })
+    }
+
+    /// Whether `(x, z)` lies within `margin_m` outside any historic park footbridge footprint.
+    pub fn near_bridge(&self, x: f64, z: f64, margin_m: f64) -> bool {
+        self.bridges.iter().any(|bridge| {
+            span_distance(bridge.ends[0], bridge.ends[1], x, z)
+                <= bridge.clear_width * 0.5 + margin_m
+        })
+    }
+
     /// Foraging locations on two mapped lakes, at the lake mesh's own level.
     /// A complete swimming loop and both birds must clear banks and islands.
     pub fn waterfowl(&self) -> Vec<crate::vegetation::Plant> {
@@ -444,8 +464,7 @@ impl Park {
                 .iter()
                 .find(|lake| lake.outline.area.id == BLUE_HERON)
                 .expect("checked when loading");
-            if let Some(shore) = lake.shore_stones(shoreline_ground, blocked, self.bridges.first())
-            {
+            if let Some(shore) = lake.shore_stones(shoreline_ground, blocked, &self.bridges) {
                 structures.push(shore);
             }
         }
@@ -687,9 +706,11 @@ impl Lake {
         &self,
         ground: &dyn Fn(f64, f64) -> f64,
         blocked: &dyn Fn(f64, f64) -> bool,
-        bridge: Option<&BridgeSite>,
+        bridges: &[BridgeSite],
     ) -> Option<Structure> {
-        let [start, end] = bridge?.ends;
+        if bridges.is_empty() {
+            return None;
+        }
         let mut mesh = MeshArrays::new("golden-gate-park:shore-stone");
         for ring in std::iter::once(&self.outline.area.polygon).chain(&self.outline.area.holes) {
             for (i, (&a, &b)) in ring.iter().zip(ring.iter().cycle().skip(1)).enumerate() {
@@ -699,22 +720,49 @@ impl Lake {
                     let hash = |salt| tree_hash(i as i64, j, salt);
                     let t = (j as f64 + 0.25 + hash(84) * 0.4) / count as f64;
                     let (x, z) = (a[0] + t * d[0], a[1] + t * d[1]);
-                    let bridge_distance =
-                        (x - (start[0] + end[0]) * 0.5).hypot(z - (start[1] + end[1]) * 0.5);
-                    if !(8.0..=105.0).contains(&bridge_distance) || blocked(x, z) || hash(85) < 0.30
+                    let mut min_mid = f64::INFINITY;
+                    let mut min_span = f64::INFINITY;
+                    for bridge in bridges {
+                        let [start, end] = bridge.ends;
+                        let mid_dist = (x - (start[0] + end[0]) * 0.5)
+                            .hypot(z - (start[1] + end[1]) * 0.5);
+                        let span_dist =
+                            span_distance(start, end, x, z) - bridge.clear_width * 0.5;
+                        min_mid = min_mid.min(mid_dist);
+                        min_span = min_span.min(span_dist);
+                    }
+                    let near_abutment = min_span <= 8.5;
+                    let keep_thresh = if near_abutment { 0.14 } else { 0.30 };
+                    if min_mid > 105.0
+                        || min_span < 0.75
+                        || blocked(x, z)
+                        || hash(85) < keep_thresh
                     {
                         continue;
                     }
                     // Seat each stone in the same DEM bank as the path. Clamping
                     // its base to the lake level used to leave stones in mid-air.
                     let y = ground(x, z);
-                    if !(self.level - 0.4..=self.level + 0.8).contains(&y) {
+                    let y_range = if near_abutment {
+                        (self.level - 0.55)..=(self.level + 0.95)
+                    } else {
+                        (self.level - 0.4)..=(self.level + 0.8)
+                    };
+                    if !y_range.contains(&y) {
                         continue;
                     }
-                    let r = 0.24 + hash(86) * 0.55;
-                    let h = 0.12 + hash(87) * 0.30;
+                    let r = if near_abutment {
+                        0.28 + hash(86) * 0.58
+                    } else {
+                        0.24 + hash(86) * 0.55
+                    };
+                    let h = if near_abutment {
+                        0.16 + hash(87) * 0.34
+                    } else {
+                        0.12 + hash(87) * 0.30
+                    };
                     let stone = crate::rocks::Stone {
-                        c: [x, y + 0.19 * h, z],
+                        c: [x, y + 0.17 * h, z],
                         r: [r, h, r * (0.55 + 0.42 * hash(90))],
                         yaw: hash(89) * std::f64::consts::TAU,
                         tilt: [0.15 * (hash(92) - 0.5), 0.20 * (hash(93) - 0.5)],
@@ -722,7 +770,7 @@ impl Lake {
                         tone: shade(srgb_hex(0x656154), 0.80 + hash(88) * 0.41),
                         angular: false,
                         faceted: false,
-                        bed: ([x, y - 0.03, z], [0.0, 1.0, 0.0]),
+                        bed: ([x, y - 0.10, z], [0.0, 1.0, 0.0]),
                     };
                     // Both wetting thresholds coincide with the still freshwater level.
                     crate::rocks::stone_mesh(&mut mesh, &stone, self.level, [0.0, 0.0]);
@@ -1145,11 +1193,12 @@ impl BridgeSite {
             }
         }
 
-        // Solid masonry abutment piers/haunches at both ends (s <= 0.118 and s >= 0.882),
-        // plunging below the lakebed (y_foot) and anchoring 1.2 m back into both banks so
-        // neither bridge soffit nor spandrel ever cuts off in mid-air above shoreline slopes.
+        // Solid masonry abutment piers/haunches at both ends (strictly behind the arch
+        // springlines at s = 0.110 / 0.890 so no flat stone bulkhead ever pokes through the
+        // brick/stone arch intrados), plunging below the lakebed (y_foot) and anchoring 1.2 m
+        // back into both banks.
         let bank_tuck = 1.20 / length;
-        for (sa, sb) in [(-bank_tuck, 0.118), (0.882, 1.0 + bank_tuck)] {
+        for (sa, sb) in [(-bank_tuck, 0.106), (0.894, 1.0 + bank_tuck)] {
             let y_top = top(sa.clamp(0.0, 1.0)).min(top(sb.clamp(0.0, 1.0))) - 0.08;
             let abut_w = shoulder - 0.004;
             solid_block(
@@ -1170,6 +1219,69 @@ impl BridgeSite {
                 0.90,
                 0.70,
             );
+        }
+
+        // Stepped battered waterfront masonry abutment plinths flanking both exterior spandrel
+        // springlines (flush at s = 0.112 / 0.888 so nothing juts into the open arch span):
+        // drops solidly from a low weathered water-table ledge down into the lakebed (y_foot)
+        // so water laps directly against grounded historic stonework.
+        if lake_level.is_some() {
+            for (sa, sb) in [(-bank_tuck, 0.112), (0.888, 1.0 + bank_tuck)] {
+                let s_inner = if sa < 0.5 { sb } else { sa };
+                let plinth_top = (floor_y + if rustic { 0.42 } else { 0.36 })
+                    .min(top(s_inner.clamp(0.0, 1.0)) - 0.48);
+                if plinth_top <= y_foot + 0.20 {
+                    continue;
+                }
+                let base_out = if rustic { 0.22 } else { 0.18 };
+                let top_out = if rustic { 0.14 } else { 0.11 };
+                let ledge_h = 0.065;
+                for sign in [-1.0_f64, 1.0_f64] {
+                    let v_in = (shoulder - 0.05) * sign;
+                    let v_bot = (shoulder + base_out) * sign;
+                    let v_top = (shoulder + top_out) * sign;
+                    let v_cap = (shoulder + top_out - 0.04) * sign;
+                    let p_col = shade(stone_base, if rustic { 0.86 } else { 0.91 });
+                    // Battered masonry base plunging into lakebed.
+                    solid_block(
+                        &mut stone_mesh,
+                        [
+                            p(sa, v_in, y_foot),
+                            p(sb, v_in, y_foot),
+                            p(sb, v_bot, y_foot),
+                            p(sa, v_bot, y_foot),
+                        ],
+                        [
+                            p(sa, v_in, plinth_top),
+                            p(sb, v_in, plinth_top),
+                            p(sb, v_top, plinth_top),
+                            p(sa, v_top, plinth_top),
+                        ],
+                        p_col,
+                        0.96,
+                        0.68,
+                    );
+                    // Chamfered stone water-table cap ledge shedding rain and wave splash.
+                    solid_block(
+                        &mut stone_mesh,
+                        [
+                            p(sa, v_in, plinth_top - 0.005),
+                            p(sb, v_in, plinth_top - 0.005),
+                            p(sb, v_top + sign * 0.02, plinth_top - 0.005),
+                            p(sa, v_top + sign * 0.02, plinth_top - 0.005),
+                        ],
+                        [
+                            p(sa, v_in, plinth_top + ledge_h),
+                            p(sb, v_in, plinth_top + ledge_h),
+                            p(sb, v_cap, plinth_top + ledge_h),
+                            p(sa, v_cap, plinth_top + ledge_h),
+                        ],
+                        shade(p_col, 1.05),
+                        1.08,
+                        0.72,
+                    );
+                }
+            }
         }
 
         // 2. Tightly-butted sculpted 3D radial arch ring voussoirs + proud trapezoidal keystone
@@ -1224,12 +1336,12 @@ impl BridgeSite {
                         0.068 + 0.020 * tree_hash(vi as i64, sign as i64, 302)
                     }
                 } else if is_key {
-                    0.102
+                    0.088
                 } else {
                     0.062
                 };
                 let key_flare = if is_key {
-                    (if rustic { 0.038 } else { 0.034 }) / length
+                    (if rustic { 0.038 } else { 0.022 }) / length
                 } else {
                     0.0
                 };
@@ -1283,7 +1395,7 @@ impl BridgeSite {
                     v_col,
                     1.04,
                     0.72,
-                    0.48,
+                    if !rustic && is_key { 0.36 } else { 0.48 },
                     end0,
                     end1,
                 );
