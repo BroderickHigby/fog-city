@@ -155,7 +155,9 @@ test("real controls play Hot Desk with subtitles, contextual music, the car radi
   const hornsBefore = (await audio(page)).effectsPlayed.horn ?? 0;
   await page.keyboard.press("KeyH");
   await expect.poll(async () => (await audio(page)).effectsPlayed.horn ?? 0, { timeout: 30_000 }).toBe(hornsBefore + 1);
-  await driveTo(page, PLAZA, 30);
+  // The arrive step triggers within 40 m of the plaza (content/missions/hot-desk.json radiusM); stop well
+  // inside it. (30 m left a car that came to rest against the plaza's edge at 30.0 m driving on: CI, Dec 4.)
+  await driveTo(page, PLAZA, 34);
   await expect.poll(async () => mission(page), { timeout: 120_000 }).not.toBe("hot-desk:arrive");
 
   // The voiced line plays as voice: no subtitle (they are off), and the music ducks under it.
