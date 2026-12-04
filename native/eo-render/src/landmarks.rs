@@ -96,7 +96,37 @@ pub const SURFACE_PARK_TRAIL: u32 = 13;
 pub const SURFACE_LITTORAL: u32 = 14;
 pub const SURFACE_GARDEN_SOIL: u32 = 15;
 
+/// Map named high-detail landmark PBR surface tags (`"lm-*"`) to their negative
+/// `SURFACE_PRECAST` (`kind == 4u`) sentinel IDs in `landmarks_surface.wgsl`.
+/// Non-negative `bayM` stays reserved for tower precast & skyline masonry trim;
+/// `-1.0..-7.0` remain backwards-compatible with Conservatory `precast` tags.
+pub fn detail_surface_tag(kind: Option<&str>, options: Option<&serde_json::Value>) -> Option<f32> {
+    let interior = options
+        .and_then(|o| o.get("interior"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    match kind? {
+        "lm-victorian-woodwork" => Some(if interior { -2.2 } else { -2.0 }),
+        "lm-carved-limestone" => Some(-3.0),
+        "lm-oak-vertical" => Some(-8.0),
+        "lm-timber-plank" => Some(-9.0),
+        "lm-lime-plaster" => Some(-10.0),
+        "lm-cedar-shingle" => Some(-11.0),
+        "lm-forged-iron" => Some(-12.0),
+        "lm-basalt-rockery" => Some(-13.0),
+        "lm-terracotta" => Some(-14.0),
+        "lm-redwood-bench" => Some(-15.0),
+        "lm-park-concrete" => Some(-16.0),
+        "lm-aged-brick" => Some(-17.0),
+        "lm-sail-canvas" => Some(-18.0),
+        _ => None,
+    }
+}
+
 pub fn surface_code(kind: Option<&str>) -> u32 {
+    if detail_surface_tag(kind, None).is_some() {
+        return SURFACE_PRECAST;
+    }
     match kind {
         Some("painted-steel") => SURFACE_PAINTED_STEEL,
         Some("concrete") => SURFACE_CONCRETE,
@@ -180,10 +210,23 @@ pub fn material(m: &eo_landmarks::data::Material, anchor: [f64; 2], landmark: bo
         // the precast surface's panel bay and storey (its
         // `surfaceOptions`, else the JS defaults) ride in two words a
         // vertex-colour material does not read (they are the kit's roughness
-        // flattening and the thin glazing's absorption).
+        // flattening and the thin glazing's absorption). Named `"lm-*"` PBR
+        // tags share the negative sentinel range (`-2.0..-18.0`) and carry an
+        // optional `floorY` (falling back to `storeyM`, else `0.0`).
         let o = m.surface_options.as_ref();
-        g.rough_flatten = o.and_then(|o| o["bayM"].as_f64()).unwrap_or(2.0) as f32;
-        g.thin_absorption = o.and_then(|o| o["storeyM"].as_f64()).unwrap_or(3.9) as f32;
+        if let Some(tag) = detail_surface_tag(m.surface.as_deref(), o) {
+            g.rough_flatten = tag;
+            g.thin_absorption = o
+                .and_then(|o| o.get("floorY").or_else(|| o.get("storeyM")))
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0) as f32;
+        } else {
+            g.rough_flatten = o.and_then(|o| o["bayM"].as_f64()).unwrap_or(2.0) as f32;
+            g.thin_absorption = o
+                .and_then(|o| o.get("storeyM").or_else(|| o.get("floorY")))
+                .and_then(|v| v.as_f64())
+                .unwrap_or(3.9) as f32;
+        }
     }
     let kind = surface_code(m.surface.as_deref());
     if (kind == SURFACE_PAINTED_STEEL || kind == SURFACE_CONCRETE) && m.surface_options.as_ref().is_some_and(|o| o["bridge"] == serde_json::json!(true)) {
@@ -1399,5 +1442,55 @@ mod bridge_pavement_tests {
             }
         }
         assert!(left > 0 && right > 0, "road coordinates at curb vertices: left {left}, right {right}");
+    }
+
+    #[test]
+    fn detail_surface_tags_route_cleanly_without_colliding_with_precast_or_park_codes() {
+        let cases = [
+            ("lm-victorian-woodwork", None, -2.0_f32, 0.0_f32),
+            ("lm-victorian-woodwork", Some(serde_json::json!({ "interior": true, "floorY": 72.4 })), -2.2, 72.4),
+            ("lm-carved-limestone", Some(serde_json::json!({ "floorY": 19.2 })), -3.0, 19.2),
+            ("lm-oak-vertical", Some(serde_json::json!({ "floorY": 18.5 })), -8.0, 18.5),
+            ("lm-timber-plank", Some(serde_json::json!({ "floorY": 18.5 })), -9.0, 18.5),
+            ("lm-lime-plaster", Some(serde_json::json!({ "floorY": 18.5 })), -10.0, 18.5),
+            ("lm-cedar-shingle", Some(serde_json::json!({ "floorY": 18.5 })), -11.0, 18.5),
+            ("lm-forged-iron", None, -12.0, 0.0),
+            ("lm-basalt-rockery", None, -13.0, 0.0),
+            ("lm-terracotta", None, -14.0, 0.0),
+            ("lm-redwood-bench", None, -15.0, 0.0),
+            ("lm-park-concrete", Some(serde_json::json!({ "floorY": 69.0 })), -16.0, 69.0),
+            ("lm-aged-brick", Some(serde_json::json!({ "floorY": 18.5 })), -17.0, 18.5),
+            ("lm-sail-canvas", None, -18.0, 0.0),
+        ];
+        for (tag, opts, expected_id, expected_floor) in cases {
+            assert_eq!(surface_code(Some(tag)), SURFACE_PRECAST, "{tag}");
+            let m = eo_landmarks::data::Material {
+                roughness: 0.62,
+                metalness: 0.25,
+                env_class: "facade-masonry".into(),
+                surface: Some(tag.into()),
+                draw: None,
+                wire: false,
+                surface_options: opts,
+            };
+            let g = material(&m, [10.0, 20.0], true);
+            assert_eq!(g.flags & surface_flags(15), surface_flags(SURFACE_PRECAST), "{tag}");
+            assert!((g.rough_flatten - expected_id).abs() < 1e-5, "{tag}: got {}", g.rough_flatten);
+            assert!((g.thin_absorption - expected_floor).abs() < 1e-4, "{tag}: floor got {}", g.thin_absorption);
+            assert!((g.params[0] - 0.62).abs() < 1e-5 && (g.params[1] - 0.25).abs() < 1e-5);
+        }
+        // Existing skyline masonry trim (bayM=0) and tower precast (bayM>0) remain untouched.
+        let trim = eo_landmarks::data::Material {
+            roughness: 0.8,
+            metalness: 0.0,
+            env_class: "facade-masonry".into(),
+            surface: Some("precast".into()),
+            draw: None,
+            wire: false,
+            surface_options: Some(serde_json::json!({ "bayM": 0.0, "storeyM": 0.0 })),
+        };
+        let gt = material(&trim, [0.0, 0.0], true);
+        assert_eq!(gt.rough_flatten, 0.0);
+        assert_eq!(gt.thin_absorption, 0.0);
     }
 }

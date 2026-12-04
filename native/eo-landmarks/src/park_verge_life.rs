@@ -23,6 +23,7 @@ pub enum Form {
     LawnSward,
     WoodlandIvy,
     FallenLog,
+    LeafLitter,
     Cock,
     Hen,
     ParkBench,
@@ -30,7 +31,7 @@ pub enum Form {
     ParkBollard,
 }
 
-pub const FORMS: [Form; 14] = [
+pub const FORMS: [Form; 15] = [
     Form::BentGrass,
     Form::Daisy,
     Form::Plantain,
@@ -40,6 +41,7 @@ pub const FORMS: [Form; 14] = [
     Form::LawnSward,
     Form::WoodlandIvy,
     Form::FallenLog,
+    Form::LeafLitter,
     Form::Cock,
     Form::Hen,
     Form::ParkBench,
@@ -71,6 +73,7 @@ impl Form {
             Self::LawnSward => "3D lawn sward patches",
             Self::WoodlandIvy => "woodland ivy groundcover patches",
             Self::FallenLog => "mossy fallen woodland logs",
+            Self::LeafLitter => "fallen eucalyptus leaf and bark litter",
             Self::Cock => "male Brewer's blackbirds",
             Self::Hen => "female Brewer's blackbirds",
             Self::ParkBench => "Golden Gate Park timber benches",
@@ -392,13 +395,13 @@ pub fn place(
             // ~5.0 m pitch with wide overlapping mats across interior meadows.
             u.rem_euclid(4) == 0 && v.rem_euclid(4) == 0
         };
-        if lawn_slot && pixel[0] >= 146 && pixel[1] == 255 {
+        if lawn_slot && pixel[0] >= 142 && pixel[1] == 255 {
             let x = margins.origin[0] + (u as f64 + 0.18 + 0.64 * r(9401)) * margins.cell;
             let z = margins.origin[1] + (v as f64 + 0.18 + 0.64 * r(9402)) * margins.cell;
             let clear_m = trail_clearance_m(pixel[0]);
             // Scale patch diameter gracefully near paved path & flowerbed borders so zero blades cross onto asphalt or soil beds.
-            let near_bed = garden.is_some_and(|g| g.contains_scaled(x, z, 1.55));
-            let in_bed = garden.is_some_and(|g| g.contains_scaled(x, z, 0.55));
+            let near_bed = garden.is_some_and(|g| g.contains_scaled(x, z, 1.50));
+            let in_bed = garden.is_some_and(|g| g.contains_scaled(x, z, 0.52));
             if !in_bed && dry(x, z) {
                 if let Some(s) = cover.sample(x, z) {
                     let green = s.green.unwrap_or(0.0);
@@ -412,23 +415,23 @@ pub fn place(
                             let lush = (0.50 + 0.50 * green.clamp(0.0, 1.0)).clamp(0.50, 1.0);
                             let val = (0.90 + 0.18 * patch + 0.08 * (micro - 0.5)) * (0.88 + 0.18 * lush);
                             let warm = (0.5 - micro) * 0.10;
-                            // Calibrated 1:1 to bespoke lawn_sward vertex colors & park_materials turf albedo.
+                            // Calibrated 1:1 to low-profile feathery lawn_sward & park_materials turf albedo.
                             let tint = [
-                                (0.98 * val * (1.0 + warm)).clamp(0.76, 1.30),
-                                (1.04 * val).clamp(0.82, 1.38),
-                                (0.92 * val * (1.0 - warm * 0.7)).clamp(0.70, 1.24),
+                                (0.98 * val * (1.0 + warm)).clamp(0.76, 1.28),
+                                (1.04 * val).clamp(0.82, 1.36),
+                                (0.92 * val * (1.0 - warm * 0.7)).clamp(0.70, 1.22),
                             ];
-                            let edge_fit = ((clear_m / 1.85).clamp(0.42, 1.0)
-                                * if near_bed { 0.52 } else { 1.0 }) as f32;
+                            let edge_fit = ((clear_m / 1.60).clamp(0.46, 1.0)
+                                * if near_bed { 0.62 } else { 1.0 }) as f32;
                             let base_spread = if in_hero_lawn {
-                                (1.08 + 0.28 * r(9403)) as f32
+                                (1.18 + 0.30 * r(9403)) as f32
                             } else if pixel[0] < 236 {
-                                (1.30 + 0.34 * r(9403)) as f32
+                                (1.36 + 0.34 * r(9403)) as f32
                             } else {
-                                (1.55 + 0.40 * r(9403)) as f32
+                                (1.60 + 0.38 * r(9403)) as f32
                             };
-                            let spread = (base_spread * edge_fit).max(0.45);
-                            let height = (0.88 + 0.34 * r(9404) * (0.78 + 0.44 * f64::from(patch))) as f32;
+                            let spread = (base_spread * edge_fit).max(0.48);
+                            let height = (0.82 + 0.30 * r(9404) * (0.80 + 0.40 * f64::from(patch))) as f32;
                             emit(Plant {
                                 kind: Kind::Verge(Form::LawnSward),
                                 pos: [x, ground(x, z), z],
@@ -665,6 +668,80 @@ pub fn place(
                 counts[form as usize] += 1;
             }
         }
+        // 5. Subtle wind-drifted fallen eucalyptus leaves, curled bark ribbons, and fine twigs
+        // along shaded park path shoulders (pixel[0] 146..=192 hugs the dry verge just outside
+        // blocks_planting pavement bounds) and Conservatory Valley promenade/step edges.
+        if (146..=192).contains(&pixel[0]) && pixel[1] >= 20 {
+            let in_cons = in_conservatory_valley(cell_x, cell_z);
+            let in_wood_focus = in_woodland_focus_zone(cell_x, cell_z);
+            let litter_slot = if in_cons || in_wood_focus {
+                (u + v).rem_euclid(2) == 0
+            } else {
+                u.rem_euclid(2) == 0 && v.rem_euclid(2) == 0
+            };
+            if litter_slot {
+                let x = margins.origin[0] + (u as f64 + 0.22 + 0.56 * r(9701)) * margins.cell;
+                let z = margins.origin[1] + (v as f64 + 0.22 + 0.56 * r(9702)) * margins.cell;
+                // Keep clear of flowerbed soil interiors and Conservatory stair treads while allowing
+                // wind-drifted scatter right along path edges and the outer flanks of the steps.
+                let blocked_by_garden = garden.is_some_and(|g| {
+                    let inv = 1.0 / scale.max(1e-6);
+                    let (sx, sz) = (x * inv, z * inv);
+                    let on_stairs = sx >= g.stairs.min_x - 0.25
+                        && sx <= g.stairs.max_x + 0.25
+                        && sz >= g.stairs.min_z - 0.35
+                        && sz <= g.stairs.max_z + 0.25;
+                    let in_bed = g.beds.iter().any(|(b, ring)| {
+                        sx >= b.min_x - 0.35
+                            && sx <= b.max_x + 0.35
+                            && sz >= b.min_z - 0.35
+                            && sz <= b.max_z + 0.35
+                            && (point_in_ring(ring, sx, sz) || ring_distance(ring, sx, sz) <= 0.35)
+                    });
+                    on_stairs || in_bed
+                });
+                if !blocked_by_garden && dry(x, z) {
+                    if let Some(s) = cover.sample(x, z) {
+                        let wind_drift = field(x / scale, z / scale, 6.5, 9711);
+                        let near_shoulder = (146..=174).contains(&pixel[0]);
+                        let prob = if in_cons && near_shoulder {
+                            // Subtle wind-collected eucalyptus leaves & bark flecks along Conservatory path edges & step flanks.
+                            (0.24 + 0.30 * wind_drift) * if s.canopy > 0.08 { 1.30 } else { 0.92 }
+                        } else if in_wood_focus && near_shoulder {
+                            // Shaded Blue Heron Lake / Strawberry Hill & North Lake trail dirt shoulders.
+                            0.34 + 0.44 * f64::from(s.canopy).max(0.30) * wind_drift
+                        } else if s.canopy >= 0.16 {
+                            (0.08 + 0.24 * f64::from(s.canopy) * wind_drift)
+                                * if near_shoulder { 1.45 } else { 0.72 }
+                        } else {
+                            0.0
+                        };
+                        if prob > 0.0 && r(9703) < prob {
+                            let grad = slope_grad(ground, x, z, 0.28);
+                            if grad[0].hypot(grad[1]) < 0.48 {
+                                let clear_m = trail_clearance_m(pixel[0]);
+                                let verge_lift = crate::park::PAVEMENT_LIFT_M
+                                    * (1.0 - (clear_m / 0.65).clamp(0.0, 1.0));
+                                let spread = (0.76 + 0.50 * r(9704)) as f32;
+                                let tone = (0.88 + 0.24 * r(9705)) as f32;
+                                let warm = (0.94 + 0.14 * r(9706)) as f32;
+                                emit(Plant {
+                                    kind: Kind::Verge(Form::LeafLitter),
+                                    pos: [x, ground(x, z) + verge_lift + 0.008, z],
+                                    yaw: std::f64::consts::TAU * r(9707),
+                                    scale: [spread, 1.0, spread],
+                                    rank: r(9708) as f32,
+                                    tint: [tone * warm, tone, tone * (1.06 - 0.10 * warm)],
+                                    grad: grad.map(|g| g.clamp(-0.6, 0.6) as f32),
+                                    tip: TIP_NONE,
+                                });
+                                counts[Form::LeafLitter as usize] += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
     counts
 }
@@ -680,15 +757,18 @@ mod tests {
             assert_eq!(form as usize, idx);
         }
         assert_eq!(Form::LawnSward as u32, 6);
+        assert_eq!(Form::LeafLitter as u32, 9);
         assert!((Form::LawnSward as u8) < Form::Cock as u8);
         assert!((Form::WoodlandIvy as u8) < Form::Cock as u8);
         assert!((Form::FallenLog as u8) < Form::Cock as u8);
+        assert!((Form::LeafLitter as u8) < Form::Cock as u8);
         assert!((Form::ParkBench as u8) > Form::Hen as u8);
         assert!((Form::ParkLamp as u8) > Form::Hen as u8);
         assert!((Form::ParkBollard as u8) > Form::Hen as u8);
         assert!(Form::LawnSward.is_plant());
         assert!(Form::WoodlandIvy.is_plant());
         assert!(!Form::FallenLog.is_plant());
+        assert!(!Form::LeafLitter.is_plant());
         assert!(!Form::ParkBench.is_plant());
         assert!(!Form::ParkLamp.is_plant());
         assert!(!Form::ParkBollard.is_plant());

@@ -232,7 +232,10 @@ fn railing_landmark_of(solid: Frozen, pickets: Frozen) -> Landmark {
             mx[k] = mx[k].max(p[k]);
         }
     }
-    let paint = plain_material(0.5, 0.0, "painted-metal");
+    let paint = Material {
+        surface: Some("lm-forged-iron".into()),
+        ..plain_material(0.5, 0.0, "painted-metal")
+    };
     let mut draws = vec![
         Draw { key: "rails".into(), role: Role::Near, material: paint.clone(), mesh: solid.clone() },
         Draw { key: "rails-far".into(), role: Role::Far, material: paint.clone(), mesh: solid },
@@ -832,7 +835,18 @@ impl LandmarkSet {
             let mut inner_feet = wf::PileFeet::default();
             if opts.cove_detail && let Some(mesh) = wf::municipal_parapet_with_feet(&piers, &mut inner_feet) {
                 municipal_feet.push((structures.len(), inner_feet));
-                structures.push(Structure { cast: true, footway: false, kit: None, name: "waterfront:municipal-pier-parapet".into(), material: plain_material(0.93, 0.0, "facade-masonry"), mesh });
+                structures.push(Structure {
+                    cast: true,
+                    footway: false,
+                    kit: None,
+                    name: "waterfront:municipal-pier-parapet".into(),
+                    material: Material {
+                        surface: Some("lm-park-concrete".into()),
+                        surface_options: Some(serde_json::json!({ "floorY": js.sea_level_y })),
+                        ..plain_material(0.93, 0.0, "facade-masonry")
+                    },
+                    mesh,
+                });
             }
             piers_built = (m.decks, m.piles);
             pier_piles = wf::pier_piles(&piers, &m.pile_sites);
