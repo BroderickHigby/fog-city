@@ -1603,6 +1603,35 @@ fn build_corner_kerb_arc(p_a: P2, out_a: P2, p_b: P2, out_b: P2, corner_r: f64) 
             return pts;
         }
     }
+    // Smooth C1 cubic Hermite S-curve for nearly opposing 2-leg curb shifts / tapers where
+    // the two tangent rays are parallel or intersect outside the mouth bounds, keeping exact
+    // tangent continuity (`-out_a` at `p_a`, `+out_b` at `p_b`) with zero angular kerb kink!
+    if chord > 0.5 && dot(out_a, out_b) < -0.5 {
+        let ab = sub(p_b, p_a);
+        let prog_a = dot(ab, dir_in_a);
+        let prog_b = dot(scale(ab, -1.0), dir_in_b);
+        if prog_a > 0.25 * chord && prog_b > 0.25 * chord {
+            let h = 0.45 * chord;
+            let m0 = scale(dir_in_a, h);
+            let m1 = scale(out_b, h);
+            let steps = ((chord / 1.5).ceil() as usize).clamp(4, 10);
+            let mut pts = Vec::with_capacity(steps + 1);
+            for i in 0..=steps {
+                let t = i as f64 / steps as f64;
+                let t2 = t * t;
+                let t3 = t2 * t;
+                let h00 = 2.0 * t3 - 3.0 * t2 + 1.0;
+                let h10 = t3 - 2.0 * t2 + t;
+                let h01 = -2.0 * t3 + 3.0 * t2;
+                let h11 = t3 - t2;
+                pts.push([
+                    h00 * p_a[0] + h10 * m0[0] + h01 * p_b[0] + h11 * m1[0],
+                    h00 * p_a[1] + h10 * m0[1] + h01 * p_b[1] + h11 * m1[1],
+                ]);
+            }
+            return crate::geom2d::dedupe_polyline(&pts, 1e-3);
+        }
+    }
     vec![p_a, p_b]
 }
 

@@ -109,17 +109,26 @@ impl TileBuilder {
             return;
         }
         n /= len;
-        let flip = if matches!(kind, SurfaceKind::CurbFace | SurfaceKind::RetainingWall) {
-            false
-        } else {
-            n.y < 0.0
-        };
+        let is_vertical = matches!(kind, SurfaceKind::CurbFace | SurfaceKind::RetainingWall);
+        let flip = if is_vertical { false } else { n.y < 0.0 };
         let (ord, n_final) = if flip { ([0, 2, 1], -n) } else { ([0, 1, 2], n) };
         let i0 = self.push_vert(pts[ord[0]], n_final, rgba, sems[ord[0]]);
-        let i1 = self.push_vert(pts[ord[1]], n_final, rgba, sems[ord[1]]);
-        let i2 = self.push_vert(pts[ord[2]], n_final, rgba, sems[ord[2]]);
+        let mut i1 = self.push_vert(pts[ord[1]], n_final, rgba, sems[ord[1]]);
+        let mut i2 = self.push_vert(pts[ord[2]], n_final, rgba, sems[ord[2]]);
         if i0 == i1 || i1 == i2 || i2 == i0 {
             return;
+        }
+        if !is_vertical {
+            let p0 = Vec3::from_array(self.positions[i0 as usize]);
+            let p1 = Vec3::from_array(self.positions[i1 as usize]);
+            let p2 = Vec3::from_array(self.positions[i2 as usize]);
+            let wn = (p1 - p0).cross(p2 - p0);
+            if wn.length_squared() < 1e-12 {
+                return;
+            }
+            if wn.y < 0.0 {
+                std::mem::swap(&mut i1, &mut i2);
+            }
         }
         self.indices.extend_from_slice(&[i0, i1, i2]);
         self.surface_kinds.push(kind);
@@ -508,10 +517,19 @@ pub fn build_meshes_lod(
                         fallback_d
                     }
                 };
-                let p00 = [edge_lo[i][0], heights.cross_section_y(datum_at(edge_lo[i], da), u_lo_a, half_for(u_lo_a, hl_a, hr_a), sec.has_kerb), edge_lo[i][1]];
-                let p01 = [edge_hi[i][0], heights.cross_section_y(datum_at(edge_hi[i], da), u_hi_a, half_for(u_hi_a, hl_a, hr_a), sec.has_kerb), edge_hi[i][1]];
-                let p10 = [edge_lo[i + 1][0], heights.cross_section_y(datum_at(edge_lo[i + 1], db), u_lo_b, half_for(u_lo_b, hl_b, hr_b), sec.has_kerb), edge_lo[i + 1][1]];
-                let p11 = [edge_hi[i + 1][0], heights.cross_section_y(datum_at(edge_hi[i + 1], db), u_hi_b, half_for(u_hi_b, hl_b, hr_b), sec.has_kerb), edge_hi[i + 1][1]];
+                let flat_motorway = !sec.has_kerb && matches!(c.highway.as_str(), "motorway" | "motorway_link");
+                let eval_y = |p2: P2, fallback_d: f64, u_val: f64, hl: f64, hr: f64| -> f64 {
+                    let d = datum_at(p2, fallback_d);
+                    if flat_motorway {
+                        d
+                    } else {
+                        heights.cross_section_y(d, u_val, half_for(u_val, hl, hr), sec.has_kerb)
+                    }
+                };
+                let p00 = [edge_lo[i][0], eval_y(edge_lo[i], da, u_lo_a, hl_a, hr_a), edge_lo[i][1]];
+                let p01 = [edge_hi[i][0], eval_y(edge_hi[i], da, u_hi_a, hl_a, hr_a), edge_hi[i][1]];
+                let p10 = [edge_lo[i + 1][0], eval_y(edge_lo[i + 1], db, u_lo_b, hl_b, hr_b), edge_lo[i + 1][1]];
+                let p11 = [edge_hi[i + 1][0], eval_y(edge_hi[i + 1], db, u_hi_b, hl_b, hr_b), edge_hi[i + 1][1]];
 
                 let stop_dist = |s_val: f64| -> f32 {
                     if !is_lane {
@@ -555,7 +573,13 @@ pub fn build_meshes_lod(
                     crate::geom2d::ensure_positive_winding(&mut quad2d);
                     for clip_poly in tc.all_carriageway_polygons() {
                         for clipped in crate::geom2d::poly_intersection(&quad2d, clip_poly) {
-                            let (cv, ct) = triangulate_polygon(&clipped.outer, &clipped.holes);
+                            let sub_outer = subdivide_ring_edges(&clipped.outer, 2.5);
+                            let sub_holes: Vec<Vec<P2>> = clipped
+                                .holes
+                                .iter()
+                                .map(|h| subdivide_ring_edges(h, 2.5))
+                                .collect();
+                            let (cv, ct) = triangulate_polygon(&sub_outer, &sub_holes);
                             for tri in ct {
                                 let pts = tri.map(|vi| {
                                     let p2 = cv[vi];
@@ -567,12 +591,17 @@ pub fn build_meshes_lod(
                                     } else {
                                         prof.datum_at_s(sp)
                                     };
-                                    let h_v = if up >= 0.0 {
-                                        sec.carriageway_half_right_at(s0 + sp)
+                                    let y_v = if flat_motorway {
+                                        d_v
                                     } else {
-                                        sec.carriageway_half_left_at(s0 + sp)
+                                        let h_v = if up >= 0.0 {
+                                            sec.carriageway_half_right_at(s0 + sp)
+                                        } else {
+                                            sec.carriageway_half_left_at(s0 + sp)
+                                        };
+                                        heights.cross_section_y(d_v, up, h_v, sec.has_kerb)
                                     };
-                                    [p2[0], heights.cross_section_y(d_v, up, h_v, sec.has_kerb), p2[1]]
+                                    [p2[0], y_v, p2[1]]
                                 });
                                 let sems = tri.map(|vi| {
                                     let p2 = cv[vi];
@@ -638,13 +667,12 @@ pub fn build_meshes_lod(
                 let mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
                 let q1 = [a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25];
                 let q3 = [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75];
-                // Reject any curb face whose interior or endpoints cross/graze another ground road,
-                // junction mouth, or crosswalk (eliminates stray black curb bars across Geneva & Geary!).
-                if pt_in_or_near_road(mid, 0.35)
-                    || pt_in_or_near_road(q1, 0.25)
-                    || pt_in_or_near_road(q3, 0.25)
-                    || pt_in_or_near_road(a, 0.05)
-                    || pt_in_or_near_road(b, 0.05)
+                // Reject any curb face whose interior crosses/grazes another ground road,
+                // junction mouth, or crosswalk (do NOT test mouth endpoints `a`/`b` because a
+                // corridor's kerb naturally terminates on the adjacent junction's mouth corner!).
+                if pt_in_or_near_road(mid, 0.30)
+                    || pt_in_or_near_road(q1, 0.20)
+                    || pt_in_or_near_road(q3, 0.20)
                 {
                     return true;
                 }
@@ -855,6 +883,118 @@ pub fn build_meshes_lod(
             }
         }
 
+        // Collect curbed exterior corner fillets on ground junctions so every curbed street's
+        // concrete gutter pan and vertical curb face continue smoothly around 2-leg width
+        // transitions and multi-leg intersection corners (zero horizontal gutter guillotine
+        // cuts!), while splitting out any sub-segment whose outward side touches another road.
+        let mut curbed_fillet_polylines: Vec<Vec<P2>> = Vec::new();
+        if j.level_id == 0 && j.polygon.len() >= 3 && heights.gutter_width_m > 0.05 {
+            let pt_on_other_ground_road = |p: P2| -> bool {
+                jlayout.junctions.iter().any(|oj| {
+                    oj.cluster_id != j.cluster_id
+                        && oj.level_id == 0
+                        && oj.polygon.len() >= 3
+                        && point_in_polygon(p, &oj.polygon)
+                }) || jlayout.trimmed_corridors.iter().any(|otc| {
+                    otc.level_id == 0
+                        && otc.all_carriageway_polygons().any(|poly| point_in_polygon(p, poly))
+                })
+            };
+            for fillet in &j.corner_fillets {
+                if fillet.kerb_points.len() < 2
+                    || fillet.leg_a >= j.leg_mouths.len()
+                    || fillet.leg_b >= j.leg_mouths.len()
+                {
+                    continue;
+                }
+                let sa = &sections[j.leg_mouths[fillet.leg_a].corridor_idx];
+                let sb = &sections[j.leg_mouths[fillet.leg_b].corridor_idx];
+                if !sa.has_kerb || !sb.has_kerb {
+                    continue;
+                }
+                let mut run: Vec<P2> = Vec::new();
+                for seg in fillet.kerb_points.windows(2) {
+                    let (a, b) = (seg[0], seg[1]);
+                    if crate::geom2d::dist(a, b) < 0.02 {
+                        continue;
+                    }
+                    let mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+                    let dir = normalize(sub(b, a));
+                    let mut in_n = crate::geom2d::left_normal(dir);
+                    if !point_in_polygon(add(mid, scale(in_n, 0.15)), &j.polygon) {
+                        in_n = [-in_n[0], -in_n[1]];
+                    }
+                    let out_n = [-in_n[0], -in_n[1]];
+                    let blocked = pt_on_other_ground_road(add(mid, scale(out_n, 0.35)))
+                        || pt_on_other_ground_road(add(mid, scale(out_n, 0.75)));
+                    if blocked {
+                        if run.len() >= 2 {
+                            curbed_fillet_polylines.push(std::mem::take(&mut run));
+                        } else {
+                            run.clear();
+                        }
+                    } else {
+                        if run.is_empty() {
+                            run.push(a);
+                        }
+                        run.push(b);
+                    }
+                }
+                if run.len() >= 2 {
+                    curbed_fillet_polylines.push(run);
+                }
+            }
+            if !curbed_fillet_polylines.is_empty() {
+                // Extend ribbon quads slightly outside `j.polygon` (outer_pad_m = 0.02 m) so
+                // `poly_difference(&j.polygon, &gutter_cutters)` slices cleanly past the outer
+                // boundary without leaving zero-width folded boundary hairpins along leg mouths!
+                let mut gutter_quads: Vec<Vec<P2>> = Vec::new();
+                for fpts in &curbed_fillet_polylines {
+                    gutter_quads.extend(build_inward_ribbon_quads(
+                        fpts,
+                        heights.gutter_width_m,
+                        0.02,
+                        &j.polygon,
+                    ));
+                }
+                if !gutter_quads.is_empty() {
+                    let existing_bridged: Vec<Vec<P2>> =
+                        bridged_strips.iter().map(|(_, p)| p.clone()).collect();
+                    for u_shape in crate::geom2d::poly_union(&gutter_quads) {
+                        for clipped in crate::geom2d::poly_intersection(&u_shape.outer, &j.polygon) {
+                            let pieces = if existing_bridged.is_empty() {
+                                vec![clipped]
+                            } else {
+                                crate::geom2d::poly_difference(&clipped.outer, &existing_bridged)
+                            };
+                            for gp in pieces {
+                                if gp.outer.len() >= 3 && crate::geom2d::polygon_area(&gp.outer) > 0.04 {
+                                    bridged_strips.push((SurfaceKind::Gutter, gp.outer));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let min_dist_to_curbed_fillets = |p: P2| -> f64 {
+            let mut best = f64::INFINITY;
+            for fpts in &curbed_fillet_polylines {
+                for seg in fpts.windows(2) {
+                    best = best.min(crate::geom2d::project_point_to_segment(p, seg[0], seg[1]).2);
+                }
+            }
+            best
+        };
+        let is_all_flat_motorway_j = j.level_id == 0
+            && !j.leg_mouths.is_empty()
+            && j.leg_mouths.iter().all(|m| {
+                let c = &net.corridors[m.corridor_idx];
+                let s = &sections[m.corridor_idx];
+                !s.has_kerb && matches!(c.highway.as_str(), "motorway" | "motorway_link")
+            });
+
         // Subdivide every junction perimeter edge (especially wide arterial leg mouths and
         // 128 m tile border cuts!) at exact corridor strip boundaries plus <= 2.0 m steps so
         // earcut never bridges a 30 m crowned boulevard mouth with a single sagging chord!
@@ -954,6 +1094,7 @@ pub fn build_meshes_lod(
             let rgba = color_for_surface(skind);
             let flags = j_lvl_flag
                 | (if skind == SurfaceKind::JunctionPad { sem_flags::JUNCTION } else { 0 })
+                | (if skind == SurfaceKind::Gutter { sem_flags::LOW_SPOT } else { 0 })
                 | sem_flags::NO_PARK_ZONE;
             for (tkey, poly_outer, poly_holes) in clip_poly_per_tile(outer, holes) {
                 let dense_outer = subdivide_j_ring(&poly_outer, true);
@@ -974,6 +1115,7 @@ pub fn build_meshes_lod(
                         for m in &j.leg_mouths {
                             let (_, f, d) = crate::geom2d::project_point_to_segment(p2, m.left_pt, m.right_pt);
                             if d <= 0.025 {
+                                let mc = &net.corridors[m.corridor_idx];
                                 let sec = &sections[m.corridor_idx];
                                 let tc = &jlayout.trimmed_corridors[m.corridor_idx];
                                 let s_pos = if m.at_start {
@@ -1000,17 +1142,41 @@ pub fn build_meshes_lod(
                                     };
                                     prof.datum_at_s(sm)
                                 };
-                                mouth_y = Some(heights.cross_section_y(datum, u, half, sec.has_kerb));
+                                let flat_mw = !sec.has_kerb
+                                    && matches!(mc.highway.as_str(), "motorway" | "motorway_link");
+                                mouth_y = Some(if flat_mw {
+                                    datum
+                                } else {
+                                    heights.cross_section_y(datum, u, half, sec.has_kerb)
+                                });
                                 break;
                             }
                         }
                         let y = mouth_y.unwrap_or_else(|| {
-                            (heights.junction_surface_y_with_terrain(j, p2, terrain) * 1000.0).round() * 0.001
+                            if is_all_flat_motorway_j {
+                                terrain.sample_ground(p2[0], p2[1]) + heights.road_lift_m
+                            } else {
+                                let base_y = heights.junction_surface_y_with_terrain(j, p2, terrain);
+                                if !curbed_fillet_polylines.is_empty() {
+                                    let d_f = min_dist_to_curbed_fillets(p2);
+                                    if d_f < heights.gutter_width_m {
+                                        let t = (d_f / heights.gutter_width_m.max(1e-4)).clamp(0.0, 1.0);
+                                        let gy = base_y - heights.gutter_depth_m * (1.0 - t);
+                                        return (gy * 1000.0).round() * 0.001;
+                                    }
+                                }
+                                (base_y * 1000.0).round() * 0.001
+                            }
                         });
                         [p2[0], y, p2[1]]
                     });
                     let sems = tri.map(|vi| {
                         let p2 = verts[vi];
+                        let g_dist = if skind == SurfaceKind::Gutter && !curbed_fillet_polylines.is_empty() {
+                            min_dist_to_curbed_fillets(p2).clamp(0.0, heights.gutter_width_m) as f32
+                        } else {
+                            -1.0
+                        };
                         VertexSemantics {
                             surface_kind: skind as u8,
                             material_id: material_id_for(skind),
@@ -1018,7 +1184,7 @@ pub fn build_meshes_lod(
                             uv: [(p2[0] - j.center[0]) as f32, (p2[1] - j.center[1]) as f32],
                             wheel_path_coord: -2.0,
                             stop_line_dist_m: 0.0,
-                            gutter_dist_m: -1.0,
+                            gutter_dist_m: g_dist,
                             wear_seed: j_seed,
                             flags,
                         }
@@ -1031,7 +1197,28 @@ pub fn build_meshes_lod(
         if bridged_strips.is_empty() {
             emit_j_surface(&j.polygon, &j.holes, SurfaceKind::JunctionPad);
         } else {
-            let sub_polys: Vec<Vec<P2>> = bridged_strips.iter().map(|(_, p)| p.clone()).collect();
+            // For `Gutter` ribbons, subtract their unclipped outward-padded union (extended 2 cm
+            // outside `j.polygon`) from `j.polygon` so `poly_difference` never leaves zero-width
+            // boundary hairpins along wide crowned leg mouths!
+            let mut sub_polys: Vec<Vec<P2>> = bridged_strips
+                .iter()
+                .filter(|(sk, _)| *sk != SurfaceKind::Gutter)
+                .map(|(_, p)| p.clone())
+                .collect();
+            if !curbed_fillet_polylines.is_empty() {
+                let mut cut_quads: Vec<Vec<P2>> = Vec::new();
+                for fpts in &curbed_fillet_polylines {
+                    cut_quads.extend(build_inward_ribbon_quads(
+                        fpts,
+                        heights.gutter_width_m,
+                        0.02,
+                        &j.polygon,
+                    ));
+                }
+                for u_shape in crate::geom2d::poly_union(&cut_quads) {
+                    sub_polys.push(u_shape.outer);
+                }
+            }
             for shape in crate::geom2d::poly_difference(&j.polygon, &sub_polys) {
                 let mut all_holes = shape.holes;
                 all_holes.extend(j.holes.iter().cloned());
@@ -1039,6 +1226,91 @@ pub fn build_meshes_lod(
             }
             for (skind, bpoly) in &bridged_strips {
                 emit_j_surface(bpoly, &[], *skind);
+            }
+        }
+
+        // Emit vertical kerb faces along every curbed ground junction corner fillet (skipping
+        // curb ramp openings, crosswalks, and overlaps with adjacent roads).
+        if !curbed_fillet_polylines.is_empty() {
+            let kf_rgba = color_for_surface(SurfaceKind::CurbFace);
+            for (fi, fpts) in curbed_fillet_polylines.iter().enumerate() {
+                let dense_f = subdivide_polyline_edges(fpts, 2.0);
+                let mut s_acc = 0.0;
+                for seg in dense_f.windows(2) {
+                    let (mut a, mut b) = (seg[0], seg[1]);
+                    let seg_len = crate::geom2d::dist(a, b);
+                    if seg_len < 0.08 {
+                        continue;
+                    }
+                    let mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+                    let in_ramp = j.curb_ramps.iter().any(|r| {
+                        r.polygon.len() >= 3
+                            && (point_in_polygon(mid, &r.polygon)
+                                || crate::geom2d::dist(mid, r.kerb_point) <= r.width_m * 0.55)
+                    });
+                    let in_cw = contract.pedestrian_graph.crosswalks.iter().any(|cw| {
+                        cw.level_id == 0 && cw.polygon_2d.len() >= 3 && point_in_polygon(mid, &cw.polygon_2d)
+                    });
+                    if in_ramp || in_cw {
+                        s_acc += seg_len;
+                        continue;
+                    }
+                    let dir = normalize(sub(b, a));
+                    let mut in_n = crate::geom2d::left_normal(dir);
+                    if !point_in_polygon(add(mid, scale(in_n, 0.15)), &j.polygon) {
+                        in_n = [-in_n[0], -in_n[1]];
+                    }
+                    // Ensure face normal `(b - a) x (+Y) = (-dz, dx)` points INTO the roadway (`in_n`).
+                    let d = sub(b, a);
+                    if (-d[1] * in_n[0] + d[0] * in_n[1]) < 0.0 {
+                        std::mem::swap(&mut a, &mut b);
+                    }
+                    let out_probe = add(mid, scale([-in_n[0], -in_n[1]], 0.35));
+                    let out_is_road = jlayout.junctions.iter().any(|oj| {
+                        oj.cluster_id != j.cluster_id
+                            && oj.level_id == 0
+                            && oj.polygon.len() >= 3
+                            && point_in_polygon(out_probe, &oj.polygon)
+                    }) || jlayout.trimmed_corridors.iter().any(|otc| {
+                        otc.level_id == 0
+                            && otc.all_carriageway_polygons().any(|p| point_in_polygon(out_probe, p))
+                    });
+                    if out_is_road {
+                        s_acc += seg_len;
+                        continue;
+                    }
+                    let da = terrain.sample_ground(a[0], a[1]) + heights.road_lift_m;
+                    let db = terrain.sample_ground(b[0], b[1]) + heights.road_lift_m;
+                    let ya_bot = da - heights.gutter_depth_m;
+                    let yb_bot = db - heights.gutter_depth_m;
+                    let ya_top = heights.curb_top_y(da);
+                    let yb_top = heights.curb_top_y(db);
+                    let is_red = red_curb_polys.iter().any(|rp| point_in_polygon(mid, rp));
+                    let flags = if is_red { sem_flags::RED_CURB | sem_flags::NO_PARK_ZONE } else { 0 };
+                    let rgba = if is_red { pack_rgba([206, 46, 42]) } else { kf_rgba };
+                    let sem_for = |s_val: f64, h: f32| VertexSemantics {
+                        surface_kind: SurfaceKind::CurbFace as u8,
+                        material_id: material_id_for(SurfaceKind::CurbFace),
+                        lane_id: 0,
+                        uv: [s_val as f32, h],
+                        wheel_path_coord: -2.0,
+                        stop_line_dist_m: -1.0,
+                        gutter_dist_m: 0.0,
+                        wear_seed: j_seed ^ (fi as u32),
+                        flags,
+                    };
+                    let pa_b = [a[0], ya_bot, a[1]];
+                    let pb_b = [b[0], yb_bot, b[1]];
+                    let pa_t = [a[0], ya_top, a[1]];
+                    let pb_t = [b[0], yb_top, b[1]];
+                    let sa_b = sem_for(s_acc, 0.0);
+                    let sb_b = sem_for(s_acc + seg_len, 0.0);
+                    let sa_t = sem_for(s_acc, heights.curb_height_m as f32);
+                    let sb_t = sem_for(s_acc + seg_len, heights.curb_height_m as f32);
+                    emit_tri!([pa_b, pb_b, pb_t], rgba, SurfaceKind::CurbFace, [sa_b, sb_b, sb_t]);
+                    emit_tri!([pa_b, pb_t, pa_t], rgba, SurfaceKind::CurbFace, [sa_b, sb_t, sa_t]);
+                    s_acc += seg_len;
+                }
             }
         }
 
@@ -1124,7 +1396,10 @@ pub fn build_meshes_lod(
             // Sidewalk throughway + furnishing ring (between kerb_inner_loop and sidewalk_inner_loop).
             let holes = b.sidewalk_inner_loop.iter().cloned().collect::<Vec<_>>();
             for (tkey, po, ph) in clip_poly_per_tile(k_in, &holes) {
-                let (sv, st) = triangulate_polygon(&po, &ph);
+                let d_po = subdivide_ring_edges(&po, 6.0);
+                let d_ph: Vec<Vec<P2>> = ph.iter().map(|h| subdivide_ring_edges(h, 6.0)).collect();
+                let (sv, mut st) = triangulate_polygon(&d_po, &d_ph);
+                crate::geom2d::delaunay_flip_tris(&sv, &mut st);
                 let tb = builders.entry(tkey).or_insert_with(|| TileBuilder::new(tkey));
                 for tri in st {
                     let d_kerbs = tri.map(|vi| crate::geom2d::distance_to_ring_boundary(sv[vi], &b.kerb_loop).clamp(0.0, 6.0));
@@ -1175,6 +1450,24 @@ pub fn build_meshes_lod(
     }
 
     // Exterior open-boundary sidewalks & rural grass verges (clipped per 128 m tile before earcut!).
+    // Pre-index ground road polygon AABBs once so every exterior sidewalk detects its exact
+    // kerb-facing edges, emits a real `CurbTop` border (matching enclosed `CityBlock`s!), and
+    // computes true perpendicular `gutter_dist_m` instead of clamping to a single corridor!
+    let ground_road_refs: Vec<((P2, P2), &[P2])> = jlayout
+        .trimmed_corridors
+        .iter()
+        .filter(|tc| tc.level_id == 0)
+        .flat_map(|tc| tc.all_carriageway_polygons())
+        .map(|p| (crate::geom2d::bbox(p), p.as_slice()))
+        .chain(
+            jlayout
+                .junctions
+                .iter()
+                .filter(|j| j.level_id == 0 && j.polygon.len() >= 3)
+                .map(|j| (crate::geom2d::bbox(&j.polygon), j.polygon.as_slice())),
+        )
+        .collect();
+
     for ext in &blocks.exterior_strips {
         let skind = if ext.kind == StripKind::Verge { SurfaceKind::Grass } else { SurfaceKind::Sidewalk };
         let rgba = color_for_surface(skind);
@@ -1182,6 +1475,173 @@ pub fn build_meshes_lod(
         let tc = &jlayout.trimmed_corridors[ext.corridor_idx];
         let sec_ext = &sections[ext.corridor_idx];
         let prof = &heights.profiles[ext.corridor_idx];
+
+        if skind == SurfaceKind::Sidewalk && tc.level_id == 0 {
+            let ebb = crate::geom2d::bbox(&ext.polygon);
+            let local_roads: Vec<((P2, P2), &[P2])> = ground_road_refs
+                .iter()
+                .filter(|(rbb, _)| crate::geom2d::bboxes_overlap(ebb, *rbb, 0.5))
+                .copied()
+                .collect();
+            let mut kerb_segs: Vec<[P2; 2]> = Vec::new();
+            let collect_kerb_edges = |ring: &[P2], out: &mut Vec<[P2; 2]>| {
+                let rn = ring.len();
+                for i in 0..rn {
+                    let a = ring[i];
+                    let b = ring[(i + 1) % rn];
+                    if crate::geom2d::dist(a, b) < 0.05 {
+                        continue;
+                    }
+                    let mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+                    let mbb = (mid, mid);
+                    let near_road = local_roads.iter().any(|&(rbb, r)| {
+                        crate::geom2d::bboxes_overlap(mbb, rbb, 0.35)
+                            && crate::geom2d::distance_to_ring_boundary(mid, r) <= 0.30
+                    });
+                    if near_road {
+                        out.push([a, b]);
+                    }
+                }
+            };
+            collect_kerb_edges(&ext.polygon, &mut kerb_segs);
+            for h in &ext.holes {
+                collect_kerb_edges(h, &mut kerb_segs);
+            }
+
+            let curb_top_w = sec_ext
+                .kerb_width_left_m
+                .max(sec_ext.kerb_width_right_m);
+            let mut curb_top_polys: Vec<Vec<P2>> = Vec::new();
+            let mut curb_top_cutters: Vec<Vec<P2>> = Vec::new();
+            if curb_top_w > 0.02 && !kerb_segs.is_empty() {
+                let mut ct_quads: Vec<Vec<P2>> = Vec::new();
+                for &[a, b] in &kerb_segs {
+                    ct_quads.extend(build_inward_ribbon_quads(&[a, b], curb_top_w, 0.02, &ext.polygon));
+                }
+                if !ct_quads.is_empty() {
+                    for u_shape in crate::geom2d::poly_union(&ct_quads) {
+                        curb_top_cutters.push(u_shape.outer.clone());
+                        for clipped in crate::geom2d::poly_intersection(&u_shape.outer, &ext.polygon) {
+                            let final_ct = if ext.holes.is_empty() {
+                                vec![clipped]
+                            } else {
+                                crate::geom2d::poly_difference(&clipped.outer, &ext.holes)
+                            };
+                            for ct in final_ct {
+                                if ct.outer.len() >= 3 && crate::geom2d::polygon_area(&ct.outer) > 0.01 {
+                                    curb_top_polys.push(ct.outer);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            let eval_walk_y = |p: P2, dist_from_kerb: f64| -> f64 {
+                let g = terrain.sample_ground(p[0], p[1]) + heights.road_lift_m;
+                (heights.sidewalk_y(g, dist_from_kerb) * 1000.0).round() * 0.001
+            };
+            // 1. Emit `CurbTop` border along all kerb-facing edges of the exterior sidewalk.
+            for ct_poly in &curb_top_polys {
+                for (tkey, po, ph) in clip_poly_per_tile(ct_poly, &[]) {
+                    let d_po = subdivide_ring_edges(&po, 8.0);
+                    let (verts, tris) = triangulate_polygon(&d_po, &ph);
+                    let tb = builders.entry(tkey).or_insert_with(|| TileBuilder::new(tkey));
+                    for tri in tris {
+                        let pts = tri.map(|vi| [verts[vi][0], eval_walk_y(verts[vi], 0.0), verts[vi][1]]);
+                        let c2 = [
+                            (verts[tri[0]][0] + verts[tri[1]][0] + verts[tri[2]][0]) / 3.0,
+                            (verts[tri[0]][1] + verts[tri[1]][1] + verts[tri[2]][1]) / 3.0,
+                        ];
+                        let is_red = red_curb_polys.iter().any(|rp| point_in_polygon(c2, rp));
+                        let ct_flags = if is_red { sem_flags::RED_CURB | sem_flags::NO_PARK_ZONE } else { 0 };
+                        let ct_rgba = if is_red { pack_rgba([206, 46, 42]) } else { curb_top_rgba };
+                        let sems = tri.map(|vi| VertexSemantics {
+                            surface_kind: SurfaceKind::CurbTop as u8,
+                            material_id: material_id_for(SurfaceKind::CurbTop),
+                            lane_id: 0,
+                            uv: [verts[vi][0] as f32, verts[vi][1] as f32],
+                            wheel_path_coord: -2.0,
+                            stop_line_dist_m: -1.0,
+                            gutter_dist_m: 0.0,
+                            wear_seed: seed,
+                            flags: ct_flags,
+                        });
+                        tb.push_tri(pts, ct_rgba, SurfaceKind::CurbTop, sems);
+                    }
+                }
+            }
+
+            // 2. Subtract outward-padded `CurbTop` cutters from the exterior sidewalk body and
+            //    triangulate cleanly with kerb-aligned `uv` and perpendicular `gutter_dist_m`.
+            let mut sub_all = ext.holes.clone();
+            sub_all.extend(curb_top_cutters);
+            let walk_bodies = if sub_all.is_empty() {
+                vec![crate::geom2d::PolyShape { outer: ext.polygon.clone(), holes: Vec::new() }]
+            } else {
+                crate::geom2d::poly_difference(&ext.polygon, &sub_all)
+            };
+            // Dominant street tangent for kerb-aligned sidewalk slab scoring even on wide (> 6 m)
+            // diagonal sidewalks where `gutter_dist_m` clamps.
+            let dom_tan = kerb_segs
+                .iter()
+                .max_by(|a, b| dist(a[0], a[1]).total_cmp(&dist(b[0], b[1])))
+                .map(|&[a, b]| normalize(sub(b, a)))
+                .filter(|&t| crate::geom2d::len(t) > 0.5)
+                .unwrap_or_else(|| {
+                    if tc.centerline.len() >= 2 {
+                        normalize(sub(*tc.centerline.last().unwrap(), tc.centerline[0]))
+                    } else {
+                        [1.0, 0.0]
+                    }
+                });
+            let dom_nrm = [-dom_tan[1], dom_tan[0]];
+            let dist_to_kerb_segs = |p: P2| -> f64 {
+                if kerb_segs.is_empty() {
+                    return 0.5;
+                }
+                let mut best = f64::INFINITY;
+                for &[a, b] in &kerb_segs {
+                    best = best.min(crate::geom2d::project_point_to_segment(p, a, b).2);
+                }
+                best.clamp(0.0, 6.0)
+            };
+            for wb in &walk_bodies {
+                if wb.outer.len() < 3 || crate::geom2d::polygon_area(&wb.outer) < 0.02 {
+                    continue;
+                }
+                for (tkey, po, ph) in clip_poly_per_tile(&wb.outer, &wb.holes) {
+                    let d_po = subdivide_ring_edges(&po, 6.0);
+                    let d_ph: Vec<Vec<P2>> = ph.iter().map(|h| subdivide_ring_edges(h, 6.0)).collect();
+                    let (verts, mut tris) = triangulate_polygon(&d_po, &d_ph);
+                    crate::geom2d::delaunay_flip_tris(&verts, &mut tris);
+                    let tb = builders.entry(tkey).or_insert_with(|| TileBuilder::new(tkey));
+                    for tri in tris {
+                        let d_kerbs = tri.map(|vi| dist_to_kerb_segs(verts[vi]));
+                        let pts = tri.map(|vi| [verts[vi][0], eval_walk_y(verts[vi], 1.5), verts[vi][1]]);
+                        let sems = [0, 1, 2].map(|k| {
+                            let p = verts[tri[k]];
+                            let u_along = (p[0] * dom_tan[0] + p[1] * dom_tan[1]) as f32;
+                            let v_across = (p[0] * dom_nrm[0] + p[1] * dom_nrm[1]) as f32;
+                            VertexSemantics {
+                                surface_kind: SurfaceKind::Sidewalk as u8,
+                                material_id: material_id_for(SurfaceKind::Sidewalk),
+                                lane_id: 0,
+                                uv: [u_along, v_across],
+                                wheel_path_coord: -2.0,
+                                stop_line_dist_m: -1.0,
+                                gutter_dist_m: d_kerbs[k] as f32,
+                                wear_seed: seed,
+                                flags: sem_flags::NO_PARK_ZONE,
+                            }
+                        });
+                        tb.push_tri(pts, rgba, SurfaceKind::Sidewalk, sems);
+                    }
+                }
+            }
+            continue;
+        }
+
         let kerb_dist_ext = |p: P2| -> f64 {
             if let Some((s_proj, u_signed, _, _)) = project_point_to_polyline(p, &tc.centerline) {
                 let half_c = if u_signed >= 0.0 {
@@ -1194,23 +1654,20 @@ pub fn build_meshes_lod(
                 0.5
             }
         };
-        for (tkey, po, ph) in clip_poly_per_tile(&ext.polygon, &[]) {
-            let (verts, tris) = triangulate_polygon(&po, &ph);
+        for (tkey, po, ph) in clip_poly_per_tile(&ext.polygon, &ext.holes) {
+            let d_po = subdivide_ring_edges(&po, 8.0);
+            let d_ph: Vec<Vec<P2>> = ph.iter().map(|h| subdivide_ring_edges(h, 8.0)).collect();
+            let (verts, tris) = triangulate_polygon(&d_po, &d_ph);
             let tb = builders.entry(tkey).or_insert_with(|| TileBuilder::new(tkey));
             for tri in tris {
                 let d_kerbs = tri.map(|vi| if skind == SurfaceKind::Sidewalk { kerb_dist_ext(verts[vi]) } else { 0.0 });
                 let pts = tri.map(|vi| {
                     let p = verts[vi];
                     let raw_y = if skind == SurfaceKind::Sidewalk {
-                        if tc.level_id == 0 {
-                            let g = terrain.sample_ground(p[0], p[1]) + heights.road_lift_m;
-                            heights.sidewalk_y(g, 1.5)
-                        } else {
-                            let d = project_point_to_polyline(p, &tc.centerline)
-                                .map(|(s, _, _, _)| prof.datum_at_s(s))
-                                .unwrap_or_else(|| terrain.sample_ground(p[0], p[1]) + heights.road_lift_m);
-                            heights.sidewalk_y(d, 1.0)
-                        }
+                        let d = project_point_to_polyline(p, &tc.centerline)
+                            .map(|(s, _, _, _)| prof.datum_at_s(s))
+                            .unwrap_or_else(|| terrain.sample_ground(p[0], p[1]) + heights.road_lift_m);
+                        heights.sidewalk_y(d, 1.0)
                     } else {
                         terrain.sample_ground(p[0], p[1])
                     };
@@ -1359,7 +1816,14 @@ pub fn build_meshes_lod(
                     } else {
                         heights.profiles[tc.corridor_idx].datum_at_s(s_proj)
                     };
-                    let y = heights.cross_section_y(datum, u_signed.clamp(-half, half), half, sec.has_kerb) + 0.012;
+                    let mc = &net.corridors[tc.corridor_idx];
+                    let flat_mw = !sec.has_kerb
+                        && matches!(mc.highway.as_str(), "motorway" | "motorway_link");
+                    let y = if flat_mw {
+                        datum + 0.012
+                    } else {
+                        heights.cross_section_y(datum, u_signed.clamp(-half, half), half, sec.has_kerb) + 0.012
+                    };
                     if best_y.map_or(true, |(bd, _)| excess < bd) {
                         best_y = Some((excess, y));
                     }
@@ -1419,6 +1883,145 @@ pub fn build_meshes_lod(
     let _ = stable_id;
     let tiles = builders.into_iter().map(|(k, b)| (k, b.finish())).collect();
     MeshWorld { tiles }
+}
+
+/// Subdivide every edge of a closed polygon ring longer than `max_step_m` so triangulation
+/// follows terrain relief smoothly and avoids stretched needle triangles across sidewalks/seams.
+fn subdivide_ring_edges(ring: &[P2], max_step_m: f64) -> Vec<P2> {
+    let n = ring.len();
+    if n < 3 || max_step_m <= 0.1 {
+        return ring.to_vec();
+    }
+    let mut out = Vec::with_capacity(n * 2);
+    for i in 0..n {
+        let a = ring[i];
+        let b = ring[(i + 1) % n];
+        out.push(a);
+        let l = dist(a, b);
+        if l > max_step_m {
+            let steps = (l / max_step_m).ceil() as usize;
+            for k in 1..steps {
+                let t = k as f64 / steps as f64;
+                out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+            }
+        }
+    }
+    out
+}
+
+/// Subdivide every segment of an open polyline longer than `max_step_m`.
+fn subdivide_polyline_edges(pts: &[P2], max_step_m: f64) -> Vec<P2> {
+    if pts.len() < 2 || max_step_m <= 0.1 {
+        return pts.to_vec();
+    }
+    let mut out = Vec::with_capacity(pts.len() * 2);
+    for seg in pts.windows(2) {
+        let (a, b) = (seg[0], seg[1]);
+        out.push(a);
+        let l = dist(a, b);
+        if l > max_step_m {
+            let steps = (l / max_step_m).ceil() as usize;
+            for k in 1..steps {
+                let t = k as f64 / steps as f64;
+                out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+            }
+        }
+    }
+    if let Some(&last) = pts.last() {
+        out.push(last);
+    }
+    out
+}
+
+/// Build an inward-offset ribbon of quads + convex corner bevel triangles of width `width_m`
+/// along boundary polyline `pts`, oriented strictly inside `host_poly`. Optional `outer_pad_m`
+/// pushes the outer boundary slightly past `host_poly` so `poly_difference` slices cleanly
+/// without leaving zero-width folded boundary hairpins.
+fn build_inward_ribbon_quads(
+    pts: &[P2],
+    width_m: f64,
+    outer_pad_m: f64,
+    host_poly: &[P2],
+) -> Vec<Vec<P2>> {
+    if pts.len() < 2 || width_m <= 1e-4 || host_poly.len() < 3 {
+        return Vec::new();
+    }
+    let mut quads: Vec<Vec<P2>> = Vec::new();
+    let mut in_dirs: Vec<P2> = Vec::with_capacity(pts.len() - 1);
+    let probe_d = (width_m * 0.45).clamp(0.04, 0.25);
+    let n_segs = pts.len() - 1;
+    for (si, seg) in pts.windows(2).enumerate() {
+        let d = sub(seg[1], seg[0]);
+        let l = crate::geom2d::len(d);
+        if l < 1e-4 {
+            in_dirs.push([0.0, 0.0]);
+            continue;
+        }
+        let unit = [d[0] / l, d[1] / l];
+        let mut in_n = crate::geom2d::left_normal(unit);
+        let mid = [(seg[0][0] + seg[1][0]) * 0.5, (seg[0][1] + seg[1][1]) * 0.5];
+        if !point_in_polygon(add(mid, scale(in_n, probe_d)), host_poly) {
+            let alt = [-in_n[0], -in_n[1]];
+            if point_in_polygon(add(mid, scale(alt, probe_d)), host_poly) {
+                in_n = alt;
+            } else {
+                in_dirs.push([0.0, 0.0]);
+                continue;
+            }
+        }
+        in_dirs.push(in_n);
+        let p_a = if outer_pad_m > 0.0 && si == 0 {
+            add(seg[0], scale(unit, -outer_pad_m))
+        } else {
+            seg[0]
+        };
+        let p_b = if outer_pad_m > 0.0 && si + 1 == n_segs {
+            add(seg[1], scale(unit, outer_pad_m))
+        } else {
+            seg[1]
+        };
+        let s0 = if outer_pad_m > 0.0 {
+            add(p_a, scale(in_n, -outer_pad_m))
+        } else {
+            p_a
+        };
+        let s1 = if outer_pad_m > 0.0 {
+            add(p_b, scale(in_n, -outer_pad_m))
+        } else {
+            p_b
+        };
+        let o0 = add(p_a, scale(in_n, width_m));
+        let o1 = add(p_b, scale(in_n, width_m));
+        let mut q = vec![s0, s1, o1, o0];
+        crate::geom2d::ensure_positive_winding(&mut q);
+        if crate::geom2d::polygon_area(&q) > 1e-4 {
+            quads.push(q);
+        }
+    }
+    for k in 0..in_dirs.len().saturating_sub(1) {
+        let n0 = in_dirs[k];
+        let n1 = in_dirs[k + 1];
+        if crate::geom2d::len(n0) > 0.5 && crate::geom2d::len(n1) > 0.5 {
+            let v = pts[k + 1];
+            let p0 = add(v, scale(n0, width_m));
+            let p1 = add(v, scale(n1, width_m));
+            let mut tri = vec![v, p0, p1];
+            crate::geom2d::ensure_positive_winding(&mut tri);
+            if crate::geom2d::polygon_area(&tri) > 1e-4 {
+                quads.push(tri);
+            }
+            if outer_pad_m > 0.0 {
+                let q0 = add(v, scale(n0, -outer_pad_m));
+                let q1 = add(v, scale(n1, -outer_pad_m));
+                let mut otri = vec![v, q0, q1];
+                crate::geom2d::ensure_positive_winding(&mut otri);
+                if crate::geom2d::polygon_area(&otri) > 1e-5 {
+                    quads.push(otri);
+                }
+            }
+        }
+    }
+    quads
 }
 
 #[cfg(test)]

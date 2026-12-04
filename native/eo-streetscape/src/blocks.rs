@@ -49,6 +49,8 @@ pub struct ExteriorWalkStrip {
     pub side: i8,
     pub kind: StripKind,
     pub polygon: Vec<P2>,
+    #[serde(default)]
+    pub holes: Vec<Vec<P2>>,
 }
 
 /// Continuous pedestrian plaza / shared flush street area.
@@ -371,7 +373,6 @@ pub fn build_blocks_and_sidewalks(
                 if clean.len() < 3 || polygon_area(&clean) < 0.25 {
                     continue;
                 }
-                // Exact `i_overlay` boolean subtraction against nearby ground roads, blocks, and prior exterior walks.
                 let cbb = crate::geom2d::bbox(&clean);
                 let local_clips: Vec<Vec<P2>> = clip_obstacles
                     .iter()
@@ -397,6 +398,7 @@ pub fn build_blocks_and_sidewalks(
                         side: side_sgn,
                         kind,
                         polygon: shape.outer,
+                        holes: shape.holes,
                     });
                     piece_idx += 1;
                 }
@@ -434,7 +436,7 @@ pub fn build_blocks_and_sidewalks(
                 wl.max(wr)
             })
             .fold(0.0f64, f64::max);
-        for (fi, fillet) in j.corner_fillets.iter().enumerate() {
+        for (_fi, fillet) in j.corner_fillets.iter().enumerate() {
             if fillet.kerb_points.len() < 2
                 || fillet.leg_a >= j.leg_mouths.len()
                 || fillet.leg_b >= j.leg_mouths.len()
@@ -504,25 +506,66 @@ pub fn build_blocks_and_sidewalks(
                     apron_quads.push(q);
                 }
             }
+            let push_bevel_fan = |v: P2, n0: P2, w0: f64, n1: P2, w1: f64, quads: &mut Vec<Vec<P2>>| {
+                if crate::geom2d::len(n0) <= 0.5 || crate::geom2d::len(n1) <= 0.5 || w0 <= 0.1 || w1 <= 0.1 {
+                    return;
+                }
+                let d = crate::geom2d::dot(n0, n1).clamp(-1.0, 1.0);
+                if d >= 0.998 || d <= -0.85 {
+                    return;
+                }
+                let p0 = crate::geom2d::add(v, crate::geom2d::scale(n0, w0));
+                let p1 = crate::geom2d::add(v, crate::geom2d::scale(n1, w1));
+                if d < 0.85 {
+                    let mid_sum = crate::geom2d::add(n0, n1);
+                    if crate::geom2d::len(mid_sum) > 1e-4 {
+                        let mid_dir = crate::geom2d::normalize(mid_sum);
+                        let pm = crate::geom2d::add(v, crate::geom2d::scale(mid_dir, 0.5 * (w0 + w1)));
+                        for mut tri in [vec![v, p0, pm], vec![v, pm, p1]] {
+                            ensure_positive_winding(&mut tri);
+                            if polygon_area(&tri) > 0.01 {
+                                quads.push(tri);
+                            }
+                        }
+                        return;
+                    }
+                }
+                let mut tri = vec![v, p0, p1];
+                ensure_positive_winding(&mut tri);
+                if polygon_area(&tri) > 0.01 {
+                    quads.push(tri);
+                }
+            };
             // Bridge convex corner bevel wedges between consecutive fillet segments.
             for k in 0..out_dirs.len().saturating_sub(1) {
-                let n0 = out_dirs[k];
-                let n1 = out_dirs[k + 1];
-                if crate::geom2d::len(n0) > 0.5 && crate::geom2d::len(n1) > 0.5 {
-                    let v = pts[k + 1];
-                    let p0 = crate::geom2d::add(v, crate::geom2d::scale(n0, apron_w));
-                    let p1 = crate::geom2d::add(v, crate::geom2d::scale(n1, apron_w));
-                    let mut tri = vec![v, p0, p1];
-                    ensure_positive_winding(&mut tri);
-                    if polygon_area(&tri) > 0.02 {
-                        apron_quads.push(tri);
+                push_bevel_fan(pts[k + 1], out_dirs[k], apron_w, out_dirs[k + 1], apron_w, &mut apron_quads);
+            }
+            // Bridge convex endpoint bevel wedges where the corner fillet meets leg A (`pts[0]`)
+            // and leg B (`pts[last]`) so corridor sidewalks and junction corner aprons meet cleanly
+            // with ZERO triangular V-notch holes at the kerb corner!
+            if let Some(&first_out) = out_dirs.first() {
+                if wa > 0.1 {
+                    let mut n_a = crate::geom2d::right_normal(la.out_dir);
+                    if crate::geom2d::dot(n_a, crate::geom2d::sub(la.right_pt, la.left_pt)) < 0.0 {
+                        n_a = [-n_a[0], -n_a[1]];
                     }
+                    push_bevel_fan(pts[0], n_a, wa, first_out, apron_w, &mut apron_quads);
+                }
+            }
+            if let Some(&last_out) = out_dirs.last() {
+                if wb > 0.1 {
+                    let mut n_b = crate::geom2d::left_normal(lb.out_dir);
+                    if crate::geom2d::dot(n_b, crate::geom2d::sub(lb.left_pt, lb.right_pt)) < 0.0 {
+                        n_b = [-n_b[0], -n_b[1]];
+                    }
+                    push_bevel_fan(pts[pts.len() - 1], last_out, apron_w, n_b, wb, &mut apron_quads);
                 }
             }
             if apron_quads.is_empty() {
                 continue;
             }
             let unioned = crate::geom2d::poly_union(&apron_quads);
+            let side_a = if la.at_start { 1 } else { -1 };
             let mut piece_idx = 0usize;
             for u_shape in unioned {
                 let clean = u_shape.outer;
@@ -541,19 +584,21 @@ pub fn build_blocks_and_sidewalks(
                     poly_difference(&clean, &local_clips)
                 };
                 for shape in pieces {
-                    if shape.outer.len() < 3 || polygon_area(&shape.outer) < 0.35 {
+                    let outer = crate::geom2d::clean_ring(&shape.outer, 1e-3);
+                    if outer.len() < 3 || polygon_area(&outer) < 0.35 {
                         continue;
                     }
-                    if overlaps_any_ground_road_poly(&shape.outer, jlayout) {
+                    if overlaps_any_ground_road_poly(&outer, jlayout) {
                         continue;
                     }
-                    clip_obstacles.push(shape.outer.clone());
+                    clip_obstacles.push(outer.clone());
                     exterior_strips.push(ExteriorWalkStrip {
-                        id: stable_id("extcorner", &format!("{}:{fi}:{piece_idx}", j.cluster_id)),
+                        id: stable_id("extcorner", &format!("{}:{_fi}:{piece_idx}", j.cluster_id)),
                         corridor_idx: la.corridor_idx,
-                        side: if la.at_start { 1 } else { -1 },
+                        side: side_a,
                         kind: StripKind::SidewalkThroughway,
-                        polygon: shape.outer,
+                        polygon: outer,
+                        holes: shape.holes,
                     });
                     piece_idx += 1;
                 }

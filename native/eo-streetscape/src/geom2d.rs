@@ -660,14 +660,98 @@ pub fn triangulate_polygon(outer: &[P2], holes: &[Vec<P2>]) -> (Vec<P2>, Vec<[us
         .chunks_exact(3)
         .filter_map(|t| {
             let (a, b, c) = (verts[t[0]], verts[t[1]], verts[t[2]]);
-            if orient2d(a, b, c).abs() > 1e-10 {
+            let area = orient2d(a, b, c);
+            if area > 1e-10 {
                 Some([t[0], t[1], t[2]])
+            } else if area < -1e-10 {
+                Some([t[0], t[2], t[1]])
             } else {
                 None
             }
         })
         .collect();
     (verts, tris)
+}
+
+/// Constrained Lawson Delaunay edge-flipping on a 2D CCW triangulation `(verts, tris)`.
+///
+/// Only interior diagonals shared by two triangles are ever flipped, so polygon outer/hole
+/// boundary edges remain 100% invariant (preserving exact tile-border welding). Eliminates
+/// long skinny earcut fans across curved city-block sidewalks and diagonal boulevards so
+/// linear attributes (`gutter_dist_m`) and terrain elevations interpolate cleanly!
+pub fn delaunay_flip_tris(verts: &[P2], tris: &mut [[usize; 3]]) {
+    if tris.len() < 2 {
+        return;
+    }
+    let mut edge_map: std::collections::HashMap<(usize, usize), (usize, usize)> =
+        std::collections::HashMap::with_capacity(tris.len() * 3);
+    for (ti, &[i0, i1, i2]) in tris.iter().enumerate() {
+        edge_map.insert((i0, i1), (ti, i2));
+        edge_map.insert((i1, i2), (ti, i0));
+        edge_map.insert((i2, i0), (ti, i1));
+    }
+    let mut stack: Vec<(usize, usize)> = Vec::with_capacity(tris.len() * 2);
+    for &(a, b) in edge_map.keys() {
+        if a < b && edge_map.contains_key(&(b, a)) {
+            stack.push((a, b));
+        }
+    }
+    stack.sort_unstable();
+    let max_flips = (tris.len() * 12).max(64);
+    let mut flips = 0usize;
+    while let Some((a, b)) = stack.pop() {
+        if flips >= max_flips {
+            break;
+        }
+        let Some(&(ti, c)) = edge_map.get(&(a, b)) else {
+            continue;
+        };
+        let Some(&(tj, d)) = edge_map.get(&(b, a)) else {
+            continue;
+        };
+        if ti == tj || c == d {
+            continue;
+        }
+        let (pa, pb, pc, pd) = (verts[a], verts[b], verts[c], verts[d]);
+        let area_c = orient2d(pa, pb, pc);
+        let area_d = orient2d(pb, pa, pd);
+        if area_c <= 1e-9 || area_d <= 1e-9 {
+            continue;
+        }
+        // Strict convexity of flipped quad `(a, d, b, c)`
+        let new_a1 = orient2d(pc, pd, pb);
+        let new_a2 = orient2d(pd, pc, pa);
+        if new_a1 <= 1e-8 || new_a2 <= 1e-8 {
+            continue;
+        }
+        // Scale-invariant cotangent Delaunay test: `cot(C) + cot(D) < -1e-4`
+        let ca = sub(pa, pc);
+        let cb = sub(pb, pc);
+        let db = sub(pb, pd);
+        let da = sub(pa, pd);
+        let cot_sum = dot(ca, cb) / area_c + dot(db, da) / area_d;
+        if cot_sum < -1e-4 {
+            // Remove old half-edges of ti=(a,b,c) and tj=(b,a,d)
+            edge_map.remove(&(a, b));
+            edge_map.remove(&(b, a));
+            // Flip ti -> (c, d, b), tj -> (d, c, a)
+            tris[ti] = [c, d, b];
+            tris[tj] = [d, c, a];
+            edge_map.insert((c, d), (ti, b));
+            edge_map.insert((d, b), (ti, c));
+            edge_map.insert((b, c), (ti, d));
+            edge_map.insert((d, c), (tj, a));
+            edge_map.insert((c, a), (tj, d));
+            edge_map.insert((a, d), (tj, c));
+            flips += 1;
+            // Re-check the 4 bounding edges of the flipped quad
+            for &(u, v) in &[(d, b), (b, c), (c, a), (a, d)] {
+                if edge_map.contains_key(&(v, u)) {
+                    stack.push((u, v));
+                }
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
