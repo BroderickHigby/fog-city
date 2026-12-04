@@ -179,3 +179,15 @@ export function sanFranciscoTimePreset(date = new Date()) {
   if (hour < 18) return 'clear';
   return 'blue-hour';
 }
+
+/**
+ * The weather a page opens in (first-race polish 2026-12-03, owner: "make the race start in the daytime"): the one
+ * its link names (`?weather=<id>`), the city's own clock for `?weather=auto`, and clear daylight for anything else,
+ * so a first visit at night still meets the game, and its first race, by day.
+ */
+export const OPENING_WEATHER = 'clear';
+export function startingWeatherFor(params, date = new Date()) {
+  const asked = params?.get?.('weather') ?? null;
+  if (asked !== null && Object.hasOwn(WEATHER_CHOICES, asked)) return asked;
+  return asked === 'auto' ? sanFranciscoTimePreset(date) : OPENING_WEATHER;
+}

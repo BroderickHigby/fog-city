@@ -50,7 +50,7 @@ import { carCircles, makeCar } from '../../src/sim/car.ts';
 // (the race's story: Dax's voice, the Presidio chase, traffic on the course: story.js)
 import { createStory } from './story.js';
 import { CONTACT_LINES } from './contact-lines.mjs';
-import { leavesForRace, yieldToRacers, trafficAhead } from './race-traffic.mjs';
+import { leavesForRace, yieldToRacers, trafficAhead, courseKeepOut } from './race-traffic.mjs';
 import { startTumble, TUMBLE } from '../suspension.mjs';
 import { track } from '../analytics.mjs';
 
@@ -291,7 +291,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       if (Math.hypot(c.x - car.x, c.z - car.z) > 320) continue;
       const near = route.nearest(c.x, c.z);
       // (race-traffic.mjs: thinned by half, the start and the pinch kept clear; the rest stays in the race)
-      if (!trailerTraffic && !leavesForRace(v, near, { start: course.start, finish, north: course.north })) continue;
+      if (!trailerTraffic && !leavesForRace(v, near, { start: course.start, finish, north: course.north, clear: Boolean(course.opening) })) continue;
       hidden.set(v, c);
       v.state = { ...c, x: c.x + 1e5, z: c.z + 1e5, speed: 0, lateral: 0, yawRate: 0 };
       v.active = false;
@@ -357,6 +357,9 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           parkHold?.restore();
           parkHold = holdParkGroups(parkLife?.(), course);
           body?.rails?.(railHoldFor(course));
+          // (the opening race: no kerb-parked car on its street, race-traffic.mjs courseKeepOut; they stay
+          // away after it, so none pops back in beside the finish)
+          if (course.opening) body?.kerbCars?.(courseKeepOut(course));
           break;
         }
         case 'honk':
@@ -1026,6 +1029,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
      */
     start: (car, blocked = null) => startPress(car, blocked),
     /** The course list (test hook and HUD): [{ id, name, km, laps, dist }] nearest first, or null when closed. */
+    /** A course's street cleared of kerb-parked cars now (sticky: the start menu shows the opening grid). */
+    clearKerbs(id) { const c = courses.find((it) => it.id === id); if (!c || !body?.kerbCars) return false; body.kerbCars(courseKeepOut(c)); return true; },
     courseList: () => (menu.isOpen() ? menu.items() : null),
     courses: () => courses.map((c) => ({ id: c.id, name: c.name, km: +(c.length / 1000).toFixed(2), laps: c.laps, closed: c.closed, start: { x: c.startPose.x, z: c.startPose.z } })),
     stop(car = null) { if (story.chasing()) { story.letGo(); return; } const r = stopRace(state); state = r.state; handle(r.events, car); },

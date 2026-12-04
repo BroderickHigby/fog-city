@@ -92,7 +92,8 @@ import { createWetPavement } from './wet-pavement/wet-pavement.js';
 import { createHarborGrade } from './harbor-grade/index.js';
 import { createFreeFlight } from './free-flight.js';
 import { attachQaRide } from './qa-ride/index.js';
-import { attachSticky } from './sticky/index.js';
+import { attachSticky, openingGrid } from './sticky/index.js';
+import { openingWanted } from './sticky/opening-course.mjs';
 import { attachLivelyFares } from './lively-fares/index.js';
 import { attachTrailer } from './trailer/index.js';
 import { attachDaily } from './daily/index.js';
@@ -153,7 +154,7 @@ import photoFacades from './city-facades/catalog.json';
 import { WATERFRONT_VIEWS } from './sights/views.mjs';
 import { menuPan } from './menu-postcards/pan.js';
 import { startPick } from './menu-starts/index.js';
-import { WATERFRONT_STARTS } from './menu-starts/pick.mjs';
+import { WATERFRONT_STARTS, DEFAULT_START } from './menu-starts/pick.mjs';
 import { attachAlbum } from './album/index.js';
 import { addNorthBeachFronts } from './north-beach/fronts.js';
 import { addCastroTheatre } from './landmark-studies/castro-sign.js';
@@ -184,7 +185,7 @@ import { phase as airPhase, createReadiness, createStartHold, readyHoldAllowed }
 import { installLightBalance, lightBalanceAllowed } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
 import { createStartQueue, warmPrograms, deferStartAllowed, LATE_SITES } from './air-perf/start-queue.js'; // (air-perf 3: far districts after the first frame)
 import { lookLevelFromParams } from './look/settings.js';
-import { PRESETS, WEATHER_CHOICES, sanFranciscoTimePreset } from './art/presets.js';
+import { PRESETS, WEATHER_CHOICES, startingWeatherFor } from './art/presets.js';
 
 import { createCurbView, createRoadside } from './roadside.js';
 import { createInstruments } from './instruments.js';
@@ -228,7 +229,9 @@ const weatherPicker = $('weather');
 weatherPicker.replaceChildren(...weatherIds.map(id => new Option(WEATHER_CHOICES[id].label,id)));
 const wetResponse = -Math.expm1(-DT / 1.2);
 const openTop = params.get('cab') !== 'sedan';
-const startingWeather = Object.hasOwn(WEATHER_CHOICES, params.get('weather')) ? params.get('weather') : sanFranciscoTimePreset();
+// (first-race polish, owner 2026-12-03: "make the race start in the daytime": the game opens in clear
+// daylight whatever the hour in San Francisco; ?weather=auto follows the city's clock as before)
+const startingWeather = startingWeatherFor(params);
 const introMenu = bindStartMenu({ cityStarts, params, sights: WATERFRONT_VIEWS });
 // (crash-report.mjs: a run the browser killed is reported once, then this run keeps its own record)
 let runStore = null;
@@ -327,9 +330,13 @@ async function start() {
   const surveyViewer = reviewCamera !== sight || sight?.streamFromEye ? { x: reviewCamera.eye[0], z: reviewCamera.eye[2], speed: 0 } : null;
   // ?tune=today|race|hot (Race Dax feel switch): starts before the Beach St, Mason St and Bay St corners.
   const tuneSwitch = tuneParam(params);
-  // (the start was picked as the page opened, so the loading picture and the menu already show it: menu-starts/)
+  // (first-race polish 2026-12-03: a page that names no start opens on the first race's grid, Beach St by
+  // Pier 39. The city loads there once and the menu and the loading picture show that street (menu-starts/);
+  // before, it loaded another street and then moved the taxi to the grid.)
   const pickedView = params.get('view');
-  const viewName=sight?.start ?? pickedView ?? (tuneSwitch ? 'race-corners' : null) ?? (!sightId && startPick && !startPick.chosen ? startPick.id : null);
+  const openingStart = !sight && !sightId && !pickedView && !tuneSwitch && openingWanted(params) ? openingGrid(roads) : null;
+  // (the start was picked as the page opened, so the loading picture and the menu already show it: menu-starts/)
+  const viewName=sight?.start ?? pickedView ?? (tuneSwitch ? 'race-corners' : null) ?? (openingStart ? 'wharf' : null) ?? (!sightId && startPick && !startPick.chosen ? (startPick.opening ? DEFAULT_START : startPick.id) : null);
   const randomEntry = !viewName && !sightId;
   const startId=viewName;
   const shorelineStarts={'palace-lagoon-bank':{xz:[-4698,-855],streetEdge:'c2641000',station:98},
@@ -382,7 +389,7 @@ async function start() {
   const occupied = (x,z) => !parked.open(x,z,9) || traffic.vehicles.some(v=>Math.hypot(v.state.x-x,v.state.z-z)<12);
   const initial = cityStart ? cityStart.s : randomEntry ? randomStart(world,route,occupied) : fortView ? approach.length - 155 : startPositions[viewName] ?? 24;
   const shoreStart=bank ? makeCar(bank.xz[0],bank.xz[1],-Math.PI/2,ground(...bank.xz)) : null;
-  const localStart=shoreStart ?? (cityStart ? spawnCab(world,cityStart.route,cityStart.s) : stunts.start(viewName) ?? fortMasonStart(viewName,world,route) ?? aquaticParkStart(viewName,world));
+  const localStart=shoreStart ?? (openingStart ? makeCar(openingStart.x,openingStart.z,openingStart.heading,ground(openingStart.x,openingStart.z)) : null) ?? (cityStart ? spawnCab(world,cityStart.route,cityStart.s) : stunts.start(viewName) ?? fortMasonStart(viewName,world,route) ?? aquaticParkStart(viewName,world));
   let car = localStart ?? spawnCab(world, approach || route, initial),
     pos = route.nearest(car.x, car.z);
   // ?cab=<sports id> starts in that sports car; the taxi waits 8 m behind it.
@@ -1564,7 +1571,9 @@ async function start() {
       // (the taxi the player left parked: Dax takes it when the player takes his car, and drives it)
       taxi: { get: () => taxiPark?.car ?? null, set: (c, springs) => { if (taxiPark) { taxiPark.car = c; if (springs) taxiPark.springs = springs; } }, view: cab },
       // (a race holds the streetcars and cable cars short of its course; null lets them go on)
-      rails: (held) => { streetcars.setHold?.(held); cablecars.setHold?.(held); } },
+      rails: (held) => { streetcars.setHold?.(held); cablecars.setHold?.(held); },
+      // (the opening race keeps kerb-parked cars off its street; [] lets them back)
+      kerbCars: (zones) => city.streetLife?.keepOut?.(zones) },
     springs: c => restingSuspension(wheelSupports(c, tireHeight)),
     createView: () => createCab(scene, renderer, true, 'riptide-spider').then(view => {
       view.setReflection(env); view.setWeather(WEATHER_CHOICES[weather].lamps, weather, { instant: true }); return view; }),

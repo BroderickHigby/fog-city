@@ -328,3 +328,19 @@ test('a tile planned as the game plans it (its own footprints and its neighbours
     }
   }
 });
+
+// First-race polish (owner, 2026-12-03: "get the other cars to render properly"): past 80 m a kerb car was its far
+// form, a plain dark box, in the open lots along The Embarcadero that the first race drives by.
+test('a kerb car keeps its detailed form to 150 m and more; the far form is the box it was', async () => {
+  const { RANGES } = await import('./index.js');
+  assert.ok(RANGES.carNear >= 150, 'detailed to ' + RANGES.carNear + ' m');
+  assert.ok(RANGES.carNear < RANGES.carFar, 'then the far form, to ' + RANGES.carFar + ' m');
+  const kit = buildKit();
+  for (const t of CAR_TYPES) {
+    const near = kit[`car-${t.id}`].idx.length / 3, far = kit[`carfar-${t.id}`].idx.length / 3;
+    assert.ok(far <= 40, `${t.id}: the far form is a box (${far} triangles)`);
+    assert.ok(near >= 4 * far, `${t.id}: the detailed car is a car (${near} triangles)`);
+    // (the cost of holding it further: a detailed car stays a few hundred triangles)
+    assert.ok(near <= 400, `${t.id}: ${near} triangles`);
+  }
+});
