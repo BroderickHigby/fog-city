@@ -912,10 +912,14 @@ impl Feeder {
     /// Where a walker stands at (x, z): the street's drawn surface, or on a
     /// paved plaza (`plazas`, off the street's paving) the plaza's paving.
     fn walker_y(&self, x: f64, z: f64, previous: Option<([f64; 2], f64)>) -> f64 {
-        // Tucked `Layer::Verge` skirts slope beneath plazas and waterfront quay aprons;
-        // only true street paving (carriageway, sidewalk, curb top, ramp) counts as
-        // street surface that blocks landmark footway decks from seating a walker.
+        // Under `--streetscape`, tucked `Layer::Verge` skirts slope beneath plazas and
+        // waterfront quay aprons; only true street paving (carriageway, sidewalk, curb top,
+        // ramp) counts as street surface that blocks landmark footway decks from seating a
+        // walker. When `--streetscape` is off, preserve exact legacy `paved_at` semantics.
         let has_surface_paving = |sw: &eo_street::StreetWorld| {
+            if !sw.o.streetscape {
+                return sw.paved_at(x, z).is_some();
+            }
             matches!(
                 sw.paved_layer_at(x, z),
                 Some(
