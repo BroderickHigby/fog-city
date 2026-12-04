@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // One load of the built game in real Safari, measured (macOS only; the "Waterfront Safari load" workflow).
 //   sudo safaridriver --enable      (once per machine: lets safaridriver drive Safari)
-//   node scripts/qa/waterfront/safari-load.mjs <site dir> <out dir> [runs=2] [query]
+//   node scripts/qa/waterfront/safari-load.mjs <site dir> <out dir> [query ...]     one load per query, in order
 // Serves the site on loopback, opens it in Safari through safaridriver (plain WebDriver over HTTP, no
 // extra packages), waits for the start menu, and writes what the game measured of its own load
 // (waterfront/load-time/timings.js) with the memory of Safari's page and GPU processes:
@@ -14,10 +14,11 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { serveDir } from '../../serve-waterfront.mjs';
 
-const [site, out, runsArg = '2', query = 'quality=medium&weather=clear'] = process.argv.slice(2);
-if (!site || !out) { console.error('usage: safari-load.mjs <site dir> <out dir> [runs] [query]'); process.exit(2); }
+const [site, out, ...queryArgs] = process.argv.slice(2);
+const queries = queryArgs.length ? queryArgs : ['quality=medium&weather=clear', 'quality=medium&weather=clear'];
+if (!site || !out) { console.error('usage: safari-load.mjs <site dir> <out dir> [query ...]'); process.exit(2); }
 if (process.platform !== 'darwin') { console.error('Safari runs on macOS only.'); process.exit(2); }
-const SITE_PORT = 4175, DRIVER_PORT = 4725, PLAYABLE_MS = 240000, SETTLE_MS = 90000;
+const SITE_PORT = 4175, DRIVER_PORT = 4725, PLAYABLE_MS = 240000, SETTLE_MS = Number(process.env.SETTLE_MS ?? 90000);
 mkdirSync(out, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const server = await serveDir(site, SITE_PORT);
@@ -59,7 +60,8 @@ const GPU_INFO = `
 const results = [];
 let failed = false;
 try {
-  for (let run = 1; run <= Number(runsArg); run++) {
+  for (let run = 1; run <= queries.length; run++) {
+    const query = queries[run - 1];
     const session = await wd('POST', '/session', { capabilities: { alwaysMatch: { browserName: 'safari' } } });
     const s = `/session/${session.sessionId}`;
     const exec = async (script) => JSON.parse(await wd('POST', `${s}/execute/sync`, { script, args: [] }));
@@ -93,7 +95,7 @@ try {
 writeFileSync(path.join(out, 'safari-load.json'), JSON.stringify(results, null, 2));
 for (const r of results) {
   const p = r.load?.playable, st = r.load?.settled;
-  console.log(`\nrun ${r.run}  ${r.gpu?.renderer ?? '?'}  cores ${r.gpu?.cores}  parallel compile ${r.gpu?.parallelCompile}  quality ${r.air?.level}`);
+  console.log(`\nrun ${r.run}  ?${r.query}  ${r.gpu?.renderer ?? '?'}  cores ${r.gpu?.cores}  parallel compile ${r.gpu?.parallelCompile}  quality ${r.air?.level}`);
   if (r.error) console.log('  error:', r.error);
   if (!p) { console.log('  the menu never became playable; body class:', r.bodyClass); continue; }
   console.log(`  playable ${(p.playableMs / 1000).toFixed(1)} s   main thread busy ${(p.blockedMs / 1000).toFixed(1)} s (longest ${(p.longestBlockMs / 1000).toFixed(1)} s)   shaders ${(p.shaderMs / 1000).toFixed(1)} s for ${p.programs} programs (longest ${p.longestShaderMs} ms)`);

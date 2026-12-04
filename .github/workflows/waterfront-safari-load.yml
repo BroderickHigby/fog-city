@@ -34,7 +34,17 @@ jobs:
           system_profiler SPDisplaysDataType | head -20 || true
           sudo safaridriver --enable
       - name: Load the game in Safari
-        run: node scripts/qa/waterfront/safari-load.mjs "$RUNNER_TEMP/site" "$RUNNER_TEMP/safari-load" 2
+        env:
+          SETTLE_MS: 40000
+        # (the first load also warms the machine's own shader cache, so it is repeated before the comparisons)
+        run: >
+          node scripts/qa/waterfront/safari-load.mjs "$RUNNER_TEMP/site" "$RUNNER_TEMP/safari-load"
+          "quality=medium&weather=clear"
+          "quality=medium&weather=clear"
+          "quality=medium&weather=clear&warmPrograms=view"
+          "quality=medium&weather=clear&warmPrograms=0"
+          "quality=medium&weather=clear&warmPrograms=view"
+          "quality=medium&weather=clear"
       - if: always()
         uses: actions/upload-artifact@v6
         with:

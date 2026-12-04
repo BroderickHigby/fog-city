@@ -578,7 +578,7 @@ async function start() {
   markLoad('city');
   const crossings = promenade && createCrosswalks({ world, route, curbs, markings, intersections, roadside: street, low });
   const neighborhoodWalkers = promenade && createNeighborhoodWalkers(curbs.stream,world);
-  warmPrograms(renderer, scene, camera); // (air-perf 3: the GPU links the start's programs while the start goes on)
+  warmPrograms(renderer, scene, camera, params.get('warmPrograms') ?? 'all'); // (air-perf 3: the GPU links the start's programs while the start goes on)
   createStreetCrossings(scene, ground, !low);
   attachNightLights(scene, { roads, ground });
   let ballpark = null;

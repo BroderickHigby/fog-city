@@ -193,3 +193,20 @@ test('slow frames: the play budgets keep their share of a slow frame, and only a
   for (let i = 0; i < 8; i++) s = crawl.frame(5000);
   assert.equal(s, 16);
 });
+
+test('the view warm-up hands the compile only what the camera can see', async () => {
+  const T = await import('three');
+  const { inView } = await import('./start-queue.js');
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera(60, 1.6, 0.1, 1000);
+  camera.position.set(0, 0, 0); camera.lookAt(0, 0, -1);
+  const box = (x, z, visible = true) => { const m = new T.Mesh(new T.BoxGeometry(1, 1, 1), new T.MeshBasicMaterial()); m.position.set(x, 0, z); m.visible = visible; m.geometry.computeBoundingSphere(); return m; };
+  const ahead = box(0, -20), behind = box(0, 20), hidden = box(0, -30, false), never = box(0, 50);
+  never.frustumCulled = false; // (three always draws it)
+  const group = new T.Group(); group.visible = false; group.add(box(0, -10));
+  scene.add(ahead, behind, hidden, never, group);
+  const got = [];
+  const stand = inView(scene, camera);
+  stand.traverse((o) => got.push(o));
+  assert.deepEqual(got, [ahead, never]);
+  assert.equal(stand.count, 2);
+});
