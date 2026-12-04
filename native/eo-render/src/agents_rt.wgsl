@@ -1,107 +1,112 @@
 // ---- (`--car-rt`; agents.rs `car_rt_source`, look.rs `ShaderFeatures::car_rt`) Traced
 // reflections on the near cars' lacquer, glass and bare metal. Appended (with the traced
-// scene, rt_scene.wgsl through `rt_scene::blend_trace_wgsl(3)`) only to the cars' own
-// pipelines made for the switch (`AgentsGpu::enable_car_rt`); the agents' other pipelines,
-// and every pipeline without the switch, never see it, so their output is as before.
+// scene, rt_scene.wgsl through `rt_scene::blend_trace_wgsl(3)`, and agents_rt_common.wgsl)
+// only to the cars' own pipelines made for the switch (`AgentsGpu::enable_car_rt`); the
+// agents' other pipelines, and every pipeline without the switch, never see it, so their
+// output is as before.
 //
-// One ray per pixel against the scene's acceleration structure (the city's static cells,
-// the far boxes, the traced cars, people, trees and props round the eye), sampled from the
-// layer's own GGX lobe (visible normals, Dupuy and Benyoub 2023), shaded by the traced
-// scene's own hit light (rt_scene.wgsl `rt_hit_light`: the sun with its shadow ray, the
-// sky, the street's lamps at night) or, where it leaves the scene, the sky the layer read
-// before. The result stands in for the environment the layer read before (look_light.wgsl:
-// the sky, the ambient volume's occlusion and the screen-space trace), inside the same
-// Fresnel, split-sum and occlusion terms, so the energy and the lobe are the layer's own:
-// the trace replaces where the reflection comes from, not how much of it there is or how
-// sharp it is (no roughness or specular is changed; an old car's dull, filmed lacquer stays
-// as dull as it was).
+// What the reflections are made of: the traced scene (the city's static cells, the far
+// boxes, the traced cars, people, trees and props round the eye), lit by its own hit light
+// (rt_scene.wgsl `rt_hit_light`: the sun with its shadow ray, the sky, the street's lamps at
+// night), and where a ray leaves the scene the sky the layer read before. It stands in for
+// the environment the layer read before (look_light.wgsl: the sky, the ambient volume's
+// occlusion and the screen-space trace laid over it), inside the same Fresnel, split-sum and
+// occlusion terms, so the energy and the lobe are the layer's own: no roughness or specular
+// is changed, and an old car's dull, filmed lacquer stays as dull as it was.
 //
-// What reads it (agents.rs splices the calls in): before `look_light`, `ag_rt_prepare`
-// traces for the fragment; inside it the lacquer's environment (`ag_rt_coat`) and the base
-// layer's (`ag_rt_base`) take the trace, and the paint's base coat reads its environment
-// across its own lobe (`ag_rt_base_env`).
+// What it replaces, and why (the diagnosis, cards 2, 3 and 7a with each term off): the cars
+// never read the viewer's cube probe (their group 0 binds stand-ins, look.rs
+// `city_shader_source_variant_probes`); their environment is the analytic sky with its
+// horizon a few degrees wide, under the ambient plane's coarse occlusion, and, laid over it
+// at the lacquer's sharp lobe on the body's normal, the screen-space trace. That trace finds
+// the street and the facades only where they are on screen and breaks off at every hole and
+// screen edge; on the bodies' rippled normals it is the camouflage blotches and the vertical
+// streaks (with it off, a milder band remains: the sky's horizon across the flanks). Where it
+// darkened the canyon's cars it was the only occlusion they had: without it, and no trace in
+// its place, a dark car turns pale under a golden sky. A sharp ray per pixel in its place
+// mirrors the rippled normals as warped, liquid-looking images and, sampled from the lobe,
+// leaves the paint speckled under this resolve.
+//
+// So, by layer:
+//   - the paint (the lacquer and the base coat under it): the car's own traced environment
+//     map (agents_car_rt.rs, agents_rt_probe.wgsl: from the middle of its body, ~3 degrees a
+//     texel, and its 4 x 4 means for the rough base), read along each layer's reflection:
+//     the street, the facades, the sky and the cars round it, smooth at the map's texel, so
+//     a rippled panel bends a clean image instead of breaking it;
+//   - thin glass (flat panes, clean normals) and smooth bare metal (chrome, a reflector bowl,
+//     a polished wheel): one ray per pixel along the mirror direction (deterministic; the
+//     frame's jitter anti-aliases it as it does every edge), bare metal keeping part of its
+//     old environment as it roughens.
 
 // Full weight to this distance from the eye, none past the second (m): the cars a shot
-// is about; past them the reflections as before.
+// is about; past them the reflections as before (agents_car_rt.rs `RANGE_M`).
 const AG_RT_FULL_M: f32 = 40.0;
 const AG_RT_END_M: f32 = 60.0;
 // The ray leaves the surface this far along its normal, plus a share of the distance
-// (the depth buffer's and the traced copy's precision), m; it reaches as far as the
-// traced reflections do (rt_reflect.rs `RtReflectConfig::reach_m`, `hit_sky`: the hit's
-// sky light share, its shadow ray twice the reach).
+// (the depth buffer's and the traced copy's precision), m.
 const AG_RT_BIAS_M: f32 = 0.02;
 const AG_RT_BIAS_PER_M: f32 = 0.0005;
-const AG_RT_REACH_M: f32 = 380.0;
-const AG_RT_HIT_SKY: f32 = 0.72;
-// The traced copy of a car is its simpler body (agents.rs `build_vehicle_rt_library`:
-// LOD 1), not the one drawn: a hit on the shaded car's own copy (inside its bounds, plus
-// this margin for the copy's lag behind a moving car) is skipped and the ray goes on.
-const AG_RT_SELF_MARGIN_M: f32 = 0.2;
 // Bare metal (chrome trim, a lamp's reflector bowl, a polished wheel) traces its own
-// layer when it is this smooth; rougher, its environment as before.
+// layer when it is this smooth; from the first roughness on, half its old environment
+// comes back by the second (its lobe wider than one mirror ray shows).
 const AG_RT_METAL_ROUGH: f32 = 0.3;
-// The traced radiance held under this many times the exposure's white (as the glass's
-// traced reflection, look.rs `BLEND_GLASS_RT_HOOK`): no sun-glint fireflies.
-const AG_RT_MAX_WHITE: f32 = 32.0;
+const AG_RT_METAL_SHARP: f32 = 0.1;
+// The base coat reads the fine map, and the coarse one (4 x 4 texels' means: ~13 degrees)
+// as its lobe widens across these roughnesses (GGX 0.2: half width at half maximum ~3
+// degrees, a fine texel; 0.45: ~15 degrees, a coarse one).
+const AG_RT_BASE_FINE: f32 = 0.2;
+const AG_RT_BASE_COARSE: f32 = 0.45;
 
-// What the fragment traced: 0 nothing (the reflections as before), 1 the lacquer over
-// the paint, 2 thin glass, 3 bare metal; the weight (distance fade), whether the ray hit
-// the scene, and the hit's radiance.
+// (agents_car_rt.rs `CarProbes`) which map an agent has (`AG_RT_NONE`: none), the maps.
+@group(2) @binding(6) var ag_rt_slots: texture_2d<u32>;
+@group(2) @binding(7) var ag_rt_hi: texture_2d<f32>;
+@group(2) @binding(8) var ag_rt_lo: texture_2d<f32>;
+
+// What the fragment traced: 0 nothing (the reflections as before), 1 the paint (its map),
+// 2 thin glass, 3 bare metal; the weight (distance fade).
 var<private> ag_rt_mode: u32 = 0u;
 var<private> ag_rt_w: f32 = 0.0;
-var<private> ag_rt_hit: bool = false;
+// Glass and bare metal: the ray's hit light and the share of the sky it saw.
 var<private> ag_rt_rad: vec3<f32> = vec3<f32>(0.0);
+var<private> ag_rt_sky: f32 = 1.0;
+// Paint: the map along the lacquer's reflection and along the base coat's (rgb the hits'
+// light, a the sky's share).
+var<private> ag_rt_coat_map: vec4<f32> = vec4<f32>(0.0);
+var<private> ag_rt_base_map: vec4<f32> = vec4<f32>(0.0);
 
-// A GGX microfacet normal round `n` from the distribution of visible normals seen from
-// `v` (Dupuy and Benyoub 2023, "Sampling Visible GGX Normals with Spherical Caps"),
-// alpha the GGX alpha (roughness squared).
-fn ag_rt_vndf(v: vec3<f32>, n: vec3<f32>, alpha: f32, u: vec2<f32>) -> vec3<f32> {
-    let tb = rt_basis(n);
-    let vl = vec3<f32>(dot(v, tb[0]), dot(v, tb[1]), dot(v, n));
-    let vs = normalize(vec3<f32>(vl.xy * alpha, vl.z));
-    let phi = 6.2831853 * u.x;
-    let z = (1.0 - u.y) * (1.0 + vs.z) - vs.z;
-    let st = sqrt(clamp(1.0 - z * z, 0.0, 1.0));
-    let hs = vec3<f32>(st * cos(phi), st * sin(phi), z) + vs;
-    let hl = normalize(vec3<f32>(hs.xy * alpha, max(hs.z, 1e-6)));
-    return normalize(tb[0] * hl.x + tb[1] * hl.y + n * hl.z);
+fn ag_rt_slot(agent: u32) -> u32 {
+    return textureLoad(ag_rt_slots, vec2<u32>(agent % AG_RT_MAP_W, agent / AG_RT_MAP_W), 0).r;
 }
 
-// Whether a hit at `p` is the shaded car's own traced copy: not the street, a building, a
-// person, a tree or the water, and inside the car's body box (plus the margin) in its own
-// frame. The box: across, the wheels' pivots plus a tyre's half width and the body's
-// flank (`AG_RT_FLANK_M`); up, from under the wheels to as far over the bounds' centre;
-// along, what the bounds' half diagonal (`AgModel::radius`) leaves of those two. A body
-// without wheels (a box body) takes the bounding sphere. A car beside it in the next lane
-// is outside the box and is reflected.
-const AG_RT_FLANK_M: f32 = 0.2;
-
-fn ag_rt_self(p: vec3<f32>, flags: u32, agent: u32) -> bool {
-    let other = RT_HF_STREET | RT_HF_FACADE | RT_HF_PERSON | RT_HF_FOLIAGE | RT_HF_WATER;
-    if ((flags & other) != 0u) {
-        return false;
-    }
-    let a = ag_agents[agent];
-    let md = ag_models[a.model];
-    let q = ag_rotate(vec4<f32>(-a.rot.xyz, a.rot.w), p - a.pos) / max(a.scale, 1e-3) - md.center;
-    var hx = 0.0;
-    var low = md.center.y;
-    for (var i = 0u; i < 4u; i = i + 1u) {
-        hx = max(hx, abs(md.wheel[i].x - md.center.x));
-        low = min(low, md.wheel[i].y - md.wheel_radius);
-    }
-    if (hx < 0.3 || md.wheel_radius <= 0.0) {
-        return length(q) < md.radius + AG_RT_SELF_MARGIN_M;
-    }
-    hx = hx + AG_RT_FLANK_M;
-    let hy = max(md.center.y - low, 0.3);
-    let hz = sqrt(max(md.radius * md.radius - hx * hx - hy * hy, 0.25));
-    return all(abs(q) < vec3<f32>(hx, hy, hz) + vec3<f32>(AG_RT_SELF_MARGIN_M));
+// A map read along `d`, bilinear between its texels (held inside the map: its folds lie
+// in the lower hemisphere, toward the street).
+fn ag_rt_map_hi(slot: u32, d: vec3<f32>) -> vec4<f32> {
+    let f = (ag_rt_oct(d) * 0.5 + vec2<f32>(0.5)) * f32(AG_RT_HI) - vec2<f32>(0.5);
+    let i = floor(f);
+    let t = f - i;
+    let o = vec2<i32>(vec2<u32>(slot % AG_RT_COLS, slot / AG_RT_COLS) * AG_RT_HI);
+    let a = clamp(vec2<i32>(i), vec2<i32>(0), vec2<i32>(i32(AG_RT_HI) - 1)) + o;
+    let b = clamp(vec2<i32>(i) + vec2<i32>(1), vec2<i32>(0), vec2<i32>(i32(AG_RT_HI) - 1)) + o;
+    let v0 = mix(textureLoad(ag_rt_hi, vec2<i32>(a.x, a.y), 0), textureLoad(ag_rt_hi, vec2<i32>(b.x, a.y), 0), t.x);
+    let v1 = mix(textureLoad(ag_rt_hi, vec2<i32>(a.x, b.y), 0), textureLoad(ag_rt_hi, vec2<i32>(b.x, b.y), 0), t.x);
+    return mix(v0, v1, t.y);
 }
 
-// Before look_light: the car's layer that mirrors (the lacquer over paint, thin glass, a
-// smooth bare metal), its lobe sampled once and traced; nothing on the rest, past the
-// range, or in a probe face.
+fn ag_rt_map_lo(slot: u32, d: vec3<f32>) -> vec4<f32> {
+    let f = (ag_rt_oct(d) * 0.5 + vec2<f32>(0.5)) * f32(AG_RT_LO) - vec2<f32>(0.5);
+    let i = floor(f);
+    let t = f - i;
+    let o = vec2<i32>(vec2<u32>(slot % AG_RT_COLS, slot / AG_RT_COLS) * AG_RT_LO);
+    let a = clamp(vec2<i32>(i), vec2<i32>(0), vec2<i32>(i32(AG_RT_LO) - 1)) + o;
+    let b = clamp(vec2<i32>(i) + vec2<i32>(1), vec2<i32>(0), vec2<i32>(i32(AG_RT_LO) - 1)) + o;
+    let v0 = mix(textureLoad(ag_rt_lo, vec2<i32>(a.x, a.y), 0), textureLoad(ag_rt_lo, vec2<i32>(b.x, a.y), 0), t.x);
+    let v1 = mix(textureLoad(ag_rt_lo, vec2<i32>(a.x, b.y), 0), textureLoad(ag_rt_lo, vec2<i32>(b.x, b.y), 0), t.x);
+    return mix(v0, v1, t.y);
+}
+
+// Before look_light: the car's layer that mirrors (the paint's lacquer and base coat from
+// the car's map, thin glass and smooth bare metal along a traced ray); nothing on the rest,
+// past the range, for a car without a map (the paint), or in a probe face.
 fn ag_rt_prepare(in: AgOut, g: AgSurf, k: AgCar, paint: bool) {
     ag_rt_mode = 0u;
     if (frame.copy_step.z > 0.5) {
@@ -112,126 +117,83 @@ fn ag_rt_prepare(in: AgOut, g: AgSurf, k: AgCar, paint: bool) {
     if (w <= 0.0) {
         return;
     }
-    var mode = 0u;
-    // the layer's normal and roughness: the lacquer and the glass on the body's own
-    // normal (as look_light lays their coat), bare metal on its shading normal.
-    var nl = g.n;
-    var rough = sky_coat_rough;
-    if (paint && sky_coat > 0.0) {
-        mode = 1u;
-    } else if (k.glass) {
-        mode = 2u;
-        rough = g.s.rough;
-    } else if ((k.role == AG_ROLE_CHROME || k.role == AG_ROLE_REFLECTOR || k.role == AG_ROLE_WHEEL || k.role == AG_ROLE_BADGE) && g.s.metal > 0.5 && g.s.rough < AG_RT_METAL_ROUGH) {
-        mode = 3u;
-        nl = g.s.n;
-        rough = g.s.rough;
-    }
-    if (mode == 0u) {
-        return;
-    }
     let v = g.v;
     var ng = g.n;
     if (dot(ng, v) < 0.0) {
         ng = -ng;
     }
-    if (dot(nl, v) < 0.0) {
-        nl = -nl;
+    if (paint) {
+        let slot = ag_rt_slot(in.agent);
+        if (slot >= AG_RT_SLOTS) {
+            return;
+        }
+        // the lacquer on the body's own normal (as look_light lays it), the base coat on
+        // its shading normal, both kept over the body's horizon.
+        var nb = g.s.n;
+        if (dot(nb, v) < 0.0) {
+            nb = -nb;
+        }
+        ag_rt_coat_map = ag_rt_map_hi(slot, ag_rt_above(reflect(-v, ng), ng));
+        let rb = ag_rt_above(reflect(-v, nb), ng);
+        ag_rt_base_map = mix(ag_rt_map_hi(slot, rb), ag_rt_map_lo(slot, rb), lk_smooth(AG_RT_BASE_FINE, AG_RT_BASE_COARSE, g.s.rough));
+        ag_rt_w = w;
+        ag_rt_mode = 1u;
+        return;
     }
-    let u = rt_rand2(vec2<u32>(in.clip.xy), skyu.flags.y, 0x2c1b3c6du);
-    let a = max(rough * rough, 1e-4);
-    var d = reflect(-v, ag_rt_vndf(v, nl, a, u));
-    // never under the surface it leaves (a sample past the horizon bent back over it)
-    let dn = dot(d, ng);
-    if (dn < 0.02) {
-        d = normalize(d + ng * (0.02 - dn));
+    var mode = 0u;
+    // glass on the body's own normal (as look_light lays its coat), bare metal on its
+    // shading normal.
+    var nl = ng;
+    if (k.glass) {
+        mode = 2u;
+    } else if ((k.role == AG_ROLE_CHROME || k.role == AG_ROLE_REFLECTOR || k.role == AG_ROLE_WHEEL || k.role == AG_ROLE_BADGE) && g.s.metal > 0.5 && g.s.rough < AG_RT_METAL_ROUGH) {
+        mode = 3u;
+        nl = g.s.n;
+        if (dot(nl, v) < 0.0) {
+            nl = -nl;
+        }
+    }
+    if (mode == 0u) {
+        return;
     }
     let o = in.world + ng * (AG_RT_BIAS_M + dist * AG_RT_BIAS_PER_M);
-    var tmin = 0.0;
-    var h = RtHit(false, AG_RT_REACH_M, vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0), vec3<f32>(0.0), 0u);
-    for (var i = 0u; i < 3u; i = i + 1u) {
-        h = rt_hit(o, d, tmin, AG_RT_REACH_M);
-        if (!h.hit || !ag_rt_self(o + d * h.t, h.flags, in.agent)) {
-            break;
-        }
-        tmin = h.t + 0.03;
-        h.hit = false;
-    }
-    var rad = vec3<f32>(0.0);
-    if (h.hit) {
-// sf:RT_REFINE-
-        rad = rt_hit_light(h, o, d, AG_RT_HIT_SKY, 2.0 * AG_RT_REACH_M);
-// sf:RT_REFINE+
-        rad = rt_hit_light(h, o, d, AG_RT_HIT_SKY, 2.0 * AG_RT_REACH_M, 1.0);
-// sf:end
-    }
-    let cap = AG_RT_MAX_WHITE / max(look.key.w, 0.15);
-    ag_rt_rad = clamp(max(rad, vec3<f32>(0.0)), vec3<f32>(0.0), vec3<f32>(cap));
-    ag_rt_hit = h.hit;
+    let ray = ag_rt_trace(o, ag_rt_above(reflect(-v, nl), ng), 0.0, in.agent, 3u);
+    ag_rt_rad = ray.rad;
+    ag_rt_sky = ray.sky;
     ag_rt_w = w;
     ag_rt_mode = mode;
 }
 
-// The base coat's environment read across its own lobe (paint, inside look_light before the
-// environment's scale and the ambient volume's occlusion): look_light reads the paint's base
-// (flake in a binder, roughness 0.3 or more: GGX alpha 0.09 or more) at its mirror direction
-// alone, the physical sky's horizon a few degrees wide over it (look_light.wgsl
-// `lk_phys_sky`), so the horizon lay across a car's flanks as a hard band, broken into
-// blotches wherever the body's normals ripple. Here the same environment is averaged over
-// the lobe's spread in elevation (five taps, binomial weights, at multiples of a sigma that
-// is this share of alpha: the reflected GGX lobe's half-width at half maximum is about 1.3
-// alpha radians, its tail longer), as a prefiltered environment map would give it; the
-// lobe, the Fresnel and the energy are the base's own.
-const AG_RT_BASE_SIGMA: f32 = 1.3;
-
-fn ag_rt_env(d: vec3<f32>, sharp: f32) -> vec3<f32> {
-    return mix(lk_sh(d) / LK_PI, lk_sky_spec(d, lk_sky_sample(d)), sharp);
-}
-
-fn ag_rt_base_env(rad: vec3<f32>, r: vec3<f32>, rough: f32) -> vec3<f32> {
-    if (ag_rt_mode != 1u) {
-        return rad;
-    }
-    let sharp = 1.0 - lk_smooth(0.15, 0.5, rough);
-    if (sharp <= 0.0) {
-        return rad;
-    }
-    let sigma = AG_RT_BASE_SIGMA * rough * rough;
-    var acc = ag_rt_env(r, sharp) * 0.375;
-    for (var k = 1; k <= 2; k = k + 1) {
-        let o = f32(k) * sigma;
-        let wk = select(0.25, 0.0625, k == 2);
-        acc = acc + (ag_rt_env(normalize(r + vec3<f32>(0.0, o, 0.0)), sharp) + ag_rt_env(normalize(r - vec3<f32>(0.0, o, 0.0)), sharp)) * wk;
-    }
-    return mix(rad, acc, ag_rt_w);
-}
-
 // Inside look_light: the lacquer's environment (`orig`, the sky or the ambient volume's
-// occluder with the screen-space trace over it) as the trace found it: the hit's light, or
-// the open sky (`sky`, the lacquer's sky read without the volume's occlusion) where the ray
-// left the scene.
+// occluder with the screen-space trace over it) as the map or the ray found it: the hits'
+// light, and the open sky (`sky`, the lacquer's sky read without the volume's occlusion)
+// for the share of it that was sky.
 fn ag_rt_coat(orig: vec3<f32>, sky: vec3<f32>) -> vec3<f32> {
-    if (ag_rt_mode != 1u && ag_rt_mode != 2u) {
-        return orig;
+    if (ag_rt_mode == 1u) {
+        return mix(orig, ag_rt_coat_map.rgb + sky * ag_rt_coat_map.a, ag_rt_w);
     }
-    return mix(orig, select(sky, ag_rt_rad, ag_rt_hit), ag_rt_w);
+    if (ag_rt_mode == 2u) {
+        return mix(orig, ag_rt_rad + sky * ag_rt_sky, ag_rt_w);
+    }
+    return orig;
 }
 
 // Inside look_light: the base layer's indirect specular `orig` (look_light `sky_sr_spec`:
-// the environment `rad_e` with the screen-space trace over it, through the split sum `fss`
-// under the occlusion `so`). Thin glass and bare metal: the trace in the environment's
-// place (the open sky `sky` where it left the scene), under the occlusion the traced glass
-// keeps (look.rs `BLEND_GLASS_RT_HOOK`). Paint: the base coat (flake in a binder, its lobe
-// at 0.3 or rougher) reads its environment without the screen-space trace, which was
-// marched at the lacquer's sharp lobe on the body's normal and laid over the rough base as
-// sharp, broken patches; the lacquer over it carries the sharp reflection.
-fn ag_rt_base(orig: vec3<f32>, sky: vec3<f32>, rad_e: vec3<f32>, fss: vec3<f32>, so: f32) -> vec3<f32> {
-    if (ag_rt_mode == 2u || ag_rt_mode == 3u) {
-        let traced = select(sky, ag_rt_rad, ag_rt_hit) * fss * mix(0.86, 1.0, so);
-        return mix(orig, traced, ag_rt_w);
-    }
+// the environment with the screen-space trace over it, through the split sum `fss` under
+// the occlusion `so`) from the map or the ray, under the occlusion the traced glass keeps
+// (look.rs `BLEND_GLASS_RT_HOOK`), the open sky `sky` (the layer's own along its reflection,
+// before the volume's occlusion) for the share of it that was sky.
+fn ag_rt_base(orig: vec3<f32>, sky: vec3<f32>, rough: f32, fss: vec3<f32>, so: f32) -> vec3<f32> {
+    let occ = mix(0.86, 1.0, so);
     if (ag_rt_mode == 1u) {
-        return mix(orig, sky_sr_spec(rad_e, vec4<f32>(0.0), fss, so), ag_rt_w);
+        return mix(orig, (ag_rt_base_map.rgb + sky * ag_rt_base_map.a) * fss * occ, ag_rt_w);
+    }
+    if (ag_rt_mode == 2u) {
+        return mix(orig, (ag_rt_rad + sky * ag_rt_sky) * fss * occ, ag_rt_w);
+    }
+    if (ag_rt_mode == 3u) {
+        let keep = 0.5 * smoothstep(AG_RT_METAL_SHARP, AG_RT_METAL_ROUGH, rough);
+        return mix(orig, (ag_rt_rad + sky * ag_rt_sky) * fss * occ, ag_rt_w * (1.0 - keep));
     }
     return orig;
 }

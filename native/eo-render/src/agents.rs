@@ -188,14 +188,16 @@ pub fn car_rt() -> bool {
     CAR_RT.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// (`--car-rt`) the near cars' traced environment maps.
+#[path = "agents_car_rt.rs"]
+mod car_rt_maps;
+
 /// (`--car-rt`) Where `car_rt_source` splices the traced reflections into the
 /// cars' module: before the one `look_light` (agents_draw.wgsl `ag_shade`), the
-/// base layer's indirect specular, the lacquer's environment and the base layer's
-/// environment before its scale and occlusion (look_light.wgsl).
+/// base layer's indirect specular and the lacquer's environment (look_light.wgsl).
 const CAR_RT_TRACE_AT: &str = "    // AG_CAR_RT_TRACE (`--car-rt`: agents.rs `car_rt_source` splices the cars' traced reflections in here, in their own pipelines only)\n";
 const CAR_RT_BASE_AT: &str = "    var indirect_s = sky_sr_spec(rad_e, ssr, fss, spec_occ); // (`--screen-reflect`) the occlusion on what the trace did not find\n";
 const CAR_RT_COAT_AT: &str = "        rad_c = mix(rad_ce, ssr.rgb, ssr.a); // the street it stands on, where the reflection finds it\n";
-const CAR_RT_ENV_AT: &str = "    var rad_e = rad;\n";
 
 /// (`--car-rt`) The cars' colour module `cars` (the agents' module, `AG_PIPE` 1)
 /// with the traced reflections in: the ray-query extension, the three calls
@@ -203,17 +205,18 @@ const CAR_RT_ENV_AT: &str = "    var rad_e = rad;\n";
 /// `blend_trace_wgsl`) and agents_rt.wgsl. None when a splice point is not
 /// found (a shader changed under it): the cars then keep their pipelines.
 pub fn car_rt_source(cars: &str) -> Option<String> {
-    if [CAR_RT_TRACE_AT, CAR_RT_BASE_AT, CAR_RT_COAT_AT, CAR_RT_ENV_AT].iter().any(|at| cars.matches(at).count() != 1) {
+    if [CAR_RT_TRACE_AT, CAR_RT_BASE_AT, CAR_RT_COAT_AT].iter().any(|at| cars.matches(at).count() != 1) {
         return None;
     }
     let s = cars
         .replacen(CAR_RT_TRACE_AT, "    if (car_on && ag_is_car) {\n        ag_rt_prepare(in, g, car, (g.m.flags & AG_M_PAINT) != 0u || car.role == AG_ROLE_LIVERY); // (`--car-rt`)\n    }\n", 1)
-        .replacen(CAR_RT_ENV_AT, &format!("    rad = ag_rt_base_env(rad, r, rough); // (`--car-rt`)\n{CAR_RT_ENV_AT}"), 1)
-        .replacen(CAR_RT_BASE_AT, &format!("{CAR_RT_BASE_AT}    indirect_s = ag_rt_base(indirect_s, rad * env_s, rad_e, fss, spec_occ); // (`--car-rt`)\n"), 1)
+        .replacen(CAR_RT_BASE_AT, &format!("{CAR_RT_BASE_AT}    indirect_s = ag_rt_base(indirect_s, rad * env_s, rough, fss, spec_occ); // (`--car-rt`)\n"), 1)
         .replacen(CAR_RT_COAT_AT, "        rad_c = ag_rt_coat(mix(rad_ce, ssr.rgb, ssr.a), rad_c * env_s); // (`--car-rt`) the street it stands on as the trace finds it\n", 1);
     Some(format!(
-        "enable wgpu_ray_query;\n{s}\nconst RT_PASS_GI: bool = false;\n{}\n{}",
+        "enable wgpu_ray_query;\n{s}\nconst RT_PASS_GI: bool = false;\n{}\n{}\n{}\n{}",
         crate::rt_scene::blend_trace_wgsl(3),
+        car_rt_maps::probe_constants_wgsl(),
+        crate::look::sf_select(include_str!("agents_rt_common.wgsl")),
         crate::look::sf_select(include_str!("agents_rt.wgsl"))
     ))
 }
@@ -740,6 +743,23 @@ impl PrevAgentTracker {
     }
 }
 
+/// (`--car-rt`) What the cars' traced pipelines are made from (`AgentsGpu::enable_car_rt`):
+/// the cars' module source, the agents' groups 0 and 1, their group 2 with the cars' maps
+/// (bindings 6-8: agents_rt.wgsl) and its bind group, and the maps themselves.
+struct CarRtInit {
+    cars: String,
+    layouts: [wgpu::BindGroupLayout; 2],
+    data_bgl: wgpu::BindGroupLayout,
+    data_bg: wgpu::BindGroup,
+    maps: car_rt_maps::CarProbes,
+}
+
+/// (`--car-rt`) The cars' traced pipelines (opaque, glass) and the maps' compute pipeline.
+struct CarRtPipes {
+    draw: [wgpu::RenderPipeline; 2],
+    maps: wgpu::ComputePipeline,
+}
+
 pub struct AgentsGpu {
     enabled: AtomicBool,
     active: AtomicBool,
@@ -791,8 +811,8 @@ pub struct AgentsGpu {
     /// (`--car-rt`) the cars' module source and the agents' three group layouts the traced
     /// pipelines are made from (None without the switch, or without the cars' own pipelines),
     /// and those pipelines (opaque, glass; `enable_car_rt`, None if they could not be made).
-    car_rt_init: Option<(String, [wgpu::BindGroupLayout; 3])>,
-    car_rt: std::sync::OnceLock<Option<[wgpu::RenderPipeline; 2]>>,
+    car_rt_init: Option<CarRtInit>,
+    car_rt: std::sync::OnceLock<Option<CarRtPipes>>,
     pipes: AgentPipes,
     /// the velocity pipeline (single-sample renderers) and the model table the light gather reads.
     velocity: Option<wgpu::RenderPipeline>,
@@ -1671,7 +1691,23 @@ impl AgentsGpu {
             (k, pipes.make_with_module(&m, "agent-opaque-people", fs, false), pipes.make_with_module(&m, "agent-glass-people", fs, true))
         });
         // (`--car-rt`) the cars' own module (`AG_PIPE` 1) kept for their traced pipelines (`enable_car_rt`).
-        let car_rt_init = (sf.car_rt && cars == 1).then(|| (draw_src.replacen("const AG_PIPE: u32 = 0u;", "const AG_PIPE: u32 = 1u;", 1), [draw_bgl.clone(), look.main_bind_group_layout().clone(), data_bgl.clone()]));
+        // With it, the cars' maps (agents_car_rt.rs) and the cars' group 2 with them (bindings 6-8).
+        let car_rt_init = (sf.car_rt && cars == 1).then(|| {
+            let maps = car_rt_maps::CarProbes::new(d, &agents, &models, &lib.models);
+            let tex = |binding, sample_type| entry(binding, wgpu::ShaderStages::FRAGMENT, wgpu::BindingType::Texture { sample_type, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false });
+            let unfiltered = wgpu::TextureSampleType::Float { filterable: false };
+            let data_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("agent-data-car-rt-bgl"),
+                entries: &[entry(0, vf, ubuf), entry(1, vf, sbuf(true)), entry(2, vf, sbuf(true)), entry(3, vf, sbuf(true)), entry(4, vf, sbuf(true)), entry(5, vf, sbuf(true)), tex(6, wgpu::TextureSampleType::Uint), tex(7, unfiltered), tex(8, unfiltered)],
+            });
+            let view = |binding, v| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) };
+            let data_bg = d.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("agent-data-car-rt-bg"),
+                layout: &data_bgl,
+                entries: &[bge(0, &params), bge(1, &agents), bge(2, &models), bge(3, &meshes), bge(4, &bones), bge(5, &visible), view(6, &maps.slots_view), view(7, &maps.hi_view), view(8, &maps.lo_view)],
+            });
+            CarRtInit { cars: draw_src.replacen("const AG_PIPE: u32 = 0u;", "const AG_PIPE: u32 = 1u;", 1), layouts: [draw_bgl.clone(), look.main_bind_group_layout().clone()], data_bgl, data_bg, maps }
+        });
         // the agents' screen motion for the temporal resolve (single-sample, no ids).
         let prev_vel_on = sf.taa_polish || sf.motion_blur;
         let (velocity, velocity_glass, vel_prev_buf, vel_prev_bg) = if sample_count == 1 && !debug_ids {
@@ -2012,6 +2048,9 @@ impl AgentsGpu {
             }
         }
         self.count.store(n as u32, Ordering::Relaxed);
+        if let Some(init) = &self.car_rt_init {
+            init.maps.assign(queue, &agents[..n]); // (`--car-rt`) which cars trace a map this frame
+        }
         self.bore_live.store(bored && self.bore.get().is_some(), Ordering::Relaxed);
         if let Some(prev_buf) = &self.vel_prev_buf {
             let mut tracker = self.prev_tracker.lock().unwrap();
@@ -2088,10 +2127,10 @@ impl AgentsGpu {
     /// splice point gone, the device refusing it), one line says so and the cars keep their
     /// pipelines: the frame as without the switch.
     pub fn enable_car_rt(&self, rt_bgl: &wgpu::BindGroupLayout) {
-        let Some((cars, [draw_bgl, look_bgl, data_bgl])) = &self.car_rt_init else { return };
+        let Some(init) = &self.car_rt_init else { return };
         self.car_rt.get_or_init(|| {
             let t0 = std::time::Instant::now();
-            let Some(src) = car_rt_source(cars) else {
+            let Some(src) = car_rt_source(&init.cars) else {
                 eprintln!("car-rt: off: a splice point for the traced reflections is missing from the agents' shader");
                 return None;
             };
@@ -2099,21 +2138,37 @@ impl AgentsGpu {
             let validation = d.push_error_scope(wgpu::ErrorFilter::Validation);
             let internal = d.push_error_scope(wgpu::ErrorFilter::Internal);
             let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(draw_module_label()), source: wgpu::ShaderSource::Wgsl(src.as_str().into()) });
+            let [draw_bgl, look_bgl] = &init.layouts;
             let layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("agent-car-rt-layout"),
-                bind_group_layouts: &[Some(draw_bgl), Some(look_bgl), Some(data_bgl), Some(rt_bgl)],
+                bind_group_layouts: &[Some(draw_bgl), Some(look_bgl), Some(&init.data_bgl), Some(rt_bgl)],
                 immediate_size: 0,
             });
             let fs = if self.pipes.debug_ids { "agent_fs_ids" } else { "agent_fs" };
-            let pipes = [self.pipes.make_with_layout(&layout, &module, "agent-opaque-car-rt", fs, false), self.pipes.make_with_layout(&layout, &module, "agent-glass-car-rt", fs, true)];
+            let draw = [self.pipes.make_with_layout(&layout, &module, "agent-opaque-car-rt", fs, false), self.pipes.make_with_layout(&layout, &module, "agent-glass-car-rt", fs, true)];
+            let maps_src = car_rt_maps::probe_module_source();
+            let maps_module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("agents_rt_probe.wgsl"), source: wgpu::ShaderSource::Wgsl(maps_src.as_str().into()) });
+            let maps_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("agent-car-rt-maps-layout"), bind_group_layouts: &[Some(rt_bgl), Some(&init.maps.bgl)], immediate_size: 0 });
+            let maps = d.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some("agent-car-rt-maps"),
+                layout: Some(&maps_layout),
+                module: &maps_module,
+                entry_point: Some("ag_rt_probe"),
+                compilation_options: Default::default(),
+                cache: None,
+            });
             let errors = [pollster::block_on(internal.pop()), pollster::block_on(validation.pop())];
             if let Some(e) = errors.iter().flatten().next() {
                 eprintln!("car-rt: off: the cars' traced pipelines could not be made: {e}");
                 return None;
             }
             crate::perf_log::log_shader("agent-car-rt", &src, t0.elapsed().as_secs_f64() * 1e3);
-            eprintln!("car-rt: on (the near cars' lacquer, glass and bare metal traced; pipelines made in {:.0} ms)", t0.elapsed().as_secs_f64() * 1e3);
-            Some(pipes)
+            eprintln!(
+                "car-rt: on (the near cars' paint from their traced maps, {} at most; glass and bare metal traced; pipelines made in {:.0} ms)",
+                car_rt_maps::SLOTS,
+                t0.elapsed().as_secs_f64() * 1e3
+            );
+            Some(CarRtPipes { draw, maps })
         });
     }
 
@@ -2122,9 +2177,20 @@ impl AgentsGpu {
         self.car_rt.get().is_some_and(Option::is_some)
     }
 
-    /// (`--car-rt`) The cars' traced pipelines when they exist and the traced scene is bound this frame.
-    fn car_rt_pipes<'a>(&'a self, rt_bg: Option<&'a wgpu::BindGroup>) -> Option<(&'a [wgpu::RenderPipeline; 2], &'a wgpu::BindGroup)> {
-        Some((self.car_rt.get()?.as_ref()?, rt_bg?))
+    /// (`--car-rt`) The cars' traced pipelines and their group 2 (with the maps) when they
+    /// exist and the traced scene is bound this frame.
+    fn car_rt_pipes<'a>(&'a self, rt_bg: Option<&'a wgpu::BindGroup>) -> Option<(&'a [wgpu::RenderPipeline; 2], &'a wgpu::BindGroup, &'a wgpu::BindGroup)> {
+        let init = self.car_rt_init.as_ref()?;
+        Some((&self.car_rt.get()?.as_ref()?.draw, &init.data_bg, rt_bg?))
+    }
+
+    /// (`--car-rt`) This frame's cars' traced maps, before the city pass (`rt_bg`: the traced
+    /// scene's group, built for this view). Nothing without the switch.
+    pub fn encode_car_rt_maps(&self, enc: &mut wgpu::CommandEncoder, rt_bg: &wgpu::BindGroup) {
+        let (Some(init), Some(Some(p))) = (&self.car_rt_init, self.car_rt.get()) else { return };
+        if self.active.load(Ordering::Relaxed) {
+            init.maps.encode(enc, &p.maps, rt_bg);
+        }
     }
 
     /// Whether the bores' pipelines exist and this frame's agents hold one in a bore.
@@ -2147,6 +2213,9 @@ impl AgentsGpu {
 
     /// The camera's uniforms (after the look's update, which fitted this frame's cascades).
     pub fn update(&self, queue: &wgpu::Queue, cam: &Camera, look: &LookGpu, seconds: f64) {
+        if let Some(init) = &self.car_rt_init {
+            init.maps.set_eye(cam.eye); // (`--car-rt`) the next upload ranks the cars from here
+        }
         let vp = cam.view_proj();
         let planes = frustum_planes(vp).map(|p| p.to_array());
         let alt = look.frame().model.sun.altitude_deg as f32;
@@ -2315,11 +2384,11 @@ impl AgentsGpu {
             return;
         }
         let rt = self.car_rt_pipes(rt_bg);
-        pass.set_pipeline(rt.map_or(&self.opaque, |(p, _)| &p[0]));
+        pass.set_pipeline(rt.map_or(&self.opaque, |(p, _, _)| &p[0]));
         pass.set_bind_group(0, &self.draw_bg, &[]);
         look.bind_main(pass);
-        pass.set_bind_group(2, &self.data_bg, &[]);
-        if let Some((_, bg)) = rt {
+        pass.set_bind_group(2, rt.map_or(&self.data_bg, |(_, data, _)| data), &[]);
+        if let Some((_, _, bg)) = rt {
             pass.set_bind_group(3, bg, &[]);
         }
         pass.set_vertex_buffer(0, self.vbuf.slice(..));
@@ -2328,9 +2397,15 @@ impl AgentsGpu {
             // (`--car-finish`) the cars' meshes, then the people's in their own pipeline
             pass.multi_draw_indexed_indirect(&self.cmds, 0, *k);
             pass.set_pipeline(people);
+            if rt.is_some() {
+                pass.set_bind_group(2, &self.data_bg, &[]); // (`--car-rt`) the agents' own group 2 again
+            }
             pass.multi_draw_indexed_indirect(&self.cmds, *k as u64 * DRAW_ARGS_BYTES, self.mesh_count - k);
         } else {
             pass.multi_draw_indexed_indirect(&self.cmds, 0, self.mesh_count);
+            if rt.is_some() {
+                pass.set_bind_group(2, &self.data_bg, &[]); // (`--car-rt`) the agents' own group 2 again
+            }
         }
         // (`--tunnels`) the same list again for the agents in a bore (the first draw discarded them).
         if let Some(b) = self.bore.get().filter(|_| self.bore_live.load(Ordering::Relaxed)) {
@@ -2399,11 +2474,11 @@ impl AgentsGpu {
             return;
         }
         let rt = self.car_rt_pipes(rt_bg);
-        pass.set_pipeline(rt.map_or(&self.glass, |(p, _)| &p[1]));
+        pass.set_pipeline(rt.map_or(&self.glass, |(p, _, _)| &p[1]));
         pass.set_bind_group(0, &self.draw_bg, &[]);
         look.bind_main(pass);
-        pass.set_bind_group(2, &self.data_bg, &[]);
-        if let Some((_, bg)) = rt {
+        pass.set_bind_group(2, rt.map_or(&self.data_bg, |(_, data, _)| data), &[]);
+        if let Some((_, _, bg)) = rt {
             pass.set_bind_group(3, bg, &[]);
         }
         pass.set_vertex_buffer(0, self.vbuf.slice(..));
@@ -2412,9 +2487,15 @@ impl AgentsGpu {
             // (`--car-finish`) the cars' glass and lenses, then the people's in their own pipeline
             pass.multi_draw_indexed_indirect(&self.cmds, self.mesh_count as u64 * DRAW_ARGS_BYTES, *k);
             pass.set_pipeline(people);
+            if rt.is_some() {
+                pass.set_bind_group(2, &self.data_bg, &[]); // (`--car-rt`) the agents' own group 2 again
+            }
             pass.multi_draw_indexed_indirect(&self.cmds, (self.mesh_count + k) as u64 * DRAW_ARGS_BYTES, self.mesh_count - k);
         } else {
             pass.multi_draw_indexed_indirect(&self.cmds, self.mesh_count as u64 * DRAW_ARGS_BYTES, self.mesh_count);
+            if rt.is_some() {
+                pass.set_bind_group(2, &self.data_bg, &[]); // (`--car-rt`) the agents' own group 2 again
+            }
         }
         if let Some(b) = self.bore.get().filter(|_| self.bore_live.load(Ordering::Relaxed)) {
             pass.set_pipeline(&b[1]);
@@ -2707,7 +2788,7 @@ mod tests {
                 .replacen("const AG_PIPE: u32 = 0u;", "const AG_PIPE: u32 = 1u;", 1);
                 assert!(!cars.contains("ag_rt_") && !cars.contains("wgpu_ray_query"), "the agents' own module carries none of it");
                 let src = super::car_rt_source(&cars).expect("every splice point found");
-                for call in ["ag_rt_prepare(in, g, car,", "indirect_s = ag_rt_base(", "rad_c = ag_rt_coat(", "rad = ag_rt_base_env("] {
+                for call in ["ag_rt_prepare(in, g, car,", "indirect_s = ag_rt_base(", "rad_c = ag_rt_coat("] {
                     assert_eq!(src.matches(call).count(), 1, "{call}");
                 }
                 let module = wgpu::naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("car-rt (refine {refine}): {}", e.emit_to_string(&src)));
@@ -2715,6 +2796,12 @@ mod tests {
                     .validate(&module)
                     .unwrap_or_else(|e| panic!("car-rt (refine {refine}): {e:?}"));
                 assert!(super::car_rt_source(&cars.replacen(super::CAR_RT_COAT_AT, "", 1)).is_none(), "a missing splice point leaves the cars as they were");
+                // the cars' traced maps' compute module
+                let maps = super::car_rt_maps::probe_module_source();
+                let module = wgpu::naga::front::wgsl::parse_str(&maps).unwrap_or_else(|e| panic!("car-rt maps (refine {refine}): {}", e.emit_to_string(&maps)));
+                wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                    .validate(&module)
+                    .unwrap_or_else(|e| panic!("car-rt maps (refine {refine}): {e:?}"));
             });
         }
     }
