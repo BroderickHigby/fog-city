@@ -69,6 +69,7 @@ pub struct RemoteBody {
     pub stepping_turn: bool,
     /// The passing point a stop is running on to (latched when the stop begins).
     stop_at: Option<f64>,
+    loco: crate::locomotion::LocomotionState,
 }
 
 const RISE_S: f64 = 0.12;
@@ -154,7 +155,7 @@ impl RemoteBody {
             (Some((f, c)), _) => self.emote = Some((f, c, inp.time)),
             (None, _) => self.emote = None,
         }
-        let (clip, clip_phase) = match self.emote.and_then(|(f, _, t0)| mo.pick_loop(f, &key_str(inp.key)).map(|sl| (sl, t0))) {
+        let (stand_clip, stand_phase) = match self.emote.and_then(|(f, _, t0)| mo.pick_loop(f, &key_str(inp.key)).map(|sl| (sl, t0))) {
             Some(((slot, l), t0)) => {
                 let secs = mo.loop_seconds(slot, l).max(0.1);
                 (slot as u32, mo.clip_phase(slot, l, (inp.time - t0) / secs))
@@ -169,6 +170,56 @@ impl RemoteBody {
                 None => (crate::CLIP_IDLE, ((inp.time / meta.clip_seconds[crate::CLIP_IDLE as usize].max(0.1) as f64).rem_euclid(1.0)) as f32),
             },
         };
+        if mo.realistic_gait && mo.styled() {
+            let walk_style = self.style.map(|s| s.0).unwrap_or_else(|| {
+                let st = mo.pick_style(look, 1.35, scale as f32, false, &key_str(inp.key));
+                self.style = Some((st, false));
+                st
+            });
+            let crouch_idle = mo.pick_loop(Family::Sit, &key_str(inp.key)).map(|(slot, l)| {
+                let secs = mo.loop_seconds(slot, l).max(0.1);
+                (slot as u32, mo.clip_phase(slot, l, inp.time / secs))
+            });
+            let loco_speed = if inp.sprint && inp.speed > 0.5 { inp.speed.max(5.2) } else { inp.speed.max(0.0) };
+            let out = self.loco.step(
+                mo,
+                &crate::locomotion::LocomotionInput {
+                    pos_xz: [inp.feet[0], inp.feet[2]],
+                    yaw: inp.yaw,
+                    speed: loco_speed,
+                    dt,
+                    scale: scale as f32,
+                    pool: look,
+                    walk_style,
+                    jog_style: Some(mo.pick_jog_style(&key_str(inp.key))),
+                    stand_clip,
+                    stand_phase,
+                    crouch_idle,
+                    crouching: inp.emote == Some(Family::Sit) && inp.speed > 0.1,
+                    airborne: inp.airborne,
+                    allow_turn_step: inp.emote.is_none(),
+                    allow_lean: inp.emote.is_none(),
+                },
+            );
+            self.shown_speed = self.loco.shown_speed;
+            self.phase = out.phase;
+            self.yaw_rate = self.loco.yaw_rate;
+            self.stepping_turn = out.stepping_turn;
+            return Some(GpuAgent {
+                pos: [inp.feet[0] as f32, inp.feet[1] as f32, inp.feet[2] as f32],
+                model: meta.people_models[look],
+                rot: out.rot,
+                color: 0xffffffff,
+                flags: crate::AGENT_PLAYER,
+                anim: out.anim,
+                steer: out.steer,
+                speed: inp.speed.max(0.0) as f32,
+                scale: scale as f32,
+                clip_phase: out.clip_phase,
+                clip: out.clip,
+            });
+        }
+        let (clip, clip_phase) = (stand_clip, stand_phase);
         Some(GpuAgent {
             pos: [inp.feet[0] as f32, inp.feet[1] as f32, inp.feet[2] as f32],
             model: meta.people_models[look],

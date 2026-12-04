@@ -28,6 +28,7 @@ pub mod gait;
 pub mod human_dna; // (`--npc-hero`, `--player-dna`) the unified digital-human pack: identities, skins, wardrobe, strand grooms
 pub mod library;
 pub mod morphs; // (`--npc-hero`) the 67 facial blendshapes (ARKit + visemes) and the facial controller
+pub mod locomotion;
 pub mod motion;
 pub mod occupants;
 pub mod packed_glb; // people

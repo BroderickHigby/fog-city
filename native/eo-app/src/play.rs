@@ -134,6 +134,7 @@ pub struct PlayGlobals {
     people_lamps: Option<bool>,
     people_motion: Option<bool>,
     people_idles: Option<bool>,
+    people_gait: Option<bool>,
 }
 
 impl PlayGlobals {
@@ -184,6 +185,7 @@ impl PlayGlobals {
         if let Some(v) = self.people_lamps { eo_render::agents::set_people_lamps(v); }
         if let Some(v) = self.people_motion { eo_agents::motion::set_steady_heads(v); }
         if let Some(v) = self.people_idles { eo_agents::motion::set_more_idles(v); }
+        if let Some(v) = self.people_gait { eo_agents::motion::set_realistic_gait(v); }
     }
 }
 
@@ -871,6 +873,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
                 g.people_lamps = Some(on);
                 g.people_motion = Some(on);
                 g.people_idles = Some(on);
+                g.people_gait = Some(on);
             }
             "--street-survey" | "--no-street-survey" => {
                 let on = s == "--street-survey";
@@ -934,6 +937,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--car-rt" | "--no-car-rt" => eo_render::agents::set_car_rt(s == "--car-rt"),
             "--people-idles" => g.people_idles = Some(true),
             "--no-people-idles" => g.people_idles = Some(false),
+            "--people-gait" => g.people_gait = Some(true),
+            "--no-people-gait" => g.people_gait = Some(false),
             "--facade-glass" | "--no-facade-glass" | "--far-facades" | "--no-far-facades" | "--facade-weather" | "--no-facade-weather"
             | "--canyon-glass" | "--no-canyon-glass" | "--far-relief" | "--no-far-relief" | "--facade-patina" | "--no-facade-patina" | "--drip-grime" | "--no-drip-grime"
             | "--window-depth" | "--no-window-depth" | "--room-atlas" | "--no-room-atlas"
@@ -1209,6 +1214,7 @@ fn play_look_defaults_with(
     g.people_lamps = Some(query("--people-lamps", "--no-people-lamps", Some(("--crowd", "--no-crowd"))));
     g.people_motion = Some(query("--people-motion", "--no-people-motion", Some(("--crowd", "--no-crowd"))));
     g.people_idles = Some(query("--people-idles", "--no-people-idles", Some(("--crowd", "--no-crowd"))));
+    g.people_gait = Some(query("--people-gait", "--no-people-gait", Some(("--crowd", "--no-crowd"))));
     // 8. Night photometry, lit interiors, luminaires & signal spill (`--night-photometry`, `--signals`)
     a.look.sky.night_photometry = query("--night-photometry", "--no-night-photometry", None);
     a.look.sky.lamp_bounce = query("--lamp-bounce", "--no-lamp-bounce", Some(("--night-photometry", "--no-night-photometry")));
