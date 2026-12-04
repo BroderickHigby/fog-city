@@ -946,6 +946,7 @@ impl PropsRuntime {
         let turf_fibres = args.park_turf_fibres && cycle_verge;
         let polo_hedge = world.park.is_some() && args.park_polo_hedge;
         let (fleet, fleet_bodies) = (world.fleet.clone(), world.fleet_bodies.clone()); // the moored boats (main.rs)
+        let boat_interiors = world.boat_interiors.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::Builder::new()
             .name("eo-props-load".into())
@@ -971,6 +972,7 @@ impl PropsRuntime {
                     let bodies = (p2.boats && fleet.is_some())
                         .then(|| eo_props::boats::load_bodies(&paths.repo_root).map_err(|e| eprintln!("props: boats not drawn ({e:#})")).ok())
                         .flatten();
+                    let boat_models: Vec<_> = boat_interiors.iter().map(|interior| interior.model.clone()).collect();
                     // the SFMTA sign plates' Blender models (`--no-sign-models`: none, the library as before them).
                     let sign_models = p2
                         .sign_models
@@ -1037,6 +1039,7 @@ impl PropsRuntime {
                         // `--species-lod` (main's `roofs_flags`): each species' own window and far forms.
                         species_lod: eo_props::eztree::species_lod_enabled(),
                         boats: bodies.as_deref(),
+                        boat_interiors: (!boat_models.is_empty()).then_some(boat_models.as_slice()),
                         luminaires: p2.luminaires,
                         sign_models: sign_models.as_ref(),
                         signal_poles: signal_poles.as_ref(),
@@ -1474,7 +1477,7 @@ impl PropsRuntime {
                     self.boat_bounds = eo_render::props::PropRegion::from_instances(&boats);
                     let rt_boats: Vec<eo_render::rt_scene::RtPropInstance> = boats
                         .iter()
-                        .filter(|p| eo_render::props_lib::is_rt_prop_model(p.model))
+                        // Preserve the fleet index used by released boats.
                         .map(|p| eo_render::rt_scene::RtPropInstance {
                             pos: p.pos,
                             yaw: p.yaw,
@@ -1798,7 +1801,7 @@ impl PropsRuntime {
         gpu.set_resident_bounds(eo_render::props::ResidentPropBounds {
             street: street_bounds,
             yards: self.yards_bounds,
-            boats: self.boat_bounds,
+            boats: self.boat_bounds.map(|bounds| self.boat_motion.as_ref().map_or(bounds, |boats| boats.bounds(bounds))),
             wires: wires_bounds,
         });
         // the city lights take these tiles' lamps; the fallback placement stands down in them.
@@ -1868,7 +1871,9 @@ impl PropsRuntime {
         }
         self.stats.lamp_channels = self.lamp_src.len();
         if let Some(scene) = renderer.rt_scene() {
-            if self.rt_props_dirty || self.rt_last_eye.is_none_or(|e| e.distance_squared(eye) > 4.0) {
+            let refresh = self.rt_props_dirty || self.rt_last_eye.is_none_or(|e| e.distance_squared(eye) > 4.0);
+            let moved = self.boat_motion.as_ref().is_some_and(|boats| boats.update_ray_poses(&mut self.rt_boats, refresh));
+            if refresh || moved {
                 self.rt_scratch.clear();
                 let r2 = eo_render::rt_scene::RT_PROP_RADIUS_M * eo_render::rt_scene::RT_PROP_RADIUS_M;
                 for s in self.slots.values().chain(self.rings.iter().flat_map(|r| r.slots.values())) {
@@ -2002,9 +2007,9 @@ impl PropsRuntime {
     }
 
     /// The poses the physics' boat bodies have this frame (eo-player `Harbour::poses`).
-    pub fn set_boat_physics(&mut self, poses: Vec<(usize, glam::DVec3, glam::DQuat)>) {
+    pub fn set_boat_physics(&mut self, poses: Vec<(usize, glam::DVec3, glam::DQuat)>, is_unmoored: impl Fn(usize) -> bool) {
         if let Some(b) = self.boat_motion.as_mut() {
-            b.set_physics(poses);
+            b.set_physics(poses, is_unmoored);
         }
     }
 

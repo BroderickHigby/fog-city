@@ -1033,12 +1033,16 @@ fn default_args() -> Args {
         look: Default::default(),
         agents: true, // agents
         agent_density: 1,
+        vehicle_occupants: false,
+        bicycle: false,
+        vehicle_entry: false,
         rocketbox: true, // people
         fleet_v4: false, // `--fleet-v4`
         lounge_motions: true, // `--no-lounge` turns off
         test_character: None,
         props: true, // props
         props2: Default::default(),
+        boat_interiors: false,
         perf: Default::default(), // occlusion / hitch
         landmarks: true,          // landmarks
         landmarks2: true,

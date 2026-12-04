@@ -45,6 +45,7 @@ struct Transfer {
 #[derive(Default)]
 pub struct CarAccess {
     active: Option<Transfer>,
+    pub boarding: Option<crate::boarding::Transfer>,
 }
 
 pub struct Frame {
@@ -59,7 +60,42 @@ pub struct Frame {
 
 impl CarAccess {
     pub fn is_active(&self) -> bool {
-        self.active.is_some()
+        self.active.is_some() || self.boarding.is_some()
+    }
+
+    pub fn cancel(&mut self) {
+        self.active = None;
+        self.boarding = None;
+    }
+
+    pub fn advance_all(&mut self, player: &mut Player, world: &mut CollisionWorld, library: Option<&Library>, visual: &crate::agents::PlayerVisual, mut input: StepInput, dt: f64) -> usize {
+        if self.boarding.is_none() && input.vehicle_toggle && player.lift.is_none() {
+            if player.mode == Mode::OnFoot && player.nearby_bicycle(world).is_some() && player.nearby_boat(world).is_none() {
+                return player.advance(world, &input, dt);
+            }
+            let i = match player.mode {
+                Mode::Driving(i) => Some(i),
+                Mode::OnFoot => player.nearby_vehicle(world),
+                _ => None,
+            };
+            let drawn = i.and_then(|i| visual.override_body(i));
+            self.boarding = library.and_then(|lib| crate::boarding::Transfer::start(player, world, lib, drawn));
+            if self.boarding.is_none() && library.is_some_and(|l| l.meta.vehicle_poses)
+                && i.is_some() && (matches!(player.mode, Mode::Driving(i) if player.vehicles[i].forward_speed(world).abs() <= 0.5) || player.mode == Mode::OnFoot)
+                && player.nearby_boat(world).is_none() {
+                // Keep the door closed when its standing point or the path to it is obstructed.
+                input.vehicle_toggle = false;
+                player.clear_vehicle_toggle();
+            }
+        }
+        let Some(transfer) = &self.boarding else { return player.advance(world, &input, dt) };
+        player.clear_vehicle_toggle();
+        let steps = player.advance(world, &crate::boarding::hold(), dt);
+        if transfer.expired(player) {
+            transfer.finish(player, world);
+            self.boarding = None;
+        }
+        steps
     }
 
     pub fn advance(
@@ -74,8 +110,10 @@ impl CarAccess {
         if self.active.is_none() && input.vehicle_toggle && player.lift.is_none() {
             self.active = library.zip(body).and_then(|(library, body)| {
                 let vehicle = match player.mode {
-                    Mode::OnFoot => player.nearby_vehicle(world)?,
+                    Mode::OnFoot if player.aboard_boat(world).is_none() && player.nearby_boat(world).is_none() && player.nearby_bicycle(world).is_none() =>
+                        player.nearby_vehicle(world)?,
                     Mode::Driving(i) => i,
+                    _ => return None,
                 };
                 let model = library.model(player.vehicles[vehicle].spec.config.model.body())?;
                 if library.models[model as usize].driver_door[3] == 0.0 {
@@ -89,6 +127,7 @@ impl CarAccess {
             return player.advance(world, &input, dt);
         };
         input.vehicle_toggle = false;
+        player.clear_vehicle_toggle();
         let Some(body) = body else {
             self.active = None;
             return player.advance(world, &input, dt);
@@ -141,8 +180,8 @@ impl Transfer {
         let entering = player.mode == Mode::OnFoot;
         let vehicle = match player.mode {
             Mode::OnFoot if player.character.grounded => player.nearby_vehicle(world)?,
-            Mode::OnFoot => return None,
             Mode::Driving(i) => i,
+            _ => return None,
         };
         let car = &player.vehicles[vehicle];
         if car.forward_speed(world).abs() > STATIONARY_MPS {

@@ -68,6 +68,24 @@ pub struct Playback {
 }
 
 impl Playback {
+    pub fn boarding_frame(&mut self, body: &PlayerBody, frame: &crate::boarding::Frame) -> (&[[f32; 4]], GpuAgent) {
+        use eo_agents::occupants::Posture;
+        let rig = &body.rig;
+        let (clip, phase) = match frame.posture {
+            Some(Posture::Entry(t) | Posture::HighEntry(t)) => (rig.clip("car-enter").or_else(|| rig.clip("ride_rider")), t),
+            Some(Posture::Saddle | Posture::TakeSaddle(_) | Posture::Pedal(_) | Posture::MountBicycle { .. }) => (rig.clip("ride_rider").or_else(|| rig.clip("car-drive")), 0.0),
+            Some(Posture::Helm { .. } | Posture::TakeHelm { .. }) => (Some(rig.idle()), 0.0),
+            Some(Posture::Climb(t)) => (rig.clip("walk").or_else(|| rig.clip("rifle-walk-f")), t),
+            None => (rig.clip("walk").or_else(|| rig.clip("rifle-walk-f")), (frame.walk_metres as f32 / 1.4).fract()),
+        };
+        let clip = clip.unwrap_or_else(|| rig.idle());
+        self.pose.sample(rig, clip, rig.seconds(clip) * phase, false, 1.0);
+        let mut position = frame.position;
+        // Demo clips keep their feet-space pelvis height even when seated.
+        if let Some(Posture::Entry(t) | Posture::HighEntry(t)) = frame.posture { position -= frame.orientation * glam::DVec3::Y * (0.43 * f64::from(eo_agents::occupants::settling(t))); }
+        (&self.pose.rows, body.instance(position.as_vec3().to_array(), frame.orientation.as_quat()))
+    }
+
     pub fn car_frame(
         &mut self,
         body: &PlayerBody,
@@ -105,6 +123,7 @@ impl Playback {
         world: &CollisionWorld,
         visible: bool,
         dt: f32,
+        seat: Option<glam::DVec3>,
     ) -> Option<(&[[f32; 4]], GpuAgent)> {
         if !visible {
             return None;
@@ -133,6 +152,30 @@ impl Playback {
         self.crouched = Some(crouched);
 
         let (clip, position, orientation, keep_root, rate, once) = match player.mode {
+            Mode::Boating(_) => return None,
+            Mode::Cycling(_) => {
+                let rider = player.bicycle_rider()?;
+                let (position, rotation) = crate::bicycle::saddle_frame(player, &rider);
+                let t = rider.mount_fraction as f32;
+                let seat = eo_agents::occupants::smooth(0.16, 0.9, t);
+                let mount = if rider.side > 0.0 { "mount_rider_left" } else { "mount_rider_right" };
+                let ride = rig.clip("ride_rider").or_else(|| rig.clip("car-drive")).unwrap_or_else(|| rig.idle());
+                if let Some(clip) = rig.clip(mount).filter(|_| t < 1.0) {
+                    self.pose.sample(rig, clip, t * rig.seconds(clip), false, 1.0);
+                } else if seat >= 1.0 {
+                    self.pose.sample(rig, ride, 0.0, false, 1.0);
+                } else {
+                    self.pose.sample(rig, rig.idle(), 0.0, false, 1.0);
+                    self.pose.start_blend();
+                    self.pose.sample(rig, ride, 0.0, false, seat);
+                }
+                let hip = self.pose.hip(rig).unwrap_or(glam::Vec3::Y * body.height * 0.50);
+                let mut avatar = body.instance(position.as_vec3().to_array(), rotation.as_quat());
+                avatar.scale = 1.0;
+                avatar.pos = (position - rotation * (hip - glam::Vec3::Y * 0.11).as_dvec3() * f64::from(seat)).as_vec3().to_array();
+                self.active = None;
+                return Some((&self.pose.rows, avatar));
+            }
             Mode::OnFoot => {
                 let moving = player.ground_speed >= 0.15;
                 if !grounded || moving {
@@ -179,7 +222,7 @@ impl Playback {
                 } else {
                     "car-drive"
                 };
-                let clip = rig.clip(name)?;
+                let clip = rig.clip(name).or_else(|| seat.and_then(|_| rig.clip("ride_rider")))?;
                 let (position, orientation) = crate::car_access::sedan_frame(car, world);
                 (
                     clip,
@@ -224,6 +267,10 @@ impl Playback {
         let mut instance = body.instance(position.as_vec3().to_array(), orientation);
         if driving {
             instance.scale = eo_data::groundscale::vehicles() as f32;
+            if let Some((anchor, hip)) = seat.zip(self.pose.hip(rig)) {
+                let cushion = hip - glam::Vec3::Y * 0.10;
+                instance.pos = (anchor.as_vec3() - orientation * (cushion * instance.scale)).to_array();
+            }
         }
         Some((&self.pose.rows, instance))
     }

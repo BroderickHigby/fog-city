@@ -263,6 +263,7 @@ pub fn cars_near<'a>(
     let r2 = CAR_RADIUS_M * CAR_RADIUS_M;
     for (ri, b) in bufs.enumerate() {
         for v in &b.vehicles {
+            if v.kind == eo_sim::output::KIND_BICYCLE { continue; } // pedal cycles have no engine
             let key = ((ri as u64) << 32) | u64::from(v.id);
             let (pos, vel, speed) = if let Some(&(p, rot, spd)) = physical.and_then(|m| m.get(&key)) {
                 let (dx, dz) = (p[0] - eye[0], p[2] - eye[2]);
@@ -297,6 +298,7 @@ pub fn cars_near<'a>(
 pub fn player_audio(p: &eo_player::Player, cw: &eo_player::world::CollisionWorld, surface: Surface) -> PlayerAudio {
     use eo_player::Mode;
     match p.mode {
+        Mode::Boating(_) | Mode::Cycling(_) => PlayerAudio::None,
         Mode::OnFoot => {
             let f = p.character.feet();
             PlayerAudio::OnFoot(city::Foot { feet: [f.x as f32, f.y as f32, f.z as f32], speed: p.ground_speed as f32, grounded: p.character.grounded, crouched: p.character.crouched, surface })
@@ -332,19 +334,20 @@ pub struct FrameIn<'a> {
     pub elevation: &'a eo_data::ElevationGrid,
     pub ui: u32,
     pub menu: Menu,
+    pub radio_audible: bool,
 }
 
 impl<'a> FrameIn<'a> {
     /// The free camera with the simulation (the fly-through and the bench).
     pub fn camera(cam: &eo_render::camera::Camera, dt: f64, agents: &'a mut crate::agents::AgentRuntime, renderer: &'a eo_render::Renderer, elevation: &'a eo_data::ElevationGrid) -> Self {
-        FrameIn { dt, eye: cam.eye.to_array(), forward: cam.forward().to_array(), player: None, agents: Some(agents), renderer: Some(renderer), elevation, ui: 0, menu: Menu::None }
+        FrameIn { dt, eye: cam.eye.to_array(), forward: cam.forward().to_array(), player: None, agents: Some(agents), renderer: Some(renderer), elevation, ui: 0, menu: Menu::None, radio_audible: false }
     }
 
     /// `--play`: the player's camera, the player, the simulation.
     #[allow(clippy::too_many_arguments)]
     pub fn player(view: &eo_player::CameraView, dt: f64, player: &'a eo_player::Player, cw: &'a eo_player::world::CollisionWorld, agents: &'a mut crate::agents::AgentRuntime, renderer: &'a eo_render::Renderer, elevation: &'a eo_data::ElevationGrid) -> Self {
         let f = view.forward.normalize_or(glam::DVec3::Z);
-        FrameIn { dt, eye: [view.eye.x as f32, view.eye.y as f32, view.eye.z as f32], forward: [f.x as f32, f.y as f32, f.z as f32], player: Some((player, cw)), agents: Some(agents), renderer: Some(renderer), elevation, ui: 0, menu: Menu::None }
+        FrameIn { dt, eye: [view.eye.x as f32, view.eye.y as f32, view.eye.z as f32], forward: [f.x as f32, f.y as f32, f.z as f32], player: Some((player, cw)), agents: Some(agents), renderer: Some(renderer), elevation, ui: 0, menu: Menu::None, radio_audible: false }
     }
 
     /// `--ui`: the interface over the fly camera (no simulation there).
@@ -354,7 +357,7 @@ impl<'a> FrameIn<'a> {
             eo_ui::Screen::Pause => Menu::Paused,
             eo_ui::Screen::Title | eo_ui::Screen::Loading => Menu::Title,
         };
-        FrameIn { dt, eye: cam.eye.to_array(), forward: cam.forward().to_array(), player: None, agents: None, renderer: Some(renderer), elevation, ui, menu }
+        FrameIn { dt, eye: cam.eye.to_array(), forward: cam.forward().to_array(), player: None, agents: None, renderer: Some(renderer), elevation, ui, menu, radio_audible: false }
     }
 }
 
@@ -365,7 +368,9 @@ pub struct AudioRuntime {
     place_rx: Option<Receiver<PlaceGrid>>,
     probe: Option<SurfaceProbe>,
     cars: Vec<city::Car>,
-    pub volume: f32,
+    volume: f32,
+    music_volume: f32,
+    radio: Option<eo_audio::radio::Radio>,
     time: f64,
     /// Render-thread time of each frame, ms (the bench reports it per path).
     pub cost_ms: Vec<f64>,
@@ -444,6 +449,49 @@ pub fn bird_animals(birds: &[eo_sim::fauna::BirdInstance], out: &mut Vec<Animal>
             continue;
         }
         out.push(Animal { key: (1 << 63) | b.id as u64, kind: Kind::Pigeon, pos: [b.pos[0], y, b.pos[2]], vel: [0.0; 3], clip: b.clip, t: 0.0, len: 0.0, weight: 1.0, group: b.flock });
+    }
+}
+
+fn saved_settings() -> eo_ui::settings::Settings {
+    eo_ui::settings::default_path()
+        .map(|path| eo_ui::settings::Settings::load(&path))
+        .unwrap_or_default()
+}
+
+/// Online play has no city audio engine. Open its radio output on first use.
+pub struct RadioOutput {
+    engine: Engine,
+    radio: eo_audio::radio::Radio,
+    volume: f32,
+}
+
+impl RadioOutput {
+    pub fn start() -> Option<Self> {
+        let output = Output::from_args(Output::Device);
+        if output == Output::Off {
+            return None;
+        }
+        let _ = eo_audio::WORKER_STARTED.set(eo_render::hitch::worker_started);
+        let settings = saved_settings();
+        let mut engine = Engine::start_with_radio(output, None, false, true);
+        engine.send(eo_audio::Cmd::Master(settings.audio_volume as f32));
+        Some(Self {
+            engine,
+            radio: eo_audio::radio::Radio::default(),
+            volume: settings.audio_mix.music as f32,
+        })
+    }
+
+    pub fn cycle(&mut self) {
+        self.radio.cycle(&self.engine);
+    }
+
+    pub fn frame(&mut self, dt: f32, audible: bool) {
+        self.radio.frame(&mut self.engine, dt, audible, self.volume);
+    }
+
+    pub fn label(&self) -> &str {
+        self.radio.label(&self.engine)
     }
 }
 
@@ -531,13 +579,21 @@ impl AudioRuntime {
     /// (`--no-audio` and `--audio-null` on the command line override it; a bench is
     /// never given the device). `audio_cues`: `--audio-cues`.
     pub fn start(world: &World, default: Output, args: &crate::Args) -> AudioRuntime {
+        Self::start_inner(world, default, args, false)
+    }
+
+    pub fn start_car_audio(world: &World, args: &crate::Args) -> AudioRuntime {
+        Self::start_inner(world, Output::Device, args, true)
+    }
+
+    fn start_inner(world: &World, default: Output, args: &crate::Args, car_radio: bool) -> AudioRuntime {
         let audio_cues = args.audio_cues;
         let output = Output::from_args(default);
         // The audio's worker threads lower themselves as the streaming workers do (the device callback is left alone).
         let _ = eo_audio::WORKER_STARTED.set(eo_render::hitch::worker_started);
         let root = eo_audio::bank::Bank::root_from_env();
         if output != Output::Off && root.is_none() {
-            eprintln!("audio: no sound bank (no copy at {}; silent)", eo_data::external::AUDIO.looked_in());
+            eprintln!("audio: no world sound bank (no copy at {})", eo_data::external::AUDIO.looked_in());
         }
         if let (true, Some(r)) = (output != Output::Off, &root) {
             eprintln!("audio: sound bank from {}", r.display());
@@ -545,7 +601,7 @@ impl AudioRuntime {
         // (`--npc-life` dogs, `--pigeons`) their sounds, while they are drawn: the shipped clips join the bank.
         let animals_on = output != Output::Off && args.animal_sounds && (args.npc.dogs() || args.pigeons);
         let extra = if animals_on { animal_manifests(&world.paths.repo_root) } else { vec![] };
-        let engine = Engine::start_with_extra(output, root, audio_cues, extra); // (`--audio-cues`) the procedural cues' clips
+        let engine = Engine::start_with_packs(output, root, audio_cues, extra, car_radio); // (`--audio-cues`) the procedural cues' clips
         let (tx, rx) = std::sync::mpsc::channel();
         if output != Output::Off {
             let (city, paths) = (world.city.clone(), world.paths.clone());
@@ -559,7 +615,7 @@ impl AudioRuntime {
                 .expect("spawn audio place grid");
         }
         let probe = (output != Output::Off).then(|| spawn_probe(world.street.as_ref().map(|s| s.world.clone()), world.paths.clone()));
-        let settings = eo_ui::settings::default_path().map(|p| eo_ui::settings::Settings::load(&p)).unwrap_or_default();
+        let settings = saved_settings();
         eprintln!("audio: output {}", output.name());
         let mut director = Director::new(0x5eed_a0d1);
         if animals_on && args.pigeons {
@@ -568,6 +624,7 @@ impl AudioRuntime {
         if animals_on {
             eprintln!("audio: animal sounds on (dogs {}, pigeons {}; --no-animal-sounds: off)", args.npc.dogs(), args.pigeons);
         }
+        director.set_sfx_gain(settings.audio_mix.sfx as f32);
         // (`--audio-cues`) the world's cues; none without the switch (or with no output).
         let cues = (audio_cues && output != Output::Off).then(|| {
             director.enable_cues();
@@ -581,7 +638,9 @@ impl AudioRuntime {
             place_rx: Some(rx),
             probe,
             cars: vec![],
-            volume: (settings.audio_volume * settings.audio_mix.sfx) as f32,
+            volume: settings.audio_volume as f32,
+            music_volume: settings.audio_mix.music as f32,
+            radio: (car_radio && output != Output::Off).then(eo_audio::radio::Radio::default),
             time: 0.0,
             cost_ms: vec![],
             cpu_ms: vec![],
@@ -599,9 +658,21 @@ impl AudioRuntime {
         }
     }
 
-    /// The interface's volume (master x the sound-effects mix).
+    /// Apply the master, sound effects and radio levels.
     pub fn set_volume(&mut self, s: &eo_ui::settings::Settings) {
-        self.volume = (s.audio_volume * s.audio_mix.sfx) as f32;
+        self.volume = s.audio_volume as f32;
+        self.music_volume = s.audio_mix.music as f32;
+        self.director.set_sfx_gain(s.audio_mix.sfx as f32);
+    }
+
+    pub fn cycle_radio(&mut self) {
+        if let Some(radio) = &mut self.radio {
+            radio.cycle(&self.engine);
+        }
+    }
+
+    pub fn radio_label(&self) -> Option<&str> {
+        self.radio.as_ref().map(|radio| radio.label(&self.engine))
     }
 
     /// Once a frame on the render thread.
@@ -690,6 +761,9 @@ impl AudioRuntime {
             let before = self.engine.pending();
             an.frame(&mut self.engine, &bank, f.eye, f.dt as f32, &self.animal_list);
             n += self.engine.pending().saturating_sub(before);
+        }
+        if let Some(radio) = &mut self.radio {
+            radio.frame(&mut self.engine, f.dt as f32, f.radio_audible, self.music_volume);
         }
         self.cost_ms.push(t0.elapsed().as_secs_f64() * 1e3);
         self.cpu_ms.push(eo_render::hitch::on_cpu_ms(c0, eo_render::hitch::thread_cycles()));
