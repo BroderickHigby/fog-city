@@ -37,6 +37,8 @@ pub const RUN_POM: u32 = 32;
 pub const RUN_TILING: u32 = 64;
 pub const RUN_GRIME: u32 = 128;
 pub const RUN_STAINS: u32 = 256;
+/// Use the measured kerb frame for scoring. An unclassified concrete scan supplies its own finish.
+pub const RUN_WALK_SCORING: u32 = 512;
 pub const RUN_DEFAULT: u32 = RUN_WALLS | RUN_STREET | RUN_GROUND | RUN_DECALS | RUN_POM | RUN_TILING | RUN_GRIME | RUN_STAINS;
 
 /// vec4s per material / per layer in the tables.
@@ -542,6 +544,7 @@ pub fn wgsl_constants(scoring_m: f32) -> String {
         ("TILING", RUN_TILING),
         ("GRIME", RUN_GRIME),
         ("STAINS", RUN_STAINS),
+        ("WALK_SCORING", RUN_WALK_SCORING),
     ] {
         s.push_str(&format!("const CC0_RUN_{k}: u32 = {v}u;\n"));
     }

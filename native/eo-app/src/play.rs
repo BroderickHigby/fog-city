@@ -405,6 +405,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--ride-bicycle" | "--no-ride-bicycle" | "--no-bicycle" => {}
             "--bicycle-color" => o.bicycle_paint = eo_agents::bicycle::paint(&val()?)?,
             "--drive-boat" => o.boat_drive = true,
+            "--walk-scoring" => a.look.cc0 |= eo_render::cc0::RUN_WALK_SCORING,
+            "--no-walk-scoring" => a.look.cc0 &= !eo_render::cc0::RUN_WALK_SCORING,
             "--palm-leaflets" => a.palm_leaflets = true,
             "--no-palm-leaflets" => a.palm_leaflets = false,
             "--boat-interiors" | "--no-boat-interiors" => {}

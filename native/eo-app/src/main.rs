@@ -1074,6 +1074,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             | "--no-traffic-lane-openings"
             | "--traffic-bend-braking" | "--no-traffic-bend-braking" => {} // read when each traffic source is loaded
             "--no-props" => a.props = false, // props
+            "--walk-scoring" => a.look.cc0 |= eo_render::cc0::RUN_WALK_SCORING,
+            "--no-walk-scoring" => a.look.cc0 &= !eo_render::cc0::RUN_WALK_SCORING,
             "--palm-leaflets" => a.palm_leaflets = true,
             "--no-palm-leaflets" => a.palm_leaflets = false,
             "--boat-interiors" | "--no-boat-interiors" => {}
