@@ -379,3 +379,28 @@ fn the_grade_retune_is_opt_in_everywhere() {
     assert!(main_parse(&["--no-grade-retune", "--grade-retune"]).look.grade_retune, "the last wins");
     assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--grade-retune", "--no-grade-retune"])).is_ok(), "--connect accepts both forms");
 }
+
+/// (`--people-gait`) Realistic player & NPC locomotion is on with `--play` and
+/// `--play-look` (under `--crowd`), off with `--no-people-gait` or `--no-crowd`,
+/// and off by default in plain runs and `--play --bench` without `--play-look`.
+#[test]
+fn people_gait_switch_toggles_cleanly() {
+    let (_, g_play) = play(&[]);
+    assert_eq!(g_play.people_gait, Some(true), "on in --play");
+    let m_look = main_parse(&["--play-look"]);
+    assert_eq!(m_look.play_globals.as_ref().unwrap().people_gait, Some(true), "on in --play-look");
+    let (_, g_off) = play(&["--no-people-gait"]);
+    assert_eq!(g_off.people_gait, Some(false), "--no-people-gait clears only people_gait");
+    assert_eq!(g_off.people_motion, Some(true), "other crowd switches stay on");
+    let m_off = main_parse(&["--play-look", "--no-people-gait"]);
+    assert_eq!(m_off.play_globals.as_ref().unwrap().people_gait, Some(false), "--play-look --no-people-gait");
+    let (_, g_nocrowd) = play(&["--no-crowd"]);
+    assert_eq!(g_nocrowd.people_gait, Some(false), "--no-crowd turns people_gait off");
+    let (_, g_override) = play(&["--no-crowd", "--people-gait"]);
+    assert_eq!(g_override.people_gait, Some(true), "explicit --people-gait wins after --no-crowd");
+    let plain = main_parse(&[]);
+    assert!(plain.play_globals.is_none(), "plain run keeps default medium without play globals");
+    let (_, _, bg) = parse_full(&raw(&["--play", "--bench"])).unwrap();
+    assert_eq!(bg.people_gait, None, "--play --bench alone keeps its old defaults");
+    assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--people-gait", "--no-people-gait"])).is_ok(), "--connect accepts both forms");
+}

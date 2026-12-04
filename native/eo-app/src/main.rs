@@ -903,6 +903,10 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
                 eo_render::agents::set_people_lamps(on);
                 eo_agents::motion::set_steady_heads(on);
                 eo_agents::motion::set_more_idles(on);
+                eo_agents::motion::set_realistic_gait(on);
+            }
+            "--people-gait" | "--no-people-gait" => {
+                eo_agents::motion::set_realistic_gait(s == "--people-gait");
             }
             // read by eo_render::hlod::HlodOptions::from_env (`--no-hlod`, etc.)
             s if eo_render::hlod::HlodOptions::FLAGS.iter().any(|(f, _)| *f == s) => {

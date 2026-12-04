@@ -732,6 +732,7 @@ fn region_config(density: u32, crowd: Option<f64>, traffic: Option<f64>, npc: cr
     cfg.npc_routines = npc.routines;
     cfg.npc_vehicles = npc.vehicles;
     cfg.npc_social = npc.social;
+    cfg.joggers = eo_agents::motion::realistic_gait();
     cfg
 }
 
@@ -754,6 +755,18 @@ fn apply_walker_poses(agents: &mut [GpuAgent], slots: &[eo_agents::feed::WalkerS
             a.rot = p.rotation;
             a.speed = p.walking_speed;
             a.anim = library.map_or(p.phase, |lib| lib.meta.motion.walk_anim(slot.style, p.phase.into()));
+            if a.steer >= 1.0 {
+                // Keep explicit blend weights aligned when physics slows or halts a walker.
+                let t = ((p.walking_speed - 0.08) / 0.50).clamp(0.0, 1.0);
+                let phys_w = t * t * (3.0 - 2.0 * t);
+                if a.clip == eo_agents::CLIP_WALK && p.walking_speed < 1.8 {
+                    a.clip = eo_agents::CLIP_IDLE;
+                    a.steer = eo_agents::locomotion::encode_blend(phys_w);
+                } else if a.clip != eo_agents::CLIP_WALK {
+                    let cur_w = (a.steer - 1.0).clamp(0.0, 1.0);
+                    a.steer = eo_agents::locomotion::encode_blend(cur_w.min(phys_w));
+                }
+            }
         }
     }
 }
@@ -870,6 +883,7 @@ impl AgentRuntime {
             rich_motions: opts.npc.any_sim(),
             handheld_props: opts.npc.props,
             fleet_v4: args.fleet_v4,
+            realistic_gait: eo_agents::motion::realistic_gait(),
         };
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::Builder::new()
@@ -1923,6 +1937,8 @@ pub struct PlayerVisual {
     pub phase: f64,
     pub spins: Vec<f64>,
     pub time: f64,
+    /// (`--people-gait`) unified biomechanical locomotion state for the player.
+    pub loco: eo_agents::locomotion::LocomotionState,
     /// (`--npc-interact`) the body and paint of a player's car taken from the
     /// simulation, by vehicle slot (none: the player's own sedan).
     vehicle_overrides: Vec<Option<(String, String)>>,
@@ -1957,7 +1973,24 @@ impl PlayerVisual {
         let mut drawn = None;
         if player.mode == Mode::OnFoot && body_visible {
             let f = player.character.feet();
-            if let Some(b) = eo_agents::feed::player_body(lib, [f.x, f.y, f.z], player.facing_yaw, player.ground_speed, self.phase, self.time) {
+            let body = if lib.meta.motion.realistic_gait && lib.meta.motion.styled() {
+                let b = eo_agents::feed::player_body_loco(
+                    lib,
+                    &mut self.loco,
+                    [f.x, f.y, f.z],
+                    player.facing_yaw,
+                    player.ground_speed,
+                    player.character.crouched,
+                    !player.character.grounded,
+                    self.time,
+                    dt,
+                );
+                self.phase = self.loco.phase;
+                b
+            } else {
+                eo_agents::feed::player_body(lib, [f.x, f.y, f.z], player.facing_yaw, player.ground_speed, self.phase, self.time)
+            };
+            if let Some(b) = body {
                 out.push(b);
                 drawn = Some(([f.x, f.y, f.z], height));
             }
@@ -2421,6 +2454,7 @@ mod tests {
             handheld_props: true,
             // fleet-v3's bodies, as when this test's fingerprints were taken (the play look now cooks fleet-v4).
             fleet_v4: false,
+            realistic_gait: false,
         };
         let mut lib = Library::load_opts(&paths.repo_root, Some(&eo_assets::default_cache_dir()), &people, cook).unwrap();
         eo_agents::people::add_capsule_anchors(&mut lib); // (`--people-capsules`, with `--crowd`)

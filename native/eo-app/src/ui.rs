@@ -407,6 +407,9 @@ pub(crate) fn apply_feature_overrides(
             eo_render::agents::set_people_lamps(v);
             eo_agents::motion::set_steady_heads(v);
             eo_agents::motion::set_more_idles(v);
+            if !cli_has_any(raw, &["--people-gait", "--no-people-gait"]) {
+                eo_agents::motion::set_realistic_gait(v);
+            }
         }
     }
     if let Some(v) = f.car_finish {
