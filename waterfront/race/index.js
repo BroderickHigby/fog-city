@@ -51,6 +51,7 @@ import { createStory } from './story.js';
 import { CONTACT_LINES } from './contact-lines.mjs';
 import { leavesForRace, yieldToRacers, trafficAhead } from './race-traffic.mjs';
 import { startTumble, TUMBLE } from '../suspension.mjs';
+import { track } from '../analytics.mjs';
 
 // The race's own modules main.js reaches through this one import.
 export { carLimits, stepCarBody } from './car-step.mjs';
@@ -362,7 +363,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           count = { text: String(4 - e.n), until: state.tick + TIMING.honkGap };
           audio()?.otherHorn?.(e.seconds, e.n === 3);
           break;
-        case 'go': count = { text: 'Go', until: state.tick + HZ }; forfeit.stage('leg1'); break;
+        case 'go': count = { text: 'Go', until: state.tick + HZ }; forfeit.stage('leg1');
+          track('race_start', { course: course.id, rematch: Boolean(rematch) }); break;
         case 'restart': count = null; launch = createLaunch(); break;
         case 'finish': {
           const lock = forfeit.pending()?.lock;
@@ -375,6 +377,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           if (rematch) rematch = { ...rematch, won: e.how !== 'forfeit' && position < finalOrder.indexOf('race:' + rematch.rival) + 1 };
           const won = rematch ? rematch.won : e.winner === 'player';
           const purse = e.how === 'forfeit' || rematch ? 0 : purseFor(position);
+          track('race_finish', { course: course.id, rematch: Boolean(rematch), won, how: e.how, position, field: finalOrder.length, seconds: e.seconds });
           try { progress()?.raceFinished?.({ id: session + ':' + e.raceId, order: finalOrder, position, how: e.how, course: course.id, rematch: rematch?.rival ?? null }); }
           catch (error) { console.warn('Race progress', error); }
           if (purse) Promise.resolve(meter.adjust(moneyId(e.raceId).replace(/:leg1$/, ':purse'), purse)).catch(() => {});
