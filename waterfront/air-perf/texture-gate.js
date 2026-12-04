@@ -34,6 +34,21 @@
 //     same texture after it was disposed) waits as if its file were loading while the bytes are decoded
 //     again, off the main thread, and is released a few seconds after its upload as before.
 // Only pictures of EVICT_MIN_PIXELS or more, decoded from bytes by this page. ?texEvict=0 turns it off.
+//
+// Far pictures are small (2026-12-04). The menu uploaded the maps of the whole city wherever the player
+// stood: 4.1 GB of textures in Safari (97 maps of 2048 px, 221 of 1024 px), most of them on things
+// kilometres away, where a pixel of the screen covers a metre of wall. So, with `far` on (it needs `evict`):
+//   - the gate reads the scene a few hundred objects a frame and keeps, for every picture it could decode
+//     again, the distance from the camera to the nearest object that wears it (its bounding sphere; a
+//     narrow lens counts as nearer);
+//   - a picture whose nearest wearer is beyond FAR_M is decoded at a quarter of its size (a sixteenth of
+//     the memory) and uploaded so, before its first upload when the distance is known by then, else in
+//     place of the full copy;
+//   - once a wearer is within NEAR_M the full picture is decoded again and takes its place, nearest
+//     first, one a frame; the city counts those as still arriving (the start waits for them);
+//   - a picture nothing in the scene wears (a shader's own uniform, a model not placed yet), an object
+//     three does not cull by its bounds, and a skinned mesh are always near.
+// ?texFar=0 turns it off; ?texFar=<metres> sets FAR_M (NEAR_M follows at 7/9).
 // Any failure (no createImageBitmap, an SVG, a fetch error) releases the texture as it was. Off with
 // ?quality=cinema, ?trailer=, ?texGate=0. window.__airPerf.info().textureGate has its counts.
 import * as T from 'three';
@@ -86,6 +101,25 @@ export const DECODE_LANES = 24;
 export const EVICT_MIN_PIXELS = 512 * 512;
 /** How long after its last upload a picture is kept (copies of the texture with other settings upload in that time). */
 export const EVICT_AFTER_MS = 4000;
+/** A picture whose nearest wearer is beyond this is uploaded small; within NEAR_M it is full again. */
+export const FAR_M = 900;
+export const NEAR_M = 700;
+/** A far picture's sides are divided by this (never under FAR_MIN_PX a side). */
+export const FAR_DIV = 4;
+export const FAR_MIN_PX = 128;
+/** The size a far picture is uploaded at, or null when it is not worth a second copy. */
+export const farSize = (w, h) => {
+  if (!(w * h >= EVICT_MIN_PIXELS)) return null;
+  const fw = Math.min(w, Math.max(FAR_MIN_PX, Math.round(w / FAR_DIV))), fh = Math.min(h, Math.max(FAR_MIN_PX, Math.round(h / FAR_DIV)));
+  return fw * fh * 2 <= w * h ? [fw, fh] : null;
+};
+/** Objects read per frame for the distances, and the rest between two readings of the scene. */
+export const SCAN_PER_FRAME = 500;
+export const SCAN_EVERY_MS = 400;
+/** A decoded picture nothing in the scene wears yet waits this long for its model to be placed before it uploads at full size. */
+export const PLACE_WAIT_MS = 1200;
+/** Pictures changing size at once. */
+export const MAX_MOVING = 8;
 /** What three keys a GPU copy of a picture by: two textures with the same values share one upload. */
 export const uploadKey = (t) => [t.wrapS, t.wrapT, t.wrapR, t.magFilter, t.minFilter, t.anisotropy, t.internalFormat, t.format, t.type, t.generateMipmaps, t.premultiplyAlpha, t.flipY, t.unpackAlignment, t.colorSpace].join();
 /** A decode not done in this time gives up: the texture uploads its <img> as before. */
@@ -130,8 +164,8 @@ function cachedBlob(url) {
   });
 }
 
-export function installTextureGate({ renderer = null, enabled = true, halve = false, evict = false } = {}) {
-  const stats = { on: false, halve, evict, evicted: 0, evictedMB: 0, restored: 0, halved: 0, held: 0, decoded: 0, released: 0, failed: 0, shared: 0, waiting: 0, queued: 0, ready: 0, inflight: 0, frames: 0, uploadMs: 0, uploaded: 0, wanted: 0, decodeMs: 0, fromBlob: 0, refetched: 0, forced: 0, skippedDraws: 0, workerHalves: 0 };
+export function installTextureGate({ renderer = null, enabled = true, halve = false, evict = false, far = false, farM = FAR_M } = {}) {
+  const stats = { on: false, halve, evict, far: Boolean(far && evict), shrunk: 0, grown: 0, growing: 0, placed: 0, evicted: 0, evictedMB: 0, restored: 0, halved: 0, held: 0, decoded: 0, released: 0, failed: 0, shared: 0, waiting: 0, queued: 0, ready: 0, inflight: 0, frames: 0, uploadMs: 0, uploaded: 0, wanted: 0, decodeMs: 0, fromBlob: 0, refetched: 0, forced: 0, skippedDraws: 0, workerHalves: 0 };
   if (!enabled || typeof window === 'undefined' || typeof createImageBitmap !== 'function') return stats;
   const proto = T.Texture.prototype;
   const desc = Object.getOwnPropertyDescriptor(proto, 'needsUpdate');
@@ -178,7 +212,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     if (!rec) {
       const o = isBitmap(source.data) ? origin.get(source.data) : null;
       if (!o || source.data.width * source.data.height < EVICT_MIN_PIXELS) return null;
-      records.set(source, (rec = { origin: o, w: source.data.width, h: source.data.height, keys: new Set(), owed: new Set(), at: 0, gone: false, restoring: null }));
+      records.set(source, (rec = { origin: o, base: o, small: false, w: source.data.width, h: source.data.height, keys: new Set(), owed: new Set(), at: 0, gone: false, restoring: null }));
     }
     return rec;
   };
@@ -208,14 +242,18 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       if (rec.restoring || now - rec.at < EVICT_AFTER_MS) continue;
       for (const ref of rec.owed) { const t = ref.deref(); if (!t || t.source !== source) rec.owed.delete(ref); }
       if (rec.owed.size) continue;
-      const bitmap = source.data;
-      source.data = { width: rec.w, height: rec.h, close() {} }; // (three reads the size; the pixels are on the GPU)
-      source.dataReady = false;
-      rec.gone = true;
-      kept.delete(source);
-      try { bitmap.close(); } catch { /* already closed */ }
+      closePicture(source, rec);
       stats.evicted++; stats.evictedMB = Math.round(stats.evictedMB + rec.w * rec.h * 4 / 1e6);
     }
+  }
+  function closePicture(source, rec) {
+    const bitmap = source.data;
+    if (!isBitmap(bitmap)) return;
+    source.data = { width: rec.w, height: rec.h, close() {} }; // (three reads the size; the pixels are on the GPU, or decoded again when asked for)
+    source.dataReady = false;
+    rec.gone = true;
+    kept.delete(source);
+    try { bitmap.close(); } catch { /* already closed */ }
   }
   /** A texture needs pixels the page no longer holds: decode the file's bytes again, then let it upload. */
   function restore(texture, rec) {
@@ -230,7 +268,153 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     rec.restoring.then(() => { if (waiting.has(texture)) ready.push({ texture, pixels: rec.w * rec.h, at: performance.now() }); });
   }
 
+  // --- far pictures are small (see the head of this file) ---
+  const farOn = Boolean(far && evict), nearM = farM * NEAR_M / FAR_M;
+  let placed = new Map(); // TextureSource -> { d, textures: Set } from the last full reading of the scene
+  let scanList = null, scanI = 0, scanSeen = null, scanAt = -Infinity, moving = 0, viewScale = 1;
+  const eye = new T.Vector3(), centre = new T.Vector3(), one = new T.Sphere(), all = new T.Sphere(), m4 = new T.Matrix4();
+  const instanced = new WeakMap(); // InstancedMesh -> { v, n, sphere } (its instances' bounds, in its own space)
+  const drawn = new WeakMap(); // TextureSource -> distance of the nearest draw that asked for it
+  const smalls = new WeakMap(); // TextureSource -> Promise<TextureSource|null>: its small copy, before any upload
+  const swaps = []; // { from, to, textures, rec, small }: decoded, waiting for their frame
+  const lookFrom = () => {
+    const camera = phase.view?.camera;
+    if (!camera) return false;
+    eye.setFromMatrixPosition(camera.matrixWorld);
+    // (a lens narrower than 60 degrees shows far things larger: they count as nearer)
+    viewScale = camera.isPerspectiveCamera ? Math.min(1, Math.tan(camera.fov * Math.PI / 360) / (camera.zoom || 1) / Math.tan(Math.PI / 6)) : 1;
+    return true;
+  };
+  /** Metres from the camera to the object's bounds; 0 when its bounds cannot be trusted. */
+  function distanceOf(object) {
+    const geometry = object.geometry;
+    if (!geometry || object.isSkinnedMesh) return 0;
+    let sphere = null;
+    if (object.isInstancedMesh) {
+      if (object.frustumCulled !== false && object.boundingSphere) sphere = object.boundingSphere;
+      else {
+        const v = object.instanceMatrix?.version ?? 0;
+        let own = instanced.get(object);
+        if (!own || own.v !== v || own.n !== object.count) {
+          if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
+          all.makeEmpty();
+          for (let i = 0; i < object.count; i++) { object.getMatrixAt(i, m4); one.copy(geometry.boundingSphere).applyMatrix4(m4); all.union(one); }
+          instanced.set(object, (own = { v, n: object.count, sphere: all.clone() }));
+        }
+        sphere = own.sphere;
+      }
+    } else {
+      if (object.frustumCulled === false) return 0; // (drawn wherever it is: its bounds are not kept)
+      sphere = geometry.boundingSphere;
+    }
+    if (!sphere || !(sphere.radius >= 0) || !Number.isFinite(sphere.radius)) return 0;
+    centre.copy(sphere.center).applyMatrix4(object.matrixWorld);
+    const d = centre.distanceTo(eye) - sphere.radius * object.matrixWorld.getMaxScaleOnAxis();
+    return d > 0 ? d * viewScale : 0;
+  }
+  const again = (source) => (records.has(source) ? records.get(source) : isBitmap(source?.data) && origin.has(source.data) ? recordFor(source) : null);
+  /** A few hundred objects a frame; when the whole scene has been read, the pictures change size. */
+  function scan(now) {
+    const scene = phase.view?.scene;
+    if (!scene) return;
+    if (!scanList) {
+      if (now - scanAt < (phase.settling ? 0 : SCAN_EVERY_MS) || !lookFrom()) return;
+      scanList = [];
+      scene.traverse((o) => { if (o.material && o.geometry) scanList.push(o); });
+      scanI = 0; scanSeen = new Map();
+    }
+    const end = Math.min(scanList.length, scanI + SCAN_PER_FRAME * (phase.settling ? 4 : 1));
+    for (; scanI < end; scanI++) {
+      const o = scanList[scanI], material = o.material;
+      let d = -1;
+      for (let k = 0, n = Array.isArray(material) ? material.length : 1; k < n; k++) {
+        const m = Array.isArray(material) ? material[k] : material;
+        if (!m) continue;
+        for (let i = 0; i < SLOTS.length; i++) {
+          const t = m[SLOTS[i]];
+          if (!t || t.isTexture !== true || !t.source || !again(t.source)) continue;
+          if (d < 0) d = distanceOf(o);
+          const e = scanSeen.get(t.source);
+          if (!e) scanSeen.set(t.source, { d, textures: new Set([t]) }); else { if (d < e.d) e.d = d; e.textures.add(t); }
+        }
+      }
+    }
+    if (scanI < scanList.length) return;
+    placed = scanSeen; scanList = scanSeen = null; scanAt = now; stats.placed = placed.size;
+    resizePlaced();
+  }
+  const owes = (rec, source) => { for (const ref of rec.owed) { const t = ref.deref(); if (!t || t.source !== source) rec.owed.delete(ref); } return rec.owed.size > 0; };
+  /** After a reading: near small pictures grow (nearest first), far full ones shrink. */
+  function resizePlaced() {
+    const grow = [], shrink = [];
+    for (const [source, e] of placed) {
+      const rec = records.get(source);
+      if (!rec || rec.moving || rec.restoring || rec.fixed) continue;
+      if (rec.small) { if (e.d < nearM && rec.keys.size) grow.push([source, e, rec]); } // (a small copy still waiting for its first upload grows after it)
+      else if (e.d > farM && rec.keys.size && farSize(rec.w, rec.h) && !owes(rec, source)) shrink.push([source, e, rec]);
+    }
+    stats.growing = grow.length + swaps.filter((w) => !w.small).length;
+    grow.sort((a, b) => a[1].d - b[1].d);
+    for (const [source, e, rec] of grow) { if (moving >= MAX_MOVING) break; resize(source, rec, e.textures, false); }
+    for (const [source, e, rec] of shrink) { if (moving >= MAX_MOVING) break; resize(source, rec, e.textures, true); }
+  }
+  const smallOpts = (rec) => { const [w, h] = farSize(rec.w, rec.h); return { ...(rec.base.opts ?? {}), resizeWidth: w, resizeHeight: h, resizeQuality: 'high' }; };
+  /** The picture at its other size, as a new source with its own record. */
+  const otherSize = (rec, small, urgent) => {
+    const opts = small ? smallOpts(rec) : rec.base.opts;
+    return decode(urgent, rec.base.blob, opts).then((bitmap) => {
+      const o = { blob: rec.base.blob, opts };
+      origin.set(bitmap, o);
+      const next = new T.TextureSource(bitmap);
+      records.set(next, { origin: o, base: rec.base, small, w: bitmap.width, h: bitmap.height, keys: new Set(), owed: new Set(), at: 0, gone: false, restoring: null });
+      return next;
+    });
+  };
+  function resize(source, rec, textures, small) {
+    rec.moving = true; moving++;
+    otherSize(rec, small, !small).then((to) => { swaps.push({ from: source, to, textures: [...textures], rec, small }); },
+      () => { rec.moving = false; rec.fixed = true; moving--; }); // (no second decode: it keeps the size it has)
+  }
+  /** One picture takes its other size: its textures leave the old GPU copy and upload the new one now. */
+  function swap({ from, to, textures, rec, small }) {
+    for (const t of textures) {
+      if (t.source !== from || waiting.has(t)) continue;
+      t.dispose(); // (three deletes the old copy when its last texture has left)
+      t.source = to;
+      owe(t); plainSet.call(t, true);
+      if (renderer) try { renderer.initTexture(t); } catch { /* uploaded by its next draw */ }
+    }
+    rec.moving = false; moving--;
+    if (small) stats.shrunk++; else stats.grown++;
+    if (!rec.keys.size && !owes(rec, from)) closePicture(from, rec); // (a texture that still wears it decodes it again when it next uploads)
+  }
+  /** Before its first upload: true when the texture now waits for its small copy instead. */
+  function shrinkFirst(texture, at) {
+    const source = texture.source, rec = again(source);
+    if (!rec || rec.small || rec.gone || rec.fixed || rec.keys.size || !farSize(rec.w, rec.h)) return false;
+    const d = Math.min(placed.get(source)?.d ?? Infinity, drawn.get(source) ?? Infinity);
+    if (!(d > farM) || d === Infinity) return false;
+    let p = smalls.get(source);
+    if (!p) smalls.set(source, (p = otherSize(rec, true, wanted.has(texture)).then((to) => { stats.shrunk++; return to; }, () => { rec.fixed = true; return null; })));
+    p.then((to) => {
+      if (!waiting.has(texture)) return;
+      if (to && texture.source === source) texture.source = to;
+      ready.push({ texture, pixels: (to ? to.data.width * to.data.height : rec.w * rec.h), at, sized: true });
+      if (to && !rec.keys.size && !owes(rec, source)) closePicture(source, rec);
+    });
+    return true;
+  }
+  /** A decoded picture nothing in the scene wears yet: its model may be placed in a moment. */
+  const unplaced = (r, now) => farOn && !r.sized && now - r.at < PLACE_WAIT_MS && !placed.has(r.texture.source) && Boolean(again(r.texture.source)) && !records.get(r.texture.source).small;
+
   const release = (texture) => { waiting.delete(texture); stats.released++; owe(texture); plainSet.call(texture, true); };
+  /** A waiting texture's turn: false when it must first wait for other pixels (a small copy, or a picture closed meanwhile). */
+  const turn = (r) => {
+    const texture = r.texture, rec = records.get(texture.source);
+    if (rec?.gone && !rec.keys.has(uploadKey(texture))) { restore(texture, rec); return false; }
+    if (farOn && !r.sized && playable && shrinkFirst(texture, r.at)) return false;
+    return true;
+  };
   const sameColor = (texture) => {
     if (texture.colorSpace === T.NoColorSpace || texture.colorSpace === '') return true;
     try { return T.ColorManagement.getPrimaries(T.ColorManagement.workingColorSpace) === T.ColorManagement.getPrimaries(texture.colorSpace); } catch { return true; }
@@ -336,7 +520,15 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       if (material) {
         if (waiting.size) {
           let held = false;
-          for (let i = 0; i < SLOTS.length; i++) { const t = material[SLOTS[i]]; if (t && waiting.has(t)) { held = true; if (!wanted.has(t)) { wanted.add(t); wantedAt.set(t, performance.now()); } } }
+          for (let i = 0; i < SLOTS.length; i++) {
+            const t = material[SLOTS[i]];
+            if (!t || !waiting.has(t)) continue;
+            held = true;
+            if (!wanted.has(t)) {
+              wanted.add(t); wantedAt.set(t, performance.now());
+              if (farOn && t.source && sc !== null && lookFrom()) { const d = distanceOf(object); if (!(drawn.get(t.source) <= d)) drawn.set(t.source, d); }
+            }
+          }
           if (held && playable && material.__fcShown !== true && sc !== null && sc.isScene) {
             const now = performance.now();
             let first = firstHeld.get(material);
@@ -376,8 +568,11 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       for (let i = 0; i < ready.length && wanted.size; i++) {
         const { texture } = ready[i];
         if (!wanted.has(texture)) continue;
-        ready.splice(i--, 1); wanted.delete(texture);
-        if (!usable(texture)) continue;
+        const r = ready[i];
+        ready.splice(i--, 1);
+        if (!usable(texture)) { wanted.delete(texture); continue; }
+        if (!turn(r)) continue; // (still asked for: it comes back to this list with its other pixels)
+        wanted.delete(texture);
         release(texture);
         if (renderer) try { renderer.initTexture(texture); } catch { /* drawn (and uploaded) as before */ }
         stats.uploaded++;
@@ -403,17 +598,26 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       const old = phase.settling ? Infinity : t0 - LAZY_AFTER_MS;
       for (let n = 0; ready.length && (phase.settling || n < LAZY_PER_FRAME * (phase.stretch ?? 1));) {
         if (spent || performance.now() - t0 > budget) break;
-        const i = ready.findIndex((r) => r.at < old && !wanted.has(r.texture));
+        const i = ready.findIndex((r) => r.at < old && !wanted.has(r.texture) && !unplaced(r, t0));
         if (i < 0) break;
-        const [{ texture }] = ready.splice(i, 1);
+        const [r] = ready.splice(i, 1), texture = r.texture;
         if (!usable(texture)) continue;
+        if (!turn(r)) continue;
         release(texture); n++;
         if (renderer) { try { renderer.initTexture(texture); } catch { /* uploaded by its first draw */ } stats.uploaded++; }
       }
     }
     for (const t of wanted) if (!waiting.has(t)) wanted.delete(t);
     if (evict && kept.size) evictOld(t0);
-    stats.waiting = waiting.size; stats.queued = decodeQueue.length; stats.ready = ready.length; stats.inflight = inflight; stats.frames++;
+    if (farOn && playable) {
+      // (one picture a frame takes its other size; while the game waits for the city, as many as the budget allows)
+      for (let n = 0; swaps.length && (n < 1 || (phase.settling && performance.now() - t0 < SETTLE_FRAME_MS)); n++) {
+        const k = swaps.findIndex((w) => !w.small);
+        swap(swaps.splice(k < 0 ? 0 : k, 1)[0]);
+      }
+      scan(t0);
+    }
+    stats.waiting = waiting.size + (farOn ? stats.growing : 0); stats.queued = decodeQueue.length; stats.ready = ready.length; stats.inflight = inflight; stats.frames++;
     stats.wanted = wanted.size; stats.uploadMs += performance.now() - t0;
     phase.spend?.(performance.now() - t0);
     lastFrameAt = t0;

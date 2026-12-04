@@ -49,7 +49,7 @@ function memory() {
 
 const PAGE_INFO = `
   const out = { load: window.__fcLoad ? window.__fcLoad.info() : null, title: document.title, bodyClass: document.body ? document.body.className : null };
-  try { const air = window.__airPerf && window.__airPerf.info(); if (air) out.air = { level: air.level, source: air.source, pixelRatio: air.pixelRatio, shaderGate: air.shaderGate, textureGate: air.textureGate, ready: air.ready && { cityReady: air.ready.cityReady, waitingFor: air.ready.waitingFor } }; } catch (e) { out.airError = String(e); }
+  try { const air = window.__airPerf && window.__airPerf.info(); if (air) out.air = { level: air.level, source: air.source, pixelRatio: air.pixelRatio, shaderGate: air.shaderGate, textureGate: air.textureGate, ready: air.ready && { cityReady: air.ready.cityReady, waitingFor: air.ready.waitingFor, log: air.ready.log } }; out.gate = window.__loadGate && window.__loadGate.stats(); } catch (e) { out.airError = String(e); }
   return JSON.stringify(out);`;
 const GPU_INFO = `
   const c = document.createElement('canvas'), gl = c.getContext('webgl2');
@@ -102,6 +102,9 @@ for (const r of results) {
   console.log(`  downloads ${p.requests} requests, ${p.bodyMB} MB, last at ${(p.lastResponseMs / 1000).toFixed(1)} s   first paint ${p.firstPaintMs} ms`);
   if (st) console.log(`  settled ${(st.settledMs / 1000).toFixed(1)} s   busy ${(st.blockedMs / 1000).toFixed(1)} s   shaders ${(st.shaderMs / 1000).toFixed(1)} s for ${st.programs} programs`);
   else console.log('  not settled within', SETTLE_MS / 1000, 's; waiting for:', r.air?.ready?.waitingFor);
+  // what the start waited for, in order (s: reason), and the gates' counts
+  if (r.air?.ready?.log) console.log('  the city waited for:', r.air.ready.log.map(([t, why]) => `${(t / 1000).toFixed(1)}: ${why ?? 'nothing'}`).join(', '));
+  if (r.air?.textureGate) { const g = r.air.textureGate; console.log(`  textures: ${g.held} held, ${g.uploaded} uploaded in ${(g.uploadMs / 1000).toFixed(1)} s, ${g.evicted} pictures released (${g.evictedMB} MB), ${g.restored} decoded again, ${g.shrunk ?? 0} far ones made small, ${g.grown ?? 0} made full again; files ${JSON.stringify(r.gate ?? null)}`); }
   const d = r.load?.detail;
   if (d) {
     console.log('  script ran at', (p.startedMs / 1000).toFixed(1), 's; marks:', d.marks.map(([n, t]) => `${n} ${(t / 1000).toFixed(1)}`).join(', '));

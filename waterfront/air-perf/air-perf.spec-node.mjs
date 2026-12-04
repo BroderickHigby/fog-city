@@ -210,3 +210,17 @@ test('the view warm-up hands the compile only what the camera can see', async ()
   assert.deepEqual(got, [ahead, never]);
   assert.equal(stand.count, 2);
 });
+
+test('texture gate: a far picture is a quarter of its size; a small one is left alone; a GPU copy is keyed by its settings', async () => {
+  const { farSize, uploadKey, FAR_M, NEAR_M } = await import('./texture-gate.js');
+  assert.deepEqual(farSize(2048, 2048), [512, 512]);
+  assert.deepEqual(farSize(1024, 2048), [256, 512]);
+  assert.deepEqual(farSize(512, 512), [128, 128]);
+  assert.equal(farSize(256, 256), null); // (not worth a second decode)
+  assert.deepEqual(farSize(4096, 128), [1024, 128]); // (never under 128 px a side, never larger than it was)
+  assert.ok(NEAR_M < FAR_M); // (a picture between the two keeps the size it has)
+  const t = { wrapS: 1000, wrapT: 1000, magFilter: 1006, minFilter: 1008, anisotropy: 4, format: 1023, type: 1009, generateMipmaps: true, premultiplyAlpha: false, flipY: false, unpackAlignment: 4, colorSpace: 'srgb' };
+  assert.equal(uploadKey(t), uploadKey({ ...t }));
+  assert.notEqual(uploadKey(t), uploadKey({ ...t, anisotropy: 8 }));
+  assert.notEqual(uploadKey(t), uploadKey({ ...t, colorSpace: '' }));
+});

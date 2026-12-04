@@ -283,6 +283,7 @@ async function start() {
   const lightBalance = installLightBalance({ renderer, scene, enabled: lightBalanceAllowed(params) });
   if (window.__airPerf) { const airInfo = window.__airPerf.info; window.__airPerf.info = () => ({ ...airInfo(), lightBalance: { ...lightBalance }, ready: (() => { try { return { cityReady, waitingFor: worldReady.waitingFor, log: worldReady.log(), hold: startHold.info() }; } catch { return null; } })() }); }
   trackLoads({ scene, camera, renderer });
+  airPhase.view = { scene, camera }; // (air-perf/texture-gate.js: far textures are small)
   markLoad('start');
   const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, parking, lawns, districts, boundary }, cab, env, appearance] =
     await Promise.all([
