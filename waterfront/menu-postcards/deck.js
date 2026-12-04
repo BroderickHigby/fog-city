@@ -18,7 +18,9 @@ const cards = postcards.views.filter(v => v.still);
 const STILL_URLS = import.meta.env
   ? import.meta.glob('./stills/*.webp', { eager: true, query: '?url', import: 'default' })
   : {};
-const stillUrl = (name) => STILL_URLS['./stills/' + name] ?? new URL('./stills/' + name, import.meta.url).href;
+// The Node fallback sits behind import.meta.env so the build folds it away rather than ship a path it cannot see.
+const stillUrl = (name) => STILL_URLS['./stills/' + name]
+  ?? (import.meta.env ? undefined : new URL('./stills/' + name, import.meta.url).href);
 
 /** A card's resting tilt and offset, the same on every load (no Math.random in pictures). */
 export function restingPlace(n) {
