@@ -35,6 +35,15 @@ const MAGIC: &[u8; 4] = b"EOAL";
 /// People tiers in LOD slot order.
 pub const PERSON_TIERS: [&str; LODS] = ["hero", "near", "mid", "far"];
 
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct DriverCabin {
+    pub seat: [f32; 3],
+    #[serde(default)]
+    pub handle: Option<[f32; 3]>,
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Meta {
@@ -43,6 +52,11 @@ pub struct Meta {
     /// The people of the street pool (model indices).
     pub people_models: Vec<u32>,
     pub player_model: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bicycle: Option<crate::bicycle::Model>,
+    /// Metre-space driver cushion anchors, keyed by the actual drawn body.
+    pub driver_cabins: BTreeMap<u32, DriverCabin>,
+    pub vehicle_poses: bool,
     pub clip_frames: [u32; CLIPS],
     pub clip_base: [u32; CLIPS],
     /// Seconds a clip slot loops over (the walk: one cycle).
@@ -162,6 +176,9 @@ pub struct CookOptions {
     /// (`motion::RICH_STYLES`) baked after the others, the child avatars cooked,
     /// and room kept for the props. Off: the bake and the cache key are as before.
     pub rich_motions: bool,
+    pub vehicle_poses: bool,
+    pub cabin_windows: bool,
+    pub bicycle: bool,
     /// `--npc-life`: the handheld props and the companion dog appended after
     /// loading (`Library::install_handheld_props`). Not cooked: the cache and its key
     /// are the same with or without it.
@@ -265,6 +282,12 @@ fn cache_key(repo_root: &Path, js: &AgentsJs, people: &PeopleSource, motions: &M
     let mut h = Sha256::new();
     h.update(COOK_VERSION.to_le_bytes());
     h.update(crate::catalog::AGENTS_JS.as_bytes());
+    if opts.bicycle {
+        h.update(b"commuter-v2");
+        h.update(crate::bicycle::PROVENANCE.as_bytes());
+    }
+    if opts.vehicle_poses { h.update(b"vehicle-entry-poses-v17"); }
+    if opts.cabin_windows { h.update(b"cabin-glazing-v1"); }
     // (`--car-detail`) the far bodies; nothing added without them, so that key is as before.
     if opts.far_body {
         h.update(b"far-body");
@@ -426,6 +449,7 @@ impl Library {
             if p.exists() {
                 match read_cache(&p) {
                     Ok(mut lib) => {
+                        if opts.bicycle { crate::bicycle::Manifest::compiled().verified(repo_root)?; }
                         lib.from_cache = true;
                         lib.add_contact_model();
                         if opts.handheld_props {
@@ -810,7 +834,11 @@ pub fn cook_opts(repo_root: &Path, js: &AgentsJs, people: &PeopleSource, motions
                 let lamps = &lamps;
                 s.spawn(move || {
                     c.iter()
-                        .map(|(id, k, l)| (id.clone(), *k, read_verified(repo_root, &l.asset()).and_then(|b| cook_body_opts(&b, lamps, opts.car_materials, opts.car_panels)).with_context(|| l.url.clone())))
+                        .map(|(id, k, l)| (id.clone(), *k, read_verified(repo_root, &l.asset()).and_then(|bytes| {
+                            let mut body = cook_body_opts(&bytes, lamps, opts.car_materials, opts.car_panels)?;
+                            if opts.cabin_windows { crate::vehicles::cabin_windows(&mut body); }
+                            Ok(body)
+                        }).with_context(|| l.url.clone())))
                         .collect::<Vec<_>>()
                 })
             })
@@ -881,10 +909,45 @@ pub fn cook_opts(repo_root: &Path, js: &AgentsJs, people: &PeopleSource, motions
         let c = [(min[0] + max[0]) / 2.0, (min[1] + max[1]) / 2.0, (min[2] + max[2]) / 2.0];
         let r = ((max[0] - min[0]).powi(2) + (max[1] - min[1]).powi(2) + (max[2] - min[2]).powi(2)).sqrt() / 2.0;
         let m = b.lib.models.len() as u32;
+        if opts.vehicle_poses && let Some(seat) = lods.iter().flatten().find_map(|lod| lod.driver_seat) {
+            let handle = lods.iter().flatten().find_map(|lod| lod.driver_handle);
+            b.lib.meta.driver_cabins.insert(b.lib.models.len() as u32, DriverCabin { seat, handle, min, max });
+        }
         let driver_door = lods.iter().flatten().find_map(|lod| lod.driver_door).map_or([0.0; 4], |door| door.pivot_and_angle);
         b.lib.models.push(GpuModel { meshes, wheel, center: c, radius: r, class: CLASS_VEHICLE, skeleton: 0, joints: 0, wheel_radius: body.wheel_radius_m as f32, driver_door, pad });
         b.lib.meta.model_names.push(id.clone());
         b.lib.meta.vehicle_models.insert(id.clone(), m);
+    }
+
+    if opts.bicycle {
+        let manifest = crate::bicycle::Manifest::compiled();
+        let files = manifest.verified(repo_root)?;
+        let mut meshes = [NO_MESH; LODS];
+        let mut min = glam::Vec3::splat(f32::INFINITY);
+        let mut max = glam::Vec3::splat(f32::NEG_INFINITY);
+        let rig = &manifest.anchors;
+        let steer_from = glam::Vec3::from(rig.steer_lower);
+        let steer_axis = (glam::Vec3::from(rig.steer_upper) - steer_from).normalize();
+        for (i, file) in files.iter().enumerate() {
+            let body = crate::vehicles::cook_bicycle(file, &lamps, opts.car_materials)?;
+            meshes[i] = b.body(&body);
+            b.lib.meshes[meshes[i] as usize].pad = steer_axis.to_array().map(f32::to_bits);
+            min = min.min(body.min.into());
+            max = max.max(body.max.into());
+        }
+        meshes[3] = meshes[2];
+        let model = b.lib.models.len() as u32;
+        let mut wheel = [rig.front_axle, rig.crank, rig.rear_axle, rig.pedal_left].map(|p| [p[0], p[1], p[2], 0.0]);
+        for (pivot, saddle_coordinate) in wheel.iter_mut().zip(rig.saddle) { pivot[3] = saddle_coordinate; }
+        b.lib.models.push(GpuModel {
+            meshes, center: ((min + max) * 0.5).to_array(), radius: 0.5 * min.distance(max), wheel,
+            driver_door: steer_from.extend(0.0).to_array(),
+            class: CLASS_VEHICLE, ..GpuModel::default()
+        });
+        b.lib.meta.model_names.push(crate::bicycle::MODEL_NAME.into());
+        b.lib.meta.bicycle = Some(crate::bicycle::Model {
+            index: model, anchors: manifest.anchors.clone(), palette: manifest.palette.clone(), wheel_radius: manifest.wheel_radius_m,
+        });
     }
 
     // People: the Rocketbox avatars moved by their own clips and the 100STYLE
@@ -947,7 +1010,8 @@ fn cook_rocketbox(b: &mut Builder, root: &Path, motions: &MotionRoots, opts: Coo
     rocketbox::read_verified(root, &manifest, "LICENSES.md").context("the copy's LICENSES.md")?;
     // The motions first: without them nothing could move the avatars.
     let mut motion = crate::motion::MotionMeta::default();
-    let mo = motion_sources(motions, &mut motion, more_idles, rich_motions, lounge_motions)?;
+    let mo = motion_sources(motions, &mut motion, more_idles, rich_motions, lounge_motions, opts.vehicle_poses)?;
+    b.lib.meta.vehicle_poses = opts.vehicle_poses;
     // (`--npc-life`) room kept for the props and the dog appended after loading.
     let reserve = if rich_motions { crate::props::HANDHELD_PROP_COUNT + 1 } else { 0 };
     let budget = MAX_MESHES.saturating_sub(b.lib.meshes.len() + reserve) / LODS;
@@ -1107,6 +1171,7 @@ enum SegKind {
     Style(usize),
     /// A `motion::roles` loop.
     Role(usize),
+    Vehicle,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1123,10 +1188,11 @@ struct MotionSources {
     styles: Vec<crate::motion::StyleCycle>,
     /// The standing loops baked (`motion::roles`).
     roles: Vec<crate::motion::Role>,
+    vehicle: bool,
 }
 
 /// Both motion sources, or why the people cannot move.
-fn motion_sources(roots: &MotionRoots, meta: &mut crate::motion::MotionMeta, more_idles: bool, rich_motions: bool, lounge_motions: bool) -> Result<MotionSources> {
+fn motion_sources(roots: &MotionRoots, meta: &mut crate::motion::MotionMeta, more_idles: bool, rich_motions: bool, lounge_motions: bool, vehicle: bool) -> Result<MotionSources> {
     use crate::motion::{Manifest, load_rb_clip};
     let roles = crate::motion::roles_all(more_idles, rich_motions, lounge_motions);
     let style_list = crate::motion::styles(rich_motions);
@@ -1139,6 +1205,7 @@ fn motion_sources(roots: &MotionRoots, meta: &mut crate::motion::MotionMeta, mor
         let m = Manifest::clips()?;
         m.read(clips_root, "LICENSES.md").context("the copy's LICENSES.md")?;
         let mut ids: Vec<&str> = roles.iter().flat_map(|r| r.clips()).collect();
+        if vehicle { ids.extend(["f-sit-chair-idle-neutral-01", "m-sit-chair-idle-neutral-01"]); }
         ids.sort_unstable();
         ids.dedup();
         let loaded: Vec<Result<crate::motion::RbClip>> = std::thread::scope(|s| ids.iter().map(|id| s.spawn(|| load_rb_clip(clips_root, &m, id))).collect::<Vec<_>>().into_iter().map(|h| h.join().expect("motion clip thread")).collect());
@@ -1175,7 +1242,7 @@ fn motion_sources(roots: &MotionRoots, meta: &mut crate::motion::MotionMeta, mor
         Ok(v)
     })()
     .context("the 100STYLE walks")?;
-    Ok(MotionSources { clips, styles, roles })
+    Ok(MotionSources { clips, styles, roles, vehicle })
 }
 
 /// the stretches of every table, in order: one walk loop a style in slot 0,
@@ -1186,6 +1253,9 @@ fn layout(mo: &MotionSources) -> Vec<Seg> {
         for (i, r) in mo.roles.iter().enumerate().filter(|(_, r)| r.slot == slot) {
             segs.push(Seg { slot, kind: SegKind::Role(i), frames: (r.seconds * r.fps).round() as u32 + 1 });
         }
+    }
+    if mo.vehicle {
+        segs.push(Seg { slot: 3, kind: SegKind::Vehicle, frames: crate::occupants::FRAMES });
     }
     segs
 }
@@ -1206,6 +1276,10 @@ fn bake_groups(skels: &[&rocketbox::BipSkeleton], female: &[bool], mo: &MotionSo
         let srcs: Option<Vec<BakeSrc>> = segs
             .iter()
             .map(|s| match s.kind {
+                SegKind::Vehicle => Some(BakeSrc::Vehicle {
+                    standing: clip_of(0)?,
+                    seated: mo.clips.get(if female[g] { "f-sit-chair-idle-neutral-01" } else { "m-sit-chair-idle-neutral-01" })?,
+                }),
                 SegKind::Style(i) => Some(BakeSrc::Style { cycle: &mo.styles[i] }),
                 SegKind::Role(r) => clip_of(r).map(|clip| BakeSrc::Clip { clip, role: &roles[r], frames: s.frames, layer: layer_of(r) }),
             })
@@ -1213,7 +1287,7 @@ fn bake_groups(skels: &[&rocketbox::BipSkeleton], female: &[bool], mo: &MotionSo
         match srcs.ok_or_else(|| anyhow!("a role's clip is missing")).and_then(|srcs| rocketbox::bake_list_rich(sk, &srcs, relaxed.as_deref(), steady, phone_grip)) {
             Ok(bk) => {
                 if g == 0 && steady {
-                    let moved: Vec<String> = segs.iter().zip(&bk.nods).filter_map(|(s, n)| n.filter(|(a, b)| (a - b).abs() > 0.5).map(|(a, b)| format!("{} {a:+.0} -> {b:+.0}", match s.kind { SegKind::Style(i) => mo.styles[i].name.clone(), SegKind::Role(r) => roles[r].name.to_string() }))).collect();
+                    let moved: Vec<String> = segs.iter().zip(&bk.nods).filter_map(|(s, n)| n.filter(|(a, b)| (a - b).abs() > 0.5).map(|(a, b)| format!("{} {a:+.0} -> {b:+.0}", match s.kind { SegKind::Style(i) => mo.styles[i].name.clone(), SegKind::Role(r) => roles[r].name.to_string(), SegKind::Vehicle => "vehicle entry".into() }))).collect();
                     meta.notes.push(format!("steady heads (mean nod, degrees down): {}", moved.join(", ")));
                 }
                 tables.push(Some(bk.rows));

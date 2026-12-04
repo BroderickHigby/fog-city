@@ -1039,6 +1039,8 @@ fn bird_loop(m: &crate::creatures::CreatureMeta, clip: eo_sim::fauna::BirdClip) 
 }
 
 pub struct Feeder {
+    /// Close driver candidates are selected on the feed worker at simulation publication rate.
+    pub driver_eye: Option<glam::Vec3>,
     pub walker_slots: Vec<WalkerSlot>,
     pub vehicle_slots: Vec<VehicleSlot>,
     physical: TrafficPoses,
@@ -1110,10 +1112,29 @@ fn wrap_angle_f32(mut a: f32) -> f32 {
     a
 }
 
+#[derive(Clone, Copy)]
+struct DriverCandidate {
+    distance: f32,
+    car: GpuAgent,
+    citizen: u32,
+    avatar: u16,
+}
+
+/// Keep at most the nearest eight, before avatar lookup or skinning.
+fn consider_driver(nearest: &mut Vec<DriverCandidate>, eye: glam::Vec3, car: GpuAgent, citizen: u32, avatar: u16) {
+    use crate::occupants::{DRIVER_RADIUS_M, MAX_NPC_DRIVERS};
+    let distance = eye.distance_squared(car.pos.into());
+    if !(distance <= DRIVER_RADIUS_M * DRIVER_RADIUS_M) { return; }
+    let at = nearest.partition_point(|item| (item.distance, item.citizen) <= (distance, citizen));
+    if at == MAX_NPC_DRIVERS { return; }
+    if nearest.len() == MAX_NPC_DRIVERS { nearest.pop(); }
+    nearest.insert(at, DriverCandidate { distance, car, citizen, avatar });
+}
+
 impl Feeder {
     /// `structures`: the grade-separated roads beside `ground` (None without `--structures`).
     pub fn new(lib: Arc<Library>, ground: Ground, structures: Option<Arc<eo_structures::StructureWorld>>, seed_int: u32) -> anyhow::Result<Self> {
-        Ok(Self { walker_slots: vec![], vehicle_slots: vec![], physical: Default::default(), lib, js: AgentsJs::load()?, ground, structures, seed_int, on_decks: 0, in_bores: 0, cars: HashMap::new(), chassis_bounds: HashMap::new(), walkers: HashMap::new(), carriageways: None, moved_to_footway: 0, last_ms: 0.0, separate: false, plazas: None, decks: None, bridge_walk: None, life: FeedLifeConfig::default(), dogs: HashMap::new(), dog_sounds: vec![], last_build_time: None, last_origin: None })
+        Ok(Self { driver_eye: None, walker_slots: vec![], vehicle_slots: vec![], physical: Default::default(), lib, js: AgentsJs::load()?, ground, structures, seed_int, on_decks: 0, in_bores: 0, cars: HashMap::new(), chassis_bounds: HashMap::new(), walkers: HashMap::new(), carriageways: None, moved_to_footway: 0, last_ms: 0.0, separate: false, plazas: None, decks: None, bridge_walk: None, life: FeedLifeConfig::default(), dogs: HashMap::new(), dog_sounds: vec![], last_build_time: None, last_origin: None })
     }
 
     /// (`--npc-life`) A resident's person model and pool index: its avatar override
@@ -1278,25 +1299,53 @@ impl Feeder {
                 return Some(*c);
             }
         }
-        let (body, model) = body_hint
-            .body_name()
-            .and_then(|name| lib.model(name).map(|m| (name, m)))
-            .or_else(|| lib.traffic_model(&self.js, self.seed_int, id, kind))?;
-        let paint = self.js.pick_paint(self.seed_int, id, body);
-        let m = &lib.models[model as usize];
+        let (model, color, wheel_radius, half_base) = if kind == eo_sim::output::KIND_BICYCLE && let Some(bike) = &lib.meta.bicycle {
+            let paint = &bike.palette[(id.wrapping_add(self.seed_int) as usize) % bike.palette.len()];
+            let rig = &bike.anchors;
+            (bike.index, hex_packed(&paint.hex), f64::from(bike.wheel_radius), f64::from(rig.front_axle[2] - rig.rear_axle[2]) * 0.5)
+        } else {
+            let (body, model) = body_hint.body_name()
+                .and_then(|name| lib.model(name).map(|m| (name, m)))
+                .or_else(|| lib.traffic_model(&self.js, self.seed_int, id, kind))?;
+            let paint = self.js.pick_paint(self.seed_int, id, body);
+            let m = &lib.models[model as usize];
+            (model, hex_packed(&paint.hex), f64::from(m.wheel_radius).max(0.2), car_half_base(m))
+        };
         let c = Car {
             kind,
             body_hint,
             model,
-            color: hex_packed(&paint.hex),
-            wheel_radius: (m.wheel_radius as f64).max(0.2),
-            half_base: car_half_base(m),
+            color,
+            wheel_radius,
+            half_base,
             heading,
             time,
             steer: 0.0,
         };
         self.cars.insert(key, c);
         Some(c)
+    }
+
+    /// The exposed rider is part of the bicycle's silhouette and uses the same
+    /// citizen identity as a walking person. Parked frames have no rider.
+    fn emit_cyclist(&self, lib: &Library, car: &Car, mut body: GpuAgent, travel: f32, citizen: Option<(u32, u16)>, out: &mut Vec<GpuAgent>) -> bool {
+        let Some(bike) = &lib.meta.bicycle else { return false };
+        if car.model != bike.index { return false }
+        let crank = (travel / (bike.wheel_radius * 2.55)).rem_euclid(std::f32::consts::TAU);
+        body.scale = 1.0;
+        body.clip = crate::bicycle::VEHICLE_CLIP;
+        body.clip_phase = crank;
+        out.push(body);
+        if let Some((model, _)) = citizen.and_then(|(id, avatar)| self.citizen_person_model(lib, id, avatar)) {
+            let position = glam::Vec3::from(body.pos) + Quat::from_array(body.rot) * glam::Vec3::from(bike.anchors.saddle);
+            let mut rider = GpuAgent { pos: position.to_array(), rot: body.rot, model, scale: 1.0,
+                color: u32::MAX, flags: body.flags & !(crate::AGENT_IN_BORE - 1), ..Default::default() };
+            if crate::occupants::Posture::Pedal(crank / std::f32::consts::TAU).apply(lib, &mut rider) {
+                bike.steer_rider(&mut rider, body.steer);
+                out.push(rider);
+            }
+        }
+        true
     }
 
     fn vehicle_footprint(&mut self, lib: &Library, car: Car, pos: [f32; 3], rot: [f32; 4], heading: [f64; 2]) -> VehicleFootprint {
@@ -1341,7 +1390,7 @@ impl Feeder {
     /// The corridor layer's vehicles and walkers (eo-sim `corridor`): placed
     /// where the corridor puts them (its centreline carries the height and
     /// grade). Walkers use the drawn sidewalk at that level. Both carry `AGENT_CORRIDOR`.
-    fn build_corridor(&mut self, frame: &Frame, lib: &Library, blink: bool, out: &mut Vec<GpuAgent>, crowd: &mut CrowdFrame) {
+    fn build_corridor(&mut self, frame: &Frame, lib: &Library, blink: bool, out: &mut Vec<GpuAgent>, crowd: &mut CrowdFrame, drivers: &mut Vec<DriverCandidate>) {
         const REGION: usize = usize::MAX;
         for a in &frame.corridor {
             let key = (REGION, a.id);
@@ -1363,7 +1412,7 @@ impl Feeder {
                     crowd.vehicles.push(self.vehicle_footprint(lib, car, pos, rot, [s, c]));
                 }
                 self.vehicle_slots.push(VehicleSlot { id, index: out.len() });
-                out.push(GpuAgent {
+                let body = GpuAgent {
                     pos,
                     model: car.model,
                     rot,
@@ -1375,7 +1424,12 @@ impl Feeder {
                     scale: eo_data::groundscale::vehicles() as f32,
                     clip_phase: 0.0,
                     clip: 0,
-                });
+                };
+                if a.kind == eo_sim::output::KIND_BICYCLE && self.emit_cyclist(lib, &car, body, a.anim, (a.flags & eo_sim::output::FLAG_PARKED == 0).then_some((a.id, AVATAR_DEFAULT)), out) { continue; }
+                out.push(body);
+                if let Some(eye) = self.driver_eye && a.flags & eo_sim::output::FLAG_PARKED == 0 {
+                    consider_driver(drivers, eye, *out.last().unwrap(), a.id, AVATAR_DEFAULT);
+                }
             } else if !lib.meta.people_models.is_empty() {
                 let route_y = f64::from(y);
                 let y = self.bridge_walk.as_ref()
@@ -1443,6 +1497,7 @@ impl Feeder {
         // (`FeedLifeConfig::skinned_dogs`) the dogs, drawn once their owners are, and the owners by (region, citizen).
         let mut dogs: Vec<PendingDog> = vec![];
         let mut owners: HashMap<(usize, u32), usize> = HashMap::new();
+        let mut drivers = Vec::new();
         for (ri, r) in frame.regions.iter().enumerate() {
             let [ox, oz] = r.origin;
             // (`--npc-life`) the residents' side channels by id; empty without it.
@@ -1453,6 +1508,7 @@ impl Feeder {
             } else {
                 r.npc_rich.iter().filter(|nr| nr.walker_id != ID_NONE).map(|nr| (nr.walker_id, nr)).collect()
             };
+            let mut transferring_cars = HashMap::new();
             for (vi, a) in r.vehicles.iter().enumerate() {
                 let key = (ri, a.id);
                 let vrich = if veh_rich.is_empty() { None } else { veh_rich.get(&a.id).copied() };
@@ -1511,7 +1567,7 @@ impl Feeder {
                 // (the level rides in the instance flags; the renderer gets the lamp, strobe & incident FX flags.)
                 let flags = pack_vehicle_gpu_flags(sim_flags, a.kind, blink, strobe, bore, false, r.incident_fx_for(vi));
                 self.vehicle_slots.push(VehicleSlot { id, index: out.len() });
-                out.push(GpuAgent {
+                let body = GpuAgent {
                     pos,
                     model: car.model,
                     rot: rotation,
@@ -1523,7 +1579,27 @@ impl Feeder {
                     scale: eo_data::groundscale::vehicles() as f32, // the trial's visual vehicle scale, 1.0 unless set
                     clip_phase: door_open,
                     clip: 0,
-                });
+                };
+                if a.kind == eo_sim::output::KIND_BICYCLE {
+                    let cyclist = match vrich {
+                        Some(v) => (v.seated_driver_citizen_id != ID_NONE).then_some((v.seated_driver_citizen_id, v.driver_avatar_override)),
+                        None => (a.flags & eo_sim::output::FLAG_PARKED == 0).then_some((a.id, AVATAR_DEFAULT)),
+                    };
+                    if self.emit_cyclist(&lib, &car, body, a.anim, cyclist, out) { continue; }
+                }
+                out.push(body);
+                if let Some(eye) = self.driver_eye {
+                    let drawn = *out.last().unwrap();
+                    if let Some(v) = vrich {
+                        if v.seated_driver_citizen_id != ID_NONE {
+                            consider_driver(&mut drivers, eye, drawn, v.seated_driver_citizen_id, v.driver_avatar_override);
+                        } else if eye.distance_squared(drawn.pos.into()) <= crate::occupants::DRIVER_RADIUS_M.powi(2) {
+                            transferring_cars.insert(a.id, drawn);
+                        }
+                    } else if a.flags & eo_sim::output::FLAG_PARKED == 0 && !matches!(a.kind, eo_sim::output::KIND_BICYCLE | eo_sim::output::KIND_MOTORCYCLE) {
+                        consider_driver(&mut drivers, eye, drawn, a.id, AVATAR_DEFAULT);
+                    }
+                }
             }
             if lib.meta.people_models.is_empty() {
                 continue;
@@ -1584,7 +1660,7 @@ impl Feeder {
                             }
                         } else {
                             let (mut m, mut pool) = self.citizen_person_model(&lib, cid, nr.avatar_override).unwrap_or((lib.meta.people_models[0], 0));
-                            if nr.avatar_override == AVATAR_DEFAULT && self.separate && lib.meta.people_models.len() > 1 {
+                            if (self.driver_eye.is_none() || nr.vehicle_id == ID_NONE) && nr.avatar_override == AVATAR_DEFAULT && self.separate && lib.meta.people_models.len() > 1 {
                                 // (`--crowd`) no twins in sight, as for the ambient walkers.
                                 let fams = &lib.meta.people_models;
                                 let near = |cand: u32| self.walkers.iter().any(|(kk, o)| kk.0 == ri && o.model == cand && (o.at[0] - sx).hypot(o.at[1] - sz) < TWIN_RADIUS_M);
@@ -1804,10 +1880,26 @@ impl Feeder {
                     clip_phase,
                     clip,
                 });
+                if in_car_access && let Some(nr) = rich
+                    && let Some(car) = transferring_cars.get(&nr.vehicle_id)
+                    && let Some(cabin) = lib.meta.driver_cabins.get(&car.model) {
+                    let a = out.last_mut().unwrap();
+                    let entering = nr.car_access == CarAccessPhase::EnterCar;
+                    let progress = if entering { nr.car_access_progress / eo_sim::life::ENTER_SEAT_FRAC }
+                        else { (1.0 - nr.car_access_progress) / (1.0 - eo_sim::life::EXIT_SEAT_FRAC) };
+                    let phase = 0.78 * progress.clamp(0.0, 1.0);
+                    let sit = crate::occupants::settling(phase);
+                    let rotation = Quat::from_array(car.rot);
+                    let cushion = glam::Vec3::from(car.pos) + rotation * (glam::Vec3::from(cabin.seat) * car.scale);
+                    a.pos = (glam::Vec3::from(a.pos).lerp(cushion, sit) + rotation * crate::occupants::sill_offset(sit) * a.scale).to_array();
+                    let side = lib.models[car.model as usize].driver_door[0].signum();
+                    a.rot = (rotation * Quat::from_rotation_y(-side * std::f32::consts::FRAC_PI_2 * (1.0 - sit))).to_array();
+                    crate::occupants::Posture::car_entry(phase, cabin.seat[1]).apply(&lib, a);
+                }
             }
         }
         if !frame.corridor.is_empty() {
-            self.build_corridor(frame, &lib, blink, out, &mut crowd);
+            self.build_corridor(frame, &lib, blink, out, &mut crowd, &mut drivers);
         }
         // (`--pigeons`) the rock pigeons, wings folded on the ground and spread in the air.
         if !frame.fauna.is_empty() {
@@ -1828,6 +1920,17 @@ impl Feeder {
                 let npc = out[i];
                 if let Some(prop) = crate::props::emit_handheld_prop(&lib, &npc, kind, None, ground_y) {
                     out.push(prop);
+                }
+            }
+        }
+        for driver in drivers {
+            if let Some((model, _)) = self.citizen_person_model(&lib, driver.citizen, driver.avatar) {
+                let shape = eo_sim::rng::keyed_random(&format!("citizen-{}", driver.citizen), "civilian-height") * 2.0 - 1.0;
+                let scale = ((1.0 + 0.04 * shape) * eo_data::groundscale::people()) as f32;
+                if let Some(mut body) = crate::occupants::seated(&lib, &driver.car, model, scale) {
+                    body.clip = crate::occupants::CABIN_CLIP;
+                    body.flags = driver.car.flags & (crate::AGENT_IN_BORE | (crate::BORE_DEPTH_MAX_Q << crate::BORE_DEPTH_SHIFT));
+                    out.push(body);
                 }
             }
         }
@@ -2014,7 +2117,7 @@ pub struct FeedOutput {
 
 #[derive(Default)]
 struct FeedMail {
-    input: Option<(Frame, TrafficPoses)>,
+    input: Option<(Frame, TrafficPoses, Option<glam::Vec3>)>,
     output: Option<FeedOutput>,
     build_ms: f64,
     moved: usize,
@@ -2033,7 +2136,7 @@ impl FeedThread {
             .spawn(move || {
                 let mut buf: Vec<GpuAgent> = vec![];
                 loop {
-                    let ((frame, physical), seq) = {
+                    let ((frame, physical, eye), seq) = {
                         let mut m = s.0.lock().unwrap();
                         while m.input.is_none() && !m.shutdown {
                             m = s.1.wait(m).unwrap();
@@ -2045,6 +2148,7 @@ impl FeedThread {
                     };
                     buf.clear();
                     feeder.physical = physical;
+                    feeder.driver_eye = eye;
                     feeder.build(&frame, &mut buf);
                     let mut m = s.0.lock().unwrap();
                     m.output = Some(FeedOutput {
@@ -2068,8 +2172,12 @@ impl FeedThread {
     }
 
     pub fn post_with_traffic(&self, frame: Frame, physical: TrafficPoses) -> u64 {
+        self.post_visible(frame, physical, None)
+    }
+
+    pub fn post_visible(&self, frame: Frame, physical: TrafficPoses, eye: Option<glam::Vec3>) -> u64 {
         let mut m = self.shared.0.lock().unwrap();
-        m.input = Some((frame, physical));
+        m.input = Some((frame, physical, eye));
         m.posted += 1;
         self.shared.1.notify_one();
         m.posted

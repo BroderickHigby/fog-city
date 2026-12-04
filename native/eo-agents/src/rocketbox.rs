@@ -359,6 +359,7 @@ pub enum BakeSrc<'a> {
     /// take, `Role::layer`, for this skeleton).
     Clip { clip: &'a RbClip, role: &'a Role, frames: u32, layer: Option<&'a RbClip> },
     /// A 100STYLE gait cycle, retargeted (`WALK_FRAMES + 1` stored, closed).
+    Vehicle { standing: &'a RbClip, seated: &'a RbClip },
     Style { cycle: &'a StyleCycle },
 }
 
@@ -372,7 +373,7 @@ pub struct Baked {
     pub nods: Vec<Option<(f32, f32)>>,
 }
 
-type Pose = (Vec<Vec3>, Vec<Quat>);
+pub(crate) type Pose = (Vec<Vec3>, Vec<Quat>);
 
 /// the pose of the `JOINTS` from the avatar's own node
 /// rotations (the root at rest, the pelvis at `pelvis_t`), in the cooked frame.
@@ -839,10 +840,16 @@ pub fn bake_list_rich(sk: &BipSkeleton, srcs: &[BakeSrc], relaxed: Option<&[Quat
                 }
                 out
             }
+            BakeSrc::Vehicle { standing, seated } => {
+                let mut stand = clip_pose_at(sk, standing, 1.0)?;
+                let lift = lift_of(sk, std::slice::from_ref(&stand));
+                for p in &mut stand.0 { p.y += lift; }
+                crate::occupants::bake(sk, stand, clip_pose_at(sk, seated, 2.0)?)
+            }
         };
-        let is_lounge = matches!(src, BakeSrc::Clip { role, .. } if role.edit.is_lounge());
-        out.nods.push(if steady && !is_lounge { steady_head(sk, &mut frames) } else { None });
-        let lift = if is_lounge { 0.0 } else { lift_of(sk, &frames) };
+        let retain_root = matches!(src, BakeSrc::Vehicle { .. }) || matches!(src, BakeSrc::Clip { role, .. } if role.edit.is_lounge());
+        out.nods.push(if steady && !retain_root { steady_head(sk, &mut frames) } else { None });
+        let lift = if retain_root { 0.0 } else { lift_of(sk, &frames) };
         out.lifts.push(lift);
         out.strides.push(if matches!(src, BakeSrc::Style { .. }) { stride_of(sk, &frames, lift) } else { None });
         for (p, r) in &frames {

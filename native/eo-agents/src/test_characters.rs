@@ -205,12 +205,18 @@ pub struct Rig {
     order: Vec<usize>,
     skin: Vec<(usize, Mat4)>,
     root: usize,
+    hip: Option<usize>,
     clips: Vec<Motion>,
     names: HashMap<String, usize>,
     pub motorcycle: bool,
 }
 
 impl Pose {
+    /// Centre of the sampled hips in the avatar's own frame.
+    pub fn hip(&self, rig: &Rig) -> Option<Vec3> {
+        Some(self.world.get(rig.hip?)?.transform_point3(Vec3::ZERO))
+    }
+
     pub fn start_blend(&mut self) {
         self.previous.clone_from(&self.current);
     }
@@ -455,11 +461,16 @@ pub(crate) fn cook(selection: &Selection) -> Result<CookedBody> {
         names.contains_key(if motorcycle { "idle" } else { "rifle-idle" }),
         "character pack has no idle"
     );
+    let hip = nodes.iter().position(|node| {
+        let name = node.name.rsplit(':').next().unwrap_or(&node.name);
+        name.eq_ignore_ascii_case("pelvis") || name.eq_ignore_ascii_case("hips")
+    });
     let rig = Rig {
         nodes,
         order,
         skin,
         root,
+        hip,
         clips,
         names,
         motorcycle,
