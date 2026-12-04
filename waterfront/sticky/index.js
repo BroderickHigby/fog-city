@@ -80,6 +80,11 @@ body.sticky-finish #race-card,body.sticky-finish #race-count{display:none!import
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
+/** The player's place on the opening race's grid (Beach St by Pier 39): { x, z, heading }, or null without the course. */
+export function openingGrid(roads) {
+  try { return roads ? gridSlots(buildCourse(roads, OPENING_COURSE))[3] : null; } catch { return null; }
+}
+
 export function attachSticky(ctx) {
   const { $, race, meter, roads, params = new URLSearchParams(location.search), touch = null, get, act } = ctx;
   let storage = ctx.storage;
@@ -124,7 +129,11 @@ export function attachSticky(ctx) {
     drive?.classList.add('quiet'); // (Race is the one first choice)
     introRace.onclick = () => { act.chooseMode('driver'); startOpening(); };
     // the game opens on the grid: the taxi stands on Beach St by Pier 39
-    if (opening.grid) act.place({ x: opening.grid.x, z: opening.grid.z, heading: opening.grid.heading });
+    // (main.js starts the game there already; this is for a page that started somewhere else. The grid's street
+    // has no kerb-parked cars from now: the menu's picture is the clear road the race runs on.)
+    const at = get().car;
+    if (opening.grid && Math.hypot(at.x - opening.grid.x, at.z - opening.grid.z) > 1) act.place({ x: opening.grid.x, z: opening.grid.z, heading: opening.grid.heading });
+    race.clearKerbs?.('opening');
     const itin = document.querySelector('#intro .itinerary');
     if (itin) itin.textContent = 'Pier 39 · The Embarcadero · Ferry Building';
   }

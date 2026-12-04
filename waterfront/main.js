@@ -90,7 +90,8 @@ import { createWetPavement } from './wet-pavement/wet-pavement.js';
 import { createHarborGrade } from './harbor-grade/index.js';
 import { createFreeFlight } from './free-flight.js';
 import { attachQaRide } from './qa-ride/index.js';
-import { attachSticky } from './sticky/index.js';
+import { attachSticky, openingGrid } from './sticky/index.js';
+import { openingWanted } from './sticky/opening-course.mjs';
 import { attachLivelyFares } from './lively-fares/index.js';
 import { attachTrailer } from './trailer/index.js';
 import { attachDaily } from './daily/index.js';
@@ -313,7 +314,11 @@ async function start() {
   const surveyViewer = reviewCamera !== sight || sight?.streamFromEye ? { x: reviewCamera.eye[0], z: reviewCamera.eye[2], speed: 0 } : null;
   // ?tune=today|race|hot (Race Dax feel switch): starts before the Beach St, Mason St and Bay St corners.
   const tuneSwitch = tuneParam(params);
-  const viewName=sight?.start ?? params.get('view') ?? (tuneSwitch ? 'race-corners' : null);
+  // (first-race polish 2026-12-03: a page that names no start opens on the first race's grid, Beach St by
+  // Pier 39. The city loads there once and the menu shows that street; before, it loaded a random street
+  // and then moved the taxi to the grid.)
+  const openingStart = !sight && !sightId && !params.get('view') && !tuneSwitch && openingWanted(params) ? openingGrid(roads) : null;
+  const viewName=sight?.start ?? params.get('view') ?? (tuneSwitch ? 'race-corners' : null) ?? (openingStart ? 'wharf' : null);
   const randomEntry = !viewName && !sightId;
   const inlandIds=Object.keys(cityStarts);
   const startId=randomEntry && Math.random()<.5 ? inlandIds[Math.floor(Math.random()*inlandIds.length)] : viewName;
@@ -367,7 +372,7 @@ async function start() {
   const occupied = (x,z) => !parked.open(x,z,9) || traffic.vehicles.some(v=>Math.hypot(v.state.x-x,v.state.z-z)<12);
   const initial = cityStart ? cityStart.s : randomEntry ? randomStart(world,route,occupied) : fortView ? approach.length - 155 : startPositions[viewName] ?? 24;
   const shoreStart=bank ? makeCar(bank.xz[0],bank.xz[1],-Math.PI/2,ground(...bank.xz)) : null;
-  const localStart=shoreStart ?? (cityStart ? spawnCab(world,cityStart.route,cityStart.s) : stunts.start(viewName) ?? fortMasonStart(viewName,world,route) ?? aquaticParkStart(viewName,world));
+  const localStart=shoreStart ?? (openingStart ? makeCar(openingStart.x,openingStart.z,openingStart.heading,ground(openingStart.x,openingStart.z)) : null) ?? (cityStart ? spawnCab(world,cityStart.route,cityStart.s) : stunts.start(viewName) ?? fortMasonStart(viewName,world,route) ?? aquaticParkStart(viewName,world));
   let car = localStart ?? spawnCab(world, approach || route, initial),
     pos = route.nearest(car.x, car.z);
   // ?cab=<sports id> starts in that sports car; the taxi waits 8 m behind it.

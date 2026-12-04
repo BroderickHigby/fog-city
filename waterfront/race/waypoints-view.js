@@ -132,7 +132,8 @@ export function createWaypoints({ scene, route, world, ground, from, to, camera 
     p.set(b.x, b.ground + b.y, b.z); sc.set((b.side > 0 ? 1 : -1) * k, k, k);
     boardMesh.setMatrixAt(i, k < .02 ? m.makeScale(0, 0, 0) : m.compose(p, q, sc));
   };
-  const info = { corners: corners.length, boards: boards.length, gates: gates.length, raised: boards.filter((b) => b.y > B.y).length, next: -1, turn: null, back: null };
+  // (meshes: everything drawn for the waypoints, by name: the boards and the gates, nothing under them)
+  const info = { meshes: [boardMesh.name, gateMesh.name], corners: corners.length, boards: boards.length, gates: gates.length, raised: boards.filter((b) => b.y > B.y).length, next: -1, turn: null, back: null };
 
   return {
     corners, boards, gates, info: () => ({ ...info, shown }),

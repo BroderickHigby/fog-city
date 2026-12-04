@@ -46,7 +46,8 @@ export function leavesForRace(v, near, course) {
 export function yieldToRacers(traffic, racers) {
   if (!traffic?.update || traffic.update.racers) return;
   const update = traffic.update;
-  const wrapped = (contacts, player, tick, people) => update(contacts, player, tick, people, racers());
+  // (any later argument of traffic.update goes through untouched)
+  const wrapped = (contacts, player, tick, people, _others, ...rest) => update(contacts, player, tick, people, racers(), ...rest);
   wrapped.racers = true;
   traffic.update = wrapped;
 }

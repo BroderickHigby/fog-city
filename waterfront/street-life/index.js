@@ -24,7 +24,9 @@ import { createRealCars, REAL_CAR_RANGE_M, REAL_CAR_MAX, realCarZone } from './r
 import '../marina-boulevard/car-zone.mjs';   // registers the Marina Boulevard real-car zone
 
 /** 3D distances (camera to piece) at which each form shows. */
-export const RANGES = Object.freeze({ facadeNear: 150, smallNear: 110, facadeFar: 420, carNear: 80, carFar: 380, realNear: REAL_CAR_RANGE_M });
+// (carNear 80 -> 170, first-race polish 2026-12-03: past 80 m a kerb car was the 20-triangle far form, a plain dark
+// box in the open lots along The Embarcadero; the 150-triangle car with wheels, glass and lamps now holds to 170 m)
+export const RANGES = Object.freeze({ facadeNear: 150, smallNear: 110, facadeFar: 420, carNear: 170, carFar: 380, realNear: REAL_CAR_RANGE_M });
 const SMALL = new Set(['door', 'stairs', 'garage', 'awning', 'shopfront']);
 const TREE_RADIUS = 900, TREE_STEP = 150;
 const REFRESH_M = 10;
