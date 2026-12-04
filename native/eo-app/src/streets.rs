@@ -76,6 +76,11 @@ pub fn cc0_survey(city: &City) {
         .unwrap_or_default();
     eprintln!("cc0: decal survey: {} shopfront points, {} storm-drain inlets", shops.len(), drains.len());
     eo_render::cc0_decals::set_points(shops, drains);
+    let gdecals = eo_render::garage_stalls::floor_decals(city);
+    if !gdecals.is_empty() {
+        eprintln!("cc0: garage floor decals: {} records", gdecals.len());
+        eo_render::cc0_decals::set_garage_decals(gdecals);
+    }
 }
 
 /// Wire `eo_street::TileMesh::semantics` (populated when `--streetscape` is active)

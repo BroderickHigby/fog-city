@@ -553,6 +553,212 @@ fn apron_triangles(poly: &[[f64; 2]], y: f32, color: u32, verts: &mut Vec<Vertex
     }
 }
 
+/// How far out of a garage portal the street's paving is looked for (a sidewalk's width and
+/// the frontage the ground plan's scale can leave between it and a facade), and the step.
+const DRIVEWAY_REACH_M: f64 = 6.0;
+const DRIVEWAY_STEP_M: f64 = 0.1;
+
+/// A kit building planned as its tiles draw it: `pipeline::plan_building` at `base_y`, and a
+/// garage (`--garage-structures`, archetype `parking-structure`) fitted to its streets (eo-kit
+/// `parking_structure`): at three stations across each portal, the street's paving where it
+/// begins out of the facade; the ground deck's floor and the deck each portal opens on that
+/// let the most portals in (`choose_decks`: a hill garage's upper streets meet upper decks;
+/// the floor moves a storey at most); the open bays walled up to the ground where a hill
+/// rises against the garage (the ground outside each bay, `walls_bay`); then the plan again
+/// with that site (`garages::with_site`) and its aprons and driveways (`add_aprons`, the ground
+/// deck's on fill to the foundation). The floor drawn is the plan's `base_y`. The drawn mesh,
+/// the decks' collision and the cars parked on them all plan here.
+pub fn plan_kit_building(kc: &KitCity, streets: Option<&eo_street::StreetWorld>, b: u32, base_y: f64) -> Option<eo_kit::pipeline::Planned> {
+    use eo_kit::archetypes::parking_structure as ps;
+    let rec = kc.records.get(b as usize)?;
+    let mut planned = eo_kit::pipeline::plan_building(rec, &kc.world, b, base_y)?;
+    let (Some(sw), Some(reg)) = (streets.filter(|_| planned.classified.archetype == eo_kit::classify::PARKING_STRUCTURE), eo_kit::garages::registry()) else {
+        return Some(planned);
+    };
+    let edge = |i: usize| planned.frame.edges.iter().find(|e| e.index == i);
+    let portals = ps::portals(&planned.plan);
+    let mut levels: Vec<ps::PortalLevel> = portals
+        .iter()
+        .filter_map(|p| {
+            let e = edge(p.edge)?;
+            // out from the facade to where the street's paving begins (`DRIVEWAY_REACH_M` at
+            // most; the drawn surface `walk_probe_m` out where none is found)
+            let stations: Vec<(f64, f64)> = [0.25, 0.5, 0.75]
+                .iter()
+                .map(|t| {
+                    let s = p.s0 + (p.s1 - p.s0) * t;
+                    let mut d = DRIVEWAY_STEP_M;
+                    while d <= DRIVEWAY_REACH_M {
+                        let (x, z) = e.basis.at(s, d);
+                        if let Some(y) = sw.paved_at(x, z) {
+                            return (d - DRIVEWAY_STEP_M, y);
+                        }
+                        d += DRIVEWAY_STEP_M;
+                    }
+                    let (x, z) = e.basis.at(s, sw.o.walk_probe_m);
+                    (0.0, sw.surface_at(x, z, Some(e.basis.n)))
+                })
+                .collect();
+            let reach = stations.iter().map(|q| q.0).fold(0.0, f64::max);
+            let outside_y = stations.iter().map(|q| q.1).sum::<f64>() / stations.len() as f64;
+            Some(ps::PortalLevel { edge: p.edge, s0: p.s0, s1: p.s1, outside_y, reach, deck: 0 })
+        })
+        .collect();
+    let choice = ps::choose_decks(&planned.plan, &planned.frame, &levels, reg.portal_clearance, reg.floor_to_floor);
+    let floor0 = planned.plan.storeys.first().map(|s| s.y0).unwrap_or(0.0);
+    let mut site = eo_kit::garages::Site::default();
+    for ((lv, p), d) in levels.iter_mut().zip(&portals).zip(&choice.decks) {
+        lv.deck = d.unwrap_or(0);
+        if lv.deck > 0 {
+            site.portal_decks.insert((p.edge, p.bay), (lv.deck, ps::throat_sill(&planned.plan, lv.outside_y, choice.base_y, lv.deck)));
+        }
+    }
+    // the ground outside each bay, over the ground deck's floor (the highest of three stations)
+    for er in &planned.plan.edges {
+        let Some(e) = edge(er.index) else { continue };
+        for bay in &er.bays {
+            let g = [0.1, 0.5, 0.9]
+                .iter()
+                .map(|t| {
+                    let (x, z) = e.basis.at(bay.s0 + (bay.s1 - bay.s0) * t, sw.o.walk_probe_m);
+                    sw.surface_at(x, z, Some(e.basis.n))
+                })
+                .fold(f64::MIN, f64::max)
+                - (choice.base_y + floor0);
+            if ps::walls_bay(g) {
+                site.bay_grade.insert((er.index, bay.index), g);
+            }
+        }
+    }
+    if !site.is_empty() || (choice.base_y - base_y).abs() > 1e-9 {
+        planned = eo_kit::garages::with_site(&rec.key, site, || eo_kit::pipeline::plan_building(rec, &kc.world, b, choice.base_y))?;
+    }
+    // the ground deck and its aprons on fill down to the foundation's bottom
+    let fill = kit_floor(kc, sw, b).1.bottom_y;
+    ps::add_aprons(&mut planned.plan, &planned.frame, &levels, Some(fill));
+    // (`--garage-deck-finish`) the stalls' lines on every deck
+    crate::garage_stalls::place_pillars(&mut planned, rec); // (`--garage-pillars`) the columns where the stalls put them
+    crate::garage_ceiling::build(&mut planned, rec); // (`--garage-ceiling`) the beams over them, the services, the conduit
+    crate::garage_stalls::letter_signs(&mut planned); // (`--garage-cores`) the lift lobbies' signs' words
+    crate::garage_stalls::paint(&mut planned, rec, sw.o.marking_lift);
+    Some(planned)
+}
+
+/// A footprint (a simple polygon) as convex pieces of at most four corners: its triangulation,
+/// each triangle joined with a neighbour across a shared side where the quad is convex (a
+/// triangle repeats its last corner).
+pub fn convex_pieces(ring: &[[f64; 2]]) -> Vec<[[f64; 2]; 4]> {
+    let mut ear = earcut::Earcut::<f64>::new();
+    let mut idx: Vec<u32> = vec![];
+    ear.earcut(ring.iter().copied(), &[] as &[u32], &mut idx);
+    let tris: Vec<[usize; 3]> = idx.chunks_exact(3).map(|t| [t[0] as usize, t[1] as usize, t[2] as usize]).collect();
+    let convex = |q: [[f64; 2]; 4]| {
+        let turn = |a: [f64; 2], b: [f64; 2], c: [f64; 2]| (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+        let t: Vec<f64> = (0..4).map(|i| turn(q[i], q[(i + 1) % 4], q[(i + 2) % 4])).collect();
+        t.iter().all(|v| *v > 1e-9) || t.iter().all(|v| *v < -1e-9)
+    };
+    let mut used = vec![false; tris.len()];
+    let mut out = vec![];
+    for i in 0..tris.len() {
+        if used[i] {
+            continue;
+        }
+        used[i] = true;
+        let t = tris[i];
+        let mut piece = None;
+        'join: for j in (i + 1)..tris.len() {
+            if used[j] {
+                continue;
+            }
+            for k in 0..3 {
+                // t's side (a, b) shared with j, and the corners opposite it
+                let (a, b, c) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
+                let u = tris[j];
+                if u.contains(&a) && u.contains(&b) {
+                    let d = *u.iter().find(|&&v| v != a && v != b).unwrap();
+                    let q = [ring[c], ring[a], ring[d], ring[b]];
+                    if convex(q) {
+                        used[j] = true;
+                        piece = Some(q);
+                        break 'join;
+                    }
+                }
+            }
+        }
+        out.push(piece.unwrap_or([ring[t[0]], ring[t[1]], ring[t[2]], ring[t[2]]]));
+    }
+    out
+}
+
+/// The parking garages' excavations (`--garage-structures`): a garage the kit draws as a
+/// parking structure stands on its own ground deck and walls, so the terrain inside its
+/// footprint is cut out exactly, as a tunnel portal's canopy is (eo-structures `TerrainCut`,
+/// `canopy`: the renderer's terrain and the collision heightfield leave out what is inside and
+/// keep the ground outside up to the footprint's edge), and a hillside stands against its
+/// walled bays. Each footprint is cut as its convex pieces (`convex_pieces`). A cut's floor (a
+/// query's fallback inside the hole) is a storey under the lowest drawn ground round the
+/// footprint, as low as the garage's ground deck can stand. `skip(key)`: the records the kit
+/// does not draw (authored, claimed, excluded). None without the rule, or with
+/// `--no-garage-excavation`.
+pub fn garage_terrain_cuts(city: &eo_data::City, sw: &eo_street::StreetWorld, skip: &dyn Fn(&str) -> bool) -> Vec<eo_structures::TerrainCut> {
+    let Some(reg) = eo_kit::garages::registry().filter(|_| eo_kit::garages::enabled() && GARAGE_EXCAVATION.load(Ordering::Relaxed)) else { return vec![] };
+    let mut out = vec![];
+    for b in &city.buildings {
+        let key = b.id.trim_start_matches("sf-building-");
+        if !reg.garages.contains_key(key) || skip(key) {
+            continue;
+        }
+        let mut ring: Vec<[f64; 2]> = b.points.chunks_exact(2).map(|p| [p[0], p[1]]).collect();
+        if ring.len() > 1 && ring.first() == ring.last() {
+            ring.pop();
+        }
+        if ring.len() < 3 {
+            continue;
+        }
+        let floor = sw.street_front_floor(&ring, None).y - reg.floor_to_floor;
+        for (i, q) in convex_pieces(&ring).into_iter().enumerate() {
+            let min = [0, 1].map(|k| q.iter().map(|p| p[k]).fold(f64::INFINITY, f64::min));
+            let max = [0, 1].map(|k| q.iter().map(|p| p[k]).fold(f64::NEG_INFINITY, f64::max));
+            out.push(eo_structures::TerrainCut { chain: GARAGE_CUT_CHAIN, s0: i as f64, s1: i as f64, ring: q.to_vec(), floor, min, max, canopy: true, buried_roof: None });
+        }
+    }
+    out
+}
+
+static GARAGE_EXCAVATION: AtomicBool = AtomicBool::new(true);
+
+/// (`--no-garage-excavation`) Leave the terrain inside the garages' footprints (as before the
+/// excavation): `garage_terrain_cuts` gives none.
+pub fn set_garage_excavation(on: bool) {
+    GARAGE_EXCAVATION.store(on, Ordering::Relaxed);
+}
+
+/// The chain the garages' cuts name: none of the structures' (a tunnel's open cut only joins the
+/// canopies of its own chain).
+pub const GARAGE_CUT_CHAIN: u32 = u32::MAX;
+
+/// The spans of a garage's facade where its foundation skirt stops under an apron that runs
+/// down to a street below the ground deck: (facade points at the portal's ends, the skirt's top
+/// there: the apron's underside at the facade, so its mouth shows). None for every other building.
+pub fn apron_skirt_cuts(planned: &eo_kit::pipeline::Planned) -> Vec<([f32; 2], [f32; 2], f32)> {
+    let Some(aprons) = planned.plan.extra.get("archetype").and_then(|a| a.get("aprons")).and_then(|v| v.as_array()) else { return vec![] };
+    aprons
+        .iter()
+        .filter_map(|ap| {
+            let edge = ap.get("edge")?.as_u64()? as usize;
+            let (s0, s1) = (ap.get("s")?.get(0)?.as_f64()?, ap.get("s")?.get(1)?.as_f64()?);
+            let (out, deck, under) = (ap.get("outsideY")?.as_f64()?, ap.get("deckY")?.as_f64()?, ap.get("underY")?.as_f64()?);
+            // (the ground deck's: an upper deck's apron stands over the skirt)
+            if out >= deck || ap.get("deck").and_then(|d| d.as_u64()).unwrap_or(0) != 0 {
+                return None;
+            }
+            let e = planned.frame.edges.iter().find(|e| e.index == edge)?;
+            let (a, b) = (e.basis.at(s0, 0.0), e.basis.at(s1, 0.0));
+            Some(([a.0 as f32, a.1 as f32], [b.0 as f32, b.1 as f32], under as f32))
+        })
+        .collect()
+}
+
 /// a cheap estimate of a kit building's street-front floor for its
 /// far box (no plan, no street mesh: the analytic street corridors only).
 /// From the middle of each footprint edge, step outward until a street's paved
@@ -1030,11 +1236,13 @@ pub fn cook_tile(ctx: &CookContext, tile: u32) -> ([Pack; 2], CookStats) {
             }
             None => (set.base_y[i] as f64, None, None),
         };
-        let planned = eo_kit::pipeline::plan_building(&kc.records[i], &kc.world, b, base_y);
+        let planned = plan_kit_building(kc, set.streets.as_deref(), b, base_y);
         let Some(planned) = planned else {
             st.unplanned += 1;
             continue;
         };
+        // (a garage's decks may stand over the street-front floor: `plan_kit_building`)
+        let base_y = if planned.plan.base_y.is_nan() { base_y } else { planned.plan.base_y };
         st.buildings += 1;
         // (`--front-yards`) the front yard's driveways, paths, beds and lawn (none without it)
         let yard = set.streets.as_ref().and_then(|sw| crate::front_yard::plan(&planned, sw, b));
@@ -1075,8 +1283,10 @@ pub fn cook_tile(ctx: &CookContext, tile: u32) -> ([Pack; 2], CookStats) {
             let mut tier_a_indices: Vec<u32> = Vec::new();
             let (mut ta_mn, mut ta_mx) = ([f32::MAX; 3], [f32::MIN; 3]);
             for (gi, (name, tint, sink)) in mesh.groups.iter().enumerate() {
-                // a lit sign face's glow code (eo-kit clutter.rs; none without `--facade-clutter`).
-                let glow = mesh.glow.get(gi).copied().unwrap_or(0) as u32;
+                // a lit sign face's glow code (eo-kit clutter.rs; none without `--facade-clutter`);
+                // (`--garage-lights`) a garage luminaire's lens: its own code (garage_lights.rs)
+                let lens = planned.classified.archetype == eo_kit::classify::PARKING_STRUCTURE && eo_kit::pipeline::base_material_name(name) == "lamp-lens";
+                let glow = if lens { crate::garage_lights::GLOW_CODE as u32 } else { mesh.glow.get(gi).copied().unwrap_or(0) as u32 };
                 // (stage S1) a lettered sign's vertex bytes (rgb, the normal's y and w; draw.wgsl `sgn_decode`).
                 let letters = mesh.letters.get(gi).filter(|l| !l.is_empty() && l.len() == sink.positions.len());
                 let base = eo_kit::pipeline::base_material_name(name);
@@ -1087,7 +1297,8 @@ pub fn cook_tile(ctx: &CookContext, tile: u32) -> ([Pack; 2], CookStats) {
                         fallback
                     }
                 };
-                let rgb = tint.unwrap_or(0xffffff);
+                // (a material painted after its `@`: the garages' marks, columns and bays)
+                let rgb = tint.or_else(|| eo_kit::pipeline::material_tint(name)).unwrap_or(0xffffff);
                 let color = ((rgb >> 16) & 255) | (((rgb >> 8) & 255) << 8) | ((rgb & 255) << 16) | ((pal as u32) << 24);
                 let first_vertex = pack.vertices.len() as u32 - vertex_start;
                 let split_start = pack.indices.len() as u32;
@@ -1199,7 +1410,8 @@ pub fn cook_tile(ctx: &CookContext, tile: u32) -> ([Pack; 2], CookStats) {
                 let color = 0xd8d8d8 | ((skirt_pal as u32) << 24);
                 let mut sv = vec![];
                 let mut si = vec![];
-                crate::scene::skirt_quads(&ring, base_y as f32, bottom as f32, color, &mut sv, &mut si);
+                // (a garage's aprons down to a street below its deck: the skirt stops at the street there)
+                crate::scene::skirt_quads_cut(&ring, base_y as f32, bottom as f32, &apron_skirt_cuts(&planned), color, &mut sv, &mut si);
                 if eo_street::grounding::hillside_grounding_enabled()
                     && let Some(sw) = &set.streets
                 {
@@ -1367,6 +1579,13 @@ pub fn inputs_key_with(repo_root: &Path, palette: &[String], streets: bool, stre
     ] {
         h.update(f.as_bytes());
         h.update(std::fs::read(repo_root.join(f)).unwrap_or_default());
+    }
+    // (`--garage-structures`) the garages and the survey their decks and columns read; off: the key is unchanged
+    if eo_kit::garages::enabled() {
+        for f in ["public/data/sf/sf-garages.json.gz", "public/data/sf/sf-lot-survey.json.gz"] {
+            h.update(f.as_bytes());
+            h.update(std::fs::read(repo_root.join(f)).unwrap_or_default());
+        }
     }
     let d = h.finalize();
     d.iter().take(8).map(|b| format!("{b:02x}")).collect()

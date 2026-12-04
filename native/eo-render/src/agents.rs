@@ -475,12 +475,12 @@ fn agents_city_source() -> String {
     ag_f.cove_sediment = false;
     ag_f.station = false;
     let metal_ir_guard = (f.car_finish || f.car_signals) && f.tunnels;
-    let ambient = if f.car_finish && f.car_signals && f.tunnels {
+    let ambient = if f.car_finish && (f.car_signals || f.garage_lights) && f.tunnels {
         crate::ambient::ShaderLevels::Plane
     } else {
         crate::ambient::ShaderLevels::Full
     };
-    let shadows = if f.car_signals && f.tunnels {
+    let shadows = if (f.car_signals || f.garage_lights) && f.tunnels {
         crate::look::ShadowLevels::Near
     } else {
         crate::look::ShadowLevels::Full

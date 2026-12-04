@@ -22,6 +22,8 @@ pub mod evidence;
 pub mod ground;
 pub mod grounding;
 pub mod joins;
+pub mod lots; // (`--lot-surface`) the open-air car parks' paving and stalls
+pub mod kerb_stalls; // (`--kerb-stalls`, parking plan P10) the marked stalls of the metered kerbs
 pub mod material;
 pub mod mesh;
 pub mod options;
@@ -671,6 +673,12 @@ pub struct StreetWorld {
     /// (`--market-brick`, `StreetOptions::market_brick`) each run's footway laid
     /// in the surveyed brick (`special_paving`); empty when the switch is off.
     pub(crate) brick_walks: Vec<bool>,
+    /// (`--lot-surface`) the open-air car parks with their stall layouts (`lots::LotSet`).
+    pub lots: Option<lots::LotSet>,
+    /// (`--kerb-stalls`) each run's marked stalls by kerb side (0: the +u side), by arc length,
+    /// and the marks' sizes (empty, None without the switch).
+    pub kerb_stalls: Vec<[Vec<kerb_stalls::KerbStall>; 2]>,
+    pub stall_dims: Option<kerb_stalls::StallDims>,
     /// (`--streetscape`, `StreetOptions::streetscape`) lazy per-tile `eo-streetscape`
     /// solved world cache (empty when `--streetscape` is off).
     pub(crate) streetscape_cache: Mutex<HashMap<(i32, i32), Option<Arc<eo_streetscape::StreetscapeWorld>>>>,
@@ -906,6 +914,9 @@ impl StreetWorld {
             bike_dims: None,
             midblock: vec![],
             brick_walks: vec![],
+            lots: None,
+            kerb_stalls: vec![],
+            stall_dims: None,
             streetscape_cache: Mutex::new(HashMap::new()),
             streetscape_poi: std::sync::OnceLock::new(),
         };
@@ -929,6 +940,12 @@ impl StreetWorld {
                 }
                 Err(e) => eprintln!("market brick: {e:#}; footways as before"),
             }
+        }
+        if w.o.lot_surface {
+            w.load_lots();
+        }
+        if w.o.kerb_stalls {
+            w.plan_kerb_stalls();
         }
         w.rises_ok = w.check_rises();
         w.geoms = (0..w.plan.entries.len()).map(|ei| w.entry_geom(ei)).collect();
@@ -1203,6 +1220,97 @@ impl StreetWorld {
         }
         eprintln!("midblock crossings: {placed} of {} surveyed devices on a run", survey.midblock.len());
         self.midblock = out;
+    }
+
+    /// (`--kerb-stalls`, parking plan P10) Each single-space meter of the city's inventory on the
+    /// street (eo-data `parking_census`) on the run whose kerb it stands beside (within its half
+    /// width, its footway on that side and `kerb_stalls::METER_PAST_WALK_M`, at least
+    /// `kerb_stalls::METER_LAT_MIN` of the half width out), on the side it stands; each side's
+    /// stalls laid from its meters (`kerb_stalls::lay`) between the run's marking trims, clear of
+    /// its mid-block crossings.
+    fn plan_kerb_stalls(&mut self) {
+        let Some(census) = eo_data::DataPaths::discover().ok().and_then(|p| eo_data::parking_census::ParkingCensus::load(&p).ok()) else {
+            eprintln!("kerb stalls: sf-parking.json.gz did not load; none marked");
+            return;
+        };
+        let s = eo_data::groundscale::scale();
+        let dims = match eo_data::standards::Rulebook::bundled("us-ca-sf").and_then(|rb| kerb_stalls::StallDims::load(&rb, s)) {
+            Ok(d) => d,
+            Err(e) => {
+                eprintln!("kerb stalls: {e:#}; none marked");
+                return;
+            }
+        };
+        let mut at: Vec<[Vec<(f64, eo_data::parking_census::MeterUse)>; 2]> = vec![[vec![], vec![]]; self.plan.entries.len()];
+        let (mut meters, mut placed) = (0, 0);
+        for m in census.meters.iter().filter(|m| m.marks_a_stall()) {
+            meters += 1;
+            let p = [m.at[0] * s, m.at[1] * s];
+            let key = ((p[0] / 32.0).floor() as i32, (p[1] / 32.0).floor() as i32);
+            let mut best: Option<(usize, f64, f64)> = None; // (entry, station, signed lateral)
+            for &id in self.road_cells.get(&key).map(|v| v.as_slice()).unwrap_or(&[]) {
+                let (ei, a, b, half) = self.road_pieces[id as usize];
+                let e = &self.plan.entries[ei as usize];
+                let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+                let l2 = dx * dx + dz * dz;
+                if l2 < 1e-9 {
+                    continue;
+                }
+                let t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2;
+                if !(0.0..=1.0).contains(&t) {
+                    continue;
+                }
+                let lat = ((p[0] - a[0]) * -dz + (p[1] - a[1]) * dx) / l2.sqrt();
+                let walk = e.walks[if lat > 0.0 { 0 } else { 1 }];
+                if lat.abs() > half + walk + kerb_stalls::METER_PAST_WALK_M || lat.abs() < kerb_stalls::METER_LAT_MIN * half {
+                    continue;
+                }
+                let i = seg_index(e, a);
+                if best.is_none_or(|bb| lat.abs() < bb.2.abs()) {
+                    best = Some((ei as usize, e.cum[i] + t * l2.sqrt(), lat));
+                }
+            }
+            let Some((ei, station, lat)) = best else { continue };
+            at[ei][if lat > 0.0 { 0 } else { 1 }].push((station, m.use_));
+            placed += 1;
+        }
+        let mut out: Vec<[Vec<kerb_stalls::KerbStall>; 2]> = vec![[vec![], vec![]]; self.plan.entries.len()];
+        let mut stalls = 0;
+        for (ei, sides) in at.iter().enumerate() {
+            let e = &self.plan.entries[ei];
+            let (m0, m1) = (e.marking_trim_start.max(e.s0()), (e.length - e.marking_trim_end).min(e.s1()));
+            let gaps = self.midblock_gaps(ei);
+            for k in 0..2 {
+                if sides[k].is_empty() {
+                    continue;
+                }
+                let laid: Vec<_> = kerb_stalls::lay(&sides[k], &dims, m0, m1).into_iter().filter(|st| !gaps.iter().any(|g| st.s1 > g[0] && st.s0 < g[1])).collect();
+                stalls += laid.len();
+                out[ei][k] = laid;
+            }
+        }
+        eprintln!("kerb stalls: {stalls} stalls marked from {placed} of {meters} single-space street meters beside a run");
+        self.kerb_stalls = out;
+        self.stall_dims = Some(dims);
+    }
+
+    /// (`--kerb-stalls`) The parking lane's width on side `k` of run `ei`: the drawn parking line's
+    /// (a two-way run's), else its segment's parking on that side, else the standard lane's.
+    pub fn parking_lane_width(&self, ei: usize, k: usize) -> f64 {
+        let e = &self.plan.entries[ei];
+        let side = if k == 0 { 1.0 } else { -1.0 };
+        if let Some(l) = self.lines.get(ei).and_then(|ls| ls.iter().find(|l| l.role == "parking" && l.u * side > 0.0)) {
+            return e.half - l.u.abs();
+        }
+        let g = &self.city.segments[e.road];
+        // the segment's sides by its own direction: swapped where the run runs against it
+        let along = |pts: &[[f64; 2]]| pts.last().zip(pts.first()).map(|(b, a)| [b[0] - a[0], b[1] - a[1]]).unwrap_or([0.0, 0.0]);
+        let (de, dg) = (along(&e.points), along(&g.points));
+        let kk = if de[0] * dg[0] + de[1] * dg[1] < 0.0 { 1 - k } else { k };
+        if g.parking[kk] > 0.0 {
+            return g.parking[kk];
+        }
+        self.stall_dims.map(|d| d.lane).unwrap_or(0.0)
     }
 
     /// (`--midblock-crossings`) The stretches of run `ei` its mid-block
@@ -2013,6 +2121,9 @@ impl StreetWorld {
         } else {
             m.edge_paving = Vec::new();
         }
+        // the car parks after the street surfaces are resolved: they lie on the
+        // drawn ground, apart from the streets, and change none of them
+        self.draw_lots(key, &mut m);
         m
     }
 
@@ -2191,6 +2302,32 @@ impl StreetWorld {
             return self.street_mesh(key);
         }
         self.cached_mesh(key)
+    }
+
+    /// (`--lot-surface`) Load and lay out the open-air car parks (`lots::LotSet`).
+    fn load_lots(&mut self) {
+        let loaded = eo_data::DataPaths::discover().and_then(|p| {
+            let rb = eo_data::standards::Rulebook::bundled("us-ca-sf")?;
+            lots::LotSet::load(&p, &rb, eo_data::groundscale::scale())
+        });
+        match loaded {
+            Ok(set) => {
+                eprintln!("lot surface: {} car parks, {} stalls laid", set.lots.len(), set.stall_count());
+                self.lots = Some(set);
+            }
+            Err(e) => eprintln!("lot surface: {e:#}; the car parks as before"),
+        }
+    }
+
+    /// (`--lot-surface`) The car parks reaching tile `key`: their paving on the
+    /// drawn ground (`ground::SHOW_M` over the carpet) and, once the stall line's
+    /// width is approved (`lot-stall-line-width`), their stall lines a
+    /// `marking_lift` over the paving.
+    fn draw_lots(&self, key: (i32, i32), m: &mut TileMesh) {
+        let Some(set) = &self.lots else { return };
+        let meta = &self.terrain.grid.meta;
+        let line = eo_data::standards::deviation("lot-stall-line-width").ok();
+        set.draw(key, m, &|x, z| self.carpet_y(x, z), meta.cell_size as f64, [meta.origin_x as f64, meta.origin_z as f64], ground::SHOW_M, self.o.marking_lift, line, self.o.lot_oil);
     }
 
     /// The near mesh of a tile, shared (built once, kept while it is read; `MESH_CACHE_BYTES`).

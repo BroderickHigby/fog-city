@@ -83,6 +83,9 @@ pub mod rt_scene; // the traced scene every ray-traced pass shares (`--rt-gi`, `
 pub mod rt_shadow; // primary hardware ray-traced sun shadows (`--rt-shadows`)
 pub mod shade_fix; // (`--shade-fix`) the traced sun shadow only darkens; every drawn park crown traced
 pub mod rt_contact; // ray-traced contact grounding: near-field occlusion (`--rt-contact`)
+pub mod garage_lights;
+pub mod garage_ceiling;
+pub mod garage_stalls;
 pub mod shop_lights; // lit shop windows at night (`--shop-light`, stage N1)
 pub mod sign_letters; // the shop signs' words (`--facade-clutter`, stage S1)
 pub mod aerial_ground; // the open ground's colour from the aerial survey (`--no-aerial-ground`, Docs/HILLS-PLAN.md H2)
@@ -3039,6 +3042,7 @@ impl Renderer {
             // (water-look, `--dive-meter`) under the water the exposure is the dive's own meter's (sky.rs `set_dive`)
             self.look.sky.set_dive(water::uw_fx_on(water::UW_FX_METER) && w.eye_submerged(cam, mapped_ocean.as_ref().map(|v| v.wet)));
         }
+        self.look.set_garage_indoor(garage_lights::eye_indoor_share([cam.eye.x, cam.eye.y, cam.eye.z]));
         self.look.update(queue, cam, frame.copy_step[0]); // look
         // photo mode (nothing without a photo set), after the look: this frame's exposure and bloom.
         let out_size = self.look.out_size();

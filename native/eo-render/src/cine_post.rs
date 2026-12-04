@@ -149,6 +149,17 @@ pub const CAM_ADAPT_RATE_RISE: f64 = 1.1;
 pub const CAM_ADAPT_DEADBAND_EV: f64 = 0.03;
 /// (`--auto-exposure-v2`) daytime stop-down headroom (EV) so glare and tunnel exits adapt smoothly.
 pub const CAM_MAX_CUT_EV_DAY_V2: f64 = 1.0;
+/// (`--garage-enclosure`) daytime auto-exposure lift headroom (EV) when the eye stands inside a
+/// covered parking garage storey (~500 lux multi-bounce interior vs ~85,000 lux noon street,
+/// bounded so sunlit exterior streetscapes outside open bays stay readable rather than `#FFFFFF`). INFERRED.
+pub const CAM_GARAGE_INDOOR_LIFT_EV: f64 = 6.6;
+/// (`--garage-enclosure`) daytime indoor key compensation (EV over middle grey) so covered decks
+/// hold moody architectural shadow contrast (`floor_Y ~ 0.09-0.15`, `ceil/floor ~ 0.50-0.78`)
+/// without washing out interiors or blowing out open perimeter bays. INFERRED.
+pub const CAM_GARAGE_INDOOR_COMP_EV: f64 = -0.22;
+/// (`--garage-enclosure`) daytime indoor histogram metering window balancing dark shaded bays and
+/// luminous open perimeter edges. INFERRED.
+pub const CAM_GARAGE_INDOOR_WINDOW: [f64; 2] = [0.28, 0.85];
 
 /// (`--auto-exposure-v2`) tunnel-bore awareness factor (`0.0` outside a tunnel,
 /// smoothly rising to `1.0` over `structures::BORE_ADAPT_M` inside a bore) for `cine.cam9.x`.
@@ -214,6 +225,33 @@ impl CineUniform {
             self.cam8[3] *= outdoor;
             self.cam1[3] *= outdoor;
         }
+    }
+
+    /// (`--garage-enclosure`) Adapt the camera meter for an eye standing inside a covered parking
+    /// garage storey (`indoor` in `0.0..=1.0`, `0.0` outside every garage or when enclosure is off):
+    /// opens daytime lift headroom from 2.5 EV up to `CAM_GARAGE_INDOOR_LIFT_EV`, releases the
+    /// outdoor `--sunlit-meter` hold and `--shade-balance` cast correction so bright perimeter bays
+    /// do not pin interior exposure to outdoor noon sun, and brings daytime key compensation to
+    /// `CAM_GARAGE_INDOOR_COMP_EV`. Exact no-op when `indoor <= 0.0`.
+    pub fn apply_garage_indoor(&mut self, indoor: f32, sun_alt_deg: f64) {
+        let w = indoor.clamp(0.0, 1.0);
+        if w <= 0.0 {
+            return;
+        }
+        let day = day_share(sun_alt_deg);
+        let t = (w as f64) * day;
+        let lift = self.cam0[2] as f64;
+        if CAM_GARAGE_INDOOR_LIFT_EV > lift {
+            self.cam0[2] = (lift + (CAM_GARAGE_INDOOR_LIFT_EV - lift) * t) as f32;
+        }
+        let comp = self.cam1[2] as f64;
+        self.cam1[2] = (comp + (CAM_GARAGE_INDOOR_COMP_EV - comp) * t) as f32;
+        let w0 = self.cam1[0] as f64;
+        let w1 = self.cam1[1] as f64;
+        self.cam1[0] = (w0 + (CAM_GARAGE_INDOOR_WINDOW[0] - w0) * t) as f32;
+        self.cam1[1] = (w1 + (CAM_GARAGE_INDOOR_WINDOW[1] - w1) * t) as f32;
+        self.cam8[2] *= 1.0 - w;
+        self.cam8[3] *= 1.0 - w;
     }
 
     /// (`--cine-camera`) as `with_camera` for the later features `bits` (`CAM_BIT_*`).
@@ -2145,12 +2183,13 @@ impl CineGpu {
     /// `camera`: the camera model draws this frame (`--cine-camera`; sky.rs `camera_on`):
     /// its uniform terms, its meter's passes and its grade's keys.
     pub(crate) fn write(&self, queue: &wgpu::Queue, photo: Option<&crate::photo::PhotoUniform>, sun_alt_deg: f64, hour: f64, overcast: f64, camera: bool) -> bool {
-        self.write_with_options(queue, photo, sun_alt_deg, hour, overcast, camera, None, false, true, 0.0)
+        self.write_with_options(queue, photo, sun_alt_deg, hour, overcast, camera, None, false, true, 0.0, 0.0)
     }
 
     /// As `write`, with Pillar 5 `--auto-exposure-v2`, tunnel-bore awareness (`bore_depth_m`),
     /// legacy single-pass DoF bypass (`allow_legacy_dof = false` when `--dof` or `--no-dof`),
-    /// and lift-car indoor adaptation weight (`lift_car_w`, `0.0` outside finished lift cars).
+    /// lift-car indoor adaptation weight (`lift_car_w`, `0.0` outside finished lift cars),
+    /// and covered-garage indoor exposure share (`garage_indoor` in `0.0..=1.0`).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn write_with_options(
         &self,
@@ -2164,6 +2203,7 @@ impl CineGpu {
         auto_exp_v2: bool,
         allow_legacy_dof: bool,
         lift_car_w: f64,
+        garage_indoor: f32,
     ) -> bool {
         let camera = camera && self.camera.is_some();
         let w = grade::key_weights(sun_alt_deg, hour, overcast);
@@ -2171,6 +2211,7 @@ impl CineGpu {
         let mut u = if camera {
             let mut u = CineUniform::with_camera_v2(sun_alt_deg, bits, auto_exp_v2, bore_depth_m, allow_legacy_dof);
             u.apply_lift_car_indoor(lift_car_w);
+            u.apply_garage_indoor(garage_indoor, sun_alt_deg);
             u
         } else {
             CineUniform::new()
@@ -3152,5 +3193,31 @@ mod tests {
         assert!(cam_src.contains("fn cam_grain_4k("));
         assert!(cam_src.contains("dims.y > 1440.0"));
         assert!(cine_src.contains("2.8 / 1080.0"));
+    }
+
+    #[test]
+    fn garage_indoor_exposure_opens_daytime_headroom_and_is_noop_outdoors() {
+        let bits = CAM_BIT_TONE | CAM_BIT_PRINT | CAM_BIT_METER | CAM_BIT_SUNLIT | CAM_BIT_SHADE_BAL;
+        let base_day = CineUniform::with_camera_v2(52.0, bits, true, None, false);
+        let mut out = base_day;
+        out.apply_garage_indoor(0.0, 52.0);
+        assert_eq!(bytemuck::bytes_of(&out), bytemuck::bytes_of(&base_day), "0.0 must be bit-identical");
+
+        let mut inside_day = base_day;
+        inside_day.apply_garage_indoor(1.0, 52.0);
+        assert!((inside_day.cam0[2] as f64 - CAM_GARAGE_INDOOR_LIFT_EV).abs() < 1e-4, "day lift headroom: {}", inside_day.cam0[2]);
+        assert!((inside_day.cam1[0] as f64 - CAM_GARAGE_INDOOR_WINDOW[0]).abs() < 1e-4, "day indoor window lo: {}", inside_day.cam1[0]);
+        assert!((inside_day.cam1[1] as f64 - CAM_GARAGE_INDOOR_WINDOW[1]).abs() < 1e-4, "day indoor window hi: {}", inside_day.cam1[1]);
+        assert!((inside_day.cam1[2] as f64 - CAM_GARAGE_INDOOR_COMP_EV).abs() < 1e-4, "day indoor comp: {}", inside_day.cam1[2]);
+        assert_eq!(inside_day.cam8[2], 0.0, "sunlit-meter hold released indoors");
+        assert_eq!(inside_day.cam8[3], 0.0, "shade-balance released indoors");
+
+        let base_night = CineUniform::with_camera_v2(-20.0, bits, true, None, false);
+        let mut inside_night = base_night;
+        inside_night.apply_garage_indoor(1.0, -20.0);
+        assert!((inside_night.cam0[2] - base_night.cam0[2]).abs() < 1e-6, "night lift unchanged");
+        assert!((inside_night.cam1[0] - base_night.cam1[0]).abs() < 1e-6, "night window lo unchanged");
+        assert!((inside_night.cam1[1] - base_night.cam1[1]).abs() < 1e-6, "night window hi unchanged");
+        assert!((inside_night.cam1[2] - base_night.cam1[2]).abs() < 1e-6, "night comp unchanged");
     }
 }

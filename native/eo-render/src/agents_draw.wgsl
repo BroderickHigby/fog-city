@@ -636,6 +636,11 @@ fn ag_surface(in: AgOut, bore: bool) -> AgSurf {
             em = ag_sig_lamp_eval(in.agent, m.flags, in.local.x, m.emissive.rgb);
         }
 // sf:end
+        // (`--garage-enclosure`) Parked vehicles inside covered parking garages keep tail/brake/head
+        // lamps off at night even when `--car-lamps` is off or `--car-signals` is active.
+        if (look.lx[17].w > 0.0 && ((a.flags & AG_FLAG_PARKED) != 0u || ag_car_parked(a))) {
+            em = vec3<f32>(0.0);
+        }
         if (SF_AAA_BRDF) {
             let night_l = max(1.0 - smoothstep(-0.04, 0.08, look.sun.y), ag_lamp_night());
             if (night_l > 0.02) {
@@ -1147,9 +1152,15 @@ fn ag_shade(in: AgOut) -> vec4<f32> {
         let nv_v = max(dot(g.n, g.v), 1e-3);
         let fv_v = 0.05 + 0.95 * pow(1.0 - nv_v, 4.5);
         let refl_v = reflect(-g.v, g.n);
-        let nr_v = select(vec3<f32>(0.0), ag_aaa_night_refl(refl_v, in.world, night_w), night_w > 0.01);
+        var nr_v = select(vec3<f32>(0.0), ag_aaa_night_refl(refl_v, in.world, night_w), night_w > 0.01);
+// sf:GARAGE_LIGHTS+
+        nr_v = nr_v * gl_e_last;
+// sf:end
         if (ag_is_window) {
             var live_env = ag_aaa_glass_env(refl_v, g.s.rough);
+// sf:GARAGE_LIGHTS+
+            live_env = live_env * gl_e_last;
+// sf:end
             if (night_w > 0.01) {
                 live_env = max(live_env, nr_v * 0.65) + nr_v * 0.55;
             }
@@ -1970,6 +1981,10 @@ fn ag_car_badge(g: ptr<function, AgSurf>, uv: vec2<f32>, d: AgCarD, nb: vec3<f32
 // indicator lamp's, a clear one the headlamp's in front, the reversing
 // lamp's behind.
 fn ag_car_lens(tinted: bool, red: bool, local: vec3<f32>, md: AgModel, a: AgAgent, agent_idx: u32) -> vec3<f32> {
+    // (`--garage-enclosure`) Parked vehicles inside covered parking garages keep taillight covers dark at night.
+    if (look.lx[17].w > 0.0 && ((a.flags & AG_FLAG_PARKED) != 0u || ag_car_parked(a))) {
+        return vec3<f32>(0.0);
+    }
 // sf:CAR_SIGNALS+
     if (SF_CAR_SIGNALS && ag_car_signals_on()) {
         return ag_sig_lens(tinted, red, local, md.center, agent_idx);

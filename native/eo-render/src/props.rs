@@ -166,7 +166,7 @@ struct PrFrame {
 
 // Street props use the lean props base shader (ambient plane, near cascades, no unused city/house/room/landmark modules).
 #[cfg(test)]
-fn prop_draw_source() -> String {
+pub(crate) fn prop_draw_source() -> String {
     prop_draw_source_with(&pr_types_src())
 }
 

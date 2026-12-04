@@ -111,8 +111,8 @@ carries its sources under `meta.sources`.
 
 - **OpenStreetMap**: © OpenStreetMap contributors, Open Database License
   (ODbL) 1.0, https://www.openstreetmap.org/copyright. Used in
-  `sf-city.json.gz`, `sf-lots-parks.json.gz`, `sf-map-citywide.json.gz`,
-  `building-metadata/`, the [traffic stop controls](native/eo-data/data/sf-traffic-stops.NOTICE.txt)
+  `sf-city.json.gz`, `sf-lots-parks.json.gz`, `sf-parking-osm.json.gz`, `sf-lot-survey.json.gz`, `sf-garages.json.gz`,
+  `sf-map-citywide.json.gz`, `building-metadata/`, the [traffic stop controls](native/eo-data/data/sf-traffic-stops.NOTICE.txt)
   and the [7th & Harrison underpass site](native/eo-props/data/underpass-7th-harrison.NOTICE.txt),
   and through the street grades of `native/assets/sf-decks-v1.json`.
   These are Derivative Databases of OpenStreetMap and
@@ -129,7 +129,10 @@ carries its sources under `meta.sources`.
   PCI Scores (`78va-8dhi`) in `sf-pavement.json.gz`, and the SFMTA's MTA Bike
   Network Linear Features (`ygmz-vaxd`) in `sf-bikeways.json.gz`, and its
   Parking regulations (`hi6h-neyh`), Parking Meters (`8vzz-qzz9`) and Traffic
-  Signals (`ybh5-27n2`) in `sf-street-survey.json.gz`, and the San Francisco
+  Signals (`ybh5-27n2`) in `sf-street-survey.json.gz`, and its On-Street
+  Parking Census (`9ivs-nf5y`), SFMTA Managed Off-street Parking
+  (`vqzx-t7c4`) and Blue Curb Spaces (`g69s-9jxr`), with the same regulations
+  and meters, in `sf-parking.json.gz`, and the San Francisco
   Plant Finder (`vmnk-skih`; its sidewalk plants' type, bloom time, flower colour
   and size) in `native/eo-props/data/sf-ground-plants-v1.json`.
 - **USDA Forest Service, Urban Tree Database** (`sf-tree-allometry.json`):

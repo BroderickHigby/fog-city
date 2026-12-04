@@ -94,6 +94,10 @@ impl<'a> Clamp<'a> {
     }
 
     fn allowance(&self, part: &Part) -> f64 {
+        // (a part that names how far it stands out of the footprint: a garage apron's driveway)
+        if let Some(a) = part.meta.get("projection").and_then(|v| v.as_f64()).filter(|a| a.is_finite() && *a > 0.0) {
+            return a;
+        }
         if part.fitting {
             return FITTING_PROJECTION_ALLOWANCE;
         }

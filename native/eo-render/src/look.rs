@@ -1393,6 +1393,8 @@ pub struct LookGpu {
     compiled: ShaderFeatures,
     /// Optional tunnel bore depth (metres) for `--auto-exposure-v2` tunnel mouth stabilization.
     bore_depth_m: Mutex<Option<f64>>,
+    /// Covered parking-garage indoor share (`0.0..=1.0`) for `--garage-enclosure` daytime exposure.
+    garage_indoor: Mutex<f32>,
     /// Lazy depth-only upsample pipeline created only when TAAU (`render_scale < 1.0`) runs.
     taau_depth: Mutex<Option<TaauDepthUpsample>>,
     /// Cached live post bind groups when reading non-history HDR targets (`post_hdr` / DoF / Motion Blur).
@@ -1848,6 +1850,10 @@ pub struct ShaderFeatures {
     /// The market's interior shading (`--interior-pbr` with `--supermarket`;
     /// `// sf:INTERIOR_PBR`, `LK_INTERIOR_PBR`). The world's, as `supermarket`.
     pub interior_pbr: bool,
+    /// The parking garages' luminaires (`--garage-lights` with `--garage-structures`;
+    /// `// sf:GARAGE_LIGHTS`, garage_lights.rs): their lenses' glow and their light. Opt-in
+    /// (`ALL`, `NONE` and `of` leave it false: new code, the shaders as before).
+    pub garage_lights: bool,
     /// The ray-traced light's refinements (`--rt-refine` with `--rt-gi` or `--rt-reflect`;
     /// `// sf:RT_REFINE`, rt_*.wgsl). Opt-in (`ALL` and `NONE` leave it false).
     pub rt_refine: bool,
@@ -1968,6 +1974,7 @@ impl ShaderFeatures {
         supermarket: false,
         park_aaa: false,
         interior_pbr: false,
+        garage_lights: false,
         rt_refine: false,
         unified_reflect: false,
         window_sunlight: false,
@@ -2017,6 +2024,7 @@ impl ShaderFeatures {
         supermarket: false,
         park_aaa: false,
         interior_pbr: false,
+        garage_lights: false,
         rt_refine: false,
         unified_reflect: false,
         window_sunlight: false,
@@ -2121,6 +2129,7 @@ impl ShaderFeatures {
             supermarket: false,
             park_aaa: false,
             interior_pbr: false,
+            garage_lights: false,
             rt_refine: o.rt_refine && (o.lighting.rt_gi || o.lighting.rt_reflect || o.glass_rt || o.rt_shadows),
             unified_reflect: o.unified_reflect || o.glass_rt,
             window_sunlight: o.window_sunlight || o.glass_rt || o.hybrid_rooms,
@@ -2522,6 +2531,7 @@ fn sf_select_with_mask(src: &str, weather_fx_floor: bool, aaa_buildings: bool, p
         "UV0_MAPS" => (f.supermarket || f.park_aaa) && weather_fx_floor,
         "PARK_AAA" => f.park_aaa && weather_fx_floor && park_aaa_mask,
         "INTERIOR_PBR" => f.interior_pbr && f.supermarket && weather_fx_floor,
+        "GARAGE_LIGHTS" => f.garage_lights,
         // (`--rt-refine`) the traced light's refinements (rt_*.wgsl)
         "RT_REFINE" => f.rt_refine,
         // (`--unified-reflect`) unified reflector tag + shared reflection resolver
@@ -3539,8 +3549,11 @@ pub fn props_city_base_source() -> String {
         crate::probe_grid::wgsl(false),
         crate::light_shadow::use_wgsl(shader_features().light_shadows()),
         crate::cc0::wgsl_constants(crate::cc0::scoring_pitch_m()),
-    );
-    props_city_source(sf_select_with(&raw, false, false))
+    ) + &crate::garage_lights::consts_wgsl(); // (`--garage-lights`) the constants sky_light.wgsl's garage blocks read (the city's come with the rooms')
+    // Street props (trees, signs, lamps) sit outdoors and `prop-cutout` stands at Apple's Metal
+    // compiler limit: fold `GL_ENCLOSURE` out so `gl_enclosure_info` is dead-code-eliminated.
+    let props = props_city_source(sf_select_with(&raw, false, false));
+    props.replacen("const GL_ENCLOSURE: bool = true;", "const GL_ENCLOSURE: bool = false;", 1)
 }
 
 pub fn city_shader_source_variant_probes(ambient: crate::ambient::ShaderLevels, shadow: ShadowLevels, single_probe: bool) -> String {
@@ -3666,6 +3679,8 @@ fn city_shader_source_variant_ex(ambient: crate::ambient::ShaderLevels, shadow: 
             "SF_DOF",
             "SF_MOTION_BLUR",
             "SF_BLOOM_KARIS",
+            "GL_ENCLOSURE",
+            "GL_DECK_ON",
         ] {
             s = s.replacen(&format!("const {name}: bool = true;"), &format!("const {name}: bool = false;"), 1);
         }
@@ -3691,6 +3706,7 @@ fn city_shader_parts_ex(ambient: crate::ambient::ShaderLevels, shadow: ShadowLev
         + "\n" + crate::far_shadow::WGSL + &shadow_wgsl(shadow) // the far sun shadow map's lookup and the variant's shadow parts (lighting)
         + "\n" + &crate::ambient::wgsl(ambient) // the ambient volume's sampling (lighting)
         + "\n// sf:AAA_BUILDINGS|UNIFIED_REFLECT+\n" + crate::skyline_field::WGSL + "\n// sf:end\n" // citywide 2.5D skyline field (compiled out in medium / props / agents unless --unified-reflect)
+        + &crate::garage_lights::draw_wgsl() // (`--garage-lights`) the lenses' constants (compiled out without them)
         + "\n" + &crate::probe_grid::wgsl(shadow != ShadowLevels::Far) // the probe grid's lookups; the far layer lies past its reach (lighting)
         + "\n" + &crate::light_shadow::use_wgsl(shadow != ShadowLevels::Far && shader_features().light_shadows()) // lamp and headlight shadows; the far layer lies past the lights' clusters, and without the option the test is compiled out (lighting, stage P1)
         + &crate::landmarks::city_wgsl() // landmarks
@@ -4338,6 +4354,7 @@ impl LookGpu {
             post_source: std::sync::atomic::AtomicU32::new(0),       // sky
             compiled: shader_features(),
             bore_depth_m: Mutex::new(None),
+            garage_indoor: Mutex::new(0.0),
             taau_depth: Mutex::new(None),
             post_binds_live: Mutex::new(None),
             post_hdr_override: Mutex::new(None),
@@ -4871,6 +4888,11 @@ impl LookGpu {
     /// Record tunnel bore depth (metres inside bore, `None` outside) for `--auto-exposure-v2`.
     pub fn set_bore_depth(&self, depth_m: Option<f64>) {
         *self.bore_depth_m.lock().unwrap() = depth_m;
+    }
+
+    /// Record covered parking-garage indoor share (`0.0..=1.0`, `0.0` outdoors) for `--garage-enclosure`.
+    pub fn set_garage_indoor(&self, share: f32) {
+        *self.garage_indoor.lock().unwrap() = share;
     }
 
     /// Set or clear the per-frame non-history HDR view override for `post_source_view` (Photo Mode).
@@ -5721,7 +5743,11 @@ impl LookGpu {
             lx: self.lighting_params(), // zeros while every lighting addition is off
         };
         let mut u = u;
+        let garage_indoor = *self.garage_indoor.lock().unwrap();
         populate_occluder_lx(&mut u, self.sky.options().phys_sky);
+        // (`--garage-enclosure`) covered-storey eye indoor share (`0..1`, `0` outdoors or off) for
+        // `sky_resolve.wgsl` so outdoor atmospheric haze never fills an enclosed garage deck.
+        u.lx[17][3] = garage_indoor;
         queue.write_buffer(&self.look_buf, 0, bytemuck::bytes_of(&u));
         // `--photo-finish`: the photo pass's frame (the camera's ISO from the scene's light, the noise's seed, the lens).
         if let (Some(p), true) = (&self.photo, self.options.photo_finish > 0) {
@@ -5751,6 +5777,7 @@ impl LookGpu {
                 sky_o.auto_exposure_v2,
                 allow_legacy_dof,
                 lift_car_w,
+                garage_indoor,
             );
         }
         let mut planes = [[0f32; 4]; 18];
@@ -6612,6 +6639,31 @@ mod market_shader_tests {
                 }
             });
         }
+    }
+
+    /// (`--garage-lights`) Every source the switches touch validates with the garages' lights
+    /// compiled in (their lenses, their light, the deck fill, the enclosure), on and off.
+    #[test]
+    fn the_garage_lights_validate_in_every_source() {
+        let _switches = crate::garage_lights::SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
+        for (fill, enc) in [(true, true), (false, true), (true, false)] {
+            crate::garage_lights::set_deck_fill(fill);
+            crate::garage_lights::set_enclosure(enc);
+            let f = ShaderFeatures { garage_lights: true, rt_gi: true, rt_reflect: true, ..ShaderFeatures::ALL };
+            with_shader_features(f, || {
+                // with the props thread's own modules (`props_city_base_source`: the draw and the leaves')
+                let props = [("props draw", crate::props::prop_draw_source()), ("props leaves", crate::props::leaf_pbr_source())];
+                for (label, src) in sources().into_iter().chain(props) {
+                    validate(&format!("{label} (garage lights, deck fill {fill}, enclosure {enc})"), &src);
+                }
+                // `hlod-draw` (far layer) and `prop-cutout` sit at Apple Metal's compiler limit
+                // and draw no covered garage interiors: `GL_ENCLOSURE` must fold false in both.
+                assert!(city_shader_source_far().contains("const GL_ENCLOSURE: bool = false;"), "far layer folds GL_ENCLOSURE off");
+                assert!(props_city_base_source().contains("const GL_ENCLOSURE: bool = false;"), "props fold GL_ENCLOSURE off");
+            });
+        }
+        crate::garage_lights::set_deck_fill(true);
+        crate::garage_lights::set_enclosure(true);
     }
 
     #[test]

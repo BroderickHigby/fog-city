@@ -41,6 +41,7 @@ pub mod shop_ground;
 pub mod street;
 pub mod tenancy;
 pub mod typology; // the window module and a tower's facade system per building
+pub mod garages; // (`--garage-structures`) the city's multi-storey garages as open-deck parking structures
 pub mod wall_paint; // the wall paint per building on a neutral primer
 
 /// The kit's rule switches for the tile cache key (typology, the measured
@@ -54,6 +55,7 @@ pub fn rules_cache_tag() -> String {
         elevation::real_doors_cache_tag(),
         pipeline::row_front_cache_tag().to_string(),
         relief::cache_tag(),
+        garages::cache_tag(),
     ]
     .into_iter()
     .filter(|t| !t.is_empty())

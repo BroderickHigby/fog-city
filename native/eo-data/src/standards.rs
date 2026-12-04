@@ -354,6 +354,50 @@ pub const CALIFORNIA_STREET_DEVIATIONS: &[Deviation] = &[
         approved_by: Some("user (chat)"),
         approved_on: Some("2026-11-27"),
     },
+    Deviation {
+        id: "lot-stall-line-width",
+        standard: "parking-lot-stall-marking",
+        also: &["parking-space-markings"],
+        game_value: 0.1016,
+        unit: "m: the width of an off-street lot's white stall lines (and its access aisles' hatching), the narrower of CA MUTCD Section 3B.27's 4 to 6 in on-street stall lines",
+        reason: "No source read sets the stripe of an ordinary off-street stall (CA MUTCD 3B.27 is on-street only; CBC 11B-502.2 says only that accessible spaces are marked to define their width), and the aerial survey cannot resolve a 4 in line. The car parks (`--lot-surface`) draw their stall lines and access-aisle hatching white at the on-street stall line's 4 in until a lot standard or a survey is found. Asked in chat (4 in white, 6 in white, or not yet); the user approved 4 in white.",
+        status: DeviationStatus::Approved,
+        approved_by: Some("user (chat)"),
+        approved_on: Some("2026-12-01"),
+    },
+    Deviation {
+        id: "garage-ramp-grade",
+        standard: "driveway-state-highway",
+        also: &["parking-garage-clear-height"],
+        game_value: 0.15,
+        unit: "rise over run of a parking garage's ramp between decks (`--garage-structures`): Caltrans' driveway grade-change limit (15 % from the gutter to the 5 ft point) applied to the whole ramp",
+        reason: "No source read sets a garage ramp's grade (the CBC's parking-garage section is unread; OSM tags only the ramps' direction, up or down, on 8 aisles in SF). Asked in chat (15 %, 12 %, or sloped 6.67 % floors); the user chose 15 %: a 20 m ramp per 3.0 m deck, which fits small garages.",
+        status: DeviationStatus::Approved,
+        approved_by: Some("user (chat)"),
+        approved_on: Some("2026-12-01"),
+    },
+    Deviation {
+        id: "garage-aisle-arrows",
+        standard: "arrow-marking-sizes",
+        also: &["lane-use-arrow-warrant"],
+        game_value: 5.4864,
+        unit: "m: the length of a garage drive aisle's direction arrow (`--garage-arrows`), CA MUTCD Figure 3B-21(CA)'s 18 ft Type I lane-use arrow (18 x 3.5 ft, 1 ft stem), painted on a garage's decks on the aisle's centre line, off the road",
+        reason: "The CA MUTCD's lane-use arrows are road markings; no source read sizes the direction arrows in a parking garage's drive aisles. The decks (`--garage-structures` with the deck finish) paint one straight arrow for each way of an aisle near that way's upstream end, on the aisle's centre line. Asked in chat (May garage aisles use the CA MUTCD road arrow sizes?); the user approved, then found the 10 ft arrow too small and off the aisle's middle: the 18 ft Type I arrow, about a car's length, centred between the rows.",
+        status: DeviationStatus::Approved,
+        approved_by: Some("user (chat)"),
+        approved_on: Some("2026-12-02"),
+    },
+    Deviation {
+        id: "garage-bay-stencil-height",
+        standard: "word-marking-height",
+        also: &["word-marking-spacing"],
+        game_value: 0.3048,
+        unit: "m: the letter height of the words stencilled at a garage bay's head (`--garage-bays`: CAR SHARE, RESERVED), 12 in, read from the aisle, a line a word where one line does not fit between the stall's lines",
+        reason: "The CA MUTCD's word markings are road markings (6 ft letters, 4.5 ft below 25 mph): one word at that height cannot fit across a 2.57 m stall, and no source read sizes the words painted in a garage's stalls. 12 in is the common size of stall stencils; RESERVED fits across a stall at it, CAR SHARE on two lines. Asked in chat (12 in, 18 in or 24 in; the user asked for the most realistic choice that leaves the world's layout alone, then approved 12 in).",
+        status: DeviationStatus::Approved,
+        approved_by: Some("user (chat)"),
+        approved_on: Some("2026-12-02"),
+    },
 ];
 
 /// the entry that makes the terrain heights follow the ground plan.
@@ -536,13 +580,21 @@ mod deviation_tests {
             }
             assert_eq!(d.status, DeviationStatus::Approved, "{}", d.id);
             assert_eq!(d.approved_by, Some("user (chat)"), "{}", d.id);
+            // the level arms at freeway-ramp junctions on 2026-11-27, the car parks' stall lines
+            // and garage ramps on 2026-12-01, the garages' aisle arrows and bay words on 2026-12-02.
             let on = match d.id {
                 "signal-arm-ramp-junction-level" => "2026-11-27",
+                "lot-stall-line-width" | "garage-ramp-grade" => "2026-12-01",
+                "garage-aisle-arrows" | "garage-bay-stencil-height" => "2026-12-02",
                 _ => panic!("{}: an entry this test does not know", d.id),
             };
             assert_eq!(d.approved_on, Some(on), "{}", d.id);
         }
-        assert_eq!(CALIFORNIA_STREET_DEVIATIONS.len(), GROUND_PLAN_DEVIATIONS.len() + 2);
+        assert_eq!(CALIFORNIA_STREET_DEVIATIONS.len(), GROUND_PLAN_DEVIATIONS.len() + 6);
+        assert_eq!(deviation("garage-bay-stencil-height").unwrap(), 0.3048, "the garages' bay words: 12 in");
+        assert_eq!(deviation("garage-aisle-arrows").unwrap(), 5.4864, "the garages' aisle arrows: 18 ft");
+        assert_eq!(deviation("garage-ramp-grade").unwrap(), 0.15, "the garages' ramps: 15 %");
+        assert_eq!(deviation("lot-stall-line-width").unwrap(), 0.1016, "the car parks' stall lines: 4 in");
         assert_eq!(deviation("signal-arm-ramp-junction-level").unwrap(), 0.0, "the ramp junctions' level arm: no rise");
         assert!(deviation("ground-plan-sidewalks").is_err(), "a withdrawn entry cannot be read");
     }
@@ -709,6 +761,33 @@ pub struct Rulebook {
     pub meta: RulebookMeta,
     /// Ordered most-specific first (e.g. `[city, state, country]`).
     layers: Vec<RulebookLayer>,
+}
+
+/// An accessible parking space's minimum size (`parking-accessible-space`), metres.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AccessibleSpace {
+    pub car_width: f64,
+    pub van_width: f64,
+    pub length: f64,
+    /// A van space may be this narrow where its aisle is `wide_aisle_width`.
+    pub van_width_with_wide_aisle: f64,
+    pub wide_aisle_width: f64,
+}
+
+/// An accessible space's access aisle and its marking (`parking-accessible-access-aisle`), metres.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AccessibleAisle {
+    pub width: f64,
+    pub hatch_spacing_max: f64,
+    pub no_parking_letter_height_min: f64,
+}
+
+/// The accessible spaces a parking facility needs (`parking-accessible-count`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AccessibleCount {
+    pub accessible: u32,
+    /// Of `accessible`, how many are van spaces.
+    pub van: u32,
 }
 
 impl Rulebook {
@@ -937,11 +1016,105 @@ impl Rulebook {
     pub fn parking_parallel_min_length(&self) -> Result<f64> {
         self.metric_key("parking-stall-desirable-size", "minLength")
     }
+    /// (P10) An on-street parallel stall's marked length: an interior stall's [least, most]
+    /// and an end stall's (CA MUTCD Figure 3B-23), metres.
+    pub fn parking_parallel_marked_lengths(&self) -> Result<([f64; 2], f64)> {
+        Ok((self.metric_range("parking-space-marking-layout", "interiorStall")?, self.metric_key("parking-space-marking-layout", "endStall")?))
+    }
+    /// (P10) An on-street stall marking's line width [least, most] and its T's (or plus's) arm
+    /// (CA MUTCD Section 3B.27, Figure 3B-23), metres.
+    pub fn parking_space_marking(&self) -> Result<([f64; 2], f64)> {
+        Ok((self.metric_range("parking-space-markings", "lineWidth")?, self.metric_key("parking-space-markings", "teeOrPlusArm")?))
+    }
+    /// One of CA MUTCD Figure 3B-21(CA)'s lane-use arrows (`typeI_10ft`, `typeI_18ft`, ...):
+    /// [length, width] and the stem's width, metres.
+    pub fn lane_arrow(&self, key: &str) -> Result<([f64; 2], f64)> {
+        Ok((self.metric_range("arrow-marking-sizes", key)?, self.metric_key("arrow-marking-sizes", "stemWidth")?))
+    }
     pub fn parking_offstreet_stall(&self) -> Result<(f64, f64)> {
         Ok((
             self.metric_key("parking-stall-off-street-sf", "width")?,
             self.metric_key("parking-stall-off-street-sf", "length")?,
         ))
+    }
+    /// The marked compact off-street stall (SF Planning Code Sec. 154), (width, length) in metres.
+    pub fn parking_offstreet_compact_stall(&self) -> Result<(f64, f64)> {
+        Ok((
+            self.metric_key("parking-stall-off-street-sf", "compactWidth")?,
+            self.metric_key("parking-stall-off-street-sf", "compactLength")?,
+        ))
+    }
+    /// The accessible car and van space (CBC 11B-502.2), metres.
+    pub fn parking_accessible_space(&self) -> Result<AccessibleSpace> {
+        let id = "parking-accessible-space";
+        Ok(AccessibleSpace {
+            car_width: self.metric_key(id, "carWidth")?,
+            van_width: self.metric_key(id, "vanWidth")?,
+            length: self.metric_key(id, "length")?,
+            van_width_with_wide_aisle: self.metric_key(id, "vanWidthWithWideAisle")?,
+            wide_aisle_width: self.metric_key(id, "wideAisleWidth")?,
+        })
+    }
+    /// The accessible space's access aisle and its marking (CBC 11B-502.3), metres.
+    pub fn parking_accessible_aisle(&self) -> Result<AccessibleAisle> {
+        let id = "parking-accessible-access-aisle";
+        Ok(AccessibleAisle {
+            width: self.metric_key(id, "width")?,
+            hatch_spacing_max: self.metric_key(id, "hatchSpacingMax")?,
+            no_parking_letter_height_min: self.metric_key(id, "noParkingLetterHeightMin")?,
+        })
+    }
+    /// The surface International Symbol of Accessibility (CBC 11B-502.6.4):
+    /// (minimum side, largest offset of its centreline from the space's), metres.
+    pub fn parking_accessible_isa(&self) -> Result<(f64, f64)> {
+        let id = "parking-accessible-surface-isa";
+        Ok((self.metric_key(id, "symbolSizeMin")?, self.metric_key(id, "centerlineOffsetMax")?))
+    }
+    /// The steepest slope of an accessible space and its aisle (CBC 11B-502.4), a ratio.
+    pub fn parking_accessible_max_slope(&self) -> Result<f64> {
+        self.metric("parking-accessible-slope")
+    }
+    /// The least light on a means of egress's walking surface while it is occupied (CBC 2025
+    /// Sec. 1008.2.1: 1 footcandle), lux: a parking structure's decks, drive aisles and ramps
+    /// are its occupants' path out, lit at all hours it is open.
+    pub fn egress_illumination_min(&self) -> Result<f64> {
+        self.metric_key("garage-egress-illumination", "min")
+    }
+    /// Vertical clearance over accessible spaces, aisles and the routes to them (CBC 11B-502.5), metres.
+    pub fn parking_vertical_clearance_accessible(&self) -> Result<f64> {
+        self.metric_key("parking-vertical-clearance-accessible", "min")
+    }
+    /// How many accessible spaces, and of those how many van spaces, a parking
+    /// facility of `total` spaces needs (CBC Table 11B-208.2, 11B-208.2.4; a
+    /// percentage rounds up, 11B-104). Each lot or structure counts on its own.
+    pub fn parking_accessible_required(&self, total: u32) -> Result<AccessibleCount> {
+        let id = "parking-accessible-count";
+        if total == 0 {
+            return Ok(AccessibleCount { accessible: 0, van: 0 });
+        }
+        let table = self
+            .metric_value(id)?
+            .get("table")
+            .and_then(|t| t.as_array())
+            .ok_or_else(|| anyhow!("rulebook \"{}\" entry \"{id}\"[table] is not a table", self.meta.id))?;
+        let mut rows = Vec::with_capacity(table.len());
+        for row in table {
+            match row.as_array().map(|r| (r.first().and_then(|x| x.as_f64()), r.get(1).and_then(|x| x.as_f64()))) {
+                Some((Some(upto), Some(need))) => rows.push((upto, need)),
+                _ => return Err(anyhow!("rulebook \"{}\" entry \"{id}\"[table] has a malformed row", self.meta.id)),
+            }
+        }
+        let n = total as f64;
+        let accessible = match rows.iter().find(|(upto, _)| n <= *upto) {
+            Some((_, need)) => *need,
+            None if n <= self.metric_key(id, "shareUpTo")? => (n * self.metric_key(id, "share")?).ceil(),
+            None => {
+                let over = n - self.metric_key(id, "shareUpTo")?;
+                self.metric_key(id, "overBase")? + (over / self.metric_key(id, "overStepSpaces")?).ceil() * self.metric_key(id, "overPerStep")?
+            }
+        };
+        let van = (accessible / self.metric_key(id, "vanEvery")?).ceil();
+        Ok(AccessibleCount { accessible: accessible as u32, van: van as u32 })
     }
     pub fn parking_curb_distance(&self) -> Result<f64> {
         self.metric("parking-curb-distance")
