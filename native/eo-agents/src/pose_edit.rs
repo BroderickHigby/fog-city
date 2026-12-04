@@ -32,6 +32,28 @@ pub fn joint(name: &str) -> usize {
     JOINTS.iter().position(|(b, _)| *b == name).unwrap_or_else(|| panic!("no joint {name}"))
 }
 
+/// Interpolate each joint in its parent's frame so bent limbs keep their length.
+pub(crate) fn blend(sk: &BipSkeleton, from: &crate::rocketbox::Pose, to: &crate::rocketbox::Pose, t: f32) -> crate::rocketbox::Pose {
+    let mut pose = from.clone();
+    for (j, parent) in sk.parent.iter().enumerate() {
+        if let Some(parent) = *parent {
+            let offset = |p: &crate::rocketbox::Pose| p.1[parent].inverse() * (p.0[j] - p.0[parent]);
+            let rotation = |p: &crate::rocketbox::Pose| p.1[parent].inverse() * p.1[j];
+            pose.0[j] = pose.0[parent] + pose.1[parent] * offset(from).lerp(offset(to), t);
+            pose.1[j] = (pose.1[parent] * rotation(from).slerp(rotation(to), t)).normalize();
+        } else {
+            pose.0[j] = from.0[j].lerp(to.0[j], t);
+            pose.1[j] = from.1[j].slerp(to.1[j], t);
+        }
+    }
+    pose
+}
+
+pub(crate) fn sole(sk: &BipSkeleton, pose: &crate::rocketbox::Pose, side: Side) -> Vec3 {
+    let toe = side.j("Toe0");
+    pose.0[toe] - Vec3::Y * sk.pos[toe].y.max(0.015)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
     Left,
@@ -141,6 +163,35 @@ pub fn straighten(sk: &BipSkeleton, p: &mut [Vec3], q: &mut [Quat], side: Side, 
     for n in &names {
         set_local(sk, p, q, side.j(n), Quat::IDENTITY);
     }
+}
+
+/// Aim the ball of the shoe at a footrest or pedal, bending the knee forwards.
+pub(crate) fn plant_shoe(sk: &BipSkeleton, pose: &mut crate::rocketbox::Pose, side: Side, contact: Vec3, sign: f32) {
+    let (p, q) = pose;
+    let (hip, knee, foot) = (side.j("Thigh"), side.j("Calf"), side.j("Foot"));
+    // Toe0 lies near the ball of the shoe, just above the platform.
+    let toe = side.j("Toe0");
+    let shoe_to_ankle = sk.pos[foot] - sk.pos[toe];
+    let target = contact + shoe_to_ankle + Vec3::Y * sk.pos[toe].y.max(0.015);
+    let (l1, l2) = (p[hip].distance(p[knee]), p[knee].distance(p[foot]));
+    let axis = (target - p[hip]).normalize_or(Vec3::NEG_Y);
+    let dist = p[hip]
+        .distance(target)
+        .clamp((l1 - l2).abs() + 0.001, (l1 + l2) * 0.999);
+    let adj = (l1 * l1 + dist * dist - l2 * l2) / (2.0 * dist);
+    let pole = Vec3::new(sign * 0.14, 0.0, 1.0);
+    let bend = (pole - axis * pole.dot(axis)).normalize_or(Vec3::Z);
+    let k = p[hip] + axis * adj + bend * (l1 * l1 - adj * adj).max(0.0).sqrt();
+    let at = p[hip];
+    let turn = Quat::from_rotation_arc((p[knee] - at).normalize(), (k - at).normalize());
+    rotate(sk, p, q, hip, at, turn);
+    let at = p[knee];
+    let end = p[hip] + axis * dist;
+    let turn = Quat::from_rotation_arc((p[foot] - at).normalize(), (end - at).normalize());
+    rotate(sk, p, q, knee, at, turn);
+    let at = p[foot];
+    let level = sk.rot[foot] * q[foot].inverse();
+    rotate(sk, p, q, foot, at, level);
 }
 
 /// Two-bone IK: the hand of `side` to `target`, the elbow toward `pole`.

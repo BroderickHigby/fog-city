@@ -100,6 +100,9 @@ fn pr_in_cascade(c: u32, s: PrSphere) -> bool {
 }
 
 fn pr_mesh_at(m: PrModel, lod: u32) -> u32 {
+    if (lod == 3u) {
+        return m.meshes.w;
+    }
     var l = min(lod, 2u);
     loop {
         if (m.meshes[l] != PR_NONE || l == 0u) {
@@ -125,6 +128,13 @@ fn pr_lod_of(m: PrModel, d: f32) -> u32 {
     return 2u;
 }
 
+fn pr_camera_lod_of(m: PrModel, d: f32) -> u32 {
+    if (m.meshes.w != PR_NONE && d < m.lod.z) {
+        return 3u;
+    }
+    return pr_lod_of(m, d);
+}
+
 // the cross-fade of an instance at distance d: x the fade (0 none,
 // 0..1 inside the band), y the arriving level's mesh (PR_NONE: fading out).
 fn pr_fade(m: PrModel, lod: u32, d: f32) -> vec2<u32> {
@@ -137,6 +147,8 @@ fn pr_fade(m: PrModel, lod: u32, d: f32) -> vec2<u32> {
         e = min(m.lod.x, m.lod.w);
     } else if (lod == 1u) {
         e = min(m.lod.y, m.lod.w);
+    } else if (lod == 3u) {
+        e = min(m.lod.z, m.lod.w);
     }
 // ti:on+
     // (`--tree-impostors`) a camera end (`casts.z`: at its mid level's end) in place of the draw
@@ -148,6 +160,8 @@ fn pr_fade(m: PrModel, lod: u32, d: f32) -> vec2<u32> {
         e = min(m.lod.x, end);
     } else if (lod == 1u) {
         e = min(m.lod.y, end);
+    } else if (lod == 3u) {
+        e = min(m.lod.z, end);
     }
 // ti:end
     let band = e * PR_FADE_BAND;
@@ -161,7 +175,7 @@ fn pr_fade(m: PrModel, lod: u32, d: f32) -> vec2<u32> {
 // ti:on+
     if (e < end) {
 // ti:end
-        next = pr_mesh_at(m, lod + 1u);
+        next = pr_mesh_at(m, select(lod + 1u, 0u, lod == 3u));
         if (next == pr_mesh_at(m, lod)) {
             return vec2<u32>(0u, PR_NONE);
         }
@@ -204,9 +218,10 @@ fn classify(@builtin(global_invocation_id) gid: vec3<u32>) {
 // ti:end
         let r = vec3<f32>(s.r);
         if (!pr_occluded(s.c - r, s.c + r)) {
-            let mesh = pr_mesh_at(m, lod);
+            let camera_lod = pr_camera_lod_of(m, dl);
+            let mesh = pr_mesh_at(m, camera_lod);
             if (mesh != PR_NONE) {
-                let f = pr_fade(m, lod, dl);
+                let f = pr_fade(m, camera_lod, dl);
                 if (f.x == 0u) {
                     pr_records[i * PR_VIEWS] = pr_take(0u, mesh);
                 } else {
@@ -227,7 +242,8 @@ fn classify(@builtin(global_invocation_id) gid: vec3<u32>) {
         if ((pr.mode.x & (2u << c)) == 0u || c >= m.casts.x || !pr_in_cascade(c, s) || (yard && c > 0u)) {
             continue;
         }
-        let mesh = pr_mesh_at(m, select(max(lod, min(c + 1u, 2u)), 2u, yard));
+        let ordinary = pr_mesh_at(m, select(max(lod, min(c + 1u, 2u)), 2u, yard));
+        let mesh = select(ordinary, m.meshes.w, c == 0u && m.meshes.w != PR_NONE && dl < m.lod.z);
         if (mesh != PR_NONE) {
             pr_records[i * PR_VIEWS + 1u + c] = pr_take(1u + c, mesh);
         }
@@ -242,6 +258,17 @@ fn pr_write_cmd(slot: u32, count: u32, instances: u32, first: u32, base_vertex: 
     pr_cmds[b + 3u] = bitcast<u32>(base_vertex);
     pr_cmds[b + 4u] = first_instance;
 }
+
+// mg:on+
+// Close interiors are either the steady mesh (0) or the outgoing mesh (4).
+// One command per hull and camera list. Writing empty counts removes last frame's instances.
+fn pr_glass_cmd(mesh: PrMesh, view: u32, instances: u32, first_instance: u32) {
+    if (mesh.glass_slot > 0u && (view == 0u || view == 4u)) {
+        let slot = PR_VIEWS * 2u * pr.counts.y + 2u * (mesh.glass_slot - 1u) + u32(view == 4u);
+        pr_write_cmd(slot, mesh.glass_count, instances, mesh.cut_first, mesh.base_vertex, first_instance);
+    }
+}
+// mg:end
 
 // Up to PR_MESH_MAX meshes (eo-render props.rs `PROP_MESH_MAX`): each view's per-mesh counts,
 // then (in place) their exclusive prefix sum; a mesh's count is the gap to the next offset
@@ -296,6 +323,9 @@ fn offsets(@builtin(local_invocation_index) t: u32) {
             if (n > 0u) {
                 let mesh = pr_meshes[j];
                 local_tris = local_tris + n * (mesh.count + mesh.cut_count) / 3u;
+// mg:on+
+                if (v == 0u || v == 4u) { local_tris += n * mesh.glass_count / 3u; }
+// mg:end
                 local_sum = local_sum + n;
             }
         }
@@ -310,6 +340,9 @@ fn offsets(@builtin(local_invocation_index) t: u32) {
             let off = blk_off + pr_wg[base + j];
             pr_wg[base + j] = off;
             atomicStore(&pr_counts[(PR_VIEWS + v) * meshes + j], off);
+// mg:on+
+            pr_glass_cmd(pr_meshes[j], v, atomicLoad(&pr_counts[v * meshes + j]), v * pr.counts.z + off);
+// mg:end
         }
         if (t == 0u) {
             pr_wg_total[v] = total;
@@ -448,7 +481,7 @@ fn scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
         let s = pr_sphere(inst, m);
         let d = max(distance(s.c, pr.cam.xyz) - s.r, 0.0);
         let dl = pr_lod_dist(inst, d);
-        fade_word = pr_fade(m, pr_lod_of(m, dl), dl).x << 17u;
+        fade_word = pr_fade(m, pr_camera_lod_of(m, dl), dl).x << 17u;
     }
     for (var v = 0u; v < PR_VIEWS; v = v + 1u) {
         if ((pr.mode.x & (1u << v)) == 0u) {

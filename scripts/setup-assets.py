@@ -2,16 +2,17 @@
 """Fill <repo>/external/ with the optional open assets the game reads.
 
 The street people, their motions and walking styles, the scanned CC0
-surfaces, the sounds, the official sign art and sign font, and the far-shore
-elevation are too large for Git (about 2 GB). Each set has a tracked manifest
-that pins every file by source, size and SHA-256. This script downloads
-exactly those files into one git-ignored folder per set:
+surfaces, the sounds and radio music, the official sign art and sign font,
+and the far-shore elevation are too large for Git (about 2 GB). Each set has
+a tracked manifest that pins every file by source, size and SHA-256. This
+script downloads exactly those files into one git-ignored folder per set:
 
     external/people          native/assets/people-manifest.json
     external/people-motions  native/assets/rocketbox-motions-manifest.json
     external/people-styles   native/assets/100style-manifest.json
     external/cc0             native/assets/cc0-manifest.json
     external/audio           native/assets/audio-manifest.json
+    external/radio           native/assets/radio-manifest.json (opt-in)
     external/sign-art        native/eo-props/data/sign-art-manifest.json
     external/dem             native/assets/dem-manifest.json
 
@@ -19,14 +20,16 @@ The game reads each set from its folder there unless the set's environment
 variable (EO_PEOPLE_ROOT and the others, see native/README.md) names another
 folder. Never commit anything under external/.
 
-    python3 scripts/setup-assets.py                    # every set
+    python3 scripts/setup-assets.py                    # every set except radio
     python3 scripts/setup-assets.py --only people,dem  # some sets
+    python3 scripts/setup-assets.py --only radio       # optional in-car music
+    python3 scripts/setup-assets.py --vehicle-playtest # riders, motion and radio
     python3 scripts/setup-assets.py --dry-run          # what is missing; no request is made
     python3 scripts/setup-assets.py --root <folder>    # another folder than <repo>/external
 
 How each set is obtained, as its manifest records it:
 
-  * people, people-motions, people-styles, dem: one URL per file.
+  * people, people-motions, people-styles, radio, dem: one URL per file.
   * cc0: Poly Haven maps one URL per file; each ambientCG set is one ZIP
     (pinned itself) whose pinned members are kept under <set>/x/. The
     `_index/` listings and preview thumbnails used to choose the sets record
@@ -93,9 +96,12 @@ SETS = [
     ('people-styles', 'EO_PEOPLE_STYLES_ROOT', 'native/assets/100style-manifest.json'),
     ('cc0', 'EO_CC0_ROOT', 'native/assets/cc0-manifest.json'),
     ('audio', 'EO_AUDIO_ROOT', 'native/assets/audio-manifest.json'),
+    ('radio', 'EO_RADIO_ROOT', 'native/assets/radio-manifest.json'),
     ('sign-art', 'EO_SIGN_ART_ROOT', 'native/eo-props/data/sign-art-manifest.json'),
     ('dem', 'EO_DEM_ROOT', 'native/assets/dem-manifest.json'),
 ]
+
+VEHICLE_PLAYTEST = ('people', 'people-motions', 'people-styles', 'radio')
 
 # The download hosts a host named in a manifest sends its files from (its own
 # CDN), by that host. A redirect anywhere else is refused.
@@ -103,6 +109,7 @@ REDIRECT_HOSTS = {
     'huggingface.co': ('*.hf.co',),
     'github.com': ('objects.githubusercontent.com', 'release-assets.githubusercontent.com', 'codeload.github.com'),
     'ambientcg.com': ('acg-download.struffelproductions.com',),
+    'kaino.dev': ('a3abcd2451736f6a3867db58e7c8ec05.r2.cloudflarestorage.com',),
 }
 
 
@@ -134,7 +141,7 @@ class Item:
 
 
 def plan_files(man):
-    """people, people-motions, people-styles: `files` with one URL each."""
+    """Read a manifest's `files` with one URL each."""
     return [Item('url', f['path'], f['bytes'], f['sha256'], url=f['url']) for f in man['files']]
 
 
@@ -212,6 +219,7 @@ PLANS = {
     'people-styles': plan_files,
     'cc0': plan_cc0,
     'audio': plan_audio,
+    'radio': plan_files,
     'sign-art': plan_sign_art,
     'dem': plan_dem,
 }
@@ -755,12 +763,15 @@ def main(argv=None):
         description='Download the optional open assets into <repo>/external/<set>/, each file checked against its manifest.',
         epilog='Sets: ' + ', '.join(f'{n} ({e})' for n, e, _ in SETS),
     )
-    ap.add_argument('--only', help='comma-separated sets (default: all)')
+    selection = ap.add_mutually_exclusive_group()
+    selection.add_argument('--only', help='comma-separated sets (default: all except radio)')
+    selection.add_argument('--vehicle-playtest', action='store_true',
+                           help='install the people, motions, walking styles and radio for vehicle play')
     ap.add_argument('--dry-run', action='store_true', help='say what is present and what would be fetched; make no request')
     ap.add_argument('--root', help='the folder that holds the sets (default: <repo>/external)')
     ap.add_argument('--pause', type=float, default=0.2, help='seconds between requests (default 0.2)')
     a = ap.parse_args(argv)
-    only = names
+    only = VEHICLE_PLAYTEST if a.vehicle_playtest else [name for name in names if name != 'radio']
     if a.only:
         only = [s.strip() for s in a.only.split(',') if s.strip()]
         bad = [s for s in only if s not in names]

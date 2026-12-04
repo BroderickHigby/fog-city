@@ -1,5 +1,5 @@
-//! Moored boats in the physics world: each a Rapier body floating on the sea
-//! the water draws (eo-water `sea`), held to its berth by its mooring lines.
+//! Harbour boats in the physics world: each a Rapier body floating on the sea
+//! the water draws (eo-water `sea`). Powered boats can leave their berths.
 //!
 //! The sea is the drawn one: the sea state's plan and the world clock give
 //! the same surface on every machine, so the server's world for each player
@@ -25,6 +25,7 @@
 use crate::world::layer;
 use eo_water::sea::{Inverse, Sample, SeaField, SeaGrid, Shore};
 use glam::{DQuat, DVec3};
+use rapier3d::parry::shape::TriMeshFlags;
 use rapier3d::prelude::*;
 use std::collections::HashMap;
 use std::sync::{Arc, Condvar, Mutex};
@@ -53,6 +54,38 @@ const ANGULAR_DAMPING: f32 = 1.6;
 /// Mooring lines: the period of the hull's surge on them (s) and their damping ratio. INFERRED.
 const MOORING_PERIOD_S: f64 = 9.0;
 const MOORING_DAMPING: f64 = 0.6;
+/// Released hulls resist motion across the keel more strongly than along it.
+/// Damping coefficients in inverse seconds, tuned for the playable boats.
+const SURGE_DAMPING: f64 = 0.12;
+const SWAY_DAMPING: f64 = 2.4;
+const REVERSE_THRUST_SCALE: f64 = 0.65;
+const RUDDER_ARM_OVER_LOA: f64 = 0.35;
+const MAX_RUDDER_YAW_RATE: f64 = 0.58;
+
+/// Propulsion profiles for the harbour's powered hulls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Motor {
+    Auxiliary,
+    Yacht,
+    Fishing,
+    Jet,
+}
+
+impl Motor {
+    /// Full-throttle acceleration, forward and reverse terminal speeds (SI).
+    /// These are gameplay values for the simplified propulsion model.
+    fn limits(self) -> (f64, f64, f64) {
+        match self {
+            // Displacement cruiser under auxiliary diesel. The reference 34-foot hull has a
+            // 9.09 m waterline and 26.1 kW engine (manufacturer brochure, p. 4). The
+            // 3.5 m/s target is 6.8 knots, below the estimated 7.3-knot hull speed.
+            Self::Auxiliary => (0.72, 3.5, 1.1),
+            Self::Yacht => (2.8, 9.0, 2.8),
+            Self::Fishing => (1.6, 6.0, 2.2),
+            Self::Jet => (4.0, 13.0, 3.0),
+        }
+    }
+}
 
 /// What a hull floats by (eo-props `boats::Body`, from the bodies' provenance).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -65,6 +98,15 @@ pub struct Hull {
 }
 
 impl Hull {
+    /// Unit direction towards the water at a side gate or stern platform, and the hull extent on that axis.
+    pub fn station_outward(self, mark: DVec3) -> (DVec3, f64) {
+        if mark.x.abs() > self.beam * 0.2 {
+            (DVec3::X * mark.x.signum(), self.beam * 0.5)
+        } else {
+            (DVec3::Z * mark.z.signum(), self.loa * 0.5)
+        }
+    }
+
     fn lwl(&self) -> f64 {
         self.loa * LWL_OVER_LOA
     }
@@ -98,6 +140,7 @@ pub struct Moored {
     pub hull: Hull,
     pub pos: [f64; 2],
     pub heading: f64,
+    pub motor: Option<Motor>,
 }
 
 impl Moored {
@@ -112,6 +155,65 @@ impl Moored {
 pub struct Fleet {
     pub boats: Vec<Moored>,
     pub sea_y: f64,
+    /// Shared authored layouts keyed by fleet index.
+    pub interiors: HashMap<usize, Arc<BoatInterior>>,
+}
+
+/// Decks and obstructions in metres relative to the hull waterline, with +Z at the bow.
+#[derive(Debug)]
+pub struct BoatInterior {
+    shape: SharedShape,
+    pub boarding: Vec<DVec3>,
+    pub helm: Option<DVec3>,
+}
+
+impl BoatInterior {
+    /// The outboard lip at a boarding station, including the height of the actual
+    /// gunwale above the cockpit floor. Only queried when a climb starts.
+    pub fn boarding_edge(&self, hull: Hull, mark: DVec3) -> (DVec3, DVec3) {
+        let (outward, span) = hull.station_outward(mark);
+        let range = (span - mark.dot(outward)).max(0.0) + 0.65;
+        let direction = (-outward).as_vec3();
+        let mut hits = [None; 33];
+        let mut outermost = 0.0_f64;
+        for (row, hit) in hits.iter_mut().enumerate() {
+            // Horizontal rays also find thin vertical planking which a downward
+            // probe can miss. Stay below the next deck and above the underwater hull.
+            let y = mark.y - 0.40 + 0.04 * row as f64;
+            let origin = (mark + outward * range).with_y(y).as_vec3();
+            let ray = Ray::new(Vector::from_array(origin.to_array()), Vector::from_array(direction.to_array()));
+            if let Some(toi) = self.shape.cast_local_ray(&ray, range as f32, false) {
+                let distance = range - f64::from(toi);
+                outermost = outermost.max(distance);
+                *hit = Some((distance, y));
+            }
+        }
+        let top = hits.into_iter().flatten().filter(|(d, _)| *d >= outermost - 0.16)
+            .map(|(_, y)| y + 0.02).fold(mark.y, f64::max);
+        ((mark + outward * outermost).with_y(top), outward)
+    }
+
+    pub fn new(
+        triangles: Vec<[[f64; 3]; 3]>,
+        boarding: Vec<[f64; 3]>,
+        helm: Option<[f64; 3]>,
+    ) -> anyhow::Result<Self> {
+        let boarding: Vec<_> = boarding.into_iter().map(DVec3::from_array).collect();
+        let helm = helm.map(DVec3::from_array);
+        anyhow::ensure!(!boarding.is_empty() && boarding.iter().copied().chain(helm).all(DVec3::is_finite), "invalid boat interaction points");
+        let mut vertices = Vec::with_capacity(3 * triangles.len());
+        let mut indices = Vec::with_capacity(triangles.len());
+        for triangle in triangles {
+            let triangle = triangle.map(|p| Vector::from_array(p.map(|v| v as f32)));
+            anyhow::ensure!(triangle.iter().all(|p| p.is_finite()), "non-finite boat collision triangle");
+            let i = u32::try_from(vertices.len())?;
+            vertices.extend(triangle);
+            indices.push([i, i + 1, i + 2]);
+        }
+        let flags = TriMeshFlags::FIX_INTERNAL_EDGES_TWO_SIDED | TriMeshFlags::DELETE_DEGENERATE_TRIANGLES;
+        let shape = SharedShape::trimesh_with_flags(vertices, indices, flags)?;
+        Ok(Self { shape, boarding, helm })
+    }
 }
 
 /// Where the shore field is read (the water's citywide field, or a test's).
@@ -164,15 +266,9 @@ impl Sea {
         let f = t / SEA_STEP_S - k;
         let k = k as i64;
         for ahead in 0..=3 {
-            self.prefetch(k + ahead);
+            self.prefetch(k + ahead, k);
         }
-        let mut g = self.grids.lock().unwrap();
-        // keep the grids about now, as `grid` does: the renderer alone reads a
-        // capture's sea, and without this every step's grid (7.9 MB) stayed.
-        // (Only once the window's 9 are exceeded: a frame reads it per boat point.)
-        if g.len() > 9 {
-            g.retain(|&q, _| q >= k - 2 && q <= k + 6);
-        }
+        let g = self.grids.lock().unwrap();
         let (a, b) = (g.get(&k)?.clone()?, g.get(&(k + 1))?.clone()?);
         drop(g);
         Some(SeaAt { sea: self.clone(), a, b, f })
@@ -198,10 +294,16 @@ impl Sea {
     }
 
     /// Start the grid at lattice time `k` on a thread unless it is there or coming.
-    fn prefetch(self: &Arc<Self>, k: i64) {
+    fn prefetch(self: &Arc<Self>, k: i64, now: i64) {
         let mut g = self.grids.lock().unwrap();
         if g.contains_key(&k) {
             return;
+        }
+        // Retire 7.9 MB grids on the worker that builds their replacements.
+        // Only the map entries move while a render or physics thread holds the lock.
+        let mut retired = Vec::new();
+        if g.len() >= 9 {
+            retired.extend(g.extract_if(|&q, _| q < now - 2 || q > now + 6).filter_map(|(_, grid)| grid));
         }
         g.insert(k, None);
         drop(g);
@@ -209,8 +311,12 @@ impl Sea {
         std::thread::Builder::new()
             .name("eo-player-sea".into())
             .spawn(move || {
+                drop(retired);
                 let grid = Arc::new(me.field.grid(k as f64 * SEA_STEP_S));
-                me.grids.lock().unwrap().insert(k, Some(grid));
+                // A camera cut can retire this request before it finishes.
+                if let Some(slot @ None) = me.grids.lock().unwrap().get_mut(&k) {
+                    *slot = Some(grid);
+                }
                 me.ready.notify_all();
             })
             .expect("spawn sea grid");
@@ -218,24 +324,18 @@ impl Sea {
 
     /// The grid at lattice time `k` (waits for it if it is still being built).
     fn grid(self: &Arc<Self>, k: i64) -> Arc<SeaGrid> {
-        self.prefetch(k);
-        for ahead in 1..=3 {
-            self.prefetch(k + ahead);
+        for ahead in 0..=3 {
+            self.prefetch(k + ahead, k);
         }
         let mut g = self.grids.lock().unwrap();
         loop {
             match g.get(&k) {
-                Some(Some(grid)) => {
-                    let grid = grid.clone();
-                    // keep the grids about now (a clock jump forgets the rest)
-                    g.retain(|&q, _| q >= k - 2 && q <= k + 6);
-                    return grid;
-                }
+                Some(Some(grid)) => return grid.clone(),
                 Some(None) => g = self.ready.wait(g).unwrap(),
                 // forgotten by a reader at another time (`try_sample`): asked for again.
                 None => {
                     drop(g);
-                    self.prefetch(k);
+                    self.prefetch(k, k);
                     g = self.grids.lock().unwrap();
                 }
             }
@@ -307,8 +407,71 @@ pub fn float_pose_with(m: &Moored, sea_y: f64, height: impl Fn(f64, f64) -> Opti
     Some((centre + DVec3::Y * h, rot))
 }
 
+#[derive(Clone, Copy, Default)]
+struct BoatInput {
+    thrust: f64,
+    steer: f64,
+}
+
+/// A streamed powered boat's pose and velocity at the fixed step.
+#[derive(Clone, Copy, Debug)]
+pub struct BoatPose {
+    pub body: RigidBodyHandle,
+    pub position: DVec3,
+    pub rotation: DQuat,
+    pub hull: Hull,
+    pub motor: Motor,
+    pub velocity: DVec3,
+}
+
+impl BoatPose {
+    pub fn forward_speed(self) -> f64 {
+        self.velocity.dot(self.rotation * DVec3::Z)
+    }
+}
+
+/// The fixed-step transform of any streamed boat, including sailing boats.
+#[derive(Clone, Copy, Debug)]
+pub struct DeckPose {
+    pub body: RigidBodyHandle,
+    pub position: DVec3,
+    pub rotation: DQuat,
+    pub hull: Hull,
+    pub motor: Option<Motor>,
+    pub velocity: DVec3,
+}
+
+impl DeckPose {
+    pub fn point(self, local: DVec3) -> DVec3 {
+        self.position + self.rotation * local
+    }
+
+}
+
 struct BoatBody {
     body: RigidBodyHandle,
+    collider: ColliderHandle,
+    unmoored: bool,
+    helm: Option<BoatInput>,
+}
+
+fn position_and_rotation(body: &RigidBody) -> (DVec3, DQuat) {
+    let (p, q) = (body.translation(), body.rotation());
+    (DVec3::new(p.x as f64, p.y as f64, p.z as f64), DQuat::from_xyzw(q.x as f64, q.y as f64, q.z as f64, q.w as f64))
+}
+
+fn collision_groups(unmoored: bool, interior: bool) -> InteractionGroups {
+    let mut filter = layer::VEHICLE | layer::BOAT | layer::BOAT_HULL;
+    let group = if interior {
+        layer::BOAT_HULL
+    } else {
+        filter |= layer::CHARACTER;
+        layer::BOAT
+    };
+    if unmoored {
+        filter |= layer::WORLD | layer::STREET;
+    }
+    InteractionGroups::new(group, filter, InteractionTestMode::And)
 }
 
 /// The boats a physics world carries now.
@@ -316,30 +479,121 @@ pub struct Harbour {
     pub fleet: Arc<Fleet>,
     pub sea: Arc<Sea>,
     bodies: HashMap<usize, BoatBody>,
+    /// Released boats outside the physics radius keep their last pose and ID.
+    dormant: HashMap<usize, (DVec3, DQuat)>,
     /// The sea's clock (s): the world clock the water is drawn at, advanced a fixed step each step.
     pub time: f64,
 }
 
 impl Harbour {
     pub fn new(fleet: Arc<Fleet>, sea: Arc<Sea>, time: f64) -> Self {
-        Self { fleet, sea, bodies: HashMap::new(), time }
+        Self { fleet, sea, bodies: HashMap::new(), dormant: HashMap::new(), time }
+    }
+
+    pub fn boat(&self, physics: &PhysicsWorld, index: usize) -> Option<BoatPose> {
+        let DeckPose { body, position, rotation, hull, motor, velocity } = self.deck_boat(physics, index)?;
+        Some(BoatPose { body, position, rotation, hull, motor: motor?, velocity })
+    }
+
+    pub fn deck_boat(&self, physics: &PhysicsWorld, index: usize) -> Option<DeckPose> {
+        let m = self.fleet.boats.get(index)?;
+        let body = self.bodies.get(&index)?.body;
+        let rb = physics.bodies.get(body)?;
+        let (position, rotation) = position_and_rotation(rb);
+        let v = rb.linvel();
+        let velocity = DVec3::new(v.x as f64, v.y as f64, v.z as f64);
+        Some(DeckPose { body, position, rotation, hull: m.hull, motor: m.motor, velocity })
+    }
+
+    pub fn interior(&self, index: usize) -> Option<&BoatInterior> {
+        self.fleet.interiors.get(&index).map(Arc::as_ref)
+    }
+
+    pub(crate) fn interior_index(&self, body: RigidBodyHandle) -> Option<usize> {
+        self.bodies.iter().find_map(|(&index, boat)| {
+            (body == boat.body && self.interior(index).is_some()).then_some(index)
+        })
+    }
+
+    pub(crate) fn has_decks(&self) -> bool {
+        !self.bodies.is_empty() && !self.fleet.interiors.is_empty()
+    }
+
+    pub fn boardable_indices(&self) -> impl Iterator<Item = usize> + '_ {
+        self.bodies.iter().filter_map(|(&index, b)| {
+            (b.helm.is_none() && (self.fleet.boats[index].motor.is_some() || self.interior(index).is_some())).then_some(index)
+        })
+    }
+
+    /// Take the powered boat's helm and cast off from its berth.
+    pub fn claim(&mut self, physics: &mut PhysicsWorld, index: usize) -> bool {
+        let Some(b) = self.bodies.get_mut(&index) else { return false };
+        if b.helm.is_some() || self.fleet.boats[index].motor.is_none() {
+            return false;
+        }
+        let Some(body) = physics.bodies.get_mut(b.body) else { return false };
+        let Some(collider) = physics.colliders.get_mut(b.collider) else { return false };
+        body.set_linear_damping(0.0);
+        body.enable_ccd(true);
+        body.wake_up(true);
+        collider.set_collision_groups(collision_groups(true, self.fleet.interiors.contains_key(&index)));
+        b.unmoored = true;
+        b.helm = Some(BoatInput::default());
+        true
+    }
+
+    /// Leave the engine in neutral and the boat at sea.
+    pub fn release(&mut self, index: usize) {
+        if let Some(b) = self.bodies.get_mut(&index) {
+            b.helm = None;
+        }
+    }
+
+    /// Signed thrust and steering, with positive steering towards port.
+    pub fn control(&mut self, index: usize, thrust: f64, steer: f64) {
+        if let Some(helm) = self.bodies.get_mut(&index).and_then(|b| b.helm.as_mut()) {
+            let axis = |v: f64| if v.is_finite() { v.clamp(-1.0, 1.0) } else { 0.0 };
+            *helm = BoatInput { thrust: axis(thrust), steer: axis(steer) };
+        }
+    }
+
+    pub fn is_unmoored(&self, index: usize) -> bool {
+        self.dormant.contains_key(&index) || self.bodies.get(&index).is_some_and(|b| b.unmoored)
     }
 
     /// Bodies for the boats near `center`, none for those far from it (canonical order: by index).
     pub fn stream(&mut self, physics: &mut PhysicsWorld, center: DVec3) {
-        let near = |m: &Moored, r: f64| (m.pos[0] - center.x).hypot(m.pos[1] - center.z) <= r;
-        let gone: Vec<usize> = self.bodies.keys().copied().filter(|&i| !near(&self.fleet.boats[i], DROP_RADIUS_M)).collect();
+        let near = |[x, z]: [f64; 2], r: f64| (x - center.x).hypot(z - center.z) <= r;
+        let mut gone: Vec<_> = self.bodies.iter().filter_map(|(&i, b)| {
+            if b.helm.is_some() {
+                return None;
+            }
+            let at = if b.unmoored {
+                let p = physics.bodies.get(b.body)?.translation();
+                [f64::from(p.x), f64::from(p.z)]
+            } else {
+                self.fleet.boats[i].pos
+            };
+            (!near(at, DROP_RADIUS_M)).then_some(i)
+        }).collect();
+        gone.sort_unstable();
         for i in gone {
             if let Some(b) = self.bodies.remove(&i) {
+                if b.unmoored && let Some(body) = physics.bodies.get(b.body) {
+                    self.dormant.insert(i, position_and_rotation(body));
+                }
                 physics.remove_body_with_colliders(b.body, true);
             }
         }
         for i in 0..self.fleet.boats.len() {
             let m = self.fleet.boats[i];
-            if self.bodies.contains_key(&i) || !near(&m, SIM_RADIUS_M) {
+            let at = self.dormant.get(&i).map_or(m.pos, |(p, _)| [p.x, p.z]);
+            if self.bodies.contains_key(&i) || !near(at, SIM_RADIUS_M) {
                 continue;
             }
-            let (pos, rot) = float_pose(&self.sea, &m, self.fleet.sea_y, self.time);
+            let saved = self.dormant.remove(&i);
+            let unmoored = saved.is_some();
+            let (pos, rot) = saved.unwrap_or_else(|| float_pose(&self.sea, &m, self.fleet.sea_y, self.time));
             let hull = m.hull;
             let depth = 2.0 * hull.rest_depth();
             let (fb, half_b, half_l) = (hull.freeboard(), hull.beam / 2.0, hull.loa / 2.0);
@@ -347,8 +601,9 @@ impl Harbour {
             let (b, l) = (hull.beam, hull.loa);
             let body = RigidBodyBuilder::dynamic()
                 .pose(pose)
-                .linear_damping(LINEAR_DAMPING)
+                .linear_damping(if unmoored { 0.0 } else { LINEAR_DAMPING })
                 .angular_damping(ANGULAR_DAMPING)
+                .ccd_enabled(unmoored)
                 .additional_mass_properties(MassProperties::new(
                     Vector::new(0.0, (-MASS_BELOW * depth) as f32, 0.0),
                     hull.mass_kg as f32,
@@ -357,22 +612,30 @@ impl Harbour {
                 ))
                 .build();
             let body = physics.insert_body(body);
+            let interior = self.interior(i);
             let collider = ColliderBuilder::cuboid(half_b as f32, ((fb + depth) / 2.0) as f32, half_l as f32)
                 .translation(Vector::new(0.0, ((fb - depth) / 2.0) as f32, 0.0))
                 .density(0.0)
                 .friction(0.6)
                 .restitution(0.05)
-                .collision_groups(InteractionGroups::new(layer::BOAT, layer::VEHICLE | layer::CHARACTER | layer::BOAT, InteractionTestMode::And))
+                .collision_groups(collision_groups(unmoored, interior.is_some()))
                 .build();
-            physics.insert_collider(collider, Some(body));
+            let collider = physics.insert_collider(collider, Some(body));
+            if let Some(interior) = interior {
+                let walking = ColliderBuilder::new(interior.shape.clone())
+                    .density(0.0)
+                    .collision_groups(InteractionGroups::new(layer::BOAT, layer::CHARACTER, InteractionTestMode::And))
+                    .build();
+                physics.insert_collider(walking, Some(body));
+            }
             let (bodies, colliders) = (&mut physics.bodies, &physics.colliders);
             bodies[body].recompute_mass_properties_from_colliders(colliders);
-            self.bodies.insert(i, BoatBody { body });
+            self.bodies.insert(i, BoatBody { body, collider, unmoored, helm: None });
         }
     }
 
     /// Before a physics step: each body's buoyancy at its six points, its
-    /// mooring lines; then the sea's clock moves on by the step.
+    /// mooring lines or helm; then the sea's clock moves on by the step.
     pub fn apply_forces(&mut self, physics: &mut PhysicsWorld, dt: f64) {
         let t = self.time;
         let sea_y = self.fleet.sea_y;
@@ -380,21 +643,28 @@ impl Harbour {
         keys.sort_unstable(); // a fixed order on every machine
         for i in keys {
             let m = self.fleet.boats[i];
-            let h = self.bodies[&i].body;
-            let Some(rb) = physics.bodies.get_mut(h) else { continue };
+            let b = &self.bodies[&i];
+            let Some(rb) = physics.bodies.get_mut(b.body) else { continue };
             rb.reset_forces(false);
             rb.reset_torques(false);
-            let (tr, q) = (rb.translation(), rb.rotation());
-            let pos = DVec3::new(tr.x as f64, tr.y as f64, tr.z as f64);
-            let rot = DQuat::from_xyzw(q.x as f64, q.y as f64, q.z as f64, q.w as f64);
+            let (pos, rot) = position_and_rotation(rb);
             let hull = m.hull;
             let (d0, area, top) = (hull.rest_depth(), hull.waterplane() / 6.0, hull.rest_depth() + hull.freeboard());
+            let mut immersion = 0.0;
             for pt in hull.points() {
                 let w = pos + rot * pt;
                 let water = sea_y + self.sea.sample(w.x, w.z, t).height;
                 let depth = (d0 + water - w.y).clamp(0.0, top);
+                if b.unmoored {
+                    immersion += depth;
+                }
                 let f = WATER_DENSITY * G * area * depth;
                 rb.add_force_at_point(Vector::new(0.0, f as f32, 0.0), Vector::new(w.x as f32, w.y as f32, w.z as f32), true);
+            }
+            if b.unmoored && let Some(motor) = m.motor {
+                let wet = (immersion / (6.0 * d0)).clamp(0.0, 1.0);
+                apply_propulsion(rb, hull, rot, motor, b.helm.unwrap_or_default(), wet);
+                continue;
             }
             // the mooring lines: the bow and the stern pulled back across the water to their berth.
             let rest_rot = DQuat::from_rotation_y(m.yaw());
@@ -423,10 +693,11 @@ impl Harbour {
             .iter()
             .filter_map(|(&i, b)| {
                 let rb = physics.bodies.get(b.body)?;
-                let (t, r) = (rb.translation(), rb.rotation());
-                Some((i, DVec3::new(t.x as f64, t.y as f64, t.z as f64), DQuat::from_xyzw(r.x as f64, r.y as f64, r.z as f64, r.w as f64)))
+                let (p, q) = position_and_rotation(rb);
+                Some((i, p, q))
             })
             .collect();
+        out.extend(self.dormant.iter().map(|(&i, &(p, q))| (i, p, q)));
         out.sort_unstable_by_key(|p| p.0);
         out
     }
@@ -434,4 +705,34 @@ impl Harbour {
     pub fn bodies(&self) -> usize {
         self.bodies.len()
     }
+}
+
+fn apply_propulsion(rb: &mut RigidBody, hull: Hull, rot: DQuat, motor: Motor, helm: BoatInput, wet: f64) {
+    let nose = rot * DVec3::Z;
+    let forward = DVec3::new(nose.x, 0.0, nose.z).normalize_or_zero();
+    let port = DVec3::Y.cross(forward);
+    let v = rb.linvel();
+    let vel = DVec3::new(v.x as f64, v.y as f64, v.z as f64);
+    let surge = vel.dot(forward);
+    let (accel, top_speed, reverse_speed) = motor.limits();
+    let reverse_accel = accel * REVERSE_THRUST_SCALE;
+    let (rated_accel, speed_limit) = if surge < 0.0 { (reverse_accel, reverse_speed) } else { (accel, top_speed) };
+    let thrust = helm.thrust * if helm.thrust < 0.0 { reverse_accel } else { accel };
+    // Quadratic drag meets full thrust at the chosen speed. The linear term
+    // still damps slowly drifting hulls with the helm in neutral.
+    let drag = SURGE_DAMPING + surge.abs() * (rated_accel - SURGE_DAMPING * speed_limit) / speed_limit.powi(2);
+    let force = (forward * (thrust - drag.min(8.0) * surge)
+        - port * (SWAY_DAMPING * vel.dot(port))
+        - DVec3::Y * (f64::from(LINEAR_DAMPING) * vel.y)) * (hull.mass_kg * wet);
+    rb.add_force(Vector::new(force.x as f32, force.y as f32, force.z as f32), true);
+
+    // Flow along the keel gives the stern authority, with some steerage from
+    // propeller wash at docking speed. Steering reverses with the flow.
+    let flow = surge + 2.0 * helm.thrust;
+    let turn_rate = (0.20 * flow).clamp(-MAX_RUDDER_YAW_RATE, MAX_RUDDER_YAW_RATE);
+    let arm = RUDDER_ARM_OVER_LOA * hull.loa;
+    let yaw_inertia = hull.mass_kg * (0.25 * hull.loa).powi(2);
+    let stern_force = -port * (helm.steer * turn_rate * f64::from(ANGULAR_DAMPING) * yaw_inertia * wet / arm);
+    let stern = rb.center_of_mass() - Vector::new(forward.x as f32, 0.0, forward.z as f32) * arm as f32;
+    rb.add_force_at_point(Vector::new(stern_force.x as f32, 0.0, stern_force.z as f32), stern, true);
 }

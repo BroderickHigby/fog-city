@@ -2362,7 +2362,28 @@ fn lm_authored4(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
                 let suite_h = mix(st_hash(vec2<f32>(run, bc.y) + 17.3 + face_s), st_hash(vec2<f32>(wing, bc.y) + 21.7 + face_s), a_run);
                 let cw_n = lm_ss(0.35, 0.68, r0.z * r0.w);
                 let col_a = lm_aaa_night_col(bld_h, suite_h, cw_n, r5.z);
-                rm_emit = rm_emit + col_a * ka * glass * level * max(r3.w, 0.1) * 0.92;
+                var lit_glazing = glass;
+                // The landmark pipeline folds out the kit-room shader. Its shared
+                // room-depth switch still controls these authored office facades.
+                if ((skyu.flags.x & SKY_ROOM_DEPTH) != 0u && glass > 0.0) {
+                    // Project through the glazing into one tenant bay. A low observer
+                    // sees the ceiling, an oblique observer the nearer partition. Only
+                    // transparent pane area can carry the light out of the room.
+                    let size = vec2<f32>(bay * module_m, storey_m);
+                    let origin = fract(vec2<f32>(u / bay, v)) * size;
+                    let ray = -vec2<f32>(dot(view.xz, t), view.y) / vn;
+                    let boundary = select(vec2<f32>(0.0), size, ray > vec2<f32>(0.0));
+                    let wall_dist = abs(boundary - origin) / max(abs(ray), vec2<f32>(0.0001));
+                    let travel = min(min(wall_dist.x, wall_dist.y), size.x);
+                    let inside = clamp((origin + ray * travel) / size, vec2<f32>(0.0), vec2<f32>(1.0));
+                    let ceiling = lm_ss(0.72, 0.98, inside.y);
+                    let away_from_side = lm_ss(0.0, max(fu / bay, 0.04), min(inside.x, 1.0 - inside.x));
+                    let room = mix(0.24, 0.76, inside.y) + ceiling * mix(0.14, 0.50, away_from_side);
+                    let through = 1.0 - pow(1.0 - clamp(vn, 0.0, 1.0), 5.0);
+                    let aperture = select(glass, aaa_glass_cov, SF_AAA_BRDF);
+                    lit_glazing = aperture * through * mix(room, 0.72, max(a_bay, a_fl));
+                }
+                rm_emit = rm_emit + col_a * ka * lit_glazing * level * max(r3.w, 0.1) * 0.92;
             }
         } else {
             let k = mix(lit * dim, occ * 0.78, lm_ss(0.25, 0.6, max(fu / bay, fv)));

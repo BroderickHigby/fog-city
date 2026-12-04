@@ -25,12 +25,15 @@ name="EarthOnline-$version-$label"
 dest="$out/$name"
 ext=""
 launcher="play.sh"
+vehicles="play-vehicles.sh"
 case "$label" in
-  windows*) ext=".exe"; launcher="play.bat" ;;
+  windows*) ext=".exe"; launcher="play.bat"; vehicles="play-vehicles.bat" ;;
   macos*) launcher="play.command" ;;
 esac
 
-bin="$root/native/target/release"
+# Cargo resolves a relative target directory from the workspace used for the build.
+target=$(cd "$root/native" && cd "${CARGO_TARGET_DIR:-target}" && pwd)
+bin="$target/release"
 for exe in eo-app eo-server; do
   [[ -f "$bin/$exe$ext" ]] || { echo "missing $bin/$exe$ext: build it first" >&2; exit 1; }
 done
@@ -44,6 +47,7 @@ git -C "$root" archive --format=tar HEAD -- \
   public \
   native/assets \
   ':(glob)native/*/data/**' \
+  scripts/setup-assets.py \
   scripts/world-data/sources/california-street-standards.json \
   LICENSE NOTICE LICENSES THIRD_PARTY_NOTICES.md README.md \
   | tar -x -C "$dest"
@@ -51,7 +55,9 @@ git -C "$root" archive --format=tar HEAD -- \
 cp "$bin/eo-app$ext" "$bin/eo-server$ext" "$dest/"
 cp "$root/Docs/PLAYING.md" "$dest/PLAYING.md"
 cp "$root/scripts/release/launchers/$launcher" "$dest/$launcher"
-chmod +x "$dest/eo-app$ext" "$dest/eo-server$ext" "$dest/$launcher"
+vehicle_launcher="play-vehicles.${launcher##*.}"
+cp "$root/scripts/release/launchers/$vehicles" "$dest/$vehicle_launcher"
+chmod +x "$dest/eo-app$ext" "$dest/eo-server$ext" "$dest/$launcher" "$dest/$vehicle_launcher"
 git -C "$root" rev-parse HEAD > "$dest/BUILD-COMMIT.txt"
 
 archive="$out/$name.zip"
