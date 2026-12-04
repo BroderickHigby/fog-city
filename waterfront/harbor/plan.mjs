@@ -118,11 +118,20 @@ function segDist(x, z, ax, az, bx, bz) {
  * Exported so tests can measure the same clearance.
  */
 const STREET_CELL = 40;
-export function streetSegments(roads, box = PHOTO.bounds, pad = 60) {
+function finish(iterator) {
+  let step;
+  do { step = iterator.next(); } while (!step.done);
+  return step.value;
+}
+
+export function streetSegments(...args) { return finish(streetSegmentSteps(...args)); }
+function* streetSegmentSteps(roads, box = PHOTO.bounds, pad = 60) {
   const out = [];
   if (!roads?.edges) return out;
   const [x0, z0, x1, z1] = box;
+  let edges = 0;
   for (const e of roads.edges) {
+    if (++edges % 128 === 0) yield;
     const p = e.points;
     if (!p || p.length < 2) continue;
     for (let i = 1; i < p.length; i++) {
@@ -211,11 +220,13 @@ function hullPose(d, path, hw, side, b, i) {
  *   waterY - the drawn water plane (0)
  *   traced - the traced layout (default: traced.mjs)
  */
-export function planHarbor({ world, ground = null, roads = null, waterY = 0, traced = TRACED, surveyedFuelDock = false } = {}) {
+export function planHarbor(options) { return finish(planHarborSteps(options)); }
+/** The identical survey and ground tests, with safe points between bounded groups of samples. */
+export function* planHarborSteps({ world, ground = null, roads = null, waterY = 0, traced = TRACED, surveyedFuelDock = false } = {}) {
   if (!world && !ground) throw TypeError('planHarbor needs a world or a ground function');
   const groundAt = ground ?? (world.harborGrade ? harborSurfaces(world.harborGrade.model, world).drawnGround : (x, z) => meshGroundHeight(world, x, z));
   const maskWet = world ? (x, z) => groundWater(world, x, z) : () => true;
-  const streets = streetSegments(roads);
+  const streets = yield* streetSegmentSteps(roads);
   const wet = (x, z) => groundAt(x, z) <= waterY + 0.01 && maskWet(x, z);
   const floats = (x, z, top) => groundAt(x, z) <= waterY + top - DECK_CLEARANCE;
   const clearOfStreets = (pts, margin) => !streets.length || pts.every(([x, z]) => streetClearance(streets, x, z) > margin);
@@ -239,7 +250,10 @@ export function planHarbor({ world, ground = null, roads = null, waterY = 0, tra
         const shift = k * 0.25, moved = d.line.map(([x, z]) => [x + nx * shift, z + nz * shift]);
         const path = pathFrame(moved), hw = d.width / 2;
         let afloat = 0;
-        for (const side of d.sides) side.boats.forEach((b, i) => { if (hullAfloat(hullPose(d, path, hw, side, b, i).corners)) afloat++; });
+        for (const side of d.sides) for (const [i, b] of side.boats.entries()) {
+          if (i % 4 === 0) yield;
+          if (hullAfloat(hullPose(d, path, hw, side, b, i).corners)) afloat++;
+        }
         if (afloat > best) { best = afloat; bestShift = shift; }
       }
       if (bestShift > 0) {
@@ -260,6 +274,7 @@ export function planHarbor({ world, ground = null, roads = null, waterY = 0, tra
     const step = 0.25, ok = [];
     const across = [-hw, -hw / 2, 0, hw / 2, hw];
     for (let t = 0; t <= path.length + 1e-6; t += step) {
+      if (ok.length % 48 === 0) yield;
       const tt = Math.min(t, path.length);
       ok.push(across.every((o) => { const [x, z] = path.at(tt, o); return floats(x, z, DECK_TOP) && maskWet(x, z); }));
     }
@@ -276,6 +291,7 @@ export function planHarbor({ world, ground = null, roads = null, waterY = 0, tra
     const kept = [];
     for (const [t0, t1] of runs) {
       for (const s of path.segs) {
+        yield;
         const a = Math.max(t0, s.t0), b = Math.min(t1, s.t0 + s.len);
         if (b - a < 0.2) continue;
         // Overlap the next segment slightly so bends leave no gap.
@@ -300,18 +316,19 @@ export function planHarbor({ world, ground = null, roads = null, waterY = 0, tra
     const { path, hw } = paths.get(d.id);
     for (const side of d.sides) {
       const sign = side.side === 'left' ? 1 : -1;
-      side.boats.forEach((b, i) => {
+      for (const [i, b] of side.boats.entries()) {
+        if (i % 4 === 0) yield;
         stats.traced.boats++;
         const boat = hullPose(d, path, hw, side, b, i);
         const { corners } = boat;
         const pts = quadSamples(corners, HULL_MARGIN, 0.8);
-        if (!hullAfloat(corners)) { stats.dropped.hullOnLand++; rejected.push({ ...boat, why: 'land' }); return; }
-        if (!clearOfStreets(pts, STREET_MARGIN)) { stats.dropped.hullOnStreet++; rejected.push({ ...boat, why: 'street' }); return; }
+        if (!hullAfloat(corners)) { stats.dropped.hullOnLand++; rejected.push({ ...boat, why: 'land' }); continue; }
+        if (!clearOfStreets(pts, STREET_MARGIN)) { stats.dropped.hullOnStreet++; rejected.push({ ...boat, why: 'street' }); continue; }
         if (walkwayQuads.some((w) => quadsOverlap(w.corners, corners, 0.15)) || boats.some((o) => quadsOverlap(o.corners, corners, 0.2))) {
-          stats.dropped.hullOverlap++; rejected.push({ ...boat, why: 'overlap' }); return;
+          stats.dropped.hullOverlap++; rejected.push({ ...boat, why: 'overlap' }); continue;
         }
         boats.push(boat);
-      });
+      }
     }
   }
 
@@ -321,9 +338,10 @@ export function planHarbor({ world, ground = null, roads = null, waterY = 0, tra
     for (const side of d.sides) {
       if (side.mode === 'tie') continue;
       const sign = side.side === 'left' ? 1 : -1, fw = side.fingerWidth ?? 1;
-      side.fingers.forEach((t, i) => {
+      for (const [i, t] of side.fingers.entries()) {
+        if (i % 4 === 0) yield;
         stats.traced.fingers++;
-        if (!onKeptWalkway(d.id, t)) return;
+        if (!onKeptWalkway(d.id, t)) continue;
         const [dx, dz] = path.dir(t), awayX = sign * dz, awayZ = sign * -dx, heading = headingOf(awayX, awayZ);
         let reach = 0;
         for (let r = 0.5; r <= side.length + 1e-6; r += 0.5) {
@@ -332,11 +350,11 @@ export function planHarbor({ world, ground = null, roads = null, waterY = 0, tra
         }
         const armAt = (r) => { const [x, z] = path.at(t, sign * (hw - 0.05 + r / 2)); return { x, z, corners: rectCorners(x, z, heading, r + 0.1, fw) }; };
         while (reach >= 3 && !quadSamples(armAt(reach).corners, 0, 0.4).every(([x, z]) => groundAt(x, z) <= waterY + FINGER_TOP - DECK_CLEARANCE)) reach -= 0.5;
-        if (reach < 3) { stats.dropped.deckOnLand++; return; }
+        if (reach < 3) { stats.dropped.deckOnLand++; continue; }
         const { x: cx, z: cz, corners } = armAt(reach);
         const tip = rectCorners(...path.at(t, sign * (hw + 0.8 + (reach - 0.8) / 2)), heading, reach - 0.8, fw);
         if (boats.some((b) => quadsOverlap(b.corners, corners, 0.05)) || walkwayQuads.some((w) => w.dock !== d.id && quadsOverlap(w.corners, tip, 0.1))) {
-          stats.dropped.fingerOverlap++; return;
+          stats.dropped.fingerOverlap++; continue;
         }
         decks.push({ kind: 'finger', dock: d.id, harbor: d.harbor, x: cx, z: cz, heading, length: reach + 0.1, width: fw, top: waterY + FINGER_TOP, corners });
         // A guide pile at the tip of every second arm.
@@ -344,12 +362,13 @@ export function planHarbor({ world, ground = null, roads = null, waterY = 0, tra
           const [px, pz] = path.at(t + (fw / 2 + 0.25) * (i % 4 === 0 ? 1 : -1), sign * (hw + reach - 0.35));
           if (wet(px, pz)) piles.push({ x: px, z: pz, top: waterY + PILE_TOP, dock: d.id });
         }
-      });
+      }
     }
   }
 
   // A trimmed finger may no longer reach its berth. Keep boats with a nearby tie-up.
   for (let i = boats.length - 1; i >= 0; i--) {
+    if (i % 12 === 0) yield;
     const b = boats[i];
     const tieUp = rectCorners(b.x, b.z, b.heading, b.length + 3.2, b.beam + 3.2);
     if (decks.some(d => d.dock === b.dock && Math.hypot(b.x - d.x, b.z - d.z) < b.length + d.length / 2 && quadsOverlap(tieUp, d.corners))) continue;
@@ -363,6 +382,7 @@ export function planHarbor({ world, ground = null, roads = null, waterY = 0, tra
     for (const [t0, t1] of runs) {
       let k = 0;
       for (let t = t0 + 2; t <= t1 - 1; t += 13, k++) {
+        if (k % 4 === 0) yield;
         const [px, pz] = path.at(t, (k % 2 ? 1 : -1) * (hw + 0.3));
         if (wet(px, pz) && !decks.some((p) => p.kind === 'finger' && quadsOverlap(p.corners, rectCorners(px, pz, 0, 0.5, 0.5)))
           && !boats.some((b) => quadsOverlap(b.corners, rectCorners(px, pz, 0, 0.5, 0.5), 0.1))) {
@@ -374,6 +394,7 @@ export function planHarbor({ world, ground = null, roads = null, waterY = 0, tra
 
   // 5. Gangways: from a kept walkway up to drawn land.
   for (const g of GANGWAYS) {
+    yield;
     const p = paths.get(g.dock);
     if (!p) continue;
     // The foot sits on the walkway's edge nearest the photographed foot (after any nudge).

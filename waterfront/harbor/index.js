@@ -18,7 +18,7 @@
 // bob, roll, pitch and yaw in the vertex shader (motion.mjs); the CPU only re-sorts boats between
 // the near and far meshes when the car has moved REBUCKET_M metres.
 import * as T from 'three';
-import { planHarbor, HULL_COLORS, CANVAS_COLORS } from './plan.mjs';
+import { planHarborSteps, HULL_COLORS, CANVAS_COLORS } from './plan.mjs';
 import { createBoatGeometries, createDockGeometry, createPileGeometry, REF, triangles } from './models.js';
 import { MOTION_GLSL, PERIOD, sizeFactor, swellPhase, waveFactor } from './motion.mjs';
 import { PRESETS } from '../art/presets.js';
@@ -107,17 +107,31 @@ function pedestalsFor(decks) {
  * Build the harbors into `scene`. Returns { group, plan, update(car, seconds), setWeather(id),
  * info(), dispose() }.
  */
-export function createHarbor(scene, { world = null, ground = null, roads = null, waterY = 0, shadows = true, quality = 'high', surveyedFuelDock = false, craft = null } = {}) {
+export function createHarbor(scene, options) {
+  const steps = createHarborSteps(scene, options);
+  let result;
+  do { result = steps.next(); } while (!result.done);
+  return result.value;
+}
+
+// The distant harbor can be assembled across frames. Keep the group off-scene until complete.
+export function* createHarborSteps(scene, { world = null, ground = null, roads = null, waterY = 0, shadows = true, quality = 'high', surveyedFuelDock = false, craft = null } = {}) {
   if (!scene || typeof scene.add !== 'function') throw TypeError('createHarbor needs a scene');
-  const started = performance.now();
-  const plan = planHarbor({ world, ground, roads, waterY, surveyedFuelDock });
-  const planMs = performance.now() - started;
+  const steps = planHarborSteps({ world, ground, roads, waterY, surveyedFuelDock });
+  let result, planMs = 0;
+  do {
+    const started = performance.now();
+    result = steps.next();
+    planMs += performance.now() - started;
+    if (!result.done) yield;
+  } while (!result.done);
+  const plan = result.value;
+  yield;
   const budget = quality === 'low' ? LOW : BUDGET;
   const castShadows = shadows && quality !== 'low';
 
   const group = new T.Group();
   group.name = 'waterfront-harbor';
-  scene.add(group);
 
   // Boats.
   const uniforms = { uHarborTime: { value: 0 }, uHarborWave: { value: waveFactor(PRESETS.dusk.water.waves) } };
@@ -127,6 +141,7 @@ export function createHarbor(scene, { world = null, ground = null, roads = null,
   const byKind = { sail: boats.filter((b) => b.kind === 'sail'), motor: boats.filter((b) => b.kind === 'motor') };
   const meshes = {};
   for (const kind of ['sail', 'motor']) {
+    yield;
     const n = byKind[kind].length;
     meshes[kind] = {
       near: boatMesh(geometries[kind].near, Math.min(n, budget.nearMax), material, depthMaterial, `harbor-${kind}-near`),
@@ -168,6 +183,7 @@ export function createHarbor(scene, { world = null, ground = null, roads = null,
   const dockMaterial = useDeckMaps(new T.MeshStandardMaterial({ name: 'harbor-dock', vertexColors: true, roughness: 0.86, metalness: 0, side: T.DoubleSide }), 'concrete');
   const docks = [];
   for (const harbor of ['west', 'east']) {
+    yield;
     const decks = plan.decks.filter((d) => d.harbor === harbor);
     if (!decks.length) continue;
     const geometry = createDockGeometry(decks, plan.gangways.filter((g) => g.harbor === harbor), pedestalsFor(decks), waterY);
@@ -178,6 +194,7 @@ export function createHarbor(scene, { world = null, ground = null, roads = null,
     group.add(mesh);
     docks.push(mesh);
   }
+  yield;
   const pileGeometry = createPileGeometry();
   const pileMaterial = new T.MeshStandardMaterial({ name: 'harbor-pile', vertexColors: true, roughness: 0.8, metalness: 0 });
   const piles = new T.InstancedMesh(pileGeometry, pileMaterial, Math.max(1, plan.piles.length));
@@ -244,6 +261,7 @@ export function createHarbor(scene, { world = null, ground = null, roads = null,
   const farTris = { sail: triangles(geometries.sail.far), motor: triangles(geometries.motor.far) };
   const heroTris = { sail: meshes.sail.hero ? triangles(meshes.sail.hero.geometry) : 0, motor: meshes.motor.hero ? triangles(meshes.motor.hero.geometry) : 0 };
   const dockTris = docks.reduce((n, m) => n + triangles(m.geometry), 0);
+  scene.add(group);
   return {
     group,
     plan,

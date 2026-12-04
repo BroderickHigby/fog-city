@@ -38,22 +38,37 @@ export function deferStartAllowed(params) {
 }
 /** Frames drawn between two queued parts. */
 export const GAP_FRAMES = 2;
+export const BUILD_SLICE_MS = 3;
 /** While the player drives or walks, a queued part is built only once the camera is this near it
  *  (on the menu and in fly mode, where the view is wide, they are built one after another). */
 export const DRIVE_NEAR_M = 2200;
 
 export function createStartQueue({ at, enabled = true, now = () => performance.now() } = {}) {
   const queue = [];
-  const stats = { enabled, atStart: 0, deferred: 0, built: 0, failed: 0, buildMs: 0, longestMs: 0, order: [] };
+  const stats = { enabled, atStart: 0, deferred: 0, built: 0, failed: 0, buildMs: 0, longestMs: 0, slices: 0, longestSliceMs: 0, order: [] };
   let starting = true, gap = 0, busy = false;
   const near = (site) => !site || !at || Math.hypot(site[0] - at.x, site[1] - at.z) < NEAR_M;
   function run(job, late) {
     const t0 = now();
     let result;
-    try { result = job.build(); } catch (error) { stats.failed++; console.warn(`[start-queue] ${job.name}`, error); return; }
+    let done = true;
+    try {
+      if (job.stepped) {
+        const iterator = job.iterator ??= job.build();
+        let step;
+        do { step = iterator.next(); } while (!step.done && (!late || now() - t0 < BUILD_SLICE_MS));
+        result = step.value; done = step.done;
+      } else result = job.build();
+    } catch (error) { stats.failed++; console.warn(`[start-queue] ${job.name}`, error); return; }
     const ms = now() - t0;
-    stats.built++; stats.buildMs += ms; stats.longestMs = Math.max(stats.longestMs, ms);
-    if (late) stats.order.push([job.name, Math.round(ms)]);
+    stats.buildMs += ms; stats.longestMs = Math.max(stats.longestMs, ms);
+    if (job.stepped && late) {
+      job.workMs = (job.workMs ?? 0) + ms;
+      stats.slices++; stats.longestSliceMs = Math.max(stats.longestSliceMs, ms);
+      if (!done) { queue.unshift(job); return; }
+    }
+    stats.built++;
+    if (late) stats.order.push([job.name, Math.round(job.workMs ?? ms)]);
     job.assign?.(result);
     if (late) try { job.afterLate?.(result); } catch (error) { console.warn(`[start-queue] ${job.name} (after)`, error); }
   }
@@ -75,8 +90,8 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
   }
   if (channel) { channel.port1.onmessage = next; channel.port1.unref?.(); } // (node: the port does not hold the process open)
   return {
-    later(name, site, build, assign, afterLate) {
-      const job = { name, site, build, assign, afterLate };
+    later(name, site, build, assign, afterLate, { stepped = false } = {}) {
+      const job = { name, site, build, assign, afterLate, stepped };
       if (!enabled || (starting && near(site))) { stats.atStart++; run(job, !starting); return; }
       stats.deferred++;
       queue.push(job);
@@ -88,7 +103,7 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
       // Observe control state even between dispatches so a short tap resets the parked timer.
       const distant = wide();
       if (busy) return;
-      if (++gap <= GAP_FRAMES && !phase.settling) return; // (air-perf 4: no gap while the game waits for the city)
+      if (++gap <= GAP_FRAMES && !phase.settling && !queue[0]?.iterator) return; // (air-perf 4: no gap while the game waits for the city)
       if (!distant && position && !queue.some((j) => !j.site || Math.hypot(j.site[0] - position.x, j.site[1] - position.z) < DRIVE_NEAR_M)) return;
       gap = 0; busy = true;
       if (position) focus = { x: position.x, z: position.z };

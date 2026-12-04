@@ -32,3 +32,28 @@ test('distant job is kept when gas goes down after dispatch and resumes after pa
   advance(); await new Promise(r=>setTimeout(r,15)); assert.equal(built,0);
   allowed=true; advance(); await new Promise(r=>setTimeout(r,20)); assert.equal(built,1);
 });
+
+test('a staged district publishes only when complete, and pauses when it becomes distant during play', async () => {
+  let now = 0, steps = 0, assigned = null, late = 0;
+  const q = createStartQueue({at:{x:0,z:0}, now:()=>now});
+  function* stage() {
+    for(let i=1;i<=6;i++) { steps++; now+=2; yield; }
+    return 'complete district';
+  }
+  q.later('harbor',[4000,0],stage,r=>{assigned=r;},()=>{late++;},{stepped:true}); q.started();
+  async function frame(wide,n=1) {
+    for(let i=0;i<n;i++) q.pump({x:0,z:0},wide);
+    await new Promise(r=>setTimeout(r,10));
+  }
+  await frame(true, GAP_FRAMES+1);
+  assert.equal(steps,2); assert.equal(assigned,null); assert.equal(q.info().built,0);
+  await frame(false,10); assert.equal(steps,2); assert.equal(assigned,null);
+  await frame(true); await frame(true); await frame(true);
+  assert.equal(steps,6); assert.equal(assigned,'complete district'); assert.equal(late,1);
+  assert.equal(q.info().longestSliceMs,4); assert.equal(q.info().built,1);
+  assert.equal(q.pending(),0);
+
+  const nearby = createStartQueue({at:{x:4000,z:0},now:()=>now});
+  let local; nearby.later('visible at spawn',[4000,0],stage,r=>{local=r;},null,{stepped:true});
+  assert.equal(local,'complete district'); assert.equal(nearby.pending(),0);
+});
