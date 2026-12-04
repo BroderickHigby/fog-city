@@ -7,7 +7,7 @@ A line with no recording shows as a caption only. The browser's built-in voice s
 
 | Group | Lines | Voices | Recordings | Recorded |
 | --- | --- | --- | --- | --- |
-| Bay FM city guide (bay-fm/guide-lines.json) | 82 | a Host A · Mack, b Host B · Sal | 164 | 164 |
+| Bay FM city guide (bay-fm/guide-lines.json) | 82 | a Host A · Nova, b Host B · Mack | 164 | 164 |
 | Dax (race) | 110 | dax | 110 | 0 |
 | Race: Bay FM traffic line | 1 | bayfm-a, bayfm-b | 2 | 0 |
 | Street reactions | 4 | street-1, street-2, street-3 | 12 | 0 |
