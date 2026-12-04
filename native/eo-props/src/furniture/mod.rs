@@ -2090,6 +2090,10 @@ impl<'a> Walk<'a> {
         if f.tree_keep && matches!(kind_id, "tree" | "palm") && f.in_driveway(w, sc.ei, side, station, kind.radius) {
             return Err("in-driveway");
         }
+        // (`--street-dress`) nothing on the walk stands in a garage's kerb cut (off: as before).
+        if kind.zone != Zone::Building && crate::street_dress::in_garage_cut(w, sc.ei, side, station, kind.radius) {
+            return Err("in-garage-cut");
+        }
         let wall_reach = f.js.options.wall_reach;
         let reach_kind = KindSpec { reach: Some(wall_reach), ..kind.clone() };
         let (lateral, limit) = self.lateral_for(&reach_kind, band);

@@ -37,6 +37,7 @@ pub mod pads;
 pub mod props_v2; // street props v2 (eo-app `--no-street-props-v2`)
 pub mod parking;
 pub mod parking_rules;
+pub mod street_dress; // (`--street-dress`) what keeps off the garage kerb cuts
 pub mod roadway;
 pub mod sign_atlas;
 pub mod shop_lettering; // the shop signs' words from the system's fonts (eo-kit `--facade-clutter`, stage S1)
