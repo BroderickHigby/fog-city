@@ -474,3 +474,13 @@ merged yet builds, fits the host and boots
 | `test-results/playwright-shots/` | `pnpm shots` | artefacts of failed shots |
 | `test-results/web-build/` | `web-build.spec.ts` | the static builds it serves from `/fog/city/` (`site/`, and `split-site/` with the collider pack in parts), and `hosted-chase.png` |
 | `dist/` | `pnpm build` | the static web build (gitignored) |
+
+## Merging: the tests-passed status
+
+Main's branch protection requires one status, `tests-passed`. Two things post it, and either
+one unblocks a merge:
+
+- GitHub: the `CI gate` job in `.github/workflows/ci.yml`, after every CI job passes.
+- Broderick's Mac, when it is on: `.github/scripts/mac-checks.sh <PR number>` runs the same
+  suites on a clean worktree of the PR's head commit and posts the status only if all pass
+  (his rule, 2026-12-04). Never post `tests-passed` by hand or after a partial run.
