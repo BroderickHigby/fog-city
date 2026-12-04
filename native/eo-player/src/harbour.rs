@@ -266,15 +266,9 @@ impl Sea {
         let f = t / SEA_STEP_S - k;
         let k = k as i64;
         for ahead in 0..=3 {
-            self.prefetch(k + ahead);
+            self.prefetch(k + ahead, k);
         }
-        let mut g = self.grids.lock().unwrap();
-        // keep the grids about now, as `grid` does: the renderer alone reads a
-        // capture's sea, and without this every step's grid (7.9 MB) stayed.
-        // (Only once the window's 9 are exceeded: a frame reads it per boat point.)
-        if g.len() > 9 {
-            g.retain(|&q, _| q >= k - 2 && q <= k + 6);
-        }
+        let g = self.grids.lock().unwrap();
         let (a, b) = (g.get(&k)?.clone()?, g.get(&(k + 1))?.clone()?);
         drop(g);
         Some(SeaAt { sea: self.clone(), a, b, f })
@@ -300,10 +294,16 @@ impl Sea {
     }
 
     /// Start the grid at lattice time `k` on a thread unless it is there or coming.
-    fn prefetch(self: &Arc<Self>, k: i64) {
+    fn prefetch(self: &Arc<Self>, k: i64, now: i64) {
         let mut g = self.grids.lock().unwrap();
         if g.contains_key(&k) {
             return;
+        }
+        // Retire 7.9 MB grids on the worker that builds their replacements.
+        // Only the map entries move while a render or physics thread holds the lock.
+        let mut retired = Vec::new();
+        if g.len() >= 9 {
+            retired.extend(g.extract_if(|&q, _| q < now - 2 || q > now + 6).filter_map(|(_, grid)| grid));
         }
         g.insert(k, None);
         drop(g);
@@ -311,8 +311,12 @@ impl Sea {
         std::thread::Builder::new()
             .name("eo-player-sea".into())
             .spawn(move || {
+                drop(retired);
                 let grid = Arc::new(me.field.grid(k as f64 * SEA_STEP_S));
-                me.grids.lock().unwrap().insert(k, Some(grid));
+                // A camera cut can retire this request before it finishes.
+                if let Some(slot @ None) = me.grids.lock().unwrap().get_mut(&k) {
+                    *slot = Some(grid);
+                }
                 me.ready.notify_all();
             })
             .expect("spawn sea grid");
@@ -320,24 +324,18 @@ impl Sea {
 
     /// The grid at lattice time `k` (waits for it if it is still being built).
     fn grid(self: &Arc<Self>, k: i64) -> Arc<SeaGrid> {
-        self.prefetch(k);
-        for ahead in 1..=3 {
-            self.prefetch(k + ahead);
+        for ahead in 0..=3 {
+            self.prefetch(k + ahead, k);
         }
         let mut g = self.grids.lock().unwrap();
         loop {
             match g.get(&k) {
-                Some(Some(grid)) => {
-                    let grid = grid.clone();
-                    // keep the grids about now (a clock jump forgets the rest)
-                    g.retain(|&q, _| q >= k - 2 && q <= k + 6);
-                    return grid;
-                }
+                Some(Some(grid)) => return grid.clone(),
                 Some(None) => g = self.ready.wait(g).unwrap(),
                 // forgotten by a reader at another time (`try_sample`): asked for again.
                 None => {
                     drop(g);
-                    self.prefetch(k);
+                    self.prefetch(k, k);
                     g = self.grids.lock().unwrap();
                 }
             }
