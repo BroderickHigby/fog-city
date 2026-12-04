@@ -39,6 +39,20 @@ test("Ride Along's first fare from the Marina start touches nothing on the way a
   test.setTimeout(900_000);
   await page.goto("/waterfront/?view=marina&weather=clear&quality=low&perf=1", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => (window as unknown as { __waterfront?: Hooks }).__waterfront?.info().mode === "intro", null, { timeout: 600_000 });
+  // The kerb cars standing near the cab before Ride Along books its first fare: the booking must not take
+  // any of them away either (the first watch below compares against these).
+  await page.waitForFunction(() => !!(window as unknown as { __fcStreetLife?: StreetLife }).__fcStreetLife, null, { timeout: 120_000 });
+  const before = await page.evaluate(() => {
+    const w = (window as unknown as { __waterfront: Hooks; __fcStreetLife: StreetLife; __ride?: unknown });
+    const life = w.__fcStreetLife, { x, z } = w.__waterfront.info().car, near: Record<string, KerbCar> = {};
+    for (const c of life.standingCars([x - 200, z - 200, x + 200, z + 200])) {
+      if (Math.hypot(c.x - x, c.z - z) >= 120) continue;
+      near[c.id] = { id: c.id, x: c.x, z: c.z, there: life.kerbCarsNear({ x: c.x, z: c.z }, 1).some((u) => u.planId === c.id) };
+    }
+    w.__ride = { met: [], parked: 0, last: w.__waterfront.info().lastContact?.tick ?? -1, people: 0, seconds: 0, quote: 0, allowance: 0, tripId: "", streets: "", least: Infinity, phases: [], vanished: [], watched: Object.keys(near).length, near };
+    return Object.keys(near).length;
+  });
+  expect(before, "kerb cars standing near the cab before the booking").toBeGreaterThan(5);
   // (under the software renderer a frame takes seconds: click from the page, not with the pointer)
   await page.evaluate(() => (document.getElementById("tour") as HTMLButtonElement).click());
   await page.waitForFunction(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info().mode === "tour", null, { timeout: 600_000 });
@@ -76,12 +90,13 @@ test("Ride Along's first fare from the Marina start touches nothing on the way a
         seen.tripId ||= f.tripId!; seen.quote ||= f.fareQuote!; seen.allowance ||= f.fareAllowance!;
         seen.streets ||= f.booking!.pickup + " to " + f.booking!.drop;
         seen.people = Math.max(seen.people, f.car.personBumps);
-        const c = f.lastContact;
-        if (c && c.tick !== seen.last) {
-          seen.last = c.tick;
-          if (/^(kerb|parked)/.test(c.key ?? "")) seen.parked++;
-          if (seen.met.length < 40) seen.met.push(`${c.key ?? "a wall or a prop"} at ${c.x.toFixed(1)}, ${c.z.toFixed(1)} (${c.speed.toFixed(1)} m/s, ${f.phase}, ${f.routeMetres.toFixed(0)} m along)`);
-        }
+      }
+      // (every contact, in any phase: also while the rider gets out after the fare is complete)
+      const c = f.lastContact;
+      if (c && c.tick !== seen.last) {
+        seen.last = c.tick;
+        if (/^(kerb|parked)/.test(c.key ?? "")) seen.parked++;
+        if (seen.met.length < 40) seen.met.push(`${c.key ?? "a wall or a prop"} at ${c.x.toFixed(1)}, ${c.z.toFixed(1)} (${c.speed.toFixed(1)} m/s, ${f.phase ?? "no fare"}, ${(f.routeMetres ?? 0).toFixed(0)} m along)`);
       }
       if (f.phase === "drop") { seen.seconds += 0.05; seen.least = Math.min(seen.least, f.remaining!); }
       if (i === 19) watch(f);

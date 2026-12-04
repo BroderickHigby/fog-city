@@ -276,13 +276,28 @@ test('no kerb car anywhere in the city stands in a building or over open water',
   const building = (x, z) => (grid.get(Math.floor(x / cell) + ',' + Math.floor(z / cell)) ?? []).find((b) => x > b.box[0] && x < b.box[1] && z > b.box[2] && z < b.box[3] && within(b.pts, x, z));
   const inBuilding = [], onWater = [];
   for (const c of cars) {
-    const fx = Math.sin(c.angle), fz = Math.cos(c.angle), sx = fz * c.r, sz = -fx * c.r;
+    // (its width as drawn: the car type's, scaled with its length)
+    const fx = Math.sin(c.angle), fz = Math.cos(c.angle), w = c.r * c.sx, sx = fz * w, sz = -fx * w;
     // Its middle, its two ends and its four corners.
     const spots = [[c.x, c.z], [c.x + fx * c.half, c.z + fz * c.half], [c.x - fx * c.half, c.z - fz * c.half]];
     for (const along of [c.half, -c.half]) for (const side of [1, -1]) spots.push([c.x + fx * along + sx * side, c.z + fz * along + sz * side]);
-    const hit = spots.map(([x, z]) => building(x, z)).find(Boolean);
+    const corners = spots.slice(3, 7);
+    // (and a narrow footprint that crosses the car between those points: a footprint edge across a car edge,
+    // or a footprint corner inside the car)
+    const crosses = (b) => {
+      const rect = [corners[0], corners[1], corners[3], corners[2]];
+      const inRect = ([x, z]) => Math.abs((x - c.x) * fx + (z - c.z) * fz) < c.half && Math.abs((x - c.x) * sx + (z - c.z) * sz) < w * w;
+      if (b.pts.some(inRect)) return true;
+      const cut = (p, q, a, d) => { const o = (u, v, w) => Math.sign((v[0] - u[0]) * (w[1] - u[1]) - (v[1] - u[1]) * (w[0] - u[0])); return o(p, q, a) * o(p, q, d) < 0 && o(a, d, p) * o(a, d, q) < 0; };
+      for (let i = 0; i < 4; i++) for (let k = 0, j = b.pts.length - 1; k < b.pts.length; j = k++) if (cut(rect[i], rect[(i + 1) % 4], b.pts[j], b.pts[k])) return true;
+      return false;
+    };
+    const near = new Set();
+    for (const [x, z] of corners) for (const b of grid.get(Math.floor(x / cell) + ',' + Math.floor(z / cell)) ?? []) near.add(b);
+    const hit = spots.map(([x, z]) => building(x, z)).find(Boolean)
+      ?? [...near].find((b) => !(c.x + c.half + w < b.box[0] || c.x - c.half - w > b.box[1] || c.z + c.half + w < b.box[2] || c.z - c.half - w > b.box[3]) && crosses(b));
     if (hit) inBuilding.push(`${c.id} at ${c.x.toFixed(1)}, ${c.z.toFixed(1)} in ${hit.id}`);
-    if (spots.slice(0, 3).some(([x, z]) => water(x, z))) onWater.push(`${c.id} at ${c.x.toFixed(1)}, ${c.z.toFixed(1)}`);
+    if (spots.some(([x, z]) => water(x, z))) onWater.push(`${c.id} at ${c.x.toFixed(1)}, ${c.z.toFixed(1)}`);
   }
   assert.equal(inBuilding.length, 0, `${inBuilding.length} kerb cars stand in a building: ${inBuilding.slice(0, 5).join('; ')}`);
   assert.equal(onWater.length, 0, `${onWater.length} kerb cars stand on open water: ${onWater.slice(0, 5).join('; ')}`);

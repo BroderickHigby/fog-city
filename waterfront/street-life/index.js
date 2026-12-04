@@ -403,10 +403,12 @@ export function createStreetLife(parent, options = {}) {
      * or within a car's length of the box [x0, z0, x1, z1], each where it is now. A fare's stop is booked
      * clear of them (fare-kerb.mjs kerbFree); a street not planned yet has none.
      */
-    /** Is every 500 m tile under the box [x0, z0, x1, z1] streamed in and planned (its kerb cars stand)? */
+    /** Is every 500 m tile under the box [x0, z0, x1, z1], or within a car's reach of it (standingCars' pad), streamed
+     *  in and planned (its kerb cars stand)? A car centred just over a tile edge can reach into the box. */
     plannedOver(box) {
       if (!box) return false;
-      for (let i = Math.floor(box[0] / 500); i <= Math.floor(box[2] / 500); i++) for (let j = Math.floor(box[1] / 500); j <= Math.floor(box[3] / 500); j++)
+      const pad = 3;
+      for (let i = Math.floor((box[0] - pad) / 500); i <= Math.floor((box[2] + pad) / 500); i++) for (let j = Math.floor((box[1] - pad) / 500); j <= Math.floor((box[3] + pad) / 500); j++)
         if (!tiles.get(`t${i}_${j}`)?.planned) return false;
       return true;
     },
