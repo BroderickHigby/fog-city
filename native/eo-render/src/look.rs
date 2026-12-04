@@ -539,6 +539,12 @@ pub struct LookOptions {
     /// highlights and sharpen (sky_volume.wgsl, sky_resolve.wgsl, look_cine_camera.wgsl,
     /// cine_post.rs). Off: its code compiled out, the frame as before.
     pub air_lens: bool,
+    /// (`--cinematic-shaders` / `--no-cinematic-shaders`; off by default in every tier and the
+    /// play look; acts only under `--look cinematic`) Phase 5/6 cinematic daylight, contact
+    /// shadow, crepuscular sun-shaft, filmic halation/finish, 4K grain/micro-clarity and
+    /// cinema-lens bloom weighting (`ShaderFeatures::cinematic_shaders`, `SF_CINEMATIC_SHADERS`).
+    /// Off: restores the prior output and zero extra shader work on `medium`.
+    pub cinematic_shaders: bool,
     /// (`--rt-contact` / `--no-rt-contact`; off by default in every tier and the play look)
     /// Ray-traced contact grounding (rt_contact.rs): near-field traced occlusion folded into the
     /// occlusion target, and contact-true primary RT sun shadows (`ShaderFeatures::rt_contact`).
@@ -832,6 +838,7 @@ impl Default for LookOptions {
             rt_local_lights: true,
             street_pbr: false,
             air_lens: false,
+            cinematic_shaders: false,
             rt_contact: false,
         } // + rooms, agent pyramid test, probe deferral // water // sky
     }
@@ -1914,6 +1921,11 @@ pub struct ShaderFeatures {
     /// The air and the lens (`--air-lens`, under `--look cinematic`; `SF_AIR_LENS`,
     /// `// sf:AIR_LENS+`). Opt-in (`ALL` and `NONE` leave it false).
     pub air_lens: bool,
+    /// Phase 5/6 cinematic photoreal shaders (`--cinematic-shaders`; `SF_CINEMATIC_SHADERS`):
+    /// warm golden-sun directional scaling & rim, Mie sky aureole, quadratic IGN contact shadow,
+    /// forward-scattered crepuscular shafts, filmic halation/finish, 4K clarity/grain, and
+    /// cinema-lens bloom weights. Opt-in (`ALL` and `NONE` leave it false; inert on `medium`).
+    pub cinematic_shaders: bool,
     /// Night practicals: the lamps' pools, glare and low beams (`--night-light`; `SF_NIGHT_LIGHT`,
     /// `// sf:NIGHT_LIGHT+`; eo-sky `night::night_light`). Opt-in (`ALL` and `NONE` leave it false).
     pub night_light: bool,
@@ -1977,6 +1989,7 @@ impl ShaderFeatures {
         far_city: false,
         light_balance: false,
         air_lens: false,
+        cinematic_shaders: false,
         night_light: false,
         window_glass: false,
         car_rt: false,
@@ -2025,6 +2038,7 @@ impl ShaderFeatures {
         far_city: false,
         light_balance: false,
         air_lens: false,
+        cinematic_shaders: false,
         night_light: false,
         window_glass: false,
         car_rt: false,
@@ -2128,6 +2142,7 @@ impl ShaderFeatures {
             far_city: false,
             light_balance: crate::light_balance::enabled(),
             air_lens: o.look.is_cinematic() && o.air_lens,
+            cinematic_shaders: o.look.is_cinematic() && o.cinematic_shaders,
             night_light: eo_sky::night::night_light(),
             window_glass: crate::hybrid_rooms::window_glass_from_args(),
             car_rt: crate::agents::car_rt() && o.car_materials > 0,
@@ -2258,6 +2273,7 @@ impl ShaderFeatures {
         l.sky.motion_blur &= self.motion_blur;
         l.sky.bloom_karis &= self.bloom_karis;
         l.air_lens &= self.air_lens;
+        l.cinematic_shaders &= self.cinematic_shaders;
         l.rt_contact &= self.rt_contact;
         l
     }
@@ -2375,6 +2391,7 @@ impl ShaderFeatures {
                 ("SF_BLOOM_KARIS", self.bloom_karis),
                 ("SF_FAR_CITY", self.far_city),
                 ("SF_AIR_LENS", self.air_lens),
+                ("SF_CINEMATIC_SHADERS", self.cinematic_shaders),
                 ("SF_NIGHT_LIGHT", self.night_light),
             ]
             .iter()

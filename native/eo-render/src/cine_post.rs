@@ -1091,13 +1091,20 @@ pub const CAM_BLOOM_MIST_EV: [f64; 2] = [0.8, 3.0];
 pub const CAM_BLOOM_CAP: f64 = 24.0;
 /// The levels' weights (half resolution to 1/128), summing to 1 and weighted toward
 /// cinema-lens inner-to-mid octaves so sunlit glass mullions, water glints, and backlit
-/// foliage bloom with a silky photographic halo rather than razor-digital edges.
+/// foliage bloom with a silky photographic halo rather than razor-digital edges (`--cinematic-shaders`).
 pub const CAM_BLOOM_WEIGHTS: [f64; crate::sky::CAM_BLOOM_LEVELS] = [0.32, 0.24, 0.17, 0.12, 0.075, 0.045, 0.03];
+/// Baseline tight inner-octave bloom weights restored when `--no-cinematic-shaders` is active.
+pub const CAM_BLOOM_WEIGHTS_LEGACY: [f64; crate::sky::CAM_BLOOM_LEVELS] = [0.42, 0.27, 0.15, 0.08, 0.04, 0.025, 0.015];
 
 /// The level weights for sky.rs (`--cine-camera`).
 pub fn bloom_level_weights() -> [f32; crate::sky::CAM_BLOOM_LEVELS] {
-    let s: f64 = CAM_BLOOM_WEIGHTS.iter().sum();
-    CAM_BLOOM_WEIGHTS.map(|v| (v / s) as f32)
+    let weights = if crate::look::shader_features().cinematic_shaders {
+        CAM_BLOOM_WEIGHTS
+    } else {
+        CAM_BLOOM_WEIGHTS_LEGACY
+    };
+    let s: f64 = weights.iter().sum();
+    weights.map(|v| (v / s) as f32)
 }
 
 /// The bloom's WGSL constants and its prefilter's switch (sky.rs composes it before sky_bloom.wgsl);

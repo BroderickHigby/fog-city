@@ -961,6 +961,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--grade-retune" | "--no-grade-retune" => a.look.grade_retune = s == "--grade-retune",
             // the air and the lens (opt-in, under `--look cinematic`; eo-render `LookOptions::air_lens`)
             "--air-lens" | "--no-air-lens" => a.look.air_lens = s == "--air-lens",
+            // Phase 5/6 cinematic photoreal shaders (opt-in, under `--look cinematic`; eo-render `LookOptions::cinematic_shaders`)
+            "--cinematic-shaders" | "--no-cinematic-shaders" => a.look.cinematic_shaders = s == "--cinematic-shaders",
             "--injury-fx" | "--no-injury-fx" => {
                 let on = s == "--injury-fx";
                 a.look.injury_fx = on;

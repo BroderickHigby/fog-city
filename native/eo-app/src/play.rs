@@ -780,6 +780,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--grade-retune" | "--no-grade-retune" => a.look.grade_retune = s == "--grade-retune",
             // the air and the lens: opt-in, not a play-look default until it passes its gate
             "--air-lens" | "--no-air-lens" => a.look.air_lens = s == "--air-lens",
+            // Phase 5/6 cinematic photoreal shaders: opt-in, not a play-look default until it passes its gate
+            "--cinematic-shaders" | "--no-cinematic-shaders" => a.look.cinematic_shaders = s == "--cinematic-shaders",
             "--injury-fx" => {
                 a.look.injury_fx = true;
                 g.injury_fx = Some(true);

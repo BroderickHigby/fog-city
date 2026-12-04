@@ -58,9 +58,11 @@ fn full_wave3_features(with_world: bool) -> ShaderFeatures {
         station: with_world,
         escalators: with_world,
         lift_car: with_world,
+        park_aaa: with_world,
         far_city: true,
         light_balance: true,
         air_lens: true,
+        cinematic_shaders: true,
         night_light: true,
         window_glass: true,
         car_rt: true,
@@ -109,6 +111,8 @@ fn all_wave3_switches_validate_together_with_naga() {
                     "// sf:TURF_SWARD",
                     "// sf:NATURAL_GROUND",
                     "// sf:FAR_CITY",
+                    "// sf:PARK_AAA",
+                    "// sf:UV0_MAPS",
                 ] {
                     assert!(
                         !src.lines().any(|line| line.trim_start().starts_with(marker)),
@@ -120,6 +124,16 @@ fn all_wave3_switches_validate_together_with_naga() {
             let ad = look::sf_select(include_str!("../src/agents_draw.wgsl"));
             assert!(ad.contains("// AG_CAR_RT_TRACE"));
             assert!(ad.contains("lk_no_contact_shadow = ag_is_car && stable_sh;"));
+            // Verify --cinematic-shaders selects Phase 5/6 cinema-lens bloom weights.
+            let w_on = eo_render::cine_post::bloom_level_weights();
+            assert!((w_on[0] - 0.32).abs() < 1e-4, "expected cinema bloom weights when cinematic_shaders=true, got {w_on:?}");
+        });
+        // Verify --no-cinematic-shaders restores legacy bloom weights and validates.
+        look::with_shader_features(ShaderFeatures { cinematic: true, cinematic_shaders: false, ..ShaderFeatures::ALL }, || {
+            let w_off = eo_render::cine_post::bloom_level_weights();
+            assert!((w_off[0] - 0.42).abs() < 1e-4, "expected legacy bloom weights when cinematic_shaders=false, got {w_off:?}");
+            assert!(look::look_common_source().contains("const SF_CINEMATIC_SHADERS: bool = false;"));
+            validate("city (no-cinematic-shaders)", &look::city_shader_source());
         });
     });
 }
@@ -182,6 +196,7 @@ fn all_wave3_switches_compile_and_draw_on_metal_gpu_without_ir_abort() {
         rt_shadows: true,
         rt_contact: true,
         air_lens: true,
+        cinematic_shaders: true,
         turf_sward: true,
         natural_ground: true,
         stable_car_shadows: true,
@@ -215,11 +230,12 @@ fn all_wave3_switches_compile_and_draw_on_metal_gpu_without_ir_abort() {
         station: true,
         escalators: true,
         lift_car: true,
+        park_aaa: true,
         ..ShaderFeatures::of(&look_opts, true, true, false)
     };
     assert!(
-        f.light_balance && f.air_lens && f.night_light && f.window_glass && f.car_rt && f.rt_contact && f.turf_sward && f.natural_ground && f.far_city && f.rt_shadows && f.glass_rt && f.hybrid_rooms,
-        "every Wave 3 + Wave 2 feature must be enabled simultaneously"
+        f.light_balance && f.air_lens && f.cinematic_shaders && f.park_aaa && f.night_light && f.window_glass && f.car_rt && f.rt_contact && f.turf_sward && f.natural_ground && f.far_city && f.rt_shadows && f.glass_rt && f.hybrid_rooms,
+        "every Wave 3 + Wave 4B feature must be enabled simultaneously"
     );
 
     let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);

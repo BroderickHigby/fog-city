@@ -161,7 +161,7 @@ fn cam_local(pos: vec2<f32>, dims: vec2<f32>, lx: f32) -> f32 {
     let gz = clamp((lx - CAM_GRID_LO) / span, 0.0, 1.0);
     let uv = pos / (f32(CAM_CELL_PX) * gd.xy);
     var g = textureSampleLevel(cam_grid, ph_lin, vec3<f32>(uv, gz), 0.0);
-    if (dims.y > 1440.0) {
+    if (SF_CINEMATIC_SHADERS && dims.y > 1440.0) {
         // Keep bilateral local-exposure angular support consistent at 4K (`CAM_CELL_PX = 32`
         // doubles the grid cells along each axis, otherwise halving the spatial blur width).
         let step_uv = vec2<f32>(dims.y / 1080.0 - 1.0) / max(gd.xy, vec2<f32>(1.0));
@@ -267,7 +267,7 @@ fn cam_sharpen(p: vec2<i32>, c: vec3<f32>, e: f32, strength: f32) -> vec3<f32> {
             dsum = dsum + l;
         }
         var blur = (4.0 * ec + 2.0 * sum + dsum) / 16.0;
-        if (dims.y > 1440) {
+        if (SF_CINEMATIC_SHADERS && dims.y > 1440) {
             // At 4K, mix a mild 2-px cross micro-clarity term into the unsharp blur while
             // clamping strictly inside the native 3x3 envelope (zero ringing or edge halos).
             var sum2 = 0.0;
@@ -567,7 +567,10 @@ fn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {
         let e_bloom = e0 * g_bloom;
         let part = cam_bloom_part(c, e_bloom);
         let base_c = max(c - part, vec3<f32>(0.0)) + b;
-        c = base_c + cam_filmic_halation(c, b, part, uv, dims, e_bloom);
+        c = base_c;
+        if (SF_CINEMATIC_SHADERS) {
+            c = c + cam_filmic_halation(c, b, part, uv, dims, e_bloom);
+        }
     }
     // (`--white-balance`) the camera's balance on the scene's light (cine_camera.wgsl `cam_adapt`).
     // (and the hour's preset, `cam7`: a warm golden hour, a cool blue hour, in the scene before the curve)
@@ -620,7 +623,9 @@ fn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {
     if (SF_CAM_FLARE) {
         x = x + cam_spikes(pos, dims) * wbg;
     }
-    x = cam_filmic_finish(x);
+    if (SF_CINEMATIC_SHADERS) {
+        x = cam_filmic_finish(x);
+    }
     // (`--camera-hue`) the curve on the luminance, the colour the scene's; else per channel.
     var d: vec3<f32>;
     if (SF_CAM_HUE) {
@@ -645,9 +650,11 @@ fn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {
         // (`--camera-tone`) the sensor's noise follows its gain (the meter's lift over the
         // hour's exposure, whose own grain is the night's or the day's: `cam2.x`); luminance only.
         let amp = cine.cam2.x * sqrt(clamp(cam_state.gain, 0.5, 3.0)) * gw;
-        d = clamp(d + vec3<f32>(cam_grain_4k(pos, dims, seed) * amp), vec3<f32>(0.0), vec3<f32>(1.0));
+        let gval = select(ph_grain(vec2<i32>(pos), seed, 5u), cam_grain_4k(pos, dims, seed), SF_CINEMATIC_SHADERS);
+        d = clamp(d + vec3<f32>(gval * amp), vec3<f32>(0.0), vec3<f32>(1.0));
     } else {
-        let gn = cam_grain_4k(pos, dims, seed) * cine.cam2.x * gw;
+        let gval = select(ph_grain(vec2<i32>(pos), seed, 5u), cam_grain_4k(pos, dims, seed), SF_CINEMATIC_SHADERS);
+        let gn = gval * cine.cam2.x * gw;
         d = clamp(d + vec3<f32>(gn), vec3<f32>(0.0), vec3<f32>(1.0));
     }
     // Display dither: triangular, +-1 step of 8-bit (as `finish_color`).

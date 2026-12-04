@@ -155,7 +155,7 @@ fn lk_phys_sky(r: vec3<f32>) -> vec3<f32> {
     let up = normalize(vec3<f32>(r.x, max(r.y, 0.0), r.z) + vec3<f32>(0.0, 1e-4, 0.0));
     var sky = at_spectral(textureSampleLevel(lk_atmo_view, lk_ao_samp, at_view_uv(up, skyu.atmo.xyz), 0.0).rgb * skyu.atmo4.rgb, 1.0);
 // sf:WEATHER_FX_FLOOR+
-    if (SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC) && skyu.atmo.y > -0.02) {
+    if (SF_CINEMATIC_SHADERS && SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC) && skyu.atmo.y > -0.02) {
         let cs = max(dot(up, skyu.atmo.xyz), 0.0);
         let cs2 = cs * cs;
         let cs4 = cs2 * cs2;
@@ -632,7 +632,7 @@ fn aaa_sky_with_clouds(dir: vec3<f32>, rough: f32) -> vec3<f32> {
         let rough_d = 1.0 - clamp(rough * 2.2, 0.0, 0.85);
         let corona = pow(cs, 8.0) * 0.11 * beam * rough_d;
         var mie_add = look.key.xyz * (corona * 0.035);
-        if (SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC)) {
+        if (SF_CINEMATIC_SHADERS && SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC)) {
             let cs2 = cs * cs;
             let cs4 = cs2 * cs2;
             let cs16 = cs4 * cs4 * cs4 * cs4;
@@ -963,7 +963,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
 // sf:WEATHER_FX_FLOOR&INTERIOR_PBR+
     lk_out_w = 1.0 - sm_enc;
 // sf:WEATHER_FX_FLOOR+
-    let cine_on = SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC) && frame.copy_step.z < 0.5;
+    let cine_on = SF_CINEMATIC_SHADERS && SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC) && frame.copy_step.z < 0.5;
     let cine_day = select(0.0, smoothstep(0.02, 0.16, look.sun.y) * (1.0 - clamp(look.wx.x, 0.0, 1.0) * 0.85) * lk_out_w, cine_on && s.env != ENV_SUBMERGED && !(SF_HOUSE && (measured_room || room_enclosure > 0.0 || measured_front > 0.0 || measured_wall > 0.0)));
     let cine_low_sun = smoothstep(0.46, 0.07, look.sun.y);
     let lk_sun_col = look.key.xyz * mix(vec3<f32>(1.0), mix(vec3<f32>(1.105, 1.065, 0.980), vec3<f32>(1.260, 1.100, 0.865), cine_low_sun), cine_day);
