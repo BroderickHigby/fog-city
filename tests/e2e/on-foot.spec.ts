@@ -135,10 +135,22 @@ test("on foot: boxed in by four cars, F says 'No room to get out' and leaves the
 
   // F with the game's own loop running: nowhere to stand, so the player stays in, and the HUD says why.
   await page.keyboard.press("KeyF");
-  await page.waitForFunction(() => (window as unknown as FogWindow).__fogcity!.hint!() === "No room to get out", null, { timeout: 60_000 });
+  // The hint stays up for 2.5 s of wall time (HINT_MS, src/render/hud.ts), and under SwiftShader on a
+  // loaded machine two more round trips to the page can take longer than that: so whether it is on
+  // screen is read in the same frame that reports its text, not afterwards.
+  const shown = await page.waitForFunction(() => {
+    if ((window as unknown as FogWindow).__fogcity!.hint!() !== "No room to get out") return false;
+    const el = document.getElementById("hint");
+    if (!el) return "no #hint element";
+    const style = getComputedStyle(el), box = el.getBoundingClientRect();
+    if (style.display === "none" || style.visibility !== "visible" || Number(style.opacity) === 0) return `styled ${style.display}, ${style.visibility}, opacity ${style.opacity}`;
+    if (el.textContent !== "No room to get out") return `reads "${el.textContent}"`;
+    const inside = box.width > 0 && box.height > 0 && box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight;
+    return inside ? "on screen" : `box ${box.left},${box.top} ${box.width}x${box.height} in ${innerWidth}x${innerHeight}`;
+  }, null, { timeout: 60_000 });
+  expect(await shown.jsonValue(), "the hint is on screen").toBe("on screen");
   const stuck = p1(await simState(page));
   expect(stuck.mode, "still in the car").toBe("vehicle");
-  expect(await page.locator("#hint").isVisible(), "the hint is on screen").toBe(true);
 
   // The other cars leave; once the hint has gone, F gets out, and no hint shows.
   await page.evaluate(() => {

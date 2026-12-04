@@ -1,7 +1,7 @@
 // Demo Day through real controls (plans in Node against observed state; every change goes
 // through the production step). Mirrors campaign-driver.ts.
 import { MISSIONS } from "../../src/content/catalog.ts";
-import { Action, DT, clamp, datan2, wrapAngle, type SimInput } from "../../src/sim/index.ts";
+import { Action, DT, clamp, datan2, wrapAngle, type SimEvent, type SimInput } from "../../src/sim/index.ts";
 import { dirIndex, pathPoint, type Dir } from "../../src/sim/roads.ts";
 import { nearestSidewalkNode, shortestSidewalkRoute } from "../../src/sim/agents/navigation.ts";
 import { runtimeCombatActors } from "../../src/sim/agents/runtime.ts";
@@ -10,10 +10,31 @@ import { TURNTABLES } from "../../src/sim/missions/mechanics/bell.ts";
 import { GameplayDriver, type Point } from "./gameplay-driver.ts";
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
+/** Thrown by input() to end the walk in on the tick the plaza scene is staged. */
+const STAGED = new Error("Demo Day staged");
 export class DemoDayDriver extends GameplayDriver {
-  override input(input: SimInput): void {
+  /** While set, the tick that stages the mission interrupts whatever the driver is doing (the walk in). */
+  private untilStaged = false;
+  override input(input: SimInput, events: readonly SimEvent[] = []): void {
     if (this.frames.length >= 70_000) throw new Error("Demo Day input budget exhausted");
-    super.input(input);
+    super.input(input, events);
+    // (The actors join the tick after the step changes.)
+    if (this.untilStaged && this.phase() !== "start" && runtimeCombatActors(this.state).some(actor => actor.id === this.alias("pusher"))) { this.untilStaged = false; throw STAGED; }
+  }
+  /** How many times the interrupt was lost and the mission retried (the game's "Try again"). */
+  retries = 0;
+  /** The mission's "Try again", as the game's UI sends it: a gameplay command on the next tick. */
+  retry(): void {
+    for (let tick = 0; tick < 7200 && this.progress.status !== "retry"; tick++) this.hold(1);
+    if (this.progress.status !== "retry") throw new Error(`Demo Day did not offer a retry (${this.phase()}, ${this.progress.status})`);
+    while (this.state.tick + 1 < this.progress.deadlineTick) this.hold(1);
+    const before = this.alias("pusher");
+    this.input({ throttle: 0, steer: 0, brake: 1, actions: 0 }, [{ tick: this.state.tick + 1, kind: "gameplay.command", playerId: this.playerId,
+      payload: { kind: "mission-retry", sequence: this.progress.commandSequence + 1 } }]);
+    // The scene is staged afresh: new actors, bound to the aliases under the new attempt's ids.
+    for (let tick = 0; tick < 600 && !(this.phase() === "interrupt" && this.alias("pusher") !== before && runtimeCombatActors(this.state).some(actor => actor.id === this.alias("pusher"))); tick++) this.hold(1);
+    if (this.phase() !== "interrupt" || this.alias("pusher") === before) throw new Error(`Try again did not restage Demo Day (${this.phase()}, ${this.progress.status})`);
+    this.retries++;
   }
   /** Test hook: called once with the state when the mission is staged. */
   onStaged?: (state: import("../../src/sim/index.ts").SimState) => void;
@@ -155,21 +176,40 @@ export class DemoDayDriver extends GameplayDriver {
     const start = mission.steps[0]!;
     if (start.type !== "trigger" || start.event.kind !== "enterArea") throw new Error("Demo Day entry missing");
     if (this.phase() === "start") {
-      this.walkRoute(missionPlace(start.event.place), 15);
-      this.hold(6);
+      // The scene is staged the tick the player comes within the plaza's 25 m, and the pusher,
+      // unobserved at that range, starts its 6 s update on the guest at once (robots/brain.ts):
+      // the walk in stops on that tick, not some seconds later at the plaza's centre.
+      this.untilStaged = true;
+      try { this.walkRoute(missionPlace(start.event.place), 15); this.hold(6); }
+      catch (error) { if (error !== STAGED) throw error; }
+      finally { this.untilStaged = false; }
     }
     if (this.phase() !== "interrupt") throw new Error(`Plaza arrival did not stage Demo Day (${this.phase()})`);
     this.onStaged?.(this.state);
     this.onFoot();
-    // Bad firmware sabotages only unobserved: wait 10 m off, looking away, then turn and spray.
     const pushing = () => (this.state.ext.combat?.attacks ?? []).some(a => a.kind === "forced-update" && a.attackerId === this.alias("pusher"));
-    if (distance(this.body, this.actor("pusher")) > 16) this.walkTo(this.actor("pusher"), 14, 2400);
-    for (let tick = 0; tick < 3000 && !pushing() && this.phase() === "interrupt"; tick++) {
-      const pusher = this.actor("pusher");
-      this.aim({ x: 2 * this.body.x - pusher.x, z: 2 * this.body.z - pusher.z }, 0);
+    const converted = () => this.actor("guest").firmware === "bad";
+    const lost: string[] = [];
+    for (;;) {
+      const staged = { tick: this.state.tick, away: distance(this.body, this.actor("pusher")) };
+      if (!pushing() && !converted()) {
+        // Bad firmware sabotages only unobserved: wait 10 m off, looking away, then turn and spray.
+        if (staged.away > 16) this.walkTo(this.actor("pusher"), 14, 2400);
+        for (let tick = 0; tick < 3000 && !pushing() && !converted() && this.phase() === "interrupt"; tick++) {
+          const pusher = this.actor("pusher");
+          this.aim({ x: 2 * this.body.x - pusher.x, z: 2 * this.body.z - pusher.z }, 0);
+        }
+      }
+      // Channelling: sprint in and rust the pusher before the bar fills (6 s).
+      if (pushing()) this.sprayUntil("pusher", () => this.phase() !== "interrupt" || converted(), 900);
+      if (this.phase() !== "interrupt") break;
+      if (!converted()) throw new Error("The update pusher never began its channel");
+      // The bar filled first: the guest is converted and this attempt cannot be won. The step
+      // runs out its 90 s, the mission offers "Try again", and the scene is staged afresh.
+      lost.push(`staged at tick ${staged.tick} with the pusher ${staged.away.toFixed(1)} m away, converted by tick ${this.state.tick}`);
+      if (lost.length > 2) throw new Error(`The forced update finished before the pusher could be sprayed, ${lost.length} times: ${lost.join("; ")}`);
+      this.retry();
     }
-    if (!pushing()) throw new Error("The update pusher never began its channel");
-    this.sprayUntil("pusher", () => this.phase() !== "interrupt", 900);
     if (this.phase() !== "melt") throw new Error(`Interrupt did not advance (${this.phase()})`);
     this.sprayUntil("sticker", () => this.phase() !== "melt");
     this.sprayUntil("pusher", () => this.phase() !== "melt-pusher");

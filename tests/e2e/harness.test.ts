@@ -9,6 +9,8 @@ import { describe, expect, it } from "vitest";
 import { canonicalJson, createGameSystems, createInitialState, hashState, step, type GameplayWorldData } from "../../src/sim/index.ts";
 import type { PipelineSidewalks } from "../../src/sim/agents/pipeline-navigation.ts";
 import type { TransitLayer } from "../../src/sim/agents/transit-runtime.ts";
+import { buildLoadedWorld } from "../../src/io/world-load.ts";
+import type { RoadsFile } from "../../src/sim/index.ts";
 import { ROOT, buildWorldWithRoads, loadWorldFiles, readJson } from "../helpers.ts";
 import { dmathDigest, makeWorld, recordSession, runScenario } from "./determinism-scenario.ts";
 import { distanceToPolyline, headingDelta } from "./fixtures.ts";
@@ -278,6 +280,22 @@ describe("helpers", () => {
     expect(browserWorld.sidewalks?.edges[0]?.path.zs).toEqual([0, 5, 0]);
     expect(browserWorld.transit).toEqual(nodeWorld.transit);
     expect(nodeWorld.transit?.stops[0]?.id).toBe("stop");
+  });
+
+  it("the scenario world carries the manifest's traffic signals, like the game's and Node's builders", () => {
+    // Ambient traffic obeys world.signals: a replay world without them parts from the game at the first red light.
+    const files = loadWorldFiles("sf");
+    expect(files.signals?.signals.length, "public/tiles/sf names a signals layer").toBeGreaterThan(0);
+    const scenario = makeWorld(files.tiles, files.roads, files.boundary, files);
+    const node = buildWorldWithRoads(files.tiles, files.roads, files.boundary, files);
+    const game = buildLoadedWorld({ ...files, roads: files.roads as RoadsFile | null });
+    expect(game.signals?.size).toBeGreaterThan(0);
+    for (const world of [scenario, node]) {
+      expect(world.signals?.size).toBe(game.signals!.size);
+      expect([...world.signals!.keys()]).toEqual([...game.signals!.keys()]);
+    }
+    // Colliders only: no road graph, so no signals either.
+    expect(makeWorld(files.tiles, null, null, files).signals).toBeUndefined();
   });
 
   it("readJson names a Git LFS pointer instead of failing to parse it", () => {

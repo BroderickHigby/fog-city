@@ -336,7 +336,7 @@ export interface PokeRun {
  * replays `before` with NEUTRAL_INPUT for `ran` ticks in Node (replay.ts) and compares.
  * stepN() would not do: it ignores the keyboard.
  */
-export async function pokeThenRun(page: Page, poke: Poke, minTicks = 36): Promise<PokeRun> {
+export async function pokeThenRun(page: Page, poke: Poke, minTicks = 36, limits: { ms?: number; stallMs?: number } = {}): Promise<PokeRun> {
   await pause(page);
   await frames(page, 2);
   const before = await simState(page);
@@ -357,24 +357,42 @@ export async function pokeThenRun(page: Page, poke: Poke, minTicks = 36): Promis
   expect((await simState(page)).tick, `${pokeName(poke)}: ticks advanced while paused`).toBe(before.tick);
 
   await page.evaluate(
-    ({ target, ms }) =>
+    ({ target, ms, stallMs }) =>
       new Promise<void>((done, fail) => {
         const h = (window as unknown as FogWindow).__fogcity!;
         const t0 = performance.now();
+        const from = h.state().tick;
+        let frames = 0;
+        let lastTick = from;
+        let lastAdvance = t0;
         h.resume();
         const poll = (): void => {
-          if (h.state().tick >= target) {
+          const now = performance.now();
+          const tick = h.state().tick;
+          frames++;
+          if (tick > lastTick) {
+            lastTick = tick;
+            lastAdvance = now;
+          }
+          // Slow and stalled are different failures: say which, with the rates that tell them apart.
+          const rates = `${tick - from} ticks in ${frames} frames and ${Math.round(now - t0)} ms since resume()`;
+          if (tick >= target) {
             h.pause();
             done();
-          } else if (performance.now() - t0 > ms) {
+          } else if (now - lastAdvance > stallMs) {
             h.pause();
-            fail(new Error(`the game loop reached tick ${h.state().tick}, not ${target}, within ${ms} ms of resume()`));
+            fail(new Error(`the game loop stalled at tick ${tick} (wanted ${target}): no tick for ${Math.round(now - lastAdvance)} ms; ${rates}`));
+          } else if (now - t0 > ms) {
+            h.pause();
+            fail(new Error(`the game loop reached tick ${tick}, not ${target}, within ${ms} ms of resume(): it advances, slowly; ${rates}`));
           } else requestAnimationFrame(poll);
         };
         requestAnimationFrame(poll);
       }),
-    // Wall time: under SwiftShader on a loaded machine the loop can run at ~1 frame a second.
-    { target: before.tick + minTicks, ms: 90_000 },
+    // Wall time: under SwiftShader on a loaded machine the loop can run at ~1 frame a second, and
+    // the frame pacer (src/frame-pacer.ts) then runs one to four ticks a frame. A loop that stops
+    // advancing altogether fails after `stallMs`, however long `ms` is.
+    { target: before.tick + minTicks, ms: limits.ms ?? 90_000, stallMs: limits.stallMs ?? 60_000 },
   );
   if ("key" in poke && poke.hold) await page.keyboard.up(poke.key);
   await frames(page, 2);

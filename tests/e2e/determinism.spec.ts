@@ -222,8 +222,13 @@ test.describe("cross-engine determinism: the running game", () => {
   for (const world of ["dev", "sf"] as const) {
     test(`${world}: the running game steps exactly like Node, and render pokes never touch the sim`, async ({ page }) => {
       gateWorld(world);
-      // ~50 s on SF at load 5 (SwiftShader frames, traffic replay in Node): triple the timeout.
-      test.slow(world === "sf", "SF boots and replays slowly under SwiftShader");
+      // SF under SwiftShader: 2.4 min here at load 6 (four frames and 14 ticks a second while the
+      // loop runs). The first full CI run (two workers on the runner) got 31 ticks in 90 s out of
+      // the same loop, 0.34 a second: at that rate the plan's 11 loop runs of 36 ticks alone take
+      // 19 minutes. So each run gets 240 s (pokeThenRun still fails a loop that stops advancing
+      // within 60 s), and the test the time for all of them.
+      if (world === "sf") test.setTimeout(2_400_000);
+      const loopLimits = world === "sf" ? { ms: 240_000 } : {};
       const problems = await bootWorld(page, world, FAST_QUERY);
       await pause(page);
       const s0 = await simState(page);
@@ -247,10 +252,11 @@ test.describe("cross-engine determinism: the running game", () => {
           continue;
         }
         // The paused sim must not move, then the game's own loop runs with no key held.
-        const run = await pokeThenRun(page, p.poke);
+        const t0 = Date.now();
+        const run = await pokeThenRun(page, p.poke, 36, loopLimits);
         gameHashes.push(run.afterHash);
         chunks.push(p1Chunk(run.ran, NEUTRAL_INPUT));
-        runs.push(`${pokeName(p.poke)}+${run.ran}`);
+        runs.push(`${pokeName(p.poke)}+${run.ran} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
       }
       const gameFinal = await simState(page);
 

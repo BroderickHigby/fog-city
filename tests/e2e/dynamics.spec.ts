@@ -1,8 +1,12 @@
-// Vehicle dynamics in the browser, through real controls (car.ts, SIM_VERSION 15): on the dev
-// world the player holds W from rest, then S to brake. The car pulls like a modern EV off the line
-// (about 6 m/s^2 average, the old arcade car pulled 9.5) and brakes at about 1 g (ABS at the
-// tyres' grip; the old car stopped at over 2 g). Rates are measured against the sim's ticks, so
-// the frame rate of the software renderer does not matter. Only key presses reach the game.
+// Vehicle dynamics in the browser, through real controls: on the dev world the player holds W
+// from rest, then S to brake. Since SIM_VERSION 19 the game drives the player's car with the
+// city-road handling of src/sim/reference-driving.ts (REFERENCE_DRIVE, pinned to its source
+// controller by tests/golden/reference-driving-be65d0a.json), not car.ts's v15 EV: it pulls at
+// REFERENCE_DRIVE.acceleration (4.5 m/s^2) less rolling resistance and drag, about 4.3 m/s^2 on
+// average to 12 m/s (169 ticks in Node; the v15 EV pulled about 6, the old arcade car 9.5), and
+// brakes at REFERENCE_DRIVE.brake + rolling, about 0.94 g (the old car stopped at over 2 g).
+// Rates are measured against the sim's ticks, so the frame rate of the software renderer does
+// not matter. Only key presses reach the game.
 
 import { expect, test, type Page } from "@playwright/test";
 import { FAST_QUERY, FAST_VIEWPORT, bootWorld, simState } from "./fixtures.ts";
@@ -21,12 +25,12 @@ async function waitFor(page: Page, pred: (s: SimState) => boolean, timeout = 90_
 test.describe("vehicle dynamics through real controls", () => {
   test.use({ viewport: FAST_VIEWPORT });
 
-  test("W pulls away at an EV's rate, S brakes at about 1 g", async ({ page }) => {
+  test("W pulls away at the city car's rate, S brakes at about 1 g", async ({ page }) => {
     const problems = await bootWorld(page, "dev", FAST_QUERY);
     const me = (await page.evaluate(() => (window as unknown as { __fogcity: { simInfo(): { playerIds: string[] } } }).__fogcity.simInfo().playerIds[0]))!;
     const car = (s: SimState) => s.players[me]!.car;
 
-    // From rest: hold W until the car is past 12 m/s (about 2 s), and measure the average pull.
+    // From rest: hold W until the car is past 12 m/s (about 2.8 s), and measure the average pull.
     const s0 = await simState(page);
     expect(car(s0).speed).toBe(0);
     await page.keyboard.down("KeyW");
@@ -36,8 +40,10 @@ test.describe("vehicle dynamics through real controls", () => {
     // (The first tick it moved had already pulled one tick's worth.)
     const ticks = fast.tick - moving.tick + 1;
     const pull = car(fast).speed / (ticks / 60);
-    expect(pull, `0 to ${car(fast).speed.toFixed(1)} m/s in ${ticks} ticks`).toBeGreaterThan(5);
-    expect(pull).toBeLessThan(7);
+    // 4.26 in Node, tick by tick. Here both states are polled, each up to one slow frame (at most
+    // 15 ticks, MAX_FRAME_S) late: 4.2 to 4.7. Below the v15 EV's 5.7 and above a car that drags.
+    expect(pull, `0 to ${car(fast).speed.toFixed(1)} m/s in ${ticks} ticks`).toBeGreaterThan(3.8);
+    expect(pull).toBeLessThan(5);
 
     // Brake with S (reverse throttle brakes first) until it stops: about 1 g.
     const v0 = car(await simState(page)).speed;
