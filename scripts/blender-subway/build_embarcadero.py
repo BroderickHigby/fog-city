@@ -922,7 +922,11 @@ for l in order:
             out = 1.0 if covered(room, ue - 0.5, (vlo + vhi) / 2) else -1.0
             n_end = Vector((-out * u[0], -out * u[1]))
             th = min(ceil - low, TUN_H)
-            cuts = sorted((tv - TUN_HALF, tv + TUN_HALF) for tv in tvs if vlo + TUN_HALF < tv < vhi - TUN_HALF)
+            cuts = sorted(
+                (max(vlo, tv - TUN_HALF), min(vhi, tv + TUN_HALF))
+                for tv in tvs
+                if vlo < tv < vhi and min(vhi, tv + TUN_HALF) - max(vlo, tv - TUN_HALF) >= 1.6
+            )
             stops = [vlo] + [x for c in cuts for x in c] + [vhi]
             for i in range(0, len(stops) - 1, 2):
                 if stops[i + 1] - stops[i] > 0.01:
