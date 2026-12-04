@@ -15,11 +15,18 @@ use anyhow::{Context, Result, anyhow, bail};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
+use std::fs::File;
+use std::io::{BufReader, Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub const MANIFEST_JSON: &str = include_str!("../../assets/audio-manifest.json");
 pub const ROOT_ENV: &str = eo_data::external::AUDIO.env;
+const RADIO_MANIFEST_JSON: &str = include_str!("../../assets/radio-manifest.json");
+const RADIO_SET: eo_data::external::Set = eo_data::external::Set {
+    env: "EO_RADIO_ROOT",
+    dir: "radio",
+};
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct ManifestClip {
@@ -72,6 +79,31 @@ impl Manifest {
 
 pub type ClipId = u32;
 
+#[derive(Debug, Deserialize)]
+struct RadioManifest {
+    version: u32,
+    files: Vec<RadioFile>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RadioFile {
+    station: String,
+    title: String,
+    artist: String,
+    path: String,
+    bytes: u64,
+    sha256: String,
+    url: String,
+    source_page: String,
+    license: String,
+}
+
+#[derive(Debug)]
+pub(crate) struct RadioStation {
+    pub name: String,
+    pub tracks: Vec<ClipId>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Clip {
     pub id: String,
@@ -108,6 +140,7 @@ pub struct Bank {
     pub streamed: usize,
     pub load_ms: f64,
     pub errors: Vec<String>,
+    pub(crate) radio: Vec<RadioStation>,
 }
 
 impl Bank {
@@ -201,6 +234,50 @@ impl Bank {
             self.clips.push(c);
         }
     }
+
+    /// Verify the optional station pack before making it available to the mixer.
+    pub(crate) fn attach_radio(&mut self) {
+        let Some(root) = RADIO_SET.root() else { return };
+        if !root.is_dir() {
+            if RADIO_SET.from_env() {
+                self.errors.push(format!("radio: no pack at {}", root.display()));
+            }
+            return;
+        }
+        self.load_radio(RADIO_MANIFEST_JSON, &root);
+    }
+
+    fn load_radio(&mut self, json: &str, root: &Path) {
+        let manifest = match serde_json::from_str::<RadioManifest>(json) {
+            Ok(m) if m.version == 1 => m,
+            Ok(m) => {
+                self.errors.push(format!("radio: unsupported manifest version {}", m.version));
+                return;
+            }
+            Err(e) => {
+                self.errors.push(format!("radio-manifest.json: {e}"));
+                return;
+            }
+        };
+        for file in manifest.files {
+            let clip = match load_radio_clip(&file, root) {
+                Ok(clip) => clip,
+                Err(e) => {
+                    self.errors.push(format!("radio {}: {e:#}", file.path));
+                    continue;
+                }
+            };
+            let id = self.clips.len() as ClipId;
+            self.by_role.entry(clip.role.clone()).or_default().push(id);
+            self.clips.push(clip);
+            self.streamed += 1;
+            if let Some(station) = self.radio.iter_mut().find(|s| s.name == file.station) {
+                station.tracks.push(id);
+            } else {
+                self.radio.push(RadioStation { name: file.station, tracks: vec![id] });
+            }
+        }
+    }
 }
 
 fn safe_rel(rel: &str) -> Result<()> {
@@ -211,12 +288,70 @@ fn safe_rel(rel: &str) -> Result<()> {
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
-    let d = Sha256::digest(bytes);
+    digest_hex(&Sha256::digest(bytes))
+}
+
+fn digest_hex(digest: &[u8]) -> String {
     let mut s = String::with_capacity(64);
-    for b in d.iter() {
+    for b in digest {
         s.push_str(&format!("{b:02x}"));
     }
     s
+}
+
+fn load_radio_clip(c: &RadioFile, root: &Path) -> Result<Clip> {
+    safe_rel(&c.path)?;
+    if [&c.station, &c.title, &c.artist, &c.url, &c.source_page, &c.license]
+        .into_iter()
+        .any(|value| value.trim().is_empty())
+    {
+        bail!("incomplete station metadata");
+    }
+    let path = root.join(&c.path);
+    let mut file = File::open(&path).with_context(|| format!("reading {}", path.display()))?;
+    let bytes = file.metadata()?.len();
+    if bytes != c.bytes {
+        bail!("{bytes} bytes, the manifest says {}", c.bytes);
+    }
+
+    // Validate the whole recording without holding it in memory.
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    let mut checked = (&mut file).take(c.bytes.saturating_add(1));
+    loop {
+        let n = checked.read(&mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buffer[..n]);
+    }
+    if digest_hex(&hasher.finalize()) != c.sha256 {
+        bail!("SHA-256 differs from the manifest");
+    }
+    file.rewind()?;
+    let wav = hound::WavReader::new(BufReader::new(file))?;
+    let spec = wav.spec();
+    let frames = wav.duration();
+    let supported_samples = matches!(
+        (spec.sample_format, spec.bits_per_sample),
+        (hound::SampleFormat::Int, 8 | 16 | 24 | 32) | (hound::SampleFormat::Float, 32)
+    );
+    if !supported_samples || !matches!(spec.channels, 1 | 2) || spec.sample_rate == 0 || frames < 5 {
+        bail!("unsupported radio WAV format");
+    }
+    Ok(Clip {
+        id: format!("{} by {}", c.title, c.artist),
+        role: "radio".into(),
+        rate: spec.sample_rate,
+        frames,
+        gain: 1.0,
+        data: None,
+        path,
+        channels: spec.channels,
+        slices: vec![],
+        loop_region: None,
+        lufs: 0.0,
+    })
 }
 
 fn load_clip(c: &ManifestClip, root: &Path, stream_over_s: f32) -> Result<Clip> {
@@ -307,5 +442,91 @@ mod tests {
             Some(v) => assert_eq!(Bank::folder(), Some(PathBuf::from(v))),
             None => assert_eq!(Bank::folder(), Some(repo.join("external").join("audio"))),
         }
+    }
+
+    #[test]
+    fn verified_radio_streams_cycle_and_rejoin_a_station_in_progress() {
+        use crate::{Engine, NULL_RATE, Offline, radio::Radio};
+        use std::fs;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("eo-radio-{}-{nonce}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let mut files = Vec::new();
+        for (station, path, sample, frames) in [
+            ("First", "high.wav", 20_000i16, NULL_RATE / 2),
+            ("Second", "other.wav", 10_000i16, NULL_RATE * 4),
+            ("First", "low.wav", -20_000i16, NULL_RATE / 2),
+        ] {
+            let wav = root.join(path);
+            let spec = hound::WavSpec {
+                channels: 2,
+                sample_rate: NULL_RATE,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            };
+            let mut writer = hound::WavWriter::create(&wav, spec).unwrap();
+            for _ in 0..frames {
+                writer.write_sample(sample).unwrap();
+                writer.write_sample(sample).unwrap();
+            }
+            writer.finalize().unwrap();
+            let bytes = fs::read(wav).unwrap();
+            files.push(serde_json::json!({
+                "station": station,
+                "title": path,
+                "artist": "Test artist",
+                "path": path,
+                "bytes": bytes.len(),
+                "sha256": sha256_hex(&bytes),
+                "url": "https://example.test/track.wav",
+                "source_page": "https://example.test/album",
+                "license": "CC0-1.0"
+            }));
+        }
+        let mut bad = files[0].clone();
+        bad["station"] = "Invalid".into();
+        bad["sha256"] = "0".repeat(64).into();
+        files.push(bad);
+
+        let mut bank = Bank::empty();
+        let manifest = serde_json::json!({ "version": 1, "files": files });
+        bank.load_radio(&manifest.to_string(), &root);
+        assert_eq!(bank.radio.len(), 2);
+        assert_eq!(bank.radio[0].tracks, [0, 2]);
+        assert_eq!(bank.streamed, 3);
+        assert_eq!(bank.memory_bytes, 0);
+        assert_eq!(bank.errors.len(), 1);
+        assert!(bank.errors[0].contains("SHA-256"));
+
+        let (mut engine, mut offline) = Engine::offline(Arc::new(bank), NULL_RATE);
+        let mut radio = Radio::default();
+        let render = |radio: &mut Radio, engine: &mut Engine, offline: &mut Offline, ticks, audible| {
+            let mut stereo = Vec::new();
+            for _ in 0..ticks {
+                stereo.clear();
+                radio.frame(engine, 0.01, audible, 1.0);
+                offline.render(&mut stereo, NULL_RATE as usize / 100);
+            }
+            *stereo.last().unwrap()
+        };
+
+        assert_eq!(radio.label(&engine), "Off");
+        assert!(render(&mut radio, &mut engine, &mut offline, 65, true).abs() < 1e-4);
+        radio.cycle(&engine);
+        assert_eq!(radio.label(&engine), "First");
+        assert!(render(&mut radio, &mut engine, &mut offline, 20, true) < -0.08);
+        assert!(render(&mut radio, &mut engine, &mut offline, 37, true) > 0.08);
+        assert!(render(&mut radio, &mut engine, &mut offline, 50, false).abs() < 1e-4);
+        assert!(render(&mut radio, &mut engine, &mut offline, 20, true) < -0.08);
+
+        radio.cycle(&engine);
+        assert_eq!(radio.label(&engine), "Second");
+        assert!(render(&mut radio, &mut engine, &mut offline, 20, true) > 0.04);
+        radio.cycle(&engine);
+        assert_eq!(radio.label(&engine), "Off");
+        assert!(render(&mut radio, &mut engine, &mut offline, 20, true).abs() < 1e-4);
+        fs::remove_dir_all(root).unwrap();
     }
 }

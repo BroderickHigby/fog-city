@@ -47,9 +47,10 @@ pub enum Bus {
     Footsteps = 2,
     Effects = 3,
     Ui = 4,
+    Radio = 5,
 }
-pub const BUSES: usize = 5;
-pub const BUS_NAMES: [&str; BUSES] = ["ambience", "traffic", "footsteps", "effects", "ui"];
+pub const BUSES: usize = 6;
+pub const BUS_NAMES: [&str; BUSES] = ["ambience", "traffic", "footsteps", "effects", "ui", "radio"];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Source {
@@ -107,6 +108,7 @@ pub enum Cmd {
     Bus { bus: Bus, gain: f32 },
     Master(f32),
     StopAll { fade_s: f32 },
+    StopAllExcept { bus: Bus, fade_s: f32 },
 }
 
 /// What the audio thread reports (read from any thread).
@@ -129,6 +131,10 @@ pub struct Stats {
     pub refused_plays: AtomicU32,
     pub streams: AtomicU32,
     pub rate: AtomicU32,
+    /// Latest radio play handle in the high 32 bits, next source frame in the low
+    /// 32 bits. A frame of `u32::MAX` means the handle has ended or was refused.
+    /// Zero means the mixer has yet to process a radio play command.
+    pub radio_transport: AtomicU64,
 }
 
 impl Stats {
@@ -255,6 +261,8 @@ pub struct Mixer {
     stream_gen: Vec<u32>,
     windows: Vec<Window>,
     peak: f32,
+    radio_id: u32,
+    radio_slot: u16,
     /// Select at the next step (a new source, or a stream's first data).
     reselect: bool,
 }
@@ -366,6 +374,8 @@ impl Mixer {
             stream_gen: vec![0; n],
             windows: (0..n).map(|_| Window { buf: Vec::with_capacity(WIN + stream::CHUNK), start: 0, generation: 0, ended: false }).collect(),
             peak: 0.0,
+            radio_id: 0,
+            radio_slot: NO_SLOT,
             reselect: true,
         }
     }
@@ -387,6 +397,9 @@ impl Mixer {
 
     fn free(&mut self, k: usize) {
         let id = self.ems[k].id;
+        if self.radio_slot == k as u16 {
+            self.radio_slot = NO_SLOT;
+        }
         if self.map[id as usize % MAP] == k as u16 {
             self.map[id as usize % MAP] = NO_SLOT;
         }
@@ -445,8 +458,8 @@ impl Mixer {
                     return;
                 };
                 let lo = start.min(c.frames);
-                let hi = if len == 0 { c.frames } else { (start + len).min(c.frames) };
-                if hi <= lo + 4 {
+                let hi = if len == 0 { c.frames } else { start.saturating_add(len).min(c.frames) };
+                if hi.saturating_sub(lo) <= 4 {
                     self.stats.refused_plays.fetch_add(1, Ordering::Relaxed);
                     return;
                 }
@@ -507,12 +520,21 @@ impl Mixer {
         }
         self.ems[k] = e;
         self.map[id as usize % MAP] = k as u16;
+        if p.bus == Bus::Radio {
+            self.radio_slot = k as u16;
+        }
         self.reselect = true;
     }
 
     fn apply(&mut self, c: Cmd) {
         match c {
-            Cmd::Play { id, p } => self.start(id, p),
+            Cmd::Play { id, p } => {
+                if p.bus == Bus::Radio {
+                    self.radio_id = id;
+                    self.radio_slot = NO_SLOT;
+                }
+                self.start(id, p);
+            }
             Cmd::Update { id, pos, vel, gain, pitch, lowpass_hz } => {
                 if let Some(k) = self.find(id) {
                     let e = &mut self.ems[k];
@@ -539,12 +561,15 @@ impl Mixer {
             Cmd::Listener(l) => self.listener = l,
             Cmd::Bus { bus, gain } => self.bus_t[bus as usize] = gain.max(0.0),
             Cmd::Master(g) => self.master_t = g.max(0.0),
-            Cmd::StopAll { fade_s } => {
-                for k in 0..self.ems.len() {
-                    if self.ems[k].id != 0 {
-                        self.stop_slot(k, fade_s);
-                    }
-                }
+            Cmd::StopAll { fade_s } => self.stop_voices(fade_s, None),
+            Cmd::StopAllExcept { bus, fade_s } => self.stop_voices(fade_s, Some(bus)),
+        }
+    }
+
+    fn stop_voices(&mut self, fade_s: f32, except: Option<Bus>) {
+        for k in 0..self.ems.len() {
+            if self.ems[k].id != 0 && Some(self.ems[k].p.bus) != except {
+                self.stop_slot(k, fade_s);
             }
         }
     }
@@ -655,6 +680,15 @@ impl Mixer {
         st.render_ns.fetch_add(t0.elapsed().as_nanos() as u64, Ordering::Relaxed);
         let pk = (self.peak * 1e6) as u32;
         st.peak_micro.fetch_max(pk, Ordering::Relaxed);
+        if self.radio_id != 0 {
+            let source_frame = if self.radio_slot == NO_SLOT {
+                u32::MAX
+            } else {
+                (self.ems[self.radio_slot as usize].head as u32).min(u32::MAX - 1)
+            };
+            let transport = (u64::from(self.radio_id) << 32) | u64::from(source_frame);
+            st.radio_transport.store(transport, Ordering::Relaxed);
+        }
         self.peak = 0.0;
     }
 
@@ -991,10 +1025,15 @@ impl Mixer {
                         if e.stream != NO_SLOT {
                             // Keep the stream in step (its data is dropped).
                             let s = e.stream as usize;
-                            // Not heard yet: wait for its first data (then it is chosen); heard before: keep time.
+                            // Wait for the first data. Radio keeps time even when muted.
                             if !e.started {
-                                if self.fill(s, e.head as u64 + 8) {
+                                let have = self.fill(s, e.head as u64 + 8);
+                                let window = &self.windows[s];
+                                if have || !window.buf.is_empty() {
                                     self.reselect = true;
+                                    e.started = e.p.bus == Bus::Radio;
+                                } else if window.ended {
+                                    ended = true;
                                 }
                             } else {
                                 e.head += (trate as f64) * n as f64;
