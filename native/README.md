@@ -812,7 +812,7 @@ online, and crate-level kill switches.
 | Swimming (opt-in) | `--swim-entry` / `--no-swim-entry`, `--swim-waves` / `--no-swim-waves`, `--swim-current` / `--no-swim-current`, `--swim-surge` / `--no-swim-surge`, `--swim-rocks` / `--no-swim-rocks` (see [Swim the Pacific and San Francisco Bay](#swim-the-pacific-and-san-francisco-bay); off: the swim as before) |
 | Under water | `--no-dive-shade` (sun shadow and sky cover taken above the eye only), `--no-dive-cloud-shadow` (the cloud shadow likewise; the beds keep the open sun under an overcast deck), `--no-caustic-detile` (caustics from the ripple cascade alone, repeating every 9.7 m), `--no-waterline-meniscus` (a hard waterline across the lens); opt-in `--silt-patches` (grains and near haze in drifting patches) |
 | Lighting & Sky groups | `--no-soft-shadows`, `--no-screen-gi`, `--no-sun-bounce-reach`, `--no-volumetric-clouds`, `--god-rays` / `--no-god-rays`, `--marine-fog` / `--no-marine-fog`, `--fog` / `--no-fog`, `--shafts` / `--no-shafts`, `--no-weather-fx`, `--no-wet-surfaces`, `--wet [0..1]` / `--no-wet`, `--no-wet-relief`, `--no-screen-reflect`, `--no-lamp-streaks`, `--no-probe-sky`, `--no-night-photometry`, `--neon-lights` / `--no-neon-lights`, `--no-lit-rooms`, `--no-room-depth`, `--no-office-floors`, `--no-lamp-bounce`, `--no-lamp-units`, `--no-luminaires`, `--no-urban-sky`, `--no-wire-light`, `--no-rear-lamps`, `--no-signal-spill`, `--vehicle-signal-lights` / `--no-vehicle-signal-lights`, `--no-phys-sky`, `--no-shadows`, `--no-ao`, `--no-ssr`, `--no-contact-shadows`, `--no-bloom`, `--no-lamp-spread`, `--no-far-street-light`, `--no-fair-cumulus`, `--no-haze-medium`, `--no-sky-ground-light` |
-| Quality-tier & lighting overrides | `--no-cascade-blend`, `--no-far-shadows`, `--no-ambient-volume`, `--no-ground-bounce`, `--no-probe-grid`, `--no-light-shadows`, `--no-light-shadow-moving`, `--no-headlight-shadows`, `--no-lit-fog`, `--no-smooth-time`, `--no-shadow-slope-bias`, `--no-grime`, `--no-street-life`, `--no-stand-ins`, `--no-surveyed-furniture`, `--no-tree-basins`, `--no-photo-finish`, `--no-facade-clutter`, `--no-kit-detail`, `--no-stucco-variety`, `--no-wall-palette-v2`, `--no-stucco-storey-heights`, `--no-front-walk-floor`, `--no-shop-light`, `--no-car-detail`, `--no-look`, `--no-water-wind-texture`, `--no-water-lean`, `--no-water-glint`, `--no-aaa-buildings`, `--no-skyline-{aerial,bounce,brdf,detail,field}`, `--no-shade-fill`, `--no-night-indigo`, `--no-leaf-tint`, `--no-leaf-sky-wrap`, `--no-building-clouds`, `--no-facade-glass` |
+| Quality-tier & lighting overrides | `--no-cascade-blend`, `--no-far-shadows`, `--no-ambient-volume`, `--no-ground-bounce`, `--no-probe-grid`, `--no-light-shadows`, `--no-light-shadow-moving`, `--no-headlight-shadows`, `--no-lit-fog`, `--no-smooth-time`, `--no-shadow-slope-bias`, `--no-grime`, `--no-street-life`, `--no-stand-ins`, `--no-surveyed-furniture`, `--no-tree-basins`, `--no-photo-finish`, `--no-facade-clutter`, `--no-kit-detail`, `--no-stucco-variety`, `--no-wall-palette-v2`, `--no-stucco-storey-heights`, `--no-front-walk-floor`, `--no-enterable-houses`, `--no-house-plans`, `--no-shop-light`, `--no-car-detail`, `--no-look`, `--no-water-wind-texture`, `--no-water-lean`, `--no-water-glint`, `--no-aaa-buildings`, `--no-skyline-{aerial,bounce,brdf,detail,field}`, `--no-shade-fill`, `--no-night-indigo`, `--no-leaf-tint`, `--no-leaf-sky-wrap`, `--no-building-clouds`, `--no-facade-glass` |
 | World & Streets groups | `--no-structures`, `--no-tunnels`, `--no-bridge-detail`, `--no-street-pbr`, `--streetscape` / `--no-streetscape`, `--streetscape-look` / `--no-streetscape-look`, `--structure-weather` / `--no-structure-weather`, `--no-road-wear`, `--no-pavement-age`, `--no-street-survey`, `--no-street-tapers`, `--no-bikeways`, `--no-survey-parking`, `--no-midblock-crossings`, `--no-pavement-repairs`, `--no-surveyed-junction`, `--no-signals`, `--no-signal-light`, `--no-props2`, `--poster-hoardings` / `--no-poster-hoardings`, `--wall-meter-model` / `--no-wall-meter-model`, `--no-beaver-house`, `--no-house-*`, `--no-house-glazing`, `--no-interior-lighting` |
 | Nature & Yards groups | `--no-foliage-light`, `--no-street-trees`, `--no-arbor`, `--no-leaf-pbr`, `--no-tree-impostors`, `--no-tree-impostor-shadow`, `--no-tree-keep`, `--no-tree-sizes`, `--no-tree-species`, `--species-table` / `--no-species-table`, `--allometry-fix` / `--no-allometry-fix`, `--young-trees` / `--no-young-trees`, `--species-lod` / `--no-species-lod`, `--no-ground-plants`, `--no-basin-plants`, `--no-kerb-plantings`, `--no-crack-weeds`, `--no-wall-ivy`, `--no-yard-detail`, `--no-water-detail`, `--no-underwater-habitats`, `--no-landmark-access` |
 | Golden Gate Park | `--no-golden-gate-park` disables the site. `--no-park-materials` disables the park turf, forest-floor, asphalt footway, lake and bridge-stone shaders. `--no-park-trees` restores the previous woodland tree selection. `--no-park-canopy` disables the measured crown placement independently. Opt-in `--park-habitat` fits overlapping crowns with `--park-canopy` and streams emergent plants, bank thickets and woodland undergrowth with ground cover enabled. `--no-park-habitat` restores the previous planting. Opt-in `--park-polo-track` with `--park-materials` selects the measured pale asphalt finish on the two Polo Fields cycling-track ways. `--no-park-polo-track` restores the earlier asphalt finish. Opt-in `--park-aerial-ground` with `--park-materials` shades lawns and trail interiors at aerial pixel sizes using the one-metre ground material observations and their filtered lower resolutions. `--no-park-aerial-ground` selects the previous shading. Opt-in `--park-margins` samples the same trail edge on the tread and surrounding ground, grades natural banks against lake levels, and varies crown growth along the measured canopy axes. `--no-park-margins` restores the previous surfaces and crowns. Opt-in `--park-crown-views` draws the distant surveyed woodland from side, oblique and overhead views of the near meshes, aligned with each measured crown. `--no-park-crown-views` restores the original distant canopy. Opt-in `--park-ground-cover` with `--park-materials` uses the mapped overhead cover and open-ground vegetation index for turf, litter and understory. With `--park-trails` it also dresses the exposed trail margins. `--no-park-ground-cover` restores the former terrain and trails. `--no-park-conservatory` restores the earlier Conservatory, kiosks and garden. `--no-park-trails` disables the additional mapped paths. `--no-park-widths` selects the original street and path widths. `--no-park-lake-optics` restores the original water surface. |
@@ -1425,6 +1425,72 @@ runs lower than the front parapet, is kept where taller. On the 37th
 Avenue block the median stucco row goes from 5.90 to 6.45 m
 (`eo-kit/tests/stucco_storey_heights.rs`). Each adds a tag to the kit tile
 cache key; off, the tiles and their key are as before.
+
+`--enterable-houses` (off in every run, tier and `--play`; `--no-` restores
+the frame; with `--front-walk-floor` for the floors) lets the player walk into
+the kit's houses in `--play`. A house's front door is read from its plan (eo-kit
+`doors::front_door`: the entry's `door-leaf` parts, their `hinge`, the frame's
+span and the `stoop-step` boxes). The near pack draws the leaf and the close
+detail on it as the house's last vertices and records their range
+(`PackBuilding::door_*`, a `DR01` section only when present; the switch's tag
+joins the kit cache key). Each building's collision prism is its own collider.
+A house whose entry the player comes within 9 m of is opened
+(eo-player `CollisionWorld::open_building`): its prism is set aside for the
+shell eo-render `enterable::kit_entry` builds from the plan — walls on the
+outline open across the entry recess's mouth, the recess's cheeks, floor and
+steps (a stucco row's stair porch runs about 4 m back and 2.7 m up), the wall
+the leaf hangs in open across the doorway, the floor inside at the leaf's sill,
+and the leaf as a box. Walking up to the leaf swings it in over 0.45 s, a
+quarter turn about its hinge (eo-app `kit_doors.rs`, as the Beaver Street
+door), its drawn vertices turned with it (`KitRuntime::door_span`), while the
+player stands and plays the door clip (`Emote::OpenDoor`, the rich motions'
+door roles, cooked with the switch). A house left 18 m behind with the player
+outside is closed again. Inside (eo-render `enterable::interior`), a floor at
+every storey of the plan, the entry storey level with the sill, and a 1 m wide
+stair between each pair (risers at most 0.19 m, treads 0.27 m), along a side
+wall back from the door or, in a shallow or skewed house, along the rear wall,
+its well cut from the floor above; no partitions, no furniture.
+`--house-plans` (on with `--enterable-houses`; `--no-house-plans` keeps the open
+plan above) lays a house out from a floor-plan template
+(`public/data/sf/house-plans.json`, eo-kit `house_plans`, eo-render
+`enterable_plans`): its archetype's templates with its storey count, those
+whose size range holds it first, a weighted shuffle by share from a hash of
+its record; the first that fits is taken. The fit is piecewise linear on each
+axis of the door's basis: the template's entry column lands on the porch
+recess and its landing on the leaf, its party walls on the outline's inner box
+(the span every depth shares, the shallowest rear), squeezing no segment below
+0.75 and stretching none past 2; a hall, landing or flight left under 0.85 m
+refuses the fit. Partitions are the template's cells outside rooms and its
+outer wall band, merged into boxes, less the recess; doorways are cut after
+the fit at their real width (at least 0.91 m, scripts/house-plans/walkable.py);
+leaves stand open flat beside them, hinged at the jamb nearer the room's side
+wall, never across a hall; flights are rebuilt to the house's storeys (risers
+to 0.196 m, treads from 0.22 m, running on into the bottom landing if short),
+the porch's flight left to the house's own steps. The recess's cheeks and the
+leaf's wall now stop at the floor over the entry storey, the front wall closing
+over the porch above it. An open building owns the ground in its outline
+(eo-player `CollisionWorld::open_ground_at`): the floor query goes no higher
+than its lowest floor and the body passes the terrain's heightfield and fixed
+street-only surfaces (a yard's paving) by, so a storey dug into a sloping lot
+is walkable to its back wall. A template's own `entry` door (from its porch
+landing) stands open without a leaf: the house's leaf is that door. A room's leaf
+tries each hinge side and each room in turn for a place clear of the floor's
+other doorways, and goes without where none is. On 37th Avenue's block 52 of 58
+stucco rows take a template (27 sunset-classic, 10 short-lot, 8 centre-entry, 6
+open-remodel, 1 three-storey; the six left keep the open plan);
+eo-app `kit_doors::tests::every_room_of_the_templated_houses_on_37th_avenue_is_walked_to`
+walks a body from inside the door through every doorway and flight of each,
+there and back, and checks it reaches every room on its own floor
+(`EO_PLAN_WALK_ALL=1`: every house, else every third). In a room
+(past the leaf, on a floor inside) the player's camera is the eye at standing
+height, as in the hand-built house (`--no-house-eye-camera` keeps the chase
+camera). Not in `--connect` (the server's collision holds
+every prism). Tests: `eo-kit/tests/front_doors.rs`,
+`eo-render/tests/enterable_houses.rs` (every stucco row on 37th Avenue's
+block is open across its mouth and doorway and floored inside at its sill),
+and eo-app `kit_doors::tests` (a body walks from the walk up a stair porch and
+in through the door, 2.8 m up; with the house closed it stops at the wall).
+`--play --bench --segments house_walk_in --capture` walks it on camera.
 
 **Far city.** Past the near bands, buildings are drawn from merged meshes
 prepared ahead of time: 256 m neighbourhood cells with a facade atlas, then

@@ -1124,7 +1124,8 @@ impl AgentRuntime {
             car_panels: car_materials && eo_render::agents::car_panels(),
             steady_heads: eo_agents::motion::steady_heads(),
             more_idles: eo_agents::motion::more_idles(),
-            rich_motions: opts.npc.any_sim(),
+            // (`--enterable-houses`) the door clips the player plays opening a house's front door
+            rich_motions: opts.npc.any_sim() || eo_render::kit::enterable_houses(),
             handheld_props: opts.npc.props,
             fleet_v4: args.fleet_v4,
             lounge_motions: args.lounge_motions,

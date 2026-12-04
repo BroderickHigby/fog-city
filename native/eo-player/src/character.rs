@@ -317,13 +317,14 @@ impl Character {
     }
 
     /// `exteriorBuildingBlocked`.
-    fn building_blocked(&self, prisms: &[std::sync::Arc<Vec<crate::world::Prism>>], p: DVec3) -> bool {
+    fn building_blocked(&self, world: &CollisionWorld, prisms: &[std::sync::Arc<Vec<crate::world::Prism>>], p: DVec3) -> bool {
         let vmin = p.y - self.half_extent_y();
         let vmax = p.y + self.half_extent_y();
         let clearance = capsule::RADIUS_M + capsule::CONTROLLER_OFFSET_M;
         for set in prisms {
             for b in set.iter() {
-                if vmax <= b.base_y || vmin >= b.top_y {
+                // (`--enterable-houses`) a building standing open: its shell's colliders stand for it
+                if vmax <= b.base_y || vmin >= b.top_y || world.is_open(b.building) {
                     continue;
                 }
                 if p.x < b.min[0] - clearance || p.x > b.max[0] + clearance || p.z < b.min[1] - clearance || p.z > b.max[1] + clearance {
@@ -352,14 +353,14 @@ impl Character {
         let mut previous_t = 0.0;
         for s in 1..=samples {
             let t = s as f64 / samples as f64;
-            if !self.building_blocked(&prisms, self.position + d * t) {
+            if !self.building_blocked(world, &prisms, self.position + d * t) {
                 previous_t = t;
                 continue;
             }
             let (mut low, mut high) = (previous_t, t);
             for _ in 0..14 {
                 let mid = (low + high) / 2.0;
-                if self.building_blocked(&prisms, self.position + d * mid) {
+                if self.building_blocked(world, &prisms, self.position + d * mid) {
                     high = mid;
                 } else {
                     low = mid;
@@ -613,7 +614,13 @@ impl Character {
         }
         let shape = self.shape();
         let pose = Pose::from_translation(Vector::new(self.position.x as f32, self.position.y as f32, self.position.z as f32));
-        let filter = QueryFilter::default().groups(InteractionGroups::new(layer::CHARACTER, Self::filter(), InteractionTestMode::And));
+        let mut filter = QueryFilter::default().groups(InteractionGroups::new(layer::CHARACTER, Self::filter(), InteractionTestMode::And));
+        // (`--enterable-houses`) inside an open building its own shell carries the body, not the fixed world
+        let inside = world.open_at(self.position.x, self.position.z).map(|e| e.0);
+        let own = |h: ColliderHandle, c: &Collider| inside.is_none_or(|b| world.meets_inside(b, h, c));
+        if inside.is_some() {
+            filter = filter.predicate(&own);
+        }
         let queries = world.physics.query_pipeline_with_filter(filter);
         let mut collisions: Vec<CharacterCollision> = vec![];
         // Resolve the stride against the present floor. With a moving floor we

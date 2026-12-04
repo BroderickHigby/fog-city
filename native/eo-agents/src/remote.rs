@@ -195,6 +195,7 @@ pub fn emote_family(wire: u8) -> Option<Family> {
         6 => Some(Family::LieSide),
         7 => Some(Family::LieStomach),
         8 => Some(Family::SitLounge),
+        9 => Some(Family::Door),
         _ => None,
     }
 }
@@ -241,6 +242,8 @@ mod tests {
         assert_eq!(emote_family(0x26), Some(Family::LieSide));
         assert_eq!(emote_family(7), Some(Family::LieStomach));
         assert_eq!(emote_family(0x18), Some(Family::SitLounge));
-        assert_eq!(emote_family(9), None);
+        // (`--enterable-houses`) the front door one-shot
+        assert_eq!(emote_family(9), Some(Family::Door));
+        assert_eq!(emote_family(10), None);
     }
 }

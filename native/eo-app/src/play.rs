@@ -70,6 +70,9 @@ struct PlayOpts {
     replay_physics: Option<std::path::PathBuf>,
     dive: Option<String>,
     beaver_spawn: bool,
+    /// (`--spawn x,z,yaw`) where the player starts: plan metres and the yaw in radians
+    /// (forward = (sin yaw, cos yaw)), as `--connect`'s; None: the default spawn.
+    spawn: Option<[f64; 3]>,
     interior_eye: bool,
     car_door_animation: bool,
     bench: bool,
@@ -354,7 +357,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
     let mut a = base_args();
     let mut g = PlayGlobals::default();
     let mut test_character = crate::test_characters::Options::default();
-    let mut o = PlayOpts { vehicle: VehicleConfig { model: VehicleModel::Sedan, ..Default::default() }, contact_physics: true, pedestrian_physics: false, npc_interact: false, physics_location: None, gate_drive: false, record_physics: false, replay_physics: None, dive: None, beaver_spawn: false, interior_eye: true, car_door_animation: false, bench: false, frames: None, segments: None, render: true, collision_threads: 2, swim: Default::default(), capture_every: 6 };
+    let mut o = PlayOpts { vehicle: VehicleConfig { model: VehicleModel::Sedan, ..Default::default() }, contact_physics: true, pedestrian_physics: false, npc_interact: false, physics_location: None, gate_drive: false, record_physics: false, replay_physics: None, dive: None, beaver_spawn: false, spawn: None, interior_eye: true, car_door_animation: false, bench: false, frames: None, segments: None, render: true, collision_threads: 2, swim: Default::default(), capture_every: 6 };
     let interactive_play = raw.iter().any(|s| s == "--play") && !raw.iter().any(|s| s == "--bench");
     // The play look: interactive play always, `--play --bench` only when `--play-look` asks
     // (so the walk/drive bench can time the frame the player sees).
@@ -494,6 +497,11 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
                 }
             }
             "--no-interior-lighting" => a.interior_lighting = false,
+            "--spawn" => {
+                let v: Vec<f64> = val()?.split(',').map(|x| x.trim().parse()).collect::<Result<_, _>>()?;
+                anyhow::ensure!(v.len() >= 2, "--spawn x,z[,yaw]");
+                o.spawn = Some([v[0], v[1], v.get(2).copied().unwrap_or(0.0)]);
+            }
             "--house-finishes" => { a.house_finishes = true; o.beaver_spawn = true; }
             "--house-patina" => { a.house_finishes = true; a.house_patina = true; o.beaver_spawn = true; }
             "--no-house-patina" => { a.house_patina = false; a.house_furniture = false; a.house_photo = false; }
@@ -1254,7 +1262,8 @@ fn collision_world(
     access: bool,
 ) -> Result<(CollisionWorld, Option<crate::house::Door>)> {
     let lift = eo_assets::placement::PlacementConstants::load()?.construction_lift_m;
-    let mut buildings = BuildingSet::from_city(&world.city, lift);
+    // (`--enterable-houses`) each building's prism its own collider, so a house can stand open
+    let mut buildings = BuildingSet::from_city(&world.city, lift).with_separate_prisms(eo_render::kit::enterable_houses());
     buildings.open_tunnel_approaches(world.structures.as_deref());
     let mut decks = if access {
         eo_net::game::landmark_decks(&world.elevation)
@@ -1308,11 +1317,14 @@ fn collision_world(
 }
 
 /// The park walk and the house interior use the standing or crouching eye height.
-fn player_view(player: &mut Player, cw: &CollisionWorld, world: &World, eye_camera: bool, dt: f64, aspect: f64) -> CameraView {
+/// `kit_room`: the body stands in a room of an open kit house (`KitDoors::room_at`,
+/// with `--house-eye-camera`): the eye camera there too.
+fn player_view(player: &mut Player, cw: &CollisionWorld, world: &World, eye_camera: bool, kit_room: bool, dt: f64, aspect: f64) -> CameraView {
     let view = player.camera(cw, dt, aspect);
     let feet = player.character.feet();
     let at_eye = world.park.as_ref().is_some_and(|p| p.contains(feet.x, feet.z))
-        || (eye_camera && world.house.as_ref().is_some_and(|h| h.contains_feet(feet)));
+        || (eye_camera && world.house.as_ref().is_some_and(|h| h.contains_feet(feet)))
+        || kit_room;
     if player.mode == Mode::OnFoot && at_eye {
         let crouch_drop = 2. * (eo_player::tuning::capsule::CENTER_FROM_FEET_M - player.character.half_extent_y());
         CameraView {
@@ -1494,18 +1506,28 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
     if let (Some(r), Some(segments)) = (&replay, &opts.segments) {
         anyhow::ensure!(segments.len() == 1 && segments[0] == r.route, "--segments must match the recorded route {}", r.route);
     }
-    for name in ["walk_player", "drive_player", "car_access", "pedestrian_crossing"] {
+    for name in ["walk_player", "drive_player", "car_access", "pedestrian_crossing", "house_walk_in"] {
         if replay.as_ref().is_some_and(|r| r.route != name) { continue; }
         let access_path = name == "car_access";
         let crossing = name == "pedestrian_crossing";
+        // (`--enterable-houses`) walk up a stucco row's stair porch on 37th Avenue and in through its front door
+        let walk_in = name == "house_walk_in";
         let mut recording = (opts.record_physics && !access_path).then(|| trace::Trace::new(name, replay.as_ref().map_or(opts.vehicle, |r| r.vehicle), layout));
         if let Some(only) = &opts.segments {
             if !only.iter().any(|s| s == name) {
                 continue;
             }
-        } else if access_path || crossing {
+        } else if access_path || crossing || walk_in {
             continue;
         }
+        let walk_entry = if walk_in {
+            anyhow::ensure!(opts.render && eo_render::kit::enterable_houses(), "house_walk_in needs a rendered world and --enterable-houses");
+            let sw = world.street.as_ref().map(|s| s.world.clone()).ok_or_else(|| anyhow!("house_walk_in needs the streets"))?;
+            let kc = eo_kit::city::KitCity::build(&world.city, &eo_kit::tenancy::Tenancy::load(&world.paths.repo_root).map_err(|e| anyhow!("{e}"))?, &eo_kit::city::load_exclusions());
+            Some(crate::kit_doors::walk_in_house(&kc, &world.city, &sw).ok_or_else(|| anyhow!("house_walk_in: no stucco row with a stair porch on 37th Avenue"))?)
+        } else {
+            None
+        };
         let driving = name == "drive_player" || crossing;
         if crossing { anyhow::ensure!(opts.render && args.agents, "pedestrian_crossing needs rendered agents"); }
         if access_path {
@@ -1518,16 +1540,20 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
         // Start far enough before the steepest stretch that the path crosses
         // several blocks on the level and then climbs it.
         let lead = if driving { 500.0 } else { 450.0 };
-        let frames = replay.as_ref().map(|r| r.frames.len()).or(opts.frames).unwrap_or(if crossing { 180 } else if access_path { ACCESS_FRAMES } else if driving { 3600 } else { 7200 });
+        let frames = replay.as_ref().map(|r| r.frames.len()).or(opts.frames).unwrap_or(if crossing { 180 } else if access_path { ACCESS_FRAMES } else if walk_in { 1500 } else if driving { 3600 } else { 7200 });
         let path = from_arc(&path, (steep_s - lead).max(0.0));
         let (mut cw, _door) = collision_world(&world, opts.collision_threads, args.landmark_access)?;
         cw.lockstep = recording.is_some() || replay.is_some();
         let mut start = DVec3::new(path[0][0], world.elevation.ground(path[0][0], path[0][1]), path[0][1]);
+        let walk_from = walk_entry.as_ref().map(crate::kit_doors::walk_in_start);
+        if let Some(([x, z], _)) = walk_from {
+            start = DVec3::new(x, world.elevation.ground(x, z), z);
+        }
         let t_spawn = Instant::now();
         cw.load_blocking(start, pworld::LOAD_RADIUS_M);
         let spawn_load_ms = t_spawn.elapsed().as_secs_f64() * 1e3;
         start.y = cw.arrival_y(start.x, start.z);
-        let yaw0 = (path[1][0] - path[0][0]).atan2(path[1][1] - path[0][1]);
+        let yaw0 = walk_from.map_or_else(|| (path[1][0] - path[0][0]).atan2(path[1][1] - path[0][1]), |w| w.1);
         let mut player = Player::new(start, yaw0);
         player.spawn_config = replay.as_ref().map_or(opts.vehicle, |r| r.vehicle);
         if access_path {
@@ -1563,13 +1589,20 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
             let eye = impact + road_heading * DVec3::new(8.5, 2.0, 1.4);
             let forward = (impact + road_heading * DVec3::Z * 4.2 - eye).normalize();
             Camera { far: args.far, fov_y_deg: 62., ..Camera::new(eye.as_vec3(), forward.x.atan2(-forward.z) as f32, forward.y.asin() as f32, aspect) }
+        } else if let Some(e) = &walk_entry {
+            // at the recess's mouth, low, looking up the stair at the door (under the stair's soffit)
+            let n = DVec3::new(e.normal[0], 0.0, e.normal[1]);
+            let at = DVec3::new(e.leaf_mid[0], e.sill + 1.0, e.leaf_mid[1]);
+            let eye = DVec3::new(e.mouth[0], e.floor + 1.1, e.mouth[1]) + n * 1.2;
+            let forward = (at - eye).normalize();
+            Camera { far: args.far, fov_y_deg: 50.0, ..Camera::new(eye.as_vec3(), forward.x.atan2(-forward.z) as f32, forward.y.asin() as f32, aspect) }
         } else if access_path {
             let at = player.vehicles[0].datum(&cw) + DVec3::Y * 0.8;
             let eye = at + glam::DQuat::from_rotation_y(yaw0) * DVec3::new(4.5, 1.05, 1.8);
             let forward = (at - eye).normalize();
             Camera { far: args.far, fov_y_deg: 45.0, ..Camera::new(eye.as_vec3(), forward.x.atan2(-forward.z) as f32, forward.y.asin() as f32, aspect) }
         } else {
-            to_camera(&player_view(&mut player, &cw, &world, args.house_finishes && args.house_furniture && opts.interior_eye, dt, aspect as f64), aspect, args.far)
+            to_camera(&player_view(&mut player, &cw, &world, args.house_finishes && args.house_furniture && opts.interior_eye, false, dt, aspect as f64), aspect, args.far)
         };
         let mut settle_ms = 0.0;
         if let Some((ctx, renderer, _c, _view, _targets, models)) = &mut gpu_state {
@@ -1636,6 +1669,15 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
         let mut car_access = crate::car_access::CarAccess::default();
         let mut max_door = [0.0f32; 2];
         let mut got_in = false;
+        // (`house_walk_in`) the doors' controller and the frame the body first stood inside
+        let mut kit_doors = walk_in.then(crate::kit_doors::KitDoors::default);
+        let mut inside_at: Option<usize> = None;
+        // (`house_walk_in`) once in: to the stair, up it, then a look round the room above
+        // (its waypoints, the next one, the frame it was done, the floor above's height)
+        let stair = walk_entry.as_ref().and_then(crate::kit_doors::stair_route);
+        let mut stair_next = 0usize;
+        let mut stair_done: Option<usize> = None;
+        let mut in_room_frames = 0usize;
         let mut traffic = Default::default();
         let mut people = Default::default();
         let live_contacts = !access_path && recording.is_none() && replay.is_none();
@@ -1665,6 +1707,26 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
                 StepInput { brake: f64::from(i >= 45), ..Default::default() }
             } else if access_path {
                 StepInput { vehicle_toggle: i == ACCESS_ENTER || i == ACCESS_EXIT, handbrake: true, ..Default::default() }
+            } else if walk_in {
+                if let (Some(_), Some((route, _))) = (inside_at, stair.as_ref()) {
+                    // inside: walk the stair's waypoints, then turn on the spot (a quarter turn a second)
+                    let p = player.position(&cw);
+                    while stair_next < route.len() && (route[stair_next][0] - p.x).hypot(route[stair_next][1] - p.z) < 0.35 {
+                        stair_next += 1;
+                    }
+                    if stair_next < route.len() {
+                        player.yaw = (route[stair_next][0] - p.x).atan2(route[stair_next][1] - p.z);
+                        StepInput { move_y: 1.0, ..Default::default() }
+                    } else {
+                        stair_done.get_or_insert(i);
+                        player.yaw += std::f64::consts::FRAC_PI_2 * dt;
+                        StepInput::default()
+                    }
+                } else {
+                    // straight in; the body waits while the leaf swings (the door clip plays)
+                    let wait = i < 30 || kit_doors.as_ref().is_some_and(|d| d.swinging()) || inside_at.is_some();
+                    StepInput { move_y: if wait { 0.0 } else { 1.0 }, ..Default::default() }
+                }
             } else if driving {
                 drive_pilot.input(&player, &cw)
             } else {
@@ -1691,11 +1753,18 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
             if access_path {
                 got_in |= matches!(player.mode, Mode::Driving(_));
             }
+            if let Some(e) = &walk_entry {
+                let p = player.position(&cw);
+                if inside_at.is_none() && crate::kit_doors::depth_inside(e, p) > 1.0 && (p.y - e.sill).abs() < 0.3 {
+                    inside_at = Some(i);
+                }
+            }
             let pos = player.position(&cw);
             let tp = Instant::now();
             cw.pump(pos);
             let tc = Instant::now();
-            let view = player_view(&mut player, &cw, &world, args.house_finishes && args.house_furniture && opts.interior_eye, dt, aspect as f64);
+            let kit_room = opts.interior_eye && kit_doors.as_ref().is_some_and(|d| d.room_at(player.character.feet()));
+            let view = player_view(&mut player, &cw, &world, args.house_finishes && args.house_furniture && opts.interior_eye, kit_room, dt, aspect as f64);
             let t1 = Instant::now();
             let ran = eo_render::hitch::on_cpu_ms(c0, eo_render::hitch::thread_cycles()); // hitch
             player_faults.push(eo_render::hitch::process_page_faults().saturating_sub(pf0) as f64);
@@ -1742,7 +1811,20 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
                 track.push(pos);
             }
             if let Some((ctx, renderer, color, tv, targets, models)) = &mut gpu_state {
-                let cam = if access_path || crossing { first.clone() } else { to_camera(&view, aspect, args.far) };
+                // (`house_walk_in`) the fixed camera at the porch until the body is in, then the player's own
+                let cam = if (walk_in && inside_at.is_some()) || !(access_path || crossing || walk_in) { to_camera(&view, aspect, args.far) } else { first.clone() };
+                if walk_in && inside_at.is_some() && kit_doors.as_ref().is_some_and(|d| d.room_at(pos)) {
+                    in_room_frames += 1;
+                }
+                // (`house_walk_in`) the houses open round the body; its front door swings as it is reached
+                if let (Some(d), Some(kit)) = (kit_doors.as_mut(), models.kit.as_ref()) {
+                    d.update(dt, pos, &mut cw, kit);
+                    if d.started {
+                        visual.set_emote(eo_net::presence::Emote::OpenDoor);
+                        println!("house_walk_in: the front door swings at frame {i}");
+                    }
+                    d.upload(kit, renderer, &ctx.queue);
+                }
                 models.set_camera(cam.eye);
                 models.pump(ctx, renderer, &world, cam.eye)?;
                 if let (Some(p), Some(rt)) = (props_rt.as_mut(), agents_rt.as_mut()) {
@@ -1765,7 +1847,7 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
                         let stage = usize::from(i >= ACCESS_EXIT);
                         max_door[stage] = max_door[stage].max(frame.door);
                     }
-                    rt.set_player_with_car_access(&mut visual, &player, &cw, access_path || crossing || view.body_visible, dt, transfer.as_ref());
+                    rt.set_player_with_car_access(&mut visual, &player, &cw, access_path || crossing || (walk_in && inside_at.is_none()) || view.body_visible, dt, transfer.as_ref());
                     rt.pump(ctx, renderer, [pos.x, pos.z, player.yaw], dt);
                 }
                 renderer.update(&ctx.queue, &cam);
@@ -1776,15 +1858,20 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
                 };
                 renderer.encode(&mut enc, attach, resolve, &targets.depth, None);
                 subs.push(eo_render::pace::submit(&ctx.queue, [enc.finish()])); // counted
-                if args.capture && ((access_path && matches!(i, 0 | 67 | 225 | 299 | 440)) || (crossing && matches!(i, 0 | 37 | 66 | 150)) || (!access_path && !crossing && matches!(i, 0 | 180))) {
-                    let stem = if access_path { "car-access" } else { name };
+                if args.capture && ((access_path && matches!(i, 0 | 67 | 225 | 299 | 440)) || (crossing && matches!(i, 0 | 37 | 66 | 150)) || (walk_in && (i % 30 == 0 || (i >= 360 && i % 15 == 0))) || (!access_path && !crossing && !walk_in && matches!(i, 0 | 180))) {
+                    let stem = if access_path { "car-access" } else if walk_in { "house-walk-in" } else { name };
                     let path = capture_dir.join(format!("{stem}-{i:03}.png"));
                     crate::bench::capture(ctx, renderer, color, attach, resolve, &targets.depth, &cam, &path)?;
                     println!("wrote {}", path.display());
                 }
             }
             frame_cpu_ms.push(t0.elapsed().as_secs_f64() * 1e3 + charged_ms);
-            if !access_path && ((driving && drive_pilot.done()) || (!driving && walk_pilot.done())) {
+            if walk_in {
+                // a one-storey house: a look from inside the door; else up the stair and four seconds round
+                if inside_at.is_some_and(|f| i > f + 90) && stair.is_none() || stair_done.is_some_and(|f| i > f + 240) {
+                    break;
+                }
+            } else if !access_path && ((driving && drive_pilot.done()) || (!driving && walk_pilot.done())) {
                 break;
             }
         }
@@ -1798,6 +1885,15 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
         if crossing && frames >= 90 {
             anyhow::ensure!((cw.walking_bodies.vehicle_impacts > 0) == (opts.contact_physics && opts.pedestrian_physics),
                 "pedestrian_crossing: unexpected contact count {}", cw.walking_bodies.vehicle_impacts);
+        }
+        if walk_in {
+            let p = player.position(&cw);
+            anyhow::ensure!(inside_at.is_some(), "house_walk_in: the body did not get in (ended {:.2} m behind the leaf's plane at y {:.2})", walk_entry.as_ref().map_or(0.0, |e| crate::kit_doors::depth_inside(e, p)), p.y);
+            println!("house_walk_in: inside at frame {}", inside_at.unwrap_or(0));
+            if let Some((_, up)) = &stair {
+                anyhow::ensure!(stair_done.is_some() && (p.y - up).abs() < 0.3, "house_walk_in: the body did not take the stair (at y {:.2}, the next storey's floor at {up:.2})", p.y);
+                println!("house_walk_in: down or up the stair at frame {}, on the next storey's floor at y {:.2} ({up:.2}); the eye camera in the rooms {in_room_frames} frames", stair_done.unwrap_or(0), p.y);
+            }
         }
         if access_path && frames >= ACCESS_FRAMES {
             anyhow::ensure!(got_in && player.mode == Mode::OnFoot && !car_access.is_active(),
@@ -1972,6 +2068,8 @@ mod window {
         pedestrian_physics: bool,
         npc_interact: bool,
         interior_eye: bool,
+        /// (`--house-eye-camera`, `--enterable-houses`) the eye camera in a room of an open kit house.
+        kit_room_eye: bool,
         car_door_animation: bool,
         car_access: crate::car_access::CarAccess,
         world: World,
@@ -1992,6 +2090,8 @@ mod window {
         traffic_bodies: eo_player::traffic::TrafficBodies,
         people_bodies: eo_player::people_contact::PeopleBodies,
         door: Option<crate::house::Door>,
+        /// (`--enterable-houses`) the kit houses opened round the player and their front doors.
+        kit_doors: Option<crate::kit_doors::KitDoors>,
         /// (`--supermarket`) the market's sliding doors (they open for the player and the walkers near them).
         supermarket_doors: Option<crate::supermarket::SlidingDoors>,
         player: Player,
@@ -2029,6 +2129,10 @@ mod window {
         if opts.beaver_spawn && let Some(h) = &world.house {
             feet = h.entry_position();
             yaw = h.entry_yaw();
+        }
+        if let Some([x, z, y]) = opts.spawn {
+            feet = DVec3::new(x, world.elevation.ground(x, z), z);
+            yaw = y;
         }
         if opts.gate_drive {
             anyhow::ensure!(args.landmarks && opts.dive.is_none() && saved.is_none(), "--drive-golden-gate requires landmarks and selects its own starting location");
@@ -2073,6 +2177,7 @@ mod window {
             pedestrian_physics: opts.pedestrian_physics,
             npc_interact: opts.npc_interact,
             interior_eye: args.house_finishes && args.house_furniture && opts.interior_eye,
+            kit_room_eye: opts.interior_eye,
             car_door_animation: opts.car_door_animation,
             car_access: Default::default(),
             world,
@@ -2091,6 +2196,7 @@ mod window {
             traffic_bodies: Default::default(),
             people_bodies: Default::default(),
             door,
+            kit_doors: eo_render::kit::enterable_houses().then(crate::kit_doors::KitDoors::default),
             supermarket_doors,
             player,
             map: ActionMap::default(),
@@ -2279,6 +2385,19 @@ mod window {
                         door.upload(&g.renderer, &g.ctx.queue);
                     }
                 }
+                // (`--enterable-houses`) the kit houses round the player open; a front door swings as it is reached
+                if let (Some(doors), Some(g)) = (&mut self.kit_doors, &mut self.gfx)
+                    && let Some(kit) = &g.models.kit
+                {
+                    if self.player.mode == Mode::OnFoot {
+                        let feet = self.player.position(&self.cw);
+                        doors.update(dt, feet, &mut self.cw, kit);
+                        if doors.started {
+                            g.visual.set_emote(eo_net::presence::Emote::OpenDoor);
+                        }
+                    }
+                    doors.upload(kit, &g.renderer, &g.ctx.queue);
+                }
                 if let Some(doors) = &mut self.supermarket_doors {
                     // (`--supermarket`) the sliding doors open for the player and the walkers within 6 m of them
                     let feet = self.player.position(&self.cw);
@@ -2296,6 +2415,10 @@ mod window {
                 // the interact tap (a quick one between redraws too) also rides a landmark lift from its stop
                 // (photo mode takes no input: no ride starts in it, and one under way waits).
                 let mut input = StepInput { interact, ..StepInput::from_frame(&frame) };
+                // (`--enterable-houses`) the player stands while a front door swings in (the door clip plays)
+                if self.kit_doors.as_ref().is_some_and(|d| d.swinging()) {
+                    (input.move_x, input.move_y, input.sprint, input.jump) = (0.0, 0.0, false, false);
+                }
                 if fly_on && matches!(self.player.mode, Mode::Driving(_)) {
                     // (fly mode) the car left behind holds on its brakes.
                     input.brake = 1.0;
@@ -2381,7 +2504,8 @@ mod window {
             }
             let pos = self.player.position(&self.cw);
             self.cw.pump(pos);
-            let mut view = player_view(&mut self.player, &self.cw, &self.world, self.interior_eye, wdt, aspect);
+            let kit_room = self.kit_room_eye && self.kit_doors.as_ref().is_some_and(|d| d.room_at(self.player.character.feet()));
+            let mut view = player_view(&mut self.player, &self.cw, &self.world, self.interior_eye, kit_room, wdt, aspect);
             let ms = t0.elapsed().as_secs_f64() * 1e3;
             self.player_ms_max = self.player_ms_max.max(ms);
             self.player_ms_sum += ms;
@@ -2706,7 +2830,8 @@ mod window {
             } else {
                 let aspect = g.config.width as f64 / g.config.height.max(1) as f64;
                 // the game's view (in the house, the eye camera) and its hour (slept or not).
-                let view = player_view(&mut self.player, &self.cw, &self.world, self.interior_eye, 0.0, aspect);
+                let kit_room = self.kit_room_eye && self.kit_doors.as_ref().is_some_and(|d| d.room_at(self.player.character.feet()));
+                let view = player_view(&mut self.player, &self.cw, &self.world, self.interior_eye, kit_room, 0.0, aspect);
                 let cam = to_camera(&view, aspect as f32, self.args.far);
                 ph.game_hour = g.renderer.look.time_of_day();
                 ph.enter(&cam, crate::photo::anchor_of(self.player.position(&self.cw)));
@@ -2724,7 +2849,8 @@ mod window {
                 fl.leave();
             } else {
                 let aspect = g.config.width as f64 / g.config.height.max(1) as f64;
-                let view = player_view(&mut self.player, &self.cw, &self.world, self.interior_eye, 0.0, aspect);
+                let kit_room = self.kit_room_eye && self.kit_doors.as_ref().is_some_and(|d| d.room_at(self.player.character.feet()));
+                let view = player_view(&mut self.player, &self.cw, &self.world, self.interior_eye, kit_room, 0.0, aspect);
                 fl.enter(&to_camera(&view, aspect as f32, self.args.far));
             }
             // nothing held carries across: the flight's keys never move the player, nor the player's the camera.
@@ -4073,7 +4199,7 @@ mod house_tests {
             assert!((2. * resident.character.half_extent_y() - 1.80).abs() < 1e-6);
             for (crouch, height) in [(false, 1.70), (true, 1.10)] {
                 resident.character.set_crouched(&cw, crouch);
-                let view = player_view(&mut resident, &cw, &world, true, 1. / 60., 16. / 9.);
+                let view = player_view(&mut resident, &cw, &world, true, false, 1. / 60., 16. / 9.);
                 assert!((view.eye.y - floor.y - height).abs() < 1e-5 && !view.body_visible);
             }
             assert!(!house.contains_feet(house.entry_position()));

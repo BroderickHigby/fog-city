@@ -22,10 +22,12 @@ pub mod appearance; // facade
 pub mod archetypes;
 pub mod city;
 pub mod classify;
+pub mod doors; // a planned building's front door: leaf, hinge, recess, steps (`--enterable-houses`)
 pub mod clutter; // facade clutter (`--facade-clutter`): fire escapes, awnings, signs, services, roof clutter
 pub mod elevation;
 pub mod far_facade; // the far box's facade from the archetype's own spec
 pub mod frame;
+pub mod house_plans; // floor-plan templates for walk-in houses (`--enterable-houses`)
 pub mod interiors; // Tier A 3D interior room-slot planner (`--hybrid-rooms`)
 pub mod js;
 pub mod lod;

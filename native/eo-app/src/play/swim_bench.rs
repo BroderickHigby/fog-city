@@ -342,7 +342,7 @@ pub(super) fn run(
     let mut probe = args.capture.then(|| SwimWaterFeed::new(eo_player::swim::SwimOptions { waves: true, ..Default::default() }, world));
     let mut probe_player = Player::new(start, 0.0);
     let mut cpu_probe: Option<std::sync::Arc<eo_player::harbour::Sea>> = None;
-    let first = to_camera(&player_view(&mut player, &cw, world, false, dt, aspect as f64), aspect, args.far);
+    let first = to_camera(&player_view(&mut player, &cw, world, false, false, dt, aspect as f64), aspect, args.far);
     let world_t0 = args.look.sky.world_time_s;
     let mut rock_probe: Option<super::swim_water::HabitatRocks> = None;
     let mut settle_ms = 0.0;
@@ -452,7 +452,7 @@ pub(super) fn run(
         player.advance(&mut cw, &input, dt);
         let pos = player.position(&cw);
         cw.pump(pos);
-        let view = player_view(&mut player, &cw, world, false, dt, aspect as f64);
+        let view = player_view(&mut player, &cw, world, false, false, dt, aspect as f64);
         player_ms.push(t0.elapsed().as_secs_f64() * 1e3);
         let swimming = player.is_swimming(&cw);
         if last_swimming.is_some_and(|w| w != swimming) {

@@ -15,6 +15,7 @@ mod dolores_visitors;
 mod test_characters;
 mod car_access;
 mod house;
+mod kit_doors; // (`--enterable-houses`, `--play`) walking into the kit's houses
 mod supermarket; // the walkable Bay Market (`--supermarket`)
 mod park;
 mod play;
@@ -1251,6 +1252,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --wall-palette-v2    The stucco wall palette measured from the street: fewer near-white rows (off in all presets)\n\
     --stucco-storey-heights Stucco rows as tall as SF Planning's measured garage + living storey + roof zone (off in all presets)\n\
     --front-walk-floor   Kit floors raised to the walk beside their front; front yards paved to the facade; foundation slabs (off in all presets)\n\
+    --enterable-houses   In --play, walk into the kit's houses: the front door swings open as you reach it (off in all presets; with --front-walk-floor)\n\
     --street-pbr         Physically based street surfaces, aggregate, setts, walk relief & wear (--road-wear, --pavement-age, --grime, --street-life)\n\
     --street-survey      Surveyed street geometry: tapers, bikeways, parking & midblock crossings (--street-tapers, --bikeways, --survey-parking, --midblock-crossings)\n\
     --signals            Modelled traffic signals, mast arms, cabinets, signs & street furniture (--signal-light, --surveyed-furniture, --stand-ins, --poster-hoardings)\n\
@@ -1366,8 +1368,11 @@ pub fn street_pbr() -> bool {
 /// The kit look switches, off by default in every run and tier: `--stucco-variety` (each
 /// stucco row varies its facade within its style), `--wall-palette-v2` (the stucco palette
 /// measured from the street), `--stucco-storey-heights` (stucco rows at least as tall as
-/// the type's measured section) and `--front-walk-floor` (kit floors raised to the walk
-/// beside their front, front yards paved, foundation slabs), with their `--no-` forms. Sets the switch when `flag` is one of
+/// the type's measured section), `--front-walk-floor` (kit floors raised to the walk
+/// beside their front, front yards paved, foundation slabs), `--enterable-houses`
+/// (in `--play`, the kit's houses open to walk in: their front doors swing) and `--house-plans`
+/// (on: a walk-in house takes a floor-plan template's rooms; off, the open plan), with their
+/// `--no-` forms. Sets the switch when `flag` is one of
 /// them and says so. Every argument parser (this one, `--play`, `--ui`, `--connect`) passes its
 /// flags here before any kit tile is cooked; their tags join the tile cache key, so off, the
 /// tiles are as before.
@@ -1377,6 +1382,8 @@ pub(crate) fn kit_look_switch(flag: &str) -> bool {
         "--wall-palette-v2" | "--no-wall-palette-v2" => eo_kit::wall_paint::set_palette_v2(flag == "--wall-palette-v2"),
         "--stucco-storey-heights" | "--no-stucco-storey-heights" => eo_kit::archetypes::stucco_row::set_storey_heights(flag == "--stucco-storey-heights"),
         "--front-walk-floor" | "--no-front-walk-floor" => eo_street::grounding::set_front_walk_floor(flag == "--front-walk-floor"),
+        "--enterable-houses" | "--no-enterable-houses" => eo_render::kit::set_enterable_houses(flag == "--enterable-houses"),
+        "--house-plans" | "--no-house-plans" => eo_render::enterable::set_house_plans(flag == "--house-plans"),
         _ => return false,
     }
     true
