@@ -1580,7 +1580,7 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
             if !only.iter().any(|s| s == name) {
                 continue;
             }
-        } else if fixed_view || keyboard_drive {
+        } else if replay.is_none() && (fixed_view || keyboard_drive) {
             continue;
         }
         if npc_driver { anyhow::ensure!(opts.render && args.agents, "{name} needs rendered agents"); }
