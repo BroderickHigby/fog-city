@@ -4,9 +4,9 @@
  "hosts": {
   "a": {
    "label": "Host A · Nova",
-   "voiceName": "TBD",
-   "voiceId": null,
-   "why": "To be recorded: a cool American woman (owner, 2026-12-04)."
+   "voiceName": "Madison",
+   "voiceId": "NUjosfEayZAdRcDmcHM8",
+   "why": "A laid-back, confident young American woman with an easy cadence from the ElevenLabs voice library (Madison - Cool, Calm & Conversational, professional voice clone, en-US, verified for eleven_v4), chosen 2026-12-04 as the cool American woman the owner asked for."
   },
   "b": {
    "label": "Host B · Mack",
@@ -19,8 +19,9 @@
   "modelId": "eleven_v4",
   "stability": 0.4,
   "similarityBoost": 0.75,
-  "style": 0.35,
+  "style": 0.4,
   "useSpeakerBoost": true,
+  "speed": 0.97,
   "outputFormat": "mp3_44100_128"
  },
  "places": [
