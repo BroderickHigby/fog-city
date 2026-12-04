@@ -89,3 +89,27 @@ test('every rival is seen at the wheel: a tiered car with a cabin seats its driv
   assert.ok(DARK_GLASS.opacity > .85, 'an empty cabin does not show through its glass');
   assert.equal(FIELD_CABINS['cargo-van'], undefined, 'the van, with no seat for the body, gets the dark glass');
 });
+
+// First-race polish (owner, 2026-12-03: "get the other cars to render properly"): a rival a few lengths ahead
+// was the mid model from 12 m and the far one, a plain shape with no shadow, from 40 m.
+test('rivals are drawn as the full model on the grid and for the cars the player races against', async () => {
+  const { FIELD_VIEW, fieldTier } = await import('./field-game.js');
+  const { loadRaceCity } = await import('./field-table.mjs');
+  const city = await loadRaceCity();
+  assert.equal(fieldTier(0), 'near'); assert.equal(fieldTier(FIELD_VIEW.nearTier - .01), 'near');
+  assert.equal(fieldTier(FIELD_VIEW.nearTier), 'mid'); assert.equal(fieldTier(FIELD_VIEW.midTier - .01), 'mid');
+  assert.equal(fieldTier(FIELD_VIEW.midTier), 'far'); assert.equal(fieldTier(1e6), 'far');
+  // six car lengths (a car is about 4.6 m) is still the full model; the far one starts past 100 m
+  assert.ok(FIELD_VIEW.nearTier >= 6 * 4.6, 'full model to ' + FIELD_VIEW.nearTier + ' m');
+  assert.ok(FIELD_VIEW.midTier >= 100, 'mid model to ' + FIELD_VIEW.midTier + ' m');
+  assert.ok(FIELD_VIEW.nearTier < FIELD_VIEW.midTier && FIELD_VIEW.midTier < FIELD_VIEW.hide);
+  // on every course's grid, from the chase camera 8 m behind and 3 m over the player's place, all eight cars are the full model
+  for (const course of city.courses) {
+    const slots = gridSlots(course), me = slots[3];
+    const cam = { x: me.x - Math.sin(me.heading) * 8, z: me.z + Math.cos(me.heading) * 8, y: 3 };
+    for (const [i, g] of slots.entries()) {
+      const d = Math.hypot(g.x - cam.x, g.z - cam.z, cam.y);
+      assert.equal(fieldTier(d), 'near', `${course.id}: grid place ${i} at ${d.toFixed(1)} m`);
+    }
+  }
+});
