@@ -52,7 +52,7 @@ The [Marina cycling path](./marina-trail/README.md) follows SFMTA’s alignment 
 
 ## Usage analytics
 
-The hosted game can count unique visitors, sessions and a few game events in [PostHog](https://posthog.com/docs/libraries/js). It is off until the PostHog project API key (`phc_…`) is pasted into the `fog-city-analytics` meta tag in [index.html](./index.html). [analytics.mjs](./analytics.mjs) loads the client as a separate chunk only after the start menu is usable and the browser is idle, so it does not delay the city load. Nothing is sent from this machine, automated browsers, visitors with Do Not Track or Global Privacy Control, or `?analytics=off`. The id is anonymous and kept in localStorage (no cookies). Autocapture, session recording, surveys and feature flags are off.
+The hosted game can count unique visitors, sessions and a few game events in [PostHog](https://posthog.com/docs/libraries/js). The PostHog project API key (`phc_…`, public by design) is in the `fog-city-analytics` meta tag in [index.html](./index.html). [analytics.mjs](./analytics.mjs) loads the client as a separate chunk only after the start menu is usable and the browser is idle, so it does not delay the city load. Nothing is sent from this machine, automated browsers, visitors with Do Not Track or Global Privacy Control, or `?analytics=off`. The id is anonymous and kept in localStorage (no cookies). Autocapture, session recording, surveys and feature flags are off.
 
 | Event | Properties |
 | --- | --- |
