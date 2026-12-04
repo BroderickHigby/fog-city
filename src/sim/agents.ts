@@ -361,6 +361,21 @@ export const TRUNDLE_FREE_VERSION = 26;
  * walkers) and every car queued behind it wait for the deadlock breaker.
  */
 export const UNSTICK_VERSION = 26;
+/**
+ * v28: three more standing jams are broken (Ctx.flow).
+ *  - A pass aborted part-way out that then stalls behind the vehicle it was going round, still
+ *    more than the v26 rule's 0.3 m off its lane, used to keep its pass for good (nothing replans
+ *    a robotaxi with a pass, and nothing ghosts through one). It now plans again from where it
+ *    stands (PassState.lat0), backing up along its offset line when it is too close to steer out.
+ *  - A red light far ahead no longer resets the wait of a robotaxi standing behind a vehicle it
+ *    may go round (SIGNAL_QUEUE_M): it goes round on red as on green.
+ *  - A robot whose brain tells it to stand while it is part-way over a street crossing walks on
+ *    to the kerb first (agents/runtime.ts midCrossing): a robotaxi held on its turn by one
+ *    standing in the carriageway kept the junction's claim, and every approach queued for good.
+ */
+export const FLOW_VERSION = 28;
+/** A robotaxi standing behind a passable vehicle this far or more from its stop line is not waiting for the signal (v28), metres. */
+export const SIGNAL_QUEUE_M = 60;
 export const ROBOTAXI_GAP_M = 1.5;
 /** A robotaxi waiting at an all-way stop keeps its front bumper this far behind the line. */
 export const STOPLINE_M = 0.5;
@@ -1573,6 +1588,8 @@ interface Ctx {
   amberCommit: boolean;
   /** v26 (UNSTICK_VERSION): a stalled pass is dropped; a walker turning round mid-crossing goes back to its kerb. */
   unstick: boolean;
+  /** v28 (FLOW_VERSION): a stalled pass plans again from where it stands; a red light far ahead does not hold a pass. */
+  flow: boolean;
   /** v18 jam recovery relaxes priority, never physical vehicle clearance. */
   solidVehicles: boolean;
   /** v27 reserves actual 5 m hulls; versions through 20 retain their recorded planning. */
@@ -1674,8 +1691,9 @@ const PASS_BACKUP_MPS = 0.8;
  * from every vehicle (a moving one now and a second on), its walkers' slow berth from everyone on
  * foot, and out of buildings.
  */
-function backClear(c: Ctx, a: Readonly<AgentState>, lane: Path, s: number): boolean {
-  const q = pathPoint(lane, s);
+function backClear(c: Ctx, a: Readonly<AgentState>, lane: Path, s: number, lat = 0): boolean {
+  const t = pathPoint(lane, s);
+  const q = lat === 0 ? t : { ...offsetPoint(lane, s, lat), tx: t.tx, tz: t.tz };
   const heading = datan2(q.tx, -q.tz);
   if (bodyBlocked(c.world, a.kind, q.x, q.z, heading)) return false;
   const body: Rect = { x: q.x, z: q.z, fx: q.tx, fz: q.tz, hl: ROBOTAXI_BODY.halfLength, hw: ROBOTAXI_BODY.halfWidth };
@@ -1787,7 +1805,7 @@ function queueBackClear(c: Ctx, a: Readonly<AgentState>, lane: Path, s: number, 
  * first), the shortest ease-out that keeps every pose clear (passClear), easing back in
  * PASS_BEYOND_M past its front, all before the lane ends.
  */
-function planPass(c: Ctx, a: Readonly<AgentState>, e: RoadEdgeInfo, lane: Path, target: PassBody): PassState | null {
+function planPass(c: Ctx, a: Readonly<AgentState>, e: RoadEdgeInfo, lane: Path, target: PassBody, lat0 = 0): PassState | null {
   const span = rectOnPath(lane, target.rect);
   if (span.sMin <= a.s) return null;
   const end = lane.len - 1;
@@ -1799,6 +1817,7 @@ function planPass(c: Ctx, a: Readonly<AgentState>, e: RoadEdgeInfo, lane: Path, 
       const s1 = a.s + ramp;
       const hold = Math.max(s1, s2);
       const p: PassState = { off, s0: a.s, s1, s2: hold, s3: hold + ramp, commit: span.sMin - ROBOTAXI_BODY.halfLength - 0.5, target: target.key };
+      if (lat0 !== 0) p.lat0 = lat0;
       if (p.s3 > end) break;
       if (passClear(c, a, lane, p, a.s)) return p;
     }
@@ -1985,8 +2004,14 @@ function stepAgent(c: Ctx, a: AgentState, dt: number, movement?: ReturnType<type
   // commit point, or eased in short) and stands still blocked by it would wait forever: nothing
   // replans a robotaxi with a pass. Drop it (a step of under 0.3 m back onto its lane), so the
   // robotaxi waits, backs up and plans again.
-  if (c.unstick && pass && a.speed < 0.05 && a.s > pass.s1 && blocker?.pass?.key === pass.target && blocker.gap < PASS_STANDOFF_M
-    && Math.abs(passLat(pass, a.s)) < 0.3) pass = undefined;
+  // v28: further off its lane than that, it keeps its place and plans again from there (`stalled`).
+  let stalled: PassState | undefined;
+  // (v28 also where the abort itself found it standing, at s1.)
+  if (c.unstick && pass && a.speed < 0.05 && (c.flow ? a.s >= pass.s1 : a.s > pass.s1) && blocker?.pass?.key === pass.target && blocker.gap < PASS_STANDOFF_M) {
+    if (Math.abs(passLat(pass, a.s)) < 0.3) pass = undefined;
+    else if (c.flow) { stalled = pass; pass = undefined; }
+  }
+  const stalledLat = stalled ? passLat(stalled, a.s) : 0;
   // Behind a vehicle standing still that it may go round: wait further back, room to ease out.
   const stoodStill = spec.road && pass === undefined && blocker !== null && blocker.pass !== undefined && Math.abs(blocker.pass.speed) < PASS_STOPPED_MPS;
   const gapMin = spec.road ? (stoodStill ? PASS_STANDOFF_M : ROBOTAXI_GAP_M) : WALKER_GAP_M;
@@ -2014,14 +2039,23 @@ function stepAgent(c: Ctx, a: AgentState, dt: number, movement?: ReturnType<type
       // boundary can let it creep forward and reset wait before the scheduled slot ever arrives.
       if (a.wait < passWait + ticks || (c.tick + a.id) % PASS_RETRY_TICKS === 0) {
         // Waited behind a vehicle standing still: go round it if the road is clear (it sets off next tick).
-        const planned = planPass(c, a, e, cur, blocker!.pass!);
+        const planned = planPass(c, a, e, cur, blocker!.pass!, stalledLat);
         if (planned) return { ...a, pass: planned, speed: 0, mode: "yield", rng };
       }
       // Stopped too close to steer round it (it pulled up behind it while it still moved, or it
       // stopped right in front): back up along its lane to the standoff, while the way back is clear.
       const backSpeed = c.junctionHulls ? Math.min(PASS_BACKUP_MPS, PASS_BACKUP_MPS * (movement?.scale ?? 1), movement?.maxSpeed ?? Infinity) : PASS_BACKUP_MPS;
       const back = a.s - backSpeed * dt;
-      if (backSpeed > 0 && blocker!.gap < PASS_STANDOFF_M - 0.3 && back >= 0 && backClear(c, a, cur, back)) {
+      if (stalled) {
+        // v28: back up along the line it stands on (its offset held), keeping the pass's place.
+        if (backSpeed > 0 && blocker!.gap < PASS_STANDOFF_M - 0.3 && back >= 0 && backClear(c, a, cur, back, stalledLat)) {
+          const q = offsetPoint(cur, back, stalledLat);
+          const t = pathPoint(cur, back);
+          const heading = datan2(t.tx, -t.tz);
+          const kept: PassState = { off: stalledLat, s0: -2, s1: -1, s2: back, s3: Math.max(stalled.s3, back + 1), commit: back, target: stalled.target };
+          return { ...a, x: q.x, y: meshGroundHeight(c.world, q.x, q.z), z: q.z, heading, pitch: bodyPitch(c.world, q.x, q.z, heading), s: back, speed: -backSpeed, lat: stalledLat, pass: kept, wait: a.wait + ticks, mode: "yield", rng };
+        }
+      } else if (backSpeed > 0 && blocker!.gap < PASS_STANDOFF_M - 0.3 && back >= 0 && backClear(c, a, cur, back)) {
         const q = pathPoint(cur, back);
         const heading = datan2(q.tx, -q.tz);
         return { ...a, x: q.x, y: meshGroundHeight(c.world, q.x, q.z), z: q.z, heading, pitch: bodyPitch(c.world, q.x, q.z, heading), s: back, speed: c.junctionHulls ? -backSpeed : 0, wait: a.wait + ticks, mode: "yield", rng };
@@ -2033,6 +2067,9 @@ function stepAgent(c: Ctx, a: AgentState, dt: number, movement?: ReturnType<type
         : { ...pass, off: now, s0: a.s - 1, s1: a.s, s2: a.s, s3: Math.min(cur.len - 0.5, a.s + Math.max(3, PASS_RAMPS_M[0]! * Math.abs(now / pass.off))), commit: a.s };
     }
   }
+
+  // (v28) Stalled part-way out and nothing to do this tick: it stands where it is, pass kept.
+  if (stalled) pass = stalled;
 
   // Walkers sidestep oncoming walkers; relax back to the keep-right line otherwise.
   let lat = a.lat;
@@ -2165,8 +2202,10 @@ function stepAgent(c: Ctx, a: AgentState, dt: number, movement?: ReturnType<type
   const aspect = spec.road && a.conn === null && a.node !== nextNode ? signalAspect(c.signals, nextNode, e.id, c.tick) : null;
   // Regulatory waiting is not a jam. Reset its age so a long red cannot retire a car
   // or trigger ghost recovery on the first green. Real collision handling below stays active.
-  const signalWaiting = aspect !== null && aspect !== "green"
-    || c.downstreamWait.has(a.id) && !enteredJunction(c.g, a, nextNode, c.junctionHulls);
+  // (v28) Standing behind a vehicle it may go round, far short of the line, it waits for that vehicle.
+  const signalWaiting = (aspect !== null && aspect !== "green"
+    || c.downstreamWait.has(a.id) && !enteredJunction(c.g, a, nextNode, c.junctionHulls))
+    && !(c.flow && (stoodStill || stalled !== undefined) && cur.len - a.s >= SIGNAL_QUEUE_M);
   // A walker's wait only clears once it is really walking again (not inching along).
   let wait = signalWaiting ? 0 : blocked ? a.wait + ticks : spec.road || speed > 0.6 * cruise ? 0 : Math.max(0, a.wait - ticks);
   // On a safe lane (roads.ts LANE_SAFE_M) a robotaxi cannot touch a building: skip the check.
@@ -2991,7 +3030,7 @@ export function stepAgents(world: World, prev: Readonly<SimState>, tick: number,
   for (const a of ext.list) byId.set(a.id, a);
   const rides = ridesByAgent(prev);
   const { vehicles, feet } = passBodies(prev, ext.list);
-  const ctx: Ctx = { signals, amberCommit, unstick: prev.version >= UNSTICK_VERSION, solidVehicles: prev.version >= 18, junctionHulls: prev.version >= 27, downstreamWait, yieldRequests, world, g, hash, footHash, boxHash, routes, probes, byId, scratch, holders, holding, road, winners, tick: scheduleTick, vehicles, feet, rides, hailed: hailsByAgent(prev), brokenProps: (prev.ext.impacts as { props?: Record<string, unknown> } | undefined)?.props ?? {} };
+  const ctx: Ctx = { signals, amberCommit, unstick: prev.version >= UNSTICK_VERSION, flow: prev.version >= FLOW_VERSION, solidVehicles: prev.version >= 18, junctionHulls: prev.version >= 27, downstreamWait, yieldRequests, world, g, hash, footHash, boxHash, routes, probes, byId, scratch, holders, holding, road, winners, tick: scheduleTick, vehicles, feet, rides, hailed: hailsByAgent(prev), brokenProps: (prev.ext.impacts as { props?: Record<string, unknown> } | undefined)?.props ?? {} };
   const list: AgentState[] = [];
   for (const a of ext.list) {
     const dt = stepDt.get(a.id);
@@ -3040,6 +3079,27 @@ export interface AgentExplain {
   next: string;
   ndir: Dir;
   nlane: number;
+}
+
+/**
+ * Is robotaxi `a` held by a traffic signal as of `state` (debug and tests)? On its lane short of a
+ * junction whose signal is not green for it, or (v27) short of a link too short to stop on whose
+ * far signal would catch it there (downstreamShortWait). A queue behind such a robotaxi on the
+ * same street is held in the same way.
+ */
+export function heldBySignal(world: World, state: Readonly<SimState>, a: Readonly<AgentState>): boolean {
+  const g = world.roads;
+  const signals = state.version >= 20 ? world.signals : undefined;
+  if (!g || !signals || !AGENT_SPEC[a.kind].road || a.conn !== null) return false;
+  const ei = g.edgeIndex.get(a.edge);
+  if (ei === undefined) return false;
+  const tick = activeWorldTick(state);
+  const aspect = signalAspect(signals, g.nodes[endNode(g.edges[ei]!, a.dir)]!.id, a.edge, tick);
+  if (aspect !== null && aspect !== "green") return true;
+  if (state.version < 27) return false;
+  // (downstreamShortWait looks at the last 15 m of the lane: ask for the queue's head position.)
+  const lane = basePath(g.edges[ei]!, a);
+  return downstreamShortWait(g, { ...a, s: Math.max(a.s, lane.len - 15) }, signals, tick);
 }
 
 export function explainAgent(world: World, state: Readonly<SimState>, id: number): AgentExplain | null {

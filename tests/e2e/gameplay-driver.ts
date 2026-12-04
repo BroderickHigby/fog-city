@@ -3,12 +3,14 @@
 import {
   Action, DT, carBox, circleInBoxes, clamp, datan2, dodgeExtOf, segmentBlocked, segmentCrossesWall, circleBlocked, groundHeight,
   AGENT_SPEC, ROBOTAXI_BODY, createGameSystems, createFollowerState, stepVehicleFollower, step, wrapAngle,
-  type Box, type InputFrame, type SimInput, type SimState, type SimSystem, type World,
+  type Box, type InputFrame, type SimEvent, type SimInput, type SimState, type SimSystem, type World,
 } from "../../src/sim/index.ts";
 
 export interface Point { x: number; z: number }
 export class GameplayDriver {
   readonly frames: InputFrame[] = [];
+  /** Every event given to input(), in tick order: feed them with the frames (stepFrames(frames, events)). */
+  readonly events: SimEvent[] = [];
   readonly systems: readonly SimSystem[];
   readonly world: World;
   readonly playerId: string;
@@ -26,11 +28,13 @@ export class GameplayDriver {
     const player = this.state.players[this.playerId]!;
     return player.mode === "foot" ? player.foot! : player.car;
   }
-  input(input: SimInput): void {
+  /** One tick of input; `events` (the game UI's commands, stamped with this tick) are recorded for the replay. */
+  input(input: SimInput, events: readonly SimEvent[] = []): void {
     const frame = { [this.playerId]: input };
     this.frames.push(frame);
+    this.events.push(...events);
     this.previousState = this.state;
-    this.state = step(this.world, this.state, frame, [], this.systems);
+    this.state = step(this.world, this.state, frame, events, this.systems);
     const clearance = dodgeExtOf(this.state);
     if (clearance.contacts !== 0 || clearance.failures !== 0) {
       throw new Error(`Unsafe physical step at tick ${this.state.tick}: ${JSON.stringify(clearance)}`);

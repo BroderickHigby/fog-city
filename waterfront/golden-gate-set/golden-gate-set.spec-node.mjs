@@ -151,7 +151,12 @@ test('planting: every tree is its own irregular shape, in cells of three tiers, 
   assert.ok(TIERS.near > 600 && TIERS.mid > TIERS.near && CELL_M === 250);
 });
 
-test('planting: a cell builds the tier the camera needs, swaps with distance and frees its full trees far away', () => {
+test('planting: a cell builds the tier the camera needs, swaps with distance and frees its full trees far away', (t) => {
+  // A cell builds at most 5 ms of meshes per 14 ms frame slice, read from performance.now(). Give each
+  // update its own frame on a fake clock: on the real one a slow first build (a busy CI runner) used
+  // up the slice, the next tier was not built in the following calls and the test failed at random.
+  let clock = 0;
+  t.mock.method(performance, 'now', () => (clock += 20));
   const group = createSutroForest({ gum: forest.gum.slice(0, 30), conifer: [], garden: [], scrub: [] });
   group.updateMatrixWorld(true);
   const cell = group.children[0], cam = new THREE.PerspectiveCamera();
