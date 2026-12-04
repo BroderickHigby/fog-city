@@ -57,6 +57,9 @@ pub mod lit_fog; // the lit fog hook (lighting)
 pub mod look;
 pub mod occlusion; // occlusion
 pub mod pace;
+pub mod people_hero; // (`--npc-hero`, `--player-dna`) the near-field hero people: skin, subsurface, eyes, hair, morphs, live poses
+pub mod people_hero_probe; // (`--npc-hero`) the hero's local street reflection and SH9 bounce probe
+pub mod people_strands; // (`--player-dna`) the digital humans' strand hair and its deep opacity map
 pub mod photo; // the photographic finish's post pass (`--photo-finish`, stage W4)
 pub mod photo_mode; // photo mode: depth of field and its finish
 pub mod cine_post; // the cinematic look's post pass (`--look cinematic`, stage L1)
@@ -762,6 +765,10 @@ pub struct Renderer {
     probe_draw_bg: std::sync::Mutex<[wgpu::BindGroup; 2]>,
     /// the scene probe.
     pub probe: probe::ProbeGpu,
+    /// (`--npc-hero`) the hero's 64 px street reflection and SH9 bounce probe round the
+    /// nearest hero, and its six faces' group 0s for both front cubes (None without it).
+    hero_probe: Option<people_hero_probe::HeroProbeGpu>,
+    hero_probe_draw_bgs: Option<std::sync::Mutex<[[wgpu::BindGroup; 6]; 2]>>,
     // what group 0 is rebuilt from when the street sets arrive.
     draw_bgl: wgpu::BindGroupLayout,
     kit_sampler: wgpu::Sampler,
@@ -1678,6 +1685,32 @@ impl Renderer {
         let street_sem_gpu = street::StreetSemGpu::new(d); // per-vertex streetscape semantics (`--streetscape-look`)
         let draw_bg = [0, 1].map(|f| make_draw_bg(d, &draw_bgl, &frame_buf, &object_buf, &material_buf, [&albedo_tex, &normal_tex, &orm_tex], &sampler, [&street_albedo, &street_nra], &street_sampler, &facade_gpu, &probe_gpu.cube_views[f], &probe_gpu.sampler, &probe_gpu.lobe_buf, &cc0_gpu, &sign_gpu.view, &aerial_gpu.view, &rooms_gpu.view, rooms_gpu.nrd_view(), &yard_gpu.buf, street_sem_gpu.buffer(), park_margins.as_ref(), park_aerial.as_ref()));
         let probe_bg = [0, 1].map(|f| make_draw_bg(d, &draw_bgl, &probe_gpu.frame_buf, &object_buf, &material_buf, [&albedo_tex, &normal_tex, &orm_tex], &sampler, [&street_albedo, &street_nra], &street_sampler, &facade_gpu, &probe_gpu.cube_views[f], &probe_gpu.sampler, &probe_gpu.lobe_buf, &cc0_gpu, &sign_gpu.view, &aerial_gpu.view, &rooms_gpu.view, rooms_gpu.nrd_view(), &yard_gpu.buf, street_sem_gpu.buffer(), park_margins.as_ref(), park_aerial.as_ref()));
+        // (`--npc-hero`) the hero probe, made only with it.
+        let (hero_probe, hero_probe_draw_bgs) = if people_hero::hero_features().hero_probe {
+            let hp = people_hero_probe::HeroProbeGpu::new(
+                d,
+                &people_hero_probe::HeroProbeInit {
+                    objects: &object_buf,
+                    groups: &group_buf,
+                    object_count,
+                    look_buf: look_gpu.look_buffer(),
+                    draw_module: &probe_draw_module,
+                    draw_layout: &draw_layout,
+                    vertex_stride: std::mem::size_of::<Vertex>() as u64,
+                    attrs: &attrs,
+                    depth_format: DEPTH_FORMAT,
+                },
+            );
+            let bgs = [0, 1].map(|f| {
+                std::array::from_fn(|face| {
+                    make_draw_bg(d, &draw_bgl, &hp.frame_bufs[face], &object_buf, &material_buf, [&albedo_tex, &normal_tex, &orm_tex], &sampler, [&street_albedo, &street_nra], &street_sampler, &facade_gpu, &probe_gpu.cube_views[f], &probe_gpu.sampler, &probe_gpu.lobe_buf, &cc0_gpu, &sign_gpu.view, &aerial_gpu.view, &rooms_gpu.view, rooms_gpu.nrd_view(), &yard_gpu.buf, street_sem_gpu.buffer(), park_margins.as_ref(), park_aerial.as_ref())
+                })
+            });
+            (Some(hp), Some(std::sync::Mutex::new(bgs)))
+        } else {
+            (None, None)
+        };
+        let hero_probe_bytes = hero_probe.as_ref().map_or(0, |p| p.bytes);
 
         let bytes = GpuBytes {
             vertex: vb_bytes,
@@ -1686,7 +1719,7 @@ impl Renderer {
             draws: draw_bytes + (COUNTER_WORDS * 4) as u64 + occlusion_gpu.vis_buf.size(), // + per-object flags
             materials: std::mem::size_of_val(init.materials) as u64,
             groups: std::mem::size_of_val(groups.as_slice()) as u64 + hlod_map_buf.size() + hlod_state_buf.size() + hlod_flags_buf.size(), // + the far layer's per-group words
-            textures: ab + nb + mb + look_gpu.bytes + facade_gpu.bytes + probe_gpu.bytes + sign_gpu.bytes + aerial_gpu.bytes + rooms_gpu.bytes + field.map_or(0, |f| f.rgba.len() as u64) + hybrid_rooms.as_ref().map_or(0, |h| h.bytes), // shadow map, shadow lists, uniforms; ages, weather; signs, aerial ground, room atlas, park margins & Tier A rooms
+            textures: ab + nb + mb + look_gpu.bytes + facade_gpu.bytes + probe_gpu.bytes + hero_probe_bytes + sign_gpu.bytes + aerial_gpu.bytes + rooms_gpu.bytes + field.map_or(0, |f| f.rgba.len() as u64) + hybrid_rooms.as_ref().map_or(0, |h| h.bytes), // shadow map, shadow lists, uniforms; ages, weather; hero probe, signs, aerial ground, room atlas, park margins & Tier A rooms
         };
         // (`--rt-gi`, `--rt-reflect`, `--glass-rt`) the traced scene with its static cells, far boxes, and passes.
         let rt_scene = rt_live.then(|| {
@@ -1892,6 +1925,8 @@ impl Renderer {
             blend_rt_draw_bgl,
             probe_draw_bg: std::sync::Mutex::new(probe_bg),
             probe: probe_gpu,
+            hero_probe,
+            hero_probe_draw_bgs,
             draw_bgl,
             kit_sampler: sampler,
             street_sampler,
@@ -2615,9 +2650,30 @@ impl Renderer {
                 }
                 a.enable_car_rt(s.bind_group_layout()); // (`--car-rt`) the cars' traced pipelines; nothing without it
             }
+            if let Some(hp) = &self.hero_probe {
+                a.bind_hero_probe(hp.cube_view.clone(), hp.sh_buf.clone()); // (`--npc-hero`)
+            }
             let _ = self.agents.set(a);
         }
         Ok(())
+    }
+
+    /// (`--npc-hero`) The hero probe (None without it).
+    pub fn hero_probe(&self) -> Option<&people_hero_probe::HeroProbeGpu> {
+        self.hero_probe.as_ref()
+    }
+
+    /// (`--npc-hero`) Lock the portrait focus to `(focus_m, f_number)`, or `None` to follow
+    /// the nearest hero's eyes (under the camera model only).
+    pub fn set_portrait_dof_focus(&self, target: Option<(f32, f32)>) {
+        self.look.set_portrait_dof(target);
+    }
+
+    /// (`--player-dna`) Upload the cooked `.eohair` strand grooms to the hero renderer.
+    pub fn upload_strand_grooms(&self, grooms: &[eo_agents::HeroStrandGroom]) {
+        if let Some(a) = self.agents.get() {
+            a.upload_hero_strand_grooms(grooms);
+        }
     }
 
     /// build the street prop renderer over a cooked library (once; later calls are ignored).
@@ -2787,6 +2843,15 @@ impl Renderer {
             *slot.lock().unwrap() = brt;
         }
         *self.probe_draw_bg.lock().unwrap() = pbg;
+        // (`--npc-hero`) the hero probe's faces likewise.
+        if let (Some(hp), Some(hp_bgs)) = (&self.hero_probe, &self.hero_probe_draw_bgs) {
+            let bgs = [0, 1].map(|f| {
+                std::array::from_fn(|face| {
+                    make_draw_bg(device, &self.draw_bgl, &hp.frame_bufs[face], &self.object_buf, &self._material_buf, kit, &self.kit_sampler, [&st[0], &st[1]], &self.street_sampler, &self.facade, &self.probe.cube_views[f], &self.probe.sampler, &self.probe.lobe_buf, &self.cc0, &self.signs.view, &self.aerial.view, &self.rooms.view, self.rooms.nrd_view(), &self.yards.buf, self.street_sem.buffer(), self.park_margins.as_ref(), self.park_aerial.as_ref())
+                })
+            });
+            *hp_bgs.lock().unwrap() = bgs;
+        }
     }
 
     /// Allocate the per-vertex streetscape layout semantics buffer (`--streetscape-look`)
@@ -3022,6 +3087,13 @@ impl Renderer {
             }
             self.probe.update(queue, probe_eye, self.look.time_of_day(), sky_up, probe_on && !grid, bytemuck::cast_ref(&frame));
             self.probe_grid.update(self, queue, cam, bytemuck::cast_ref(&frame), probe_on, cut);
+            // (`--npc-hero`) the hero probe round the eye, and only while a hero is drawn (they stand within the live-pose
+            // radius of it; without one nothing reads the probe). The eye moves smoothly where the
+            // nearest hero jumps from one person to the next, which recaptured a face every frame.
+            if let Some(hp) = &self.hero_probe {
+                let on = self.agents.get().is_some_and(|a| a.hero_probe_anchor(cam.eye).is_some());
+                hp.update(queue, cam.eye, self.look.time_of_day(), sky_up, on, bytemuck::cast_ref(&frame));
+            }
         }
         // the rig is solved for the probe's measured transfer (keyFillBalance
         // with `bakedProbeDiffuseYield(model, transfer)`), else the JS fallback yield.
@@ -3043,6 +3115,10 @@ impl Renderer {
             self.look.sky.set_dive(water::uw_fx_on(water::UW_FX_METER) && w.eye_submerged(cam, mapped_ocean.as_ref().map(|v| v.wet)));
         }
         self.look.set_garage_indoor(garage_lights::eye_indoor_share([cam.eye.x, cam.eye.y, cam.eye.z]));
+        // (`--npc-hero` under the camera model) the portrait focus on the nearest hero's eyes.
+        if look::shader_features().portrait_dof {
+            self.look.set_portrait_dof_auto(self.agents.get().and_then(|a| a.nearest_hero_eye_dist(cam.eye)).map(people_hero::portrait_dof_params));
+        }
         self.look.update(queue, cam, frame.copy_step[0]); // look
         // photo mode (nothing without a photo set), after the look: this frame's exposure and bloom.
         let out_size = self.look.out_size();
@@ -3095,6 +3171,7 @@ impl Renderer {
         if let Some(a) = self.agents.get() {
             a.set_camera_late(occlusion && self.compact && fx & facade::RUN_AGENT_HZB != 0); // the camera view against this frame's pyramid
             a.update(queue, cam, &self.look, 0.0); // agents
+            a.update_hero(queue, cam, &self.look, self.look.sky.world_time()); // (`--npc-hero`) the heroes, on the world's clock
         }
         if let Some(p) = self.props.get() {
             p.set_cc0_run(self.cc0.run_bits()); // the tree basins' soil scan
@@ -3396,6 +3473,11 @@ impl Renderer {
             let _flipped = self.probe.encode(enc, &self.vertex_buf, &self.index_buf, &pbg, &self.look, ts.map(|(q, b)| (q, b + Q_PROBE)), probe_bound);
         }
         self.probe_grid.encode(enc, self, lts); // the probe grid's face (lighting)
+        // (`--npc-hero`) the hero probe's faces.
+        if let (Some(hp), Some(hp_bgs)) = (&self.hero_probe, &self.hero_probe_draw_bgs) {
+            let bgs = hp_bgs.lock().unwrap()[self.probe.front().0].clone();
+            hp.encode(enc, &self.vertex_buf, &self.index_buf, &bgs, &self.look);
+        }
         // the frame's lights (lamps, headlamps) gathered and clustered before the city reads them.
         self.look.encode_sky_lights(enc, self.agents.get(), self.props.get(), ts);
         // lamp and headlight shadow maps from this frame's lights, before the city samples them (lighting).
@@ -3474,6 +3556,8 @@ impl Renderer {
         let keep_depth = keep_depth || (self.photo_mode.active() && active_depth.texture().usage().contains(wgpu::TextureUsages::TEXTURE_BINDING) && active_depth.texture().sample_count() == 1);
         // (`--car-contact`) the cars' occlusion of the street reads it after the city pass.
         let keep_depth = keep_depth || self.agents.get().is_some_and(|a| a.contact_reads(active_depth));
+        // (`--npc-hero`) the heroes' subsurface pass reads it after the city pass.
+        let keep_depth = keep_depth || self.agents.get().is_some_and(|a| a.hero_reads_depth(active_depth));
         // (`--scale-card`) a bench reads the scene depth back after the frame.
         let keep_depth = keep_depth || self.keep_depth_readback.load(std::sync::atomic::Ordering::Relaxed);
         let draw_bg = self.draw_bg.lock().unwrap()[self.probe.front().0].clone(); // the front cube's
@@ -3794,6 +3878,7 @@ impl Renderer {
         }
         if let Some(a) = self.agents.get() {
             a.encode_contact(enc, &self.look, &hdr, active_depth); // (`--car-contact`) the street round the cars, before the water and the occlusion pass
+            a.encode_hero_ssss(enc, &self.look, &hdr, active_depth); // (`--npc-hero`) the heroes' separable subsurface blur
         }
         // the FFT (+ the plain patch cull), the frame copy and the water
         // pass, the city's and the agents' glass drawn over it in the same pass.

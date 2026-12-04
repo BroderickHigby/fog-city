@@ -344,9 +344,10 @@ fn base_args() -> Args {
         landmark_access: true,
         car_detail: 0, // `--car-detail` (quality::Switches)
         play_globals: None, // set below for `--play` and `--play-look`
-        npc: crate::quality::NpcLifeOptions::OFF, // `--npc-life` (off, also in the play look)
+        npc: crate::quality::NpcLifeOptions::OFF, // `--npc-life`, `--npc-hero`, `--player-dna` (off, also in the play look)
         pigeons: false, // `--pigeons` (off, also in the play look)
         animal_sounds: true, // `--no-animal-sounds`
+        player_dna: None, // `--player-dna`
         supermarket: false, // `--supermarket` (off, also in the play look)
         audio_cues: false, // `--audio-cues` (off, also in the play look)
     }
@@ -4956,6 +4957,28 @@ mod play_defaults_tests {
         }
         assert!(crate::kit_look_switch("--kit-relief") && crate::kit_look_switch("--no-kit-relief"));
         assert!(!eo_kit::relief::enabled() && eo_kit::relief::cache_tag().is_empty());
+    }
+
+    #[test]
+    fn npc_hero_and_player_dna_are_off_in_play_and_every_tier_until_asked_for() {
+        use crate::quality::{NPC_HERO_MASK, NPC_LIFE_SIM_MASK, NPC_PLAYER_DNA_MASK, NPC_PORTRAIT_DOF};
+        for line in [&["--play"][..], &["--play", "--bench"], &["--play", "--bench", "--play-look"], &["--play", "--quality", "hyper"], &["--play", "--npc-life"], &["--play", "--play-look", "--portrait-dof"]] {
+            let a = parse_full(&raw(line)).unwrap().0;
+            assert!(!a.npc.any_hero() && a.player_dna.is_none(), "{line:?}");
+        }
+        let a = parse_full(&raw(&["--play", "--npc-hero", "--npc-life"])).unwrap().0;
+        assert_eq!(a.npc.mask(), NPC_HERO_MASK | NPC_LIFE_SIM_MASK);
+        let a = parse_full(&raw(&["--play", "--player-dna", "3", "--npc-hero"])).unwrap().0;
+        assert_eq!((a.npc.mask(), a.player_dna.as_deref()), (NPC_HERO_MASK | NPC_PLAYER_DNA_MASK, Some("3")));
+        assert!(!parse_full(&raw(&["--play", "--npc-hero", "--no-npc-hero"])).unwrap().0.npc.any_hero());
+        let a = parse_full(&raw(&["--play", "--play-look", "--npc-hero"])).unwrap().0;
+        assert_eq!(a.npc.mask(), NPC_HERO_MASK, "the hero does not bring the portrait focus");
+        let a = parse_full(&raw(&["--play", "--npc-hero", "--portrait-dof"])).unwrap().0;
+        assert_eq!(a.npc.mask(), NPC_HERO_MASK | NPC_PORTRAIT_DOF);
+        assert!(!play_look_switches().iter().any(|s| s.contains("npc-hero") || s.contains("player-dna") || s.contains("portrait-dof")), "not part of the play look");
+        assert!(crate::parse_args_from(&raw(&["--npc-hero", "--player-dna"])).is_ok());
+        let online = crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--npc-hero", "--player-dna", "7"]));
+        assert!(online.is_ok(), "--connect accepts them");
     }
 
     #[test]

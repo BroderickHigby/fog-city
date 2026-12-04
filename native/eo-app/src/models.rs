@@ -406,6 +406,12 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     }
     // (`--garage-lights`) the garages' luminaires' glow and light
     features.garage_lights = eo_kit::garages::lights();
+    // (`--npc-hero`, `--player-dna`) the hero renderer's parts (its own pipelines, the hero probe) and
+    // its blocks in the shared shaders (the crowd's cull, the portrait focus): all out without them.
+    let hero = if args.agents { args.npc.hero_features() } else { eo_render::people_hero::HeroPeopleFeatures::NONE };
+    eo_render::people_hero::set_hero_features(hero);
+    features.npc_hero = hero.any_enabled();
+    features.portrait_dof = hero.portrait_dof;
     eo_render::look::set_shader_features(features);
     let mut r = Renderer::from_init_with_park_surfaces(
         ctx,

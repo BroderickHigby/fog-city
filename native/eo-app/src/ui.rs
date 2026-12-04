@@ -1065,6 +1065,7 @@ fn default_args() -> Args {
         npc: crate::quality::NpcLifeOptions::OFF,
         pigeons: false,
         animal_sounds: true,
+        player_dna: None,
         supermarket: false,
         audio_cues: false, // `--audio-cues`
     }

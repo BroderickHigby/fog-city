@@ -272,6 +272,10 @@ pub struct Args {
     /// sounds; wings, coos. Only with the animals drawn (`--npc-life` dogs,
     /// `--pigeons`); without them the bank and the mix are as before.
     pub animal_sounds: bool,
+    /// (`--player-dna [preset|seed]`; with it the people come from the unified
+    /// digital-human pack) the playable character's identity: a preset's name or
+    /// index, or a seed (decimal or 0x hex); None the pack's first preset.
+    pub player_dna: Option<String>,
     /// (`--supermarket`; off by default: no tier, `--play` or `--play-look` turns it on) the
     /// walkable Bay Market at 182 2nd Street (supermarket.rs): its shell, fixtures and goods
     /// with UV0-mapped maps, its practicals, sliding doors and collision, the street props
@@ -615,9 +619,10 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
         landmark_access: true,
         car_detail: 0, // `--car-detail` (quality::Switches)
         play_globals: None, // `--play-look`, below
-        npc: quality::NpcLifeOptions::OFF, // `--npc-life`
+        npc: quality::NpcLifeOptions::OFF, // `--npc-life`, `--npc-hero`, `--player-dna`
         pigeons: false, // `--pigeons`
         animal_sounds: true, // `--no-animal-sounds`
+        player_dna: None, // `--player-dna`
         supermarket: false, // `--supermarket`
         audio_cues: false, // `--audio-cues`
     };
@@ -1380,6 +1385,9 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --pigeons            Rock-pigeon flocks at piers, stations, plazas, food streets and park lawns; they flush when you walk up (off in all presets)\n\
     --no-animal-sounds   Silent dogs and pigeons: no paws, barks, breath, wings or coos (on whenever they are drawn)\n\
     --npc-interact       In --play: bump and shove walkers, take a stopped simulated car with F (off in all presets)\n\
+    --npc-hero           Near-field hero people: live poses (IK, car entry and exit, seated drivers with --npc-life), HD heads, facial morphs, subsurface skin, eyes, hair (off in all presets)\n\
+    --portrait-dof       With --npc-hero or --player-dna, under the camera model: depth of field focused on the nearest hero's eyes (off in all presets)\n\
+    --player-dna [ID]    People from the digital-human pack (external/human-dna), the player one of them; ID a preset or seed (off in all presets)\n\
     --supermarket        Walkable Bay Market at 2nd & Howard: UV0 PBR fixtures & goods, practicals, sliding doors (off in all presets; --interior-pbr: its interior shading)\n\
     --audio-cues         Synthesised sound cues: residents' voices & car doors (--npc-life), the market's doors, checkout & room tone (--supermarket) (off in all presets)\n\
     --car-finish         Vehicle materials, contact occlusion, reflections, panels & class-based density (--car-detail)\n\

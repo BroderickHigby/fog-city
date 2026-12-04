@@ -857,6 +857,10 @@ pub struct AgentsGpu {
     shadow_sloped: wgpu::RenderPipeline,
     /// (`--people-contact`) the people's ground occlusion (None without it).
     people_contact: Option<wgpu::RenderPipeline>,
+    /// (`--npc-hero`, `--player-dna`) the near-field hero renderer (people_hero.rs): skin,
+    /// subsurface, eyes, hair, morphs and live poses on the people nearest the camera.
+    /// None without them: no shader module, buffer or pass of its own.
+    hero: Option<crate::people_hero::PeopleHeroGpu>,
     timing: Mutex<Option<(wgpu::QuerySet, u32)>>,
     /// (lighting) the buffers and group 2 the lamp and headlight shadow maps' agent casters read.
     pub(crate) casters: crate::light_shadow::Casters,
@@ -1550,12 +1554,14 @@ impl AgentsGpu {
         }
 
         // Cull.
-        let cull_src = format!("{}\n{}\nfn ag_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n", include_str!("agents_types.wgsl"), include_str!("agents_cull.wgsl"));
+        // (`--npc-hero`) the heroes' claim on the camera view (`// sf:NPC_HERO+` blocks), compiled in only with it.
+        let cull_wgsl = crate::look::sf_select(include_str!("agents_cull.wgsl"));
+        let cull_src = format!("{}\n{}\nfn ag_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n", include_str!("agents_types.wgsl"), cull_wgsl);
         // the camera view after the pyramid (occlusion.wgsl's `hzb_occluded`).
         let hzb_src = format!(
             "{}\n{}\nstruct HzbInfo {{ screen: vec4<f32> }};\n@group(1) @binding(0) var hzb: texture_2d<f32>;\n@group(1) @binding(1) var<uniform> hzb_info: HzbInfo;\n{}\nfn ag_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return hzb_occluded(mn, mx, ag.view_proj, hzb_info.screen.xy); }}\n",
             include_str!("agents_types.wgsl"),
-            include_str!("agents_cull.wgsl"),
+            cull_wgsl,
             crate::occlusion::OCCLUSION_WGSL
         );
         let cull_module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("agents_cull.wgsl"), source: wgpu::ShaderSource::Wgsl(cull_src.into()) });
@@ -1904,11 +1910,21 @@ impl AgentsGpu {
             wgpu::DepthBiasState { constant: 1, slope_scale: crate::look::SLOPE_BIAS_SCALE, clamp: crate::look::SLOPE_BIAS_CLAMP },
         );
 
+        // (`--npc-hero`, `--player-dna`) the hero renderer, made only with them.
+        let hero = if crate::people_hero::hero_features().any_enabled() {
+            let atlas_views = [view(&textures[0]), view(&textures[1]), view(&textures[2])];
+            Some(crate::people_hero::PeopleHeroGpu::new(ctx, look, lib, &vbuf, &ibuf, &bones, &materials, atlas_views, &view_bgl, sample_count, debug_ids)?)
+        } else {
+            None
+        };
+        let hero_bytes = hero.as_ref().map_or(0, |h| h.bytes);
+
         let lamp = |k: &str| js.hero_lamp.get(k).map(|l| (l.day as f32, l.night as f32)).unwrap_or((0.0, 0.0));
         let (tail, brake, head, ind) = (lamp("tail"), lamp("brake"), lamp("head"), lamp("indicator"));
         let bytes = [&vbuf, &ibuf, &meshes, &models, &bones, &materials, &objects, &agents, &params, &params_c, &frame, &records, &visible, &counts, &hist, &cmds, &stats].iter().map(|b| b.size()).sum::<u64>()
             + vel_prev_buf.as_ref().map_or(0, |b| b.size())
-            + tex_bytes;
+            + tex_bytes
+            + hero_bytes;
         // (lighting) what the lamp and headlight shadow maps draw the agents with.
         let casters = crate::light_shadow::Casters { vertices: vbuf.clone(), indices: ibuf.clone(), instances: agents.clone(), models: models.clone(), meshes: meshes.clone(), data_bgl: data_bgl.clone(), data_bg: data_bg.clone() };
         Ok(Self {
@@ -1959,6 +1975,7 @@ impl AgentsGpu {
             shadow,
             shadow_sloped,
             people_contact: people_contact_pipe,
+            hero,
             timing: Mutex::new(None),
             casters,
             rt_lib,
@@ -2130,6 +2147,110 @@ impl AgentsGpu {
         n
     }
 
+    /// (`--npc-hero`, `--player-dna`) The hero renderer (None without them).
+    pub fn hero(&self) -> Option<&crate::people_hero::PeopleHeroGpu> {
+        self.hero.as_ref()
+    }
+
+    /// (`--npc-hero`) The hero instances, their 67 morph weights and live joint matrices alone.
+    pub fn upload_heroes(&self, queue: &wgpu::Queue, frame: crate::people_hero::HeroFrameUpload<'_>) -> usize {
+        self.hero.as_ref().map_or(0, |h| h.upload_frame(queue, frame))
+    }
+
+    /// (`--npc-hero`) This frame's agents with its heroes: each person the hero renderer
+    /// draws is marked `AGENT_HERO_CLAIMED`, so the crowd's cull leaves it out of the
+    /// camera view and the first cascade (the hero draws both) and keeps the far cascades.
+    /// Returns the agents uploaded and the heroes. Without the hero renderer: `upload`.
+    pub fn upload_with_heroes(&self, queue: &wgpu::Queue, agents: &[GpuAgent], hero_frame: crate::people_hero::HeroFrameUpload<'_>) -> (usize, usize) {
+        let Some(h) = &self.hero else {
+            return (self.upload(queue, agents), 0);
+        };
+        let nh = h.upload_frame(queue, hero_frame);
+        (self.upload_claimed(queue, agents, &h.claimed_agent_indices()), nh)
+    }
+
+    /// (`--npc-hero`) `upload_with_heroes` with no new hero frame: the agents marked with the
+    /// heroes' claims as the last frame wrote them, the heroes' own buffers left as they are
+    /// (nothing of theirs changed). Without the hero renderer: `upload`.
+    pub fn upload_keeping_heroes(&self, queue: &wgpu::Queue, agents: &[GpuAgent]) -> usize {
+        match &self.hero {
+            Some(h) => self.upload_claimed(queue, agents, &h.claimed_agent_indices()),
+            None => self.upload(queue, agents),
+        }
+    }
+
+    /// (`--npc-hero`) Whether the drawn camera now shows another set of `hero`'s people than the
+    /// hero renderer holds (then the frame is written again, else `upload_keeping_heroes`).
+    pub fn hero_selection_changed(&self, hero: &eo_agents::HeroFrameOutput) -> bool {
+        self.hero.as_ref().is_some_and(|h| h.selection_changed(&hero.instances))
+    }
+
+    /// `upload`, each of the `claimed` people marked `AGENT_HERO_CLAIMED`.
+    fn upload_claimed(&self, queue: &wgpu::Queue, agents: &[GpuAgent], claimed: &[u32]) -> usize {
+        if claimed.is_empty() || agents.is_empty() {
+            return self.upload(queue, agents);
+        }
+        let n = agents.len().min(AGENT_CAPACITY as usize);
+        let mut marked: Vec<GpuAgent> = agents[..n].to_vec();
+        for &idx in claimed {
+            if let Some(a) = marked.get_mut(idx as usize) {
+                a.flags |= eo_agents::AGENT_HERO_CLAIMED;
+            }
+        }
+        self.upload(queue, &marked)
+    }
+
+    /// (`--npc-hero`) `upload_with_heroes` from the feed's own output.
+    pub fn upload_hero_output(&self, queue: &wgpu::Queue, agents: &[GpuAgent], hero: &eo_agents::HeroFrameOutput) -> (usize, usize) {
+        self.upload_with_heroes(queue, agents, crate::people_hero::HeroFrameUpload::from_output(hero))
+    }
+
+    /// (`--npc-hero`) Bind the hero probe's street reflection cube and its SH9 bounce.
+    pub fn bind_hero_probe(&self, cube_view: wgpu::TextureView, sh_buf: wgpu::Buffer) {
+        if let Some(h) = &self.hero {
+            h.bind_hero_probe(cube_view, sh_buf);
+        }
+    }
+
+    /// (`--npc-hero`) Attach or replace the hero's static buffers (`HeroVertexExtra`, the morph tables, the HD head layers).
+    pub fn attach_hero_static(&self, queue: &wgpu::Queue, lib: &Library, data: crate::people_hero::HeroStaticData<'_>) {
+        if let Some(h) = &self.hero {
+            h.attach_static_data(queue, lib, data);
+        }
+    }
+
+    /// (`--player-dna`) Upload `.eohair` strand grooms as `StrandGroomInput` records.
+    pub fn upload_strand_grooms(&self, grooms: &[crate::people_strands::StrandGroomInput]) {
+        if let Some(h) = &self.hero {
+            h.upload_strand_grooms(grooms);
+        }
+    }
+
+    /// (`--player-dna`) Upload the cooked `.eohair` strand grooms.
+    pub fn upload_hero_strand_grooms(&self, grooms: &[eo_agents::HeroStrandGroom]) {
+        if let Some(h) = &self.hero {
+            h.upload_hero_strand_grooms(grooms);
+        }
+    }
+
+    /// (`--npc-hero`) The hero renderer's frame: its camera, the look's light and the
+    /// world's clock (`seconds`: its hair and cloth sway, its blinks), after `update`.
+    pub fn update_hero(&self, queue: &wgpu::Queue, cam: &Camera, look: &LookGpu, seconds: f64) {
+        if let Some(h) = &self.hero {
+            h.update_with_look(queue, cam, look, seconds);
+        }
+    }
+
+    /// (`--npc-hero`) How far the nearest hero's eyes are from `cam_eye` (the portrait focus).
+    pub fn nearest_hero_eye_dist(&self, cam_eye: glam::Vec3) -> Option<f32> {
+        self.hero.as_ref().and_then(|h| h.nearest_hero_eye_dist(cam_eye))
+    }
+
+    /// (`--npc-hero`) The nearest hero's eye-height point within 24 m (the hero probe's place).
+    pub fn hero_probe_anchor(&self, cam_eye: glam::Vec3) -> Option<glam::Vec3> {
+        self.hero.as_ref().and_then(|h| h.hero_probe_anchor(cam_eye))
+    }
+
     /// (`--tunnels`) The pipelines that draw the agents in a tunnel's bore
     /// (once; the app calls it when its world has bores). Until then, and
     /// without bores, nothing of them is made or drawn.
@@ -2237,7 +2358,8 @@ impl AgentsGpu {
                     | ((look.options.car_finish > 0) as u32) << 2
                     | (look.options.car_signals as u32) << 3
                     | (look.options.injury_fx as u32) << 4
-                    | (look.options.stable_car_shadows as u32) << 5,
+                    | (look.options.stable_car_shadows as u32) << 5
+                    | (self.hero.as_ref().is_some_and(|h| h.active_count() > 0) as u32) << 6,
                 1,
             ],
             view_proj: vp.to_cols_array_2d(),
@@ -2266,6 +2388,10 @@ impl AgentsGpu {
         let n = self.count();
         let on = self.enabled() && n > 0;
         self.active.store(on, Ordering::Relaxed);
+        // (`--npc-hero`) the heroes' morphed and skinned vertices for this frame.
+        if let Some(h) = self.hero.as_ref().filter(|_| self.enabled()) {
+            h.encode_morph(enc);
+        }
         if !on {
             return;
         }
@@ -2334,6 +2460,10 @@ impl AgentsGpu {
             pass.set_vertex_buffer(0, self.vbuf.slice(..));
             pass.set_index_buffer(self.ibuf.slice(..), wgpu::IndexFormat::Uint32);
             pass.multi_draw_indexed_indirect(&self.cmds, (2 + c as u64) * m * DRAW_ARGS_BYTES, self.mesh_count);
+            // (`--npc-hero`) the heroes cast into the first cascade themselves (the crowd left them out of it).
+            if let Some(h) = self.hero.as_ref().filter(|_| c == 0) {
+                h.draw_shadow(&mut pass, &self.view_bg);
+            }
         }
     }
 
@@ -2371,42 +2501,57 @@ impl AgentsGpu {
     /// `draw_opaque`, and (`--car-rt`) with the traced scene's group `rt_bg` (rt_scene.rs
     /// `bind_group`; None when it was not built for this view) the cars in their traced pipeline.
     pub fn draw_opaque_rt(&self, pass: &mut wgpu::RenderPass<'_>, look: &LookGpu, rt_bg: Option<&wgpu::BindGroup>) {
-        if !self.active.load(Ordering::Relaxed) {
-            return;
+        if self.active.load(Ordering::Relaxed) {
+            let rt = self.car_rt_pipes(rt_bg);
+            pass.set_pipeline(rt.map_or(&self.opaque, |(p, _)| &p[0]));
+            pass.set_bind_group(0, &self.draw_bg, &[]);
+            look.bind_main(pass);
+            pass.set_bind_group(2, &self.data_bg, &[]);
+            if let Some((_, bg)) = rt {
+                pass.set_bind_group(3, bg, &[]);
+            }
+            pass.set_vertex_buffer(0, self.vbuf.slice(..));
+            pass.set_index_buffer(self.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+            if let Some((k, people, _)) = &self.people_pipes {
+                // (`--car-finish`) the cars' meshes, then the people's in their own pipeline
+                pass.multi_draw_indexed_indirect(&self.cmds, 0, *k);
+                pass.set_pipeline(people);
+                pass.multi_draw_indexed_indirect(&self.cmds, *k as u64 * DRAW_ARGS_BYTES, self.mesh_count - k);
+            } else {
+                pass.multi_draw_indexed_indirect(&self.cmds, 0, self.mesh_count);
+            }
+            // (`--tunnels`) the same list again for the agents in a bore (the first draw discarded them).
+            if let Some(b) = self.bore.get().filter(|_| self.bore_live.load(Ordering::Relaxed)) {
+                pass.set_pipeline(&b[0]);
+                pass.multi_draw_indexed_indirect(&self.cmds, 0, self.mesh_count);
+            }
+            // (`--people-contact`) the ground round each person, occluded by them (same groups bound).
+            if let Some(p) = &self.people_contact {
+                pass.set_pipeline(p);
+                pass.draw(0..6, 0..self.count());
+            }
         }
-        let rt = self.car_rt_pipes(rt_bg);
-        pass.set_pipeline(rt.map_or(&self.opaque, |(p, _)| &p[0]));
-        pass.set_bind_group(0, &self.draw_bg, &[]);
-        look.bind_main(pass);
-        pass.set_bind_group(2, &self.data_bg, &[]);
-        if let Some((_, bg)) = rt {
-            pass.set_bind_group(3, bg, &[]);
-        }
-        pass.set_vertex_buffer(0, self.vbuf.slice(..));
-        pass.set_index_buffer(self.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-        if let Some((k, people, _)) = &self.people_pipes {
-            // (`--car-finish`) the cars' meshes, then the people's in their own pipeline
-            pass.multi_draw_indexed_indirect(&self.cmds, 0, *k);
-            pass.set_pipeline(people);
-            pass.multi_draw_indexed_indirect(&self.cmds, *k as u64 * DRAW_ARGS_BYTES, self.mesh_count - k);
-        } else {
-            pass.multi_draw_indexed_indirect(&self.cmds, 0, self.mesh_count);
-        }
-        // (`--tunnels`) the same list again for the agents in a bore (the first draw discarded them).
-        if let Some(b) = self.bore.get().filter(|_| self.bore_live.load(Ordering::Relaxed)) {
-            pass.set_pipeline(&b[0]);
-            pass.multi_draw_indexed_indirect(&self.cmds, 0, self.mesh_count);
-        }
-        // (`--people-contact`) the ground round each person, occluded by them (same groups bound).
-        if let Some(p) = &self.people_contact {
-            pass.set_pipeline(p);
-            pass.draw(0..6, 0..self.count());
+        // (`--npc-hero`) the heroes: skin, the opaque eyes, the wet cornea, then the hair.
+        if let Some(h) = self.hero.as_ref().filter(|_| self.enabled()) {
+            h.draw_opaque(pass, look);
         }
     }
 
     /// (`--car-contact`) Whether the cars' occlusion of the street will read this depth after the city pass.
     pub fn contact_reads(&self, depth: &wgpu::TextureView) -> bool {
         self.contact.is_some() && crate::agents_contact::Contact::reads(depth)
+    }
+
+    /// (`--npc-hero`) Whether the heroes' subsurface pass will read this depth after the city pass.
+    pub fn hero_reads_depth(&self, depth: &wgpu::TextureView) -> bool {
+        self.enabled() && self.hero.as_ref().is_some_and(|h| h.reads_depth(depth))
+    }
+
+    /// (`--npc-hero`) After the city pass: the separable subsurface blur on the heroes' skin.
+    pub fn encode_hero_ssss(&self, enc: &mut wgpu::CommandEncoder, look: &LookGpu, hdr: &wgpu::TextureView, depth: &wgpu::TextureView) {
+        if let Some(h) = self.hero.as_ref().filter(|_| self.enabled()) {
+            h.encode_ssss(enc, look, hdr, depth);
+        }
     }
 
     /// (`--car-contact`) After the city pass: the street round each car near
