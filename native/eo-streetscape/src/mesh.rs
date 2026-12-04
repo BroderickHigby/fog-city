@@ -134,7 +134,40 @@ impl TileBuilder {
         self.surface_kinds.push(kind);
     }
 
-    fn finish(self) -> StreetscapeTileMesh {
+    fn finish(mut self) -> StreetscapeTileMesh {
+        // Smooth area-weighted vertex normals across welded `Sidewalk` triangles so curved/bevel
+        // exterior sidewalk corners and doorsteps never show flat-shaded facet creases.
+        let mut accum: Vec<Vec3> = vec![Vec3::ZERO; self.positions.len()];
+        let mut is_smooth = vec![false; self.positions.len()];
+        for (ti, &sk) in self.surface_kinds.iter().enumerate() {
+            if sk != SurfaceKind::Sidewalk {
+                continue;
+            }
+            let i0 = self.indices[ti * 3] as usize;
+            let i1 = self.indices[ti * 3 + 1] as usize;
+            let i2 = self.indices[ti * 3 + 2] as usize;
+            let p0 = Vec3::from_array(self.positions[i0]);
+            let p1 = Vec3::from_array(self.positions[i1]);
+            let p2 = Vec3::from_array(self.positions[i2]);
+            let mut fnrm = (p1 - p0).cross(p2 - p0);
+            if fnrm.y < 0.0 {
+                fnrm = -fnrm;
+            }
+            if fnrm.length_squared() > 1e-12 {
+                accum[i0] += fnrm;
+                accum[i1] += fnrm;
+                accum[i2] += fnrm;
+                is_smooth[i0] = true;
+                is_smooth[i1] = true;
+                is_smooth[i2] = true;
+            }
+        }
+        for (vi, sum) in accum.into_iter().enumerate() {
+            if is_smooth[vi] && sum.length_squared() > 1e-12 {
+                let n = sum.normalize();
+                self.normals[vi] = [n.x, n.y, n.z];
+            }
+        }
         StreetscapeTileMesh {
             key: self.key,
             positions: self.positions,
