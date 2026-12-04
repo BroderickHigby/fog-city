@@ -1718,9 +1718,19 @@ impl PropLibrary {
                     }
                 } else if is_tree {
                     // Replace raw alpha-cutout billboard leaf quads (which become solid faceted grey
-                    // origami shards in an opaque BLAS) with organic multi-lobe green canopy clusters
-                    // fitted directly to this species' real crown vertex distribution.
-                    let crown_idx = build_rt_tree_canopy(&self.vertices, &self.indices, gm, mid, &mut verts);
+                    // origami shards in an opaque BLAS) with compact spatial bough-cluster foliage tufts
+                    // colored from this species' real leaf atlas albedo (paired with candidate-level lacy
+                    // twig cutout in `rt_scene.wgsl`).
+                    let crown_idx = build_rt_tree_canopy(
+                        &self.vertices,
+                        &self.indices,
+                        &self.materials,
+                        &layer_means,
+                        &big_means,
+                        gm,
+                        mid,
+                        &mut verts,
+                    );
                     if crown_idx.len() >= 3 {
                         parts.push((crown_idx, RT_DYN_PART_FOLIAGE));
                     }
@@ -1734,14 +1744,19 @@ impl PropLibrary {
     }
 }
 
-/// Build an organic multi-lobe green canopy mesh fitted to a tree's real alpha-cutout crown
-/// vertices (`gm.cut_first..+cut_count`). Uses a connected central crown core plus overlapping
-/// octant bough domes (every lobe strictly pulled inside the solid crown envelope and guaranteed
-/// to overlap the central core so zero lobes ever detach or float) with smooth 1-subdivision
-/// icospheres and blended spherical crown normals.
+/// Build a compact multi-cluster organic bough-tuft canopy mesh fitted to a tree or shrub's real
+/// alpha-cutout crown vertices (`gm.cut_first..+cut_count`). Buckets crown vertices into a 3x3x3
+/// spatial grid so irregular branching silhouettes and interior gaps are preserved (rather than
+/// inflating giant cartoon marshmallow domes), and derives natural dark-olive foliage colors
+/// directly from this species' real leaf texture/vertex albedo so RT reflections match rasterized
+/// trees & shoreline bushes without bright lime-green floating pillows.
+#[allow(clippy::too_many_arguments)]
 fn build_rt_tree_canopy(
     src_verts: &[PropVertex],
     src_indices: &[u32],
+    materials: &[PropMaterial],
+    layer_means: &[[f32; 3]],
+    big_means: &[[f32; 3]],
     gm: &GpuPropMesh,
     model_id: u32,
     out_verts: &mut Vec<crate::scene::Vertex>,
@@ -1749,6 +1764,10 @@ fn build_rt_tree_canopy(
     use crate::rt_scene::RT_DYN_VTAG_FOLIAGE;
     use crate::scene::Vertex;
 
+    fn srgb_to_lin(v: u8) -> f32 {
+        let c = v as f32 / 255.0;
+        if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    }
     fn lin_to_srgb_u8(v: f32) -> u8 {
         let c = v.clamp(0.0, 1.0);
         let s = if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
@@ -1760,13 +1779,45 @@ fn build_rt_tree_canopy(
     let Some(slice) = src_indices.get(f..f + c) else { return Vec::new() };
     let mut pts: Vec<[f32; 3]> = Vec::new();
     let mut seen = std::collections::HashSet::new();
+    let mut col_sum = [0.0f64; 3];
+    let mut col_n = 0u64;
     for &raw in slice {
         let abs_v = gm.base_vertex + raw as i32;
         if abs_v < 0 || (abs_v as usize) >= src_verts.len() {
             continue;
         }
         if seen.insert(abs_v as u32) {
-            pts.push(src_verts[abs_v as usize].pos);
+            let pv = src_verts[abs_v as usize];
+            pts.push(pv.pos);
+            let mut lin = [srgb_to_lin(pv.color[0]), srgb_to_lin(pv.color[1]), srgb_to_lin(pv.color[2])];
+            if let Some(mat) = materials.get(pv.material as usize) {
+                lin[0] *= mat.base[0];
+                lin[1] *= mat.base[1];
+                lin[2] *= mat.base[2];
+                if mat.layer >= 0 {
+                    let li = mat.layer as usize;
+                    if (mat.flags & P_BIG) != 0 {
+                        if let Some(bm) = big_means.get(li) {
+                            lin[0] *= bm[0];
+                            lin[1] *= bm[1];
+                            lin[2] *= bm[2];
+                        }
+                    } else if (mat.flags & (P_TEX | P_GLB_MAPS | P_LEAF)) != 0 {
+                        if let Some(lm) = layer_means.get(li) {
+                            lin[0] *= lm[0];
+                            lin[1] *= lm[1];
+                            lin[2] *= lm[2];
+                        }
+                    }
+                }
+            }
+            // Accumulate real green/olive leaf samples (ignore white/neutral dummy vertices).
+            if lin[1] > lin[0] * 1.03 && lin[1] > lin[2] * 1.05 && lin[1] > 0.008 {
+                col_sum[0] += lin[0] as f64;
+                col_sum[1] += lin[1] as f64;
+                col_sum[2] += lin[2] as f64;
+                col_n += 1;
+            }
         }
     }
     if pts.len() < 3 {
@@ -1793,36 +1844,51 @@ fn build_rt_tree_canopy(
     }
     // Robust crown half-extents: guard against stray outer twig cards stretching the envelope.
     let eff_half = [
-        (0.5 * (cmax[0] - cmin[0])).min(((var_all[0] / pts.len() as f64).sqrt() as f32) * 2.15).max(0.25),
-        (0.5 * (cmax[1] - cmin[1])).min(((var_all[1] / pts.len() as f64).sqrt() as f32) * 2.15).max(0.25),
-        (0.5 * (cmax[2] - cmin[2])).min(((var_all[2] / pts.len() as f64).sqrt() as f32) * 2.15).max(0.25),
+        (0.5 * (cmax[0] - cmin[0])).min(((var_all[0] / pts.len() as f64).sqrt() as f32) * 2.05).max(0.22),
+        (0.5 * (cmax[1] - cmin[1])).min(((var_all[1] / pts.len() as f64).sqrt() as f32) * 2.05).max(0.20),
+        (0.5 * (cmax[2] - cmin[2])).min(((var_all[2] / pts.len() as f64).sqrt() as f32) * 2.05).max(0.22),
     ];
-    let span = [(eff_half[0] * 2.0).max(0.5), (eff_half[1] * 2.0).max(0.5), (eff_half[2] * 2.0).max(0.5)];
+    let span = [(eff_half[0] * 2.0).max(0.45), (eff_half[1] * 2.0).max(0.40), (eff_half[2] * 2.0).max(0.45)];
     let y_bot = cc[1] - eff_half[1];
+    let is_low_shrub = span[1] < 2.2 && cc[1] < 1.85;
 
-    // Bucket real crown vertices into 8 octants around `cc` (skipping extreme outlier twigs)
-    // so each species keeps its true asymmetric branching profile without ever spawning isolated balls.
-    let mut buckets: [Vec<[f32; 3]>; 8] = Default::default();
+    // Bucket real crown vertices into a 3x3x3 spatial grid (up to 27 sub-bough cells) so irregular
+    // eucalyptus/cypress/oak branching silhouettes keep real gaps instead of smooth inflated domes.
+    let mut cells: [Vec<[f32; 3]>; 27] = std::array::from_fn(|_| Vec::new());
     for &p in &pts {
-        let rx = (p[0] - cc[0]).abs() / eff_half[0];
-        let ry = (p[1] - cc[1]).abs() / eff_half[1];
-        let rz = (p[2] - cc[2]).abs() / eff_half[2];
-        if rx > 1.35 || ry > 1.35 || rz > 1.35 {
+        let nx = (p[0] - cc[0]) / eff_half[0];
+        let ny = (p[1] - cc[1]) / eff_half[1];
+        let nz = (p[2] - cc[2]) / eff_half[2];
+        if nx.abs() > 1.28 || ny.abs() > 1.28 || nz.abs() > 1.28 {
             continue;
         }
-        let oct = (usize::from(p[0] >= cc[0])) | (usize::from(p[1] >= cc[1]) << 1) | (usize::from(p[2] >= cc[2]) << 2);
-        buckets[oct].push(p);
+        let bin = |v: f32| -> usize {
+            if v < -0.30 {
+                0
+            } else if v > 0.30 {
+                2
+            } else {
+                1
+            }
+        };
+        let ci = bin(nx) + bin(ny) * 3 + bin(nz) * 9;
+        cells[ci].push(p);
     }
 
-    // Solid central crown core bridges upper and lower boughs smoothly (eliminating mid-crown waist gaps).
-    let core_r = [eff_half[0] * 0.66, eff_half[1] * 0.68, eff_half[2] * 0.66];
-    let mut lobes: Vec<([f32; 3], [f32; 3])> = Vec::with_capacity(9);
-    lobes.push((cc, core_r));
-    let min_bucket = (pts.len() / 40).max(2);
-    for (oi, b) in buckets.iter().enumerate() {
-        if b.len() < min_bucket {
-            continue;
-        }
+    let mut lobes: Vec<([f32; 3], [f32; 3])> = Vec::with_capacity(20);
+    let min_cell = (pts.len() / 55).max(2);
+    // Keep top 16 densest spatial sub-boughs so BLAS triangle counts stay lean while capturing true branching.
+    let mut ranked: Vec<(usize, usize)> = cells
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| b.len() >= min_cell)
+        .map(|(i, b)| (i, b.len()))
+        .collect();
+    ranked.sort_by(|a, b| b.1.cmp(&a.1));
+    ranked.truncate(16);
+
+    for (ci, _) in ranked {
+        let b = &cells[ci];
         let n = b.len() as f32;
         let mut mu = [0.0f32; 3];
         for p in b {
@@ -1831,8 +1897,6 @@ fn build_rt_tree_canopy(
             mu[2] += p[2];
         }
         mu = [mu[0] / n, mu[1] / n, mu[2] / n];
-        // Pull vertical octant centers gently toward crown equator to keep a cohesive full crown.
-        mu[1] = cc[1] + (mu[1] - cc[1]) * 0.84;
         let mut var = [0.0f32; 3];
         for p in b {
             for a in 0..3 {
@@ -1840,35 +1904,63 @@ fn build_rt_tree_canopy(
                 var[a] += d * d;
             }
         }
-        let h_var = 0.92 + 0.16 * (((oi as f32) * 2.71 + (model_id as f32) * 1.63).sin().abs());
+        let h_var = 0.88 + 0.22 * (((ci as f32) * 2.71 + (model_id as f32) * 1.63).sin().abs());
+        let (r_min_xz, r_max_xz, r_min_y, r_max_y) = if is_low_shrub {
+            (0.22, 0.38, 0.20, 0.34)
+        } else {
+            (0.24, 0.40, 0.22, 0.36)
+        };
         let rad = [
-            ((var[0] / n).sqrt() * 1.15 * h_var).clamp(eff_half[0] * 0.40, eff_half[0] * 0.64),
-            ((var[1] / n).sqrt() * 1.05 * h_var).clamp(eff_half[1] * 0.36, eff_half[1] * 0.56),
-            ((var[2] / n).sqrt() * 1.15 * h_var).clamp(eff_half[2] * 0.40, eff_half[2] * 0.64),
+            ((var[0] / n).sqrt() * 1.05 * h_var).clamp(eff_half[0] * r_min_xz, eff_half[0] * r_max_xz),
+            ((var[1] / n).sqrt() * 0.98 * h_var).clamp(eff_half[1] * r_min_y, eff_half[1] * r_max_y),
+            ((var[2] / n).sqrt() * 1.05 * h_var).clamp(eff_half[2] * r_min_xz, eff_half[2] * r_max_xz),
         ];
-        // 1. Keep every lobe strictly inside the solid crown envelope.
         for a in 0..3 {
-            let max_off = (eff_half[a] * 1.04 - rad[a]).max(0.0);
+            let max_off = (eff_half[a] * 1.02 - rad[a]).max(0.0);
             mu[a] = cc[a] + (mu[a] - cc[a]).clamp(-max_off, max_off);
-        }
-        // 2. Guarantee >= 38% combined-radius overlap with the central core so ZERO lobes ever detach.
-        let comb = [core_r[0] + rad[0], core_r[1] + rad[1], core_r[2] + rad[2]];
-        let nx = (mu[0] - cc[0]) / comb[0].max(1e-4);
-        let ny = (mu[1] - cc[1]) / comb[1].max(1e-4);
-        let nz = (mu[2] - cc[2]) / comb[2].max(1e-4);
-        let nd = (nx * nx + ny * ny + nz * nz).sqrt();
-        const MAX_CORE_REL_DIST: f32 = 0.62;
-        if nd > MAX_CORE_REL_DIST {
-            let pull = MAX_CORE_REL_DIST / nd;
-            for a in 0..3 {
-                mu[a] = cc[a] + (mu[a] - cc[a]) * pull;
-            }
         }
         lobes.push((mu, rad));
     }
 
-    // Smooth 1-subdivision icosphere (42 vertices, 80 triangles per lobe) so silhouettes stay
-    // rounded and organic without low-poly sharp facets.
+    // Fallback for sparse/tiny crowns: ensure at least 6 compact octant tufts + modest core so
+    // silhouettes stay cohesive without inflating oversized balloons.
+    if lobes.len() < 6 {
+        lobes.clear();
+        lobes.push((cc, [eff_half[0] * 0.44, eff_half[1] * 0.44, eff_half[2] * 0.44]));
+        let mut buckets: [Vec<[f32; 3]>; 8] = Default::default();
+        for &p in &pts {
+            let rx = (p[0] - cc[0]).abs() / eff_half[0];
+            let ry = (p[1] - cc[1]).abs() / eff_half[1];
+            let rz = (p[2] - cc[2]).abs() / eff_half[2];
+            if rx > 1.28 || ry > 1.28 || rz > 1.28 {
+                continue;
+            }
+            let oct = (usize::from(p[0] >= cc[0])) | (usize::from(p[1] >= cc[1]) << 1) | (usize::from(p[2] >= cc[2]) << 2);
+            buckets[oct].push(p);
+        }
+        for (oi, b) in buckets.iter().enumerate() {
+            if b.len() < 2 {
+                continue;
+            }
+            let n = b.len() as f32;
+            let mut mu = [0.0f32; 3];
+            for p in b {
+                mu[0] += p[0];
+                mu[1] += p[1];
+                mu[2] += p[2];
+            }
+            mu = [mu[0] / n, mu[1] / n, mu[2] / n];
+            let h_var = 0.90 + 0.18 * (((oi as f32) * 2.71 + (model_id as f32) * 1.63).sin().abs());
+            let rad = [eff_half[0] * 0.36 * h_var, eff_half[1] * 0.34 * h_var, eff_half[2] * 0.36 * h_var];
+            for a in 0..3 {
+                let max_off = (eff_half[a] * 1.02 - rad[a]).max(0.0);
+                mu[a] = cc[a] + (mu[a] - cc[a]).clamp(-max_off, max_off);
+            }
+            lobes.push((mu, rad));
+        }
+    }
+
+    // Smooth 1-subdivision icosphere (42 vertices, 80 triangles per bough tuft).
     let phi = 0.5 * (1.0 + 5.0f32.sqrt());
     let norm3 = |v: [f32; 3]| -> [f32; 3] {
         let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-9);
@@ -1910,14 +2002,37 @@ fn build_rt_tree_canopy(
         ico_tris.push([ab, bc, ca]);
     }
 
-    // Species-varied natural San Francisco linear foliage palettes (shaded bottom -> sunlit top).
-    let (bot_lin, top_lin) = match model_id % 5 {
-        0 => ([0.052, 0.132, 0.030], [0.22, 0.39, 0.088]), // London plane / fresh street green
-        1 => ([0.040, 0.118, 0.036], [0.16, 0.33, 0.088]), // Ficus / deep emerald
-        2 => ([0.062, 0.135, 0.058], [0.20, 0.34, 0.138]), // Eucalyptus / Brisbane sage-green
-        3 => ([0.048, 0.122, 0.038], [0.18, 0.35, 0.095]), // Metrosideros / coastal oak green
-        _ => ([0.060, 0.132, 0.034], [0.24, 0.38, 0.085]), // Palm / warm olive-green
+    // Calibrated coastal San Francisco olive/cypress/eucalyptus linear foliage palette derived from
+    // this species' real leaf texture mean (with deep interior self-occlusion so shoreline shrubs and
+    // off-screen treetops match rasterized olive foliage instead of cartoon lime-green balloons).
+    let fallback_species = match model_id % 5 {
+        0 => [0.044, 0.088, 0.028], // Coastal olive-green
+        1 => [0.032, 0.072, 0.026], // Deep Monterey cypress
+        2 => [0.046, 0.082, 0.038], // Blue-gum eucalyptus sage
+        3 => [0.038, 0.078, 0.028], // Coast live oak
+        _ => [0.048, 0.084, 0.026], // Warm olive-green willow
     };
+    let measured = if col_n > 0 {
+        let m = [(col_sum[0] / col_n as f64) as f32, (col_sum[1] / col_n as f64) as f32, (col_sum[2] / col_n as f64) as f32];
+        // Blend measured species leaf albedo with grounded coastal luminance cap (prevents glowing lime).
+        let peak = m[1].max(1e-4);
+        let scale = (0.105 / peak).min(1.0);
+        let scaled = [m[0] * scale, m[1] * scale, m[2] * scale];
+        [
+            (scaled[0] * 0.70 + fallback_species[0] * 0.30).clamp(0.018, 0.068),
+            (scaled[1] * 0.70 + fallback_species[1] * 0.30).clamp(0.042, 0.116),
+            (scaled[2] * 0.70 + fallback_species[2] * 0.30).clamp(0.012, 0.046),
+        ]
+    } else {
+        fallback_species
+    };
+    let shrub_mul = if is_low_shrub { 0.82 } else { 1.0 };
+    let bot_lin = [measured[0] * 0.42 * shrub_mul, measured[1] * 0.46 * shrub_mul, measured[2] * 0.42 * shrub_mul];
+    let top_lin = [
+        (measured[0] * 1.10 * shrub_mul).min(0.072),
+        (measured[1] * 1.12 * shrub_mul).min(0.122),
+        (measured[2] * 1.04 * shrub_mul).min(0.048),
+    ];
 
     let mut out_idx = Vec::with_capacity(lobes.len() * ico_tris.len() * 3);
     for (li, &(mu, rad)) in lobes.iter().enumerate() {
@@ -1926,27 +2041,26 @@ fn build_rt_tree_canopy(
         let (sa, ca) = (seed * 0.83).sin_cos();
         for &raw_dir in &ico_v {
             let dir = [raw_dir[0] * ca + raw_dir[2] * sa, raw_dir[1], -raw_dir[0] * sa + raw_dir[2] * ca];
-            // Gentle organic surface undulation so overlapping lobes blend like billowing boughs.
-            let bump = (1.0 + 0.08 * (dir[0] * 5.3 + seed).sin() * (dir[1] * 4.7 - seed).cos() + 0.05 * (dir[2] * 6.1 + seed * 1.3).sin()).clamp(0.88, 1.12);
+            // Organic twig-cluster irregularity so bough silhouettes break up naturally.
+            let bump = (1.0 + 0.14 * (dir[0] * 5.7 + seed).sin() * (dir[1] * 4.9 - seed).cos() + 0.09 * (dir[2] * 6.3 + seed * 1.3).sin()).clamp(0.80, 1.18);
             let pos = [mu[0] + dir[0] * rad[0] * bump, mu[1] + dir[1] * rad[1] * bump, mu[2] + dir[2] * rad[2] * bump];
             let ty = ((pos[1] - y_bot) / span[1]).clamp(0.0, 1.0);
             let dx = (pos[0] - cc[0]) / eff_half[0];
             let dy = (pos[1] - cc[1]) / eff_half[1];
             let dz = (pos[2] - cc[2]) / eff_half[2];
             let outer = (dx * dx + dz * dz).sqrt().clamp(0.0, 1.15);
-            let ao = (0.68 + 0.34 * outer).clamp(0.65, 1.12) * (0.86 + 0.16 * dy.clamp(-1.0, 1.0));
+            let ao_base = if is_low_shrub { 0.44 } else { 0.50 };
+            let ao = (ao_base + 0.48 * outer).clamp(0.42, 1.02) * (0.76 + 0.24 * dy.clamp(-1.0, 1.0));
             let lin = [
                 (bot_lin[0] + (top_lin[0] - bot_lin[0]) * ty) * ao,
                 (bot_lin[1] + (top_lin[1] - bot_lin[1]) * ty) * ao,
                 (bot_lin[2] + (top_lin[2] - bot_lin[2]) * ty) * ao,
             ];
-            // Spherical crown normal transfer: blend whole-crown outward normal with local bough
-            // normal so overlapping lobes light as one cohesive lush canopy rather than separate spheres.
             let crown_dir = norm3([dx, dy, dz]);
             let blended_n = norm3([
-                dir[0] * 0.45 + crown_dir[0] * 0.55,
-                dir[1] * 0.45 + crown_dir[1] * 0.55,
-                dir[2] * 0.45 + crown_dir[2] * 0.55,
+                dir[0] * 0.62 + crown_dir[0] * 0.38,
+                dir[1] * 0.62 + crown_dir[1] * 0.38,
+                dir[2] * 0.62 + crown_dir[2] * 0.38,
             ]);
             let n_pack = pack_n(blended_n);
             out_verts.push(Vertex {
@@ -2077,14 +2191,15 @@ mod atlas_tests {
         }
         let gm = GpuPropMesh { first: 0, count: 0, cut_first: 0, cut_count: src_indices.len() as u32, base_vertex: 0, ..Default::default() };
         let mut out_verts = Vec::new();
-        let out_idx = build_rt_tree_canopy(&src_verts, &src_indices, &gm, eo_props::Model::Tree as u32, &mut out_verts);
-        // 1-subdivision icosphere = 80 tris (240 indices) per lobe; central core + 8 octants = 9 lobes.
-        assert!(out_idx.len() >= 240 * 5, "expected smooth multi-lobe 1-subdiv icospheres, got {} indices", out_idx.len());
+        let out_idx = build_rt_tree_canopy(&src_verts, &src_indices, &[], &[], &[], &gm, eo_props::Model::Tree as u32, &mut out_verts);
+        // 1-subdivision icosphere = 80 tris (240 indices) per bough tuft; multi-cluster crown >= 5 tufts.
+        assert!(out_idx.len() >= 240 * 5, "expected multi-cluster 1-subdiv bough tufts, got {} indices", out_idx.len());
         assert!(!out_verts.is_empty());
         for v in &out_verts {
             let [r, g, b, tag] = v.color.to_le_bytes();
             assert_eq!(tag, crate::rt_scene::RT_DYN_VTAG_FOLIAGE);
-            assert!(g > r && g > b, "expected sunlit green foliage, got rgb=({r},{g},{b})");
+            assert!(g > r && g > b, "expected natural coastal olive-green foliage, got rgb=({r},{g},{b})");
+            assert!(g <= 145, "foliage sRGB green must stay grounded dark olive (no neon lime pillows), got rgb=({r},{g},{b})");
             // Outlier stray twig at (6.5, 9.8, 6.5) must stay clipped so zero lobes float detached.
             assert!(v.pos[0].abs() <= 4.2 && v.pos[2].abs() <= 4.2, "detached canopy vertex xz=({},{})", v.pos[0], v.pos[2]);
             assert!(v.pos[1] >= 1.2 && v.pos[1] <= 8.8, "crown vertex y={} out of cohesive tree bounds", v.pos[1]);

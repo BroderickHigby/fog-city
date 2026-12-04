@@ -1858,15 +1858,19 @@ fn lm_conservatory_water(
     let env_i = mix(look.ambient.w * look.env_class.y, 1.0, lk_phys());
     let caustic_emit = vec3<f32>(0.014, 0.048, 0.028) * look.key.xyz * (caustic_net * sun_up * (1.0 - fres) * (1.0 - fres) * 0.085 * env_i);
 
-    // Horizontal Conservatory pools (`ng.y == 1.0`, `aaa_bldg_on = true`) never route through vertical `SF_GLASS_RT`;
-    // apply full mirror vault reflections & suppress muddy interior ambient-volume wash identically on all backends.
-    rm_emit = rm_emit + vault_refl * fres + caustic_emit;
+    // Unified AAA indoor water tag (`ENV_INDOOR_WATER`): supplies `vault_refl` to `look_light.wgsl`
+    // as the off-screen fallback behind real SSR (Medium / High no-RT) and hands 100% of specular
+    // reflections to Hybrid SSR + Live Metal RT under `--play-look` so actual palm trunks, arching
+    // fronds, Victoria lily pads, white columns, and Victorian glasshouse arches reflect in real time.
+    lm_water_env = vault_refl;
+    rm_emit = rm_emit + caustic_emit;
 
-    (*s).albedo = depth_col * (1.0 - fres * 0.90);
-    (*s).ao = 0.14;
+    (*s).albedo = depth_col * 0.38;
+    (*s).ao = 0.90;
     (*s).n = wn;
     (*s).rough = 0.022;
     (*s).metal = 0.0;
+    (*s).env = ENV_INDOOR_WATER;
 // sf:AAA_BUILDINGS+
     aaa_bldg_on = true;
     aaa_glass_cov = 0.0;

@@ -55,6 +55,8 @@ struct RtRefl {
 @group(1) @binding(6) var rr_atmo_view: texture_2d<f32>;
 @group(1) @binding(7) var rr_sky_samp: sampler;
 @group(1) @binding(8) var rr_skyline_field: texture_2d<f32>;
+// Previous resolved HDR scene pyramid (level 0: full-res HDR scene; levels 1..7: mip colour + Hi-Z view depth in .a).
+@group(1) @binding(9) var rr_prev_hdr: texture_2d<f32>;
 
 // The stage's own targets (group 2): trace 4 5; trace_glass 4; temporal 0 1 2 3 8, 4 5;
 // a-trous 0 1 2, 4 6 7.
@@ -297,6 +299,155 @@ fn rr_eval_miss(world: vec3<f32>, n: vec3<f32>, o: vec3<f32>, l: vec3<f32>, roug
     return vec4<f32>(rad, t);
 }
 
+// Hybrid Hi-Z screen-space reflection for calm water & wet puddles (`n.y > 0.55 && rough <= 0.22`):
+// marches the previous resolved frame's Hi-Z depth pyramid (`rr_prev_hdr` levels 1..7 `.a`) so
+// on-screen branching trees, lacy leaves, shoreline bushes, ducks, bridges, Conservatory palms, and
+// *Victoria* lily pads reflect with exact 1:1 raster fidelity, while fading seamlessly into hardware
+// RT at screen borders, sky gaps, and off-screen treetops.
+struct RrSsrHit {
+    col: vec3<f32>,
+    w: f32,
+    t: f32,
+};
+
+fn rr_ssr_water(world: vec3<f32>, r: vec3<f32>, rough: f32) -> RrSsrHit {
+    let miss = RrSsrHit(vec3<f32>(0.0), 0.0, rr.fwd.w);
+    if (rr.prev_cam.w < 0.5 || textureNumLevels(rr_prev_hdr) <= 2u || r.y < -0.02 || r.y > 0.88) {
+        return miss;
+    }
+    let d0 = dot(world - rr.prev_cam.xyz, rr.prev_fwd.xyz);
+    let dr = dot(r, rr.prev_fwd.xyz);
+    var reach = min(rr.fwd.w, 165.0);
+    if (dr < -1e-4) {
+        reach = min(reach, (0.45 - d0) / dr);
+    }
+    if (reach < 0.25 || d0 < 0.35) {
+        return miss;
+    }
+    let c0 = rr.prev_vp * vec4<f32>(world, 1.0);
+    let c1 = rr.prev_vp * vec4<f32>(world + r * reach, 1.0);
+    if (c0.w <= 1e-3 || c1.w <= 1e-3) {
+        return miss;
+    }
+    let dims = vec2<f32>(textureDimensions(rr_prev_hdr, 1));
+    let k0 = 1.0 / c0.w;
+    let k1 = 1.0 / c1.w;
+    let q0 = d0 * k0;
+    let q1 = (d0 + dr * reach) * k1;
+    let s0 = vec2<f32>(c0.x * k0 * 0.5 + 0.5, 0.5 - c0.y * k0 * 0.5) * dims;
+    let s1 = vec2<f32>(c1.x * k1 * 0.5 + 0.5, 0.5 - c1.y * k1 * 0.5) * dims;
+    let ds = s1 - s0;
+    var f_end = 1.0;
+    if (s1.x < 0.0) { f_end = min(f_end, -s0.x / ds.x); }
+    if (s1.x > dims.x) { f_end = min(f_end, (dims.x - s0.x) / ds.x); }
+    if (s1.y < 0.0) { f_end = min(f_end, -s0.y / ds.y); }
+    if (s1.y > dims.y) { f_end = min(f_end, (dims.y - s0.y) / ds.y); }
+    let len = length(ds);
+    if (len * max(f_end, 0.0) < 2.0) {
+        return miss;
+    }
+    let l_top = min(5, i32(textureNumLevels(rr_prev_hdr)) - 2);
+    let inv = vec2<f32>(select(1e30, 1.0 / ds.x, abs(ds.x) > 1e-6), select(1e30, 1.0 / ds.y, abs(ds.y) > 1e-6));
+    let toward = select(vec2<f32>(0.0), vec2<f32>(1.0), ds > vec2<f32>(0.0));
+    let nudge = 1e-3 / len;
+    var f = 1.75 / len;
+    var lvl = 0;
+    var f_prev = f;
+    var f_hit = -1.0;
+    var hit_gap = 0.0;
+    var hit_thick = 1.0;
+    for (var i = 0; i < 44; i = i + 1) {
+        if (f >= f_end) {
+            break;
+        }
+        let cs = exp2(f32(lvl));
+        let cell = floor((s0 + ds * f) / cs);
+        let tb = ((cell + toward) * cs - s0) * inv;
+        let f_out = min(max(min(tb.x, tb.y), f), f_end);
+        let za = mix(q0, q1, f) / mix(k0, k1, f);
+        let zb = mix(q0, q1, f_out) / mix(k0, k1, f_out);
+        let hiz_max = max(vec2<i32>(textureDimensions(rr_prev_hdr, lvl + 1)) - 1, vec2<i32>(0));
+        let z = textureLoad(rr_prev_hdr, clamp(vec2<i32>(cell), vec2<i32>(0), hiz_max), lvl + 1).a;
+        let bias = 0.035 + 0.008 * z;
+        if (max(za, zb) <= z + bias) {
+            f = f_out + nudge;
+            lvl = min(lvl + 1, l_top);
+            continue;
+        }
+        if (lvl > 0) {
+            lvl = lvl - 1;
+            continue;
+        }
+        // `sky_reflect.wgsl` stores sky/empty Hi-Z depth as `RP_FAR_M = 65000.0` (f16 max 65504).
+        let solid = z > 0.25 && z < 60000.0;
+        let f_mid = 0.5 * (f + f_out);
+        let k_mid = mix(k0, k1, f_mid);
+        let ray_t = reach * k1 * f_mid / max(k_mid, 1e-6);
+        let ray_z = mix(q0, q1, f_mid) / max(k_mid, 1e-6);
+        let p_ray = world + r * ray_t;
+        // Reject self-reflection of the water plane itself while preserving floating lily pads & ducks,
+        // and reject foreground cattails closer to the camera than the water pixel.
+        let surf_y = rr.prev_cam.y + (p_ray.y - rr.prev_cam.y) * (z / max(ray_z, 1e-3));
+        let above = surf_y > world.y + 0.035;
+        let not_fg = z > d0 - 0.15 || dr < 0.0;
+        let thick = 0.85 + 0.095 * z + abs(zb - za);
+        let gap = min(za, zb) - z;
+        if (solid && above && not_fg && gap < thick) {
+            f_prev = f;
+            f_hit = f_out;
+            hit_gap = max(gap, 0.0);
+            hit_thick = thick;
+            break;
+        }
+        f = f_out + nudge;
+        lvl = min(1, l_top);
+    }
+    if (f_hit < 0.0) {
+        return miss;
+    }
+    let hiz0_max = max(vec2<i32>(dims) - 1, vec2<i32>(0));
+    var lo = f_prev;
+    var hi = f_hit;
+    for (var j = 0; j < 3; j = j + 1) {
+        let mid = 0.5 * (lo + hi);
+        let zm = mix(q0, q1, mid) / mix(k0, k1, mid);
+        let zp = textureLoad(rr_prev_hdr, clamp(vec2<i32>(s0 + ds * mid), vec2<i32>(0), hiz0_max), 1).a;
+        if (zp > 0.25 && zp < 60000.0 && zm > zp + 0.03) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    let f_best = hi;
+    let sp = s0 + ds * f_best;
+    let uv = sp / dims;
+    if (any(uv <= vec2<f32>(0.0)) || any(uv >= vec2<f32>(1.0))) {
+        return miss;
+    }
+    let z_best = textureLoad(rr_prev_hdr, clamp(vec2<i32>(sp), vec2<i32>(0), hiz0_max), 1).a;
+    if (z_best <= 0.25 || z_best >= 60000.0) {
+        return miss;
+    }
+    let k_best = mix(k0, k1, f_best);
+    let t_best = reach * k1 * f_best / max(k_best, 1e-6);
+    let ray_z_best = mix(q0, q1, f_best) / max(k_best, 1e-6);
+    let p_best = world + r * t_best;
+    let surf_y_best = rr.prev_cam.y + (p_best.y - rr.prev_cam.y) * (z_best / max(ray_z_best, 1e-3));
+    if (surf_y_best <= world.y + 0.030) {
+        return miss;
+    }
+    let mip = clamp((rough - 0.02) * 10.0, 0.0, 1.8);
+    let col = max(textureSampleLevel(rr_prev_hdr, rr_sky_samp, uv, mip).rgb, vec3<f32>(0.0));
+    if (any(col != col)) {
+        return miss;
+    }
+    let ex = smoothstep(0.0, 0.035, min(uv.x, 1.0 - uv.x));
+    let ey = smoothstep(0.0, 0.065, uv.y) * smoothstep(0.0, 0.035, 1.0 - uv.y);
+    let tw = 1.0 - smoothstep(hit_thick * 0.68, hit_thick, hit_gap);
+    let w = ex * ey * tw;
+    return RrSsrHit(col, w, clamp(t_best, 0.1, rr.fwd.w));
+}
+
 // ---------------------------------------------------------------------------
 // Stage 1: trace. Writes rr_out_a (the reflected radiance, a the hit
 // distance) and rr_out_b (normal, view depth; RR_NONE where nothing traced).
@@ -356,26 +507,45 @@ fn rr_trace(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
     }
     let world = c.xyz + rr.cam.xyz;
-// sf:RT_REFINE-
-    let o = world + n * (rr.params.x + rr.params.y * vd);
-// sf:RT_REFINE+
-    // (`--rt-refine`) up close the ray starts nearer the surface
-    let o = world + n * (min(rr.params.x, max(0.003, vd * 0.004)) + rr.params.y * vd);
-// sf:end
-    let hit = rt_hit(o, l, 0.0, rr.fwd.w);
-    var rad: vec3<f32>;
+    let r_mirror = reflect(-v, n);
+    // Hybrid SSR-first on smooth upward water & wet puddle surfaces: exact 1:1 rasterized trees,
+    // branches, bushes, ducks, Conservatory palms & lily pads; falls through seamlessly to RT on
+    // misses, sky gaps, and off-screen treetops (skipping BVH trace completely on solid SSR hits).
+    var ssr = RrSsrHit(vec3<f32>(0.0), 0.0, rr.fwd.w);
+    if (n.y > 0.55 && rough <= 0.22) {
+        ssr = rr_ssr_water(world, r_mirror, rough);
+    }
+    var rad = vec3<f32>(0.0);
     var t = rr.fwd.w;
-    if (hit.hit) {
-// sf:RT_REFINE-
-        rad = rt_hit_light(hit, o, l, rr.params.z, 2.0 * rr.fwd.w);
-// sf:RT_REFINE+
-        rad = rt_hit_light(hit, o, l, rr.params.z, 2.0 * rr.fwd.w, 1.0);
-// sf:end
-        t = hit.t;
+    var em_hit = false;
+    if (ssr.w >= 0.98) {
+        rad = ssr.col;
+        t = ssr.t;
     } else {
-        let miss = rr_eval_miss(world, n, o, l, rough, gd.a * 4.0);
-        rad = miss.rgb;
-        t = miss.a;
+// sf:RT_REFINE-
+        let o = world + n * (rr.params.x + rr.params.y * vd);
+// sf:RT_REFINE+
+        // (`--rt-refine`) up close the ray starts nearer the surface
+        let o = world + n * (min(rr.params.x, max(0.003, vd * 0.004)) + rr.params.y * vd);
+// sf:end
+        let hit = rt_hit(o, l, 0.0, rr.fwd.w);
+        if (hit.hit) {
+// sf:RT_REFINE-
+            rad = rt_hit_light(hit, o, l, rr.params.z, 2.0 * rr.fwd.w);
+// sf:RT_REFINE+
+            rad = rt_hit_light(hit, o, l, rr.params.z, 2.0 * rr.fwd.w, 1.0);
+// sf:end
+            t = hit.t;
+            em_hit = (hit.flags & (RT_HF_NEON_SIGN | RT_HF_HEADLIGHT | RT_HF_TAILLIGHT | RT_HF_LAMP_GLOW)) != 0u || lk_luma(hit.emissive) > 0.5;
+        } else {
+            let miss = rr_eval_miss(world, n, o, l, rough, gd.a * 4.0);
+            rad = miss.rgb;
+            t = miss.a;
+        }
+        if (ssr.w > 0.001) {
+            rad = mix(rad, ssr.col, ssr.w);
+            t = mix(t, ssr.t, ssr.w);
+        }
     }
     rad = max(rad, vec3<f32>(0.0));
     if (any(rad != rad)) {
@@ -385,7 +555,6 @@ fn rr_trace(@builtin(global_invocation_id) gid: vec3<u32>) {
     // Preserve full saturated contrast on smooth wet film/puddles hitting glowing neon signs, lamps, or vehicles.
     let exp_cap = min(rr.limits.w, 8.0 / max(look.key.w, 0.15));
     let inv_exp = 1.0 / max(look.key.w, 0.15);
-    let em_hit = hit.hit && ((hit.flags & (RT_HF_NEON_SIGN | RT_HF_HEADLIGHT | RT_HF_TAILLIGHT | RT_HF_LAMP_GLOW)) != 0u || lk_luma(hit.emissive) > 0.5);
     let smooth_em = select(0.0, 1.0 - smoothstep(0.16, 0.32, rough), em_hit);
 // sf:!RT_REFINE&!INTERIOR_PBR+
     let cap = max(select(exp_cap * 3.0, exp_cap, rough >= RR_MIRROR), smooth_em * (22.0 * inv_exp));

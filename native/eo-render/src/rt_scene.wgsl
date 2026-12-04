@@ -399,6 +399,9 @@ fn rt_albedo(g: RtGeo, colour: u32, hit_p: vec3<f32>, n: vec3<f32>, dist: f32) -
         } else if (lmk == RT_LM_GARDEN_SOIL) {
             // `garden-soil` packs `[distance / 0.45, mottle, 0]` in vertex RGB (`bed_contact.rs`).
             a = vec3<f32>(0.076, 0.054, 0.034);
+        } else if (lmk == RT_LM_PRECAST && abs(m.rough_flatten + 6.0) < 0.25) {
+            // Conservatory West Wing lily pool & Palm Dome octagonal basin (`lm-conservatory-water`).
+            a = vec3<f32>(0.008, 0.022, 0.016);
         } else {
             a = rt_srgb(c.rgb); // paint, landmarks, a structure's deck: exact sRGB vertex colour
         }
@@ -545,7 +548,7 @@ fn rt_sun_visibility(o: vec3<f32>, l: vec3<f32>, tmin: f32, reach: f32) -> vec2<
         if (cur_t >= reach || vis <= 0.02) {
             break;
         }
-        rayQueryInitialize(&rq, rt_acc, RayDesc(RAY_FLAG_NONE, 0xFFu, cur_t, reach, o, l));
+        rayQueryInitialize(&rq, rt_acc, RayDesc(RAY_FLAG_FORCE_OPAQUE, 0xFFu, cur_t, reach, o, l));
         while (rayQueryProceed(&rq)) {}
         let h = rayQueryGetCommittedIntersection(&rq);
         if (h.kind != RAY_QUERY_INTERSECTION_TRIANGLE) {
@@ -595,7 +598,7 @@ fn rt_sun_visibility_primary(o: vec3<f32>, l: vec3<f32>, tmin: f32, reach: f32) 
         if (cur_t >= reach) {
             break;
         }
-        rayQueryInitialize(&rq, rt_acc, RayDesc(RAY_FLAG_NONE, 0xFFu, cur_t, reach, o, l));
+        rayQueryInitialize(&rq, rt_acc, RayDesc(RAY_FLAG_FORCE_OPAQUE, 0xFFu, cur_t, reach, o, l));
         while (rayQueryProceed(&rq)) {}
         let h = rayQueryGetCommittedIntersection(&rq);
         if (h.kind != RAY_QUERY_INTERSECTION_TRIANGLE) {
@@ -773,7 +776,35 @@ fn rt_sgn_neon_col(ink: u32, cell: u32, field: u32) -> vec3<f32> {
 fn rt_hit(o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32) -> RtHit {
     var rq: ray_query;
     rayQueryInitialize(&rq, rt_acc, RayDesc(RAY_FLAG_NONE, 0xFFu, tmin, tmax, o, d));
-    while (rayQueryProceed(&rq)) {}
+    while (rayQueryProceed(&rq)) {
+        // Only non-opaque `RT_DYN_PART_FOLIAGE` dynamic triangles enter here; all static city,
+        // buildings, terrain, cars, people, and tree trunks stay hardware-OPAQUE.
+        let ch = rayQueryGetCandidateIntersection(&rq);
+        if (ch.kind == RAY_QUERY_INTERSECTION_TRIANGLE) {
+            let cp = o + d * ch.t;
+            let n1 = rt_vnoise3(cp * 2.8);
+            let n2 = rt_vnoise3(cp * 7.8 + vec3<f32>(17.3, 31.7, 11.1));
+            let lace = 0.56 * n1 + 0.44 * n2;
+            var thresh = 0.40;
+            if ((ch.instance_custom_data & RT_DYN_BIT) != 0u) {
+                let cslot = ch.instance_custom_data & 0x7fffffu;
+                let cgb = RT_DYN_GEO_BASE_W + (rt_dyn[cslot * RT_DYN_INST_WORDS + 4u] + ch.geometry_index) * RT_DYN_GEO_WORDS;
+                let cv = rt_dyn[cgb];
+                let cia = RT_DYN_IDX_BASE_W + rt_dyn[cgb + 1u] + 3u * ch.primitive_index;
+                let cp0 = rt_dyn_vpos(cv + rt_dyn[cia]);
+                let cp1 = rt_dyn_vpos(cv + rt_dyn[cia + 1u]);
+                let cp2 = rt_dyn_vpos(cv + rt_dyn[cia + 2u]);
+                let cn_o = cross(cp1 - cp0, cp2 - cp0);
+                let cn_w = (ch.object_to_world * vec4<f32>(cn_o, 0.0)).xyz;
+                let cnd = abs(dot(cn_w * inverseSqrt(max(dot(cn_w, cn_w), 1e-30)), d));
+                // Open lacy twig gaps along tuft silhouettes while keeping cohesive foliage interior.
+                thresh = mix(0.66, 0.34, smoothstep(0.08, 0.72, cnd));
+            }
+            if (lace >= thresh) {
+                rayQueryConfirmIntersection(&rq);
+            }
+        }
+    }
     let h = rayQueryGetCommittedIntersection(&rq);
     var r = RtHit(false, tmax, vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0), vec3<f32>(0.0), 0u);
     let bvh_hit = h.kind == RAY_QUERY_INTERSECTION_TRIANGLE;
@@ -867,10 +898,10 @@ fn rt_hit(o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32) -> RtHit {
             let n_fine = rt_vnoise3(hit_p * 6.5 + vec3<f32>(17.3, 31.7, 11.1));
             let n_j = rt_vnoise3(hit_p * 6.5 + vec3<f32>(43.1, 7.9, 29.3));
             let dapple = 0.62 * n_coarse + 0.38 * n_fine;
-            let dapple_mul = mix(vec3<f32>(0.68, 0.74, 0.64), vec3<f32>(1.18, 1.16, 0.96), smoothstep(0.22, 0.78, dapple));
-            let leaf_n = normalize(n + vec3<f32>((n_fine - 0.5) * 0.20, (n_coarse - 0.5) * 0.14, (n_j - 0.5) * 0.20));
+            let dapple_mul = mix(vec3<f32>(0.58, 0.62, 0.56), vec3<f32>(1.06, 1.06, 0.94), smoothstep(0.20, 0.80, dapple));
+            let leaf_n = normalize(n + vec3<f32>((n_fine - 0.5) * 0.24, (n_coarse - 0.5) * 0.16, (n_j - 0.5) * 0.24));
             r.n = select(leaf_n, -leaf_n, dot(leaf_n, d) > 0.0);
-            r.albedo = clamp(grad_rgb * inst_col * dapple_mul, vec3<f32>(0.015), vec3<f32>(0.76));
+            r.albedo = clamp(grad_rgb * inst_col * dapple_mul, vec3<f32>(0.012), vec3<f32>(0.42));
             r.flags = RT_HF_FOLIAGE;
         } else if (vtag == RT_DYN_VTAG_VEHICLE_PAINT) {
             r.albedo = clamp(base_rgb * inst_col, vec3<f32>(0.015), vec3<f32>(0.92));
@@ -1005,7 +1036,7 @@ fn rt_local_vis(o: vec3<f32>, l: vec3<f32>, max_t: f32) -> f32 {
         return 1.0;
     }
     var rq: ray_query;
-    rayQueryInitialize(&rq, rt_acc, RayDesc(RAY_FLAG_TERMINATE_ON_FIRST_HIT, 0xFFu, 0.08, max_t, o, l));
+    rayQueryInitialize(&rq, rt_acc, RayDesc(RAY_FLAG_TERMINATE_ON_FIRST_HIT | RAY_FLAG_FORCE_OPAQUE, 0xFFu, 0.08, max_t, o, l));
     while (rayQueryProceed(&rq)) {}
     let h = rayQueryGetCommittedIntersection(&rq);
     return select(1.0, 0.0, h.kind == RAY_QUERY_INTERSECTION_TRIANGLE);
@@ -1237,12 +1268,12 @@ fn rt_hit_light_ex(h: RtHit, o: vec3<f32>, d: vec3<f32>, sky: f32, reach: f32, e
     }
     let day_sun = smoothstep(-0.02, 0.08, look.sun.y);
     let night_w = 1.0 - day_sun;
-    // Natural backlit foliage translucency + gentle upper-sky fill so reflected trees & shoreline
-    // shrubs match direct-lit foliage color without glowing bright chartreuse in lake water.
+    // Subtle backlit foliage translucency + gentle sky fill so off-screen RT trees & shoreline
+    // bushes match on-screen rasterized/SSR dark-olive foliage seamlessly with zero glow.
     if (is_foliage && day_sun > 0.01) {
-        let trans = pow(max(dot(d, l), 0.0), 3.0) * 0.28 + 0.07;
-        e = e + look.key.xyz * (trans * max(sun_vis, 0.35) * day_sun) * vec3<f32>(1.02, 1.08, 0.84);
-        e = e + rt_rig_irradiance(vec3<f32>(0.0, 1.0, 0.0)) * (0.20 * day_sun);
+        let trans = pow(max(dot(d, l), 0.0), 3.0) * 0.14 + 0.03;
+        e = e + look.key.xyz * (trans * max(sun_vis, 0.30) * day_sun) * vec3<f32>(1.00, 1.04, 0.88);
+        e = e + rt_rig_irradiance(vec3<f32>(0.0, 1.0, 0.0)) * (0.08 * day_sun);
     }
     // Shaded opposing facades & canyon bounce fill (matches `look_light.wgsl` indirect sky + street
     // bounce so north-facing / shaded opposing FiDi towers read crisply instead of black slabs).
