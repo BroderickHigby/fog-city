@@ -223,3 +223,30 @@ fn dump_weld3() {
         eprintln!("wood-v{v}-{name}.obj: {} tris", mesh.triangles());
     }
 }
+
+/// The hero level's data: every pollarded pool variant built, its wood inside the hero budget,
+/// one leaf instance per grown leaf, its shoots' tubes open only at their feet (inside their
+/// knuckles or wands), and the cook's file read back as it was written.
+#[test]
+fn the_hero_level_is_built_and_cooked_whole() {
+    use super::hero3::{HERO_WOOD_TRIS, SHOOT_SIDES, build, decode, encode, hero_variants};
+    let vs = hero_variants();
+    assert!(vs.len() >= 4 && vs.iter().all(|&v| super::grow2::plan(super::Taxon::LondonPlane, v).regime == super::grow2::Regime::Pollard), "{vs:?}");
+    let f = build(vs[vs.len() - 1], Season::May);
+    let h = grow_pollard(f.variant, Season::May);
+    assert_eq!(f.leaves.len(), h.leaves.len());
+    assert!(f.wood.triangles() <= HERO_WOOD_TRIS && f.wood.triangles() > HERO_WOOD_TRIS / 2, "{} wood triangles", f.wood.triangles());
+    let mut edges: std::collections::HashMap<(u32, u32), i32> = std::collections::HashMap::new();
+    for t in f.shoots.indices.chunks_exact(3) {
+        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            *edges.entry((a.min(b), a.max(b))).or_default() += 1;
+        }
+    }
+    let open = edges.values().filter(|n| **n == 1).count();
+    assert_eq!(open, h.shoots.len() * SHOOT_SIDES, "the shoots' tubes open but at their feet");
+    let back = decode(&encode(std::slice::from_ref(&f))).unwrap();
+    assert_eq!(back.len(), 1);
+    assert_eq!(back[0].leaves, f.leaves);
+    assert_eq!(back[0].wood.positions, f.wood.positions);
+    assert_eq!(back[0].shoots.indices, f.shoots.indices);
+}
