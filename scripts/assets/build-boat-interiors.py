@@ -18,6 +18,7 @@ import tempfile
 from pathlib import Path
 
 import bpy
+import numpy as np
 from mathutils import Vector
 from mathutils.geometry import tessellate_polygon
 
@@ -79,6 +80,7 @@ class Craft:
         self.parts = {p.name: p for p in body.build(0)}
         self.contact = set()
         self.bevel = {}
+        self.panes = set()
         self.collision = []
         self.layout = None
 
@@ -107,13 +109,18 @@ class Craft:
         part.F = [face for face, _ in keep]
         part.S = [spec for _, spec in keep]
 
-    def clear_panes(self, *parts):
-        """The opaque prop pass draws a clear aperture with its original frame.
-
-        Call after finish so the windows retain solid contact geometry.
-        """
-        for part in parts:
-            self.drop_faces(part, lambda _points, spec: spec['tile'] == 'glass')
+    def glaze(self, *parts):
+        """Keep glazing in the contact mesh and export it with a two-sided glass material."""
+        for name in parts:
+            source = self.parts[name]
+            panes = self.group(name + ' clear panes')
+            glass = panes.spec('glass', 'flat')
+            for face, spec in zip(source.F, source.S):
+                if source.specs[spec]['tile'] == 'glass':
+                    base = panes.verts([source.V[i] for i in face])
+                    panes.face(range(base, base + len(face)), glass)
+            self.drop_faces(name, lambda _points, spec: spec['tile'] == 'glass')
+            self.panes.add(panes.name)
 
     def group(self, name, contact=False):
         if name in self.parts:
@@ -168,7 +175,56 @@ class Craft:
         }
 
 
-def emit_model(craft, mat, path):
+def close_materials(albedo, roughness, directory):
+    mat = v1.make_material(albedo, roughness)
+    # Tangent-space relief lives only on visibly textured surfaces. Keep the coated
+    # hull, glass and instruments smooth. Each tile is evaluated independently.
+    normal = np.zeros((v1.MR_PX, v1.MR_PX, 3))
+    normal[...] = (0.5, 0.5, 1.0)
+    scale = v1.ATLAS_PX // v1.MR_PX
+    for tile, rect in v1.TILE.items():
+        x, y, w, h = (v // scale for v in rect)
+        yy, xx = np.mgrid[:h, :w]
+        if tile.startswith('canvas'):
+            relief = .13 * (np.cos(xx * np.pi / 3) + np.cos(yy * np.pi / 3))
+        elif tile.startswith('deck_'):
+            relief = .28 * np.maximum(0, np.cos(xx * np.pi / 4) * np.cos(yy * np.pi / 4))
+        elif tile in ('teak', 'wood'):
+            relief = .12 * np.sin(xx * .82 + .65 * np.sin(yy * .13)) + .05 * np.sin(xx * 1.7)
+        elif tile == 'rope':
+            relief = .22 * np.sin((xx + yy) * .59)
+        else:
+            continue
+        dy, dx = np.gradient(relief)
+        n = np.stack((-dx, -dy, np.ones_like(dx)), axis=-1)
+        normal[y:y+h, x:x+w] = .5 + .5 * n / np.linalg.norm(n, axis=2, keepdims=True)
+    pixels = np.ones((v1.MR_PX, v1.MR_PX, 4), dtype=np.float32)
+    pixels[:, :, :3] = normal
+    img = bpy.data.images.new('Boat cabin surface normals', v1.MR_PX, v1.MR_PX, alpha=False)
+    img.colorspace_settings.name = 'Non-Color'
+    img.pixels.foreach_set(pixels.ravel())
+    img.file_format = 'JPEG'
+    path = str(Path(directory) / 'boat-cabin-normals.jpg')
+    img.save(filepath=path, quality=v1.JPEG_QUALITY)
+    bpy.data.images.remove(img)
+    tree = mat.node_tree
+    texture = tree.nodes.new('ShaderNodeTexImage')
+    texture.image = bpy.data.images.load(path)
+    texture.image.colorspace_settings.name = 'Non-Color'
+    bump = tree.nodes.new('ShaderNodeNormalMap')
+    tree.links.new(texture.outputs['Color'], bump.inputs['Color'])
+    tree.links.new(bump.outputs['Normal'], tree.nodes['Principled BSDF'].inputs['Normal'])
+    glass = bpy.data.materials.new('Marine glazing')
+    glass.use_nodes = True
+    glass.surface_render_method = 'BLENDED'
+    shader = glass.node_tree.nodes['Principled BSDF']
+    shader.inputs['Base Color'].default_value = (.76, .88, .90, 1.0)
+    shader.inputs['Roughness'].default_value = .055
+    shader.inputs['Alpha'].default_value = .12
+    return mat, glass
+
+
+def emit_model(craft, mat, glass, path):
     v1.clear_scene()
     body = craft.body
     parent = bpy.data.objects.new(body.key, None)
@@ -177,7 +233,7 @@ def emit_model(craft, mat, path):
     for name, part in craft.parts.items():
         if not part.F:
             continue
-        obj = v1.realize(part, body, mat)
+        obj = v1.realize(part, body, glass if name in craft.panes else mat)
         obj.parent = parent
         if (width := craft.bevel.get(name)) is not None:
             bevel = obj.modifiers.new('Machined or upholstered edge', 'BEVEL')
@@ -250,14 +306,14 @@ def main():
     models, records = [], {}
     with tempfile.TemporaryDirectory(prefix='boat-interiors-') as work:
         albedo, roughness = v1.make_atlas(bodies, work)
-        mat = v1.make_material(albedo, roughness)
+        mat, glass = close_materials(albedo, roughness, work)
         for key in keys:
             craft = Craft(bodies[key])
             AUTHORS[craft.body.kind](v1, craft)
             if craft.layout is None:
                 raise ValueError(f'{key}: missing authored layout')
             model_path = output / f'{key}-walkable.glb'
-            records[key] = {'model': emit_model(craft, mat, model_path), 'layout': craft.layout}
+            records[key] = {'model': emit_model(craft, mat, glass, model_path), 'layout': craft.layout}
             models.append(model_path)
             print('BOAT-INTERIOR', key, records[key]['model']['triangles'], len(craft.layout['triangles']), flush=True)
     scripts = (Path(__file__), V1_PATH, HERE / 'boat_interiors_yachts.py', HERE / 'boat_interiors_workboats.py')

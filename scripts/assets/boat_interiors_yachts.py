@@ -259,9 +259,34 @@ def motor(v1, craft):
     steel = helm.spec('stainless', 'flat')
     v1.box(helm, (6.18, -.55, upper + .46), (.50, .87, .92), console)
     v1.box(helm, (6.22, -.55, upper + .937), (.41, .82, .032), black)
-    v1.torus(helm, (6.46, -.55, upper + .87), (1, 0, .2), .178, .016, 32, 8, steel)
-    for b in (-.81, -.55, -.28):
-        v1.revolve(helm, (6.19, b, upper + .954), (0, 0, 1), [(0, 0), (0, .054), (.008, .054), (.012, .046), (.012, 0)], 24, steel)
+    wheel = craft.group('Flybridge three-spoke wheel')
+    metal = wheel.spec('stainless', 'flat')
+    centre = (6.46, -.55, upper + .87)
+    v1.torus(wheel, centre, (1, 0, .2), .178, .016, 40, 8, wheel.spec('rubber', 'flat'))
+    for angle in (30, 150, 270):
+        dy = .175 * math.cos(math.radians(angle))
+        dz = .175 * math.sin(math.radians(angle)) / math.sqrt(1.04)
+        v1.tube(wheel, [centre, (centre[0] - dz * .2, centre[1] + dy, centre[2] + dz)], .009, 8, metal)
+    v1.revolve(wheel, centre, (1, 0, .2), [(0, .033), (.023, .032), (.025, 0)], 24, metal)
+    # Etched index marks and individual pointers sit just above the dial faces.
+    for name, b, reading, extent in [('Engine tachometer', -.81, .63, .056),
+                                     ('Fuel level', -.55, .76, .046), ('Oil pressure', -.28, .48, .049)]:
+        instrument = craft.group(name)
+        z = upper + .954
+        v1.revolve(instrument, (6.19, b, z), (0, 0, 1),
+                   [(0, extent), (.009, extent), (.015, extent - .004), (.009, extent - .008), (.009, 0)],
+                   32, instrument.spec('stainless', 'flat'))
+        v1.revolve(instrument, (6.19, b, z + .010), (0, 0, 1),
+                   [(0, 0), (0, extent - .007)], 32, instrument.spec('vinyl_black', 'flat'))
+        radius = extent - .012
+        for i in range(9):
+            a = math.radians(135 + i * 270 / 8)
+            v1.tube(instrument, [(6.19 + r * math.cos(a), b + r * math.sin(a), z + .012)
+                                 for r in (radius * .82, radius)], .0017, 5, instrument.spec('gel_cream', 'flat'))
+        a = math.radians(135 + reading * 270)
+        v1.tube(instrument, [(6.19, b, z + .015),
+                             (6.19 + radius * .86 * math.cos(a), b + radius * .86 * math.sin(a), z + .015)],
+                .0024, 6, instrument.spec('orange', 'flat'))
     if variant == 'b':
         bolster(craft, 'Flybridge canvas helm stool', 7.76, -.66, upper, .40, .46, .55, fabric)
     silhouette_contact(craft)
@@ -282,7 +307,7 @@ def motor(v1, craft):
                                                     (4.12, -1.65, h.sz(4.12) + .05),
                                                     (3.26, -1.28, h.sz(3.26) + .05),
                                                     (2.64, -.47, h.sz(2.64) + .078)]})
-    craft.clear_panes('Superstructure', 'Forward side-deck screen', 'Forward salon glazing',
+    craft.glaze('Superstructure', 'Forward side-deck screen', 'Forward salon glazing',
                       'Aft salon glazing', 'Salon sash parked half-open')
 
 
@@ -333,14 +358,45 @@ def sail(v1, craft):
     sink(v1, craft, 'Galley compact basin and water pump', 4.60, -.93, z, 'rope')
     bolster(craft, 'Chart bench starboard', 3.66, -.78, floor, .61, .40, .38,
             'vinyl_grey' if variant == 'a' else 'canvas_tan')
+    # The 40-inch cockpit wheel and its shaft (reference brochure, pp. 2, 4).
+    # The stand and its mark share the same floor and leave a full capsule
+    # between the skipper and the raised afterdeck.
+    helm_x = 9.25
+    helm_floor = h.sz(helm_x) + h.camber * min(1, h.hb(helm_x) / h.hbmax) * (1 - (1.1 / h.hb(helm_x)) ** 2) - .44
+    craft.drop_faces('Gear', lambda points, _: all(8.97 < x < 9.36 and abs(b) < .46 and z > .55 for x, b, z in points))
+    wheel = craft.group('Auxiliary engine wheel and pedestal', contact=True)
+    steel = wheel.spec('stainless', 'flat')
+    wheel_x = helm_x - .54
+    wheel_z = helm_floor + .85
+    v1.revolve(wheel, (wheel_x - .13, 0, helm_floor), (0, 0, 1),
+               [(0, .106), (.025, .105), (.04, .069), (.78, .057), (.85, .074), (.85, 0)], 28, steel)
+    v1.revolve(wheel, (wheel_x - .13, 0, wheel_z), (1, 0, 0),
+               [(0, .043), (.135, .044), (.16, .035), (.16, 0)], 20, steel)
+    v1.torus(wheel, (wheel_x, 0, wheel_z), (1, 0, 0), .499, .009, 64, 8, steel)
+    for i in range(6):
+        angle = math.tau * i / 6
+        v1.tube(wheel, [(wheel_x, 0, wheel_z), (wheel_x, .499 * math.cos(angle), wheel_z + .499 * math.sin(angle))],
+                .006, 6, steel)
+    lever = craft.group('Pedestal auxiliary throttle lever')
+    v1.tube(lever, [(wheel_x - .13, -.07, wheel_z - .11), (wheel_x - .12, -.115, wheel_z + .015)],
+            .009, 8, lever.spec('stainless', 'flat'))
+    v1.revolve(lever, (wheel_x - .12, -.115, wheel_z), (0, 0, 1),
+               [(0, .016), (.03, .019), (.047, .014), (.049, 0)], 16, lever.spec('rubber', 'flat'))
+    aft_step = h.sz(10.33) + .045
+    craft.cut(('Hull',), (9.57, -.55, helm_floor - .015), (10.35, .55, aft_step + .12))
+    stairs(v1, craft, 'Companion steps at the stern gate', (10.33, aft_step),
+           (9.59, helm_floor), 0, 1.10, 3, wood)
     silhouette_contact(craft)
     craft.finish(
         [(5.06, -1.46, h.sz(5.06) + .055), (5.06, 1.46, h.sz(5.06) + .055),
-         (10.22, 0, h.sz(10.22) + .072), (2.19, -.67, h.sz(2.19) + .06)],
-        None,
-        {'Cockpit to main cabin': [(7.42, .01, cockpit), (7.15, .01, cockpit), (6.18, .01, .09),
+         (10.32, 0, aft_step + .015), (2.19, -.67, h.sz(2.19) + .06)],
+        (helm_x, 0, helm_floor + .008),
+        {'Stern boarding gate to wheel': [(10.32, 0, aft_step), (9.95, 0, (helm_floor + aft_step) / 2),
+                                         (9.59, 0, helm_floor), (helm_x, 0, helm_floor)],
+         'Cockpit to main cabin': [(7.42, .01, cockpit), (7.15, .01, cockpit), (6.18, .01, .09),
                                    (5.47, .01, floor), (4.91, -.21, floor), (3.55, -.17, floor)],
          'Crouched access to V-berth': [(3.55, -.17, floor), (3.13, -.17, floor), (2.63, -.16, floor)],
          'Starboard deck to foredeck': [(5.06, -1.46, h.sz(5.06)), (3.88, -1.38, h.sz(3.88)),
                                          (2.91, -1.15, h.sz(2.91)), (2.36, -.77, h.sz(2.36)),
                                          (1.60, -.47, h.sz(1.60)), (1.45, -.12, h.sz(1.45))]})
+    craft.glaze('Superstructure')
