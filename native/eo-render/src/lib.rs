@@ -741,6 +741,11 @@ pub struct Renderer {
     /// one per probe front cube (made with the renderer and when the street
     /// sets or the detail sheet arrive; a capture flips the index, nothing is made mid-play).
     draw_bg: std::sync::Mutex<[wgpu::BindGroup; 2]>,
+    /// (`--glass-rt` + park maps) Group 0 bind group & layout for `blend_rt_pipeline` omitting
+    /// opaque-ground-only `park_margins` (33-34) and `park_aerial` (35-36) bindings so the
+    /// 3-group pipeline layout stays within Apple Metal's 29 fragment buffer limit.
+    blend_rt_draw_bg: Option<std::sync::Mutex<[wgpu::BindGroup; 2]>>,
+    blend_rt_draw_bgl: Option<wgpu::BindGroupLayout>,
     /// group 0 of the probe face pass (the probe frame uniform). hitch2: per front cube.
     probe_draw_bg: std::sync::Mutex<[wgpu::BindGroup; 2]>,
     /// the scene probe.
@@ -991,6 +996,56 @@ fn make_draw_bg(
         ]);
     }
     d.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("draw-bg"), layout, entries: &entries })
+}
+
+/// Strip opaque-ground-only `park_margins` (bindings 33-34) and `park_aerial` (bindings 35-36)
+/// declarations from the `draw-blend-rt` shader source so its Group 0 layout omits those 2
+/// fragment uniform buffers and stays within Apple Metal's 29-buffer fragment stage limit.
+fn strip_park_bindings_for_blend_rt(mut src: String) -> String {
+    let margins_src = include_str!("park_margins.wgsl");
+    if src.contains(margins_src) {
+        src = src.replacen(
+            margins_src,
+            "\nfn park_margin_sample(p:vec2<f32>) -> vec4<f32> {return vec4<f32>(3.0,9.0,-128.0,0.0); }\n",
+            1,
+        );
+    }
+    let aerial_src = include_str!("park_aerial.wgsl");
+    if src.contains(aerial_src) {
+        src = src.replacen(
+            aerial_src,
+            "\nfn park_observation(p:vec2<f32>, dx:vec2<f32>, dy:vec2<f32>) -> vec4<f32> {return vec4<f32>(0.0); }\n",
+            1,
+        );
+    }
+    src.replace("const SF_PARK_MARGINS: bool = true;", "const SF_PARK_MARGINS: bool = false;")
+        .replace("const SF_PARK_AERIAL_GROUND: bool = true;", "const SF_PARK_AERIAL_GROUND: bool = false;")
+}
+
+/// Filter static city objects before `rt_scene::static_cells` so transparent `cast: false`
+/// landmark glazing (Conservatory dome/barrel/fanlight roof-glazing `SURFACE_PRECAST` `-1.0`
+/// and blended `glass-pane` windows on Conservatory & Windmills) is excluded from opaque RT
+/// shadow acceleration structures, allowing sunlight + crisp Victorian rib shadows inside.
+/// Array indices are preserved 1:1 (excluded entries get `copy = 1`) so `rt_scene::traced_models()`
+/// ranges stay exact; opaque landmarks, pools, park paths, and hollow city buildings are untouched.
+fn rt_static_objects(objects: &[GpuObject], materials: &[GpuMaterial]) -> Vec<GpuObject> {
+    let mut out = objects.to_vec();
+    let no_shadow = scene::ObjectKind::LandmarkNoShadow as u32;
+    for o in &mut out {
+        if o.copy != 0 || (o.kind & 255) != no_shadow {
+            continue;
+        }
+        let is_blended_glass = (o.kind & scene::BLEND_BIT) != 0;
+        let is_conservatory_roof_glazing = materials.get(o.material as usize).is_some_and(|m| {
+            let surf = ((m.flags >> landmarks::SURFACE_SHIFT) & 7)
+                | ((m.flags >> landmarks::SURFACE_HIGH_SHIFT) & 8);
+            surf == landmarks::SURFACE_PRECAST && (m.rough_flatten + 1.0).abs() < 0.05
+        });
+        if is_blended_glass || is_conservatory_roof_glazing {
+            o.copy = 1;
+        }
+    }
+    out
 }
 
 fn write_array_layer(queue: &wgpu::Queue, tex: &wgpu::Texture, layer: u32, chain: &[Vec<u8>]) {
@@ -1632,7 +1687,8 @@ impl Renderer {
                 Some(look_gpu.sky.cloud_refl_view()),
             );
             s.bind_local_lights(look_gpu.sky.lights_buffer(), look_gpu.sky.light_count_buffer(), look_gpu.options.rt_local_lights);
-            let cells = rt_scene::static_cells(init.objects, init.indices, vertex_capacity, rt_scene::traced_models());
+            let rt_objs = rt_static_objects(init.objects, init.materials);
+            let cells = rt_scene::static_cells(&rt_objs, init.indices, vertex_capacity, rt_scene::traced_models());
             eprintln!("rt: scene on ({} static cells, {} triangles; {:?})", cells.len(), cells.iter().flat_map(|c| &c.1).map(|g| g.index_count as u64 / 3).sum::<u64>(), s.config);
             for (k, g, mn, mx) in cells {
                 s.add(k, g, mn, mx);
@@ -1652,14 +1708,62 @@ impl Renderer {
         });
         let blend_pipeline = make_with(&blend_module, "draw-blend", true, false);
         perf_log::log_shader("draw-blend", &blend_src, blend_t0.elapsed().as_secs_f64() * 1e3);
+        let needs_slim_blend_rt = rt_scene.is_some()
+            && rt_features.glass_rt
+            && (park_margins.is_some() || park_aerial.is_some());
+        let blend_rt_draw_bgl = needs_slim_blend_rt.then(|| {
+            let slim_entries: Vec<_> = draw_entries
+                .iter()
+                .copied()
+                .filter(|e| !(33..=36).contains(&e.binding))
+                .collect();
+            d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("draw-blend-rt-bgl"),
+                entries: &slim_entries,
+            })
+        });
+        let blend_rt_draw_bg = blend_rt_draw_bgl.as_ref().map(|bgl| {
+            std::sync::Mutex::new([0, 1].map(|f| {
+                make_draw_bg(
+                    d,
+                    bgl,
+                    &frame_buf,
+                    &object_buf,
+                    &material_buf,
+                    [&albedo_tex, &normal_tex, &orm_tex],
+                    &sampler,
+                    [&street_albedo, &street_nra],
+                    &street_sampler,
+                    &facade_gpu,
+                    &probe_gpu.cube_views[f],
+                    &probe_gpu.sampler,
+                    &probe_gpu.lobe_buf,
+                    &cc0_gpu,
+                    &sign_gpu.view,
+                    &aerial_gpu.view,
+                    &rooms_gpu.view,
+                    rooms_gpu.nrd_view(),
+                    &yard_gpu.buf,
+                    street_sem_gpu.buffer(),
+                    None,
+                    None,
+                )
+            }))
+        });
         let blend_rt_pipeline = rt_scene.as_ref().filter(|_| rt_features.glass_rt).map(|scene| {
             let rt_t0 = std::time::Instant::now();
+            let group0_bgl = blend_rt_draw_bgl.as_ref().unwrap_or(&draw_bgl);
             let blend_rt_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("draw-blend-rt-layout"),
-                bind_group_layouts: &[Some(&draw_bgl), Some(look_gpu.main_bind_group_layout()), Some(scene.bind_group_layout())],
+                bind_group_layouts: &[Some(group0_bgl), Some(look_gpu.main_bind_group_layout()), Some(scene.bind_group_layout())],
                 immediate_size: 0,
             });
-            let blend_rt_src = look::city_shader_source_blend_rt(&rt_scene::blend_trace_wgsl(2));
+            let raw_blend_rt_src = look::city_shader_source_blend_rt(&rt_scene::blend_trace_wgsl(2));
+            let blend_rt_src = if blend_rt_draw_bgl.is_some() {
+                strip_park_bindings_for_blend_rt(raw_blend_rt_src)
+            } else {
+                raw_blend_rt_src
+            };
             let blend_rt_module = d.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("draw-blend-rt"),
                 source: wgpu::ShaderSource::Wgsl(blend_rt_src.as_str().into()),
@@ -1761,6 +1865,8 @@ impl Renderer {
             class_pipelines,
             class_rt_pipelines,
             draw_bg: std::sync::Mutex::new(draw_bg),
+            blend_rt_draw_bg,
+            blend_rt_draw_bgl,
             probe_draw_bg: std::sync::Mutex::new(probe_bg),
             probe: probe_gpu,
             draw_bgl,
@@ -2602,6 +2708,35 @@ impl Renderer {
         let bg = [0, 1].map(|f| make_draw_bg(device, &self.draw_bgl, &self.frame_buf, &self.object_buf, &self._material_buf, kit, &self.kit_sampler, [&st[0], &st[1]], &self.street_sampler, &self.facade, &self.probe.cube_views[f], &self.probe.sampler, &self.probe.lobe_buf, &self.cc0, &self.signs.view, &self.aerial.view, &self.rooms.view, self.rooms.nrd_view(), &self.yards.buf, self.street_sem.buffer(), self.park_margins.as_ref(), self.park_aerial.as_ref()));
         let pbg = [0, 1].map(|f| make_draw_bg(device, &self.draw_bgl, &self.probe.frame_buf, &self.object_buf, &self._material_buf, kit, &self.kit_sampler, [&st[0], &st[1]], &self.street_sampler, &self.facade, &self.probe.cube_views[f], &self.probe.sampler, &self.probe.lobe_buf, &self.cc0, &self.signs.view, &self.aerial.view, &self.rooms.view, self.rooms.nrd_view(), &self.yards.buf, self.street_sem.buffer(), self.park_margins.as_ref(), self.park_aerial.as_ref()));
         *self.draw_bg.lock().unwrap() = bg;
+        if let (Some(bgl), Some(slot)) = (&self.blend_rt_draw_bgl, &self.blend_rt_draw_bg) {
+            let brt = [0, 1].map(|f| {
+                make_draw_bg(
+                    device,
+                    bgl,
+                    &self.frame_buf,
+                    &self.object_buf,
+                    &self._material_buf,
+                    kit,
+                    &self.kit_sampler,
+                    [&st[0], &st[1]],
+                    &self.street_sampler,
+                    &self.facade,
+                    &self.probe.cube_views[f],
+                    &self.probe.sampler,
+                    &self.probe.lobe_buf,
+                    &self.cc0,
+                    &self.signs.view,
+                    &self.aerial.view,
+                    &self.rooms.view,
+                    self.rooms.nrd_view(),
+                    &self.yards.buf,
+                    self.street_sem.buffer(),
+                    None,
+                    None,
+                )
+            });
+            *slot.lock().unwrap() = brt;
+        }
         *self.probe_draw_bg.lock().unwrap() = pbg;
     }
 
@@ -3280,6 +3415,7 @@ impl Renderer {
         // (`--car-contact`) the cars' occlusion of the street reads it after the city pass.
         let keep_depth = keep_depth || self.agents.get().is_some_and(|a| a.contact_reads(active_depth));
         let draw_bg = self.draw_bg.lock().unwrap()[self.probe.front().0].clone(); // the front cube's
+        let blend_rt_draw_bg = self.blend_rt_draw_bg.as_ref().map(|m| m.lock().unwrap()[self.probe.front().0].clone());
         let frame_ranges = self.frame_ranges.lock().unwrap().clone(); // (fixed-slot lists) this frame's ranges
         // with occlusion on the city is two passes, the early
         // (objects visible last frame, depth kept for the pyramid) and the
@@ -3460,6 +3596,9 @@ impl Renderer {
                     }
                 }
                 if use_blend_rt && std::ptr::eq(pipeline, active_blend) {
+                    if let Some(bg) = &blend_rt_draw_bg {
+                        pass.set_bind_group(0, bg, &[]);
+                    }
                     if let Some(scene) = &self.rt_scene {
                         pass.set_bind_group(2, scene.bind_group(), &[]);
                     }
@@ -3601,7 +3740,8 @@ impl Renderer {
             let (front, _) = self.probe.front();
             // The glass in the same pass, after the water (it tests the read-only depth, never writes it).
             w.encode_draw(enc, &self.look, &hdr, active_depth, [&self.probe.cube_views[0], &self.probe.cube_views[1]], front, /* hitch2: both cubes */ ts.map(|(q, b)| (q, b + Q_WATER)), ts.map(|(q, b)| (q, b + Q_WATER_PPR)), |pass| {
-                pass.set_bind_group(0, &draw_bg, &[]);
+                let glass_bg = if use_blend_rt { blend_rt_draw_bg.as_ref().unwrap_or(&draw_bg) } else { &draw_bg };
+                pass.set_bind_group(0, glass_bg, &[]);
                 self.look.bind_main(pass);
                 if use_blend_rt {
                     if let Some(scene) = &self.rt_scene {
@@ -4082,5 +4222,94 @@ impl Targets {
             // the city renders HDR, so its MSAA target is HDR (color_format is the post's output).
             msaa: (sample_count > 1).then(|| mk(if color_format == look::HDR_FORMAT { color_format } else { look::HDR_FORMAT }, "msaa-color")),
         }
+    }
+}
+
+#[cfg(test)]
+mod rt_park_compat_tests {
+    use super::*;
+    use wgpu::naga;
+
+    #[test]
+    fn blend_rt_strips_park_bindings_and_validates_in_naga() {
+        let f = look::ShaderFeatures {
+            park_materials: true,
+            park_margins: true,
+            park_aerial_ground: true,
+            park_upper_track: true,
+            park_upper_wear: true,
+            park_turf_fibres: true,
+            glass_rt: true,
+            rt_shadows: true,
+            rt_reflect: true,
+            rt_gi: true,
+            ..look::ShaderFeatures::NONE
+        };
+        look::with_shader_features(f, || {
+            let raw = look::city_shader_source_blend_rt(&rt_scene::blend_trace_wgsl(2));
+            assert!(raw.contains("@binding(33)"), "precondition: park_margins present in raw source");
+            assert!(raw.contains("@binding(35)"), "precondition: park_aerial present in raw source");
+            let slim = strip_park_bindings_for_blend_rt(raw);
+            for b in 33..=36 {
+                assert!(!slim.contains(&format!("@binding({b})")), "stripped blend-rt shader must omit @binding({b})");
+            }
+            assert!(slim.contains("const SF_PARK_MARGINS: bool = false;"));
+            assert!(slim.contains("const SF_PARK_AERIAL_GROUND: bool = false;"));
+            let module = naga::front::wgsl::parse_str(&slim).unwrap_or_else(|e| panic!("blend-rt parse: {}", e.emit_to_string(&slim)));
+            naga::valid::Validator::new(
+                naga::valid::ValidationFlags::all(),
+                naga::valid::Capabilities::all(),
+            )
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("blend-rt validate: {e:?}"));
+        });
+    }
+
+    #[test]
+    fn rt_static_objects_excludes_only_transparent_landmark_glazing() {
+        let mut roof_glass_mat = GpuMaterial::vertex_colour();
+        roof_glass_mat.flags = authored::F_VERTEX_COLOUR | landmarks::surface_flags(landmarks::SURFACE_PRECAST);
+        roof_glass_mat.rough_flatten = -1.0;
+
+        let mut water_mat = GpuMaterial::vertex_colour();
+        water_mat.flags = authored::F_VERTEX_COLOUR | landmarks::surface_flags(landmarks::SURFACE_PRECAST);
+        water_mat.rough_flatten = -6.0;
+
+        let mut rib_mat = GpuMaterial::vertex_colour();
+        rib_mat.flags = authored::F_VERTEX_COLOUR | landmarks::surface_flags(landmarks::SURFACE_PRECAST);
+        rib_mat.rough_flatten = -2.0;
+
+        let mut pane_mat = GpuMaterial::vertex_colour();
+        pane_mat.flags = authored::F_VERTEX_COLOUR | authored::F_GLASS | authored::F_BLEND;
+
+        let materials = [roof_glass_mat, water_mat, rib_mat, pane_mat];
+        let mk = |kind: u32, material: u32| GpuObject {
+            min: [0.0; 3],
+            first_index: 0,
+            max: [1.0; 3],
+            index_count: 3,
+            base_vertex: 0,
+            material,
+            lod_group: scene::NO_GROUP,
+            lod_role: scene::LOD_ALWAYS,
+            kind,
+            copy: 0,
+            far_first_index: 0,
+            far_index_count: 0,
+        };
+        let objs = [
+            mk(scene::ObjectKind::LandmarkNoShadow as u32, 0), // 0: Conservatory roof-glazing -> EXCLUDED
+            mk(scene::ObjectKind::LandmarkNoShadow as u32 | scene::BLEND_BIT, 3), // 1: Windmill / Conservatory clear-glazing -> EXCLUDED
+            mk(scene::ObjectKind::Landmark as u32, 2), // 2: Conservatory Victorian ribs (`cast: true`) -> KEPT
+            mk(scene::ObjectKind::LandmarkNoShadow as u32, 1), // 3: Conservatory lily water (`-6.0`) -> KEPT
+            mk(scene::ObjectKind::Model as u32 | scene::BLEND_BIT, 3), // 4: City building glass shell -> KEPT
+        ];
+        let filtered = rt_static_objects(&objs, &materials);
+        assert_eq!(filtered.len(), objs.len(), "array indices must be preserved 1:1");
+        assert_eq!(filtered[0].copy, 1, "Conservatory roof-glazing must be excluded from opaque RT shadows");
+        assert_eq!(filtered[1].copy, 1, "blended landmark glass-pane must be excluded from opaque RT shadows");
+        assert_eq!(filtered[2].copy, 0, "cast:true Conservatory ribs must stay in RT shadows");
+        assert_eq!(filtered[3].copy, 0, "opaque LandmarkNoShadow lily water must stay in RT reflections");
+        assert_eq!(filtered[4].copy, 0, "hollow city building shells must stay opaque in RT shadows");
     }
 }

@@ -2001,26 +2001,21 @@ impl KitRuntime {
             }
         }
         if rt_gi {
-            // (`--rt-gi`) one geometry a building, its FULL contiguous range in the arena
-            // (opaque + Tier A outward glass panes) so opposing windows stay solid in RT reflections.
-            let (mut mn, mut mx) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
-            let geoms = pack
-                .buildings
-                .iter()
-                .map(|b| {
-                    mn = mn.min(Vec3::from(b.min));
-                    mx = mx.max(Vec3::from(b.max));
-                    crate::rt_scene::RtGeom {
-                        base_vertex: ar.vertex_base + v + b.vertex_start,
-                        vertex_count: b.vertex_count,
-                        first_index: ar.index_base + i + b.index_start,
-                        index_count: b.index_count / 3 * 3,
-                        material: self.set.palette_base,
-                        kind: ObjectKind::Kit as u32,
-                    }
-                })
-                .collect();
-            self.rt_pending.insert((pack.tile, pack.rung), (geoms, mn, mx));
+            // (`--rt-gi`) one geometry per active (non-claimed) building, its FULL contiguous range
+            // in the arena (opaque + Tier A outward glass panes) so opposing windows stay solid in
+            // RT reflections while claimed landmarks (Conservatory, Windmills, Ferry Building,
+            // 21 Beaver St, Bay Market) never inject invisible phantom kit shells into RT shadows.
+            if let Some(entry) = build_rt_geoms(
+                &pack.buildings,
+                &self.set.building_group,
+                &self.set.groups,
+                self.set.group_base,
+                ar.vertex_base + v,
+                ar.index_base + i,
+                self.set.palette_base,
+            ) {
+                self.rt_pending.insert((pack.tile, pack.rung), entry);
+            }
         }
         let tile_id = pack.tile;
         let rung_id = pack.rung;
@@ -2232,6 +2227,43 @@ impl Drop for KitRuntime {
     }
 }
 
+/// Build RT acceleration-structure geometries for a kit tile pack while excluding
+/// buildings claimed by hand-built landmarks (`GROUP_KIND_CLAIMED`), so cached kit
+/// packs never inject invisible opaque shells into `--rt-shadows`/`--rt-reflect`/`--rt-gi`.
+fn build_rt_geoms(
+    buildings: &[PackBuilding],
+    building_group: &[u32],
+    groups: &[GpuLodGroup],
+    group_base: u32,
+    vertex_base: u32,
+    index_base: u32,
+    palette_base: u32,
+) -> Option<(Vec<crate::rt_scene::RtGeom>, Vec3, Vec3)> {
+    let (mut mn, mut mx) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+    let mut geoms = Vec::with_capacity(buildings.len());
+    for b in buildings {
+        let g = building_group.get(b.building as usize).copied().unwrap_or(NO_GROUP);
+        let claimed = g != NO_GROUP
+            && g.checked_sub(group_base)
+                .and_then(|idx| groups.get(idx as usize))
+                .is_some_and(|gr| gr.kind == GROUP_KIND_CLAIMED);
+        if claimed {
+            continue;
+        }
+        mn = mn.min(Vec3::from(b.min));
+        mx = mx.max(Vec3::from(b.max));
+        geoms.push(crate::rt_scene::RtGeom {
+            base_vertex: vertex_base + b.vertex_start,
+            vertex_count: b.vertex_count,
+            first_index: index_base + b.index_start,
+            index_count: b.index_count / 3 * 3,
+            material: palette_base,
+            kind: ObjectKind::Kit as u32,
+        });
+    }
+    (!geoms.is_empty()).then_some((geoms, mn, mx))
+}
+
 impl GpuObject {
     /// An empty kit-arena slot (never drawn).
     pub fn zeroed_kit() -> Self {
@@ -2422,5 +2454,44 @@ mod window_depth_tests {
         let k_on = tile_cache_key("deadbeef");
         crate::hybrid_rooms::set_enabled(prev);
         assert_ne!(k_off, k_on);
+    }
+
+    #[test]
+    fn rt_geoms_skips_claimed_landmark_buildings() {
+        let mk_b = |building: u32, vertex_start: u32, index_start: u32, mn: [f32; 3], mx: [f32; 3]| PackBuilding {
+            building,
+            vertex_start,
+            vertex_count: 12,
+            index_start,
+            index_count: 18,
+            min: mn,
+            max: mx,
+            splits: vec![(index_start, 18, 1)],
+            age: [0.0; 4],
+            tier_a_index_count: 0,
+            tier_a_min: [0.0; 3],
+            tier_a_max: [0.0; 3],
+            room_start: 0,
+            room_count: 0,
+        };
+        let b_claimed = mk_b(0, 0, 0, [-3630.0, 74.0, 588.0], [-3553.0, 94.0, 613.0]);
+        let b_active = mk_b(1, 12, 18, [-3500.0, 70.0, 500.0], [-3480.0, 82.0, 520.0]);
+        let group_base = 100u32;
+        let groups = [
+            GpuLodGroup { center: [0.0; 3], radius: 20.0, ready: 0, detailed: 0, kind: GROUP_KIND_CLAIMED, level: LEVEL_NONE },
+            GpuLodGroup { center: [0.0; 3], radius: 10.0, ready: 0, detailed: 0, kind: GROUP_KIND_KIT, level: 0 },
+        ];
+        let building_group = [group_base, group_base + 1];
+
+        let (geoms, mn, mx) = build_rt_geoms(&[b_claimed.clone(), b_active], &building_group, &groups, group_base, 1000, 2000, 7)
+            .expect("active kit building remains traced");
+        assert_eq!(geoms.len(), 1, "claimed landmark must be excluded from Kit RT BLAS");
+        assert_eq!(geoms[0].base_vertex, 1012);
+        assert_eq!(geoms[0].first_index, 2018);
+        assert_eq!(mn, Vec3::new(-3500.0, 70.0, 500.0));
+        assert_eq!(mx, Vec3::new(-3480.0, 82.0, 520.0));
+
+        // Tile containing ONLY claimed landmarks must return None (never empty/inverted bounds).
+        assert!(build_rt_geoms(&[b_claimed], &building_group, &groups, group_base, 1000, 2000, 7).is_none());
     }
 }

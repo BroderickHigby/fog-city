@@ -1020,8 +1020,9 @@ pub const CAM_BLOOM_MIST: f64 = 0.022;
 pub const CAM_BLOOM_MIST_EV: [f64; 2] = [0.8, 3.0];
 pub const CAM_BLOOM_CAP: f64 = 24.0;
 /// The levels' weights (half resolution to 1/128), summing to 1 and weighted toward
-/// tight inner octaves so highlights glow crisply rather than smearing across the frame.
-pub const CAM_BLOOM_WEIGHTS: [f64; crate::sky::CAM_BLOOM_LEVELS] = [0.42, 0.27, 0.15, 0.08, 0.04, 0.025, 0.015];
+/// cinema-lens inner-to-mid octaves so sunlit glass mullions, water glints, and backlit
+/// foliage bloom with a silky photographic halo rather than razor-digital edges.
+pub const CAM_BLOOM_WEIGHTS: [f64; crate::sky::CAM_BLOOM_LEVELS] = [0.32, 0.24, 0.17, 0.12, 0.075, 0.045, 0.03];
 
 /// The level weights for sky.rs (`--cine-camera`).
 pub fn bloom_level_weights() -> [f32; crate::sky::CAM_BLOOM_LEVELS] {
@@ -2975,5 +2976,19 @@ mod tests {
         let plain = 64.0 * 0.03125;
         let karis = karis_13(spike, 1.0);
         assert!(karis < plain * 0.25, "Karis must suppress isolated firefly (~4:1+): karis={karis} plain={plain}");
+    }
+
+    #[test]
+    fn filmic_halation_and_4k_resolution_independent_helpers_present_and_bounded() {
+        let wsum: f64 = CAM_BLOOM_WEIGHTS.iter().sum();
+        assert!((wsum - 1.0).abs() < 1e-9, "CAM_BLOOM_WEIGHTS must sum to 1.0: {wsum}");
+        assert!(CAM_BLOOM_WEIGHTS.windows(2).all(|w| w[0] >= w[1]), "CAM_BLOOM_WEIGHTS must be non-increasing");
+        let cam_src = include_str!("look_cine_camera.wgsl");
+        let cine_src = include_str!("look_cine.wgsl");
+        assert!(cam_src.contains("fn cam_filmic_halation("));
+        assert!(cam_src.contains("fn cam_filmic_finish("));
+        assert!(cam_src.contains("fn cam_grain_4k("));
+        assert!(cam_src.contains("dims.y > 1440.0"));
+        assert!(cine_src.contains("2.8 / 1080.0"));
     }
 }

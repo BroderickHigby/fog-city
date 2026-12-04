@@ -8,10 +8,13 @@
 /// Contact shadows (post-chain.js contact shadow: 0.85 m toward the key,
 /// bias 0.022 m, thickness 0.5 m, intensity 0.72, faded 45-80 m), marched
 /// here through the previous frame's half-resolution depth (the occlusion
-/// pass's, with its camera), 8 steps: the small shadows under kerbs, sills,
-/// feet and wheels the cascades are too coarse for.
+/// pass's, with its camera): the small shadows under kerbs, sills,
+/// feet, pots, plinths and wheels the cascades are too coarse for.
+/// Under cinematic / AAA tiers, uses a quadratic near-dense 8-step march
+/// with static IGN phase jitter and distance-weighted soft thickness gating
+/// for razor-crisp micro-contact grounding without silhouette haloing.
 fn sky_contact_shadow(world: vec3<f32>, ng: vec3<f32>) -> f32 {
-    if (!sky_on(skyu.flags.x, SKY_CONTACT) || look.ao_params.x < 0.5 || frame.copy_step.z > 0.5 || look.key_dir.w <= 0.0) {
+    if (!LK_SHADOW_CASCADES || !sky_on(skyu.flags.x, SKY_CONTACT) || look.ao_params.x < 0.5 || frame.copy_step.z > 0.5 || look.key_dir.w <= 0.0) {
         return 1.0;
     }
     let dist = length(world - skyu.eye.xyz);
@@ -20,6 +23,48 @@ fn sky_contact_shadow(world: vec3<f32>, ng: vec3<f32>) -> f32 {
         return 1.0;
     }
     let l = look.key_dir.xyz;
+// sf:WEATHER_FX_FLOOR+
+    let nl = dot(ng, l);
+    if (nl <= 0.0) {
+        return 1.0;
+    }
+    let dims = vec2<i32>(textureDimensions(lk_ao_z));
+    let cine = SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC);
+    let graz = 1.0 - clamp(nl, 0.0, 1.0);
+    let bias = select(max(0.022, dist * 0.0015), max(0.013, dist * 0.0012) * (1.0 + 1.35 * graz), cine);
+    let start = world + ng * bias;
+    var jit = 0.0;
+    if (cine) {
+        let cp0 = look.ao_vp * vec4<f32>(world, 1.0);
+        let sp0 = floor(vec2<f32>(cp0.x / max(cp0.w, 1e-4) * 0.5 + 0.5, 0.5 - cp0.y / max(cp0.w, 1e-4) * 0.5) * vec2<f32>(dims) * 2.0);
+        jit = fract(52.9829189 * fract(dot(sp0, vec2<f32>(0.06711056, 0.00583715))));
+    }
+    let max_dz = select(0.5, 0.54, cine);
+    var hits = 0.0;
+    for (var i = 0; i < 8; i = i + 1) {
+        let u = select(f32(i + 1) / 8.0, (f32(i) + 0.25 + 0.70 * jit) / 8.0, cine);
+        let step_m = select(0.85 * u, 0.90 * (0.30 * u + 0.70 * u * u), cine);
+        let p = start + l * step_m;
+        let clip = look.ao_vp * vec4<f32>(p, 1.0);
+        if (clip.w <= 1e-3) {
+            break;
+        }
+        let uv = vec2<f32>(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5);
+        if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) {
+            break;
+        }
+        let z = textureLoad(lk_ao_z, clamp(vec2<i32>(uv * vec2<f32>(dims)), vec2<i32>(0), dims - 1), 0).r;
+        let zr = dot(p - look.ao_cam.xyz, look.ao_fwd.xyz);
+        let dz = zr - z;
+        if (z > 0.0 && dz > bias && dz < max_dz) {
+            let w = select(1.0, smoothstep(bias, bias * 2.15, dz) * (1.0 - smoothstep(0.24, 0.54, dz)) * mix(1.40, 0.62, u), cine);
+            hits = hits + w;
+        }
+    }
+    let occ = clamp(hits / select(0.45 * 8.0, 2.20, cine), 0.0, 1.0);
+    return 1.0 - occ * select(0.72, 0.82, cine) * fade * smoothstep(select(0.0, 0.02, cine), 0.25, nl);
+// sf:end
+// sf:WEATHER_FX_FLOOR-
     let dims = vec2<i32>(textureDimensions(lk_ao_z));
     let bias = max(0.022, dist * 0.0015);
     let start = world + ng * bias;
@@ -43,6 +88,7 @@ fn sky_contact_shadow(world: vec3<f32>, ng: vec3<f32>) -> f32 {
     }
     let occ = clamp(hits / (0.45 * 8.0), 0.0, 1.0);
     return 1.0 - occ * 0.72 * fade * smoothstep(0.0, 0.25, dot(ng, l));
+// sf:end
 }
 
 // ---- (`--look cinematic`, stage L2; eo-sky `cine_lamps`, its values kept
