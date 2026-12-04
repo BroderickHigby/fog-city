@@ -2,12 +2,14 @@
 // puts that street's picture behind the menu and names it there. main.js imports `startPick` and starts the game
 // at the same place.
 import { pickStart, startName, startStill } from './pick.mjs';
-import { WEATHER_CHOICES, sanFranciscoTimePreset } from '../art/presets.js';
+import { startingWeatherFor } from '../art/presets.js';
 
 // (each named in full, so the build finds and ships them)
 const STILLS = {
   'marina-day.webp': new URL('./stills/marina-day.webp', import.meta.url).href,
   'marina-night.webp': new URL('./stills/marina-night.webp', import.meta.url).href,
+  'race-grid-day.webp': new URL('./stills/race-grid-day.webp', import.meta.url).href,
+  'race-grid-night.webp': new URL('./stills/race-grid-night.webp', import.meta.url).href,
 };
 
 const params = new URLSearchParams(globalThis.location?.search ?? '');
@@ -17,7 +19,8 @@ export const startPick = pickStart(params);
 const doc = globalThis.document;
 const view = doc?.getElementById('loading-view');
 if (view && startPick) {
-  const weather = Object.hasOwn(WEATHER_CHOICES, params.get('weather')) ? params.get('weather') : sanFranciscoTimePreset();
+  // (as main.js: daylight unless the page names a weather; ?weather=auto follows the city's clock)
+  const weather = startingWeatherFor(params);
   const still = startStill(startPick.id, weather);
   // (a start with no picture shows the menu's own dark ground: never another part of the city)
   if (still && STILLS[still]) view.src = STILLS[still];

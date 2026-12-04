@@ -4,14 +4,18 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { cityStarts } from '../city-dispatch.mjs';
-import { DEFAULT_START, NEIGHBORHOOD_STARTS, OWN_START, STILL_STARTS, WATERFRONT_STARTS, pickStart, startLook, startName, startStill } from './pick.mjs';
+import { DEFAULT_START, OPENING_START, NEIGHBORHOOD_STARTS, OWN_START, STILL_STARTS, WATERFRONT_STARTS, pickStart, startLook, startName, startStill } from './pick.mjs';
 
 const q = (s) => new URLSearchParams(s);
 
-test('a page with no chosen start begins at Marina Green, every time', () => {
+test('a page with no chosen start begins on the first race\'s grid, and at Marina Green when the opening race is off', () => {
   assert.equal(DEFAULT_START, 'marina');
-  for (let i = 0; i < 5; i++) assert.deepEqual(pickStart(q('')), { id: 'marina', chosen: false });
-  assert.deepEqual(pickStart(q('weather=night')), { id: 'marina', chosen: false });
+  for (let i = 0; i < 5; i++) assert.deepEqual(pickStart(q('')), { id: OPENING_START, chosen: false, opening: true });
+  assert.deepEqual(pickStart(q('weather=night')), { id: OPENING_START, chosen: false, opening: true });
+  assert.deepEqual(pickStart(q('opening=0')), { id: 'marina', chosen: false });
+  assert.deepEqual(pickStart(q('perf=1')), { id: 'marina', chosen: false });
+  assert.deepEqual(pickStart(q('perf=1&opening=1')), { id: OPENING_START, chosen: false, opening: true });
+  assert.ok(startName(OPENING_START));
 });
 
 test('a chosen start is kept, and a sight, photo or race-feel URL picks nothing', () => {
@@ -31,6 +35,7 @@ test('the loading picture: day or night for the default start, none for any othe
   assert.equal(startLook('night'), 'night'); assert.equal(startLook('blue-hour'), 'night');
   for (const w of ['clear', 'morning', 'dusk', 'fog']) assert.equal(startLook(w), 'day');
   assert.equal(startStill('marina', 'night'), 'marina-night.webp');
+  assert.equal(startStill(OPENING_START, 'clear'), 'race-grid-day.webp');
   assert.equal(startStill('castro', 'night'), null);
   assert.equal(startStill('district-excelsior', 'clear'), null);
   const dir = fileURLToPath(new URL('./stills/', import.meta.url));
