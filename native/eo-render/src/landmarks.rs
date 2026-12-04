@@ -86,7 +86,51 @@ pub const fn surface_flags(kind: u32) -> u32 {
     ((kind & 7) << SURFACE_SHIFT) | ((kind & 8) << SURFACE_HIGH_SHIFT)
 }
 
+// These occupy the remaining landmark-kind bits, independently of building
+// facades (7) and bridge floodlighting (8). No object or house bits are reused.
+pub const SURFACE_LAKE: u32 = 9;
+pub const SURFACE_PARK_PATH: u32 = 10;
+pub const SURFACE_PARK_STONE: u32 = 11;
+pub const SURFACE_LAKE_STONE: u32 = 12;
+pub const SURFACE_PARK_TRAIL: u32 = 13;
+pub const SURFACE_LITTORAL: u32 = 14;
+pub const SURFACE_GARDEN_SOIL: u32 = 15;
+
+/// Map named high-detail landmark PBR surface tags (`"lm-*"`) to their negative
+/// `SURFACE_PRECAST` (`kind == 4u`) sentinel IDs in `landmarks_surface.wgsl`.
+/// Non-negative `bayM` stays reserved for tower precast & skyline masonry trim;
+/// `-1.0..-7.0` remain backwards-compatible with Conservatory `precast` tags.
+pub fn detail_surface_tag(kind: Option<&str>, options: Option<&serde_json::Value>) -> Option<f32> {
+    let interior = options
+        .and_then(|o| o.get("interior"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    match kind? {
+        "lm-victorian-woodwork" => Some(if interior { -2.2 } else { -2.0 }),
+        "lm-carved-limestone" => Some(-3.0),
+        "lm-oak-vertical" => Some(-8.0),
+        "lm-timber-plank" => Some(-9.0),
+        "lm-lime-plaster" => Some(-10.0),
+        "lm-cedar-shingle" => Some(-11.0),
+        "lm-forged-iron" => Some(-12.0),
+        "lm-basalt-rockery" => Some(-13.0),
+        "lm-terracotta" => Some(-14.0),
+        "lm-redwood-bench" => Some(-15.0),
+        "lm-park-concrete" => Some(-16.0),
+        "lm-aged-brick" => Some(-17.0),
+        "lm-sail-canvas" => Some(-18.0),
+        "park-bridge-rustic" => Some(-19.0),
+        "park-bridge-roman" => Some(-20.0),
+        "park-bridge-cobble" => Some(-21.0),
+        "park-bridge-brick" => Some(-22.0),
+        _ => None,
+    }
+}
+
 pub fn surface_code(kind: Option<&str>) -> u32 {
+    if detail_surface_tag(kind, None).is_some() {
+        return SURFACE_PRECAST;
+    }
     match kind {
         Some("painted-steel") => SURFACE_PAINTED_STEEL,
         Some("concrete") => SURFACE_CONCRETE,
@@ -94,6 +138,13 @@ pub fn surface_code(kind: Option<&str>) -> u32 {
         Some("precast") => SURFACE_PRECAST,
         Some("fin-curtain") => SURFACE_FIN_CURTAIN,
         Some("gilded-cladding") => SURFACE_GILDED_CLADDING,
+        Some("inland-water") => SURFACE_LAKE,
+        Some("park-trail") => SURFACE_PARK_TRAIL,
+        Some("garden-soil") => SURFACE_GARDEN_SOIL,
+        Some("lake-littoral") => SURFACE_LITTORAL,
+        Some("park-path" | "park-polo-track") => SURFACE_PARK_PATH,
+        Some("lake-stone") => SURFACE_LAKE_STONE,
+        Some("park-masonry") => SURFACE_PARK_STONE,
         Some("authored") => SURFACE_AUTHORED,
         _ => SURFACE_NONE,
     }
@@ -163,10 +214,23 @@ pub fn material(m: &eo_landmarks::data::Material, anchor: [f64; 2], landmark: bo
         // the precast surface's panel bay and storey (its
         // `surfaceOptions`, else the JS defaults) ride in two words a
         // vertex-colour material does not read (they are the kit's roughness
-        // flattening and the thin glazing's absorption).
+        // flattening and the thin glazing's absorption). Named `"lm-*"` PBR
+        // tags share the negative sentinel range (`-2.0..-18.0`) and carry an
+        // optional `floorY` (falling back to `storeyM`, else `0.0`).
         let o = m.surface_options.as_ref();
-        g.rough_flatten = o.and_then(|o| o["bayM"].as_f64()).unwrap_or(2.0) as f32;
-        g.thin_absorption = o.and_then(|o| o["storeyM"].as_f64()).unwrap_or(3.9) as f32;
+        if let Some(tag) = detail_surface_tag(m.surface.as_deref(), o) {
+            g.rough_flatten = tag;
+            g.thin_absorption = o
+                .and_then(|o| o.get("floorY").or_else(|| o.get("storeyM")))
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0) as f32;
+        } else {
+            g.rough_flatten = o.and_then(|o| o["bayM"].as_f64()).unwrap_or(2.0) as f32;
+            g.thin_absorption = o
+                .and_then(|o| o.get("storeyM").or_else(|| o.get("floorY")))
+                .and_then(|v| v.as_f64())
+                .unwrap_or(3.9) as f32;
+        }
     }
     let kind = surface_code(m.surface.as_deref());
     if (kind == SURFACE_PAINTED_STEEL || kind == SURFACE_CONCRETE) && m.surface_options.as_ref().is_some_and(|o| o["bridge"] == serde_json::json!(true)) {
@@ -175,6 +239,18 @@ pub fn material(m: &eo_landmarks::data::Material, anchor: [f64; 2], landmark: bo
         g.rough_flatten = 1.0;
     }
     let o = m.surface_options.as_ref();
+    if kind == SURFACE_PARK_PATH {
+        // Finishes 0..5 are the trail inventory. The surveyed cycle track has
+        // a different asphalt reflectance but uses the same shoulder and scan.
+        g.rough_flatten = if m.surface.as_deref() == Some("park-polo-track") { 6.0 } else { 0.0 };
+    }
+    if kind == SURFACE_PARK_TRAIL {
+        g.rough_flatten = o.and_then(|o| o["finish"].as_u64()).unwrap_or(0) as f32;
+        if let Some(tint) = o.and_then(|o| o["verge_tint"].as_array()).filter(|v| v.len()==3) {
+            g.base = std::array::from_fn(|i| tint.get(i).and_then(|c|c.as_f64()).unwrap_or(1.0) as f32);
+            g.thin_absorption = 1.0;
+        }
+    }
     if kind == SURFACE_AUTHORED {
         g.rough_flatten = o.and_then(|o| o["facade"].as_f64()).unwrap_or(0.0) as f32;
         g.thin_absorption = o.and_then(|o| o["originY"].as_f64()).unwrap_or(0.0) as f32;
@@ -623,9 +699,23 @@ pub fn landmarks_constants_wgsl() -> String {
     let ps = &k["painted-steel"];
     let plate = eo_landmarks::data::pair(ps, "plateM");
     let mut s = String::from("\n// generated by landmarks.rs landmarks_constants_wgsl (eo-landmarks data/landmarks-js.json, the JS tables)\n");
+    for (i, [r,g,b]) in eo_landmarks::ground_cover::lawn_palette().into_iter().enumerate() {
+        s.push_str(&format!("const LM_LAWN_{i}: vec3<f32> = vec3<f32>({r:.6}, {g:.6}, {b:.6});\n"));
+    }
     for (name, v) in [
         ("LM_F_LANDMARK", format!("{}u", F_LANDMARK)),
         ("LM_F_WET_GROUND", format!("{}u", F_WET_GROUND)),
+        ("LM_LAKE", format!("{}u", SURFACE_LAKE)),
+        ("LM_GARDEN_SOIL", format!("{}u", SURFACE_GARDEN_SOIL)),
+        ("LM_PARK_PATH", format!("{}u", SURFACE_PARK_PATH)),
+        ("LM_LAKE_STONE", format!("{}u", SURFACE_LAKE_STONE)),
+        ("LM_LITTORAL", format!("{}u", SURFACE_LITTORAL)),
+        ("LM_PARK_TRAIL", format!("{}u", SURFACE_PARK_TRAIL)),
+        ("LM_PARK_STONE", format!("{}u", SURFACE_PARK_STONE)),
+        ("LM_PARK_BRIDGE_RUSTIC", f(-19.0)),
+        ("LM_PARK_BRIDGE_ROMAN", f(-20.0)),
+        ("LM_PARK_BRIDGE_COBBLE", f(-21.0)),
+        ("LM_PARK_BRIDGE_BRICK", f(-22.0)),
         ("LM_SURFACE_SHIFT", format!("{}u", SURFACE_SHIFT)),
         ("LM_SURFACE_HIGH_SHIFT", format!("{}u", SURFACE_HIGH_SHIFT)),
         ("LM_SEA_LEVEL_Y", f(js.sea_level_y)),
@@ -1004,11 +1094,34 @@ pub fn city_wgsl() -> String {
     landmarks_constants_wgsl() + &authored_constants_wgsl() + include_str!("landmarks_surface.wgsl") + include_str!("shore_surface.wgsl")
 }
 
+/// Contiguous index slice of wire members belonging to one bridge/landmark group,
+/// paired with a conservative world-space AABB for CPU frustum culling.
+#[derive(Clone, Copy, Debug)]
+struct WireRange {
+    first_index: u32,
+    index_count: u32,
+    min: [f32; 3],
+    max: [f32; 3],
+}
+
+fn wire_box_in_frustum(min: [f32; 3], max: [f32; 3], planes: &[[f32; 4]; 6]) -> bool {
+    for pl in planes {
+        let vx = if pl[0] >= 0.0 { max[0] } else { min[0] };
+        let vy = if pl[1] >= 0.0 { max[1] } else { min[1] };
+        let vz = if pl[2] >= 0.0 { max[2] } else { min[2] };
+        if pl[0] * vx + pl[1] * vy + pl[2] * vz + pl[3] < 0.0 {
+            return false;
+        }
+    }
+    true
+}
+
 /// The wire members on the GPU.
 pub struct LandmarksGpu {
     vbuf: wgpu::Buffer,
     ibuf: wgpu::Buffer,
     index_count: u32,
+    ranges: Vec<WireRange>,
     pipeline: wgpu::RenderPipeline,
     /// `BridgeFeatures::wires`: the members over the resolved frame (single
     /// sample, depth read only), instead of `pipeline` in the glass pass.
@@ -1086,7 +1199,7 @@ impl LandmarksGpu {
                 _ => {}
             }
         }
-        let src = format!("{}\nconst LM_WIRE_JOINTS: bool = {joints};\nconst LM_WIRE_ROUND: bool = {round};\nconst LM_WIRE_AERIAL_VERTEX: bool = {sky_vertex};\n{}", crate::look::city_shader_source(), include_str!("landmarks_wire.wgsl"));
+        let src = format!("{}\nconst LM_WIRE_JOINTS: bool = {joints};\nconst LM_WIRE_ROUND: bool = {round};\nconst LM_WIRE_AERIAL_VERTEX: bool = {sky_vertex};\n{}", crate::look::city_shader_source_wire(), include_str!("landmarks_wire.wgsl"));
         let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("landmarks_wire.wgsl"), source: wgpu::ShaderSource::Wgsl(src.into()) });
         let layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("landmark-wires-layout"), bind_group_layouts: &[Some(w.draw_bgl), Some(w.main_bgl), Some(&bgl)], immediate_size: 0 });
         let attrs = [
@@ -1155,8 +1268,42 @@ impl LandmarksGpu {
                 cache: None,
             })
         });
+        // Group contiguous index runs into spatial chunks (<= 512 triangles per chunk
+        // within each bridge LOD group) with conservative world-space AABBs so off-screen
+        // bridge spans are skipped on the CPU and the overlay pass is skipped altogether
+        // when no bridge span intersects the camera frustum.
+        const WIRE_CHUNK_INDICES: usize = 512 * 3;
+        let mut ranges: Vec<WireRange> = Vec::new();
+        let pad_margin = eo_landmarks::LandmarksJs::get().wire_drawn_radius_m.max(1.0) as f32 + 12.0;
+        let mut idx_pos = 0usize;
+        while idx_pos + 2 < w.indices.len() {
+            let start = idx_pos;
+            let grp = w.vertices[w.indices[idx_pos] as usize].group;
+            let (mut mn, mut mx) = ([f32::MAX; 3], [f32::MIN; 3]);
+            let mut max_r = 0.0f32;
+            while idx_pos + 2 < w.indices.len()
+                && idx_pos - start < WIRE_CHUNK_INDICES
+                && w.vertices[w.indices[idx_pos] as usize].group == grp
+            {
+                for k in 0..3 {
+                    let v = &w.vertices[w.indices[idx_pos + k] as usize];
+                    max_r = max_r.max(v.radius);
+                    for a in 0..3 {
+                        mn[a] = mn[a].min(v.pos[a]).min(v.axis[a]);
+                        mx[a] = mx[a].max(v.pos[a]).max(v.axis[a]);
+                    }
+                }
+                idx_pos += 3;
+            }
+            let pad = max_r.max(pad_margin);
+            for a in 0..3 {
+                mn[a] -= pad;
+                mx[a] += pad;
+            }
+            ranges.push(WireRange { first_index: start as u32, index_count: (idx_pos - start) as u32, min: mn, max: mx });
+        }
         let bytes = vbuf.size() + ibuf.size();
-        Some(Self { vbuf, ibuf, index_count: w.indices.len() as u32, pipeline, overlay, bg, bytes })
+        Some(Self { vbuf, ibuf, index_count: w.indices.len() as u32, ranges, pipeline, overlay, bg, bytes })
     }
 
     /// The members are drawn after the atmosphere (`draw_overlay`) rather than in the glass pass.
@@ -1164,15 +1311,41 @@ impl LandmarksGpu {
         self.overlay.is_some()
     }
 
+    /// Whether any bridge wire group intersects the given camera frustum planes.
+    pub fn any_overlay_visible(&self, planes: Option<&[[f32; 4]; 6]>) -> bool {
+        if self.overlay.is_none() {
+            return false;
+        }
+        match planes {
+            Some(pl) if !self.ranges.is_empty() => self.ranges.iter().any(|r| wire_box_in_frustum(r.min, r.max, pl)),
+            _ => self.index_count > 0,
+        }
+    }
+
     /// In a single-sample pass over the resolved frame whose groups 0 and 1
-    /// are the city's: the members at every distance (`lm_wire2_fs`).
-    pub fn draw_overlay(&self, pass: &mut wgpu::RenderPass<'_>) {
+    /// are the city's: only the wire groups whose AABB intersects `planes`.
+    pub fn draw_overlay_visible(&self, pass: &mut wgpu::RenderPass<'_>, planes: Option<&[[f32; 4]; 6]>) {
         let Some(p) = &self.overlay else { return };
         pass.set_pipeline(p);
         pass.set_bind_group(2, &self.bg, &[]);
         pass.set_vertex_buffer(0, self.vbuf.slice(..));
         pass.set_index_buffer(self.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-        pass.draw_indexed(0..self.index_count, 0, 0..1);
+        match planes {
+            Some(pl) if !self.ranges.is_empty() => {
+                for r in &self.ranges {
+                    if wire_box_in_frustum(r.min, r.max, pl) {
+                        pass.draw_indexed(r.first_index..r.first_index + r.index_count, 0, 0..1);
+                    }
+                }
+            }
+            _ => pass.draw_indexed(0..self.index_count, 0, 0..1),
+        }
+    }
+
+    /// In a single-sample pass over the resolved frame whose groups 0 and 1
+    /// are the city's: the members at every distance (`lm_wire2_fs`).
+    pub fn draw_overlay(&self, pass: &mut wgpu::RenderPass<'_>) {
+        self.draw_overlay_visible(pass, None);
     }
 
     /// Inside a city or water pass whose groups 0 and 1 are the city's: the
@@ -1277,5 +1450,59 @@ mod bridge_pavement_tests {
             }
         }
         assert!(left > 0 && right > 0, "road coordinates at curb vertices: left {left}, right {right}");
+    }
+
+    #[test]
+    fn detail_surface_tags_route_cleanly_without_colliding_with_precast_or_park_codes() {
+        let cases = [
+            ("lm-victorian-woodwork", None, -2.0_f32, 0.0_f32),
+            ("lm-victorian-woodwork", Some(serde_json::json!({ "interior": true, "floorY": 72.4 })), -2.2, 72.4),
+            ("lm-carved-limestone", Some(serde_json::json!({ "floorY": 19.2 })), -3.0, 19.2),
+            ("lm-oak-vertical", Some(serde_json::json!({ "floorY": 18.5 })), -8.0, 18.5),
+            ("lm-timber-plank", Some(serde_json::json!({ "floorY": 18.5 })), -9.0, 18.5),
+            ("lm-lime-plaster", Some(serde_json::json!({ "floorY": 18.5 })), -10.0, 18.5),
+            ("lm-cedar-shingle", Some(serde_json::json!({ "floorY": 18.5 })), -11.0, 18.5),
+            ("lm-forged-iron", None, -12.0, 0.0),
+            ("lm-basalt-rockery", None, -13.0, 0.0),
+            ("lm-terracotta", None, -14.0, 0.0),
+            ("lm-redwood-bench", None, -15.0, 0.0),
+            ("lm-park-concrete", Some(serde_json::json!({ "floorY": 69.0 })), -16.0, 69.0),
+            ("lm-aged-brick", Some(serde_json::json!({ "floorY": 18.5 })), -17.0, 18.5),
+            ("lm-sail-canvas", None, -18.0, 0.0),
+            ("park-bridge-rustic", Some(serde_json::json!({ "floorY": 81.2 })), -19.0, 81.2),
+            ("park-bridge-roman", Some(serde_json::json!({ "floorY": 81.2 })), -20.0, 81.2),
+            ("park-bridge-cobble", Some(serde_json::json!({ "floorY": 81.2 })), -21.0, 81.2),
+            ("park-bridge-brick", Some(serde_json::json!({ "floorY": 81.2 })), -22.0, 81.2),
+        ];
+        for (tag, opts, expected_id, expected_floor) in cases {
+            assert_eq!(surface_code(Some(tag)), SURFACE_PRECAST, "{tag}");
+            let m = eo_landmarks::data::Material {
+                roughness: 0.62,
+                metalness: 0.25,
+                env_class: "facade-masonry".into(),
+                surface: Some(tag.into()),
+                draw: None,
+                wire: false,
+                surface_options: opts,
+            };
+            let g = material(&m, [10.0, 20.0], true);
+            assert_eq!(g.flags & surface_flags(15), surface_flags(SURFACE_PRECAST), "{tag}");
+            assert!((g.rough_flatten - expected_id).abs() < 1e-5, "{tag}: got {}", g.rough_flatten);
+            assert!((g.thin_absorption - expected_floor).abs() < 1e-4, "{tag}: floor got {}", g.thin_absorption);
+            assert!((g.params[0] - 0.62).abs() < 1e-5 && (g.params[1] - 0.25).abs() < 1e-5);
+        }
+        // Existing skyline masonry trim (bayM=0) and tower precast (bayM>0) remain untouched.
+        let trim = eo_landmarks::data::Material {
+            roughness: 0.8,
+            metalness: 0.0,
+            env_class: "facade-masonry".into(),
+            surface: Some("precast".into()),
+            draw: None,
+            wire: false,
+            surface_options: Some(serde_json::json!({ "bayM": 0.0, "storeyM": 0.0 })),
+        };
+        let gt = material(&trim, [0.0, 0.0], true);
+        assert_eq!(gt.rough_flatten, 0.0);
+        assert_eq!(gt.thin_absorption, 0.0);
     }
 }

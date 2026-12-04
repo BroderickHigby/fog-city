@@ -26,6 +26,7 @@
 use crate::World;
 use anyhow::{Result, anyhow};
 use eo_audio::city::{self, CityInput, Director, Menu, Place, PlayerAudio, Surface, Weather};
+use eo_audio::animals::{Animal, AnimalSounds, Kind};
 use eo_audio::{Engine, Listener, Output};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -248,20 +249,40 @@ pub fn weather_of(w: &eo_sky::WeatherState) -> Weather {
 }
 
 /// The simulated cars within reach of `eye` and the walkers near it.
-pub fn cars_near<'a>(bufs: impl Iterator<Item = &'a eo_sim::output::AgentBuffer>, eye: [f32; 3], elevation: &eo_data::ElevationGrid, out: &mut Vec<city::Car>) -> f32 {
+/// When `physical` carries a live contact-physics pose for a car's `(region, id)`
+/// key, horns and engine sounds originate from that physical position and velocity.
+pub fn cars_near<'a>(
+    bufs: impl Iterator<Item = &'a eo_sim::output::AgentBuffer>,
+    eye: [f32; 3],
+    elevation: &eo_data::ElevationGrid,
+    physical: Option<&eo_agents::feed::TrafficPoses>,
+    out: &mut Vec<city::Car>,
+) -> f32 {
     out.clear();
     let mut walkers = 0.0;
     let r2 = CAR_RADIUS_M * CAR_RADIUS_M;
-    for b in bufs {
+    for (ri, b) in bufs.enumerate() {
         for v in &b.vehicles {
-            let (x, z) = ((b.origin[0] + v.pos[0] as f64) as f32, (b.origin[1] + v.pos[2] as f64) as f32);
-            let (dx, dz) = (x - eye[0], z - eye[2]);
-            if dx * dx + dz * dz > r2 {
-                continue;
-            }
-            let y = elevation.ground(x as f64, z as f64) as f32 + 0.6;
-            let (s, c) = v.heading.sin_cos();
-            out.push(city::Car { id: v.id, pos: [x, y, z], vel: [s * v.speed, 0.0, c * v.speed], speed: v.speed, kind: v.kind as u8, horn: v.flags & eo_sim::output::FLAG_HORN != 0 });
+            if v.kind == eo_sim::output::KIND_BICYCLE { continue; } // pedal cycles have no engine
+            let key = ((ri as u64) << 32) | u64::from(v.id);
+            let (pos, vel, speed) = if let Some(&(p, rot, spd)) = physical.and_then(|m| m.get(&key)) {
+                let (dx, dz) = (p[0] - eye[0], p[2] - eye[2]);
+                if dx * dx + dz * dz > r2 {
+                    continue;
+                }
+                let fwd = glam::Quat::from_array(rot) * glam::Vec3::Z;
+                ([p[0], p[1] + 0.6, p[2]], [fwd.x * spd, fwd.y * spd, fwd.z * spd], spd.abs())
+            } else {
+                let (x, z) = ((b.origin[0] + v.pos[0] as f64) as f32, (b.origin[1] + v.pos[2] as f64) as f32);
+                let (dx, dz) = (x - eye[0], z - eye[2]);
+                if dx * dx + dz * dz > r2 {
+                    continue;
+                }
+                let y = elevation.ground(x as f64, z as f64) as f32 + 0.6;
+                let (s, c) = v.heading.sin_cos();
+                ([x, y, z], [s * v.speed, 0.0, c * v.speed], v.speed)
+            };
+            out.push(city::Car { id: v.id, pos, vel, speed, kind: v.kind as u8, horn: v.flags & eo_sim::output::FLAG_HORN != 0 });
         }
         for p in &b.walkers {
             let (dx, dz) = ((b.origin[0] + p.pos[0] as f64) as f32 - eye[0], (b.origin[1] + p.pos[2] as f64) as f32 - eye[2]);
@@ -277,6 +298,7 @@ pub fn cars_near<'a>(bufs: impl Iterator<Item = &'a eo_sim::output::AgentBuffer>
 pub fn player_audio(p: &eo_player::Player, cw: &eo_player::world::CollisionWorld, surface: Surface) -> PlayerAudio {
     use eo_player::Mode;
     match p.mode {
+        Mode::Boating(_) | Mode::Cycling(_) => PlayerAudio::None,
         Mode::OnFoot => {
             let f = p.character.feet();
             PlayerAudio::OnFoot(city::Foot { feet: [f.x as f32, f.y as f32, f.z as f32], speed: p.ground_speed as f32, grounded: p.character.grounded, crouched: p.character.crouched, surface })
@@ -312,19 +334,20 @@ pub struct FrameIn<'a> {
     pub elevation: &'a eo_data::ElevationGrid,
     pub ui: u32,
     pub menu: Menu,
+    pub radio_audible: bool,
 }
 
 impl<'a> FrameIn<'a> {
     /// The free camera with the simulation (the fly-through and the bench).
     pub fn camera(cam: &eo_render::camera::Camera, dt: f64, agents: &'a mut crate::agents::AgentRuntime, renderer: &'a eo_render::Renderer, elevation: &'a eo_data::ElevationGrid) -> Self {
-        FrameIn { dt, eye: cam.eye.to_array(), forward: cam.forward().to_array(), player: None, agents: Some(agents), renderer: Some(renderer), elevation, ui: 0, menu: Menu::None }
+        FrameIn { dt, eye: cam.eye.to_array(), forward: cam.forward().to_array(), player: None, agents: Some(agents), renderer: Some(renderer), elevation, ui: 0, menu: Menu::None, radio_audible: false }
     }
 
     /// `--play`: the player's camera, the player, the simulation.
     #[allow(clippy::too_many_arguments)]
     pub fn player(view: &eo_player::CameraView, dt: f64, player: &'a eo_player::Player, cw: &'a eo_player::world::CollisionWorld, agents: &'a mut crate::agents::AgentRuntime, renderer: &'a eo_render::Renderer, elevation: &'a eo_data::ElevationGrid) -> Self {
         let f = view.forward.normalize_or(glam::DVec3::Z);
-        FrameIn { dt, eye: [view.eye.x as f32, view.eye.y as f32, view.eye.z as f32], forward: [f.x as f32, f.y as f32, f.z as f32], player: Some((player, cw)), agents: Some(agents), renderer: Some(renderer), elevation, ui: 0, menu: Menu::None }
+        FrameIn { dt, eye: [view.eye.x as f32, view.eye.y as f32, view.eye.z as f32], forward: [f.x as f32, f.y as f32, f.z as f32], player: Some((player, cw)), agents: Some(agents), renderer: Some(renderer), elevation, ui: 0, menu: Menu::None, radio_audible: false }
     }
 
     /// `--ui`: the interface over the fly camera (no simulation there).
@@ -334,7 +357,7 @@ impl<'a> FrameIn<'a> {
             eo_ui::Screen::Pause => Menu::Paused,
             eo_ui::Screen::Title | eo_ui::Screen::Loading => Menu::Title,
         };
-        FrameIn { dt, eye: cam.eye.to_array(), forward: cam.forward().to_array(), player: None, agents: None, renderer: Some(renderer), elevation, ui, menu }
+        FrameIn { dt, eye: cam.eye.to_array(), forward: cam.forward().to_array(), player: None, agents: None, renderer: Some(renderer), elevation, ui, menu, radio_audible: false }
     }
 }
 
@@ -345,7 +368,9 @@ pub struct AudioRuntime {
     place_rx: Option<Receiver<PlaceGrid>>,
     probe: Option<SurfaceProbe>,
     cars: Vec<city::Car>,
-    pub volume: f32,
+    volume: f32,
+    music_volume: f32,
+    radio: Option<eo_audio::radio::Radio>,
     time: f64,
     /// Render-thread time of each frame, ms (the bench reports it per path).
     pub cost_ms: Vec<f64>,
@@ -354,6 +379,120 @@ pub struct AudioRuntime {
     pub commands: Vec<f64>,
     /// (`--audio-cues`) what feeds the director's world cues; None without it.
     cues: Option<CueFeed>,
+    /// (`--npc-life` dogs, `--pigeons`; `--no-animal-sounds` off) the animals'
+    /// sounds from their clips; None with no animal drawn.
+    animals: Option<AnimalSounds>,
+    /// The animals this frame (kept to reuse its memory).
+    animal_list: Vec<Animal>,
+}
+
+/// (`--npc-life` dogs, `--pigeons`) The shipped animal sounds' manifest
+/// (written by `scripts/assets/animals/build-animal-sounds-v1.py`): the clips
+/// under `public/assets/animals/sfx`, each checked against it as the bank's
+/// are and added to the bank only while an animal is drawn.
+const ANIMAL_SOUNDS_JSON: &str = include_str!("../../assets/animal-sounds.json");
+
+/// (`--npc-life` dogs) The owner's own dog sounds' manifest (the paw steps,
+/// landings, slide and claw scrapes): made with a sound generator whose terms
+/// forbid handing the clips out as loose files, so the clips are never in the
+/// public repository. They are read from eo-data `external::ANIMAL_SFX`
+/// (`external/animal-sfx`, filled from the private asset store by
+/// `build-animal-sounds-v1.py --fetch`) when that folder is here.
+const ANIMAL_SOUNDS_OWNER_JSON: &str = include_str!("../../assets/animal-sounds-owner.json");
+
+/// The animal sounds' folder under the repository.
+fn animal_sounds_dir(repo: &std::path::Path) -> std::path::PathBuf {
+    repo.join("public").join("assets").join("animals").join("sfx")
+}
+
+/// The animal sound sets to add to the bank: the shipped one, and the owner's
+/// when its folder is here (without it, one line: the dogs' steps tap with
+/// the shipped paws, their landings, slide and scrapes are silent).
+fn animal_manifests(repo: &std::path::Path) -> Vec<(eo_audio::bank::Manifest, std::path::PathBuf)> {
+    let read = |json: &str, what: &str| match serde_json::from_str::<eo_audio::bank::Manifest>(json) {
+        Ok(m) => Some(m),
+        Err(e) => {
+            eprintln!("audio: {what} manifest unreadable ({e})");
+            None
+        }
+    };
+    let mut v = vec![];
+    if let Some(m) = read(ANIMAL_SOUNDS_JSON, "animal sounds") {
+        v.push((m, animal_sounds_dir(repo)));
+    }
+    match eo_data::external::ANIMAL_SFX.root() {
+        Some(dir) if dir.is_dir() => {
+            if let Some(m) = read(ANIMAL_SOUNDS_OWNER_JSON, "owner's dog sounds") {
+                v.push((m, dir));
+            }
+        }
+        dir => eprintln!(
+            "audio: the owner's dog sounds are not at {} (set {} or run `scripts/assets/animals/build-animal-sounds-v1.py --fetch`); the dogs' steps tap with the shipped paws, their landings, slide and scrapes are silent",
+            dir.map_or("no folder".into(), |d| d.display().to_string()),
+            eo_data::external::ANIMAL_SFX.env
+        ),
+    }
+    v
+}
+
+/// (`--npc-life` dogs) The dogs the feed drew, as the animals' sounds take them.
+pub fn dog_animals(dogs: &[eo_agents::feed::DogSound], out: &mut Vec<Animal>) {
+    out.extend(dogs.iter().map(|d| Animal { key: d.key, kind: Kind::Dog, pos: d.pos, vel: d.vel, clip: d.clip, t: d.t, len: d.len, weight: d.weight, group: 0 }));
+}
+
+/// (`--pigeons`) The flocks' birds: on the ground at the sim's ground height,
+/// their clip, their flock (a flock's takeoff sounds as one).
+pub fn bird_animals(birds: &[eo_sim::fauna::BirdInstance], out: &mut Vec<Animal>) {
+    for b in birds {
+        let y = if b.on_ground() { b.ground_y } else { b.pos[1] };
+        if !(b.pos[0].is_finite() && b.pos[2].is_finite() && y.is_finite()) {
+            continue;
+        }
+        out.push(Animal { key: (1 << 63) | b.id as u64, kind: Kind::Pigeon, pos: [b.pos[0], y, b.pos[2]], vel: [0.0; 3], clip: b.clip, t: 0.0, len: 0.0, weight: 1.0, group: b.flock });
+    }
+}
+
+fn saved_settings() -> eo_ui::settings::Settings {
+    eo_ui::settings::default_path()
+        .map(|path| eo_ui::settings::Settings::load(&path))
+        .unwrap_or_default()
+}
+
+/// Online play has no city audio engine. Open its radio output on first use.
+pub struct RadioOutput {
+    engine: Engine,
+    radio: eo_audio::radio::Radio,
+    volume: f32,
+}
+
+impl RadioOutput {
+    pub fn start() -> Option<Self> {
+        let output = Output::from_args(Output::Device);
+        if output == Output::Off {
+            return None;
+        }
+        let _ = eo_audio::WORKER_STARTED.set(eo_render::hitch::worker_started);
+        let settings = saved_settings();
+        let mut engine = Engine::start_with_radio(output, None, false, true);
+        engine.send(eo_audio::Cmd::Master(settings.audio_volume as f32));
+        Some(Self {
+            engine,
+            radio: eo_audio::radio::Radio::default(),
+            volume: settings.audio_mix.music as f32,
+        })
+    }
+
+    pub fn cycle(&mut self) {
+        self.radio.cycle(&self.engine);
+    }
+
+    pub fn frame(&mut self, dt: f32, audible: bool) {
+        self.radio.frame(&mut self.engine, dt, audible, self.volume);
+    }
+
+    pub fn label(&self) -> &str {
+        self.radio.label(&self.engine)
+    }
 }
 
 /// (`--audio-cues`) The source id of the market's sliding doors (a cue's cooldown is per source).
@@ -439,18 +578,30 @@ impl AudioRuntime {
     /// `default`: `Output::Device` for the windowed game, `Output::Null` for benches
     /// (`--no-audio` and `--audio-null` on the command line override it; a bench is
     /// never given the device). `audio_cues`: `--audio-cues`.
-    pub fn start(world: &World, default: Output, audio_cues: bool) -> AudioRuntime {
+    pub fn start(world: &World, default: Output, args: &crate::Args) -> AudioRuntime {
+        Self::start_inner(world, default, args, false)
+    }
+
+    pub fn start_car_audio(world: &World, args: &crate::Args) -> AudioRuntime {
+        Self::start_inner(world, Output::Device, args, true)
+    }
+
+    fn start_inner(world: &World, default: Output, args: &crate::Args, car_radio: bool) -> AudioRuntime {
+        let audio_cues = args.audio_cues;
         let output = Output::from_args(default);
         // The audio's worker threads lower themselves as the streaming workers do (the device callback is left alone).
         let _ = eo_audio::WORKER_STARTED.set(eo_render::hitch::worker_started);
         let root = eo_audio::bank::Bank::root_from_env();
         if output != Output::Off && root.is_none() {
-            eprintln!("audio: no sound bank (no copy at {}; silent)", eo_data::external::AUDIO.looked_in());
+            eprintln!("audio: no world sound bank (no copy at {})", eo_data::external::AUDIO.looked_in());
         }
         if let (true, Some(r)) = (output != Output::Off, &root) {
             eprintln!("audio: sound bank from {}", r.display());
         }
-        let engine = Engine::start_with(output, root, audio_cues); // (`--audio-cues`) the procedural cues' clips
+        // (`--npc-life` dogs, `--pigeons`) their sounds, while they are drawn: the shipped clips join the bank.
+        let animals_on = output != Output::Off && args.animal_sounds && (args.npc.dogs() || args.pigeons);
+        let extra = if animals_on { animal_manifests(&world.paths.repo_root) } else { vec![] };
+        let engine = Engine::start_with_packs(output, root, audio_cues, extra, car_radio); // (`--audio-cues`) the procedural cues' clips
         let (tx, rx) = std::sync::mpsc::channel();
         if output != Output::Off {
             let (city, paths) = (world.city.clone(), world.paths.clone());
@@ -464,9 +615,16 @@ impl AudioRuntime {
                 .expect("spawn audio place grid");
         }
         let probe = (output != Output::Off).then(|| spawn_probe(world.street.as_ref().map(|s| s.world.clone()), world.paths.clone()));
-        let settings = eo_ui::settings::default_path().map(|p| eo_ui::settings::Settings::load(&p)).unwrap_or_default();
+        let settings = saved_settings();
         eprintln!("audio: output {}", output.name());
         let mut director = Director::new(0x5eed_a0d1);
+        if animals_on && args.pigeons {
+            director.pigeon_calls = 0.25; // (`--pigeons`) the flocks coo where they are; fewer unseen pigeons
+        }
+        if animals_on {
+            eprintln!("audio: animal sounds on (dogs {}, pigeons {}; --no-animal-sounds: off)", args.npc.dogs(), args.pigeons);
+        }
+        director.set_sfx_gain(settings.audio_mix.sfx as f32);
         // (`--audio-cues`) the world's cues; none without the switch (or with no output).
         let cues = (audio_cues && output != Output::Off).then(|| {
             director.enable_cues();
@@ -480,12 +638,16 @@ impl AudioRuntime {
             place_rx: Some(rx),
             probe,
             cars: vec![],
-            volume: (settings.audio_volume * settings.audio_mix.sfx) as f32,
+            volume: settings.audio_volume as f32,
+            music_volume: settings.audio_mix.music as f32,
+            radio: (car_radio && output != Output::Off).then(eo_audio::radio::Radio::default),
             time: 0.0,
             cost_ms: vec![],
             cpu_ms: vec![],
             commands: vec![],
             cues,
+            animals: animals_on.then(|| AnimalSounds::new(0xa71_5ead)),
+            animal_list: vec![],
         }
     }
 
@@ -496,9 +658,21 @@ impl AudioRuntime {
         }
     }
 
-    /// The interface's volume (master x the sound-effects mix).
+    /// Apply the master, sound effects and radio levels.
     pub fn set_volume(&mut self, s: &eo_ui::settings::Settings) {
-        self.volume = (s.audio_volume * s.audio_mix.sfx) as f32;
+        self.volume = s.audio_volume as f32;
+        self.music_volume = s.audio_mix.music as f32;
+        self.director.set_sfx_gain(s.audio_mix.sfx as f32);
+    }
+
+    pub fn cycle_radio(&mut self) {
+        if let Some(radio) = &mut self.radio {
+            radio.cycle(&self.engine);
+        }
+    }
+
+    pub fn radio_label(&self) -> Option<&str> {
+        self.radio.as_ref().map(|radio| radio.label(&self.engine))
     }
 
     /// Once a frame on the render thread.
@@ -515,20 +689,30 @@ impl AudioRuntime {
                 self.place_rx = None;
             }
         }
+        let want_animals = self.animals.is_some();
+        self.animal_list.clear();
         let walkers = match f.agents {
-            Some(a) => match a.sim.as_mut() {
-                Some(sim) => {
-                    let fr = sim.latest();
-                    if let (Some(feed), Some(c)) = (&mut self.cues, self.director.cues.as_deref_mut()) {
-                        feed.step(fr, f.elevation, c); // (`--audio-cues`)
+            Some(a) => {
+                if want_animals {
+                    dog_animals(&a.dog_sounds, &mut self.animal_list); // (`--npc-life` dogs)
+                }
+                match a.sim.as_mut() {
+                    Some(sim) => {
+                        let fr = sim.latest();
+                        if want_animals {
+                            bird_animals(&fr.fauna, &mut self.animal_list); // (`--pigeons`)
+                        }
+                        if let (Some(feed), Some(c)) = (&mut self.cues, self.director.cues.as_deref_mut()) {
+                            feed.step(fr, f.elevation, c); // (`--audio-cues`)
+                        }
+                        cars_near(fr.regions.iter(), f.eye, f.elevation, Some(&a.physical_traffic), &mut self.cars)
                     }
-                    cars_near(fr.regions.iter(), f.eye, f.elevation, &mut self.cars)
+                    None => {
+                        self.cars.clear();
+                        0.0
+                    }
                 }
-                None => {
-                    self.cars.clear();
-                    0.0
-                }
-            },
+            }
             None => {
                 self.cars.clear();
                 0.0
@@ -572,7 +756,15 @@ impl AudioRuntime {
             menu: f.menu,
             volume: self.volume,
         };
-        let n = self.director.frame(&mut self.engine, &input);
+        let mut n = self.director.frame(&mut self.engine, &input);
+        if let (Some(an), Some(bank)) = (&mut self.animals, self.engine.bank().cloned()) {
+            let before = self.engine.pending();
+            an.frame(&mut self.engine, &bank, f.eye, f.dt as f32, &self.animal_list);
+            n += self.engine.pending().saturating_sub(before);
+        }
+        if let Some(radio) = &mut self.radio {
+            radio.frame(&mut self.engine, f.dt as f32, f.radio_audible, self.music_volume);
+        }
         self.cost_ms.push(t0.elapsed().as_secs_f64() * 1e3);
         self.cpu_ms.push(eo_render::hitch::on_cpu_ms(c0, eo_render::hitch::thread_cycles()));
         self.commands.push(n as f64);
@@ -605,6 +797,13 @@ impl AudioRuntime {
             st.underruns.load(Ordering::Relaxed),
             st.refused_plays.load(Ordering::Relaxed),
         );
+        if let Some(a) = &self.animals {
+            let s = a.stats;
+            println!(
+                "    audio animals: one-shots {} (steps {}, barks {}, flock takeoffs {}, landings {}, coos {}); dogs breathing {}, flocks flying {}",
+                s.one_shots, s.steps, s.barks, s.takeoffs, s.landings, s.coos, s.breathing, s.flying
+            );
+        }
         let _ = name;
         self.cost_ms.clear();
         self.cpu_ms.clear();
@@ -618,6 +817,18 @@ impl AudioRuntime {
         }
         let (bank, fixed) = self.engine.memory_bytes();
         let b = self.engine.bank();
+        eo_render::devlog_msg!(
+            eo_render::devlog::Channel::Audio,
+            eo_render::devlog::Level::Info,
+            "audio output={} rate={}Hz clips={} streamed={} bank={:.1}MB load={:.0}ms refused={}",
+            self.engine.output.name(),
+            self.engine.rate.load(Ordering::Relaxed),
+            b.map(|b| b.clips.len()).unwrap_or(0),
+            b.map(|b| b.streamed).unwrap_or(0),
+            bank as f64 / 1e6,
+            b.map(|b| b.load_ms).unwrap_or(0.0),
+            b.map(|b| b.errors.len()).unwrap_or(0),
+        );
         println!(
             "audio: {} output at {} Hz; bank {} clips ({} streamed), decoded {:.1} MB + mixer/streams {:.1} MB; bank load {:.0} ms, {} refused clips",
             self.engine.output.name(),
@@ -647,6 +858,69 @@ fn on_cpu_summary(samples: impl Iterator<Item = f64>) -> String {
 }
 
 #[cfg(test)]
+mod animal_tests {
+    use super::*;
+
+    /// The feed, the sim and the audio number the animals' clips alike.
+    #[test]
+    fn the_animals_clips_are_numbered_alike() {
+        assert_eq!(eo_agents::feed::DOG_SOUND_CLIPS, eo_audio::animals::DOG_CLIPS);
+        for (i, name) in eo_audio::animals::BIRD_CLIPS.iter().enumerate() {
+            assert_eq!(format!("{:?}", eo_sim::fauna::BirdClip::from_u8(i as u8).unwrap()), *name);
+        }
+        assert!(eo_sim::fauna::BirdClip::from_u8(eo_audio::animals::BIRD_CLIPS.len() as u8).is_none());
+    }
+
+    /// The shipped dog sounds and the owner's hold every clip the dogs' cue
+    /// sheets name between them, each once; only CC0 clips are shipped, and
+    /// the owner's are the paw steps, landings, slide and scrapes (the ones
+    /// a clone without them can do without: steps fall back to the shipped paws).
+    #[test]
+    fn the_dog_sounds_are_split_shipped_and_owner_held() {
+        let shipped: eo_audio::bank::Manifest = serde_json::from_str(ANIMAL_SOUNDS_JSON).unwrap();
+        let owner: eo_audio::bank::Manifest = serde_json::from_str(ANIMAL_SOUNDS_OWNER_JSON).unwrap();
+        for id in eo_audio::animals::dog_clip_ids() {
+            let n = shipped.clips.iter().chain(&owner.clips).filter(|c| c.id == id).count();
+            assert_eq!(n, 1, "{id}: in {n} of the two manifests");
+        }
+        for c in &shipped.clips {
+            assert_eq!(c.licence, "CC0-1.0", "{} is shipped in the public repository", c.id);
+        }
+        for c in &owner.clips {
+            assert!(["dog-step", "dog-land", "dog-slide", "dog-scrape"].iter().any(|p| c.id.starts_with(p)), "{} is owner-held", c.id);
+            assert_ne!(c.licence, "CC0-1.0", "{}: a CC0 clip belongs in the shipped set", c.id);
+        }
+        // nothing of the owner's under the public folder.
+        let repo = eo_data::DataPaths::discover().unwrap().repo_root;
+        for c in &owner.clips {
+            assert!(!animal_sounds_dir(&repo).join(&c.path).exists(), "{} is under public/", c.path);
+        }
+    }
+
+    /// The shipped dog sounds load (each file matches its size and digest);
+    /// the owner's too, when their folder is here.
+    #[test]
+    fn the_dog_sounds_load() {
+        let repo = eo_data::DataPaths::discover().unwrap().repo_root;
+        let shipped: eo_audio::bank::Manifest = serde_json::from_str(ANIMAL_SOUNDS_JSON).unwrap();
+        let mut b = eo_audio::Bank::empty();
+        b.attach(&shipped, &animal_sounds_dir(&repo));
+        assert!(b.errors.is_empty(), "{:?}", b.errors);
+        assert_eq!(b.clips.len(), shipped.clips.len());
+        assert!(b.clips.iter().all(|c| c.data.is_some()), "every dog sound is decoded to memory");
+        match eo_data::external::ANIMAL_SFX.root().filter(|d| d.is_dir()) {
+            Some(dir) => {
+                let owner: eo_audio::bank::Manifest = serde_json::from_str(ANIMAL_SOUNDS_OWNER_JSON).unwrap();
+                b.attach(&owner, &dir);
+                assert!(b.errors.is_empty(), "{:?}", b.errors);
+                assert_eq!(b.clips.len(), shipped.clips.len() + owner.clips.len());
+            }
+            None => eprintln!("(the owner's dog sounds are not here: only the shipped set checked)"),
+        }
+    }
+}
+
+#[cfg(test)]
 mod timing_tests {
     use super::on_cpu_summary;
 
@@ -654,6 +928,35 @@ mod timing_tests {
     fn optional_cpu_counter_keeps_missing_readings_out_of_percentiles() {
         assert_eq!(on_cpu_summary([f64::NAN; 2].into_iter()), "unavailable");
         assert_eq!(on_cpu_summary([0.0, f64::NAN, 0.5, 1.0].into_iter()), "0.5000 / 1.0000 / 1.0000 ms");
+    }
+
+    #[test]
+    fn cars_near_overrides_horn_and_engine_pose_from_physical_traffic() {
+        use eo_sim::output::{AgentBuffer, AgentInstance, FLAG_HORN, KIND_SEDAN};
+        let paths = eo_data::DataPaths::discover().unwrap();
+        let elevation = eo_data::ElevationGrid::load(&paths).unwrap();
+        let buf = AgentBuffer {
+            origin: [100.0, 200.0],
+            vehicles: vec![
+                AgentInstance { id: 7, kind: KIND_SEDAN, pos: [1.0, 0.0, 2.0], heading: 0.0, speed: 5.0, flags: FLAG_HORN, ..Default::default() },
+                AgentInstance { id: 8, kind: KIND_SEDAN, pos: [5.0, 0.0, 6.0], heading: 0.0, speed: 4.0, flags: 0, ..Default::default() },
+            ],
+            ..Default::default()
+        };
+        let rot = glam::Quat::from_rotation_y(std::f32::consts::FRAC_PI_2).to_array();
+        let mut physical = eo_agents::feed::TrafficPoses::new();
+        physical.insert(7u64, ([120.0, 14.0, 230.0], rot, 9.5));
+        let mut cars = vec![];
+        super::cars_near(std::iter::once(&buf), [110.0, 15.0, 210.0], &elevation, Some(&physical), &mut cars);
+        assert_eq!(cars.len(), 2);
+        let c7 = cars.iter().find(|c| c.id == 7).unwrap();
+        assert_eq!(c7.pos, [120.0, 14.6, 230.0]);
+        assert!((c7.vel[0] - 9.5).abs() < 1e-4 && c7.vel[2].abs() < 1e-4);
+        assert!((c7.speed - 9.5).abs() < 1e-5);
+        assert!(c7.horn);
+        let c8 = cars.iter().find(|c| c.id == 8).unwrap();
+        assert_eq!((c8.pos[0], c8.pos[2]), (105.0, 206.0));
+        assert!((c8.speed - 4.0).abs() < 1e-5);
     }
 }
 
@@ -881,7 +1184,7 @@ fn render_main(raw: &[String], k: usize, process_start: Instant) -> Result<()> {
     let paths = eo_data::DataPaths::discover()?;
     let city = Arc::new(eo_data::City::load(&paths)?);
     let elevation = Arc::new(eo_data::ElevationGrid::load(&paths)?);
-    let street: Arc<eo_street::StreetWorld> = crate::streets::spawn(crate::streets::spawn_plan(), &city, &elevation).join().map_err(|_| anyhow!("street thread"))??;
+    let street: Arc<eo_street::StreetWorld> = crate::streets::spawn(crate::streets::spawn_plan(false), &city, &elevation).join().map_err(|_| anyhow!("street thread"))??;
     let land = eo_data::LandCover::load(&paths).ok();
     let grid = PlaceGrid::build(&city, land.as_ref());
     let root = eo_audio::bank::Bank::root_from_env().ok_or_else(|| anyhow!("no sound bank (no copy at {})", eo_data::external::AUDIO.looked_in()))?;
@@ -982,7 +1285,7 @@ fn render_main(raw: &[String], k: usize, process_start: Instant) -> Result<()> {
             // The game asks for the surface on a worker thread (a new street tile may need its surface built): not timed here either.
             let surface = surface_of(Some(street.as_ref()), land.as_ref(), player.character.feet().x, player.character.feet().z);
             let (t0, c0) = (Instant::now(), eo_render::hitch::thread_cycles());
-            let walkers = cars_near(world.regions.iter().map(|r| &r.out), eye, &elevation, &mut cars);
+            let walkers = cars_near(world.regions.iter().map(|r| &r.out), eye, &elevation, None, &mut cars);
             let ci = CityInput {
                 dt: dt as f32,
                 listener: Listener { pos: eye, forward: [fwd.x as f32, fwd.y as f32, fwd.z as f32], up: [0.0, 1.0, 0.0], vel: [0.0; 3] },

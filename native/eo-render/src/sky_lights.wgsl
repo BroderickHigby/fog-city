@@ -36,6 +36,9 @@ struct LtAgent {
     clip: u32,
 };
 
+// Mirrors agents_types.wgsl `AgModel` (eo-agents `GpuModel`, 144 bytes): it
+// reads the same buffer, so its stride must match field for field (agents.rs
+// test `every_model_mirror_is_the_agent_model`).
 struct LtModel {
     meshes: vec4<u32>,
     wheel: array<vec4<f32>, 4>,
@@ -45,6 +48,7 @@ struct LtModel {
     skeleton: u32,
     joints: u32,
     wheel_radius: f32,
+    driver_door: vec4<f32>,
     pad: vec4<u32>,
 };
 
@@ -131,6 +135,8 @@ struct ShopLamp {
     kind: u32,
 };
 @group(0) @binding(12) var<storage, read> lt_shops: array<ShopLamp>;
+// Deterministic nearest-first permutation of `lt_frame[0..n]` written by `lights_rank` before `lights_cluster`.
+@group(0) @binding(13) var<storage, read_write> lt_order: array<u32>;
 
 const LT_TILE_WORDS: u32 = 2048u;
 
@@ -138,7 +144,28 @@ const LT_SPRITE_REACH: f32 = 4000.0;
 const LT_SPRITE_CAP: u32 = 32768u;
 
 const LT_CAP: u32 = 32u;
+const LT_VEHICLE: u32 = 0u;
 const LT_PERSON: u32 = 1u;
+
+// Runtime feature bitmask carried in `lt.props.y` (exact integer in f32, zero `LtParams` size change):
+// bit 0 = props tiles resident, bit 1 = `--neon-lights`, bit 2 = neon far reach (220 m),
+// bit 3 = decoupled compute vehicle signal lights (`SkyOptions::vehicle_signal_lights`).
+const LT_FLAG_TILES_ANY: u32 = 1u;
+const LT_FLAG_NEON_ON: u32 = 2u;
+const LT_FLAG_NEON_FAR: u32 = 4u;
+const LT_FLAG_VEH_SIGNALS: u32 = 8u;
+
+fn lt_props_flags() -> u32 {
+    return u32(max(lt.props.y, 0.0) + 0.5);
+}
+
+fn lt_neon_on() -> bool {
+    return (lt_props_flags() & LT_FLAG_NEON_ON) != 0u;
+}
+
+fn lt_signal_lights_on() -> bool {
+    return (lt_props_flags() & LT_FLAG_VEH_SIGNALS) != 0u;
+}
 
 fn lt_rotate(q: vec4<f32>, v: vec3<f32>) -> vec3<f32> {
     let t = 2.0 * cross(q.xyz, v);
@@ -194,7 +221,7 @@ fn lt_bit(word: u32, bit: u32) -> bool {
 
 /// A props tile is resident where `p` stands: its real lamps are drawn there.
 fn lt_props_tile(p: vec3<f32>) -> bool {
-    if (lt.props.y < 0.5) {
+    if ((lt_props_flags() & LT_FLAG_TILES_ANY) == 0u) {
         return false;
     }
     let k = vec2<i32>(floor(p.xz / LT_TILE_M)) + vec2<i32>(128);
@@ -561,12 +588,12 @@ fn lights_agents(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let a = lt_agents[i];
     let m = lt_models[a.model];
-    if (m.model_class == LT_PERSON) {
+    if (m.model_class != LT_VEHICLE) {
         return;
     }
-    // A parked car (explicit LT_FLAG_PARKED under `--car-signals`, or legacy stopped/zero-speed)
+    // A parked car (explicit LT_FLAG_PARKED, or legacy stopped/zero-speed)
     // has its driving lamps off, while emergency strobes & dual hazards still emit ground spill.
-    let parked = (LT_CAR_SIGNALS && (a.flags & LT_FLAG_PARKED) != 0u) || (a.flags == 2u && a.speed == 0.0 && a.anim == 0.0);
+    let parked = ((a.flags & LT_FLAG_PARKED) != 0u) || (a.flags == 2u && a.speed == 0.0 && a.anim == 0.0);
     if (distance(a.pos, skyu.eye.xyz) > lt.scale.w + 20.0) {
         return;
     }
@@ -608,28 +635,18 @@ fn lights_agents(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     lt_rear_lamps(a, m); // (`--car-lamps`, agents_lamps.wgsl; nothing without it)
     // (round 2 integration) a car's rear lamps are lit once: by `--car-lamps` (each body's own
-    // lamps, agents_lamps.wgsl) where it is compiled in, else by `--rear-lamps` (from the bounds).
+    // lamps, agents_lamps.wgsl) where it is compiled in, else by `--rear-lamps` (decoupled from
+    // `agents_draw.wgsl` fragment shaders so it runs safely with `--tunnels` on Metal).
     if (RL_ON && (skyu.flags.x & RL_BIT) != 0u && !LT_CAR_LAMPS) {
         // (`--rear-lamps`) the tail lamps (SAE J585), the stop lamps while it brakes
         // (J586; the braking flag its drawn lenses light by, agents_draw.wgsl
-        // `ag_lamp`), each a light of the rear lamps' lobe (NT_REAR_KIND: eo-sky
-        // `lights::REAR_LOBE` on the surfaces and in the haze; the streaks take its
-        // cone) standing just behind the body's rear face (from its bounds: the
-        // half-diagonal less the half-width by the wheels' track and the half-height
-        // over the tyres' contact), so its own body and the road under it take none:
-        // red on the road behind, the kerb and the car behind, the wet street's
-        // streaks, the haze; no map, no sprite.
-        let hx = abs(fl.x) + 0.15;
-        let hy = max(m.center.y - (fl.y - m.wheel_radius), 0.0);
-        let hz = sqrt(max(m.radius * m.radius - hx * hx - hy * hy, 0.0));
-        let boxed = abs(fl.x) * 0.78 < 0.2;
-        let rz = select(m.center.z - hz - 0.05, m.center.z - m.radius * 0.85, boxed);
-        let rlat = select(max(hx - 0.2, lat), lat, boxed);
+        // `ag_lamp`), placed using per-body rear lamp / rear-axle coordinates (`lt_rear_lamp_at`).
+        let rp = lt_rear_lamp_at(m);
         let cd = select(RL_TAIL_CD, RL_STOP_CD, (a.flags & 1u) != 0u);
         for (var s = 0; s < 2; s = s + 1) {
             let side = select(-1.0, 1.0, s == 0);
             var r: SkyLight;
-            r.pos = a.pos + lt_rotate(a.rot, vec3<f32>(side * rlat, up + 0.12, rz) * a.scale);
+            r.pos = a.pos + lt_rotate(a.rot, vec3<f32>(side * rp.x, rp.y, rp.z) * a.scale);
             r.intensity = cd * lt.scale.y / RL_LOW_BEAM_PEAK_CD;
             r.color = RL_RED;
             r.range = sqrt(cd / RL_REACH_LUX);
@@ -704,6 +721,36 @@ fn lights_shops(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let p = lt_shops[i];
+    let is_neon = p.kind == SHOP_NEON_KIND || p.kind == SHOP_BOX_KIND;
+    if (is_neon) {
+        if (!lt_neon_on()) {
+            return;
+        }
+        let since = (lt.shops.z - p.open) - floor((lt.shops.z - p.open) / 24.0) * 24.0;
+        let level = select(p.security, 1.0, p.span >= 24.0 || since < p.span);
+        let reach = select(NEON_REACH_NEAR, NEON_REACH_FAR, (lt_props_flags() & LT_FLAG_NEON_FAR) != 0u);
+        if (level <= 0.0 || distance(p.pos, skyu.eye.xyz) > reach) {
+            return;
+        }
+        var l: SkyLight;
+        l.pos = p.pos;
+        l.intensity = p.candela * level * lt.shops.y;
+        l.color = p.colour;
+        l.range = p.range;
+        l.dir = p.dir;
+        l.cos_outer = -0.35;
+        l.cos_inner = 0.65;
+        l.kind = NEON_KIND;
+        l.size = p.area;
+        l.pad = 0.0;
+        if (lt_visible(l.pos, l.range)) {
+            lt_push(l);
+        }
+        return;
+    }
+    if (lt.shops.w <= 0.0) {
+        return;
+    }
     let since = (lt.shops.z - p.open) - floor((lt.shops.z - p.open) / 24.0) * 24.0;
     let level = select(p.security, 1.0, p.span >= 24.0 || since < p.span);
     if (level <= 0.0 || distance(p.pos, skyu.eye.xyz) > lt.shops.w) {
@@ -725,16 +772,105 @@ fn lights_shops(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
 }
 
-var<workgroup> lt_wcount: atomic<u32>;
+// ---- deterministic nearest-first light ranking & clustering (even without `--light-shadows`) ----
+// Eliminates froxel-grid block artefacts and frame-to-frame TAA flicker when >32 lights overlap
+// a cluster by sorting `lt_frame[0..n]` by priority tier (streetlamps/headlights -> shops/neon/
+// rear-lamps/signals -> bounce) and distance to the eye before filling each froxel deterministically.
+
+const LT_SHOP_RANK_M2: f32 = 1.0e7;
+
+fn lt_rank_key(l: SkyLight) -> vec4<u32> {
+    let d = l.pos - skyu.eye.xyz;
+    let tier1 = l.kind == SHOP_KIND || l.kind == NEON_KIND || l.kind == NT_SIGNAL_KIND || l.kind == NT_REAR_KIND || l.kind == LT_REAR_KIND || l.kind == 2u;
+    var d2 = select(dot(d, d), dot(d, d) + LT_SHOP_RANK_M2, tier1);
+    if (LT_LAMP_BOUNCE && l.kind == LT_BOUNCE_KIND) {
+        d2 = dot(d, d) + 2.0 * LT_SHOP_RANK_M2;
+    }
+    return vec4<u32>(bitcast<u32>(d2), bitcast<u32>(l.pos.x), bitcast<u32>(l.pos.y), bitcast<u32>(l.pos.z));
+}
+
+fn lt_rank_less(a: vec4<u32>, am: vec2<u32>, ai: u32, b: vec4<u32>, bm: vec2<u32>, bi: u32) -> bool {
+    for (var k = 0u; k < 4u; k = k + 1u) {
+        if (a[k] != b[k]) {
+            return a[k] < b[k];
+        }
+    }
+    if (am.x != bm.x) {
+        return am.x < bm.x;
+    }
+    if (am.y != bm.y) {
+        return am.y < bm.y;
+    }
+    return ai < bi;
+}
+
+/// Tightened cluster intersection test: vehicle headlights (`kind == 1`) project forward along
+/// `l.dir`, so culling against their forward bounding sphere (`center = pos + dir * 0.5 * r`,
+/// `radius = 0.55 * r`) cuts behind-car froxel overlap ~4x while covering the low-beam cone.
+fn lt_cluster_hit(l: SkyLight, lo: vec3<f32>, hi: vec3<f32>) -> bool {
+    let is_head = l.kind == 1u;
+    let center = select(l.pos, l.pos + l.dir * (0.5 * l.range), is_head);
+    let rad = select(l.range, 0.55 * l.range, is_head);
+    let v = lt_view(center);
+    let dd = v - clamp(v, lo, hi);
+    return dot(dd, dd) <= rad * rad;
+}
+
+var<workgroup> ltr_n: u32;
+var<workgroup> ltr_keys: array<vec4<u32>, 64>;
+var<workgroup> ltr_more: array<vec2<u32>, 64>;
+
+@compute @workgroup_size(64)
+fn lights_rank(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(local_invocation_index) lid: u32) {
+    if (lid == 0u) {
+        ltr_n = min(atomicLoad(&lt_count[0]), lt.counts.z);
+    }
+    let n = workgroupUniformLoad(&ltr_n);
+    if (n == 0u) {
+        return;
+    }
+    let i = gid.x;
+    var ka = vec4<u32>(0u);
+    var ma = vec2<u32>(0u);
+    if (i < n) {
+        let a = lt_frame[i];
+        ka = lt_rank_key(a);
+        ma = vec2<u32>(a.kind, bitcast<u32>(a.intensity));
+    }
+    var rank = 0u;
+    for (var base = 0u; base < n; base = base + 64u) {
+        let j = base + lid;
+        if (j < n) {
+            let b = lt_frame[j];
+            ltr_keys[lid] = lt_rank_key(b);
+            ltr_more[lid] = vec2<u32>(b.kind, bitcast<u32>(b.intensity));
+        }
+        workgroupBarrier();
+        if (i < n) {
+            let m = min(64u, n - base);
+            for (var k = 0u; k < m; k = k + 1u) {
+                if (lt_rank_less(ltr_keys[k], ltr_more[k], base + k, ka, ma, i)) {
+                    rank = rank + 1u;
+                }
+            }
+        }
+        workgroupBarrier();
+    }
+    if (i < n) {
+        lt_order[rank] = i;
+    }
+}
+
+var<workgroup> ltc_hits: array<u32, 64>;
 
 @compute @workgroup_size(64)
 fn lights_cluster(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_index) lid: u32) {
+    if (lid == 0u) {
+        ltr_n = min(atomicLoad(&lt_count[0]), lt.counts.z);
+    }
+    let n = workgroupUniformLoad(&ltr_n);
     let g = skyu.lights.yzw;
     let c = wid.x;
-    if (lid == 0u) {
-        atomicStore(&lt_wcount, 0u);
-    }
-    workgroupBarrier();
     let tx = c % g.x;
     let ty = (c / g.x) % g.y;
     let tz = c / (g.x * g.y);
@@ -750,41 +886,44 @@ fn lights_cluster(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocati
     let sy = skyu.cluster.z;
     let lo = vec3<f32>(min(x0 * z0, x0 * z1) * sx, min(y0 * z0, y0 * z1) * sy, z0);
     let hi = vec3<f32>(max(x1 * z0, x1 * z1) * sx, max(y1 * z0, y1 * z1) * sy, z1);
-    let n = min(atomicLoad(&lt_count[0]), lt.counts.z);
     let total = g.x * g.y * g.z;
-    // (`--shop-light`) the street lamps and vehicle lamps first, then the shop
-    // windows' lights in what room is left (none without them: one pass).
-    // (`--car-lamps`) the cars' rear lamps with them: they never take a street lamp's or a low beam's room.
-    let phases = select(1u, 2u, lt.shops.x > 0.0 || lt_bounce_on() || LT_CAR_LAMPS || LT_CAR_SIGNALS);
-    for (var phase = 0u; phase < phases; phase = phase + 1u) {
-        for (var i = lid; i < n; i = i + 64u) {
-            let l = lt_frame[i];
-            if (SG_ON && l.kind == NT_SIGNAL_KIND) {
-                // (`--signal-spill`) a signal's beam has no shadow: in the clusters it lit trunks,
-                // poles, sign backs and the next head (diffuse and specular) and glowed in the haze
-                // in front of a trunk that hides it. It stays out of them: its light shows only as
-                // its lens's image in the wet street (the streak list, sky_streaks.wgsl).
-                continue;
-            }
-            // (`--lamp-bounce`: the pools with the shops, last; `--car-lamps`, `--rear-lamps`, `--car-signals`: rear/signal lights after streetlamps/headlamps)
-            let late = l.kind == SHOP_KIND || (LT_LAMP_BOUNCE && l.kind == LT_BOUNCE_KIND) || (LT_CAR_LAMPS && l.kind == LT_REAR_KIND) || (LT_CAR_SIGNALS && l.kind == 2u) || ((SG_ON || RL_ON) && (l.kind == NT_SIGNAL_KIND || l.kind == NT_REAR_KIND));
-            if (phases == 2u && late != (phase == 1u)) {
-                continue;
-            }
-            let v = lt_view(l.pos);
-            let q = clamp(v, lo, hi);
-            let dd = v - q;
-            if (dot(dd, dd) <= l.range * l.range) {
-                let k = atomicAdd(&lt_wcount, 1u);
-                if (k < LT_CAP) {
-                    lt_clusters[total + c * LT_CAP + k] = i;
-                }
+    var count = 0u;
+    for (var base = 0u; base < n; base = base + 64u) {
+        let k = base + lid;
+        var hit = 0u;
+        var idx = 0u;
+        if (k < n) {
+            idx = lt_order[k];
+            let l = lt_frame[idx];
+            // (`--signal-spill`) a signal's beam has no shadow: it stays out of the clusters
+            // and shows as its lens's reflection in the wet street (`sky_streaks.wgsl`).
+            if (!(SG_ON && l.kind == NT_SIGNAL_KIND) && lt_cluster_hit(l, lo, hi)) {
+                hit = 1u;
             }
         }
+        ltc_hits[lid] = hit;
         workgroupBarrier();
+        for (var off = 1u; off < 64u; off = off * 2u) {
+            var s = ltc_hits[lid];
+            if (lid >= off) {
+                s = s + ltc_hits[lid - off];
+            }
+            workgroupBarrier();
+            ltc_hits[lid] = s;
+            workgroupBarrier();
+        }
+        let slot = count + ltc_hits[lid] - 1u;
+        if (hit == 1u && slot < LT_CAP) {
+            lt_clusters[total + c * LT_CAP + slot] = idx;
+        }
+        count = count + ltc_hits[63];
+        workgroupBarrier();
+        if (count >= LT_CAP) {
+            break;
+        }
     }
     if (lid == 0u) {
-        lt_clusters[c] = min(atomicLoad(&lt_wcount), LT_CAP);
+        lt_clusters[c] = min(count, LT_CAP);
         if (c == 0u) {
             // The luminaires' indirect draw: 12 vertices (lens + pool decal) x the frame's sprites.
             atomicStore(&lt_count[4], 12u);

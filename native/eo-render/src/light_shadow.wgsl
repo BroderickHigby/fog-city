@@ -208,6 +208,7 @@ struct LsAgMesh {
 @group(1) @binding(0) var<storage, read_write> ls_args: array<u32>;
 
 const LS_NONE: u32 = 0xffffffffu;
+const LS_VEHICLE: u32 = 0u;
 const LS_PERSON: u32 = 1u;
 const LS_MODE_LAMP: u32 = 0u;
 const LS_MODE_MOVING: u32 = 1u;
@@ -228,8 +229,10 @@ fn ls_view(p: vec3<f32>) -> vec3<f32> {
 /// (`--lamp-bounce`) A pool's bounce ranks after the shop windows.
 fn ls_key(l: LsLight) -> vec4<u32> {
     let d = l.pos - skyu.eye.xyz;
-    // (`--signal-spill`, `--rear-lamps`) a signal lens's or rear lamp's light ranks with the shop windows
-    var d2 = select(dot(d, d), dot(d, d) + LS_SHOP_RANK_M2, l.kind == SHOP_KIND || l.kind == NT_SIGNAL_KIND || l.kind == NT_REAR_KIND);
+    // (`--shop-light`, `--neon-lights`, `--signal-spill`, `--rear-lamps`, `--car-lamps`, `--car-signals`)
+    // secondary/accent local lights rank after streetlamps and headlights, nearest first among them.
+    let tier1 = l.kind == SHOP_KIND || l.kind == NEON_KIND || l.kind == NT_SIGNAL_KIND || l.kind == NT_REAR_KIND || l.kind == 8u || l.kind == 2u;
+    var d2 = select(dot(d, d), dot(d, d) + LS_SHOP_RANK_M2, tier1);
     if (LT_LAMP_BOUNCE && l.kind == LT_BOUNCE_KIND) {
         d2 = dot(d, d) + 2.0 * LS_SHOP_RANK_M2;
     }
@@ -335,11 +338,16 @@ fn ls_cluster(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_i
         if (k < n) {
             idx = ls_order[k];
             let l = ls_lights[idx];
-            let v = ls_view(l.pos);
+            // Tighten headlight cluster culling to forward bounding sphere (`center = pos + dir * 0.5 * r`,
+            // `radius = 0.55 * r`), matching `sky_lights.wgsl::lt_cluster_hit` and cutting behind-car overlap ~4x.
+            let is_head = l.kind == 1u;
+            let center = select(l.pos, l.pos + l.dir * (0.5 * l.range), is_head);
+            let rad = select(l.range, 0.55 * l.range, is_head);
+            let v = ls_view(center);
             let dd = v - clamp(v, lo, hi);
             // (`--signal-spill`) a signal's lens stays out of the clusters (sky_lights.wgsl
             // `lights_cluster`: its beam has no shadow); its light shows in the wet streaks only.
-            hit = select(0u, 1u, dot(dd, dd) <= l.range * l.range && l.kind != NT_SIGNAL_KIND);
+            hit = select(0u, 1u, dot(dd, dd) <= rad * rad && l.kind != NT_SIGNAL_KIND);
         }
         lsc_hits[lid] = hit;
         workgroupBarrier();
@@ -429,7 +437,7 @@ fn ls_vehicles(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let m = ls_ag_models[a.model];
-    if (m.model_class == LS_PERSON || (a.flags == 2u && a.speed == 0.0 && a.anim == 0.0)) {
+    if (m.model_class != LS_VEHICLE || (a.flags & 16384u) != 0u || (a.flags == 2u && a.speed == 0.0 && a.anim == 0.0)) {
         return;
     }
     let d = distance(a.pos, skyu.eye.xyz);
@@ -779,6 +787,9 @@ fn ls_city_casts(o: LsObject) -> bool {
     if (role >= LS_LOD_STREET_NEAR && role <= LS_LOD_STREET_NEAR + 2u) {
         return base && ls_groups[o.lod_group].level == role - LS_LOD_STREET_NEAR;
     }
+    if (role == 13u || role == 14u) {
+        return false;
+    }
     if (role == 10u || role == 11u) {
         return base && kind == 9u && role == 10u && ls_groups[o.lod_group].detailed == 1u;
     }
@@ -865,7 +876,7 @@ fn ls_cull_agents(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let m = ls_ag_models[a.model];
-    let lod = select(LS_VEHICLE_LOD, LS_PERSON_LOD, m.model_class == LS_PERSON);
+    let lod = select(LS_VEHICLE_LOD, LS_PERSON_LOD, m.model_class != LS_VEHICLE);
     let mesh = m.meshes[lod];
     if (mesh >= arrayLength(&ls_ag_meshes)) {
         return;
@@ -876,7 +887,7 @@ fn ls_cull_agents(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     // a parked car (eo-app props: stopped, speed 0, wheels never turned) is part of the
     // street a lamp's map keeps; moving things only in the maps drawn every frame.
-    let parked = a.flags == 2u && a.speed == 0.0 && a.anim == 0.0;
+    let parked = (a.flags & 16384u) != 0u || (a.flags == 2u && a.speed == 0.0 && a.anim == 0.0);
     let c = a.pos + ls_rotate(a.rot, m.center * a.scale);
     let rad = m.radius * a.scale;
     for (var r = 0u; r < LS_REDRAWS; r = r + 1u) {

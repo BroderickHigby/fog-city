@@ -91,6 +91,9 @@ const LOD_KIT_BOX: u32 = 6u;
 // Street tile roles: drawn while the group's level is 0 (near pack), 1 (far strips), 2 (coarse).
 const LOD_STREET_NEAR: u32 = 7u;
 const LOD_STREET_COARSE: u32 = 9u;
+// Batched 4x4 street super-tile roles: drawn while the super-group's level is 1 (far) or 2 (coarse).
+const LOD_STREET_SUPER_FAR: u32 = 13u;
+const LOD_STREET_SUPER_COARSE: u32 = 14u;
 const KIND_STREET: u32 = 6u;
 const KIND_STREET_PAINT: u32 = 7u;
 const KIND_SEA: u32 = 3u; // water
@@ -116,10 +119,10 @@ const LOD_LANDMARK_FAR: u32 = 11u;
 // [16] opaque / [17] transparent objects LOD-selected in the widened frustum or
 // the near sphere, [18] opaque / [19] transparent LOD-selected within the ring
 // (the bounded draws' guards, bounds.rs; counted only with `params.guard.z` 1),
-// with the city's opaque classes split (`params.occ.w` 1, lib.rs `CityClasses`):
-// [20] street early, [21] street late, [22] landmark early, [23] landmark late
-// draws (the general class keeps [0] and [10])
-@group(0) @binding(3) var<storage, read_write> counters: array<atomic<u32>, 24>;
+// with the city's opaque classes split (`params.occ.w` >= 1, lib.rs `CityClasses`):
+// [20] street early, [21] street late, [22] landmark early, [23] landmark late,
+// [24] special early, [25] special late draws (the general class keeps [0] and [10])
+@group(0) @binding(3) var<storage, read_write> counters: array<atomic<u32>, 26>;
 @group(0) @binding(4) var<storage, read_write> groups: array<Group>;
 // 1 if the object passed the occlusion test last frame (the early
 // pass draws exactly these); rewritten by the late pass every frame.
@@ -198,6 +201,24 @@ fn lod(@builtin(global_invocation_id) gid: vec3<u32>) {
         let nearest = length(q);
         let near = select(nearest < LM_NEAR_M - LM_HYSTERESIS_M, nearest < LM_NEAR_M + LM_HYSTERESIS_M, g.detailed == 1u);
         groups[i].detailed = select(0u, 1u, near);
+        return;
+    }
+    if (g.kind == 5u) {
+        // 4x4 street super-tile: splits to individual 128 m child tiles (level 0)
+        // whenever the camera enters its near radius (its sphere encloses every
+        // child sphere so d <= near_r holds whenever any child is near); batches
+        // all children into 1 far (level 1) or 1 coarse (level 2) draw past it.
+        let near_r = select(params.street.x, params.street.y, g.detailed == 0u);
+        let mid_r = select(params.street.z, params.street.w, g.detailed <= 1u);
+        let d_mid = max(0.0, distance(params.cam.xyz, g.center) - 105.0);
+        var zone = 2u;
+        if (d <= near_r) {
+            zone = 0u;
+        } else if (d_mid <= mid_r) {
+            zone = 1u;
+        }
+        groups[i].detailed = zone;
+        groups[i].level = zone;
         return;
     }
     if (g.kind == 2u) {
@@ -312,7 +333,14 @@ fn lod_select(i: u32, o: Object) -> vec3<u32> {
     } else if (o.lod_role >= LOD_KIT_NEAR && o.lod_role <= LOD_KIT_BOX) {
         visible = groups[o.lod_group].level == o.lod_role - LOD_KIT_NEAR;
     } else if (o.lod_role >= LOD_STREET_NEAR && o.lod_role <= LOD_STREET_COARSE) {
-        visible = groups[o.lod_group].level == o.lod_role - LOD_STREET_NEAR;
+        let sk = o.kind & 255u;
+        let super_on = o.lod_role != LOD_STREET_NEAR
+            && (sk == KIND_STREET || sk == KIND_STREET_PAINT)
+            && o.far_first_index != 0u
+            && groups[o.far_first_index - 1u].level != 0u;
+        visible = !super_on && groups[o.lod_group].level == o.lod_role - LOD_STREET_NEAR;
+    } else if (o.lod_role == LOD_STREET_SUPER_FAR || o.lod_role == LOD_STREET_SUPER_COARSE) {
+        visible = groups[o.lod_group].level == (o.lod_role - LOD_STREET_SUPER_FAR + 1u);
     } else if (o.lod_role == LOD_LANDMARK_NEAR || o.lod_role == LOD_LANDMARK_FAR) {
         // the near draws or the far item, by the group's switch.
         visible = (groups[o.lod_group].detailed == 1u) == (o.lod_role == LOD_LANDMARK_NEAR);
@@ -320,6 +348,10 @@ fn lod_select(i: u32, o: Object) -> vec3<u32> {
         if (distance(params.cam.xyz, clamp(params.cam.xyz, o.min, o.max)) > 120.) {
             first = o.far_first_index;
             count = o.far_index_count;
+        }
+    } else if (o.lod_role == 15u) {
+        if (o.far_first_index > 0u && distance(params.cam.xyz, clamp(params.cam.xyz, o.min, o.max)) > f32(o.far_first_index)) {
+            visible = false;
         }
     } else if (o.lod_role == LOD_TERRAIN) {
         // Camera to the tile box.
@@ -411,18 +443,26 @@ fn count_drawn(o: Object, count: u32) {
 // The city's opaque class of an object with the classes split (params.occ.w;
 // lib.rs `CityClasses`, draw.wgsl `CITY_CLASS`), from its material as draw.wgsl
 // `shade` reads it: 1 the street surface (F_STREET), 2 a landmark's surface
-// kinds (`lm_kind`), 0 the rest (and every kit rung, whose vertices pick their
-// own materials from the kit palette, none of these). Not split: 0.
+// kinds (`lm_kind`), 3 special surfaces (grade-separated structures, tunnel
+// bores, underwater seabed, playable Beaver House, when params.occ.w == 2u),
+// 0 the rest (and every kit rung, whose vertices pick their own materials from
+// the kit palette, none of these). Not split: 0.
 fn city_class(o: Object) -> u32 {
     if (params.occ.w == 0u || (o.kind & 255u) == KIND_KIT) {
         return 0u;
     }
+    let base_kind = o.kind & 255u;
     let f = materials[o.material].flags;
-    if ((f & CC_F_STREET) != 0u) {
+    if ((f & CC_F_STREET) != 0u || base_kind == KIND_STREET_PAINT || base_kind == KIND_STRUCTURE_DECK) {
         return 1u;
     }
     if ((((f >> CC_LM_SURFACE_SHIFT) & 7u) | ((f >> CC_LM_SURFACE_HIGH_SHIFT) & 8u)) != 0u) {
         return 2u;
+    }
+    if (params.occ.w >= 2u) {
+        if (base_kind == KIND_STRUCTURE || base_kind == 13u || (o.kind & 0xfffffe00u) != 0u || (f & CC_F_HOUSE_MASK) != 0u) {
+            return 3u;
+        }
     }
     return 0u;
 }

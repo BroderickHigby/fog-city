@@ -1,0 +1,1207 @@
+{
+  "version": 1,
+  "generator": "scripts/assets/build-hybrid-rooms-v1.py",
+  "scriptSha256": "e08f26100ec2e4b6b31f30242905d8fb0b23b41c8e059c49004a720adb9219eb",
+  "blender": "5.3.0",
+  "license": "CC0-1.0 (procedurally authored for Earth Online)",
+  "coordinateConvention": {
+    "kits": {
+      "up": "+Y",
+      "right": "+X (viewer right looking into room from street)",
+      "intoRoom": "-Z (z = 0 is interior window glass plane; furniture spans z in [-2.4, -0.2])",
+      "nominalBoundsM": {
+        "min": [
+          -1.4,
+          0.0,
+          -2.4
+        ],
+        "max": [
+          1.4,
+          2.7,
+          -0.2
+        ]
+      },
+      "worldTransform": "world = room_origin + right * (vx * s) + up * (vy * s) + into * (-vz * s)"
+    },
+    "atlas": {
+      "imageOrigin": "top-left (v=0 top, v=1 bottom, u=0 left, u=1 right)",
+      "quadrants": {
+        "c0_n0": {
+          "Q00": "back",
+          "Q10": "left",
+          "Q01": "right",
+          "Q11": "ceiling"
+        },
+        "c1_n1": {
+          "Q00": "floor",
+          "Q10": "card0",
+          "Q01": "card1",
+          "Q11": "card2"
+        }
+      },
+      "tangentNormalEncoding": "R = dot(N, T_u)*0.5+0.5, G = dot(N, B_up)*0.5+0.5; tz = sqrt(max(1-tx*tx-ty*ty,0)) along inward N_face"
+    }
+  },
+  "atlas": {
+    "rooms": 24,
+    "layer_size": 512,
+    "quadrant_size": 256,
+    "quadrant_layout": {
+      "c0": [
+        "back",
+        "left",
+        "right",
+        "ceiling"
+      ],
+      "c1": [
+        "floor",
+        "card0",
+        "card1",
+        "card2"
+      ],
+      "n0": [
+        "back",
+        "left",
+        "right",
+        "ceiling"
+      ],
+      "n1": [
+        "floor",
+        "card0",
+        "card1",
+        "card2"
+      ]
+    },
+    "card_depths": [
+      0.14,
+      0.42,
+      0.72
+    ],
+    "room_themes": [
+      {
+        "room": 0,
+        "name": "office_executive",
+        "category": "office",
+        "kit_archetype": 6
+      },
+      {
+        "room": 1,
+        "name": "office_open_plan",
+        "category": "office",
+        "kit_archetype": 6
+      },
+      {
+        "room": 2,
+        "name": "office_conference",
+        "category": "office",
+        "kit_archetype": 6
+      },
+      {
+        "room": 3,
+        "name": "office_glass_partition",
+        "category": "office",
+        "kit_archetype": 6
+      },
+      {
+        "room": 4,
+        "name": "office_corner_studio",
+        "category": "office",
+        "kit_archetype": 6
+      },
+      {
+        "room": 5,
+        "name": "office_law_library",
+        "category": "office",
+        "kit_archetype": 6
+      },
+      {
+        "room": 6,
+        "name": "office_modern_loft",
+        "category": "office",
+        "kit_archetype": 6
+      },
+      {
+        "room": 7,
+        "name": "office_trading_floor",
+        "category": "office",
+        "kit_archetype": 6
+      },
+      {
+        "room": 8,
+        "name": "res_victorian_parlor",
+        "category": "residential",
+        "kit_archetype": 4
+      },
+      {
+        "room": 9,
+        "name": "res_bay_living",
+        "category": "residential",
+        "kit_archetype": 4
+      },
+      {
+        "room": 10,
+        "name": "res_dining_room",
+        "category": "residential",
+        "kit_archetype": 4
+      },
+      {
+        "room": 11,
+        "name": "res_warm_library",
+        "category": "residential",
+        "kit_archetype": 4
+      },
+      {
+        "room": 12,
+        "name": "res_bright_bedroom",
+        "category": "residential",
+        "kit_archetype": 5
+      },
+      {
+        "room": 13,
+        "name": "res_sunlit_kitchen",
+        "category": "residential",
+        "kit_archetype": 5
+      },
+      {
+        "room": 14,
+        "name": "res_boho_loft",
+        "category": "residential",
+        "kit_archetype": 5
+      },
+      {
+        "room": 15,
+        "name": "res_minimalist_flat",
+        "category": "residential",
+        "kit_archetype": 5
+      },
+      {
+        "room": 16,
+        "name": "lobby_marble_reception",
+        "category": "lobby",
+        "kit_archetype": 3
+      },
+      {
+        "room": 17,
+        "name": "lobby_wood_brass",
+        "category": "lobby",
+        "kit_archetype": 3
+      },
+      {
+        "room": 18,
+        "name": "shop_artisan_cafe",
+        "category": "retail",
+        "kit_archetype": 0
+      },
+      {
+        "room": 19,
+        "name": "shop_boutique",
+        "category": "retail",
+        "kit_archetype": 1
+      },
+      {
+        "room": 20,
+        "name": "shop_neighborhood_bar",
+        "category": "retail",
+        "kit_archetype": 2
+      },
+      {
+        "room": 21,
+        "name": "shop_bakery_deli",
+        "category": "retail",
+        "kit_archetype": 7
+      },
+      {
+        "room": 22,
+        "name": "shop_bookshop",
+        "category": "retail",
+        "kit_archetype": 1
+      },
+      {
+        "room": 23,
+        "name": "shop_wine_bar",
+        "category": "retail",
+        "kit_archetype": 2
+      }
+    ]
+  },
+  "kits": [
+    {
+      "archetype": 0,
+      "name": "cafe_dining",
+      "path": "public/assets/interiors/kits/cafe_dining.glb",
+      "bytes": 256840,
+      "sha256": "7d3e11d06e8a89fb51c1aa3230888baf16ef8970b520aa0c77083af9366e8e67",
+      "triangles": 1083,
+      "bounds": {
+        "min": [
+          -1.3538,
+          0,
+          -2.35
+        ],
+        "max": [
+          1.3088,
+          2.38,
+          -0.4275
+        ]
+      },
+      "atlas_px": 512,
+      "tier_b_rooms": [
+        18
+      ]
+    },
+    {
+      "archetype": 1,
+      "name": "retail_boutique",
+      "path": "public/assets/interiors/kits/retail_boutique.glb",
+      "bytes": 238544,
+      "sha256": "5a71865dbced973992f6ee4ee4c17a059b3a77ef9c5b188c7abcb697597b7d02",
+      "triangles": 803,
+      "bounds": {
+        "min": [
+          -1.31,
+          0,
+          -2.34
+        ],
+        "max": [
+          1.3,
+          2.32,
+          -0.35
+        ]
+      },
+      "atlas_px": 512,
+      "tier_b_rooms": [
+        19,
+        22
+      ]
+    },
+    {
+      "archetype": 2,
+      "name": "bar_lounge",
+      "path": "public/assets/interiors/kits/bar_lounge.glb",
+      "bytes": 274400,
+      "sha256": "747e54de7ed22acb4709b0fb317d0469e07a873d9ac5a574f7c9e735717440d1",
+      "triangles": 1183,
+      "bounds": {
+        "min": [
+          -1.3,
+          0,
+          -2.36
+        ],
+        "max": [
+          1.26,
+          2.48,
+          -0.26
+        ]
+      },
+      "atlas_px": 512,
+      "tier_b_rooms": [
+        20,
+        23
+      ]
+    },
+    {
+      "archetype": 3,
+      "name": "tower_lobby",
+      "path": "public/assets/interiors/kits/tower_lobby.glb",
+      "bytes": 230420,
+      "sha256": "2199dc4c6299c45ff9b7aedb4ced7643ce31015778be814a7984b353cd1d239d",
+      "triangles": 771,
+      "bounds": {
+        "min": [
+          -1.35,
+          0,
+          -2.36
+        ],
+        "max": [
+          1.31,
+          2.58,
+          -0.2061
+        ]
+      },
+      "atlas_px": 512,
+      "tier_b_rooms": [
+        16,
+        17
+      ]
+    },
+    {
+      "archetype": 4,
+      "name": "victorian_parlor",
+      "path": "public/assets/interiors/kits/victorian_parlor.glb",
+      "bytes": 223316,
+      "sha256": "dcce6ae91e310897f4456d9eb3c892d67084950afb14c4f6f1ed4d792aa26987",
+      "triangles": 875,
+      "bounds": {
+        "min": [
+          -1.33,
+          0,
+          -2.36
+        ],
+        "max": [
+          1.2793,
+          2.18,
+          -0.32
+        ]
+      },
+      "atlas_px": 512,
+      "tier_b_rooms": [
+        8,
+        9,
+        10,
+        11
+      ]
+    },
+    {
+      "archetype": 5,
+      "name": "sf_apartment",
+      "path": "public/assets/interiors/kits/sf_apartment.glb",
+      "bytes": 226220,
+      "sha256": "60d5885c5468ec7b673bdc852a83935a6fcd51b9dfcd7b785df797ebc533ee44",
+      "triangles": 727,
+      "bounds": {
+        "min": [
+          -1.2546,
+          0,
+          -2.34
+        ],
+        "max": [
+          1.3091,
+          2.24,
+          -0.2161
+        ]
+      },
+      "atlas_px": 512,
+      "tier_b_rooms": [
+        12,
+        13,
+        14,
+        15
+      ]
+    },
+    {
+      "archetype": 6,
+      "name": "fidi_office",
+      "path": "public/assets/interiors/kits/fidi_office.glb",
+      "bytes": 218888,
+      "sha256": "ba763b04f0a23b8096ead6b26f9e378200735054623b78a2292e1216f838c280",
+      "triangles": 743,
+      "bounds": {
+        "min": [
+          -1.2,
+          0,
+          -2.32
+        ],
+        "max": [
+          1.3,
+          2.38,
+          -0.2139
+        ]
+      },
+      "atlas_px": 512,
+      "tier_b_rooms": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ]
+    },
+    {
+      "archetype": 7,
+      "name": "market_deli",
+      "path": "public/assets/interiors/kits/market_deli.glb",
+      "bytes": 234904,
+      "sha256": "3db29133cd8d41c608f5f9e3d7928ac2fed0a53927b89ad3c5cf557d020969d2",
+      "triangles": 879,
+      "bounds": {
+        "min": [
+          -1.3,
+          0,
+          -2.36
+        ],
+        "max": [
+          1.3,
+          2.26,
+          -0.26
+        ]
+      },
+      "atlas_px": 512,
+      "tier_b_rooms": [
+        21
+      ]
+    }
+  ],
+  "atlas_files": [
+    {
+      "room": 0,
+      "slot": "c0",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_00_c0.png",
+      "bytes": 272150,
+      "sha256": "b6d6f550bdaca3fff7545a7704933393578288d432b41b25362a3f0ad91a8daa"
+    },
+    {
+      "room": 0,
+      "slot": "c1",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_00_c1.png",
+      "bytes": 148337,
+      "sha256": "19bdd1fac47692af1268ccea73177bbdb8a5c05b9f3e51c10833c2ddd8ec2c21"
+    },
+    {
+      "room": 0,
+      "slot": "n0",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_00_n0.png",
+      "bytes": 412035,
+      "sha256": "8edae2c67f1015931d2563b7e904d72ec2bb26e5397673af03aeb0f7b16c18dd"
+    },
+    {
+      "room": 0,
+      "slot": "n1",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_00_n1.png",
+      "bytes": 123805,
+      "sha256": "68ae3b38ac30f6a47f454ca99ec2a29ddf949f0f2a0e44e58f21390990adde64"
+    },
+    {
+      "room": 1,
+      "slot": "c0",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_01_c0.png",
+      "bytes": 223362,
+      "sha256": "a42f009a5939040e13cbe9015cd3d1b6a0e40db310fa9f1349bbe7de2c160305"
+    },
+    {
+      "room": 1,
+      "slot": "c1",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_01_c1.png",
+      "bytes": 219685,
+      "sha256": "5fa3221f75906afbe7505ed4fff88a5829367ac420d9fabdce7663de190dd41f"
+    },
+    {
+      "room": 1,
+      "slot": "n0",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_01_n0.png",
+      "bytes": 363155,
+      "sha256": "0afd832e7ea1e07d55c726a8cd7103073dada4800fef0cba0fb58436779176ce"
+    },
+    {
+      "room": 1,
+      "slot": "n1",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_01_n1.png",
+      "bytes": 148227,
+      "sha256": "e4158a83d70ccef437fa7618c389e06fde212be8d2c699a05b40ccee805b8d72"
+    },
+    {
+      "room": 2,
+      "slot": "c0",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_02_c0.png",
+      "bytes": 249056,
+      "sha256": "2131c9d904d15c8c56b5b4805d2bf03a57fde47fa59daad3d4d06926a6c9d006"
+    },
+    {
+      "room": 2,
+      "slot": "c1",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_02_c1.png",
+      "bytes": 206208,
+      "sha256": "d26ac01b0166ee40c8b29ef1c915660fc8bee777d2c374529e601a6d366b590c"
+    },
+    {
+      "room": 2,
+      "slot": "n0",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_02_n0.png",
+      "bytes": 387649,
+      "sha256": "c99ac314e5f5df51ae4dfbb82f631a13c544204a18923093b7c991caa0ca815c"
+    },
+    {
+      "room": 2,
+      "slot": "n1",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_02_n1.png",
+      "bytes": 160329,
+      "sha256": "7929f622358d528e667c48e1181a21de5637d67d9446ec965d2ed5bc69c8d928"
+    },
+    {
+      "room": 3,
+      "slot": "c0",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_03_c0.png",
+      "bytes": 235011,
+      "sha256": "aa3ab9a3711ee147bd83555bce7d62ed387dac8c8821700cb89181ddc8d76f40"
+    },
+    {
+      "room": 3,
+      "slot": "c1",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_03_c1.png",
+      "bytes": 108013,
+      "sha256": "cdf9f3127ec840f10af34ebfa0d09393b5979b956ac1707bd2bf9f30f0c7906d"
+    },
+    {
+      "room": 3,
+      "slot": "n0",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_03_n0.png",
+      "bytes": 329006,
+      "sha256": "87c94d6ebd2a6c002b4d6ab53a05775129b805633528b74785bb72c9bca3933d"
+    },
+    {
+      "room": 3,
+      "slot": "n1",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_03_n1.png",
+      "bytes": 111798,
+      "sha256": "04066d4b66b3b511054e4d3c5830c00be5f43eed454fab7d85426fa65c799317"
+    },
+    {
+      "room": 4,
+      "slot": "c0",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_04_c0.png",
+      "bytes": 341745,
+      "sha256": "3c6e51e3b24bd885852646e6d41fcaf612f4f1c33596311e8f6e1fbbf8b2c51c"
+    },
+    {
+      "room": 4,
+      "slot": "c1",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_04_c1.png",
+      "bytes": 179921,
+      "sha256": "751c3d764142770e7c8d883930748d833ebc4c0fa8ad3eb325b99e303c7f23d6"
+    },
+    {
+      "room": 4,
+      "slot": "n0",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_04_n0.png",
+      "bytes": 442083,
+      "sha256": "d1cced4219c4e0f365d8554bd331f5f71e4e8be5531f3f7e456aead0b779de8f"
+    },
+    {
+      "room": 4,
+      "slot": "n1",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_04_n1.png",
+      "bytes": 124776,
+      "sha256": "51901b9cafb796a3a8cb55d3e552a292d6ac04b11ecde210fe003847a06f2179"
+    },
+    {
+      "room": 5,
+      "slot": "c0",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_05_c0.png",
+      "bytes": 275109,
+      "sha256": "3e4f54d8ce940cd3eb6031907ee4917d001456d4127f2b46eb30e1df53ceaf62"
+    },
+    {
+      "room": 5,
+      "slot": "c1",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_05_c1.png",
+      "bytes": 155153,
+      "sha256": "fe0abfea3a9b2728c482ab903519e7bf97769c7c54670714dcaf8bfddd14a2b8"
+    },
+    {
+      "room": 5,
+      "slot": "n0",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_05_n0.png",
+      "bytes": 448822,
+      "sha256": "5f2e486e0753fc00fd38cc18ab9b2a60842a62d3a3e075a15c47dc45a3084d85"
+    },
+    {
+      "room": 5,
+      "slot": "n1",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_05_n1.png",
+      "bytes": 138082,
+      "sha256": "61b275f540db648aa4a0f014769232d223c208d2855c2164e96dd55c21d88649"
+    },
+    {
+      "room": 6,
+      "slot": "c0",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_06_c0.png",
+      "bytes": 388181,
+      "sha256": "9e36f8e54c4c4e2434af44b31fa62630de1a13520773d9dbe832b8e8790257ee"
+    },
+    {
+      "room": 6,
+      "slot": "c1",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_06_c1.png",
+      "bytes": 163845,
+      "sha256": "2f3fb3f6a0497c86a1747a97fbebb8c572f809e033fa134b00dc960b03454c68"
+    },
+    {
+      "room": 6,
+      "slot": "n0",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_06_n0.png",
+      "bytes": 459883,
+      "sha256": "066b70efe57caf15e11cac1970410eb02490b8eae0ffc36cfa6ded2e4b2facda"
+    },
+    {
+      "room": 6,
+      "slot": "n1",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_06_n1.png",
+      "bytes": 126836,
+      "sha256": "b3ff6cff9bb31b18a45a48b5645060ed30a2d59ad140fd0099b1ddbe2f901d8b"
+    },
+    {
+      "room": 7,
+      "slot": "c0",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_07_c0.png",
+      "bytes": 226147,
+      "sha256": "98347fe95d0feeeeb6703cbcb3c0bcbac2698e10b3df32009058c00e04301611"
+    },
+    {
+      "room": 7,
+      "slot": "c1",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_07_c1.png",
+      "bytes": 214758,
+      "sha256": "2d1a39ebeebc38eb1f0f46de484888cf6f3efe2b692bf262469a05436d8b9d5a"
+    },
+    {
+      "room": 7,
+      "slot": "n0",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_07_n0.png",
+      "bytes": 316181,
+      "sha256": "f49435361268a9c0a01753b2683a6b01437baaf301cb3a15bf0f51ec2e66ea49"
+    },
+    {
+      "room": 7,
+      "slot": "n1",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_07_n1.png",
+      "bytes": 134725,
+      "sha256": "7d55c4c26742811779ef5b0e9f1908cdd934ea99481d5067bf5392fc9264ff96"
+    },
+    {
+      "room": 8,
+      "slot": "c0",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_08_c0.png",
+      "bytes": 257527,
+      "sha256": "d075498da561978d45ed74b490dd3ca1b863cccda9b23f120f318926caabc22a"
+    },
+    {
+      "room": 8,
+      "slot": "c1",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_08_c1.png",
+      "bytes": 181752,
+      "sha256": "000d46352d2f068eff69b22f40ea2672bcbd3ca781cabe019d0223cbdecce857"
+    },
+    {
+      "room": 8,
+      "slot": "n0",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_08_n0.png",
+      "bytes": 411954,
+      "sha256": "86849931e2b226f313c924c006492331bc88d0083b843114af17906d619ee570"
+    },
+    {
+      "room": 8,
+      "slot": "n1",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_08_n1.png",
+      "bytes": 165532,
+      "sha256": "988bb412cbc59a24efbd9516d8d8927d4331bb6b434f1801e7bc680cebe223a7"
+    },
+    {
+      "room": 9,
+      "slot": "c0",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_09_c0.png",
+      "bytes": 252011,
+      "sha256": "4f7e6f7c6ce6592044475a33f73765ee0c60ad47a4c5ce9d76e784f3b339f23e"
+    },
+    {
+      "room": 9,
+      "slot": "c1",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_09_c1.png",
+      "bytes": 203096,
+      "sha256": "1fcc31c1fec0533fa88f67470e3be5bb98a3e2d267ea637f4776031d742b428a"
+    },
+    {
+      "room": 9,
+      "slot": "n0",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_09_n0.png",
+      "bytes": 392695,
+      "sha256": "469bf9ced13d760d1486574eddb9183bdba3f4d2c4cf64981500e497a2c95132"
+    },
+    {
+      "room": 9,
+      "slot": "n1",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_09_n1.png",
+      "bytes": 163477,
+      "sha256": "81202a316da7adab8d1507b06198fe32c495b09b88fa761ee4cb736caad75fbc"
+    },
+    {
+      "room": 10,
+      "slot": "c0",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_10_c0.png",
+      "bytes": 203290,
+      "sha256": "5fb9f00d52d96e9149129f84414e4ad8e3c25825c185aac860c36f51314e1b7c"
+    },
+    {
+      "room": 10,
+      "slot": "c1",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_10_c1.png",
+      "bytes": 185862,
+      "sha256": "472dcc41df37355e3d912ae414e8e5ff8bb9d63fa46cbfe3d657e2852c2e7022"
+    },
+    {
+      "room": 10,
+      "slot": "n0",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_10_n0.png",
+      "bytes": 345629,
+      "sha256": "b6e64717ff4ccc9cece9213eac6a51f5492f23792f86990de60dc662af0b21c2"
+    },
+    {
+      "room": 10,
+      "slot": "n1",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_10_n1.png",
+      "bytes": 154052,
+      "sha256": "d31605ee9b4dcabf999b51dafe1548819b0c4f7fc51b1320d3b0f1a305fb99ce"
+    },
+    {
+      "room": 11,
+      "slot": "c0",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_11_c0.png",
+      "bytes": 249239,
+      "sha256": "f5a2104a9a1baee365c7f19f2f4e118d657edec628cb9e672eb103e5776afdb0"
+    },
+    {
+      "room": 11,
+      "slot": "c1",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_11_c1.png",
+      "bytes": 207024,
+      "sha256": "3147c6184fba079017c964d21146ed493c3b671fc00fbe1be724d768d1edf512"
+    },
+    {
+      "room": 11,
+      "slot": "n0",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_11_n0.png",
+      "bytes": 456579,
+      "sha256": "fc2fe4e0b6503cc82f2910b2d77548f00a7eb5aaac21b3bcd83064f0073d2945"
+    },
+    {
+      "room": 11,
+      "slot": "n1",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_11_n1.png",
+      "bytes": 173749,
+      "sha256": "a95da1a8e9006b08b41d279c0ad15b5e01e1b7d02d12f49248bc34391acbec56"
+    },
+    {
+      "room": 12,
+      "slot": "c0",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_12_c0.png",
+      "bytes": 204337,
+      "sha256": "92a3e45e7f3cc8432b36762d3dd81b289dbeed88bd58c7400906d40285ca0fe2"
+    },
+    {
+      "room": 12,
+      "slot": "c1",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_12_c1.png",
+      "bytes": 240795,
+      "sha256": "c4943a787d5ace4361183ce6b7e38ddd9b6d69c3f33771f9d2a82560282b37bf"
+    },
+    {
+      "room": 12,
+      "slot": "n0",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_12_n0.png",
+      "bytes": 366042,
+      "sha256": "fe1b5a16afb81a933ee661f928bce2bb585b733dae54e3e78c123fd3c3c7d0d8"
+    },
+    {
+      "room": 12,
+      "slot": "n1",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_12_n1.png",
+      "bytes": 177734,
+      "sha256": "881166d9558970b1768704a05b6498e010c59b2a7cb39e9079e48f99fcdaa05b"
+    },
+    {
+      "room": 13,
+      "slot": "c0",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_13_c0.png",
+      "bytes": 219274,
+      "sha256": "0e7ffb48a773f8dd4c06f4d9eae5ac85aabb0e1231f0949f1a532f26bc80ace9"
+    },
+    {
+      "room": 13,
+      "slot": "c1",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_13_c1.png",
+      "bytes": 181594,
+      "sha256": "aaf37a280c41383e4956d8fcf216dd2f5de60808856356976bfa5f996706d186"
+    },
+    {
+      "room": 13,
+      "slot": "n0",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_13_n0.png",
+      "bytes": 361100,
+      "sha256": "2a20346eb68d45b206bd65c3786557198023afde24129f4cfb8e4de6e7e8f6d5"
+    },
+    {
+      "room": 13,
+      "slot": "n1",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_13_n1.png",
+      "bytes": 129182,
+      "sha256": "1b14190c4c28db39cf771b3b694a02d7fb1edb5f10d3546ac881b8a746cb9a51"
+    },
+    {
+      "room": 14,
+      "slot": "c0",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_14_c0.png",
+      "bytes": 281439,
+      "sha256": "7133fc6a3a65a70941560171848e94110d8d8af48695e0f242bf8bf660a05c7d"
+    },
+    {
+      "room": 14,
+      "slot": "c1",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_14_c1.png",
+      "bytes": 230938,
+      "sha256": "7bc10810e75a35deb4ba3b7e9c09a47fbe4fa3649b52635d254ed80ce9b6c309"
+    },
+    {
+      "room": 14,
+      "slot": "n0",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_14_n0.png",
+      "bytes": 378761,
+      "sha256": "e34a4621177f0be4d7d23ed7b501280994165dcb1d2f970e878fc5e56d063429"
+    },
+    {
+      "room": 14,
+      "slot": "n1",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_14_n1.png",
+      "bytes": 169382,
+      "sha256": "52c027a433913ef4cf28d3d437d2f0aadc881b5601e38912c952bcdef475d265"
+    },
+    {
+      "room": 15,
+      "slot": "c0",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_15_c0.png",
+      "bytes": 193687,
+      "sha256": "f237209ee4467f3e41d9305d58341b6d212cc0ae8b4b477b29b5f12f8cb84772"
+    },
+    {
+      "room": 15,
+      "slot": "c1",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_15_c1.png",
+      "bytes": 201159,
+      "sha256": "deeadf53974044cae2d875eb7c41f3009cdda38394dd7d3ce2914a3cce54a7b2"
+    },
+    {
+      "room": 15,
+      "slot": "n0",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_15_n0.png",
+      "bytes": 351278,
+      "sha256": "4a332b6c939309241b2a9c6cf827bbb162d19a4c1403dbec67973f15c8e881ca"
+    },
+    {
+      "room": 15,
+      "slot": "n1",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_15_n1.png",
+      "bytes": 155126,
+      "sha256": "ec5000c28c56645843d56c503c62deaf15df83ca26bb6c73d606afc9d4e0087e"
+    },
+    {
+      "room": 16,
+      "slot": "c0",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_16_c0.png",
+      "bytes": 282208,
+      "sha256": "470994dc5b33b39036d72208d51a2848ae06c625f772e79d3605d106ecf501eb"
+    },
+    {
+      "room": 16,
+      "slot": "c1",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_16_c1.png",
+      "bytes": 145689,
+      "sha256": "0d00837294e07d0941b74c7bd313f7f248dffa648a00beedb7b34c39ac8ea272"
+    },
+    {
+      "room": 16,
+      "slot": "n0",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_16_n0.png",
+      "bytes": 318373,
+      "sha256": "1407dea13618ffd47fcdb6aebe6e31c20a736d349ba8a1e29bc6a5ea63021955"
+    },
+    {
+      "room": 16,
+      "slot": "n1",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_16_n1.png",
+      "bytes": 137186,
+      "sha256": "a61c03d7dbbc73b168da091ffe0228f2a23cc36e42a2d37d33a65674c75591f2"
+    },
+    {
+      "room": 17,
+      "slot": "c0",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_17_c0.png",
+      "bytes": 291680,
+      "sha256": "7ed0063b3a62615068eada1b40db291725c2e34d6a94ff4cfb1f876bbe6223f3"
+    },
+    {
+      "room": 17,
+      "slot": "c1",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_17_c1.png",
+      "bytes": 122590,
+      "sha256": "2584150fb8621d2dd6009d3540357abe7688998bed882b096482f3dcd0926f2e"
+    },
+    {
+      "room": 17,
+      "slot": "n0",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_17_n0.png",
+      "bytes": 520333,
+      "sha256": "6ab48b6cb41a480df6608597087cacd1f6afac22864d718d8ab85aa1a9f5b5b8"
+    },
+    {
+      "room": 17,
+      "slot": "n1",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_17_n1.png",
+      "bytes": 130429,
+      "sha256": "cf8761ed9a34989f37adaf9f08f89c03d5fa6cfdba5849244d97c23e477816b2"
+    },
+    {
+      "room": 18,
+      "slot": "c0",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_18_c0.png",
+      "bytes": 345093,
+      "sha256": "a7e5de122ffd6ce81e705ca30eb7f0f00c6a07c51e52da905268bb7045f97961"
+    },
+    {
+      "room": 18,
+      "slot": "c1",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_18_c1.png",
+      "bytes": 157373,
+      "sha256": "b2694702cfc16b65572fa768954a210177e3a9fdf44e52c23edd0e0b5e040f02"
+    },
+    {
+      "room": 18,
+      "slot": "n0",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_18_n0.png",
+      "bytes": 426017,
+      "sha256": "b6bef0e937bd29774fdba39c32483d63deb8791f257ebe3832567d8a9004dbfb"
+    },
+    {
+      "room": 18,
+      "slot": "n1",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_18_n1.png",
+      "bytes": 119692,
+      "sha256": "8432e15c44a9ecdc8004c0b8be6cff893ae2e5faa7af9552db24598f949dac5e"
+    },
+    {
+      "room": 19,
+      "slot": "c0",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_19_c0.png",
+      "bytes": 257374,
+      "sha256": "52b10203381c92f2a8951e002a8ccf81bb5cc1869970157631b2f9194cb52a46"
+    },
+    {
+      "room": 19,
+      "slot": "c1",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_19_c1.png",
+      "bytes": 178973,
+      "sha256": "7f5f03b4a0ed7c6b9b93670b4eaf02f1e54fe89d628e3f9c2ab496e7db2e438d"
+    },
+    {
+      "room": 19,
+      "slot": "n0",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_19_n0.png",
+      "bytes": 361788,
+      "sha256": "be79418ad50b72c4a3313e743990aa288498a4468e11cc3b4beaff7196cb018e"
+    },
+    {
+      "room": 19,
+      "slot": "n1",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_19_n1.png",
+      "bytes": 131097,
+      "sha256": "941a6691c0688e2c607b9da804e842a321ea5bc7eb43d0c1eda15043447cbd22"
+    },
+    {
+      "room": 20,
+      "slot": "c0",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_20_c0.png",
+      "bytes": 348067,
+      "sha256": "c16a1c7f726ade29b498c9cee01e3dbac4d4aa1f2be604655d3b7b791f397879"
+    },
+    {
+      "room": 20,
+      "slot": "c1",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_20_c1.png",
+      "bytes": 133440,
+      "sha256": "0e6429f9fae864921fcd25fa34b93d324fb4e285811e98bb984440d34ef30362"
+    },
+    {
+      "room": 20,
+      "slot": "n0",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_20_n0.png",
+      "bytes": 526619,
+      "sha256": "22f8f9955b059ab48c8e49a56536b76540556bb5600a628641b818d15a5c5434"
+    },
+    {
+      "room": 20,
+      "slot": "n1",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_20_n1.png",
+      "bytes": 135189,
+      "sha256": "a79ffedba2c4b0d39cc102c7604950be1f37ef0aac0091451aaf4932847fd0f3"
+    },
+    {
+      "room": 21,
+      "slot": "c0",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_21_c0.png",
+      "bytes": 296244,
+      "sha256": "8f24157f22e67762da74983c16b06600187d9e8063ff7c3ab05c0b3ebb149246"
+    },
+    {
+      "room": 21,
+      "slot": "c1",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_21_c1.png",
+      "bytes": 200263,
+      "sha256": "543f3873073201b6558247f7bb2b167d720b79c1645d7a35828f85e6ef56c8e0"
+    },
+    {
+      "room": 21,
+      "slot": "n0",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_21_n0.png",
+      "bytes": 367474,
+      "sha256": "d773b918cd7f20e096ae9bc3f8bf5335e8c334ec6c3fc79702dbb6565c5a0ed5"
+    },
+    {
+      "room": 21,
+      "slot": "n1",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_21_n1.png",
+      "bytes": 112345,
+      "sha256": "ed2a55ed96fef109892103cba30f7e53aa009f03dc57761ab787ecb91945380e"
+    },
+    {
+      "room": 22,
+      "slot": "c0",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_22_c0.png",
+      "bytes": 413058,
+      "sha256": "78748f464e268323fbc4b873d657cc7c02c9976bb29a4be5f219a03b784eaeb1"
+    },
+    {
+      "room": 22,
+      "slot": "c1",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_22_c1.png",
+      "bytes": 191649,
+      "sha256": "54e782055f36819626bc41764bfb376349b7c22d73d778acd369881b598ebf49"
+    },
+    {
+      "room": 22,
+      "slot": "n0",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_22_n0.png",
+      "bytes": 469080,
+      "sha256": "b023d07035fece91be9f5d676d756e429e5fa137e95334aaed965d697eae95d7"
+    },
+    {
+      "room": 22,
+      "slot": "n1",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_22_n1.png",
+      "bytes": 135086,
+      "sha256": "94a79f1eccd986e31efae839d3deebb347b4731773f85b8252f3013db093ef97"
+    },
+    {
+      "room": 23,
+      "slot": "c0",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_23_c0.png",
+      "bytes": 285083,
+      "sha256": "8686ecb2c0d18f33003d4a1846a6c0cf6d953e95aae4e6d4dd976a97bd8d7fe1"
+    },
+    {
+      "room": 23,
+      "slot": "c1",
+      "color_space": "srgb",
+      "path": "public/assets/interiors/atlas/room_23_c1.png",
+      "bytes": 102749,
+      "sha256": "07b03340903d60235ef07b3349fe90f655f2140c29eec20977c92db9d9de3261"
+    },
+    {
+      "room": 23,
+      "slot": "n0",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_23_n0.png",
+      "bytes": 478053,
+      "sha256": "2065f268dd2704bf60b4c6fd2bfbc5e346a08fe6d3c60361657e3b8c2aafee8c"
+    },
+    {
+      "room": 23,
+      "slot": "n1",
+      "color_space": "linear",
+      "path": "public/assets/interiors/atlas/room_23_n1.png",
+      "bytes": 124088,
+      "sha256": "248d10f2e813707224058cff0669e4121a3b26dcf94e2c1fb99332446945c3e9"
+    }
+  ]
+}

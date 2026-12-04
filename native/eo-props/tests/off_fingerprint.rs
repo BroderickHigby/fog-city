@@ -4,13 +4,16 @@
 //! foci and the bench's SoMa spawn are planned with the furniture and the
 //! overhead installed as eo-app installs them, and hashed field by field (the
 //! stall id left out: main has none). The expected fingerprint was taken by
-//! this same file run against origin/main's tree.
+//! this same file run against origin/main's tree. The OSM way table (eo-data
+//! `way_traffic`) is off here too (eo-app `--no-osm-way-tags`): it turns the
+//! drawn direction of 292 ways round, and their signals, signs and stalls with it.
 
 use std::hash::{Hash, Hasher};
 
 use eo_props::{Live, PropsWorld};
 
 fn world() -> PropsWorld {
+    eo_data::way_traffic::set_enabled(false);
     let paths = eo_data::DataPaths::discover().unwrap();
     let city = eo_data::City::load(&paths).unwrap();
     let street = eo_props::load_street_world(&paths).unwrap();

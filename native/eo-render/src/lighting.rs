@@ -14,7 +14,7 @@
 use std::sync::Mutex;
 
 /// Timestamps the lighting hooks write per frame: begin/end pairs.
-pub const QUERIES_PER_FRAME: u32 = 20;
+pub const QUERIES_PER_FRAME: u32 = 28;
 /// The far sun shadow map (`far_shadow`).
 pub const Q_FAR_SHADOW: u32 = 0;
 /// The ambient volume's uploads (`ambient`).
@@ -38,8 +38,16 @@ pub const Q_CITY_REST: u32 = 14;
 pub const Q_RT_REFLECT: u32 = 16;
 /// The traced passes' deferred composite (`rt_composite`).
 pub const Q_RT_COMPOSITE: u32 = 18;
+/// The ray-traced primary sun shadows' trace, temporal and a-trous passes (`rt_shadow`).
+pub const Q_RT_SHADOW: u32 = 20;
+/// The camera model's meter, adapt and bilateral-grid passes (`cine_post`, `--cine-camera`).
+pub const Q_CINE_CAMERA: u32 = 22;
+/// Subtle gameplay depth of field (`dof`, `--dof`).
+pub const Q_DOF: u32 = 24;
+/// Per-pixel camera & object motion blur (`motion_blur`, `--motion-blur`).
+pub const Q_MOTION_BLUR: u32 = 26;
 /// Every pass and its slot, in slot order (the bench's `lighting_passes_ms` names).
-pub const PASSES: [(&str, u32); 10] = [
+pub const PASSES: [(&str, u32); 14] = [
     ("far_shadow", Q_FAR_SHADOW),
     ("ambient_upload", Q_AMBIENT_UPLOAD),
     ("probe_grid", Q_PROBE_GRID),
@@ -50,6 +58,10 @@ pub const PASSES: [(&str, u32); 10] = [
     ("city_rest", Q_CITY_REST),
     ("rt_reflect", Q_RT_REFLECT),
     ("rt_composite", Q_RT_COMPOSITE),
+    ("rt_shadow", Q_RT_SHADOW),
+    ("cine_camera", Q_CINE_CAMERA),
+    ("dof", Q_DOF),
+    ("motion_blur", Q_MOTION_BLUR),
 ];
 
 /// This frame's lighting timestamps: the set and its first slot for this frame.
@@ -550,11 +562,31 @@ mod tests {
     /// validate, each with its class's line in place of the one shader's.
     #[test]
     fn the_city_class_shaders_compose() {
-        for class in [look::CITY_GENERAL, look::CITY_STREET, look::CITY_LANDMARK] {
+        for class in [look::CITY_GENERAL, look::CITY_STREET, look::CITY_LANDMARK, look::CITY_SPECIAL] {
             let src = look::city_shader_source_class(class);
             assert!(src.contains(&format!("const CITY_CLASS: u32 = {class}u;")) && !src.contains("const CITY_CLASS: u32 = 0u;"), "class {class}");
             parse(&format!("class {class}"), &src);
         }
+        // `CITY_STREET` always drops glass (`LK_GLASS = false`), keeps clearcoat (`LK_COAT = true`)
+        // when `--street-glare` is active, and folds `LK_COAT` out when it is off.
+        let st_glare = look::with_shader_features(
+            look::ShaderFeatures { street_pbr: true, street: look::STREET_GLARE | look::STREET_AGGREGATE, ..look::ShaderFeatures::ALL },
+            || look::city_shader_source_class(look::CITY_STREET),
+        );
+        assert!(st_glare.contains("const LK_GLASS: bool = false;"));
+        assert!(st_glare.contains("const LK_COAT: bool = true;"));
+        assert!(st_glare.contains("const SF_CAR_MATERIALS: bool = true;"));
+        parse("city street glare", &st_glare);
+        let st_plain = look::with_shader_features(
+            look::ShaderFeatures { street: 0, ..look::ShaderFeatures::ALL },
+            || look::city_shader_source_class(look::CITY_STREET),
+        );
+        assert!(st_plain.contains("const LK_GLASS: bool = false;"));
+        assert!(st_plain.contains("const LK_COAT: bool = false;"));
+        // `CITY_GENERAL` never runs clearcoat or wet-street light streaks.
+        let general = look::city_shader_source_class(look::CITY_GENERAL);
+        assert!(general.contains("const LK_COAT: bool = false;"));
+        assert!(general.contains("const LK_STREAKS: bool = false;"));
         assert!(look::city_shader_source().contains("const CITY_CLASS: u32 = 0u;"), "the one shader keeps every class");
     }
 
@@ -573,18 +605,38 @@ mod tests {
     }
 
     #[test]
+    fn park_ground_observation_bindings_follow_the_switch() {
+        for enabled in [false, true] {
+            let features = look::ShaderFeatures {
+                park_materials: true,
+                park_aerial_ground: enabled,
+                park_upper_track: enabled,
+                park_upper_wear: enabled,
+                park_turf_fibres: enabled,
+                ..look::ShaderFeatures::NONE
+            };
+            let src = look::with_shader_features(features, look::city_shader_source);
+            assert_eq!(src.contains("@binding(35) var park_surface_map"), enabled);
+            assert_eq!(src.contains("@binding(36) var<uniform> park_surface_transform"), enabled);
+            parse("park ground observations", &src);
+        }
+    }
+
+    #[test]
     fn shader_features_follow_the_options_and_limit_them() {
         let o = look::LookOptions::default();
         assert_eq!(look::ShaderFeatures::of(&o, false, false, false), look::ShaderFeatures::NONE, "the default options compile nothing in");
         assert!(!look::ShaderFeatures::of(&o, false, true, false).tunnels, "no tunnels without the structures");
         let on = look::LookOptions {
-            lighting: LightingOptions { cascade_blend: true, far_shadows: 2, ambient_volume: 2, probe_grid: 2, light_shadows: 3, light_shadow_moving: true, headlight_shadows: 8, lit_fog: 2, smooth_time: true, ground_bounce: true, rt_gi: false, rt_reflect: false },
+            lighting: LightingOptions { cascade_blend: true, far_shadows: 2, ambient_volume: 2, probe_grid: 2, light_shadows: 3, light_shadow_moving: true, headlight_shadows: 8, lit_fog: 2, smooth_time: true, ground_bounce: true, ..LightingOptions::OFF },
             grime: 2,
             street_life: 1,
             sky: crate::sky::SkyOptions { shop_light: 2, night_photometry: true, lamp_bounce: true, urban_sky: true, office_floors: true, room_depth: true, lamp_units: true, luminaires: true, rear_lamps: true, signal_spill: true, lit_rooms: true, wire_light: true, ..o.sky },
             ..o
         };
         let f = look::ShaderFeatures::of(&on, true, true, true);
+        assert!(f.wgsl().contains("const SF_PARK_MATERIALS: bool = false;"));
+        assert!(look::ShaderFeatures { park_materials: true, ..f }.wgsl().contains("const SF_PARK_MATERIALS: bool = true;"));
         // (the look profile is its own, below; the house and the landmark decks are the world's, set by eo-app;
         // the source camera its own; the players' contact the online session's; photo mode the app's;
         // the facades track's switches are read from the command line, `facade::glass_from_args` and `facade::far_from_args`,
@@ -596,6 +648,12 @@ mod tests {
                 lx_bits: 0xFF,
                 cinematic: false,
                 house: false,
+                park_materials: false,
+                park_margins: false,
+                park_aerial_ground: false,
+                park_upper_track: false,
+                park_upper_wear: false,
+                park_turf_fibres: false,
                 blender_camera: false,
                 player_contact: false,
                 photo_mode: false,

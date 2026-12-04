@@ -19,11 +19,16 @@
 //! The numbers the JS computes are exported by the earlier browser version's exporter
 //! into `data/agents-js.json`.
 
+pub mod bicycle;
+mod bicycle_pedaling;
 pub mod catalog;
+pub mod creatures; // (`--npc-life` dogs, `--pigeons`) animals skinned from clip sets of their own (`CLASS_CREATURE`)
 pub mod feed;
 pub mod gait;
 pub mod library;
+pub mod locomotion;
 pub mod motion;
+pub mod occupants;
 pub mod packed_glb; // people
 pub mod people;
 pub mod pose_edit; // the players' emotes, edited at the bake
@@ -79,11 +84,21 @@ pub struct GpuMesh {
 pub const NO_MESH: u32 = u32::MAX;
 pub const CLASS_VEHICLE: u32 = 0;
 pub const CLASS_PERSON: u32 = 1;
+/// An animal (`creatures`): skinned from a clip set of its own, culled in tiers
+/// of its own (eo-render `Tiers::cre_radius`), never lit or shaded as a car or
+/// a person. Its model's `wheel[0]` holds each slot's frames and `wheel[1]`
+/// where each slot starts in its bake (whole numbers as f32), `wheel_radius`
+/// is 0; the instance's `steer` is its walk weight 0..1 (not its speed).
+pub const CLASS_CREATURE: u32 = 2;
+/// A creature model's `pad[3]` bit: an unskinned part stretched along its
+/// local z by the instance's `steer` (metres for a unit-long part) and
+/// thickened by its `scale` (a leash's segment).
+pub const CREATURE_STRETCH: u32 = 1;
 /// LOD slots per model. Vehicles: GLB LOD0, LOD1, LOD2, box. People: hero,
-/// near, mid, far tier.
+/// near, mid, far tier. Creatures: their LOD0..LOD3.
 pub const LODS: usize = 4;
 
-/// One model: a vehicle body or a person (144 bytes).
+/// One model: a vehicle body, a person or a creature (144 bytes).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable, PartialEq)]
 pub struct GpuModel {
@@ -214,6 +229,7 @@ pub struct AgentMaterial {
 /// draw.wgsl's flags this library uses.
 pub const F_BLEND: u32 = 4;
 pub const F_GLASS: u32 = 8;
+pub const F_THIN_GLASS: u32 = 16;
 /// Agent flags (above draw.wgsl's own bits).
 pub const M_PAINT: u32 = 1 << 8;
 pub const M_TAIL: u32 = 1 << 9;

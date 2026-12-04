@@ -195,6 +195,10 @@ pub fn claimed_records() -> std::collections::HashSet<String> {
     if crate::features::ferry_building() {
         out.insert(crate::ferry_building::RECORD.to_string());
     }
+    if crate::dolores_park::enabled() {
+        out.extend(crate::dolores_park::CLAIMED_BUILDINGS.iter().map(|s| (*s).to_string()));
+    }
+    out.extend(crate::dolores_landmarks::claims().iter().map(|s| (*s).to_string()));
     out
 }
 
@@ -228,7 +232,10 @@ fn railing_landmark_of(solid: Frozen, pickets: Frozen) -> Landmark {
             mx[k] = mx[k].max(p[k]);
         }
     }
-    let paint = plain_material(0.5, 0.0, "painted-metal");
+    let paint = Material {
+        surface: Some("lm-forged-iron".into()),
+        ..plain_material(0.5, 0.0, "painted-metal")
+    };
     let mut draws = vec![
         Draw { key: "rails".into(), role: Role::Near, material: paint.clone(), mesh: solid.clone() },
         Draw { key: "rails-far".into(), role: Role::Far, material: paint.clone(), mesh: solid },
@@ -828,7 +835,18 @@ impl LandmarkSet {
             let mut inner_feet = wf::PileFeet::default();
             if opts.cove_detail && let Some(mesh) = wf::municipal_parapet_with_feet(&piers, &mut inner_feet) {
                 municipal_feet.push((structures.len(), inner_feet));
-                structures.push(Structure { cast: true, footway: false, kit: None, name: "waterfront:municipal-pier-parapet".into(), material: plain_material(0.93, 0.0, "facade-masonry"), mesh });
+                structures.push(Structure {
+                    cast: true,
+                    footway: false,
+                    kit: None,
+                    name: "waterfront:municipal-pier-parapet".into(),
+                    material: Material {
+                        surface: Some("lm-park-concrete".into()),
+                        surface_options: Some(serde_json::json!({ "floorY": js.sea_level_y })),
+                        ..plain_material(0.93, 0.0, "facade-masonry")
+                    },
+                    mesh,
+                });
             }
             piers_built = (m.decks, m.piles);
             pier_piles = wf::pier_piles(&piers, &m.pile_sites);
@@ -1371,18 +1389,69 @@ impl LandmarkSet {
     /// surface); nothing when `--no-corridor-palms`. `palms` gives every palm
     /// record of the street tree list (x, z, crown m, height m, record) on the
     /// drawn plan; `blocked` refuses a site (inside a building). Returns (palms, triangles).
-    pub fn add_corridor_palms(&mut self, palms: &[(f64, f64, Option<f64>, Option<f64>, u32)], ground_at: &dyn Fn(f64, f64) -> f64, blocked: &dyn Fn(f64, f64) -> bool) -> Option<(usize, usize)> {
+    pub fn add_corridor_palms(&mut self, palms: &[(f64, f64, Option<f64>, Option<f64>, u32)], ground_at: &dyn Fn(f64, f64) -> f64, blocked: &dyn Fn(f64, f64) -> bool, leaflets: bool) -> Option<(usize, usize)> {
         if !crate::features::corridor_palms() {
             return None;
         }
         let centre = eo_data::groundscale::plan(crate::ferry_building::spec().tower.centre_surveyed);
         let sites: Vec<crate::palms::Site> = crate::palms::corridor_sites(palms, centre).into_iter().filter(|s| !blocked(s.x, s.z)).collect();
-        let p = crate::palms::build(&sites, ground_at);
+        let p = crate::palms::build_leaflets(&sites, ground_at, crate::features::palm_detail(), leaflets);
         let tris = p.trunks.triangles() + p.leaves.triangles();
         self.structures.push(Structure { cast: true, footway: false, kit: None, name: "palms:trunks".into(), material: plain_material(0.9, 0.0, "facade-masonry"), mesh: p.trunks });
         // the leaves' waxy cuticle: a dielectric of moderate gloss.
         self.structures.push(Structure { cast: true, footway: false, kit: None, name: "palms:leaves".into(), material: plain_material(0.55, 0.0, "facade-painted"), mesh: p.leaves });
         Some((p.count, tris))
+    }
+
+    /// Mission Dolores Park hardscape (dolores_park.rs) seated on the drawn
+    /// ground (`ground_at`): curving walkways, Helen Diller Playground, iconic
+    /// red steel truss footbridge, sports courts, staircases, restroom pavilions,
+    /// benches, park lamps, and night lights. Nothing when `--no-dolores-park`.
+    pub fn add_dolores_park(&mut self, ground_at: &dyn Fn(f64, f64) -> f64) -> Option<usize> {
+        if !crate::dolores_park::enabled() {
+            return None;
+        }
+        let dp = crate::dolores_park::build(ground_at);
+        let tris = dp.triangles;
+        self.structures.extend(dp.structures);
+        if let Some(lm) = dp.wire_landmark {
+            self.landmarks.push(lm);
+        }
+        self.lights.extend(dp.lights);
+        if !dp.walk_faces.is_empty() || !dp.barrier_faces.is_empty() {
+            self.promenade_surfaces.push(crate::promenade::Surfaces {
+                name: "Mission Dolores Park",
+                walk: dp.walk_faces,
+                barrier: dp.barrier_faces,
+            });
+        }
+        Some(tris)
+    }
+
+    /// Mission Dolores Park sunlit picnic life (dolores_life.rs: terrain-draped
+    /// woven blankets, backpacks/totes/coolers, shade tents, and parked bicycles)
+    /// seated on the drawn ground (`ground_at`). Nothing when `--no-dolores-life`.
+    pub fn add_dolores_life(&mut self, ground_at: &dyn Fn(f64, f64) -> f64) -> Option<usize> {
+        if !crate::dolores_life::enabled() {
+            return None;
+        }
+        let dl = crate::dolores_life::build(ground_at);
+        let tris = dl.triangles;
+        self.structures.extend(dl.structures);
+        Some(tris)
+    }
+
+    /// Hero landmark buildings bordering Mission Dolores Park
+    /// (dolores_landmarks.rs: Mission High School, 601 Dolores St Gothic
+    /// brick church, 651 Dolores St domed church) on `level_at`. Nothing when
+    /// `--no-dolores-landmarks`.
+    pub fn add_dolores_landmarks(&mut self, level_at: &dyn Fn(f64, f64) -> f64) -> Option<crate::dolores_landmarks::Report> {
+        if !crate::dolores_landmarks::enabled() {
+            return None;
+        }
+        let (structs, report) = crate::dolores_landmarks::build_structures(level_at);
+        self.structures.extend(structs);
+        Some(report)
     }
 
     pub fn triangles(&self, role: Role) -> usize {

@@ -42,10 +42,15 @@ pub mod yard_items;
 pub mod yard_backs;
 /// The Golden Gate's coastal trees, scrub, grass, wildflowers and hill rock (render ids from `VEG_BASE`).
 pub mod vegetation_models;
+/// Procedural 512px alpha-cutout PBR botanical textures and seamless bark maps for curated park specimens.
+pub mod park_botanical_atlas;
 /// (`--arbor`) the arbor street trees (render ids from `ARBOR_BASE`, the library's last meshes).
 pub mod arbor_models;
 /// The street's ground plants (eo-props `ground_plants`; `--basin-plants` .. `--wall-ivy`), after the yards' models.
 pub mod ground_plant_models;
+mod conservatory_models;
+mod monkeyflower;
+mod tea_tree;
 
 /// Render model ids past `eo_props::MODEL_COUNT` (instances carry these).
 pub const TREE_BASE: u32 = eo_props::MODEL_COUNT as u32;
@@ -81,14 +86,24 @@ pub const SIGNAL_POLE_MODELS: u32 = (eo_props::signal_poles::FINISHES.len() * eo
 /// the pole. `SIGNAL_LAMP_BASE + 0` the cobra light, `+ 1` the banner light.
 pub const SIGNAL_LAMP_BASE: u32 = SIGNAL_POLE_BASE + SIGNAL_POLE_MODELS;
 pub const SIGNAL_LAMP_MODELS: u32 = 2;
-/// The rear-yard fence (props_yards.rs, eo-app `--yard-detail`), after the signal lamps.
-pub const YARD_FENCE: u32 = SIGNAL_LAMP_BASE + SIGNAL_LAMP_MODELS;
+/// (`--wall-meter-model`) Flush recessed PG&E stucco meter cabinet door (`wallMeterRecessed-v1.glb`)
+/// for zero-lot-line SF rowhouse fronts (`Model::WallMeter` with `variant == VARIANT_RECESSED`).
+pub const WALL_METER_RECESSED: u32 = SIGNAL_LAMP_BASE + SIGNAL_LAMP_MODELS;
+/// The rear-yard fence (props_yards.rs, eo-app `--yard-detail`), after the recessed wall meter slot.
+pub const YARD_FENCE: u32 = WALL_METER_RECESSED + 1;
 /// The rear yards' objects (`yard_items.rs`; `--yard-detail` with the canopy map, off with `--no-yard-objects`).
 pub const YARD_ITEM_BASE: u32 = YARD_FENCE + 1;
 /// The backs of the yards' houses (`yard_backs.rs`; with the objects' switch's plants, off with `--no-yard-stairs`).
 pub const YARD_BACK_BASE: u32 = YARD_ITEM_BASE + yard_items::COUNT;
-/// (the ground plants' slots last: `ground_plant_models`, empty without their switches.)
-pub const RENDER_MODEL_COUNT: usize = (ground_plant_models::GROUND_PLANT_BASE + ground_plant_models::COUNT) as usize;
+pub const BEDDING_BASE: u32 = ground_plant_models::GROUND_PLANT_BASE + ground_plant_models::COUNT;
+pub const HUMMINGBIRD: u32 = BEDDING_BASE + 3;
+pub const MALLARD_BASE: u32 = HUMMINGBIRD + 1;
+pub const CUT_TURF: u32 = MALLARD_BASE + 2;
+pub const MONKEYFLOWER_BASE: u32 = CUT_TURF + 1;
+pub const TEA_TREE_BASE: u32 = MONKEYFLOWER_BASE + 3;
+pub const WORN_TURF_BASE: u32 = TEA_TREE_BASE + 5;
+pub const VERGE_LIFE_BASE: u32 = WORN_TURF_BASE + 5;
+pub const RENDER_MODEL_COUNT: usize = VERGE_LIFE_BASE as usize + eo_landmarks::park_verge_life::FORMS.len();
 /// A pole lamp leaves out the triangles of its light's mesh wholly below this (m over its foot):
 /// the district lights' base cover (`lampCobra-v2`, `lampBanner-v2`: 0.185 m round to 0.39 m
 /// up, wider than the mast pole). The post (one tube from 0.3 m inside the cover to its top)
@@ -105,6 +120,8 @@ pub const SIGN_MODEL_LOD: [f32; 4] = [25.0, 90.0, 180.0, 180.0];
 /// The boats' level edges (metres): full body to 70 m, the reduced one to 260 m, the
 /// silhouette to 3 km (a 10 m hull is a few pixels there).
 pub const BOAT_LOD: [f32; 4] = [70.0, 260.0, 0.0, 3000.0];
+/// The authored walkable geometry is visible at deck and dock distances.
+pub(crate) const BOAT_INTERIOR_EDGE_M: f32 = 24.0;
 /// The signal poles' level edges (metres): the poles and the arm tube as the code-built ones
 /// (their bolts, handholes and caps to 40 m); the arm's root, its end cap and the head mounts at
 /// their full detail to 40 m, reduced to 120 m, gone past 220 m.
@@ -156,9 +173,19 @@ pub struct LibExtras<'a> {
     /// cascades draw the window and far forms) was one tree. `key_with` hashes it
     /// only when on.
     pub species_lod: bool,
+    pub bedding: bool,
+    pub bed_edges: bool,
+    pub cycle_verge: bool,
+    pub bank_flowers: bool,
+    pub polo_hedge: bool,
+    pub verge_life: bool,
+    pub turf_fibres: bool,
+    pub park_birds: bool,
     /// The moored boats' bodies (`eo_props::boats`; eo-app `--no-boats` leaves them out):
     /// render models `BOAT_BASE + i`, the three levels from the body's three GLBs.
     pub boats: Option<&'a [eo_props::boats::Body]>,
+    /// Close-interaction GLBs in the same body order. The three ordinary levels stay in place.
+    pub boat_interiors: Option<&'a [eo_props::data::StreetProp]>,
     /// (`--luminaires`) the district lights' GLBs draw their lit glass with a
     /// material of its own (`P_LAMP_GLOW`). Off (the default): one material as
     /// before; `PropLibrary::key_with` hashes it only when on.
@@ -237,7 +264,7 @@ impl Out<'_> {
         let cut_first = self.i.len() as u32;
         let cut_count = b.cut.len() as u32;
         self.i.append(&mut b.cut);
-        self.meshes.push(GpuPropMesh { first, count, cut_first, cut_count, base_vertex, pad: [0; 3] });
+        self.meshes.push(GpuPropMesh { first, count, cut_first, cut_count, base_vertex, ..Default::default() });
         self.meshes.len() as u32 - 1
     }
 
@@ -847,8 +874,48 @@ pub(crate) fn cook_extras(out: &mut Out, repo: &std::path::Path, js: &JsProps, x
         let c = out.finish();
         out.set(Model::Standpipe as u32, [n, c, c], [20.0, near, 0.0, near], 1, 0.0);
     }
-    // wall meter
-    {
+    // wall meters (`--wall-meter-model`: Blender PG&E surface + recessed GLBs; `--no-wall-meter-model`: legacy primitive)
+    let wm_loaded = eo_props::wall_meter::active().is_some_and(|wm| {
+        let flat_n = flat_layer([128, 128, 255, 255], AUX_RES);
+        let flat_orm = flat_layer([255, 255, 0, 255], AUX_RES);
+        let white = flat_layer([255; 4], ALBEDO_RES);
+        let mut load_wm = |label: &str, prop: &eo_props::data::StreetProp, slot: u32| -> bool {
+            let Ok(g) = read_glb(repo, prop) else {
+                out.missing.push(format!("{label}: {} (unreadable)", prop.path));
+                return false;
+            };
+            let map = |k: usize, res: u32, d: &Vec<u8>| match &g.maps[k] {
+                Some((w, h, rgb)) => resample(*w, *h, rgb, 3, res),
+                None => d.clone(),
+            };
+            out.layers.push([map(0, ALBEDO_RES, &white), map(1, AUX_RES, &flat_n), map(2, AUX_RES, &flat_orm)]);
+            out.sources.push(format!("{label}: {} (sha256 {})", prop.path, &prop.sha256[..12]));
+            let layer = out.layers.len() as i32 - 1;
+            let m = glb_mat(out.materials, layer);
+            let (mut mn, mut mx) = ([f32::MAX; 3], [f32::MIN; 3]);
+            for p in &g.positions {
+                for a in 0..3 {
+                    mn[a] = mn[a].min(p[a]);
+                    mx[a] = mx[a].max(p[a]);
+                }
+            }
+            let diag = ((mx[0] - mn[0]).powi(2) + (mx[1] - mn[1]).powi(2) + (mx[2] - mn[2]).powi(2)).sqrt();
+            add_mesh(&mut out.b, m, &g.positions, &g.normals, &g.uvs, &g.indices);
+            let m0 = out.finish();
+            let (p1, n1, u1, i1) = cluster(&g, diag / 28.0);
+            add_mesh(&mut out.b, m, &p1, &n1, &u1, &i1);
+            let m1 = out.finish();
+            let (p2, n2, u2, i2) = cluster(&g, diag / 12.0);
+            add_mesh(&mut out.b, m, &p2, &n2, &u2, &i2);
+            let m2 = out.finish();
+            out.set(slot, [m0, m1, m2], [18.0, 45.0, 0.0, near], 2, 0.0);
+            true
+        };
+        let ok_surface = load_wm("wallMeter", &wm.prop, Model::WallMeter as u32);
+        let _ = load_wm("wallMeterRecessed", &wm.recessed, WALL_METER_RECESSED);
+        ok_surface
+    });
+    if !wm_loaded {
         let b = &mut out.b;
         bx(b, m_paint, 0.3, 0.42, 0.16, pal("meterBoxGrey"), 0.0, 1.32, 0.0, 1.0);
         cyl(b, m_metal, 0.03, 0.03, 0.42, 6, tone(pal("meterPole"), 1.0), [0.0, 0.9, 0.0], None);
@@ -1062,6 +1129,11 @@ pub(crate) fn cook_extras(out: &mut Out, repo: &std::path::Path, js: &JsProps, x
         out.sources.push(format!("ez-tree street trees: {} species (eztree cook {})", info.tree_species.len(), if ez.from_cache { "from cache" } else { "baked" }));
     }
 
+    // The SFMTA sign plates' models, before the overhead: its sign stacks leave out the plates
+    // the app draws as these models (sign legends).
+    if let Some(signs) = x.sign_models {
+        cook_sign_models(out, repo, signs);
+    }
     // --- the overhead.
     if let Some(oh) = x.overhead {
         let h = |k: &str| oh.consts["streetOverhead"][k].as_f64().unwrap_or(0.1) as f32;
@@ -1138,6 +1210,32 @@ pub(crate) fn cook_extras(out: &mut Out, repo: &std::path::Path, js: &JsProps, x
             out.materials.push(m);
             out.materials.len() as u32 - 1
         };
+        // (eo-props `overhead::set_sign_legends`, `--no-sign-legends` off) a plate's inventory
+        // face: its tile in the sign face atlas (big layer 1) narrowed to the face's art (in an
+        // atlas of the official art; the drawn atlas's face fills its cell), as `quad_z` takes
+        // it (u left, texture v at the bottom, u right, texture v at the top). None without the
+        // atlas: the plate keeps its band and rules.
+        let legend_uv = |face: &str| -> Option<[f32; 4]> {
+            let s = x.signs?;
+            let t = *s.faces.tiles.get(js.signs.faces.iter().position(|f| f == face)?)?;
+            let a = if s.provenance.is_empty() { [0.0, 0.0, 1.0, 1.0] } else { eo_props::sign_atlas::face_plate(face)?.art_in_cell };
+            let top = t[1] + t[3] * (1.0 - a[1] as f32); // tile v up: the cell's top is v0 + dv
+            let (u0, u1, bottom) = (t[0] + a[0] as f32 * t[2], t[0] + (a[0] + a[2]) as f32 * t[2], top - a[3] as f32 * t[3]);
+            Some([u0, 1.0 - bottom, u1, 1.0 - top])
+        };
+        let legend_mat = oh.sign_variants.iter().flat_map(|v| v.plates.iter()).any(|p| p.legend.as_deref().and_then(legend_uv).is_some()).then(|| {
+            out.materials.push(PropMaterial { base: [1.0; 4], emissive: [0.0; 4], params: [0.55, 0.0, 1.0, 0.0], layer: 1, flags: P_TEX | P_BIG, rough_flatten: 0.0, thin_absorption: 0.0 });
+            out.materials.len() as u32 - 1
+        });
+        // (sign legends) the faces whose SignPlate model cooked above: eo-app draws those plates as
+        // the models (`overhead::PlacedPlate::legend`), so the stack leaves them out.
+        let modelled: std::collections::HashSet<&str> = oh
+            .sign_variants
+            .iter()
+            .flat_map(|v| v.plates.iter())
+            .filter_map(|p| p.legend.as_deref())
+            .filter(|f| js.signs.faces.iter().position(|g| g == f).is_some_and(|i| (i as u32) < MAX_SIGN_FACES && out.models[sign_model_id(i as u32, 0) as usize].meshes[0] != NONE))
+            .collect();
         for (vi, spec) in oh.sign_variants.iter().enumerate().take(MAX_SIGN_VARIANTS as usize) {
             for lvl in 0..2 {
                 let b = &mut out.b;
@@ -1157,6 +1255,9 @@ pub(crate) fn cook_extras(out: &mut Out, repo: &std::path::Path, js: &JsProps, x
                     bx_rot(b, m_paint, 1.0, 1.9, 0.03, srgb_hex("#202224"), 0.0, 0.0, [0.0, 0.95, 0.0]);
                 }
                 for p in &spec.plates {
+                    if p.legend.as_deref().is_some_and(|f| modelled.contains(f)) {
+                        continue;
+                    }
                     let ps = PlateSpec { w: p.w as f32, h: p.h as f32, y: p.y as f32, x: p.x.unwrap_or(0.0) as f32, band: if lvl == 0 { p.band.clone() } else { None }, fill: p.fill.clone(), rules: if lvl == 0 { p.rules.unwrap_or(0) } else { 0 } };
                     if spec.printed {
                         // Body (plate back colour), then the printed front on the atlas.
@@ -1167,6 +1268,11 @@ pub(crate) fn cook_extras(out: &mut Out, repo: &std::path::Path, js: &JsProps, x
                         let s = eo_props::sign_atlas::PRINTED_ATLAS_WIDTH as f32 / BIG_RES as f32;
                         let uv = [tile[0] * s, 1.0 - tile[1], (tile[0] + tile[2]) * s, 1.0 - (tile[1] + tile[3])];
                         b.quad_z([ps.x, ps.y, section / 2.0 + t + 0.001], ps.w, ps.h, uv, [255, 255, 255], printed_mat, false);
+                    } else if let (Some(uv), Some(m)) = (p.legend.as_deref().and_then(legend_uv), legend_mat) {
+                        // (sign legends) the bare blank, then its face from the face atlas, at both levels.
+                        let t = 0.012;
+                        bx_rot(b, m_paint, ps.w, ps.h, t, plate_back, 0.0, 0.0, [ps.x, ps.y, section / 2.0 + t / 2.0]);
+                        b.quad_z([ps.x, ps.y, section / 2.0 + t + 0.001], ps.w, ps.h, uv, [255, 255, 255], m, false);
                     } else {
                         sign_plate(b, m_paint, &ps, section / 2.0, plate, plate_back, rule, &band_col);
                     }
@@ -1180,11 +1286,11 @@ pub(crate) fn cook_extras(out: &mut Out, repo: &std::path::Path, js: &JsProps, x
     }
     // --- the Golden Gate's vegetation and hill rock (nothing draws until the app plants it).
     vegetation_models::cook(out, x.ez, m_bark, m_leaf);
+    conservatory_models::cook(out, x, m_matte);
+    if x.bank_flowers { monkeyflower::cook(out, m_matte); }
+    if x.polo_hedge { tea_tree::cook(out, m_matte); }
     if let Some(bodies) = x.boats {
-        cook_boats(out, repo, bodies);
-    }
-    if let Some(signs) = x.sign_models {
-        cook_sign_models(out, repo, signs);
+        cook_boats(out, repo, bodies, x.boat_interiors.unwrap_or_default());
     }
     if let Some(sp) = x.signal_poles {
         cook_signal_poles(out, repo, sp, x.rising_arm_far);
@@ -1231,7 +1337,7 @@ fn cook_pole_lamps(out: &mut Out) {
             out.i.extend_from_slice(&opaque);
             let cut_first = out.i.len() as u32;
             out.i.extend_from_slice(&cut);
-            out.meshes.push(GpuPropMesh { first, count: opaque.len() as u32, cut_first, cut_count: cut.len() as u32, base_vertex: g.base_vertex, pad: [0; 3] });
+            out.meshes.push(GpuPropMesh { first, count: opaque.len() as u32, cut_first, cut_count: cut.len() as u32, base_vertex: g.base_vertex, ..Default::default() });
             ids[l] = out.meshes.len() as u32 - 1;
             done.push((mi, ids[l]));
         }
@@ -1364,8 +1470,9 @@ fn cook_sign_models(out: &mut Out, repo: &std::path::Path, signs: &eo_props::sig
 /// The moored boats: per body, its three GLBs as levels 0..2 (each file digest-checked),
 /// on the boats' atlas (one texture layer while the bodies share its bytes, as built).
 /// A body with a file missing or refused is left out (its berths stay empty).
-fn cook_boats(out: &mut Out, repo: &std::path::Path, bodies: &[eo_props::boats::Body]) {
-    let mut atlases: Vec<(Vec<u8>, u32)> = vec![]; // (albedo bytes, material)
+fn cook_boats(out: &mut Out, repo: &std::path::Path, bodies: &[eo_props::boats::Body], interiors: &[eo_props::data::StreetProp]) {
+    let mut atlases: Vec<(Vec<u8>, u32)> = vec![]; // (albedo pixels, material)
+    let mut interior_atlases = vec![];
     for (i, body) in bodies.iter().enumerate().take(eo_props::boats::BODIES.len()) {
         let read: Result<Vec<Glb>, String> = body.lods.iter().map(|l| read_glb(repo, l).map_err(|e| format!("{} ({e:#})", l.path))).collect();
         let glbs = match read {
@@ -1375,32 +1482,80 @@ fn cook_boats(out: &mut Out, repo: &std::path::Path, bodies: &[eo_props::boats::
                 continue;
             }
         };
-        let albedo = glbs[0].maps[0].as_ref().map(|m| m.2.clone()).unwrap_or_default();
-        let m = match atlases.iter().find(|a| a.0 == albedo) {
-            Some(a) => a.1,
-            None => {
-                let g = &glbs[0];
-                let flat_n = flat_layer([128, 128, 255, 255], AUX_RES);
-                let flat_orm = flat_layer([255, 255, 0, 255], AUX_RES);
-                let white = flat_layer([255; 4], ALBEDO_RES);
-                let map = |k: usize, res: u32, d: &Vec<u8>| match &g.maps[k] {
-                    Some((w, h, rgb)) => resample(*w, *h, rgb, 3, res),
-                    None => d.clone(),
-                };
-                out.layers.push([map(0, ALBEDO_RES, &white), map(1, AUX_RES, &flat_n), map(2, AUX_RES, &flat_orm)]);
-                let m = glb_mat(out.materials, out.layers.len() as i32 - 1);
-                atlases.push((albedo, m));
-                m
-            }
-        };
+        let m = boat_material(out, &glbs[0], &mut atlases);
         let mut ids = [0u32; 3];
         for (k, g) in glbs.iter().enumerate() {
             add_mesh(&mut out.b, m, &g.positions, &g.normals, &g.uvs, &g.indices);
             ids[k] = out.finish();
         }
-        out.set(BOAT_BASE + i as u32, ids, BOAT_LOD, cascades_for(body.height as f32), 0.0);
+        let model_id = BOAT_BASE + i as u32;
+        out.set(model_id, ids, BOAT_LOD, cascades_for(body.height as f32), 0.0);
         out.sources.push(format!("boat {}: {} (sha256 {})", body.name, body.lods[0].path, &body.lods[0].sha256[..12]));
+        let Some(interior) = interiors.get(i) else { continue };
+        let g = match read_boat_interior(repo, interior) {
+            Ok(g) => g,
+            Err(e) => {
+                out.missing.push(format!("boat {} interior: {} ({e:#})", body.name, interior.path));
+                continue;
+            }
+        };
+        let material = if g.maps == glbs[0].maps { m } else { boat_material(out, &g, &mut interior_atlases) };
+        if let Some(glass) = g.glazing {
+            let glass_id = out.materials.len() as u32;
+            out.materials.push(glass);
+            let b = &mut out.b;
+            let base = b.v.len() as u32;
+            for k in 0..g.positions.len() {
+                b.vert(g.positions[k], g.normals[k], g.uvs[k], [255; 3], material);
+            }
+            for (_, first, count) in g.parts.iter().filter(|p| p.0 == "Marine glazing") {
+                for v in &mut b.v[(base + first) as usize..(base + first + count) as usize] { v.material = glass_id; }
+            }
+            for tri in g.indices.chunks_exact(3) {
+                b.tri(b.v[(base + tri[0]) as usize].material == glass_id, base + tri[0], base + tri[1], base + tri[2]);
+            }
+        } else {
+            add_mesh(&mut out.b, material, &g.positions, &g.normals, &g.uvs, &g.indices);
+        }
+        let mesh = out.finish();
+        if g.glazing.is_some() {
+            let geometry = &mut out.meshes[mesh as usize];
+            geometry.glass_slot = i as u32 + 1;
+            geometry.glass_count = std::mem::take(&mut geometry.cut_count);
+        }
+        let model = &mut out.models[model_id as usize];
+        model.meshes[3] = mesh;
+        model.lod[2] = BOAT_INTERIOR_EDGE_M;
+        out.sources.push(format!("boat {} interior: {} (sha256 {})", body.name, interior.path, &interior.sha256[..12]));
     }
+}
+
+/// Check that a walkable hull can be cooked before enabling its collision layout.
+pub fn verify_boat_interior(repo: &std::path::Path, model: &eo_props::data::StreetProp) -> anyhow::Result<()> {
+    read_boat_interior(repo, model).map(|_| ())
+}
+
+fn read_boat_interior(repo: &std::path::Path, model: &eo_props::data::StreetProp) -> anyhow::Result<Glb> {
+    let glb = read_glb(repo, model)?;
+    anyhow::ensure!(glb.maps.iter().all(Option::is_some), "boat interior needs embedded albedo, normal and metallic-roughness maps");
+    anyhow::ensure!(glb.indices.len() >= 3 && glb.indices.len() % 3 == 0, "boat interior needs indexed triangle geometry");
+    anyhow::ensure!(model.triangles.is_none_or(|count| count == (glb.indices.len() / 3) as u64), "boat interior triangle count differs from provenance");
+    Ok(glb)
+}
+
+fn boat_material(out: &mut Out, g: &Glb, atlases: &mut Vec<(Vec<u8>, u32)>) -> u32 {
+    let albedo = g.maps[0].as_ref().map_or(&[][..], |(_, _, rgb)| rgb.as_slice());
+    if let Some((_, material)) = atlases.iter().find(|(rgb, _)| rgb == albedo) {
+        return *material;
+    }
+    let map = |k: usize, res: u32, fallback: [u8; 4]| match &g.maps[k] {
+        Some((w, h, rgb)) => resample(*w, *h, rgb, 3, res),
+        None => flat_layer(fallback, res),
+    };
+    out.layers.push([map(0, ALBEDO_RES, [255; 4]), map(1, AUX_RES, [128, 128, 255, 255]), map(2, AUX_RES, [255, 255, 0, 255])]);
+    let material = glb_mat(out.materials, out.layers.len() as i32 - 1);
+    atlases.push((albedo.to_vec(), material));
+    material
 }
 
 struct PlateSpec {

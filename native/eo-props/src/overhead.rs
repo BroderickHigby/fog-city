@@ -213,6 +213,13 @@ pub struct PlacedPlate {
     pub fill: Option<String>,
     pub face: Option<String>,
     pub rules: u32,
+    /// (sign legends, [`set_sign_legends`]) the inventory face the plate carries and the scale
+    /// that draws that face's SignPlate model (eo-props `sign_models`: a unit plate frame with
+    /// the art fitted in it, its origin on the post's face) at this plate's size: (face index,
+    /// [frame width, frame height] m). eo-app draws the model in place of the plate built in
+    /// code where the face has one (weathered sheeting, the art's own corner radii, bolts and
+    /// bracket, as the surveyed posts' plates).
+    pub legend: Option<(u16, [f32; 2])>,
 }
 
 /// A kerbside sign assembly (`createSignAssemblyGeometry`): a 55 mm square post
@@ -305,6 +312,69 @@ pub fn joint_dedupe() -> bool {
     JOINT_DEDUPE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+static SIGN_LEGENDS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// The kerbside regulation stacks (`signVariants`, on their own posts and strapped to support
+/// poles) carry San Francisco's parking regulations ([`STACK_LEGENDS`]): each plate one SFMTA
+/// inventory face at that face's own size ([`crate::sign_atlas::face_plate`]), the JS stack's
+/// gap kept between plates (6-9 cm: a crooked plate does not cross the next), the top plate's
+/// bottom at the CA MUTCD 2A.15 mounting height (`sign-mounting-height-urban` 7 ft, or higher so
+/// the lowest stays at 6 ft, as `signs.rs` hangs the surveyed posts' plates), the post as far
+/// over its top plate as the JS post. eo-app draws each plate as its face's SignPlate model
+/// (weathered, the art's own corners), else eo-render the face from the sign face atlas. Read
+/// by [`OverheadJs::load`]: set it before. eo-app
+/// `--no-sign-legends` turns it off: the JS plates (a coloured band over two or three grey
+/// rules, no words) at the JS sizes and heights, as before.
+pub fn set_sign_legends(on: bool) {
+    SIGN_LEGENDS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn sign_legends() -> bool {
+    SIGN_LEGENDS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The inventory faces each JS stack carries, top plate first, one per plate: the commercial
+/// streets' tow-away lanes, time limits and double-parking bans, the residential area-permit
+/// exemption and street sweeping, a lone no-parking plate.
+pub const STACK_LEGENDS: [(&str, &[&str]); 6] = [
+    ("tow-away", &["towAway"]),
+    ("two-stack", &["towAway", "timeParking"]),
+    ("three-stack", &["towAway", "timeParking", "streetCleaning"]),
+    ("rider", &["noParking"]),
+    ("pole-pair", &["permitParking", "streetCleaning"]),
+    ("pole-stack", &["timeParking", "streetCleaning", "noDoubleParking"]),
+];
+
+const INCH_M: f64 = 0.0254;
+
+/// [`set_sign_legends`]: the stacks of [`STACK_LEGENDS`] given their faces, sizes and heights.
+/// `mount` is `sign-mounting-height-urban` (min, secondarySignMin), m.
+fn apply_sign_legends(variants: &mut [SignVariant], mount: [f64; 2]) -> Result<()> {
+    for v in variants.iter_mut() {
+        let Some((_, faces)) = STACK_LEGENDS.iter().find(|(id, _)| *id == v.id) else { continue };
+        anyhow::ensure!(faces.len() == v.plates.len(), "sign stack {}: {} plates, {} legends", v.id, v.plates.len(), faces.len());
+        let sizes = faces
+            .iter()
+            .map(|f| crate::sign_atlas::face_plate(f).map(|p| [p.size_in[0] * INCH_M, p.size_in[1] * INCH_M]).ok_or_else(|| anyhow::anyhow!("sign stack {}: face {f} has no size", v.id)))
+            .collect::<Result<Vec<_>>>()?;
+        let old_top = v.plates.iter().map(|p| p.y + p.h / 2.0).fold(f64::NEG_INFINITY, f64::max);
+        // the JS stack's own gap under each plate (its next plate's top to its bottom), kept.
+        let gaps: Vec<f64> = v.plates.windows(2).map(|w| ((w[0].y - w[0].h / 2.0) - (w[1].y + w[1].h / 2.0)).max(0.0)).collect();
+        let lower: f64 = sizes[1..].iter().map(|s| s[1]).sum::<f64>() + gaps.iter().sum::<f64>();
+        let top = mount[0].max(mount[1] + lower) + sizes[0][1];
+        let mut cursor = top;
+        for (k, ((p, s), f)) in v.plates.iter_mut().zip(&sizes).zip(faces.iter()).enumerate() {
+            (p.w, p.h, p.y) = (s[0], s[1], cursor - s[1] / 2.0);
+            cursor -= s[1] + gaps.get(k).copied().unwrap_or(0.0);
+            p.legend = Some(f.to_string());
+        }
+        if v.post_height_m > 0.0 {
+            v.post_height_m = top + (v.post_height_m - old_top).max(0.0);
+        }
+    }
+    Ok(())
+}
+
 // ---------------------------------------------------------------- JS data
 
 #[derive(Deserialize, Clone, Debug)]
@@ -325,6 +395,10 @@ pub struct SignPlateSpec {
     pub symbol: Option<String>,
     #[serde(default)]
     pub rules: Option<u32>,
+    /// (`--no-sign-legends` off) the SFMTA inventory face the plate carries
+    /// ([`STACK_LEGENDS`]), drawn from the sign face atlas; None: the JS band and rules.
+    #[serde(default)]
+    pub legend: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -375,7 +449,19 @@ impl OverheadJs {
         flate2::read::GzDecoder::new(OVERHEAD_JS_GZ).read_to_string(&mut s).context("overhead-js.json.gz")?;
         let v: Value = serde_json::from_str(&s).context("overhead-js.json")?;
         let sources: BTreeMap<String, String> = serde_json::from_value(v["sources"].clone())?;
-        let sign_variants: Vec<SignVariant> = serde_json::from_value(v["consts"]["signVariants"].clone())?;
+        let mut sign_variants: Vec<SignVariant> = serde_json::from_value(v["consts"]["signVariants"].clone())?;
+        // (`--no-sign-legends` off) the stacks carry their faces; unreadable, the JS plates stay.
+        if sign_legends() {
+            let mut faced = sign_variants.clone();
+            let applied = eo_data::DataPaths::discover().and_then(|p| eo_data::CaStandards::load(&p)).and_then(|ca| {
+                let mount = [ca.metric_key("sign-mounting-height-urban", "min")?, ca.metric_key("sign-mounting-height-urban", "secondarySignMin")?];
+                apply_sign_legends(&mut faced, mount)
+            });
+            match applied {
+                Ok(()) => sign_variants = faced,
+                Err(e) => eprintln!("overhead: sign stacks keep the JS plates ({e:#})"),
+            }
+        }
         // street props v2 (eo-app `--no-street-props-v2`): the v2 pole's seats, shaft and hardware height.
         let mut consts = v["consts"].clone();
         crate::props_v2::apply_overhead(&mut consts)?;
@@ -1987,6 +2073,8 @@ impl Overhead {
                     fill: p.fill.clone(),
                     face: p.face.clone(),
                     rules: p.rules.unwrap_or(0),
+                    // the model's art spans `art_in_cell` of its unit frame: the frame that makes it this plate.
+                    legend: p.legend.as_deref().and_then(crate::sign_atlas::face_plate).map(|f| (f.index, [(p.w * scale / f.art_in_cell[2]) as f32, (p.h * scale / f.art_in_cell[3]) as f32])),
                 }
             })
             .collect();
@@ -2454,7 +2542,9 @@ impl Overhead {
                     if self.plate_over_road(w, x, z, yaw, variant) {
                         continue;
                     }
-                    let scale = hash_range(&format!("{k}:scale"), 0.94, 1.06);
+                    // (sign legends) a stack of inventory faces stands at their sizes and mounting heights.
+                    let faced = self.js.sign_variants[variant as usize].plates.iter().any(|p| p.legend.is_some());
+                    let scale = if faced { 1.0 } else { hash_range(&format!("{k}:scale"), 0.94, 1.06) };
                     placed = Some(self.assembly([x, self.footway(w, x, z), z], yaw, scale, variant, false));
                     break;
                 }

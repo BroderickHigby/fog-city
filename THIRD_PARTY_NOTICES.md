@@ -141,7 +141,7 @@ carries its sources under `meta.sources`.
 - **SF Planning, San Francisco Land Use** (`c5ge-t6pj`): CC0 1.0, as
   recorded in `public/data/sf/building-metadata/*/index.json`.
 - **U.S. Geological Survey, 3D Elevation Program** (1 m DEM in
-  `sf-elevation.bin.gz` and `native/assets/sf-decks-v1.json`; 1 arc-second DEM for the far shore, read when
+  `sf-elevation.bin.gz`, `native/assets/sf-decks-v1.json` and `golden-gate-park-relief.bin.gz`; 1 arc-second DEM for the far shore, read when
   present): public domain (U.S. Government work). Credit: U.S. Geological
   Survey.
 - **OpenStreetMap contributors**. The closed movable road spans at Islais Creek use ODbL 1.0 way and node records. [Source versions and digests](native/eo-data/data/movable-road-spans.NOTICE.txt).
@@ -152,6 +152,15 @@ carries its sources under `meta.sources`.
   [Survey inputs and digests](native/eo-data/data/bridge-roads.NOTICE.txt).
   The Golden Gate lamp stations and head heights use the same survey.
   [Lamp survey and digests](native/eo-landmarks/data/golden-gate-lamps.NOTICE.txt). The concrete pylon crown measurements use the same public-domain survey. [Pylon survey and digests](native/eo-landmarks/data/golden-gate-pylons.NOTICE.txt).
+- **Golden Gate Park tree crowns** use Kyle Kristian Kabasares’s 2 m San Francisco height-above-ground raster, v1 (2025), derived from USGS 3DEP, under CC BY 4.0. The builder masks heights with SF Planning’s Urban Tree Canopy (PDDL 1.0) and the shipped park geometry, then segments and fits crown ellipses. [Height raster](https://doi.org/10.5281/zenodo.15443630) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [SF canopy polygons](https://data.sf.gov/d/ni2e-vpbg) · [Derived data notice](public/data/sf/golden-gate-park-canopy.NOTICE.txt)
+- **Conservatory Valley flowerbed outlines and mapped palm stems** are derived from OpenStreetMap. © OpenStreetMap contributors, ODbL 1.0. The Conservatory’s reconstructed glazing and joinery draw on the public preservation record and the restoration architects’ account. [Garden notice](public/data/sf/conservatory-garden.NOTICE.txt) · [SF Planning case 2014.0690A](https://commissions.sfplanning.org/hpcpackets/2014.0690A.pdf) · [Architectural Resources Group](https://www.argcreate.com/portfolio/conservatory-of-flowers/)
+- **Golden Gate Park ground cover** uses USDA FPAC-BC Geospatial Enterprise Operations’ 2022 California NAIP imagery (public domain), SF Planning's Urban Tree Canopy (ODC PDDL), and Kyle Kristian Kabasares’ USGS-derived height map (CC BY 4.0). The park outline contains © OpenStreetMap contributors’ data under ODbL 1.0. [Ground field provenance](public/data/sf/golden-gate-park-ground.NOTICE.txt) · [Ground material observations](public/data/sf/golden-gate-park-surface.NOTICE.txt) · [Overlapping crowns and habitat site provenance](public/data/sf/golden-gate-park-habitat.NOTICE.txt).
+- **Polo Fields cycling terrain** uses the public-domain USGS 3DEP 1 m San Francisco B23 bare-earth survey in a corridor defined by OpenStreetMap contributors’ geometry, ODbL 1.0. [Elevation source and hashes](public/data/sf/golden-gate-park-cycle-grade.NOTICE.txt)
+- **Polo Fields cycling oval** uses the full centerline of two OpenStreetMap ways, © OpenStreetMap contributors, ODbL 1.0. [Coordinates, source records and hashes](public/data/sf/golden-gate-park-cycle-alignment.NOTICE.txt)
+- **Polo Fields upper running and riding track** uses OpenStreetMap contributors’ mapped boundaries under ODbL 1.0 and USDA FPAC-BC Geospatial Enterprise Operations’ 2022 NAIP observations (public domain). [Source relation](https://www.openstreetmap.org/relation/7002077) · [Derived data and attribution](public/data/sf/golden-gate-park-upper-track.NOTICE.txt). The worn verge also uses Kyle Kristian Kabasares’s USGS-derived above-ground height map under CC BY 4.0. [Wear field provenance](public/data/sf/golden-gate-park-upper-wear.NOTICE.txt)
+- **Polo Fields trackside hedge** uses the public-domain USGS 3D Elevation Program San Francisco B23 point cloud and USDA National Agriculture Imagery Program imagery, with the OpenStreetMap outer track boundary under ODbL 1.0. The city identifies the planting as Australian tea tree shrubs. The model uses original inferred shoots. [Source notice](public/data/sf/golden-gate-park-polo-hedge.NOTICE.txt) · [USGS survey metadata](https://portal.opentopography.org/usgsDataset?dsid=CA_SanFrancisco_1_B23) · [San Francisco park record](https://sfrecpark.org/Facilities/Facility/Details/Polo-Field-419) · [Botanical description](https://vicflora.rbg.vic.gov.au/flora/taxon/cceb9dbe-48dc-494b-84a8-8a84693b48e0)
+- **Golden Gate Park pavement widths** derive from the SFMTA Right of Way curb lines (Steph A. Nelson, Manzell Blakeley, Public Works, SFGIS, SFMTA), SFMTA Digital Curb (PDDL 1.0), OpenStreetMap contributors (ODbL 1.0), and 2022 USDA NAIP imagery (public domain). [City curb service](https://services.sfmta.com/arcgis/rest/services/ROW/rightofway/MapServer/1) · [Digital Curb](https://data.sf.gov/d/atn5-adnf) · [Inputs, licensing and hashes](public/data/sf/golden-gate-park-widths.NOTICE.txt)
+- **Golden Gate Park walkways, lake shorelines and the Conservatory Valley steps** use OpenStreetMap contributors’ data under ODbL 1.0. The 2022 USDA NAIP survey (public domain, USDA Farm Production and Conservation – Business Center, Geospatial Enterprise Operations) provides the width estimates for the central stair and its landings. [Trail notice](public/data/sf/golden-gate-park-trails.NOTICE.txt) · [Lake notice](public/data/sf/golden-gate-park-lakes.NOTICE.txt) · [NAIP collection](https://catalog.data.gov/dataset/national-agriculture-imagery-program-naip-imagery)
 - **NOAA NCEI Continuously Updated Digital Elevation Model (CUDEM)**, 1/9
   arc-second topobathymetric tiles (seabed in `sf-elevation.bin.gz`): public
   domain (U.S. Government work). Cite as: Cooperative Institute for Research
@@ -215,6 +224,24 @@ source, licence and SHA-256; the program refuses a file that does not match.
   bodies detailed in Blender by `scripts/assets/enhance-vehicles/`; no
   third-party geometry or pixels. Per-body provenance:
   `public/assets/vehicles/fleet-v4/fleet-v4.provenance.json`.
+- **Animals** (`public/assets/animals/`): a French bulldog and a rock
+  pigeon. Each began as a scan generated with Tripo on the owner's paid plan
+  (rights held by the owner; the generation task IDs were not recorded), was
+  rigged and animated for the owner, and is retopologised, baked and exported
+  in four LODs by `scripts/assets/animals/build-animals-v1.py`. The dog's
+  puddle and poop props come from the same rigged scene. Sources
+  (off-repository store, `artifacts/tripo/animals-v1/`), digests and the
+  build recipe are in `public/assets/animals/animals-v1.provenance.json` and
+  the provenance beside each file. Tripo's terms
+  (https://www.tripo3d.ai/terms, updated 2026-11-13) let a paid user
+  publish, distribute and license these models (section 5.2.2), on two
+  conditions (section 3.2) that go with them: each bulldog and pigeon file
+  says in its own metadata that it was AI-generated with Tripo
+  (`asset.generator`, `asset.extras.aiGenerated`), and that label may not be
+  removed, altered or obscured; and the models may not be used, nor may
+  anyone be permitted to use them, to develop, train or improve AI or
+  machine-learning models that compete with Tripo (Holymolly). The puddle and
+  poop props are not Tripo output.
 - **Street props** (`public/assets/street-props/`): three models, all
   from Poly Haven under CC0 1.0: `cafeSet` (Outdoor Table Chair Set 01,
   James Ray Cock), `sandwichBoard` (Standing Chalkboard 01, ParzivalCG) and
@@ -265,6 +292,46 @@ The demo's `characters/SOURCE.md` records the asset origins.
 - The robo-cab and urban-utility vehicles, whose source model's origin is
   not recorded.
 
+## Sounds (shipped)
+
+- **Animal sounds** (`public/assets/animals/sfx/`): the leashed bulldog's
+  23 clips (barks, breathing, sniffs, run taps, shaking, peeing, pooping,
+  straining), cut, filtered, faded and mixed to mono by
+  `scripts/assets/animals/build-animal-sounds-v1.py` from the originals
+  below (off-repository store, `artifacts/sfx/animals-v1/`). Per-clip
+  sources, cuts and digests are in
+  `public/assets/animals/sfx/animal-sounds-v1.provenance.json`; the game's
+  list of the clips is `native/assets/animal-sounds.json`.
+  - Freesound recordings, each dedicated to the public domain under
+    [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) (licence
+    read on each sound's page, 2026-12-01; no attribution required, credited
+    here anyway):
+
+    | Author | Freesound ID | Title | Licence |
+    | --- | --: | --- | --- |
+    | PHetish | [398885](https://freesound.org/s/398885/) | dog.wav | CC0 1.0 |
+    | daddy\_z | [700079](https://freesound.org/s/700079/) | French Bulldog breaths heavy | CC0 1.0 |
+    | felix.blume | [134820](https://freesound.org/s/134820/) | A dog groaning, moaning, sniffing, panting and grunting | CC0 1.0 |
+    | td6d | [547563](https://freesound.org/s/547563/) | Dog - Snif - Sniffing - Animal - Breathing - Search.wav | CC0 1.0 |
+    | giddster | [435368](https://freesound.org/s/435368/) | Dog shaking himself dry | CC0 1.0 |
+    | launemax | [249926](https://freesound.org/s/249926/) | urinating on a wall | CC0 1.0 |
+    | Breviceps | [445109](https://freesound.org/s/445109/) | Mud Splat | CC0 1.0 |
+    | Funky\_Audio | [696017](https://freesound.org/s/696017/) | LIQImpt\_clay gentle drops plops and slaps\_Funky Audio\_FASS.wav | CC0 1.0 |
+    | 15GPanskaBokstefflova\_Nicola | [461522](https://freesound.org/s/461522/) | dog\_running on stone tiles 2.wav | CC0 1.0 |
+    | Nox\_Sound | [495390](https://freesound.org/s/495390/) | Foley\_Clothes\_Jacket\_Whoosh\_Sequence\_Stereo.wav | CC0 1.0 |
+
+  - Paw steps, landings, the ramp slide and the hind-paw scrapes (10
+    clips): generated with ElevenLabs Sound Effects on the owner's paid
+    plan; rights held by the owner. They are **not part of this repository
+    or its distribution**: the ElevenLabs Sound Effects terms
+    (https://elevenlabs.io/creative-terms, Exhibit 4 §2, updated
+    2026-10-09) forbid making the output available as isolated audio files.
+    They are kept in the owner's local copy (`external/animal-sfx`, or the
+    folder `EO_ANIMAL_SFX_ROOT` names) under those terms; the tracked
+    `native/assets/animal-sounds-owner.json` pins them by size and SHA-256.
+    A clone without them plays CC0 paw taps for the dog's steps; its
+    landings, slide and claw scrapes are silent.
+
 ## Read when present (not in the repository)
 
 These are downloaded from their source into `external/` by
@@ -279,8 +346,9 @@ read from the folder `EO_SURVEY_ROOT` names.
   Hugging Face. Manifests: `native/assets/people-manifest.json` and
   `native/assets/rocketbox-motions-manifest.json`.
 - **100STYLE dataset**, Ian Mason: Creative Commons Attribution 4.0
-  International (CC BY 4.0). Walking styles for the street people, read
-  from a GLB repackaging. Manifest: `native/assets/100style-manifest.json`.
+  International (CC BY 4.0). Walking and running styles for the street people
+  and player, read from a GLB repackaging. Manifest:
+  `native/assets/100style-manifest.json`.
 - **Sounds**: clips from Freesound through the FSD50K dataset (Fonseca et
   al., 2020, https://zenodo.org/records/4060432; the dataset is CC BY 4.0,
   each clip keeps its own licence, and only CC0 1.0 and CC BY 3.0 clips are
@@ -289,6 +357,13 @@ read from the folder `EO_SURVEY_ROOT` names.
   Freesound ID and title in
   [native/assets/AUDIO-CREDITS.md](native/assets/AUDIO-CREDITS.md).
   Manifest: `native/assets/audio-manifest.json`.
+- **In-car radio music**: Kainotomic released the tracks under CC0 1.0 in
+  the [Kaino Free Asset Library](https://kaino.dev/library/music). Bay Jazz
+  plays “Tidal Satellite” and “Quiet Voltage”. Sunset Circuit plays “Quiet
+  Spark” and “Drifting Anthem”. Install with
+  `python3 scripts/setup-assets.py --only radio`. The
+  [radio manifest](native/assets/radio-manifest.json) pins each original WAV
+  and records its source page.
 - **Poly Haven and ambientCG scanned surface sets**: CC0 1.0. Per-file
   source, authors, URL and digest in `native/assets/cc0-manifest.json`
   (written by `native/tools/fetch-cc0.mjs`, or `fetch_cc0.py` without Node).

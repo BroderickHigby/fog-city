@@ -73,6 +73,13 @@ pub const LOD_LANDMARK_NEAR: u32 = 10;
 pub const LOD_LANDMARK_FAR: u32 = 11;
 /// The full material part within 120 m of its bounds, then the coarse mesh.
 pub const LOD_AUTHORED_DETAIL: u32 = 12;
+/// Batched 4x4 street super-tile far strips: selected while its super-group is at level 1.
+pub const LOD_STREET_SUPER_FAR: u32 = 13;
+/// Batched 4x4 street super-tile coarse strips: selected while its super-group is at level 2.
+pub const LOD_STREET_SUPER_COARSE: u32 = 14;
+/// Park AAA GLB prop: distance-culled past `far_first_index` metres; casts shadows in
+/// cascade 0 only when `far_index_count != 0`.
+pub const LOD_PARK_AAA: u32 = 15;
 pub const BLEND_BIT: u32 = 1 << 8;
 /// Model with per-board coordinates for the photographic floor scan.
 pub const FLOOR_SCAN_BIT: u32 = 1 << 9;
@@ -560,6 +567,18 @@ fn grid_without(side: usize, stride: usize, hole: &[bool]) -> Vec<u32> {
 /// and every tile with `cuts` None or a world without cuts (no `--tunnels`),
 /// are built exactly as `build_scene` builds them.
 pub fn build_scene_with_cuts(inp: &SceneInputs, cuts: Option<&eo_structures::StructureWorld>) -> anyhow::Result<Scene> {
+    build_scene_with_park(inp, cuts, None)
+}
+
+/// The optional survey uses the terrain pipeline's shared patch indices.
+pub fn build_scene_with_park(inp: &SceneInputs, cuts: Option<&eo_structures::StructureWorld>, relief: Option<[f64; 4]>) -> anyhow::Result<Scene> {
+    let g = &inp.elevation.meta;
+    let lattice = terrain_detail::Lattice { ox: g.origin_x, oz: g.origin_z, cell: g.cell_size, width: g.width as i64, height: g.height as i64 };
+    let patches = relief.map(|b| terrain_detail::ParkPatches::new(lattice,b,[]));
+    build_scene_with_park_patches(inp,cuts,patches.as_ref())
+}
+
+pub fn build_scene_with_park_patches(inp: &SceneInputs, cuts: Option<&eo_structures::StructureWorld>, patches: Option<&terrain_detail::ParkPatches>) -> anyhow::Result<Scene> {
     let cuts = cuts.filter(|w| !w.terrain_cuts().is_empty());
     let t0 = Instant::now();
     let g = inp.elevation;
@@ -727,10 +746,13 @@ pub fn build_scene_with_cuts(inp: &SceneInputs, cuts: Option<&eo_structures::Str
     } else {
         None
     };
-    let detail = match &landing {
+    let mut detail = match &landing {
         Some(ground) => Some(ground.patches(detail, lattice, &vertex_height, &colour_at)),
         None => detail,
     };
+    if let (Some(plan), Some(height)) = (patches, inp.carpet) {
+        terrain_detail::add_park_regions(&mut detail, plan, height, &vertex_height, &colour_at);
+    }
     if let Some(d) = &detail {
         eprintln!(
             "terrain detail: {} patches of 64 m at 2 m ({} vertices; {} flat ones left to the tiles, {} rebuilt beside them), {} with relief (largest {:.2} m), {:.0} ms",
@@ -913,7 +935,14 @@ pub fn build_scene_with_cuts(inp: &SceneInputs, cuts: Option<&eo_structures::Str
         // the props and rocks seat on the drawn relief (eo_data::detail_ground) where the relief
         // moved the ground; elsewhere (None) on their own ground, which is the drawn 8 m surface there
         let d = std::sync::Arc::new(d);
-        eo_data::detail_ground::set_provider(Box::new(move |x, z| d.relief_height(x, z)));
+        let banks = patches.filter(|plan| plan.has_banks).cloned();
+        eo_data::detail_ground::set_provider(Box::new(move |x, z| {
+            if banks.as_ref().is_some_and(|plan| plan.weight(x, z) > 0.0) {
+                d.height(x, z)
+            } else {
+                d.relief_height(x, z)
+            }
+        }));
     }
 
     // --- Roads: carriageway ribbons on the terrain, grouped per tile. -------
@@ -1004,8 +1033,10 @@ pub fn build_scene_with_cuts(inp: &SceneInputs, cuts: Option<&eo_structures::Str
             o.base_vertex += base_vertex;
             o.first_index += base_index;
             b.objects.push(o);
-            stats.road_objects += 1;
-            stats.road_triangles += (o.index_count / 3) as u64;
+            if o.lod_role != LOD_STREET_SUPER_FAR && o.lod_role != LOD_STREET_SUPER_COARSE {
+                stats.road_objects += 1;
+                stats.road_triangles += (o.index_count / 3) as u64;
+            }
         }
     }
 
@@ -1031,7 +1062,12 @@ pub fn build_scene_with_cuts(inp: &SceneInputs, cuts: Option<&eo_structures::Str
     stats.sea_triangles = 2;
 
     stats.objects = b.objects.len();
-    stats.triangles = b.objects.iter().map(|o| (o.index_count / 3) as u64).sum();
+    stats.triangles = b
+        .objects
+        .iter()
+        .filter(|o| o.lod_role != LOD_STREET_SUPER_FAR && o.lod_role != LOD_STREET_SUPER_COARSE)
+        .map(|o| (o.index_count / 3) as u64)
+        .sum();
     stats.vertices = b.vertices.len();
     stats.indices = b.indices.len();
     stats.city_tiles_with_content = tile_used.iter().filter(|u| **u).count();

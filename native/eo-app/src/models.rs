@@ -316,10 +316,28 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     // the opt-in features' shader code: what is off at start is compiled out of every pipeline (stage P1).
     let features = eo_render::look::ShaderFeatures::of(&args.look, crate::structures::drawn(world).is_some(), args.structures.as_ref().is_some_and(|s| s.tunnels), args.facade_clutter > 0);
     // the playable house's materials, lights and optics: with the house loaded (`--beaver-house`, `--house-*`).
-    let features = eo_render::look::ShaderFeatures { house: world.house.is_some(), ..features };
+    let park_surface = (world.park.is_some() && args.park_materials && args.park_aerial_ground)
+        .then(|| eo_landmarks::park_surface::SurfaceMap::load(&world.paths.repo_root)).transpose()?;
+    let features = eo_render::look::ShaderFeatures {
+        house: world.house.is_some(),
+        park_aerial_ground: park_surface.is_some(),
+        park_upper_track: world.park.as_ref().is_some_and(|p| p.upper_track.is_some()),
+        park_turf_fibres: args.park_turf_fibres && world.park.as_ref().is_some_and(|p| p.upper_wear.is_some() || args.park_cycle_verge && args.park_polo_track && p.margins.is_some()),
+        park_upper_wear: world.park.as_ref().is_some_and(|p| p.upper_wear.is_some()),
+        park_materials: world.park.is_some() && args.park_materials,
+        park_margins: world.park.as_ref().is_some_and(|p| p.margins.is_some()),
+        ..features
+    };
     // (`--supermarket`, `--interior-pbr`) the market's materials and lights, and its interior shading: with
     // the market loaded (its interior only with the option on); off, compiled out (the frame as before).
-    let features = eo_render::look::ShaderFeatures { supermarket: world.supermarket.is_some(), interior_pbr: world.supermarket.is_some() && args.look.interior_pbr, ..features };
+    // (`--park-aaa-assets`) Golden Gate Park UV0-mapped textured hero/CC0 GLB assets + alpha-cutout
+    // foliage + true-4K photogrammetry park PBR arrays (`@binding(38..40)`).
+    let features = eo_render::look::ShaderFeatures {
+        supermarket: world.supermarket.is_some(),
+        park_aaa: world.park_aaa_layer_count > 0 || (world.park.is_some() && args.park_aaa_assets),
+        interior_pbr: world.supermarket.is_some() && args.look.interior_pbr,
+        ..features
+    };
     // (`--supermarket`) its opaque models in the traced scene (`--rt-gi`, `--rt-reflect`); none without it.
     eo_render::rt_scene::set_traced_models(world.supermarket_handles.map_or(0..0, |h| h.objects.0..h.objects.1));
     // other players' ground contact: in an online session that draws it (net.rs, `--no-player-contact`).
@@ -345,8 +363,8 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
         eprintln!("rt-gi, rt-reflect: off: {} ({:?}) offers no inline ray queries here (Metal with EXPERIMENTAL_RAY_QUERY only); the rig's ambient light and reflections as before", ctx.info.name, ctx.info.backend);
     }
     // `--street-pbr` canonical group: enables the street PBR pass and all round-2 street surface features together.
-    let street_pbr_on = opt_street_switch("street-pbr", PLAY_STREET_DEFAULTS.load(Ordering::Relaxed));
-    features.street_pbr |= street_pbr_on;
+    let street_pbr_on = opt_street_switch("street-pbr", args.look.street_pbr || PLAY_STREET_DEFAULTS.load(Ordering::Relaxed));
+    features.street_pbr = street_pbr_on;
     if street_pbr_on {
         features.street |= eo_render::look::STREET_WEAR
             | eo_render::look::STREET_GLARE
@@ -356,9 +374,9 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
             | eo_render::look::MATTE_WHEEL_PATHS
             | eo_render::look::AGED_AGGREGATE;
     }
-    // (`--road-wear`, `--pavement-age`) opt-in in bench/fly-through/online, on by default in interactive `--play` or `--street-pbr` (`--no-*` overrides)
-    let road_wear = opt_street_switch("road-wear", PLAY_ROAD_WEAR.load(Ordering::Relaxed) || crate::street_pbr());
-    let pavement_age = opt_street_switch("pavement-age", PLAY_PAVEMENT_AGE.load(Ordering::Relaxed) || crate::street_pbr());
+    // (`--road-wear`, `--pavement-age`) opt-in in bench/fly-through/online, on by default in interactive `--play`, high/hyper, or `--street-pbr` (`--no-*` overrides)
+    let road_wear = opt_street_switch("road-wear", PLAY_ROAD_WEAR.load(Ordering::Relaxed) || street_pbr_on || crate::street_pbr());
+    let pavement_age = opt_street_switch("pavement-age", PLAY_PAVEMENT_AGE.load(Ordering::Relaxed) || street_pbr_on || crate::street_pbr());
     if road_wear {
         features.street |= eo_render::look::ROAD_WEAR;
     }
@@ -376,7 +394,7 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     // the CC0 arrays and the material table are made, which read them
     eo_render::cc0::set_set_a(eo_render::cc0::set_a_from_args(&std::env::args().collect::<Vec<_>>()));
     eo_render::look::set_shader_features(features);
-    let mut r = Renderer::from_init(
+    let mut r = Renderer::from_init_with_park_surfaces(
         ctx,
         &RendererInit {
             vertices: &world.scene.vertices,
@@ -388,10 +406,12 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
             groups: &groups,
             hlod_enter_m: set.hlod_enter_m,
             hlod_exit_m: set.hlod_exit_m,
-            // the kit's bake, the shore rock, (`--supermarket`) the market's UV0 maps, then the house's maps (main.rs `load_world`)
+            // the kit's bake, the shore rock, (`--supermarket`) the market's UV0 maps,
+            // (`--park-aaa-assets`) park hero/CC0 UV0 maps, then the house's maps (main.rs `load_world`)
             kit_layers: set.materials.layers.len() as u32
                 + u32::from(set.materials.by_name(eo_render::seabed::rock_maps::NAME).is_some())
                 + world.supermarket_layer_count
+                + world.park_aaa_layer_count
                 + world.house_layer_count,
             kit_res: eo_assets::kit::HIGH_RES as u32,
             color_format: format,
@@ -404,12 +424,17 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
                 .map_or(models.object, |index| index as u32)
                 .min(world.landmarks.as_ref().and_then(|l| l.blend_first).unwrap_or(u32::MAX)),
         },
+        world.park.as_ref().and_then(|p| p.margins.as_ref()),
+        park_surface.as_ref(),
     )?;
     if streetscape_look && street.vertex_capacity > 0 {
         r.bytes.vertex += r.attach_street_semantics(ctx, street);
     }
-    // the house's first layer in the texture array: after the kit's bake and the shore rock (main.rs `load_world`).
-    let house_first_layer = set.materials.layers.len() + usize::from(set.materials.by_name(eo_render::seabed::rock_maps::NAME).is_some()) + world.supermarket_layer_count as usize;
+    // the house's first layer in the texture array: after the kit's bake, shore rock, market, and park AAA maps (main.rs `load_world`).
+    let house_first_layer = set.materials.layers.len()
+        + usize::from(set.materials.by_name(eo_render::seabed::rock_maps::NAME).is_some())
+        + world.supermarket_layer_count as usize
+        + world.park_aaa_layer_count as usize;
     r.look.kitchen_frame = world.house.as_ref().map(|house| house.kitchen_frame()).unwrap_or_default();
     r.look.fitted_finish = world.house.as_ref().map(|house| house.fitted_finish()).unwrap_or_default();
     r.look.oak_finish = world.house.as_ref().map(|house| house.oak_finish()).unwrap_or_default();
@@ -511,6 +536,49 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
             Err(e) => crate::cc0_runtime::say_unavailable(&e),
         }
     }
+    // (`--park-aaa-assets`) True-4K CC0 photogrammetry PBR arrays for Golden Gate Park bridges,
+    // rockery, stone walls, timber, concrete, paving, and woodland ground (`@binding(38..40)`).
+    if features.park_aaa && ctx.bc {
+        let t = std::time::Instant::now();
+        match eo_assets::park_textures_4k::root() {
+            Some(root) => {
+                // `load_all_cached` calls `park_textures_4k::cache_root` internally, so pass
+                // the top-level native cache dir directly (never pre-append `park-textures-4k/`).
+                let cache = cache_dir(args);
+                match eo_assets::park_textures_4k::load_all_cached(&root, cache.as_deref()) {
+                    Ok(sets) => {
+                        let cached = sets.iter().filter(|s| s.from_cache).count();
+                        let layers: Vec<eo_render::park_pbr4k::ParkPbr4kLayer> =
+                            sets.into_iter().map(Into::into).collect();
+                        match r.attach_park_pbr4k(ctx, &layers) {
+                            Ok(bytes) if bytes > 0 => {
+                                eprintln!(
+                                    "park-4k: uploaded {} layers ({cached} cached, {:.1} MB BC7/BC5) in {:.0} ms",
+                                    layers.len(),
+                                    bytes as f64 / 1e6,
+                                    t.elapsed().as_secs_f64() * 1e3
+                                );
+                            }
+                            Ok(_) => {}
+                            Err(e) => eprintln!("park-4k: GPU upload failed ({e:#}); falling back to Phase 6 shaders"),
+                        }
+                    }
+                    Err(e) => {
+                        eprintln!(
+                            "park-4k: 4K textures unavailable at {} ({e:#}); falling back to Phase 6 shaders",
+                            root.display()
+                        );
+                    }
+                }
+            }
+            None => {
+                eprintln!(
+                    "park-4k: 4K textures unavailable ({}); falling back to Phase 6 shaders",
+                    eo_assets::park_textures_4k::EXTERNAL_SET.looked_in()
+                );
+            }
+        }
+    }
     if let Some(l) = &world.landmarks {
         // the wire members round and depth-true with the landmark decks (`--no-landmark-access`: as before).
         eo_render::landmarks::ROUND_WIRES.store(args.landmark_access, std::sync::atomic::Ordering::Relaxed);
@@ -547,8 +615,8 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
         let inputs = eo_render::ambient::AmbientInputs::city(world.city.clone(), lift, std::sync::Arc::new(world.elevation.clone()), world.structures.clone(), cache_dir(args), AMBIENT_THREADS);
         r.bytes.textures += r.ambient.attach(ctx, &r.look, inputs, [0.0, 0.0]);
     }
-    // citywide 2.5D skyline heightfield + horizon sky-vis / bent normal (`--skyline-field`, group 1 binding 24).
-    if (args.look.aaa_buildings & eo_render::look::AAA_SKYLINE_FIELD) != 0 {
+    // citywide 2.5D skyline heightfield + horizon sky-vis / bent normal (`--skyline-field` / `--unified-reflect`, group 1 binding 24).
+    if (args.look.aaa_buildings & eo_render::look::AAA_SKYLINE_FIELD) != 0 || args.look.unified_reflect {
         let t_sf = std::time::Instant::now();
         let baked = eo_render::skyline_field::load_or_bake(&world.city, &world.elevation, &[], cache_dir(args).as_deref(), AMBIENT_THREADS);
         let b = r.attach_skyline_field(ctx, &baked);
@@ -678,8 +746,9 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     }
     // stage 4, the distant trees' pipeline and buffer; the list (gathered on
     // the load's own thread) is written in by `ModelRuntime::pump` when it is ready.
-    if (world.hlod.is_some() || args.cove_detail) && world.hlod_trees.is_some() {
-        r.bytes.draws += r.attach_far_trees(ctx);
+    let park_crowns = world.park.as_ref().filter(|p| args.park_crown_views && p.has_survey()).map_or(0, |p| p.survey_trees().count() as u32);
+    if (world.hlod.is_some() || args.cove_detail || park_crowns > 0) && world.hlod_trees.is_some() {
+        r.bytes.draws += r.attach_far_trees_for_park(ctx, park_crowns);
     }
     Ok((r, Bases { models, kit, street, model_arena, kit_near, far_layer, structures, structures_placement })) // + model_arena, kit_near, far_layer, structures
 }
@@ -845,12 +914,12 @@ pub type KitCityRx = std::sync::mpsc::Receiver<Result<(std::sync::Arc<eo_kit::ci
 /// (`--shop-light`) The shop windows' lights and (stage N2) the rooms' fronts table.
 pub type ShopLights = (Vec<eo_render::shop_lights::GpuShopLight>, Vec<[u32; 4]>);
 
-/// (`--shop-light`) Place the shop windows' lights at `level` on a thread of
-/// their own as soon as the planner's city arrives on `city`, which is handed
+/// (`--shop-light`, `--neon-lights`) Place the shop windows' & neon signs' lights at `(level, neon)`
+/// on a thread of their own as soon as the planner's city arrives on `city`, which is handed
 /// on unchanged (the first receiver); the lights arrive on the second. The
 /// load starts it the moment the city is spawned (main.rs `load_world`), so
 /// the placement runs beside the rest of the load, not after the renderer.
-pub fn spawn_shop_lights(city: KitCityRx, set: std::sync::Arc<eo_render::kit::KitSet>, level: u8) -> (KitCityRx, std::sync::mpsc::Receiver<ShopLights>) {
+pub fn spawn_shop_lights(city: KitCityRx, set: std::sync::Arc<eo_render::kit::KitSet>, level: u8, neon: bool) -> (KitCityRx, std::sync::mpsc::Receiver<ShopLights>) {
     let (city_tx, city_out) = std::sync::mpsc::channel();
     let (tx, out) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -859,10 +928,10 @@ pub fn spawn_shop_lights(city: KitCityRx, set: std::sync::Arc<eo_render::kit::Ki
         let kc = r.as_ref().ok().map(|(kc, _)| kc.clone());
         let _ = city_tx.send(r);
         let Some(kc) = kc else { return };
-        let (lights, fronts, st) = eo_render::shop_lights::build_with_fronts(&kc, &set, level, SHOP_LIGHT_THREADS);
+        let (lights, fronts, st) = eo_render::shop_lights::build_with_fronts_and_neon(&kc, &set, level, neon, SHOP_LIGHT_THREADS);
         eprintln!(
-            "shop lights: level {level}, {} lights in {} shop windows of {} shops in {} buildings ({} with a retail ground planned) in {:.0} ms; by kind {:?}; vacant {} ({} boarded, {} with a work light)",
-            st.lights, st.bays, st.shops, st.with_bays, st.planned, st.ms, st.by_kind, st.vacant, st.boarded, st.work_lit
+            "shop lights: level {level} (neon={neon}), {} lights ({} neon signs) in {} shop windows of {} shops in {} buildings ({} with a retail ground planned) in {:.0} ms; by kind {:?}; vacant {} ({} boarded, {} with a work light)",
+            st.lights, st.neon_lights, st.bays, st.shops, st.with_bays, st.planned, st.ms, st.by_kind, st.vacant, st.boarded, st.work_lit
         );
         let table = eo_render::shop_lights::fronts_table(&fronts);
         let _ = tx.send((lights, table));
@@ -889,9 +958,10 @@ impl ModelRuntime {
         // (only when the renderer attached the far layer's GPU side).
         // (and, `--shop-light`, to the shop windows' lights' placement)
         let want_hlod = world.hlod.is_some() && bases.far_layer;
-        // (`--shop-light`) placed during the load (`World::shop_lights`) when its level is this run's, else from here.
-        let early_shops = world.shop_lights.take().filter(|(level, _)| *level == args.look.sky.shop_light).map(|(_, rx)| rx);
-        let want_shops = early_shops.is_none() && args.look.sky.shop_light > 0 && world.kit.is_some();
+        // (`--shop-light`, `--neon-lights`) placed during the load (`World::shop_lights`) when `(level, neon)` matches this run's, else from here.
+        let shop_key = (args.look.sky.shop_light, args.look.sky.neon_lights);
+        let early_shops = world.shop_lights.take().filter(|(k, _)| *k == shop_key).map(|(_, rx)| rx);
+        let want_shops = early_shops.is_none() && (shop_key.0 > 0 || shop_key.1) && world.kit.is_some();
         let (kit_city_rx, hlod_city_rx, shop_city_rx) = match world.kit_city_rx.take() {
             Some(rx) if want_hlod || want_shops => {
                 let (a, ar) = std::sync::mpsc::channel();
@@ -912,7 +982,7 @@ impl ModelRuntime {
             }
             rx => (rx, None, None),
         };
-        let shop_rx = early_shops.or_else(|| shop_city_rx.zip(world.kit.clone()).map(|(rx, set)| spawn_shop_lights(rx, set, args.look.sky.shop_light).1));
+        let shop_rx = early_shops.or_else(|| shop_city_rx.zip(world.kit.clone()).map(|(rx, set)| spawn_shop_lights(rx, set, shop_key.0, shop_key.1).1));
         let hlod = match (&world.hlod, &world.kit, hlod_city_rx) {
             (Some(set), Some(kit), Some(rx)) => {
                 let opts = eo_render::hlod::HlodOptions::from_env();
@@ -978,7 +1048,7 @@ impl ModelRuntime {
             streamer,
             street,
             structures,
-            hlod_trees: if world.hlod_trees.is_some() && (hlod.is_some() || args.cove_detail) { 1 } else { 0 }, // hlod
+            hlod_trees: if world.hlod_trees.is_some() && (hlod.is_some() || args.cove_detail || (args.park_crown_views && world.park.as_ref().is_some_and(|p| p.has_survey()))) { 1 } else { 0 }, // hlod
             hlod, // hlod
             hlod_drawn: true, // until a pump sees the renderer
             kit_rx: world.kit_rx.take(),
@@ -1141,11 +1211,15 @@ impl ModelRuntime {
                     }
                 }
                 if self.stats.failed.len() != s.failed.len() {
+                    let prev_n = self.stats.failed.len();
                     self.stats.failed = s
                         .failed
                         .iter()
                         .map(|(i, e)| (world.authored.buildings[i.parse::<usize>().unwrap_or(0)].id.clone(), e.clone()))
                         .collect();
+                    for (id, err) in self.stats.failed.iter().skip(prev_n) {
+                        eo_render::devlog_msg!(eo_render::devlog::Channel::Assets, eo_render::devlog::Level::Warn, "model load failed id={id}: {err}");
+                    }
                     // a model that failed is never asked for again (its footprint stays).
                     for (i, _) in &s.failed {
                         if let Some(st) = i.parse::<usize>().ok().and_then(|i| self.model_state.get_mut(i)) {
@@ -1262,10 +1336,29 @@ impl ModelRuntime {
             // gated, "every model" is every model the view wants.
             let models_done = if self.model_gated { self.models_wanted_resident() } else { self.streamer.as_ref().map(|s| s.received >= s.total && self.models_in_queue == 0).unwrap_or(true) };
             if models_done {
-                self.stats.all_resident_at_ms = Some(self.started.elapsed().as_secs_f64() * 1e3);
+                let at = self.started.elapsed().as_secs_f64() * 1e3;
+                self.stats.all_resident_at_ms = Some(at);
+                eo_render::devlog_msg!(
+                    eo_render::devlog::Channel::Stream,
+                    eo_render::devlog::Level::Info,
+                    "models resident at={at:.0}ms uploaded={:.1}MB cached={} cooked={} failed={}",
+                    self.stats.bytes_uploaded as f64 / 1e6,
+                    self.stats.from_cache,
+                    self.stats.cooked,
+                    self.stats.failed.len(),
+                );
             }
         }
         let ms = t.elapsed().as_secs_f64() * 1e3;
+        if ms >= 4.0 {
+            eo_render::devlog_msg!(
+                eo_render::devlog::Channel::Stream,
+                eo_render::devlog::Level::Warn,
+                "slow pump={ms:.2}ms bytes={bytes} pending={} total_up={:.1}MB",
+                self.uploads.pending(),
+                self.stats.bytes_uploaded as f64 / 1e6,
+            );
+        }
         self.stats.max_pump_ms = self.stats.max_pump_ms.max(ms);
         self.stats.max_pump_bytes = self.stats.max_pump_bytes.max(bytes);
         Ok(PumpFrame { bytes })

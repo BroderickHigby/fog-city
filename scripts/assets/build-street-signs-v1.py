@@ -2,7 +2,13 @@
 
 Usage (headless, Blender 4.5):
   blender -b --factory-startup --python scripts/assets/build-street-signs-v1.py -- \
-      --faces DIR --out DIR [--renders DIR] [--only stop,oneWayRight] [--samples 128] [--seed 7]
+      --faces DIR --out DIR [--game DIR] [--renders DIR] [--only stop,oneWayRight] [--samples 128] [--seed 7]
+      [--version v1] [--print TEXT]
+
+`--version` names the game set (`<face>-<version>.glb`, `street-signs-<version>.provenance.json`;
+v1 by default). `--print TEXT` records in the provenance how the print layer was exported (v2:
+the even-stroke legends, eo-props `sign_art::set_even_strokes`); the plates are otherwise built
+exactly as v1 (same seed, same weathering).
 
 `--faces DIR` is the print layer written by
   cargo run --release -p eo-props --example sign_faces_export -- --out DIR
@@ -73,7 +79,7 @@ SIMPLIFY_M = 0.00025
 
 def args():
     a = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-    out = {'faces': None, 'out': None, 'renders': None, 'only': None, 'samples': 128, 'seed': 7, 'tex': 2048, 'hdri': None, 'exposure': 0.0, 'game': None}
+    out = {'faces': None, 'out': None, 'renders': None, 'only': None, 'samples': 128, 'seed': 7, 'tex': 2048, 'hdri': None, 'exposure': 0.0, 'game': None, 'version': 'v1', 'print': None}
     i = 0
     while i < len(a):
         k = a[i].lstrip('-')
@@ -1372,21 +1378,21 @@ def game_export(a, rows, built, built_v, shared):
             mat = atlas_material(f'{tagv}-sign', alb, orm, nrm, tdir)
             bare = atlas_material(f'{tagv}-sign', None, None, None, tdir, textured=False)
             suffix0 = '' if v == 'aged' else f'-{v}'
-            objs = [(game_mesh([o for p in plates_v for o in p['objs']], fit, dz, post_y, mat, f'{face}-v1{suffix0}'), suffix0),
-                    (game_mesh([p['objs'][0] for p in plates_v], fit, dz, post_y, bare, f'{face}-v1{suffix0}-lod1'), f'{suffix0}-lod1')]
+            objs = [(game_mesh([o for p in plates_v for o in p['objs']], fit, dz, post_y, mat, f'{face}-{a["version"]}{suffix0}'), suffix0),
+                    (game_mesh([p['objs'][0] for p in plates_v], fit, dz, post_y, bare, f'{face}-{a["version"]}{suffix0}-lod1'), f'{suffix0}-lod1')]
             if far_lod:
                 far = []
                 for pi, p in enumerate(plates_v):
                     simple = simplify_closed(p['outline'], LOD2_SIMPLIFY_M)
                     far.append(plate_mesh(f'{face}-far{pi}', simple, SHEET_IN * IN, p['uv_of'], [p['face_mat'], shared['back']], chamfer=0.0))
-                objs.append((game_mesh(far, fit, dz, post_y, bare, f'{face}-v1-lod2'), '-lod2'))
+                objs.append((game_mesh(far, fit, dz, post_y, bare, f'{face}-{a["version"]}-lod2'), '-lod2'))
                 for o in far:
                     me = o.data
                     bpy.data.objects.remove(o, do_unlink=True)
                     bpy.data.meshes.remove(me)
             out_l = []
             for obj, suffix in objs:
-                path = os.path.join(out, f'{face}-v1{suffix}.glb')
+                path = os.path.join(out, f'{face}-{a["version"]}{suffix}.glb')
                 tris = export_one(obj, path)
                 out_l.append({'path': os.path.relpath(path, ROOT), 'sha256': sha256(path), 'bytes': os.path.getsize(path), 'triangles': tris})
                 me = obj.data
@@ -1412,8 +1418,9 @@ def game_export(a, rows, built, built_v, shared):
         }
         print(f"game {face}: fit {fit:.3f}, {[l['triangles'] for l in lods]} triangles, {len(variants)} more variants, {sum(l['bytes'] for l in lods + [x for v in variants for x in v['lods'][:2]]) / 1e3:.0f} KB")
     prov = {
-        'version': 'street-signs-v1',
+        'version': f"street-signs-{a['version']}",
         'builder': os.path.relpath(SCRIPT, ROOT),
+        **({'print': a['print']} if a['print'] else {}),
         'note': 'SFMTA inventory sign plates (eo-props Model::SignPlate faces) modelled in Blender from the official sign art; nothing imported, generated or traced. '
                 'Frame: glTF Y up, the face toward +Z, the post axis at x = z = 0, the plate frame (the face\'s most common inventory plate size, frameM) from y = 0 to y = frameM[1]; '
                 'the art fitted into it uniformly (fit) and centred, as the game\'s sign atlas fits it. One material on one atlas: the face above a strip of metal swatches '
@@ -1430,7 +1437,7 @@ def game_export(a, rows, built, built_v, shared):
         'art': {'manifest': os.path.relpath(MANIFEST, ROOT), 'sha256': man_sha, 'licence': 'FHWA Standard Highway Signs and Caltrans sheets: public domain (see the manifest per file)'},
         'faces': faces,
     }
-    with open(os.path.join(out, 'street-signs-v1.provenance.json'), 'w') as f:
+    with open(os.path.join(out, f"street-signs-{a['version']}.provenance.json"), 'w') as f:
         json.dump(prov, f, indent=1)
         f.write('\n')
 
@@ -1478,7 +1485,7 @@ def main():
             records.append({'name': p['name'], 'face': row['face'], 'table': row['table'], 'glb': os.path.basename(path), 'sha256': sha256(path), 'bytes': os.path.getsize(path), 'triangles': tris, 'sizeM': [round(p['w'], 4), round(p['z1'] - p['z0'], 4)]})
             print(f"plate {p['name']}: {tris} triangles, {p['w']:.3f} x {p['z1'] - p['z0']:.3f} m")
     meta = {
-        'version': 'street-signs-v1',
+        'version': f"street-signs-{a['version']}",
         'builder': os.path.relpath(SCRIPT, ROOT),
         'note': 'Sign plates modelled from the official sign art (eo-props sign_faces_export, verified against native/eo-props/data/sign-art-manifest.json); weathering computed per texel from the seed. Frame: glTF Y up, face toward +Z, origin on the post axis.',
         'seed': a['seed'],
@@ -1487,7 +1494,7 @@ def main():
         'mounting': {'source': 'sign-mounting-height-urban (scripts/world-data/sources/california-street-standards.json)', **std},
         'plates': records,
     }
-    json.dump(meta, open(os.path.join(a['out'], 'street-signs-v1.json'), 'w'), indent=1)
+    json.dump(meta, open(os.path.join(a['out'], f"street-signs-{a['version']}.json"), 'w'), indent=1)
     if a['game']:
         game_export(a, rows, built, built_v, shared)
     if a['renders']:

@@ -195,7 +195,7 @@ pub(crate) fn update_active(p: &mut Player, world: &CollisionWorld) {
                 depth > ENTER_DEPTH_M && feet.y <= still - 1.09 && feet.y >= floor - 0.35
             }
         }
-    };
+    } && p.aboard_boat(world).is_none();
     if active != was {
         // (--swim-entry) a body that starts swimming near the surface (a wader) floats up to it;
         // one that starts deeper (a dive site's start) hangs where it is, as before

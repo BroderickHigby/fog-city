@@ -16,13 +16,21 @@
 //! * kit packs (`RtKey::Kit`): each resident rung of a 128 m kit tile, as
 //!   kit.rs reports it resident or evicted, one geometry a building; the near
 //!   rung stands in for the mid one where both are built;
-//! * hand-built models (`RtKey::Model`), as they are uploaded.
+//! * streamed near street tiles (`RtKey::Street`), far building stand-in boxes
+//!   (`RtKey::FarBox`, `RtKey::FarAuthored`), and hand-built models (`RtKey::Model`,
+//!   `RtKey::StaticModel`);
+//! * dynamic instanced street trees, palms, shrubs, street furniture, signs,
+//!   moored boats, rear-yard fences (`RT_DYN_KIND_PROP`), moving and parked
+//!   vehicles (`RT_DYN_KIND_VEHICLE`), and quantized pre-skinned pedestrians
+//!   (`RT_DYN_KIND_PERSON`) packed into `rt_dyn` (binding 12);
+//! * shore-masked San Francisco Bay and Pacific Ocean water (`rt_water_field` +
+//!   `rt_water`, bindings 13..=15), analytically intersected against `y = sea_level_y`
+//!   ahead of submerged seabed terrain in `rt_scene.wgsl::rt_hit`.
 //!
-//! Agents, props, trees, water and the street's near packs (kerbs, paint)
-//! are not in it. One top-level structure (TLAS) over what lies within
-//! `scene_radius_m`, rebuilt when that set changes; BLAS builds are spread
-//! over frames (`build_triangles` a frame, nearest first). `update` runs once
-//! a frame, before the first pass that traces.
+//! One top-level structure (TLAS) over what lies within `scene_radius_m`,
+//! rebuilt when that set changes; BLAS builds are spread over frames
+//! (`build_triangles` a frame, nearest first). `update` runs once a frame,
+//! before the first pass that traces.
 //!
 //! The device: `set_wanted` (eo-app, before any `GpuContext`) asks for the
 //! experimental ray-query feature, which `GpuContext::new` requests only on
@@ -30,9 +38,9 @@
 //! tracing pass exists and eo-app says so in one line.
 
 use crate::kit::RangeAlloc;
-use crate::scene::{BLEND_BIT, GpuObject, LOD_ALWAYS, LOD_LANDMARK_NEAR, LOD_STREET_FAR, Vertex};
-use glam::Vec3;
-use std::collections::{BTreeMap, HashMap};
+use crate::scene::{BLEND_BIT, GpuObject, LOD_ALWAYS, LOD_FAR, LOD_KIT_BOX, LOD_LANDMARK_NEAR, LOD_STREET_FAR, Vertex};
+use glam::{Mat3, Quat, Vec3};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use wgpu::util::DeviceExt;
@@ -126,12 +134,292 @@ fn pack_interior_box(b: RtInteriorBox) -> Option<[[f32; 4]; 3]> {
         [b.y_range[0], b.y_range[1], 1.0, 0.0],
     ])
 }
-/// The TLAS's capacity (instances).
-pub const MAX_INSTANCES: u32 = 4096;
-/// Geometry table entries (16 bytes each); a TLAS instance's custom data is
-/// its first entry, 24 bits.
+/// The TLAS's capacity (instances: static cells, kit tiles, near streets, far boxes, props, vehicles).
+pub const MAX_INSTANCES: u32 = 8192;
+/// Geometry table entries (16 bytes each); a static TLAS instance's custom data is
+/// its first entry, 24 bits (bit 23 clear).
 pub const TABLE_ENTRIES: u32 = 1 << 20;
+/// Bit 23 of `TlasInstance::custom_data` marks a dynamic instanced prop or vehicle
+/// whose metadata, geometry descriptor, vertices and indices live in `rt_dyn` (binding 12).
+pub const RT_DYN_BIT: u32 = 1 << 23;
+/// Packed `rt_dyn` buffer layout (u32 word offsets, mirrored in `rt_scene.wgsl`):
+/// - `[0 .. DYN_GEO_BASE_W)`: `DYN_INST_CAP` dynamic instances (`DYN_INST_WORDS` u32s = 48 B each)
+/// - `[DYN_GEO_BASE_W .. DYN_VERT_BASE_W)`: `DYN_GEO_CAP` model-part descriptors (4 u32s = 16 B each)
+/// - `[DYN_VERT_BASE_W .. DYN_IDX_BASE_W)`: `DYN_VERT_CAP` 20-byte `Vertex` entries (`first_vertex` base `DYN_VERT_FIRST`)
+/// - `[DYN_IDX_BASE_W .. DYN_TOTAL_WORDS)`: `DYN_IDX_CAP` u32 indices
+pub const DYN_INST_CAP: usize = 2048;
+pub const DYN_INST_WORDS: usize = 12;
+pub const DYN_GEO_BASE_W: usize = DYN_INST_CAP * DYN_INST_WORDS; // 24_576
+pub const DYN_GEO_CAP: usize = 4096;
+pub const DYN_GEO_WORDS: usize = 4;
+pub const DYN_VERT_BASE_W: usize = DYN_GEO_BASE_W + DYN_GEO_CAP * DYN_GEO_WORDS; // 40_960 (= 163_840 B = 8192 * 20 B)
+pub const DYN_VERT_FIRST: u32 = (DYN_VERT_BASE_W / 5) as u32; // 8192
+pub const DYN_VERT_CAP: usize = 786_432;
+pub const DYN_IDX_BASE_W: usize = DYN_VERT_BASE_W + DYN_VERT_CAP * 5; // 3_973_120
+pub const DYN_IDX_CAP: usize = 3_145_728;
+pub const DYN_TOTAL_WORDS: usize = DYN_IDX_BASE_W + DYN_IDX_CAP;
+const _: () = assert!(DYN_VERT_BASE_W % 5 == 0);
+
+/// Dynamic instance kind tags stored in `RtDynInstGpu::kind`.
+pub const RT_DYN_KIND_PROP: u32 = 1;
+pub const RT_DYN_KIND_VEHICLE: u32 = 2;
+pub const RT_DYN_KIND_PERSON: u32 = 3;
+
+/// Quantized pre-skinned pedestrian pose slots baked per `CLASS_PERSON` model.
+pub const RT_PERSON_POSE_IDLE: u32 = 0;
+pub const RT_PERSON_POSE_WALK_L: u32 = 1;
+pub const RT_PERSON_POSE_WALK_R: u32 = 2;
+pub const RT_PERSON_POSE_SIT: u32 = 3;
+pub const RT_PERSON_POSE_TALK: u32 = 4;
+pub const RT_PERSON_POSES: u32 = 5;
+
+/// Encode `(agent_model_id, pose_idx)` into a unique dynamic model key id for `RT_DYN_KIND_PERSON`.
+#[inline]
+pub const fn person_rt_model_id(model: u32, pose: u32) -> u32 {
+    model * RT_PERSON_POSES + (pose % RT_PERSON_POSES)
+}
+
+/// Dynamic model-part flags stored in `RtDynGeoGpu::part_flags`.
+pub const RT_DYN_PART_OPAQUE: u32 = 0;
+pub const RT_DYN_PART_GLASS: u32 = 1;
+pub const RT_DYN_PART_FOLIAGE: u32 = 2;
+
+/// Per-vertex tag stored in `Vertex::color[3]` inside `rt_dyn` (mirrors `rt_scene.wgsl`).
+pub const RT_DYN_VTAG_OPAQUE: u8 = 0;
+pub const RT_DYN_VTAG_VEHICLE_PAINT: u8 = 1;
+pub const RT_DYN_VTAG_GLASS: u8 = 2;
+pub const RT_DYN_VTAG_FOLIAGE: u8 = 3;
+pub const RT_DYN_VTAG_HEADLIGHT: u8 = 4;
+pub const RT_DYN_VTAG_TAILLIGHT: u8 = 5;
+pub const RT_DYN_VTAG_LAMP_GLOW: u8 = 6;
+pub const RT_DYN_VTAG_PERSON: u8 = 7;
+
+/// Bit flags packed into `RtDynInstGpu::meta[2]` (`extra_flags`) for vehicles (mirrors `rt_scene.wgsl`).
+pub const RT_VEH_IN_BORE: u32 = 1 << 0;
+pub const RT_VEH_PARKED: u32 = 1 << 1;
+pub const RT_VEH_HEADLAMPS: u32 = 1 << 2;
+pub const RT_VEH_BRAKING: u32 = 1 << 3;
+
+/// Resolution of `RtScene`'s internal shore-distance texture (`RG16Float`, ClampToEdge, linear).
+pub const RT_WATER_FIELD_RES: u32 = 1024;
+
+/// Dynamic instance limits per category (total <= `DYN_INST_CAP`).
+pub const MAX_RT_PROPS: usize = 1024;
+pub const MAX_RT_AGENTS: usize = 256;
+pub const MAX_RT_PEOPLE: usize = 192;
+pub const RT_PROP_RADIUS_M: f32 = 160.0;
+pub const RT_AGENT_RADIUS_M: f32 = 140.0;
+pub const RT_PEOPLE_RADIUS_M: f32 = 120.0;
+/// Default minimum frames between dynamic-only TLAS rebuilds while static geometry is unchanged (~30-40 Hz at 100+ FPS).
+/// Set to 1 via `RtScene::set_dyn_tlas_min_gap(1)` when `--rt-shadows` is active so shadows stay locked to wheels & feet.
+pub const DYN_TLAS_MIN_GAP: u64 = 3;
+/// Vehicle motion thresholds before marking dynamic TLAS dirty (18 cm move or ~3.6° rotation; tighter when gap <= 1).
+pub const DYN_AGENT_MOVE_M: f32 = 0.18;
+pub const DYN_AGENT_ROT_COS: f32 = 0.9995;
+pub const DYN_SHADOW_MOVE_M: f32 = 0.04;
+pub const DYN_SHADOW_ROT_COS: f32 = 0.99992;
+/// Prop motion thresholds before marking dynamic TLAS dirty (15 cm move or ~3° yaw).
+pub const DYN_PROP_MOVE_M: f32 = 0.15;
+pub const DYN_PROP_YAW_RAD: f32 = 0.052;
+/// Eye altitude (m) above which overview cameras skip per-frame dynamic street vehicle/pedestrian sync.
+pub const RT_OVERVIEW_SKIP_ALT_M: f32 = 420.0;
 const STRIDE: u64 = std::mem::size_of::<Vertex>() as u64;
+
+/// (`rt_scene.wgsl` `RtWaterParams`, binding 15): shore-field world frame, sea state,
+/// and night local-light / neon reflection controls.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+struct RtWaterParams {
+    /// `[origin_x, origin_z, size_x, size_z]` (world m)
+    field: [f32; 4],
+    /// `[sea_level_y (m), active (1/0), water_clock_s (s), wind_rough (0.04..0.55)]`
+    sea: [f32; 4],
+    /// `[local_lights_enabled (1/0), neon_emit_gain (1.0), max_lights (FRAME_LIGHT_CAP), spare]`
+    lights: [f32; 4],
+}
+
+/// Whether a vehicle snapshot changed enough (count, model, paint, lamp/parked flags, move or rotation) to warrant a TLAS refresh.
+pub fn agents_changed(prev: &[RtAgentInstance], next: &[RtAgentInstance]) -> bool {
+    agents_changed_with(prev, next, DYN_AGENT_MOVE_M, DYN_AGENT_ROT_COS)
+}
+
+fn agents_changed_with(prev: &[RtAgentInstance], next: &[RtAgentInstance], move_m: f32, rot_cos: f32) -> bool {
+    if prev.len() != next.len() {
+        return true;
+    }
+    let move2 = move_m * move_m;
+    let flag_mask = crate::agents::FLAG_BRAKING | crate::agents::FLAG_HEADLAMPS | crate::agents::FLAG_PARKED | eo_agents::AGENT_IN_BORE;
+    for (a, b) in prev.iter().zip(next) {
+        if a.model != b.model || a.color != b.color || (a.flags & flag_mask) != (b.flags & flag_mask) || (a.scale - b.scale).abs() > 0.02 {
+            return true;
+        }
+        let d2 = (Vec3::from(a.pos) - Vec3::from(b.pos)).length_squared();
+        if d2 > move2 {
+            return true;
+        }
+        let dot = (a.rot[0] * b.rot[0] + a.rot[1] * b.rot[1] + a.rot[2] * b.rot[2] + a.rot[3] * b.rot[3]).abs();
+        if dot < rot_cos {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether a pedestrian snapshot changed enough (count, model, pose, move or rotation) to warrant a TLAS refresh.
+pub fn people_changed(prev: &[RtPersonInstance], next: &[RtPersonInstance]) -> bool {
+    people_changed_with(prev, next, DYN_AGENT_MOVE_M, DYN_AGENT_ROT_COS)
+}
+
+fn people_changed_with(prev: &[RtPersonInstance], next: &[RtPersonInstance], move_m: f32, rot_cos: f32) -> bool {
+    if prev.len() != next.len() {
+        return true;
+    }
+    let move2 = move_m * move_m;
+    for (a, b) in prev.iter().zip(next) {
+        if a.model != b.model || a.pose != b.pose || (a.scale - b.scale).abs() > 0.02 || a.tint != b.tint {
+            return true;
+        }
+        if (Vec3::from(a.pos) - Vec3::from(b.pos)).length_squared() > move2 {
+            return true;
+        }
+        let dot = (a.rot[0] * b.rot[0] + a.rot[1] * b.rot[1] + a.rot[2] * b.rot[2] + a.rot[3] * b.rot[3]).abs();
+        if dot < rot_cos {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether a prop snapshot changed enough (count, model, variant, >15 cm or >~3°) to warrant a TLAS refresh.
+pub fn props_changed(prev: &[RtPropInstance], next: &[RtPropInstance]) -> bool {
+    if prev.len() != next.len() {
+        return true;
+    }
+    let move2 = DYN_PROP_MOVE_M * DYN_PROP_MOVE_M;
+    for (a, b) in prev.iter().zip(next) {
+        if a.model != b.model || a.variant != b.variant || (a.yaw - b.yaw).abs() > DYN_PROP_YAW_RAD {
+            return true;
+        }
+        if (Vec3::from(a.pos) - Vec3::from(b.pos)).length_squared() > move2 {
+            return true;
+        }
+    }
+    false
+}
+
+/// Encode a dynamic instance slot index into a 24-bit TLAS `custom_data` word.
+#[inline]
+pub fn encode_dyn_custom_data(slot: u32) -> u32 {
+    debug_assert!((slot as usize) < DYN_INST_CAP);
+    RT_DYN_BIT | (slot & 0x7f_ffff)
+}
+
+/// Decode a TLAS `custom_data` word: `Some(slot)` for a dynamic instance, `None` for static geometry.
+#[inline]
+pub fn decode_dyn_custom_data(custom_data: u32) -> Option<u32> {
+    (custom_data & RT_DYN_BIT != 0).then_some(custom_data & 0x7f_ffff)
+}
+
+/// Row-major 3x4 affine transform for a prop instance matching `props_types.wgsl::pr_rot(yaw, v * scale) + pos`.
+pub fn prop_transform_3x4(pos: [f32; 3], yaw: f32, scale: [f32; 3]) -> [f32; 12] {
+    let (s, c) = yaw.sin_cos();
+    let [sx, sy, sz] = scale;
+    [c * sx, 0.0, s * sz, pos[0], 0.0, sy, 0.0, pos[1], -s * sx, 0.0, c * sz, pos[2]]
+}
+
+/// Row-major 3x4 affine transform for a vehicle/agent instance matching `agents_types.wgsl::ag_rotate(rot, v * scale) + pos`.
+pub fn agent_transform_3x4(pos: [f32; 3], rot: [f32; 4], scale: f32) -> [f32; 12] {
+    let q = Quat::from_xyzw(rot[0], rot[1], rot[2], rot[3]);
+    let q = if q.length_squared() > 1e-8 { q.normalize() } else { Quat::IDENTITY };
+    let m = Mat3::from_quat(q) * scale;
+    [m.x_axis.x, m.y_axis.x, m.z_axis.x, pos[0], m.x_axis.y, m.y_axis.y, m.z_axis.y, pos[1], m.x_axis.z, m.y_axis.z, m.z_axis.z, pos[2]]
+}
+
+/// One cooked prop or vehicle model for the RT dynamic geometry pool.
+#[derive(Clone, Debug)]
+pub struct RtDynModel {
+    pub model_id: u32,
+    pub vertices: Vec<Vertex>,
+    /// `(local_indices, part_flags)` pairs (`RT_DYN_PART_*`), one BLAS geometry each.
+    pub parts: Vec<(Vec<u32>, u32)>,
+    pub radius: f32,
+}
+
+/// A set of cooked prop or vehicle models handed to `RtScene::set_prop_library` / `set_agent_library`.
+#[derive(Clone, Debug, Default)]
+pub struct RtDynLibrary {
+    pub models: Vec<RtDynModel>,
+}
+
+/// One nearby street tree or major street prop instance streamed to `RtScene::sync_props`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RtPropInstance {
+    pub pos: [f32; 3],
+    pub yaw: f32,
+    pub scale: [f32; 3],
+    pub model: u32,
+    pub variant: u32,
+    /// Optional linear RGB tint override (`[1.0; 3]` for neutral).
+    pub color: [f32; 3],
+}
+
+/// One nearby moving or parked vehicle instance streamed to `RtScene::sync_agents`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RtAgentInstance {
+    pub pos: [f32; 3],
+    pub rot: [f32; 4],
+    pub scale: f32,
+    pub model: u32,
+    /// Paint colour as packed sRGB RGBA bytes (`GpuAgent::color`).
+    pub color: u32,
+    /// Agent flags (`GpuAgent::flags`: braking, parked, headlamps, in-bore, etc.).
+    pub flags: u32,
+}
+
+/// One nearby pedestrian instance streamed to `RtScene::sync_people`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RtPersonInstance {
+    pub pos: [f32; 3],
+    pub rot: [f32; 4],
+    pub scale: f32,
+    pub model: u32,
+    /// Quantized pose index `0..RT_PERSON_POSES` (0=idle, 1=walk-L, 2=walk-R, 3=sit, 4=talk/phone).
+    pub pose: u32,
+    /// Optional linear RGB clothing/skin tint multiplier (`[1.0; 3]` for neutral).
+    pub tint: [f32; 3],
+    pub flags: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
+struct RtDynInstGpu {
+    /// Linear RGB tint (vehicles: paint; props: variant tint), w = flags-as-f32 (bit 0 braking, bit 1 night lamps).
+    color_flags: [f32; 4],
+    /// `[geo_base, kind (RT_DYN_KIND_*), extra_flags, pad]`
+    meta: [u32; 4],
+    /// `[world_pos.x, world_pos.y, world_pos.z, approx_radius]`
+    pos_radius: [f32; 4],
+}
+const _: () = assert!(std::mem::size_of::<RtDynInstGpu>() == DYN_INST_WORDS * 4);
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct DynPlaced {
+    model_key: (u32, u32), // (kind: RT_DYN_KIND_*, model_id)
+    transform: [f32; 12],
+    color_flags: [f32; 4],
+    extra_flags: u32,
+    pos: [f32; 3],
+    scale_max: f32,
+}
+
+struct DynModelEntry {
+    /// Byte/element ranges already uploaded into `dyn_buf`.
+    geo_base: u32,
+    parts: Vec<(u32, u32, u32, u32, u32)>, // (first_vertex_abs, vertex_count, first_index_abs, index_count, part_flags)
+    triangles: u64,
+    radius: f32,
+    blas: Option<wgpu::Blas>,
+}
 
 /// The scene's tunables.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -186,6 +474,12 @@ pub enum RtKey {
     Model(u32),
     /// (`--supermarket`) A chunk of the initial table's traced static models (`set_traced_models`).
     StaticModel(u32),
+    /// A streamed near street tile (`LOD_STREET_NEAR`: kerbs, sidewalks, crosswalks, paint).
+    Street(u32),
+    /// A 128 m cell of `LOD_KIT_BOX` far building stand-ins (suppressed where `RtKey::Kit` is built).
+    FarBox(i32, i32),
+    /// An authored building's `LOD_FAR` stand-in box by `lod_group` (suppressed where `RtKey::Model` is built).
+    FarAuthored(u32),
 }
 
 struct Built {
@@ -224,6 +518,11 @@ pub struct RtSceneStats {
     pub built_triangles: u64,
     pub most_triangles_a_frame: u64,
     pub blas_dropped: u64,
+    pub dyn_people: usize,
+    pub dyn_verts_used: u32,
+    pub dyn_indices_used: u32,
+    pub dyn_geos_used: u32,
+    pub dyn_dropped_models: u64,
 }
 
 impl RtSceneStats {
@@ -234,17 +533,133 @@ impl RtSceneStats {
             "instances": self.instances, "instance_triangles": self.instance_triangles,
             "tlas_builds": self.tlas_builds, "blas_builds": self.blas_builds, "built_triangles": self.built_triangles,
             "most_triangles_built_a_frame": self.most_triangles_a_frame, "blas_dropped": self.blas_dropped,
+            "dyn_people": self.dyn_people,
+            "dyn_verts_used": self.dyn_verts_used, "dyn_indices_used": self.dyn_indices_used,
+            "dyn_geos_used": self.dyn_geos_used, "dyn_dropped_models": self.dyn_dropped_models,
         })
+    }
+}
+
+const SPATIAL_CELL_M: f32 = 256.0;
+const SPATIAL_MAX_CELLS: i64 = 16;
+
+/// Coarse 256 m XZ spatial index for static `RtScene` entries so per-frame `update_scene()`
+/// queries only the ~25 local cells overlapping `scene_radius_m` instead of scanning all
+/// ~16k citywide `Cell` / `FarBox` / `FarAuthored` entries three times per frame.
+#[derive(Default)]
+struct SpatialGrid {
+    cells: HashMap<(i32, i32), Vec<RtKey>>,
+    large: Vec<RtKey>,
+}
+
+impl SpatialGrid {
+    fn cell_bounds(min: Vec3, max: Vec3) -> Option<(i32, i32, i32, i32)> {
+        if !min.is_finite() || !max.is_finite() {
+            return None;
+        }
+        let mn = min.min(max);
+        let mx = min.max(max);
+        let x0 = (mn.x / SPATIAL_CELL_M).floor() as i32;
+        let x1 = (mx.x / SPATIAL_CELL_M).floor() as i32;
+        let z0 = (mn.z / SPATIAL_CELL_M).floor() as i32;
+        let z1 = (mx.z / SPATIAL_CELL_M).floor() as i32;
+        let nx = (x1 as i64 - x0 as i64 + 1).max(1);
+        let nz = (z1 as i64 - z0 as i64 + 1).max(1);
+        if nx.saturating_mul(nz) > SPATIAL_MAX_CELLS { None } else { Some((x0, x1, z0, z1)) }
+    }
+
+    fn insert(&mut self, key: RtKey, min: Vec3, max: Vec3) {
+        let Some((x0, x1, z0, z1)) = Self::cell_bounds(min, max) else {
+            self.large.push(key);
+            return;
+        };
+        for gx in x0..=x1 {
+            for gz in z0..=z1 {
+                self.cells.entry((gx, gz)).or_default().push(key);
+            }
+        }
+    }
+
+    fn remove(&mut self, key: RtKey, min: Vec3, max: Vec3) {
+        let Some((x0, x1, z0, z1)) = Self::cell_bounds(min, max) else {
+            if let Some(i) = self.large.iter().position(|k| *k == key) {
+                self.large.swap_remove(i);
+            }
+            return;
+        };
+        for gx in x0..=x1 {
+            for gz in z0..=z1 {
+                if let Some(v) = self.cells.get_mut(&(gx, gz)) {
+                    if let Some(i) = v.iter().position(|k| *k == key) {
+                        v.swap_remove(i);
+                    }
+                    if v.is_empty() {
+                        self.cells.remove(&(gx, gz));
+                    }
+                }
+            }
+        }
+    }
+
+    fn query_radius(&self, eye: Vec3, radius: f32, out: &mut Vec<RtKey>) {
+        out.clear();
+        let x0 = ((eye.x - radius) / SPATIAL_CELL_M).floor() as i32;
+        let x1 = ((eye.x + radius) / SPATIAL_CELL_M).floor() as i32;
+        let z0 = ((eye.z - radius) / SPATIAL_CELL_M).floor() as i32;
+        let z1 = ((eye.z + radius) / SPATIAL_CELL_M).floor() as i32;
+        let mut seen: HashSet<RtKey> = HashSet::new();
+        for &k in &self.large {
+            if seen.insert(k) {
+                out.push(k);
+            }
+        }
+        for gx in x0..=x1 {
+            for gz in z0..=z1 {
+                if let Some(v) = self.cells.get(&(gx, gz)) {
+                    for &k in v {
+                        if seen.insert(k) {
+                            out.push(k);
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
 struct SceneState {
     entries: HashMap<RtKey, Entry>,
+    spatial: SpatialGrid,
+    /// Keys whose `Entry::built` is `Some(_)` (~50-160 entries vs ~16k total `entries`).
+    built_set: HashSet<RtKey>,
     table: RangeAlloc,
-    /// The TLAS's instances as last built (key order).
+    /// The static TLAS instances as last built (key order).
     instances: Vec<RtKey>,
+    /// Number of dynamic instances placed in the last TLAS build (slots `instances.len()..`).
+    dyn_count: usize,
+    /// Dynamic model pool (`(RT_DYN_KIND_*, model_id)` -> uploaded mesh + BLAS).
+    dyn_models: HashMap<(u32, u32), DynModelEntry>,
+    dyn_geo_next: u32,
+    dyn_vert_next: u32,
+    dyn_idx_next: u32,
+    /// Latest nearby prop, vehicle & pedestrian snapshots synced from CPU.
+    props: Vec<RtPropInstance>,
+    agents: Vec<RtAgentInstance>,
+    people: Vec<RtPersonInstance>,
+    dyn_dirty: bool,
+    /// Frame sequence and throttling counters to avoid rebuilding TLAS on every minor vehicle tick.
+    frame_seq: u64,
+    last_tlas_frame: u64,
+    last_agent_sync_frame: u64,
+    agents_synced_once: bool,
+    last_people_sync_frame: u64,
+    people_synced_once: bool,
+    dyn_tlas_min_gap: u64,
     tlas_live: bool,
     stats: RtSceneStats,
+    /// Shore-masked Bay/Pacific water uniform state (binding 15).
+    water_params: RtWaterParams,
+    water_shore_ready: bool,
     /// (`--interior-pbr`) the market's box's rows (None: none) and its practicals' scale and count.
     interior_box_gpu: Option<[[f32; 4]; 3]>,
     interior_params: RtInteriorParams,
@@ -258,15 +673,31 @@ pub struct RtScene {
     queue: wgpu::Queue,
     vertex_buf: wgpu::Buffer,
     index_buf: wgpu::Buffer,
+    material_buf: wgpu::Buffer,
+    look_buf: wgpu::Buffer,
     geo_buf: wgpu::Buffer,
     layer_mean_buf: wgpu::Buffer,
+    dyn_buf: wgpu::Buffer,
+    albedo_samp: wgpu::Sampler,
+    kit_albedo_view: wgpu::TextureView,
+    cloud_refl_view: wgpu::TextureView,
+    water_field_tex: wgpu::Texture,
+    water_field_view: wgpu::TextureView,
+    water_samp: wgpu::Sampler,
+    water_buf: wgpu::Buffer,
+    /// Read-only `SkyGpu::lights_buffer()` (`array<SkyLight>`, binding 16, compute-only;
+    /// 64 B dummy buffer until `bind_local_lights` is called).
+    local_lights_buf: wgpu::Buffer,
+    /// Read-only `SkyGpu::light_count_buffer()` (`array<u32>`, binding 17, compute + fragment;
+    /// 32 B zeroed dummy buffer until `bind_local_lights` is called).
+    local_count_buf: wgpu::Buffer,
     /// (`--interior-pbr`) rt_scene.wgsl bindings 7 and 8 (made only with its code compiled in).
     interior_bufs: Option<(wgpu::Buffer, wgpu::Buffer)>,
     tlas: Mutex<wgpu::Tlas>,
     bgl: wgpu::BindGroupLayout,
     bg: wgpu::BindGroup,
     state: Mutex<SceneState>,
-    /// Bytes allocated on the GPU (the table and the means; the BLASes are counted by triangle).
+    /// Bytes allocated on the GPU (the tables, means, shore field and dynamic pool; BLASes counted by triangle).
     pub bytes: u64,
 }
 
@@ -276,8 +707,8 @@ pub struct RtSceneInit<'a> {
     pub index_buf: &'a wgpu::Buffer,
     pub material_buf: &'a wgpu::Buffer,
     pub look_buf: &'a wgpu::Buffer,
-    /// (`--supermarket`) the kit texture array's albedo (`D2Array`, sRGB) for the UV0-mapped hits
-    /// (rt_scene.wgsl binding 9; read only with the market's code compiled in).
+    /// The kit texture array's albedo (`D2Array`, sRGB) for textured facade & UV0 hits
+    /// (rt_scene.wgsl binding 9; falls back to `rt_layer_mean` when `None`).
     pub kit_albedo_view: Option<&'a wgpu::TextureView>,
     /// Kit map layers (the mean albedo table's length).
     pub kit_layers: u32,
@@ -289,8 +720,50 @@ pub const SCENE_WGSL: &str = include_str!("rt_scene.wgsl");
 /// A tracing pass's shader source: the ray-query extension, the look's
 /// common code, the street constants, the scene (rt_scene.wgsl), then `pass`.
 pub fn module_source(pass: &str) -> String {
-    // (`--supermarket`, `--interior-pbr`, `--rt-refine`) their blocks (`// sf:`) with their code compiled in.
-    format!("enable wgpu_ray_query;\n{}\n{}\n{}\n{}", crate::look::look_common_source(), crate::look::street_constants_wgsl(), crate::look::sf_select(SCENE_WGSL), crate::look::sf_select(pass))
+    // (`--supermarket`, `--interior-pbr`, `--rt-refine`, `--unified-reflect`) their blocks (`// sf:`) with their code compiled in.
+    let pass_sel = crate::look::sf_select(pass);
+    let rt_pass_gi_fallback = if pass_sel.contains("const RT_PASS_GI") {
+        ""
+    } else if pass.contains("fn rt_trace(") {
+        "const RT_PASS_GI: bool = true;\n"
+    } else {
+        "const RT_PASS_GI: bool = false;\n"
+    };
+    format!(
+        "enable wgpu_ray_query;\n{}\n{}\n{}{}\n{}",
+        crate::look::look_common_source(),
+        crate::look::street_constants_wgsl(),
+        rt_pass_gi_fallback,
+        crate::look::sf_select(SCENE_WGSL),
+        pass_sel,
+    )
+}
+
+/// `rt_scene.wgsl` remapped to bind group `group` for fragment-stage inline glass tracing
+/// (`blend_pipeline`, where `@group(0)` is `draw_bgl` and `@group(1)` already binds `look`
+/// and `sky_lights`). Drops the duplicate `look` uniform (binding 0) and `rt_local_lights`
+/// storage buffer (binding 16, reusing `@group(1) @binding(8) sky_lights` to stay strictly
+/// within Metal's 31-buffer fragment limit), and remaps every remaining `@group(0)` binding
+/// in `rt_scene.wgsl` to `@group({group})`.
+pub fn blend_trace_wgsl(group: u32) -> String {
+    let selected = crate::look::sf_select(SCENE_WGSL);
+    let mut out = String::with_capacity(selected.len());
+    for line in selected.split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("@group(0) @binding(0) var<uniform> look:")
+            || trimmed.starts_with("@group(0) @binding(16) var<storage, read> rt_local_lights:")
+        {
+            continue;
+        }
+        if trimmed.contains("// RT_BLEND_LIGHT_FETCH") {
+            out.push_str(
+                "    let sl = sky_lights[i];\n    return RtLocalLight(sl.pos, sl.intensity, sl.color, sl.range, sl.dir, sl.cos_outer, sl.cos_inner, sl.kind, sl.size, sl.pad);\n",
+            );
+            continue;
+        }
+        out.push_str(&line.replace("@group(0)", &format!("@group({group})")));
+    }
+    out
 }
 
 /// Whether a static object of the initial table is traced (`RtKey::Cell`):
@@ -403,41 +876,256 @@ pub fn model_geoms(objects: &[GpuObject], index_at: u32, indices: &[u32]) -> (Ve
     (out, mn, mx)
 }
 
+/// Far building stand-in boxes (`LOD_KIT_BOX` on the 128 m kit grid, `LOD_FAR` per authored group)
+/// from the initial object table: included in the traced scene out to `scene_radius_m` wherever the
+/// detailed kit tile or authored model has not replaced them, so opposing towers past the kit
+/// streaming radius never vanish in glass reflections.
+pub fn far_box_cells(objects: &[GpuObject], indices: &[u32], vertex_capacity: u32) -> Vec<(RtKey, Vec<RtGeom>, Vec3, Vec3)> {
+    const KIT_TILE_M: f32 = crate::kit::KIT_TILE_M as f32;
+    let mut kit_boxes: HashMap<(i32, i32), (Vec<RtGeom>, Vec3, Vec3)> = HashMap::new();
+    let mut authored_boxes: HashMap<u32, (Vec<RtGeom>, Vec3, Vec3)> = HashMap::new();
+    for o in objects {
+        if o.index_count < 3 || o.copy != 0 || o.base_vertex < 0 || (o.kind & BLEND_BIT) != 0 || (o.kind & 255) != 0 {
+            continue;
+        }
+        if o.lod_role != LOD_KIT_BOX && o.lod_role != LOD_FAR {
+            continue;
+        }
+        let base = o.base_vertex as u32;
+        if base >= vertex_capacity {
+            continue;
+        }
+        let (first, count) = (o.first_index as usize, (o.index_count / 3 * 3) as usize);
+        let vertex_count = match indices.get(first..first + count) {
+            Some(ix) => ix.iter().copied().max().map(|m| m + 1).unwrap_or(0),
+            None => vertex_capacity - base,
+        };
+        if vertex_count == 0 || base + vertex_count > vertex_capacity {
+            continue;
+        }
+        let g = RtGeom { base_vertex: base, vertex_count, first_index: o.first_index, index_count: count as u32, material: o.material, kind: 0 };
+        let (mn, mx) = (Vec3::from(o.min), Vec3::from(o.max));
+        if o.lod_role == LOD_KIT_BOX {
+            let c = (mn + mx) * 0.5;
+            let key = ((c.x / KIT_TILE_M).floor() as i32, (c.z / KIT_TILE_M).floor() as i32);
+            let e = kit_boxes.entry(key).or_insert_with(|| (vec![], Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)));
+            e.0.push(g);
+            e.1 = e.1.min(mn);
+            e.2 = e.2.max(mx);
+        } else {
+            let e = authored_boxes.entry(o.lod_group).or_insert_with(|| (vec![], Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)));
+            e.0.push(g);
+            e.1 = e.1.min(mn);
+            e.2 = e.2.max(mx);
+        }
+    }
+    let mut out: Vec<_> = kit_boxes.into_iter().map(|((tx, tz), (g, mn, mx))| (RtKey::FarBox(tx, tz), g, mn, mx)).collect();
+    out.extend(authored_boxes.into_iter().map(|(grp, (g, mn, mx))| (RtKey::FarAuthored(grp), g, mn, mx)));
+    out.sort_by_key(|e| e.0);
+    out
+}
+
+fn srgb_u8_to_lin(v: u8) -> f32 {
+    let c = v as f32 / 255.0;
+    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+}
+
+fn unpack_srgb_rgb(packed: u32) -> [f32; 3] {
+    let b = packed.to_le_bytes();
+    [srgb_u8_to_lin(b[0]), srgb_u8_to_lin(b[1]), srgb_u8_to_lin(b[2])]
+}
+
+fn make_dummy_2d_array(device: &wgpu::Device, queue: &wgpu::Queue, label: &str) -> wgpu::TextureView {
+    let tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+        &[0u8; 4],
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4), rows_per_image: Some(1) },
+        wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+    );
+    tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() })
+}
+
+fn make_dummy_2d(device: &wgpu::Device, queue: &wgpu::Queue, label: &str) -> wgpu::TextureView {
+    let tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba16Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+        &[0u8; 8],
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(8), rows_per_image: Some(1) },
+        wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+    );
+    tex.create_view(&Default::default())
+}
+
+fn f16_to_f32(h: u16) -> f32 {
+    let sign = ((h >> 15) as u32) << 31;
+    let exp = ((h >> 10) & 0x1f) as u32;
+    let mant = (h & 0x03ff) as u32;
+    let bits = if exp == 0 {
+        if mant == 0 {
+            sign
+        } else {
+            let mut m = mant;
+            let mut e = 127u32 - 14;
+            while (m & 0x0400) == 0 {
+                m <<= 1;
+                e -= 1;
+            }
+            sign | (e << 23) | ((m & 0x03ff) << 13)
+        }
+    } else if exp == 31 {
+        sign | (0xff << 23) | (mant << 13)
+    } else {
+        sign | ((exp + 127 - 15) << 23) | (mant << 13)
+    };
+    f32::from_bits(bits)
+}
+
+/// Bilinearly resample a `(src_w x src_h)` interleaved `RG16Float` shore field into `(dst x dst)`
+/// preserving exact texel-center corner alignment (`0..=src-1` -> `0..=dst-1`).
+pub fn resample_shore_rg16f(src_w: u32, src_h: u32, src: &[u16], dst: u32) -> Vec<u16> {
+    let sw = src_w as usize;
+    let sh = src_h as usize;
+    let dw = dst as usize;
+    if sw == 0 || sh == 0 || src.len() < sw * sh * 2 {
+        let land = eo_water::field::to_half_three(-400.0);
+        let zero = eo_water::field::to_half_three(0.0);
+        let mut out = Vec::with_capacity(dw * dw * 2);
+        for _ in 0..dw * dw {
+            out.push(land);
+            out.push(zero);
+        }
+        return out;
+    }
+    if sw == dw && sh == dw {
+        return src[..dw * dw * 2].to_vec();
+    }
+    let mut out = Vec::with_capacity(dw * dw * 2);
+    let sx = if dw > 1 && sw > 1 { (sw - 1) as f32 / (dw - 1) as f32 } else { 0.0 };
+    let sy = if dw > 1 && sh > 1 { (sh - 1) as f32 / (dw - 1) as f32 } else { 0.0 };
+    let read = |x: usize, y: usize| -> (f32, f32) {
+        let i = (y * sw + x) * 2;
+        (f16_to_f32(src[i]), f16_to_f32(src[i + 1]))
+    };
+    for dy in 0..dw {
+        let fy = dy as f32 * sy;
+        let y0 = (fy.floor() as usize).min(sh - 1);
+        let y1 = (y0 + 1).min(sh - 1);
+        let ty = fy - y0 as f32;
+        for dx in 0..dw {
+            let fx = dx as f32 * sx;
+            let x0 = (fx.floor() as usize).min(sw - 1);
+            let x1 = (x0 + 1).min(sw - 1);
+            let tx = fx - x0 as f32;
+            let (a0, a1) = read(x0, y0);
+            let (b0, b1) = read(x1, y0);
+            let (c0, c1) = read(x0, y1);
+            let (d0, d1) = read(x1, y1);
+            let r = (a0 * (1.0 - tx) + b0 * tx) * (1.0 - ty) + (c0 * (1.0 - tx) + d0 * tx) * ty;
+            let g = (a1 * (1.0 - tx) + b1 * tx) * (1.0 - ty) + (c1 * (1.0 - tx) + d1 * tx) * ty;
+            out.push(eo_water::field::to_half_three(r as f64));
+            out.push(eo_water::field::to_half_three(g as f64));
+        }
+    }
+    out
+}
+
+fn make_water_field_tex(device: &wgpu::Device, queue: &wgpu::Queue) -> (wgpu::Texture, wgpu::TextureView, u64) {
+    let res = RT_WATER_FIELD_RES;
+    let tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("rt-water-shore-field"),
+        size: wgpu::Extent3d { width: res, height: res, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rg16Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    // Initialize to all-land (-400 m) until `set_water_shore` uploads SF's real signed shore field.
+    let land = eo_water::field::to_half_three(-400.0);
+    let zero = eo_water::field::to_half_three(0.0);
+    let mut init = Vec::with_capacity((res * res * 2) as usize);
+    for _ in 0..(res * res) {
+        init.push(land);
+        init.push(zero);
+    }
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+        bytemuck::cast_slice(&init),
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(res * 4), rows_per_image: Some(res) },
+        wgpu::Extent3d { width: res, height: res, depth_or_array_layers: 1 },
+    );
+    let view = tex.create_view(&Default::default());
+    (tex, view, (res as u64) * (res as u64) * 4)
+}
+
 /// The mean of a kit layer's albedo (its last mip: one sRGB texel) in linear rgb.
 pub fn layer_mean(albedo_mips: &[Vec<u8>]) -> [f32; 4] {
-    let lin = |c: u8| {
-        let c = c as f32 / 255.0;
-        if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
-    };
     match albedo_mips.last() {
-        Some(t) if t.len() >= 4 => [lin(t[0]), lin(t[1]), lin(t[2]), 1.0],
+        Some(t) if t.len() >= 4 => [srgb_u8_to_lin(t[0]), srgb_u8_to_lin(t[1]), srgb_u8_to_lin(t[2]), 1.0],
         _ => [0.5, 0.5, 0.5, 1.0],
     }
 }
 
+/// Whether `RtScene` prefers the kit near rung over the mid rung: under `--glass-rt`,
+/// stepping RT kit geometry down to `RUNG_MID` on every quality tier (radially 360° resident,
+/// preserves awnings/cornices/storefronts/roofs, ~50% fewer BLAS triangles, avoids near-rung
+/// `--window-depth` deep-pier soffit reflections and waffle self-hits) keeps both `medium` and
+/// `high` fast and clean while raster stays `RUNG_NEAR` and non-`glass_rt` RT stays unchanged.
+pub fn kit_near_for(glass_rt: bool, _window_depth: bool) -> bool {
+    !glass_rt
+}
+
 impl RtScene {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, init: RtSceneInit) -> Self {
-        let config = RtSceneConfig::from_env();
+        Self::new_with_cloud_refl(device, queue, init, None)
+    }
+
+    pub fn new_with_cloud_refl(device: &wgpu::Device, queue: &wgpu::Queue, init: RtSceneInit, cloud_refl_view: Option<&wgpu::TextureView>) -> Self {
+        let features = crate::look::shader_features();
+        let mut config = RtSceneConfig::from_env();
+        config.kit_near = kit_near_for(features.glass_rt, crate::facade::window_depth_from_args());
         let geo_buf = device.create_buffer(&wgpu::BufferDescriptor { label: Some("rt-geometries"), size: TABLE_ENTRIES as u64 * 16, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let layers = init.kit_layers.max(1);
         let grey: Vec<[f32; 4]> = vec![[0.5, 0.5, 0.5, 1.0]; layers as usize];
         let layer_mean_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("rt-layer-means"), contents: bytemuck::cast_slice(&grey), usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST });
+        let dyn_buf_bytes = DYN_TOTAL_WORDS as u64 * 4;
+        let dyn_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("rt-dyn-pool"),
+            size: dyn_buf_bytes,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::BLAS_INPUT | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let tlas = device.create_tlas(&wgpu::CreateTlasDescriptor { label: Some("rt-tlas"), max_instances: MAX_INSTANCES, flags: wgpu::AccelerationStructureFlags::PREFER_FAST_TRACE, update_mode: wgpu::AccelerationStructureUpdateMode::Build });
-        let cs = wgpu::ShaderStages::COMPUTE;
-        let e = |binding, ty| wgpu::BindGroupLayoutEntry { binding, visibility: cs, ty, count: None };
+        let vis = wgpu::ShaderStages::COMPUTE | wgpu::ShaderStages::FRAGMENT;
+        let e = |binding, ty| wgpu::BindGroupLayoutEntry { binding, visibility: vis, ty, count: None };
+        let ec = |binding, ty| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::COMPUTE, ty, count: None };
         let ubuf = wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None };
         let sbuf = wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None };
-        let mut layout_entries = vec![e(0, ubuf), e(1, wgpu::BindingType::AccelerationStructure { vertex_return: false }), e(2, sbuf), e(3, sbuf), e(4, sbuf), e(5, sbuf), e(6, sbuf)];
-        let mut entries = vec![
-            wgpu::BindGroupEntry { binding: 0, resource: init.look_buf.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 1, resource: tlas.as_binding() },
-            wgpu::BindGroupEntry { binding: 2, resource: init.vertex_buf.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 3, resource: init.index_buf.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 4, resource: geo_buf.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 5, resource: init.material_buf.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 6, resource: layer_mean_buf.as_entire_binding() },
-        ];
-        let features = crate::look::shader_features();
+        let tex_arr = wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2Array, multisampled: false };
+        let tex_2d = wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false };
+        // Binding 0 (`look`) is COMPUTE-only: `blend_rt_pipeline` strips it and reads Group 1's `look`,
+        // freeing 1 fragment buffer slot so binding 17 (`rt_local_count`) stays within Metal's 31-buffer limit.
+        let mut layout_entries = vec![ec(0, ubuf), e(1, wgpu::BindingType::AccelerationStructure { vertex_return: false }), e(2, sbuf), e(3, sbuf), e(4, sbuf), e(5, sbuf), e(6, sbuf)];
         // (`--interior-pbr`) the market's enclosure and practicals: bindings 7 and 8, only with its code.
         let init_int = RtInteriorParams { light_scale: [0.0014, 0.0, 1.0, 0.0], ..Default::default() };
         let interior_bufs = (features.interior_pbr && features.supermarket).then(|| {
@@ -446,30 +1134,95 @@ impl RtScene {
             let lights = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("rt-interior-lights"), contents: bytemuck::cast_slice(&zero), usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST });
             (params, lights)
         });
-        if let Some((params, lights)) = &interior_bufs {
+        if interior_bufs.is_some() {
             layout_entries.extend([e(7, ubuf), e(8, sbuf)]);
-            entries.extend([wgpu::BindGroupEntry { binding: 7, resource: params.as_entire_binding() }, wgpu::BindGroupEntry { binding: 8, resource: lights.as_entire_binding() }]);
         }
-        // (`--supermarket`) the kit albedo for the UV0-mapped hits: bindings 9 and 10, only with its code.
-        let albedo_samp = features.supermarket.then(|| {
-            device.create_sampler(&wgpu::SamplerDescriptor {
-                label: Some("rt-albedo-sampler"),
-                address_mode_u: wgpu::AddressMode::Repeat,
-                address_mode_v: wgpu::AddressMode::Repeat,
-                address_mode_w: wgpu::AddressMode::Repeat,
-                mag_filter: wgpu::FilterMode::Linear,
-                min_filter: wgpu::FilterMode::Linear,
-                mipmap_filter: wgpu::MipmapFilterMode::Linear,
-                ..Default::default()
-            })
+        // Bindings 9-17 are always present so every RT pass samples textured facades, volumetric cloud
+        // dome on secondary glass hits, dynamic instanced trees/props/vehicles/pedestrians, shore-masked
+        // SF Bay / Pacific Ocean water, and real night local lights (`SkyGpu` `lt_frame` + `lt_count`).
+        // Binding 16 (`rt_local_lights`) is COMPUTE-only (`blend_rt_pipeline` reads Group 1 `sky_lights`).
+        layout_entries.extend([
+            e(9, tex_arr),
+            e(10, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
+            e(11, tex_2d),
+            e(12, sbuf),
+            e(13, tex_2d),
+            e(14, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
+            e(15, ubuf),
+            ec(16, sbuf),
+            e(17, sbuf),
+        ]);
+        let albedo_samp = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("rt-albedo-sampler"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            address_mode_w: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
         });
-        if let (Some(samp), Some(view)) = (&albedo_samp, init.kit_albedo_view) {
-            let tex = wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2Array, multisampled: false };
-            layout_entries.extend([e(9, tex), e(10, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering))]);
-            entries.extend([wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(view) }, wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::Sampler(samp) }]);
-        }
+        let water_samp = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("rt-water-sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            ..Default::default()
+        });
+        let (water_field_tex, water_field_view, water_field_bytes) = make_water_field_tex(device, queue);
+        let init_water = RtWaterParams {
+            field: [0.0, 0.0, 1.0, 1.0],
+            sea: [0.0, 0.0, 0.0, 0.16],
+            lights: [0.0, 1.0, crate::sky::FRAME_LIGHT_CAP as f32, 0.0],
+        };
+        let water_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("rt-water-params"),
+            contents: bytemuck::bytes_of(&init_water),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+        let local_lights_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("rt-local-lights-dummy"),
+            contents: &[0u8; 64],
+            usage: wgpu::BufferUsages::STORAGE,
+        });
+        let local_count_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("rt-local-count-dummy"),
+            contents: &[0u8; 32],
+            usage: wgpu::BufferUsages::STORAGE,
+        });
+        let kit_albedo_view = match init.kit_albedo_view {
+            Some(v) => v.clone(),
+            None => make_dummy_2d_array(device, queue, "rt-kit-albedo-dummy"),
+        };
+        let cloud_refl_view = match cloud_refl_view {
+            Some(v) => v.clone(),
+            None => make_dummy_2d(device, queue, "rt-cloud-refl-dummy"),
+        };
         let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("rt-scene-bgl"), entries: &layout_entries });
-        let bg = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("rt-scene-bg"), layout: &bgl, entries: &entries });
+        let bg = Self::make_bg(
+            device,
+            &bgl,
+            init.look_buf,
+            &tlas,
+            init.vertex_buf,
+            init.index_buf,
+            &geo_buf,
+            init.material_buf,
+            &layer_mean_buf,
+            interior_bufs.as_ref(),
+            &kit_albedo_view,
+            &albedo_samp,
+            &cloud_refl_view,
+            &dyn_buf,
+            &water_field_view,
+            &water_samp,
+            &water_buf,
+            &local_lights_buf,
+            &local_count_buf,
+        );
         let int_bytes = interior_bufs.as_ref().map_or(0, |(p, l)| p.size() + l.size());
         Self {
             config,
@@ -477,14 +1230,166 @@ impl RtScene {
             queue: queue.clone(),
             vertex_buf: init.vertex_buf.clone(),
             index_buf: init.index_buf.clone(),
+            material_buf: init.material_buf.clone(),
+            look_buf: init.look_buf.clone(),
             geo_buf,
             layer_mean_buf,
+            dyn_buf,
+            albedo_samp,
+            kit_albedo_view,
+            cloud_refl_view,
+            water_field_tex,
+            water_field_view,
+            water_samp,
+            water_buf,
+            local_lights_buf,
+            local_count_buf,
             interior_bufs,
             tlas: Mutex::new(tlas),
             bgl,
             bg,
-            state: Mutex::new(SceneState { entries: HashMap::new(), table: RangeAlloc::new(TABLE_ENTRIES), instances: vec![], tlas_live: false, stats: RtSceneStats::default(), interior_box_gpu: None, interior_params: init_int, interior_light_count: 0 }),
-            bytes: TABLE_ENTRIES as u64 * 16 + layers as u64 * 16 + int_bytes,
+            state: Mutex::new(SceneState {
+                entries: HashMap::new(),
+                spatial: SpatialGrid::default(),
+                built_set: HashSet::new(),
+                table: RangeAlloc::new(TABLE_ENTRIES),
+                instances: vec![],
+                dyn_count: 0,
+                dyn_models: HashMap::new(),
+                dyn_geo_next: 0,
+                dyn_vert_next: 0,
+                dyn_idx_next: 0,
+                props: vec![],
+                agents: vec![],
+                people: vec![],
+                dyn_dirty: false,
+                frame_seq: 0,
+                last_tlas_frame: 0,
+                last_agent_sync_frame: 0,
+                agents_synced_once: false,
+                last_people_sync_frame: 0,
+                people_synced_once: false,
+                dyn_tlas_min_gap: DYN_TLAS_MIN_GAP,
+                tlas_live: false,
+                stats: RtSceneStats::default(),
+                water_params: init_water,
+                water_shore_ready: false,
+                interior_box_gpu: None,
+                interior_params: init_int,
+                interior_light_count: 0,
+            }),
+            bytes: TABLE_ENTRIES as u64 * 16 + layers as u64 * 16 + int_bytes + dyn_buf_bytes + water_field_bytes + 48 + 96,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn make_bg(
+        device: &wgpu::Device,
+        bgl: &wgpu::BindGroupLayout,
+        look_buf: &wgpu::Buffer,
+        tlas: &wgpu::Tlas,
+        vertex_buf: &wgpu::Buffer,
+        index_buf: &wgpu::Buffer,
+        geo_buf: &wgpu::Buffer,
+        material_buf: &wgpu::Buffer,
+        layer_mean_buf: &wgpu::Buffer,
+        interior_bufs: Option<&(wgpu::Buffer, wgpu::Buffer)>,
+        kit_albedo_view: &wgpu::TextureView,
+        albedo_samp: &wgpu::Sampler,
+        cloud_refl_view: &wgpu::TextureView,
+        dyn_buf: &wgpu::Buffer,
+        water_field_view: &wgpu::TextureView,
+        water_samp: &wgpu::Sampler,
+        water_buf: &wgpu::Buffer,
+        local_lights_buf: &wgpu::Buffer,
+        local_count_buf: &wgpu::Buffer,
+    ) -> wgpu::BindGroup {
+        let mut entries = vec![
+            wgpu::BindGroupEntry { binding: 0, resource: look_buf.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: tlas.as_binding() },
+            wgpu::BindGroupEntry { binding: 2, resource: vertex_buf.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 3, resource: index_buf.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 4, resource: geo_buf.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 5, resource: material_buf.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 6, resource: layer_mean_buf.as_entire_binding() },
+        ];
+        if let Some((params, lights)) = interior_bufs {
+            entries.extend([
+                wgpu::BindGroupEntry { binding: 7, resource: params.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 8, resource: lights.as_entire_binding() },
+            ]);
+        }
+        entries.extend([
+            wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(kit_albedo_view) },
+            wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::Sampler(albedo_samp) },
+            wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(cloud_refl_view) },
+            wgpu::BindGroupEntry { binding: 12, resource: dyn_buf.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(water_field_view) },
+            wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::Sampler(water_samp) },
+            wgpu::BindGroupEntry { binding: 15, resource: water_buf.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 16, resource: local_lights_buf.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 17, resource: local_count_buf.as_entire_binding() },
+        ]);
+        device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("rt-scene-bg"), layout: bgl, entries: &entries })
+    }
+
+    fn rebuild_bg(&mut self) {
+        let tlas = self.tlas.get_mut().unwrap();
+        self.bg = Self::make_bg(
+            &self.device,
+            &self.bgl,
+            &self.look_buf,
+            tlas,
+            &self.vertex_buf,
+            &self.index_buf,
+            &self.geo_buf,
+            &self.material_buf,
+            &self.layer_mean_buf,
+            self.interior_bufs.as_ref(),
+            &self.kit_albedo_view,
+            &self.albedo_samp,
+            &self.cloud_refl_view,
+            &self.dyn_buf,
+            &self.water_field_view,
+            &self.water_samp,
+            &self.water_buf,
+            &self.local_lights_buf,
+            &self.local_count_buf,
+        );
+    }
+
+    /// Rebind the kit albedo texture array (`D2Array`, sRGB) before storing `RtScene` in `Renderer`.
+    pub fn bind_kit_albedo(&mut self, view: &wgpu::TextureView) {
+        self.kit_albedo_view = view.clone();
+        self.rebuild_bg();
+    }
+
+    /// Rebind the volumetric cloud reflection dome (`SkyGpu::cloud_refl_view`) before storing `RtScene`.
+    pub fn bind_cloud_refl(&mut self, view: &wgpu::TextureView) {
+        self.cloud_refl_view = view.clone();
+        self.rebuild_bg();
+    }
+
+    /// Bind `SkyGpu`'s read-only frame light list (`lights_buffer`) and active count
+    /// (`light_count_buffer`) before storing `RtScene`, replacing the legacy 28 m streetlamp
+    /// grid on night RT hits when `enabled` is true (`--rt-local-lights`).
+    pub fn bind_local_lights(&mut self, lights: &wgpu::Buffer, count: &wgpu::Buffer, enabled: bool) {
+        self.local_lights_buf = lights.clone();
+        self.local_count_buf = count.clone();
+        self.rebuild_bg();
+        self.set_local_lights_enabled(enabled);
+    }
+
+    /// Runtime switch for real night local lights in `RtScene` (`--rt-local-lights` /
+    /// `--no-rt-local-lights`): `false` restores the legacy `rt_night_streetlamps` fallback.
+    pub fn set_local_lights_enabled(&self, enabled: bool) {
+        let mut st = self.state.lock().unwrap();
+        let next = if enabled { 1.0 } else { 0.0 };
+        if st.water_params.lights[0] != next {
+            st.water_params.lights[0] = next;
+            let wp = st.water_params;
+            drop(st);
+            self.queue.write_buffer(&self.water_buf, 0, bytemuck::bytes_of(&wp));
         }
     }
 
@@ -497,6 +1402,266 @@ impl RtScene {
         &self.bg
     }
 
+    /// Register all `LOD_KIT_BOX` and `LOD_FAR` building stand-ins from the initial city object table.
+    pub fn sync_far_boxes(&self, objects: &[GpuObject], indices: &[u32], vertex_capacity: u32) {
+        for (k, g, mn, mx) in far_box_cells(objects, indices, vertex_capacity) {
+            self.add(k, g, mn, mx);
+        }
+    }
+
+    /// Register or replace a streamed near street tile (`LOD_STREET_NEAR`).
+    pub fn sync_near_streets(&self, tile: u32, geoms: Vec<RtGeom>, min: Vec3, max: Vec3) {
+        self.add(RtKey::Street(tile), geoms, min, max);
+    }
+
+    /// Remove an evicted near street tile from the traced scene.
+    pub fn remove_near_street(&self, tile: u32) {
+        self.remove(RtKey::Street(tile));
+    }
+
+    /// Upload cooked prop models (trees, palms, shrubs, streetlamps, poles, shelters, signs, boats, yard fences) into the dynamic RT pool.
+    pub fn set_prop_library(&self, lib: RtDynLibrary) {
+        self.register_dyn_library(RT_DYN_KIND_PROP, lib);
+    }
+
+    /// Upload cooked vehicle models into the dynamic RT pool.
+    pub fn set_agent_library(&self, lib: RtDynLibrary) {
+        self.register_dyn_library(RT_DYN_KIND_VEHICLE, lib);
+    }
+
+    /// Upload cooked pre-skinned pedestrian models (`model_id = person_rt_model_id(agent_model, pose)`) into the dynamic RT pool.
+    pub fn set_person_library(&self, lib: RtDynLibrary) {
+        self.register_dyn_library(RT_DYN_KIND_PERSON, lib);
+    }
+
+    /// Configure minimum frames between dynamic-only TLAS rebuilds (`1` when `--rt-shadows` is active so shadows stay locked to wheels & feet; default `DYN_TLAS_MIN_GAP`).
+    pub fn set_dyn_tlas_min_gap(&self, gap: u64) {
+        let mut st = self.state.lock().unwrap();
+        let next = gap.max(1);
+        if st.dyn_tlas_min_gap != next {
+            st.dyn_tlas_min_gap = next;
+            st.dyn_dirty = true;
+        }
+    }
+
+    /// Upload SF Bay / Pacific signed shore field (`RG16Float`, `+` water / `-` land) into `RtScene`'s
+    /// bound water texture so `rt_scene.wgsl::rt_hit` and `rt_eval_far_water` resolve shore-masked water.
+    pub fn set_water_shore(&self, field: &eo_water::field::ShoreField, sea_level_y: f32) {
+        let frame = [field.origin[0] as f32, field.origin[1] as f32, field.size[0] as f32, field.size[1] as f32];
+        self.set_water_shore_raw(field.width as u32, field.height as u32, &field.half, frame, sea_level_y);
+    }
+
+    /// Upload a raw interleaved `RG16Float` shore field (`width x height`, 2 `u16`s/texel) and its world-space frame.
+    pub fn set_water_shore_raw(&self, width: u32, height: u32, rg16f: &[u16], field_frame: [f32; 4], sea_level_y: f32) {
+        let res = RT_WATER_FIELD_RES;
+        let data = resample_shore_rg16f(width, height, rg16f, res);
+        self.queue.write_texture(
+            wgpu::TexelCopyTextureInfo { texture: &self.water_field_tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            bytemuck::cast_slice(&data),
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(res * 4), rows_per_image: Some(res) },
+            wgpu::Extent3d { width: res, height: res, depth_or_array_layers: 1 },
+        );
+        let mut st = self.state.lock().unwrap();
+        st.water_shore_ready = width > 0 && height > 0 && field_frame[2] > 1.0 && field_frame[3] > 1.0;
+        st.water_params.field = field_frame;
+        st.water_params.sea[0] = sea_level_y;
+        st.water_params.sea[1] = if st.water_shore_ready { 1.0 } else { 0.0 };
+        let wp = st.water_params;
+        drop(st);
+        self.queue.write_buffer(&self.water_buf, 0, bytemuck::bytes_of(&wp));
+    }
+
+    /// Update per-frame water animation clock (`clock_s`), wave roughness (`wind_rough`, ~0.08..0.45),
+    /// and whether analytic water is active (`active && shore_ready`).
+    pub fn sync_water(&self, active: bool, clock_s: f32, wind_rough: f32) {
+        let mut st = self.state.lock().unwrap();
+        let on = if active && st.water_shore_ready { 1.0 } else { 0.0 };
+        let rough = wind_rough.clamp(0.04, 0.55);
+        let next_sea = [st.water_params.sea[0], on, clock_s, rough];
+        if st.water_params.sea != next_sea {
+            st.water_params.sea = next_sea;
+            let wp = st.water_params;
+            drop(st);
+            self.queue.write_buffer(&self.water_buf, 0, bytemuck::bytes_of(&wp));
+        }
+    }
+
+    fn register_dyn_library(&self, kind: u32, lib: RtDynLibrary) {
+        let mut st = self.state.lock().unwrap();
+        let mut added = 0usize;
+        let mut dropped = 0u64;
+        for m in lib.models {
+            if st.dyn_models.contains_key(&(kind, m.model_id)) || m.vertices.is_empty() {
+                continue;
+            }
+            let valid_parts: Vec<&(Vec<u32>, u32)> = m.parts.iter().filter(|(ix, _)| ix.len() >= 3).collect();
+            if valid_parts.is_empty() {
+                continue;
+            }
+            let nv = m.vertices.len() as u32;
+            let ni: u32 = valid_parts.iter().map(|(ix, _)| (ix.len() / 3 * 3) as u32).sum();
+            let ng = valid_parts.len() as u32;
+            if (st.dyn_geo_next + ng) as usize > DYN_GEO_CAP || (st.dyn_vert_next + nv) as usize > DYN_VERT_CAP || (st.dyn_idx_next + ni) as usize > DYN_IDX_CAP {
+                dropped += 1;
+                continue;
+            }
+            let v_rel = st.dyn_vert_next;
+            let g_base = st.dyn_geo_next;
+            let v_abs = DYN_VERT_FIRST + v_rel;
+            let v_byte = (DYN_VERT_BASE_W as u64 + v_rel as u64 * 5) * 4;
+            self.queue.write_buffer(&self.dyn_buf, v_byte, bytemuck::cast_slice(&m.vertices));
+            let mut parts_meta = Vec::with_capacity(valid_parts.len());
+            let mut geo_words: Vec<[u32; 4]> = Vec::with_capacity(valid_parts.len());
+            let mut tris = 0u64;
+            let mut i_cursor = st.dyn_idx_next;
+            for (ix, part_flags) in valid_parts {
+                let count = (ix.len() / 3 * 3) as u32;
+                let i_abs = DYN_IDX_BASE_W as u32 + i_cursor;
+                let i_byte = i_abs as u64 * 4;
+                self.queue.write_buffer(&self.dyn_buf, i_byte, bytemuck::cast_slice(&ix[..count as usize]));
+                parts_meta.push((v_abs, nv, i_abs, count, *part_flags));
+                geo_words.push([v_rel, i_cursor, *part_flags, 0]);
+                i_cursor += count;
+                tris += (count / 3) as u64;
+            }
+            let g_byte = (DYN_GEO_BASE_W as u64 + g_base as u64 * DYN_GEO_WORDS as u64) * 4;
+            self.queue.write_buffer(&self.dyn_buf, g_byte, bytemuck::cast_slice(&geo_words));
+            st.dyn_vert_next += nv;
+            st.dyn_idx_next = i_cursor;
+            st.dyn_geo_next += ng;
+            st.dyn_models.insert((kind, m.model_id), DynModelEntry { geo_base: g_base, parts: parts_meta, triangles: tris, radius: m.radius.max(0.5), blas: None });
+            added += 1;
+        }
+        if dropped > 0 {
+            st.stats.dyn_dropped_models += dropped;
+            eprintln!(
+                "rt-scene: warning: dynamic pool saturated (kind={kind}, dropped={dropped}; used geo={}/{DYN_GEO_CAP}, verts={}/{DYN_VERT_CAP}, idx={}/{DYN_IDX_CAP})",
+                st.dyn_geo_next, st.dyn_vert_next, st.dyn_idx_next
+            );
+        }
+        if added > 0 {
+            st.dyn_dirty = true;
+        }
+    }
+
+    /// Update the nearest nearby street trees & major street props for the traced scene.
+    pub fn sync_props(&self, eye: Vec3, instances: &[RtPropInstance]) {
+        let r2 = RT_PROP_RADIUS_M * RT_PROP_RADIUS_M;
+        let mut ranked: Vec<(f32, RtPropInstance)> = instances
+            .iter()
+            .filter_map(|p| {
+                let d2 = (Vec3::from(p.pos) - eye).length_squared();
+                (d2 <= r2).then_some((d2, *p))
+            })
+            .collect();
+        if ranked.len() > MAX_RT_PROPS {
+            ranked.select_nth_unstable_by(MAX_RT_PROPS, |a, b| a.0.total_cmp(&b.0));
+            ranked.truncate(MAX_RT_PROPS);
+        }
+        ranked.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let next: Vec<RtPropInstance> = ranked.into_iter().map(|(_, p)| p).collect();
+        let mut st = self.state.lock().unwrap();
+        if props_changed(&st.props, &next) {
+            st.props = next;
+            st.dyn_dirty = true;
+        }
+    }
+
+    /// Update the nearest nearby moving & parked vehicles for the traced scene.
+    pub fn sync_agents(&self, eye: Vec3, agents: &[RtAgentInstance]) {
+        let r2 = RT_AGENT_RADIUS_M * RT_AGENT_RADIUS_M;
+        let mut ranked: Vec<(f32, RtAgentInstance)> = agents
+            .iter()
+            .filter_map(|a| {
+                let d2 = (Vec3::from(a.pos) - eye).length_squared();
+                (d2 <= r2).then_some((d2, *a))
+            })
+            .collect();
+        if ranked.len() > MAX_RT_AGENTS {
+            ranked.select_nth_unstable_by(MAX_RT_AGENTS, |a, b| a.0.total_cmp(&b.0));
+            ranked.truncate(MAX_RT_AGENTS);
+        }
+        ranked.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let next: Vec<RtAgentInstance> = ranked.into_iter().map(|(_, a)| a).collect();
+        let mut st = self.state.lock().unwrap();
+        let (mv, rc) = if st.dyn_tlas_min_gap <= 1 { (DYN_SHADOW_MOVE_M, DYN_SHADOW_ROT_COS) } else { (DYN_AGENT_MOVE_M, DYN_AGENT_ROT_COS) };
+        if agents_changed_with(&st.agents, &next, mv, rc) {
+            st.agents = next;
+            st.dyn_dirty = true;
+        }
+    }
+
+    /// Convenience helper for `Renderer::render`: pull the latest nearby vehicles from `AgentsGpu`.
+    /// Throttled to `dyn_tlas_min_gap` frames after initial sync and skipped on high overview frames.
+    pub fn sync_agents_from(&self, agents: &crate::agents::AgentsGpu, eye: Vec3) {
+        {
+            let mut st = self.state.lock().unwrap();
+            if eye.y > RT_OVERVIEW_SKIP_ALT_M {
+                if !st.agents.is_empty() {
+                    st.agents.clear();
+                    st.dyn_dirty = true;
+                }
+                return;
+            }
+            let gap = st.dyn_tlas_min_gap;
+            if st.agents_synced_once && st.tlas_live && st.frame_seq.saturating_sub(st.last_agent_sync_frame) < gap {
+                return;
+            }
+            st.last_agent_sync_frame = st.frame_seq;
+            st.agents_synced_once = true;
+        }
+        let mut snap = Vec::with_capacity(MAX_RT_AGENTS);
+        agents.rt_vehicles_snapshot(eye, RT_AGENT_RADIUS_M, MAX_RT_AGENTS, &mut snap);
+        self.sync_agents(eye, &snap);
+    }
+
+    /// Update the nearest nearby pedestrians for the traced scene.
+    pub fn sync_people(&self, eye: Vec3, people: &[RtPersonInstance]) {
+        let r2 = RT_PEOPLE_RADIUS_M * RT_PEOPLE_RADIUS_M;
+        let mut ranked: Vec<(f32, RtPersonInstance)> = people
+            .iter()
+            .filter_map(|p| {
+                let d2 = (Vec3::from(p.pos) - eye).length_squared();
+                (d2 <= r2).then_some((d2, *p))
+            })
+            .collect();
+        if ranked.len() > MAX_RT_PEOPLE {
+            ranked.select_nth_unstable_by(MAX_RT_PEOPLE, |a, b| a.0.total_cmp(&b.0));
+            ranked.truncate(MAX_RT_PEOPLE);
+        }
+        ranked.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let next: Vec<RtPersonInstance> = ranked.into_iter().map(|(_, p)| p).collect();
+        let mut st = self.state.lock().unwrap();
+        let (mv, rc) = if st.dyn_tlas_min_gap <= 1 { (DYN_SHADOW_MOVE_M, DYN_SHADOW_ROT_COS) } else { (DYN_AGENT_MOVE_M, DYN_AGENT_ROT_COS) };
+        if people_changed_with(&st.people, &next, mv, rc) {
+            st.people = next;
+            st.dyn_dirty = true;
+        }
+    }
+
+    /// Convenience helper for `Renderer::render`: pull the latest nearby pedestrians from `AgentsGpu`.
+    pub fn sync_people_from(&self, agents: &crate::agents::AgentsGpu, eye: Vec3) {
+        {
+            let mut st = self.state.lock().unwrap();
+            if eye.y > RT_OVERVIEW_SKIP_ALT_M {
+                if !st.people.is_empty() {
+                    st.people.clear();
+                    st.dyn_dirty = true;
+                }
+                return;
+            }
+            let gap = st.dyn_tlas_min_gap;
+            if st.people_synced_once && st.tlas_live && st.frame_seq.saturating_sub(st.last_people_sync_frame) < gap {
+                return;
+            }
+            st.last_people_sync_frame = st.frame_seq;
+            st.people_synced_once = true;
+        }
+        let mut snap = Vec::with_capacity(MAX_RT_PEOPLE);
+        agents.rt_people_snapshot(eye, RT_PEOPLE_RADIUS_M, MAX_RT_PEOPLE, &mut snap);
+        self.sync_people(eye, &snap);
+    }
+
     /// Register a BLAS source (replacing one of the same key).
     pub fn add(&self, key: RtKey, geoms: Vec<RtGeom>, min: Vec3, max: Vec3) {
         let geoms: Vec<RtGeom> = geoms.into_iter().filter(|g| g.index_count >= 3 && g.vertex_count > 0).collect();
@@ -507,16 +1672,21 @@ impl RtScene {
         let triangles = geoms.iter().map(|g| g.index_count as u64 / 3).sum();
         let mut st = self.state.lock().unwrap();
         if let Some(old) = st.entries.insert(key, Entry { geoms, min, max, triangles, built: None }) {
+            st.spatial.remove(key, old.min, old.max);
+            st.built_set.remove(&key);
             if let Some(b) = old.built {
                 st.table.free(b.table_at, b.table_len);
             }
         }
+        st.spatial.insert(key, min, max);
     }
 
     /// Forget a source (its BLAS leaves the TLAS at the next encode).
     pub fn remove(&self, key: RtKey) {
         let mut st = self.state.lock().unwrap();
         if let Some(old) = st.entries.remove(&key) {
+            st.spatial.remove(key, old.min, old.max);
+            st.built_set.remove(&key);
             if let Some(b) = old.built {
                 st.table.free(b.table_at, b.table_len);
             }
@@ -582,15 +1752,19 @@ impl RtScene {
         let st = self.state.lock().unwrap();
         let mut s = st.stats;
         s.entries = st.entries.len();
-        s.blas_built = st.entries.values().filter(|e| e.built.is_some()).count();
-        s.blas_triangles = st.entries.values().filter(|e| e.built.is_some()).map(|e| e.triangles).sum();
+        s.blas_built = st.built_set.len();
+        s.blas_triangles = st.built_set.iter().filter_map(|k| st.entries.get(k)).map(|e| e.triangles).sum();
+        s.dyn_people = st.people.len();
+        s.dyn_verts_used = st.dyn_vert_next;
+        s.dyn_indices_used = st.dyn_idx_next;
+        s.dyn_geos_used = st.dyn_geo_next;
         s
     }
 
     /// Whether a TLAS with instances is built (no pass traces before).
     pub fn live(&self) -> bool {
         let st = self.state.lock().unwrap();
-        st.tlas_live && !st.instances.is_empty()
+        st.tlas_live && (!st.instances.is_empty() || st.dyn_count > 0)
     }
 
     /// The frame's scene round `eye` (once a frame, before the first pass that
@@ -598,7 +1772,8 @@ impl RtScene {
     pub fn update(&self, enc: &mut wgpu::CommandEncoder, eye: Vec3) {
         let mut guard = self.state.lock().unwrap();
         guard.stats.updates += 1;
-        self.update_scene(&mut guard, enc, eye, self.config.build_triangles);
+        guard.frame_seq = guard.frame_seq.wrapping_add(1);
+        self.update_scene(&mut guard, enc, eye, self.config.build_triangles, false);
     }
 
     /// (bench settling, no frame drawn) Build what the camera of the last
@@ -609,7 +1784,7 @@ impl RtScene {
         let Some((_, eye, _, _)) = look.current_camera() else { return true };
         let mut guard = self.state.lock().unwrap();
         let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("rt-scene-prepare") });
-        let left = self.update_scene(&mut guard, &mut enc, eye, self.config.build_triangles * 4);
+        let left = self.update_scene(&mut guard, &mut enc, eye, self.config.build_triangles * 4, true);
         drop(guard);
         self.queue.submit([enc.finish()]);
         left == 0
@@ -618,29 +1793,108 @@ impl RtScene {
     /// Builds and drops BLASes round `eye` (at most `budget` triangles, one
     /// larger alone) and rebuilds the TLAS when the traced set changed. Returns
     /// how many wanted sources are still unbuilt.
-    fn update_scene(&self, st: &mut SceneState, enc: &mut wgpu::CommandEncoder, eye: Vec3, budget: u64) -> usize {
+    fn update_scene(&self, st: &mut SceneState, enc: &mut wgpu::CommandEncoder, eye: Vec3, budget: u64, force_dyn: bool) -> usize {
+        const KIT_TILE_M: f32 = crate::kit::KIT_TILE_M as f32;
         let cfg = self.config;
-        // 1. what is traced: every source within the radius; for a kit tile,
-        //    the near rung where it is built (and wanted), else the mid one.
-        let mut want: Vec<(f32, RtKey)> = st.entries.iter().map(|(k, e)| (e.distance(eye), *k)).filter(|(d, _)| *d <= cfg.scene_radius_m).collect();
+        // 0. Identify all 128 m tiles overlapped by built kit BLASes and authored model bounds
+        //    so FarBox / FarAuthored stand-ins never overlap or z-fight detailed geometry.
+        let mark_kit_cells = |mn: Vec3, mx: Vec3, out: &mut HashSet<(i32, i32)>| {
+            let tx0 = (mn.x / KIT_TILE_M).floor() as i32;
+            let tx1 = (mx.x / KIT_TILE_M).floor() as i32;
+            let tz0 = (mn.z / KIT_TILE_M).floor() as i32;
+            let tz1 = (mx.z / KIT_TILE_M).floor() as i32;
+            for tx in tx0..=tx1 {
+                for tz in tz0..=tz1 {
+                    out.insert((tx, tz));
+                }
+            }
+        };
+        let mut kit_covered: HashSet<(i32, i32)> = HashSet::new();
+        let mut model_boxes: Vec<(Vec3, Vec3)> = vec![];
+        for k in &st.built_set {
+            let Some(e) = st.entries.get(k) else { continue };
+            match *k {
+                RtKey::Kit(_, _) => mark_kit_cells(e.min, e.max, &mut kit_covered),
+                RtKey::Model(_) => model_boxes.push((e.min, e.max)),
+                _ => {}
+            }
+        }
+        let authored_covered = |boxes: &[(Vec3, Vec3)], mn: Vec3, mx: Vec3| -> bool {
+            let c = (mn + mx) * 0.5;
+            boxes.iter().any(|(bmin, bmax)| c.x >= bmin.x - 2.0 && c.x <= bmax.x + 2.0 && c.z >= bmin.z - 2.0 && c.z <= bmax.z + 2.0)
+        };
+        // 1. what is traced: every source within the radius (queried via the 256 m spatial grid
+        //    rather than scanning all ~16k citywide entries); for a kit tile, the near rung where
+        //    it is built (and wanted), else the mid one.
+        let mut candidates: Vec<RtKey> = Vec::with_capacity(256);
+        st.spatial.query_radius(eye, cfg.scene_radius_m, &mut candidates);
+        let mut want: Vec<(f32, RtKey)> = candidates
+            .into_iter()
+            .filter_map(|k| {
+                let d = st.entries.get(&k)?.distance(eye);
+                (d <= cfg.scene_radius_m).then_some((d, k))
+            })
+            .collect();
         want.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        // 2. builds: the nearest unbuilt first, within the budget (one larger alone).
+        // 2a. build any unbuilt dynamic model BLASes (shared per-model prop/vehicle meshes, built once).
         let mut budget = budget;
-        let mut new_blas: Vec<(RtKey, wgpu::Blas, Vec<wgpu::BlasTriangleGeometrySizeDescriptor>)> = vec![];
         let mut built_now = 0u64;
+        let mut dyn_to_build: Vec<(u32, u32)> = st.dyn_models.iter().filter(|(_, m)| m.blas.is_none()).map(|(&k, _)| k).collect();
+        dyn_to_build.sort_unstable();
+        let mut new_dyn_blas: Vec<((u32, u32), wgpu::Blas, Vec<wgpu::BlasTriangleGeometrySizeDescriptor>)> = vec![];
+        for mk in dyn_to_build {
+            let m = &st.dyn_models[&mk];
+            if m.triangles > budget && built_now > 0 {
+                break;
+            }
+            budget = budget.saturating_sub(m.triangles);
+            built_now += m.triangles;
+            let sizes: Vec<wgpu::BlasTriangleGeometrySizeDescriptor> = m
+                .parts
+                .iter()
+                .map(|&(_, vc, _, ic, part_flags)| wgpu::BlasTriangleGeometrySizeDescriptor {
+                    vertex_format: wgpu::VertexFormat::Float32x3,
+                    vertex_count: vc,
+                    index_format: Some(wgpu::IndexFormat::Uint32),
+                    index_count: Some(ic),
+                    // Foliage parts are non-opaque so `rt_hit` evaluates lacy twig-gap cutout in
+                    // reflections without waking the shader on any opaque geometry; shadow rays pass
+                    // `RAY_FLAG_FORCE_OPAQUE` for peak hardware speed.
+                    flags: if part_flags == RT_DYN_PART_FOLIAGE {
+                        wgpu::AccelerationStructureGeometryFlags::empty()
+                    } else {
+                        wgpu::AccelerationStructureGeometryFlags::OPAQUE
+                    },
+                })
+                .collect();
+            let blas = self.device.create_blas(
+                &wgpu::CreateBlasDescriptor { label: Some("rt-dyn-blas"), flags: wgpu::AccelerationStructureFlags::PREFER_FAST_TRACE, update_mode: wgpu::AccelerationStructureUpdateMode::Build },
+                wgpu::BlasGeometrySizeDescriptors::Triangles { descriptors: sizes.clone() },
+            );
+            new_dyn_blas.push((mk, blas, sizes));
+            if budget == 0 {
+                break;
+            }
+        }
+        // 2b. static builds: the nearest unbuilt first, within the remaining budget (one larger alone).
+        let mut new_blas: Vec<(RtKey, wgpu::Blas, Vec<wgpu::BlasTriangleGeometrySizeDescriptor>)> = vec![];
         for (_, k) in &want {
             let e = &st.entries[k];
             if e.built.is_some() {
                 continue;
             }
-            if let RtKey::Kit(t, r) = *k {
-                // a near rung not wanted, or a mid rung whose near rung stands in for it.
-                if r == crate::kit::RUNG_NEAR && !cfg.kit_near {
-                    continue;
+            match *k {
+                RtKey::Kit(t, r) => {
+                    if r == crate::kit::RUNG_NEAR && !cfg.kit_near {
+                        continue;
+                    }
+                    if r == crate::kit::RUNG_MID && cfg.kit_near && st.entries.get(&RtKey::Kit(t, crate::kit::RUNG_NEAR)).is_some_and(|n| n.built.is_some()) {
+                        continue;
+                    }
                 }
-                if r == crate::kit::RUNG_MID && cfg.kit_near && st.entries.get(&RtKey::Kit(t, crate::kit::RUNG_NEAR)).is_some_and(|n| n.built.is_some()) {
-                    continue;
-                }
+                RtKey::FarBox(tx, tz) if kit_covered.contains(&(tx, tz)) => continue,
+                RtKey::FarAuthored(_) if authored_covered(&model_boxes, e.min, e.max) => continue,
+                _ => {}
             }
             if e.triangles > budget && built_now > 0 {
                 break;
@@ -661,7 +1915,7 @@ impl RtScene {
                 break;
             }
         }
-        // the new BLASes' geometry table entries.
+        // the new static BLASes' geometry table entries.
         let mut tables = vec![];
         for (k, _, _) in &new_blas {
             let geos: Vec<[u32; 4]> = st.entries[k].geoms.iter().map(|g| [g.base_vertex, g.first_index, g.material, g.kind]).collect();
@@ -673,16 +1927,17 @@ impl RtScene {
             self.queue.write_buffer(&self.geo_buf, at as u64 * 16, bytemuck::cast_slice(&geos));
             tables.push(Some((at, n)));
         }
-        // 3. drops: built BLASes now far away.
-        let far: Vec<RtKey> = st.entries.iter().filter(|(_, e)| e.built.is_some() && e.distance(eye) > cfg.drop_radius_m).map(|(k, _)| *k).collect();
+        // 3. drops: built static BLASes now far away (scan only `built_set`, ~50-160 keys).
+        let far: Vec<RtKey> = st.built_set.iter().copied().filter(|k| st.entries.get(k).is_some_and(|e| e.distance(eye) > cfg.drop_radius_m)).collect();
         for k in far {
+            st.built_set.remove(&k);
             if let Some(b) = st.entries.get_mut(&k).and_then(|e| e.built.take()) {
                 st.table.free(b.table_at, b.table_len);
                 st.stats.blas_dropped += 1;
             }
         }
-        // the builds this frame.
-        let entries: Vec<wgpu::BlasBuildEntry> = new_blas
+        // All BLAS build entries this frame (static + newly uploaded dynamic models).
+        let mut entries: Vec<wgpu::BlasBuildEntry> = new_blas
             .iter()
             .zip(&tables)
             .filter(|(_, t)| t.is_some())
@@ -698,9 +1953,40 @@ impl RtScene {
                 ),
             })
             .collect();
+        for (mk, blas, sizes) in &new_dyn_blas {
+            let m = &st.dyn_models[mk];
+            entries.push(wgpu::BlasBuildEntry {
+                blas,
+                geometry: wgpu::BlasGeometries::TriangleGeometries(
+                    m.parts
+                        .iter()
+                        .zip(sizes)
+                        .map(|(&(v_abs, _, i_abs, _, _), s)| wgpu::BlasTriangleGeometry {
+                            size: s,
+                            vertex_buffer: &self.dyn_buf,
+                            first_vertex: v_abs,
+                            vertex_stride: STRIDE,
+                            index_buffer: Some(&self.dyn_buf),
+                            first_index: Some(i_abs),
+                            transform_buffer: None,
+                            transform_buffer_offset: None,
+                        })
+                        .collect(),
+                ),
+            });
+        }
         let n_builds = entries.len();
-        // 4. the instances: what is wanted and built (or built this frame).
-        let built_keys: std::collections::HashSet<RtKey> = new_blas.iter().zip(&tables).filter(|(_, t)| t.is_some()).map(|((k, _, _), _)| *k).collect();
+        // 4. static instances: what is wanted and built (or built this frame), suppressing superseded stand-ins.
+        let built_keys: HashSet<RtKey> = new_blas.iter().zip(&tables).filter(|(_, t)| t.is_some()).map(|((k, _, _), _)| *k).collect();
+        for k in &built_keys {
+            if let Some(e) = st.entries.get(k) {
+                match *k {
+                    RtKey::Kit(_, _) => mark_kit_cells(e.min, e.max, &mut kit_covered),
+                    RtKey::Model(_) => model_boxes.push((e.min, e.max)),
+                    _ => {}
+                }
+            }
+        }
         let is_built = |st: &SceneState, k: &RtKey| st.entries.get(k).is_some_and(|e| e.built.is_some()) || built_keys.contains(k);
         let mut inst: Vec<RtKey> = want
             .iter()
@@ -709,15 +1995,97 @@ impl RtScene {
             .filter(|k| match *k {
                 RtKey::Kit(t, r) if r == crate::kit::RUNG_MID => !(cfg.kit_near && is_built(&st, &RtKey::Kit(t, crate::kit::RUNG_NEAR))),
                 RtKey::Kit(_, r) if r == crate::kit::RUNG_NEAR => cfg.kit_near,
+                RtKey::FarBox(tx, tz) => !kit_covered.contains(&(tx, tz)),
+                RtKey::FarAuthored(_) => {
+                    let e = &st.entries[k];
+                    !authored_covered(&model_boxes, e.min, e.max)
+                }
                 _ => true,
             })
             .take(MAX_INSTANCES as usize)
             .collect();
         inst.sort();
-        let rebuild = inst != st.instances || n_builds > 0;
-        let mut tlas = self.tlas.lock().unwrap();
-        if rebuild && !inst.is_empty() {
-            // the table entries of this frame's builds, looked up before they are stored.
+        // 5. decide TLAS rebuild before computing dynamic instance 3x4 transforms (skips up to
+        //    1472 sin/cos + quaternion matrix builds on throttled non-rebuild frames).
+        let static_changed = inst != st.instances || n_builds > 0 || !st.tlas_live;
+        let dyn_due = force_dyn || st.frame_seq.saturating_sub(st.last_tlas_frame) >= st.dyn_tlas_min_gap;
+        let rebuild = static_changed || (st.dyn_dirty && dyn_due);
+        let mut placed: Vec<DynPlaced> = Vec::new();
+        if rebuild {
+            let new_dyn_set: HashSet<(u32, u32)> = new_dyn_blas.iter().map(|(mk, _, _)| *mk).collect();
+            let dyn_ready = |mk: (u32, u32)| st.dyn_models.get(&mk).is_some_and(|m| m.blas.is_some()) || new_dyn_set.contains(&mk);
+            let dyn_cap = DYN_INST_CAP.min((MAX_INSTANCES as usize).saturating_sub(inst.len()));
+            placed.reserve(dyn_cap.min(st.props.len() + st.agents.len() + st.people.len()));
+            for p in &st.props {
+                if placed.len() >= dyn_cap {
+                    break;
+                }
+                let mk = (RT_DYN_KIND_PROP, p.model);
+                if !dyn_ready(mk) {
+                    continue;
+                }
+                let smax = p.scale[0].abs().max(p.scale[1].abs()).max(p.scale[2].abs());
+                placed.push(DynPlaced {
+                    model_key: mk,
+                    transform: prop_transform_3x4(p.pos, p.yaw, p.scale),
+                    color_flags: [p.color[0], p.color[1], p.color[2], 0.0],
+                    extra_flags: p.variant,
+                    pos: p.pos,
+                    scale_max: smax,
+                });
+            }
+            for a in &st.agents {
+                if placed.len() >= dyn_cap {
+                    break;
+                }
+                let mk = (RT_DYN_KIND_VEHICLE, a.model);
+                if !dyn_ready(mk) {
+                    continue;
+                }
+                let rgb = unpack_srgb_rgb(a.color);
+                let parked = (a.flags & crate::agents::FLAG_PARKED) != 0;
+                let braking = !parked && (a.flags & crate::agents::FLAG_BRAKING) != 0;
+                let headlamps = !parked && (a.flags & crate::agents::FLAG_HEADLAMPS) != 0;
+                let in_bore = (a.flags & eo_agents::AGENT_IN_BORE) != 0;
+                let extra_flags = (u32::from(in_bore) * RT_VEH_IN_BORE)
+                    | (u32::from(parked) * RT_VEH_PARKED)
+                    | (u32::from(headlamps) * RT_VEH_HEADLAMPS)
+                    | (u32::from(braking) * RT_VEH_BRAKING);
+                placed.push(DynPlaced {
+                    model_key: mk,
+                    transform: agent_transform_3x4(a.pos, a.rot, a.scale),
+                    color_flags: [rgb[0], rgb[1], rgb[2], if braking { 1.0 } else { 0.0 }],
+                    extra_flags,
+                    pos: a.pos,
+                    scale_max: a.scale.abs(),
+                });
+            }
+            for pe in &st.people {
+                if placed.len() >= dyn_cap {
+                    break;
+                }
+                let pose_key = (RT_DYN_KIND_PERSON, person_rt_model_id(pe.model, pe.pose));
+                let fallback_key = (RT_DYN_KIND_PERSON, person_rt_model_id(pe.model, RT_PERSON_POSE_IDLE));
+                let mk = if dyn_ready(pose_key) {
+                    pose_key
+                } else if dyn_ready(fallback_key) {
+                    fallback_key
+                } else {
+                    continue;
+                };
+                placed.push(DynPlaced {
+                    model_key: mk,
+                    transform: agent_transform_3x4(pe.pos, pe.rot, pe.scale),
+                    color_flags: [pe.tint[0], pe.tint[1], pe.tint[2], 0.0],
+                    extra_flags: pe.pose,
+                    pos: pe.pos,
+                    scale_max: pe.scale.abs(),
+                });
+            }
+        }
+        let total_inst = inst.len() + placed.len();
+        if rebuild && total_inst > 0 {
+            let mut tlas = self.tlas.lock().unwrap();
             let table_of: HashMap<RtKey, u32> = new_blas.iter().zip(&tables).filter_map(|((k, _, _), t)| t.map(|t| (*k, t.0))).collect();
             let blas_of = |k: &RtKey| -> (&wgpu::Blas, u32) {
                 match new_blas.iter().find(|(nk, _, _)| nk == k) {
@@ -728,16 +2096,37 @@ impl RtScene {
                     }
                 }
             };
-            let old = st.instances.len();
+            let dyn_blas_of = |mk: (u32, u32)| -> &wgpu::Blas {
+                match new_dyn_blas.iter().find(|(k, _, _)| *k == mk) {
+                    Some((_, b, _)) => b,
+                    None => st.dyn_models[&mk].blas.as_ref().unwrap(),
+                }
+            };
+            let old_total = st.instances.len() + st.dyn_count;
             for (i, k) in inst.iter().enumerate() {
                 let (b, at) = blas_of(k);
                 tlas[i] = Some(wgpu::TlasInstance::new(b, [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0], at, 0xff));
             }
-            for i in inst.len()..old.max(inst.len()) {
+            if !placed.is_empty() {
+                let mut gpu_insts: Vec<RtDynInstGpu> = Vec::with_capacity(placed.len());
+                for (di, p) in placed.iter().enumerate() {
+                    let dm = &st.dyn_models[&p.model_key];
+                    gpu_insts.push(RtDynInstGpu {
+                        color_flags: p.color_flags,
+                        meta: [dm.geo_base, p.model_key.0, p.extra_flags, 0],
+                        pos_radius: [p.pos[0], p.pos[1], p.pos[2], dm.radius * p.scale_max],
+                    });
+                    let b = dyn_blas_of(p.model_key);
+                    tlas[inst.len() + di] = Some(wgpu::TlasInstance::new(b, p.transform, encode_dyn_custom_data(di as u32), 0xff));
+                }
+                self.queue.write_buffer(&self.dyn_buf, 0, bytemuck::cast_slice(&gpu_insts));
+            }
+            for i in total_inst..old_total.max(total_inst) {
                 tlas[i] = None;
             }
             enc.build_acceleration_structures(entries.iter(), std::iter::once(&*tlas));
             st.stats.tlas_builds += 1;
+            drop(tlas);
         } else if n_builds > 0 {
             enc.build_acceleration_structures(entries.iter(), std::iter::empty());
         }
@@ -749,26 +2138,45 @@ impl RtScene {
                     st.stats.blas_builds += 1;
                     st.stats.built_triangles += e.triangles;
                     e.built = Some(Built { blas, table_at: at, table_len: n });
+                    st.built_set.insert(k);
                 }
             }
         }
-        st.stats.most_triangles_a_frame = st.stats.most_triangles_a_frame.max(built_now);
-        if rebuild && !inst.is_empty() {
-            st.tlas_live = true;
+        for (mk, blas, _) in new_dyn_blas {
+            if let Some(m) = st.dyn_models.get_mut(&mk) {
+                st.stats.blas_builds += 1;
+                st.stats.built_triangles += m.triangles;
+                m.blas = Some(blas);
+            }
         }
-        st.stats.instances = inst.len();
-        st.stats.instance_triangles = inst.iter().map(|k| st.entries[k].triangles).sum();
-        st.instances = inst;
-        drop(tlas);
-        // still to build: wanted, needed (a mid rung whose near rung is built is not) and unbuilt.
-        want.iter()
+        st.stats.most_triangles_a_frame = st.stats.most_triangles_a_frame.max(built_now);
+        if rebuild && total_inst > 0 {
+            st.tlas_live = true;
+            st.dyn_dirty = false;
+            st.last_tlas_frame = st.frame_seq;
+            let dyn_tris: u64 = placed.iter().map(|p| st.dyn_models[&p.model_key].triangles).sum();
+            st.stats.instances = total_inst;
+            st.stats.instance_triangles = inst.iter().map(|k| st.entries[k].triangles).sum::<u64>() + dyn_tris;
+            st.instances = inst;
+            st.dyn_count = placed.len();
+        }
+        // still to build: wanted static (not suppressed) + any unbuilt dynamic model BLASes.
+        let unbuilt_static = want
+            .iter()
             .filter(|(_, k)| st.entries.get(k).is_some_and(|e| e.built.is_none()))
             .filter(|(_, k)| match *k {
                 RtKey::Kit(_, r) if r == crate::kit::RUNG_NEAR => cfg.kit_near,
                 RtKey::Kit(t, r) if r == crate::kit::RUNG_MID => !(cfg.kit_near && st.entries.get(&RtKey::Kit(t, crate::kit::RUNG_NEAR)).is_some_and(|n| n.built.is_some())),
+                RtKey::FarBox(tx, tz) => !kit_covered.contains(&(tx, tz)),
+                RtKey::FarAuthored(_) => {
+                    let e = &st.entries[k];
+                    !authored_covered(&model_boxes, e.min, e.max)
+                }
                 _ => true,
             })
-            .count()
+            .count();
+        let unbuilt_dyn = st.dyn_models.values().filter(|m| m.blas.is_none()).count();
+        unbuilt_static + unbuilt_dyn
     }
 }
 
@@ -869,5 +2277,241 @@ mod tests {
             let wgpu::naga::TypeInner::Struct { span, .. } = ty.inner else { panic!("{name}") };
             assert_eq!(span as usize, size, "{name}");
         }
+    }
+
+    #[test]
+    fn dyn_custom_data_bit_roundtrips_and_separates_static_slots() {
+        assert_eq!(decode_dyn_custom_data(0), None);
+        assert_eq!(decode_dyn_custom_data(TABLE_ENTRIES - 1), None);
+        for slot in [0u32, 1, 17, 511, (DYN_INST_CAP - 1) as u32] {
+            let enc = encode_dyn_custom_data(slot);
+            assert_ne!(enc & RT_DYN_BIT, 0);
+            assert_eq!(decode_dyn_custom_data(enc), Some(slot));
+        }
+    }
+
+    #[test]
+    fn prop_and_agent_transforms_match_shader_conventions() {
+        let apply = |m: [f32; 12], v: Vec3| Vec3::new(m[0] * v.x + m[1] * v.y + m[2] * v.z + m[3], m[4] * v.x + m[5] * v.y + m[6] * v.z + m[7], m[8] * v.x + m[9] * v.y + m[10] * v.z + m[11]);
+        // Prop: pr_rot(yaw, v * scale) + pos (props_types.wgsl)
+        let pos = [12.5, 3.0, -44.2];
+        let yaw = 0.73f32;
+        let scale = [1.2, 1.8, 0.9];
+        let p = Vec3::new(2.0, 4.0, -1.5);
+        let got_p = apply(prop_transform_3x4(pos, yaw, scale), p);
+        let (s, c) = yaw.sin_cos();
+        let vs = Vec3::new(p.x * scale[0], p.y * scale[1], p.z * scale[2]);
+        let want_p = Vec3::new(vs.x * c + vs.z * s + pos[0], vs.y + pos[1], -vs.x * s + vs.z * c + pos[2]);
+        assert!((got_p - want_p).length() < 1e-5, "{got_p} vs {want_p}");
+
+        // Agent: ag_rotate(rot, v * scale) + pos (agents_types.wgsl)
+        let q = Quat::from_axis_angle(Vec3::new(0.1, 0.98, -0.15).normalize(), 1.15);
+        let ag_scale = 1.05f32;
+        let got_a = apply(agent_transform_3x4(pos, [q.x, q.y, q.z, q.w], ag_scale), p);
+        let want_a = q * (p * ag_scale) + Vec3::from(pos);
+        assert!((got_a - want_a).length() < 1e-5, "{got_a} vs {want_a}");
+    }
+
+    #[test]
+    fn far_box_cells_buckets_kit_boxes_and_authored_standins() {
+        let mut kb = GpuObject::new(ObjectKind::Building, [10.0, 0.0, 10.0], [20.0, 30.0, 20.0], 0, 6, 0);
+        kb.lod_role = LOD_KIT_BOX;
+        let mut fa = GpuObject::new(ObjectKind::Building, [150.0, 0.0, -40.0], [180.0, 90.0, -10.0], 6, 3, 4);
+        fa.lod_role = LOD_FAR;
+        fa.lod_group = 42;
+        let mut always = GpuObject::new(ObjectKind::Building, [0.0; 3], [5.0; 3], 0, 3, 0);
+        always.lod_role = LOD_ALWAYS;
+        let mut blended = GpuObject::new(ObjectKind::Building, [0.0; 3], [5.0; 3], 0, 3, 0);
+        blended.lod_role = LOD_KIT_BOX;
+        blended.kind |= BLEND_BIT;
+        let indices = [0, 1, 2, 2, 3, 0, 0, 1, 2];
+        let cells = far_box_cells(&[kb, fa, always, blended], &indices, 64);
+        assert_eq!(cells.len(), 2, "{cells:?}");
+        assert!(cells.iter().any(|(k, g, _, _)| *k == RtKey::FarBox(0, 0) && g.len() == 1 && g[0].vertex_count == 4));
+        assert!(cells.iter().any(|(k, g, _, _)| *k == RtKey::FarAuthored(42) && g.len() == 1 && g[0].vertex_count == 3));
+    }
+
+    #[test]
+    fn rt_scene_wgsl_constants_and_naga_validate_across_permutations() {
+        assert!(SCENE_WGSL.contains("r.flags = rt_mats[mi].flags & 0x00ffffffu;"), "static material high bits (landmarks F_WET_GROUND/F_LANDMARK/F_LM_FLOOD) must be masked off before ORing RT_HF_*");
+        assert!(SCENE_WGSL.contains(&format!("const RT_DYN_BIT: u32 = {RT_DYN_BIT}u;")));
+        assert!(SCENE_WGSL.contains(&format!("const RT_DYN_INST_WORDS: u32 = {DYN_INST_WORDS}u;")));
+        assert!(SCENE_WGSL.contains(&format!("const RT_DYN_GEO_BASE_W: u32 = {DYN_GEO_BASE_W}u;")));
+        assert!(SCENE_WGSL.contains(&format!("const RT_DYN_GEO_WORDS: u32 = {DYN_GEO_WORDS}u;")));
+        assert!(SCENE_WGSL.contains(&format!("const RT_DYN_VERT_BASE_W: u32 = {DYN_VERT_BASE_W}u;")));
+        assert!(SCENE_WGSL.contains(&format!("const RT_DYN_IDX_BASE_W: u32 = {DYN_IDX_BASE_W}u;")));
+        assert!(SCENE_WGSL.contains(&format!("const RT_DYN_KIND_PERSON: u32 = {RT_DYN_KIND_PERSON}u;")));
+        assert!(SCENE_WGSL.contains(&format!("const RT_DYN_VTAG_PERSON: u32 = {RT_DYN_VTAG_PERSON}u;")));
+        assert!(SCENE_WGSL.contains(&format!("const RT_VEH_PARKED: u32 = {RT_VEH_PARKED}u;")));
+        assert!(SCENE_WGSL.contains(&format!("const RT_VEH_HEADLAMPS: u32 = {RT_VEH_HEADLAMPS}u;")));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_SURFACE_SHIFT: u32 = {}u;", crate::landmarks::SURFACE_SHIFT)));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_SURFACE_HIGH_SHIFT: u32 = {}u;", crate::landmarks::SURFACE_HIGH_SHIFT)));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_PRECAST: u32 = {}u;", crate::landmarks::SURFACE_PRECAST)));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_FIN_CURTAIN: u32 = {}u;", crate::landmarks::SURFACE_FIN_CURTAIN)));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_GILDED: u32 = {}u;", crate::landmarks::SURFACE_GILDED_CLADDING)));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_AUTHORED: u32 = {}u;", crate::landmarks::SURFACE_AUTHORED)));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_LAKE: u32 = {}u;", crate::landmarks::SURFACE_LAKE)));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_PARK_PATH: u32 = {}u;", crate::landmarks::SURFACE_PARK_PATH)));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_PARK_TRAIL: u32 = {}u;", crate::landmarks::SURFACE_PARK_TRAIL)));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_LITTORAL: u32 = {}u;", crate::landmarks::SURFACE_LITTORAL)));
+        assert!(SCENE_WGSL.contains(&format!("const RT_LM_GARDEN_SOIL: u32 = {}u;", crate::landmarks::SURFACE_GARDEN_SOIL)));
+        assert!(SCENE_WGSL.contains("if (lmk == RT_LM_PARK_TRAIL)"), "park trails pack edge/canopy in vertex RGB and must decode via finish/base.rgb");
+        assert!(SCENE_WGSL.contains("lmk == RT_LM_LITTORAL"), "littoral lake surface packs bank distance in vertex R and must decode to freshwater albedo");
+        assert!(SCENE_WGSL.contains("lmk == RT_LM_GARDEN_SOIL"), "garden soil packs rim/mottle in vertex RG and must decode to loam albedo");
+        assert!(SCENE_WGSL.contains("let is_tower_lm ="), "rt_tower_facade must stay restricted to skyline towers, not park landmarks");
+        assert!(SCENE_WGSL.contains("rayQueryConfirmIntersection(&rq);"), "rt_hit must evaluate non-opaque lacy foliage cutout");
+        assert!(SCENE_WGSL.contains("RAY_FLAG_FORCE_OPAQUE"), "shadow & local-light queries must stay hardware-opaque");
+        assert!(SCENE_WGSL.contains("fn rt_sun_visibility("));
+        assert!(SCENE_WGSL.contains("fn rt_sun_visibility_primary("));
+        assert!(SCENE_WGSL.contains("fn rt_headlight_shape("));
+        assert!(SCENE_WGSL.contains("fn rt_local_vis("));
+        assert!(SCENE_WGSL.contains("fn rt_eval_far_water("));
+        assert!(!SCENE_WGSL.contains("vis = vis * 0.62;"), "hollow building glass shells must stay 100% opaque in shadow rays");
+        assert!(!SCENE_WGSL.contains("vis = vis * 0.58;"), "hollow vehicle glass cabins must stay 100% opaque in shadow rays");
+        assert!(SCENE_WGSL.contains("if (night_w > 0.02 && in_enc < 0.5 && is_facade)"), "night lit-window grid must stay gated to architectural facades");
+        let shadow_probe = "\n@compute @workgroup_size(1)\nfn shadow_probe() { let v = rt_sun_visibility(vec3<f32>(0.0), vec3<f32>(0.0, 1.0, 0.0), 0.02, 100.0); let p = rt_sun_visibility_primary(vec3<f32>(0.0), vec3<f32>(0.0, 1.0, 0.0), 0.02, 100.0); let _w = rt_eval_far_water(vec3<f32>(0.0, 5.0, 0.0), vec3<f32>(0.0, -0.5, 0.866), 1.0, 500.0, 1.0); _ = v.x + p.x + p.z + _w.w; }\n";
+        let perms = [
+            crate::look::ShaderFeatures::NONE,
+            crate::look::ShaderFeatures::ALL,
+            crate::look::ShaderFeatures { rt_reflect: true, rt_refine: true, ..crate::look::ShaderFeatures::NONE },
+            crate::look::ShaderFeatures { rt_gi: true, supermarket: true, interior_pbr: true, ..crate::look::ShaderFeatures::NONE },
+        ];
+        for f in perms {
+            crate::look::with_shader_features(f, || {
+                for (name, src) in [
+                    ("rt_gi", crate::rt_gi::shader_source()),
+                    ("rt_reflect", crate::rt_reflect::shader_source()),
+                    ("rt_shadow_probe", module_source(shadow_probe)),
+                ] {
+                    let m = wgpu::naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{name} ({f:?}): {}", e.emit_to_string(&src)));
+                    wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                        .validate(&m)
+                        .unwrap_or_else(|e| panic!("{name} validate ({f:?}): {e:#}"));
+                    if name == "rt_shadow_probe" {
+                        let (_, ty) = m.types.iter().find(|(_, t)| t.name.as_deref() == Some("RtWaterParams")).expect("RtWaterParams");
+                        let wgpu::naga::TypeInner::Struct { span, .. } = ty.inner else { panic!("RtWaterParams") };
+                        assert_eq!(span as usize, std::mem::size_of::<RtWaterParams>(), "RtWaterParams span");
+                        let (_, lt_ty) = m.types.iter().find(|(_, t)| t.name.as_deref() == Some("RtLocalLight")).expect("RtLocalLight");
+                        let wgpu::naga::TypeInner::Struct { span: lt_span, .. } = lt_ty.inner else { panic!("RtLocalLight") };
+                        assert_eq!(lt_span as usize, 64, "RtLocalLight must match SkyLight 64 B layout");
+                    }
+                }
+                let blend = blend_trace_wgsl(2);
+                assert!(!blend.contains("@group(0)"), "blend_trace_wgsl left @group(0)");
+                assert!(blend.contains("@group(2) @binding(1) var rt_acc:"));
+                assert!(blend.contains("@group(2) @binding(13) var rt_water_field:"));
+                assert!(blend.contains("@group(2) @binding(15) var<uniform> rt_water:"));
+                assert!(!blend.contains("var<storage, read> rt_local_lights:"), "blend_trace_wgsl must strip binding 16 to preserve Metal 31-buffer budget");
+                assert!(blend.contains("@group(2) @binding(17) var<storage, read> rt_local_count:"));
+                assert!(blend.contains("let sl = sky_lights[i];"), "blend_trace_wgsl must read Group 1 sky_lights");
+                assert!(!blend.contains("var<uniform> look:"));
+            });
+        }
+    }
+
+    #[test]
+    fn kit_near_steps_down_to_mid_rung_under_glass_rt() {
+        assert!(kit_near_for(false, false));
+        assert!(kit_near_for(false, true));
+        assert!(!kit_near_for(true, false));
+        assert!(!kit_near_for(true, true));
+    }
+
+    #[test]
+    fn spatial_grid_matches_bruteforce_radius_queries_across_updates() {
+        let mut grid = SpatialGrid::default();
+        let mut items: Vec<(RtKey, Vec3, Vec3)> = vec![
+            (RtKey::Cell(0, 0), Vec3::new(10.0, 0.0, 10.0), Vec3::new(120.0, 40.0, 120.0)),
+            (RtKey::FarBox(1, 0), Vec3::new(240.0, 0.0, -20.0), Vec3::new(300.0, 80.0, 60.0)), // spans cell boundary
+            (RtKey::FarAuthored(7), Vec3::new(1200.0, 0.0, -900.0), Vec3::new(1260.0, 120.0, -840.0)), // far away
+            (RtKey::Cell(99, 99), Vec3::new(-4000.0, 0.0, -4000.0), Vec3::new(4000.0, 10.0, 4000.0)), // large citywide
+        ];
+        for &(k, mn, mx) in &items {
+            grid.insert(k, mn, mx);
+        }
+        let eye = Vec3::new(180.0, 20.0, 20.0);
+        let radius = 200.0;
+        let mut got = Vec::new();
+        grid.query_radius(eye, radius, &mut got);
+        let got_near: HashSet<RtKey> = got
+            .into_iter()
+            .filter(|k| {
+                let (_, mn, mx) = items.iter().find(|x| x.0 == *k).unwrap();
+                (*mn - eye).max(eye - *mx).max(Vec3::ZERO).length() <= radius
+            })
+            .collect();
+        let want_near: HashSet<RtKey> = items
+            .iter()
+            .filter(|(_, mn, mx)| (*mn - eye).max(eye - *mx).max(Vec3::ZERO).length() <= radius)
+            .map(|(k, _, _)| *k)
+            .collect();
+        assert_eq!(got_near, want_near);
+        assert!(want_near.contains(&RtKey::Cell(0, 0)));
+        assert!(want_near.contains(&RtKey::FarBox(1, 0)));
+        assert!(want_near.contains(&RtKey::Cell(99, 99)));
+        assert!(!want_near.contains(&RtKey::FarAuthored(7)));
+
+        // Remove multi-cell and large entries and confirm clean eviction.
+        let (_, mn1, mx1) = items.remove(1);
+        grid.remove(RtKey::FarBox(1, 0), mn1, mx1);
+        let (_, mn_lg, mx_lg) = items.pop().unwrap();
+        grid.remove(RtKey::Cell(99, 99), mn_lg, mx_lg);
+        let mut after = Vec::new();
+        grid.query_radius(eye, radius, &mut after);
+        assert_eq!(after, vec![RtKey::Cell(0, 0)]);
+    }
+
+    #[test]
+    fn agents_and_props_changed_respect_motion_thresholds() {
+        let a0 = RtAgentInstance { pos: [10.0, 1.0, 20.0], rot: [0.0, 0.0, 0.0, 1.0], scale: 1.0, model: 3, color: 0xff223344, flags: 0 };
+        let a_tiny = RtAgentInstance { pos: [10.05, 1.0, 20.05], rot: [0.0, 0.01, 0.0, 0.99995], ..a0 };
+        let a_moved = RtAgentInstance { pos: [10.30, 1.0, 20.0], ..a0 };
+        let q_turn = Quat::from_rotation_y(0.12);
+        let a_turned = RtAgentInstance { rot: [q_turn.x, q_turn.y, q_turn.z, q_turn.w], ..a0 };
+        assert!(!agents_changed(&[a0], &[a_tiny]), "sub-threshold vehicle micro-motion must not trigger TLAS rebuild");
+        assert!(agents_changed(&[a0], &[a_moved]), "vehicle moving > 18 cm must refresh TLAS");
+        assert!(agents_changed(&[a0], &[a_turned]), "vehicle turning > ~3.6 deg must refresh TLAS");
+        assert!(agents_changed(&[a0], &[RtAgentInstance { flags: crate::agents::FLAG_BRAKING, ..a0 }]), "brake lamp change must refresh TLAS");
+        assert!(agents_changed(&[a0], &[RtAgentInstance { flags: crate::agents::FLAG_PARKED, ..a0 }]), "parked state change must refresh TLAS");
+        assert!(agents_changed(&[a0], &[RtAgentInstance { flags: crate::agents::FLAG_HEADLAMPS, ..a0 }]), "headlamp state change must refresh TLAS");
+        assert!(agents_changed(&[a0], &[RtAgentInstance { flags: eo_agents::AGENT_IN_BORE, ..a0 }]), "tunnel bore state change must refresh TLAS");
+
+        let p0 = RtPropInstance { pos: [5.0, 0.0, -8.0], yaw: 1.0, scale: [1.0; 3], model: 6, variant: 0, color: [1.0; 3] };
+        let p_tiny = RtPropInstance { pos: [5.04, 0.0, -8.04], yaw: 1.01, ..p0 };
+        let p_moved = RtPropInstance { pos: [5.30, 0.0, -8.0], ..p0 };
+        assert!(!props_changed(&[p0], &[p_tiny]));
+        assert!(props_changed(&[p0], &[p_moved]));
+
+        let pe0 = RtPersonInstance { pos: [2.0, 0.0, 4.0], rot: [0.0, 0.0, 0.0, 1.0], scale: 1.0, model: 12, pose: RT_PERSON_POSE_IDLE, tint: [1.0; 3], flags: 0 };
+        let pe_tiny = RtPersonInstance { pos: [2.05, 0.0, 4.05], ..pe0 };
+        let pe_moved = RtPersonInstance { pos: [2.30, 0.0, 4.0], ..pe0 };
+        let pe_pose = RtPersonInstance { pose: RT_PERSON_POSE_WALK_L, ..pe0 };
+        assert!(!people_changed(&[pe0], &[pe_tiny]), "sub-threshold person jitter must not trigger TLAS rebuild");
+        assert!(people_changed(&[pe0], &[pe_moved]), "walking person moving > 18 cm must refresh TLAS");
+        assert!(people_changed(&[pe0], &[pe_pose]), "pose transition must refresh TLAS");
+        assert!(people_changed_with(&[pe0], &[pe_tiny], DYN_SHADOW_MOVE_M, DYN_SHADOW_ROT_COS), "tighter --rt-shadows motion threshold must catch 7 cm steps");
+    }
+
+    #[test]
+    fn person_rt_model_id_is_injective_and_shore_resample_preserves_water_and_land() {
+        let mut seen = HashSet::new();
+        for mid in 0..32u32 {
+            for pose in 0..RT_PERSON_POSES {
+                assert!(seen.insert(person_rt_model_id(mid, pose)), "collision for ({mid}, {pose})");
+            }
+        }
+        // Empty source defaults to inland (-400 m).
+        let empty = resample_shore_rg16f(0, 0, &[], 4);
+        assert_eq!(empty.len(), 32);
+        assert!(f16_to_f32(empty[0]) < -300.0);
+        // 2x2 field: left column land (-120 m), right column Bay water (+240 m).
+        let f16_land = eo_water::field::to_half_three(-120.0);
+        let f16_water = eo_water::field::to_half_three(240.0);
+        let f16_zero = eo_water::field::to_half_three(0.0);
+        let src = [f16_land, f16_zero, f16_water, f16_zero, f16_land, f16_zero, f16_water, f16_zero];
+        let dst = resample_shore_rg16f(2, 2, &src, 4);
+        assert_eq!(dst.len(), 4 * 4 * 2);
+        assert!(f16_to_f32(dst[0]) < -100.0, "west edge stays land: {}", f16_to_f32(dst[0]));
+        assert!(f16_to_f32(dst[6]) > 200.0, "east edge stays water: {}", f16_to_f32(dst[6]));
     }
 }

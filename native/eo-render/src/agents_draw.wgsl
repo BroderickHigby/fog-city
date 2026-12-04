@@ -23,6 +23,8 @@ const AG_BORE_DEPTH_QUANT: f32 = 4.0;
 // pipeline draws: 0 every one (one pipeline, as before), 1 the cars, 2 the
 // people; each compiled without the other's code.
 const AG_PIPE: u32 = 0u;
+// (`--npc-fade`; specialized by agents.rs when enabled) Screen-space IGN dither fade.
+const SF_NPC_FADE: bool = false;
 
 fn ag_pipe_cars() -> bool {
     return AG_PIPE != 2u;
@@ -542,6 +544,18 @@ fn ag_surface(in: AgOut, bore: bool) -> AgSurf {
     if (SF_TUNNELS && ((a.flags & AG_IN_BORE) != 0u) != bore) {
         discard;
     }
+    // (`--npc-fade`; compiled out unless enabled) Smooth screen-space IGN dither fade from
+    // `a.color`'s high byte (skip ground-contact patches whose `color` carries weight/sun bits).
+    if (SF_NPC_FADE && (m.flags & AG_M_CONTACT) == 0u) {
+        let fade_u = (a.color >> 24u) & 255u;
+        if (fade_u < 255u) {
+            let fade = f32(fade_u) / 255.0;
+            let ign = fract(52.9829189 * fract(dot(floor(in.clip.xy), vec2<f32>(0.06711056, 0.00583715))));
+            if (fade <= ign) {
+                discard;
+            }
+        }
+    }
     let v = normalize(frame.cam_pos.xyz - in.world);
     var n = normalize(in.normal);
     if (dot(in.normal, in.normal) < 1e-8) {
@@ -923,6 +937,9 @@ fn pb_ground(foot: vec3<f32>) -> vec4<f32> {
     let dims = vec2<i32>(textureDimensions(lk_ao_z));
     var sum = vec3<f32>(0.0);
     var found = 0.0;
+    var brightest = vec3<f32>(0.0);
+    var peak = 0.0;
+    var runner_up = 0.0;
     for (var k = 0u; k < PB_SAMPLES; k = k + 1u) {
         let a = (f32(k) + 0.5) * (2.0 * LK_PI / f32(PB_SAMPLES));
         let p = foot + vec3<f32>(cos(a) * PB_RING_M, 0.02, sin(a) * PB_RING_M);
@@ -939,17 +956,23 @@ fn pb_ground(foot: vec3<f32>) -> vec4<f32> {
         if (z <= 0.0 || abs(zr - z) > PB_DEPTH_TOL.x + PB_DEPTH_TOL.y * zr) {
             continue;
         }
-        // Soft-compress specular HDR spikes from wet-pavement reflections relative to
-        // camera exposure so only diffuse ground bounce lights a pedestrian's undersides.
         let tap = max(textureSampleLevel(sky_prev, lk_ao_samp, uv, 0.0).rgb, vec3<f32>(0.0));
-        let tl = dot(tap, vec3<f32>(0.2126, 0.7152, 0.0722));
-        let cap = min(1.4, 0.65 / max(look.key.w, 0.25)) * mix(1.0, 0.72, clamp(skyu.wet.x, 0.0, 1.0));
-        let soft = tl / (1.0 + tl / max(cap, 0.05));
-        sum = sum + tap * (soft / max(tl, 1e-4));
+        let luminance = dot(tap, vec3<f32>(0.2126, 0.7152, 0.0722));
+        runner_up = max(runner_up, min(peak, luminance));
+        if (luminance > peak) {
+            peak = luminance;
+            brightest = tap;
+        }
+        sum += tap;
         found = found + 1.0;
     }
     if (found < 1.0) {
         return vec4<f32>(0.0);
+    }
+    // A single reflected lamp is a poor estimate of diffuse irradiance. Limit
+    // that tap to its brightest neighbour, preserving uniform light at any exposure.
+    if (found >= 3.0 && peak > 0.0) {
+        sum -= brightest * (1.0 - runner_up / peak);
     }
     return vec4<f32>(sum / found, found / f32(PB_SAMPLES));
 }
@@ -1053,7 +1076,7 @@ fn ag_shade(in: AgOut) -> vec4<f32> {
         g.s.ao = g.s.ao * deck_room_vis(in.world);
     }
     let ag_role = (g.m.flags >> AG_ROLE_SHIFT) & 15u;
-    let ag_is_car = ag_pipe_cars() && ag_models[ag_agents[in.agent].model].model_class != AG_PERSON;
+    let ag_is_car = ag_pipe_cars() && ag_models[ag_agents[in.agent].model].model_class == AG_VEHICLE;
     // Note: `M_ROLE_SHIFT` is only populated when `--car-materials` is enabled, whereas
     // `vehicles.rs` sets `F_GLASS` unconditionally on `VehicleGlass` and `VehicleGlassTint` alone.
     let ag_is_window = ag_is_car && (g.m.flags & F_GLASS) != 0u && (ag_role == 0u || ag_role == AG_ROLE_GLASS || ag_role == AG_ROLE_GLASS_TINT);
@@ -1085,7 +1108,7 @@ fn ag_shade(in: AgOut) -> vec4<f32> {
         g.s.metal = 0.0;
         g.s.rough = sqrt(min(0.042 * 0.042 + min(0.5 * aaa_dn, 0.10), 1.0));
         g.m.flags = g.m.flags | F_THIN_GLASS;
-        g.m.thin_absorption = select(0.68, 0.84, is_tint);
+        g.m.thin_absorption = select(select(0.68, 0.84, is_tint), g.m.thin_absorption, g.m.thin_absorption > 0.0);
         sky_coat = 1.0;
         sky_coat_rough = g.s.rough;
     }
@@ -1127,7 +1150,7 @@ fn ag_shade(in: AgOut) -> vec4<f32> {
                 let base_spec = max(c.rgb - ff_g, vec3<f32>(0.0));
                 let tint_body = vec3<f32>(0.008, 0.015, 0.014) * max(lk_luma(live_env), 0.015);
                 let refl_col = mix(base_spec, live_env * fv_v * g.s.ao, 0.88) + tint_body * (1.0 - fv_v) + l_glint * (1.0 - fog_w);
-                let a_g = clamp(max(c.a, 0.35), 0.35, 0.98);
+                let a_g = select(clamp(max(c.a, 0.35), 0.35, 0.98), clamp(c.a, 0.04, 0.98), materials[in.material].thin_absorption > 0.0);
                 c = vec4<f32>(refl_col / a_g + ff_g, a_g);
             } else if (SF_AAA_CLOUD_REFL) {
                 let day_g = smoothstep(0.02, 0.16, look.sun.y);
@@ -1533,7 +1556,7 @@ fn ag_car_prepare(g: ptr<function, AgSurf>, in: AgOut, d: AgCarD) -> AgCar {
     var k = AgCar(0u, false, vec3<f32>(0.0), 0u, 0.0, vec4<f32>(0.0));
     let a = ag_agents[in.agent];
     let md = ag_models[a.model];
-    if (md.model_class == AG_PERSON) {
+    if (md.model_class != AG_VEHICLE) {
         return k;
     }
     let base = materials[in.material];
@@ -2507,7 +2530,7 @@ fn ag_shade_bore(in: AgOut) -> vec4<f32> {
 // sf:CAR_SIGNALS+
     if (SF_CAR_SIGNALS && ag_car_signals_on() && ag_pipe_cars()) {
         let m_sig = ag_models[ag_agents[in.agent].model];
-        if (m_sig.model_class != AG_PERSON) {
+        if (m_sig.model_class == AG_VEHICLE) {
             g.m.emissive = vec4<f32>(g.m.emissive.rgb + ag_sig_emissive(g.n, in.local, in.agent), 0.0);
             let inc = ag_sig_incident(g.s.albedo, g.s.rough, g.n, in.local, in.agent, (g.m.flags & F_GLASS) != 0u);
             g.s.albedo = inc.rgb;

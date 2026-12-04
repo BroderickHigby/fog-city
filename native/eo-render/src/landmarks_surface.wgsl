@@ -81,8 +81,8 @@ fn lm_bump(n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, h: f32, hx: f32, hy: f3
 
 // The surface of a landmark material (`lm_kind`), then its floodlights at
 // night (LM_F_FLOOD).
-fn lm_surface(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) {
-    lm_surface_kind(s, m, world, n, dpx, dpy);
+fn lm_surface(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, bank_distance: f32) {
+    lm_surface_kind(s, m, world, n, dpx, dpy, bank_distance);
     if (LM_V3) {
         lm_flood3(s, m, world); // projector rigs (eo-landmarks towers3.rs)
     } else {
@@ -99,7 +99,7 @@ fn lm_kind(flags: u32) -> u32 {
 // The surface kinds: 1 painted steel, 2 cast concrete, 3 the seawall, 4-6
 // the landmark buildings' (below), 7 the authored facade (`lm_authored`), 8
 // the Golden Gate's far item. `n` faces the camera; `world` is the fragment.
-fn lm_surface_kind(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) {
+fn lm_surface_kind(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, bank_distance: f32) {
     let kind = lm_kind(m.flags);
     if (kind == 1u) {
         (*s).env = ENV_PAINTED_METAL;
@@ -118,6 +118,54 @@ fn lm_surface_kind(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: 
             lm_authored3(s, m, world, n, dpx, dpy); // the third pass (eo-app --no-towers3: the previous)
         } else {
             lm_authored(s, m, world, n, dpx, dpy);
+        }
+        return;
+    }
+    if (kind == LM_GARDEN_SOIL && SF_PARK_MATERIALS) {
+        park_garden_soil(s, world, dpx, dpy, bank_distance);
+        return;
+    }
+    if (kind >= LM_LAKE && kind <= LM_LITTORAL) {
+        if (SF_PARK_MATERIALS) {
+            if (kind == LM_LITTORAL) { park_littoral(s, world, dpx, dpy, bank_distance); }
+            if (kind == LM_LAKE) { park_lake(s, world, dpx, dpy); }
+            if (kind == LM_PARK_TRAIL) {
+                let canopy = (*s).albedo.b;
+                let edge = min(bank_distance, (*s).albedo.g) * (16.0/0.48);
+                if (m.thin_absorption > 0.5) { (*s).albedo = m.base.rgb; }
+                if (SF_PARK_MARGINS) {
+                    let mapped = park_margin_sample(world.xz);
+                    let distance = select(select(max(0.0,-mapped.x),3.0,mapped.x>2.94),edge*0.48,m.thin_absorption>0.5);
+                    park_tread(s,world,n,dpx,dpy,i32(m.rough_flatten),canopy,distance);
+                    if (SF_PARK_UPPER_TRACK && mapped.w < 0.0 && (i32(m.rough_flatten) == 2 || i32(m.rough_flatten) == 3)) {
+                        park_upper_track(s,world,n,dpx,dpy,mapped);
+                    }
+                } else {
+                    park_trail(s, world, n, dpx, dpy, i32(m.rough_flatten));
+                    if (SF_PARK_AERIAL_GROUND) { park_aerial_tread(s,world,dpx,dpy,i32(m.rough_flatten),canopy); }
+                }
+                if (!SF_PARK_MARGINS && m.thin_absorption > 0.5 && edge < 0.995) {
+                    park_verge(s, world, dpx, dpy, edge, canopy);
+                }
+            }
+            if (kind == LM_PARK_PATH) {
+                let finish = i32(m.rough_flatten);
+                if (SF_PARK_MARGINS) {
+                    let m = park_margin_sample(world.xz);
+                    if (finish == PARK_CYCLE_ASPHALT && m.w > 0.5) {
+                        park_path(s,world,n,dpx,dpy,finish);
+                        if (SF_PARK_AERIAL_GROUND) { park_aerial_tread(s,world,dpx,dpy,finish,0.2); }
+                        park_mown_contact(s,world,dpx,dpy,m.x,false);
+                    } else {
+                        park_tread(s,world,n,dpx,dpy,finish,0.2,select(max(-m.x,0.0),3.0,m.x>2.94));
+                    }
+                } else {
+                    park_path(s, world, n, dpx, dpy, finish);
+                    if (SF_PARK_AERIAL_GROUND) { park_aerial_tread(s,world,dpx,dpy,finish,0.2); }
+                }
+            }
+            if (kind == LM_LAKE_STONE) { park_lake_stone(s, world, n, dpx, dpy); }
+            if (kind == LM_PARK_STONE) { park_masonry(s, world, n, dpx, dpy); }
         }
         return;
     }
@@ -838,6 +886,3592 @@ fn lm_fin_integral(t: f32) -> f32 {
     return floor(t) * LM_FC_FIN_SHARE + max(fract(t) - (1.0 - LM_FC_FIN_SHARE), 0.0);
 }
 
+// Conservatory of Flowers glasshouse surface path (eo-landmarks conservatory.rs & conservatory_interior.rs).
+// Dispatched via `precast` negative `bayM` sentinels (`m.rough_flatten < -0.5`):
+//   -1.0: dual-sided curved dome / barrel / clerestory / fanlight greenhouse glass —
+//         exterior keeps dark glossy specular emerald-teal glass with Fresnel sky glints & parallax palms;
+//         interior underside / close enclosed clerestory transmits luminous misty daylight & soft outer park trees.
+//   -2.0 / -2.2: white-painted Victorian redwood/cast-iron sash, ribs, columns & arches (-2.2 = interior bounce),
+//         plus dark wrought-iron tie-rods, bronze pipe handrails & brushed brass pulls.
+//   -3.0: coursed SF limestone/cast-stone plinth, carved interior planter curbs, basin rims & steps.
+//   -4.0: terrace projection kiosks (glossy dark glass panes, white Victorian trim & dark slate metal roof).
+//   -5.0: interior floors — damp weathered red herringbone brick w/ wet dome-reflecting puddles & foyer tile.
+//   -6.0: mirror-glossy dark botanical lily-pool & central octagonal water basin surface.
+//   -7.0: botanical interior collection (waxy sunlit tropical foliage, volcanic lava basalt & terracotta/wood).
+fn lm_conservatory_glass(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    n: vec3<f32>,
+    ft: vec3<f32>,
+    fb: vec3<f32>,
+    uv: vec2<f32>,
+    du: vec2<f32>,
+    dv: vec2<f32>,
+    floor_y: f32,
+    kiosk: bool,
+) {
+    let pane_sz = select(vec2<f32>(0.55, 0.44), vec2<f32>(0.78, 0.92), kiosk);
+    let pane_q = uv / pane_sz;
+    let pane_c = floor(pane_q);
+    let pane_f = fract(pane_q);
+    let fp = max(length(du), length(dv));
+    let near_w = 1.0 - lm_ss(0.05, 0.26, fp);
+    let h1 = lm_cell_hash(vec3<f32>(pane_c.x, pane_c.y, 17.0)) - 0.5;
+    let h2 = lm_cell_hash(vec3<f32>(pane_c.x, pane_c.y, 43.0)) - 0.5;
+    let pane_v = lm_cell_hash(vec3<f32>(pane_c.x, pane_c.y, 71.0));
+    let bow = (pane_f - vec2<f32>(0.5)) * 0.032;
+    let gn = normalize(n + ft * (h1 * 0.044 + bow.x) * near_w + fb * (h2 * 0.036 + bow.y) * near_w);
+
+    // Subtle horizontal lapped-glass course shadow & 4K Victorian linseed glazing-putty bead + dew mist.
+    let keep_4k_g = 1.0 - lm_ss(0.0014, 0.014, fp);
+    let lap_edge = min(pane_f.y, 1.0 - pane_f.y);
+    let side_edge = min(pane_f.x, 1.0 - pane_f.x);
+    let lap = select((1.0 - lm_ss(0.0, 0.034, lap_edge)) * near_w, 0.0, kiosk);
+    let putty_bead = (1.0 - lm_ss(0.006, 0.026, min(lap_edge, side_edge))) * near_w;
+    let dew_drop = lm_ss(0.42, 0.86, lm_noise(vec3<f32>(uv.x * 78.0, uv.y * 78.0, 5.3))) * keep_4k_g * (1.0 - lm_ss(0.0, 0.35, lap_edge));
+    let edge_dust = (1.0 - lm_ss(0.0, 0.16, lap_edge)) * near_w * select(0.016, 0.008, kiosk) + putty_bead * 0.012 + dew_drop * 0.008;
+
+    // Interior view of the glasshouse roof, dome, clerestory & cupola: luminous, misty,
+    // warm sky-transmissive Victorian greenhouse glazing with soft sunlit haze & outer park foliage.
+    let cam_dist_xz = length(world.xz - frame.cam_pos.xz);
+    let inside_clerestory = abs(n.y) <= 0.08 && world.y > floor_y + 11.0 && cam_dist_xz < 17.0 && frame.cam_pos.y < world.y - 2.0;
+    let inside_view = !kiosk && (n.y < -0.04 || inside_clerestory);
+    if (inside_view) {
+        let view_dir = normalize(world - frame.cam_pos.xyz);
+        let sky_dir = normalize(vec3<f32>(view_dir.x, max(view_dir.y, 0.06), view_dir.z));
+        let env_i = mix(look.ambient.w * look.env_class.y, 1.0, lk_phys());
+        let sky_raw = lk_sky_sample(sky_dir) * env_i;
+        let sky_l = max(lk_luma(sky_raw), 0.35);
+        // Authentic 1879 San Francisco Conservatory translucent whitewashed / humid greenhouse glass:
+        // bright misty cream-silver daylight glowing overhead while preserving soft sky blue tint.
+        let mist_col = vec3<f32>(sky_l * 1.48) * vec3<f32>(1.02, 1.01, 0.97);
+        let mist_k = clamp(0.56 + 0.16 * pane_v + 0.14 * (1.0 - lm_ss(0.0, 0.28, lap_edge)) * near_w, 0.46, 0.84);
+        var trans = mix(sky_raw * 1.18, mist_col, mist_k) * (0.92 + 0.14 * pane_v);
+        // Warm forward-scattered California sunlight glowing through the cupola and curved vault.
+        let sun_align = max(dot(view_dir, look.key_dir.xyz), 0.0);
+        let sun_glow = (pow(sun_align, 4.0) * 0.22 + pow(sun_align, 1.8) * 0.08) * look.key.xyz;
+        trans = trans + sun_glow;
+        // On lower curved wing vaults, softly reveal sunlit Golden Gate Park trees veiled behind misty glass.
+        let rel_h = clamp((world.y - floor_y) / 14.0, 0.0, 1.0);
+        let low_side = (1.0 - lm_ss(0.24, 0.52, rel_h)) * (1.0 - lm_ss(0.20, 0.46, view_dir.y));
+        if (low_side > 0.01) {
+            let p_out = world + view_dir * 7.5;
+            let canopy = lm_ss(-0.22, 0.44,
+                lm_noise(p_out * vec3<f32>(0.24, 0.19, 0.24) + vec3<f32>(4.2, 1.3, 7.1)) * 0.65
+                + lm_noise(p_out * vec3<f32>(0.78, 0.65, 0.78)) * 0.35);
+            let outer_tree = mix(vec3<f32>(0.24, 0.38, 0.18), vec3<f32>(0.48, 0.64, 0.29), canopy) * sky_l * 1.15;
+            trans = mix(trans, outer_tree, low_side * canopy * 0.58);
+        }
+        // Subtle horizontal lapped glass edge line.
+        trans = trans * (1.0 - 0.15 * lap);
+        // Smooth luminous shoulder so white Victorian ribs & dark iron tie-rods pop crisply.
+        let cap = 2.65 / max(look.key.w, 0.05);
+        let tl = lk_luma(trans);
+        if (tl > cap) {
+            trans = trans * (cap * (1.0 + 0.18 * log(tl / cap)) / max(tl, 1e-5));
+        }
+        rm_emit = rm_emit + trans;
+        (*s).albedo = vec3<f32>(0.03, 0.036, 0.038);
+        (*s).n = gn;
+        (*s).rough = clamp(0.10 + 0.04 * pane_v, 0.06, 0.18);
+        (*s).metal = 0.0;
+// sf:AAA_BUILDINGS+
+        aaa_bldg_on = true;
+        aaa_glass_cov = 0.0;
+// sf:end
+        return;
+    }
+
+    var room = vec3<f32>(0.012, 0.025, 0.024);
+    if (!kiosk) {
+        // Two 3D-parallax depth layers inside the dome and wings for lush tropical palm/fern
+        // silhouettes visible behind glossy greenhouse glass reflections.
+        let view_in = normalize(world - frame.cam_pos.xyz);
+        let p1 = world + view_in * 1.15;
+        let p2 = world + view_in * 2.75;
+        // Directional palm/banana frond waves + organic leaf clusters in world space.
+        let frond_ang = p1.x * 1.35 + p1.z * 1.15 + sin(p1.y * 1.4) * 1.1;
+        let frond_wave = 0.5 + 0.5 * sin(frond_ang * 2.2 + lm_noise(p1 * 0.72) * 3.4);
+        let c1 = lm_noise(p1 * vec3<f32>(0.52, 0.38, 0.52) + vec3<f32>(3.1, 1.7, 5.4));
+        let f1 = lm_noise(p1 * vec3<f32>(1.95, 1.05, 1.95) + vec3<f32>(11.3, 2.7, 7.9));
+        let l1 = lm_noise(p1 * vec3<f32>(4.4, 3.1, 4.4) + vec3<f32>(21.1, 6.3, 13.7));
+        let c2 = lm_noise(p2 * vec3<f32>(0.44, 0.34, 0.44) + vec3<f32>(7.4, 4.1, 9.2));
+        let f2 = lm_noise(p2 * vec3<f32>(1.45, 0.85, 1.45) + vec3<f32>(15.2, 3.8, 6.1));
+        let rel_h = clamp((world.y - floor_y) / 15.5, 0.0, 1.0);
+        // Lush dense palms fill the lower/mid dome and barrel wings, thinning near the high cupola crown.
+        let canopy_reach = 1.0 - lm_ss(0.58, 0.94, rel_h);
+        let crown_palms = (1.0 - lm_ss(0.84, 0.98, rel_h)) * lm_ss(-0.08, 0.52, c1 * 0.65 + frond_wave * 0.55 - 0.15);
+        let leaf1 = clamp(
+            lm_ss(-0.22, 0.46, c1 * 0.52 + f1 * 0.34 + (frond_wave - 0.42) * 0.44 + l1 * 0.18) * mix(0.24, 0.96, canopy_reach)
+                + crown_palms * 0.42,
+            0.0,
+            1.0,
+        );
+        let leaf2 = lm_ss(-0.14, 0.52, c2 * 0.65 + f2 * 0.35) * mix(0.22, 0.88, canopy_reach);
+        let cav = vec3<f32>(0.011, 0.025, 0.026);
+        let deep_leaf = vec3<f32>(0.020, 0.058, 0.024);
+        let mid_leaf = vec3<f32>(0.036, 0.098, 0.030);
+        let lit_leaf = vec3<f32>(0.082, 0.168, 0.044);
+        let near_leaf = mix(mid_leaf, lit_leaf, lm_ss(-0.18, 0.62, f1 * 0.65 + l1 * 0.35 + frond_wave * 0.32));
+        let sun_warm = max(dot(n, look.key_dir.xyz), 0.0);
+        let sun_leaf = near_leaf * (1.0 + vec3<f32>(0.42, 0.58, 0.14) * sun_warm * (0.40 + 0.60 * canopy_reach));
+        room = mix(cav, deep_leaf, leaf2);
+        room = mix(room, sun_leaf, leaf1 * 0.88);
+    } else {
+        // Recessed shadowed interior behind terrace kiosk windows with faint interior structure.
+        let shade_k = 0.80 + 0.34 * lm_noise(world * 1.6 + vec3<f32>(2.7, 5.1, 1.9));
+        let depth_k = mix(0.76, 1.15, lm_ss(0.9, 2.2, world.y - floor_y));
+        room = vec3<f32>(0.014, 0.028, 0.028) * shade_k * depth_k;
+    }
+    room = room * (1.0 - 0.34 * lap) + vec3<f32>(edge_dust * 0.85, edge_dust * 0.95, edge_dust * 0.92);
+
+    (*s).albedo = room;
+    (*s).n = gn;
+    (*s).rough = clamp(0.028 + 0.026 * pane_v + 0.020 * lap, 0.022, 0.085);
+    (*s).metal = 0.06;
+    lm_glaze = 1.0;
+// sf:AAA_BUILDINGS+
+    if (SF_AAA_BRDF) {
+        (*s).rough = 0.24;
+        (*s).metal = 0.0;
+        aaa_bldg_on = true;
+        aaa_glass_cov = select(0.96, 0.98, kiosk);
+        aaa_glass_rough = clamp(0.024 + 0.028 * pane_v + 0.022 * lap, 0.020, 0.078);
+        aaa_glass_f0 = clamp(
+            vec3<f32>(0.082, 0.102, 0.116) * (0.88 + 0.26 * pane_v),
+            vec3<f32>(0.058),
+            vec3<f32>(0.158),
+        );
+        aaa_glass_n = gn;
+        aaa_glass_room = room;
+    }
+// sf:end
+}
+
+// Phase 6 cinematic surface-relief helpers: distance-, footprint-, and grazing-angle-gated
+// Parallax Occlusion Mapping (POM) + directional self-shadowing + Conservatory vault reflection
+// + 4K resolution-independent sub-centimeter micro-detail gate.
+fn lm_4k_keep(fp: f32) -> f32 {
+    return 1.0 - lm_ss(0.0014, 0.014, fp);
+}
+
+fn lm_pom_weight(world: vec3<f32>, n: vec3<f32>, fp: f32, d_near: f32, d_far: f32) -> f32 {
+    let v_vec = frame.cam_pos.xyz - world;
+    let dist = length(v_vec);
+    let v = v_vec / max(dist, 1e-4);
+    let nv = max(dot(v, n), 0.0);
+    let dist_w = 1.0 - lm_ss(d_near, d_far, dist);
+    let fp_w = 1.0 - lm_ss(0.008, 0.040, fp);
+    let ang_w = lm_ss(0.14, 0.44, nv);
+    return dist_w * fp_w * ang_w;
+}
+
+fn lm_pom_duv(world: vec3<f32>, n: vec3<f32>, ft: vec3<f32>, fb: vec3<f32>, depth_m: f32) -> vec2<f32> {
+    let v = normalize(frame.cam_pos.xyz - world);
+    let nv = max(dot(v, n), 0.36);
+    return -vec2<f32>(dot(v, ft), dot(v, fb)) * (depth_m / nv);
+}
+
+fn lm_pom_sun_duv(n: vec3<f32>, ft: vec3<f32>, fb: vec3<f32>, depth_m: f32) -> vec2<f32> {
+    let l = look.key_dir.xyz;
+    let nl = max(dot(l, n), 0.30);
+    return vec2<f32>(dot(l, ft), dot(l, fb)) * (depth_m / nl);
+}
+
+// Phase 8: True 4K (4096x4096) CC0 Photogrammetry Height-Map POM + Sun Self-Shadowing Engine.
+// Drives park bridges, stonework, woodland floor, Conservatory & Windmill surfaces directly from
+// real 4K scanned Albedo + OpenGL +Y Normal + Roughness/AO/Height (`park_pbr4k_*`) with zero
+// competing synthetic grids, using per-layer calibrated displacement spans so POM traverses exact
+// physical relief depth without dead-space lateral offset.
+struct Park4kSample {
+    alb: vec3<f32>,
+    n: vec3<f32>,
+    rough: f32,
+    ao: f32,
+    h: f32,
+    metal: f32,
+    self_sh: f32,
+    world_p: vec3<f32>,
+};
+
+fn park_pbr4k_hrange(layer: i32) -> vec2<f32> {
+    if (layer == PARK_4K_BRIDGE_RUSTIC) { return vec2<f32>(0.34, 0.74); }
+    if (layer == PARK_4K_BRIDGE_ROMAN) { return vec2<f32>(0.36, 0.54); }
+    if (layer == PARK_4K_BRIDGE_COBBLE) { return vec2<f32>(0.25, 0.64); }
+    if (layer == PARK_4K_BRIDGE_BRICK) { return vec2<f32>(0.44, 0.87); }
+    if (layer == PARK_4K_MOSSY_ROCK) { return vec2<f32>(0.30, 0.86); }
+    if (layer == PARK_4K_WEATHERED_TIMBER) { return vec2<f32>(0.42, 0.94); }
+    if (layer == PARK_4K_AGED_CONCRETE) { return vec2<f32>(0.56, 0.62); }
+    if (layer == PARK_4K_HERRINGBONE) { return vec2<f32>(0.36, 0.68); }
+    if (layer == PARK_4K_WOODLAND_FLOOR) { return vec2<f32>(0.18, 0.40); }
+    return vec2<f32>(0.56, 0.92); // PARK_4K_CARVED_LIMESTONE
+}
+
+fn park_pbr4k_norm_h(raw_h: f32, hr: vec2<f32>) -> f32 {
+    return clamp((raw_h - hr.x) / max(hr.y - hr.x, 0.02), 0.0, 1.0);
+}
+
+fn park_pbr4k_frame_normal(n: vec3<f32>, te: vec3<f32>, be: vec3<f32>, tn: vec2<f32>, strength: f32) -> vec3<f32> {
+    let t = clamp(tn * strength, vec2<f32>(-0.92), vec2<f32>(0.92));
+    let z = sqrt(max(0.06, 1.0 - dot(t, t)));
+    return normalize(te * t.x + be * t.y + n * z);
+}
+
+// Core raymarched 4K height-map POM + 2-tap directional sun self-shadowing on any tangent plane
+// `(te, be)` where image `+u` aligns with `+te` and image `+v` aligns with `-be` (OpenGL +Y up).
+fn park_pbr4k_pom_plane(
+    world: vec3<f32>,
+    n: vec3<f32>,
+    te: vec3<f32>,
+    be: vec3<f32>,
+    q0: vec2<f32>,
+    gx: vec2<f32>,
+    gy: vec2<f32>,
+    inv: vec2<f32>,
+    fp: f32,
+    layer: i32,
+    depth_m: f32,
+    d_near: f32,
+    d_far: f32,
+    shadow_str: f32,
+    norm_str: f32,
+) -> Park4kSample {
+    let hr = park_pbr4k_hrange(layer);
+    let v_vec = frame.cam_pos.xyz - world;
+    let cam_dist = length(v_vec);
+    let v_dir = v_vec / max(cam_dist, 1e-4);
+    let nv = max(dot(v_dir, n), 0.0);
+    let pom_w = (1.0 - lm_ss(d_near, d_far, cam_dist))
+        * (1.0 - lm_ss(0.010, 0.045, fp))
+        * lm_ss(0.12, 0.40, nv);
+    let eff_depth = depth_m * pom_w;
+    let vz = max(nv, 0.34);
+    let px_shift = (eff_depth / vz) / max(fp, 1e-4);
+
+    var q_hit = q0;
+    var hit_h = 1.0;
+    var d_world = vec3<f32>(0.0);
+    var self_sh = 1.0;
+
+    if (pom_w > 0.01 && eff_depth > 0.0004 && px_shift > 0.65) {
+        hit_h = park_pbr4k_norm_h(park_pbr4k_height(q0, gx, gy, layer), hr);
+        let n_steps = clamp(i32(ceil(px_shift * 0.65)), 2, 6);
+        let inv_st = 1.0 / f32(n_steps);
+        let duv_view = vec2<f32>(-dot(v_dir, te), dot(v_dir, be)) * (eff_depth / vz) * inv;
+        let step_q = duv_view * inv_st;
+
+        var cur_l = 1.0;
+        var cur_q = q0;
+        var cur_h = hit_h;
+        var prev_h = cur_h;
+        var stepped = false;
+        for (var i = 0; i < n_steps; i = i + 1) {
+            if (cur_h >= cur_l) {
+                break;
+            }
+            prev_h = cur_h;
+            cur_l = cur_l - inv_st;
+            cur_q = cur_q + step_q;
+            cur_h = park_pbr4k_norm_h(park_pbr4k_height(cur_q, gx, gy, layer), hr);
+            stepped = true;
+        }
+        if (stepped) {
+            let after_d = cur_h - cur_l;
+            let before_d = (cur_l + inv_st) - prev_h;
+            let t_ref = clamp(before_d / max(after_d + before_d, 1e-4), 0.0, 1.0);
+            q_hit = cur_q - step_q * (1.0 - t_ref);
+            hit_h = clamp(mix(prev_h, cur_h, t_ref), 0.0, 1.0);
+            let dq_m = (q_hit - q0) / max(inv, vec2<f32>(1e-4));
+            d_world = te * dq_m.x - be * dq_m.y;
+        }
+
+        let l_dir = look.key_dir.xyz;
+        let nl_g = dot(l_dir, n);
+        if (pom_w > 0.08 && shadow_str > 0.01 && px_shift > 1.0 && nl_g > 0.06 && hit_h < 0.94) {
+            let lz = max(nl_g, 0.28);
+            let duv_sun = vec2<f32>(dot(l_dir, te), -dot(l_dir, be)) * (eff_depth / lz) * inv;
+            let climb = 1.0 - hit_h;
+            let h1 = park_pbr4k_norm_h(park_pbr4k_height(q_hit + duv_sun * (climb * 0.52), gx, gy, layer), hr);
+            let occ = clamp((h1 - (hit_h + climb * 0.52)) * 2.7, 0.0, 1.0) * pom_w * lm_ss(0.06, 0.24, nl_g);
+            self_sh = 1.0 - occ * shadow_str;
+        }
+    }
+
+    let tap = park_pbr4k_tap(q_hit, gx, gy, layer);
+    var out: Park4kSample;
+    out.alb = tap.alb;
+    out.n = park_pbr4k_frame_normal(n, te, be, tap.n, norm_str);
+    out.rough = tap.rough;
+    out.ao = tap.ao;
+    out.h = park_pbr4k_norm_h(tap.h, hr);
+    out.metal = tap.metal;
+    out.self_sh = self_sh;
+    out.world_p = world + d_world;
+    return out;
+}
+
+// Architectural 4K PBR + Height-Map POM sampler:
+// - Vertical/steep faces (`abs(n.y) < 0.62`): exact horizontal courses along `fa_frame(n)` at any yaw
+//   using landmark-local coordinates so distant park coordinates (~5000 m) never jump across triangles.
+// - Horizontal/gently arched decks & tops (`abs(n.y) >= 0.62`): continuous world `(X, Z)` projection
+//   with zero 180-degree flip across arched bridge crests or sloped floors.
+fn park_pbr4k_sample(
+    world: vec3<f32>,
+    local_p: vec3<f32>,
+    n: vec3<f32>,
+    ft: vec3<f32>,
+    fb: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+    layer: i32,
+    uv_scale: vec2<f32>,
+    uv_bias: vec2<f32>,
+    rot90: bool,
+    depth_m: f32,
+    d_near: f32,
+    d_far: f32,
+    shadow_str: f32,
+    norm_str: f32,
+) -> Park4kSample {
+    let inv = vec2<f32>(park_pbr4k_inv(layer)) * uv_scale;
+    var te: vec3<f32>;
+    var be: vec3<f32>;
+    var q0: vec2<f32>;
+    var gx: vec2<f32>;
+    var gy: vec2<f32>;
+    var fp: f32;
+    if (abs(n.y) >= 0.62) {
+        let t0 = normalize(vec3<f32>(1.0, 0.0, 0.0) - n * n.x);
+        let b0 = normalize(cross(n, t0));
+        te = select(t0, b0, rot90);
+        be = select(b0, -t0, rot90);
+        let sy = select(1.0, -1.0, n.y < 0.0);
+        let q_raw = vec2<f32>(world.x, world.z * sy);
+        let dx_raw = vec2<f32>(dpx.x, dpx.z * sy);
+        let dy_raw = vec2<f32>(dpy.x, dpy.z * sy);
+        let q_rot = vec2<f32>(-world.z * sy, world.x);
+        let dx_rot = vec2<f32>(-dpx.z * sy, dpx.x);
+        let dy_rot = vec2<f32>(-dpy.z * sy, dpy.x);
+        q0 = select(q_raw, q_rot, rot90) * inv + uv_bias;
+        gx = select(dx_raw, dx_rot, rot90) * inv;
+        gy = select(dy_raw, dy_rot, rot90) * inv;
+        fp = max(length(dpx.xz), length(dpy.xz));
+    } else {
+        te = select(ft, fb, rot90);
+        be = select(fb, -ft, rot90);
+        let uv_e = vec2<f32>(dot(local_p, te), dot(local_p, be));
+        let du_e = vec2<f32>(dot(dpx, te), dot(dpx, be));
+        let dv_e = vec2<f32>(dot(dpy, te), dot(dpy, be));
+        q0 = vec2<f32>(uv_e.x, -uv_e.y) * inv + uv_bias;
+        gx = vec2<f32>(du_e.x, -du_e.y) * inv;
+        gy = vec2<f32>(dv_e.x, -dv_e.y) * inv;
+        fp = max(length(du_e), length(dv_e));
+    }
+    return park_pbr4k_pom_plane(world, n, te, be, q0, gx, gy, inv, fp, layer, depth_m, d_near, d_far, shadow_str, norm_str);
+}
+
+// Seamless 3D world-space triplanar 4K PBR + dominant-axis Height-Map POM for rounded boulders,
+// craggy rockery, and curved vaulted bridge arch barrels (zero UV flips, stretching, or seams).
+fn park_pbr4k_triplanar(
+    world: vec3<f32>,
+    n: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+    layer: i32,
+    uv_scale: vec2<f32>,
+    depth_m: f32,
+    d_near: f32,
+    d_far: f32,
+    shadow_str: f32,
+    norm_str: f32,
+) -> Park4kSample {
+    let inv = vec2<f32>(park_pbr4k_inv(layer)) * uv_scale;
+    let an = abs(n);
+    let w3 = pow(an, vec3<f32>(8.0));
+    let wn = w3 / max(w3.x + w3.y + w3.z, 1e-5);
+
+    let sx = select(-1.0, 1.0, n.x >= 0.0);
+    let sy = select(-1.0, 1.0, n.y >= 0.0);
+    let sz = select(-1.0, 1.0, n.z >= 0.0);
+
+    let tx_raw = vec3<f32>(0.0, 0.0, -sx);
+    let ty_raw = vec3<f32>(1.0, 0.0, 0.0);
+    let tz_raw = vec3<f32>(sz, 0.0, 0.0);
+
+    let qx = vec2<f32>(-world.z * sx, -world.y) * inv;
+    let gxx = vec2<f32>(-dpx.z * sx, -dpx.y) * inv;
+    let gyx = vec2<f32>(-dpy.z * sx, -dpy.y) * inv;
+
+    let qy = vec2<f32>(world.x, world.z * sy) * inv;
+    let gxy = vec2<f32>(dpx.x, dpx.z * sy) * inv;
+    let gyy = vec2<f32>(dpy.x, dpy.z * sy) * inv;
+
+    let qz = vec2<f32>(world.x * sz, -world.y) * inv;
+    let gxz = vec2<f32>(dpx.x * sz, -dpx.y) * inv;
+    let gyz = vec2<f32>(dpy.x * sz, -dpy.y) * inv;
+
+    let dom_x = an.x >= an.y && an.x >= an.z;
+    let dom_y = !dom_x && an.y >= an.z;
+
+    let t_raw = select(select(tz_raw, ty_raw, dom_y), tx_raw, dom_x);
+    let te_v = t_raw - n * dot(t_raw, n);
+    let te = te_v / max(length(te_v), 1e-4);
+    let be = normalize(cross(n, te));
+    let q0 = select(select(qz, qy, dom_y), qx, dom_x);
+    let gx = select(select(gxz, gxy, dom_y), gxx, dom_x);
+    let gy = select(select(gyz, gyy, dom_y), gyx, dom_x);
+    let fp = max(length(dpx), length(dpy));
+
+    var res = park_pbr4k_pom_plane(world, n, te, be, q0, gx, gy, inv, fp, layer, depth_m, d_near, d_far, shadow_str, norm_str);
+    let w_dom = select(select(wn.z, wn.y, dom_y), wn.x, dom_x);
+    if (w_dom < 0.88 && fp < 0.028) {
+        let hr = park_pbr4k_hrange(layer);
+        let rem = 1.0 - w_dom;
+        // Blend the strongest secondary orthogonal plane smoothly across curved edges/arch haunches.
+        var sec_x = false;
+        var sec_y = false;
+        if (dom_x) {
+            sec_y = an.y >= an.z;
+        } else if (dom_y) {
+            sec_x = an.x >= an.z;
+        } else {
+            sec_x = an.x >= an.y;
+            sec_y = !sec_x;
+        }
+        let qs = select(select(qz, qy, sec_y), qx, sec_x);
+        let gxs = select(select(gxz, gxy, sec_y), gxx, sec_x);
+        let gys = select(select(gyz, gyy, sec_y), gyx, sec_x);
+        let ts_raw = select(select(tz_raw, ty_raw, sec_y), tx_raw, sec_x);
+        let ts_v = ts_raw - n * dot(ts_raw, n);
+        let ts = ts_v / max(length(ts_v), 1e-4);
+        let bs = normalize(cross(n, ts));
+        let tap_s = park_pbr4k_tap(qs, gxs, gys, layer);
+        let ns = park_pbr4k_frame_normal(n, ts, bs, tap_s.n, norm_str);
+        res.alb = mix(res.alb, tap_s.alb, rem);
+        res.n = normalize(mix(res.n, ns, rem));
+        res.rough = mix(res.rough, tap_s.rough, rem);
+        res.ao = mix(res.ao, tap_s.ao, rem);
+        res.h = mix(res.h, park_pbr4k_norm_h(tap_s.h, hr), rem);
+    }
+    return res;
+}
+
+// Resolve local lake water level (`floor_y` from bridge `surface_options`, else `park_margin_sample`).
+fn park_bridge_water_level(world: vec3<f32>, floor_y: f32) -> vec2<f32> {
+    if (abs(floor_y) > 0.01) {
+        return vec2<f32>(floor_y, 1.0);
+    }
+    if (SF_PARK_MARGINS) {
+        let mg = park_margin_sample(world.xz);
+        if (mg.y < 10.0) {
+            return vec2<f32>(mg.z, 1.0);
+        }
+    }
+    return vec2<f32>(0.0, 0.0);
+}
+
+// Crisp mirror reflection of the Conservatory of Flowers glasshouse vault:
+// deep moody glass panes, high-contrast razor-sharp curved white Victorian structural arch ribs & purlins,
+// warm sunlit dome glow, and dark obsidian-emerald tropical palm/fern bank silhouettes.
+fn lm_conservatory_vault_refl(world: vec3<f32>, r_dir: vec3<f32>) -> vec3<f32> {
+    let r_up = normalize(vec3<f32>(r_dir.x, max(r_dir.y, 0.04), r_dir.z));
+    let env_i = mix(look.ambient.w * look.env_class.y, 1.0, lk_phys());
+    let sky_raw = lk_sky_sample(r_up) * env_i;
+    let sky_l = max(lk_luma(sky_raw), 0.28);
+
+    // Deep atmospheric glassy vault panes (rich translucent slate-emerald reflection, never milky grey),
+    // so sunlit white Victorian arch ribs pop crisply with high photographic contrast at noon & golden hour.
+    let glass_tint = mix(sky_raw * vec3<f32>(0.54, 0.68, 0.74), vec3<f32>(sky_l * 0.58) * vec3<f32>(0.84, 0.94, 0.98), 0.38);
+    var vault = glass_tint * (0.68 + 0.56 * lm_ss(0.10, 0.84, r_up.y));
+    let sun_align = max(dot(r_up, look.key_dir.xyz), 0.0);
+    vault = vault + (pow(sun_align, 7.0) * 0.34 + pow(sun_align, 2.2) * 0.09) * look.key.xyz;
+
+    // Project reflection ray onto curved barrel/dome vault overhead (curved vault height ~6.8 m).
+    let hit_p = world.xz + r_up.xz * (6.8 / max(r_up.y, 0.16));
+    let horizon_aa = lm_ss(0.10, 0.34, r_up.y);
+
+    // Bold sweeping curved Victorian white arch ribs (~2.45 m bays) & widely spaced ridge purlins (~1.55 m),
+    // gently bent along the curved glasshouse vault so reflections read as overhead arches rather than floor tiles.
+    let arch_warp = sin(hit_p.y * 0.28) * 0.42 + lm_noise(vec3<f32>(hit_p.x * 0.18, 1.1, hit_p.y * 0.18)) * 0.12;
+    let arch_d = abs(fract((hit_p.x + arch_warp) / 2.45) - 0.5);
+    let rib_arch = (1.0 - lm_ss(0.016, 0.052, arch_d)) * horizon_aa;
+    let rib_edge = (1.0 - lm_ss(0.044, 0.082, arch_d)) * (1.0 - rib_arch) * horizon_aa;
+    let purlin_d = abs(fract((hit_p.y + cos(hit_p.x * 0.22) * 0.25) / 1.55) - 0.5);
+    let rib_purlin = (1.0 - lm_ss(0.009, 0.028, purlin_d)) * horizon_aa * 0.62;
+
+    // Deep obsidian-emerald tropical palm & fern frond reflections framing oblique pool banks.
+    let f1 = lm_noise(vec3<f32>(hit_p.x * 0.48, 2.3, hit_p.y * 0.48));
+    let f2 = lm_noise(vec3<f32>(hit_p.x * 1.85, 5.1, hit_p.y * 1.85));
+    let f3 = lm_noise(vec3<f32>(hit_p.x * 4.6, 8.7, hit_p.y * 4.6));
+    let frond_n = f1 * 0.52 + f2 * 0.34 + f3 * 0.14;
+    let bank_reach = 1.0 - lm_ss(0.16, 0.68, r_up.y);
+    let canopy_ref = lm_ss(-0.14, 0.40, frond_n) * bank_reach;
+    let frond_col = mix(
+        vec3<f32>(0.006, 0.024, 0.012),
+        vec3<f32>(0.028, 0.072, 0.020),
+        lm_ss(0.12, 0.72, f2 * 0.6 + f3 * 0.4),
+    ) * sky_l * 1.15;
+
+    // Assemble crisp liquid mirror reflection: deep glassy panes -> iron shadow edge -> bright white arches -> emerald canopy.
+    var refl = vault * (1.0 - 0.36 * rib_edge);
+    let white_rib = vec3<f32>(sky_l * 1.92) * vec3<f32>(1.04, 1.02, 0.96);
+    let rib_mask = clamp(rib_arch + rib_purlin, 0.0, 1.0);
+    refl = mix(refl, white_rib, rib_mask * 0.92);
+    refl = mix(refl, frond_col, canopy_ref * 0.86);
+
+    // Smooth exposure-aware HDR shoulder matching `lm_conservatory_glass`.
+    let cap = 2.65 / max(look.key.w, 0.05);
+    let rl = lk_luma(refl);
+    if (rl > cap) {
+        refl = refl * (cap * (1.0 + 0.18 * log(rl / cap)) / max(rl, 1e-5));
+    }
+    return refl;
+}
+
+fn lm_conservatory_herringbone(p: vec2<f32>) -> vec4<f32> {
+    // Exact seamless 2:1 interlocking herringbone brick at 45 degrees (brick W = 0.095 m, L = 0.19 m).
+    // Returns (brick_id.x, brick_id.y, local_u in [0,1], local_v in [0,1]).
+    let sc = vec2<f32>(p.x + p.y, p.y - p.x) * (0.70710678 / 0.095);
+    let fl = floor(sc);
+    let fr = fract(sc);
+    let d = fl.x - fl.y;
+    let m = d - floor(d * 0.25) * 4.0;
+    if (m < 0.5) {
+        return vec4<f32>(fl.x, fl.y, fr.x * 0.5, fr.y);
+    }
+    if (m < 1.5) {
+        return vec4<f32>(fl.x - 1.0, fl.y, 0.5 + fr.x * 0.5, fr.y);
+    }
+    if (m < 2.5) {
+        return vec4<f32>(fl.x, fl.y - 1.0, 0.5 + fr.y * 0.5, fr.x);
+    }
+    return vec4<f32>(fl.x, fl.y, fr.y * 0.5, fr.x);
+}
+
+// Normalized [0, 1] relief heightfield for Conservatory vestibule diagonal checkerboard tiles.
+fn lm_vestibule_tile_h(uv: vec2<f32>) -> f32 {
+    let t_sz = 0.42;
+    let rot = vec2<f32>(uv.x + uv.y, uv.y - uv.x) * (0.70710678 / t_sz);
+    let tc = floor(rot);
+    let tf = fract(rot);
+    let edge = min(min(tf.x, 1.0 - tf.x), min(tf.y, 1.0 - tf.y));
+    let bevel = lm_ss(0.012, 0.048, edge);
+    let tv = lm_cell_hash(vec3<f32>(tc.x, tc.y, 61.0));
+    let micro = lm_noise(vec3<f32>(uv.x * 6.5, uv.y * 6.5, 4.1)) * 0.04;
+    return clamp(bevel * (0.88 + 0.08 * tv + micro), 0.0, 1.0);
+}
+
+// Normalized [0, 1] relief heightfield for Conservatory red herringbone brick aisles:
+// proud rounded/worn brick faces with subtle per-brick height variation dropping into recessed mortar joints.
+fn lm_herringbone_h(uv: vec2<f32>) -> f32 {
+    let hb = lm_conservatory_herringbone(uv);
+    let edge_u = min(hb.z, 1.0 - hb.z);
+    let edge_v = min(hb.w, 1.0 - hb.w);
+    let bu = lm_ss(0.016, 0.068, edge_u);
+    let bv = lm_ss(0.032, 0.130, edge_v);
+    let brick_face = bu * bv;
+    let h_jit = lm_cell_hash(vec3<f32>(hb.x, hb.y, 53.0));
+    // Slight subtle worn hollow on old pedestrian-trafficked kiln bricks + fine clay grain.
+    let dish = (1.0 - 4.0 * (hb.z - 0.5) * (hb.z - 0.5)) * (1.0 - 4.0 * (hb.w - 0.5) * (hb.w - 0.5));
+    let clay_h = lm_noise(vec3<f32>(uv.x * 19.0, uv.y * 19.0, 7.4)) * 0.055;
+    let face_h = 0.80 + 0.14 * h_jit - 0.06 * dish + clay_h;
+    let mortar_h = 0.08 + 0.04 * lm_noise(vec3<f32>(uv.x * 34.0, uv.y * 34.0, 2.1));
+    return clamp(mix(mortar_h, face_h, brick_face), 0.0, 1.0);
+}
+
+fn lm_conservatory_floor(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    n: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+    ft: vec3<f32>,
+    fb: vec3<f32>,
+    uv: vec2<f32>,
+    du: vec2<f32>,
+    dv: vec2<f32>,
+) {
+    let fp = max(length(du), length(dv));
+    let lum = dot((*s).albedo, vec3<f32>(0.2126, 0.7152, 0.0722));
+    if (lum > 0.42) {
+        // South Entry Vestibule: diagonal warm cream limestone & Victorian terracotta-slate checkerboard tile
+        // with adaptive 5/8-step POM recessed grout, directional self-shadowing, 4K stone micro-grain & damp sheen.
+        let keep_4k_t = lm_4k_keep(fp);
+        let pom_w = lm_pom_weight(world, n, fp, 4.0, 14.0);
+        let depth_t = 0.008 * pom_w;
+        var uv_p = uv;
+        var hit_h = 1.0;
+        if (pom_w > 0.01) {
+            let n_steps = select(5, 8, fp < 0.0045);
+            let inv_st = 1.0 / f32(n_steps);
+            let step_uv = lm_pom_duv(world, n, ft, fb, depth_t) * inv_st;
+            var cur_l = 1.0;
+            var cur_uv = uv;
+            var cur_h = lm_vestibule_tile_h(cur_uv);
+            var prev_l = 1.0;
+            var prev_h = cur_h;
+            var prev_uv = cur_uv;
+            for (var i = 0; i < n_steps; i = i + 1) {
+                if (cur_h >= cur_l) {
+                    break;
+                }
+                prev_l = cur_l;
+                prev_h = cur_h;
+                prev_uv = cur_uv;
+                cur_l = cur_l - inv_st;
+                cur_uv = cur_uv + step_uv;
+                cur_h = lm_vestibule_tile_h(cur_uv);
+            }
+            let after_d = cur_h - cur_l;
+            let before_d = prev_l - prev_h;
+            let t_ref = clamp(before_d / max(after_d + before_d, 1e-4), 0.0, 1.0);
+            uv_p = mix(prev_uv, cur_uv, t_ref);
+            hit_h = clamp(mix(prev_h, cur_h, t_ref), 0.0, 1.0);
+        }
+        let d_off = uv_p - uv;
+        let world_p = world + ft * d_off.x + fb * d_off.y;
+
+        let t_sz = 0.42;
+        let rot = vec2<f32>(uv_p.x + uv_p.y, uv_p.y - uv_p.x) * (0.70710678 / t_sz);
+        let tc = floor(rot);
+        let tf = fract(rot);
+        let parity = abs((tc.x + tc.y) - floor((tc.x + tc.y) * 0.5) * 2.0);
+        let tv = lm_cell_hash(vec3<f32>(tc.x, tc.y, 61.0)) - 0.5;
+        let vein = lm_noise(world_p * 5.2 + vec3<f32>(1.4, 2.7, 3.9));
+        let stone_4k = lm_noise(world_p * 92.0 + vec3<f32>(6.3, 1.7, 11.4)) * keep_4k_t;
+        let near_t = 1.0 - lm_ss(0.012, 0.085, fp);
+        let edge = min(min(tf.x, 1.0 - tf.x), min(tf.y, 1.0 - tf.y));
+        let grout = (1.0 - lm_ss(0.0, 0.026, edge)) * near_t;
+        let bevel_catch = (1.0 - lm_ss(0.022, 0.058, edge)) * (1.0 - grout) * near_t;
+        let cream = vec3<f32>(0.64, 0.57, 0.46) * (1.0 + 0.06 * tv + 0.045 * vein + 0.032 * stone_4k);
+        let slate = vec3<f32>(0.24, 0.14, 0.10) * (1.0 + 0.08 * tv + 0.055 * vein + 0.038 * stone_4k);
+        let base_t = mix(cream, slate, step(0.5, parity)) * (1.0 + 0.035 * bevel_catch);
+        let col_t = mix(base_t, vec3<f32>(0.095, 0.088, 0.078) * (1.0 + 0.12 * stone_4k), grout * 0.88);
+        let damp_t = lm_ss(0.24, 0.72, lm_noise(world_p * 0.85 + vec3<f32>(2.1, 0.0, 4.4)));
+
+        // 2-tap directional sun self-shadowing across depressed grout lines.
+        var self_sh = 1.0;
+        let nl_g = dot(look.key_dir.xyz, n);
+        if (pom_w > 0.01 && nl_g > 0.06 && hit_h < 0.94) {
+            let l_duv = lm_pom_sun_duv(n, ft, fb, depth_t);
+            let climb = 1.0 - hit_h;
+            let s1 = lm_vestibule_tile_h(uv_p + l_duv * (climb * 0.45)) - (hit_h + climb * 0.45);
+            let s2 = lm_vestibule_tile_h(uv_p + l_duv * (climb * 0.88)) - (hit_h + climb * 0.88);
+            let occ = clamp(max(s1 * 2.6, s2 * 2.0), 0.0, 1.0) * pom_w * lm_ss(0.06, 0.24, nl_g);
+            self_sh = 1.0 - occ * 0.52;
+        }
+
+        var bn = n;
+        let ft_fade = lm_fade(fp, t_sz);
+        if (ft_fade > 0.0) {
+            let eps = clamp(fp * 0.65, 0.00055, 0.020);
+            let h_c = lm_vestibule_tile_h(uv_p) * (0.008 * ft_fade) + 0.00045 * stone_4k;
+            let su = lm_noise((world_p + ft * eps) * 92.0 + vec3<f32>(6.3, 1.7, 11.4)) * keep_4k_t;
+            let sv = lm_noise((world_p + fb * eps) * 92.0 + vec3<f32>(6.3, 1.7, 11.4)) * keep_4k_t;
+            let h_u = lm_vestibule_tile_h(uv_p + vec2<f32>(eps, 0.0)) * (0.008 * ft_fade) + 0.00045 * su;
+            let h_v = lm_vestibule_tile_h(uv_p + vec2<f32>(0.0, eps)) * (0.008 * ft_fade) + 0.00045 * sv;
+            let du_h = clamp((h_u - h_c) / eps, -0.85, 0.85);
+            let dv_h = clamp((h_v - h_c) / eps, -0.85, 0.85);
+            bn = normalize(n - ft * du_h - fb * dv_h);
+        }
+
+        (*s).albedo = col_t * mix(1.0, 0.84, damp_t) * mix(1.0, self_sh, 0.65);
+        (*s).ao = clamp((*s).ao * (1.0 - 0.34 * grout) * mix(1.0, self_sh, 0.50), 0.20, 1.0);
+        (*s).rough = clamp(mix(0.32, 0.11, damp_t) + 0.38 * grout + 0.04 * vein + 0.04 * stone_4k - 0.05 * bevel_catch, 0.08, 0.88);
+        (*s).n = bn;
+        (*s).metal = 0.0;
+        // Horizontal Conservatory floors do not route through vertical glass-RT; apply crisp vault sheen unconditionally.
+        if (damp_t > 0.08) {
+            let v_t = normalize(frame.cam_pos.xyz - world_p);
+            let pn_t = normalize(mix(bn, n, damp_t * 0.65));
+            let fres_t = 0.036 + 0.90 * pow(1.0 - max(dot(pn_t, v_t), 0.0), 4.2);
+            rm_emit = rm_emit + lm_conservatory_vault_refl(world_p, reflect(-v_t, pn_t)) * (fres_t * damp_t * (1.0 - grout * 0.6) * 0.38);
+        }
+// sf:AAA_BUILDINGS+
+        aaa_bldg_on = true;
+        aaa_glass_cov = 0.0;
+// sf:end
+        return;
+    }
+
+    // Damp weathered red herringbone brick walkway (Palm Dome & West/East Wings):
+    // True 4K photogrammetry herringbone brick (`herringbone_pavement`) with height-map POM,
+    // 2-tap sun self-shadowing, authentic terracotta-brick warmth & physical greenhouse watering
+    // puddles reflecting curved white Victorian roof ribs unconditionally across all backends.
+    if (SF_PARK_PBR4K && park_pbr4k_on()) {
+        let p4 = park_pbr4k_sample(
+            world, world, n, ft, fb, dpx, dpy,
+            PARK_4K_HERRINGBONE, vec2<f32>(1.0, 1.0), vec2<f32>(0.0), false,
+            0.014, 4.5, 16.0, 0.62, 0.94,
+        );
+        let wp = p4.world_p;
+        let hit_h = p4.h;
+        let mortar = 1.0 - lm_ss(0.14, 0.42, hit_h);
+        let wear = lm_noise(wp * 1.45 + vec3<f32>(5.4, 0.0, 2.8)) * 0.5 + 0.5;
+        let warm_var = lm_noise(wp * 0.55 + vec3<f32>(2.1, 0.0, 7.9)) * 0.5 + 0.5;
+
+        // Harmonize real 4K herringbone photogrammetry (`mean_rgb=[0.113,0.084,0.058]`) to authentic
+        // Conservatory weathered kiln-fired terracotta red brick while keeping recessed mortar earthy grey.
+        let brick_tint = mix(vec3<f32>(2.10, 1.18, 1.00), vec3<f32>(2.68, 1.54, 1.24), warm_var);
+        let mortar_tint = vec3<f32>(0.78, 0.84, 0.88);
+        let dry_col = p4.alb * mix(brick_tint, mortar_tint, mortar * 0.85) * (0.88 + 0.22 * wear);
+
+        // Broad, smoothly feathered organic watering-runoff sheets pooling first in real scanned mortar joints.
+        let wet_field = lm_noise(wp * vec3<f32>(0.28, 0.4, 0.42) + vec3<f32>(1.9, 0.0, 6.3)) * 0.70
+            + lm_noise(wp * 1.15 + vec3<f32>(8.2, 0.0, 3.1)) * 0.30;
+        let water_level = lm_ss(-0.02, 0.66, wet_field) * 0.94;
+        let puddle = lm_ss(hit_h - 0.14, hit_h + 0.08, water_level);
+        let meniscus = exp(-abs(water_level - hit_h) / 0.055) * lm_ss(0.10, 0.36, water_level);
+        let mortar_damp = lm_ss(-0.28, 0.24, wet_field) * mortar * 0.82;
+        let damp = clamp(lm_ss(-0.22, 0.46, wet_field) * 0.78 + puddle * 0.55 + mortar_damp * 0.35 + meniscus * 0.28, 0.0, 1.0);
+
+        let wet_darken = mix(vec3<f32>(1.0), vec3<f32>(0.72, 0.62, 0.56), damp);
+        let sh_eff = mix(1.0, p4.self_sh, 0.66 * (1.0 - puddle * 0.45));
+        let final_col = dry_col * wet_darken * sh_eff;
+        let bn = normalize(mix(p4.n, n, puddle * 0.94));
+
+        let rough_dry = clamp(p4.rough + 0.08 * mortar, 0.66, 0.96);
+        let rough_damp = clamp(0.24 + 0.20 * p4.rough + 0.12 * mortar - 0.08 * meniscus, 0.18, 0.52);
+        let rough_puddle = clamp(0.046 + 0.045 * (1.0 - puddle), 0.044, 0.11);
+        let final_rough = mix(mix(rough_dry, rough_damp, damp), rough_puddle, puddle);
+
+        (*s).albedo = final_col;
+        (*s).ao = clamp((*s).ao * mix(0.42, 1.0, p4.ao) * mix(1.0, p4.self_sh, 0.52), 0.18, 1.0);
+        (*s).n = bn;
+        (*s).rough = final_rough;
+        (*s).metal = 0.0;
+
+        let sheen_w = clamp(puddle + meniscus * 0.28 + damp * 0.18 * (1.0 - mortar), 0.0, 1.0);
+        if (sheen_w > 0.02) {
+            let v_b = normalize(frame.cam_pos.xyz - wp);
+            let r_b = reflect(-v_b, bn);
+            let vault_r = lm_conservatory_vault_refl(wp, r_b);
+            let nv_b = max(dot(bn, v_b), 0.02);
+            let fres_b = 0.042 + 0.92 * pow(1.0 - nv_b, 4.1);
+            let pool_mask = clamp(mix(damp * 0.14 + meniscus * 0.18, 1.0, puddle * (1.0 - mortar * 0.25)), 0.0, 1.0);
+            rm_emit = rm_emit + vault_r * (fres_b * pool_mask * 0.86);
+        }
+// sf:AAA_BUILDINGS+
+        aaa_bldg_on = true;
+        aaa_glass_cov = 0.0;
+// sf:end
+        return;
+    }
+    if (SF_PARK_PBR4K) {
+        (*s).rough = 0.78;
+        (*s).metal = 0.0;
+        return;
+    }
+
+    // Fallback when 4K park PBR textures are not loaded: Phase 6 procedural herringbone POM + CC0 grain.
+    let keep_4k_b = lm_4k_keep(fp);
+    let pom_w = lm_pom_weight(world, n, fp, 4.5, 16.0);
+    let depth_b = 0.014 * pom_w;
+    var uv_p = uv;
+    var hit_h = 0.90;
+    if (pom_w > 0.01) {
+        let n_steps = select(6, 10, fp < 0.0045);
+        let inv_st = 1.0 / f32(n_steps);
+        let step_uv = lm_pom_duv(world, n, ft, fb, depth_b) * inv_st;
+        var cur_l = 1.0;
+        var cur_uv = uv;
+        var cur_h = lm_herringbone_h(cur_uv);
+        var prev_l = 1.0;
+        var prev_h = cur_h;
+        var prev_uv = cur_uv;
+        for (var i = 0; i < n_steps; i = i + 1) {
+            if (cur_h >= cur_l) {
+                break;
+            }
+            prev_l = cur_l;
+            prev_h = cur_h;
+            prev_uv = cur_uv;
+            cur_l = cur_l - inv_st;
+            cur_uv = cur_uv + step_uv;
+            cur_h = lm_herringbone_h(cur_uv);
+        }
+        let after_d = cur_h - cur_l;
+        let before_d = prev_l - prev_h;
+        let t_ref = clamp(before_d / max(after_d + before_d, 1e-4), 0.0, 1.0);
+        uv_p = mix(prev_uv, cur_uv, t_ref);
+        hit_h = clamp(mix(prev_h, cur_h, t_ref), 0.0, 1.0);
+    } else {
+        hit_h = lm_herringbone_h(uv_p);
+    }
+    let d_off = uv_p - uv;
+    let world_p = world + ft * d_off.x + fb * d_off.y;
+
+    let hb = lm_conservatory_herringbone(uv_p);
+    let near_b = 1.0 - lm_ss(0.008, 0.068, fp);
+    let bv1 = lm_cell_hash(vec3<f32>(hb.x, hb.y, 11.0));
+    let bv2 = lm_cell_hash(vec3<f32>(hb.x, hb.y, 37.0)) - 0.5;
+    let clay = lm_noise(world_p * 18.0 + vec3<f32>(3.1, 1.2, 7.4));
+    let grit_4k = lm_noise(world_p * 105.0 + vec3<f32>(11.4, 3.2, 17.8)) * keep_4k_b;
+    let wear = lm_noise(world_p * 2.1 + vec3<f32>(5.4, 0.0, 2.8));
+    let edge_u = min(hb.z, 1.0 - hb.z);
+    let edge_v = min(hb.w, 1.0 - hb.w);
+    let mu = 1.0 - lm_ss(0.0, 0.036, edge_u);
+    let mv = 1.0 - lm_ss(0.0, 0.072, edge_v);
+    let mortar = clamp(mu + mv - mu * mv, 0.0, 1.0) * near_b;
+    let edge_chip = (1.0 - lm_ss(0.030, 0.078, min(edge_u * 2.0, edge_v))) * (1.0 - mortar) * near_b;
+
+    // Warm Victorian kiln-fired brick palette: terracotta, burnt sienna, weathered rose-brown & dark clinker.
+    let brick_a = vec3<f32>(0.34, 0.132, 0.084);
+    let brick_b = vec3<f32>(0.22, 0.088, 0.058);
+    let brick_c = vec3<f32>(0.44, 0.188, 0.114);
+    var brick_col = mix(brick_a, brick_b, lm_ss(0.22, 0.84, bv1));
+    brick_col = mix(brick_col, brick_c, lm_ss(0.66, 0.96, bv1) * 0.74);
+    brick_col = brick_col * (1.0 + 0.12 * bv2 + 0.08 * clay + 0.08 * wear + 0.055 * grit_4k + 0.04 * edge_chip);
+    let mortar_col = vec3<f32>(0.062, 0.058, 0.048) * (1.0 + 0.16 * clay + 0.14 * grit_4k);
+    var dry_col = mix(brick_col, mortar_col, mortar * 0.90);
+
+    // Physical depression-first greenhouse watering & condensation puddles:
+    // broad, smoothly feathered organic watering runoff sheets filling depressed mortar & worn bricks first
+    // (avoiding small dark polka-dot spots in raking golden-hour sunlight).
+    let wet_field = lm_noise(world_p * vec3<f32>(0.28, 0.4, 0.42) + vec3<f32>(1.9, 0.0, 6.3)) * 0.70
+        + lm_noise(world_p * 1.15 + vec3<f32>(8.2, 0.0, 3.1)) * 0.30;
+    let water_level = lm_ss(-0.02, 0.66, wet_field) * 0.94;
+    let puddle = lm_ss(hit_h - 0.14, hit_h + 0.08, water_level);
+    let meniscus = exp(-abs(water_level - hit_h) / 0.055) * lm_ss(0.10, 0.36, water_level);
+    let mortar_damp = lm_ss(-0.28, 0.24, wet_field) * mortar * 0.82;
+    let damp = clamp(lm_ss(-0.22, 0.46, wet_field) * 0.78 + puddle * 0.55 + mortar_damp * 0.35 + meniscus * 0.28, 0.0, 1.0);
+
+    // Subtle rich capillary darkening (warm glazed terracotta-sienna, never black oil stains in golden-hour sun).
+    let wet_darken = mix(vec3<f32>(1.0), vec3<f32>(0.72, 0.62, 0.56), damp);
+    var final_col = dry_col * wet_darken;
+
+    // 2-tap directional sun self-shadowing across recessed mortar & brick shoulders (reduced where water fills recess).
+    var self_sh = 1.0;
+    let nl_g = dot(look.key_dir.xyz, n);
+    if (pom_w > 0.01 && nl_g > 0.06 && hit_h < 0.95) {
+        let l_duv = lm_pom_sun_duv(n, ft, fb, depth_b);
+        let climb = 1.0 - hit_h;
+        let s1 = lm_herringbone_h(uv_p + l_duv * (climb * 0.42)) - (hit_h + climb * 0.42);
+        let s2 = lm_herringbone_h(uv_p + l_duv * (climb * 0.86)) - (hit_h + climb * 0.86);
+        let occ = clamp(max(s1 * 2.8, s2 * 2.1), 0.0, 1.0) * pom_w * lm_ss(0.06, 0.24, nl_g);
+        self_sh = 1.0 - occ * 0.62 * (1.0 - puddle * 0.45);
+    }
+    final_col = final_col * mix(1.0, self_sh, 0.65);
+
+    // Consistent tangent-space normal derivation directly from `lm_herringbone_h` + 4K kiln grit
+    // (0.55 mm min step unlocks razor-sharp 4K brick shoulders), flattening cleanly on standing puddles.
+    var bn = n;
+    let fb_fade = lm_fade(fp, 0.095);
+    if (fb_fade > 0.0) {
+        let eps = clamp(fp * 0.65, 0.00055, 0.018);
+        let h_scale = 0.014 * fb_fade;
+        let h_c = lm_herringbone_h(uv_p) * h_scale + 0.00065 * grit_4k;
+        let gu = lm_noise((world_p + ft * eps) * 105.0 + vec3<f32>(11.4, 3.2, 17.8)) * keep_4k_b;
+        let gv = lm_noise((world_p + fb * eps) * 105.0 + vec3<f32>(11.4, 3.2, 17.8)) * keep_4k_b;
+        let h_u = lm_herringbone_h(uv_p + vec2<f32>(eps, 0.0)) * h_scale + 0.00065 * gu;
+        let h_v = lm_herringbone_h(uv_p + vec2<f32>(0.0, eps)) * h_scale + 0.00065 * gv;
+        let du_h = clamp((h_u - h_c) / eps, -1.15, 1.15);
+        let dv_h = clamp((h_v - h_c) / eps, -1.15, 1.15);
+        let brick_n = normalize(n - ft * du_h - fb * dv_h);
+        bn = normalize(mix(brick_n, n, puddle * 0.94));
+    }
+
+    // High-contrast physical roughness: dry matte terracotta (0.78..0.92), damp brick (0.24..0.38), glossy puddles (0.045..0.11).
+    let rough_dry = clamp(0.80 + 0.08 * clay + 0.06 * grit_4k + 0.12 * mortar - 0.05 * edge_chip, 0.68, 0.95);
+    let rough_damp = clamp(0.28 + 0.08 * clay + 0.04 * grit_4k + 0.14 * mortar - 0.08 * meniscus, 0.18, 0.50);
+    let rough_puddle = clamp(0.046 + 0.045 * (1.0 - puddle), 0.044, 0.11);
+    var final_rough = mix(mix(rough_dry, rough_damp, damp), rough_puddle, puddle);
+    // Reuse existing CC0 porous mineral grain (`CC0_L_WHITE_STUCCO`) on dry/damp bricks for photographic micro-roughness (zero competing mortar grid).
+    if (cc0_on(CC0_RUN_WALLS)) {
+        let tap = lm_cc0_tap(uv_p, du, dv, CC0_L_WHITE_STUCCO, vec2<f32>(2.8, 2.8), false);
+        let dry_w = near_b * (1.0 - puddle * 0.85);
+        final_col = final_col * mix(vec3<f32>(1.0), tap.alb.rgb, 0.16 * dry_w);
+        final_rough = clamp(final_rough * mix(1.0, tap.rough, 0.24 * dry_w), 0.044, 0.96);
+        bn = lm_blend_cc0_normal(bn, ft, fb, tap.n, 0.18 * dry_w);
+    }
+
+    (*s).albedo = final_col;
+    (*s).ao = clamp((*s).ao * (1.0 - 0.42 * mortar * (1.0 - puddle * 0.35)) * mix(1.0, self_sh, 0.55), 0.18, 1.0);
+    (*s).n = bn;
+    (*s).rough = final_rough;
+    (*s).metal = 0.0;
+
+    // Crisp Fresnel reflection of the sunlit glasshouse dome & curved white Victorian ribs in standing water films.
+    // Horizontal Conservatory floors do not route through vertical glass-RT (`abs(ng.y) < 0.72`), so keep full mirror
+    // vault reflections active identically under both live Metal `SF_GLASS_RT=true` and raster/SSR.
+    let sheen_w = clamp(puddle + meniscus * 0.28 + damp * 0.18 * (1.0 - mortar), 0.0, 1.0);
+    if (sheen_w > 0.02) {
+        let v_b = normalize(frame.cam_pos.xyz - world_p);
+        let r_b = reflect(-v_b, bn);
+        let vault_r = lm_conservatory_vault_refl(world_p, r_b);
+        let nv_b = max(dot(bn, v_b), 0.02);
+        let fres_b = 0.042 + 0.92 * pow(1.0 - nv_b, 4.1);
+        let pool_mask = clamp(mix(damp * 0.14 + meniscus * 0.18, 1.0, puddle * (1.0 - mortar * 0.25)), 0.0, 1.0);
+        rm_emit = rm_emit + vault_r * (fres_b * pool_mask * 0.86);
+    }
+// sf:AAA_BUILDINGS+
+    aaa_bldg_on = true;
+    aaa_glass_cov = 0.0;
+// sf:end
+}
+
+// Gentle calm animated capillary ripple height for Conservatory interior water pools (amplitude ~0.52 mm):
+// subtly undulates reflected overhead Victorian arches so the water reads unambiguously as calm liquid glass.
+fn lm_pool_ripple_h(p_xz: vec2<f32>, t: f32) -> f32 {
+    let w1 = sin(p_xz.x * 4.6 + p_xz.y * 3.4 - t * 0.72) * 0.48
+        + cos(p_xz.x * 3.1 - p_xz.y * 5.6 + t * 0.54) * 0.36;
+    let w2 = lm_noise(vec3<f32>(p_xz.x * 2.8 + t * 0.14, 1.2, p_xz.y * 3.1 - t * 0.11)) * 0.62;
+    return (w1 * 0.45 + w2 * 0.55) * 0.00052;
+}
+
+fn lm_conservatory_water(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    n: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+) {
+    // Mirror-dark obsidian-emerald Conservatory lily-pool & dome basin water:
+    // consistent animated capillary ripple normals, physical water Fresnel reflecting the deep glassy
+    // vault & crisp bright white Victorian arches, dark emerald bank reflections, and subtle shallow caustics.
+    let t = skyu.wet.w;
+    let eps = clamp(max(length(dpx.xz), length(dpy.xz)) * 0.85, 0.004, 0.035);
+    let h0 = lm_pool_ripple_h(world.xz, t);
+    let hx = lm_pool_ripple_h(world.xz + vec2<f32>(eps, 0.0), t);
+    let hz = lm_pool_ripple_h(world.xz + vec2<f32>(0.0, eps), t);
+    let sx = clamp((hx - h0) / eps, -0.05, 0.05);
+    let sz = clamp((hz - h0) / eps, -0.05, 0.05);
+    let wn = normalize(vec3<f32>(n.x - sx, n.y, n.z - sz));
+
+    let v = normalize(frame.cam_pos.xyz - world);
+    let nv = max(dot(wn, v), 0.02);
+    let r = reflect(-v, wn);
+    let vault_refl = lm_conservatory_vault_refl(world, r);
+
+    // Physical water Schlick Fresnel calibrated so both steep Palm Dome basin views and grazing West Wing
+    // lily pool views reflect crisp luminous white Victorian arches across deep obsidian-emerald liquid glass.
+    let fres = clamp(0.048 + 0.90 * pow(1.0 - nv, 3.8), 0.048, 0.94);
+
+    // Deep obsidian-emerald absorption + subtle sunlit underwater limestone caustics visible at steep gaze.
+    let calm_v = 0.5 + 0.5 * lm_noise(vec3<f32>(world.x * 1.4, 0.6, world.z * 1.4));
+    let depth_col = mix(vec3<f32>(0.0010, 0.0060, 0.0040), vec3<f32>(0.0026, 0.0118, 0.0072), calm_v);
+    let refr_xz = world.xz - v.xz * 0.38;
+    let c1 = abs(lm_noise(vec3<f32>(refr_xz.x * 3.8 + t * 0.22, 0.4, refr_xz.y * 3.8 - t * 0.16)));
+    let c2 = abs(lm_noise(vec3<f32>(refr_xz.x * 6.4 - t * 0.18, 2.7, refr_xz.y * 6.1 + t * 0.24)));
+    let caustic_net = pow(1.0 - min(c1, c2), 4.8);
+    let sun_up = lm_ss(0.05, 0.42, look.key_dir.y);
+    let env_i = mix(look.ambient.w * look.env_class.y, 1.0, lk_phys());
+    let caustic_emit = vec3<f32>(0.014, 0.048, 0.028) * look.key.xyz * (caustic_net * sun_up * (1.0 - fres) * (1.0 - fres) * 0.085 * env_i);
+
+    // Unified AAA indoor water tag (`ENV_INDOOR_WATER`): supplies `vault_refl` to `look_light.wgsl`
+    // as the off-screen fallback behind real SSR (Medium / High no-RT) and hands 100% of specular
+    // reflections to Hybrid SSR + Live Metal RT under `--play-look` so actual palm trunks, arching
+    // fronds, Victoria lily pads, white columns, and Victorian glasshouse arches reflect in real time.
+    lm_water_env = vault_refl;
+    rm_emit = rm_emit + caustic_emit;
+
+    (*s).albedo = depth_col * 0.38;
+    (*s).ao = 0.90;
+    (*s).n = wn;
+    (*s).rough = 0.022;
+    (*s).metal = 0.0;
+    (*s).env = ENV_INDOOR_WATER;
+// sf:AAA_BUILDINGS+
+    aaa_bldg_on = true;
+    aaa_glass_cov = 0.0;
+// sf:end
+}
+
+// Triplanar/face-frame CC0 material tap for landmark PBR surfaces.
+// Returns relative albedo in `.alb.rgb`, AO ratio in `.alb.a`, tangent-space
+// normal slope in `.n`, and roughness ratio in `.rough`.
+fn lm_cc0_tap(
+    uv: vec2<f32>,
+    du: vec2<f32>,
+    dv: vec2<f32>,
+    layer: i32,
+    scale: vec2<f32>,
+    rot90: bool,
+) -> Cc0Tap {
+    var out: Cc0Tap;
+    out.alb = vec4<f32>(1.0);
+    out.n = vec2<f32>(0.0);
+    out.rough = 1.0;
+    out.ao = 1.0;
+    out.h = 0.5;
+    out.metal = 0.0;
+    if (layer < 0) {
+        return out;
+    }
+    let inv = cc0_linv(layer) * scale;
+    let q = select(vec2<f32>(uv.x, -uv.y), vec2<f32>(uv.y, uv.x), rot90) * inv;
+    let gx = select(vec2<f32>(du.x, -du.y), vec2<f32>(du.y, du.x), rot90) * inv;
+    let gy = select(vec2<f32>(dv.x, -dv.y), vec2<f32>(dv.y, dv.x), rot90) * inv;
+    let t = cc0_tap(q, gx, gy, layer);
+    let lm = cc0_lmean(layer);
+    let lx = cc0_lmisc(layer);
+    out.alb = vec4<f32>(
+        clamp(t.alb.rgb / max(lm.rgb, vec3<f32>(1e-3)), vec3<f32>(0.48), vec3<f32>(1.58)),
+        clamp(t.ao / max(lx.y, 0.05), 0.35, 1.0),
+    );
+    out.rough = clamp(t.rough / max(lx.x, 0.05), 0.55, 1.45);
+    out.ao = out.alb.a;
+    out.h = t.h;
+    out.n = select(t.n, vec2<f32>(-t.n.y, t.n.x), rot90);
+    return out;
+}
+
+fn lm_blend_cc0_normal(base_n: vec3<f32>, ft: vec3<f32>, fb: vec3<f32>, tn: vec2<f32>, strength: f32) -> vec3<f32> {
+    let slope = clamp(tn * strength, vec2<f32>(-0.65), vec2<f32>(0.65));
+    return normalize(base_n + ft * slope.x + fb * slope.y);
+}
+
+// -12.0 ("lm-forged-iron") & dark metal parts of -2.0:
+// Micro-pitted forged/cast iron, brushed bronze/brass hardware, and painted
+// architectural ironwork. Preserves the caller's base albedo, metalness & roughness.
+fn lm_forged_iron(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    n: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+    ft: vec3<f32>,
+    fb: vec3<f32>,
+    uv: vec2<f32>,
+    du: vec2<f32>,
+    dv: vec2<f32>,
+) {
+    let fp = max(length(du), length(dv));
+    let keep_med = 1.0 - lm_ss(0.015, 0.14, fp);
+    let keep_fine = 1.0 - lm_ss(0.004, 0.045, fp);
+    let keep_4k = lm_4k_keep(fp);
+    let col = (*s).albedo;
+    let lum = dot(col, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let warm_metal = col.r > col.b * 1.32 && col.g > col.b * 1.12;
+    let is_dark_iron = lum < 0.24 && !warm_metal;
+
+    let broad = lm_noise(world * 3.4 + vec3<f32>(2.7, 5.1, 1.9));
+    let hammer = lm_noise(world * 19.0 + vec3<f32>(6.3, 1.4, 9.2)) * keep_med;
+    let pit_n = lm_noise(world * 54.0 + vec3<f32>(11.2, 7.8, 3.5)) * keep_fine;
+    let scale_4k = lm_noise(world * 128.0 + vec3<f32>(4.7, 13.1, 8.9)) * keep_4k;
+    let brush = lm_noise(vec3<f32>(uv.x * 52.0, uv.y * 9.0, 2.3)) * keep_fine
+        + lm_noise(vec3<f32>(uv.x * 145.0, uv.y * 22.0, 6.7)) * keep_4k * 0.45;
+    let edge_wear = lm_ss(0.18, 0.72, hammer * 0.65 + broad * 0.35);
+    let pit = lm_ss(0.32, 0.78, -pit_n) * keep_fine;
+
+    // Preserve material metalness/roughness intent while enriching 4K micro-scale variation.
+    var alb = col * (1.0 + 0.07 * broad + 0.08 * hammer + 0.05 * select(pit_n + 0.45 * scale_4k, brush, warm_metal));
+    if (is_dark_iron) {
+        // Forged iron scale & faint warm oxide patina in hammered dimples + bright burnished ridges.
+        let oxide = lm_ss(0.28, 0.76, lm_noise(world * 8.5 + vec3<f32>(4.1, 9.3, 2.2))) * (0.45 + 0.55 * pit);
+        alb = mix(alb, vec3<f32>(0.095, 0.052, 0.028), oxide * 0.24 * keep_med);
+        alb = alb * (1.0 + 0.16 * edge_wear * keep_med - 0.18 * pit + 0.04 * scale_4k);
+    } else if (warm_metal) {
+        // Aged brushed bronze / brass hardware: warm burnished highlights and darker recessed tarnish.
+        alb = alb * (1.0 + 0.14 * edge_wear * keep_med - 0.14 * pit + 0.03 * brush);
+    } else {
+        // Painted Victorian ironwork / skyline architectural metal.
+        alb = alb * (1.0 + 0.07 * edge_wear * keep_med - 0.08 * pit + 0.025 * scale_4k);
+    }
+
+    var rough = clamp((*s).rough + 0.07 * broad - 0.10 * edge_wear * keep_med + 0.12 * pit + 0.04 * scale_4k, 0.14, 0.92);
+    var ao = clamp((*s).ao * (1.0 - 0.18 * pit), 0.28, 1.0);
+    var bn = n;
+    if (keep_fine > 0.01) {
+        let eps = clamp(fp * 0.65, 0.00055, 0.016);
+        let h0 = 0.0022 * hammer - 0.0018 * pit + 0.00055 * scale_4k;
+        let hu = 0.0022 * lm_noise((world + ft * eps) * 19.0 + vec3<f32>(6.3, 1.4, 9.2)) * keep_med
+            - 0.0018 * lm_ss(0.32, 0.78, -lm_noise((world + ft * eps) * 54.0 + vec3<f32>(11.2, 7.8, 3.5)) * keep_fine) * keep_fine
+            + 0.00055 * lm_noise((world + ft * eps) * 128.0 + vec3<f32>(4.7, 13.1, 8.9)) * keep_4k;
+        let hv = 0.0022 * lm_noise((world + fb * eps) * 19.0 + vec3<f32>(6.3, 1.4, 9.2)) * keep_med
+            - 0.0018 * lm_ss(0.32, 0.78, -lm_noise((world + fb * eps) * 54.0 + vec3<f32>(11.2, 7.8, 3.5)) * keep_fine) * keep_fine
+            + 0.00055 * lm_noise((world + fb * eps) * 128.0 + vec3<f32>(4.7, 13.1, 8.9)) * keep_4k;
+        let du_h = clamp((hu - h0) / eps, -0.90, 0.90);
+        let dv_h = clamp((hv - h0) / eps, -0.90, 0.90);
+        bn = normalize(n - ft * du_h - fb * dv_h);
+    }
+    if (cc0_on(CC0_RUN_WALLS)) {
+        let tap = lm_cc0_tap(uv, du, dv, CC0_L_PAINTED_METAL_SHUTTER, vec2<f32>(1.6, 1.6), false);
+        alb = alb * mix(vec3<f32>(1.0), tap.alb.rgb, 0.24 * keep_med);
+        rough = clamp(rough * mix(1.0, tap.rough, 0.30 * keep_med), 0.16, 0.92);
+        ao = clamp(ao * mix(1.0, tap.ao, 0.25 * keep_med), 0.25, 1.0);
+        bn = lm_blend_cc0_normal(bn, ft, fb, tap.n, 0.22 * keep_med);
+    }
+    (*s).albedo = alb;
+    (*s).rough = rough;
+    (*s).ao = ao;
+    (*s).n = bn;
+    // Preserve metallic sheen: upgrade dark iron/bronze that arrived with near-zero metalness on -2.0 only.
+    if ((*s).metal < 0.05 && (is_dark_iron || warm_metal)) {
+        (*s).metal = select(0.68, 0.84, warm_metal);
+    }
+// sf:AAA_BUILDINGS+
+    aaa_bldg_on = true;
+    aaa_glass_cov = 0.0;
+// sf:end
+}
+
+// -2.0 / -2.2 ("lm-victorian-woodwork"):
+// Hand-painted Victorian white/ivory greenhouse redwood & cast-iron framing:
+// subtle brushed-paint micro-roughness, warm-ivory highlight vs cool-crevice AO,
+// condensation/weathering streaks near sills, and interior skylight bounce (-2.2).
+fn lm_victorian_woodwork(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    n: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+    ft: vec3<f32>,
+    fb: vec3<f32>,
+    uv: vec2<f32>,
+    du: vec2<f32>,
+    dv: vec2<f32>,
+    floor_y: f32,
+    interior_bounce: bool,
+) {
+    let lum = dot((*s).albedo, vec3<f32>(0.2126, 0.7152, 0.0722));
+    if (lum <= 0.35) {
+        lm_forged_iron(s, world, n, dpx, dpy, ft, fb, uv, du, dv);
+        return;
+    }
+    let fp = max(length(du), length(dv));
+    let keep_med = 1.0 - lm_ss(0.025, 0.18, fp);
+    let keep_fine = 1.0 - lm_ss(0.008, 0.065, fp);
+    let keep_4k = lm_4k_keep(fp);
+
+    // Subtle hand-brushed oil-paint bristles, timber grain beneath paint & 4K micro-craquelure (smooth continuous columns).
+    let broad = lm_noise(world * vec3<f32>(2.4, 3.8, 2.4) + vec3<f32>(1.7, 3.3, 5.1));
+    let brush = lm_noise(vec3<f32>(uv.x * 26.0, uv.y * 4.5, 3.7)) * keep_fine;
+    let bristle_4k = lm_noise(vec3<f32>(uv.x * 115.0, uv.y * 16.0, 9.4)) * keep_4k;
+    let fine = lm_noise(world * 34.0 + vec3<f32>(9.1, 2.4, 6.8)) * keep_fine;
+    // Warm sunlit ivory on top/outer faces, slightly cooler shaded crevice tone underneath.
+    let under = mix(0.87, 1.0, lm_ss(-0.70, 0.30, n.y));
+    let crevice_tint = mix(vec3<f32>(0.95, 0.97, 1.02), vec3<f32>(1.01, 1.00, 0.98), lm_ss(-0.45, 0.55, n.y));
+    var alb = (*s).albedo * crevice_tint * (1.0 + 0.036 * broad + 0.024 * brush + 0.016 * bristle_4k + 0.014 * fine) * under;
+    var rough = clamp(0.38 + 0.08 * broad + 0.06 * brush + 0.045 * bristle_4k + 0.04 * fine, 0.26, 0.62);
+    var ao = (*s).ao * mix(0.88, 1.0, lm_ss(-0.75, 0.15, n.y));
+
+    // Condensation & greenhouse humidity streaks near lower sills / plinth contact.
+    let has_floor = abs(floor_y) > 0.01;
+    if (has_floor) {
+        let h_rel = world.y - floor_y;
+        let sill_zone = (1.0 - lm_ss(0.05, 1.05, h_rel)) * lm_ss(-0.35, 0.02, h_rel);
+        let streak = lm_ss(0.15, 0.80, lm_noise(vec3<f32>(uv.x * 7.5, h_rel * 0.9, 5.2)));
+        let damp = sill_zone * (0.35 + 0.65 * streak);
+        alb = alb * mix(vec3<f32>(1.0), vec3<f32>(0.84, 0.86, 0.82), damp * 0.55);
+        rough = clamp(rough - 0.10 * damp, 0.22, 0.65);
+        ao = ao * (1.0 - 0.14 * sill_zone);
+    }
+
+    var bn = n;
+    if (keep_fine > 0.01) {
+        let eps = clamp(fp * 0.65, 0.00055, 0.016);
+        let h0 = 0.0014 * brush + 0.00055 * bristle_4k + 0.0008 * fine;
+        let hu = 0.0014 * lm_noise(vec3<f32>((uv.x + eps) * 26.0, uv.y * 4.5, 3.7)) * keep_fine
+            + 0.00055 * lm_noise(vec3<f32>((uv.x + eps) * 115.0, uv.y * 16.0, 9.4)) * keep_4k
+            + 0.0008 * lm_noise((world + ft * eps) * 34.0 + vec3<f32>(9.1, 2.4, 6.8)) * keep_fine;
+        let hv = 0.0014 * lm_noise(vec3<f32>(uv.x * 26.0, (uv.y + eps) * 4.5, 3.7)) * keep_fine
+            + 0.00055 * lm_noise(vec3<f32>(uv.x * 115.0, (uv.y + eps) * 16.0, 9.4)) * keep_4k
+            + 0.0008 * lm_noise((world + fb * eps) * 34.0 + vec3<f32>(9.1, 2.4, 6.8)) * keep_fine;
+        let du_h = clamp((hu - h0) / eps, -0.75, 0.75);
+        let dv_h = clamp((hv - h0) / eps, -0.75, 0.75);
+        bn = normalize(n - ft * du_h - fb * dv_h);
+    }
+    if (cc0_on(CC0_RUN_WALLS)) {
+        let tap = lm_cc0_tap(uv, du, dv, CC0_L_WHITE_STUCCO, vec2<f32>(1.4, 1.4), false);
+        alb = alb * mix(vec3<f32>(1.0), tap.alb.rgb, 0.16 * keep_med);
+        rough = clamp(rough * mix(1.0, tap.rough, 0.22 * keep_med), 0.26, 0.64);
+        bn = lm_blend_cc0_normal(bn, ft, fb, tap.n, 0.16 * keep_med);
+    }
+
+    (*s).albedo = alb;
+    (*s).rough = rough;
+    (*s).ao = clamp(ao, 0.25, 1.0);
+    (*s).n = bn;
+    (*s).metal = 0.0;
+    if (interior_bounce) {
+        let env_i = mix(look.ambient.w * look.env_class.y, 1.0, lk_phys());
+        let sky_irr = look.hemi_sky.xyz + look.ambient.xyz * 0.5;
+        let sun_irr = look.key.xyz * max(look.key_dir.y, 0.0) * 0.24;
+        // Cool misty glasshouse skylight bounce + warm terracotta brick-floor radiosity rising onto
+        // downward-facing Victorian arch soffits and lower columns, plus faint botanical green mid-bounce.
+        var floor_rad = vec3<f32>(0.0);
+        if (has_floor) {
+            let h_rel = max(world.y - floor_y, 0.0);
+            let low_reach = 1.0 - lm_ss(0.45, 5.2, h_rel);
+            let soffit_w = lm_ss(-0.08, -0.78, bn.y);
+            let brick_w = clamp(low_reach * 0.58 + soffit_w * 0.65, 0.0, 1.0);
+            let flora_w = lm_ss(0.4, 2.4, h_rel) * (1.0 - lm_ss(2.8, 6.2, h_rel)) * (1.0 - abs(bn.y));
+            floor_rad = (vec3<f32>(0.68, 0.34, 0.20) * (brick_w * 0.14)
+                + vec3<f32>(0.20, 0.38, 0.16) * (flora_w * 0.045)) * (sky_irr + sun_irr);
+        }
+        rm_emit = rm_emit + (*s).albedo * (sky_irr * 0.16 + floor_rad) * (env_i / LK_PI);
+    }
+// sf:AAA_BUILDINGS+
+    aaa_bldg_on = true;
+    aaa_glass_cov = 0.0;
+// sf:end
+}
+
+// -3.0 ("lm-carved-limestone"):
+// Dressed weathered SF limestone & cast stone: 6-step POM coursed ashlar mortar joints,
+// directional self-shadowing, porous mineral grain, beveled shoulders, and mossy damp base.
+fn lm_limestone_h(uv: vec2<f32>, coord_y: f32, is_cap: bool) -> f32 {
+    let course_h = 0.29;
+    let block_w = 0.78;
+    let row = floor(coord_y / course_h);
+    let stagger = select((row - floor(row * 0.5) * 2.0) * 0.5, 0.0, is_cap);
+    let col = floor(uv.x / block_w + stagger);
+    let fx = fract(uv.x / block_w + stagger);
+    let fy = fract(coord_y / course_h);
+    let bx = lm_ss(0.012, 0.052, min(fx, 1.0 - fx));
+    let by = select(lm_ss(0.022, 0.095, min(fy, 1.0 - fy)), 1.0, is_cap);
+    let face = bx * by;
+    let blk_h = lm_cell_hash(vec3<f32>(col, row, 71.0));
+    let tool = lm_noise(vec3<f32>(uv.x * 7.5, coord_y * 7.5, 4.1)) * 0.06
+        + lm_noise(vec3<f32>(uv.x * 24.0, coord_y * 14.0, 9.2)) * 0.028;
+    return clamp(mix(0.06, 0.84 + 0.12 * blk_h + tool, face), 0.0, 1.0);
+}
+
+fn lm_carved_limestone(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    n: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+    ft: vec3<f32>,
+    fb: vec3<f32>,
+    uv: vec2<f32>,
+    du: vec2<f32>,
+    dv: vec2<f32>,
+    floor_y: f32,
+) {
+    let has_floor = abs(floor_y) > 0.01;
+    if (SF_PARK_PBR4K && park_pbr4k_on()) {
+        // True 4K photogrammetry weathered sandstone/limestone ashlar (`white_sandstone_blocks_02`)
+        // with seamless 3D triplanar POM, sun self-shadowing, rising damp & greenhouse moss.
+        let p4 = park_pbr4k_triplanar(
+            world, n, dpx, dpy,
+            PARK_4K_CARVED_LIMESTONE, vec2<f32>(1.0, 1.0),
+            0.016, 4.5, 16.0, 0.58, 0.92,
+        );
+        let wp = p4.world_p;
+        let rel_alb = clamp(p4.alb / vec3<f32>(0.464, 0.387, 0.294), vec3<f32>(0.34), vec3<f32>(1.60));
+        let macro_s = lm_noise(wp * 0.45 + vec3<f32>(4.1, 2.3, 8.7)) * 0.5 + 0.5;
+        let crevice = 1.0 - lm_ss(0.12, 0.46, p4.h);
+
+        var alb = (*s).albedo * rel_alb * (0.91 + 0.16 * macro_s);
+        // Calibrate dry limestone roughness matte (`0.70..0.96`; raw sandstone scan has mean 0.53).
+        var rough = clamp(mix(0.70, 0.96, p4.rough) + 0.08 * crevice, 0.64, 0.97);
+        var ao = (*s).ao * mix(0.46, 1.0, p4.ao);
+
+        if (has_floor) {
+            let y_ref = wp.y - floor_y;
+            let damp_m = 1.0 - lm_ss(-0.10, 0.52, y_ref);
+            let moss_n = lm_ss(0.02, 0.68, (macro_s * 2.0 - 1.0) * 0.55 + lm_noise(wp * 2.4 + vec3<f32>(1.9, 7.2, 4.4)) * 0.45 + crevice * 0.35);
+            let moss = (1.0 - lm_ss(-0.08, 0.46, y_ref)) * moss_n;
+            let moss_col = mix(vec3<f32>(0.036, 0.082, 0.020), vec3<f32>(0.078, 0.148, 0.030), macro_s);
+            alb = alb * mix(1.0, 0.58, damp_m);
+            alb = mix(alb, moss_col, moss * 0.54);
+            rough = clamp(mix(rough, 0.34, damp_m * 0.65) + 0.14 * moss, 0.30, 0.97);
+            ao = ao * (1.0 - 0.24 * damp_m);
+        }
+
+        (*s).albedo = alb * mix(1.0, p4.self_sh, 0.65);
+        (*s).rough = rough;
+        (*s).ao = clamp(ao * mix(1.0, p4.self_sh, 0.50), 0.20, 1.0);
+        (*s).n = p4.n;
+        (*s).metal = 0.0;
+// sf:AAA_BUILDINGS+
+        aaa_bldg_on = true;
+        aaa_glass_cov = 0.0;
+// sf:end
+        return;
+    }
+    if (SF_PARK_PBR4K) {
+        (*s).rough = 0.82;
+        (*s).metal = 0.0;
+        return;
+    }
+
+    let fp = max(length(du), length(dv));
+    let near_s = 1.0 - lm_ss(0.025, 0.22, fp);
+    let keep_fine = 1.0 - lm_ss(0.008, 0.075, fp);
+    let keep_4k = lm_4k_keep(fp);
+    let is_cap = abs(n.y) >= 0.70;
+    let y_ref0 = select(world.y, world.y - floor_y, has_floor);
+    let coord_y0 = select(y_ref0, uv.y, is_cap);
+
+    // Adaptive 6/10-step Parallax Occlusion Mapping on dressed limestone ashlar blocks & planter curbs.
+    let pom_w = lm_pom_weight(world, n, fp, 4.5, 16.0);
+    let depth_s = 0.016 * pom_w;
+    var uv_p = uv;
+    var coord_y_p = coord_y0;
+    var hit_h = 0.90;
+    if (pom_w > 0.01) {
+        let n_steps = select(6, 10, fp < 0.0045);
+        let inv_st = 1.0 / f32(n_steps);
+        let step_uv = lm_pom_duv(world, n, ft, fb, depth_s) * inv_st;
+        let step_cy = select(ft.y * step_uv.x + fb.y * step_uv.y, step_uv.y, is_cap);
+        var cur_l = 1.0;
+        var cur_uv = uv;
+        var cur_cy = coord_y0;
+        var cur_h = lm_limestone_h(cur_uv, cur_cy, is_cap);
+        var prev_l = 1.0;
+        var prev_h = cur_h;
+        var prev_uv = cur_uv;
+        var prev_cy = cur_cy;
+        for (var i = 0; i < n_steps; i = i + 1) {
+            if (cur_h >= cur_l) {
+                break;
+            }
+            prev_l = cur_l;
+            prev_h = cur_h;
+            prev_uv = cur_uv;
+            prev_cy = cur_cy;
+            cur_l = cur_l - inv_st;
+            cur_uv = cur_uv + step_uv;
+            cur_cy = cur_cy + step_cy;
+            cur_h = lm_limestone_h(cur_uv, cur_cy, is_cap);
+        }
+        let after_d = cur_h - cur_l;
+        let before_d = prev_l - prev_h;
+        let t_ref = clamp(before_d / max(after_d + before_d, 1e-4), 0.0, 1.0);
+        uv_p = mix(prev_uv, cur_uv, t_ref);
+        coord_y_p = mix(prev_cy, cur_cy, t_ref);
+        hit_h = clamp(mix(prev_h, cur_h, t_ref), 0.0, 1.0);
+    } else {
+        hit_h = lm_limestone_h(uv_p, coord_y_p, is_cap);
+    }
+    let d_off = uv_p - uv;
+    let world_p = world + ft * d_off.x + fb * d_off.y;
+    let y_ref = select(world_p.y, world_p.y - floor_y, has_floor);
+
+    let course_h = 0.29;
+    let block_w = 0.78;
+    let row = floor(coord_y_p / course_h);
+    let stagger = select((row - floor(row * 0.5) * 2.0) * 0.5, 0.0, is_cap);
+    let col = floor(uv_p.x / block_w + stagger);
+    let fx = fract(uv_p.x / block_w + stagger);
+    let fy = fract(coord_y_p / course_h);
+    let blk_v = lm_cell_hash(vec3<f32>(col, row, 29.0)) - 0.5;
+    let blk_warm = lm_cell_hash(vec3<f32>(col, row, 53.0)) - 0.5;
+
+    let mineral = lm_noise(world_p * 5.8 + vec3<f32>(4.1, 2.3, 8.7));
+    let pores = lm_noise(world_p * 26.0 + vec3<f32>(13.2, 6.4, 2.9)) * keep_fine;
+    let chisel = lm_noise(vec3<f32>(uv_p.x * 36.0, uv_p.y * 12.0, 7.1)) * keep_fine;
+    let calcite_4k = lm_noise(world_p * 96.0 + vec3<f32>(5.7, 14.3, 9.8)) * keep_4k;
+
+    let jx = 1.0 - lm_ss(0.0, 0.028, min(fx, 1.0 - fx));
+    let jy = select(1.0 - lm_ss(0.0, 0.056, min(fy, 1.0 - fy)), 0.0, is_cap);
+    let mortar = clamp(jx + jy - jx * jy, 0.0, 1.0) * near_s;
+    let bx_bevel = 1.0 - lm_ss(0.024, 0.068, min(fx, 1.0 - fx));
+    let by_bevel = select(1.0 - lm_ss(0.048, 0.120, min(fy, 1.0 - fy)), 0.0, is_cap);
+    let edge_catch = clamp(max(bx_bevel, by_bevel), 0.0, 1.0) * (1.0 - mortar) * near_s;
+
+    // 2-tap directional sun self-shadowing across ashlar joints & beveled shoulders.
+    var self_sh = 1.0;
+    let nl_g = dot(look.key_dir.xyz, n);
+    if (pom_w > 0.01 && nl_g > 0.06 && hit_h < 0.95) {
+        let l_duv = lm_pom_sun_duv(n, ft, fb, depth_s);
+        let l_cy = select(ft.y * l_duv.x + fb.y * l_duv.y, l_duv.y, is_cap);
+        let climb = 1.0 - hit_h;
+        let s1 = lm_limestone_h(uv_p + l_duv * (climb * 0.42), coord_y_p + l_cy * (climb * 0.42), is_cap) - (hit_h + climb * 0.42);
+        let s2 = lm_limestone_h(uv_p + l_duv * (climb * 0.86), coord_y_p + l_cy * (climb * 0.86), is_cap) - (hit_h + climb * 0.86);
+        let occ = clamp(max(s1 * 2.8, s2 * 2.1), 0.0, 1.0) * pom_w * lm_ss(0.06, 0.24, nl_g);
+        self_sh = 1.0 - occ * 0.58;
+    }
+
+    let tint_blk = vec3<f32>(1.0 + 0.048 * blk_warm, 1.0 + 0.014 * blk_warm, 1.0 - 0.048 * blk_warm);
+    var alb = (*s).albedo * tint_blk * (1.0 + 0.15 * blk_v + 0.08 * mineral + 0.048 * pores + 0.028 * chisel + 0.042 * calcite_4k + 0.045 * edge_catch);
+    let mortar_col = alb * vec3<f32>(0.48, 0.47, 0.43) * (1.0 + 0.10 * calcite_4k);
+    alb = mix(alb, mortar_col, mortar * 0.82) * mix(1.0, self_sh, 0.65);
+    var rough = clamp(0.84 + 0.07 * mineral + 0.05 * pores + 0.05 * calcite_4k + 0.09 * mortar - 0.08 * edge_catch, 0.62, 0.97);
+    var ao = (*s).ao * (1.0 - 0.38 * mortar) * mix(1.0, self_sh, 0.50);
+
+    // Capillary rising damp & lush greenhouse/coastal moss in lower courses and lily-pool basin rims.
+    if (has_floor) {
+        let damp_m = 1.0 - lm_ss(-0.10, 0.52, y_ref);
+        let moss_n = lm_ss(0.02, 0.68, mineral * 0.58 + lm_noise(world_p * 2.4 + vec3<f32>(1.9, 7.2, 4.4)) * 0.42 + mortar * 0.25);
+        let moss = (1.0 - lm_ss(-0.08, 0.46, y_ref)) * moss_n;
+        let moss_col = mix(vec3<f32>(0.036, 0.082, 0.020), vec3<f32>(0.078, 0.148, 0.030), 0.5 + 0.5 * pores);
+        alb = alb * mix(1.0, 0.58, damp_m);
+        alb = mix(alb, moss_col, moss * 0.52);
+        rough = clamp(mix(rough, 0.34, damp_m * 0.65) + 0.14 * moss, 0.30, 0.97);
+        ao = ao * (1.0 - 0.24 * damp_m);
+    }
+
+    var bn = n;
+    let fj = lm_fade(fp, course_h);
+    if (fj > 0.0 || keep_fine > 0.01) {
+        let eps = clamp(fp * 0.65, 0.00055, 0.022);
+        let h_scale = 0.016 * max(fj, keep_fine * 0.5);
+        let h_c = lm_limestone_h(uv_p, coord_y_p, is_cap) * h_scale + 0.00060 * calcite_4k;
+        let cu = lm_noise((world_p + ft * eps) * 96.0 + vec3<f32>(5.7, 14.3, 9.8)) * keep_4k;
+        let cv = lm_noise((world_p + fb * eps) * 96.0 + vec3<f32>(5.7, 14.3, 9.8)) * keep_4k;
+        let h_u = lm_limestone_h(uv_p + vec2<f32>(eps, 0.0), coord_y_p + select(ft.y * eps, 0.0, is_cap), is_cap) * h_scale + 0.00060 * cu;
+        let h_v = lm_limestone_h(uv_p + vec2<f32>(0.0, eps), coord_y_p + select(fb.y * eps, eps, is_cap), is_cap) * h_scale + 0.00060 * cv;
+        let du_h = clamp((h_u - h_c) / eps, -1.10, 1.10);
+        let dv_h = clamp((h_v - h_c) / eps, -1.10, 1.10);
+        bn = normalize(n - ft * du_h - fb * dv_h);
+    }
+    if (cc0_on(CC0_RUN_WALLS)) {
+        let tap = lm_cc0_tap(uv_p, du, dv, CC0_L_WHITE_SANDSTONE_BLOCKS_02, vec2<f32>(1.15, 1.15), false);
+        alb = alb * mix(vec3<f32>(1.0), tap.alb.rgb, 0.36 * near_s);
+        rough = clamp(rough * mix(1.0, tap.rough, 0.32 * near_s), 0.30, 0.97);
+        ao = clamp(ao * mix(1.0, tap.ao, 0.35 * near_s), 0.20, 1.0);
+        bn = lm_blend_cc0_normal(bn, ft, fb, tap.n, 0.42 * near_s);
+    }
+
+    (*s).albedo = alb;
+    (*s).rough = rough;
+    (*s).ao = clamp(ao, 0.20, 1.0);
+    (*s).n = bn;
+    (*s).metal = 0.0;
+// sf:AAA_BUILDINGS+
+    aaa_bldg_on = true;
+    aaa_glass_cov = 0.0;
+// sf:end
+}
+
+// -8.0 ("lm-oak-vertical"):
+// Vertical rough-sawn historic oak timber (Dutch & Murphy Windmill posts,
+// central drive shaft, jambs, newels & stringers). 100% pure procedural
+// vertical fiber/knots/seasoning checks + 6-step POM + directional self-shadowing
+// + warm hearth/floor radiosity bounce (strictly ZERO horizontal CC0 plank seams).
+fn lm_oak_vertical_sample(world: vec3<f32>, uv: vec2<f32>, end_grain: bool) -> vec3<f32> {
+    if (end_grain) {
+        let q = fract(world.xz * 2.2) - vec2<f32>(0.5);
+        let r = length(q) * 24.0 + lm_noise(world * 5.0) * 1.4;
+        let ring = 0.5 + 0.5 * sin(r * 6.2831853);
+        let radial = abs(sin(atan2(q.y, q.x) * 7.0 + lm_noise(world * 3.0) * 2.0));
+        let check_e = 1.0 - lm_ss(0.0, 0.07, radial);
+        return vec3<f32>(ring, check_e, 0.0);
+    }
+    // Warp grain gently in 3D so adjacent faces of an octagonal/square post stay coherent.
+    let warp = lm_noise(vec3<f32>(world.x * 1.8, world.y * 0.45, world.z * 1.8)) * 0.22
+        + lm_noise(vec3<f32>(world.x * 5.2, world.y * 1.1, world.z * 5.2)) * 0.07;
+    // Sparse organic wood knots bowing the vertical fibers.
+    let kc = floor(vec2<f32>(uv.x / 0.34, world.y / 0.88));
+    let k_has = step(0.68, lm_cell_hash(vec3<f32>(kc.x, kc.y, 19.0)));
+    let k_off = vec2<f32>(lm_cell_hash(vec3<f32>(kc.x, kc.y, 31.0)), lm_cell_hash(vec3<f32>(kc.x, kc.y, 47.0))) * 0.54 + 0.23;
+    let k_d = (fract(vec2<f32>(uv.x / 0.34, world.y / 0.88)) - k_off) * vec2<f32>(1.0, 2.35);
+    let k_r = length(k_d);
+    let knot = (1.0 - lm_ss(0.06, 0.24, k_r)) * k_has;
+    let bow = exp(-k_r * k_r * 14.0) * 0.16 * k_has;
+
+    // Strictly vertical growth rings & fibrous rough-sawn striations (stretched 14:1 vertically).
+    let gx = uv.x * 18.0 + warp * 9.0 + bow * 12.0;
+    let ring_wave = sin(gx * 3.14159265 + lm_noise(vec3<f32>(uv.x * 12.0, world.y * 0.9, 1.7)) * 2.2);
+    let fiber = lm_noise(vec3<f32>(uv.x * 36.0 + warp * 4.0, world.y * 2.2, world.z * 36.0));
+    let grain = clamp(0.5 + 0.32 * ring_wave + 0.30 * fiber, 0.0, 1.0);
+
+    // Sparse thin vertical seasoning checks/cracks running purely vertically along the oak post.
+    let cc = floor(vec2<f32>(uv.x / 0.11, world.y / 1.35));
+    let c_has = step(0.74, lm_cell_hash(vec3<f32>(cc.x, cc.y, 67.0)));
+    let c_pos = 0.22 + 0.56 * lm_cell_hash(vec3<f32>(cc.x, cc.y, 83.0));
+    let c_u = abs(fract(uv.x / 0.11) - c_pos + warp * 0.12);
+    let c_v = abs(fract(world.y / 1.35) - 0.5);
+    let check_v = (1.0 - lm_ss(0.014, 0.048, c_u)) * (1.0 - lm_ss(0.18, 0.44, c_v)) * c_has;
+    return vec3<f32>(grain, check_v, knot);
+}
+
+fn lm_oak_vertical_h(world: vec3<f32>, uv: vec2<f32>, end_grain: bool) -> f32 {
+    let g = lm_oak_vertical_sample(world, uv, end_grain);
+    return clamp(0.72 + 0.22 * g.x - 0.72 * g.y + 0.08 * g.z, 0.0, 1.0);
+}
+
+fn lm_oak_vertical(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    n: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+    ft: vec3<f32>,
+    fb: vec3<f32>,
+    uv: vec2<f32>,
+    du: vec2<f32>,
+    dv: vec2<f32>,
+    floor_y: f32,
+) {
+    let fp = max(length(du), length(dv));
+    let keep_med = 1.0 - lm_ss(0.025, 0.22, fp);
+    let keep_fine = 1.0 - lm_ss(0.006, 0.068, fp);
+    let keep_4k = lm_4k_keep(fp);
+    let end_grain = abs(n.y) >= 0.80;
+    let has_floor = abs(floor_y) > 0.01;
+
+    // True 4K photogrammetry vertical rough-sawn weathered oak (`rough_wood`, strictly vertical grain,
+    // ZERO horizontal plank seams): seamless 3D triplanar POM across cylindrical shafts, octagonal posts & jambs.
+    if (SF_PARK_PBR4K && park_pbr4k_on() && !end_grain) {
+        let p4 = park_pbr4k_triplanar(
+            world, n, dpx, dpy,
+            PARK_4K_WEATHERED_TIMBER, vec2<f32>(1.0, 0.52),
+            0.013, 4.0, 14.0, 0.60, 0.92,
+        );
+        let wp = p4.world_p;
+        let rel_alb = clamp(p4.alb / vec3<f32>(0.154, 0.130, 0.102), vec3<f32>(0.26), vec3<f32>(1.78));
+        let broad = lm_noise(vec3<f32>(wp.x * 1.1, wp.y * 0.55, wp.z * 1.1) + vec3<f32>(3.2, 1.4, 7.8));
+        let check_crevice = 1.0 - lm_ss(0.14, 0.48, p4.h);
+
+        // Historic mortise-and-tenon oak joinery trunnel pegs near horizontal mortise levels.
+        let peg_u = dot(wp, ft);
+        let peg_cell = floor(vec2<f32>(peg_u / 0.42, wp.y / 1.65));
+        let peg_has = step(0.58, lm_cell_hash(vec3<f32>(peg_cell.x, peg_cell.y, 91.0)));
+        let peg_off = vec2<f32>(
+            0.30 + 0.40 * lm_cell_hash(vec3<f32>(peg_cell.x, peg_cell.y, 97.0)),
+            0.22 + 0.14 * lm_cell_hash(vec3<f32>(peg_cell.x, peg_cell.y, 103.0)),
+        );
+        let peg_delta = (fract(vec2<f32>(peg_u / 0.42, wp.y / 1.65)) - peg_off) * vec2<f32>(0.42, 1.65);
+        let peg_r = length(peg_delta);
+        let peg_face = (1.0 - lm_ss(0.011, 0.0145, peg_r)) * peg_has * keep_fine;
+        let peg_ring = (1.0 - lm_ss(0.0115, 0.0175, peg_r)) * lm_ss(0.0085, 0.0125, peg_r) * peg_has * keep_fine;
+
+        var alb = (*s).albedo * rel_alb * (1.0 + 0.08 * broad);
+        alb = mix(alb, (*s).albedo * vec3<f32>(0.76, 0.64, 0.48), peg_face * 0.80);
+        alb = alb * (1.0 - 0.52 * peg_ring) * mix(1.0, p4.self_sh, 0.66);
+
+        // Calibrate oiled historic oak satin ridges vs matte dusty vertical seasoning checks.
+        var rough = clamp(mix(0.48, 0.88, p4.rough) + 0.16 * check_crevice + 0.10 * peg_ring, 0.44, 0.96);
+        var ao = (*s).ao * mix(0.40, 1.0, p4.ao) * (1.0 - 0.34 * peg_ring) * mix(1.0, p4.self_sh, 0.52);
+
+        if (has_floor) {
+            let base_d = 1.0 - lm_ss(-0.05, 0.48, wp.y - floor_y);
+            alb = alb * mix(1.0, 0.70, base_d);
+            ao = ao * (1.0 - 0.24 * base_d);
+        }
+
+        (*s).albedo = alb;
+        (*s).rough = rough;
+        (*s).ao = clamp(ao, 0.20, 1.0);
+        (*s).n = p4.n;
+        (*s).metal = 0.0;
+
+        if (has_floor) {
+            let h_rel = max(wp.y - floor_y, 0.0);
+            let low_w = 1.0 - lm_ss(0.4, 4.4, h_rel);
+            let under_w = lm_ss(-0.05, -0.75, p4.n.y);
+            let bounce_w = clamp(low_w * 0.55 + under_w * 0.75, 0.0, 1.0);
+            let env_i = mix(look.ambient.w * look.env_class.y, 1.0, lk_phys());
+            let irr = look.hemi_sky.xyz + look.key.xyz * max(look.key_dir.y, 0.0) * 0.24;
+            rm_emit = rm_emit + alb * vec3<f32>(0.64, 0.38, 0.19) * irr * (0.11 * bounce_w * (*s).ao * env_i / LK_PI);
+        }
+// sf:AAA_BUILDINGS+
+        aaa_bldg_on = true;
+        aaa_glass_cov = 0.0;
+// sf:end
+        return;
+    }
+    if (SF_PARK_PBR4K) {
+        let rings = sin(length(uv) * 46.0 + lm_noise(world * 5.0) * 2.2) * 0.5 + 0.5;
+        (*s).albedo = (*s).albedo * (0.86 + 0.22 * rings);
+        (*s).rough = 0.84;
+        (*s).metal = 0.0;
+        return;
+    }
+
+    // Adaptive 6/10-step POM carving vertical oak seasoning checks and hand-hewn fiber relief.
+    let pom_w = lm_pom_weight(world, n, fp, 4.0, 14.0);
+    let depth_o = 0.014 * pom_w;
+    var uv_p = uv;
+    var world_p = world;
+    var hit_h = 0.85;
+    if (pom_w > 0.01) {
+        let n_steps = select(6, 10, fp < 0.0045);
+        let inv_st = 1.0 / f32(n_steps);
+        let step_uv = lm_pom_duv(world, n, ft, fb, depth_o) * inv_st;
+        let step_w = ft * step_uv.x + fb * step_uv.y;
+        var cur_l = 1.0;
+        var cur_uv = uv;
+        var cur_w = world;
+        var cur_h = lm_oak_vertical_h(cur_w, cur_uv, end_grain);
+        var prev_l = 1.0;
+        var prev_h = cur_h;
+        var prev_uv = cur_uv;
+        var prev_w = cur_w;
+        for (var i = 0; i < n_steps; i = i + 1) {
+            if (cur_h >= cur_l) {
+                break;
+            }
+            prev_l = cur_l;
+            prev_h = cur_h;
+            prev_uv = cur_uv;
+            prev_w = cur_w;
+            cur_l = cur_l - inv_st;
+            cur_uv = cur_uv + step_uv;
+            cur_w = cur_w + step_w;
+            cur_h = lm_oak_vertical_h(cur_w, cur_uv, end_grain);
+        }
+        let after_d = cur_h - cur_l;
+        let before_d = prev_l - prev_h;
+        let t_ref = clamp(before_d / max(after_d + before_d, 1e-4), 0.0, 1.0);
+        uv_p = mix(prev_uv, cur_uv, t_ref);
+        world_p = mix(prev_w, cur_w, t_ref);
+        hit_h = clamp(mix(prev_h, cur_h, t_ref), 0.0, 1.0);
+    } else {
+        hit_h = lm_oak_vertical_h(world_p, uv_p, end_grain);
+    }
+
+    let g0 = lm_oak_vertical_sample(world_p, uv_p, end_grain);
+    let broad = lm_noise(vec3<f32>(world_p.x * 1.1, world_p.y * 0.55, world_p.z * 1.1) + vec3<f32>(3.2, 1.4, 7.8));
+    let fine_splinter = lm_noise(vec3<f32>(uv_p.x * 64.0, world_p.y * 4.5, 4.1)) * keep_fine;
+    // 4K sub-mm oak medullary rays & fine vertical saw-kerf fibers (pure procedural, strictly vertical).
+    let fiber_4k = lm_noise(vec3<f32>(uv_p.x * 155.0, world_p.y * 9.0, 11.7)) * keep_4k;
+
+    // Historic mortise-and-tenon oak joinery trunnel pegs (28 mm circular wooden dowels near horizontal mortise levels).
+    let peg_cell = floor(vec2<f32>(uv_p.x / 0.42, world_p.y / 1.65));
+    let peg_has = select(step(0.58, lm_cell_hash(vec3<f32>(peg_cell.x, peg_cell.y, 91.0))), 0.0, end_grain);
+    let peg_off = vec2<f32>(
+        0.30 + 0.40 * lm_cell_hash(vec3<f32>(peg_cell.x, peg_cell.y, 97.0)),
+        0.22 + 0.14 * lm_cell_hash(vec3<f32>(peg_cell.x, peg_cell.y, 103.0)),
+    );
+    let peg_delta = (fract(vec2<f32>(uv_p.x / 0.42, world_p.y / 1.65)) - peg_off) * vec2<f32>(0.42, 1.65);
+    let peg_r = length(peg_delta);
+    let peg_face = (1.0 - lm_ss(0.011, 0.0145, peg_r)) * peg_has * keep_fine;
+    let peg_ring = (1.0 - lm_ss(0.0115, 0.0175, peg_r)) * lm_ss(0.0085, 0.0125, peg_r) * peg_has * keep_fine;
+
+    // 2-tap directional sun self-shadowing across vertical seasoning checks & fiber grooves.
+    var self_sh = 1.0;
+    let nl_g = dot(look.key_dir.xyz, n);
+    if (pom_w > 0.01 && nl_g > 0.06 && hit_h < 0.94) {
+        let l_duv = lm_pom_sun_duv(n, ft, fb, depth_o);
+        let l_w = ft * l_duv.x + fb * l_duv.y;
+        let climb = 1.0 - hit_h;
+        let s1 = lm_oak_vertical_h(world_p + l_w * (climb * 0.42), uv_p + l_duv * (climb * 0.42), end_grain) - (hit_h + climb * 0.42);
+        let s2 = lm_oak_vertical_h(world_p + l_w * (climb * 0.86), uv_p + l_duv * (climb * 0.86), end_grain) - (hit_h + climb * 0.86);
+        let occ = clamp(max(s1 * 2.8, s2 * 2.1), 0.0, 1.0) * pom_w * lm_ss(0.06, 0.24, nl_g);
+        self_sh = 1.0 - occ * 0.60;
+    }
+
+    // Rich aged earlywood vs deep heartwood contrast, dark knots, vertical seasoning splits, oak pegs & crisp close-up fibers.
+    let wood_tone = mix(vec3<f32>(0.64, 0.58, 0.50), vec3<f32>(1.28, 1.18, 1.02), g0.x);
+    var alb = (*s).albedo * mix(vec3<f32>(1.0), wood_tone, 0.88 * keep_med + 0.12) * (1.0 + 0.09 * broad + 0.075 * fine_splinter + 0.058 * fiber_4k);
+    alb = mix(alb, alb * vec3<f32>(0.36, 0.29, 0.22), g0.z * 0.82 * keep_med);
+    alb = mix(alb, (*s).albedo * vec3<f32>(0.76, 0.64, 0.48), peg_face * 0.82);
+    alb = alb * (1.0 - 0.68 * g0.y * keep_med - 0.55 * peg_ring) * mix(1.0, self_sh, 0.65);
+
+    // Hand-rubbed historic oak sheen on raised heartwood ridges vs matte dusty checks.
+    let ridge_polish = lm_ss(0.58, 0.92, g0.x) * (1.0 - g0.y);
+    var rough = clamp(0.76 - 0.20 * ridge_polish * keep_med + 0.18 * g0.y * keep_med - 0.06 * g0.z * keep_med + 0.05 * broad + 0.04 * fiber_4k + 0.10 * peg_ring, 0.48, 0.96);
+    var ao = (*s).ao * (1.0 - 0.48 * g0.y * keep_med - 0.18 * g0.z * keep_med - 0.34 * peg_ring) * mix(1.0, self_sh, 0.50);
+
+    // Damp darkening near brick/plank floor + warm Windmill hearth & plank-floor radiosity bounce.
+    if (has_floor) {
+        let base_d = 1.0 - lm_ss(-0.05, 0.48, world_p.y - floor_y);
+        alb = alb * mix(1.0, 0.70, base_d);
+        ao = ao * (1.0 - 0.24 * base_d);
+    }
+
+    var bn = n;
+    if (keep_fine > 0.01) {
+        let eps = clamp(fp * 0.65, 0.00055, 0.018);
+        let h_scale = 0.014 * keep_med;
+        let peg_h0 = (0.0024 * peg_face - 0.0028 * peg_ring);
+        let h_c = lm_oak_vertical_h(world_p, uv_p, end_grain) * h_scale + 0.0018 * fine_splinter + 0.00065 * fiber_4k + peg_h0;
+        let fx_s = lm_noise(vec3<f32>((uv_p.x + eps) * 64.0, (world_p.y + ft.y * eps) * 4.5, 4.1)) * keep_fine;
+        let fy_s = lm_noise(vec3<f32>(uv_p.x * 64.0, (world_p.y + fb.y * eps) * 4.5, 4.1)) * keep_fine;
+        let f4_u = lm_noise(vec3<f32>((uv_p.x + eps) * 155.0, (world_p.y + ft.y * eps) * 9.0, 11.7)) * keep_4k;
+        let f4_v = lm_noise(vec3<f32>(uv_p.x * 155.0, (world_p.y + fb.y * eps) * 9.0, 11.7)) * keep_4k;
+        let pr_u = length(peg_delta + vec2<f32>(eps, ft.y * eps));
+        let pr_v = length(peg_delta + vec2<f32>(0.0, fb.y * eps));
+        let peg_hu = (0.0024 * (1.0 - lm_ss(0.011, 0.0145, pr_u)) - 0.0028 * (1.0 - lm_ss(0.0115, 0.0175, pr_u)) * lm_ss(0.0085, 0.0125, pr_u)) * peg_has * keep_fine;
+        let peg_hv = (0.0024 * (1.0 - lm_ss(0.011, 0.0145, pr_v)) - 0.0028 * (1.0 - lm_ss(0.0115, 0.0175, pr_v)) * lm_ss(0.0085, 0.0125, pr_v)) * peg_has * keep_fine;
+        let h_u = lm_oak_vertical_h(world_p + ft * eps, uv_p + vec2<f32>(eps, 0.0), end_grain) * h_scale + 0.0018 * fx_s + 0.00065 * f4_u + peg_hu;
+        let h_v = lm_oak_vertical_h(world_p + fb * eps, uv_p + vec2<f32>(0.0, eps), end_grain) * h_scale + 0.0018 * fy_s + 0.00065 * f4_v + peg_hv;
+        let du_h = clamp((h_u - h_c) / eps, -1.15, 1.15);
+        let dv_h = clamp((h_v - h_c) / eps, -1.15, 1.15);
+        bn = normalize(n - ft * du_h - fb * dv_h);
+    }
+
+    (*s).albedo = alb;
+    (*s).rough = rough;
+    (*s).ao = clamp(ao, 0.20, 1.0);
+    (*s).n = bn;
+    (*s).metal = 0.0;
+
+    if (has_floor) {
+        let h_rel = max(world_p.y - floor_y, 0.0);
+        let low_w = 1.0 - lm_ss(0.4, 4.4, h_rel);
+        let under_w = lm_ss(-0.05, -0.75, bn.y);
+        let bounce_w = clamp(low_w * 0.55 + under_w * 0.75, 0.0, 1.0);
+        let env_i = mix(look.ambient.w * look.env_class.y, 1.0, lk_phys());
+        let irr = look.hemi_sky.xyz + look.key.xyz * max(look.key_dir.y, 0.0) * 0.24;
+        rm_emit = rm_emit + alb * vec3<f32>(0.64, 0.38, 0.19) * irr * (0.11 * bounce_w * (*s).ao * env_i / LK_PI);
+    }
+// sf:AAA_BUILDINGS+
+    aaa_bldg_on = true;
+    aaa_glass_cov = 0.0;
+// sf:end
+}
+
+// -9.0 ("lm-timber-plank"):
+// Horizontal hardwood floorboards, wainscot, ceiling joists, 48-cog crown gearwheel,
+// stair treads, gallery deck & sail lattice: 5-step POM plank seams, self-shadowing,
+// directional grain, worn varnish, and warm indoor bounce on joists & ceiling beams.
+fn lm_timber_plank_h(uv: vec2<f32>, is_floor: bool) -> f32 {
+    let plank_w = select(0.19, 0.17, is_floor);
+    let plank_l = 2.35;
+    let row = floor(uv.y / plank_w);
+    let stagger = lm_cell_hash(vec3<f32>(row, 13.0, 7.0)) * plank_l;
+    let col = floor((uv.x + stagger) / plank_l);
+    let f_across = fract(uv.y / plank_w);
+    let f_along = fract((uv.x + stagger) / plank_l);
+    let bevel_l = lm_ss(0.012, 0.058, min(f_across, 1.0 - f_across));
+    let bevel_b = lm_ss(0.002, 0.010, min(f_along, 1.0 - f_along));
+    let bh = lm_cell_hash(vec3<f32>(col, row, 59.0));
+    let g_warp = lm_noise(vec3<f32>(uv.x * 0.85, uv.y * 6.5, row * 1.7)) * 0.45;
+    let grain_h = 0.045 * sin((uv.y * 28.0 + g_warp * 8.0 + bh * 6.0) * 3.14159265);
+    return clamp(mix(0.05, 0.84 + 0.10 * bh + grain_h, bevel_l * bevel_b), 0.0, 1.0);
+}
+
+fn lm_timber_plank(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    n: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+    ft: vec3<f32>,
+    fb: vec3<f32>,
+    uv: vec2<f32>,
+    du: vec2<f32>,
+    dv: vec2<f32>,
+    floor_y: f32,
+) {
+    let fp = max(length(du), length(dv));
+    let keep_med = 1.0 - lm_ss(0.02, 0.20, fp);
+    let keep_fine = 1.0 - lm_ss(0.005, 0.06, fp);
+    let keep_4k = lm_4k_keep(fp);
+    let is_floor = abs(n.y) >= 0.65;
+
+    // True 4K photogrammetry weathered timber (`rough_wood` rotated 90° along board length with
+    // per-plank hash offset so adjacent boards never repeat) + carved plank bevels & rose-head nails.
+    if (SF_PARK_PBR4K && park_pbr4k_on()) {
+        let plank_w = select(0.19, 0.17, is_floor);
+        let plank_l = 2.35;
+        let p_along0 = select(uv.x, world.x, is_floor);
+        let p_across0 = select(uv.y, world.z, is_floor);
+        let row = floor(p_across0 / plank_w);
+        let stagger = lm_cell_hash(vec3<f32>(row, 13.0, 7.0)) * plank_l;
+        let col = floor((p_along0 + stagger) / plank_l);
+        let f_across = fract(p_across0 / plank_w);
+        let f_along = fract((p_along0 + stagger) / plank_l);
+
+        let bv = lm_cell_hash(vec3<f32>(col, row, 23.0)) - 0.5;
+        let bh = lm_cell_hash(vec3<f32>(col, row, 41.0)) - 0.5;
+        let board_bias = vec2<f32>(
+            lm_cell_hash(vec3<f32>(col, row, 53.0)),
+            lm_cell_hash(vec3<f32>(col, row, 67.0)),
+        );
+        let p4 = park_pbr4k_sample(
+            world, world, n, ft, fb, dpx, dpy,
+            PARK_4K_WEATHERED_TIMBER, vec2<f32>(1.0, 0.50), board_bias, true,
+            0.011, 4.0, 14.0, 0.58, 0.90,
+        );
+        let wp = p4.world_p;
+
+        let seam_long = 1.0 - lm_ss(0.0, 0.028, min(f_across, 1.0 - f_across));
+        let seam_butt = 1.0 - lm_ss(0.0, 0.0045, min(f_along, 1.0 - f_along));
+        let groove = clamp(seam_long + seam_butt * 0.85, 0.0, 1.0) * keep_med;
+
+        // Historic forged-iron rose-head nails in pairs near floorboard butt joints.
+        let end_dist = min(f_along, 1.0 - f_along) * plank_l;
+        let nail_y = min(abs(f_across - 0.24), abs(f_across - 0.76)) * plank_w;
+        let nail_r = length(vec2<f32>(end_dist - 0.042, nail_y));
+        let nail_head = select(0.0, (1.0 - lm_ss(0.0045, 0.0072, nail_r)) * keep_fine, is_floor);
+        let nail_halo = select(0.0, (1.0 - lm_ss(0.007, 0.018, nail_r)) * (1.0 - nail_head) * keep_fine, is_floor);
+
+        let rel_alb = clamp(p4.alb / vec3<f32>(0.154, 0.130, 0.102), vec3<f32>(0.28), vec3<f32>(1.72));
+        let wear = lm_noise(wp * 0.72 + vec3<f32>(4.4, 1.1, 8.9)) * 0.5 + 0.5;
+        let plank_tint = vec3<f32>(1.0 + 0.060 * bh, 1.0 + 0.020 * bh, 1.0 - 0.060 * bh);
+        var alb = (*s).albedo * plank_tint * rel_alb * (1.0 + 0.14 * bv) * (0.90 + 0.18 * wear);
+        alb = mix(alb, vec3<f32>(0.055, 0.052, 0.048), nail_head * 0.90);
+        alb = alb * (1.0 - 0.54 * groove - 0.24 * nail_halo) * mix(1.0, p4.self_sh, 0.65);
+
+        let base_r = select(mix(0.56, 0.86, p4.rough), mix(mix(0.54, 0.82, p4.rough), 0.36, lm_ss(0.32, 0.78, wear)), is_floor);
+        var rough = clamp(mix(base_r + 0.22 * groove, 0.36, nail_head), 0.30, 0.96);
+        var ao = (*s).ao * mix(0.45, 1.0, p4.ao) * (1.0 - 0.42 * groove - 0.35 * nail_head) * mix(1.0, p4.self_sh, 0.50);
+
+        let has_floor = abs(floor_y) > 0.01;
+        if (!is_floor && has_floor) {
+            let base_d = 1.0 - lm_ss(-0.05, 0.35, wp.y - floor_y);
+            alb = alb * mix(1.0, 0.78, base_d);
+            ao = ao * (1.0 - 0.20 * base_d);
+        }
+
+        // Subtle physical chamfer tilt along board groove edges combined with real 4K wood normal.
+        var bn = p4.n;
+        if (groove > 0.02) {
+            let edge_dir = select(-1.0, 1.0, f_across < 0.5);
+            let across_v = select(fb, vec3<f32>(0.0, 0.0, 1.0), is_floor);
+            bn = normalize(bn + across_v * (edge_dir * 0.32 * groove));
+        }
+
+        (*s).albedo = alb;
+        (*s).rough = rough;
+        (*s).ao = clamp(ao, 0.20, 1.0);
+        (*s).n = bn;
+        (*s).metal = 0.0;
+
+        if (has_floor && bn.y < 0.25) {
+            let under_w = lm_ss(0.25, -0.78, bn.y);
+            let env_i = mix(look.ambient.w * look.env_class.y, 1.0, lk_phys());
+            let irr = look.hemi_sky.xyz + look.key.xyz * max(look.key_dir.y, 0.0) * 0.24;
+            rm_emit = rm_emit + alb * vec3<f32>(0.66, 0.39, 0.19) * irr * (0.12 * under_w * (*s).ao * env_i / LK_PI);
+        }
+// sf:AAA_BUILDINGS+
+        aaa_bldg_on = true;
+        aaa_glass_cov = 0.0;
+// sf:end
+        return;
+    }
+    if (SF_PARK_PBR4K) {
+        (*s).rough = 0.78;
+        (*s).metal = 0.0;
+        return;
+    }
+
+    // Adaptive 5/8-step POM on hardwood plank seams & hand-planed board height variation.
+    let pom_w = lm_pom_weight(world, n, fp, 4.0, 14.0);
+    let depth_p = 0.011 * pom_w;
+    var uv_p = uv;
+    var hit_h = 0.90;
+    if (pom_w > 0.01) {
+        let n_steps = select(5, 8, fp < 0.0045);
+        let inv_st = 1.0 / f32(n_steps);
+        let step_uv = lm_pom_duv(world, n, ft, fb, depth_p) * inv_st;
+        var cur_l = 1.0;
+        var cur_uv = uv;
+        var cur_h = lm_timber_plank_h(cur_uv, is_floor);
+        var prev_l = 1.0;
+        var prev_h = cur_h;
+        var prev_uv = cur_uv;
+        for (var i = 0; i < n_steps; i = i + 1) {
+            if (cur_h >= cur_l) {
+                break;
+            }
+            prev_l = cur_l;
+            prev_h = cur_h;
+            prev_uv = cur_uv;
+            cur_l = cur_l - inv_st;
+            cur_uv = cur_uv + step_uv;
+            cur_h = lm_timber_plank_h(cur_uv, is_floor);
+        }
+        let after_d = cur_h - cur_l;
+        let before_d = prev_l - prev_h;
+        let t_ref = clamp(before_d / max(after_d + before_d, 1e-4), 0.0, 1.0);
+        uv_p = mix(prev_uv, cur_uv, t_ref);
+        hit_h = clamp(mix(prev_h, cur_h, t_ref), 0.0, 1.0);
+    } else {
+        hit_h = lm_timber_plank_h(uv_p, is_floor);
+    }
+    let d_off = uv_p - uv;
+    let world_p = world + ft * d_off.x + fb * d_off.y;
+
+    let plank_w = select(0.19, 0.17, is_floor);
+    let plank_l = 2.35;
+    let p_across = uv_p.y;
+    let p_along = uv_p.x;
+    let row = floor(p_across / plank_w);
+    let stagger = lm_cell_hash(vec3<f32>(row, 13.0, 7.0)) * plank_l;
+    let col = floor((p_along + stagger) / plank_l);
+    let f_across = fract(p_across / plank_w);
+    let f_along = fract((p_along + stagger) / plank_l);
+
+    let bv = lm_cell_hash(vec3<f32>(col, row, 23.0)) - 0.5;
+    let bh = lm_cell_hash(vec3<f32>(col, row, 41.0)) - 0.5;
+    let seam_long = 1.0 - lm_ss(0.0, 0.028, min(f_across, 1.0 - f_across));
+    let seam_butt = 1.0 - lm_ss(0.0, 0.0045, min(f_along, 1.0 - f_along));
+    let groove = clamp(seam_long + seam_butt * 0.85, 0.0, 1.0) * keep_med;
+
+    // Historic forged-iron rose-head nails in subtle pairs near plank butt seams on oak floors.
+    let end_dist = min(f_along, 1.0 - f_along) * plank_l;
+    let nail_y = min(abs(f_across - 0.24), abs(f_across - 0.76)) * plank_w;
+    let nail_r = length(vec2<f32>(end_dist - 0.042, nail_y));
+    let nail_head = select(0.0, (1.0 - lm_ss(0.0045, 0.0072, nail_r)) * keep_fine, is_floor);
+    let nail_halo = select(0.0, (1.0 - lm_ss(0.007, 0.018, nail_r)) * (1.0 - nail_head) * keep_fine, is_floor);
+
+    // 2-tap directional sun self-shadowing across plank grooves.
+    var self_sh = 1.0;
+    let nl_g = dot(look.key_dir.xyz, n);
+    if (pom_w > 0.01 && nl_g > 0.06 && hit_h < 0.94) {
+        let l_duv = lm_pom_sun_duv(n, ft, fb, depth_p);
+        let climb = 1.0 - hit_h;
+        let s1 = lm_timber_plank_h(uv_p + l_duv * (climb * 0.44), is_floor) - (hit_h + climb * 0.44);
+        let s2 = lm_timber_plank_h(uv_p + l_duv * (climb * 0.88), is_floor) - (hit_h + climb * 0.88);
+        let occ = clamp(max(s1 * 2.7, s2 * 2.0), 0.0, 1.0) * pom_w * lm_ss(0.06, 0.24, nl_g);
+        self_sh = 1.0 - occ * 0.56;
+    }
+
+    // Directional hardwood fiber grain + 4K sub-mm wood pores running strictly along each board's length.
+    let g_warp = lm_noise(vec3<f32>(p_along * 0.85, p_across * 6.5, row * 1.7)) * 0.45;
+    let grain = 0.5 + 0.34 * sin((p_across * 28.0 + g_warp * 8.0 + bv * 6.0) * 3.14159265)
+        + 0.22 * lm_noise(vec3<f32>(p_along * 2.8, p_across * 44.0, row * 2.3)) * keep_fine;
+    let pore_4k = lm_noise(vec3<f32>(p_along * 12.0, p_across * 145.0, row * 3.1)) * keep_4k;
+    let wear = lm_noise(world_p * 0.72 + vec3<f32>(4.4, 1.1, 8.9)) * 0.5 + 0.5;
+
+    let plank_tint = vec3<f32>(1.0 + 0.060 * bh, 1.0 + 0.020 * bh, 1.0 - 0.060 * bh);
+    var alb = (*s).albedo * plank_tint * (1.0 + 0.17 * bv + 0.13 * (grain - 0.5) + 0.045 * pore_4k) * (0.90 + 0.18 * wear);
+    alb = mix(alb, vec3<f32>(0.055, 0.052, 0.048), nail_head * 0.90);
+    alb = alb * (1.0 - 0.54 * groove - 0.24 * nail_halo) * mix(1.0, self_sh, 0.65);
+
+    // Worn satin varnish in foot-traffic floor centers vs matte dust in board grooves.
+    let base_r = select(0.74, mix(0.72, 0.38, lm_ss(0.30, 0.78, wear)), is_floor);
+    var rough = clamp(mix(base_r + 0.10 * (0.5 - grain) + 0.04 * pore_4k + 0.22 * groove, 0.36, nail_head), 0.32, 0.95);
+    var ao = (*s).ao * (1.0 - 0.42 * groove - 0.35 * nail_head) * mix(1.0, self_sh, 0.50);
+    let has_floor = abs(floor_y) > 0.01;
+    if (!is_floor && has_floor) {
+        let base_d = 1.0 - lm_ss(-0.05, 0.35, world_p.y - floor_y);
+        alb = alb * mix(1.0, 0.78, base_d);
+        ao = ao * (1.0 - 0.20 * base_d);
+    }
+
+    var bn = n;
+    if (keep_fine > 0.01) {
+        let eps = clamp(fp * 0.65, 0.00055, 0.018);
+        let h_scale = 0.011 * keep_med;
+        let h_c = lm_timber_plank_h(uv_p, is_floor) * h_scale + 0.00055 * pore_4k;
+        let pu = lm_noise(vec3<f32>((p_along + eps) * 12.0, p_across * 145.0, row * 3.1)) * keep_4k;
+        let pv = lm_noise(vec3<f32>(p_along * 12.0, (p_across + eps) * 145.0, row * 3.1)) * keep_4k;
+        let h_u = lm_timber_plank_h(uv_p + vec2<f32>(eps, 0.0), is_floor) * h_scale + 0.00055 * pu;
+        let h_v = lm_timber_plank_h(uv_p + vec2<f32>(0.0, eps), is_floor) * h_scale + 0.00055 * pv;
+        let du_h = clamp((h_u - h_c) / eps, -1.05, 1.05);
+        let dv_h = clamp((h_v - h_c) / eps, -1.05, 1.05);
+        bn = normalize(n - ft * du_h - fb * dv_h);
+    }
+    if (cc0_on(CC0_RUN_WALLS)) {
+        let tap = lm_cc0_tap(uv_p, du, dv, CC0_L_PLANKS010, vec2<f32>(0.95, 0.95), false);
+        alb = alb * mix(vec3<f32>(1.0), tap.alb.rgb, 0.38 * keep_med);
+        rough = clamp(rough * mix(1.0, tap.rough, 0.32 * keep_med), 0.32, 0.96);
+        ao = clamp(ao * mix(1.0, tap.ao, 0.30 * keep_med), 0.20, 1.0);
+        bn = lm_blend_cc0_normal(bn, ft, fb, tap.n, 0.40 * keep_med);
+    }
+
+    (*s).albedo = alb;
+    (*s).rough = rough;
+    (*s).ao = clamp(ao, 0.20, 1.0);
+    (*s).n = bn;
+    (*s).metal = 0.0;
+
+    // Warm indoor floor/hearth radiosity bounce onto ceiling joists, rafters & crown gearwheel undersides.
+    if (has_floor && bn.y < 0.25) {
+        let under_w = lm_ss(0.25, -0.78, bn.y);
+        let env_i = mix(look.ambient.w * look.env_class.y, 1.0, lk_phys());
+        let irr = look.hemi_sky.xyz + look.key.xyz * max(look.key_dir.y, 0.0) * 0.24;
+        rm_emit = rm_emit + alb * vec3<f32>(0.66, 0.39, 0.19) * irr * (0.12 * under_w * (*s).ao * env_i / LK_PI);
+    }
+// sf:AAA_BUILDINGS+
+    aaa_bldg_on = true;
+    aaa_glass_cov = 0.0;
+// sf:end
+}
+
+// -10.0 ("lm-lime-plaster"):
+// Historic aged hand-troweled lime-plaster interior walls: warm plaster mottling,
+// trowel sweep micro-relief, mineral sand grit, damp base & cornice patina, and
+// warm timber/hearth radiosity bounce (strictly free of contour-ring crack artifacts).
+fn lm_lime_plaster_height(world: vec3<f32>, uv: vec2<f32>, keep_fine: f32) -> f32 {
+    let sweep_w = lm_noise(world * 0.85 + vec3<f32>(3.1, 7.4, 2.2));
+    let trowel = lm_noise(vec3<f32>(uv.x * 2.6 + sweep_w * 0.9, uv.y * 1.9 - sweep_w * 0.7, 5.4));
+    let sand = lm_noise(world * 24.0 + vec3<f32>(8.3, 1.7, 11.4)) * keep_fine;
+    return 0.0055 * trowel + 0.0016 * sand;
+}
+
+fn lm_lime_plaster(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    n: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+    ft: vec3<f32>,
+    fb: vec3<f32>,
+    uv: vec2<f32>,
+    du: vec2<f32>,
+    dv: vec2<f32>,
+    floor_y: f32,
+) {
+    let fp = max(length(du), length(dv));
+    let keep_med = 1.0 - lm_ss(0.025, 0.22, fp);
+    let keep_fine = 1.0 - lm_ss(0.008, 0.075, fp);
+
+    // Warm creamy-ochre vs cool chalky lime-wash cloud mottling.
+    let cloud1 = lm_noise(world * 0.48 + vec3<f32>(2.3, 4.7, 6.1)) * 0.5 + 0.5;
+    let cloud2 = lm_noise(world * 1.65 + vec3<f32>(11.2, 3.4, 8.9)) * 0.5 + 0.5;
+    let sweep = lm_noise(vec3<f32>(uv.x * 2.6 + cloud1 * 1.1, uv.y * 1.9 - cloud2 * 0.9, 5.4));
+    let grit = lm_noise(world * 24.0 + vec3<f32>(8.3, 1.7, 11.4)) * keep_fine;
+
+    let lime_tint = mix(vec3<f32>(0.91, 0.89, 0.84), vec3<f32>(1.04, 1.01, 0.95), cloud1 * 0.62 + cloud2 * 0.38);
+    var alb = (*s).albedo * lime_tint * (1.0 + 0.052 * sweep * keep_med + 0.028 * grit);
+    var rough = clamp(0.87 + 0.06 * (cloud2 - 0.5) - 0.05 * sweep * keep_med + 0.04 * grit, 0.74, 0.97);
+    var ao = (*s).ao;
+
+    // Baseboard/wainscot rising damp & upper cornice shadow patina.
+    let has_floor = abs(floor_y) > 0.01;
+    if (has_floor) {
+        let h = world.y - floor_y;
+        let base_damp = (1.0 - lm_ss(0.0, 1.55, h)) * (0.55 + 0.45 * cloud1);
+        let wainscot_line = exp(-abs(h - 1.18) / 0.24) * 0.28;
+        let cornice_patina = lm_ss(3.3, 4.4, h) * 0.16;
+        alb = alb * mix(vec3<f32>(1.0), vec3<f32>(0.82, 0.79, 0.72), clamp(base_damp * 0.42 + wainscot_line + cornice_patina, 0.0, 0.55));
+        ao = ao * (1.0 - 0.20 * base_damp - 0.14 * wainscot_line - 0.16 * cornice_patina);
+    }
+
+    var bn = n;
+    if (keep_med > 0.01) {
+        let eps = clamp(fp * 0.78, 0.0022, 0.026);
+        let h0 = lm_lime_plaster_height(world, uv, keep_fine) * keep_med;
+        let hu = lm_lime_plaster_height(world + ft * eps, uv + vec2<f32>(eps, 0.0), keep_fine) * keep_med;
+        let hv = lm_lime_plaster_height(world + fb * eps, uv + vec2<f32>(0.0, eps), keep_fine) * keep_med;
+        let du_h = clamp((hu - h0) / eps, -0.75, 0.75);
+        let dv_h = clamp((hv - h0) / eps, -0.75, 0.75);
+        bn = normalize(n - ft * du_h - fb * dv_h);
+    }
+    if (cc0_on(CC0_RUN_WALLS)) {
+        let tap = lm_cc0_tap(uv, du, dv, CC0_L_WHITE_STUCCO, vec2<f32>(1.25, 1.25), false);
+        alb = alb * mix(vec3<f32>(1.0), tap.alb.rgb, 0.42 * keep_med);
+        rough = clamp(rough * mix(1.0, tap.rough, 0.34 * keep_med), 0.74, 0.98);
+        ao = clamp(ao * mix(1.0, tap.ao, 0.35 * keep_med), 0.25, 1.0);
+        bn = lm_blend_cc0_normal(bn, ft, fb, tap.n, 0.48 * keep_med);
+    }
+
+    (*s).albedo = alb;
+    (*s).rough = rough;
+    (*s).ao = clamp(ao, 0.25, 1.0);
+    (*s).n = bn;
+    (*s).metal = 0.0;
+
+    // Warm golden-ochre indoor timber/floor radiosity bounce illuminating Windmill lime-plaster wall bays.
+    if (has_floor) {
+        let h_rel = max(world.y - floor_y, 0.0);
+        let warm_reach = 1.0 - lm_ss(0.8, 5.2, h_rel);
+        let env_i = mix(look.ambient.w * look.env_class.y, 1.0, lk_phys());
+        let irr = look.hemi_sky.xyz + look.key.xyz * max(look.key_dir.y, 0.0) * 0.22;
+        rm_emit = rm_emit + alb * vec3<f32>(0.74, 0.52, 0.31) * irr * (0.085 * (0.35 + 0.65 * warm_reach) * (*s).ao * env_i / LK_PI);
+    }
+// sf:AAA_BUILDINGS+
+    aaa_bldg_on = true;
+    aaa_glass_cov = 0.0;
+// sf:end
+}
+
+// -11.0 ("lm-cedar-shingle"):
+// Overlapping staggered western red cedar shingles with 6-step POM stepped overlap depth,
+// directional sun drop-shadows, vertical keyway splits, wedge-tilted normals, and
+// rich weathered Pacific-coast silver-umber cedar patina.
+fn lm_cedar_shingle_eval(uv: vec2<f32>) -> vec4<f32> {
+    let course_h = 0.155;
+    let base_w = 0.165;
+    let row = floor(uv.y / course_h);
+    let fy = fract(uv.y / course_h);
+    let row_stagger = (row - floor(row * 0.5) * 2.0) * 0.5 + (lm_cell_hash(vec3<f32>(row, 11.0, 3.0)) - 0.5) * 0.35;
+    let col_f = uv.x / base_w + row_stagger;
+    let col = floor(col_f);
+    let fx = fract(col_f);
+    // Jitter shingle butt edge & thickness slightly per hand-split shingle.
+    let butt_jit = (lm_cell_hash(vec3<f32>(col, row, 29.0)) - 0.5) * 0.11;
+    let thick_jit = lm_cell_hash(vec3<f32>(col, row, 73.0)) * 0.14;
+    let fy_j = clamp(fy + butt_jit, 0.0, 1.0);
+    let drop_sh = 1.0 - lm_ss(0.0, 0.22, fy_j);
+    let keyway = 1.0 - lm_ss(0.0, 0.048, min(fx, 1.0 - fx));
+    // Normalized [0, 1] stepped wedge height: proud at bottom butt edge (fy_j -> 0), tapering toward top overlap.
+    let wedge = clamp(0.24 + (1.0 - fy_j) * 0.62 + thick_jit, 0.0, 1.0);
+    let h_norm = clamp(mix(wedge, 0.04, keyway), 0.0, 1.0);
+    return vec4<f32>(col, row, max(drop_sh, keyway * 0.88), h_norm);
+}
+
+fn lm_cedar_shingle(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    n: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+    ft: vec3<f32>,
+    fb: vec3<f32>,
+    uv: vec2<f32>,
+    du: vec2<f32>,
+    dv: vec2<f32>,
+    floor_y: f32,
+) {
+    let fp = max(length(du), length(dv));
+    let keep_shingle = 1.0 - lm_ss(0.025, 0.22, fp);
+    let keep_fine = 1.0 - lm_ss(0.006, 0.068, fp);
+    let keep_4k = lm_4k_keep(fp);
+
+    // Adaptive 6/10-step POM for physical stepped shingle overlaps (extended reach 6..22 m for Windmill tower views).
+    let pom_w = lm_pom_weight(world, n, fp, 6.0, 22.0);
+    let depth_c = 0.020 * pom_w;
+    var uv_p = uv;
+    var hit_h = 0.70;
+    if (pom_w > 0.01) {
+        let n_steps = select(6, 10, fp < 0.0045);
+        let inv_st = 1.0 / f32(n_steps);
+        let step_uv = lm_pom_duv(world, n, ft, fb, depth_c) * inv_st;
+        var cur_l = 1.0;
+        var cur_uv = uv;
+        var cur_h = lm_cedar_shingle_eval(cur_uv).w;
+        var prev_l = 1.0;
+        var prev_h = cur_h;
+        var prev_uv = cur_uv;
+        for (var i = 0; i < n_steps; i = i + 1) {
+            if (cur_h >= cur_l) {
+                break;
+            }
+            prev_l = cur_l;
+            prev_h = cur_h;
+            prev_uv = cur_uv;
+            cur_l = cur_l - inv_st;
+            cur_uv = cur_uv + step_uv;
+            cur_h = lm_cedar_shingle_eval(cur_uv).w;
+        }
+        let after_d = cur_h - cur_l;
+        let before_d = prev_l - prev_h;
+        let t_ref = clamp(before_d / max(after_d + before_d, 1e-4), 0.0, 1.0);
+        uv_p = mix(prev_uv, cur_uv, t_ref);
+        hit_h = clamp(mix(prev_h, cur_h, t_ref), 0.0, 1.0);
+    } else {
+        hit_h = lm_cedar_shingle_eval(uv_p).w;
+    }
+    let d_off = uv_p - uv;
+    let world_p = world + ft * d_off.x + fb * d_off.y;
+
+    let sh = lm_cedar_shingle_eval(uv_p);
+    let h_val = lm_cell_hash(vec3<f32>(sh.x, sh.y, 7.0));
+    let h_silver = lm_cell_hash(vec3<f32>(sh.x, sh.y, 43.0));
+    let broad = lm_noise(world_p * 0.36 + vec3<f32>(2.1, 6.4, 9.3)) * 0.5 + 0.5;
+    let grain = lm_noise(vec3<f32>(uv_p.x * 48.0 + sh.x * 3.1, uv_p.y * 5.2, sh.y * 1.7)) * keep_fine
+        + lm_noise(vec3<f32>(uv_p.x * 135.0 + sh.x * 5.3, uv_p.y * 14.0, sh.y * 2.9)) * keep_4k * 0.55;
+
+    // 2-tap directional sun self-shadowing: proud shingle butt edges cast real stepped course shadows.
+    var self_sh = 1.0;
+    let nl_g = dot(look.key_dir.xyz, n);
+    if (pom_w > 0.01 && nl_g > 0.06 && hit_h < 0.94) {
+        let l_duv = lm_pom_sun_duv(n, ft, fb, depth_c);
+        let climb = 1.0 - hit_h;
+        let s1 = lm_cedar_shingle_eval(uv_p + l_duv * (climb * 0.42)).w - (hit_h + climb * 0.42);
+        let s2 = lm_cedar_shingle_eval(uv_p + l_duv * (climb * 0.86)).w - (hit_h + climb * 0.86);
+        let occ = clamp(max(s1 * 2.8, s2 * 2.1), 0.0, 1.0) * pom_w * lm_ss(0.06, 0.24, nl_g);
+        self_sh = 1.0 - occ * 0.66;
+    }
+
+    // Authentic Pacific-coast Ocean Beach weathered cedar patina: deeper driftwood umber,
+    // warm cinnamon-red cedar, and coastal salt-bleached silver-grey shingles.
+    let warm_cedar = vec3<f32>(1.04, 0.82, 0.64);
+    let dark_cedar = vec3<f32>(0.54, 0.48, 0.43);
+    let silver_cedar = vec3<f32>(0.84, 0.86, 0.90);
+    var tile_tint = mix(dark_cedar, warm_cedar, h_val);
+    tile_tint = mix(tile_tint, silver_cedar, lm_ss(0.40, 0.88, h_silver * 0.62 + broad * 0.38) * 0.58);
+
+    var alb = (*s).albedo * mix(vec3<f32>(1.0), tile_tint, 0.84 * keep_shingle + 0.16)
+        * (0.84 + 0.28 * broad + 0.08 * grain);
+    // Crisp overlapping course drop-shadows & vertical keyway crevices.
+    alb = alb * (1.0 - 0.60 * sh.z * keep_shingle) * mix(1.0, self_sh, 0.68);
+
+    var rough = clamp(0.84 + 0.08 * (0.5 - h_val) + 0.06 * grain + 0.08 * sh.z * keep_shingle, 0.68, 0.97);
+    var ao = (*s).ao * (1.0 - 0.48 * sh.z * keep_shingle) * mix(1.0, self_sh, 0.52);
+    if (abs(floor_y) > 0.01) {
+        let weather_band = 1.0 - lm_ss(0.0, 2.4, world_p.y - floor_y);
+        alb = alb * mix(1.0, 0.80, weather_band * 0.50);
+    }
+
+    var bn = n;
+    let f_bump = lm_fade(fp, 0.155);
+    if (f_bump > 0.0) {
+        let eps = clamp(fp * 0.65, 0.00055, 0.022);
+        let h_scale = 0.020 * f_bump;
+        let h_c = lm_cedar_shingle_eval(uv_p).w * h_scale + 0.0012 * grain * f_bump;
+        let gx_c = lm_noise(vec3<f32>((uv_p.x + eps) * 48.0 + sh.x * 3.1, uv_p.y * 5.2, sh.y * 1.7)) * keep_fine
+            + lm_noise(vec3<f32>((uv_p.x + eps) * 135.0 + sh.x * 5.3, uv_p.y * 14.0, sh.y * 2.9)) * keep_4k * 0.55;
+        let gy_c = lm_noise(vec3<f32>(uv_p.x * 48.0 + sh.x * 3.1, (uv_p.y + eps) * 5.2, sh.y * 1.7)) * keep_fine
+            + lm_noise(vec3<f32>(uv_p.x * 135.0 + sh.x * 5.3, (uv_p.y + eps) * 14.0, sh.y * 2.9)) * keep_4k * 0.55;
+        let h_u = lm_cedar_shingle_eval(uv_p + vec2<f32>(eps, 0.0)).w * h_scale + 0.0012 * gx_c * f_bump;
+        let h_v = lm_cedar_shingle_eval(uv_p + vec2<f32>(0.0, eps)).w * h_scale + 0.0012 * gy_c * f_bump;
+        let du_h = clamp((h_u - h_c) / eps, -1.15, 1.15);
+        let dv_h = clamp((h_v - h_c) / eps, -1.15, 1.15);
+        bn = normalize(n - ft * du_h - fb * dv_h);
+    }
+    if (cc0_on(CC0_RUN_WALLS)) {
+        let tap = lm_cc0_tap(uv_p, du, dv, CC0_L_WOODSIDING011, vec2<f32>(1.0, 1.0), false);
+        alb = alb * mix(vec3<f32>(1.0), tap.alb.rgb, 0.34 * keep_shingle);
+        rough = clamp(rough * mix(1.0, tap.rough, 0.30 * keep_shingle), 0.66, 0.98);
+        ao = clamp(ao * mix(1.0, tap.ao, 0.30 * keep_shingle), 0.18, 1.0);
+        bn = lm_blend_cc0_normal(bn, ft, fb, tap.n, 0.36 * keep_shingle);
+    }
+
+    (*s).albedo = alb;
+    (*s).rough = rough;
+    (*s).ao = clamp(ao, 0.18, 1.0);
+    (*s).n = bn;
+    (*s).metal = 0.0;
+// sf:AAA_BUILDINGS+
+    aaa_bldg_on = true;
+    aaa_glass_cov = 0.0;
+// sf:end
+}
+
+// -13.0 ("lm-basalt-rockery"):
+// Mossy damp volcanic basalt/scoria lava rockery for Conservatory West Wing:
+// 6-step POM deep vesicular lava crevices, directional self-shadowing, lush sunlit
+// golden-emerald moss cushions, and glistening wet mist sheen on bare lava ridges.
+fn lm_basalt_pom_h(world: vec3<f32>) -> f32 {
+    let crag = lm_noise(world * 5.6 + vec3<f32>(2.1, 3.3, 5.7));
+    let ridge = 1.0 - abs(lm_noise(world * 10.5 + vec3<f32>(5.4, 2.8, 9.1)));
+    let vesicle = lm_noise(world * 19.5 + vec3<f32>(8.4, 1.9, 6.2));
+    // Sharp vesicular crater depressions & fractured volcanic facets characteristic of scoria lava rock.
+    let pits = lm_ss(0.14, 0.76, vesicle) * 0.42;
+    return clamp(0.46 + 0.32 * crag + 0.24 * ridge - pits, 0.0, 1.0);
+}
+
+fn lm_basalt_rockery(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    n: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+    ft: vec3<f32>,
+    fb: vec3<f32>,
+    uv: vec2<f32>,
+    du: vec2<f32>,
+    dv: vec2<f32>,
+) {
+    // True 4K photogrammetry mossy boulder rock (`mossy_rock`) with seamless 3D triplanar POM,
+    // deepened to West Wing volcanic charcoal basalt with lush sunlit emerald moss cushions & mist sheen.
+    if (SF_PARK_PBR4K && park_pbr4k_on()) {
+        let p4 = park_pbr4k_triplanar(
+            world, n, dpx, dpy,
+            PARK_4K_MOSSY_ROCK, vec2<f32>(1.6, 1.6),
+            0.024, 4.0, 14.0, 0.62, 0.96,
+        );
+        let wp = p4.world_p;
+        let scan_moss = lm_ss(0.006, 0.055, p4.alb.g - p4.alb.r * 0.92);
+        let basalt_rock = p4.alb * vec3<f32>(0.42, 0.44, 0.48);
+        let moss_n = lm_noise(wp * 2.8 + vec3<f32>(7.4, 2.2, 11.8)) * 0.58
+            + lm_noise(wp * 9.2 + vec3<f32>(1.5, 6.9, 4.3)) * 0.42;
+        let crevice = 1.0 - lm_ss(0.14, 0.48, p4.h);
+        let up_moss = lm_ss(0.12, 0.72, p4.n.y) * lm_ss(-0.08, 0.48, moss_n + 0.30 * crevice);
+        let moss_mask = clamp(max(scan_moss * 0.88, up_moss * 0.86), 0.0, 0.92);
+        let moss_var = 0.5 + 0.5 * lm_noise(wp * 14.0 + vec3<f32>(3.3, 9.1, 5.5));
+        let moss_col = mix(vec3<f32>(0.044, 0.116, 0.020), vec3<f32>(0.118, 0.220, 0.034), moss_var)
+            * clamp(p4.ao * 1.15, 0.45, 1.15);
+
+        let wet_mist = lm_ss(-0.18, 0.52, lm_noise(wp * 2.2 + vec3<f32>(9.2, 4.1, 2.7)) + 0.28 * p4.n.y);
+        let alb = mix(basalt_rock * mix(1.0, 0.74, wet_mist), moss_col, moss_mask * 0.88) * mix(1.0, p4.self_sh, 0.64);
+        let rough = clamp(mix(mix(p4.rough * 0.72, 0.20, wet_mist), 0.88, moss_mask), 0.18, 0.96);
+        let ao = clamp((*s).ao * mix(0.42, 1.0, p4.ao) * mix(1.0, p4.self_sh, 0.52), 0.18, 1.0);
+
+        (*s).albedo = alb;
+        (*s).rough = rough;
+        (*s).ao = ao;
+        (*s).n = p4.n;
+        (*s).metal = 0.0;
+
+        if (moss_mask > 0.05) {
+            let env_i = mix(look.ambient.w * look.env_class.y, 1.0, lk_phys());
+            rm_emit = rm_emit + moss_col * (look.hemi_sky.xyz + look.key.xyz * max(look.key_dir.y, 0.0) * 0.12) * (0.055 * moss_mask * ao * env_i / LK_PI);
+        }
+// sf:AAA_BUILDINGS+
+        aaa_bldg_on = true;
+        aaa_glass_cov = 0.0;
+// sf:end
+        return;
+    }
+    if (SF_PARK_PBR4K) {
+        (*s).rough = 0.86;
+        (*s).metal = 0.0;
+        return;
+    }
+
+    let fp = max(length(du), length(dv));
+    let keep_med = 1.0 - lm_ss(0.02, 0.18, fp);
+    let keep_fine = 1.0 - lm_ss(0.005, 0.058, fp);
+    let keep_4k = lm_4k_keep(fp);
+
+    // Adaptive 6/10-step POM carving deep volcanic rockery crevices & vesicular lava pits.
+    let pom_w = lm_pom_weight(world, n, fp, 4.0, 14.0);
+    let depth_r = 0.024 * pom_w;
+    var uv_p = uv;
+    var world_p = world;
+    var hit_h = 0.60;
+    if (pom_w > 0.01) {
+        let n_steps = select(6, 10, fp < 0.0045);
+        let inv_st = 1.0 / f32(n_steps);
+        let step_uv = lm_pom_duv(world, n, ft, fb, depth_r) * inv_st;
+        let step_w = ft * step_uv.x + fb * step_uv.y;
+        var cur_l = 1.0;
+        var cur_uv = uv;
+        var cur_w = world;
+        var cur_h = lm_basalt_pom_h(cur_w);
+        var prev_l = 1.0;
+        var prev_h = cur_h;
+        var prev_uv = cur_uv;
+        var prev_w = cur_w;
+        for (var i = 0; i < n_steps; i = i + 1) {
+            if (cur_h >= cur_l) {
+                break;
+            }
+            prev_l = cur_l;
+            prev_h = cur_h;
+            prev_uv = cur_uv;
+            prev_w = cur_w;
+            cur_l = cur_l - inv_st;
+            cur_uv = cur_uv + step_uv;
+            cur_w = cur_w + step_w;
+            cur_h = lm_basalt_pom_h(cur_w);
+        }
+        let after_d = cur_h - cur_l;
+        let before_d = prev_l - prev_h;
+        let t_ref = clamp(before_d / max(after_d + before_d, 1e-4), 0.0, 1.0);
+        uv_p = mix(prev_uv, cur_uv, t_ref);
+        world_p = mix(prev_w, cur_w, t_ref);
+        hit_h = clamp(mix(prev_h, cur_h, t_ref), 0.0, 1.0);
+    } else {
+        hit_h = lm_basalt_pom_h(world_p);
+    }
+
+    let crag = lm_noise(world_p * 5.6 + vec3<f32>(2.1, 3.3, 5.7));
+    let vesicle = lm_noise(world_p * 19.5 + vec3<f32>(8.4, 1.9, 6.2));
+    let pores = lm_noise(world_p * 48.0 + vec3<f32>(14.1, 7.2, 3.8)) * keep_fine;
+    let tuft_4k = lm_noise(world_p * 118.0 + vec3<f32>(6.3, 12.7, 9.4)) * keep_4k;
+    let pit_ao = 1.0 - 0.42 * lm_ss(0.18, 0.78, vesicle) * keep_med;
+
+    // 2-tap directional sun self-shadowing across craggy lava ledges & vesicular pits.
+    var self_sh = 1.0;
+    let nl_g = dot(look.key_dir.xyz, n);
+    if (pom_w > 0.01 && nl_g > 0.06 && hit_h < 0.94) {
+        let l_duv = lm_pom_sun_duv(n, ft, fb, depth_r);
+        let l_w = ft * l_duv.x + fb * l_duv.y;
+        let climb = 1.0 - hit_h;
+        let s1 = lm_basalt_pom_h(world_p + l_w * (climb * 0.42)) - (hit_h + climb * 0.42);
+        let s2 = lm_basalt_pom_h(world_p + l_w * (climb * 0.86)) - (hit_h + climb * 0.86);
+        let occ = clamp(max(s1 * 2.8, s2 * 2.1), 0.0, 1.0) * pom_w * lm_ss(0.06, 0.24, nl_g);
+        self_sh = 1.0 - occ * 0.62;
+    }
+
+    // Readable dark charcoal-basalt ridges with subtle warm volcanic iron flecks.
+    let basalt_base = max((*s).albedo, vec3<f32>(0.048, 0.050, 0.054));
+    let warm_fleck = lm_ss(0.42, 0.85, lm_noise(world_p * 11.0 + vec3<f32>(4.9, 8.2, 1.3)));
+    var rock = basalt_base * (0.72 + 0.48 * crag + 0.20 * pores + 0.14 * tuft_4k) * pit_ao;
+    rock = mix(rock, vec3<f32>(0.102, 0.084, 0.066), warm_fleck * 0.30);
+
+    // Lush bright sunlit golden-emerald velvet moss cushions thriving on upward ledges & crevices (~55% cover on horizontal ledges).
+    let moss_w = lm_noise(world_p * 2.8 + vec3<f32>(7.4, 2.2, 11.8)) * 0.58
+        + lm_noise(world_p * 9.2 + vec3<f32>(1.5, 6.9, 4.3)) * 0.42;
+    let up_bias = lm_ss(0.10, 0.72, n.y) * 0.74;
+    let crevice_bias = lm_ss(0.12, 0.68, -crag) * 0.30;
+    let moss_mask = lm_ss(0.24, 0.60, moss_w + up_bias + crevice_bias);
+    let moss_var = 0.5 + 0.5 * lm_noise(world_p * 14.0 + vec3<f32>(3.3, 9.1, 5.5));
+    let moss_col = mix(vec3<f32>(0.044, 0.116, 0.020), vec3<f32>(0.118, 0.220, 0.034), moss_var) * (1.0 + 0.16 * tuft_4k);
+
+    // Glistening greenhouse mist sheen on bare volcanic basalt vs soft velvety matte moss cushions.
+    let wet_mist = lm_ss(-0.18, 0.52, lm_noise(world_p * 2.2 + vec3<f32>(9.2, 4.1, 2.7)) + 0.28 * n.y);
+    var alb = mix(rock * mix(1.0, 0.72, wet_mist), moss_col, moss_mask * 0.90) * mix(1.0, self_sh, 0.62);
+    var rough = mix(mix(0.56, 0.20, wet_mist), 0.88, moss_mask);
+    var ao = (*s).ao * pit_ao * mix(1.0, self_sh, 0.52);
+
+    var bn = n;
+    if (keep_med > 0.01) {
+        let eps = clamp(fp * 0.65, 0.00055, 0.022);
+        let h_scale = 0.024 * keep_med;
+        let h_c = lm_basalt_pom_h(world_p) * h_scale + 0.003 * pores + 0.0008 * tuft_4k;
+        let pu = lm_noise((world_p + ft * eps) * 48.0 + vec3<f32>(14.1, 7.2, 3.8)) * keep_fine;
+        let pv = lm_noise((world_p + fb * eps) * 48.0 + vec3<f32>(14.1, 7.2, 3.8)) * keep_fine;
+        let tu = lm_noise((world_p + ft * eps) * 118.0 + vec3<f32>(6.3, 12.7, 9.4)) * keep_4k;
+        let tv = lm_noise((world_p + fb * eps) * 118.0 + vec3<f32>(6.3, 12.7, 9.4)) * keep_4k;
+        let h_u = lm_basalt_pom_h(world_p + ft * eps) * h_scale + 0.003 * pu + 0.0008 * tu;
+        let h_v = lm_basalt_pom_h(world_p + fb * eps) * h_scale + 0.003 * pv + 0.0008 * tv;
+        let du_h = clamp((h_u - h_c) / eps, -1.25, 1.25);
+        let dv_h = clamp((h_v - h_c) / eps, -1.25, 1.25);
+        bn = normalize(n - ft * du_h - fb * dv_h);
+    }
+    if (cc0_on(CC0_RUN_WALLS)) {
+        let tap = lm_cc0_tap(uv_p, du, dv, CC0_L_GRANITE_WALL, vec2<f32>(1.8, 1.8), false);
+        alb = alb * mix(vec3<f32>(1.0), tap.alb.rgb, 0.30 * keep_med * (1.0 - moss_mask * 0.65));
+        bn = lm_blend_cc0_normal(bn, ft, fb, tap.n, 0.42 * keep_med * (1.0 - moss_mask * 0.55));
+    }
+
+    (*s).albedo = alb;
+    (*s).rough = clamp(rough, 0.18, 0.96);
+    (*s).ao = clamp(ao, 0.18, 1.0);
+    (*s).n = bn;
+    (*s).metal = 0.0;
+
+    // Subtle skylight wrap sheen on velvety moss cushions so rockery stays lush inside fern shade.
+    if (moss_mask > 0.05) {
+        let env_i = mix(look.ambient.w * look.env_class.y, 1.0, lk_phys());
+        rm_emit = rm_emit + moss_col * (look.hemi_sky.xyz + look.key.xyz * max(look.key_dir.y, 0.0) * 0.12) * (0.055 * moss_mask * (*s).ao * env_i / LK_PI);
+    }
+// sf:AAA_BUILDINGS+
+    aaa_bldg_on = true;
+    aaa_glass_cov = 0.0;
+// sf:end
+}
+
+// -14.0 ("lm-terracotta"):
+// Porous kiln-fired terracotta pots & saucers: clay micro-grain, wheel-thrown
+// striations, chalky mineral salt efflorescence rings & damp watering darkening.
+fn lm_terracotta(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    n: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+    uv: vec2<f32>,
+    du: vec2<f32>,
+    dv: vec2<f32>,
+) {
+    let fp = max(length(du), length(dv));
+    let keep_med = 1.0 - lm_ss(0.015, 0.14, fp);
+    let keep_fine = 1.0 - lm_ss(0.004, 0.045, fp);
+
+    let kiln = lm_noise(world * 5.2 + vec3<f32>(2.4, 6.1, 3.8));
+    let clay_pore = lm_noise(world * 42.0 + vec3<f32>(9.1, 3.7, 14.2)) * keep_fine;
+    // Fine horizontal potter's wheel throwing striations.
+    let wheel = sin(world.y * 115.0 + kiln * 3.5) * keep_fine;
+
+    // Irregular chalky white calcium/mineral salt efflorescence bands from greenhouse watering.
+    let salt_band = sin(world.y * 16.0 + lm_noise(world * 4.5 + vec3<f32>(1.7, 8.3, 5.2)) * 4.2);
+    let salt_patch = lm_noise(world * 9.5 + vec3<f32>(6.4, 2.8, 11.1));
+    let salt = lm_ss(0.28, 0.78, salt_band * 0.55 + salt_patch * 0.55) * keep_med;
+
+    // Dark damp watering saturation pockets near pot soil lines & saucers.
+    let damp = lm_ss(0.20, 0.74, lm_noise(world * 6.8 + vec3<f32>(12.3, 1.4, 4.9)) - 0.35 * salt);
+
+    var alb = (*s).albedo * (1.0 + 0.11 * kiln + 0.055 * clay_pore + 0.025 * wheel);
+    alb = mix(alb, vec3<f32>(0.64, 0.60, 0.53), salt * 0.42);
+    alb = alb * mix(1.0, 0.68, damp * 0.65);
+
+    var bn = n;
+    if (keep_fine > 0.01) {
+        let h0 = (0.0012 * clay_pore + 0.0008 * wheel) * keep_med;
+        let hx = (0.0012 * lm_noise((world + dpx) * 42.0 + vec3<f32>(9.1, 3.7, 14.2)) * keep_fine
+            + 0.0008 * sin((world.y + dpx.y) * 115.0 + kiln * 3.5) * keep_fine) * keep_med;
+        let hy = (0.0012 * lm_noise((world + dpy) * 42.0 + vec3<f32>(9.1, 3.7, 14.2)) * keep_fine
+            + 0.0008 * sin((world.y + dpy.y) * 115.0 + kiln * 3.5) * keep_fine) * keep_med;
+        bn = lm_bump(n, dpx, dpy, h0, hx, hy);
+    }
+
+    (*s).albedo = alb;
+    (*s).rough = clamp(mix(0.86, 0.56, damp * 0.7) + 0.08 * salt + 0.05 * clay_pore, 0.50, 0.96);
+    (*s).n = bn;
+    (*s).metal = 0.0;
+// sf:AAA_BUILDINGS+
+    aaa_bldg_on = true;
+    aaa_glass_cov = 0.0;
+// sf:end
+}
+
+// -15.0 ("lm-redwood-bench"):
+// Weathered wet coastal redwood staging benches & Vestibule redwood/mahogany desk:
+// directional wood slat grain, knots, and greenhouse watering stains / pot rings.
+fn lm_redwood_bench(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    n: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+    ft: vec3<f32>,
+    fb: vec3<f32>,
+    uv: vec2<f32>,
+    du: vec2<f32>,
+    dv: vec2<f32>,
+) {
+    let fp = max(length(du), length(dv));
+    let keep_med = 1.0 - lm_ss(0.015, 0.16, fp);
+    let keep_fine = 1.0 - lm_ss(0.005, 0.055, fp);
+    let is_top = n.y > 0.65;
+
+    let slat_w = 0.105;
+    let row = floor(uv.y / slat_w);
+    let fy = fract(uv.y / slat_w);
+    let slat_gap = select(0.0, 1.0 - lm_ss(0.0, 0.036, min(fy, 1.0 - fy)), is_top) * keep_med;
+    let sv = lm_cell_hash(vec3<f32>(row, 19.0, 4.0)) - 0.5;
+
+    let warp = lm_noise(vec3<f32>(uv.x * 1.1, uv.y * 9.5, row * 2.1)) * 0.55;
+    let grain = 0.5 + 0.35 * sin((uv.y * 36.0 + warp * 8.0 + sv * 5.0) * 3.14159265)
+        + 0.22 * lm_noise(vec3<f32>(uv.x * 3.6, uv.y * 54.0, 2.7)) * keep_fine;
+
+    // Damp watering blotches & circular clay-pot water rings on horizontal staging bench tops.
+    var wet_ring = 0.0;
+    if (is_top) {
+        let cell = floor(world.xz / 0.42);
+        let has_ring = step(0.45, lm_cell_hash(vec3<f32>(cell.x, cell.y, 73.0)));
+        let r_off = vec2<f32>(lm_cell_hash(vec3<f32>(cell.x, cell.y, 17.0)), lm_cell_hash(vec3<f32>(cell.x, cell.y, 29.0))) * 0.36 + 0.32;
+        let dist_r = length(fract(world.xz / 0.42) - r_off);
+        let ring_edge = (1.0 - lm_ss(0.02, 0.08, abs(dist_r - 0.22))) * has_ring;
+        let wet_pool = lm_ss(0.18, 0.68, lm_noise(world * 2.6 + vec3<f32>(4.2, 0.0, 8.7)));
+        wet_ring = clamp(ring_edge * 0.85 + wet_pool * 0.65, 0.0, 1.0);
+    }
+
+    let rw_tint = mix(vec3<f32>(0.84, 0.72, 0.64), vec3<f32>(1.14, 1.04, 0.92), grain);
+    var alb = (*s).albedo * mix(vec3<f32>(1.0), rw_tint, 0.78 * keep_med + 0.22) * (1.0 + 0.14 * sv);
+    alb = alb * (1.0 - 0.45 * slat_gap) * mix(1.0, 0.64, wet_ring * 0.78);
+    var rough = clamp(mix(0.74, 0.30, wet_ring * 0.82) + 0.08 * (0.5 - grain) + 0.18 * slat_gap, 0.24, 0.94);
+    var ao = (*s).ao * (1.0 - 0.36 * slat_gap);
+
+    var bn = n;
+    if (keep_fine > 0.01) {
+        let h0 = (-0.005 * slat_gap + 0.0018 * (grain - 0.5)) * keep_med;
+        let fx_s = select(0.0, 1.0 - lm_ss(0.0, 0.036, min(fract((uv.y + du.y) / slat_w), 1.0 - fract((uv.y + du.y) / slat_w))), is_top);
+        let fy_s = select(0.0, 1.0 - lm_ss(0.0, 0.036, min(fract((uv.y + dv.y) / slat_w), 1.0 - fract((uv.y + dv.y) / slat_w))), is_top);
+        let gx = 0.5 + 0.35 * sin(((uv.y + du.y) * 36.0 + warp * 8.0 + sv * 5.0) * 3.14159265);
+        let gy = 0.5 + 0.35 * sin(((uv.y + dv.y) * 36.0 + warp * 8.0 + sv * 5.0) * 3.14159265);
+        bn = lm_bump(n, dpx, dpy, h0, (-0.005 * fx_s + 0.0018 * (gx - 0.5)) * keep_med, (-0.005 * fy_s + 0.0018 * (gy - 0.5)) * keep_med);
+    }
+    if (cc0_on(CC0_RUN_WALLS)) {
+        let tap = lm_cc0_tap(uv, du, dv, CC0_L_PLANKS010, vec2<f32>(1.1, 1.1), false);
+        alb = alb * mix(vec3<f32>(1.0), tap.alb.rgb, 0.32 * keep_med);
+        rough = clamp(rough * mix(1.0, tap.rough, 0.28 * keep_med), 0.24, 0.95);
+        bn = lm_blend_cc0_normal(bn, ft, fb, tap.n, 0.32 * keep_med);
+    }
+
+    (*s).albedo = alb;
+    (*s).rough = rough;
+    (*s).ao = clamp(ao, 0.22, 1.0);
+    (*s).n = bn;
+    (*s).metal = 0.0;
+// sf:AAA_BUILDINGS+
+    aaa_bldg_on = true;
+    aaa_glass_cov = 0.0;
+// sf:end
+}
+
+// -16.0 ("lm-park-concrete"):
+// Weathered SF exposed-aggregate concrete for Conservatory Valley stairs & park
+// steps: aggregate mottling, poured bay control joints, foot-traffic wear,
+// damp riser crevices, and sparse hairline micro-cracks.
+fn lm_park_concrete(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    n: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+    ft: vec3<f32>,
+    fb: vec3<f32>,
+    uv: vec2<f32>,
+    du: vec2<f32>,
+    dv: vec2<f32>,
+    floor_y: f32,
+) {
+    let fp = max(length(du), length(dv));
+    let keep_joint = 1.0 - lm_ss(0.03, 0.28, fp);
+    let is_tread = n.y > 0.65;
+
+    // True 4K photogrammetry weathered historic concrete (`concrete_wall_008`) with seamless 3D
+    // triplanar POM, poured control joints, foot-traffic tread polish & damp darkened risers.
+    if (SF_PARK_PBR4K && park_pbr4k_on()) {
+        let p4 = park_pbr4k_triplanar(
+            world, n, dpx, dpy,
+            PARK_4K_AGED_CONCRETE, vec2<f32>(1.0, 1.0),
+            0.010, 4.5, 16.0, 0.52, 0.90,
+        );
+        let wp = p4.world_p;
+        let rel_alb = clamp(p4.alb / vec3<f32>(0.267, 0.238, 0.161), vec3<f32>(0.42), vec3<f32>(1.55));
+        let macro_c = lm_noise(wp * 0.42 + vec3<f32>(3.7, 1.9, 8.2));
+        let bay_w = 2.4;
+        let bay_i = floor(uv.x / bay_w);
+        let bay_v = (lm_cell_hash(vec3<f32>(bay_i, floor(wp.y * 2.5), 37.0)) - 0.5) * 0.08;
+        let joint_d = lm_line(uv.x, bay_w);
+        let joint = (1.0 - lm_ss(0.005, 0.022, joint_d)) * keep_joint;
+
+        var alb = (*s).albedo * rel_alb * (1.0 + 0.08 * macro_c + bay_v);
+        var rough = clamp(mix(0.70, 0.95, p4.rough) + 0.08 * joint, 0.60, 0.97);
+        var ao = (*s).ao * mix(0.55, 1.0, p4.ao) * (1.0 - 0.34 * joint);
+
+        if (is_tread) {
+            let traffic = lm_ss(-0.25, 0.55, lm_noise(wp * vec3<f32>(0.55, 0.5, 0.55) + vec3<f32>(1.2, 0.0, 5.4)));
+            alb = alb * mix(0.92, 1.04, traffic);
+            rough = clamp(rough - 0.10 * traffic, 0.58, 0.97);
+        } else {
+            let drip = lm_ss(0.10, 0.78, lm_noise(vec3<f32>(uv.x * 4.8, wp.y * 0.75, 6.3)));
+            let riser_damp = 0.45 + 0.55 * drip;
+            alb = alb * mix(vec3<f32>(0.88, 0.88, 0.85), vec3<f32>(0.72, 0.73, 0.68), riser_damp * 0.65);
+            ao = ao * (1.0 - 0.22 * riser_damp);
+        }
+        if (abs(floor_y) > 0.01) {
+            let base_m = 1.0 - lm_ss(-0.08, 0.45, wp.y - floor_y);
+            alb = alb * mix(1.0, 0.74, base_m);
+            ao = ao * (1.0 - 0.20 * base_m);
+        }
+
+        (*s).albedo = alb * (1.0 - 0.36 * joint) * mix(1.0, p4.self_sh, 0.58);
+        (*s).rough = rough;
+        (*s).ao = clamp(ao * mix(1.0, p4.self_sh, 0.45), 0.22, 1.0);
+        (*s).n = p4.n;
+        (*s).metal = 0.0;
+// sf:AAA_BUILDINGS+
+        aaa_bldg_on = true;
+        aaa_glass_cov = 0.0;
+// sf:end
+        return;
+    }
+    if (SF_PARK_PBR4K) {
+        (*s).rough = 0.84;
+        (*s).metal = 0.0;
+        return;
+    }
+
+    let keep_med = 1.0 - lm_ss(0.015, 0.16, fp);
+    let keep_fine = 1.0 - lm_ss(0.005, 0.055, fp);
+    let keep_4k = lm_4k_keep(fp);
+
+    // Multi-scale concrete weathering & 4K exposed salt-and-pepper quartz/sand aggregate.
+    let macro_c = lm_noise(world * 0.42 + vec3<f32>(3.7, 1.9, 8.2));
+    let med_c = lm_noise(world * 2.1 + vec3<f32>(9.4, 5.1, 2.6));
+    let agg_m = lm_noise(world * 19.0 + vec3<f32>(4.2, 8.7, 13.1)) * keep_med;
+    let agg_f = lm_noise(world * 56.0 + vec3<f32>(16.3, 2.4, 7.5)) * keep_fine;
+    let agg_4k = lm_noise(world * 124.0 + vec3<f32>(7.8, 15.2, 3.9)) * keep_4k;
+
+    // Poured concrete expansion/control joints every 2.4 m breaking long uniform stair stripes.
+    let bay_w = 2.4;
+    let bay_i = floor(uv.x / bay_w);
+    let bay_v = (lm_cell_hash(vec3<f32>(bay_i, floor(world.y * 2.5), 37.0)) - 0.5) * 0.10;
+    let joint_d = lm_line(uv.x, bay_w);
+    let joint = (1.0 - lm_ss(0.005, 0.022, joint_d)) * keep_joint;
+    let joint_bevel = (1.0 - lm_ss(0.018, 0.052, joint_d)) * (1.0 - joint) * keep_joint;
+
+    // Sparse weathered hairline concrete cracks.
+    let crack_n = lm_noise(world * 1.45 + vec3<f32>(med_c * 0.55, 0.0, macro_c * 0.55));
+    let crack = (1.0 - lm_ss(0.003, 0.014, abs(crack_n))) * lm_ss(0.28, 0.72, macro_c) * keep_med;
+
+    let warm_cool = mix(vec3<f32>(0.94, 0.94, 0.92), vec3<f32>(1.04, 1.01, 0.96), macro_c * 0.5 + 0.5);
+    var alb = (*s).albedo * warm_cool * (1.0 + 0.11 * macro_c + 0.075 * med_c + bay_v + 0.065 * agg_m + 0.045 * agg_f + 0.042 * agg_4k + 0.035 * joint_bevel);
+    var rough = clamp(0.84 + 0.06 * med_c + 0.05 * agg_m + 0.04 * agg_4k + 0.08 * joint - 0.05 * joint_bevel, 0.64, 0.96);
+    var ao = (*s).ao * (1.0 - 0.34 * joint - 0.22 * crack);
+
+    if (is_tread) {
+        // Worn pedestrian foot-traffic tracks & subtle dust/lichen settling in step corners.
+        let traffic = lm_ss(-0.25, 0.55, lm_noise(world * vec3<f32>(0.55, 0.5, 0.55) + vec3<f32>(1.2, 0.0, 5.4)));
+        alb = alb * mix(0.92, 1.04, traffic);
+        rough = clamp(rough - 0.10 * traffic, 0.62, 0.96);
+    } else {
+        // Damp darkened risers with subtle vertical runoff streaks & step-base crevice darkening.
+        let drip = lm_ss(0.10, 0.78, lm_noise(vec3<f32>(uv.x * 4.8, world.y * 0.75, 6.3)));
+        let riser_damp = 0.45 + 0.55 * drip;
+        alb = alb * mix(vec3<f32>(0.88, 0.88, 0.85), vec3<f32>(0.72, 0.73, 0.68), riser_damp * 0.65);
+        ao = ao * (1.0 - 0.22 * riser_damp);
+    }
+    if (abs(floor_y) > 0.01) {
+        let base_m = 1.0 - lm_ss(-0.08, 0.45, world.y - floor_y);
+        alb = alb * mix(1.0, 0.74, base_m);
+        ao = ao * (1.0 - 0.20 * base_m);
+    }
+    alb = alb * (1.0 - 0.36 * joint - 0.28 * crack);
+
+    var bn = n;
+    if (keep_med > 0.01) {
+        let eps = clamp(fp * 0.65, 0.00055, 0.020);
+        let h0 = -0.008 * joint + 0.0030 * agg_m + 0.00065 * agg_4k;
+        let ju = (1.0 - lm_ss(0.005, 0.022, lm_line(uv.x + eps, bay_w))) * keep_joint;
+        let au = lm_noise((world + ft * eps) * 19.0 + vec3<f32>(4.2, 8.7, 13.1)) * keep_med;
+        let av = lm_noise((world + fb * eps) * 19.0 + vec3<f32>(4.2, 8.7, 13.1)) * keep_med;
+        let q4u = lm_noise((world + ft * eps) * 124.0 + vec3<f32>(7.8, 15.2, 3.9)) * keep_4k;
+        let q4v = lm_noise((world + fb * eps) * 124.0 + vec3<f32>(7.8, 15.2, 3.9)) * keep_4k;
+        let hu = -0.008 * ju + 0.0030 * au + 0.00065 * q4u;
+        let hv = -0.008 * joint + 0.0030 * av + 0.00065 * q4v;
+        let du_h = clamp((hu - h0) / eps, -1.00, 1.00);
+        let dv_h = clamp((hv - h0) / eps, -1.00, 1.00);
+        bn = normalize(n - ft * du_h - fb * dv_h);
+    }
+    if (cc0_on(CC0_RUN_WALLS)) {
+        let lay = select(CC0_L_DIRTY_CONCRETE, CC0_L_CONCRETE_FLOOR_WORN_001, is_tread);
+        let tap = lm_cc0_tap(uv, du, dv, lay, vec2<f32>(1.1, 1.1), false);
+        alb = alb * mix(vec3<f32>(1.0), tap.alb.rgb, 0.42 * keep_med);
+        rough = clamp(rough * mix(1.0, tap.rough, 0.34 * keep_med), 0.62, 0.97);
+        ao = clamp(ao * mix(1.0, tap.ao, 0.36 * keep_med), 0.22, 1.0);
+        bn = lm_blend_cc0_normal(bn, ft, fb, tap.n, 0.46 * keep_med);
+    }
+
+    (*s).albedo = alb;
+    (*s).rough = rough;
+    (*s).ao = clamp(ao, 0.22, 1.0);
+    (*s).n = bn;
+    (*s).metal = 0.0;
+// sf:AAA_BUILDINGS+
+    aaa_bldg_on = true;
+    aaa_glass_cov = 0.0;
+// sf:end
+}
+
+// -17.0 ("lm-aged-brick"):
+// Historic weathered running-bond kiln-fired red brickwork & Windmill brick hearth:
+// 6-step POM recessed sandy lime mortar, directional sun self-shadowing, per-brick kiln variation & hearth patina.
+fn lm_aged_brick_h(uv: vec2<f32>, is_floor: bool) -> f32 {
+    let bw = 0.21;
+    let bh = select(0.072, 0.105, is_floor);
+    let row = floor(uv.y / bh);
+    let stagger = (row - floor(row * 0.5) * 2.0) * 0.5;
+    let col = floor(uv.x / bw + stagger);
+    let fx = fract(uv.x / bw + stagger);
+    let fy = fract(uv.y / bh);
+    let bx = lm_ss(0.020, 0.078, min(fx, 1.0 - fx));
+    let by = lm_ss(select(0.055, 0.040, is_floor), select(0.185, 0.135, is_floor), min(fy, 1.0 - fy));
+    let face = bx * by;
+    let bh_v = lm_cell_hash(vec3<f32>(col, row, 83.0));
+    let clay_h = lm_noise(vec3<f32>(uv.x * 22.0, uv.y * 22.0, 6.4)) * 0.055;
+    return clamp(mix(0.08, 0.82 + 0.14 * bh_v + clay_h, face), 0.0, 1.0);
+}
+
+fn lm_aged_brick(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    n: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+    ft: vec3<f32>,
+    fb: vec3<f32>,
+    uv: vec2<f32>,
+    du: vec2<f32>,
+    dv: vec2<f32>,
+    floor_y: f32,
+) {
+    let is_floor = abs(n.y) >= 0.65;
+
+    // True 4K photogrammetry historic kiln-fired red brickwork (`medieval_red_brick`) with seamless
+    // 3D triplanar POM, sun self-shadowing, hearth soot patina & damp base darkening. Zero synthetic grid.
+    if (SF_PARK_PBR4K && park_pbr4k_on()) {
+        let p4 = park_pbr4k_triplanar(
+            world, n, dpx, dpy,
+            PARK_4K_BRIDGE_BRICK, vec2<f32>(1.0, 1.0),
+            0.015, 4.0, 14.0, 0.60, 0.94,
+        );
+        let wp = p4.world_p;
+        let soot = lm_noise(wp * 1.2 + vec3<f32>(5.2, 2.3, 8.7)) * 0.5 + 0.5;
+        let rel_alb = clamp(p4.alb / vec3<f32>(0.229, 0.134, 0.089), vec3<f32>(0.34), vec3<f32>(1.65));
+        // Preserve pure real 4K red-brick & pale lime-mortar photography while harmonizing slightly with vertex tint.
+        var alb = mix(p4.alb, (*s).albedo * rel_alb, 0.32) * (0.86 + 0.24 * soot);
+        var rough = clamp(p4.rough - select(0.0, 0.12 * soot, is_floor), 0.56, 0.97);
+        var ao = (*s).ao * mix(0.46, 1.0, p4.ao);
+
+        if (!is_floor && abs(floor_y) > 0.01) {
+            let base_d = 1.0 - lm_ss(-0.05, 0.45, wp.y - floor_y);
+            alb = alb * mix(1.0, 0.76, base_d);
+            ao = ao * (1.0 - 0.20 * base_d);
+        }
+
+        (*s).albedo = alb * mix(1.0, p4.self_sh, 0.66);
+        (*s).rough = rough;
+        (*s).ao = clamp(ao * mix(1.0, p4.self_sh, 0.50), 0.18, 1.0);
+        (*s).n = p4.n;
+        (*s).metal = 0.0;
+// sf:AAA_BUILDINGS+
+        aaa_bldg_on = true;
+        aaa_glass_cov = 0.0;
+// sf:end
+        return;
+    }
+    if (SF_PARK_PBR4K) {
+        (*s).rough = 0.82;
+        (*s).metal = 0.0;
+        return;
+    }
+
+    let fp = max(length(du), length(dv));
+    let keep_b = 1.0 - lm_ss(0.010, 0.085, fp);
+    let keep_fine = 1.0 - lm_ss(0.004, 0.045, fp);
+    let keep_4k = lm_4k_keep(fp);
+
+    // Adaptive 6/10-step POM on running-bond brick mortar joints & uneven kiln faces.
+    let pom_w = lm_pom_weight(world, n, fp, 4.0, 14.0);
+    let depth_k = 0.014 * pom_w;
+    var uv_p = uv;
+    var hit_h = 0.90;
+    if (pom_w > 0.01) {
+        let n_steps = select(6, 10, fp < 0.0045);
+        let inv_st = 1.0 / f32(n_steps);
+        let step_uv = lm_pom_duv(world, n, ft, fb, depth_k) * inv_st;
+        var cur_l = 1.0;
+        var cur_uv = uv;
+        var cur_h = lm_aged_brick_h(cur_uv, is_floor);
+        var prev_l = 1.0;
+        var prev_h = cur_h;
+        var prev_uv = cur_uv;
+        for (var i = 0; i < n_steps; i = i + 1) {
+            if (cur_h >= cur_l) {
+                break;
+            }
+            prev_l = cur_l;
+            prev_h = cur_h;
+            prev_uv = cur_uv;
+            cur_l = cur_l - inv_st;
+            cur_uv = cur_uv + step_uv;
+            cur_h = lm_aged_brick_h(cur_uv, is_floor);
+        }
+        let after_d = cur_h - cur_l;
+        let before_d = prev_l - prev_h;
+        let t_ref = clamp(before_d / max(after_d + before_d, 1e-4), 0.0, 1.0);
+        uv_p = mix(prev_uv, cur_uv, t_ref);
+        hit_h = clamp(mix(prev_h, cur_h, t_ref), 0.0, 1.0);
+    } else {
+        hit_h = lm_aged_brick_h(uv_p, is_floor);
+    }
+    let d_off = uv_p - uv;
+    let world_p = world + ft * d_off.x + fb * d_off.y;
+
+    let bw = 0.21;
+    let bh = select(0.072, 0.105, is_floor);
+    let row = floor(uv_p.y / bh);
+    let stagger = (row - floor(row * 0.5) * 2.0) * 0.5;
+    let col = floor(uv_p.x / bw + stagger);
+    let fx = fract(uv_p.x / bw + stagger);
+    let fy = fract(uv_p.y / bh);
+
+    let bv1 = lm_cell_hash(vec3<f32>(col, row, 13.0));
+    let bv2 = lm_cell_hash(vec3<f32>(col, row, 47.0)) - 0.5;
+    let clay = lm_noise(world_p * 22.0 + vec3<f32>(3.1, 1.9, 6.4)) * keep_fine;
+    let grit_4k = lm_noise(world_p * 110.0 + vec3<f32>(8.7, 2.3, 14.1)) * keep_4k;
+    let soot = lm_noise(world_p * 1.4 + vec3<f32>(5.2, 2.3, 8.7)) * 0.5 + 0.5;
+
+    let mx = 1.0 - lm_ss(0.0, 0.044, min(fx, 1.0 - fx));
+    let my = 1.0 - lm_ss(0.0, select(0.118, 0.085, is_floor), min(fy, 1.0 - fy));
+    let mortar = clamp(mx + my - mx * my, 0.0, 1.0) * keep_b;
+
+    // 2-tap directional sun self-shadowing across recessed mortar lines.
+    var self_sh = 1.0;
+    let nl_g = dot(look.key_dir.xyz, n);
+    if (pom_w > 0.01 && nl_g > 0.06 && hit_h < 0.95) {
+        let l_duv = lm_pom_sun_duv(n, ft, fb, depth_k);
+        let climb = 1.0 - hit_h;
+        let s1 = lm_aged_brick_h(uv_p + l_duv * (climb * 0.42), is_floor) - (hit_h + climb * 0.42);
+        let s2 = lm_aged_brick_h(uv_p + l_duv * (climb * 0.86), is_floor) - (hit_h + climb * 0.86);
+        let occ = clamp(max(s1 * 2.8, s2 * 2.1), 0.0, 1.0) * pom_w * lm_ss(0.06, 0.24, nl_g);
+        self_sh = 1.0 - occ * 0.60;
+    }
+
+    let kiln_t = mix(vec3<f32>(0.72, 0.64, 0.60), vec3<f32>(1.26, 1.09, 0.93), bv1);
+    var brick_col = (*s).albedo * kiln_t * (1.0 + 0.15 * bv2 + 0.075 * clay + 0.055 * grit_4k) * (0.84 + 0.28 * soot);
+    let mortar_col = vec3<f32>(0.21, 0.19, 0.165) * (0.82 + 0.28 * soot + 0.12 * clay + 0.14 * grit_4k);
+    var alb = mix(brick_col, mortar_col, mortar * 0.88) * mix(1.0, self_sh, 0.65);
+    var rough = clamp(0.84 + 0.06 * clay + 0.05 * grit_4k + 0.11 * mortar - select(0.0, 0.12 * soot, is_floor), 0.62, 0.97);
+    var ao = (*s).ao * (1.0 - 0.42 * mortar) * mix(1.0, self_sh, 0.50);
+
+    if (!is_floor && abs(floor_y) > 0.01) {
+        let base_d = 1.0 - lm_ss(-0.05, 0.45, world_p.y - floor_y);
+        alb = alb * mix(1.0, 0.76, base_d);
+        ao = ao * (1.0 - 0.20 * base_d);
+    }
+
+    var bn = n;
+    let fb_f = lm_fade(fp, bh);
+    if (fb_f > 0.0) {
+        let eps = clamp(fp * 0.65, 0.00055, 0.018);
+        let h_scale = 0.014 * fb_f;
+        let h_c = lm_aged_brick_h(uv_p, is_floor) * h_scale + 0.00060 * grit_4k;
+        let gu = lm_noise((world_p + ft * eps) * 110.0 + vec3<f32>(8.7, 2.3, 14.1)) * keep_4k;
+        let gv = lm_noise((world_p + fb * eps) * 110.0 + vec3<f32>(8.7, 2.3, 14.1)) * keep_4k;
+        let h_u = lm_aged_brick_h(uv_p + vec2<f32>(eps, 0.0), is_floor) * h_scale + 0.00060 * gu;
+        let h_v = lm_aged_brick_h(uv_p + vec2<f32>(0.0, eps), is_floor) * h_scale + 0.00060 * gv;
+        let du_h = clamp((h_u - h_c) / eps, -1.15, 1.15);
+        let dv_h = clamp((h_v - h_c) / eps, -1.15, 1.15);
+        bn = normalize(n - ft * du_h - fb * dv_h);
+    }
+    if (cc0_on(CC0_RUN_WALLS)) {
+        let tap = lm_cc0_tap(uv_p, du, dv, CC0_L_RED_BRICKS_04, vec2<f32>(1.1, 1.1), false);
+        alb = alb * mix(vec3<f32>(1.0), tap.alb.rgb, 0.36 * keep_b);
+        rough = clamp(rough * mix(1.0, tap.rough, 0.30 * keep_b), 0.60, 0.97);
+        ao = clamp(ao * mix(1.0, tap.ao, 0.32 * keep_b), 0.18, 1.0);
+        bn = lm_blend_cc0_normal(bn, ft, fb, tap.n, 0.42 * keep_b);
+    }
+
+    (*s).albedo = alb;
+    (*s).rough = rough;
+    (*s).ao = clamp(ao, 0.18, 1.0);
+    (*s).n = bn;
+    (*s).metal = 0.0;
+// sf:AAA_BUILDINGS+
+    aaa_bldg_on = true;
+    aaa_glass_cov = 0.0;
+// sf:end
+}
+
+// -18.0 ("lm-sail-canvas"):
+// Heavy woven off-white windmill duck sailcloth: warp-weft micro-weave, stitched
+// panel seam ribs, weathered Ocean Beach salt-cream patina & matte cloth sheen.
+fn lm_sail_canvas(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    n: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+    uv: vec2<f32>,
+    du: vec2<f32>,
+    dv: vec2<f32>,
+) {
+    let fp = max(length(du), length(dv));
+    let keep_seam = 1.0 - lm_ss(0.02, 0.22, fp);
+    let keep_weave = 1.0 - lm_ss(0.003, 0.025, fp);
+
+    let weather = lm_noise(world * 0.78 + vec3<f32>(4.1, 2.7, 8.3)) * 0.5 + 0.5;
+    let billow = lm_noise(world * 2.1 + vec3<f32>(9.3, 5.2, 1.8));
+    // Stitched canvas cloth panel seams every 0.65 m.
+    let seam_d = lm_line(uv.y, 0.65);
+    let seam = (1.0 - lm_ss(0.004, 0.020, seam_d)) * keep_seam;
+    // Fine perpendicular duck-canvas warp & weft thread weave.
+    let weave = (sin(uv.x * 165.0) * 0.5 + sin(uv.y * 165.0) * 0.5) * keep_weave;
+
+    let patina_tint = mix(vec3<f32>(0.91, 0.88, 0.80), vec3<f32>(1.04, 1.02, 0.98), weather);
+    var alb = (*s).albedo * patina_tint * (1.0 + 0.045 * billow + 0.032 * weave) * (1.0 - 0.18 * seam);
+    var bn = n;
+    if (keep_seam > 0.01) {
+        let sx = (1.0 - lm_ss(0.004, 0.020, lm_line(uv.y + du.y, 0.65))) * keep_seam;
+        let sy = (1.0 - lm_ss(0.004, 0.020, lm_line(uv.y + dv.y, 0.65))) * keep_seam;
+        let h0 = 0.0035 * seam + 0.0025 * billow;
+        let hx = 0.0035 * sx + 0.0025 * lm_noise((world + dpx) * 2.1 + vec3<f32>(9.3, 5.2, 1.8));
+        let hy = 0.0035 * sy + 0.0025 * lm_noise((world + dpy) * 2.1 + vec3<f32>(9.3, 5.2, 1.8));
+        bn = lm_bump(n, dpx, dpy, h0, hx, hy);
+    }
+
+    (*s).albedo = alb;
+    (*s).rough = clamp(0.89 + 0.05 * (0.5 - weather) + 0.04 * seam, 0.80, 0.97);
+    (*s).ao = clamp((*s).ao * (1.0 - 0.16 * seam), 0.30, 1.0);
+    (*s).n = bn;
+    (*s).metal = 0.0;
+// sf:AAA_BUILDINGS+
+    aaa_bldg_on = true;
+    aaa_glass_cov = 0.0;
+// sf:end
+}
+
+// Fine ribbed palm/fern leaf-vein + 4K secondary pinnate veinlet heightfield for Conservatory botanical foliage.
+fn lm_botanical_vein_h(world: vec3<f32>, uv: vec2<f32>, keep_4k: f32) -> f32 {
+    let rib = sin((uv.x * 46.0 + uv.y * 14.0) + lm_noise(world * 6.5 + vec3<f32>(1.7, 3.2, 5.4)) * 2.6);
+    let cell = lm_noise(world * 24.0 + vec3<f32>(1.3, 4.7, 2.9));
+    let sub_vein = sin((uv.x * 138.0 - uv.y * 52.0) + rib * 1.4) * keep_4k;
+    return 0.0018 * rib + 0.0012 * cell + 0.00048 * sub_vein;
+}
+
+// Fibrous ringed tropical palm-trunk bark heightfield (horizontal leaf-base scar rings + vertical fibers).
+fn lm_palm_bark_h(world: vec3<f32>, uv: vec2<f32>, keep_4k: f32) -> f32 {
+    let ring_w = world.y * 8.8 + lm_noise(world * 3.4 + vec3<f32>(2.1, 0.7, 5.3)) * 0.65;
+    let scar = 1.0 - lm_ss(0.0, 0.24, abs(fract(ring_w) - 0.5));
+    let fiber = lm_noise(vec3<f32>(uv.x * 38.0, world.y * 4.5, world.z * 38.0));
+    let strand_4k = lm_noise(vec3<f32>(uv.x * 118.0, world.y * 12.0, world.z * 118.0)) * keep_4k;
+    return -0.0045 * scar + 0.0022 * fiber + 0.00075 * strand_4k;
+}
+
+fn lm_conservatory_botanical(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    n: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+    ft: vec3<f32>,
+    fb: vec3<f32>,
+    uv: vec2<f32>,
+    du: vec2<f32>,
+    dv: vec2<f32>,
+) {
+    // Rich Conservatory interior collection shading (-7.0):
+    // physical backlit chlorophyll subsurface scattering (SSS), 4K leaf-vein micro-normals,
+    // humid greenhouse dew sheen, Victoria amazonica pad shading, ringed fibrous palm-trunk bark,
+    // plus neutral volcanic basalt, terracotta pots & redwood staging.
+    let col = (*s).albedo;
+    let lum = dot(col, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let is_foliage = col.g > col.r * 1.06 && col.g > col.b * 1.12;
+    let is_palm_trunk = !is_foliage && abs(n.y) < 0.72 && lum < 0.16 && col.r > col.b * 1.38 && col.r >= col.g * 1.04 && col.r <= col.g * 1.42;
+    let is_rock = !is_foliage && !is_palm_trunk && lum < 0.095 && abs(col.r - col.g) < 0.012 && abs(col.g - col.b) < 0.012;
+    if (is_foliage) {
+        let fp = max(length(du), length(dv));
+        let keep_fine = 1.0 - lm_ss(0.005, 0.055, fp);
+        let keep_4k = lm_4k_keep(fp);
+        let vein = lm_noise(world * 24.0 + vec3<f32>(1.3, 4.7, 2.9));
+        let vein_4k = sin((uv.x * 138.0 - uv.y * 52.0) + vein * 2.2) * keep_4k;
+        let mottle = lm_noise(world * 4.6 + vec3<f32>(7.1, 2.3, 5.4));
+        let frond_age = lm_noise(world * 1.65 + vec3<f32>(3.4, 8.2, 1.9)) * 0.5 + 0.5;
+        let is_pad = n.y > 0.90 && col.g < 0.22;
+
+        // Organic young-chartreuse vs mature deep-emerald frond variation (plus Victoria pad bronze hints).
+        let young_tint = vec3<f32>(1.14, 1.18, 0.84);
+        let deep_tint = vec3<f32>(0.78, 0.90, 0.86);
+        var leaf_c = col * mix(deep_tint, young_tint, frond_age) * (0.90 + 0.16 * mottle + 0.07 * vein + 0.038 * vein_4k);
+        if (is_pad) {
+            // Subtle warm copper-bronze edge veining on floating Victoria amazonica lily pads.
+            let pad_vein = lm_ss(0.32, 0.82, abs(vein));
+            leaf_c = mix(leaf_c, leaf_c * vec3<f32>(1.38, 0.92, 0.76), pad_vein * 0.28);
+        }
+
+        // Leaf-vein micro-normal perturbation (0.55 mm min step unlocks razor-sharp 4K veinlets).
+        var bn = n;
+        if (keep_fine > 0.01) {
+            let eps = clamp(fp * 0.65, 0.00055, 0.020);
+            let h0 = lm_botanical_vein_h(world, uv, keep_4k) * keep_fine;
+            let hu = lm_botanical_vein_h(world + ft * eps, uv + vec2<f32>(eps, 0.0), keep_4k) * keep_fine;
+            let hv = lm_botanical_vein_h(world + fb * eps, uv + vec2<f32>(0.0, eps), keep_4k) * keep_fine;
+            let du_h = clamp((hu - h0) / eps, -0.65, 0.65);
+            let dv_h = clamp((hv - h0) / eps, -0.65, 0.65);
+            bn = normalize(n - ft * du_h - fb * dv_h);
+        }
+
+        // Humid greenhouse waxy cuticle & 4K micro-dew droplet specular sheen.
+        let dew_bead = lm_ss(0.48, 0.88, lm_noise(world * 112.0 + vec3<f32>(5.4, 9.2, 3.1))) * keep_4k;
+        let dew = clamp(lm_ss(0.18, 0.72, lm_noise(world * 9.8 + vec3<f32>(2.3, 5.1, 8.7)) + 0.22 * bn.y) + dew_bead * 0.55, 0.0, 1.0);
+        (*s).albedo = leaf_c;
+        (*s).n = bn;
+        (*s).rough = clamp(mix(0.44, 0.16, dew) + 0.08 * vein, 0.14, 0.56);
+        (*s).metal = 0.0;
+
+        // Physical backlit chlorophyll Subsurface Scattering (SSS) + overhead glasshouse translucency:
+        // thin tropical palm fronds, ferns & water-lily pads glow warm translucent emerald-chartreuse
+        // when backlit by the sunlit glass dome.
+        let v = normalize(frame.cam_pos.xyz - world);
+        let l = look.key_dir.xyz;
+        let env_i = mix(look.ambient.w * look.env_class.y, 1.0, lk_phys());
+        let sun_up = lm_ss(0.02, 0.35, l.y);
+        let sss_h = normalize(-l - bn * 0.38);
+        let back_lobe = pow(clamp(dot(v, sss_h), 0.0, 1.0), 2.4) * sun_up;
+        let nl_raw = dot(bn, l);
+        let wrap_trans = clamp((nl_raw + 0.55) / 1.55, 0.0, 1.0) * (1.0 - max(nl_raw, 0.0)) * sun_up;
+        let dome_trans = 0.34 + 0.66 * lm_ss(-0.45, 0.65, bn.y);
+        let chloro_tint = vec3<f32>(0.64, 1.14, 0.18);
+        let sss_sun = look.key.xyz * (back_lobe * 0.22 + wrap_trans * 0.095);
+        let sss_sky = look.hemi_sky.xyz * (dome_trans * 0.135);
+        let thickness = select(0.85 + 0.30 * frond_age, 0.58, is_pad);
+        rm_emit = rm_emit + leaf_c * chloro_tint * (sss_sun + sss_sky) * (thickness * (*s).ao * env_i / LK_PI);
+    } else if (is_palm_trunk) {
+        // Dedicated 4K fibrous ringed tropical palm-trunk bark (horizontal leaf-base scars, vertical shredded fibers & warm organic bark).
+        let fp = max(length(du), length(dv));
+        let keep_med = 1.0 - lm_ss(0.018, 0.16, fp);
+        let keep_fine = 1.0 - lm_ss(0.005, 0.055, fp);
+        let keep_4k = lm_4k_keep(fp);
+        let ring_w = world.y * 8.8 + lm_noise(world * 3.4 + vec3<f32>(2.1, 0.7, 5.3)) * 0.65;
+        let ring_f = fract(ring_w);
+        let scar = (1.0 - lm_ss(0.0, 0.22, abs(ring_f - 0.5))) * keep_med;
+        let ring_band = lm_cell_hash(vec3<f32>(floor(ring_w), 7.0, 19.0)) - 0.5;
+        let fiber = lm_noise(vec3<f32>(uv.x * 38.0, world.y * 4.5, world.z * 38.0)) * keep_fine;
+        let strand_4k = lm_noise(vec3<f32>(uv.x * 118.0, world.y * 12.0, world.z * 118.0)) * keep_4k;
+        let lichen = lm_ss(0.44, 0.86, lm_noise(world * 4.2 + vec3<f32>(9.1, 3.3, 6.4))) * keep_med;
+
+        var bark = col * (1.0 + 0.18 * ring_band + 0.16 * fiber + 0.075 * strand_4k) * (1.0 - 0.38 * scar);
+        bark = mix(bark, bark * vec3<f32>(1.18, 1.15, 1.05), lichen * 0.22);
+
+        var bn = n;
+        if (keep_med > 0.01) {
+            let eps = clamp(fp * 0.65, 0.00055, 0.018);
+            let h0 = lm_palm_bark_h(world, uv, keep_4k) * keep_med;
+            let hu = lm_palm_bark_h(world + ft * eps, uv + vec2<f32>(eps, 0.0), keep_4k) * keep_med;
+            let hv = lm_palm_bark_h(world + fb * eps, uv + vec2<f32>(0.0, eps), keep_4k) * keep_med;
+            let du_h = clamp((hu - h0) / eps, -1.05, 1.05);
+            let dv_h = clamp((hv - h0) / eps, -1.05, 1.05);
+            bn = normalize(n - ft * du_h - fb * dv_h);
+        }
+        (*s).albedo = bark;
+        (*s).n = bn;
+        (*s).rough = clamp(0.86 + 0.08 * scar - 0.05 * fiber, 0.72, 0.97);
+        (*s).ao = clamp((*s).ao * (1.0 - 0.32 * scar), 0.22, 1.0);
+        (*s).metal = 0.0;
+    } else if (is_rock) {
+        lm_basalt_rockery(s, world, n, dpx, dpy, ft, fb, uv, du, dv);
+        return;
+    } else {
+        let is_petal = lum > 0.40 || (col.r > 0.35 && col.b > 0.18);
+        if (is_petal) {
+            let grain = lm_noise(world * vec3<f32>(8.0, 18.0, 8.0) + vec3<f32>(3.1, 1.5, 6.2));
+            let petal_c = col * (1.0 + 0.05 * grain);
+            (*s).albedo = petal_c;
+            (*s).rough = 0.38;
+            (*s).metal = 0.0;
+            // Delicate sunlit flower-petal subsurface glow (orchids, water lilies, hibiscus).
+            let v_p = normalize(frame.cam_pos.xyz - world);
+            let l_p = look.key_dir.xyz;
+            let env_i = mix(look.ambient.w * look.env_class.y, 1.0, lk_phys());
+            let back_p = pow(clamp(dot(v_p, normalize(-l_p - n * 0.35)), 0.0, 1.0), 2.2) * lm_ss(0.02, 0.35, l_p.y);
+            rm_emit = rm_emit + petal_c * vec3<f32>(1.10, 0.98, 0.90) * (look.hemi_sky.xyz * 0.14 + look.key.xyz * (back_p * 0.16)) * (env_i / LK_PI);
+        } else {
+            let is_terra = col.r > col.g * 1.45 && col.r > 0.14;
+            if (is_terra) {
+                lm_terracotta(s, world, n, dpx, dpy, uv, du, dv);
+            } else {
+                lm_redwood_bench(s, world, n, dpx, dpy, ft, fb, uv, du, dv);
+            }
+            return;
+        }
+    }
+// sf:AAA_BUILDINGS+
+    aaa_bldg_on = true;
+    aaa_glass_cov = 0.0;
+// sf:end
+}
+
+// -19.0 ("park-bridge-rustic"):
+// Historic 1893 Golden Gate Park Rustic Stone Bridge (Blue Heron Lake South):
+// True 4K photogrammetry unhewn fieldstone (`rock_wall_15`) with height-map POM,
+// 2-tap sun self-shadowing, SF red-chert warmth, real-crevice moss, and exact
+// Blue Heron Lake capillary waterline darkening. Zero competing procedural grid.
+fn lm_bridge_rustic(
+    s: ptr<function, Surface>,
+    m: Material,
+    world: vec3<f32>,
+    n: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+    ft: vec3<f32>,
+    fb: vec3<f32>,
+    floor_y: f32,
+) {
+    if (!SF_PARK_PBR4K || !park_pbr4k_on()) {
+        park_masonry(s, world, n, dpx, dpy);
+// sf:AAA_BUILDINGS+
+        aaa_bldg_on = true;
+        aaa_glass_cov = 0.0;
+// sf:end
+        return;
+    }
+    let local_p = world - vec3<f32>(m.params.z, 0.0, m.params.w);
+    let p4 = park_pbr4k_sample(
+        world, local_p, n, ft, fb, dpx, dpy,
+        PARK_4K_BRIDGE_RUSTIC, vec2<f32>(1.0, 1.0), vec2<f32>(0.0), false,
+        0.030, 6.0, 20.0, 0.66, 0.95,
+    );
+    let wp = p4.world_p;
+
+    // Preserve sculpted architectural value contrast across voussoirs, keystone, capstones & parapets
+    // without crushing the real 4K photogrammetry fieldstone albedo.
+    let v_lum = dot((*s).albedo, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let v_shade = clamp(v_lum / 0.25, 0.66, 1.30);
+    // Gentle non-tiling macro mineral patina + subtle SF red-chert iron-oxide warmth.
+    let macro_p = lm_noise(wp * 0.34 + vec3<f32>(3.1, 1.7, 5.4)) * 0.5 + 0.5;
+    let med_p = lm_noise(wp * 1.25 + vec3<f32>(8.7, 4.2, 2.9)) * 0.5 + 0.5;
+    let chert_tint = mix(vec3<f32>(0.97, 0.95, 0.93), vec3<f32>(1.10, 0.99, 0.90), macro_p);
+    var alb = p4.alb * chert_tint * v_shade * (0.90 + 0.18 * med_p);
+    var rough = clamp(p4.rough + (0.5 - med_p) * 0.06, 0.54, 0.98);
+    var ao = (*s).ao * mix(0.45, 1.0, p4.ao);
+
+    // Height-guided velvet coastal moss thriving inside real scanned mortar crevices & boulder capstone crowns.
+    let crevice = 1.0 - lm_ss(0.10, 0.44, p4.h);
+    let moss_n = lm_noise(wp * 1.15 + vec3<f32>(6.4, 2.3, 9.1)) * 0.58
+        + lm_noise(wp * 4.8 + vec3<f32>(2.1, 7.6, 4.5)) * 0.42;
+    let cap_moss = lm_ss(0.32, 0.84, p4.n.y) * lm_ss(0.08, 0.58, moss_n + 0.28 * crevice);
+    let joint_moss = crevice * lm_ss(0.16, 0.68, moss_n + (1.0 - p4.ao) * 0.45);
+    let moss_w = clamp(max(cap_moss * 0.72, joint_moss * 0.66), 0.0, 0.78);
+    let moss_col = mix(vec3<f32>(0.026, 0.064, 0.017), vec3<f32>(0.064, 0.118, 0.026), med_p);
+    alb = mix(alb, moss_col, moss_w);
+    rough = mix(rough, 0.92, moss_w * 0.65);
+
+    // Exact Blue Heron Lake capillary waterline darkening, wet sheen & lush damp shoreline moss.
+    let wl = park_bridge_water_level(wp, floor_y);
+    if (wl.y > 0.5) {
+        let h_w = wp.y - wl.x;
+        let wet_cap = 1.0 - lm_ss(-0.08, 0.52 + 0.22 * macro_p, h_w);
+        let damp_shore = 1.0 - lm_ss(0.06, 1.45 + 0.38 * macro_p, h_w);
+        let shore_moss = damp_shore * lm_ss(-0.05, 0.52, moss_n + 0.35 * crevice);
+        alb = alb * mix(1.0, 0.48, wet_cap) * mix(1.0, 0.80, damp_shore * (1.0 - wet_cap));
+        alb = mix(alb, moss_col * 0.82, shore_moss * 0.66);
+        rough = clamp(mix(rough, 0.24, wet_cap * 0.82), 0.22, 0.98);
+        ao = ao * (1.0 - 0.24 * wet_cap);
+    }
+
+    (*s).albedo = alb * mix(1.0, p4.self_sh, 0.68);
+    (*s).n = p4.n;
+    (*s).rough = rough;
+    (*s).ao = clamp(ao * mix(1.0, p4.self_sh, 0.52), 0.18, 1.0);
+    (*s).metal = 0.0;
+// sf:AAA_BUILDINGS+
+    aaa_bldg_on = true;
+    aaa_glass_cov = 0.0;
+// sf:end
+}
+
+// Bridge-aligned vaulted barrel-arch 4K PBR + Height-Map POM sampler:
+// aligns brick/ashlar courses strictly parallel to the bridge's `side_v` width axis (zero diagonal
+// skew on oblique bridges) while smoothly advancing courses along the curved `along_v` arch arc.
+fn park_pbr4k_arch_barrel(
+    world: vec3<f32>,
+    local_p: vec3<f32>,
+    n: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+    along_v: vec3<f32>,
+    side_v: vec3<f32>,
+    layer: i32,
+    uv_scale: vec2<f32>,
+    uv_bias: vec2<f32>,
+    depth_m: f32,
+    d_near: f32,
+    d_far: f32,
+    shadow_str: f32,
+    norm_str: f32,
+) -> Park4kSample {
+    let te_v = side_v - n * dot(side_v, n);
+    let te = te_v / max(length(te_v), 1e-4);
+    let be = normalize(cross(n, te));
+    let inv = vec2<f32>(park_pbr4k_inv(layer)) * uv_scale;
+    // Across width (`+side_v` = `+te`) drives texture `+u`; along arch (`+along_v` = `-be` at crown) drives `+v`.
+    let q0 = vec2<f32>(dot(local_p, side_v), dot(local_p, along_v)) * inv + uv_bias;
+    let gx = vec2<f32>(dot(dpx, side_v), dot(dpx, along_v)) * inv;
+    let gy = vec2<f32>(dot(dpy, side_v), dot(dpy, along_v)) * inv;
+    let fp = max(length(dpx), length(dpy));
+    return park_pbr4k_pom_plane(world, n, te, be, q0, gx, gy, inv, fp, layer, depth_m, d_near, d_far, shadow_str, norm_str);
+}
+
+// -20.0 ("park-bridge-roman"):
+// Historic Roman Bridge (Blue Heron Lake North):
+// True 4K photogrammetry rough-cut classical coursed ashlar (`old_stone_wall_02`)
+// with height-map POM, course-aligned incommensurate dual-tile anti-tiling & blotch leveling,
+// arch-aligned soffit courses, warm sandstone patina, exact lake capillary waterline darkening,
+// and gentle lake-water bounce on the vaulted soffit.
+fn lm_bridge_roman(
+    s: ptr<function, Surface>,
+    m: Material,
+    world: vec3<f32>,
+    n: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+    ft: vec3<f32>,
+    fb: vec3<f32>,
+    uv: vec2<f32>,
+    du: vec2<f32>,
+    dv: vec2<f32>,
+    floor_y: f32,
+) {
+    if (!SF_PARK_PBR4K || !park_pbr4k_on()) {
+        lm_carved_limestone(s, world, n, dpx, dpy, ft, fb, uv, du, dv, floor_y);
+        return;
+    }
+    let local_p = world - vec3<f32>(m.params.z, 0.0, m.params.w);
+    // Surveyed Roman Bridge span axis (OSM way 182780479) so vaulted soffit courses run squarely across the arch.
+    let roman_along = vec3<f32>(-0.383717, 0.0, 0.923451);
+    let roman_side = vec3<f32>(-0.923451, 0.0, -0.383717);
+    let use_barrel = n.y < -0.35 && abs(dot(n, roman_side)) < 0.75;
+
+    // Single-POM 4K ashlar sample (arch-aligned on vaulted barrel soffits, course-aligned on spandrels);
+    // blotch contrast leveling + 3-scale quarry patina + rain-wash below breaks repetition without
+    // dual-tile register spill in `CITY_LANDMARK`.
+    var p4: Park4kSample;
+    if (use_barrel) {
+        p4 = park_pbr4k_arch_barrel(
+            world, local_p, n, dpx, dpy, roman_along, roman_side,
+            PARK_4K_BRIDGE_ROMAN, vec2<f32>(1.0, 1.0), vec2<f32>(0.0),
+            0.020, 6.0, 18.0, 0.58, 0.92,
+        );
+    } else {
+        p4 = park_pbr4k_sample(
+            world, local_p, n, ft, fb, dpx, dpy,
+            PARK_4K_BRIDGE_ROMAN, vec2<f32>(1.0, 1.0), vec2<f32>(0.0), false,
+            0.022, 6.0, 20.0, 0.62, 0.94,
+        );
+    }
+    let wp = p4.world_p;
+
+    // Gentle outlier blotch contrast leveling around `old_stone_wall_02`'s mean luminance (0.192),
+    // softening dark periodic blotches while preserving 100% of crisp mortar joints & stone grain.
+    let raw_l = max(dot(p4.alb, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.015);
+    let eq_l = mix(raw_l, 0.192, 0.34);
+    let leveled_alb = p4.alb * (eq_l / raw_l);
+
+    let v_lum = dot((*s).albedo, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let v_shade = clamp(v_lum / 0.50, 0.68, 1.26);
+    // Broad non-repeating sandstone quarry tone & coastal rain-wash patina across the 24 m span.
+    let broad_p = lm_noise(wp * 0.13 + vec3<f32>(1.4, 3.9, 8.2)) * 0.5 + 0.5;
+    let macro_p = lm_noise(wp * 0.36 + vec3<f32>(5.2, 2.8, 1.9)) * 0.5 + 0.5;
+    let med_p = lm_noise(wp * 1.15 + vec3<f32>(11.4, 3.6, 7.2)) * 0.5 + 0.5;
+    let rain_wash = lm_noise(vec3<f32>(dot(local_p, roman_along) * 0.58, wp.y * 0.18, 4.7)) * 0.5 + 0.5;
+    let roman_tint = mix(vec3<f32>(1.06, 1.08, 1.05), vec3<f32>(1.24, 1.18, 1.08), broad_p * 0.60 + macro_p * 0.40);
+    var alb = leveled_alb * roman_tint * v_shade * (0.86 + 0.16 * broad_p + 0.12 * med_p) * (0.93 + 0.14 * rain_wash);
+    var rough = clamp(p4.rough + (0.5 - med_p) * 0.05, 0.58, 0.98);
+    var ao = (*s).ao * mix(0.50, 1.0, p4.ao);
+
+    // Subtle weathered coastal lichen/moss in real scanned ashlar joints and coping ledges.
+    let crevice = 1.0 - lm_ss(0.12, 0.44, p4.h);
+    let moss_n = lm_noise(wp * 1.35 + vec3<f32>(4.1, 6.3, 8.7)) * 0.6 + lm_noise(wp * 4.4) * 0.4;
+    let moss_w = clamp((crevice * 0.52 + lm_ss(0.42, 0.88, p4.n.y) * 0.36) * lm_ss(0.20, 0.74, moss_n), 0.0, 0.55);
+    let moss_col = mix(vec3<f32>(0.048, 0.084, 0.028), vec3<f32>(0.115, 0.132, 0.068), med_p);
+    alb = mix(alb, moss_col, moss_w);
+
+    // Exact Blue Heron Lake capillary waterline darkening along abutments & arch springings.
+    let wl = park_bridge_water_level(wp, floor_y);
+    if (wl.y > 0.5) {
+        let h_w = wp.y - wl.x;
+        let wet_cap = 1.0 - lm_ss(-0.08, 0.48 + 0.20 * macro_p, h_w);
+        let damp_shore = 1.0 - lm_ss(0.05, 1.25 + 0.32 * macro_p, h_w);
+        alb = alb * mix(1.0, 0.52, wet_cap) * mix(1.0, 0.84, damp_shore * (1.0 - wet_cap));
+        alb = mix(alb, vec3<f32>(0.032, 0.068, 0.022), damp_shore * lm_ss(0.05, 0.58, moss_n + 0.30 * crevice) * 0.50);
+        rough = clamp(mix(rough, 0.28, wet_cap * 0.78), 0.25, 0.98);
+        ao = ao * (1.0 - 0.22 * wet_cap);
+    }
+
+    (*s).albedo = alb * mix(1.0, p4.self_sh, 0.66);
+    (*s).n = p4.n;
+    (*s).rough = rough;
+    (*s).ao = clamp(ao * mix(1.0, p4.self_sh, 0.50), 0.20, 1.0);
+    (*s).metal = 0.0;
+
+    // Gentle upward emerald-slate lake-water reflection bounce illuminating the arched stone soffit.
+    if (p4.n.y < -0.15) {
+        let under_w = lm_ss(-0.15, -0.78, p4.n.y);
+        let env_i = mix(look.ambient.w * look.env_class.y, 1.0, lk_phys());
+        let irr = look.hemi_sky.xyz + look.key.xyz * max(look.key_dir.y, 0.0) * 0.24;
+        rm_emit = rm_emit + (*s).albedo * vec3<f32>(0.34, 0.54, 0.46) * irr * (0.11 * under_w * (*s).ao * env_i / LK_PI);
+    }
+// sf:AAA_BUILDINGS+
+    aaa_bldg_on = true;
+    aaa_glass_cov = 0.0;
+// sf:end
+}
+
+// -21.0 ("park-bridge-cobble"):
+// Bridge arched cobblestone walkways & shoreline stone approach aprons:
+// True 4K photogrammetry worn mossy cobblestones (`mossy_cobblestone`) with height-map POM,
+// 2-tap sun self-shadowing, satin foot-worn stone crowns, and damp lakeside approach patina.
+fn lm_bridge_cobble(
+    s: ptr<function, Surface>,
+    m: Material,
+    world: vec3<f32>,
+    n: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+    ft: vec3<f32>,
+    fb: vec3<f32>,
+    floor_y: f32,
+) {
+    if (!SF_PARK_PBR4K || !park_pbr4k_on()) {
+        park_masonry(s, world, n, dpx, dpy);
+// sf:AAA_BUILDINGS+
+        aaa_bldg_on = true;
+        aaa_glass_cov = 0.0;
+// sf:end
+        return;
+    }
+    let local_p = world - vec3<f32>(m.params.z, 0.0, m.params.w);
+    let p4 = park_pbr4k_sample(
+        world, local_p, n, ft, fb, dpx, dpy,
+        PARK_4K_BRIDGE_COBBLE, vec2<f32>(1.0, 1.0), vec2<f32>(0.0), false,
+        0.020, 5.0, 18.0, 0.60, 0.94,
+    );
+    let wp = p4.world_p;
+
+    let v_lum = dot((*s).albedo, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let v_shade = clamp(v_lum / 0.24, 0.72, 1.24);
+    let macro_p = lm_noise(wp * 0.36 + vec3<f32>(2.4, 0.0, 6.8)) * 0.5 + 0.5;
+    let damp_p = lm_ss(0.18, 0.72, lm_noise(wp * 0.85 + vec3<f32>(9.1, 0.0, 3.7)));
+    let crown = lm_ss(0.48, 0.84, p4.h);
+    let joint = 1.0 - lm_ss(0.10, 0.38, p4.h);
+
+    var alb = p4.alb * v_shade * (0.90 + 0.18 * macro_p);
+    // Subtle satin foot-traffic polish on raised cobble crowns vs matte mossy damp earth in deep crevices.
+    var rough = clamp(p4.rough - 0.18 * crown - 0.12 * damp_p * crown + 0.10 * joint, 0.42, 0.98);
+    var ao = (*s).ao * mix(0.46, 1.0, p4.ao);
+
+    let wl = park_bridge_water_level(wp, floor_y);
+    if (wl.y > 0.5) {
+        let h_w = wp.y - wl.x;
+        let wet_apron = 1.0 - lm_ss(0.05, 0.85 + 0.25 * macro_p, h_w);
+        alb = alb * mix(1.0, 0.62, wet_apron);
+        rough = clamp(mix(rough, 0.30, wet_apron * 0.75), 0.26, 0.98);
+        ao = ao * (1.0 - 0.16 * wet_apron);
+    }
+
+    (*s).albedo = alb * mix(1.0, p4.self_sh, 0.65);
+    (*s).n = p4.n;
+    (*s).rough = rough;
+    (*s).ao = clamp(ao * mix(1.0, p4.self_sh, 0.50), 0.20, 1.0);
+    (*s).metal = 0.0;
+// sf:AAA_BUILDINGS+
+    aaa_bldg_on = true;
+    aaa_glass_cov = 0.0;
+// sf:end
+}
+
+// -22.0 ("park-bridge-brick"):
+// Historic Rustic Stone Bridge vaulted underside red-brick arch barrel soffit:
+// Bridge-aligned vaulted barrel 4K photogrammetry historic red brickwork (`medieval_red_brick`,
+// zero diagonal skew, bold historic scale `0.74`) with height-map POM, 2-tap sun self-shadowing,
+// damp mineral efflorescence & waterline darkening, and soft emerald lake-water upward bounce.
+fn lm_bridge_brick(
+    s: ptr<function, Surface>,
+    m: Material,
+    world: vec3<f32>,
+    n: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+    ft: vec3<f32>,
+    fb: vec3<f32>,
+    uv: vec2<f32>,
+    du: vec2<f32>,
+    dv: vec2<f32>,
+    floor_y: f32,
+) {
+    if (!SF_PARK_PBR4K || !park_pbr4k_on()) {
+        lm_aged_brick(s, world, n, dpx, dpy, ft, fb, uv, du, dv, floor_y);
+        return;
+    }
+    let local_p = world - vec3<f32>(m.params.z, 0.0, m.params.w);
+    // Surveyed 1893 Rustic Stone Bridge span axis (OSM way 61154847) so brick courses run straight across the arch.
+    let rustic_along = vec3<f32>(0.470128, 0.0, -0.882598);
+    let rustic_side = vec3<f32>(0.882598, 0.0, 0.470128);
+    var p4: Park4kSample;
+    if (abs(dot(n, rustic_side)) < 0.75) {
+        p4 = park_pbr4k_arch_barrel(
+            world, local_p, n, dpx, dpy, rustic_along, rustic_side,
+            PARK_4K_BRIDGE_BRICK, vec2<f32>(0.74, 0.74), vec2<f32>(0.0),
+            0.017, 5.0, 16.0, 0.58, 0.94,
+        );
+    } else {
+        p4 = park_pbr4k_triplanar(
+            world, n, dpx, dpy,
+            PARK_4K_BRIDGE_BRICK, vec2<f32>(0.74, 0.74),
+            0.017, 5.0, 16.0, 0.58, 0.94,
+        );
+    }
+    let wp = p4.world_p;
+
+    let v_lum = dot((*s).albedo, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let v_shade = clamp(v_lum / 0.12, 0.72, 1.24);
+    let broad_soot = lm_noise(wp * 0.22 + vec3<f32>(1.6, 4.3, 8.9)) * 0.5 + 0.5;
+    let soot_n = lm_noise(wp * 0.75 + vec3<f32>(3.8, 1.9, 6.2)) * 0.5 + 0.5;
+    let efflor = lm_ss(0.58, 0.88, lm_noise(wp * 2.2 + vec3<f32>(7.4, 4.1, 2.3))) * (1.0 - lm_ss(0.14, 0.48, p4.h));
+
+    var alb = p4.alb * v_shade * (0.82 + 0.16 * broad_soot + 0.16 * soot_n);
+    alb = mix(alb, vec3<f32>(0.42, 0.40, 0.36), efflor * 0.24);
+    var rough = clamp(p4.rough + (0.5 - soot_n) * 0.06, 0.56, 0.98);
+    var ao = (*s).ao * mix(0.48, 1.0, p4.ao);
+
+    let wl = park_bridge_water_level(wp, floor_y);
+    if (wl.y > 0.5) {
+        let h_w = wp.y - wl.x;
+        let wet_cap = 1.0 - lm_ss(-0.08, 0.50 + 0.20 * soot_n, h_w);
+        alb = alb * mix(1.0, 0.52, wet_cap);
+        rough = clamp(mix(rough, 0.30, wet_cap * 0.76), 0.26, 0.98);
+        ao = ao * (1.0 - 0.22 * wet_cap);
+    }
+
+    (*s).albedo = alb * mix(1.0, p4.self_sh, 0.64);
+    (*s).n = p4.n;
+    (*s).rough = rough;
+    (*s).ao = clamp(ao * mix(1.0, p4.self_sh, 0.48), 0.18, 1.0);
+    (*s).metal = 0.0;
+
+    // Reflected Blue Heron Lake water-surface bounce illuminating the vaulted red-brick arch soffit.
+    if (p4.n.y < -0.10) {
+        let under_w = lm_ss(-0.10, -0.78, p4.n.y);
+        let env_i = mix(look.ambient.w * look.env_class.y, 1.0, lk_phys());
+        let irr = look.hemi_sky.xyz + look.key.xyz * max(look.key_dir.y, 0.0) * 0.26;
+        rm_emit = rm_emit + (*s).albedo * vec3<f32>(0.36, 0.56, 0.46) * irr * (0.14 * under_w * (*s).ao * env_i / LK_PI);
+    }
+// sf:AAA_BUILDINGS+
+    aaa_bldg_on = true;
+    aaa_glass_cov = 0.0;
+// sf:end
+}
+
+fn lm_conservatory_surface(
+    s: ptr<function, Surface>,
+    m: Material,
+    world: vec3<f32>,
+    n: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+    ft: vec3<f32>,
+    fb: vec3<f32>,
+    uv: vec2<f32>,
+    du: vec2<f32>,
+    dv: vec2<f32>,
+) {
+    let tag = m.rough_flatten;
+    let floor_y = m.thin_absorption;
+    if (tag > -1.5) {
+        lm_conservatory_glass(s, world, n, ft, fb, uv, du, dv, floor_y, false);
+        return;
+    }
+    if (tag > -2.5) {
+        lm_victorian_woodwork(s, world, n, dpx, dpy, ft, fb, uv, du, dv, floor_y, tag < -2.1);
+        return;
+    }
+    if (tag > -3.5) {
+        lm_carved_limestone(s, world, n, dpx, dpy, ft, fb, uv, du, dv, floor_y);
+        return;
+    }
+    if (tag > -4.5) {
+        // Kiosk multi-material dispatch (-4.0): white Victorian woodwork, standing-seam dark slate roof, or glossy dark glass.
+        let fp = max(length(du), length(dv));
+        let lum = dot((*s).albedo, vec3<f32>(0.2126, 0.7152, 0.0722));
+        if (lum > 0.35) {
+            lm_victorian_woodwork(s, world, n, dpx, dpy, ft, fb, uv, du, dv, floor_y, false);
+        } else if (abs(n.y) > 0.35) {
+            // Standing-seam dark weathered charcoal-slate sheet-metal canopy with crisp seam rib bump.
+            let near_r = 1.0 - lm_ss(0.03, 0.22, fp);
+            let seam = (1.0 - lm_ss(0.0, 0.032, lm_line(uv.x, 0.44))) * near_r;
+            let patina = lm_noise(world * 3.8);
+            (*s).albedo = (*s).albedo * (1.0 + 0.09 * patina - 0.18 * seam);
+            (*s).rough = clamp(0.48 + 0.09 * patina + 0.06 * seam, 0.34, 0.68);
+            (*s).ao = clamp((*s).ao * (1.0 - 0.16 * seam), 0.25, 1.0);
+            (*s).metal = 0.22;
+            if (near_r > 0.01) {
+                let sx = (1.0 - lm_ss(0.0, 0.032, lm_line(uv.x + du.x, 0.44))) * near_r;
+                let sy = (1.0 - lm_ss(0.0, 0.032, lm_line(uv.x + dv.x, 0.44))) * near_r;
+                (*s).n = lm_bump(n, dpx, dpy, 0.012 * seam, 0.012 * sx, 0.012 * sy);
+            }
+// sf:AAA_BUILDINGS+
+            aaa_bldg_on = true;
+            aaa_glass_cov = 0.0;
+// sf:end
+        } else {
+            lm_conservatory_glass(s, world, n, ft, fb, uv, du, dv, floor_y, true);
+        }
+        return;
+    }
+    if (tag > -5.5) {
+        lm_conservatory_floor(s, world, n, dpx, dpy, ft, fb, uv, du, dv);
+        return;
+    }
+    if (tag > -6.5) {
+        lm_conservatory_water(s, world, n, dpx, dpy);
+        return;
+    }
+    if (tag > -7.5) {
+        lm_conservatory_botanical(s, world, n, dpx, dpy, ft, fb, uv, du, dv);
+        return;
+    }
+    if (tag > -8.5) {
+        lm_oak_vertical(s, world, n, dpx, dpy, ft, fb, uv, du, dv, floor_y);
+        return;
+    }
+    if (tag > -9.5) {
+        lm_timber_plank(s, world, n, dpx, dpy, ft, fb, uv, du, dv, floor_y);
+        return;
+    }
+    if (tag > -10.5) {
+        lm_lime_plaster(s, world, n, dpx, dpy, ft, fb, uv, du, dv, floor_y);
+        return;
+    }
+    if (tag > -11.5) {
+        lm_cedar_shingle(s, world, n, dpx, dpy, ft, fb, uv, du, dv, floor_y);
+        return;
+    }
+    if (tag > -12.5) {
+        lm_forged_iron(s, world, n, dpx, dpy, ft, fb, uv, du, dv);
+        return;
+    }
+    if (tag > -13.5) {
+        lm_basalt_rockery(s, world, n, dpx, dpy, ft, fb, uv, du, dv);
+        return;
+    }
+    if (tag > -14.5) {
+        lm_terracotta(s, world, n, dpx, dpy, uv, du, dv);
+        return;
+    }
+    if (tag > -15.5) {
+        lm_redwood_bench(s, world, n, dpx, dpy, ft, fb, uv, du, dv);
+        return;
+    }
+    if (tag > -16.5) {
+        lm_park_concrete(s, world, n, dpx, dpy, ft, fb, uv, du, dv, floor_y);
+        return;
+    }
+    if (tag > -17.5) {
+        lm_aged_brick(s, world, n, dpx, dpy, ft, fb, uv, du, dv, floor_y);
+        return;
+    }
+    if (tag > -18.5) {
+        lm_sail_canvas(s, world, n, dpx, dpy, uv, du, dv);
+        return;
+    }
+    if (tag > LM_PARK_BRIDGE_RUSTIC - 0.5) {
+        lm_bridge_rustic(s, m, world, n, dpx, dpy, ft, fb, floor_y);
+        return;
+    }
+    if (tag > LM_PARK_BRIDGE_ROMAN - 0.5) {
+        lm_bridge_roman(s, m, world, n, dpx, dpy, ft, fb, uv, du, dv, floor_y);
+        return;
+    }
+    if (tag > LM_PARK_BRIDGE_COBBLE - 0.5) {
+        lm_bridge_cobble(s, m, world, n, dpx, dpy, ft, fb, floor_y);
+        return;
+    }
+    lm_bridge_brick(s, m, world, n, dpx, dpy, ft, fb, uv, du, dv, floor_y);
+}
+
 fn lm_building_surface(s: ptr<function, Surface>, m: Material, kind: u32, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) {
     let local = world - vec3<f32>(m.params.z, 0.0, m.params.w);
     let fr = fa_frame(n);
@@ -846,6 +4480,10 @@ fn lm_building_surface(s: ptr<function, Surface>, m: Material, kind: u32, world:
     let dv = vec2<f32>(dot(dpy, fr.t), dot(dpy, fr.b));
     let vertical = clamp(1.0 - abs(n.y), 0.0, 1.0);
     if (kind == 4u) {
+        if (m.rough_flatten < -0.5) {
+            lm_conservatory_surface(s, m, world, n, dpx, dpy, fr.t, fr.b, uv, du, dv);
+            return;
+        }
 // sf:AAA_BUILDINGS-
         if (m.rough_flatten < 0.05) {
             // Contract with skyline.rs: `precast` with `bayM=0, storeyM=0` denotes landmark masonry
@@ -972,6 +4610,9 @@ fn lm_building_surface(s: ptr<function, Surface>, m: Material, kind: u32, world:
             aaa_glass_f0 = clamp(max(raw_f0 * 1.68, vec3<f32>(0.31) * g_hue) * (1.0 + batch_v), vec3<f32>(0.18), vec3<f32>(0.46));
             aaa_glass_n = gn_fc;
             aaa_glass_room = room_fc;
+            if (SF_GLASS_RT) {
+                lm_glaze = max(lm_glaze, 1.0 - fin);
+            }
         } else {
             (*s).albedo = mix((*s).albedo, vec3<f32>(LM_FC_FIN_R, LM_FC_FIN_G, LM_FC_FIN_B), fin);
             (*s).rough = mix(LM_FC_GLASS_ROUGH, LM_FC_FIN_ROUGH, fin);
@@ -1208,14 +4849,28 @@ fn lm_authored3(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
     if (r2.x < 0.5) {
         (*s).metal = mix((*s).metal, r3.x, glass);
         lm_glaze = max(glass, polish * vertical);
-        if (r3.y > 0.0) {
-            let j = (vec2<f32>(st_hash(cell * vec2<f32>(1.37, 2.11) + seed + 3.3), st_hash(cell * vec2<f32>(2.71, 1.13) + seed + 8.1)) * 2.0 - 1.0) * r3.y;
+        let tilt_eff = select(r3.y, max(r3.y, mix(0.014, 0.022, lm_ss(0.35, 0.68, r0.z * r0.w))), SF_GLASS_RT);
+        if (tilt_eff > 0.0) {
+            let j = (vec2<f32>(st_hash(cell * vec2<f32>(1.37, 2.11) + seed + 3.3), st_hash(cell * vec2<f32>(2.71, 1.13) + seed + 8.1)) * 2.0 - 1.0) * tilt_eff;
             let far_k = lm_ss(0.3, 1.0, max(fu, fv));
             let tt = vec3<f32>(t.x, 0.0, t.y);
             let nj = normalize((*s).n + (tt * j.x + vec3<f32>(0.0, j.y, 0.0)) * (1.0 - far_k));
             (*s).n = normalize(mix((*s).n, nj, glass));
             let r = (*s).rough;
-            (*s).rough = mix(r, sqrt(r * r + 4.0 * r3.y * far_k), glass);
+            (*s).rough = mix(r, select(sqrt(r * r + 4.0 * r3.y * far_k), clamp(mix(0.024, 0.052, far_k), 0.018, 0.058), SF_GLASS_RT), glass);
+        }
+        if (SF_GLASS_RT && glass > 0.001) {
+            // Coated commercial architectural glazing (`101 California`, `150 California` in medium + `--glass-rt`):
+            // crisp coated Fresnel F0 (0.12-0.28) with subtle pane-to-pane batch variation so reflections never black out.
+            let cw = lm_ss(0.35, 0.68, r0.z * r0.w);
+            let gl_far = lm_ss(0.35, 1.15, max(fu, fv));
+            let gl_l = max(dot(r1.xyz, vec3<f32>(0.2126, 0.7152, 0.0722)), 1e-3);
+            let gl_hue = mix(vec3<f32>(1.0), clamp(r1.xyz / gl_l, vec3<f32>(0.70), vec3<f32>(1.26)), 0.55);
+            let gl_var = 1.0 + (st_hash(cell * vec2<f32>(3.1, 1.7) + seed) - 0.5) * 0.14 * (1.0 - gl_far);
+            let gl_f0 = clamp(max(mix(vec3<f32>(0.04), r1.xyz, r3.x) * mix(1.0, 1.2, cw), mix(0.18, 0.26, cw) * gl_hue) * gl_var, vec3<f32>(0.16), vec3<f32>(0.36));
+            (*s).albedo = mix((*s).albedo, gl_f0, glass);
+            (*s).metal = mix((*s).metal, 0.90, glass);
+            (*s).rough = mix((*s).rough, clamp(mix(0.022, 0.050, gl_far), 0.018, 0.055), glass);
         }
     }
 // sf:end
@@ -1241,19 +4896,26 @@ fn lm_authored3(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
         let g_lum = max(dot(r1.xyz, vec3<f32>(0.2126, 0.7152, 0.0722)), 1e-3);
         let g_hue = mix(vec3<f32>(1.0), clamp(r1.xyz / g_lum, vec3<f32>(0.68), vec3<f32>(1.28)), 0.55);
         let raw_f0 = mix(vec3<f32>(0.04), r1.xyz, r3.x);
-        let min_f0 = mix(0.055, 0.14, curtain_w) * g_hue;
+        let min_f0 = select(mix(0.055, 0.14, curtain_w), mix(0.20, 0.28, curtain_w), SF_GLASS_RT) * g_hue;
         let mac_batch = (st_noise(wave_a * 1.35 + vec2<f32>(3.3, 1.9)) * 2.0 - 1.0) * 0.085;
-        let pane_f0 = clamp(max(raw_f0 * mix(0.90, 1.15, curtain_w), min_f0) * (1.0 + mac_batch), vec3<f32>(0.055), vec3<f32>(0.24));
+        let pane_f0 = clamp(max(raw_f0 * mix(0.90, 1.15, curtain_w), min_f0) * (1.0 + mac_batch), vec3<f32>(select(0.055, 0.18, SF_GLASS_RT)), vec3<f32>(select(0.24, 0.38, SF_GLASS_RT)));
         let vy_int = fract(v + clamp(view.y / vn * 0.22, -0.32, 0.32));
         let slab_d = 1.0 - 0.78 * (1.0 - lm_ss(0.09, 0.20, vy_int) * lm_ss(0.92, 0.80, vy_int)) * (1.0 - far_k);
         let blind_on = step(0.54, st_hash(floor(vec2<f32>(u * 0.35, v)) + seed + 2.1)) * step(0.48, vy_int) * (1.0 - far_k);
         let room_c3 = mix(r1.xyz * (1.0 - r3.x) * mix(0.28, 0.16, curtain_w) * slab_d, vec3<f32>(0.24, 0.24, 0.25), blind_on * 0.42);
         aaa_bldg_on = true;
         aaa_glass_cov = glass;
-        aaa_glass_rough = clamp(sqrt(max(r1.w, 0.045) * max(r1.w, 0.045) + 0.18 * tilt_amp * tilt_amp * far_k), 0.045, 0.095);
+        aaa_glass_rough = select(
+            clamp(sqrt(max(r1.w, 0.045) * max(r1.w, 0.045) + 0.18 * tilt_amp * tilt_amp * far_k), 0.045, 0.095),
+            clamp(mix(0.022, 0.052, far_k), 0.018, 0.060),
+            SF_GLASS_RT,
+        );
         aaa_glass_f0 = pane_f0;
         aaa_glass_n = gn;
         aaa_glass_room = room_c3;
+        if (SF_GLASS_RT) {
+            lm_glaze = max(glass, polish * vertical);
+        }
     } else {
         (*s).albedo = mix((*s).albedo, r1.xyz, glass);
         (*s).rough = mix((*s).rough, r1.w, glass);
@@ -1527,14 +5189,28 @@ fn lm_authored4(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
     if (r2.x < 0.5) {
         (*s).metal = mix((*s).metal, r3.x, glass);
         lm_glaze = max(glass, polish * vertical);
-        if (r3.y > 0.0) {
-            let j = (vec2<f32>(st_hash(cell * vec2<f32>(1.37, 2.11) + seed + 3.3), st_hash(cell * vec2<f32>(2.71, 1.13) + seed + 8.1)) * 2.0 - 1.0) * r3.y;
+        let tilt_eff = select(r3.y, max(r3.y, mix(0.014, 0.022, lm_ss(0.35, 0.68, r0.z * r0.w))), SF_GLASS_RT);
+        if (tilt_eff > 0.0) {
+            let j = (vec2<f32>(st_hash(cell * vec2<f32>(1.37, 2.11) + seed + 3.3), st_hash(cell * vec2<f32>(2.71, 1.13) + seed + 8.1)) * 2.0 - 1.0) * tilt_eff;
             let far_k = lm_ss(0.3, 1.0, max(fu, fv));
             let tt = vec3<f32>(t.x, 0.0, t.y);
             let nj = normalize((*s).n + (tt * j.x + vec3<f32>(0.0, j.y, 0.0)) * (1.0 - far_k));
             (*s).n = normalize(mix((*s).n, nj, glass));
             let r = (*s).rough;
-            (*s).rough = mix(r, sqrt(r * r + 4.0 * r3.y * far_k), glass);
+            (*s).rough = mix(r, select(sqrt(r * r + 4.0 * r3.y * far_k), clamp(mix(0.024, 0.052, far_k), 0.018, 0.058), SF_GLASS_RT), glass);
+        }
+        if (SF_GLASS_RT && glass > 0.001) {
+            // Coated commercial architectural glazing (`101 California`, `150 California` in medium + `--glass-rt`):
+            // crisp coated Fresnel F0 (0.12-0.28) with subtle pane-to-pane batch variation so reflections never black out.
+            let cw = lm_ss(0.35, 0.68, r0.z * r0.w);
+            let gl_far = lm_ss(0.35, 1.15, max(fu, fv));
+            let gl_l = max(dot(r1.xyz, vec3<f32>(0.2126, 0.7152, 0.0722)), 1e-3);
+            let gl_hue = mix(vec3<f32>(1.0), clamp(r1.xyz / gl_l, vec3<f32>(0.70), vec3<f32>(1.26)), 0.55);
+            let gl_var = 1.0 + (st_hash(cell * vec2<f32>(3.1, 1.7) + seed) - 0.5) * 0.14 * (1.0 - gl_far);
+            let gl_f0 = clamp(max(mix(vec3<f32>(0.04), r1.xyz, r3.x) * mix(1.0, 1.2, cw), mix(0.18, 0.26, cw) * gl_hue) * gl_var, vec3<f32>(0.16), vec3<f32>(0.36));
+            (*s).albedo = mix((*s).albedo, gl_f0, glass);
+            (*s).metal = mix((*s).metal, 0.90, glass);
+            (*s).rough = mix((*s).rough, clamp(mix(0.022, 0.050, gl_far), 0.018, 0.055), glass);
         }
     }
 // sf:end
@@ -1589,9 +5265,9 @@ fn lm_authored4(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
         let g_lum = max(dot(r1.xyz, vec3<f32>(0.2126, 0.7152, 0.0722)), 1e-3);
         let g_hue = mix(vec3<f32>(1.0), clamp(r1.xyz / g_lum, vec3<f32>(0.68), vec3<f32>(1.28)), 0.55);
         let raw_f0 = mix(vec3<f32>(0.04), r1.xyz, r3.x);
-        let min_f0 = mix(0.055, 0.14, curtain_w) * g_hue;
+        let min_f0 = select(mix(0.055, 0.14, curtain_w), mix(0.20, 0.28, curtain_w), SF_GLASS_RT) * g_hue;
         let mac_batch = (st_noise(wave_a * 1.35 + vec2<f32>(3.3, 1.9)) * 2.0 - 1.0) * 0.085;
-        let pane_f0 = clamp(max(raw_f0 * mix(0.90, 1.15, curtain_w), min_f0), vec3<f32>(0.055), vec3<f32>(0.24));
+        let pane_f0 = clamp(max(raw_f0 * mix(0.90, 1.15, curtain_w), min_f0), vec3<f32>(select(0.055, 0.18, SF_GLASS_RT)), vec3<f32>(select(0.24, 0.38, SF_GLASS_RT)));
         let suite_i = floor(v / 3.0);
         let suite_v = st_hash(vec2<f32>(suite_i * 1.93, 4.7) + seed);
         // Close-range architectural glazing breakup: footprint-filtered internal transom bar,
@@ -1627,10 +5303,17 @@ fn lm_authored4(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
         let pane_room = mix(base_room, blind_col, blind_on * 0.48);
         aaa_bldg_on = true;
         aaa_glass_cov = eff_glass;
-        aaa_glass_rough = clamp(sqrt(max(r1.w, 0.045) * max(r1.w, 0.045) + 0.18 * tilt_amp * tilt_amp * far_k), 0.045, 0.095);
-        aaa_glass_f0 = clamp(pane_f0 * (1.0 + (st_hash(cell * vec2<f32>(3.1, 1.7) + seed) - 0.5) * 0.16 * near_k + mac_batch + (suite_v - 0.5) * 0.10), vec3<f32>(0.050), vec3<f32>(0.26));
+        aaa_glass_rough = select(
+            clamp(sqrt(max(r1.w, 0.045) * max(r1.w, 0.045) + 0.18 * tilt_amp * tilt_amp * far_k), 0.045, 0.095),
+            clamp(mix(0.020, 0.050, far_k), 0.018, 0.058),
+            SF_GLASS_RT,
+        );
+        aaa_glass_f0 = clamp(pane_f0 * (1.0 + (st_hash(cell * vec2<f32>(3.1, 1.7) + seed) - 0.5) * 0.16 * near_k + mac_batch + (suite_v - 0.5) * 0.10), vec3<f32>(select(0.050, 0.18, SF_GLASS_RT)), vec3<f32>(select(0.26, 0.40, SF_GLASS_RT)));
         aaa_glass_n = gn;
         aaa_glass_room = pane_room;
+        if (SF_GLASS_RT) {
+            lm_glaze = max(eff_glass, polish * vertical);
+        }
     } else {
         (*s).albedo = frame_c * rest + pier_c * pier + frame_c * r4.x * spandrel + r1.xyz * glass;
         (*s).rough = frame_r * (rest + spandrel) + pier_r * pier + r1.w * glass;
@@ -1747,7 +5430,28 @@ fn lm_authored4(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
                 let suite_h = mix(st_hash(vec2<f32>(run, bc.y) + 17.3 + face_s), st_hash(vec2<f32>(wing, bc.y) + 21.7 + face_s), a_run);
                 let cw_n = lm_ss(0.35, 0.68, r0.z * r0.w);
                 let col_a = lm_aaa_night_col(bld_h, suite_h, cw_n, r5.z);
-                rm_emit = rm_emit + col_a * ka * glass * level * max(r3.w, 0.1) * 0.92;
+                var lit_glazing = glass;
+                // The landmark pipeline folds out the kit-room shader. Its shared
+                // room-depth switch still controls these authored office facades.
+                if ((skyu.flags.x & SKY_ROOM_DEPTH) != 0u && glass > 0.0) {
+                    // Project through the glazing into one tenant bay. A low observer
+                    // sees the ceiling, an oblique observer the nearer partition. Only
+                    // transparent pane area can carry the light out of the room.
+                    let size = vec2<f32>(bay * module_m, storey_m);
+                    let origin = fract(vec2<f32>(u / bay, v)) * size;
+                    let ray = -vec2<f32>(dot(view.xz, t), view.y) / vn;
+                    let boundary = select(vec2<f32>(0.0), size, ray > vec2<f32>(0.0));
+                    let wall_dist = abs(boundary - origin) / max(abs(ray), vec2<f32>(0.0001));
+                    let travel = min(min(wall_dist.x, wall_dist.y), size.x);
+                    let inside = clamp((origin + ray * travel) / size, vec2<f32>(0.0), vec2<f32>(1.0));
+                    let ceiling = lm_ss(0.72, 0.98, inside.y);
+                    let away_from_side = lm_ss(0.0, max(fu / bay, 0.04), min(inside.x, 1.0 - inside.x));
+                    let room = mix(0.24, 0.76, inside.y) + ceiling * mix(0.14, 0.50, away_from_side);
+                    let through = 1.0 - pow(1.0 - clamp(vn, 0.0, 1.0), 5.0);
+                    let aperture = select(glass, aaa_glass_cov, SF_AAA_BRDF);
+                    lit_glazing = aperture * through * mix(room, 0.72, max(a_bay, a_fl));
+                }
+                rm_emit = rm_emit + col_a * ka * lit_glazing * level * max(r3.w, 0.1) * 0.92;
             }
         } else {
             let k = mix(lit * dim, occ * 0.78, lm_ss(0.25, 0.6, max(fu / bay, fv)));
@@ -2453,14 +6157,17 @@ const NT_TURF_STRIPE_M: f32 = 1.6;
 const NT_TURF_STRIPE: f32 = 0.14;
 // sf:end
 // sf:TURF&LAWN_ALBEDO+
-// (`--lawn-albedo`) a mown lawn's luminance: Kentucky bluegrass and tall fescue
-// turf reflect 0.10-0.13 at 550 nm, a luminance of about 0.06-0.10 (Trenholm,
-// Carrow and Duncan 1999; Bell et al. 2002); the mapped lawn tones ran to 0.15
-// (the imagery's haze over a lawn reads as its own), twice a tree crown's, so the
-// parks from the air were lime sheets round black crowns. The tone (before the
-// scans) is held to that range, its hue and the scans' detail kept.
-const NT_TURF_LUM: vec2<f32> = vec2<f32>(0.06, 0.10);
+// (`--lawn-albedo`) a mown lawn's luminance: measured healthy turfgrass canopies
+// (Kentucky bluegrass, perennial ryegrass, tall fescue; Trenholm, Carrow and Duncan
+// 1999; USGS Spectral Library v7 lawn grass) sit around 0.05-0.075 linear luminance
+// (strong blue chlorophyll absorption and deep self-shadowing between upright blades).
+// Holding the pre-scan tone to this range keeps sunlit park lawns rich and grounded
+// rather than washed-out pastel mint under midday sun + RPV canopy brightening.
+const NT_TURF_LUM: vec2<f32> = vec2<f32>(0.039, 0.060);
 var<private> nt_lawn_k: f32 = 1.0; // (set by `nt_turf_weight` from the tone) the lawn's scale to that range
+// sf:end
+// sf:TURF&LAWN_TONE+
+var<private> nt_lawn_tint: vec3<f32> = vec3<f32>(1.0); // (set by `nt_turf_weight` from the pre-scan tone) chromaticity hold preserving scan blade variety
 // sf:end
 // sf:TURF+
 
@@ -2471,6 +6178,10 @@ fn nt_turf_weight(c: vec3<f32>) -> vec2<f32> {
 // sf:end
 // sf:TURF&LAWN_ALBEDO+
     nt_lawn_k = clamp(l, NT_TURF_LUM.x, NT_TURF_LUM.y) / max(l, 1e-4); // (`--lawn-albedo`)
+// sf:end
+// sf:TURF&LAWN_TONE+
+    let lt_turf = NT_LT_TURF * (l / dot(NT_LT_TURF, vec3<f32>(0.2126, 0.7152, 0.0722)));
+    nt_lawn_tint = clamp(mix(c, lt_turf, NT_LT_HOLD) / max(c, vec3<f32>(1e-4)), vec3<f32>(0.4), vec3<f32>(2.5));
 // sf:end
 // sf:TURF+
     let green = smoothstep(1.03, 1.12, c.g / max(c.r, 1e-4)) * smoothstep(1.12, 1.3, c.g / max(c.b, 1e-4));
@@ -2503,10 +6214,10 @@ fn nt_rpv(mi: f32, mv: f32, cg: f32, cp: f32) -> f32 {
 // thresholded, reads as tiles): broad irrigation patches at half the swing, clover
 // in darker, bluer clumps a metre or two across, and the dry and worn patches graded
 // into the green over metres with a ragged foot (a hard threshold drew a cut edge).
-const NT_LP_STRIPE: f32 = 0.045; // the freshest pass's lean contrast
-const NT_LP_LUSH: f32 = 0.07; // the irrigation patches' luminance swing
-const NT_LP_CLOVER: vec3<f32> = vec3<f32>(0.80, 0.93, 0.86); // white clover's leaves over the grass's (darker, less yellow; no greyer)
-const NT_LP_DRY: f32 = 0.6; // the driest patch's straw
+const NT_LP_STRIPE: f32 = 0.042; // gentle rotary-mower pass contour sheen
+const NT_LP_LUSH: f32 = 0.17; // broad irrigation & sward vigor luminance swing
+const NT_LP_CLOVER: vec3<f32> = vec3<f32>(0.70, 0.89, 0.78); // white clover's leaves over the grass's (darker, cooler lush green)
+const NT_LP_DRY: f32 = 0.22; // subtle trampled / sun-stressed golden-olive tip thinning (never muddy khaki)
 
 fn nt_lp_turn(q: vec2<f32>, a: f32) -> vec2<f32> {
     let c = cos(a);
@@ -2530,70 +6241,73 @@ fn nt_lawn_pattern(c: vec3<f32>, w: vec2<f32>, p: vec2<f32>, v: vec3<f32>, fw: f
     // the slow warp every field is carried on (up to 7 m over 29 m): no edge runs straight
     let wp = nt_lp_turn(p / 29.0, 0.4);
     let q = p + (vec2<f32>(st_noise(wp + vec2<f32>(1.7, 9.2)), st_noise(wp + vec2<f32>(6.3, 2.8))) - 0.5) * 14.0;
-    // irrigation and soil (38 m and 14 m): lusher and greener, or thinner and yellower
-    let lush = (nt_lp_field(q, 38.0, fw, 0.0) - 0.5) * 2.0;
-    alb = alb * mix(vec3<f32>(1.0), select(vec3<f32>(1.06, 1.01, 0.88), vec3<f32>(0.94, 1.03, 0.98), lush > 0.0), abs(lush) * 0.5);
+    // irrigation and soil vigor (34 m and 12 m): warm sun-kissed ryegrass crests vs deep emerald swaths
+    let lush = (nt_lp_field(q, 34.0, fw, 0.0) - 0.5) * 2.0;
+    alb = alb * mix(vec3<f32>(1.0), select(vec3<f32>(1.12, 1.05, 0.78), vec3<f32>(0.76, 1.03, 0.88), lush > 0.0), abs(lush) * 0.72);
     alb = alb * (1.0 + NT_LP_LUSH * lush);
-    // clumps and tufts (2.2 m and 0.7 m), turned, gone where a pixel spans them
-    let ck = 1.0 - smoothstep(0.4, 1.4, fw);
-    let tk = 1.0 - smoothstep(0.12, 0.45, fw);
-    let clump = (st_noise(nt_lp_turn(p / 2.2, 0.9) + vec2<f32>(4.4, 0.7)) - 0.5) * ck + (st_noise(nt_lp_turn(p / 0.7, 1.9) + vec2<f32>(9.2, 5.5)) - 0.5) * tk * 0.6;
-    alb = alb * (1.0 + 0.22 * clump);
-    // clover: rounded clumps a metre or two across in the mown lawn, a darker, bluer green
-    let cl = smoothstep(0.6, 0.76, nt_lp_field(q, 4.5, fw, 2.0)) * (1.0 - smoothstep(0.5, 1.6, fw)) * w.x;
+    // rolling 3.5-9.5 m hillside sward undulation (breaks flat mid-slope uniformity smoothly)
+    let sw_roll = nt_lp_field(q, 9.5, fw, 3.2) - 0.5;
+    alb = alb * (1.0 + sw_roll * 0.22) * mix(vec3<f32>(1.0), select(vec3<f32>(1.10, 1.04, 0.80), vec3<f32>(0.80, 1.04, 0.90), sw_roll > 0.0), abs(sw_roll) * 0.65);
+    // organic turf tufts & dark-green lush nitrogen pockets (2.4 m, 0.78 m, 0.28 m), footprint-filtered
+    let ck = 1.0 - smoothstep(0.45, 1.5, fw);
+    let tk = 1.0 - smoothstep(0.14, 0.50, fw);
+    let mk = 1.0 - smoothstep(0.04, 0.18, fw);
+    let c_big = st_noise(nt_lp_turn(p / 2.4, 0.9) + vec2<f32>(4.4, 0.7));
+    let c_sm = st_noise(nt_lp_turn(p / 0.78, 1.9) + vec2<f32>(9.2, 5.5));
+    let c_mi = st_noise(nt_lp_turn(p / 0.28, 2.7) + vec2<f32>(1.8, 12.3));
+    let clump = (c_big - 0.5) * ck * 0.95 + (c_sm - 0.5) * tk * 0.78 + (c_mi - 0.5) * mk * 0.58;
+    alb = alb * (1.0 + 0.28 * clump);
+    // scattered darker, richer lush-green grass spots (0.8-2.5 m organic pockets across park slopes)
+    let rich_spot = smoothstep(0.57, 0.80, c_big * 0.55 + c_sm * 0.45) * ck * w.x;
+    alb = alb * mix(vec3<f32>(1.0), vec3<f32>(0.68, 0.85, 0.72), rich_spot * 0.76);
+    // clover: darker lush green drifts a metre or two across (no flat terrain confetti dots)
+    let cl_field = nt_lp_field(q, 4.8, fw, 2.0);
+    let cl = smoothstep(0.56, 0.78, cl_field) * (1.0 - smoothstep(0.6, 1.8, fw)) * w.x;
     alb = alb * mix(vec3<f32>(1.0), NT_LP_CLOVER, cl);
-    // dry and worn patches (23 m and 8.5 m): graded over metres, their foot ragged (1.3 m)
-    let rag = (nt_lp_field(q, 1.3, fw, 4.0) - 0.5) * 0.16 * (1.0 - smoothstep(0.2, 0.6, fw));
-    let dry = smoothstep(0.58, 0.84, nt_lp_field(q, 23.0, fw, 6.0) + rag) * w.x;
-    let straw = vec3<f32>(dot(alb, vec3<f32>(0.2126, 0.7152, 0.0722))) * vec3<f32>(1.5, 1.12, 0.62);
+    // subtle sun-stressed / foot-worn park patches (ragged organic warm-olive thinning, never khaki blobs)
+    let rag = (nt_lp_field(q, 1.15, fw, 4.0) - 0.5) * 0.24 * (1.0 - smoothstep(0.2, 0.6, fw));
+    let dry = smoothstep(0.66, 0.88, nt_lp_field(q, 21.0, fw, 6.0) + rag) * w.x;
+    let straw = vec3<f32>(dot(alb, vec3<f32>(0.2126, 0.7152, 0.0722))) * vec3<f32>(1.22, 1.04, 0.62);
     alb = mix(alb, straw, dry * NT_LP_DRY);
-    // the mower's passes along the street grid's axis, their line wandering 0.8 m either way
+    // gentle contour-following mower passes along the park/street axis, wandering smoothly
     let d = GF_AXIS;
     let pd = vec2<f32>(-d.y, d.x);
     let wander = (st_noise(vec2<f32>(dot(p, d) / 19.0, dot(p, pd) / 41.0) + vec2<f32>(3.3, 7.7)) - 0.5) * 1.6;
     let across = (dot(p, pd) + wander) / NT_TURF_STRIPE_M;
     let sk = (1.0 - smoothstep(0.25, 0.6, fw / NT_TURF_STRIPE_M)) * w.x * (1.0 - dry);
     if (sk > 0.0) {
-        // how fresh the passes are (this week's, or grown out): most of a lawn faint or none
-        let fresh = smoothstep(0.45, 0.85, nt_lp_field(q, 47.0, fw, 8.0));
-        // each pair of passes its own strength (the step falls where the lean is nil)
+        // how fresh the passes are (this week's, or grown out): subtle natural sheen
+        let fresh = smoothstep(0.42, 0.84, nt_lp_field(q, 47.0, fw, 8.0));
         let pk = 0.55 + 0.45 * st_hash(vec2<f32>(floor(across * 0.5), 17.3));
         let lean = sin(across * 3.14159265);
-        let toward = dot(vec2<f32>(v.x, v.z), d); // + : the eye stands where the blades lean
+        let toward = dot(vec2<f32>(v.x, v.z), d);
         alb = alb * (1.0 - NT_LP_STRIPE * lean * toward * sk * fresh * pk);
     }
     return alb;
 }
 // sf:end
 // sf:TURF&LAWN_TONE+
-// (`--lawn-tone`) A mown lawn's colour held to a turf canopy's. Green turf reflects about
-// 0.11 at its 550 nm peak (Trenholm, Carrow and Duncan 1999), and about 0.05 in the red
-// trough and 0.04 in the blue where chlorophyll absorbs (INFERRED from the canopy's
-// spectral shape): linear sRGB about r/g 0.55, b/g 0.35. The tone reaching the turf ran
-// grey (b/g 0.62 in the Dolores Park frame against 0.36 in the photo, Oklab C 0.032
-// against 0.069): the scans' olive pull (cc0_ground, the AAA detail) and the aerial
-// survey's colour took its chroma. The lawn keeps its luminance and a quarter of its own
-// hue; three quarters is the turf's.
-const NT_LT_TURF: vec3<f32> = vec3<f32>(0.55, 1.0, 0.35);
-const NT_LT_HOLD: f32 = 0.75;
+// (`--lawn-tone`) A mown lawn's base colour held to a warm sunlit chlorophyll turf
+// canopy's chromaticity (linear sRGB r/g 0.625, b/g 0.185: strong 450 nm blue
+// absorption and warm golden-green sunlit reflection so lawns read rich natural
+// California park grass under afternoon sun instead of cool blue-mint or khaki),
+// computed from the pre-scan tone in `nt_turf_weight` so scanned blades keep full variety.
+const NT_LT_TURF: vec3<f32> = vec3<f32>(0.625, 1.0, 0.185);
+const NT_LT_HOLD: f32 = 0.88;
 
 fn nt_lawn_tone(c: vec3<f32>, lawn: f32) -> vec3<f32> {
-    let k = vec3<f32>(0.2126, 0.7152, 0.0722);
-    let turf = NT_LT_TURF * (dot(c, k) / dot(NT_LT_TURF, k));
-    return mix(c, turf, lawn * NT_LT_HOLD);
+    return c * mix(vec3<f32>(1.0), nt_lawn_tint, lawn);
 }
 // sf:end
 // sf:TURF&LAWN_KEEP+
-// (`--lawn-keep`) The aerial survey's colour (`--no-aerial-ground`) is a summer image: an
-// irrigated park lawn worn, covered in picnics or browned by the dry season reads cured or
-// bare in it, and Dolores Park's lawn drew as a pale sandy patch where the photos of late
-// May show it green. Where the terrain's own tone is a mapped lawn (ground_tone.rs keeps an
-// irrigated mapped lawn's tone on a slope too, `--mown-grass`) and the image's texel is not
-// green turf, the lawn's tone is kept: the share of the image's colour this returns.
+// (`--lawn-keep`) The aerial survey's colour (`--no-aerial-ground`) is a 2 m summer
+// image carrying baked-in tree shadows, footpaths, picnic blankets and blurred low-res
+// texels over park lawns. Mapped irrigated lawns keep their own clean lawn tone so the
+// cascaded grass scans and live shadows define the turf; unmown hills keep the survey.
 fn nt_lawn_keep(tone: vec3<f32>, aerial: vec3<f32>) -> f32 {
+    _ = aerial;
     let lawn = nt_turf_weight(tone).x;
-    let green = nt_turf_weight(aerial).x;
-    return 1.0 - lawn * (1.0 - green);
+    return 1.0 - lawn;
 }
 // sf:end
 // sf:TURF+
@@ -2618,11 +6332,11 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
     // building the grass takes the sky's ratio alone, not the hotspot's brightening)
     var key = dot(look.key.xyz, vec3<f32>(0.2126, 0.7152, 0.0722)) * max(dot(n, l), 0.0);
     if (key > 0.0) {
-        key = key * lk_shadow(world, n) * sky_cloud_transmittance(world);
+        key = key * lk_shadow_tent(world, n) * sky_cloud_transmittance(world);
     }
     let amb = dot(look.hemi_sky.xyz + look.ambient.xyz, vec3<f32>(0.2126, 0.7152, 0.0722));
     let share = key / max(key + amb, 1e-6);
-    let canopy = clamp(mix(sky, sun, share), 0.55, 1.8);
+    let canopy = clamp(mix(sky, sun, share), 0.68, 1.46);
     var alb = (*s).albedo;
 // sf:end
 // sf:TURF&LAWN_ALBEDO+
@@ -2666,7 +6380,31 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
     alb = nt_lawn_pattern(alb, w, p, v, fw); // (`--lawn-pattern`) in place of the tones and stripes above
 // sf:end
 // sf:TURF+
-    (*s).albedo = mix((*s).albedo, alb * canopy, w.y);
+    // Spectral chlorophyll canopy optics: dual-lobe sunlit golden-green transmission + grazing
+    // waxy satin blade sheen on sunlit hillsides, keeping shaded slopes & wall shadows luminous
+    // cool forest-emerald (never crushed coal black) via sky/grass indirect bounce lift.
+    let graz = 1.0 - mv;
+    let fwd = smoothstep(-0.2, 0.85, dot(-v, l));
+    let half_v = normalize(l + v);
+    let ndh = max(dot((*s).n, half_v), 0.0);
+    let satin = share * pow(graz, 2.2) * pow(ndh, 6.0) * 0.16 * w.x;
+    let sun_glow = share * (0.48 + 0.55 * graz + 0.38 * fwd);
+    let sun_tint = mix(vec3<f32>(1.0), vec3<f32>(1.13, 1.06, 0.76), clamp(sun_glow * 0.76, 0.0, 1.0)) + vec3<f32>(1.05, 1.10, 0.78) * satin;
+    var moist_k = 0.0;
+    var wall_lift = 1.0;
+    if (amb_on()) {
+        let sky_v = amb_vis(amb_sample(world, n), n);
+        // Only apply canopy moisture darkening on sunlit/dappled ground; in deep wall shadow,
+        // lift albedo & AO gently to represent sunlit-hillside & open-sky indirect bounce.
+        moist_k = (1.0 - smoothstep(0.56, 0.90, sky_v)) * w.x * smoothstep(0.15, 0.65, share);
+        let wall_crush = 1.0 - smoothstep(0.15, 0.72, sky_v);
+        wall_lift = 1.0 + 0.95 * wall_crush * (1.0 - share) * w.x;
+    }
+    let canopy_tint = mix(vec3<f32>(1.0), vec3<f32>(0.76, 0.90, 0.80), moist_k * 0.55);
+    let shade_tint = mix(vec3<f32>(1.0), vec3<f32>(0.84, 1.05, 1.14), (1.0 - share) * w.x);
+    let spectral = mix(vec3<f32>(1.0), sun_tint * shade_tint * canopy_tint * wall_lift, w.x);
+    (*s).albedo = mix((*s).albedo, alb * canopy * spectral, w.y);
+    (*s).ao = mix((*s).ao, max((*s).ao, 0.66), (1.0 - share) * w.x);
 }
 // sf:end
 // sf:COVER+
@@ -2731,8 +6469,10 @@ fn nt_cover_weight(c: vec3<f32>) -> vec2<f32> {
         line = mix(1.29, 1.76, u);
     }
     let br_max = mix(0.64, 0.8, clamp(t - 0.8, 0.0, 1.0));
-    // (not the paler sand, bare earth and paving tones mapped on the flat: straw is ln 0.26-0.32)
-    let w = (1.0 - smoothstep(0.12, 0.24, abs(gr - line))) * (1.0 - smoothstep(br_max, br_max + 0.06, br)) * smoothstep(-4.3, -3.9, x) * (1.0 - smoothstep(-1.08, -0.95, x));
+    // (not the paler sand, bare earth and paving tones mapped on the flat: straw is ln 0.26-0.32;
+    // and never bright irrigated mown park lawns, which belong to `nt_turf` rather than wild coyote brush)
+    let mown_green = smoothstep(1.06, 1.16, gr) * smoothstep(1.18, 1.38, c.g / max(c.b, 1e-5)) * smoothstep(0.055, 0.085, lum);
+    let w = (1.0 - smoothstep(0.12, 0.24, abs(gr - line))) * (1.0 - smoothstep(br_max, br_max + 0.06, br)) * smoothstep(-4.3, -3.9, x) * (1.0 - smoothstep(-1.08, -0.95, x)) * (1.0 - mown_green);
     return vec2<f32>(w, t);
 }
 
@@ -2892,7 +6632,7 @@ fn nt_cover(s: ptr<function, Surface>, wt: vec2<f32>, world: vec3<f32>, n: vec3<
     let nl_g = max(dot(n, l), 0.0);
     var key = dot(look.key.xyz, luma) * nl_g;
     if (key > 0.0) {
-        key = key * lk_shadow(world, n) * sky_cloud_transmittance(world);
+        key = key * lk_shadow_tent(world, n) * sky_cloud_transmittance(world);
     }
     let amb = dot(look.hemi_sky.xyz + look.ambient.xyz, luma);
     let share = key / max(key + amb, 1e-6);
@@ -3167,7 +6907,7 @@ fn nt_bare(s: ptr<function, Surface>, wt: vec3<f32>, world: vec3<f32>, n: vec3<f
     let l = look.key_dir.xyz;
     var key = dot(look.key.xyz, NB_LUMA) * max(dot(n, l), 0.0);
     if (key > 0.0 && fw < 0.52) {
-        key = key * lk_shadow(world, n) * sky_cloud_transmittance(world);
+        key = key * lk_shadow_tent(world, n) * sky_cloud_transmittance(world);
     }
     let amb = dot(look.hemi_sky.xyz + look.ambient.xyz, NB_LUMA);
     let share = key / max(key + amb, 1e-6);

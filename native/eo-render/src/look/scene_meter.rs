@@ -133,7 +133,11 @@ impl SceneMeter {
                 waiting = true;
             }
         }
+        let sync_t0 = (waiting && crate::perf_log::tag_on(crate::perf_log::Tag::Sync)).then(std::time::Instant::now);
         let _ = device.poll(if waiting { wgpu::PollType::wait_indefinitely() } else { wgpu::PollType::Poll });
+        if let Some(t0) = sync_t0 {
+            crate::perf_log::log_sync("scene_meter::poll", t0.elapsed().as_secs_f64() * 1e3, &format!("need_frame={need}"));
+        }
         self.collect(device);
     }
 
@@ -154,7 +158,11 @@ impl SceneMeter {
                 s.buf.slice(..).map_async(wgpu::MapMode::Read, move |r| flag.store(if r.is_ok() { 3 } else { 4 }, Ordering::Release));
             }
         }
+        let sync_t0 = crate::perf_log::tag_on(crate::perf_log::Tag::Sync).then(std::time::Instant::now);
         let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        if let Some(t0) = sync_t0 {
+            crate::perf_log::log_sync("scene_meter::ensure_free", t0.elapsed().as_secs_f64() * 1e3, "reason=cut_or_snap_slots_full");
+        }
         self.collect(device);
     }
 
@@ -198,6 +206,17 @@ impl SceneMeter {
         queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&[grey, avg, 0.0, 0.0]));
     }
 
+    /// (`--auto-exposure-v2`) As `set_prior`, enabling smooth lower-center Gaussian weighting
+    /// (`grey.z = 1.0`) when `v2` is true, or delegating bit-identically to `set_prior` when false.
+    pub fn set_prior_v2(&self, queue: &wgpu::Queue, prior: f64, v2: bool) {
+        if !v2 {
+            self.set_prior(queue, prior);
+            return;
+        }
+        let grey = (0.18 * 0.6 / prior.max(1e-12)) as f32;
+        queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&[grey, 0.0, 1.0, 0.0]));
+    }
+
     /// The reading the coming frame's exposure uses: the newest of frame `need`
     /// or older (`poll` with the same `need` first). The older ones are passed
     /// over for good (`need` only moves on).
@@ -238,5 +257,22 @@ impl SceneMeter {
         s.prior = prior;
         s.frame = frame;
         s.stage.store(1, Ordering::Release);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wgpu::naga;
+
+    #[test]
+    fn look_meter_shader_validates_with_v2_weighting() {
+        let src = wgsl();
+        assert!(src.contains("mt.grey.z > 0.5"), "auto-exposure v2 lower-center Gaussian weight gate present");
+        let module = naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("look_meter.wgsl: {}", e.emit_to_string(&src)));
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("look_meter.wgsl validate: {e:?}"));
+        assert!(module.entry_points.iter().any(|e| e.name == "meter_main"));
     }
 }

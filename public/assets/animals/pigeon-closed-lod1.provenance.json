@@ -1,0 +1,111 @@
+{
+ "schemaVersion": 1,
+ "asset": "animals-v1",
+ "file": "public/assets/animals/pigeon-closed-lod1.glb",
+ "bytes": 152204,
+ "sha256": "ced5b17b13da1bd70493aaba4f4da10fce6f1a3346166eaae4df4849739a3a71",
+ "animal": "rock pigeon (Columba livia)",
+ "variant": "wings folded: walking, idling and eating on the ground",
+ "lod": 1,
+ "triangles": 1981,
+ "targetTriangles": 2000,
+ "vertices": 2355,
+ "boundsM": {
+  "min": [
+   -0.129,
+   0.0015,
+   -0.4187
+  ],
+  "max": [
+   0.1289,
+   0.5517,
+   0.2227
+  ]
+ },
+ "units": "metres, +Y up",
+ "facing": "+Z (glTF); the sources face -Y in Blender, which the exporter turns into +Z",
+ "gameScale": 0.4639,
+ "gameScaleBasis": {
+  "fieldGuideLengthM": [
+   0.3,
+   0.36
+  ],
+  "modelLengthM": 0.6466,
+  "note": "the wings-folded scan at rest (standing), bill tip to tail tip, matched to a standing bird, which is shorter than the field-guide length (a bird laid flat, neck stretched); the same value for both meshes; the game applies it as the instance scale (baking it into the clips would distort their translations). The scan's wings are short for its body: spread, they span about 0.45 m at this scale, under the field guide's 0.50-0.67 m",
+  "standingLengthM": 0.3,
+  "value": 0.4639
+ },
+ "joints": 52,
+ "jointsSha256": "4ebce852c12c78e76fe74c55ee7b0a7920d98dacf0f9a7576bc839b67292be7c",
+ "parts": {
+  "body": "the retopologised skin",
+  "eyelids": "Pigeon_Eyelid_Upper.L, Pigeon_Eyelid_Lower.L, Pigeon_Eyelid_Upper.R, Pigeon_Eyelid_Lower.R (LODs [0])"
+ },
+ "clips": "none; the clips are in pigeon-closed-lod0.glb (the same joints)",
+ "atlas": "none embedded: drawn with the atlas of pigeon-closed-lod0.glb, on the same UVs (the material here has no textures)",
+ "retopology": {
+  "method": "voxel remesh of the rigged scan at a mouth-open remesh pose, collapse decimation, shrinkwrap onto the voxel skin; weights transferred from the scan (4 influences, normalised) and the mesh unskinned back to rest; diffused shading normals; one Cycles-baked atlas; LOD1-3 decimated from LOD0 (the pigeon's LOD3 from a coarse voxel copy of it)",
+  "voxel": {
+   "islands": 16,
+   "islandsKept": 1,
+   "sizeM": 0.0014,
+   "triangles": 775668
+  },
+  "remeshPose": "rest",
+  "sourceTriangles": 4803872
+ },
+ "source": {
+  "file": "artifacts/tripo/animals-v1/pigeon/pigeon_rigged_demo.blend",
+  "sha256": "038c8a1e48c09ff1b928b7864b043cb08542f1c4096e9cc363cd3cc129cfe482",
+  "bytes": 476787581,
+  "role": "the pigeon: Bird_Mesh_Idle (wings folded) and Bird_Mesh_Fly (wings spread) on Bird_Rig (52 bones), eyelid and beak-interior meshes, actions Bird_Walk, Bird_Idle, Bird_Fly, Bird_Land, Bird_Walk_And_Fly at 24 fps; rigged and animated for the owner from the Tripo scan below",
+  "store": "off-repo asset store (artifacts/ASSETS.lock.json, Docs/ASSET-STORE.md)"
+ },
+ "sourceSha256": "038c8a1e48c09ff1b928b7864b043cb08542f1c4096e9cc363cd3cc129cfe482",
+ "originalScan": {
+  "file": "artifacts/tripo/animals-v1/pigeon/pigeon-bird-tripo.glb",
+  "sha256": "bb62d4cb0425e082bd859e0bd878c2b0611fd542ee290950212d62e2e6e9f64f",
+  "bytes": 151481300,
+  "role": "the original Tripo scan of the pigeon; downloaded as \"pigeon bird 3d model.glb\"",
+  "store": "off-repo asset store (artifacts/ASSETS.lock.json, Docs/ASSET-STORE.md)"
+ },
+ "clipSource": {
+  "file": "artifacts/tripo/animals-v1/pigeon/universal_bird_skeleton.glb",
+  "sha256": "297ea930ba01084be649625ea0253d0d6b90460f36e30593e41ecefab1dd905a",
+  "bytes": 541788,
+  "role": "the universal bird skeleton (the same 52 bone names) with the Bird_Eat action the Eat clip is retargeted from",
+  "store": "off-repo asset store (artifacts/ASSETS.lock.json, Docs/ASSET-STORE.md)"
+ },
+ "generator": "Tripo (paid plan, owner-held; task IDs not recorded)",
+ "copyrightOwner": "Duola (the Earth Online owner)",
+ "licence": "Owner-held: the scans were generated on the owner's paid Tripo plan and rigged and animated for the owner; redistributed in this repository with the owner's permission as part of the game (see THIRD_PARTY_NOTICES.md)",
+ "useConditions": {
+  "aiGenerated": true,
+  "aiGenerator": "Tripo",
+  "statement": "AI-generated: made from 3D scans generated with Tripo, an AI 3D generator, on the owner's paid plan, then retopologised, rigged and animated. Under Tripo's terms (section 3.2) these models may not be used, and no third party may be permitted to use them, to develop, train or improve AI or machine-learning models that compete with Tripo (Holymolly); and the AI label they carry may not be removed, altered or obscured.",
+  "label": "each GLB's asset block: generator starts with \"Tripo (AI-generated scan); retopologised, rigged and exported with \", extras = {\"aiGenerated\": true, \"aiGenerator\": \"Tripo\"}; keep both in any re-export",
+  "terms": {
+   "url": "https://www.tripo3d.ai/terms",
+   "updated": "2026-11-13",
+   "sections": {
+    "3.2": "no removing, altering or obscuring a label, watermark or metadata that shows an output was generated or manipulated by AI; no using outputs, or permitting a third party to use them, to develop, train or improve AI that competes with Tripo (Holymolly)",
+    "5.2.2": "a paid user may publish and license the outputs"
+   }
+  }
+ },
+ "aiLabel": {
+  "asset.generator": "Tripo (AI-generated scan); retopologised, rigged and exported with Khronos glTF Blender I/O v5.3.43",
+  "asset.extras": {
+   "aiGenerated": true,
+   "aiGenerator": "Tripo"
+  }
+ },
+ "buildScript": "scripts/assets/animals/build-animals-v1.py",
+ "recipeSha256": {
+  "scripts/assets/animals/build-animals-v1.py": "5eb656fe4544317f627f7d18718e4ad3d3110bc4377e80018bb03f881e437080",
+  "scripts/assets/animals/run-animals-v1.py": "185eecda2f39219d126fdb9132454394675bccb60110cdf67b3c9b08b31ce4c1"
+ },
+ "blender": "5.3.0",
+ "gltfExporter": "Khronos glTF Blender I/O v5.3.43",
+ "status": "candidate; in-game and blind visual review required"
+}

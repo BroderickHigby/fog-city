@@ -115,6 +115,52 @@ pub fn steady_heads() -> bool {
     STEADY.load(Ordering::Relaxed)
 }
 
+static REALISTIC_GAIT: AtomicBool = AtomicBool::new(false);
+
+/// `--people-gait` (off by default): realistic player & NPC locomotion:
+/// symmetric avatar facing, flat-grounded foot retargeting, stance foot-lock
+/// IK, natural relaxed arm swing on ordinary walks, 100STYLE running and
+/// crouched clips, phase-locked multi-gait blending, smooth start/stop easing,
+/// passing-point stop settle, stepping turns, and centripetal turn bank /
+/// acceleration lean. `--no-people-gait` restores the previous cook and feed.
+pub fn set_realistic_gait(on: bool) {
+    REALISTIC_GAIT.store(on, Ordering::Relaxed);
+}
+
+pub fn realistic_gait() -> bool {
+    REALISTIC_GAIT.load(Ordering::Relaxed)
+}
+
+/// Which locomotion regime a slot-0 cycle represents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum GaitKind {
+    #[default]
+    Walk,
+    Jog,
+    Run,
+    Sprint,
+    Crouch,
+}
+
+impl GaitKind {
+    pub fn is_run(self) -> bool {
+        matches!(self, Self::Jog | Self::Run | Self::Sprint)
+    }
+}
+
+/// (`CookOptions::realistic_gait`) Additional 100STYLE gait clips (runs and
+/// crouched walk) appended after `STYLES` (and `RICH_STYLES`) so existing walk
+/// style indices never shift. Tuple: `(style_name, clip_id, GaitKind)`.
+pub const GAIT_CLIPS: [(&str, &str, GaitKind); 4] = [
+    ("NeutralJog", "Neutral_FR", GaitKind::Jog),
+    ("ProudJog", "Proud_FR", GaitKind::Jog),
+    ("RushedRun", "Rushed_FR", GaitKind::Run),
+    ("Crouched", "Crouched_FW", GaitKind::Crouch),
+];
+
+/// Bump when the realistic-gait cook changes (part of cache key only when enabled).
+pub const REALISTIC_GAIT_VERSION: u32 = 1;
+
 /// The 100STYLE styles walked (their forward walk, `<Style>_FW`), in loop
 /// order. Picked from the 100 for everyday street walking; the phone ones
 /// walk the sim's walkers on a phone. Downloaded and left out: Old (its
@@ -168,6 +214,14 @@ pub enum Family {
     Sit,
     /// Holding a camera up to the eye.
     Photo,
+    /// Lying supine on the ground/blanket watching the clouds.
+    LieBack,
+    /// Relaxed side-recline propped on one elbow.
+    LieSide,
+    /// Sunbathing prone on the stomach propped on both elbows.
+    LieStomach,
+    /// Seated on the ground/blanket leaning back on both hands.
+    SitLounge,
     // ---- Opt-in rich motion families (`CookOptions::rich_motions`, `--npc-life`) ----
     AngryTalk,
     AngryListen,
@@ -192,7 +246,7 @@ pub enum Family {
 /// families only, so the per-walker state is as before. The rich families
 /// (`--npc-life`, from `AngryTalk` on) are drawn again each time from the
 /// walker's key, which gives the same loop.
-pub const FAMILIES: usize = 10;
+pub const FAMILIES: usize = 14;
 const _: () = assert!(Family::AngryTalk as usize == FAMILIES);
 
 /// One standing loop: its slot, the clip for women and for men, the window
@@ -230,6 +284,27 @@ pub enum Edit {
     /// front of the face (two-bone IK), the hand turned to hold a phone
     /// toward the face, its fingers round the phone, the head toward it.
     Selfie,
+    /// Lying on the back watching the sky: hands behind the head, one knee
+    /// lazily bent up with foot planted flat, calm chest breathing & head sway.
+    LieBack,
+    /// Relaxed side-recline propped on the right elbow/forearm facing `+Z`,
+    /// upper arm draped casually on hip/thigh, staggered legs on the blanket.
+    LieSide,
+    /// Sunbathing prone on the stomach propped on both elbows/forearms,
+    /// gazing ahead with lazily raised alternating calves.
+    LieStomach,
+    /// Classic park sit leaning back on both palms planted behind the hips,
+    /// one knee drawn up and one leg stretched forward.
+    SitLounge,
+}
+
+impl Edit {
+    /// True for ground/blanket lounging poses that own their own exact `y = 0`
+    /// contact and natural head gaze (so the bake skips standing foot-lift and
+    /// horizontal `steady_head` clamping).
+    pub const fn is_lounge(self) -> bool {
+        matches!(self, Edit::LieBack | Edit::LieSide | Edit::LieStomach | Edit::SitLounge)
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -300,6 +375,19 @@ pub const ROLES: [Role; 16] = [
     role("photo", 3, Family::Photo, "f-idle-neutral-01", "m-idle-neutral-01", 5.0, 5.0, 3.0, 20.0).with(Edit::Selfie),
     role("sit", 3, Family::Sit, "f-crouch-idle", "m-crouch-idle", 1.0, 1.0, 4.0, 15.0),
 ];
+
+/// (`CookOptions::lounge_motions`) Park-lounging & sunbathing loops appended to
+/// slot 3 only when enabled, keeping default slot-3 frame counts and street
+/// walker `clip_phase` hashes byte-identical when off.
+pub const LOUNGE_ROLES: [Role; 4] = [
+    role("lie-back", 3, Family::LieBack, "f-sit-table-breathe-01", "m-sit-table-breathe-01", 1.0, 1.0, 7.5, 12.0).with(Edit::LieBack),
+    role("lie-side", 3, Family::LieSide, "f-sit-table-breathe-01", "m-sit-table-breathe-01", 1.0, 1.0, 6.5, 12.0).with(Edit::LieSide),
+    role("lie-stomach", 3, Family::LieStomach, "f-sit-table-idle-relaxed-01", "m-sit-table-idle-relaxed-01", 1.0, 1.0, 6.0, 12.0).with(Edit::LieStomach),
+    role("sit-lounge", 3, Family::SitLounge, "f-sit-table-idle-relaxed-01", "m-sit-table-idle-relaxed-01", 1.0, 1.0, 7.0, 12.0).with(Edit::SitLounge),
+];
+
+/// Bump when `LOUNGE_ROLES` or lounging `pose_edit` kinematics change (part of cache key only when `lounge_motions` is enabled).
+pub const LOUNGE_MOTIONS_VERSION: u32 = 2;
 
 /// (`--people-idles`) The standing repertoire past `ROLES`' three neutral
 /// idles and two waits, whose arms all hang at the sides (elbows bent about
@@ -373,10 +461,16 @@ pub fn roles(more: bool) -> Vec<Role> {
 
 /// `roles` with optional `RICH_ROLES` appended when `rich` is true.
 pub fn roles_opts(more: bool, rich: bool) -> Vec<Role> {
+    roles_all(more, rich, false)
+}
+
+/// `roles_opts` with optional `LOUNGE_ROLES` appended when `lounge` is true.
+pub fn roles_all(more: bool, rich: bool, lounge: bool) -> Vec<Role> {
     ROLES
         .iter()
         .chain(MORE_IDLES.iter().filter(|_| more))
         .chain(RICH_ROLES.iter().filter(|_| rich))
+        .chain(LOUNGE_ROLES.iter().filter(|_| lounge))
         .copied()
         .collect()
 }
@@ -400,7 +494,11 @@ pub fn clip_file(id: &str) -> String {
 }
 
 pub fn style_file(style: &str) -> String {
-    format!("skeleton/{style}_FW/{style}_FW_skeleton.glb")
+    style_clip_file(&format!("{style}_FW"))
+}
+
+pub fn style_clip_file(clip_id: &str) -> String {
+    format!("skeleton/{clip_id}/{clip_id}_skeleton.glb")
 }
 
 // ------------------------------------------------------------------ provenance
@@ -694,6 +792,7 @@ pub const STYLE_TOES: [(&str, &str); 2] = [("Bip01 L Toe0", "LeftToe"), ("Bip01 
 pub struct StyleCycle {
     pub name: String,
     pub phone: bool,
+    pub kind: GaitKind,
     /// The source skeleton at rest.
     pub nodes: Vec<RestNode>,
     /// `WALK_FRAMES + 1` poses (the last is the first): local rotations of
@@ -710,6 +809,9 @@ pub struct StyleCycle {
     pub turn_deg: f32,
     /// How much the bake lengthens the stride (the fore-and-aft travel of the feet).
     pub stride_scale: f32,
+    /// Stance-compression time-warp factor (`0` for walks/jogs; `> 0` compresses
+    /// stance and expands aerial flight on fast runs/sprints).
+    pub run_warp: f32,
 }
 
 /// Forward kinematics of a node list: world positions and rotations.
@@ -756,6 +858,20 @@ pub fn topo_nodes(nodes: &[RestNode]) -> Vec<usize> {
 /// path's heading: what is left is the sway and surge of the hips about a
 /// steady, straight line, whatever the room made the performer do.
 pub fn extract_cycle(name: &str, phone: bool, nodes: &[RestNode], clip: &Clip) -> Result<StyleCycle> {
+    extract_cycle_opts(name, phone, GaitKind::Walk, nodes, clip, false)
+}
+
+/// `extract_cycle` with gait-kind period/speed windows and (when `clean_heading`
+/// is true) stricter straightness and pelvis/shoulder yaw-skew rejection so
+/// cycles avoid capture-room corner turns.
+pub fn extract_cycle_opts(
+    name: &str,
+    phone: bool,
+    kind: GaitKind,
+    nodes: &[RestNode],
+    clip: &Clip,
+    clean_heading: bool,
+) -> Result<StyleCycle> {
     let index: HashMap<&str, usize> = nodes.iter().enumerate().map(|(i, n)| (n.name.as_str(), i)).collect();
     let get = |n: &str| index.get(n).copied().ok_or_else(|| anyhow!("{name}: no source joint {n}"));
     let hips = get("Hips")?;
@@ -763,6 +879,10 @@ pub fn extract_cycle(name: &str, phone: bool, nodes: &[RestNode], clip: &Clip) -
         bail!("{name}: Hips is not the root");
     }
     let la = get("LeftAnkle")?;
+    let lh = index.get("LeftHip").copied();
+    let rh = index.get("RightHip").copied();
+    let ls = index.get("LeftShoulder").copied();
+    let rs = index.get("RightShoulder").copied();
     let order = topo_nodes(nodes);
     let chan: Vec<Option<&Channel>> = (0..nodes.len()).map(|i| clip.channels.iter().find(|c| c.path == 1 && c.node == nodes[i].name)).collect();
     let root_ch = clip.channels.iter().find(|c| c.path == 0 && c.node == "Hips").ok_or_else(|| anyhow!("{name}: no root motion on Hips"))?;
@@ -780,11 +900,25 @@ pub fn extract_cycle(name: &str, phone: bool, nodes: &[RestNode], clip: &Clip) -
     }
     let mut root = Vec::with_capacity(n);
     let mut lpos = Vec::with_capacity(n);
+    let mut hip_lat = if clean_heading { Vec::with_capacity(n) } else { Vec::new() };
+    let mut sh_lat = if clean_heading { Vec::with_capacity(n) } else { Vec::new() };
     for k in 0..n {
         let (r, rt0) = local(t0 + k as f32 / hz);
         let (wp, _) = fk(nodes, &order, &r, rt0);
         root.push(wp[hips]);
         lpos.push(wp[la]);
+        if clean_heading {
+            let hl = match (lh, rh) {
+                (Some(a), Some(b)) => wp[a] - wp[b],
+                _ => Vec3::X,
+            };
+            let sl = match (ls, rs) {
+                (Some(a), Some(b)) => wp[a] - wp[b],
+                _ => hl,
+            };
+            hip_lat.push(Vec3::new(hl.x, 0.0, hl.z));
+            sh_lat.push(Vec3::new(sl.x, 0.0, sl.z));
+        }
     }
     let flat = |v: Vec3| Vec3::new(v.x, 0.0, v.z);
     let speed_of = |p: &[Vec3], k: usize, h: usize| -> f32 {
@@ -803,9 +937,11 @@ pub fn extract_cycle(name: &str, phone: bool, nodes: &[RestNode], clip: &Clip) -
         h.sort_by(f32::total_cmp);
         h[n / 50]
     };
-    // Left heel strikes: the left ankle slows below a third of the walking
-    // speed near its lowest after a swing.
-    let thr = 0.35 * v_ref;
+    // Left heel strikes: the left ankle slows near its lowest after a swing.
+    let is_run = kind.is_run();
+    let thr = if is_run { 0.45 * v_ref } else { 0.35 * v_ref };
+    let g_margin = if is_run { 0.065 } else { 0.05 };
+    let min_sep = ((if is_run { 0.35 } else { 0.5 }) * hz) as usize;
     let mut strikes: Vec<usize> = vec![];
     let mut swinging = false;
     for k in 2..n - 2 {
@@ -813,19 +949,19 @@ pub fn extract_cycle(name: &str, phone: bool, nodes: &[RestNode], clip: &Clip) -
         if s > 1.2 * v_ref {
             swinging = true;
         }
-        if swinging && s < thr && lpos[k].y < ground + 0.05 {
-            if strikes.last().is_none_or(|&l| k - l > (0.5 * hz) as usize) {
+        if swinging && s < thr && lpos[k].y < ground + g_margin {
+            if strikes.last().is_none_or(|&l| k - l > min_sep) {
                 strikes.push(k);
             }
             swinging = false;
         }
     }
     if strikes.len() < 6 {
-        bail!("{name}: {} left heel strikes found (walking {v_ref:.2} m/s)", strikes.len());
+        bail!("{name}: {} left heel strikes found (moving {v_ref:.2} m/s)", strikes.len());
     }
     let mut periods: Vec<usize> = strikes.windows(2).map(|w| w[1] - w[0]).collect();
     periods.sort_unstable();
-    let w = periods[periods.len() / 2].max(30);
+    let w = periods[periods.len() / 2].max(if is_run { 22 } else { 30 });
     // The smoothed path: the hips' mean over one cycle, and its heading.
     let mut pre = vec![Vec3::ZERO; n + 1];
     for k in 0..n {
@@ -846,28 +982,87 @@ pub fn extract_cycle(name: &str, phone: bool, nodes: &[RestNode], clip: &Clip) -
     let wrap = |a: f32| -> f32 { (a + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI };
     let arc = |a: usize, b: usize| -> f32 { (a..b).map(|k| (path[k + 1] - path[k]).length()).sum() };
     let turn_of = |a: usize, b: usize| -> f32 { (a..b).map(|k| wrap(heading[k + 1] - heading[k]).abs()).sum::<f32>().to_degrees() };
+    let period_range = if is_run { 0.42f32..1.05 } else { 0.6..1.7 };
+    let yaw_skew_of = |a: usize, b: usize| -> f32 {
+        if !clean_heading || b <= a {
+            return 0.0;
+        }
+        let samples = 8usize;
+        let mut h_sum = 0.0f32;
+        let mut s_sum = 0.0f32;
+        for m in 0..samples {
+            let k = a + (b - a) * m / samples;
+            let q = Quat::from_rotation_y(-heading[k]);
+            let hl = q * hip_lat[k];
+            let sl = q * sh_lat[k];
+            h_sum += (-hl.z).atan2(hl.x).to_degrees();
+            s_sum += (-sl.z).atan2(sl.x).to_degrees();
+        }
+        let h_mean = (h_sum / samples as f32).abs();
+        let s_mean = (s_sum / samples as f32).abs();
+        0.5 * (h_mean + s_mean)
+    };
     // The best cycle: steady and straight, with a like cycle before it (the loop is closed with it).
+    // Running takes in a small mocap room often jog in a gentle oval, so allow a wider
+    // third fallback tier for `is_run` while still preferring the straightest pair.
+    let turn_limits: &[f32] = if is_run {
+        &[28.0, 60.0, 130.0]
+    } else if clean_heading {
+        &[28.0, 60.0]
+    } else {
+        &[60.0]
+    };
     let mut best: Option<(f32, usize)> = None;
-    for j in 1..strikes.len() - 1 {
-        let (p, a, b) = (strikes[j - 1], strikes[j], strikes[j + 1]);
-        if a < w || b + w >= n {
-            continue;
+    let mut rej = [0usize; 5];
+    for &max_turn in turn_limits {
+        for j in 1..strikes.len() - 1 {
+            let (p, a, b) = (strikes[j - 1], strikes[j], strikes[j + 1]);
+            if a < w || b + w >= n {
+                rej[0] += 1;
+                continue;
+            }
+            let (tp, ta) = ((a - p) as f32 / hz, (b - a) as f32 / hz);
+            if !period_range.contains(&tp) || !period_range.contains(&ta) {
+                rej[1] += 1;
+                continue;
+            }
+            let (va, vp) = (arc(a, b) / ta, arc(p, a) / tp);
+            let turn = turn_of(p, b);
+            let dv_tol = if is_run { 0.25 } else { 0.20 };
+            let vref_tol = if is_run { 0.50 } else { 0.40 };
+            if turn > max_turn {
+                rej[2] += 1;
+                continue;
+            }
+            if (va - vp).abs() > dv_tol * va {
+                rej[3] += 1;
+                continue;
+            }
+            if (va - v_ref).abs() > vref_tol * v_ref {
+                rej[4] += 1;
+                continue;
+            }
+            let skew = if clean_heading && !matches!(name, "CrowdAvoidance" | "Followed") {
+                yaw_skew_of(a, b)
+            } else {
+                0.0
+            };
+            let speed_term = if kind == GaitKind::Run {
+                // Prefer a brisk, steady run near or above v_ref.
+                ((v_ref - va).max(0.0) / v_ref) * 1.4 + (va - v_ref).abs() / v_ref * 0.25
+            } else {
+                (va - v_ref).abs() / v_ref
+            };
+            let score = speed_term + (ta - tp).abs() / ta + turn / 20.0 + skew / 10.0;
+            if best.is_none_or(|(s, _)| score < s) {
+                best = Some((score, j));
+            }
         }
-        let (tp, ta) = ((a - p) as f32 / hz, (b - a) as f32 / hz);
-        if !(0.6..1.7).contains(&tp) || !(0.6..1.7).contains(&ta) {
-            continue;
-        }
-        let (va, vp) = (arc(a, b) / ta, arc(p, a) / tp);
-        let turn = turn_of(p, b);
-        if turn > 60.0 || (va - vp).abs() > 0.2 * va || (va - v_ref).abs() > 0.4 * v_ref {
-            continue;
-        }
-        let score = (va - v_ref).abs() / v_ref + (ta - tp).abs() / ta + turn / 20.0;
-        if best.is_none_or(|(s, _)| score < s) {
-            best = Some((score, j));
+        if best.is_some() {
+            break;
         }
     }
-    let (_, j) = best.ok_or_else(|| anyhow!("{name}: no straight, steady cycle among {} strikes (walking {v_ref:.2} m/s)", strikes.len()))?;
+    let (_, j) = best.ok_or_else(|| anyhow!("{name}: no straight, steady cycle among {} strikes (moving {v_ref:.2} m/s, rej={rej:?})", strikes.len()))?;
     let (p, a, b) = (strikes[j - 1], strikes[j], strikes[j + 1]);
     let ta = (b - a) as f32 / hz;
     let at = |v: &[f32], k: f32| -> f32 {
@@ -897,15 +1092,96 @@ pub fn extract_cycle(name: &str, phone: bool, nodes: &[RestNode], clip: &Clip) -
     }
     frames.push(frames[0].clone());
     let stride = arc(a, b);
-    // The takes walk slower than the street (0.6-1.0 m/s against 0.95-1.65): the
-    // bake lengthens the stride by up to a third, the cadence makes the rest.
-    let stride_scale = (STREET_PACE / (stride / ta)).sqrt().clamp(1.0, MAX_STRIDE_SCALE);
-    Ok(StyleCycle { name: name.to_string(), phone, nodes: nodes.to_vec(), frames, seconds: ta, stride, speed: stride / ta, from_s: t0 + a as f32 / hz, cycles: strikes.len() - 1, turn_deg: turn_of(p, b), stride_scale })
+    let speed = stride / ta;
+    let (stride_scale, run_warp) = match kind {
+        GaitKind::Walk => {
+            let target = if clean_heading && name == "Rushed" { 1.65 } else { STREET_PACE };
+            ((target / speed).sqrt().clamp(1.0, MAX_STRIDE_SCALE), 0.0)
+        }
+        GaitKind::Jog => ((2.75 / speed).sqrt().clamp(1.0, 1.32), 0.08),
+        GaitKind::Run => (1.32, 0.28),
+        GaitKind::Sprint => (1.38, 0.40),
+        GaitKind::Crouch => (1.06, 0.0),
+    };
+    Ok(StyleCycle {
+        name: name.to_string(),
+        phone,
+        kind,
+        nodes: nodes.to_vec(),
+        frames,
+        seconds: ta,
+        stride,
+        speed,
+        from_s: t0 + a as f32 / hz,
+        cycles: strikes.len() - 1,
+        turn_deg: turn_of(p, b),
+        stride_scale,
+        run_warp,
+    })
 }
-
 
 pub fn load_style(root: &Path, m: &Manifest, style: &str, phone: bool) -> Result<StyleCycle> {
     style_from_bytes(&m.read(root, &style_file(style))?, style, phone)
+}
+
+/// Load a named 100STYLE clip (`clip_id`, e.g. `"Neutral_FR"`, `"Crouched_FW"`) with
+/// gait-kind-aware cycle extraction.
+pub fn load_style_clip(
+    root: &Path,
+    m: &Manifest,
+    name: &str,
+    clip_id: &str,
+    phone: bool,
+    kind: GaitKind,
+    clean_heading: bool,
+) -> Result<StyleCycle> {
+    style_from_bytes_opts(&m.read(root, &style_clip_file(clip_id))?, name, phone, kind, clean_heading)
+}
+
+/// Derive a dedicated sprint cycle from a verified `Run` cycle (`Rushed_FR`):
+/// faster nominal cadence, higher stance-compression flight warp, and sprint stride scale.
+pub fn derive_sprint_cycle(run: &StyleCycle) -> StyleCycle {
+    let mut sp = run.clone();
+    sp.name = "RushedSprint".to_string();
+    sp.kind = GaitKind::Sprint;
+    sp.seconds = (run.seconds * 0.86).max(0.42);
+    sp.stride_scale = 1.38;
+    sp.run_warp = 0.40;
+    sp
+}
+
+/// Fallback gait cycle derived from an already-loaded `Walk` cycle when the
+/// optional `FR` / `Crouched_FW` files are not yet present in an older local
+/// `external/people-styles` copy.
+pub fn synthesize_gait_cycle(base: &StyleCycle, name: &str, kind: GaitKind) -> StyleCycle {
+    let mut c = base.clone();
+    c.name = name.to_string();
+    c.phone = false;
+    c.kind = kind;
+    match kind {
+        GaitKind::Jog => {
+            c.seconds = 0.72;
+            c.stride_scale = 1.28;
+            c.run_warp = 0.10;
+        }
+        GaitKind::Run => {
+            c.seconds = 0.58;
+            c.stride_scale = 1.32;
+            c.run_warp = 0.28;
+        }
+        GaitKind::Sprint => {
+            c.seconds = 0.48;
+            c.stride_scale = 1.38;
+            c.run_warp = 0.40;
+        }
+        GaitKind::Crouch => {
+            c.seconds = 1.15;
+            c.stride_scale = 1.05;
+            c.run_warp = 0.0;
+        }
+        GaitKind::Walk => {}
+    }
+    c
 }
 
 /// The performer carries the head pitched down in every take (about 20
@@ -940,13 +1216,24 @@ pub fn level_heads(styles: &mut [StyleCycle]) -> Option<f32> {
 
 /// A style's cycle from its verified file's bytes.
 pub fn style_from_bytes(bytes: &[u8], style: &str, phone: bool) -> Result<StyleCycle> {
+    style_from_bytes_opts(bytes, style, phone, GaitKind::Walk, false)
+}
+
+/// `style_from_bytes` with explicit `GaitKind` and clean-heading selection.
+pub fn style_from_bytes_opts(
+    bytes: &[u8],
+    style: &str,
+    phone: bool,
+    kind: GaitKind,
+    clean_heading: bool,
+) -> Result<StyleCycle> {
     let g = Glb::parse(bytes).with_context(|| style.to_string())?;
     let nodes = rest_nodes(&g);
     if nodes.len() > 64 {
         bail!("{style}: {} nodes", nodes.len());
     }
     let clip = glb_clip(&g, style)?;
-    extract_cycle(style, phone, &nodes, &clip)
+    extract_cycle_opts(style, phone, kind, &nodes, &clip, clean_heading)
 }
 
 // ------------------------------------------------------------------ the meta and the feed
@@ -956,6 +1243,7 @@ pub fn style_from_bytes(bytes: &[u8], style: &str, phone: bool) -> Result<StyleC
 pub struct StyleMeta {
     pub name: String,
     pub phone: bool,
+    pub kind: GaitKind,
     /// The source cycle: seconds, metres, m/s, where it starts in the take.
     pub seconds: f32,
     pub stride: f32,
@@ -1013,6 +1301,17 @@ pub struct MotionMeta {
     /// then also puts a texting walker's phone to the ear (no phone is drawn
     /// in a hand).
     pub steady: bool,
+    /// (`--people-gait`) symmetric avatar facing, foot-grounded multi-gait bake
+    /// and biomechanical locomotion controller.
+    pub realistic_gait: bool,
+    /// Slot-0 style indices for multi-gait transitions (populated when `realistic_gait`).
+    pub brisk_style: Option<usize>,
+    pub jog_style: Option<usize>,
+    pub run_style: Option<usize>,
+    pub sprint_style: Option<usize>,
+    pub crouch_style: Option<usize>,
+    /// All slot-0 jogging cycles available for street joggers (`NeutralJog`, `ProudJog`, ...).
+    pub jog_styles: Vec<usize>,
 }
 
 impl MotionMeta {
@@ -1077,6 +1376,36 @@ impl MotionMeta {
         self.styles.iter().position(|s| s.name == name)
     }
 
+    /// True if `style` occupies the walker's hands (pockets, folded arms, or behind the back),
+    /// which would clip a carried handheld prop (`Briefcase`, `GroceryBag`, `CoffeeCup`, `Umbrella`).
+    pub fn is_hands_occupied_style(&self, style: usize) -> bool {
+        self.styles
+            .get(style)
+            .is_some_and(|s| matches!(s.name.as_str(), "HandsInPockets" | "ArmsBehindBack" | "ArmsFolded"))
+    }
+
+    /// Pick a deterministic non-phone walk style whose arms hang free for carrying a handheld prop.
+    pub fn pick_free_hands_style(&self, pool: usize, pace: f64, scale: f32, key: &str) -> Option<usize> {
+        let cands: Vec<usize> = (0..self.styles.len())
+            .filter(|&i| !self.styles[i].phone && !self.is_hands_occupied_style(i))
+            .collect();
+        if cands.is_empty() {
+            return None;
+        }
+        let ratio = |i: usize| pace / (self.walk_of(pool, i)[1] as f64 * scale as f64).max(0.1);
+        let need = 3.min(cands.len()).max(1);
+        let mut fits: Vec<usize> = vec![];
+        for widen in [1.0f64, 1.2, 1.5, 2.0, 100.0] {
+            fits = cands.iter().copied().filter(|&i| (0.78 / widen..=1.32 * widen).contains(&ratio(i))).collect();
+            if fits.len() >= need {
+                break;
+            }
+        }
+        let pool_pick = if fits.is_empty() { &cands } else { &fits };
+        let r = eo_sim::rng::keyed_random(key, "motion-walk-style-prop");
+        Some(pool_pick[((r * pool_pick.len() as f64) as usize).min(pool_pick.len() - 1)])
+    }
+
     /// Look up the standing `Family` implied by an `NpcRichState`, falling back to `None`
     /// when standard standing rules apply.
     pub fn rich_standing_family(rich: &eo_sim::output::NpcRichState) -> Option<Family> {
@@ -1111,6 +1440,33 @@ impl MotionMeta {
         }
     }
 
+    /// Everyday street frequency weight for `style` under `--people-gait`.
+    fn street_weight(name: &str, pace: f64) -> f64 {
+        match name {
+            "Neutral" => 30.0,
+            "Proud" => 16.0,
+            "HandsInPockets" => 14.0,
+            "Rushed" => if pace >= 1.48 { 24.0 } else { 10.0 },
+            "ArmsFolded" => 6.0,
+            "ArmsBehindBack" => 5.0,
+            "Strutting" => 3.0,
+            "CrowdAvoidance" => 3.0,
+            "Followed" => 2.0,
+            "Depressed" => 2.0,
+            "DuckFoot" => if pace < 1.05 { 1.5 } else { 0.5 },
+            _ => 2.0,
+        }
+    }
+
+    /// Pick a jogging style for a street jogger (or fall back to `jog_style` / 0).
+    pub fn pick_jog_style(&self, key: &str) -> usize {
+        if !self.jog_styles.is_empty() {
+            let r = eo_sim::rng::keyed_random(key, "motion-jog-style");
+            return self.jog_styles[((r * self.jog_styles.len() as f64) as usize).min(self.jog_styles.len() - 1)];
+        }
+        self.jog_style.unwrap_or(0)
+    }
+
     /// The walk style of a walker keyed `key` at `pace` m/s, drawn per walker
     /// among the styles whose natural pace on this body is close to it (the
     /// cadence then stays close to the style's own): within -22 / +32 %, else
@@ -1121,8 +1477,16 @@ impl MotionMeta {
             return 0;
         }
         let want_phone = phone && self.styles.iter().any(|s| s.phone);
+        if self.realistic_gait && !want_phone && pace >= 2.25 && (!self.jog_styles.is_empty() || self.jog_style.is_some()) {
+            return self.pick_jog_style(key);
+        }
         let ratio = |i: usize| pace / (self.walk_of(pool, i)[1] as f64 * scale as f64).max(0.1);
-        let cands: Vec<usize> = (0..n).filter(|&i| self.styles[i].phone == want_phone).collect();
+        let cands: Vec<usize> = (0..n)
+            .filter(|&i| {
+                self.styles[i].phone == want_phone
+                    && (!self.realistic_gait || self.styles[i].kind == GaitKind::Walk)
+            })
+            .collect();
         let need = 3.min(cands.len()).max(1);
         let mut fits: Vec<usize> = vec![];
         for widen in [1.0f64, 1.15, 1.3, 1.5, 2.0, 100.0] {
@@ -1136,6 +1500,18 @@ impl MotionMeta {
         }
         let salt = if want_phone { "motion-walk-style-phone" } else { "motion-walk-style" };
         let r = eo_sim::rng::keyed_random(key, salt);
+        if self.realistic_gait && !want_phone {
+            let total: f64 = fits.iter().map(|&i| Self::street_weight(&self.styles[i].name, pace)).sum();
+            if total > 0.0 {
+                let mut acc = r * total;
+                for &i in &fits {
+                    acc -= Self::street_weight(&self.styles[i].name, pace);
+                    if acc <= 0.0 {
+                        return i;
+                    }
+                }
+            }
+        }
         fits[((r * fits.len() as f64) as usize).min(fits.len() - 1)]
     }
 }
@@ -1206,8 +1582,15 @@ pub fn standing_for_family(m: &MotionMeta, w: &mut WalkerMotion, fam: Family, id
 /// The standing loop for this walker now (drawn once per family), or None
 /// when the slots hold no loops.
 pub fn standing(m: &MotionMeta, w: &mut WalkerMotion, activity: u16, flags: u32, id: u32) -> Option<(usize, usize)> {
+    standing_with_props(m, w, activity, flags, id, false)
+}
+
+/// Standing loop selection with optional handheld-prop awareness: when a phone
+/// prop is actually drawn (`has_phone_prop`), keep the texting loop instead of
+/// falling back to a phone-call loop.
+pub fn standing_with_props(m: &MotionMeta, w: &mut WalkerMotion, activity: u16, flags: u32, id: u32, has_phone_prop: bool) -> Option<(usize, usize)> {
     let mut fam = standing_family(activity, flags, id);
-    if m.steady && fam == Family::Text {
+    if m.steady && !has_phone_prop && fam == Family::Text {
         // (`--people-motion`) the texting clip looks down at a phone no one is drawn holding.
         fam = Family::Call;
     }
@@ -1355,5 +1738,24 @@ mod tests {
         }
         let cycles = (10.0f64 / 1.4).fract();
         assert!(((w.phase - p0).rem_euclid(1.0) - cycles).abs() < 1e-6, "phase moved {} cycles, want {cycles}", (w.phase - p0).rem_euclid(1.0));
+    }
+
+    #[test]
+    fn free_hands_style_excludes_occupied_arm_walks() {
+        let mut m = meta();
+        m.styles = vec![
+            StyleMeta { name: "Neutral".into(), phone: false, ..Default::default() },
+            StyleMeta { name: "HandsInPockets".into(), phone: false, ..Default::default() },
+            StyleMeta { name: "ArmsBehindBack".into(), phone: false, ..Default::default() },
+            StyleMeta { name: "ArmsFolded".into(), phone: false, ..Default::default() },
+            StyleMeta { name: "Rushed".into(), phone: false, ..Default::default() },
+            StyleMeta { name: "OnPhoneLeft".into(), phone: true, ..Default::default() },
+        ];
+        m.group_walk = vec![vec![[1.4, 1.3]; m.styles.len()]];
+        for id in 0..200 {
+            let pick = m.pick_free_hands_style(0, 1.3, 1.0, &format!("citizen-{id}")).unwrap();
+            assert!(!m.is_hands_occupied_style(pick), "must never pick arms-occupied walk for carried prop: {}", m.styles[pick].name);
+            assert!(!m.styles[pick].phone, "must never pick phone walk for non-phone prop");
+        }
     }
 }

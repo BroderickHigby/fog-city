@@ -12,6 +12,7 @@ NOTICE files with the data when you redistribute it.
 | `sf-footprint-supplement.json` | 276 extra building footprints with address, height and assessor attributes | PDDL 1.0 (DataSF Building Footprints and Assessor roll) | `sf-footprint-supplement.NOTICE.txt` |
 | `sf-footprints.json.gz` | Citywide building footprints and heights the OSM extract leaves out | PDDL 1.0 (DataSF Building Footprints) | `sf-footprints.NOTICE.txt` |
 | `sf-elevation.bin.gz` | Ground and seabed elevation, 8 m grid, NAVD88 | Public domain (USGS 3DEP, NOAA NCEI CUDEM) | `sf-elevation.NOTICE.txt` |
+| `golden-gate-park-relief.bin.gz` | Blue Heron Lake bare-earth elevation, 1 m grid, NAVD88 | Public domain (USGS 3DEP) | `golden-gate-park-relief.NOTICE.txt` |
 | `sf-land-cover.bin.gz` | Land-cover classes for unmapped open ground | CC BY 4.0 (ESA WorldCover), attribution required | `sf-land-cover.NOTICE.txt` |
 | `sf-lots-parks.json.gz` | Surface car parks, green areas and inland water | ODbL 1.0 (© OpenStreetMap contributors) | `sf-lots-parks.NOTICE.txt` |
 | `sf-map-citywide.json.gz` | Citywide map cartography (pause map, corner map, GPS) | ODbL 1.0, with PDDL 1.0 and public-domain inputs | `sf-map-citywide.NOTICE.txt` |
@@ -28,7 +29,49 @@ The building-metadata packs store categories only: no business names, brands
 or operators. Inputs, their sha256 digests and licences are listed in each
 pack's `index.json`.
 
+The [park relief generator](../../../native/tools/build-park-relief.py) uses
+the exact 3DEP source tile pinned in the notice. Park and lake boundaries and
+path alignments use the existing OpenStreetMap extract. The authored bridge
+and windmill exteriors use the [Golden Gate Park National Register nomination](https://npgallery.nps.gov/GetAsset/c1fdf718-784e-42c5-92fd-055bc965e42b).
+The greenhouse form and height follow the [Conservatory of Flowers designation](https://npgallery.nps.gov/GetAsset/fde34672-6158-4eee-baa7-b3a579511d47)
+and [SF Planning case 2014.0690A](https://commissions.sfplanning.org/hpcpackets/2014.0690A.pdf).
+
 Files derived from OpenStreetMap are Derivative Databases under the Open
 Database License 1.0 (https://opendatacommons.org/licenses/odbl/1-0/). Any
 public use must keep the "© OpenStreetMap contributors" attribution and share
 derivative databases under the ODbL.
+
+
+The opt-in Golden Gate Park canopy combines SF Planning’s mapped tree cover with a 2 m USGS-derived height-above-ground raster. Each record stores a crown peak, height, two horizontal radii and orientation. A segmented crown can cover several trees. Mapped palms use recorded stem sites when a crown matches. Other species and trunk positions are inferred. [Deterministic builder](../../../native/tools/build-park-canopy.py) · [Source snapshots, licences and hashes](golden-gate-park-canopy.NOTICE.txt)
+
+
+The Conservatory flowerbed outlines retain their OSM way identifiers. The garden also includes an 18-step flight and two landings derived from OSM centerlines and USDA NAIP pavement-width estimates. The park composes the seasonal planting at runtime. [Bed builder](../../../native/tools/build-conservatory-beds.py) · [Data notice](conservatory-garden.NOTICE.txt)
+
+The park trail mesh joins tagged pedestrian ways by finish and clips the result against the street plan, structures and lakes. The planting mask and walkable triangles share that footprint. [Trail builder](../../../native/tools/build-park-trails.py) · [Inputs, licences and checksums](golden-gate-park-trails.NOTICE.txt)
+
+The optional park ground-cover field records overhead tree cover and relative open-ground greenness at 4 m spacing. Greenness comes from red and near-infrared USDA NAIP samples collected in May 2022. Dense canopy, dark pixels and insufficient open-ground samples carry an explicit missing value. Turf and litter colours are inferred. The two channels, inputs and hashes are documented in [the ground field notice](golden-gate-park-ground.NOTICE.txt). Rebuild with `native/tools/build-park-ground.py SOURCE_DIRECTORY`.
+
+The aerial ground material field uses the same surveys on a one-metre grid. It stores vegetation response, local reflectance variation, warm soil colour and an observation weight. Lower resolutions average all four channels over the same geographic extent. Closed canopy and shadowed ground use the mapped land cover at runtime. Rebuild with `native/tools/build-park-ground.py SOURCE_DIRECTORY --material`. [Material field provenance](golden-gate-park-surface.NOTICE.txt)
+
+The optional habitat pack fits overlapping tree crowns against the 2 m height and canopy surveys. It places inferred woodland and littoral growth forms using mapped land use and the May 2022 vegetation signal. [Habitat builder](../../../native/tools/build-park-habitat.py) · [Inputs and format](golden-gate-park-habitat.NOTICE.txt)
+
+The park pavement survey records midblock motor-road widths and signed path-edge offsets. SFMTA curb lines supply curb pairs. Tagged OSM widths and visible verges in 60 cm USDA imagery supplement the path measurements. The surveyed trail pack uses those offsets in the same coordinate system as the street plan. [Survey builder](../../../native/tools/build-park-widths.py) · [Width sources and hashes](golden-gate-park-widths.NOTICE.txt) · [Surveyed trail provenance](golden-gate-park-surveyed-trails.NOTICE.txt)
+
+From the repository root, rebuild the two surveyed outputs with the source directory holding the pinned NAIP tiles and the original city PBF. The optional fetch downloads the two curb snapshots and verifies their digests.
+
+```sh
+python3 native/tools/build-park-widths.py "$PARK_SOURCE_DIR" "$SF_OSM_PBF" --fetch-curbs
+python3 native/tools/build-park-trails.py --survey-widths
+```
+
+The lake mesh stores horizontal distance to the nearest bank, including islands. The water shader infers a shallow fringe from that distance. [Lake builder](../../../native/tools/build-park-lakes.py) · [Source notice](golden-gate-park-lakes.NOTICE.txt)
+
+The Polo Fields upper running and riding track uses two mapped boundaries and a one-metre coverage and soil-brightness field. Rebuild with `python native/tools/build-polo-upper-track.py /path/to/off-repository/surveys` from the repository root. The directory contains `osm-polo-track-r7002077.xml` from the OpenStreetMap relation’s full API endpoint and the pinned USDA tile. [Builder](../../../native/tools/build-polo-upper-track.py) · [Inputs, hashes and licence](golden-gate-park-upper-track.NOTICE.txt)
+
+Add `--worn-edges` to the Polo Fields builder to generate the separate mineral-to-turf material field. It also requires the pinned above-ground height raster in the survey directory. [Wear measurements and attribution](golden-gate-park-upper-wear.NOTICE.txt)
+
+The Polo Fields hedge stores oriented portions of low canopy, surface samples and a connected branch graph in ground-relative centimetres. Regenerate it with `uv run --no-project --with 'laspy[lazrs]' --with pyproj --with scipy --with rasterio --with shapely --with scikit-image python native/tools/build-polo-hedge.py /path/to/off-repository-surveys --fetch` from the repository root. Supply the same pinned OSM XML and USDA tile as the upper-track builder. The fetch switch restores the 360 selected lidar objects into the survey directory. A fifth flightline is held out of the reconstruction for comparison. [Source hashes](../../../native/assets/polo-perimeter-lidar.json) · [Attribution and output digest](golden-gate-park-polo-hedge.NOTICE.txt)
+
+The Polo Fields cycling oval retains the full nodes from both directed asphalt ways. Run `uv run --python 3.13 python native/tools/build-polo-cycle-alignment.py /path/to/off-repository/surveys` with the two full OSM way XML files named `osm-polo-cycling-476283407.xml` and `osm-polo-cycling-476283408.xml`. [Mapping and licence](golden-gate-park-cycle-alignment.NOTICE.txt)
+
+The cycling oval’s ground profile uses the locked USGS San Francisco B23 bare-earth tile and the full mapped oval. Run `uv run --python 3.12 --with rasterio==1.4.3 --with numpy==2.2.6 python native/tools/build-polo-cycle-grade.py /path/to/USGS_1M_10_x54y419_CA_SanFrancisco_B23.tif`. [Ground data and attribution](golden-gate-park-cycle-grade.NOTICE.txt)

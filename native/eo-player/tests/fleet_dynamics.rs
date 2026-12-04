@@ -717,6 +717,181 @@ fn the_full_analog_steering_range_reaches_the_rack() {
 }
 
 #[test]
+fn full_lock_parking_turns_follow_the_reference_curb_to_curb_circles() {
+    for (model, reference_feet, tire_section_m) in [
+        (VehicleModel::Hatchback, 34.4, 0.185),
+        (VehicleModel::Sedan, 37.6, 0.215),
+        (VehicleModel::DeliveryVan, 42.9, 0.235),
+    ] {
+        let (mut player, mut world) = car(model, 0, 0.0);
+        let steer_and_roll = |player: &mut Player, world: &mut CollisionWorld| {
+            let speed = player.vehicles[0].forward_speed(world);
+            player.fixed_step(
+                world,
+                &StepInput {
+                    steer: 1.0,
+                    throttle: (0.03 + (2.0 - speed) * 0.6).clamp(0.0, 0.35),
+                    ..Default::default()
+                },
+            );
+        };
+        for _ in 0..240 {
+            steer_and_roll(&mut player, &mut world);
+        }
+        let outer_contact = |player: &Player| {
+            let hit = player.vehicles[0].controller.wheels()[1].raycast_info();
+            assert!(hit.is_in_contact, "{model:?} lost the outside front tire");
+            let p = hit.contact_point_ws;
+            glam::DVec2::new(p.x.into(), p.z.into())
+        };
+        let start = outer_contact(&player);
+        let mut previous_yaw = player.vehicles[0].yaw(&world);
+        let mut turned = 0.0;
+        let mut wheel_circle_m = 0.0_f64;
+        for _ in 0..1800 {
+            steer_and_roll(&mut player, &mut world);
+            wheel_circle_m = wheel_circle_m.max(start.distance(outer_contact(&player)));
+            let yaw = player.vehicles[0].yaw(&world);
+            let delta = yaw - previous_yaw;
+            turned += delta.sin().atan2(delta.cos());
+            previous_yaw = yaw;
+            if turned >= std::f64::consts::TAU {
+                break;
+            }
+        }
+        assert!(turned >= std::f64::consts::TAU, "{model:?} did not complete a left turn");
+
+        // The longest chord over a full circle gives the diameter swept by
+        // the wheel centre. Add the nominal section width for its outer edge.
+        let measured_m = wheel_circle_m + tire_section_m;
+        let reference_m = reference_feet * 0.3048;
+        println!("{model:?}: curb-to-curb diameter {measured_m:.2} m, reference {reference_m:.2} m");
+        assert!(
+            (measured_m - reference_m).abs() < 0.25,
+            "{model:?}: curb-to-curb diameter {measured_m:.2} m, reference {reference_m:.2} m"
+        );
+    }
+}
+
+#[test]
+fn keyboard_steering_responds_to_taps_and_limits_road_speed_curvature() {
+    use eo_player::input::{ActionMap, RawInput};
+    use eo_player::tuning::FIXED_STEP_S;
+
+    for (name, vx, vz, target) in [
+        ("parking", 0.0, 2.0, None),
+        ("city", 0.0, 50.0 / 3.6, Some(7.0)),
+        ("arterial", 0.0, 80.0 / 3.6, Some(7.52)),
+        ("highway", 0.0, 100.0 / 3.6, Some(8.0)),
+        ("fast highway", 0.0, 135.0 / 3.6, Some(8.0)),
+        ("backward", 0.0, -50.0 / 3.6, Some(7.0)),
+        ("sideways", 100.0 / 3.6, 0.0, Some(8.0)),
+    ] {
+        let (mut player, mut world) = car(VehicleModel::Sedan, 0, 0.0);
+        let mut map = ActionMap::default();
+        let mut raw = RawInput::default();
+        raw.held.insert("KeyA".to_owned());
+        let body = player.vehicles[0].body;
+        let mut tap_steer = 0.0;
+        for tick in 1..=12 {
+            world.physics.bodies[body].set_linvel([vx, 0.0, vz].into(), true);
+            let step = StepInput::from_frame(&map.resolve(&mut raw, FIXED_STEP_S, false));
+            player.fixed_step(&mut world, &step);
+            if tick == 3 {
+                tap_steer = player.vehicles[0].controls.steer;
+            }
+        }
+        let car = &player.vehicles[0];
+        let rack = car.controls.steer * car.spec.max_steer_rad;
+        let lateral_request = (f64::from(vx).powi(2) + f64::from(vz).powi(2)) * rack.tan()
+            / car.spec.wheelbase;
+        let tap_fraction = tap_steer / car.controls.steer;
+        println!("{name}: {:.2}° rack, {lateral_request:.2} m/s² requested, tap {:.0}% of limit", rack.to_degrees(), 100.0 * tap_fraction);
+        assert!((0.47..=0.53).contains(&tap_fraction), "{name}: 50 ms tap reached {tap_fraction:.2} of full steer");
+        if let Some(target) = target {
+            assert!((target - 0.05..=target + 0.05).contains(&lateral_request),
+                "{name}: full keyboard steering requested {lateral_request:.2} m/s²");
+        } else {
+            assert_eq!(rack, car.spec.max_steer_rad);
+        }
+
+        let full_left = car.controls.steer;
+        raw.held.clear();
+        raw.held.insert("KeyD".to_owned());
+        for tick in 1..=12 {
+            world.physics.bodies[body].set_linvel([vx, 0.0, vz].into(), true);
+            let step = StepInput::from_frame(&map.resolve(&mut raw, FIXED_STEP_S, false));
+            player.fixed_step(&mut world, &step);
+            if tick == 6 {
+                assert!(player.vehicles[0].controls.steer < 0.0, "{name}: A to D took longer than 100 ms to cross center");
+            }
+        }
+        assert!((player.vehicles[0].controls.steer + full_left).abs() < 1e-6);
+
+        raw.held.clear();
+        let released = StepInput::from_frame(&map.resolve(&mut raw, FIXED_STEP_S, false));
+        player.fixed_step(&mut world, &released);
+        assert!(player.vehicles[0].controls.steer < 0.0);
+        for _ in 1..6 {
+            player.fixed_step(&mut world, &released);
+        }
+        assert_eq!(player.vehicles[0].controls.steer, 0.0);
+    }
+}
+
+#[test]
+fn highway_keyboard_steering_turns_the_car_and_keeps_it_grounded() {
+    use eo_player::input::{ActionMap, RawInput};
+    use eo_player::tuning::FIXED_STEP_S;
+
+    for wetness in [0.0, 1.0] {
+        for (key, direction) in [("KeyA", 1.0), ("KeyD", -1.0)] {
+            let (mut player, mut world) = car(VehicleModel::Sedan, 0, 0.0);
+            player.set_weather(WeatherPhysics {
+                wetness,
+                ..Default::default()
+            });
+            let body = player.vehicles[0].body;
+            let start = player.vehicles[0].datum(&world);
+            let start_yaw = player.vehicles[0].yaw(&world);
+            world.physics.bodies[body].set_linvel([0.0, 0.0, 120.0 / 3.6].into(), true);
+
+            let mut map = ActionMap::default();
+            let mut raw = RawInput::default();
+            raw.held.insert(key.to_owned());
+            let held = StepInput::from_frame(&map.resolve(&mut raw, FIXED_STEP_S, false));
+            let mut min_contacts = 4;
+            let mut min_up = 1.0_f64;
+            // Coast through a 0.75 s key hold after setting the approach speed once.
+            for _ in 0..45 {
+                player.fixed_step(&mut world, &held);
+                let car = &player.vehicles[0];
+                min_contacts = min_contacts.min(car.wheels_in_contact());
+                min_up = min_up.min((car.pose(&world).1 * DVec3::Y).y);
+            }
+
+            let car = &player.vehicles[0];
+            let yaw = direction * (car.yaw(&world) - start_yaw).to_degrees();
+            let velocity = world.physics.bodies[body].linvel();
+            let heading = direction * f64::from(velocity.x.atan2(velocity.z)).to_degrees();
+            let side = direction * (car.datum(&world).x - start.x);
+            println!(
+                "{key}, wetness {wetness:.0}: yaw {yaw:.2}°, travel heading {heading:.2}°, side {side:.2} m, min contacts {min_contacts}, min up {min_up:.3}"
+            );
+            assert!(
+                yaw >= 4.0 && heading >= 2.1 && side >= 0.30,
+                "{key}, wetness {wetness:.0}: shallow turn (yaw {yaw:.2}°, heading {heading:.2}°, side {side:.2} m)"
+            );
+            assert!(
+                min_contacts >= 3 && min_up > 0.95 && (yaw - heading).abs() < 4.0,
+                "{key}, wetness {wetness:.0}: lost turn stability (contacts {min_contacts}, up {min_up:.3}, slip {:.2}°)",
+                (yaw - heading).abs()
+            );
+        }
+    }
+}
+
+#[test]
 fn a_physical_walker_keeps_the_crowds_clearance_beside_a_stopped_sedan() {
     use eo_player::people_contact::{WalkerTarget, WalkingBodies};
     let (mut player, mut world) = car(VehicleModel::Sedan, 0, 0.);
@@ -905,8 +1080,15 @@ fn drive_range_taps_survive_render_timing_and_only_shift_at_a_stop() {
     p.set_state(&mut w, &restored);
     assert!(p.vehicles[0].reverse_selected());
 
-    raw.held.insert("KeyW".into());
+    let mut pad = GamepadState {
+        buttons: vec![0.0; gamepad::RT as usize + 1],
+        ..Default::default()
+    };
+    pad.buttons[gamepad::RT as usize] = 1.0;
+    raw.gamepad = Some(pad.clone());
     let accelerator = StepInput::from_frame(&map.resolve(&mut raw, tick, false));
+    assert_eq!(accelerator.throttle, 1.0);
+    assert!(!accelerator.keyboard_forward && !accelerator.keyboard_reverse);
     for _ in 0..120 {
         p.fixed_step(&mut w, &accelerator);
     }
@@ -918,22 +1100,173 @@ fn drive_range_taps_survive_render_timing_and_only_shift_at_a_stop() {
     assert!(p.vehicles[0].reverse_selected());
 
     raw.held.clear();
-    raw.held.insert("KeyS".into());
+    pad.buttons[gamepad::RT as usize] = 0.0;
+    pad.buttons[gamepad::LT as usize] = 1.0;
+    raw.gamepad = Some(pad.clone());
     let brake = StepInput::from_frame(&map.resolve(&mut raw, tick, false));
+    assert_eq!(brake.brake, 1.0);
+    assert!(!brake.keyboard_forward && !brake.keyboard_reverse);
     for _ in 0..240 {
         p.fixed_step(&mut w, &brake);
     }
     assert!(p.vehicles[0].forward_speed(&w).abs() < 0.1 && p.vehicles[0].reverse_selected());
-    let mut buttons = vec![0.0; gamepad::RT as usize + 1];
-    buttons[gamepad::X as usize] = 1.0;
-    raw.gamepad = Some(GamepadState {
-        buttons,
-        ..Default::default()
-    });
+    pad.buttons[gamepad::X as usize] = 1.0;
+    raw.gamepad = Some(pad);
     let selector = StepInput::from_frame(&map.resolve(&mut raw, tick, false));
     p.fixed_step(&mut w, &selector);
     assert!(!p.vehicles[0].reverse_selected());
     assert!(!StepInput::from_frame(&map.resolve(&mut raw, tick, false)).shift_direction);
+}
+
+#[test]
+fn wasd_drives_in_both_directions_and_brakes_before_changing_range() {
+    use eo_player::input::{ActionMap, RawInput};
+    use eo_player::tuning::FIXED_STEP_S;
+    use eo_player::vehicle::feel::MAX_RANGE_SHIFT_SPEED_MPS;
+
+    let (mut player, mut world) = car(VehicleModel::Sedan, 0, 0.0);
+    let mut map = ActionMap::default();
+    let mut raw = RawInput::default();
+    raw.held.insert("KeyW".into());
+    let forward = StepInput::from_frame(&map.resolve(&mut raw, FIXED_STEP_S, false));
+    assert!(forward.keyboard_forward && !forward.keyboard_reverse && !forward.shift_direction);
+    assert_eq!((forward.throttle, forward.brake), (0.0, 0.0));
+    for _ in 0..120 {
+        player.fixed_step(&mut world, &forward);
+    }
+    assert!(player.vehicles[0].forward_speed(&world) > 2.0);
+
+    for (key, reverse) in [("KeyS", true), ("KeyW", false)] {
+        raw.held.clear();
+        raw.held.insert(key.into());
+        let input = StepInput::from_frame(&map.resolve(&mut raw, FIXED_STEP_S, false));
+        assert_eq!(input.keyboard_forward, !reverse);
+        assert_eq!(input.keyboard_reverse, reverse);
+        assert!(!input.shift_direction);
+        assert_eq!((input.throttle, input.brake), (0.0, 0.0));
+
+        let mut braked = false;
+        let mut switched = false;
+        for _ in 0..180 {
+            let car = &player.vehicles[0];
+            let before = car.reverse_selected();
+            let speed = f64::from(world.physics.bodies[car.body].linvel().length());
+            player.fixed_step(&mut world, &input);
+            let car = &player.vehicles[0];
+            if car.reverse_selected() != before {
+                assert!(!switched && braked && car.reverse_selected() == reverse);
+                assert!(speed <= MAX_RANGE_SHIFT_SPEED_MPS, "shifted at {speed:.2} m/s");
+                switched = true;
+            }
+            if !switched && speed > MAX_RANGE_SHIFT_SPEED_MPS {
+                assert_eq!(car.controls.brake, 1.0);
+                assert_eq!(car.controls.throttle, 0.0);
+                braked = true;
+            }
+        }
+        let speed = player.vehicles[0].forward_speed(&world);
+        assert!(switched && if reverse { speed < -2.0 } else { speed > 2.0 });
+
+        raw.held.clear();
+        let released = StepInput::from_frame(&map.resolve(&mut raw, FIXED_STEP_S, false));
+        player.fixed_step(&mut world, &released);
+        let car = &player.vehicles[0];
+        assert_eq!((car.controls.throttle, car.controls.brake), (0.0, 0.0));
+        assert_eq!(car.reverse_selected(), reverse);
+    }
+
+    for (key, steer) in [("KeyA", 1.0), ("KeyD", -1.0)] {
+        raw.held.clear();
+        raw.held.insert(key.into());
+        let input = StepInput::from_frame(&map.resolve(&mut raw, FIXED_STEP_S, false));
+        assert_eq!(input.steer, steer);
+        assert!(!input.keyboard_forward && !input.keyboard_reverse);
+    }
+}
+
+#[test]
+fn holding_both_direction_keys_keeps_the_service_brake_on_a_grade() {
+    use eo_player::input::{ActionMap, RawInput};
+    use eo_player::tuning::FIXED_STEP_S;
+
+    let (mut player, mut world) = car(VehicleModel::Sedan, 0, 0.12);
+    let mut map = ActionMap::default();
+    let mut raw = RawInput::default();
+    raw.held.extend(["KeyW".into(), "KeyS".into()]);
+    let input = StepInput::from_frame(&map.resolve(&mut raw, FIXED_STEP_S, false));
+    assert!(input.keyboard_forward && input.keyboard_reverse);
+
+    let start = player.position(&world);
+    for _ in 0..240 {
+        player.fixed_step(&mut world, &input);
+        let car = &player.vehicles[0];
+        assert_eq!(car.controls.brake, 1.0);
+        assert_eq!(car.controls.throttle, 0.0);
+        assert!(!car.reverse_selected());
+    }
+    assert!(player.position(&world).distance(start) < 0.05);
+
+    raw.held.remove("KeyW");
+    let reverse = StepInput::from_frame(&map.resolve(&mut raw, FIXED_STEP_S, false));
+    player.fixed_step(&mut world, &reverse);
+    let car = &player.vehicles[0];
+    assert!(car.reverse_selected() && car.controls.throttle < 0.0);
+}
+
+#[test]
+fn automatic_shifts_follow_pedal_demand_and_finish_before_retargeting() {
+    let (mut p, mut w) = car(VehicleModel::Sedan, 0, 0.0);
+    let body = p.vehicles[0].body;
+    let step = |p: &mut Player, w: &mut CollisionWorld, throttle| {
+        w.physics.bodies[body].set_linvel([0.0, 0.0, 12.8].into(), true);
+        p.fixed_step(w, &StepInput { throttle, ..Default::default() });
+        p.vehicles[0].state(w).transmission
+    };
+
+    assert_eq!(step(&mut p, &mut w, 1.0).gear, 0);
+    assert_eq!(step(&mut p, &mut w, 0.0).gear, 0);
+    let upshift = step(&mut p, &mut w, 0.2);
+    assert_eq!(upshift.gear, 1);
+    for remaining in (0..upshift.shift_left).rev() {
+        let shifting = step(&mut p, &mut w, 1.0);
+        assert_eq!((shifting.gear, shifting.shift_left), (1, remaining));
+    }
+
+    let kickdown = step(&mut p, &mut w, 1.0);
+    assert_eq!(kickdown.gear, 0);
+    for _ in 0..3 {
+        step(&mut p, &mut w, 1.0);
+    }
+    assert!(p.vehicles[0].controller.wheels()[0].forward_impulse > 0.0);
+}
+
+#[test]
+fn powered_reverse_builds_speed_gradually_and_can_back_up_a_hill() {
+    for (model, grade) in [
+        (VehicleModel::Hatchback, 0.0),
+        (VehicleModel::Sedan, 0.0),
+        (VehicleModel::DeliveryVan, 0.0),
+        (VehicleModel::Sedan, -0.22),
+    ] {
+        let (mut p, mut w) = car(model, 0, grade);
+        p.fixed_step(&mut w, &StepInput { shift_direction: true, brake: 1.0, ..Default::default() });
+        let start = p.position(&w);
+        let gas = StepInput { throttle: 1.0, ..Default::default() };
+        let mut previous = p.vehicles[0].forward_speed(&w);
+        let mut fastest = 0.0_f64;
+        let mut peak_accel = 0.0_f64;
+        for _ in 0..360 {
+            p.fixed_step(&mut w, &gas);
+            let speed = p.vehicles[0].forward_speed(&w);
+            fastest = fastest.max(-speed);
+            peak_accel = peak_accel.max((previous - speed) / eo_player::tuning::FIXED_STEP_S);
+            previous = speed;
+        }
+        println!("{model:?}, grade {grade}: {fastest:.2} m/s in Reverse, peak {peak_accel:.2} m/s²");
+        assert!((2.0..6.0).contains(&fastest), "{model:?} on {grade}: {fastest:.2} m/s");
+        assert!(peak_accel < 2.65, "{model:?} on {grade}: {peak_accel:.2} m/s²");
+        assert!(p.position(&w).z < start.z - 5.0 && p.vehicles[0].reverse_selected());
+    }
 }
 
 #[test]

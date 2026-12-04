@@ -11,6 +11,11 @@
 
 // a local normal as the instance turns it (a boat afloat: its roll and pitch).
 fn pr_local_dir(i: PrInstance, n: vec3<f32>) -> vec3<f32> {
+    if (pr_shaped_crown(i)) {
+        let g = 4.0 * unpack2x16snorm(i.pad);
+        let nx = n.x / (1.0 - abs(g.x));
+        return vec3<f32>(nx, n.y - nx * g.x * g.y * i.scale.x / max(0.001, i.scale.y), n.z);
+    }
     if (pr_afloat_on(i)) {
         return pr_afloat_turn(pr_afloat(i), n);
     }
@@ -18,7 +23,25 @@ fn pr_local_dir(i: PrInstance, n: vec3<f32>) -> vec3<f32> {
 }
 
 fn pr_local(i: PrInstance, p: vec3<f32>) -> vec3<f32> {
-    var l = p * i.scale * pr_veg_scale(i);
+    var local = p;
+    if (pr_shaped_crown(i)) {
+        let g = 4.0 * unpack2x16snorm(i.pad);
+        local.x = p.x * (1.0 - abs(g.x)) + p.y * g.y * g.x;
+    } else if (i.model >= PR_HUMMINGBIRD - 3u && i.model < PR_HUMMINGBIRD && p.y > 0.024) {
+        // Organic per-plant height and gentle stem-lean variation across Conservatory annual beds
+        // (shared by color & shadow passes; pinned below 2.4 cm so basal redwood mulch stays planted).
+        let bcell = floor(i.pos.xz * 20.0);
+        let bh = fract(sin(dot(bcell, vec2<f32>(12.9898, 78.233))) * 43758.5453);
+        let bx = fract(sin(dot(bcell + vec2<f32>(7.1, 3.3), vec2<f32>(39.346, 11.135))) * 43758.5453) - 0.5;
+        let bz = fract(sin(dot(bcell + vec2<f32>(2.9, 9.7), vec2<f32>(27.183, 63.726))) * 43758.5453) - 0.5;
+        let stem_k = clamp((p.y - 0.024) / 0.36, 0.0, 1.0);
+        local = vec3<f32>(
+            p.x + bx * 0.13 * stem_k,
+            0.024 + (p.y - 0.024) * (0.84 + 0.34 * bh),
+            p.z + bz * 0.13 * stem_k,
+        );
+    }
+    var l = local * i.scale * pr_veg_scale(i);
     if (pr_afloat_on(i)) {
         return pr_afloat_turn(pr_afloat(i), l);
     }
@@ -31,6 +54,19 @@ fn pr_local(i: PrInstance, p: vec3<f32>) -> vec3<f32> {
 }
 
 fn pr_world(i: PrInstance, p: vec3<f32>, w: f32) -> vec3<f32> {
+    if (PR_BIRDS && i.model == PR_HUMMINGBIRD) { return pr_bird_world(i, p, w); }
+    if (pr_mallard(i)) {
+        let t = pr_swim_phase(i);
+        let center = vec3<f32>(0.84*cos(t),0.006*sin(t*7.0),1.16*sin(t));
+        let neck = vec3<f32>(0.0,0.14,0.115)*w;
+        let local = pr_waterbird_turn(i,t,p-neck,w) + pr_waterbird_turn(i,t,neck,0.0);
+        return i.pos + pr_rot(i.yaw,center+local);
+    }
+    if (pr_blackbird(i) && w > 0.5) {
+        let hip = vec3<f32>(0.0,0.039,0.0);
+        let turned = pr_rot(i.yaw, (hip + pr_blackbird_turn(i,p-hip)) * i.scale);
+        return i.pos + turned + vec3<f32>(0.0,dot(pr_veg_grad(i),turned.xz),0.0);
+    }
     let r = pr_rot(i.yaw, pr_local(i, p));
     var o = i.pos + r + pr_wind(i, p, w);
     o.y = o.y + dot(pr_veg_grad(i), r.xz);

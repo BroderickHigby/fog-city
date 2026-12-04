@@ -37,6 +37,8 @@ pub struct CookedBody {
     /// Wheel pivots FL, FR, RL, RR (None when the rig lacks one).
     pub pivots: [Option<[f32; 3]>; 4],
     pub driver_door: Option<DriverDoor>,
+    pub driver_seat: Option<[f32; 3]>,
+    pub driver_handle: Option<[f32; 3]>,
     pub min: [f32; 3],
     pub max: [f32; 3],
     pub triangles: u32,
@@ -318,6 +320,20 @@ pub fn role_of_flags(flags: u32) -> u32 {
     (flags & M_ROLE_MASK) >> M_ROLE_SHIFT
 }
 
+/// Preserve the authored visible transmission at normal incidence. The generic glass
+/// shader otherwise gives these thin side windows the opacity of architectural glazing.
+pub fn cabin_windows(body: &mut CookedBody) {
+    for (m, name) in body.materials.iter_mut().zip(&body.material_names) {
+        if matches!(name.as_str(), "VehicleGlass" | "VehicleGlassTint") {
+            m.flags |= crate::F_THIN_GLASS;
+            m.thin_absorption = m.base[3];
+            // A clear pane reflects light specularly and has negligible diffuse return.
+            m.base[..3].fill(0.0);
+            m.params[0] = 0.06;
+        }
+    }
+}
+
 /// Parse a verified body GLB.
 pub fn cook_body(bytes: &[u8], lamps: &LampColours) -> Result<CookedBody> {
     cook_body_with(bytes, lamps, false)
@@ -338,6 +354,14 @@ pub fn cook_body_with(bytes: &[u8], lamps: &LampColours, car_materials: bool) ->
 /// (`filter_panel_normals`) and each badge's emblem (`badge_disc`) takes the
 /// badge role in a material of its own, its disc's coordinates in its uv.
 pub fn cook_body_opts(bytes: &[u8], lamps: &LampColours, car_materials: bool, panels: bool) -> Result<CookedBody> {
+    cook_rigged(bytes, lamps, car_materials, panels, false)
+}
+
+pub(crate) fn cook_bicycle(bytes: &[u8], lamps: &LampColours, materials: bool) -> Result<CookedBody> {
+    cook_rigged(bytes, lamps, materials, false, true)
+}
+
+fn cook_rigged(bytes: &[u8], lamps: &LampColours, car_materials: bool, panels: bool, bicycle: bool) -> Result<CookedBody> {
     let panels = panels && car_materials;
     let gltf = gltf::Gltf::from_slice(bytes).map_err(|e| anyhow!("glTF parse: {e}"))?;
     let blob = gltf.blob.as_deref();
@@ -354,13 +378,25 @@ pub fn cook_body_opts(bytes: &[u8], lamps: &LampColours, car_materials: bool, pa
     while let Some((node, parent, inherited)) = stack.pop() {
         let world = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
         let name = node.name().unwrap_or("");
+        if name == "Seat_FL" || (name == "Handle_FL" && inherited == PART_DRIVER_DOOR) {
+            // Most seats have a cushion-frame parent. The bus stores its cushion in body space.
+            let at = node.mesh().and_then(|mesh| {
+                let bounds = mesh.primitives().next()?.bounding_box();
+                let a = Vec3::from_array(bounds.min);
+                let b = Vec3::from_array(bounds.max);
+                let centre = (a + b) * 0.5;
+                Some(if name == "Seat_FL" { centre.with_y(b.y) } else { centre })
+            }).unwrap_or(Vec3::ZERO);
+            let mark = Some(world.transform_point3(at).to_array());
+            if name == "Seat_FL" { out.driver_seat = mark; } else { out.driver_handle = mark; }
+        }
         let mut part = inherited;
         if let Some(w) = WHEELS.iter().position(|w| *w == name) {
             out.pivots[w] = Some(world.transform_point3(Vec3::ZERO).to_array());
             part = 5 + w as u32; // steer-only until a Spin node below
         } else if let Some(w) = WHEELS.iter().position(|w| name == format!("{w}_Spin")) {
             part = 1 + w as u32;
-        } else if name == "Door_FL"
+        } else if (name == "Door_FL" || (name == "Door_FR" && doc.nodes().all(|n| n.name() != Some("Door_FL"))))
             && let Some(extras) = node.extras()
             && let Ok(hinge) = serde_json::from_str::<Hinge>(extras.get())
         {
@@ -371,6 +407,16 @@ pub fn cook_body_opts(bytes: &[u8], lamps: &LampColours, car_materials: bool, pa
                 out.driver_door = Some(DriverDoor { axis: axis.to_array(), pivot_and_angle: pivot.extend(angle).to_array() });
                 part = PART_DRIVER_DOOR;
             }
+        }
+        if bicycle {
+            part = match name {
+                "Crank_Spin" => crate::bicycle::CRANK,
+                "Pedal_L" => crate::bicycle::PEDAL_LEFT,
+                "Pedal_R" => crate::bicycle::PEDAL_RIGHT,
+                "Wheel_FL" => crate::bicycle::FRONT_STEER,
+                "Wheel_FL_Spin" => crate::bicycle::FRONT_SPIN,
+                _ => part,
+            };
         }
         for child in node.children() {
             stack.push((child, world, part));

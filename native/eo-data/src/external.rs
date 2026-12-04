@@ -45,6 +45,15 @@ pub const SIGN_ART: Set = Set { env: "EO_SIGN_ART_ROOT", dir: "sign-art" };
 /// Far-shore elevation tiles (`native/assets/dem-manifest.json`).
 pub const DEM: Set = Set { env: "EO_DEM_ROOT", dir: "dem" };
 
+/// (`--npc-life` dogs) The owner's own dog sounds (`native/assets/animal-sounds-owner.json`):
+/// made with a sound generator whose terms forbid handing the clips out as
+/// loose files, so they are never in the public repository and
+/// `scripts/setup-assets.py` does not fill this folder (not in [`ALL`]).
+/// `scripts/assets/animals/build-animal-sounds-v1.py --fetch` copies them from
+/// the private asset store (`EO_ASSET_REMOTE`); without them the game plays
+/// the shipped CC0 sounds only.
+pub const ANIMAL_SFX: Set = Set { env: "EO_ANIMAL_SFX_ROOT", dir: "animal-sfx" };
+
 /// Every set, in the order `scripts/setup-assets.py` fills them.
 pub const ALL: [Set; 7] = [PEOPLE, PEOPLE_MOTIONS, PEOPLE_STYLES, CC0, AUDIO, SIGN_ART, DEM];
 
@@ -149,6 +158,21 @@ mod tests {
                     assert!(set.looked_in().contains("setup-assets.py"), "{}", set.looked_in());
                 }
             }
+        }
+    }
+
+    /// The owner-only set has its own variable and folder, and the public setup script never fills it.
+    #[test]
+    fn the_owner_set_is_apart_from_the_public_ones() {
+        for set in ALL {
+            assert_ne!(set.env, ANIMAL_SFX.env);
+            assert_ne!(set.dir, ANIMAL_SFX.dir);
+        }
+        let repo = crate::DataPaths::discover().expect("the repository").repo_root;
+        let script = std::fs::read_to_string(repo.join("scripts/setup-assets.py")).expect("scripts/setup-assets.py");
+        assert!(!script.contains(ANIMAL_SFX.env), "scripts/setup-assets.py must not fetch the owner's sounds");
+        if std::env::var_os(ANIMAL_SFX.env).is_none() {
+            assert_eq!(ANIMAL_SFX.root(), Some(repo.join("external").join("animal-sfx")));
         }
     }
 

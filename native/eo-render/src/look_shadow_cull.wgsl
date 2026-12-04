@@ -157,12 +157,25 @@ fn shadow_cull(@builtin(global_invocation_id) gid: vec3<u32>) {
         caster = base_caster && groups[o.lod_group].level == o.lod_role - LOD_STREET_NEAR;
         mid_caster = caster;
         far_caster = caster;
+    } else if (o.lod_role == 13u || o.lod_role == 14u) {
+        // Batched 4x4 street super-tiles never cast shadows.
+        caster = false;
+        mid_caster = false;
+        far_caster = false;
     } else if (o.lod_role == 10u || o.lod_role == 11u) {
         // the near draws cast while the landmark is near (the JS's one
         // shadow draw); the far item, the skirt and open ground (kind 10) never.
         caster = base_caster && kind == 9u && o.lod_role == 10u && groups[o.lod_group].detailed == 1u;
         mid_caster = caster;
         far_caster = caster;
+    } else if (o.lod_role == 15u) {
+        // Park AAA GLB props: hero meshes (`far_index_count != 0`) cast into cascade 0 only
+        // within their visibility distance (`far_first_index`), avoiding millions of sub-texel
+        // interior botanical triangles in cascades 1 & 2.
+        let in_dist = o.far_first_index == 0u || distance(sp.camera.xyz, clamp(sp.camera.xyz, o.min, o.max)) <= f32(o.far_first_index);
+        caster = base_caster && o.far_index_count != 0u && in_dist;
+        mid_caster = false;
+        far_caster = false;
     } else if (kind == 10u || kind == 13u) {
         caster = false; // open ground receives only
         mid_caster = false;

@@ -7,8 +7,11 @@ pub mod cache;
 pub mod cc0; // the CC0 texture sets read from outside the repository
 pub mod facade_detail; // facade
 pub mod glb;
+pub mod interiors;
 pub mod jpeg;
 pub mod kit;
+pub mod park_models; // CC0 scanned park models (external/park-models) & shared textured GLB loader
+pub mod park_textures_4k; // true 4K (4096px) CC0 photogrammetry PBR texture sets (external/park-textures-4k)
 pub mod street_maps;
 pub mod manifest;
 pub mod placement;

@@ -405,17 +405,42 @@ pub(crate) fn traffic_sections_with_lines(
         if entry.structure_leg.is_some() {
             continue;
         }
-        let layout = city.segments[entry.road].lane_layout.as_deref().unwrap_or_default();
-        let shared_bidirectional = matches!(layout, [lane] if lane.role == "shared-bidirectional");
-        let lanes: Vec<_> = layout
-            .iter()
-            .filter(|lane| lane.motor && lane.role == "through" && matches!(lane.dir, -1 | 1))
-            .map(|lane| TrafficLane { direction: lane.dir, lateral: lane.lateral, width: lane.width })
-            .collect();
+        let entry_layout = city.segments[entry.road].lane_layout.as_deref().unwrap_or_default();
+        let layout_lanes = |layout: &[crate::city::Lane]| -> (bool, Vec<TrafficLane>) {
+            let shared_bidirectional = matches!(layout, [lane] if lane.role == "shared-bidirectional");
+            let lanes = layout
+                .iter()
+                .filter(|lane| lane.motor && lane.role == "through" && matches!(lane.dir, -1 | 1))
+                .map(|lane| TrafficLane { direction: lane.dir, lateral: lane.lateral, width: lane.width })
+                .collect();
+            (shared_bidirectional, lanes)
+        };
+        let (entry_shared, entry_lanes) = layout_lanes(entry_layout);
         let (mark, gap) = crate::paint::broken_line_pattern(&city.segments[entry.road], &entry.highway, options);
         for (source, start, end) in entry.source_pieces(city) {
             if let Some(way) = source.street_id.as_deref().and_then(|id| id.strip_prefix("sf-street-")) {
                 if !source.separated {
+                    // For merged runs, use each source piece's own authored lane_layout
+                    // when present and compatible with the drawn carriageway width (or
+                    // when its one-way directionality differs from entry.road).
+                    let (shared_bidirectional, lanes) = source
+                        .lane_layout
+                        .as_deref()
+                        .filter(|src_layout| {
+                            if entry.pieces.len() <= 1 || src_layout.is_empty() {
+                                return false;
+                            }
+                            let fits_carriageway = src_layout
+                                .iter()
+                                .filter(|lane| lane.motor && lane.role == "through")
+                                .all(|lane| lane.lateral.abs() + lane.width / 2.0 <= entry.half + 0.02);
+                            let same_width = source.width.is_finite()
+                                && (source.width / 2.0 - entry.half).abs() <= 0.02;
+                            fits_carriageway && (same_width || source.is_oneway() != entry.oneway)
+                        })
+                        .map(layout_lanes)
+                        .filter(|(shared, lanes)| *shared || !lanes.is_empty())
+                        .unwrap_or_else(|| (entry_shared, entry_lanes.clone()));
                     let (begin, finish) = (entry.cum[start], entry.cum[end]);
                     let lo = begin.max(entry.marking_trim_start).max(entry.s0());
                     let hi = finish.min(entry.length - entry.marking_trim_end).min(entry.s1());
@@ -454,7 +479,7 @@ pub(crate) fn traffic_sections_with_lines(
                                 (a < b).then_some([a - begin, b - begin])
                             }).collect()
                         }),
-                        lanes: lanes.clone(),
+                        lanes,
                         shared_bidirectional,
                         paint_span: (hi > lo).then_some([lo - entry.cum[start], hi - entry.cum[start]]),
                         paint,
@@ -2633,6 +2658,182 @@ mod miter_clamp_tests {
                 let proj = (pb[0] - pa[0]) * tx + (pb[1] - pa[1]) * tz;
                 assert!(proj >= -1e-4, "quad folded backwards at u={u}: proj={proj}");
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::city::{Lane, Segment};
+
+    fn make_segment(
+        id: &str,
+        street_id: &str,
+        points: Vec<[f64; 2]>,
+        width: f64,
+        oneway: &str,
+        lane_layout: Vec<Lane>,
+    ) -> Segment {
+        Segment {
+            key: None,
+            id: id.into(),
+            street_name: "Test Ave".into(),
+            street_id: Some(street_id.into()),
+            highway: "secondary".into(),
+            width,
+            lanes: Some(lane_layout.len() as f64),
+            oneway: oneway.into(),
+            sidewalk_w: None,
+            sidewalk_left: None,
+            sidewalk_right: None,
+            points,
+            separated: false,
+            lane_layout: Some(lane_layout),
+            parking: [0.0; 2],
+            cycle: [0.0; 2],
+            cycle_kerbside: [false; 2],
+            cycle_buffer: [0.0; 2],
+            shoulder: [0.0; 2],
+            median: 0.0,
+            street_type: None,
+            maxspeed_kmh: None,
+            maxspeed: String::new(),
+            right_of_way: None,
+            pedestrian_eligible: true,
+        }
+    }
+
+    fn through_lane(dir: i8, width: f64, lateral: f64) -> Lane {
+        Lane { dir, role: "through".into(), width, lateral, motor: true }
+    }
+
+    #[test]
+    fn traffic_sections_preserve_source_piece_lane_layout_on_merged_entry() {
+        let o = StreetOptions::load().unwrap();
+        let lw = o.parking_moving_lane_min;
+
+        // Case A: short one-way piece merged into a same-width two-way run keeps
+        // its own authored lane_layout instead of inheriting entry.road's layout.
+        let s0 = make_segment(
+            "s0",
+            "sf-street-1001",
+            vec![[0.0, 0.0], [12.0, 0.0]],
+            2.0 * lw,
+            "increasing",
+            vec![through_lane(1, lw, -0.5 * lw), through_lane(1, lw, 0.5 * lw)],
+        );
+        let s1 = make_segment(
+            "s1",
+            "sf-street-1002",
+            vec![[12.0, 0.0], [90.0, 0.0]],
+            2.0 * lw,
+            "both",
+            vec![through_lane(1, lw, -0.5 * lw), through_lane(-1, lw, 0.5 * lw)],
+        );
+        let city = StreetCity {
+            segments: vec![s0, s1],
+            intersections: vec![],
+            crossings: vec![],
+            crossing_nodes: vec![],
+            continental: vec![],
+        };
+        let plan = build_plan(&city, &o);
+        assert_eq!(plan.entries.len(), 1, "short piece should merge into long run");
+        assert_eq!(plan.entries[0].pieces, vec![0, 1]);
+        let lines = vec![vec![]; plan.entries.len()];
+        let sections = traffic_sections_with_lines(&city, &plan, &o, &lines, |_, _, _| {
+            (vec![], vec![], None)
+        });
+        let sec0 = sections.iter().find(|s| s.way == "1001").expect("piece 0 exported");
+        let sec1 = sections.iter().find(|s| s.way == "1002").expect("piece 1 exported");
+        assert_eq!(sec0.lanes.len(), 2);
+        assert!(sec0.lanes.iter().all(|l| l.direction == 1), "piece 0 must keep its one-way layout: {:?}", sec0.lanes);
+        assert_eq!(sec1.lanes.len(), 2);
+        assert_eq!(sec1.lanes.iter().filter(|l| l.direction == 1).count(), 1);
+        assert_eq!(sec1.lanes.iter().filter(|l| l.direction == -1).count(), 1);
+
+        // Case B: a wider short piece merged into a narrower run whose own
+        // lane_layout exceeds entry.half falls back to entry.road's layout.
+        let wide = make_segment(
+            "w0",
+            "sf-street-2001",
+            vec![[0.0, 0.0], [12.0, 0.0]],
+            3.0 * lw,
+            "both",
+            vec![
+                through_lane(1, lw, -lw),
+                through_lane(1, lw, 0.0),
+                through_lane(-1, lw, lw),
+            ],
+        );
+        let narrow = make_segment(
+            "w1",
+            "sf-street-2002",
+            vec![[12.0, 0.0], [90.0, 0.0]],
+            2.0 * lw,
+            "both",
+            vec![through_lane(1, lw, -0.5 * lw), through_lane(-1, lw, 0.5 * lw)],
+        );
+        let city_b = StreetCity {
+            segments: vec![wide, narrow],
+            intersections: vec![],
+            crossings: vec![],
+            crossing_nodes: vec![],
+            continental: vec![],
+        };
+        let plan_b = build_plan(&city_b, &o);
+        assert_eq!(plan_b.entries.len(), 1);
+        let lines_b = vec![vec![]; plan_b.entries.len()];
+        let sections_b = traffic_sections_with_lines(&city_b, &plan_b, &o, &lines_b, |_, _, _| {
+            (vec![], vec![], None)
+        });
+        let sec_wide = sections_b.iter().find(|s| s.way == "2001").expect("wide piece exported");
+        assert_eq!(sec_wide.lanes.len(), 2, "must not spill wider layout outside entry.half");
+        assert!(sec_wide.lanes.iter().all(|l| l.lateral.abs() + l.width / 2.0 <= plan_b.entries[0].half + 0.02));
+
+        // Case C: a merged piece with an empty lane_layout (`"ll": []`) or only
+        // non-motor lanes must fall back to entry.road's motor lanes instead of
+        // replacing them with an empty lane list.
+        for (way_id, src_lanes) in [
+            ("3001", vec![]),
+            (
+                "3002",
+                vec![Lane { dir: 0, role: "parking".into(), width: o.parking_min_width, lateral: -0.5 * lw, motor: false }],
+            ),
+        ] {
+            let empty_piece = make_segment(
+                "c0",
+                &format!("sf-street-{way_id}"),
+                vec![[0.0, 0.0], [12.0, 0.0]],
+                2.0 * lw,
+                "both",
+                src_lanes,
+            );
+            let main_piece = make_segment(
+                "c1",
+                "sf-street-3099",
+                vec![[12.0, 0.0], [90.0, 0.0]],
+                2.0 * lw,
+                "both",
+                vec![through_lane(1, lw, -0.5 * lw), through_lane(-1, lw, 0.5 * lw)],
+            );
+            let city_c = StreetCity {
+                segments: vec![empty_piece, main_piece],
+                intersections: vec![],
+                crossings: vec![],
+                crossing_nodes: vec![],
+                continental: vec![],
+            };
+            let plan_c = build_plan(&city_c, &o);
+            assert_eq!(plan_c.entries.len(), 1);
+            let lines_c = vec![vec![]; plan_c.entries.len()];
+            let sections_c = traffic_sections_with_lines(&city_c, &plan_c, &o, &lines_c, |_, _, _| {
+                (vec![], vec![], None)
+            });
+            let sec_c = sections_c.iter().find(|s| s.way == way_id).expect("piece exported");
+            assert_eq!(sec_c.lanes.len(), 2, "way {way_id} must fall back to entry.road lanes");
+            assert!(!sec_c.shared_bidirectional);
         }
     }
 }

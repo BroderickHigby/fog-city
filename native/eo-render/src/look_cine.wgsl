@@ -63,6 +63,38 @@ fn cn_probe_encode(radiance: vec3<f32>) -> vec3<f32> {
     return clamp((log2(max(radiance, vec3<f32>(1e-9))) + 14.0) / 18.0, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
+/// (`--rcas`, `SF_RCAS`) standalone robust contrast-adaptive sharpen on range-compressed
+/// exposed luminance before bloom & tone-map (preserves chromaticity, zero ringing, gated off
+/// in flat gradients so clear skies stay clean).
+fn cn_rcas(p: vec2<i32>, c: vec3<f32>, e: f32) -> vec3<f32> {
+    let lw = vec3<f32>(0.2126, 0.7152, 0.0722);
+    let dims = vec2<i32>(textureDimensions(hdr));
+    let lc0 = dot(c, lw) * e;
+    let ec = lc0 / (1.0 + lc0);
+    let o = array<vec2<i32>, 4>(vec2<i32>(0, -1), vec2<i32>(-1, 0), vec2<i32>(1, 0), vec2<i32>(0, 1));
+    var mn4 = 1.0;
+    var mx4 = 0.0;
+    var sum = 0.0;
+    for (var k = 0; k < 4; k = k + 1) {
+        let v = max(textureLoad(hdr, clamp(p + o[k], vec2<i32>(0), dims - 1), 0).rgb, vec3<f32>(0.0));
+        let l0 = dot(v, lw) * e;
+        let l = select(l0 / (1.0 + l0), ec, l0 != l0);
+        mn4 = min(mn4, l);
+        mx4 = max(mx4, l);
+        sum = sum + l;
+    }
+    let mn = min(mn4, ec);
+    let mx = max(mx4, ec);
+    let hit_min = mn / max(4.0 * mx4, 1e-6);
+    let hit_max = (1.0 - mx) / min(4.0 * mn4 - 4.0, -1e-6);
+    let nz = 1.0 - 0.5 * clamp(abs(0.25 * sum - ec) / max(mx - mn, 1e-6), 0.0, 1.0);
+    let gate = smoothstep(0.012, 0.05, (mx - mn) / max(mx, 1e-5));
+    let lobe = max(-0.1875, min(max(-hit_min, hit_max), 0.0)) * 0.70710678 * nz * gate;
+    let ls = clamp((lobe * sum + ec) / (4.0 * lobe + 1.0), 0.0, 0.999);
+    let ratio = (ls / (1.0 - ls)) / max(lc0, 1e-9);
+    return c * select(1.0, clamp(ratio, 0.5, 2.0), lc0 > 1e-9);
+}
+
 @fragment
 fn cine_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let dims = vec2<f32>(textureDimensions(hdr));
@@ -88,13 +120,35 @@ fn cine_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         c = vec3<f32>(0.0);
     }
     c = clamp(c, vec3<f32>(0.0), vec3<f32>(65504.0));
+    if (SF_RCAS && (u32(look.fog_color.w + 0.5) & 4u) != 0u) {
+        c = cn_rcas(vec2<i32>(pos.xy), c, max(look.key.w, 1e-6));
+    }
     // the bloom, energy kept: the pixel gives up the share of its bright part
     // the pyramid spreads (the levels' weights sum to that share, sky.rs).
     // (`bloom.w` its share: under 1 where the playable house's source lens takes the view;
     // photo mode's output carries the bloom already, added the same way: photo_mode.wgsl)
     if (skyu.bloom.w > 0.0 && !(SF_PHOTO_MODE && cine.bloom.y > 0.5)) {
-        let b = max(textureSampleLevel(bloom_tex, ph_lin, pos.xy / dims, 0.0).rgb, vec3<f32>(0.0));
-        c = max(c - skyu.bloom.w * cine.bloom.x * cn_bright(c), vec3<f32>(0.0)) + skyu.bloom.w * b;
+        let uv = pos.xy / dims;
+        let b = max(textureSampleLevel(bloom_tex, ph_lin, uv, 0.0).rgb, vec3<f32>(0.0));
+        let part = cine.bloom.x * cn_bright(c);
+        let excess = max(b - part, vec3<f32>(0.0));
+        let r_uv = vec2<f32>(dims.y / max(dims.x, 1.0), 1.0) * (2.8 / 1080.0);
+        let b_wide = 0.25 * (
+            max(textureSampleLevel(bloom_tex, ph_lin, uv + vec2<f32>(r_uv.x, r_uv.y), 0.0).rgb, vec3<f32>(0.0)) +
+            max(textureSampleLevel(bloom_tex, ph_lin, uv + vec2<f32>(-r_uv.x, r_uv.y), 0.0).rgb, vec3<f32>(0.0)) +
+            max(textureSampleLevel(bloom_tex, ph_lin, uv + vec2<f32>(r_uv.x, -r_uv.y), 0.0).rgb, vec3<f32>(0.0)) +
+            max(textureSampleLevel(bloom_tex, ph_lin, uv + vec2<f32>(-r_uv.x, -r_uv.y), 0.0).rgb, vec3<f32>(0.0))
+        );
+        let ex_hal = max(mix(b, b_wide, 0.65) - part, vec3<f32>(0.0));
+        let lw = vec3<f32>(0.2126, 0.7152, 0.0722);
+        let e = max(look.key.w, 1e-6);
+        let ex_y = dot(excess, lw) * e;
+        let ex_hal_y = dot(ex_hal, lw) * e;
+        let gate = smoothstep(0.01, 0.09, ex_y);
+        let hal_gate = smoothstep(0.01, 0.09, ex_hal_y);
+        let dark_edge = 1.0 - smoothstep(0.25, 1.35, dot(c, lw) * e);
+        let hal = vec3<f32>(1.0, 0.30, 0.08) * (min(ex_hal_y * 0.30 * hal_gate * dark_edge, 0.28) / e);
+        c = max(c - skyu.bloom.w * part, vec3<f32>(0.0)) + skyu.bloom.w * (b + excess * (0.35 * gate) + hal);
     }
     if (lens) {
         // the photo finish's residual fall-off (eo-look `tone::vignette_gain`).

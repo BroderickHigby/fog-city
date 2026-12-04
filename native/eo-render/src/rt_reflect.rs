@@ -26,6 +26,7 @@ use crate::lighting;
 use crate::rt_scene::RtScene;
 use glam::{Mat4, Vec3};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use wgpu::util::DeviceExt;
 
 const RESULT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -68,7 +69,13 @@ impl Default for RtReflectConfig {
 
 impl RtReflectConfig {
     pub fn from_env() -> Self {
-        Self::default()
+        let mut cfg = Self::default();
+        if let Ok(v) = std::env::var("EO_RT_REFLECT_DEBUG") {
+            if let Ok(d) = v.parse::<u32>() {
+                cfg.debug = d;
+            }
+        }
+        cfg
     }
 
     pub fn json(&self) -> serde_json::Value {
@@ -92,6 +99,8 @@ struct RtRefl {
     params: [f32; 4],
     limits: [f32; 4],
     sky_flags: [f32; 4],
+    /// Physical sky-view LUT gain: rgb = `Daylight::sun_toa` (`skyu.atmo4.rgb`), w = daylight weight.
+    atmo_gain: [f32; 4],
     size: [u32; 4],
 }
 
@@ -100,6 +109,7 @@ struct RtRefl {
 pub struct RtReflectStats {
     pub frames: u64,
     pub traced_frames: u64,
+    pub glass_frames: u64,
     pub encode_ms_sum: f64,
     pub encode_ms_max: f64,
 }
@@ -107,7 +117,7 @@ pub struct RtReflectStats {
 impl RtReflectStats {
     pub fn json(&self) -> serde_json::Value {
         serde_json::json!({
-            "frames": self.frames, "traced_frames": self.traced_frames,
+            "frames": self.frames, "traced_frames": self.traced_frames, "glass_frames": self.glass_frames,
             "encode_cpu_ms_mean": if self.frames > 0 { self.encode_ms_sum / self.frames as f64 } else { 0.0 },
             "encode_cpu_ms_max": self.encode_ms_max,
         })
@@ -123,8 +133,11 @@ struct Cam {
 
 struct Targets {
     size: (u32, u32),
+    full_size: (u32, u32),
     out_view: wgpu::TextureView,
     z_view: wgpu::TextureView,
+    glass_view: Option<wgpu::TextureView>,
+    glass_bg: Option<wgpu::BindGroup>,
     trace: [wgpu::BindGroup; 2],
     temporal: [wgpu::BindGroup; 2],
     atrous: [Vec<wgpu::BindGroup>; 2],
@@ -134,15 +147,17 @@ struct Targets {
 struct State {
     frame: u32,
     made: Option<Cam>,
+    glass_ready: bool,
     targets: Option<Targets>,
-    /// Group 1 (the uniform, the depth, the G-buffer's n, c, d), for one depth and G-buffer.
-    frame_bg: Option<((wgpu::Texture, wgpu::Texture), wgpu::BindGroup)>,
+    /// Group 1 per sky-history parity (uniform, depth, G-buffer n/c/d, clouds, atmo LUT, sampler, skyline field, prev HDR+Hi-Z).
+    frame_bg: [Option<((wgpu::Texture, wgpu::Texture, wgpu::Texture, wgpu::Texture), wgpu::BindGroup)>; 2],
     stats: RtReflectStats,
 }
 
 /// The pass (made only with the option and a device with ray queries).
 pub struct RtReflect {
     pub config: RtReflectConfig,
+    glass_rt: AtomicBool,
     device: wgpu::Device,
     queue: wgpu::Queue,
     uni_buf: wgpu::Buffer,
@@ -150,9 +165,11 @@ pub struct RtReflect {
     sky_sampler: wgpu::Sampler,
     bgl_frame: wgpu::BindGroupLayout,
     bgl_trace: wgpu::BindGroupLayout,
+    bgl_glass: wgpu::BindGroupLayout,
     bgl_temporal: wgpu::BindGroupLayout,
     bgl_atrous: wgpu::BindGroupLayout,
     trace: wgpu::ComputePipeline,
+    trace_glass: wgpu::ComputePipeline,
     temporal: wgpu::ComputePipeline,
     atrous: wgpu::ComputePipeline,
     state: Mutex<State>,
@@ -209,9 +226,10 @@ impl RtReflect {
         });
         let bgl_frame = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("rt-reflect-bgl-frame"),
-            entries: &[e(0, ubuf), e(1, depth_tex), e(2, tex), e(3, tex), e(4, tex), e(5, tex_filt), e(6, tex_filt), e(7, samp_filt)],
+            entries: &[e(0, ubuf), e(1, depth_tex), e(2, tex), e(3, tex), e(4, tex), e(5, tex_filt), e(6, tex_filt), e(7, samp_filt), e(8, tex_filt), e(9, tex_filt)],
         });
         let bgl_trace = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("rt-reflect-bgl-trace"), entries: &[e(4, store(RESULT_FORMAT)), e(5, store(G_FORMAT))] });
+        let bgl_glass = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("rt-reflect-bgl-glass"), entries: &[e(4, store(RESULT_FORMAT))] });
         let bgl_temporal = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("rt-reflect-bgl-temporal"),
             entries: &[e(0, tex), e(1, tex), e(2, tex), e(3, tex), e(8, tex), e(4, store(RESULT_FORMAT)), e(5, store(MOMENTS_FORMAT))],
@@ -226,10 +244,12 @@ impl RtReflect {
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some(label), layout: Some(&layout), module: &module, entry_point: Some(label), compilation_options: Default::default(), cache: None })
         };
         let trace = pipe("rr_trace", &bgl_trace);
+        let trace_glass = pipe("rr_trace_glass", &bgl_glass);
         let temporal = pipe("rr_temporal", &bgl_temporal);
         let atrous = pipe("rr_atrous", &bgl_atrous);
         Self {
             config,
+            glass_rt: AtomicBool::new(false),
             device: device.clone(),
             queue: queue.clone(),
             uni_buf,
@@ -237,13 +257,37 @@ impl RtReflect {
             sky_sampler,
             bgl_frame,
             bgl_trace,
+            bgl_glass,
             bgl_temporal,
             bgl_atrous,
             trace,
+            trace_glass,
             temporal,
             atrous,
-            state: Mutex::new(State { frame: 0, made: None, targets: None, frame_bg: None, stats: RtReflectStats::default() }),
+            state: Mutex::new(State { frame: 0, made: None, glass_ready: false, targets: None, frame_bg: [None, None], stats: RtReflectStats::default() }),
         }
+    }
+
+    /// (`--glass-rt`) Enable or disable the dedicated full-resolution glass mirror trace pass.
+    /// When `false`, zero full-resolution glass target memory is allocated and half-res `rr_trace`
+    /// handles all surfaces as before.
+    pub fn set_glass_rt(&self, on: bool) {
+        self.glass_rt.store(on, Ordering::Relaxed);
+    }
+
+    /// Whether the full-resolution architectural glass trace pass is active.
+    pub fn glass_rt(&self) -> bool {
+        self.glass_rt.load(Ordering::Relaxed)
+    }
+
+    /// Full-resolution architectural glass reflection target (`Rgba16Float`), populated when
+    /// `glass_rt` is active and this frame traced; `None` otherwise.
+    pub fn glass_view(&self) -> Option<wgpu::TextureView> {
+        let st = self.state.lock().unwrap();
+        if !st.glass_ready {
+            return None;
+        }
+        st.targets.as_ref().and_then(|t| t.glass_view.clone())
     }
 
     pub fn stats(&self) -> RtReflectStats {
@@ -255,7 +299,7 @@ impl RtReflect {
         self.state.lock().unwrap().targets.as_ref().map(|t| t.bytes).unwrap_or(0)
     }
 
-    fn make_targets(&self, size: (u32, u32)) -> Targets {
+    fn make_targets(&self, size: (u32, u32), full_size: (u32, u32), glass_on: bool) -> Targets {
         let d = &self.device;
         let cur = target(d, "rt-reflect-sample", size, RESULT_FORMAT);
         let g = [target(d, "rt-reflect-g0", size, G_FORMAT), target(d, "rt-reflect-g1", size, G_FORMAT)];
@@ -267,6 +311,14 @@ impl RtReflect {
         use wgpu::BindingResource::TextureView as T;
         let bg = |layout: &wgpu::BindGroupLayout, entries: &[wgpu::BindGroupEntry]| d.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("rt-reflect-bg"), layout, entries });
         let be = |binding: u32, resource| wgpu::BindGroupEntry { binding, resource };
+        let (glass_view, glass_bg, glass_bytes) = if glass_on {
+            let gv = target(d, "rt-reflect-glass", full_size, RESULT_FORMAT);
+            let gbg = bg(&self.bgl_glass, &[wgpu::BindGroupEntry { binding: 4, resource: T(&gv) }]);
+            let gb = full_size.0 as u64 * full_size.1 as u64 * 8;
+            (Some(gv), Some(gbg), gb)
+        } else {
+            (None, None, 0)
+        };
         let trace = [0, 1].map(|p| bg(&self.bgl_trace, &[be(4, T(&cur)), be(5, T(&g[p]))]));
         let temporal = [0, 1].map(|p| {
             bg(&self.bgl_temporal, &[be(0, T(&cur)), be(1, T(&g[p])), be(2, T(&g[1 - p])), be(3, T(&hist[1 - p])), be(8, T(&cnt[1 - p])), be(4, T(&hist[p])), be(5, T(&cnt[p]))])
@@ -283,14 +335,15 @@ impl RtReflect {
             v
         });
         let px = size.0 as u64 * size.1 as u64;
-        let bytes = px * (8 + 2 * 16 + 2 * 8 + 2 * 16 + 2 * 8 + 8 + 4);
-        Targets { size, out_view: out, z_view: z, trace, temporal, atrous, bytes }
+        let bytes = px * (8 + 2 * 16 + 2 * 8 + 2 * 16 + 2 * 8 + 8 + 4) + glass_bytes;
+        Targets { size, full_size, out_view: out, z_view: z, glass_view, glass_bg, trace, temporal, atrous, bytes }
     }
 
     /// The frame's pass, after the city's opaque pass and the scene's
-    /// `update`: trace, temporal and a-trous at half resolution
-    /// (`lighting::Q_RT_REFLECT`). Returns the result and its view depth for
-    /// the composite, or None when nothing was traced.
+    /// `update`: trace, temporal and a-trous at half resolution (plus the
+    /// full-resolution architectural glass mirror pass when `--glass-rt` is on;
+    /// `lighting::Q_RT_REFLECT`). Returns the half-res result and its view depth
+    /// for the composite (and populates `glass_view()`), or None when nothing was traced.
     #[allow(clippy::too_many_arguments)]
     pub fn encode(&self, enc: &mut wgpu::CommandEncoder, scene: &RtScene, look: &crate::look::LookGpu, depth: &wgpu::TextureView, gb_n: &wgpu::TextureView, gb_c: &wgpu::TextureView, gb_d: &wgpu::TextureView, ts: lighting::Ts<'_>) -> Option<(wgpu::TextureView, wgpu::TextureView)> {
         let t0 = std::time::Instant::now();
@@ -302,17 +355,22 @@ impl RtReflect {
         let usable = dt.sample_count() == 1 && dt.usage().contains(wgpu::TextureUsages::TEXTURE_BINDING) && dt.format() == crate::DEPTH_FORMAT && gb_n.texture().width() == size_full.0 && gb_n.texture().height() == size_full.1;
         let Some((vp, eye, fwd, _)) = look.current_camera().filter(|_| usable && scene.live()) else {
             st.made = None;
+            st.glass_ready = false;
             lighting::empty_span(enc, ts, lighting::Q_RT_REFLECT, "rt-reflect (idle)");
             return None;
         };
         let cfg = self.config;
+        let glass_on = self.glass_rt.load(Ordering::Relaxed);
         let size = ((size_full.0 / 2).max(1), (size_full.1 / 2).max(1));
-        if st.targets.as_ref().map(|t| t.size) != Some(size) {
-            st.targets = Some(self.make_targets(size));
+        if st.targets.as_ref().map(|t| (t.size, t.full_size, t.glass_view.is_some())) != Some((size, size_full, glass_on)) {
+            st.targets = Some(self.make_targets(size, size_full, glass_on));
             st.made = None;
         }
-        let key = (dt.clone(), gb_n.texture().clone());
-        if st.frame_bg.as_ref().is_none_or(|(k, _)| *k != key) {
+        let skyline_view = look.lighting_bindings().skyline_field;
+        let sky_p = look.sky.parity();
+        let prev_hdr = look.sky.reflect_view(1 - sky_p).unwrap_or_else(|| look.sky.dummy_hist.clone());
+        let key = (dt.clone(), gb_n.texture().clone(), skyline_view.texture().clone(), prev_hdr.texture().clone());
+        if st.frame_bg[sky_p].as_ref().is_none_or(|(k, _)| *k != key) {
             crate::hitch::mark(crate::hitch::Mark::BindGroupCreated, 1);
             let tv = |v| wgpu::BindingResource::TextureView(v);
             let (atmo_view, _) = look.sky.atmo_tables();
@@ -328,9 +386,11 @@ impl RtReflect {
                     wgpu::BindGroupEntry { binding: 5, resource: tv(look.sky.cloud_refl_view()) },
                     wgpu::BindGroupEntry { binding: 6, resource: tv(atmo_view) },
                     wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::Sampler(&self.sky_sampler) },
+                    wgpu::BindGroupEntry { binding: 8, resource: tv(&skyline_view) },
+                    wgpu::BindGroupEntry { binding: 9, resource: tv(&prev_hdr) },
                 ],
             });
-            st.frame_bg = Some((key, bg));
+            st.frame_bg[sky_p] = Some((key, bg));
         }
         st.frame = st.frame.wrapping_add(1);
         let prev = st.made;
@@ -338,6 +398,12 @@ impl RtReflect {
         let clouds_on = if sky_o.clouds && sky_o.volumetric_clouds { 1.0 } else { 0.0 };
         let phys_on = if sky_o.phys_sky { 1.0 } else { 0.0 };
         let beam = look.sky.terms().map(|t| (1.0 - t.weather.severity as f32).clamp(0.0, 1.0)).unwrap_or(1.0);
+        // Exact top-of-atmosphere solar spectral scale matching `sky.rs::atmo4` & `look_light.wgsl::lk_phys_sky`.
+        let atmo_gain = if sky_o.phys_sky {
+            eo_look::phys::last_daylight().map_or([0.0; 4], |d| [d.sun_toa[0] as f32, d.sun_toa[1] as f32, d.sun_toa[2] as f32, d.weight.clamp(0.0, 1.0) as f32])
+        } else {
+            [0.0; 4]
+        };
         let u = RtRefl {
             cam: [eye.x, eye.y, eye.z, (st.frame % (1 << 23)) as f32],
             fwd: [fwd.x, fwd.y, fwd.z, cfg.reach_m],
@@ -346,7 +412,8 @@ impl RtReflect {
             prev_fwd: prev.map(|p| p.fwd.extend(0.0).to_array()).unwrap_or([0.0; 4]),
             params: [cfg.origin_m, cfg.origin_per_m, cfg.hit_sky, cfg.max_frames],
             limits: [cfg.fade_start_m, cfg.fade_end_m, cfg.max_rough, cfg.clamp],
-            sky_flags: [clouds_on, phys_on, beam, 0.0],
+            sky_flags: [clouds_on, phys_on, beam, if glass_on { 1.0 } else { 0.0 }],
+            atmo_gain,
             size: [size.0, size.1, size_full.0, size_full.1],
         };
         self.queue.write_buffer(&self.uni_buf, 0, bytemuck::bytes_of(&u));
@@ -356,7 +423,7 @@ impl RtReflect {
             let groups = (size.0.div_ceil(8), size.1.div_ceil(8));
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("rt-reflect"), timestamp_writes: lighting::compute_writes(ts, lighting::Q_RT_REFLECT) });
             pass.set_bind_group(0, scene.bind_group(), &[]);
-            pass.set_bind_group(1, &st.frame_bg.as_ref().unwrap().1, &[]);
+            pass.set_bind_group(1, &st.frame_bg[sky_p].as_ref().unwrap().1, &[]);
             pass.set_pipeline(&self.trace);
             pass.set_bind_group(2, &t.trace[p], &[]);
             pass.dispatch_workgroups(groups.0, groups.1, 1);
@@ -368,10 +435,20 @@ impl RtReflect {
                 pass.set_bind_group(2, b, &[]);
                 pass.dispatch_workgroups(groups.0, groups.1, 1);
             }
+            if let Some(gbg) = &t.glass_bg {
+                let full_groups = (size_full.0.div_ceil(8), size_full.1.div_ceil(8));
+                pass.set_pipeline(&self.trace_glass);
+                pass.set_bind_group(2, gbg, &[]);
+                pass.dispatch_workgroups(full_groups.0, full_groups.1, 1);
+            }
         }
         let out = (t.out_view.clone(), t.z_view.clone());
         st.made = Some(Cam { vp, eye, fwd });
+        st.glass_ready = t.glass_view.is_some();
         st.stats.traced_frames += 1;
+        if st.glass_ready {
+            st.stats.glass_frames += 1;
+        }
         let ms = t0.elapsed().as_secs_f64() * 1e3;
         st.stats.encode_ms_sum += ms;
         st.stats.encode_ms_max = st.stats.encode_ms_max.max(ms);
@@ -410,5 +487,35 @@ mod tests {
         let s = crate::rt_scene::RtSceneConfig::default();
         assert!(c.fade_start_m < c.fade_end_m && c.fade_end_m <= s.scene_radius_m);
         assert!(c.max_rough > 0.0 && c.max_rough <= 1.0 && c.clamp > 0.0);
+    }
+
+    #[test]
+    fn glass_trace_and_skyline_handoff_validate_across_feature_variants() {
+        for rt_refine in [false, true] {
+            for interior_pbr in [false, true] {
+                let f = crate::look::ShaderFeatures {
+                    rt_reflect: true,
+                    rt_refine,
+                    supermarket: interior_pbr,
+                    interior_pbr,
+                    unified_reflect: true,
+                    ..crate::look::ShaderFeatures::NONE
+                };
+                let src = crate::look::with_shader_features(f, shader_source);
+                assert!(src.contains("fn rr_trace_glass("), "missing full-res glass trace entry point");
+                assert!(src.contains("fn rr_skyline_far_hit("), "missing skyline field miss handoff");
+                assert!(src.contains("rr_skyline_field"), "missing skyline field binding");
+                assert!(src.contains("rr_prev_hdr") && src.contains("fn rr_ssr_water("), "missing Hybrid Hi-Z SSR water reflection path");
+                assert!(src.contains("atmo_gain"), "missing exact physical sun_toa gain");
+                assert!(src.contains("let is_reveal =") && src.contains("let is_self ="), "missing recessed reveal & curved self-hit retry skip");
+                assert!(src.contains("smoothstep(0.0, pen, h - ray_y)"), "rr_skyline_far_hit must not falsely darken open sky above skyline");
+                let m = wgpu::naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("rt_refine={rt_refine} interior_pbr={interior_pbr}: {}", e.emit_to_string(&src)));
+                wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                    .validate(&m)
+                    .unwrap_or_else(|e| panic!("rt_refine={rt_refine} interior_pbr={interior_pbr}: {e:?}"));
+                let has_entry = m.entry_points.iter().any(|ep| ep.name == "rr_trace_glass");
+                assert!(has_entry, "naga module missing rr_trace_glass entry point");
+            }
+        }
     }
 }

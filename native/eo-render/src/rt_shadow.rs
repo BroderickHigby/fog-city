@@ -1,0 +1,502 @@
+//! Primary hardware ray-traced sun shadows (`--rt-shadows`, Pillar 4A; opt-in,
+//! off in every quality tier including `medium`): half-resolution solar-disc
+//! trace (`0.5334 deg`) against the full traced scene (`rt_scene.rs`: buildings,
+//! streets, vehicles, pedestrians, street props, and dappled tree canopies),
+//! velocity- and blocker-aware temporal accumulation with tight 3x3 variance
+//! clamping (zero moving-agent ghost trails), and 2x penumbra-scaled edge-aware
+//! a-trous filtering (`rt_shadow.wgsl`).
+//!
+//! `rt_composite.rs` blends the filtered shadow onto the HDR buffer using the
+//! exact energy-preserving delta `fade * gk.rgb * (vis_rt - gk.a)` from
+//! `GSlot::K`, replacing raster CSM + screen-space contact shadows cleanly
+//! inside `fade_start_m..fade_end_m` (140..180 m) without double-shadowing or
+//! re-evaluating material albedos.
+
+use crate::lighting;
+use crate::rt_scene::RtScene;
+use glam::{Mat4, Vec3};
+use std::sync::Mutex;
+use wgpu::util::DeviceExt;
+
+const RESULT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+const Z_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
+const G_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
+const MOMENTS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+
+/// Primary RT sun shadow tunables.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RtShadowConfig {
+    /// Shadow ray reach (m).
+    pub reach_m: f32,
+    /// Ray origin normal offset: base (m) and per metre of view depth.
+    pub origin_m: f32,
+    pub origin_per_m: f32,
+    /// Maximum frames averaged in temporal history (capped tighter for close blockers).
+    pub max_frames: f32,
+    /// View depth where RT shadows start fading back to raster CSM (m) and where they end (m).
+    pub fade_start_m: f32,
+    pub fade_end_m: f32,
+    /// Physical solar disc angular diameter (degrees, 0.5334 deg).
+    pub sun_diameter_deg: f32,
+    /// Edge-aware a-trous filter passes (default 2: steps 1 and 2).
+    pub atrous: u32,
+    /// Weight against raster shadows (1.0 = full replacement inside fade_start_m).
+    pub weight: f32,
+    /// Debug view (`EO_RT_SHADOW_DEBUG`): 0 off, 1 vis_rt, 2 vis_csm, 3 diff, 4 blocker dist.
+    pub debug: u32,
+}
+
+impl Default for RtShadowConfig {
+    fn default() -> Self {
+        Self {
+            reach_m: 380.0,
+            origin_m: 0.015,
+            origin_per_m: 0.0018,
+            max_frames: 8.0,
+            fade_start_m: 140.0,
+            fade_end_m: 180.0,
+            sun_diameter_deg: eo_look::penumbra::SUN_DIAMETER_DEG as f32,
+            atrous: 2,
+            weight: 1.0,
+            debug: 0,
+        }
+    }
+}
+
+impl RtShadowConfig {
+    pub fn from_env() -> Self {
+        let mut cfg = Self::default();
+        if let Ok(v) = std::env::var("EO_RT_SHADOW_DEBUG") {
+            if let Ok(d) = v.parse::<u32>() {
+                cfg.debug = d;
+            }
+        }
+        cfg
+    }
+
+    pub fn json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "reach_m": self.reach_m,
+            "origin_m": self.origin_m,
+            "origin_per_m": self.origin_per_m,
+            "max_frames": self.max_frames,
+            "fade_start_m": self.fade_start_m,
+            "fade_end_m": self.fade_end_m,
+            "sun_diameter_deg": self.sun_diameter_deg,
+            "atrous": self.atrous,
+            "weight": self.weight,
+            "debug": self.debug,
+        })
+    }
+}
+
+/// Uniform matching `rt_shadow.wgsl::RtShad`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+struct RtShad {
+    cam: [f32; 4],
+    fwd: [f32; 4],
+    prev_vp: [[f32; 4]; 4],
+    prev_cam: [f32; 4],
+    prev_fwd: [f32; 4],
+    params: [f32; 4],
+    limits: [f32; 4],
+    size: [u32; 4],
+}
+
+/// Per-frame pass stats for bench JSON (`RtShadow::stats`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RtShadowStats {
+    pub frames: u64,
+    pub traced_frames: u64,
+    pub encode_ms_sum: f64,
+    pub encode_ms_max: f64,
+}
+
+impl RtShadowStats {
+    pub fn json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "frames": self.frames,
+            "traced_frames": self.traced_frames,
+            "encode_cpu_ms_mean": if self.frames > 0 { self.encode_ms_sum / self.frames as f64 } else { 0.0 },
+            "encode_cpu_ms_max": self.encode_ms_max,
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Cam {
+    vp: Mat4,
+    eye: Vec3,
+    fwd: Vec3,
+    hour: f64,
+}
+
+struct Targets {
+    size: (u32, u32),
+    out_view: wgpu::TextureView,
+    z_view: wgpu::TextureView,
+    trace: [wgpu::BindGroup; 2],
+    temporal: [wgpu::BindGroup; 2],
+    atrous: [Vec<wgpu::BindGroup>; 2],
+    bytes: u64,
+}
+
+struct State {
+    frame: u32,
+    made: Option<Cam>,
+    targets: Option<Targets>,
+    frame_bg: Option<((wgpu::Texture, wgpu::Texture), wgpu::BindGroup)>,
+    stats: RtShadowStats,
+}
+
+/// Primary hardware RT sun shadow pass (created only with `--rt-shadows` on a ray-query device).
+pub struct RtShadow {
+    pub config: RtShadowConfig,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    uni_buf: wgpu::Buffer,
+    step_bufs: Vec<wgpu::Buffer>,
+    bgl_frame: wgpu::BindGroupLayout,
+    bgl_trace: wgpu::BindGroupLayout,
+    bgl_temporal: wgpu::BindGroupLayout,
+    bgl_atrous: wgpu::BindGroupLayout,
+    trace: wgpu::ComputePipeline,
+    temporal: wgpu::ComputePipeline,
+    atrous: wgpu::ComputePipeline,
+    state: Mutex<State>,
+}
+
+/// Full shader source (ray-query extension + look common + rt_scene + rt_shadow).
+pub fn shader_source() -> String {
+    crate::rt_scene::module_source(include_str!("rt_shadow.wgsl"))
+}
+
+fn target(device: &wgpu::Device, label: &str, size: (u32, u32), format: wgpu::TextureFormat) -> wgpu::TextureView {
+    device
+        .create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        })
+        .create_view(&Default::default())
+}
+
+impl RtShadow {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, scene: &RtScene) -> Self {
+        let config = RtShadowConfig::from_env();
+        let uni_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("rt-shadow"),
+            size: std::mem::size_of::<RtShad>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let passes = config.atrous.max(1);
+        let step_bufs = (0..passes)
+            .map(|k| {
+                let step = if config.atrous == 0 { 0 } else { 1u32 << k };
+                let last = (k + 1 == passes) as u32;
+                device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("rt-shadow-step"),
+                    contents: bytemuck::cast_slice(&[step, last, k, 0u32]),
+                    usage: wgpu::BufferUsages::UNIFORM,
+                })
+            })
+            .collect();
+        let e = |binding, ty| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::COMPUTE, ty, count: None };
+        let ubuf = wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None };
+        let tex = wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: false }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false };
+        let depth_tex = wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Depth, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false };
+        let store = |format| wgpu::BindingType::StorageTexture { access: wgpu::StorageTextureAccess::WriteOnly, format, view_dimension: wgpu::TextureViewDimension::D2 };
+
+        let bgl_frame = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("rt-shadow-bgl-frame"),
+            entries: &[e(0, ubuf), e(1, depth_tex), e(2, tex)],
+        });
+        let bgl_trace = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("rt-shadow-bgl-trace"),
+            entries: &[e(4, store(RESULT_FORMAT)), e(5, store(G_FORMAT))],
+        });
+        let bgl_temporal = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("rt-shadow-bgl-temporal"),
+            entries: &[
+                e(0, tex),
+                e(1, tex),
+                e(2, tex),
+                e(3, tex),
+                e(8, tex),
+                e(4, store(RESULT_FORMAT)),
+                e(9, store(MOMENTS_FORMAT)),
+            ],
+        });
+        let bgl_atrous = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("rt-shadow-bgl-atrous"),
+            entries: &[e(0, tex), e(1, tex), e(4, store(RESULT_FORMAT)), e(6, store(Z_FORMAT)), e(7, ubuf)],
+        });
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("rt_shadow.wgsl"),
+            source: wgpu::ShaderSource::Wgsl(shader_source().into()),
+        });
+        let pipe = |label: &str, bgl: &wgpu::BindGroupLayout| {
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some(label),
+                bind_group_layouts: &[Some(scene.bind_group_layout()), Some(&bgl_frame), Some(bgl)],
+                immediate_size: 0,
+            });
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(label),
+                layout: Some(&layout),
+                module: &module,
+                entry_point: Some(label),
+                compilation_options: Default::default(),
+                cache: None,
+            })
+        };
+        let trace = pipe("rs_trace", &bgl_trace);
+        let temporal = pipe("rs_temporal", &bgl_temporal);
+        let atrous = pipe("rs_atrous", &bgl_atrous);
+        Self {
+            config,
+            device: device.clone(),
+            queue: queue.clone(),
+            uni_buf,
+            step_bufs,
+            bgl_frame,
+            bgl_trace,
+            bgl_temporal,
+            bgl_atrous,
+            trace,
+            temporal,
+            atrous,
+            state: Mutex::new(State { frame: 0, made: None, targets: None, frame_bg: None, stats: RtShadowStats::default() }),
+        }
+    }
+
+    pub fn stats(&self) -> RtShadowStats {
+        self.state.lock().unwrap().stats
+    }
+
+    /// Bytes of the half-resolution intermediate targets (once allocated).
+    pub fn target_bytes(&self) -> u64 {
+        self.state.lock().unwrap().targets.as_ref().map(|t| t.bytes).unwrap_or(0)
+    }
+
+    fn make_targets(&self, size: (u32, u32)) -> Targets {
+        let d = &self.device;
+        let cur = target(d, "rt-shadow-sample", size, RESULT_FORMAT);
+        let g = [target(d, "rt-shadow-g0", size, G_FORMAT), target(d, "rt-shadow-g1", size, G_FORMAT)];
+        let hist = [target(d, "rt-shadow-hist0", size, RESULT_FORMAT), target(d, "rt-shadow-hist1", size, RESULT_FORMAT)];
+        let mom = [target(d, "rt-shadow-moments0", size, MOMENTS_FORMAT), target(d, "rt-shadow-moments1", size, MOMENTS_FORMAT)];
+        let ping = [target(d, "rt-shadow-a", size, RESULT_FORMAT), target(d, "rt-shadow-b", size, RESULT_FORMAT)];
+        let out = target(d, "rt-shadow", size, RESULT_FORMAT);
+        let z = target(d, "rt-shadow-z", size, Z_FORMAT);
+        use wgpu::BindingResource::TextureView as T;
+        let bg = |layout: &wgpu::BindGroupLayout, entries: &[wgpu::BindGroupEntry]| {
+            d.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("rt-shadow-bg"), layout, entries })
+        };
+        let be = |binding: u32, resource| wgpu::BindGroupEntry { binding, resource };
+        let trace = [0, 1].map(|p| bg(&self.bgl_trace, &[be(4, T(&cur)), be(5, T(&g[p]))]));
+        let temporal = [0, 1].map(|p| {
+            bg(
+                &self.bgl_temporal,
+                &[
+                    be(0, T(&cur)),
+                    be(1, T(&g[p])),
+                    be(2, T(&g[1 - p])),
+                    be(3, T(&hist[1 - p])),
+                    be(8, T(&mom[1 - p])),
+                    be(4, T(&hist[p])),
+                    be(9, T(&mom[p])),
+                ],
+            )
+        });
+        let passes = self.step_bufs.len();
+        let atrous = [0, 1].map(|p| {
+            let mut src = &hist[p];
+            let mut v = vec![];
+            for k in 0..passes {
+                let dst = if k + 1 == passes { &out } else { &ping[k % 2] };
+                v.push(bg(
+                    &self.bgl_atrous,
+                    &[be(0, T(src)), be(1, T(&g[p])), be(4, T(dst)), be(6, T(&z)), be(7, self.step_bufs[k].as_entire_binding())],
+                ));
+                src = dst;
+            }
+            v
+        });
+        let px = size.0 as u64 * size.1 as u64;
+        // cur(8) + g[2](32) + hist[2](16) + mom[2](16) + ping[2](16) + out(8) + z(4) = 100 B/half-px
+        let bytes = px * (8 + 2 * 16 + 2 * 8 + 2 * 8 + 2 * 8 + 8 + 4);
+        Targets { size, out_view: out, z_view: z, trace, temporal, atrous, bytes }
+    }
+
+    /// Encode trace, temporal accumulation, and 2x a-trous filtering at half
+    /// resolution (`lighting::Q_RT_SHADOW`). Returns `(shadow_view, z_view)` for
+    /// `RtComposite::encode_all`, or `None` when idle.
+    pub fn encode(
+        &self,
+        enc: &mut wgpu::CommandEncoder,
+        scene: &RtScene,
+        look: &crate::look::LookGpu,
+        depth: &wgpu::TextureView,
+        gb_n: &wgpu::TextureView,
+        ts: lighting::Ts<'_>,
+    ) -> Option<(wgpu::TextureView, wgpu::TextureView)> {
+        let t0 = std::time::Instant::now();
+        let mut guard = self.state.lock().unwrap();
+        let st: &mut State = &mut guard;
+        st.stats.frames += 1;
+        let dt = depth.texture();
+        let size_full = (dt.width(), dt.height());
+        let usable = dt.sample_count() == 1
+            && dt.usage().contains(wgpu::TextureUsages::TEXTURE_BINDING)
+            && dt.format() == crate::DEPTH_FORMAT
+            && gb_n.texture().width() == size_full.0
+            && gb_n.texture().height() == size_full.1;
+        let Some((vp, eye, fwd, _)) = look.current_camera().filter(|_| usable && scene.live()) else {
+            st.made = None;
+            lighting::empty_span(enc, ts, lighting::Q_RT_SHADOW, "rt-shadow (idle)");
+            return None;
+        };
+        let cfg = self.config;
+        let size = ((size_full.0 / 2).max(1), (size_full.1 / 2).max(1));
+        if st.targets.as_ref().map(|t| t.size) != Some(size) {
+            st.targets = Some(self.make_targets(size));
+            st.made = None;
+        }
+        let key = (dt.clone(), gb_n.texture().clone());
+        if st.frame_bg.as_ref().is_none_or(|(k, _)| *k != key) {
+            crate::hitch::mark(crate::hitch::Mark::BindGroupCreated, 1);
+            let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("rt-shadow-bg-frame"),
+                layout: &self.bgl_frame,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: self.uni_buf.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(depth) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(gb_n) },
+                ],
+            });
+            st.frame_bg = Some((key, bg));
+        }
+        st.frame = st.frame.wrapping_add(1);
+        let hour = look.time_of_day();
+        // Drop history cleanly if time of day jumped (e.g. scrubbing or pose switch).
+        let prev = st.made.filter(|p| (hour - p.hour).abs() <= 0.02);
+        let tan_half = (0.5 * (cfg.sun_diameter_deg as f64).to_radians()).tan() as f32;
+        let u = RtShad {
+            cam: [eye.x, eye.y, eye.z, (st.frame % (1 << 23)) as f32],
+            fwd: [fwd.x, fwd.y, fwd.z, cfg.reach_m],
+            prev_vp: prev.map(|p| p.vp.to_cols_array_2d()).unwrap_or([[0.0; 4]; 4]),
+            prev_cam: prev.map(|p| p.eye.extend(1.0).to_array()).unwrap_or([0.0; 4]),
+            prev_fwd: prev.map(|p| p.fwd.extend(0.0).to_array()).unwrap_or([0.0; 4]),
+            params: [cfg.origin_m, cfg.origin_per_m, tan_half, cfg.max_frames],
+            limits: [cfg.fade_start_m, cfg.fade_end_m, cfg.weight, cfg.debug as f32],
+            size: [size.0, size.1, size_full.0, size_full.1],
+        };
+        self.queue.write_buffer(&self.uni_buf, 0, bytemuck::bytes_of(&u));
+        let p = (st.frame % 2) as usize;
+        let t = st.targets.as_ref().unwrap();
+        {
+            let groups = (size.0.div_ceil(8), size.1.div_ceil(8));
+            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("rt-shadow"),
+                timestamp_writes: lighting::compute_writes(ts, lighting::Q_RT_SHADOW),
+            });
+            pass.set_bind_group(0, scene.bind_group(), &[]);
+            pass.set_bind_group(1, &st.frame_bg.as_ref().unwrap().1, &[]);
+            pass.set_pipeline(&self.trace);
+            pass.set_bind_group(2, &t.trace[p], &[]);
+            pass.dispatch_workgroups(groups.0, groups.1, 1);
+            pass.set_pipeline(&self.temporal);
+            pass.set_bind_group(2, &t.temporal[p], &[]);
+            pass.dispatch_workgroups(groups.0, groups.1, 1);
+            pass.set_pipeline(&self.atrous);
+            for b in &t.atrous[p] {
+                pass.set_bind_group(2, b, &[]);
+                pass.dispatch_workgroups(groups.0, groups.1, 1);
+            }
+        }
+        let out = (t.out_view.clone(), t.z_view.clone());
+        st.made = Some(Cam { vp, eye, fwd, hour });
+        st.stats.traced_frames += 1;
+        let ms = t0.elapsed().as_secs_f64() * 1e3;
+        st.stats.encode_ms_sum += ms;
+        st.stats.encode_ms_max = st.stats.encode_ms_max.max(ms);
+        Some(out)
+    }
+
+    /// Composite input for `RtComposite::encode_all` (`keep` carries `reach_m` for the shadow pass).
+    pub fn composite_input<'a>(&self, result: &'a wgpu::TextureView, z: &'a wgpu::TextureView) -> crate::rt_composite::RtResult<'a> {
+        let c = self.config;
+        crate::rt_composite::RtResult { result, z, weight: c.weight, fade: (c.fade_start_m, c.fade_end_m), keep: c.reach_m, debug: c.debug }
+    }
+
+    /// Current result views (tests).
+    pub fn result_views(&self) -> Option<(wgpu::TextureView, wgpu::TextureView)> {
+        self.state.lock().unwrap().targets.as_ref().map(|t| (t.out_view.clone(), t.z_view.clone()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_uniform_matches_its_wgsl_struct() {
+        let src = shader_source();
+        let m = wgpu::naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
+        wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+            .validate(&m)
+            .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
+        let (_, ty) = m.types.iter().find(|(_, t)| t.name.as_deref() == Some("RtShad")).expect("RtShad");
+        let wgpu::naga::TypeInner::Struct { span, .. } = ty.inner else { panic!() };
+        assert_eq!(span as usize, std::mem::size_of::<RtShad>());
+    }
+
+    #[test]
+    fn the_config_reads_its_defaults() {
+        let c = RtShadowConfig::default();
+        let s = crate::rt_scene::RtSceneConfig::default();
+        assert!(c.fade_start_m < c.fade_end_m && c.fade_end_m <= s.scene_radius_m);
+        assert!(c.reach_m <= s.scene_radius_m);
+        assert!((c.sun_diameter_deg - 0.5334).abs() < 1e-4);
+        assert_eq!(c.atrous, 2);
+        assert!(c.max_frames >= 4.0 && c.max_frames <= 16.0);
+    }
+
+    #[test]
+    fn shadow_shader_validates_across_feature_variants() {
+        for rt_refine in [false, true] {
+            for interior_pbr in [false, true] {
+                for glass_rt in [false, true] {
+                    let f = crate::look::ShaderFeatures {
+                        rt_shadows: true,
+                        rt_reflect: glass_rt,
+                        glass_rt,
+                        rt_refine,
+                        supermarket: interior_pbr,
+                        interior_pbr,
+                        unified_reflect: glass_rt,
+                        ..crate::look::ShaderFeatures::NONE
+                    };
+                    let src = crate::look::with_shader_features(f, shader_source);
+                    assert!(src.contains("fn rs_trace(") && src.contains("fn rs_temporal(") && src.contains("fn rs_atrous("));
+                    assert!(src.contains("rt_sun_visibility_primary("));
+                    let m = wgpu::naga::front::wgsl::parse_str(&src)
+                        .unwrap_or_else(|e| panic!("rt_refine={rt_refine} interior_pbr={interior_pbr} glass_rt={glass_rt}: {}", e.emit_to_string(&src)));
+                    wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                        .validate(&m)
+                        .unwrap_or_else(|e| panic!("rt_refine={rt_refine} interior_pbr={interior_pbr} glass_rt={glass_rt}: {e:?}"));
+                    for ep in ["rs_trace", "rs_temporal", "rs_atrous"] {
+                        assert!(m.entry_points.iter().any(|e| e.name == ep), "missing entry point {ep}");
+                    }
+                }
+            }
+        }
+    }
+}
