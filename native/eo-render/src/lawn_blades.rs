@@ -1734,15 +1734,12 @@ mod tests {
         validate("lawn_blades_cull (plain)", &cull_plain_wgsl());
         validate("lawn_blades_cull (hzb)", &cull_hzb_wgsl());
 
-        let prev = crate::look::shader_features();
         for (label, features) in [
             ("NONE", crate::look::ShaderFeatures::NONE),
             ("NATURE_TURF", crate::look::ShaderFeatures { nature: crate::look::NATURE_TURF, ..crate::look::ShaderFeatures::NONE }),
             ("ALL + NATURE_ALL", crate::look::ShaderFeatures { nature: crate::look::NATURE_ALL, ..crate::look::ShaderFeatures::ALL }),
         ] {
-            crate::look::set_shader_features(features);
-            validate(&format!("lawn_blades_draw ({label})"), &draw_wgsl());
+            crate::look::with_shader_features(features, || validate(&format!("lawn_blades_draw ({label})"), &draw_wgsl()));
         }
-        crate::look::set_shader_features(prev);
     }
 }
