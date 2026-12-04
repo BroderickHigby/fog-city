@@ -63,9 +63,11 @@ export function accept({ candidate, baseline, game, changes = null, note = null,
   if (existsSync(baseline)) {
     const history = baseline + '-history';
     mkdirSync(history, { recursive: true });
-    // Two accepts in the same millisecond would share a stamp: number the later one (zero-padded, so it still sorts after).
-    let slot = path.join(history, stamp);
-    for (let n = 1; existsSync(slot); n++) slot = path.join(history, stamp + '-' + String(n).padStart(4, '0'));
+    // Two accepts in the same millisecond would share a stamp: number the later one above every number
+    // already used for that stamp (zero-padded, so it sorts after them even if retention removed the bare stamp).
+    const used = readdirSync(history).filter((name) => name === stamp || name.startsWith(stamp + '-'))
+      .map((name) => name === stamp ? 0 : Number(name.slice(stamp.length + 1)));
+    const slot = path.join(history, used.length ? stamp + '-' + String(Math.max(...used) + 1).padStart(4, '0') : stamp);
     renameSync(baseline, slot);
     const old = readdirSync(history).sort();
     for (const name of old.slice(0, Math.max(0, old.length - keep))) rmSync(path.join(history, name), { recursive: true, force: true });
