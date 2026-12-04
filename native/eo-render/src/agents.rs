@@ -2688,15 +2688,20 @@ mod tests {
                 .unwrap_or_else(|e| panic!("{label}: {e:?}"));
         };
         let types = include_str!("agents_types.wgsl");
-        let cull = include_str!("agents_cull.wgsl");
-        validate("cull", &format!("{types}\n{cull}\nfn ag_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n"));
-        validate(
-            "cull (hzb)",
-            &format!(
-                "{types}\n{cull}\nstruct HzbInfo {{ screen: vec4<f32> }};\n@group(1) @binding(0) var hzb: texture_2d<f32>;\n@group(1) @binding(1) var<uniform> hzb_info: HzbInfo;\n{}\nfn ag_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return hzb_occluded(mn, mx, ag.view_proj, hzb_info.screen.xy); }}\n",
-                crate::occlusion::OCCLUSION_WGSL
-            ),
-        );
+        for npc_hero in [false, true] {
+            let f = crate::look::ShaderFeatures { npc_hero, ..crate::look::ShaderFeatures::NONE };
+            crate::look::with_shader_features(f, || {
+                let cull = crate::look::sf_select(include_str!("agents_cull.wgsl"));
+                validate(&format!("cull (npc_hero={npc_hero})"), &format!("{types}\n{cull}\nfn ag_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n"));
+                validate(
+                    &format!("cull (hzb, npc_hero={npc_hero})"),
+                    &format!(
+                        "{types}\n{cull}\nstruct HzbInfo {{ screen: vec4<f32> }};\n@group(1) @binding(0) var hzb: texture_2d<f32>;\n@group(1) @binding(1) var<uniform> hzb_info: HzbInfo;\n{}\nfn ag_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return hzb_occluded(mn, mx, ag.view_proj, hzb_info.screen.xy); }}\n",
+                        crate::occlusion::OCCLUSION_WGSL
+                    ),
+                );
+            });
+        }
         validate("shadow", &format!("{types}\n{}\n{}", include_str!("agents_common.wgsl"), include_str!("agents_shadow.wgsl")));
         for (name, class) in [("AG_VEHICLE", eo_agents::CLASS_VEHICLE), ("AG_PERSON", eo_agents::CLASS_PERSON), ("AG_CREATURE", eo_agents::CLASS_CREATURE)] {
             assert!(types.contains(&format!("const {name}: u32 = {class}u;")), "{name}");
@@ -3354,15 +3359,19 @@ mod tests {
                 .validate(&module)
                 .unwrap_or_else(|e| panic!("{label}: {e:?}"));
         };
-        let cull_src = format!("{}\n{}\nfn ag_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n", include_str!("agents_types.wgsl"), include_str!("agents_cull.wgsl"));
-        validate("agents-cull", &cull_src);
-        let hzb_src = format!(
-            "{}\n{}\nstruct HzbInfo {{ screen: vec4<f32> }};\n@group(1) @binding(0) var hzb: texture_2d<f32>;\n@group(1) @binding(1) var<uniform> hzb_info: HzbInfo;\n{}\nfn ag_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return hzb_occluded(mn, mx, ag.view_proj, hzb_info.screen.xy); }}\n",
-            include_str!("agents_types.wgsl"),
-            include_str!("agents_cull.wgsl"),
-            crate::occlusion::OCCLUSION_WGSL
-        );
-        validate("agents-cull-hzb", &hzb_src);
+        for npc_hero in [false, true] {
+            with_shader_features(ShaderFeatures { npc_hero, ..ShaderFeatures::NONE }, || {
+                let cull = crate::look::sf_select(include_str!("agents_cull.wgsl"));
+                let cull_src = format!("{}\n{cull}\nfn ag_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n", include_str!("agents_types.wgsl"));
+                validate(&format!("agents-cull (npc_hero={npc_hero})"), &cull_src);
+                let hzb_src = format!(
+                    "{}\n{cull}\nstruct HzbInfo {{ screen: vec4<f32> }};\n@group(1) @binding(0) var hzb: texture_2d<f32>;\n@group(1) @binding(1) var<uniform> hzb_info: HzbInfo;\n{}\nfn ag_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return hzb_occluded(mn, mx, ag.view_proj, hzb_info.screen.xy); }}\n",
+                    include_str!("agents_types.wgsl"),
+                    crate::occlusion::OCCLUSION_WGSL
+                );
+                validate(&format!("agents-cull-hzb (npc_hero={npc_hero})"), &hzb_src);
+            });
+        }
         let shadow_src = format!("{}\n{}\n{}", include_str!("agents_types.wgsl"), include_str!("agents_common.wgsl"), include_str!("agents_shadow.wgsl"));
         validate("agents-shadow", &shadow_src);
         for soft in [false, true] {
