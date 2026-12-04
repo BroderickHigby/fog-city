@@ -21,22 +21,22 @@
    "still": "ferry-front.webp"
   },
   {
-   "id": "golden-gate-fort-point-dusk",
+   "id": "golden-gate-full-dusk",
    "name": "Golden Gate Bridge at dusk",
-   "place": "Fort Point",
+   "place": "From Torpedo Wharf",
    "weather": "dusk",
    "eye": [
-    -7200,
-    7.6,
-    -1520
+    -6790,
+    8,
+    -1500
    ],
    "target": [
-    -7360,
-    50,
-    -1700
+    -7533,
+    113,
+    -2169
    ],
-   "fov": 47,
-   "still": "golden-gate-fort-point-dusk.webp"
+   "fov": 46,
+   "still": "golden-gate-full-dusk.webp"
   },
   {
    "id": "palace-fine-arts",
@@ -619,6 +619,41 @@
     -1700
    ],
    "fov": 47,
+   "pan": true
+  },
+  {
+   "id": "golden-gate-fort-point-dusk",
+   "name": "Golden Gate Bridge at dusk",
+   "place": "Fort Point",
+   "weather": "dusk",
+   "eye": [
+    -7200,
+    7.6,
+    -1520
+   ],
+   "target": [
+    -7360,
+    50,
+    -1700
+   ],
+   "fov": 47
+  },
+  {
+   "id": "golden-gate-full",
+   "name": "Golden Gate Bridge",
+   "place": "From Torpedo Wharf",
+   "weather": "clear",
+   "eye": [
+    -6790,
+    8,
+    -1500
+   ],
+   "target": [
+    -7533,
+    113,
+    -2169
+   ],
+   "fov": 46,
    "pan": true
   },
   {

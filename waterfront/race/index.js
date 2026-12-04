@@ -528,7 +528,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     const out = new Map();
     for (const c of lastBodies) {
       const b = c.body;
-      if (!b?.key || c.person || b.breakSpeed !== undefined || out.has(b.key)) continue;
+      if (!b?.key || c.person || b.breakSpeed !== undefined || out.has(b.key) || b.key.startsWith('kerb-')) continue; // (a kerb car is no near miss: every street is lined with them)
       out.set(b.key, { key: b.key, x: b.x ?? c.x, z: b.z ?? c.z, vx: b.vx ?? 0, vz: b.vz ?? 0, heading: b.box?.heading ?? 0, hl: b.box?.hl ?? c.r, hw: b.box?.hw ?? c.r });
     }
     if (daxDriving()) { const b = daxBody(dax); out.set('dax', { key: 'dax', x: b.x, z: b.z, heading: b.box.heading, hl: b.box.hl, hw: b.box.hw, vx: b.vx, vz: b.vz }); }
@@ -977,6 +977,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     return null;
   }
 
+  const clockOut = { phase: 'idle', raceId: 0, courseId: null, ticks: 0, crossed: null };
   return {
     tick, frame, hud, notice,
     /** True while a race start waits, screen dark, for the streets round the grid (air-perf/ready.js). */
@@ -1197,6 +1198,17 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         }) } : auto;
       }
       return { paceBase, auto };
+    },
+    /**
+     * The race's clock for the ghost (waterfront/ghost): { phase, raceId, courseId, ticks, crossed }.
+     * ticks: sim ticks since the green light (0 before it); crossed: the player's time at the line
+     * in seconds, or null. One object, written again on each call.
+     */
+    clock() {
+      clockOut.phase = state.phase; clockOut.raceId = state.raceId; clockOut.courseId = course.id;
+      clockOut.ticks = state.phase === 'racing' ? state.tick - state.startTick : 0;
+      clockOut.crossed = crossedAt.get('player') ?? null;
+      return clockOut;
     },
     info: () => ({
       rematch: rematch && { ...rematch },

@@ -52,6 +52,7 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
     let result;
     try { result = job.build(); } catch (error) { stats.failed++; console.warn(`[start-queue] ${job.name}`, error); return; }
     const ms = now() - t0;
+    if (late) phase.spend?.(ms);
     stats.built++; stats.buildMs += ms; stats.longestMs = Math.max(stats.longestMs, ms);
     if (late) stats.order.push([job.name, Math.round(ms)]);
     job.assign?.(result);
@@ -82,7 +83,8 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
     started() { starting = false; },
     pump(position, wide = true) {
       if (!queue.length || busy || starting) return;
-      if (++gap <= GAP_FRAMES && !phase.settling) return; // (air-perf 4: no gap while the game waits for the city)
+      // (air-perf 4: no gap while the game waits for the city; slow frames: none either when a frame is already several parts long)
+      if (++gap <= GAP_FRAMES && !phase.settling && !((phase.stretch ?? 1) >= 4)) return;
       if (!wide && position && !queue.some((j) => !j.site || Math.hypot(j.site[0] - position.x, j.site[1] - position.z) < DRIVE_NEAR_M)) return;
       gap = 0; busy = true;
       if (position) focus = { x: position.x, z: position.z };

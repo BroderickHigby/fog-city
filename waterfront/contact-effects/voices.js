@@ -14,11 +14,14 @@
 //   scrape    a continuous grind (concrete, panel, steel or post) that follows
 //             the sliding speed and the force into the surface
 // Event fields come from impacts.mjs: kind, sub, level, gain, pan, behind, speed.
+// Crashes into cars, walls, streetcars and posts play recorded crash clips the same way
+// (crash-sounds.mjs: the synthesised recipe is only a quiet body under the recording).
 // Kerbs and landings also play recorded clips when `samples` (a Map of clip id to AudioBuffer,
 // filled by street-audio.js) holds them: kerb-sounds.mjs picks the clip, level and pitch; the
 // synthesised recipe stays under the recording. The floor sliding on a kerb plays the recorded
 // underbody loop. Until the clips arrive (or if a fetch fails) the synthesised sounds play alone.
 import { kerbPlan, underbodyLoop } from './kerb-sounds.mjs';
+import { crashPlan } from './crash-sounds.mjs';
 
 const KIND_GAIN = { wall: 0.9, post: 0.8, vehicle: 0.9, streetcar: 0.95, cone: 1, curb: 0.9, landing: 0.8 };
 const SCRAPE_GAIN = { concrete: 0.55, panel: 0.42, steel: 0.4, post: 0.4 };
@@ -226,7 +229,8 @@ export function createImpactVoices(ctx, bus, { maxVoices = 10, makeup = 2.2, sam
         if (at >= 0) active.splice(at, 1);
       },
     };
-    const plan = samples ? kerbPlan(event, strikes) : null;
+    // Kerbs and landings, or a crash into a car, wall, streetcar or post (crash-sounds.mjs).
+    const plan = samples ? kerbPlan(event, strikes) ?? crashPlan(event, strikes) : null;
     const ready = plan && plan.layers.every((l) => samples.get(l.clip));
     if (plan) strikes++;
     if (ready) {
