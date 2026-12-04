@@ -373,7 +373,7 @@ fn rr_trace(@builtin(global_invocation_id) gid: vec3<u32>) {
 // sf:end
         t = hit.t;
     } else {
-        let miss = rr_eval_miss(world, n, o, l, rough, gd.a);
+        let miss = rr_eval_miss(world, n, o, l, rough, gd.a * 4.0);
         rad = miss.rgb;
         t = miss.a;
     }
@@ -487,7 +487,7 @@ fn rr_trace_glass(@builtin(global_invocation_id) gid: vec3<u32>) {
 // sf:end
         t = hit.t;
     } else {
-        let miss = rr_eval_miss(world, n, o, l, min(gc.a, 0.06), gd.a);
+        let miss = rr_eval_miss(world, n, o, l, min(gc.a, 0.06), gd.a * 4.0);
         rad = miss.rgb;
         t = miss.a;
     }

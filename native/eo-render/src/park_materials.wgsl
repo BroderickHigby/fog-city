@@ -331,10 +331,12 @@ fn park_soil(s: ptr<function, Surface>, p: vec3<f32>, n: vec3<f32>, dx: vec3<f32
     let px = max(length(park_smooth_deriv(p, n, dx)), length(park_smooth_deriv(p, n, dy)));
     let woodland = park_woodland_floor(s, p, n, px, max(forest, cover * 0.75));
     park_lawn_velvet(s, p, n, px, woodland, mask);
-    let near = 1.0 - smoothstep(65.0, 165.0, distance(frame.cam_pos.xyz, p));
+    let cam_dist = distance(frame.cam_pos.xyz, p);
+    let near = 1.0 - smoothstep(65.0, 165.0, cam_dist);
     if (near <= 0.0) { return; }
     let use_4k = SF_PARK_PBR4K && park_pbr4k_on();
-    let wood_w = clamp(max(forest, woodland) * mask * near, 0.0, 1.0);
+    let near4k = 1.0 - smoothstep(36.0, 74.0, cam_dist);
+    let wood_w = clamp(max(forest, woodland) * mask * near4k, 0.0, 1.0);
     if (use_4k && wood_w > 0.04) {
         // Real 4K photogrammetry woodland floor & leaf litter (`brown_mud_leaves_01`) on Strawberry Hill
         // and shaded tree stands (triplanar-safe on steep wooded slopes), keeping manicured open lawns crisp.
@@ -356,7 +358,7 @@ fn park_soil(s: ptr<function, Surface>, p: vec3<f32>, n: vec3<f32>, dx: vec3<f32
         return;
     }
     let turf = select(CC0_L_LEAFY_GRASS, CC0_L_WITHERED_GRASS, dry > 0.58);
-    let layer = select(turf, CC0_L_FOREST_FLOOR, max(forest, woodland) > 0.45 && !use_4k);
+    let layer = select(turf, CC0_L_FOREST_FLOOR, max(forest, woodland) > 0.45 && (!use_4k || near4k < 0.25));
     let tap = cc0_ground_tap(p, dx, dy, layer, 0.27, true);
     let cc0_w = near * mask * select(1.0, 1.0 - wood_w * 0.85, use_4k);
     cc0_ground_apply(s, (*s).n, tap.alb.rgb, tap.rough, tap.ao, tap.n * cc0_w, cc0_w);
@@ -374,11 +376,13 @@ fn park_observed_soil(s: ptr<function, Surface>, p: vec3<f32>, n: vec3<f32>, dx:
     let px = max(length(park_smooth_deriv(p, n, dx)), length(park_smooth_deriv(p, n, dy)));
     let woodland = park_woodland_floor(s, p, n, px, canopy);
     park_lawn_velvet(s, p, n, px, woodland, 1.0);
-    let near = 1.0 - smoothstep(65.0, 165.0, distance(frame.cam_pos.xyz, p));
+    let cam_dist = distance(frame.cam_pos.xyz, p);
+    let near = 1.0 - smoothstep(65.0, 165.0, cam_dist);
     if (near <= 0.0) { return; }
     let use_4k = SF_PARK_PBR4K && park_pbr4k_on();
+    let near4k = 1.0 - smoothstep(36.0, 74.0, cam_dist);
     let forest_mix = max(litter, woodland * 0.95);
-    let wood4k_w = clamp(forest_mix * near, 0.0, 1.0);
+    let wood4k_w = clamp(forest_mix * near4k, 0.0, 1.0);
     if (use_4k && wood4k_w > 0.04) {
         let p4 = park_pbr4k_triplanar(
             p, (*s).n, dx, dy,
@@ -401,9 +405,10 @@ fn park_observed_soil(s: ptr<function, Surface>, p: vec3<f32>, n: vec3<f32>, dx:
     let live = smoothstep(0.84, 1.44, green);
     let ground_layer = select(CC0_L_WITHERED_GRASS, CC0_L_LEAFY_GRASS, live >= 0.5);
     // No extra scan in a closed stand. Two scans only where materials meet.
-    let first = select(ground_layer, CC0_L_FOREST_FLOOR, forest_mix > 0.96 && !use_4k);
+    let use_4k_here = use_4k && near4k >= 0.25;
+    let first = select(ground_layer, CC0_L_FOREST_FLOOR, forest_mix > 0.96 && !use_4k_here);
     var tap = cc0_ground_tap(p, dx, dy, first, 0.27, true);
-    if (!use_4k && forest_mix > 0.02 && forest_mix <= 0.96) {
+    if (!use_4k_here && forest_mix > 0.02 && forest_mix <= 0.96) {
         let other = cc0_ground_tap(p, dx, dy, CC0_L_FOREST_FLOOR, 0.27, true);
         tap.alb = mix(tap.alb, other.alb, forest_mix);
         tap.n = mix(tap.n, other.n, forest_mix);
@@ -668,6 +673,11 @@ fn park_masonry(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: 
         (*s).metal = 0.0;
         return;
     }
+    if (SF_PARK_PBR4K) {
+        (*s).rough = 0.86;
+        (*s).metal = 0.0;
+        return;
+    }
 
     let fr = fa_frame(n);
     let p0 = vec2<f32>(dot(world, fr.t), dot(world, fr.b));
@@ -844,6 +854,11 @@ fn park_lake_stone(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dp
         (*s).n = p4.n;
         (*s).rough = rough;
         (*s).ao = clamp(ao * mix(1.0, p4.self_sh, 0.48), 0.20, 1.0);
+        (*s).metal = 0.0;
+        return;
+    }
+    if (SF_PARK_PBR4K) {
+        (*s).rough = 0.86;
         (*s).metal = 0.0;
         return;
     }

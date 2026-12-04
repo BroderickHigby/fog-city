@@ -2766,8 +2766,13 @@ pub fn city_shader_source_class(class: u32) -> String {
                 "SF_CAR_SIGNALS",
                 "SF_REAR_LAMPS",
                 "SF_WIRE_LIGHT",
+                "SF_WET_RELIEF",
+                "SF_LAMP_STREAKS",
+                "SF_AAA_DETAIL",
+                "SF_AAA_SKYLINE_FIELD",
                 "LK_INTERIOR_PBR",
                 "LK_COAT",
+                "LK_STREAKS",
             ],
         ),
         CITY_GENERAL => fold_const_false(

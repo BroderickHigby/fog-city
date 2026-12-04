@@ -1447,7 +1447,7 @@ fn pr_sl_glass(s: ptr<function, Surface>, glass: vec4<f32>, sun_vis: f32) -> vec
 }
 // sl:end
 
-fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
+fn pr_shade(in: PrOut, front: bool, allow_cut: bool) -> vec4<f32> {
 // sf:PROP_FAR+
     lk_far_vertex = in.far_sun; // (`--prop-far-shadow`)
 // sf:end
@@ -1787,11 +1787,10 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
             live = live * srgb_decode(unpack4x8unorm(inst.lamp).rgb) * 4.0;
         }
         if ((m.flags & PR_MEADOW_MAT) != 0u) {
-            if (PR_MEADOW_BREAKUP) {
-                // a lobed rim (`--no-meadow-breakup`): a world-space field cuts the mats
-                // back from their discs, the same on every mat overlapping a point, so
-                // the cover opens in irregular gaps where the terrain's tone shows
-                // instead of meeting its neighbours along disc edges.
+            if (allow_cut && PR_MEADOW_BREAKUP) {
+                // a lobed rim (`--no-meadow-breakup`): runs only in `prop_fs_cut` (`allow_cut == true`,
+                // with `P_CUT` set on `P_MEADOW_MAT`), keeping `prop_fs` (`prop-opaque`) 100% discard-free
+                // for Apple Silicon TBDR hardware HSR.
                 let rl = length(in.local.xz) / 0.95;
                 let lobe = pr_noise3(vec3<f32>(in.world.xz * 1.6, 2.0)) * 0.65 + pr_noise3(vec3<f32>(in.world.xz * 5.0, 4.0)) * 0.35;
                 if (rl > 0.4 + 0.8 * lobe) {
@@ -2289,13 +2288,9 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
 // sf:end
 // sf:AAA_DETAIL+
     if (SF_AAA_DETAIL) {
-        // Keep wild coastal scrub mounds/shrubs off the Embarcadero Plaza cobblestone pavers.
         let is_wild_shrub = (inst.model >= PR_VEG_BASE + 3u && inst.model < PR_VEG_BASE + PR_VEG_GRASS)
             || (inst.model >= PR_VEG_BASE + PR_VEG_MOUND && inst.model < PR_VEG_BASE + PR_VEG_MOUND_END)
             || (inst.model >= PR_VEG_BASE + PR_VEG_SPECIES && inst.model < PR_VEG_BASE + PR_VEG_SPECIES_END);
-        if (is_wild_shrub && inst.pos.x > 2692.0 && inst.pos.x < 2878.0 && inst.pos.z > -2486.0 && inst.pos.z < -2238.0) {
-            discard;
-        }
         if (inst.model == PR_TACTILE_PAD) {
             // Tone down overly loud canary-yellow ADA tactile curb pads with realistic SF
             // street dust, subtle tire/foot wear, and matte polymer roughness (`05b`).
@@ -2659,7 +2654,7 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
 
 @fragment
 fn prop_fs(in: PrOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    return pr_shade(in, front);
+    return pr_shade(in, front, false);
 }
 
 // Alpha-tested parts: the JS foliage material's alpha test (leaf cards), and
@@ -2686,6 +2681,9 @@ fn pr_cut(in: PrOut) {
         if (!pr_basin_cut(inst, in.local, dlx, dly)) {
             discard;
         }
+        return;
+    }
+    if ((m.flags & PR_MEADOW) != 0u) {
         return;
     }
     if ((m.flags & PR_PLATE) != 0u) {
@@ -2726,20 +2724,20 @@ fn pr_cut(in: PrOut) {
 @fragment
 fn prop_fs_cut(in: PrOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     pr_cut(in);
-    return pr_shade(in, front);
+    return pr_shade(in, front, true);
 }
 
 @fragment
 fn prop_fs_fade(in: PrOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     pr_fade_test(in);
-    return pr_shade(in, front);
+    return pr_shade(in, front, false);
 }
 
 @fragment
 fn prop_fs_cut_fade(in: PrOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     pr_fade_test(in);
     pr_cut(in);
-    return pr_shade(in, front);
+    return pr_shade(in, front, true);
 }
 
 struct PrIdsOut {
@@ -2773,7 +2771,7 @@ fn prop_fs_marine_glass_ids(in: PrOut) -> PrIdsOut {
 fn prop_fs_cut_ids(in: PrOut, @builtin(front_facing) front: bool) -> PrIdsOut {
     pr_cut(in);
     var out: PrIdsOut;
-    out.color = pr_shade(in, front);
+    out.color = pr_shade(in, front, true);
     out.ids = vec2<u32>(0xfffffffdu, in.material);
     return out;
 }
@@ -2781,7 +2779,7 @@ fn prop_fs_cut_ids(in: PrOut, @builtin(front_facing) front: bool) -> PrIdsOut {
 @fragment
 fn prop_fs_ids(in: PrOut, @builtin(front_facing) front: bool) -> PrIdsOut {
     var out: PrIdsOut;
-    out.color = pr_shade(in, front);
+    out.color = pr_shade(in, front, false);
     out.ids = vec2<u32>(0xfffffffdu, in.material);
     return out;
 }
@@ -2790,7 +2788,7 @@ fn prop_fs_ids(in: PrOut, @builtin(front_facing) front: bool) -> PrIdsOut {
 fn prop_fs_fade_ids(in: PrOut, @builtin(front_facing) front: bool) -> PrIdsOut {
     pr_fade_test(in);
     var out: PrIdsOut;
-    out.color = pr_shade(in, front);
+    out.color = pr_shade(in, front, false);
     out.ids = vec2<u32>(0xfffffffdu, in.material);
     return out;
 }
@@ -2800,7 +2798,7 @@ fn prop_fs_cut_fade_ids(in: PrOut, @builtin(front_facing) front: bool) -> PrIdsO
     pr_fade_test(in);
     pr_cut(in);
     var out: PrIdsOut;
-    out.color = pr_shade(in, front);
+    out.color = pr_shade(in, front, true);
     out.ids = vec2<u32>(0xfffffffdu, in.material);
     return out;
 }

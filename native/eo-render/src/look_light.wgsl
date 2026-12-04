@@ -372,7 +372,11 @@ fn lk_shadow_ex(world: vec3<f32>, ng: vec3<f32>, soft: bool) -> f32 {
     var vis = 0.0;
     // (the agents' module, LK_SUN_PRE, keeps the penumbra's branch uniform: with the
     // resolve test in it Apple's compiler aborted their opaque pipeline again, r2i2)
-    if (soft && SF_SOFT_SHADOWS && LK_SHADOW_SOFT && look.cascade_bias[0].w > 0.0 && !probe && (LK_SUN_PRE || lk_soft_resolves(c, vd))) {
+    // When `SF_RT_SHADOWS` is compiled on, hardware RT shadows replace primary opaque
+    // sun visibility in `rt_composite` while CSM only supplies lacy tree foliage (`fol_w`)
+    // and distant blockers (> 85 m), where the fast 3x3 hardware PCF tent (`lk_cascade`)
+    // matches visually and eliminates 28-tap PCSS register pressure from the RT opaque shader.
+    if (soft && SF_SOFT_SHADOWS && LK_SHADOW_SOFT && !SF_RT_SHADOWS && look.cascade_bias[0].w > 0.0 && !probe && (LK_SUN_PRE || lk_soft_resolves(c, vd))) {
         vis = lk_cascades_soft(c, world, ng, vd); // (`--soft-shadows`) the penumbra, one cascade a pixel
     } else {
         vis = lk_cascade(c, world, ng, probe);

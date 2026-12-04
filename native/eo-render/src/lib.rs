@@ -1035,19 +1035,32 @@ fn strip_park_bindings_for_blend_rt(mut src: String) -> String {
 
 /// Filter static city objects before `rt_scene::static_cells` so transparent `cast: false`
 /// landmark glazing (Conservatory dome/barrel/fanlight roof-glazing `SURFACE_PRECAST` `-1.0`
-/// and blended `glass-pane` windows on Conservatory & Windmills) is excluded from opaque RT
-/// shadow acceleration structures, allowing sunlight + crisp Victorian rib shadows inside.
+/// and blended `glass-pane` windows on Conservatory & Windmills), alpha-cutout (`F_ALPHA_MASK`)
+/// park foliage cards (which hardware RT traces as opaque solid quads and inflate BVH traversal
+/// by millions of double-sided micro-triangles inside the Conservatory), and tiny non-shadow
+/// `LOD_PARK_AAA` tabletop props are excluded from opaque RT acceleration structures.
 /// Array indices are preserved 1:1 (excluded entries get `copy = 1`) so `rt_scene::traced_models()`
-/// ranges stay exact; opaque landmarks, pools, park paths, and hollow city buildings are untouched.
+/// ranges stay exact; opaque landmarks, pools, park paths, hero boulders/benches/barrels, and
+/// hollow city buildings are untouched.
 fn rt_static_objects(objects: &[GpuObject], materials: &[GpuMaterial]) -> Vec<GpuObject> {
     let mut out = objects.to_vec();
     let no_shadow = scene::ObjectKind::LandmarkNoShadow as u32;
     for o in &mut out {
-        if o.copy != 0 || (o.kind & 255) != no_shadow {
+        if o.copy != 0 {
+            continue;
+        }
+        let mat = materials.get(o.material as usize);
+        if mat.is_some_and(|m| (m.flags & authored::F_ALPHA_MASK) != 0)
+            || (o.lod_role == scene::LOD_PARK_AAA && o.far_index_count == 0)
+        {
+            o.copy = 1;
+            continue;
+        }
+        if (o.kind & 255) != no_shadow {
             continue;
         }
         let is_blended_glass = (o.kind & scene::BLEND_BIT) != 0;
-        let is_conservatory_roof_glazing = materials.get(o.material as usize).is_some_and(|m| {
+        let is_conservatory_roof_glazing = mat.is_some_and(|m| {
             let surf = ((m.flags >> landmarks::SURFACE_SHIFT) & 7)
                 | ((m.flags >> landmarks::SURFACE_HIGH_SHIFT) & 8);
             surf == landmarks::SURFACE_PRECAST && (m.rough_flatten + 1.0).abs() < 0.05

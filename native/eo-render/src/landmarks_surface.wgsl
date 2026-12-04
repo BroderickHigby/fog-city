@@ -1142,59 +1142,59 @@ fn park_pbr4k_pom_plane(
     let v_dir = v_vec / max(cam_dist, 1e-4);
     let nv = max(dot(v_dir, n), 0.0);
     let pom_w = (1.0 - lm_ss(d_near, d_far, cam_dist))
-        * (1.0 - lm_ss(0.010, 0.048, fp))
+        * (1.0 - lm_ss(0.010, 0.045, fp))
         * lm_ss(0.12, 0.40, nv);
     let eff_depth = depth_m * pom_w;
+    let vz = max(nv, 0.34);
+    let px_shift = (eff_depth / vz) / max(fp, 1e-4);
 
     var q_hit = q0;
-    var hit_h = park_pbr4k_norm_h(park_pbr4k_height(q0, gx, gy, layer), hr);
+    var hit_h = 1.0;
     var d_world = vec3<f32>(0.0);
+    var self_sh = 1.0;
 
-    if (pom_w > 0.01 && eff_depth > 0.0004) {
-        let n_steps = select(6, 10, fp < 0.005 || nv < 0.55);
+    if (pom_w > 0.01 && eff_depth > 0.0004 && px_shift > 0.65) {
+        hit_h = park_pbr4k_norm_h(park_pbr4k_height(q0, gx, gy, layer), hr);
+        let n_steps = clamp(i32(ceil(px_shift * 0.65)), 2, 6);
         let inv_st = 1.0 / f32(n_steps);
-        let vz = max(nv, 0.34);
         let duv_view = vec2<f32>(-dot(v_dir, te), dot(v_dir, be)) * (eff_depth / vz) * inv;
         let step_q = duv_view * inv_st;
 
         var cur_l = 1.0;
         var cur_q = q0;
         var cur_h = hit_h;
-        var prev_l = 1.0;
         var prev_h = cur_h;
-        var prev_q = cur_q;
+        var stepped = false;
         for (var i = 0; i < n_steps; i = i + 1) {
             if (cur_h >= cur_l) {
                 break;
             }
-            prev_l = cur_l;
             prev_h = cur_h;
-            prev_q = cur_q;
             cur_l = cur_l - inv_st;
             cur_q = cur_q + step_q;
             cur_h = park_pbr4k_norm_h(park_pbr4k_height(cur_q, gx, gy, layer), hr);
+            stepped = true;
         }
-        let after_d = cur_h - cur_l;
-        let before_d = prev_l - prev_h;
-        let t_ref = clamp(before_d / max(after_d + before_d, 1e-4), 0.0, 1.0);
-        q_hit = mix(prev_q, cur_q, t_ref);
-        hit_h = clamp(mix(prev_h, cur_h, t_ref), 0.0, 1.0);
-        let dq_m = (q_hit - q0) / max(inv, vec2<f32>(1e-4));
-        d_world = te * dq_m.x - be * dq_m.y;
-    }
+        if (stepped) {
+            let after_d = cur_h - cur_l;
+            let before_d = (cur_l + inv_st) - prev_h;
+            let t_ref = clamp(before_d / max(after_d + before_d, 1e-4), 0.0, 1.0);
+            q_hit = cur_q - step_q * (1.0 - t_ref);
+            hit_h = clamp(mix(prev_h, cur_h, t_ref), 0.0, 1.0);
+            let dq_m = (q_hit - q0) / max(inv, vec2<f32>(1e-4));
+            d_world = te * dq_m.x - be * dq_m.y;
+        }
 
-    var self_sh = 1.0;
-    let l_dir = look.key_dir.xyz;
-    let nl_g = dot(l_dir, n);
-    if (pom_w > 0.01 && shadow_str > 0.01 && nl_g > 0.06 && hit_h < 0.94) {
-        let lz = max(nl_g, 0.28);
-        let duv_sun = vec2<f32>(dot(l_dir, te), -dot(l_dir, be)) * (eff_depth / lz) * inv;
-        let climb = 1.0 - hit_h;
-        let h1 = park_pbr4k_norm_h(park_pbr4k_height(q_hit + duv_sun * (climb * 0.42), gx, gy, layer), hr);
-        let h2 = park_pbr4k_norm_h(park_pbr4k_height(q_hit + duv_sun * (climb * 0.86), gx, gy, layer), hr);
-        let occ = clamp(max((h1 - (hit_h + climb * 0.42)) * 2.9, (h2 - (hit_h + climb * 0.86)) * 2.2), 0.0, 1.0)
-            * pom_w * lm_ss(0.06, 0.24, nl_g);
-        self_sh = 1.0 - occ * shadow_str;
+        let l_dir = look.key_dir.xyz;
+        let nl_g = dot(l_dir, n);
+        if (pom_w > 0.08 && shadow_str > 0.01 && px_shift > 1.0 && nl_g > 0.06 && hit_h < 0.94) {
+            let lz = max(nl_g, 0.28);
+            let duv_sun = vec2<f32>(dot(l_dir, te), -dot(l_dir, be)) * (eff_depth / lz) * inv;
+            let climb = 1.0 - hit_h;
+            let h1 = park_pbr4k_norm_h(park_pbr4k_height(q_hit + duv_sun * (climb * 0.52), gx, gy, layer), hr);
+            let occ = clamp((h1 - (hit_h + climb * 0.52)) * 2.7, 0.0, 1.0) * pom_w * lm_ss(0.06, 0.24, nl_g);
+            self_sh = 1.0 - occ * shadow_str;
+        }
     }
 
     let tap = park_pbr4k_tap(q_hit, gx, gy, layer);
@@ -1234,11 +1234,17 @@ fn park_pbr4k_sample(
     norm_str: f32,
 ) -> Park4kSample {
     let inv = vec2<f32>(park_pbr4k_inv(layer)) * uv_scale;
+    var te: vec3<f32>;
+    var be: vec3<f32>;
+    var q0: vec2<f32>;
+    var gx: vec2<f32>;
+    var gy: vec2<f32>;
+    var fp: f32;
     if (abs(n.y) >= 0.62) {
         let t0 = normalize(vec3<f32>(1.0, 0.0, 0.0) - n * n.x);
         let b0 = normalize(cross(n, t0));
-        let te = select(t0, b0, rot90);
-        let be = select(b0, -t0, rot90);
+        te = select(t0, b0, rot90);
+        be = select(b0, -t0, rot90);
         let sy = select(1.0, -1.0, n.y < 0.0);
         let q_raw = vec2<f32>(world.x, world.z * sy);
         let dx_raw = vec2<f32>(dpx.x, dpx.z * sy);
@@ -1246,21 +1252,21 @@ fn park_pbr4k_sample(
         let q_rot = vec2<f32>(-world.z * sy, world.x);
         let dx_rot = vec2<f32>(-dpx.z * sy, dpx.x);
         let dy_rot = vec2<f32>(-dpy.z * sy, dpy.x);
-        let q0 = select(q_raw, q_rot, rot90) * inv + uv_bias;
-        let gx = select(dx_raw, dx_rot, rot90) * inv;
-        let gy = select(dy_raw, dy_rot, rot90) * inv;
-        let fp = max(length(dpx.xz), length(dpy.xz));
-        return park_pbr4k_pom_plane(world, n, te, be, q0, gx, gy, inv, fp, layer, depth_m, d_near, d_far, shadow_str, norm_str);
+        q0 = select(q_raw, q_rot, rot90) * inv + uv_bias;
+        gx = select(dx_raw, dx_rot, rot90) * inv;
+        gy = select(dy_raw, dy_rot, rot90) * inv;
+        fp = max(length(dpx.xz), length(dpy.xz));
+    } else {
+        te = select(ft, fb, rot90);
+        be = select(fb, -ft, rot90);
+        let uv_e = vec2<f32>(dot(local_p, te), dot(local_p, be));
+        let du_e = vec2<f32>(dot(dpx, te), dot(dpx, be));
+        let dv_e = vec2<f32>(dot(dpy, te), dot(dpy, be));
+        q0 = vec2<f32>(uv_e.x, -uv_e.y) * inv + uv_bias;
+        gx = vec2<f32>(du_e.x, -du_e.y) * inv;
+        gy = vec2<f32>(dv_e.x, -dv_e.y) * inv;
+        fp = max(length(du_e), length(dv_e));
     }
-    let te = select(ft, fb, rot90);
-    let be = select(fb, -ft, rot90);
-    let uv_e = vec2<f32>(dot(local_p, te), dot(local_p, be));
-    let du_e = vec2<f32>(dot(dpx, te), dot(dpx, be));
-    let dv_e = vec2<f32>(dot(dpy, te), dot(dpy, be));
-    let q0 = vec2<f32>(uv_e.x, -uv_e.y) * inv + uv_bias;
-    let gx = vec2<f32>(du_e.x, -du_e.y) * inv;
-    let gy = vec2<f32>(dv_e.x, -dv_e.y) * inv;
-    let fp = max(length(du_e), length(dv_e));
     return park_pbr4k_pom_plane(world, n, te, be, q0, gx, gy, inv, fp, layer, depth_m, d_near, d_far, shadow_str, norm_str);
 }
 
@@ -1281,7 +1287,7 @@ fn park_pbr4k_triplanar(
 ) -> Park4kSample {
     let inv = vec2<f32>(park_pbr4k_inv(layer)) * uv_scale;
     let an = abs(n);
-    let w3 = pow(an, vec3<f32>(6.0));
+    let w3 = pow(an, vec3<f32>(8.0));
     let wn = w3 / max(w3.x + w3.y + w3.z, 1e-5);
 
     let sx = select(-1.0, 1.0, n.x >= 0.0);
@@ -1318,7 +1324,7 @@ fn park_pbr4k_triplanar(
 
     var res = park_pbr4k_pom_plane(world, n, te, be, q0, gx, gy, inv, fp, layer, depth_m, d_near, d_far, shadow_str, norm_str);
     let w_dom = select(select(wn.z, wn.y, dom_y), wn.x, dom_x);
-    if (w_dom < 0.94) {
+    if (w_dom < 0.88 && fp < 0.028) {
         let hr = park_pbr4k_hrange(layer);
         let rem = 1.0 - w_dom;
         // Blend the strongest secondary orthogonal plane smoothly across curved edges/arch haunches.
@@ -1649,6 +1655,11 @@ fn lm_conservatory_floor(
         aaa_bldg_on = true;
         aaa_glass_cov = 0.0;
 // sf:end
+        return;
+    }
+    if (SF_PARK_PBR4K) {
+        (*s).rough = 0.78;
+        (*s).metal = 0.0;
         return;
     }
 
@@ -2168,6 +2179,11 @@ fn lm_carved_limestone(
 // sf:end
         return;
     }
+    if (SF_PARK_PBR4K) {
+        (*s).rough = 0.82;
+        (*s).metal = 0.0;
+        return;
+    }
 
     let fp = max(length(du), length(dv));
     let near_s = 1.0 - lm_ss(0.025, 0.22, fp);
@@ -2437,6 +2453,13 @@ fn lm_oak_vertical(
 // sf:end
         return;
     }
+    if (SF_PARK_PBR4K) {
+        let rings = sin(length(uv) * 46.0 + lm_noise(world * 5.0) * 2.2) * 0.5 + 0.5;
+        (*s).albedo = (*s).albedo * (0.86 + 0.22 * rings);
+        (*s).rough = 0.84;
+        (*s).metal = 0.0;
+        return;
+    }
 
     // Adaptive 6/10-step POM carving vertical oak seasoning checks and hand-hewn fiber relief.
     let pom_w = lm_pom_weight(world, n, fp, 4.0, 14.0);
@@ -2690,6 +2713,11 @@ fn lm_timber_plank(
         aaa_bldg_on = true;
         aaa_glass_cov = 0.0;
 // sf:end
+        return;
+    }
+    if (SF_PARK_PBR4K) {
+        (*s).rough = 0.78;
+        (*s).metal = 0.0;
         return;
     }
 
@@ -3136,6 +3164,11 @@ fn lm_basalt_rockery(
 // sf:end
         return;
     }
+    if (SF_PARK_PBR4K) {
+        (*s).rough = 0.86;
+        (*s).metal = 0.0;
+        return;
+    }
 
     let fp = max(length(du), length(dv));
     let keep_med = 1.0 - lm_ss(0.02, 0.18, fp);
@@ -3460,6 +3493,11 @@ fn lm_park_concrete(
 // sf:end
         return;
     }
+    if (SF_PARK_PBR4K) {
+        (*s).rough = 0.84;
+        (*s).metal = 0.0;
+        return;
+    }
 
     let keep_med = 1.0 - lm_ss(0.015, 0.16, fp);
     let keep_fine = 1.0 - lm_ss(0.005, 0.055, fp);
@@ -3608,6 +3646,11 @@ fn lm_aged_brick(
         aaa_bldg_on = true;
         aaa_glass_cov = 0.0;
 // sf:end
+        return;
+    }
+    if (SF_PARK_PBR4K) {
+        (*s).rough = 0.82;
+        (*s).metal = 0.0;
         return;
     }
 
@@ -4078,78 +4121,22 @@ fn lm_bridge_roman(
     let roman_side = vec3<f32>(-0.923451, 0.0, -0.383717);
     let use_barrel = n.y < -0.35 && abs(dot(n, roman_side)) < 0.75;
 
-    // Non-periodic multi-scale blend mask mixing two course-aligned horizontal periods (`1.0` vs `0.86`,
-    // shifted `0.47` in U while holding vertical course scale `1.0` identical) so the 2.085 m stone tile
-    // never repeats visibly across the 24 m spandrel or underside vault.
-    let tile_n = lm_noise(world * 0.21 + vec3<f32>(2.7, 0.4, 6.1)) * 0.65
-        + lm_noise(world * 0.48 + vec3<f32>(9.3, 1.8, 3.4)) * 0.35;
-    let tile_w = lm_ss(-0.26, 0.26, tile_n);
-
+    // Single-POM 4K ashlar sample (arch-aligned on vaulted barrel soffits, course-aligned on spandrels);
+    // blotch contrast leveling + 3-scale quarry patina + rain-wash below breaks repetition without
+    // dual-tile register spill in `CITY_LANDMARK`.
     var p4: Park4kSample;
-    if (tile_w <= 0.04) {
-        if (use_barrel) {
-            p4 = park_pbr4k_arch_barrel(
-                world, local_p, n, dpx, dpy, roman_along, roman_side,
-                PARK_4K_BRIDGE_ROMAN, vec2<f32>(1.0, 1.0), vec2<f32>(0.0),
-                0.020, 6.0, 18.0, 0.58, 0.92,
-            );
-        } else {
-            p4 = park_pbr4k_sample(
-                world, local_p, n, ft, fb, dpx, dpy,
-                PARK_4K_BRIDGE_ROMAN, vec2<f32>(1.0, 1.0), vec2<f32>(0.0), false,
-                0.022, 6.0, 20.0, 0.62, 0.94,
-            );
-        }
-    } else if (tile_w >= 0.96) {
-        if (use_barrel) {
-            p4 = park_pbr4k_arch_barrel(
-                world, local_p, n, dpx, dpy, roman_along, roman_side,
-                PARK_4K_BRIDGE_ROMAN, vec2<f32>(0.86, 1.0), vec2<f32>(0.47, 0.0),
-                0.020, 6.0, 18.0, 0.58, 0.92,
-            );
-        } else {
-            p4 = park_pbr4k_sample(
-                world, local_p, n, ft, fb, dpx, dpy,
-                PARK_4K_BRIDGE_ROMAN, vec2<f32>(0.86, 1.0), vec2<f32>(0.47, 0.0), false,
-                0.022, 6.0, 20.0, 0.62, 0.94,
-            );
-        }
+    if (use_barrel) {
+        p4 = park_pbr4k_arch_barrel(
+            world, local_p, n, dpx, dpy, roman_along, roman_side,
+            PARK_4K_BRIDGE_ROMAN, vec2<f32>(1.0, 1.0), vec2<f32>(0.0),
+            0.020, 6.0, 18.0, 0.58, 0.92,
+        );
     } else {
-        var p4_a: Park4kSample;
-        var p4_b: Park4kSample;
-        if (use_barrel) {
-            p4_a = park_pbr4k_arch_barrel(
-                world, local_p, n, dpx, dpy, roman_along, roman_side,
-                PARK_4K_BRIDGE_ROMAN, vec2<f32>(1.0, 1.0), vec2<f32>(0.0),
-                0.020, 6.0, 18.0, 0.58, 0.92,
-            );
-            p4_b = park_pbr4k_arch_barrel(
-                world, local_p, n, dpx, dpy, roman_along, roman_side,
-                PARK_4K_BRIDGE_ROMAN, vec2<f32>(0.86, 1.0), vec2<f32>(0.47, 0.0),
-                0.020, 6.0, 18.0, 0.58, 0.92,
-            );
-        } else {
-            p4_a = park_pbr4k_sample(
-                world, local_p, n, ft, fb, dpx, dpy,
-                PARK_4K_BRIDGE_ROMAN, vec2<f32>(1.0, 1.0), vec2<f32>(0.0), false,
-                0.022, 6.0, 20.0, 0.62, 0.94,
-            );
-            p4_b = park_pbr4k_sample(
-                world, local_p, n, ft, fb, dpx, dpy,
-                PARK_4K_BRIDGE_ROMAN, vec2<f32>(0.86, 1.0), vec2<f32>(0.47, 0.0), false,
-                0.022, 6.0, 20.0, 0.62, 0.94,
-            );
-        }
-        // Height-aware blend keeps individual ashlar blocks crisp without double-exposure ghosting.
-        let bw = lm_ss(0.16, 0.84, tile_w + (p4_b.h - p4_a.h) * 0.24);
-        p4.alb = mix(p4_a.alb, p4_b.alb, bw);
-        p4.n = normalize(mix(p4_a.n, p4_b.n, bw));
-        p4.rough = mix(p4_a.rough, p4_b.rough, bw);
-        p4.ao = mix(p4_a.ao, p4_b.ao, bw);
-        p4.h = mix(p4_a.h, p4_b.h, bw);
-        p4.metal = 0.0;
-        p4.self_sh = mix(p4_a.self_sh, p4_b.self_sh, bw);
-        p4.world_p = mix(p4_a.world_p, p4_b.world_p, bw);
+        p4 = park_pbr4k_sample(
+            world, local_p, n, ft, fb, dpx, dpy,
+            PARK_4K_BRIDGE_ROMAN, vec2<f32>(1.0, 1.0), vec2<f32>(0.0), false,
+            0.022, 6.0, 20.0, 0.62, 0.94,
+        );
     }
     let wp = p4.world_p;
 

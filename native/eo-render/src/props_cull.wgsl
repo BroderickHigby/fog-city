@@ -198,6 +198,14 @@ fn classify(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (inst.model >= pr.counts.w) {
         return;
     }
+    // Keep wild coastal scrub mounds/shrubs off the Embarcadero Plaza cobblestone pavers
+    // at cull time (zero vertices drawn and zero `discard;` needed in `prop-opaque`).
+    let is_wild_shrub = (inst.model >= PR_VEG_BASE + 3u && inst.model < PR_VEG_BASE + PR_VEG_GRASS)
+        || (inst.model >= PR_VEG_BASE + PR_VEG_MOUND && inst.model < PR_VEG_BASE + PR_VEG_MOUND_END)
+        || (inst.model >= PR_VEG_BASE + PR_VEG_SPECIES && inst.model < PR_VEG_BASE + PR_VEG_SPECIES_END);
+    if (is_wild_shrub && inst.pos.x > 2692.0 && inst.pos.x < 2878.0 && inst.pos.z > -2486.0 && inst.pos.z < -2238.0) {
+        return;
+    }
     let m = pr_models[inst.model];
     if (pr_veg_scale(inst) <= 0.0) {
         return; // thinned out at this distance (vegetation)
@@ -237,12 +245,16 @@ fn classify(@builtin(global_invocation_id) gid: vec3<u32>) {
     // role of the JS caster policy: small kit casts into the near cascade only).
     // A yard plant (pr_reach under 1) casts into the near cascade only, at its
     // coarsest level: a garden holds thousands, and a shrub's shadow is a soft mass.
+    // Small props (< 1.8 m radius in cascade 1, < 3.5 m in cascade 2) are sub-texel
+    // in outer cascades, and mid-range/outer-cascade casters use their coarsest LOD.
     let yard = pr_reach(inst) < 1.0;
     for (var c = 0u; c < 3u; c = c + 1u) {
-        if ((pr.mode.x & (2u << c)) == 0u || c >= m.casts.x || !pr_in_cascade(c, s) || (yard && c > 0u)) {
+        if ((pr.mode.x & (2u << c)) == 0u || c >= m.casts.x || (yard && c > 0u)
+            || (c == 1u && (s.r < 2.2 || d > 98.0)) || (c == 2u && (s.r < 4.0 || d > 145.0)) || !pr_in_cascade(c, s)) {
             continue;
         }
-        let ordinary = pr_mesh_at(m, select(max(lod, min(c + 1u, 2u)), 2u, yard));
+        let shadow_lod = select(max(lod, min(c + 1u, 2u)), 2u, yard || c >= 1u || d > 10.0);
+        let ordinary = pr_mesh_at(m, shadow_lod);
         let mesh = select(ordinary, m.meshes.w, c == 0u && m.meshes.w != PR_NONE && dl < m.lod.z);
         if (mesh != PR_NONE) {
             pr_records[i * PR_VIEWS + 1u + c] = pr_take(1u + c, mesh);
