@@ -44,12 +44,29 @@ const health = async (): Promise<Record<string, number>> => (await (await fetch(
  * long, and a boot that fails says so at once with the screen's own message.
  */
 async function ready(page: Page): Promise<void> {
-  const failed = await page.waitForFunction(() => {
+  const value = await page.waitForFunction(() => {
     if ((window as unknown as NetWindow).__fogcity?.ready === true) return "ready";
     const hud = document.getElementById("hud")?.textContent ?? "";
     return hud.startsWith("Failed to start") ? hud : false;
-  }, null, { timeout: 420_000 });
-  const value = await failed.jsonValue();
+  }, null, { timeout: 420_000 }).then((h) => h.jsonValue(), async (err: Error) => {
+    // Still loading after 7 minutes: say what the screen and the page reported.
+    const seen = await Promise.race([
+      page.evaluate(async () => ({
+        hud: document.getElementById("hud")?.textContent ?? "",
+        status: document.getElementById("splash-status")?.textContent ?? "",
+        visible: document.visibilityState,
+        frame: await new Promise<string>((done) => {
+          const t0 = performance.now();
+          requestAnimationFrame(() => done(`a frame came after ${Math.round(performance.now() - t0)} ms`));
+          setTimeout(() => done("no frame in 20 s"), 20_000);
+        }),
+      })).catch((e: Error) => `evaluate failed: ${e.message}`),
+      new Promise<string>((done) => setTimeout(() => done("the page did not answer in 30 s"), 30_000)),
+    ]);
+    const problems = (page as Page & { problems?: string[] }).problems ?? [];
+    const said = (page as Page & { said?: string[] }).said ?? [];
+    throw new Error(`${err.message}\nscreen: ${JSON.stringify(seen)}\npage errors: ${JSON.stringify(problems)}\nconsole (latest last):\n${said.join("\n")}`);
+  });
   if (value !== "ready") throw new Error(`the city did not start: ${value}`);
 }
 
@@ -58,6 +75,9 @@ async function open(context: BrowserContext, query = ""): Promise<Page> {
   const problems: string[] = [];
   page.on("pageerror", (e) => problems.push(e.message));
   (page as Page & { problems?: string[] }).problems = problems;
+  const said: string[] = [];
+  page.on("console", (m) => { said.push(`${m.type()}: ${m.text().slice(0, 200)}`); if (said.length > 40) said.shift(); });
+  (page as Page & { said?: string[] }).said = said;
   await page.goto(`/?world=sf&gfx=default&pr=0.5&radius=250&relay=${encodeURIComponent(RELAY)}${query}`);
   await ready(page);
   await page.waitForFunction(() => (window as unknown as NetWindow).__fogcityNet?.available === true, null, { timeout: 30_000 });

@@ -106,7 +106,8 @@ jobs:
   e2e:
     name: e2e (shard ${{ matrix.shard }} of 6)
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    # The first shard holds the long campaign, city-life and Demo Day specs: about an hour.
+    timeout-minutes: 100
     strategy:
       # One shard's failure never hides another's.
       fail-fast: false
