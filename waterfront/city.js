@@ -284,10 +284,11 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     colliders:terrain.map,
     passCull:passCull ?? undefined,
   });
+  let detailLoaded = !detail;
   if(detail){
     root.add(detail.group,foliage.group);
     options.breakables?.attach({topple:(p,dx,dz)=>detail.topple(p,dx,dz), reset:()=>detail.resetFallen()});
-    void detail.load();
+    void detail.load().then(() => { detailLoaded = true; });
   }
 
   // GLB palms (public/models/vegetation/palm-*.glb): the street palms switch from the procedural
@@ -561,6 +562,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     }
     if (!terrain.map.get(terrain.idAt(spawn.x, spawn.z))?.ground) return 'cab collision';
     if (surfaces.loaded.length !== 2 || !facadeKit.loaded || windowAtlas.state !== 'ready') return 'street finishes';
+    if (!detailLoaded || (detail && !detail.readyAround(spawn.x, spawn.z, DRIVE_START_RADIUS))) return 'street detail';
+    if (!streamer.buildingDetailReady()) return 'building detail';
     if (nearKeys.some(key => registry.status(key) !== 'file')) return 'near landmark';
     return null;
   }

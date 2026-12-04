@@ -256,6 +256,7 @@ export class TileStreamer {
     this.characters.update(x,z,Math.min(1,budgetMs));
   }
 
+  buildingDetailReady():boolean{return this.characters.settled();}
   buildingDetailInfo():BuildingDetailStats{return this.characters.stats();}
 
   private reselect(x: number, z: number): void {

@@ -400,6 +400,11 @@ export class StreetDetailLayer {
     if (!this.opts.passCull) this.pool.flush(this.view);
   }
 
+  /** Whether paint, signals, storefronts and trees around a starting cab have been placed. */
+  readyAround(x: number, z: number, radius: number): boolean {
+    return this.near(x, z, radius, c => !c.built || c === this.job?.cell || (c.trees.length > 0 && c.treesPlaced === false)).length === 0;
+  }
+
   /** The loaded cells within `radius` of (x, z) that pass `keep`, nearest first. */
   private near(x: number, z: number, radius: number, keep: (cell: Cell) => boolean): Cell[] {
     const want: Array<{ cell: Cell; d: number }> = [];

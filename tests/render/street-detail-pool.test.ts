@@ -38,6 +38,18 @@ function instanced(root: THREE.Object3D): Set<THREE.InstancedMesh> {
 }
 
 describe("street detail shared draws", () => {
+  it("reports nearby detail after its final part while farther cells continue streaming", async () => {
+    const l = layer();
+    try {
+      await l.load();
+      expect(l.readyAround(100, 100, 60)).toBe(false);
+      l.update(100, 100, 0, 0);
+      expect(l.readyAround(100, 100, 60)).toBe(false);
+      for (let i = 0; i < 30 && !l.readyAround(100, 100, 60); i++) l.update(100, 100, 0, 0);
+      expect(l.readyAround(100, 100, 60)).toBe(true);
+      expect(l.readyAround(700, 100, 60)).toBe(false);
+    } finally { l.dispose(); }
+  });
   it("suppresses only the modeled Ferry Building arcades and south-facing passage", async () => {
     const record = { heading: 4.0792, category: "cafe", buildingId: "201006.0000058" };
     const modeled = [
