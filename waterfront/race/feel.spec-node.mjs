@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { measure, referenceRows, TUNES } from './feel.mjs';
+import { TUMBLE } from '../suspension.mjs';
 
 const race = await measure('race', { withCity: true });
 const today = await measure('today', { withCity: false });
@@ -154,12 +155,12 @@ test('reference: a 17% grade takes about 1.6 m/s^2 from the stop going down and 
   assert.ok(ref.wetBlind, 'a race tune grips the same wet and dry');
 });
 
-test('physics pass: a small hit stays small; a big one rolls the car, it rests, and a reset is due 2 s later', () => {
+test('physics pass: a small hit stays small; a big one rolls the car, it rests, and a reset is due TUMBLE.resetAfter s later', () => {
   const c = race.crash;
   assert.ok(!c['20@10'].tumble && !c['20@60'].tumble, 'a glance and a nose-in at 20 m/s');
   assert.ok(!c['30@30'].tumble, 'a 30 degree wall touch at 30 m/s (closing 15 m/s) stays a small hit');
   for (const k of ['25@90', '40@90']) {
     assert.ok(c[k].tumble && c[k].rolledDeg > 90 && c[k].reset !== null, k + ' ' + JSON.stringify(c[k]));
-    assert.ok(Math.abs(c[k].reset - c[k].rest - 2) < .05, k + ': 2 s at rest');
+    assert.ok(Math.abs(c[k].reset - c[k].rest - TUMBLE.resetAfter) < .05, k + ': ' + TUMBLE.resetAfter + ' s at rest');
   }
 });
