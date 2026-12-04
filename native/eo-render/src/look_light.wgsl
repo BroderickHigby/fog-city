@@ -154,7 +154,8 @@ fn lk_phys() -> f32 {
 fn lk_phys_sky(r: vec3<f32>) -> vec3<f32> {
     let up = normalize(vec3<f32>(r.x, max(r.y, 0.0), r.z) + vec3<f32>(0.0, 1e-4, 0.0));
     var sky = at_spectral(textureSampleLevel(lk_atmo_view, lk_ao_samp, at_view_uv(up, skyu.atmo.xyz), 0.0).rgb * skyu.atmo4.rgb, 1.0);
-    if (LK_SHADOW_CASCADES && SF_CINEMATIC && sky_on(skyu.flags.x, SKY_CINEMATIC) && skyu.atmo.y > -0.02) {
+// sf:WEATHER_FX_FLOOR+
+    if (SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC) && skyu.atmo.y > -0.02) {
         let cs = max(dot(up, skyu.atmo.xyz), 0.0);
         let cs2 = cs * cs;
         let cs4 = cs2 * cs2;
@@ -166,6 +167,7 @@ fn lk_phys_sky(r: vec3<f32>) -> vec3<f32> {
         let hz_mie = exp(-max(up.y, 0.0) * 7.5) * cs2 * (0.024 + 0.045 * low_s) * beam;
         sky = sky + look.key.xyz * mie_c * ((aureole + hz_mie) * 0.032);
     }
+// sf:end
     let below = lk_sh(r) / LK_PI;
     return mix(below, sky, smoothstep(-0.03, 0.02, r.y));
 }
@@ -630,7 +632,7 @@ fn aaa_sky_with_clouds(dir: vec3<f32>, rough: f32) -> vec3<f32> {
         let rough_d = 1.0 - clamp(rough * 2.2, 0.0, 0.85);
         let corona = pow(cs, 8.0) * 0.11 * beam * rough_d;
         var mie_add = look.key.xyz * (corona * 0.035);
-        if (LK_SHADOW_CASCADES && SF_CINEMATIC && sky_on(skyu.flags.x, SKY_CINEMATIC)) {
+        if (SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC)) {
             let cs2 = cs * cs;
             let cs4 = cs2 * cs2;
             let cs16 = cs4 * cs4 * cs4 * cs4;
@@ -952,17 +954,24 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     // Cached cloud transmittance at `world` so key, ground bounce and skyline bounce
     // never perform duplicate cloud-shadow map fetches for the same fragment.
     var cloud_t = -1.0;
+// sf:WEATHER_FX_FLOOR+
     // Cinematic warm golden-sun directional energy scaling (noon crisp gold -> golden-hour amber),
     // applied identically to `key` and `lk_key_unsh` so cascaded and RT shadows stay 1:1 matched.
+    // Compiled into near city pipelines only (`WEATHER_FX_FLOOR`), leaving `agent-opaque`,
+    // `prop-opaque`/`prop-cutout`, and far-layer shaders at baseline Apple Metal IR complexity.
     var lk_out_w = 1.0;
-// sf:INTERIOR_PBR+
+// sf:WEATHER_FX_FLOOR&INTERIOR_PBR+
     lk_out_w = 1.0 - sm_enc;
-// sf:end
-    let cine_on = LK_SHADOW_CASCADES && SF_CINEMATIC && sky_on(skyu.flags.x, SKY_CINEMATIC) && frame.copy_step.z < 0.5;
+// sf:WEATHER_FX_FLOOR+
+    let cine_on = SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC) && frame.copy_step.z < 0.5;
     let cine_day = select(0.0, smoothstep(0.02, 0.16, look.sun.y) * (1.0 - clamp(look.wx.x, 0.0, 1.0) * 0.85) * lk_out_w, cine_on && s.env != ENV_SUBMERGED && !(SF_HOUSE && (measured_room || room_enclosure > 0.0 || measured_front > 0.0 || measured_wall > 0.0)));
     let cine_low_sun = smoothstep(0.46, 0.07, look.sun.y);
     let lk_sun_col = look.key.xyz * mix(vec3<f32>(1.0), mix(vec3<f32>(1.105, 1.065, 0.980), vec3<f32>(1.260, 1.100, 0.865), cine_low_sun), cine_day);
     var lk_sun_vis_c = 0.0;
+// sf:end
+// sf:WEATHER_FX_FLOOR-
+    let lk_sun_col = look.key.xyz;
+// sf:end
 // sf:RT_SHADOWS+
     var lk_key_unsh = vec3<f32>(0.0);
     var lk_sun_vis = 1.0;
@@ -997,7 +1006,9 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         lk_sun_vis = kv.x;
 // sf:end
         lk_key_vis = kv.x * kv.y * kv.z; // (`--people-shading`)
+// sf:WEATHER_FX_FLOOR+
         lk_sun_vis_c = lk_key_vis * lm_key_vis * (1.0 - lm_unlit);
+// sf:end
 // sf:CROWN+
         key = key * lk_leaf_sun; // (`--crown-light`)
 // sf:CROWN&RT_SHADOWS+
@@ -1196,10 +1207,11 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     if (SF_HOUSE && (objects[object].kind & TABLE_LIGHT_BIT) != 0u) {
         indirect_d += surface_fixture * diffuse * (vec3<f32>(1.0) - fss);
     }
+// sf:WEATHER_FX_FLOOR+
     // Cinematic warm-sun vs cool coastal sky-blue shadow chroma separation (without milky lift)
     // plus tight micro-cavity grounding so architectural joints, plinths, and props seat crisply.
     var lk_micro_occ = 1.0;
-    if (LK_SHADOW_CASCADES && cine_on && lk_out_w > 0.01 && s.env != ENV_SUBMERGED && !(SF_HOUSE && (measured_room || room_enclosure > 0.0 || measured_front > 0.0 || measured_wall > 0.0))) {
+    if (SKY_CINE_FULL && cine_on && lk_out_w > 0.01 && s.env != ENV_SUBMERGED && !(SF_HOUSE && (measured_room || room_enclosure > 0.0 || measured_front > 0.0 || measured_wall > 0.0))) {
         lk_micro_occ = smoothstep(0.03, 0.36, ao4.a * s.ao);
         indirect_d = indirect_d * mix(0.84, 1.0, lk_micro_occ);
         if (cine_day > 0.001) {
@@ -1212,6 +1224,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
             indirect_d = mix(indirect_d, indirect_d * cool_tint, clamp(cool_w * 0.72, 0.0, 0.72));
         }
     }
+// sf:end
 
     // Indirect specular: the sky along the reflection, blurred with roughness.
     let r = reflect(-v, n);
@@ -1376,7 +1389,8 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         let spec_e = mix(mix(rad_e, ssr.rgb, ssr.a), front_ambient / LK_PI, measured_wall * smoothstep(0.30, 0.75, rough));
         indirect_s = spec_e * fss * spec_occ;
     }
-    if (LK_SHADOW_CASCADES && cine_on && lk_out_w > 0.01 && !glass && !lake && s.env != ENV_WET_FILM && s.env != ENV_SUBMERGED && !kitchen && !(SF_HOUSE && (measured_room || room_enclosure > 0.0 || measured_front > 0.0 || measured_wall > 0.0))) {
+// sf:WEATHER_FX_FLOOR+
+    if (SKY_CINE_FULL && cine_on && lk_out_w > 0.01 && !glass && !lake && s.env != ENV_WET_FILM && s.env != ENV_SUBMERGED && !kitchen && !(SF_HOUSE && (measured_room || room_enclosure > 0.0 || measured_front > 0.0 || measured_wall > 0.0))) {
         indirect_s = indirect_s * mix(0.76, 1.0, lk_micro_occ);
         if (cine_day > 0.001 && !aaa_bldg_on && abs(ng.y) < 0.75 && rough > 0.20) {
             let om = 1.0 - max(dot(n, v), 0.0);
@@ -1389,6 +1403,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
             indirect_s = indirect_s + (sun_rim_c + sky_rim_c) * (rim_f * mat_w * spec_occ * cine_day);
         }
     }
+// sf:end
     // (the playable house, SF_HOUSE) its source-lit joinery takes its measured diffuse
     // light in place of the rig's. The house's terms replace the rig's inputs (here and
     // at the occlusion fetch above), so the default frame's sums stay the same
