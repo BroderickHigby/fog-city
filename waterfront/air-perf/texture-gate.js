@@ -271,7 +271,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
   // --- far pictures are small (see the head of this file) ---
   const farOn = Boolean(far && evict), nearM = farM * NEAR_M / FAR_M;
   let placed = new Map(); // TextureSource -> { d, textures: Set } from the last full reading of the scene
-  let scanList = null, scanI = 0, scanSeen = null, scanAt = -Infinity, moving = 0, viewScale = 1;
+  let scanList = null, scanI = 0, scanSeen = null, scanAt = -Infinity, scans = 0, moving = 0, viewScale = 1;
   const eye = new T.Vector3(), centre = new T.Vector3(), one = new T.Sphere(), all = new T.Sphere(), m4 = new T.Matrix4();
   const instanced = new WeakMap(); // InstancedMesh -> { v, n, sphere } (its instances' bounds, in its own space)
   const drawn = new WeakMap(); // TextureSource -> distance of the nearest draw that asked for it
@@ -323,7 +323,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       scene.traverse((o) => { if (o.material && o.geometry) scanList.push(o); });
       scanI = 0; scanSeen = new Map();
     }
-    const end = Math.min(scanList.length, scanI + SCAN_PER_FRAME * (phase.settling ? 4 : 1));
+    const end = phase.settling ? scanList.length : Math.min(scanList.length, scanI + SCAN_PER_FRAME); // (while the game waits for the city: the whole scene at once, so no picture uploads before its distance is known)
     for (; scanI < end; scanI++) {
       const o = scanList[scanI], material = o.material;
       let d = -1;
@@ -340,7 +340,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       }
     }
     if (scanI < scanList.length) return;
-    placed = scanSeen; scanList = scanSeen = null; scanAt = now; stats.placed = placed.size;
+    placed = scanSeen; scanList = scanSeen = null; scanAt = now; scans++; stats.placed = placed.size;
     resizePlaced();
   }
   const owes = (rec, source) => { for (const ref of rec.owed) { const t = ref.deref(); if (!t || t.source !== source) rec.owed.delete(ref); } return rec.owed.size > 0; };
@@ -405,7 +405,8 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     return true;
   }
   /** A decoded picture nothing in the scene wears yet: its model may be placed in a moment. */
-  const unplaced = (r, now) => farOn && !r.sized && now - r.at < PLACE_WAIT_MS && !placed.has(r.texture.source) && Boolean(again(r.texture.source)) && !records.get(r.texture.source).small;
+  // (at least two readings of the scene since it was decoded, and PLACE_WAIT_MS: a slow machine reads the scene less often)
+  const unplaced = (r, now) => farOn && !r.sized && (now - r.at < PLACE_WAIT_MS || scans - (r.scans ??= scans) < 2) && !placed.has(r.texture.source) && Boolean(again(r.texture.source)) && !records.get(r.texture.source).small;
 
   const release = (texture) => { waiting.delete(texture); stats.released++; owe(texture); plainSet.call(texture, true); };
   /** A waiting texture's turn: false when it must first wait for other pixels (a small copy, or a picture closed meanwhile). */
