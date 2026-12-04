@@ -217,6 +217,15 @@ pub mod feel {
     /// Subtle progressive curve on keyboard normalized steering so brief taps
     /// produce gentle lane adjustments rather than abrupt swerves.
     pub const STEER_KEYBOARD_EXPONENT: f64 = 1.35;
+    /// Road-powertrain keyboard steering (`powertrain.is_some()`): crisp parking
+    /// taps paired with horizontal-speed curvature limiting (`a = v² tan(rack) / L`)
+    /// so full-physics fleet cars stay responsive at low speed and planted at speed.
+    pub const ROAD_STEER_RISE_SECONDS: f64 = 0.10;
+    pub const ROAD_STEER_RELEASE_SECONDS: f64 = 0.09;
+    pub const KEYBOARD_CITY_LATERAL_ACCEL_MPS2: f64 = 7.0;
+    pub const KEYBOARD_HIGHWAY_LATERAL_ACCEL_MPS2: f64 = 8.0;
+    pub const KEYBOARD_CITY_SPEED_MPS: f64 = 50.0 / 3.6;
+    pub const KEYBOARD_HIGHWAY_SPEED_MPS: f64 = 100.0 / 3.6;
     pub const STEER_RACK_REFERENCE_WHEELBASE_M: f64 = 2.82;
     pub const STEER_RACK_WHEELBASE_EXPONENT: f64 = 0.6;
     pub const MAX_RANGE_SHIFT_SPEED_MPS: f64 = 0.25;
@@ -300,6 +309,32 @@ impl DriveShaper {
         let brake = brake_in.clamp(0.0, 1.0);
         let throttle = if brake > 0.0 { 0.0 } else { throttle_in.clamp(0.0, 1.0) };
         Controls { throttle, brake, steer, handbrake }
+    }
+
+    /// Linear keyboard ramp for road-powertrain vehicles (`powertrain.is_some()`),
+    /// paired with the horizontal-speed curvature limit in [`Vehicle::pre_step_with_weather`].
+    pub(crate) fn update_road_rack(&mut self, steer_in: f64, throttle_in: f64, brake_in: f64, handbrake: bool, analog: bool, delta: f64) -> Controls {
+        use feel::*;
+        let dt = delta.clamp(0.0, MAX_DELTA_SECONDS);
+        let steer_input = steer_in.clamp(-1.0, 1.0);
+        let scale = (self.wheelbase / STEER_RACK_REFERENCE_WHEELBASE_M).powf(STEER_RACK_WHEELBASE_EXPONENT);
+        let (rise, release) = (ROAD_STEER_RISE_SECONDS * scale, ROAD_STEER_RELEASE_SECONDS * scale);
+        let analog = analog || (steer_input != 0.0 && steer_input.abs() < 0.999);
+        if analog {
+            self.steer_normalized = steer_input;
+        } else if steer_input != 0.0 {
+            let crossing = self.steer_normalized != 0.0 && steer_input.signum() != self.steer_normalized.signum();
+            let rate = if crossing { 1.0 / release } else { 1.0 / rise };
+            let step = rate * dt;
+            self.steer_normalized = if self.steer_normalized < steer_input { steer_input.min(self.steer_normalized + step) } else { steer_input.max(self.steer_normalized - step) };
+        } else {
+            let step = dt / release;
+            self.steer_normalized = if self.steer_normalized > 0.0 { (self.steer_normalized - step).max(0.0) } else { (self.steer_normalized + step).min(0.0) };
+        }
+        self.steer_normalized = self.steer_normalized.clamp(-1.0, 1.0);
+        let brake = brake_in.clamp(0.0, 1.0);
+        let throttle = if brake > 0.0 { 0.0 } else { throttle_in.clamp(0.0, 1.0) };
+        Controls { throttle, brake, steer: self.steer_normalized, handbrake }
     }
 }
 
@@ -613,14 +648,27 @@ impl Vehicle {
         if !world.physics.bodies[self.body].is_enabled() { world.physics.bodies[self.body].set_enabled(true); }
         let speed = self.forward_speed(world);
         let dt = tuning::FIXED_STEP_S;
-        let mut c = self.shaper.update(steer_in, throttle_in, brake_in, handbrake, analog, speed, dt);
+        let mut c = if self.spec.powertrain.is_some() {
+            self.shaper.update_road_rack(steer_in, throttle_in, brake_in, handbrake, analog, dt)
+        } else {
+            self.shaper.update(steer_in, throttle_in, brake_in, handbrake, analog, speed, dt)
+        };
         if self.transmission.reverse_selected {
             c.throttle = -c.throttle;
         }
-        if analog && self.spec.powertrain.is_some() {
-            // A steering-axis command requests an actual rack angle. Keyboard
-            // steering retains the ramp and high-speed assistance.
-            c.steer = self.shaper.steer_normalized;
+        if self.spec.powertrain.is_some() && !analog && c.steer != 0.0 {
+            // Limit the rack angle using a = v² tan(angle) / wheelbase.
+            // Use horizontal speed so a slide cannot restore full lock.
+            use feel::*;
+            const CITY_SPEED_SQ: f64 = KEYBOARD_CITY_SPEED_MPS * KEYBOARD_CITY_SPEED_MPS;
+            const HIGHWAY_SPEED_SQ: f64 = KEYBOARD_HIGHWAY_SPEED_MPS * KEYBOARD_HIGHWAY_SPEED_MPS;
+            let v = world.physics.bodies[self.body].linvel();
+            let speed_sq = f64::from(v.x).powi(2) + f64::from(v.z).powi(2);
+            let blend = ((speed_sq - CITY_SPEED_SQ) / (HIGHWAY_SPEED_SQ - CITY_SPEED_SQ)).clamp(0.0, 1.0);
+            let lateral = KEYBOARD_CITY_LATERAL_ACCEL_MPS2
+                + (KEYBOARD_HIGHWAY_LATERAL_ACCEL_MPS2 - KEYBOARD_CITY_LATERAL_ACCEL_MPS2) * blend;
+            let rack_limit = (lateral * self.spec.wheelbase).atan2(speed_sq);
+            c.steer *= (rack_limit / self.spec.max_steer_rad).min(1.0);
         }
         self.controls = c;
         if self.spec.powertrain.is_some() {
