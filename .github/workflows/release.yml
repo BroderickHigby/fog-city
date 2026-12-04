@@ -84,7 +84,12 @@ jobs:
         run: bash scripts/release/package.sh ${{ matrix.label }} dist
 
       - name: Check the vehicle install preview from the extracted archive
-        run: python scripts/release/check-package.py dist/*.zip
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            py -3 scripts/release/check-package.py dist/*.zip
+          else
+            python3 scripts/release/check-package.py dist/*.zip
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
