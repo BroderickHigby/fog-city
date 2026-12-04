@@ -15,7 +15,7 @@
 // Without --generate nothing touches the network: it prints the plan (files, characters).
 // With --generate it calls ElevenLabs text-to-speech, at build time only. Only the line text,
 // the model id and the voice settings are sent. A file that exists is never generated again.
-// At most 170 files exist after a run (MAX_FILES).
+// At most 240 files exist after a run (MAX_FILES).
 //
 // Key: FOGCITY_ELEVENLABS_API_KEY first, else ELEVENLABS_API_KEY (the same variables as
 // scripts/audio/generate-voices.ts). The key is never printed, logged or written.
@@ -32,7 +32,7 @@ const SCRIPT = join(ROOT, 'waterfront', 'bay-fm', 'guide-lines.json');
 const OUT = join(ROOT, 'waterfront', 'assets', 'radio', 'guide');
 const MANIFEST = join(ROOT, 'waterfront', 'bay-fm', 'guide-audio.json');
 const API = 'https://api.elevenlabs.io';
-const MAX_FILES = 170;
+const MAX_FILES = 240;
 const KEY_VARIABLES = ['FOGCITY_ELEVENLABS_API_KEY', 'ELEVENLABS_API_KEY'];
 
 const args = process.argv.slice(2);

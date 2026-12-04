@@ -149,8 +149,14 @@ test('Marina traffic parks parallel with room for the returning taxi at the bend
   parkedAtBend.s = start;
   parkedAtBend.state = {...makeCar(p.x,p.z,p.heading), speed:9};
   parkedAtBend.active = true;
+  // Traffic now carries on past the end of its street (traffic.mjs); it still pulls in to the kerb like
+  // this where a street goes no further, and stands there a few seconds before it leaves.
+  parkedAtBend.deadEnd = true;
   const distantPlayer = {x:p.x+300,z:p.z+300};
-  for(let tick=0;tick<1800;tick++) traffic.update([],distantPlayer,tick);
+  for(let tick=0;tick<1800;tick++) {
+    traffic.update([],distantPlayer,tick);
+    if (Math.abs(parkedAtBend.state.speed)<.1 && Math.abs(path.nearest(parkedAtBend.state.x,parkedAtBend.state.z).s-stop)<2) break;
+  }
   const car = parkedAtBend.state, pos = path.nearest(car.x,car.z);
   const angle = car.heading - path.at(pos.s).heading;
   const model = parkedAtBend.model;

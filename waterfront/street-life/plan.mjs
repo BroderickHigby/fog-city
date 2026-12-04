@@ -306,16 +306,17 @@ export function nearPostcardCamera(x, z, half, ground, cameras = POSTCARD_CAMERA
 }
 
 // A one-way carriageway with a twin the other way between the same two nodes is half of a divided boulevard:
-// its left kerb is the median, where nobody parks. Listed streets only (marina-blvd-3: Marina Boulevard).
-export const MEDIAN_STREETS = new Set(['Marina Blvd']);
+// its left kerb is the median, where nobody parks. Every such street of the city (first Marina Boulevard
+// alone, marina-blvd-3; then all: on The Embarcadero the median-side cars stood between the carriageways
+// where they meet at a junction, in the middle of the road).
 const medianCache = new WeakMap();
 export function medianEdges(roads) {
   let set = medianCache.get(roads);
   if (set) return set;
   set = new Set();
   const runs = new Set();
-  for (const e of roads.edges ?? []) if (e.oneway && MEDIAN_STREETS.has(e.name)) runs.add(e.a + '>' + e.b);
-  for (const e of roads.edges ?? []) if (e.oneway && MEDIAN_STREETS.has(e.name) && runs.has(e.b + '>' + e.a)) set.add(e.id);
+  for (const e of roads.edges ?? []) if (e.oneway && e.name) runs.add(e.name + ':' + e.a + '>' + e.b);
+  for (const e of roads.edges ?? []) if (e.oneway && e.name && runs.has(e.name + ':' + e.b + '>' + e.a)) set.add(e.id);
   medianCache.set(roads, set);
   return set;
 }
@@ -342,11 +343,55 @@ export function kerbSides(e, rules) {
  * hydrants, noPark, garages, trees (pointGrids), occupied(x, z), district(x, z), buildings: [{pts, box}],
  * skipTrees(x, z) }.
  */
+// A kerb car belongs to its own street's parking lane. Where its street meets or runs beside another
+// (a wide cross street's mouth, the far carriageway of a divided road, a slip road), the place the
+// kerb offset gives can lie in that other road's travel lanes: a car standing in the junction (owner,
+// 2026-12-04: "random cars sitting in the middle of the road ... in the middle of every intersection").
+// No car is planned whose middle or either end is more than KERB_INTRUDE_M inside another road's
+// carriageway: about a parking lane's width, so a car at a corner may reach the cross street's
+// parking strip and no further.
+export const KERB_INTRUDE_M = 2;
+const indexCache = new WeakMap();
+function kerbRoadIndex(roads) {
+  let index = indexCache.get(roads);
+  if (!index) indexCache.set(roads, (index = roadIndex(roads)));
+  return index;
+}
+// Nor does a car stand on a junction itself: within KERB_NODE_M of a node where three or more roads meet
+// (a side street that ends beside a road's kerb line, short of its centre line, has its node there).
+export const KERB_NODE_M = 6;
+const nodeCache = new WeakMap();
+function junctionNodes(roads) {
+  let grid = nodeCache.get(roads);
+  if (grid) return grid;
+  const count = new Map(), at = new Map();
+  for (const e of roads.edges ?? []) {
+    if (!Array.isArray(e.points) || e.points.length < 2 || e.kind === 'freeway' || e.kind === 'ramp' || e.kind === 'stairs' || e.kind === 'path') continue;
+    for (const [n, p] of [[e.a, e.points[0]], [e.b, e.points.at(-1)]]) { count.set(n, (count.get(n) ?? 0) + 1); at.set(n, p); }
+  }
+  grid = pointGrid([...at].filter(([n]) => count.get(n) >= 3).map(([, p]) => [p[0], p[1]]));
+  nodeCache.set(roads, grid);
+  return grid;
+}
+/** Is the point more than `limit` m inside the carriageway of a road other than edge `own` (an index into roads.edges)? */
+export function insideAnotherRoad(index, own, x, z, limit = KERB_INTRUDE_M) {
+  for (const [ax, az, bx, bz, hw, ei] of index.grid.get(Math.floor(x / index.cell) + ',' + Math.floor(z / index.cell)) ?? []) {
+    if (ei === own) continue;
+    const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+    if (l2 < 0.01) continue;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+    if (hw - Math.hypot(ax + dx * t - x, az + dz * t - z) > limit) return true;
+  }
+  return false;
+}
+
 export function planKerb(box, ctx) {
   const [bx0, bz0, bx1, bz1] = box, cars = [], trees = [];
   const inBox = (x, z) => x >= bx0 && x < bx1 && z >= bz0 && z < bz1;
   const nodes = ctx.nodes ?? new Map();
-  for (const e of ctx.roads.edges) {
+  const index = kerbRoadIndex(ctx.roads), junctions = junctionNodes(ctx.roads);
+  for (let ei = 0; ei < ctx.roads.edges.length; ei++) {
+    const e = ctx.roads.edges[ei];
     const pts = e.points;
     if (!Array.isArray(pts) || pts.length < 2) continue;
     if (!pts.some(([x, z]) => x > bx0 - 60 && x < bx1 + 60 && z > bz0 - 60 && z < bz1 + 60)) continue;
@@ -387,6 +432,8 @@ export function planKerb(box, ctx) {
         if (ctx.occupied?.(x, z)) continue;
         if (nearPostcardCamera(x, z, half, ctx.ground, ctx.cameras)) continue;
         const fx = e.oneway || dir > 0 ? p.tx : -p.tx, fz = e.oneway || dir > 0 ? p.tz : -p.tz;
+        const reach = half * 0.9;
+        if (junctions.near(x, z, KERB_NODE_M) || insideAnotherRoad(index, ei, x, z) || insideAnotherRoad(index, ei, x + fx * reach, z + fz * reach) || insideAnotherRoad(index, ei, x - fx * reach, z - fz * reach)) continue;
         const k = half * 0.8;
         const yf = ctx.ground(x + fx * k, z + fz * k), yb = ctx.ground(x - fx * k, z - fz * k);
         if (!Number.isFinite(yf) || !Number.isFinite(yb) || Math.abs(yf - yb) > L * 0.4) continue;
