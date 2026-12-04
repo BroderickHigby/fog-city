@@ -58,9 +58,9 @@ import corgiCafe from './corgi-cafe.mp3?url';
 import capitalOneCafe from './capital-one-cafe.mp3?url';
 
 export const HOST_CLIPS = Object.freeze({
-  'y-combinator': { kind: 'place', url: yCombinator, seconds: 5.29, label: "Slipway Accelerator" },
-  'rh-san-francisco': { kind: 'place', url: rhSanFrancisco, seconds: 5.02, label: "Halyard House" },
-  'corgi-cafe': { kind: 'place', url: corgiCafe, seconds: 4.82, label: "Lapdog Cafe" },
+  'y-combinator': { kind: 'place', url: yCombinator, seconds: 6.80, label: "Slipway Accelerator" },
+  'rh-san-francisco': { kind: 'place', url: rhSanFrancisco, seconds: 7.68, label: "Halyard House" },
+  'corgi-cafe': { kind: 'place', url: corgiCafe, seconds: 6.40, label: "Lapdog Cafe" },
   'capital-one-cafe': { kind: 'place', url: capitalOneCafe, seconds: 6.34, label: "Fogbank Café" },
 
   'station-id': { kind: 'station', url: stationId, seconds: 3.91, label: "Studio microphone" },

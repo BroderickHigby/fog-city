@@ -117,9 +117,9 @@
    },
    "ghirardelli-square": {
     "file": "waterfront/assets/radio/guide/a/ghirardelli-square.mp3",
-    "seconds": 10.24,
-    "bytes": 123551,
-    "sha256": "fa8714267bfd0eb5f1e737d1cc053f4ce25c8fd1075d628441138d43ed220d6f"
+    "seconds": 10.4,
+    "bytes": 125746,
+    "sha256": "6d8acc9079ac98fb11a92183e8e451ec76ca54c81f5b7939f8a736ccd512857a"
    },
    "maritime-museum": {
     "file": "waterfront/assets/radio/guide/a/maritime-museum.mp3",
@@ -737,9 +737,9 @@
    },
    "ghirardelli-square": {
     "file": "waterfront/assets/radio/guide/b/ghirardelli-square.mp3",
-    "seconds": 9.84,
-    "bytes": 118849,
-    "sha256": "4be442c326ebf61037d2989f5a56d76a4057e386149bf14e321e0d4965b29cce"
+    "seconds": 9.76,
+    "bytes": 117909,
+    "sha256": "b17044061e0b6a8025843e2bb973a29770bf219c988e74b34d673e46278c1867"
    },
    "maritime-museum": {
     "file": "waterfront/assets/radio/guide/b/maritime-museum.mp3",
