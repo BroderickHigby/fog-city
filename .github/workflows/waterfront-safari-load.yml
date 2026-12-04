@@ -18,7 +18,7 @@ jobs:
   safari:
     name: Load the game in Safari
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v5
@@ -43,8 +43,9 @@ jobs:
           "quality=medium&weather=clear"
           "quality=medium&weather=clear&warmPrograms=view"
           "quality=medium&weather=clear&warmPrograms=0"
-          "quality=medium&weather=clear&warmPrograms=view"
+          "quality=medium&weather=clear&texEvict=1"
           "quality=medium&weather=clear"
+          "quality=medium&weather=clear&texEvict=1"
       - if: always()
         uses: actions/upload-artifact@v6
         with:

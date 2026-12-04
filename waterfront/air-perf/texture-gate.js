@@ -21,6 +21,19 @@
 //     uploads from its <img>, one per frame at most: never blank for long, never several in one frame.
 //   - a decoded texture no draw has asked for in 3 s (far away, or held in a shader's own uniform) is
 //     released without an upload, a few per frame: it uploads on its first draw, as before.
+//
+// Decoded pictures are not kept (2026-12-04). three keeps a texture's decoded picture for as long as the
+// texture lives, beside the copy on the GPU: 16 MB for a 2048 px map. In Safari on a Mac the menu held
+// 3.3 GB of them (5.9 GB for the page) once the start area had loaded. So, with `evict` on:
+//   - the gate remembers the file bytes a picture was decoded from (a Blob: small, and the browser may
+//     keep it on disk);
+//   - EVICT_AFTER_MS after a texture's upload, when no texture of the same picture still waits for its
+//     own upload, the picture is closed and three is told its pixels are on the GPU already
+//     (source.dataReady = false: a later update of the same texture keeps what the GPU has);
+//   - a texture that needs the pixels again (a copy with another wrap, filter or colour space, or the
+//     same texture after it was disposed) waits as if its file were loading while the bytes are decoded
+//     again, off the main thread, and is released a few seconds after its upload as before.
+// Only pictures of EVICT_MIN_PIXELS or more, decoded from bytes by this page. ?texEvict=0 turns it off.
 // Any failure (no createImageBitmap, an SVG, a fetch error) releases the texture as it was. Off with
 // ?quality=cinema, ?trailer=, ?texGate=0. window.__airPerf.info().textureGate has its counts.
 import * as T from 'three';
@@ -69,6 +82,12 @@ export const HALVE_FROM_PX = 2048;
 export const halvedSize = (w, h) => (Math.max(w, h) >= HALVE_FROM_PX ? [Math.max(1, w >> 1), Math.max(1, h >> 1)] : null);
 /** Image decodes running at once (the rest wait in the gate's two lanes: asked-for maps first). */
 export const DECODE_LANES = 24;
+/** Decoded pictures from this size are closed once the GPU has them (smaller ones are not worth a second decode). */
+export const EVICT_MIN_PIXELS = 512 * 512;
+/** How long after its last upload a picture is kept (copies of the texture with other settings upload in that time). */
+export const EVICT_AFTER_MS = 4000;
+/** What three keys a GPU copy of a picture by: two textures with the same values share one upload. */
+export const uploadKey = (t) => [t.wrapS, t.wrapT, t.wrapR, t.magFilter, t.minFilter, t.anisotropy, t.internalFormat, t.format, t.type, t.generateMipmaps, t.premultiplyAlpha, t.flipY, t.unpackAlignment, t.colorSpace].join();
 /** A decode not done in this time gives up: the texture uploads its <img> as before. */
 const DECODE_MS = 10000; // (air-perf 3: was 4 s; a decode now waits its turn in the gate's lanes)
 
@@ -111,8 +130,8 @@ function cachedBlob(url) {
   });
 }
 
-export function installTextureGate({ renderer = null, enabled = true, halve = false } = {}) {
-  const stats = { on: false, halve, halved: 0, held: 0, decoded: 0, released: 0, failed: 0, shared: 0, waiting: 0, queued: 0, ready: 0, inflight: 0, frames: 0, uploadMs: 0, uploaded: 0, wanted: 0, decodeMs: 0, fromBlob: 0, refetched: 0, forced: 0, skippedDraws: 0, workerHalves: 0 };
+export function installTextureGate({ renderer = null, enabled = true, halve = false, evict = false } = {}) {
+  const stats = { on: false, halve, evict, evicted: 0, evictedMB: 0, restored: 0, halved: 0, held: 0, decoded: 0, released: 0, failed: 0, shared: 0, waiting: 0, queued: 0, ready: 0, inflight: 0, frames: 0, uploadMs: 0, uploaded: 0, wanted: 0, decodeMs: 0, fromBlob: 0, refetched: 0, forced: 0, skippedDraws: 0, workerHalves: 0 };
   if (!enabled || typeof window === 'undefined' || typeof createImageBitmap !== 'function') return stats;
   const proto = T.Texture.prototype;
   const desc = Object.getOwnPropertyDescriptor(proto, 'needsUpdate');
@@ -143,10 +162,75 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       p.then(job.resolve, job.reject).finally(() => { decoding--; pumpDecodes(); });
     }
   };
-  const decode = (urgent, ...args) => new Promise((resolve, reject) => { lanes[urgent ? 0 : 1].push({ args, resolve, reject }); pumpDecodes(); });
+  const origin = new WeakMap(); // ImageBitmap -> { blob, opts }: the bytes it was decoded from
+  const isBitmap = (x) => typeof ImageBitmap !== 'undefined' && x instanceof ImageBitmap;
+  const decode = (urgent, ...args) => new Promise((resolve, reject) => { lanes[urgent ? 0 : 1].push({ args, resolve, reject }); pumpDecodes(); })
+    .then((bmp) => { if (evict && isBitmap(bmp) && typeof Blob !== 'undefined' && args[0] instanceof Blob) origin.set(bmp, { blob: args[0], opts: args[1] ? { ...args[1] } : undefined }); return bmp; });
   window.createImageBitmap = (...args) => decode(false, ...args);
 
-  const release = (texture) => { waiting.delete(texture); stats.released++; plainSet.call(texture, true); };
+  // --- decoded pictures are closed once the GPU has them (see the head of this file) ---
+  const records = new WeakMap(); // TextureSource -> { origin, w, h, keys: uploads the GPU has, owed: Set(WeakRef(texture)) marked for an upload three has not done yet, at, gone, restoring }
+  const kept = new Set(); // sources whose picture is still open, after an upload
+  const hooked = new WeakSet(), refs = new WeakMap(); // (a texture that is collected before its upload does not hold its picture)
+  const refOf = (texture) => { let r = refs.get(texture); if (!r) refs.set(texture, (r = new WeakRef(texture))); return r; };
+  const recordFor = (source) => {
+    let rec = records.get(source);
+    if (!rec) {
+      const o = isBitmap(source.data) ? origin.get(source.data) : null;
+      if (!o || source.data.width * source.data.height < EVICT_MIN_PIXELS) return null;
+      records.set(source, (rec = { origin: o, w: source.data.width, h: source.data.height, keys: new Set(), owed: new Set(), at: 0, gone: false, restoring: null }));
+    }
+    return rec;
+  };
+  /** Before a texture is marked for upload: its picture must stay until three has uploaded it. */
+  const owe = (texture) => {
+    if (!evict) return;
+    const source = texture.source, rec = source && recordFor(source);
+    if (!rec) return;
+    if (!rec.keys.has(uploadKey(texture))) rec.owed.add(refOf(texture));
+    if (hooked.has(texture)) return;
+    hooked.add(texture);
+    const before = texture.onUpdate;
+    texture.onUpdate = function (t) {
+      if (typeof before === 'function') before.call(this, t);
+      const r = records.get(t.source);
+      if (!r) return;
+      r.keys.add(uploadKey(t)); r.owed.delete(refOf(t)); r.at = performance.now();
+      if (!r.gone) kept.add(t.source);
+    };
+    // (three may delete the GPU copy with the texture: its settings are then no longer known to be uploaded)
+    texture.addEventListener('dispose', () => { const r = records.get(texture.source); if (r) { r.keys.delete(uploadKey(texture)); r.owed.delete(refOf(texture)); } });
+  };
+  function evictOld(now) {
+    for (const source of kept) {
+      const rec = records.get(source);
+      if (!rec || rec.gone || !isBitmap(source.data)) { kept.delete(source); continue; }
+      if (rec.restoring || now - rec.at < EVICT_AFTER_MS) continue;
+      for (const ref of rec.owed) { const t = ref.deref(); if (!t || t.source !== source) rec.owed.delete(ref); }
+      if (rec.owed.size) continue;
+      const bitmap = source.data;
+      source.data = { width: rec.w, height: rec.h, close() {} }; // (three reads the size; the pixels are on the GPU)
+      source.dataReady = false;
+      rec.gone = true;
+      kept.delete(source);
+      try { bitmap.close(); } catch { /* already closed */ }
+      stats.evicted++; stats.evictedMB = Math.round(stats.evictedMB + rec.w * rec.h * 4 / 1e6);
+    }
+  }
+  /** A texture needs pixels the page no longer holds: decode the file's bytes again, then let it upload. */
+  function restore(texture, rec) {
+    waiting.add(texture);
+    rec.owed.add(refOf(texture));
+    const source = texture.source;
+    rec.restoring ??= decode(true, rec.origin.blob, rec.origin.opts).then((bitmap) => {
+      origin.set(bitmap, rec.origin);
+      source.data = bitmap; source.dataReady = true;
+      rec.gone = false; rec.at = performance.now(); stats.restored++;
+    }, () => { /* the texture keeps what the GPU has */ }).then(() => { rec.restoring = null; });
+    rec.restoring.then(() => { if (waiting.has(texture)) ready.push({ texture, pixels: rec.w * rec.h, at: performance.now() }); });
+  }
+
+  const release = (texture) => { waiting.delete(texture); stats.released++; owe(texture); plainSet.call(texture, true); };
   const sameColor = (texture) => {
     if (texture.colorSpace === T.NoColorSpace || texture.colorSpace === '') return true;
     try { return T.ColorManagement.getPrimaries(T.ColorManagement.workingColorSpace) === T.ColorManagement.getPrimaries(texture.colorSpace); } catch { return true; }
@@ -328,6 +412,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       }
     }
     for (const t of wanted) if (!waiting.has(t)) wanted.delete(t);
+    if (evict && kept.size) evictOld(t0);
     stats.waiting = waiting.size; stats.queued = decodeQueue.length; stats.ready = ready.length; stats.inflight = inflight; stats.frames++;
     stats.wanted = wanted.size; stats.uploadMs += performance.now() - t0;
     phase.spend?.(performance.now() - t0);
@@ -339,11 +424,20 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     get: desc.get,
     set(value) {
       if (value === true && stats.on) {
+        const rec = evict && this.source ? records.get(this.source) : null;
+        if (rec && (rec.gone || rec.restoring)) {
+          if (waiting.has(this)) return;
+          // (the GPU has this picture with these settings: nothing to upload; else the bytes are decoded again)
+          if (rec.gone && !rec.restoring && rec.keys.has(uploadKey(this))) { plainSet.call(this, true); return; }
+          restore(this, rec);
+          return;
+        }
         if (gated(this, playable ? MIN_BITMAP_PIXELS_PLAY : MIN_BITMAP_PIXELS)) {
           if (!waiting.has(this)) { waiting.add(this); decodeQueue.push(this); stats.held++; }
           return;
         }
         if (this.image?.__fcBlob) delete this.image.__fcBlob; // (a small image: its bytes are not needed)
+        owe(this);
       }
       plainSet.call(this, value);
     },
