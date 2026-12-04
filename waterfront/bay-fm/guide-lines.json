@@ -3,10 +3,10 @@
  "note": "Bay FM city guide. One true, checked fact per place; the host says it when the cab drives into the radius (metres, origin at the Ferry Building clock tower, +x east, +z south). General lines fill long stretches with no sight; `when` is a weather id of the game or any. Sources and the checked fact are per line. Recordings: scripts/audio/generate-bayfm-guide.mjs.",
  "hosts": {
   "a": {
-   "label": "Host A · Dee",
-   "voiceName": "Terri",
-   "voiceId": null,
-   "why": "The current Bay FM voice (Terri, Conversational Australian, an ElevenLabs catalog voice). Its id is not recorded in the repo: the generator finds it by name in the account's voices, or set BAYFM_VOICE_A."
+   "label": "Host A · Mack",
+   "voiceName": "Steve",
+   "voiceId": "aGkVQvWUZi16EH8aZJvT",
+   "why": "A warm, casual mid-40s Australian man from the ElevenLabs voice library (Steve - Australian Male, professional voice clone, en-AU, the most-used Australian male voice in the library), chosen 2026-12-04 because the owner found Terri too robotic and wanted a natural Australian man."
   },
   "b": {
    "label": "Host B · Sal",
@@ -16,10 +16,10 @@
   }
  },
  "settings": {
-  "modelId": "eleven_multilingual_v2",
-  "stability": 0.5,
+  "modelId": "eleven_v4",
+  "stability": 0.4,
   "similarityBoost": 0.75,
-  "style": 0.3,
+  "style": 0.35,
   "useSpeakerBoost": true,
   "outputFormat": "mp3_44100_128"
  },
