@@ -1,0 +1,9 @@
+// The Fog City analytics relay: one stateless Worker in front of PostHog's US cloud. See README.md here.
+{
+  "$schema": "https://unpkg.com/wrangler@4.165.0/config-schema.json",
+  "name": "fog-city-relay",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "preview_urls": false
+}
