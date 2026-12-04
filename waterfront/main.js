@@ -1709,9 +1709,22 @@ async function start() {
       keys.add(key);
     } else keys.delete(key);
   }
+  // On a Mac, a key held while Command goes down (Cmd+Shift+4 for a screenshot, Cmd+Tab, Cmd+`) never gets
+  // its keyup, and the window may keep its focus: the car would steer or drive on by itself until the key is
+  // pressed again (owner, 2026-12-04: "stuck and always turning right"). Command lets go of every driving key.
+  function releaseDrivingKeys() {
+    parkedTapAt = null;
+    keys.clear();
+    streetAudio?.horn(false);
+    keySteer = 0;
+    keyPedal = 0;
+    cameraInput.setRear(false);
+    flight.clear();
+  }
   addEventListener('keydown', (event) => {
     const k = event.key.toLowerCase();
-    if (mode === 'intro' || recovery.open || event.altKey || event.metaKey || event.ctrlKey) return;
+    if (event.key === 'Meta' || event.metaKey) { releaseDrivingKeys(); return; }
+    if (mode === 'intro' || recovery.open || event.altKey || event.ctrlKey) return;
     if (event.target instanceof HTMLSelectElement && ['arrowup','arrowdown','arrowleft','arrowright',' ','enter','home','end'].includes(k)) return;
     if (mode === 'flight') {
       if (k === 'escape' && !event.repeat) { event.preventDefault(); leaveFlight(); }
@@ -1770,6 +1783,7 @@ async function start() {
     if (k === 'escape') menu($('options').hidden);
   });
   addEventListener('keyup', (e) => {
+    if (e.key === 'Meta') { releaseDrivingKeys(); return; }
     if (mode === 'flight') { flight.key(e.key.toLowerCase(), false); return; }
     if (e.key.toLowerCase() === 's' && parkedTapAt !== null) {
       const tapped = performance.now() - parkedTapAt < tapWindow && keys.size === 1;
