@@ -210,6 +210,20 @@ export class TileStreamer {
     return true;
   }
 
+  /** True when every tile within `radius` of (x, z) is built (or failed); tiles further out may still be arriving. */
+  settledWithin(x: number, z: number, radius: number): boolean {
+    if (this.dirty || !Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(this.lastX)) return false;
+    const r = Math.min(radius, this.radius);
+    for (const bounds of this.bounds) {
+      if (distanceToBounds(bounds, x, z) > r) continue;
+      // Only tiles the streamer selected around its own centre can arrive; the rest never block.
+      if (distanceToBounds(bounds, this.lastX, this.lastZ) > this.radius) continue;
+      const state = this.records.get(bounds.id)?.state;
+      if (state !== "ready" && state !== "failed") return false;
+    }
+    return true;
+  }
+
   /** Street/terrain coverage for the first view, without waiting for distant scenery. */
   startupSurfaceReady(x: number, z: number): boolean {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return false;

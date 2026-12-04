@@ -100,6 +100,7 @@ import { TileStreamer } from '../src/render/tile-streamer.ts';
 import { omitMarinProxy } from './city/marin-proxy.js';
 import { FarLayer } from '../src/render/far-layer.ts';
 import { farBudgetFor } from './city/far-budget.js';
+import { markLoad } from './load-time/timings.js';
 import { LandmarkLayer } from '../src/render/landmark-layer.ts';
 import { LandmarkFallbacks } from '../src/render/landmark-fallback.ts';
 import { landmarkRenderReplacements } from '../src/render/landmark-replacements.ts';
@@ -155,6 +156,10 @@ const TILE_BASE = `${CITY_ASSET_ROOT}${TILE_DIR}`;
 export const TILE_RADIUS_M = 700;
 /** Tiles this close to the spawn load before createCity resolves. */
 const STARTUP_RADIUS_M = 320;
+/** A start waits for the full tiles this close and the far cells within FAR_READY_M (settledNear). */
+export const READY_RADIUS_M = 450;
+export const FAR_READY_M = 1500;
+const LATER_LANDMARKS_WAIT_MS = 20000;
 const TILE_HYSTERESIS_M = 180;
 /** Far cells: the whole skyline on a GPU, a small budget on a software renderer (city/far-budget.js). */
 export { farBudgetFor };
@@ -539,6 +544,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     openWharfWater(far.material);
     for (const id of visibleTiles) far.setTileVisible(id, true);
     root.add(far.group);
+    farKnown = landmarkSources.length;
     far.update(focus.x, focus.z);
     far.start();
   };
@@ -568,12 +574,38 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   function expandFrom(x, z) {
     streamer.radius = TILE_RADIUS_M;
     streamer.update(x + 21, z, 0); // A 20 m movement invalidates the streamer's selection.
-    void spawnKeys.then(() => (disposed ? null : placeLandmarks(laterLandmarks)))
-      .catch(err => console.warn('[city] landmarks', err))
-      .then(() => { if (!disposed) startFar(); });
+    markLoad('city-wider');
+    // (2026-12-04) The skyline starts with the wider tiles, not after the later landmarks: their collider
+    // parses took 5 to 15 s, and for that time the menu had no skyline and unbuilt tiles had no stand-in.
+    // A landmark placed after its far cell was built has its old hull taken out of that cell then.
+    // The later landmarks (all further than SPAWN_LANDMARK_M) wait for what is near: their collider parses
+    // and models took the main thread from the near tiles, whose first one came 25 s after the menu in a
+    // software-rendered run. They start when the near city is in, or after LATER_LANDMARKS_WAIT_MS.
+    const nearIn = new Promise((resolve) => { const until = performance.now() + LATER_LANDMARKS_WAIT_MS; afterNear = () => { if (nearNow() || performance.now() > until) { afterNear = null; resolve(); } }; });
+    void spawnKeys.then(() => {
+      if (disposed) return null;
+      startFar();
+      return nearIn;
+    }).then(() => {
+      if (disposed) return null;
+      return placeLandmarks(laterLandmarks);
+    }).catch(err => console.warn('[city] landmarks', err))
+      .then(() => { markLoad('landmarks-placed'); if (!disposed && !far) startFar(); });
   }
 
   let clockAt = 0, trimAt = 0, time = 0;
+  let afterNear = null;
+  // Buildings replaced after their far cell was built (a later landmark, a district built after the start, Fort
+  // Point): their old hulls are taken out of the built cells when they are named (FarLayer.refilter).
+  let farKnown = 0;
+  const refilterFar = () => {
+    if (!far || landmarkSources.length === farKnown) return;
+    const added = landmarkSources.slice(farKnown);
+    farKnown = landmarkSources.length;
+    far.refilter((geo, m) => filterLandmarkHulls(geo, m, added));
+  };
+  const nearNow = () => streamer.radius === TILE_RADIUS_M && streamer.settledWithin(focus.lastX, focus.lastZ, READY_RADIUS_M) && (far?.settledWithin(focus.lastX, focus.lastZ, FAR_READY_M) ?? false);
+  const marked = { tiles: false, far: false, near: false }; // (load-time/timings.js: when the wider tiles and the skyline were in)
   return {
     frontageFootObstacles: angler.footObstacles,
     streetLife: life,
@@ -585,6 +617,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
         startupFrames++;
         if (startupFrames === 2) expandFrom(x, z);
       }
+      afterNear?.();
+      refilterFar();
       const step = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.25) : 1 / 60;
       const mx = x - focus.lastX, mz = z - focus.lastZ, moved = Math.hypot(mx, mz);
       if (Number.isFinite(position.heading)) { focus.dirX = Math.sin(position.heading); focus.dirZ = -Math.cos(position.heading); }
@@ -658,13 +692,30 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       return terrain.height(x, z);
     },
     /** True once the tiles and far cells round the viewer are in (air-perf/ready.js asks every frame). */
-    settled() { return streamer.settled() && (far?.settled() ?? false); },
+    settled() {
+      const tiles = streamer.settled(), skyline = far?.settled() ?? false;
+      if (tiles && !marked.tiles && streamer.radius === TILE_RADIUS_M) { marked.tiles = true; markLoad('tiles-in'); }
+      if (skyline && !marked.far) { marked.far = true; markLoad('skyline-in'); }
+      return tiles && skyline;
+    },
+    /**
+     * True once what is near the viewer is in: the full tiles within READY_RADIUS_M and the far cells within
+     * FAR_READY_M (they stand in for the tiles still arriving). A start waits for this, not for the whole
+     * skyline (air-perf/ready.js); the rest arrives in the menu or the first seconds of the drive.
+     */
+    settledNear() {
+      this.settled(); // (keeps the load marks)
+      const near = nearNow();
+      if (near && !marked.near) { marked.near = true; markLoad('near-in'); }
+      return near;
+    },
     /** Loading and budget counters, for overlays and tests. */
     info() {
       return {
         startupMs, fortPoint:fortPoint.info(), bayBridge,
         tiles: streamer.stats(),
         settled: streamer.settled() && (far?.settled() ?? false),
+        near: { tiles: streamer.settledWithin(focus.lastX, focus.lastZ, READY_RADIUS_M), skyline: far?.settledWithin(focus.lastX, focus.lastZ, FAR_READY_M) ?? false },
         buildingDetail: streamer.buildingDetailInfo(),
         far: far?.info() ?? null,
         landmarks: landmarkSets.reduce((n, s) => n + s.layer.count, 0),

@@ -12,6 +12,7 @@ import { benchSites, LAYER_KINDS } from './street-furniture-kit/placements.mjs';
 import { createTrailLife } from './marina-trail/view.js';
 import * as T from 'three';
 import { trackLoads } from './load-time/index.js';
+import { markLoad } from './load-time/timings.js'; // (what the wait before the menu is made of, measured in the player's browser)
 import { bindStartMenu, fillControlGuide } from './start-menu.js';
 import { startAudioContext } from './audio-start.mjs';
 import { attachMenuClean } from './menu-clean/index.js';
@@ -293,20 +294,23 @@ async function start() {
   resizeView();
   new ResizeObserver(resizeView).observe(viewport);
   const lightBalance = installLightBalance({ renderer, scene, enabled: lightBalanceAllowed(params) });
-  if (window.__airPerf) { const airInfo = window.__airPerf.info; window.__airPerf.info = () => ({ ...airInfo(), lightBalance: { ...lightBalance }, ready: (() => { try { return { cityReady, waitingFor: worldReady.waitingFor, log: worldReady.log(), hold: startHold.info() }; } catch { return null; } })() }); }
+  if (window.__airPerf) { const airInfo = window.__airPerf.info; window.__airPerf.info = () => ({ ...airInfo(), lightBalance: { ...lightBalance }, ready: (() => { try { const ci = city.info(); return { cityReady, waitingFor: worldReady.waitingFor, log: worldReady.log(), hold: startHold.info(), near: ci.near, tiles: ci.tiles, far: ci.far && { loaded: ci.far.loaded, queued: ci.far.queued, loading: ci.far.loading } }; } catch { return null; } })() }); }
   trackLoads({ scene, camera, renderer });
+  airPhase.view = { scene, camera }; // (air-perf/texture-gate.js: far textures are small)
+  markLoad('start');
   const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, parking, lawns, districts, boundary }, cab, env, appearance] =
     await Promise.all([
-      low ? null : import('./atmosphere.js'),
-      loadWorld(),
-      createCab(scene, renderer, openTop),
-      addReflection(renderer).catch(e => console.warn('Cab reflection', e.message)),
+      low ? null : import('./atmosphere.js').then(r => (markLoad('got-sky'), r)),
+      loadWorld().then(r => (markLoad('got-world'), r)),
+      createCab(scene, renderer, openTop).then(r => (markLoad('got-cab'), r)),
+      addReflection(renderer).catch(e => console.warn('Cab reflection', e.message)).then(r => (markLoad('got-reflection'), r)),
       loadCityAppearance(),
     ]);
   const sky = (fullSky?.createAtmosphere ?? createLowSky)(scene, renderer, {
     surveyedIsland: true, environment: false, shadows: !low,
   });
   sceneLook.attach(scene, sky, { ground: (x, z) => meshGroundHeight(world, x, z) });
+  markLoad('world');
   introMenu.status('Preparing streets and traffic…');
   const sightId=params.get('sight');
   const photoId = params.get('photo');
@@ -573,6 +577,7 @@ async function start() {
   // The WebGL renderer's name picks the far-skyline budget by the game's rule (whole skyline on a GPU).
   const glContext = renderer.getContext(), glDebug = glContext.getExtension?.('WEBGL_debug_renderer_info');
   const rendererName = String(glContext.getParameter(glDebug ? glDebug.UNMASKED_RENDERER_WEBGL : glContext.RENDERER) ?? '');
+  markLoad('streets');
   introMenu.status('Loading the starting block…');
   const cityLoad = createCity(scene, startupFocus, terrainGround, {
     rendererName,
@@ -588,9 +593,10 @@ async function start() {
     },
   });
   const [city, [trafficView, showParked, promenade]] = await Promise.all([cityLoad, transportViews]);
+  markLoad('city');
   const crossings = promenade && createCrosswalks({ world, route, curbs, markings, intersections, roadside: street, low });
   const neighborhoodWalkers = promenade && createNeighborhoodWalkers(curbs.stream,world);
-  warmPrograms(renderer, scene, camera); // (air-perf 3: the GPU links the start's programs while the start goes on)
+  warmPrograms(renderer, scene, camera, params.get('warmPrograms') ?? 'all'); // (air-perf 3: the GPU links the start's programs while the start goes on)
   createStreetCrossings(scene, ground, !low);
   attachNightLights(scene, { roads, ground });
   let ballpark = null;
@@ -1437,7 +1443,10 @@ async function start() {
   const SETTLE_DRAW_MS = 250, settleDraws = params.get('settleDraw') !== '1';
   let lastSettleDraw = 0;
   let cityReady = false;
-  const worldReady = createReadiness({ busy: () => (!city.settled() ? 'city' : params.get('readyHold') === '1' && startQueue.pending() ? 'districts' : airPerf?.busy?.() ?? null) });
+  // (2026-12-04) A start waits for what is near (?readyAll=1: for the whole city, as before): the full tiles within 450 m,
+  // the far cells that stand in for the rest, and the files, maps and shaders of what is being drawn near by.
+  const readyAll = params.get('readyAll') === '1';
+  const worldReady = createReadiness({ busy: () => (!(readyAll ? city.settled() : city.settledNear?.() ?? city.settled()) ? 'city' : params.get('readyHold') === '1' && startQueue.pending() ? 'districts' : (readyAll ? airPerf?.busy?.() : (airPerf?.busyNear ?? airPerf?.busy)?.()) ?? null) });
   const startHold = createStartHold({ ready: () => !readyHold || cityReady });
   const startLabels = { driver: ['drive', 'Take the wheel'], tour: ['tour', 'Ride along'] };
   function showStartHold(choice) {
@@ -2787,6 +2796,7 @@ async function start() {
   attachAlbum({ $, renderer, scene, camera, meter, ground, menu, get: () => ({ mode, car, walker: walking.player, flight: mode === 'flight' ? flight.pose : null, weather, weatherLabel: WEATHER_CHOICES[weather]?.label }) });
   // Playground (waterfront/playground): jumps, trials, deliveries, drift zones, traps, photo hunts.
   attachPlayground({ scene, roads, world, ground, camera, race, geography: { world, roads, districts, boundary }, get: () => ({ mode, car, walking: walking.player, fare, menuOpen: !$('options').hidden }), act: { place: (p) => recoverCab({ ...p, y: ground(p.x, p.z) }) } });
+  markLoad('built');
   startQueue.started();
   previous = performance.now();
   requestAnimationFrame(nextFrame);
