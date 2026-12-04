@@ -124,7 +124,7 @@ pub const SIGN_MODEL_LOD: [f32; 4] = [25.0, 90.0, 180.0, 180.0];
 /// silhouette to 3 km (a 10 m hull is a few pixels there).
 pub const BOAT_LOD: [f32; 4] = [70.0, 260.0, 0.0, 3000.0];
 /// The authored walkable geometry is visible at deck and dock distances.
-const BOAT_INTERIOR_EDGE_M: f32 = 24.0;
+pub(crate) const BOAT_INTERIOR_EDGE_M: f32 = 24.0;
 /// The signal poles' level edges (metres): the poles and the arm tube as the code-built ones
 /// (their bolts, handholes and caps to 40 m); the arm's root, its end cap and the head mounts at
 /// their full detail to 40 m, reduced to 120 m, gone past 220 m.
@@ -267,7 +267,7 @@ impl Out<'_> {
         let cut_first = self.i.len() as u32;
         let cut_count = b.cut.len() as u32;
         self.i.append(&mut b.cut);
-        self.meshes.push(GpuPropMesh { first, count, cut_first, cut_count, base_vertex, pad: [0; 3] });
+        self.meshes.push(GpuPropMesh { first, count, cut_first, cut_count, base_vertex, ..Default::default() });
         self.meshes.len() as u32 - 1
     }
 
@@ -1340,7 +1340,7 @@ fn cook_pole_lamps(out: &mut Out) {
             out.i.extend_from_slice(&opaque);
             let cut_first = out.i.len() as u32;
             out.i.extend_from_slice(&cut);
-            out.meshes.push(GpuPropMesh { first, count: opaque.len() as u32, cut_first, cut_count: cut.len() as u32, base_vertex: g.base_vertex, pad: [0; 3] });
+            out.meshes.push(GpuPropMesh { first, count: opaque.len() as u32, cut_first, cut_count: cut.len() as u32, base_vertex: g.base_vertex, ..Default::default() });
             ids[l] = out.meshes.len() as u32 - 1;
             done.push((mi, ids[l]));
         }
@@ -1503,8 +1503,29 @@ fn cook_boats(out: &mut Out, repo: &std::path::Path, bodies: &[eo_props::boats::
             }
         };
         let material = if g.maps == glbs[0].maps { m } else { boat_material(out, &g, &mut interior_atlases) };
-        add_mesh(&mut out.b, material, &g.positions, &g.normals, &g.uvs, &g.indices);
+        if let Some(glass) = g.glazing {
+            let glass_id = out.materials.len() as u32;
+            out.materials.push(glass);
+            let b = &mut out.b;
+            let base = b.v.len() as u32;
+            for k in 0..g.positions.len() {
+                b.vert(g.positions[k], g.normals[k], g.uvs[k], [255; 3], material);
+            }
+            for (_, first, count) in g.parts.iter().filter(|p| p.0 == "Marine glazing") {
+                for v in &mut b.v[(base + first) as usize..(base + first + count) as usize] { v.material = glass_id; }
+            }
+            for tri in g.indices.chunks_exact(3) {
+                b.tri(b.v[(base + tri[0]) as usize].material == glass_id, base + tri[0], base + tri[1], base + tri[2]);
+            }
+        } else {
+            add_mesh(&mut out.b, material, &g.positions, &g.normals, &g.uvs, &g.indices);
+        }
         let mesh = out.finish();
+        if g.glazing.is_some() {
+            let geometry = &mut out.meshes[mesh as usize];
+            geometry.glass_slot = i as u32 + 1;
+            geometry.glass_count = std::mem::take(&mut geometry.cut_count);
+        }
         let model = &mut out.models[model_id as usize];
         model.meshes[3] = mesh;
         model.lod[2] = BOAT_INTERIOR_EDGE_M;
@@ -1519,7 +1540,7 @@ pub fn verify_boat_interior(repo: &std::path::Path, model: &eo_props::data::Stre
 
 fn read_boat_interior(repo: &std::path::Path, model: &eo_props::data::StreetProp) -> anyhow::Result<Glb> {
     let glb = read_glb(repo, model)?;
-    anyhow::ensure!(glb.maps[0].is_some() && glb.maps[2].is_some(), "boat interior needs embedded JPEG albedo and metallic-roughness maps");
+    anyhow::ensure!(glb.maps.iter().all(Option::is_some), "boat interior needs embedded albedo, normal and metallic-roughness maps");
     anyhow::ensure!(glb.indices.len() >= 3 && glb.indices.len() % 3 == 0, "boat interior needs indexed triangle geometry");
     anyhow::ensure!(model.triangles.is_none_or(|count| count == (glb.indices.len() / 3) as u64), "boat interior triangle count differs from provenance");
     Ok(glb)

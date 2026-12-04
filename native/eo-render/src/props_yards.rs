@@ -181,7 +181,7 @@ pub(crate) fn cook_fence(out: &mut Out) {
     let cut_first = out.i.len() as u32;
     let cut_count = out.b.cut.len() as u32;
     out.i.append(&mut out.b.cut);
-    out.meshes.push(GpuPropMesh { first, count, cut_first, cut_count, base_vertex, pad: [0; 3] });
+    out.meshes.push(GpuPropMesh { first, count, cut_first, cut_count, base_vertex, ..Default::default() });
     let mesh = out.meshes.len() as u32 - 1;
     out.models[YARD_FENCE as usize] = GpuPropModel {
         meshes: [mesh, mesh, mesh, NONE],

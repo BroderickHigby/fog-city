@@ -1050,6 +1050,7 @@ fn default_args() -> Args {
         props: true, // props
         props2: Default::default(),
         boat_interiors: false,
+        palm_leaflets: false,
         perf: Default::default(), // occlusion / hitch
         landmarks: true,          // landmarks
         landmarks2: true,

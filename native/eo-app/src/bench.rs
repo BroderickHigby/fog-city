@@ -138,7 +138,7 @@ mod structures_bench; // the grade-separated roads' paths (`--structures`)
 mod view_bench;
 mod water_bench; // water
 pub(crate) use water_bench::dive_camera;
-mod scene_cards; // the visual gate's eight scene cards (`--scene-cards`)
+pub(crate) mod scene_cards; // the visual gate's eight scene cards (`--scene-cards`)
 mod scale_card; // the scale check card (`--scale-card`)
 mod depth_probe; // the scale card's read of the scene depth
 mod clip; // moving clips along camera paths (`--clip FILE.json`)
@@ -536,13 +536,13 @@ const TS_RING: usize = 4;
 
 /// Bytes one resolved set of `per_frame` queries a frame takes in a resolve
 /// target (resolve offsets are 256-byte aligned).
-fn ts_chunk_stride(per_frame: u32) -> u64 {
+pub(crate) fn ts_chunk_stride(per_frame: u32) -> u64 {
     (per_frame as u64 * TS_FRAMES as u64 * 8).div_ceil(256) * 256
 }
 
 /// The timestamps of the first `chunks` sets resolved into `target` at
 /// `stride` bytes each (the alignment padding dropped).
-fn read_resolved(ctx: &GpuContext, target: &wgpu::Buffer, chunks: usize, per_frame: u32, stride: u64) -> Result<Vec<u64>> {
+pub(crate) fn read_resolved(ctx: &GpuContext, target: &wgpu::Buffer, chunks: usize, per_frame: u32, stride: u64) -> Result<Vec<u64>> {
     let bytes = chunks as u64 * stride;
     if bytes == 0 {
         return Ok(vec![]);

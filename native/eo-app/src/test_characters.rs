@@ -74,7 +74,8 @@ impl Playback {
         let (clip, phase) = match frame.posture {
             Some(Posture::Entry(t) | Posture::HighEntry(t)) => (rig.clip("car-enter").or_else(|| rig.clip("ride_rider")), t),
             Some(Posture::Saddle | Posture::TakeSaddle(_) | Posture::Pedal(_) | Posture::MountBicycle { .. }) => (rig.clip("ride_rider").or_else(|| rig.clip("car-drive")), 0.0),
-            Some(Posture::Helm { .. } | Posture::TakeHelm { .. }) => (Some(rig.idle()), 0.0),
+            Some(Posture::Steering(_)) => (rig.clip("car-drive"), 0.0),
+            Some(Posture::Helm { .. } | Posture::TakeHelm { .. } | Posture::TakeCockpit(_)) => (Some(rig.idle()), 0.0),
             Some(Posture::Climb(t)) => (rig.clip("walk").or_else(|| rig.clip("rifle-walk-f")), t),
             None => (rig.clip("walk").or_else(|| rig.clip("rifle-walk-f")), (frame.walk_metres as f32 / 1.4).fract()),
         };
@@ -169,6 +170,8 @@ impl Playback {
                     self.pose.start_blend();
                     self.pose.sample(rig, ride, 0.0, false, seat);
                 }
+                let bike = &player.bicycles[rider.index];
+                self.pose.fit_bicycle(rig, bike.crank_angle as f32, bike.steer as f32, eo_agents::occupants::smooth(0.32, 0.94, t));
                 let hip = self.pose.hip(rig).unwrap_or(glam::Vec3::Y * body.height * 0.50);
                 let mut avatar = body.instance(position.as_vec3().to_array(), rotation.as_quat());
                 avatar.scale = 1.0;

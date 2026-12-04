@@ -1873,7 +1873,13 @@ fn cc0_scoring(s: ptr<function, Surface>, rel: vec3<f32>, n_geom: vec3<f32>, acr
         let li = CC0_D_SURFACEIMPERFECTIONS008;
         let size = cc0_dsize(li).x;
         let off = vec2<f32>(st_hash(cell + vec2<f32>(1.7, 0.3)), st_hash(cell + vec2<f32>(9.2, 4.4))) * 3.0;
-        let q = vec2<f32>(la, lc) * pitch / size + off;
+        // Extend the stain scan across the pour. Resetting its UV at every joint
+        // cuts damp patches off at a square boundary, even through a continuous low spot.
+        var q = vec2<f32>(la, lc) * pitch / size + off;
+        if (cc0_on(CC0_RUN_WALK_SCORING)) {
+            let p = rel.xz + frame.cam_pos.xz;
+            q = vec2<f32>(dot(p, tan), dot(p, nrm)) / size;
+        }
         let ga2 = vec2<f32>(dot(dpx.xz, tan), dot(dpx.xz, nrm)) / size;
         let gb2 = vec2<f32>(dot(dpy.xz, tan), dot(dpy.xz, nrm)) / size;
         let t = textureSampleGrad(cc0_dalbedo, cc0_samp, q, li, ga2, gb2);
@@ -1931,6 +1937,10 @@ fn cc0_scoring(s: ptr<function, Surface>, rel: vec3<f32>, n_geom: vec3<f32>, acr
 // grid, 6.40 m control-joint saw cuts, per-slab pour tone variation, joint silt/AO, bevelled
 // normals, and broomed coastal concrete aggregate mottling.
 fn cc0_promenade_scoring(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) {
+    // Several upward-facing slabs and station platforms lack a kerb coordinate.
+    // Their scanned concrete already supplies its finish. A world-aligned square
+    // here would cross the poured street, tram rails and adjacent tile boundaries.
+    if (cc0_on(CC0_RUN_WALK_SCORING)) { return; }
     let pitch = 1.60;
     let fx = abs(dpx.x) + abs(dpy.x);
     let fz = abs(dpx.z) + abs(dpy.z);

@@ -222,6 +222,9 @@ pub mod feel {
     /// so full-physics fleet cars stay responsive at low speed and planted at speed.
     pub const ROAD_STEER_RISE_SECONDS: f64 = 0.10;
     pub const ROAD_STEER_RELEASE_SECONDS: f64 = 0.09;
+    /// On a deliberate opposite keypress, cross the old half of the rack in
+    /// two to three fixed ticks before building steering toward the new side.
+    pub const COUNTERSTEER_CENTER_SECONDS: f64 = 0.035;
     pub const KEYBOARD_CITY_LATERAL_ACCEL_MPS2: f64 = 7.0;
     pub const KEYBOARD_HIGHWAY_LATERAL_ACCEL_MPS2: f64 = 8.0;
     pub const KEYBOARD_CITY_SPEED_MPS: f64 = 50.0 / 3.6;
@@ -324,7 +327,9 @@ impl DriveShaper {
             self.steer_normalized = steer_input;
         } else if steer_input != 0.0 {
             let crossing = self.steer_normalized != 0.0 && steer_input.signum() != self.steer_normalized.signum();
-            let rate = if crossing { 1.0 / release } else { 1.0 / rise };
+            let rate = if crossing {
+                1.0 / (COUNTERSTEER_CENTER_SECONDS * scale)
+            } else { 1.0 / rise };
             let step = rate * dt;
             self.steer_normalized = if self.steer_normalized < steer_input { steer_input.min(self.steer_normalized + step) } else { steer_input.max(self.steer_normalized - step) };
         } else {

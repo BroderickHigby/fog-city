@@ -1087,6 +1087,7 @@ pub struct PropsGpu {
     cam_in_range: AtomicBool,
     shadow_in_range: AtomicBool,
     wires_in_range: AtomicBool,
+    close_boats_in_range: AtomicBool,
     camera_late: AtomicBool,
     high_water: AtomicU32,
     wire_high_water: AtomicU32,
@@ -1134,6 +1135,7 @@ pub struct PropsGpu {
     opaque: wgpu::RenderPipeline,
     cutout: wgpu::RenderPipeline,
     opaque_fade: wgpu::RenderPipeline,
+    boat_glass: Option<(wgpu::RenderPipeline, u32)>,
     cutout_fade: wgpu::RenderPipeline,
     shadow: wgpu::RenderPipeline,
     shadow_cut: wgpu::RenderPipeline,
@@ -1341,7 +1343,8 @@ impl PropsGpu {
         let visible = empty("prop-visible", n * VIEWS * 4, U::STORAGE);
         let m = mesh_count as u64;
         let counts = empty("prop-counts", m * VIEWS * 2 * 4, U::STORAGE | U::COPY_DST);
-        let cmds = empty("prop-draws", m * VIEWS * 2 * DRAW_ARGS_BYTES, U::STORAGE | U::INDIRECT | U::COPY_SRC);
+        let glass_commands = lib.meshes.iter().map(|mesh| mesh.glass_slot).max().unwrap_or(0) * 2;
+        let cmds = empty("prop-draws", (m * VIEWS * 2 + u64::from(glass_commands)) * DRAW_ARGS_BYTES, U::STORAGE | U::INDIRECT | U::COPY_SRC);
         let list_counts = empty("prop-list-counts", (VIEWS * 2 + 3) * 4, U::STORAGE | U::INDIRECT | U::COPY_DST | U::COPY_SRC);
         let stats = empty("prop-stats", 16 * 4, U::STORAGE | U::COPY_DST | U::COPY_SRC);
         // wires and lamp lights.
@@ -1461,7 +1464,8 @@ impl PropsGpu {
         };
         let has_model = |id: u32| lib.models.get(id as usize).is_some_and(|model| model.meshes[0] != crate::props_lib::NONE);
         let prop_types = pr_types_src_with(has_model(crate::props_lib2::HUMMINGBIRD), has_model(crate::props_lib2::MONKEYFLOWER_BASE), has_model(crate::props_lib2::VERGE_LIFE_BASE));
-        let cull_src = cull_source(lp_first, ti);
+        let cull_src = marker_select(&cull_source(lp_first, ti), "mg", glass_commands > 0);
+        let large_scan = marker_select(&large_scan, "mg", glass_commands > 0);
         let plain_src = format!("{prop_types}\n{cull_src}{large_scan}\nfn pr_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n");
         let hzb_tail = format!(
             "struct HzbInfo {{ screen: vec4<f32> }};\n@group(1) @binding(0) var hzb: texture_2d<f32>;\n@group(1) @binding(1) var<uniform> hzb_info: HzbInfo;\n{}\nfn pr_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return hzb_occluded(mn, mx, pr.view_proj, hzb_info.screen.xy); }}\n",
@@ -1588,8 +1592,12 @@ impl PropsGpu {
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32, offset: 28, shader_location: 5 }, // wind weight
         ];
         let stride = std::mem::size_of::<crate::props_lib::PropVertex>() as u64;
-        let make_in = |module: &wgpu::ShaderModule, label: &str, fs_entry: &str| {
-            let color = wgpu::ColorTargetState { format: crate::look::HDR_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL };
+        let make_in = |module: &wgpu::ShaderModule, label: &str, fs_entry: &str, glass: bool| {
+            let color = wgpu::ColorTargetState {
+                format: crate::look::HDR_FORMAT,
+                blend: glass.then_some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: if glass { wgpu::ColorWrites::COLOR } else { wgpu::ColorWrites::ALL },
+            };
             let ids = wgpu::ColorTargetState { format: IDS_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL };
             let targets_ids = [Some(color.clone()), Some(ids)];
             let targets = [Some(color)];
@@ -1606,7 +1614,7 @@ impl PropsGpu {
                 primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: DEPTH_FORMAT,
-                    depth_write_enabled: Some(true),
+                    depth_write_enabled: Some(!glass),
                     depth_compare: Some(wgpu::CompareFunction::Greater),
                     stencil: Default::default(),
                     bias: Default::default(),
@@ -1622,7 +1630,8 @@ impl PropsGpu {
                 cache: None,
             })
         };
-        let make = |label: &str, fs_entry: &str| make_in(&draw_mod, label, fs_entry);
+        let make = |label: &str, fs_entry: &str| make_in(&draw_mod, label, fs_entry, false);
+        let boat_glass = (glass_commands > 0).then(|| (make_in(&draw_mod, "marine-glass", "prop_fs_marine_glass", true), glass_commands));
         let prop_t0 = std::time::Instant::now();
         let opaque = make("prop-opaque", "prop_fs");
         if crate::perf_log::tag_on(crate::perf_log::Tag::Shader) {
@@ -1636,7 +1645,7 @@ impl PropsGpu {
             let lp_t0 = std::time::Instant::now();
             let lp_src = leaf_pbr_source();
             let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("props_leaf_pbr.wgsl"), source: wgpu::ShaderSource::Wgsl(lp_src.as_str().into()) });
-            let lp = LeafPbr { first, cut: make_in(&module, "prop-leaf-pbr", "prop_fs_leaf_pbr"), cut_fade: make_in(&module, "prop-leaf-pbr-fade", "prop_fs_leaf_pbr_fade") };
+            let lp = LeafPbr { first, cut: make_in(&module, "prop-leaf-pbr", "prop_fs_leaf_pbr", false), cut_fade: make_in(&module, "prop-leaf-pbr-fade", "prop_fs_leaf_pbr_fade", false) };
             crate::perf_log::log_shader("prop-leaf-pbr", &lp_src, lp_t0.elapsed().as_secs_f64() * 1e3);
             lp
         });
@@ -1858,6 +1867,7 @@ impl PropsGpu {
             cam_in_range: AtomicBool::new(true),
             shadow_in_range: AtomicBool::new(true),
             wires_in_range: AtomicBool::new(true),
+            close_boats_in_range: AtomicBool::new(true),
             camera_late: AtomicBool::new(false),
             high_water: AtomicU32::new(0),
             wire_high_water: AtomicU32::new(0),
@@ -1900,6 +1910,7 @@ impl PropsGpu {
             opaque,
             cutout,
             opaque_fade,
+            boat_glass,
             cutout_fade,
             shadow,
             shadow_cut,
@@ -2083,8 +2094,8 @@ impl PropsGpu {
         // Conservative CPU AABB reject for props camera cull, shadow cascades and overhead wires:
         // when the camera is far above all resident props (e.g. 1200 m overview), every instance
         // fails `d * pr_reach < m.lod.w` or frustum checks, so skipping both GPU culls is exact.
-        let (cam_in, shadow_in, wires_in) = match *self.resident_bounds.lock().unwrap() {
-            None => (true, true, true),
+        let (cam_in, shadow_in, wires_in, close_boats) = match *self.resident_bounds.lock().unwrap() {
+            None => (true, true, true, true),
             Some(rb) => {
                 let mask = look.encoded_shadow_mask() & 0b111;
                 let cvps = if mask != 0 { Some(look.shadow_cascade_vps()) } else { None };
@@ -2110,10 +2121,13 @@ impl PropsGpu {
                     let mx = [r.max[0] + pad, r.max[1] + pad, r.max[2] + pad];
                     prop_aabb_dist(cam.eye, mn, mx) <= self.wire_look.fade_far_m + 32.0 && prop_aabb_in_planes(mn, mx, &planes)
                 });
-                (sc || yc || bc, ss || ys || bs, w_in)
+                let close_boats = self.boat_glass.is_some() && bc && rb.boats.is_some_and(|r|
+                    prop_aabb_dist(cam.eye, r.min, r.max) <= crate::props_lib2::BOAT_INTERIOR_EDGE_M + self.max_boat_extent_m * r.max_scale.max(1.0));
+                (sc || yc || bc, ss || ys || bs, w_in, close_boats)
             }
         };
         self.cam_in_range.store(cam_in, Ordering::Relaxed);
+        self.close_boats_in_range.store(close_boats, Ordering::Relaxed);
         self.shadow_in_range.store(shadow_in, Ordering::Relaxed);
         self.wires_in_range.store(wires_in, Ordering::Relaxed);
         let lf = look.frame();
@@ -2408,6 +2422,21 @@ impl PropsGpu {
     /// (`--leaf-fall`) Whether the falling leaves are built (the switch was on when the props were).
     pub fn leaf_fall_on(&self) -> bool {
         self.leaf_fall.is_some()
+    }
+
+    /// Transparent cabin panes after the opaque cabin, occupants and water.
+    pub fn draw_boat_glass(&self, pass: &mut wgpu::RenderPass<'_>, look: &LookGpu) {
+        let Some((pipeline, commands)) = &self.boat_glass else { return };
+        if !self.active.load(Ordering::Relaxed) || !self.close_boats_in_range.load(Ordering::Relaxed) {
+            return;
+        }
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, self.draw_bg_cc0.get().unwrap_or(&self.draw_bg), &[]);
+        look.bind_main(pass);
+        pass.set_bind_group(2, &self.data_bg, &[]);
+        pass.set_vertex_buffer(0, self.vbuf.slice(..));
+        pass.set_index_buffer(self.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+        pass.multi_draw_indexed_indirect(&self.cmds, u64::from(self.mesh_count) * VIEWS * 2 * DRAW_ARGS_BYTES, *commands);
     }
 
     /// whether the wire pass will draw this frame (the city pass keeps its depth for it).

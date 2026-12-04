@@ -18,10 +18,10 @@ build from source instead, see the [README](../README.md#quick-start).
   or newer.
 - **Memory.** 16 GB is comfortable; the game used about 7 GB on a first
   start on an Apple silicon Mac.
-- **Disk space.** About 8 GB in all. The zip is about 250 MB, and about
-  600 MB unzipped. On the first start, the game prepares models, building
-  tiles and textures and saves them inside its own folder, in
-  `native/cache/`, which grew to about 7 GB in the same test.
+- **Disk space.** The macOS archive is about 530 MB and expands to 1 GB.
+  On first start the game saves prepared models, tiles and textures in
+  `native/cache/`, which grew to about 7 GB in an Apple silicon playtest.
+  Allow another 865 MB for the optional vehicle playtest.
 
 ## Start the game
 
@@ -53,6 +53,23 @@ build from source instead, see the [README](../README.md#quick-start).
    took about 4 minutes in the test above. Later starts read the saved
    files and are much quicker.
 
+## Start the vehicle playtest
+
+Install Python 3, then open `play-vehicles.bat` on Windows, `play-vehicles.command`
+on macOS, or run `./play-vehicles.sh` on Linux from the extracted folder.
+On the first run the launcher downloads about 865 MB for people, their
+movements and two radio stations. It checks each file against its recorded
+size and SHA-256 and stores it in `external/` beside the game. Run the same
+launcher again to resume an interrupted installation. Verified files work
+offline. The regular `play` launcher starts the game directly.
+
+You start on foot beside a bicycle and a car. Press **F** beside the one you
+want to enter. To start at the marina, pass `--drive-boat` to the vehicle
+launcher. For example, run `./play-vehicles.command --drive-boat` on macOS.
+Pass `--bicycle-color blue` to choose a frame color at the street start.
+Use `--dry-run` to see the download size or `--install-only` to prepare the
+packs without starting the game.
+
 ## Controls
 
 On foot and driving:
@@ -61,13 +78,13 @@ On foot and driving:
 | --- | --- | --- |
 | Click the window | Capture the mouse | Capture the mouse |
 | Mouse | Look | Look |
-| W A S D | Move | W drives forward, S reverses, A/D steer |
+| W A S D | Move | W drives forward, hold S to brake and then reverse near a stop, A/D steer |
 | R | Sleep when beside the bed | |
 | Shift | Run; hold it going straight ahead to sprint | |
 | C or Ctrl | Crouch | Look behind (C) |
 | Space | Jump | Handbrake |
 | M | | Cycle radio stations |
-| F | Get in a car or board a powered boat within reach | Get out |
+| F | Enter a nearby car, board a boat or mount the bicycle | Get out, leave the helm or dismount |
 | V | Place a new car ahead | |
 | L | Lie down and cycle lounging poses (back, elbow, stomach, seated, stand) | |
 | 1 – 8, 0 | Emotes and lounging poses (1–4 wave/point/crouch/selfie, 5–8 lounge, 0 stand) | |
@@ -81,8 +98,10 @@ The window title shows the frame rate, the mode and the speed.
 The car radio plays Bay Jazz and Sunset Circuit. Press M while driving to
 cycle through the stations and Off. Each station keeps its place when you
 switch away, so tuning back in joins the music in progress. The Radio slider
-under Settings → Audio adjusts the music. To install the optional tracks
-from a source checkout, run `python3 scripts/setup-assets.py --only radio`.
+under Settings → Audio adjusts the music. The vehicle launcher installs both
+stations. To install just the music from the game folder or a source
+checkout, run `python3 scripts/setup-assets.py --only radio` (`py -3` in
+place of `python3` on Windows).
 
 **Fly mode** (O) lets you look around the city from anywhere. A free camera
 leaves your character where they stand and flies through anything while the
@@ -120,7 +139,9 @@ boats. Press **F** to leave the helm and stand on the flybridge. Walk with
 parts of the companionways. With this option, **F** at a boarding point
 takes you onto the deck. **F** near the controls takes the helm, and **F**
 at an access point lets you disembark at low speed. The personal watercraft
-boards directly from its aft step into the riding position.
+boards directly from its aft step into the riding position. Both sailing yachts
+have an auxiliary diesel. Walk down the aft cockpit steps and press **F** at
+the pedestal wheel to motor out with the sails furled.
 
 ## Enter vehicles and see the driver
 
@@ -184,10 +205,13 @@ on Windows and in `~/.config/earth-online/settings.json` on macOS and Linux.
   detail.
 - **Out of disk space on the first start**: free a few gigabytes and start
   again. The files saved so far are kept.
-- **No sound, no people on the sidewalks, grey boxes for street lamps,
-  signals and benches**: sound, street people, scanned surfaces, the far
-  shore's relief and most street-furniture models need extra files that are
-  not in the zip yet, so these are off in the downloadable builds.
+- **Missing rider, empty seats or silent radio.** Open the vehicle launcher
+  from the extracted game folder and let it finish installing the packs.
+  The final table lists any files that still need attention.
+- **Missing city sounds, scanned surfaces or far-shore relief.** The
+  bundled `scripts/setup-assets.py --help` lists the other optional sets.
+  The `audio` set supplies the city's sounds. Some street lamps, signals and
+  benches use separately distributed models and can appear as grey boxes.
 
 To report a problem, open an issue on the
 [project's GitHub page](https://github.com/duolahypercho/earthonline/issues).

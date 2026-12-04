@@ -105,7 +105,8 @@ fn pilot_position(boat: &DeckPose, local: DVec3, detailed: bool) -> (DVec3, Post
         let offset = if detailed { DVec3::new(0.0, 0.375, 1.10) } else { DVec3::ZERO };
         (boat.point(local + offset), Posture::Saddle)
     } else {
-        (boat.point(local), Posture::Helm { fishing: boat.motor == Some(Motor::Fishing) })
+        (boat.point(local), if boat.motor == Some(Motor::Auxiliary) { Posture::TakeCockpit(1.0) }
+         else { Posture::Helm { fishing: boat.motor == Some(Motor::Fishing) } })
     }
 }
 
@@ -253,6 +254,7 @@ impl Transfer {
                     frame.orientation = frame.orientation.slerp(boat.rotation, t);
                     if t > 0.0 {
                         frame.posture = Some(if *jet { Posture::TakeSaddle(t as f32) }
+                            else if boat.motor == Some(Motor::Auxiliary) { Posture::TakeCockpit(t as f32) }
                             else { Posture::TakeHelm { fishing: boat.motor == Some(Motor::Fishing), progress: t as f32 } });
                     }
                 }

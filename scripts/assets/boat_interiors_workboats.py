@@ -103,17 +103,37 @@ def fishing(v1, craft):
     craft.box('Port wheelhouse bench back', (4.81, 1.208, floor + 0.656), (1.13, 0.07, 0.45),
               upholstery, radius=0.024)
     craft.box('Thermos shelf', (5.52, 1.08, floor + 0.83), (0.32, 0.31, 0.035), trim, radius=0.006)
-    thermos = craft.group('Crew thermos and enamel mug')
-    v1.revolve(thermos, (5.47, 1.12, floor + 0.85), (0, 0, 1),
-               [(0, 0.043), (0.182, 0.043), (0.205, 0.042), (0.22, 0.033), (0.22, 0)],
-               14, thermos.spec('stainless' if blue else 'paint_green', 'flat'))
-    v1.torus(thermos, (5.47, 1.12, floor + 1.04), (0, 0, 1), 0.039, 0.006, 14, 5,
-             thermos.spec('rubber', 'flat'))
-    v1.revolve(thermos, (5.60, 1.04, floor + 0.85), (0, 0, 1),
-               [(0, 0.036), (0.075, 0.043), (0.076, 0.037), (0.013, 0.033), (0.013, 0)],
-               12, thermos.spec('paint_white' if blue else 'paint_cream', 'flat'))
-    v1.torus(thermos, (5.652, 1.04, floor + 0.89), (0, 1, 0), 0.021, 0.005, 10, 5,
-             thermos.spec(trim, 'flat'))
+    if blue:
+        flask = craft.group('Deckhand steel flask with screw cap')
+        v1.revolve(flask, (5.47, 1.12, floor + .85), (0, 0, 1),
+                   [(0, .039), (.008, .045), (.162, .045), (.18, .035), (.189, .029), (.20, .029)],
+                   24, flask.spec('stainless', 'flat'))
+        v1.revolve(flask, (5.47, 1.12, floor + 1.042), (0, 0, 1),
+                   [(0, .031), (.024, .032), (.031, .029), (.031, 0)], 16, flask.spec('rubber', 'flat'))
+        mug = craft.group('Rolled-rim enamel mug')
+        v1.revolve(mug, (5.60, 1.04, floor + .85), (0, 0, 1),
+                   [(0, .034), (.009, .037), (.077, .043), (.077, .040), (.010, .032), (.010, 0)],
+                   24, mug.spec('paint_white', 'flat'))
+        v1.torus(mug, (5.60, 1.04, floor + .927), (0, 0, 1), .042, .0025, 24, 6, mug.spec('paint_blue', 'flat'))
+        v1.tube(mug, [(5.634, 1.04, floor + z) for z in (.866, .87)] +
+                [(5.657, 1.04, floor + .875), (5.665, 1.04, floor + .904), (5.64, 1.04, floor + .913)],
+                .005, 8, mug.spec('paint_white', 'flat'))
+    else:
+        pot = craft.group('Insulated galley coffee pot with pouring spout')
+        v1.revolve(pot, (5.48, 1.09, floor + .85), (0, 0, 1),
+                   [(0, .052), (.007, .057), (.115, .057), (.153, .040), (.162, .037)],
+                   24, pot.spec('paint_green', 'flat'))
+        v1.revolve(pot, (5.48, 1.09, floor + 1.01), (0, 0, 1),
+                   [(0, .041), (.012, .043), (.024, .030), (.024, 0)], 20, pot.spec('vinyl_black', 'flat'))
+        v1.tube(pot, [(5.48, 1.128, floor + 1.003), (5.48, 1.161, floor + .994),
+                      (5.48, 1.167, floor + .934), (5.48, 1.14, floor + .92)], .009, 8, pot.spec('rubber', 'flat'))
+        v1.tube(pot, [(5.48, 1.05, floor + .98), (5.48, 1.027, floor + .993), (5.48, 1.013, floor + 1.013)],
+                .014, 10, pot.spec('stainless', 'flat'))
+        cup = craft.group('Collapsible ribbed deck cup')
+        rings = [(0, .027), (.009, .032), (.017, .031), (.021, .035), (.031, .034),
+                 (.036, .039), (.046, .037), (.051, .042), (.061, .040), (.069, .044),
+                 (.072, .043), (.072, .039), (.010, .025), (.010, 0)]
+        v1.revolve(cup, (5.60, 1.10, floor + .85), (0, 0, 1), rings, 28, cup.spec('orange', 'flat'))
 
     # An open bait tote with a separate lip and recessed floor stands clear of the passage.
     bait = craft.group('Vented deck bait tote', contact=True)
@@ -150,7 +170,7 @@ def fishing(v1, craft):
         'starboard_ladder_to_wheelhouse': [boarding[0], apron, doorway, helm],
         'port_ladder_to_wheelhouse': [boarding[1], apron, doorway, helm],
     })
-    craft.clear_panes('Superstructure')
+    craft.glaze('Superstructure')
 
 
 def jet(v1, craft):

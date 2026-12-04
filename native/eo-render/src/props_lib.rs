@@ -67,7 +67,11 @@ pub struct GpuPropMesh {
     pub cut_first: u32,
     pub cut_count: u32,
     pub base_vertex: i32,
-    pub pad: [u32; 3],
+    /// One-based hull slot for the optional transparent camera draw, zero for other meshes.
+    pub glass_slot: u32,
+    /// Glass indices start at cut_first. A glass hull has no alpha-tested part.
+    pub glass_count: u32,
+    pub pad: u32,
 }
 
 /// One model (64 bytes): its levels, their distances, a bounding sphere in
@@ -274,6 +278,8 @@ pub(crate) struct Glb {
     /// whose material emits (a luminaire's `lamp_glass`): the glass its lamp
     /// lights. The loader draws them with the rest unless the cook splits them out.
     pub(crate) glow: Vec<(u32, u32)>,
+    /// Marine glazing from the close boat export, including its authored transmission coverage.
+    pub(crate) glazing: Option<PropMaterial>,
     /// Each primitive's material name and its vertices' range (first, count): the signal
     /// models' lenses and pedestrian face are drawn with their own materials.
     pub(crate) parts: Vec<(String, u32, u32)>,
@@ -388,7 +394,7 @@ pub(crate) fn read_glb(repo: &Path, prop: &eo_props::data::StreetProp) -> Result
     let bytes = eo_assets::glb::read_verified(&path, &asset)?;
     let gltf = gltf::Gltf::from_slice(&bytes).map_err(|e| anyhow!("glTF parse: {e}"))?;
     let blob = gltf.blob.as_deref().ok_or_else(|| anyhow!("GLB without a binary chunk"))?;
-    let mut g = Glb { positions: vec![], normals: vec![], uvs: vec![], indices: vec![], maps: [None, None, None], glow: vec![], parts: vec![] };
+    let mut g = Glb { positions: vec![], normals: vec![], uvs: vec![], indices: vec![], maps: [None, None, None], glow: vec![], glazing: None, parts: vec![] };
     let scene = gltf.default_scene().or_else(|| gltf.scenes().next()).ok_or_else(|| anyhow!("no scene"))?;
     let mut stack: Vec<(gltf::Node, glam::Mat4)> = scene.nodes().map(|n| (n, glam::Mat4::IDENTITY)).collect();
     // A v2 file's blended primitives (the shelter's glazing) are left out: this loader draws
@@ -429,7 +435,19 @@ pub(crate) fn read_glb(repo: &Path, prop: &eo_props::data::StreetProp) -> Result
             stack.push((c, m));
         }
     }
-    if let Some(mat) = gltf.materials().next() {
+    if let Some(mat) = gltf.materials().find(|m| m.name() == Some("Marine glazing")) {
+        anyhow::ensure!(mat.alpha_mode() == gltf::material::AlphaMode::Blend, "marine glazing must use blended alpha");
+        let pbr = mat.pbr_metallic_roughness();
+        g.glazing = Some(PropMaterial {
+            base: pbr.base_color_factor(), params: [pbr.roughness_factor(), pbr.metallic_factor(), 1.0, 0.0],
+            flags: crate::authored::F_GLASS,
+            emissive: [0.0; 4], layer: 0, rough_flatten: 0.0, thin_absorption: 0.0,
+        });
+    }
+    let atlas = if g.glazing.is_some() {
+        gltf.materials().find(|mat| mat.name() == Some("BoatAtlas"))
+    } else { gltf.materials().next() };
+    if let Some(mat) = atlas {
         let pbr = mat.pbr_metallic_roughness();
         let tex = [pbr.base_color_texture().map(|t| t.texture()), mat.normal_texture().map(|t| t.texture()), pbr.metallic_roughness_texture().map(|t| t.texture())];
         for (k, t) in tex.into_iter().enumerate() {
@@ -980,7 +998,7 @@ impl PropLibrary {
             let cut_first = all_i.len() as u32;
             let cut_count = b.cut.len() as u32;
             all_i.append(&mut b.cut);
-            meshes.push(GpuPropMesh { first, count, cut_first, cut_count, base_vertex, pad: [0; 3] });
+            meshes.push(GpuPropMesh { first, count, cut_first, cut_count, base_vertex, ..Default::default() });
             meshes.len() as u32 - 1
         };
         let mut all_v: Vec<PropVertex> = vec![];
@@ -1397,7 +1415,7 @@ impl PropLibrary {
 
     pub fn triangles(&self, mesh: u32) -> u32 {
         let m = self.meshes[mesh as usize];
-        (m.count + m.cut_count) / 3
+        (m.count + m.cut_count + m.glass_count) / 3
     }
 
     fn write_cache(&self, path: &Path) -> Result<()> {
@@ -2067,7 +2085,7 @@ mod atlas_tests {
         for i in 0..6u32 {
             src_indices.extend_from_slice(&[i * 3, i * 3 + 1, i * 3 + 2]);
         }
-        let gm = GpuPropMesh { first: 0, count: 0, cut_first: 0, cut_count: src_indices.len() as u32, base_vertex: 0, pad: [0; 3] };
+        let gm = GpuPropMesh { first: 0, count: 0, cut_first: 0, cut_count: src_indices.len() as u32, base_vertex: 0, ..Default::default() };
         let mut out_verts = Vec::new();
         let out_idx = build_rt_tree_canopy(&src_verts, &src_indices, &gm, eo_props::Model::Tree as u32, &mut out_verts);
         // 1-subdivision icosphere = 80 tris (240 indices) per lobe; central core + 8 octants = 9 lobes.

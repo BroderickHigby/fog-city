@@ -3686,6 +3686,7 @@ impl Renderer {
                 if let Some(a) = self.agents.get() {
                     a.draw_glass_rt(&mut pass, &self.look, car_rt_bg); // glass and lenses after the city glass
                 }
+                if let Some(p) = self.props.get() { p.draw_boat_glass(&mut pass, &self.look); }
                 if let Some(l) = self.landmarks.get().filter(|_| !wire_overlay) {
                     // the wire members where the glass is drawn.
                     pass.set_bind_group(0, &draw_bg, &[]);
@@ -3819,6 +3820,7 @@ impl Renderer {
                 if let Some(a) = self.agents.get() {
                     a.draw_glass_rt(pass, &self.look, car_rt_bg);
                 }
+                if let Some(p) = self.props.get() { p.draw_boat_glass(pass, &self.look); }
                 if let Some(l) = self.landmarks.get().filter(|_| !wire_overlay) {
                     // the wire members over the water, with the glass.
                     pass.set_bind_group(0, &draw_bg, &[]);

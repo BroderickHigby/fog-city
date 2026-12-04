@@ -23,7 +23,10 @@ const REACH_STEPS: u32 = 10;
 const TAKE_HELM: u32 = HIGH_ENTRY + ENTRY_END + 1;
 const TAKE_FISHING_HELM: u32 = TAKE_HELM + REACH_STEPS + 1;
 const TAKE_SADDLE: u32 = TAKE_FISHING_HELM + REACH_STEPS + 1;
-pub(crate) const FRAMES: u32 = TAKE_SADDLE + REACH_STEPS + 2;
+const TAKE_COCKPIT: u32 = TAKE_SADDLE + REACH_STEPS + 1;
+const STEERING: u32 = TAKE_COCKPIT + REACH_STEPS + 1;
+const STEERING_STEPS: u32 = 12;
+pub(crate) const FRAMES: u32 = STEERING + STEERING_STEPS + 2;
 /// Stand behind the exterior handle, beyond the arc swept by the opening door.
 pub const HANDLE_STANDOFF: f32 = 0.46;
 pub const HANDLE_SETBACK: f32 = 0.31;
@@ -38,6 +41,8 @@ pub enum Posture {
     HighEntry(f32),
     TakeHelm { fishing: bool, progress: f32 },
     TakeSaddle(f32),
+    TakeCockpit(f32),
+    Steering(f32),
     Helm { fishing: bool },
     Climb(f32),
     Saddle,
@@ -75,6 +80,8 @@ impl Posture {
                 + progress.clamp(0.0, 1.0) * REACH_STEPS as f32,
             Self::TakeSaddle(t) => TAKE_SADDLE as f32 + t.clamp(0.0, 1.0) * REACH_STEPS as f32,
             Self::Helm { fishing } => (if fishing { FISHING_HELM } else { HELM }) as f32,
+            Self::TakeCockpit(t) => TAKE_COCKPIT as f32 + t.clamp(0.0, 1.0) * REACH_STEPS as f32,
+            Self::Steering(t) => STEERING as f32 + (t.clamp(-1.0, 1.0) + 1.0) * (STEERING_STEPS as f32 * 0.5),
             Self::Saddle => SADDLE as f32,
             Self::Climb(t) => CLIMB as f32 + t.clamp(0.0, 1.0) * CLIMB_STEPS as f32,
             Self::Pedal(phase) => PEDAL as f32 + phase.rem_euclid(1.0) * crate::bicycle_pedaling::STEPS as f32,
@@ -94,7 +101,11 @@ pub fn seated(lib: &Library, car: &GpuAgent, model: u32, scale: f32) -> Option<G
     let at = Vec3::from_array(car.pos) + Quat::from_array(car.rot) * (seat * car.scale);
     let mut person = GpuAgent { pos: at.to_array(), model, rot: car.rot, scale, color: u32::MAX, ..Default::default() };
     let phase = 1.0 - 0.22 * car.clip_phase.clamp(0.0, 1.0);
-    Posture::car_entry(phase, seat.y).apply(lib, &mut person).then_some(person)
+    let pose = if phase >= 0.999 && car.steer.abs() > 0.006 {
+        // Road wheel angle feeds the driver's limited 9-and-3 grip through the turn.
+        Posture::Steering(car.steer / 0.34)
+    } else { Posture::car_entry(phase, seat.y) };
+    pose.apply(lib, &mut person).then_some(person)
 }
 
 fn hands(sk: &BipSkeleton, pose: &mut Pose, width: f32, height: f32, forward: f32) {
@@ -108,11 +119,10 @@ fn hands(sk: &BipSkeleton, pose: &mut Pose, width: f32, height: f32, forward: f3
 
 /// Wheel centres relative to each helmsman's mark in the Blender layout, with the
 /// wrists behind the upper rim so the fingers wrap over it.
-fn helm(sk: &BipSkeleton, standing: &Pose, fishing: bool) -> Pose {
+fn helm(sk: &BipSkeleton, standing: &Pose, centre: Vec3, grip: Vec3) -> Pose {
     let mut pose = standing.clone();
-    let centre = if fishing { Vec3::new(0.0, 1.015, 0.537) } else { Vec3::new(-0.04, 0.845, 0.590) };
     for joint in &mut pose.0 { *joint += Vec3::new(centre.x, 0.0, 0.15); }
-    let wrist = |side| centre + Vec3::new(side * 0.145, 0.085, -0.065);
+    let wrist = |side| centre + Vec3::new(side * grip.x, grip.y, grip.z);
     let spine = pose_edit::joint("Bip01 Spine");
     let pivot = pose.0[spine];
     let sides = [(Side::Left, 1.0), (Side::Right, -1.0)];
@@ -178,19 +188,33 @@ pub(crate) fn bake(sk: &BipSkeleton, mut standing: Pose, mut seated: Pose) -> Ve
     frames.extend(entry(false));
     let left = crate::bicycle_pedaling::mount(sk, &standing, &cycling[0], 1.0);
     let right = crate::bicycle_pedaling::mount(sk, &standing, &cycling[0], -1.0);
-    let yacht = helm(sk, &standing, false);
-    let fishing = helm(sk, &standing, true);
+    let small_rim = Vec3::new(0.145, 0.085, -0.065);
+    let yacht = helm(sk, &standing, Vec3::new(-0.04, 0.845, 0.590), small_rim);
+    let fishing = helm(sk, &standing, Vec3::new(0.0, 1.015, 0.537), small_rim);
+    let cockpit = helm(sk, &standing, Vec3::new(0.0, 0.842, 0.540), Vec3::new(0.34, 0.35, -0.065));
     frames.extend([yacht.clone(), fishing.clone(), saddle.clone()]);
     frames.extend(cycling);
     frames.extend(left);
     frames.extend(right);
     frames.extend((0..=CLIMB_STEPS).map(|i| climb::pose(sk, &standing, i as f32 / CLIMB_STEPS as f32)));
     frames.extend(entry(true));
-    for end in [&yacht, &fishing, &saddle] {
+    for end in [&yacht, &fishing, &saddle, &cockpit] {
         for index in 0..=REACH_STEPS {
             let t = smooth(0.0, 1.0, index as f32 / REACH_STEPS as f32);
             frames.push(pose_edit::blend(sk, &standing, end, t));
         }
+    }
+    let hub = (seated.0[Side::Left.j("Hand")] + seated.0[Side::Right.j("Hand")]) * 0.5;
+    for index in 0..=STEERING_STEPS {
+        let t = 2.0 * index as f32 / STEERING_STEPS as f32 - 1.0;
+        let turn = Quat::from_axis_angle(Vec3::new(0.0, -0.32, 0.95).normalize(), -t * 1.16);
+        let mut pose = seated.clone();
+        for (side, sign) in [(Side::Left, 1.0), (Side::Right, -1.0)] {
+            let wrist = side.j("Hand");
+            let target = hub + turn * (seated.0[wrist] - hub);
+            pose_edit::reach(sk, &mut pose.0, &mut pose.1, side, target, Vec3::new(sign * 0.5, -0.8, 0.0));
+        }
+        frames.push(pose);
     }
     frames.push(frames.last().unwrap().clone());
     frames
