@@ -52,6 +52,8 @@ struct VegRing {
 }
 /// The moored boats' one upload (with `TAG_PROPS`): never a tile's, so never cancelled with one.
 pub const TAG_BOATS: u64 = 1 << 56;
+// Both city-wide blocks survive tile eviction, but only the fleet has moving poses.
+const YARD_FENCE_UPLOAD: u64 = TAG_PROPS | TAG_BOATS | 1;
 /// Tiles load within this of the camera (3D distance to the tile's ground
 /// rectangle) and drop past the second: the street trees' far ring (the
 /// JS window ring is 260 m; past it only silhouettes) with margin.
@@ -933,6 +935,7 @@ pub struct PropsRuntime {
     /// The moored boats waiting for the props renderer, then their block of the arena (at, n).
     boats_pending: Vec<GpuPropInstance>,
     boat_block: (u32, u32),
+    boat_block_ready: bool,
     boat_bounds: Option<eo_render::props::PropRegion>,
     /// The boats' poses each frame (boats.rs; None with `--no-boat-motion` or no fleet: at rest).
     boat_motion: Option<crate::boats::BoatMotion>,
@@ -1006,6 +1009,7 @@ impl PropsRuntime {
             ti_waiting: vec![],
             boats_pending: vec![],
             boat_block: (0, 0),
+            boat_block_ready: false,
             boat_bounds: None,
             boat_motion: None,
             yards: Default::default(),
@@ -1625,7 +1629,7 @@ impl PropsRuntime {
                             color: [1.0, 1.0, 1.0],
                         })
                         .collect();
-                    let job = Job::new(TAG_PROPS | TAG_BOATS, vec![Write { target: Target::PropInstances, offset: at as u64 * 48, data: Data::Bytes(bytemuck::cast_slice(&fences).to_vec()) }], vec![]);
+                    let job = Job::new(YARD_FENCE_UPLOAD, vec![Write { target: Target::PropInstances, offset: at as u64 * 48, data: Data::Bytes(bytemuck::cast_slice(&fences).to_vec()) }], vec![]);
                     self.stats.bytes_queued += job.bytes();
                     uploads.push(job);
                     self.yards.block = (at, n);
@@ -1637,7 +1641,11 @@ impl PropsRuntime {
         }
         if self.boat_block.1 > 0 {
             if let Some(bm) = self.boat_motion.as_mut() {
-                bm.update(ctx, renderer, self.boat_block, eye);
+                // The initial staged copy must precede writes of changed poses.
+                self.boat_block_ready = self.boat_block_ready || !uploads.pending_tag(TAG_PROPS | TAG_BOATS);
+                if self.boat_block_ready {
+                    bm.update(ctx, renderer, self.boat_block, eye);
+                }
             }
         }
         eo_render::hitch::try_set(&self.camera, eye); // never wait for a worker's lock

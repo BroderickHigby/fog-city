@@ -3416,7 +3416,8 @@ mod tests {
     /// warm-up steps, then 900 steps fed through the feed (the drawn street as the
     /// ground, the bodies kept apart) with the play look's cooked library. Every 150
     /// steps the simulation's records and the feed's instances are hashed; the
-    /// expected fingerprints were taken by this same test on origin/main's tree.
+    /// expected fingerprints come from clean main `cf1c3826`, which includes
+    /// the intersection, lane and trapped-walker corrections in `d59a616d`.
     /// The traffic corrections are off here too, as with `--no-osm-way-tags`,
     /// `--no-traffic-lane-openings` and `--no-traffic-recycle-spread`: they are
     /// passed to the loaders and the region rather than set process-wide, so the
@@ -3494,17 +3495,15 @@ mod tests {
                 got.push((s, hs.finish(), hf.finish()));
             }
         }
-        if std::env::var_os("EO_FINGERPRINT_PRINT").is_none() {
-            let want: [(usize, u64, u64); 6] = [
-                (150, 0xcd4b04074e0eeadd, 0xdd064f3e24797432),
-                (300, 0xe99669dd359fac50, 0x434077257390f1fa),
-                (450, 0xc1d195a713ac9bec, 0x1bdd1bad40b83fd9),
-                (600, 0x4b4895798868bc24, 0xd6cf7216240cf445),
-                (750, 0x60e4416c211fec45, 0xa2bf7e9c5debbd1a),
-                (900, 0xf9a287c5463862e9, 0x44ed29bee465f2b8),
-            ];
-            assert_eq!(got, want, "with the switches off the play look's population runs and draws as on main");
-        }
+        let want: [(usize, u64, u64); 6] = [
+            (150, 0x295f0cf9c4538901, 0xefbb85602ca17a13),
+            (300, 0x863701cb140d6422, 0x681e7c85a2cf0bfe),
+            (450, 0x813ad9c0adbb12a5, 0x54a7b490c08a4de0),
+            (600, 0x3e99aeee56f5a82f, 0x6d5a5d34cced8838),
+            (750, 0xfd7db3d1bb766d68, 0x704f4f295e9b8ee4),
+            (900, 0x607656628eea44cf, 0x0ff6c5c7cd44cf19),
+        ];
+        assert_eq!(got, want, "with the switches off the play look's population runs and draws as on main");
     }
 
     #[test]

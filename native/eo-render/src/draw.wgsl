@@ -126,14 +126,32 @@ const CITY_SPECIAL: u32 = 4u;
 @group(0) @binding(29) var hm_tex: texture_2d<f32>;
 
 // The aerial survey's ground colour (linear) and its open-ground weight at a
-// world point, with the fragment's world-space derivatives (no implicit ones:
-// the terrain branch is not uniform). Zero off the map.
-fn hm_ground(world: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -> vec4<f32> {
+// world point. Project a screen pixel onto the terrain tangent plane so a
+// neighbouring primitive hidden by the early depth pass cannot change the mip.
+fn hm_ground(world: vec3<f32>, normal: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -> vec4<f32> {
     let uv = (world.xz - HM_ORIGIN) / HM_SIZE;
     if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) {
         return vec4<f32>(0.0);
     }
-    return textureSampleGrad(hm_tex, cc0_samp, uv, dpx.xz / HM_SIZE, dpy.xz / HM_SIZE);
+    var gx = dpx.xz;
+    var gy = dpy.xz;
+    // Probe faces have their own projection. Legacy flat vertices supply no
+    // terrain normal. Both use the gradients of the triangle being drawn.
+    if (frame.copy_step.z < 0.5 && dot(normal, normal) > 0.25) {
+        let ray = world - frame.cam_pos.xyz;
+        let projection = dot(normal, ray);
+        let grazing = max(0.0001 * length(ray), 0.0001);
+        let denominator = select(-1.0, 1.0, projection >= 0.0) * max(abs(projection), grazing);
+        let slope = normal / denominator;
+        // The look camera also exists with the sky passes off. Its pixel angle
+        // follows the internal render size and the inverse projection carries roll.
+        let pixel_m = dot(ray, look.cam_fwd.xyz) * look.ao_params.y;
+        let right = normalize(look.inv_view_proj[0].xyz);
+        let up = normalize(look.inv_view_proj[1].xyz);
+        gx = (right.xz - ray.xz * dot(slope, right)) * pixel_m;
+        gy = (ray.xz * dot(slope, up) - up.xz) * pixel_m;
+    }
+    return textureSampleGrad(hm_tex, cc0_samp, uv, gx / HM_SIZE, gy / HM_SIZE);
 }
 
 /// Offset of stress copy k: a 4-wide grid of small shifts (see scene::copy_offset).
@@ -2089,6 +2107,9 @@ fn shade(in: VOut) -> vec4<f32> {
     var park_aaa_discard = false;
 // sf:end
     if (street_class) {
+        if (SF_NIGHT_PHOTOMETRY && look.fog.z > 0.0 && n.y > 0.7) {
+            sky_headlamp_pavement_n = n;
+        }
         let sk = objects[in.object].kind & 255u;
         if (CITY_CLASS == CITY_STREET && (m.flags & F_STREET) == 0u) {
             s = street_paint_surface(in, m, n, dpx, dpy, sk);
@@ -2213,7 +2234,7 @@ fn shade(in: VOut) -> vec4<f32> {
     // sand, the surveyed materials or the bare-ground marks, which carry their own).
     var hm_w = 0.0;
     if (HM_ON && cc0_plain && in.aux.x > 254.5 && in.world.y > LM_SEA_LEVEL_Y + 0.5) {
-        let hm = hm_ground(in.world, dpx, dpy);
+        let hm = hm_ground(in.world, in.normal, dpx, dpy);
         hm_w = hm.a;
 // sf:TURF&LAWN_KEEP+
         hm_w = hm_w * nt_lawn_keep(s.albedo, hm.rgb); // (`--lawn-keep`) a mapped lawn keeps its tone where the image is not green turf

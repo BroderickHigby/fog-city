@@ -547,6 +547,10 @@ fn sky_leaf_t(p: vec3<f32>, lp: vec3<f32>) -> f32 {
 /// (or -1: no map), and each light is then multiplied by `ao` and its shadow
 /// (light_shadow_use.wgsl `ls_light_visibility`). Off, every record's word
 /// is 0 and nothing here changes.
+// Geometric pavement normal, set by the street shader for the photometric beam.
+// The normal map can redistribute reflections, but cannot increase projected area.
+var<private> sky_headlamp_pavement_n: vec3<f32>;
+
 fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: vec3<f32>, f0: vec3<f32>, rough: f32, ao: f32) -> vec3<f32> {
     if (!sky_on(skyu.flags.x, SKY_LIGHTS) || skyu.lights.x == 0u || frame.copy_step.z > 0.5) {
         return vec3<f32>(0.0);
@@ -676,6 +680,9 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
         let is_shop = li.kind == 4u && li.cos_outer >= 0.0;
         let nl_raw = dot(n, l);
         var nl = max(nl_raw, 0.0);
+        if (SF_NIGHT_PHOTOMETRY && li.kind == 1u && sky_headlamp_pavement_n.y > 0.0) {
+            nl = min(nl, max(dot(sky_headlamp_pavement_n, l), 0.0));
+        }
         var d2_eff = d2;
         if (is_neon) {
             // Extended rect/line neon emitter: soft horizon wrap around adjacent masonry
