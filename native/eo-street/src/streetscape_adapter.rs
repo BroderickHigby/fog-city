@@ -65,7 +65,11 @@ impl<'a> ElevationSampler for StreetWorldSampler<'a> {
         // instead of sinking underneath concrete pier caps or burying parapet walls!
         if self.0.o.structures.is_some() || !self.0.o.landings.is_empty() {
             let tk = crate::tile_key(x, z);
-            let mut best: Option<(f64, f64)> = None;
+            // Smooth C1 inverse-distance-weighted blending across all nearby spans avoids
+            // Voronoi step cliffs between parallel motorway lanes with different A6 datums!
+            let mut w_sum = 0.0_f64;
+            let mut y_sum = 0.0_f64;
+            let mut depressed_approach = false;
             for dj in -1..=1 {
                 for di in -1..=1 {
                     let Some(refs) = self.0.tiles.get(&(tk.0 + di, tk.1 + dj)) else {
@@ -83,7 +87,7 @@ impl<'a> ElevationSampler for StreetWorldSampler<'a> {
                         }
                         let a = geom.stations[i];
                         let b = geom.stations[i + 1];
-                        let reach = e.half + 2.5;
+                        let reach = e.half + 4.5;
                         if x < a.x.min(b.x) - reach
                             || x > a.x.max(b.x) + reach
                             || z < a.z.min(b.z) - reach
@@ -100,9 +104,9 @@ impl<'a> ElevationSampler for StreetWorldSampler<'a> {
                                 return true;
                             }
                             // Detect open-cut retaining-wall copings (`0.6 m` outside bore) and
-                            // portal headwall wings (`WING_M = 3.0 m` outside bore) so flanking
-                            // motorway lanes clear coping beams and match adjacent lifted decks.
-                            for r in [2.0_f64, 4.2_f64] {
+                            // portal headwall wings (`WING_M = 3.0 m` outside bore + flanking lanes)
+                            // so flanking motorway lanes clear coping beams and match lifted decks.
+                            for r in [2.0_f64, 4.5_f64, 7.5_f64] {
                                 let d = r * 0.7071;
                                 for (ox, oz) in [
                                     (r, 0.0), (-r, 0.0), (0.0, r), (0.0, -r),
@@ -139,7 +143,7 @@ impl<'a> ElevationSampler for StreetWorldSampler<'a> {
                             // `eo-street` places carriageway outer edges at `geom.datums[i]` and
                             // crowns the center above it, whereas `eo-streetscape` drops outer
                             // edges below `datum + road_lift` by `cross_slope * half.min(4.5)`.
-                            // Keep full portal-cap & open-cut coping clearance (`>= 0.15 m`, clearing
+                            // Keep full portal-cap & open-cut coping clearance (`>= 0.18 m`, clearing
                             // `PARAPET_M + coping_h = 0.53 m`) across every span touching or flanking
                             // an `eo-structures` tunnel cut, ramping C0-continuously (`1.0 -> 0.0`)
                             // across the immediately adjacent transition span (`cut_prev` / `cut_next`).
@@ -161,24 +165,34 @@ impl<'a> ElevationSampler for StreetWorldSampler<'a> {
                             };
                             let base_comp = streetscape_cross_slope() * e.half.min(4.5);
                             let base_raise = base_comp * raise_w;
-                            let cut_comp = base_comp.max(0.15);
+                            let cut_comp = base_comp.max(0.18);
                             let crown_comp = base_raise + (cut_comp - base_raise) * cut_w;
                             let target = d_at + crown_comp - ss_road_lift;
-                            let w = if dist <= e.half + 0.5 {
+                            if target < g_raw - 0.30 {
+                                depressed_approach = true;
+                            }
+                            let w = if dist <= e.half + 1.5 {
                                 1.0
                             } else {
-                                ((reach - dist) / 2.0).clamp(0.0, 1.0)
+                                ((reach - dist) / 3.0).clamp(0.0, 1.0)
                             };
                             let y = base + (target - base) * w;
-                            if best.map_or(true, |(bd, _)| dist < bd) {
-                                best = Some((dist, y));
-                            }
+                            let u = ((reach - dist) / reach).clamp(0.0, 1.0);
+                            let smooth = u * u * (3.0 - 2.0 * u);
+                            let wt = smooth / (dist + 0.5).powi(2);
+                            w_sum += wt;
+                            y_sum += wt * y;
                         }
                     }
                 }
             }
-            if let Some((_, y)) = best {
-                return y;
+            if w_sum > 1e-12 {
+                let y = y_sum / w_sum;
+                if depressed_approach {
+                    return y;
+                }
+                let carpet_floor = self.0.carpet_y(x, z) + 0.04 - ss_road_lift;
+                return y.max(floor).max(carpet_floor);
             }
         }
         base
@@ -1319,7 +1333,8 @@ impl StreetWorld {
                         let pts3: Vec<[f64; 3]> = verts
                             .iter()
                             .map(|&p2| {
-                                let y = sampler.sample_ground(p2[0], p2[1]) + sw.heights.road_lift_m + y_off;
+                                let raw_y = sampler.sample_ground(p2[0], p2[1]) + sw.heights.road_lift_m + y_off;
+                                let y = raw_y.max(self.carpet_y(p2[0], p2[1]) + 0.025);
                                 [p2[0], y, p2[1]]
                             })
                             .collect();
@@ -1408,8 +1423,20 @@ impl StreetWorld {
                 }
             }
             if !gore_quads.is_empty() {
+                // Exclude `parapet_polys` (whose top sits 15.2 cm above deck datum -> never fights!)
+                // when trimming `gore_quads` so paved gores tuck cleanly under parapet end-caps with
+                // zero 2 px corner pinholes.
+                let mut gore_cutters: Vec<Vec<P2>> = road_polys
+                    .iter()
+                    .map(|(_, poly)| poly.to_vec())
+                    .chain(block_polys.iter().map(|(_, _, outer, _)| outer.to_vec()))
+                    .chain(ext_polys.iter().map(|(_, _, outer, _)| outer.to_vec()))
+                    .collect();
+                for s in cutters.iter().skip(road_polys.len() + parapet_polys.len() + block_polys.len() + ext_polys.len()) {
+                    gore_cutters.push(s.clone());
+                }
                 for u_shape in eo_streetscape::geom2d::poly_union(&gore_quads) {
-                    for diff in eo_streetscape::geom2d::poly_difference(&u_shape.outer, &cutters) {
+                    for diff in eo_streetscape::geom2d::poly_difference(&u_shape.outer, &gore_cutters) {
                         if diff.outer.len() >= 3 && eo_streetscape::geom2d::polygon_area(&diff.outer) > 0.002 {
                             emit_flat_poly(&diff.outer, &diff.holes, 0.0, Layer::Carriageway, asphalt_rgb, SurfaceKind::JunctionPad);
                         }
