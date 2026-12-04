@@ -83,7 +83,15 @@ test("real controls play Hot Desk with subtitles, contextual music, the car radi
   const subtitles = page.locator(".fc-subtitles");
   await expect(subtitles).toBeVisible({ timeout: 120_000 });
   await expect(subtitles).toContainText("Your cofounder:");
-  await expect(subtitles).toContainText(/welcome to sf!!|bad robots look exactly/);
+  // The subtitle shows the opening line cue by cue, so by the time this reads it the cue may be any part
+  // of the line: check the line id and that the text shown is a piece of that line's own text.
+  await expect(subtitles).toHaveAttribute("data-line", /^hot-desk\.arrive\.line[01]$/);
+  const lineIndex = Number((await subtitles.getAttribute("data-line"))!.slice(-1));
+  const hotDesk = JSON.parse(readFileSync(join(ROOT, "content/missions/hot-desk.json"), "utf8")) as { steps: { id: string; lines?: { text: string }[] }[] };
+  const opening = hotDesk.steps.find((s) => s.id === "arrive")!.lines![lineIndex]!.text;
+  const shown = (await subtitles.textContent())!.replace(/^\s*Your cofounder:\s*/, "").trim();
+  expect(shown.length).toBeGreaterThan(0);
+  expect(opening).toContain(shown);
   expect((await audio(page)).subtitle?.mode).toBe("text");
   await page.screenshot({ path: "test-results/audio-subtitles.png" });
 
