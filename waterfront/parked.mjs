@@ -17,6 +17,7 @@ import { makePath, pathPoint } from '../src/sim/roads.ts';
 import { circleBlockedBand, meshGroundHeight } from '../src/sim/world.ts';
 import { propsNear } from '../src/sim/props.ts';
 import { parkedModel } from './sports-cars.mjs';
+import { roadIndex, insideAnotherRoad } from './street-life/plan.mjs';
 
 const brake = { throttle: 0, brake: 0.78, steer: 0, actions: 0 };
 function hash(text) {
@@ -48,7 +49,10 @@ export function createParked(world, roads, route, parking) {
     z <= hiZ &&
     stations.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < 180 ** 2);
   const avenues = new Set(['Geary Blvd', 'Fulton St', 'Park Presidio Blvd', 'Clement St', 'Arguello Blvd', 'Castro St']);
-  for (const edge of roads.edges) {
+  // (no car where the kerb offset lands in another road's lanes: a junction's mouth, a slip road; street-life/plan.mjs)
+  const lanes = roadIndex(roads);
+  for (let ei = 0; ei < roads.edges.length; ei++) {
+    const edge = roads.edges[ei];
     if (
       edge.widthM < 9.5 ||
       !['arterial', 'residential', 'collector'].includes(edge.kind) ||
@@ -82,6 +86,7 @@ export function createParked(world, roads, route, parking) {
         const offset = (edge.widthM / 2 - model.totalWidthM / 2 - 0.22) * direction;
         const x = p.x - p.tz * offset,
           z = p.z + p.tx * offset;
+        if (insideAnotherRoad(lanes, ei, x, z)) continue;
         const heading = Math.atan2(p.tx, -p.tz) + (edge.oneway || direction > 0 ? 0 : Math.PI);
         const y = meshGroundHeight(world, x, z),
           state = makeCar(x, z, heading, y);
