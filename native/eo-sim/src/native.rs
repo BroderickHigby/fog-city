@@ -2315,6 +2315,9 @@ impl NativeSource {
         let before = self.roads.len();
         self.roads.retain(|r| !pred(r));
         self.index_lane_roads();
+        if !self.traffic_sections.is_empty() {
+            self.walk_lane_clearance = walk_gaps::WalkLaneClearance::from_plan(&self.roads, &self.traffic_sections);
+        }
         before - self.roads.len()
     }
 
