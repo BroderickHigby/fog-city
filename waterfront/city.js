@@ -100,6 +100,7 @@ import { TileStreamer } from '../src/render/tile-streamer.ts';
 import { omitMarinProxy } from './city/marin-proxy.js';
 import { FarLayer } from '../src/render/far-layer.ts';
 import { farBudgetFor } from './city/far-budget.js';
+import { markLoad } from './load-time/timings.js';
 import { LandmarkLayer } from '../src/render/landmark-layer.ts';
 import { LandmarkFallbacks } from '../src/render/landmark-fallback.ts';
 import { landmarkRenderReplacements } from '../src/render/landmark-replacements.ts';
@@ -568,12 +569,14 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   function expandFrom(x, z) {
     streamer.radius = TILE_RADIUS_M;
     streamer.update(x + 21, z, 0); // A 20 m movement invalidates the streamer's selection.
+    markLoad('city-wider');
     void spawnKeys.then(() => (disposed ? null : placeLandmarks(laterLandmarks)))
       .catch(err => console.warn('[city] landmarks', err))
-      .then(() => { if (!disposed) startFar(); });
+      .then(() => { markLoad('landmarks-placed'); if (!disposed) startFar(); });
   }
 
   let clockAt = 0, trimAt = 0, time = 0;
+  const marked = { tiles: false, far: false }; // (load-time/timings.js: when the wider tiles and the skyline were in)
   return {
     frontageFootObstacles: angler.footObstacles,
     streetLife: life,
@@ -658,7 +661,12 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       return terrain.height(x, z);
     },
     /** True once the tiles and far cells round the viewer are in (air-perf/ready.js asks every frame). */
-    settled() { return streamer.settled() && (far?.settled() ?? false); },
+    settled() {
+      const tiles = streamer.settled(), skyline = far?.settled() ?? false;
+      if (tiles && !marked.tiles && streamer.radius === TILE_RADIUS_M) { marked.tiles = true; markLoad('tiles-in'); }
+      if (skyline && !marked.far) { marked.far = true; markLoad('skyline-in'); }
+      return tiles && skyline;
+    },
     /** Loading and budget counters, for overlays and tests. */
     info() {
       return {
