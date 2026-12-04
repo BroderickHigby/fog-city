@@ -602,11 +602,49 @@ pub fn build_meshes_lod(
                 let s11 = make_sem(sb, u_hi_b, 1.0, gutter_dist(u_hi_b, hl_b, hr_b));
 
                 if tc.seam_clipped {
+                    let start_mouth = (
+                        tc.left_kerb_edge.first().copied(),
+                        tc.right_kerb_edge.first().copied(),
+                    );
+                    let end_mouth = (
+                        tc.left_kerb_edge.last().copied(),
+                        tc.right_kerb_edge.last().copied(),
+                    );
+                    let on_corridor_mouth = |a: P2, b: P2| -> bool {
+                        for (ma, mb) in [start_mouth, end_mouth] {
+                            if let (Some(p0), Some(p1)) = (ma, mb) {
+                                if crate::geom2d::project_point_to_segment(a, p0, p1).2 <= 0.03
+                                    && crate::geom2d::project_point_to_segment(b, p0, p1).2 <= 0.03
+                                {
+                                    return true;
+                                }
+                            }
+                        }
+                        false
+                    };
                     let mut quad2d = vec![edge_lo[i], edge_lo[i + 1], edge_hi[i + 1], edge_hi[i]];
                     crate::geom2d::ensure_positive_winding(&mut quad2d);
                     for clip_poly in tc.all_carriageway_polygons() {
                         for clipped in crate::geom2d::poly_intersection(&quad2d, clip_poly) {
-                            let sub_outer = subdivide_ring_edges(&clipped.outer, 2.5);
+                            // Never insert midpoint T-junction vertices on start/end junction mouths:
+                            // `subdivide_j_ring` pins junction mouths strictly at strip boundaries
+                            // (`u_lo`/`u_hi`/`u=0`), so skipping mouth subdivision keeps seam-clipped
+                            // corridors watertight to 0.000 mm with adjacent junction pads!
+                            let mut sub_outer = Vec::with_capacity(clipped.outer.len() * 2);
+                            let cn = clipped.outer.len();
+                            for k in 0..cn {
+                                let a = clipped.outer[k];
+                                let b = clipped.outer[(k + 1) % cn];
+                                sub_outer.push(a);
+                                let elen = (b[0] - a[0]).hypot(b[1] - a[1]);
+                                if elen > 2.5 && !on_corridor_mouth(a, b) {
+                                    let steps = (elen / 2.5).ceil() as usize;
+                                    for s in 1..steps {
+                                        let t = s as f64 / steps as f64;
+                                        sub_outer.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+                                    }
+                                }
+                            }
                             let sub_holes: Vec<Vec<P2>> = clipped
                                 .holes
                                 .iter()
@@ -1091,12 +1129,6 @@ pub fn build_meshes_lod(
                                     ts.push(t);
                                 }
                             }
-                        }
-                        // Also pin centerline crown apex (`u = 0.0`).
-                        let p0 = map_u(0.0);
-                        let t0 = ((p0[0] - a[0]) * ab[0] + (p0[1] - a[1]) * ab[1]) / ab_len2;
-                        if t0 > 1e-4 && t0 < 1.0 - 1e-4 {
-                            ts.push(t0);
                         }
                     }
                 }

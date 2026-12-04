@@ -705,21 +705,28 @@ pub fn build_junctions_and_shed(
 
             let mut extra_absorb: Vec<(usize, usize)> = Vec::new();
             let mut extra_fold: Vec<(usize, usize)> = Vec::new();
-            let j_polys_by_level: Vec<(i8, usize, Vec<P2>)> = junctions
+            let j_polys_by_level: Vec<(i8, usize, Vec<usize>, Vec<P2>)> = junctions
                 .iter()
                 .filter(|j| j.polygon.len() >= 3)
-                .map(|j| (j.level_id, j.cluster_idx, j.polygon.clone()))
+                .map(|j| {
+                    let legs = j.leg_mouths.iter().map(|m| m.corridor_idx).collect();
+                    (j.level_id, j.cluster_idx, legs, j.polygon.clone())
+                })
                 .collect();
             for (ci, tc) in trimmed_corridors.iter_mut().enumerate() {
                 let mut clips: Vec<Vec<P2>> = Vec::new();
                 let mut best_j: Option<(usize, f64)> = None;
-                for (lvl, cl_idx, jp) in &j_polys_by_level {
+                for (lvl, cl_idx, legs, jp) in &j_polys_by_level {
                     if *lvl != tc.level_id {
                         continue;
                     }
+                    // Foreign junctions (where `ci` is not a leg) must be clipped cleanly down
+                    // to `0.001 m^2` so small corner pokes (e.g. `0.02 m^2`) never survive into
+                    // mesh antifight and force a 25 mm vertical step tear across a lane mouth.
+                    let min_ov = if legs.contains(&ci) { 0.08 } else { 0.001 };
                     let ov: f64 = tc
                         .all_carriageway_polygons()
-                        .filter(|p| crate::geom2d::polygons_strictly_overlap(p, jp, 0.08))
+                        .filter(|p| crate::geom2d::polygons_strictly_overlap(p, jp, min_ov))
                         .map(|p| crate::geom2d::poly_overlap_area(p, jp))
                         .sum();
                     if ov > 0.0 {
