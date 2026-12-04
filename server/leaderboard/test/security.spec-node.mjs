@@ -271,7 +271,7 @@ describe('delete my data leaves no row', () => {
 
       const look = new DatabaseSync(file, { readOnly: true });
       const tables = look.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((t) => t.name);
-      assert.deepEqual(tables.toSorted(), ['bests', 'daily_bests', 'emails', 'ghosts', 'meta', 'players', 'runs']);
+      assert.deepEqual(tables.toSorted(), ['bests', 'daily_bests', 'desktop_links', 'emails', 'ghosts', 'meta', 'players', 'runs']);
       const rows = () => Object.fromEntries(tables.map((t) => [t, look.prepare(`SELECT * FROM ${t}`).all()]));
       const holding = (all) => tables.filter((t) => JSON.stringify(all[t]).includes(p.id));
       assert.deepEqual(holding(rows()).toSorted(), ['bests', 'daily_bests', 'emails', 'ghosts', 'players', 'runs'], 'before: a row in every table');

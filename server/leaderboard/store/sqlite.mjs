@@ -38,6 +38,11 @@ CREATE TABLE IF NOT EXISTS emails (
   status TEXT NOT NULL, consent_at INTEGER NOT NULL, consent_version TEXT NOT NULL,
   confirm_hash TEXT NOT NULL UNIQUE, unsubscribe_hash TEXT NOT NULL UNIQUE, confirmed_at INTEGER
 );
+CREATE TABLE IF NOT EXISTS desktop_links (
+  email_key TEXT PRIMARY KEY, email TEXT NOT NULL, created_at INTEGER NOT NULL, consent_version TEXT NOT NULL,
+  notify INTEGER NOT NULL DEFAULT 0, sent_at INTEGER, tries INTEGER NOT NULL DEFAULT 0, unsubscribe_hash TEXT UNIQUE
+);
+CREATE INDEX IF NOT EXISTS desktop_links_pending ON desktop_links(sent_at, created_at);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 INSERT OR IGNORE INTO meta(key, value) VALUES ('schema', '1');
 `;
@@ -96,9 +101,19 @@ export function openSqliteStore(file = ':memory:') {
     confirm: q(`UPDATE emails SET status = 'confirmed', confirmed_at = ? WHERE confirm_hash = ? AND status = 'pending'`),
     unsubscribe: q('DELETE FROM emails WHERE unsubscribe_hash = ?'),
     deleteEmail: q('DELETE FROM emails WHERE player_id = ?'),
+    putDesktopLink: q(`INSERT INTO desktop_links(email_key, email, created_at, consent_version, notify, sent_at, tries, unsubscribe_hash)
+    VALUES (?, ?, ?, ?, ?, NULL, 0, NULL) ON CONFLICT(email_key) DO UPDATE SET email = excluded.email, created_at = excluded.created_at,
+    consent_version = excluded.consent_version, notify = excluded.notify, sent_at = NULL, tries = 0, unsubscribe_hash = NULL`),
+    pendingDesktopLinks: q(`SELECT email_key AS emailKey, email, created_at AS createdAt, consent_version AS consentVersion, notify,
+    sent_at AS sentAt, tries FROM desktop_links WHERE sent_at IS NULL AND tries < ? ORDER BY created_at ASC LIMIT ?`),
+    desktopLinkSent: q(`UPDATE desktop_links SET sent_at = ?, unsubscribe_hash = ? WHERE email_key = ?`),
+    desktopLinkFailed: q(`UPDATE desktop_links SET tries = tries + 1 WHERE email_key = ?`),
+    pruneDesktopLinks: q(`DELETE FROM desktop_links WHERE notify = 0 AND sent_at IS NOT NULL AND sent_at < ?`),
+    unsubscribeLink: q(`DELETE FROM desktop_links WHERE unsubscribe_hash = ?`),
   };
   const plain = (row) => (row ? { ...row } : null);
   const daily = (row) => (row ? { ...row, parts: JSON.parse(row.parts) } : null);
+  const link = (row) => ({ ...row, notify: Boolean(row.notify) });
   return assertStore({
     async createPlayer(p) {
       try { s.insertPlayer.run(p.id, p.name, p.nameKey, p.secretHash, p.createdAt); } catch (e) { if (taken(e)) throw nameTaken(); throw e; }
@@ -140,8 +155,13 @@ export function openSqliteStore(file = ':memory:') {
     },
     async getEmail(playerId) { return plain(s.email.get(playerId)); },
     async confirmEmail(hash, at) { return s.confirm.run(at, hash).changes > 0; },
-    async unsubscribe(hash) { return s.unsubscribe.run(hash).changes > 0; },
+    async unsubscribe(hash) { const a = s.unsubscribe.run(hash).changes > 0, b = s.unsubscribeLink.run(hash).changes > 0; return a || b; },
     async deleteEmail(playerId) { return s.deleteEmail.run(playerId).changes > 0; },
+    async putDesktopLink(l) { s.putDesktopLink.run(l.emailKey, l.email, l.createdAt, l.consentVersion, l.notify ? 1 : 0); },
+    async pendingDesktopLinks(limit, maxTries) { return s.pendingDesktopLinks.all(maxTries, limit).map(link); },
+    async desktopLinkSent(emailKey, hash, at) { return s.desktopLinkSent.run(at, hash, emailKey).changes > 0; },
+    async desktopLinkFailed(emailKey) { s.desktopLinkFailed.run(emailKey); },
+    async pruneDesktopLinks(before) { return Number(s.pruneDesktopLinks.run(before).changes); },
     async close() { db.close(); },
   });
 }
