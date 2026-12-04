@@ -184,7 +184,7 @@ import { phase as airPhase, createReadiness, createStartHold, readyHoldAllowed }
 import { installLightBalance, lightBalanceAllowed } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
 import { createStartQueue, warmPrograms, deferStartAllowed, LATE_SITES } from './air-perf/start-queue.js'; // (air-perf 3: far districts after the first frame)
 import { lookLevelFromParams } from './look/settings.js';
-import { PRESETS, WEATHER_CHOICES, sanFranciscoTimePreset } from './art/presets.js';
+import { PRESETS, WEATHER_CHOICES, startingWeatherFor } from './art/presets.js';
 
 import { createCurbView, createRoadside } from './roadside.js';
 import { createInstruments } from './instruments.js';
@@ -229,7 +229,7 @@ const wetResponse = -Math.expm1(-DT / 1.2);
 const openTop = params.get('cab') !== 'sedan';
 // (first-race polish, owner 2026-12-03: "make the race start in the daytime": the game opens in clear
 // daylight whatever the hour in San Francisco; ?weather=auto follows the city's clock as before)
-const startingWeather = Object.hasOwn(WEATHER_CHOICES, params.get('weather')) ? params.get('weather') : params.get('weather') === 'auto' ? sanFranciscoTimePreset() : 'clear';
+const startingWeather = startingWeatherFor(params);
 const introMenu = bindStartMenu({ cityStarts, params, sights: WATERFRONT_VIEWS });
 const recovery = $('game-recovery');
 let needsReload = false;

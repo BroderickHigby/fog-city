@@ -99,9 +99,11 @@ export function createWaypoints({ scene, route, world, ground, from, to, camera 
     gateMesh.setColorAt(i, col.setRGB(.45, .45, .45));
   });
   gateMesh.count = gates.length;
+  // (drawn: every object the waypoints put in the scene, for info().meshes and the specs)
+  const drawn = [];
   for (const mesh of [boardMesh, gateMesh]) {
     mesh.castShadow = false; mesh.receiveShadow = false; mesh.visible = false; mesh.renderOrder = 3;
-    scene.add(mesh);
+    scene.add(mesh); drawn.push(mesh);
     if (registry) cullStaticInstances(mesh, registry);
   }
   const doc = globalThis.document;
@@ -133,7 +135,7 @@ export function createWaypoints({ scene, route, world, ground, from, to, camera 
     boardMesh.setMatrixAt(i, k < .02 ? m.makeScale(0, 0, 0) : m.compose(p, q, sc));
   };
   // (meshes: everything drawn for the waypoints, by name: the boards and the gates, nothing under them)
-  const info = { meshes: [boardMesh.name, gateMesh.name], corners: corners.length, boards: boards.length, gates: gates.length, raised: boards.filter((b) => b.y > B.y).length, next: -1, turn: null, back: null };
+  const info = { meshes: drawn.map((o) => o.name), corners: corners.length, boards: boards.length, gates: gates.length, raised: boards.filter((b) => b.y > B.y).length, next: -1, turn: null, back: null };
 
   return {
     corners, boards, gates, info: () => ({ ...info, shown }),

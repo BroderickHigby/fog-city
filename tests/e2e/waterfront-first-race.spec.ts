@@ -11,7 +11,10 @@ import { expect, test, type Page } from "@playwright/test";
 //  - the game opens in daylight with no weather in the URL;
 //  - the Race button starts the race from the menu;
 //  - the turn boards and gates float: nothing but those two meshes is drawn for them (no posts);
-//  - the course is clear: the taxi is never stopped on it and never needs the R reset;
+//  - the game starts where the menu shows it: the taxi is on the grid before Race is pressed and does not jump;
+//  - the other cars are drawn as the full model on the grid;
+//  - the course is clear: no parked car, kerb car or street traffic stands in the road ahead at any look, the
+//    taxi is never stopped on it and never needs the R reset;
 //  - a clumsy keyboard driver finishes in under two minutes.
 
 type RaceInfo = {
@@ -23,7 +26,11 @@ type RaceInfo = {
   m3: { respawns: number; help: { offer?: boolean } };
 };
 type Info = { mode: string; weather: string; car: { x: number; z: number; heading: number; speed: number }; race: RaceInfo };
-type Hooks = { info(): Info; advance(n: number): number; film(o: object | null): boolean; raceTest(o: object): { x: number; z: number; heading: number } };
+type Near = { id: string; x: number; z: number; d: number };
+type Hooks = {
+  info(): Info; advance(n: number): number; film(o: object | null): boolean; raceTest(o: object): { x: number; z: number; heading: number };
+  vehiclesNear(x: number, z: number, r?: number): { parked: Near[]; traffic: Near[]; kerb: Near[] };
+};
 const hooks = (w: Window) => (w as unknown as { __waterfront: Hooks }).__waterfront;
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -35,7 +42,18 @@ async function look(page: Page, ticks: number) {
     if (n > 0) w.advance(n);
     const i = w.info(), s = i.race.player.best, v = Math.abs(i.car.speed);
     const at = (d: number) => { const p = w.raceTest({ routeAt: [s + d, 0] }); return { x: p.x, z: p.z, heading: p.heading }; };
+    // The road ahead, as the game meets it: parked cars, kerb cars and street traffic whose centre is within 6.5 m
+    // of the course's centre line 15, 30 and 45 m ahead (the street is 11.4 m wide, and a car's own half width
+    // is about 0.9 m; the race's own cars are not street traffic).
+    const inRoad: string[] = [];
+    for (const d of [15, 30, 45]) {
+      if (s + d > i.race.course.finish + 60) continue;
+      const p = at(d), near = w.vehiclesNear(p.x, p.z, 6.5);
+      // (the hook's kerb cars come by square, so the distance is asked again)
+      for (const kind of ['parked', 'traffic', 'kerb'] as const) for (const c of near[kind]) if (c.d < 6.5) inRoad.push(`${kind} ${c.id} at ${(s + d).toFixed(0)} m, ${c.d.toFixed(1)} m off the centre`);
+    }
     return {
+      inRoad,
       phase: i.race.phase, t: i.race.raceSeconds, s, finish: i.race.course.finish,
       car: { x: i.car.x, z: i.car.z, heading: i.car.heading, speed: i.car.speed },
       near: at(18 + v * 0.7), far: at(70 + v * 1.2),
@@ -59,13 +77,37 @@ test("a new player races the first race from the menu to the finish with the key
   await page.waitForFunction(() => (window as unknown as { __waterfront?: Hooks }).__waterfront?.info().mode === "intro", null, { timeout: 300_000 });
   expect((await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info().weather))).toBe("clear");
 
+  // The menu shows the taxi on the race's own street, by day: the place the game loaded on.
+  const menu = await page.evaluate(() => {
+    const w = (window as unknown as { __waterfront: Hooks }).__waterfront, i = w.info();
+    return { x: i.car.x, z: i.car.z, heading: i.car.heading, kerb: w.vehiclesNear(i.car.x, i.car.z, 12).kerb.length };
+  });
+  expect(menu.kerb, "kerb cars within 12 m of the taxi on the menu").toBe(0);
+
   await race.evaluate((b: HTMLButtonElement) => b.click());
   // From here the race runs only when the test steps it (the drawn frames add no time of their own), so
   // the driver's reactions are the same on a fast machine and a slow one.
   await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.film({ clock: true }));
 
-  // The grid and the countdown.
-  let seen = await look(page, 0);
+  // The race starts from where the menu showed the taxi: its grid place, with no jump across the city.
+  const grid = await page.evaluate(() => {
+    const w = (window as unknown as { __waterfront: Hooks }).__waterfront, i = w.info();
+    // (how far the taxi stands from the course's centre line: the nearest of its metres behind the start line)
+    let offLine = Infinity;
+    for (let d = -40; d <= 5; d += 0.5) { const p = w.raceTest({ routeAt: [i.race.player.best + d, 0] }); offLine = Math.min(offLine, Math.hypot(i.car.x - p.x, i.car.z - p.z)); }
+    return { x: i.car.x, z: i.car.z, heading: i.car.heading, phase: i.race.phase, course: i.race.course.id, offLine };
+  });
+  expect(grid.course).toBe("opening");
+  expect(Math.hypot(grid.x - menu.x, grid.z - menu.z), "the taxi moved between the menu and the grid").toBeLessThan(1.5);
+  expect(Math.abs(wrap(grid.heading - menu.heading))).toBeLessThan(0.1);
+  expect(grid.offLine, "the grid place is in the road").toBeLessThan(5);
+  // The grid and the countdown. The other cars' models load while the countdown waits (the field is drawn from the
+  // first step on; the countdown is not stepped on until every one of them is in).
+  let seen = await look(page, 30);
+  await expect.poll(async () => page.evaluate(() => {
+    const v = (window as unknown as { __waterfront: Hooks }).__waterfront.info().race.field.views;
+    return v.length === 6 && v.every((c) => c.loaded);
+  }), { message: "the six drawn rivals' models loaded", timeout: 240_000, intervals: [1_000] }).toBe(true);
   for (let k = 0; k < 120 && seen.phase !== "racing"; k++) seen = await look(page, 30);
   expect(seen.phase).toBe("racing");
   const start = await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info().race);
@@ -76,6 +118,9 @@ test("a new player races the first race from the menu to the finish with the key
   expect(start.waypoints.meshes.sort()).toEqual(["race:gates", "race:turn-boards"]);
   // The other cars are on the grid (Dax, and the six drawn here).
   expect(start.field.views).toHaveLength(6);
+  // ... each as its full model while they stand around the player at the start, none a far shape or still loading.
+  expect(start.raceSeconds).toBeLessThan(1);
+  expect(start.field.views.filter((v) => !v.loaded || (v.tier !== "near" && v.tier !== "full")).map((v) => `${v.key}: ${v.loaded ? v.tier : "not loaded"}`)).toEqual([]);
 
   // The driver. Keys go down and up as a person's would; each look is a fifth of a second of the race, a person's reaction time.
   const held = new Set<string>();
@@ -84,7 +129,8 @@ test("a new player races the first race from the menu to the finish with the key
     if (on) { held.add(key); await page.keyboard.down(key); } else { held.delete(key); await page.keyboard.up(key); }
   };
   const TOP = 30, CORNER = 19; // (m/s: 67 mph on the straights, 43 mph into a bend)
-  let slowest = Infinity, stuckLooks = 0;
+  let slowest = Infinity, stuckLooks = 0, looks = 0;
+  const inRoad = new Set<string>(seen.inRoad);
   const trace: string[] = [];
   for (let k = 0; k < 1200 && seen.phase === "racing"; k++) {
     const { car, near, far } = seen;
@@ -96,6 +142,8 @@ test("a new player races the first race from the menu to the finish with the key
     await set("w", car.speed < want);
     await set("s", car.speed > want + 5);
     seen = await look(page, 12);
+    looks++;
+    for (const c of seen.inRoad) inRoad.add(c);
     if (seen.t > 6 && seen.phase === "racing") {
       slowest = Math.min(slowest, seen.car.speed);
       // (a knocked-down signal pole or a brush with a wall slows the taxi; standing still is the fault)
@@ -109,6 +157,11 @@ test("a new player races the first race from the menu to the finish with the key
   expect(seen.phase, `the race did not finish (${trace.join(" | ")})`).not.toBe("racing");
   expect(seen.s).toBeGreaterThanOrEqual(seen.finish);
   expect(seen.respawns).toBe(0);
+  // A clear path: at every look (five a second, the whole course) nothing stood in the road ahead.
+  expect(looks).toBeGreaterThan(200);
+  expect([...inRoad], "cars standing in the course's road").toEqual([]);
+  // Still daylight at the finish.
+  expect(await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info().weather)).toBe("clear");
   expect(stuckLooks, `stopped on the course; slowest ${slowest.toFixed(1)} m/s`).toBeLessThanOrEqual(2);
   expect(seen.t).toBeLessThan(120);
   // The result is on the board (this driver never passes 67 mph, so its place is not the point).

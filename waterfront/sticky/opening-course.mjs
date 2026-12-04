@@ -63,3 +63,15 @@ export function openingWanted(params) {
   if (params.has('perf')) return false;
   return !['view', 'sight', 'photo', 'reviewCamera', 'buildingId', 'fly', 'lat', 'tune'].some((k) => params.has(k));
 }
+
+/**
+ * Does the start menu have to move the car onto the opening grid? Not when it already stands there (main.js
+ * starts the game on the grid) and not within `reach` m of it: with `?cab=<sports id>` the sports car is on the
+ * grid and the taxi waits 8 m behind it, and moving the taxi would put one car inside the other.
+ */
+export const GRID_REACH_M = 12;
+export function needsGridPlace(at, grid, reach = GRID_REACH_M) {
+  if (!grid) return false;
+  if (!at || !Number.isFinite(at.x) || !Number.isFinite(at.z)) return true;
+  return Math.hypot(at.x - grid.x, at.z - grid.z) > reach;
+}
