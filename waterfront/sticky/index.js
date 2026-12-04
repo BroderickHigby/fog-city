@@ -310,13 +310,13 @@ export function attachSticky(ctx) {
     if (info.phase !== 'idle' || g.mode === 'intro' || g.mode === 'flight' || card) return null;
     if (g.target) return null; // (the game marks the fare's own target)
     if (shift.on) return g.hail?.stop ? { x: g.hail.stop.x, z: g.hail.stop.z, label: 'Passenger waving', key: 'Stop beside them' }
-      : { label: 'Next fare', key: 'E · find a fare' };
+      : { label: 'Next fare', key: g.walking ? 'get back in the taxi, then E' : 'E · find a fare' };
     if (opening.explore) {
       const s = RIDE_SIGHTS.filter((v) => !rideSeen.has(v.id)).sort((a, b) => Math.hypot(a.x - g.car.x, a.z - g.car.z) - Math.hypot(b.x - g.car.x, b.z - g.car.z))[0];
       if (s) return { x: s.x, z: s.z, label: s.name, key: 'Explore' };
     }
     if (opening.grid) return { x: opening.grid.x, z: opening.grid.z, label: 'Race · Pier 39', key: 'Race', race: true };
-    return { label: 'Find a fare', key: 'E' };
+    return { label: 'Find a fare', key: g.walking ? 'taxi, then E' : 'E' };
   }
   function drawMarker(g, thing) {
     if (!mapCanvas || !thing || thing.x === undefined) return;

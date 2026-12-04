@@ -3,24 +3,25 @@
  "note": "Bay FM city guide. One true, checked fact per place; the host says it when the cab drives into the radius (metres, origin at the Ferry Building clock tower, +x east, +z south). General lines fill long stretches with no sight; `when` is a weather id of the game or any. Sources and the checked fact are per line. Recordings: scripts/audio/generate-bayfm-guide.mjs.",
  "hosts": {
   "a": {
-   "label": "Host A · Dee",
-   "voiceName": "Terri",
-   "voiceId": null,
-   "why": "The current Bay FM voice (Terri, Conversational Australian, an ElevenLabs catalog voice). Its id is not recorded in the repo: the generator finds it by name in the account's voices, or set BAYFM_VOICE_A."
+   "label": "Host A · Ray",
+   "voiceName": "Adam - Radio Announcer",
+   "voiceId": "wBXNqKUATyqu0RtYt25i",
+   "why": "A classic, rich-toned American radio announcer from the ElevenLabs voice library (Adam - Radio Announcer), which the owner picked on 2026-12-04 from five radio-host auditions."
   },
   "b": {
-   "label": "Host B · Sal",
-   "voiceName": "Darian",
-   "voiceId": "gOupLcAkjEnguROwi4oS",
-   "why": "Trial male host: Darian - Warm Grounded Storyteller, the voice ElevenLabs lists as the replacement for its default voice Roger (laid-back, casual, resonant American male). Roger (CwhRBWXzGAHq8TQ4Fs17) expires with the other default voices on 2026-12-31. Id and expiry from https://elevenlabs.io/docs/help-center/product/voices/my-voices/what-are-default-voices, read 2026-11-28; not heard yet. The generator confirms the id against the account before it sends a line. Override with BAYFM_VOICE_B."
+   "label": "Host B · Mack",
+   "voiceName": "Steve",
+   "voiceId": "aGkVQvWUZi16EH8aZJvT",
+   "why": "A warm, casual mid-40s Australian man from the ElevenLabs voice library (Steve - Australian Male, professional voice clone, en-AU, the most-used Australian male voice in the library), chosen 2026-12-04 as the Australian man the owner first asked for; kept as the second host when the owner chose an American woman for host A."
   }
  },
  "settings": {
-  "modelId": "eleven_multilingual_v2",
-  "stability": 0.5,
+  "modelId": "eleven_v4",
+  "stability": 0.4,
   "similarityBoost": 0.75,
-  "style": 0.3,
+  "style": 0.4,
   "useSpeakerBoost": true,
+  "speed": 0.97,
   "outputFormat": "mp3_44100_128"
  },
  "places": [

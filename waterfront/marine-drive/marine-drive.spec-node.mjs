@@ -15,7 +15,7 @@ import { stepCurb, wheelSupports, restingSuspension } from '../suspension.mjs';
 import { DATASF_LINES, MARINE_LINE, LONG_LINE, arcLengths, pointAt, project, whittaker, limitGrade } from './corridor.mjs';
 import { gradeField, TILES, FINE_M, KEPT_FOOTPRINTS, SECTION, polygonDistance } from './field.mjs';
 import { correctMarineDriveTiles, correctMarineDriveCollider, gradedSource, gradeUnder, MARINE_DRIVE_TREES } from './index.mjs';
-import { correctMarineDriveGltf, correctMarineDriveLandmark, regradeGround } from './render.js';
+import { correctMarineDriveGltf, correctMarineDriveLandmark, regradeGround, syncBridgeAir, bridgeFog, paintReady } from './render.js';
 import { makeProfiles, PROFILE_METHOD } from './make-profile.mjs';
 import baked from './profile.json' with { type: 'json' };
 import dem from './dem-centerline.json' with { type: 'json' };
@@ -325,4 +325,48 @@ test('the bridge tower panels take the paint by day, glow as paint at night, and
   other.add(new THREE.Mesh(new THREE.BufferGeometry(), keep));
   assert.equal(correctMarineDriveLandmark(other), null);
   assert(!keep.polygonOffset);
+});
+
+test('the bridge paint is International Orange, not salmon', () => {
+  const paint = new THREE.MeshStandardMaterial({ name: 'paint_bridge_orange' });
+  const model = new THREE.Group(); model.name = 'landmark:golden-gate-bridge';
+  model.add(new THREE.Mesh(new THREE.BufferGeometry(), paint));
+  correctMarineDriveLandmark(model);
+  const { r, g, b } = paint.color;   // linear
+  assert(r > 0.45 && r < 0.6, `red ${r}`);
+  assert(g < r * 0.14 && b < g, `green ${g} and blue ${b} stay low: a paler mix reads pink in soft light`);
+});
+
+test('the bridge takes the far land\'s air and its share of the scene fog', () => {
+  const out = { ggHorizon: { value: new THREE.Vector3() }, ggAir: { value: new THREE.Vector3() } };
+  // no far land (the bench, the low sky): no air term and the whole scene fog, as any other model
+  assert.deepEqual(syncBridgeAir(null, out).ggAir.value.toArray(), [16000, 0, 1]);
+  // (the sky's horizon is a vector, as art/sky.js makes it: copying it as a colour gave a black bridge)
+  const land = { uHorizon: { value: new THREE.Vector3(0.4, 0.5, 0.6) }, uLandAir: { value: new THREE.Vector4(30000, 120, 0.7, 0.12) } };
+  syncBridgeAir(land, out);
+  assert.deepEqual(out.ggAir.value.toArray(), [30000, 1, 0.12]);
+  assert.deepEqual(out.ggHorizon.value.toArray(), [0.4, 0.5, 0.6]);
+  assert.deepEqual(syncBridgeAir({ ...land, uHorizon: { value: new THREE.Color(0.1, 0.2, 0.3) } }, out).ggHorizon.value.toArray().map((n) => +n.toFixed(6)), [0.1, 0.2, 0.3]);
+  // the weather changes: the same uniforms follow it (marine fog keeps the whole fog)
+  land.uLandAir.value.set(300, 200, 1, 1);
+  assert.deepEqual(syncBridgeAir(land, out).ggAir.value.toArray(), [300, 1, 1]);
+  // the fog of a bridge material: three's chunk with the depth scaled, nothing else changed
+  const chunk = THREE.ShaderChunk.fog_fragment;
+  const made = bridgeFog('a\n#include <fog_fragment>\nb', chunk);
+  assert(!made.includes('#include <fog_fragment>') && made.includes('( vFogDepth * ggAir.z )'));
+  assert.equal(made.replaceAll('( vFogDepth * ggAir.z )', 'vFogDepth'), 'a\n' + chunk + '\nb');
+  // at dusk (scene fog 0.00032, the land's share 0.12) the far tower, 2.7 km off, keeps its colour
+  const fog = (share) => 1 - Math.exp(-((0.00032 * share * 2700) ** 2));
+  assert(fog(1) > 0.5 && fog(0.12) < 0.02);
+});
+
+test('the paint maps count only once all three can be drawn', () => {
+  const tex = (version) => ({ value: { version } });
+  const maps = { ggAlbedo: tex(1), ggNormal: tex(1), ggOrm: tex(0), ggReady: { value: 0 } };
+  assert.equal(paintReady(maps, 3), false, 'a map the texture gate still holds (version 0) would draw black');
+  assert.equal(paintReady(maps, 2), false);
+  maps.ggOrm.value.version = 1;
+  assert.equal(paintReady(maps, 2), false, 'not before all three files are in');
+  assert.equal(paintReady(maps, 3), true);
+  assert.equal(maps.ggReady.value, 1);
 });

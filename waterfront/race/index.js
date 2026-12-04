@@ -15,7 +15,7 @@
 // box; when the player takes his car he runs to the player's taxi, takes it and races on in it
 // (swap.mjs, through main.js's body.taxi); the money settles at the line as the stake card says.
 import * as T from 'three';
-import { createRaceState, stepRace, requestRace, startNow, stopRace, restartCountdown, locked, brakesHeld, racing, noticeOpen, STAKE_CARD, STAKE_CENTS, LINES, TIMING, HZ } from './state.mjs';
+import { createRaceState, stepRace, requestRace, startNow, stopRace, restartCountdown, locked, brakesHeld, racing, resetKind, noticeOpen, STAKE_CARD, STAKE_CENTS, LINES, TIMING, HZ } from './state.mjs';
 import { START, startButton, startWhere, arrivalPlan, arrivalAt } from './start.mjs';
 import { createWaypoints } from './waypoints-view.js';
 import { COURSE, finishMetre, gridPoses, createProgress, advanceProgress, crossed, standings, respawnPose, respawnSpeed, RESPAWN, raceClock, wrongWay, createHelp, stepHelp, upright } from './course.mjs';
@@ -51,6 +51,7 @@ import { createStory } from './story.js';
 import { CONTACT_LINES } from './contact-lines.mjs';
 import { leavesForRace, yieldToRacers, trafficAhead, courseKeepOut } from './race-traffic.mjs';
 import { startTumble, TUMBLE } from '../suspension.mjs';
+import { track } from '../analytics.mjs';
 
 // The race's own modules main.js reaches through this one import.
 export { carLimits, stepCarBody } from './car-step.mjs';
@@ -229,6 +230,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   const standingsHud = createStandingsHud();
   const menu = createCourseMenu({ onPick: (id) => pickCourse(id) });
   let pendingPick = null, lastCar = null;
+  let gridPose = null; // (the player's grid slot this race: where R puts the car on the grid and in the countdown)
   /** A course picked from the list: the race starts there (the grid at its start; far away, the player is taken there). */
   function pickCourse(id) {
     if (state.phase !== 'idle' && state.phase !== 'offered') return false;
@@ -313,6 +315,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         case 'caption': if (!(rematch && rematch.rival !== 'dax' && e.who === 'Dax')) say(e.who, e.text); break;
         case 'offer': ensureView(); break;
         case 'accept':
+          gridPose = null;
           // (after a car taken from him Dax has a new one: a new record and a new view)
           if (stolen) { record = newRecord(); view = null; loading = null; stolen = null; }
           daxOut = false; swap = null; leaveTaxi();
@@ -341,7 +344,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           fieldViews.prepare(others);
           if (dax) record.state = dax.car;
           const slot = gridSlots(gridCourse)[order.player];
-          onGrid({ x: slot.x, z: slot.z, heading: slot.heading, y: ground(slot.x, slot.z) }, course.north ? north : route);
+          gridPose = { x: slot.x, z: slot.z, heading: slot.heading, y: ground(slot.x, slot.z) };
+          onGrid(gridPose, course.north ? north : route);
           you = { ...createProgress(slot.s) };
           crossedAt = new Map(); dnfAfter = null; fieldResult = null;
           arrival = null;
@@ -362,7 +366,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           count = { text: String(4 - e.n), until: state.tick + TIMING.honkGap };
           audio()?.otherHorn?.(e.seconds, e.n === 3);
           break;
-        case 'go': count = { text: 'Go', until: state.tick + HZ }; forfeit.stage('leg1'); break;
+        case 'go': count = { text: 'Go', until: state.tick + HZ }; forfeit.stage('leg1');
+          track('race_start', { course: course.id, rematch: Boolean(rematch) }); break;
         case 'restart': count = null; launch = createLaunch(); break;
         case 'finish': {
           const lock = forfeit.pending()?.lock;
@@ -375,6 +380,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           if (rematch) rematch = { ...rematch, won: e.how !== 'forfeit' && position < finalOrder.indexOf('race:' + rematch.rival) + 1 };
           const won = rematch ? rematch.won : e.winner === 'player';
           const purse = e.how === 'forfeit' || rematch ? 0 : purseFor(position);
+          track('race_finish', { course: course.id, rematch: Boolean(rematch), won, how: e.how, position, field: finalOrder.length, seconds: e.seconds });
           try { progress()?.raceFinished?.({ id: session + ':' + e.raceId, order: finalOrder, position, how: e.how, course: course.id, rematch: rematch?.rival ?? null }); }
           catch (error) { console.warn('Race progress', error); }
           if (purse) Promise.resolve(meter.adjust(moneyId(e.raceId).replace(/:leg1$/, ':purse'), purse)).catch(() => {});
@@ -391,6 +397,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           break;
         }
         case 'end':
+          gridPose = null;
           forfeit.end();
           story.cancel();
           car3 = settleRaceCar(car3);
@@ -524,7 +531,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     const out = new Map();
     for (const c of lastBodies) {
       const b = c.body;
-      if (!b?.key || c.person || b.breakSpeed !== undefined || out.has(b.key)) continue;
+      if (!b?.key || c.person || b.breakSpeed !== undefined || out.has(b.key) || b.key.startsWith('kerb-')) continue; // (a kerb car is no near miss: every street is lined with them)
       out.set(b.key, { key: b.key, x: b.x ?? c.x, z: b.z ?? c.z, vx: b.vx ?? 0, vz: b.vz ?? 0, heading: b.box?.heading ?? 0, hl: b.box?.hl ?? c.r, hw: b.box?.hw ?? c.r });
     }
     if (daxDriving()) { const b = daxBody(dax); out.set('dax', { key: 'dax', x: b.x, z: b.z, heading: b.box.heading, hl: b.box.hl, hw: b.box.hw, vx: b.vx, vz: b.vz }); }
@@ -973,6 +980,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     return null;
   }
 
+  const clockOut = { phase: 'idle', raceId: 0, courseId: null, ticks: 0, crossed: null };
   return {
     tick, frame, hud, notice,
     /** True while a race start waits, screen dark, for the streets round the grid (air-perf/ready.js). */
@@ -1023,6 +1031,11 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     courseList: () => (menu.isOpen() ? menu.items() : null),
     courses: () => courses.map((c) => ({ id: c.id, name: c.name, km: +(c.length / 1000).toFixed(2), laps: c.laps, closed: c.closed, start: { x: c.startPose.x, z: c.startPose.z } })),
     stop(car = null) { if (story.chasing()) { story.letGo(); return; } const r = stopRace(state); state = r.state; handle(r.events, car); },
+    /** R: the pose to put the car at (race respawn, grid slot), undefined for the street pose, or null (wait: the grid fades in). */
+    reset() {
+      const k = resetKind(state);
+      return k === 'respawn' ? this.respawn() : k === 'grid' ? (gridPose ? { ...gridPose } : null) : undefined;
+    },
     /**
      * The race R key: back on the route behind the last counted metre, rolling (M3): the speed is
      * the larger of 12 m/s and 60% of the speed one second before; no car contact for 1.5 s.
@@ -1190,6 +1203,17 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         }) } : auto;
       }
       return { paceBase, auto };
+    },
+    /**
+     * The race's clock for the ghost (waterfront/ghost): { phase, raceId, courseId, ticks, crossed }.
+     * ticks: sim ticks since the green light (0 before it); crossed: the player's time at the line
+     * in seconds, or null. One object, written again on each call.
+     */
+    clock() {
+      clockOut.phase = state.phase; clockOut.raceId = state.raceId; clockOut.courseId = course.id;
+      clockOut.ticks = state.phase === 'racing' ? state.tick - state.startTick : 0;
+      clockOut.crossed = crossedAt.get('player') ?? null;
+      return clockOut;
     },
     info: () => ({
       rematch: rematch && { ...rematch },

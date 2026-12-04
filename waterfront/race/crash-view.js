@@ -3,14 +3,19 @@
 // the game should put the car back. DOM only for the banner; the rule is in suspension.mjs.
 import { TUMBLE } from '../suspension.mjs';
 
-/** True when a tumbling car is due to be put back (on its side or roof at rest TUMBLE.resetAfter s, or TUMBLE.most s in all). */
+/** True when a tumbling car is due to be put back: a race car 2 s at rest on its side or roof, or any car not righted in TUMBLE.most s (suspension.mjs). */
 export const crashReset = (suspension) => Boolean(suspension?.tumble?.reset);
 
-/** Seconds left before the reset, or null when no reset is coming (no tumble, or still rolling, or back on its wheels). */
+/**
+ * Seconds left before a car on its side or roof is put back (a race car, or any car still not righted
+ * near TUMBLE.most s), or null when none is coming (no tumble, still rolling, righting, or on its wheels).
+ */
 export function resetIn(suspension) {
   const t = suspension?.tumble;
-  if (!t || !t.flipped || !t.settled) return null;
-  return Math.max(0, Math.min(TUMBLE.resetAfter - t.still, TUMBLE.most - t.t));
+  if (!t || !t.flipped || !t.settled || t.righting) return null;
+  if (t.putBack) return Math.max(0, Math.min(TUMBLE.resetAfter - t.still, TUMBLE.most - t.t));
+  // (any other car rights itself within a second of settling: no countdown to flash; only the TUMBLE.most backstop)
+  return t.t >= TUMBLE.most - TUMBLE.resetAfter ? Math.max(0, TUMBLE.most - t.t) : null;
 }
 
 /** The banner: one element over the road, shown while a flipped car waits. `parent`: the HUD layer (document.body by default). */

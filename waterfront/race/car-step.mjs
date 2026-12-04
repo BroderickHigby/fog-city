@@ -59,33 +59,43 @@ export function carLimits(car, suspension, wheels, wetness, { manual = false, ha
  * The crash (suspension.mjs TUMBLE): a big hit this tick starts a tumble; while the car tumbles
  * the controls do nothing (the tyres hold nothing either: the suspension gives them no load).
  */
-export function stepCarBody({ world, car, input, obstacles = [], contacts = [], suspension, dimensions, limits, roadFeel, tireHeight, dt }) {
+export function stepCarBody({ world, car, input, obstacles = [], contacts = [], suspension, dimensions, limits, roadFeel, tireHeight, dt, player = false }) {
+  // (`player`: the car the player drives. In a race too it takes a car hit as its own change of speed and rights
+  // itself where it lies, as outside a race (owner, 2026-12-04: "we shouldn't be so quick to press reset if you hit
+  // a car"); the rivals keep the closing speed and the put-back on the course line.)
+  const raceRules = Boolean(limits?.race) && !player;
   const before = car;
   const advanced = advanceCab(world, car, suspension.tumble ? IDLE : input, obstacles, contacts, Math.min(1, suspension.traction), dimensions, limits);
   const stepped = stepCurb(rollingResistance(advanced, roadFeel, dt), suspension, tireHeight, dt, before);
   // (never stuck on a kerb: kerb-physics.mjs unstick)
   const next = unstick(stepped.car, stepped.suspension, input, dt);
-  return { car: next.car, suspension: crashed(next.suspension, before, advanced, contacts), advanced };
+  let springs = crashed(next.suspension, before, advanced, contacts, raceRules);
+  // (a race car on its side or roof is put back on the course, not righted where it lies: suspension.mjs TUMBLE)
+  if (raceRules && springs.tumble && !springs.tumble.putBack) springs = { ...springs, tumble: { ...springs.tumble, putBack: true } };
+  return { car: next.car, suspension: springs, advanced };
 }
 
 /** The closing speed of this tick's hardest hit (m/s): a wall or a body the sim counted, or a car contact. */
-export function hitClosing(before, advanced, contacts = []) {
+export function hitClosing(before, advanced, contacts = [], race = false) {
   // (the sim's own count is a wall or a building when no body was met this tick; a person is never a
   // hit: people are dodged, and a bump is gentle)
   let closing = !contacts.length && advanced.sinceContact === 0 && advanced.hits > before.hits ? advanced.impactSpeed ?? 0 : 0;
-  // (a body counts with its closing speed only when it was heavy enough to stop the car: a bin or a
-  // cone knocked flying is never a big hit)
+  // (a body counts only when it was heavy enough to stop the car: a bin or a cone knocked flying is
+  // never a big hit. A car that moves shares the blow: the hit counts as the change in this car's own
+  // speed, not the closing speed, so a sedan struck at 25 m/s is a 16 m/s hit and a parked van, heavier,
+  // a little more. A wall takes nothing and gives back a little, so it counts in full, as before.
+  // A race keeps the closing speed: its flips stay as they were, for the leaderboard.)
   for (const k of contacts) {
     const dv = Math.hypot((k.j ?? 0) * (k.nx ?? 0) + (k.jt ?? 0) * (k.tx ?? 0), (k.j ?? 0) * (k.nz ?? 0) + (k.jt ?? 0) * (k.tz ?? 0)) / CAR.mass;
-    if (!k.person && dv >= HEAVY * (k.speed ?? 0)) closing = Math.max(closing, k.speed ?? 0);
+    if (!k.person && dv >= HEAVY * (k.speed ?? 0)) closing = Math.max(closing, race ? k.speed ?? 0 : Math.min(k.speed ?? 0, dv));
   }
   return closing;
 }
 
 /** A big hit starts a tumble (a small one stays as it was). Returns the suspension. */
-export function crashed(suspension, before, advanced, contacts = []) {
+export function crashed(suspension, before, advanced, contacts = [], race = false) {
   if (suspension.tumble || advanced.sinceContact !== 0 || advanced.grounded === false) return suspension;
-  const closing = hitClosing(before, advanced, contacts);
+  const closing = hitClosing(before, advanced, contacts, race);
   if (closing < 1) return suspension;
   const [dx, dz] = collisionDv(before, advanced, contacts);
   const s = Math.sin(advanced.heading), k = Math.cos(advanced.heading);

@@ -1,7 +1,7 @@
 // air-perf: the GPU class and the frame-rate watch.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nextStep, median } from './governor.js';
+import { nextStep, median, shadowEveryFor, fastWindow, shouldRaise } from './governor.js';
 import { gpuClassLevel, qualityLevel } from '../load-time/quality.js';
 
 test('GPU class: an Air-class Apple chip gets Medium, Pro/Max/Ultra High, integrated and software Low', () => {
@@ -129,4 +129,67 @@ test('light balance (air-perf 4): the furthest spot lights sit out over the budg
   assert.deepEqual(overBudget(lit, 5), []);
   assert.deepEqual(overBudget(lit, 2), ['a', 'c']);
   assert.equal(lit[0].light, 'a', 'the input is not reordered');
+});
+
+test('sun shadow: drawn on every frame at every level; every second frame only when Medium asks with the flag', () => {
+  for (const level of ['low', 'medium', 'high']) assert.equal(shadowEveryFor({ level }), 1, level);
+  assert.equal(shadowEveryFor({ level: 'medium', flag: '2' }), 2);
+  assert.equal(shadowEveryFor({ level: 'medium', flag: '1' }), 1);
+  assert.equal(shadowEveryFor({ level: 'medium', flag: 'x' }), 1);
+  assert.equal(shadowEveryFor({ level: 'high', flag: '2' }), 1, 'High never skips');
+  assert.equal(shadowEveryFor({ level: 'medium', flag: '2', cinema: true }), 1);
+  assert.equal(shadowEveryFor({ level: 'medium', flag: '2', trailer: true }), 1);
+});
+
+test('step up: five healthy windows raise a Medium page once; a hitchy or short window does not count', () => {
+  const steady = Array.from({ length: 180 }, () => 16.7);
+  assert.equal(fastWindow(steady), true);
+  assert.equal(fastWindow(steady.map((v, i) => (i % 10 === 0 ? 40 : v))), false, 'one frame in ten over 25 ms');
+  assert.equal(fastWindow(steady.map(() => 20)), false, 'median over 18 ms');
+  assert.equal(fastWindow(steady.slice(0, 30)), false, 'too few frames');
+  const base = { level: 'medium', step: 0, raised: false, wasRaised: false, fastWindows: 5 };
+  assert.equal(shouldRaise(base), true);
+  assert.equal(shouldRaise({ ...base, fastWindows: 4 }), false);
+  assert.equal(shouldRaise({ ...base, level: 'high' }), false);
+  assert.equal(shouldRaise({ ...base, level: 'low' }), false);
+  assert.equal(shouldRaise({ ...base, step: 1 }), false, 'a page that stepped down stays down');
+  assert.equal(shouldRaise({ ...base, wasRaised: true }), false, 'only once in a page');
+});
+
+test('saved step: a Medium machine starts on High after a step up, and a saved lower level still wins', () => {
+  const store = new Map();
+  globalThis.window = {}; globalThis.localStorage = { getItem: (k) => store.get(k) ?? null };
+  try {
+    assert.equal(qualityLevel('', 'Apple M2'), 'medium');
+    store.set('fogcity.quality.auto', 'high');
+    assert.equal(qualityLevel('', 'Apple M2'), 'high');
+    assert.equal(qualityLevel('', 'Intel Iris'), 'low', 'never above Medium\'s neighbour');
+    store.set('fogcity.quality.auto', 'low');
+    assert.equal(qualityLevel('', 'Apple M2'), 'low');
+  } finally { delete globalThis.window; delete globalThis.localStorage; }
+});
+
+test('slow frames: the play budgets keep their share of a slow frame, and only a steadily slow one', async () => {
+  const { createStretch } = await import('./ready.js');
+  const { playBudgetMs } = await import('./texture-gate.js');
+  const fast = createStretch();
+  for (let i = 0; i < 20; i++) assert.equal(fast.frame(16.7), 1, 'at 60 frames a second nothing changes');
+  const thirty = createStretch();
+  for (let i = 0; i < 20; i++) assert.equal(thirty.frame(33), 1, 'nor at 30');
+  const slow = createStretch();
+  let s = 1;
+  for (let i = 0; i < 7; i++) assert.equal(slow.frame(330), 1, 'not before eight frames are measured');
+  s = slow.frame(330);
+  assert.equal(s, 10, 'a frame ten times the base gets ten times the budget');
+  assert.equal(playBudgetMs(false, 0, 330, 1, s), 40);
+  // What the budgets spent is not drawing time: a wider budget does not widen the next one.
+  for (let i = 0; i < 20; i++) { slow.spend(120); s = slow.frame(450); }
+  assert.equal(s, 10);
+  // One long frame among fast ones (a hitch) widens nothing.
+  const hitch = createStretch();
+  for (let i = 0; i < 30; i++) assert.equal(hitch.frame(i % 5 === 0 ? 900 : 16.7), 1);
+  // The widest budget is bounded.
+  const crawl = createStretch();
+  for (let i = 0; i < 8; i++) s = crawl.frame(5000);
+  assert.equal(s, 16);
 });

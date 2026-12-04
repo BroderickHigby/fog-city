@@ -176,10 +176,13 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
     return { wheel, pivot, radius, rest: pivot.position.clone(), front: name[0] === 'F' };
   });
   const beams = [-1, 1].map(side => {
-    const beam = new T.SpotLight(0xffe6c4, 0, 40, 0.33, 0.65, 2);
+    // (owner, 2026-12-04: "you also should have brighter headlights". The beams reached 40 m and fell off with the
+    // square of the distance: a hot patch at the bumper and nothing at 20 m. Now 90 m, wider, aimed further down
+    // the road, and falling off slowly (decay 0.9), so the road is lit evenly to where the driver is looking.)
+    const beam = new T.SpotLight(0xffe6c4, 0, 90, 0.42, 0.7, 0.9);
     const [x, y, z] = ride?.beam ?? lampPoints.headBeam ?? [0.628, 0.708, -2.26];
     beam.position.set(side * x, y, z);
-    beam.target.position.set(side * 1.45, -0.1, -17);
+    beam.target.position.set(side * 1.3, 0.2, -30);
     body.add(beam, beam.target);
     return registerSpot(beam);
   });
@@ -251,7 +254,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
       lighting.setWeather(id);
       targetReflectionStrength = weather === 'night' ? .16 : 1;
       if (instant) setReflectionStrength(targetReflectionStrength);
-      const beamIntensity = weather === 'night' ? 235 : id === 'clear' ? 0 : id === 'fog' ? 80 : 110;
+      const beamIntensity = weather === 'night' ? 44 : id === 'clear' ? 0 : id === 'fog' ? 18 : 24;
       for (const beam of beams) beam.intensity = beamIntensity;
       dimLights();
       for (const { material, optics } of headlights) {

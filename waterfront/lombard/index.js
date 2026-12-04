@@ -5,6 +5,7 @@
 // kerb lines are set in world.mjs (site.mjs correctLombardRoads, addLombardWalls).
 // Distance tiers use THREE.LOD and the night light reads the shared fcNight, so main.js needs no per-frame hook.
 import * as T from 'three';
+import { buildingRecordMap } from '../city/building-records.mjs';
 import { Mesher } from './mesher.js';
 import { createMaterials } from './materials.js';
 import { buildStreet, buildStreetFar } from './street.js';
@@ -27,7 +28,7 @@ export function createLombard(scene, world, { quality = 'high', ground } = {}) {
   const materials = createMaterials();
   const m = { paving: new Mesher(), stone: new Mesher(), planting: new Mesher(), wall: new Mesher(), roof: new Mesher(), metal: new Mesher(), glass: new Mesher(), blobs: [] };
   // the houses, on the city's own footprints
-  const records = new Map(world.tiles.flatMap((tile) => tile.buildings ?? []).filter((b) => HOUSES.some((h) => h.id === b.id)).map((b) => [b.id, b]));
+  const records = buildingRecordMap(world.tiles, HOUSES.map(h => h.id));
   // where the house fronts stand at a station: the gardens between them and the stairs follow it
   const rings = HOUSES.flatMap((h) => (records.has(h.id) ? [{ side: h.side, ring: records.get(h.id).footprint.map(([x, z]) => toUV(x, z)) }] : []));
   const frontLine = (side, u) => {

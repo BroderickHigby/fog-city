@@ -112,12 +112,12 @@ try {
   if (String(sub.tier).toLowerCase() === 'free') throw new Error('The free tier grants no commercial licence (assets/audio/README.md). Nothing was generated.');
   const voiceIds = {};
   for (const host of hosts) voiceIds[host] = await resolveVoice(host, key);
-  const { modelId, stability, similarityBoost, style, useSpeakerBoost, outputFormat } = doc.settings;
+  const { modelId, stability, similarityBoost, style, useSpeakerBoost, speed, outputFormat } = doc.settings;
   let made = 0, next = 0, failure = null;
   async function record({ host, line }) {
     const response = await api(`/v1/text-to-speech/${voiceIds[host]}?output_format=${outputFormat}`, key, {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ text: line.text, model_id: modelId, voice_settings: { stability, similarity_boost: similarityBoost, style, use_speaker_boost: useSpeakerBoost } }),
+      body: JSON.stringify({ text: line.text, model_id: modelId, voice_settings: { stability, similarity_boost: similarityBoost, style, use_speaker_boost: useSpeakerBoost, ...(speed ? { speed } : {}) } }),
     });
     mkdirSync(join(OUT, host), { recursive: true });
     const raw = fileFor(host, line.id) + '.raw.mp3', file = fileFor(host, line.id);

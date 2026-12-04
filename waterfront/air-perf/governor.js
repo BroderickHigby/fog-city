@@ -1,7 +1,7 @@
 // The frame-rate watch (air-perf, 2026-12-01). One call in main.js, right after the look is made:
 //   installAirPerf({ renderer, look });
 // airWetPavement() gives the wet road's mirror (waterfront/wet-pavement) its Medium settings; the call also
-// installs the shader gate (air-perf/shader-gate.js) and Medium's every-second-frame sun shadow.
+// installs the shader gate (air-perf/shader-gate.js) and the opt-in every-second-frame sun shadow (?shadowEvery=2).
 //
 // On a page whose quality was chosen by the GPU class (no ?quality= flag and no saved menu choice,
 // load-time/quality.js), the watch measures the frame interval once the city is playable. When the
@@ -9,7 +9,12 @@
 // first 10 s and once no held file is loading), it steps down:
 //   1. a pixel ratio above 1 drops to 1 (the GPU fills fewer pixels: 2.25x fewer at 1.5);
 //   2. the look's finishing picture drops its multisampling and ambient occlusion (shadows, grade stay);
-// and the next visit starts one quality level lower (localStorage fogcity.quality.auto). A hidden tab,
+// and the next visit starts one quality level lower (localStorage fogcity.quality.auto).
+// Step up (2026-12-03): a Medium page whose frames are healthy (median at most 18 ms and 95 of 100 frames
+// at most 25 ms) for five windows in a row takes High's finishing picture (4x multisampling, 12 AO taps,
+// 16x anisotropy) and High's 1 px detail limit, and the next visit starts on High. Safari hides the chip,
+// so every Mac starts on Medium there: this is how a fast one gets to High. If frames then turn slow, the
+// step up is undone first, the next visit is Medium again, and this page does not step up a second time. A hidden tab,
 // the menu's fly-around before the city is ready, a ?quality= flag, a saved choice, ?trailer and
 // ?quality=cinema are never touched. window.__airPerf.info() for tests.
 import { pageQuality, AUTO_KEY, LEVELS } from '../load-time/quality.js';
@@ -19,6 +24,7 @@ import { installShadowProxies } from './shadow-proxy.js';
 import { AIR_LITE } from './lite.js';
 import { installHiddenMatrixSkip } from './hidden-matrix.js';
 import { deliveryStats } from './deliveries.js';
+import { lookSettings } from '../look/settings.js';
 
 
 const WINDOW_MS = 3000;
@@ -32,10 +38,37 @@ export function nextStep({ step, slowWindows, pixelRatio }) {
   return 'look';
 }
 
+const FAST_MEDIAN_MS = 18;
+const FAST_P95_MS = 25;
+const FAST_WINDOWS = 5;
+
+/** True when a window of frame intervals is healthy enough to count toward a step up (pure, for the spec). */
+export function fastWindow(intervals) {
+  if (intervals.length < 60) return false;
+  const s = intervals.slice().sort((a, b) => a - b);
+  return s[s.length >> 1] <= FAST_MEDIAN_MS && s[Math.floor(s.length * 0.95)] <= FAST_P95_MS;
+}
+
+/** True when the watch should step a page up to High (pure, for the spec). */
+export function shouldRaise({ level, step, raised, wasRaised, fastWindows }) {
+  return level === 'medium' && step === 0 && !raised && !wasRaised && fastWindows >= FAST_WINDOWS;
+}
+
 export function median(values) {
   if (!values.length) return 0;
   const s = values.slice().sort((a, b) => a - b);
   return s[s.length >> 1];
+}
+
+/**
+ * Frames between two draws of the sun's shadow map (pure, for the spec). 1 at every level: the map follows
+ * every frame. Drawing it on every second frame (Medium's default until 2026-12-03) left a moving car's
+ * shadow, and the shading on its own body, one frame behind on alternate frames: at speed the player's
+ * cab and the traffic flickered 30 times a second. ?shadowEvery=2 still asks for it on Medium, to measure.
+ */
+export function shadowEveryFor({ level, cinema = false, trailer = false, flag = null }) {
+  if (level !== 'medium' || cinema || trailer) return 1;
+  return Math.max(1, Math.floor(Number(flag ?? 1)) || 1);
 }
 
 /**
@@ -53,19 +86,18 @@ export function installAirPerf({ renderer, look }) {
   if (typeof window === 'undefined') return null;
   const params = new URLSearchParams(location.search);
   const watch = pageQuality.source === 'auto' && !pageQuality.cinema && !params.has('trailer') && params.get('airWatch') !== '0';
-  const state = { level: pageQuality.level, source: pageQuality.source, watching: watch, step: 0, steps: [], slowWindows: 0, lastMedian: 0 };
+  const state = { level: pageQuality.level, source: pageQuality.source, watching: watch, step: 0, steps: [], slowWindows: 0, fastWindows: 0, raised: false, wasRaised: false, lastMedian: 0 };
   const shaderGate = installShaderGate({ renderer, enabled: !pageQuality.cinema && !params.has('trailer') && params.get('shaderGate') !== '0' });
   const textureGate = installTextureGate({ renderer, enabled: !pageQuality.cinema && !params.has('trailer') && params.get('texGate') !== '0',
-    halve: (pageQuality.level === 'medium' || pageQuality.level === 'low') && params.get('texHalf') !== '0' }); // (air-perf 3: half-size large maps)
+    halve: (pageQuality.level === 'low' || (pageQuality.level === 'medium' && params.get('texHalf') === '1')) && params.get('texHalf') !== '0' }); // (air-perf 3: half-size large maps; 2026-12-03: Low only, Medium on ?texHalf=1)
   const shadowProxies = installShadowProxies({ renderer, enabled: AIR_LITE && params.get('shadowProxy') !== '0' });
   const hiddenSkip = installHiddenMatrixSkip({ enabled: AIR_LITE && params.get('hiddenSkip') !== '0' }); // air-perf 3
   // What is still arriving for the picture on screen (air-perf/ready.js): a short reason, or null.
   state.busy = () => (textureGate.waiting > 0 ? 'textures' : (shaderGate.busy?.() ?? 0) > 0 ? 'shaders' : (window.__loadGate?.stats?.().inflight ?? 0) > 0 ? 'files' : null);
-  window.__airPerf = { info: () => ({ ...state, busy: state.busy(), pixelRatio: renderer.getPixelRatio(), shadowEvery, shaderGate: { ...shaderGate }, textureGate: { ...textureGate }, shadowProxies: { ...shadowProxies }, hiddenSkip: { ...hiddenSkip }, deliveries: { ...deliveryStats } }) };
-  // Medium: the sun's shadow map is drawn on every second frame. The receivers read the shadow matrix of
-  // the frame it was drawn in (three keeps it with the map), so the still city's shadows stay put; a moving
-  // car's shadow is one frame late. The shadow pass was a third of the scene's draws. ?shadowEvery=1 turns it off.
-  const shadowEvery = pageQuality.level === 'medium' && !pageQuality.cinema && !params.has('trailer') ? Math.max(1, Number(params.get('shadowEvery') ?? 2) || 1) : 1;
+  window.__airPerf = { info: () => ({ ...state, busy: state.busy(), pixelRatio: renderer.getPixelRatio(), shadowEvery, loadStretch: Math.round((globalThis.__fcAirPhase?.stretch ?? 1) * 10) / 10, shaderGate: { ...shaderGate }, textureGate: { ...textureGate }, shadowProxies: { ...shadowProxies }, hiddenSkip: { ...hiddenSkip }, deliveries: { ...deliveryStats } }) };
+  // The sun's shadow map is drawn on every frame. ?shadowEvery=2 on Medium draws it on every second frame
+  // (a measurement flag, shadowEveryFor above): it was Medium's default until 2026-12-03 and made moving cars flicker.
+  const shadowEvery = shadowEveryFor({ level: pageQuality.level, cinema: pageQuality.cinema, trailer: params.has('trailer'), flag: params.get('shadowEvery') });
   if (shadowEvery > 1 && renderer.shadowMap) {
     let n = 0;
     const sm = renderer.shadowMap;
@@ -76,7 +108,8 @@ export function installAirPerf({ renderer, look }) {
   // Medium: meshes under 2 px on screen are left out of the frame (the detail cull's limit is 1 px;
   // src/render/pass-cull.ts). ?detailPx= sets the multiplier.
   const detailPx = Number(params.get('detailPx') ?? (pageQuality.level === 'medium' && !pageQuality.cinema && !params.has('trailer') ? 2 : 1)) || 1;
-  if (detailPx !== 1) import('../../src/render/pass-cull.ts').then(({ DetailCull }) => { DetailCull.pxScale = detailPx; }).catch(() => {});
+  const setDetailPx = (px) => { state.detailPx = px; import('../../src/render/pass-cull.ts').then(({ DetailCull }) => { DetailCull.pxScale = px; }).catch(() => {}); };
+  if (detailPx !== 1) setDetailPx(detailPx);
   state.detailPx = detailPx;
   if (!watch) return state;
   let readyAt = 0, start = 0, prev = 0;
@@ -84,6 +117,25 @@ export function installAirPerf({ renderer, look }) {
   function lowerNextVisit() {
     const i = LEVELS.indexOf(state.level);
     if (i > 0) try { localStorage.setItem(AUTO_KEY, LEVELS[i - 1]); } catch {}
+  }
+  // Step up to High's finishing picture and detail limit; unraise() puts this page's own back.
+  let mediumLook = null;
+  function raise() {
+    mediumLook = structuredClone(look.settings);
+    const high = lookSettings('high'), next = structuredClone(look.settings);
+    next.msaa = high.msaa; next.ao = { ...next.ao, samples: high.ao.samples }; next.anisotropy = high.anisotropy;
+    look.setLevel(next);
+    setDetailPx(1);
+    state.raised = state.wasRaised = true;
+    state.steps.push('raise');
+    try { localStorage.setItem(AUTO_KEY, 'high'); } catch {}
+  }
+  function unraise() {
+    if (mediumLook) look.setLevel(mediumLook);
+    setDetailPx(detailPx);
+    state.raised = false; state.slowWindows = 0; state.fastWindows = 0;
+    state.steps.push('unraise');
+    try { localStorage.removeItem(AUTO_KEY); } catch {}
   }
   function take(kind) {
     state.step++;
@@ -114,7 +166,10 @@ export function installAirPerf({ renderer, look }) {
     if (t - start < WINDOW_MS) return;
     state.lastMedian = +median(intervals).toFixed(1);
     state.slowWindows = state.lastMedian > SLOW_MEDIAN_MS ? state.slowWindows + 1 : 0;
+    state.fastWindows = fastWindow(intervals) ? state.fastWindows + 1 : 0;
     intervals.length = 0; start = t;
+    if (state.raised) { if (state.slowWindows >= 3) unraise(); return; }
+    if (shouldRaise(state)) { raise(); return; }
     const kind = nextStep({ step: state.step, slowWindows: state.slowWindows, pixelRatio: renderer.getPixelRatio() });
     if (kind) take(kind);
   }

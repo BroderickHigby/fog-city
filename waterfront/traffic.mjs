@@ -5,6 +5,9 @@ import {
   overlapsVehicleHeight,
   vehicleBody,
   receiveVehicleImpulse,
+  kickRock,
+  stepRock,
+  keepClearOf,
 } from './street-vehicles.mjs';
 import { makeCar } from '../src/sim/car.ts';
 import { meshGroundHeight } from '../src/sim/world.ts';
@@ -293,16 +296,28 @@ export function followingSpeed(car, vehicles, requested = 17) {
   }
   return limit;
 }
+// Traffic is simulated within ACTIVE_RANGE of the player and drawn within 310 m (traffic-view.js): the
+// simulated range covers the drawn one, so no drawn car stands frozen at the edge of the simulation.
+export const ACTIVE_RANGE = 320;
+// A car parks at the end of its street. Once it has stood still PARKED_SECONDS and neither it nor its
+// starting point is within RESPAWN_HIDDEN of the player (out of drawing range), it starts its street
+// again: the streets never fill up with cars that have nowhere left to go.
+export const PARKED_SECONDS = 20;
+export const RESPAWN_HIDDEN = 330;
 export function createTraffic(world, route, roads, intersections) {
   const vehicles = [],
     plans = [...sideRoutes(route, roads), ...waterfrontRoutes(route, roads), ...neighborhoodRoutes(roads)];
+  const startPose = (path, s, speed) => {
+    const p = path.at(s, path.lane(s));
+    const state = makeCar(p.x, p.z, p.heading, meshGroundHeight(world, p.x, p.z));
+    state.speed = speed;
+    return state;
+  };
   function reset() {
     vehicles.length = 0;
     plans.forEach(({ path, s, kind = 'side street', cruise: limit }, i) => {
       const cruise = limit ?? 8.5 + (i % 4);
-      const p = path.at(s, path.lane(s));
-      const state = makeCar(p.x, p.z, p.heading, meshGroundHeight(world, p.x, p.z));
-      state.speed = i === 0 ? 5 : cruise;
+      const state = startPose(path, s, i === 0 ? 5 : cruise);
       vehicles.push({
         id: 'traffic-' + i,
         kind,
@@ -311,6 +326,8 @@ export function createTraffic(world, route, roads, intersections) {
         path,
         state,
         s,
+        start: s,
+        parked: 0,
         cruise,
         hitTime: 0,
         active: false,
@@ -325,7 +342,7 @@ export function createTraffic(world, route, roads, intersections) {
     for (const v of vehicles) {
       const c = v.state;
       // A taken car (waterfront/any-car) is the player's: it leaves the traffic for good.
-      v.active = !v.taken && Math.hypot(player.x - c.x, player.z - c.z) < 285;
+      v.active = !v.taken && Math.hypot(player.x - c.x, player.z - c.z) < ACTIVE_RANGE;
       if (!v.active || Math.hypot(player.x - c.x, player.z - c.z) > 12) continue;
       if (!overlapsVehicleHeight(v, player)) continue;
       v.body = vehicleBody(v);
@@ -334,15 +351,32 @@ export function createTraffic(world, route, roads, intersections) {
     return circles;
   }
   // `others`: more cars it gives way to as to the player (a race's cars: race/race-traffic.mjs).
-  function update(contacts, player, tick = 0, pedestrians = [], others = []) {
+  // A car parked at the end of its street, unseen, starts the street again (when its start is free and unseen too).
+  function recycle(v, player) {
+    if (v.parked < PARKED_SECONDS) return false;
+    const far = (x, z) => Math.hypot(player.x - x, player.z - z) > RESPAWN_HIDDEN;
+    if (!far(v.state.x, v.state.z)) return false;
+    const fresh = startPose(v.path, v.start, v.cruise);
+    if (!far(fresh.x, fresh.z)) return false;
+    if (vehicles.some((o) => o !== v && !o.taken && Math.hypot(o.state.x - fresh.x, o.state.z - fresh.z) < 14)) return false;
+    Object.assign(v, { state: fresh, s: v.start, parked: 0, hitTime: 0, braking: false, ruleState: {}, active: false, body: null, rock: null });
+    return true;
+  }
+  // `people(point)`: the people near a point (circles with `person`); a car coasting from a hit stops short of them.
+  function update(contacts, player, tick = 0, pedestrians = [], others = [], people = () => []) {
     for (const v of vehicles) {
-      if (!v.active || v.taken) continue;
+      if (v.taken) continue;
+      // (a car left standing when the player drove off keeps counting: out of range it does not move)
+      if (!v.active && Math.abs(v.state.speed) < 0.3) v.parked += DT;
+      if (recycle(v, player) || !v.active) continue;
       let c = v.state;
       const hit = contacts.find((h) => h.key === v.id);
       if (hit && v.body) {
         c = receiveVehicleImpulse(v, hit);
+        v.rock = kickRock(v.rock, v.state, c);
         v.hitTime = 2.2;
       }
+      v.rock = stepRock(v.rock, DT);
       const pos = v.path.nearest(c.x, c.z);
       v.s = pos.s;
       v.hitTime = Math.max(0, v.hitTime - DT);
@@ -379,7 +413,10 @@ export function createTraffic(world, route, roads, intersections) {
       )
         inputs = { ...inputs, throttle: 0, brake: 0.95 };
       v.braking = inputs.brake > 0.12;
-      v.state = advanceCab(world, c, inputs, [], [], 1, v.model.dimensions);
+      v.state = advanceCab(world, c, inputs, v.hitTime ? keepClearOf(people(c)) : [], [], 1, v.model.dimensions);
+      // (standing still, parked at the end of its street or held up behind a car that is: counted toward
+      // starting the street again; a car held at a red light restarts only when unseen, so no one notices)
+      v.parked = Math.abs(v.state.speed) < 0.3 ? v.parked + DT : 0;
     }
   }
   reset();

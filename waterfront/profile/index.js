@@ -9,7 +9,7 @@ import { createProfilePanel } from './panel.js';
 import { createResultsCard } from './results.js';
 import { createRaceWatch } from './watch.mjs';
 
-export function attachProfile({ race, pollMs = 250 }) {
+export function attachProfile({ race, ghosts = null, pollMs = 250 }) {
   let storage = null;
   try { storage = localStorage; } catch { /* private mode: identity lasts this page only */ }
   const tag = document.querySelector('meta[name="fog-city-board"]');
@@ -17,6 +17,7 @@ export function attachProfile({ race, pollMs = 250 }) {
   if (!setup.on) return null;
   const client = createBoardClient({ base: setup.base, storage });
   const panel = createProfilePanel({ client, email: setup.email, courses: COURSES.map(({ id, name }) => ({ id, name })) });
+  ghosts?.useBoard(client, panel?.element ?? null);
   const card = createResultsCard();
   const watch = createRaceWatch();
   const runs = new Map(); // raceId -> Promise of the start call
@@ -32,6 +33,9 @@ export function attachProfile({ race, pollMs = 250 }) {
     }
     const r = await client.finishRun(started.data.runToken, courseId, ms);
     if (r.ok) {
+      // (a new best on the board: its run goes up too, so others can race it as a ghost)
+      const run = r.data.improved ? ghosts?.recorded(raceId) : null;
+      if (run && run.ms === ms) client.saveGhost(courseId, ms, run.data).catch(() => {});
       card.show({ ...base, bestMs: r.data.best.ms, improved: r.data.improved, rank: r.data.rank, of: r.data.of });
       if (panel?.element.open) void panel.showTop();
     } else card.show({ ...base, note: r.offline ? 'Board offline. Saved on this device.' : 'Not counted on the board: ' + r.message });

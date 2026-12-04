@@ -103,7 +103,7 @@ export async function createParkedView(scene, parked) {
         tierOf.set(v, tier);
         const set = tiers[tier];
         pose.position.set(c.x, c.y + fleetDrawLift(c.x,c.z), c.z);
-        pose.rotation.set(c.pitch, -c.heading, -c.roll, 'YXZ');
+        pose.rotation.set(c.pitch + (v.rock?.pitch ?? 0), -c.heading, -c.roll + (v.rock?.roll ?? 0), 'YXZ'); // (v.rock: a struck car rocks, street-vehicles.mjs)
         pose.updateMatrix();
         color.set(parkedTint(v, colors));
         for (const { local, paint, set: own, k } of set.parts) {
