@@ -14,8 +14,9 @@
 //    (v8.GCProfiler), summed over the measured ticks.
 //
 // The ratio is steady on one kind of machine but not the same on every kind: the sim tick moves
-// megabytes of state while calibrate() stays in the cache, so GitHub's hosted runners read about
-// 8.5 where the development machines that recorded the baseline read 5.3. A single baseline put
+// megabytes of state while calibrate() stays in the cache, so GitHub's hosted runners read from
+// 5.8 to 8.9 (they are not one machine) where the development machine that recorded the baseline
+// read 5.3. A single baseline put
 // CI right at the 1.6x limit (failures at 8.66 and 8.95 against a limit of 8.54, with no change to
 // the sim). So the baseline holds one ratio per kind of machine: `ratio` for local runs and
 // `ci.ratio` for GitHub Actions. Allocation is compared against the one figure everywhere.
