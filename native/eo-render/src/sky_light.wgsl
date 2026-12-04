@@ -23,12 +23,13 @@ fn sky_contact_shadow(world: vec3<f32>, ng: vec3<f32>) -> f32 {
         return 1.0;
     }
     let l = look.key_dir.xyz;
+// sf:WEATHER_FX_FLOOR+
     let nl = dot(ng, l);
     if (nl <= 0.0) {
         return 1.0;
     }
     let dims = vec2<i32>(textureDimensions(lk_ao_z));
-    let cine = SF_CINEMATIC && sky_on(skyu.flags.x, SKY_CINEMATIC);
+    let cine = SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC);
     let graz = 1.0 - clamp(nl, 0.0, 1.0);
     let bias = select(max(0.022, dist * 0.0015), max(0.013, dist * 0.0012) * (1.0 + 1.35 * graz), cine);
     let start = world + ng * bias;
@@ -62,6 +63,32 @@ fn sky_contact_shadow(world: vec3<f32>, ng: vec3<f32>) -> f32 {
     }
     let occ = clamp(hits / select(0.45 * 8.0, 2.20, cine), 0.0, 1.0);
     return 1.0 - occ * select(0.72, 0.82, cine) * fade * smoothstep(select(0.0, 0.02, cine), 0.25, nl);
+// sf:end
+// sf:WEATHER_FX_FLOOR-
+    let dims = vec2<i32>(textureDimensions(lk_ao_z));
+    let bias = max(0.022, dist * 0.0015);
+    let start = world + ng * bias;
+    var hits = 0.0;
+    for (var i = 1; i <= 8; i = i + 1) {
+        let p = start + l * (0.85 * f32(i) / 8.0);
+        let clip = look.ao_vp * vec4<f32>(p, 1.0);
+        if (clip.w <= 1e-3) {
+            break;
+        }
+        let uv = vec2<f32>(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5);
+        if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) {
+            break;
+        }
+        let z = textureLoad(lk_ao_z, clamp(vec2<i32>(uv * vec2<f32>(dims)), vec2<i32>(0), dims - 1), 0).r;
+        let zr = dot(p - look.ao_cam.xyz, look.ao_fwd.xyz);
+        let dz = zr - z;
+        if (z > 0.0 && dz > bias && dz < 0.5) {
+            hits = hits + 1.0;
+        }
+    }
+    let occ = clamp(hits / (0.45 * 8.0), 0.0, 1.0);
+    return 1.0 - occ * 0.72 * fade * smoothstep(0.0, 0.25, dot(ng, l));
+// sf:end
 }
 
 // ---- (`--look cinematic`, stage L2; eo-sky `cine_lamps`, its values kept
