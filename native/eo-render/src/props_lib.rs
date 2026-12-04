@@ -75,8 +75,9 @@ pub struct GpuPropMesh {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
 pub struct GpuPropModel {
+    /// The three distance levels and the optional close-interaction mesh.
     pub meshes: [u32; 4],
-    /// Level 0 below x, 1 below y, 2 below z; nothing from w.
+    /// Level 0 below x, 1 below y, close interaction below z, nothing from w.
     pub lod: [f32; 4],
     pub center: [f32; 3],
     pub radius: f32,
@@ -754,6 +755,12 @@ impl PropLibrary {
                 h.update(l.sha256.as_bytes());
             }
         }
+        if let Some(interiors) = x.boat_interiors {
+            h.update(b"boat-interiors-v1");
+            for model in interiors {
+                h.update(model.sha256.as_bytes());
+            }
+        }
         // The sign plates' models only when given (`--no-sign-models`: the key as before).
         if let Some(signs) = x.sign_models {
             h.update(b"sign-models");
@@ -810,9 +817,10 @@ impl PropLibrary {
     pub fn load_full(repo: &Path, js: &JsProps, lens_dia_m: f64, x: &crate::props_lib2::LibExtras, dome: [f32; 4], cache_dir: Option<&Path>) -> Result<Self> {
         // A checkout without some prop files cooks (and caches) a library of its own.
         let boat_files = x.boats.unwrap_or_default().iter().flat_map(|b| b.lods.iter());
+        let boat_interiors = x.boat_interiors.unwrap_or_default();
         let sign_files = x.sign_models.iter().flat_map(|s| s.faces.iter().flat_map(|f| f.variants.iter().flat_map(|v| v.lods.iter())));
         let pole_files = x.signal_poles.iter().flat_map(|s| s.parts.iter().flatten());
-        let absent: String = js.street_props.values().chain(boat_files).chain(sign_files).chain(pole_files).map(|p| if repo.join(&p.path).is_file() { '1' } else { '0' }).collect();
+        let absent: String = js.street_props.values().chain(boat_files).chain(boat_interiors).chain(sign_files).chain(pole_files).map(|p| if repo.join(&p.path).is_file() { '1' } else { '0' }).collect();
         let tag = if absent.contains('0') { format!("-{absent}") } else { String::new() };
         let path = cache_dir.map(|d| d.join("props").join(format!("{}{tag}.eopl", Self::key_with(js, x, dome))));
         if let Some(p) = &path {

@@ -74,7 +74,8 @@ fn ag_pose(entry: u32, pos: vec3<f32>, normal: vec3<f32>, joints: vec4<u32>, wei
             ww = clamp(a.steer, 0.0, 1.0);
         }
         // Walk: the clip's own phase (0 = left heel strike), one stride a cycle.
-        let wn = frames.x;
+        let transfer = !creature && a.clip == AG_MOUNTING_BICYCLE_CLIP;
+        let wn = select(frames.x, frames.w, transfer);
         let wf = fract(a.anim) * f32(wn);
         let wf0 = u32(floor(wf)) % wn;
         let wf1 = (wf0 + 1u) % wn;
@@ -87,8 +88,11 @@ fn ag_pose(entry: u32, pos: vec3<f32>, normal: vec3<f32>, joints: vec4<u32>, wei
         let cf0 = cb + u32(floor(cf)) % cn;
         let cf1 = cb + (u32(floor(cf)) + 1u) % cn;
         let ct = fract(cf);
-        let base = mesh.skeleton;
-        let wb = bases.x;
+        var base = mesh.skeleton;
+        let frozen = !creature && a.clip == AG_CABIN_CLIP;
+        if (frozen) { base += (cb + u32(round(cf))) * jn; }
+        let wb = select(bases.x, bases.w, transfer);
+        if (transfer) { ww = a.steer; }
         var sp = vec3<f32>(0.0);
         var sn = vec3<f32>(0.0);
         let p4 = vec4<f32>(pos, 1.0);
@@ -96,9 +100,32 @@ fn ag_pose(entry: u32, pos: vec3<f32>, normal: vec3<f32>, joints: vec4<u32>, wei
         for (var i = 0u; i < 4u; i = i + 1u) {
             let w = weights[i];
             if (w > 0.0) {
-                let r = ag_joint_rows(base, jn, joints[i], wb + wf0, wb + wf1, wt, cf0, cf1, ct, ww, mesh.live_palette != 0u);
+                let r = ag_joint_rows(base, jn, joints[i], wb + wf0, wb + wf1, wt, cf0, cf1, ct, ww, mesh.live_palette != 0u || frozen);
                 sp = sp + w * vec3<f32>(dot(r[0], p4), dot(r[1], p4), dot(r[2], p4));
                 sn = sn + w * vec3<f32>(dot(r[0], n4), dot(r[1], n4), dot(r[2], n4));
+            }
+        }
+        if (a.clip == AG_RIDING_CLIP && abs(a.steer) > 0.001) {
+            // The standard civilian rig has a 19-joint arm on each side:
+            // clavicle, upper arm, forearm, wrist, fingers (Rocketbox JOINTS).
+            var amount = 0.0;
+            for (var i = 0u; i < 4u; i += 1u) {
+                let j = joints[i];
+                if (j >= 9u && j < 47u) {
+                    let arm = (j - 9u) % 19u;
+                    let influence = array<f32, 4>(0.0, 0.18, 0.62, 1.0)[min(arm, 3u)];
+                    amount += weights[i] * influence;
+                }
+            }
+            if (amount > 0.0) {
+                let cycle = ag_models[u32(a.anim)];
+                let rig = ag_meshes[cycle.meshes.x];
+                let axis = bitcast<vec3<f32>>(vec3<u32>(rig.skeleton, rig.joints, rig.live_palette));
+                let saddle = vec3<f32>(cycle.wheel[0].w, cycle.wheel[1].w, cycle.wheel[2].w);
+                let pivot = cycle.driver_door.xyz - saddle;
+                let angle = a.steer * amount;
+                sp = pivot + ag_rotate_axis(sp - pivot, axis, cos(angle), sin(angle));
+                sn = ag_rotate_axis(sn, axis, cos(angle), sin(angle));
             }
         }
         p = sp * a.scale;
@@ -113,6 +140,33 @@ fn ag_pose(entry: u32, pos: vec3<f32>, normal: vec3<f32>, joints: vec4<u32>, wei
             let sn = sin(angle);
             p = m.driver_door.xyz + ag_rotate_axis(p - m.driver_door.xyz, axis, cs, sn);
             n = ag_rotate_axis(n, axis, cs, sn);
+        } else if (part >= 10u && part <= 14u) {
+            // Commuter GLB: chainset, level pedal platforms, and the inclined head tube.
+            if (part <= 12u) {
+                let crank = m.wheel[1].xyz;
+                let axle = vec3<f32>(1.0, 0.0, 0.0);
+                let cs = cos(a.clip_phase);
+                let sn = sin(a.clip_phase);
+                if (part == 10u) {
+                    p = crank + ag_rotate_axis(p - crank, axle, cs, sn);
+                    n = ag_rotate_axis(n, axle, cs, sn);
+                } else {
+                    let arm = (m.wheel[3].xyz - crank) * select(-1.0, 1.0, part == 11u);
+                    p += ag_rotate_axis(arm, axle, cs, sn) - arm;
+                }
+            } else {
+                if (part == 13u) {
+                    let axle = m.wheel[0].xyz;
+                    let axis = vec3<f32>(1.0, 0.0, 0.0);
+                    p = axle + ag_rotate_axis(p - axle, axis, cos(a.anim), sin(a.anim));
+                    n = ag_rotate_axis(n, axis, cos(a.anim), sin(a.anim));
+                }
+                let mesh = ag_meshes[m.meshes[lod]];
+                let axis = bitcast<vec3<f32>>(vec3<u32>(mesh.skeleton, mesh.joints, mesh.live_palette));
+                let pivot = m.driver_door.xyz;
+                p = pivot + ag_rotate_axis(p - pivot, axis, cos(a.steer), sin(a.steer));
+                n = ag_rotate_axis(n, axis, cos(a.steer), sin(a.steer));
+            }
         } else if (part > 0u && part < 9u) {
             let wheel = part;
             let wi = (wheel - 1u) % 4u;

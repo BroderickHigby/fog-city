@@ -1099,7 +1099,7 @@ fn ag_shade(in: AgOut) -> vec4<f32> {
         g.s.metal = 0.0;
         g.s.rough = sqrt(min(0.042 * 0.042 + min(0.5 * aaa_dn, 0.10), 1.0));
         g.m.flags = g.m.flags | F_THIN_GLASS;
-        g.m.thin_absorption = select(0.68, 0.84, is_tint);
+        g.m.thin_absorption = select(select(0.68, 0.84, is_tint), g.m.thin_absorption, g.m.thin_absorption > 0.0);
         sky_coat = 1.0;
         sky_coat_rough = g.s.rough;
     }
@@ -1141,7 +1141,7 @@ fn ag_shade(in: AgOut) -> vec4<f32> {
                 let base_spec = max(c.rgb - ff_g, vec3<f32>(0.0));
                 let tint_body = vec3<f32>(0.008, 0.015, 0.014) * max(lk_luma(live_env), 0.015);
                 let refl_col = mix(base_spec, live_env * fv_v * g.s.ao, 0.88) + tint_body * (1.0 - fv_v) + l_glint * (1.0 - fog_w);
-                let a_g = clamp(max(c.a, 0.35), 0.35, 0.98);
+                let a_g = select(clamp(max(c.a, 0.35), 0.35, 0.98), clamp(c.a, 0.04, 0.98), materials[in.material].thin_absorption > 0.0);
                 c = vec4<f32>(refl_col / a_g + ff_g, a_g);
             } else if (SF_AAA_CLOUD_REFL) {
                 let day_g = smoothstep(0.02, 0.16, look.sun.y);
