@@ -1,24 +1,28 @@
 // The Bay FM host heard over a car radio (owner, 2026-12-04: "it sounds too clear ... it needs to
 // sound like it's coming over the radio"). The recordings stay clean studio takes; this chain
-// colours them at playback: the narrow band of a dashboard speaker, a presence bump, the gentle
-// squash of a broadcast compressor and a little tube-like saturation, with a breath of static
-// under the voice while a line is on air. Web Audio only; RADIO_TONE holds every number.
+// colour them at playback: the band of a car speaker, a small presence bump, the gentle squash
+// of a broadcast compressor and a touch of saturation. The first version was narrower, harder
+// and had static under the voice; the owner found that "too overwhelming with the static"
+// (2026-12-04), and asked for "a little bit muffled, or like it's a little bit further away ... but not like
+// static", without making the host hard to understand. So the effect is light: the top is rolled
+// off, nothing is added, and the static is off (staticLevel 0 builds none).
+// Web Audio only; RADIO_TONE holds every number.
 export const RADIO_TONE = Object.freeze({
-  /** The band a small dashboard speaker passes, Hz. */
-  lowCutHz: 260,
-  highCutHz: 3600,
+  /** The band a car speaker passes, Hz. */
+  lowCutHz: 170,
+  highCutHz: 4200,
   /** The nasal presence of a radio voice: a peak here, dB. */
-  presenceHz: 1700,
-  presenceDb: 4,
+  presenceHz: 1800,
+  presenceDb: 2,
   /** Broadcast compression. */
-  thresholdDb: -26,
-  ratio: 6,
+  thresholdDb: -22,
+  ratio: 3,
   /** Saturation drive (1 is clean). */
-  drive: 2.2,
+  drive: 1.3,
   /** Level made up after the band loss, so the host is as loud as before. */
-  makeup: 0.8,
-  /** Static under the voice while a line is on air (a gain; the voice peaks near 1). */
-  staticLevel: 0.012,
+  makeup: 0.7,
+  /** Static under the voice while a line is on air (a gain; the voice peaks near 1). 0: none. */
+  staticLevel: 0,
 });
 
 /** The saturation curve: a soft tanh knee, normalised so full scale stays full scale. Pure. */
@@ -41,7 +45,7 @@ export function createRadioTone(context, out, tone = RADIO_TONE) {
     if (gain !== undefined) f.gain.value = gain;
     return f;
   };
-  // Two poles each side: a 24 dB an octave band, like a small speaker in a door.
+  // Two poles each side: a 24 dB an octave band, like a speaker in a door.
   const low1 = filter('highpass', tone.lowCutHz, 0.7), low2 = filter('highpass', tone.lowCutHz, 0.7);
   const high1 = filter('lowpass', tone.highCutHz, 0.7), high2 = filter('lowpass', tone.highCutHz, 0.7);
   const presence = filter('peaking', tone.presenceHz, 1, tone.presenceDb);
@@ -59,10 +63,10 @@ export function createRadioTone(context, out, tone = RADIO_TONE) {
   } else presence.connect(squash);
   low1.connect(low2); low2.connect(high1); high1.connect(high2); high2.connect(presence);
   squash.connect(makeup); last.connect(out);
-  // Static: looped noise in the same band, silent until a line is on air.
+  // Static (only when staticLevel is above 0): looped noise in the band, silent until on air.
   const hiss = context.createGain();
   hiss.gain.value = 0;
-  if (typeof context.createBuffer === 'function' && context.sampleRate) {
+  if (tone.staticLevel > 0 && typeof context.createBuffer === 'function' && context.sampleRate) {
     const buffer = context.createBuffer(1, Math.round(context.sampleRate * 2), context.sampleRate), data = buffer.getChannelData(0);
     let seed = 0x51ed270b;
     for (let i = 0; i < data.length; i++) { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; data[i] = seed / 2147483648 - 1; }
