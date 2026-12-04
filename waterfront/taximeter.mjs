@@ -43,6 +43,23 @@ export function controlSeconds(rules, pickup, drop) {
   return Math.ceil(seconds);
 }
 
+// A stop the guided driver makes for traffic or for people crossing costs it the braking and the pulling
+// away that a stop sign does, and its wait is free as a sign's is (journey.mjs updateFare, main.js
+// waitingFor). It cannot be counted at the booking, so the fare is given a sign's time when the cab comes to
+// a stand for it, once for each stop (the cab must have been going at RUNNING_MS since the last one).
+// (2026-12-04, the first Ride Along fare from the Marina start, 591 m against 68 s: with no traffic the guided
+// cab comes in with 4 s to spare, and stopping for a car turning out of Beach St at the jog on Scott St costs
+// it about 3 s of running clock, so a ride that touched nothing could pay less than its quote.)
+export const TRAFFIC_STOP_S = STOP_SIGN_S;
+const RUNNING_MS = 3;
+/** A guided fare given the time for a stop for traffic (`waiting`: main.js waitingFor) as the cab comes to stand for it. */
+export function creditTrafficStop(fare, waiting, speed) {
+  if (fare?.phase !== 'drop' || fare.manual || !fare.tripId) return fare;
+  if (Math.abs(speed) > RUNNING_MS) return fare.rolling ? fare : { ...fare, rolling: true };
+  if (!fare.rolling || (waiting !== 'traffic' && waiting !== 'crosswalk')) return fare;
+  return { ...fare, rolling: false, left: fare.left + TRAFFIC_STOP_S, trafficStops: (fare.trafficStops ?? 0) + 1 };
+}
+
 export const priceFare = fare => Math.max(0, fare.quoteCents - (fare.damageCents ?? 0)
   - Math.floor((fare.overdue ?? 0) * 50 + 1e-7));
 

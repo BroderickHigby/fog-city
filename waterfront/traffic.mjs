@@ -289,6 +289,8 @@ export const STANDOFF_SECONDS = 2;
 /** How far it backs off, at most, each time it meets the player's car so. */
 export const BACK_OFF_M = 5;
 const BACK_OFF_HOLD_S = 12;
+/** A player's car headed this nearly the traffic car's way (the cosine) is the head of its queue, not a standoff. */
+const QUEUE_ALIGNMENT = 0.7;
 /**
  * Is the player's car clear of the way the traffic car's own `path` (a route, in its lane) runs on ahead of
  * it, with room for the car's body?
@@ -318,7 +320,11 @@ function behind(c, o) {
  * the other lane, giving way to it by its heading, while the player's car (the guided cab) stands short of
  * the car's nose in its lane, and neither would ever move (Scott St and Beach St, 2026-12-04). Where the
  * player's car stands clear of the car's own lane ahead, the car backs straight off a few metres and waits
- * there until the player's car has gone by.
+ * there until the player's car has gone by. So it does where the player's car stands in its way crosswise or
+ * head-on (not headed its way, as the head of a queue would be): the two stand nose to nose or nose to side,
+ * each in the other's way, and the car is the one that gives. (Marina Blvd at Avila St, a car on Marina Blvd
+ * facing the cab turning into Avila St; Prado St at Scott St, a car coming up Scott St across the nose of
+ * the cab turning out of Prado St: 9 of 241 start timings of the first Ride Along fare from the Marina start.)
  */
 export function backsOff(v, c, player, dt) {
   if (v.backOff) {
@@ -331,7 +337,7 @@ export function backsOff(v, c, player, dt) {
     return 'hold';
   }
   const facing = Math.abs(player.speed ?? 0) < 0.3 && Math.abs(c.speed) < 0.3 && givesWay(c, player);
-  v.facing = facing && v.path && clearOfPath(c, player, v.path) ? (v.facing ?? 0) + dt : 0;
+  v.facing = facing && v.path && (clearOfPath(c, player, v.path) || Math.cos(player.heading - c.heading) < QUEUE_ALIGNMENT) ? (v.facing ?? 0) + dt : 0;
   if (v.facing <= STANDOFF_SECONDS) return false;
   v.backOff = { m: 0, t: 0 };
   return 'back';
@@ -450,6 +456,10 @@ export function followingSpeed(car, vehicles, requested = 17, way = null) {
         limit = Math.min(limit, bodyAcrossTheWay(car, v, way, Math.max(30, car.speed * 3.4 + 6)));
       // Crossing vehicles are relevant only while their bodies are still on a
       // collision course. A car that has cleared our lane can carry on.
+      // And only a car that gets there within CROSSING_HORIZON_S: a cab standing (or slow) is "at" the place
+      // where any car still far off down a cross street will cross its line, however long that car takes.
+      // (2026-12-04, Scott St at the Beach St jog, a few metres short of the corner: the guided cab stood
+      // for cars still 60 to 120 m off along Beach St, one after another, for up to 25 s.)
       const right = dx*cos+dz*sin;
       const lateralRate = Math.sin(other.heading-car.heading)*other.speed;
       if (along<0 || along>Math.max(30,car.speed*3.4+6) || Math.abs(lateralRate)<.75 || right*lateralRate>=0) continue;
@@ -457,7 +467,7 @@ export function followingSpeed(car, vehicles, requested = 17, way = null) {
       const leadAlong = Math.cos(other.heading-car.heading)*other.speed;
       const gapAtCrossing = along + leadAlong*arrival;
       const half = v.model.totalWidthM/2 + Math.abs(Math.sin(other.heading-car.heading))*v.model.lengthM/2+2.36;
-      if (arrival>0 && Math.abs(gapAtCrossing-car.speed*arrival)<half+3.5) {
+      if (arrival>0 && arrival<=CROSSING_HORIZON_S && Math.abs(gapAtCrossing-car.speed*arrival)<half+3.5) {
         const clearAfter = arrival+half/Math.abs(lateralRate)+.45;
         limit=Math.min(limit,Math.sqrt(2*3.8*Math.max(0,gapAtCrossing-4))+Math.max(0,leadAlong));
         if (clearAfter<.1) continue;

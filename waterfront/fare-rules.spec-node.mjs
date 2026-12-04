@@ -186,3 +186,55 @@ test('the guided driver, stopping at every sign, brings a fare in on its deadlin
   assert.equal(priceFare(after.fare), booked.quoteCents, 'with it the fare is paid in full');
   assert.ok(after.fare.left < 8, 'and the deadline is still a deadline: ' + after.fare.left.toFixed(1) + ' s to spare');
 });
+
+test('the guided driver, stopping for a car standing in its lane, is given a stop sign\'s time for the stop, once', async () => {
+  // (2026-12-04, the first Ride Along fare from the Marina start: 591 m against 68 s comes in with 4 s to spare
+  // on an empty street, and one stop for a car turning out of Beach St at the jog on Scott St cost the cab
+  // about 3 s of running clock: a ride that touched nothing paid less than its quote.)
+  const { creditTrafficStop, STOP_SIGN_S, TRAFFIC_STOP_S } = await import('./taximeter.mjs');
+  const { spawnCab, advanceCab, tourInput, fareTarget, DT } = await import('./journey.mjs');
+  const { followingSpeed } = await import('./traffic.mjs');
+  const { buildWorld } = await import('../src/sim/world.ts');
+  assert.equal(TRAFFIC_STOP_S, STOP_SIGN_S);
+  const flat = buildWorld([]);
+  const route = makeRoute({ edges: [{ id: 'e', name: 'Queue St', width: 11, lanes: 2, oneway: false, points: [[0, 0], [0, -900]] }], districts: [] });
+  const booked = startFare(route, 30, () => true);
+  const model = { totalWidthM: 1.96, lengthM: 4.65 };
+  // A car stands in the cab's lane `stops` metres past the pickup and drives off 3 s after the cab has stopped behind it.
+  function ride(credit, stops) {
+    let car = spawnCab(flat, route, 30), fare = { ...booked, tripId: 'trip' }, waits = 0;
+    const cars = stops.map((s, i) => ({ id: 'c' + i, model, state: { ...route.at(booked.pickup.s + s, route.lane(booked.pickup.s + s)), speed: 0 }, held: 0 }));
+    for (let t = 0; t < 60 * 200 && fareTarget(fare); t++) {
+      const pos = route.nearest(car.x, car.z), cruise = followingSpeed(car, cars, 17, { route, pos, lane: route.lane(pos.s) });
+      const waiting = fare.phase === 'drop' && cruise < 0.8 && Math.abs(car.speed) < 1 ? 'traffic' : null;
+      if (waiting) waits++;
+      for (const c of cars) {
+        if (waiting && c.held >= 0 && Math.hypot(c.state.x - car.x, c.state.z - car.z) < 12) c.held += DT;
+        if (c.held > 3) { c.held = -1; c.state.speed = 22; }
+        c.state.z -= c.state.speed * DT;
+      }
+      car = advanceCab(flat, car, tourInput(route, car, pos, fareTarget(fare), cruise, route.lane(pos.s)));
+      if (credit) fare = creditTrafficStop(fare, waiting, car.speed);
+      fare = updateFare(fare, car, DT, Boolean(waiting), true, false);
+    }
+    return { fare, waits };
+  }
+  const empty = ride(true, []), plain = ride(false, [200]), given = ride(true, [200]), twice = ride(true, [150, 300]);
+  assert.equal(priceFare(empty.fare), booked.quoteCents);
+  assert.equal(empty.fare.trafficStops, undefined, 'no stop, no time');
+  assert.ok(plain.waits > 120 && priceFare(plain.fare) < booked.quoteCents, 'without it the stop makes the ride late: ' + priceFare(plain.fare) + ' of ' + booked.quoteCents);
+  assert.equal(given.fare.trafficStops, 1);
+  assert.equal(priceFare(given.fare), booked.quoteCents, 'with it the fare is paid in full');
+  assert.equal(twice.fare.trafficStops, 2);
+  assert.equal(priceFare(twice.fare), booked.quoteCents);
+  assert.ok(twice.fare.left < 8, 'and the deadline is still a deadline: ' + twice.fare.left.toFixed(1) + ' s to spare');
+  // Standing on (the wait flickering as a car edges off) is one stop; a fare the player drives gets nothing.
+  let fare = { ...booked, phase: 'drop', tripId: 'trip', left: 30 };
+  for (const [waiting, speed] of [[null, 9], ['traffic', 0], [null, 0.5], ['traffic', 0], ['crosswalk', 0.2], [null, 2], ['traffic', 0]]) fare = creditTrafficStop(fare, waiting, speed);
+  assert.deepEqual([fare.trafficStops, fare.left], [1, 30 + STOP_SIGN_S]);
+  fare = creditTrafficStop(creditTrafficStop(fare, null, 9), 'crosswalk', 0);
+  assert.deepEqual([fare.trafficStops, fare.left], [2, 30 + 2 * STOP_SIGN_S]);
+  let driven = { ...booked, phase: 'drop', tripId: 'trip', left: 30, manual: true };
+  driven = creditTrafficStop(creditTrafficStop(driven, null, 9), 'traffic', 0);
+  assert.equal(driven.left, 30);
+});

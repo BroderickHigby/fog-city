@@ -3,7 +3,7 @@
 // node --test waterfront/traffic-following.spec-node.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { followingSpeed, givesWay, backsOff } from './traffic.mjs';
+import { followingSpeed, givesWay, backsOff, CROSSING_HORIZON_S, STANDOFF_SECONDS } from './traffic.mjs';
 import { makeRoute } from './route.mjs';
 import { advanceCab, spawnCab, tourInput, DT } from './journey.mjs';
 import { buildWorld } from '../src/sim/world.ts';
@@ -184,4 +184,49 @@ test('at the Beach St jog the guided cab never touches a car coming off Beach St
     }
   }
   assert.deepEqual(touched, []);
+});
+
+test('in the Beach St jog the guided cab drives on round the corner before a car still seconds off along Beach St gets there, and never touches it', () => {
+  // (2026-12-04, the first Ride Along fare from the Marina start: held a few metres short of the jog's south
+  // end, where Beach St from Pierce St comes in, the cab then stood for each car coming along Beach St 60 to
+  // 120 m off until it had gone by, for up to 25 s: the crossing check took a car any time off as about to
+  // cross the line of a cab standing that close to the corner.) The cab stands 7 m short of the corner and
+  // pulls away; a car comes along Pierce St and Beach St and turns into Scott St behind it, from 30 to 160 m off.
+  const corner = cabRoute.streets[2].s;
+  const carPath = streets(edge('c10449000'), edge('c2854000'), edge('c2855000'), edge('c11720000', true));
+  const turn = carPath.streets[3].s;
+  const waited = [], touched = [];
+  for (let away = 30; away <= 160; away += 10) {
+    const v = trafficCar(carPath, turn - away), s0 = corner - 7;
+    const cab = { rules: intersections.forRoute(cabRoute), rule: {}, car: { ...makeCar(0, 0, 0), ...cabRoute.at(s0, cabRoute.lane(s0)), speed: 0 } };
+    let round = null, there = null;
+    for (let t = 0; t < 60 * 30; t++) {
+      stepCar(v, cab.car, t);
+      stepCab(cab, [v], t);
+      if (touches(cab, v)) { touched.push(`${away} m off: ${(t / 60).toFixed(2)} s, ${cab.car.speed.toFixed(1)} m/s`); break; }
+      if (round === null && cabRoute.nearest(cab.car.x, cab.car.z).s > corner + 12) round = t / 60;
+      if (there === null && v.s > turn - 12) there = t / 60;
+    }
+    // (a car more than CROSSING_HORIZON_S off is no reason to stand: the cab is round first)
+    if (there >= CROSSING_HORIZON_S && !(round < Math.min(4, there))) waited.push(`${away} m off: round the corner at ${round?.toFixed(1)} s, the car there at ${there.toFixed(1)} s`);
+  }
+  assert.deepEqual(touched, []);
+  assert.deepEqual(waited, []);
+});
+
+test('a traffic car standing nose to nose, or nose to side, with the standing player\'s car in its way backs off; one behind it in its lane waits', () => {
+  // (Marina Blvd at Avila St and Prado St at Scott St, 2026-12-04: the car gave way to the guided cab, the cab
+  // stood short of the car, and neither ever moved.) The car stands heading north on its street; the player's
+  // car stands just ahead of it in its lane, facing it, across it, or headed its way (the head of its queue).
+  const path = makeRoute({ edges: [{ oneway: true, lanes: 1, width: 5, points: [[0, 100], [0, -300]] }], districts: [] });
+  const backs = (heading, ahead = 6) => {
+    const c = { ...path.at(100, path.lane(100)), speed: 0 }, v = { path, state: c };
+    const player = { ...path.at(100 + ahead, path.lane(100 + ahead)), heading, speed: 0 };
+    for (let t = 0; t < 60 * (STANDOFF_SECONDS + 1); t++) if (backsOff(v, c, player, DT) === 'back') return t / 60;
+    return null;
+  };
+  const after = { 'nose to nose': backs(Math.PI), 'across it': backs(Math.PI / 2, 4.2), 'askew, facing it': backs(Math.PI * 0.8) };
+  for (const [name, t] of Object.entries(after)) assert.ok(t > STANDOFF_SECONDS - 0.1 && t < STANDOFF_SECONDS + 0.1, `${name}: ${t}`);
+  assert.equal(backs(0), null, 'the head of its queue');
+  assert.equal(backs(0.3), null, 'the head of its queue, a little askew');
 });
