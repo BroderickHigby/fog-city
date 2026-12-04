@@ -38,13 +38,28 @@ async function startRelay(): Promise<void> {
 }
 const health = async (): Promise<Record<string, number>> => (await (await fetch(`http://127.0.0.1:${RELAY_PORT}/health`)).json()) as Record<string, number>;
 
+/**
+ * The city is up. Two SwiftShader cities boot at once here while a second worker runs its own, so a
+ * boot that takes 60 s alone was still going at 150 s on a GitHub runner (2026-12-04): the wait is
+ * long, and a boot that fails says so at once with the screen's own message.
+ */
+async function ready(page: Page): Promise<void> {
+  const failed = await page.waitForFunction(() => {
+    if ((window as unknown as NetWindow).__fogcity?.ready === true) return "ready";
+    const hud = document.getElementById("hud")?.textContent ?? "";
+    return hud.startsWith("Failed to start") ? hud : false;
+  }, null, { timeout: 420_000 });
+  const value = await failed.jsonValue();
+  if (value !== "ready") throw new Error(`the city did not start: ${value}`);
+}
+
 async function open(context: BrowserContext, query = ""): Promise<Page> {
   const page = await context.newPage();
   const problems: string[] = [];
   page.on("pageerror", (e) => problems.push(e.message));
   (page as Page & { problems?: string[] }).problems = problems;
   await page.goto(`/?world=sf&gfx=default&pr=0.5&radius=250&relay=${encodeURIComponent(RELAY)}${query}`);
-  await page.waitForFunction(() => (window as unknown as NetWindow).__fogcity?.ready === true, null, { timeout: 150_000 });
+  await ready(page);
   await page.waitForFunction(() => (window as unknown as NetWindow).__fogcityNet?.available === true, null, { timeout: 30_000 });
   return page;
 }
@@ -56,7 +71,8 @@ const cityXp = (page: Page) => net(page, (_n, city) => ((city.ext.progression as
 
 test.describe("online Bot Sweep", () => {
   test.describe.configure({ mode: "serial" });
-  test.setTimeout(900_000);
+  // Four city boots (two browsers, then a reload each) at up to 7 minutes apiece, plus the match.
+  test.setTimeout(2_100_000);
   test.beforeAll(async () => { if (worldExists("sf")) await startRelay(); });
   test.afterAll(async () => { relay?.kill("SIGINT"); relay = null; }); // SIGTERM would drain for RELAY_DRAIN_SECONDS
 
@@ -152,7 +168,7 @@ test.describe("online Bot Sweep", () => {
 
       // Player 2 reloads mid-match: same seat, same player id, back in the running match.
       await b.reload();
-      await b.waitForFunction(() => (window as unknown as NetWindow).__fogcity?.ready === true, null, { timeout: 150_000 });
+      await ready(b);
       await waitNet(b, `n.info()?.phase === "match" && n.info()?.playerId === "p2" && n.match() !== null`, 120_000);
       await waitNet(a, `n.info()?.members.every((m) => m.connected)`);
       // Both browsers agree with the relay: no hash mismatch was ever reported.
@@ -172,7 +188,7 @@ test.describe("online Bot Sweep", () => {
 
       // A reload in the results: the city comes back from its autosave and is not paid again.
       await a.reload();
-      await a.waitForFunction(() => (window as unknown as NetWindow).__fogcity?.ready === true, null, { timeout: 150_000 });
+      await ready(a);
       await waitNet(a, `n.info()?.phase === "results" && n.settlements().length > 0`, 120_000);
       expect((await net(a, (n) => n.settlements())).map((s) => s.status)).toEqual(["already"]);
       expect(await cityXp(a)).toBe(xpBefore + settlement.xp);
@@ -329,7 +345,7 @@ test.describe("online Bot Sweep", () => {
   test("without a relay the game boots single-player with no lobby", async ({ page }) => {
     gateWorld("sf");
     await page.goto(`/?world=sf&gfx=default&pr=0.5&radius=250`);
-    await page.waitForFunction(() => (window as unknown as NetWindow).__fogcity?.ready === true, null, { timeout: 150_000 });
+    await ready(page);
     expect(await page.evaluate(() => (window as unknown as NetWindow).__fogcityNet?.available)).toBe(false);
     await expect(page.getByRole("button", { name: "Play with friends" })).toHaveCount(0);
     const tick = await page.evaluate(() => (window as unknown as NetWindow).__fogcity!.state().tick);
