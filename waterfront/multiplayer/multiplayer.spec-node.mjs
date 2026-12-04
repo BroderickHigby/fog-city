@@ -1,0 +1,246 @@
+// Live multiplayer, the parts with no three.js and no DOM: the messages, where the room server is,
+// another car between its messages, the connection, the account kept on this device, and this
+// player's part in a race.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { MP, cleanPose, cleanRoomCode, decode, encode, isOpenRoom, makeRoomCode, ordinal, packPose, raceTime, unpackPose } from './protocol.mjs';
+import { multiplayerSetup } from './setup.mjs';
+import { SMOOTH, createTrack } from './smooth.mjs';
+import { createLink } from './link.mjs';
+import { createIdentity } from './identity.mjs';
+import { HZ, LIVE, createLiveRace, liveStandings } from './live-race.mjs';
+
+test('a pose survives the wire to the centimetre, and nonsense is not a pose', () => {
+  const car = { x: 123.4567, y: 2.345, z: -987.654, heading: 1.23456, speed: 12.345, lateral: -0.51, pitch: 0.0123, roll: -0.2 };
+  const back = unpackPose(decode(encode({ t: 'p', s: packPose(car, 0.333) })).s);
+  assert.deepEqual(back, { x: 123.46, y: 2.35, z: -987.65, heading: 1.235, speed: 12.3, lateral: -0.5, pitch: 0.012, roll: -0.2, steer: 0.33 });
+  assert.equal(cleanPose([1, 2, 3]), null);
+  assert.equal(cleanPose([1, 2, 3, 4, 5, 6, 7, 8, NaN]), null);
+  assert.equal(cleanPose([1e6, 2, 3, 4, 5, 6, 7, 8, 9]), null);
+  assert.equal(cleanPose('x'), null);
+  assert.equal(decode('{"no":"type"}'), null);
+  assert.equal(decode('x'.repeat(MP.maxBytes + 1)), null);
+  assert.equal(decode('[1]'), null);
+});
+
+test('room codes: typed loosely, read strictly; made codes are never an open room\'s', () => {
+  assert.equal(cleanRoomCode(' qu-ake '), 'QUAKE');
+  assert.equal(cleanRoomCode('ab'), null);
+  assert.equal(cleanRoomCode(null), null);
+  assert.ok(isOpenRoom('OPEN3') && !isOpenRoom('OPENX') && !isOpenRoom('QUAKE'));
+  let k = 0;
+  const code = makeRoomCode(() => (k++ % 31) / 31);
+  assert.match(code, /^[A-Z2-9]{5}$/);
+  assert.equal(raceTime(62_456), '1:02.46');
+  assert.deepEqual([1, 2, 3, 4, 11, 22].map(ordinal), ['1st', '2nd', '3rd', '4th', '11th', '22nd']);
+});
+
+test('where the room server is: a hosted page by its meta tag, this machine only when asked', () => {
+  const hosted = { hostname: 'dev.example', origin: 'https://dev.example' }, local = { hostname: '127.0.0.1', origin: 'http://127.0.0.1:5173' };
+  assert.deepEqual(multiplayerSetup('', null, hosted), { on: false, base: null, room: null });
+  assert.deepEqual(multiplayerSetup('', '', hosted), { on: false, base: null, room: null });
+  assert.deepEqual(multiplayerSetup('?room=quake', 'same-origin', hosted), { on: true, base: 'https://dev.example', room: 'QUAKE' });
+  assert.deepEqual(multiplayerSetup('', 'https://rooms.example/x', hosted), { on: true, base: 'https://rooms.example', room: null });
+  assert.equal(multiplayerSetup('', 'http://rooms.example', hosted).on, false);
+  assert.equal(multiplayerSetup('?mp=0', 'same-origin', hosted).on, false);
+  // (a shared link cannot point a hosted page at someone else's server)
+  assert.equal(multiplayerSetup('?mpUrl=https://evil.example', 'same-origin', hosted).base, 'https://dev.example');
+  assert.equal(multiplayerSetup('', 'same-origin', local).on, false);
+  assert.deepEqual(multiplayerSetup('?mp=1', null, local), { on: true, base: 'http://127.0.0.1:8790', room: null });
+  assert.equal(multiplayerSetup('?mp=1&mpUrl=http://127.0.0.1:9000', null, local).base, 'http://127.0.0.1:9000');
+  assert.equal(multiplayerSetup('?mp=1&mpUrl=https://rooms.example', null, local).base, 'http://127.0.0.1:8790');
+});
+
+test('another car is drawn between its messages, a moment in the past, whatever the two clocks say', () => {
+  const track = createTrack();
+  const pose = (x, heading = Math.PI / 2) => ({ x, y: 0, z: 0, heading, speed: 15, lateral: 0, pitch: 0, roll: 0, steer: 0 });
+  assert.equal(track.sample(0), null);
+  // (the sender's clock is 1,000,000 ms off this one; messages take 40 ms, one takes 90)
+  const skew = 1_000_000, late = [40, 40, 90, 40, 40];
+  for (let i = 0; i < 5; i++) track.push(skew + i * 66, pose(i), 0, i * 66 + late[i]);
+  // at local 264 + 40 = 304: drawn at sender time 4*66 - 140 = 124 -> between place 1 (66) and 2 (132)
+  const at = track.sample(304);
+  assert.ok(Math.abs(at.x - (1 + (124 - 66) / 66)) < 1e-9);
+  assert.equal(at.stale, false);
+  // past the newest place the car runs on along its heading (east), then stands
+  const on = track.sample(304 + SMOOTH.delayMs + 100);
+  assert.ok(Math.abs(on.x - (4 + 15 * 0.1)) < 1e-6 && on.speed === 15);
+  const stood = track.sample(304 + 5000);
+  assert.ok(Math.abs(stood.x - (4 + 15 * SMOOTH.runOnMs / 1000)) < 1e-6 && stood.speed === 0 && stood.stale);
+});
+
+test('a heading turns the short way round, a reset is a jump, and the room\'s first word stands still', () => {
+  const pose = (x, heading) => ({ x, y: 0, z: 0, heading, speed: 0, lateral: 0, pitch: 0, roll: 0, steer: 0 });
+  const track = createTrack();
+  track.push(0, pose(50, 1), 2, 10);
+  assert.deepEqual([track.sample(5000).x, track.sample(5000).stale, track.sample(5000).f], [50, true, 2]);
+  track.push(1000, pose(0, Math.PI - 0.1), 0, 1000);
+  track.push(1100, pose(1, -Math.PI + 0.1), 0, 1100);
+  const mid = track.sample(1050 + SMOOTH.delayMs);
+  assert.ok(Math.abs(Math.abs(mid.heading) - Math.PI) < 1e-9);
+  track.push(1200, pose(500, 0), 0, 1200);
+  assert.equal(track.sample(1150 + SMOOTH.delayMs).x, 500);
+});
+
+function fakeSockets() {
+  const made = [];
+  class Socket {
+    constructor(url) { this.url = url; this.sent = []; made.push(this); }
+    send(text) { this.sent.push(JSON.parse(text)); }
+    close(code) { this.closedWith = code; }
+    open() { this.onopen?.(); }
+    say(m) { this.onmessage?.({ data: JSON.stringify(m) }); }
+    drop(code = 1006) { this.onclose?.({ code, reason: '' }); }
+  }
+  return { Socket, made };
+}
+
+test('the connection says hello, keeps the room\'s clock, and comes back after a drop but not after "full"', () => {
+  const { Socket, made } = fakeSockets();
+  let t = 1000;
+  const timers = [], statuses = [], welcomes = [];
+  const link = createLink({ url: 'ws://x/mp/room/QUAKE', hello: () => ({ session: 'tok', car: 'taxi' }), WebSocketImpl: Socket, now: () => t,
+    setTimer: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimer() {}, setRepeat: () => 0, clearRepeat() {},
+    on: { status: (s, d) => statuses.push([s, d?.final ?? null]), welcome: (m) => welcomes.push(m) } });
+  made[0].open();
+  assert.deepEqual(made[0].sent[0], { t: 'hello', v: 1, session: 'tok', car: 'taxi' });
+  assert.equal(link.send({ t: 'honk' }), false);
+  made[0].say({ t: 'welcome', you: 0, now: 501_000 });
+  assert.equal(link.status, 'open');
+  assert.equal(link.serverNow(), 501_000);
+  // the ping sent at 1000 comes back at 1080: the room's clock read 500,050 at the half-way point
+  t = 1080;
+  made[0].say({ t: 'pong', c: 1000, now: 500_050 });
+  assert.equal(link.serverNow(), 1080 + (500_050 - 1040));
+  assert.equal(link.rtt, 80);
+  assert.equal(link.send({ t: 'honk' }), true);
+  made[0].drop();
+  assert.deepEqual(statuses.at(-1), ['closed', false]);
+  assert.equal(timers.at(-1).ms, 500);
+  timers.at(-1).fn();
+  made[1].open();
+  made[1].say({ t: 'err', code: 'full', message: 'That room is full.' });
+  made[1].drop(4003);
+  assert.deepEqual(statuses.at(-1), ['closed', true]);
+  assert.equal(made.length, 2);
+  assert.equal(welcomes.length, 1);
+});
+
+test('the account on this device: made once, kept, renamed, and turned into a Google account', async () => {
+  const calls = [];
+  const kept = new Map();
+  const storage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) };
+  const answers = [
+    { token: 't1', guest: { id: 'g', secret: 's' }, account: { id: 'a', name: 'FogRunner-0001', signedIn: false, stats: {} } },
+    { token: 't2', account: { id: 'a', name: 'FogRunner-0001', signedIn: false, stats: {} } },
+    { account: { id: 'a', name: 'Karl', signedIn: false, stats: {} } },
+    { token: 't3', account: { id: 'a', name: 'Karl', signedIn: true, stats: {} } },
+  ];
+  const fetch = async (url, init) => { calls.push({ url, method: init.method, body: init.body ? JSON.parse(init.body) : null, auth: init.headers.authorization ?? null }); return { ok: true, status: 200, json: async () => answers[calls.length - 1] }; };
+  const id = createIdentity({ base: 'https://rooms.example', storage, fetch });
+  assert.equal(id.account, null);
+  assert.equal((await id.start()).account.name, 'FogRunner-0001');
+  assert.deepEqual(calls[0].body, {});
+  const again = createIdentity({ base: 'https://rooms.example', storage, fetch });
+  assert.equal(again.account.id, 'a');
+  await again.start();
+  assert.deepEqual(calls[1].body, { token: 't1', guest: { id: 'g', secret: 's' } });
+  assert.equal((await again.rename('Karl')).account.name, 'Karl');
+  assert.deepEqual([calls[2].method, calls[2].auth], ['PATCH', 'Bearer t2']);
+  assert.equal((await again.google('google-credential')).account.signedIn, true);
+  assert.equal(calls[3].body.google, 'google-credential');
+  // (a Google account is not opened by the guest key any more: the device forgets it)
+  assert.equal(JSON.parse(kept.get('fogcity.mp.v1')).guest, undefined);
+  const down = createIdentity({ base: 'https://rooms.example', storage: null, fetch: async () => { throw Error('offline'); } });
+  assert.deepEqual(await down.start(), { offline: true });
+});
+
+/** A straight course east along z = 0: the line at 100 m, the finish at 1,100 m, one gate at 500 m. */
+function straightCourse() {
+  const route = {
+    at: (s, offset = 0) => ({ x: s, z: offset, heading: Math.PI / 2 }),
+    lane: () => 0,
+    street: () => ({ width: 14, oneway: false }),
+    nearest: (x, z) => ({ s: x, dist: Math.abs(z) }),
+  };
+  return { id: 'straight', route, start: 100, finish: 1100, gates: [500], closed: false };
+}
+
+function raceSetup() {
+  const sent = [], placed = [];
+  let now = 0, released = 0, built = false;
+  const course = straightCourse();
+  const live = createLiveRace({ courseOf: (id) => (id === 'straight' ? course : null), send: (m) => { sent.push(m); return true; }, serverNow: () => now,
+    place: (pose, c) => { placed.push({ pose, c }); return true; }, release: () => { released++; }, ready: () => built });
+  live.setMe(2);
+  return { live, sent, placed, course, setNow: (t) => { now = t; }, setBuilt: (b) => { built = b; }, released: () => released };
+}
+
+test('a race from this player\'s seat: put on the grid, held to the green light, counted to the line', () => {
+  const { live, sent, placed, setNow, setBuilt, released } = raceSetup();
+  live.onRace({ phase: 'gather', id: 1, course: 'straight', in: [0], out: [] });
+  assert.equal(live.held(), false);
+  live.onRace({ phase: 'grid', id: 1, course: 'straight', entrants: [0, 2], grid: { 0: 0, 2: 1 }, ready: [] });
+  // (slot 1: the front row's right, 4 m behind the line)
+  assert.deepEqual(placed[0].pose, { x: 96, z: 1.8, heading: Math.PI / 2, y: 0 });
+  assert.ok(live.held() && live.racing());
+  let car = { x: 96, z: 1.8, heading: Math.PI / 2, speed: 0 };
+  for (let i = 0; i < LIVE.settle + 5; i++) live.tick(car);
+  assert.equal(sent.length, 0); // (the streets are not built yet)
+  setBuilt(true);
+  live.tick(car);
+  assert.deepEqual(sent, [{ t: 'race', a: 'ready' }]);
+  live.onRace({ phase: 'countdown', id: 1, course: 'straight', entrants: [0, 2], grid: { 0: 0, 2: 1 }, goAt: 5000, done: [] });
+  setNow(2000);
+  live.tick(car);
+  assert.ok(live.held());
+  assert.equal(live.countdown(), 3);
+  assert.deepEqual(live.reset(), placed[0].pose);
+  setNow(5000);
+  live.tick(car);
+  assert.equal(live.held(), false);
+  // 20 m/s east: over the line 1,004 m on, at 50.2 s
+  let ticks = 1;
+  while (!sent.some((m) => m.a === 'finish') && ticks < 5000) { car = { ...car, x: car.x + 20 / HZ, speed: 20 }; live.tick(car); ticks++; }
+  const finish = sent.find((m) => m.a === 'finish');
+  assert.ok(Math.abs(finish.ms - 50_200) <= 40, String(finish.ms));
+  assert.equal(live.racing(), false);
+  assert.equal(live.clock(), finish.ms / 1000);
+  assert.equal(released(), 0);
+  live.onRace({ phase: 'result', id: 1, course: 'straight', rows: [] });
+  assert.equal(released(), 1);
+});
+
+test('a race this player is not in changes nothing; a dropped connection or an unknown course lets the car go', () => {
+  const { live, sent, placed, released } = raceSetup();
+  live.onRace({ phase: 'grid', id: 1, course: 'straight', entrants: [0, 1], grid: { 0: 0, 1: 1 }, ready: [] });
+  assert.equal(placed.length, 0);
+  assert.equal(live.held(), false);
+  assert.equal(live.reset(), undefined);
+  live.onRace({ phase: 'grid', id: 2, course: 'nowhere', entrants: [2], grid: { 2: 0 }, ready: [] });
+  assert.deepEqual(sent, [{ t: 'race', a: 'quit' }]);
+  live.onRace({ phase: 'grid', id: 3, course: 'straight', entrants: [2], grid: { 2: 0 }, ready: [] });
+  assert.ok(live.held());
+  live.drop();
+  assert.equal(live.held(), false);
+  assert.equal(released(), 1);
+});
+
+test('R in a race puts the car back on the course behind its last counted metre, rolling', () => {
+  const { live, setNow } = raceSetup();
+  live.onRace({ phase: 'grid', id: 1, course: 'straight', entrants: [2], grid: { 2: 0 }, ready: [] });
+  live.onRace({ phase: 'racing', id: 1, course: 'straight', entrants: [2], grid: { 2: 0 }, goAt: 0, done: [] });
+  setNow(10);
+  let car = { x: 96, z: -1.8, heading: Math.PI / 2, speed: 30 };
+  for (let i = 0; i < 120; i++) { car = { ...car, x: car.x + 0.5 }; live.tick(car); }
+  // (off into a side street: the metres stop counting)
+  for (let i = 0; i < 60; i++) { car = { ...car, z: car.z - 2 }; live.tick(car); }
+  const p = live.reset();
+  assert.ok(Math.abs(p.x - (156 - 15)) < 1 && p.z === 0 && p.speed >= 12, JSON.stringify(p));
+  assert.equal(live.metre(), 156);
+});
+
+test('standings: the cars over the line by time, then the rest by metre', () => {
+  const rows = liveStandings([{ i: 0, name: 'Ana', metre: 900 }, { i: 1, name: 'Ben', metre: 1200 }, { i: 2, name: 'Cy', metre: 1500 }, { i: 3, name: 'Di', metre: null }], [{ i: 0, name: 'Ana', ms: 61_000 }]);
+  assert.deepEqual(rows.map((r) => [r.place, r.name]), [[1, 'Ana'], [2, 'Cy'], [3, 'Ben'], [4, 'Di']]);
+});
