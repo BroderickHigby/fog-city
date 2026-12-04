@@ -19,6 +19,11 @@
 //!   at half resolution, a light grey wash); the film keeps the screen-space
 //!   reflection, the unified environment and its streaks, as before the trace.
 //!   Near-mirror water (puddles, ponds) stays traced.
+//! - **Canopy** (`PART_CANOPY`, canopy.rs; surfaces_ao.wgsl / surfaces_ao_gi.wgsl at
+//!   their stores): the trees' crowns hide the sky of what stands under them, in a
+//!   256 m map round the eye the props' runtime rasters from the resident tiles'
+//!   crowns (eo-app props/canopy_feed.rs); where the screen-space occlusion finds the
+//!   crown too, the stronger of the two.
 //!
 //! `EO_LIGHT_BALANCE_PARTS` (a bitmask, default every part) picks the parts for
 //! diagnosis; the judged switch turns on all of them. Off, nothing of it is
@@ -36,8 +41,10 @@ pub const SWITCH_OFF: &str = "--no-light-balance";
 pub const PART_GROUND: u32 = 1;
 /// The trace kept off the wet film (look_light.wgsl).
 pub const PART_WET: u32 = 2;
+/// The crowns over the ground (canopy.rs).
+pub const PART_CANOPY: u32 = 4;
 /// Every part.
-pub const PARTS_ALL: u32 = PART_GROUND | PART_WET;
+pub const PARTS_ALL: u32 = PART_GROUND | PART_WET | PART_CANOPY;
 
 /// The roughest water the trace still takes on wet ground: near-mirror puddles
 /// and ponds. The renderer's own near-mirror threshold, the one its traced glass
@@ -167,10 +174,11 @@ mod tests {
             ("city, plane levels", look::city_shader_source_with(crate::ambient::ShaderLevels::Plane)),
             ("far layer", look::city_shader_source_far()),
             ("props", look::props_city_base_source()),
+            ("occlusion", look::ao_shader_source()),
         ]
     }
 
-    const MINE: [&str; 5] = ["LB_PARTS", "amb_lb_keep", "lb_wet_film", "LIGHT_BALANCE", "light_balance"];
+    const MINE: [&str; 8] = ["LB_PARTS", "amb_lb_keep", "lb_wet_film", "LIGHT_BALANCE", "light_balance", "ao_canopy", "lb_cn", "cn_map"];
 
     #[test]
     fn off_compiles_nothing_in_and_the_shaders_are_todays() {
@@ -197,8 +205,14 @@ mod tests {
             let f = ShaderFeatures { light_balance: true, ..base };
             look::with_shader_features(f, || {
                 for (label, src) in shaders() {
-                    assert!(src.contains("const LB_PARTS: u32"), "{name} {label}: the constants");
-                    assert!(src.contains("amb_lb_keep"), "{name} {label}: the ground's part");
+                    if label == "occlusion" {
+                        // the crowns' map and its fold at the occlusion pass's (and the gather's) stores
+                        assert!(src.contains("@binding(9) var cn_map") && src.contains("fn ao_canopy("), "{name} {label}: the canopy");
+                        assert_eq!(src.matches("let lb_cn = ao_canopy(").count(), if f.screen_gi { 2 } else { 1 }, "{name} {label}");
+                    } else {
+                        assert!(src.contains("const LB_PARTS: u32"), "{name} {label}: the constants");
+                        assert!(src.contains("amb_lb_keep"), "{name} {label}: the ground's part");
+                    }
                     validate(&format!("{name} {label} on"), &src);
                 }
                 let city = look::city_shader_source();
@@ -232,7 +246,7 @@ mod tests {
             }
             out
         };
-        for file in [include_str!("ambient.wgsl"), include_str!("look_light.wgsl")] {
+        for file in [include_str!("ambient.wgsl"), include_str!("look_light.wgsl"), include_str!("surfaces_ao.wgsl"), include_str!("surfaces_ao_gi.wgsl")] {
             let off = look::with_shader_features(ShaderFeatures::ALL, || look::sf_select(file));
             assert_eq!(look::with_shader_features(ShaderFeatures::ALL, || look::sf_select(&strip(file))), off);
             assert!(!strip(file).contains("LIGHT_BALANCE"));

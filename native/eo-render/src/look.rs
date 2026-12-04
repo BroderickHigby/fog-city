@@ -1304,6 +1304,8 @@ pub struct LookGpu {
     ao_bgl: wgpu::BindGroupLayout,
     /// (`--sun-bounce`) the occlusion pass has the sun bounce compiled in: its binding 5 is the far sun map.
     ao_sun: bool,
+    /// (`--light-balance`, canopy.rs) the crowns' map round the eye, bound at 9 and 10 when compiled in.
+    canopy: Option<crate::canopy::CanopyGpu>,
     /// (`--screen-gi`) the gather and its filter, when compiled in.
     ao_gi: Option<AoGiPipelines>,
     ao_sampler: wgpu::Sampler,
@@ -3577,10 +3579,11 @@ pub fn ao_shader_source() -> String {
             s.push_str("var<private> sb_near_m: f32 = AO_RADIUS_M;\nvar<private> sb_samples: i32 = 0;\nconst SB_SAMPLES_WITH_HISTORY: i32 = 0;\n");
         }
     }
+    s.push_str(&crate::canopy::wgsl()); // (`--light-balance`) the crowns over the ground (canopy.rs), with the switch only
     if shader_features().screen_gi {
         // (`--screen-gi`) the gather (eo-look `screen_gi`'s constants).
         s.push_str(&gi_constants());
-        s.push_str(include_str!("surfaces_ao_gi.wgsl"));
+        s.push_str(&sf_select(include_str!("surfaces_ao_gi.wgsl")));
     }
     s
 }
@@ -3940,6 +3943,11 @@ impl LookGpu {
             // (`--sun-bounce`) the far sun map (ring 1's layer read with textureLoad).
             ao_entries.push(entry(5, cs, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Depth, view_dimension: wgpu::TextureViewDimension::D2Array, multisampled: false }));
         }
+        // (`--light-balance`, canopy.rs) the crowns' map and its params, in the gather's layout too.
+        let canopy = crate::canopy::compiled().then(|| crate::canopy::CanopyGpu::new(device));
+        if canopy.is_some() {
+            crate::canopy::CanopyGpu::layout_entries(&mut ao_entries);
+        }
         let ao_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("ao-bgl"), entries: &ao_entries });
         let ao_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("ao-layout"), bind_group_layouts: &[Some(&ao_bgl)], immediate_size: 0 });
         let ao_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -4192,6 +4200,7 @@ impl LookGpu {
             ao_pipeline,
             ao_bgl,
             ao_sun,
+            canopy,
             ao_gi,
             ao_sampler,
             ao_dummy,
@@ -4485,6 +4494,9 @@ impl LookGpu {
                 if let Some(f) = far.as_ref() {
                     entries.push(wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(f) });
                 }
+                if let Some(c) = self.canopy.as_ref() {
+                    c.bind_entries(&mut entries); // (`--light-balance`) the crowns' map
+                }
                 entries.push(wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&g.hist) });
                 entries.push(wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(&g.hist_z) });
                 entries.push(wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::Sampler(&self.ao_sampler) });
@@ -4531,6 +4543,9 @@ impl LookGpu {
             if let Some(f) = far.as_ref() {
                 entries.push(wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(f) });
             }
+            if let Some(c) = self.canopy.as_ref() {
+                c.bind_entries(&mut entries); // (`--light-balance`) the crowns' map
+            }
             let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("ao-bg"), layout: &self.ao_bgl, entries: &entries });
             t.bind = Some((dt.clone(), ht.clone(), bg));
         }
@@ -4559,6 +4574,12 @@ impl LookGpu {
     pub fn ao_bytes(&self) -> u64 {
         // (`--screen-gi`) + the scratch target and the history (8 + 8 + 4 bytes a texel).
         self.ao.lock().unwrap().as_ref().map(|t| t.size.0 as u64 * t.size.1 as u64 * (8 + 4 + if t.gi.is_some() { 20 } else { 0 })).unwrap_or(0)
+    }
+
+    /// (`--light-balance`) the crowns' map round the eye (canopy.rs), when compiled in: eo-app
+    /// writes it (props/canopy_feed.rs) as the props' tiles and the eye move.
+    pub fn canopy(&self) -> Option<&crate::canopy::CanopyGpu> {
+        self.canopy.as_ref()
     }
 
     /// Group 1 of the city pipelines.

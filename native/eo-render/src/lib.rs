@@ -74,6 +74,7 @@ pub mod window_optics; // the playable house's traced window optics (`--house-wi
 pub mod rooms;
 pub mod hybrid_rooms; // (`--hybrid-rooms`) Stage 2 Tier A real instanced 3D interior rooms
 pub mod light_balance; // (`--light-balance`) indirect light of the right amount and kind
+pub mod canopy; // (`--light-balance`) the trees' crowns over the ground, for the occlusion pass
 pub mod rt_composite; // the ray-traced passes' G-buffer and deferred composite (`--rt-gi`, `--rt-reflect`, `--rt-shadows`)
 pub mod rt_gi; // ray-traced one-bounce diffuse light (`--rt-gi`)
 pub mod rt_reflect; // ray-traced reflections (`--rt-reflect`)

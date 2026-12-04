@@ -18,6 +18,7 @@ mod hill_rock; // the hill rock's mid ring past the props tiles
 pub(crate) mod vegetation; // the Golden Gate's coastal trees, ground cover and hill rock on the props tiles
 pub(crate) mod ground_plants; // (`--basin-plants` .. `--wall-ivy`) the street's ground plants in the fine cells
 pub(crate) mod lidar_trees; // (`--no-lidar-trees`) the hill parks' trees from the USGS 3DEP lidar (eo-hills trees)
+mod canopy_feed; // (`--light-balance`) the trees' crowns for the occlusion pass's map (eo-render canopy.rs)
 
 use eo_props::{Live, Model, ParkedCar, PropsWorld, TilePlacement};
 use eo_render::props::{EMPTY, GpuLampLight, GpuPropInstance, GpuWireSeg, INSTANCE_CAPACITY, LAMP_CAPACITY, LIGHT_CAPACITY, WIRE_CAPACITY};
@@ -1806,6 +1807,7 @@ impl PropsRuntime {
             renderer.look.sky.set_props_tiles(&ctx.queue, self.slots.iter().filter(|(_, s)| matches!(s, Slot::Resident { .. })).map(|(k, _)| *k));
             self.tiles_dirty = false;
         }
+        canopy_feed::pump(ctx, &renderer.look, eye); // (`--light-balance`) the crowns' map round the eye
         if self.light_count_written != Some(lend) {
             gpu.set_light_count(&ctx.queue, lend);
             self.light_count_written = Some(lend);
@@ -2544,6 +2546,7 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
     };
     // (`--tree-impostors`) the far trees this tile settles, from its tree props as they stand
     let far = if p2.eztree { far_patches(facts, &props, &settled) } else { vec![] };
+    canopy_feed::record(key, &facts.tree_dims, &props); // (`--light-balance`) its crowns, as they stand
     let signal_hw = facts.signal_poles.as_ref().map(|d| eo_props::signal_poles::hardware(&props, &fittings, d, &hw_options));
     for (pi, p) in props.iter().enumerate() {
         // the walk's kinds (hydrants ... signal cabinets) are `--no-furniture`'s.

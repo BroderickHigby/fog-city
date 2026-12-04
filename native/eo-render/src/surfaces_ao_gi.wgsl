@@ -235,6 +235,12 @@ fn ao_gi_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         vis = 1.0;
     }
     vis = 1.0 - AO_INTENSITY * (1.0 - vis);
+// sf:LIGHT_BALANCE+
+    // (`--light-balance`, canopy.rs) the crowns over the point, as in `ao_main`.
+    let lb_cn = ao_canopy(world, N);
+    vis = min(vis, 1.0 - lb_cn.w);
+    sun_b = sun_b + lb_cn.rgb;
+// sf:end
     gi_store(hp, vec4<f32>(bounce + sun_b, vis), world);
 }
 

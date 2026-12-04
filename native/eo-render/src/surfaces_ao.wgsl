@@ -272,5 +272,13 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         vis = 1.0;
     }
     vis = 1.0 - AO_INTENSITY * (1.0 - vis);
+// sf:LIGHT_BALANCE+
+    // (`--light-balance`, canopy.rs) the crowns over the point: the sky they hide (where the
+    // search above found the crown too, the stronger of the two, not their product) and the
+    // sun they scatter down through their leaves on its bounce.
+    let lb_cn = ao_canopy(P + look.cam_pos.xyz, N);
+    vis = min(vis, 1.0 - lb_cn.w);
+    sun_b = sun_b + lb_cn.rgb;
+// sf:end
     textureStore(ao_out, hp, vec4<f32>(bounce + sun_b, vis));
 }
