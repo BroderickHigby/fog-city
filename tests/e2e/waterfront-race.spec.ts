@@ -50,19 +50,23 @@ async function runUntil(page: Page, phases: string[], seconds: number): Promise<
 }
 
 /** Press Start race and choose a course from the list by its name. */
-async function startRace(page: Page, courseName: string) {
+async function startRace(page: Page, courseName: string): Promise<Snapshot> {
   // (under the software renderer a frame takes seconds: click from the page, not with the pointer)
   await page.waitForFunction(() => {
     const b = document.getElementById("race-start") as HTMLButtonElement;
     return !b.hidden && !b.disabled;
   }, null, { timeout: 120_000 });
   await page.evaluate(() => (document.getElementById("race-start") as HTMLButtonElement).click());
-  const picked = await page.evaluate((name) => {
+  // (the race is read in the same call as the click: the game's own frames run on between two calls, and
+  // on a slow runner the grid had already turned to the countdown by the next read, CI Dec 4)
+  const { picked, at } = await page.evaluate((name) => {
     const b = [...document.querySelectorAll<HTMLButtonElement>("#race-courses button")].find((x) => x.textContent!.includes(name));
     b?.click();
-    return Boolean(b);
+    const info = (window as unknown as { __waterfront: Hooks }).__waterfront.info();
+    return { picked: Boolean(b), at: { race: info.race, wallet: info.earnings } };
   }, courseName);
   expect(picked, `the course list offers "${courseName}"`).toBe(true);
+  return at;
 }
 
 const walletText = (cents: number) => "$" + (cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -79,8 +83,7 @@ test("a race won from the grid to the line pays the stake and a purse; a race lo
 
   // ---- Race 1: Pier 39 to the Ferry Building, driven by the race's test driver.
   await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.raceTest({ autopilot: { race: true } }));
-  await startRace(page, "Pier 39 to the Ferry Building");
-  const grid = await snapshot(page);
+  const grid = await startRace(page, "Pier 39 to the Ferry Building");
   expect(grid.race).toMatchObject({ phase: "grid", raceId: 1, course: { id: "opening" }, balanceBefore: 0 });
   expect(grid.race.forfeit, "the stake is on the table from the grid").toMatchObject({ stakeCents: STAKE_CENTS });
 
@@ -122,8 +125,7 @@ test("a race won from the grid to the line pays the stake and a purse; a race lo
 
   // ---- Race 2: the Fisherman's Wharf sprint, the taxi left standing on the grid.
   await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.raceTest({ autopilot: null }));
-  await startRace(page, "Fisherman's Wharf sprint");
-  const grid2 = await snapshot(page);
+  const grid2 = await startRace(page, "Fisherman's Wharf sprint");
   expect(grid2.race).toMatchObject({ phase: "grid", raceId: 2, course: { id: "wharf" }, balanceBefore: wallet1 });
 
   const lost = await runUntil(page, ["banner"], 600);
