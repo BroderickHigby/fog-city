@@ -1,0 +1,7 @@
+# Hosted postcard comparison
+
+The cloud-postcards workflow runs on its dedicated QA branch. It has read-only access and no deploy step. Four Ubuntu runners each capture a disjoint part of the 44-camera recipe. Each runner builds the lookup revision and guarded starting-street revision separately, checks their revision stamp and runs both captures with the same system Chrome, ANGLE SwiftShader, camera recipe and full-resolution settings. The dispatch input supports a subset of named views. Pushes run all views.
+
+Each artifact contains both PNG sets, the selected IDs, exact build SHAs, renderer request, browser version, scene counts, code exit status, and the standard comparison/contact sheets when available. A missing capture, an image checksum error, a scene that does not settle or a shifted camera makes the shard inconclusive on either side. The official pixel and geometry thresholds determine visual regressions. Baselines are never accepted or updated. The scene settle wait is unchanged and capture time on each side is bounded to 32 minutes. A timeout retains partial PNGs and logs for inspection.
+
+The exercise compares settled city views on hosted software graphics. First-play landmark arrival, user controls, Mac frame latency and physical GPU rendering require separate measurements. Dynamic water and reflections can vary with load order, so a flagged view requires inspection.

@@ -147,7 +147,11 @@ export async function capture({ url, out, views: viewsFile = path.join(HERE, '..
   if (only) views = views.filter((v) => only.includes(v.id));
   await mkdir(out, { recursive: true });
   const { chromium } = createRequire(path.join(root, 'package.json'))('@playwright/test');
-  const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio'] });
+  // Hosted Linux has no physical GPU. Only the explicit paired job opts into Chromium's
+  // software implementation. The game quality, fixed cameras and visual thresholds are unchanged.
+  const args = ['--mute-audio'];
+  if (process.env.FOG_CITY_POSTCARD_BACKEND === 'swiftshader') args.push('--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader');
+  const browser = await chromium.launch({ channel: 'chrome', headless: true, args });
   const manifest = { viewport: VIEWPORT, browser: browser.version(), url, hold, perPage, movers: [...movers], recipe: digest(recipe), viewsFile, capturedAt: new Date().toISOString(), views: {} };
   const t0 = Date.now();
   const line = (id, r) => log(`${String(Math.round((Date.now() - t0) / 1000)).padStart(4)} s  ${id.padEnd(26)} ${r.error ? 'FAILED ' + r.error.split('\n')[0] : `${(r.triangles ?? 0).toLocaleString('en-US').padStart(10)} tris ${String(r.draws).padStart(4)} draws ${(r.ms / 1000).toFixed(1).padStart(5)} s${r.unsettled ? ' (not settled)' : ''}${r.errors?.length ? ' ' + r.errors.length + ' errors' : ''}`}`);
