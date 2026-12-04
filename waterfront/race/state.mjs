@@ -93,6 +93,10 @@ export function createRaceState() {
 export const locked = (s) => LOCKED.includes(s.phase);
 export const brakesHeld = (s) => s.phase === 'grid' || s.phase === 'countdown';
 export const racing = (s) => s.phase === 'racing';
+/** Where R (Recover, the reset prompt, the flip reset) puts the car: the race respawn while racing; on the grid and
+ * in the countdown the player's own grid slot (the street pose can face against the course: owner, 2026-12-03,
+ * "i started facing the wrong way in a race"); otherwise the nearest street. */
+export const resetKind = (s) => (racing(s) ? 'respawn' : brakesHeld(s) ? 'grid' : 'street');
 /** True while the offer notice may show ("Honk to race Dax (H)"). */
 export const noticeOpen = (s) => s.phase === 'idle' && s.tick < s.noticeUntil && s.tick >= s.cooldownUntil;
 
