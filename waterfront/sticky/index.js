@@ -152,7 +152,7 @@ export function attachSticky(ctx) {
 
   async function showFinish(info) {
     const r = info.field.result, seconds = info.raceSeconds, place = r.position, of = r.order.length;
-    store.opening(seconds, place);
+    const own = store.opening(seconds, place).best;
     const time = (s) => Math.floor(s / 60) + ':' + (s % 60).toFixed(1).padStart(4, '0');
     // (owner, 2026-12-03: "you should just get money, and then you should just continue": the result is a
     // short notice at the top that asks nothing; the purse is already on the meter, the race ends at once and
@@ -166,7 +166,8 @@ export function attachSticky(ctx) {
     opening.result = { place, of, seconds, rows: rows.length };
     // (no rows, no claim: a board that did not answer says nothing about a best run)
     if (rows.length && note.isConnected) {
-      const best = rows.reduce((m, row) => Math.min(m, row.seconds), Infinity);
+      // (the player's own stored best counts too: a faster run the board never received is still their best)
+      const best = rows.reduce((m, row) => Math.min(m, row.seconds), own ?? Infinity);
       note.querySelector('span').textContent = line + (best < seconds ? ' · best ' + time(best) : ' · your best run');
     }
   }
