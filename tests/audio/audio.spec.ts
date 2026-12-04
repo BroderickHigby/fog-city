@@ -32,33 +32,42 @@ async function bootGame(page: Page, errors: string[]): Promise<void> {
   expect(errors).toEqual([]);
 }
 
-/** Steer the car with held keys until it is within `radius` m of `to`, then brake. */
+/**
+ * Drive the car until it is within `radius` m of `to`, then brake to a stop. The throttle key is a real
+ * key press (the car must pick up speed from it); the steering after that runs on the sim's own steps
+ * with the game paused, so a slow software-GL runner drives the same line as a fast machine. (Held keys
+ * over wall-clock time left the car 56 m short after 150 s on CI, Dec 4.)
+ */
 async function driveTo(page: Page, to: { x: number; z: number }, radius: number): Promise<void> {
-  const held = new Set<string>();
-  const hold = async (key: string, on: boolean): Promise<void> => {
-    if (on && !held.has(key)) { await page.keyboard.down(key); held.add(key); }
-    if (!on && held.has(key)) { await page.keyboard.up(key); held.delete(key); }
-  };
-  const deadline = Date.now() + 150_000;
+  await page.keyboard.down("KeyW");
   try {
-    for (;;) {
-      const car = await page.evaluate(() => window.__fogcity!.state().players.p1!.car);
-      const dx = to.x - car.x, dz = to.z - car.z, d = Math.hypot(dx, dz);
-      if (d < radius) break;
-      if (Date.now() > deadline) throw new Error(`still ${d.toFixed(1)} m from the plaza`);
-      const bearing = Math.atan2(dx, -dz);
-      const off = Math.atan2(Math.sin(bearing - car.heading), Math.cos(bearing - car.heading));
-      await hold("KeyW", true);
-      await hold("KeyD", off > 0.15);
-      await hold("KeyA", off < -0.15);
-      await page.waitForTimeout(150);
-    }
+    await expect.poll(async () => page.evaluate(() => window.__fogcity!.state().players.p1!.car.speed), { timeout: 30_000 }).toBeGreaterThan(1);
   } finally {
-    for (const key of [...held]) await hold(key, false);
+    await page.keyboard.up("KeyW");
   }
-  await page.keyboard.down("Space");
+  const left = await page.evaluate(({ to, radius }) => {
+    const h = window.__fogcity!;
+    const car = () => h.state().players.p1!.car;
+    h.pause();
+    try {
+      // At most two minutes of game time, three ticks at a time.
+      for (let t = 0; t < 60 * 120; t += 3) {
+        const c = car(), dx = to.x - c.x, dz = to.z - c.z, d = Math.hypot(dx, dz);
+        if (d < radius) {
+          for (let i = 0; i < 200 && Math.abs(car().speed) >= 0.5; i++) h.stepN(3, { throttle: 0, steer: 0, brake: 1, actions: 0 });
+          return d;
+        }
+        const bearing = Math.atan2(dx, -dz);
+        const off = Math.atan2(Math.sin(bearing - c.heading), Math.cos(bearing - c.heading));
+        h.stepN(3, { throttle: 1, steer: off > 0.15 ? 1 : off < -0.15 ? -1 : 0, brake: 0, actions: 0 });
+      }
+      return Math.hypot(to.x - car().x, to.z - car().z);
+    } finally {
+      h.resume();
+    }
+  }, { to, radius });
+  expect(left, "metres from the plaza after two minutes of driving").toBeLessThan(radius);
   await expect.poll(async () => page.evaluate(() => Math.abs(window.__fogcity!.state().players.p1!.car.speed)), { timeout: 30_000 }).toBeLessThan(1);
-  await page.keyboard.up("Space");
 }
 
 test.use({ viewport: { width: 960, height: 540 } });
