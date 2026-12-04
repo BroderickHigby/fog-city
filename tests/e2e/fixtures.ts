@@ -16,6 +16,8 @@ export interface RenderInfoLike {
   lightingPreset?: string;
   foliage?: { near: number; far: number; draws: number };
   surfaceTextures?: readonly string[];
+  /** "webgpu" or "webgl-node" (the node renderer), or "webgl-legacy" (the compatible WebGL renderer). */
+  backend?: string;
   tilesLoaded?: number;
   tilesPending?: number;
   tilesTotal?: number;
@@ -249,6 +251,20 @@ export async function settle(page: Page, timeout = 60_000): Promise<boolean> {
   }
   await frames(page, 3);
   return ok;
+}
+
+/**
+ * The asphalt and concrete surface scans, once they are as loaded as this renderer will have them.
+ * Only the compatible WebGL renderer ("webgl-legacy") samples the scans: the node renderer shades
+ * asphalt and concrete procedurally and never asks for the six files (src/render/surface-textures.ts),
+ * so there it reports none. SwiftShader runs the node renderer on its WebGL2 backend.
+ */
+export async function surfaceScans(page: Page): Promise<{ backend: string; loaded: readonly string[]; expected: readonly string[] }> {
+  const backend = await page.evaluate(() => (window as unknown as FogWindow).__fogcity!.renderInfo!().backend ?? "webgl-legacy");
+  const expected = backend === "webgl-legacy" ? ["asphalt", "concrete"] : [];
+  await page.waitForFunction((n) => (window as unknown as FogWindow).__fogcity!.renderInfo!().surfaceTextures?.length === n, expected.length);
+  const loaded = await page.evaluate(() => [...((window as unknown as FogWindow).__fogcity!.renderInfo!().surfaceTextures ?? [])]);
+  return { backend, loaded, expected };
 }
 
 export async function simState(page: Page): Promise<SimState> {
