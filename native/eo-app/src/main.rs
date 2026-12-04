@@ -214,6 +214,7 @@ pub struct Args {
     /// the furniture kinds, ez-tree trees, overhead, wires and their shading (`--no-props2` etc.).
     pub props2: props::Props2Args,
     pub boat_interiors: bool,
+    pub palm_leaflets: bool,
     /// occlusion / hitch: visibility culling and frame-hitch options.
     pub perf: PerfArgs,
     /// the bridges, shore edges, piers and open spaces (`--no-landmarks` turns them off).
@@ -590,6 +591,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
         lounge_motions: true, // `--no-lounge` turns off
         test_character: None,
         props: true, // props
+        palm_leaflets: false,
         boat_interiors: raw.iter().any(|s| s == "--boat-interiors")
             && !raw.iter().any(|s| s == "--no-boat-interiors"),
         props2: Default::default(),
@@ -1072,6 +1074,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             | "--no-traffic-lane-openings"
             | "--traffic-bend-braking" | "--no-traffic-bend-braking" => {} // read when each traffic source is loaded
             "--no-props" => a.props = false, // props
+            "--palm-leaflets" => a.palm_leaflets = true,
+            "--no-palm-leaflets" => a.palm_leaflets = false,
             "--boat-interiors" | "--no-boat-interiors" => {}
             "--no-landmarks" => a.landmarks = false, // landmarks
             "--no-cc0" => a.look.cc0 = 0, // disable CC0 scanned texture sets
@@ -1641,6 +1645,7 @@ pub fn load_world(args: &Args) -> Result<World> {
 }
 
 fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
+    let palm_leaflets = args.palm_leaflets;
     eo_kit::typology::set_detail(args.kit_detail);
     eo_render::park_tree_mesh::set_wind_forms(args.golden_gate_park && args.park_materials && args.park_margins);
     // Each world build starts its own terrain workers. Let unit tests share
@@ -1786,7 +1791,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                                         (d[0] as f64 / 10.0, d[1] as f64 / 10.0, dm(3), dm(4), i as u32)
                                     })
                                     .collect();
-                                let _ = s.add_corridor_palms(&list, &|x, z| sw.surface_at(x, z, None), &|x, z| sw.buildings.contains(x, z));
+                                let _ = s.add_corridor_palms(&list, &|x, z| sw.surface_at(x, z, None), &|x, z| sw.buildings.contains(x, z), palm_leaflets);
                             }
                             Err(e) => eprintln!("warning: corridor palms not built ({e:#})"),
                         }

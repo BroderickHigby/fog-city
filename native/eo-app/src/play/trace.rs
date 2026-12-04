@@ -137,6 +137,10 @@ impl Contact {
     }
 }
 
+pub(super) fn supported_route(name: &str) -> bool {
+    matches!(name, "drive_player" | "walk_player" | "keyboard_drive")
+}
+
 impl Trace {
     pub fn new(route: &str, vehicle: eo_player::vehicle::VehicleConfig, layout: Layout) -> Self {
         Self {
@@ -154,7 +158,7 @@ impl Trace {
         ensure!(
             matches!(trace.version, 1 | 2)
                 && (trace.version == 1 || trace.layout.is_some())
-                && matches!(trace.route.as_str(), "drive_player" | "walk_player")
+                && supported_route(&trace.route)
                 && !trace.frames.is_empty(),
             "unsupported physics trace {}",
             path.display()

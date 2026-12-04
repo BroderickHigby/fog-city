@@ -473,13 +473,13 @@ const TS_RING: usize = 4;
 
 /// Bytes one resolved set of `per_frame` queries a frame takes in a resolve
 /// target (resolve offsets are 256-byte aligned).
-fn ts_chunk_stride(per_frame: u32) -> u64 {
+pub(crate) fn ts_chunk_stride(per_frame: u32) -> u64 {
     (per_frame as u64 * TS_FRAMES as u64 * 8).div_ceil(256) * 256
 }
 
 /// The timestamps of the first `chunks` sets resolved into `target` at
 /// `stride` bytes each (the alignment padding dropped).
-fn read_resolved(ctx: &GpuContext, target: &wgpu::Buffer, chunks: usize, per_frame: u32, stride: u64) -> Result<Vec<u64>> {
+pub(crate) fn read_resolved(ctx: &GpuContext, target: &wgpu::Buffer, chunks: usize, per_frame: u32, stride: u64) -> Result<Vec<u64>> {
     let bytes = chunks as u64 * stride;
     if bytes == 0 {
         return Ok(vec![]);

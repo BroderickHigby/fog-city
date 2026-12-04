@@ -254,6 +254,7 @@ fn base_args() -> Args {
         props: true,
         props2: Default::default(),
         boat_interiors: false,
+        palm_leaflets: false,
         perf: Default::default(),
         landmarks: true, // landmarks
         landmarks2: true,
