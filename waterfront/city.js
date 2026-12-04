@@ -544,6 +544,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     openWharfWater(far.material);
     for (const id of visibleTiles) far.setTileVisible(id, true);
     root.add(far.group);
+    farKnown = landmarkSources.length;
     far.update(focus.x, focus.z);
     far.start();
   };
@@ -587,17 +588,22 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       return nearIn;
     }).then(() => {
       if (disposed) return null;
-      const known = landmarkSources.length;
-      return placeLandmarks(laterLandmarks).then(() => {
-        const added = landmarkSources.slice(known);
-        if (!disposed && added.length) far?.refilter((geo, m) => filterLandmarkHulls(geo, m, added));
-      });
+      return placeLandmarks(laterLandmarks);
     }).catch(err => console.warn('[city] landmarks', err))
       .then(() => { markLoad('landmarks-placed'); if (!disposed && !far) startFar(); });
   }
 
   let clockAt = 0, trimAt = 0, time = 0;
   let afterNear = null;
+  // Buildings replaced after their far cell was built (a later landmark, a district built after the start, Fort
+  // Point): their old hulls are taken out of the built cells when they are named (FarLayer.refilter).
+  let farKnown = 0;
+  const refilterFar = () => {
+    if (!far || landmarkSources.length === farKnown) return;
+    const added = landmarkSources.slice(farKnown);
+    farKnown = landmarkSources.length;
+    far.refilter((geo, m) => filterLandmarkHulls(geo, m, added));
+  };
   const nearNow = () => streamer.radius === TILE_RADIUS_M && streamer.settledWithin(focus.lastX, focus.lastZ, READY_RADIUS_M) && (far?.settledWithin(focus.lastX, focus.lastZ, FAR_READY_M) ?? false);
   const marked = { tiles: false, far: false, near: false }; // (load-time/timings.js: when the wider tiles and the skyline were in)
   return {
@@ -612,6 +618,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
         if (startupFrames === 2) expandFrom(x, z);
       }
       afterNear?.();
+      refilterFar();
       const step = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.25) : 1 / 60;
       const mx = x - focus.lastX, mz = z - focus.lastZ, moved = Math.hypot(mx, mz);
       if (Number.isFinite(position.heading)) { focus.dirX = Math.sin(position.heading); focus.dirZ = -Math.cos(position.heading); }
