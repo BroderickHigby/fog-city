@@ -61,19 +61,68 @@ On foot and driving:
 | --- | --- | --- |
 | Click the window | Capture the mouse | Capture the mouse |
 | Mouse | Look | Look |
-| W A S D | Move | W accelerates, S holds the service brake, A/D steer |
-| R | Sleep when beside the bed | Switch Drive/Reverse at a stop |
+| W A S D | Move | W drives forward, S reverses, A/D steer |
+| R | Sleep when beside the bed | |
 | Shift | Run; hold it going straight ahead to sprint | |
 | C or Ctrl | Crouch | Look behind (C) |
 | Space | Jump | Handbrake |
-| F | Get in a car within reach | Get out |
+| M | | Cycle radio stations |
+| F | Get in a car or board a powered boat within reach | Get out |
 | V | Place a new car ahead | |
 | L | Lie down and cycle lounging poses (back, elbow, stomach, seated, stand) | |
 | 1 – 8, 0 | Emotes and lounging poses (1–4 wave/point/crouch/selfie, 5–8 lounge, 0 stand) | |
 | O | Fly mode | Fly mode |
 | Esc | Release the mouse; press again to quit | |
 
+Hold W or S to change direction. The car brakes first, then moves in the
+requested direction near a stop. Hold W and S together to keep braking.
 The window title shows the frame rate, the mode and the speed.
+
+The car radio plays Bay Jazz and Sunset Circuit. Press M while driving to
+cycle through the stations and Off. Each station keeps its place when you
+switch away, so tuning back in joins the music in progress. The Radio slider
+under Settings → Audio adjusts the music. To install the optional tracks
+from a source checkout, run `python3 scripts/setup-assets.py --only radio`.
+
+## Drive a boat
+
+In local play, approach a motor yacht, fishing boat, or personal watercraft
+from the dock or water and press **F** to board. **W** applies forward thrust,
+**S** slows the boat and backs it up, and **A/D** steer. Release the keys to
+coast. Slow down and press **F** to step onto a nearby dock or get into the
+water. Disembark before saving a physics location with F8.
+
+Start at a motor yacht's helm with `./eo-app --play --drive-boat`. Use **S**
+to back out of a bow-in berth before turning into open water.
+
+Use `./eo-app --play --drive-boat --boat-interiors` to try the walkable
+boats. Press **F** to leave the helm and stand on the flybridge. Walk with
+**WASD**, look with the mouse, and hold **C** or **Ctrl** through the low
+parts of the companionways. With this option, **F** at a boarding point
+takes you onto the deck. **F** near the controls takes the helm, and **F**
+at an access point lets you disembark at low speed. The personal watercraft
+boards directly from its aft step into the riding position.
+
+## Enter vehicles and see the driver
+
+Start local play with `--vehicle-entry --vehicle-occupants`. Press **V** to
+place a car nearby. Walk up to it and press **F**. Your character walks to
+the driver's door, opens it and settles into the seat. Stop and press **F**
+to get out. Leave enough space for the door and the person beside it.
+
+At the marina, **F** at a boarding point takes you onto the deck. Walk to
+the wheel with **WASD** and press **F** to take it. Use `--drive-boat` to
+start at the yacht's helm. **F** lets you step away and try boarding again.
+With occupants enabled, your avatar stays at the controls. With `--npc-life`,
+you can also follow the same resident from the street into their car.
+
+## Ride a bicycle
+
+Start with `./eo-app --play --ride-bicycle --bicycle-color red`. The bicycle
+stands beside you. **F** mounts, **W** pedals, **S** brakes and **A/D**
+steer. Release **W** to coast. Slow to a stop and press **F** to put a
+foot down and dismount. Frame colors include teal, red, blue, ivory and
+gold. A quoted hex color such as `'#8044bc'` also works.
 
 **Fly mode** (O) lets you look around the city from anywhere. A free camera
 leaves your character where they stand and flies through anything while the

@@ -149,7 +149,8 @@ Fly-through (default):
 | Shift | Run; held straight ahead, sprint | |
 | C or Ctrl | Crouch | Look behind (C) |
 | Space | Jump | Handbrake |
-| F | Enter a car within reach | Get out |
+| M | | Cycle car radio stations and Off |
+| F | Enter a car or board a powered boat within reach | Get out |
 | E | At a landmark's lift stop: ride up to its deck, or back down | |
 | V | Place a new car ahead (a test helper) | |
 | F8 | Save the physics location, nearest named street and player state | Save the location, vehicle state, load and wheel contacts |
@@ -160,6 +161,27 @@ Fly-through (default):
 | P | Photo mode (below) | Photo mode |
 | O | Fly mode (below) | Fly mode |
 | Esc | Open Pause menu (Map, Settings, Resume, Quit) | Open Pause menu (Map, Settings, Resume, Quit) |
+
+Hold W or S to change direction. The car brakes first, then moves in the
+requested direction near a stop. Hold W and S together to keep braking.
+
+In local play, use **F** to board a powered boat from the dock or water. At
+the helm, **W/S** apply forward or reverse thrust and **A/D** steer. Release
+the controls to coast, and press **F** at low speed to disembark. Launch with
+`./target/release/eo-app --play --drive-boat` to start at a motor yacht's helm.
+This start uses the existing water, boats, and boat motion features.
+
+Add `--boat-interiors` to load the eight close-view Blender hulls and their
+matched collision. **F** boards from a deck access point or takes the helm
+when you reach it. Hold **C** or **Ctrl** to pass through low clearances.
+Sailboats can be explored while moored. The personal watercraft uses its
+aft boarding step for direct access to the riding position.
+
+For local animated boarding and visible drivers, launch with
+`./target/release/eo-app --play --vehicle-entry --vehicle-occupants`.
+**V** places a car and **F** uses the nearest accessible vehicle. To try
+the bicycle, add `--ride-bicycle --bicycle-color blue`. **F** mounts or
+dismounts a stopped bicycle, **W** pedals, **S** brakes and **A/D** steer.
 
 Interactive `--play` enables the full Metal-safe game feature set by default:
 `--quality high` (with smooth real-time solar progression), grade-separated
@@ -809,6 +831,10 @@ online, and crate-level kill switches.
 | The sea's plans | `--no-sea-ease` (a new sea plan drawn from its first frame instead of eased in over about 15 s) |
 | The weather schedule | `--no-continuous-weather` (the schedule's state taken at the whole world second and held for it, so the gust, severity, rain and wetness step once a second; the low cloud deck at the drift in force times the clock; the gust in the GPU's wind phases, the props' sway rate and the sea's plan) |
 | The sea and the moored boats | `--no-basin-chop` (no waves within 50 m of any shore, as before: the chop under 7 m no longer runs up to walls), `--no-dry-hulls` (the sea drawn inside the floating hulls, as before), `--no-water-foam-lace` (previous ocean foam & surf lace, subsurface scatter and foam relief lighting), `--no-sea-exact-height` (the boats' physics reads the sea's height over a point to first order, as before) |
+| Walkable boats (opt-in) | `--boat-interiors` loads the close-view Blender models and matching collision in local play. `--no-boat-interiors` restores the standard boats and direct helm access. Requires water, floating docks, boats, and boat motion. |
+| Vehicle entry (opt-in, local play) | `--vehicle-entry` walks the player to a stopped car's driver door, animates entry and exit, and animates docking and helm transfers. It includes the authored boat interiors unless `--no-boat-interiors` is set. `--no-vehicle-entry` restores instant transfers. |
+| Vehicle occupants (opt-in) | `--vehicle-occupants` draws the local driver or helmsman and up to eight NPC drivers within 32 m of the camera. The nearby driver's body uses a cached seated pose. `--npc-life` supplies resident identities. `--no-vehicle-occupants` removes the new occupant draws and cabin glazing. The main people pack supplies the driver meshes. |
+| Commuter bicycle (opt-in, local play) | `--ride-bicycle` starts beside the bicycle. `--bicycle-color` accepts teal, red, blue, ivory, gold, or quoted `'#rrggbb'`. `--no-bicycle` or `--no-ride-bicycle` disables it. |
 | Swimming (opt-in) | `--swim-entry` / `--no-swim-entry`, `--swim-waves` / `--no-swim-waves`, `--swim-current` / `--no-swim-current`, `--swim-surge` / `--no-swim-surge`, `--swim-rocks` / `--no-swim-rocks` (see [Swim the Pacific and San Francisco Bay](#swim-the-pacific-and-san-francisco-bay); off: the swim as before) |
 | Under water | `--no-dive-shade` (sun shadow and sky cover taken above the eye only), `--no-dive-cloud-shadow` (the cloud shadow likewise; the beds keep the open sun under an overcast deck), `--no-caustic-detile` (caustics from the ripple cascade alone, repeating every 9.7 m), `--no-waterline-meniscus` (a hard waterline across the lens); opt-in `--silt-patches` (grains and near haze in drifting patches) |
 | Lighting & Sky groups | `--no-soft-shadows`, `--no-screen-gi`, `--no-sun-bounce-reach`, `--no-volumetric-clouds`, `--god-rays` / `--no-god-rays`, `--marine-fog` / `--no-marine-fog`, `--fog` / `--no-fog`, `--shafts` / `--no-shafts`, `--no-weather-fx`, `--no-wet-surfaces`, `--wet [0..1]` / `--no-wet`, `--no-wet-relief`, `--no-screen-reflect`, `--no-lamp-streaks`, `--no-probe-sky`, `--no-night-photometry`, `--neon-lights` / `--no-neon-lights`, `--no-lit-rooms`, `--no-room-depth`, `--no-office-floors`, `--no-lamp-bounce`, `--no-lamp-units`, `--no-luminaires`, `--no-urban-sky`, `--no-wire-light`, `--no-rear-lamps`, `--no-signal-spill`, `--vehicle-signal-lights` / `--no-vehicle-signal-lights`, `--no-phys-sky`, `--no-shadows`, `--no-ao`, `--no-ssr`, `--no-contact-shadows`, `--no-bloom`, `--no-lamp-spread`, `--no-far-street-light`, `--no-fair-cumulus`, `--no-haze-medium`, `--no-sky-ground-light` |
@@ -1067,6 +1093,7 @@ variables count.
 | `EO_PEOPLE_STYLES_ROOT` | `external/people-styles` | 100STYLE walking styles | The game |
 | `EO_CC0_ROOT` | `external/cc0` | Scanned CC0 texture sets (Poly Haven, ambientCG) | The game, `tools/fetch-cc0.mjs` |
 | `EO_AUDIO_ROOT` | `external/audio` | Sound clips | The game |
+| `EO_RADIO_ROOT` | `external/radio` | Optional car radio tracks, installed with `python3 scripts/setup-assets.py --only radio` | Local and online play |
 | `EO_SIGN_ART_ROOT` | `external/sign-art` | Official sign art and the sign font | The game, `tools/fetch-sign-art.mjs` |
 | `EO_DEM_ROOT` | `external/dem` | Elevation tiles for the far shore | The game |
 | `EO_SURVEY_ROOT` | none | Golden Gate survey set: NAIP 0.6 m aerial tiles, USGS 3DEP 1 m DEMs, NOAA CUDEM topobathy, scanned rocks and plants (`assets/survey-manifest.json`) | The game (`eo_farshore::survey`), `tools/survey-manifest.mjs` |
@@ -1263,6 +1290,18 @@ seconds along with `player.feet` and `player.yaw`.
 Use `--play --bench --segments car_access --test-character tripo --car-door-animation`
 to exercise both F presses in sequence. Add `--capture --out DIR` for
 fixed-camera frames before entry, with the door open, and after exit.
+
+With the street avatar, use `--play --bench --vehicle-entry --vehicle-occupants
+--segments car_access,boat_board,boat_access,npc_driver --capture --out DIR`.
+These paths check a driver-door round trip, boarding from the water, the
+flybridge handoff, and an assigned resident seen through the driver's
+window. For a matched baseline, keep `--boat-interiors` enabled and replace
+the two vehicle switches with their `--no-` forms. The `bicycle_mount` path
+uses two **F** presses, pedaling and braking, with the same camera and a
+shared road contact check. With `--capture --capture-every 1`, the play bench
+writes every fixed simulation frame. `entry_handoff_ticks` in `play.json`
+counts 60 Hz ticks from pressing F until the driver, deck walker or rider
+can move.
 
 The loader verifies byte counts and SHA-256 hashes from
 [`assets/test-characters-manifest.json`](assets/test-characters-manifest.json).
