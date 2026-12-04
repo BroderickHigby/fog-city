@@ -308,6 +308,12 @@ export function addRoof(base, near, b, plan = roofPlan(b), neighbourTop = null) 
  * the near part, so a hidden parcel (a landmark took its place) can be collapsed later.
  */
 export function buildRoofs(buildings, skip = () => false) {
+  const steps = buildRoofsSteps(buildings, skip, Infinity);
+  for (;;) { const r = steps.next(); if (r.done) return r.value; }
+}
+
+/** buildRoofs as steps of `chunk` parcels (a generator that returns the same result), for a frame budget. */
+export function* buildRoofsSteps(buildings, skip = () => false, chunk = 6) {
   const base = new Buffers(), near = new Buffers();
   // Parcels by 20 m cell, for the party-wall test: the top of whatever stands at (x, z).
   const grid = new Map(), rings = new Map();
@@ -328,9 +334,11 @@ export function buildRoofs(buildings, skip = () => false) {
     }
     return top;
   };
+  yield;
   const ranges = [];
-  let parcels = 0;
+  let parcels = 0, seen = 0;
   for (const b of buildings) {
+    if (++seen % chunk === 0) yield;
     if (!b || typeof b.id !== 'string' || skip(b.id)) continue;
     const bi = base.idx.length, ni = near.idx.length;
     const out = addRoof(base, near, b, roofPlan(b), neighbourTop);

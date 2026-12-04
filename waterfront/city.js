@@ -390,15 +390,19 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     maxConcurrent: 3,
     loadGltf: loadTile,
     onReady: prepareTile,
-    prepareBuildingGeometry(id, geometry, matrix, group, detailSources) {
+    // Steps: the streamer runs them inside its frame budget while a tile's glb is being built.
+    *prepareBuildingGeometry(id, geometry, matrix, group, detailSources) {
       cutPierHalfConnector(id, geometry, matrix);
       agriculture.prepare(id, geometry, matrix, group, detailSources);
       hotelCorner.prepare(id, geometry, matrix, group);
       davisEast.prepare(id, geometry, matrix, group);
       for (const front of bulkhead) front.prepare(id, geometry, matrix, group);
       angler.prepare(id, geometry, matrix, group);
+      yield;
       office.prepare(id, geometry, matrix, group, detailSources);
-      air.prepare(id, geometry, matrix, group, detailSources);
+      yield;
+      yield* air.prepareSteps(id, geometry, matrix, group, detailSources);
+      yield;
       life.prepare(id, geometry, matrix, group, detailSources);
     },
     onUnload(group) {
