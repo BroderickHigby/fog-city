@@ -99,6 +99,8 @@ pub struct PlayGlobals {
     street_tapers: Option<bool>,
     bikeways: Option<bool>,
     bike_lane_green: Option<bool>,
+    white_posts: Option<bool>,
+    matte_lane_paint: Option<bool>,
     survey_parking: Option<bool>,
     midblock_crossings: Option<bool>,
     streetscape: Option<bool>,
@@ -147,6 +149,8 @@ impl PlayGlobals {
         if let Some(v) = self.street_tapers { eo_street::options::set_tapers(v); }
         if let Some(v) = self.bikeways { eo_street::options::set_bikeways(v); }
         if let Some(v) = self.bike_lane_green { eo_street::options::set_bike_lane_green(v); }
+        if let Some(v) = self.white_posts { eo_render::weathering::set_white_posts(v); }
+        if let Some(v) = self.matte_lane_paint { eo_render::weathering::set_matte_lane_paint(v); }
         if let Some(v) = self.survey_parking { eo_street::options::set_survey_parking(v); }
         if let Some(v) = self.midblock_crossings { eo_street::options::set_midblock(v); }
         if let Some(v) = self.streetscape { eo_street::options::set_streetscape(v); }
@@ -815,6 +819,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--street-tapers" | "--no-street-tapers" => g.street_tapers = Some(s == "--street-tapers"),
             "--bikeways" | "--no-bikeways" => g.bikeways = Some(s == "--bikeways"),
             "--bike-lane-green" | "--no-bike-lane-green" => g.bike_lane_green = Some(s == "--bike-lane-green"),
+            "--white-posts" | "--no-white-posts" => g.white_posts = Some(s == "--white-posts"),
+            "--matte-lane-paint" | "--no-matte-lane-paint" => g.matte_lane_paint = Some(s == "--matte-lane-paint"),
             "--survey-parking" | "--no-survey-parking" => g.survey_parking = Some(s == "--survey-parking"),
             "--midblock-crossings" | "--no-midblock-crossings" => g.midblock_crossings = Some(s == "--midblock-crossings"),
             "--street-pbr" | "--no-street-pbr" => {
@@ -1044,6 +1050,10 @@ fn play_look_defaults_with(
     g.bikeways = Some(query("--bikeways", "--no-bikeways", Some(("--street-survey", "--no-street-survey"))));
     // the bike lane's green at the standards' colour (eo-street `bikeway::srgb_bytes`; with `--bikeways`)
     g.bike_lane_green = Some(query("--bike-lane-green", "--no-bike-lane-green", None));
+    // a bike lane's tubular markers white, none of the road paint's wear (eo-render `weathering::white_posts`)
+    g.white_posts = Some(query("--white-posts", "--no-white-posts", None));
+    // a wide coloured surfacing as rough as the road (eo-render `weathering::matte_lane_paint`)
+    g.matte_lane_paint = Some(query("--matte-lane-paint", "--no-matte-lane-paint", None));
     g.survey_parking = Some(query("--survey-parking", "--no-survey-parking", Some(("--street-survey", "--no-street-survey"))));
     g.midblock_crossings = Some(query("--midblock-crossings", "--no-midblock-crossings", Some(("--street-survey", "--no-street-survey"))));
     // Vegetation V1/V2: each street species' own distant forms (`--species-lod`), the SF
@@ -4401,6 +4411,8 @@ mod play_defaults_tests {
         assert_eq!(g.street_tapers, Some(true));
         assert_eq!(g.bikeways, Some(true));
         assert_eq!(g.bike_lane_green, Some(true));
+        assert_eq!(g.white_posts, Some(true));
+        assert_eq!(g.matte_lane_paint, Some(true));
         assert_eq!(g.survey_parking, Some(true));
         assert_eq!(g.midblock_crossings, Some(true));
         assert!(!eo_props::eztree::tree_crowns_enabled(), "--tree-crowns remains opt-in");
@@ -4448,6 +4460,8 @@ mod play_defaults_tests {
             "--no-street-tapers",
             "--no-bikeways",
             "--no-bike-lane-green",
+            "--no-white-posts",
+            "--no-matte-lane-paint",
             "--no-survey-parking",
             "--no-midblock-crossings",
         ])).unwrap();
@@ -4468,6 +4482,8 @@ mod play_defaults_tests {
         assert_eq!(g.street_tapers, Some(false));
         assert_eq!(g.bikeways, Some(false));
         assert_eq!(g.bike_lane_green, Some(false));
+        assert_eq!(g.white_posts, Some(false));
+        assert_eq!(g.matte_lane_paint, Some(false));
         assert_eq!(g.survey_parking, Some(false));
         assert_eq!(g.midblock_crossings, Some(false));
         assert_eq!(g.crowd, Some(false));
@@ -4557,6 +4573,8 @@ mod play_defaults_tests {
         assert_eq!(g.street_tapers, None);
         assert_eq!(g.bikeways, None);
         assert_eq!(g.bike_lane_green, None);
+        assert_eq!(g.white_posts, None);
+        assert_eq!(g.matte_lane_paint, None);
         assert_eq!(g.survey_parking, None);
         assert_eq!(g.midblock_crossings, None);
         assert_eq!(g.crowd, None);
