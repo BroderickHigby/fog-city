@@ -227,7 +227,7 @@ nav button[aria-expanded="true"] { border-color: var(--gold); color: var(--gold)
   font-weight: 600;
   color: #f7efde;
 }
-#options button, #options select, #options .opt-button, .opt-sources summary {
+#options button, #options select, #options .opt-button, .opt-sources summary, .mc-fold summary {
   display: flex;
   align-items: center;
   width: 100%;
@@ -246,8 +246,8 @@ nav button[aria-expanded="true"] { border-color: var(--gold); color: var(--gold)
   cursor: pointer;
 }
 #options select { appearance: none; -webkit-appearance: none; background-image: linear-gradient(45deg, transparent 50%, #f7c774 50%), linear-gradient(135deg, #f7c774 50%, transparent 50%); background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 30px; }
-#options button:hover:not(:disabled), #options select:hover:not(:disabled), #options .opt-button:hover, .opt-sources summary:hover { background-color: #ffffff1f; border-color: #f7c77488; }
-#options button:focus-visible, #options select:focus-visible, #options a:focus-visible, .opt-sources summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+#options button:hover:not(:disabled), #options select:hover:not(:disabled), #options .opt-button:hover, .opt-sources summary:hover, .mc-fold summary:hover { background-color: #ffffff1f; border-color: #f7c77488; }
+#options button:focus-visible, #options select:focus-visible, #options a:focus-visible, .opt-sources summary:focus-visible, .mc-fold summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 #options button:disabled, #options select:disabled { opacity: 0.42; cursor: default; }
 #options button[aria-pressed="true"]:not(:disabled) { border-color: #f7c774aa; box-shadow: inset 3px 0 0 var(--gold); }
 .opt-note { margin: 0 2px; font-size: 12px; color: #c9cfc6; overflow-wrap: anywhere; }
@@ -273,10 +273,10 @@ kbd {
   border: 1px solid #e7dac05c;
   border-radius: 4px;
 }
-.opt-sources summary { list-style: none; justify-content: space-between; }
-.opt-sources summary::-webkit-details-marker { display: none; }
-.opt-sources summary::after { content: '+'; color: var(--gold); font-size: 18px; }
-.opt-sources[open] summary::after { content: '−'; }
+.opt-sources summary, .mc-fold summary { list-style: none; justify-content: space-between; }
+.opt-sources summary::-webkit-details-marker, .mc-fold summary::-webkit-details-marker { display: none; }
+.opt-sources summary::after, .mc-fold summary::after { content: '+'; color: var(--gold); font-size: 18px; }
+.opt-sources[open] summary::after, .mc-fold[open] summary::after { content: '−'; }
 .opt-sources a {
   display: block;
   padding: 9px 4px;

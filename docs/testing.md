@@ -48,8 +48,8 @@ city costs real memory in every process that holds it. The configs keep a plain
   add 0.4. The whole suite peaks at 2.9 GB with three workers (47 s) and 2.5 GB with two
   (59 s); 3.9 GB if the three biggest files ever ran together. Vitest's own default (cores - 1)
   would load 15 cities at once on a 16-core machine.
-- `playwright.config.ts` runs one worker locally (CI keeps Playwright's default, one job per
-  runner). With one worker the e2e suite peaks at 3.0 GB (runner, Vite server and one
+- `playwright.config.ts` runs one worker locally (CI passes `--workers=1` to each of its
+  shards). With one worker the e2e suite peaks at 3.0 GB (runner, Vite server and one
   SwiftShader Chromium on the city) and takes about 9 minutes.
 - A Node script that builds the whole city's sim world (`buildWorld` over the collider pack
   and the road graph, as `agent-budget` does) peaks at about 1.6 GB; the pipeline and
@@ -365,12 +365,15 @@ On every pull request and every push to main, on Ubuntu with Node 22 and pnpm (v
 `package.json`), with the pnpm store and Playwright browsers cached: check out (tiles are in
 plain git), `pnpm install --frozen-lockfile`, typecheck, unit tests, `pnpm build` (the static
 web build; it fails if the build breaks the host's limits), Playwright browsers with system
-dependencies, `pnpm e2e` (with `E2E_REQUIRE` from the repository variable), then `pnpm shots`
+dependencies. A second job runs `pnpm e2e` (with `E2E_REQUIRE` from the repository variable)
+split by spec file over six runners at once, one browser per runner (`--shard=N/6 --workers=1`,
+`fail-fast: false`): as one job the browser suite outgrew a 90-minute limit on 2026-12-04, and two
+workers on one runner starved each other's real-time waits. The first shard then runs `pnpm shots`
 (informational: it never fails CI. Playwright's 9-minute `--global-timeout` stops it before
 the step's 12-minute backstop, because a step that reaches its own `timeout-minutes` fails
 the job even under `continue-on-error`). Each check runs whenever install succeeded, so one
 failure does not hide another. `test-results/` (Playwright artefacts and HTML report,
-`perf.json`, `shots/`) is uploaded as an artifact for 14 days. With `CI` set, `test.only` fails the run. The workflow has passed `actionlint` and
+`perf.json`, `shots/`) is uploaded as one artifact per shard for 14 days. With `CI` set, `test.only` fails the run. The workflow has passed `actionlint` and
 its commands have run locally with `CI=true`; its first run on GitHub's runners happens on
 the first push.
 

@@ -609,7 +609,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     let leadS = 0;
     if (state.phase === 'racing') {
       you = advanceProgress(you, near, course.gates);
-      help = stepHelp(help, { speed: Math.hypot(car.speed, car.lateral ?? 0), dist: near.dist, upright: upright(car) }, dt);
+      // (on foot the car stands where it was left: that is not a stuck car, and nothing puts it back under the walker)
+      help = walker ? createHelp() : stepHelp(help, { speed: Math.hypot(car.speed, car.lateral ?? 0), dist: near.dist, upright: upright(car) }, dt);
       const before = standings(you.best, dax ? dax.progress.best : COURSE.start, car.speed, daxSpeed());
       leadS = (before.leader === 'dax' ? 1 : -1) * before.gapS;
       fieldStep(car, walker, near, dt);
@@ -990,6 +991,9 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     racing: () => racing(state),
     /** The race's help for the reset prompt (waterfront/reset-hint/): 'off' | 'stuck' | null. */
     resetHelp: () => (state.phase === 'racing' ? help.offer : null),
+    /** Seconds before the race puts a stuck or lost car back by itself (course.mjs HELP.auto), or null; autoRejoin(): now. */
+    rejoinIn: () => (state.phase === 'racing' ? help.rejoinIn : null),
+    autoRejoin: () => state.phase === 'racing' && help.auto,
     active: () => ACTIVE.includes(state.phase) || state.phase === 'offered',
     /**
      * Once per drawn frame: the open menu (or a hidden tab) pauses a race from the grid to the

@@ -219,6 +219,7 @@ import { createPatioLayer } from './patio-layer.js';
 import { createVoiceBudget } from './voice-budget.mjs';
 import { menuItems, stepMenuFocus } from './menu-nav.mjs';
 import { track } from './analytics.mjs';
+import { CRASH_REPORT, takeLastRun, restartReport, createRunRecord } from './crash-report.mjs';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -231,6 +232,14 @@ const openTop = params.get('cab') !== 'sedan';
 // daylight whatever the hour in San Francisco; ?weather=auto follows the city's clock as before)
 const startingWeather = startingWeatherFor(params);
 const introMenu = bindStartMenu({ cityStarts, params, sights: WATERFRONT_VIEWS });
+// (crash-report.mjs: a run the browser killed is reported once, then this run keeps its own record)
+let runStore = null;
+try { runStore = sessionStorage; } catch { runStore = null; }
+const lastRun = restartReport(takeLastRun(runStore));
+if (lastRun) track('unexpected_restart', lastRun);
+const runRecord = createRunRecord(runStore);
+runRecord.begin({ mode: 'loading', weather: startingWeather, quality: params.get('quality') ?? 'auto' }); // (from the first moment: a loss of graphics or a restart while the city loads is on the record too)
+addEventListener('pagehide', () => runRecord.end());
 const recovery = $('game-recovery');
 let needsReload = false;
 const retryGame = $('retry-game');
@@ -255,6 +264,7 @@ async function start() {
   renderer.domElement.addEventListener('webglcontextlost', event => {
     event.preventDefault();
     graphicsPaused = true;
+    runRecord.note({ graphicsLost: true });
     if (!needsReload) showRecovery('Graphics paused. Fog City will resume if the graphics connection returns.');
   });
   renderer.domElement.addEventListener('webglcontextrestored', () => {
@@ -1320,6 +1330,7 @@ async function start() {
     const url = new URL(location.href);
     url.searchParams.set('weather', weather);
     history.replaceState(history.state, '', url);
+    runRecord.weatherChanged(weather);
     applyWeather();
   }
   function cycleWeather() {
@@ -2053,8 +2064,8 @@ async function start() {
     }
     if (driverDoorEvents.length) suspension = driverDoor.kick(suspension, driverDoorEvents);
     suspension = collisionJolt(suspension, before, advanced, contacts, DT);
-    resetHint.update({ car, tumble: suspension.tumble ?? null, resetIn: resetIn(suspension), throttle: input.throttle, driving: !walking.player && !aboard && (mode === 'driver' || Boolean(suspension.tumble)), held: race.brakesHeld(), race: race.resetHelp?.() ?? null, racing: race.racing(), menuOpen: !$('options').hidden, dt: DT });
-    if (crashReset(suspension)) { recover(); return; } // (a flipped car is put back: race/crash-view.js; the prompt: reset-hint/)
+    resetHint.update({ car, tumble: suspension.tumble ?? null, resetIn: resetIn(suspension) ?? race.rejoinIn?.() ?? null, throttle: input.throttle, driving: !walking.player && !aboard && (mode === 'driver' || Boolean(suspension.tumble)), held: race.brakesHeld(), race: race.resetHelp?.() ?? null, racing: race.racing(), menuOpen: !$('options').hidden, dt: DT });
+    if (crashReset(suspension) || race.autoRejoin?.()) { recover(); return; } // (a flipped car is put back: race/crash-view.js; the prompt: reset-hint/)
     const tires = tireFeedback(car, suspension, input.brake, wetness, roadFeel.wheels, { ...limits, throttle: input.throttle, puddleAt: tirePuddleAt });
     trails.tick(tires, DT);
     const actuator = pad?.vibrationActuator;
@@ -2768,6 +2779,9 @@ async function start() {
   attachDaily({ $, scene, race, meter, roads, ground, params, get: () => ({ mode, car, walking: walking.player, vehicles: traffic.vehicles, menuOpen: !$('options').hidden }), act: { chooseMode, place: (p) => recoverCab({ ...p, y: ground(p.x, p.z) }) } });
   if (startRide) await enterRide(startRide, true);
   applyWeather(true);
+  runRecord.note({ mode, weather, quality: document.getElementById('weather-quality')?.value ?? params.get('quality') ?? 'auto' });
+  addEventListener('pageshow', (event) => { if (event.persisted) runRecord.begin({ mode, weather }); });
+  setInterval(() => runRecord.beat({ mode, weather, racing: race.racing(), quality: document.getElementById('weather-quality')?.value ?? params.get('quality') ?? 'auto' }), CRASH_REPORT.beatMs);
   if (flightStart) startFlight(flightStart);
   // The postcard album and photo mode (waterfront/album): globalThis.__album.open() opens it.
   attachAlbum({ $, renderer, scene, camera, meter, ground, menu, get: () => ({ mode, car, walker: walking.player, flight: mode === 'flight' ? flight.pose : null, weather, weatherLabel: WEATHER_CHOICES[weather]?.label }) });

@@ -34,8 +34,11 @@ body.album-photo > *:not(#world):not(#album-photo):not(#album) { visibility: hid
 @media (pointer: coarse) { #album-photo .pad { display: grid; } #album-photo .photo-keys { display: none; } }
 #album-photo .flash { position: absolute; inset: 0; background: #fff; opacity: 0; transition: opacity .45s ease-out; }
 #album-photo .flash.on { opacity: .85; transition: none; }
-#album-photo .result { position: absolute; right: 18px; top: 18px; width: min(330px, calc(100vw - 36px)); pointer-events: auto; padding: 10px 10px 12px;
+#album-photo .result { position: absolute; right: 18px; top: 18px; width: min(250px, calc(100vw - 36px)); pointer-events: auto; padding: 10px 10px 12px;
   background: var(--album-card); color: var(--album-ink); border-radius: 6px; box-shadow: 0 12px 40px #000a; transform: rotate(1.2deg); }
+#album-photo .result { transition: opacity .35s; }
+#album-photo .result.going { opacity: 0; }
+#album-photo .result .row button { flex: 0 0 auto; min-height: 32px; padding: 0 14px; }
 #album-photo .result img { display: block; width: 100%; border: 1px solid #0002; }
 #album-photo .result b { display: block; margin: 8px 2px 0; font: 600 18px/1.2 Baskerville, Georgia, serif; }
 #album-photo .result p { margin: 3px 2px 8px; font-size: 13px; color: #4b5856; }
@@ -103,3 +106,4 @@ body:not(.playing) #album-guide { display: none; }
   background: var(--album-card); color: var(--album-ink); box-shadow: 0 10px 30px #0008; font-weight: 600; transition: opacity .4s; pointer-events: none; }
 #hud nav #album-photo-btn { display: inline-flex; align-items: center; gap: 6px; }
 #hud nav #album-photo-btn svg { width: 18px; height: 18px; }
+#album-photo .guide[hidden] { display: none; }

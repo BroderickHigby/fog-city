@@ -15,10 +15,21 @@ test("Shift+W sprints on foot, W alone jogs", async ({ page }) => {
   const problems = await bootWorld(page, "dev", FAST_QUERY);
   await page.keyboard.press("KeyF");
   await page.waitForFunction(() => (window as unknown as FogWindow).__fogcity!.state().players.p1!.mode === "foot", null, { timeout: 60_000 });
+  // The hint stays up for 2.5 s of wall time. Polling it from here raced that on a slow runner (a
+  // round trip can outlast it), so the page itself notes every hint it shows, once a frame.
+  await page.evaluate(() => {
+    const w = window as unknown as FogWindow & { __hintsSeen: string[] };
+    w.__hintsSeen = [];
+    const note = (): void => {
+      const hint = w.__fogcity!.hint?.() ?? "";
+      if (hint && !w.__hintsSeen.includes(hint)) w.__hintsSeen.push(hint);
+      requestAnimationFrame(note);
+    };
+    requestAnimationFrame(note);
+  });
   await page.keyboard.down("KeyW");
   // Jogging off for the first time, the hint says how to sprint.
-  await expect.poll(() => page.evaluate(() => (window as unknown as FogWindow).__fogcity!.hint?.() ?? ""), { timeout: 60_000 })
-    .toBe("Hold Shift to sprint");
+  await page.waitForFunction(() => (window as unknown as { __hintsSeen: string[] }).__hintsSeen.includes("Hold Shift to sprint"), null, { timeout: 60_000 });
   await expect.poll(async () => (await foot(page))?.speed ?? 0, { timeout: 60_000 }).toBeGreaterThan(3.3);
   expect((await foot(page))?.sprint).toBe(false);
   await page.keyboard.down("ShiftLeft");
