@@ -15,6 +15,9 @@
 import { track } from '../analytics.mjs';
 
 export const BEAT_MS = 20;
+const marks = [];
+/** A named moment of the start (main.js: after the world, the city, the last part), ms since the page opened. */
+export function markLoad(name) { if (marks.length < 40 && typeof performance !== 'undefined') marks.push([name, Math.round(performance.now())]); }
 /** A timer this late was held up by work on the main thread (a late timer in a hidden tab is not counted). */
 export const LATE_MS = 30;
 const SETTLE_WATCH_MS = 90000;
@@ -37,14 +40,16 @@ export function summarizeDownloads(entries, untilMs = Infinity) {
 /** Counts main-thread stalls from timer beats: beat(t) once per timer, with the time it ran. Pure. */
 export function createStallMeter({ beatMs = BEAT_MS, lateMs = LATE_MS } = {}) {
   let last = null, blocked = 0, longest = 0;
+  const long = []; // [end ms, length ms] of the stalls of 250 ms or more
   return {
     beat(t, hidden = false) {
       if (last !== null && !hidden) {
         const late = t - last - beatMs;
-        if (late > lateMs) { blocked += late; longest = Math.max(longest, late); }
+        if (late > lateMs) { blocked += late; longest = Math.max(longest, late); if (late >= 250 && long.length < 200) long.push([Math.round(t), Math.round(late)]); }
       }
       last = t;
     },
+    long: () => long.slice(),
     info: () => ({ blockedMs: Math.round(blocked), longestBlockMs: Math.round(longest) }),
   };
 }
@@ -54,7 +59,7 @@ const SHADER_CALLS = ['compileShader', 'linkProgram', 'getProgramParameter', 'ge
 /** Time the context's compile and link calls. Returns { info, restore }. */
 export function timeShaderCalls(proto, now = () => performance.now()) {
   const stats = { programs: 0, shaderMs: 0, longestShaderMs: 0 };
-  const plain = new Map();
+  const plain = new Map(), long = []; // [end ms, length ms, call] of the calls of 50 ms or more
   for (const name of SHADER_CALLS) {
     const call = proto?.[name];
     if (typeof call !== 'function') continue;
@@ -65,12 +70,14 @@ export function timeShaderCalls(proto, now = () => performance.now()) {
         const ms = now() - t0;
         stats.shaderMs += ms;
         if (ms > stats.longestShaderMs) stats.longestShaderMs = ms;
+        if (ms >= 50 && long.length < 200) long.push([Math.round(t0 + ms), Math.round(ms), name]);
         if (name === 'linkProgram') stats.programs++;
       }
     };
   }
   return {
     info: () => ({ programs: stats.programs, shaderMs: Math.round(stats.shaderMs), longestShaderMs: Math.round(stats.longestShaderMs) }),
+    long: () => long.slice(),
     restore() { for (const [name, call] of plain) proto[name] = call; plain.clear(); },
   };
 }
@@ -98,7 +105,8 @@ function install() {
     ...summarizeDownloads(performance.getEntriesByType?.('resource') ?? [], untilMs),
     hidden: hiddenSeen, quality: globalThis.__airPerf?.info?.().level ?? null,
   });
-  window.__fcLoad = { info: () => ({ playable, settled, now: snapshot(Infinity) }) };
+  // (detail: the marks, the long stalls and the long shader calls, for the repo's checks; not sent anywhere)
+  window.__fcLoad = { info: () => ({ playable, settled, now: snapshot(Infinity), detail: { marks: marks.slice(), stalls: stalls.long(), shaderCalls: shaders.flatMap((s) => s.long()) } }) };
   const finish = () => { done = true; for (const s of shaders) s.restore(); };
   const watchSettled = () => {
     const t0 = performance.now();
@@ -119,7 +127,7 @@ function install() {
   const onPlayable = () => {
     const ms = Math.round(performance.now());
     playable = { playableMs: ms, ...snapshot(ms) };
-    track('load_timing', playable);
+    track('load_timing', { ...playable, ...Object.fromEntries(marks.map(([name, at]) => ['at_' + name, at])) });
     watchSettled();
   };
   if (document.body?.classList.contains('city-ready')) return onPlayable();

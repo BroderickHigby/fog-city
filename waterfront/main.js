@@ -12,7 +12,7 @@ import { benchSites, LAYER_KINDS } from './street-furniture-kit/placements.mjs';
 import { createTrailLife } from './marina-trail/view.js';
 import * as T from 'three';
 import { trackLoads } from './load-time/index.js';
-import './load-time/timings.js'; // (what the wait before the menu is made of, measured in the player's browser)
+import { markLoad } from './load-time/timings.js'; // (what the wait before the menu is made of, measured in the player's browser)
 import { bindStartMenu, fillControlGuide } from './start-menu.js';
 import { startAudioContext } from './audio-start.mjs';
 import { attachMenuClean } from './menu-clean/index.js';
@@ -295,6 +295,7 @@ async function start() {
     surveyedIsland: true, environment: false, shadows: !low,
   });
   sceneLook.attach(scene, sky, { ground: (x, z) => meshGroundHeight(world, x, z) });
+  markLoad('world');
   introMenu.status('Preparing streets and traffic…');
   const sightId=params.get('sight');
   const photoId = params.get('photo');
@@ -557,6 +558,7 @@ async function start() {
   // The WebGL renderer's name picks the far-skyline budget by the game's rule (whole skyline on a GPU).
   const glContext = renderer.getContext(), glDebug = glContext.getExtension?.('WEBGL_debug_renderer_info');
   const rendererName = String(glContext.getParameter(glDebug ? glDebug.UNMASKED_RENDERER_WEBGL : glContext.RENDERER) ?? '');
+  markLoad('streets');
   introMenu.status('Loading the starting block…');
   const cityLoad = createCity(scene, startupFocus, terrainGround, {
     rendererName,
@@ -572,6 +574,7 @@ async function start() {
     },
   });
   const [city, [trafficView, showParked, promenade]] = await Promise.all([cityLoad, transportViews]);
+  markLoad('city');
   const crossings = promenade && createCrosswalks({ world, route, curbs, markings, intersections, roadside: street, low });
   const neighborhoodWalkers = promenade && createNeighborhoodWalkers(curbs.stream,world);
   warmPrograms(renderer, scene, camera); // (air-perf 3: the GPU links the start's programs while the start goes on)
@@ -2765,6 +2768,7 @@ async function start() {
   attachAlbum({ $, renderer, scene, camera, meter, ground, menu, get: () => ({ mode, car, walker: walking.player, flight: mode === 'flight' ? flight.pose : null, weather, weatherLabel: WEATHER_CHOICES[weather]?.label }) });
   // Playground (waterfront/playground): jumps, trials, deliveries, drift zones, traps, photo hunts.
   attachPlayground({ scene, roads, world, ground, camera, race, geography: { world, roads, districts, boundary }, get: () => ({ mode, car, walking: walking.player, fare, menuOpen: !$('options').hidden }), act: { place: (p) => recoverCab({ ...p, y: ground(p.x, p.z) }) } });
+  markLoad('built');
   startQueue.started();
   previous = performance.now();
   requestAnimationFrame(nextFrame);

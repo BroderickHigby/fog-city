@@ -37,7 +37,11 @@ function memory() {
     .map(([, pid, rss, comm]) => ({ pid: Number(pid), mb: Math.round(Number(rss) / 1024), name: comm.split('/').pop() }))
     .filter((p) => /WebKit|Safari/.test(p.name) && p.mb > 20).sort((a, b) => b.mb - a.mb);
   for (const p of rows.slice(0, 3)) {
-    try { p.footprint = (execFileSync('sudo', ['-n', 'footprint', String(p.pid)], { stdio: ['ignore', 'pipe', 'ignore'] }).toString().match(/phys_footprint:\s*([\d.]+ \w+)/) ?? [])[1] ?? null; } catch { p.footprint = null; }
+    try {
+      const text = execFileSync('sudo', ['-n', 'footprint', String(p.pid)], { stdio: ['ignore', 'pipe', 'ignore'] }).toString();
+      p.footprint = (text.match(/phys_footprint:\s*([\d.]+ \w+)/) ?? [])[1] ?? null;
+      if (p === rows[0]) p.footprintDetail = text.split('\n').slice(0, 60); // (the page's memory by kind)
+    } catch { p.footprint = null; }
   }
   return rows;
 }
@@ -96,6 +100,13 @@ for (const r of results) {
   console.log(`  downloads ${p.requests} requests, ${p.bodyMB} MB, last at ${(p.lastResponseMs / 1000).toFixed(1)} s   first paint ${p.firstPaintMs} ms`);
   if (st) console.log(`  settled ${(st.settledMs / 1000).toFixed(1)} s   busy ${(st.blockedMs / 1000).toFixed(1)} s   shaders ${(st.shaderMs / 1000).toFixed(1)} s for ${st.programs} programs`);
   else console.log('  not settled within', SETTLE_MS / 1000, 's; waiting for:', r.air?.ready?.waitingFor);
+  const d = r.load?.detail;
+  if (d) {
+    console.log('  marks:', d.marks.map(([n, t]) => `${n} ${(t / 1000).toFixed(1)}`).join(', '));
+    console.log('  stalls of 250 ms or more (end s: length s):', d.stalls.map(([t, ms]) => `${(t / 1000).toFixed(1)}: ${(ms / 1000).toFixed(1)}`).join(', '));
+    console.log('  shader calls of 50 ms or more (end s: ms):', d.shaderCalls.slice(0, 60).map(([t, ms, n]) => `${(t / 1000).toFixed(1)}: ${ms} ${n}`).join(', '));
+  }
+  for (const line of (r.memorySettled?.[0]?.footprintDetail ?? [])) console.log('    ' + line);
   console.log('  memory, MB:', (r.memorySettled ?? []).slice(0, 4).map((m) => `${m.name} ${m.mb}${m.footprint ? ` (footprint ${m.footprint})` : ''}`).join(', '));
 }
 process.exit(failed ? 1 : 0);
