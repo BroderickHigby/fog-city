@@ -330,9 +330,9 @@ describe("harness wiring", () => {
     expect(ci).toMatch(/on:\s*\n(?:\s*#[^\n]*\n)*\s+push:\s*\n\s+branches: \[main\]\s*\n\s+pull_request:/);
     // Every spec runs on every run. Stopping at the first failure (--max-failures=1, until
     // 2026-12-04) hid 68 browser tests behind one failure for five weeks.
-    // The suite is split by spec file over four runners; together the shards run all of it.
-    expect(ci).toMatch(/\n\s+run: pnpm e2e --shard=\$\{\{ matrix\.shard \}\}\/4\n/);
-    expect(ci).toMatch(/\n\s+shard: \[1, 2, 3, 4\]\n/);
+    // The suite is split by spec file over six runners, one browser each; together the shards run all of it.
+    expect(ci).toMatch(/\n\s+run: pnpm e2e --shard=\$\{\{ matrix\.shard \}\}\/6 --workers=1\n/);
+    expect(ci).toMatch(/\n\s+shard: \[1, 2, 3, 4, 5, 6\]\n/);
     expect(ci).toMatch(/\n\s+fail-fast: false\n/);
     expect(ci).not.toContain("--max-failures");
     // The informational screenshots can never fail or cancel the job. A step that reaches its

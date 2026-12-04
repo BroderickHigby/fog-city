@@ -22,7 +22,9 @@ const FRAME_TRIANGLES = 1_100_000;
 type View = { renderer: { info: { programs: Array<{ id: number; name: string }> | null } } };
 
 test("sf: the frame stays in its triangle budget, and play compiles no shader programs", async ({ page }) => {
-  test.slow();
+  // Counted in frames, and a software-GL frame of the city with the car moving took seconds on a
+  // GitHub runner (2026-12-04: 60 frames outlasted the 9 minutes test.slow() gave). 1.7 minutes alone.
+  test.setTimeout(1_200_000);
   const problems = await bootWorld(page, "sf", QUERY, 240_000);
   await page.waitForFunction(() => (window as unknown as FogWindow).__fogcity!.tilesSettled?.() ?? true, null, { timeout: 300_000, polling: 1000 });
   await frames(page, 10);
