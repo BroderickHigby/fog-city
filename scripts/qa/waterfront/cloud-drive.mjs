@@ -1,13 +1,13 @@
 // A functional cold Drive and delayed-garage regression for hosted Linux Chromium.
 // Use a public-release build, a fresh browser profile per case, and the real / entry.
 // Logs and screenshots are cloud QA evidence. SwiftShader timings do not measure a Mac.
-import assert from 'node:assert/strict';
 import { mkdir, writeFile, access } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import path from 'node:path';
 import os from 'node:os';
 import { chromium } from '@playwright/test';
 import { preview } from 'vite';
+import { entryResult, qualityResult } from './cloud-drive-verdict.mjs';
 
 const {values} = parseArgs({options:{ site:{type:'string'}, out:{type:'string'}, help:{type:'boolean'} }});
 if (values.help) {
@@ -48,9 +48,13 @@ async function probe(kind) {
   await page.addInitScript(() => {
     // A city load can exceed Chromium's default resource timing buffer before Drive.
     performance.setResourceTimingBufferSize(10000);
-    const d=window.__cloudDriveObservation={};
+    const d=window.__cloudDriveObservation={documentStart:location.href};
+    window.__cloudReadQuality=()=>{const q=window.__airPerf?.info?.();
+      return q?{level:q.level,source:q.source,step:q.step,steps:q.steps?.map(s=>({...s})),pixelRatio:q.pixelRatio,shadowEvery:q.shadowEvery}:null;};
     document.addEventListener('click',e=>{
-      if(e.target.closest?.('#drive') && d.driveClickMs==null)d.driveClickMs=performance.now();
+      if(e.target.closest?.('#drive') && d.driveClickMs==null){
+        d.driveClickMs=performance.now(); d.qualityAtClick=window.__cloudReadQuality();
+      }
     },true);
     function observe() {
       if(!document.body)return;
@@ -68,51 +72,70 @@ async function probe(kind) {
       observe();
     },{once:true});
   });
+  const failedChecks=[];
+  const check=(pass,reason)=>{if(!pass)failedChecks.push(reason);};
+  if(delayed)result.garage={status:'inconclusive',notes:[]};
   try{
-    await page.goto(origin+'/',{waitUntil:'domcontentloaded',timeout});
-    assert.equal(new URL(page.url()).search,'');assert.equal(new URL(page.url()).pathname,'/');
+    // quality.js can write ?quality=low with history.replaceState before DOMContentLoaded.
+    // Keep the actual plain entry and the later displayed URL as separate observations.
+    const requested=origin+'/';
+    const response=await page.goto(requested,{waitUntil:'domcontentloaded',timeout});
+    result.navigationResponse=response?.url()??null;
     await page.locator('#drive').click({timeout});
+    const click=await page.evaluate(()=>window.__cloudDriveObservation);
+    result.entryCheck=entryResult(origin,requested,click.documentStart,page.url(),click.qualityAtClick);
+    check(result.entryCheck.passed,'Unexpected document or URL flags in ordinary entry');
     if(delayed){
-      await page.waitForFunction(()=>window.__airPerf?.info()?.ready?.driveStart?.reason==='near landmark pier39-garage' ||
-        window.__cloudDriveObservation.firstDriveMs!=null,null,{timeout:45_000});
-      result.withheld = await page.evaluate(()=>({atMs:performance.now(),eligible:window.__cloudDriveObservation.firstDriveMs!=null,
+      try{
+        await page.waitForFunction(()=>window.__airPerf?.info()?.ready?.driveStart?.reason==='near landmark pier39-garage' ||
+          window.__cloudDriveObservation.firstDriveMs!=null,null,{timeout:45_000});
+      }catch(e){result.garage.notes.push('No decisive gate state during withholding: '+e.message);}
+      result.withheld=await page.evaluate(()=>({atMs:performance.now(),eligible:window.__cloudDriveObservation.firstDriveMs!=null,
         ready:window.__airPerf?.info()?.ready??null,visible:!document.querySelector('#intro').hidden}));
-      assert.ok(requestSeen,'Expected the actual Pier 39 GLB request in this fresh context');
-      assert.ok(result.withheld.visible && !result.withheld.eligible,'Drive opened while the nearby surveyed garage model was held');
-      assert.equal(result.withheld.ready.driveStart.reason,'near landmark pier39-garage');
-      await image('held');release();
+      result.withheld.requestSeen=requestSeen;
+      const wasHeld=result.withheld.visible && !result.withheld.eligible &&
+        result.withheld.ready?.driveStart?.reason==='near landmark pier39-garage';
+      if(requestSeen && result.withheld.eligible)result.garage.notes.push('Drive opened while the garage response remained withheld.');
+      if(!requestSeen || !wasHeld)result.garage.notes.push('No positive confirmation that the ordinary gate waited for the garage.');
+      if(requestSeen && result.withheld.eligible)result.garage.status='failed';
+      if(wasHeld){try{await image('held');}catch(e){result.garage.notes.push('Held-view screenshot failed: '+e.message);}}
+      release();
     }
     await page.waitForFunction(()=>window.__cloudDriveObservation.firstDriveMs!=null,null,{timeout});
     if(delayed){
-      // Keep the cab stationary for the photograph. The game's own read-only picker
-      // returns the material/mesh names at the visible facade; a stand-in cannot match.
-      await image('drive');
-      result.picks=await page.evaluate(()=>{
-        const hits=[];
-        for(const [x,y] of [[-.88,.65],[-.78,.42],[-.92,.28],[-.62,.18],[-.52,.12]]){
-          const pick=window.__loadGate?.pick?.(x,y)??[];
-          hits.push({x,y,pick});
-          if (pick.slice(0,1).some(h=>/^pier39_garage_(?:concrete|timber_guard|galvanised|parapet|blue_paint|ribbed_concrete)/.test(h.name))) break;
-        }
-        return hits;
-      });
-      assert.ok(result.picks.some(r=>r.pick[0]?.name?.startsWith('pier39_garage_')),'No surveyed garage mesh was the first hit on the visible facade');
+      // Observe the stationary garage without making a missed ray abort the motion test.
+      try{
+        await image('drive');
+        result.picks=await page.evaluate(()=>{
+          const hits=[];
+          for(const [x,y] of [[-.88,.65],[-.78,.42],[-.92,.28],[-.62,.18],[-.52,.12]]){
+            const pick=window.__loadGate?.pick?.(x,y)??[];
+            hits.push({x,y,pick});
+            if(pick[0]?.name?.startsWith('pier39_garage_'))break;
+          }
+          return hits;
+        });
+      }catch(e){result.garage.notes.push('Visual evidence unavailable: '+e.message);}
     }
     await page.keyboard.down('w');
     try{await page.waitForFunction(()=>window.__cloudDriveObservation.firstMotionMs!=null,null,{timeout:40_000});}
     finally{await page.keyboard.up('w');}
     if(!delayed) await image('motion');
-    assert.deepEqual(result.errors,[]);
-    assert.deepEqual(result.failedRequests,[]);
     result.observation=await page.evaluate(()=>window.__cloudDriveObservation);
     if(delayed){
-      assert.ok(result.observation.gate?.driveStart?.ready && result.observation.garageTransferred,
-        'Ordinary Drive opened without a completed local view and the real garage response');
-      assert.equal(result.observation.gate.hold.forced,0);
-      assert.ok(Math.hypot(result.observation.gate.driveStart.centre.x+1592.83,
-        result.observation.gate.driveStart.centre.z+1356.87)<8,'Gate ran on the preliminary spawn instead of the Beach Street opening grid');
+      const hold=result.withheld, drive=result.observation;
+      const onGrid=drive.gate?.driveStart?.centre && Math.hypot(drive.gate.driveStart.centre.x+1592.83,drive.gate.driveStart.centre.z+1356.87)<8;
+      const pixels=result.picks?.some(r=>r.pick[0]?.name?.startsWith('pier39_garage_'))??false;
+      const proof=hold.requestSeen && hold.visible && !hold.eligible && hold.ready?.driveStart?.reason==='near landmark pier39-garage' &&
+        drive.gate?.driveStart?.ready && drive.garageTransferred && drive.gate.hold.forced===0 && onGrid && pixels;
+      if(proof)result.garage.status='passed';
+      Object.assign(result.garage,{gateReadyAtDrive:drive.gate?.driveStart?.ready??null,assetReceivedAtDrive:drive.garageTransferred,
+        actualOpeningGrid:!!onGrid,authoredMeshInView:pixels});
+      check(proof,'Garage protection '+result.garage.status+'; see the separate gate/mesh evidence.');
     }
-    result.passed=true;
+    check(!result.errors.length && !result.failedRequests.length,'Unexpected page or network errors');
+    result.passed=failedChecks.length===0;
+    if(failedChecks.length)result.failure=failedChecks.join(' ');
   } catch(e){
     result.failure=String(e.stack??e);
     try{await image('failure');}catch{}
@@ -120,6 +143,13 @@ async function probe(kind) {
     release();
     try{result.observation??=await page.evaluate(()=>window.__cloudDriveObservation);
       result.lastGate=await page.evaluate(()=>window.__airPerf?.info()?.ready??null);}catch{}
+    let finalQuality=null;
+    try{finalQuality=await page.evaluate(()=>window.__cloudReadQuality?.()??null);}catch{}
+    result.quality=qualityResult(result.observation?.qualityAtClick??null,finalQuality);
+    result.motionVerdict=result.observation?.firstMotionMs!=null?'observed':'not observed';
+    if(result.quality.runtimeReduction==='observed'){
+      result.passed=false;result.failure=[result.failure,'Rendering quality decreased during the observed session.'].filter(Boolean).join(' ');
+    }
     await json(kind+'.json',result); await context.close();
   }
 }
@@ -127,7 +157,13 @@ try {
   browser=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--mute-audio']});
   run.chromium=browser.version();
   await probe('ordinary'); await probe('delayed-garage');
-  for(const r of run.cases)console.log(r.kind, r.passed?'PASS':'FAIL',r.observation?.firstMotionMs??'no motion',r.failure??'');
+  run.verdicts={
+    ordinaryFirstMotion:run.cases[0]?.motionVerdict ?? 'not observed',
+    garage:run.cases[1]?.garage?.status ?? 'inconclusive',
+    quality:run.cases.map(r=>({case:r.kind,coverage:r.quality.highQualityCoverage,reduction:r.quality.runtimeReduction})),
+  };
+  for(const r of run.cases)console.log(r.kind,r.passed?'functional PASS':'functional FAIL',r.motionVerdict,
+    r.observation?.firstMotionMs??'-',r.quality.highQualityCoverage,r.failure??'');
   if(run.cases.some(r=>!r.passed))process.exitCode=1;
 } catch(e){run.error=String(e.stack??e);process.exitCode=1;console.error(run.error);}
 finally{await browser?.close();await server.close();await json('summary.json',run);}
