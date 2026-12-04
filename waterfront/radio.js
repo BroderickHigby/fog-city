@@ -19,21 +19,15 @@ import origami from './assets/radio/origami.mp3?url';
 import fiftyOver from './assets/radio/50-over-the-speed-limit.mp3?url';
 import dearMrSuperComputer from './assets/radio/dear-mr-super-computer.mp3?url';
 
-import afterglow from './assets/radio/marina-afterglow.mp3?url';
-import strut from './assets/radio/scott-street-strut.mp3?url';
-import frequency from './assets/radio/fort-point-frequency.mp3?url';
-
 const local = name => localFiles['./assets/radio/fog-city-music/' + name];
 const broadcasts = [
   ["Feel The Boom · ATNY", local('feel-the-boom.mp3')],
   ["This Beat · Alex feat. Donnie Ozone", thisBeat],
-  ["Marina Afterglow", afterglow],
   ["Dancing All Night · ATNY", local('dancing-all-night.mp3')],
   ["Night Life", nightLife],
   ["Me vs Suno · BEXMAXX", local('me-vs-suno.mp3')],
   ["We Used to Dance", weUsedToDance],
   ["Foolish Game · Attic Ella feat. snowflake", foolishGame],
-  ["Scott Street Strut", strut],
   ["Love is the Funk · reiswerk feat. Duco", loveIsTheFunk],
   ["Day Dreams", dayDreams],
   ["Come On Now · ATNY", local('come-on-now.mp3')],
@@ -41,7 +35,6 @@ const broadcasts = [
   ["Ficus · Claho", local('ficus.mp3')],
   ["Mutant Club", mutantClub],
   ["SHOW ME · ATNY", local('show-me.mp3')],
-  ["Fort Point Frequency", frequency],
   ["Real Friends · ATNY", local('real-friends.mp3')],
   ["Fires Uptown", firesUptown],
   ["Lost in the Music · ATNY", local('lost-in-the-music.mp3')],
