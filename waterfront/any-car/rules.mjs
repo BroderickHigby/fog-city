@@ -90,7 +90,7 @@ const metres = (d) => Math.max(1, Math.round(d)) + ' m';
  * What to do next on foot when F has nothing in reach. Only names things that work:
  *   drivable: the nearest car the player can drive ({ name, d }), marked with the gold ring;
  *   taxi: metres to the player's parked taxi; fare: a fare is underway; racing: a race runs.
- * Cars parked along the kerb without a ring are scenery, so the guide never says "any car".
+ * Cars parked along the kerb can be driven too (street-life kerb-cars): the nearest one gets the ring.
  */
 export function footGuide({ drivable = null, taxi = null, fare = false, racing = false } = {}) {
   if (racing) return '';
