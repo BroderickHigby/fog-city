@@ -78,13 +78,13 @@ On foot and driving:
 | --- | --- | --- |
 | Click the window | Capture the mouse | Capture the mouse |
 | Mouse | Look | Look |
-| W A S D | Move | W drives forward, S reverses, A/D steer |
+| W A S D | Move | W drives forward, hold S to brake and then reverse near a stop, A/D steer |
 | R | Sleep when beside the bed | |
 | Shift | Run; hold it going straight ahead to sprint | |
 | C or Ctrl | Crouch | Look behind (C) |
 | Space | Jump | Handbrake |
 | M | | Cycle radio stations |
-| F | Get in a car or board a powered boat within reach | Get out |
+| F | Enter a nearby car, board a boat or mount the bicycle | Get out, leave the helm or dismount |
 | V | Place a new car ahead | |
 | L | Lie down and cycle lounging poses (back, elbow, stomach, seated, stand) | |
 | 1 – 8, 0 | Emotes and lounging poses (1–4 wave/point/crouch/selfie, 5–8 lounge, 0 stand) | |
