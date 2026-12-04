@@ -3,10 +3,14 @@
 // node --test waterfront/traffic-following.spec-node.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { followingSpeed } from './traffic.mjs';
+import { followingSpeed, givesWay, backsOff } from './traffic.mjs';
 import { makeRoute } from './route.mjs';
 import { advanceCab, spawnCab, tourInput, DT } from './journey.mjs';
 import { buildWorld } from '../src/sim/world.ts';
+import { makeCar } from '../src/sim/car.ts';
+import fs from 'node:fs';
+import { prepareStreetDetail } from './world.mjs';
+import { makeIntersections, drivingRule } from './intersections.mjs';
 
 const model = { totalWidthM: 1.96, lengthM: 4.65 };
 const other = (x, z, speed = 0, heading = 0) => ({ id: 'v', state: { x, z, heading, speed }, model });
@@ -82,4 +86,102 @@ test('the guided cab closes on slower traffic, settles to its speed and stops be
   assert.ok(Math.abs(car.speed) < 0.2, 'stopped: ' + car.speed);
   assert.ok(closest > BUMPERS + 0.5, 'never nearer than ' + (closest - BUMPERS).toFixed(2) + ' m bumper to bumper');
   assert.ok(car.z - lead.state.z < BUMPERS + 6, 'and it queues close behind, not a block back: ' + (car.z - lead.state.z).toFixed(1));
+});
+
+// Scott St and Beach St, the first Ride Along fare from the Marina start (2026-12-04): Beach St jogs 19 m
+// along Scott St, with stop signs at the north end of the jog only. The cab drives south down Scott St.
+const read = (f) => fs.readFileSync(new URL('../public/tiles/sf/' + f, import.meta.url));
+const roads = JSON.parse(read('roads.json'));
+const file = (n) => JSON.parse(read(n + '.json'));
+const { furniture, markings } = prepareStreetDetail({ furniture: file('street-furniture'), markings: file('street-markings'), signs: file('street-signs') });
+const intersections = makeIntersections(roads, file('signals'), markings, furniture);
+const edge = (id, reverse = false) => {
+  const e = roads.edges.find((e) => e.id === id);
+  return { id, name: e.name, width: e.widthM, lanes: e.lanes, oneway: e.oneway, points: reverse ? e.points.slice().reverse() : e.points };
+};
+const streets = (...edges) => makeRoute({ edges, districts: [] });
+const cabRoute = streets(edge('c11722000', true), edge('c11721000', true), edge('c11720000', true));
+const flat = buildWorld([]);
+// Do two bodies (centre, heading, half length, half width) overlap?
+const outline = (p, halfLength, halfWidth) => {
+  const s = Math.sin(p.heading), c = Math.cos(p.heading);
+  return [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([a, b]) => [p.x + s * halfLength * a + c * halfWidth * b, p.z - c * halfLength * a + s * halfWidth * b]);
+};
+const touching = (A, B) => ![A, B].some((P) => P.some(([x1, z1], i) => {
+  const [x2, z2] = P[(i + 1) % 4], n = [z1 - z2, x2 - x1];
+  const a = A.map(([x, z]) => x * n[0] + z * n[1]), b = B.map(([x, z]) => x * n[0] + z * n[1]);
+  return Math.max(...a) < Math.min(...b) || Math.max(...b) < Math.min(...a);
+}));
+const cabAtItsLine = () => {
+  const rules = intersections.forRoute(cabRoute), s = rules[0].s - 0.3;
+  return { rules, rule: {}, car: { ...makeCar(0, 0, 0), ...cabRoute.at(s, cabRoute.lane(s)), speed: 0 } };
+};
+const stepCab = (cab, vehicles, t) => {
+  const pos = cabRoute.nearest(cab.car.x, cab.car.z), lane = cabRoute.lane(pos.s);
+  const stop = drivingRule(cab.rules, cab.rule, intersections.controls, pos.s, cab.car.speed, t);
+  cab.car = advanceCab(flat, cab.car, tourInput(cabRoute, cab.car, pos, stop, followingSpeed(cab.car, vehicles, 17, { route: cabRoute, pos, lane }), lane));
+};
+// A traffic car on `path`, driven as traffic drives (traffic.mjs update): its signs, the player's car in
+// front of it, and backing off from a standoff with it.
+const trafficCar = (path, s = 20) => ({ id: 'traffic-46', model, path, cruise: 10, s, rules: intersections.forRoute(path), rule: {},
+  state: { ...makeCar(0, 0, 0), ...path.at(s, path.lane(s)), speed: 10 } });
+const stepCar = (v, player, t, hold = false) => {
+  const pos = v.path.nearest(v.state.x, v.state.z);
+  v.s = pos.s;
+  if (pos.s > v.path.length - 20) { v.state = { ...v.state, speed: 0 }; return; }
+  const stop = hold ? v.rules[0] : drivingRule(v.rules, v.rule, intersections.controls, pos.s, v.state.speed, t);
+  let inputs = tourInput(v.path, v.state, pos, stop, v.cruise);
+  const backing = backsOff(v, v.state, player, DT);
+  if (backing === 'back') inputs = { throttle: v.state.speed > -1.2 ? -0.35 : 0, brake: v.state.speed > 0.3 ? 0.95 : 0, steer: 0, actions: 0 };
+  else if (backing || givesWay(v.state, player)) inputs = { ...inputs, throttle: 0, brake: 0.95 };
+  v.state = advanceCab(flat, v.state, inputs);
+};
+const touches = (cab, v) => touching(outline(cab.car, 2.36, 0.98), outline(v.state, model.lengthM / 2, model.totalWidthM / 2));
+
+test('the guided cab pulling away from a stop sign holds short of a car standing askew across its lane, then drives on without touching it', () => {
+  // A car coming west along Beach St turns right onto Scott St and stops for its sign at the far end of the
+  // jog still part-way round, its tail across the southbound lane. The cab has just stopped at its own sign
+  // at that junction and pulls away. It used to drive through the standing car's tail at 13 m/s.
+  const carPath = streets(edge('c2855000'), edge('c11721000'), edge('c2856000'));
+  const v = trafficCar(carPath, 40);
+  assert.deepEqual([v.rules.map((r) => r.kind + ' ' + r.node), intersections.forRoute(cabRoute).map((r) => r.kind + ' ' + r.node)], [['stop n26995000'], ['stop n26995000']]);
+  const far = { x: 0, z: 0, heading: 0, speed: 0 };
+  for (let t = 0; t < 60 * 9; t++) stepCar(v, far, t, true);
+  const skew = Math.abs(Math.sin(v.state.heading - cabRoute.at(cabRoute.nearest(v.state.x, v.state.z).s).heading));
+  assert.ok(Math.abs(v.state.speed) < 0.2 && skew > 0.6, `standing askew: ${v.state.speed.toFixed(2)} m/s, sin ${skew.toFixed(2)}`);
+  // The cab at its own line, its stop made: it pulls away while the car stands another 8 s, then the car goes on.
+  const cab = cabAtItsLine();
+  let touched = null;
+  for (let t = 0; t < 60 * 24; t++) {
+    stepCar(v, cab.car, t, t < 60 * 8);
+    stepCab(cab, [v], t);
+    if (!touched && touches(cab, v)) touched = `at ${cabRoute.nearest(cab.car.x, cab.car.z).s.toFixed(1)} m, ${cab.car.speed.toFixed(1)} m/s, ${(t / 60).toFixed(2)} s`;
+  }
+  assert.equal(touched, null, 'the cab touched the car');
+  const past = cabRoute.nearest(cab.car.x, cab.car.z).s;
+  assert.ok(past > 110, 'and it drove on once the car had gone: ' + past.toFixed(1) + ' m');
+});
+
+test('at the Beach St jog the guided cab never touches a car coming off Beach St, whenever it comes', () => {
+  // Westbound along Beach St onto Scott St, right (to the far end of the jog) or left (south, into the cab's
+  // lane ahead of it or beside it), and eastbound from the far end across the cab's way: the cab pulls
+  // away from its sign every half second of the car's coming. (A car turning left in beside the cab ran
+  // into its side; a car swinging wide round the right turn stood facing it in its lane.)
+  const ways = {
+    'turning right': streets(edge('c2855000'), edge('c11721000'), edge('c2856000')),
+    'turning left': streets(edge('c2855000'), edge('c11720000', true)),
+    'from the far end': streets(edge('c2856000', true), edge('c11721000', true), edge('c11720000', true)),
+  };
+  const touched = [];
+  for (const [name, path] of Object.entries(ways)) {
+    for (let start = 0; start <= 6; start += 0.5) {
+      const v = trafficCar(path), cab = cabAtItsLine();
+      for (let t = 0; t < 60 * 16; t++) {
+        stepCar(v, cab.car, t);
+        if (t >= start * 60) stepCab(cab, [v], t);
+        if (touches(cab, v)) { touched.push(`${name}, the cab away at ${start} s: ${(t / 60).toFixed(2)} s, ${cab.car.speed.toFixed(1)} m/s`); break; }
+      }
+    }
+  }
+  assert.deepEqual(touched, []);
 });

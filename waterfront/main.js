@@ -2007,7 +2007,7 @@ async function start() {
     if (movingPeople.length && mode === 'tour' && Math.abs(lane - pos.d) > .25)
       pedestrianLimit = pedestrianSpeedLimit({...navigation.at(pos.s, lane), speed: car.speed}, movingPeople, pedestrianLimit);
     const mergingAtCurb = mode === 'tour' && curbMergeBlocked(navigation, pos, car, lane, stop, traffic.vehicles);
-    const cruise = mode === 'tour' ? (standStill || mergingAtCurb ? 0 : followingSpeed(car, traffic.vehicles, pedestrianLimit)) : 17;
+    const cruise = mode === 'tour' ? (standStill || mergingAtCurb ? 0 : followingSpeed(car, traffic.vehicles, pedestrianLimit, { route: navigation, pos, lane })) : 17;
     if (mode === 'tour' && !standStill && cruise < 0.8 && Math.abs(car.speed) < 1 && !waitingFor)
       waitingFor = pedestrianLimit < .8 ? 'crosswalk' : 'traffic';
     // The driver's own door: the car holds still while it plays. A held move key hurries it.

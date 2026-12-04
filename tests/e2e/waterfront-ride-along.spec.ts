@@ -7,9 +7,10 @@ import { expect, test, type Page } from "@playwright/test";
 // waterfront/fare-kerb.mjs, street-life/plan.mjs KERB_BEND_M, taximeter.mjs controlSeconds.)
 // The sim is run by window.__waterfront.advance, the same fixed step the frame loop runs, so the ride
 // is the one a player watches. The rider's model loads in real time, so the moment the cab leaves the
-// kerb differs from run to run and the moving traffic with it: about one run in three the cab runs into
-// a traffic car just past the stop sign at Scott St and Beach St (the guided driver's own fault, and not
-// this test's subject). Such a run is noted on the test and its fare is not held to the quote.
+// kerb differs from run to run and the moving traffic with it. Nothing may be touched on the ride: no
+// parked car, no traffic car, no wall or prop. (2026-12-04: about one run in three the cab pulled away
+// from the stop sign at Scott St and Beach St into the tail of a car standing askew at its own sign
+// there; traffic.mjs followingSpeed now holds the cab short of such a car.)
 // And no parked car is taken away where the player can see it (owner, 2026-12-04: the first fix cleared
 // the stops' cars at the booking, 20 m ahead of the cab): every kerb car standing within 120 m of the cab
 // is still standing a second later, from the booking to the receipt. (street-life's standingCars, on
@@ -34,7 +35,7 @@ type Ride = {
   receipt?: Info["lastReceipt"]; error: string | null;
 };
 
-test("Ride Along's first fare from the Marina start meets no parked car and, with nothing hit, pays its quote", async ({ page }: { page: Page }) => {
+test("Ride Along's first fare from the Marina start touches nothing on the way and pays its quote", async ({ page }: { page: Page }) => {
   test.setTimeout(900_000);
   await page.goto("/waterfront/?view=marina&weather=clear&quality=low&perf=1", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => (window as unknown as { __waterfront?: Hooks }).__waterfront?.info().mode === "intro", null, { timeout: 600_000 });
@@ -92,22 +93,16 @@ test("Ride Along's first fare from the Marina start meets no parked car and, wit
   expect(ride.error, JSON.stringify(ride)).toBeNull();
   expect(ride.phases).toEqual(["pickup", "drop", "complete"]);
   expect(ride.quote).toBeGreaterThan(1250);
-  // No parked car, at the kerb of a stop or anywhere on the way, and nobody on foot.
-  expect(ride.parked, `${ride.streets}: parked cars met: ${ride.met.join("; ")}`).toBe(0);
+  // Nothing touched, at the kerb of a stop or anywhere on the way: no parked car, no traffic, nobody on foot.
+  expect(ride.met, `${ride.streets}: the cab met`).toEqual([]);
   expect(ride.people).toBe(0);
   // Nor was a parked car taken away within sight of the cab, at the booking or after.
   expect(ride.watched, "kerb cars watched near the cab").toBeGreaterThan(5);
   expect(ride.vanished, `${ride.streets}: parked cars that vanished near the cab`).toEqual([]);
   expect(ride.receipt!.quote).toBe(ride.quote);
   expect(ride.receipt!.metres).toBeGreaterThan(200);
-  if (ride.met.length) {
-    // (moving traffic: see the note at the top)
-    test.info().annotations.push({ type: "the cab met", description: ride.met.join("; ") });
-    expect(ride.receipt!.amount).toBeLessThanOrEqual(ride.quote);
-  } else {
-    expect(ride.least, `${ride.streets}: ${ride.seconds.toFixed(1)} s against ${ride.allowance} s`).toBeGreaterThan(0);
-    expect(ride.receipt).toEqual({ amount: ride.quote, quote: ride.quote, metres: expect.any(Number), depleted: false });
-    // The fare is in the wallet under its booking.
-    await expect.poll(() => page.evaluate((id) => (window as unknown as { __waterfront: Hooks }).__waterfront.info().earnings.recent[id], ride.tripId), { timeout: 60_000 }).toBe(ride.quote);
-  }
+  expect(ride.least, `${ride.streets}: ${ride.seconds.toFixed(1)} s against ${ride.allowance} s`).toBeGreaterThan(0);
+  expect(ride.receipt).toEqual({ amount: ride.quote, quote: ride.quote, metres: expect.any(Number), depleted: false });
+  // The fare is in the wallet under its booking.
+  await expect.poll(() => page.evaluate((id) => (window as unknown as { __waterfront: Hooks }).__waterfront.info().earnings.recent[id], ride.tripId), { timeout: 60_000 }).toBe(ride.quote);
 });
