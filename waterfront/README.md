@@ -50,6 +50,18 @@ Crossings, traffic control locations, street names, buildings, ground and trees 
 
 The [Marina cycling path](./marina-trail/README.md) follows SFMTA’s alignment along Marina Boulevard and Mason Street. The [harbor](./harbor/README.md) follows dock traces from public aerial imagery. Use `?sight=gashouse-dock` for a close view of the pedestrian gangway and fuel dock beside Lower Fort Mason. The [coastal ground source notes](./landscape/SOURCES.md) describe the grass, sand and canopy data. The [Presidio source notes](./presidio/README.md) document Mason Street. Other existing data and asset sources are listed in the [project source notes](../docs/data-sources.md).
 
+## Usage analytics
+
+The hosted game can count unique visitors, sessions and a few game events in [PostHog](https://posthog.com/docs/libraries/js). It is off until the PostHog project API key (`phc_…`) is pasted into the `fog-city-analytics` meta tag in [index.html](./index.html). [analytics.mjs](./analytics.mjs) loads the client as a separate chunk only after the start menu is usable and the browser is idle, so it does not delay the city load. Nothing is sent from this machine, automated browsers, visitors with Do Not Track or Global Privacy Control, or `?analytics=off`. The id is anonymous and kept in localStorage (no cookies). Autocapture, session recording, surveys and feature flags are off.
+
+| Event | Properties |
+| --- | --- |
+| `$pageview`, `$pageleave` | Sent by PostHog; every event also carries `platform` (`web-desktop`, `web-touch`, `mac-app`, `ios-app`), `quality` (`high`, `low`) and the release `revision` |
+| `game_start` | `mode` (`drive`, `ride_along`, `flight`), `area`, `picked` (chosen in the menu or the URL) |
+| `fare_complete` | `mode`, `cents`, `metres` |
+| `race_start` | `course`, `rematch` |
+| `race_finish` | `course`, `rematch`, `won`, `how`, `position`, `field`, `seconds` |
+
 ## Check the drive
 
 ```sh

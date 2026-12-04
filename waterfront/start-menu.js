@@ -1,4 +1,5 @@
 import { garageEntry } from './progress/entry.js';
+import { startAnalytics } from './analytics.mjs';
 // The neighborhood selector uses the same mapped starting streets as dispatch.
 export function bindStartMenu({ cityStarts, params, sights }) {
   const area = document.querySelector('#intro-location');
@@ -48,6 +49,7 @@ export function bindStartMenu({ cityStarts, params, sights }) {
       document.body.classList.add('city-ready');
       status.hidden = true;
       for (const id of ['drive','tour','fly-start']) document.getElementById(id).disabled = false;
+      startAnalytics();
       const mode = params.get('enter');
       if (['driver', 'tour', 'flight'].includes(mode)) {
         const url = new URL(location.href);

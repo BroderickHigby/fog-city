@@ -25,6 +25,7 @@
     "board": "node server/leaderboard/main.mjs"
   },
   "dependencies": {
+    "posthog-js": "1.451.2",
     "three": "0.186.1",
     "ws": "8.22.0"
   },
