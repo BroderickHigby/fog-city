@@ -1,0 +1,617 @@
+// The city map (L): the pause map of an open-world game (owner, 2026-12-03: "this should look like Grand Theft
+// Auto ... and you should be able to click to make your car go exactly where you need to or where things are").
+// The whole city from the game's own data (land and water, parks, blocks, every street by class, street names up
+// close), district names, landmarks, an icon for each thing to do, the player as an arrow that turns with the car,
+// and a waypoint with its way along the streets. Drag pans, the wheel or a pinch zooms, a click sets the waypoint.
+// The art is the game's own: drawn here, nothing taken from another game.
+import { MapAtlas } from '../../src/ui/map-atlas.ts';
+import coastSites from '../landscape/surfaces.json' with { type: 'json' };
+import fortMason from '../landscape/fort-mason/surfaces.json' with { type: 'json' };
+import { metres } from './waypoint.mjs';
+
+export const MAP_INK = Object.freeze({
+  water: '#1c3347', shallows: '#223d54', land: '#39414a', block: '#4a545e', blockEdge: '#2f363e', park: '#3d5a41', sand: '#6d6a52', wetland: '#2f5560',
+  street: '#8a949c', main: '#d7dce0', freeway: '#f0b24a', casing: '#22282e', shore: '#5d7f9a',
+  label: '#e9eef2', district: '#f4f6f8', route: '#a56bff', routeCore: '#e9dcff', me: '#ffffff',
+});
+const MEDAL = { gold: '#f7c774', silver: '#cfd8dc', bronze: '#c98a4b' };
+const coast = [...coastSites, ...fortMason];
+const MAIN = new Set(['arterial', 'collector']), FREE = new Set(['freeway', 'ramp']), WALK = new Set(['stairs', 'path']);
+
+/** The icon of each kind, drawn in a box from -1 to 1 (the pin, the legend and the list all use it). */
+export const ICONS = {
+  jump(g) { // a ramp and the arc off it
+    g.beginPath(); g.moveTo(-0.62, 0.5); g.lineTo(0.3, 0.5); g.lineTo(0.3, -0.05); g.closePath(); g.fill();
+    g.beginPath(); g.moveTo(-0.1, -0.3); g.quadraticCurveTo(0.3, -0.75, 0.62, -0.3); g.stroke();
+    g.beginPath(); g.moveTo(0.66, -0.62); g.lineTo(0.64, -0.24); g.lineTo(0.3, -0.38); g.closePath(); g.fill();
+  },
+  trial(g) { // a stopwatch
+    g.beginPath(); g.arc(0, 0.12, 0.46, 0, Math.PI * 2); g.stroke();
+    g.fillRect(-0.12, -0.66, 0.24, 0.2);
+    g.beginPath(); g.moveTo(0, 0.12); g.lineTo(0.2, -0.14); g.stroke();
+  },
+  delivery(g) { // a parcel
+    g.beginPath(); g.rect(-0.5, -0.42, 1, 0.88); g.stroke();
+    g.beginPath(); g.moveTo(-0.5, -0.1); g.lineTo(0.5, -0.1); g.moveTo(0, -0.42); g.lineTo(0, -0.1); g.stroke();
+  },
+  drift(g) { // two tyre marks round a bend
+    for (const r of [0.34, 0.66]) { g.beginPath(); g.arc(-0.42, 0.46, r + 0.26, -Math.PI / 2, 0); g.stroke(); }
+  },
+  trap(g) { // a speed dial
+    g.beginPath(); g.arc(0, 0.2, 0.56, Math.PI, 0); g.stroke();
+    g.beginPath(); g.moveTo(0, 0.2); g.lineTo(0.3, -0.2); g.stroke();
+    g.beginPath(); g.arc(0, 0.2, 0.1, 0, Math.PI * 2); g.fill();
+  },
+  photo(g) { // a camera
+    g.beginPath(); g.roundRect(-0.6, -0.3, 1.2, 0.8, 0.12); g.stroke();
+    g.fillRect(-0.22, -0.5, 0.44, 0.2);
+    g.beginPath(); g.arc(0, 0.1, 0.2, 0, Math.PI * 2); g.stroke();
+  },
+  landmark(g) { // a four-point star
+    g.beginPath();
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 - Math.PI / 2, r = i % 2 ? 0.26 : 0.7; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+    g.closePath(); g.fill();
+  },
+};
+
+/** A round pin with the kind's icon, r px, at (x, y). `ring`: a medal colour round it; `dim`: filtered out. */
+function pin(g, x, y, r, colour, icon, { ring = null, dim = false, lift = false } = {}) {
+  g.save();
+  g.translate(x, y);
+  g.globalAlpha = dim ? 0.22 : 1;
+  if (lift) { g.shadowColor = colour; g.shadowBlur = r * 1.4; }
+  g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2);
+  g.fillStyle = colour; g.fill();
+  g.shadowBlur = 0;
+  g.lineWidth = Math.max(1.5, r * 0.2); g.strokeStyle = ring ?? '#12171c'; g.stroke();
+  g.scale(r * 0.82, r * 0.82);
+  g.fillStyle = g.strokeStyle = '#12171c'; g.lineWidth = 0.2; g.lineCap = g.lineJoin = 'round';
+  icon(g);
+  g.restore();
+}
+
+/** A small canvas with a kind's pin on it, for the legend and the list. */
+export function pinCanvas(kind, colour, px = 22) {
+  const c = document.createElement('canvas'), dpr = Math.min(2, globalThis.devicePixelRatio || 1);
+  c.width = c.height = px * dpr; c.style.width = c.style.height = px + 'px'; c.className = 'pin';
+  const g = c.getContext('2d'); g.scale(dpr, dpr);
+  pin(g, px / 2, px / 2, px / 2 - 1.5, colour, ICONS[kind]);
+  return c;
+}
+
+export const MAP_CSS = `
+#pg-map{position:absolute;inset:0;background:#0d1217;pointer-events:auto;display:grid;grid-template:auto 1fr auto/1fr minmax(260px,340px);font:500 14px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;color:#eef2f5;user-select:none;-webkit-user-select:none}
+#pg-map .bar{grid-column:1/-1;display:flex;align-items:center;gap:18px;padding:12px 18px;background:linear-gradient(#161d24,#10161c);border-bottom:1px solid #26303a}
+#pg-map .bar h2{margin:0;font:800 20px/1 system-ui;letter-spacing:.16em;text-transform:uppercase}
+#pg-map .bar .tally{color:#9fb0bd;font-size:13px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pg-map .stage{position:relative;min-width:0;min-height:0;overflow:hidden;background:${MAP_INK.water}}
+#pg-map .stage canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+#pg-map .stage canvas.drag{cursor:grabbing}#pg-map .stage canvas.over{cursor:pointer}
+#pg-map .tools{position:absolute;right:14px;bottom:14px;display:flex;flex-direction:column;gap:6px}
+#pg-map .tools button{width:40px;height:40px;padding:0!important;border-radius:10px!important;border:1px solid #3a4651!important;background:rgba(13,18,23,.88)!important;font:700 18px/1 system-ui!important;color:#eef2f5!important}
+#pg-map .tools button.wide{font-size:11px!important;letter-spacing:.06em;text-transform:uppercase}
+#pg-map .tools button:hover{border-color:#f7c774!important}
+#pg-map .tip{position:absolute;pointer-events:none;background:rgba(13,18,23,.94);border:1px solid #3a4651;border-radius:8px;padding:5px 10px;font-size:13px;white-space:nowrap;transform:translate(-50%,-100%);margin-top:-18px}
+#pg-map .tip small{display:block;color:#9fb0bd;font-size:11px;text-transform:uppercase;letter-spacing:.08em}
+#pg-map .side{overflow:auto;background:#10161c;border-left:1px solid #26303a;padding:12px 12px 20px}
+#pg-map h3{margin:14px 4px 5px;font:700 11px system-ui;color:#8fa1ae;text-transform:uppercase;letter-spacing:.16em}
+#pg-map .legend{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+#pg-map .legend button{display:flex;align-items:center;gap:7px;padding:5px 8px!important;border-radius:8px!important;border:1px solid transparent!important;background:#18212a!important;font-size:12.5px!important;text-align:left;color:#eef2f5!important}
+#pg-map .legend button[aria-pressed=false]{opacity:.42}
+#pg-map .legend button b{margin-left:auto;color:#8fa1ae;font-weight:600}
+#pg-map .legend .key{display:flex;align-items:center;gap:7px;padding:5px 8px;font-size:12.5px;color:#c8d2da}
+#pg-map .legend .key i{width:22px;height:22px;display:grid;place-items:center;flex:none}
+#pg-map .pin{flex:none;display:block}
+#pg-map .sel{position:sticky;top:-4px;z-index:2;box-shadow:0 10px 18px -8px #0b1015;margin:10px 0 2px;padding:12px 14px;border-radius:12px;background:#18212a;border-left:4px solid var(--k,${MAP_INK.route})}
+#pg-map .sel .kick{color:var(--k,${MAP_INK.route});font:700 11px system-ui;text-transform:uppercase;letter-spacing:.14em}
+#pg-map .sel .name{font:800 19px/1.15 system-ui;margin:2px 0 4px}#pg-map .sel p{margin:0 0 8px;color:#c8d2da;font-size:13px}
+#pg-map .sel .meta{display:flex;flex-wrap:wrap;gap:4px 12px;color:#9fb0bd;font-size:12.5px;margin-bottom:10px}#pg-map .sel .meta b{color:#eef2f5}
+#pg-map .sel .row{display:flex;gap:8px}#pg-map .sel .row button{flex:1;padding:7px 10px!important;font-size:13px!important}
+#pg-map .item{display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:8px;font-size:13px;cursor:pointer}
+#pg-map .item:hover,#pg-map .item.on{background:#1d2832}#pg-map .item.on{box-shadow:inset 3px 0 0 ${MAP_INK.route}}
+#pg-map .item.off{display:none}
+#pg-map .item .s{margin-left:auto;color:#9fb0bd;font-variant-numeric:tabular-nums;white-space:nowrap}
+#pg-map .hints{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px 20px;padding:8px 18px;background:#10161c;border-top:1px solid #26303a;color:#9fb0bd;font-size:12.5px}
+#pg-map .hints b{color:#eef2f5;font-weight:700;margin-right:5px}
+@media (max-width:760px){#pg-map{grid-template:auto 52% 1fr/1fr}#pg-map .side{border-left:0;border-top:1px solid #26303a}#pg-map .hints{display:none}#pg-map .bar .tally{display:none}#pg-map .bar h2{flex:1}}
+`;
+
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+
+/**
+ * opts: host (the element the map goes in), geography { world, roads, boundary, districts }, list (the challenges),
+ * kinds, districts (the playground's, with their sights), landmarks [{ name, x, z }], bests,
+ * player() -> { x, z, heading } | null, waypoint() -> { x, z, name, id, route, s } | null,
+ * describe(challenge) -> the goal line, pick({ id } | { x, z }) (set the waypoint), clear(), start(id), closed().
+ */
+export function createCityMap(opts) {
+  const { host, geography, list, kinds, landmarks, bests } = opts;
+  const roads = geography.roads;
+  let atlas = null, panel = null, canvas = null, g = null, side = null, tip = null, selBox = null, raf = 0;
+  let W = 0, H = 0, dpr = 1;
+  // the view: the world point at the middle of the canvas and the pixels per metre
+  const view = { x: 0, z: 0, k: 0.1 };
+  let minK = 0.03;
+  const MAX_K = 3.2;
+  let base = null, baseView = null, baseDirty = true, lastPaintMs = 0, paintAt = 0;
+  const filter = new Set(Object.keys(kinds));
+  let hover = null, selected = null, clock = 0;
+
+  // ------------------------------------------------------------ the street lists, once
+  const classes = { street: [], main: [], freeway: [] };
+  const bounds = { x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity };
+  for (const e of roads.edges) {
+    if (!e.points || e.points.length < 2 || WALK.has(e.kind)) continue;
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity, len = 0;
+    for (let i = 0; i < e.points.length; i++) {
+      const [x, z] = e.points[i];
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+      if (i) len += Math.hypot(x - e.points[i - 1][0], z - e.points[i - 1][1]);
+    }
+    const cls = FREE.has(e.kind) ? 'freeway' : MAIN.has(e.kind) ? 'main' : 'street';
+    classes[cls].push({ points: e.points, name: e.name ?? '', width: Math.max(5, Math.min(30, e.widthM ?? 8)), x0, z0, x1, z1, len, cls });
+    bounds.x0 = Math.min(bounds.x0, x0); bounds.x1 = Math.max(bounds.x1, x1); bounds.z0 = Math.min(bounds.z0, z0); bounds.z1 = Math.max(bounds.z1, z1);
+  }
+  // the district names, each at the middle of its largest piece
+  const places = [];
+  for (const d of geography.districts?.districts ?? []) {
+    let best = null;
+    for (const [outer] of d.polygons ?? []) {
+      let a = 0, cx = 0, cz = 0;
+      for (let i = 0; i < outer.length; i++) { const p = outer[i], q = outer[(i + 1) % outer.length], w = p[0] * q[1] - q[0] * p[1]; a += w; cx += (p[0] + q[0]) * w; cz += (p[1] + q[1]) * w; }
+      if (Math.abs(a) > (best?.a ?? 0)) best = { a: Math.abs(a), x: cx / (3 * a), z: cz / (3 * a) };
+    }
+    if (best) places.push({ name: String(d.name).split('/')[0].toUpperCase(), x: best.x, z: best.z, area: best.a / 2 });
+  }
+  places.sort((p, q) => q.area - p.area);
+
+  const toScreen = (x, z) => [(x - view.x) * view.k + W / 2, (z - view.z) * view.k + H / 2];
+  const toWorld = (px, py) => ({ x: (px - W / 2) / view.k + view.x, z: (py - H / 2) / view.k + view.z });
+  function clampView() {
+    view.k = Math.max(minK, Math.min(MAX_K, view.k));
+    view.x = Math.max(bounds.x0 - 600, Math.min(bounds.x1 + 600, view.x));
+    view.z = Math.max(bounds.z0 - 600, Math.min(bounds.z1 + 600, view.z));
+  }
+  function fit(x0, z0, x1, z1, pad = 60) {
+    view.x = (x0 + x1) / 2; view.z = (z0 + z1) / 2;
+    view.k = Math.min((W - pad * 2) / Math.max(1, x1 - x0), (H - pad * 2) / Math.max(1, z1 - z0));
+    clampView(); baseDirty = true;
+  }
+  function fitThings() {
+    const xs = list.map((c) => c.start.x), zs = list.map((c) => c.start.z), me = opts.player();
+    if (me) { xs.push(me.x); zs.push(me.z); }
+    fit(Math.min(...xs) - 300, Math.min(...zs) - 300, Math.max(...xs) + 300, Math.max(...zs) + 300);
+  }
+  function zoomAt(px, py, factor) {
+    const before = toWorld(px, py);
+    view.k = Math.max(minK, Math.min(MAX_K, view.k * factor));
+    view.x = before.x - (px - W / 2) / view.k; view.z = before.z - (py - H / 2) / view.k;
+    clampView(); baseDirty = true;
+  }
+
+  // ------------------------------------------------------------ the ground picture (land, water, parks, blocks, streets, street names)
+  function paintBase() {
+    const t0 = performance.now();
+    if (!base) base = document.createElement('canvas');
+    if (base.width !== canvas.width || base.height !== canvas.height) { base.width = canvas.width; base.height = canvas.height; }
+    const c = base.getContext('2d'), k = view.k;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.fillStyle = MAP_INK.water; c.fillRect(0, 0, base.width, base.height);
+    c.setTransform(dpr * k, 0, 0, dpr * k, dpr * (W / 2 - view.x * k), dpr * (H / 2 - view.z * k));
+    const half = { x: W / 2 / k, z: H / 2 / k }, box = [view.x - half.x, view.z - half.z, view.x + half.x, view.z + half.z];
+    const seen = (f) => f.x1 >= box[0] && f.x0 <= box[2] && f.z1 >= box[1] && f.z0 <= box[3];
+    const features = atlas.query(box);
+    c.lineJoin = c.lineCap = 'round';
+    // land: the ground cells that are not water (a hair wider than a cell, so no seams show)
+    c.fillStyle = MAP_INK.land;
+    for (const f of features) if (f.kind === 'ground') {
+      const fd = f.field, s = fd.cellSizeM, e = 0.6 / k;
+      if (!fd.water) { c.fillRect(fd.x0, fd.z0, (fd.nx - 1) * s + e, (fd.nz - 1) * s + e); continue; }
+      const z0 = Math.max(0, Math.floor((box[1] - fd.z0) / s)), z1 = Math.min(fd.nz - 1, Math.ceil((box[3] - fd.z0) / s));
+      for (let z = z0; z < z1; z++) {
+        let run = -1;
+        for (let x = 0; x < fd.nx; x++) {
+          const land = x < fd.nx - 1 && fd.water[z * fd.nx + x] !== 1;
+          if (land && run < 0) run = x;
+          if (!land && run >= 0) { c.fillRect(fd.x0 + run * s, fd.z0 + z * s, (x - run) * s + e, s + e); run = -1; }
+        }
+      }
+    }
+    const fillRings = (rows, colour, edge = null) => {
+      if (!rows.length) return;
+      const path = new Path2D();
+      for (const f of rows) for (const ring of f.rings) { ring.forEach(([x, z], i) => (i ? path.lineTo(x, z) : path.moveTo(x, z))); path.closePath(); }
+      c.fillStyle = colour; c.fill(path, 'evenodd');
+      if (edge) { c.strokeStyle = edge; c.lineWidth = 1 / k; c.stroke(path); }
+    };
+    fillRings(features.filter((f) => f.kind === 'park'), MAP_INK.park);
+    for (const site of coast) {
+      const [x0, z0, x1, z1] = site.bounds;
+      if (x1 < box[0] || x0 > box[2] || z1 < box[1] || z0 > box[3]) continue;
+      for (const kind of ['meadow', 'sand', 'wetland']) fillRings(site.areas.filter((a) => a.kind === kind).map((a) => ({ rings: [a.ring] })), kind === 'meadow' ? MAP_INK.park : MAP_INK[kind]);
+    }
+    fillRings(features.filter((f) => f.kind === 'water'), MAP_INK.shallows);
+    // the blocks: buildings once they are a few pixels across
+    if (k >= 0.3) fillRings(features.filter((f) => f.kind === 'building' && (f.bounds[2] - f.bounds[0]) * k >= 1.5), MAP_INK.block, k >= 0.9 ? MAP_INK.blockEdge : null);
+    c.strokeStyle = MAP_INK.shore; c.lineWidth = 1.4 / k; c.beginPath();
+    for (const f of features) if (f.kind === 'shore') f.points.forEach(([x, z], i) => (i ? c.lineTo(x, z) : c.moveTo(x, z)));
+    c.stroke();
+    // the streets: a dark casing under each class, then the class's colour; never thinner than a hairline
+    const widths = { street: Math.max(0.55, 7 * k), main: Math.max(1.5, 11 * k), freeway: Math.max(2.2, 13 * k) };
+    const paths = {};
+    for (const cls of ['street', 'main', 'freeway']) {
+      const path = new Path2D();
+      for (const r of classes[cls]) { if (!seen(r)) continue; r.points.forEach(([x, z], i) => (i ? path.lineTo(x, z) : path.moveTo(x, z))); }
+      paths[cls] = path;
+    }
+    for (const cls of ['street', 'main', 'freeway']) {
+      if (cls !== 'street' || k > 0.25) { c.strokeStyle = MAP_INK.casing; c.lineWidth = (widths[cls] + 2) / k; c.stroke(paths[cls]); }
+      c.globalAlpha = cls === 'street' ? Math.min(1, 0.45 + k * 1.4) : 1;
+      c.strokeStyle = MAP_INK[cls]; c.lineWidth = widths[cls] / k; c.stroke(paths[cls]);
+      c.globalAlpha = 1;
+    }
+    // street names: the main streets from a middle zoom, every street up close
+    if (k >= 0.22) {
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      c.font = '600 11px system-ui,sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = 3; c.lineJoin = 'round';
+      const used = new Map(), placed = [];
+      for (const cls of k >= 0.75 ? ['freeway', 'main', 'street'] : ['freeway', 'main']) for (const r of classes[cls]) {
+        if (!r.name || !seen(r)) continue;
+        const w = c.measureText(r.name).width;
+        if (r.len * k < w + 14) continue;
+        // (the middle of the edge, and its direction there)
+        let left = r.len / 2, mx = 0, mz = 0, ang = 0;
+        for (let i = 1; i < r.points.length; i++) {
+          const a = r.points[i - 1], b = r.points[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          if (left <= l && l > 0) { mx = a[0] + (b[0] - a[0]) * left / l; mz = a[1] + (b[1] - a[1]) * left / l; ang = Math.atan2(b[1] - a[1], b[0] - a[0]); break; }
+          left -= l;
+        }
+        const [px, py] = toScreen(mx, mz);
+        if (px < 30 || py < 14 || px > W - 30 || py > H - 14) continue;
+        // (the same name again only a good way along; no two names on top of each other)
+        const prior = used.get(r.name);
+        if (prior && prior.some(([qx, qy]) => Math.hypot(qx - px, qy - py) < 320)) continue;
+        if (placed.some(([qx, qy, qw]) => Math.abs(qx - px) < (qw + w) / 2 + 6 && Math.abs(qy - py) < 15)) continue;
+        if (Math.cos(ang) < 0) ang += Math.PI;
+        c.save(); c.translate(px, py); c.rotate(ang);
+        c.strokeStyle = 'rgba(18,23,28,.9)'; c.fillStyle = cls === 'street' ? '#c3ccd3' : '#f1f4f6';
+        c.strokeText(r.name, 0, 0); c.fillText(r.name, 0, 0); c.restore();
+        placed.push([px, py, w]); if (prior) prior.push([px, py]); else used.set(r.name, [[px, py]]);
+      }
+    }
+    baseView = { ...view };
+    baseDirty = false;
+    lastPaintMs = performance.now() - t0;
+  }
+
+  // ------------------------------------------------------------ what lies on top: names, landmarks, the way, the pins, the player
+  let hits = [];
+  function paint(now) {
+    const ink = g;
+    ink.setTransform(1, 0, 0, 1, 0, 0);
+    // (a slow ground picture waits for the hand to stop; meanwhile the last one is shown moved and scaled)
+    if (baseDirty && (!baseView || lastPaintMs < 28 || now >= paintAt)) paintBase();
+    ink.fillStyle = MAP_INK.water; ink.fillRect(0, 0, canvas.width, canvas.height);
+    if (baseView) {
+      const s = view.k / baseView.k, [ox, oy] = toScreen(baseView.x, baseView.z);
+      ink.imageSmoothingEnabled = true;
+      ink.drawImage(base, (ox - (W / 2) * s) * dpr, (oy - (H / 2) * s) * dpr, base.width * s, base.height * s);
+    }
+    ink.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ink.lineJoin = ink.lineCap = 'round';
+    const k = view.k, placed = [];
+    const clear = (x, y, w, h) => !placed.some(([qx, qy, qw, qh]) => Math.abs(qx - x) < (qw + w) / 2 && Math.abs(qy - y) < (qh + h) / 2);
+
+    // the way to the waypoint
+    const wp = opts.waypoint();
+    if (wp?.route) {
+      const pts = wp.route.points, from = Math.max(1, wp.i ?? 1);
+      const trace = () => {
+        ink.beginPath();
+        const me = opts.player();
+        if (me) ink.moveTo(...toScreen(me.x, me.z)); else ink.moveTo(...toScreen(pts[from - 1][0], pts[from - 1][1]));
+        for (let i = from; i < pts.length; i++) ink.lineTo(...toScreen(pts[i][0], pts[i][1]));
+      };
+      trace(); ink.strokeStyle = 'rgba(18,12,30,.85)'; ink.lineWidth = 8; ink.stroke();
+      trace(); ink.strokeStyle = MAP_INK.route; ink.lineWidth = 5; ink.stroke();
+      ink.setLineDash([2, 12]); ink.lineDashOffset = -(now / 40) % 14;
+      trace(); ink.strokeStyle = MAP_INK.routeCore; ink.lineWidth = 2; ink.stroke();
+      ink.setLineDash([]);
+    }
+
+    // district names: big and spaced, fading as the streets take over
+    const dAlpha = Math.max(0, Math.min(1, (0.75 - k) / 0.3));
+    if (dAlpha > 0.02) {
+      const size = k < 0.07 ? 10 : k < 0.14 ? 11.5 : 13;
+      ink.font = `800 ${size}px system-ui,sans-serif`; ink.textAlign = 'center'; ink.textBaseline = 'middle';
+      try { ink.letterSpacing = '2px'; } catch { /* older browsers: no spacing */ }
+      for (const p of places) {
+        const [px, py] = toScreen(p.x, p.z);
+        if (px < -40 || py < -10 || px > W + 40 || py > H + 10) continue;
+        const w = ink.measureText(p.name).width + 14;
+        if (Math.sqrt(p.area) * k < w * 0.45 || !clear(px, py, w, size + 8)) continue;
+        placed.push([px, py, w, size + 8]);
+        ink.globalAlpha = dAlpha * 0.92;
+        ink.lineWidth = 3.5; ink.strokeStyle = 'rgba(18,23,28,.8)'; ink.strokeText(p.name, px, py);
+        ink.fillStyle = MAP_INK.district; ink.fillText(p.name, px, py);
+      }
+      ink.globalAlpha = 1;
+      try { ink.letterSpacing = '0px'; } catch { /* as above */ }
+    }
+
+    // landmarks: a star and the name
+    if (k >= 0.085) {
+      ink.font = '700 11.5px system-ui,sans-serif'; ink.textAlign = 'left'; ink.textBaseline = 'middle';
+      for (const m of landmarks) {
+        const [px, py] = toScreen(m.x, m.z);
+        if (px < -20 || py < -20 || px > W + 20 || py > H + 20) continue;
+        ink.save(); ink.translate(px, py); ink.scale(7, 7); ink.fillStyle = '#12171c'; ink.globalAlpha = 0.9; ICONS.landmark(ink);
+        ink.scale(0.72, 0.72); ink.globalAlpha = 1; ink.fillStyle = '#ffe9a8'; ICONS.landmark(ink); ink.restore();
+        const w = ink.measureText(m.name).width;
+        if (k >= 0.16 && clear(px + 10 + w / 2, py, w + 10, 15)) {
+          placed.push([px + 10 + w / 2, py, w + 10, 15]);
+          ink.lineWidth = 3; ink.strokeStyle = 'rgba(18,23,28,.85)'; ink.strokeText(m.name, px + 10, py);
+          ink.fillStyle = '#ffe9a8'; ink.fillText(m.name, px + 10, py);
+        }
+      }
+    }
+
+    // the things to do
+    hits = [];
+    const r = Math.max(7.5, Math.min(13, 6 + k * 22));
+    for (const c of list) {
+      const [px, py] = toScreen(c.start.x, c.start.z);
+      if (px < -20 || py < -20 || px > W + 20 || py > H + 20) continue;
+      const on = filter.has(c.kind), best = bests.get(c.id), hot = hover === c || selected === c.id;
+      pin(ink, px, py, hot ? r + 2.5 : r, kinds[c.kind].colour, ICONS[c.kind], { ring: best?.medal ? MEDAL[best.medal] : hot ? '#fff' : null, dim: !on, lift: hot });
+      if (on) hits.push({ c, px, py, r: r + 5 });
+    }
+    // (names beside the pins once there is room)
+    if (k >= 0.55) {
+      ink.font = '600 11.5px system-ui,sans-serif'; ink.textAlign = 'left'; ink.textBaseline = 'middle';
+      for (const { c, px, py } of hits) {
+        const w = ink.measureText(c.name).width;
+        if (!clear(px + r + 6 + w / 2, py, w + 10, 15)) continue;
+        placed.push([px + r + 6 + w / 2, py, w + 10, 15]);
+        ink.lineWidth = 3; ink.strokeStyle = 'rgba(18,23,28,.9)'; ink.strokeText(c.name, px + r + 6, py);
+        ink.fillStyle = '#fff'; ink.fillText(c.name, px + r + 6, py);
+      }
+    }
+
+    // the waypoint: a ring that breathes, and a flag
+    if (wp) {
+      const [px, py] = toScreen(wp.x, wp.z), beat = 0.5 + 0.5 * Math.sin(now / 260);
+      ink.beginPath(); ink.arc(px, py, 13 + beat * 7, 0, Math.PI * 2); ink.strokeStyle = MAP_INK.route; ink.globalAlpha = 0.75 - beat * 0.5; ink.lineWidth = 3; ink.stroke();
+      ink.globalAlpha = 1;
+      if (!wp.id) {
+        ink.beginPath(); ink.arc(px, py, 7, 0, Math.PI * 2); ink.fillStyle = MAP_INK.route; ink.fill(); ink.lineWidth = 2.5; ink.strokeStyle = '#fff'; ink.stroke();
+        ink.beginPath(); ink.arc(px, py, 2.4, 0, Math.PI * 2); ink.fillStyle = '#fff'; ink.fill();
+      }
+    }
+
+    // the player: an arrow that turns with the car, in a soft halo
+    const me = opts.player();
+    if (me) {
+      const [px, py] = toScreen(me.x, me.z), beat = (now / 1400) % 1;
+      ink.beginPath(); ink.arc(px, py, 10 + beat * 16, 0, Math.PI * 2); ink.strokeStyle = MAP_INK.me; ink.globalAlpha = 0.5 * (1 - beat); ink.lineWidth = 2; ink.stroke();
+      ink.globalAlpha = 1;
+      ink.save(); ink.translate(px, py); ink.rotate(me.heading ?? 0);
+      ink.beginPath(); ink.moveTo(0, -13); ink.lineTo(9, 10); ink.lineTo(0, 5); ink.lineTo(-9, 10); ink.closePath();
+      ink.fillStyle = MAP_INK.me; ink.strokeStyle = '#12171c'; ink.lineWidth = 2.5; ink.stroke(); ink.fill();
+      ink.restore();
+    }
+
+    // north, and a scale bar
+    ink.save(); ink.translate(W - 34, 34);
+    ink.beginPath(); ink.arc(0, 0, 19, 0, Math.PI * 2); ink.fillStyle = 'rgba(13,18,23,.82)'; ink.fill(); ink.strokeStyle = '#3a4651'; ink.lineWidth = 1; ink.stroke();
+    ink.beginPath(); ink.moveTo(0, -14); ink.lineTo(5, -2); ink.lineTo(-5, -2); ink.closePath(); ink.fillStyle = '#ff6b5a'; ink.fill();
+    ink.font = '800 10px system-ui,sans-serif'; ink.textAlign = 'center'; ink.textBaseline = 'middle'; ink.fillStyle = '#eef2f5'; ink.fillText('N', 0, 8);
+    ink.restore();
+    const want = 110 / k, step = [50, 100, 200, 250, 500, 1000, 2000, 5000].reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a));
+    ink.fillStyle = 'rgba(13,18,23,.82)'; ink.fillRect(12, H - 34, step * k + 16, 24);
+    ink.strokeStyle = '#eef2f5'; ink.lineWidth = 2; ink.beginPath(); ink.moveTo(20, H - 20); ink.lineTo(20, H - 15); ink.lineTo(20 + step * k, H - 15); ink.lineTo(20 + step * k, H - 20); ink.stroke();
+    ink.font = '600 10.5px system-ui,sans-serif'; ink.textAlign = 'left'; ink.fillStyle = '#eef2f5'; ink.fillText(step >= 1000 ? step / 1000 + ' km' : step + ' m', 24, H - 25);
+  }
+
+  function frame(now) {
+    if (!panel) return;
+    raf = requestAnimationFrame(frame);
+    clock = now;
+    const r = canvas.getBoundingClientRect(), d = Math.min(2, globalThis.devicePixelRatio || 1);
+    if (r.width < 2 || r.height < 2) return;
+    if (Math.round(r.width) !== W || Math.round(r.height) !== H || d !== dpr) {
+      const first = !W;
+      W = Math.round(r.width); H = Math.round(r.height); dpr = d;
+      canvas.width = W * dpr; canvas.height = H * dpr;
+      minK = Math.min(W / (bounds.x1 - bounds.x0 + 1400), H / (bounds.z1 - bounds.z0 + 1400));
+      if (first) fitThings(); else { clampView(); baseDirty = true; }
+    }
+    try { paint(now); } catch (error) { console.error('playground map', error); }
+  }
+
+  // ------------------------------------------------------------ the side: legend, the selected thing, the list
+  function refreshSide() {
+    if (!side) return;
+    for (const row of side.querySelectorAll('.item')) {
+      row.classList.toggle('on', row.dataset.id === selected);
+      row.classList.toggle('off', !filter.has(row.dataset.kind));
+    }
+    for (const b of side.querySelectorAll('.legend button')) b.setAttribute('aria-pressed', String(filter.has(b.dataset.kind)));
+    const wp = opts.waypoint();
+    selBox.replaceChildren();
+    selBox.hidden = !wp;
+    if (!wp) return;
+    const c = wp.id ? list.find((o) => o.id === wp.id) : null;
+    selBox.style.setProperty('--k', c ? kinds[c.kind].colour : MAP_INK.route);
+    const meta = el('div', { className: 'meta' });
+    meta.append(el('span', {}, el('b', { textContent: wp.route ? metres(Math.max(0, wp.route.length - (wp.s ?? 0))) : '–' }), ' by road'));
+    const row = el('div', { className: 'row' });
+    const clear = el('button', { textContent: 'Clear waypoint' }); clear.onclick = () => { opts.clear(); };
+    if (c) {
+      const best = bests.get(c.id);
+      meta.append(el('span', { textContent: opts.describe(c) }), el('span', { textContent: best ? `Best ${best.score}${best.medal ? ' · ' + best.medal : ''}` : 'Not tried yet' }));
+      const go = el('button', { className: 'go', textContent: 'Start now' }); go.onclick = () => opts.start(c.id);
+      row.append(go, clear);
+      selBox.append(el('div', { className: 'kick', textContent: 'Waypoint · ' + kinds[c.kind].label }), el('div', { className: 'name', textContent: c.name }), el('p', { textContent: c.line }), meta, row);
+    } else {
+      row.append(clear);
+      selBox.append(el('div', { className: 'kick', textContent: 'Waypoint' }), el('div', { className: 'name', textContent: wp.name }), el('p', { textContent: 'Follow the purple line on the road and on the small map.' }), meta, row);
+    }
+  }
+
+  function build() {
+    panel = el('div', { id: 'pg-map', role: 'dialog', ariaLabel: 'City map' });
+    const t = bests.tally();
+    const close = el('button', { className: 'close' }); close.append('Close', el('kbd', { textContent: 'L' })); close.onclick = () => api.close();
+    const bar = el('div', { className: 'bar' }, el('h2', { textContent: 'Map' }),
+      el('div', { className: 'tally', textContent: `San Francisco · ${list.length} things to do · ${t.done} tried · ${t.gold} gold, ${t.silver} silver, ${t.bronze} bronze` }), close);
+    canvas = el('canvas', { ariaLabel: 'Map of the city: click to set a waypoint' });
+    g = canvas.getContext('2d');
+    tip = el('div', { className: 'tip', hidden: true });
+    const tools = el('div', { className: 'tools' });
+    const tool = (text, title, fn, wide = false) => { const b = el('button', { textContent: text, title, className: wide ? 'wide' : '' }); b.onclick = fn; tools.append(b); };
+    tool('+', 'Zoom in', () => zoomAt(W / 2, H / 2, 1.6));
+    tool('−', 'Zoom out', () => zoomAt(W / 2, H / 2, 1 / 1.6));
+    tool('Me', 'Centre on your car', () => { const me = opts.player(); if (me) { view.x = me.x; view.z = me.z; view.k = Math.max(view.k, 0.45); clampView(); baseDirty = true; } }, true);
+    tool('City', 'The whole city', () => fit(bounds.x0, bounds.z0, bounds.x1, bounds.z1, 20), true);
+    const stage = el('div', { className: 'stage' }, canvas, tip, tools);
+
+    side = el('div', { className: 'side' });
+    selBox = el('div', { className: 'sel', hidden: true });
+    const legend = el('div', { className: 'legend' });
+    for (const [kind, kd] of Object.entries(kinds)) {
+      const b = el('button', { title: 'Show or hide ' + kd.label.toLowerCase() + 's' }); b.dataset.kind = kind;
+      b.append(pinCanvas(kind, kd.colour), kd.label, el('b', { textContent: String(list.filter((c) => c.kind === kind).length) }));
+      b.onclick = () => { if (filter.has(kind)) filter.delete(kind); else filter.add(kind); refreshSide(); };
+      legend.append(b);
+    }
+    const key = (draw, text) => { const c = el('canvas'), i = el('i', {}, c); c.width = c.height = 44; c.style.width = c.style.height = '22px'; const k2 = c.getContext('2d'); k2.translate(22, 22); draw(k2); legend.append(el('div', { className: 'key' }, i, text)); };
+    key((c) => { c.beginPath(); c.moveTo(0, -16); c.lineTo(11, 12); c.lineTo(0, 6); c.lineTo(-11, 12); c.closePath(); c.fillStyle = '#fff'; c.fill(); }, 'You');
+    key((c) => { c.beginPath(); c.arc(0, 0, 11, 0, Math.PI * 2); c.fillStyle = MAP_INK.route; c.fill(); c.lineWidth = 4; c.strokeStyle = '#fff'; c.stroke(); }, 'Waypoint');
+    key((c) => { c.scale(15, 15); c.fillStyle = '#ffe9a8'; ICONS.landmark(c); }, 'Landmark');
+    key((c) => { c.beginPath(); c.arc(0, 0, 12, 0, Math.PI * 2); c.fillStyle = '#39414a'; c.fill(); c.lineWidth = 5; c.strokeStyle = MEDAL.gold; c.stroke(); }, 'Medal won');
+    side.append(el('h3', { textContent: 'Legend' }), legend, selBox);
+    for (const d of opts.districts) {
+      const items = list.filter((c) => c.district === d.id);
+      if (!items.length) continue;
+      side.append(el('h3', { textContent: d.name }));
+      for (const c of items) {
+        const b = bests.get(c.id);
+        const row = el('div', { className: 'item', title: 'Set a waypoint to ' + c.name }); row.dataset.id = c.id; row.dataset.kind = c.kind;
+        const score = el('span', { className: 's' });
+        if (b?.medal) score.append(el('span', { className: 'pg-dot', style: 'background:' + MEDAL[b.medal] }));
+        score.append(b ? String(b.score) : '–');
+        row.append(pinCanvas(c.kind, kinds[c.kind].colour, 20), el('span', { textContent: c.name }), score);
+        row.onclick = () => { choose(c, true); };
+        side.append(row);
+      }
+    }
+    const hints = el('div', { className: 'hints' });
+    for (const [k2, text] of [['Click', 'set a waypoint'], ['Click an icon', 'waypoint to it, then Start now'], ['Drag', 'move the map'], ['Scroll', 'zoom'], ['Right-click', 'clear the waypoint'], ['L', 'back to the street']])
+      hints.append(el('span', {}, el('b', { textContent: k2 }), text));
+    panel.append(bar, stage, side, hints);
+    host.append(panel);
+    wire();
+  }
+
+  function choose(c, focus) {
+    selected = c.id;
+    opts.pick({ id: c.id });
+    if (focus) { view.x = c.start.x; view.z = c.start.z; view.k = Math.max(view.k, 0.5); clampView(); baseDirty = true; }
+    refreshSide();
+  }
+
+  // ------------------------------------------------------------ the hand: drag, pinch, wheel, click
+  function wire() {
+    const pointers = new Map();
+    let moved = 0, pinch = null;
+    const local = (ev) => { const r = canvas.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; };
+    const hitAt = (x, y) => { let best = null, bd = Infinity; for (const h of hits) { const d = Math.hypot(h.px - x, h.py - y); if (d < h.r && d < bd) { bd = d; best = h; } } return best; };
+    canvas.addEventListener('pointerdown', (ev) => {
+      if (ev.button === 2) return;
+      canvas.setPointerCapture(ev.pointerId);
+      pointers.set(ev.pointerId, local(ev));
+      if (pointers.size === 1) moved = 0;
+      if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]) }; moved = 99; }
+    });
+    canvas.addEventListener('pointermove', (ev) => {
+      const p = local(ev), was = pointers.get(ev.pointerId);
+      if (!was) {
+        const h = hitAt(p[0], p[1]);
+        hover = h?.c ?? null;
+        canvas.classList.toggle('over', Boolean(h));
+        tip.hidden = !h;
+        if (h) {
+          const best = bests.get(h.c.id);
+          tip.replaceChildren(el('small', { textContent: kinds[h.c.kind].label + (best ? ' · best ' + best.score : '') }), h.c.name);
+          tip.style.left = h.px + 'px'; tip.style.top = h.py + 'px';
+        }
+        return;
+      }
+      pointers.set(ev.pointerId, p);
+      if (pointers.size === 2 && pinch) {
+        const [a, b] = [...pointers.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+        if (pinch.d > 0 && d > 0) zoomAt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, d / pinch.d);
+        pinch.d = d;
+        paintAt = performance.now() + 140;
+        return;
+      }
+      const dx = p[0] - was[0], dy = p[1] - was[1];
+      moved += Math.abs(dx) + Math.abs(dy);
+      if (moved > 6) {
+        canvas.classList.add('drag'); tip.hidden = true;
+        view.x -= dx / view.k; view.z -= dy / view.k; clampView(); baseDirty = true; paintAt = performance.now() + 140;
+      }
+    });
+    const up = (ev) => {
+      const was = pointers.get(ev.pointerId);
+      pointers.delete(ev.pointerId);
+      if (pointers.size < 2) pinch = null;
+      canvas.classList.remove('drag');
+      if (!was || ev.type === 'pointercancel' || moved > 6 || pointers.size) return;
+      const [x, y] = local(ev), h = hitAt(x, y);
+      if (h) { choose(h.c, false); return; }
+      const wp = opts.waypoint();
+      if (wp) { const [wx, wy] = toScreen(wp.x, wp.z); if (Math.hypot(wx - x, wy - y) < 14) { opts.clear(); return; } }
+      selected = null;
+      opts.pick(toWorld(x, y));
+      refreshSide();
+    };
+    canvas.addEventListener('pointerup', up);
+    canvas.addEventListener('pointercancel', up);
+    canvas.addEventListener('pointerleave', () => { hover = null; tip.hidden = true; canvas.classList.remove('over'); });
+    canvas.addEventListener('wheel', (ev) => {
+      ev.preventDefault();
+      const [x, y] = local(ev);
+      zoomAt(x, y, Math.exp(-Math.max(-120, Math.min(120, ev.deltaY)) * (ev.ctrlKey ? 0.012 : 0.0028)));
+      paintAt = performance.now() + 140;
+    }, { passive: false });
+    canvas.addEventListener('contextmenu', (ev) => { ev.preventDefault(); opts.clear(); });
+  }
+
+  const api = {
+    get isOpen() { return Boolean(panel); },
+    open() {
+      if (panel) return;
+      atlas ??= new MapAtlas({ tiles: geography.world?.tiles ?? [], roads: null, boundary: geography.boundary, districts: geography.districts });
+      W = H = 0; base = null; baseView = null; baseDirty = true;
+      selected = opts.waypoint()?.id ?? null;
+      build(); refreshSide();
+      raf = requestAnimationFrame(frame);
+    },
+    close() {
+      if (!panel) return;
+      cancelAnimationFrame(raf);
+      panel.remove(); panel = canvas = g = side = tip = selBox = null; base = null; hover = null;
+      opts.closed?.();
+    },
+    /** The waypoint changed (set, cleared, rerouted): the side card follows. */
+    refresh() { selected = opts.waypoint()?.id ?? null; refreshSide(); },
+    zoom(factor) { if (panel) zoomAt(W / 2, H / 2, factor); },
+    // (tests and pictures)
+    project(x, z) { if (!canvas) return null; const r = canvas.getBoundingClientRect(), [px, py] = toScreen(x, z); return { x: r.left + px, y: r.top + py }; },
+    look(x, z, k) { view.x = x; view.z = z; if (k) view.k = k; clampView(); baseDirty = true; },
+    info: () => ({ open: Boolean(panel), view: { ...view }, size: [W, H], paintMs: +lastPaintMs.toFixed(1), pins: hits.length, hidden: Object.keys(kinds).filter((k2) => !filter.has(k2)), clock }),
+  };
+  return api;
+}
