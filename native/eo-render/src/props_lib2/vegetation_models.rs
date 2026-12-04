@@ -98,10 +98,10 @@ pub const THIN: [(f32, f32, f32); COUNT as usize] = [
     (0.0, 360.0, 1.0),
     (0.0, 360.0, 1.0),
     (0.0, 360.0, 1.0),
-    (90.0, 320.0, 1.35),
-    (90.0, 320.0, 1.35),
-    (14.0, 100.0, 1.1),
-    (8.0, 30.0, 1.1),
+    (45.0, 165.0, 1.35),
+    (45.0, 165.0, 1.35),
+    (12.0, 56.0, 1.1),
+    (7.0, 24.0, 1.1),
     (12.0, 60.0, 1.1),
     (12.0, 60.0, 1.1),
     (0.0, 1000.0, 1.0),
@@ -148,18 +148,18 @@ pub const THIN: [(f32, f32, f32); COUNT as usize] = [
     (0.0, 360.0, 1.0),
     (12.0, 28.0, 1.15),
     // Golden Gate Park bank plants (`V_BANK`).
-    (60.0, 190.0, 1.2),
-    (95.0, 270.0, 1.25),
-    (68.0, 165.0, 1.25),
-    (40.0, 145.0, 1.2),
+    (36.0, 110.0, 1.2),
+    (55.0, 175.0, 1.25),
+    (20.0, 56.0, 1.25),
+    (28.0, 90.0, 1.2),
     // curated park specimens (`V_SPECIMEN`): palms, weeping eucalyptus & blossom tree never thinned (460-620 m);
     // landscaped shrubs & flax/agave held full through mid-park distances.
     (0.0, 520.0, 1.0),
     (0.0, 620.0, 1.0),
     (0.0, 560.0, 1.0),
     (0.0, 460.0, 1.0),
-    (150.0, 360.0, 1.15),
-    (130.0, 320.0, 1.15),
+    (80.0, 210.0, 1.15),
+    (70.0, 185.0, 1.15),
     (0.0, 520.0, 1.0),
     (0.0, 560.0, 1.0),
     (0.0, 560.0, 1.0),
@@ -1156,8 +1156,8 @@ pub(crate) fn cook(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>, m_ba
     };
     // --- the coastal trees and shrubs: near, coarse, distant from the cooked builds.
     if let Some(ez) = ez {
-        let trees = eo_props::eztree::COASTAL_TREES.iter().enumerate().map(|(k, id)| (V_TREE + k as u32, *id, [70.0f32, 200.0], 3u32));
-        let shrubs = eo_props::eztree::COASTAL_SHRUBS.iter().enumerate().map(|(k, id)| (V_SHRUB + k as u32, *id, [22.0f32, 70.0], 2u32));
+        let trees = eo_props::eztree::COASTAL_TREES.iter().enumerate().map(|(k, id)| (V_TREE + k as u32, *id, [24.0f32, 68.0], 3u32));
+        let shrubs = eo_props::eztree::COASTAL_SHRUBS.iter().enumerate().map(|(k, id)| (V_SHRUB + k as u32, *id, [16.0f32, 48.0], 1u32));
         for (model, id, edges, cast) in trees.chain(shrubs) {
             let mut ids = [NONE; 3];
             for (k, tier) in ["near", "coarse", "distant"].iter().enumerate() {
@@ -1196,7 +1196,7 @@ pub(crate) fn cook(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>, m_ba
                 }
             }
             if ids.iter().all(|i| *i != NONE) {
-                out.set(V_FORK + k as u32, ids, [70.0, 200.0, 0.0, 360.0], 3, 0.15);
+                out.set(V_FORK + k as u32, ids, [24.0, 68.0, 0.0, 260.0], 3, 0.15);
             }
         }
     }
@@ -1265,7 +1265,7 @@ pub(crate) fn cook(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>, m_ba
     let mats = MeadowMats {
         live: push_mat(out.materials, [255, 255, 255], 0.55, 0.0, P_MEADOW | P_MEADOW_LIVE | pbr, 0),
         dead: push_mat(out.materials, [255, 255, 255], 0.75, 0.0, P_MEADOW | pbr, 0),
-        mat: push_mat(out.materials, thatch, 0.9, 0.0, P_MEADOW | P_MEADOW_LIVE | P_MEADOW_MAT, 0),
+        mat: push_mat(out.materials, thatch, 0.9, 0.0, P_MEADOW | P_MEADOW_LIVE | P_MEADOW_MAT | P_CUT, 0),
         flesh: push_mat(out.materials, [255, 255, 255], 0.35, 0.0, P_MEADOW | P_MEADOW_LIVE | P_MEADOW_THICK | pbr, 0),
     };
     let mound_mats = MoundMats {
@@ -1275,7 +1275,7 @@ pub(crate) fn cook(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>, m_ba
     // the bare ground's soil mat: the Tamalpais series' eroded horizon, dry 5YR 4/4
     // (terrain_detail.rs SOIL_ERODED_SRGB), drawn by the mat shader (its grain, a
     // little of the sward's green through it).
-    let soil_mat = push_mat(out.materials, crate::scene::terrain_detail::SOIL_ERODED_SRGB, 0.95, 0.0, P_MEADOW | P_MEADOW_LIVE | P_MEADOW_MAT | P_MEADOW_SOIL, 0);
+    let soil_mat = push_mat(out.materials, crate::scene::terrain_detail::SOIL_ERODED_SRGB, 0.95, 0.0, P_MEADOW | P_MEADOW_LIVE | P_MEADOW_MAT | P_MEADOW_SOIL | P_CUT, 0);
     // the flora pass's leaf sprigs: the atlas's sprig cells drawn grey (their luminance
     // over `SPRIG_LUMINANCE`, props_draw.wgsl) so the vertex colour is the species' leaf.
     let species = eo_landmarks::flora::flora().species;
@@ -1304,11 +1304,11 @@ pub(crate) fn cook(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>, m_ba
         let model = V_BANK + i as u32;
         let (z, w) = thin(model);
         let lod_edges = match form {
-            BankForm::Willow => [22.0, 58.0],
-            BankForm::Fern => [18.0, 118.0],
-            _ => [16.0, 54.0],
+            BankForm::Willow => [18.0, 48.0],
+            BankForm::Fern => [10.0, 28.0],
+            _ => [14.0, 42.0],
         };
-        out.set(model, ids, [lod_edges[0], lod_edges[1], z, w], if form == BankForm::Willow { 2 } else { 0 }, 0.10);
+        out.set(model, ids, [lod_edges[0], lod_edges[1], z, w], if form == BankForm::Willow { 1 } else { 0 }, 0.10);
     }
     for k in 0..V_MEADOWS {
         if k as u8 == eo_landmarks::vegetation::MEADOW_ANNUAL {

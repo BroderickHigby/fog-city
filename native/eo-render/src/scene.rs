@@ -77,6 +77,9 @@ pub const LOD_AUTHORED_DETAIL: u32 = 12;
 pub const LOD_STREET_SUPER_FAR: u32 = 13;
 /// Batched 4x4 street super-tile coarse strips: selected while its super-group is at level 2.
 pub const LOD_STREET_SUPER_COARSE: u32 = 14;
+/// Park AAA GLB prop: distance-culled past `far_first_index` metres; casts shadows in
+/// cascade 0 only when `far_index_count != 0`.
+pub const LOD_PARK_AAA: u32 = 15;
 pub const BLEND_BIT: u32 = 1 << 8;
 /// Model with per-board coordinates for the photographic floor scan.
 pub const FLOOR_SCAN_BIT: u32 = 1 << 9;

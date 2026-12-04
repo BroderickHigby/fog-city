@@ -2056,17 +2056,9 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
             }
             p.field.press_beach(x, z, y)
         }));
-        // the street ground (eo-street `ground`) is not drawn where the water's
-        // press moves the drawn terrain (the shoreline rings, a beach).
-        let p = press.clone().expect("press");
-        let g = sw.terrain.grid.clone();
-        sw.set_ground_water(Arc::new(move |x, z| {
-            let y = g.ground(x, z);
-            (p.field.press_ground_rings(x, z, y) - y).abs() > 0.01 || (p.field.press_beach(x, z, y) - y).abs() > 0.01
-        }));
     }
     let elev = &elevation;
-    let carpet_fn: Option<Box<dyn Fn(f32, f32) -> f32 + Sync + '_>> = match (street_world.clone(), press) {
+    let carpet_fn: Option<Box<dyn Fn(f32, f32) -> f32 + Sync + '_>> = match (street_world.clone(), press.clone()) {
         (Some(w), Some(p)) => Some(Box::new(move |x: f32, z: f32| {
             let y = w.carpet_vertex(x, z);
             if cove.as_ref().is_some_and(|c| c.sample(x as f64, z as f64).is_some()) { y }
@@ -2131,6 +2123,28 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         })?;
         (Some(Arc::new(site)), structures)
     } else { (None, Vec::new()) };
+    // The street ground (eo-street `ground_overlay`) must stand down wherever coastal
+    // water press OR Golden Gate Park's carved lakes/shorelines/bridge banks own the terrain,
+    // otherwise uncarved raw-DEM triangles float over Blue Heron Lake and bridge abutments.
+    if let Some(sw) = &street_world
+        && (press.is_some() || park.is_some())
+    {
+        let p = press.clone();
+        let g = sw.terrain.grid.clone();
+        let park_water = park.clone();
+        sw.set_ground_water(Arc::new(move |x, z| {
+            if park_water
+                .as_ref()
+                .is_some_and(|site| site.suppresses_street_ground(x, z))
+            {
+                return true;
+            }
+            let Some(p) = &p else { return false };
+            let y = g.ground(x, z);
+            (p.field.press_ground_rings(x, z, y) - y).abs() > 0.01
+                || (p.field.press_beach(x, z, y) - y).abs() > 0.01
+        }));
+    }
     eo_landmarks::park_aaa::set_suppressed(0);
     let shore_press = landmark_set.as_ref().and_then(|s| s.press.clone());
     // a terrain vertex's colour from the open-space ground: beach

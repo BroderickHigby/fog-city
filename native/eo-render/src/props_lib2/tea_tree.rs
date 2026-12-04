@@ -126,8 +126,8 @@ pub(super) fn cook(out: &mut Out, wood: u32) {
         out.set(
             TEA_TREE_BASE + form as u32,
             levels,
-            [3.8, 17., 0., 370.],
-            1,
+            [3.8, 15., 0., 145.],
+            0,
             0.28,
         );
     }
@@ -153,8 +153,8 @@ pub(super) fn cook(out: &mut Out, wood: u32) {
         out.set(
             TEA_TREE_BASE + 3 + form,
             levels,
-            [3.8, 14., 0., 240.],
-            1,
+            [3.8, 13., 0., 115.],
+            0,
             0.28,
         );
     }

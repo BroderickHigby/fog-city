@@ -1332,7 +1332,7 @@ pub(super) fn cook(out: &mut Out, material: u32) {
             out.set(
                 crate::props_lib2::VERGE_LIFE_BASE + form as u32,
                 levels,
-                [14., 36., 0., 68.],
+                [7., 16., 0., 28.],
                 0,
                 0.08,
             );
@@ -1367,11 +1367,11 @@ pub(super) fn cook(out: &mut Out, material: u32) {
         };
         let (range, cast, pad) = match form {
             Form::Cock | Form::Hen => ([5., 16., 0., 44.], 1, 0.13),
-            Form::WoodlandIvy => ([14., 42., 0., 125.], 0, 0.12),
-            Form::FallenLog => ([18., 52., 0., 140.], 1, 0.12),
-            Form::LeafLitter => ([8.0, 20., 0., 38.], 0, 0.05),
-            Form::MossyRoots => ([14., 42., 0., 125.], 1, 0.10),
-            Form::ParkBench => ([16., 48., 0., 145.], 2, 0.10),
+            Form::WoodlandIvy => ([7., 18., 0., 36.], 0, 0.12),
+            Form::FallenLog => ([14., 36., 0., 85.], 1, 0.12),
+            Form::LeafLitter => ([6.0, 14., 0., 26.], 0, 0.05),
+            Form::MossyRoots => ([10., 28., 0., 62.], 0, 0.10),
+            Form::ParkBench => ([16., 48., 0., 145.], 1, 0.10),
             Form::ParkLamp => ([22., 65., 0., 180.], 2, 0.10),
             Form::ParkBollard => ([14., 40., 0., 115.], 1, 0.08),
             f if f.is_plant() => ([3.2, 8.5, 0., 20.], 0, 0.045),
