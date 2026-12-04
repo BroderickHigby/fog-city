@@ -131,8 +131,9 @@ export function attachSticky(ctx) {
     // the game opens on the grid: the taxi stands on Beach St by Pier 39
     // (main.js starts the game there already; this is for a page that started somewhere else. The grid's street
     // has no kerb-parked cars from now: the menu's picture is the clear road the race runs on.)
+    // (12 m: with ?cab=<sports id> the sports car is on the grid and the taxi waits 8 m behind it, and stays there)
     const at = get().car;
-    if (opening.grid && Math.hypot(at.x - opening.grid.x, at.z - opening.grid.z) > 1) act.place({ x: opening.grid.x, z: opening.grid.z, heading: opening.grid.heading });
+    if (opening.grid && Math.hypot(at.x - opening.grid.x, at.z - opening.grid.z) > 12) act.place({ x: opening.grid.x, z: opening.grid.z, heading: opening.grid.heading });
     race.clearKerbs?.('opening');
     const itin = document.querySelector('#intro .itinerary');
     if (itin) itin.textContent = 'Pier 39 · The Embarcadero · Ferry Building';
