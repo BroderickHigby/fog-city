@@ -22,14 +22,20 @@ export function nearStartingDraw(object, geometry, at) {
 }
 
 export function createDriveStart({ camera, scene, at, street }) {
+  const transitions = [];
   let reason = 'first render', ready = false, draws = 0, block = null;
   return {
     begin() { block = null; },
     held(cam, sc, geometry, object, why) {
       if (!block && cam === camera && sc === scene && nearStartingDraw(object, geometry, at)) block = why;
     },
-    drawn() { draws++; reason = street() || block; ready = !reason; },
+    drawn() {
+      draws++;
+      const next = street() || block;
+      if (reason !== next && transitions.length < 120) transitions.push([Math.round(performance.now()), next]);
+      reason = next; ready = !reason;
+    },
     get ready() { return ready; },
-    info: () => ({ ready, reason, draws, radiusM: DRIVE_START_RADIUS }),
+    info: () => ({ ready, reason, draws, radiusM: DRIVE_START_RADIUS, transitions: transitions.slice() }),
   };
 }

@@ -278,7 +278,7 @@ async function start() {
   resizeView();
   new ResizeObserver(resizeView).observe(viewport);
   const lightBalance = installLightBalance({ renderer, scene, enabled: lightBalanceAllowed(params) });
-  if (window.__airPerf) { const airInfo = window.__airPerf.info; window.__airPerf.info = () => ({ ...airInfo(), lightBalance: { ...lightBalance }, ready: (() => { try { return { cityReady, waitingFor: worldReady.waitingFor, log: worldReady.log(), hold: startHold.info(), driveStart: driveStart.info() }; } catch { return null; } })() }); }
+  if (window.__airPerf) { const airInfo = window.__airPerf.info; window.__airPerf.info = () => ({ ...airInfo(), lightBalance: { ...lightBalance }, ready: (() => { try { return { cityReady, waitingFor: worldReady.waitingFor, log: worldReady.log(), hold: startHold.info(), driveStart: driveStart.info(), landmarkLoads: city.startingLandmarkLoads() }; } catch { return null; } })() }); }
   trackLoads({ scene, camera, renderer });
   const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, parking, lawns, districts, boundary }, cab, env, appearance] =
     await Promise.all([
@@ -558,6 +558,7 @@ async function start() {
   introMenu.status('Loading the starting block…');
   const cityLoad = createCity(scene, startupFocus, terrainGround, {
     rendererName,
+    prioritizeStartingStreet: readyHoldAllowed(params) && params.get('readyHold') !== '1',
     appearance,
     footSurfaces:footPavement.surfaces,
     lagoonMaterial:sky.lagoonMaterial, lagoonReflection:sky.lagoonReflection,
@@ -2465,13 +2466,17 @@ async function start() {
       if (observe) { driveStart.begin(); renderer.__fcDriveStartHeld = driveStart.held; }
       try { sceneLook.render(scene, camera); }
       finally { if (observe) renderer.__fcDriveStartHeld = null; }
-      if (observe) driveStart.drawn();
+      if (observe) {
+        driveStart.drawn();
+        if (driveStart.ready) city.releaseStartingLandmarks();
+      }
     }
     if (!introMenu.ready) introMenu.firstFrame(startSelectedMode);
     // A player can leave the menu before distant districts have had a frame.
     // Finish those jobs while parked, keeping moving frames for nearby streets.
     startQueue.pump(camera.position, allowDistantDistricts);
     // (air-perf 4) Is the city round the player complete? The menu's view stands still until it is, and a kept start begins.
+    if (firstDrive && (mode !== 'intro' || race.locked())) city.releaseStartingLandmarks(mode === 'tour' || mode === 'flight' || race.locked());
     cityReady = worldReady.check();
     airPhase.settling = readyHold && !cityReady && (mode === 'intro' || race.worldHold());
     if (mode === 'intro') {

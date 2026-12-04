@@ -141,7 +141,8 @@ import { correctBayBridge } from './bay-bridge/bridge.js';
 import { stabilizeTower } from './city/tower-detail.js';
 import { RINCON_RESTAURANTS, addRinconRestaurants } from './bay-bridge/rincon-restaurants.js';
 import { DRIVE_START_RADIUS, startingTiles } from './air-perf/drive-start.mjs';
-import { splitLandmarks } from './city/landmarks.js';
+import { splitLandmarks, SKYLINE_LANDMARKS } from './city/landmarks.js';
+import { createLandmarkLoads } from './city/landmark-loads.mjs';
 import { createCityAir } from './city-air/index.js';
 import { createStreetLife } from './street-life/index.js';
 import { createFarCity } from './far-city/index.js';
@@ -436,8 +437,24 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   streamer.hideFacadeDetails([cowellWarehouseId]);
 
   // Landmarks: one shared model cache; the spawn's first, the rest after the spawn tiles.
+  const { spawn: spawnLandmarks, rest: laterLandmarks } = splitLandmarks(landmarksDoc, spawn);
+  const loadLandmark = async url => (await loader.loadAsync(CITY_ASSET_ROOT + url)).scene;
+  const frustum = new THREE.Frustum(), viewProjection = new THREE.Matrix4();
+  const siteSphere = new THREE.Sphere(new THREE.Vector3(), 350);
+  let hasView = false;
+  // Near sites are absent from this table and always load immediately. Large landmarks
+  // that define the skyline also bypass the queue regardless of their surveyed anchor.
+  const landmarkLoads = options.prioritizeStartingStreet ? createLandmarkLoads({
+    sites: new Map(laterLandmarks.map(l => [l.entry.model,l])),
+    request: loadLandmark,
+    relevant: site => {
+      if (!hasView || SKYLINE_LANDMARKS.has(site.entry.id)) return true;
+      siteSphere.center.set(site.x, terrain.terrainAt(site.x,site.z) + 50, site.z);
+      return frustum.intersectsSphere(siteSphere);
+    },
+  }) : null;
   const registry = new ModelRegistry({
-    load: async (url) => (await loader.loadAsync(CITY_ASSET_ROOT + url)).scene,
+    load: landmarkLoads?.load ?? loadLandmark,
     clone: (o) => o.clone(true),
     fallback: () => new THREE.Group(),
     available: null,
@@ -551,7 +568,6 @@ export async function createCity(scene, initialPosition, groundHeight, options =
 
   // Startup: the spawn's tiles and landmarks first, then the full radius, the far skyline and
   // the other landmarks in the background.
-  const { spawn: spawnLandmarks, rest: laterLandmarks } = splitLandmarks(landmarksDoc, spawn);
   const driveTiles = startingTiles(terrain, spawn.x, spawn.z);
   const nearKeys = spawnLandmarks.filter(l => l.d <= DRIVE_START_RADIUS).map(l => 'landmark:' + l.entry.id);
   function startingStreetPending() {
@@ -597,12 +613,22 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   let clockAt = 0, trimAt = 0, time = 0;
   return {
     startingStreetPending,
+    releaseStartingLandmarks(fullScene = false) {
+      if (fullScene) landmarkLoads?.flush(); else landmarkLoads?.release();
+    },
+    startingLandmarkLoads: () => landmarkLoads?.info() ?? null,
     frontageFootObstacles: angler.footObstacles,
     streetLife: life,
     /** Once per frame with the car's position ({x, z}, optional y, speed, heading, leadMax) and dt in seconds. */
     update(position, dt, camera, tick=0) {
       if (disposed || !position) return;
       const x = finite(position.x, focus.x), z = finite(position.z, focus.z);
+      if (landmarkLoads?.needsView() && camera) {
+        camera.updateWorldMatrix(true,false);
+        frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+        hasView = true;
+        landmarkLoads.pump();
+      }
       if (startupFrames < 2) {
         startupFrames++;
         if (startupFrames === 2) expandFrom(x, z);
@@ -678,13 +704,13 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       return terrain.height(x, z);
     },
     /** True once the tiles and far cells round the viewer are in (air-perf/ready.js asks every frame). */
-    settled() { return streamer.settled() && (far?.settled() ?? false); },
+    settled() { return streamer.settled() && (far?.settled() ?? false) && !landmarkLoads?.busy(); },
     /** Loading and budget counters, for overlays and tests. */
     info() {
       return {
         startupMs, fortPoint:fortPoint.info(), bayBridge,
         tiles: streamer.stats(),
-        settled: streamer.settled() && (far?.settled() ?? false),
+        settled: streamer.settled() && (far?.settled() ?? false) && !landmarkLoads?.busy(),
         buildingDetail: streamer.buildingDetailInfo(),
         far: far?.info() ?? null,
         landmarks: landmarkSets.reduce((n, s) => n + s.layer.count, 0),
@@ -707,6 +733,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     dispose() {
       if (disposed) return;
       disposed = true;
+      landmarkLoads?.dispose();
       detail?.dispose();
       windowAtlas.dispose();
       crosswalkFinish.dispose();
