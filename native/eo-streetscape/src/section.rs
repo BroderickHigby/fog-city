@@ -254,6 +254,141 @@ fn sidewalk_width_for_class(c: &Corridor, rb: &Rulebook) -> Result<f64> {
 
 /// Build S2 parametric cross-sections for every corridor in `net` using `rulebook`
 /// (zero street-dimension literals in Rust; all values read via `Rulebook`).
+/// The carriageway strips of an authored section (`ingest::AuthoredSection`), left to right,
+/// from `-half_m[1]` to `+half_m[0]`: its lanes at their authored centres (gaps between them
+/// split at the middle, or a median where it lists one), then on each side the bike lane
+/// (and its buffer) and the parking between the outer lane and the kerb, in the authored
+/// order, and a `gutter` wide gutter pan at the kerb carved from whatever reaches it.
+/// Space a side's bands leave goes to its outermost band, or to its outer lane. Returns the
+/// next free ordinal.
+fn authored_carriageway(
+    a: &crate::ingest::AuthoredSection,
+    travel_kind: StripKind,
+    gutter: f64,
+    strips: &mut Vec<StripSpec>,
+) -> u16 {
+    let (hr, hl) = (a.half_m[0], a.half_m[1]);
+    let mut lanes: Vec<crate::ingest::AuthoredLane> =
+        a.lanes.iter().copied().filter(|l| l.width_m > 0.1 && l.u_m.is_finite()).collect();
+    lanes.sort_by(|p, q| p.u_m.total_cmp(&q.u_m));
+    // lane edges, clamped into the carriageway
+    let mut edges: Vec<[f64; 2]> = lanes
+        .iter()
+        .map(|l| [(l.u_m - l.width_m / 2.0).max(-hl), (l.u_m + l.width_m / 2.0).min(hr)])
+        .collect();
+    // gaps and overlaps between neighbouring lanes meet at the middle, unless a median fills
+    // the gap between opposing lanes
+    let mut median: Option<[f64; 2]> = None;
+    for i in 1..edges.len() {
+        let (lo, hi) = (edges[i - 1][1], edges[i][0]);
+        let opposing = lanes[i - 1].direction != lanes[i].direction && lanes[i - 1].direction != 0 && lanes[i].direction != 0;
+        if opposing && a.median_m > 0.05 && hi - lo > 0.05 {
+            median = Some([lo, hi]);
+            continue;
+        }
+        let mid = 0.5 * (lo + hi);
+        edges[i - 1][1] = mid;
+        edges[i][0] = mid;
+    }
+    let mut out: Vec<StripSpec> = Vec::new();
+    let push = |kind: StripKind, role: Option<LaneRole>, direction: i8, lo: f64, hi: f64, hint: ParkingSideHint, out: &mut Vec<StripSpec>| {
+        if hi - lo > 1e-3 {
+            out.push(StripSpec { ordinal: 0, kind, role, direction, u_lo: lo, u_hi: hi, parking_hint: hint });
+        }
+    };
+    if let Some([lo, hi]) = median {
+        push(StripKind::Median, None, 0, lo, hi, ParkingSideHint::None, &mut out);
+    }
+    for (l, e) in lanes.iter().zip(&edges) {
+        let (kind, role) = if l.centre_turn {
+            (StripKind::TurnOnly, Some(LaneRole::LeftTurnOnly))
+        } else {
+            (travel_kind, Some(LaneRole::AllMovements))
+        };
+        push(kind, role, l.direction, e[0], e[1], ParkingSideHint::None, &mut out);
+    }
+    // the bands on each side, from the outer lane to the kerb
+    let lane_lo = edges.first().map_or(0.0, |e| e[0]);
+    let lane_hi = edges.last().map_or(0.0, |e| e[1]);
+    for (side, sgn, start, kerb) in [(0usize, 1.0f64, lane_hi, hr), (1, -1.0, lane_lo, -hl)] {
+        let dir = if lanes.is_empty() { 0 } else if side == 0 { lanes[lanes.len() - 1].direction } else { lanes[0].direction };
+        let bike = (a.bike_m[side] > 0.1).then_some(a.bike_m[side]);
+        let buffer = a.bike_buffer_m[side].max(0.0);
+        let parking = (a.parking_m[side] > 0.1).then_some(a.parking_m[side]);
+        // bands from the lane outward
+        let mut bands: Vec<(StripKind, f64)> = Vec::new();
+        let bike_bands = |b: &mut Vec<(StripKind, f64)>, w: f64| {
+            if buffer > 0.05 {
+                b.push((StripKind::BikeBuffer, buffer));
+            }
+            b.push((StripKind::BikeOnly, w));
+        };
+        match (bike, parking, a.bike_kerbside[side]) {
+            (Some(bw), Some(pw), true) => {
+                bands.push((StripKind::Parking, pw));
+                bike_bands(&mut bands, bw);
+            }
+            (Some(bw), Some(pw), false) => {
+                bike_bands(&mut bands, bw);
+                bands.push((StripKind::Parking, pw));
+            }
+            (Some(bw), None, _) => bike_bands(&mut bands, bw),
+            (None, Some(pw), _) => bands.push((StripKind::Parking, pw)),
+            (None, None, _) => {}
+        }
+        let room = (kerb - start) * sgn;
+        let need: f64 = bands.iter().map(|b| b.1).sum();
+        if need > room && need > 0.0 {
+            let k = (room / need).max(0.0);
+            for b in &mut bands {
+                b.1 *= k;
+            }
+        } else if let Some(b) = bands.last_mut() {
+            b.1 += room - need;
+        } else if let Some(lane) = out.iter_mut().filter(|s| s.kind != StripKind::Median).max_by(|p, q| (p.center_u() * sgn).total_cmp(&(q.center_u() * sgn))) {
+            // no bands: the outer lane reaches the kerb
+            if side == 0 {
+                lane.u_hi = kerb;
+            } else {
+                lane.u_lo = kerb;
+            }
+        }
+        let mut u = start;
+        for (kind, w) in bands {
+            let next = u + sgn * w;
+            let (role, d, hint) = match kind {
+                StripKind::BikeOnly => (Some(LaneRole::BikeOnly), dir, ParkingSideHint::None),
+                StripKind::Parking => (None, dir, ParkingSideHint::Parallel),
+                _ => (None, 0, ParkingSideHint::None),
+            };
+            push(kind, role, d, u.min(next), u.max(next), hint, &mut out);
+            u = next;
+        }
+    }
+    // the gutter pan at each kerb, carved from the strips that reach into it
+    if gutter > 0.0 {
+        for (sgn, kerb) in [(1.0f64, hr), (-1.0, -hl)] {
+            let inner = kerb - sgn * gutter.min((hr + hl) * 0.25);
+            for st in &mut out {
+                if sgn > 0.0 && st.u_hi > inner {
+                    st.u_hi = st.u_hi.min(inner).max(st.u_lo);
+                } else if sgn < 0.0 && st.u_lo < inner {
+                    st.u_lo = st.u_lo.max(inner).min(st.u_hi);
+                }
+            }
+            out.retain(|st| st.u_hi - st.u_lo > 1e-3);
+            push(StripKind::Gutter, None, 0, inner.min(kerb), inner.max(kerb), ParkingSideHint::None, &mut out);
+        }
+    }
+    out.sort_by(|p, q| p.u_lo.total_cmp(&q.u_lo));
+    for (i, st) in out.iter_mut().enumerate() {
+        st.ordinal = i as u16;
+    }
+    let n = out.len() as u16;
+    strips.extend(out);
+    n
+}
+
 pub fn build_sections(net: &CleanedNetwork, rb: &Rulebook) -> Result<Vec<CorridorSection>> {
     let side = rb.driving_side();
     let lane_parking_w = rb.parking_parallel_width()?;
@@ -342,7 +477,11 @@ pub fn build_sections(net: &CleanedNetwork, rb: &Rulebook) -> Result<Vec<Corrido
             }
         };
 
-        let median_w = c.divided_median_m.max(0.0);
+        let median_w = if c.oneway == SourceOneway::Both {
+            c.divided_median_m.max(0.0)
+        } else {
+            0.0
+        };
         let mut cursor_r = median_w * 0.5;
         let mut cursor_l = -median_w * 0.5;
 
@@ -608,6 +747,51 @@ pub fn build_sections(net: &CleanedNetwork, rb: &Rulebook) -> Result<Vec<Corrido
         let mut carriage_right_m = cursor_r;
         let mut carriage_left_m = -cursor_l;
 
+        // Honor surveyed curb-to-curb carriageway width (`width_override_m`) when provided on
+        // unmerged corridors: center the carriageway symmetrically on the surveyed centerline
+        // (matching real-world OSM/SF centerlines even with one-sided parking/bike lanes) and
+        // scale cleanly to the surveyed + ground-plan width.
+        if let Some(target_w) = c.width_override_m {
+            let cur_w = carriage_left_m + carriage_right_m;
+            if c.divided_median_m <= 0.05 && target_w.is_finite() && target_w > 1.5 && cur_w > 0.5 {
+                let shift = -0.5 * (cursor_l + cursor_r);
+                if shift.abs() > 1e-4 {
+                    for s in &mut strips {
+                        s.u_lo += shift;
+                        s.u_hi += shift;
+                    }
+                    cursor_l += shift;
+                    cursor_r += shift;
+                    carriage_left_m = -cursor_l;
+                    carriage_right_m = cursor_r;
+                }
+                let k = (target_w / cur_w).clamp(0.65, 2.5);
+                if (k - 1.0).abs() > 0.01 {
+                    for s in &mut strips {
+                        s.u_lo *= k;
+                        s.u_hi *= k;
+                    }
+                    cursor_l *= k;
+                    cursor_r *= k;
+                    carriage_left_m *= k;
+                    carriage_right_m *= k;
+                }
+            }
+        }
+
+        // An authored section is laid exactly as authored: its lanes where they are, its bands
+        // between them and each kerb, and its kerbs at its halves (no rulebook widths, no
+        // recentring, no median it does not list).
+        if let Some(a) = c.authored.as_ref().filter(|a| a.half_m[0] > 0.1 && a.half_m[1] > 0.1) {
+            strips.clear();
+            let gutter = if has_kerb { gutter_w } else { 0.0 };
+            ord = authored_carriageway(a, travel_kind, gutter, &mut strips);
+            cursor_r = a.half_m[0];
+            cursor_l = -a.half_m[1];
+            carriage_right_m = cursor_r;
+            carriage_left_m = -cursor_l;
+        }
+
         // Kerb / barrier / sidewalk zones / rural verge+ditch.
         let mut kerb_l = 0.0;
         let mut kerb_r = 0.0;
@@ -690,13 +874,13 @@ pub fn build_sections(net: &CleanedNetwork, rb: &Rulebook) -> Result<Vec<Corrido
                     parking_hint: ParkingSideHint::None,
                 });
                 ord += 1;
-                if sw >= through_min {
+                if sw >= 0.5 {
                     let mut u = k1;
                     let avail = sw;
                     let f_w = if avail >= through_min + furn_z + front_z { furn_z } else { 0.0 };
                     let e_w = if avail >= through_min + f_w + edge_z { edge_z } else { 0.0 };
                     let fr_w = if avail >= through_min + f_w + e_w + front_z { front_z } else { 0.0 };
-                    let th_w = (avail - f_w - e_w - fr_w).max(through_min.min(avail));
+                    let th_w = (avail - f_w - e_w - fr_w).max(0.5_f64.min(avail));
                     for (kind, w) in [
                         (StripKind::EdgeZone, e_w),
                         (StripKind::FurnishingPlanting, f_w),
@@ -890,6 +1074,50 @@ mod tests {
         let jp_pos: Vec<_> = sec_jp[0].strips.iter().filter(|s| s.kind.is_drivable_motor_lane() && s.center_u() > 0.0).collect();
         assert!(sf_pos.iter().all(|s| s.direction == 1), "RHT right side must carry +1 forward travel");
         assert!(jp_pos.iter().all(|s| s.direction == -1), "LHT right side must carry -1 opposite travel");
+    }
+
+    /// An authored section (Hayes Street at Alamo Square, as the SF street plan lays it:
+    /// two 3.05 m lanes off-centre, parking on one side) is laid exactly, merged into nothing,
+    /// with its centre line between its opposing lanes and not on the centreline.
+    #[test]
+    fn authored_section_is_laid_where_authored() {
+        use crate::ingest::{AuthoredLane, AuthoredSection, GlobalFrame, SourceNetwork, SourceWay};
+        let rb = Rulebook::bundled("us-ca-sf").unwrap();
+        let mut src = SourceNetwork::empty("authored", "us-ca-sf", GlobalFrame::at_lat_lon(37.7755, -122.4337, 1.0));
+        let half = 4.27;
+        let mut w = SourceWay::simple("hayes", "Hayes Street", "residential", vec![[0.0, 0.0], [120.0, 0.0]]);
+        w.authored = Some(AuthoredSection {
+            lanes: vec![
+                AuthoredLane { direction: 1, u_m: 2.745, width_m: 3.05, centre_turn: false },
+                AuthoredLane { direction: -1, u_m: -0.305, width_m: 3.05, centre_turn: false },
+            ],
+            half_m: [half, half],
+            parking_m: [0.0, 2.44],
+            bike_m: [0.0; 2],
+            bike_buffer_m: [0.0; 2],
+            bike_kerbside: [false; 2],
+            median_m: 0.0,
+        });
+        src.ways.push(w);
+        let net = clean_network(&src, &rb).unwrap();
+        let sec = &build_sections(&net, &rb).unwrap()[0];
+        let gutter = rb.gutter_width().unwrap();
+        let lanes: Vec<_> = sec.strips.iter().filter(|s| s.kind.is_drivable_motor_lane()).collect();
+        assert_eq!(lanes.len(), 2);
+        assert!(lanes.iter().any(|s| s.direction == 1 && (s.u_lo - 1.22).abs() < 1e-6 && (s.u_hi - (half - gutter)).abs() < 1e-6));
+        assert!(lanes.iter().any(|s| s.direction == -1 && (s.u_lo + 1.83).abs() < 1e-6 && (s.u_hi - 1.22).abs() < 1e-6));
+        let parking: Vec<_> = sec.strips.iter().filter(|s| s.kind == StripKind::Parking).collect();
+        assert_eq!(parking.len(), 1);
+        assert!((parking[0].u_lo + (half - gutter)).abs() < 1e-6 && (parking[0].u_hi + 1.83).abs() < 1e-6);
+        assert!(sec.strips.iter().all(|s| s.kind != StripKind::Median));
+        assert!((sec.carriage_left_m - half).abs() < 1e-6 && (sec.carriage_right_m - half).abs() < 1e-6);
+        let world = crate::StreetscapeWorld::build_with_rulebook(&src, &rb, &crate::heights::FlatElevation(10.0)).unwrap();
+        let centre: Vec<_> = world.contract.markings.iter().filter(|m| m.kind == crate::contract::MarkingKind::CenterLineDouble).collect();
+        assert_eq!(centre.len(), 2, "a double centre line");
+        for m in centre {
+            let u = m.points[m.points.len() / 2][1];
+            assert!((u.abs() - 1.22).abs() < 0.2, "centre line at the direction boundary (u = 1.22), not the centreline: {u}");
+        }
     }
 
     #[test]

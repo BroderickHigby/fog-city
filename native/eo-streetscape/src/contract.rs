@@ -570,16 +570,18 @@ pub fn build_street_contract(
                     end_s,
                     priority: MergePriority::ZipperAlternate,
                 });
-                // Dotted lane-drop marking along taper.
-                markings.push(MarkingSpec {
-                    id: stable_id("mark-drop", &format!("{}:{ti}", c.id)),
-                    kind: MarkingKind::LaneDropDotted,
-                    color_rgb: white_rgb,
-                    width_m: line_w_min,
-                    dashed: true,
-                    points: tc.centerline.clone(),
-                    level_id: c.level_id,
-                });
+                // Dotted lane-drop marking along taper (only on kept carriageways).
+                if tc.carriageway_polygon.len() >= 3 {
+                    markings.push(MarkingSpec {
+                        id: stable_id("mark-drop", &format!("{}:{ti}", c.id)),
+                        kind: MarkingKind::LaneDropDotted,
+                        color_rgb: white_rgb,
+                        width_m: line_w_min,
+                        dashed: true,
+                        points: tc.centerline.clone(),
+                        level_id: c.level_id,
+                    });
+                }
             }
         }
 
@@ -611,48 +613,89 @@ pub fn build_street_contract(
         }
 
         // Centerline & lane-divider markings in regional color (Yellow US, White Japan/Netherlands).
-        if c.oneway == crate::ingest::SourceOneway::Both && c.divided_median_m <= 0.05 {
-            let half_gap = 0.5 * (double_gap + line_w_max);
-            for (k, off) in [(-half_gap), half_gap].into_iter().enumerate() {
-                markings.push(MarkingSpec {
-                    id: stable_id("mark-cl", &format!("{}:{k}", c.id)),
-                    kind: MarkingKind::CenterLineDouble,
-                    color_rgb: center_rgb,
-                    width_m: line_w_max,
-                    dashed: false,
-                    points: offset_polyline(&tc.centerline, off),
-                    level_id: c.level_id,
-                });
+        // Only emit markings on kept carriageways (`carriageway_polygon.len() >= 3`) so no marking
+        // ever floats over bare grass, and scale divider offsets with both taper AND Voronoi narrowing!
+        if tc.carriageway_polygon.len() >= 3 {
+            let base_l = sec
+                .strips
+                .iter()
+                .filter(|s| s.kind.is_carriageway())
+                .map(|s| (-s.u_lo).max(0.0))
+                .fold(0.0_f64, f64::max)
+                .max(sec.carriage_left_m)
+                .max(0.1);
+            let base_r = sec
+                .strips
+                .iter()
+                .filter(|s| s.kind.is_carriageway())
+                .map(|s| s.u_hi.max(0.0))
+                .fold(0.0_f64, f64::max)
+                .max(sec.carriage_right_m)
+                .max(0.1);
+            let s0 = tc.trim_start_m;
+            let scale_u = |u: f64, ds: f64| -> f64 {
+                if u >= 0.0 {
+                    u * (sec.carriageway_half_right_at(s0 + ds) * tc.right_scale / base_r)
+                } else {
+                    u * (sec.carriageway_half_left_at(s0 + ds) * tc.left_scale / base_l)
+                }
+            };
+            // The double centre line runs between the two directions: on the centreline, or on
+            // an authored section at the boundary between its opposing lanes (none where a
+            // centre turn lane or no opposing pair parts them).
+            let centre_u = if c.authored.is_some() {
+                let mut lanes: Vec<_> = sec.strips.iter().filter(|s| s.kind.is_drivable_motor_lane()).collect();
+                lanes.sort_by(|p, q| p.u_lo.total_cmp(&q.u_lo));
+                lanes
+                    .windows(2)
+                    .find(|w| w[0].direction * w[1].direction == -1 && (w[1].u_lo - w[0].u_hi).abs() < 0.05)
+                    .map(|w| 0.5 * (w[0].u_hi + w[1].u_lo))
+            } else {
+                Some(0.0)
+            };
+            if let Some(centre_u) = centre_u.filter(|_| c.oneway == crate::ingest::SourceOneway::Both && c.divided_median_m <= 0.05) {
+                let half_gap = 0.5 * (double_gap + line_w_max);
+                for (k, off) in [(centre_u - half_gap), centre_u + half_gap].into_iter().enumerate() {
+                    markings.push(MarkingSpec {
+                        id: stable_id("mark-cl", &format!("{}:{k}", c.id)),
+                        kind: MarkingKind::CenterLineDouble,
+                        color_rgb: center_rgb,
+                        width_m: line_w_max,
+                        dashed: false,
+                        points: crate::geom2d::offset_polyline_varying(&tc.centerline, |ds| scale_u(off, ds)),
+                        level_id: c.level_id,
+                    });
+                }
             }
-        }
-        // Broken white dividers between adjacent same-direction lanes.
-        for pair in sec.strips.windows(2) {
-            if pair[0].kind.is_drivable_motor_lane()
-                && pair[1].kind.is_drivable_motor_lane()
-                && pair[0].direction == pair[1].direction
-            {
-                let u_div = pair[0].u_hi;
-                markings.push(MarkingSpec {
-                    id: stable_id("mark-div", &format!("{}:{}", c.id, pair[0].ordinal)),
-                    kind: MarkingKind::LaneDividerBroken,
-                    color_rgb: white_rgb,
-                    width_m: line_w_min,
-                    dashed: true,
-                    points: offset_polyline(&tc.centerline, u_div),
-                    level_id: c.level_id,
-                });
-            }
-            if pair[0].kind == StripKind::BikeOnly || pair[1].kind == StripKind::BikeOnly {
-                let u_div = pair[0].u_hi;
-                markings.push(MarkingSpec {
-                    id: stable_id("mark-bike", &format!("{}:{}", c.id, pair[0].ordinal)),
-                    kind: MarkingKind::BikeLaneLine,
-                    color_rgb: white_rgb,
-                    width_m: line_w_max,
-                    dashed: false,
-                    points: offset_polyline(&tc.centerline, u_div),
-                    level_id: c.level_id,
-                });
+            // Broken white dividers between adjacent same-direction lanes.
+            for pair in sec.strips.windows(2) {
+                if pair[0].kind.is_drivable_motor_lane()
+                    && pair[1].kind.is_drivable_motor_lane()
+                    && pair[0].direction == pair[1].direction
+                {
+                    let u_raw = pair[0].u_hi;
+                    markings.push(MarkingSpec {
+                        id: stable_id("mark-div", &format!("{}:{}", c.id, pair[0].ordinal)),
+                        kind: MarkingKind::LaneDividerBroken,
+                        color_rgb: white_rgb,
+                        width_m: line_w_min,
+                        dashed: true,
+                        points: crate::geom2d::offset_polyline_varying(&tc.centerline, |ds| scale_u(u_raw, ds)),
+                        level_id: c.level_id,
+                    });
+                }
+                if pair[0].kind == StripKind::BikeOnly || pair[1].kind == StripKind::BikeOnly {
+                    let u_raw = pair[0].u_hi;
+                    markings.push(MarkingSpec {
+                        id: stable_id("mark-bike", &format!("{}:{}", c.id, pair[0].ordinal)),
+                        kind: MarkingKind::BikeLaneLine,
+                        color_rgb: white_rgb,
+                        width_m: line_w_max,
+                        dashed: false,
+                        points: crate::geom2d::offset_polyline_varying(&tc.centerline, |ds| scale_u(u_raw, ds)),
+                        level_id: c.level_id,
+                    });
+                }
             }
         }
 

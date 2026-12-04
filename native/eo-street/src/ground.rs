@@ -1503,6 +1503,9 @@ impl StreetWorld {
             m.normals.extend_from_slice(&over.normals);
             m.colors.extend_from_slice(&over.colors);
             m.kerb.extend_from_slice(&over.kerb);
+            if !m.semantics.is_empty() {
+                m.semantics.resize(m.positions.len(), Default::default());
+            }
             m.indices.extend(over.indices.iter().map(|i| i + base));
             m.layers.extend_from_slice(&over.layers);
             std::sync::Arc::new(m)

@@ -386,6 +386,20 @@ pub fn polygons_strictly_overlap(a: &[P2], b: &[P2], tol_m: f64) -> bool {
             return true;
         }
     }
+    // Also test edge midpoints (catches concave / shared-endpoint polygons whose interior
+    // swings across another polygon while all vertices sit on or outside the boundary!).
+    for i in 0..a.len() {
+        let m = [(a[i][0] + a[(i + 1) % a.len()][0]) * 0.5, (a[i][1] + a[(i + 1) % a.len()][1]) * 0.5];
+        if point_in_polygon(m, b) && distance_to_ring_boundary(m, b) > tol_m {
+            return true;
+        }
+    }
+    for i in 0..b.len() {
+        let m = [(b[i][0] + b[(i + 1) % b.len()][0]) * 0.5, (b[i][1] + b[(i + 1) % b.len()][1]) * 0.5];
+        if point_in_polygon(m, a) && distance_to_ring_boundary(m, a) > tol_m {
+            return true;
+        }
+    }
     false
 }
 
@@ -564,6 +578,13 @@ pub fn inset_polygon(ring: &[P2], distance_m: f64) -> Option<Vec<P2>> {
     if !point_in_polygon(c, &poly) {
         return None;
     }
+    // Every inset vertex must stay strictly inside the outer ring (prevents concave reflex
+    // vertices from escaping into an adjacent roadway!).
+    for &v in &cleaned {
+        if !point_in_polygon(v, &poly) {
+            return None;
+        }
+    }
     // Verify no inset edges invert/cross each other.
     for i in 0..cleaned.len() {
         let a1 = cleaned[i];
@@ -605,23 +626,33 @@ impl PlanarDcel {
     /// welds vertices within `snap_m`.
     pub fn from_segments(segments: &[(P2, P2)], snap_m: f64) -> Self {
         let snap = snap_m.max(1e-4);
-        // 1. Collect all split parameters per segment from pairwise intersections.
+        // 1. Collect all split parameters per segment using an R-tree spatial index (O(N log N)).
         let mut splits: Vec<Vec<f64>> = vec![vec![0.0, 1.0]; segments.len()];
+        let mut items: Vec<BBoxItem> = Vec::with_capacity(segments.len());
+        let mut seg_boxes: Vec<(P2, P2)> = Vec::with_capacity(segments.len());
+        for (i, &(a1, a2)) in segments.iter().enumerate() {
+            let (mn, mx) = bbox(&[a1, a2]);
+            seg_boxes.push((mn, mx));
+            if dist(a1, a2) >= snap {
+                items.push(BBoxItem {
+                    id: i,
+                    min: [mn[0] - snap, mn[1] - snap],
+                    max: [mx[0] + snap, mx[1] + snap],
+                });
+            }
+        }
+        let rtree = SpatialIndex2D::bulk_load(items);
         for i in 0..segments.len() {
             let (a1, a2) = segments[i];
             if dist(a1, a2) < snap {
                 continue;
             }
-            let ba = bbox(&[a1, a2]);
-            for j in (i + 1)..segments.len() {
+            let (mn, mx) = seg_boxes[i];
+            for j in rtree.query_aabb([mn[0] - snap, mn[1] - snap], [mx[0] + snap, mx[1] + snap]) {
+                if j <= i {
+                    continue;
+                }
                 let (b1, b2) = segments[j];
-                if dist(b1, b2) < snap {
-                    continue;
-                }
-                let bb = bbox(&[b1, b2]);
-                if !bboxes_overlap(ba, bb, snap) {
-                    continue;
-                }
                 if let Some((_, ta, tb)) = intersect_segments(a1, a2, b1, b2, 1e-6) {
                     splits[i].push(ta);
                     splits[j].push(tb);

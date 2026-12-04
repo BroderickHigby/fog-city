@@ -349,7 +349,8 @@ pub(crate) fn leg_walls(streets: &StreetWorld, blocked: &dyn Fn(f64, f64, f64, f
         let k1 = eo_street::tile_key(cx + reach, cz + reach);
         for kz in k0.1..=k1.1 {
             for kx in k0.0..=k1.0 {
-                let m = streets.cached_mesh((kx, kz));
+                // the kerb faces as the plan builds them, as quads (`--streetscape` draws these faces)
+                let m = streets.plan_mesh((kx, kz));
                 for (t, layer) in m.indices.chunks_exact(3).zip(&m.layers) {
                     if *layer != Layer::CurbFace {
                         continue;

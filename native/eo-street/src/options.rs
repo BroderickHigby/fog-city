@@ -452,7 +452,7 @@ impl StreetOptions {
             (self.tapers, "tapers-v1"),
             (self.survey_parking, "survey-parking-v1"),
             (self.midblock, "midblock-v1"),
-            (self.streetscape, "streetscape-v1"),
+            (self.streetscape, "streetscape-v2"),
         ] {
             if on {
                 tag.push_str(if tag.is_empty() { "street:" } else { ":" });

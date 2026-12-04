@@ -131,6 +131,19 @@ pub fn build_junctions(
     sections: &[CorridorSection],
     rb: &Rulebook,
 ) -> Result<JunctionLayout> {
+    let (layout, _) = build_junctions_with_overlap_report(net, sections, rb, true)?;
+    Ok(layout)
+}
+
+/// Same as `build_junctions`, also returning any same-level overlapping `(cluster_a, cluster_b)`
+/// junction pairs detected before fallback suppression so callers can merge their clusters
+/// cleanly into a single continuous multi-leg junction instead of deleting half the intersection!
+pub fn build_junctions_with_overlap_report(
+    net: &CleanedNetwork,
+    sections: &[CorridorSection],
+    rb: &Rulebook,
+    suppress_overlapping_junctions: bool,
+) -> Result<(JunctionLayout, Vec<(usize, usize)>)> {
     let corner_r_min = rb.corner_radius_min()?;
     let corner_r_max = rb.corner_radius_max()?;
     let ramp_w = rb.curb_ramp_width()?;
@@ -160,8 +173,10 @@ pub fn build_junctions(
                 let (_, ha_r) = leg_half_widths_outward(&sections[la.corridor_idx], ca.length(), la.at_start, 0.0);
                 let (hb_l, _) = leg_half_widths_outward(&sections[lb.corridor_idx], cb.length(), lb.at_start, 0.0);
 
-                let pa = add(cl.center, scale(right_normal(la.out_dir), ha_r));
-                let pb = add(cl.center, scale(left_normal(lb.out_dir), hb_l));
+                let ea = if la.at_start { ca.points[0] } else { *ca.points.last().unwrap() };
+                let eb = if lb.at_start { cb.points[0] } else { *cb.points.last().unwrap() };
+                let pa = add(ea, scale(right_normal(la.out_dir), ha_r));
+                let pb = add(eb, scale(left_normal(lb.out_dir), hb_l));
 
                 let mut da_ang = lb.angle_rad - la.angle_rad;
                 while da_ang <= 0.0 {
@@ -208,10 +223,12 @@ pub fn build_junctions(
                 let (hb_l, hb_r) = leg_half_widths_outward(&sections[lb.corridor_idx], cb.length(), lb.at_start, 0.0);
                 let mut ta_req = 0.0f64;
                 let mut tb_req = 0.0f64;
+                let ea = if la.at_start { ca.points[0] } else { *ca.points.last().unwrap() };
+                let eb = if lb.at_start { cb.points[0] } else { *cb.points.last().unwrap() };
                 // Check both sides: (a_right vs b_left) and (b_right vs a_left).
                 let pairs = [
-                    (add(cl.center, scale(right_normal(la.out_dir), ha_r)), add(cl.center, scale(left_normal(lb.out_dir), hb_l))),
-                    (add(cl.center, scale(left_normal(la.out_dir), ha_l)), add(cl.center, scale(right_normal(lb.out_dir), hb_r))),
+                    (add(ea, scale(right_normal(la.out_dir), ha_r)), add(eb, scale(left_normal(lb.out_dir), hb_l))),
+                    (add(ea, scale(left_normal(la.out_dir), ha_l)), add(eb, scale(right_normal(lb.out_dir), hb_r))),
                 ];
                 for (pa, pb) in pairs {
                     if let Some((_, t_a, t_b)) = intersect_lines(pa, la.out_dir, pb, lb.out_dir) {
@@ -255,9 +272,9 @@ pub fn build_junctions(
     let mut trimmed_corridors = build_trimmed_corridors(net, sections, &trim_start, &trim_end, &left_scale, &right_scale);
     let mut junctions = build_junction_areas(net, sections, &trimmed_corridors, &cluster_trims, lane_w, corner_r_min, corner_r_max, ramp_w, ramp_run);
 
-    for _refine in 0..8 {
+    for _refine in 0..14 {
         let mut adjusted = false;
-        // (a) Pull back any corridor intruding into a same-level junction polygon.
+        // (a) Pull back or laterally narrow any corridor intruding into a same-level junction polygon.
         for (ci, tc) in trimmed_corridors.iter().enumerate() {
             if tc.carriageway_polygon.len() < 3 {
                 continue;
@@ -268,11 +285,33 @@ pub fn build_junctions(
                 if j.level_id != tc.level_id || j.polygon.len() < 3 {
                     continue;
                 }
-                if !crate::geom2d::polygons_strictly_overlap(&tc.carriageway_polygon, &j.polygon, 0.10) {
+                if !crate::geom2d::polygons_strictly_overlap(&tc.carriageway_polygon, &j.polygon, 0.03) {
                     continue;
                 }
+                let is_incident = j.cluster_idx == c.start_cluster || j.cluster_idx == c.end_cluster;
                 let d_start = dist(tc.centerline[0], j.center);
                 let d_end = dist(*tc.centerline.last().unwrap(), j.center);
+                // If a parallel corridor grazes a NON-incident junction sideways, narrow ONLY its
+                // facing side cleanly (down to 0.05) instead of truncating or deleting the street!
+                if !is_incident {
+                    if let Some((s_proj, signed_off, _, _)) = crate::geom2d::project_point_to_polyline(j.center, &tc.centerline) {
+                        let tc_len = crate::geom2d::polyline_length(&tc.centerline);
+                        if s_proj > 1.0 && s_proj < tc_len - 1.0 {
+                            let mut clamped = false;
+                            if signed_off >= 0.0 && right_scale[ci] > 0.08 {
+                                right_scale[ci] = (right_scale[ci] * 0.72).max(0.08);
+                                clamped = true;
+                            } else if signed_off < 0.0 && left_scale[ci] > 0.08 {
+                                left_scale[ci] = (left_scale[ci] * 0.72).max(0.08);
+                                clamped = true;
+                            }
+                            if clamped {
+                                adjusted = true;
+                                continue;
+                            }
+                        }
+                    }
+                }
                 let step = (sections[ci].max_carriage_half() * 0.45).max(1.5);
                 if j.cluster_idx == c.start_cluster || (j.cluster_idx != c.end_cluster && d_start <= d_end) {
                     let next_t = (trim_start[ci] + step).min((c_len - trim_end[ci] - 0.5).max(trim_start[ci]));
@@ -290,9 +329,9 @@ pub fn build_junctions(
             }
         }
         // (b) Resolve any pair of same-level overlapping corridors:
-        //     - parallel/side-by-side corridors clamp their facing half-width cleanly toward
-        //       their exact Voronoi bisector;
-        //     - acute forks / shared-junction legs pull back their meeting endpoints cleanly!
+        //     - parallel/side-by-side corridors (EVEN when sharing a merged divided-road cluster!)
+        //       clamp their facing half-width cleanly to their exact analytic Voronoi bisector;
+        //     - non-parallel acute forks / crossing legs pull back their meeting endpoints cleanly!
         for ci in 0..trimmed_corridors.len() {
             let tci = &trimmed_corridors[ci];
             if tci.carriageway_polygon.len() < 3 {
@@ -308,7 +347,7 @@ pub fn build_junctions(
                 if !crate::geom2d::bboxes_overlap(bbi, bbj, 0.05) {
                     continue;
                 }
-                if !crate::geom2d::polygons_strictly_overlap(&tci.carriageway_polygon, &tcj.carriageway_polygon, 0.10) {
+                if !crate::geom2d::polygons_strictly_overlap(&tci.carriageway_polygon, &tcj.carriageway_polygon, 0.03) {
                     continue;
                 }
                 let ca = &net.corridors[ci];
@@ -319,32 +358,44 @@ pub fn build_junctions(
                 let pb_e = *tcj.centerline.last().unwrap();
                 let dir_a = normalize(sub(pa_e, pa_s));
                 let dir_b = normalize(sub(pb_e, pb_s));
-                let share_cluster = ca.start_cluster == cb.start_cluster
-                    || ca.start_cluster == cb.end_cluster
-                    || ca.end_cluster == cb.start_cluster
-                    || ca.end_cluster == cb.end_cluster;
 
-                // Parallel side-by-side corridors (e.g. unmerged divided arterials/frontage roads):
-                // retreat each corridor's facing side smoothly toward their Voronoi midline!
-                if !share_cluster && dot(dir_a, dir_b).abs() > 0.72 {
+                // Parallel side-by-side corridors (e.g. unmerged divided avenues like Geary/Van Ness/Market):
+                // clamp each facing half-width to its Voronoi bisector so both carriageways stay paved.
+                // A side already at its bisector is never narrowed further: an overlap left after that
+                // is end to end, not side by side, and the setback pull-back below resolves it (shrinking
+                // a met side by 0.72 per round took whole avenues down to 5 % of their width and
+                // opened the carriageway between them).
+                if dot(dir_a, dir_b).abs() > 0.72 {
                     let mid_a = tci.centerline[tci.centerline.len() / 2];
                     let mid_b = tcj.centerline[tcj.centerline.len() / 2];
                     let mut clamped = false;
-                    if let Some((_, signed_off, _, _)) = crate::geom2d::project_point_to_polyline(mid_b, &tci.centerline) {
-                        if signed_off >= 0.0 && right_scale[ci] > 0.25 {
-                            right_scale[ci] = (right_scale[ci] * 0.75).max(0.25);
+                    if let Some((_, signed_off, d_ab, _)) = crate::geom2d::project_point_to_polyline(mid_b, &tci.centerline) {
+                        let base_h = if signed_off >= 0.0 {
+                            sections[ci].carriage_right_m.max(0.5)
+                        } else {
+                            sections[ci].carriage_left_m.max(0.5)
+                        };
+                        let target = ((d_ab * 0.46) / base_h).clamp(0.05, 1.0);
+                        if signed_off >= 0.0 && right_scale[ci] > target + 0.01 {
+                            right_scale[ci] = target.min(right_scale[ci] * 0.78);
                             clamped = true;
-                        } else if signed_off < 0.0 && left_scale[ci] > 0.25 {
-                            left_scale[ci] = (left_scale[ci] * 0.75).max(0.25);
+                        } else if signed_off < 0.0 && left_scale[ci] > target + 0.01 {
+                            left_scale[ci] = target.min(left_scale[ci] * 0.78);
                             clamped = true;
                         }
                     }
-                    if let Some((_, signed_off, _, _)) = crate::geom2d::project_point_to_polyline(mid_a, &tcj.centerline) {
-                        if signed_off >= 0.0 && right_scale[cj] > 0.25 {
-                            right_scale[cj] = (right_scale[cj] * 0.75).max(0.25);
+                    if let Some((_, signed_off, d_ba, _)) = crate::geom2d::project_point_to_polyline(mid_a, &tcj.centerline) {
+                        let base_h = if signed_off >= 0.0 {
+                            sections[cj].carriage_right_m.max(0.5)
+                        } else {
+                            sections[cj].carriage_left_m.max(0.5)
+                        };
+                        let target = ((d_ba * 0.46) / base_h).clamp(0.05, 1.0);
+                        if signed_off >= 0.0 && right_scale[cj] > target + 0.01 {
+                            right_scale[cj] = target.min(right_scale[cj] * 0.78);
                             clamped = true;
-                        } else if signed_off < 0.0 && left_scale[cj] > 0.25 {
-                            left_scale[cj] = (left_scale[cj] * 0.75).max(0.25);
+                        } else if signed_off < 0.0 && left_scale[cj] > target + 0.01 {
+                            left_scale[cj] = target.min(left_scale[cj] * 0.78);
                             clamped = true;
                         }
                     }
@@ -391,6 +442,37 @@ pub fn build_junctions(
                 }
             }
         }
+        // (c) If two distinct same-level junctions still touch/overlap when suppression is active
+        //     (too far apart to merge into one divided-road cluster), shrink their facing leg
+        //     setbacks cleanly so BOTH intersections stay paved and overlap-free!
+        if suppress_overlapping_junctions {
+            for ja_i in 0..junctions.len() {
+                let ja = &junctions[ja_i];
+                if ja.polygon.len() < 3 { continue; }
+                let bba = crate::geom2d::bbox(&ja.polygon);
+                for jb_i in (ja_i + 1)..junctions.len() {
+                    let jb = &junctions[jb_i];
+                    if jb.level_id != ja.level_id || jb.polygon.len() < 3 { continue; }
+                    let bbb = crate::geom2d::bbox(&jb.polygon);
+                    if !crate::geom2d::bboxes_overlap(bba, bbb, 0.05) { continue; }
+                    if !crate::geom2d::polygons_strictly_overlap(&ja.polygon, &jb.polygon, 0.05) { continue; }
+                    let dir_ab = normalize(sub(jb.center, ja.center));
+                    for (j_cur, dir_toward) in [(ja, dir_ab), (jb, [-dir_ab[0], -dir_ab[1]])] {
+                        for m in &j_cur.leg_mouths {
+                            if dot(m.out_dir, dir_toward) > 0.2 {
+                                let ci = m.corridor_idx;
+                                let t_cur = if m.at_start { trim_start[ci] } else { trim_end[ci] };
+                                let t_new = (t_cur * 0.78).max(1.0);
+                                if t_new < t_cur - 0.1 {
+                                    if m.at_start { trim_start[ci] = t_new; } else { trim_end[ci] = t_new; }
+                                    adjusted = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if !adjusted {
             break;
         }
@@ -408,18 +490,67 @@ pub fn build_junctions(
         junctions = build_junction_areas(net, sections, &trimmed_corridors, &cluster_trims, lane_w, corner_r_min, corner_r_max, ramp_w, ramp_run);
     }
 
-    // Drop any corridor that was completely consumed inside merged/adjacent junction polygons
-    // or remains a duplicate overlapping ribbon on top of a wider same-level corridor!
-    for tc in &mut trimmed_corridors {
+    // Drop ONLY corridors that are genuinely swallowed inside a junction (short stubs <= 6 m
+    // or > 50% covered by a junction / wider same-level corridor). NEVER delete a 40-100 m avenue
+    // just because one curved corner still grazed a junction edge by a few centimetres!
+    for (ci, tc) in trimmed_corridors.iter_mut().enumerate() {
+        if tc.carriageway_polygon.len() < 3 {
+            continue;
+        }
+        let tc_len = crate::geom2d::polyline_length(&tc.centerline);
         let overlaps_any = junctions.iter().any(|j| {
             j.level_id == tc.level_id
                 && j.polygon.len() >= 3
-                && crate::geom2d::polygons_strictly_overlap(&tc.carriageway_polygon, &j.polygon, 0.10)
+                && crate::geom2d::polygons_strictly_overlap(&tc.carriageway_polygon, &j.polygon, 0.12)
         });
         if overlaps_any {
-            tc.carriageway_polygon.clear();
-            tc.left_kerb_edge.clear();
-            tc.right_kerb_edge.clear();
+            if tc_len <= 6.0 {
+                tc.carriageway_polygon.clear();
+                tc.left_kerb_edge.clear();
+                tc.right_kerb_edge.clear();
+            } else {
+                // Trim slightly past the grazing tip so the long avenue stays paved and overlap-free!
+                let mut trimmed_ok = false;
+                for extra in 1..=6 {
+                    let delta = extra as f64 * 1.5;
+                    let c_len = net.corridors[ci].length();
+                    let s0 = (trim_start[ci] + delta).min(c_len * 0.45);
+                    let s1 = (c_len - (trim_end[ci] + delta)).max(s0 + 1.0);
+                    let cand_cl = slice_polyline(&net.corridors[ci].points, s0, s1);
+                    let sec = &sections[ci];
+                    let ls = left_scale[ci];
+                    let rs = right_scale[ci];
+                    let lke = offset_polyline_varying(&cand_cl, |ds| -sec.carriageway_half_left_at(s0 + ds) * ls);
+                    let rke = offset_polyline_varying(&cand_cl, |ds| sec.carriageway_half_right_at(s0 + ds) * rs);
+                    let mut poly = lke.clone();
+                    let mut rr = rke.clone();
+                    rr.reverse();
+                    poly.extend(rr);
+                    let mut cp = clean_ring(&poly, 1e-4);
+                    ensure_positive_winding(&mut cp);
+                    if cp.len() >= 3
+                        && !junctions.iter().any(|j| {
+                            j.level_id == tc.level_id
+                                && j.polygon.len() >= 3
+                                && crate::geom2d::polygons_strictly_overlap(&cp, &j.polygon, 0.12)
+                        })
+                    {
+                        tc.trim_start_m = s0;
+                        tc.trim_end_m = c_len - s1;
+                        tc.centerline = cand_cl;
+                        tc.left_kerb_edge = lke;
+                        tc.right_kerb_edge = rke;
+                        tc.carriageway_polygon = cp;
+                        trimmed_ok = true;
+                        break;
+                    }
+                }
+                if !trimmed_ok {
+                    tc.carriageway_polygon.clear();
+                    tc.left_kerb_edge.clear();
+                    tc.right_kerb_edge.clear();
+                }
+            }
         }
     }
     let n_tc = trimmed_corridors.len();
@@ -459,9 +590,10 @@ pub fn build_junctions(
         }
     }
 
-    // Resolve any rare remaining pair of overlapping adjacent junction polygons on the same level
-    // by shrinking the smaller junction's excess outer perimeter or deduplicating absorbed clusters.
+    // Detect any overlapping same-level junction polygon pairs so callers can merge their
+    // clusters into one continuous multi-leg junction instead of deleting half the intersection!
     let n_j = junctions.len();
+    let mut overlap_cluster_pairs: Vec<(usize, usize)> = Vec::new();
     let mut keep_j = vec![true; n_j];
     for a in 0..n_j {
         if !keep_j[a] {
@@ -472,15 +604,16 @@ pub fn build_junctions(
                 continue;
             }
             if crate::geom2d::polygons_strictly_overlap(&junctions[a].polygon, &junctions[b].polygon, 0.10) {
-                // Keep the higher-degree / larger primary junction polygon and let the subordinate
-                // 2-leg bend yield cleanly to avoid competing junction slabs.
-                let deg_a = junctions[a].leg_mouths.len();
-                let deg_b = junctions[b].leg_mouths.len();
-                if deg_a >= deg_b {
-                    keep_j[b] = false;
-                } else {
-                    keep_j[a] = false;
-                    break;
+                overlap_cluster_pairs.push((junctions[a].cluster_idx, junctions[b].cluster_idx));
+                if suppress_overlapping_junctions {
+                    let deg_a = junctions[a].leg_mouths.len();
+                    let deg_b = junctions[b].leg_mouths.len();
+                    if deg_a >= deg_b {
+                        keep_j[b] = false;
+                    } else {
+                        keep_j[a] = false;
+                        break;
+                    }
                 }
             }
         }
@@ -491,7 +624,7 @@ pub fn build_junctions(
         .filter_map(|(i, j)| if keep_j[i] { Some(j) } else { None })
         .collect();
 
-    Ok(JunctionLayout { trimmed_corridors, junctions })
+    Ok((JunctionLayout { trimmed_corridors, junctions }, overlap_cluster_pairs))
 }
 
 fn build_trimmed_corridors(
@@ -634,8 +767,8 @@ fn build_junction_areas(
             let m1 = &leg_mouths[1];
             let gap = dist(m0.right_pt, m1.left_pt).max(dist(m1.right_pt, m0.left_pt));
             if gap > 1e-3 {
-                let arc0 = build_corner_kerb_arc(m0.right_pt, m0.out_dir, m1.left_pt, m1.out_dir, corner_r_min);
-                let arc1 = build_corner_kerb_arc(m1.right_pt, m1.out_dir, m0.left_pt, m0.out_dir, corner_r_min);
+                let mut arc0 = build_corner_kerb_arc(m0.right_pt, m0.out_dir, m1.left_pt, m1.out_dir, corner_r_min);
+                let mut arc1 = build_corner_kerb_arc(m1.right_pt, m1.out_dir, m0.left_pt, m0.out_dir, corner_r_min);
                 let mut ring = vec![m0.left_pt, m0.right_pt];
                 if arc0.len() > 2 {
                     ring.extend_from_slice(&arc0[1..arc0.len() - 1]);
@@ -646,6 +779,18 @@ fn build_junction_areas(
                     ring.extend_from_slice(&arc1[1..arc1.len() - 1]);
                 }
                 let mut poly = clean_ring(&ring, 1e-4);
+                if ring_self_intersects(&poly) {
+                    // Hairpin bend: fall back to clean non-crossing straight kerb chords.
+                    arc0 = vec![m0.right_pt, m1.left_pt];
+                    arc1 = vec![m1.right_pt, m0.left_pt];
+                    let chord_ring = vec![m0.left_pt, m0.right_pt, m1.left_pt, m1.right_pt];
+                    poly = clean_ring(&chord_ring, 1e-4);
+                    if ring_self_intersects(&poly) {
+                        arc0 = vec![m0.right_pt, m1.right_pt];
+                        arc1 = vec![m1.left_pt, m0.left_pt];
+                        poly = clean_ring(&[m0.left_pt, m0.right_pt, m1.right_pt, m1.left_pt], 1e-4);
+                    }
+                }
                 ensure_positive_winding(&mut poly);
                 if poly.len() >= 3 && signed_area(&poly).abs() > 1e-3 {
                     let f0 = CornerFillet { leg_a: 0, leg_b: 1, radius_m: corner_r_min, kerb_points: arc0 };
@@ -668,7 +813,24 @@ fn build_junction_areas(
             continue;
         }
 
-        // Multi-leg junction (3..12+ legs): trace single perimeter polygon in exact `atan2` order!
+        // Multi-leg junction (3..12+ legs): order mouths strictly around their own centroid so
+        // merged divided-road clusters (parallel legs offset laterally from `cl.center`) trace
+        // a clean simple non-self-intersecting perimeter polygon!
+        let j_center = if !leg_mouths.is_empty() {
+            let nf = leg_mouths.len() as f64;
+            let sx: f64 = leg_mouths.iter().map(|m| 0.5 * (m.left_pt[0] + m.right_pt[0])).sum();
+            let sz: f64 = leg_mouths.iter().map(|m| 0.5 * (m.left_pt[1] + m.right_pt[1])).sum();
+            [sx / nf, sz / nf]
+        } else {
+            cl.center
+        };
+        leg_mouths.sort_by(|a, b| {
+            let ma = [0.5 * (a.left_pt[0] + a.right_pt[0]), 0.5 * (a.left_pt[1] + a.right_pt[1])];
+            let mb = [0.5 * (b.left_pt[0] + b.right_pt[0]), 0.5 * (b.left_pt[1] + b.right_pt[1])];
+            let aa = (ma[1] - j_center[1]).atan2(ma[0] - j_center[0]);
+            let ab = (mb[1] - j_center[1]).atan2(mb[0] - j_center[0]);
+            aa.total_cmp(&ab)
+        });
         let mut ring: Vec<P2> = Vec::with_capacity(n * 8);
         let mut corner_fillets = Vec::with_capacity(n);
         let mut curb_ramps = Vec::new();
@@ -763,6 +925,26 @@ fn build_junction_areas(
         }
 
         let mut polygon = clean_ring(&ring, 1e-4);
+        if ring_self_intersects(&polygon) {
+            // Fall back to direct chords between adjacent mouths so steep/acute junctions
+            // never produce folded earcut bowties.
+            let mut chord_ring = Vec::with_capacity(n * 2);
+            corner_fillets.clear();
+            for k in 0..n {
+                let next = (k + 1) % n;
+                let ma = &leg_mouths[k];
+                let mb = &leg_mouths[next];
+                chord_ring.push(ma.left_pt);
+                chord_ring.push(ma.right_pt);
+                corner_fillets.push(CornerFillet {
+                    leg_a: k,
+                    leg_b: next,
+                    radius_m: dist(ma.right_pt, mb.left_pt) * 0.5,
+                    kerb_points: vec![ma.right_pt, mb.left_pt],
+                });
+            }
+            polygon = clean_ring(&chord_ring, 1e-4);
+        }
         ensure_positive_winding(&mut polygon);
 
         junctions.push(JunctionArea {
@@ -781,6 +963,29 @@ fn build_junction_areas(
     }
 
     junctions
+}
+
+/// True if any pair of non-adjacent edges in closed ring `ring` cross strictly.
+fn ring_self_intersects(ring: &[P2]) -> bool {
+    let n = ring.len();
+    if n < 4 {
+        return false;
+    }
+    for i in 0..n {
+        let a1 = ring[i];
+        let a2 = ring[(i + 1) % n];
+        for j in (i + 2)..n {
+            if i == 0 && j == n - 1 {
+                continue;
+            }
+            let b1 = ring[j];
+            let b2 = ring[(j + 1) % n];
+            if crate::geom2d::intersect_segments(a1, a2, b1, b2, 1e-4).is_some() {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Smooth quadratic Bezier / circular corner kerb curve from `p_a` (leg A right edge,
