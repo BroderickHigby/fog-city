@@ -136,11 +136,42 @@ fn smooth_between(e0: f32, e1: f32, x: f32) -> f32 {
     smooth((x - e0) / (e1 - e0))
 }
 
-/// Candidate probe points, indexed by cell.
+/// Compact spatial index for candidate probe points: flat 2D grid when the
+/// bounding box fits in `FLAT_CELL_LIMIT`, otherwise a sparse cell map.
+#[derive(Clone, Debug)]
+enum AnchorGrid {
+    Empty,
+    Flat {
+        min_cx: i32,
+        min_cz: i32,
+        width: usize,
+        height: usize,
+        /// Per-cell start offset into `indices` (`width * height + 1` entries).
+        offsets: Vec<u32>,
+        /// Per-cell `[min_y, max_y]` of points in the cell (`[f32::INFINITY, f32::NEG_INFINITY]` if empty).
+        cell_y: Vec<[f32; 2]>,
+        indices: Vec<u32>,
+    },
+    Sparse(HashMap<(i32, i32), (Vec<u32>, [f32; 2])>),
+}
+
+impl Default for AnchorGrid {
+    fn default() -> Self {
+        Self::Empty
+    }
+}
+
+/// Maximum dense grid cell count before falling back to a sparse HashMap
+/// (San Francisco at 64 m cells is ~220 x 220 = ~48k cells).
+const FLAT_CELL_LIMIT: usize = 262_144;
+
+/// Candidate probe points, indexed by 64 m cell with per-cell Y bounds.
 #[derive(Clone, Debug, Default)]
 pub struct Anchors {
     points: Vec<[f32; 3]>,
-    cells: HashMap<(i32, i32), Vec<u32>>,
+    min_y: f32,
+    max_y: f32,
+    grid: AnchorGrid,
 }
 
 fn cell_of(x: f64, z: f64) -> (i32, i32) {
@@ -149,11 +180,64 @@ fn cell_of(x: f64, z: f64) -> (i32, i32) {
 
 impl Anchors {
     pub fn new(points: Vec<[f32; 3]>) -> Self {
-        let mut cells: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
-        for (i, p) in points.iter().enumerate() {
-            cells.entry(cell_of(p[0] as f64, p[2] as f64)).or_default().push(i as u32);
+        if points.is_empty() {
+            return Self::default();
         }
-        Self { points, cells }
+        let (mut min_cx, mut max_cx) = (i32::MAX, i32::MIN);
+        let (mut min_cz, mut max_cz) = (i32::MAX, i32::MIN);
+        let (mut min_y, mut max_y) = (f32::INFINITY, f32::NEG_INFINITY);
+        for p in &points {
+            let (cx, cz) = cell_of(p[0] as f64, p[2] as f64);
+            min_cx = min_cx.min(cx);
+            max_cx = max_cx.max(cx);
+            min_cz = min_cz.min(cz);
+            max_cz = max_cz.max(cz);
+            min_y = min_y.min(p[1]);
+            max_y = max_y.max(p[1]);
+        }
+        let span_x = (max_cx as i64 - min_cx as i64 + 1) as u64;
+        let span_z = (max_cz as i64 - min_cz as i64 + 1) as u64;
+        let grid = if span_x.saturating_mul(span_z) <= FLAT_CELL_LIMIT as u64 {
+            let width = span_x as usize;
+            let height = span_z as usize;
+            let n_cells = width * height;
+            let mut counts = vec![0u32; n_cells];
+            let mut cell_y = vec![[f32::INFINITY, f32::NEG_INFINITY]; n_cells];
+            for p in &points {
+                let (cx, cz) = cell_of(p[0] as f64, p[2] as f64);
+                let slot = (cz - min_cz) as usize * width + (cx - min_cx) as usize;
+                counts[slot] += 1;
+                cell_y[slot][0] = cell_y[slot][0].min(p[1]);
+                cell_y[slot][1] = cell_y[slot][1].max(p[1]);
+            }
+            let mut offsets = Vec::with_capacity(n_cells + 1);
+            let mut acc = 0u32;
+            offsets.push(0);
+            for c in counts {
+                acc += c;
+                offsets.push(acc);
+            }
+            let mut cursor = offsets[..n_cells].to_vec();
+            let mut indices = vec![0u32; points.len()];
+            for (i, p) in points.iter().enumerate() {
+                let (cx, cz) = cell_of(p[0] as f64, p[2] as f64);
+                let slot = (cz - min_cz) as usize * width + (cx - min_cx) as usize;
+                let dst = cursor[slot] as usize;
+                indices[dst] = i as u32;
+                cursor[slot] += 1;
+            }
+            AnchorGrid::Flat { min_cx, min_cz, width, height, offsets, cell_y, indices }
+        } else {
+            let mut cells: HashMap<(i32, i32), (Vec<u32>, [f32; 2])> = HashMap::new();
+            for (i, p) in points.iter().enumerate() {
+                let e = cells.entry(cell_of(p[0] as f64, p[2] as f64)).or_insert_with(|| (Vec::new(), [f32::INFINITY, f32::NEG_INFINITY]));
+                e.0.push(i as u32);
+                e.1[0] = e.1[0].min(p[1]);
+                e.1[1] = e.1[1].max(p[1]);
+            }
+            AnchorGrid::Sparse(cells)
+        };
+        Self { points, min_y, max_y, grid }
     }
 
     /// The drawn streets' anchors: every junction's centre and each run's
@@ -208,38 +292,143 @@ impl Anchors {
 
     /// The `n` anchors nearest `p` (straight-line distance), the ones in `keep`
     /// counted `margin` nearer; nearest first. Searches cell rings round `p`
-    /// until no farther ring can beat the n-th (at most `MAX_RINGS`).
+    /// until no farther ring can beat the n-th (at most `MAX_RINGS`), pruning
+    /// cells whose 3D AABB cannot beat the current n-th candidate.
     pub fn nearest(&self, p: Vec3, n: usize, keep: &[u32], margin: f32) -> Vec<u32> {
         if n == 0 || self.points.is_empty() {
             return vec![];
         }
         let (cx, cz) = cell_of(p.x as f64, p.z as f64);
-        let mut found: Vec<(f32, u32)> = Vec::new();
-        for r in 0..=MAX_RINGS {
-            for dx in -r..=r {
-                for dz in -r..=r {
-                    if dx.abs() != r && dz.abs() != r {
-                        continue;
+        let cell_m = CELL_M as f32;
+        let dy_global = (self.min_y - p.y).max(0.0).max(p.y - self.max_y);
+        let mut found: Vec<(f32, u32)> = Vec::with_capacity(n + 1);
+
+        let push_cand = |found: &mut Vec<(f32, u32)>, d: f32, i: u32| {
+            let key = (d, i);
+            if found.len() == n {
+                let last = found[n - 1];
+                if key.0.total_cmp(&last.0).then(key.1.cmp(&last.1)).is_ge() {
+                    return;
+                }
+            }
+            let pos = found
+                .binary_search_by(|a| a.0.total_cmp(&key.0).then(a.1.cmp(&key.1)))
+                .unwrap_or_else(|e| e);
+            found.insert(pos, key);
+            if found.len() > n {
+                found.truncate(n);
+            }
+        };
+
+        let cell_pruned = |found: &[(f32, u32)], gx: i32, gz: i32, cy: [f32; 2]| -> bool {
+            if found.len() < n {
+                return false;
+            }
+            let x0 = gx as f32 * cell_m;
+            let z0 = gz as f32 * cell_m;
+            let dx = (x0 - p.x).max(0.0).max(p.x - (x0 + cell_m));
+            let dz = (z0 - p.z).max(0.0).max(p.z - (z0 + cell_m));
+            let dy = (cy[0] - p.y).max(0.0).max(p.y - cy[1]);
+            let min_d = (dx * dx + dy * dy + dz * dz).sqrt() - margin;
+            min_d > found[n - 1].0 + 1e-4
+        };
+
+        let visit_list = |found: &mut Vec<(f32, u32)>, list: &[u32]| {
+            for &i in list {
+                let pt = self.points[i as usize];
+                let d = Vec3::from_array(pt).distance(p) - if keep.contains(&i) { margin } else { 0.0 };
+                push_cand(found, d, i);
+            }
+        };
+
+        match &self.grid {
+            AnchorGrid::Empty => return vec![],
+            AnchorGrid::Flat { min_cx, min_cz, width, height, offsets, cell_y, indices } => {
+                let max_cx = *min_cx + *width as i32 - 1;
+                let max_cz = *min_cz + *height as i32 - 1;
+                let visit = |found: &mut Vec<(f32, u32)>, gx: i32, gz: i32| {
+                    if gx < *min_cx || gx > max_cx || gz < *min_cz || gz > max_cz {
+                        return;
                     }
-                    if let Some(list) = self.cells.get(&(cx + dx, cz + dz)) {
-                        for &i in list {
-                            let d = self.point(i).distance(p) - if keep.contains(&i) { margin } else { 0.0 };
-                            found.push((d, i));
+                    let slot = (gz - *min_cz) as usize * *width + (gx - *min_cx) as usize;
+                    let s = offsets[slot] as usize;
+                    let e = offsets[slot + 1] as usize;
+                    if s == e || cell_pruned(found, gx, gz, cell_y[slot]) {
+                        return;
+                    }
+                    visit_list(found, &indices[s..e]);
+                };
+                for r in 0..=MAX_RINGS {
+                    if r == 0 {
+                        visit(&mut found, cx, cz);
+                    } else {
+                        let x_lo = (cx - r).max(*min_cx);
+                        let x_hi = (cx + r).min(max_cx);
+                        if x_lo <= x_hi {
+                            if cz - r >= *min_cz && cz - r <= max_cz {
+                                for gx in x_lo..=x_hi {
+                                    visit(&mut found, gx, cz - r);
+                                }
+                            }
+                            if cz + r >= *min_cz && cz + r <= max_cz {
+                                for gx in x_lo..=x_hi {
+                                    visit(&mut found, gx, cz + r);
+                                }
+                            }
+                        }
+                        let z_lo = (cz - r + 1).max(*min_cz);
+                        let z_hi = (cz + r - 1).min(max_cz);
+                        if z_lo <= z_hi {
+                            if cx - r >= *min_cx && cx - r <= max_cx {
+                                for gz in z_lo..=z_hi {
+                                    visit(&mut found, cx - r, gz);
+                                }
+                            }
+                            if cx + r >= *min_cx && cx + r <= max_cx {
+                                for gz in z_lo..=z_hi {
+                                    visit(&mut found, cx + r, gz);
+                                }
+                            }
+                        }
+                    }
+                    if found.len() >= n {
+                        let ring_min = (r as f32 * cell_m).hypot(dy_global) - margin;
+                        if found[n - 1].0 + 1e-4 < ring_min {
+                            break;
                         }
                     }
                 }
             }
-            if found.len() >= n {
-                found.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-                found.truncate(n);
-                // anything in ring r + 1 lies at least r cells away on the ground.
-                if found[n - 1].0 <= r as f32 * CELL_M as f32 - margin {
-                    break;
+            AnchorGrid::Sparse(cells) => {
+                let visit = |found: &mut Vec<(f32, u32)>, gx: i32, gz: i32| {
+                    if let Some((list, cy)) = cells.get(&(gx, gz)) {
+                        if !cell_pruned(found, gx, gz, *cy) {
+                            visit_list(found, list);
+                        }
+                    }
+                };
+                for r in 0..=MAX_RINGS {
+                    if r == 0 {
+                        visit(&mut found, cx, cz);
+                    } else {
+                        for gx in (cx - r)..=(cx + r) {
+                            visit(&mut found, gx, cz - r);
+                            visit(&mut found, gx, cz + r);
+                        }
+                        for gz in (cz - r + 1)..=(cz + r - 1) {
+                            visit(&mut found, cx - r, gz);
+                            visit(&mut found, cx + r, gz);
+                        }
+                    }
+                    if found.len() >= n {
+                        let ring_min = (r as f32 * cell_m).hypot(dy_global) - margin;
+                        if found[n - 1].0 + 1e-4 < ring_min {
+                            break;
+                        }
+                    }
                 }
             }
         }
-        found.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        found.truncate(n);
         found.into_iter().map(|(_, i)| i).collect()
     }
 }
@@ -494,8 +683,18 @@ impl Grid {
     pub fn table(&self) -> Vec<[f32; 4]> {
         let entries: Vec<&Probe> = self.probes.iter().filter(|p| p.cur.is_some()).collect();
         let mut rows = Vec::with_capacity(ENTRY_BASE + 2 * entries.len());
+        // Conservative squared radius around `entries[0]` beyond which every probe
+        // lies strictly past `REACH_M[1]` (`cover == 0`), allowing `pg_select` to
+        // early-out in 1 dot product on distant overview fragments.
+        let reach_r2 = entries
+            .first()
+            .map(|first| {
+                let cluster_r = entries.iter().map(|p| p.pos.distance(first.pos)).fold(0.0f32, f32::max);
+                (cluster_r + REACH_M[1]).powi(2)
+            })
+            .unwrap_or(0.0);
         rows.push([entries.len() as f32, (self.level.face as f32).log2(), (self.level.mips - 1) as f32, (SH_BASE / 16) as f32]);
-        rows.push([WEIGHT_SOFT_M * WEIGHT_SOFT_M, REACH_M[0], REACH_M[1], 0.0]);
+        rows.push([WEIGHT_SOFT_M * WEIGHT_SOFT_M, REACH_M[0], REACH_M[1], reach_r2]);
         for p in entries {
             rows.push([p.pos.x, p.pos.y, p.pos.z, smooth(p.presence)]);
             let (prev, b) = match p.prev {
@@ -1229,5 +1428,47 @@ mod tests {
         assert_eq!(covers[0], 0.0);
         assert_eq!(*covers.last().unwrap(), 1.0);
         assert!(covers.windows(2).all(|w| w[1] >= w[0] && w[1] - w[0] <= 1.5 / (FADE_S / DT) as f32 + 1e-3), "no step from the sky to the probe");
+    }
+
+    #[test]
+    fn flat_grid_nearest_matches_brute_force_at_street_and_overview_altitudes() {
+        // Scattered hills + valley grid spanning 4 km x 4 km, with elevation up to 280 m.
+        let mut pts = Vec::new();
+        for ix in -30..=30 {
+            for iz in -30..=30 {
+                let x = ix as f32 * 53.0 + ((ix * 17 + iz * 31) & 15) as f32;
+                let z = iz as f32 * 53.0 + ((ix * 23 - iz * 13) & 15) as f32;
+                let y = 5.0 + (((ix * ix + iz * iz) as f32).sqrt() * 4.5).min(275.0);
+                pts.push([x, y, z]);
+            }
+        }
+        let anchors = Anchors::new(pts.clone());
+        let brute = |p: Vec3, n: usize, keep: &[u32], margin: f32| -> Vec<u32> {
+            let (cx, cz) = cell_of(p.x as f64, p.z as f64);
+            let mut all: Vec<(f32, u32)> = pts
+                .iter()
+                .enumerate()
+                .filter(|(_, pt)| {
+                    let (gx, gz) = cell_of(pt[0] as f64, pt[2] as f64);
+                    (gx - cx).abs().max((gz - cz).abs()) <= MAX_RINGS
+                })
+                .map(|(i, pt)| {
+                    let d = Vec3::from_array(*pt).distance(p) - if keep.contains(&(i as u32)) { margin } else { 0.0 };
+                    (d, i as u32)
+                })
+                .collect();
+            all.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            all.truncate(n);
+            all.into_iter().map(|(_, i)| i).collect()
+        };
+        let keep = [10u32, 400, 1200, 1850, 2100];
+        for p in [
+            Vec3::new(0.0, 2.0, 0.0),
+            Vec3::new(125.0, 1200.0, -340.0), // city_overview altitude!
+            Vec3::new(-900.0, 1200.0, 1100.0),
+            Vec3::new(2200.0, 50.0, -2100.0), // outside grid bounds
+        ] {
+            assert_eq!(anchors.nearest(p, 9, &keep, KEEP_MARGIN_M), brute(p, 9, &keep, KEEP_MARGIN_M), "at {p:?}");
+        }
     }
 }

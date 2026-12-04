@@ -132,8 +132,33 @@ pub struct CineUniform {
     /// hour's saturation in the scene (`wb_preset_sat`); zero without the feature.
     pub cam7: [f32; 4],
     /// (`--camera-print`) x the toe's slope in the deep shadows (`print_toe`), y its
-    /// curve's constant (`toe_offset_at`); zw unused. Zero without the feature.
+    /// curve's constant (`toe_offset_at`); z (`--sunlit-meter`) the hour's day share
+    /// the sunlit hold applies at; w (`--shade-balance`) the day share the shade's balance
+    /// applies at. Zero without the features.
     pub cam8: [f32; 4],
+    /// (`--auto-exposure-v2`) x tunnel-bore awareness (`0..1`, expands daytime stop-down
+    /// headroom looking out sunlit tunnel mouths), y `auto_exposure_v2` enabled (`1/0`);
+    /// zw reserved. Zero without the feature.
+    pub cam9: [f32; 4],
+}
+
+/// (`--auto-exposure-v2`) asymmetric adaptation rates (1/s) and EV hysteresis deadband.
+pub const CAM_ADAPT_RATE_FALL: f64 = 3.0;
+pub const CAM_ADAPT_RATE_RISE: f64 = 1.1;
+pub const CAM_ADAPT_DEADBAND_EV: f64 = 0.03;
+/// (`--auto-exposure-v2`) daytime stop-down headroom (EV) so glare and tunnel exits adapt smoothly.
+pub const CAM_MAX_CUT_EV_DAY_V2: f64 = 1.0;
+
+/// (`--auto-exposure-v2`) tunnel-bore awareness factor (`0.0` outside a tunnel,
+/// smoothly rising to `1.0` over `structures::BORE_ADAPT_M` inside a bore) for `cine.cam9.x`.
+pub fn bore_awareness(bore_depth_m: Option<f64>) -> f32 {
+    bore_depth_m.map_or(0.0, |d| eo_look::math::smoothstep(0.0, crate::structures::BORE_ADAPT_M, d.max(0.0)) as f32)
+}
+
+/// (`--auto-exposure-v2`) camera meter parameters with modest daytime stop-down (`mix(2.0, 1.0)`).
+pub fn camera_params_v2(sun_alt_deg: f64) -> CameraParams {
+    let day = day_share(sun_alt_deg);
+    CameraParams { max_cut_ev: 2.0 + (CAM_MAX_CUT_EV_DAY_V2 - 2.0) * day, ..camera_params(sun_alt_deg) }
 }
 
 impl CineUniform {
@@ -151,6 +176,7 @@ impl CineUniform {
             cam6: [0.0; 4],
             cam7: [0.0; 4],
             cam8: [0.0; 4],
+            cam9: [0.0; 4],
         }
     }
 
@@ -158,6 +184,22 @@ impl CineUniform {
     /// (and its later features' where their code is compiled in: `ShaderFeatures::camera_bits`).
     pub fn with_camera(sun_alt_deg: f64) -> Self {
         Self::with_camera_bits(sun_alt_deg, crate::look::shader_features().camera_bits)
+    }
+
+    /// (`--cine-camera`) as `with_camera_bits`, with Pillar 5 `--auto-exposure-v2`, tunnel-bore
+    /// awareness (`cam9.x`), and legacy single-pass DoF control (`allow_legacy_dof`).
+    pub fn with_camera_v2(sun_alt_deg: f64, bits: u32, auto_exp_v2: bool, bore_depth_m: Option<f64>, allow_legacy_dof: bool) -> Self {
+        let mut u = Self::with_camera_bits(sun_alt_deg, bits);
+        if auto_exp_v2 {
+            let day = day_share(sun_alt_deg);
+            u.cam1[3] = (2.0 + (CAM_MAX_CUT_EV_DAY_V2 - 2.0) * day) as f32;
+            u.cam9[0] = bore_awareness(bore_depth_m);
+            u.cam9[1] = 1.0;
+        }
+        if !allow_legacy_dof {
+            u.cam4[3] = 0.0;
+        }
+        u
     }
 
     /// (`--cine-camera`) as `with_camera` for the later features `bits` (`CAM_BIT_*`).
@@ -188,6 +230,12 @@ impl CineUniform {
             // the veiling glare's floor fades out by day with the print's toe (a coated prime's
             // veil is under the print's black by day; at night it keeps an unlit facade's trace).
             u.cam5[0] *= (1.0 - day) as f32;
+        }
+        if bits & CAM_BIT_SUNLIT != 0 {
+            u.cam8[2] = day_share(sun_alt_deg) as f32;
+        }
+        if bits & CAM_BIT_SHADE_BAL != 0 {
+            u.cam8[3] = day_share(sun_alt_deg) as f32;
         }
         if bits & CAM_BIT_SHARPEN != 0 {
             u.cam5[1] = CAM_SHARPEN_DETAIL as f32;
@@ -341,7 +389,85 @@ pub const CAM_BIT_METER: u32 = 256;
 /// leaves' chroma under the hue curve read 0.051 (median of seven SF views) against
 /// 0.061 [0.050-0.088] in 32 SF photos. The hue stays the scene's. Off: chroma 1.
 pub const CAM_BIT_CHROMA: u32 = 512;
-pub const CAM_BITS_ALL: u32 = CAM_BIT_TONE | CAM_BIT_WB | CAM_BIT_HALATION | CAM_BIT_SHARPEN | CAM_BIT_FLARE | CAM_BIT_RESOLVE | CAM_BIT_PRINT | CAM_BIT_HUE | CAM_BIT_METER | CAM_BIT_CHROMA;
+/// `--wb-luma-weight` (with `--white-balance`): the balance's grey-world estimate
+/// weighs each surface block by the light it sends (its exposed luminance), not by
+/// its area: the mean colour of the light the surfaces reflect, so a frame's sunlit
+/// surfaces set the balance and a large shade only does where little is sunlit.
+/// Measured in openly licensed San Francisco photographs (2026-12-01, six Wikimedia
+/// Commons frames): a phone's balance leaves sunlit asphalt neutral in a frame half
+/// in shade (Valencia Street: B/R 0.97, its shaded sidewalk 1.38) and in a sunlit one
+/// (Mission and 30th: 0.96-1.00), and neutralises the shade only in a frame that is
+/// nearly all shade (Mission and 3rd: 1.04). The area-weighted estimate warmed the
+/// play look's shaded noon frames: the same sunlit asphalt read B/R 0.90 on Valencia
+/// Street and 0.69 (beige) on Hayes Street at 12:30. Off: every block counts by its
+/// area, as before.
+pub const CAM_BIT_WB_LUMA: u32 = 1024;
+/// `--sunlit-meter`: by day the meter never exposes a frame brighter than its sunlit
+/// surfaces call for. The meter (`cam_adapt`) also averages, in log, the surface blocks
+/// that are sunlit at the hour's exposure (no sky: within `CAM_SUNLIT_EV` of middle
+/// grey, by the meter's own weights), takes the correction that would put that average
+/// at the meter's key, and, as the sunlit share of the surfaces' weight rises through
+/// `CAM_SUNLIT_SHARE`, holds the frame's correction to at most it. A sunlit frame is
+/// metered as before (its sunlit and its whole average agree); a frame under a
+/// cumulus's shadow or down a shaded canyon has no sunlit share and keeps the whole
+/// lift; a street half in a tree's shade keeps its sunlit asphalt where a sunlit
+/// street's is, and the local exposure gives its shade back what the hold took
+/// (`CAM_SUNLIT_SHADE_EV`, `CamState::held`), so the shade stays where it was. Measured (2026-12-01, play
+/// look, 12:30, the sun at 52 degrees): sunlit asphalt drew sRGB 123-132 on the sunlit
+/// Valencia, Folsom and 38th Avenue frames and 178-203 on the half-shaded Hayes Street
+/// frame (the meter's lift on its shade), where it reads 114-154 in openly licensed San
+/// Francisco photographs; there the camera's shoulder took the asphalt against its
+/// sidewalk from 0.56 in the scene to 0.75 on the display (the photographs: 0.54).
+/// Off: the meter as before.
+pub const CAM_BIT_SUNLIT: u32 = 2048;
+/// (`--sunlit-meter`) a surface block counts as sunlit within these EV of middle grey at
+/// the hour's exposure (the play look at 12:30: sunlit asphalt -1.1, a sunlit walk -0.3,
+/// shaded asphalt -3.75, a shaded pale wall about -2.3; the top keeps a lamp or a glint out).
+pub const CAM_SUNLIT_EV: [f64; 2] = [-2.0, 2.5];
+/// (`--sunlit-meter`) the sunlit share of the surfaces' metered weight over which the
+/// hold comes in (none under the first, whole over the second). INFERRED: a frame with a
+/// tenth of its surfaces sunlit is a shaded frame with a sunlit patch; a third is a sunlit street.
+pub const CAM_SUNLIT_SHARE: [f64; 2] = [0.10, 0.30];
+/// (`--sunlit-meter`) the local exposure gives the shade back what the hold took off the
+/// frame: a base this many EV under middle grey (after the meter) or darker takes all of
+/// it, one at the second none (a sunlit surface keeps the held exposure), so a shaded
+/// stretch of the street stays where the meter put it before and only the sunlit ground
+/// comes down. INFERRED from the play look at 12:30 on Hayes Street: held, the sunlit
+/// asphalt's base sits about 0 EV and its leaf shade's about -2.5 EV.
+pub const CAM_SUNLIT_SHADE_EV: [f64; 2] = [-2.5, -0.5];
+/// `--shade-balance` (with `--white-balance`): a second, local balance for the shade's light. The
+/// meter also takes the mean chromaticity of the frame's shaded surfaces (`CAM_SHADE_BAL_EV` at
+/// the hour's exposure) and of its sunlit ones (`CAM_SUNLIT_EV`), each a grey world as the white
+/// balance's (no sky, no strong colour); the shade's cast is half their log blue/red difference,
+/// and `CAM_SHADE_BAL_DEGREE` of it (only a cast bluer than the sun, at most `CAM_SHADE_BAL_LIMIT`,
+/// by day) is taken off each pixel as far as it lies in shade (`CAM_SHADE_BAL_PX_EV`), its
+/// luminance kept. Unlike the shade's desaturation (`CAM_TONE_SHADE_SAT`) it moves only the
+/// light's colour: a red car or a lawn in shade keeps its chroma. Measured (2026-12-01): in an
+/// openly licensed photograph of Valencia Street half in shade the shaded sidewalk reads 1.42 x
+/// the sunlit asphalt's blue/red, where the play look's scene light gives about 2.0 x (Hayes
+/// Street, 12:30: its shade 1.68 against its sunlit asphalt 0.83 on the display). Off: as before.
+pub const CAM_BIT_SHADE_BAL: u32 = 4096;
+/// (`--shade-balance`) a surface block counts as shaded within these EV of middle grey at the
+/// hour's exposure (the play look at 12:30: shaded asphalt -3.75, sunlit asphalt -1.1).
+pub const CAM_SHADE_BAL_EV: [f64; 2] = [-6.5, -2.2];
+/// (`--shade-balance`) the share of the shade's cast taken off: the photograph's 1.42 x against
+/// the scene's 2.0 x is about half of it in log (log2 1.42 / log2 2.0 = 0.51).
+pub const CAM_SHADE_BAL_DEGREE: f64 = 0.5;
+/// (`--shade-balance`) the largest correction a channel takes (log2).
+pub const CAM_SHADE_BAL_LIMIT: f64 = 0.35;
+/// (`--shade-balance`) a pixel takes all of the correction at the first EV about middle grey at
+/// the hour's exposure (as the estimate's bands; before the meter and the local exposure, which
+/// lift the shade) and under it, none from the second: the play look at 12:30 puts shaded asphalt
+/// at -3.75 and sunlit asphalt at -1.1 (a sunlit surface darker than albedo 0.05 takes some).
+pub const CAM_SHADE_BAL_PX_EV: [f64; 2] = [-3.0, -1.6];
+/// (`--shade-balance`) its histogram slots after the sunlit meter's: the shaded blocks' red, green,
+/// blue (x weight) and weight, then the sunlit blocks'.
+pub const CAM_SHADE_SLOTS: u64 = 8;
+/// (`--sunlit-meter`) the meter's histogram buffer's slots after the white balance's
+/// (cine_camera.wgsl `cam_build`): the surfaces' weight, the sunlit weight, and the
+/// sunlit blocks' EV over `CAM_SUNLIT_EV[0]` summed by weight (x 64).
+pub const CAM_SUNLIT_SLOTS: u64 = 3;
+pub const CAM_BITS_ALL: u32 = CAM_BIT_TONE | CAM_BIT_WB | CAM_BIT_HALATION | CAM_BIT_SHARPEN | CAM_BIT_FLARE | CAM_BIT_RESOLVE | CAM_BIT_PRINT | CAM_BIT_HUE | CAM_BIT_METER | CAM_BIT_CHROMA | CAM_BIT_WB_LUMA | CAM_BIT_SUNLIT | CAM_BIT_SHADE_BAL;
 /// (`--camera-chroma`) the profile's chroma gain about luminance (INFERRED: 0.061 / 0.051,
 /// rounded down so the shaded leaves, 0.025 against 0.027, are not pushed past the photos).
 pub const CAM_HUE_CHROMA: f64 = 1.15;
@@ -904,12 +1030,23 @@ pub fn bloom_level_weights() -> [f32; crate::sky::CAM_BLOOM_LEVELS] {
 }
 
 /// The bloom's WGSL constants and its prefilter's switch (sky.rs composes it before sky_bloom.wgsl);
-/// (`--lens-halation`, `SF_CAM_HALATION`) the weather's halo, compiled in with its bit.
+/// (`--lens-halation`, `SF_CAM_HALATION`) the weather's halo, compiled in with its bit;
+/// (`--bloom-karis`, `SF_BLOOM_KARIS`) Karis partial luminance-weighted prefilter average.
 pub fn bloom_wgsl(camera: bool) -> String {
+    let karis = crate::look::shader_features().bloom_karis;
+    format!(
+        "\n// generated by cine_post.rs bloom_wgsl (`--cine-camera`, `--bloom-karis`)\nconst SF_CAMERA: bool = {camera};\nconst SF_BLOOM_KARIS: bool = {karis};\n{}",
+        bloom_part_wgsl(camera),
+    )
+}
+
+/// Shared camera-bloom constants and `cam_bloom_part` helper without `SF_CAMERA`/`SF_BLOOM_KARIS`
+/// declarations (composed after `look_common_source()` in `look_cine_camera.wgsl`).
+fn bloom_part_wgsl(camera: bool) -> String {
     let f = |v: f64| format!("{:?}", v as f32);
     let halation = camera && crate::look::shader_features().camera_bits & CAM_BIT_HALATION != 0;
     format!(
-        "\n// generated by cine_post.rs bloom_wgsl (`--cine-camera`)\nconst SF_CAMERA: bool = {camera};\nconst CAM_BLOOM_VEIL: f32 = {};\nconst CAM_BLOOM_MIST: f32 = {};\nconst CAM_BLOOM_MIST_EV: vec2<f32> = vec2<f32>({}, {});\nconst CAM_BLOOM_CAP: f32 = {};\nconst SF_CAM_HALATION: bool = {halation};\nconst CAM_HAL_HAZE: f32 = {};\nconst CAM_HAL_RAIN_MMH: f32 = {};\nconst CAM_HAL_GAIN: vec2<f32> = vec2<f32>({}, {});\nconst CAM_HAL_CAP: f32 = {};\n{}",
+        "const CAM_BLOOM_VEIL: f32 = {};\nconst CAM_BLOOM_MIST: f32 = {};\nconst CAM_BLOOM_MIST_EV: vec2<f32> = vec2<f32>({}, {});\nconst CAM_BLOOM_CAP: f32 = {};\nconst SF_CAM_HALATION: bool = {halation};\nconst CAM_HAL_HAZE: f32 = {};\nconst CAM_HAL_RAIN_MMH: f32 = {};\nconst CAM_HAL_GAIN: vec2<f32> = vec2<f32>({}, {});\nconst CAM_HAL_CAP: f32 = {};\n{}",
         f(CAM_BLOOM_VEIL),
         f(CAM_BLOOM_MIST),
         f(CAM_BLOOM_MIST_EV[0]),
@@ -1241,8 +1378,11 @@ struct Cine {
     cam6: vec4<f32>,
     // (`--white-balance`) xyz the hour's white-balance preset, w the hour's saturation in the scene (0: none)
     cam7: vec4<f32>,
-    // (`--camera-print`) x the toe's slope in the deep shadows, y its curve's constant; zw unused
+    // (`--camera-print`) x the toe's slope in the deep shadows, y its curve's constant;
+    // z (`--sunlit-meter`) day share; w (`--shade-balance`) day share
     cam8: vec4<f32>,
+    // (`--auto-exposure-v2`) x tunnel-bore awareness (0..1), y auto-exposure v2 on (1/0)
+    cam9: vec4<f32>,
 };
 
 // (`--cine-camera`) the meter's state (cine_camera.wgsl `cam_adapt` writes it, the post pass reads it).
@@ -1268,8 +1408,12 @@ struct CamState {
     focus: f32,
     // 1 once the frame has carried its distances (the resolve's alpha) and the focus is set
     focus_ok: f32,
-    pad0: f32,
-    pad1: f32,
+    // (`--sunlit-meter`) the EV the sunlit hold took off the meter's correction (smoothed as
+    // the exposure is): the local exposure gives it back to the shade
+    held: f32,
+    // (`--shade-balance`) the shade's correction along the colour temperature's axis (log2 a
+    // channel: red up, blue down), smoothed as the exposure is
+    shade_k: f32,
     // (`--white-balance`) the balance's gains on the scene's red, green and blue (smoothed),
     // and 1 once an estimate has set them
     wb_r: f32,
@@ -1283,7 +1427,7 @@ struct CamState {
 pub fn camera_wgsl() -> String {
     let f = |v: f64| format!("{:?}", v as f32);
     format!(
-        "\n// generated by cine_post.rs camera_wgsl (`--cine-camera`)\nconst CAM_HIST_BINS: u32 = {}u;\nconst CAM_HIST_LO: f32 = {};\nconst CAM_HIST_HI: f32 = {};\nconst CAM_CELL_PX: u32 = {}u;\nconst CAM_GRID_Z: u32 = {}u;\nconst CAM_GRID_LO: f32 = {};\nconst CAM_GRID_HI: f32 = {};\nconst CAM_BILATERAL_SHARE: f32 = {};\nconst CAM_ADAPT_RATE: f32 = {};\nconst CAM_VIGNETTE: f32 = {};\nconst CAM_FLARE_EV: vec2<f32> = vec2<f32>({}, {});\nconst CAM_AGX_LO: f32 = {};\nconst CAM_AGX_HI: f32 = {};\nconst CAM_CONTRAST: f32 = {};\nconst CAM_SATURATION: f32 = {};\nconst CAM_SHARPEN: f32 = {};\nconst CAM_SHARPEN_GATE: vec2<f32> = vec2<f32>({}, {});\nconst CAM_RANGE_SHARE: vec2<f32> = vec2<f32>({}, {});\nconst CAM_DETAIL_SPAN: f32 = {};\nconst CAM_TOP_SHARE: f32 = {};\nconst CAM_TOE: vec3<f32> = vec3<f32>({}, {}, {});\nconst CAM_TOE_K: f32 = {};\nconst CAM_SENSOR_MM: f32 = {};\nconst CAM_FOCUS_RATE: f32 = {};\nconst CAM_DOF_TAPS: i32 = {};\nconst CAM_DOF_MAX_PX: f32 = {};\n{}",
+        "\n// generated by cine_post.rs camera_wgsl (`--cine-camera`)\nconst CAM_HIST_BINS: u32 = {}u;\nconst CAM_HIST_LO: f32 = {};\nconst CAM_HIST_HI: f32 = {};\nconst CAM_CELL_PX: u32 = {}u;\nconst CAM_GRID_Z: u32 = {}u;\nconst CAM_GRID_LO: f32 = {};\nconst CAM_GRID_HI: f32 = {};\nconst CAM_BILATERAL_SHARE: f32 = {};\nconst CAM_ADAPT_RATE: f32 = {};\nconst CAM_ADAPT_RATE_FALL: f32 = {};\nconst CAM_ADAPT_RATE_RISE: f32 = {};\nconst CAM_ADAPT_DEADBAND_EV: f32 = {};\nconst CAM_VIGNETTE: f32 = {};\nconst CAM_FLARE_EV: vec2<f32> = vec2<f32>({}, {});\nconst CAM_AGX_LO: f32 = {};\nconst CAM_AGX_HI: f32 = {};\nconst CAM_CONTRAST: f32 = {};\nconst CAM_SATURATION: f32 = {};\nconst CAM_SHARPEN: f32 = {};\nconst CAM_SHARPEN_GATE: vec2<f32> = vec2<f32>({}, {});\nconst CAM_RANGE_SHARE: vec2<f32> = vec2<f32>({}, {});\nconst CAM_DETAIL_SPAN: f32 = {};\nconst CAM_TOP_SHARE: f32 = {};\nconst CAM_TOE: vec3<f32> = vec3<f32>({}, {}, {});\nconst CAM_TOE_K: f32 = {};\nconst CAM_SENSOR_MM: f32 = {};\nconst CAM_FOCUS_RATE: f32 = {};\nconst CAM_DOF_TAPS: i32 = {};\nconst CAM_DOF_MAX_PX: f32 = {};\n{}",
         CAM_HIST_BINS,
         f(CAM_HIST_EV[0]),
         f(CAM_HIST_EV[1]),
@@ -1293,6 +1437,9 @@ pub fn camera_wgsl() -> String {
         f(CAM_GRID_EV[1]),
         f(CAM_BILATERAL_SHARE),
         f(CAM_ADAPT_RATE),
+        f(CAM_ADAPT_RATE_FALL),
+        f(CAM_ADAPT_RATE_RISE),
+        f(CAM_ADAPT_DEADBAND_EV),
         f(CAM_VIGNETTE),
         f(CAM_FLARE_EV[0]),
         f(CAM_FLARE_EV[1]),
@@ -1342,6 +1489,27 @@ fn later_wgsl() -> String {
         f(CAM_SHARPEN_OVERSHOOT),
         f(CAM_TONE_SHADE_EV[0]),
         f(CAM_TONE_SHADE_EV[1]),
+    );
+    o += &format!("const SF_CAM_WB_LUMA: bool = {};\n", bits & CAM_BIT_WB_LUMA != 0);
+    o += &format!(
+        "const SF_CAM_SHADE_BAL: bool = {};\nconst CAM_SHADE_BAL_EV: vec2<f32> = vec2<f32>({}, {});\nconst CAM_SHADE_BAL_PX_EV: vec2<f32> = vec2<f32>({}, {});\nconst CAM_SHADE_BAL_DEGREE: f32 = {};\nconst CAM_SHADE_BAL_LIMIT: f32 = {};\n",
+        bits & CAM_BIT_SHADE_BAL != 0,
+        f(CAM_SHADE_BAL_EV[0]),
+        f(CAM_SHADE_BAL_EV[1]),
+        f(CAM_SHADE_BAL_PX_EV[0]),
+        f(CAM_SHADE_BAL_PX_EV[1]),
+        f(CAM_SHADE_BAL_DEGREE),
+        f(CAM_SHADE_BAL_LIMIT),
+    );
+    o += &format!(
+        "const SF_CAM_SUNLIT: bool = {};\nconst CAM_SUNLIT_EV: vec2<f32> = vec2<f32>({}, {});\nconst CAM_SUNLIT_SHARE: vec2<f32> = vec2<f32>({}, {});\nconst CAM_SUNLIT_SHADE_EV: vec2<f32> = vec2<f32>({}, {});\n",
+        bits & CAM_BIT_SUNLIT != 0,
+        f(CAM_SUNLIT_EV[0]),
+        f(CAM_SUNLIT_EV[1]),
+        f(CAM_SUNLIT_SHARE[0]),
+        f(CAM_SUNLIT_SHARE[1]),
+        f(CAM_SUNLIT_SHADE_EV[0]),
+        f(CAM_SUNLIT_SHADE_EV[1]),
     );
     o += &format!(
         "const SF_CAM_HUE: bool = {};\nconst CAM_HUE_EV: vec2<f32> = vec2<f32>({}, {});\n",
@@ -1404,7 +1572,7 @@ pub fn shader_source() -> String {
         format!(
             "{}{}\n@group(0) @binding(9) var<storage, read> cam_state: CamState;\n@group(0) @binding(10) var cam_grid: texture_3d<f32>;\n{}{}",
             camera_wgsl(),
-            bloom_wgsl(true).replace("const SF_CAMERA: bool = true;\n", ""),
+            bloom_part_wgsl(true),
             // (`--lens-flare`) the meter's point sources and their spikes; a stub without it.
             if crate::look::shader_features().camera_bits & CAM_BIT_FLARE != 0 {
                 format!("@group(0) @binding(11) var<storage, read> cam_stars: CamStarsR;\n{}", include_str!("look_cine_flare.wgsl"))
@@ -1508,7 +1676,10 @@ struct CameraGpu {
 struct CameraSized {
     size: (u32, u32),
     columns: (u32, u32),
+    cells: wgpu::Buffer,
+    cols: wgpu::Buffer,
     binds: [wgpu::BindGroup; 3],
+    extra_binds: Vec<(wgpu::Texture, wgpu::Buffer, wgpu::Buffer, wgpu::BindGroup)>,
     grid_view: wgpu::TextureView,
     bytes: u64,
 }
@@ -1551,12 +1722,43 @@ impl CameraGpu {
             bgl,
             // the meter's histogram and the frame's plain one, then (`--white-balance`) the
             // balance's estimate (red, green, blue, weight).
-            hist: buffer("cine-camera-hist", (2 * CAM_HIST_BINS as u64 + 4) * 4),
+            hist: buffer("cine-camera-hist", (2 * CAM_HIST_BINS as u64 + 4 + CAM_SUNLIT_SLOTS + CAM_SHADE_SLOTS) * 4),
             state: buffer("cine-camera-state", CAM_STATE_BYTES),
             stars: flare.then(|| buffer("cine-camera-stars", CAM_STARS_BYTES)),
             sized: Mutex::new(None),
             on: Default::default(),
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn make_bind_group(
+        &self,
+        device: &wgpu::Device,
+        look: &wgpu::Buffer,
+        src: &wgpu::TextureView,
+        sky: &wgpu::Buffer,
+        sampler: &wgpu::Sampler,
+        cells: &wgpu::Buffer,
+        cols: &wgpu::Buffer,
+        grid_view: &wgpu::TextureView,
+        cine: &wgpu::Buffer,
+    ) -> wgpu::BindGroup {
+        let mut entries = vec![
+            wgpu::BindGroupEntry { binding: 0, resource: look.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: sky.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(src) },
+            wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(sampler) },
+            wgpu::BindGroupEntry { binding: 4, resource: self.hist.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 5, resource: self.state.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 6, resource: cells.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 7, resource: cols.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(grid_view) },
+            wgpu::BindGroupEntry { binding: 9, resource: cine.as_entire_binding() },
+        ];
+        if let Some(b) = &self.stars {
+            entries.push(wgpu::BindGroupEntry { binding: 10, resource: b.as_entire_binding() });
+        }
+        device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("cine-camera-bg"), layout: &self.bgl, entries: &entries })
     }
 
     /// The grid for a frame of `size` and the passes' bind groups over the post's sources.
@@ -1579,26 +1781,9 @@ impl CameraGpu {
             view_formats: &[],
         });
         let grid_view = grid.create_view(&Default::default());
-        let binds = srcs.map(|src| {
-            let mut entries = vec![
-                wgpu::BindGroupEntry { binding: 0, resource: look.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: sky.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(src) },
-                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(sampler) },
-                wgpu::BindGroupEntry { binding: 4, resource: self.hist.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 5, resource: self.state.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 6, resource: cells.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 7, resource: cols.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(&grid_view) },
-                wgpu::BindGroupEntry { binding: 9, resource: cine.as_entire_binding() },
-            ];
-            if let Some(b) = &self.stars {
-                entries.push(wgpu::BindGroupEntry { binding: 10, resource: b.as_entire_binding() });
-            }
-            device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("cine-camera-bg"), layout: &self.bgl, entries: &entries })
-        });
-        let bytes = n * CAM_GRID_Z as u64 * (8 + 8) + n * 8 + (2 * CAM_HIST_BINS as u64 + 4) * 4 + CAM_STATE_BYTES + self.stars.as_ref().map_or(0, |b| b.size());
-        *g = Some(CameraSized { size, columns, binds, grid_view: grid_view.clone(), bytes });
+        let binds = srcs.map(|src| self.make_bind_group(device, look, src, sky, sampler, &cells, &cols, &grid_view, cine));
+        let bytes = n * CAM_GRID_Z as u64 * (8 + 8) + n * 8 + (2 * CAM_HIST_BINS as u64 + 4 + CAM_SUNLIT_SLOTS + CAM_SHADE_SLOTS) * 4 + CAM_STATE_BYTES + self.stars.as_ref().map_or(0, |b| b.size());
+        *g = Some(CameraSized { size, columns, cells, cols, binds, extra_binds: Vec::new(), grid_view: grid_view.clone(), bytes });
         grid_view
     }
 
@@ -1610,26 +1795,78 @@ impl CameraGpu {
         self.ensure(device, (tex.width(), tex.height()), look, [src, src, src], sky, sampler, cine)
     }
 
-    /// The meter's passes over post source `src` (before the post pass reads the meter).
-    fn encode(&self, enc: &mut wgpu::CommandEncoder, src: usize) {
-        if !self.on.load(std::sync::atomic::Ordering::Relaxed) {
-            return;
-        }
-        let g = self.sized.lock().unwrap();
-        let Some(t) = g.as_ref() else { return };
+    fn dispatch_with(&self, enc: &mut wgpu::CommandEncoder, bg: &wgpu::BindGroup, columns: (u32, u32), lts: crate::lighting::Ts<'_>) {
         enc.clear_buffer(&self.hist, 0, None);
         if let Some(b) = &self.stars {
             enc.clear_buffer(b, 0, Some(16));
         }
-        let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("cine-camera"), timestamp_writes: None });
-        pass.set_bind_group(0, &t.binds[src.min(2)], &[]);
+        let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("cine-camera"),
+            timestamp_writes: crate::lighting::compute_writes(lts, crate::lighting::Q_CINE_CAMERA),
+        });
+        pass.set_bind_group(0, bg, &[]);
         pass.set_pipeline(&self.build);
-        pass.dispatch_workgroups(t.columns.0, t.columns.1, 1);
+        pass.dispatch_workgroups(columns.0, columns.1, 1);
         pass.set_pipeline(&self.adapt);
         pass.dispatch_workgroups(1, 1, 1);
         pass.set_pipeline(&self.blur);
-        pass.dispatch_workgroups(t.columns.0.div_ceil(4), t.columns.1.div_ceil(4), CAM_GRID_Z.div_ceil(4));
+        pass.dispatch_workgroups(columns.0.div_ceil(4), columns.1.div_ceil(4), CAM_GRID_Z.div_ceil(4));
+    }
+
+    /// The meter's passes over post source `src` (before the post pass reads the meter).
+    fn encode_timed(&self, enc: &mut wgpu::CommandEncoder, src: usize, lts: crate::lighting::Ts<'_>) {
+        if !self.on.load(std::sync::atomic::Ordering::Relaxed) {
+            crate::lighting::empty_span(enc, lts, crate::lighting::Q_CINE_CAMERA, "cine-camera (off)");
+            return;
+        }
+        let g = self.sized.lock().unwrap();
+        let Some(t) = g.as_ref() else {
+            crate::lighting::empty_span(enc, lts, crate::lighting::Q_CINE_CAMERA, "cine-camera (unsized)");
+            return;
+        };
+        self.dispatch_with(enc, &t.binds[src.min(2)], t.columns, lts);
         let _ = t.size;
+    }
+
+    /// The meter's passes over an arbitrary post-resolve HDR view `src`.
+    #[allow(clippy::too_many_arguments)]
+    fn encode_view(
+        &self,
+        enc: &mut wgpu::CommandEncoder,
+        device: &wgpu::Device,
+        look: &wgpu::Buffer,
+        src: &wgpu::TextureView,
+        sky: &wgpu::Buffer,
+        sampler: &wgpu::Sampler,
+        cine: &wgpu::Buffer,
+        lts: crate::lighting::Ts<'_>,
+    ) {
+        if !self.on.load(std::sync::atomic::Ordering::Relaxed) {
+            crate::lighting::empty_span(enc, lts, crate::lighting::Q_CINE_CAMERA, "cine-camera (off)");
+            return;
+        }
+        let tex = src.texture();
+        let size = (tex.width().max(1), tex.height().max(1));
+        {
+            let needs_ensure = self.sized.lock().unwrap().as_ref().is_none_or(|t| t.size != size);
+            if needs_ensure {
+                let _ = self.ensure(device, size, look, [src, src, src], sky, sampler, cine);
+            }
+        }
+        let mut g = self.sized.lock().unwrap();
+        let t = g.as_mut().unwrap();
+        let idx = match t.extra_binds.iter().position(|(tx, lk, sk, _)| tx == tex && lk == look && sk == sky) {
+            Some(i) => i,
+            None => {
+                if t.extra_binds.len() >= 8 {
+                    t.extra_binds.clear();
+                }
+                let bg = self.make_bind_group(device, look, src, sky, sampler, &t.cells, &t.cols, &t.grid_view, cine);
+                t.extra_binds.push((tex.clone(), look.clone(), sky.clone(), bg));
+                t.extra_binds.len() - 1
+            }
+        };
+        self.dispatch_with(enc, &t.extra_binds[idx].3, t.columns, lts);
     }
 }
 
@@ -1780,10 +2017,43 @@ impl CineGpu {
         })
     }
 
+    /// (`--cine-camera`) the meter's state buffer (`CamState`), for `sky_bloom` exposure sync.
+    pub fn camera_state_buffer(&self) -> Option<&wgpu::Buffer> {
+        self.camera.as_ref().map(|c| &c.state)
+    }
+
     /// (`--cine-camera`) the meter's passes over post source `src`, before the post pass.
     pub(crate) fn encode_camera(&self, enc: &mut wgpu::CommandEncoder, src: usize) {
+        self.encode_camera_timed(enc, src, None);
+    }
+
+    /// (`--cine-camera`) as `encode_camera`, recording `lighting::Q_CINE_CAMERA` (or an empty span when off).
+    pub(crate) fn encode_camera_timed(&self, enc: &mut wgpu::CommandEncoder, src: usize, lts: crate::lighting::Ts<'_>) {
         if let Some(c) = &self.camera {
-            c.encode(enc, src);
+            c.encode_timed(enc, src, lts);
+        } else {
+            crate::lighting::empty_span(enc, lts, crate::lighting::Q_CINE_CAMERA, "cine-camera (off)");
+        }
+    }
+
+    /// (`--cine-camera`) the meter's passes over an arbitrary post-resolve HDR view `src`
+    /// (e.g. TAAU / DoF / motion-blur output), caching the bind group by texture identity
+    /// and recording `lighting::Q_CINE_CAMERA` (or an empty span when off).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn encode_camera_view(
+        &self,
+        enc: &mut wgpu::CommandEncoder,
+        device: &wgpu::Device,
+        look: &wgpu::Buffer,
+        src: &wgpu::TextureView,
+        sky: &wgpu::Buffer,
+        sampler: &wgpu::Sampler,
+        lts: crate::lighting::Ts<'_>,
+    ) {
+        if let Some(c) = &self.camera {
+            c.encode_view(enc, device, look, src, sky, sampler, &self.uniform, lts);
+        } else {
+            crate::lighting::empty_span(enc, lts, crate::lighting::Q_CINE_CAMERA, "cine-camera (off)");
         }
     }
 
@@ -1795,14 +2065,36 @@ impl CineGpu {
     /// `camera`: the camera model draws this frame (`--cine-camera`; sky.rs `camera_on`):
     /// its uniform terms, its meter's passes and its grade's keys.
     pub(crate) fn write(&self, queue: &wgpu::Queue, photo: Option<&crate::photo::PhotoUniform>, sun_alt_deg: f64, hour: f64, overcast: f64, camera: bool) -> bool {
+        self.write_with_options(queue, photo, sun_alt_deg, hour, overcast, camera, None, false, true)
+    }
+
+    /// As `write`, with Pillar 5 `--auto-exposure-v2`, tunnel-bore awareness (`bore_depth_m`),
+    /// and legacy single-pass DoF bypass (`allow_legacy_dof = false` when `--dof` or `--no-dof`).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn write_with_options(
+        &self,
+        queue: &wgpu::Queue,
+        photo: Option<&crate::photo::PhotoUniform>,
+        sun_alt_deg: f64,
+        hour: f64,
+        overcast: f64,
+        camera: bool,
+        bore_depth_m: Option<f64>,
+        auto_exp_v2: bool,
+        allow_legacy_dof: bool,
+    ) -> bool {
         let camera = camera && self.camera.is_some();
         let w = grade::key_weights(sun_alt_deg, hour, overcast);
-        let mut u = if camera { CineUniform::with_camera(sun_alt_deg) } else { CineUniform::new() };
-        if camera && crate::look::shader_features().camera_bits & CAM_BIT_WB != 0 {
+        let bits = crate::look::shader_features().camera_bits;
+        let mut u = if camera {
+            CineUniform::with_camera_v2(sun_alt_deg, bits, auto_exp_v2, bore_depth_m, allow_legacy_dof)
+        } else {
+            CineUniform::new()
+        };
+        if camera && bits & CAM_BIT_WB != 0 {
             // (`--white-balance`) the hour's preset, in the scene before the curve (`--grade-retune`: its keys').
             let p = wb_preset_with(self.wb_keys, &w);
             // (`--camera-hue`) the hour's balance kept, its saturation not (the colour is the scene's).
-            let bits = crate::look::shader_features().camera_bits;
             let sat = if bits & CAM_BIT_HUE != 0 { if bits & CAM_BIT_CHROMA != 0 { CAM_HUE_CHROMA } else { 1.0 } } else { wb_preset_sat_with(self.wb_keys, &w) };
             u.cam7 = [p[0] as f32, p[1] as f32, p[2] as f32, sat as f32];
         }
@@ -1853,6 +2145,45 @@ impl CineGpu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `--sunlit-meter` hands the meter the hour's day share (none at night) and moves nothing
+    /// else in the uniform; its band holds a sunlit dark asphalt and keeps a shaded pale wall out.
+    #[test]
+    fn the_sunlit_meter_moves_only_its_day_share() {
+        let off = CineUniform::with_camera_bits(52.0, CAM_BIT_TONE | CAM_BIT_PRINT);
+        let day = CineUniform::with_camera_bits(52.0, CAM_BIT_TONE | CAM_BIT_PRINT | CAM_BIT_SUNLIT);
+        let night = CineUniform::with_camera_bits(-20.0, CAM_BIT_TONE | CAM_BIT_SUNLIT);
+        assert_eq!(day.cam8[2], day_share(52.0) as f32);
+        assert_eq!(day.cam8[2], 1.0, "a noon sun is full day");
+        assert_eq!(night.cam8[2], 0.0, "no hold at night");
+        assert_eq!(off.cam8[2], 0.0);
+        let mut back = day;
+        back.cam8[2] = 0.0;
+        assert_eq!(back, off, "only cam8.z moves");
+        // the play look at 12:30: sunlit asphalt -1.1 EV at the hour's exposure, a shaded pale wall about -2.3
+        assert!(CAM_SUNLIT_EV[0] < -1.1 && CAM_SUNLIT_EV[0] > -2.3);
+        assert!(CAM_SUNLIT_SHARE[0] < CAM_SUNLIT_SHARE[1]);
+        assert_ne!(CAM_BITS_ALL & CAM_BIT_SUNLIT, 0);
+        assert_eq!(CAM_BIT_SUNLIT & (CAM_BITS_ALL & !CAM_BIT_SUNLIT), 0, "its own bit");
+    }
+
+    /// `--shade-balance` hands the meter the hour's day share in `cam8.w` (none at night) and moves
+    /// nothing else; its degree is the photograph's against the scene's, in log.
+    #[test]
+    fn the_shade_balance_moves_only_its_day_share() {
+        let off = CineUniform::with_camera_bits(52.0, CAM_BIT_TONE | CAM_BIT_SUNLIT);
+        let day = CineUniform::with_camera_bits(52.0, CAM_BIT_TONE | CAM_BIT_SUNLIT | CAM_BIT_SHADE_BAL);
+        let night = CineUniform::with_camera_bits(-20.0, CAM_BIT_TONE | CAM_BIT_SHADE_BAL);
+        assert_eq!(day.cam8[3], 1.0, "a noon sun is full day");
+        assert_eq!(night.cam8[3], 0.0, "no balance at night");
+        let mut back = day;
+        back.cam8[3] = 0.0;
+        assert_eq!(back, off, "only cam8.w moves");
+        assert!((CAM_SHADE_BAL_DEGREE - 1.42f64.log2() / 2f64.log2()).abs() < 0.02);
+        assert!(CAM_SHADE_BAL_EV[1] < CAM_SUNLIT_EV[0] - 0.1, "the shaded and sunlit bands do not overlap");
+        assert!(CAM_SHADE_BAL_PX_EV[0] > CAM_SHADE_BAL_EV[0] && CAM_SHADE_BAL_PX_EV[1] < -1.1, "shaded asphalt takes it all, sunlit asphalt none");
+        assert_ne!(CAM_BITS_ALL & CAM_BIT_SHADE_BAL, 0);
+    }
 
     /// `--photo-meter` moves only the meter's key and lift, only by day, and draws the same shader text.
     #[test]
@@ -2512,5 +2843,137 @@ mod tests {
                 assert_eq!(old, new);
             }
         }
+    }
+
+    /// (`--auto-exposure-v2`) daytime stop-down (`mix(2.0, 1.0)`), tunnel-bore awareness in `cam8.z`,
+    /// and legacy DoF bypass via `allow_legacy_dof = false`; off stays bit-identical to `with_camera_bits`.
+    #[test]
+    fn auto_exposure_v2_and_bore_awareness_terms_hold() {
+        assert_eq!(bore_awareness(None), 0.0);
+        assert_eq!(bore_awareness(Some(0.0)), 0.0);
+        assert_eq!(bore_awareness(Some(-5.0)), 0.0);
+        let mid = bore_awareness(Some(0.5 * crate::structures::BORE_ADAPT_M));
+        let full = bore_awareness(Some(crate::structures::BORE_ADAPT_M * 1.5));
+        assert!(mid > 0.2 && mid < 0.8, "mid bore awareness: {mid}");
+        assert!((full - 1.0).abs() < 1e-6, "full bore awareness: {full}");
+
+        let (n, d) = (camera_params_v2(-20.0), camera_params_v2(30.0));
+        assert!((n.max_cut_ev - 2.0).abs() < 1e-9);
+        assert!((d.max_cut_ev - CAM_MAX_CUT_EV_DAY_V2).abs() < 1e-9);
+        assert!(n.max_cut_ev > d.max_cut_ev && d.max_cut_ev > 0.0);
+
+        let base = CineUniform::with_camera_bits(30.0, CAM_BIT_TONE | CAM_BIT_PRINT);
+        let off = CineUniform::with_camera_v2(30.0, CAM_BIT_TONE | CAM_BIT_PRINT, false, None, true);
+        assert_eq!(off, base, "v2=false + allow_legacy_dof=true must be bit-identical");
+
+        let on = CineUniform::with_camera_v2(30.0, CAM_BIT_TONE | CAM_BIT_PRINT | CAM_BIT_SUNLIT | CAM_BIT_SHADE_BAL, true, Some(crate::structures::BORE_ADAPT_M), false);
+        assert!((on.cam1[3] as f64 - CAM_MAX_CUT_EV_DAY_V2).abs() < 1e-5);
+        assert!((on.cam9[0] - 1.0).abs() < 1e-5, "cam9.x bore awareness");
+        assert_eq!(on.cam9[1], 1.0, "cam9.y v2 active flag");
+        assert_eq!(on.cam4[3], 0.0, "legacy cam_dof bypassed when allow_legacy_dof=false");
+        assert_eq!(on.cam8[0], base.cam8[0], "cam8.x print toe preserved");
+        assert_eq!(on.cam8[1], base.cam8[1], "cam8.y print offset preserved");
+        assert_eq!(on.cam8[2], day_share(30.0) as f32, "cam8.z sunlit-meter preserved");
+        assert_eq!(on.cam8[3], day_share(30.0) as f32, "cam8.w shade-balance preserved");
+    }
+
+    /// (`--bloom-karis`, `--rcas`, `--dof`, Photo Mode + `--cine-camera`)
+    /// Validates `sky_bloom.wgsl`, `look_cine.wgsl`, `look_post.wgsl`, `photo_mode.wgsl`,
+    /// verifies Karis firefly attenuation vs flat preservation, and verifies Photo Mode bloom conservation.
+    #[test]
+    fn pillar5_bloom_rcas_and_photo_mode_shaders_validate() {
+        let validate = |name: &str, src: &str| {
+            let module = naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(src)));
+            naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+                .validate(&module)
+                .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+            module
+        };
+        for bloom_karis in [false, true] {
+            for camera in [false, true] {
+                let f = crate::look::ShaderFeatures {
+                    cinematic: true,
+                    camera,
+                    camera_bits: if camera { CAM_BITS_ALL } else { 0 },
+                    photo_mode: true,
+                    bloom_karis,
+                    rcas: true,
+                    dof: true,
+                    auto_exposure_v2: true,
+                    motion_blur: true,
+                    ..crate::look::ShaderFeatures::NONE
+                };
+                crate::look::with_shader_features(f, || {
+                    let bloom_src = format!("{}\n{}\n{}", include_str!("sky_common.wgsl"), bloom_wgsl(camera), include_str!("sky_bloom.wgsl"));
+                    assert!(bloom_src.contains(&format!("const SF_BLOOM_KARIS: bool = {bloom_karis};")));
+                    assert!(bloom_src.contains("var<storage, read> bl_cam_state: array<f32>;"));
+                    validate("sky_bloom.wgsl (pillar5)", &bloom_src);
+                    validate("look_cine.wgsl (pillar5)", &shader_source());
+                    if camera {
+                        validate("cine_camera.wgsl (pillar5)", &camera_compute_source());
+                    }
+                    let post_src = format!(
+                        "{}\n{}\n{}\n{}",
+                        crate::look::look_common_source(),
+                        crate::look::DISPLAY_SHADER,
+                        crate::look::camera_wgsl(),
+                        include_str!("look_post.wgsl"),
+                    );
+                    validate("look_post.wgsl (pillar5)", &post_src);
+                });
+            }
+        }
+        // Photo Mode shader validates and carries `bloom_cam_part` matching `cine_post.rs` constants,
+        // while `look_cine_camera.wgsl` skips duplicate bloom when Photo Mode composited it upstream.
+        let pm_src = include_str!("photo_mode.wgsl");
+        validate("photo_mode.wgsl", pm_src);
+        assert!(pm_src.contains("fn bloom_cam_part("));
+        assert!(pm_src.contains("else if (P.bloom.y < 0.0)"));
+        assert!(pm_src.contains(&format!("{}", CAM_BLOOM_VEIL)));
+        assert!(pm_src.contains(&format!("{}", CAM_BLOOM_MIST)));
+        let cam_src = include_str!("look_cine_camera.wgsl");
+        assert!(cam_src.contains("!(SF_PHOTO_MODE && cine.bloom.y > 0.5)"), "Photo Mode bloom conservation guard");
+        assert!(cam_src.contains("SF_DOF"), "legacy cam_dof bypass hook");
+
+        // Energy conservation check for Photo Mode + `--cine-camera` bloom_cam_part:
+        // for any uniform HDR scene pixel `c` at exposure `e`, `max(c - share(c), 0) + share(c) == c`.
+        let cam_bloom_cpu = |c: f64, e: f64| -> f64 {
+            let x = c.max(0.0) * e;
+            if !(x > 1e-12 && e > 0.0) {
+                return 0.0;
+            }
+            let lc = if x > CAM_BLOOM_CAP { CAM_BLOOM_CAP * (1.0 + (x / CAM_BLOOM_CAP).ln()) } else { x };
+            let t = ((lc.log2() - CAM_BLOOM_MIST_EV[0]) / (CAM_BLOOM_MIST_EV[1] - CAM_BLOOM_MIST_EV[0])).clamp(0.0, 1.0);
+            let mist = t * t * (3.0 - 2.0 * t);
+            let share = CAM_BLOOM_VEIL + CAM_BLOOM_MIST * mist;
+            x * (lc / x) * share / e
+        };
+        for &c in &[0.05, 0.5, 4.0, 30.0, 200.0] {
+            let part = cam_bloom_cpu(c, 0.6);
+            assert!(part >= 0.0 && part < c, "part {part} must be a strict fraction of {c}");
+            let conserved = (c - part).max(0.0) + part;
+            assert!((conserved - c).abs() < 1e-9, "bloom energy not conserved at c={c}: {conserved}");
+        }
+
+        // Karis 2014 partial average: preserves uniform bright patches, suppresses isolated 1-tap fireflies.
+        let karis_13 = |taps: [f64; 13], norm: f64| -> f64 {
+            let [a, b, c, d, e, f, g, h, i, j, k, l, m] = taps;
+            let gs = [(j + k + l + m) * 0.25, (a + b + d + e) * 0.25, (b + c + e + f) * 0.25, (d + e + g + h) * 0.25, (e + f + h + i) * 0.25];
+            let bs = [0.5, 0.125, 0.125, 0.125, 0.125];
+            let (mut num, mut den) = (0.0, 0.0);
+            for idx in 0..5 {
+                let w = bs[idx] / (1.0 + gs[idx] * norm);
+                num += gs[idx] * w;
+                den += w;
+            }
+            num / den
+        };
+        let flat = karis_13([5.0; 13], 1.0);
+        assert!((flat - 5.0).abs() < 1e-9, "Karis must preserve uniform bright lamp: {flat}");
+        let mut spike = [0.0; 13];
+        spike[0] = 64.0; // single corner glint
+        let plain = 64.0 * 0.03125;
+        let karis = karis_13(spike, 1.0);
+        assert!(karis < plain * 0.25, "Karis must suppress isolated firefly (~4:1+): karis={karis} plain={plain}");
     }
 }

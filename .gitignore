@@ -103,6 +103,9 @@ artifacts/tripo/**/*.fbx
 artifacts/tripo/**/*.png
 artifacts/tripo/**/*.jpg
 artifacts/tripo/**/*.jpeg
+artifacts/tripo/**/*.blend
+artifacts/sfx/**/*.wav
+artifacts/sfx/**/*.mp3
 artifacts/vehicles/**/*.glb
 artifacts/vehicles/**/*.blend
 artifacts/vehicles/**/*.png

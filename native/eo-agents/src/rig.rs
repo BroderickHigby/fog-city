@@ -46,7 +46,7 @@ pub fn joint_rows(lib: &Library, a: &GpuAgent, j: usize) -> Option<[Vec4; 3]> {
     let cf0 = cb + (cf.floor() as usize) % cn;
     let cf1 = cb + (cf.floor() as usize + 1) % cn;
     let ct = fract(cf);
-    let ww = if a.steer >= 1.0 { (a.steer - 1.0).clamp(0.0, 1.0) } else { smoothstep(0.15, 0.60, a.speed) };
+    let ww = if a.clip < 4 && a.steer >= 1.0 { (a.steer - 1.0).clamp(0.0, 1.0) } else { smoothstep(0.15, 0.60, a.speed) };
     let wb = meta.clip_base[0] as usize;
     let row = |f: usize, k: usize| lib.bones.get((base + f * joints + j) * 3 + k).map(|r| Vec4::from(*r));
     let mut out = [Vec4::ZERO; 3];

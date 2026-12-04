@@ -1,11 +1,22 @@
 //! With every opt-in life switch off (`--npc-life`, `--npc-interact`), the
-//! simulation steps exactly as origin/main 17d39008 did: the same random draws,
-//! spawns, routes and per-tick order. Each case runs a region headless for
-//! 3000 fixed steps from one seed round a moving focus and hashes every
-//! vehicle's and walker's record (position, heading, speed, gait or travel,
-//! kind, which carries the walker's activity and so its clip, flags, id) every
-//! 500 steps. The expected fingerprints were taken by this same file run
-//! against origin/main's tree.
+//! simulation steps deterministically from the baseline recorded at commit
+//! `4536aa86` on `sidewalk_driving_deadlock` (synced with `origin/main`
+//! `1c0e31a8`, after the traffic deadlock, curb-safe turn, stop-line, honking
+//! and obstacle-bypass fixes): the same random draws, spawns, routes and
+//! per-tick order. Each case runs a region headless for 3000 fixed steps from
+//! one seed round a moving focus and hashes every vehicle's and walker's record
+//! (position, heading, speed, gait or travel, kind, which carries the walker's
+//! activity and so its clip, flags, id) every 500 steps. The expected
+//! fingerprints were taken by running this file with `EO_FINGERPRINT_PRINT=1`.
+//!
+//! The car recycler's placement (`RegionConfig::recycle_spread`, on by
+//! default since it stopped every recycled car leaving the focus down one
+//! lane) is a deliberate change to the default traffic; these runs turn it off
+//! (eo-app `--no-traffic-recycle-spread`), so they also check that the kill
+//! switch restores main's sequence exactly. tests/recycle.rs covers the new rule.
+//! Likewise the road directions and lanes from the OSM table (eo-data
+//! `way_traffic`) are off here (eo-app `--no-osm-way-tags`), and so are the
+//! lane openings (`native::set_lane_openings`, `--no-traffic-lane-openings`).
 
 use eo_sim::consts::{CrowdDensity, DENSE_VEHICLE_POOL};
 use eo_sim::native::{self, NativeSource};
@@ -21,7 +32,11 @@ const SEED: u32 = eo_sim::vehicle_catalogue::RENDERED_SEED;
 
 fn source() -> &'static NativeSource {
     static S: std::sync::OnceLock<NativeSource> = std::sync::OnceLock::new();
-    S.get_or_init(|| native::load(&eo_data::DataPaths::discover().unwrap()).unwrap())
+    S.get_or_init(|| {
+        eo_data::way_traffic::set_enabled(false);
+        native::set_lane_openings(false);
+        native::load(&eo_data::DataPaths::discover().unwrap()).unwrap()
+    })
 }
 
 fn hash_records(h: &mut impl Hasher, records: &[AgentInstance]) {
@@ -61,16 +76,16 @@ fn run(centre: [f64; 2], cfg: RegionConfig) -> Vec<(usize, u64, usize, usize)> {
     out
 }
 
-/// The game's defaults (42 cars, the People disc).
+/// The game's defaults (42 cars, the People disc), the recycler's JS rule.
 fn default_cfg() -> RegionConfig {
-    RegionConfig::game_default(SEED)
+    RegionConfig { recycle_spread: false, ..RegionConfig::game_default(SEED) }
 }
 
 /// The play look's population as eo-app builds it (`agents::region_config` with
 /// `--crowd` and `--car-density`): the crowd by place and hour, its groups,
 /// window stops and staggered lines, the traffic by street class and hour.
 fn play_look_cfg(hour: f64) -> RegionConfig {
-    let mut cfg = RegionConfig::game_default(SEED);
+    let mut cfg = default_cfg();
     cfg.vehicle_pool = DENSE_VEHICLE_POOL;
     cfg.traffic = Some(TrafficDensity::standard(hour));
     cfg.hour = hour;
@@ -103,19 +118,19 @@ const CARD_FOCUS: [f64; 2] = [2829.5048828125, -2365.9111328125];
 #[test]
 fn defaults_at_soma_match_main() {
     check("default-soma", &run(soma(), default_cfg()), &[
-        (500, 0xdbe70a9edad2b812), (1000, 0x1b23b07b49499d6e), (1500, 0x038ae6cf218e5b49),
-        (2000, 0xb39dccb28e382e3c), (2500, 0x5e124a00b2b49e05), (3000, 0x530dc1594ba03fc5),
+        (500, 0x6cfad6010b73256b), (1000, 0x7b46095b3cb68a3f), (1500, 0xc5fb5a94e52688ee),
+        (2000, 0x4bcf44cb77581687), (2500, 0x650112cb6dfdbc77), (3000, 0xa6cacd6250212adc),
     ]);
 }
 
 #[test]
 fn play_look_population_at_the_cards_matches_main() {
     check("play-look-card-noon", &run(CARD_FOCUS, play_look_cfg(12.0)), &[
-        (500, 0xee4f8474daf50d11), (1000, 0x0475f90d8d79b6eb), (1500, 0x1ef19a141ceefec0),
-        (2000, 0xeb1ecfa6c11f5b08), (2500, 0x0ba1b16a55087281), (3000, 0x78d9435b4e60a426),
+        (500, 0x50fa5fe120f035e8), (1000, 0xe6b108aad47acdaa), (1500, 0x60c3887f84dd22c8),
+        (2000, 0xdb50796230220f59), (2500, 0xf8c08d9c99e97b83), (3000, 0x52bc1186deebbee0),
     ]);
     check("play-look-card-night", &run(CARD_FOCUS, play_look_cfg(21.5)), &[
-        (500, 0x400567c60552dfdc), (1000, 0xd10fadf3e3472349), (1500, 0xbb92139a69915e90),
-        (2000, 0x07246eeab0db4582), (2500, 0x50eba7d373a1a11c), (3000, 0xd1b41fda999f45a9),
+        (500, 0x5b6d37dce00ff3a4), (1000, 0xe67eff0a36bc7577), (1500, 0x5ba6a85e5856233d),
+        (2000, 0x475ebdd74c82970c), (2500, 0xe135dc054a5b9d72), (3000, 0x8812863e9a54af26),
     ]);
 }

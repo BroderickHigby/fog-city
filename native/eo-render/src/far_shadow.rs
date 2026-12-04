@@ -135,10 +135,8 @@ struct Plan {
 #[derive(Default)]
 struct State {
     rings: [Ring; 2],
-    /// What the coming encode draws (set by `update`).
+    /// What the coming encode culls and draws (set by `update`; None = idle frame, zero work).
     plan: Option<Plan>,
-    /// The rings whose culls the coming encode runs (0: nothing this frame).
-    culls: usize,
     frozen: bool,
     overflow: bool,
     stats: FarStats,
@@ -153,7 +151,10 @@ struct Res {
     draws: wgpu::Buffer,
     cell_draws: wgpu::Buffer,
     counts: wgpu::Buffer,
-    lists: Option<crate::counted::CountedLists>,
+    /// One count-emulation entry per ring (`far-shadow-0`, `far-shadow-1`), activated
+    /// only on frames when that ring draws a tile so idle rings do zero clears/culls/readbacks
+    /// and never inflate bounds with whole-box (4-tile) counts.
+    lists: Vec<crate::counted::CountedLists>,
     cull_bgl: wgpu::BindGroupLayout,
     cull_objects: wgpu::ComputePipeline,
     cull_cells: wgpu::ComputePipeline,
@@ -268,14 +269,29 @@ impl FarShadowGpu {
         let cell_draws = buf("far-shadow-cell-draws", rings as u64 * cells * crate::DRAW_ARGS_BYTES, U::STORAGE | U::INDIRECT | U::COPY_DST);
         let counts = buf("far-shadow-counts", COUNTER_WORDS * 4, U::STORAGE | U::INDIRECT | U::COPY_SRC | U::COPY_DST);
         let dummy = buf("far-shadow-no-cells", 64, U::STORAGE);
-        let lists = r.counts.as_ref().filter(|_| r.compact).map(|c| {
-            let mut l = vec![];
-            for k in 0..rings as u64 {
-                l.push(crate::counted::List { word: 4 * k as u32, draws: draws.clone(), offset: k * n * crate::DRAW_ARGS_BYTES, stride: crate::DRAW_ARGS_BYTES, max: n as u32, floor: None });
-                l.push(crate::counted::List { word: 4 * k as u32 + 2, draws: cell_draws.clone(), offset: k * cells * crate::DRAW_ARGS_BYTES, stride: crate::DRAW_ARGS_BYTES, max: cells as u32, floor: None });
-            }
-            c.register("far-shadow", &counts, l)
-        });
+        let lists: Vec<crate::counted::CountedLists> = r
+            .counts
+            .as_ref()
+            .filter(|_| r.compact)
+            .map(|c| {
+                const LABELS: [&str; 2] = ["far-shadow-0", "far-shadow-1"];
+                (0..rings)
+                    .map(|k| {
+                        let ku = k as u64;
+                        let cl = c.register(
+                            LABELS[k],
+                            &counts,
+                            vec![
+                                crate::counted::List { word: 4 * k as u32, draws: draws.clone(), offset: ku * n * crate::DRAW_ARGS_BYTES, stride: crate::DRAW_ARGS_BYTES, max: n as u32, floor: None },
+                                crate::counted::List { word: 4 * k as u32 + 2, draws: cell_draws.clone(), offset: ku * cells * crate::DRAW_ARGS_BYTES, stride: crate::DRAW_ARGS_BYTES, max: cells as u32, floor: None },
+                            ],
+                        );
+                        cl.set_active(false);
+                        cl
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         // the culls.
         let cs = wgpu::ShaderStages::COMPUTE;
         let vs = wgpu::ShaderStages::VERTEX;
@@ -371,12 +387,14 @@ impl FarShadowGpu {
         let mut guard = self.state.lock().unwrap();
         let st = &mut *guard;
         st.plan = None;
-        st.culls = 0;
         let rings = level.min(res.rings);
         if rings == 0 || !r.look.shadows_on() {
+            for l in &res.lists {
+                l.set_active(false);
+            }
             return;
         }
-        if let Some(l) = &res.lists {
+        for l in &res.lists {
             if l.take_overflow() {
                 st.overflow = true; // a tile drew with a bound short of its count: draw every ring again
             }
@@ -385,7 +403,6 @@ impl FarShadowGpu {
             st.overflow = true; // (`--tree-impostors`) the far trees' casters came up or moved: every ring again
         }
         let to_sun = r.look.frame().key_dir;
-        let mut culls = [[[0f32; 4]; 6]; 2];
         let frozen = st.frozen;
         for k in 0..rings {
             let current = st.rings[k].back.map(|b| b.0.radius).or(st.rings[k].front.map(|f| f.0.radius));
@@ -426,32 +443,32 @@ impl FarShadowGpu {
                     }
                 }
             }
-            culls[k] = now.planes;
         }
         st.overflow = false;
-        // at most one tile a frame, ring 1 first.
+        // at most one tile a frame, ring 0 first; only cull and activate the ring being drawn.
+        let mut active_ring = None;
         if !frozen {
             if let Some(k) = (0..rings).find(|&k| st.rings[k].back.is_some()) {
                 let (f, tile, layer) = st.rings[k].back.unwrap();
                 let (rect, planes) = f.tile(tile, TILES);
-                culls[k] = planes;
                 st.plan = Some(Plan { ring: k, tile, layer, rect });
+                active_ring = Some(k);
                 let v = View { view_proj: f.view_proj, copy_step: [copy_step, 0.0, 0.0, 0.0] };
                 queue.write_buffer(&res.view_buf, k as u64 * SLOT, bytemuck::bytes_of(&v));
+                let cell_count = if r.hlod.get().is_some() { crate::hlod::MAX_CELLS } else { 0 };
+                let p = CullParams {
+                    planes,
+                    cam: [cam.eye.x, cam.eye.y, cam.eye.z, crate::TERRAIN_LOD_DISTANCE_M],
+                    object_count: res.object_count,
+                    compact: res.compact as u32,
+                    cell_count,
+                    ring: k as u32,
+                };
+                queue.write_buffer(&res.cull_buf, k as u64 * SLOT, bytemuck::bytes_of(&p));
             }
         }
-        st.culls = rings;
-        let cell_count = if r.hlod.get().is_some() { crate::hlod::MAX_CELLS } else { 0 };
-        for (k, planes) in culls.iter().enumerate().take(rings) {
-            let p = CullParams {
-                planes: *planes,
-                cam: [cam.eye.x, cam.eye.y, cam.eye.z, crate::TERRAIN_LOD_DISTANCE_M],
-                object_count: res.object_count,
-                compact: res.compact as u32,
-                cell_count,
-                ring: k as u32,
-            };
-            queue.write_buffer(&res.cull_buf, k as u64 * SLOT, bytemuck::bytes_of(&p));
+        for (k, l) in res.lists.iter().enumerate() {
+            l.set_active(active_ring == Some(k));
         }
         // the rows the frame samples: the fronts.
         let mut rows = [[0f32; 4]; LX_FAR_SHADOW_PARAMS - LX_FAR_SHADOW_VP + 1];
@@ -513,35 +530,32 @@ impl FarShadowGpu {
         (c.clone(), cd.clone())
     }
 
-    /// The culls of every ring in use (also the count emulation's recovery cull).
-    fn encode_culls(&self, res: &Res, r: &crate::Renderer, enc: &mut wgpu::CommandEncoder, rings: usize, tw: Option<wgpu::ComputePassTimestampWrites<'_>>) {
-        enc.clear_buffer(&res.counts, 0, None);
+    /// The cull of the single ring being drawn (also the count emulation's recovery cull).
+    fn encode_cull_ring(&self, res: &Res, r: &crate::Renderer, enc: &mut wgpu::CommandEncoder, ring: usize, tw: Option<wgpu::ComputePassTimestampWrites<'_>>) {
+        enc.clear_buffer(&res.counts, ring as u64 * 16, Some(16));
         let (cull_bg, _) = self.binds(res, r);
         let cells = r.hlod.get().is_some();
         let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("far-shadow-cull"), timestamp_writes: tw });
-        for k in 0..rings {
-            pass.set_bind_group(0, &cull_bg, &[(k as u64 * SLOT) as u32]);
-            pass.set_pipeline(&res.cull_objects);
-            pass.dispatch_workgroups(res.object_count.div_ceil(64).max(1), 1, 1);
-            if cells {
-                pass.set_pipeline(&res.cull_cells);
-                pass.dispatch_workgroups(crate::hlod::MAX_CELLS.div_ceil(64), 1, 1);
-            }
+        pass.set_bind_group(0, &cull_bg, &[(ring as u64 * SLOT) as u32]);
+        pass.set_pipeline(&res.cull_objects);
+        pass.dispatch_workgroups(res.object_count.div_ceil(64).max(1), 1, 1);
+        if cells {
+            pass.set_pipeline(&res.cull_cells);
+            pass.dispatch_workgroups(crate::hlod::MAX_CELLS.div_ceil(64), 1, 1);
         }
     }
 
-    /// The count emulation's recovery: this frame's culls, untimed.
+    /// The count emulation's recovery: this frame's active tile cull, untimed.
     pub(crate) fn encode_recovery_cull(&self, r: &crate::Renderer, enc: &mut wgpu::CommandEncoder) {
         let Some(res) = self.res.get() else { return };
-        let rings = self.state.lock().unwrap().culls;
-        if rings > 0 {
-            self.encode_culls(res, r, enc, rings, None);
+        if let Some(p) = self.state.lock().unwrap().plan {
+            self.encode_cull_ring(res, r, enc, p.ring, None);
         }
     }
 
     /// The far maps' passes for this frame: after `LookGpu::encode_shadows`
-    /// (the cascades) and before anything that samples group 1: the culls,
-    /// then the tile `update` planned (if any). Timed in `lighting::Q_FAR_SHADOW`.
+    /// (the cascades) and before anything that samples group 1: the active tile's
+    /// cull, then the tile `update` planned (if any). Timed in `lighting::Q_FAR_SHADOW`.
     pub(crate) fn encode(&self, enc: &mut wgpu::CommandEncoder, r: &crate::Renderer, ts: Ts<'_>) {
         if r.look.options.lighting.far_shadows == 0 {
             lighting::empty_span(enc, ts, lighting::Q_FAR_SHADOW, "far shadow (off)");
@@ -551,20 +565,16 @@ impl FarShadowGpu {
             lighting::empty_span(enc, ts, lighting::Q_FAR_SHADOW, "far shadow (not attached)");
             return;
         };
-        let (rings, plan) = {
-            let st = self.state.lock().unwrap();
-            (st.culls, st.plan)
-        };
-        if rings == 0 {
+        let Some(p) = self.state.lock().unwrap().plan else {
             lighting::empty_span(enc, ts, lighting::Q_FAR_SHADOW, "far shadow (idle)");
             return;
-        }
+        };
         let begin = ts.map(|(q, b)| (q, b + lighting::Q_FAR_SHADOW));
-        let ctw = begin.map(|(q, b)| wgpu::ComputePassTimestampWrites { query_set: q, beginning_of_pass_write_index: Some(b), end_of_pass_write_index: plan.is_none().then_some(b + 1) });
-        self.encode_culls(res, r, enc, rings, ctw);
-        let Some(p) = plan else { return };
+        let ctw = begin.map(|(q, b)| wgpu::ComputePassTimestampWrites { query_set: q, beginning_of_pass_write_index: Some(b), end_of_pass_write_index: None });
+        self.encode_cull_ring(res, r, enc, p.ring, ctw);
         let rtw = begin.map(|(q, b)| wgpu::RenderPassTimestampWrites { query_set: q, beginning_of_pass_write_index: None, end_of_pass_write_index: Some(b + 1) });
         let (_, cell_bg) = self.binds(res, r);
+        let ring_lists = res.lists.get(p.ring);
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("far-shadow-depth"),
@@ -588,7 +598,7 @@ impl FarShadowGpu {
             pass.set_index_buffer(r.index_buf.slice(..), wgpu::IndexFormat::Uint32);
             let offset = k * n as u64 * crate::DRAW_ARGS_BYTES;
             if res.compact {
-                crate::counted::draw_indexed(&mut pass, res.lists.as_ref(), 2 * p.ring, &res.draws, offset, &res.counts, k * 16, n);
+                crate::counted::draw_indexed(&mut pass, ring_lists, 0, &res.draws, offset, &res.counts, k * 16, n);
             } else {
                 pass.multi_draw_indexed_indirect(&res.draws, offset, n);
             }
@@ -598,7 +608,7 @@ impl FarShadowGpu {
                 pass.set_vertex_buffer(0, h.vertex_buf.slice(..));
                 pass.set_index_buffer(h.index_buf.slice(..), wgpu::IndexFormat::Uint32);
                 let cells = crate::hlod::MAX_CELLS;
-                crate::counted::draw_indexed(&mut pass, res.lists.as_ref(), 2 * p.ring + 1, &res.cell_draws, k * cells as u64 * crate::DRAW_ARGS_BYTES, &res.counts, k * 16 + 8, cells);
+                crate::counted::draw_indexed(&mut pass, ring_lists, 1, &res.cell_draws, k * cells as u64 * crate::DRAW_ARGS_BYTES, &res.counts, k * 16 + 8, cells);
             }
             // (`--tree-impostors`) the far trees' impostors cast too
             if let Some(t) = r.hlod_trees.get() {

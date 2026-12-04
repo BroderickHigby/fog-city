@@ -37,6 +37,8 @@ pub const RUN_POM: u32 = 32;
 pub const RUN_TILING: u32 = 64;
 pub const RUN_GRIME: u32 = 128;
 pub const RUN_STAINS: u32 = 256;
+/// Use the measured kerb frame for scoring. An unclassified concrete scan supplies its own finish.
+pub const RUN_WALK_SCORING: u32 = 512;
 pub const RUN_DEFAULT: u32 = RUN_WALLS | RUN_STREET | RUN_GROUND | RUN_DECALS | RUN_POM | RUN_TILING | RUN_GRIME | RUN_STAINS;
 
 /// vec4s per material / per layer in the tables.
@@ -272,6 +274,42 @@ pub fn structure_class(key: &str) -> Option<ClassUse> {
     if key.ends_with(":sand") {
         return Some(cu("coast_sand_04", Some("damp_beach_sand"), MODE_SAND, DRIVE_NONE, 1.0, 0.0, 0.0, 1.0));
     }
+    // Curated Mission Dolores Park & surrounding landmark vertex-colored structures
+    // (matched before generic `:planting` / `contains("promenade")` so walkways, cedar planks,
+    // poured-rubber play pads, courts, and mosaic dome each receive authentic CC0 scans).
+    if key.contains("dolores-park:") {
+        if key.ends_with(":walkways") || key.ends_with(":brushed-concrete") {
+            // Leave off `concrete_floor_worn_001` (which triggers `cc0_promenade_scoring`
+            // diagonal X-joints in `cc0.wgsl`); `draw.wgsl` optic tag `-8` renders seamless
+            // troweled broom-finish California concrete with zero grid lines or puddle blobs.
+            return None;
+        }
+        if key.ends_with(":promenade-concrete") {
+            // `white_stucco` gives fine mineral cast-concrete micro-tooth without triggering
+            // `cc0_promenade_scoring`'s 45-degree X-grid on stairs, wing walls, or plinths.
+            return Some(cu("white_stucco", None, MODE_DETAIL, DRIVE_NONE, 0.62, 0.0, 0.10, 0.36));
+        }
+        if key.ends_with(":promenade-wood") || key.ends_with(":wood") || key.ends_with(":cedar") {
+            return Some(cu("Planks010", None, MODE_DETAIL, DRIVE_NONE, 0.95, 0.0, 0.22, 0.72));
+        }
+        if key.contains(":play-pads") {
+            return Some(cu("gravel_floor_03", None, MODE_DETAIL, DRIVE_NONE, 0.42, 0.0, 0.05, 0.26));
+        }
+        if key.ends_with(":courts") {
+            return Some(cu("clean_asphalt", None, MODE_DETAIL, DRIVE_NONE, 0.42, 0.0, 0.06, 0.26));
+        }
+        if key.ends_with(":court-lines") {
+            return Some(cu("clean_asphalt", None, MODE_DETAIL, DRIVE_NONE, 0.25, 0.0, 0.02, 0.16));
+        }
+    }
+    if key.contains("dolores-landmarks:") {
+        if key.ends_with(":mosaic") {
+            return Some(cu("rectangular_facade_tiles", None, MODE_DETAIL, DRIVE_NONE, 0.92, 0.0, 0.12, 0.52));
+        }
+        if key.ends_with(":dark") {
+            return Some(cu("concrete_wall_008", None, MODE_DETAIL, DRIVE_NONE, 0.45, 0.0, 0.18, 0.35));
+        }
+    }
     if key.ends_with(":planting") {
         return Some(cu("park_dirt", None, MODE_DETAIL, DRIVE_NONE, 1.0, 0.0, 0.0, 0.9));
     }
@@ -326,6 +364,46 @@ pub fn layer_table(mats: &[LayerInfo], decals: &[LayerInfo]) -> Vec<[f32; 4]> {
     v
 }
 
+/// Negative optic tag encoded into `cc0_mats[i * 4].y` (ignored by `cc0.wgsl`, which only
+/// reads `e0.y` when `>= 0.0`) so `draw.wgsl` can apply dedicated PBR finishes to Dolores Park
+/// & landmark vertex-colored materials under `--dolores-optics`.
+pub fn structure_optic_tag(name: &str) -> f32 {
+    if !crate::look::dolores_optics_enabled() {
+        return -1.0;
+    }
+    if name.contains("dolores-landmarks:") {
+        if name.ends_with(":glass") {
+            return -2.0;
+        }
+        if name.ends_with(":mosaic") {
+            return -3.0;
+        }
+        if name.ends_with(":copper-dome") {
+            return -4.0;
+        }
+    } else if name.contains("dolores-park:") {
+        if name.ends_with(":glass") {
+            return -2.0;
+        }
+        if name.ends_with(":red-steel") {
+            return -5.0;
+        }
+        if name.ends_with(":dark-metal") {
+            return -6.0;
+        }
+        if name.ends_with(":chrome") {
+            return -7.0;
+        }
+        if name.ends_with(":walkways") || name.ends_with(":brushed-concrete") {
+            return -8.0;
+        }
+        if name.ends_with(":lamp-globes") {
+            return -9.0;
+        }
+    }
+    -1.0
+}
+
 /// The per-material table. `kit_means[l]`: linear mean of kit map layer l
 /// (the bake each kit material drew before); `layers`: the material sets.
 /// A kit material keeps its bake's mean colour: natural sets are scaled
@@ -339,6 +417,7 @@ pub fn material_table(mt: &MaterialTable, kit_means: &[[f32; 3]], layers: &[Laye
         let (base, rep, contrast) = crate::authored::kit_repeat(name.split('@').next().unwrap_or(""));
         let (rep, contrast) = (rep as f32, contrast as f32);
         let textured_kit = g.flags & F_TEXTURED != 0 && g.flags & F_GLASS == 0 && g.layer >= 0;
+        let optic_tag = if g.flags & F_VERTEX_COLOUR != 0 { structure_optic_tag(name) } else { -1.0 };
         let (c, kit_mean) = if textured_kit {
             match (kit_class(base), kit_means.get(g.layer as usize)) {
                 (Some(c), Some(m)) => (c, *m),
@@ -347,7 +426,12 @@ pub fn material_table(mt: &MaterialTable, kit_means: &[[f32; 3]], layers: &[Laye
         } else if g.flags & F_VERTEX_COLOUR != 0 {
             match structure_class(name) {
                 Some(c) => (c, [1.0, 1.0, 1.0]),
-                None => continue,
+                None => {
+                    if optic_tag < -1.5 {
+                        v[i * MAT_VEC4] = [-1.0, optic_tag, 0.0, 0.0];
+                    }
+                    continue;
+                }
             }
         } else {
             continue;
@@ -364,7 +448,7 @@ pub fn material_table(mt: &MaterialTable, kit_means: &[[f32; 3]], layers: &[Laye
         let la_info = &layers[la as usize];
         let ma = mul(la);
         let mb = lb.map(mul).unwrap_or(ma);
-        v[i * MAT_VEC4] = [la as f32, lb.map(|l| l as f32).unwrap_or(-1.0), 1.0 / (la_info.size_m[0] * rep), 1.0 / (la_info.size_m[1] * rep)];
+        v[i * MAT_VEC4] = [la as f32, lb.map(|l| l as f32).unwrap_or(optic_tag), 1.0 / (la_info.size_m[0] * rep), 1.0 / (la_info.size_m[1] * rep)];
         v[i * MAT_VEC4 + 1] = [ma[0], ma[1], ma[2], (c.mode | c.drive << 4) as f32];
         // (A scaled finish is dressed stone at a larger course, not a larger rough
         // block: its relief keeps the scan's height, so its slopes ease by the scale.)
@@ -460,6 +544,7 @@ pub fn wgsl_constants(scoring_m: f32) -> String {
         ("TILING", RUN_TILING),
         ("GRIME", RUN_GRIME),
         ("STAINS", RUN_STAINS),
+        ("WALK_SCORING", RUN_WALK_SCORING),
     ] {
         s.push_str(&format!("const CC0_RUN_{k}: u32 = {v}u;\n"));
     }
@@ -983,5 +1068,37 @@ mod tests {
         let a = ashlar_wgsl(true, 1.25, 1.25);
         assert!(a.contains("GG2_ASHLAR_COURSE_M: f32 = 0.7625"), "{a}");
         assert!(a.contains("vec2<f32>(1.5250, 2.2875)"), "{a}");
+    }
+
+    #[test]
+    fn dolores_structure_classes_and_optic_tags_resolve() {
+        assert!(structure_class("structure:dolores-park:walkways").is_none());
+        assert!(structure_class("structure:dolores-park:brushed-concrete").is_none());
+        for (key, want_set) in [
+            ("structure:dolores-park:promenade-concrete", "white_stucco"),
+            ("structure:dolores-park:promenade-wood", "Planks010"),
+            ("structure:dolores-park:play-pads", "gravel_floor_03"),
+            ("structure:dolores-park:courts", "clean_asphalt"),
+            ("structure:dolores-landmarks:mosaic", "rectangular_facade_tiles"),
+        ] {
+            let c = structure_class(key).unwrap_or_else(|| panic!("missing class for {key}"));
+            assert_eq!(c.a, want_set, "{key}");
+            assert!(layer_of(c.a).is_some(), "{key}: {}", c.a);
+        }
+        crate::look::with_dolores_optics(true, || {
+            assert_eq!(structure_optic_tag("structure:dolores-landmarks:glass"), -2.0);
+            assert_eq!(structure_optic_tag("structure:dolores-park:glass"), -2.0);
+            assert_eq!(structure_optic_tag("structure:dolores-landmarks:mosaic"), -3.0);
+            assert_eq!(structure_optic_tag("structure:dolores-landmarks:copper-dome"), -4.0);
+            assert_eq!(structure_optic_tag("structure:dolores-park:red-steel"), -5.0);
+            assert_eq!(structure_optic_tag("structure:dolores-park:dark-metal"), -6.0);
+            assert_eq!(structure_optic_tag("structure:dolores-park:chrome"), -7.0);
+            assert_eq!(structure_optic_tag("structure:dolores-park:walkways"), -8.0);
+            assert_eq!(structure_optic_tag("structure:dolores-park:lamp-globes"), -9.0);
+        });
+        crate::look::with_dolores_optics(false, || {
+            assert_eq!(structure_optic_tag("structure:dolores-landmarks:glass"), -1.0);
+            assert_eq!(structure_optic_tag("structure:dolores-park:walkways"), -1.0);
+        });
     }
 }

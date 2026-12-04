@@ -58,6 +58,11 @@ fn pr_sphere(i: PrInstance, m: PrModel) -> PrSphere {
     let cy = (m.center * i.scale * v).y;
     s.c = s.c + vec3<f32>(lean.x * cy, 0.0, lean.y * cy);
     s.r = m.radius * max(max(i.scale.x, i.scale.y), i.scale.z) * v * (1.0 + length(pr_veg_grad(i)) + length(lean));
+    if (pr_shaped_crown(i)) {
+        let g = 4.0 * unpack2x16snorm(i.pad);
+        s.c = i.pos + pr_rot(i.yaw, pr_local(i, m.center));
+        s.r *= 1.0 + abs(g.x * g.y);
+    }
     if (pr_afloat_on(i)) {
         s.r = s.r * 1.12; // a boat's roll and pitch turn it about its waterline (`pr_afloat`)
     }
@@ -95,6 +100,9 @@ fn pr_in_cascade(c: u32, s: PrSphere) -> bool {
 }
 
 fn pr_mesh_at(m: PrModel, lod: u32) -> u32 {
+    if (lod == 3u) {
+        return m.meshes.w;
+    }
     var l = min(lod, 2u);
     loop {
         if (m.meshes[l] != PR_NONE || l == 0u) {
@@ -120,6 +128,13 @@ fn pr_lod_of(m: PrModel, d: f32) -> u32 {
     return 2u;
 }
 
+fn pr_camera_lod_of(m: PrModel, d: f32) -> u32 {
+    if (m.meshes.w != PR_NONE && d < m.lod.z) {
+        return 3u;
+    }
+    return pr_lod_of(m, d);
+}
+
 // the cross-fade of an instance at distance d: x the fade (0 none,
 // 0..1 inside the band), y the arriving level's mesh (PR_NONE: fading out).
 fn pr_fade(m: PrModel, lod: u32, d: f32) -> vec2<u32> {
@@ -132,6 +147,8 @@ fn pr_fade(m: PrModel, lod: u32, d: f32) -> vec2<u32> {
         e = min(m.lod.x, m.lod.w);
     } else if (lod == 1u) {
         e = min(m.lod.y, m.lod.w);
+    } else if (lod == 3u) {
+        e = min(m.lod.z, m.lod.w);
     }
 // ti:on+
     // (`--tree-impostors`) a camera end (`casts.z`: at its mid level's end) in place of the draw
@@ -143,6 +160,8 @@ fn pr_fade(m: PrModel, lod: u32, d: f32) -> vec2<u32> {
         e = min(m.lod.x, end);
     } else if (lod == 1u) {
         e = min(m.lod.y, end);
+    } else if (lod == 3u) {
+        e = min(m.lod.z, end);
     }
 // ti:end
     let band = e * PR_FADE_BAND;
@@ -156,7 +175,7 @@ fn pr_fade(m: PrModel, lod: u32, d: f32) -> vec2<u32> {
 // ti:on+
     if (e < end) {
 // ti:end
-        next = pr_mesh_at(m, lod + 1u);
+        next = pr_mesh_at(m, select(lod + 1u, 0u, lod == 3u));
         if (next == pr_mesh_at(m, lod)) {
             return vec2<u32>(0u, PR_NONE);
         }
@@ -199,9 +218,10 @@ fn classify(@builtin(global_invocation_id) gid: vec3<u32>) {
 // ti:end
         let r = vec3<f32>(s.r);
         if (!pr_occluded(s.c - r, s.c + r)) {
-            let mesh = pr_mesh_at(m, lod);
+            let camera_lod = pr_camera_lod_of(m, dl);
+            let mesh = pr_mesh_at(m, camera_lod);
             if (mesh != PR_NONE) {
-                let f = pr_fade(m, lod, dl);
+                let f = pr_fade(m, camera_lod, dl);
                 if (f.x == 0u) {
                     pr_records[i * PR_VIEWS] = pr_take(0u, mesh);
                 } else {
@@ -222,7 +242,8 @@ fn classify(@builtin(global_invocation_id) gid: vec3<u32>) {
         if ((pr.mode.x & (2u << c)) == 0u || c >= m.casts.x || !pr_in_cascade(c, s) || (yard && c > 0u)) {
             continue;
         }
-        let mesh = pr_mesh_at(m, select(max(lod, min(c + 1u, 2u)), 2u, yard));
+        let ordinary = pr_mesh_at(m, select(max(lod, min(c + 1u, 2u)), 2u, yard));
+        let mesh = select(ordinary, m.meshes.w, c == 0u && m.meshes.w != PR_NONE && dl < m.lod.z);
         if (mesh != PR_NONE) {
             pr_records[i * PR_VIEWS + 1u + c] = pr_take(1u + c, mesh);
         }
@@ -238,18 +259,46 @@ fn pr_write_cmd(slot: u32, count: u32, instances: u32, first: u32, base_vertex: 
     pr_cmds[b + 4u] = first_instance;
 }
 
+// mg:on+
+// Close interiors are either the steady mesh (0) or the outgoing mesh (4).
+// One command per hull and camera list. Writing empty counts removes last frame's instances.
+fn pr_glass_cmd(mesh: PrMesh, view: u32, instances: u32, first_instance: u32) {
+    if (mesh.glass_slot > 0u && (view == 0u || view == 4u)) {
+        let slot = PR_VIEWS * 2u * pr.counts.y + 2u * (mesh.glass_slot - 1u) + u32(view == 4u);
+        pr_write_cmd(slot, mesh.glass_count, instances, mesh.cut_first, mesh.base_vertex, first_instance);
+    }
+}
+// mg:end
+
 // Up to PR_MESH_MAX meshes (eo-render props.rs `PROP_MESH_MAX`): each view's per-mesh counts,
 // then (in place) their exclusive prefix sum; a mesh's count is the gap to the next offset
-// (the view's total past the last). One array, so 1280 meshes need 30,792 bytes (~30 KB) of
-// workgroup memory with the two small arrays, under Apple's 32 KB (props.rs checks the device gives it).
+// (the view's total past the last). With the 256-thread scan scratch (`pr_wg_blk`), total
+// workgroup storage is 31,816 bytes, under Apple's 32 KB ceiling (props.rs checks it).
 const PR_MESH_MAX: u32 = 1280u;
+const PR_CHUNK: u32 = 5u; // PR_MESH_MAX / 256
 var<workgroup> pr_wg: array<u32, 7680>; // PR_VIEWS * PR_MESH_MAX
 var<workgroup> pr_wg_total: array<u32, 6>; // PR_VIEWS
 var<workgroup> pr_wg_tail: array<u32, 12>; // PR_VIEWS * 2
+var<workgroup> pr_wg_blk: array<u32, 256>; // 256-thread parallel scan / reduction scratch
 
 fn pr_wg_count(v: u32, j: u32, meshes: u32) -> u32 {
     let next = select(pr_wg_total[v], pr_wg[v * PR_MESH_MAX + j + 1u], j + 1u < meshes);
     return next - pr_wg[v * PR_MESH_MAX + j];
+}
+
+// Parallel 256-thread inclusive Hillis-Steele prefix sum of `pr_wg_blk` in place.
+// Caller must invoke in uniform control flow after writing `pr_wg_blk[t]`.
+fn pr_wg_scan256(t: u32) {
+    workgroupBarrier();
+    for (var step = 1u; step < 256u; step = step << 1u) {
+        var add = 0u;
+        if (t >= step) {
+            add = pr_wg_blk[t - step];
+        }
+        workgroupBarrier();
+        pr_wg_blk[t] = pr_wg_blk[t] + add;
+        workgroupBarrier();
+    }
 }
 
 @compute @workgroup_size(256)
@@ -257,88 +306,163 @@ fn offsets(@builtin(local_invocation_index) t: u32) {
     let meshes = pr.counts.y;
     let cap = pr.counts.z;
     let mode_y = pr.mode.y;
-    for (var k = t; k < meshes; k = k + 256u) {
-        for (var v = 0u; v < PR_VIEWS; v = v + 1u) {
-            if ((mode_y & (1u << v)) != 0u) {
-                pr_wg[v * PR_MESH_MAX + k] = atomicLoad(&pr_counts[v * meshes + k]);
-            }
-        }
-    }
-    workgroupBarrier();
-    if (t < PR_VIEWS && (mode_y & (1u << t)) != 0u) {
-        let v = t;
-        var run = 0u;
-        var tris = 0u;
-        for (var j = 0u; j < meshes; j = j + 1u) {
-            let n = pr_wg[v * PR_MESH_MAX + j];
-            pr_wg[v * PR_MESH_MAX + j] = run;
-            if (n > 0u) {
-                let mesh = pr_meshes[j];
-                tris = tris + n * (mesh.count + mesh.cut_count) / 3u;
-                run = run + n;
-            }
-        }
-        pr_wg_total[v] = run;
-        atomicStore(&pr_stats[v * 2u], run);
-        atomicStore(&pr_stats[v * 2u + 1u], tris);
-    }
-    workgroupBarrier();
-    for (var k = t; k < meshes; k = k + 256u) {
-        for (var v = 0u; v < PR_VIEWS; v = v + 1u) {
-            if ((mode_y & (1u << v)) != 0u) {
-                atomicStore(&pr_counts[(PR_VIEWS + v) * meshes + k], pr_wg[v * PR_MESH_MAX + k]);
-            }
-        }
-    }
-    // one compacted list per (view, part): only meshes with instances,
-    // the rest of the list zero-instance (for a renderer without the count draw).
-    if (t < PR_VIEWS * 2u && (mode_y & (1u << (t / 2u))) != 0u) {
-        let k = t;
-        let v = k / 2u;
-        let cut = (k & 1u) == 1u;
-        var cursor = 0u;
-        for (var j = 0u; j < meshes; j = j + 1u) {
-            let n = pr_wg_count(v, j, meshes);
-// lp:on+
-            // (`--leaf-pbr`) a routed mesh's alpha-tested part in a camera view keeps the slot of
-            // its own index, past the compacted list's (props.rs draws that range in the leaf pipeline)
-            if (cut && pr_lp_view(v) && j >= PR_LP_FIRST) {
-                let lp = pr_meshes[j];
-                if (n > 0u && lp.cut_count > 0u) {
-                    pr_write_cmd(k * meshes + j, lp.cut_count, n, lp.cut_first, lp.base_vertex, v * cap + pr_wg[v * PR_MESH_MAX + j]);
-                } else {
-                    pr_write_cmd(k * meshes + j, 0u, 0u, 0u, 0, 0u);
-                }
-                continue;
-            }
-// lp:end
-            if (n > 0u) {
-                let mesh = pr_meshes[j];
-                let count = select(mesh.count, mesh.cut_count, cut);
-                if (count > 0u) {
-                    let first = select(mesh.first, mesh.cut_first, cut);
-                    pr_write_cmd(k * meshes + cursor, count, n, first, mesh.base_vertex, v * cap + pr_wg[v * PR_MESH_MAX + j]);
-                    cursor = cursor + 1u;
-                }
-            }
-        }
-        pr_wg_tail[k] = cursor;
-        pr_list_counts[k] = cursor;
-    }
-    workgroupBarrier();
-    for (var list = 0u; list < PR_VIEWS * 2u; list = list + 1u) {
-        if ((mode_y & (1u << (list / 2u))) == 0u) {
+    let lo = t * PR_CHUNK;
+    let hi = min(lo + PR_CHUNK, meshes);
+
+    // Phase 1: parallel prefix sum of per-mesh counts and triangle stats per active view.
+    for (var v = 0u; v < PR_VIEWS; v = v + 1u) {
+        if ((mode_y & (1u << v)) == 0u) {
             continue;
         }
-        let start = pr_wg_tail[list];
-// lp:off+
-        for (var j = start + t; j < meshes; j = j + 256u) {
-// lp:on+
-        let end = select(meshes, PR_LP_FIRST, (list & 1u) == 1u && pr_lp_view(list / 2u));
-        for (var j = start + t; j < end; j = j + 256u) {
-// lp:end
-            pr_write_cmd(list * meshes + j, 0u, 0u, 0u, 0, 0u);
+        let base = v * PR_MESH_MAX;
+        var local_sum = 0u;
+        var local_tris = 0u;
+        for (var j = lo; j < hi; j = j + 1u) {
+            let n = atomicLoad(&pr_counts[v * meshes + j]);
+            pr_wg[base + j] = local_sum;
+            if (n > 0u) {
+                let mesh = pr_meshes[j];
+                local_tris = local_tris + n * (mesh.count + mesh.cut_count) / 3u;
+// mg:on+
+                if (v == 0u || v == 4u) { local_tris += n * mesh.glass_count / 3u; }
+// mg:end
+                local_sum = local_sum + n;
+            }
         }
+        pr_wg_blk[t] = local_sum;
+        pr_wg_scan256(t);
+        var blk_off = 0u;
+        if (t > 0u) {
+            blk_off = pr_wg_blk[t - 1u];
+        }
+        let total = pr_wg_blk[255u];
+        for (var j = lo; j < hi; j = j + 1u) {
+            let off = blk_off + pr_wg[base + j];
+            pr_wg[base + j] = off;
+            atomicStore(&pr_counts[(PR_VIEWS + v) * meshes + j], off);
+// mg:on+
+            pr_glass_cmd(pr_meshes[j], v, atomicLoad(&pr_counts[v * meshes + j]), v * pr.counts.z + off);
+// mg:end
+        }
+        if (t == 0u) {
+            pr_wg_total[v] = total;
+            atomicStore(&pr_stats[v * 2u], total);
+        }
+        workgroupBarrier();
+        pr_wg_blk[t] = local_tris;
+        workgroupBarrier();
+        for (var stride = 128u; stride > 0u; stride = stride >> 1u) {
+            if (t < stride) {
+                pr_wg_blk[t] = pr_wg_blk[t] + pr_wg_blk[t + stride];
+            }
+            workgroupBarrier();
+        }
+        if (t == 0u) {
+            atomicStore(&pr_stats[v * 2u + 1u], pr_wg_blk[0u]);
+        }
+        workgroupBarrier();
+    }
+
+    // Phase 2: parallel command list compaction per active (view, part), preserving mesh order.
+    // Empty views (`total == 0u`) skip all global mesh reads and immediately zero their slots.
+    for (var k = 0u; k < PR_VIEWS * 2u; k = k + 1u) {
+        let v = k / 2u;
+        if ((mode_y & (1u << v)) == 0u) {
+            continue;
+        }
+        let cut = (k & 1u) == 1u;
+        let total = pr_wg_total[v];
+// lp:off+
+        let main_end = meshes;
+// lp:on+
+        let lp_active = cut && pr_lp_view(v);
+        let main_end = select(meshes, PR_LP_FIRST, lp_active);
+// lp:end
+        let main_hi = min(hi, main_end);
+        var c_main = 0u;
+        var m_main = 0u;
+        if (total > 0u) {
+            for (var j = lo; j < main_hi; j = j + 1u) {
+                let n = pr_wg_count(v, j, meshes);
+                if (n > 0u) {
+                    let mesh = pr_meshes[j];
+                    let cnt = select(mesh.count, mesh.cut_count, cut);
+                    if (cnt > 0u) {
+                        m_main = m_main | (1u << (j - lo));
+                        c_main = c_main + 1u;
+                    }
+                }
+            }
+        }
+        pr_wg_blk[t] = c_main;
+        pr_wg_scan256(t);
+        var slot = 0u;
+        if (t > 0u) {
+            slot = pr_wg_blk[t - 1u];
+        }
+        let cursor_total = pr_wg_blk[255u];
+        if (m_main != 0u) {
+            for (var j = lo; j < main_hi; j = j + 1u) {
+                if ((m_main & (1u << (j - lo))) != 0u) {
+                    let n = pr_wg_count(v, j, meshes);
+                    let mesh = pr_meshes[j];
+                    let cnt = select(mesh.count, mesh.cut_count, cut);
+                    let first = select(mesh.first, mesh.cut_first, cut);
+                    pr_write_cmd(k * meshes + slot, cnt, n, first, mesh.base_vertex, v * cap + pr_wg[v * PR_MESH_MAX + j]);
+                    slot = slot + 1u;
+                }
+            }
+        }
+        if (t == 0u) {
+            pr_wg_tail[k] = cursor_total;
+            pr_list_counts[k] = cursor_total;
+        }
+        for (var j = cursor_total + t; j < main_end; j = j + 256u) {
+            pr_write_cmd(k * meshes + j, 0u, 0u, 0u, 0, 0u);
+        }
+// lp:on+
+        if (lp_active) {
+            // (`--leaf-pbr`) compact routed meshes' alpha-tested commands into slots
+            // [PR_LP_FIRST .. meshes) with their count in pr_list_counts[PR_VIEWS*2 + lp_slot].
+            let lp_lo = max(lo, PR_LP_FIRST);
+            var c_lp = 0u;
+            var m_lp = 0u;
+            if (total > 0u) {
+                for (var j = lp_lo; j < hi; j = j + 1u) {
+                    let n = pr_wg_count(v, j, meshes);
+                    if (n > 0u && pr_meshes[j].cut_count > 0u) {
+                        m_lp = m_lp | (1u << (j - lo));
+                        c_lp = c_lp + 1u;
+                    }
+                }
+            }
+            pr_wg_blk[t] = c_lp;
+            pr_wg_scan256(t);
+            var lp_slot = 0u;
+            if (t > 0u) {
+                lp_slot = pr_wg_blk[t - 1u];
+            }
+            let lp_total = pr_wg_blk[255u];
+            if (m_lp != 0u) {
+                for (var j = lp_lo; j < hi; j = j + 1u) {
+                    if ((m_lp & (1u << (j - lo))) != 0u) {
+                        let n = pr_wg_count(v, j, meshes);
+                        let lp = pr_meshes[j];
+                        pr_write_cmd(k * meshes + PR_LP_FIRST + lp_slot, lp.cut_count, n, lp.cut_first, lp.base_vertex, v * cap + pr_wg[v * PR_MESH_MAX + j]);
+                        lp_slot = lp_slot + 1u;
+                    }
+                }
+            }
+            if (t == 0u) {
+                let lp_idx = select(select(0u, 1u, v == 4u), 2u, v == 5u);
+                pr_list_counts[PR_VIEWS * 2u + lp_idx] = lp_total;
+            }
+            for (var z = PR_LP_FIRST + lp_total + t; z < meshes; z = z + 256u) {
+                pr_write_cmd(k * meshes + z, 0u, 0u, 0u, 0, 0u);
+            }
+        }
+// lp:end
+        workgroupBarrier();
     }
 }
 
@@ -357,7 +481,7 @@ fn scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
         let s = pr_sphere(inst, m);
         let d = max(distance(s.c, pr.cam.xyz) - s.r, 0.0);
         let dl = pr_lod_dist(inst, d);
-        fade_word = pr_fade(m, pr_lod_of(m, dl), dl).x << 17u;
+        fade_word = pr_fade(m, pr_camera_lod_of(m, dl), dl).x << 17u;
     }
     for (var v = 0u; v < PR_VIEWS; v = v + 1u) {
         if ((pr.mode.x & (1u << v)) == 0u) {

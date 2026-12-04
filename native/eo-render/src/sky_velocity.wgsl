@@ -3,13 +3,115 @@
 // are drawn again after the city pass into a velocity target, depth-tested
 // against the depth they wrote, each vertex at its pose now and where its
 // body was a frame ago (the agent's position less its velocity along its
-// heading x the frame time). Elsewhere the target keeps its clear value and
-// the resolve reprojects by the camera's motion and the depth.
+// heading x the frame time; under `--taa-polish` / `--motion-blur`, the true
+// previous-frame per-agent pose including turning yaw, spinning/steering wheels,
+// doors, and walking pedestrian limbs). Elsewhere the target keeps its clear
+// value and the resolve reprojects by the camera's motion and the depth.
+
+// sf:TAA_POLISH|MOTION_BLUR+
+struct AgPrevAgent {
+    pos: vec3<f32>,
+    valid: u32,
+    rot: vec4<f32>,
+    anim: f32,
+    steer: f32,
+    clip_phase: f32,
+    clip: u32,
+    speed: f32,
+    scale: f32,
+    pad0: u32,
+    pad1: u32,
+};
+
+@group(3) @binding(0) var<storage, read> ag_prev: array<AgPrevAgent>;
+
+fn ag_prev_world(
+    entry: u32,
+    pos: vec3<f32>,
+    joints: vec4<u32>,
+    weights: vec4<f32>,
+    tag: u32,
+    cur_world: vec3<f32>,
+    fallback_prev: vec3<f32>,
+) -> vec3<f32> {
+    let index = entry & 0x0fffffffu;
+    let lod = entry >> 28u;
+    let a = ag_agents[index];
+    let pa = ag_prev[index];
+    if (pa.valid == 0u) {
+        return fallback_prev;
+    }
+    let m = ag_models[a.model];
+    var p = pos;
+    if (m.model_class == AG_PERSON) {
+        let mesh = ag_meshes[m.meshes[lod]];
+        if (mesh.live_palette != 0u) {
+            let inv = vec4<f32>(-a.rot.xyz, a.rot.w);
+            let local_cur = ag_rotate(inv, cur_world - a.pos);
+            let sratio = pa.scale / max(a.scale, 1e-4);
+            return pa.pos + ag_rotate(pa.rot, local_cur * sratio);
+        }
+        let jn = mesh.joints;
+        let wn = ag.clip_frames.x;
+        let wf = fract(pa.anim) * f32(wn);
+        let wf0 = u32(floor(wf)) % wn;
+        let wf1 = (wf0 + 1u) % wn;
+        let wt = fract(wf);
+        let c = min(pa.clip, 3u);
+        let cn = ag.clip_frames[c];
+        let cb = ag.clip_base[c];
+        let cf = fract(pa.clip_phase) * f32(cn);
+        let cf0 = cb + u32(floor(cf)) % cn;
+        let cf1 = cb + (u32(floor(cf)) + 1u) % cn;
+        let ct = fract(cf);
+        let ww = smoothstep(0.15, 0.60, pa.speed);
+        let base = mesh.skeleton;
+        let wb = ag.clip_base.x;
+        var sp = vec3<f32>(0.0);
+        let p4 = vec4<f32>(pos, 1.0);
+        for (var i = 0u; i < 4u; i = i + 1u) {
+            let w = weights[i];
+            if (w > 0.0) {
+                let r = ag_joint_rows(base, jn, joints[i], wb + wf0, wb + wf1, wt, cf0, cf1, ct, ww, false);
+                sp = sp + w * vec3<f32>(dot(r[0], p4), dot(r[1], p4), dot(r[2], p4));
+            }
+        }
+        return pa.pos + ag_rotate(pa.rot, sp * pa.scale);
+    }
+    let part = (tag >> 16u) & 255u;
+    if (part == 9u && pa.clip_phase > 0.0) {
+        let mesh = ag_meshes[m.meshes[lod]];
+        let axis = bitcast<vec3<f32>>(vec3<u32>(mesh.skeleton, mesh.joints, mesh.live_palette));
+        let angle = pa.clip_phase * m.driver_door.w;
+        p = m.driver_door.xyz + ag_rotate_axis(p - m.driver_door.xyz, axis, cos(angle), sin(angle));
+    } else if (part > 0u && part < 9u) {
+        let wheel = part;
+        let wi = (wheel - 1u) % 4u;
+        let piv = m.wheel[wi].xyz;
+        var q = p - piv;
+        if (wheel <= 4u) {
+            let cs = cos(pa.anim);
+            let sn = sin(pa.anim);
+            q = vec3<f32>(q.x, q.y * cs - q.z * sn, q.y * sn + q.z * cs);
+        }
+        if (wi < 2u) {
+            let cs = cos(pa.steer);
+            let sn = sin(pa.steer);
+            q = vec3<f32>(q.x * cs + q.z * sn, q.y, -q.x * sn + q.z * cs);
+        }
+        p = q + piv;
+    }
+    return pa.pos + ag_rotate(pa.rot, p * pa.scale);
+}
+// sf:end
 
 struct AgVelOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) cur: vec4<f32>,
     @location(1) prev: vec4<f32>,
+// sf:TAA_POLISH|MOTION_BLUR+
+    @location(2) @interpolate(flat) material: u32,
+// sf:end
 };
 
 @vertex
@@ -22,14 +124,21 @@ fn agent_vel_vs(
     @location(5) tag: u32,
     @builtin(instance_index) inst: u32,
 ) -> AgVelOut {
-    let pose = ag_pose(ag_visible[inst], pos, normal.xyz, joints, weights, tag);
+    let entry = ag_visible[inst];
+    let pose = ag_pose(entry, pos, normal.xyz, joints, weights, tag);
     let a = ag_agents[pose.agent];
     let fwd = ag_rotate(a.rot, vec3<f32>(0.0, 0.0, 1.0));
-    let prev_world = pose.world - fwd * a.speed * skyu.taa.w;
+    var prev_world = pose.world - fwd * a.speed * skyu.taa.w;
+// sf:TAA_POLISH|MOTION_BLUR+
+    prev_world = ag_prev_world(entry, pos, joints, weights, tag, pose.world, prev_world);
+// sf:end
     var out: AgVelOut;
     out.clip = frame.view_proj * vec4<f32>(pose.world, 1.0);
     out.cur = skyu.vp * vec4<f32>(pose.world, 1.0);
     out.prev = skyu.prev_vp * vec4<f32>(prev_world, 1.0);
+// sf:TAA_POLISH|MOTION_BLUR+
+    out.material = tag & 0xffffu;
+// sf:end
     return out;
 }
 
@@ -39,3 +148,17 @@ fn agent_vel_fs(in: AgVelOut) -> @location(0) vec4<f32> {
     let p = in.prev.xy / in.prev.w;
     return vec4<f32>((c - p) * vec2<f32>(0.5, -0.5), 0.0, 1.0);
 }
+
+// sf:TAA_POLISH|MOTION_BLUR+
+@fragment
+fn agent_vel_glass_fs(in: AgVelOut) -> @location(0) vec4<f32> {
+    if ((materials[in.material].flags & AG_M_CONTACT) != 0u) {
+        discard;
+    }
+    let cw = select(1.0, in.cur.w, abs(in.cur.w) > 1e-4);
+    let pw = select(1.0, in.prev.w, abs(in.prev.w) > 1e-4);
+    let c = in.cur.xy / cw;
+    let p = in.prev.xy / pw;
+    return vec4<f32>((c - p) * vec2<f32>(0.5, -0.5), 0.0, 1.0);
+}
+// sf:end

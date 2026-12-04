@@ -6,6 +6,11 @@ use crate::{WeatherPhysics, tuning};
 use rapier3d::control::Wheel;
 use rapier3d::prelude::*;
 
+// Accelerator tuning for precise maneuvers in the reverse range.
+const REVERSE_ACCEL_MPS2: f64 = 2.3;
+const REVERSE_TAPER_START_MPS: f64 = 2.0;
+const REVERSE_POWER_CUTOFF_MPS: f64 = 6.0;
+
 #[derive(Clone, Copy)]
 struct BrakePatch {
     point: Vector,
@@ -124,17 +129,24 @@ impl Vehicle {
             f,
         );
         self.controller.update_vehicle(dt, queries);
-        let wheel_force = drive.step_force(
+        let throttle = if c.handbrake { 0.0 } else { c.throttle };
+        let mut wheel_force = drive.step_force(
             speed,
             s.wheel_radius,
             self.transmission.reverse_selected,
+            throttle.abs(),
             &mut self.transmission,
         );
-        let force = if c.handbrake {
-            0.0
-        } else {
-            c.throttle * wheel_force
-        };
+        if throttle < 0.0 {
+            let forward = p.bodies[self.body].rotation() * Vector::Z;
+            // Leave room for the force needed to back uphill.
+            let uphill = f64::from(p.gravity.dot(forward)).max(0.0);
+            let taper = ((REVERSE_POWER_CUTOFF_MPS + speed)
+                / (REVERSE_POWER_CUTOFF_MPS - REVERSE_TAPER_START_MPS))
+                .clamp(0.0, 1.0);
+            wheel_force = wheel_force.min(s.mass_kg * (REVERSE_ACCEL_MPS2 + uphill)) * taper;
+        }
+        let force = throttle * wheel_force;
         let mut impulses = [(Vector::ZERO, Vector::ZERO, None, Vector::ZERO); 4];
         let gravity_step = mean_gravity_velocity(p);
         for (i, w) in self.controller.wheels_mut().iter_mut().enumerate() {

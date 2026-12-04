@@ -3,7 +3,7 @@
 //! sea under it; its mooring keeps it in its berth; two worlds step it to
 //! the same pose, and a boat spawned later settles to the same motion.
 
-use eo_player::harbour::{self, Fleet, Hull, Moored, Sea};
+use eo_player::harbour::{self, Fleet, Hull, Moored, Motor, Sea};
 use eo_player::world::{BuildingSet, CollisionWorld, GroundProvider};
 use eo_water::field::{ShoreField, to_half_three};
 use eo_water::waves;
@@ -34,6 +34,7 @@ fn shore() -> Arc<ShoreField> {
 
 const YACHT: Hull = Hull { loa: 10.52, beam: 3.58, mass_kg: 5117.0 };
 const JET: Hull = Hull { loa: 3.37, beam: 1.27, mass_kg: 378.0 };
+const MOTOR_YACHT: Hull = Hull { loa: 13.279, beam: 4.251, mass_kg: 15201.0 };
 
 fn sea() -> Arc<Sea> {
     // the afternoon westerly over the bay: Hs 0.6 m in the bay
@@ -72,7 +73,7 @@ fn tilt(q: glam::DQuat) -> f64 {
 
 #[test]
 fn a_walker_lands_on_the_moored_deck_and_can_walk_off_it() {
-    let fleet = Arc::new(Fleet { boats: vec![Moored { hull: YACHT, pos: [20.0, 0.0], heading: 0.0 }], sea_y: 0.0 });
+    let fleet = Arc::new(Fleet { boats: vec![Moored { hull: YACHT, pos: [20.0, 0.0], heading: 0.0, motor: None }], sea_y: 0.0, ..Default::default() });
     let mut w = world(&fleet, &sea(), 100.0);
     let start = DVec3::new(20.0, YACHT.freeboard() + 0.6, 0.0);
     w.load_blocking(start, 50.0);
@@ -93,7 +94,7 @@ fn a_walker_lands_on_the_moored_deck_and_can_walk_off_it() {
 fn no_wave_no_motion() {
     // without the basin chop, 20 m off the shore the drawn sea has no waves: the boat floats at rest.
     let sea = sea_with_basin(false);
-    let fleet = Arc::new(Fleet { boats: vec![Moored { hull: YACHT, pos: [20.0, 0.0], heading: 0.3 }], sea_y: 0.0 });
+    let fleet = Arc::new(Fleet { boats: vec![Moored { hull: YACHT, pos: [20.0, 0.0], heading: 0.3, motor: None }], sea_y: 0.0, ..Default::default() });
     let mut w = world(&fleet, &sea, 100.0);
     w.stream_harbour(DVec3::new(20.0, 0.0, 0.0));
     let poses = run(&mut w, 600);
@@ -109,7 +110,7 @@ fn in_waves_a_boat_rides_the_sea_under_it() {
     let sea = sea();
     for (name, hull) in [("yacht", YACHT), ("jet ski", JET)] {
         let berth = [600.0, 0.0];
-        let fleet = Arc::new(Fleet { boats: vec![Moored { hull, pos: berth, heading: 1.2 }], sea_y: 0.0 });
+        let fleet = Arc::new(Fleet { boats: vec![Moored { hull, pos: berth, heading: 1.2, motor: None }], sea_y: 0.0, ..Default::default() });
         let t0 = 200.0;
         let mut w = world(&fleet, &sea, t0);
         w.stream_harbour(DVec3::new(berth[0], 0.0, berth[1]));
@@ -141,7 +142,7 @@ fn in_waves_a_boat_rides_the_sea_under_it() {
 #[test]
 fn the_same_boat_in_every_world() {
     let sea = sea();
-    let fleet = Arc::new(Fleet { boats: vec![Moored { hull: YACHT, pos: [600.0, 50.0], heading: -0.4 }], sea_y: 0.0 });
+    let fleet = Arc::new(Fleet { boats: vec![Moored { hull: YACHT, pos: [600.0, 50.0], heading: -0.4, motor: None }], sea_y: 0.0, ..Default::default() });
     // the same spawn: bit for bit.
     let (mut a, mut b) = (world(&fleet, &sea, 300.0), world(&fleet, &sea, 300.0));
     for w in [&mut a, &mut b] {
@@ -168,7 +169,7 @@ fn off_a_wall_a_boat_rides_the_basins_chop() {
     let mut rows = vec![];
     for (name, hull) in [("yacht", YACHT), ("jet ski", JET)] {
         let berth = [20.0, 0.0];
-        let fleet = Arc::new(Fleet { boats: vec![Moored { hull, pos: berth, heading: 0.3 }], sea_y: 0.0 });
+        let fleet = Arc::new(Fleet { boats: vec![Moored { hull, pos: berth, heading: 0.3, motor: None }], sea_y: 0.0, ..Default::default() });
         let t0 = 200.0;
         let mut w = world(&fleet, &sea, t0);
         w.stream_harbour(DVec3::new(berth[0], 0.0, berth[1]));
@@ -196,7 +197,7 @@ fn off_a_wall_a_boat_rides_the_basins_chop() {
 #[test]
 fn float_pose_is_the_still_water_rest() {
     let sea = sea_with_basin(false);
-    let m = Moored { hull: YACHT, pos: [20.0, 0.0], heading: 0.0 };
+    let m = Moored { hull: YACHT, pos: [20.0, 0.0], heading: 0.0, motor: None };
     let (p, q) = harbour::float_pose(&sea, &m, 1.5, 42.0);
     assert_eq!(p, DVec3::new(20.0, 1.5, 0.0));
     assert!(tilt(q) < 1e-12);
@@ -237,8 +238,10 @@ fn a_lift_ride_keeps_the_harbour_on_the_same_fixed_step() {
             hull: YACHT,
             pos: berth,
             heading: 0.3,
+            motor: None,
         }],
         sea_y: 0.0,
+        ..Default::default()
     });
     let spawn = || {
         let maps = BuildingSet::empty().with_decks(Decks {
@@ -283,6 +286,91 @@ fn a_lift_ride_keeps_the_harbour_on_the_same_fixed_step() {
             "boat pose while riding at tick {tick}"
         );
     }
+}
+
+fn motor_yacht() -> CollisionWorld {
+    let fleet = Arc::new(Fleet {
+        boats: vec![Moored {
+            hull: MOTOR_YACHT,
+            pos: [20.0, 0.0],
+            heading: std::f64::consts::FRAC_PI_2,
+            motor: Some(Motor::Yacht),
+        }],
+        sea_y: 0.0,
+        ..Default::default()
+    });
+    let mut w = world(&fleet, &sea_with_basin(false), 100.0);
+    w.stream_harbour(DVec3::new(20.0, 0.0, 0.0));
+    w
+}
+
+#[test]
+fn a_motorboat_drives_turns_reverses_and_stays_where_left() {
+    let mut w = motor_yacht();
+    let h = w.harbour.as_mut().unwrap();
+    assert_eq!(h.boardable_indices().collect::<Vec<_>>(), [0]);
+    assert!(h.claim(&mut w.physics, 0));
+    assert!(!h.claim(&mut w.physics, 0));
+    assert!(!h.claim(&mut w.physics, 1));
+    assert_eq!(h.boardable_indices().count(), 0);
+    h.control(0, 1.0, 0.0);
+    run(&mut w, 240);
+    let moving = w.harbour.as_ref().unwrap().boat(&w.physics, 0).unwrap();
+    assert!(moving.position.z > 12.0 && moving.forward_speed() > 5.0, "{moving:?}");
+
+    w.harbour.as_mut().unwrap().control(0, 0.35, 1.0);
+    run(&mut w, 120);
+    let turning = w.harbour.as_ref().unwrap().boat(&w.physics, 0).unwrap();
+    let forward = turning.rotation * DVec3::Z;
+    assert!(forward.x > 0.25 && tilt(turning.rotation) < 0.35, "{turning:?}");
+
+    w.harbour.as_mut().unwrap().control(0, -1.0, 0.0);
+    run(&mut w, 360);
+    let reversing = w.harbour.as_ref().unwrap().boat(&w.physics, 0).unwrap();
+    assert!(reversing.forward_speed() < -1.5, "{reversing:?}");
+
+    let far = reversing.position + DVec3::Z * (harbour::DROP_RADIUS_M + 1.0);
+    w.stream_harbour(far);
+    assert!(w.harbour.as_ref().unwrap().boat(&w.physics, 0).is_some());
+    w.harbour.as_mut().unwrap().release(0);
+    run(&mut w, 120);
+    let stopped = w.harbour.as_ref().unwrap().boat(&w.physics, 0).unwrap();
+    assert!(stopped.forward_speed().abs() < reversing.forward_speed().abs());
+    assert!(stopped.position.z.abs() > 10.0, "{stopped:?}");
+
+    w.stream_harbour(far + DVec3::Z * 20.0);
+    let h = w.harbour.as_ref().unwrap();
+    assert_eq!(h.bodies(), 0);
+    assert!(h.is_unmoored(0));
+    assert_eq!(h.poses(&w.physics), [(0, stopped.position, stopped.rotation)]);
+    w.stream_harbour(stopped.position);
+    let h = w.harbour.as_ref().unwrap();
+    let loaded = h.boat(&w.physics, 0).unwrap();
+    assert!(h.is_unmoored(0));
+    assert_eq!(h.boardable_indices().collect::<Vec<_>>(), [0]);
+    assert_eq!(loaded.position, stopped.position);
+}
+
+#[test]
+fn a_released_motorboat_collides_with_the_quay() {
+    use eo_player::world::layer;
+    use rapier3d::prelude::*;
+
+    let mut w = motor_yacht();
+    let wall_z = 15.0;
+    let wall_half_depth = 0.5;
+    let wall = ColliderBuilder::cuboid(15.0, 4.0, wall_half_depth)
+        .translation(Vector::new(20.0, 0.0, wall_z))
+        .collision_groups(InteractionGroups::new(layer::WORLD, Group::ALL, InteractionTestMode::And));
+    w.physics.insert_collider(wall, None);
+    let h = w.harbour.as_mut().unwrap();
+    assert!(h.claim(&mut w.physics, 0));
+    h.control(0, 1.0, 0.0);
+    run(&mut w, 300);
+    let hit = w.harbour.as_ref().unwrap().boat(&w.physics, 0).unwrap();
+    let contact_z = f64::from(wall_z - wall_half_depth) - MOTOR_YACHT.loa / 2.0;
+    assert!((hit.position.z - contact_z).abs() < 0.2, "{hit:?}");
+    assert!(hit.forward_speed().abs() < 0.15 && tilt(hit.rotation) < 0.2, "{hit:?}");
 }
 
 /// The renderer's read (`try_sample`, a capture's only reader of the sea) keeps the

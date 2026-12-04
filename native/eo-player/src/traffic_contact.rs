@@ -2,9 +2,18 @@
 //! The traffic route supplies the driver's target. Only the solver moves the body.
 use crate::traffic::{TrafficBodies, TrafficChassis, TrafficPose};
 use crate::vehicle::{Vehicle, VehicleConfig, VehicleModel, VehicleSpec};
+use crate::world::layer;
 use crate::{CollisionWorld, WeatherPhysics};
-use glam::{DQuat, DVec3};
+use glam::{DMat3, DQuat, DVec3};
+use rapier3d::prelude::ColliderHandle;
 use std::collections::{BTreeMap, BTreeSet};
+
+const QUIET_STEPS: u32 = (0.5 / crate::tuning::FIXED_STEP_S) as u32;
+const REJOIN_DISTANCE_M: f64 = 0.20;
+const REJOIN_SPEED_MPS: f64 = 0.5;
+const REJOIN_ANGLE_COS: f64 = 0.999;
+const RELEASE_HYSTERESIS_M: f64 = 8.0;
+const OFF_ROUTE_RECOVERY_DISTANCE_M: f64 = 25.0;
 
 #[derive(Clone, Copy)]
 pub struct TrafficTarget {
@@ -139,15 +148,54 @@ impl TrafficTarget {
 
     fn spawn(&self, world: &mut CollisionWorld, datum: DVec3) -> Vehicle {
         let spec = self.spec();
-        let yaw = f64::from(self.pose.yaw);
-        if let TrafficChassis::Mesh { .. } = self.pose.chassis {
-            let rot = DQuat::from_rotation_y(yaw) * DQuat::from_rotation_x(-f64::from(self.pose.pitch));
-            let center = datum + rot * DVec3::Y * (spec.height / 2.0);
-            let (offset, half) = self.pose.chassis.road_box(&spec);
-            Vehicle::spawn_chassis(world, spec, (center, rot), offset - DVec3::Y * (spec.height / 2.0), half)
-        } else {
-            Vehicle::spawn(world, spec, datum, yaw)
+        let (datum, rot) = self
+            .supported_pose(world, &spec, datum)
+            .unwrap_or_else(|| (datum, self.rotation()));
+        let half_height = DVec3::Y * (spec.height / 2.0);
+        let (offset, half) = self.pose.chassis.road_box(&spec);
+        Vehicle::spawn_chassis(
+            world, spec, (datum + rot * half_height, rot), offset - half_height, half,
+        )
+    }
+
+    /// Initialise a promoted traffic body on the same support its wheel rays
+    /// will see. The route samples can straddle a grade seam differently from
+    /// the resident collision mesh, placing a tilted cuboid in an oncoming car.
+    fn supported_pose(
+        &self,
+        world: &CollisionWorld,
+        spec: &VehicleSpec,
+        datum: DVec3,
+    ) -> Option<(DVec3, DQuat)> {
+        let forward = self.rotation() * DVec3::Z;
+        let (max_forward_y, min_normal_y) = crate::tuning::capsule::MAX_SLOPE_DEGREES
+            .to_radians()
+            .sin_cos();
+        let support = |axle: f64| {
+            let along = forward * axle;
+            // Stay near the route's level, allowing the predicted rise or
+            // drop to disagree with the road by up to the suspension travel.
+            let reach = along.y.abs() + spec.max_suspension_travel;
+            let at = datum + DVec3::new(along.x, 0.0, along.z);
+            let hit = world.raycast(
+                at + DVec3::Y * reach,
+                DVec3::NEG_Y,
+                2.0 * reach,
+                layer::STREET | layer::WORLD,
+                None,
+            )?;
+            (hit.normal.y >= min_normal_y).then_some(hit)
+        };
+        let front = support(spec.front_axle_z)?;
+        let rear = support(spec.rear_axle_z)?;
+        let forward = (front.point - rear.point).try_normalize()?;
+        if forward.y.abs() > max_forward_y {
+            return None;
         }
+        let right = (front.normal + rear.normal).cross(forward).try_normalize()?;
+        let rot = DQuat::from_mat3(&DMat3::from_cols(right, forward.cross(right), forward));
+        let y = rear.point.y + (front.point.y - rear.point.y) * (-spec.rear_axle_z / spec.wheelbase);
+        Some((DVec3::new(datum.x, y, datum.z), rot))
     }
 
     pub fn rotation(&self) -> DQuat {
@@ -166,18 +214,81 @@ impl TrafficTarget {
 pub struct TrafficDriver {
     pub car: Vehicle,
     pub target: TrafficTarget,
+    quiet_ticks: u32,
+}
+
+fn has_actor_contact(world: &CollisionWorld, collider: ColliderHandle) -> bool {
+    let actors = layer::VEHICLE | layer::CHARACTER | layer::PEDESTRIAN;
+    world.physics.narrow_phase.contact_pairs_with(collider).any(|pair| {
+        if !pair.has_any_active_contact() {
+            return false;
+        }
+        let other = if pair.collider1 == collider { pair.collider2 } else { pair.collider1 };
+        world
+            .physics
+            .colliders
+            .get(other)
+            .is_some_and(|c| c.collision_groups().memberships.intersects(actors))
+            && pair.manifolds().iter().any(|m| m.points.iter().any(|p| p.dist <= 0.02))
+    })
+}
+
+fn has_forward_block_contact(
+    world: &CollisionWorld,
+    collider: ColliderHandle,
+    forward: DVec3,
+) -> bool {
+    let blockers = layer::VEHICLE | layer::CHARACTER | layer::PEDESTRIAN | layer::WORLD;
+    let fwd = rapier3d::prelude::Vector::from_array(forward.as_vec3().to_array());
+    world.physics.narrow_phase.contact_pairs_with(collider).any(|pair| {
+        if !pair.has_any_active_contact() {
+            return false;
+        }
+        let (other, sign) = if pair.collider1 == collider {
+            (pair.collider2, 1.0_f32)
+        } else {
+            (pair.collider1, -1.0_f32)
+        };
+        let is_blocker = world
+            .physics
+            .colliders
+            .get(other)
+            .is_some_and(|c| c.collision_groups().memberships.intersects(blockers));
+        if !is_blocker {
+            return false;
+        }
+        pair.manifolds().iter().any(|m| {
+            let outward = m.data.normal * sign;
+            outward.y.abs() < 0.7
+                && outward.dot(fwd) > 0.35
+                && m.points.iter().any(|p| p.dist <= 0.02)
+        })
+    })
+}
+
+fn rejoined(world: &CollisionWorld, car: &Vehicle, target: &TrafficTarget) -> bool {
+    let rotation = target.rotation();
+    let agreement = car.pose(world).1.dot(rotation);
+    let velocity = DVec3::from(
+        world.physics.bodies[car.body]
+            .linvel()
+            .to_array()
+            .map(f64::from),
+    );
+    let desired = rotation * DVec3::Z * f64::from(target.speed);
+    let goal = DVec3::from(target.pose.datum.map(f64::from));
+    car.datum(world).distance(goal) <= REJOIN_DISTANCE_M
+        && 2.0 * agreement * agreement - 1.0 >= REJOIN_ANGLE_COS
+        && velocity.distance(desired) <= REJOIN_SPEED_MPS
 }
 
 impl TrafficDriver {
     pub fn spawn(world: &mut CollisionWorld, target: TrafficTarget) -> Self {
-        let spec = target.spec();
-        let rot = target.rotation();
         let datum = DVec3::from(target.pose.datum.map(f64::from));
-        let half_height = DVec3::Y * (spec.height / 2.0);
-        let (offset, half) = target.pose.chassis.road_box(&spec);
-        let car = Vehicle::spawn_chassis(world, spec, (datum + rot * half_height, rot), offset - half_height, half);
-        world.physics.bodies[car.body].set_linvel((rot * DVec3::Z * f64::from(target.speed)).as_vec3().to_array().into(), true);
-        Self { car, target }
+        let car = target.spawn(world, datum);
+        let forward = car.pose(world).1 * DVec3::Z;
+        world.physics.bodies[car.body].set_linvel((forward * f64::from(target.speed)).as_vec3().to_array().into(), true);
+        Self { car, target, quiet_ticks: QUIET_STEPS }
     }
 
     pub fn drive(&mut self, world: &mut CollisionWorld, weather: &WeatherPhysics) {
@@ -191,18 +302,90 @@ impl TrafficDriver {
         let at = car.datum(world);
         let goal = DVec3::from(t.pose.datum.map(f64::from));
         let speed = car.forward_speed(world);
-        let lookahead = 3.0 + f64::from(t.speed) * 0.55;
-        let to = goal + dir * lookahead - at;
-        let error = to.x.atan2(to.z) - car.yaw(world);
+        let car_yaw = car.yaw(world);
+        let yaw_err = f64::from(t.pose.yaw) - car_yaw;
+        let yaw_diff = yaw_err.sin().atan2(yaw_err.cos()).abs();
+        let turn_cap = if yaw_diff > 0.08 {
+            (3.2 / (1.0 + 2.0 * yaw_diff)).max(1.6)
+        } else {
+            12.0
+        };
+        let lookahead = (1.8 + 0.4 * speed.max(0.0)).min(turn_cap);
+        let rel = goal - at;
+        let along = rel.dot(dir);
+        let lateral = rel - dir * along;
+        let to = lateral + dir * (lookahead + along.clamp(0.0, lookahead));
+        let error = to.x.atan2(to.z) - car_yaw;
         let heading_error = error.sin().atan2(error.cos());
-        let desired_speed = (f64::from(t.speed) + 0.65 * (goal - at).dot(dir))
-            .clamp(0.0, f64::from(t.speed) + 2.0);
-        let dv = desired_speed - speed;
         let steer = (heading_error / car.spec.max_steer_rad).clamp(-1.0, 1.0);
-        let park = desired_speed < 0.2 && speed.abs() < 0.5;
-        // Brake demand at rest can select reverse under player controls.
-        let brake = if speed > 0.4 { (-dv / 4.0).clamp(0.0, 1.0) } else { 0.0 };
-        car.pre_step_with_weather(world, steer, (dv / 3.0).clamp(0.0, 1.0), brake, park, true, weather);
+
+        let car_fwd = car.pose(world).1 * DVec3::Z;
+        let blocked_contact = has_forward_block_contact(world, car.collider, car_fwd);
+        let target_speed = f64::from(t.speed.max(0.0));
+        let lagging_slow = speed < 0.8 && along > 1.5;
+        let hold_ff = |desired: f64, dv: f64| -> f64 {
+            if desired <= 0.2 || dv <= -0.2 {
+                return 0.0;
+            }
+            let drive_force = car.spec.tractive_force(speed, false);
+            if drive_force <= 1.0 {
+                return 0.0;
+            }
+            let resist = car.spec.resistance_force(speed.abs().max(0.5), 0.1);
+            let grade = car.spec.mass_kg * crate::tuning::GRAVITY_MPS2 * car_fwd.y.max(0.0);
+            ((resist + grade) / drive_force).clamp(0.0, 0.75)
+        };
+
+        let (throttle, brake, park) = if blocked_contact {
+            let brake = if speed > 0.2 { 1.0 } else { 0.0 };
+            let park = speed.abs() < 0.5;
+            (0.0, brake, park)
+        } else if lagging_slow {
+            // Lagging behind the route cursor at low speed: cap creep/recovery speed
+            // and incremental throttle smoothly instead of flooring straight into a
+            // blocking car, while preserving resistance + uphill grade feedforward so
+            // heavy or uphill vehicles never stall or roll backwards on hills.
+            let lag_blend = ((along - 1.5) / 2.5).clamp(0.0, 1.0);
+            let creep_cap = if target_speed < 0.2 {
+                0.6
+            } else {
+                (1.6 - 0.5 * lag_blend).min(target_speed)
+            };
+            let desired = (target_speed + 0.35 * along).clamp(0.0, creep_cap);
+            let dv = desired - speed;
+            let ff = hold_ff(desired, dv);
+            let drive_force = car.spec.tractive_force(speed, false);
+            let creep_accel = (0.75 - 0.20 * lag_blend) * dv.clamp(0.0, 1.0);
+            let creep_inc = if drive_force > 1.0 {
+                (car.spec.mass_kg * creep_accel / drive_force).clamp(0.0, 0.45)
+            } else {
+                (dv / 4.0).clamp(0.0, 0.22)
+            };
+            let throttle = if dv > -0.15 {
+                (ff + creep_inc).clamp(0.0, 0.95)
+            } else {
+                0.0
+            };
+            // Brake demand at rest can select reverse under player controls.
+            let brake = if speed > 0.4 { (-dv / 4.0).clamp(0.0, 1.0) } else { 0.0 };
+            let park = desired < 0.2 && speed.abs() < 0.5;
+            (throttle, brake, park)
+        } else {
+            let catchup_cap = if target_speed < 0.2 { 0.8 } else { target_speed + 2.0 };
+            let desired = (target_speed + 0.65 * along).clamp(0.0, catchup_cap);
+            let dv = desired - speed;
+            let ff = hold_ff(desired, dv);
+            let throttle = if dv > -0.15 {
+                (ff + dv / 3.0).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            // Brake demand at rest can select reverse under player controls.
+            let brake = if speed > 0.4 { (-dv / 4.0).clamp(0.0, 1.0) } else { 0.0 };
+            let park = desired < 0.2 && speed.abs() < 0.5;
+            (throttle, brake, park)
+        };
+        car.pre_step_with_weather(world, steer, throttle, brake, park, true, weather);
     }
 }
 
@@ -210,13 +393,17 @@ impl TrafficDriver {
 pub struct ContactTraffic {
     drivers: BTreeMap<u64, TrafficDriver>,
     weather: WeatherPhysics,
-    displaced: BTreeMap<u64, (crate::vehicle::VehicleState, PosedTraffic)>,
+    displaced: BTreeMap<u64, (crate::vehicle::VehicleState, PosedTraffic, f64, f64)>,
 }
 
 /// A physical pose for the existing traffic instance, absolute game metres.
 pub type PosedTraffic = (u64, [f32; 3], [f32; 4], f32);
 
 impl ContactTraffic {
+    pub(crate) fn body(&self, id: u64) -> Option<rapier3d::prelude::RigidBodyHandle> {
+        self.drivers.get(&id).map(|driver| driver.car.body)
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.drivers.is_empty()
     }
@@ -235,11 +422,49 @@ impl ContactTraffic {
                     d.car.forward_speed(world) as f32,
                 )
             })
-            .chain(self.displaced.values().map(|(_, pose)| *pose))
+            .chain(self.displaced.values().map(|(_, pose, _, _)| *pose))
+    }
+
+    /// Active dynamic drivers and displaced parked cars as
+    /// `(id, datum_xyz, yaw, length, width)` for simulation traffic observations.
+    pub fn active_observations(&self, world: &CollisionWorld) -> Vec<(u64, [f64; 3], f64, f64, f64)> {
+        let mut out = Vec::with_capacity(self.drivers.len() + self.displaced.len());
+        for (&id, d) in &self.drivers {
+            let at = d.car.datum(world);
+            out.push((
+                id,
+                [at.x, at.y, at.z],
+                d.car.yaw(world),
+                d.car.spec.length,
+                d.car.spec.width,
+            ));
+        }
+        for (&id, (_, pose, length, width)) in &self.displaced {
+            let q = DQuat::from_xyzw(
+                f64::from(pose.2[0]),
+                f64::from(pose.2[1]),
+                f64::from(pose.2[2]),
+                f64::from(pose.2[3]),
+            );
+            let fwd = q * DVec3::Z;
+            out.push((
+                id,
+                pose.1.map(f64::from),
+                fwd.x.atan2(fwd.z),
+                *length,
+                *width,
+            ));
+        }
+        out
     }
 
     pub(crate) fn step(&mut self, world: &mut CollisionWorld) {
         for driver in self.drivers.values_mut() {
+            if has_actor_contact(world, driver.car.collider) {
+                driver.quiet_ticks = 0;
+            } else {
+                driver.quiet_ticks = driver.quiet_ticks.saturating_add(1);
+            }
             driver.drive(world, &self.weather);
         }
     }
@@ -259,13 +484,61 @@ impl ContactTraffic {
         for mut t in targets {
             let id = t.pose.id;
             let parked_state = fleet.displaced.get(&id).copied();
-            let physical_at = parked_state.map_or(t.pose.datum, |(_, p)| p.1);
+            let physical_at = parked_state.map_or(t.pose.datum, |(_, p, _, _)| p.1);
             let datum = DVec3::from(physical_at.map(f64::from));
             let reach = 3.5
                 + 0.5 * f64::from(t.pose.chassis.length())
                 + 0.3 * (actor_speed.abs() + f64::from(t.speed.abs()));
-            if let Some(d) = fleet.drivers.get_mut(&id).filter(|d|
-                d.target.pose.chassis == t.pose.chassis && d.target.model == t.model && d.target.parked == t.parked) {
+            let existing_compatible = fleet.drivers.get(&id).is_some_and(|d| {
+                d.target.pose.chassis == t.pose.chassis
+                    && d.target.model == t.model
+                    && d.target.parked == t.parked
+            });
+            if existing_compatible {
+                let should_release = {
+                    let d = &fleet.drivers[&id];
+                    let actual = d.car.datum(world);
+                    let dist_actual = actual.distance(near);
+                    let dist_datum = datum.distance(near);
+                    let beyond_hysteresis = dist_actual > reach + RELEASE_HYSTERESIS_M
+                        && dist_datum > reach + RELEASE_HYSTERESIS_M;
+                    let undisturbed =
+                        d.quiet_ticks >= QUIET_STEPS && !has_actor_contact(world, d.car.collider);
+                    if t.parked {
+                        beyond_hysteresis
+                            && undisturbed
+                            && (rejoined(world, &d.car, &t)
+                                || world.physics.bodies[d.car.body].linvel().length() < 0.15)
+                    } else {
+                        let recovery_dist = OFF_ROUTE_RECOVERY_DISTANCE_M.max(reach + RELEASE_HYSTERESIS_M);
+                        (beyond_hysteresis && undisturbed && rejoined(world, &d.car, &t))
+                            || (dist_actual > recovery_dist
+                                && dist_datum > recovery_dist
+                                && undisturbed)
+                    }
+                };
+                if should_release {
+                    let d = fleet.drivers.remove(&id).unwrap();
+                    let at = d.car.datum(world);
+                    if d.target.parked
+                        && at.distance(DVec3::from(d.target.pose.datum.map(f64::from))) > 0.15
+                    {
+                        let rot = d.car.pose(world).1.as_quat().to_array();
+                        let pose = (id, at.as_vec3().to_array(), rot, 0.0);
+                        fleet.displaced.insert(
+                            id,
+                            (d.car.state(world), pose, d.car.spec.length, d.car.spec.width),
+                        );
+                        let fwd = glam::Quat::from_array(rot) * glam::Vec3::Z;
+                        t.pose.datum = pose.1;
+                        t.pose.yaw = fwd.x.atan2(fwd.z);
+                        t.pose.pitch = fwd.y.clamp(-1.0, 1.0).asin();
+                    }
+                    world.physics.remove_body(d.car.body);
+                    scripted_poses.push(t.pose);
+                    continue;
+                }
+                let d = fleet.drivers.get_mut(&id).unwrap();
                 d.target = t;
                 seen.insert(id);
                 continue;
@@ -283,17 +556,17 @@ impl ContactTraffic {
                     (forward * f64::from(t.speed)).as_vec3().to_array().into(),
                     true,
                 );
-                if let Some((state, _)) = fleet.displaced.remove(&id) {
+                if let Some((state, _, _, _)) = fleet.displaced.remove(&id) {
                     car.set_state(world, &state);
                 }
-                fleet.drivers.insert(id, TrafficDriver { car, target: t });
+                fleet.drivers.insert(id, TrafficDriver { car, target: t, quiet_ticks: QUIET_STEPS });
                 seen.insert(id);
             } else {
-                if let Some((_, p)) = parked_state {
+                if let Some((_, p, _, _)) = parked_state {
                     let fwd = glam::Quat::from_array(p.2) * glam::Vec3::Z;
                     t.pose.datum = p.1;
                     t.pose.yaw = fwd.x.atan2(fwd.z);
-                    t.pose.pitch = fwd.y.asin();
+                    t.pose.pitch = fwd.y.clamp(-1.0, 1.0).asin();
                 }
                 scripted_poses.push(t.pose);
             }
@@ -312,7 +585,10 @@ impl ContactTraffic {
                     d.car.pose(world).1.as_quat().to_array(),
                     0.0,
                 );
-                fleet.displaced.insert(*id, (d.car.state(world), pose));
+                fleet.displaced.insert(
+                    *id,
+                    (d.car.state(world), pose, d.car.spec.length, d.car.spec.width),
+                );
             }
             world.physics.remove_body(d.car.body);
             false
@@ -409,5 +685,249 @@ mod tests {
         let pickup = impact(TrafficModel::Pickup, 5.89);
         let bus = impact(TrafficModel::CityBus, 12.2);
         assert!(coupe > pickup && pickup > bus);
+    }
+
+    #[test]
+    fn contact_traffic_demotes_cleanly_on_hysteresis_rejoin_and_off_route_recovery() {
+        let mut world = world();
+        world.load_blocking(DVec3::ZERO, crate::world::STEP_RADIUS_M);
+        let mut scripted = TrafficBodies::default();
+        let dt = crate::tuning::FIXED_STEP_S;
+        let speed = 8.0_f32;
+        let make_target = |id: u64, z: f32, speed: f32| TrafficTarget {
+            model: TrafficModel::Road(VehicleModel::Sedan),
+            speed,
+            parked: false,
+            pose: TrafficPose {
+                id,
+                datum: [0.0, 0.0, z],
+                yaw: 0.0,
+                pitch: 0.0,
+                chassis: TrafficChassis::Class { length: 4.85, width: 1.84 },
+            },
+        };
+
+        // 1) Car enters reach -> promoted to dynamic driver and reported in active_observations.
+        let mut z = 2.0_f32;
+        ContactTraffic::sync(&mut world, &mut scripted, DVec3::ZERO, 0.0, WeatherPhysics::default(), [make_target(11, z, speed)]);
+        assert_eq!(world.contact_traffic.drivers.len(), 1);
+        let obs = world.contact_traffic.active_observations(&world);
+        assert_eq!(obs.len(), 1);
+        assert_eq!(obs[0].0, 11);
+        assert!((obs[0].3 - 4.85).abs() < 1e-3 && (obs[0].4 - 1.84).abs() < 1e-3);
+
+        // Drive smoothly along the route past reach (~8.3 m) and hysteresis (+8 m = ~16.3 m),
+        // well short of the 25 m off-route recovery radius, verifying seamless pose/vel rejoin.
+        let mut demoted_at = None;
+        for _ in 0..240 {
+            z += speed * dt as f32;
+            ContactTraffic::sync(
+                &mut world,
+                &mut scripted,
+                DVec3::ZERO,
+                0.0,
+                WeatherPhysics::default(),
+                [make_target(11, z, speed)],
+            );
+            world.step_physics();
+            if world.contact_traffic.drivers.is_empty() {
+                demoted_at = Some(z);
+                break;
+            }
+        }
+        let demoted_z = demoted_at.expect("undisturbed cruising car must rejoin kinematic mode");
+        assert!(
+            demoted_z > 15.0 && demoted_z < 24.5,
+            "expected hysteresis rejoin between 15 m and 24.5 m, got z = {demoted_z:.2}"
+        );
+        assert!(world.contact_traffic.active_observations(&world).is_empty());
+
+        // 2) Off-route recovery: promote a car, displace it off-route laterally by 3 m,
+        // move player > 25 m away; once undisturbed, it returns cleanly to kinematic mode.
+        ContactTraffic::sync(
+            &mut world,
+            &mut scripted,
+            DVec3::ZERO,
+            0.0,
+            WeatherPhysics::default(),
+            [make_target(22, 3.0, 0.0)],
+        );
+        assert_eq!(world.contact_traffic.drivers.len(), 1);
+        {
+            let h = world.contact_traffic.drivers[&22].car.body;
+            let p = world.physics.bodies[h].translation();
+            world.physics.bodies[h].set_translation([p.x + 3.0, p.y, p.z].into(), true);
+        }
+        // Within 18 m, still off-route -> must remain dynamic.
+        ContactTraffic::sync(
+            &mut world,
+            &mut scripted,
+            DVec3::new(0.0, 0.0, -15.0),
+            0.0,
+            WeatherPhysics::default(),
+            [make_target(22, 3.0, 0.0)],
+        );
+        assert_eq!(world.contact_traffic.drivers.len(), 1);
+        // Past 25 m and undisturbed -> off-route recovery demotes it cleanly.
+        ContactTraffic::sync(
+            &mut world,
+            &mut scripted,
+            DVec3::new(0.0, 0.0, -30.0),
+            0.0,
+            WeatherPhysics::default(),
+            [make_target(22, 3.0, 0.0)],
+        );
+        assert!(world.contact_traffic.drivers.is_empty());
+
+        // 3) Displaced parked car survives demotion in active_observations with its size.
+        let parked = TrafficTarget {
+            model: TrafficModel::Road(VehicleModel::Sedan),
+            speed: 0.0,
+            parked: true,
+            pose: TrafficPose {
+                id: 33,
+                datum: [0.0, 0.0, 2.0],
+                yaw: 0.0,
+                pitch: 0.0,
+                chassis: TrafficChassis::Class { length: 4.85, width: 1.84 },
+            },
+        };
+        ContactTraffic::sync(&mut world, &mut scripted, DVec3::ZERO, 0.0, WeatherPhysics::default(), [parked]);
+        {
+            let h = world.contact_traffic.drivers[&33].car.body;
+            let p = world.physics.bodies[h].translation();
+            world.physics.bodies[h].set_translation([p.x + 1.5, p.y, p.z + 1.0].into(), true);
+        }
+        ContactTraffic::sync(&mut world, &mut scripted, DVec3::new(0.0, 0.0, -40.0), 0.0, WeatherPhysics::default(), [parked]);
+        assert!(world.contact_traffic.drivers.is_empty());
+        let obs = world.contact_traffic.active_observations(&world);
+        assert_eq!(obs.len(), 1);
+        assert_eq!(obs[0].0, 33);
+        assert!((obs[0].1[0] - 1.5).abs() < 0.05 && (obs[0].1[2] - 3.0).abs() < 0.05);
+        assert!((obs[0].3 - 4.85).abs() < 1e-3 && (obs[0].4 - 1.84).abs() < 1e-3);
+    }
+
+    #[test]
+    fn traffic_driver_caps_throttle_and_does_not_ram_when_blocked() {
+        let mut world = world();
+        world.load_blocking(DVec3::ZERO, crate::world::STEP_RADIUS_M);
+        let weather = WeatherPhysics::default();
+
+        // 1) Lagging far behind goal while slow (no contact yet): must cap throttle smoothly
+        // rather than flooring full throttle at t.speed + 2.0.
+        let mut driver = TrafficDriver::spawn(
+            &mut world,
+            TrafficTarget {
+                model: TrafficModel::Road(VehicleModel::Sedan),
+                speed: 0.0,
+                parked: false,
+                pose: TrafficPose {
+                    id: 1,
+                    datum: [0.0, 0.0, 0.0],
+                    yaw: 0.0,
+                    pitch: 0.0,
+                    chassis: TrafficChassis::Class { length: 4.85, width: 1.84 },
+                },
+            },
+        );
+        driver.target.pose.datum = [0.0, 0.0, 6.0];
+        driver.target.speed = 10.0;
+        driver.drive(&mut world, &weather);
+        assert!(
+            driver.car.controls.throttle <= 0.25,
+            "lagging slow car must not floor throttle, got {}",
+            driver.car.controls.throttle
+        );
+
+        // 2) Physically blocked by a stationary vehicle directly ahead: must stop without
+        // ramming/shoving the blocker even as the route cursor runs far ahead.
+        let mut blocker = Vehicle::spawn(
+            &mut world,
+            VehicleConfig { model: VehicleModel::Sedan, ..Default::default() }.spec(),
+            DVec3::new(0.0, 0.0, 5.2),
+            0.0,
+        );
+        let initial_blocker_z = blocker.datum(&world).z;
+        for step in 0..150 {
+            driver.target.pose.datum = [0.0, 0.0, 6.0 + step as f32 * 0.12];
+            driver.target.speed = 10.0;
+            driver.drive(&mut world, &weather);
+            blocker.park(&mut world);
+            world.step_physics();
+        }
+        let pushed = blocker.datum(&world).z - initial_blocker_z;
+        assert!(
+            pushed < 0.35,
+            "blocked traffic driver should not shove stationary car ahead, pushed {pushed:.3} m"
+        );
+        assert!(
+            driver.car.controls.throttle <= 0.25,
+            "blocked traffic driver throttle should stay low/zero, got {}",
+            driver.car.controls.throttle
+        );
+    }
+
+    #[test]
+    fn lagging_slow_vehicles_climb_uphill_grade_without_stalling_or_rolling_back() {
+        struct Slope(f64);
+        impl GroundProvider for Slope {
+            fn ground_y(&self, _: f64, z: f64) -> f64 {
+                self.0 * z
+            }
+        }
+        let weather = WeatherPhysics::default();
+        for (model, length, width, grade) in [
+            (TrafficModel::Road(VehicleModel::Sedan), 4.85_f32, 1.84_f32, 0.10_f64),
+            (TrafficModel::CityBus, 12.2_f32, 2.58_f32, 0.05_f64),
+        ] {
+            let mut world = CollisionWorld::new(Arc::new(Slope(grade)), Arc::new(BuildingSet::empty()), 1);
+            world.load_blocking(DVec3::ZERO, crate::world::STEP_RADIUS_M);
+            let pitch = grade.atan() as f32;
+            let mut driver = TrafficDriver::spawn(
+                &mut world,
+                TrafficTarget {
+                    model,
+                    speed: 0.0,
+                    parked: false,
+                    pose: TrafficPose {
+                        id: 1,
+                        datum: [0.0, 0.0, 0.0],
+                        yaw: 0.0,
+                        pitch,
+                        chassis: TrafficChassis::Class { length, width },
+                    },
+                },
+            );
+            // Let the suspension settle on the slope before releasing the car to climb.
+            driver.target.parked = true;
+            for _ in 0..60 {
+                driver.drive(&mut world, &weather);
+                world.step_physics();
+            }
+            driver.target.parked = false;
+            let start_z = driver.car.datum(&world).z;
+            let mut min_z = start_z;
+            for step in 0..240 {
+                let gz = (start_z + 5.0 + step as f64 * 0.12) as f32;
+                driver.target.pose.datum = [0.0, (grade * f64::from(gz)) as f32, gz];
+                driver.target.speed = 8.0;
+                driver.drive(&mut world, &weather);
+                world.step_physics();
+                min_z = min_z.min(driver.car.datum(&world).z);
+            }
+            let climbed = driver.car.datum(&world).z - start_z;
+            let end_speed = driver.car.forward_speed(&world);
+            assert!(
+                min_z >= start_z - 0.15,
+                "{model:?} on {:.0}% grade rolled back by {:.3} m",
+                grade * 100.0,
+                start_z - min_z
+            );
+            assert!(
+                climbed > 1.5 && end_speed > 0.8,
+                "{model:?} on {:.0}% grade stalled: climbed {climbed:.3} m, speed {end_speed:.3} m/s",
+                grade * 100.0
+            );
+        }
     }
 }

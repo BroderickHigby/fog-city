@@ -42,6 +42,14 @@ pub const RANGE_M: [f64; 2] = [5.0, 18.0];
 /// The lights are gathered within this far of the eye (m), by level: 1 the
 /// near street (a block and a half each way), 2 the clusters' whole reach.
 pub const REACH_M: [f64; 2] = [160.0, 300.0];
+/// (`--neon-lights`) The neon/sign lights' gather reach (m) by level 1 / 2.
+pub const NEON_REACH_M: [f64; 2] = [120.0, 220.0];
+/// (`--neon-lights`) Clamped attenuation range (m) for neon tube lights.
+pub const NEON_RANGE_M: [f64; 2] = [4.0, 11.0];
+/// (`--neon-lights`) Forward offset off the sign face (m) so light washes wall, awning and sidewalk cleanly.
+pub const NEON_OUT_OFFSET_M: f64 = 0.08;
+/// (`--neon-lights`) Gentle downward aim (rad) toward sidewalks, pedestrians, parked cars and wet asphalt.
+pub const NEON_DOWN_TILT: f64 = 0.12;
 /// The bays a light spans at most (m): a wider window takes more lights at level 2.
 pub const BAY_SPLIT_M: f64 = 2.0;
 
@@ -99,6 +107,8 @@ pub struct ShopStats {
     pub bays: usize,
     pub shops: usize,
     pub lights: usize,
+    /// (`--neon-lights`) Glowing storefront neon/sign analytical lights appended into the shop-light buffer.
+    pub neon_lights: usize,
     /// Shops by kind (`ShopKind::name`).
     pub by_kind: Vec<(&'static str, usize)>,
     /// (stage N2) Shops vacant (eo-sky `shops::vacant`, or boarded), of them
@@ -124,16 +134,36 @@ pub fn bays_of(kc: &KitCity, b: u32, streets: Option<&eo_street::StreetWorld>, f
 /// `clutter_level` (eo-kit `clutter::plan`, level 2 only): (edge, span along
 /// its basis), exactly as the kit draws them (the same plan).
 pub fn bays_and_boards(kc: &KitCity, b: u32, streets: Option<&eo_street::StreetWorld>, fallback_base: f64, clutter_level: u8) -> (Vec<Bay>, Vec<(u32, [f64; 2])>) {
+    let (bays, boards, _, _) = bays_boards_and_signs(kc, b, streets, fallback_base, clutter_level, false);
+    (bays, boards)
+}
+
+fn bays_boards_and_signs(
+    kc: &KitCity,
+    b: u32,
+    streets: Option<&eo_street::StreetWorld>,
+    fallback_base: f64,
+    clutter_level: u8,
+    want_neon: bool,
+) -> (Vec<Bay>, Vec<(u32, [f64; 2])>, Vec<eo_kit::clutter::SignLightRecord>, f64) {
     let rec = &kc.records[b as usize];
-    let Some(c) = eo_kit::pipeline::classify_loaded(rec) else { return (vec![], vec![]) };
+    let Some(c) = eo_kit::pipeline::classify_loaded(rec) else { return (vec![], vec![], vec![], fallback_base) };
     if !c.has_retail_ground {
-        return (vec![], vec![]);
+        return (vec![], vec![], vec![], fallback_base);
     }
-    let Some(planned) = eo_kit::pipeline::plan_building(rec, &kc.world, b, 0.0) else { return (vec![], vec![]) };
-    let boards: Vec<(u32, [f64; 2])> = if clutter_level >= 2 {
-        eo_kit::clutter::plan(&planned, clutter_level).boxes.iter().filter(|(k, ..)| *k == "boarding").map(|(_, e, _, bx)| (*e as u32, [bx.s0, bx.s1])).collect()
+    let Some(planned) = eo_kit::pipeline::plan_building(rec, &kc.world, b, 0.0) else { return (vec![], vec![], vec![], fallback_base) };
+    let effective_clutter = if want_neon { clutter_level.max(1) } else { clutter_level };
+    let (boards, signs) = if effective_clutter >= 2 || (want_neon && effective_clutter >= 1) {
+        let cp = eo_kit::clutter::plan(&planned, effective_clutter);
+        let boards = if clutter_level >= 2 {
+            cp.boxes.iter().filter(|(k, ..)| *k == "boarding").map(|(_, e, _, bx)| (*e as u32, [bx.s0, bx.s1])).collect()
+        } else {
+            vec![]
+        };
+        let signs = if want_neon { cp.sign_lights } else { vec![] };
+        (boards, signs)
     } else {
-        vec![]
+        (vec![], vec![])
     };
     let base_y = match streets {
         Some(sw) => {
@@ -146,7 +176,7 @@ pub fn bays_and_boards(kc: &KitCity, b: u32, streets: Option<&eo_street::StreetW
         }
         None => fallback_base,
     };
-    let Some(list) = planned.plan.extra.get("shopBays").and_then(|v| v.as_array()) else { return (vec![], boards) };
+    let Some(list) = planned.plan.extra.get("shopBays").and_then(|v| v.as_array()) else { return (vec![], boards, signs, base_y) };
     let f = |v: &serde_json::Value, k: &str| v.get(k).and_then(|x| x.as_f64());
     let mut out = vec![];
     for bay in list {
@@ -178,7 +208,7 @@ pub fn bays_and_boards(kc: &KitCity, b: u32, streets: Option<&eo_street::StreetW
             goods: shops::goods_of(kind, shop_type, text),
         });
     }
-    (out, boards)
+    (out, boards, signs, base_y)
 }
 
 /// (stage N2) Whether a bay stands behind one of the facade clutter's boards (its edge, overlapping its span).
@@ -290,6 +320,96 @@ pub fn lights_of_front(bay: &Bay, key: u32, level: u8, boarded: bool) -> Vec<Gpu
         .collect()
 }
 
+/// (`--neon-lights`) Convert glowing clutter signs (`SignLightRecord`) on one building into
+/// `GpuShopLight` entries appended into the shared `sky-shop-lights` GPU storage buffer.
+/// Dual-sided projecting blade signs emit two opposite-normal entries. Signs over boarded-up
+/// shop fronts are omitted.
+pub fn sign_lights_of(records: &[eo_kit::clutter::SignLightRecord], base_y: f64, building_key: u32, boards: &[(u32, [f64; 2])]) -> Vec<GpuShopLight> {
+    use eo_kit::clutter::SignLightKind;
+    let mut out = Vec::with_capacity(records.len() * 2);
+    let (c_tilt, s_tilt) = (NEON_DOWN_TILT.cos(), NEON_DOWN_TILT.sin());
+    for rec in records {
+        if boards.iter().any(|(e, s)| *e == rec.edge && s[0] < rec.span[1] - 0.05 && s[1] > rec.span[0] + 0.05) {
+            continue;
+        }
+        let raw = rec.color_rgb;
+        let lum = (0.2126 * raw[0] + 0.7152 * raw[1] + 0.0722 * raw[2]).max(0.18);
+        let colour = [raw[0] / lum, raw[1] / lum, raw[2] / lum];
+        let area_raw = (rec.size[0] as f64 * rec.size[1] as f64).max(0.12);
+        let (area, candela, range, gpu_kind) = match rec.kind {
+            SignLightKind::NeonBlade => {
+                let a = area_raw.clamp(0.25, 2.8);
+                let cd = (110.0 + 75.0 * a.sqrt()).clamp(95.0, 220.0);
+                let r = (cd / FLOOR_LUX).sqrt().clamp(5.5, NEON_RANGE_M[1]);
+                (a, cd, r, SIGN_NEON_GPU_KIND)
+            }
+            SignLightKind::NeonFascia => {
+                let a = area_raw.clamp(0.30, 3.5);
+                let cd = (105.0 + 70.0 * a.sqrt()).clamp(90.0, 210.0);
+                let r = (cd / FLOOR_LUX).sqrt().clamp(5.0, NEON_RANGE_M[1]);
+                (a, cd, r, SIGN_NEON_GPU_KIND)
+            }
+            SignLightKind::WindowNeon => {
+                let a = area_raw.clamp(0.12, 0.85);
+                let cd = (60.0 + 55.0 * a.sqrt()).clamp(60.0, 125.0);
+                let r = (cd / FLOOR_LUX).sqrt().clamp(NEON_RANGE_M[0], 8.5);
+                (a, cd, r, SIGN_NEON_GPU_KIND)
+            }
+            SignLightKind::Lightbox => {
+                let a = area_raw.clamp(0.25, 3.0);
+                let cd = (38.0 + 28.0 * a.sqrt()).clamp(35.0, 85.0);
+                let r = (cd / FLOOR_LUX).sqrt().clamp(3.8, 7.8);
+                (a, cd, r, SIGN_BOX_GPU_KIND)
+            }
+        };
+        let key = building_key.wrapping_mul(2654435761) ^ rec.schedule_hash;
+        let h01 = ((key >> 8) & 0xffff) as f64 / 65535.0;
+        // Lively SF evening/night hours (most bars/diners/neon signs open past 22:00-02:00, ~18% 24h, ~12% early close).
+        let (open, span, security) = if matches!(rec.kind, SignLightKind::Lightbox) {
+            if h01 < 0.15 {
+                (0.0, 24.0, 0.25)
+            } else if h01 < 0.80 {
+                (10.0 + (h01 * 7.0), 13.0, 0.12)
+            } else {
+                (9.0, 11.5, 0.0)
+            }
+        } else if h01 < 0.20 {
+            (0.0, 24.0, 0.25)
+        } else if h01 < 0.88 {
+            (15.0 + (h01 * 3.5), 11.5, 0.18)
+        } else {
+            (10.0, 10.5, 0.10)
+        };
+        let emit_side = |out: &mut Vec<GpuShopLight>, n: [f64; 3]| {
+            let nl = n[0].hypot(n[2]).max(1e-9);
+            let (nx, nz) = (n[0] / nl, n[2] / nl);
+            let pos = [
+                (rec.pos[0] + nx * NEON_OUT_OFFSET_M) as f32,
+                (rec.pos[1] + base_y) as f32,
+                (rec.pos[2] + nz * NEON_OUT_OFFSET_M) as f32,
+            ];
+            let dir = [(nx * c_tilt) as f32, (-s_tilt) as f32, (nz * c_tilt) as f32];
+            out.push(GpuShopLight {
+                pos,
+                range: range as f32,
+                colour,
+                candela: candela as f32,
+                dir,
+                area: area as f32,
+                open: open as f32,
+                span: span as f32,
+                security: security as f32,
+                kind: gpu_kind,
+            });
+        };
+        emit_side(&mut out, rec.normal);
+        if let Some(bn) = rec.back_normal {
+            emit_side(&mut out, bn);
+        }
+    }
+    out
+}
+
 /// Every kit-drawn shop window's lights (`level` 1 or 2), planned on
 /// `threads` worker threads. The kit's floors stand on `set.streets` (else
 /// the footprint's lowest ground, as the kit's own fallback).
@@ -306,10 +426,21 @@ pub fn build_with_fronts(kc: &KitCity, set: &KitSet, level: u8, threads: usize) 
     build_with_fronts_walk(kc, set, level, threads, true)
 }
 
+/// `build_with_fronts`, optionally concatenating analytical neon/sign local lights
+/// (`--neon-lights`, tagged with `SIGN_NEON_GPU_KIND` / `SIGN_BOX_GPU_KIND`) into
+/// the same GPU buffer. Works even when `level == 0 && neon == true`.
+pub fn build_with_fronts_and_neon(kc: &KitCity, set: &KitSet, level: u8, neon: bool, threads: usize) -> (Vec<GpuShopLight>, Vec<Front>, ShopStats) {
+    build_with_fronts_inner(kc, set, level, neon, threads, true)
+}
+
 /// `build_with_fronts`, the buildings visited by place (`by_place`, what it
 /// does) or in index order (the walk before it; tests compare the two).
 #[doc(hidden)]
 pub fn build_with_fronts_walk(kc: &KitCity, set: &KitSet, level: u8, threads: usize, walk_by_place: bool) -> (Vec<GpuShopLight>, Vec<Front>, ShopStats) {
+    build_with_fronts_inner(kc, set, level, false, threads, walk_by_place)
+}
+
+fn build_with_fronts_inner(kc: &KitCity, set: &KitSet, level: u8, neon: bool, threads: usize, walk_by_place: bool) -> (Vec<GpuShopLight>, Vec<Front>, ShopStats) {
     let t = std::time::Instant::now();
     let clutter_level = eo_kit::clutter::level();
     let candidates: Vec<u32> = (0..kc.records.len() as u32).filter(|&b| set.building_group.get(b as usize).is_some_and(|g| *g != NO_GROUP)).collect();
@@ -323,7 +454,8 @@ pub fn build_with_fronts_walk(kc: &KitCity, set: &KitSet, level: u8, threads: us
     // candidate order, so the output is the same.
     let order = if walk_by_place { by_place(kc, &candidates) } else { (0..candidates.len()).collect() };
     let next = std::sync::atomic::AtomicUsize::new(0);
-    let done: Vec<Vec<(usize, Vec<(Bay, bool)>)>> = std::thread::scope(|s| {
+    type WorkerItem = (usize, Vec<(Bay, bool)>, Vec<GpuShopLight>);
+    let done: Vec<Vec<WorkerItem>> = std::thread::scope(|s| {
         let hs: Vec<_> = (0..threads.max(1).min(order.len().max(1)))
             .map(|_| {
                 s.spawn(|| {
@@ -339,10 +471,21 @@ pub fn build_with_fronts_walk(kc: &KitCity, set: &KitSet, level: u8, threads: us
                             if !eo_kit::pipeline::classify_loaded(&kc.records[b as usize]).is_some_and(|c| c.has_retail_ground) {
                                 continue;
                             }
-                            let (list, boards) = bays_and_boards(kc, b, set.streets.as_deref(), set.base_y[b as usize] as f64, clutter_level);
+                            let (list, boards, signs, base_y) = bays_boards_and_signs(kc, b, set.streets.as_deref(), set.base_y[b as usize] as f64, clutter_level, neon);
                             // a board covers its whole tenancy: every bay of a shop with one boarded bay is boarded.
                             let shut: std::collections::BTreeSet<u32> = list.iter().filter(|bay| boarded(bay, &boards)).map(|bay| bay.tenancy).collect();
-                            out.push((k, list.into_iter().map(|bay| (bay, shut.contains(&bay.tenancy))).collect()));
+                            let bkey = shops::shop_key(&kc.records[b as usize].id, 0);
+                            let neon_lights = if neon && !signs.is_empty() {
+                                sign_lights_of(&signs, base_y, bkey, &boards)
+                            } else {
+                                vec![]
+                            };
+                            let bays_out = if level > 0 {
+                                list.into_iter().map(|bay| (bay, shut.contains(&bay.tenancy))).collect()
+                            } else {
+                                vec![]
+                            };
+                            out.push((k, bays_out, neon_lights));
                         }
                     }
                     out
@@ -351,20 +494,19 @@ pub fn build_with_fronts_walk(kc: &KitCity, set: &KitSet, level: u8, threads: us
             .collect();
         hs.into_iter().map(|h| h.join().unwrap_or_default()).collect()
     });
-    let mut in_order: Vec<Option<Vec<(Bay, bool)>>> = vec![None; candidates.len()];
-    for (k, bays) in done.into_iter().flatten() {
-        in_order[k] = Some(bays);
+    let mut in_order: Vec<Option<(Vec<(Bay, bool)>, Vec<GpuShopLight>)>> = vec![None; candidates.len()];
+    for (k, bays, nls) in done.into_iter().flatten() {
+        in_order[k] = Some((bays, nls));
     }
-    // (the buildings planned: the ones with a retail ground floor)
-    let parts = [(in_order.iter().flatten().flatten().copied().collect::<Vec<(Bay, bool)>>(), in_order.iter().filter(|b| b.is_some()).count())];
     let mut st = ShopStats::default();
     let mut lights = vec![];
+    let mut neon_all = vec![];
     let mut kinds: std::collections::BTreeMap<ShopKind, usize> = Default::default();
     let mut shops_seen: std::collections::BTreeSet<(u32, u32)> = Default::default();
     let mut buildings: std::collections::BTreeSet<u32> = Default::default();
     let mut all: Vec<(Bay, bool, u32)> = vec![];
-    for (bays, planned) in parts {
-        st.planned += planned;
+    for (bays, nls) in in_order.into_iter().flatten() {
+        st.planned += 1;
         for (bay, shut) in bays {
             st.bays += 1;
             buildings.insert(bay.building);
@@ -375,8 +517,11 @@ pub fn build_with_fronts_walk(kc: &KitCity, set: &KitSet, level: u8, threads: us
             lights.extend(lights_of_front(&bay, key, level, shut));
             all.push((bay, shut, key));
         }
+        neon_all.extend(nls);
     }
-    let fronts = fronts_of(&all, |b| set.building_group[b as usize]);
+    st.neon_lights = neon_all.len();
+    lights.extend(neon_all);
+    let fronts = if level > 0 { fronts_of(&all, |b| set.building_group[b as usize]) } else { vec![] };
     st.with_bays = buildings.len();
     st.shops = shops_seen.len();
     st.lights = lights.len();
@@ -677,11 +822,20 @@ pub fn census() -> Option<ShopStats> {
 pub const INTERIOR_TUBE_Z_KIND: u32 = 0x8001;
 pub const INTERIOR_TUBE_X_KIND: u32 = 0x8002;
 pub const INTERIOR_TUBE_Y_KIND: u32 = 0x8003;
+/// (`--neon-lights`) `GpuShopLight::kind` markers for glowing storefront neon signs and backlit
+/// lightboxes concatenated into `sky-shop-lights` (gathered into `lt_frame` as `NEON_LIGHT_KIND = 9`).
+pub const SIGN_NEON_GPU_KIND: u32 = 0x4000;
+pub const SIGN_BOX_GPU_KIND: u32 = 0x4001;
 
 /// (`--supermarket`) Whether a light is one of the market's practicals (lit all day, aimed
 /// down), not a shop window's (sky_lights.wgsl `lights_shops` tells them apart the same way).
 pub fn is_interior(l: &GpuShopLight) -> bool {
     l.span >= 24.0 && l.dir[1] < -0.5
+}
+
+/// (`--neon-lights`) Whether a `GpuShopLight` record is a glowing storefront neon/lightbox sign.
+pub fn is_neon_sign(l: &GpuShopLight) -> bool {
+    l.kind == SIGN_NEON_GPU_KIND || l.kind == SIGN_BOX_GPU_KIND
 }
 
 pub fn reach_m(level: u8) -> f64 {
@@ -701,11 +855,11 @@ pub const SKY_SHOPS_FAR: u32 = 1 << 16;
 /// lights' reach, and gives way to the rooms' own rule over the rest (rooms.wgsl).
 pub const ROOM_FADE_FROM: f64 = 0.8;
 
-/// The WGSL constants of the shop lights (sky_lights.wgsl, rooms.wgsl).
+/// The WGSL constants of the shop lights and neon sign lights (sky_lights.wgsl, sky_light.wgsl, rooms.wgsl, light_shadow.wgsl).
 pub fn wgsl() -> String {
     format!(
-        "\n// generated by shop_lights.rs wgsl\nconst SHOP_KIND: u32 = {SHOP_LIGHT_KIND}u;\nconst SKY_SHOPS: u32 = {SKY_SHOPS}u;\nconst SKY_SHOPS_FAR: u32 = {SKY_SHOPS_FAR}u;\nconst SHOP_REACH_NEAR: f32 = {:.1};\nconst SHOP_REACH_FAR: f32 = {:.1};\nconst SHOP_ROOM_FADE: f32 = {ROOM_FADE_FROM:.3};\n",
-        REACH_M[0], REACH_M[1]
+        "\n// generated by shop_lights.rs wgsl\nconst SHOP_KIND: u32 = {SHOP_LIGHT_KIND}u;\nconst NEON_KIND: u32 = {NEON_LIGHT_KIND}u;\nconst SHOP_NEON_KIND: u32 = {SIGN_NEON_GPU_KIND}u;\nconst SHOP_BOX_KIND: u32 = {SIGN_BOX_GPU_KIND}u;\nconst SKY_SHOPS: u32 = {SKY_SHOPS}u;\nconst SKY_SHOPS_FAR: u32 = {SKY_SHOPS_FAR}u;\nconst SHOP_REACH_NEAR: f32 = {:.1};\nconst SHOP_REACH_FAR: f32 = {:.1};\nconst NEON_REACH_NEAR: f32 = {:.1};\nconst NEON_REACH_FAR: f32 = {:.1};\nconst SHOP_ROOM_FADE: f32 = {ROOM_FADE_FROM:.3};\n",
+        REACH_M[0], REACH_M[1], NEON_REACH_M[0], NEON_REACH_M[1]
     )
 }
 
@@ -768,9 +922,73 @@ pub fn rooms_wgsl() -> String {
 /// window's lobe, as kind 3; sky_fx draws no lens or pool for it, the lamp
 /// shadows give it no map, lit_fog.wgsl lights the fog round it every way).
 pub const SHOP_LIGHT_KIND: u32 = 4;
+/// (`--neon-lights`) The frame list's kind of a glowing storefront neon/sign light
+/// (after `REAR_LAMP_KIND = 8`; sky_light.wgsl shades it as a wide soft rect/line area lobe
+/// with SSAO occlusion, sky_streaks.wgsl prioritizes it for colored wet-asphalt reflection trails).
+pub const NEON_LIGHT_KIND: u32 = 9;
 
 #[cfg(test)]
 mod tests {
+    /// (`--neon-lights`) Glowing sign records convert into dual-sided blade & single-sided fascia/window
+    /// neon lights cleanly, respect boarded fronts, stay out of interior practical classification, and
+    /// emit the exact `NEON_KIND = 9u` WGSL constants.
+    #[test]
+    fn neon_sign_records_become_gpu_lights_and_match_wgsl_constants() {
+        use eo_kit::clutter::{SignLightKind, SignLightRecord};
+        let recs = vec![
+            SignLightRecord {
+                pos: [10.0, 3.5, 20.0],
+                normal: [0.0, 0.0, 1.0],
+                back_normal: None,
+                color_rgb: [1.0, 0.16, 0.58],
+                size: [2.2, 0.6],
+                edge: 1,
+                span: [1.0, 3.2],
+                schedule_hash: 17,
+                kind: SignLightKind::NeonFascia,
+            },
+            SignLightRecord {
+                pos: [12.0, 4.8, 20.5],
+                normal: [1.0, 0.0, 0.0],
+                back_normal: Some([-1.0, 0.0, 0.0]),
+                color_rgb: [0.08, 0.92, 0.88],
+                size: [0.7, 1.4],
+                edge: 1,
+                span: [4.0, 4.2],
+                schedule_hash: 29,
+                kind: SignLightKind::NeonBlade,
+            },
+            // Boarded front -> must be skipped
+            SignLightRecord {
+                pos: [15.0, 2.2, 20.0],
+                normal: [0.0, 0.0, 1.0],
+                back_normal: None,
+                color_rgb: [1.0, 0.12, 0.10],
+                size: [0.7, 0.35],
+                edge: 2,
+                span: [0.5, 1.2],
+                schedule_hash: 31,
+                kind: SignLightKind::WindowNeon,
+            },
+        ];
+        let lights = super::sign_lights_of(&recs, 12.0, 99, &[(2, [0.0, 2.0])]);
+        assert_eq!(lights.len(), 3, "1 fascia + 2 blade sides; boarded window skipped");
+        assert!((lights[0].pos[1] - 15.5).abs() < 1e-4, "lifted by base_y");
+        assert!(lights[0].pos[2] > 20.05, "offset outward along normal");
+        assert!((lights[1].dir[0] + lights[2].dir[0]).abs() < 1e-5, "dual-sided blade aims opposite ways");
+        for l in &lights {
+            assert!(super::is_neon_sign(l));
+            assert!(!super::is_interior(l), "24h neon sign must never be treated as a supermarket ceiling light");
+            assert!(l.candela >= 60.0 && l.candela <= 220.0, "neon candela: {}", l.candela);
+            assert!(l.range >= 4.0 && l.range <= 11.0, "neon range: {}", l.range);
+            let lum = 0.2126 * l.colour[0] + 0.7152 * l.colour[1] + 0.0722 * l.colour[2];
+            assert!((lum - 1.0).abs() < 1e-3, "unit luminance colour: {lum}");
+        }
+        let w = super::wgsl();
+        assert!(w.contains(&format!("const NEON_KIND: u32 = {}u;", super::NEON_LIGHT_KIND)));
+        assert!(w.contains(&format!("const SHOP_NEON_KIND: u32 = {}u;", super::SIGN_NEON_GPU_KIND)));
+        assert!(w.contains(&format!("const SHOP_BOX_KIND: u32 = {}u;", super::SIGN_BOX_GPU_KIND)));
+    }
     /// The market's tube kinds, and how its practicals are told from shop windows, are the gather's.
     #[test]
     fn the_interior_tube_kinds_are_the_gathers() {

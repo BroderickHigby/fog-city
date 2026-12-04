@@ -215,3 +215,264 @@ fn render_thread_commands_are_cheap() {
     eprintln!("64 updates a frame: {per_frame_us:.1} us (render thread side plus draining)");
     assert!(per_frame_us < 500.0);
 }
+
+/// Welch-averaged power spectral density (linear power per frequency bin) of the left channel over `freqs_hz`.
+fn band_psd(stereo: &[f32], rate: u32, freqs_hz: &[f32]) -> f32 {
+    let mono: Vec<f32> = stereo.iter().step_by(2).copied().collect();
+    let win_n = 4096usize.min(mono.len());
+    let hop = (win_n / 2).max(1);
+    let inv_n = 1.0 / win_n as f32;
+    let hann: Vec<f64> = (0..win_n).map(|i| (0.5 - 0.5 * (std::f32::consts::TAU * i as f32 * inv_n).cos()) as f64).collect();
+    let mut sum = 0.0f64;
+    let mut blocks = 0usize;
+    let mut off = 0usize;
+    while off + win_n <= mono.len() {
+        let x = &mono[off..off + win_n];
+        for &f in freqs_hz {
+            let w = std::f64::consts::TAU * f as f64 / rate as f64;
+            let (mut re, mut im) = (0.0f64, 0.0f64);
+            for i in 0..win_n {
+                let v = x[i] as f64 * hann[i];
+                let a = w * i as f64;
+                re += v * a.cos();
+                im -= v * a.sin();
+            }
+            sum += (re * re + im * im) / (win_n as f64 * win_n as f64);
+        }
+        blocks += 1;
+        off += hop;
+    }
+    (sum / (freqs_hz.len() * blocks).max(1) as f64) as f32
+}
+
+/// Power-weighted spectral centroid of the left channel over `[f_lo, f_hi]`.
+fn spectral_centroid(stereo: &[f32], rate: u32, f_lo: f32, f_hi: f32, step_hz: f32) -> f32 {
+    let mono: Vec<f32> = stereo.iter().step_by(2).copied().collect();
+    let n = mono.len().min(16_384);
+    let x = &mono[mono.len() - n..];
+    let inv_n = 1.0 / n as f32;
+    let (mut num, mut den) = (0.0f64, 0.0f64);
+    let mut f = f_lo;
+    while f <= f_hi {
+        let w = std::f32::consts::TAU * f / rate as f32;
+        let (mut re, mut im) = (0.0f64, 0.0f64);
+        for (i, &s) in x.iter().enumerate() {
+            let win = 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 * inv_n).cos();
+            let v = (s * win) as f64;
+            let a = (w * i as f32) as f64;
+            re += v * a.cos();
+            im -= v * a.sin();
+        }
+        let p = re * re + im * im;
+        num += f as f64 * p;
+        den += p;
+        f += step_hz;
+    }
+    if den > 0.0 { (num / den) as f32 } else { 0.0 }
+}
+
+fn stereo_lufs(stereo: &[f32], rate: u32) -> f32 {
+    let mut e = ebur128::EbuR128::new(2, rate, ebur128::Mode::I).unwrap();
+    e.add_frames_f32(stereo).unwrap();
+    e.loudness_global().unwrap() as f32
+}
+
+#[test]
+fn tire_noise_matches_bank_loop_loudness_and_rolls_off_surf_bass() {
+    let play_noise = |rate: u32, lowpass_hz: f32, pitch: f32| {
+        let bank = Arc::new(Bank::empty());
+        let (mut e, mut off) = Engine::offline(bank, rate);
+        e.play(Play {
+            source: Source::Noise { seed: 0x1234_5678 },
+            bus: Bus::Traffic,
+            priority: 3,
+            gain: 1.0,
+            pitch,
+            pan: 0.0,
+            spatial: None,
+            fade_in_s: 0.0,
+            lowpass_hz,
+        });
+        let mut v = vec![];
+        off.render(&mut v, (2.2 * rate as f32) as usize);
+        v[(0.2 * rate as f32) as usize * 2..].to_vec()
+    };
+
+    let dry = play_noise(RATE, 2_300.0, 1.0);
+    assert!(dry.iter().all(|x| x.is_finite() && x.abs() < 0.5));
+    let lufs = stereo_lufs(&dry, RATE);
+    eprintln!("dry tire noise at gain=1.0: {lufs:.2} LUFS (target -24.0 LUFS)");
+    assert!((lufs - (-24.0)).abs() < 1.0, "expected ~-24 LUFS, got {lufs:.2} LUFS");
+
+    // Spectral shape: rubber cavity/tread/contact (215-950 Hz) dominates over surf sub-bass
+    // (45-120 Hz) and dry high hiss (3.5-6.5 kHz).
+    let bass = band_psd(&dry, RATE, &[45.0, 65.0, 85.0, 105.0, 120.0]);
+    let tire_band = band_psd(&dry, RATE, &[215.0, 410.0, 585.0, 920.0]);
+    let spray_dry = band_psd(&dry, RATE, &[3500.0, 4500.0, 5500.0, 6500.0]);
+    let bass_vs_tire_db = 10.0 * (bass / tire_band).log10();
+    let dry_high_vs_tire_db = 10.0 * (spray_dry / tire_band).log10();
+    eprintln!("dry spectrum: surf bass vs tire = {bass_vs_tire_db:+.1} dB, dry high vs tire = {dry_high_vs_tire_db:+.1} dB");
+    assert!(bass_vs_tire_db < -10.0, "sub-bass too loud (ocean surf): {bass_vs_tire_db:+.1} dB");
+    assert!(dry_high_vs_tire_db < -15.0, "dry high hiss too loud: {dry_high_vs_tire_db:+.1} dB");
+
+    // Opening lowpass past 2.6 kHz (wet asphalt) engages the high-frequency water spray band.
+    let wet = play_noise(RATE, 6_800.0, 1.0);
+    let spray_wet = band_psd(&wet, RATE, &[3500.0, 4500.0, 5500.0, 6500.0]);
+    let wet_boost_db = 10.0 * (spray_wet / spray_dry).log10();
+    eprintln!("wet spray boost (3.5-6.5 kHz): {wet_boost_db:+.1} dB");
+    assert!(wet_boost_db > 6.0, "wet road should lift high-frequency spray: {wet_boost_db:+.1} dB");
+
+    // Level invariance across output sample rates (44.1 kHz, 48 kHz, 96 kHz).
+    for sr in [44_100u32, 96_000] {
+        let other = play_noise(sr, 2_300.0, 1.0);
+        let lufs_other = stereo_lufs(&other, sr);
+        assert!((lufs_other - lufs).abs() < 1.5, "{sr} Hz loudness drifted: {lufs_other:.2} vs {lufs:.2}");
+    }
+}
+
+#[test]
+fn tire_noise_shifts_spectrum_with_doppler() {
+    let run = |vel: [f32; 3]| {
+        let bank = Arc::new(Bank::empty());
+        let (mut e, mut off) = Engine::offline(bank, RATE);
+        e.send(eo_audio::Cmd::Listener(Listener::default()));
+        e.play(Play {
+            source: Source::Noise { seed: 0x5eed },
+            bus: Bus::Traffic,
+            priority: 5,
+            gain: 1.0,
+            pitch: 1.0,
+            pan: 0.0,
+            spatial: Some(Spatial { pos: [0.0, 0.0, -30.0], vel, falloff: Falloff::new(3.0, 200.0, 1.0), doppler: 1.0 }),
+            fade_in_s: 0.0,
+            lowpass_hz: 2_300.0,
+        });
+        let v = render(&mut off, 1.5);
+        spectral_centroid(&v[v.len() / 3..], RATE, 150.0, 1_400.0, 15.0)
+    };
+    let toward = run([0.0, 0.0, 25.0]);
+    let away = run([0.0, 0.0, -25.0]);
+    eprintln!("tire noise Doppler centroid: approaching {toward:.1} Hz, receding {away:.1} Hz");
+    assert!(toward > away * 1.07, "expected approaching tire spectrum brighter than receding: {toward:.1} vs {away:.1}");
+}
+
+#[test]
+fn looping_clip_starts_inside_its_steady_loop_region() {
+    // First 0.5 s is silence (simulating a pre-loop intro), followed by a 0.5 s steady 300 Hz loop.
+    let mut data = vec![0i16; (RATE / 2) as usize];
+    data.extend(sine(300.0, 0.5, 0.5, RATE));
+    let mut c = clip("engine_car", data, RATE);
+    c.loop_region = Some([RATE / 2, RATE, RATE / 20]);
+    let bank = Arc::new(Bank::from_clips(vec![c]));
+    let (mut e, mut off) = Engine::offline(bank, RATE);
+    e.play(two_d(0, 1.0, 0.0));
+    let v = render(&mut off, 0.2);
+    // Steady tone must be audible right away, skipping the 0.5 s silent intro.
+    assert!(rms(&v[v.len() / 4..], 0) > 0.15, "pre-loop silence was played instead of steady loop region");
+}
+
+#[test]
+fn passing_car_stays_engine_led_and_does_not_hit_limiter() {
+    use eo_audio::city::{Car, CityInput, Director, Menu, Place, PlayerAudio, Weather, role};
+
+    // Build a -24 LUFS synthetic engine loop (RMS = 0.0631 => sine amplitude = 0.0892).
+    let engine_clip = Clip {
+        id: "test-engine".into(),
+        role: role::ENGINE_CAR.into(),
+        rate: RATE,
+        frames: RATE * 2,
+        gain: 1.0,
+        data: Some(sine(140.0, 2.0, 0.0892, RATE).into()),
+        path: Default::default(),
+        channels: 1,
+        slices: vec![],
+        loop_region: Some([0, RATE * 2, 0]),
+        lufs: -24.0,
+    };
+
+    let run_passby = |with_engine: bool| {
+        let bank = Arc::new(if with_engine { Bank::from_clips(vec![engine_clip.clone()]) } else { Bank::empty() });
+        let (mut engine, mut off) = Engine::offline(bank, RATE);
+        let mut dir = Director::new(7);
+        let listener = Listener::default();
+        let mut pcm = vec![];
+        let dt = 1.0 / 60.0f32;
+        // Single sedan cruising at 12 m/s (~27 mph) 4 m beside the listener, from -36 m to +36 m.
+        for frame in 0..360 {
+            let z = -36.0 + 12.0 * frame as f32 * dt;
+            let car = Car { id: 1, pos: [4.0, 0.6, z], vel: [0.0, 0.0, 12.0], speed: 12.0, kind: 0, horn: false };
+            let inp = CityInput {
+                dt,
+                listener,
+                player: PlayerAudio::None,
+                cars: std::slice::from_ref(&car),
+                walkers_near: 0.0,
+                weather: Weather::default(),
+                hour: 12.0,
+                place: Place::default(),
+                ui: 0,
+                menu: Menu::None,
+                volume: 1.0,
+            };
+            dir.frame(&mut engine, &inp);
+            off.render(&mut pcm, (RATE / 60) as usize);
+        }
+        // Measure the 0.5 s window around closest approach (frame 165..195).
+        let mid_lo = (165 * (RATE / 60) as usize) * 2;
+        let mid_hi = (195 * (RATE / 60) as usize) * 2;
+        let mid = &pcm[mid_lo..mid_hi];
+        let r = (rms(mid, 0).hypot(rms(mid, 1))) * std::f32::consts::FRAC_1_SQRT_2;
+        let limited = engine.stats.limited_frames.load(std::sync::atomic::Ordering::Relaxed);
+        (r, limited)
+    };
+
+    let (road_only, road_limited) = run_passby(false);
+    let (both, both_limited) = run_passby(true);
+    let engine_est = (both * both - road_only * road_only).max(1e-12).sqrt();
+    let ratio_db = 20.0 * (road_only / engine_est).log10();
+    eprintln!("12 m/s 4 m dry pass-by: road={:.1} dBFS, engine={:.1} dBFS (road - engine = {:+.1} dB), limited={both_limited}",
+        20.0 * road_only.log10(), 20.0 * engine_est.log10(), ratio_db);
+    assert_eq!(road_limited, 0);
+    assert_eq!(both_limited, 0, "single passing car should never engage the master limiter");
+    assert!(road_only > 0.005, "tire noise should remain audible up close ({road_only})");
+    assert!(ratio_db < -4.0, "at 27 mph dry, tire noise must sit cleanly below the engine: {ratio_db:+.1} dB");
+
+    // Busy street: 14 moving sedans along a street stay cleanly mixed without engaging the limiter.
+    let bank = Arc::new(Bank::from_clips(vec![engine_clip]));
+    let (mut engine, mut off) = Engine::offline(bank, RATE);
+    let mut dir = Director::new(11);
+    let listener = Listener::default();
+    let dt = 1.0 / 60.0f32;
+    let mut pcm = vec![];
+    for frame in 0..120 {
+        let t = frame as f32 * dt;
+        let cars: Vec<Car> = (0..14u32)
+            .map(|i| {
+                let z = -40.0 + i as f32 * 8.0 + 12.0 * t;
+                Car { id: i + 1, pos: [4.5 + (i % 2) as f32 * 3.5, 0.6, z], vel: [0.0, 0.0, 12.0], speed: 12.0, kind: (i % 4) as u8, horn: false }
+            })
+            .collect();
+        let inp = CityInput {
+            dt,
+            listener,
+            player: PlayerAudio::None,
+            cars: &cars,
+            walkers_near: 0.0,
+            weather: Weather::default(),
+            hour: 12.0,
+            place: Place::default(),
+            ui: 0,
+            menu: Menu::None,
+            volume: 1.0,
+        };
+        dir.frame(&mut engine, &inp);
+        off.render(&mut pcm, (RATE / 60) as usize);
+    }
+    let busy_limited = engine.stats.limited_frames.load(std::sync::atomic::Ordering::Relaxed);
+    let busy_rms = rms(&pcm[pcm.len() / 2..], 0).hypot(rms(&pcm[pcm.len() / 2..], 1)) * std::f32::consts::FRAC_1_SQRT_2;
+    let busy_load_pct = engine.stats.load() * 100.0;
+    eprintln!("14-car busy street (12 m/s dry): rms={:.1} dBFS, limited={busy_limited}, mixer load={busy_load_pct:.2}%", 20.0 * busy_rms.log10());
+    assert_eq!(busy_limited, 0, "14 cars on a dry street should not slam the limiter");
+    assert!(busy_rms > 0.01 && busy_rms < 0.35, "busy street mix out of expected range: {busy_rms}");
+    assert!(busy_load_pct < 10.0, "mixer load too high for 14 cars: {busy_load_pct:.2}%");
+}

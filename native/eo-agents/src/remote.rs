@@ -235,13 +235,17 @@ impl RemoteBody {
     }
 }
 
-/// A player's emote byte (`eo_net::presence::Emote`, wire values 1..4) as a standing family.
+/// A player's emote byte (`eo_net::presence::Emote`, wire values 1..8) as a standing family.
 pub fn emote_family(wire: u8) -> Option<Family> {
     match wire & 0x0F {
         1 => Some(Family::Wave),
         2 => Some(Family::Point),
         3 => Some(Family::Sit),
         4 => Some(Family::Photo),
+        5 => Some(Family::LieBack),
+        6 => Some(Family::LieSide),
+        7 => Some(Family::LieStomach),
+        8 => Some(Family::SitLounge),
         _ => None,
     }
 }
@@ -284,5 +288,10 @@ mod tests {
         assert!(c.stepping_turn, "a 3 rad/s turn steps (rate {})", c.yaw_rate);
         assert_eq!(emote_family(1), Some(Family::Wave));
         assert_eq!(emote_family(0x34), Some(Family::Photo));
+        assert_eq!(emote_family(5), Some(Family::LieBack));
+        assert_eq!(emote_family(0x26), Some(Family::LieSide));
+        assert_eq!(emote_family(7), Some(Family::LieStomach));
+        assert_eq!(emote_family(0x18), Some(Family::SitLounge));
+        assert_eq!(emote_family(9), None);
     }
 }

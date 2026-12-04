@@ -131,7 +131,7 @@ pub struct CityInput<'a> {
     pub place: Place,
     pub ui: u32,
     pub menu: Menu,
-    /// Master volume x the sound-effects mix (settings).
+    /// Global mixer master volume.
     pub volume: f32,
 }
 
@@ -432,6 +432,10 @@ pub struct DirectorStats {
     pub cable_s: f32,
 }
 
+const CITY_BUSES: [Bus; Bus::Radio as usize] = [
+    Bus::Ambience, Bus::Traffic, Bus::Footsteps, Bus::Effects, Bus::Ui,
+];
+
 pub struct Director {
     rng: Rng,
     time: f64,
@@ -459,11 +463,16 @@ pub struct Director {
     ui_t: f64,
     last_pos: Option<[f32; 3]>,
     vel: [f32; 3],
-    /// The world buses and master last sent.
-    sent: (f32, f32),
+    sfx_gain: f32,
+    /// Last gain queued for each city bus and the master.
+    bus_sent: [f32; CITY_BUSES.len()],
+    master_sent: f32,
     pub stats: DirectorStats,
     /// (`--audio-cues`) the world's cues (cues.rs); None without it.
     pub cues: Option<Box<crate::cues::WorldCues>>,
+    /// How often the unseen pigeons call, of the usual (1). `--pigeons` lowers it:
+    /// the flocks on the ground coo where they are (animals.rs).
+    pub pigeon_calls: f32,
 }
 
 impl Director {
@@ -495,9 +504,12 @@ impl Director {
             ui_t: -1.0,
             last_pos: None,
             vel: [0.0; 3],
-            sent: (-1.0, -1.0),
+            sfx_gain: 1.0,
+            bus_sent: [-1.0; CITY_BUSES.len()],
+            master_sent: -1.0,
             stats: DirectorStats::default(),
             cues: None,
+            pigeon_calls: 1.0,
         };
         d.siren_t = d.rng.wait(90.0);
         d.streetcar_t = d.rng.wait(40.0);
@@ -510,6 +522,11 @@ impl Director {
     /// (`--audio-cues`) Play the world's cues (cues.rs) from now on.
     pub fn enable_cues(&mut self) {
         self.cues.get_or_insert_with(Default::default);
+    }
+
+    /// Set the city and interface sound-effects gain, independent of the radio.
+    pub fn set_sfx_gain(&mut self, gain: f32) {
+        self.sfx_gain = gain.clamp(0.0, 1.0).max(0.0);
     }
 
     fn pick(&mut self, bank: &Bank, role: &str) -> Option<ClipId> {
@@ -558,18 +575,22 @@ impl Director {
         self.last_pos = Some(l.pos);
         l.vel = self.vel;
         e.send(crate::Cmd::Listener(l));
-        // Buses: the world ducks under the pause menu, goes under the title.
-        let world = match inp.menu {
+        // The pause menu ducks world sounds and the title silences them.
+        let world = self.sfx_gain * match inp.menu {
             Menu::None => 1.0,
             Menu::Paused => 0.2,
             Menu::Title => 0.0,
         };
-        if self.sent != (world, inp.volume) {
-            self.sent = (world, inp.volume);
-            for b in [Bus::Ambience, Bus::Traffic, Bus::Footsteps, Bus::Effects] {
-                e.send(crate::Cmd::Bus { bus: b, gain: world });
+        for bus in CITY_BUSES {
+            let gain = if bus == Bus::Ui { self.sfx_gain } else { world };
+            let sent = &mut self.bus_sent[bus as usize];
+            if *sent != gain && e.send(crate::Cmd::Bus { bus, gain }) {
+                *sent = gain;
             }
-            e.send(crate::Cmd::Master(inp.volume.clamp(0.0, 1.0)));
+        }
+        let master = inp.volume.clamp(0.0, 1.0).max(0.0);
+        if self.master_sent != master && e.send(crate::Cmd::Master(master)) {
+            self.master_sent = master;
         }
         self.ui(e, &bank, inp.ui);
         if inp.menu != Menu::Title {
@@ -644,13 +665,13 @@ impl Director {
                     let road = e.play(Play {
                         source: Source::Noise { seed: h | 1 },
                         bus: Bus::Traffic,
-                        priority: 3,
+                        priority: 2,
                         gain: 0.0,
                         pitch: 1.0,
                         pan: 0.0,
-                        spatial: Some(Spatial { pos: c.pos, vel: c.vel, falloff: Falloff::new(3.0, CAR_KEEP_M + 10.0, 1.0), doppler: 1.0 }),
+                        spatial: Some(Spatial { pos: c.pos, vel: c.vel, falloff: Falloff::new(2.5, 75.0, 1.15), doppler: 1.0 }),
                         fade_in_s: 0.4,
-                        lowpass_hz: 600.0,
+                        lowpass_hz: 1_900.0,
                     });
                     let pitch0 = 0.92 + 0.16 * ((h >> 8) & 0xff) as f32 / 255.0;
                     self.cars.push(CarVoice { id: c.id, engine, road, pitch0, horn_active: false, seen: true });
@@ -667,9 +688,15 @@ impl Director {
             let eg = (0.9 + 0.9 * smooth(0.0, 12.0, sp)) * heavy;
             let ep = v.pitch0 * (0.85 + 0.55 * (sp / 15.0).min(1.3));
             e.update(v.engine, c.pos, c.vel, eg, ep, 6_000.0 + 400.0 * sp);
-            // Tyres on the road: the roar grows with speed; a wet road hisses.
-            let rg = ((sp / 14.0).powf(1.6) * 1.4 * (1.0 + 0.6 * wet)).min(2.0) * heavy;
-            e.update(v.road, c.pos, c.vel, rg, 1.0, 450.0 + 120.0 * sp + 2_500.0 * wet);
+            // Tyres on the road: grows with speed (below engine at city speeds, catching up on
+            // fast arterials); `pitch` shifts the tire cavity, tread whir and contact bands with
+            // speed, class and Doppler; `lowpass_hz` stays <= 2.4 kHz dry and opens past 2.6 kHz
+            // for wet spray.
+            let heavy_road = if c.kind >= 2 { 1.15 } else { 1.0 };
+            let rg = ((sp / 15.0).powf(1.6) * 1.15 * (1.0 + 0.35 * wet)).min(1.8) * heavy_road;
+            let rp = v.pitch0 * (0.72 + 0.025 * sp.min(28.0)) * if c.kind >= 2 { 0.78 } else { 1.0 };
+            let rlp = (1_500.0 + 65.0 * sp).min(2_400.0) + 4_500.0 * wet;
+            e.update(v.road, c.pos, c.vel, rg, rp, rlp);
             if new_horn && d < 70.0 {
                 let pitch = 0.97 + 0.06 * (hash32(c.id) & 0xff) as f32 / 255.0;
                 self.stats.horns += 1;
@@ -807,7 +834,7 @@ impl Director {
             let sq = self.pick(bank, role::TYRE_SQUEAL);
             self.drive.lo = looped(e, lo, 0.0, 12_000.0, None);
             self.drive.hi = looped(e, hi, 0.0, 12_000.0, None);
-            self.drive.road = looped(e, None, 0.0, 800.0, Some(Source::Noise { seed: 0x5eed }));
+            self.drive.road = looped(e, None, 0.0, 1_900.0, Some(Source::Noise { seed: 0x5eed }));
             self.drive.squeal = looped(e, sq, 0.0, 20_000.0, None);
             self.drive.gear = 1;
             self.drive.rpm = 800.0;
@@ -833,8 +860,10 @@ impl Director {
         e.update(self.drive.lo, d.pos, d.vel, (1.0 - x) * load * 0.32, (rpm / 900.0).clamp(0.75, 2.2), 12_000.0);
         e.update(self.drive.hi, d.pos, d.vel, x * load * 0.35, (rpm / 3_200.0).clamp(0.6, 1.9), 9_000.0 + 1_500.0 * d.throttle);
         let wet = inp.weather.wetness;
-        let road = ((v / 14.0).powf(1.5) * 0.45 * (1.0 + 0.6 * wet)).min(0.8);
-        e.update(self.drive.road, d.pos, d.vel, road, 1.0, 500.0 + 110.0 * v + 2_500.0 * wet);
+        let road = ((v / 16.0).powf(1.5) * 0.30 * (1.0 + 0.45 * wet)).min(0.65);
+        let road_pitch = 0.72 + 0.024 * v.min(30.0);
+        let road_lp = (1_500.0 + 60.0 * v).min(2_400.0) + 4_500.0 * wet;
+        e.update(self.drive.road, d.pos, d.vel, road, road_pitch, road_lp);
         // Squeal: sliding sideways, the handbrake at speed, or a locked stop.
         let slide = smooth(2.5, 6.0, d.lateral.abs()) * smooth(3.0, 8.0, v);
         let hand = if d.handbrake && v > 5.0 { 0.8 } else { 0.0 };
@@ -934,7 +963,7 @@ impl Director {
         // Birds: gulls by the water (and over downtown), pigeons in busy streets, songbirds in green and quiet streets.
         let rates = [
             (0.12 * p.water + 0.015 * p.density) * (0.25 + 0.75 * day) * (0.4 + 0.6 * dry),
-            0.05 * p.density * day * dry,
+            0.05 * p.density * day * dry * self.pigeon_calls,
             (0.05 * (1.0 - p.density) + 0.07 * p.green) * day * dry * (1.0 + smooth(5.0, 6.5, h) * (1.0 - smooth(7.5, 9.0, h))),
         ];
         let roles = [role::GULL, role::PIGEON, role::BIRD];
@@ -1140,7 +1169,7 @@ impl Director {
 
     /// Stop everything this director started.
     pub fn stop_all(&mut self, e: &mut Engine) {
-        e.send(crate::Cmd::StopAll { fade_s: 0.3 });
+        e.send(crate::Cmd::StopAllExcept { bus: Bus::Radio, fade_s: 0.3 });
         self.cars.clear();
         for b in &mut self.beds {
             b.voices.clear();
@@ -1159,6 +1188,93 @@ impl Director {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn city_sfx_gain_and_stop_leave_radio_under_the_master_gain() {
+        use std::sync::atomic::Ordering::Relaxed;
+
+        let rate = crate::NULL_RATE;
+        let bank = std::sync::Arc::new(Bank::from_clips(vec![crate::bank::Clip {
+            id: "test-tone".into(),
+            role: "test".into(),
+            rate,
+            frames: rate * 2,
+            gain: 1.0,
+            data: Some(vec![10_000i16; rate as usize * 2].into()),
+            path: Default::default(),
+            channels: 1,
+            slices: vec![],
+            loop_region: None,
+            lufs: -20.0,
+        }]));
+        let (mut engine, mut offline) = Engine::offline(bank, rate);
+        let mut director = Director::new(1);
+        let mut input = CityInput {
+            dt: 1.0 / 60.0,
+            listener: Listener::default(),
+            player: PlayerAudio::None,
+            cars: &[],
+            walkers_near: 0.0,
+            weather: Weather::default(),
+            hour: 12.0,
+            place: Place::default(),
+            ui: 0,
+            menu: Menu::None,
+            volume: 1.0,
+        };
+        engine.play(Play { pan: -1.0, ..Play::clip(0, Bus::Effects) });
+        let radio = engine.play(Play { pan: 1.0, ..Play::clip(0, Bus::Radio) });
+        let level = |offline: &mut crate::Offline| {
+            let mut stereo = Vec::new();
+            offline.render(&mut stereo, rate as usize * 2 / 5);
+            [stereo[stereo.len() - 2].abs(), stereo[stereo.len() - 1].abs()]
+        };
+
+        director.frame(&mut engine, &input);
+        let [effects, music] = level(&mut offline);
+        assert!(effects > 0.1 && music > 0.1);
+
+        director.set_sfx_gain(0.0);
+        director.frame(&mut engine, &input);
+        let [effects, music] = level(&mut offline);
+        assert!(effects < 1e-4 && music > 0.1);
+
+        director.set_sfx_gain(1.0);
+        director.stop_all(&mut engine);
+        director.frame(&mut engine, &input);
+        let [effects, music] = level(&mut offline);
+        assert!(effects < 1e-4 && music > 0.1);
+
+        input.volume = 0.0;
+        director.frame(&mut engine, &input);
+        let [effects, music] = level(&mut offline);
+        assert!(effects < 1e-4 && music < 1e-4);
+        let position = engine.stats.radio_transport.load(Relaxed);
+        assert_eq!((position >> 32) as u32, radio.0);
+        assert!(position as u32 > rate);
+
+        engine.stop(radio, 0.001);
+        let next = engine.play(Play {
+            source: Source::Clip { clip: 0, start: 1_000, len: 512, looping: false },
+            ..Play::clip(0, Bus::Radio)
+        });
+        offline.render(&mut Vec::new(), 256);
+        let position = engine.stats.radio_transport.load(Relaxed);
+        assert_eq!((position >> 32) as u32, next.0);
+        assert_eq!(position as u32, 1_256);
+        offline.render(&mut Vec::new(), 256);
+        assert_eq!(
+            engine.stats.radio_transport.load(Relaxed),
+            (u64::from(next.0) << 32) | u64::from(u32::MAX)
+        );
+
+        let refused = engine.play(Play::clip(1, Bus::Radio));
+        offline.render(&mut Vec::new(), 1);
+        assert_eq!(
+            engine.stats.radio_transport.load(Relaxed),
+            (u64::from(refused.0) << 32) | u64::from(u32::MAX)
+        );
+    }
 
     #[test]
     fn traffic_mixer_plays_one_horn_per_warning_pulse() {

@@ -687,6 +687,7 @@ impl House {
                     if let Some((lamp, _)) = finishes.and_then(|f| f.porch_light.as_ref()) {
                         let mut material = materials.gpu[original as usize];
                         material.emissive[..3].copy_from_slice(&lamp.emission());
+                        material.flags |= eo_render::authored::F_HOUSE_SPECIAL;
                         return materials.named("21-beaver/opal-porch-lamp", material);
                     }
                 }
@@ -696,7 +697,7 @@ impl House {
                         "front-door-paint" => 4, "front-door-moulding" => 5, _ => 0,
                     };
                     if family != 0 {
-                        let flags = eo_render::authored::F_JOINERY_LIGHT | (family << 8);
+                        let flags = eo_render::authored::F_JOINERY_LIGHT | eo_render::authored::F_HOUSE_SPECIAL | (family << 8);
                         // House scan layers receive their final atlas offset after all
                         // city materials are loaded. Keep that house-owned slot.
                         if materials.names[original as usize].starts_with("21-beaver-scan/") {
@@ -708,7 +709,13 @@ impl House {
                         return materials.named(&format!("beaver/joinery-light/{}", m.name), lit);
                     }
                 }
-                original
+                if materials.names[original as usize].starts_with("21-beaver") {
+                    materials.gpu[original as usize].flags |= eo_render::authored::F_HOUSE_SPECIAL;
+                    return original;
+                }
+                let mut house_mat = materials.gpu[original as usize];
+                house_mat.flags |= eo_render::authored::F_HOUSE_SPECIAL;
+                materials.named(&format!("21-beaver/mat/{}", m.name), house_mat)
             })
             .collect();
         let aggregate_material = model
@@ -1732,11 +1739,13 @@ impl House {
             }
             scene.objects.push(object);
         }
+        let fitted_first = scene.objects.len();
         if let Some(fit) = &self.fitted { fit.append(self,scene,normals); }
+        let fitted_end = scene.objects.len();
         if let Some(garden) = &self.garden { garden.append(self, scene, normals); }
         if let Some(stoop) = &self.stoop { stoop.append(self,scene,normals); }
         self.planting.append(scene);
-        if self.photo && detail_lod { lod::install(scene, objects); }
+        if self.photo && detail_lod { lod::install(scene, objects, fitted_first..fitted_end); }
         scene.stats.objects += scene.objects.len() - objects;
         scene.stats.vertices += scene.vertices.len() - base;
         scene.stats.indices += scene.indices.len() - first;

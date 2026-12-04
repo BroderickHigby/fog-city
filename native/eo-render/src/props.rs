@@ -165,8 +165,13 @@ struct PrFrame {
 }
 
 // Street props use the lean props base shader (ambient plane, near cascades, no unused city/house/room/landmark modules).
+#[cfg(test)]
 fn prop_draw_source() -> String {
-    format!("{}\n{}\n{}", crate::look::props_city_base_source(), pr_types_src(),
+    prop_draw_source_with(&pr_types_src())
+}
+
+fn prop_draw_source_with(prop_types: &str) -> String {
+    format!("{}\n{}\n{}", crate::look::props_city_base_source(), prop_types,
         signal_light_select(&crate::look::sf_select(&crate::props_yards::draw_wgsl())))
 }
 
@@ -255,6 +260,29 @@ fn the_vegetation_seams_compose_and_validate() {
     assert!(!include_str!("props_types.wgsl").contains("fn pr_world("), "the instance transform lives in props_instance.wgsl");
     assert!(include_str!("props_draw.wgsl").contains("fn pr_vs_core(") && include_str!("props_draw.wgsl").contains("return pr_vs_core(pos, normal, uv, color, material, sway, ii);"));
     assert!(include_str!("props_draw.wgsl").contains("if (SF_LUMINAIRES && color.a < 0.9 && !is_leaf) {"), "the luminaire glass test leaves the leaves' card ids alone");
+}
+
+#[test]
+fn park_botanical_shader_flags_and_validation() {
+    use crate::look::{ShaderFeatures, AAA_DETAIL, NATURE_CROWN, NATURE_FOLIAGE, NATURE_LEAF_SHADE, NATURE_PROP_FAR};
+    let flag = crate::props_lib::P_PARK_BOTANICAL;
+    assert!(include_str!("props_draw.wgsl").contains(&format!("const PR_PARK_BOT: u32 = {flag}u;")));
+    assert!(include_str!("props_shadow.wgsl").contains(&format!("const PR_S_PARK_BOT: u32 = {flag}u;")));
+    let validate = |label: &str, source: &str| {
+        let module = wgpu::naga::front::wgsl::parse_str(source).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(source)));
+        wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(source)));
+    };
+    let shadow_src = format!("{}\n{}", pr_types_src(), include_str!("props_shadow.wgsl"));
+    validate("props_shadow.wgsl", &shadow_src);
+    for nature in [0, NATURE_CROWN | NATURE_LEAF_SHADE | NATURE_FOLIAGE | NATURE_PROP_FAR] {
+        for aaa_buildings in [0, AAA_DETAIL] {
+            let features = ShaderFeatures { nature, aaa_buildings, ..ShaderFeatures::NONE };
+            let src = crate::look::with_shader_features(features, prop_draw_source);
+            validate(&format!("props_draw nature={nature} detail={aaa_buildings}"), &src);
+        }
+    }
 }
 
 /// (`--leaf-pbr` off) the cull's text is the file's with the routing's blocks left out, the
@@ -366,9 +394,18 @@ fn tree_impostors_off_leaves_the_cull_as_it_was() {
 /// `--legacy-leaf-hue`'s block): every shader that composes props_types.wgsl
 /// takes it from here (light_shadow.rs's props variant too).
 pub(crate) fn pr_types_src() -> String {
+    pr_types_src_with(true, true, true)
+}
+
+pub(crate) fn pr_types_src_with(birds: bool, bank_flowers: bool, verge_life: bool) -> String {
     let boats = crate::props_lib2::BOAT_BASE..crate::props_lib2::SIGN_MODEL_BASE;
+    let verge_base = crate::props_lib2::VERGE_LIFE_BASE;
+    let blackbird_base = verge_base + eo_landmarks::park_verge_life::Form::Cock as u32;
     format!(
-        "{}\n{}\nconst PR_BOAT_START: u32 = {}u;\nconst PR_BOAT_END: u32 = {}u;\n// the rear-yard fence (props_lib2.rs `YARD_FENCE`, `--yard-detail`): sheared along its length (local +Z) by its grade.\nconst PR_YARD_FENCE: u32 = {}u;\n// the yards' objects and the houses' backs (props_lib2.rs `YARD_ITEM_BASE` .. the end of `YARD_BACK_BASE`'s).\nconst PR_YARD_ITEM_BASE: u32 = {}u;\nconst PR_YARD_ITEM_END: u32 = {}u;\n{}",
+        "const PR_VERGE_LIFE: bool = {verge_life};\nconst PR_VERGE_BASE: u32 = {verge_base}u;\nconst PR_BLACKBIRD: u32 = {blackbird_base}u;\nconst PR_BIRDS: bool = {birds};\nconst PR_BANK_FLOWERS: bool = {bank_flowers};\nconst PR_HUMMINGBIRD: u32 = {}u;\nconst PR_MONKEYFLOWER_BASE: u32 = {}u;\nconst PR_WORN_TURF_BASE: u32 = {}u;\n{}\n{}\nconst PR_BOAT_START: u32 = {}u;\nconst PR_BOAT_END: u32 = {}u;\n// the rear-yard fence (props_lib2.rs `YARD_FENCE`, `--yard-detail`): sheared along its length (local +Z) by its grade.\nconst PR_YARD_FENCE: u32 = {}u;\n// the yards' objects and the houses' backs (props_lib2.rs `YARD_ITEM_BASE` .. the end of `YARD_BACK_BASE`'s).\nconst PR_YARD_ITEM_BASE: u32 = {}u;\nconst PR_YARD_ITEM_END: u32 = {}u;\n{}",
+        crate::props_lib2::HUMMINGBIRD,
+        crate::props_lib2::MONKEYFLOWER_BASE,
+        crate::props_lib2::WORN_TURF_BASE,
         crate::props_lib2::vegetation_models::thin_wgsl(),
         signal_light_wgsl(),
         boats.start,
@@ -865,13 +902,117 @@ struct LeafPbr {
     cut_fade: wgpu::RenderPipeline,
 }
 
+/// Axis-aligned world-space bounding box of a resident group of prop instances
+/// (plus the largest per-axis instance scale so model bounds expand conservatively).
+#[derive(Clone, Copy, Debug)]
+pub struct PropRegion {
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+    pub max_scale: f32,
+}
+
+impl PropRegion {
+    pub fn from_instances(instances: &[GpuPropInstance]) -> Option<Self> {
+        if instances.is_empty() {
+            return None;
+        }
+        let (mut mn, mut mx, mut ms) = ([f32::MAX; 3], [f32::MIN; 3], 1.0f32);
+        for inst in instances {
+            for k in 0..3 {
+                mn[k] = mn[k].min(inst.pos[k]);
+                mx[k] = mx[k].max(inst.pos[k]);
+                ms = ms.max(inst.scale[k].abs());
+            }
+        }
+        Some(Self { min: mn, max: mx, max_scale: ms })
+    }
+
+    pub fn from_wires(wires: &[GpuWireSeg]) -> Option<Self> {
+        if wires.is_empty() {
+            return None;
+        }
+        let (mut mn, mut mx) = ([f32::MAX; 3], [f32::MIN; 3]);
+        for w in wires {
+            for p in [w.a, w.b] {
+                for k in 0..3 {
+                    mn[k] = mn[k].min(p[k]);
+                    mx[k] = mx[k].max(p[k]);
+                }
+            }
+        }
+        Some(Self { min: mn, max: mx, max_scale: 1.0 })
+    }
+
+    pub fn union(self, other: Self) -> Self {
+        Self {
+            min: [self.min[0].min(other.min[0]), self.min[1].min(other.min[1]), self.min[2].min(other.min[2])],
+            max: [self.max[0].max(other.max[0]), self.max[1].max(other.max[1]), self.max[2].max(other.max[2])],
+            max_scale: self.max_scale.max(other.max_scale),
+        }
+    }
+}
+
+/// Conservative world-space bounds of resident prop instances separated by draw-distance class:
+/// street/veg tiles (short/medium reach), `--yard-detail` fences/shrubs (up to `FENCE_FAR_M`),
+/// moored boats (long reach, 3 km), and overhead wire segments.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ResidentPropBounds {
+    pub street: Option<PropRegion>,
+    pub yards: Option<PropRegion>,
+    pub boats: Option<PropRegion>,
+    pub wires: Option<PropRegion>,
+}
+
+fn prop_aabb_in_planes(min: [f32; 3], max: [f32; 3], planes: &[[f32; 4]; 6]) -> bool {
+    for pl in planes {
+        if pl[0] * pl[0] + pl[1] * pl[1] + pl[2] * pl[2] <= 1e-24 {
+            continue;
+        }
+        let vx = if pl[0] >= 0.0 { max[0] } else { min[0] };
+        let vy = if pl[1] >= 0.0 { max[1] } else { min[1] };
+        let vz = if pl[2] >= 0.0 { max[2] } else { min[2] };
+        if pl[0] * vx + pl[1] * vy + pl[2] * vz + pl[3] < 0.0 {
+            return false;
+        }
+    }
+    true
+}
+
+fn prop_aabb_dist(eye: glam::Vec3, min: [f32; 3], max: [f32; 3]) -> f32 {
+    let cx = eye.x.clamp(min[0], max[0]);
+    let cy = eye.y.clamp(min[1], max[1]);
+    let cz = eye.z.clamp(min[2], max[2]);
+    eye.distance(glam::Vec3::new(cx, cy, cz))
+}
+
+fn cascade_planes_from_vp(m: &[[f32; 4]; 4]) -> [[f32; 4]; 6] {
+    let r0 = [m[0][0], m[1][0], m[2][0], m[3][0]];
+    let r1 = [m[0][1], m[1][1], m[2][1], m[3][1]];
+    let r2 = [m[0][2], m[1][2], m[2][2], m[3][2]];
+    let r3 = [m[0][3], m[1][3], m[2][3], m[3][3]];
+    let add = |a: [f32; 4], b: [f32; 4]| [a[0] + b[0], a[1] + b[1], a[2] + b[2], a[3] + b[3]];
+    let sub = |a: [f32; 4], b: [f32; 4]| [a[0] - b[0], a[1] - b[1], a[2] - b[2], a[3] - b[3]];
+    [add(r3, r0), sub(r3, r0), add(r3, r1), sub(r3, r1), r2, sub(r3, r2)]
+}
+
 pub struct PropsGpu {
     enabled: AtomicBool,
     active: AtomicBool,
+    cam_in_range: AtomicBool,
+    shadow_in_range: AtomicBool,
+    wires_in_range: AtomicBool,
+    close_boats_in_range: AtomicBool,
     camera_late: AtomicBool,
     high_water: AtomicU32,
     wire_high_water: AtomicU32,
     wires_active: AtomicBool,
+    resident_bounds: Mutex<Option<ResidentPropBounds>>,
+    max_street_reach_m: f32,
+    max_street_extent_m: f32,
+    max_yard_reach_m: f32,
+    max_yard_extent_m: f32,
+    max_boat_reach_m: f32,
+    max_boat_extent_m: f32,
     features: AtomicU32,
     /// The model whose instances lie on the ground's plane (`set_grade_model`; u32::MAX: none).
     grade_model: AtomicU32,
@@ -908,6 +1049,7 @@ pub struct PropsGpu {
     opaque: wgpu::RenderPipeline,
     cutout: wgpu::RenderPipeline,
     opaque_fade: wgpu::RenderPipeline,
+    boat_glass: Option<(wgpu::RenderPipeline, u32)>,
     cutout_fade: wgpu::RenderPipeline,
     shadow: wgpu::RenderPipeline,
     shadow_cut: wgpu::RenderPipeline,
@@ -922,6 +1064,8 @@ pub struct PropsGpu {
     wire_cull_bg_c: wgpu::BindGroup,
     wire_draw_bg: wgpu::BindGroup,
     wire_pipe: wgpu::RenderPipeline,
+    /// (`--taa-polish`) Post-resolve analytic tent-CDF street wire overlay pipeline (unjittered, `ColorWrites::COLOR`).
+    wire_overlay_pipe: Option<wgpu::RenderPipeline>,
     wire_look: WireLook,
     // lamp lights for the night lighting (kept, not read yet).
     lights: wgpu::Buffer,
@@ -933,6 +1077,8 @@ pub struct PropsGpu {
     lens_scale: Mutex<f32>,
     face_count: u32,
     dome: [f32; 4],
+    /// (`--rt-reflect`, `--glass-rt`) cooked prop models for `RtScene::set_prop_library` (None when RT off).
+    rt_lib: Option<crate::rt_scene::RtDynLibrary>,
     /// GPU bytes allocated here.
     pub bytes: u64,
 }
@@ -1054,8 +1200,9 @@ impl DrawParts {
 /// tests/props_mesh_budget.rs); past 1362 the offsets pass must be split per view.
 pub const PROP_MESH_MAX: u32 = 1280;
 /// The offsets pass's workgroup memory (bytes): props_cull.wgsl `pr_wg` (PR_VIEWS x
-/// `PROP_MESH_MAX`), `pr_wg_total` (PR_VIEWS) and `pr_wg_tail` (PR_VIEWS x 2), u32 each.
-pub const PROP_CULL_WG_BYTES: u32 = (6 * PROP_MESH_MAX + 6 + 12) * 4;
+/// `PROP_MESH_MAX`), `pr_wg_total` (PR_VIEWS), `pr_wg_tail` (PR_VIEWS x 2), and
+/// `pr_wg_blk` (256-thread scan scratch), u32 each (31,816 bytes <= 32 KB).
+pub const PROP_CULL_WG_BYTES: u32 = (6 * PROP_MESH_MAX + 6 + 12 + 256) * 4;
 /// The workgroup memory Apple's GPUs give a compute pass (bytes): the cull's ceiling.
 pub const PROP_CULL_WG_CEILING: u32 = 32 * 1024;
 
@@ -1066,12 +1213,16 @@ impl PropsGpu {
         let q = &pi.queue;
         let (sample_count, debug_ids, late_bgl) = (pi.sample_count, pi.debug_ids, &pi.late_bgl);
         let mesh_count = lib.meshes.len() as u32;
-        if mesh_count == 0 || mesh_count > PROP_MESH_MAX {
-            return Err(anyhow!("props library has {mesh_count} meshes (1..={PROP_MESH_MAX} supported)"));
+        // A cull record packs the mesh into its upper 12 bits and the instance slot into 20.
+        // INSTANCE_CAPACITY is below 2^20, so even the last mesh cannot collide with PR_NONE.
+        if mesh_count == 0 || mesh_count > 1 << 12 {
+            return Err(anyhow!("props library has {mesh_count} meshes (1..=4096 supported)"));
         }
-        let wg_bytes = PROP_CULL_WG_BYTES; // props_cull.wgsl `pr_wg`, `pr_wg_total` and `pr_wg_tail`
-        if d.limits().max_compute_workgroup_storage_size < wg_bytes {
-            return Err(anyhow!("the props cull needs {wg_bytes} bytes of compute workgroup storage (props_cull.wgsl `offsets`); the device gives {}", d.limits().max_compute_workgroup_storage_size));
+        if mesh_count <= PROP_MESH_MAX {
+            let wg_bytes = PROP_CULL_WG_BYTES; // props_cull.wgsl `pr_wg`, `pr_wg_total` and `pr_wg_tail`
+            if d.limits().max_compute_workgroup_storage_size < wg_bytes {
+                return Err(anyhow!("the props cull needs {wg_bytes} bytes of compute workgroup storage (props_cull.wgsl `offsets`); the device gives {}", d.limits().max_compute_workgroup_storage_size));
+            }
         }
         let indirect_count = d.features().contains(wgpu::Features::MULTI_DRAW_INDIRECT_COUNT);
         use wgpu::BufferUsages as U;
@@ -1080,9 +1231,13 @@ impl PropsGpu {
             d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: &contents, usage })
         };
         let empty = |label: &str, size: u64, usage: wgpu::BufferUsages| d.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: size.max(16).next_multiple_of(16), usage, mapped_at_creation: false });
-        // (also read as storage by the lamp and headlight shadow maps' casters, light_shadow.rs)
-        let vbuf = init("prop-vertices", bytemuck::cast_slice(&lib.vertices), U::VERTEX | U::STORAGE);
-        let ibuf = init("prop-indices", bytemuck::cast_slice(&lib.indices), U::INDEX | U::STORAGE);
+        // (also read as storage by the lamp and headlight shadow maps' casters, light_shadow.rs,
+        // and as BLAS input when hardware RT is enabled)
+        let rt_on = crate::rt_scene::wanted() && d.features().contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY);
+        let blas_input = if rt_on { U::BLAS_INPUT } else { U::empty() };
+        let vbuf = init("prop-vertices", bytemuck::cast_slice(&lib.vertices), U::VERTEX | U::STORAGE | blas_input);
+        let ibuf = init("prop-indices", bytemuck::cast_slice(&lib.indices), U::INDEX | U::STORAGE | blas_input);
+        let rt_lib = rt_on.then(|| lib.build_rt_library());
         let meshes = init("prop-meshes", bytemuck::cast_slice(&lib.meshes), U::STORAGE);
         let models = init("prop-models", bytemuck::cast_slice(&lib.models), U::STORAGE);
         let materials = init("prop-materials", bytemuck::cast_slice(&lib.materials), U::STORAGE);
@@ -1100,8 +1255,9 @@ impl PropsGpu {
         let visible = empty("prop-visible", n * VIEWS * 4, U::STORAGE);
         let m = mesh_count as u64;
         let counts = empty("prop-counts", m * VIEWS * 2 * 4, U::STORAGE | U::COPY_DST);
-        let cmds = empty("prop-draws", m * VIEWS * 2 * DRAW_ARGS_BYTES, U::STORAGE | U::INDIRECT | U::COPY_SRC);
-        let list_counts = empty("prop-list-counts", VIEWS * 2 * 4, U::STORAGE | U::INDIRECT | U::COPY_DST | U::COPY_SRC);
+        let glass_commands = lib.meshes.iter().map(|mesh| mesh.glass_slot).max().unwrap_or(0) * 2;
+        let cmds = empty("prop-draws", (m * VIEWS * 2 + u64::from(glass_commands)) * DRAW_ARGS_BYTES, U::STORAGE | U::INDIRECT | U::COPY_SRC);
+        let list_counts = empty("prop-list-counts", (VIEWS * 2 + 3) * 4, U::STORAGE | U::INDIRECT | U::COPY_DST | U::COPY_SRC);
         let stats = empty("prop-stats", 16 * 4, U::STORAGE | U::COPY_DST | U::COPY_SRC);
         // wires and lamp lights.
         let wires = init("prop-wires", bytemuck::cast_slice(&vec![GpuWireSeg::default(); WIRE_CAPACITY as usize]), U::STORAGE | U::COPY_DST);
@@ -1113,9 +1269,22 @@ impl PropsGpu {
         let alb: Vec<&[u8]> = lib.layers.iter().map(|l| l[0].as_slice()).collect();
         let nor: Vec<&[u8]> = lib.layers.iter().map(|l| l[1].as_slice()).collect();
         let orm: Vec<&[u8]> = lib.layers.iter().map(|l| l[2].as_slice()).collect();
-        // (`--arbor`) the arbor leaf cards' layers keep their coverage at every mip, as the vegetation atlas
-        let arbor_layers: Vec<usize> = lib.arbor.as_ref().map(|a| a.layers.iter().map(|&l| l as usize).collect()).unwrap_or_default();
-        let (t_alb, b0) = texture_array(d, q, "prop-albedo", wgpu::TextureFormat::Rgba8UnormSrgb, crate::props_lib::ALBEDO_RES, &alb, (!arbor_layers.is_empty()).then_some((arbor_layers.as_slice(), lib.alpha_test)));
+        // (`--arbor` & park botanical cards) every alpha-cutout layer on the albedo array keeps
+        // its alpha coverage at every mip, surviving `.eopl` cache reload via `lib.materials`.
+        let mut cov_layers: Vec<usize> = lib.arbor.as_ref().map(|a| a.layers.iter().map(|&l| l as usize).collect()).unwrap_or_default();
+        for m in &lib.materials {
+            if (m.flags & (crate::props_lib::P_TEX | crate::props_lib::P_CUT)) == (crate::props_lib::P_TEX | crate::props_lib::P_CUT)
+                && (m.flags & crate::props_lib::P_BIG) == 0
+                && m.layer > 0
+                && (m.layer as usize) < alb.len()
+            {
+                let l = m.layer as usize;
+                if !cov_layers.contains(&l) {
+                    cov_layers.push(l);
+                }
+            }
+        }
+        let (t_alb, b0) = texture_array(d, q, "prop-albedo", wgpu::TextureFormat::Rgba8UnormSrgb, crate::props_lib::ALBEDO_RES, &alb, (!cov_layers.is_empty()).then_some((cov_layers.as_slice(), lib.alpha_test)));
         let (t_nor, b1) = texture_array(d, q, "prop-normal", wgpu::TextureFormat::Rgba8Unorm, crate::props_lib::AUX_RES, &nor, None);
         let (t_orm, b2) = texture_array(d, q, "prop-orm", wgpu::TextureFormat::Rgba8Unorm, crate::props_lib::AUX_RES, &orm, None);
         // the big array (vegetation atlas with coverage-preserving mips, sign faces, printed faces).
@@ -1198,12 +1367,23 @@ impl PropsGpu {
         let lp_first = lib.arbor.as_ref().filter(|_| lib.leaf_pbr).map(|a| a.first_mesh).filter(|&f| f < mesh_count);
         // (`--tree-impostors`) the street trees' camera end, where their models carry one
         let ti = lib.models.iter().any(|m| m.cast[2] != 0);
-        let plain_src = format!("{}\n{}\nfn pr_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n", pr_types_src(), cull_source(lp_first, ti));
+        // Libraries that fit in the workgroup's scratch arrays keep the original fast path.
+        // Optional model combinations can exceed it. Their scan uses the per-view buffers.
+        let (offsets, large_scan) = if mesh_count > PROP_MESH_MAX {
+            ("offsets_large", marker_select(include_str!("props_offsets_large.wgsl"), "lp", lp_first.is_some()))
+        } else {
+            ("offsets", String::new())
+        };
+        let has_model = |id: u32| lib.models.get(id as usize).is_some_and(|model| model.meshes[0] != crate::props_lib::NONE);
+        let prop_types = pr_types_src_with(has_model(crate::props_lib2::HUMMINGBIRD), has_model(crate::props_lib2::MONKEYFLOWER_BASE), has_model(crate::props_lib2::VERGE_LIFE_BASE));
+        let cull_src = marker_select(&cull_source(lp_first, ti), "mg", glass_commands > 0);
+        let large_scan = marker_select(&large_scan, "mg", glass_commands > 0);
+        let plain_src = format!("{prop_types}\n{cull_src}{large_scan}\nfn pr_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n");
         let hzb_tail = format!(
             "struct HzbInfo {{ screen: vec4<f32> }};\n@group(1) @binding(0) var hzb: texture_2d<f32>;\n@group(1) @binding(1) var<uniform> hzb_info: HzbInfo;\n{}\nfn pr_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return hzb_occluded(mn, mx, pr.view_proj, hzb_info.screen.xy); }}\n",
             crate::occlusion::OCCLUSION_WGSL
         );
-        let hzb_src = format!("{}\n{}\n{hzb_tail}", pr_types_src(), cull_source(lp_first, ti));
+        let hzb_src = format!("{prop_types}\n{cull_src}{large_scan}\n{hzb_tail}");
         let plain_mod = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("props_cull.wgsl"), source: wgpu::ShaderSource::Wgsl(plain_src.into()) });
         let hzb_mod = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("props_cull.wgsl (hzb)"), source: wgpu::ShaderSource::Wgsl(hzb_src.into()) });
         let lay_s = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("prop-cull-layout"), bind_group_layouts: &[Some(&cull_bgl)], immediate_size: 0 });
@@ -1211,8 +1391,8 @@ impl PropsGpu {
         let compute = |module: &wgpu::ShaderModule, layout: &wgpu::PipelineLayout, e: &str| {
             d.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some(e), layout: Some(layout), module, entry_point: Some(e), compilation_options: Default::default(), cache: None })
         };
-        let cull_s = [compute(&plain_mod, &lay_s, "classify"), compute(&plain_mod, &lay_s, "offsets"), compute(&plain_mod, &lay_s, "scatter")];
-        let cull_c = [compute(&hzb_mod, &lay_c, "classify"), compute(&hzb_mod, &lay_c, "offsets"), compute(&hzb_mod, &lay_c, "scatter")];
+        let cull_s = [compute(&plain_mod, &lay_s, "classify"), compute(&plain_mod, &lay_s, offsets), compute(&plain_mod, &lay_s, "scatter")];
+        let cull_c = [compute(&hzb_mod, &lay_c, "classify"), compute(&hzb_mod, &lay_c, offsets), compute(&hzb_mod, &lay_c, "scatter")];
 
         // Props data (group 2 of the colour and shadow pipelines).
         let data_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -1308,7 +1488,7 @@ impl PropsGpu {
             cc0_layers: empty("prop-cc0-layers-stand-in", 64, U::STORAGE),
         };
         let draw_bg = draw_parts.bind(d, "prop-draw-bg", None);
-        let draw_src = prop_draw_source(); // (`--signal-light`: its blocks or the old ones, `signal_light_select`)
+        let draw_src = prop_draw_source_with(&prop_types); // (`--signal-light`: its blocks or the old ones, `signal_light_select`)
         let draw_mod = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("props_draw.wgsl"), source: wgpu::ShaderSource::Wgsl(draw_src.into()) });
         let draw_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("prop-draw-layout"),
@@ -1324,8 +1504,12 @@ impl PropsGpu {
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32, offset: 28, shader_location: 5 }, // wind weight
         ];
         let stride = std::mem::size_of::<crate::props_lib::PropVertex>() as u64;
-        let make_in = |module: &wgpu::ShaderModule, label: &str, fs_entry: &str| {
-            let color = wgpu::ColorTargetState { format: crate::look::HDR_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL };
+        let make_in = |module: &wgpu::ShaderModule, label: &str, fs_entry: &str, glass: bool| {
+            let color = wgpu::ColorTargetState {
+                format: crate::look::HDR_FORMAT,
+                blend: glass.then_some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: if glass { wgpu::ColorWrites::COLOR } else { wgpu::ColorWrites::ALL },
+            };
             let ids = wgpu::ColorTargetState { format: IDS_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL };
             let targets_ids = [Some(color.clone()), Some(ids)];
             let targets = [Some(color)];
@@ -1342,7 +1526,7 @@ impl PropsGpu {
                 primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: DEPTH_FORMAT,
-                    depth_write_enabled: Some(true),
+                    depth_write_enabled: Some(!glass),
                     depth_compare: Some(wgpu::CompareFunction::Greater),
                     stencil: Default::default(),
                     bias: Default::default(),
@@ -1358,15 +1542,24 @@ impl PropsGpu {
                 cache: None,
             })
         };
-        let make = |label: &str, fs_entry: &str| make_in(&draw_mod, label, fs_entry);
+        let make = |label: &str, fs_entry: &str| make_in(&draw_mod, label, fs_entry, false);
+        let boat_glass = (glass_commands > 0).then(|| (make_in(&draw_mod, "marine-glass", "prop_fs_marine_glass", true), glass_commands));
+        let prop_t0 = std::time::Instant::now();
         let opaque = make("prop-opaque", "prop_fs");
+        if crate::perf_log::tag_on(crate::perf_log::Tag::Shader) {
+            crate::perf_log::log_shader("prop-opaque", &prop_draw_source_with(&prop_types), prop_t0.elapsed().as_secs_f64() * 1e3);
+        }
         let cutout = make("prop-cutout", "prop_fs_cut");
         let opaque_fade = make("prop-opaque-fade", "prop_fs_fade");
         let cutout_fade = make("prop-cutout-fade", "prop_fs_cut_fade");
         // (`--leaf-pbr`) the leaf pipeline and its fade pair, in a module of their own
         let leaf_pbr = lp_first.map(|first| {
-            let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("props_leaf_pbr.wgsl"), source: wgpu::ShaderSource::Wgsl(leaf_pbr_source().into()) });
-            LeafPbr { first, cut: make_in(&module, "prop-leaf-pbr", "prop_fs_leaf_pbr"), cut_fade: make_in(&module, "prop-leaf-pbr-fade", "prop_fs_leaf_pbr_fade") }
+            let lp_t0 = std::time::Instant::now();
+            let lp_src = leaf_pbr_source();
+            let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("props_leaf_pbr.wgsl"), source: wgpu::ShaderSource::Wgsl(lp_src.as_str().into()) });
+            let lp = LeafPbr { first, cut: make_in(&module, "prop-leaf-pbr", "prop_fs_leaf_pbr", false), cut_fade: make_in(&module, "prop-leaf-pbr-fade", "prop_fs_leaf_pbr_fade", false) };
+            crate::perf_log::log_shader("prop-leaf-pbr", &lp_src, lp_t0.elapsed().as_secs_f64() * 1e3);
+            lp
         });
 
         // Sun casters.
@@ -1382,7 +1575,7 @@ impl PropsGpu {
                 resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &pi.shadow_views, offset: 0, size: Some(std::num::NonZeroU64::new(80).unwrap()) }),
             }],
         });
-        let shadow_src = format!("{}\n{}", pr_types_src(), include_str!("props_shadow.wgsl"));
+        let shadow_src = format!("{}\n{}", prop_types, include_str!("props_shadow.wgsl"));
         let shadow_mod = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("props_shadow.wgsl"), source: wgpu::ShaderSource::Wgsl(shadow_src.into()) });
         let shadow_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("prop-shadow-layout"), bind_group_layouts: &[Some(&view_bgl), None, Some(&data_bgl)], immediate_size: 0 });
         let shadow_attrs = [attrs[0], attrs[2], attrs[4], attrs[5]];
@@ -1414,7 +1607,7 @@ impl PropsGpu {
         let shadow_cut = shadow_pipe("prop-shadow-cut", true);
 
         // wires (cull in the props' compute passes, draw in a pass of its own).
-        let wsrc = include_str!("props_wires.wgsl");
+        let wsrc = crate::look::sf_select(include_str!("props_wires.wgsl"));
         let section = |tag: &str| -> String {
             let (open, close) = (format!("#ifdef_{tag}"), format!("#endif_{tag}"));
             let a = wsrc.find(&open).map(|i| i + open.len()).unwrap_or(0);
@@ -1422,9 +1615,9 @@ impl PropsGpu {
             wsrc[a..b].to_string()
         };
         let head = wsrc.split("#ifdef_cull").next().unwrap_or("");
-        let wire_cull_plain = format!("{}\n{head}\n{}\nfn pr_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n", pr_types_src(), section("cull"));
-        let wire_cull_hzb = format!("{}\n{head}\n{}\n{hzb_tail}", pr_types_src(), section("cull"));
-        let wire_draw_src = format!("{}\n{}\n{head}\n{}\n{}", crate::look::look_common_source(), pr_types_src(), section("draw"), crate::look::LOOK_EXT_WGSL); // + group 1 bindings 12-18
+        let wire_cull_plain = format!("{}\n{head}\n{}\nfn pr_occluded(mn: vec3<f32>, mx: vec3<f32>) -> bool {{ return false; }}\n", prop_types, section("cull"));
+        let wire_cull_hzb = format!("{}\n{head}\n{}\n{hzb_tail}", prop_types, section("cull"));
+        let wire_draw_src = format!("{}\n{}\n{head}\n{}\n{}", crate::look::look_common_source(), prop_types, section("draw"), crate::look::LOOK_EXT_WGSL); // + group 1 bindings 12-18
         let wire_cull_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("prop-wire-cull-bgl"),
             entries: &[entry(0, cs, ubuf), entry(1, cs, sbuf(true)), entry(2, cs, sbuf(false)), entry(3, cs, sbuf(false))],
@@ -1469,6 +1662,30 @@ impl PropsGpu {
             multiview_mask: None,
             cache: None,
         });
+        let wire_overlay_pipe = crate::look::shader_features().taa_polish.then(|| {
+            d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("prop-wires-overlay"),
+                layout: Some(&wlay_d),
+                vertex: wgpu::VertexState { module: &wmod_d, entry_point: Some("wire_overlay_vs"), compilation_options: Default::default(), buffers: &[] },
+                primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::Greater),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &wmod_d,
+                    entry_point: Some("wire_overlay_fs"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format: crate::look::HDR_FORMAT, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::COLOR })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        });
         let bytes = [
             &vbuf, &ibuf, &meshes, &models, &materials, &faces, &lens, &objects, &instances, &lamps, &params_s, &params_c, &frame, &records, &visible, &counts, &cmds, &list_counts, &stats, &wires, &wire_vis, &wire_args, &lights, &light_count,
         ]
@@ -1481,13 +1698,58 @@ impl PropsGpu {
             + b3;
         // (lighting) what the lamp and headlight shadow maps draw the props with.
         let casters = crate::light_shadow::Casters { vertices: vbuf.clone(), indices: ibuf.clone(), instances: instances.clone(), models: models.clone(), meshes: meshes.clone(), data_bgl: data_bgl.clone(), data_bg: data_bg.clone() };
+        let mut max_street_reach_m = 0.0f32;
+        let mut max_street_extent_m = 2.0f32;
+        let mut max_yard_reach_m = 0.0f32;
+        let mut max_yard_extent_m = 2.0f32;
+        let mut max_boat_reach_m = 0.0f32;
+        let mut max_boat_extent_m = 2.0f32;
+        let veg_start = crate::props_lib2::vegetation_models::VEG_BASE;
+        let veg_end = veg_start + crate::props_lib2::vegetation_models::COUNT;
+        let yard_reach = crate::props_lib2::vegetation_models::YARD_REACH.max(0.1);
+        let yard_end = crate::props_lib2::ground_plant_models::GROUND_PLANT_BASE;
+        for (id, m) in lib.models.iter().enumerate() {
+            let id = id as u32;
+            let is_boat = id >= crate::props_lib2::BOAT_BASE && id < crate::props_lib2::SIGN_MODEL_BASE;
+            let is_yard = id >= crate::props_lib2::YARD_FENCE && id < yard_end;
+            let is_veg = id >= veg_start && id < veg_end;
+            // Conservative per-unit-scale half-extent covering model radius, center offset,
+            // slope shear/lean, wind sway and boat roll (`pr_sphere` in props_cull.wgsl).
+            let extent = (m.radius * 2.5 + m.center[0].abs() + m.center[1].abs() + m.center[2].abs() + 4.0).max(2.0);
+            if is_boat {
+                max_boat_reach_m = max_boat_reach_m.max(m.lod[3]);
+                max_boat_extent_m = max_boat_extent_m.max(extent);
+            } else if is_yard {
+                max_yard_reach_m = max_yard_reach_m.max(m.lod[3]);
+                max_yard_extent_m = max_yard_extent_m.max(extent);
+            } else {
+                max_street_reach_m = max_street_reach_m.max(m.lod[3]);
+                max_street_extent_m = max_street_extent_m.max(extent);
+                if is_veg {
+                    // Yard shrubs reuse vegetation models with `YARD_PLANT_BIT` (`d * YARD_REACH < m.lod.w`).
+                    max_yard_reach_m = max_yard_reach_m.max(m.lod[3] / yard_reach);
+                    max_yard_extent_m = max_yard_extent_m.max(extent);
+                }
+            }
+        }
         Ok(Self {
             enabled: AtomicBool::new(true),
             active: AtomicBool::new(false),
+            cam_in_range: AtomicBool::new(true),
+            shadow_in_range: AtomicBool::new(true),
+            wires_in_range: AtomicBool::new(true),
+            close_boats_in_range: AtomicBool::new(true),
             camera_late: AtomicBool::new(false),
             high_water: AtomicU32::new(0),
             wire_high_water: AtomicU32::new(0),
             wires_active: AtomicBool::new(false),
+            resident_bounds: Mutex::new(None),
+            max_street_reach_m,
+            max_street_extent_m,
+            max_yard_reach_m,
+            max_yard_extent_m,
+            max_boat_reach_m,
+            max_boat_extent_m,
             features: AtomicU32::new(F_ALL),
             grade_model: AtomicU32::new(u32::MAX),
             time_bits: AtomicU32::new(0),
@@ -1519,6 +1781,7 @@ impl PropsGpu {
             opaque,
             cutout,
             opaque_fade,
+            boat_glass,
             cutout_fade,
             shadow,
             shadow_cut,
@@ -1531,6 +1794,7 @@ impl PropsGpu {
             wire_cull_bg_c,
             wire_draw_bg,
             wire_pipe,
+            wire_overlay_pipe,
             wire_look: WireLook::default(),
             lights,
             casters,
@@ -1540,8 +1804,14 @@ impl PropsGpu {
             lens_scale: Mutex::new(lib.lens[0][3]),
             face_count: lib.face_count,
             dome: lib.dome,
+            rt_lib,
             bytes,
         })
+    }
+
+    /// Cooked dynamic RT prop models for `RtScene::set_prop_library` (`None` when RT is off).
+    pub fn rt_library(&self) -> Option<crate::rt_scene::RtDynLibrary> {
+        self.rt_lib.clone()
     }
 
     /// Put the 12 compacted prop draw lists in the count emulation (no MULTI_DRAW_INDIRECT_COUNT).
@@ -1549,16 +1819,32 @@ impl PropsGpu {
     /// no per-frame clear or synchronous recovery stall is needed.
     pub fn register_counts(&self, counts: &std::sync::Arc<crate::counted::Counts>) {
         let m = self.mesh_count as u64;
-        let lists: Vec<crate::counted::List> = (0..VIEWS * 2)
+        let mut lists: Vec<crate::counted::List> = (0..VIEWS * 2)
             .map(|k| crate::counted::List {
                 word: k as u32,
                 draws: self.cmds.clone(),
                 offset: k * m * DRAW_ARGS_BYTES,
                 stride: DRAW_ARGS_BYTES,
-                max: self.mesh_count,
+                max: match &self.leaf_pbr {
+                    Some(lp) if Self::lp_list(k) => lp.first,
+                    _ => self.mesh_count,
+                },
                 floor: None,
             })
             .collect();
+        if let Some(lp) = &self.leaf_pbr {
+            let max = self.mesh_count.saturating_sub(lp.first);
+            for (slot, src_list) in [1u64, 9, 11].into_iter().enumerate() {
+                lists.push(crate::counted::List {
+                    word: (VIEWS * 2 + slot as u64) as u32,
+                    draws: self.cmds.clone(),
+                    offset: (src_list * m + lp.first as u64) * DRAW_ARGS_BYTES,
+                    stride: DRAW_ARGS_BYTES,
+                    max,
+                    floor: None,
+                });
+            }
+        }
         let opts = crate::counted::EntryOptions { margin: 32, zero_cmds: false, recover_sync: false };
         let _ = self.counted.set(counts.register_with("props", &self.list_counts, lists, opts));
     }
@@ -1609,6 +1895,12 @@ impl PropsGpu {
     /// Instance slots in use (the cull runs over `0..n`).
     pub fn set_high_water(&self, n: u32) {
         self.high_water.store(n.min(INSTANCE_CAPACITY), Ordering::Relaxed);
+    }
+
+    /// Supply conservative world-space bounds of resident prop instances so
+    /// high-altitude or out-of-frustum cameras skip empty GPU cull & shadow passes.
+    pub fn set_resident_bounds(&self, bounds: ResidentPropBounds) {
+        *self.resident_bounds.lock().unwrap() = Some(bounds);
     }
 
     pub fn high_water(&self) -> u32 {
@@ -1669,6 +1961,45 @@ impl PropsGpu {
     pub fn update(&self, queue: &wgpu::Queue, cam: &Camera, look: &LookGpu, occlusion: bool) {
         let vp = cam.view_proj();
         let planes = frustum_planes(vp).map(|p| p.to_array());
+        // Conservative CPU AABB reject for props camera cull, shadow cascades and overhead wires:
+        // when the camera is far above all resident props (e.g. 1200 m overview), every instance
+        // fails `d * pr_reach < m.lod.w` or frustum checks, so skipping both GPU culls is exact.
+        let (cam_in, shadow_in, wires_in, close_boats) = match *self.resident_bounds.lock().unwrap() {
+            None => (true, true, true, true),
+            Some(rb) => {
+                let mask = look.encoded_shadow_mask() & 0b111;
+                let cvps = if mask != 0 { Some(look.shadow_cascade_vps()) } else { None };
+                let cplanes: Option<[[[f32; 4]; 6]; 3]> = cvps.as_ref().map(|v| [cascade_planes_from_vp(&v[0]), cascade_planes_from_vp(&v[1]), cascade_planes_from_vp(&v[2])]);
+                let test_region = |reg: Option<PropRegion>, extent: f32, reach: f32| -> (bool, bool) {
+                    let Some(r) = reg else { return (false, false) };
+                    let pad = (extent * r.max_scale.max(1.0) + 24.0).max(32.0);
+                    let mn = [r.min[0] - pad, r.min[1] - pad, r.min[2] - pad];
+                    let mx = [r.max[0] + pad, r.max[1] + pad, r.max[2] + pad];
+                    if prop_aabb_dist(cam.eye, mn, mx) > reach {
+                        return (false, false);
+                    }
+                    let in_cam = prop_aabb_in_planes(mn, mx, &planes);
+                    let in_sh = cplanes.as_ref().is_some_and(|cp| (0..3).any(|c| (mask & (1 << c)) != 0 && prop_aabb_in_planes(mn, mx, &cp[c])));
+                    (in_cam, in_sh)
+                };
+                let (sc, ss) = test_region(rb.street, self.max_street_extent_m, self.max_street_reach_m);
+                let (yc, ys) = test_region(rb.yards, self.max_yard_extent_m, self.max_yard_reach_m);
+                let (bc, bs) = test_region(rb.boats, self.max_boat_extent_m, self.max_boat_reach_m);
+                let w_in = rb.wires.is_some_and(|r| {
+                    let pad = 32.0;
+                    let mn = [r.min[0] - pad, r.min[1] - pad, r.min[2] - pad];
+                    let mx = [r.max[0] + pad, r.max[1] + pad, r.max[2] + pad];
+                    prop_aabb_dist(cam.eye, mn, mx) <= self.wire_look.fade_far_m + 32.0 && prop_aabb_in_planes(mn, mx, &planes)
+                });
+                let close_boats = self.boat_glass.is_some() && bc && rb.boats.is_some_and(|r|
+                    prop_aabb_dist(cam.eye, r.min, r.max) <= crate::props_lib2::BOAT_INTERIOR_EDGE_M + self.max_boat_extent_m * r.max_scale.max(1.0));
+                (sc || yc || bc, ss || ys || bs, w_in, close_boats)
+            }
+        };
+        self.cam_in_range.store(cam_in, Ordering::Relaxed);
+        self.close_boats_in_range.store(close_boats, Ordering::Relaxed);
+        self.shadow_in_range.store(shadow_in, Ordering::Relaxed);
+        self.wires_in_range.store(wires_in, Ordering::Relaxed);
         let lf = look.frame();
         let exposure = lf.exposure.max(1e-6) as f32;
         // (`--look cinematic`, stage L2) at night a lit signal's lens bright enough to bloom (`CINE_SIGNAL_LENS_GAIN`).
@@ -1712,8 +2043,8 @@ impl PropsGpu {
             extra: [self.wire_high_water(), rain_milli, self.grade_model.load(Ordering::Relaxed), 0],
         };
         // Run S: only the cascades refreshed this frame (+ the camera when there is no occlusion pass).
-        let cascade_bits = (look.encoded_shadow_mask() & 0b111) << 1;
-        let cam_bits = if occlusion { 0 } else { 0b110001 };
+        let cascade_bits = if shadow_in { (look.encoded_shadow_mask() & 0b111) << 1 } else { 0 };
+        let cam_bits = if occlusion || !cam_in { 0 } else { 0b110001 };
         let run_s = cascade_bits | cam_bits;
         let s = PrParams { mode: [run_s, run_s, feat, 0], ..base };
         let c = PrParams { mode: [0b110001, 0b110001, feat, 0], ..base };
@@ -1750,12 +2081,17 @@ impl PropsGpu {
     pub fn encode_pre(&self, enc: &mut wgpu::CommandEncoder, look: &LookGpu) {
         let n = self.high_water();
         let nw = self.wire_high_water();
-        let on = self.enabled() && n > 0;
-        let wires_on = self.enabled() && nw > 0;
-        self.active.store(on, Ordering::Relaxed);
+        let cam_ok = self.cam_in_range.load(Ordering::Relaxed);
+        let shadow_ok = self.shadow_in_range.load(Ordering::Relaxed);
+        let any_on = self.enabled() && n > 0 && (cam_ok || shadow_ok);
+        let wires_on = self.enabled() && nw > 0 && self.wires_in_range.load(Ordering::Relaxed);
+        self.active.store(self.enabled() && n > 0 && cam_ok, Ordering::Relaxed);
         self.wires_active.store(wires_on, Ordering::Relaxed);
+        if let Some(c) = self.counted.get() {
+            c.set_active(any_on);
+        }
         let ts = self.timing.lock().unwrap().clone();
-        if !on {
+        if !any_on {
             Self::empty_ts(enc, &ts, 0);
             Self::empty_ts(enc, &ts, 2);
             if wires_on && !self.camera_late.load(Ordering::Relaxed) {
@@ -1768,10 +2104,10 @@ impl PropsGpu {
         }
         enc.clear_buffer(&self.counts, 0, None);
         enc.clear_buffer(&self.stats, 0, None);
-        let mask = look.encoded_shadow_mask();
+        let mask = if shadow_ok { look.encoded_shadow_mask() } else { 0 };
         let list: Vec<usize> = (0..3).filter(|c| mask & (1 << c) != 0).collect();
         let cam_late = self.camera_late.load(Ordering::Relaxed);
-        if list.is_empty() && cam_late {
+        if list.is_empty() && (cam_late || !cam_ok) {
             Self::empty_ts(enc, &ts, 0);
         } else {
             let tw = ts.as_ref().map(|(q, b)| wgpu::ComputePassTimestampWrites { query_set: q, beginning_of_pass_write_index: Some(*b), end_of_pass_write_index: Some(*b + 1) });
@@ -1848,11 +2184,33 @@ impl PropsGpu {
         list % 2 == 1 && matches!(list / 2, 0 | 4 | 5)
     }
 
-    /// (`--leaf-pbr`) The routed meshes' commands of list `list` (one slot a mesh, past the
-    /// compacted list's), in the pipeline bound.
+    /// (`--leaf-pbr`) Number of uncompacted CPU indirect draws emitted per frame for routed leaf meshes (3 lists).
+    pub fn leaf_pbr_routed_draws(&self) -> u32 {
+        if self.counted.get().is_some() || self.indirect_count {
+            return 0;
+        }
+        self.leaf_pbr.as_ref().map_or(0, |lp| 3 * self.mesh_count.saturating_sub(lp.first))
+    }
+
+    /// (`--leaf-pbr`) The compacted routed meshes' commands of list `list` (in `[lp.first .. mesh_count)`),
+    /// count-driven where supported, else bounded by the count emulation (Metal).
     fn draw_routed(&self, pass: &mut wgpu::RenderPass<'_>, lp: &LeafPbr, list: u64) {
         let m = self.mesh_count as u64;
-        pass.multi_draw_indexed_indirect(&self.cmds, (list * m + lp.first as u64) * DRAW_ARGS_BYTES, self.mesh_count - lp.first);
+        let slot = match list {
+            1 => 0u64,
+            9 => 1,
+            _ => 2,
+        };
+        let count_idx = VIEWS * 2 + slot;
+        let offset = (list * m + lp.first as u64) * DRAW_ARGS_BYTES;
+        let max = self.mesh_count - lp.first;
+        if let Some(c) = self.counted.get() {
+            crate::counted::draw_indexed(pass, Some(c), count_idx as usize, &self.cmds, offset, &self.list_counts, count_idx * 4, max);
+        } else if self.indirect_count {
+            pass.multi_draw_indexed_indirect_count(&self.cmds, offset, &self.list_counts, count_idx * 4, max);
+        } else {
+            pass.multi_draw_indexed_indirect(&self.cmds, offset, max);
+        }
     }
 
     /// Inside the occlusion compute pass, after the pyramid: the camera view
@@ -1911,9 +2269,24 @@ impl PropsGpu {
         }
     }
 
+    /// Transparent cabin panes after the opaque cabin, occupants and water.
+    pub fn draw_boat_glass(&self, pass: &mut wgpu::RenderPass<'_>, look: &LookGpu) {
+        let Some((pipeline, commands)) = &self.boat_glass else { return };
+        if !self.active.load(Ordering::Relaxed) || !self.close_boats_in_range.load(Ordering::Relaxed) {
+            return;
+        }
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, self.draw_bg_cc0.get().unwrap_or(&self.draw_bg), &[]);
+        look.bind_main(pass);
+        pass.set_bind_group(2, &self.data_bg, &[]);
+        pass.set_vertex_buffer(0, self.vbuf.slice(..));
+        pass.set_index_buffer(self.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+        pass.multi_draw_indexed_indirect(&self.cmds, u64::from(self.mesh_count) * VIEWS * 2 * DRAW_ARGS_BYTES, *commands);
+    }
+
     /// whether the wire pass will draw this frame (the city pass keeps its depth for it).
     pub fn wires_pending(&self) -> bool {
-        self.enabled() && self.wire_high_water() > 0
+        self.enabled() && self.wire_high_water() > 0 && self.wires_in_range.load(Ordering::Relaxed)
     }
 
     /// Draw the wires inside an existing HDR + depth render pass (depth test Greater, no depth
@@ -1925,6 +2298,24 @@ impl PropsGpu {
         pass.set_pipeline(&self.wire_pipe);
         pass.set_bind_group(0, &self.wire_draw_bg, &[]);
         look.bind_main(pass);
+        pass.draw_indirect(&self.wire_args, 0);
+    }
+
+    /// (`--taa-polish`) Whether the post-resolve analytic tent-CDF street wire overlay pipeline is active.
+    pub fn wires_overlay_ready(&self) -> bool {
+        self.wire_overlay_pipe.is_some() && self.wires_active.load(Ordering::Relaxed)
+    }
+
+    /// (`--taa-polish`) Post-resolve street overhead wire overlay onto the non-history HDR target
+    /// before bloom (unjittered `skyu.vp`, analytic 1-px tent-CDF coverage, `ColorWrites::COLOR`).
+    pub fn draw_wires_overlay(&self, pass: &mut wgpu::RenderPass<'_>, look: &LookGpu) {
+        let Some(p) = &self.wire_overlay_pipe else { return };
+        if !self.wires_active.load(Ordering::Relaxed) {
+            return;
+        }
+        pass.set_pipeline(p);
+        pass.set_bind_group(0, &self.wire_draw_bg, &[]);
+        look.bind_main_resolved(pass);
         pass.draw_indirect(&self.wire_args, 0);
     }
 
@@ -2165,5 +2556,55 @@ mod signal_light_tests {
         assert!(amber.starts_with(&format!("<f32>({:.5}, {:.5}, {:.5}", a[0] * SL_UNLIT_SHARE, a[1] * SL_UNLIT_SHARE, a[2] * SL_UNLIT_SHARE)), "round 4's share: {amber}");
         assert!(ao4.contains(&format!("const SL_AO_CAP: f32 = {:.3};", SL_AO_CAP)));
         wgpu::naga::front::wgsl::parse_str(&src4).unwrap_or_else(|e| panic!("round 4's switches: {}", e.emit_to_string(&src4)));
+    }
+
+    #[test]
+    fn resident_prop_region_bounds_and_aabb_cull() {
+        assert!(PropRegion::from_instances(&[]).is_none());
+        assert!(PropRegion::from_wires(&[]).is_none());
+        let insts = [
+            GpuPropInstance { pos: [-10.0, 2.0, 5.0], yaw: 0.0, scale: [1.0, 2.5, 1.0], model: 0, variant: 0, lamp: 0, slope: 0.0, pad: 0 },
+            GpuPropInstance { pos: [30.0, 12.0, -20.0], yaw: 0.0, scale: [3.0, 1.0, 1.0], model: 0, variant: 0, lamp: 0, slope: 0.0, pad: 0 },
+        ];
+        let r = PropRegion::from_instances(&insts).unwrap();
+        assert_eq!(r.min, [-10.0, 2.0, -20.0]);
+        assert_eq!(r.max, [30.0, 12.0, 5.0]);
+        assert_eq!(r.max_scale, 3.0);
+        // Overview eye 1200 m above ground is > 1100 m away from ground props.
+        let d_high = prop_aabb_dist(glam::Vec3::new(0.0, 1200.0, 0.0), r.min, r.max);
+        assert!((d_high - 1188.0).abs() < 1e-3, "got {d_high}");
+        // Eye inside AABB has 0 distance.
+        assert_eq!(prop_aabb_dist(glam::Vec3::new(0.0, 5.0, 0.0), r.min, r.max), 0.0);
+        // Frustum looking straight down from (0, 1200, 0) sees downtown ground, not a marina 4 km east.
+        let cam = Camera::new(glam::Vec3::new(0.0, 1200.0, 0.0), 0.0, -1.45, 16.0 / 9.0);
+        let planes = frustum_planes(cam.view_proj()).map(|p| p.to_array());
+        assert!(prop_aabb_in_planes(r.min, r.max, &planes));
+        assert!(!prop_aabb_in_planes([3900.0, 0.0, -50.0], [4100.0, 20.0, 50.0], &planes));
+    }
+
+    #[test]
+    fn wire_overlay_validates_with_and_without_taa_polish() {
+        use wgpu::naga;
+        for (label, f, expect_overlay) in [
+            ("medium/none", crate::look::ShaderFeatures::NONE, false),
+            ("medium/all", crate::look::ShaderFeatures::ALL, false),
+            ("taa_polish", crate::look::ShaderFeatures { taa_polish: true, ..crate::look::ShaderFeatures::ALL }, true),
+            ("taa_polish+wire_light", crate::look::ShaderFeatures { taa_polish: true, wire_light: true, ..crate::look::ShaderFeatures::ALL }, true),
+        ] {
+            crate::look::with_shader_features(f, || {
+                let wsrc = crate::look::sf_select(include_str!("props_wires.wgsl"));
+                let head = wsrc.split("#ifdef_cull").next().unwrap_or("");
+                let a = wsrc.find("#ifdef_draw").map(|i| i + "#ifdef_draw".len()).unwrap_or(0);
+                let b = wsrc.find("#endif_draw").unwrap_or(wsrc.len());
+                let draw = &wsrc[a..b];
+                assert_eq!(draw.contains("fn wire_overlay_vs"), expect_overlay, "{label}");
+                assert_eq!(draw.contains("fn wire_overlay_fs"), expect_overlay, "{label}");
+                let src = format!("{}\n{}\n{head}\n{draw}\n{}", crate::look::look_common_source(), super::pr_types_src(), crate::look::LOOK_EXT_WGSL);
+                let m = naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(&src)));
+                naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+                    .validate(&m)
+                    .unwrap_or_else(|e| panic!("{label}: {e:?}"));
+            });
+        }
     }
 }

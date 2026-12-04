@@ -359,6 +359,7 @@ pub enum BakeSrc<'a> {
     /// take, `Role::layer`, for this skeleton).
     Clip { clip: &'a RbClip, role: &'a Role, frames: u32, layer: Option<&'a RbClip> },
     /// A 100STYLE gait cycle, retargeted (`WALK_FRAMES + 1` stored, closed).
+    Vehicle { standing: &'a RbClip, seated: &'a RbClip },
     Style { cycle: &'a StyleCycle },
 }
 
@@ -372,7 +373,7 @@ pub struct Baked {
     pub nods: Vec<Option<(f32, f32)>>,
 }
 
-type Pose = (Vec<Vec3>, Vec<Quat>);
+pub(crate) type Pose = (Vec<Vec3>, Vec<Quat>);
 
 /// the pose of the `JOINTS` from the avatar's own node
 /// rotations (the root at rest, the pelvis at `pelvis_t`), in the cooked frame.
@@ -1168,7 +1169,7 @@ pub fn bake_list(sk: &BipSkeleton, srcs: &[BakeSrc], relaxed: Option<&[Quat]>) -
 
 /// `bake_list`, with the heads held steady (`steady_head`) when `steady`.
 pub fn bake_list_opts(sk: &BipSkeleton, srcs: &[BakeSrc], relaxed: Option<&[Quat]>, steady: bool) -> Result<Baked> {
-    bake_list_with(sk, srcs, relaxed, steady, false)
+    bake_list_all(sk, srcs, relaxed, steady, false, false)
 }
 
 /// `bake_list_opts`, with realistic gait retargeting, foot-grounding IK, and
@@ -1178,6 +1179,26 @@ pub fn bake_list_with(
     srcs: &[BakeSrc],
     relaxed: Option<&[Quat]>,
     steady: bool,
+    realistic_gait: bool,
+) -> Result<Baked> {
+    bake_list_all(sk, srcs, relaxed, steady, false, realistic_gait)
+}
+
+/// `bake_list_opts`, plus (`--npc-life`, `phone_grip = true`) ergonomic curled
+/// finger grips on phone walk styles (`OnPhoneLeft`, `OnPhoneRight`) and
+/// standing phone loops (`Family::Call`, `Family::Text`).
+pub fn bake_list_rich(sk: &BipSkeleton, srcs: &[BakeSrc], relaxed: Option<&[Quat]>, steady: bool, phone_grip: bool) -> Result<Baked> {
+    bake_list_all(sk, srcs, relaxed, steady, phone_grip, false)
+}
+
+/// Full option set for `bake_list`: steady heads, `--npc-life` curled phone
+/// grips, and `--people-gait` realistic gait retargeting / foot-grounding IK.
+pub fn bake_list_all(
+    sk: &BipSkeleton,
+    srcs: &[BakeSrc],
+    relaxed: Option<&[Quat]>,
+    steady: bool,
+    phone_grip: bool,
     realistic_gait: bool,
 ) -> Result<Baked> {
     let n = JOINTS.len();
@@ -1197,13 +1218,57 @@ pub fn bake_list_with(
                         crate::pose_edit::apply(sk, &role.edit, p, q, i, n, other.as_deref());
                     }
                 }
+                if phone_grip {
+                    match role.family {
+                        crate::motion::Family::Call => {
+                            let lh = crate::pose_edit::Side::Left.j("Hand");
+                            let rh = crate::pose_edit::Side::Right.j("Hand");
+                            for (p, q) in out.iter_mut() {
+                                let side = if p[lh].y > p[rh].y + 0.10 {
+                                    crate::pose_edit::Side::Left
+                                } else {
+                                    crate::pose_edit::Side::Right
+                                };
+                                crate::pose_edit::apply_phone_call_grip(sk, p, q, side);
+                            }
+                        }
+                        crate::motion::Family::Text => {
+                            for (p, q) in out.iter_mut() {
+                                crate::pose_edit::apply_phone_text_grip(sk, p, q);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
                 out
             }
-            BakeSrc::Style { cycle } => style_frames_opts(sk, cycle, relaxed, realistic_gait)?,
+            BakeSrc::Style { cycle } => {
+                let mut out = style_frames_opts(sk, cycle, relaxed, realistic_gait)?;
+                if phone_grip {
+                    let side = match cycle.name.as_str() {
+                        "OnPhoneLeft" => Some(crate::pose_edit::Side::Left),
+                        "OnPhoneRight" => Some(crate::pose_edit::Side::Right),
+                        _ => None,
+                    };
+                    if let Some(side) = side {
+                        for (p, q) in out.iter_mut() {
+                            crate::pose_edit::apply_phone_call_grip(sk, p, q, side);
+                        }
+                    }
+                }
+                out
+            }
+            BakeSrc::Vehicle { standing, seated } => {
+                let mut stand = clip_pose_at(sk, standing, 1.0)?;
+                let lift = lift_of(sk, std::slice::from_ref(&stand));
+                for p in &mut stand.0 { p.y += lift; }
+                crate::occupants::bake(sk, stand, clip_pose_at(sk, seated, 2.0)?)
+            }
         };
-        let keep_steady = steady || (realistic_gait && matches!(src, BakeSrc::Style { .. }));
+        let retain_root = matches!(src, BakeSrc::Vehicle { .. }) || matches!(src, BakeSrc::Clip { role, .. } if role.edit.is_lounge());
+        let keep_steady = (steady || (realistic_gait && matches!(src, BakeSrc::Style { .. }))) && !retain_root;
         out.nods.push(if keep_steady { steady_head(sk, &mut frames) } else { None });
-        let lift = lift_of(sk, &frames);
+        let lift = if retain_root { 0.0 } else { lift_of(sk, &frames) };
         out.lifts.push(lift);
         out.strides.push(if matches!(src, BakeSrc::Style { .. }) { stride_of(sk, &frames, lift) } else { None });
         for (p, r) in &frames {

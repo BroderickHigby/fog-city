@@ -59,6 +59,28 @@ pub struct TrafficBodies {
 }
 
 impl TrafficBodies {
+    /// Test and commit a local handoff while the old traffic chassis and the
+    /// proposed player chassis occupy the same space. Keep the original
+    /// collidable if the driver door or the walk to it is blocked.
+    pub fn handoff(&self, world: &mut CollisionWorld, id: u64, accept: impl FnOnce(&mut CollisionWorld) -> bool) -> bool {
+        let body = world.contact_traffic.body(id).or_else(|| self.bodies.get(&id).map(|b| b.0));
+        let mut groups = Vec::new();
+        if let Some(body) = body.and_then(|h| world.physics.bodies.get(h)) {
+            for &handle in body.colliders() {
+                let collider = &mut world.physics.colliders[handle];
+                groups.push((handle, collider.collision_groups()));
+                collider.set_collision_groups(InteractionGroups::none());
+            }
+        }
+        let accepted = accept(world);
+        if !accepted {
+            for (handle, previous) in groups {
+                world.physics.colliders[handle].set_collision_groups(previous);
+            }
+        }
+        accepted
+    }
+
     /// Apply a batch from the traffic clock. A discontinuity starts a new
     /// collider, so a camera cut cannot sweep a chassis across the player.
     pub fn sync(
@@ -87,7 +109,7 @@ impl TrafficBodies {
                     .pose(pose)
                     .build(),
             );
-            let collider = ColliderBuilder::cuboid(half.x as f32, half.y as f32, half.z as f32)
+            let collider = crate::vehicle::chassis_collider_builder(half)
                 .collision_groups(InteractionGroups::new(
                     layer::VEHICLE,
                     layer::VEHICLE | layer::CHARACTER | layer::PEDESTRIAN,
@@ -156,5 +178,107 @@ mod tests {
             player.fixed_step(&mut world, &input);
         }
         assert!(player.vehicles[car].datum(&world).z > 15.0);
+    }
+
+    #[test]
+    fn rounded_chassis_collider_matches_outer_bounds_and_rejects_corner_air_grazing() {
+        use crate::vehicle::Vehicle;
+
+        struct Flat;
+        impl GroundProvider for Flat {
+            fn ground_y(&self, _: f64, _: f64) -> f64 {
+                0.0
+            }
+        }
+        let mut world = CollisionWorld::new(Arc::new(Flat), Arc::new(BuildingSet::empty()), 1);
+        world.load_blocking(DVec3::ZERO, 60.0);
+
+        // Tight body bounds (excluding side-mirror overhang: 1.88 m wide, 4.84 m long,
+        // asymmetric longitudinal overhang).
+        let min = glam::Vec3::new(-0.94, 0.22, -2.38);
+        let max = glam::Vec3::new(0.94, 1.44, 2.46);
+        let chassis = TrafficChassis::Mesh {
+            min,
+            max,
+            wheels: [[0.78, 1.45], [-0.78, 1.45], [0.78, -1.35], [-0.78, -1.35]],
+            wheel_radius: 0.34,
+        };
+        let mut traffic = TrafficBodies::default();
+        traffic.sync(
+            &mut world,
+            [TrafficPose {
+                id: 7,
+                datum: [0.0, 0.0, 0.0],
+                yaw: 0.0,
+                pitch: 0.0,
+                chassis,
+            }],
+        );
+        let (handle, _, _) = traffic.bodies[&7];
+        let collider_handle = world.physics.bodies[handle].colliders()[0];
+        let collider = &world.physics.colliders[collider_handle];
+        let round = collider
+            .shape()
+            .as_round_cuboid()
+            .expect("traffic collider must be a RoundCuboid");
+        assert!(round.border_radius >= 0.14 && round.border_radius <= 0.18);
+        let aabb = collider.shape().compute_local_aabb();
+        let half_extents = aabb.half_extents();
+        let expected_half = ((max - min) * 0.5).to_array();
+        for axis in 0..3 {
+            assert!(
+                (half_extents[axis] - expected_half[axis]).abs() < 1e-4,
+                "axis {axis}: outer half {} != measured {}",
+                half_extents[axis],
+                expected_half[axis]
+            );
+        }
+
+        // Empty corner air inside the sharp AABB corner (within 2 cm of the square corner)
+        // must NOT trigger a phantom hit against the rounded bumper corner.
+        let corner_air = Vector::new(max.x - 0.015, (min.y + max.y) * 0.5, max.z - 0.015);
+        assert!(
+            !collider.shape().contains_point(collider.position(), corner_air),
+            "sharp square corner air must not collide"
+        );
+        // Mirror-air outside the trimmed body width (where an un-trimmed 2.18 m AABB
+        // previously placed solid hitbox) must not collide.
+        let mirror_air = Vector::new(1.04, (min.y + max.y) * 0.5, max.z - 0.30);
+        assert!(
+            !collider.shape().contains_point(collider.position(), mirror_air),
+            "mirror-air beside bumper must not collide"
+        );
+        // Actual bumper face at x = 0 must still register contact right up to max.z.
+        let bumper_center = Vector::new(0.0, (min.y + max.y) * 0.5, max.z - 0.01);
+        assert!(
+            collider.shape().contains_point(collider.position(), bumper_center),
+            "center bumper face must collide"
+        );
+
+        // Verify Vehicle::spawn_with_bounds sizes a player vehicle collider to the exact
+        // road-datum mesh bounds (including asymmetric z offset).
+        let mut player_car = Vehicle::spawn_with_bounds(
+            &mut world,
+            VehicleSpec::sedan(),
+            DVec3::new(10.0, 0.0, 0.0),
+            0.0,
+            min,
+            max,
+        );
+        let pc = &world.physics.colliders[player_car.collider];
+        assert!(pc.shape().as_round_cuboid().is_some());
+        let world_aabb = pc.compute_aabb();
+        assert!((world_aabb.mins.x - (10.0 + min.x)).abs() < 1e-3);
+        assert!((world_aabb.maxs.x - (10.0 + max.x)).abs() < 1e-3);
+        assert!((world_aabb.mins.z - min.z).abs() < 1e-3);
+        assert!((world_aabb.maxs.z - max.z).abs() < 1e-3);
+
+        // Verify fit_chassis_bounds resizes an existing vehicle collider in place.
+        let narrower_min = glam::Vec3::new(-0.88, 0.20, -2.10);
+        let narrower_max = glam::Vec3::new(0.88, 1.44, 2.10);
+        assert!(player_car.fit_chassis_bounds(&mut world, narrower_min, narrower_max));
+        let fitted = world.physics.colliders[player_car.collider].compute_aabb();
+        assert!((fitted.maxs.x - fitted.mins.x - 1.76).abs() < 1e-3);
+        assert!((fitted.maxs.z - fitted.mins.z - 4.20).abs() < 1e-3);
     }
 }

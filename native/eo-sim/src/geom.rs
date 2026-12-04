@@ -460,6 +460,13 @@ fn straight_join(p_in: P2, p_out: P2, yaw_in: f64, yaw_out: f64) -> Plan {
 
 /// `buildCornerFillet(edge, next, tangentCap)`.
 pub fn corner_fillet(inp: &[P2], in_len: f64, out: &[P2], out_len: f64, tangent_cap: f64) -> Option<Plan> {
+    corner_fillet_with_radius(inp, in_len, out, out_len, TURN_RADIUS_WANT, tangent_cap)
+}
+
+/// `corner_fillet` targeting a caller-chosen fillet radius clamped to `[TURN_RADIUS_MIN, TURN_RADIUS_MAX]`.
+pub(crate) fn corner_fillet_with_radius(
+    inp: &[P2], in_len: f64, out: &[P2], out_len: f64, wanted_radius: f64, tangent_cap: f64,
+) -> Option<Plan> {
     if inp.len() < 2 || out.len() < 2 {
         return None;
     }
@@ -503,7 +510,7 @@ pub fn corner_fillet(inp: &[P2], in_len: f64, out: &[P2], out_len: f64, tangent_
     if !(tangent_max >= tangent_min) {
         return Some(straight);
     }
-    let wanted = TURN_RADIUS_WANT.clamp(TURN_RADIUS_MIN, TURN_RADIUS_MAX) * half_tan;
+    let wanted = wanted_radius.clamp(TURN_RADIUS_MIN, TURN_RADIUS_MAX) * half_tan;
     let tangent = js_clamp(wanted.min(tangent_cap), tangent_min, tangent_max);
     let radius = tangent / half_tan;
     if !(radius >= TURN_RADIUS_FLOOR) {
@@ -593,6 +600,29 @@ fn smooth_through_merge(inp: &[P2], in_len: f64, out: &[P2], out_len: f64, templ
     plan.entry_setback = entry_setback;
     plan.exit_arc = exit_arc;
     merge_curve(p0, p3, d_in, d_out, plan)
+}
+
+/// A lane that opens beside a through lane (one lane becoming two where one
+/// way meets the next): the straight continuation into it steps sideways by
+/// about a lane. `junction_plan` gives an incoming lane a merge only to its
+/// own nearest exit, the aligned lane, so the opening lane was left with an
+/// undrivable line and no way in. This is the merge curve a lane dropping
+/// into its neighbour takes (`smooth_through_merge`), used the other way
+/// round; None unless the continuation is a through line stepping sideways by
+/// more than `THROUGH_MOVE_MAX_LATERAL_M` and at most `max_lateral`, onto a
+/// lane long enough to finish the curve on (`TURN_SETBACK_MAX`).
+pub fn through_opening_plan(inp: &[P2], in_len: f64, out: &[P2], out_len: f64, max_lateral: f64, tangent_cap: f64) -> Option<Plan> {
+    let ordinary = corner_fillet(inp, in_len, out, out_len, tangent_cap)?;
+    let step = ordinary.lateral_step.abs();
+    if ordinary.kind != PlanKind::Line
+        || classify_movement(inp, out) != Movement::Through
+        || ordinary.theta.abs() > TURN_MIN_ANGLE
+        || !(step > THROUGH_MOVE_MAX_LATERAL_M && step <= max_lateral)
+        || !(out_len >= TURN_SETBACK_MAX)
+    {
+        return None;
+    }
+    smooth_through_merge(inp, in_len, out, out_len, &ordinary, 8.0, tangent_cap).filter(Plan::drivable)
 }
 
 /// A through road keeps the steering tangent on both sides of a fitted fork.

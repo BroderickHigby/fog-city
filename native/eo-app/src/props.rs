@@ -52,6 +52,8 @@ struct VegRing {
 }
 /// The moored boats' one upload (with `TAG_PROPS`): never a tile's, so never cancelled with one.
 pub const TAG_BOATS: u64 = 1 << 56;
+// Both city-wide blocks survive tile eviction, but only the fleet has moving poses.
+const YARD_FENCE_UPLOAD: u64 = TAG_PROPS | TAG_BOATS | 1;
 /// Tiles load within this of the camera (3D distance to the tile's ground
 /// rectangle) and drop past the second: the street trees' far ring (the
 /// JS window ring is 260 m; past it only silhouettes) with margin.
@@ -112,6 +114,11 @@ pub struct Props2Args {
     /// `--poster-hoardings`: draw the furniture walk's poster hoardings again (eo-props
     /// `furniture::set_poster_hoardings`). Off (the default): they are planned but not drawn.
     pub poster_hoardings: bool,
+    /// Blender PG&E surface & flush recessed wall-mounted electric utility meter GLBs placed in
+    /// enclosed urban service alleys, tucked residential side walls (Medium), and 1-2 storey
+    /// attached rowhouse corner piers (never protruding onto public street sidewalks; eo-props
+    /// `wall_meter`). `--no-wall-meter-model` (or `--no-props2`) restores the legacy primitive box.
+    pub wall_meter_model: bool,
     /// The SFMTA sign plates draw their Blender models (eo-props `sign_models`, eo-render
     /// `props_lib2::SIGN_MODEL_BASE`): the official face on a weathered aluminium blank with its
     /// bolts, saddle brackets and post bands. `--no-sign-models` (or `--no-props2`) keeps the
@@ -371,7 +378,7 @@ impl VegSwitches {
 
 impl Default for Props2Args {
     fn default() -> Self {
-        Self { furniture: true, eztree: true, overhead: true, wires: true, features: eo_render::props::F_ALL, capture: false, stand_ins: false, surveyed_furniture: false, tree_basins: false, ground_plants: 0, boats: true, street_v2: true, luminaires: false, shared_poles: true, joint_dedupe: true, poster_hoardings: false, sign_models: true, sign_post_merge: true, sign_variants: true, signal_models: true, signal_poles: true, signal_pole_variants: true, arm_rise: true, arm_name_signs: true, push_buttons: true, arm_rise_routes: true, arm_lower: true, ramp_level: true, rise_clearance: true, arm_diameter: true, arm_far: true, pole_cut: true, signal_luminaires: true, name_sign_matte: true, signal_light: true, one_cabinet: true, cabinet_model: true, pull_boxes: true, sign_channels: true, tree_keep: false, tree_sizes: false, tree_species: false, species_table: false, allometry_fix: false, young_trees: false, arbor: false, leaf_pbr: false, veg: VegSwitches::default(), tree_impostors: false, tree_impostor_shadow: true }
+        Self { furniture: true, eztree: true, overhead: true, wires: true, features: eo_render::props::F_ALL, capture: false, stand_ins: false, surveyed_furniture: false, tree_basins: false, ground_plants: 0, boats: true, street_v2: true, luminaires: false, shared_poles: true, joint_dedupe: true, poster_hoardings: false, wall_meter_model: true, sign_models: true, sign_post_merge: true, sign_variants: true, signal_models: true, signal_poles: true, signal_pole_variants: true, arm_rise: true, arm_name_signs: true, push_buttons: true, arm_rise_routes: true, arm_lower: true, ramp_level: true, rise_clearance: true, arm_diameter: true, arm_far: true, pole_cut: true, signal_luminaires: true, name_sign_matte: true, signal_light: true, one_cabinet: true, cabinet_model: true, pull_boxes: true, sign_channels: true, tree_keep: false, tree_sizes: false, tree_species: false, species_table: false, allometry_fix: false, young_trees: false, arbor: false, leaf_pbr: false, veg: VegSwitches::default(), tree_impostors: false, tree_impostor_shadow: true }
     }
 }
 
@@ -404,6 +411,7 @@ impl Props2Args {
         self.shared_poles = on;
         self.joint_dedupe = on;
         self.street_v2 = on;
+        self.wall_meter_model = on;
         if on {
             self.furniture = true;
             self.overhead = true;
@@ -418,7 +426,7 @@ impl Props2Args {
     pub fn parse_flag(&mut self, s: &str) -> bool {
         match s {
             "--no-props2" => {
-                *self = Self { furniture: false, eztree: false, overhead: false, wires: false, features: 0, capture: self.capture, stand_ins: self.stand_ins, surveyed_furniture: self.surveyed_furniture, tree_basins: self.tree_basins, ground_plants: self.ground_plants, boats: false, street_v2: false, luminaires: self.luminaires, shared_poles: self.shared_poles, joint_dedupe: self.joint_dedupe, poster_hoardings: self.poster_hoardings, sign_models: false, sign_post_merge: self.sign_post_merge, sign_variants: self.sign_variants, signal_models: false, signal_poles: false, signal_pole_variants: self.signal_pole_variants, arm_rise: self.arm_rise, arm_name_signs: self.arm_name_signs, push_buttons: self.push_buttons, arm_rise_routes: self.arm_rise_routes, arm_lower: self.arm_lower, ramp_level: self.ramp_level, rise_clearance: self.rise_clearance, arm_diameter: self.arm_diameter, arm_far: self.arm_far, pole_cut: self.pole_cut, signal_luminaires: self.signal_luminaires, name_sign_matte: self.name_sign_matte, signal_light: false, one_cabinet: self.one_cabinet, cabinet_model: self.cabinet_model, pull_boxes: self.pull_boxes, sign_channels: self.sign_channels, tree_keep: self.tree_keep, tree_sizes: self.tree_sizes, tree_species: self.tree_species, species_table: self.species_table, allometry_fix: self.allometry_fix, young_trees: self.young_trees, arbor: self.arbor, leaf_pbr: self.leaf_pbr, veg: self.veg, tree_impostors: self.tree_impostors, tree_impostor_shadow: self.tree_impostor_shadow };
+                *self = Self { furniture: false, eztree: false, overhead: false, wires: false, features: 0, capture: self.capture, stand_ins: self.stand_ins, surveyed_furniture: self.surveyed_furniture, tree_basins: self.tree_basins, ground_plants: self.ground_plants, boats: false, street_v2: false, luminaires: self.luminaires, shared_poles: self.shared_poles, joint_dedupe: self.joint_dedupe, poster_hoardings: self.poster_hoardings, wall_meter_model: false, sign_models: false, sign_post_merge: self.sign_post_merge, sign_variants: self.sign_variants, signal_models: false, signal_poles: false, signal_pole_variants: self.signal_pole_variants, arm_rise: self.arm_rise, arm_name_signs: self.arm_name_signs, push_buttons: self.push_buttons, arm_rise_routes: self.arm_rise_routes, arm_lower: self.arm_lower, ramp_level: self.ramp_level, rise_clearance: self.rise_clearance, arm_diameter: self.arm_diameter, arm_far: self.arm_far, pole_cut: self.pole_cut, signal_luminaires: self.signal_luminaires, name_sign_matte: self.name_sign_matte, signal_light: false, one_cabinet: self.one_cabinet, cabinet_model: self.cabinet_model, pull_boxes: self.pull_boxes, sign_channels: self.sign_channels, tree_keep: self.tree_keep, tree_sizes: self.tree_sizes, tree_species: self.tree_species, species_table: self.species_table, allometry_fix: self.allometry_fix, young_trees: self.young_trees, arbor: self.arbor, leaf_pbr: self.leaf_pbr, veg: self.veg, tree_impostors: self.tree_impostors, tree_impostor_shadow: self.tree_impostor_shadow };
             }
             "--signals" => self.set_signals(true),
             "--no-signals" => self.set_signals(false),
@@ -426,6 +434,8 @@ impl Props2Args {
             "--no-signal-light" => self.signal_light = false,
             "--poster-hoardings" => self.poster_hoardings = true,
             "--no-poster-hoardings" => self.poster_hoardings = false,
+            "--wall-meter-model" => self.wall_meter_model = true,
+            "--no-wall-meter-model" => self.wall_meter_model = false,
             "--street-trees" => {
                 self.tree_keep = true;
                 self.tree_sizes = true;
@@ -493,6 +503,8 @@ fn lamp_seed(foot: [f64; 3]) -> u32 {
 /// the library facts the tile workers need.
 #[derive(Clone, Default)]
 struct LibFacts {
+    park_trees: bool,
+    park: Option<Arc<crate::park::Preview>>,
     species: usize,
     tree_dims: Vec<[f32; 2]>,
     sign_variants: usize,
@@ -530,6 +542,8 @@ struct LibFacts {
     /// (`--supermarket`) the walkable market's ground plan: no street prop on its floor or in its
     /// doorway (`prop_blocked_by_supermarket`); None without it.
     supermarket: Option<crate::supermarket::VenueLayout>,
+    /// (`--wall-meter-model`) whether the flush recessed stucco meter door cooked (`WALL_METER_RECESSED`).
+    wall_meter_recessed: bool,
 }
 
 /// (`--tree-impostors`) what the tile workers make a far tree's impostor record from.
@@ -706,6 +720,10 @@ enum Slot {
         light_at: u32,
         light_n: u32,
         extra: HashMap<&'static str, usize>,
+        bounds: Option<eo_render::props::PropRegion>,
+        wire_bounds: Option<eo_render::props::PropRegion>,
+        /// (`--rt-reflect`, `--glass-rt`, `--rt-gi`, `--rt-shadows`) nearby trees & major street props cached for `RtScene::sync_props`.
+        rt_props: Vec<eo_render::rt_scene::RtPropInstance>,
     },
 }
 
@@ -812,6 +830,8 @@ pub struct PropsRuntime {
     /// The moored boats waiting for the props renderer, then their block of the arena (at, n).
     boats_pending: Vec<GpuPropInstance>,
     boat_block: (u32, u32),
+    boat_block_ready: bool,
+    boat_bounds: Option<eo_render::props::PropRegion>,
     /// The boats' poses each frame (boats.rs; None with `--no-boat-motion` or no fleet: at rest).
     boat_motion: Option<crate::boats::BoatMotion>,
     /// Mounted lights in tiles without an ordinary street. A tunnel uses its
@@ -819,10 +839,21 @@ pub struct PropsRuntime {
     structure_light_heights: HashMap<Key, [f32; 2]>,
     /// The measured rear-yard fences' block of the arena (`--yard-detail`, yards.rs).
     yards: crate::yards::FenceBlock,
+    yards_bounds: Option<eo_render::props::PropRegion>,
+    /// (`--rt-reflect`, `--glass-rt`, `--rt-gi`, `--rt-shadows`) dynamic prop RT sync state.
+    rt_props_dirty: bool,
+    rt_last_eye: Option<Vec3>,
+    rt_scratch: Vec<eo_render::rt_scene::RtPropInstance>,
+    /// Moored boats (`boat_block`) and rear-yard fences/items (`yards.block`) cached for `RtScene::sync_props`.
+    rt_boats: Vec<eo_render::rt_scene::RtPropInstance>,
+    rt_yards: Vec<eo_render::rt_scene::RtPropInstance>,
 }
 
 impl PropsRuntime {
     pub fn start(world: &crate::World, args: &crate::Args) -> Self {
+        let park = world.park.clone();
+        let park_trees = args.park_trees;
+        let site_vegetation = park_trees || args.park_canopy || args.park_trails;
         let mut rt = PropsRuntime {
             on: args.props,
             rx: None,
@@ -872,8 +903,16 @@ impl PropsRuntime {
             ti_waiting: vec![],
             boats_pending: vec![],
             boat_block: (0, 0),
+            boat_block_ready: false,
+            boat_bounds: None,
             boat_motion: None,
             yards: Default::default(),
+            yards_bounds: None,
+            rt_props_dirty: true,
+            rt_last_eye: None,
+            rt_scratch: Vec::new(),
+            rt_boats: Vec::new(),
+            rt_yards: Vec::new(),
         };
         if let (Some(f), Some(w)) = (&world.fleet, &world.water) {
             if args.props2.boats && args.props2.features & eo_render::props::F_AFLOAT != 0 {
@@ -900,7 +939,18 @@ impl PropsRuntime {
         let structures = world.structures.clone(); // the grade-separated roads (`--structures`)
         let supermarket = world.supermarket.as_ref().map(|sm| sm.venue_layout()); // (`--supermarket`)
         let p2 = args.props2;
+        let garden = world.park.is_some() && args.park_conservatory;
+        let bank_flowers = world.park.is_some() && args.look.water && args.park_bank_flowers;
+        let bedding = garden && args.park_flower_detail;
+        let bed_edges = garden && args.park_materials && args.park_bed_edges;
+        let cycle_verge = world.park.is_some() && args.park_materials && args.park_margins && args.park_polo_track && args.park_cycle_verge
+            || world.park.as_ref().is_some_and(|p| p.upper_wear.is_some());
+        let park_birds = world.park.is_some() && args.park_birds;
+        let verge_life = args.park_verge_life && world.park.is_some();
+        let turf_fibres = args.park_turf_fibres && cycle_verge;
+        let polo_hedge = world.park.is_some() && args.park_polo_hedge;
         let (fleet, fleet_bodies) = (world.fleet.clone(), world.fleet_bodies.clone()); // the moored boats (main.rs)
+        let boat_interiors = world.boat_interiors.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::Builder::new()
             .name("eo-props-load".into())
@@ -926,6 +976,7 @@ impl PropsRuntime {
                     let bodies = (p2.boats && fleet.is_some())
                         .then(|| eo_props::boats::load_bodies(&paths.repo_root).map_err(|e| eprintln!("props: boats not drawn ({e:#})")).ok())
                         .flatten();
+                    let boat_models: Vec<_> = boat_interiors.iter().map(|interior| interior.model.clone()).collect();
                     // the SFMTA sign plates' Blender models (`--no-sign-models`: none, the library as before them).
                     let sign_models = p2
                         .sign_models
@@ -980,10 +1031,19 @@ impl PropsRuntime {
                         signs: signs.as_ref(),
                         overhead: overhead_js.as_ref(),
                         stand_ins: p2.stand_ins,
+                        bedding,
+                        bed_edges,
+                        cycle_verge,
+                        bank_flowers,
+                        polo_hedge,
+                        verge_life,
+                        turf_fibres,
+                        park_birds,
                         tree_crowns,
                         // `--species-lod` (main's `roofs_flags`): each species' own window and far forms.
                         species_lod: eo_props::eztree::species_lod_enabled(),
                         boats: bodies.as_deref(),
+                        boat_interiors: (!boat_models.is_empty()).then_some(boat_models.as_slice()),
                         luminaires: p2.luminaires,
                         sign_models: sign_models.as_ref(),
                         signal_poles: signal_poles.as_ref(),
@@ -994,6 +1054,7 @@ impl PropsRuntime {
                         leaf_pbr: p2.leaf_pbr && arbor.is_some(),
                         tree_impostors: ti_on,
                     };
+                    eo_props::wall_meter::set_enabled(p2.wall_meter_model && p2.furniture);
                     let lib = PropLibrary::load_full(&paths.repo_root, &js, lens, &extras, dome, cache.as_deref())?;
                     // per face, how many of its wear variants cooked, in order (0: the code-built plate;
                     // `--no-sign-variants`: at most the first).
@@ -1052,6 +1113,7 @@ impl PropsRuntime {
                     let world = Arc::new(PropsWorld::new(street, js, std).with_structures(structures));
                     eo_props::furniture::set_surveyed_first(p2.surveyed_furniture);
                     eo_props::furniture::set_poster_hoardings(p2.poster_hoardings);
+                    eo_props::wall_meter::set_enabled(p2.wall_meter_model && p2.furniture);
                     eo_props::overhead::set_lamp_standards(p2.shared_poles && p2.furniture && p2.overhead);
                     eo_props::overhead::set_joint_dedupe(p2.joint_dedupe);
                     eo_props::signs::set_merge_posts(p2.sign_post_merge);
@@ -1090,7 +1152,7 @@ impl PropsRuntime {
                     let veg = veg_grid.map(|g| {
                         let land = eo_data::LandCover::load(&paths).map_err(|e| eprintln!("vegetation: land cover not read ({e:#}); classes from the greens only")).ok();
                         let cuts = vegetation::portal_ground(world.structures.as_ref()).cloned();
-                        Arc::new(vegetation::VegGround::new(g, world.street.clone(), cuts, land, veg_water, veg_switches, &paths.repo_root))
+                        Arc::new(vegetation::VegGround::new(g, world.street.clone(), cuts, land, veg_water, veg_switches, &paths.repo_root, park.clone().filter(|_| site_vegetation)))
                     });
                     // (`--tree-impostors`) the set's layout and the forms' sizes, where the library's street trees carry their camera end
                     let ti_facts = (ti_on && lib.models.iter().any(|m| m.cast[2] != 0))
@@ -1098,7 +1160,8 @@ impl PropsRuntime {
                         .flatten()
                         .and_then(|r| r.map_err(|e| eprintln!("tree impostors: forms not read ({e:#}); the far trees stay cards")).ok())
                         .map(|(layout, dims)| TiFacts { layout, dims });
-                    let facts = LibFacts { species: lib.tree_species.len(), tree_dims: lib.tree_dims.clone(), sign_variants: overhead_js.as_ref().map(|o| o.sign_variants.len()).unwrap_or(0), veg, sockets, sign_faces, signal_poles, signal_pole_variants: p2.signal_pole_variants, name_signs, push_buttons: p2.push_buttons, pole_cut: p2.pole_cut, level_arm_diameter: p2.arm_diameter, cabinet_model, pull_boxes: p2.pull_boxes, sign_channels: p2.sign_channels, arbor: arbor_drawn.zip(ez.as_deref()).map(|(a, e)| ArborFacts::new(e, a, lib.tree_species.len())), ti: ti_facts, supermarket };
+                    let wall_meter_recessed = lib.models.get(lib2::WALL_METER_RECESSED as usize).is_some_and(|m| m.meshes[0] != eo_render::props_lib::NONE);
+                    let facts = LibFacts { park_trees, park, species: lib.tree_species.len(), tree_dims: lib.tree_dims.clone(), sign_variants: overhead_js.as_ref().map(|o| o.sign_variants.len()).unwrap_or(0), veg, sockets, sign_faces, signal_poles, signal_pole_variants: p2.signal_pole_variants, name_signs, push_buttons: p2.push_buttons, pole_cut: p2.pole_cut, level_arm_diameter: p2.arm_diameter, cabinet_model, pull_boxes: p2.pull_boxes, sign_channels: p2.sign_channels, arbor: arbor_drawn.zip(ez.as_deref()).map(|(a, e)| ArborFacts::new(e, a, lib.tree_species.len())), ti: ti_facts, supermarket, wall_meter_recessed };
                     // (`--tree-impostors`) the set baked (or read from the cache) and every list tree's far
                     // record estimated, each on a thread of its own
                     let ti = match (&facts.ti, &ez) {
@@ -1415,10 +1478,25 @@ impl PropsRuntime {
             let n = boats.len() as u32;
             match self.alloc.alloc(n) {
                 Some(at) => {
+                    self.boat_bounds = eo_render::props::PropRegion::from_instances(&boats);
+                    let rt_boats: Vec<eo_render::rt_scene::RtPropInstance> = boats
+                        .iter()
+                        // Preserve the fleet index used by released boats.
+                        .map(|p| eo_render::rt_scene::RtPropInstance {
+                            pos: p.pos,
+                            yaw: p.yaw,
+                            scale: p.scale,
+                            model: p.model,
+                            variant: p.variant,
+                            color: [1.0, 1.0, 1.0],
+                        })
+                        .collect();
                     let job = Job::new(TAG_PROPS | TAG_BOATS, vec![Write { target: Target::PropInstances, offset: at as u64 * 48, data: Data::Bytes(bytemuck::cast_slice(&boats).to_vec()) }], vec![]);
                     self.stats.bytes_queued += job.bytes();
                     uploads.push(job);
                     self.boat_block = (at, n);
+                    self.rt_boats = rt_boats;
+                    self.rt_props_dirty = true;
                 }
                 None => self.errors.push("props: instance arena full (boats)".into()),
             }
@@ -1429,17 +1507,36 @@ impl PropsRuntime {
             let n = fences.len() as u32;
             match self.alloc.alloc(n) {
                 Some(at) => {
-                    let job = Job::new(TAG_PROPS | TAG_BOATS, vec![Write { target: Target::PropInstances, offset: at as u64 * 48, data: Data::Bytes(bytemuck::cast_slice(&fences).to_vec()) }], vec![]);
+                    self.yards_bounds = eo_render::props::PropRegion::from_instances(&fences);
+                    let rt_yards: Vec<eo_render::rt_scene::RtPropInstance> = fences
+                        .iter()
+                        .filter(|p| eo_render::props_lib::is_rt_prop_model(p.model))
+                        .map(|p| eo_render::rt_scene::RtPropInstance {
+                            pos: p.pos,
+                            yaw: p.yaw,
+                            scale: p.scale,
+                            model: p.model,
+                            variant: p.variant,
+                            color: [1.0, 1.0, 1.0],
+                        })
+                        .collect();
+                    let job = Job::new(YARD_FENCE_UPLOAD, vec![Write { target: Target::PropInstances, offset: at as u64 * 48, data: Data::Bytes(bytemuck::cast_slice(&fences).to_vec()) }], vec![]);
                     self.stats.bytes_queued += job.bytes();
                     uploads.push(job);
                     self.yards.block = (at, n);
+                    self.rt_yards = rt_yards;
+                    self.rt_props_dirty = true;
                 }
                 None => self.errors.push("props: instance arena full (yard fences)".into()),
             }
         }
         if self.boat_block.1 > 0 {
             if let Some(bm) = self.boat_motion.as_mut() {
-                bm.update(ctx, renderer, self.boat_block, eye);
+                // The initial staged copy must precede writes of changed poses.
+                self.boat_block_ready = self.boat_block_ready || !uploads.pending_tag(TAG_PROPS | TAG_BOATS);
+                if self.boat_block_ready {
+                    bm.update(ctx, renderer, self.boat_block, eye);
+                }
             }
         }
         eo_render::hitch::try_set(&self.camera, eye); // never wait for a worker's lock
@@ -1534,6 +1631,7 @@ impl PropsRuntime {
                     }
                     self.parked_dirty = true;
                     self.tiles_dirty = true;
+                    self.rt_props_dirty = true;
                 }
             }
         }
@@ -1634,9 +1732,34 @@ impl PropsRuntime {
                     self.stats.bytes_queued += job.bytes();
                     uploads.push(job);
                 }
+                let bounds = eo_render::props::PropRegion::from_instances(&pack.instances);
+                let wire_bounds = eo_render::props::PropRegion::from_wires(&pack.wires);
+                let rt_props = if renderer.rt_scene_live() {
+                    pack.instances
+                        .iter()
+                        .filter(|p| eo_render::props_lib::is_rt_prop_model(p.model))
+                        .map(|p| {
+                            let color = if eo_render::props_lib::is_rt_tree_model(p.model) {
+                                // Subtle per-tree foliage value/hue variance so rows of street trees
+                                // read organically in glass reflections.
+                                let h = ((p.pos[0] * 12.9898 + p.pos[2] * 78.233).sin() * 43758.5453).fract().abs();
+                                let v = 0.88 + 0.24 * h;
+                                [v * (0.96 + 0.08 * h), v * (1.02 - 0.04 * h), v * (0.92 + 0.08 * (1.0 - h))]
+                            } else {
+                                [1.0, 1.0, 1.0]
+                            };
+                            eo_render::rt_scene::RtPropInstance { pos: p.pos, yaw: p.yaw, scale: p.scale, model: p.model, variant: p.variant, color }
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                if !rt_props.is_empty() {
+                    self.rt_props_dirty = true;
+                }
                 if pack.ring > 0 { &mut self.rings[pack.ring as usize - 1].slots } else { &mut self.slots }.insert(
                     pack.key,
-                    Slot::Resident { at, n, lamps, parked: Arc::new(pack.parked), counts: pack.counts, wire_at: wat, wire_n: wn, light_at: lat, light_n: ln, extra: pack.extra_counts },
+                    Slot::Resident { at, n, lamps, parked: Arc::new(pack.parked), counts: pack.counts, wire_at: wat, wire_n: wn, light_at: lat, light_n: ln, extra: pack.extra_counts, bounds, wire_bounds, rt_props },
                 );
                 if pack.ring == 0 {
                     self.tiles_dirty = true;
@@ -1648,11 +1771,16 @@ impl PropsRuntime {
         // the high-water marks are the end of the highest resident range
         // (the allocator's `peak` is a count, which a fragmented arena can exceed).
         let (mut end, mut wend, mut lend) = (0u32, 0u32, 0u32);
+        let mut street_bounds: Option<eo_render::props::PropRegion> = None;
+        let mut wires_bounds: Option<eo_render::props::PropRegion> = None;
         if self.boat_block.1 > 0 {
-            end = self.boat_block.0 + self.boat_block.1;
+            end = end.max(self.boat_block.0 + self.boat_block.1);
+        }
+        if self.yards.block.1 > 0 {
+            end = end.max(self.yards.block.0 + self.yards.block.1);
         }
         for s in self.slots.values().chain(self.rings.iter().flat_map(|r| r.slots.values())) {
-            if let Slot::Resident { at, n, wire_at, wire_n, light_at, light_n, .. } = s {
+            if let Slot::Resident { at, n, wire_at, wire_n, light_at, light_n, bounds, wire_bounds, .. } = s {
                 if *n > 0 {
                     end = end.max(at + n);
                 }
@@ -1662,10 +1790,28 @@ impl PropsRuntime {
                 if *light_n > 0 {
                     lend = lend.max(light_at + light_n);
                 }
+                if let Some(b) = *bounds {
+                    street_bounds = Some(match street_bounds {
+                        Some(a) => a.union(b),
+                        None => b,
+                    });
+                }
+                if let Some(wb) = *wire_bounds {
+                    wires_bounds = Some(match wires_bounds {
+                        Some(a) => a.union(wb),
+                        None => wb,
+                    });
+                }
             }
         }
         gpu.set_high_water(end);
         gpu.set_wire_high_water(wend);
+        gpu.set_resident_bounds(eo_render::props::ResidentPropBounds {
+            street: street_bounds,
+            yards: self.yards_bounds,
+            boats: self.boat_bounds.map(|bounds| self.boat_motion.as_ref().map_or(bounds, |boats| boats.bounds(bounds))),
+            wires: wires_bounds,
+        });
         // the city lights take these tiles' lamps; the fallback placement stands down in them.
         if self.tiles_dirty {
             renderer.look.sky.set_props_tiles(&ctx.queue, self.slots.iter().filter(|(_, s)| matches!(s, Slot::Resident { .. })).map(|(k, _)| *k));
@@ -1732,6 +1878,31 @@ impl PropsRuntime {
             renderer.look.sky.set_signal_lights(&ctx.queue, &lenses);
         }
         self.stats.lamp_channels = self.lamp_src.len();
+        if let Some(scene) = renderer.rt_scene() {
+            let refresh = self.rt_props_dirty || self.rt_last_eye.is_none_or(|e| e.distance_squared(eye) > 4.0);
+            let moved = self.boat_motion.as_ref().is_some_and(|boats| boats.update_ray_poses(&mut self.rt_boats, refresh));
+            if refresh || moved {
+                self.rt_scratch.clear();
+                let r2 = eo_render::rt_scene::RT_PROP_RADIUS_M * eo_render::rt_scene::RT_PROP_RADIUS_M;
+                for s in self.slots.values().chain(self.rings.iter().flat_map(|r| r.slots.values())) {
+                    if let Slot::Resident { rt_props, .. } = s {
+                        for p in rt_props {
+                            if (Vec3::from(p.pos) - eye).length_squared() <= r2 {
+                                self.rt_scratch.push(*p);
+                            }
+                        }
+                    }
+                }
+                for p in self.rt_boats.iter().chain(self.rt_yards.iter()) {
+                    if (Vec3::from(p.pos) - eye).length_squared() <= r2 {
+                        self.rt_scratch.push(*p);
+                    }
+                }
+                scene.sync_props(eye, &self.rt_scratch);
+                self.rt_props_dirty = false;
+                self.rt_last_eye = Some(eye);
+            }
+        }
         let ms = t0.elapsed().as_secs_f64() * 1e3;
         self.stats.pump_ms_max = self.stats.pump_ms_max.max(ms);
     }
@@ -1824,6 +1995,7 @@ impl PropsRuntime {
                         }
                         renderer.write(&ctx.queue, Target::PropInstances, at as u64 * 48, bytemuck::cast_slice(&self.empty_instances[..n as usize]));
                         self.alloc.free(at, n);
+                        self.rt_props_dirty = true;
                     }
                 }
             }
@@ -1843,9 +2015,9 @@ impl PropsRuntime {
     }
 
     /// The poses the physics' boat bodies have this frame (eo-player `Harbour::poses`).
-    pub fn set_boat_physics(&mut self, poses: Vec<(usize, glam::DVec3, glam::DQuat)>) {
+    pub fn set_boat_physics(&mut self, poses: Vec<(usize, glam::DVec3, glam::DQuat)>, is_unmoored: impl Fn(usize) -> bool) {
         if let Some(b) = self.boat_motion.as_mut() {
-            b.set_physics(poses);
+            b.set_physics(poses, is_unmoored);
         }
     }
 
@@ -2225,13 +2397,24 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
         let variant_of = |name: &str| species.and_then(|s| s.iter().position(|v| v == name)).unwrap_or(0) as u16;
         let (oak, ash, high) = (variant_of("street-oak"), variant_of("street-ash"), variant_of("street-high"));
         let blocked = |x: f64, z: f64| sw.buildings.contains(x, z) || sw.paved_at(x, z).is_some() || world.ground(x, z) < sea + 0.3;
-        for tr in cover.park_trees(x0, z0, x0 + t, z0 + t, &|x, z| world.ground(x, z), &blocked) {
+        let mapped = cover.park_trees(x0, z0, x0 + t, z0 + t, &|x, z| world.ground(x, z), &blocked);
+        let woodland = facts.park.as_ref().map_or(&[][..], |p| p.woodland(key));
+        for (tr, planted) in mapped.into_iter().map(|t| (t, false)).chain(woodland.iter().map(|&t| (t, true))) {
+            if facts.park.as_ref().is_some_and(|p| p.blocks_planting(tr.x, tr.z) || (p.has_survey() && p.contains(tr.x, tr.z))) {
+                continue;
+            }
             // (`--no-city-canopy-trees`) a park tree only under the aerial image's canopy
-            if !vegetation::park_tree_canopy_ok(tr.x, tr.z) {
+            if !planted && !vegetation::park_tree_canopy_ok(tr.x, tr.z) {
                 continue;
             }
             // (`--no-lidar-trees`) where the lidar measured the park's trees, they stand instead (below).
-            if lidar_trees::covers(tr.x, tr.z) {
+            if !planted && lidar_trees::covers(tr.x, tr.z) {
+                continue;
+            }
+            // Keep ornamental gardens and street-survey trees in their own libraries.
+            if facts.park_trees && veg.is_some_and(|v| v.switches.coastal_trees)
+                && (planted || facts.park.as_ref().is_some_and(|p| p.is_grove(cover, tr.x, tr.z))) {
+                plants.push(eo_landmarks::park::GroveForm::at(tr.x, tr.z).plant(tr));
                 continue;
             }
             // a mapped wood's tree as a mature coastal tree (the Presidio forest's species), on the drawn ground.
@@ -2327,6 +2510,21 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
         let t = eo_street::STREET_TILE_M;
         let (x0, z0) = (key.0 as f64 * t, key.1 as f64 * t);
         eo_landmarks::vegetation::plant_coarse_with(x0, z0, x0 + t, z0 + t, &|x, z| v.site(x, z), v.switches, &v.extra(), &mut plants);
+        if let Some(park) = facts.park.as_ref().filter(|p| p.has_survey()) {
+            plants.retain(|p| !matches!(p.kind, eo_landmarks::vegetation::Kind::Tree(_)) || !park.contains(p.pos[0], p.pos[2]));
+        }
+    }
+    if let Some(park) = &facts.park {
+        let cover = veg.is_some_and(|v| v.switches.ground_cover);
+        plants.extend(park.flower_tile(key).iter().copied().filter(|p| cover || matches!(p.kind, eo_landmarks::vegetation::Kind::Verge(f) if !f.is_plant()) || matches!(p.kind, eo_landmarks::vegetation::Kind::Hummingbird | eo_landmarks::vegetation::Kind::Mallard(_) | eo_landmarks::vegetation::Kind::WornTurf(_) | eo_landmarks::vegetation::Kind::TeaTree(_))));
+        for crown in park.survey_tile(key) {
+            if let Some(scale) = crown.palm_scale {
+                let t = crown.stem;
+                props.push(eo_props::Prop { model: Model::Palm, pos: [t.x, t.y, t.z], yaw: t.yaw, scale, variant: 0, live: Live::None });
+            } else {
+                plants.push(crown.plant());
+            }
+        }
     }
     if let Some(roads) = vegetation::portal_ground(world.structures.as_ref()) {
         vegetation::retain_rooted(roads, &mut plants);
@@ -2393,6 +2591,9 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
                 let d = facts.tree_dims.get(eo_props::arbor::untag_variant(p.variant).0 as usize % facts.tree_dims.len().max(1)).copied().unwrap_or([9.0, 3.0]);
                 let crown = 2.0 * d[1] * p.scale[0];
                 (Model::Tree as u32, [crown, d[0] * p.scale[1], crown])
+            }
+            Model::WallMeter if p.variant == eo_props::wall_meter::VARIANT_RECESSED && facts.wall_meter_recessed => {
+                (lib2::WALL_METER_RECESSED, p.scale)
             }
             _ => (p.model as u32, p.scale),
         };
@@ -2549,6 +2750,8 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
     let t1 = Instant::now();
     let mut wires = vec![];
     if let Some(oh) = &oh {
+        // (sign legends) the stacks' plates drawn as their faces' SignPlate models.
+        let mut sign_plates: Vec<GpuPropInstance> = vec![];
         let mut put = |model: u32, pos: [f64; 3], yaw: f64, scale: [f32; 3], name: &'static str| {
             if facts.supermarket.as_ref().is_some_and(|sm| prop_blocked_by_supermarket(sm, pos)) {
                 return; // (`--supermarket`)
@@ -2584,6 +2787,17 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
             for s in &oh.signs {
                 if (s.variant as usize) < facts.sign_variants.min(lib2::MAX_SIGN_VARIANTS as usize) {
                     put(lib2::OH_SIGN_BASE + s.variant as u32, s.pos, s.yaw, [s.scale as f32; 3], "overhead sign assembly");
+                    // (sign legends) a plate whose face has a model draws it, worn by its spot as the
+                    // surveyed posts' plates are (the stack's mesh leaves those plates out).
+                    for pl in &s.plates {
+                        let Some((face, frame)) = pl.legend else { continue };
+                        let wears = facts.sign_faces.get(face as usize).copied().unwrap_or(0) as usize;
+                        if wears == 0 || facts.supermarket.as_ref().is_some_and(|sm| prop_blocked_by_supermarket(sm, pl.centre)) {
+                            continue;
+                        }
+                        let model = lib2::sign_model_id(face as u32, eo_props::sign_models::wear_of(pl.centre, wears) as u32);
+                        sign_plates.push(GpuPropInstance { pos: pl.centre.map(|v| v as f32), yaw: s.yaw as f32, scale: [frame[0], frame[1], 1.0], model, variant: face as u32, lamp: 0, slope: 0.0, pad: 0 });
+                    }
                 }
             }
             for c in &oh.corner_signs {
@@ -2593,6 +2807,8 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
                 put(lib2::OH_LANTERN, l.pos, l.yaw, [1.0; 3], "overhead lantern");
             }
         }
+        *extra_counts.entry("overhead sign plate (model)").or_insert(0) += sign_plates.len();
+        instances.extend(sign_plates);
         if p2.wires {
             for w in &oh.wires {
                 for pair in w.points.windows(2) {
@@ -3272,6 +3488,18 @@ mod tests {
             assert!(a.parse_flag(flag), "{flag}");
         }
         assert!(!a.species_table && !a.allometry_fix && !a.young_trees);
+    }
+
+    #[test]
+    fn wall_meter_model_is_on_by_default_and_its_switches_toggle_it() {
+        assert!(Props2Args::default().wall_meter_model);
+        for flag in ["--no-wall-meter-model", "--no-props2", "--no-signals"] {
+            let mut a = Props2Args::default();
+            assert!(a.parse_flag(flag));
+            assert!(!a.wall_meter_model, "{flag}");
+        }
+        let mut a = Props2Args::default();
+        assert!(a.parse_flag("--no-wall-meter-model") && a.parse_flag("--wall-meter-model") && a.wall_meter_model);
     }
 
     #[test]

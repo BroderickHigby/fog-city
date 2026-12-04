@@ -52,6 +52,11 @@ pub enum Kind {
     /// stage L3; not in the JS and never produced by the schedule): the
     /// ground film and puddles left behind, no rain falling, a clearing deck.
     Damp,
+    /// San Francisco coastal marine layer (`--weather marine` / `marine-layer`):
+    /// bright sunlit downtown and Bay skies paired with a low Pacific advection
+    /// fog bank (`top ~130-240 m`) pouring through the Golden Gate Strait over
+    /// Ocean Beach, Crissy Field, and Marin Headlands.
+    Marine,
 }
 
 impl Kind {
@@ -67,6 +72,7 @@ impl Kind {
             Kind::HeavyRain => "heavy-rain",
             Kind::Storm => "storm",
             Kind::Damp => "damp",
+            Kind::Marine => "marine",
         }
     }
     pub fn parse(s: &str) -> Option<Self> {
@@ -81,6 +87,7 @@ impl Kind {
             "heavy-rain" | "big-rain" | "downpour" => Kind::HeavyRain,
             "storm" => Kind::Storm,
             "damp" => Kind::Damp,
+            "marine" | "marine-layer" => Kind::Marine,
             _ => return None,
         })
     }
@@ -135,6 +142,8 @@ pub fn atmos(kind: Kind) -> [f64; 3] {
         // (`--weather damp`) air washed by the rain but still humid: between
         // clear and overcast (INFERRED, no JS bucket).
         Kind::Damp => DAMP_ATMOS,
+        // (`--weather marine`) clean coastal air with mild maritime aerosol above the bank.
+        Kind::Marine => MARINE_ATMOS,
     }
 }
 
@@ -224,9 +233,35 @@ pub const DAMP_ATMOS: [f64; 3] = [3.2, 0.008, 0.78];
 /// buckets around it (OVERCAST, DRIZZLE); no JS profile exists.
 pub const DAMP: Profile = p(0.8, 0.7, 0.8, 0.4, 0.0, 0.55, [0.99, 1.0, 1.01], 0.55, 1.0, [0.9, 0.7, 0.6], [0.8, 0.95], 0.22, 1.3, 0.0, DAMP_ATMOS);
 
+/// (`--weather marine`) Clear coastal air over downtown and the Bay with slightly elevated maritime aerosol.
+pub const MARINE_ATMOS: [f64; 3] = [2.9, 0.007, 0.79];
+/// (`--weather marine`) San Francisco coastal marine-layer advection preset:
+/// bright sunny sky above (`overcast 0.08`, `beam 0.96`, `vis 1.0/1.18` so
+/// `veil_on` stays off over downtown/Bay) paired with a dense coastal Pacific /
+/// Golden Gate fog bank (`marine = 0.92 * MARINE_FOG_SIGMA`) shaped spatially
+/// by the 2D Golden Gate advection field.
+pub const MARINE: Profile = p(
+    0.08,
+    0.12,
+    0.98,
+    0.96,
+    0.0,
+    0.06,
+    [1.0, 1.0, 1.0],
+    0.72,
+    1.0,
+    [0.16, 0.97, 0.06],
+    [1.0, 1.18],
+    0.16,
+    1.55,
+    MARINE_FOG_SIGMA * 0.92,
+    MARINE_ATMOS,
+);
+
 pub fn profile(kind: Kind) -> Profile {
     match kind {
         Kind::Damp => DAMP,
+        Kind::Marine => MARINE,
         Kind::Clear => CLEAR,
         Kind::Fog => FOG,
         Kind::Overcast => OVERCAST,
@@ -785,6 +820,7 @@ pub fn preset(kind: Kind) -> WeatherState {
         Kind::HeavyRain => (16.0, 0.34, 0.85, [7.8, 2.5], 3.7),
         Kind::Storm => (22.0, 0.4, 0.9, [11.5, 4.2], 4.0),
         Kind::Damp => (0.0, DAMP_FILM_MM, DAMP_PUDDLE_FILL, [1.2, 0.5], 0.5),
+        Kind::Marine => (0.0, 0.002, 0.0, [3.2, 0.6], 0.15),
     };
     WeatherState {
         severity,
@@ -1052,5 +1088,22 @@ mod tests {
         assert!(sr.profile.beam > 0.6 && sr.profile.continuous == 0.0 && sr.rain_mm_h > 2.0);
         // Heavy rain has torrential rain and strong wind without thunderstorm lightning.
         assert!(hr.rain_mm_h >= 15.0 && hr.flash == 0.0 && hr.wind[0].hypot(hr.wind[1]) > mr.wind[0].hypot(mr.wind[1]));
+    }
+
+    #[test]
+    fn marine_preset_pairs_bright_sky_with_coastal_advection_bank() {
+        let m = preset(Kind::Marine);
+        assert_eq!(Kind::parse("marine"), Some(Kind::Marine));
+        assert_eq!(Kind::parse("marine-layer"), Some(Kind::Marine));
+        assert_eq!(Kind::Marine.name(), "marine");
+        assert_eq!(m.kind, Kind::Marine);
+        assert_eq!(m.rain_mm_h, 0.0);
+        assert_eq!(m.puddle_fill, 0.0);
+        assert!(m.profile.beam > 0.9 && m.profile.overcast < 0.15, "sunny sky above marine bank: {:?}", m.profile);
+        assert!(m.profile.marine > 0.8 * MARINE_FOG_SIGMA && m.profile.marine <= MARINE_FOG_SIGMA, "coastal fog sigma {}", m.profile.marine);
+        assert!(m.wind[0] > 2.0, "onshore breeze from Pacific: {:?}", m.wind);
+        // Existing presets remain unchanged.
+        assert_eq!(profile(Kind::Clear), CLEAR);
+        assert_eq!(profile(Kind::Fog), FOG);
     }
 }

@@ -98,6 +98,7 @@ const CITY_ALL: u32 = 0u;
 const CITY_GENERAL: u32 = 1u;
 const CITY_STREET: u32 = 2u;
 const CITY_LANDMARK: u32 = 3u;
+const CITY_SPECIAL: u32 = 4u;
 
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var<storage, read> objects: array<Object>;
@@ -121,14 +122,32 @@ const CITY_LANDMARK: u32 = 3u;
 @group(0) @binding(29) var hm_tex: texture_2d<f32>;
 
 // The aerial survey's ground colour (linear) and its open-ground weight at a
-// world point, with the fragment's world-space derivatives (no implicit ones:
-// the terrain branch is not uniform). Zero off the map.
-fn hm_ground(world: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -> vec4<f32> {
+// world point. Project a screen pixel onto the terrain tangent plane so a
+// neighbouring primitive hidden by the early depth pass cannot change the mip.
+fn hm_ground(world: vec3<f32>, normal: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -> vec4<f32> {
     let uv = (world.xz - HM_ORIGIN) / HM_SIZE;
     if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) {
         return vec4<f32>(0.0);
     }
-    return textureSampleGrad(hm_tex, cc0_samp, uv, dpx.xz / HM_SIZE, dpy.xz / HM_SIZE);
+    var gx = dpx.xz;
+    var gy = dpy.xz;
+    // Probe faces have their own projection. Legacy flat vertices supply no
+    // terrain normal. Both use the gradients of the triangle being drawn.
+    if (frame.copy_step.z < 0.5 && dot(normal, normal) > 0.25) {
+        let ray = world - frame.cam_pos.xyz;
+        let projection = dot(normal, ray);
+        let grazing = max(0.0001 * length(ray), 0.0001);
+        let denominator = select(-1.0, 1.0, projection >= 0.0) * max(abs(projection), grazing);
+        let slope = normal / denominator;
+        // The look camera also exists with the sky passes off. Its pixel angle
+        // follows the internal render size and the inverse projection carries roll.
+        let pixel_m = dot(ray, look.cam_fwd.xyz) * look.ao_params.y;
+        let right = normalize(look.inv_view_proj[0].xyz);
+        let up = normalize(look.inv_view_proj[1].xyz);
+        gx = (right.xz - ray.xz * dot(slope, right)) * pixel_m;
+        gy = (ray.xz * dot(slope, up) - up.xz) * pixel_m;
+    }
+    return textureSampleGrad(hm_tex, cc0_samp, uv, gx / HM_SIZE, gy / HM_SIZE);
 }
 
 /// Offset of stress copy k: a 4-wide grid of small shifts (see scene::copy_offset).
@@ -338,10 +357,25 @@ struct StTap {
     tn: vec2<f32>,
 };
 
+// sf:TAAU+
+/// (`--render-scale < 1.0`) Texture gradient scale `exp2(look.cam_fwd.w) == render_scale`
+/// applying negative MIP bias `-log2(1/scale)` to explicit `textureSampleGrad` fetches.
+fn taau_grad_scale() -> f32 {
+    return select(1.0, exp2(look.cam_fwd.w), look.cam_fwd.w < -1e-4);
+}
+// sf:end
+
 fn st_tap(uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, layer: i32) -> StTap {
     var t: StTap;
+// sf:TAAU-
     let d = textureSampleGrad(street_albedo, street_sampler, uv, layer, gx, gy);
     let m = textureSampleGrad(street_nra, street_sampler, uv, layer, gx, gy);
+// sf:end
+// sf:TAAU+
+    let gs = taau_grad_scale();
+    let d = textureSampleGrad(street_albedo, street_sampler, uv, layer, gx * gs, gy * gs);
+    let m = textureSampleGrad(street_nra, street_sampler, uv, layer, gx * gs, gy * gs);
+// sf:end
     t.albedo = d.rgb;
     t.rough = m.b;
     t.ao = clamp((m.a * 255.0 - 128.0) / 127.0, 0.0, 1.0);
@@ -662,6 +696,66 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
     }
 // sf:end
     sky_wet_street(&s, in.world, n_geom, in.aux.y * 6.35, !concrete); // wet ground, puddles, rain rings
+// sf:TAA_POLISH+
+    if ((u32(look.fog_color.w + 0.5) & 1u) != 0u) {
+        // Sub-pixel normal-deviation specular AA on kerbs & wet/textured pavement in motion.
+        let fw_st = max(length(dpx), length(dpy));
+        let dn_dev = 1.0 - clamp(dot(s.n, n_geom), 0.0, 1.0);
+        let st_s2 = min(0.18, dn_dev * smoothstep(0.02, 0.18, fw_st) * 1.4);
+        s.rough = lk_spec_aa_rough(s.rough, st_s2);
+    }
+// sf:end
+    return s;
+}
+
+// Street paint (`kind == 7`) and structure deck paint/joints (`kind == 11`, non-F_STREET):
+// shared by `CITY_STREET` (split path) and `CITY_ALL` (unsplit/probe path) so `CITY_GENERAL`
+// compiles out street PBR, streetscape wear and streetscape varyings completely.
+fn street_paint_surface(in: VOut, m: Material, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, paint_kind: u32) -> Surface {
+    var s: Surface;
+    s.albedo = select(m.base.rgb, in.color, (m.flags & F_VERTEX_COLOUR) != 0u);
+    s.rough = m.params.x;
+    s.metal = m.params.y;
+    s.ao = 1.0;
+    s.n = n;
+    s.alpha = m.base.a;
+    s.env = -1;
+    if ((m.flags & F_VERTEX_COLOUR) != 0u) {
+        let cls = u32(round(in.aux.x));
+        if (cls == SC_PAINT) {
+            s.rough = ST_PAINT_ROUGHNESS;
+            s.env = ENV_PAINTED_METAL;
+            let scan_bare = select(1.0, WX_PAINT_SCAN_BARE, wx_level() != 0u && paint_kind == 7u && !WX_STREET_V1);
+            let gp = wx_kerb_grad();
+            let gg = dot(gp, gp);
+            let area = WX_AREA_PAINT && paint_kind == 7u && gg > 0.0 && gg < 1.0 / (WX_AREA_MIN_W * WX_AREA_MIN_W);
+            if (!area) {
+                cc0_paint_wear(&s, in.world, in.rel, in.aux.y * 6.35, cc0_drx, cc0_dry, scan_bare);
+            }
+            if (wx_level() != 0u && paint_kind == 7u) {
+                if (area) {
+                    wx_area_paint(&s, in.world, in.aux.y * 6.35, gp, dpx, dpy);
+                } else {
+                    wx_paint(&s, in.world, dpx, dpy);
+                }
+            }
+            if (SF_STREET_PBR && paint_kind == 7u) {
+                sp_paint_wear(&s, in.world, in.aux.y * 6.35, dpx, dpy);
+                sp_paint_wet(&s);
+            }
+// sf:STREETSCAPE_LOOK+
+            if (SF_STREETSCAPE_LOOK && paint_kind == 7u) {
+                ssl_paint(&s, in, in.aux.y * 6.35, dpx, dpy);
+            }
+// sf:end
+        } else {
+            s.rough = ST_CONCRETE_ROUGHNESS;
+            s.env = ENV_SIDEWALK;
+            if (SF_AAA_DETAIL && paint_kind == 7u) {
+                cc0_verge_bank(&s, in.world, n, dpx, dpy);
+            }
+        }
+    }
     return s;
 }
 
@@ -674,6 +768,16 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
 fn ft_cov(d: f32, w: f32) -> f32 {
     return clamp(0.5 - d / max(w, 1e-4), 0.0, 1.0);
 }
+// sf:TAA_POLISH+
+/// Analytic box-filtered coverage of a mullion/sash bar `[-hw, +hw]` over pixel footprint `w`:
+/// integrates smoothly to `2 * hw / w` when sub-pixel so distant windows never shimmer in motion.
+fn ft_bar_cov(u: f32, hw: f32, w: f32) -> f32 {
+    let fw = max(w, 1e-4);
+    let lo = max(u - 0.5 * fw, -hw);
+    let hi = min(u + 0.5 * fw, hw);
+    return clamp(max(hi - lo, 0.0) / fw, 0.0, 1.0);
+}
+// sf:end
 
 fn ft_rect(p: vec2<f32>, c: vec2<f32>, h: vec2<f32>) -> f32 {
     let q = abs(p - c) - h;
@@ -785,9 +889,19 @@ fn ft_facade(s: ptr<function, Surface>, m: ptr<function, Material>, world: vec3<
                 let sdg = ft_rect(hit, c, half - vec2<f32>(fr));
                 var pane = ft_cov(sdg, fwm);
                 if (kind == 0) {
+// sf:TAA_POLISH-
                     pane = pane * (1.0 - ft_cov(abs(hit.y - c.y) - 0.022, fw.y));
+// sf:end
+// sf:TAA_POLISH+
+                    pane = pane * (1.0 - select(ft_cov(abs(hit.y - c.y) - 0.022, fw.y), ft_bar_cov(hit.y - c.y, 0.022, fw.y), (u32(look.fog_color.w + 0.5) & 1u) != 0u));
+// sf:end
                 } else if (kind == 1) {
+// sf:TAA_POLISH-
                     pane = pane * (1.0 - ft_cov(abs(hit.x) - 0.025, fw.x));
+// sf:end
+// sf:TAA_POLISH+
+                    pane = pane * (1.0 - select(ft_cov(abs(hit.x) - 0.025, fw.x), ft_bar_cov(hit.x, 0.025, fw.x), (u32(look.fog_color.w + 0.5) & 1u) != 0u));
+// sf:end
                 }
                 col = trim * 0.96;
                 rough = 0.5;
@@ -819,6 +933,13 @@ fn ft_facade(s: ptr<function, Surface>, m: ptr<function, Material>, world: vec3<
                     gm = mix(gm, gm * 0.3, r.day.w);
                     col = mix(col, glass, pane);
                     rough = mix(rough, 0.06, pane);
+// sf:TAA_POLISH+
+                    if ((u32(look.fog_color.w + 0.5) & 1u) != 0u) {
+                        // Filter sub-pixel glass/mullion specular sparkle on distant facades.
+                        let mul_s2 = min(0.14, 0.25 * pane * (1.0 - pane) + smoothstep(0.08, 0.35, fwm) * 0.04);
+                        rough = lk_spec_aa_rough(rough, mul_s2);
+                    }
+// sf:end
                     metal = mix(metal, gm, pane);
                     rm_emit = r.night * pane;
                     if (pane > 0.5) {
@@ -1695,20 +1816,6 @@ fn measured_wall_light(chart: vec3<f32>) -> vec3<f32> {
     return mix(clear,overcast,look.wall_sample.z)+wall_light_row(chart,7.);
 }
 
-// Daylight reaches continuously into an open portal (FHWA Lighting Handbook,
-// Tunnel Lighting). Use the same shadowed exterior surface at the face as
-// the neighbouring road. The aperture's solid angle falls with depth.
-fn tunnel_mouth_light(s: Surface, m: Material, v: vec3<f32>, n: vec3<f32>, in: VOut) -> vec4<f32> {
-    let kind = objects[in.object].kind;
-    let d = sx_portal_depth(in.object, in.world);
-    let interior = sx_bore_light_at(s, m, v, in.world, kind, d);
-    if (SX_MOUTH_LIGHTING && d >= 0. && d < SX_PORTAL_DAY_M && (kind & SX_LUMINAIRE_BIT) == 0u) {
-        let exterior = look_light(s, m, v, in.world, n, in.object);
-        return mix(interior, exterior, sx_portal_sky_at(d) / SX_PORTAL_SKY);
-    }
-    return interior;
-}
-
 fn shade(in: VOut) -> vec4<f32> {
     var m = materials[in.material];
     let ft_du = vec2<f32>(dpdx(in.ft.x), dpdy(in.ft.x));
@@ -1724,6 +1831,13 @@ fn shade(in: VOut) -> vec4<f32> {
     let dn_azim = length(dpdx(n_xz_dir)) + length(dpdy(n_xz_dir));
 // sf:end
     let face = normalize(cross(dpx, dpy));
+// sf:TAA_POLISH+
+    let aa_n0 = normalize(select(face, in.normal, dot(in.normal, in.normal) > 0.25));
+    let aa_dnx = dpdx(aa_n0);
+    let aa_dny = dpdy(aa_n0);
+    let aa_sigma2 = min(0.5 * (dot(aa_dnx, aa_dnx) + dot(aa_dny, aa_dny)), 0.18);
+    lk_spec_aa_var = select(0.0, aa_sigma2, (u32(look.fog_color.w + 0.5) & 1u) != 0u);
+// sf:end
     cc0_daux = vec2<f32>(dpdx(in.aux.y), dpdy(in.aux.y)); // the footway's across coordinate (scoring joints)
     cc0_drx = dpdx(in.rel); // cc0
     cc0_dry = dpdy(in.rel); // cc0
@@ -1781,32 +1895,45 @@ fn shade(in: VOut) -> vec4<f32> {
         porch_field = porch_irradiance(in.world, n);
     }
     // (look.rs `CITY_CLASS`) with the city's opaque classes split, the street
-    // surface has a pipeline of its own and the others compile it out.
+    // surface and street/deck paint have a pipeline of their own and the others compile them out.
     let street_class = select(CITY_CLASS == CITY_STREET, (m.flags & F_STREET) != 0u, CITY_CLASS == CITY_ALL);
-    if (street_class) {
-        let ss = street_surface(in, n, dpx, dpy);
-        if (sx_in_bore(in.object)) {
-            return tunnel_mouth_light(ss, m, v, n, in); // a tunnel bore's roadway (structures.wgsl)
-        }
-        // (`--far-street-light`) past the frame's lamp lights, the street lit from its lamps' pools.
-        rm_emit = ss.albedo * lk_far_street_light(in.world, frame.cam_pos.xyz);
-        return look_light(ss, m, v, in.world, n, in.object);
-    }
-    if (CITY_CLASS == CITY_STREET) {
-        return vec4<f32>(0.0); // (never reached: the street class draws only the street material)
-    }
-    if (SF_STRUCTURES && (objects[in.object].kind & 255u) == 12u) {
-        // a grade-separated road's concrete (structures.wgsl; none without `--structures`: SF_STRUCTURES).
-        var sx = sx_concrete(in, m, n, dpx, dpy, ft_du, ft_dv);
-        if (sl_level() != 0u) {
-            sl_structure(&sx, in.world, n, dpx, dpy); // street life (`--street-life`): graffiti round the columns' bases
-        }
-        if (sx_in_bore(in.object)) {
-            return tunnel_mouth_light(sx, m, v, n, in); // a tunnel bore's lining and walkways
-        }
-        return look_light(sx, m, v, in.world, n, in.object);
-    }
     var s: Surface;
+    var n_light = n;
+    var use_bore = false;
+// sf:HYBRID_ROOMS+
+    var hybrid_tier_a_glass = false;
+// sf:end
+    if (street_class) {
+        if (SF_NIGHT_PHOTOMETRY && look.fog.z > 0.0 && n.y > 0.7) {
+            sky_headlamp_pavement_n = n;
+        }
+        let sk = objects[in.object].kind & 255u;
+        if (CITY_CLASS == CITY_STREET && (m.flags & F_STREET) == 0u) {
+            s = street_paint_surface(in, m, n, dpx, dpy, sk);
+            if (sx_in_bore(in.object)) {
+                use_bore = true; // a tunnel bore's paint and luminaire (structures.wgsl)
+            } else if (sk == 7u) {
+                rm_emit = s.albedo * lk_far_street_light(in.world, frame.cam_pos.xyz);
+            }
+        } else {
+            s = street_surface(in, n, dpx, dpy);
+            if (sx_in_bore(in.object)) {
+                use_bore = true; // a tunnel bore's roadway (structures.wgsl)
+            } else {
+                // (`--far-street-light`) past the frame's lamp lights, the street lit from its lamps' pools.
+                rm_emit = s.albedo * lk_far_street_light(in.world, frame.cam_pos.xyz);
+            }
+        }
+    } else if (CITY_CLASS == CITY_STREET) {
+        return vec4<f32>(0.0); // (never reached: the street class draws only street & street-paint objects)
+    } else if (SF_STRUCTURES && (objects[in.object].kind & 255u) == 12u) {
+        // a grade-separated road's concrete (structures.wgsl; none without `--structures`: SF_STRUCTURES).
+        s = sx_concrete(in, m, n, dpx, dpy, ft_du, ft_dv);
+        if (sl_level() != 0u) {
+            sl_structure(&s, in.world, n, dpx, dpy); // street life (`--street-life`): graffiti round the columns' bases
+        }
+        use_bore = sx_in_bore(in.object); // a tunnel bore's lining and walkways
+    } else {
     s.albedo = m.base.rgb;
     s.rough = m.params.x;
     s.metal = m.params.y;
@@ -1870,47 +1997,8 @@ fn shade(in: VOut) -> vec4<f32> {
                 * (1.0 + (fleck - 0.5) * 0.9 * fleck_weight);
             s.rough = 0.91;
         }
-        if (paint_kind == 7u || paint_kind == 11u) {
-            // street paint ('painted-metal', roughness 0.58) and the
-            // verge bank (the concrete material's 'sidewalk' class); a
-            // structure's paint, and its joints and downspouts in the bank's class.
-            let cls = u32(round(in.aux.x));
-            if (cls == SC_PAINT) {
-                s.rough = ST_PAINT_ROUGHNESS;
-                s.env = ENV_PAINTED_METAL;
-                // worn paint inside the geometric marking (an ambientCG road-line scan as the wear mask only).
-                // (`--grime`) the scan's holes toned down: the markings' own wear (`wx_paint`) does the wearing.
-                let scan_bare = select(1.0, WX_PAINT_SCAN_BARE, wx_level() != 0u && paint_kind == 7u && !WX_STREET_V1);
-                // (`--area-paint`) a marking as wide as a lane is an area of colour, worn as one.
-                let gp = wx_kerb_grad();
-                let gg = dot(gp, gp);
-                let area = WX_AREA_PAINT && paint_kind == 7u && gg > 0.0 && gg < 1.0 / (WX_AREA_MIN_W * WX_AREA_MIN_W);
-                if (!area) {
-                    cc0_paint_wear(&s, in.world, in.rel, in.aux.y * 6.35, cc0_drx, cc0_dry, scan_bare);
-                }
-                if (wx_level() != 0u && paint_kind == 7u) {
-                    if (area) {
-                        wx_area_paint(&s, in.world, in.aux.y * 6.35, gp, dpx, dpy);
-                    } else {
-                        wx_paint(&s, in.world, dpx, dpy); // weathering (`--grime`): faded, chipped markings
-                    }
-                }
-                if (SF_STREET_PBR && paint_kind == 7u) {
-                    sp_paint_wear(&s, in.world, in.aux.y * 6.35, dpx, dpy); // (`--street-pbr`) worn to the road, cracked with it
-                    sp_paint_wet(&s); // (`--street-pbr`, street_pbr.wgsl) the markings wet with the street
-                }
-// sf:STREETSCAPE_LOOK+
-                if (SF_STREETSCAPE_LOOK && paint_kind == 7u) {
-                    ssl_paint(&s, in, in.aux.y * 6.35, dpx, dpy); // (`--streetscape-look`) layout-driven thermoplastic wear & cracks
-                }
-// sf:end
-            } else {
-                s.rough = ST_CONCRETE_ROUGHNESS;
-                s.env = ENV_SIDEWALK;
-                if (SF_AAA_DETAIL && paint_kind == 7u) {
-                    cc0_verge_bank(&s, in.world, n, dpx, dpy);
-                }
-            }
+        if (CITY_CLASS == CITY_ALL && (paint_kind == 7u || paint_kind == 11u)) {
+            s = street_paint_surface(in, m, n, dpx, dpy, paint_kind);
         }
     }
     // the terrain's ground scans around its tone (not the beach sand: below), before the wet margin.
@@ -1919,13 +2007,18 @@ fn shade(in: VOut) -> vec4<f32> {
     // the terrain surface pass's ground (its vertices' alpha GG3_MATERIAL_ALPHA): cc0.wgsl gg3_terrain
     let gg3_ground = GG3_MATERIALS && cc0_terrain && abs(in.aux.x - GG3_MATERIAL_ALPHA) < 0.5;
     let surveyed_landing = LM_GG_APPROACH && cc0_terrain && in.aux.y < -0.985 && in.aux.x > 254.5;
+    let park_ground = SF_PARK_MATERIALS && cc0_terrain && in.aux.x > 254.5 && in.aux.y > 0.001;
+    let surveyed_park_ground = SF_PARK_MATERIALS && cc0_terrain && !surveyed_landing && in.aux.x > 254.5 && in.aux.y < -0.003;
     // (`--yard-detail`) a rear yard's measured ground first (yards.wgsl; false off the yards or without the switch).
-    let cc0_plain = cc0_terrain && !cc0_sand && !gg3_ground && !surveyed_landing && !yd_ground(&s, in.world, n, dpx, dpy);
+    let cc0_plain = cc0_terrain && !cc0_sand && !gg3_ground && !surveyed_landing && !park_ground && !surveyed_park_ground && !yd_ground(&s, in.world, n, dpx, dpy);
     if (surveyed_landing) {
         s.albedo = in.color;
         s.rough = 0.9;
-    }
-    if (gg3_ground) {
+    } else if (surveyed_park_ground) {
+        park_observed_soil(&s, in.world, n, dpx, dpy, clamp((-127.0*in.aux.y - 1.0)/126.0,0.0,1.0));
+    } else if (park_ground) {
+        park_soil(&s, in.world, n, dpx, dpy, in.aux.y);
+    } else if (gg3_ground) {
         gg3_terrain(&s, in.world, n, dpx, dpy, in.aux.y);
     }
     // (`--no-aerial-ground`) the open ground's colour from the aerial survey, before the
@@ -1933,7 +2026,7 @@ fn shade(in: VOut) -> vec4<f32> {
     // sand, the surveyed materials or the bare-ground marks, which carry their own).
     var hm_w = 0.0;
     if (HM_ON && cc0_plain && in.aux.x > 254.5 && in.world.y > LM_SEA_LEVEL_Y + 0.5) {
-        let hm = hm_ground(in.world, dpx, dpy);
+        let hm = hm_ground(in.world, in.normal, dpx, dpy);
         hm_w = hm.a;
 // sf:TURF&LAWN_KEEP+
         hm_w = hm_w * nt_lawn_keep(s.albedo, hm.rgb); // (`--lawn-keep`) a mapped lawn keeps its tone where the image is not green turf
@@ -1998,7 +2091,7 @@ fn shade(in: VOut) -> vec4<f32> {
         let wide = marin_image(s.albedo, LM_MARIN_WIDE, 0., p, dpx.xz, dpy.xz);
         s.albedo = marin_image(wide, LM_MARIN_FINE, 0.5, p, dpx.xz, dpy.xz);
     }
-    if (CITY_CLASS != CITY_GENERAL && lm_kind(m.flags) != 0u) { // (the landmark class's own pipeline, or the one pipeline)
+    if ((CITY_CLASS == CITY_ALL || CITY_CLASS == CITY_LANDMARK) && lm_kind(m.flags) != 0u) { // (the landmark class's own pipeline, or the one pipeline)
         let gate_deck = LM_GG_APPROACH && lm_kind(m.flags) == 2u && lm_is_gg(in.world);
         if (gate_deck && n.y > 0.8 && distance(in.color, LM_GG_PAVEMENT) < 0.0001) {
             // The steel roadway has an epoxy-asphalt wearing course. Use the
@@ -2077,7 +2170,7 @@ fn shade(in: VOut) -> vec4<f32> {
             lm_rim_vis = lm_bridge_rim();
             rm_emit += lm_bridge_bounce(in.world, n, s.albedo, s.ao);
         } else {
-            lm_surface(&s, m, in.world, n, dpx, dpy);
+            lm_surface(&s, m, in.world, n, dpx, dpy, in.color.r);
             if (gate_deck && distance(in.color, LM_GG_MEDIAN) < 0.0001) {
                 // Pinned units remain physically continuous. Fade the recessed
                 // joint before its repeating pitch is narrower than two pixels.
@@ -2105,6 +2198,19 @@ fn shade(in: VOut) -> vec4<f32> {
             lm_wet_ground(&s, in.world); // the wet margin at the waterline (beach-surface.js)
         }
     }
+    if (SF_PARK_AERIAL_GROUND && (park_ground || surveyed_park_ground)) {
+        let cover = select(in.aux.y, clamp((-127.0*in.aux.y-1.0)/126.0,0.0,1.0), surveyed_park_ground);
+        park_aerial_soil(&s,in.world,n,dpx,dpy,cover);
+    }
+    if (SF_PARK_MARGINS && cc0_terrain && !cc0_sand) {
+        let margin = park_margin_sample(in.world.xz);
+        if (abs(margin.x)<2.25 || margin.y<6.75) {
+            park_grass_margin(&s,in.world,dpx,dpy,margin,clamp((-127.0*in.aux.y-1.0)/126.0,0.0,1.0));
+        }
+        if (SF_PARK_UPPER_TRACK && margin.w < 0.0) {
+            park_upper_track(&s,in.world,n,dpx,dpy,margin);
+        }
+    }
     if (cc0_sand) {
         cc0_beach(&s, in.world, n, dpx, dpy, in.aux.x / 1.5 - 64.0); // the dry and damp sand scans under lm_beach's bands
     }
@@ -2129,8 +2235,15 @@ fn shade(in: VOut) -> vec4<f32> {
         let fl = vec2<f32>(1.0, -1.0);
         let uva = uvm * k * fl;
         let uvb = (uvm + vec2<f32>(0.73, 1.19)) * k * fl;
+// sf:TAAU-
         let ga = gxm * k * fl;
         let gb = gym * k * fl;
+// sf:end
+// sf:TAAU+
+        let gs_at = taau_grad_scale();
+        let ga = gxm * k * fl * gs_at;
+        let gb = gym * k * fl * gs_at;
+// sf:end
         let blend = fa_ss(0.2, 0.8, fa_noise(uvm / 3.7, 19.0));
         let alb = mix(textureSampleGrad(kit_albedo, kit_sampler, uva, m.layer, ga, gb), textureSampleGrad(kit_albedo, kit_sampler, uvb, m.layer, ga, gb), blend);
         let nrm = mix(textureSampleGrad(kit_normal, kit_sampler, uva, m.layer, ga, gb), textureSampleGrad(kit_normal, kit_sampler, uvb, m.layer, ga, gb), blend);
@@ -2147,8 +2260,15 @@ fn shade(in: VOut) -> vec4<f32> {
         // Triplanar in world space, `params.w` repeats per metre.
         let k = m.params.w;
         let p = in.world * k;
+// sf:TAAU-
         let gx = dpx * k;
         let gy = dpy * k;
+// sf:end
+// sf:TAAU+
+        let gs_tp = taau_grad_scale();
+        let gx = dpx * k * gs_tp;
+        let gy = dpy * k * gs_tp;
+// sf:end
         var w = pow(abs(n), vec3<f32>(4.0));
         // surfaces (a saving in the city pass): a plane carrying under 2 % of
         // the blend is dropped and the rest renormalised, so an axis-aligned
@@ -2203,9 +2323,16 @@ fn shade(in: VOut) -> vec4<f32> {
 // sf:SUPERMARKET+
     } else if ((m.flags & F_UV0_MAPS) != 0u && m.layer >= 0) {
         // (`--supermarket`) direct UV0-mapped PBR maps (512 x 512: albedo sRGB, normal tangent-space +Y, ORM).
+// sf:SUPERMARKET&!TAAU+
         let alb = textureSampleGrad(kit_albedo, kit_sampler, in.ft, m.layer, scan_dx, scan_dy);
         let orm = textureSampleGrad(kit_orm, kit_sampler, in.ft, m.layer, scan_dx, scan_dy);
         let bump = textureSampleGrad(kit_normal, kit_sampler, in.ft, m.layer, scan_dx, scan_dy).xyz * 2.0 - 1.0;
+// sf:SUPERMARKET&TAAU+
+        let gs_u0 = taau_grad_scale();
+        let alb = textureSampleGrad(kit_albedo, kit_sampler, in.ft, m.layer, scan_dx * gs_u0, scan_dy * gs_u0);
+        let orm = textureSampleGrad(kit_orm, kit_sampler, in.ft, m.layer, scan_dx * gs_u0, scan_dy * gs_u0);
+        let bump = textureSampleGrad(kit_normal, kit_sampler, in.ft, m.layer, scan_dx * gs_u0, scan_dy * gs_u0).xyz * 2.0 - 1.0;
+// sf:SUPERMARKET+
         s.albedo = alb.rgb * m.base.rgb;
         s.ao = orm.r * 0.85 + 0.15;
         s.rough = mix(orm.g, m.params.x, m.rough_flatten);
@@ -2254,7 +2381,6 @@ fn shade(in: VOut) -> vec4<f32> {
     // 70 % of its metalness there, by night the lit room is its emission).
     let room = (m.flags >> 8u) & 7u;
     // the normal the light takes as the surface's own (a `--facade-glass` pane's: its bow and tilt).
-    var n_light = n;
     var glass_canyon = false;
     var glass_ng = n;
     if ((m.flags & F_GLASS) != 0u && room != 0u && kit_object && frame.copy_step.z < 0.5 && (fa_run() & 32u) != 0u) {
@@ -2268,10 +2394,120 @@ fn shade(in: VOut) -> vec4<f32> {
             m.emissive.w = 0.0;
             rm_emit = vec3<f32>(0.0);
         } else {
+// sf:HYBRID_ROOMS+
+            let is_tier_a = SF_HYBRID_ROOMS && (objects[in.object].kind & 256u) != 0u;
+            if (is_tier_a) {
+                // (`--hybrid-rooms`) Tier A blended kit glass (`tier_a_glass_obj` in `blend_pipeline`):
+                //   < 44 m: pure physical transparent double-pane glass over the opaque real 3D Tier A room
+                //           (automatically picking up Stage 1 `draw-blend-rt` inline `ray_query` when `--glass-rt` is on);
+                //   44..56 m: smooth crossfade into matched Tier B `rm_hybrid_room`, raising alpha to 1.0
+                //           so culling the 3D Tier A room at 56 m is invisible with zero pop.
+                if (dot(ng_out, v) <= 0.0) {
+                    return vec4<f32>(0.0);
+                }
+                let cam_dist = length(in.world - frame.cam_pos.xyz);
+                let tier_b_blend = smoothstep(44.0, 56.0, cam_dist);
+                n_light = rm_pane_normal(vec4<f32>(in.color, in.aux.y), in.world, ng_out);
+                if (dot(n_light, v) < 0.0) {
+                    n_light = -n_light;
+                }
+                s.n = n_light;
+                let tint = mix(vec3<f32>(1.0), m.base.rgb / max(max(m.base.r, max(m.base.g, m.base.b)), 1e-3), FG_GLASS_TINT) * (vec3<f32>(1.0) + vec3<f32>(-0.04, 0.015, 0.045) * fg_pane_var.y);
+                let tb_b = u32(round(in.color.z * 255.0));
+                let tb_qw = f32(tb_b & 127u);
+                let tb_qh = abs(round(in.aux.y * 127.0));
+                var tb_frame_ao = 1.0;
+                if (tb_qw > 0.5 && tb_qh > 0.5 && tb_qw < 126.5 && tb_qh < 126.5) {
+                    let tb_size = vec2<f32>(tb_qw, tb_qh) / 8.0;
+                    let tb_loc = in.color.xy * tb_size;
+                    let tb_edge = min(min(tb_loc.x, tb_size.x - tb_loc.x), min(tb_loc.y, tb_size.y - tb_loc.y));
+                    tb_frame_ao = mix(0.68, 1.0, smoothstep(0.0, 0.08, tb_edge));
+                }
+                var pane_abs = 0.06 + (1.0 - tb_frame_ao) * 0.34;
+                if (RM_PANE_TV) {
+                    let tv = f32((m.flags >> RM_PANE_TV_SHIFT) & 15u) / 15.0;
+                    if (tv > 0.0) {
+                        pane_abs = clamp((1.0 - clamp(tv, 0.25, 0.94)) * 0.45 + (1.0 - tb_frame_ao) * 0.28, 0.05, 0.58);
+                    }
+                }
+                s.albedo = vec3<f32>(0.0);
+                s.metal = 0.0;
+                s.rough = clamp(fg_pane_var.x, 0.018, 0.055);
+                m.emissive.w = 0.0;
+                // Ensure `glass-shop-*` / `glass-shell` Tier A panes also carry F_BLEND for BLEND_GLASS_RT_HOOK & look_light.
+                m.flags = m.flags | F_BLEND;
+                let tier_a_f0 = select(select(0.082, 0.095, room == 2u), 0.14, m.params.y >= 0.35);
+                lk_win_f0 = select(tier_a_f0, max(tier_a_f0, select(0.098, 0.108, room == 2u)), SF_GLASS_RT);
+                s.alpha = mix(pane_abs, 1.0, tier_b_blend);
+                rm_emit = vec3<f32>(0.0);
+                if (tier_b_blend > 0.001) {
+                    rm_ws_active = true;
+                    rm_ws_day_rad = vec3<f32>(0.0);
+                    rm_ws_f0 = tier_a_f0;
+                    let ngl_w = dot(ng_out, look.key_dir.xyz);
+                    if (look.sun.y > -0.02 && ngl_w > 0.02 && any(look.key.xyz > vec3<f32>(0.0))) {
+                        rm_ws_sun_vis = lk_shadow(in.world, ng_out) * sky_cloud_transmittance(in.world);
+                    } else {
+                        rm_ws_sun_vis = 0.0;
+                    }
+                    let r_tb = rm_kit_pane(vec4<f32>(in.color, in.aux.y), in.world, ng_out, frame.cam_pos.xyz, room, look.rooms_env, look.rooms_work, objects[in.object].lod_group);
+                    rm_ws_active = false;
+                    var through = 1.0;
+                    if (RM_PANE_TV) {
+                        let tv = f32((m.flags >> RM_PANE_TV_SHIFT) & 15u) / 15.0;
+                        through = select(1.0, min(tv * tv / (RM_PANE_TV_REFERENCE * RM_PANE_TV_REFERENCE), 1.0), tv > 0.0);
+                    }
+                    if (SF_WINDOW_DEPTH && max(wd_depth.x, wd_depth.y) > 0.01) {
+                        let wd = wd_pane(vec4<f32>(in.color, in.aux.y), in.world, ng_out, n_light, v, wd_depth, max(length(dpx), length(dpy)));
+                        fr_sun_vis = wd.x;
+                        through = through * wd.y;
+                    }
+                    let ws_day_gain = select(1.0, select(0.55, 0.92, room == 2u), SF_GLASS_RT);
+                    var tier_b_rad = (r_tb.night + rm_ws_day_rad * (through * ws_day_gain)) * tint;
+                    if (rm_sash_cov > 0.005) {
+                        let sash_w = rm_sash_cov * tier_b_blend;
+                        s.albedo = mix(s.albedo, vec3<f32>(0.38, 0.37, 0.35), sash_w);
+                        s.rough = mix(s.rough, 0.58, sash_w);
+                        lk_win_f0 = mix(lk_win_f0, 0.04, sash_w);
+                        tier_b_rad = tier_b_rad * (1.0 - sash_w);
+                    }
+                    rm_sash_cov = 0.0;
+                    if (SF_GLASS_RT) {
+                        let nv_a = max(dot(n_light, v), 1e-4);
+                        let fv_a = lk_win_f0 + (1.0 - lk_win_f0) * pow(1.0 - nv_a, 4.0);
+                        let fv_igu = (2.0 * fv_a) / (1.0 + fv_a);
+                        let alpha_est = clamp(mix(s.alpha, 1.0, fv_igu), 0.08, 1.0);
+                        rm_emit = tier_b_rad * (tier_b_blend / alpha_est);
+                    } else {
+                        rm_emit = tier_b_rad * tier_b_blend;
+                    }
+                }
+                glass_canyon = true;
+                glass_ng = ng_out;
+                hybrid_tier_a_glass = true;
+            } else
+// sf:end
+            {
             if (sl_level() != 0u) {
                 wx_window_life_pre(vec4<f32>(in.color, in.aux.y), in.world, ng_out, in.object, room); // stage W5 (`--street-life`, weathering.wgsl): the wall beside, sill plants, a vacant shop
             }
+// sf:WINDOW_SUNLIGHT+
+            if (SF_WINDOW_SUNLIGHT || SF_GLASS_RT || SF_HYBRID_ROOMS) {
+                rm_ws_active = true;
+                rm_ws_day_rad = vec3<f32>(0.0);
+                rm_ws_f0 = 0.077;
+                let ngl_w = dot(ng_out, look.key_dir.xyz);
+                if (look.sun.y > -0.02 && ngl_w > 0.02 && any(look.key.xyz > vec3<f32>(0.0))) {
+                    rm_ws_sun_vis = lk_shadow(in.world, ng_out) * sky_cloud_transmittance(in.world);
+                } else {
+                    rm_ws_sun_vis = 0.0;
+                }
+            }
+// sf:end
             let r = rm_kit_pane(vec4<f32>(in.color, in.aux.y), in.world, ng_out, frame.cam_pos.xyz, room, look.rooms_env, look.rooms_work, objects[in.object].lod_group); // + the building's group: its shop fronts (stage N2, `--shop-light`)
+// sf:WINDOW_SUNLIGHT+
+            rm_ws_active = false;
+// sf:end
             // By day the room is lit through the pane and seen back through it:
             // its share goes as the glass's Tv squared against the clear unit's
             // (rooms.rs `pane_transmittance`; no Tv bits: as before).
@@ -2287,8 +2523,12 @@ fn shade(in: VOut) -> vec4<f32> {
             // A blended pane's room reads at full strength after the blend (1 / opacity, floored at 0.25).
             let transmission = select(1.0, 1.0 / max(0.25, m.base.a), (m.flags & F_BLEND) != 0u);
             rm_emit = r.night * transmission;
-            if (fg_on()) {
-                // (`--facade-glass`) the pane as glass is: a dielectric whose two
+// sf:WINDOW_SUNLIGHT+
+            var ws_tint = vec3<f32>(1.0);
+            var ws_scale = through * transmission;
+// sf:end
+            if (fg_on() || SF_GLASS_RT || SF_HYBRID_ROOMS) {
+                // (`--facade-glass`, `--glass-rt`, `--hybrid-rooms`) the pane as glass is: a dielectric whose two
                 // faces each reflect (F0 0.04 each, Schlick: the base layer and the
                 // clearcoat layer), never the room's colour as a metal's tint; opaque
                 // over its room, which shows through what the faces do not reflect
@@ -2308,6 +2548,10 @@ fn shade(in: VOut) -> vec4<f32> {
                 m.emissive.w = 1.0;
                 rm_emit = r.night * tint;
                 s.n = n_light;
+// sf:WINDOW_SUNLIGHT+
+                ws_tint = tint;
+                ws_scale = through;
+// sf:end
             }
             if (SF_WINDOW_DEPTH && max(wd_depth.x, wd_depth.y) > 0.01) {
                 // (`--window-depth`) the reveal round the pane (rooms.wgsl `wd_pane`): the sun only through the
@@ -2316,32 +2560,101 @@ fn shade(in: VOut) -> vec4<f32> {
                 let wd = wd_pane(vec4<f32>(in.color, in.aux.y), in.world, ng_out, n_light, v, wd_depth, max(length(dpx), length(dpy)));
                 fr_sun_vis = wd.x;
                 s.albedo = s.albedo * wd.y;
+// sf:WINDOW_SUNLIGHT+
+                ws_scale = ws_scale * wd.y;
+// sf:end
             }
+// sf:WINDOW_SUNLIGHT+
+            if (SF_WINDOW_SUNLIGHT || SF_GLASS_RT || SF_HYBRID_ROOMS) {
+                // Pure dielectric double-pane glass: interior radiance transmits via `rm_emit` instead of
+                // exterior diffuse `s.albedo`, with a single crisp Fresnel lobe (`lk_win_f0`, no blurry clearcoat).
+                // Unlit daytime residential/office rooms sit 2-3 stops darker than the sunlit outdoor sky
+                // while retail storefronts (`room == 2u`) keep full interior display clarity.
+                let ws_day_gain = select(1.0, select(0.55, 0.92, room == 2u), SF_GLASS_RT);
+                rm_emit = rm_emit + rm_ws_day_rad * (ws_scale * ws_day_gain * ws_tint);
+                s.albedo = vec3<f32>(0.0);
+                s.metal = 0.0;
+                s.rough = clamp(select(min(s.rough, 0.05), fg_pane_var.x, fg_on() || SF_GLASS_RT || SF_HYBRID_ROOMS), 0.018, select(0.06, 0.055, SF_GLASS_RT || SF_HYBRID_ROOMS));
+                m.emissive.w = 0.0;
+                let grt_f0 = select(select(0.098, 0.108, room == 2u), 0.175, room == 3u);
+                lk_win_f0 = select(rm_ws_f0, max(rm_ws_f0, select(grt_f0, 0.24, m.params.y >= 0.35)), SF_GLASS_RT);
+            }
+// sf:end
             glass_canyon = true;
             glass_ng = ng_out;
             if (wx_level() != 0u || sl_level() != 0u) {
                 wx_window(&s, &m, vec4<f32>(in.color, in.aux.y), in.world, ng_out, in.object, room, dpx, dpy); // stage W5: dirty glass (`--grime`); stickers, scratched tags (`--street-life`)
             }
-            if (SF_AAA_DETAIL && fg_on()) {
-                // Prevent weathered dust film from turning residential windows into opaque matte chalk squares
-                // (`09_residential_rowhouses`), and shade divided-light wood sash bars as crisp painted trim.
-                s.albedo = min(s.albedo, vec3<f32>(0.048));
-                s.rough = min(s.rough, 0.095);
-                m.emissive.w = max(m.emissive.w, 0.86);
+            if (SF_GLASS_RT || SF_HYBRID_ROOMS) {
+                // Keep `--grime` dust subtle so weathered panes stay optically glossy dielectric glass
+                // instead of matte dust cutouts or rough denoiser noise; opaque stickers/scratches keep scatter.
+                let sticker_like = dot(s.albedo, vec3<f32>(0.2126, 0.7152, 0.0722)) > 0.18;
+                if (!sticker_like) {
+                    s.albedo = min(s.albedo, vec3<f32>(0.025));
+                    s.rough = min(s.rough, 0.055);
+                }
                 if (rm_sash_cov > 0.005) {
                     let sash_col = vec3<f32>(0.38, 0.37, 0.35);
                     s.albedo = mix(s.albedo, sash_col, rm_sash_cov);
                     s.rough = mix(s.rough, 0.58, rm_sash_cov);
+// sf:TAA_POLISH+
+                    if ((u32(look.fog_color.w + 0.5) & 1u) != 0u) {
+                        let fw_sash = max(length(dpx), length(dpy));
+                        s.rough = mix(s.rough, max(s.rough, 0.22), smoothstep(0.06, 0.28, fw_sash) * clamp(rm_sash_cov * 2.0, 0.0, 1.0));
+                    }
+// sf:end
                     m.emissive.w = mix(m.emissive.w, 0.0, rm_sash_cov);
                     s.n = normalize(mix(s.n, ng_out, rm_sash_cov));
+// sf:WINDOW_SUNLIGHT+
+                    lk_win_f0 = mix(lk_win_f0, 0.04, rm_sash_cov);
+                    rm_emit = rm_emit * (1.0 - rm_sash_cov);
+// sf:end
                 }
                 rm_sash_cov = 0.0;
+            } else if (SF_AAA_DETAIL && fg_on()) {
+                // Prevent weathered dust film from turning residential windows into opaque matte chalk squares
+                // (`09_residential_rowhouses`), and shade divided-light wood sash bars as crisp painted trim.
+// sf:WINDOW_SUNLIGHT-
+                s.albedo = min(s.albedo, vec3<f32>(0.048));
+                s.rough = min(s.rough, 0.095);
+                m.emissive.w = max(m.emissive.w, 0.86);
+// sf:end
+// sf:WINDOW_SUNLIGHT+
+                s.albedo = min(s.albedo, vec3<f32>(0.06));
+                s.rough = min(s.rough, 0.095);
+// sf:end
+                if (rm_sash_cov > 0.005) {
+                    let sash_col = vec3<f32>(0.38, 0.37, 0.35);
+                    s.albedo = mix(s.albedo, sash_col, rm_sash_cov);
+                    s.rough = mix(s.rough, 0.58, rm_sash_cov);
+// sf:TAA_POLISH+
+                    if ((u32(look.fog_color.w + 0.5) & 1u) != 0u) {
+                        let fw_sash = max(length(dpx), length(dpy));
+                        s.rough = mix(s.rough, max(s.rough, 0.22), smoothstep(0.06, 0.28, fw_sash) * clamp(rm_sash_cov * 2.0, 0.0, 1.0));
+                    }
+// sf:end
+                    m.emissive.w = mix(m.emissive.w, 0.0, rm_sash_cov);
+                    s.n = normalize(mix(s.n, ng_out, rm_sash_cov));
+// sf:WINDOW_SUNLIGHT+
+                    if (SF_WINDOW_SUNLIGHT) {
+                        lk_win_f0 = mix(lk_win_f0, 0.04, rm_sash_cov);
+                        rm_emit = rm_emit * (1.0 - rm_sash_cov);
+                    }
+// sf:end
+                }
+                rm_sash_cov = 0.0;
+            }
             }
         }
     } else if ((m.flags & F_GLASS) != 0u && (m.flags & F_THIN_GLASS) == 0u && room != 0u
         && (objects[in.object].kind & 255u) == 4u && objects[in.object].lod_role == 1u
         && (!SF_HOUSE || (objects[in.object].kind & 0xfffffe00u) == 0u) && !house_finish
-        && rm_atlas_active() && fg_on() && frame.copy_step.z < 0.5 && (fa_run() & 32u) != 0u) {
+// sf:HYBRID_ROOMS-
+        && rm_atlas_active() && (fg_on() || SF_GLASS_RT) && frame.copy_step.z < 0.5 && (fa_run() & 32u) != 0u) {
+// sf:end
+// sf:HYBRID_ROOMS+
+        && (rm_atlas_active() || rm_hybrid_active()) && (fg_on() || SF_GLASS_RT || SF_HYBRID_ROOMS) && frame.copy_step.z < 0.5 && (fa_run() & 32u) != 0u) {
+// sf:end
         // Exterior Blender GLB glazing (`kind == 4u`, `lod_role == LOD_NEAR`, never the playable house):
         // full 3D parallax interior room atlas + physical dielectric double-pane glass + live cloud/canyon reflections.
         var ng_out = select(face, normalize(n_in), dot(n_in, n_in) > 0.25);
@@ -2350,7 +2663,23 @@ fn shade(in: VOut) -> vec4<f32> {
         }
         if (abs(ng_out.y) < 0.55) {
             let ob_b = objects[in.object];
+// sf:WINDOW_SUNLIGHT+
+            if (SF_WINDOW_SUNLIGHT || SF_GLASS_RT || SF_HYBRID_ROOMS) {
+                rm_ws_active = true;
+                rm_ws_day_rad = vec3<f32>(0.0);
+                rm_ws_f0 = 0.077;
+                let ngl_b = dot(ng_out, look.key_dir.xyz);
+                if (look.sun.y > -0.02 && ngl_b > 0.02 && any(look.key.xyz > vec3<f32>(0.0))) {
+                    rm_ws_sun_vis = lk_shadow(in.world, ng_out) * sky_cloud_transmittance(in.world);
+                } else {
+                    rm_ws_sun_vis = 0.0;
+                }
+            }
+// sf:end
             let r = rm_blender_pane(in.world, ng_out, frame.cam_pos.xyz, room, look.rooms_env, look.rooms_work, ob_b.lod_group, ob_b.min, ob_b.max);
+// sf:WINDOW_SUNLIGHT+
+            rm_ws_active = false;
+// sf:end
             if (SF_AAA_DETAIL && rm_reveal_hit) {
                 // Ray-marched 3D recessed masonry/bronze window reveal jamb, sill, or head soffit
                 s.albedo = rm_reveal_alb;
@@ -2373,6 +2702,17 @@ fn shade(in: VOut) -> vec4<f32> {
                 s.alpha = 1.0;
                 m.emissive.w = 1.0;
                 rm_emit = r.night * tint;
+// sf:WINDOW_SUNLIGHT+
+                if (SF_WINDOW_SUNLIGHT || SF_GLASS_RT || SF_HYBRID_ROOMS) {
+                    let rev_s = select(1.0, mix(0.45, 1.0, rm_reveal_sun), SF_AAA_DETAIL);
+                    rm_emit = (r.night + rm_ws_day_rad * rev_s) * tint;
+                    s.albedo = vec3<f32>(0.0);
+                    s.rough = clamp(FG_ROUGH, 0.018, select(0.06, 0.052, SF_GLASS_RT || SF_HYBRID_ROOMS));
+                    m.emissive.w = 0.0;
+                    let grt_b_f0 = select(select(0.100, 0.115, room == 2u), 0.175, room == 3u);
+                    lk_win_f0 = select(rm_ws_f0, max(rm_ws_f0, grt_b_f0), SF_GLASS_RT);
+                }
+// sf:end
                 n_light = rm_blender_pane_normal(in.world, ng_out, ob_b.lod_group);
                 if (dot(n_light, v) < 0.0) {
                     n_light = -n_light;
@@ -2386,6 +2726,12 @@ fn shade(in: VOut) -> vec4<f32> {
                         s.rough = mix(s.rough, 0.58, rm_sash_cov);
                         m.emissive.w = mix(m.emissive.w, 0.0, rm_sash_cov);
                         s.n = normalize(mix(s.n, ng_out, rm_sash_cov));
+// sf:WINDOW_SUNLIGHT+
+                        if (SF_WINDOW_SUNLIGHT || SF_GLASS_RT) {
+                            lk_win_f0 = mix(lk_win_f0, 0.04, rm_sash_cov);
+                            rm_emit = rm_emit * (1.0 - rm_sash_cov);
+                        }
+// sf:end
                     }
                     rm_sash_cov = 0.0;
                 }
@@ -2401,13 +2747,39 @@ fn shade(in: VOut) -> vec4<f32> {
             m.emissive.w = 0.0;
             rm_emit = vec3<f32>(0.0);
         }
-    } else if (fg_on() && (m.flags & F_GLASS) != 0u && room != 0u && !kit_object && (objects[in.object].kind & 255u) == 4u && (m.flags & F_THIN_GLASS) == 0u && (!SF_HOUSE || (objects[in.object].kind & 0xfffffe00u) == 0u) && !house_finish && frame.copy_step.z < 0.5 && (fa_run() & 32u) != 0u) {
+    } else if ((fg_on() || SF_GLASS_RT) && (m.flags & F_GLASS) != 0u && room != 0u && !kit_object && (objects[in.object].kind & 255u) == 4u && (m.flags & F_THIN_GLASS) == 0u && (!SF_HOUSE || (objects[in.object].kind & 0xfffffe00u) == 0u) && !house_finish && frame.copy_step.z < 0.5 && (fa_run() & 32u) != 0u) {
         let ng_out = select(face, normalize(n_in), dot(n_in, n_in) > 0.25);
         n_light = rm_authored_glass(&s, &m, in.world, ng_out, v, in.object, room, max(length(dpx), length(dpy)));
         glass_canyon = (m.flags & F_BLEND) == 0u && m.params.y < 0.35;
         glass_ng = ng_out;
+    } else if (SF_GLASS_RT && (m.flags & F_GLASS) != 0u && (!SF_HOUSE || (objects[in.object].kind & 0xfffffe00u) == 0u) && !house_finish && frame.copy_step.z < 0.5) {
+        // (`--glass-rt`) Exterior building glazing without a room tag (podium/lobby panes, doors,
+        // canopies, storefronts with `F_GLASS` & `room == 0`): bowed pane normals + crisp Fresnel F0.
+        let okind = objects[in.object].kind & 255u;
+        if (okind == 4u || okind == 5u || okind == 9u || okind == 10u) {
+            var ng_out = select(face, normalize(n_in), dot(n_in, n_in) > 0.25);
+            if (dot(ng_out, v) < 0.0) {
+                ng_out = -ng_out;
+            }
+            if (abs(ng_out.y) < 0.72 && s.rough < 0.35) {
+                n_light = rm_blender_pane_normal(in.world, ng_out, objects[in.object].lod_group);
+                if (dot(n_light, v) < 0.0) {
+                    n_light = -n_light;
+                }
+                s.n = n_light;
+                s.rough = clamp(min(s.rough, 0.048), 0.018, 0.048);
+                m.emissive.w = 0.0;
+// sf:WINDOW_SUNLIGHT+
+                lk_win_f0 = select(0.115, 0.22, m.params.y >= 0.35 || okind == 9u || okind == 10u);
+// sf:end
+                if ((m.flags & F_BLEND) == 0u) {
+                    s.metal = 0.0;
+                    s.albedo = min(s.albedo, vec3<f32>(0.025));
+                }
+            }
+        }
     }
-    if (glass_canyon && SF_CANYON_GLASS && cg_on()) {
+    if (glass_canyon && SF_CANYON_GLASS && !SF_GLASS_RT && cg_on()) {
         // (`--canyon-glass`) the street canyon the pane reflects (rooms.wgsl `cg_canyon`; look_light.wgsl reads it)
         cg_canyon(in.world, glass_ng, reflect(-v, n_light), distance(frame.cam_pos.xyz, in.world));
     }
@@ -2491,9 +2863,17 @@ fn shade(in: VOut) -> vec4<f32> {
             uv_dx = vec2<f32>(grain*.5*scan_dx.y, .86/(.18*8.)*scan_dx.x);
             uv_dy = vec2<f32>(grain*.5*scan_dy.y, .86/(.18*8.)*scan_dy.x);
         }
+// sf:TAAU-
         s.albedo = textureSampleGrad(kit_albedo, kit_sampler, uv, layer, uv_dx, uv_dy).rgb * select(vec3<f32>(1.0), m.base.rgb, local_scan);
         s.rough = textureSampleGrad(kit_orm, kit_sampler, uv, layer, uv_dx, uv_dy).g;
         let bump = textureSampleGrad(kit_normal, kit_sampler, uv, layer, uv_dx, uv_dy).xyz * 2.0 - 1.0;
+// sf:end
+// sf:TAAU+
+        let gs_u = taau_grad_scale();
+        s.albedo = textureSampleGrad(kit_albedo, kit_sampler, uv, layer, uv_dx * gs_u, uv_dy * gs_u).rgb * select(vec3<f32>(1.0), m.base.rgb, local_scan);
+        s.rough = textureSampleGrad(kit_orm, kit_sampler, uv, layer, uv_dx * gs_u, uv_dy * gs_u).g;
+        let bump = textureSampleGrad(kit_normal, kit_sampler, uv, layer, uv_dx * gs_u, uv_dy * gs_u).xyz * 2.0 - 1.0;
+// sf:end
         let det = uv_dx.x * uv_dy.y - uv_dy.x * uv_dx.y;
         if (abs(det) > 1e-10) {
             let along = normalize((dpx * uv_dy.y - dpy * uv_dx.y) * sign(det));
@@ -2806,6 +3186,7 @@ fn shade(in: VOut) -> vec4<f32> {
         lm_cove_sediment(&s, in.world, n, dpx, dpy);
     }
     let street_pane = house_bit(objects[in.object].kind, FRONT_SASH_BIT) && in.color.b > 3.5/255.0;
+    var skip_tail = false;
     if (street_pane && frame.copy_step.z < 0.5) {
         let angle = in.aux.x * (2.0 * PI / 255.0);
         let rear_sash = in.color.b > 4.5 / 255.0;
@@ -2824,67 +3205,193 @@ fn shade(in: VOut) -> vec4<f32> {
             let reflection=.5*(rs*rs+rp*rp);
             return vec4<f32>(window_trace(in.world+.002*ray,ray,1e8,0u).rgb, 2.*reflection/(1.+reflection));
         }
-        if !outward { return look_light(s,m,v,in.world,n,in.object); }
-        let pane_layer = i32(textureNumLayers(kit_albedo)) - select(3, 4, rear_sash);
-        // Each face blends separately when using the captured panorama.
-        let uv = vec2<f32>(atan2(ray.x,-ray.z) / (2.0*PI) + 0.5,
-                           clamp(0.5 - asin(clamp(ray.y,-1.0,1.0)) / PI,0.002,0.998));
-        let day = textureSampleLevel(kit_albedo,kit_sampler,uv,pane_layer,0.7).rgb;
-        let night = srgb_decode(textureSampleLevel(kit_normal,kit_sampler,uv,pane_layer,0.7).rgb);
-        let captured = mix(day,night,skyu.night.z);
-        // Low-iron clear glazing transmits the room while keeping a slight
-        // neutral veil from the outer surface over bright sky reflections.
-        let plate = mix(vec3<f32>(dot(captured, vec3<f32>(0.2126,0.7152,0.0722))), captured, 0.83);
-        let reflected = plate / max(vec3<f32>(0.15),vec3<f32>(1.0)-0.79*plate);
-        let fresnel = 0.042 + 0.958*pow(1.0-clamp(dot(n,v),0.0,1.0),5.0);
-        let alpha = fresnel + (1.0-fresnel)*0.047;
-        return vec4<f32>(reflected*fresnel/alpha,alpha);
-    }
-    if (rockweed) {
-        // Thin margins transmit scattered light from the other face. The rib
-        // and swollen tips absorb more. The water pass attenuates this radiance
-        // along with the rock, using the same path to the light and camera.
-        s.albedo = vcol;
-        s.env = ENV_SUBMERGED;
-        s.rough = 0.54;
-        s.metal = 0.0;
-        let mm = max((tissue_tag - 32.0) * 0.25, 0.25);
-        let back = max(dot(-n, look.key_dir.xyz), 0.0);
-        var incoming = look.ambient.xyz + mix(look.hemi_ground.xyz, look.hemi_sky.xyz, 0.5 - 0.5 * n.y);
-        if (back > 0.0) {
-            incoming += look.key.xyz * back * lk_shadow(in.world, -n) * sky_cloud_transmittance(in.world);
+        if (!outward) {
+            n_light = n;
+            skip_tail = true;
+        } else {
+            let pane_layer = i32(textureNumLayers(kit_albedo)) - select(3, 4, rear_sash);
+            // Each face blends separately when using the captured panorama.
+            let uv = vec2<f32>(atan2(ray.x,-ray.z) / (2.0*PI) + 0.5,
+                               clamp(0.5 - asin(clamp(ray.y,-1.0,1.0)) / PI,0.002,0.998));
+            let day = textureSampleLevel(kit_albedo,kit_sampler,uv,pane_layer,0.7).rgb;
+            let night = srgb_decode(textureSampleLevel(kit_normal,kit_sampler,uv,pane_layer,0.7).rgb);
+            let captured = mix(day,night,skyu.night.z);
+            // Low-iron clear glazing transmits the room while keeping a slight
+            // neutral veil from the outer surface over bright sky reflections.
+            let plate = mix(vec3<f32>(dot(captured, vec3<f32>(0.2126,0.7152,0.0722))), captured, 0.83);
+            let reflected = plate / max(vec3<f32>(0.15),vec3<f32>(1.0)-0.79*plate);
+            let fresnel = 0.042 + 0.958*pow(1.0-clamp(dot(n,v),0.0,1.0),5.0);
+            let alpha = fresnel + (1.0-fresnel)*0.047;
+            return vec4<f32>(reflected*fresnel/alpha,alpha);
         }
-        let transmission = vec3<f32>(0.14, 0.19, 0.07) * exp(-mm * vec3<f32>(0.65, 0.45, 1.15));
-        rm_emit = transmission * incoming / LK_PI;
     }
-    // a landmark deck's interior (eo-landmarks access_sky.rs): the sky it
-    // sees through its openings, baked per vertex into the alpha byte (255:
-    // none), on the indirect light only (the sun's cascades cast the patches);
-    // and the player's body on a deck: its contact occlusion (landmarks_deck.wgsl).
-    // (`SF_LANDMARK_ACCESS`: compiled out with `--no-landmark-access`.)
-    let lm_kind = objects[in.object].kind & 255u;
-    if (SF_LANDMARK_ACCESS && (lm_kind == 9u || lm_kind == 10u)) {
-        if (in.aux.x < 254.5) {
-            s.ao = s.ao * (in.aux.x / 254.0);
+    if (!skip_tail) {
+        if (rockweed) {
+            // Thin margins transmit scattered light from the other face. The rib
+            // and swollen tips absorb more. The water pass attenuates this radiance
+            // along with the rock, using the same path to the light and camera.
+            s.albedo = vcol;
+            s.env = ENV_SUBMERGED;
+            s.rough = 0.54;
+            s.metal = 0.0;
+            let mm = max((tissue_tag - 32.0) * 0.25, 0.25);
+            let back = max(dot(-n, look.key_dir.xyz), 0.0);
+            var incoming = look.ambient.xyz + mix(look.hemi_ground.xyz, look.hemi_sky.xyz, 0.5 - 0.5 * n.y);
+            if (back > 0.0) {
+                incoming += look.key.xyz * back * lk_shadow(in.world, -n) * sky_cloud_transmittance(in.world);
+            }
+            let transmission = vec3<f32>(0.14, 0.19, 0.07) * exp(-mm * vec3<f32>(0.65, 0.45, 1.15));
+            rm_emit = transmission * incoming / LK_PI;
         }
-        s.ao = s.ao * deck_player_occlusion(in.world, n);
-    }
+        // a landmark deck's interior (eo-landmarks access_sky.rs): the sky it
+        // sees through its openings, baked per vertex into the alpha byte (255:
+        // none), on the indirect light only (the sun's cascades cast the patches);
+        // and the player's body on a deck: its contact occlusion (landmarks_deck.wgsl).
+        // (`SF_LANDMARK_ACCESS`: compiled out with `--no-landmark-access`.)
+        let lm_kind = objects[in.object].kind & 255u;
+        if (SF_LANDMARK_ACCESS && (lm_kind == 9u || lm_kind == 10u)) {
+            if (in.aux.x < 254.5) {
+                s.ao = s.ao * (in.aux.x / 254.0);
+            }
+            s.ao = s.ao * deck_player_occlusion(in.world, n);
+        }
+        if (SF_DOLORES_OPTICS && (lm_kind == 9u || lm_kind == 10u)) {
+            // (`--dolores-optics`) Curated PBR material micro-detail for Mission Dolores Park &
+            // landmark structures (tags packed into `cc0_mats[in.material * 4].y` < -1.5) plus
+            // warm California turf/sky bounce fill so shaded alcoves never crush to pitch black.
+            var dp_tag = -1;
+            if ((m.flags & F_VERTEX_COLOUR) != 0u && cc0_on(CC0_RUN_GROUND) && (in.material * 4u) < arrayLength(&cc0_mats)) {
+                dp_tag = i32(round(cc0_mats[in.material * 4u].y));
+            }
+            let dp_fw = max(length(dpx), length(dpy));
+            if (dp_tag == -2) {
+                // Architectural landmark & pavilion glazing: physical dielectric sky/cloud clearcoat
+                // preserving hand-tilted pane normals (`s.n`) and per-pane blind/tint vertex colors.
+                let wave = (st_noise(in.world.xz * 2.4 + vec2<f32>(in.world.y * 2.1, 1.7)) - 0.5) * 0.022;
+                let gn = normalize(s.n + vec3<f32>(wave, wave * 0.6, -wave));
+                s.n = select(s.n, gn, all(gn == gn));
+                n_light = s.n;
+                s.rough = 0.055;
+                s.metal = 0.0;
+                m.flags = m.flags | F_GLASS;
+                m.emissive.w = 1.0;
+            } else if (dp_tag == -3) {
+                // Glazed ceramic mosaic dome (Mission High): glossy clearcoat on tile faces, matte grout.
+                let glaze = smoothstep(0.60, 0.90, s.ao);
+                s.rough = mix(0.68, 0.16, glaze);
+                s.metal = 0.0;
+                m.flags = m.flags | F_GLASS;
+                m.emissive.w = 0.80 * glaze;
+                n_light = normalize(mix(n, s.n, 0.52));
+            } else if (dp_tag == -4) {
+                // Weathered shingled bronze-terracotta / patinated dome (651 Dolores St):
+                // fine soft horizontal shingle courses & smooth oxidized patina modulation.
+                let keep_d = 1.0 - smoothstep(0.05, 0.34, dp_fw);
+                let patina = st_noise(in.world.xz * 0.85 + vec2<f32>(in.world.y * 0.95, 4.7));
+                let course = fract(in.world.y / 0.34);
+                let seam = (1.0 - smoothstep(0.0, 0.14, course)) * keep_d;
+                s.albedo = s.albedo * (0.95 + 0.10 * patina) * (1.0 - 0.08 * seam);
+                s.ao = s.ao * (1.0 - 0.12 * seam);
+                s.rough = clamp(mix(0.42, 0.66, patina) + 0.10 * seam, 0.36, 0.76);
+                s.metal = clamp(mix(0.28, 0.12, patina) * (1.0 - 0.35 * seam), 0.08, 0.34);
+                s.env = ENV_PAINTED_METAL;
+                let sn_d = normalize(s.n + vec3<f32>(0.0, -0.10 * seam, 0.0));
+                s.n = select(s.n, sn_d, all(sn_d == sn_d));
+            } else if (dp_tag == -5 || dp_tag == -6 || dp_tag == -7) {
+                // Park metalwork: satin painted red structural steel (-5), powder-coated dark iron (-6),
+                // brushed stainless chrome (-7), protected against grazing aliasing by footprint fade.
+                let keep_m = 1.0 - smoothstep(0.015, 0.12, dp_fw);
+                let grain = st_noise(in.world.xz * 13.0 + vec2<f32>(in.world.y * 10.5, 2.3));
+                let wear = st_noise(in.world.xz * 2.4 + vec2<f32>(in.world.y * 1.9, 6.1));
+                s.albedo = s.albedo * mix(1.0, 0.94 + 0.12 * grain, keep_m);
+                s.env = ENV_PAINTED_METAL;
+                if (dp_tag == -5) {
+                    s.rough = clamp(0.34 + 0.10 * wear + 0.04 * (grain - 0.5) * keep_m, 0.28, 0.48);
+                    s.metal = 0.22;
+                } else if (dp_tag == -6) {
+                    s.rough = clamp(0.38 + 0.10 * wear + 0.04 * (grain - 0.5) * keep_m, 0.34, 0.52);
+                    s.metal = 0.28;
+                } else {
+                    s.rough = clamp(0.18 + 0.07 * grain, 0.16, 0.28);
+                    s.metal = 0.88;
+                }
+            } else if (dp_tag == -8) {
+                // Seamless light troweled broom-finish California park concrete walkways:
+                // multi-scale isotropic sand/aggregate grain with ZERO straight grid grooves or blobs.
+                let keep_fine = 1.0 - smoothstep(0.008, 0.065, dp_fw);
+                let keep_mid = 1.0 - smoothstep(0.04, 0.28, dp_fw);
+                let cloud = st_noise(in.world.xz * 0.42 + vec2<f32>(3.1, 7.9));
+                let agg = st_noise(in.world.xz * 5.8 + vec2<f32>(9.3, 2.1));
+                let broom = st_noise(in.world.xz * 28.0 + vec2<f32>(1.7, 4.3));
+                let gx_c = st_noise((in.world.xz + vec2<f32>(0.018, 0.0)) * 28.0 + vec2<f32>(1.7, 4.3)) - broom;
+                let gz_c = st_noise((in.world.xz + vec2<f32>(0.0, 0.018)) * 28.0 + vec2<f32>(1.7, 4.3)) - broom;
+                let tone_c = 1.0 + (cloud - 0.5) * 0.075 + (agg - 0.5) * 0.075 * keep_mid + (broom - 0.5) * 0.065 * keep_fine;
+                s.albedo = s.albedo * tone_c;
+                s.rough = clamp(0.84 + (agg - 0.5) * 0.08 * keep_mid + (cloud - 0.5) * 0.05, 0.78, 0.94);
+                let wn_c = normalize(s.n + vec3<f32>(gx_c, 0.0, gz_c) * (0.09 * keep_fine));
+                s.n = select(s.n, wn_c, all(wn_c == wn_c));
+            } else if (dp_tag == -9) {
+                // Frosted milk-glass acorn globes & translucent pavilion clerestories.
+                s.rough = 0.22;
+                s.metal = 0.0;
+                m.flags = m.flags | F_GLASS;
+                m.emissive.w = 0.45;
+            }
+            if (dp_tag != -2 && (m.flags & F_GLASS) == 0u) {
+                let day_f = smoothstep(0.10, 0.28, look.sun.y) * (1.0 - clamp(look.wx.x, 0.0, 1.0) * 0.72);
+                if (day_f > 0.001) {
+                    let sky_up = lk_sh(vec3<f32>(0.0, 1.0, 0.0));
+                    let sun_ghi = look.key.rgb * max(look.sun.y, 0.0) * sky_cloud_transmittance(in.world);
+                    let grass_b = sun_ghi * vec3<f32>(0.052, 0.064, 0.042) * (0.45 + 0.55 * (1.0 - max(n.y, 0.0)));
+                    let sky_b = sky_up * vec3<f32>(0.042, 0.052, 0.068) * (0.35 + 0.65 * max(n.y, 0.0));
+                    rm_emit += s.albedo * (1.0 - s.metal) * ((grass_b + sky_b) / LK_PI) * (0.35 + 0.65 * s.ao) * day_f;
+                }
+            }
+        }
 
-    // Lighting, shadows and fog: the JS game's light rig (look_light.wgsl).
-    if (sx_in_bore(in.object)) {
-        return tunnel_mouth_light(s, m, v, n, in); // a tunnel bore's paint and luminaire (structures.wgsl)
+        // Lighting, shadows and fog: the JS game's light rig (look_light.wgsl).
+        if (sx_in_bore(in.object)) {
+            n_light = n;
+            use_bore = true; // a tunnel bore's paint and luminaire (structures.wgsl)
+        } else {
+            if SF_HOUSE && (m.flags & F_JOINERY_LIGHT) != 0u && frame.copy_step.z < .5 {
+                // (the playable house) source-lit joinery: its baked finish traced through the windows
+                let finish = (m.flags >> 8u) & 7u;
+                joinery_diffuse = window_trace(in.world + .012*n, -n, .024, finish);
+            }
+            // (`--far-street-light`) past the frame's lamp lights, a street lit from its lamps' pools.
+            let street_kind = objects[in.object].kind & 255u;
+            if (street_kind == 6u || street_kind == 7u || street_kind == 2u) {
+                rm_emit += s.albedo * lk_far_street_light(in.world, frame.cam_pos.xyz);
+            }
+        }
     }
-    if SF_HOUSE && (m.flags & F_JOINERY_LIGHT) != 0u && frame.copy_step.z < .5 {
-        // (the playable house) source-lit joinery: its baked finish traced through the windows
-        let finish = (m.flags >> 8u) & 7u;
-        joinery_diffuse = window_trace(in.world + .012*n, -n, .024, finish);
+    } // end general/landmark/special surface branch
+
+    // Single unified tunnel-mouth / look_light exit so Metal compiles one copy of look_light.
+    var bore_interior = vec4<f32>(0.0);
+    var bore_mix = -1.0;
+    if (use_bore) {
+        let kind = objects[in.object].kind;
+        let d = sx_portal_depth(in.object, in.world);
+        bore_interior = sx_bore_light_at(s, m, v, in.world, kind, d);
+        if (SX_MOUTH_LIGHTING && d >= 0. && d < SX_PORTAL_DAY_M && (kind & SX_LUMINAIRE_BIT) == 0u) {
+            bore_mix = sx_portal_sky_at(d) / SX_PORTAL_SKY;
+        } else {
+            return bore_interior;
+        }
     }
-    // (`--far-street-light`) past the frame's lamp lights, a street lit from its lamps' pools.
-    let street_kind = objects[in.object].kind & 255u;
-    if (street_kind == 6u || street_kind == 7u || street_kind == 2u) {
-        rm_emit += s.albedo * lk_far_street_light(in.world, frame.cam_pos.xyz);
+    let lit = look_light(s, m, v, in.world, n_light, in.object);
+// sf:HYBRID_ROOMS+
+    if (SF_HYBRID_ROOMS && hybrid_tier_a_glass && !SF_GLASS_RT) {
+        // Conserve Fresnel reflection & 44..56 m Tier B crossfade radiance under hardware ALPHA_BLENDING.
+        return vec4<f32>(lit.rgb / max(lit.a, 0.08), lit.a);
     }
-    return look_light(s, m, v, in.world, n_light, in.object);
+// sf:end
+    if (bore_mix >= 0.0) {
+        return mix(bore_interior, lit, bore_mix);
+    }
+    return lit;
 }
 
 @fragment

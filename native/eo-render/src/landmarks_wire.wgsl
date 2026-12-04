@@ -257,6 +257,11 @@ fn lm_wire2_vs(
     out.atmo_gain = 1.0;
     out.ap_colc = vec3<f32>(0.0);
     out.ap_colw = vec3<f32>(0.0);
+    // Degenerate or deeply sub-threshold wires (2r < mpp / 72) produce zero fragments
+    // across the entire prism segment, so skip per-vertex atmosphere table lookups.
+    if (!(radius > 0.0) || (need == 0.0 && 2.0 * radius < mpp / 72.0 && !lit)) {
+        return out;
+    }
     if (LM_AIR_ON && skyu.flags.w == 1u && skyu.atmo2.x > 0.5) {
         out.atmo_gain = lm_atmo_gain();
         if (LM_WIRE_AERIAL_VERTEX) {

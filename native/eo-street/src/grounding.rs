@@ -15,12 +15,36 @@
 //!   `min(floor - minimumSkirt, support - embed)`, `support` being the lowest
 //!   ground under the outline.
 //!
-//! Not ported: the yard floor rule and the front walk rule (yard-floor-rule.js:
-//! a row house that owns its front yard, or whose entry stands where the walk
-//! is higher than the mean, has its floor raised to the walk at the entry) and
-//! the door notches the skirt turns round.
+//! Not ported: the yard floor rule (yard-floor-rule.js: a row house that owns
+//! its front yard has its floor raised to the walk) and the door notches the
+//! skirt turns round. The front walk rule (an entry where the walk is higher
+//! than the mean has its floor raised to the walk) is `--front-walk-floor`
+//! (`front_walk_level`), off by default.
 
 use crate::StreetWorld;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static FRONT_WALK_FLOOR: AtomicBool = AtomicBool::new(false);
+
+/// `--front-walk-floor`: the front walk rule for a street-front floor. A floor
+/// below the paving drawn beside its front (`front_walk_level`) is raised to it,
+/// by at most `front_clamp_m`; it is never lowered. Without it a front whose
+/// outline stands proud of the drawn wall (a stepped front: a bay or garage
+/// projecting past the archetype front edge) read the unpaved ground inside the
+/// outline, and the house stood sunk below the walk. Off: the floor as before.
+pub fn set_front_walk_floor(on: bool) {
+    FRONT_WALK_FLOOR.store(on, Ordering::Relaxed);
+}
+
+/// Whether `--front-walk-floor` is on.
+pub fn front_walk_floor() -> bool {
+    FRONT_WALK_FLOOR.load(Ordering::Relaxed)
+}
+
+/// A tag for the kit tile cache key (empty when off: the key is unchanged).
+pub fn cache_tag() -> &'static str {
+    if front_walk_floor() { "front-walk-floor-v1" } else { "" }
+}
 
 /// A footprint edge in world metres, `n` its outward normal.
 #[derive(Clone, Copy, Debug)]
@@ -149,8 +173,45 @@ impl StreetWorld {
         let Some(e) = front else { return lowest() };
         let probes = self.front_probes(e);
         let mean = probes.iter().map(|p| p.1).sum::<f64>() / probes.len() as f64;
-        let (y, clamped) = self.clamp_deep(ring, mean);
+        let (mut y, clamped) = self.clamp_deep(ring, mean);
+        if front_walk_floor() {
+            if let Some(w) = self.front_walk_level(e) {
+                y = y.max(w.min(y + self.o.front_clamp_m));
+            }
+        }
         Floor { y, from_front: true, clamped }
+    }
+
+    /// The paving drawn beside a street front (`--front-walk-floor`): at each
+    /// floor probe station, the drawn surface at the first point past the
+    /// building outlines (where the street pass's frontage paving starts),
+    /// marched out in frontage steps within the frontage reach; their median
+    /// (a station or two that meet a driveway or the gap beside a neighbour do
+    /// not pull the front's level down), or None when no station leaves the
+    /// outlines within it.
+    pub fn front_walk_level(&self, e: &FrontEdge) -> Option<f64> {
+        let reach = self.o.frontage_reach + self.o.frontage_past_line;
+        let step = self.o.frontage_step.max(0.05);
+        let mut ys = vec![];
+        for i in 0..self.o.floor_probe_stations {
+            let t = self.floor_probe_t(i);
+            let (bx, bz) = (e.start[0] + e.u[0] * e.length * t, e.start[1] + e.u[1] * e.length * t);
+            let mut d = self.o.walk_probe_m;
+            while d <= reach + 1e-9 {
+                let (x, z) = (bx + e.n[0] * d, bz + e.n[1] * d);
+                if !self.buildings.contains(x, z) {
+                    ys.push(self.surface_at(x, z, Some(e.n)));
+                    break;
+                }
+                d += step;
+            }
+        }
+        if ys.is_empty() {
+            return None;
+        }
+        ys.sort_by(f64::total_cmp);
+        let k = ys.len() / 2;
+        Some(if ys.len() % 2 == 1 { ys[k] } else { (ys[k - 1] + ys[k]) / 2.0 })
     }
 
     /// Perimeter samples (every metre at most), with their outward normals.

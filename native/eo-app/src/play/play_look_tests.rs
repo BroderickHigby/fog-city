@@ -88,6 +88,36 @@ fn play_look_draws_hue_and_photo_meter() {
     }
 }
 
+/// The play look balances on the light the surfaces send (`--wb-luma-weight`), with
+/// its kill switch; outside the play look it stays opt-in.
+#[test]
+fn play_look_weighs_the_white_balance_by_luminance() {
+    let luma = eo_render::cine_post::CAM_BIT_WB_LUMA;
+    let bits = |a: &Args| a.look.sky.cam_bits;
+    assert_ne!(bits(&play(&[]).0) & luma, 0, "on in --play");
+    assert_ne!(bits(&main_parse(&["--play-look"])) & luma, 0, "on in --play-look shots");
+    assert_eq!(bits(&main_parse(&["--play-look", "--no-wb-luma-weight"])) & luma, 0, "--no-wb-luma-weight");
+    assert_eq!(bits(&play(&["--no-wb-luma-weight"]).0) & luma, 0, "--play --no-wb-luma-weight");
+    assert_eq!(bits(&main_parse(&["--play-look", "--no-wb-luma-weight"])), bits(&play(&[]).0) & !luma, "only its bit moves");
+    assert_eq!(bits(&main_parse(&[])) & luma, 0, "opt-in outside the play look");
+    assert_ne!(bits(&main_parse(&["--wb-luma-weight"])) & luma, 0, "--wb-luma-weight alone");
+}
+
+/// The play look meters a half-shaded street by its sunlit surfaces (`--sunlit-meter`),
+/// with its kill switch; outside the play look it stays opt-in.
+#[test]
+fn play_look_holds_the_meter_to_the_sunlit_surfaces() {
+    let sun = eo_render::cine_post::CAM_BIT_SUNLIT;
+    let bits = |a: &Args| a.look.sky.cam_bits;
+    assert_ne!(bits(&play(&[]).0) & sun, 0, "on in --play");
+    assert_ne!(bits(&main_parse(&["--play-look"])) & sun, 0, "on in --play-look shots");
+    assert_eq!(bits(&main_parse(&["--play-look", "--no-sunlit-meter"])) & sun, 0, "--no-sunlit-meter");
+    assert_eq!(bits(&play(&["--no-sunlit-meter"]).0) & sun, 0, "--play --no-sunlit-meter");
+    assert_eq!(bits(&main_parse(&["--play-look", "--no-sunlit-meter"])), bits(&play(&[]).0) & !sun, "only its bit moves");
+    assert_eq!(bits(&main_parse(&[])) & sun, 0, "opt-in outside the play look");
+    assert_ne!(bits(&main_parse(&["--sunlit-meter"])) & sun, 0, "--sunlit-meter alone");
+}
+
 #[test]
 fn play_look_applies_to_play_bench() {
     let (p, g) = play(&[]);
@@ -403,4 +433,57 @@ fn people_gait_switch_toggles_cleanly() {
     let (_, _, bg) = parse_full(&raw(&["--play", "--bench"])).unwrap();
     assert_eq!(bg.people_gait, None, "--play --bench alone keeps its old defaults");
     assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--people-gait", "--no-people-gait"])).is_ok(), "--connect accepts both forms");
+}
+
+/// The play look takes half the shade's sky-blue cast off (`--shade-balance`), with its kill
+/// switch; outside the play look it stays opt-in.
+#[test]
+fn play_look_balances_the_shade() {
+    let sb = eo_render::cine_post::CAM_BIT_SHADE_BAL;
+    let bits = |a: &Args| a.look.sky.cam_bits;
+    assert_ne!(bits(&play(&[]).0) & sb, 0, "on in --play");
+    assert_ne!(bits(&main_parse(&["--play-look"])) & sb, 0, "on in --play-look shots");
+    assert_eq!(bits(&main_parse(&["--play-look", "--no-shade-balance"])) & sb, 0, "--no-shade-balance");
+    assert_eq!(bits(&main_parse(&["--play-look", "--no-shade-balance"])), bits(&play(&[]).0) & !sb, "only its bit moves");
+    assert_eq!(bits(&main_parse(&[])) & sb, 0, "opt-in outside the play look");
+}
+
+/// `--glass-rt`, `--rt-shadows`, and `--hybrid-rooms` are ON by default in `--play`
+/// and `--play-look` (with `--no-glass-rt`, `--no-rt-shadows`, `--no-hybrid-rooms`,
+/// and `--no-rt-reflect` kill switches), while plain runs and `--quality` tiers keep them OFF.
+#[test]
+fn play_look_enables_rt_and_hybrid_rooms_with_kill_switches() {
+    let (p, g) = play(&[]);
+    assert!(p.look.glass_rt && p.look.lighting.rt_reflect && p.look.unified_reflect && p.look.window_sunlight, "--play enables --glass-rt");
+    assert!(p.look.rt_shadows, "--play enables --rt-shadows");
+    assert!(p.look.hybrid_rooms, "--play enables --hybrid-rooms");
+    assert!(!p.look.rt_refine && !p.look.lighting.rt_gi, "--play does not force --rt-refine or --rt-gi");
+
+    let m = main_parse(&["--play-look"]);
+    assert_same_frame(&p, &g, &m, "--play-look RT and hybrid rooms");
+
+    let off = main_parse(&["--play-look", "--no-glass-rt", "--no-rt-shadows", "--no-hybrid-rooms"]);
+    assert!(!off.look.glass_rt && !off.look.lighting.rt_reflect && !off.look.unified_reflect && !off.look.window_sunlight);
+    assert!(!off.look.rt_shadows && !off.look.hybrid_rooms);
+    let (p_off, g_off) = play(&["--no-glass-rt", "--no-rt-shadows", "--no-hybrid-rooms"]);
+    assert_same_frame(&p_off, &g_off, &off, "--play all RT/hybrid off");
+
+    // Individual kill switches work cleanly without turning off the others.
+    let no_glass = play(&["--no-glass-rt"]).0;
+    assert!(!no_glass.look.glass_rt && !no_glass.look.lighting.rt_reflect && !no_glass.look.unified_reflect);
+    assert!(no_glass.look.rt_shadows && no_glass.look.hybrid_rooms && no_glass.look.window_sunlight);
+
+    let no_shadows = play(&["--no-rt-shadows"]).0;
+    assert!(no_shadows.look.glass_rt && !no_shadows.look.rt_shadows && no_shadows.look.hybrid_rooms);
+
+    let no_hybrid = play(&["--no-hybrid-rooms"]).0;
+    assert!(no_hybrid.look.glass_rt && no_hybrid.look.rt_shadows && !no_hybrid.look.hybrid_rooms && no_hybrid.look.window_sunlight);
+
+    // Plain runs and quality tiers keep all three opt-in.
+    for tier in [&[][..], &["--quality", "low"][..], &["--quality", "medium"][..], &["--quality", "high"][..], &["--quality", "hyper"][..]] {
+        let a = main_parse(tier);
+        assert!(!a.look.glass_rt && !a.look.rt_shadows && !a.look.hybrid_rooms, "{tier:?} stays opt-in");
+    }
+    let (b, _, _) = parse_full(&raw(&["--play", "--bench"])).unwrap();
+    assert!(!b.look.glass_rt && !b.look.rt_shadows && !b.look.hybrid_rooms, "--play --bench without --play-look stays off");
 }

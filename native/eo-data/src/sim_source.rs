@@ -331,7 +331,15 @@ pub struct TrafficPaint {
 }
 
 impl SimSource {
+    /// The packed roads with each drivable way's direction and lanes from the
+    /// OSM table (`way_traffic`), unless `--no-osm-way-tags` turned it off.
     pub fn load(paths: &DataPaths) -> Result<Self> {
+        Self::load_with(paths, crate::way_traffic::WayTraffic::active())
+    }
+
+    /// The packed roads, with direction and lanes from `table` where it has a
+    /// row (None: the packed values, as before the table).
+    pub fn load_with(paths: &DataPaths, table: Option<&crate::way_traffic::WayTraffic>) -> Result<Self> {
         let mut raw: RawSimCity = parse_json(&paths.sf("sf-city.json.gz"))?;
         if raw.meta.projection.axes != "x east, z south, metres" {
             bail!("sf-city.json: unexpected frame '{}'", raw.meta.projection.axes);
@@ -362,6 +370,17 @@ impl SimSource {
                 points: r.points.chunks_exact(2).map(|c| [c[0] * gs, c[1] * gs]).collect(), // * gs
             })
             .collect();
+        let mut roads: Vec<SimRoad> = roads;
+        if let Some(table) = table {
+            for road in &mut roads {
+                if let Some(row) = table.way(&road.id) {
+                    road.oneway = row.oneway();
+                    if let Some(n) = row.through_lanes() {
+                        road.lanes = Some(n);
+                    }
+                }
+            }
+        }
         let mut signals = raw.signals;
         crate::groundscale::scale_points(&mut signals);
         Ok(Self { roads, signals })
@@ -371,6 +390,27 @@ impl SimSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The OSM table turns the packed `oneway: -1` of Zoe Street (along in
+    /// OSM) and of the Geneva Avenue connector (two-way in OSM) round; without
+    /// it the packed values stand.
+    #[test]
+    fn the_way_table_corrects_packed_directions() {
+        let paths = DataPaths::discover().unwrap();
+        let table = crate::way_traffic::WayTraffic::embedded().unwrap();
+        let find = |s: &SimSource, id: &str| s.roads.iter().find(|r| r.id == id).cloned().unwrap();
+        let packed = SimSource::load_with(&paths, None).unwrap();
+        let fixed = SimSource::load_with(&paths, Some(table)).unwrap();
+        assert_eq!(find(&packed, "26770063").oneway, Oneway::Reverse);
+        assert_eq!(find(&fixed, "26770063").oneway, Oneway::Forward);
+        let (before, after) = (find(&packed, "417389716"), find(&fixed, "417389716"));
+        assert_eq!((before.oneway, before.lanes), (Oneway::Reverse, Some(5)));
+        assert_eq!((after.oneway, after.lanes), (Oneway::Both, Some(5)));
+        // 7th Avenue: three lanes, one of them a both-ways turn lane.
+        assert_eq!(find(&packed, "133856371").lanes, Some(3));
+        assert_eq!(find(&fixed, "133856371").lanes, Some(2));
+        assert_eq!(packed.roads.len(), fixed.roads.len());
+    }
 
     #[test]
     fn embedded_traffic_stops_load_cleanly_and_are_sorted() {

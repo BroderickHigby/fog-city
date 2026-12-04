@@ -1,8 +1,8 @@
-// (`--rt-gi`, `--rt-reflect`; rt_composite.rs) The deferred composite of the
-// traced passes: a full-screen pass over the HDR target after the traces, in
-// the frame they were traced (no reprojection, no lag), before anything the
-// city's opaque pass did not shade is drawn (props, agents, the far layer,
-// the sky, the glass). rt_composite.rs prepends look_common_source().
+// (`--rt-gi`, `--rt-reflect`, `--rt-shadows`; rt_composite.rs) The deferred
+// composite of the traced passes: a full-screen pass over the HDR target after
+// the traces, in the frame they were traced (no reprojection, no lag), before
+// anything the city's opaque pass did not shade is drawn (props, agents, the
+// far layer, the sky, the glass). rt_composite.rs prepends look_common_source().
 //
 // Per pixel the city pass left a G-buffer (rt_gi_use.wgsl). The pass adds,
 // where a traced result covers the pixel (its half-resolution texels whose
@@ -11,15 +11,20 @@
 //    irradiance (the traced sky and bounce, the rig's ambient, the
 //    environment by the traced open share), ao' the screen-space visibility
 //    with params.x of it kept;
-//  * the reflection (`--rt-reflect`): w x (d x L - c), L the traced radiance
-//    along the surface's reflection lobe (a hit's light, or the sky).
+//  * the reflection (`--rt-reflect`, `--glass-rt`): w x (d x L - c), L the
+//    traced radiance along the surface's reflection lobe (a hit's light, or
+//    the sky);
+//  * the primary sun shadow (`--rt-shadows`): fade x k.rgb x (vis_rt - k.a),
+//    replacing raster CSM + contact shadow visibility with hardware RT solar
+//    disc visibility without double-shadowing or albedo re-evaluation.
 
 struct RtCompositeView {
     // x how much of the screen-space occlusion stays on the diffuse (0:
     // replaced by the traced visibility), y the diffuse light's weight, z the
     // view depth it starts fading out at, w where it is gone
     gi: vec4<f32>,
-    // the reflection's: y its weight, z its fade start, w its fade end
+    // the reflection's: x 1 when full-res glass reflection (`rc_glass_refl`) is bound,
+    // y its weight, z its fade start, w its fade end
     refl: vec4<f32>,
     // xy the results' size (half resolution), zw the output's
     size: vec4<f32>,
@@ -28,6 +33,11 @@ struct RtCompositeView {
     // irradiance), w EO_RT_REFLECT_DEBUG (1 the traced reflection alone, 2 its
     // radiance, 3 the rig's reflection it replaces)
     misc: vec4<f32>,
+    // (`--rt-shadows`) x 1 when active, y weight, z fade start (m), w fade end (m)
+    shadow: vec4<f32>,
+    // (`--rt-shadows`) x EO_RT_SHADOW_DEBUG (1 vis_rt, 2 vis_csm, 3 diff, 4 blocker dist),
+    // y shadow ray reach (m), zw spare
+    shadow_dbg: vec4<f32>,
 // sf:INTERIOR_PBR+
     // (`--interior-pbr`) the market's enclosure (rt_scene.wgsl `RtInteriorParams`): xy origin_xz,
     // zw extent_xz; the inverse basis (xy inv_x, zw inv_z); x floor_y, y ceiling_y, z 1 when set
@@ -49,6 +59,13 @@ struct RtCompositeView {
 @group(0) @binding(9) var rc_gb_d: texture_2d<f32>;
 @group(0) @binding(10) var rc_refl: texture_2d<f32>;
 @group(0) @binding(11) var rc_refl_z: texture_2d<f32>;
+@group(0) @binding(12) var rc_glass_refl: texture_2d<f32>;
+@group(0) @binding(13) var rc_gb_k: texture_2d<f32>;
+@group(0) @binding(14) var rc_shadow: texture_2d<f32>;
+@group(0) @binding(15) var rc_shadow_z: texture_2d<f32>;
+
+// Architectural glass alpha threshold in `rc_gb_n.a` (Rgb10a2Unorm: 0 sky, 0.67 non-glass, 1.0 glass).
+const RC_GLASS_ALPHA: f32 = 0.85;
 
 @vertex
 fn rc_vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -152,6 +169,38 @@ fn rc_upsample(t: texture_2d<f32>, tz: texture_2d<f32>, p: vec2<i32>, vd: f32, n
     return RcSample(s / wsum, 1.0);
 }
 
+// Joint-bilateral depth + normal upsample for half-resolution RT sun shadows:
+// always normal-aware (even without `--rt-refine`) so crisp contact shadows under
+// wheels, feet, hydrants, poles, and kerbs never bleed across perpendicular surfaces.
+fn rc_upsample_shadow(t: texture_2d<f32>, tz: texture_2d<f32>, p: vec2<i32>, vd: f32, n_full: vec3<f32>) -> RcSample {
+    let fd = vec2<i32>(rc_view.size.zw);
+    let hd = vec2<i32>(rc_view.size.xy);
+    let z_tol = 0.03 * vd + min(0.10, 0.02 * vd + 0.008);
+    let f = (vec2<f32>(p) + 0.5) * 0.5 - 0.5;
+    let base = vec2<i32>(floor(f));
+    let fr = f - floor(f);
+    var s = vec4<f32>(0.0);
+    var wsum = 0.0;
+    for (var k = 0; k < 4; k++) {
+        let o = vec2<i32>(k & 1, k >> 1);
+        let q = clamp(base + o, vec2<i32>(0), hd - 1);
+        let z = textureLoad(tz, q, 0).r;
+        if (z < 0.0 || abs(z - vd) > z_tol) {
+            continue;
+        }
+        let gnq = textureLoad(rc_gb_n, min(q * 2, fd - 1), 0);
+        let nq = normalize(gnq.xyz * 2.0 - 1.0);
+        let nw = select(1e-4, max(pow(max(dot(n_full, nq), 0.0), 8.0), 1e-4), gnq.a >= 0.25);
+        let bw = (select(1.0 - fr.x, fr.x, o.x == 1) * select(1.0 - fr.y, fr.y, o.y == 1) + 1e-4) * nw;
+        s = s + textureLoad(t, q, 0) * bw;
+        wsum = wsum + bw;
+    }
+    if (wsum <= 1e-6) {
+        return RcSample(vec4<f32>(0.0), 0.0);
+    }
+    return RcSample(s / wsum, 1.0);
+}
+
 struct RcOut {
     @location(0) color: vec4<f32>,
 };
@@ -168,9 +217,7 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
     let uv = (vec2<f32>(p) + 0.5) / dims;
     let w4 = look.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, d, 1.0);
     let vd = dot(w4.xyz / w4.w, look.cam_fwd.xyz);
-// sf:RT_REFINE+
-    let n_up = normalize(gn.xyz * 2.0 - 1.0); // (`--rt-refine`) the upsample's normal
-// sf:end
+    let n_up = normalize(gn.xyz * 2.0 - 1.0);
 // sf:INTERIOR_PBR+
     let rel = w4.xyz / w4.w;
     let in_box = rc_in_interior(rel + look.cam_pos.xyz); // (`--interior-pbr`) the market's enclosure
@@ -237,11 +284,18 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
     }
     if (rc_view.misc.y > 0.5) {
         let fade = (1.0 - lk_smooth(rc_view.refl.z, rc_view.refl.w, vd)) * rc_view.refl.y;
+        let is_glass = rc_view.refl.x > 0.5 && gn.a >= RC_GLASS_ALPHA;
+        var s: RcSample;
+        if (is_glass) {
+            let gv = textureLoad(rc_glass_refl, p, 0);
+            s = RcSample(gv, select(0.0, 1.0, gv.a >= 0.0));
+        } else {
 // sf:RT_REFINE-
-        let s = rc_upsample(rc_refl, rc_refl_z, p, vd);
+            s = rc_upsample(rc_refl, rc_refl_z, p, vd);
 // sf:RT_REFINE+
-        let s = rc_upsample(rc_refl, rc_refl_z, p, vd, n_up);
+            s = rc_upsample(rc_refl, rc_refl_z, p, vd, n_up);
 // sf:end
+        }
         if (fade > 0.0 && s.w > 0.0) {
             let gc = textureLoad(rc_gb_c, p, 0);
             let gd = textureLoad(rc_gb_d, p, 0);
@@ -260,9 +314,58 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
             }
             let traced = gd_eff * s.v.rgb;
 // sf:end
+            // `gc.rgb` carries only `indirect_s` (env IBL + SSR + glass coat) from `look_light.wgsl`
+            // — never `local_lit` / `sky_cine_streaks` — so swapping `gc.rgb` for `traced` replaces
+            // SSR cleanly without double-counting while leaving wet-asphalt GGX streaks 100% additive.
             add = add + fade * (traced - gc.rgb);
             if (rc_view.misc.w > 0.5) {
-                dbg = select(select(gc.rgb, s.v.rgb, rc_view.misc.w < 2.5), traced, rc_view.misc.w < 1.5);
+                if (rc_view.misc.w > 5.5) {
+                    dbg = vec3<f32>(clamp(s.v.a / 50.0, 0.0, 1.0), clamp(s.v.a / 5.0, 0.0, 1.0), select(0.0, 1.0, s.v.a >= 0.0 && s.v.a < 1.0));
+                } else if (rc_view.misc.w > 4.5) {
+                    dbg = gn.xyz;
+                } else if (rc_view.misc.w > 3.5) {
+                    dbg = vec3<f32>(select(0.0, 1.0, is_glass), gn.a, s.w);
+                } else {
+                    dbg = select(select(gc.rgb, s.v.rgb, rc_view.misc.w < 2.5), traced, rc_view.misc.w < 1.5);
+                }
+            }
+            any_term = true;
+        }
+    }
+    if (rc_view.shadow.x > 0.5) {
+        let fade = (1.0 - lk_smooth(rc_view.shadow.z, rc_view.shadow.w, vd)) * rc_view.shadow.y;
+        let s = rc_upsample_shadow(rc_shadow, rc_shadow_z, p, vd, n_up);
+        if (fade > 0.0 && s.w > 0.0) {
+            let gk = textureLoad(rc_gb_k, p, 0);
+            let vis_raw = clamp(s.v.r, 0.0, 1.0);
+            let vis_rt_opaque = mix(1.0, vis_raw, clamp(look.key_dir.w, 0.0, 1.0));
+            let vis_csm = clamp(gk.a, 0.0, 1.0);
+            // Where the primary shadow ray crossed a coarse tree-canopy proxy (`s.v.a > 0`),
+            // preserve CSM's crisp alpha-tested lacy leaf shadows while keeping all opaque RT
+            // shadows (tree trunks, poles, cars, pedestrians, buildings) via `min`.
+            let fol_w = smoothstep(0.05, 0.35, s.v.a);
+            var vis_rt = mix(vis_rt_opaque, min(vis_rt_opaque, vis_csm), fol_w);
+            // Agents and props (`CityPart::Rest`) read CSM cascades (`LK_SHADOW_FAR = false`),
+            // so defer distant (> 85..130 m) opaque RT blockers back to `vis_csm` across all
+            // quality tiers; all street-scale RT shadows (0..85 m: tires, walkers, hydrants,
+            // poles, signs, trunks, canyon facades) stay 100% hardware RT while far-LOD
+            // skyscrapers never darken ground beneath sunlit pedestrians and vehicles.
+            if (vis_raw < 0.995 && s.v.g < rc_view.shadow_dbg.y * 0.95) {
+                let long_w = smoothstep(85.0, 130.0, s.v.g);
+                vis_rt = mix(vis_rt, vis_csm, long_w);
+            }
+            let sun_unshad = max(gk.rgb, vec3<f32>(0.0));
+            add = add + fade * sun_unshad * (vis_rt - vis_csm);
+            if (rc_view.shadow_dbg.x > 0.5) {
+                if (rc_view.shadow_dbg.x > 3.5) {
+                    dbg = vec3<f32>(clamp(s.v.g / 60.0, 0.0, 1.0), clamp(s.v.g / 6.0, 0.0, 1.0), select(0.0, 1.0, s.v.g < 1.5));
+                } else if (rc_view.shadow_dbg.x > 2.5) {
+                    dbg = vec3<f32>(clamp(0.5 + 0.5 * (vis_rt - vis_csm), 0.0, 1.0));
+                } else if (rc_view.shadow_dbg.x > 1.5) {
+                    dbg = vec3<f32>(vis_csm);
+                } else {
+                    dbg = vec3<f32>(vis_rt);
+                }
             }
             any_term = true;
         }
@@ -271,7 +374,7 @@ fn rc_fs(@builtin(position) frag: vec4<f32>) -> RcOut {
         discard;
     }
     var out: RcOut;
-    if (rc_view.misc.z > 0.5 || rc_view.misc.w > 0.5) {
+    if (rc_view.misc.z > 0.5 || rc_view.misc.w > 0.5 || rc_view.shadow_dbg.x > 0.5) {
         // the debug views (the replacing pipeline).
         out.color = vec4<f32>(dbg, 1.0);
         return out;

@@ -223,3 +223,42 @@ impl NativeSource {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn limit_line_index_reports_centre_depth_and_rejects_reverse_approach() {
+        let paths = eo_data::DataPaths::discover().unwrap();
+        let stds = crate::standards::Standards::load(&paths).unwrap();
+        let bar_depth = crate::standards::StreetDims::from_standards(&stds).unwrap().limit_line_width_m;
+        let junction = [60.0, 0.0];
+        let near_x = 50.0;
+        let far_x = near_x - bar_depth;
+        // Incoming lane travels East (+X) toward junction at x = 60.
+        // Edges point +Z across the incoming approach so det < 0 for +X travel.
+        let index = LimitLineIndex::new(vec![TrafficLimitLine {
+            way: "main".into(),
+            junction,
+            edges: [
+                [[near_x, 5.0], [near_x, -5.0]],
+                [[far_x, 5.0], [far_x, -5.0]],
+            ],
+        }]);
+        let eastbound = [[0.0, 1.5], [60.0, 1.5]];
+        let (offset, depth) = index
+            .on_approach("main", junction, &eastbound)
+            .expect("eastbound approach matches stop bar");
+        let expected_near = 60.0 - near_x;
+        let expected_far = 60.0 - far_x;
+        assert!((offset - expected_near.midpoint(expected_far)).abs() < 1e-9);
+        assert!((depth - bar_depth).abs() < 1e-9);
+        // Upstream face facing approaching traffic is offset + depth * 0.5.
+        assert!(((offset + depth * 0.5) - expected_far).abs() < 1e-9);
+
+        // Opposite-direction lane on the same way does not own this stripe.
+        let westbound = [[120.0, -1.5], [60.0, -1.5]];
+        assert!(index.on_approach("main", junction, &westbound).is_none());
+    }
+}

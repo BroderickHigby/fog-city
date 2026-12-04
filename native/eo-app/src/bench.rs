@@ -14,6 +14,9 @@ use std::time::Instant;
 pub const SPAWN_SURVEYED: [f32; 2] = [1539.0, -366.0];
 /// Eye height above ground for the street walk.
 pub(crate) const EYE_HEIGHT_M: f32 = 1.7;
+/// The bench's animals line: sampled every this many frames, "near" within this of the eye.
+const ANIMALS_EVERY: usize = 10;
+const ANIMALS_NEAR_M: f32 = 30.0;
 /// Walking speed, metres per frame at a nominal 60 frames per second.
 const WALK_M_PER_FRAME: f32 = 1.4 / 60.0;
 /// Length of the authored-street walk over one segment.
@@ -119,6 +122,12 @@ fn yaw_of(dir: Vec3) -> f32 {
     dir.x.atan2(-dir.z)
 }
 
+pub(crate) fn look_at(eye: Vec3, at: Vec3, far: f32, aspect: f32, fov: f32) -> Camera {
+    let d = at - eye;
+    let pitch = (d.y / Vec3::new(d.x, 0.0, d.z).length().max(1e-3)).atan();
+    Camera { far, fov_y_deg: fov, ..Camera::new(eye, yaw_of(d), pitch, aspect) }
+}
+
 mod fix3_shots;
 mod landmarks_bench; // landmarks
 mod light_shots; // bench JSON stats helpers for lighting passes
@@ -129,7 +138,7 @@ mod structures_bench; // the grade-separated roads' paths (`--structures`)
 mod view_bench;
 mod water_bench; // water
 pub(crate) use water_bench::dive_camera;
-mod scene_cards; // the visual gate's eight scene cards (`--scene-cards`)
+pub(crate) mod scene_cards; // the visual gate's eight scene cards (`--scene-cards`)
 mod clip; // moving clips along camera paths (`--clip FILE.json`)
 pub(crate) mod shots; // offscreen geo-referenced shots (`--shots FILE.json`); play.rs's tests read `look_digest`
 
@@ -464,13 +473,13 @@ const TS_RING: usize = 4;
 
 /// Bytes one resolved set of `per_frame` queries a frame takes in a resolve
 /// target (resolve offsets are 256-byte aligned).
-fn ts_chunk_stride(per_frame: u32) -> u64 {
+pub(crate) fn ts_chunk_stride(per_frame: u32) -> u64 {
     (per_frame as u64 * TS_FRAMES as u64 * 8).div_ceil(256) * 256
 }
 
 /// The timestamps of the first `chunks` sets resolved into `target` at
 /// `stride` bytes each (the alignment padding dropped).
-fn read_resolved(ctx: &GpuContext, target: &wgpu::Buffer, chunks: usize, per_frame: u32, stride: u64) -> Result<Vec<u64>> {
+pub(crate) fn read_resolved(ctx: &GpuContext, target: &wgpu::Buffer, chunks: usize, per_frame: u32, stride: u64) -> Result<Vec<u64>> {
     let bytes = chunks as u64 * stride;
     if bytes == 0 {
         return Ok(vec![]);
@@ -625,6 +634,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     let t_r = Instant::now();
     // the check renders object ids (ground truth).
     let (renderer, bases) = make_renderer(&ctx, &mut world, args, format, args.perf.occlusion_check)?;
+    crate::perf_log::log_config("bench", &ctx, args, &renderer);
     eprintln!("startup: gpu ready at {:.0} ms, renderer {:.0} ms", t_r.duration_since(process_start).as_secs_f64() * 1e3, t_r.elapsed().as_secs_f64() * 1e3);
     let color = ctx.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("offscreen"),
@@ -666,15 +676,75 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     }
     eprintln!("startup: segments {:.0} ms", t_s.elapsed().as_secs_f64() * 1e3);
     if let Some(only) = &args.segments {
+        let park_names = ["park_overview", "park_lake"];
+        if only.iter().any(|s| park_names.contains(&s.as_str())) {
+            for ((_, cam), name) in crate::park::cameras(&world, aspect, args.far).into_iter().zip(park_names) {
+                segs.push(Segment { name, description: "Fixed Golden Gate Park camera".into(), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
+            }
+        }
+        if only.iter().any(|s| s == "park_conservatory") {
+            let cam = crate::park::conservatory_camera(&world, aspect, args.far);
+            segs.push(Segment { name: "park_conservatory", description: "Standing on the Conservatory Valley garden path".into(), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
+        }
+        if only.iter().any(|s| s == "park_conservatory_interior") {
+            let cam = crate::park::conservatory_interior_camera(&world, aspect, args.far);
+            segs.push(Segment { name: "park_conservatory_interior", description: "Eye-level inside the Conservatory South Vestibule / Central Palm Dome".into(), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
+        }
+        if only.iter().any(|s| s == "park_conservatory_wing") {
+            let cam = crate::park::conservatory_wing_camera(&world, aspect, args.far);
+            segs.push(Segment { name: "park_conservatory_wing", description: "Eye-level inside the Conservatory West Aquatic Plants wing".into(), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
+        }
+        if only.iter().any(|s| s == "park_conservatory_east") {
+            let cam = crate::park::conservatory_east_wing_camera(&world, aspect, args.far);
+            segs.push(Segment { name: "park_conservatory_east", description: "Eye-level inside the Conservatory East Potted Plants wing".into(), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
+        }
+        // Match the standing and aerial review cameras for the cycling oval.
+        for (name, description, eye, target, fov) in [
+            ("park_cycle_verge", "Standing at the mown edge of the cycle track",
+             [-6482.914, 41.49736, 1015.8105], [-6486.8613, 39.81027, 1018.1113], 58.0),
+            ("park_upper_wear", "At the observed mineral-to-grass transition on the upper track",
+             [-6463.79717, 43.89720, 990.67771], [-6465.15892, 42.62998, 988.85904], 57.0),
+            ("park_polo_hedge", "Looking across the track into the measured low canopy",
+             [-6408.26778, 44.65991, 960.04293], [-6411.83377, 45.18376, 950.48659], 58.0),
+            ("park_upper_track", "Running path above the cycling oval at standing eye height",
+             [-6491.39491, 44.531619, 991.50386], [-6500.34079, 43.366991, 997.56391], 58.0),
+            ("park_polo_aerial", "Looking down on both arcs of the cycle track",
+             [-6424.0, 390.0, 1180.0], [-6444.0, 37.0, 1047.0], 54.0),
+        ] {
+            if only.iter().any(|segment| segment == name) {
+                let position = |[x, y, z]: [f64; 3]| {
+                    let [x, z] = eo_data::groundscale::plan32([x as f32, z as f32]);
+                    glam::Vec3::new(x, eo_data::groundscale::lift(y) as f32, z)
+                };
+                let cam = look_at(position(eye), position(target), args.far, aspect, fov);
+                segs.push(Segment {
+                    name, description: description.into(), camera: Box::new(move |_, _| cam),
+                    frames: args.frames, paced: false, streams: false,
+                });
+            }
+        }
+        if only.iter().any(|s| s == "park_north_bank") {
+            let cam = crate::park::north_bank_camera(&world, aspect, args.far);
+            segs.push(Segment { name: "park_north_bank", description: "Standing beside the swimming area at North Lake".into(), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
+        }
+        if only.iter().any(|s| s == "park_flowerbeds") {
+            let cam = crate::park::flowerbed_camera(&world, aspect, args.far);
+            segs.push(Segment { name: "park_flowerbeds", description: "At the eastern Conservatory beds at player eye height".into(), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
+        }
+        if only.iter().any(|s| s == "park_windmill_interior") {
+            let cam = crate::park::windmill_interior_camera(&world, aspect, args.far);
+            segs.push(Segment { name: "park_windmill_interior", description: "Eye-level inside the Dutch Windmill octagonal timber ground chamber".into(), camera: Box::new(move |_, _| cam), frames: args.frames, paced: false, streams: false });
+        }
         segs.retain(|s| only.iter().any(|o| o == s.name));
     }
+    anyhow::ensure!(!segs.is_empty() || args.capture_park, "no matching benchmark path");
     // `--shots` / `--scene-cards`: stream in at the first shot, not at the first path.
-    let first_cam = shots::first_camera(&world, args, aspect)?.unwrap_or_else(|| (segs[0].camera)(0, args.warmup + segs[0].frames));
+    let first_cam = if args.capture_park { crate::park::cameras(&world, aspect, args.far)[0].1 } else { shots::first_camera(&world, args, aspect)?.unwrap_or_else(|| (segs[0].camera)(0, args.warmup + segs[0].frames)) };
     let mut models = ModelRuntime::start(&mut world, args, bases, first_cam.eye, process_start);
     // the simulation, feed and agent library, live while the paths run.
     let mut agents = crate::agents::AgentRuntime::start(&world, args, crate::agents::AgentRuntime::focus_of(first_cam.eye, first_cam.forward()));
     let mut props = crate::props::PropsRuntime::start(&world, args); // props
-    let mut audio = crate::audio::AudioRuntime::start(&world, eo_audio::Output::Null, args.audio_cues); // the null output (a bench never sounds); `--no-audio` for A/B
+    let mut audio = crate::audio::AudioRuntime::start(&world, eo_audio::Output::Null, args); // the null output (a bench never sounds); `--no-audio` for A/B
 
     // First frame: the load-time end point (footprints stand in for everything streamed).
     {
@@ -705,11 +775,18 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     if !agents.wait_ready(&ctx, &renderer, crate::agents::AgentRuntime::focus_of(first_cam.eye, first_cam.forward()), 300.0) {
         eprintln!("agents: not ready after 300 s ({:?}); paths run without them", agents.errors); // agents
     }
-    // matched captures (`EO_CAPTURE_POSES=<file>` renders a pose file): each pose settled, then captured.
-    if let Ok(f) = std::env::var("EO_CAPTURE_POSES") {
+    // matched captures (`EO_CAPTURE_POSES=<file>` renders a pose file; `--capture-park` renders the park cameras): each pose settled, then captured.
+    let poses_env = std::env::var("EO_CAPTURE_POSES").ok();
+    if poses_env.is_some() || args.capture_park {
         let dir = args.out_dir.clone().unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bench-out"));
         std::fs::create_dir_all(&dir)?;
-        let poses = crate::props::read_poses(std::path::Path::new(&f))?;
+        let poses = match &poses_env {
+            Some(f) => crate::props::read_poses(std::path::Path::new(f))?,
+            None => crate::park::cameras(&world, aspect, args.far)
+                .into_iter()
+                .map(|(name, camera)| crate::props::CapturePose { name: name.into(), camera, player: None, vehicles: None })
+                .collect(),
+        };
         let label = args.label.as_deref().unwrap_or("props2");
         let mut previous_staged = false;
         for crate::props::CapturePose { name, camera: cam, player, vehicles } in poses {
@@ -899,7 +976,13 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         // the lighting additions' passes, a query set beside each, only with one of them on
         // (all off, the frame records no lighting pass and the bench runs as before).
         let lq = eo_render::lighting::QUERIES_PER_FRAME;
-        let lighting_qsets: Vec<wgpu::QuerySet> = if ctx.timestamps && args.look.lighting.any() {
+        let lighting_qsets: Vec<wgpu::QuerySet> = if ctx.timestamps
+            && (args.look.lighting.any()
+                || args.look.rt_shadows
+                || args.look.sky.dof
+                || args.look.sky.motion_blur
+                || args.look.sky.cine_camera)
+        {
             (0..ring).map(|_| ctx.device.create_query_set(&wgpu::QuerySetDescriptor { label: Some("lighting-timestamps"), ty: wgpu::QueryType::Timestamp, count: lq * TS_FRAMES as u32 })).collect()
         } else {
             vec![]
@@ -959,6 +1042,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         let mut traces: Vec<FrameRecord> = Vec::with_capacity(total);
         let mut warmup = args.warmup;
         let mut cam_last = 0;
+        let mut animals: Vec<[u32; 4]> = vec![]; // the dogs and pigeons drawn, every `ANIMALS_EVERY`th frame after the warm-up
         let mut idle_ms = 0.0; // the last frame's wait for the GPU (prepay included)
         let bounds_before = renderer.bound_stats(); // (`--bounded-draws`) the bounded lists over this path (warm-up included)
         let counted_before = renderer.counts.as_ref().map(|c| c.stats()); // (the count emulation) its lists over this path, the same way
@@ -1023,8 +1107,12 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                 }
                 agents.parked = hitch::timed(hitch::Phase::ParkedAgents, || props.parked_agents(agents.lib.as_deref(), cam.eye).to_vec()); // timed
             }
+            agents.driver_eye = Some(cam.eye);
             hitch::timed(hitch::Phase::Agents, || agents.pump(&ctx, &renderer, crate::agents::AgentRuntime::focus_of(cam.eye, cam.forward()), sim_dt)); // agents (counted in the pump)
             audio.frame(crate::audio::FrameIn::camera(&cam, sim_dt, &mut agents, &renderer, &world.elevation)); // audio (counted in the pump)
+            if cam_i >= args.warmup && i % ANIMALS_EVERY == 0 {
+                animals.push(agents.animals_drawn(cam.eye, ANIMALS_NEAR_M));
+            }
             let tp = Instant::now();
             if let Some(w) = renderer.water.get() {
                 w.set_time(cam_i as f64 * FRAME_PERIOD_S); // the sea's clock follows the path's
@@ -1152,7 +1240,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         let stats: Vec<u32> = eo_render::scene::cast_u32(&stats_bytes);
         let word = |i: usize, k: usize| stats[i * COUNTER_WORDS + k] as f64;
         let range = args.warmup..total;
-        let drawn_objects: Vec<f64> = range.clone().map(|i| word(i, 0) + word(i, 1) + word(i, 10) + (0..4).map(|k| word(i, eo_render::CLASS_WORD as usize + k)).sum::<f64>()).collect(); // + late opaque, + the city's classes
+        let drawn_objects: Vec<f64> = range.clone().map(|i| word(i, 0) + word(i, 1) + word(i, 10) + (0..6).map(|k| word(i, eo_render::CLASS_WORD as usize + k)).sum::<f64>()).collect(); // + late opaque, + the city's classes
         // what the frustum + LOD pass would draw, and the early pass's share.
         let frustum_objects: Vec<f64> = range.clone().map(|i| word(i, 11)).collect();
         let frustum_tris: Vec<f64> = range.clone().map(|i| word(i, 12)).collect();
@@ -1188,6 +1276,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         let mut probe_pass = vec![]; // facade
         let mut sky_passes: [Vec<f64>; 6] = Default::default(); // the sky passes, then the cloud-shadow map
         let (mut water_fft, mut water_copy, mut water_pass) = (vec![], vec![], vec![]); // water
+        let mut measured_water_gaps = Vec::new();
         let (mut water_ppr, mut scene_meter, mut wire_overlay) = (vec![], vec![], vec![]); // the gap's projected-reflection pass, the scene meter, the bridges' wire overlay
         // each pass's serial share: its end minus the previous pass's end in the frame's
         // order (Apple GPUs start a pass's clock while earlier passes still run, so
@@ -1228,7 +1317,11 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                 // FFT (+ plain cull), the copy (the gap before the water pass), the water pass (+ the glass after the water).
                 let (qf, qw) = (eo_render::Q_WATER_FFT as usize, eo_render::Q_WATER as usize);
                 water_fft.push(ms(ts[b + qf], ts[b + qf + 1]));
-                water_copy.push(ms(ts[b + qf + 1], ts[b + qw]));
+                // Optional passes can have an unwritten (zero) timestamp, or
+                // overlap on tile GPUs. Neither gives a measured serial gap.
+                let gap_start = ts[b + qf + 1];
+                let gap_end = ts[b + qw];
+                water_copy.push((ts[b] != 0 && ts[b] <= gap_start && gap_start <= gap_end && gap_end <= ts[b + 9]).then(|| ms(gap_start, gap_end)));
                 let (qr, qm) = (eo_render::Q_WATER_PPR as usize, eo_render::Q_SCENE_METER as usize);
                 water_ppr.push(ms(ts[b + qr], ts[b + qr + 1]));
                 scene_meter.push(ms(ts[b + qm], ts[b + qm + 1]));
@@ -1248,6 +1341,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                     prev = prev.max(end);
                 }
             }
+            measured_water_gaps.extend(water_copy.iter().flatten().copied());
             let probe_json = {
                 let p = renderer.probe.stats(); // facade
                 json!({ "captures": p.captures, "faces": p.faces, "transfer": p.transfer, "frames_per_capture": p.last_capture_frames, "look_transfer_in_use": renderer.look.transfer(), "face_count_passes": p.count_passes, "face_count_waits": p.count_waits, "faces_without_count": p.uncounted_faces })
@@ -1279,7 +1373,8 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                 "sky": sky_shots::describe(&renderer),
                 // water
                 "water_fft_pass_ms (FFT when water was seen lately, + the patch cull without occlusion)": summary(&water_fft),
-                "water_copy_ms (the frame copy: the gap before the water pass)": summary(&water_copy),
+                "water_copy_ms (the frame copy: the gap before the water pass)": summary(&measured_water_gaps),
+                "water_copy_frames_unmeasured": water_copy.iter().filter(|v| v.is_none()).count(),
                 "water_ppr_pass_ms (the projected reflection, inside that gap)": summary(&water_ppr),
                 "scene_meter_pass_ms (the reflected-light meter's histogram, before post)": summary(&scene_meter),
                 "wire_overlay_pass_ms (the bridges' wires over the resolved frame, before the scene meter)": summary(&wire_overlay),
@@ -1355,6 +1450,14 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             percentile(pump_b, 100.0),
         );
         audio.segment_report(seg.name, warmup); // audio
+        if animals.iter().any(|n| n[0] + n[2] > 0) {
+            let most = |k: usize| animals.iter().map(|n| n[k]).max().unwrap_or(0);
+            let share = |k: usize| 100.0 * animals.iter().filter(|n| n[k] > 0).count() as f64 / animals.len().max(1) as f64;
+            println!(
+                "    animals drawn (every {ANIMALS_EVERY}th frame): dogs at most {} ({} within {ANIMALS_NEAR_M} m, one or more near in {:.0} % of frames); pigeons at most {} ({} within {ANIMALS_NEAR_M} m, {:.0} %)",
+                most(0), most(1), share(1), most(2), most(3), share(3)
+            );
+        }
         println!(
             "    look (median / p95 ms): shadow cull {:.3} / {:.3}, shadow depth (3 cascades) {:.3} / {:.3}, ao {:.3} / {:.3}, probe {:.3} / {:.3} max {:.3}, post {:.3} / {:.3}; shadow casters {:.0}, shadow triangles {:.2} M",
             percentile(&sh_cull, 50.0),
@@ -1400,8 +1503,8 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             percentile(&water_occluded, 50.0),
             percentile(&water_fft, 50.0),
             percentile(&water_fft, 95.0),
-            percentile(&water_copy, 50.0),
-            percentile(&water_copy, 95.0),
+            percentile(&measured_water_gaps, 50.0),
+            percentile(&measured_water_gaps, 95.0),
             percentile(&water_pass, 50.0),
             percentile(&water_pass, 95.0),
             water_frames.map(|f| f.1).unwrap_or(0),
@@ -1455,7 +1558,6 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                 ("gpu_ao", ao_pass[k]),
                 ("gpu_post", post[k]),
                 ("gpu_water_fft", water_fft[k]), // water
-                ("gpu_water_copy", water_copy[k]),
                 ("gpu_water_ppr", water_ppr[k]),
                 ("gpu_scene_meter", scene_meter[k]),
                 ("gpu_wire_overlay", wire_overlay[k]),
@@ -1472,7 +1574,11 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                 ("gpu_props_casters", pr_casters.get(k).copied().unwrap_or(0.0)),
                 ("gpu_props_wires", pr_wires.get(k).copied().unwrap_or(0.0)),
             ];
-            let timed: f64 = v.iter().map(|p| p.1).sum::<f64>() - water_ppr[k]; // (the PPR pass lies inside the water gap)
+            let mut timed: f64 = v.iter().map(|p| p.1).sum();
+            if let Some(gap) = water_copy[k] {
+                v.push(("gpu_water_copy", gap));
+                timed += gap - water_ppr[k]; // The PPR pass lies inside a measured water gap.
+            }
             v.push(("gpu_untimed (agents compute/casters, gaps, other processes)", (gpu_total_ms[k] - timed).max(0.0)));
             v.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
             v
@@ -1696,6 +1802,9 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         if let Some(r) = renderer.rt_reflect() {
             report["rt_reflect"] = r.stats().json();
         }
+        if let Some(r) = renderer.rt_shadow() {
+            report["rt_shadow"] = r.stats().json();
+        }
         if let Some(s) = renderer.rt_scene() {
             report["rt_scene"] = s.stats().json();
         }
@@ -1772,6 +1881,86 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                 );
             }
             report["count_emulation_path"] = json!(per.iter().map(|(l, m, o, t)| json!({ "label": l, "mean_bounds": m, "overflows": o, "steady_frames": t[0], "chained_frames": t[1] })).collect::<Vec<_>>());
+        }
+        if eo_render::perf_log::enabled() {
+            let finite_gpu: Vec<f64> = gpu_total_ms.iter().copied().filter(|g| g.is_finite()).collect();
+            let g_min = finite_gpu.iter().copied().fold(f64::INFINITY, f64::min);
+            let g_med = percentile(&finite_gpu, 50.0);
+            let g_max = finite_gpu.iter().copied().fold(0.0_f64, f64::max);
+            let e_min = early_draw.iter().copied().fold(f64::INFINITY, f64::min);
+            let e_med = percentile(&early_draw, 50.0);
+            let serial_top: String = SERIAL
+                .iter()
+                .zip(&serial)
+                .map(|((n, _), v)| (*n, percentile(v, 50.0)))
+                .filter(|(_, ms)| *ms >= 0.05)
+                .map(|(n, ms)| format!("{n}={ms:.2}"))
+                .collect::<Vec<_>>()
+                .join(" ");
+            let lighting_top: String = eo_render::lighting::PASSES
+                .iter()
+                .enumerate()
+                .filter_map(|(k, (n, _))| {
+                    let v = &li_passes[k];
+                    if v.is_empty() {
+                        return None;
+                    }
+                    let m = percentile(v, 50.0);
+                    (m >= 0.01).then(|| format!("{n}={m:.2}"))
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            let props_s = if pr_cull.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " props_med=[cull={:.2} casters={:.2} wires={:.2}]",
+                    percentile(&pr_cull, 50.0),
+                    percentile(&pr_casters, 50.0),
+                    percentile(&pr_wires, 50.0),
+                )
+            };
+            let lighting_s = if lighting_top.is_empty() { String::new() } else { format!(" lighting_med=[{lighting_top}]") };
+            eo_render::perf_log::emit(
+                eo_render::perf_log::Tag::Gpu,
+                &format!(
+                    "segment={} frame_tot(med/p95/max)={tot_med:.2}/{tot_p95:.2}/{tot_max:.2} gpu_tot(min/med/max)={:.2}/{:.2}/{:.2} early(min/med)={:.2}/{:.2} sh_depth={:.2} pyr={:.2} late={:.2} water={:.2} ao={:.2} sky_vol={:.2} post={:.2} objs={:.0} tris={:.0} serial_med=[{serial_top}]{lighting_s}{props_s}",
+                    seg.name,
+                    if g_min.is_finite() { g_min } else { 0.0 },
+                    g_med,
+                    g_max,
+                    if e_min.is_finite() { e_min } else { 0.0 },
+                    e_med,
+                    percentile(&sh_draw, 50.0),
+                    percentile(&occ_ms, 50.0),
+                    percentile(&late_draw, 50.0),
+                    percentile(&water_pass, 50.0),
+                    percentile(&ao_pass, 50.0),
+                    percentile(&sky_passes[2], 50.0),
+                    percentile(&post, 50.0),
+                    percentile(&drawn_objects, 50.0),
+                    percentile(&drawn_tris, 50.0),
+                ),
+            );
+            eo_render::perf_log::emit(
+                eo_render::perf_log::Tag::Cpu,
+                &format!(
+                    "segment={} cpu_tot(min/med/p95/max)={:.2}/{:.2}/{:.2}/{:.2} pump={:.2} encode={:.2} submit={:.2} wall_med={:.2}ms",
+                    seg.name,
+                    cpu_ms[args.warmup..].iter().copied().fold(f64::INFINITY, f64::min),
+                    percentile(&cpu_ms[args.warmup..], 50.0),
+                    percentile(&cpu_ms[args.warmup..], 95.0),
+                    percentile(&cpu_ms[args.warmup..], 100.0),
+                    percentile(pump_m, 50.0),
+                    percentile(enc_m, 50.0),
+                    percentile(sub_m, 50.0),
+                    percentile(&interval_ms, 50.0),
+                ),
+            );
+            eo_render::perf_log::emit(
+                eo_render::perf_log::Tag::Draws,
+                &format!("segment={} {}", seg.name, renderer.perf_draw_bounds_summary()),
+            );
         }
         // the far layer after the path, and its last frame's counters (entries drawn, triangles, entries in the frustum, entries occluded).
         report["fixed_slot_lists"] = fixed_slot_json;
@@ -1850,6 +2039,10 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             "shadow_slope_bias": renderer.look.options.shadow_slope_bias,
             "cascades_far_m_and_texel_m": renderer.look.cascade_summary(),
             "hdr_target_bytes": renderer.look.hdr_bytes(),
+            "render_scale": renderer.look.effective_render_scale(),
+            "render_size": renderer.look.render_size(),
+            "dof_bytes": renderer.dof_bytes(),
+            "motion_blur_bytes": renderer.motion_blur_bytes(),
         },
         "loaded": {
             "static_objects": st.objects, "objects_in_gpu_table": renderer.object_count, "static_triangles": st.triangles, "static_vertices": st.vertices,
@@ -1963,16 +2156,37 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     out["settings"]["quality"] = json!(args.quality.name());
     out["settings"]["budget_ms"] = json!(budget_ms);
     out["lighting"] = crate::quality::lighting_json(args);
-    out["rt"] = crate::quality::rt_json(args, &renderer); // (`--rt-gi`, `--rt-reflect`) whether the passes ran, their settings and what they traced
+    out["rt"] = crate::quality::rt_json(args, &renderer); // (`--rt-gi`, `--rt-reflect`, `--glass-rt`, `--rt-shadows`) whether the passes ran, their settings and what they traced
+    out["glass_rt"] = serde_json::json!(args.look.glass_rt); // true 3D hardware ray-traced glass reflections (`--glass-rt`)
+    out["rt_shadows"] = serde_json::json!(args.look.rt_shadows); // primary hardware RT sun shadows (`--rt-shadows`)
+    out["rt_local_lights"] = serde_json::json!(args.look.rt_local_lights); // real `lt_frame` local lights inside `RtScene` (`--rt-local-lights`)
+    out["neon_lights"] = serde_json::json!(args.look.sky.neon_lights); // analytical neon sign local lights & wet streaks (`--neon-lights`)
+    out["wet_override"] = serde_json::json!(args.look.sky.wet_override); // explicit damp/wet ground override (`--wet [0..1]` / `--no-wet`)
+    out["vehicle_signal_lights"] = serde_json::json!(args.look.sky.vehicle_signal_lights); // decoupled compute turn/hazard/strobe ground lights (`--vehicle-signal-lights`)
+    out["god_rays"] = serde_json::json!(args.look.sky.god_rays); // 3D shadow-occluded froxel + far sun shafts (`--god-rays`)
+    out["marine_fog"] = serde_json::json!(args.look.sky.marine_fog); // 2D SF geographic marine layer & 16-step march (`--marine-fog`)
+    out["hybrid_rooms"] = serde_json::json!({
+        "enabled": args.look.hybrid_rooms,
+        "live": renderer.hybrid_rooms_live(),
+        "atlas_hybrid": renderer.rooms.is_hybrid,
+        "stats": renderer.hybrid_rooms_stats().map(|s| serde_json::json!({
+            "resident_tiles": s.resident_tiles,
+            "resident_rooms": s.resident_rooms,
+            "resident_instances": s.resident_instances,
+            "kits_loaded": s.kits_loaded,
+            "gpu_bytes": s.gpu_bytes,
+        })),
+    });
     out["grime"] = crate::quality::grime_json(args); // surface weathering (`--grime`)
     out["street_life"] = crate::quality::street_life_json(args); // litter, graffiti, posters (`--street-life`)
     out["stand_ins"] = crate::quality::stand_ins_json(args); // procedural models for absent prop GLBs (`--stand-ins`)
     out["surveyed_furniture"] = crate::quality::surveyed_furniture_json(args); // the furniture walk's mode (`--surveyed-furniture`)
     out["tree_basins"] = crate::quality::tree_basins_json(args); // the street trees' basins (`--tree-basins`)
-    out["street_pbr"] = serde_json::json!(crate::street_pbr()); // the street's physically based surface (`--street-pbr`)
-    out["street_wear"] = serde_json::json!(crate::street_wear()); // the carriageway's distress by its causes (`--street-wear`)
-    out["road_wear"] = serde_json::json!(crate::road_wear()); // the lanes' traffic wear (`--road-wear`)
-    out["pavement_age"] = serde_json::json!(crate::pavement_age()); // the pavement by the city's survey (`--pavement-age`)
+    let street_pbr_on = args.look.street_pbr || crate::street_pbr();
+    out["street_pbr"] = serde_json::json!(street_pbr_on); // the street's physically based surface (`--street-pbr`)
+    out["street_wear"] = serde_json::json!(street_pbr_on || crate::street_wear()); // the carriageway's distress by its causes (`--street-wear`)
+    out["road_wear"] = serde_json::json!(street_pbr_on || crate::road_wear()); // the lanes' traffic wear (`--road-wear`)
+    out["pavement_age"] = serde_json::json!(street_pbr_on || crate::pavement_age()); // the pavement by the city's survey (`--pavement-age`)
     out["streetscape"] = serde_json::json!(eo_street::options::streetscape()); // worldwide streetscape layout & semantics (`--streetscape`)
     out["streetscape_look"] = serde_json::json!(crate::streetscape_look()); // layout-driven street/sidewalk PBR (`--streetscape-look`)
     out["structure_weather"] = serde_json::json!(args.look.structure_weather); // bridge/viaduct/tunnel weathering (`--structure-weather`)
@@ -1982,10 +2196,10 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     out["bikeways"] = serde_json::json!(crate::bikeways()); // the bike lanes as the network builds them (`--bikeways`)
     out["survey_parking"] = serde_json::json!(eo_street::options::survey_parking()); // parking from the city's survey (`--survey-parking`)
     out["midblock_crossings"] = serde_json::json!(eo_street::options::midblock()); // mid-block crossings (`--midblock-crossings`)
-    out["street_aggregate"] = serde_json::json!(crate::street_aggregate()); // the hot mix's stones near the eye (`--street-aggregate`)
-    out["plaza_setts"] = serde_json::json!(crate::plaza_setts()); // the setts' joints filled, their wear and polished crowns (`--plaza-setts`)
-    out["walk_relief"] = serde_json::json!(crate::walk_relief()); // the kerbs' segments and spalls, the walk's joints in relief (`--walk-relief`)
-    out["street_glare"] = serde_json::json!(crate::street_glare()); // the polished binder's layer toward grazing (`--street-glare`)
+    out["street_aggregate"] = serde_json::json!(street_pbr_on || crate::street_aggregate()); // the hot mix's stones near the eye (`--street-aggregate`)
+    out["plaza_setts"] = serde_json::json!(street_pbr_on || crate::plaza_setts()); // the setts' joints filled, their wear and polished crowns (`--plaza-setts`)
+    out["walk_relief"] = serde_json::json!(street_pbr_on || crate::walk_relief()); // the kerbs' segments and spalls, the walk's joints in relief (`--walk-relief`)
+    out["street_glare"] = serde_json::json!(street_pbr_on || crate::street_glare()); // the polished binder's layer toward grazing (`--street-glare`)
     out["quay_fill"] = serde_json::json!(crate::quay_fill()); // the promenade paved on to the street's walk (`--quay-fill`)
     out["car_detail"] = crate::quality::car_detail_json(args); // far bodies and nearer full-detail cars (`--car-detail`)
     out["fleet_v4"] = serde_json::json!(args.fleet_v4); // the fleet-v4 car bodies (`--fleet-v4`)
@@ -2019,6 +2233,9 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         out["cine_camera"]["camera_hue"] = json!(bit(eo_render::cine_post::CAM_BIT_HUE));
         out["cine_camera"]["photo_meter"] = json!(bit(eo_render::cine_post::CAM_BIT_METER));
         out["cine_camera"]["photo_meter_ev"] = json!(bit(eo_render::cine_post::CAM_BIT_METER).then(eo_render::cine_post::photo_meter_ev));
+        out["cine_camera"]["wb_luma_weight"] = json!(bit(eo_render::cine_post::CAM_BIT_WB_LUMA));
+        out["cine_camera"]["sunlit_meter"] = json!(bit(eo_render::cine_post::CAM_BIT_SUNLIT));
+        out["cine_camera"]["shade_balance"] = json!(bit(eo_render::cine_post::CAM_BIT_SHADE_BAL));
     }
     if renderer.far_shadow.attached() {
         // the far sun shadow maps (`--far-shadows`): rings, bytes, what they drew over the run.
@@ -2096,8 +2313,16 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             // (the frames were captured at the default noon, clear, before).
             let sky = sky_shots::enter(&renderer, args, seg.name);
             for i in frames {
-                // a frame looking into a wall or standing in a building moves on along the path.
-                let (i, moved) = clear_path_frame(seg, i, total);
+                // a frame looking into a wall or standing in a building moves on along the path
+                // (except interior showcase segments which intentionally stand inside walkable landmarks).
+                let is_interior = matches!(
+                    seg.name,
+                    "park_conservatory_interior"
+                        | "park_conservatory_wing"
+                        | "park_conservatory_east"
+                        | "park_windmill_interior"
+                );
+                let (i, moved) = if is_interior { (i, None) } else { clear_path_frame(seg, i, total) };
                 if let Some(m) = moved {
                     println!("capture: {}: {m}", seg.name);
                 }
@@ -2269,7 +2494,7 @@ fn capture_street(eye: Vec3) -> Option<&'static eo_street::StreetWorld> {
 }
 
 /// the footprint a street-level eye stands in, if any.
-fn eye_inside_building(eye: Vec3) -> Option<u32> {
+pub(crate) fn eye_inside_building(eye: Vec3) -> Option<u32> {
     capture_street(eye)?.buildings.at(eye.x as f64, eye.z as f64)
 }
 
@@ -2290,6 +2515,20 @@ fn wall_ahead(eye: Vec3, dir: Vec3, max: f32) -> Option<f32> {
         d += 0.1;
     }
     None
+}
+
+/// whether the level line between two street-level points crosses no
+/// building footprint (every 0.1 m; true off the street or without the
+/// capture's buildings).
+pub(crate) fn ground_line_clear(a: Vec3, b: Vec3) -> bool {
+    let Some(w) = capture_street(a) else { return true };
+    let v = Vec3::new(b.x - a.x, 0.0, b.z - a.z);
+    let len = v.length();
+    let steps = (len / 0.1).ceil() as usize;
+    (0..=steps).all(|k| {
+        let p = a + v * (k as f32 / steps.max(1) as f32);
+        !w.buildings.contains(p.x as f64, p.z as f64)
+    })
 }
 
 /// why a camera would not show the street (inside a building, or a
@@ -2369,7 +2608,7 @@ pub(crate) fn capture(
 }
 
 /// The offscreen colour target written to `path` as a PNG.
-fn write_capture(ctx: &GpuContext, color: &wgpu::Texture, path: &std::path::Path) -> Result<()> {
+pub(crate) fn write_capture(ctx: &GpuContext, color: &wgpu::Texture, path: &std::path::Path) -> Result<()> {
     let rgba = read_color(ctx, color)?;
     write_png(path, color.width(), color.height(), &rgba)
 }

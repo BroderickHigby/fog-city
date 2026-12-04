@@ -82,16 +82,20 @@ fn hand_to_head(rows: &[[f32; 4]], sk: &BipSkeleton, f: usize) -> f32 {
 fn manifests_pin_the_sources() {
     let c = Manifest::clips().unwrap();
     assert_eq!(c.files.iter().filter(|f| f.path.starts_with("objects/")).count(), 326, "every Rocketbox in-place clip is listed");
-    // (`--people-idles` adds `MORE_IDLES` after `ROLES`.)
-    for r in motion::roles(true) {
+    // (`--people-idles` adds `MORE_IDLES` after `ROLES`; `lounge_motions` adds `LOUNGE_ROLES`.)
+    for r in motion::roles_all(true, false, true) {
         for id in r.clips() {
             assert!(c.file(&motion::clip_file(id)).is_some(), "{id} has no digest");
         }
         assert!(r.fps * r.seconds >= 60.0 && r.slot >= 1 && r.slot <= 3, "{}", r.name);
     }
     assert_eq!(motion::roles(false).len(), ROLES.len(), "without --people-idles the roles are as before");
+    assert_eq!(motion::roles_all(false, false, false).len(), ROLES.len(), "without lounge_motions roles stay identical to ROLES");
     for f in [Family::Idle, Family::Wait, Family::Talk, Family::Listen, Family::Call, Family::Text, Family::Wave, Family::Point, Family::Sit, Family::Photo] {
         assert!(ROLES.iter().any(|r| r.family == f), "no loop for {f:?}");
+    }
+    for f in [Family::LieBack, Family::LieSide, Family::LieStomach, Family::SitLounge] {
+        assert!(motion::LOUNGE_ROLES.iter().any(|r| r.family == f), "no lounge loop for {f:?}");
     }
     let s = Manifest::styles().unwrap();
     for (style, _) in STYLES {
@@ -170,6 +174,7 @@ fn clips_and_walks_on_every_group() {
             let n = match s {
                 BakeSrc::Style { .. } => motion::WALK_FRAMES as usize + 1,
                 BakeSrc::Clip { frames, .. } => *frames as usize,
+                BakeSrc::Vehicle { .. } => unreachable!("this fixture builds locomotion and social clips"),
             };
             first.push(f);
             lens.push(n);
@@ -183,6 +188,7 @@ fn clips_and_walks_on_every_group() {
             let (a, n) = (first[i], lens[i]);
             let frames = a..a + n;
             match s {
+                BakeSrc::Vehicle { .. } => unreachable!("this fixture builds locomotion and social clips"),
                 BakeSrc::Style { cycle } => {
                     let (stride, slide) = b.strides[i].unwrap_or_else(|| panic!("{id} {}: no planted foot", cycle.name));
                     let scaled = cycle.stride * cycle.stride_scale * sk.pos[pelvis].y / cycle.nodes.iter().find(|n| n.name == "Hips").unwrap().t.y;
@@ -350,7 +356,8 @@ fn steady_heads_look_ahead() {
     let Some(cp) = copies() else { return };
     let cm = Manifest::clips().unwrap();
     let sm = Manifest::styles().unwrap();
-    let mut ids: Vec<&str> = ROLES.iter().flat_map(|r| r.clips()).collect();
+    let all_roles: Vec<&motion::Role> = ROLES.iter().chain(motion::LOUNGE_ROLES.iter()).collect();
+    let mut ids: Vec<&str> = all_roles.iter().flat_map(|r| r.clips()).collect();
     ids.sort_unstable();
     ids.dedup();
     let clips: Vec<motion::RbClip> = ids.iter().map(|id| motion::load_rb_clip(&cp.clips, &cm, id).unwrap()).collect();
@@ -369,7 +376,7 @@ fn steady_heads_look_ahead() {
         let female = id.contains("female");
         let relaxed = rocketbox::relaxed_hands(sk, clip(if female { ROLES[0].female } else { ROLES[0].male }), &ROLES[0]).unwrap();
         let mut srcs: Vec<BakeSrc> = styles.iter().map(|c| BakeSrc::Style { cycle: c }).collect();
-        for role in ROLES.iter() {
+        for role in &all_roles {
             srcs.push(BakeSrc::Clip { clip: clip(if female { role.female } else { role.male }), role, frames: (role.seconds * role.fps).round() as u32 + 1, layer: role.layer(female).map(|(id, _)| clip(id)) });
         }
         let plain = rocketbox::bake_list(sk, &srcs, Some(&relaxed)).unwrap();
@@ -380,6 +387,7 @@ fn steady_heads_look_ahead() {
             let (name, n) = match s {
                 BakeSrc::Style { cycle } => (cycle.name.clone(), motion::WALK_FRAMES as usize + 1),
                 BakeSrc::Clip { role, frames, .. } => (role.name.to_string(), *frames as usize),
+                BakeSrc::Vehicle { .. } => unreachable!("this fixture builds locomotion and social clips"),
             };
             let before: Vec<f32> = (f0..f0 + n - 1).map(|f| nod_at(&plain.rows, f)).collect();
             let after: Vec<f32> = (f0..f0 + n - 1).map(|f| nod_at(&steady.rows, f)).collect();
@@ -388,6 +396,17 @@ fn steady_heads_look_ahead() {
             let (b0, b1) = span(&before);
             let (a0, a1) = span(&after);
             println!("  {name:<16} nod mean {:+6.1} ({b0:+6.1} .. {b1:+6.1})  steady {:+6.1} ({a0:+6.1} .. {a1:+6.1})  {:?}", mean(&before), mean(&after), steady.nods[i]);
+            let is_lounge = matches!(s, BakeSrc::Clip { role, .. } if role.edit.is_lounge());
+            if is_lounge {
+                assert!(steady.nods[i].is_none(), "{id} {name}: steady_head must leave lounge poses untouched");
+                for f in f0..f0 + n {
+                    for k in 0..JOINTS.len() {
+                        assert!((at(&plain.rows, sk, f, k) - at(&steady.rows, sk, f, k)).length() < 1e-4, "{id} {name}: {} moved under steady_head", JOINTS[k].0);
+                    }
+                }
+                f0 += n;
+                continue;
+            }
             assert!(mean(&after) <= rocketbox::NOD_MEAN[1] + 0.5 && mean(&after) >= -rocketbox::NOD_MEAN[3] - 0.5, "{id} {name}: mean nod {}", mean(&after));
             assert!(a1 <= rocketbox::NOD_FRAME[1] + 0.5 && a0 >= -rocketbox::NOD_FRAME[3] - 0.5, "{id} {name}: nod {a0} .. {a1}");
             // Below the neck nothing moves.
@@ -522,6 +541,380 @@ fn realistic_gait_biomechanics() {
             if c.kind == motion::GaitKind::Crouch {
                 assert!(pel_drop > 0.14, "{id} Crouched pelvis did not drop: {pel_drop:.3}");
             }
+        }
+    }
+}
+
+/// (`--npc-life`) Curled finger grips on phone walks (`OnPhoneLeft`, `OnPhoneRight`)
+/// and standing phone clips (`Family::Call`, `Family::Text`) wrap the fingers around
+/// the handset while keeping palm frames and ear clearance intact.
+#[test]
+fn phone_grip_curls_fingers_and_keeps_ear_clearance() {
+    let Some(cp) = copies() else { return };
+    let cm = Manifest::clips().unwrap();
+    let sm = Manifest::styles().unwrap();
+    let styles: Vec<motion::StyleCycle> = [("OnPhoneLeft", true), ("OnPhoneRight", true)]
+        .into_iter()
+        .map(|(s, p)| motion::load_style(&cp.styles, &sm, s, p).unwrap())
+        .collect();
+    let phone_roles: Vec<&motion::Role> = ROLES.iter().filter(|r| matches!(r.family, Family::Call | Family::Text)).collect();
+    let gs = groups(&cp.people);
+    let mut merged: Vec<(String, BipSkeleton)> = vec![];
+    for (id, sk) in gs {
+        if !merged.iter().any(|(_, o)| rocketbox::same_bind(o, &sk)) {
+            merged.push((id, sk));
+        }
+    }
+
+    let finger_bend = |rows: &[[f32; 4]], sk: &BipSkeleton, f: usize, side: &str, finger: &str| -> f32 {
+        let h = at(rows, sk, f, idx(&format!("Bip01 {side} Hand")));
+        let a0 = at(rows, sk, f, idx(&format!("Bip01 {side} Finger{finger}")));
+        let a1 = at(rows, sk, f, idx(&format!("Bip01 {side} Finger{finger}1")));
+        let a2 = at(rows, sk, f, idx(&format!("Bip01 {side} Finger{finger}2")));
+        (a0 - h).normalize().angle_between((a2 - a1).normalize()).to_degrees()
+    };
+
+    for (id, sk) in &merged {
+        let female = id.contains("female");
+        let idle = motion::load_rb_clip(&cp.clips, &cm, if female { ROLES[0].female } else { ROLES[0].male }).unwrap();
+        let relaxed = rocketbox::relaxed_hands(sk, &idle, &ROLES[0]).unwrap();
+        let loaded_clips: Vec<motion::RbClip> = phone_roles
+            .iter()
+            .map(|r| motion::load_rb_clip(&cp.clips, &cm, if female { r.female } else { r.male }).unwrap())
+            .collect();
+        let mut srcs: Vec<BakeSrc> = styles.iter().map(|c| BakeSrc::Style { cycle: c }).collect();
+        let mut counts: Vec<usize> = vec![motion::WALK_FRAMES as usize + 1; styles.len()];
+        for (r, c) in phone_roles.iter().zip(&loaded_clips) {
+            let n = (r.seconds * r.fps).round() as u32 + 1;
+            srcs.push(BakeSrc::Clip { clip: c, role: r, frames: n, layer: None });
+            counts.push(n as usize);
+        }
+        let plain = rocketbox::bake_list_rich(sk, &srcs, Some(&relaxed), false, false).unwrap();
+        let gripped = rocketbox::bake_list_rich(sk, &srcs, Some(&relaxed), false, true).unwrap();
+
+        let mut f0 = 0usize;
+        for (src, &n) in srcs.iter().zip(&counts) {
+            match src {
+                BakeSrc::Vehicle { .. } => unreachable!("this fixture only builds phone and walk clips"),
+                BakeSrc::Style { cycle } => {
+                    let side = if cycle.name == "OnPhoneLeft" { "L" } else { "R" };
+                    let b0 = median((f0..f0 + n - 1).map(|f| finger_bend(&plain.rows, sk, f, side, "2")).collect());
+                    let b1 = median((f0..f0 + n - 1).map(|f| finger_bend(&gripped.rows, sk, f, side, "2")).collect());
+                    let ear = median((f0..f0 + n - 1).map(|f| hand_to_head(&gripped.rows, sk, f)).collect());
+                    println!("{id} {:<14} mid-finger bend: {b0:5.1} -> {b1:5.1} deg (ear {ear:.3} m)", cycle.name);
+                    assert!(b1 > 60.0 && b1 < 135.0 && b1 > b0 + 25.0, "{id} {}: expected natural phone-grip curl, got {b0:.1} -> {b1:.1} deg", cycle.name);
+                    assert!(ear < 0.14, "{id} {}: ear clearance drifted ({ear:.3} m)", cycle.name);
+                }
+                BakeSrc::Clip { role, .. } => {
+                    let mid_f = f0 + n / 2;
+                    let lw = at(&gripped.rows, sk, mid_f, idx("Bip01 L Hand"));
+                    let rw = at(&gripped.rows, sk, mid_f, idx("Bip01 R Hand"));
+                    let eyes = (at(&gripped.rows, sk, mid_f, idx("Bip01 LEye")) + at(&gripped.rows, sk, mid_f, idx("Bip01 REye"))) * 0.5;
+                    let side = if lw.y > rw.y + 0.10 { "L" } else { "R" };
+                    let b1 = median((f0..f0 + n - 1).map(|f| finger_bend(&gripped.rows, sk, f, side, "2")).collect());
+                    println!(
+                        "{id} {:<14} mid-finger bend({side}): {b1:5.1} deg | L={lw:?} R={rw:?} dist={:.3}m eyes={eyes:?}",
+                        role.name,
+                        (lw - rw).length()
+                    );
+                    if role.family == Family::Call {
+                        let ear = median((f0..f0 + n - 1).map(|f| hand_to_head(&gripped.rows, sk, f)).collect());
+                        assert!(b1 > 60.0 && ear < 0.12, "{id} {}: bend {b1:.1} deg, ear {ear:.3} m", role.name);
+                    } else if role.family == Family::Text {
+                        let lf = (at(&gripped.rows, sk, mid_f, idx("Bip01 L Finger2")) - lw).normalize();
+                        let rf = (at(&gripped.rows, sk, mid_f, idx("Bip01 R Finger2")) - rw).normalize();
+                        let ll = (at(&gripped.rows, sk, mid_f, idx("Bip01 L Finger1")) - at(&gripped.rows, sk, mid_f, idx("Bip01 L Finger4"))).normalize();
+                        let rl = (at(&gripped.rows, sk, mid_f, idx("Bip01 R Finger1")) - at(&gripped.rows, sk, mid_f, idx("Bip01 R Finger4"))).normalize();
+                        let ln = (-ll.cross(lf)).normalize();
+                        let rn = rl.cross(rf).normalize();
+                        println!("  TEXT L: f={lf:.2?} n={ln:.2?} l={ll:.2?}");
+                        println!("  TEXT R: f={rf:.2?} n={rn:.2?} l={rl:.2?}");
+                        assert!(b1 > 55.0 && b1 < 130.0, "{id} text: expected cradled finger curl, got {b1:.1} deg");
+                    }
+                }
+            }
+            f0 += n;
+        }
+    }
+}
+
+/// Comprehensive verification of all 4 park-lounging families (`LieBack`, `LieSide`,
+/// `LieStomach`, `SitLounge`) across BOTH female and male Rocketbox skeletons:
+/// - exact bone-length preservation across all 55 joints & every frame
+/// - realistic joint heights, ground contact, and skinned hero-mesh vertex grounding
+/// - anatomical elbow/knee bends and wrist twist bounds (zero backwards joints / candy-wrapper wrists)
+/// - exact loop closure (`frame[0] == frame[last]`) and smooth non-zero breathing/gaze life.
+#[test]
+fn lounge_poses_anatomy_grounding_and_loops() {
+    let Some(cp) = copies() else { return };
+    let pm = rocketbox::Manifest::load().unwrap();
+    let cm = Manifest::clips().unwrap();
+    let lounge_roles: Vec<&motion::Role> = motion::LOUNGE_ROLES.iter().collect();
+    assert_eq!(lounge_roles.len(), 4, "expected 4 lounging roles in LOUNGE_ROLES");
+    assert!(lounge_roles.iter().all(|r| r.edit.is_lounge()), "every LOUNGE_ROLES entry must use a lounge edit");
+    assert!(!eo_agents::library::CookOptions::default().lounge_motions, "CookOptions::default() keeps lounge_motions off for hash parity");
+    assert!(eo_agents::library::CookOptions { lounge_motions: true, ..Default::default() }.lounge_motions);
+
+    let skin_min_max_y = |rows: &[[f32; 4]], verts: &[eo_agents::AgentVertex], frame: usize| -> (f32, f32) {
+        let n = JOINTS.len();
+        let mut mn = f32::MAX;
+        let mut mx = f32::MIN;
+        for v in verts {
+            let p = Vec3::from(v.pos).extend(1.0);
+            let mut y = 0.0f32;
+            let mut wsum = 0.0f32;
+            for i in 0..4 {
+                let w = v.weights[i] as f32 / 255.0;
+                if w <= 0.0 {
+                    continue;
+                }
+                let j = v.joints[i] as usize;
+                let r1 = Vec4::from(rows[(frame * n + j) * 3 + 1]);
+                y += w * r1.dot(p);
+                wsum += w;
+            }
+            if wsum > 0.01 {
+                y /= wsum;
+                mn = mn.min(y);
+                mx = mx.max(y);
+            }
+        }
+        (mn, mx)
+    };
+
+    let head_fwd = |rows: &[[f32; 4]], sk: &BipSkeleton, f: usize| -> Vec3 {
+        let n = JOINTS.len();
+        let h = idx("Bip01 Head");
+        let r = &rows[(f * n + h) * 3..(f * n + h) * 3 + 3];
+        let hl = sk.pos[idx("Bip01 L Thigh")] - sk.pos[idx("Bip01 R Thigh")];
+        let bfwd = Vec3::new(hl.x, 0.0, hl.z).normalize().cross(Vec3::Y).normalize();
+        Vec3::new(
+            Vec3::new(r[0][0], r[0][1], r[0][2]).dot(bfwd),
+            Vec3::new(r[1][0], r[1][1], r[1][2]).dot(bfwd),
+            Vec3::new(r[2][0], r[2][1], r[2][2]).dot(bfwd),
+        )
+        .normalize()
+    };
+
+    // True anatomical parent for exact bone-length checking (`Finger{f}2` hangs from `Finger{f}1`
+    // in `curl_finger_chain`, whereas `BipSkeleton::parent` keeps both phalanges under `Finger{f}`).
+    let anatomical_parent = |sk: &BipSkeleton, k: usize| -> Option<usize> {
+        let name = JOINTS[k].0;
+        if name.contains("Finger") && name.ends_with('2') && name.len() >= 15 {
+            let pip = format!("{}1", &name[..name.len() - 1]);
+            JOINTS.iter().position(|(b, _)| *b == pip).or(sk.parent[k])
+        } else {
+            sk.parent[k]
+        }
+    };
+
+    let knee_bend = |rows: &[[f32; 4]], sk: &BipSkeleton, f: usize, side: &str| -> f32 {
+        let h = at(rows, sk, f, idx(&format!("Bip01 {side} Thigh")));
+        let k = at(rows, sk, f, idx(&format!("Bip01 {side} Calf")));
+        let a = at(rows, sk, f, idx(&format!("Bip01 {side} Foot")));
+        (k - h).normalize().angle_between((a - k).normalize()).to_degrees()
+    };
+
+    // Approximate wrist twist: angle between relative Hand->Forearm rotation and bind relative rotation.
+    let wrist_delta_deg = |rows: &[[f32; 4]], f: usize, side: &str| -> f32 {
+        let n = JOINTS.len();
+        let mat3_of = |j: usize| -> glam::Mat3 {
+            let r = &rows[(f * n + j) * 3..(f * n + j) * 3 + 3];
+            glam::Mat3::from_cols(
+                Vec3::new(r[0][0], r[1][0], r[2][0]),
+                Vec3::new(r[0][1], r[1][1], r[2][1]),
+                Vec3::new(r[0][2], r[1][2], r[2][2]),
+            )
+        };
+        let rf = glam::Quat::from_mat3(&mat3_of(idx(&format!("Bip01 {side} Forearm")))).normalize();
+        let rh = glam::Quat::from_mat3(&mat3_of(idx(&format!("Bip01 {side} Hand")))).normalize();
+        rf.angle_between(rh).to_degrees()
+    };
+
+    for av_id in ["female-adult-08", "male-adult-07"] {
+        let female = av_id.contains("female");
+        let av_def = pm.avatars.iter().find(|a| a.id == av_id).unwrap();
+        let cooked = rocketbox::cook_avatar(&cp.people, &pm, av_def).unwrap();
+        let sk = &cooked.skeleton;
+        let verts = &cooked.tiers[0].vertices;
+
+        let loaded: Vec<motion::RbClip> = lounge_roles
+            .iter()
+            .map(|r| motion::load_rb_clip(&cp.clips, &cm, if female { r.female } else { r.male }).unwrap())
+            .collect();
+        let mut srcs = vec![];
+        let mut counts = vec![];
+        for (r, c) in lounge_roles.iter().zip(&loaded) {
+            let n = (r.seconds * r.fps).round() as u32 + 1;
+            srcs.push(BakeSrc::Clip { clip: c, role: r, frames: n, layer: None });
+            counts.push(n as usize);
+        }
+        let baked = rocketbox::bake_list_opts(sk, &srcs, None, true).unwrap();
+        println!("=== LOUNGE CHECK: {av_id} ===");
+
+        let mut f0 = 0usize;
+        for (i, (role, &n)) in lounge_roles.iter().zip(&counts).enumerate() {
+            assert_eq!(baked.lifts[i], 0.0, "{av_id} {}: lounge lift must be 0", role.name);
+            assert!(baked.nods[i].is_none(), "{av_id} {}: steady_head must not modify lounge pose", role.name);
+
+            let mut max_bone_err = 0.0f32;
+            let mut max_bone_pair = "";
+            let mut min_joint_y = f32::MAX;
+            let mut min_joint_name = "";
+            let mut max_horiz_r = 0.0f32;
+            let mut max_step = 0.0f32;
+            let mut max_wrist_deg = 0.0f32;
+            let mut min_skin_y = f32::MAX;
+            let mut max_skin_y = f32::MIN;
+            let mut spine2_min = Vec3::splat(f32::MAX);
+            let mut spine2_max = Vec3::splat(f32::MIN);
+            let mut face_dirs = Vec::with_capacity(n);
+            let mut l_foot_y_span = (f32::MAX, f32::MIN);
+            let mut r_foot_y_span = (f32::MAX, f32::MIN);
+
+            for df in 0..n {
+                let f = f0 + df;
+                // 1. Exact bone lengths across all 55 joints.
+                for k in 0..JOINTS.len() {
+                    let pk = at(&baked.rows, sk, f, k);
+                    if pk.y < min_joint_y {
+                        min_joint_y = pk.y;
+                        min_joint_name = JOINTS[k].0;
+                    }
+                    max_horiz_r = max_horiz_r.max(pk.x.hypot(pk.z));
+                    if let Some(par) = anatomical_parent(sk, k) {
+                        let l0 = (sk.pos[k] - sk.pos[par]).length();
+                        let l1 = (pk - at(&baked.rows, sk, f, par)).length();
+                        let err = (l1 - l0).abs();
+                        if err > max_bone_err {
+                            max_bone_err = err;
+                            max_bone_pair = JOINTS[k].0;
+                        }
+                    }
+                }
+                if df + 1 < n {
+                    let step = (0..JOINTS.len()).map(|k| (at(&baked.rows, sk, f + 1, k) - at(&baked.rows, sk, f, k)).length()).fold(0.0f32, f32::max);
+                    max_step = max_step.max(step);
+                }
+                // Sample mesh vertex grounding on key frames (0, 25%, 50%, 75%)
+                if df == 0 || df == n / 4 || df == n / 2 || df == (3 * n) / 4 {
+                    let (sy0, sy1) = skin_min_max_y(&baked.rows, verts, f);
+                    min_skin_y = min_skin_y.min(sy0);
+                    max_skin_y = max_skin_y.max(sy1);
+                }
+
+                // Limb bend & wrist sanity
+                for side in ["L", "R"] {
+                    let eb = elbow_bend(&baked.rows, sk, f, side);
+                    let kb = knee_bend(&baked.rows, sk, f, side);
+                    assert!((6.0..150.0).contains(&eb), "{av_id} {} f={df} {side} elbow bend {eb:.1} deg", role.name);
+                    assert!((4.0..145.0).contains(&kb), "{av_id} {} f={df} {side} knee bend {kb:.1} deg", role.name);
+                    max_wrist_deg = max_wrist_deg.max(wrist_delta_deg(&baked.rows, f, side));
+                }
+
+                let s2 = at(&baked.rows, sk, f, idx("Bip01 Spine2"));
+                spine2_min = spine2_min.min(s2);
+                spine2_max = spine2_max.max(s2);
+                face_dirs.push(head_fwd(&baked.rows, sk, f));
+                let lfy = at(&baked.rows, sk, f, idx("Bip01 L Foot")).y;
+                let rfy = at(&baked.rows, sk, f, idx("Bip01 R Foot")).y;
+                l_foot_y_span = (l_foot_y_span.0.min(lfy), l_foot_y_span.1.max(lfy));
+                r_foot_y_span = (r_foot_y_span.0.min(rfy), r_foot_y_span.1.max(rfy));
+            }
+
+            let seam_err = (0..JOINTS.len()).map(|k| (at(&baked.rows, sk, f0, k) - at(&baked.rows, sk, f0 + n - 1, k)).length()).fold(0.0f32, f32::max);
+            let breath_disp = (spine2_max - spine2_min).length();
+            let mut gaze_sweep_deg = 0.0f32;
+            for a in &face_dirs {
+                for b in &face_dirs {
+                    gaze_sweep_deg = gaze_sweep_deg.max(a.angle_between(*b).to_degrees());
+                }
+            }
+
+            // Mid-frame key landmark positions for readable diagnostics & pose assertions
+            let mf = f0 + n / 2;
+            let pel = at(&baked.rows, sk, mf, idx("Bip01 Pelvis"));
+            let s2 = at(&baked.rows, sk, mf, idx("Bip01 Spine2"));
+            let hd = at(&baked.rows, sk, mf, idx("Bip01 Head"));
+            let lsh = at(&baked.rows, sk, mf, idx("Bip01 L UpperArm"));
+            let rsh = at(&baked.rows, sk, mf, idx("Bip01 R UpperArm"));
+            let le = at(&baked.rows, sk, mf, idx("Bip01 L Forearm"));
+            let re = at(&baked.rows, sk, mf, idx("Bip01 R Forearm"));
+            let lh = at(&baked.rows, sk, mf, idx("Bip01 L Hand"));
+            let rh = at(&baked.rows, sk, mf, idx("Bip01 R Hand"));
+            let lk = at(&baked.rows, sk, mf, idx("Bip01 L Calf"));
+            let rk = at(&baked.rows, sk, mf, idx("Bip01 R Calf"));
+            let lf = at(&baked.rows, sk, mf, idx("Bip01 L Foot"));
+            let rf = at(&baked.rows, sk, mf, idx("Bip01 R Foot"));
+            let lt = at(&baked.rows, sk, mf, idx("Bip01 L Toe0"));
+            let fwd = head_fwd(&baked.rows, sk, mf);
+            let eb_l = elbow_bend(&baked.rows, sk, mf, "L");
+            let eb_r = elbow_bend(&baked.rows, sk, mf, "R");
+
+            println!(
+                "  {:<12} bone_err={:.4}m({max_bone_pair}) min_j_y={:+.3}({min_joint_name}) skin_y=[{:+.3},{:+.3}] r_xz={:.2}m seam={:.5}m step={:.4}m wrist_max={:.1}deg breath={:.4}m gaze={:.1}deg eb=({:.0},{:.0})",
+                role.name, max_bone_err, min_joint_y, min_skin_y, max_skin_y, max_horiz_r, seam_err, max_step, max_wrist_deg, breath_disp, gaze_sweep_deg, eb_l, eb_r
+            );
+            println!(
+                "               pel=({:+.2},{:+.2},{:+.2}) s2.y={:.2} hd=({:+.2},{:+.2},{:+.2}) fwd=({:+.2},{:+.2},{:+.2}) lsh.y={:.2} rsh.y={:.2} le.y={:.2} re.y={:.2} lh=({:+.2},{:+.2},{:+.2}) rh=({:+.2},{:+.2},{:+.2}) lk.y={:.2} rk.y={:.2} lf.y={:.2} rf.y={:.2}",
+                pel.x, pel.y, pel.z, s2.y, hd.x, hd.y, hd.z, fwd.x, fwd.y, fwd.z, lsh.y, rsh.y, le.y, re.y, lh.x, lh.y, lh.z, rh.x, rh.y, rh.z, lk.y, rk.y, lf.y, rf.y
+            );
+
+            assert!(max_bone_err < 1e-3, "{av_id} {}: bone length drift {max_bone_err}", role.name);
+            assert!(min_joint_y >= -0.02, "{av_id} {}: joint sunk below ground ({min_joint_y:.3} m)", role.name);
+            assert!(min_skin_y >= -0.045 && min_skin_y <= 0.035, "{av_id} {}: skin ground contact out of range ({min_skin_y:+.3} m)", role.name);
+            assert!(seam_err < 1e-4, "{av_id} {}: loop not closed ({seam_err:.5} m)", role.name);
+            assert!(max_step < 0.05, "{av_id} {}: jittery step ({max_step:.4} m)", role.name);
+            assert!(max_wrist_deg < 105.0, "{av_id} {}: excessive wrist twist ({max_wrist_deg:.1} deg)", role.name);
+            assert!(breath_disp > 0.004, "{av_id} {}: chest breathing too small ({breath_disp:.4} m)", role.name);
+            assert!(gaze_sweep_deg > 6.0, "{av_id} {}: head gaze motion too small ({gaze_sweep_deg:.1} deg)", role.name);
+
+            match role.family {
+                Family::LieBack => {
+                    assert!((0.10..0.16).contains(&pel.y), "{av_id} lie-back pelvis y={:.3}", pel.y);
+                    assert!(s2.y < 0.165, "{av_id} lie-back upper back hovering like ab-crunch (s2.y={:.3})", s2.y);
+                    assert!((0.11..0.22).contains(&hd.y) && hd.z < pel.z - 0.45, "{av_id} lie-back head {hd:?}");
+                    assert!(fwd.y > 0.80, "{av_id} lie-back should gaze skyward, fwd={fwd:?}");
+                    assert!((lh - hd).length() < 0.24 && (rh - hd).length() < 0.24, "{av_id} lie-back hands behind head");
+                    assert!((0.04..0.10).contains(&le.y) && (0.04..0.10).contains(&re.y), "{av_id} lie-back elbows should rest near blanket ({:.2}, {:.2})", le.y, re.y);
+                    assert!(lk.y > 0.30 && lt.y < 0.04, "{av_id} lie-back left knee bent up & foot planted");
+                    assert!(rk.y < 0.17 && rf.y < 0.095 && rf.z > pel.z + 0.55, "{av_id} lie-back right leg should rest heavy on ground (rk.y={:.2}, rf.y={:.2})", rk.y, rf.y);
+                }
+                Family::LieSide => {
+                    assert!((0.11..0.17).contains(&pel.y), "{av_id} lie-side pelvis y={:.3}", pel.y);
+                    assert!((0.40..0.72).contains(&hd.y) && hd.x < pel.x - 0.35, "{av_id} lie-side head {hd:?}");
+                    assert!(fwd.z > 0.70, "{av_id} lie-side face should gaze +Z, fwd={fwd:?}");
+                    assert!((0.04..0.085).contains(&re.y) && (0.03..0.075).contains(&rh.y), "{av_id} lie-side right elbow/hand planted ({:.3}, {:.3})", re.y, rh.y);
+                    assert!((70.0..125.0).contains(&eb_r), "{av_id} lie-side supporting right elbow must bend ~90 deg, not lock straight ({eb_r:.1} deg)");
+                    assert!((re.x - rsh.x).abs() < 0.18, "{av_id} lie-side right elbow too far behind shoulder ({:.2} vs {:.2})", re.x, rsh.x);
+                    assert!(le.y <= lsh.y + 0.02, "{av_id} lie-side free left elbow must not poke up like chicken wing (le.y={:.2} vs lsh.y={:.2})", le.y, lsh.y);
+                    assert!((lk - rk).length() > 0.12 && rk.y < 0.14 && lk.y < 0.24, "{av_id} lie-side legs staggered & grounded (lk.y={:.2}, rk.y={:.2})", lk.y, rk.y);
+                }
+                Family::LieStomach => {
+                    assert!((0.10..0.17).contains(&pel.y), "{av_id} lie-stomach pelvis y={:.3}", pel.y);
+                    assert!((0.32..0.60).contains(&hd.y) && hd.z > pel.z + 0.35, "{av_id} lie-stomach head {hd:?}");
+                    assert!(fwd.z > 0.70, "{av_id} lie-stomach face should gaze +Z, fwd={fwd:?}");
+                    assert!((0.04..0.085).contains(&le.y) && (0.04..0.085).contains(&re.y), "{av_id} lie-stomach elbows planted ({:.3}, {:.3})", le.y, re.y);
+                    assert!((0.04..0.075).contains(&lh.y) && (0.04..0.075).contains(&rh.y), "{av_id} lie-stomach hands cleanly above ground ({:.3}, {:.3})", lh.y, rh.y);
+                    assert!((le.y - lh.y).abs() < 0.025 && (re.y - rh.y).abs() < 0.025, "{av_id} lie-stomach forearms must lie parallel to ground (le={:.3}, lh={:.3})", le.y, lh.y);
+                    assert!((0.05..0.13).contains(&lk.y) && (0.05..0.13).contains(&rk.y), "{av_id} lie-stomach knees grounded ({:.3}, {:.3})", lk.y, rk.y);
+                    assert!(lf.y > 0.25 && rf.y > 0.25, "{av_id} lie-stomach calves raised ({:.3}, {:.3})", lf.y, rf.y);
+                    assert!((l_foot_y_span.1 - l_foot_y_span.0) > 0.06 && (r_foot_y_span.1 - r_foot_y_span.0) > 0.06, "{av_id} lie-stomach lazy calf bob");
+                }
+                Family::SitLounge => {
+                    assert!((0.09..0.16).contains(&pel.y), "{av_id} sit-lounge pelvis y={:.3}", pel.y);
+                    assert!((0.52..0.85).contains(&hd.y), "{av_id} sit-lounge head y={:.3}", hd.y);
+                    assert!(fwd.z > 0.70, "{av_id} sit-lounge face should gaze +Z, fwd={fwd:?}");
+                    assert!((0.02..0.07).contains(&lh.y) && (0.02..0.07).contains(&rh.y), "{av_id} sit-lounge palms planted ({:.3}, {:.3})", lh.y, rh.y);
+                    assert!(eb_l >= 28.0 && eb_r >= 28.0, "{av_id} sit-lounge elbows should stay softly bent ({eb_l:.1}, {eb_r:.1} deg)");
+                    assert!(lh.z < pel.z - 0.18 && rh.z < pel.z - 0.18, "{av_id} sit-lounge hands behind hips ({:.2}, {:.2})", lh.z, rh.z);
+                    assert!(lk.y > 0.30 && lt.y < 0.04, "{av_id} sit-lounge left knee bent up & foot planted");
+                    assert!(rf.z > pel.z + 0.55, "{av_id} sit-lounge right leg stretched forward");
+                }
+                _ => unreachable!(),
+            }
+
+            f0 += n;
         }
     }
 }

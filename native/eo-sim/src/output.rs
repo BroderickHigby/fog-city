@@ -290,6 +290,8 @@ pub const AUDIO_EVENT_CHECKOUT_BEEP: u32 = 1 << 8;
 pub const AUDIO_EVENT_CART_ROLL: u32 = 1 << 9;
 pub const AUDIO_EVENT_SLIDING_DOOR: u32 = 1 << 10;
 pub const AUDIO_EVENT_HORN_ANGRY: u32 = 1 << 11;
+/// (`--npc-life` dogs) A companion dog began to bark this step (on the dog's own `NpcRichState`).
+pub const AUDIO_EVENT_DOG_BARK: u32 = 1 << 12;
 
 /// Sentinel for "no override" on `avatar_override`.
 pub const AVATAR_DEFAULT: u16 = u16::MAX;
@@ -342,6 +344,101 @@ pub struct NpcRichState {
     pub interior_y: f32,
     /// Visual body archetype (adult, child, companion dog).
     pub body_kind: NpcBodyKind,
+    /// (`--npc-life` dogs) A companion dog's action, for its clip and phase; `None` for
+    /// people, and for every dog while the dogs are off (`LifeSim::enable_dogs`).
+    pub dog: Option<DogState>,
+    /// Per-NPC visibility multiplier `[0, 1]` (1.0 normally; ramps smoothly `1 -> 0` when
+    /// stepping into a Tier-2 building portal so transitions dither-fade instead of popping).
+    pub visibility: f32,
+}
+
+/// (`--npc-life` dogs) What a resident's leashed dog is doing: one clip of the rigged
+/// dog each (`DogAction::clip_s`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum DogAction {
+    #[default]
+    Idle = 0,
+    Walk = 1,
+    Run = 2,
+    /// Lying low while its owner waits (more than 3 s at a kerb, in a chat, at the park).
+    Crouch = 3,
+    /// Three barks at another dog, the player or a startle (`DogState::target`); the owner stops.
+    Bark = 4,
+    /// A leg lifted at a pee spot, the spot on the dog's left (`DogState::target`).
+    Pee = 5,
+    /// A squat; the owner waits. The pieces are `DogState::droppings`.
+    Poop = 6,
+    /// A backflip, rarely, while its owner idles in a park.
+    Flip = 7,
+    /// A slide down steep park grass, rarely, along the fall; the owner waits.
+    SlideDown = 8,
+}
+
+impl DogAction {
+    pub const ALL: [DogAction; 9] = [
+        DogAction::Idle,
+        DogAction::Walk,
+        DogAction::Run,
+        DogAction::Crouch,
+        DogAction::Bark,
+        DogAction::Pee,
+        DogAction::Poop,
+        DogAction::Flip,
+        DogAction::SlideDown,
+    ];
+
+    /// The clip's length in the dog model, s (30 fps: Idle 150 frames, Walk 64, Run 66,
+    /// Crouch 120, Bark 78, Pee 210, Poop 285, Flip 72, SlideDown 105).
+    pub const fn clip_s(self) -> f32 {
+        match self {
+            DogAction::Idle => 5.0,
+            DogAction::Walk => 2.13,
+            DogAction::Run => 2.2,
+            DogAction::Crouch => 4.0,
+            DogAction::Bark => 2.6,
+            DogAction::Pee => 7.0,
+            DogAction::Poop => 9.5,
+            DogAction::Flip => 2.4,
+            DogAction::SlideDown => 3.5,
+        }
+    }
+
+    /// Whether the action lasts as long as its cause (the clip repeats: locomotion,
+    /// Idle, Crouch) rather than playing once.
+    pub const fn lasting(self) -> bool {
+        matches!(self, DogAction::Idle | DogAction::Walk | DogAction::Run | DogAction::Crouch)
+    }
+}
+
+/// (`--npc-life` dogs) Something a dog left on the ground: where (x, z relative to
+/// `AgentBuffer::origin`) and from when (s, on `AgentBuffer::time`'s clock).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DogMark {
+    pub pos: [f32; 2],
+    pub time: f64,
+}
+
+/// (`--npc-life` dogs) A companion dog's action this step.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DogState {
+    pub action: DogAction,
+    /// Seconds since the action began. A lasting action runs on (the clip repeats);
+    /// a one-shot ends at `duration_s`, or earlier if the leash pulls the dog away.
+    pub elapsed_s: f32,
+    /// The action's clip length, s (`DogAction::clip_s`).
+    pub duration_s: f32,
+    /// What the action is aimed at, x and z relative to `AgentBuffer::origin`: the pee
+    /// spot (while the dog goes to it, and during Pee), what it barks at, the droppings
+    /// during Poop. `None` otherwise.
+    pub target: Option<[f32; 2]>,
+    /// The heading the action holds, radians, as `AgentInstance::heading` (Pee: the spot
+    /// on the dog's left; Bark: towards what it barks at; SlideDown: down the fall).
+    pub target_yaw: f32,
+    /// The latest puddle: the spot's foot, from when the stream starts.
+    pub puddle: Option<DogMark>,
+    /// The latest droppings: behind the squat, from when the first piece lands.
+    pub droppings: Option<DogMark>,
 }
 
 impl Default for NpcRichState {
@@ -368,6 +465,8 @@ impl Default for NpcRichState {
             audio_events: AUDIO_EVENT_NONE,
             interior_y: f32::NAN,
             body_kind: NpcBodyKind::Adult,
+            dog: None,
+            visibility: 1.0,
         }
     }
 }

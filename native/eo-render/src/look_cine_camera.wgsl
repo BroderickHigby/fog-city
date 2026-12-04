@@ -165,14 +165,21 @@ fn cam_local(pos: vec2<f32>, lx: f32) -> f32 {
     let support = smoothstep(0.004, 0.06, g.y);
     let bn = mix(blur, bil, CAM_BILATERAL_SHARE * support);
     let base = CAM_GRID_LO + bn * span + log2(max(cam_state.gain, 1e-6));
-    let rb = base - log2(0.18);
+    var rb = base - log2(0.18);
     let knee = cine.cam3.w;
     var shift = 0.0;
+    if (SF_CAM_SUNLIT) {
+        // (`--sunlit-meter`) the shade given back what the sunlit hold took off the frame
+        // (all of it under `CAM_SUNLIT_SHADE_EV.x`, none from `.y`: the sunlit ground keeps the hold).
+        let give = max(cam_state.held, 0.0) * (1.0 - smoothstep(CAM_SUNLIT_SHADE_EV.x, CAM_SUNLIT_SHADE_EV.y, rb));
+        rb = rb + give;
+        shift = give;
+    }
     if (rb < 0.0) {
-        shift = rb * (clamp(cam_state.k_shadow, 0.0, 1.0) - 1.0);
+        shift = shift + rb * (clamp(cam_state.k_shadow, 0.0, 1.0) - 1.0);
     } else if (rb > knee) {
         // (an expansion, over 1, is the pixel's own: `cam_push`)
-        shift = (rb - knee) * (clamp(cam_state.k_high, 0.0, 1.0) - 1.0);
+        shift = shift + (rb - knee) * (clamp(cam_state.k_high, 0.0, 1.0) - 1.0);
     }
     let d = (gz - bil) * span * support;
     let ds = d / sqrt(1.0 + (d / CAM_DETAIL_SPAN) * (d / CAM_DETAIL_SPAN));
@@ -401,10 +408,12 @@ fn cam_flare(pos: vec2<f32>, dims: vec2<f32>) -> vec3<f32> {
 /// The camera model's display value of a pixel.
 fn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {
     var c = cam_lens(pos, dims);
-    // keep gameplay crisp: only apply subtle shallow-focus soften past a 1.25 px circle of confusion.
+    // keep gameplay crisp: bypass legacy single-pass cam_dof when dedicated 3-pass DoF (`--dof`)
+    // runs or `--no-dof` zeroes `cam4.w`; otherwise only apply past a 1.25 px circle of confusion.
+    let pillar5_dof = SF_DOF && (u32(look.fog_color.w + 0.5) & 16u) != 0u;
     let a0 = textureLoad(hdr, vec2<i32>(pos), 0).a;
-    let coc0 = cam_coc(a0, dims);
-    if (coc0 > 1.25 && cine.cam2.z < 1.5) {
+    let coc0 = select(cam_coc(a0, dims), 0.0, pillar5_dof);
+    if (!pillar5_dof && coc0 > 1.25 && cine.cam2.z < 1.5) {
         c = cam_dof(pos, dims, c, a0, coc0);
     }
     if (any(c != c)) {
@@ -428,10 +437,12 @@ fn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {
     // (`--camera-sharpen`: stronger, `cam5.w`, with its unsharp band)
     c = mix(cam_sharpen(vec2<i32>(pos), c, e0 * cam_state.gain, select(CAM_SHARPEN, cine.cam5.w, SF_CAM_SHARPEN)), c, smoothstep(0.6, 1.5, coc0));
     // the bloom, energy kept: the pixel gives up the share the lens spreads
-    // (`cam_bloom_part`, as the prefilter took it) and the levels give it back.
-    if (skyu.bloom.w > 0.5) {
+    // (`cam_bloom_part`, as the prefilter took it at adapted exposure) and the levels give it back.
+    // Skipped when photo mode already composited bloom upstream (`SF_PHOTO_MODE && cine.bloom.y > 0.5`).
+    if (skyu.bloom.w > 0.5 && !(SF_PHOTO_MODE && cine.bloom.y > 0.5)) {
         let b = max(textureSampleLevel(bloom_tex, ph_lin, pos / dims, 0.0).rgb, vec3<f32>(0.0));
-        c = max(c - cam_bloom_part(c, e0), vec3<f32>(0.0)) + b;
+        let g_bloom = select(1.0, clamp(cam_state.gain, 0.0625, 16.0), cam_state.init > 0.5 && cam_state.gain > 0.0 && cam_state.gain == cam_state.gain);
+        c = max(c - cam_bloom_part(c, e0 * g_bloom), vec3<f32>(0.0)) + b;
     }
     // (`--white-balance`) the camera's balance on the scene's light (cine_camera.wgsl `cam_adapt`).
     // (and the hour's preset, `cam7`: a warm golden hour, a cool blue hour, in the scene before the curve)
@@ -460,6 +471,15 @@ fn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {
     var x = c * (e0 * cam_state.gain);
     x = x * cam_local(pos, log2(max(dot(c * e0, CAM_LW), 1e-12)));
     x = cam_push(x);
+    if (SF_CAM_SHADE_BAL && cam_state.shade_k > 0.0) {
+        // (`--shade-balance`) the shade's cast taken off as far as the pixel lies in shade at the
+        // hour's exposure (its luminance kept): only the light's colour moves, not the surface's chroma.
+        let yb = dot(x, CAM_LW);
+        let w = 1.0 - smoothstep(CAM_SHADE_BAL_PX_EV.x, CAM_SHADE_BAL_PX_EV.y, log2(max(dot(c * e0, CAM_LW), 1e-12) / 0.18));
+        let k = cam_state.shade_k * w;
+        let xb = x * exp2(vec3<f32>(k, 0.0, -k));
+        x = xb * (yb / max(dot(xb, CAM_LW), 1e-12));
+    }
     if (SF_CAM_TONE) {
         // (`--camera-tone`) the shade's colour toward neutral (`cam5.z` of its chroma kept from
         // `CAM_TONE_SHADE_EV.x` EV about grey down, all of it from `.y` up): an open shade's sky

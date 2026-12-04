@@ -50,6 +50,7 @@ pub struct FloorStep {
 struct SoleContact {
     collider: ColliderHandle,
     point: Vector,
+    normal: DVec3,
     edge: bool,
 }
 
@@ -182,6 +183,18 @@ impl Character {
         self.perched_steps = 0;
     }
 
+    /// Stand upright and relocate the capsule to a verified landing,
+    /// discarding any prior crouch, floor-carry, or kerb-step state.
+    pub fn stand_at(&mut self, feet: DVec3) {
+        self.crouched = false;
+        self.half_height = capsule::HALF_HEIGHT_M;
+        self.teleport_feet(feet);
+        self.grounded = false;
+        self.perch_lift_cooldown = 0;
+        self.kerb_blocked_steps = 0;
+        self.pending_ped_pushes.clear();
+    }
+
     /// Sweep the same body used on foot, with no stair assist or downward snap.
     pub(crate) fn swim(&mut self, world: &CollisionWorld, delta: DVec3, dt: f64) {
         let mut controller = self.controller;
@@ -204,7 +217,7 @@ impl Character {
         Capsule::new_y(self.half_height as f32, capsule::RADIUS_M as f32)
     }
 
-    pub(crate) fn filter() -> Group {
+    pub fn filter() -> Group {
         layer::WORLD | layer::STREET | layer::VEHICLE | layer::BOAT | layer::PEDESTRIAN
     }
 
@@ -274,7 +287,7 @@ impl Character {
     }
 
     fn ray_down(world: &CollisionWorld, origin: DVec3, max: f64) -> Option<crate::world::RayHit> {
-        world.raycast(origin, DVec3::NEG_Y, max, layer::WORLD | layer::STREET, None)
+        world.raycast(origin, DVec3::NEG_Y, max, layer::WORLD | layer::STREET | layer::BOAT, None)
     }
 
     /// `kerbStandsOnTop`.
@@ -378,7 +391,12 @@ impl Character {
             .raycast(origin, DVec3::NEG_Y, 2.0 * reach, Self::filter(), None)
             .filter(|hit| hit.normal.y > 0.5)
         {
-            return Some(SoleContact { collider: hit.collider, point: Vector::from_array(hit.point.as_vec3().to_array()), edge: false });
+            return Some(SoleContact {
+                collider: hit.collider,
+                point: Vector::from_array(hit.point.as_vec3().to_array()),
+                normal: hit.normal,
+                edge: false,
+            });
         }
         // The middle of the shoe can clear the edge before the rounded sole does.
         if self.support_velocity == DVec3::ZERO && !planting {
@@ -399,7 +417,17 @@ impl Character {
             rapier3d::parry::query::ShapeCastOptions::with_max_time_of_impact((2. * reach) as f32),
             filter,
         )?;
-        (hit.normal1.y > 0.5).then_some(SoleContact { collider: handle, point: hit.witness1, edge: true })
+        (hit.normal1.y > 0.5).then_some(SoleContact {
+            collider: handle,
+            point: hit.witness1,
+            normal: DVec3::from_array(hit.normal1.to_array().map(f64::from)),
+            edge: true,
+        })
+    }
+
+    pub(crate) fn supporting_body(&self, world: &CollisionWorld) -> Option<RigidBodyHandle> {
+        let hit = self.support_contact(world, self.grounded)?;
+        world.physics.colliders.get(hit.collider)?.parent()
     }
 
     /// When the rounded sole lands across two treads, place the resting stance
@@ -541,6 +569,18 @@ impl Character {
         // while the controller still reports the refused-fall pressure.
         let perched = planting && self.vertical_velocity == -kerb::PERCHED_FALL_PRESS_MPS;
         let contact = if apply_gravity && (was_grounded || perched) { self.support_contact(world, planting) } else { None };
+        let harbour = world.harbour.as_ref().filter(|h| h.has_decks());
+        let authored = |c: SoleContact| {
+            let body = world.physics.colliders.get(c.collider)?.parent()?;
+            harbour?.interior_index(body)
+        };
+        let contact = contact.or_else(|| {
+            // On a sloped deck the rounded sole may rest uphill of its centre ray.
+            if harbour.is_none() || !apply_gravity || self.vertical_velocity > 0.0 || planting {
+                return None;
+            }
+            self.support_contact(world, true).filter(|&c| authored(c).is_some())
+        });
         let floor = contact.filter(|_| was_grounded).and_then(|c| Self::moving_floor(world, c.collider, c.point));
         if !apply_gravity {
             self.support_velocity = DVec3::ZERO;
@@ -560,8 +600,20 @@ impl Character {
             d += support_motion;
         }
         if apply_gravity {
-            self.vertical_velocity -= tuning::GRAVITY_MPS2 * step;
-            d.y += self.vertical_velocity * step;
+            let uphill = contact.filter(|&c| {
+                self.vertical_velocity <= 0.0
+                    && c.normal.y >= capsule::MAX_SLOPE_DEGREES.to_radians().cos()
+                    && authored(c).is_some()
+            }).map_or(0.0, |c| -d.dot(c.normal) / c.normal.y);
+            if uphill > 0.0 {
+                // Move along the deck before sweeping the capsule. Projecting each
+                // horizontal step up the ramp would repeatedly exhaust its momentum.
+                self.vertical_velocity = 0.0;
+                d.y += uphill;
+            } else {
+                self.vertical_velocity -= tuning::GRAVITY_MPS2 * step;
+                d.y += self.vertical_velocity * step;
+            }
         }
         let (bx, bz, building_limited) = self.limit_building_sweep(world, d);
         d.x = bx;

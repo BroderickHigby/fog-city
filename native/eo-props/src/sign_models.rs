@@ -25,6 +25,12 @@ use std::path::Path;
 /// The provenance (the digests every file is checked against).
 pub const PROVENANCE: &str = "public/assets/street-signs/street-signs-v1.provenance.json";
 
+/// The faces whose print changed with even legend strokes (eo-props `sign_art::set_even_strokes`,
+/// eo-app `--no-even-sign-strokes` turns it off), rebuilt by the same script with `--version v2`
+/// from that print (same seed, same plates and weathering: a v1 rebuild from the v1 print
+/// reproduces the committed files byte for byte); read over the v1 set's faces while on.
+pub const PROVENANCE_V2: &str = "public/assets/street-signs/street-signs-v2.provenance.json";
+
 /// The wear variants a face is built in, in the provenance's order: the plate as first
 /// modelled, one rusted (rust bled from its steel hardware, edges corroded), one battered
 /// (creased, knocked crooked, peeled, defaced). A face may carry fewer: the first ones.
@@ -59,32 +65,51 @@ pub struct SignModels {
 }
 
 /// Read the provenance (the files are not read here). `inventory_faces`:
-/// `JsProps::signs.faces`, against which every face's index is checked.
+/// `JsProps::signs.faces`, against which every face's index is checked. With even legend
+/// strokes ([`PROVENANCE_V2`]) the re-printed faces replace their v1 models.
 pub fn load(repo: &Path, inventory_faces: &[String]) -> Result<SignModels> {
-    let path = repo.join(PROVENANCE);
+    let mut m = load_set(repo, PROVENANCE, inventory_faces)?;
+    if crate::sign_atlas::art::even_strokes() {
+        let v2 = load_set(repo, PROVENANCE_V2, inventory_faces)?;
+        if v2.post_radius_m != m.post_radius_m {
+            bail!("{PROVENANCE_V2}: post radius {} m, v1 {} m", v2.post_radius_m, m.post_radius_m);
+        }
+        for f in v2.faces {
+            match m.faces.iter_mut().find(|g| g.face_index == f.face_index) {
+                Some(slot) => *slot = f,
+                None => m.faces.push(f),
+            }
+        }
+        m.faces.sort_by_key(|f| f.face_index);
+    }
+    Ok(m)
+}
+
+fn load_set(repo: &Path, provenance: &str, inventory_faces: &[String]) -> Result<SignModels> {
+    let path = repo.join(provenance);
     let text = std::fs::read_to_string(&path).with_context(|| format!("{}", path.display()))?;
     let v: Value = serde_json::from_str(&text).with_context(|| format!("{}", path.display()))?;
-    let post_radius_m = v["postRadiusM"].as_f64().ok_or_else(|| anyhow!("{PROVENANCE}: no postRadiusM"))?;
-    let faces_v = v["faces"].as_object().ok_or_else(|| anyhow!("{PROVENANCE}: no faces"))?;
+    let post_radius_m = v["postRadiusM"].as_f64().ok_or_else(|| anyhow!("{provenance}: no postRadiusM"))?;
+    let faces_v = v["faces"].as_object().ok_or_else(|| anyhow!("{provenance}: no faces"))?;
     let mut faces = vec![];
     for (face, f) in faces_v {
-        let index = f["faceIndex"].as_u64().ok_or_else(|| anyhow!("{PROVENANCE}: {face} has no faceIndex"))? as usize;
+        let index = f["faceIndex"].as_u64().ok_or_else(|| anyhow!("{provenance}: {face} has no faceIndex"))? as usize;
         if inventory_faces.get(index).map(String::as_str) != Some(face.as_str()) {
-            bail!("{PROVENANCE}: {face} is face {index}, the inventory has {:?} there", inventory_faces.get(index));
+            bail!("{provenance}: {face} is face {index}, the inventory has {:?} there", inventory_faces.get(index));
         }
         let lods = three_lods(face, &f["lods"])?;
         let mut variants = vec![SignVariant { name: WEAR[0].to_string(), lods: lods.clone() }];
         for (k, v) in f["variants"].as_array().into_iter().flatten().enumerate() {
             let name = v["name"].as_str().unwrap_or_default();
             if WEAR.get(k + 1) != Some(&name) {
-                bail!("{PROVENANCE}: {face} variant {k} is {name:?}, expected {:?}", WEAR.get(k + 1));
+                bail!("{provenance}: {face} variant {k} is {name:?}, expected {:?}", WEAR.get(k + 1));
             }
             variants.push(SignVariant { name: name.to_string(), lods: three_lods(face, &v["lods"])? });
         }
-        let fm = f["frameM"].as_array().filter(|a| a.len() == 2).ok_or_else(|| anyhow!("{PROVENANCE}: {face} has no frameM"))?;
+        let fm = f["frameM"].as_array().filter(|a| a.len() == 2).ok_or_else(|| anyhow!("{provenance}: {face} has no frameM"))?;
         let frame_m = [fm[0].as_f64().unwrap_or(0.0), fm[1].as_f64().unwrap_or(0.0)];
         if !(frame_m[0] > 0.0 && frame_m[1] > 0.0) {
-            bail!("{PROVENANCE}: {face} frameM {frame_m:?}");
+            bail!("{provenance}: {face} frameM {frame_m:?}");
         }
         faces.push(SignModel { face: face.clone(), face_index: index as u16, lods, variants, frame_m });
     }
