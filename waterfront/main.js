@@ -27,7 +27,7 @@ import { carCircles, makeCar, CAR } from '../src/sim/car.ts';
 import { createWaterCrash, dryCabPose, respawnNearWater, waterEntry, waterLevel } from './water-crash.mjs';
 import { createWaterCrashView } from './water-crash-view.js';
 import { recoveryPose, clearTourLane, createTourStallMonitor } from './recovery.mjs';
-import { powertrainFor, stepPowertrain } from './car-sound.mjs';
+import { createCarSound, powertrainFor, stepPowertrain } from './car-sound.mjs';
 import { loadWorld } from './world.mjs';
 import {
   advanceCab,
@@ -658,6 +658,7 @@ async function start() {
   let cameraMode = 'chase',
     audioContext,
     bus,
+    carSound,
     streetAudio,
     cableAudio,
     radio,
@@ -1324,6 +1325,7 @@ async function start() {
       bus = audioContext.createGain();
       bus.gain.value = muted ? 0 : 0.48;
       bus.connect(audioContext.destination);
+      carSound = createCarSound(audioContext, bus);
       voiceBudget = createVoiceBudget({ clock: () => audioContext.currentTime });
       voiceBudget.setOnFoot(Boolean(walking.player));
       streetAudio = createStreetAudio(audioContext, bus, () => !muted, voiceBudget);
@@ -2297,7 +2299,9 @@ async function start() {
     let dt = Math.min(raw, 0.16);
     if (filmClock) { dt = filmClock.pending; filmClock.pending = 0; }
     seconds += dt;
-    if (mode !== 'intro' && mode !== 'flight' && !race.paused(!$('options').hidden)) {
+    // (asked once a frame: race.paused has state of its own)
+    const racePaused = mode !== 'intro' && mode !== 'flight' && race.paused(!$('options').hidden);
+    if (mode !== 'intro' && mode !== 'flight' && !racePaused) {
       accumulator += dt;
       while (accumulator >= DT) {
         previousCar = car;
@@ -2353,8 +2357,11 @@ async function start() {
         seconds,
         dt,streetViewer,promenade?.state.passenger?.visible?guests.concat(promenade.state.passenger):guests,
       );
-      // The player's car makes no engine, road, wind or squeal sound (owner, 2026-12-03). The
-      // powertrain still steps for the instruments and gear shifts; car-sound.mjs's synths are unused.
+      // The car the player drives has a quiet drive sound that follows its speed (owner, 2026-12-04:
+      // the taxi's soft hum is drive-sound.mjs; other cars play their recorded engine). On foot or on
+      // a streetcar, frame(null) fades it out in 0.15 s. No wind and no squeal (owner, 2026-12-03).
+      // (a paused drive, with the menu open or a race on hold, keeps its last speed: no hum then)
+      carSound?.frame(walking.player || riding?.tram || racePaused ? null : engine, tireSound);
     }
     camera.getWorldDirection(cameraDirection);
     Object.assign(streetViewer,{x:camera.position.x,z:camera.position.z,fx:cameraDirection.x,fz:cameraDirection.z});
@@ -2699,7 +2706,7 @@ async function start() {
         publicArt: publicArt.info(),
         radio: radio?.status(),
         voice: voiceBudget?.info() ?? null,
-        engineSound: null,
+        engineSound: carSound?.info() ?? null,
         speechSynthesisSpeaking: Boolean(globalThis.speechSynthesis?.speaking),
         harbor: harbor?.info() ?? null,
         harborReflection: sky.harborReflection?.info(),
@@ -2753,7 +2760,7 @@ async function start() {
   // The postcard album and photo mode (waterfront/album): globalThis.__album.open() opens it.
   attachAlbum({ $, renderer, scene, camera, meter, ground, menu, get: () => ({ mode, car, walker: walking.player, flight: mode === 'flight' ? flight.pose : null, weather, weatherLabel: WEATHER_CHOICES[weather]?.label }) });
   // Playground (waterfront/playground): jumps, trials, deliveries, drift zones, traps, photo hunts.
-  attachPlayground({ scene, roads, world, ground, camera, race, get: () => ({ mode, car, walking: walking.player, fare, menuOpen: !$('options').hidden }), act: { place: (p) => recoverCab({ ...p, y: ground(p.x, p.z) }) } });
+  attachPlayground({ scene, roads, world, ground, camera, race, geography: { world, roads, districts, boundary }, get: () => ({ mode, car, walking: walking.player, fare, menuOpen: !$('options').hidden }), act: { place: (p) => recoverCab({ ...p, y: ground(p.x, p.z) }) } });
   startQueue.started();
   previous = performance.now();
   requestAnimationFrame(nextFrame);

@@ -62,9 +62,13 @@ export interface StreamerOptions {
   glbRetryMs?: number;
   /** Test seam: replaces the tile loader (createTileLoader().loadAsync). */
   loadGltf?: (url: string) => Promise<GLTF>;
-  /** Adjust registered building faces before the baked or fallback geometry generates its near relief. */
+  /**
+   * Adjust registered building faces before the baked or fallback geometry generates its near relief.
+   * It may return its work as steps (a generator): a tile glb being built a step at a time runs them inside
+   * its own frame budget, and every other caller runs them at once.
+   */
   prepareBuildingGeometry?: (id: string, geometry: THREE.BufferGeometry, matrix: THREE.Matrix4, group: THREE.Group,
-    detailSources: Map<string, TileCollider["buildings"][number]>) => void;
+    detailSources: Map<string, TileCollider["buildings"][number]>) => void | Iterable<void>;
   /** Called with each tile's group when it becomes visible (e.g. to set shadow flags). */
   onReady?: (group: THREE.Group) => void;
   /** Retire renderer-owned static/proxy work before tile resources are disposed. */
@@ -427,7 +431,8 @@ export class TileStreamer {
           if(spans){const extra=new THREE.Mesh(spans,mesh.material);extra.name="buildings:street-spans";spanMeshes.push(extra);}
           const colliders=new Map((this.opts.colliders.get(rec.id)?.buildings??[]).map(b=>[b.id,b]));
           yield;
-          this.opts.prepareBuildingGeometry?.(rec.id,geo,mesh.matrixWorld,rec.group,colliders);
+          const prepare=this.opts.prepareBuildingGeometry?.(rec.id,geo,mesh.matrixWorld,rec.group,colliders);
+          if(prepare)yield* prepare;
           yield;
           rec.characters.push(...characterizeBuildings(geo,mesh.matrixWorld,colliders));
           yield;
@@ -546,7 +551,8 @@ export class TileStreamer {
         }
         if(name==="buildings"){
           const colliders=new Map((rec.collider??this.opts.colliders.get(rec.id))?.buildings.map(b=>[b.id,b])??[]);
-          this.opts.prepareBuildingGeometry?.(rec.id,g,IDENTITY,rec.group,colliders);
+          const prepare=this.opts.prepareBuildingGeometry?.(rec.id,g,IDENTITY,rec.group,colliders);
+          if(prepare)for(const _ of prepare){ /* at once */ }
           rec.characters.push(...characterizeBuildings(g,IDENTITY,colliders));
         }
         rec.geometries.push(g);
