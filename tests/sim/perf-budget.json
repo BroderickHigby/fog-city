@@ -3,5 +3,10 @@
   "ratio": 5.335,
   "bytesPerTick": 4599064,
   "recorded": "2026-10-24",
-  "note": "ratio 5.335 (best 11.48 ms/tick vs calibration 2.15 ms), 4491 KB/tick"
+  "note": "ratio 5.335 (best 11.48 ms/tick vs calibration 2.15 ms), 4491 KB/tick",
+  "ci": {
+    "ratio": 8.5,
+    "recorded": "2026-12-04",
+    "note": "GitHub hosted runner (ubuntu-24.04): failing runs on main read 8.660 and 8.945, passing runs were under 8.536"
+  }
 }
