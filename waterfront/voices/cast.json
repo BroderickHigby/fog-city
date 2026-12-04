@@ -12,8 +12,8 @@
   },
   "bayfm-a": {
    "label": "Bay FM host A (race traffic line)",
-   "voiceName": "Madison",
-   "voiceId": "NUjosfEayZAdRcDmcHM8",
+   "voiceName": "Adam - Radio Announcer",
+   "voiceId": "wBXNqKUATyqu0RtYt25i",
    "settings": { "stability": 0.5, "similarityBoost": 0.75, "style": 0.3, "useSpeakerBoost": true },
    "why": "The same voice as Bay FM host A (guide-lines.json, found by name in the account), so the race's Bay FM traffic line sounds like the station."
   },

@@ -3,10 +3,10 @@
  "note": "Bay FM city guide. One true, checked fact per place; the host says it when the cab drives into the radius (metres, origin at the Ferry Building clock tower, +x east, +z south). General lines fill long stretches with no sight; `when` is a weather id of the game or any. Sources and the checked fact are per line. Recordings: scripts/audio/generate-bayfm-guide.mjs.",
  "hosts": {
   "a": {
-   "label": "Host A · Nova",
-   "voiceName": "Madison",
-   "voiceId": "NUjosfEayZAdRcDmcHM8",
-   "why": "A laid-back, confident young American woman with an easy cadence from the ElevenLabs voice library (Madison - Cool, Calm & Conversational, professional voice clone, en-US, verified for eleven_v4), chosen 2026-12-04 as the cool American woman the owner asked for."
+   "label": "Host A · Ray",
+   "voiceName": "Adam - Radio Announcer",
+   "voiceId": "wBXNqKUATyqu0RtYt25i",
+   "why": "A classic, rich-toned American radio announcer from the ElevenLabs voice library (Adam - Radio Announcer), which the owner picked on 2026-12-04 from five radio-host auditions."
   },
   "b": {
    "label": "Host B · Mack",
