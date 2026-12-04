@@ -17,7 +17,7 @@
 // slid without a full refresh (its draw slots are moved in place).
 import * as THREE from 'three';
 import { buildKit } from './kit.mjs';
-import { planBuilding, planKerb, roadIndex, districtLookup, pointGrid } from './plan.mjs';
+import { planBuilding, planKerb, roadIndex, districtLookup, pointGrid, footprintsNear } from './plan.mjs';
 import { cleanRing } from '../city-air/roof-detail.mjs';
 import { EXCLUDED_IDS } from './excluded-ids.mjs';
 import { NORTH_BEACH_BOX, AIR_TREE_CLASSES } from '../city-air/trees.mjs';
@@ -104,6 +104,10 @@ export function createStreetLife(parent, options = {}) {
   const ground = options.ground ?? (() => 0);
   const groundReady = options.groundReady ?? (() => true);
   let occupied = options.occupied ?? null;
+  // Kerb cars keep out of buildings and off the water: the tile colliders (Map tileId -> { buildings }) give
+  // the footprints of the tiles around the one being planned, and water(x, z) the ground's water mask.
+  const colliders = options.colliders ?? null;
+  const water = options.water ?? null;
 
   // Shared street data, loaded once (all optional: without it fewer gaps, no districts).
   const data = { ready: false, district: null, shops: new Map(), hydrants: null, noPark: null, trees: null, rules: new Map() };
@@ -170,10 +174,17 @@ export function createStreetLife(parent, options = {}) {
     }
     t.garages = garages;
     const box = t.box;
+    // A car or a tree at the tile's edge stands beside the next tile's buildings.
+    const m = /^t(-?\d+)_(-?\d+)$/.exec(t.tileId);
+    if (m && colliders) {
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        if (dx || dz) buildings.push(...footprintsNear(box, colliders.get(`t${Number(m[1]) + dx}_${Number(m[2]) + dz}`)?.buildings));
+      }
+    }
     const nb = NORTH_BEACH_BOX;
     const { cars, trees } = planKerb(box, {
       roads, rules: data.rules, degree, ground, hydrants: data.hydrants, noPark: data.noPark,
-      garages: pointGrid(garages), trees: data.trees, occupied, district: data.district, buildings,
+      garages: pointGrid(garages), trees: data.trees, occupied, district: data.district, buildings, water,
       skipTrees: (x, z) => x > nb.x0 && x < nb.x1 && z > nb.z0 && z < nb.z1,
     });
     t.cars = withoutTaken(cars, taken);
