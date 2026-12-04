@@ -21,6 +21,8 @@ const files = listed.filter((f) => /\.(m?js|ts|json|html)$/.test(f) && !skipped.
 const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1');
 const literals = (s) => [...s.matchAll(/'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g)]
   .map((m) => m[1] ?? m[2] ?? m[3]);
+// JSON is parsed, so an escaped name (\\u0069) is read as the player sees it.
+const jsonStrings = (v) => typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(jsonStrings) : [];
 // Ids, keys and asset paths ("boudin-at-wharf", "./vesuvio.webp") are never drawn as text.
 const shown = (t) => !/^[a-z0-9_.\-/]+$/.test(t) && !/^(\.{0,2}\/|https?:)/.test(t);
 const clean = (t) => t.replace(/https?:\/\/\S+/g, ' ');
@@ -50,7 +52,8 @@ test('no replaced real business name appears in game-facing text', () => {
   const found = [];
   for (const file of files) {
     const source = readFileSync(root + file, 'utf8');
-    const strings = file.endsWith('.html') ? [source.replace(/<[^>]+>/g, ' ')] : literals(stripComments(source));
+    const strings = file.endsWith('.html') ? [source.replace(/<[^>]+>/g, ' ')]
+      : file.endsWith('.json') ? jsonStrings(JSON.parse(source)) : literals(stripComments(source));
     for (const text of strings) {
       if (!shown(text)) continue;
       for (const name of realNamesIn(clean(text))) found.push(`${file}: "${name}" in ${JSON.stringify(text.slice(0, 80))}`);
