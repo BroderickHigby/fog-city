@@ -68,6 +68,9 @@ export class LandmarkLayer {
     return this.loaded;
   }
 
+  /** True only after the placed clone has joined the render group. */
+  hasModel(id: string): boolean { return this.inScene.has(id); }
+
   get missingIds(): readonly string[] {
     return this.missing;
   }

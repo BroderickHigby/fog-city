@@ -140,7 +140,7 @@ import { northWaterfrontGrade } from './landscape/north-grades.mjs';
 import { correctBayBridge } from './bay-bridge/bridge.js';
 import { stabilizeTower } from './city/tower-detail.js';
 import { RINCON_RESTAURANTS, addRinconRestaurants } from './bay-bridge/rincon-restaurants.js';
-import { DRIVE_START_RADIUS, startingTiles } from './air-perf/drive-start.mjs';
+import { DRIVE_START_RADIUS, startingTiles, footprintBounds, pendingLandmark } from './air-perf/drive-start.mjs';
 import { splitLandmarks, SKYLINE_LANDMARKS } from './city/landmarks.js';
 import { createLandmarkLoads } from './city/landmark-loads.mjs';
 import { createCityAir } from './city-air/index.js';
@@ -474,7 +474,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   const audiffred = addAudiffred(root);
   const hillstone = addHillstone(root);
   let bayBridge = null;
-  const landmarkSets = [];
+  const landmarkSets = [], siteBounds = new Map();
+  const allLandmarks = [...spawnLandmarks, ...laterLandmarks];
   const hide = (ids) => streamer.hideBuildings(ids);
   hide([...landmarkSources.map(record => record.id),powerhouseId]);
   const fortPoint = attachFortPoint({parent:root,hide,farSources:landmarkSources,onModel:setShadows});
@@ -488,7 +489,10 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     const doc = { version: 1, landmarks: picked.map((l) => l.entry) };
     const own = doc.landmarks.flatMap((e) => (authored.has(e.id) ? [authored.get(e.id)] : []));
     const replacements = landmarkRenderReplacements(doc, terrain.map.values(), own);
-    for (const r of replacements) landmarkSources.push(...r.sources);
+    for (const r of replacements) {
+      landmarkSources.push(...r.sources);
+      siteBounds.set(r.id, footprintBounds(r.colliders));
+    }
     const fallbacks = new LandmarkFallbacks(replacements, hide);
     setShadows(fallbacks.group);
     root.add(fallbacks.group);
@@ -568,19 +572,23 @@ export async function createCity(scene, initialPosition, groundHeight, options =
 
   // Startup: the spawn's tiles and landmarks first, then the full radius, the far skyline and
   // the other landmarks in the background.
-  const driveTiles = startingTiles(terrain, spawn.x, spawn.z);
-  const nearKeys = spawnLandmarks.filter(l => l.d <= DRIVE_START_RADIUS).map(l => 'landmark:' + l.entry.id);
-  function startingStreetPending() {
-    if (!driveTiles.includes(terrain.idAt(spawn.x, spawn.z))) return 'outside tiles';
+  let driveTiles, tileX, tileZ;
+  const attached = id => landmarkSets.some(({layer}) => layer.hasModel(id));
+  function startingStreetPending(at) {
+    if (tileX !== at.x || tileZ !== at.z || !driveTiles) {
+      tileX = at.x; tileZ = at.z; driveTiles = startingTiles(terrain, tileX, tileZ);
+    }
+    if (!driveTiles.includes(terrain.idAt(at.x, at.z))) return 'outside tiles';
     for (const id of driveTiles) {
       if (!visibleTiles.has(id)) return 'street geometry';
       if (terrain.specs.get(id)?.collider && !terrain.map.get(id)?.ground) return 'street collision';
     }
-    if (!terrain.map.get(terrain.idAt(spawn.x, spawn.z))?.ground) return 'cab collision';
+    if (!terrain.map.get(terrain.idAt(at.x, at.z))?.ground) return 'cab collision';
     if (surfaces.loaded.length !== 2 || !facadeKit.loaded || windowAtlas.state !== 'ready') return 'street finishes';
-    if (!detailLoaded || (detail && !detail.readyAround(spawn.x, spawn.z, DRIVE_START_RADIUS))) return 'street detail';
+    if (!detailLoaded || (detail && !detail.readyAround(at.x, at.z, DRIVE_START_RADIUS))) return 'street detail';
     if (!streamer.buildingDetailReady()) return 'building detail';
-    if (nearKeys.some(key => registry.status(key) !== 'file')) return 'near landmark';
+    const missing = pendingLandmark(allLandmarks, siteBounds, at, attached);
+    if (missing) return 'near landmark ' + missing;
     return null;
   }
   const startedAt = performance.now();

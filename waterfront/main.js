@@ -91,6 +91,8 @@ import { createHarborGrade } from './harbor-grade/index.js';
 import { createFreeFlight } from './free-flight.js';
 import { attachQaRide } from './qa-ride/index.js';
 import { attachSticky } from './sticky/index.js';
+import { prepareOpeningGrid } from './sticky/opening-grid.mjs';
+import { openingWanted } from './sticky/opening-course.mjs';
 import { attachLivelyFares } from './lively-fares/index.js';
 import { attachTrailer } from './trailer/index.js';
 import { attachDaily } from './daily/index.js';
@@ -379,9 +381,14 @@ async function start() {
     const bx = car.x - Math.sin(car.heading) * 8, bz = car.z + Math.cos(car.heading) * 8;
     car = makeCar(bx, bz, car.heading, ground(bx, bz));
   }
+  // On a normal opening, attachSticky later places the cab on the race grid for Drive too.
+  // Warm that street before construction. The original cab and the actual race setup are unchanged.
+  const openingPlan = readyHoldAllowed(params) && params.get('readyHold') !== '1' && openingWanted(params)
+    ? prepareOpeningGrid(roads, params) : undefined;
+  const playableStart = openingPlan?.wanted && openingPlan.grid ? { ...car, ...openingPlan.grid } : car;
   // A fly start chooses its camera below. Every street start already knows the tile it will draw.
-  if (params.get('fly') !== '1') appearance.startingBlock.warm(surveyViewer ?? car);
-  const startQueue = createStartQueue({ at: car, enabled: deferStartAllowed(params) }); // (air-perf/start-queue.js)
+  if (params.get('fly') !== '1') appearance.startingBlock.warm(surveyViewer ?? playableStart);
+  const startQueue = createStartQueue({ at: playableStart, enabled: deferStartAllowed(params) }); // (air-perf/start-queue.js)
   const routeCurbs = trimJunctionCurbs(makeCurbs(route, roads, world), { roads, world });
   const markings = await streetJson('street-markings.json');
   const presidio = createPresidioSite({ world, roads, routeCurbs });
@@ -512,7 +519,7 @@ async function start() {
     if (params.has('district')) freeFlight.visit(params.get('district'));
     flightStart = { ...freeFlight.pose };
   }
-  const startupFocus = flightStart ?? surveyViewer ?? car;
+  const startupFocus = flightStart ?? surveyViewer ?? playableStart;
   const transportViews = Promise.all([
     createTrafficView(scene, traffic),
     createParkedView(scene, parked),
@@ -1397,9 +1404,9 @@ async function start() {
   let lastSettleDraw = 0;
   let cityReady = false;
   const worldReady = createReadiness({ busy: () => (!city.settled() ? 'city' : params.get('readyHold') === '1' && startQueue.pending() ? 'districts' : airPerf?.busy?.() ?? null) });
-  const driveStart = createDriveStart({ camera, scene, at: { x: car.x, z: car.z }, street: city.startingStreetPending });
+  const driveStart = createDriveStart({ camera, scene, at: () => car, street: city.startingStreetPending });
   const firstDrive = readyHold && params.get('readyHold') !== '1';
-  const startHold = createStartHold({ ready: choice => !readyHold || cityReady || (firstDrive && choice === 'driver' && driveStart.ready) });
+  const startHold = createStartHold({ ready: choice => firstDrive && choice === 'driver' && !race.locked() ? driveStart.ready : !readyHold || cityReady });
   const startLabels = { driver: ['drive', 'Take the wheel'], tour: ['tour', 'Ride along'] };
   function showStartHold(choice) {
     for (const [key, [id, label]] of Object.entries(startLabels)) $(id).textContent = key === choice ? 'Getting the city ready…' : label;
@@ -2128,6 +2135,10 @@ async function start() {
         const angle = player.heading+look.yaw;
         camera.lookAt(player.x+Math.sin(angle),camera.position.y+Math.tan(look.pitch),player.z-Math.cos(angle));
       }
+    } else if (mode === 'intro' && firstDrive && startHold.waiting === 'driver' && !race.locked()) {
+      // The opening postcard may face the other way. Once Drive is requested, warm the
+      // actual chase camera in the existing frame so its nearby surfaces can be verified.
+      chase(car, 0, true);
     } else if(mode==='intro' && !reviewCamera && menuPan.aim(camera, dt, car)){ // the menu pans round the postcard views (menu-postcards/)
     } else if(mode==='intro' && reviewCamera){
       camera.position.fromArray(reviewCamera.eye);
@@ -2462,7 +2473,7 @@ async function start() {
     const settleNow = performance.now();
     if (!(airPhase.settling && settleDraws && introMenu.ready && !warming && settleNow - lastSettleDraw < SETTLE_DRAW_MS)) {
       lastSettleDraw = settleNow;
-      const observe = firstDrive && mode === 'intro';
+      const observe = firstDrive && mode === 'intro' && startHold.waiting === 'driver' && !race.locked();
       if (observe) { driveStart.begin(); renderer.__fcDriveStartHeld = driveStart.held; }
       try { sceneLook.render(scene, camera); }
       finally { if (observe) renderer.__fcDriveStartHeld = null; }
@@ -2681,7 +2692,7 @@ async function start() {
       }),
     });
   // The sticky loop (waterfront/sticky): the opening race, the fare run, ride along help.
-  attachSticky({ $, race, meter, roads, params, touch, get: () => ({ mode, car, fare, target: fareTarget(fare), receipt: lastReceipt, walking: walking.player, hail: nearbyHail, waiting: waitingFor, rider: promenade?.passenger()?.state,
+  attachSticky({ $, race, meter, roads, params, openingPlan, touch, get: () => ({ mode, car, fare, target: fareTarget(fare), receipt: lastReceipt, walking: walking.player, hail: nearbyHail, waiting: waitingFor, rider: promenade?.passenger()?.state,
     road: { heading: navigation.at(pos.s).heading, d: pos.d, lane: navigation.lane(pos.s) }, vehicles: traffic.vehicles, menuOpen: !$('options').hidden }),
     act: { chooseMode, requestRider, place: (p) => recoverCab({ ...p, y: ground(p.x, p.z) }), along: (d) => navigation.at(Math.min(navigation.length - 5, pos.s + d), navigation.lane(Math.min(navigation.length - 5, pos.s + d))) } });
   // Lively fares (waterfront/lively-fares): the rider's line, the meter's flourish, the tip, the rating, the next arrow.

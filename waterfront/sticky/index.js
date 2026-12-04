@@ -11,10 +11,9 @@
 //     arrow to the drop-off, tips for speed and style, the combo, the moods, "Shift total $412".
 // S6: ride along (the game's own tour) with one tap to take the wheel, one marker on the map at all
 //     times, and one-thumb steering help on a phone (thumb-help.mjs).
-import { buildCourse } from '../race/courses.mjs';
-import { gridSlots } from '../race/field.mjs';
+import { prepareOpeningGrid } from './opening-grid.mjs';
 import { toLocal } from '../../src/geo/project.ts';
-import { OPENING_COURSE, OPENING_SIGHTS, SIGHT_SHOW, sightAt, openingWanted } from './opening-course.mjs';
+import { OPENING_SIGHTS, SIGHT_SHOW, sightAt } from './opening-course.mjs';
 import { createStyle, stepStyle, multiplier, LABELS } from './combo.mjs';
 import { SHIFT, MOODS, startShift, createShift, tickShift, boarded, styleEvents, settleFare, dropFare, shiftDollars, clockText } from './fare-run.mjs';
 import { createStore } from './store.mjs';
@@ -107,13 +106,7 @@ export function attachSticky(ctx) {
   layer.append(raceBtn, toast, farePanel, arrow, payBox, next, takeBtn);
 
   // ------------------------------------------------------------ S0 the opening race
-  const opening = { wanted: openingWanted(params), course: null, grid: null, raced: false, finishShown: -1, explore: false, result: null };
-  try {
-    if (roads) {
-      opening.course = buildCourse(roads, OPENING_COURSE);
-      opening.grid = gridSlots(opening.course)[3];
-    }
-  } catch (error) { console.warn('Opening course unavailable', error); opening.wanted = false; }
+  const opening = { ...(ctx.openingPlan ?? prepareOpeningGrid(roads, params)), raced: false, finishShown: -1, explore: false, result: null };
   // (the intro's own Race button, first in the row: the start a new player sees)
   let introRace = null;
   if (opening.wanted) {
