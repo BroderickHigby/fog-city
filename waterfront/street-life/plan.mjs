@@ -510,7 +510,9 @@ export function planKerb(box, ctx) {
         const halfW = type.W / 2 * (L / type.L);
         if (walls && someBuilding(walls, x, z, half + halfW + KERB_WALL_M, (bd) => rectTouchesRing(bd.pts, x, z, fx, fz, half + KERB_WALL_M, halfW + KERB_WALL_M))) continue;
         // Nor on open water: the ground under a bridge deck or a wharf is the water's surface.
-        if (ctx.water && (ctx.water(x, z) || ctx.water(x + fx * half, z + fz * half) || ctx.water(x - fx * half, z - fz * half))) continue;
+        // (its middle, both ends and the four corners, so a shore along its side counts too)
+        if (ctx.water && [[0, 0], [1, 0], [-1, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]].some(([a, b]) =>
+          ctx.water(x + fx * half * a - fz * halfW * b, z + fz * half * a + fx * halfW * b))) continue;
         const k = half * 0.8;
         const yf = ctx.ground(x + fx * k, z + fz * k), yb = ctx.ground(x - fx * k, z - fz * k);
         if (!Number.isFinite(yf) || !Number.isFinite(yb) || Math.abs(yf - yb) > L * 0.4) continue;
