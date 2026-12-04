@@ -23,6 +23,7 @@ pub mod catalog;
 pub mod feed;
 pub mod gait;
 pub mod library;
+pub mod locomotion;
 pub mod motion;
 pub mod packed_glb; // people
 pub mod people;

@@ -46,7 +46,7 @@ pub fn joint_rows(lib: &Library, a: &GpuAgent, j: usize) -> Option<[Vec4; 3]> {
     let cf0 = cb + (cf.floor() as usize) % cn;
     let cf1 = cb + (cf.floor() as usize + 1) % cn;
     let ct = fract(cf);
-    let ww = smoothstep(0.15, 0.60, a.speed);
+    let ww = if a.steer >= 1.0 { (a.steer - 1.0).clamp(0.0, 1.0) } else { smoothstep(0.15, 0.60, a.speed) };
     let wb = meta.clip_base[0] as usize;
     let row = |f: usize, k: usize| lib.bones.get((base + f * joints + j) * 3 + k).map(|r| Vec4::from(*r));
     let mut out = [Vec4::ZERO; 3];
@@ -462,6 +462,12 @@ mod tests {
         assert!((joint_rows(&lib, &a, 5).unwrap()[0].w - 1.0).abs() < 1e-6, "walking: walk frame 1");
         let p = point(&lib, &GpuAgent { pos: [10.0, 0.0, 0.0], ..a }, 5, Vec3::new(0.0, 1.7, 0.0)).unwrap();
         assert!((p - Vec3::new(11.0, 1.7, 0.0)).length() < 1e-5, "{p}");
+        // Explicit blend weight via steer = 1.0 + w (preserving ground speed for TAA)
+        // and slot-0-to-slot-0 multi-gait blending (clip == 0).
+        let b = GpuAgent { clip: 1, clip_phase: 0.0, anim: 0.5, speed: 5.0, steer: 1.25, scale: 1.0, rot: Quat::IDENTITY.to_array(), ..Default::default() };
+        assert!((joint_rows(&lib, &b, 5).unwrap()[0].w - 1.75).abs() < 1e-6, "explicit 25% walk (1.0) over stand (2.0) = 1.75");
+        let g = GpuAgent { clip: 0, clip_phase: 0.0, anim: 0.5, speed: 3.0, steer: 1.5, scale: 1.0, rot: Quat::IDENTITY.to_array(), ..Default::default() };
+        assert!((joint_rows(&lib, &g, 5).unwrap()[0].w - 0.5).abs() < 1e-6, "slot-0-to-slot-0 blend: 50% frame 0 and 50% frame 1 = 0.5");
     }
 
     /// The view factors meet their known limits: a long wall hides

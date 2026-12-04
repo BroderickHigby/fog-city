@@ -27,6 +27,8 @@ pub const STEADY_HEADS_VERSION: u32 = 1;
 pub const MORE_IDLES_VERSION: u32 = 1;
 /// (`--npc-life`) Bump when the rich motions or the child avatars' cook change (part of the key with the option on).
 pub const RICH_MOTIONS_COOK_VERSION: u32 = 1;
+/// (`--people-gait`) Bump when the realistic-gait cook changes (part of the key with the option on).
+pub const REALISTIC_GAIT_COOK_VERSION: u32 = 1;
 /// Bump when the cooked layout or the cook changes.
 pub const COOK_VERSION: u32 = 8; // -> 8 (GpuModel carries both driver_door and pad)
 const MAGIC: &[u8; 4] = b"EOAL";
@@ -150,6 +152,10 @@ pub struct CookOptions {
     /// loading (`Library::install_handheld_props`). Not cooked: the cache and its key
     /// are the same with or without it.
     pub handheld_props: bool,
+    /// `--people-gait`: symmetric Rocketbox avatar facing, flat-grounded foot
+    /// retargeting, stance foot-lock IK, natural everyday arm swing, and 100STYLE
+    /// jog/run/sprint/crouch cycles. Off: the cook and cache key are as before.
+    pub realistic_gait: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -298,6 +304,22 @@ fn cache_key(repo_root: &Path, js: &AgentsJs, people: &PeopleSource, motions: &M
             }
             for r in &crate::motion::RICH_ROLES {
                 h.update(format!("{}|{}|{}|{}|{}|{}|{}|{}|{:?}", r.name, r.slot, r.female, r.male, r.start_s, r.start_m, r.seconds, r.fps, r.family).as_bytes());
+            }
+        }
+        // (`--people-gait`) symmetric facing, foot-grounded multi-gait bake; nothing added without it.
+        if opts.realistic_gait && motions.any() {
+            h.update(b"realistic-gait");
+            h.update(REALISTIC_GAIT_COOK_VERSION.to_le_bytes());
+            h.update(crate::motion::REALISTIC_GAIT_VERSION.to_le_bytes());
+            for (name, clip_id, kind) in crate::motion::GAIT_CLIPS {
+                h.update(name.as_bytes());
+                h.update(clip_id.as_bytes());
+                h.update([kind as u8]);
+                let present = motions.styles.as_ref().is_some_and(|root| {
+                    let rel = crate::motion::style_clip_file(clip_id);
+                    rel.split('/').fold(root.to_path_buf(), |acc, c| acc.join(c)).is_file()
+                });
+                h.update([present as u8]);
             }
         }
         h.update(rocketbox::COOK_VERSION.to_le_bytes());
@@ -757,13 +779,13 @@ pub const MAX_MESHES: usize = 511;
 /// motion). The player's body is the first pool avatar. Returns the atlas
 /// side. Nothing is appended to the library unless at least one avatar cooked.
 fn cook_rocketbox(b: &mut Builder, root: &Path, motions: &MotionRoots, opts: CookOptions) -> Result<u32> {
-    let (steady, more_idles, rich_motions) = (opts.steady_heads, opts.more_idles, opts.rich_motions);
+    let (steady, more_idles, rich_motions, realistic_gait) = (opts.steady_heads, opts.more_idles, opts.rich_motions, opts.realistic_gait);
     let manifest = rocketbox::Manifest::load()?;
     // The licence travels with the copy: no LICENSES.md (as the manifest pins it), no people.
     rocketbox::read_verified(root, &manifest, "LICENSES.md").context("the copy's LICENSES.md")?;
     // The motions first: without them nothing could move the avatars.
     let mut motion = crate::motion::MotionMeta::default();
-    let mo = motion_sources(motions, &mut motion, more_idles, rich_motions)?;
+    let mo = motion_sources(motions, &mut motion, more_idles, rich_motions, realistic_gait)?;
     // (`--npc-life`) room kept for the props and the dog appended after loading.
     let reserve = if rich_motions { crate::props::HANDHELD_PROP_COUNT + 1 } else { 0 };
     let budget = MAX_MESHES.saturating_sub(b.lib.meshes.len() + reserve) / LODS;
@@ -793,7 +815,7 @@ fn cook_rocketbox(b: &mut Builder, root: &Path, motions: &MotionRoots, opts: Coo
                     loop {
                         let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         let Some(a) = pool.get(i) else { break };
-                        out.push((i, i >= adult_count, rocketbox::cook_avatar(root, &manifest, a).with_context(|| a.id.clone())));
+                        out.push((i, i >= adult_count, rocketbox::cook_avatar_opts(root, &manifest, a, realistic_gait).with_context(|| a.id.clone())));
                     }
                     out
                 })
@@ -841,7 +863,7 @@ fn cook_rocketbox(b: &mut Builder, root: &Path, motions: &MotionRoots, opts: Coo
         })
         .collect();
     let skels: Vec<&rocketbox::BipSkeleton> = group_first.iter().map(|&i| &grouped[i].0.skeleton).collect();
-    let (segs, tables) = bake_groups(&skels, &female, &mo, &mut motion, &mut b.lib.meta.missing, steady);
+    let (segs, tables) = bake_groups(&skels, &female, &mo, &mut motion, &mut b.lib.meta.missing, steady, realistic_gait);
     let mut kept = vec![];
     for (av, g, is_child) in grouped {
         match &tables[g] {
@@ -942,8 +964,14 @@ struct MotionSources {
 }
 
 /// Both motion sources, or why the people cannot move.
-fn motion_sources(roots: &MotionRoots, meta: &mut crate::motion::MotionMeta, more_idles: bool, rich_motions: bool) -> Result<MotionSources> {
-    use crate::motion::{Manifest, load_rb_clip};
+fn motion_sources(
+    roots: &MotionRoots,
+    meta: &mut crate::motion::MotionMeta,
+    more_idles: bool,
+    rich_motions: bool,
+    realistic_gait: bool,
+) -> Result<MotionSources> {
+    use crate::motion::{GaitKind, Manifest, load_rb_clip};
     let roles = crate::motion::roles_opts(more_idles, rich_motions);
     let style_list = crate::motion::styles(rich_motions);
     if !crate::motion::enabled() {
@@ -972,7 +1000,16 @@ fn motion_sources(roots: &MotionRoots, meta: &mut crate::motion::MotionMeta, mor
         // Every file read and verified first (a damaged copy is refused) ...
         let files: Vec<Vec<u8>> = style_list.iter().map(|(name, _)| m.read(styles_root, &crate::motion::style_file(name))).collect::<Result<_>>()?;
         let loaded: Vec<Result<crate::motion::StyleCycle>> = std::thread::scope(|s| {
-            style_list.iter().zip(&files).map(|((name, phone), bytes)| s.spawn(move || crate::motion::style_from_bytes(bytes, name, *phone))).collect::<Vec<_>>().into_iter().map(|h| h.join().expect("style thread")).collect()
+            style_list
+                .iter()
+                .zip(&files)
+                .map(|((name, phone), bytes)| {
+                    s.spawn(move || crate::motion::style_from_bytes_opts(bytes, name, *phone, GaitKind::Walk, realistic_gait))
+                })
+                .collect::<Vec<_>>()
+                .into_iter()
+                .map(|h| h.join().expect("style thread"))
+                .collect()
         });
         // ... then a take with no clean cycle is left out (the data decides it, not the copy).
         let mut v = vec![];
@@ -984,6 +1021,61 @@ fn motion_sources(roots: &MotionRoots, meta: &mut crate::motion::MotionMeta, mor
         }
         if v.is_empty() {
             bail!("no style gave a gait cycle");
+        }
+        // (`--people-gait`) Append 100STYLE running and crouched-walk clips after `STYLES`
+        // (verified when present on disk; synthesized fallback if an older copy has not
+        // yet run `scripts/setup-assets.py --only people-styles`).
+        if realistic_gait {
+            let extra_files: Vec<Option<Vec<u8>>> = crate::motion::GAIT_CLIPS
+                .iter()
+                .map(|(_, clip_id, _)| {
+                    let rel = crate::motion::style_clip_file(clip_id);
+                    let abs = rel.split('/').fold(styles_root.to_path_buf(), |acc, c| acc.join(c));
+                    if abs.is_file() {
+                        m.read(styles_root, &rel).map(Some)
+                    } else {
+                        Ok(None)
+                    }
+                })
+                .collect::<Result<_>>()?;
+            let extra_loaded: Vec<Option<Result<crate::motion::StyleCycle>>> = std::thread::scope(|s| {
+                crate::motion::GAIT_CLIPS
+                    .iter()
+                    .zip(&extra_files)
+                    .map(|((name, _, kind), opt)| {
+                        s.spawn(move || {
+                            opt.as_ref().map(|bytes| crate::motion::style_from_bytes_opts(bytes, name, false, *kind, true))
+                        })
+                    })
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .map(|h| h.join().expect("gait clip thread"))
+                    .collect()
+            });
+            let neutral_base = v.iter().find(|c| c.name == "Neutral").cloned().unwrap_or_else(|| v[0].clone());
+            let rushed_base = v.iter().find(|c| c.name == "Rushed").cloned().unwrap_or_else(|| neutral_base.clone());
+            let mut run_cycle: Option<crate::motion::StyleCycle> = None;
+            for ((name, clip_id, kind), res) in crate::motion::GAIT_CLIPS.iter().zip(extra_loaded) {
+                let fallback_base = if kind.is_run() { &rushed_base } else { &neutral_base };
+                let cycle = match res {
+                    Some(Ok(c)) => c,
+                    Some(Err(e)) => {
+                        meta.notes.push(format!("100STYLE {clip_id} left out ({e:#}); using fallback for {name}"));
+                        crate::motion::synthesize_gait_cycle(fallback_base, name, *kind)
+                    }
+                    None => {
+                        meta.notes.push(format!("100STYLE {clip_id} absent (run scripts/setup-assets.py --only people-styles); using fallback for {name}"));
+                        crate::motion::synthesize_gait_cycle(fallback_base, name, *kind)
+                    }
+                };
+                if *kind == GaitKind::Run {
+                    run_cycle = Some(cycle.clone());
+                }
+                v.push(cycle);
+            }
+            if let Some(rc) = run_cycle {
+                v.push(crate::motion::derive_sprint_cycle(&rc));
+            }
         }
         if let Some(deg) = crate::motion::level_heads(&mut v) {
             meta.notes.push(format!("100STYLE: the Neutral take's mean neck and head rotations ({deg:.1} degrees together) taken out of every style"));
@@ -1008,8 +1100,16 @@ fn layout(mo: &MotionSources) -> Vec<Seg> {
 
 /// every group's table over the layout, the motion meta filled for it. None
 /// for a group that cannot be baked (its people are left out).
-fn bake_groups(skels: &[&rocketbox::BipSkeleton], female: &[bool], mo: &MotionSources, meta: &mut crate::motion::MotionMeta, missing: &mut Vec<String>, steady: bool) -> (Vec<Seg>, Vec<Option<Vec<[f32; 4]>>>) {
-    use crate::motion::{LoopMeta, StyleMeta};
+fn bake_groups(
+    skels: &[&rocketbox::BipSkeleton],
+    female: &[bool],
+    mo: &MotionSources,
+    meta: &mut crate::motion::MotionMeta,
+    missing: &mut Vec<String>,
+    steady: bool,
+    realistic_gait: bool,
+) -> (Vec<Seg>, Vec<Option<Vec<[f32; 4]>>>) {
+    use crate::motion::{GaitKind, LoopMeta, StyleMeta};
     use rocketbox::BakeSrc;
     let roles = &mo.roles;
     let segs = layout(mo);
@@ -1026,7 +1126,7 @@ fn bake_groups(skels: &[&rocketbox::BipSkeleton], female: &[bool], mo: &MotionSo
                 SegKind::Role(r) => clip_of(r).map(|clip| BakeSrc::Clip { clip, role: &roles[r], frames: s.frames, layer: layer_of(r) }),
             })
             .collect();
-        match srcs.ok_or_else(|| anyhow!("a role's clip is missing")).and_then(|srcs| rocketbox::bake_list_opts(sk, &srcs, relaxed.as_deref(), steady)) {
+        match srcs.ok_or_else(|| anyhow!("a role's clip is missing")).and_then(|srcs| rocketbox::bake_list_with(sk, &srcs, relaxed.as_deref(), steady, realistic_gait)) {
             Ok(bk) => {
                 if g == 0 && steady {
                     let moved: Vec<String> = segs.iter().zip(&bk.nods).filter_map(|(s, n)| n.filter(|(a, b)| (a - b).abs() > 0.5).map(|(a, b)| format!("{} {a:+.0} -> {b:+.0}", match s.kind { SegKind::Style(i) => mo.styles[i].name.clone(), SegKind::Role(r) => roles[r].name.to_string() }))).collect();
@@ -1044,19 +1144,47 @@ fn bake_groups(skels: &[&rocketbox::BipSkeleton], female: &[bool], mo: &MotionSo
     }
     meta.walk = "100style".into();
     meta.steady = steady;
+    meta.realistic_gait = realistic_gait;
     meta.standing = "rocketbox".into();
     meta.group_female = female.to_vec();
     meta.group_bind = skels.iter().map(|sk| sk.pos.iter().map(|p| p.to_array()).collect()).collect();
     meta.walk_frames = crate::motion::WALK_FRAMES;
-    meta.styles = mo.styles.iter().map(|c| StyleMeta { name: c.name.clone(), phone: c.phone, seconds: c.seconds, stride: c.stride, speed: c.speed, from_s: c.from_s, stride_scale: c.stride_scale }).collect();
+    meta.styles = mo
+        .styles
+        .iter()
+        .map(|c| StyleMeta {
+            name: c.name.clone(),
+            phone: c.phone,
+            kind: c.kind,
+            seconds: c.seconds,
+            stride: c.stride,
+            speed: c.speed,
+            from_s: c.from_s,
+            stride_scale: c.stride_scale,
+        })
+        .collect();
+    if realistic_gait {
+        meta.brisk_style = meta.style_index("Rushed").or_else(|| meta.style_index("Proud"));
+        meta.jog_style = meta.style_index("NeutralJog").or_else(|| meta.style_index("ProudJog"));
+        meta.run_style = meta.style_index("RushedRun").or(meta.jog_style);
+        meta.sprint_style = meta.style_index("RushedSprint").or(meta.run_style);
+        meta.crouch_style = meta.style_index("Crouched");
+        meta.jog_styles = meta
+            .styles
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| (s.kind == GaitKind::Jog).then_some(i))
+            .collect();
+    }
     for (g, sk) in skels.iter().enumerate() {
         let mut row = vec![];
         for (i, c) in mo.styles.iter().enumerate() {
             let seg = segs.iter().position(|s| matches!(s.kind, SegKind::Style(x) if x == i)).unwrap();
-            // Scaled by the leg length when the planted foot could not be measured.
-            let scaled = c.stride * c.stride_scale * sk.pos[0].y / c.nodes.iter().find(|n| n.name == "Hips").map(|n| n.t.y).unwrap_or(1.0).max(0.1);
+            // Scaled by the leg length (and stance-warp factor) when the planted foot could not be measured.
+            let scaled = c.stride * c.stride_scale * (1.0 + c.run_warp) * sk.pos[0].y / c.nodes.iter().find(|n| n.name == "Hips").map(|n| n.t.y).unwrap_or(1.0).max(0.1);
+            let tol = if c.kind.is_run() { 0.45 } else { 0.30 };
             let stride = match strides.get(g).and_then(|v| v.get(seg)).copied().flatten() {
-                Some((s, slide)) if (s / scaled - 1.0).abs() < 0.3 => {
+                Some((s, slide)) if (s / scaled - 1.0).abs() < tol => {
                     if g == 0 || slide > 0.15 {
                         meta.notes.push(format!("group {g} {}: stride {s:.3} m measured ({scaled:.3} m by leg length), median planted-foot slide {:.0} %", c.name, slide * 100.0));
                     }
