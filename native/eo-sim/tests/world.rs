@@ -1204,6 +1204,71 @@ fn a_taken_car_leaves_the_fleet_through_the_command_queue() {
     assert!(fleet.remove_by_id(7).is_none(), "an unknown id removes nothing");
 }
 
+/// Dropping corridor-owned roads via `without_roads` after `with_traffic_plan`
+/// (e.g. `--streetscape` under `--bench`) must rebuild `walk_lane_clearance`
+/// road indices so tile sidewalk building never indexes past `self.roads`.
+#[test]
+fn without_roads_reindexes_walk_lane_clearance_after_with_traffic_plan() {
+    use eo_data::sim_source::{Oneway, SimRoad, SimSource, TrafficLane, TrafficPlan, TrafficSection};
+    use eo_sim::network::TileKey;
+
+    let baseline = source();
+    let road = |id: &str, points: Vec<[f64; 2]>| SimRoad {
+        id: id.into(),
+        name: id.into(),
+        highway: "primary".into(),
+        oneway: Oneway::Forward,
+        lanes: Some(2),
+        sidewalk: "both".into(),
+        maxspeed: String::new(),
+        bridge: false,
+        tunnel: false,
+        layer: 0,
+        points,
+    };
+    let section = |way: &str, pts: Vec<[f64; 2]>| TrafficSection {
+        way: way.into(),
+        points: pts,
+        half: 4.0,
+        walks: [3.0, 3.0],
+        shared_bidirectional: false,
+        lanes: vec![
+            TrafficLane { lateral: -1.8, width: 3.6, direction: 1 },
+            TrafficLane { lateral: 1.8, width: 3.6, direction: 1 },
+        ],
+        walk_gaps: Default::default(),
+        paint_span: None,
+        paint: vec![],
+        crosses_road: false,
+        surface: vec![],
+        ribbon: None,
+        carriageway_spans: vec![],
+    };
+    let mut src = NativeSource::new(
+        SimSource {
+            roads: vec![
+                road("drop-corridor", vec![[0.0, 20.0], [80.0, 20.0]]),
+                road("keep-a", vec![[0.0, 50.0], [100.0, 50.0]]),
+                road("keep-b", vec![[50.0, 10.0], [50.0, 90.0]]),
+            ],
+            signals: vec![],
+        },
+        baseline.dims.clone(),
+        baseline.timing.clone(),
+    )
+    .with_traffic_plan(TrafficPlan {
+        sections: vec![
+            section("drop-corridor", vec![[0.0, 20.0], [80.0, 20.0]]),
+            section("keep-a", vec![[0.0, 50.0], [100.0, 50.0]]),
+            section("keep-b", vec![[50.0, 10.0], [50.0, 90.0]]),
+        ],
+        ..Default::default()
+    });
+    assert_eq!(src.without_roads(|r| r.id == "drop-corridor"), 1);
+    let built = src.build(&[TileKey { x: 0, z: 0 }]);
+    assert!(!built.footways.is_empty());
+}
+
 /// A two-way way's lanes per direction come from the OSM table's split
 /// (eo-data `way_traffic`, `NativeSource::with_lane_splits`): three tagged
 /// lanes, one along and two against, are not the (n + 1) / 2 rule's 2 + 1.

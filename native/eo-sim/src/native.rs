@@ -115,6 +115,8 @@ pub struct NativeSource {
     emergency_rule: EmergencyCorridorRule,
     /// Sourced city bikeways (`sf-bikeways.json.gz`), emitting `LaneRole::BikeOnly` lanes.
     bikeways: Option<Arc<eo_data::bikeways::Bikeways>>,
+    /// (`--streetscape`) Live per-256m-tile `StreetContract` provider from `eo-streetscape`.
+    contract_provider: Option<Arc<dyn Fn((i32, i32)) -> Option<crate::contract::StreetContract> + Send + Sync>>,
     /// A two-way way's through lanes along and against its points, from the
     /// OSM table (eo-data `way_traffic`, `with_lane_splits`). A way without
     /// one splits its lanes (n + 1) / 2 along, n / 2 (at least 1) against.
@@ -1006,7 +1008,7 @@ impl NativeSource {
         for (i, s) in source.signals.iter().enumerate() {
             signal_tiles.entry(TileKey::of(s[0], s[1])).or_default().push(i as u32);
         }
-        NativeSource { roads, turn_restrictions: Arc::from([]), collapsed_roads, surveyed_routes: None, signals: source.signals, road_tiles, signal_tiles, dims, timing, model_footprints: None, levels: HashMap::new(), frontage: None, paths: vec![], path_tiles: HashMap::new(), sections: None, traffic_sections: HashMap::new(), pavement_patches: HashMap::new(), walk_gaps: HashMap::new(), walk_lane_clearance: None, junctions: Default::default(), limit_lines: Default::default(), stops: Default::default(), divided_pavement: HashMap::new(), deck_surfaces: HashMap::new(), deck_lanes: HashMap::new(), passing: true, bend_braking: false, crossings: None, zebras: None, driving_side: DrivingSide::Right, emergency_rule: EmergencyCorridorRule::CurbPullOver, bikeways: None, lane_splits: HashMap::new(), lane_openings: LANE_OPENINGS.load(std::sync::atomic::Ordering::Relaxed) }
+        NativeSource { roads, turn_restrictions: Arc::from([]), collapsed_roads, surveyed_routes: None, signals: source.signals, road_tiles, signal_tiles, dims, timing, model_footprints: None, levels: HashMap::new(), frontage: None, paths: vec![], path_tiles: HashMap::new(), sections: None, traffic_sections: HashMap::new(), pavement_patches: HashMap::new(), walk_gaps: HashMap::new(), walk_lane_clearance: None, junctions: Default::default(), limit_lines: Default::default(), stops: Default::default(), divided_pavement: HashMap::new(), deck_surfaces: HashMap::new(), deck_lanes: HashMap::new(), passing: true, bend_braking: false, crossings: None, zebras: None, driving_side: DrivingSide::Right, emergency_rule: EmergencyCorridorRule::CurbPullOver, bikeways: None, contract_provider: None, lane_splits: HashMap::new(), lane_openings: LANE_OPENINGS.load(std::sync::atomic::Ordering::Relaxed) }
     }
 
     /// Enter (or not) the lanes that open beside a through lane.
@@ -1036,6 +1038,16 @@ impl NativeSource {
 
     pub fn with_bikeways(mut self, bikeways: Arc<eo_data::bikeways::Bikeways>) -> Self {
         self.bikeways = Some(bikeways);
+        self
+    }
+
+    /// Supply a live per-256m-tile `StreetContract` provider emitted by `eo-streetscape`
+    /// (`--streetscape`); each newly streamed tile feeds `Network::add_contract` directly.
+    pub fn with_contract_provider(
+        mut self,
+        provider: Arc<dyn Fn((i32, i32)) -> Option<crate::contract::StreetContract> + Send + Sync>,
+    ) -> Self {
+        self.contract_provider = Some(provider);
         self
     }
 
@@ -2483,7 +2495,111 @@ pub fn stream(world: &mut crate::World, source: &NativeSource, radius: f64) -> (
     }
     let add: Vec<TileKey> = wanted.into_iter().filter(|t| !world.net.tiles.contains_key(t)).collect();
     if !add.is_empty() {
-        world.net.add(source.build(&add));
+        if let Some(ref provider) = source.contract_provider {
+            for &t in &add {
+                if let Some(mut contract) = provider((t.x, t.z)) {
+                    // Keep strictly tile-owned contract lanes so 48 m halo corridors never duplicate
+                    // across neighboring tiles, and replace legacy vehicle lanes cleanly instead
+                    // of stacking two overlapping traffic graphs on top of each other!
+                    contract.traffic_graph.lanes.retain(|dl| {
+                        dl.centerline_3d.len() >= 2 && {
+                            let m = dl.centerline_3d[dl.centerline_3d.len() / 2];
+                            TileKey::of(m[0], m[2]) == t
+                        }
+                    });
+                    if !contract.traffic_graph.lanes.is_empty() {
+                        let mut b = source.build(&[t]);
+                        b.lanes.clear();
+                        b.passing.clear();
+                        b.vehicle_envelopes.clear();
+                        b.lane_surfaces.clear();
+                        b.lane_carriageway_spans.clear();
+                        b.lane_junctions.clear();
+                        b.lane_pavement_patches.clear();
+                        b.lane_through_bends.clear();
+                        b.lane_outer_side.clear();
+                        b.split_pockets.clear();
+                        b.zipper_merges.clear();
+                        b.emergency_shoulders.clear();
+                        // Keep ground sidewalk footways strictly outside wider `eo-streetscape`
+                        // carriageways (e.g. Taraval St where solved carriageway exceeds legacy
+                        // `e.half` so walkers never stroll in the outer asphalt travel lane!).
+                        let lane_segs: Vec<([f64; 2], [f64; 2], f64)> = contract
+                            .traffic_graph
+                            .lanes
+                            .iter()
+                            .filter(|dl| dl.level_id == 0 && dl.centerline_3d.len() >= 2)
+                            .flat_map(|dl| {
+                                let hw = dl.width_m * 0.5;
+                                dl.centerline_3d
+                                    .windows(2)
+                                    .map(move |w| ([w[0][0], w[0][2]], [w[1][0], w[1][2]], hw))
+                            })
+                            .collect();
+                        if !lane_segs.is_empty() {
+                            for fb in &mut b.footways {
+                                if fb.points.len() < 2 || fb.highway == "plaza" || fb.highway == "path" {
+                                    continue;
+                                }
+                                let p0 = fb.points[0];
+                                let p1 = *fb.points.last().unwrap();
+                                let fdx = p1[0] - p0[0];
+                                let fdz = p1[1] - p0[1];
+                                let fl = fdx.hypot(fdz);
+                                if fl < 2.0 {
+                                    continue;
+                                }
+                                let fdir = [fdx / fl, fdz / fl];
+                                for pt in &mut fb.points {
+                                    for &(a, c, hw) in &lane_segs {
+                                        let dx = c[0] - a[0];
+                                        let dz = c[1] - a[1];
+                                        let l2 = dx * dx + dz * dz;
+                                        if l2 < 1e-4 {
+                                            continue;
+                                        }
+                                        let l = l2.sqrt();
+                                        let ldir = [dx / l, dz / l];
+                                        if (fdir[0] * ldir[0] + fdir[1] * ldir[1]).abs() < 0.72 {
+                                            continue;
+                                        }
+                                        let u = (((pt[0] - a[0]) * dx + (pt[1] - a[1]) * dz) / l2).clamp(0.0, 1.0);
+                                        let qx = a[0] + dx * u;
+                                        let qz = a[1] + dz * u;
+                                        let rx = pt[0] - qx;
+                                        let rz = pt[1] - qz;
+                                        let d = rx.hypot(rz);
+                                        let min_clear = hw + 0.75;
+                                        if d < min_clear {
+                                            let push = min_clear + 0.65 - d;
+                                            // Prefer pushing along footway's own outward normal so we
+                                            // always move toward the building edge, never across the road!
+                                            let nlen = fb.normal[0].hypot(fb.normal[1]);
+                                            let (nx, nz) = if nlen > 0.5 {
+                                                let sgn = if rx * fb.normal[0] + rz * fb.normal[1] >= 0.0 { 1.0 } else { -1.0 };
+                                                (fb.normal[0] / nlen * sgn, fb.normal[1] / nlen * sgn)
+                                            } else if d > 1e-4 {
+                                                (rx / d, rz / d)
+                                            } else {
+                                                (-ldir[1], ldir[0])
+                                            };
+                                            pt[0] += nx * push;
+                                            pt[1] += nz * push;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        world.net.add(b);
+                        world.net.add_contract(&contract, &source.dims);
+                        continue;
+                    }
+                }
+                world.net.add(source.build(&[t]));
+            }
+        } else {
+            world.net.add(source.build(&add));
+        }
         for r in world.regions.iter_mut() {
             r.network_changed(&world.net);
         }
@@ -2526,6 +2642,9 @@ impl NativeSource {
         let before = self.roads.len();
         self.roads.retain(|r| !pred(r));
         self.index_lane_roads();
+        if !self.traffic_sections.is_empty() {
+            self.walk_lane_clearance = walk_gaps::WalkLaneClearance::from_plan(&self.roads, &self.traffic_sections);
+        }
         before - self.roads.len()
     }
 

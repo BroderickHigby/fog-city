@@ -1160,16 +1160,34 @@ impl Feeder {
     /// Where a walker stands at (x, z): the street's drawn surface, or on a
     /// paved plaza (`plazas`, off the street's paving) the plaza's paving.
     fn walker_y(&self, x: f64, z: f64, previous: Option<([f64; 2], f64)>) -> f64 {
+        // Under `--streetscape`, tucked `Layer::Verge` skirts slope beneath plazas and
+        // waterfront quay aprons; only true street paving (carriageway, sidewalk, curb top,
+        // ramp) counts as street surface that blocks landmark footway decks from seating a
+        // walker. When `--streetscape` is off, preserve exact legacy `paved_at` semantics.
+        let has_surface_paving = |sw: &eo_street::StreetWorld| {
+            if !sw.o.streetscape {
+                return sw.paved_at(x, z).is_some();
+            }
+            matches!(
+                sw.paved_layer_at(x, z),
+                Some(
+                    eo_street::Layer::Carriageway
+                        | eo_street::Layer::Sidewalk
+                        | eo_street::Layer::CurbTop
+                        | eo_street::Layer::Ramp
+                )
+            )
+        };
         let mut y = self.ground.y(x, z);
         if let (Some(p), Ground::Street(sw)) = (&self.plazas, &self.ground) {
-            if p.contains(x, z) && sw.paved_at(x, z).is_none() {
+            if p.contains(x, z) && !has_surface_paving(sw) {
                 y = y.max(sw.ground(x, z) + sw.o.footway_lift);
             }
         }
         // (`--crowd`) on the landmarks' paving where one is laid over the ground.
         let ceiling = match previous {
             Some(([px, pz], h)) => h + WALKER_STEP_M + (x-px).hypot(z-pz),
-            None if matches!(&self.ground, Ground::Street(sw) if sw.paved_at(x, z).is_some()) => y + WALKER_STEP_M,
+            None if matches!(&self.ground, Ground::Street(sw) if has_surface_paving(sw)) => y + WALKER_STEP_M,
             None => f64::INFINITY,
         };
         if let Some(top) = self.decks.as_ref().and_then(|d| d.support(x, z, ceiling)) {

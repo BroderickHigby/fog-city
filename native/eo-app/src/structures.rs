@@ -74,6 +74,20 @@ pub fn spawn(options: Option<StructureOptions>, streets: &Arc<StreetWorld>, city
             let t = Instant::now();
             // stage A6: the street built again with the structures' joins, the structures on it.
             let j = eo_structures::build_joined(&streets, &city, &standards, eo_landmarks::LandmarksJs::get(), options)?;
+            let active_streets = j.streets.as_ref().unwrap_or(streets.as_ref());
+            if active_streets.o.streetscape && !j.structures.is_empty() {
+                let keys = j.structures.tile_keys();
+                let handoff = active_streets.streetscape_handoff_for_keys(&keys);
+                let section_src = eo_structures::streetscape_input::StaticSectionSource::from_streetscape_handoff(&handoff);
+                let violations = j.structures.audit_streetscape_source(&section_src);
+                eprintln!(
+                    "startup: streetscape->structures handoff: {} corridors, {} gores, {} lower-clearance zones ({} audit violations)",
+                    handoff.corridors.len(),
+                    handoff.gores.len(),
+                    handoff.lower_clearance_zones.len(),
+                    violations.len()
+                );
+            }
             drop(streets);
             let world = Arc::new(j.structures);
             let build_ms = t.elapsed().as_secs_f64() * 1e3;

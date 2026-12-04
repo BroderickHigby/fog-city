@@ -444,7 +444,7 @@ pub fn build_access_and_roadside(
     let is_tree_clear = |pt: P2, driveways: &[DrivewaySpec]| -> bool {
         // Never inside any carriageway or junction polygon.
         for tc in &jlayout.trimmed_corridors {
-            if tc.level_id == 0 && point_in_polygon(pt, &tc.carriageway_polygon) {
+            if tc.level_id == 0 && tc.all_carriageway_polygons().any(|p| point_in_polygon(pt, p)) {
                 return false;
             }
         }

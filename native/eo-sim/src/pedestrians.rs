@@ -456,10 +456,24 @@ impl Crowd {
         let reach = WALKER_LEN_M + WALKER_SLOW_GAP_M + WALKER_WIDTH_M;
         let mut clearance = WalkClearance::default();
         let mut closest = (f64::INFINITY, u32::MAX);
+        let mut cross_people: Vec<crate::vehicles::TrafficObstacle> = Vec::new();
+        let cross_avoid = net.has_contract();
         grid.query(x - reach, z - reach, x + reach, z + reach, |j| {
             let other = &self.walkers[j as usize];
-            if other.key == w.key || other.footway != w.footway || other.leg.is_some()
+            if other.key == w.key || other.leg.is_some()
                 || w.party.zip(other.party).is_some_and(|(a, b)| a.leader == b.leader) {
+                return;
+            }
+            if other.footway != w.footway {
+                if cross_avoid {
+                    cross_people.push(crate::vehicles::TrafficObstacle {
+                        pos: [self.x[j as usize], self.z[j as usize]],
+                        yaw: 0.0,
+                        length: WALKER_LEN_M,
+                        width: WALKER_WIDTH_M,
+                        level: 0,
+                    });
+                }
                 return;
             }
             let (dx, dz) = (self.x[j as usize] - x, self.z[j as usize] - z);
@@ -515,6 +529,9 @@ impl Crowd {
             apply_person(player);
         }
         for &person in extra_people {
+            apply_person(person);
+        }
+        for &person in &cross_people {
             apply_person(person);
         }
         clearance

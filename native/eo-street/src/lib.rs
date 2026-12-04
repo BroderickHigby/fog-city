@@ -878,6 +878,7 @@ impl StreetWorld {
             w.apply_seams();
             w.seam_walks();
         }
+        w.clamp_all_miters();
         let mut tiles: HashMap<(i32, i32), TileRefs> = HashMap::new();
         for (ei, g) in w.geoms.iter().enumerate() {
             for i in 0..g.stations.len().saturating_sub(1) {
@@ -939,6 +940,7 @@ impl StreetWorld {
                 self.apply_seams();
                 self.seam_walks();
             }
+            self.clamp_all_miters();
             self.divided_carriageways = self.index_divided_carriageways();
             self.fit_driveways();
             self.pavement_overlap = pavement_overlap::PavementOverlap::build(self);
@@ -952,6 +954,7 @@ impl StreetWorld {
         self.mesh_cache.clear();
         self.drawn_cache.clear();
         self.overlay_cache.clear();
+        self.streetscape_cache.lock().unwrap().clear();
     }
 
     pub fn ground(&self, x: f64, z: f64) -> f64 {
@@ -1259,6 +1262,7 @@ impl StreetWorld {
             self.mesh_cache.clear();
             self.drawn_cache.clear();
             self.overlay_cache.clear();
+            self.streetscape_cache.lock().unwrap().clear();
         }
     }
 
@@ -1659,10 +1663,51 @@ impl StreetWorld {
             self.raise_stub(e, &stations, &mut datums);
         }
         driveway::insert_curb_stations(&e.driveway_cuts, &mut stations, &mut datums);
+        let u_pos = e.half + if e.walks[0] >= o.min_sidewalk_width { e.walks[0] } else { 0.0 };
+        let u_neg = e.half + if e.walks[1] >= o.min_sidewalk_width { e.walks[1] } else { 0.0 };
+        let ex: Vec<(f64, f64, f64, f64)> = stations
+            .iter()
+            .map(|st| {
+                let h = self.half_at(ei, st.s);
+                (-h, h, u_neg, u_pos)
+            })
+            .collect();
+        plan::clamp_station_miters_extents(&mut stations, &ex);
         let keep: Vec<bool> = (0..stations.len().saturating_sub(1)).map(|i| !e.in_yield_span((stations[i].s + stations[i + 1].s) / 2.0)).collect();
         let drawn = plan::segment_kerb_ramps(e, o);
         let dep = [0, 1].map(|k| stations.iter().map(|st| mesh::dep_at(&drawn[k], st.s)).collect::<Vec<f64>>());
         EntryGeom { stations, datums, keep, dep, ..Default::default() }
+    }
+
+    fn clamp_all_miters(&mut self) {
+        let min_walk = self.o.min_sidewalk_width;
+        let n_entries = self.geoms.len();
+        for ei in 0..n_entries {
+            if self.geoms[ei].stations.len() < 2 {
+                continue;
+            }
+            let e = &self.plan.entries[ei];
+            let g = &self.geoms[ei];
+            let ex: Vec<(f64, f64, f64, f64)> = (0..g.stations.len())
+                .map(|i| {
+                    let h = self.half_at(ei, g.stations[i].s);
+                    let (cl, ch) = g.clip(i, e.half);
+                    let (la, ua) = (cl.clamp(-h, h), ch.clamp(-h, h));
+                    let wp = if e.walks[0] >= min_walk {
+                        e.half + g.walk_at(0, i, e.walks[0])
+                    } else {
+                        h
+                    };
+                    let wn = if e.walks[1] >= min_walk {
+                        e.half + g.walk_at(1, i, e.walks[1])
+                    } else {
+                        h
+                    };
+                    (la, ua, wn, wp)
+                })
+                .collect();
+            plan::clamp_station_miters_extents(&mut self.geoms[ei].stations, &ex);
+        }
     }
 
     /// Which structure ends' rises are drawn: a ramp from the end at its
@@ -1772,10 +1817,31 @@ impl StreetWorld {
         self.mesh_cache.clear();
         self.drawn_cache.clear();
         self.overlay_cache.clear();
+        self.streetscape_cache.lock().unwrap().clear();
+    }
+
+    /// Toggle opt-in `--streetscape` mode on a built `StreetWorld` and invalidate tile caches.
+    pub fn set_streetscape(&mut self, on: bool) {
+        if self.o.streetscape == on {
+            return;
+        }
+        self.o.streetscape = on;
+        self.paving_cache.clear();
+        self.surface_cache.clear();
+        self.mesh_cache.clear();
+        self.drawn_cache.clear();
+        self.overlay_cache.clear();
+        self.streetscape_cache.lock().unwrap().clear();
     }
 
     /// The near (full) street surface of one tile.
     pub fn tile_mesh(&self, key: (i32, i32)) -> TileMesh {
+        if self.o.streetscape {
+            if let Some(mut m) = self.streetscape_native_tile_mesh(key, eo_streetscape::mesh::StreetscapeLod::Near) {
+                self.apply_surface_overlays(key, &mut m);
+                return m;
+            }
+        }
         let mut m = self.draw_tile(key, true);
         if self.o.pavement_repairs {
             self.finish_paving(key, &mut m);
@@ -1798,6 +1864,9 @@ impl StreetWorld {
     fn apply_surface_overlays(&self, key: (i32, i32), mesh: &mut TileMesh) {
         if let Some(surface) = &self.surveyed_junction {
             surface.draw(key, mesh, self.o.junction_paint_lift);
+            if !mesh.semantics.is_empty() && mesh.semantics.len() < mesh.positions.len() {
+                mesh.semantics.resize(mesh.positions.len(), Default::default());
+            }
         }
         mesh.open_roadways(&self.road_openings);
     }
@@ -1870,6 +1939,12 @@ impl StreetWorld {
 
     /// The far level of one tile.
     pub fn far_tile_mesh(&self, key: (i32, i32)) -> TileMesh {
+        if self.o.streetscape {
+            if let Some(mut m) = self.streetscape_native_tile_mesh(key, eo_streetscape::mesh::StreetscapeLod::Far) {
+                self.apply_surface_overlays(key, &mut m);
+                return m;
+            }
+        }
         let mut m = TileMesh::default();
         if let Some(refs) = self.tiles.get(&key) {
             for (ei, i0, i1) in self.span_runs(&refs.spans, 2) {
@@ -1888,6 +1963,12 @@ impl StreetWorld {
 
     /// The coarse level of one tile: every 4th station of each run anchored here.
     pub fn coarse_tile_mesh(&self, key: (i32, i32)) -> TileMesh {
+        if self.o.streetscape {
+            if let Some(mut m) = self.streetscape_native_tile_mesh(key, eo_streetscape::mesh::StreetscapeLod::Coarse) {
+                self.apply_surface_overlays(key, &mut m);
+                return m;
+            }
+        }
         let mut m = TileMesh::default();
         let Some(refs) = self.tiles.get(&key) else { return m };
         for (ei, i0, i1) in self.span_runs(&refs.spans, 4) {
