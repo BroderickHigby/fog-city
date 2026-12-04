@@ -2486,7 +2486,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                     use eo_props::boats::Kind;
                     let b = &bodies[m.body];
                     let motor = match b.kind {
-                        Kind::Sail => None,
+                        Kind::Sail => boat_interiors.get(m.body).and_then(|a| a.layout.helm).map(|_| Motor::Auxiliary),
                         Kind::Motor => Some(Motor::Yacht),
                         Kind::Fishing => Some(Motor::Fishing),
                         Kind::Jet => Some(Motor::Jet),

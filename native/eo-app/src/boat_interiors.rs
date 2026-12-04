@@ -50,7 +50,7 @@ pub fn read(repo: &Path) -> Result<Vec<InteriorAsset>> {
         .map(|&name| {
             let record = records.bodies.remove(name).with_context(|| format!("missing interior for {name}"))?;
             ensure!(record.model.file == format!("{name}-walkable.glb"), "invalid interior filename for {name}");
-            ensure!(record.layout.helm.is_some() == !name.starts_with("sailYacht"), "invalid helm for {name}");
+            ensure!(record.layout.helm.is_some(), "invalid helm for {name}");
             let model = StreetProp {
                 path: format!("{DIRECTORY}/{}", record.model.file),
                 sha256: record.model.sha256,
