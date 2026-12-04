@@ -6,6 +6,7 @@ collects measured HUD motion and a 45 degree moving turn. See proof.json for lim
 """
 import argparse
 import base64
+from collections import deque
 import functools
 import hashlib
 import http.server
@@ -43,6 +44,24 @@ PROBE = r"""(() => {
       unmaskedVendor:dbg?gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL):null,
       unmaskedRenderer:dbg?gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL):null,version:gl.getParameter(gl.VERSION)};
   }
+  // Read the game canvas only after the game attaches its initialized WebGL renderer.
+  // Events reach the same-origin fixture server even if a WebDriver JS read times out.
+  let rafCount=0, lastRaf=null, worstRaf=0, seq=0, timer;
+  function publish(kind){
+    const now=performance.now(), canvas=document.querySelector('#world canvas');
+    if(canvas && !report.gpu)try{report.gpu=gpu();}catch(e){report.gpuWarning=String(e).slice(0,160);}
+    const q=window.__airPerf?.info?.(), r=q?.ready, ds=r?.driveStart;
+    report.progress={seq:++seq,kind,ms:Math.round(now),rafCount,lastRafMs:lastRaf,
+      gapSinceRafMs:lastRaf===null?null:Math.round(now-lastRaf),worstRafMs:worstRaf,
+      documentState:document.readyState,canvas:canvas?[canvas.width,canvas.height]:null,
+      status:document.getElementById('load-status')?.textContent?.trim()?.slice(0,220),
+      driveButton:document.getElementById('drive')?.textContent?.trim()?.slice(0,90),
+      driveDisabled:document.getElementById('drive')?.disabled??null,
+      recovery:document.querySelector('#game-recovery')?.open?document.getElementById('recovery-message')?.textContent:null,
+      ready:r?{cityReady:r.cityReady,waitingFor:r.waitingFor,hold:r.hold,driveReason:ds?.reason,draws:ds?.draws,
+        driveReady:ds?.ready,landmarksWaiting:r.landmarkLoads?.waiting,landmarksActive:r.landmarkLoads?.active}:null};
+    if(navigator.sendBeacon)navigator.sendBeacon('/__hosted-progress',JSON.stringify(report));
+  }
   function garage(){const scene=window.__fcHostedScene;if(!scene)return {checked:false};
     const obj=scene.getObjectByName('landmark:pier39-garage'); let visible=!!obj;
     for(let p=obj;p;p=p.parent) if(!p.visible)visible=false;
@@ -51,26 +70,29 @@ PROBE = r"""(() => {
     if(report.done)return;
     if(pressingSteer)key("d",false);if(pressingGas)key("w",false);
     report.done=true;report.reason=reason;report.qualityEnd=quality();report.cornerFrames=stats(frames);report.movingCornerFrames=stats(movingFrames);
-    report.endMs=Math.round(performance.now());
+    report.endMs=Math.round(performance.now());clearInterval(timer);publish("finished");
   }
   document.addEventListener("visibilitychange",()=>{if(document.hidden){report.hidden=true;finish("page became hidden");}});
-  addEventListener("error",e=>{if(report.errors.length<12)report.errors.push(e.message||e.type);});
-  addEventListener("unhandledrejection",e=>{if(report.errors.length<12)report.errors.push(String(e.reason));});
+  function error(msg){if(report.errors.length<12)report.errors.push(String(msg).slice(0,240));publish("error");}
+  addEventListener("error",e=>{if(e.target===window || e.message)error(e.message||e.type);});
+  document.addEventListener("webglcontextlost",()=>error("webglcontextlost"),true);
+  addEventListener("unhandledrejection",e=>error(e.reason));
   function frame(now){if(report.done)return;
+    rafCount++;if(lastRaf!==null)worstRaf=Math.max(worstRaf,Math.round(now-lastRaf));lastRaf=Math.round(now);
     const mph=+(document.getElementById('speed')?.textContent)||0, car=window.__fcHostedCar?.(), driver=document.getElementById('hud');
     const carSpeed=car?Math.hypot(car.speed,car.lateral):0, moving=carSpeed>=1.34;
     if(report.state==='starting'){const b=document.getElementById('drive'); if(b && !b.disabled) {
-      t.buttonEnabledMs=Math.round(now);report.qualityStart=quality();report.gpu=gpu();report.state='waiting for driver'; b.click();}}
+      t.buttonEnabledMs=Math.round(now);report.qualityStart=quality();report.state='waiting for driver';publish('before drive click');b.click();publish('after drive click');}}
     if(report.state==='waiting for driver' && driver && !driver.hidden && car) {
       t.driverMs=Math.round(now);start={x:car.x,z:car.z,heading:car.heading};report.startPose=start;
-      report.garageAtUnlock=garage();report.state='driving';key('w',true);pressingGas=true;}
+      report.garageAtUnlock=garage();report.state='driving';key('w',true);pressingGas=true;publish('gas');}
     if(report.state==='driving' && car){
       if(!t.firstMotionMs && mph>0 && Math.hypot(car.x-start.x,car.z-start.z)>=.15) {
         t.firstMotionMs=Math.round(now);report.firstHudMph=mph;report.startArea=document.getElementById('place')?.textContent;
         report.weather=document.getElementById('weather')?.value;}
       if(t.firstMotionMs && Math.hypot(car.x-start.x,car.z-start.z)>=25 && moving){
         t.steerMs=Math.round(now);inputHeading=car.heading;report.turnStart={x:car.x,z:car.z};
-        report.state='steering';key('d',true);pressingSteer=true;}}
+        report.state='steering';key('d',true);pressingSteer=true;publish('steer');}}
     else if(report.state==='steering' && car){
       if(last!=null){frames.push(now-last);if(moving&&lastMoving)movingFrames.push(now-last);}
       const d=car.heading-inputHeading;report.cornerDegrees=Math.abs(Math.atan2(Math.sin(d),Math.cos(d))*180/Math.PI);
@@ -80,7 +102,11 @@ PROBE = r"""(() => {
     if(document.querySelector('#game-recovery')?.open){finish("recovery dialog opened");return;}
     last=now;lastMoving=moving;requestAnimationFrame(frame);
   }
-  requestAnimationFrame(frame);
+  // The game appends its initialized renderer before awaiting the startup assets.
+  const observeCanvas=new MutationObserver(()=>{if(document.querySelector('#world canvas')){
+    observeCanvas.disconnect();publish("game canvas attached");}});
+  observeCanvas.observe(document,{subtree:true,childList:true});
+  publish("installed");timer=setInterval(()=>publish("heartbeat"),1000);requestAnimationFrame(frame);
 })();"""
 
 def command(args):
@@ -117,8 +143,37 @@ def fixture(site):
             'sceneObserver':scene_count==1,'contentEncoding':'uncompressed local HTTP on hosted VM; not production WAN timing',
             'release':json.loads((site/'release.json').read_text()) if (site/'release.json').is_file() else None}
 
+class Progress:
+    """Keep the newest JS observation and the bounded timeline of server arrivals."""
+    def __init__(self):
+        self.started=time.monotonic();self.lock=threading.Lock()
+        self.last=None;self.arrival=None;self.timeline=deque(maxlen=300)
+    def record(self,r):
+        progress=r.get('progress') if isinstance(r,dict) else None
+        if not isinstance(progress,dict) or type(progress.get('seq')) is not int:return False
+        with self.lock:
+            if self.last and self.last['progress']['seq']>=progress['seq']:return True
+            self.last=r;self.arrival=time.monotonic()
+            self.timeline.append({'receivedMs':round((self.arrival-self.started)*1000),'state':r.get('state'),**progress})
+        return True
+    def read(self):
+        with self.lock:return self.last,self.arrival,list(self.timeline)
+
 class Static(http.server.SimpleHTTPRequestHandler):
     def log_message(self,*args): pass
+    def do_POST(self):
+        expected=f'http://127.0.0.1:{self.server.server_port}'
+        origin=self.headers.get('Origin')
+        same_origin=origin==expected if origin else self.headers.get('Referer','').startswith(expected+'/')
+        if self.path!='/__hosted-progress' or not same_origin:
+            self.send_error(403);return
+        try:
+            size=int(self.headers.get('Content-Length','0'))
+            if not 0<size<=16384:raise ValueError('bad length')
+            if not self.server.progress.record(json.loads(self.rfile.read(size))):raise ValueError('bad report')
+        except (ValueError,UnicodeError):
+            self.send_error(400);return
+        self.send_response(204);self.end_headers()
     def do_GET(self):
         entry=self.server.overrides.get(urlsplit(self.path).path)
         if entry:
@@ -144,17 +199,18 @@ def main():
           'runner':{'imageOS':os.getenv('ImageOS'),'imageVersion':os.getenv('ImageVersion'),'arch':os.getenv('RUNNER_ARCH')},
           'targets':{'motionSeconds':args.target_seconds,'cornerLimitMs':args.corner_limit_ms},
           'note':'Hosted VM measurements do not establish hardware acceleration, laptop equivalence, public network latency or cold OS shader caches.'}
-    deadline=time.monotonic()+args.deadline
+    began=time.monotonic();deadline=began+args.deadline;progress=Progress()
+    phase="fixture";report["driverReads"]=[]
     server=driver=log=None;session=None;api=None;passed=False
     try:
         if platform.system()!='Darwin':raise ValueError('A hosted macOS Safari runner is required')
         site=args.site.resolve();overrides,report['fixture']=fixture(site)
         server=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Static,directory=str(site)))
-        server.overrides=overrides;threading.Thread(target=server.serve_forever,daemon=True).start()
+        server.overrides=overrides;server.progress=progress;threading.Thread(target=server.serve_forever,daemon=True).start()
         port=free_port();url=f'http://127.0.0.1:{port}'
         log=(out/'safaridriver.log').open('w')
         driver=subprocess.Popen(['/usr/bin/safaridriver','-p',str(port)],stdout=log,stderr=subprocess.STDOUT)
-        def req(method,path,data=None,timeout=12):
+        def request_value(method,path,data,timeout):
             request=urllib.request.Request(url+path, json.dumps(data).encode() if data is not None else None,
                     method=method,headers={'Content-Type':'application/json'})
             try:
@@ -164,6 +220,15 @@ def main():
             value=ret.get('value')
             if isinstance(value,dict) and value.get('error'):raise RuntimeError(str(value)[:1800])
             return value
+        def req(method,path,data=None,timeout=12):
+            then=time.monotonic()
+            label=re.sub(r'/session/[^/]+','/session/<id>',path)
+            try:
+                value=request_value(method,path,data,timeout);outcome='ok';return value
+            except Exception as e:
+                outcome=f'{type(e).__name__}: {str(e)[:250]}';raise
+            finally:
+                log.write(f'{time.monotonic()-began:.3f}s {method} {label} {time.monotonic()-then:.3f}s {outcome}\n');log.flush()
         api=req
         startup=min(time.monotonic()+10,deadline)
         while True:
@@ -172,18 +237,37 @@ def main():
             except (OSError,ValueError,RuntimeError):
                 if time.monotonic()>=startup:raise TimeoutError('SafariDriver did not listen in time')
                 time.sleep(.2)
+        phase="new Safari session"
         info=req('POST','/session',{'capabilities':{'alwaysMatch':{'browserName':'safari','pageLoadStrategy':'none'}}},timeout=25)
         session='/session/'+info['sessionId'];report['capabilities']=info.get('capabilities',{})
         req('POST',session+'/timeouts',{'pageLoad':30000,'script':10000})
         try:req('POST',session+'/window/rect',{'width':1280,'height':800,'x':0,'y':0})
         except RuntimeError as e:report['viewportWarning']=str(e)
+        phase="navigate"
         req('POST',session+'/url',{'url':f'http://127.0.0.1:{server.server_port}/'},timeout=35)
-        last=None
+        phase="wait for gameplay";last=None;nextRead=time.monotonic()+9
+        # A stalled driver must not discard independent browser progress. On silence,
+        # send at most two *read-only* commands, never repeat the click or keys.
         while time.monotonic()<deadline:
-            last=req('POST',session+'/execute/sync',{'script':'return window.__fcHostedProof || null','args':[]},timeout=min(12,max(1,deadline-time.monotonic())))
-            if last: report['drive']=last
-            if last and last.get('done'):break
-            time.sleep(.25)
+            event,arrival,_=progress.read()
+            if event and (not last or event['progress']['seq']>last.get('progress',{}).get('seq',0)):last=event
+            if last:
+                report['drive']=last
+                if last.get('done'):break
+            now=time.monotonic()
+            if now>=nextRead and (arrival is None or now-arrival>=9) and len(report['driverReads'])<2:
+                attempt={'atMs':round((now-began)*1000)};report['driverReads'].append(attempt)
+                try:
+                    v=req('POST',session+'/execute/sync',{'script':'return window.__fcHostedProof || null','args':[]},
+                          timeout=min(15,max(.1,deadline-now)))
+                    if v and (not last or v.get('done') or v.get('progress',{}).get('seq',0)>=last.get('progress',{}).get('seq',0)):last=v
+                    attempt['state']=v.get('state') if v else None
+                except (OSError,RuntimeError,ValueError) as e:attempt['error']=str(e)
+                attempt['elapsedMs']=round((time.monotonic()-now)*1000);nextRead=time.monotonic()+5
+            else:time.sleep(.25)
+        event,_,_=progress.read()
+        if event and (not last or event['progress']['seq']>last.get('progress',{}).get('seq',0)):last=event
+        if last:report['drive']=last
         if not last or not last.get('done'):raise TimeoutError('Timed out waiting for Safari gameplay. See the last drive state if available.')
         smoke=bool(last['reason']=='completed moving turn' and last['timing'].get('firstMotionMs') and not last.get('hidden') and not last['errors'])
         garage=last.get('garageAtUnlock') or {}
@@ -195,8 +279,13 @@ def main():
             'qualitySettingsUnchanged':quality,'garageAttachedAndVisibleAtUnlock':garage_ok if garage.get('checked') else None}
         passed=smoke and (not args.enforce_targets or (timing and corner and quality and garage_ok))
     except (OSError,ValueError,RuntimeError,TimeoutError,subprocess.SubprocessError,KeyError) as e:
-        report['failure']=str(e)
+        report['failure']=f'{phase}: {e}'
     finally:
+        report['measurementElapsedMs']=round((time.monotonic()-began)*1000)
+        last_event,arrival,timeline=progress.read()
+        if last_event and last_event['progress']['seq']>report.get('drive',{}).get('progress',{}).get('seq',0):report['drive']=last_event
+        report['browserProgress']=timeline
+        report['msSinceBrowserProgressAtStop']=round((time.monotonic()-arrival)*1000) if arrival else None
         if session and api:
             try:(out/'safari.png').write_bytes(base64.b64decode(api('GET',session+'/screenshot',timeout=8),validate=True))
             except Exception as e:report['screenshotError']=str(e)
