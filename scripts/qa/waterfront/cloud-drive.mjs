@@ -46,6 +46,8 @@ async function probe(kind) {
     await page.screenshot({path:path.join(out,file),timeout:30_000});result.screenshots.push(file);
   }
   await page.addInitScript(() => {
+    // A city load can exceed Chromium's default resource timing buffer before Drive.
+    performance.setResourceTimingBufferSize(10000);
     const d=window.__cloudDriveObservation={};
     document.addEventListener('click',e=>{
       if(e.target.closest?.('#drive') && d.driveClickMs==null)d.driveClickMs=performance.now();
