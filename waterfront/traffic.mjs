@@ -362,6 +362,8 @@ export function createTraffic(world, route, roads, intersections) {
   function update(contacts, player, tick = 0, pedestrians = [], others = []) {
     for (const v of vehicles) {
       if (v.taken) continue;
+      // (a car left standing when the player drove off keeps counting: out of range it does not move)
+      if (!v.active && Math.abs(v.state.speed) < 0.3) v.parked += DT;
       if (recycle(v, player) || !v.active) continue;
       let c = v.state;
       const hit = contacts.find((h) => h.key === v.id);

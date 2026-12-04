@@ -44,3 +44,15 @@ test('a parked car the player can see stays parked; it restarts only once out of
   assert(Math.abs(s - v.start) < 3 && v.state.speed > 5, 'restarted at its street start, at speed');
   assert(ACTIVE_RANGE >= 310, 'simulated as far as traffic is drawn (traffic-view.js)');
 });
+
+test('a car the player drove away from before it had stood long still restarts its street', () => {
+  const traffic = createTraffic(world, route, roads, intersections);
+  const v = traffic.vehicles.find((x) => x.kind === 'neighborhood');
+  const stop = v.path.length - 17, p = v.path.at(stop, v.path.lane(stop));
+  Object.assign(v, { state: { ...v.state, x: p.x, z: p.z, heading: p.heading, speed: 0 }, parked: 5 });
+  const away = { x: p.x + 5000, z: p.z + 5000 };
+  for (let tick = 1; tick <= 60 * 20; tick++) { traffic.nearby(away); traffic.update([], away, tick); }
+  assert.equal(v.active, false);
+  const s = v.path.nearest(v.state.x, v.state.z).s;
+  assert(Math.abs(s - v.start) < 3, 'restarted at its street start');
+});
