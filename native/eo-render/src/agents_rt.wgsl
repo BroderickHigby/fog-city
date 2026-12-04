@@ -23,23 +23,24 @@
 
 // Full weight to this distance from the eye, none past the second (m): the cars a shot
 // is about; past them the reflections as before.
-const AG_RT_FULL_M: f32 = 40.0;
-const AG_RT_END_M: f32 = 60.0;
+const AG_RT_FULL_M: f32 = 24.0;
+const AG_RT_END_M: f32 = 40.0;
 // The ray leaves the surface this far along its normal, plus a share of the distance
-// (the depth buffer's and the traced copy's precision), m; it reaches as far as the
-// traced reflections do (rt_reflect.rs `RtReflectConfig::reach_m`, `hit_sky`: the hit's
-// sky light share, its shadow ray twice the reach).
-const AG_RT_BIAS_M: f32 = 0.02;
-const AG_RT_BIAS_PER_M: f32 = 0.0005;
-const AG_RT_REACH_M: f32 = 380.0;
+// (the depth buffer's and the traced copy's precision), m; reach covers the opposing street
+// canyon and nearby towers (`AG_RT_REACH_M`), with a compact secondary sun-shadow reach
+// (`AG_RT_SHADOW_REACH_M`) and sky-light share (`AG_RT_HIT_SKY`).
+const AG_RT_BIAS_M: f32 = 0.035;
+const AG_RT_BIAS_PER_M: f32 = 0.0008;
+const AG_RT_REACH_M: f32 = 160.0;
+const AG_RT_SHADOW_REACH_M: f32 = 100.0;
 const AG_RT_HIT_SKY: f32 = 0.72;
 // The traced copy of a car is its simpler body (agents.rs `build_vehicle_rt_library`:
-// LOD 1), not the one drawn: a hit on the shaded car's own copy (inside its bounds, plus
-// this margin for the copy's lag behind a moving car) is skipped and the ray goes on.
+// LOD 1), not the one drawn: starting the hardware ray query past the car's own OBB exit
+// (plus this margin for the copy's lag behind a moving car) skips self-hits in one traversal.
 const AG_RT_SELF_MARGIN_M: f32 = 0.2;
 // Bare metal (chrome trim, a lamp's reflector bowl, a polished wheel) traces its own
 // layer when it is this smooth; rougher, its environment as before.
-const AG_RT_METAL_ROUGH: f32 = 0.3;
+const AG_RT_METAL_ROUGH: f32 = 0.26;
 // The traced radiance held under this many times the exposure's white (as the glass's
 // traced reflection, look.rs `BLEND_GLASS_RT_HOOK`): no sun-glint fireflies.
 const AG_RT_MAX_WHITE: f32 = 32.0;
@@ -52,63 +53,74 @@ var<private> ag_rt_w: f32 = 0.0;
 var<private> ag_rt_hit: bool = false;
 var<private> ag_rt_rad: vec3<f32> = vec3<f32>(0.0);
 
-// A GGX microfacet normal round `n` from the distribution of visible normals seen from
-// `v` (Dupuy and Benyoub 2023, "Sampling Visible GGX Normals with Spherical Caps"),
-// alpha the GGX alpha (roughness squared).
-fn ag_rt_vndf(v: vec3<f32>, n: vec3<f32>, alpha: f32, u: vec2<f32>) -> vec3<f32> {
-    let tb = rt_basis(n);
-    let vl = vec3<f32>(dot(v, tb[0]), dot(v, tb[1]), dot(v, n));
-    let vs = normalize(vec3<f32>(vl.xy * alpha, vl.z));
-    let phi = 6.2831853 * u.x;
-    let z = (1.0 - u.y) * (1.0 + vs.z) - vs.z;
-    let st = sqrt(clamp(1.0 - z * z, 0.0, 1.0));
-    let hs = vec3<f32>(st * cos(phi), st * sin(phi), z) + vs;
-    let hl = normalize(vec3<f32>(hs.xy * alpha, max(hs.z, 1e-6)));
-    return normalize(tb[0] * hl.x + tb[1] * hl.y + n * hl.z);
-}
-
-// Whether a hit at `p` is the shaded car's own traced copy: not the street, a building, a
-// person, a tree or the water, and inside the car's body box (plus the margin) in its own
-// frame. The box: across, the wheels' pivots plus a tyre's half width and the body's
-// flank (`AG_RT_FLANK_M`); up, from under the wheels to as far over the bounds' centre;
-// along, what the bounds' half diagonal (`AgModel::radius`) leaves of those two. A body
-// without wheels (a box body) takes the bounding sphere. A car beside it in the next lane
-// is outside the box and is reflected.
+// Analytical exit distance past the shaded car's own traced LOD 1 proxy box in car-local
+// space (box extents match `AgModel` wheels + `AG_RT_FLANK_M` + `AG_RT_SELF_MARGIN_M`, with
+// the bottom slab kept slightly above tyre ground contact so downward door/bumper rays still
+// reflect the street right beside the car). Starting `rt_hit` at `tmin = max(0.04, t_exit)`
+// avoids self-hits against the car's own LOD 1 shell in a single BVH traversal while keeping
+// adjacent cars in the next lane, pedestrians, trees, buildings, and asphalt outside the box.
 const AG_RT_FLANK_M: f32 = 0.2;
 
-fn ag_rt_self(p: vec3<f32>, flags: u32, agent: u32) -> bool {
-    let other = RT_HF_STREET | RT_HF_FACADE | RT_HF_PERSON | RT_HF_FOLIAGE | RT_HF_WATER;
-    if ((flags & other) != 0u) {
-        return false;
-    }
+fn ag_rt_self_exit(o: vec3<f32>, d: vec3<f32>, agent: u32) -> f32 {
     let a = ag_agents[agent];
     let md = ag_models[a.model];
-    let q = ag_rotate(vec4<f32>(-a.rot.xyz, a.rot.w), p - a.pos) / max(a.scale, 1e-3) - md.center;
+    let sc = max(a.scale, 1e-3);
+    let iq = vec4<f32>(-a.rot.xyz, a.rot.w);
+    let q = ag_rotate(iq, o - a.pos) / sc - md.center;
+    let qd = ag_rotate(iq, d);
     var hx = 0.0;
     var low = md.center.y;
     for (var i = 0u; i < 4u; i = i + 1u) {
         hx = max(hx, abs(md.wheel[i].x - md.center.x));
         low = min(low, md.wheel[i].y - md.wheel_radius);
     }
+    var bmin: vec3<f32>;
+    var bmax: vec3<f32>;
     if (hx < 0.3 || md.wheel_radius <= 0.0) {
-        return length(q) < md.radius + AG_RT_SELF_MARGIN_M;
+        let r = md.radius + AG_RT_SELF_MARGIN_M;
+        bmin = vec3<f32>(-r, max(-r, low - md.center.y + 0.02), -r);
+        bmax = vec3<f32>(r);
+    } else {
+        let hx0 = hx + AG_RT_FLANK_M;
+        let hy = max(md.center.y - low, 0.3);
+        let hz0 = sqrt(max(md.radius * md.radius - hx0 * hx0 - hy * hy, 0.25));
+        let bx = hx0 + AG_RT_SELF_MARGIN_M;
+        let bz = hz0 + AG_RT_SELF_MARGIN_M;
+        bmin = vec3<f32>(-bx, -(hy - 0.02), -bz);
+        bmax = vec3<f32>(bx, hy + AG_RT_SELF_MARGIN_M, bz);
     }
-    hx = hx + AG_RT_FLANK_M;
-    let hy = max(md.center.y - low, 0.3);
-    let hz = sqrt(max(md.radius * md.radius - hx * hx - hy * hy, 0.25));
-    return all(abs(q) < vec3<f32>(hx, hy, hz) + vec3<f32>(AG_RT_SELF_MARGIN_M));
+    if (any(q <= bmin) || any(q >= bmax)) {
+        return 0.04;
+    }
+    var t_exit = 1e6;
+    if (abs(qd.x) > 1e-5) {
+        t_exit = min(t_exit, (select(bmin.x, bmax.x, qd.x > 0.0) - q.x) / qd.x);
+    }
+    if (abs(qd.y) > 1e-5) {
+        t_exit = min(t_exit, (select(bmin.y, bmax.y, qd.y > 0.0) - q.y) / qd.y);
+    }
+    if (abs(qd.z) > 1e-5) {
+        t_exit = min(t_exit, (select(bmin.z, bmax.z, qd.z > 0.0) - q.z) / qd.z);
+    }
+    return max(t_exit * sc, 0.04);
 }
 
 // Before look_light: the car's layer that mirrors (the lacquer over paint, thin glass, a
-// smooth bare metal), its lobe sampled once and traced; nothing on the rest, past the
-// range, or in a probe face.
+// smooth bare metal), traced once with a SIMD-coherent mirror ray past the car's own OBB;
+// nothing on backfaces (interior window sides seen through the cabin), rougher surfaces,
+// past the range, or in a probe face.
 fn ag_rt_prepare(in: AgOut, g: AgSurf, k: AgCar, paint: bool) {
     ag_rt_mode = 0u;
     if (frame.copy_step.z > 0.5) {
         return;
     }
+    // `agents.rs` renders vehicles with `cull_mode: None`; skip geometric backfaces so
+    // far-side cabin glass viewed through the windshield and hollow undersides never trace.
+    if (dot(g.ng, g.v) <= 0.0) {
+        return;
+    }
     let dist = distance(in.world, look.cam_pos.xyz);
-    let w = 1.0 - smoothstep(AG_RT_FULL_M, AG_RT_END_M, dist);
+    var w = 1.0 - smoothstep(AG_RT_FULL_M, AG_RT_END_M, dist);
     if (w <= 0.0) {
         return;
     }
@@ -119,50 +131,41 @@ fn ag_rt_prepare(in: AgOut, g: AgSurf, k: AgCar, paint: bool) {
     var rough = sky_coat_rough;
     if (paint && sky_coat > 0.0) {
         mode = 1u;
-    } else if (k.glass) {
+        w = w * (1.0 - smoothstep(0.16, 0.30, rough));
+    } else if (k.glass && k.role != AG_ROLE_LENS) {
         mode = 2u;
         rough = g.s.rough;
     } else if ((k.role == AG_ROLE_CHROME || k.role == AG_ROLE_REFLECTOR || k.role == AG_ROLE_WHEEL || k.role == AG_ROLE_BADGE) && g.s.metal > 0.5 && g.s.rough < AG_RT_METAL_ROUGH) {
         mode = 3u;
         nl = g.s.n;
         rough = g.s.rough;
+        w = w * (1.0 - smoothstep(0.10, AG_RT_METAL_ROUGH, rough));
     }
-    if (mode == 0u) {
+    if (mode == 0u || w <= 0.0) {
         return;
     }
     let v = g.v;
-    var ng = g.n;
-    if (dot(ng, v) < 0.0) {
-        ng = -ng;
-    }
+    let ng = g.ng;
     if (dot(nl, v) < 0.0) {
         nl = -nl;
     }
-    let u = rt_rand2(vec2<u32>(in.clip.xy), skyu.flags.y, 0x2c1b3c6du);
-    let a = max(rough * rough, 1e-4);
-    var d = reflect(-v, ag_rt_vndf(v, nl, a, u));
+    // Coherent mirror ray (matching `BLEND_GLASS_RT_HOOK`): preserves SIMD BVH coherence on
+    // Metal RT cores and avoids un-denoised 1-spp forward speckle on curved vehicle panels.
+    var d = reflect(-v, nl);
     // never under the surface it leaves (a sample past the horizon bent back over it)
     let dn = dot(d, ng);
     if (dn < 0.02) {
         d = normalize(d + ng * (0.02 - dn));
     }
     let o = in.world + ng * (AG_RT_BIAS_M + dist * AG_RT_BIAS_PER_M);
-    var tmin = 0.0;
-    var h = RtHit(false, AG_RT_REACH_M, vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0), vec3<f32>(0.0), 0u);
-    for (var i = 0u; i < 3u; i = i + 1u) {
-        h = rt_hit(o, d, tmin, AG_RT_REACH_M);
-        if (!h.hit || !ag_rt_self(o + d * h.t, h.flags, in.agent)) {
-            break;
-        }
-        tmin = h.t + 0.03;
-        h.hit = false;
-    }
+    let tmin = ag_rt_self_exit(o, d, in.agent);
+    let h = rt_hit(o, d, tmin, AG_RT_REACH_M);
     var rad = vec3<f32>(0.0);
     if (h.hit) {
 // sf:RT_REFINE-
-        rad = rt_hit_light(h, o, d, AG_RT_HIT_SKY, 2.0 * AG_RT_REACH_M);
+        rad = rt_hit_light(h, o, d, AG_RT_HIT_SKY, AG_RT_SHADOW_REACH_M);
 // sf:RT_REFINE+
-        rad = rt_hit_light(h, o, d, AG_RT_HIT_SKY, 2.0 * AG_RT_REACH_M, 1.0);
+        rad = rt_hit_light(h, o, d, AG_RT_HIT_SKY, AG_RT_SHADOW_REACH_M, 1.0);
 // sf:end
     }
     let cap = AG_RT_MAX_WHITE / max(look.key.w, 0.15);
