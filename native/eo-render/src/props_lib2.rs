@@ -1500,7 +1500,23 @@ fn cook_boats(out: &mut Out, repo: &std::path::Path, bodies: &[eo_props::boats::
             }
         };
         let material = if g.maps == glbs[0].maps { m } else { boat_material(out, &g, &mut interior_atlases) };
-        add_mesh(&mut out.b, material, &g.positions, &g.normals, &g.uvs, &g.indices);
+        if let Some(glass) = g.glazing {
+            let glass_id = out.materials.len() as u32;
+            out.materials.push(glass);
+            let b = &mut out.b;
+            let base = b.v.len() as u32;
+            for k in 0..g.positions.len() {
+                b.vert(g.positions[k], g.normals[k], g.uvs[k], [255; 3], material);
+            }
+            for (_, first, count) in g.parts.iter().filter(|p| p.0 == "Marine glazing") {
+                for v in &mut b.v[(base + first) as usize..(base + first + count) as usize] { v.material = glass_id; }
+            }
+            for tri in g.indices.chunks_exact(3) {
+                b.tri(b.v[(base + tri[0]) as usize].material == glass_id, base + tri[0], base + tri[1], base + tri[2]);
+            }
+        } else {
+            add_mesh(&mut out.b, material, &g.positions, &g.normals, &g.uvs, &g.indices);
+        }
         let mesh = out.finish();
         let model = &mut out.models[model_id as usize];
         model.meshes[3] = mesh;
@@ -1516,7 +1532,7 @@ pub fn verify_boat_interior(repo: &std::path::Path, model: &eo_props::data::Stre
 
 fn read_boat_interior(repo: &std::path::Path, model: &eo_props::data::StreetProp) -> anyhow::Result<Glb> {
     let glb = read_glb(repo, model)?;
-    anyhow::ensure!(glb.maps[0].is_some() && glb.maps[2].is_some(), "boat interior needs embedded JPEG albedo and metallic-roughness maps");
+    anyhow::ensure!(glb.maps.iter().all(Option::is_some), "boat interior needs embedded albedo, normal and metallic-roughness maps");
     anyhow::ensure!(glb.indices.len() >= 3 && glb.indices.len() % 3 == 0, "boat interior needs indexed triangle geometry");
     anyhow::ensure!(model.triangles.is_none_or(|count| count == (glb.indices.len() / 3) as u64), "boat interior triangle count differs from provenance");
     Ok(glb)

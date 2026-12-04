@@ -102,6 +102,7 @@ pub struct PropMaterial {
 /// Material flags (props_types.wgsl).
 pub const P_TEX: u32 = 1 << 8;
 pub const P_CUT: u32 = 1 << 9;
+pub const P_MARINE_GLASS: u32 = 1 << 28;
 /// The tree basin's level-0 fringe past its cut edge (unit panel; props_draw.wgsl `pr_basin_spill`).
 pub const BASIN_FRINGE: f32 = 0.1;
 pub const P_LENS: u32 = 1 << 10;
@@ -274,6 +275,8 @@ pub(crate) struct Glb {
     /// whose material emits (a luminaire's `lamp_glass`): the glass its lamp
     /// lights. The loader draws them with the rest unless the cook splits them out.
     pub(crate) glow: Vec<(u32, u32)>,
+    /// Marine glazing from the close boat export, including its authored transmission coverage.
+    pub(crate) glazing: Option<PropMaterial>,
     /// Each primitive's material name and its vertices' range (first, count): the signal
     /// models' lenses and pedestrian face are drawn with their own materials.
     pub(crate) parts: Vec<(String, u32, u32)>,
@@ -388,7 +391,7 @@ pub(crate) fn read_glb(repo: &Path, prop: &eo_props::data::StreetProp) -> Result
     let bytes = eo_assets::glb::read_verified(&path, &asset)?;
     let gltf = gltf::Gltf::from_slice(&bytes).map_err(|e| anyhow!("glTF parse: {e}"))?;
     let blob = gltf.blob.as_deref().ok_or_else(|| anyhow!("GLB without a binary chunk"))?;
-    let mut g = Glb { positions: vec![], normals: vec![], uvs: vec![], indices: vec![], maps: [None, None, None], glow: vec![], parts: vec![] };
+    let mut g = Glb { positions: vec![], normals: vec![], uvs: vec![], indices: vec![], maps: [None, None, None], glow: vec![], glazing: None, parts: vec![] };
     let scene = gltf.default_scene().or_else(|| gltf.scenes().next()).ok_or_else(|| anyhow!("no scene"))?;
     let mut stack: Vec<(gltf::Node, glam::Mat4)> = scene.nodes().map(|n| (n, glam::Mat4::IDENTITY)).collect();
     // A v2 file's blended primitives (the shelter's glazing) are left out: this loader draws
@@ -429,7 +432,19 @@ pub(crate) fn read_glb(repo: &Path, prop: &eo_props::data::StreetProp) -> Result
             stack.push((c, m));
         }
     }
-    if let Some(mat) = gltf.materials().next() {
+    if let Some(mat) = gltf.materials().find(|m| m.name() == Some("Marine glazing")) {
+        anyhow::ensure!(mat.alpha_mode() == gltf::material::AlphaMode::Blend, "marine glazing must use blended alpha");
+        let pbr = mat.pbr_metallic_roughness();
+        g.glazing = Some(PropMaterial {
+            base: pbr.base_color_factor(), params: [pbr.roughness_factor(), pbr.metallic_factor(), 1.0, 0.0],
+            flags: crate::authored::F_GLASS | P_CUT | P_MARINE_GLASS,
+            emissive: [0.0; 4], layer: 0, rough_flatten: 0.0, thin_absorption: 0.0,
+        });
+    }
+    let atlas = if g.glazing.is_some() {
+        gltf.materials().find(|mat| mat.name() == Some("BoatAtlas"))
+    } else { gltf.materials().next() };
+    if let Some(mat) = atlas {
         let pbr = mat.pbr_metallic_roughness();
         let tex = [pbr.base_color_texture().map(|t| t.texture()), mat.normal_texture().map(|t| t.texture()), pbr.metallic_roughness_texture().map(|t| t.texture())];
         for (k, t) in tex.into_iter().enumerate() {

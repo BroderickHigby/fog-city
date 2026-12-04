@@ -2559,6 +2559,14 @@ fn pr_cut(in: PrOut) {
     let dlx = dpdx(in.local);
     let dly = dpdy(in.local);
     let inst = pr_instances[in.inst];
+    // The glass and the interior share the existing opaque/cut draw lists. A
+    // Fresnel coverage mask leaves the cabin visible at normal incidence.
+    if ((m.flags & 268435456u) != 0u) {
+        let incidence = abs(dot(normalize(in.normal), normalize(pr.cam.xyz - in.world)));
+        let coverage = mix(m.base.a, 1.0, pow(1.0 - clamp(incidence, 0.0, 1.0), 5.0));
+        if (pr_dither(floor(in.clip.xy)) >= coverage) { discard; }
+        return;
+    }
     var a = 1.0;
 // cr:on+
     if ((m.flags & PR_CROWN) != 0u) {
