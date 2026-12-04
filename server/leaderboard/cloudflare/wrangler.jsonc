@@ -15,6 +15,9 @@
   "triggers": { "crons": ["17 * * * *"] },
   "vars": {
     // The pages that may use the board. Loopback pages (local development) are always allowed.
-    "ALLOWED_ORIGINS": "https://fogcity.fun,https://fog-city-preview.broderickhigby.workers.dev"
+    "ALLOWED_ORIGINS": "https://fogcity.fun,https://fog-city-preview.broderickhigby.workers.dev",
+    // The address mail comes from. daringly.io is verified with the mail provider; change this
+    // to hello@fogcity.fun once fogcity.fun is verified there too.
+    "MAIL_FROM": "Fog City <fogcity@daringly.io>"
   }
 }
