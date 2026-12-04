@@ -422,7 +422,7 @@ async function start() {
   const bakery = addWharfBakery(scene,world);
   const turnaround = addTurnaround(scene,world,{line:true});
   const hydePier = addHydePier(scene,world);
-  addWharfWest(scene, world, hydePier);
+  const wharfWest = addWharfWest(scene, world, hydePier);
   const warehouse = addHaslettWarehouse(scene,world);
   const rowingClubs = addHydeClubs(scene,world);
   const bakeryCourt = addBakeryCourt(scene,world);
@@ -681,6 +681,8 @@ async function start() {
     seconds = 0,
     lastHud = -1,
     finished = false;
+  // The Jefferson Street walkers keep game time (they used page time, so two loads placed them differently).
+  wharfWest.street.crowd.clock = () => seconds;
   let cameraMode = 'chase',
     audioContext,
     bus,
