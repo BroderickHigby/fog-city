@@ -415,23 +415,149 @@
     "bytes": 116969,
     "sha256": "069810bfb13bbc1e4ce41fa570129acec3491eb06d2be11c68192be4d7f693d2"
    },
+   "twin-peaks": {
+    "file": "waterfront/assets/radio/guide/a/twin-peaks.mp3",
+    "seconds": 11.44,
+    "bytes": 137971,
+    "sha256": "a3d460aa422d6ced884230efa910205ab2599a79bdbdbfa5fae2dd8b340ab243"
+   },
+   "sutro-tower": {
+    "file": "waterfront/assets/radio/guide/a/sutro-tower.mp3",
+    "seconds": 12,
+    "bytes": 144867,
+    "sha256": "5a706813bbab2e8e566fd7c22edf98e51ccef94f30446790135f28df6608d065"
+   },
+   "grace-cathedral": {
+    "file": "waterfront/assets/radio/guide/a/grace-cathedral.mp3",
+    "seconds": 10.4,
+    "bytes": 125746,
+    "sha256": "187bc8bac1875503bec874b0dc0a1484dafa86a48674bff73e313d8e7f381257"
+   },
+   "cable-car-powerhouse": {
+    "file": "waterfront/assets/radio/guide/a/cable-car-powerhouse.mp3",
+    "seconds": 8.08,
+    "bytes": 97847,
+    "sha256": "34b76052f4d22a6a9f96ae3e5768c92eb47d3143ce920f47a77fd9d1c67785d1"
+   },
+   "steep-filbert": {
+    "file": "waterfront/assets/radio/guide/a/steep-filbert.mp3",
+    "seconds": 9.36,
+    "bytes": 113207,
+    "sha256": "d1deb8d62921756d856b23b119e4c598e5bc88794df44aa859dafe880c1cf557"
+   },
+   "fillmore-jazz": {
+    "file": "waterfront/assets/radio/guide/a/fillmore-jazz.mp3",
+    "seconds": 8.96,
+    "bytes": 108191,
+    "sha256": "0ea3bce1dc3d6270b7f62ac14f3918ee1dd5d8cc3f8f675b8b0ee53e1ef5b87b"
+   },
+   "south-park": {
+    "file": "waterfront/assets/radio/guide/a/south-park.mp3",
+    "seconds": 10.24,
+    "bytes": 123551,
+    "sha256": "f96a40bc81302557c35a11c40ff1694b013f94fe04dfc9147288d19f3b403a81"
+   },
+   "un-charter": {
+    "file": "waterfront/assets/radio/guide/a/un-charter.mp3",
+    "seconds": 10.72,
+    "bytes": 129507,
+    "sha256": "87375bdcde3a0d643754c1cf2db397926f937211705c30a897022249d71a8967"
+   },
+   "living-roof": {
+    "file": "waterfront/assets/radio/guide/a/living-roof.mp3",
+    "seconds": 7.36,
+    "bytes": 89070,
+    "sha256": "66df715ab7191ef8b1d9598891f3f6a98e2ca5bd61fff66a0121b14ba3f5d0e3"
+   },
+   "tiled-steps": {
+    "file": "waterfront/assets/radio/guide/a/tiled-steps.mp3",
+    "seconds": 10,
+    "bytes": 120730,
+    "sha256": "9327340c1091a4c6e19a68e28cc981cd9fce42be57020dd68fd7d5c07247af16"
+   },
+   "twin-peaks-tunnel": {
+    "file": "waterfront/assets/radio/guide/a/twin-peaks-tunnel.mp3",
+    "seconds": 10.56,
+    "bytes": 127627,
+    "sha256": "17e416114121ebf5cb5112e6d42ddc489e44ef66829f0bf7e3a8aaa6f0f30db4"
+   },
+   "mount-davidson": {
+    "file": "waterfront/assets/radio/guide/a/mount-davidson.mp3",
+    "seconds": 10.48,
+    "bytes": 126686,
+    "sha256": "ecb289e34327ae695dbb3399a8796e981b62bae9730ce6a805dabc0195fe19fa"
+   },
+   "candlestick": {
+    "file": "waterfront/assets/radio/guide/a/candlestick.mp3",
+    "seconds": 10.16,
+    "bytes": 122611,
+    "sha256": "c519dd73101003aa1a96b85bec927b8c29cbb727f9635a9444c3971f3d9a6908"
+   },
+   "sutro-baths": {
+    "file": "waterfront/assets/radio/guide/a/sutro-baths.mp3",
+    "seconds": 12.96,
+    "bytes": 156466,
+    "sha256": "3fdb799d86e841df3192d7f11452fe56862a74d0926a886e282be98b2457fcab"
+   },
+   "old-mint": {
+    "file": "waterfront/assets/radio/guide/a/old-mint.mp3",
+    "seconds": 9.28,
+    "bytes": 112267,
+    "sha256": "55d9e7ccfdb21c6574d4a619d3e26ee38c3158293c552441a4ea5fba79192b78"
+   },
+   "buried-ship": {
+    "file": "waterfront/assets/radio/guide/a/buried-ship.mp3",
+    "seconds": 9.52,
+    "bytes": 115088,
+    "sha256": "4326bbd18a4d8f4116564e25d204921cf26d714dd291fb81375756f785951a82"
+   },
+   "octagon-house": {
+    "file": "waterfront/assets/radio/guide/a/octagon-house.mp3",
+    "seconds": 8.88,
+    "bytes": 107251,
+    "sha256": "905fb579992981a581ad85bf9cf7fc9a540c0997c55b30f07ee90553b0c04b3f"
+   },
+   "balmy-alley": {
+    "file": "waterfront/assets/radio/guide/a/balmy-alley.mp3",
+    "seconds": 11.2,
+    "bytes": 135150,
+    "sha256": "665ada84415f69f2d5a90468f180aac533e8a3b1d84b2b93dc9f2667efa7399b"
+   },
+   "buena-vista": {
+    "file": "waterfront/assets/radio/guide/a/buena-vista.mp3",
+    "seconds": 9.68,
+    "bytes": 116969,
+    "sha256": "e1d6268e9fbcb5e6ad86a1284776096d7af3f516d7e48764a7089e919c16436a"
+   },
+   "stern-grove": {
+    "file": "waterfront/assets/radio/guide/a/stern-grove.mp3",
+    "seconds": 8.24,
+    "bytes": 99728,
+    "sha256": "f31793395783b2c08feae9f76da5d818c61b7b366b2471d1902b3c44e2862809"
+   },
+   "treasure-island": {
+    "file": "waterfront/assets/radio/guide/a/treasure-island.mp3",
+    "seconds": 10.72,
+    "bytes": 129507,
+    "sha256": "277e11b7f6b4fecbb3a88a4a1d940204bd24d451434e8d6cc58f3f94c5f1f9ae"
+   },
    "ident-1": {
     "file": "waterfront/assets/radio/guide/a/ident-1.mp3",
-    "seconds": 7.6,
-    "bytes": 91891,
-    "sha256": "bb8776fbf6b071ce33bab6e2b8bdf70d8912b0f9240ee5248aa666969b0806ca"
+    "seconds": 4.32,
+    "bytes": 52707,
+    "sha256": "5a8c2a379dbc439ff8284af0d977db47e43d2cbc6da94ce85698063f468b8bdc"
    },
    "ident-2": {
     "file": "waterfront/assets/radio/guide/a/ident-2.mp3",
-    "seconds": 6.64,
-    "bytes": 80606,
-    "sha256": "da68a8e3683d93e0833b1b272cadf820ae720e57bb052555df4bb264b15cdfd8"
+    "seconds": 5.76,
+    "bytes": 69948,
+    "sha256": "dc41d5aa96d5ad0daa46ef43ff9ee10e84b1fd31ec1f5c0f55d052f1079a3abf"
    },
    "ident-3": {
     "file": "waterfront/assets/radio/guide/a/ident-3.mp3",
-    "seconds": 5.52,
-    "bytes": 67127,
-    "sha256": "ced14817973cc0ed855975fe4ee13371720050ec077109ddc26c6cd90a7742b7"
+    "seconds": 4.72,
+    "bytes": 57409,
+    "sha256": "e7a8985ce83450edc080ebe0454a3ce551d78527478a021048c187de15aaeb06"
    },
    "fog-1": {
     "file": "waterfront/assets/radio/guide/a/fog-1.mp3",
@@ -495,9 +621,9 @@
    },
    "quiet-2": {
     "file": "waterfront/assets/radio/guide/a/quiet-2.mp3",
-    "seconds": 5.76,
-    "bytes": 69948,
-    "sha256": "58e5fb35e7ae7a5dbd1cb92273c98cc8a643b8badce0b13fc8b1d7a715fecdee"
+    "seconds": 4.16,
+    "bytes": 50827,
+    "sha256": "d3c40aa6cbab18612b159150ef2c3b217925c5d54f54e0a775362a13f8c4daf2"
    },
    "quiet-3": {
     "file": "waterfront/assets/radio/guide/a/quiet-3.mp3",
@@ -909,23 +1035,149 @@
     "bytes": 109445,
     "sha256": "c23442147cac3d805f1d47a72dbbef8c72e98ea18b88ac54d86d3fc83b91a770"
    },
+   "twin-peaks": {
+    "file": "waterfront/assets/radio/guide/b/twin-peaks.mp3",
+    "seconds": 11.12,
+    "bytes": 134209,
+    "sha256": "2ab8be081e138c99cb94caf0b2644bae99ba68a40fed1ddfbf08c7a94a597012"
+   },
+   "sutro-tower": {
+    "file": "waterfront/assets/radio/guide/b/sutro-tower.mp3",
+    "seconds": 11.12,
+    "bytes": 134209,
+    "sha256": "fdce68fad4256367274f1590caca8dd4838a1feb707e28307f8716795bc92a31"
+   },
+   "grace-cathedral": {
+    "file": "waterfront/assets/radio/guide/b/grace-cathedral.mp3",
+    "seconds": 10.08,
+    "bytes": 121671,
+    "sha256": "0ff308c98c9d7476b8791b55e00b4ccb7e20681598f68ea23844422df1200694"
+   },
+   "cable-car-powerhouse": {
+    "file": "waterfront/assets/radio/guide/b/cable-car-powerhouse.mp3",
+    "seconds": 7.84,
+    "bytes": 95026,
+    "sha256": "a2c19c0fc7ac0f75fedb68931cbf56bee061e197ad84400f97642483e558e39e"
+   },
+   "steep-filbert": {
+    "file": "waterfront/assets/radio/guide/b/steep-filbert.mp3",
+    "seconds": 9.04,
+    "bytes": 109445,
+    "sha256": "f7e283bdcb80d9026b6e3fd1ad321c4d95b12014f6d24ea897f3b5e26702af19"
+   },
+   "fillmore-jazz": {
+    "file": "waterfront/assets/radio/guide/b/fillmore-jazz.mp3",
+    "seconds": 8.64,
+    "bytes": 104430,
+    "sha256": "450f50c2b6326077a13ac1706bb3d2e1279ef6d9868957e6403410651c85e990"
+   },
+   "south-park": {
+    "file": "waterfront/assets/radio/guide/b/south-park.mp3",
+    "seconds": 9.68,
+    "bytes": 116969,
+    "sha256": "8453753a275465a664d3193438a20a236c837a8c548547cb0e74734ca79eb937"
+   },
+   "un-charter": {
+    "file": "waterfront/assets/radio/guide/b/un-charter.mp3",
+    "seconds": 10.32,
+    "bytes": 124805,
+    "sha256": "9b1ce68dc031cbc56409b50e602978f9e80797fde3858c1fe158e93a9d7a9e19"
+   },
+   "living-roof": {
+    "file": "waterfront/assets/radio/guide/b/living-roof.mp3",
+    "seconds": 7.04,
+    "bytes": 85308,
+    "sha256": "4102dc44d74ea63e141a8f868d522e392350ed67afba59bf45786b122dd5bf35"
+   },
+   "tiled-steps": {
+    "file": "waterfront/assets/radio/guide/b/tiled-steps.mp3",
+    "seconds": 9.52,
+    "bytes": 115088,
+    "sha256": "38d10b1fcf6acb99d4ed779e0e289787e7056969e2acccc002984db320199f0d"
+   },
+   "twin-peaks-tunnel": {
+    "file": "waterfront/assets/radio/guide/b/twin-peaks-tunnel.mp3",
+    "seconds": 9.6,
+    "bytes": 116028,
+    "sha256": "bb585fcc787c1cd94604135049a6d4b224f277d272128c57e44c192086de4291"
+   },
+   "mount-davidson": {
+    "file": "waterfront/assets/radio/guide/b/mount-davidson.mp3",
+    "seconds": 10.16,
+    "bytes": 122611,
+    "sha256": "5a4043ee101973dc418b9f095e7fbd099841c81bfc14487e0318051ca9983167"
+   },
+   "candlestick": {
+    "file": "waterfront/assets/radio/guide/b/candlestick.mp3",
+    "seconds": 9.68,
+    "bytes": 116969,
+    "sha256": "c9d0a66295c0836157ef2f82573b41a128b627539996e1d4804254d2c0441b91"
+   },
+   "sutro-baths": {
+    "file": "waterfront/assets/radio/guide/b/sutro-baths.mp3",
+    "seconds": 12.32,
+    "bytes": 148629,
+    "sha256": "0384ff41b2ac9e5c87588827f223b2cc77a16fc563beaab594b4e021bd0a3b2a"
+   },
+   "old-mint": {
+    "file": "waterfront/assets/radio/guide/b/old-mint.mp3",
+    "seconds": 8.96,
+    "bytes": 108191,
+    "sha256": "5f317be7b445dd84c22d359a8015af423f4a7115992b15516b656a6af4dba6c5"
+   },
+   "buried-ship": {
+    "file": "waterfront/assets/radio/guide/b/buried-ship.mp3",
+    "seconds": 9.44,
+    "bytes": 114147,
+    "sha256": "0e8fc2611999d522bea6634360f1129e00e7d56edb93d61ceed918f7f30c33b8"
+   },
+   "octagon-house": {
+    "file": "waterfront/assets/radio/guide/b/octagon-house.mp3",
+    "seconds": 8.24,
+    "bytes": 99728,
+    "sha256": "c70e8917a4afe295e7e8d6cf2f47ffa69ea50a25f9750a74840817bf916c61ef"
+   },
+   "balmy-alley": {
+    "file": "waterfront/assets/radio/guide/b/balmy-alley.mp3",
+    "seconds": 10.72,
+    "bytes": 129507,
+    "sha256": "126acc380ee892c70141987062f75210cebe4a71c937fe851d9d61c4d3e97e44"
+   },
+   "buena-vista": {
+    "file": "waterfront/assets/radio/guide/b/buena-vista.mp3",
+    "seconds": 9.36,
+    "bytes": 113207,
+    "sha256": "ce722d2b85c9c342c3e9606c300be3acd2e046831447a83bf45b138b867e4a28"
+   },
+   "stern-grove": {
+    "file": "waterfront/assets/radio/guide/b/stern-grove.mp3",
+    "seconds": 7.84,
+    "bytes": 95026,
+    "sha256": "4d090b2e07a1f6790a6da6d1b947d4f0d6d90f57d0d2ed8c9afaa92afdb82301"
+   },
+   "treasure-island": {
+    "file": "waterfront/assets/radio/guide/b/treasure-island.mp3",
+    "seconds": 10,
+    "bytes": 120730,
+    "sha256": "55bafdb3560141c24db690980efefb598c7e26cc52b9bf01606ebc0cb9167cec"
+   },
    "ident-1": {
     "file": "waterfront/assets/radio/guide/b/ident-1.mp3",
-    "seconds": 7.28,
-    "bytes": 88129,
-    "sha256": "673452afe4028d0f6fbd6f735f39017194898c99c0145e032c7c8a06fcf0b2b9"
+    "seconds": 3.84,
+    "bytes": 46751,
+    "sha256": "47cc1e1c318e2b3e3ecc5a399277e250d21e93300b8ea8a873792baf5fba4df4"
    },
    "ident-2": {
     "file": "waterfront/assets/radio/guide/b/ident-2.mp3",
-    "seconds": 6.08,
-    "bytes": 73710,
-    "sha256": "116b5818bdb6b071d3061ed3e598aadafca9eef1f75ad209fe274ae88c671824"
+    "seconds": 5.52,
+    "bytes": 67127,
+    "sha256": "50f8b9b0ba1b5ed53c02c6a753a38477ceae4c84d00572d816841e8cf70165da"
    },
    "ident-3": {
     "file": "waterfront/assets/radio/guide/b/ident-3.mp3",
-    "seconds": 5.12,
-    "bytes": 62111,
-    "sha256": "bc6e1659ee798d05c895f4958bb181499e59d2b182d89379dde96fac36ddc22b"
+    "seconds": 4.48,
+    "bytes": 54588,
+    "sha256": "92dc9d9e2431bdf8a5b9292a18328e2813e6eb9c3be0536c16c6a73f14bba997"
    },
    "fog-1": {
     "file": "waterfront/assets/radio/guide/b/fog-1.mp3",
@@ -989,9 +1241,9 @@
    },
    "quiet-2": {
     "file": "waterfront/assets/radio/guide/b/quiet-2.mp3",
-    "seconds": 5.44,
-    "bytes": 66187,
-    "sha256": "196cd82b5100bf87004b03b08873312ccac2bfd35be4bd6bc90d60eff0b4f636"
+    "seconds": 4,
+    "bytes": 48946,
+    "sha256": "ee0a5d46f0861f56e1adda463e381bd3ba64acd31bb916dec8aade018b1825de"
    },
    "quiet-3": {
     "file": "waterfront/assets/radio/guide/b/quiet-3.mp3",
