@@ -12,6 +12,7 @@ import { benchSites, LAYER_KINDS } from './street-furniture-kit/placements.mjs';
 import { createTrailLife } from './marina-trail/view.js';
 import * as T from 'three';
 import { trackLoads } from './load-time/index.js';
+import './load-time/timings.js'; // (what the wait before the menu is made of, measured in the player's browser)
 import { bindStartMenu, fillControlGuide } from './start-menu.js';
 import { startAudioContext } from './audio-start.mjs';
 import { attachMenuClean } from './menu-clean/index.js';

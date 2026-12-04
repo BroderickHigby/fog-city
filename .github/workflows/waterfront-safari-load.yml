@@ -1,0 +1,43 @@
+name: Waterfront Safari load
+# One measured load of the built game in real Safari on a hosted Mac: how long the start menu takes,
+# how much of that is shader compiling and main-thread work, and Safari's memory. Read-only: it
+# publishes nothing. The numbers are in the job log and the uploaded artifact.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/project-thread-ht6v6w']
+
+concurrency:
+  group: waterfront-safari-load-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  safari:
+    name: Load the game in Safari
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:waterfront "$RUNNER_TEMP/site"
+      - name: Let safaridriver drive Safari
+        run: |
+          sw_vers
+          system_profiler SPDisplaysDataType | head -20 || true
+          sudo safaridriver --enable
+      - name: Load the game in Safari
+        run: node scripts/qa/waterfront/safari-load.mjs "$RUNNER_TEMP/site" "$RUNNER_TEMP/safari-load" 2
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: safari-load
+          path: ${{ runner.temp }}/safari-load
+          if-no-files-found: ignore

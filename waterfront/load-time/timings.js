@@ -1,0 +1,133 @@
+// What the wait before the start menu is made of, measured in the player's own browser (2026-12-04).
+//
+// The load was tuned on Chromium with a software renderer, which says little about Safari on a Mac:
+// there a shader program is translated and compiled for Metal, and nobody had a number for it. This
+// module measures one load and reports it once, so the next change is chosen from what players get:
+//   playableMs   page opened -> the start menu answers (body.city-ready)
+//   blockedMs    of that, how long the main thread was busy (gaps between 20 ms timers)
+//   shaderMs     of that, time inside the WebGL calls that compile and link shader programs
+//   programs     shader programs linked
+//   transferMB   bytes downloaded (0 for a file the browser had cached), requests, lastResponseMs
+//   settledMs    the city round the start is complete (air-perf/ready.js), when that comes within 90 s
+// One `load_timing` event goes to analytics at playable (waterfront/analytics.mjs: anonymous, and off on
+// this machine and in automated browsers), and `window.__fcLoad.info()` has the same numbers for the
+// repo's checks (scripts/qa/waterfront/safari-load.mjs). Off with ?loadTimings=0.
+import { track } from '../analytics.mjs';
+
+export const BEAT_MS = 20;
+/** A timer this late was held up by work on the main thread (a late timer in a hidden tab is not counted). */
+export const LATE_MS = 30;
+const SETTLE_WATCH_MS = 90000;
+
+/** Sum what was downloaded up to `untilMs` from PerformanceResourceTiming entries. Pure. */
+export function summarizeDownloads(entries, untilMs = Infinity) {
+  let requests = 0, transfer = 0, body = 0, last = 0, cached = 0;
+  for (const e of entries) {
+    if (!(e.responseEnd > 0) || e.responseEnd > untilMs) continue;
+    requests++;
+    transfer += e.transferSize || 0;
+    body += e.encodedBodySize || 0;
+    if (!e.transferSize && e.encodedBodySize) cached++;
+    last = Math.max(last, e.responseEnd);
+  }
+  const mb = (n) => Math.round(n / 1e5) / 10;
+  return { requests, cached, transferMB: mb(transfer), bodyMB: mb(body), lastResponseMs: Math.round(last) };
+}
+
+/** Counts main-thread stalls from timer beats: beat(t) once per timer, with the time it ran. Pure. */
+export function createStallMeter({ beatMs = BEAT_MS, lateMs = LATE_MS } = {}) {
+  let last = null, blocked = 0, longest = 0;
+  return {
+    beat(t, hidden = false) {
+      if (last !== null && !hidden) {
+        const late = t - last - beatMs;
+        if (late > lateMs) { blocked += late; longest = Math.max(longest, late); }
+      }
+      last = t;
+    },
+    info: () => ({ blockedMs: Math.round(blocked), longestBlockMs: Math.round(longest) }),
+  };
+}
+
+const SHADER_CALLS = ['compileShader', 'linkProgram', 'getProgramParameter', 'getShaderParameter', 'getProgramInfoLog', 'getShaderInfoLog'];
+
+/** Time the context's compile and link calls. Returns { info, restore }. */
+export function timeShaderCalls(proto, now = () => performance.now()) {
+  const stats = { programs: 0, shaderMs: 0, longestShaderMs: 0 };
+  const plain = new Map();
+  for (const name of SHADER_CALLS) {
+    const call = proto?.[name];
+    if (typeof call !== 'function') continue;
+    plain.set(name, call);
+    proto[name] = function (...args) {
+      const t0 = now();
+      try { return call.apply(this, args); } finally {
+        const ms = now() - t0;
+        stats.shaderMs += ms;
+        if (ms > stats.longestShaderMs) stats.longestShaderMs = ms;
+        if (name === 'linkProgram') stats.programs++;
+      }
+    };
+  }
+  return {
+    info: () => ({ programs: stats.programs, shaderMs: Math.round(stats.shaderMs), longestShaderMs: Math.round(stats.longestShaderMs) }),
+    restore() { for (const [name, call] of plain) proto[name] = call; plain.clear(); },
+  };
+}
+
+function install() {
+  const params = new URLSearchParams(location.search);
+  if (params.get('loadTimings') === '0') return;
+  const startedMs = Math.round(performance.now());
+  try { performance.setResourceTimingBufferSize?.(1500); } catch { /* the default buffer */ }
+  const stalls = createStallMeter();
+  const shaders = [globalThis.WebGL2RenderingContext, globalThis.WebGLRenderingContext].filter(Boolean).map((C) => timeShaderCalls(C.prototype));
+  const shaderInfo = () => shaders.reduce((a, s) => { const i = s.info(); return { programs: a.programs + i.programs, shaderMs: a.shaderMs + i.shaderMs, longestShaderMs: Math.max(a.longestShaderMs, i.longestShaderMs) }; }, { programs: 0, shaderMs: 0, longestShaderMs: 0 });
+  let hiddenSeen = document.hidden, done = false;
+  const tick = () => {
+    if (done) return;
+    if (document.hidden) hiddenSeen = true;
+    stalls.beat(performance.now(), document.hidden);
+    setTimeout(tick, BEAT_MS);
+  };
+  setTimeout(tick, BEAT_MS);
+  let playable = null, settled = null;
+  const paint = () => Math.round(performance.getEntriesByName?.('first-contentful-paint')[0]?.startTime ?? 0) || null;
+  const snapshot = (untilMs) => ({
+    startedMs, firstPaintMs: paint(), ...stalls.info(), ...shaderInfo(),
+    ...summarizeDownloads(performance.getEntriesByType?.('resource') ?? [], untilMs),
+    hidden: hiddenSeen, quality: globalThis.__airPerf?.info?.().level ?? null,
+  });
+  window.__fcLoad = { info: () => ({ playable, settled, now: snapshot(Infinity) }) };
+  const finish = () => { done = true; for (const s of shaders) s.restore(); };
+  const watchSettled = () => {
+    const t0 = performance.now();
+    const poll = () => {
+      let ready = false;
+      try { ready = Boolean(globalThis.__airPerf?.info?.().ready?.cityReady); } catch { ready = false; }
+      if (ready) {
+        const ms = Math.round(performance.now());
+        settled = { settledMs: ms, ...snapshot(ms) };
+        track('load_settled', { settledMs: ms, sincePlayableMs: ms - playable.playableMs, blockedMs: settled.blockedMs, shaderMs: settled.shaderMs, programs: settled.programs, transferMB: settled.transferMB, hidden: settled.hidden });
+        return finish();
+      }
+      if (performance.now() - t0 > SETTLE_WATCH_MS) return finish();
+      setTimeout(poll, 500);
+    };
+    poll();
+  };
+  const onPlayable = () => {
+    const ms = Math.round(performance.now());
+    playable = { playableMs: ms, ...snapshot(ms) };
+    track('load_timing', playable);
+    watchSettled();
+  };
+  if (document.body?.classList.contains('city-ready')) return onPlayable();
+  const watch = new MutationObserver(() => { if (document.body.classList.contains('city-ready')) { watch.disconnect(); onPlayable(); } });
+  const begin = () => watch.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  if (document.body) begin(); else document.addEventListener('DOMContentLoaded', begin, { once: true });
+}
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  try { install(); } catch { /* measuring never breaks the game */ }
+}
