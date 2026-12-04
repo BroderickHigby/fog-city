@@ -1927,7 +1927,11 @@ impl Feeder {
             if let Some((model, _)) = self.citizen_person_model(&lib, driver.citizen, driver.avatar) {
                 let shape = eo_sim::rng::keyed_random(&format!("citizen-{}", driver.citizen), "civilian-height") * 2.0 - 1.0;
                 let scale = ((1.0 + 0.04 * shape) * eo_data::groundscale::people()) as f32;
-                if let Some(mut body) = crate::occupants::seated(&lib, &driver.car, model, scale) {
+                // Above this distance the hand movement is too small to resolve. Retain
+                // the driver's identity and the neutral seated frame.
+                let mut car = driver.car;
+                if driver.distance > 12.0 * 12.0 { car.steer = 0.0; }
+                if let Some(mut body) = crate::occupants::seated(&lib, &car, model, scale) {
                     body.clip = crate::occupants::CABIN_CLIP;
                     body.flags = driver.car.flags & (crate::AGENT_IN_BORE | (crate::BORE_DEPTH_MAX_Q << crate::BORE_DEPTH_SHIFT));
                     out.push(body);

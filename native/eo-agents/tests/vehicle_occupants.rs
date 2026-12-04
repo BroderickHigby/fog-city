@@ -89,18 +89,38 @@ fn every_driver_fits_below_the_sedan_roof_and_above_the_floor() {
 }
 
 #[test]
-fn pilots_reach_both_rendered_boat_wheels() {
+fn pilots_reach_all_three_rendered_boat_wheels() {
     let Some(lib) = library() else { return };
     for &model in &lib.meta.people_models {
         let mut person = GpuAgent { model, rot: glam::Quat::IDENTITY.to_array(), scale: 1., ..Default::default() };
-        for (fishing, centre) in [(false, Vec3::new(-0.04, 0.845, 0.590)), (true, Vec3::new(0.0, 1.015, 0.537))] {
-            assert!((Posture::Helm { fishing }).apply(&lib, &mut person));
+        for (pose, centre, side, up) in [
+            (Posture::Helm { fishing: false }, Vec3::new(-0.04, 0.845, 0.590), 0.145, 0.085),
+            (Posture::Helm { fishing: true }, Vec3::new(0.0, 1.015, 0.537), 0.145, 0.085),
+            (Posture::TakeCockpit(1.0), Vec3::new(0.0, 0.842, 0.540), 0.34, 0.35),
+        ] {
+            assert!(pose.apply(&lib, &mut person));
             for (sign, hand) in [(1.0, "Bip01 L Hand"), (-1.0, "Bip01 R Hand")] {
                 let actual = rig::joint_at(&lib, &person, joint(hand)).unwrap();
-                let grip = centre + Vec3::new(sign * 0.145, 0.085, -0.065);
-                assert!(actual.distance(grip) < 0.035, "{model} {hand} fishing={fishing}: {actual:?} needs {grip:?}");
+                let grip = centre + Vec3::new(sign * side, up, -0.065);
+                assert!(actual.distance(grip) < 0.035, "{model} {hand} {pose:?}: {actual:?} needs {grip:?}");
             }
         }
+    }
+}
+
+#[test]
+fn steering_moves_both_driver_hands_around_the_wheel() {
+    let Some(lib) = library() else { return };
+    let model = lib.meta.player_model;
+    let mut car = GpuAgent { model: lib.model("sedan").unwrap(), rot: glam::Quat::IDENTITY.to_array(), scale: 1., ..Default::default() };
+    let poses = [-0.34, 0.0, 0.34].map(|angle| {
+        car.steer = angle;
+        eo_agents::occupants::seated(&lib, &car, model, 1.0).unwrap()
+    });
+    for (hand, sign) in [("Bip01 L Hand", 1.0), ("Bip01 R Hand", -1.0)] {
+        let [left, straight, right] = poses.map(|p| rig::joint_at(&lib, &p, joint(hand)).unwrap());
+        assert!(sign * (left.y - straight.y) > 0.065 && sign * (straight.y - right.y) > 0.065,
+                "{hand}: {left:?}, {straight:?}, {right:?}");
     }
 }
 
