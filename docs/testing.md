@@ -364,12 +364,14 @@ On every pull request and every push to main, on Ubuntu with Node 22 and pnpm (v
 `package.json`), with the pnpm store and Playwright browsers cached: check out (tiles are in
 plain git), `pnpm install --frozen-lockfile`, typecheck, unit tests, `pnpm build` (the static
 web build; it fails if the build breaks the host's limits), Playwright browsers with system
-dependencies, `pnpm e2e` (with `E2E_REQUIRE` from the repository variable), then `pnpm shots`
+dependencies. A second job runs `pnpm e2e` (with `E2E_REQUIRE` from the repository variable)
+split by spec file over four runners at once (`--shard=N/4`, `fail-fast: false`): as one job
+the browser suite outgrew a 90-minute limit on 2026-12-04. The first shard then runs `pnpm shots`
 (informational: it never fails CI. Playwright's 9-minute `--global-timeout` stops it before
 the step's 12-minute backstop, because a step that reaches its own `timeout-minutes` fails
 the job even under `continue-on-error`). Each check runs whenever install succeeded, so one
 failure does not hide another. `test-results/` (Playwright artefacts and HTML report,
-`perf.json`, `shots/`) is uploaded as an artifact for 14 days. With `CI` set, `test.only` fails the run. The workflow has passed `actionlint` and
+`perf.json`, `shots/`) is uploaded as one artifact per shard for 14 days. With `CI` set, `test.only` fails the run. The workflow has passed `actionlint` and
 its commands have run locally with `CI=true`; its first run on GitHub's runners happens on
 the first push.
 
