@@ -310,9 +310,10 @@ describe("harness wiring", () => {
     }
     // Every pull request runs CI; a push runs it again only on main.
     expect(ci).toMatch(/on:\s*\n(?:\s*#[^\n]*\n)*\s+push:\s*\n\s+branches: \[main\]\s*\n\s+pull_request:/);
-    // Failures retain their traces and reach artifact upload without spending time on later
-    // browser tests or informational screenshots. A successful run still exercises every spec.
-    expect(ci).toMatch(/\n\s+run: pnpm e2e --max-failures=1\n/);
+    // Every spec runs on every run. Stopping at the first failure (--max-failures=1, until
+    // 2026-12-04) hid 68 browser tests behind one failure for five weeks.
+    expect(ci).toMatch(/\n\s+run: pnpm e2e\n/);
+    expect(ci).not.toContain("--max-failures");
     // The informational screenshots can never fail or cancel the job. A step that reaches its
     // timeout-minutes fails the job even under continue-on-error, so Playwright's global timeout
     // must end the captures a minute or more before that backstop, and the exit status is ignored.
