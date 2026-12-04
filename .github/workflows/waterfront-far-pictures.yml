@@ -4,8 +4,6 @@ name: Waterfront far pictures
 # Read-only: it publishes nothing. The numbers are in the job log.
 on:
   workflow_dispatch:
-  push:
-    branches: ['claude/project-thread-ht6v6w']
 
 concurrency:
   group: waterfront-far-pictures-${{ github.ref }}
