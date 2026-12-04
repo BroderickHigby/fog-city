@@ -438,7 +438,8 @@ test('open-cab riders clear the closed beltline and hand off into the curbside b
   seats.dispose();
 });
 
-test('report', () => {
+// (not a test: write the measured numbers when asked, and free the models)
+test.after(() => {
   if (process.env.BOARDING_REPORT) fs.writeFileSync(process.env.BOARDING_REPORT, JSON.stringify(results, null, 1));
   occupants.dispose();
 });

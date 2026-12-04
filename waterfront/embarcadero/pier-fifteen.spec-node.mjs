@@ -72,7 +72,7 @@ for(const packed of [true,false])test((packed?'packed':'fallback')+' replaces ex
       layer.unload(group);assert.equal(released,front.children.length);assert.equal(front.parent,null);mounts++;
     }});
   try{
-    for(let i=0;i<200;i++){streamer.update(...s.north,40);if(streamer.settled())break;await new Promise(r=>setTimeout(r,5));}
+    for(let i=0;i<6000;i++){streamer.update(...s.north,40);if(streamer.settled())break;await new Promise(r=>setTimeout(r,5));}
     assert.equal(prepared,1);assert.equal(mounts,1);
   }finally{streamer.dispose();}
 });

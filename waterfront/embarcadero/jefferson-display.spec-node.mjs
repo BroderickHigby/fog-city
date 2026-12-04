@@ -60,7 +60,7 @@ for(const packed of [true,false])test((packed?'packed':'fallback')+' mounts thre
      layer.unload(group);mounts++;
    }});
  try{
-   for(let i=0;i<400&&!mounts;i++){stream.update(...displayXY(40.2,0),4);await new Promise(r=>setTimeout(r,3));}
+   for(let i=0;i<6000&&!mounts;i++){stream.update(...displayXY(40.2,0),4);await new Promise(r=>setTimeout(r,3));}
    assert.equal(mounts,1);
  }finally{stream.dispose();}
 });

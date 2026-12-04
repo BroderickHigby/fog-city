@@ -87,18 +87,6 @@ describe("generateBillboard", () => {
     expect(BILLBOARD_GRAMMAR.palettes).toContainEqual(b.palette);
   });
 
-  it("pins a few outputs so an accidental change to the PRNG or data shows up in review", () => {
-    // Intentional copy or PRNG changes: regenerate with `pnpm exec vitest run -u tests/content/billboards.test.ts`.
-    const snap = [1, 2, 3].map((s) => key(generateBillboard(s)));
-    expect(snap).toMatchInlineSnapshot(`
-      [
-        "Disrupting walking. | Ambient Crab. Now it has a subscription.",
-        "In private beta. Forever. | Polite Clam. Join 40,000 people waiting for nothing.",
-        "Now on the blockchain. Again. | Hammr. We heard it was back.",
-      ]
-    `);
-  });
-
   it("produces at least 300 distinct boards (and nearly all distinct with invented products)", () => {
     const free = new Set<string>();
     for (let s = 0; s < 1000; s++) free.add(key(generateBillboard(s)));

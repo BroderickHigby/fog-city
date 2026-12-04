@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createInitialState, step } from "../../src/sim/index.ts";
 import { RUNWAY_START_EVENT, createRunwaySystem } from "../../src/sim/runway-run/index.ts";
 import { arrowTransform, bindRunwaySender, clearRunwayRun, formatRaised, formatRunway, quitRunwayRun, runwayView, startRunwayRun } from "../../src/ui/runway.ts";
+import { RUNWAY_INVESTORS } from "../../src/content/runwayInvestors.ts";
 import { gridCity } from "../sim/fixtures.ts";
 
 describe("Runway Run formats", () => {
@@ -28,9 +29,14 @@ describe("runwayView", () => {
     expect(v.phase).toBe("running");
     expect(v.canStart).toBe(false);
     expect(v.runwayS).toBe(90);
-    expect(v.investor?.name).toBeTruthy();
-    expect(v.targetM).toBeGreaterThan(0);
-    expect(Math.abs(v.targetTurn!)).toBeLessThanOrEqual(Math.PI);
+    expect(RUNWAY_INVESTORS.map((i) => i.name)).toContain(v.investor?.name);
+    // The car sits at the origin facing north (-z), so the distance and the turn follow from the
+    // target alone: east of the car is a turn to the right, south of it is behind.
+    const { x, z } = v.target!, d = Math.hypot(x, z);
+    expect(d).toBeGreaterThan(10);
+    expect(v.targetM).toBe(Math.round(d));
+    expect(Math.sin(v.targetTurn!)).toBeCloseTo(x / d, 9);
+    expect(Math.cos(v.targetTurn!)).toBeCloseTo(-z / d, 9);
   });
 });
 
