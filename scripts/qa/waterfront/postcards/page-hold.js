@@ -43,10 +43,27 @@
   };
 
   let timeHeld = false;
-  const holdShaderTime = () => import('/src/render/materials.ts').then(({ fcUniforms }) => {
-    Object.defineProperty(fcUniforms.fcTime, 'value', { configurable: true, get: () => 60, set() {} });
-    timeHeld = true;
-  }).catch(() => {});
+  const fixTime = (uniform) => { Object.defineProperty(uniform, 'value', { configurable: true, get: () => 60, set() {} }); timeHeld = true; };
+  // The built site has no /src modules: there the shared fcTime uniform is found in the drawn materials'
+  // compiled uniforms (every material holds the same object, src/render/materials.ts fcUniforms).
+  const fromDrawn = () => {
+    const { scene, renderer } = seen;
+    if (!scene || !renderer?.properties) return null;
+    let found = null;
+    scene.traverse((o) => {
+      if (found || !o.material) return;
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        const u = m && renderer.properties.get(m)?.uniforms?.fcTime;
+        if (u) { found = u; break; }
+      }
+    });
+    return found;
+  };
+  const holdShaderTime = () => {
+    const u = fromDrawn();
+    if (u) { fixTime(u); return Promise.resolve(); }
+    return import('/src/render/materials.ts').then(({ fcUniforms }) => fixTime(fcUniforms.fcTime)).catch(() => {});
+  };
 
   // three.js announces each renderer to __THREE_DEVTOOLS__; the drawn scene is the one the renderer
   // draws to the screen with a perspective camera.
@@ -109,8 +126,8 @@
      */
     async cull() {
       try {
-        const { passCullFor } = await import('/src/render/pass-cull.ts');
-        const detail = passCullFor(seen.scene)?.detail;
+        const registry = seen.scene?.userData?.fcPassCull ?? (await import('/src/render/pass-cull.ts')).passCullFor(seen.scene);
+        const detail = registry?.detail;
         if (!detail || !('refreshedAt' in detail)) return false;
         detail.refreshedAt = -Infinity;
         return true;
