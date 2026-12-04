@@ -1297,6 +1297,12 @@ With the street avatar, use `--play --bench --vehicle-entry --vehicle-occupants
 Use `fishing_board,fishing_helm,sail_helm` for the other cabin layouts.
 `keyboard_drive` replays a 100 km/h left-right correction, angled impact
 and braking into reverse. It supports `--record-physics` and `--replay-physics`.
+Three additional native captures use the normal character controller and driver feed.
+`van_kerb` places a delivery van alongside a measured curb and opens and closes its driver door.
+`fishing_dock` starts on a mapped floating dock, boards at a reachable ladder and walks the deck route from the Blender export to the helm.
+`npc_turn` follows one persistent resident through a moving turn and checks the road-wheel angle, distance and change in the driver's hand pose.
+Run with `--play --bench --segments van_kerb,fishing_dock,npc_turn --vehicle-entry --vehicle-occupants --boat-interiors --capture`.
+
 For a matched driver-cost measurement, enable `--vehicle-occupants` and run
 `--segments cabins_empty,cabins_one,cabins_eight --frames 180 --warmup 30`.
 All three views contain the same eight sedans. The report records the completed

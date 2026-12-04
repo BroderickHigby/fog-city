@@ -1411,7 +1411,7 @@ impl AgentRuntime {
         }
     }
 
-    fn make_feeder(&self, lib: Arc<Library>) -> anyhow::Result<Feeder> {
+    pub(super) fn make_feeder(&self, lib: Arc<Library>) -> anyhow::Result<Feeder> {
         let mut feeder = Feeder::new(lib, self.ground.clone(), self.structures.clone(), SEED_INT)?;
         feeder.separate = self.opts.crowd;
         feeder.driver_eye = self.driver_eye.filter(|_| self.opts.occupants);
@@ -1428,15 +1428,20 @@ impl AgentRuntime {
     /// Use the normal feed, colliders and upload for every actor in the frame.
     pub fn hold_bench_frame(&mut self, frame: &eo_sim::world::Frame) -> anyhow::Result<()> {
         let lib = self.lib.clone().ok_or_else(|| anyhow::anyhow!("contact bench needs the agent library"))?;
+        let mut feeder = self.make_feeder(lib)?;
+        self.feed_bench_frame(&mut feeder, frame);
+        Ok(())
+    }
+
+    /// A sequence retains the feeder's wheel motion and persistent resident identity between samples.
+    pub(super) fn feed_bench_frame(&mut self, feeder: &mut Feeder, frame: &eo_sim::world::Frame) {
         self.sim = None;
         self.feed = None;
-        let mut feeder = self.make_feeder(lib)?;
         let mut instances = vec![];
         feeder.build(frame, &mut instances);
-        self.walker_slots = feeder.walker_slots;
-        self.vehicle_slots = feeder.vehicle_slots;
+        self.walker_slots.clone_from(&feeder.walker_slots);
+        self.vehicle_slots.clone_from(&feeder.vehicle_slots);
         self.last = Some(Arc::new(instances));
-        Ok(())
     }
 
     fn sync_people_bodies(&mut self, people: &mut eo_player::people_contact::PeopleBodies,

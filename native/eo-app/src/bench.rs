@@ -138,7 +138,7 @@ mod structures_bench; // the grade-separated roads' paths (`--structures`)
 mod view_bench;
 mod water_bench; // water
 pub(crate) use water_bench::dive_camera;
-mod scene_cards; // the visual gate's eight scene cards (`--scene-cards`)
+pub(crate) mod scene_cards; // the visual gate's eight scene cards (`--scene-cards`)
 mod clip; // moving clips along camera paths (`--clip FILE.json`)
 pub(crate) mod shots; // offscreen geo-referenced shots (`--shots FILE.json`); play.rs's tests read `look_digest`
 
