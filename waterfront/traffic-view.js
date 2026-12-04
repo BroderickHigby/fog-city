@@ -111,7 +111,7 @@ export async function createTrafficView(scene, traffic) {
       }
       lamps.update(v.braking, c.speed, dt);
       root.position.set(c.x, c.y + fleetDrawLift(c.x,c.z), c.z);
-      root.rotation.set(c.pitch, -c.heading, -c.roll, 'YXZ');
+      root.rotation.set(c.pitch + (v.rock?.pitch ?? 0), -c.heading, -c.roll + (v.rock?.roll ?? 0), 'YXZ'); // (v.rock: a struck car rocks, street-vehicles.mjs)
       wheels.forEach((w, k) => {
         if (w) {
           w.rotation.order = 'YXZ';

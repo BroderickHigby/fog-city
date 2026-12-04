@@ -746,7 +746,7 @@ async function start() {
   function nearbyObjects(point, onFoot = false) {
     const shopLeaves = pier39.shopDoors.nearby(point);
     return [...runClub.nearby(point), ...streetFurniture.nearby(point), ...shopLeaves, ...(neighborhoodWalkers?.nearby(point) ?? []), ...westBluff.nearby(point), ...lagoonWalk.nearby(point), ...turnaround.nearby(point), ...hydePier.nearby(point), ...bakeryCourt.nearby(point), ...wharfWheels.nearby(point), ...skyStarBoarding.nearby(point), ...pier41Plaza.nearby(point), ...littleEmbarcadero.nearby(point), ...street.nearby(point), ...presidio.nearby(point), ...southWaterfront.nearby(point), ...rincon.nearby(point),
-      ...publicArt.nearby(point), ...parked.nearby(point), ...traffic.nearby(point), ...streetcars.nearby(point), ...cablecars.nearby(point), ...metro.nearby(point), ...strayNearby(point), ...city.streetLife.nearby(point, onFoot), ...(race?.obstacles(point) ?? [])];
+      ...publicArt.nearby(point), ...parked.nearby(point), ...traffic.nearby(point), ...streetcars.nearby(point), ...cablecars.nearby(point), ...metro.nearby(point), ...strayNearby(point), ...city.streetLife.nearby(point, { fixed: Boolean(race?.locked?.()), onFoot }), ...(race?.obstacles(point) ?? [])];
   }
   // Cars taken from traffic and left where the player got out (waterfront/any-car): each is drawn
   // by its own driven view and is a fixed obstacle until the player drives it again.
@@ -1728,9 +1728,22 @@ async function start() {
       keys.add(key);
     } else keys.delete(key);
   }
+  // On a Mac, a key held while Command goes down (Cmd+Shift+4 for a screenshot, Cmd+Tab, Cmd+`) never gets
+  // its keyup, and the window may keep its focus: the car would steer or drive on by itself until the key is
+  // pressed again (owner, 2026-12-04: "stuck and always turning right"). Command lets go of every driving key.
+  function releaseDrivingKeys() {
+    parkedTapAt = null;
+    keys.clear();
+    streetAudio?.horn(false);
+    keySteer = 0;
+    keyPedal = 0;
+    cameraInput.setRear(false);
+    flight.clear();
+  }
   addEventListener('keydown', (event) => {
     const k = event.key.toLowerCase();
-    if (mode === 'intro' || recovery.open || event.altKey || event.metaKey || event.ctrlKey) return;
+    if (event.key === 'Meta' || event.metaKey) { releaseDrivingKeys(); return; }
+    if (mode === 'intro' || recovery.open || event.altKey || event.ctrlKey) return;
     if (event.target instanceof HTMLSelectElement && ['arrowup','arrowdown','arrowleft','arrowright',' ','enter','home','end'].includes(k)) return;
     if (mode === 'flight') {
       if (k === 'escape' && !event.repeat) { event.preventDefault(); leaveFlight(); }
@@ -1789,6 +1802,7 @@ async function start() {
     if (k === 'escape') menu($('options').hidden);
   });
   addEventListener('keyup', (e) => {
+    if (e.key === 'Meta') { releaseDrivingKeys(); return; }
     if (mode === 'flight') { flight.key(e.key.toLowerCase(), false); return; }
     if (e.key.toLowerCase() === 's' && parkedTapAt !== null) {
       const tapped = performance.now() - parkedTapAt < tapWindow && keys.size === 1;
@@ -2038,9 +2052,12 @@ async function start() {
     tireSound = Math.max(...tires.map((t) => t.sound));
     street.update(DT, contacts);
     southWaterfront.impact(DT,contacts);
-    parked.update(contacts);
+    // (a car the cab shoved stops short of anyone near it: street-vehicles.mjs keepClearOf)
+    const peopleNear = (p) => { const out = nearbyObjects(p).filter((o) => o.person); if (walking.player) out.push({ x: walking.player.x, z: walking.player.z, r: .4, person: true }); return out; };
+    parked.update(contacts, peopleNear);
+    city.streetLife.step?.(contacts, world, DT, peopleNear); // (the neighborhood kerb cars the cab shoved: street-life/kerb-cars.mjs)
     race.impacts(contacts);
-    traffic.update(contacts, car, simTick, movingPeople);
+    traffic.update(contacts, car, simTick, movingPeople, [], peopleNear);
     crossings?.step(car, traffic.vehicles, simTick);
     // On a streetcar W and S set its speed along its own track; the service keeps the spacing.
     let driven = null, cableDriven = null;
