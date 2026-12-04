@@ -198,6 +198,66 @@ impl StreetWorld {
         Some(sw.handoff.clone())
     }
 
+    /// Nearest solved `eo-streetscape` ground curb ramp `(kerb_point, outward_normal, width_m)`
+    /// within `max_dist_m` of `(x, z)` when `--streetscape` is enabled.
+    pub fn streetscape_nearest_curb_ramp(
+        &self,
+        x: f64,
+        z: f64,
+        max_dist_m: f64,
+    ) -> Option<([f64; 2], [f64; 2], f64)> {
+        let sw = self.streetscape_tile(crate::tile_key(x, z))?;
+        let mut best: Option<(f64, [f64; 2], [f64; 2], f64)> = None;
+        for j in &sw.junctions.junctions {
+            if j.level_id != 0 {
+                continue;
+            }
+            for r in &j.curb_ramps {
+                let d = (r.kerb_point[0] - x).hypot(r.kerb_point[1] - z);
+                if d <= max_dist_m && best.is_none_or(|b| d < b.0) {
+                    best = Some((d, r.kerb_point, r.outward_normal, r.width_m));
+                }
+            }
+        }
+        best.map(|(_, pt, n, w)| (pt, n, w))
+    }
+
+    /// True if `(x, z)` lies on a true `eo-streetscape` sidewalk or curb ramp polygon
+    /// (block perimeter sidewalk ring, exterior walk strip, or curb ramp), excluding
+    /// `Layer::Verge` slopes and private building-frontage aprons.
+    pub fn streetscape_is_walk_surface_at(&self, x: f64, z: f64) -> bool {
+        let Some(sw) = self.streetscape_tile(crate::tile_key(x, z)) else {
+            return false;
+        };
+        let pt = [x, z];
+        for b in &sw.blocks.blocks {
+            if b.kerb_loop.len() >= 3 && point_in_polygon(pt, &b.kerb_loop) {
+                let in_lot = b
+                    .sidewalk_inner_loop
+                    .as_ref()
+                    .is_some_and(|r| r.len() >= 3 && point_in_polygon(pt, r));
+                if !in_lot {
+                    return true;
+                }
+            }
+        }
+        for ext in &sw.blocks.exterior_strips {
+            if ext.polygon.len() >= 3 && point_in_polygon(pt, &ext.polygon) {
+                return true;
+            }
+        }
+        for j in &sw.junctions.junctions {
+            if j.level_id == 0
+                && j.curb_ramps
+                    .iter()
+                    .any(|r| r.polygon.len() >= 3 && point_in_polygon(pt, &r.polygon))
+            {
+                return true;
+            }
+        }
+        false
+    }
+
     /// Build live `StructuresHandoff` sections and gore joins directly from S1–S2
     /// (`clean_network` + `build_sections` + `build_structures_handoff`) for every
     /// grade-separated / highway / ramp corridor touching `keys` — zero S3–S9 tile
