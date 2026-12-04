@@ -5,6 +5,7 @@
 //   onUnload(group) { ...; life.unload(group); }
 //   life.attach(streamer, { foliage });     // after the streamer: follows its hidden parcels
 //   life.update(camera); life.nearby(point); life.keepOut(zones); life.info(); life.dispose();
+//   life.kerbCarsNear(point, r); life.take(key);   // a kerb car the player drives off (kerb-cars.mjs)
 //
 // Drawing: two BatchedMeshes hold every piece (kit.mjs) as one multi-draw each: the near set (bays,
 // cornices, doors, stairs, garages, awnings, tile roofs and near cars; it casts shadows) and the
@@ -21,6 +22,7 @@ import { NORTH_BEACH_BOX, AIR_TREE_CLASSES } from '../city-air/trees.mjs';
 import { foliagePlacements } from '../../src/render/street-trees.ts';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { createRealCars, REAL_CAR_RANGE_M, REAL_CAR_MAX, realCarZone } from './real-cars.js';
+import { kerbCar, withoutTaken, KERB_REACH_M } from './kerb-cars.mjs';
 import '../marina-boulevard/car-zone.mjs';   // registers the Marina Boulevard real-car zone
 
 /** 3D distances (camera to piece) at which each form shows. */
@@ -129,6 +131,8 @@ export function createStreetLife(parent, options = {}) {
   // (keepOut: [{ x, z, r }]: no parked car drawn or met inside them; a trailer shot's drive line, waterfront/trailer)
   let keptOut = [];
   const kept = (c) => keptOut.length > 0 && keptOut.some((k) => Math.abs(c.x - k.x) < k.r && Math.abs(c.z - k.z) < k.r && Math.hypot(c.x - k.x, c.z - k.z) < k.r);
+  // Kerb cars the player drove off (plan ids): never planned, drawn or met again.
+  const taken = new Set();
   let dirty = true, treesDirty = true, lastX = Infinity, lastY = Infinity, lastZ = Infinity, treeX = Infinity, treeZ = Infinity;
   let treesOff = false, foliage = null, shown = { near: 0, far: 0, cars: 0, trees: 0 }, carIndex = new Map(), planMs = 0;
 
@@ -168,11 +172,11 @@ export function createStreetLife(parent, options = {}) {
       garages: pointGrid(garages), trees: data.trees, occupied, district: data.district, buildings,
       skipTrees: (x, z) => x > nb.x0 && x < nb.x1 && z > nb.z0 && z < nb.z1,
     });
-    t.cars = cars;
+    t.cars = withoutTaken(cars, taken);
     t.trees = trees;
     t.planned = true;
     // Obstacles: a 20 m grid of the tile's cars.
-    for (const c of cars) {
+    for (const c of t.cars) {
       const k = Math.floor(c.x / 20) + ',' + Math.floor(c.z / 20);
       if (!carIndex.has(k)) carIndex.set(k, []);
       carIndex.get(k).push(c);
@@ -333,22 +337,58 @@ export function createStreetLife(parent, options = {}) {
     },
     /** No parked car inside these circles ([{ x, z, r }], [] for none): a trailer shot's drive line. */
     keepOut(zones = []) { keptOut = zones.map(({ x, z, r }) => ({ x, z, r })); dirty = true; return keptOut.length; },
+    /** The kerb cars within r metres (at most KERB_REACH_M) of a point's plan position, as kerbCar() gives them. */
+    kerbCarsNear(point, r = 6) {
+      const out = [];
+      if (!point || !carIndex.size) return out;
+      const reach = Math.min(r, KERB_REACH_M);
+      const i0 = Math.floor((point.x - reach) / 20), i1 = Math.floor((point.x + reach) / 20), j0 = Math.floor((point.z - reach) / 20), j1 = Math.floor((point.z + reach) / 20);
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+        const cell = carIndex.get(i + ',' + j);
+        if (!cell) continue;
+        for (const c of cell) {
+          if (Math.abs(c.x - point.x) > reach || Math.abs(c.z - point.z) > reach || kept(c)) continue;
+          const use = kerbCar(c);
+          if (use) out.push(use);
+        }
+      }
+      return out;
+    },
+    /** The player drives a kerb car off: it leaves the kerb for good. True when the car was there. */
+    take(key) {
+      const id = String(key).replace(/^kerb:/, '');
+      if (taken.has(id)) return false;
+      for (const t of tiles.values()) {
+        const i = t.cars.findIndex((c) => c.id === id);
+        if (i < 0) continue;
+        const c = t.cars[i], k = Math.floor(c.x / 20) + ',' + Math.floor(c.z / 20), cell = carIndex.get(k);
+        const at = cell ? cell.indexOf(c) : -1;
+        if (at >= 0) { cell.splice(at, 1); if (!cell.length) carIndex.delete(k); }
+        t.cars.splice(i, 1);
+        taken.add(id);
+        dirty = true;
+        return true;
+      }
+      return false;
+    },
     /** Parked cars near a point as fixed circles (three along each car), as a stray car gives. */
-    nearby(point) {
+    nearby(point, bodies = false) {
       const out = [];
       if (!point) return out;
       const i0 = Math.floor((point.x - 11) / 20), i1 = Math.floor((point.x + 11) / 20), j0 = Math.floor((point.z - 11) / 20), j1 = Math.floor((point.z + 11) / 20);
       for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const c of carIndex.get(i + ',' + j) ?? []) {
         if (Math.abs(c.x - point.x) > 11 || Math.abs(c.z - point.z) > 11 || kept(c)) continue;
         const fx = Math.sin(c.angle), fz = Math.cos(c.angle), along = c.half - c.r;
-        for (const a of [-along, 0, along]) out.push({ x: c.x + fx * a, z: c.z + fz * a, r: c.r, person: false });
+        // (for the walker: the car's body, a top to jump onto and stand on, waterfront/foot-moves)
+        const body = bodies ? kerbCar(c)?.body : undefined;
+        for (const a of [-along, 0, along]) out.push(body ? { x: c.x + fx * a, z: c.z + fz * a, r: c.r, person: false, body } : { x: c.x + fx * a, z: c.z + fz * a, r: c.r, person: false });
       }
       return out;
     },
     info() {
       let pieces = 0, cars = 0, trees = 0, planned = 0;
       for (const t of tiles.values()) { if (!t.planned) continue; planned++; pieces += t.pieces.length; cars += t.cars.length; trees += t.trees.length; }
-      return { tiles: tiles.size, planned, pieces, cars, trees, shown: { ...shown }, planMs: Math.round(planMs), dataReady: data.ready, hidden: hidden.size };
+      return { tiles: tiles.size, planned, pieces, cars, trees, shown: { ...shown }, planMs: Math.round(planMs), dataReady: data.ready, hidden: hidden.size, taken: taken.size };
     },
     loaded: loading,
     dispose() {
