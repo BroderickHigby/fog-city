@@ -1653,10 +1653,15 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
         let crossing_at = start + road_heading * DVec3::new(0.65, 0., 6.);
         let helm_camera = if boat_access { Some(boarding_bench::station(args, &world, &mut cw, &mut player, boat_gate, boat_motor)?) } else { None };
         let first = if let Some((at, rotation)) = helm_camera {
-            let offset = if boat_gate { DVec3::new(3.6, 1.35, 3.5) } else { DVec3::new(2.55, 1.05, 2.35) };
+            let (offset, aim, fov) = match name {
+                "fishing_helm" => (DVec3::new(0.68, 0.68, -1.0), DVec3::new(0.0, 0.23, 0.27), 68.0),
+                "sail_helm" => (DVec3::new(0.88, 0.65, -1.25), DVec3::new(0.0, 0.22, 0.24), 64.0),
+                _ if boat_gate => (DVec3::new(3.6, 1.35, 3.5), DVec3::ZERO, 54.0),
+                _ => (DVec3::new(2.55, 1.05, 2.35), DVec3::ZERO, 54.0),
+            };
             let eye = at + rotation * offset;
-            let forward = (at-eye).normalize();
-            Camera { far: args.far, fov_y_deg: 54.0, ..Camera::new(eye.as_vec3(), forward.x.atan2(-forward.z) as f32, forward.y.asin() as f32, aspect) }
+            let forward = (at + rotation * aim - eye).normalize();
+            Camera { far: args.far, fov_y_deg: fov, ..Camera::new(eye.as_vec3(), forward.x.atan2(-forward.z) as f32, forward.y.asin() as f32, aspect) }
         } else if bicycle_ride {
             bicycle_bench::camera(start, road_heading, aspect, args.far)
         } else if bicycle_mount {

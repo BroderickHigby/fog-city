@@ -70,6 +70,31 @@ pub fn read(repo: &Path) -> Result<Vec<InteriorAsset>> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn cabin_panes_have_a_transparent_draw_and_open_hulls_have_none() {
+        let paths = eo_data::DataPaths::discover().unwrap();
+        let fleet = super::read(&paths.repo_root).unwrap();
+        let bodies = eo_props::boats::load_bodies(&paths.repo_root).unwrap();
+        let models: Vec<_> = fleet.into_iter().map(|asset| asset.model).collect();
+        let ca = eo_data::CaStandards::load(&paths).unwrap();
+        let dome = eo_render::props_lib2::dome_standards(&ca).unwrap();
+        let lens = ca.metric_key("signal-lens-size", "circularNewFaces").unwrap();
+        let extras = eo_render::props_lib2::LibExtras { boats: Some(&bodies), boat_interiors: Some(&models), ..Default::default() };
+        let lib = eo_render::props_lib::PropLibrary::cook_full(&paths.repo_root, &eo_props::JsProps::load().unwrap(), lens, &extras, dome).unwrap();
+        for (i, body) in bodies.iter().enumerate() {
+            let mesh_id = lib.models[eo_render::props_lib2::BOAT_BASE as usize + i].meshes[3];
+            let mesh = lib.meshes[mesh_id as usize];
+            assert_eq!(u64::from(lib.triangles(mesh_id)), models[i].triangles.unwrap(), "{}", body.name);
+            assert_eq!(mesh.cut_count, 0, "{}", body.name);
+            if body.name.starts_with("jetSki") {
+                assert_eq!((mesh.glass_slot, mesh.glass_count), (0, 0));
+            } else {
+                assert_eq!(mesh.glass_slot, i as u32 + 1);
+                assert!(mesh.glass_count >= 6, "{}", body.name);
+            }
+        }
+    }
+
+    #[test]
     fn the_close_fleet_verifies_against_its_blender_export() {
         let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let fleet = super::read(&repo).unwrap();
