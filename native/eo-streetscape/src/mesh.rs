@@ -1396,8 +1396,8 @@ pub fn build_meshes_lod(
             // Sidewalk throughway + furnishing ring (between kerb_inner_loop and sidewalk_inner_loop).
             let holes = b.sidewalk_inner_loop.iter().cloned().collect::<Vec<_>>();
             for (tkey, po, ph) in clip_poly_per_tile(k_in, &holes) {
-                let d_po = subdivide_ring_edges(&po, 6.0);
-                let d_ph: Vec<Vec<P2>> = ph.iter().map(|h| subdivide_ring_edges(h, 6.0)).collect();
+                let d_po = subdivide_ring_edges(&po, 10.0);
+                let d_ph: Vec<Vec<P2>> = ph.iter().map(|h| subdivide_ring_edges(h, 10.0)).collect();
                 let (sv, mut st) = triangulate_polygon(&d_po, &d_ph);
                 crate::geom2d::delaunay_flip_tris(&sv, &mut st);
                 let tb = builders.entry(tkey).or_insert_with(|| TileBuilder::new(tkey));
