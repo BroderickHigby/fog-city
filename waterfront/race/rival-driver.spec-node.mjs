@@ -238,7 +238,7 @@ test('the player close behind and to one side on a straight: he covers that side
   assert.ok(trace.filter((t) => t.rel > -(2 * 2.2 - .3)).every((t, i, a) => i === 0 || (t.d - a[i - 1].d) * toward < .2), 'no move into a car beside him');
 });
 
-test('the watchdog: driving but getting nowhere (a circle after a spin), he is put back on the course: after 10 s on the carriageway', () => {
+test('the watchdog: driving but getting nowhere (a circle after a spin), he is put back on the course: after watch.onRoad s on the carriageway', () => {
   // (he drives, but his counted metre is 600 m ahead of him, as after a circle in a side street: no progress
   // counts; 300 m he would make up by himself inside the 10 s the carriageway gives him)
   let d = rolling(1100, 12);
@@ -253,9 +253,25 @@ test('the watchdog: driving but getting nowhere (a circle after a spin), he is p
   // (on the carriageway a car tangled with others gets longer than one lost off the road: watch.onRoad s)
   assert.ok(t > DAX_DRIVE.watch.onRoad - .1 && t < DAX_DRIVE.watch.onRoad + 1, 'after ' + t.toFixed(1) + ' s');
   const near = route.nearest(d.car.x, d.car.z);
-  assert.ok(Math.abs(near.s - (1700 - 8)) < 2 && near.dist < 9, 'back on the course at his counted metre');
+  assert.ok(Math.abs(near.s - (1700 + DAX_DRIVE.watch.past)) < 2 && near.dist < 9, 'back on the course just past his counted metre, clear of what held him');
   assert.ok(Math.abs(wrap(route.at(near.s).heading - d.car.heading)) < .2, 'facing the course');
   // held for a person, or stopped behind a car across his lane, the watchdog waits (those tests: no reset)
+});
+
+test('the watchdog beside the player (owner, 2026-12-03: the rivals stayed stuck and the race was won by default): he waits watch.holds looks, then is put back in sight', () => {
+  let d = rolling(1100, 12);
+  d = { ...d, progress: { ...d.progress, best: 1700 } };
+  let reset = null, t = 0;
+  const W = DAX_DRIVE.watch;
+  for (; t < 40 && !reset; t += dt) {
+    // (the player beside him the whole time: within watch.view m)
+    const r = stepDax(d, { ...base, viewer: { x: d.car.x + 12, z: d.car.z } });
+    d = r.dax;
+    reset = r.events.find((e) => e.type === 'reset') ?? null;
+  }
+  assert.ok(reset && reset.why === 'no progress', 'put back although the player sees it');
+  assert.ok(t > W.seconds * (W.holds + 1) - .2 && t < W.onRoad * (W.holds + 1) + 1.5, 'after ' + t.toFixed(1) + ' s: one look held, the next puts him back');
+  assert.ok(W.view <= 60, 'only a rival close to the player waits at all');
 });
 
 test('the spin tune lets the tyres go and leaves the yaw to the driver model; no race tune is changed', () => {

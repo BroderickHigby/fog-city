@@ -987,6 +987,9 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     racing: () => racing(state),
     /** The race's help for the reset prompt (waterfront/reset-hint/): 'off' | 'stuck' | null. */
     resetHelp: () => (state.phase === 'racing' ? help.offer : null),
+    /** Seconds before the race puts a stuck or lost car back by itself (course.mjs HELP.auto), or null; autoRejoin(): now. */
+    rejoinIn: () => (state.phase === 'racing' ? help.rejoinIn : null),
+    autoRejoin: () => state.phase === 'racing' && help.auto,
     active: () => ACTIVE.includes(state.phase) || state.phase === 'offered',
     /**
      * Once per drawn frame: the open menu (or a hidden tab) pauses a race from the grid to the

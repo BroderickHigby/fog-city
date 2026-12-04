@@ -93,7 +93,7 @@ export function stepResetHint(h, { car = null, tumble = null, resetIn = null, th
     if (tip) { saved = { shown: saved.shown + 1 }; save = saved; }
   }
   if (next === null) tip = false;
-  const countdown = next === 'flip' && typeof resetIn === 'number' ? Math.max(0, resetIn) : null;
+  const countdown = next !== null && next !== 'crash' && typeof resetIn === 'number' ? Math.max(0, resetIn) : null;
   return { hint: { saved, reason: next, tip, at, idle, crash, stuckAt, stuckFor, recent, last }, show: next !== null, reason: next, countdown, tip, save };
 }
 
@@ -106,7 +106,7 @@ export function resetHintText(reason, { device = 'keys', racing = false, countdo
   const how = device === 'touch' ? 'Tap Reset' : device === 'pad' ? `Press ${RESET_HINT.padName}` : 'Press R';
   const title = racing ? `${how} to rejoin the race` : `${how} to reset`;
   const what = { flip: 'Flipped', crash: 'Big crash', stuck: 'Stuck', off: 'Off the course' }[reason];
-  const detail = reason === 'flip' && countdown !== null ? `${what} · auto reset in ${countdown.toFixed(1)} s` : what;
+  const detail = countdown !== null ? `${what} · auto reset in ${countdown.toFixed(1)} s` : what;
   const where = racing ? 'on the course, rolling' : 'upright on the nearest road';
   const tip = device === 'touch' ? `Tip: Reset puts the car back ${where} (also in the Menu).`
     : `Tip: ${device === 'pad' ? RESET_HINT.padName : 'R'} puts the car back ${where}, any time.`;

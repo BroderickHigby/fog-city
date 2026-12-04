@@ -20,7 +20,6 @@ import { SHIFT, MOODS, startShift, createShift, tickShift, boarded, styleEvents,
 import { createStore } from './store.mjs';
 import { autoName, pickBoard, cleanName } from './board.mjs';
 import { nameKeeper } from '../menu-clean/name.mjs';
-import { nameRow } from '../menu-clean/index.js';
 import { thumbHelp } from './thumb-help.mjs';
 import { createStall, stepStall } from './ride-stall.mjs';
 
@@ -36,7 +35,12 @@ const RIDE_SIGHTS = Object.freeze([
   { id: 'oracle-park', name: 'Oracle Park', line: 'The ballpark', lat: 37.7786, lon: -122.3893 },
 ].map((s) => ({ ...s, ...toLocal(s.lat, s.lon) })));
 
+/** The finish notice stays this long (ms), then goes by itself. */
+export const FINISH_NOTE_MS = 7000;
 const CSS = `
+#sticky-finish-note{position:absolute;left:50%;top:84px;transform:translateX(-50%);text-align:center;background:rgba(15,26,29,.88);padding:10px 24px 12px;border-radius:14px;border-bottom:3px solid #f7c774;box-shadow:0 8px 30px rgba(0,0,0,.4);pointer-events:none;animation:sticky-note-in .3s ease-out}
+#sticky-finish-note small{display:block;color:#f7c774;font-size:11px;text-transform:uppercase;letter-spacing:.14em}#sticky-finish-note b{display:block;font:800 30px/1.15 system-ui}#sticky-finish-note span{display:block;color:#e9dcc0}#sticky-finish-note i{display:block;margin-top:4px;font-size:12px;color:#a9b6b3;font-style:normal}
+@keyframes sticky-note-in{from{opacity:0;transform:translate(-50%,-8px)}to{opacity:1;transform:translateX(-50%)}}
 #sticky-layer{position:fixed;inset:0;pointer-events:none;z-index:30;font:500 14px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;color:#f8f1df}
 #sticky-layer button{pointer-events:auto;font:inherit;cursor:pointer;border-radius:999px;border:1px solid #f7c774;background:rgba(15,26,29,.9);color:#f8f1df;padding:10px 18px}
 #sticky-layer button.go{background:#f7c774;color:#16272b;font-weight:700}
@@ -153,25 +157,20 @@ export function attachSticky(ctx) {
     try { rows = await board.submit({ course: 'opening', name, seconds, place }); rows = (await board.top('opening', 5)) ?? rows; } catch { rows = []; }
     opening.result = { place, of, seconds, rows: rows.length };
     const time = (s) => Math.floor(s / 60) + ':' + (s % 60).toFixed(1).padStart(4, '0');
-    const list = el('ol', {}, ...(rows.length ? rows : [{ name, seconds, you: true }]).slice(0, 5).map((row, i) =>
-      el('li', { className: row.you || row.name === name ? 'you' : '' }, el('span', { textContent: (i + 1) + '. ' + row.name }), el('b', { textContent: time(row.seconds) }))));
-    const again = el('button', { textContent: 'Race again' }), fares = el('button', { className: 'go', textContent: 'Take fares' }), explore = el('button', { textContent: 'Explore' });
-    again.onclick = () => startOpening();
-    fares.onclick = () => { leaveRace(); beginShift(true); };
-    explore.onclick = () => { leaveRace(); opening.explore = true; globalThis.__album?.open?.(); };
-    const sub = el('div', { className: 'sub', textContent: time(seconds) + (r.purse ? ' · purse +$' + Math.round(r.purse / 100) : '') + ' · ' + name });
-    // (menu-clean: after the first race the card asks for the name on the board; one tap keeps it)
-    let shown = name;
-    const ask = nameKeeper().shouldAsk() ? nameRow({ after: fares, onSaved: (n) => {
-      sub.textContent = sub.textContent.replace(' · ' + shown, ' · ' + n);
-      for (const span of list.querySelectorAll('li.you > span')) span.textContent = span.textContent.replace(shown, n);
-      shown = n;
-    } }) : '';
-    showCard('sticky-finish', el('small', { textContent: 'Pier 39 to the Ferry Building' }),
-      el('h2', { textContent: ordinal(place) + ' of ' + of }), sub, ask,
-      el('small', { textContent: board.shared ? 'Leaderboard' : 'Your best runs' }), list,
-      el('div', { className: 'choices' }, again, fares, explore));
-    if (ask) ask.focusFirst(); else fares.focus?.();
+    // (owner, 2026-12-03: "you should just get money, and then you should just continue": the result is a
+    // short notice at the top that asks nothing; the purse is already on the meter, the race ends at once and
+    // the taxi drives on, fares open as on any street. T or the Start race button races again.)
+    const best = rows.length ? rows.reduce((m, row) => Math.min(m, row.seconds), Infinity) : seconds;
+    leaveRace();
+    showFinishNote(ordinal(place) + ' of ' + of, time(seconds) + (r.purse ? ' · purse +$' + Math.round(r.purse / 100) : '') + (best < seconds ? ' · best ' + time(best) : ' · your best run'));
+  }
+  let finishNote = null, finishNoteTimer = 0;
+  function showFinishNote(title, line) {
+    finishNote?.remove(); clearTimeout(finishNoteTimer);
+    finishNote = el('div', { id: 'sticky-finish-note', role: 'status' }, el('small', { textContent: 'Pier 39 to the Ferry Building' }), el('b', { textContent: title }), el('span', { textContent: line }),
+      el('i', { textContent: 'Keep driving · E finds a fare' }));
+    layer.append(finishNote);
+    finishNoteTimer = setTimeout(() => { finishNote?.remove(); finishNote = null; }, FINISH_NOTE_MS);
   }
   function leaveRace() { clearCard(); const ph = race.info().phase; if (ph === 'result' || ph === 'banner') race.stop(get().car); }
 

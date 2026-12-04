@@ -24,6 +24,8 @@ const VIEWS = postcards.views.filter(v => v.eye && v.target);
 const PAGES = albumPages(VIEWS);
 const BY_ID = new Map(VIEWS.map(v => [v.id, v]));
 const SAVE_W = 1600, ALBUM_W = 720;
+/** The note after a photo goes by itself after this long (ms): a plain photo, a collected postcard. */
+export const RESULT_MS = Object.freeze({ photo: 3500, postcard: 6000 });
 
 function el(tag, props = {}, ...kids) {
   const n = document.createElement(tag);
@@ -140,6 +142,8 @@ export function attachAlbum({ $, renderer, scene, camera, meter, ground, menu, g
     renderer.domElement.addEventListener('pointerdown', dragStart);
     renderer.domElement.addEventListener('wheel', wheel, { passive: false });
     requestAnimationFrame(photoFrame);
+    // (the shutter has the focus: Space or Enter takes the photo however photo mode was opened)
+    ui.shutter.focus({ preventScroll: true });
     return true;
   }
   function leavePhoto() {
@@ -196,9 +200,12 @@ export function attachAlbum({ $, renderer, scene, camera, meter, ground, menu, g
     ui.pointer.hidden = true;
     if (!best) {
       const target = guideId && BY_ID.get(guideId);
-      ui.guide.textContent = target ? 'Postcard "' + placeOf(target) + '": ' + hint(target, photo.anchor) : 'No postcard here. Your photo goes on "My photos".';
+      // (no postcard spot here: nothing to say; any photo is kept all the same)
+      ui.guide.textContent = target ? 'Postcard "' + placeOf(target) + '": ' + hint(target, photo.anchor) : '';
+      ui.guide.hidden = !target;
       return;
     }
+    ui.guide.hidden = false;
     const v = BY_ID.get(best.id), owned = store.has(best.id);
     if (best.inFrame) { ui.guide.textContent = v.name + (owned ? ' · in your album already. Take a new one?' : ' · in frame. Take the photo!'); return; }
     ui.guide.textContent = 'Turn to frame ' + v.name + (owned ? ' (in your album)' : '');
@@ -270,20 +277,20 @@ export function attachAlbum({ $, renderer, scene, camera, meter, ground, menu, g
     } else if (res.ids.length) {
       title = BY_ID.get(res.ids[0]).name; line = 'Already in your album. This photo is on "My photos".';
     } else {
-      title = 'Saved to "My photos"';
+      title = 'Photo saved';
       const miss = VIEWS.map(v => ({ v, j: judge(v, { ...shot }) })).find(x => x.j.why === 'weather' || x.j.why === 'air');
-      line = miss ? (miss.j.why === 'air' ? miss.v.name + ' is a postcard from the air: fly up to take it.' : miss.v.name + ': ' + hint(miss.v)) : 'No postcard in this one. Frame a sight from its place to collect it.';
+      line = miss ? (miss.j.why === 'air' ? miss.v.name + ' is a postcard from the air: fly up to take it.' : miss.v.name + ': ' + hint(miss.v)) : 'It is in the album under "My photos".';
     }
+    // (owner, 2026-12-03: "there's no reason to keep this button up. I'm done shooting": the note asks nothing
+    // and goes by itself; Download is the one thing only this moment offers, the album keeps the rest)
     const dl = el('button', { type: 'button', textContent: 'Download' });
     dl.onclick = () => download(blob, res.file);
-    const go = el('button', { type: 'button', className: 'go', textContent: 'Open album' });
-    go.onclick = () => { leavePhoto(); open(res.newly[0] ?? res.ids[0]); };
-    const again = el('button', { type: 'button', textContent: 'Keep shooting' });
     const card = el('div', { className: 'result', role: 'status' }, el('img', { src: url, alt: title }), el('b', { textContent: title }),
       el('p', {}, line, res.cents ? el('span', { className: 'reward', textContent: '  +$' + (res.cents / 100).toFixed(0) + ' on your shift' }) : null),
-      el('div', { className: 'row' }, dl, go, again));
-    again.onclick = () => { card.remove(); URL.revokeObjectURL(url); };
+      el('div', { className: 'row' }, dl));
     ui.root.append(card);
+    const gone = () => { if (!card.isConnected) return; card.remove(); URL.revokeObjectURL(url); };
+    setTimeout(() => { card.classList.add('going'); setTimeout(gone, 400); }, res.newly.length ? RESULT_MS.postcard : RESULT_MS.photo);
   }
   function download(blob, name) {
     const url = URL.createObjectURL(blob), a = el('a', { href: url, download: name });
@@ -349,7 +356,7 @@ export function attachAlbum({ $, renderer, scene, camera, meter, ground, menu, g
     } else p.views.forEach((v, n) => cards.append(found[v.id] ? photoCard(found[v.id], v.name, n, v) : emptyCard(v, n, from)));
     const foot = el('div', { className: 'foot' });
     if (!roll) foot.append(pp.done ? el('span', { className: 'done', textContent: 'Page complete · +$' + REWARD.page / 100 + ' bonus booked' })
-      : el('span', { textContent: 'Each postcard: +$' + REWARD.postcard / 100 + '. Fill this page for a +$' + REWARD.page / 100 + ' bonus (' + pp.found + ' of ' + pp.total + ').' }));
+      : el('span', { textContent: 'Drive to a sight, press P and snap it: that is its postcard. +$' + REWARD.postcard / 100 + ' each, +$' + REWARD.page / 100 + ' for the page (' + pp.found + ' of ' + pp.total + ').' }));
     const reset = el('button', { type: 'button', className: 'reset', textContent: 'Start the album over' });
     reset.onclick = async () => { if (confirm('Remove every photo and start the album over? Money already booked stays.')) { await store.clear(); render(); refreshButtons(); } };
     foot.append(reset);
@@ -463,7 +470,9 @@ export function attachAlbum({ $, renderer, scene, camera, meter, ground, menu, g
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (k === 'tab') return;
       e.stopImmediatePropagation();
-      if (e.target instanceof HTMLButtonElement && (k === 'enter' || k === ' ')) return; // a focused photo-bar button
+      // (a focused photo-bar button takes its own Space or Enter; a button left focused outside photo mode, the HUD's
+      // Photo button that opened it, does not: owner, 2026-12-03, "I can't snap photos")
+      if (e.target instanceof HTMLButtonElement && ui?.root.contains(e.target) && (k === 'enter' || k === ' ')) return;
       e.preventDefault();
       if (PHOTO_HELD.has(k)) photo.held.add(k);
       else if (e.repeat) return;
