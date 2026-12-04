@@ -176,6 +176,7 @@ import { attachNightLights } from './night-lights/index.js';
 import { createLowSky } from './low-sky.js';
 import { createLook } from './look/index.js';
 import { installAirPerf, airWetPavement } from './air-perf/governor.js'; // (Air frame-rate watch, Medium wet mirror)
+import { createDriveStart } from './air-perf/drive-start.mjs';
 import { phase as airPhase, createReadiness, createStartHold, readyHoldAllowed } from './air-perf/ready.js'; // (air-perf 4: a start waits for the city)
 import { installLightBalance, lightBalanceAllowed } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
 import { drivingControlHeld, parkedWorkWindow } from './air-perf/parked-work.js';
@@ -277,7 +278,7 @@ async function start() {
   resizeView();
   new ResizeObserver(resizeView).observe(viewport);
   const lightBalance = installLightBalance({ renderer, scene, enabled: lightBalanceAllowed(params) });
-  if (window.__airPerf) { const airInfo = window.__airPerf.info; window.__airPerf.info = () => ({ ...airInfo(), lightBalance: { ...lightBalance }, ready: (() => { try { return { cityReady, waitingFor: worldReady.waitingFor, log: worldReady.log(), hold: startHold.info() }; } catch { return null; } })() }); }
+  if (window.__airPerf) { const airInfo = window.__airPerf.info; window.__airPerf.info = () => ({ ...airInfo(), lightBalance: { ...lightBalance }, ready: (() => { try { return { cityReady, waitingFor: worldReady.waitingFor, log: worldReady.log(), hold: startHold.info(), driveStart: driveStart.info() }; } catch { return null; } })() }); }
   trackLoads({ scene, camera, renderer });
   const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, parking, lawns, districts, boundary }, cab, env, appearance] =
     await Promise.all([
@@ -1395,7 +1396,9 @@ async function start() {
   let lastSettleDraw = 0;
   let cityReady = false;
   const worldReady = createReadiness({ busy: () => (!city.settled() ? 'city' : params.get('readyHold') === '1' && startQueue.pending() ? 'districts' : airPerf?.busy?.() ?? null) });
-  const startHold = createStartHold({ ready: () => !readyHold || cityReady });
+  const driveStart = createDriveStart({ camera, scene, at: { x: car.x, z: car.z }, street: city.startingStreetPending });
+  const firstDrive = readyHold && params.get('readyHold') !== '1';
+  const startHold = createStartHold({ ready: choice => !readyHold || cityReady || (firstDrive && choice === 'driver' && driveStart.ready) });
   const startLabels = { driver: ['drive', 'Take the wheel'], tour: ['tour', 'Ride along'] };
   function showStartHold(choice) {
     for (const [key, [id, label]] of Object.entries(startLabels)) $(id).textContent = key === choice ? 'Getting the city ready…' : label;
@@ -2458,7 +2461,11 @@ async function start() {
     const settleNow = performance.now();
     if (!(airPhase.settling && settleDraws && introMenu.ready && !warming && settleNow - lastSettleDraw < SETTLE_DRAW_MS)) {
       lastSettleDraw = settleNow;
-      sceneLook.render(scene, camera);
+      const observe = firstDrive && mode === 'intro';
+      if (observe) { driveStart.begin(); renderer.__fcDriveStartHeld = driveStart.held; }
+      try { sceneLook.render(scene, camera); }
+      finally { if (observe) renderer.__fcDriveStartHeld = null; }
+      if (observe) driveStart.drawn();
     }
     if (!introMenu.ready) introMenu.firstFrame(startSelectedMode);
     // A player can leave the menu before distant districts have had a frame.

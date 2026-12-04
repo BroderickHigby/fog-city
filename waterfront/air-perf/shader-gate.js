@@ -53,18 +53,18 @@ export function installShaderGate({ renderer, enabled = true }) {
         // (a material the compile did not take up is drawn after the wait all the same)
         const first = unseen.get(material);
         if (first === undefined) unseen.set(material, performance.now());
-        if (first === undefined || performance.now() - first < maxWait) { queue.add(object); stats.skipped++; return; }
+        if (first === undefined || performance.now() - first < maxWait) { queue.add(object); renderer.__fcDriveStartHeld?.(cam, sc, geometry, object, 'visible shader'); stats.skipped++; return; }
         stats.timedOut++;
       }
       const since = pending.get(program);
       if (since !== undefined) {
         if (program.isReady()) pending.delete(program);
-        else if (performance.now() - since < maxWait) { stats.skipped++; return; }
+        else if (performance.now() - since < maxWait) { renderer.__fcDriveStartHeld?.(cam, sc, geometry, object, 'visible shader'); stats.skipped++; return; }
         else { pending.delete(program); stats.timedOut++; }
       }
       // (air-perf 4) the first draw of a program the gate compiled: a few per frame
       if (program !== undefined && fresh.has(program)) {
-        if (firstUseMs >= (phase.settling ? SETTLE_FIRST_USE_MS * (phase.scale ?? 1) : FIRST_USE_MS)) { stats.skipped++; stats.firstUseWaits++; return; }
+        if (firstUseMs >= (phase.settling ? SETTLE_FIRST_USE_MS * (phase.scale ?? 1) : FIRST_USE_MS)) { renderer.__fcDriveStartHeld?.(cam, sc, geometry, object, 'visible shader'); stats.skipped++; stats.firstUseWaits++; return; }
         fresh.delete(program);
         const t0 = performance.now();
         const out = direct.call(this, cam, sc, geometry, material, object, group);

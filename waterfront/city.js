@@ -140,6 +140,7 @@ import { northWaterfrontGrade } from './landscape/north-grades.mjs';
 import { correctBayBridge } from './bay-bridge/bridge.js';
 import { stabilizeTower } from './city/tower-detail.js';
 import { RINCON_RESTAURANTS, addRinconRestaurants } from './bay-bridge/rincon-restaurants.js';
+import { DRIVE_START_RADIUS, startingTiles } from './air-perf/drive-start.mjs';
 import { splitLandmarks } from './city/landmarks.js';
 import { createCityAir } from './city-air/index.js';
 import { createStreetLife } from './street-life/index.js';
@@ -550,6 +551,19 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   // Startup: the spawn's tiles and landmarks first, then the full radius, the far skyline and
   // the other landmarks in the background.
   const { spawn: spawnLandmarks, rest: laterLandmarks } = splitLandmarks(landmarksDoc, spawn);
+  const driveTiles = startingTiles(terrain, spawn.x, spawn.z);
+  const nearKeys = spawnLandmarks.filter(l => l.d <= DRIVE_START_RADIUS).map(l => 'landmark:' + l.entry.id);
+  function startingStreetPending() {
+    if (!driveTiles.includes(terrain.idAt(spawn.x, spawn.z))) return 'outside tiles';
+    for (const id of driveTiles) {
+      if (!visibleTiles.has(id)) return 'street geometry';
+      if (terrain.specs.get(id)?.collider && !terrain.map.get(id)?.ground) return 'street collision';
+    }
+    if (!terrain.map.get(terrain.idAt(spawn.x, spawn.z))?.ground) return 'cab collision';
+    if (surfaces.loaded.length !== 2 || !facadeKit.loaded || windowAtlas.state !== 'ready') return 'street finishes';
+    if (nearKeys.some(key => registry.status(key) !== 'file')) return 'near landmark';
+    return null;
+  }
   const startedAt = performance.now();
   const spawnKeys = placeLandmarks(spawnLandmarks).catch((err) => { console.warn('[city] spawn landmarks', err); return []; });
   let keys = null;
@@ -579,6 +593,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
 
   let clockAt = 0, trimAt = 0, time = 0;
   return {
+    startingStreetPending,
     frontageFootObstacles: angler.footObstacles,
     streetLife: life,
     /** Once per frame with the car's position ({x, z}, optional y, speed, heading, leadMax) and dt in seconds. */

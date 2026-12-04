@@ -64,7 +64,7 @@ export function createStartHold({ ready, maxMs = MAX_HOLD_MS, now = () => perfor
   return {
     /** True: start now. False: the choice is kept until the city is ready. A second ask of the same choice starts at once. */
     ask(choice) {
-      if (ready()) return true;
+      if (ready(choice)) return true;
       if (kept !== null && kept === choice) { forced++; kept = null; return true; } // (pressed again: the player will not wait)
       if (kept === null) { since = now(); held++; }
       kept = choice;
@@ -74,7 +74,7 @@ export function createStartHold({ ready, maxMs = MAX_HOLD_MS, now = () => perfor
     take() {
       if (kept === null) return null;
       const waited = now() - since;
-      if (!ready() && waited < maxMs) return null;
+      if (!ready(kept) && waited < maxMs) return null;
       longest = Math.max(longest, waited);
       const choice = kept;
       kept = null;

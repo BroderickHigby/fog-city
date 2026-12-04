@@ -278,6 +278,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
         if (waiting.size) {
           let held = false;
           for (let i = 0; i < SLOTS.length; i++) { const t = material[SLOTS[i]]; if (t && waiting.has(t)) { held = true; if (!wanted.has(t)) { wanted.add(t); wantedAt.set(t, performance.now()); } } }
+          if (held) renderer.__fcDriveStartHeld?.(cam, sc, geometry, object, 'visible texture');
           if (held && playable && material.__fcShown !== true && sc !== null && sc.isScene) {
             const now = performance.now();
             let first = firstHeld.get(material);
