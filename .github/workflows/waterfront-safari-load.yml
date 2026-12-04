@@ -16,8 +16,13 @@ permissions:
 
 jobs:
   safari:
-    name: Load the game in Safari
-    runs-on: macos-latest
+    name: Load the game in Safari (${{ matrix.mac }})
+    # (hosted Apple-silicon Macs are sometimes out of capacity: the Intel one is a second chance at a result)
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
@@ -47,6 +52,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: safari-load
+          name: safari-load-${{ matrix.mac }}
           path: ${{ runner.temp }}/safari-load
           if-no-files-found: ignore
