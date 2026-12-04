@@ -514,4 +514,32 @@ mod tests {
             }
         }
     }
+
+    /// (`--window-glass`) the glass trace's window hits (`wg_window_hit`) validate with each
+    /// variant of the hit's light, and none of the switch's code is in the pass without it.
+    #[test]
+    fn window_glass_hits_validate_and_are_absent_when_off() {
+        for rt_refine in [false, true] {
+            for interior_pbr in [false, true] {
+                let base = crate::look::ShaderFeatures {
+                    rt_reflect: true,
+                    rt_refine,
+                    supermarket: interior_pbr,
+                    interior_pbr,
+                    unified_reflect: true,
+                    glass_rt: true,
+                    ..crate::look::ShaderFeatures::NONE
+                };
+                let on = crate::look::with_shader_features(crate::look::ShaderFeatures { window_glass: true, ..base }, shader_source);
+                assert!(on.contains("fn wg_window_hit(") && on.contains("wg_window_hit(hit, o, l, rad, gd.a)"), "compiled in with the switch");
+                assert!(!on.contains("// sf:"), "no marker is left");
+                let m = wgpu::naga::front::wgsl::parse_str(&on).unwrap_or_else(|e| panic!("rt_refine={rt_refine} interior_pbr={interior_pbr}: {}", e.emit_to_string(&on)));
+                wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                    .validate(&m)
+                    .unwrap_or_else(|e| panic!("window glass rt_refine={rt_refine} interior_pbr={interior_pbr}: {e:?}"));
+                let off = crate::look::with_shader_features(base, shader_source);
+                assert!(!off.contains("wg_window_hit") && !off.contains("WG_HIT_NEAR"), "off: none of the switch's code");
+            }
+        }
+    }
 }
