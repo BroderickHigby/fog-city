@@ -1886,6 +1886,9 @@ fn shade(in: VOut) -> vec4<f32> {
     var hybrid_tier_a_glass = false;
 // sf:end
     if (street_class) {
+        if (SF_NIGHT_PHOTOMETRY && look.fog.z > 0.0 && n.y > 0.7) {
+            sky_headlamp_pavement_n = n;
+        }
         let sk = objects[in.object].kind & 255u;
         if (CITY_CLASS == CITY_STREET && (m.flags & F_STREET) == 0u) {
             s = street_paint_surface(in, m, n, dpx, dpy, sk);
