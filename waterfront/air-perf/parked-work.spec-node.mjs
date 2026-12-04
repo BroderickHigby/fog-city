@@ -1,0 +1,34 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { drivingControlHeld, parkedWorkWindow } from './parked-work.js';
+import { createStartQueue, GAP_FRAMES } from './start-queue.js';
+
+test('held keyboard, a touch stick or gamepad prevents parked work; neutral input permits it', () => {
+  const quiet = { active: false }, noKeys = new Set();
+  for (const key of ['w','d','s','arrowdown',' ']) assert.equal(drivingControlHeld(new Set([key]), quiet, null), true);
+  assert.equal(drivingControlHeld(noKeys, {active:true}, null), true);
+  assert.equal(drivingControlHeld(noKeys, quiet, {axes:[-.5]}), true);
+  assert.equal(drivingControlHeld(noKeys, quiet, {buttons:Array.from({length:8},(_,i)=>({value:i===7?.6:0}))}), true);
+  assert.equal(drivingControlHeld(noKeys, quiet, {axes:[.01]}), false);
+  let ms = 0;
+  const allowed = parkedWorkWindow({now:()=>ms,quietMs:650});
+  assert.equal(allowed(false),false);
+  ms=2000; assert.equal(allowed(true,true),false);
+  ms=4000; assert.equal(allowed(true),false);
+  ms=4300; assert.equal(allowed(true,true),false);
+  ms=5000; assert.equal(allowed(true),false);
+  ms=5650; assert.equal(allowed(true),true);
+  assert.equal(allowed(false),false);
+});
+
+test('distant job is kept when gas goes down after dispatch and resumes after parking',async()=>{
+  let allowed=true, built=0;
+  const q=createStartQueue({at:{x:0,z:0}});
+  q.later('harbor',[4000,0],()=>++built);
+  q.started();
+  const advance=()=>{for(let i=0;i<=GAP_FRAMES;i++)q.pump({x:0,z:0},()=>allowed);};
+  advance(); allowed=false;
+  await new Promise(r=>setTimeout(r,20)); assert.equal(built,0); assert.equal(q.info().pending,1);
+  advance(); await new Promise(r=>setTimeout(r,15)); assert.equal(built,0);
+  allowed=true; advance(); await new Promise(r=>setTimeout(r,20)); assert.equal(built,1);
+});

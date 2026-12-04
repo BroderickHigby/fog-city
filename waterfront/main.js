@@ -178,6 +178,7 @@ import { createLook } from './look/index.js';
 import { installAirPerf, airWetPavement } from './air-perf/governor.js'; // (Air frame-rate watch, Medium wet mirror)
 import { phase as airPhase, createReadiness, createStartHold, readyHoldAllowed } from './air-perf/ready.js'; // (air-perf 4: a start waits for the city)
 import { installLightBalance, lightBalanceAllowed } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
+import { drivingControlHeld, parkedWorkWindow } from './air-perf/parked-work.js';
 import { createStartQueue, warmPrograms, deferStartAllowed, LATE_SITES } from './air-perf/start-queue.js'; // (air-perf 3: far districts after the first frame)
 import { lookLevelFromParams } from './look/settings.js';
 import { PRESETS, WEATHER_CHOICES, sanFranciscoTimePreset } from './art/presets.js';
@@ -1794,6 +1795,12 @@ async function start() {
   let raceKeyState = createRaceKeysState();
   const resetHint = createResetHintView({ parent: $('race-count')?.parentElement ?? document.body, storage: store, onReset: () => recover() }); // (the reset prompt: reset-hint/)
   const tuneNow = () => activeTune(tuneSwitch, race.locked(), riding?.record?.model?.id ?? 'taxi');
+  const parkedWork = parkedWorkWindow();
+  function allowDistantDistricts() {
+    const stationary = mode === 'driver' && car.grounded && Math.hypot(car.speed, car.lateral) < .15 && !race.locked();
+    const parked = parkedWork(stationary, stationary && drivingControlHeld(keys, touch, currentPad()));
+    return parked || mode === 'intro' || mode === 'flight';
+  }
   function manualInput(pad) {
     const axis = pad?.axes[0] ?? 0;
     const wheel = Math.abs(axis) > 0.1 ? (Math.sign(axis) * (Math.abs(axis) - 0.1)) / 0.9 : 0;
@@ -2456,8 +2463,7 @@ async function start() {
     if (!introMenu.ready) introMenu.firstFrame(startSelectedMode);
     // A player can leave the menu before distant districts have had a frame.
     // Finish those jobs while parked, keeping moving frames for nearby streets.
-    const parkedDriver = mode === 'driver' && car.grounded && Math.hypot(car.speed, car.lateral) < .15 && !race.locked();
-    startQueue.pump(camera.position, mode === 'intro' || mode === 'flight' || parkedDriver);
+    startQueue.pump(camera.position, allowDistantDistricts);
     // (air-perf 4) Is the city round the player complete? The menu's view stands still until it is, and a kept start begins.
     cityReady = worldReady.check();
     airPhase.settling = readyHold && !cityReady && (mode === 'intro' || race.worldHold());

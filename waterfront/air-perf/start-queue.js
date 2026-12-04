@@ -59,7 +59,8 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
   }
   // A queued part runs in its own task after the frame (a MessageChannel message), not inside it.
   const channel = typeof MessageChannel === 'function' ? new MessageChannel() : null;
-  let focus = at;
+  let focus = at, allowDistant = true;
+  const wide = () => typeof allowDistant === 'function' ? allowDistant() : allowDistant;
   function next() {
     busy = false;
     if (!queue.length) return;
@@ -68,6 +69,7 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
       const s = queue[i].site, d = s && focus ? Math.hypot(s[0] - focus.x, s[1] - focus.z) : 0;
       if (d < bestD) { bestD = d; best = i; }
     }
+    if (!wide() && bestD >= DRIVE_NEAR_M) return; // Input may have arrived since this task was posted.
     const [job] = queue.splice(best, 1);
     run(job, true);
   }
@@ -80,10 +82,14 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
       queue.push(job);
     },
     started() { starting = false; },
-    pump(position, wide = true) {
-      if (!queue.length || busy || starting) return;
+    pump(position, mayRunDistant = true) {
+      allowDistant = mayRunDistant;
+      if (!queue.length || starting) return;
+      // Observe control state even between dispatches so a short tap resets the parked timer.
+      const distant = wide();
+      if (busy) return;
       if (++gap <= GAP_FRAMES && !phase.settling) return; // (air-perf 4: no gap while the game waits for the city)
-      if (!wide && position && !queue.some((j) => !j.site || Math.hypot(j.site[0] - position.x, j.site[1] - position.z) < DRIVE_NEAR_M)) return;
+      if (!distant && position && !queue.some((j) => !j.site || Math.hypot(j.site[0] - position.x, j.site[1] - position.z) < DRIVE_NEAR_M)) return;
       gap = 0; busy = true;
       if (position) focus = { x: position.x, z: position.z };
       if (channel) channel.port2.postMessage(0);
