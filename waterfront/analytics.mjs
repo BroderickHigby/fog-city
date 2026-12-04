@@ -70,6 +70,7 @@ export function startAnalytics() {
   const load = () => import('posthog-js/dist/module.slim.no-external.js').then(({ posthog }) => {
     posthog.init(config.key, {
       api_host: config.host,
+      ui_host: 'https://us.posthog.com',
       persistence: 'localStorage',
       person_profiles: 'identified_only',
       capture_pageview: true,
