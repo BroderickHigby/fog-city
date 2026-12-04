@@ -47,7 +47,7 @@ export const frameBudgetMs = (waitingCount, frameMs = 16) => Math.max(FRAME_MS +
 /** In play (air-perf 4): a fixed, small budget. The rule above gave a slow frame more upload time, which kept it slow. */
 export const PLAY_FRAME_MS = 4;
 // (while the game waits for the city: up to half of the frame's length, so slow frames do not slow the uploads)
-export const playBudgetMs = (settling, waitingCount = 0, frameMs = 16, scale = 1) => (settling ? scale * Math.max(SETTLE_FRAME_MS, Math.min(150, 0.5 * frameMs)) : PLAY_FRAME_MS);
+export const playBudgetMs = (settling, waitingCount = 0, frameMs = 16, scale = 1, stretch = 1) => (settling ? scale * Math.max(SETTLE_FRAME_MS, Math.min(150, 0.5 * frameMs)) : PLAY_FRAME_MS * stretch); // (stretch: slow frames, ready.js)
 /** Decoded textures no draw asked for, released (not uploaded) per frame. */
 export const LAZY_PER_FRAME = 4;
 /** How long a decoded texture waits for a draw to ask for it before it is released anyway. */
@@ -287,7 +287,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       while (ready.length) { const { texture } = ready.shift(); if (usable(texture)) release(texture); }
     } else {
       // asked-for maps: uploaded here, not in the middle of a draw
-      const budget = playBudgetMs(phase.settling, wanted.size, interval, phase.scale ?? 1);
+      const budget = playBudgetMs(phase.settling, wanted.size, interval, phase.scale ?? 1, phase.stretch ?? 1);
       let spent = false;
       for (let i = 0; i < ready.length && wanted.size; i++) {
         const { texture } = ready[i];
@@ -317,7 +317,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       // (air-perf 4: in play each one is uploaded here, within the frame's budget, so its first draw does not stop to upload it)
       // While the game waits for the city they do not wait 3 s: the wait ends when every map is in.
       const old = phase.settling ? Infinity : t0 - LAZY_AFTER_MS;
-      for (let n = 0; ready.length && (phase.settling || n < LAZY_PER_FRAME);) {
+      for (let n = 0; ready.length && (phase.settling || n < LAZY_PER_FRAME * (phase.stretch ?? 1));) {
         if (spent || performance.now() - t0 > budget) break;
         const i = ready.findIndex((r) => r.at < old && !wanted.has(r.texture));
         if (i < 0) break;
@@ -330,6 +330,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     for (const t of wanted) if (!waiting.has(t)) wanted.delete(t);
     stats.waiting = waiting.size; stats.queued = decodeQueue.length; stats.ready = ready.length; stats.inflight = inflight; stats.frames++;
     stats.wanted = wanted.size; stats.uploadMs += performance.now() - t0;
+    phase.spend?.(performance.now() - t0);
     lastFrameAt = t0;
   }
 

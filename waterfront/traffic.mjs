@@ -5,6 +5,9 @@ import {
   overlapsVehicleHeight,
   vehicleBody,
   receiveVehicleImpulse,
+  kickRock,
+  stepRock,
+  keepClearOf,
 } from './street-vehicles.mjs';
 import { makeCar } from '../src/sim/car.ts';
 import { meshGroundHeight } from '../src/sim/world.ts';
@@ -356,10 +359,11 @@ export function createTraffic(world, route, roads, intersections) {
     const fresh = startPose(v.path, v.start, v.cruise);
     if (!far(fresh.x, fresh.z)) return false;
     if (vehicles.some((o) => o !== v && !o.taken && Math.hypot(o.state.x - fresh.x, o.state.z - fresh.z) < 14)) return false;
-    Object.assign(v, { state: fresh, s: v.start, parked: 0, hitTime: 0, braking: false, ruleState: {}, active: false, body: null });
+    Object.assign(v, { state: fresh, s: v.start, parked: 0, hitTime: 0, braking: false, ruleState: {}, active: false, body: null, rock: null });
     return true;
   }
-  function update(contacts, player, tick = 0, pedestrians = [], others = []) {
+  // `people(point)`: the people near a point (circles with `person`); a car coasting from a hit stops short of them.
+  function update(contacts, player, tick = 0, pedestrians = [], others = [], people = () => []) {
     for (const v of vehicles) {
       if (v.taken) continue;
       // (a car left standing when the player drove off keeps counting: out of range it does not move)
@@ -369,8 +373,10 @@ export function createTraffic(world, route, roads, intersections) {
       const hit = contacts.find((h) => h.key === v.id);
       if (hit && v.body) {
         c = receiveVehicleImpulse(v, hit);
+        v.rock = kickRock(v.rock, v.state, c);
         v.hitTime = 2.2;
       }
+      v.rock = stepRock(v.rock, DT);
       const pos = v.path.nearest(c.x, c.z);
       v.s = pos.s;
       v.hitTime = Math.max(0, v.hitTime - DT);
@@ -407,7 +413,7 @@ export function createTraffic(world, route, roads, intersections) {
       )
         inputs = { ...inputs, throttle: 0, brake: 0.95 };
       v.braking = inputs.brake > 0.12;
-      v.state = advanceCab(world, c, inputs, [], [], 1, v.model.dimensions);
+      v.state = advanceCab(world, c, inputs, v.hitTime ? keepClearOf(people(c)) : [], [], 1, v.model.dimensions);
       // (standing still, parked at the end of its street or held up behind a car that is: counted toward
       // starting the street again; a car held at a red light restarts only when unseen, so no one notices)
       v.parked = Math.abs(v.state.speed) < 0.3 ? v.parked + DT : 0;

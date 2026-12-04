@@ -28,6 +28,50 @@ export const phase = (globalThis.__fcAirPhase ??= { settling: false, scale: 1 })
   if (Number.isFinite(s) && s > 0) phase.scale = s;
 }
 
+// Slow frames (2026-12-04). In play the budgets above are a few milliseconds a frame, sized for a frame of
+// 16 to 33 ms. On a machine that draws a frame in 300 ms the same few milliseconds are nothing next to the
+// frame, and the distant city arrives one small piece per slow frame: minutes for what a fast machine
+// loads in seconds (the software-rendered release check went from 28 s to 125 s). So the play budgets
+// keep their share of the frame: phase.stretch is how many times longer than STRETCH_BASE_MS the frame's
+// own drawing takes, 1 on any machine at 30 frames a second or better (nothing changes there).
+//   - Drawing time is the frame interval less what the budgets themselves spent (phase.spend(ms)), so a
+//     wider budget does not make the next one wider still.
+//   - It is the least of the last STRETCH_FRAMES frames: one long frame does not widen anything.
+// Off with ?loadStretch=0.
+export const STRETCH_BASE_MS = 33;
+export const STRETCH_MAX = 16;
+export const STRETCH_FRAMES = 8;
+export function createStretch({ baseMs = STRETCH_BASE_MS, max = STRETCH_MAX, frames = STRETCH_FRAMES } = {}) {
+  const recent = [];
+  let spent = 0;
+  return {
+    /** Loading work done inside a play budget since the last frame (ms). */
+    spend(ms) { if (ms > 0) spent += ms; },
+    /** Once per frame, with the time since the last frame (ms). Returns the stretch for the next frame. */
+    frame(intervalMs) {
+      const draw = Math.max(0, intervalMs - spent);
+      spent = 0;
+      recent.push(draw);
+      if (recent.length > frames) recent.shift();
+      if (recent.length < frames) return 1;
+      return Math.min(max, Math.max(1, Math.min(...recent) / baseMs));
+    },
+  };
+}
+phase.stretch = 1;
+phase.spend = () => {};
+if (typeof requestAnimationFrame === 'function' && typeof location !== 'undefined' && new URLSearchParams(location.search).get('loadStretch') !== '0') {
+  const meter = createStretch();
+  phase.spend = meter.spend;
+  let last = 0;
+  const tick = (t) => {
+    requestAnimationFrame(tick);
+    if (last) phase.stretch = meter.frame(t - last);
+    last = t;
+  };
+  requestAnimationFrame(tick);
+}
+
 export function readyHoldAllowed(params) {
   if (params.get('readyHold') === '0' || params.has('trailer') || pageQuality.cinema) return false;
   if (params.get('readyHold') === '1') return true;

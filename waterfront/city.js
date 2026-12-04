@@ -593,7 +593,9 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       const lead = Math.min(leadMax, Math.abs(speed) * 2.2) * back;
       const air0 = airStreamLead(camera); // gg-air: high cameras stream what they look at
       focus.x = x + focus.dirX * lead + air0.x; focus.z = z + focus.dirZ * lead + air0.z;
-      streamer.update(focus.x, focus.z, globalThis.__fcAirPhase?.settling ? SETTLE_BUILD_BUDGET_MS * (globalThis.__fcAirPhase.scale ?? 1) : BUILD_BUDGET_MS); // (air-perf 4: wide while the game waits for the city)
+      { const buildT0 = performance.now(), airPhase = globalThis.__fcAirPhase; // (slow frames: the play budget keeps its share of the frame, air-perf/ready.js)
+      streamer.update(focus.x, focus.z, airPhase?.settling ? SETTLE_BUILD_BUDGET_MS * (airPhase.scale ?? 1) : BUILD_BUDGET_MS * (airPhase?.stretch ?? 1));
+      airPhase?.spend?.(performance.now() - buildT0); } // (air-perf 4: wide while the game waits for the city)
       air.update(camera);
       life.update(camera);
       mira.update(x,z);
