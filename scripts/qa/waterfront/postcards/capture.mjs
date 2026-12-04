@@ -55,7 +55,9 @@ async function settle(page, pending, { timeout = 60000, stable = 3, every = 250 
     await page.waitForTimeout(every);
     info = await page.evaluate(() => {
       const i = window.__waterfront?.info();
-      return i && { mode: i.mode, settled: i.cityLoad?.settled, triangles: i.triangles, draws: i.draws, frames: window.__postcard?.frames ?? null };
+      // (and nothing still arriving for the picture: textures waiting for their upload or their full size, shader programs)
+      let busy = null; try { busy = window.__airPerf?.info().busy ?? null; } catch { busy = null; }
+      return i && { mode: i.mode, settled: i.cityLoad?.settled && !busy, triangles: i.triangles, draws: i.draws, frames: window.__postcard?.frames ?? null };
     });
     if (!info || info.mode !== 'intro') { same = 0; continue; }
     if (info.frames !== null && info.frames < frame + 5) continue;
