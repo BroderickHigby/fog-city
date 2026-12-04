@@ -43,6 +43,33 @@ const health = async (): Promise<Record<string, number>> => (await (await fetch(
  * runner, 2026-12-04), so the wait is long; a boot that fails says so at once with the screen's own
  * message, and one that never finishes reports what the page showed.
  */
+/**
+ * Free roam steps: the city advances `ticks` ticks. Under SwiftShader an SF frame takes 2 to 4 s on
+ * a runner and the frame pacer (src/frame-pacer.ts) runs about two 13 ms ticks a frame, so 30 ticks
+ * can take over a minute on a slow runner while the loop is healthy (seen on CI, main 797f2ff). A
+ * loop that stops altogether fails after 60 s with no tick; one that is only slow gets 5 minutes.
+ * The failure says which, with ticks, frames and time.
+ */
+async function citySteps(page: Page, ticks: number): Promise<void> {
+  const verdict = await page.evaluate(({ ticks, stallMs, ms }) => new Promise<string>((done) => {
+    const h = (window as unknown as NetWindow).__fogcity!;
+    const t0 = performance.now(), from = h.state().tick;
+    let frames = 0, last = from, lastAt = t0;
+    const poll = (): void => {
+      const now = performance.now(), tick = h.state().tick;
+      frames++;
+      if (tick > last) { last = tick; lastAt = now; }
+      const rates = `${tick - from} ticks in ${frames} frames and ${Math.round(now - t0)} ms`;
+      if (tick >= from + ticks) done("stepped");
+      else if (now - lastAt > stallMs) done(`the city stalled at tick ${tick}: no tick for ${Math.round(now - lastAt)} ms; ${rates}`);
+      else if (now - t0 > ms) done(`the city advances, slowly: ${rates}`);
+      else requestAnimationFrame(poll);
+    };
+    requestAnimationFrame(poll);
+  }), { ticks, stallMs: 60_000, ms: 300_000 });
+  expect(verdict, "free roam steps").toBe("stepped");
+}
+
 async function ready(page: Page): Promise<void> {
   const started = Date.now();
   const value = await page.waitForFunction(() => {
@@ -236,8 +263,7 @@ test.describe("online Bot Sweep", () => {
       await a.getByRole("button", { name: "Play with friends" }).click();
       await expect(a.getByRole("list", { name: "Top players" })).toContainText(aName, { timeout: 30_000 });
       await expect(a.getByRole("region", { name: "Leaderboard" }).or(a.getByLabel("Leaderboard"))).toContainText("You: best");
-      const after = await net(a, (_n, city) => city.tick);
-      await a.waitForFunction((t) => (window as unknown as NetWindow).__fogcity!.state().tick > t + 30, after, { timeout: 60_000 });
+      await citySteps(a, 31);
       expect(await cityXp(a)).toBe(xpBefore + settlement.xp);
       await b.getByRole("button", { name: "Back to city" }).click();
       await waitNet(b, `n.info()?.phase === "none"`);
@@ -383,7 +409,6 @@ test.describe("online Bot Sweep", () => {
     await ready(page);
     expect(await page.evaluate(() => (window as unknown as NetWindow).__fogcityNet?.available)).toBe(false);
     await expect(page.getByRole("button", { name: "Play with friends" })).toHaveCount(0);
-    const tick = await page.evaluate(() => (window as unknown as NetWindow).__fogcity!.state().tick);
-    await page.waitForFunction((t) => (window as unknown as NetWindow).__fogcity!.state().tick > t + 30, tick, { timeout: 60_000 });
+    await citySteps(page, 31);
   });
 });
