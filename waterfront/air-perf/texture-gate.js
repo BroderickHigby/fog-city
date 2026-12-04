@@ -663,6 +663,12 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     },
   });
   stats.on = true;
+  // (for picture checks: every picture now worn at its small size, with the nearest wearer the gate knows of)
+  globalThis.__fcTexSmall = () => {
+    const out = [];
+    for (const [source, e] of placed) { const rec = records.get(source); if (rec?.small) out.push({ name: [...e.textures][0]?.name ?? '', d: Math.round(e.d), w: rec.w, h: rec.h }); }
+    return out.sort((a, b) => a.d - b.d);
+  };
   globalThis.__fcBlobImages = true;
   requestAnimationFrame(frame);
   return stats;
