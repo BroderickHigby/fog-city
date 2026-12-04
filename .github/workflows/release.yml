@@ -20,6 +20,7 @@ on:
       - "native/**"
       - "public/**"
       - "scripts/release/**"
+      - "scripts/setup-assets.py"
       - "scripts/world-data/sources/**"
       - "Docs/PLAYING.md"
       - ".github/workflows/release.yml"
@@ -82,6 +83,9 @@ jobs:
       - name: Pack
         run: bash scripts/release/package.sh ${{ matrix.label }} dist
 
+      - name: Check the vehicle install preview from the extracted archive
+        run: python scripts/release/check-package.py dist/*.zip
+
       - uses: actions/upload-artifact@v4
         with:
           name: EarthOnline-${{ matrix.label }}
@@ -116,6 +120,8 @@ jobs:
           - Windows 10/11 (64-bit, DirectX 12 or Vulkan GPU): \`windows-x64\`
           - macOS on Apple silicon (M1 or later): \`macos-arm64\`
           - Linux (64-bit, Vulkan GPU, glibc of Ubuntu 24.04 or newer): \`linux-x64\`
+
+          For the vehicle playtest, open the adjacent \`play-vehicles\` launcher. It uses Python 3 to install the optional rider and radio packs, then starts the game beside a bicycle and car. See \`PLAYING.md\` for the marina start.
 
           Early development: many systems are first versions and content is missing. The first start takes several minutes and needs several gigabytes of free disk space.
 

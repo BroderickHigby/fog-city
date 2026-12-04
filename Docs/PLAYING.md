@@ -53,6 +53,23 @@ build from source instead, see the [README](../README.md#quick-start).
    took about 4 minutes in the test above. Later starts read the saved
    files and are much quicker.
 
+## Start the vehicle playtest
+
+Install Python 3, then open `play-vehicles.bat` on Windows, `play-vehicles.command`
+on macOS, or run `./play-vehicles.sh` on Linux from the extracted folder.
+On the first run the launcher downloads about 865 MB for people, their
+movements and two radio stations. It checks each file against its recorded
+size and SHA-256 and stores it in `external/` beside the game. Run the same
+launcher again to resume an interrupted installation. Verified files work
+offline. The regular `play` launcher starts the game directly.
+
+You start on foot beside a bicycle and a car. Press **F** beside the one you
+want to enter. To start at the marina, pass `--drive-boat` to the vehicle
+launcher. For example, run `./play-vehicles.command --drive-boat` on macOS.
+Pass `--bicycle-color blue` to choose a frame color at the street start.
+Use `--dry-run` to see the download size or `--install-only` to prepare the
+packs without starting the game.
+
 ## Controls
 
 On foot and driving:
@@ -81,8 +98,10 @@ The window title shows the frame rate, the mode and the speed.
 The car radio plays Bay Jazz and Sunset Circuit. Press M while driving to
 cycle through the stations and Off. Each station keeps its place when you
 switch away, so tuning back in joins the music in progress. The Radio slider
-under Settings → Audio adjusts the music. To install the optional tracks
-from a source checkout, run `python3 scripts/setup-assets.py --only radio`.
+under Settings → Audio adjusts the music. The vehicle launcher installs both
+stations. To install just the music from the game folder or a source
+checkout, run `python3 scripts/setup-assets.py --only radio` (`py -3` in
+place of `python3` on Windows).
 
 **Fly mode** (O) lets you look around the city from anywhere. A free camera
 leaves your character where they stand and flies through anything while the
@@ -184,10 +203,13 @@ on Windows and in `~/.config/earth-online/settings.json` on macOS and Linux.
   detail.
 - **Out of disk space on the first start**: free a few gigabytes and start
   again. The files saved so far are kept.
-- **No sound, no people on the sidewalks, grey boxes for street lamps,
-  signals and benches**: sound, street people, scanned surfaces, the far
-  shore's relief and most street-furniture models need extra files that are
-  not in the zip yet, so these are off in the downloadable builds.
+- **Missing rider, empty seats or silent radio.** Open the vehicle launcher
+  from the extracted game folder and let it finish installing the packs.
+  The final table lists any files that still need attention.
+- **Missing city sounds, scanned surfaces or far-shore relief.** The
+  bundled `scripts/setup-assets.py --help` lists the other optional sets.
+  The `audio` set supplies the city's sounds. Some street lamps, signals and
+  benches use separately distributed models and can appear as grey boxes.
 
 To report a problem, open an issue on the
 [project's GitHub page](https://github.com/duolahypercho/earthonline/issues).

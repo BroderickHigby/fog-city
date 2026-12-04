@@ -23,6 +23,7 @@ folder. Never commit anything under external/.
     python3 scripts/setup-assets.py                    # every set except radio
     python3 scripts/setup-assets.py --only people,dem  # some sets
     python3 scripts/setup-assets.py --only radio       # optional in-car music
+    python3 scripts/setup-assets.py --vehicle-playtest # riders, motion and radio
     python3 scripts/setup-assets.py --dry-run          # what is missing; no request is made
     python3 scripts/setup-assets.py --root <folder>    # another folder than <repo>/external
 
@@ -99,6 +100,8 @@ SETS = [
     ('sign-art', 'EO_SIGN_ART_ROOT', 'native/eo-props/data/sign-art-manifest.json'),
     ('dem', 'EO_DEM_ROOT', 'native/assets/dem-manifest.json'),
 ]
+
+VEHICLE_PLAYTEST = ('people', 'people-motions', 'people-styles', 'radio')
 
 # The download hosts a host named in a manifest sends its files from (its own
 # CDN), by that host. A redirect anywhere else is refused.
@@ -760,12 +763,15 @@ def main(argv=None):
         description='Download the optional open assets into <repo>/external/<set>/, each file checked against its manifest.',
         epilog='Sets: ' + ', '.join(f'{n} ({e})' for n, e, _ in SETS),
     )
-    ap.add_argument('--only', help='comma-separated sets (default: all except radio)')
+    selection = ap.add_mutually_exclusive_group()
+    selection.add_argument('--only', help='comma-separated sets (default: all except radio)')
+    selection.add_argument('--vehicle-playtest', action='store_true',
+                           help='install the people, motions, walking styles and radio for vehicle play')
     ap.add_argument('--dry-run', action='store_true', help='say what is present and what would be fetched; make no request')
     ap.add_argument('--root', help='the folder that holds the sets (default: <repo>/external)')
     ap.add_argument('--pause', type=float, default=0.2, help='seconds between requests (default 0.2)')
     a = ap.parse_args(argv)
-    only = [name for name in names if name != 'radio']
+    only = VEHICLE_PLAYTEST if a.vehicle_playtest else [name for name in names if name != 'radio']
     if a.only:
         only = [s.strip() for s in a.only.split(',') if s.strip()]
         bad = [s for s in only if s not in names]
