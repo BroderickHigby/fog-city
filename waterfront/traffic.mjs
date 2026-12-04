@@ -296,23 +296,152 @@ export function followingSpeed(car, vehicles, requested = 17) {
   }
   return limit;
 }
-// Traffic is simulated within ACTIVE_RANGE of the player and drawn within 310 m (traffic-view.js): the
-// simulated range covers the drawn one, so no drawn car stands frozen at the edge of the simulation.
-export const ACTIVE_RANGE = 320;
-// A car parks at the end of its street. Once it has stood still PARKED_SECONDS and neither it nor its
-// starting point is within RESPAWN_HIDDEN of the player (out of drawing range), it starts its street
-// again: the streets never fill up with cars that have nowhere left to go.
-export const PARKED_SECONDS = 20;
+// Traffic is drawn within 310 m of the player (traffic-view.js) and simulated within ACTIVE_RANGE: past the
+// drawn range, so a car that joins its street out of sight (RESPAWN_HIDDEN to SPAWN_REACH away) drives into view.
+export const ACTIVE_RANGE = 420;
 export const RESPAWN_HIDDEN = 330;
+export const SPAWN_REACH = 410;
+// A car left out of range this long goes back to its own streets (its start, or a point of its street out of sight).
+export const AWAY_SECONDS = 6;
+// No car stands in the road with nowhere to go (owner, 2026-12-04: "traffic in the middle of every
+// intersection. We need to fix that immediately"). A car is stuck when it has not moved STUCK_PROGRESS_M
+// for a while and is not waiting for anything: a red light, a stop line, people crossing, the player's
+// own car in front of it, or a queue that is itself waiting or moving. Two cars each giving way to the
+// other push on after STUCK_PUSH_SECONDS; a car still standing there after STUCK_LEAVE_SECONDS (wedged after
+// a crash, at the end of a dead-end street), or one that has crept about on the spot for STUCK_CREEP_SECONDS,
+// leaves the street and joins a street again out of sight.
+export const STUCK_PROGRESS_M = 3;
+export const STUCK_PUSH_SECONDS = 2;
+export const PUSH_SECONDS = 4;
+export const STUCK_LEAVE_SECONDS = 8;
+export const STUCK_CREEP_SECONDS = 14;
+/** A junction's box, for keeping it clear: this far each way from where two streets of a car's way meet, and the room a car needs past it. */
+export const BOX_HALF_M = 9;
+export const BOX_ROOM_M = 9;
+/** The longest a car waits at one light or stop line before it counts as stuck. */
+export const HELD_SECONDS = 75;
+// The streets round the player keep some traffic wherever in the city they are: a car with nothing to do
+// (left out of range, or gone from the street) joins a street just past the drawn range that leads toward
+// the player, while fewer than AMBIENT_CARS are in range. It then drives through and carries on.
+export const AMBIENT_CARS = 12;
+/** Where a car that has left the street is kept: far off the map (not simulated, drawn or met). */
+const LIMBO = 4e5;
+const DRIVABLE = ['residential', 'collector', 'arterial'];
+
+// Every street a traffic car may carry on along: the directed exits of each node.
+function streetExits(roads) {
+  const exits = new Map(), byId = new Map();
+  const add = (edge, reverse) => {
+    const from = reverse ? edge.b : edge.a;
+    if (!exits.has(from)) exits.set(from, []);
+    const points = reverse ? edge.points.slice().reverse() : edge.points;
+    exits.get(from).push({ edge, to: reverse ? edge.a : edge.b, points, bearing: Math.atan2(points[1][1] - points[0][1], points[1][0] - points[0][0]) });
+  };
+  for (const edge of roads.edges) {
+    byId.set(edge.id, edge);
+    if (!edge.name || !DRIVABLE.includes(edge.kind) || edge.points.length < 2) continue;
+    add(edge, false);
+    if (!edge.oneway) add(edge, true);
+  }
+  // The nodes by 200 m cell: [id, x, z].
+  const nodes = new Map();
+  for (const [id, list] of exits) {
+    const [x, z] = list[0].points[0], key = Math.floor(x / 200) + ',' + Math.floor(z / 200);
+    if (!nodes.has(key)) nodes.set(key, []);
+    nodes.get(key).push([id, x, z]);
+  }
+  return { exits, byId, nodes };
+}
+// The exits that lead nowhere: onto a blocked street, or to a node with no way on but back (a cul-de-sac, the
+// edge of the map), and every exit that leads only to those.
+function deadExits(exits, blocked) {
+  const dead = new Set();
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const list of exits.values()) for (const exit of list) {
+      if (dead.has(exit)) continue;
+      if (!blocked.has(exit.edge.id) && (exits.get(exit.to) ?? []).some((on) => on.edge !== exit.edge && !dead.has(on))) continue;
+      dead.add(exit);
+      changed = true;
+    }
+  }
+  return dead;
+}
+const hash = (n) => { let h = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); return (h ^ (h >>> 16)) >>> 0; };
+
 export function createTraffic(world, route, roads, intersections) {
   const vehicles = [],
     plans = [...sideRoutes(route, roads), ...waterfrontRoutes(route, roads), ...neighborhoodRoutes(roads)];
+  const { exits, byId, nodes } = streetExits(roads);
+  // Streets a car could not get along (something stands in the road there: learned when a car is stuck with
+  // nothing ahead of it), and with them every exit that leads nowhere. No car is sent that way again.
+  const blocked = new Set();
+  let dead = deadExits(exits, blocked);
   const startPose = (path, s, speed) => {
     const p = path.at(s, path.lane(s));
     const state = makeCar(p.x, p.z, p.heading, meshGroundHeight(world, p.x, p.z));
     state.speed = speed;
     return state;
   };
+  const rulesFor = (path) => intersections?.forRoute(path) ?? [];
+  // A car nearing the end of its streets carries on: straight ahead where the street continues, else by the
+  // gentlest legal turn, and back toward its own streets once it has strayed (so each area keeps its cars).
+  // Null at a dead end: the car pulls in to the kerb there and, standing, leaves (STUCK_LEAVE_SECONDS).
+  const part = (e, pts) => ({ id: e.id, name: e.name, width: e.widthM, lanes: e.lanes, oneway: e.oneway, points: pts });
+  // The streets ahead of a car on `edge` (driven along `points`, from node `from` to node `node`): up to six more.
+  function streetsAhead(edge, points, from, node, home) {
+    const parts = [part(edge, points)], seen = new Set([from, node]), used = new Set([edge.id]);
+    let name = edge.name, added = 0;
+    for (let hop = 0; hop < 6 && added < 900; hop++) {
+      const before = points.at(-2), at = points.at(-1), bearing = Math.atan2(at[1] - before[1], at[0] - before[0]);
+      const homeNow = Math.hypot(at[0] - home.x, at[1] - home.z);
+      let best = null;
+      for (const exit of exits.get(node) ?? []) {
+        if (used.has(exit.edge.id) || seen.has(exit.to) || dead.has(exit)) continue;
+        const turn = Math.abs(Math.atan2(Math.sin(exit.bearing - bearing), Math.cos(exit.bearing - bearing)));
+        if (turn > 2.05) continue;
+        const end = exit.points.at(-1), homeThen = Math.hypot(end[0] - home.x, end[1] - home.z);
+        const stray = homeNow > 450 ? (homeThen - homeNow) / 60 : 0;
+        const cost = turn + (exit.edge.name === name ? 0 : 1) + stray;
+        if (!best || cost < best.cost) best = { exit, cost };
+      }
+      if (!best) break;
+      const { exit } = best;
+      parts.push(part(exit.edge, exit.points));
+      used.add(exit.edge.id); seen.add(exit.to);
+      for (let i = 1; i < exit.points.length; i++) added += Math.hypot(exit.points[i][0] - exit.points[i - 1][0], exit.points[i][1] - exit.points[i - 1][1]);
+      points = exit.points; node = exit.to; name = exit.edge.name;
+    }
+    return { route: makeRoute({ edges: parts, districts: [] }), added };
+  }
+  // The streets ahead of a car from the street it is on now (after a street ahead of it was found blocked).
+  function reroute(v) {
+    const now = v.path.street(v.s), edge = byId.get(now.id);
+    if (!edge) return;
+    const along = v.path.at(Math.min(v.path.length, now.s + 1)).heading, a = edge.points[0], b = edge.points[1];
+    const forward = Math.cos(Math.atan2(b[0] - a[0], -(b[1] - a[1])) - along) > 0;
+    const { route: next, added } = streetsAhead(edge, forward ? edge.points : edge.points.slice().reverse(), forward ? edge.a : edge.b, forward ? edge.b : edge.a, v.home);
+    if (added <= 40) return;
+    Object.assign(v, { path: next, rules: rulesFor(next), ruleState: {}, deadEnd: false, s: next.nearest(v.state.x, v.state.z).s });
+  }
+  function avoid(street) {
+    if (blocked.has(street)) return;
+    blocked.add(street);
+    dead = deadExits(exits, blocked);
+    for (const v of vehicles) {
+      if (v.taken || v.gone || offMap(v)) continue;
+      const here = v.path.street(v.s);
+      if (here.id !== street && v.path.streets.some((part) => part.id === street && part.s > here.s)) reroute(v);
+    }
+  }
+  function carryOn(v) {
+    const last = v.path.streets.at(-1), edge = byId.get(last.id);
+    if (!edge) return null;
+    const tail = v.path.at(v.path.length), a = edge.points[0], b = edge.points.at(-1);
+    const forward = Math.hypot(tail.x - b[0], tail.z - b[1]) <= Math.hypot(tail.x - a[0], tail.z - a[1]);
+    const { route: next, added } = streetsAhead(edge, forward ? edge.points : edge.points.slice().reverse(), forward ? edge.a : edge.b, forward ? edge.b : edge.a, v.home);
+    return added > 40 ? next : null;
+  }
   function reset() {
     vehicles.length = 0;
     plans.forEach(({ path, s, kind = 'side street', cruise: limit }, i) => {
@@ -320,6 +449,7 @@ export function createTraffic(world, route, roads, intersections) {
       const state = startPose(path, s, i === 0 ? 5 : cruise);
       vehicles.push({
         id: 'traffic-' + i,
+        index: i,
         kind,
         braking: false,
         model: streetVehicles[i % streetVehicles.length],
@@ -327,22 +457,33 @@ export function createTraffic(world, route, roads, intersections) {
         state,
         s,
         start: s,
-        parked: 0,
+        // Its own streets: where it starts, and where it joins again after leaving.
+        home: { path, s, x: state.x, z: state.z },
+        origin: { path, s, x: state.x, z: state.z },
+        deadEnd: false,
+        away: 0,
+        stuck: 0,
+        push: 0,
+        anchor: { x: state.x, z: state.z },
+        wait: null,
+        giving: false,
+        gone: false,
         cruise,
         hitTime: 0,
         active: false,
         body: null,
-        rules: intersections?.forRoute(path) ?? [],
+        rules: rulesFor(path),
         ruleState: {},
       });
     });
   }
+  const offMap = (v) => Math.abs(v.state.x) > 5e4 || Math.abs(v.state.z) > 5e4;
   function nearby(player) {
     const circles = [];
     for (const v of vehicles) {
       const c = v.state;
       // A taken car (waterfront/any-car) is the player's: it leaves the traffic for good.
-      v.active = !v.taken && Math.hypot(player.x - c.x, player.z - c.z) < ACTIVE_RANGE;
+      v.active = !v.taken && !v.gone && Math.hypot(player.x - c.x, player.z - c.z) < ACTIVE_RANGE;
       if (!v.active || Math.hypot(player.x - c.x, player.z - c.z) > 12) continue;
       if (!overlapsVehicleHeight(v, player)) continue;
       v.body = vehicleBody(v);
@@ -350,25 +491,122 @@ export function createTraffic(world, route, roads, intersections) {
     }
     return circles;
   }
-  // `others`: more cars it gives way to as to the player (a race's cars: race/race-traffic.mjs).
-  // A car parked at the end of its street, unseen, starts the street again (when its start is free and unseen too).
-  function recycle(v, player) {
-    if (v.parked < PARKED_SECONDS) return false;
-    const far = (x, z) => Math.hypot(player.x - x, player.z - z) > RESPAWN_HIDDEN;
-    if (!far(v.state.x, v.state.z)) return false;
-    const fresh = startPose(v.path, v.start, v.cruise);
-    if (!far(fresh.x, fresh.z)) return false;
-    if (vehicles.some((o) => o !== v && !o.taken && Math.hypot(o.state.x - fresh.x, o.state.z - fresh.z) < 14)) return false;
-    Object.assign(v, { state: fresh, s: v.start, parked: 0, hitTime: 0, braking: false, ruleState: {}, active: false, body: null, rock: null });
+  const place = (v, path, s) => {
+    const fresh = startPose(path, s, v.cruise);
+    if (path !== v.home.path) v.homeRules = null;
+    Object.assign(v, { state: fresh, path, home: { path, s, x: fresh.x, z: fresh.z }, rules: v.homeRules ??= rulesFor(path), s, ruleState: {}, deadEnd: false, gone: false,
+      away: 0, stuck: 0, anchor: { x: fresh.x, z: fresh.z }, wait: null, held: 0, push: 0, giving: false, blocker: null, hitTime: 0, braking: false, active: false, body: null, rock: null });
+  };
+  const free = (v, x, z) => !vehicles.some((o) => o !== v && !o.taken && !o.gone && Math.hypot(o.state.x - x, o.state.z - z) < 22);
+  const hiddenFrom = (player, x, z) => { const d = Math.hypot(player.x - x, player.z - z); return d > RESPAWN_HIDDEN && d <= SPAWN_REACH; };
+  // A point of the car's first streets just past the drawn range, on the player's upstream side.
+  function upstream(v, player) {
+    const { path } = v.origin, near = path.nearest(player.x, player.z);
+    if (v.origin.bad || near.dist >= SPAWN_REACH) return null;
+    let best = null;
+    for (let s = 30; s < Math.min(near.s, path.length - 120); s += 40) {
+      const p = path.at(s, path.lane(s));
+      if (hiddenFrom(player, p.x, p.z) && free(v, p.x, p.z) && !(best?.s > s)) best = { path, s };
+    }
+    return best;
+  }
+  // A street that starts just past the drawn range and leads toward the player (any street of the city).
+  function ambient(v, player, tick) {
+    let inRange = 0;
+    for (const o of vehicles) if (!o.taken && !o.gone && Math.hypot(o.state.x - player.x, o.state.z - player.z) < ACTIVE_RANGE) inRange++;
+    if (inRange >= AMBIENT_CARS) return null;
+    const candidates = [];
+    const i0 = Math.floor((player.x - SPAWN_REACH) / 200), i1 = Math.floor((player.x + SPAWN_REACH) / 200), j0 = Math.floor((player.z - SPAWN_REACH) / 200), j1 = Math.floor((player.z + SPAWN_REACH) / 200);
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const [id, x, z] of nodes.get(i + ',' + j) ?? []) {
+      const d = Math.hypot(player.x - x, player.z - z);
+      if (d <= RESPAWN_HIDDEN + 25 || d > SPAWN_REACH) continue;
+      for (const exit of exits.get(id)) {
+        const end = exit.points.at(-1), length = Math.hypot(end[0] - x, end[1] - z);
+        // (long enough to start clear of the junction, and heading in: its far end is nearer the player)
+        if (dead.has(exit) || length < 60 || d - Math.hypot(player.x - end[0], player.z - end[1]) < length * 0.6) continue;
+        candidates.push({ exit, from: id });
+      }
+    }
+    if (!candidates.length) return null;
+    const { exit, from } = candidates[hash(tick * 64 + v.index) % candidates.length];
+    const { route: path } = streetsAhead(exit.edge, exit.points, from, exit.to, player);
+    const s = 24, p = path.at(s, path.lane(s));
+    return hiddenFrom(player, p.x, p.z) && free(v, p.x, p.z) ? { path, s } : null;
+  }
+  // Onto a street again, never where the player can see it appear. False: nowhere yet.
+  function rejoin(v, player, tick) {
+    const first = v.origin.path.at(v.origin.s, v.origin.path.lane(v.origin.s));
+    const at = upstream(v, player) ?? ambient(v, player, tick)
+      ?? (!v.origin.bad && Math.hypot(player.x - first.x, player.z - first.z) > SPAWN_REACH && free(v, first.x, first.z) ? v.origin : null);
+    if (at) place(v, at.path, at.s);
+    return Boolean(at);
+  }
+  function leave(v) {
+    v.gone = true; v.active = false; v.blocker = null; v.body = null; v.rock = null; v.wait = null; v.giving = false; v.braking = false; v.away = 0; v.stuck = 0;
+    v.state = { ...v.state, x: LIMBO + v.index * 40, z: LIMBO, speed: 0, lateral: 0, yawRate: 0 };
+  }
+  // Keep the junction clear: a car does not drive into a junction it cannot drive out of. Where a car stands
+  // in the junction ahead, or just past it with no room left behind it, the car holds short of the junction.
+  function boxHold(v, pos) {
+    const joints = (v.path.joints ??= v.path.streets.slice(1).map((street) => street.s));
+    const at = joints.find((s) => s - BOX_HALF_M - 1 > pos.s);
+    if (at === undefined || at - pos.s > 45) return null;
+    const centre = v.path.at(at);
+    for (const o of vehicles) {
+      if (o === v || !o.active || o.taken || Math.abs(o.state.speed) >= 1) continue;
+      if (Math.hypot(o.state.x - centre.x, o.state.z - centre.z) > BOX_HALF_M + BOX_ROOM_M + 2) continue;
+      const there = v.path.nearest(o.state.x, o.state.z);
+      if (there.dist < 3.2 && there.s > at - BOX_HALF_M && there.s < at + BOX_HALF_M + BOX_ROOM_M) {
+        const s = at - BOX_HALF_M - 3;
+        return { ...v.path.at(s, v.path.lane(s)), kind: 'box' };
+      }
+    }
+    return null;
+  }
+  // Is the car held up by a queue with a reason to stand? Follow the cars it gives way to: the queue's head is
+  // moving, waiting for something (a light, people, the player) or standing on its own (it leaves by itself).
+  // A ring of cars each giving way to the next has no head: a deadlock.
+  function queued(v) {
+    const seen = new Set([v]);
+    for (let o = v.blocker; o; o = o.blocker) {
+      if (seen.has(o) || seen.size > 12) return false;
+      seen.add(o);
+      if (Math.abs(o.state.speed) >= 0.3 || (o.wait && o.wait !== 'queue')) return true;
+    }
     return true;
   }
+  // In a ring of cars each giving way to the next (as of the last tick), one goes first: the first of them by number.
+  function leadsRing(v) {
+    let o = v.blocker;
+    for (let hops = 0; o && o !== v && hops < 12; hops++) {
+      if (o.index < v.index) return false;
+      o = o.blocker;
+    }
+    return o === v;
+  }
+  // `others`: more cars it gives way to as to the player (a race's cars: race/race-traffic.mjs).
   // `people(point)`: the people near a point (circles with `person`); a car coasting from a hit stops short of them.
   function update(contacts, player, tick = 0, pedestrians = [], others = [], people = () => []) {
     for (const v of vehicles) {
       if (v.taken) continue;
-      // (a car left standing when the player drove off keeps counting: out of range it does not move)
-      if (!v.active && Math.abs(v.state.speed) < 0.3) v.parked += DT;
-      if (recycle(v, player) || !v.active) continue;
+      if (v.gone) {
+        // (a few cars look for a place each tick: the search reads the streets round the player)
+        if ((tick + v.index * 7) % 30 === 0) rejoin(v, player, tick);
+        continue;
+      }
+      // (a car another part of the game has put off the map, a race's closed course: left alone)
+      if (offMap(v)) continue;
+      if (!v.active) {
+        // Out of range: after a while it joins the streets round the player, or goes back to its own.
+        if ((v.away += DT) >= AWAY_SECONDS && (tick + v.index * 7) % 30 === 0) {
+          const home = v.path === v.origin.path && Math.hypot(v.state.x - v.origin.x, v.state.z - v.origin.z) < 30;
+          const at = upstream(v, player) ?? ambient(v, player, tick);
+          if (at) place(v, at.path, at.s);
+          else if (!home && !rejoin(v, player, tick)) leave(v);
+        }
+        continue;
+      }
+      v.away = 0;
       let c = v.state;
       const hit = contacts.find((h) => h.key === v.id);
       if (hit && v.body) {
@@ -377,16 +615,26 @@ export function createTraffic(world, route, roads, intersections) {
         v.hitTime = 2.2;
       }
       v.rock = stepRock(v.rock, DT);
-      const pos = v.path.nearest(c.x, c.z);
+      let pos = v.path.nearest(c.x, c.z);
+      if (!v.deadEnd && pos.s > v.path.length - 110 && pos.dist < 12) {
+        const next = carryOn(v);
+        if (next) {
+          v.path = next; v.rules = rulesFor(next); v.ruleState = {};
+          pos = next.nearest(c.x, c.z);
+        } else v.deadEnd = true;
+      }
       v.s = pos.s;
       v.hitTime = Math.max(0, v.hitTime - DT);
+      v.sinceHit = v.hitTime ? 0 : (v.sinceHit ?? 60) + DT;
       const stop = drivingRule(v.rules, v.ruleState, intersections?.controls, pos.s, c.speed, tick);
       const end = v.path.length - 17;
       const layby =
         pos.s > end - 75
           ? v.path.at(end, Math.max(1, v.path.street(end).width / 2 - v.model.totalWidthM / 2 - 0.45))
           : null;
-      const target = stop && (!layby || stop.s < layby.s) ? stop : layby;
+      const hold = boxHold(v, pos);
+      const first = stop && (!layby || stop.s < layby.s) ? stop : layby;
+      const target = hold && (!first || hold.s < first.s) ? hold : first;
       const cruise=pedestrianSpeedLimit(c,pedestrians,v.cruise,v.model.lengthM/2);
       // Finish moving across the lane before reaching the parking point.
       // Steering directly at the curb until stopped leaves a rear corner in traffic.
@@ -406,17 +654,45 @@ export function createTraffic(world, route, roads, intersections) {
           across = dx * co + dz * sx;
         return forward > 0 && forward < 4.6 + Math.max(0, c.speed) * 1.05 && Math.abs(across) < 2.05;
       };
-      if (
-        !v.hitTime &&
-        (yieldTo(player) || others.some(yieldTo) ||
-          vehicles.some((other) => other !== v && other.active && yieldTo(other.state)))
-      )
-        inputs = { ...inputs, throttle: 0, brake: 0.95 };
+      // What the car is waiting for, if anything (a car with no reason to stand is stuck).
+      let wait = cruise < 0.5 ? 'people' : target?.kind && target.s - pos.s < 12 ? target.kind : null;
+      // (a car that never gets its turn at a line, stopped short of it or facing a light that never changes, is stuck too)
+      v.held = wait === 'signal' || wait === 'stop' || wait === 'box' ? (v.held ?? 0) + DT : 0;
+      if (v.held > HELD_SECONDS) wait = null;
+      v.giving = false;
+      const ringFirst = v.stuck > 1 && leadsRing(v);
+      v.blocker = null;
+      if (!v.hitTime) {
+        // (once it pushes on it keeps on for a few seconds: far enough to be clear of the car it faced)
+        if (v.stuck > STUCK_PUSH_SECONDS + (v.index % 4) * 0.4 || ringFirst) v.push = PUSH_SECONDS;
+        const pushing = v.push > 0;
+        v.push = Math.max(0, v.push - DT);
+        const ahead = yieldTo(player) || others.some(yieldTo) ? 'player'
+          : pushing ? null : vehicles.find((other) => other !== v && other.active && !other.taken && yieldTo(other.state));
+        if (ahead) {
+          inputs = { ...inputs, throttle: 0, brake: 0.95 };
+          if (ahead === 'player') wait = 'player';
+          else {
+            v.giving = true;
+            // Behind a car that is moving, waiting for something itself, or stuck on its own (it will leave):
+            // a queue. Behind a car that is in turn giving way to a car with no such reason: a deadlock.
+            v.blocker = ahead;
+            if (queued(v)) wait ??= 'queue';
+          }
+        } else if (pushing) inputs = { ...inputs, throttle: Math.min(inputs.throttle, 0.35) };
+      }
       v.braking = inputs.brake > 0.12;
       v.state = advanceCab(world, c, inputs, v.hitTime ? keepClearOf(people(c)) : [], [], 1, v.model.dimensions);
-      // (standing still, parked at the end of its street or held up behind a car that is: counted toward
-      // starting the street again; a car held at a red light restarts only when unseen, so no one notices)
-      v.parked = Math.abs(v.state.speed) < 0.3 ? v.parked + DT : 0;
+      v.wait = wait;
+      if (wait || Math.hypot(v.state.x - v.anchor.x, v.state.z - v.anchor.z) > STUCK_PROGRESS_M) {
+        v.stuck = 0;
+        v.anchor = { x: v.state.x, z: v.state.z };
+      } else if ((v.stuck += DT) >= (Math.abs(v.state.speed) < 0.3 ? STUCK_LEAVE_SECONDS : STUCK_CREEP_SECONDS)) {
+        // (nothing ahead of it and not knocked there: the street itself is blocked, or ends)
+        if (!v.blocker && v.sinceHit > 30) avoid(v.path.street(pos.s).id);
+        if (v.path === v.origin.path) v.origin.bad = true;
+        if (!rejoin(v, player, tick)) leave(v);
+      }
     }
   }
   reset();
