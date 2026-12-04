@@ -1316,7 +1316,11 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                 // FFT (+ plain cull), the copy (the gap before the water pass), the water pass (+ the glass after the water).
                 let (qf, qw) = (eo_render::Q_WATER_FFT as usize, eo_render::Q_WATER as usize);
                 water_fft.push(ms(ts[b + qf], ts[b + qf + 1]));
-                water_copy.push(ms(ts[b + qf + 1], ts[b + qw]));
+                // Optional passes can have an unwritten (zero) timestamp, or
+                // overlap on tile GPUs. Neither gives a measured serial gap.
+                let gap_start = ts[b + qf + 1];
+                let gap_end = ts[b + qw];
+                water_copy.push((ts[b] != 0 && ts[b] <= gap_start && gap_start <= gap_end && gap_end <= ts[b + 9]).then(|| ms(gap_start, gap_end)));
                 let (qr, qm) = (eo_render::Q_WATER_PPR as usize, eo_render::Q_SCENE_METER as usize);
                 water_ppr.push(ms(ts[b + qr], ts[b + qr + 1]));
                 scene_meter.push(ms(ts[b + qm], ts[b + qm + 1]));
@@ -1367,7 +1371,8 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                 "sky": sky_shots::describe(&renderer),
                 // water
                 "water_fft_pass_ms (FFT when water was seen lately, + the patch cull without occlusion)": summary(&water_fft),
-                "water_copy_ms (the frame copy: the gap before the water pass)": summary(&water_copy),
+                "water_copy_ms (the frame copy: the gap before the water pass)": summary(&water_copy.iter().flatten().copied().collect::<Vec<_>>()),
+                "water_copy_frames_unmeasured": water_copy.iter().filter(|v| v.is_none()).count(),
                 "water_ppr_pass_ms (the projected reflection, inside that gap)": summary(&water_ppr),
                 "scene_meter_pass_ms (the reflected-light meter's histogram, before post)": summary(&scene_meter),
                 "wire_overlay_pass_ms (the bridges' wires over the resolved frame, before the scene meter)": summary(&wire_overlay),
@@ -1551,7 +1556,6 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                 ("gpu_ao", ao_pass[k]),
                 ("gpu_post", post[k]),
                 ("gpu_water_fft", water_fft[k]), // water
-                ("gpu_water_copy", water_copy[k]),
                 ("gpu_water_ppr", water_ppr[k]),
                 ("gpu_scene_meter", scene_meter[k]),
                 ("gpu_wire_overlay", wire_overlay[k]),
@@ -1568,7 +1572,11 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                 ("gpu_props_casters", pr_casters.get(k).copied().unwrap_or(0.0)),
                 ("gpu_props_wires", pr_wires.get(k).copied().unwrap_or(0.0)),
             ];
-            let timed: f64 = v.iter().map(|p| p.1).sum::<f64>() - water_ppr[k]; // (the PPR pass lies inside the water gap)
+            let mut timed: f64 = v.iter().map(|p| p.1).sum();
+            if let Some(gap) = water_copy[k] {
+                v.push(("gpu_water_copy", gap));
+                timed += gap - water_ppr[k]; // The PPR pass lies inside a measured water gap.
+            }
             v.push(("gpu_untimed (agents compute/casters, gaps, other processes)", (gpu_total_ms[k] - timed).max(0.0)));
             v.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
             v
