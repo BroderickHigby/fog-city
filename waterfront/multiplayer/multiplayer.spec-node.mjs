@@ -39,14 +39,14 @@ test('where the room server is: a hosted page by its meta tag, this machine only
   const hosted = { hostname: 'dev.example', origin: 'https://dev.example' }, local = { hostname: '127.0.0.1', origin: 'http://127.0.0.1:5173' };
   assert.deepEqual(multiplayerSetup('', null, hosted), { on: false, base: null, room: null });
   assert.deepEqual(multiplayerSetup('', '', hosted), { on: false, base: null, room: null });
-  assert.deepEqual(multiplayerSetup('?room=quake', 'same-origin', hosted), { on: true, base: 'https://dev.example', room: 'QUAKE' });
-  assert.deepEqual(multiplayerSetup('', 'https://rooms.example/x', hosted), { on: true, base: 'https://rooms.example', room: null });
+  assert.deepEqual(multiplayerSetup('?room=quake', 'same-origin', hosted), { on: true, base: 'https://dev.example', room: 'QUAKE', local: false });
+  assert.deepEqual(multiplayerSetup('', 'https://rooms.example/x', hosted), { on: true, base: 'https://rooms.example', room: null, local: false });
   assert.equal(multiplayerSetup('', 'http://rooms.example', hosted).on, false);
   assert.equal(multiplayerSetup('?mp=0', 'same-origin', hosted).on, false);
   // (a shared link cannot point a hosted page at someone else's server)
   assert.equal(multiplayerSetup('?mpUrl=https://evil.example', 'same-origin', hosted).base, 'https://dev.example');
   assert.equal(multiplayerSetup('', 'same-origin', local).on, false);
-  assert.deepEqual(multiplayerSetup('?mp=1', null, local), { on: true, base: 'http://127.0.0.1:8790', room: null });
+  assert.deepEqual(multiplayerSetup('?mp=1', null, local), { on: true, base: 'http://127.0.0.1:8790', room: null, local: true });
   assert.equal(multiplayerSetup('?mp=1&mpUrl=http://127.0.0.1:9000', null, local).base, 'http://127.0.0.1:9000');
   assert.equal(multiplayerSetup('?mp=1&mpUrl=https://rooms.example', null, local).base, 'http://127.0.0.1:8790');
 });

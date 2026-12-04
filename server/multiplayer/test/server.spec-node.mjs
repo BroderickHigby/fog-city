@@ -123,3 +123,20 @@ test('open rooms: the directory sends the next driver where the others are', asy
   await new Promise((r) => setTimeout(r, 30));
   assert.deepEqual(await quick(), { code: 'OPEN1', count: 0 });
 });
+
+test('a room is one room however slowly its drivers say hello', async (t) => {
+  // (the room's clock ticks between a socket opening and its hello: the room must not be thrown away meanwhile)
+  const running = await startServer({ port: 0 });
+  t.after(() => running.close());
+  const a = client(running.ws, 'SLOWA');
+  await a.opened;
+  await new Promise((r) => setTimeout(r, 700));
+  const b = client(running.ws, 'SLOWA');
+  await b.opened;
+  await new Promise((r) => setTimeout(r, 700));
+  a.send({ t: 'hello', v: 1 });
+  await a.next((m) => m.t === 'welcome');
+  b.send({ t: 'hello', v: 1 });
+  assert.equal((await b.next((m) => m.t === 'welcome')).players.length, 2);
+  a.ws.close(); b.ws.close();
+});

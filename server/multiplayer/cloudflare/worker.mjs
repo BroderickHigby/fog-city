@@ -42,6 +42,8 @@ export class Room extends DurableObject {
     this.room = null;
     this.timer = null;
     this.ticks = 0;
+    // (connections open to this room, seated or still saying hello: the room is kept while there are any)
+    this.sockets = 0;
   }
   start(code) {
     if (this.room) return;
@@ -53,7 +55,7 @@ export class Room extends DurableObject {
       this.room.tick();
       // (an open room says it is still here, so the directory keeps sending drivers to it)
       if (++this.ticks % 80 === 0 && this.room.count) this.ctx.waitUntil(directory.report(code, this.room.count).catch(() => {}));
-      if (!this.room.count) { clearInterval(this.timer); this.timer = null; this.room = null; }
+      if (!this.room.count && !this.sockets) { clearInterval(this.timer); this.timer = null; this.room = null; }
     }, TICK_MS);
   }
   async fetch(request) {
@@ -63,10 +65,13 @@ export class Room extends DurableObject {
     const pair = new WebSocketPair(), server = pair[1];
     server.accept();
     const directory = directoryOf(this.env);
+    this.sockets++;
+    let open = true;
+    const gone = () => { if (open) { open = false; this.sockets--; } seat.closed(); };
     const seat = seatConnection({ room: this.room, conn: { send: (text) => server.send(text), close: (c, reason) => server.close(c, reason) }, verify: (token) => directory.verify(token) });
     server.addEventListener('message', (event) => { if (typeof event.data === 'string') seat.message(event.data); else server.close(4007, 'text only'); });
-    server.addEventListener('close', () => seat.closed());
-    server.addEventListener('error', () => seat.closed());
+    server.addEventListener('close', gone);
+    server.addEventListener('error', gone);
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 }

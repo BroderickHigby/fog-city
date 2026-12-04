@@ -50,7 +50,8 @@ export const RACE = Object.freeze({
   slackMs: 4_000,
 });
 
-export const FLAG = Object.freeze({ brake: 1, foot: 2, air: 4, lamps: 8 });
+/** A car's flags: braking; nobody at the wheel (the driver is on foot); in the air; no car to draw (the player rides a streetcar). */
+export const FLAG = Object.freeze({ brake: 1, foot: 2, air: 4, lamps: 8, away: 16 });
 
 /** Room codes: 4 to 8 of these (no 0, O, 1, I, L). Open rooms anyone can be sent to are OPEN1, OPEN2, … */
 export const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';

@@ -12,7 +12,7 @@ export const DEFAULT_ROOMS_URL = 'http://127.0.0.1:8790';
  * - A page on this machine (development, tests): only with ?mp=1, and only a local server
  *   (?mpUrl=http://127.0.0.1:<port>, loopback only), so a test never joins a hosted room.
  * - ?mp=0 turns it off anywhere. ?room=CODE joins that room once the player is driving.
- * Returns { on, base (https://host, no slash at the end), room (a code or null) }.
+ * Returns { on, base (https://host, no slash at the end), room (a code or null), local (a page on this machine) }.
  */
 export function multiplayerSetup(search = '', meta = null, location = { hostname: '', origin: '' }) {
   const params = new URLSearchParams(search);
@@ -30,11 +30,11 @@ export function multiplayerSetup(search = '', meta = null, location = { hostname
   };
   if (LOOPBACK.has(location.hostname) || !location.hostname) {
     if (want !== '1') return off;
-    return { on: true, base: clean(params.get('mpUrl') ?? '', true) ?? DEFAULT_ROOMS_URL, room };
+    return { on: true, base: clean(params.get('mpUrl') ?? '', true) ?? DEFAULT_ROOMS_URL, room, local: true };
   }
   const named = String(meta ?? '').trim();
   const base = named === 'same-origin' ? clean(location.origin, false) : clean(named, false);
-  return base ? { on: true, base, room } : off;
+  return base ? { on: true, base, room, local: false } : off;
 }
 
 /** main.js: starts multiplayer when the page has it. Resolves to its hooks, or null. */

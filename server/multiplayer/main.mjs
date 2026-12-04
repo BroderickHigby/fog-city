@@ -20,7 +20,9 @@ export function startServer({ port = Number(process.env.MP_PORT ?? 8790), host =
   function roomOf(code) {
     let room = rooms.get(code);
     if (!room) {
-      room = createRoom({ code, now, onChange: (count) => directory.report(code, count), onResult: (result) => { directory.record(result).catch(console.error); } });
+      room = createRoom({ code, now, onChange: (count) => { directory.report(code, count); if (process.env.MP_LOG) console.log(new Date().toISOString().slice(11, 19), code, count + ' in the room'); }, onResult: (result) => { directory.record(result).catch(console.error); } });
+      // (sockets: connections open to this room, seated or still saying hello; the room is kept while there are any)
+      room.sockets = 0;
       rooms.set(code, room);
     }
     return room;
@@ -30,7 +32,7 @@ export function startServer({ port = Number(process.env.MP_PORT ?? 8790), host =
     ticks++;
     for (const [code, room] of rooms) {
       room.tick();
-      if (!room.count) rooms.delete(code);
+      if (!room.count && !room.sockets) rooms.delete(code);
       else if (ticks % 80 === 0) directory.report(code, room.count);
     }
   }, TICK_MS);
@@ -53,10 +55,14 @@ export function startServer({ port = Number(process.env.MP_PORT ?? 8790), host =
     // (a page on another site cannot open a room socket; a program with no Origin, such as a test, can)
     if (!code || !CODE_RULE.test(code) || (origin && !originAllowed(origin, origins))) { socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); socket.destroy(); return; }
     sockets.handleUpgrade(req, socket, head, (ws) => {
-      const seat = seatConnection({ room: roomOf(code), conn: { send: (text) => ws.send(text), close: (c, reason) => ws.close(c, reason) }, verify: (token) => directory.verify(token) });
+      const room = roomOf(code);
+      room.sockets++;
+      let open = true;
+      const gone = () => { if (open) { open = false; room.sockets--; } seat.closed(); };
+      const seat = seatConnection({ room, conn: { send: (text) => ws.send(text), close: (c, reason) => ws.close(c, reason) }, verify: (token) => directory.verify(token) });
       ws.on('message', (data, binary) => { if (binary) ws.close(4007, 'text only'); else seat.message(data.toString()); });
-      ws.on('close', () => seat.closed());
-      ws.on('error', () => seat.closed());
+      ws.on('close', gone);
+      ws.on('error', gone);
     });
   });
   return new Promise((resolve) => server.listen(port, host, () => resolve({

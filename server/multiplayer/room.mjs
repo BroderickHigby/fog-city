@@ -217,7 +217,7 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
           const pose = cleanPose(m.s);
           if (!pose) return;
           player.pose = pose;
-          player.flags = (Number(m.f) | 0) & 15;
+          player.flags = (Number(m.f) | 0) & 31;
           const out = { t: 'p', i: player.slot, c: Number.isFinite(m.c) ? m.c : 0, s: pose, f: player.flags };
           if ((race.phase === 'racing' || race.phase === 'countdown') && race.entrants.has(player.slot) && Number.isFinite(m.m)) {
             player.metre = Math.max(0, Math.min(1e6, m.m));
