@@ -94,7 +94,16 @@ async function shootPage(context, origin, views, out, { hold, movers, log }) {
         if (!moved) throw Error('the game has no window.__waterfront.reviewPose(): capture with --per-page 1');
       }
       errors.length = 0;
-      const loaded = await settle(page, pending);
+      let loaded = await settle(page, pending);
+      // (2026-12-04) The culling lists meshes every 120 frames, so a mesh that came in last (a far landmark placed
+      // after the start) is first drawn by cull() below, and its textures then arrive while the clock stands still:
+      // they would never upload (texture-gate.js releases a map nobody asked for once it is 3 s old). So the
+      // meshes are listed now and the city settles once more before the hold.
+      if (hold) {
+        await page.evaluate(() => window.__postcard.cull());
+        const again = await settle(page, pending);
+        loaded = { ...again, settleMs: loaded.settleMs + again.settleMs, timedOut: loaded.timedOut || again.timedOut };
+      }
       // The wet-road mirror (dusk and fog) eases its plane and fade over frames and lists the road
       // surfaces every 90 frames: on a wet road, 200 more frames before the hold let it come to rest.
       const wet = hold ? await page.evaluate(() => window.__waterfront.info().pavement?.wet ?? 0) : 0;
