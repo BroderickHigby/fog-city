@@ -100,8 +100,10 @@ test('a flood with a dusk share is turned down while the sky is light and is ful
   assert.ok(tower.duskFar > 0.05 && tower.duskFar <= 0.25, 'the tower flood at dusk through haze: a quarter of its night strength at most');
   assert.ok(front.dusk <= 0.7);
   assert.equal(tower.strength, 0.52);  // night look of ferry-bridge-look kept
+  // the Golden Gate towers (bridge-look): a fifth at dusk, so the paint keeps its colour under a light sky
+  for (const f of FLOODLIT) if (f.id.startsWith('golden-gate-')) assert.ok(f.dusk > 0.1 && f.dusk <= 0.3 && f.crown < f.foot, f.id);
   // every other flood has no dusk share: it is unchanged
-  for (const f of FLOODLIT) if (!f.id.startsWith('ferry-')) assert.equal(f.dusk, undefined, f.id);
+  for (const f of FLOODLIT) if (!/^(ferry|golden-gate)-/.test(f.id)) assert.equal(f.dusk, undefined, f.id);
   const src = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
   assert.match(src, /uDark: shared\.dark/);
   assert.match(src, /mix\(uDuskTint \* share, vec3\(1\.0\), uDark\)/);

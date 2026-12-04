@@ -39,6 +39,8 @@
  {"id": "panhandle-fell", "pose": [-4649.8, 73.08, 2517.2, -4690.8, 76.2, 2569.7, 62], "weather": "clear", "params": {"time": "09:30"}},
  {"id": "golden-gate-fort-point", "pose": [-7200, 7.6, -1520, -7360, 50, -1700, 47], "weather": "clear", "params": {"time": "09:30"}},
  {"id": "golden-gate-fort-point-dusk", "pose": [-7200, 7.6, -1520, -7360, 50, -1700, 47], "weather": "dusk"},
+ {"id": "golden-gate-full", "pose": [-6790, 8, -1500, -7533, 113, -2169, 46], "weather": "clear", "params": {"time": "09:30"}},
+ {"id": "golden-gate-full-dusk", "pose": [-6790, 8, -1500, -7533, 113, -2169, 46], "weather": "dusk"},
  {"id": "marina-blvd-day", "pose": [-3952, 13, -1211, -7445, -57, -1029, 40], "weather": "clear", "params": {"time": "09:30"}},
  {"id": "marina-blvd-houses", "pose": [-3950, 6, -1206.4, -3984.5, 8.2, -1172, 38], "weather": "clear"},
  {"id": "oracle-park", "pose": [195.4, 6.6, 1942.2, 228, 11, 1918, 58], "weather": "clear", "params": {"time": "16:30"}},

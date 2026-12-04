@@ -30,9 +30,9 @@ test('the view URL carries the weather, the camera, the ?perf hooks and the post
   assert.equal(new URL(viewUrl('http://x/', v('a', 'clear'), false)).searchParams.has('postcard'), false);
 });
 
-test('postcards.json: 30 to 45 views (39 since the owner added four on 2026-11-29), unique ids, valid poses and weathers', () => {
+test('postcards.json: 30 to 50 views (39 since the owner added four on 2026-11-29; 46 with the full Golden Gate Bridge, 2026-12-03), unique ids, valid poses and weathers', () => {
   const views = JSON.parse(readFileSync(new URL('../postcards.json', import.meta.url), 'utf8'));
-  assert.ok(views.length >= 30 && views.length <= 45, `${views.length} views`);
+  assert.ok(views.length >= 30 && views.length <= 50, `${views.length} views`);
   assert.equal(new Set(views.map((x) => x.id)).size, views.length);
   for (const x of views) {
     assert.match(x.id, /^[a-z0-9-]+$/, x.id);
