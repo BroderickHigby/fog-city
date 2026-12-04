@@ -8,7 +8,7 @@
 // NEAR_ITEMS_M of the camera (a draw range, no second draw). Parcels a landmark or a fitted
 // front replaces are collapsed, as the streamer collapses their shells.
 import * as THREE from 'three';
-import { buildRoofs, RoofBuffers } from './roof-detail.mjs';
+import { buildRoofsSteps, RoofBuffers } from './roof-detail.mjs';
 import { installCityAir, installFarAir } from './shaders.js';
 import { AIR_TREE_CLASSES, washingtonSquareTrees, northBeachStreetTrees } from './trees.mjs';
 import { foliagePlacements } from '../../src/render/street-trees.ts';
@@ -65,6 +65,10 @@ export function createCityAir(shared) {
     shaders,
     /** Called by the streamer for each building geometry of a tile, after the other prepares. */
     prepare(tileId, geometry, matrix, group, records) {
+      for (const _ of api.prepareSteps(tileId, geometry, matrix, group, records)) { /* at once */ }
+    },
+    /** prepare, a few parcels a step: a tile's roofs took 130 ms in one frame of a drive. */
+    *prepareSteps(tileId, geometry, matrix, group, records) {
       const ranges = geometry?.userData?.fcBuildings;
       if (!Array.isArray(ranges) || !records || !group) return;
       const index = geometry.getIndex();
@@ -73,7 +77,9 @@ export function createCityAir(shared) {
       const list = [];
       for (const id of ids) { const r = records.get(id); if (r) list.push(r); }
       if (!list.length) return;
-      const { base, near, ranges: parcels } = buildRoofs(list, (id) => hidden.has(id));
+      const hiddenBefore = hidden.size;
+      const { base, near, ranges: parcels } = yield* buildRoofsSteps(list, (id) => hidden.has(id));
+      yield;
       if (!base.idx.length && !near.idx.length) return;
       const g = concat(base, near ?? new RoofBuffers());
       g.computeBoundingSphere();
@@ -88,6 +94,8 @@ export function createCityAir(shared) {
       g.setDrawRange(0, entry.total);
       if (!tiles.has(group)) tiles.set(group, []);
       tiles.get(group).push(entry);
+      // A parcel hidden while these steps ran missed the collapse that hiding does.
+      if (hidden.size !== hiddenBefore) collapse(entry, hidden);
       triangles += entry.total / 3;
       if (records) replantAt = Math.min(replantAt, clock + 1.5);
     },
