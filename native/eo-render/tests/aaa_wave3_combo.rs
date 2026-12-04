@@ -60,6 +60,8 @@ fn full_wave3_features(with_world: bool) -> ShaderFeatures {
         lift_car: with_world,
         park_aaa: with_world,
         garage_lights: with_world,
+        npc_hero: with_world,
+        portrait_dof: with_world,
         far_city: true,
         light_balance: true,
         air_lens: true,
@@ -115,6 +117,8 @@ fn all_wave3_switches_validate_together_with_naga() {
                     "// sf:PARK_AAA",
                     "// sf:UV0_MAPS",
                     "// sf:GARAGE_LIGHTS",
+                    "// sf:NPC_HERO",
+                    "// sf:PORTRAIT_DOF",
                 ] {
                     assert!(
                         !src.lines().any(|line| line.trim_start().starts_with(marker)),
@@ -122,10 +126,13 @@ fn all_wave3_switches_validate_together_with_naga() {
                     );
                 }
             }
-            // Verify car-rt splice point and stable-car-shadows both survive in agents_draw.wgsl.
+            // Verify car-rt splice point, stable-car-shadows (bit 5), and hero claim (bit 6) stay disjoint.
             let ad = look::sf_select(include_str!("../src/agents_draw.wgsl"));
             assert!(ad.contains("// AG_CAR_RT_TRACE"));
             assert!(ad.contains("lk_no_contact_shadow = ag_is_car && stable_sh;"));
+            assert!(ad.contains("let stable_sh = (ag.misc.z & 32u) != 0u;"));
+            let ac = look::sf_select(include_str!("../src/agents_cull.wgsl"));
+            assert!(ac.contains("(ag.misc.z & 64u) != 0u"), "hero active must use bit 6 (not collide with stable_car_shadows bit 5)");
             // Verify --cinematic-shaders selects Phase 5/6 cinema-lens bloom weights.
             let w_on = eo_render::cine_post::bloom_level_weights();
             assert!((w_on[0] - 0.32).abs() < 1e-4, "expected cinema bloom weights when cinematic_shaders=true, got {w_on:?}");
@@ -162,6 +169,7 @@ fn all_wave3_switches_compile_and_draw_on_metal_gpu_without_ir_abort() {
     eo_render::shade_fix::set_enabled(true);
     eo_render::light_balance::set_enabled(true);
     eo_render::agents::set_car_rt(true);
+    eo_render::people_hero::set_hero_features(eo_render::people_hero::HeroPeopleFeatures::ALL);
 
     let opts = GpuOptions::default();
     let ctx = GpuContext::new(GpuContext::create_instance(&opts), None, opts).expect("a GPU adapter is required");
@@ -234,11 +242,13 @@ fn all_wave3_switches_compile_and_draw_on_metal_gpu_without_ir_abort() {
         lift_car: true,
         park_aaa: true,
         garage_lights: true,
+        npc_hero: true,
+        portrait_dof: true,
         ..ShaderFeatures::of(&look_opts, true, true, false)
     };
     assert!(
-        f.light_balance && f.air_lens && f.cinematic_shaders && f.park_aaa && f.garage_lights && f.night_light && f.window_glass && f.car_rt && f.rt_contact && f.turf_sward && f.natural_ground && f.far_city && f.rt_shadows && f.glass_rt && f.hybrid_rooms,
-        "every Wave 3 + Wave 4B + Wave 5B feature must be enabled simultaneously"
+        f.light_balance && f.air_lens && f.cinematic_shaders && f.park_aaa && f.garage_lights && f.npc_hero && f.portrait_dof && f.night_light && f.window_glass && f.car_rt && f.rt_contact && f.turf_sward && f.natural_ground && f.far_city && f.rt_shadows && f.glass_rt && f.hybrid_rooms,
+        "every Wave 3 + Wave 4B + Wave 5B + Wave 5C feature must be enabled simultaneously"
     );
 
     let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
@@ -285,4 +295,5 @@ fn all_wave3_switches_compile_and_draw_on_metal_gpu_without_ir_abort() {
     eo_render::shade_fix::set_enabled(false);
     eo_render::light_balance::set_enabled(false);
     eo_render::agents::set_car_rt(false);
+    eo_render::people_hero::set_hero_features(eo_render::people_hero::HeroPeopleFeatures::NONE);
 }
