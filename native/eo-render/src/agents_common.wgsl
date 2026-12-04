@@ -71,8 +71,11 @@ fn ag_pose(entry: u32, pos: vec3<f32>, normal: vec3<f32>, joints: vec4<u32>, wei
         let cf0 = cb + u32(floor(cf)) % cn;
         let cf1 = cb + (u32(floor(cf)) + 1u) % cn;
         let ct = fract(cf);
-        // locomotionBlend's walk ramp (smoothstep 0.15 .. 0.60 m/s).
-        let ww = smoothstep(0.15, 0.60, a.speed);
+        // Blend weight: explicit [0, 1] encoded in steer = 1.0 + w when set
+        // (enabling Idle<->Walk, Walk<->Jog<->Run<->Sprint, and Crouch blends
+        // without corrupting ground speed used by TAA velocity), else the
+        // legacy speed ramp (smoothstep 0.15 .. 0.60 m/s).
+        let ww = select(smoothstep(0.15, 0.60, a.speed), clamp(a.steer - 1.0, 0.0, 1.0), a.steer >= 1.0);
         let base = mesh.skeleton;
         let wb = ag.clip_base.x;
         var sp = vec3<f32>(0.0);
