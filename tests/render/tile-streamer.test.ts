@@ -223,6 +223,15 @@ describe("TileStreamer", () => {
     expect(streamer.settledWithin(x, z, 5000)).toBe(true);
   });
 
+  it("does not wait for tiles outside its own selection when asked about a nearby point", async () => {
+    const { streamer, manifest } = make("dev-city", { radius: 400 });
+    const { x, z } = manifest.spawn;
+    await settle(streamer, x, z);
+    expect(streamer.settledWithin(x, z, 450)).toBe(true);
+    // A viewer 300 m off the streamer's centre: tiles beyond the 400 m selection never load, so they must not block.
+    expect(streamer.settledWithin(x + 300, z, 450)).toBe(true);
+  });
+
   it("loads dev-city glb tiles near the camera with shared materials, and leaves the rest", async () => {
     const { streamer, parent, materials, manifest } = make("dev-city", { radius: 400 });
     await settle(streamer, manifest.spawn.x, manifest.spawn.z);
