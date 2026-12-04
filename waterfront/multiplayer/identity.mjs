@@ -10,7 +10,7 @@ function write(storage, value) {
   try { storage?.setItem(KEY, JSON.stringify(value)); } catch { /* private mode: the account lasts this page only */ }
 }
 
-export function createIdentity({ base, storage = null, fetch = globalThis.fetch, timeoutMs = 10_000 }) {
+export function createIdentity({ base, storage = null, fetch = globalThis.fetch, timeoutMs = 20_000 }) {
   let kept = read(storage); // { token, guest: { id, secret }, account }
   let pending = null, config = null;
 

@@ -40,7 +40,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
   const views = createCarViews({ scene, createView, takeover, springs });
   const tab = Math.random().toString(36).slice(2, 12);
   const solid = !/[?&]mpSolid=0\b/.test(location.search);
-  let link = null, room = null, linkStatus = 'closed', wanted = setup.room, entering = false, serverConfig = null;
+  let link = null, room = null, linkStatus = 'closed', wanted = setup.room, wantedAt = 0, wantedTries = 0, entering = false, serverConfig = null;
   let ticks = 0, sentCar = null, hornWas = false, graceUntil = 0, frames = 0, goShownUntil = 0;
   // The clock stamped on each place sent: the sim's own (one tick is 1/60 s), set again from the wall clock after a pause.
   let simClock = performance.now();
@@ -189,7 +189,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     entering = true;
     try {
       const s = await identity.start();
-      if (!s.ok) return { ok: false, message: s.offline ? 'The multiplayer server is not answering. Try again in a moment.' : s.message };
+      if (!s.ok) return { ok: false, offline: Boolean(s.offline), message: s.offline ? 'The multiplayer server is not answering. Try again in a moment.' : s.message };
       showAccount();
       leave(false);
       wantedCode = code;
@@ -266,7 +266,11 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     tick({ car, braking = false, foot = false, away = false, horn = false }) {
       ticks++;
       simClock += TICK_MS;
-      if (wanted && !room && !link && !entering) { const code = wanted; wanted = null; void enter(code).then((r) => { if (!r.ok) ui.say(r.message, true); }); }
+      if (wanted && !room && !link && !entering && Date.now() >= wantedAt) {
+        // (the room a link named: a server that does not answer at once, as while the city is still loading, is asked again a few times)
+        const code = wanted; wanted = null;
+        void enter(code).then((r) => { if (r.ok) return; if (r.offline && ++wantedTries < 5) { wanted = code; wantedAt = Date.now() + 4000; } else ui.say(r.message, true); });
+      }
       if (!room || linkStatus !== 'open') { hornWas = horn; return; }
       race.tick(car);
       if (ticks % SEND_EVERY === 0) {
