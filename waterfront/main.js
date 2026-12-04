@@ -27,7 +27,7 @@ import { carCircles, makeCar, CAR } from '../src/sim/car.ts';
 import { createWaterCrash, dryCabPose, respawnNearWater, waterEntry, waterLevel } from './water-crash.mjs';
 import { createWaterCrashView } from './water-crash-view.js';
 import { recoveryPose, clearTourLane, createTourStallMonitor } from './recovery.mjs';
-import { powertrainFor, stepPowertrain } from './car-sound.mjs';
+import { createCarSound, powertrainFor, stepPowertrain } from './car-sound.mjs';
 import { loadWorld } from './world.mjs';
 import {
   advanceCab,
@@ -151,6 +151,8 @@ import { createRinconArt } from './sights/rincon.js';
 import photoFacades from './city-facades/catalog.json';
 import { WATERFRONT_VIEWS } from './sights/views.mjs';
 import { menuPan } from './menu-postcards/pan.js';
+import { startPick } from './menu-starts/index.js';
+import { WATERFRONT_STARTS } from './menu-starts/pick.mjs';
 import { attachAlbum } from './album/index.js';
 import { addNorthBeachFronts } from './north-beach/fronts.js';
 import { addCastroTheatre } from './landmark-studies/castro-sign.js';
@@ -324,10 +326,11 @@ async function start() {
   const surveyViewer = reviewCamera !== sight || sight?.streamFromEye ? { x: reviewCamera.eye[0], z: reviewCamera.eye[2], speed: 0 } : null;
   // ?tune=today|race|hot (Race Dax feel switch): starts before the Beach St, Mason St and Bay St corners.
   const tuneSwitch = tuneParam(params);
-  const viewName=sight?.start ?? params.get('view') ?? (tuneSwitch ? 'race-corners' : null);
+  // (the start was picked as the page opened, so the loading picture and the menu already show it: menu-starts/)
+  const pickedView = params.get('view');
+  const viewName=sight?.start ?? pickedView ?? (tuneSwitch ? 'race-corners' : null) ?? (!sightId && startPick && !startPick.chosen ? startPick.id : null);
   const randomEntry = !viewName && !sightId;
-  const inlandIds=Object.keys(cityStarts);
-  const startId=randomEntry && Math.random()<.5 ? inlandIds[Math.floor(Math.random()*inlandIds.length)] : viewName;
+  const startId=viewName;
   const shorelineStarts={'palace-lagoon-bank':{xz:[-4698,-855],streetEdge:'c2641000',station:98},
     'ocean-beach-shore':{xz:[-10520,3420],streetEdge:'c6435201',station:650}};
   const bank=Object.hasOwn(shorelineStarts,viewName) && shorelineStarts[viewName];
@@ -582,7 +585,7 @@ async function start() {
   const neighborhoodWalkers = promenade && createNeighborhoodWalkers(curbs.stream,world);
   warmPrograms(renderer, scene, camera); // (air-perf 3: the GPU links the start's programs while the start goes on)
   createStreetCrossings(scene, ground, !low);
-  attachNightLights(scene, { roads });
+  attachNightLights(scene, { roads, ground });
   let ballpark = null;
   startQueue.later('ballpark', LATE_SITES.ballpark, () => createBallpark(scene, { ground, quality, shadows: !low }), r => { ballpark = r; });
   const ferries = createFerries(scene);
@@ -650,7 +653,7 @@ async function start() {
   const chase = createChase(camera, world),
     markers = createMarkers(scene, ground, !promenade),
     instruments = createInstruments(route, { world, roads, districts, boundary });
-  if (streetCrossing) {
+  if (navigation !== route) { // (any start off the waterfront route: the place name and next turn read the route the car is on)
     pos = navigation.nearest(car.x,car.z);
     instruments.setRoute(navigation);
   }
@@ -668,6 +671,7 @@ async function start() {
   let cameraMode = 'chase',
     audioContext,
     bus,
+    carSound,
     streetAudio,
     cableAudio,
     radio,
@@ -694,7 +698,7 @@ async function start() {
     streetAudio?.horn(false);
   }
   function startFlight(at = walking.player ?? car, districtId = null) {
-    if (mode === 'intro') track('game_start', { mode: 'flight', area: startId ?? 'default', picked: Boolean(viewName) });
+    if (mode === 'intro') track('game_start', { mode: 'flight', area: startId ?? 'default', picked: Boolean(pickedView ?? sight?.start) });
     returnMode = mode;
     returnFov = camera.fov;
     clearMotion();
@@ -760,7 +764,7 @@ async function start() {
   function nearbyObjects(point, onFoot = false) {
     const shopLeaves = pier39.shopDoors.nearby(point);
     return [...runClub.nearby(point), ...streetFurniture.nearby(point), ...shopLeaves, ...(neighborhoodWalkers?.nearby(point) ?? []), ...westBluff.nearby(point), ...lagoonWalk.nearby(point), ...turnaround.nearby(point), ...hydePier.nearby(point), ...bakeryCourt.nearby(point), ...wharfWheels.nearby(point), ...skyStarBoarding.nearby(point), ...pier41Plaza.nearby(point), ...littleEmbarcadero.nearby(point), ...street.nearby(point), ...presidio.nearby(point), ...southWaterfront.nearby(point), ...rincon.nearby(point),
-      ...publicArt.nearby(point), ...parked.nearby(point), ...traffic.nearby(point), ...streetcars.nearby(point), ...cablecars.nearby(point), ...metro.nearby(point), ...strayNearby(point), ...city.streetLife.nearby(point, { fixed: Boolean(race?.locked?.()), onFoot }), ...(race?.obstacles(point) ?? [])];
+      ...publicArt.nearby(point), ...parked.nearby(point), ...traffic.nearby(point), ...streetcars.nearby(point), ...cablecars.nearby(point), ...metro.nearby(point), ...strayNearby(point), ...city.streetLife.nearby(point, { onFoot }), ...(race?.obstacles(point) ?? [])];
   }
   // Cars taken from traffic and left where the player got out (waterfront/any-car): each is drawn
   // by its own driven view and is a fixed obstacle until the player drives it again.
@@ -1335,6 +1339,7 @@ async function start() {
       bus = audioContext.createGain();
       bus.gain.value = muted ? 0 : 0.48;
       bus.connect(audioContext.destination);
+      carSound = createCarSound(audioContext, bus);
       voiceBudget = createVoiceBudget({ clock: () => audioContext.currentTime });
       voiceBudget.setOnFoot(Boolean(walking.player));
       streetAudio = createStreetAudio(audioContext, bus, () => !muted, voiceBudget);
@@ -1457,7 +1462,7 @@ async function start() {
     if (entering) {
       chase(car, 0, true);
       sound();
-      track('game_start', { mode: next === 'tour' ? 'ride_along' : 'drive', area: startId ?? 'default', picked: Boolean(viewName) });
+      track('game_start', { mode: next === 'tour' ? 'ride_along' : 'drive', area: startId ?? 'default', picked: Boolean(pickedView ?? sight?.start) });
     }
     menu(false);
     lastHud = -1;
@@ -1627,7 +1632,7 @@ async function start() {
       acceptHail(null);
     }
   }
-  document.querySelector('.itinerary').textContent = cityStart ? cityStart.name : 'City fares · ' + route.street(initial).name;
+  document.querySelector('.itinerary').textContent = cityStart ? cityStart.name : (WATERFRONT_STARTS[viewName] ?? 'City fares') + ' · ' + route.street(initial).name;
   if(sight){
     $('intro').classList.add('scenic');
     const { eye, target } = reviewCamera;
@@ -2041,7 +2046,7 @@ async function start() {
     const obstacles = walking.player || aboard ? [] : knocks.filter(race.filter([...nearbyObjects(car), ...beachCarBarrier(car), ...parkedTaxi]));
     let advanced = car;
     if (!walking.player && !aboard) ({ car, suspension, advanced } = stepCarBody({ world, car, input, obstacles, contacts, suspension,
-      dimensions: riding?.view.family ? riding.view.drive.dimensions ?? undefined : undefined, limits, roadFeel, tireHeight, dt: DT }));
+      dimensions: riding?.view.family ? riding.view.drive.dimensions ?? undefined : undefined, limits, roadFeel, tireHeight, dt: DT, player: true }));
     if (!walking.player && !aboard) car = knocks.step(car, DT);
     else if (doorSettle > 0) {
       // The body is still settling from the driver's weight and the door: let the springs finish.
@@ -2308,7 +2313,9 @@ async function start() {
     let dt = Math.min(raw, 0.16);
     if (filmClock) { dt = filmClock.pending; filmClock.pending = 0; }
     seconds += dt;
-    if (mode !== 'intro' && mode !== 'flight' && !race.paused(!$('options').hidden)) {
+    // (asked once a frame: race.paused has state of its own)
+    const racePaused = mode !== 'intro' && mode !== 'flight' && race.paused(!$('options').hidden);
+    if (mode !== 'intro' && mode !== 'flight' && !racePaused) {
       accumulator += dt;
       while (accumulator >= DT) {
         previousCar = car;
@@ -2364,8 +2371,11 @@ async function start() {
         seconds,
         dt,streetViewer,promenade?.state.passenger?.visible?guests.concat(promenade.state.passenger):guests,
       );
-      // The player's car makes no engine, road, wind or squeal sound (owner, 2026-12-03). The
-      // powertrain still steps for the instruments and gear shifts; car-sound.mjs's synths are unused.
+      // The car the player drives has a quiet drive sound that follows its speed (owner, 2026-12-04:
+      // the taxi's soft hum is drive-sound.mjs; other cars play their recorded engine). On foot or on
+      // a streetcar, frame(null) fades it out in 0.15 s. No wind and no squeal (owner, 2026-12-03).
+      // (a paused drive, with the menu open or a race on hold, keeps its last speed: no hum then)
+      carSound?.frame(walking.player || riding?.tram || racePaused ? null : engine, tireSound);
     }
     camera.getWorldDirection(cameraDirection);
     Object.assign(streetViewer,{x:camera.position.x,z:camera.position.z,fx:cameraDirection.x,fz:cameraDirection.z});
@@ -2595,12 +2605,14 @@ async function start() {
         const d = (v) => Math.hypot(v.state.x - x, v.state.z - z);
         return {
           parked: parked.cars.filter(v => !v.taken && d(v) < r).map(v => ({ id: v.id, model: v.model.id, sports: Boolean(v.model.sports), x: v.state.x, z: v.state.z, y: v.state.y, heading: v.state.heading, halfWidth: v.model.dimensions.halfWidth, d: d(v) })).sort((a, b) => a.d - b.d),
-          traffic: traffic.vehicles.filter(v => !v.taken && v.active && d(v) < r).map(v => ({ id: v.id, model: v.model.id, x: v.state.x, z: v.state.z, heading: v.state.heading, speed: v.state.speed, halfWidth: v.model.dimensions.halfWidth, d: d(v) })).sort((a, b) => a.d - b.d),
+          traffic: traffic.vehicles.filter(v => !v.taken && v.active && d(v) < r).map(v => ({ id: v.id, model: v.model.id, x: v.state.x, z: v.state.z, heading: v.state.heading, speed: v.state.speed, halfWidth: v.model.dimensions.halfWidth, d: d(v), wait: v.wait ?? null })).sort((a, b) => a.d - b.d),
           kerb: city.streetLife.kerbCarsNear({ x, z }, r).map(k => ({ id: k.id, model: k.modelId, x: k.x, z: k.z, y: k.y, heading: k.heading, halfWidth: k.model.dimensions.halfWidth, d: Math.hypot(k.x - x, k.z - z) })).sort((a, b) => a.d - b.d),
           streetcars: streetcars.state.cars.map(c => ({ id: c.id, ...(({ x, z, y, heading, tx, tz, v, mode }) => ({ x, z, y, heading, tx, tz, v, mode }))(streetcars.pose(c.id)) })),
           cablecars: cablecars.state.cars.map(c => ({ id: c.id, ...(({ x, z, y, heading, tx, tz, v, mode, s }) => ({ x, z, y, heading, tx, tz, v, mode, s }))(cablecars.pose(c.id)) })),
         };
       },
+      // The streets as the game has them (world.mjs moves some of roads.json's): [{ a, b, name, kind, widthM, points }].
+      roadEdges: () => roads.edges.map(({ a, b, name, kind, widthM, points }) => ({ a, b, name, kind, widthM, points })),
       // Race test hooks: Dax's base pace and the game's own route driving for the player's car;
       // advance(n) runs n sim ticks at once (the frame loop waits).
       raceTest: (options) => race.test(options),
@@ -2708,7 +2720,7 @@ async function start() {
         publicArt: publicArt.info(),
         radio: radio?.status(),
         voice: voiceBudget?.info() ?? null,
-        engineSound: null,
+        engineSound: carSound?.info() ?? null,
         speechSynthesisSpeaking: Boolean(globalThis.speechSynthesis?.speaking),
         harbor: harbor?.info() ?? null,
         harborReflection: sky.harborReflection?.info(),
@@ -2765,7 +2777,7 @@ async function start() {
   // The postcard album and photo mode (waterfront/album): globalThis.__album.open() opens it.
   attachAlbum({ $, renderer, scene, camera, meter, ground, menu, get: () => ({ mode, car, walker: walking.player, flight: mode === 'flight' ? flight.pose : null, weather, weatherLabel: WEATHER_CHOICES[weather]?.label }) });
   // Playground (waterfront/playground): jumps, trials, deliveries, drift zones, traps, photo hunts.
-  attachPlayground({ scene, roads, world, ground, camera, race, get: () => ({ mode, car, walking: walking.player, fare, menuOpen: !$('options').hidden }), act: { place: (p) => recoverCab({ ...p, y: ground(p.x, p.z) }) } });
+  attachPlayground({ scene, roads, world, ground, camera, race, geography: { world, roads, districts, boundary }, get: () => ({ mode, car, walking: walking.player, fare, menuOpen: !$('options').hidden }), act: { place: (p) => recoverCab({ ...p, y: ground(p.x, p.z) }) } });
   startQueue.started();
   previous = performance.now();
   requestAnimationFrame(nextFrame);

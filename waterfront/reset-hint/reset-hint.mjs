@@ -2,10 +2,13 @@
 // they press R to reset and get them back on the track"). Pure: plain data in and out, no DOM, no clock.
 //
 // The prompt shows at once when:
-//  - flip:  the car tumbles (suspension.mjs TUMBLE). Once it lies on its side or roof the game's own 2 s
-//           auto reset counts down on the prompt (race/crash-view.js resetIn).
-//  - crash: a big hit. The speed falls by RESET_HINT.drop m/s or more within RESET_HINT.window s and the car
-//           is left under RESET_HINT.slow m/s. A small hit (a smaller drop, or a car still rolling on) never shows it.
+//  - flip:  the car has tumbled and is not getting back up by itself: it has tumbled for RESET_HINT.flipAfter s,
+//           or the game's own put-back is counting down (race/crash-view.js resetIn). A car that rolls and
+//           rights itself within a second or so never shows it.
+//  - crash: off (owner, 2026-12-04: "if you hit something, it just says big crash reset ... we shouldn't be so
+//           quick to press reset if you hit a car, because it's not really useful"). A hit is not a reason to
+//           reset: the car drives on. With RESET_HINT.crashPrompt on, a big hit shows it as before (the speed falls
+//           by RESET_HINT.drop m/s or more within RESET_HINT.window s and the car is left under RESET_HINT.slow m/s).
 //  - stuck: throttle or reverse held for RESET_HINT.stuck s and the car covers under RESET_HINT.progress m.
 //  - off / stuck in a race: the race's own help (race/course.mjs stepHelp) says so.
 // It goes as soon as the car drives on: no tumble, on its wheels, at RESET_HINT.going m/s or more, and
@@ -16,8 +19,9 @@
 export const RESET_HINT = Object.freeze({
   key: 'fogcity.resetHint',
   times: 3, // prompts that carry the tip
-  drop: 10, window: 0.3, slow: 4, // big crash: m/s lost, within s, left under m/s
-  stuck: 2, progress: 1, pedal: 0.3, // stuck: s of pedal held, m covered, the pedal share that counts
+  crashPrompt: false, drop: 10, window: 0.3, slow: 4, // big crash (off): m/s lost, within s, left under m/s
+  flipAfter: 2.5, // s of tumbling before the flip prompt (a car that rights itself sooner never shows it)
+  stuck: 3, progress: 1, pedal: 0.3, // stuck: s of pedal held, m covered, the pedal share that counts
   going: 4, away: 4, // drives on: m/s, m from where the prompt came up
   jump: 3, // m moved in one tick past its speed: the car was put back
   idle: 4, // s with no pedal: a crash or stuck prompt goes
@@ -62,7 +66,7 @@ export function stepResetHint(h, { car = null, tumble = null, resetIn = null, th
   let span = 0;
   for (let i = recent.length - 1; i >= 0; i--) { span += recent[i].dt; if (span > RESET_HINT.window) { recent.splice(0, i); break; } }
   const peak = Math.max(0, ...recent.map((r) => r.v));
-  const bigHit = !tumble && peak - v >= RESET_HINT.drop && v < RESET_HINT.slow;
+  const bigHit = RESET_HINT.crashPrompt && !tumble && peak - v >= RESET_HINT.drop && v < RESET_HINT.slow;
   // (stuck: the pedal held and no ground covered)
   let { stuckAt, stuckFor } = h;
   if (!pedal || held || tumble || car.grounded === false) { stuckAt = null; stuckFor = 0; }
@@ -79,7 +83,7 @@ export function stepResetHint(h, { car = null, tumble = null, resetIn = null, th
   idle = pedal ? 0 : idle + dt;
   if (drivesOn || (idle >= RESET_HINT.idle && !bigHit)) crash = false;
   let next = null;
-  if (tumble) next = 'flip';
+  if (tumble && (typeof resetIn === 'number' || (tumble.t ?? Infinity) >= RESET_HINT.flipAfter)) next = 'flip';
   else if (race === 'off') next = 'off';
   else if (race === 'stuck') next = 'stuck';
   else if (crash) next = 'crash';

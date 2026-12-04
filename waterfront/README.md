@@ -26,9 +26,12 @@ Open the [standalone waterfront](http://localhost:8080/). Its public assets are 
 | C | Switch between the chase camera and bonnet view |
 | V / M | Change the weather / toggle sound |
 | R | Recover the cab on the nearest section of the route |
+| L | Open the city map: drag to move it, scroll or pinch to zoom, click anywhere or on an icon to set a waypoint |
 | Escape | Open or close the drive menu |
 
 A quick steering-key press makes a small correction. Holding the key winds on lock, and releasing recenters the wheel. Touch steering starts at the thumb’s landing point and centers when released. Drag a little to change lanes or farther for a tight turn. The touch brake uses the service brakes. On a gamepad, steer with the left stick. The right trigger accelerates. The left trigger brakes, then reverses. The right bumper applies the handbrake. Controllers with dual rumble give a short pulse on curb strikes and landings. **Ride along** drives the same simulated cab using throttle, brake and steering. A driving input takes the wheel. Start a taxi fare from the menu and stop at the curb for the rider to board, then let them out at the destination. Restart and recovery are available in the menu.
+
+**The map.** L opens a full-screen map of the city drawn from the game's own streets, blocks, parks and shoreline, with district names, landmarks, an icon for each of the Playground's things to do and a legend that filters them. The white arrow is your car and turns with it. A click sets a waypoint on the nearest street, or on a thing to do, and the [route finder](./playground/waypoint.mjs) lays the shortest way along the streets, one-way streets the right way. A band of purple chevrons on the road, a line on the small map and an arrow over the car lead there, and the way is found again after a missed turn. Right-click the map, or use Clear waypoint, to remove it. The code is in [playground/map.js](./playground/map.js) and [playground/guide.js](./playground/guide.js).
 
 **Ghost races.** Every race is recorded. Your best run on each course is kept on this device, and from your second race on a course a see-through car drives that run beside you while a pill under the race clock shows the gap in seconds. With the [leaderboard](../server/leaderboard/README.md) on, a new best sends its run to the board, and the Leaderboard panel in the start menu chooses whose ghost you race: the next driver ahead of you (the default), the course leader, your own best, or none. A ghost has no body: nothing hits it. The code is in [ghost](./ghost/index.js).
 
@@ -54,7 +57,7 @@ The [Marina cycling path](./marina-trail/README.md) follows SFMTA’s alignment 
 
 ## Usage analytics
 
-The hosted game can count unique visitors, sessions and a few game events in [PostHog](https://posthog.com/docs/libraries/js). The PostHog project API key (`phc_…`, public by design) is in the `fog-city-analytics` meta tag in [index.html](./index.html). [analytics.mjs](./analytics.mjs) loads the client as a separate chunk only after the start menu is usable and the browser is idle, so it does not delay the city load. Nothing is sent from this machine, automated browsers, visitors with Do Not Track or Global Privacy Control, or `?analytics=off`. The id is anonymous and kept in localStorage (no cookies). Autocapture, session recording, surveys and feature flags are off.
+The hosted game can count unique visitors, sessions and a few game events in [PostHog](https://posthog.com/docs/libraries/js). The PostHog project API key (`phc_…`, public by design) is in the `fog-city-analytics` meta tag in [index.html](./index.html). Requests go through the [analytics relay](../server/analytics-relay/README.md), a Cloudflare Worker that forwards them to PostHog, so ad blockers that block posthog.com still let the counts through. [analytics.mjs](./analytics.mjs) loads the client as a separate chunk only after the start menu is usable and the browser is idle, so it does not delay the city load. Nothing is sent from this machine, automated browsers, visitors with Do Not Track or Global Privacy Control, or `?analytics=off`. The id is anonymous and kept in localStorage (no cookies). Autocapture, session recording, surveys and feature flags are off.
 
 | Event | Properties |
 | --- | --- |
