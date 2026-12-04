@@ -174,7 +174,7 @@ This start uses the existing water, boats, and boat motion features.
 Add `--boat-interiors` to load the eight close-view Blender hulls and their
 matched collision. **F** boards from a deck access point or takes the helm
 when you reach it. Hold **C** or **Ctrl** to pass through low clearances.
-Sailboats can be explored while moored. The personal watercraft uses its
+Both sailing yachts have a cockpit wheel and an auxiliary diesel. Approach from the stern steps, then use **W/S** for forward or astern thrust. The personal watercraft uses its
 aft boarding step for direct access to the riding position.
 
 For local animated boarding and visible drivers, launch with
@@ -831,6 +831,7 @@ online, and crate-level kill switches.
 | The sea's plans | `--no-sea-ease` (a new sea plan drawn from its first frame instead of eased in over about 15 s) |
 | The weather schedule | `--no-continuous-weather` (the schedule's state taken at the whole world second and held for it, so the gust, severity, rain and wetness step once a second; the low cloud deck at the drift in force times the clock; the gust in the GPU's wind phases, the props' sway rate and the sea's plan) |
 | The sea and the moored boats | `--no-basin-chop` (no waves within 50 m of any shore, as before: the chop under 7 m no longer runs up to walls), `--no-dry-hulls` (the sea drawn inside the floating hulls, as before), `--no-water-foam-lace` (previous ocean foam & surf lace, subsurface scatter and foam relief lighting), `--no-sea-exact-height` (the boats' physics reads the sea's height over a point to first order, as before) |
+| Corridor palm leaflets (opt-in) | `--palm-leaflets` opens the gaps between tapered leaflets on the surveyed waterfront date palms. `--no-palm-leaflets` restores the existing fronds. |
 | Walkable boats (opt-in) | `--boat-interiors` loads the close-view Blender models and matching collision in local play. `--no-boat-interiors` restores the standard boats and direct helm access. Requires water, floating docks, boats, and boat motion. |
 | Vehicle entry (opt-in, local play) | `--vehicle-entry` walks the player to a stopped car's driver door, animates entry and exit, and animates docking and helm transfers. It includes the authored boat interiors unless `--no-boat-interiors` is set. `--no-vehicle-entry` restores instant transfers. |
 | Vehicle occupants (opt-in) | `--vehicle-occupants` draws the local driver or helmsman and up to eight NPC drivers within 32 m of the camera. The nearby driver's body uses a cached seated pose. `--npc-life` supplies resident identities. `--no-vehicle-occupants` removes the new occupant draws and cabin glazing. The main people pack supplies the driver meshes. |
@@ -1293,6 +1294,13 @@ fixed-camera frames before entry, with the door open, and after exit.
 
 With the street avatar, use `--play --bench --vehicle-entry --vehicle-occupants
 --segments car_access,boat_board,boat_access,npc_driver --capture --out DIR`.
+Use `fishing_board,fishing_helm,sail_helm` for the other cabin layouts.
+`keyboard_drive` replays a 100 km/h left-right correction, angled impact
+and braking into reverse. It supports `--record-physics` and `--replay-physics`.
+For a matched driver-cost measurement, enable `--vehicle-occupants` and run
+`--segments cabins_empty,cabins_one,cabins_eight --frames 180 --warmup 30`.
+All three views contain the same eight sedans. The report records the completed
+frame wall time, CPU encode time and valid GPU timestamp samples separately.
 These paths check a driver-door round trip, boarding from the water, the
 flybridge handoff, and an assigned resident seen through the driver's
 window. For a matched baseline, keep `--boat-interiors` enabled and replace

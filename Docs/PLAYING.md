@@ -139,7 +139,9 @@ boats. Press **F** to leave the helm and stand on the flybridge. Walk with
 parts of the companionways. With this option, **F** at a boarding point
 takes you onto the deck. **F** near the controls takes the helm, and **F**
 at an access point lets you disembark at low speed. The personal watercraft
-boards directly from its aft step into the riding position.
+boards directly from its aft step into the riding position. Both sailing yachts
+have an auxiliary diesel. Walk down the aft cockpit steps and press **F** at
+the pedestal wheel to motor out with the sails furled.
 
 ## Enter vehicles and see the driver
 
