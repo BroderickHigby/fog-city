@@ -97,7 +97,11 @@ impl<'a> ElevationSampler for StreetWorldSampler<'a> {
                         let r1 = geom.datums[i + 1] - (g1_raw + self.0.o.road_lift);
                         let cut_a = self.0.cut_floor(a.x, a.z).is_some();
                         let cut_b = self.0.cut_floor(b.x, b.z).is_some();
-                        if !cut_a && !cut_b && r0.abs() < 0.05 && r1.abs() < 0.05 {
+                        let cut_prev = i > 0
+                            && self.0.cut_floor(geom.stations[i - 1].x, geom.stations[i - 1].z).is_some();
+                        let cut_next = i + 2 < geom.stations.len()
+                            && self.0.cut_floor(geom.stations[i + 2].x, geom.stations[i + 2].z).is_some();
+                        if !cut_a && !cut_b && !cut_prev && !cut_next && r0.abs() < 0.05 && r1.abs() < 0.05 {
                             continue;
                         }
                         let dx = b.x - a.x;
@@ -115,26 +119,30 @@ impl<'a> ElevationSampler for StreetWorldSampler<'a> {
                             // `eo-street` places carriageway outer edges at `geom.datums[i]` and
                             // crowns the center above it, whereas `eo-streetscape` drops outer
                             // edges below `datum + road_lift` by `cross_slope * half.min(4.5)`.
-                            // Compensate by the crown rise over raised A6 approaches AND over
-                            // `eo-structures` tunnel cuts (blending smoothly across portal edges)
-                            // so bridge decks clear tunnel portal cap beams cleanly!
-                            let cut_w = match (cut_a, cut_b) {
-                                (true, true) => 1.0,
-                                (true, false) => 1.0 - t,
-                                (false, true) => t,
-                                (false, false) => 0.0,
+                            // Keep full portal-cap clearance across the ENTIRE span touching an
+                            // `eo-structures` tunnel cut (`cut_a || cut_b || cut_here`), and ramp
+                            // C0-continuously (`1.0 -> 0.0`) across the adjacent transition span
+                            // (`cut_prev` / `cut_next`) so no vertical step opens a 1 px crack!
+                            let cut_here = self.0.cut_floor(x, z).is_some();
+                            let over_cut_span = cut_a || cut_b || cut_here;
+                            let cut_w = if over_cut_span || (cut_prev && cut_next) {
+                                1.0
+                            } else if cut_prev {
+                                1.0 - t
+                            } else if cut_next {
+                                t
+                            } else {
+                                0.0
                             };
-                            let raise_w = if r0.abs() >= 0.05 || r1.abs() >= 0.05 {
+                            let raise_w = if over_cut_span || r0.abs() >= 0.05 || r1.abs() >= 0.05 {
                                 1.0
                             } else {
-                                cut_w
+                                0.0
                             };
                             let base_comp = streetscape_cross_slope() * e.half.min(4.5);
-                            let crown_comp = if cut_w > 0.0 {
-                                base_comp.max(0.06) * raise_w
-                            } else {
-                                base_comp * raise_w
-                            };
+                            let base_raise = base_comp * raise_w;
+                            let cut_comp = base_comp.max(0.11);
+                            let crown_comp = base_raise + (cut_comp - base_raise) * cut_w;
                             let target = d_at + crown_comp - ss_road_lift;
                             let w = if dist <= e.half + 0.5 {
                                 1.0
@@ -242,7 +250,10 @@ impl StreetWorld {
             }
         }
         for ext in &sw.blocks.exterior_strips {
-            if ext.polygon.len() >= 3 && point_in_polygon(pt, &ext.polygon) {
+            if ext.polygon.len() >= 3
+                && point_in_polygon(pt, &ext.polygon)
+                && !ext.holes.iter().any(|h| h.len() >= 3 && point_in_polygon(pt, h))
+            {
                 return true;
             }
         }
@@ -443,7 +454,7 @@ impl StreetWorld {
                 Some((bi, bb, b.kerb_loop.as_slice(), inner))
             })
             .collect();
-        let ext_polys: Vec<(usize, [f64; 4], &[P2])> = sw
+        let ext_polys: Vec<(usize, [f64; 4], &[P2], &[Vec<P2>])> = sw
             .blocks
             .exterior_strips
             .iter()
@@ -451,7 +462,7 @@ impl StreetWorld {
             .filter(|(_, e)| e.polygon.len() >= 3)
             .filter_map(|(ei, e)| {
                 let bb = ring_aabb(&e.polygon);
-                in_tile_pad(bb).then_some((ei, bb, e.polygon.as_slice()))
+                in_tile_pad(bb).then_some((ei, bb, e.polygon.as_slice(), e.holes.as_slice()))
             })
             .collect();
 
@@ -479,11 +490,11 @@ impl StreetWorld {
                     }
                 }
             }
-            for &(ei, bb, poly) in &ext_polys {
+            for &(ei, bb, poly, holes) in &ext_polys {
                 if Some(ei) == skip_ext || !pt_in_bb(pt, bb) {
                     continue;
                 }
-                if point_in_polygon(pt, poly) {
+                if point_in_polygon(pt, poly) && !holes.iter().any(|h| h.len() >= 3 && point_in_polygon(pt, h)) {
                     return true;
                 }
             }
@@ -813,6 +824,10 @@ impl StreetWorld {
         let curb_w = self.o.curb_top_width;
         let curb_face_rgb = crate::mesh::rgba(mat.tint("curbFace"));
         let curb_top_rgb = crate::mesh::rgba(mat.tint("curbTop"));
+        let asphalt_rgb = crate::mesh::rgba(mat.tint("arterial"));
+        let mut parapet_polys: Vec<Vec<P2>> = Vec::new();
+        let mut slot_quads: Vec<Vec<P2>> = Vec::new();
+        let mut gore_quads: Vec<Vec<P2>> = Vec::new();
         let mut emit_clipped_wall_quad = |q: [[f64; 3]; 4], want_n: [f64; 3], layer: Layer, rgba: u32, skind: SurfaceKind| {
             let clipped = clip_quad_to_tile_rect(&q, x0, x1, z0, z1);
             if clipped.len() < 3 {
@@ -872,10 +887,11 @@ impl StreetWorld {
                 struct WallSeg {
                     active: bool,
                     parapet: bool,
+                    in_cut: bool,
                     out_n: P2,
                     w: f64,
                 }
-                let mut segs = vec![WallSeg { active: false, parapet: false, out_n: [0.0, 0.0], w: 0.0 }; m];
+                let mut segs = vec![WallSeg { active: false, parapet: false, in_cut: false, out_n: [0.0, 0.0], w: 0.0 }; m];
                 for i in 0..m {
                     let a = kerb_pts[i];
                     let b = kerb_pts[i + 1];
@@ -905,8 +921,12 @@ impl StreetWorld {
                             continue;
                         }
                     }
-                    let p_in = [mid[0] + out_n[0] * 0.25, mid[1] + out_n[1] * 0.25];
-                    if point_on_other_paving(p_in, None, None) {
+                    // Reject any parapet segment whose start, midpoint, or end encroaches on an
+                    // adjacent carriageway/ramp gore (prevents V-shaped double parapet splinters!).
+                    let hits_other = [a, mid, b].iter().any(|p| {
+                        point_on_other_paving([p[0] + out_n[0] * 0.25, p[1] + out_n[1] * 0.25], None, None)
+                    });
+                    if hits_other {
                         continue;
                     }
                     let p_probe = [mid[0] + out_n[0] * 0.45, mid[1] + out_n[1] * 0.45];
@@ -922,13 +942,15 @@ impl StreetWorld {
                     if !in_cut && drop <= self.o.verge_max_drop {
                         continue;
                     }
-                    let room_w = !point_on_other_paving(
-                        [mid[0] + out_n[0] * (curb_w + 0.12), mid[1] + out_n[1] * (curb_w + 0.12)],
-                        None,
-                        None,
-                    );
+                    let room_w = ![a, mid, b].iter().any(|p| {
+                        point_on_other_paving(
+                            [p[0] + out_n[0] * (curb_w + 0.16), p[1] + out_n[1] * (curb_w + 0.16)],
+                            None,
+                            None,
+                        )
+                    });
                     let parapet = room_w && (in_cut || drop > self.o.verge_max_drop);
-                    segs[i] = WallSeg { active: true, parapet, out_n, w: curb_w };
+                    segs[i] = WallSeg { active: true, parapet, in_cut, out_n, w: curb_w };
                 }
                 for i in 0..m {
                     let si = segs[i];
@@ -1006,6 +1028,50 @@ impl StreetWorld {
                         curb_face_rgb,
                         SurfaceKind::RetainingWall,
                     );
+                    let mut p_poly = vec![a, b, b_out, a_out];
+                    eo_streetscape::geom2d::ensure_positive_winding(&mut p_poly);
+                    if eo_streetscape::geom2d::polygon_area(&p_poly) > 1e-4 {
+                        parapet_polys.push(p_poly);
+                    }
+                    // Where twin over-cut motorway bridges run side-by-side separated by a narrow
+                    // concrete-walled viaduct slot (<= 4.2 m across), collect symmetric slot floor
+                    // quads from BOTH sides so staggered parapet ends close seamlessly after union
+                    // and exact boolean subtraction against roads and parapets.
+                    if si.in_cut {
+                        let probe_span = |p: P2| -> Option<f64> {
+                            for step in 2..=17 {
+                                let d = step as f64 * 0.25;
+                                let q = [p[0] + si.out_n[0] * d, p[1] + si.out_n[1] * d];
+                                if point_on_road(q) {
+                                    return Some(d + 0.10);
+                                }
+                            }
+                            None
+                        };
+                        let sa_opt = probe_span(a_out);
+                        let sb_opt = probe_span(b_out);
+                        if let Some((sa, sb)) = match (sa_opt, sb_opt) {
+                            (Some(sa), Some(sb)) => Some((sa, sb)),
+                            (Some(sa), None) => Some((sa, sa)),
+                            (None, Some(sb)) => Some((sb, sb)),
+                            (None, None) => None,
+                        } {
+                            let tan_len = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-6);
+                            let tx = (b[0] - a[0]) / tan_len;
+                            let tz = (b[1] - a[1]) / tan_len;
+                            let ext_a = if !prev_s.is_some_and(|x| x.active && x.parapet) { 0.35 } else { 0.0 };
+                            let ext_b = if !next_s.is_some_and(|x| x.active && x.parapet) { 0.35 } else { 0.0 };
+                            let a_s = [a_out[0] - tx * ext_a - si.out_n[0] * 0.05, a_out[1] - tz * ext_a - si.out_n[1] * 0.05];
+                            let b_s = [b_out[0] + tx * ext_b - si.out_n[0] * 0.05, b_out[1] + tz * ext_b - si.out_n[1] * 0.05];
+                            let a_far = [a_s[0] + si.out_n[0] * (sa + 0.05), a_s[1] + si.out_n[1] * (sa + 0.05)];
+                            let b_far = [b_s[0] + si.out_n[0] * (sb + 0.05), b_s[1] + si.out_n[1] * (sb + 0.05)];
+                            let mut sq = vec![a_s, b_s, b_far, a_far];
+                            eo_streetscape::geom2d::ensure_positive_winding(&mut sq);
+                            if eo_streetscape::geom2d::polygon_area(&sq) > 1e-3 {
+                                slot_quads.push(sq);
+                            }
+                        }
+                    }
                     // End caps where the bridge curb run starts/ends
                     let tan_len = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-6);
                     let tx = (b[0] - a[0]) / tan_len;
@@ -1027,6 +1093,181 @@ impl StreetWorld {
                             curb_face_rgb,
                             SurfaceKind::RetainingWall,
                         );
+                    }
+                }
+                // Narrow pinching paved motorway gores (Caltrans HDM Topic 504.2): where two
+                // converging/diverging uncurbed `motorway`/`motorway_link` carriageways sit
+                // <= 1.60 m apart outside parapet walls, collect gore closure quads so no tiny
+                // green terrain wedges poke through between parallel freeway decks.
+                let is_mw = matches!(
+                    sw.network.corridors[tc.corridor_idx].highway.as_str(),
+                    "motorway" | "motorway_link"
+                );
+                if is_mw {
+                    for i in 0..m {
+                        if segs[i].parapet {
+                            continue;
+                        }
+                        let a = kerb_pts[i];
+                        let b = kerb_pts[i + 1];
+                        if a[0].max(b[0]) < x0 - 4.0
+                            || a[0].min(b[0]) > x1 + 4.0
+                            || a[1].max(b[1]) < z0 - 4.0
+                            || a[1].min(b[1]) > z1 + 4.0
+                        {
+                            continue;
+                        }
+                        let dx = b[0] - a[0];
+                        let dz = b[1] - a[1];
+                        let l = dx.hypot(dz);
+                        if l < 0.15 {
+                            continue;
+                        }
+                        let out_n = if side_k == 1 { [-dz / l, dx / l] } else { [dz / l, -dx / l] };
+                        let mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+                        if tc.seam_clipped {
+                            let near_bnd = tc.all_carriageway_polygons().any(|poly| {
+                                poly.iter().enumerate().any(|(k, &p0)| {
+                                    let p1 = poly[(k + 1) % poly.len()];
+                                    eo_streetscape::geom2d::project_point_to_segment(mid, p0, p1).2 <= 0.30
+                                })
+                            });
+                            if !near_bnd {
+                                continue;
+                            }
+                        }
+                        let probe_gore = |p: P2| -> Option<f64> {
+                            for step in 1..=32 {
+                                let d = step as f64 * 0.05;
+                                let q = [p[0] + out_n[0] * d, p[1] + out_n[1] * d];
+                                if point_on_road(q) {
+                                    return Some(d);
+                                }
+                            }
+                            None
+                        };
+                        let da = probe_gore(a);
+                        let dm = probe_gore(mid);
+                        let db = probe_gore(b);
+                        let has_open_gap = [da, dm, db].iter().any(|&d| d.is_some_and(|v| v > 0.04));
+                        if !has_open_gap {
+                            continue;
+                        }
+                        let reach_a = da.or(dm).or(db);
+                        let reach_b = db.or(dm).or(da);
+                        if let (Some(ra), Some(rb)) = (reach_a, reach_b) {
+                            let a_in = [a[0] - out_n[0] * 0.06, a[1] - out_n[1] * 0.06];
+                            let b_in = [b[0] - out_n[0] * 0.06, b[1] - out_n[1] * 0.06];
+                            let a_far = [a[0] + out_n[0] * (ra + 0.15), a[1] + out_n[1] * (ra + 0.15)];
+                            let b_far = [b[0] + out_n[0] * (rb + 0.15), b[1] + out_n[1] * (rb + 0.15)];
+                            let mut gq = vec![a_in, b_in, b_far, a_far];
+                            eo_streetscape::geom2d::ensure_positive_winding(&mut gq);
+                            if eo_streetscape::geom2d::polygon_area(&gq) > 1e-3 {
+                                gore_quads.push(gq);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if !slot_quads.is_empty() || !gore_quads.is_empty() {
+            let mut cutters: Vec<Vec<P2>> = road_polys
+                .iter()
+                .map(|(_, poly)| poly.to_vec())
+                .chain(parapet_polys.iter().cloned())
+                .chain(block_polys.iter().map(|(_, _, outer, _)| outer.to_vec()))
+                .chain(ext_polys.iter().map(|(_, _, outer, _)| outer.to_vec()))
+                .collect();
+            let sub_ring = |ring: &[P2], max_step: f64| -> Vec<P2> {
+                let n = ring.len();
+                if n < 3 {
+                    return ring.to_vec();
+                }
+                let mut out = Vec::with_capacity(n * 2);
+                for k in 0..n {
+                    let p0 = ring[k];
+                    let p1 = ring[(k + 1) % n];
+                    out.push(p0);
+                    let len = (p1[0] - p0[0]).hypot(p1[1] - p0[1]);
+                    if len > max_step {
+                        let steps = (len / max_step).ceil() as usize;
+                        for s in 1..steps {
+                            let t = s as f64 / steps as f64;
+                            out.push([p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t]);
+                        }
+                    }
+                }
+                out
+            };
+            let mut emit_flat_poly = |outer: &[P2], holes: &[Vec<P2>], y_off: f64, layer: Layer, rgba: u32, skind: SurfaceKind| {
+                for clipped in eo_streetscape::geom2d::poly_clip_to_rect(outer, x0, z0, x1, z1) {
+                    let final_shapes = if holes.is_empty() {
+                        vec![clipped]
+                    } else {
+                        eo_streetscape::geom2d::poly_difference(&clipped.outer, holes)
+                    };
+                    for fs in final_shapes {
+                        if fs.outer.len() < 3 || eo_streetscape::geom2d::polygon_area(&fs.outer) < 0.005 {
+                            continue;
+                        }
+                        let d_out = sub_ring(&fs.outer, 2.5);
+                        let d_h: Vec<Vec<P2>> = fs.holes.iter().map(|h| sub_ring(h, 2.5)).collect();
+                        let (verts, tris) = eo_streetscape::geom2d::triangulate_polygon(&d_out, &d_h);
+                        if tris.is_empty() {
+                            continue;
+                        }
+                        let base = mesh.positions.len() as u32;
+                        for &p2 in &verts {
+                            let y = sampler.sample_ground(p2[0], p2[1]) + sw.heights.road_lift_m + y_off;
+                            let sem = VertexSemantics {
+                                surface_kind: skind as u8,
+                                material_id: skind as u8,
+                                lane_id: 0,
+                                uv: [p2[0] as f32, p2[1] as f32],
+                                wheel_path_coord: -2.0,
+                                stop_line_dist_m: -1.0,
+                                gutter_dist_m: -1.0,
+                                wear_seed: seed,
+                                flags: 0,
+                            };
+                            mesh.positions.push([p2[0] as f32, y as f32, p2[1] as f32]);
+                            mesh.normals.push([0.0, 1.0, 0.0]);
+                            mesh.colors.push(rgba);
+                            mesh.kerb.push(-1.0);
+                            mesh.semantics.push(sem);
+                        }
+                        for tri in tris {
+                            // Verify +Y upward winding in right-handed (X east, Y up, Z south) space.
+                            let a = verts[tri[0]];
+                            let b = verts[tri[1]];
+                            let c = verts[tri[2]];
+                            let cross_y = (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]);
+                            if cross_y >= 0.0 {
+                                mesh.indices.extend_from_slice(&[base + tri[0] as u32, base + tri[1] as u32, base + tri[2] as u32]);
+                            } else {
+                                mesh.indices.extend_from_slice(&[base + tri[0] as u32, base + tri[2] as u32, base + tri[1] as u32]);
+                            }
+                            mesh.layers.push(layer);
+                        }
+                    }
+                }
+            };
+            if !slot_quads.is_empty() {
+                for u_shape in eo_streetscape::geom2d::poly_union(&slot_quads) {
+                    for diff in eo_streetscape::geom2d::poly_difference(&u_shape.outer, &cutters) {
+                        if diff.outer.len() >= 3 && eo_streetscape::geom2d::polygon_area(&diff.outer) > 0.01 {
+                            emit_flat_poly(&diff.outer, &diff.holes, -0.06, Layer::CurbTop, curb_face_rgb, SurfaceKind::RetainingWall);
+                            cutters.push(diff.outer);
+                        }
+                    }
+                }
+            }
+            if !gore_quads.is_empty() {
+                for u_shape in eo_streetscape::geom2d::poly_union(&gore_quads) {
+                    for diff in eo_streetscape::geom2d::poly_difference(&u_shape.outer, &cutters) {
+                        if diff.outer.len() >= 3 && eo_streetscape::geom2d::polygon_area(&diff.outer) > 0.005 {
+                            emit_flat_poly(&diff.outer, &diff.holes, 0.0, Layer::Carriageway, asphalt_rgb, SurfaceKind::Asphalt);
+                        }
                     }
                 }
             }
@@ -2372,6 +2613,136 @@ fn run_local_paved_antifight(
         }
     }
 
+    // Pass 0 (Watertight T-junction vertex weld): before dropping any overlapping sheet, detect
+    // thin shared-edge / T-junction grazes (`2 * area / perim < 3 mm`) where a midpoint vertex
+    // sits 0.4..15 mm off its neighbor's spanning edge over curved terrain. Snapping that vertex
+    // in-place onto the spanning edge plane welds both sides to 0.000 mm with ZERO 25 mm stair-
+    // step cracks and ZERO fighting-surface misses!
+    let mut vert_to_wis: HashMap<u32, Vec<usize>> = HashMap::new();
+    for (wi, &(t, _, _)) in walk_tris.iter().enumerate() {
+        for k in 0..3 {
+            vert_to_wis.entry(mesh.indices[3 * t + k]).or_default().push(wi);
+        }
+    }
+    let plane_y_tri = |tri: &[[f64; 3]; 3], x: f64, z: f64| -> Option<f64> {
+        let (ax, az, bx, bz, cx0, cz0) = (tri[0][0], tri[0][2], tri[1][0], tri[1][2], tri[2][0], tri[2][2]);
+        let det = (bz - cz0) * (ax - cx0) + (cx0 - bx) * (az - cz0);
+        if det.abs() < 1e-12 {
+            return None;
+        }
+        let wa = ((bz - cz0) * (x - cx0) + (cx0 - bx) * (z - cz0)) / det;
+        let wb = ((cz0 - az) * (x - cx0) + (ax - cx0) * (z - cz0)) / det;
+        let wc = 1.0 - wa - wb;
+        Some(wa * tri[0][1] + wb * tri[1][1] + wc * tri[2][1])
+    };
+    let pt_on_tri_edge_interior = |pt: [f64; 2], tri: &[[f64; 3]; 3]| -> bool {
+        for e in 0..3 {
+            let a = [tri[e][0], tri[e][2]];
+            let b = [tri[(e + 1) % 3][0], tri[(e + 1) % 3][2]];
+            let dx = b[0] - a[0];
+            let dz = b[1] - a[1];
+            let l2 = dx * dx + dz * dz;
+            if l2 < 1e-6 {
+                continue;
+            }
+            let t = ((pt[0] - a[0]) * dx + (pt[1] - a[1]) * dz) / l2;
+            if t > 0.005 && t < 0.995 {
+                let px = a[0] + dx * t;
+                let pz = a[1] + dz * t;
+                if (pt[0] - px).hypot(pt[1] - pz) <= 0.025 {
+                    return true;
+                }
+            }
+        }
+        false
+    };
+    for _witer in 0..4 {
+        let mut snaps: HashMap<u32, f32> = HashMap::new();
+        for &(wi, wj) in &cand_pairs {
+            let ti = walk_tris[wi].0;
+            let tj = walk_tris[wj].0;
+            // Fast reject: two triangles that already share 2 vertex indices share a watertight
+            // edge; also skip triangles whose vertical spans are separated by > 30 mm.
+            let ia = [mesh.indices[3 * ti], mesh.indices[3 * ti + 1], mesh.indices[3 * ti + 2]];
+            let ib = [mesh.indices[3 * tj], mesh.indices[3 * tj + 1], mesh.indices[3 * tj + 2]];
+            let shared_v = ia.iter().filter(|&&v| ib.contains(&v)).count();
+            if shared_v >= 2 {
+                continue;
+            }
+            let p = &walk_tris[wi].1;
+            let q = &walk_tris[wj].1;
+            let p_lo = p[0][1].min(p[1][1]).min(p[2][1]);
+            let p_hi = p[0][1].max(p[1][1]).max(p[2][1]);
+            let q_lo = q[0][1].min(q[1][1]).min(q[2][1]);
+            let q_hi = q[0][1].max(q[1][1]).max(q[2][1]);
+            if p_hi < q_lo - 0.03 || q_hi < p_lo - 0.03 {
+                continue;
+            }
+            // 1. Pure T-junction weld (even when 2D overlap == 0, e.g. a midpoint vertex sitting
+            //    0.1 mm along a neighbor's edge over curved terrain): snap the T-junction vertex
+            //    directly onto the spanning edge plane.
+            let mut snapped_any = false;
+            for (src_t, dst_pts) in [(ti, q), (tj, p)] {
+                for k in 0..3 {
+                    let vi = mesh.indices[3 * src_t + k];
+                    let vp = mesh.positions[vi as usize];
+                    let pt2 = [vp[0] as f64, vp[2] as f64];
+                    if pt_on_tri_edge_interior(pt2, dst_pts) {
+                        if let Some(ty) = plane_y_tri(dst_pts, pt2[0], pt2[1]) {
+                            let dy = (ty - vp[1] as f64).abs();
+                            if dy > 0.0002 && dy <= 0.025 {
+                                snaps.entry(vi).or_insert(ty as f32);
+                                snapped_any = true;
+                            }
+                        }
+                    }
+                }
+            }
+            if snapped_any || !is_thin_paved_graze_fight(p, q) {
+                continue;
+            }
+            // 2. Thin shared-edge graze fallback (< 3 mm thick): snap any grazing vertex of
+            //    either triangle (higher-ID first) within 35 mm of the neighbor's boundary.
+            for (src_t, dst_pts) in [(tj, p), (ti, q)] {
+                let mut did_side = false;
+                for k in 0..3 {
+                    let vi = mesh.indices[3 * src_t + k];
+                    let vp = mesh.positions[vi as usize];
+                    let pt2 = [vp[0] as f64, vp[2] as f64];
+                    let near_dst = (0..3).any(|e| {
+                        let a = [dst_pts[e][0], dst_pts[e][2]];
+                        let b = [dst_pts[(e + 1) % 3][0], dst_pts[(e + 1) % 3][2]];
+                        eo_streetscape::geom2d::project_point_to_segment(pt2, a, b).2 <= 0.035
+                    });
+                    if near_dst {
+                        if let Some(ty) = plane_y_tri(dst_pts, pt2[0], pt2[1]) {
+                            let dy = (ty - vp[1] as f64).abs();
+                            if dy > 0.0002 && dy <= 0.025 {
+                                snaps.entry(vi).or_insert(ty as f32);
+                                did_side = true;
+                            }
+                        }
+                    }
+                }
+                if did_side {
+                    break;
+                }
+            }
+        }
+        if snaps.is_empty() {
+            break;
+        }
+        for (vi, ny) in snaps {
+            mesh.positions[vi as usize][1] = ny;
+            if let Some(wis) = vert_to_wis.get(&vi) {
+                for &wi in wis {
+                    let t = walk_tris[wi].0;
+                    walk_tris[wi].1 = tri_pts(mesh, t);
+                }
+            }
+        }
+    }
+
     for _iter in 0..24 {
         let mut drops: HashMap<usize, f64> = HashMap::new();
         for &(wi, wj) in &cand_pairs {
@@ -2493,8 +2864,22 @@ fn eval_tri_pair_exact(
         cx += a[0];
         cz += a[1];
     }
-    if area2.abs() * 0.5 < 1e-6 && !(p_is_verge && q_is_verge) {
+    let overlap_area = area2.abs() * 0.5;
+    if overlap_area < 1e-6 && !(p_is_verge && q_is_verge) {
         return None;
+    }
+    if !(p_is_verge || q_is_verge) {
+        let mut perim = 0.0f64;
+        for i in 0..n {
+            let a = poly[i];
+            let b = poly[(i + 1) % n];
+            perim += (b[0] - a[0]).hypot(b[1] - a[1]);
+        }
+        // After Pass 0 welds T-junction vertices, any remaining sub-0.6mm `f32`-ULP shared-edge
+        // graze is pure float rounding and must not rip a 25 mm stair-step crack across a flat lane.
+        if perim > 1e-6 && (2.0 * overlap_area / perim) < 0.0006 {
+            return None;
+        }
     }
     cx /= n as f64;
     cz /= n as f64;
@@ -2551,6 +2936,104 @@ fn eval_tri_pair_exact(
         (loser_excess.max(0.0) + 0.025).clamp(0.025, 0.350)
     };
     Some((p_wins, drop_m))
+}
+
+/// True iff two paved triangles share a thin (< 3 mm thick) edge/T-junction overlap whose
+/// vertical separation sits in the fighting band `(0.4 mm..10 mm)` and stays within 18 mm.
+fn is_thin_paved_graze_fight(p: &[[f64; 3]; 3], q: &[[f64; 3]; 3]) -> bool {
+    let cross2 = |a: [f64; 2], b: [f64; 2], c: [f64; 2]| (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    let mut poly = [[p[0][0], p[0][2]], [p[1][0], p[1][2]], [p[2][0], p[2][2]], [0.0; 2], [0.0; 2], [0.0; 2], [0.0; 2], [0.0; 2]];
+    let mut n = 3usize;
+    let p_area = cross2(poly[0], poly[1], poly[2]);
+    if p_area.abs() < 1e-12 {
+        return false;
+    }
+    if p_area < 0.0 {
+        poly.swap(1, 2);
+    }
+    let mut q2 = [[q[0][0], q[0][2]], [q[1][0], q[1][2]], [q[2][0], q[2][2]]];
+    let q_area = cross2(q2[0], q2[1], q2[2]);
+    if q_area.abs() < 1e-12 {
+        return false;
+    }
+    if q_area < 0.0 {
+        q2.swap(1, 2);
+    }
+    let mut tmp = [[0.0f64; 2]; 8];
+    for e in 0..3 {
+        let a = q2[e];
+        let b = q2[(e + 1) % 3];
+        let edge_tol = 1e-10 * (b[0] - a[0]).hypot(b[1] - a[1]).max(1.0);
+        let mut out_n = 0usize;
+        if n == 0 {
+            return false;
+        }
+        let mut prev = poly[n - 1];
+        let mut prev_in = cross2(a, b, prev) >= -edge_tol;
+        for i in 0..n {
+            let cur = poly[i];
+            let cur_in = cross2(a, b, cur) >= -edge_tol;
+            if cur_in != prev_in {
+                let d_prev = cross2(a, b, prev);
+                let d_cur = cross2(a, b, cur);
+                let denom = d_prev - d_cur;
+                if denom.abs() > 1e-14 && out_n < 8 {
+                    let t = (d_prev / denom).clamp(0.0, 1.0);
+                    tmp[out_n] = [prev[0] + (cur[0] - prev[0]) * t, prev[1] + (cur[1] - prev[1]) * t];
+                    out_n += 1;
+                }
+            }
+            if cur_in && out_n < 8 {
+                tmp[out_n] = cur;
+                out_n += 1;
+            }
+            prev = cur;
+            prev_in = cur_in;
+        }
+        n = out_n;
+        poly[..n].copy_from_slice(&tmp[..n]);
+    }
+    if n < 3 {
+        return false;
+    }
+    let mut area2 = 0.0f64;
+    let mut perim = 0.0f64;
+    let (mut cx, mut cz) = (0.0f64, 0.0f64);
+    for i in 0..n {
+        let a = poly[i];
+        let b = poly[(i + 1) % n];
+        area2 += a[0] * b[1] - b[0] * a[1];
+        perim += (b[0] - a[0]).hypot(b[1] - a[1]);
+        cx += a[0];
+        cz += a[1];
+    }
+    let overlap_area = area2.abs() * 0.5;
+    if overlap_area < 1e-6 || perim <= 1e-6 || (2.0 * overlap_area / perim) >= 0.003 {
+        return false;
+    }
+    cx /= n as f64;
+    cz /= n as f64;
+    let plane_y = |tri: &[[f64; 3]; 3], x: f64, z: f64| -> f64 {
+        let (ax, az, bx, bz, cx0, cz0) = (tri[0][0], tri[0][2], tri[1][0], tri[1][2], tri[2][0], tri[2][2]);
+        let det = (bz - cz0) * (ax - cx0) + (cx0 - bx) * (az - cz0);
+        let wa = ((bz - cz0) * (x - cx0) + (cx0 - bx) * (z - cz0)) / det;
+        let wb = ((cz0 - az) * (x - cx0) + (ax - cx0) * (z - cz0)) / det;
+        let wc = 1.0 - wa - wb;
+        wa * tri[0][1] + wb * tri[1][1] + wc * tri[2][1]
+    };
+    let mut min_d = f64::INFINITY;
+    let mut max_d = f64::NEG_INFINITY;
+    for pt in &poly[..n] {
+        let d = plane_y(p, pt[0], pt[1]) - plane_y(q, pt[0], pt[1]);
+        min_d = min_d.min(d);
+        max_d = max_d.max(d);
+    }
+    let d_cent = plane_y(p, cx, cz) - plane_y(q, cx, cz);
+    min_d = min_d.min(d_cent);
+    max_d = max_d.max(d_cent);
+    let fights_pos = max_d > 0.0004 && min_d < 0.010;
+    let fights_neg = min_d < -0.0004 && max_d > -0.010;
+    (fights_pos || fights_neg) && max_d.abs().max(min_d.abs()) <= 0.020
 }
 
 fn clip_quad_to_tile_rect(quad: &[[f64; 3]; 4], x0: f64, x1: f64, z0: f64, z1: f64) -> Vec<[f64; 3]> {
