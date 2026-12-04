@@ -121,7 +121,7 @@ pub const SIGN_MODEL_LOD: [f32; 4] = [25.0, 90.0, 180.0, 180.0];
 /// silhouette to 3 km (a 10 m hull is a few pixels there).
 pub const BOAT_LOD: [f32; 4] = [70.0, 260.0, 0.0, 3000.0];
 /// The authored walkable geometry is visible at deck and dock distances.
-const BOAT_INTERIOR_EDGE_M: f32 = 24.0;
+pub(crate) const BOAT_INTERIOR_EDGE_M: f32 = 24.0;
 /// The signal poles' level edges (metres): the poles and the arm tube as the code-built ones
 /// (their bolts, handholes and caps to 40 m); the arm's root, its end cap and the head mounts at
 /// their full detail to 40 m, reduced to 120 m, gone past 220 m.
@@ -264,7 +264,7 @@ impl Out<'_> {
         let cut_first = self.i.len() as u32;
         let cut_count = b.cut.len() as u32;
         self.i.append(&mut b.cut);
-        self.meshes.push(GpuPropMesh { first, count, cut_first, cut_count, base_vertex, pad: [0; 3] });
+        self.meshes.push(GpuPropMesh { first, count, cut_first, cut_count, base_vertex, ..Default::default() });
         self.meshes.len() as u32 - 1
     }
 
@@ -1337,7 +1337,7 @@ fn cook_pole_lamps(out: &mut Out) {
             out.i.extend_from_slice(&opaque);
             let cut_first = out.i.len() as u32;
             out.i.extend_from_slice(&cut);
-            out.meshes.push(GpuPropMesh { first, count: opaque.len() as u32, cut_first, cut_count: cut.len() as u32, base_vertex: g.base_vertex, pad: [0; 3] });
+            out.meshes.push(GpuPropMesh { first, count: opaque.len() as u32, cut_first, cut_count: cut.len() as u32, base_vertex: g.base_vertex, ..Default::default() });
             ids[l] = out.meshes.len() as u32 - 1;
             done.push((mi, ids[l]));
         }
@@ -1518,6 +1518,11 @@ fn cook_boats(out: &mut Out, repo: &std::path::Path, bodies: &[eo_props::boats::
             add_mesh(&mut out.b, material, &g.positions, &g.normals, &g.uvs, &g.indices);
         }
         let mesh = out.finish();
+        if g.glazing.is_some() {
+            let geometry = &mut out.meshes[mesh as usize];
+            geometry.glass_slot = i as u32 + 1;
+            geometry.glass_count = std::mem::take(&mut geometry.cut_count);
+        }
         let model = &mut out.models[model_id as usize];
         model.meshes[3] = mesh;
         model.lod[2] = BOAT_INTERIOR_EDGE_M;

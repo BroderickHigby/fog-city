@@ -79,7 +79,6 @@ fn prop_shadow_vs(
 @fragment
 fn prop_shadow_cut_fs(in: PrShadowOut) {
     let m = pr_materials[in.material];
-    if ((m.flags & 268435456u) != 0u) { discard; } // clear marine glazing
     if ((m.flags & PR_S_CROWN) != 0u) {
         // a crown core: the sun through the gaps between its clumps, a dappled shadow.
         if (pr_crown_noise(in.local / PR_S_CROWN_DAPPLE_M) < 0.3) {

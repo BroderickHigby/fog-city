@@ -1415,7 +1415,7 @@ fn rebuild_palm_mesh(out: &mut Out, mesh_id: u32, high_detail: bool) {
         cut_first: new_cut_first,
         cut_count: new_cut_count,
         base_vertex: new_base,
-        pad: [0; 3],
+        ..Default::default()
     };
 }
 

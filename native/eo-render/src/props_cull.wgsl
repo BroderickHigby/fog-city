@@ -259,6 +259,17 @@ fn pr_write_cmd(slot: u32, count: u32, instances: u32, first: u32, base_vertex: 
     pr_cmds[b + 4u] = first_instance;
 }
 
+// mg:on+
+// Close interiors are either the steady mesh (0) or the outgoing mesh (4).
+// One command per hull and camera list. Writing empty counts removes last frame's instances.
+fn pr_glass_cmd(mesh: PrMesh, view: u32, instances: u32, first_instance: u32) {
+    if (mesh.glass_slot > 0u && (view == 0u || view == 4u)) {
+        let slot = PR_VIEWS * 2u * pr.counts.y + 2u * (mesh.glass_slot - 1u) + u32(view == 4u);
+        pr_write_cmd(slot, mesh.glass_count, instances, mesh.cut_first, mesh.base_vertex, first_instance);
+    }
+}
+// mg:end
+
 // Up to PR_MESH_MAX meshes (eo-render props.rs `PROP_MESH_MAX`): each view's per-mesh counts,
 // then (in place) their exclusive prefix sum; a mesh's count is the gap to the next offset
 // (the view's total past the last). With the 256-thread scan scratch (`pr_wg_blk`), total
@@ -312,6 +323,9 @@ fn offsets(@builtin(local_invocation_index) t: u32) {
             if (n > 0u) {
                 let mesh = pr_meshes[j];
                 local_tris = local_tris + n * (mesh.count + mesh.cut_count) / 3u;
+// mg:on+
+                if (v == 0u || v == 4u) { local_tris += n * mesh.glass_count / 3u; }
+// mg:end
                 local_sum = local_sum + n;
             }
         }
@@ -326,6 +340,9 @@ fn offsets(@builtin(local_invocation_index) t: u32) {
             let off = blk_off + pr_wg[base + j];
             pr_wg[base + j] = off;
             atomicStore(&pr_counts[(PR_VIEWS + v) * meshes + j], off);
+// mg:on+
+            pr_glass_cmd(pr_meshes[j], v, atomicLoad(&pr_counts[v * meshes + j]), v * pr.counts.z + off);
+// mg:end
         }
         if (t == 0u) {
             pr_wg_total[v] = total;

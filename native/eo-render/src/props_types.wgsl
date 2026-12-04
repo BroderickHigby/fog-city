@@ -50,8 +50,8 @@ struct PrMesh {
     cut_first: u32,
     cut_count: u32,
     base_vertex: i32,
-    pad0: u32,
-    pad1: u32,
+    glass_slot: u32,
+    glass_count: u32,
     pad2: u32,
 };
 

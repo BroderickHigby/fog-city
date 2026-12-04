@@ -2559,14 +2559,6 @@ fn pr_cut(in: PrOut) {
     let dlx = dpdx(in.local);
     let dly = dpdy(in.local);
     let inst = pr_instances[in.inst];
-    // The glass and the interior share the existing opaque/cut draw lists. A
-    // Fresnel coverage mask leaves the cabin visible at normal incidence.
-    if ((m.flags & 268435456u) != 0u) {
-        let incidence = abs(dot(normalize(in.normal), normalize(pr.cam.xyz - in.world)));
-        let coverage = mix(m.base.a, 1.0, pow(1.0 - clamp(incidence, 0.0, 1.0), 5.0));
-        if (pr_dither(floor(in.clip.xy)) >= coverage) { discard; }
-        return;
-    }
     var a = 1.0;
 // cr:on+
     if ((m.flags & PR_CROWN) != 0u) {
@@ -2642,6 +2634,28 @@ struct PrIdsOut {
     @location(0) color: vec4<f32>,
     @location(1) ids: vec2<u32>,
 };
+
+// The authored normal-incidence reflectance and grazing response blend with the
+// completed HDR scene. The opaque cabin and skipper stay visible through the pane.
+fn pr_marine_glass(in: PrOut) -> vec4<f32> {
+    let m = materials[in.material];
+    let normal = normalize(in.normal);
+    let view = normalize(pr.cam.xyz - in.world);
+    let r = reflect(-view, normal);
+    let incidence = clamp(abs(dot(view, normal)), 0.0, 1.0);
+    let alpha = mix(m.base.a, 1.0, pow(1.0 - incidence, 5.0)) * (1.0 - in.fade.x);
+    return vec4<f32>(m.base.rgb * lk_sky_spec(r, lk_sky_sample(r)), alpha);
+}
+
+@fragment
+fn prop_fs_marine_glass(in: PrOut) -> @location(0) vec4<f32> {
+    return pr_marine_glass(in);
+}
+
+@fragment
+fn prop_fs_marine_glass_ids(in: PrOut) -> PrIdsOut {
+    return PrIdsOut(pr_marine_glass(in), vec2<u32>(0xfffffffdu, in.material));
+}
 
 @fragment
 fn prop_fs_cut_ids(in: PrOut, @builtin(front_facing) front: bool) -> PrIdsOut {
