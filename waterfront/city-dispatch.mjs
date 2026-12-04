@@ -7,6 +7,7 @@ import { groundWater } from '../src/sim/world.ts';
 import { CAR } from '../src/sim/car.ts';
 import { makeRoute } from './route.mjs';
 import { guidedCurb, startFare } from './journey.mjs';
+import { kerbFree, LANE_SIDE_M } from './fare-kerb.mjs';
 import { firstFareMetres } from './sticky/first-fare.mjs'; // (a new player's first fare is short: waterfront/sticky)
 
 // DataSF block IDs put the cab on a legal travel lane near each neighborhood's main street.
@@ -63,7 +64,14 @@ function heading(a, b) {
   return Math.atan2(b[0] - a[0], a[1] - b[1]);
 }
 
-export function createCityDispatch(roads, world, parked) {
+/**
+ * `kerb` (optional): the city's kerb-parked cars, { standing(box) -> the cars planned in or near a box
+ * [x0, z0, x1, z1] (street-life standingCars), settled?(box, car) -> false for a kerb not planned yet that
+ * would be planned in sight of the cab }. No stop is booked where one of them reaches into the
+ * cab's way in, its standing room or its way out (fare-kerb.mjs): the stop goes in a gap of the parked
+ * row or beside the row, and no car is moved for it.
+ */
+export function createCityDispatch(roads, world, parked, kerb = null) {
   function cabFits(p, includeParked = false) {
     if (!world) return true;
     if (groundWater(world, p.x, p.z) && !onOdoulDeck(p.x,p.z)) return false;
@@ -210,6 +218,7 @@ export function createCityDispatch(roads, world, parked) {
       if (!clear) continue;
       const loading = (p) => {
         if (onOdoulDeck(p.x,p.z) || !guidedCurb(route, p) || !canStop(p)) return false;
+        if (kerb && !kerbFree(route, p, kerb.standing, kerb.settled ? (box) => kerb.settled(box, car) : null)) return false;
         // Reserve a short length of unobstructed curb for the turn in and pull-out.
         const sin = Math.sin(p.heading),
           cos = Math.cos(p.heading);
@@ -231,14 +240,22 @@ export function createCityDispatch(roads, world, parked) {
         if (
           p.s < pos.s - (manual ? 12 : 0) ||
           p.dist > route.street(p.s).width / 2 + 0.6 ||
-          angle(route.at(p.s).heading, hail.stop.heading) > 0.75 ||
-          !loading(hail.stop)
+          angle(route.at(p.s).heading, hail.stop.heading) > 0.75
         )
           continue;
-        rider = { ...hail, stop: { ...hail.stop, s: p.s, side: 1 } };
+        let stop = hail.stop;
+        if (!loading(stop)) {
+          // Someone hailing from behind a parked row is picked up beside it (journey.mjs openCurb).
+          const out = Math.max(1, route.street(p.s).width / 2 - LANE_SIDE_M);
+          if (!kerb || !(p.d > 0) || out > p.d - 1) continue;
+          const beside = route.at(p.s, out);
+          stop = { ...stop, x: beside.x, z: beside.z, curb: { x: stop.x, z: stop.z, heading: stop.heading, s: p.s } };
+          if (!loading(stop)) continue;
+        }
+        rider = { ...hail, stop: { ...stop, s: p.s, side: 1 } };
       }
       const destination = route.streets.at(-1).s + node.dir.street.path.len * 0.55;
-      const fare = startFare(route, pos.s, loading, rider, manual, sequence, destination);
+      const fare = startFare(route, pos.s, loading, rider, manual, sequence, destination, !!kerb);
       if (fare && route.street(fare.drop.s).id === node.dir.street.edge.id) return { route, fare };
     }
     return null;

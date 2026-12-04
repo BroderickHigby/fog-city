@@ -10,11 +10,15 @@ import { expect, test, type Page } from "@playwright/test";
 // kerb differs from run to run and the moving traffic with it: about one run in three the cab runs into
 // a traffic car just past the stop sign at Scott St and Beach St (the guided driver's own fault, and not
 // this test's subject). Such a run is noted on the test and its fare is not held to the quote.
+// And no parked car is taken away where the player can see it (owner, 2026-12-04: the first fix cleared
+// the stops' cars at the booking, 20 m ahead of the cab): every kerb car standing within 120 m of the cab
+// is still standing a second later, from the booking to the receipt. (street-life's standingCars, on
+// window.__fcStreetLife on ?perf pages.)
 
 type Info = {
   mode: string; simTick: number; phase?: string; tripId?: string;
   fareQuote?: number; fareValue?: number; fareAllowance?: number; remaining?: number;
-  car: { hits: number; personBumps: number };
+  car: { x: number; z: number; hits: number; personBumps: number };
   earnings: { cents: number; rides: number; recent: Record<string, number> };
   lastReceipt: { amount: number; quote: number; metres: number; depleted: boolean } | null;
   booking: { pickup: string; drop: string } | null;
@@ -22,8 +26,11 @@ type Info = {
   lastContact: { key?: string; x: number; z: number; speed: number; tick: number } | null;
 };
 type Hooks = { info(): Info; advance(n: number): number };
+type KerbCar = { id: string; x: number; z: number; there?: boolean };
+type StreetLife = { standingCars(box: number[]): KerbCar[]; kerbCarsNear(point: { x: number; z: number }, r: number): { planId: string }[] };
 type Ride = {
   met: string[]; parked: number; people: number; seconds: number; quote: number; allowance: number; tripId: string; streets: string; least: number; phases: string[];
+  vanished: string[]; watched: number;
   receipt?: Info["lastReceipt"]; error: string | null;
 };
 
@@ -38,9 +45,27 @@ test("Ride Along's first fare from the Marina start meets no parked car and, wit
   // Run the game a second at a time until the fare is paid (at most six minutes of the ride), keeping
   // what the cab met on the way. (The receipt stays until the next booking, two seconds on.)
   const ride = await page.waitForFunction(() => {
-    const w = (window as unknown as { __waterfront: Hooks; __ride?: unknown });
-    const seen = (w.__ride ??= { met: [], parked: 0, last: -1, people: 0, seconds: 0, quote: 0, allowance: 0, tripId: "", streets: "", least: Infinity, phases: [] }) as {
-      met: string[]; parked: number; last: number; people: number; seconds: number; quote: number; allowance: number; tripId: string; streets: string; least: number; phases: string[] };
+    const w = (window as unknown as { __waterfront: Hooks; __fcStreetLife?: StreetLife; __ride?: unknown });
+    const seen = (w.__ride ??= { met: [], parked: 0, last: -1, people: 0, seconds: 0, quote: 0, allowance: 0, tripId: "", streets: "", least: Infinity, phases: [], vanished: [], watched: 0, near: {} }) as {
+      met: string[]; parked: number; last: number; people: number; seconds: number; quote: number; allowance: number; tripId: string; streets: string; least: number; phases: string[];
+      vanished: string[]; watched: number; near: Record<string, KerbCar> };
+    // The kerb cars standing within 120 m of the cab are all still standing after each second of the ride.
+    const watch = (f: Info) => {
+      const life = w.__fcStreetLife;
+      if (!life) return;
+      const { x, z } = f.car, now: Record<string, KerbCar> = {};
+      for (const c of life.standingCars([x - 200, z - 200, x + 200, z + 200])) now[c.id] = { id: c.id, x: c.x, z: c.z };
+      // (there: the car is one the game draws and the cab can meet, not one kept out of a zone)
+      const there = (c: KerbCar) => life.kerbCarsNear({ x: c.x, z: c.z }, 1).some((u) => u.planId === c.id);
+      for (const c of Object.values(seen.near)) {
+        const still = now[c.id];
+        const gone = !still ? "gone" : c.there && !there(still) ? "hidden" : null;
+        if (gone && seen.vanished.length < 20) seen.vanished.push(`${c.id} ${gone} at ${c.x.toFixed(1)}, ${c.z.toFixed(1)} (cab ${x.toFixed(1)}, ${z.toFixed(1)}, ${f.phase})`);
+      }
+      seen.near = {};
+      for (const c of Object.values(now)) if (Math.hypot(c.x - x, c.z - z) < 120) seen.near[c.id] = { ...c, there: there(c) };
+      seen.watched = Math.max(seen.watched, Object.keys(seen.near).length);
+    };
     for (let i = 0; i < 20; i++) {
       w.__waterfront.advance(3);
       const f = w.__waterfront.info();
@@ -58,6 +83,7 @@ test("Ride Along's first fare from the Marina start meets no parked car and, wit
         }
       }
       if (f.phase === "drop") { seen.seconds += 0.05; seen.least = Math.min(seen.least, f.remaining!); }
+      if (i === 19) watch(f);
       if (f.lastReceipt) return { ...seen, receipt: f.lastReceipt, error: null };
     }
     return seen.seconds > 360 || w.__waterfront.info().simTick > 60 * 900 ? { ...seen, error: "no receipt" } : null;
@@ -69,6 +95,9 @@ test("Ride Along's first fare from the Marina start meets no parked car and, wit
   // No parked car, at the kerb of a stop or anywhere on the way, and nobody on foot.
   expect(ride.parked, `${ride.streets}: parked cars met: ${ride.met.join("; ")}`).toBe(0);
   expect(ride.people).toBe(0);
+  // Nor was a parked car taken away within sight of the cab, at the booking or after.
+  expect(ride.watched, "kerb cars watched near the cab").toBeGreaterThan(5);
+  expect(ride.vanished, `${ride.streets}: parked cars that vanished near the cab`).toEqual([]);
   expect(ride.receipt!.quote).toBe(ride.quote);
   expect(ride.receipt!.metres).toBeGreaterThan(200);
   if (ride.met.length) {

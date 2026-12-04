@@ -16,7 +16,7 @@ import { bindStartMenu, fillControlGuide } from './start-menu.js';
 import { startAudioContext } from './audio-start.mjs';
 import { attachMenuClean } from './menu-clean/index.js';
 import { cityStarts, neighborhoodStart, createCityDispatch } from './city-dispatch.mjs';
-import { createFareClearways } from './fare-kerb.mjs';
+import { createFareClearways, kerbFree, boxDistance, UNPLANNED_STOP_M } from './fare-kerb.mjs';
 import { makeBallparkRoute, makeRoute } from './route.mjs';
 import { drivingRule } from './intersections.mjs';
 import { secondsToGreen, signalAspect } from '../src/sim/traffic-signals.ts';
@@ -639,7 +639,11 @@ async function start() {
   const updateBusinesses=createBusinessFronts(scene);
   const passing = createTourPassing();
   const tourStall = createTourStallMonitor();
-  const dispatch=createCityDispatch(roads,world,parked), recentDropStreets=[];
+  // (a fare's stops are booked clear of the kerb-parked cars that stand: no car is moved for a stop, fare-kerb.mjs)
+  // (a stop whose kerb is not planned yet is booked only out of sight of the cab: its cars are planned round it unseen)
+  const standingKerbCars = (box) => city?.streetLife?.standingCars?.(box) ?? [];
+  const settledKerb = (box, at) => !city?.streetLife?.plannedOver || city.streetLife.plannedOver(box) || boxDistance(box, at.x, at.z) > UNPLANNED_STOP_M;
+  const dispatch=createCityDispatch(roads,world,parked,{ standing: standingKerbCars, settled: settledKerb }), recentDropStreets=[];
   const dispatchCurbs={contact:(x,z)=>curbs.contact(x,z) || curbs.stream.plannedContact(x,z)};
   let navigation=cityStart?.route ?? route, leg=0;
   let rules = intersections.forRoute(navigation);
@@ -1582,7 +1586,8 @@ async function start() {
       : mode !== 'driver' || riding?.tram ? 'mode' : waterCrash.info().phase !== 'driving' ? 'busy' : null;
   function recover() { const p = race.reset(); if (p === null) return; if (recoverCab(p) && p?.speed) car = { ...car, speed: p.speed }; }
   let lastReceipt=null, nextDispatchTick = 0, nearbyHail = null, pullOverArmed = false, curbDwell = 0, farePadHeld = false;
-  // A booked fare's kerb is a clear loading zone: no kerb-parked car where the cab pulls in, waits or pulls out (fare-kerb.mjs).
+  // A booked fare's kerb is a clear loading zone: no kerb-parked car where the cab pulls in, waits or pulls out.
+  // The stop is booked where no car stands; on streets still to stream in, the cars are planned round it (fare-kerb.mjs).
   const fareKerb = createFareClearways();
   const canLoad = target => clearFareStop(world, curbs, parked, target);
   const canPlanLoad = target => clearFareStop(world, dispatchCurbs, parked, target);
@@ -1598,7 +1603,7 @@ async function start() {
     if(!trip && hail)trip=dispatch.booking(car,sequence,canPlanLoad,null,manual,recentDropStreets);
     // A wharf apron can connect to the original approach outside the street graph.
     if(!trip && navigation===route && pos.dist<20){
-      const next=startFare(route,pos.s,canLoad,null,manual,sequence);
+      const next=startFare(route,pos.s,p=>canLoad(p)&&kerbFree(route,p,standingKerbCars,box=>settledKerb(box,car)),null,manual,sequence,undefined,true);
       if(next)trip={route,fare:next};
     }
     if(!trip)return;

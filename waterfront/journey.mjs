@@ -3,6 +3,7 @@ import { makeCar, stepCar } from '../src/sim/car.ts';
 import { roadGround } from './crossings/streets.mjs';
 import { DT, SIM_VERSION } from '../src/sim/contract.ts';
 import { circleBlockedBand, meshGroundHeight, groundWater } from '../src/sim/world.ts';
+import { KERB_SIDE_M, LANE_SIDE_M } from './fare-kerb.mjs';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const angle = (v) => Math.atan2(Math.sin(v), Math.cos(v));
@@ -51,8 +52,10 @@ export function clearFareStop(world, curbs, parked, place) {
   const sin = Math.sin(place.heading),
     cos = Math.cos(place.heading);
   // Loading happens on the right sidewalk and outside intersection mouths.
-  const px = place.x + cos * 3.1,
-    pz = place.z + sin * 3.1;
+  // (a stop beside the parked row is `curb` further from that sidewalk: openCurb)
+  const kerb = place.curb ?? place;
+  const px = kerb.x + cos * 3.1,
+    pz = kerb.z + sin * 3.1;
   if (curbs.contact(px, pz) < 0.1) return false;
   const py = meshGroundHeight(world, px, pz);
   if (circleBlockedBand(world, px, pz, 0.33, py + 0.2, py + 1.9)) return false;
@@ -72,35 +75,53 @@ export function guidedCurb(route, target) {
   return [-10, 0, 12].every(offset => Math.cos(route.at(pos.s + offset).heading - target.heading) > .88);
 }
 
-function openCurb(route, preferred, min, max, canStop, side = 1) {
-  for (let radius = 0; radius <= 100; radius += 5) {
-    for (const offset of radius ? [radius, -radius] : [0]) {
-      const at = preferred + offset;
-      if (at < min || at > max) continue;
-      if (side < 0 && route.street(at).oneway) continue;
-      const place = route.at(at, side * Math.max(1, route.street(at).width / 2 - 1.75));
-      if (side < 0) place.heading += Math.PI;
-      if (canStop(place)) return { ...place, side };
+// A stop is in the parking strip, KERB_SIDE_M from the kerb. With `laneSide` (a caller whose canStop
+// knows the kerb's parked cars, fare-kerb.mjs kerbFree) a free kerb is looked for within KERB_SEARCH_M of
+// the place wanted; failing that the stop is beside the parked row, LANE_SIDE_M out, or at a free kerb
+// further off, whichever is nearer. `curb` on a stop beside the row is the kerb place next to it, for
+// the checks that are about the kerb and the sidewalk.
+const KERB_SEARCH_M = 20;
+function openCurb(route, preferred, min, max, canStop, side = 1, laneSide = false) {
+  const passes = laneSide ? [[KERB_SEARCH_M, [KERB_SIDE_M]], [100, [KERB_SIDE_M, LANE_SIDE_M]]] : [[100, [KERB_SIDE_M]]];
+  for (const [reach, insets] of passes) {
+    for (let radius = 0; radius <= reach; radius += 5) {
+      for (const offset of radius ? [radius, -radius] : [0]) {
+        const at = preferred + offset;
+        if (at < min || at > max) continue;
+        if (side < 0 && route.street(at).oneway) continue;
+        const half = route.street(at).width / 2, kerb = Math.max(1, half - KERB_SIDE_M);
+        for (const inset of insets) {
+          const out = Math.max(1, half - inset);
+          if (inset !== KERB_SIDE_M && out > kerb - 1) continue; // (a street too narrow to stand beside its parked row)
+          const place = route.at(at, side * out);
+          if (side < 0) place.heading += Math.PI;
+          if (inset !== KERB_SIDE_M) {
+            const curb = route.at(at, side * kerb);
+            place.curb = { x: curb.x, z: curb.z, heading: place.heading, s: curb.s };
+          }
+          if (canStop(place)) return { ...place, side };
+        }
+      }
     }
   }
   return null;
 }
 
-export function startFare(route, s, canStop = () => true, hail = null, manual = false, sequence = 0, destinationMetres) {
+export function startFare(route, s, canStop = () => true, hail = null, manual = false, sequence = 0, destinationMetres, laneSide = false) {
   const end = route.length;
   const nearEnd = end - s < 200;
   if (nearEnd && !manual) return null;
   const pickup = hail?.stop ?? (nearEnd
-    ? openCurb(route, Math.max(4, s - 28), 4, end - 1, canStop)
-    : openCurb(route, Math.min(end - 150, s + 126), s + 40, end - 130, canStop));
+    ? openCurb(route, Math.max(4, s - 28), 4, end - 1, canStop, 1, laneSide)
+    : openCurb(route, Math.min(end - 150, s + 126), s + 40, end - 130, canStop, 1, laneSide));
   if (!pickup) return null;
   const returning = manual && (pickup.side < 0 || end - pickup.s < 145);
   const distance = sequence ? 240 + ((Math.imul(sequence, 193) + (hail?.id ?? 0)*13) >>> 0) % 540 : 390;
-  let drop = returning ? null : openCurb(route, Math.min(end - 20, destinationMetres ?? (pickup.s + distance)), pickup.s + 85, end - 12, canStop);
+  let drop = returning ? null : openCurb(route, Math.min(end - 20, destinationMetres ?? (pickup.s + distance)), pickup.s + 85, end - 12, canStop, 1, laneSide);
   if (!drop && manual) {
     const preferred = Math.max(10, pickup.s - distance);
-    drop = openCurb(route, preferred, 4, pickup.s - 75, canStop, -1)
-      ?? openCurb(route, preferred, 4, pickup.s - 75, canStop);
+    drop = openCurb(route, preferred, 4, pickup.s - 75, canStop, -1, laneSide)
+      ?? openCurb(route, preferred, 4, pickup.s - 75, canStop, 1, laneSide);
   }
   if (!drop) return null;
   const terms = quoteRide(route, pickup, drop);

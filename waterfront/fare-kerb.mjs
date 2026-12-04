@@ -8,8 +8,22 @@
 // them: Ride Along's driver steered into the row to reach the rider, was shoved clear, and hit the
 // next car pulling out. The fare paid for each blow and for the time lost.
 //
-// So the kerb cars leave a booked stop alone, as real cars leave a white zone: no kerb car stands
-// where the cab pulls in, waits, or pulls out. Pure and deterministic: no three.js, no DOM, no clock.
+// So a booked stop is a place no kerb car reaches: no kerb car stands where the cab pulls in, waits, or
+// pulls out. And no parked car is ever taken away (or put back) where a player can see it (owner,
+// 2026-12-04: the first version cleared the stop's cars at the booking, 20 m ahead of the cab, in view):
+//
+//  - The booking looks at the kerb cars that are planned (kerbFree): a stop goes in a gap of the row
+//    (a driveway, a hydrant, a corner, an empty space), and where the row has no gap long enough within
+//    reach it is beside the row, LANE_SIDE_M out from the kerb, the cab double-parked as taxis do.
+//    Nothing that stands is touched.
+//  - Streets that have not streamed in have no cars yet. A stop there is held as a clearway
+//    (createFareClearways, street-life's clearway()), and the cars that would reach into it are left
+//    out when their tile is planned, and only those beyond CLEARWAY_VIEW_M of the camera, past the
+//    distance cars are drawn at: they are never seen. A stop on such a street is booked only where it
+//    is that far from the cab (kerbFree's `settled`).
+//    A clearway is given up only when the cab is beyond that distance (CLEARWAY_RELEASE_M), and giving
+//    it up moves no car either: the tile keeps its plan.
+// Pure and deterministic: no three.js, no DOM, no clock.
 import { CAR } from '../src/sim/car.ts';
 
 /** Room kept on each side of the cab's body along its way in and out (m). */
@@ -18,8 +32,14 @@ export const CLEARWAY_MARGIN_M = 0.45;
 export const CLEARWAY_BEFORE_M = 24, CLEARWAY_AFTER_M = 14;
 /** The cab's standing room at the stop, each way along the kerb (m; the dispatch's own: city-dispatch.mjs). */
 export const CLEARWAY_STAND_M = 7;
-/** A stop's clearway is given up once the cab is this far from it (m), out of sight of the kerb. */
-export const CLEARWAY_RELEASE_M = 90;
+/**
+ * A stop's clearway is given up once the cab is this far from it (m): past where parked cars are drawn
+ * (street-life RANGES.carFar, 380 m). Giving it up moves no car; it only lets a tile planned (or planned
+ * again) after that have its whole row.
+ */
+export const CLEARWAY_RELEASE_M = 385;
+/** The kerb's distance from a stop in the parking strip, and from one beside the parked row (m; cab's middle). */
+export const KERB_SIDE_M = 1.75, LANE_SIDE_M = 3.8;
 
 /**
  * The ground a cab covers at a fare stop, as circles [{ x, z, r }] a metre apart: the standing room
@@ -67,6 +87,33 @@ export function inClearway(c, zone, box = null) {
     }
   }
   return false;
+}
+
+/**
+ * Is a stop clear of the kerb's parked cars: none reaches into its clearway? `carsIn(box)` gives the cars
+ * that stand (are planned) in or near a box [x0, z0, x1, z1]: street-life's standingCars, or a plan's own.
+ * `settled(box)` (optional) is false where the kerb is not planned yet and will be planned too near the
+ * cab for a clearway to leave its cars out unseen (street-life plans no car out within CLEARWAY_VIEW_M of
+ * the camera): such a stop is not booked.
+ */
+export function kerbFree(route, stop, carsIn, settled = null) {
+  const zone = fareClearway(route, stop), box = clearwayBox(zone);
+  if (settled && !settled(box)) return false;
+  return !carsIn(box).some((c) => inClearway(c, zone, box));
+}
+
+/**
+ * The nearest a kerb car may be to the camera and still be left out of a tile's plan for a clearway (m):
+ * past where parked cars are drawn (street-life RANGES.carFar, 380 m), with the cab's distance from
+ * the camera to spare. A car nearer than this is planned where it stands, clearway or not.
+ */
+export const CLEARWAY_VIEW_M = 400;
+/** A stop the kerb of which is not planned yet is booked only this far from the cab (m), so that it is planned unseen. */
+export const UNPLANNED_STOP_M = CLEARWAY_VIEW_M + 60;
+
+/** The distance from (x, z) to a box [x0, z0, x1, z1] (m; 0 inside it). */
+export function boxDistance(box, x, z) {
+  return Math.hypot(Math.max(box[0] - x, 0, x - box[2]), Math.max(box[1] - z, 0, z - box[3]));
 }
 
 /**

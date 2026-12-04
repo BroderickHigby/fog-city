@@ -5,7 +5,8 @@
 //   onUnload(group) { ...; life.unload(group); }
 //   life.attach(streamer, { foliage });     // after the streamer: follows its hidden parcels
 //   life.update(camera); life.nearby(point); life.keepOut(zones); life.info(); life.dispose();
-//   life.clearway(zone);                           // a booked fare's kerb stays clear of parked cars (fare-kerb.mjs)
+//   life.clearway(zone); life.standingCars(box);   // a booked fare's kerb: no car is planned into it out of sight; the cars that stand (fare-kerb.mjs)
+//   life.plannedOver(box);                         // the kerb under a box is planned
 //   life.kerbCarsNear(point, r); life.take(key);   // a kerb car the player drives off (kerb-cars.mjs)
 //   life.step(contacts, world, dt, people); // each sim tick, after the cab: struck kerb cars move (kerb-cars.mjs)
 //
@@ -26,7 +27,7 @@ import { foliagePlacements } from '../../src/render/street-trees.ts';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { createRealCars, REAL_CAR_RANGE_M, REAL_CAR_MAX, realCarZone } from './real-cars.js';
 import { createKerbCars, kerbCar, withoutTaken, KERB_REACH_M } from './kerb-cars.mjs';
-import { inClearway, clearwayBox } from '../fare-kerb.mjs';
+import { inClearway, clearwayBox, CLEARWAY_VIEW_M } from '../fare-kerb.mjs';
 import '../marina-boulevard/car-zone.mjs';   // registers the Marina Boulevard real-car zone
 
 /** 3D distances (camera to piece) at which each form shows. */
@@ -140,10 +141,11 @@ export function createStreetLife(parent, options = {}) {
   const hidden = new Set();
   // (keepOut: [{ x, z, r }]: no parked car drawn or met inside them; a trailer shot's drive line, waterfront/trailer)
   let keptOut = [];
-  // (clearway: the kerb a booked taxi fare pulls in to, waits at and pulls out of, waterfront/fare-kerb.mjs: no parked car reaches into it)
-  let clearZone = [], clearBox = null;
-  const kept = (c) => (keptOut.length > 0 && keptOut.some((k) => Math.abs(c.x - k.x) < k.r && Math.abs(c.z - k.z) < k.r && Math.hypot(c.x - k.x, c.z - k.z) < k.r))
-    || (clearBox !== null && inClearway(c, clearZone, clearBox));
+  // (clearway: the kerb a booked taxi fare pulls in to, waits at and pulls out of, waterfront/fare-kerb.mjs.
+  // It acts when a tile is planned and never on a car that stands: a parked car is not taken away, or put
+  // back, where it can be seen. The booking keeps its stops clear of the cars that stand: standingCars.)
+  let clearZone = [], clearBox = null, clearwayLeftOut = 0, clearwayKeptInView = 0;
+  const kept = (c) => keptOut.length > 0 && keptOut.some((k) => Math.abs(c.x - k.x) < k.r && Math.abs(c.z - k.z) < k.r && Math.hypot(c.x - k.x, c.z - k.z) < k.r);
   // Kerb cars the player drove off (plan ids): never planned, drawn or met again.
   const taken = new Set();
   let dirty = true, treesDirty = true, lastX = Infinity, lastY = Infinity, lastZ = Infinity, treeX = Infinity, treeZ = Infinity;
@@ -157,7 +159,7 @@ export function createStreetLife(parent, options = {}) {
   }
   const skip = (id) => hidden.has(id) || EXCLUDED_IDS.has(id) || String(id).startsWith('marina-');
 
-  function plan(t) {
+  function plan(t, eye = null) {
     const start = performance.now();
     const garages = [];
     t.pieces = [];
@@ -193,6 +195,16 @@ export function createStreetLife(parent, options = {}) {
       skipTrees: (x, z) => x > nb.x0 && x < nb.x1 && z > nb.z0 && z < nb.z1,
     });
     t.cars = withoutTaken(cars, taken);
+    if (clearBox !== null) {
+      // (only a car out of sight: one within CLEARWAY_VIEW_M of the camera is planned where it stands)
+      const all = t.cars.length;
+      t.cars = t.cars.filter((c) => {
+        if (!inClearway(c, clearZone, clearBox)) return true;
+        if (!eye || Math.hypot(c.x - eye.x, c.z - eye.z) < CLEARWAY_VIEW_M) { clearwayKeptInView++; return true; }
+        return false;
+      });
+      clearwayLeftOut += all - t.cars.length;
+    }
     t.trees = trees;
     t.planned = true;
     // Obstacles: a 20 m grid of the tile's cars.
@@ -363,7 +375,7 @@ export function createStreetLife(parent, options = {}) {
           const d = Math.hypot(t.box[0] + 250 - p.x, t.box[1] + 250 - p.z);
           if (d < bd && groundReady(t.box[0] + 250, t.box[1] + 250)) { bd = d; best = t; }
         }
-        if (best) plan(best);
+        if (best) plan(best, p);
       }
       camera.getWorldDirection?.(dir);
       if (dirty || Math.hypot(p.x - lastX, p.y - lastY, p.z - lastZ) > REFRESH_M || dir.dot(lastDir) < 0.985) {
@@ -379,8 +391,28 @@ export function createStreetLife(parent, options = {}) {
     },
     /** No parked car inside these circles ([{ x, z, r }], [] for none): a trailer shot's drive line. */
     keepOut(zones = []) { keptOut = zones.map(({ x, z, r }) => ({ x, z, r })); dirty = true; return keptOut.length; },
-    /** No parked car reaching into these circles ([{ x, z, r }], [] for none): a booked fare's kerb (waterfront/fare-kerb.mjs). */
-    clearway(zone = []) { clearZone = zone.map(({ x, z, r }) => ({ x, z, r })); clearBox = clearwayBox(clearZone); dirty = true; return clearZone.length; },
+    /** No parked car reaching into these circles ([{ x, z, r }], [] for none) is planned from now on, beyond CLEARWAY_VIEW_M
+     *  of the camera: a booked fare's kerb (waterfront/fare-kerb.mjs). The cars already standing stay as they are. */
+    clearway(zone = []) { clearZone = zone.map(({ x, z, r }) => ({ x, z, r })); clearBox = clearwayBox(clearZone); return clearZone.length; },
+    /**
+     * The kerb cars that stand (their tile is planned: they are drawn, or will be as the camera nears) in
+     * or within a car's length of the box [x0, z0, x1, z1], each where it is now. A fare's stop is booked
+     * clear of them (fare-kerb.mjs kerbFree); a street not planned yet has none.
+     */
+    /** Is every 500 m tile under the box [x0, z0, x1, z1] streamed in and planned (its kerb cars stand)? */
+    plannedOver(box) {
+      if (!box) return false;
+      for (let i = Math.floor(box[0] / 500); i <= Math.floor(box[2] / 500); i++) for (let j = Math.floor(box[1] / 500); j <= Math.floor(box[3] / 500); j++)
+        if (!tiles.get(`t${i}_${j}`)?.planned) return false;
+      return true;
+    },
+    standingCars(box) {
+      const out = [];
+      if (!box || !carIndex.size) return out;
+      const pad = 3, i0 = Math.floor((box[0] - pad) / 20), i1 = Math.floor((box[2] + pad) / 20), j0 = Math.floor((box[1] - pad) / 20), j1 = Math.floor((box[3] + pad) / 20);
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const c of carIndex.get(i + ',' + j) ?? []) out.push(c);
+      return out;
+    },
     /**
      * The kerb cars within r metres (at most KERB_REACH_M) of a point's plan position, as kerbCar() gives
      * them: each where it stands now (a car the cab shoved has moved), `speed` over 0 while it still slides.
@@ -447,7 +479,7 @@ export function createStreetLife(parent, options = {}) {
     info() {
       let pieces = 0, cars = 0, trees = 0, planned = 0;
       for (const t of tiles.values()) { if (!t.planned) continue; planned++; pieces += t.pieces.length; cars += t.cars.length; trees += t.trees.length; }
-      return { tiles: tiles.size, planned, pieces, cars, trees, shown: { ...shown }, planMs: Math.round(planMs), dataReady: data.ready, hidden: hidden.size, taken: taken.size };
+      return { tiles: tiles.size, planned, pieces, cars, trees, shown: { ...shown }, planMs: Math.round(planMs), dataReady: data.ready, hidden: hidden.size, taken: taken.size, clearwayLeftOut, clearwayKeptInView };
     },
     loaded: loading,
     dispose() {
