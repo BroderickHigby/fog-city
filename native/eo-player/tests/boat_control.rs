@@ -226,7 +226,7 @@ fn authored_boats() -> Vec<(String, Hull, Option<Motor>, AuthoredLayout)> {
             "fishingBoat" => Some(Motor::Fishing),
             "motorYacht" => Some(Motor::Yacht),
             "jetSki" => Some(Motor::Jet),
-            "sailYacht" => None,
+            "sailYacht" => Some(Motor::Auxiliary),
             craft => panic!("unknown boat type: {craft}"),
         };
         let hull = Hull {
@@ -343,6 +343,24 @@ fn authored_boats_keep_boarding_and_helm_actions_distinct() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn both_sailboat_helms_drive_the_auxiliary_forward_and_astern() {
+    for (name, hull, motor, layout) in authored_boats().into_iter().filter(|b| b.2 == Some(Motor::Auxiliary)) {
+        let mut w = basin_with(hull, motor, Some(layout.collision()));
+        let helm = DVec3::from_array(layout.helm.unwrap());
+        let mut p = Player::new(pose(&w).point(helm) + DVec3::Y * 0.02, 0.0);
+        p.fixed_step(&mut w, &StepInput::default());
+        p.fixed_step(&mut w, &StepInput { vehicle_toggle: true, ..Default::default() });
+        assert_eq!(p.mode, Mode::Boating(0), "{name}: take its cockpit wheel");
+        for _ in 0..720 { p.fixed_step(&mut w, &StepInput { keyboard_forward: true, ..Default::default() }); }
+        let speed = p.piloted_boat(&w).unwrap().forward_speed();
+        assert!((2.2..3.8).contains(&speed), "{name}: full auxiliary speed {speed} m/s");
+        for _ in 0..720 { p.fixed_step(&mut w, &StepInput { keyboard_reverse: true, ..Default::default() }); }
+        let speed = p.piloted_boat(&w).unwrap().forward_speed();
+        assert!((-1.3..-0.5).contains(&speed), "{name}: astern speed {speed} m/s");
+    }
 }
 
 #[test]

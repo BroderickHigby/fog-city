@@ -65,6 +65,7 @@ const MAX_RUDDER_YAW_RATE: f64 = 0.58;
 /// Propulsion profiles for the harbour's powered hulls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Motor {
+    Auxiliary,
     Yacht,
     Fishing,
     Jet,
@@ -75,6 +76,10 @@ impl Motor {
     /// These are gameplay values for the simplified propulsion model.
     fn limits(self) -> (f64, f64, f64) {
         match self {
+            // Displacement cruiser under auxiliary diesel. The reference 34-foot hull has a
+            // 9.09 m waterline and 26.1 kW engine (manufacturer brochure, p. 4). The
+            // 3.5 m/s target is 6.8 knots, below the estimated 7.3-knot hull speed.
+            Self::Auxiliary => (0.72, 3.5, 1.1),
             Self::Yacht => (2.8, 9.0, 2.8),
             Self::Fishing => (1.6, 6.0, 2.2),
             Self::Jet => (4.0, 13.0, 3.0),
