@@ -29,6 +29,7 @@ import * as T from 'three';
 import { cullStaticInstances, passCullFor } from '../../src/render/pass-cull.ts';
 import { createSmoke, emitTyres, stopTyres, stepSmoke } from './tyre-smoke.mjs';
 import { createSmokeView } from './tyre-smoke-view.js';
+import { createSpeedLinesView } from './speed-lines-view.js';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { nightLevel } from '../night-lights/plan.mjs';
 // Drift visuals (trailer pass, 2026-11-30): the marks now stay and fade out over a minute, darker on a hard
@@ -43,7 +44,7 @@ export const FX = Object.freeze({
   smokeFar: 160,
   sparks: Object.freeze({ count: 120, life: .42, perHit: 26, speed: 9 }),
   lean: Object.freeze({ base: .044, perLevel: .015, rate: 5 }),
-  lines: Object.freeze({ from: 35, to: 54, most: .35, boost: .6 }),
+  lines: Object.freeze({ from: 35, to: 54, most: .45, boost: .85 }),
   grab: Object.freeze({ count: 6, life: .3, from: 2.6, to: 7, screen: .22, screenMost: .9, step: .05 }),
   /** The pickup's sparks (per bottle; a pool of `pool`), its vapour puff, and the camera push-in (degrees of FOV over chase.js's 7-degree kick). */
   // (repair 2026-11-30: small sharp heads, a trail of 4 points 0.03 s apart (0.12 s long), less white so the blue shows, a faster spray)
@@ -53,17 +54,50 @@ export const FX = Object.freeze({
 // (the rear wheels: a little inside the body's corners, metres from the centre)
 const REAR = 1.33, FRONT = 1.3, TRACK = .78;
 
+/** A flame cone's material: white-hot at the nozzle, the flame's colour along it, thinning to nothing at the tip. */
+function flameMaterial(hex, core) {
+  return new T.ShaderMaterial({
+    uniforms: { uColor: { value: new T.Color(hex) }, uCore: { value: core }, uTime: { value: 0 } },
+    vertexShader: /* glsl */ `
+      varying float vT; varying vec3 vN; varying vec3 vV; varying vec3 vP;
+      void main() {
+        vT = uv.y; vP = position;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor; uniform float uCore; uniform float uTime;
+      varying float vT; varying vec3 vN; varying vec3 vV; varying vec3 vP;
+      void main() {
+        float t = vT; // 0 at the nozzle (the cone's base), 1 at the tip
+        // shock diamonds: bright knots along the flame that run backward
+        float knots = 0.72 + 0.28 * sin(t * 26.0 - uTime * 38.0);
+        float lick = 0.85 + 0.15 * sin(vP.x * 40.0 + uTime * 61.0) * sin(vP.y * 37.0 - uTime * 47.0);
+        // seen side-on a flame is brightest through its middle
+        float through = pow(abs(dot(normalize(vN), normalize(vV))), 0.7);
+        float a = pow(1.0 - t, 1.5) * smoothstep(0.0, 0.06, t) * knots * lick * mix(0.55, 1.0, through);
+        vec3 col = mix(vec3(1.0, 0.97, 0.9), uColor, smoothstep(0.0, mix(0.55, 0.2, 1.0 - uCore), t));
+        gl_FragColor = vec4(col * a * mix(1.0, 1.6, uCore), 1.0);
+      }`,
+    transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide, toneMapped: false,
+  });
+}
+
 function flameGroup(hex) {
   const g = new T.Group();
-  const mat = new T.MeshBasicMaterial({ color: hex, transparent: true, opacity: .85, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false });
-  const core = new T.MeshBasicMaterial({ color: '#fff4d6', transparent: true, opacity: .9, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false });
+  // (owner, 2026-12-04: "when the NOS goes, it should actually look good". The flames were two flat-shaded cones of one
+  // opacity: solid blue party hats. Each is now a long flame that is white-hot at the nozzle, takes its colour along
+  // its length, thins to nothing at the tip and carries running shock diamonds, with a pool of its light on the road.)
+  const mat = flameMaterial(hex, 0), core = flameMaterial(hex, 1);
   const glow = new T.SpriteMaterial({ map: glowTexture(), color: hex, transparent: true, opacity: .7, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const road = new T.MeshBasicMaterial({ map: glowTexture(), color: hex, transparent: true, opacity: .34, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false });
   // (each cone's base sits at the rear bumper and it trails backward: +z of the car group)
-  const cone = (r, h) => { const geo = new T.ConeGeometry(r, h, 12, 1, true); geo.translate(0, h / 2, 0); geo.rotateX(Math.PI / 2); return geo; };
+  const cone = (r, h) => { const geo = new T.ConeGeometry(r, h, 16, 8, true); geo.translate(0, h / 2, 0); geo.rotateX(Math.PI / 2); return geo; };
   for (const side of [-1, 1]) {
-    const outer = new T.Mesh(cone(.19, 1.25), mat);
+    const outer = new T.Mesh(cone(.2, 2.3), mat);
     outer.position.set(side * .42, .42, 2.3);
-    const inner = new T.Mesh(cone(.09, .7), core);
+    const inner = new T.Mesh(cone(.1, 1.15), core);
     inner.position.set(side * .42, .42, 2.3);
     const halo = new T.Sprite(glow);
     halo.position.set(side * .42, .42, 2.45);
@@ -72,6 +106,14 @@ function flameGroup(hex) {
     halo.frustumCulled = false;
     g.add(outer, inner, halo);
   }
+  // the flames' light on the road behind the car
+  const spill = new T.Mesh(new T.PlaneGeometry(3.6, 4.6), road);
+  spill.rotation.x = -Math.PI / 2;
+  spill.position.set(0, .06, 3.6);
+  spill.userData.spill = true;
+  spill.frustumCulled = false;
+  g.add(spill);
+  g.userData.flames = [mat, core];
   g.visible = false;
   g.name = 'race:boost-flame';
   return g;
@@ -87,31 +129,6 @@ function glowTexture() {
   g.fillStyle = r; g.fillRect(0, 0, 64, 64);
   return new T.CanvasTexture(c);
 }
-/** The speed lines: streaks from the screen's edges toward its centre, drawn once. */
-function speedLinesLayer() {
-  const doc = globalThis.document;
-  if (!doc?.body) return null;
-  const c = doc.createElement('canvas');
-  c.width = 1024; c.height = 640;
-  const g = c.getContext('2d');
-  let seed = 7;
-  const rand = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
-  for (let i = 0; i < 150; i++) {
-    const a = rand() * Math.PI * 2, r0 = 260 + rand() * 120, r1 = r0 + 120 + rand() * 260, w = .6 + rand() * 1.8;
-    const x0 = 512 + Math.cos(a) * r0 * 1.25, y0 = 320 + Math.sin(a) * r0 * .8, x1 = 512 + Math.cos(a) * r1 * 1.25, y1 = 320 + Math.sin(a) * r1 * .8;
-    const lg = g.createLinearGradient(x0, y0, x1, y1);
-    lg.addColorStop(0, 'rgba(255,255,255,0)'); lg.addColorStop(1, `rgba(255,255,255,${.35 + rand() * .5})`);
-    g.strokeStyle = lg; g.lineWidth = w;
-    g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
-  }
-  const el = doc.createElement('div');
-  el.id = 'race-speed-lines';
-  el.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:6;opacity:0;mix-blend-mode:screen;background-size:100% 100%;background-repeat:no-repeat';
-  el.style.backgroundImage = 'url(' + c.toDataURL() + ')';
-  doc.body.append(el);
-  return el;
-}
-
 /** An InstancedMesh that the pass-cull registry owns (its instances' bounds are kept per instance). */
 function pool(scene, registry, geometry, material, count, name) {
   const mesh = new T.InstancedMesh(geometry, material, count);
@@ -145,7 +162,7 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
   const sparks = pool(scene, registry, sparkGeo, new T.MeshBasicMaterial({ color: '#ffd38a', transparent: true, opacity: 1, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false, side: T.DoubleSide }), K.count, 'race:sparks');
   const flames = { player: flameGroup('#5ad1ff'), dax: flameGroup('#ff5fb4') };
   scene.add(flames.player, flames.dax);
-  const lines = speedLinesLayer();
+  const lines = createSpeedLinesView(); // (moving streaks: speed-lines.mjs)
   // NOS bottle flashes: a few additive sprites at the bottles taken; and the screen's edge glow.
   const G = FX.grab, flashTex = glowTexture();
   const flashes = Array.from({ length: G.count }, () => {
@@ -222,7 +239,12 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
     g.position.set(pose.x, pose.y, pose.z);
     g.rotation.set(0, -pose.heading, 0);
     const flicker = .8 + .35 * Math.sin(seconds * 47 + pose.x) * Math.sin(seconds * 31) + .15 * Math.sin(seconds * 91);
-    for (const c of g.children) if (!c.isSprite) c.scale.set(1, 1, (on > 1 ? 1.5 : 1) * flicker); else c.scale.setScalar((on > 1 ? 1.25 : .9) * (.85 + .3 * flicker));
+    for (const m of g.userData.flames) m.uniforms.uTime.value = seconds;
+    for (const c of g.children) {
+      if (c.userData.spill) c.material.opacity = (on > 1 ? .46 : .32) * (.8 + .25 * flicker);
+      else if (!c.isSprite) c.scale.set(1, 1, (on > 1 ? 1.4 : 1) * (.9 + .15 * flicker));
+      else c.scale.setScalar((on > 1 ? 1.25 : .9) * (.85 + .3 * flicker));
+    }
   }
 
   /** A car's tyres this frame: smoke while it drifts (or spins), spray on a wet road. */
@@ -355,12 +377,11 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
         edge.style.opacity = o.toFixed(3);
         if (f >= 1) edgeAge = Infinity;
       }
-      // Speed lines: from 35 m/s, more on a boost.
+      // Speed lines: from 35 m/s in a race, and on any boost (the streaks fly outward: speed-lines.mjs).
       if (lines) {
         const L = FX.lines, v = Math.hypot(car?.speed ?? 0, car?.lateral ?? 0);
-        const want = (s.racing ? Math.max(0, Math.min(1, (v - L.from) / (L.to - L.from))) * L.most + (s.boost ? L.boost * Math.min(1, v / 25) : 0) : 0) * (reduced ? .5 : 1);
-        const now = Number(lines.dataset.o ?? 0), next = now + (want - now) * (1 - Math.exp(-dt * 8));
-        if (Math.abs(next - now) > .004 || (want === 0 && now !== 0)) { const o = next < .01 && want === 0 ? 0 : next; lines.dataset.o = String(o); lines.style.opacity = o.toFixed(3); }
+        const want = ((s.racing ? Math.max(0, Math.min(1, (v - L.from) / (L.to - L.from))) * L.most : 0) + (s.boost ? L.boost * Math.min(1, v / 25) : 0)) * (reduced ? .5 : 1);
+        lines.update(gdt, want, Boolean(s.boost));
       }
     },
     /**
@@ -413,6 +434,6 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
       haloCulled: flames.player.children.some((c) => c.isSprite && c.frustumCulled), push: cue.push ?? 0, edge: Number(edge?.style.opacity ?? 0), puffs: smokeSim.list.length, smoke: smokeSim.list.filter((f) => f.kind === 'smoke').length, spray: smokeSim.list.filter((f) => f.kind === 'spray').length,
       own: smokeView.info(),
       marks: skids.laid, skids: { ...skidView.info(), refused: skids.refused }, sparks: sparkList.length, flame: flames.player.visible, daxFlame: flames.dax.visible, lean: leanRoll,
-      lines: Number(lines?.dataset.o ?? 0), cue: { ...cue } }),
+      lines: Number(lines?.el.dataset.o ?? 0), cue: { ...cue } }),
   };
 }

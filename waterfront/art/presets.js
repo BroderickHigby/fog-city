@@ -132,9 +132,12 @@ PRESETS['blue-hour'] = {
 // After dark the moon supplies the directional light and its reflection on the Bay.
 // A low veil of city light picks out the horizon while the sky above it stays dark.
 PRESETS.night = {
-  sun: { azimuth: 302, elevation: 15, color: '#bbd1ff', intensity: .44, disc: 2.6, radius: .29 },
-  hemi: { sky: '#6e84ac', ground: '#4f4847', intensity: .72 },
-  envIntensity: .10,
+  // (owner, 2026-12-04: "at nighttime you can't even see anything ... bright enough that there aren't any black
+  // spots". The moon and the sky fill are up by about a half, and the fill from below is the warm light a lit street
+  // throws back onto walls and the undersides of things, so facades read as buildings instead of black cut-outs.)
+  sun: { azimuth: 302, elevation: 15, color: '#bbd1ff', intensity: .62, disc: 2.6, radius: .29 },
+  hemi: { sky: '#7f95c0', ground: '#86705a', intensity: 1.02 },
+  envIntensity: .16,
   sky: {
     zenith: '#081125', mid: '#13223b', horizon: '#35445a', horizonSun: '#35485f',
     haze: '#26344c', hazeSun: '#2c4058', warmPow: 2, stops: [4, 21],

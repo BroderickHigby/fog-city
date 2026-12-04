@@ -15,7 +15,8 @@
     <title>Fog City · The Waterfront</title>
   </head>
   <body>
-    <img id="loading-view" src="./art/marina-menu.webp" alt="" fetchpriority="high" />
+    <!-- The loading picture is the street the game will start on: menu-starts/index.js sets it as the page opens. -->
+    <img id="loading-view" alt="" fetchpriority="high" />
     <main id="world" tabindex="-1" aria-label="Fog City waterfront driving game"></main>
     <dialog id="game-recovery" aria-labelledby="recovery-message">
       <p id="recovery-message"></p>
@@ -28,7 +29,7 @@
       <p class="itinerary">City fares</p>
       <div class="start-panel">
         <div class="start-fields">
-          <label class="start-location">Starting area<select id="intro-location"><option value="">Surprise me</option></select></label>
+          <label class="start-location">Starting area<select id="intro-location"></select></label>
         </div>
         <div class="entry" role="group" aria-label="Play mode">
           <button id="drive" disabled>Take the wheel</button>
@@ -167,6 +168,7 @@
       </div>
     </section>
     <output id="perf" hidden></output>
+    <script type="module" src="./menu-starts/index.js"></script>
     <script type="module" src="./menu-postcards/deck.js"></script>
     <script type="module" src="./main.js"></script>
     <script type="module" src="./credits/index.js"></script>
