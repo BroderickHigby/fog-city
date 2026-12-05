@@ -27,6 +27,10 @@ pub struct ModeCtx<'a> {
     pub audio: Option<&'a mut crate::audio::AudioRuntime>,
     /// Seconds since the last frame (at most 0.1).
     pub dt: f64,
+    /// Another mode is busy (a race, a fare, Drive there): its short reason,
+    /// for a refusal caption. None: no other mode is busy. A mode does not
+    /// start its own activity while this is set.
+    pub busy: Option<&'static str>,
 }
 
 /// A mouse press in window pixels.
@@ -95,6 +99,12 @@ pub trait GameMode {
     fn after(&mut self, _steps: u64, _ctx: &mut ModeCtx) {}
     /// The overlay of this frame (appended to `out`).
     fn overlay(&mut self, _out: &mut Overlay, _view: &OverlayView) {}
+    /// The mode is in the middle of something (a race, a fare, Drive there)
+    /// and the other modes must not start theirs: a short reason, such as
+    /// "you are racing Dax".
+    fn busy(&self) -> Option<&'static str> {
+        None
+    }
     /// A short line for the window title (prompts such as "H: race Dax").
     fn title_note(&self) -> Option<String> {
         None
@@ -140,6 +150,12 @@ pub fn value<'a>(cli: &'a [String], flag: &str) -> Option<&'a str> {
     cli.iter().position(|a| a == &key).and_then(|i| cli.get(i + 1)).map(String::as_str)
 }
 
+/// The busy reason mode `i` sees: the first other mode's (`busy` holds every
+/// mode's own [`GameMode::busy`], in list order).
+pub fn others_busy(busy: &[Option<&'static str>], i: usize) -> Option<&'static str> {
+    busy.iter().enumerate().find_map(|(j, b)| if j != i { *b } else { None })
+}
+
 /// Every mode switched on, in a fixed order (the order they draw and see keys).
 pub fn build(cli: &[String], world: &crate::World) -> Vec<Box<dyn GameMode>> {
     let mut out: Vec<Box<dyn GameMode>> = vec![];
@@ -172,5 +188,15 @@ mod tests {
         assert_eq!(consume_cli_flag("--race-course", Some("north")), Some(1));
         assert_eq!(consume_cli_flag("--play", None), None);
         assert_eq!(consume_cli_flag("--racer", None), None);
+    }
+
+    #[test]
+    fn a_mode_sees_the_others_busy_never_its_own() {
+        let busy = [Some("you are racing Dax"), None, Some("Drive there is driving")];
+        assert_eq!(others_busy(&busy, 0), Some("Drive there is driving"));
+        assert_eq!(others_busy(&busy, 1), Some("you are racing Dax"));
+        assert_eq!(others_busy(&busy, 2), Some("you are racing Dax"));
+        assert_eq!(others_busy(&[None, Some("x")], 1), None);
+        assert_eq!(others_busy(&[], 0), None);
     }
 }

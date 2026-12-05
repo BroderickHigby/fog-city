@@ -285,7 +285,14 @@ pub struct Session {
     order_in: Vec<(usize, f64, Option<i64>)>,
     cars_at: Vec<(usize, f64, f64)>,
     taken: Vec<Taken>,
+    /// The tick and counted metre of the player's last put-back.
+    put_back_at: Option<(i64, f64)>,
 }
+
+/// A put-back this soon after the last one (ticks), less than this far on
+/// from it (m), is the car stuck at the same place again.
+pub const PUT_BACK_AGAIN_TICKS: i64 = 20 * crate::HZ as i64;
+pub const PUT_BACK_AGAIN_M: f64 = 30.0;
 
 /// The rival's style on a course (the course sets the field's pace).
 pub fn style_on(course: &Course, i: usize) -> Style {
@@ -348,6 +355,7 @@ impl Session {
             order_in: Vec::with_capacity(CARS),
             cars_at: Vec::with_capacity(CARS),
             taken: Vec::with_capacity(4),
+            put_back_at: None,
         }
     }
 
@@ -404,7 +412,12 @@ impl Session {
         if !self.racing() {
             return None;
         }
-        let (s, p) = course::respawn_pose(&self.course, self.player.progress.best);
+        // stuck where it is, or put back here before: past what holds it
+        let best = self.player.progress.best;
+        let again = self.put_back_at.is_some_and(|(t, b)| self.tick - t < PUT_BACK_AGAIN_TICKS && best - b < PUT_BACK_AGAIN_M);
+        let past = again || self.player.help.reason == Some(course::HelpReason::Stuck);
+        self.put_back_at = Some((self.tick, best));
+        let (s, p) = course::respawn_pose(&self.course, best, past);
         self.player.progress = Progress { s, best: self.player.progress.best, ..self.player.progress };
         self.player.boost.settle();
         self.player.drift.settle();
@@ -746,7 +759,7 @@ mod tests {
             gates.push(s);
             s += course::GATE_EVERY_M;
         }
-        Course { def, route, start, finish, lap_length: finish - start, gates }
+        Course { def, route, start, finish, lap_length: finish - start, gates, clear: vec![] }
     }
 
     fn session() -> Session {

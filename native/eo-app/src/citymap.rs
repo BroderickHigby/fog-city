@@ -172,6 +172,51 @@ fn pose(player: &Player, cw: &CollisionWorld) -> ([f64; 2], f64, bool) {
     ([p.x, p.z], player.yaw, false)
 }
 
+/// What Drive there senses (drive.rs `Senses`): rays from the car's nose,
+/// at bumper height, against the cars of the collision world (parked,
+/// stopped or moving; the own car left out); the traffic from the agents;
+/// the drawn carriageway.
+struct CarSenses<'a> {
+    cw: &'a CollisionWorld,
+    car: &'a eo_player::vehicle::Vehicle,
+    nose: DVec3,
+    fwd: DVec3,
+    right: DVec3,
+    agents: Option<&'a crate::agents::AgentRuntime>,
+    street: Option<&'a eo_street::StreetWorld>,
+}
+
+/// The rays run this high over the road (m): a car's bumper.
+const BUMPER_Y_M: f64 = 0.55;
+
+impl<'a> CarSenses<'a> {
+    fn of(v: &'a eo_player::vehicle::Vehicle, cw: &'a CollisionWorld, agents: Option<&'a crate::agents::AgentRuntime>, street: Option<&'a eo_street::StreetWorld>) -> Self {
+        let yaw = v.yaw(cw);
+        let fwd = DVec3::new(yaw.sin(), 0.0, yaw.cos());
+        let right = DVec3::new(-fwd.z, 0.0, fwd.x);
+        let nose = v.datum(cw) + DVec3::Y * BUMPER_Y_M + fwd * (v.spec.length / 2.0 - 0.2);
+        CarSenses { cw, car: v, nose, fwd, right, agents, street }
+    }
+}
+
+impl drive::Senses for CarSenses<'_> {
+    fn ahead(&mut self, lateral: f64, turn: f64, reach: f64) -> Option<f64> {
+        let from = self.nose + self.right * lateral;
+        // (yaw grows to the left: forward (sin, cos) turned by `turn`)
+        let (c, s) = (turn.cos(), turn.sin());
+        let dir = DVec3::new(self.fwd.x * c + self.fwd.z * s, 0.0, self.fwd.z * c - self.fwd.x * s);
+        self.cw.raycast(from, dir, reach, eo_player::world::layer::VEHICLE, Some(self.car.body)).map(|h| h.distance)
+    }
+    fn traffic_ahead(&mut self, d: f64) -> bool {
+        // (the agents are the moving traffic; a parked car is not one of them)
+        let p = self.nose + self.fwd * (d + 2.0);
+        self.agents.is_some_and(|rt| rt.snapshot().iter().any(|a| (f64::from(a.pos[0]) - p.x).hypot(f64::from(a.pos[2]) - p.z) < 3.0))
+    }
+    fn street(&mut self, x: f64, z: f64) -> bool {
+        self.street.is_none_or(|w| matches!(w.paved_layer_at(x, z), Some(eo_street::Layer::Carriageway | eo_street::Layer::Marking)))
+    }
+}
+
 impl CityMap {
     fn new(world: &crate::World) -> CityMap {
         let standards = eo_data::CaStandards::load(&world.paths).ok();
@@ -294,6 +339,11 @@ impl CityMap {
     }
 
     fn press_button(&mut self, b: Button, ctx: &mut ModeCtx) {
+        if let (Button::DriveThere | Button::JumpThere, Some(why)) = (b, ctx.busy) {
+            // (another mode is busy: a race, a fare)
+            self.say(format!("Not now: {why}"));
+            return;
+        }
         match b {
             Button::Clear => self.clear(),
             Button::DriveThere => {
@@ -680,6 +730,10 @@ impl GameMode for CityMap {
         self.open
     }
 
+    fn busy(&self) -> Option<&'static str> {
+        self.drive.as_ref().map(|_| "Drive there is driving the car")
+    }
+
     fn before(&mut self, input: &mut StepInput, ctx: &mut ModeCtx) {
         let (me, yaw, driving) = pose(ctx.player, ctx.cw);
         (self.me, self.yaw, self.driving) = (me, yaw, driving);
@@ -697,13 +751,14 @@ impl GameMode for CityMap {
         }
         let Mode::Driving(i) = ctx.player.mode else { return };
         let v = &ctx.player.vehicles[i];
-        let car = CarNow { x: me[0], z: me[1], yaw, speed: v.forward_speed(ctx.cw), wheelbase: v.spec.wheelbase, max_steer_rad: v.spec.max_steer_rad };
+        let car = CarNow { x: me[0], z: me[1], yaw, speed: v.forward_speed(ctx.cw), wheelbase: v.spec.wheelbase, max_steer_rad: v.spec.max_steer_rad, reverse: v.reverse_selected() };
+        let mut sense = CarSenses::of(v, ctx.cw, ctx.agents.as_ref().map(|(rt, _)| &**rt), ctx.world.street.as_ref().map(|s| &*s.world));
         let Some(way) = &self.way else {
             self.drive = None;
             return;
         };
         let Some(d) = self.drive.as_mut() else { return };
-        match d.step(&way.route, &way.junctions, &car) {
+        match d.step_with(&way.route, &way.junctions, &car, &mut sense, ctx.dt) {
             Drive::Go(i) => {
                 self.along = d.s;
                 *input = StepInput { vehicle_toggle: input.vehicle_toggle, look_behind: input.look_behind, ..i };
@@ -1030,7 +1085,7 @@ mod tests {
             let speed = v.forward_speed(&cw);
             top = top.max(speed);
             off_max = off_max.max(way.route.nearest_from(me[0], me[1], drive.s).dist);
-            let c = CarNow { x: me[0], z: me[1], yaw, speed, wheelbase: v.spec.wheelbase, max_steer_rad: v.spec.max_steer_rad };
+            let c = CarNow { x: me[0], z: me[1], yaw, speed, wheelbase: v.spec.wheelbase, max_steer_rad: v.spec.max_steer_rad, reverse: v.reverse_selected() };
             let input = match drive.step(&way.route, &way.junctions, &c) {
                 Drive::Go(i) => i,
                 Drive::Arrived => {

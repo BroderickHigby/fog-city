@@ -847,6 +847,7 @@ dependencies = [
  "anyhow",
  "eo-data",
  "eo-player",
+ "eo-street",
  "glam 0.34.3",
  "serde_json",
 ]

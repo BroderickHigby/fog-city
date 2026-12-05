@@ -142,12 +142,25 @@ pub struct Course {
     pub finish: f64,
     pub lap_length: f64,
     pub gates: Vec<f64>,
+    /// Each sample of the line where a car on the race lane stands on the
+    /// carriageway (`fit::clear_samples`); empty: every sample (no surface known).
+    pub clear: Vec<bool>,
 }
 
 impl Course {
     /// Build `def` on the street graph. `plan(lat, lon)`: the drawn plan point.
     pub fn build(graph: &Graph, def: &CourseDef, plan: &dyn Fn(f64, f64) -> [f64; 2]) -> Result<Course> {
+        Self::build_on(graph, def, plan, None)
+    }
+
+    /// [`Course::build`], with the line kept on the drawn carriageway
+    /// (`road(x, z)`, the host's street surface; see [`crate::fit`]).
+    pub fn build_on(graph: &Graph, def: &CourseDef, plan: &dyn Fn(f64, f64) -> [f64; 2], road: Option<crate::fit::Road>) -> Result<Course> {
         let lap = graph.route(def.stops, plan)?;
+        let lap = match road {
+            Some(road) => crate::fit::keep_on_carriageway(&lap, road),
+            None => lap,
+        };
         let (route, start, finish, lap_length) = if def.closed {
             // unrolled: the lap `laps` times and a run-out, one line
             let n = lap.xs.len();
@@ -194,12 +207,22 @@ impl Course {
             gates.push(s.round());
             s += GATE_EVERY_M;
         }
-        Ok(Course { def: *def, route, start, finish, lap_length, gates })
+        let clear = road.map(|road| crate::fit::clear_samples(&route, road)).unwrap_or_default();
+        Ok(Course { def: *def, route, start, finish, lap_length, gates, clear })
     }
 
     /// Racing metres from the line to the finish.
     pub fn length(&self) -> f64 {
         self.finish - self.start
+    }
+
+    /// A car on the race lane at `s` stands on the carriageway.
+    pub fn clear_at(&self, s: f64) -> bool {
+        if self.clear.is_empty() {
+            return true;
+        }
+        let i = ((s.clamp(0.0, self.route.length) / crate::route::STEP_M).round() as usize).min(self.clear.len() - 1);
+        self.clear[i]
     }
 
     /// The lap a counted metre is on (1-based).
@@ -285,18 +308,36 @@ pub fn race_clock(seconds: f64) -> String {
 /// `turn` rad over the next `ahead` m, stepping back at most `back` m.
 pub const RESPAWN_TURN: (f64, f64, f64) = (30.0, 0.35, 60.0);
 
+/// A car stuck at its counted metre is put back this far past it at the
+/// least, and at most this far (m): past what holds it.
+pub const PAST_OBSTACLE_M: (f64, f64) = (8.0, 60.0);
+
 /// Where a car is put back: the last counted metre less 15 m, in the race
-/// lane, facing along the line, never in a sharp turn.
-pub fn respawn_pose(course: &Course, best: f64) -> (f64, Pose) {
+/// lane, facing along the line, never in a sharp turn, and only where the
+/// car stands on the carriageway (`Course::clear_at`). `past`: the car is
+/// stuck where it is (on a kerb, against something), so the first such
+/// place past it instead, when there is one in reach.
+pub fn respawn_pose(course: &Course, best: f64, past: bool) -> (f64, Pose) {
     let r = &course.route;
     let (ahead, turn, back) = RESPAWN_TURN;
-    let s0 = (best - 15.0).max(course.start.min(best));
     let turn_at = |s: f64| wrap(r.heading(s + ahead) - r.heading(s)).abs();
+    let good = |s: f64| turn_at(s) <= turn && course.clear_at(s);
+    if past {
+        let (near, far) = PAST_OBSTACLE_M;
+        let mut s = best + near;
+        while s <= (best + far).min(r.length - ahead) {
+            if good(s) {
+                return (s, r.at(s, r.lane(s)));
+            }
+            s += crate::route::STEP_M;
+        }
+    }
+    let s0 = (best - 15.0).max(course.start.min(best));
     let mut s = s0;
-    while s > (s0 - back).max(0.0) && turn_at(s) > turn {
+    while s > (s0 - back).max(0.0) && !good(s) {
         s -= 5.0;
     }
-    if turn_at(s) > turn {
+    if !good(s) {
         s = s0;
     }
     (s, r.at(s, r.lane(s)))
@@ -368,7 +409,7 @@ mod tests {
             gates.push(s);
             s += GATE_EVERY_M;
         }
-        Course { def, route, start: 20.0, finish, lap_length: finish - 20.0, gates }
+        Course { def, route, start: 20.0, finish, lap_length: finish - 20.0, gates, clear: vec![] }
     }
 
     fn near(s: f64) -> Near {
@@ -429,14 +470,34 @@ mod tests {
     }
 
     #[test]
+    fn a_car_is_never_put_back_off_the_carriageway() {
+        // a kerb across the race lane from 560 m to 640 m
+        let mut c = straight(2000.0);
+        c.clear = c.route.cum.iter().map(|&s| !(560.0..=640.0).contains(&s)).collect();
+        // behind: back before the kerb, not 15 m back onto it
+        let (s, _) = respawn_pose(&c, 600.0, false);
+        assert!(s < 560.0, "{s}");
+        // stuck on it: past it
+        let (s, _) = respawn_pose(&c, 600.0, true);
+        assert!(s > 640.0 && s <= 660.0, "{s}");
+        // nothing clear in reach past it: behind it after all
+        c.clear = c.route.cum.iter().map(|&s| !(560.0..=700.0).contains(&s)).collect();
+        let (s, _) = respawn_pose(&c, 600.0, true);
+        assert!(s < 560.0, "{s}");
+    }
+
+    #[test]
     fn clock_and_respawn() {
         assert_eq!(race_clock(62.44), "1:02.4");
         assert_eq!(race_clock(5.0), "0:05.0");
         let c = straight(2000.0);
-        let (s, pose) = respawn_pose(&c, 600.0);
+        let (s, pose) = respawn_pose(&c, 600.0, false);
         assert!((s - 585.0).abs() < 1e-6);
         assert!(pose.x < 0.0, "in the right-hand lane of a southbound line (west)");
         assert_eq!(respawn_speed(30.0), 18.0);
+        // stuck: put past the car, on the carriageway
+        let (s, _) = respawn_pose(&c, 600.0, true);
+        assert!((s - 608.0).abs() < 1e-6, "{s}");
         assert_eq!(respawn_speed(5.0), 12.0);
     }
 }

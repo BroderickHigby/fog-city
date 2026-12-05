@@ -14,6 +14,7 @@
 //! | [`route`] | A course's line: arc length, poses, nearest point, lanes |
 //! | [`router`] | The street graph of the real city and the stops a course follows |
 //! | [`course`] | The courses, progress and gates, standings, the respawn and the help rule |
+//! | [`fit`] | A course's line kept on the drawn carriageway |
 //! | [`rules`] | The race itself: challenge, three-honk countdown, result and the stake |
 //! | [`boost`] | The boost meter, the launch, slipstream and near misses |
 //! | [`drift`] | Hold to drift, release for the push |
@@ -27,6 +28,7 @@ pub mod boost;
 pub mod course;
 pub mod drift;
 pub mod field;
+pub mod fit;
 pub mod pickups;
 pub mod route;
 pub mod router;
