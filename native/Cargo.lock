@@ -634,6 +634,7 @@ dependencies = [
  "eo-net",
  "eo-player",
  "eo-props",
+ "eo-radio",
  "eo-render",
  "eo-server",
  "eo-sim",
@@ -675,6 +676,7 @@ dependencies = [
  "cpal",
  "ebur128",
  "eo-data",
+ "eo-radio",
  "hound",
  "rtrb",
  "serde",
@@ -845,6 +847,8 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "eo-data",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

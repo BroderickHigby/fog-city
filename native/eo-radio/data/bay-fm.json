@@ -1,0 +1,31 @@
+{
+ "version": 1,
+ "note": "Bay FM stations. Each station runs a fixed loop on the game clock: song, DJ break, song, DJ break. `pack` names the file in the optional car radio pack (native/assets/radio-manifest.json: CC0-1.0, source and SHA-256 per file); the radio retimes a song to its file's real length when the pack is there. A track with no `pack` is silent on air but keeps its slot, so licensed songs can drop in later by adding their manifest entry and the path here. `seconds` is the length used when no file is loaded.",
+ "break_seconds": 9,
+ "stations": [
+  {
+   "name": "Bay Jazz",
+   "frequency": "88.5",
+   "phase_seconds": 0,
+   "tracks": [
+    { "title": "Tidal Satellite", "artist": "Kainotomic", "seconds": 90, "pack": "bay-jazz/tidal-satellite.wav" },
+    { "title": "Quiet Voltage", "artist": "Kainotomic", "seconds": 90, "pack": "bay-jazz/quiet-voltage.wav" }
+   ]
+  },
+  {
+   "name": "Sunset Circuit",
+   "frequency": "101.3",
+   "phase_seconds": 37,
+   "tracks": [
+    { "title": "Quiet Spark", "artist": "Kainotomic", "seconds": 60, "pack": "sunset-circuit/quiet-spark.wav" },
+    { "title": "Drifting Anthem", "artist": "Kainotomic", "seconds": 60, "pack": "sunset-circuit/drifting-anthem.wav" }
+   ]
+  }
+ ],
+ "dj": [
+  "{frequency}, {station}. That was {title} by {artist}. Here is {next_title}.",
+  "You are on {station}, Bay FM {frequency}. {title}, from {artist}. Up next, {next_title}.",
+  "Bay FM {frequency}. {title} by {artist} just now. Stay with us for {next_title} by {next_artist}.",
+  "That was {artist} with {title}. This is {station}, and {next_title} is next."
+ ]
+}

@@ -675,6 +675,12 @@ impl AudioRuntime {
         self.radio.as_ref().map(|radio| radio.label(&self.engine))
     }
 
+    /// The car radio (none without the car audio or with `--no-audio`): the
+    /// game modes set its program and read what it plays (`--bay-fm`).
+    pub fn radio_mut(&mut self) -> Option<&mut eo_audio::radio::Radio> {
+        self.radio.as_mut()
+    }
+
     /// Once a frame on the render thread.
     pub fn frame(&mut self, f: FrameIn) {
         if !self.engine.on() {
