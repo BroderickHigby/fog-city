@@ -6,7 +6,7 @@
 //
 // Hook (waterfront/main.js, one import and one call at the end of start-up):
 //   attachPlayground({ scene, roads, world, ground, camera, race,
-//     get: () => ({ mode, car, walking, fare, menuOpen }), act: { place(pose) } })
+//     get: () => ({ mode, car, walking, riding, fare, menuOpen }), act: { place(pose) } })
 // This module runs its own frame callback after main.js's frame and reads the game only through ctx.
 //
 // For the other sticky builds (globalThis.__fogPlayground):
@@ -251,7 +251,7 @@ export function attachPlayground(ctx) {
   /** Jump there: the cab is put on the street at the waypoint (free roam only). Returns true when it went. */
   function jumpToWaypoint() {
     const g = get();
-    const why = jumpRefusal({ mode: g.mode, walking: g.walking, raceBusy: raceBusy(), runLive: phase === 'run' || phase === 'count', fare: g.fare, waypoint });
+    const why = jumpRefusal({ mode: g.mode, walking: g.walking, riding: g.riding, raceBusy: raceBusy(), runLive: phase === 'run' || phase === 'count', fare: g.fare, waypoint });
     if (why) { toast(why); return false; }
     const c = waypoint.id ? byId.get(waypoint.id) : null, at = jumpTarget(waypoint, c), name = waypoint.name;
     const went = at.heading !== undefined ? act.place(at) : act.travel?.(at.x, at.z);

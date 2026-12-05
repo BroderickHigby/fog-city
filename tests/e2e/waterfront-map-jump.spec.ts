@@ -87,9 +87,17 @@ test("Jump there puts the cab on the waypoint's street, and does nothing without
   // An activity with its own start line (a stunt jump) is joined standing on that line, even when the jump is
   // made in the second after the cab drove into the bay: the crash's pending respawn must not pull it back.
   const jump = await page.evaluate(() => (window as unknown as W).__fogPlayground.list().find((c) => c.kind === "jump" && c.start.heading !== undefined)!);
-  const phase = await page.evaluate(() => { const w = (window as unknown as W).__waterfront; w.placeCar(300, 0, Math.PI / 2, 14); w.advance(40); return w.info().waterCrash.phase; });
-  expect(phase).toBe("burst"); // (300 m east of the clock tower, heading east: off the seawall into the bay)
-  expect(await page.evaluate((id) => { const p = (window as unknown as W).__fogPlayground; p.setWaypoint({ id }); return p.jumpToWaypoint(); }, jump.id)).toBe(true);
+  // (one page task: the crash is staged, seen in its burst and jumped from before the game can step again)
+  const staged = await page.evaluate((id) => {
+    const w = (window as unknown as W).__waterfront, p = (window as unknown as W).__fogPlayground;
+    w.placeCar(300, 0, Math.PI / 2, 14); // 300 m east of the clock tower, heading east: off the seawall into the bay
+    w.advance(40);
+    const phase = w.info().waterCrash.phase;
+    if (phase !== "burst") return { phase, jumped: false };
+    p.setWaypoint({ id });
+    return { phase, jumped: p.jumpToWaypoint() };
+  }, jump.id);
+  expect(staged).toEqual({ phase: "burst", jumped: true });
   // 1.5 s of game time, past the 1.05 s at which a crash respawns the cab
   const onLine = await page.evaluate(() => { const w = (window as unknown as W).__waterfront; w.advance(90); return w.info(); });
   expect(onLine.waterCrash.phase).toBe("driving");

@@ -26,6 +26,8 @@ test('no waypoint, or not at the wheel (start screen, Ride Along), says what to 
   assert.equal(jumpRefusal({ ...free, mode: 'intro' }), 'Take the wheel first');
   assert.equal(jumpRefusal({ ...free, mode: 'tour' }), 'Take the wheel first');
   assert.equal(jumpRefusal({ ...free, walking: { x: 1, z: 2 } }), 'Get back in the cab first');
+  assert.equal(jumpRefusal({ ...free, riding: 'tram' }), 'Get off the tram first');
+  assert.equal(jumpRefusal({ ...free, riding: 'car' }), 'Get back in the cab first');
 });
 
 test('an activity is joined on its own start line; a plain waypoint on its street', () => {

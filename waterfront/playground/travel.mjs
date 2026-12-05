@@ -4,9 +4,9 @@
 
 /**
  * Why the jump is refused now, or null when it may go.
- * @param {{ mode?: string, walking?: unknown, raceBusy?: boolean, runLive?: boolean, fare?: { phase?: string } | null, waypoint?: unknown }} s
+ * @param {{ mode?: string, walking?: unknown, riding?: 'tram' | 'car' | null, raceBusy?: boolean, runLive?: boolean, fare?: { phase?: string } | null, waypoint?: unknown }} s
  */
-export function jumpRefusal({ mode, walking = null, raceBusy = false, runLive = false, fare = null, waypoint = null }) {
+export function jumpRefusal({ mode, walking = null, riding = null, raceBusy = false, runLive = false, fare = null, waypoint = null }) {
   if (!waypoint) return 'Set a waypoint first';
   if (raceBusy) return 'Not during a race';
   if (runLive) return 'Not during a challenge run';
@@ -14,6 +14,9 @@ export function jumpRefusal({ mode, walking = null, raceBusy = false, runLive = 
   if (fare?.phase === 'pickup' || fare?.phase === 'drop') return 'Finish the fare first';
   if (mode !== 'driver') return 'Take the wheel first';
   if (walking) return 'Get back in the cab first';
+  // (on a streetcar or cable car, or at the wheel of another car: the jump moves only the cab, so it waits)
+  if (riding === 'tram') return 'Get off the tram first';
+  if (riding) return 'Get back in the cab first';
   return null;
 }
 
