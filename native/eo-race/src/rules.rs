@@ -243,6 +243,8 @@ pub struct Input {
     pub finished: Option<Who>,
     /// The countdown waits for the field (true when there is nothing to wait for).
     pub grid_ready: bool,
+    /// The player's car is at Dax's: a honk is a challenge at any time.
+    pub near_rival: bool,
 }
 
 impl RaceState {
@@ -332,7 +334,7 @@ impl RaceState {
                     events.push(Event::Caption { who: "Bay FM", text: lines::NARRATOR[0] });
                     events.push(Event::Notice);
                 }
-                if input.horn && tick < self.notice_until {
+                if input.horn && (tick < self.notice_until || input.near_rival) {
                     if input.blocked.is_none() && self.tick >= self.cooldown_until {
                         self.to(Phase::Offered);
                         self.offer_count += 1;
@@ -562,6 +564,18 @@ mod tests {
             }
         }
         assert!(s.lead_changes > 5);
+    }
+
+    #[test]
+    fn a_honk_beside_dax_is_a_challenge_without_the_narrator() {
+        let mut s = RaceState::default();
+        // far from him, before the narrator: nothing
+        assert!(s.step(&Input { horn: true, ..Default::default() }).is_empty());
+        let ev = s.step(&Input { horn: true, near_rival: true, ..Default::default() });
+        assert!(ev.contains(&Event::Offer(OfferBy::Honk)));
+        s.step(&Input::default());
+        let ev = s.step(&Input { horn: true, near_rival: true, ..Default::default() });
+        assert!(matches!(ev[0], Event::Accept { .. }));
     }
 
     #[test]

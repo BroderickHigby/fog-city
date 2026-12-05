@@ -23,17 +23,17 @@
 //! | [`stunts`] | Jumps: air time scored |
 //! | [`session`] | One race from offer to result: what the host steps |
 
-// pub mod boost; (racing lane: to write)
+pub mod boost;
 pub mod course;
-// pub mod drift; (racing lane: to write)
-// pub mod field; (racing lane: to write)
-// pub mod pickups; (racing lane: to write)
+pub mod drift;
+pub mod field;
+pub mod pickups;
 pub mod route;
 pub mod router;
 pub mod rules;
-// pub mod session; (racing lane: to write)
-// pub mod stunts; (racing lane: to write)
-// pub mod waypoints; (racing lane: to write)
+pub mod session;
+pub mod stunts;
+pub mod waypoints;
 
 /// Ticks per second (the player's fixed step, eo-player `tuning::FIXED_STEP_S`).
 pub const HZ: u32 = 60;

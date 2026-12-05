@@ -19,6 +19,7 @@ eo-fares = { path = "../eo-fares" } # fares: the taximeter, dispatch and Ride Al
 eo-kit = { path = "../eo-kit" }
 eo-net = { path = "../eo-net" } # net
 eo-player = { path = "../eo-player" }
+eo-race = { path = "../eo-race" }
 eo-server = { path = "../eo-server" } # net: `--connect local` runs a server in-process
 eo-props = { path = "../eo-props" } # props
 eo-render = { path = "../eo-render" }
