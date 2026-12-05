@@ -26,6 +26,21 @@ export interface AgentMotionProposal {
 }
 export type ObservedBody = Pick<AgentMotionProposal, "id" | "x" | "y" | "z" | "heading" | "speed">;
 
+/**
+ * A shallow copy of an agent body: exactly the record `{...body}` makes (the same keys in the
+ * same order). V8 copies a spread quickly only at a site that has seen at most four object
+ * shapes; the bodies moved here come in more (ambient, runtime walkers, people with their care
+ * fields, vehicles with a physical car, each with or without a traffic route), and past four
+ * the shared spread took the generic copy at more than twice the bytes. One spread per shape
+ * family keeps each site on the fast copy (tests/sim/perf-budget.test.ts).
+ */
+function cloneBody(body: Readonly<AgentState>): AgentState {
+  const late = ("trafficRoute" in body ? 1 : 0) + ("vehicle" in body ? 2 : 0);
+  if ("posture" in body) return late === 0 ? { ...body } : late === 1 ? { ...body } : late === 2 ? { ...body } : { ...body };
+  if ("runtimeId" in body) return late === 0 ? { ...body } : late === 1 ? { ...body } : late === 2 ? { ...body } : { ...body };
+  return late === 0 ? { ...body } : late === 1 ? { ...body } : late === 2 ? { ...body } : { ...body };
+}
+
 /** Runtime bodies and their legacy adapter alias must obey the same combat effects. */
 function combatRestriction(state: Readonly<SimState>, motion: AgentMotionProposal): { cap: number; scale: number } {
   const combat = state.ext.combat;
@@ -270,8 +285,10 @@ export function applyMotionBodies(world: World, state: SimState, motions: readon
     const car=physicalCars.get(body.id),heading=blocked?body.heading:body.heading+turn;
     // Structural sharing: a body that stays exactly where it was (blocked or standing) is kept.
     if (!car && (blocked ? body.speed === 0 : allowed === 0 && body.speed === 0 && x === body.x && z === body.z && y === body.y && heading === body.heading)) return body;
-    const next={ ...body, x:blocked?body.x:x,z:blocked?body.z:z,y:blocked?body.y:y,heading,
-      speed:blocked?0:car?car.speed:allowed/DT };
+    // (Field by field into a copy: the same record as { ...body, x, z, y, heading, speed }.)
+    const next=cloneBody(body);
+    next.x=blocked?body.x:x;next.z=blocked?body.z:z;next.y=blocked?body.y:y;next.heading=heading;
+    next.speed=blocked?0:car?car.speed:allowed/DT;
     if(car)next.vehicle=blocked?{...car,x:body.x,y:body.y,z:body.z,heading:body.heading,speed:0,lateral:0,yawRate:0}:{...car,x,z,y,heading};
     return next;
   });

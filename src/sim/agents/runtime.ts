@@ -156,6 +156,10 @@ const compare=(a:string,b:string)=>a<b?-1:a>b?1:0;
 /** Sorted ids of an actors record that synchronize() built (no key is added to it afterwards). */
 const sortedActorIds=new WeakMap<object,readonly string[]>();
 function keys<T>(record:Readonly<Record<string,T>>):string[]{const hit=sortedActorIds.get(record);return hit?[...hit]:Object.keys(record).sort(compare);}
+/** keys(), read only: the cached array itself when there is one (no copy). */
+function sortedKeys<T>(record:Readonly<Record<string,T>>):readonly string[]{return sortedActorIds.get(record)??Object.keys(record).sort(compare);}
+/** The argument isCivilianTraffic reads for an actor's legacy body, reused instead of a literal per actor per call. */
+const civilianProbe:{id:number;kind:AgentState["kind"]}={id:0,kind:"person"};
 function distance(a:{x:number;z:number},b:{x:number;z:number}):number{return Math.sqrt((a.x-b.x)*(a.x-b.x)+(a.z-b.z)*(a.z-b.z));}
 function bodyOf(player:SimState["players"][string]){return playerPose(player);}
 function players(state:Readonly<SimState>){return keys(state.players).map(id=>({id,mode:state.players[id]!.mode,...bodyOf(state.players[id]!)}));}
@@ -175,6 +179,22 @@ function archetype(model:RuntimeModel){return model==="trundle"?"trundle":model=
 function vehicle(model:RuntimeModel):boolean{return model==="robotaxi"||model==="van"||model==="bus";}
 function animal(model:RuntimeModel):boolean{return model==="pigeon"||model==="dog";}
 function human(model:RuntimeModel):boolean{return model==="person"||model==="associate";}
+
+/**
+ * A shallow copy of an actor: exactly the record `{...actor}` makes (the same keys in the same
+ * order). V8 copies a spread quickly only at a site that has seen at most four object shapes.
+ * Actors come in about a dozen (people, robots and vehicles each carry their own fields, and
+ * stall, detour and glanced arrive in either order), so one shared spread fell back to the
+ * generic copy, about 1.7 KB per actor against 0.6 KB: a tenth of a tick's allocation, as the
+ * planner and the observation copy every moving actor each tick (tests/sim/perf-budget.test.ts).
+ * One spread per shape family keeps each site on the fast copy.
+ */
+function cloneActor(a:Readonly<RuntimeActor>):RuntimeActor{
+  const late=("stall" in a?1:0)+("detour" in a?2:0);
+  if("posture" in a)return late===0?{...a}:late===1?{...a}:late===2?{...a}:{...a};
+  if("halfLength" in a)return late===0?{...a}:late===1?{...a}:late===2?{...a}:{...a};
+  return late===0?{...a}:late===1?{...a}:late===2?{...a}:{...a};
+}
 
 function initialize(spawn:RuntimeSpawn,tick:number,legacyId:number|null):RuntimeActor{
   if([spawn.halfLength,spawn.halfWidth,spawn.rustScale].some(value=>value!==undefined&&(!Number.isFinite(value)||value<=0))||spawn.speed!==undefined&&(!Number.isFinite(spawn.speed)||spawn.speed<0)||spawn.model==="tidy"&&spawn.firmware==="bad")throw new Error("Invalid runtime metadata");
@@ -224,26 +244,32 @@ function synchronize(previous:AgentsRuntimeState,sim:Readonly<SimState>,options:
   const state:AgentsRuntimeState={...previous,tick:sim.tick,actors:{},attacks:[],proposals:[],events:[]};
   /** The actor, as an object this tick may change (a copy when it was shared). */
   const own=(id:string):RuntimeActor=>{
-    if(state.actors[id]===previous.actors[id])state.actors[id]={...state.actors[id]!};
+    if(state.actors[id]===previous.actors[id])state.actors[id]=cloneActor(state.actors[id]!);
     return state.actors[id]!;
   };
-  const bound=new Set(Object.keys(previous.missionBindings).map(key=>previous.missionBindings[key]!));
-  const embodied=new Set((sim.ext.agents?.list??[]).map(actor=>actor.runtimeId??agentActorId(actor.id)));
+  // (Built only when an actor the agents no longer carry is looked at: rarely, and never for most ticks.)
+  let boundIds:Set<string>|undefined,embodiedIds:Set<string>|undefined;
+  const bound={has:(id:string)=>(boundIds??=new Set(Object.keys(previous.missionBindings).map(key=>previous.missionBindings[key]!))).has(id)};
+  const embodied={has:(id:string)=>(embodiedIds??=new Set((sim.ext.agents?.list??[]).map(actor=>actor.runtimeId??agentActorId(actor.id)))).has(id)};
   for(const agent of agentsOf(sim)){
     if(isCivilianTraffic(agent))continue;
     const id=agentActorId(agent.id), old=previous.actors[id];
     if(shared&&old&&old.x===agent.x&&old.y===agent.y&&old.z===agent.z&&old.heading===agent.heading&&old.speed===Math.abs(agent.speed))state.actors[id]=old;
-    else state.actors[id]=old?{...old,x:agent.x,y:agent.y,z:agent.z,heading:agent.heading,speed:Math.abs(agent.speed)}:initialize(legacySpawn(agent,sim.seed,options,sim.version),sim.tick,agent.id);
+    else if(old){
+      // (Field by field into a copy: the same record as {...old, x, y, z, heading, speed}.)
+      const actor=cloneActor(old);actor.x=agent.x;actor.y=agent.y;actor.z=agent.z;actor.heading=agent.heading;actor.speed=Math.abs(agent.speed);state.actors[id]=actor;
+    }
+    else state.actors[id]=initialize(legacySpawn(agent,sim.seed,options,sim.version),sim.tick,agent.id);
   }
   for(const spawn of [...(options.spawns??[])].sort((a,b)=>compare(a.id,b.id))){
     if(Object.hasOwn(state.actors,spawn.id))throw new Error("Duplicate runtime actor ID");
     const old=previous.actors[spawn.id];
     if(shared&&old)state.actors[spawn.id]=old;
-    else state.actors[spawn.id]=old?{...old}:initialize(spawn,sim.tick,null);
+    else state.actors[spawn.id]=old?cloneActor(old):initialize(spawn,sim.tick,null);
   }
-  for(const id of keys(previous.actors)){
+  for(const id of sortedKeys(previous.actors)){
     const old=previous.actors[id]!;
-    if(old.legacyId!==null && isCivilianTraffic({id:old.legacyId,kind:old.model==="robotaxi"?"robotaxi":"person"})) continue;
+    if(old.legacyId!==null){civilianProbe.id=old.legacyId;civilianProbe.kind=old.model==="robotaxi"?"robotaxi":"person";if(isCivilianTraffic(civilianProbe))continue;}
     if(Object.hasOwn(state.actors,id)||old.retired&&!bound.has(id)&&!embodied.has(id))continue;
     // Ordinary traffic needs its original lane-route body. Once population
     // culling removes that body, retain no motionless virtual replacement.
@@ -625,6 +651,9 @@ function propose(world:World,state:AgentsRuntimeState,actor:RuntimeActor,graph:S
   }
   if(speed<=0||frozen||actor.posted){delete actor.stall;state.proposals.push(proposalOf(actor,actor.legacyId,actor.model==="drone"?"flying":"walker",actor.x,actor.y,actor.z,actor.heading,0));return;}
   // (The last few metres to a shelter leave the sidewalk line for the wall or the stop itself.)
+  // (One predicate and one list of the vehicles within 8 m for the whole proposal.)
+  const crossingBlocked=(edge:SidewalkGraph["edges"][number])=>Boolean(options.crossingBlocked?.(edge.id));
+  let near:DetourBox[]|undefined;
   if(graph?.nodes.length&&actor.model!=="drone"&&actor.reaction.mode!=="avoid"&&!direct){
     // A walker that has wanted to walk for WALKER_STALL_TICKS without getting anywhere picks a
     // new way (a corner it cannot get round, a crossing that never clears): it never stands frozen.
@@ -642,19 +671,19 @@ function propose(world:World,state:AgentsRuntimeState,actor:RuntimeActor,graph:S
       }
     }
     if(actor.route&&actor.route.steps.length){
-      const around=detourGoal(world,sim,graph,actor,speed,stopped,edge=>Boolean(options.crossingBlocked?.(edge.id)));
+      const around=detourGoal(world,sim,graph,actor,speed,stopped,crossingBlocked);
       if(around){goal=around;actor.pendingCursor=null;}
       else{
-        const next=advanceSidewalkRoute(graph,actor.route,actor.cursor,speed*DT,edge=>Boolean(options.crossingBlocked?.(edge.id)));
+        const next=advanceSidewalkRoute(graph,actor.route,actor.cursor,speed*DT,crossingBlocked);
         goal=next.point;actor.pendingCursor=next.cursor;
         // A sidewalk line that runs too close to a facade for this body: walk straight to the first
         // point of the route ahead with room for it (as a detour, so the route carries on from there).
         // A step the physical layer would refuse (into a facade, or nearer a vehicle it is already
         // pressed against): walk to the first clear point of the route ahead instead, or, wedged in a
         // nook, step out to the nearest free spot towards it. Either way, never stand frozen.
-        const near=vehicles.filter(v=>Math.abs(v.x-actor.x)<8&&Math.abs(v.z-actor.z)<8);
+        near??=vehicles.filter(v=>Math.abs(v.x-actor.x)<8&&Math.abs(v.z-actor.z)<8);
         if(stepRefused(world,actor,goal,speed,near)){
-          const ahead=clearAhead(world,graph,actor,near,edge=>Boolean(options.crossingBlocked?.(edge.id)))??stepOut(world,actor,near,advanceSidewalkRoute(graph,actor.route,actor.cursor,2,edge=>Boolean(options.crossingBlocked?.(edge.id))).point);
+          const ahead=clearAhead(world,graph,actor,near,crossingBlocked)??stepOut(world,actor,near,advanceSidewalkRoute(graph,actor.route,actor.cursor,2,crossingBlocked).point);
           if(ahead){goal={x:ahead.x,z:ahead.z};actor.pendingCursor=null;actor.detour={...ahead,until:sim.tick+DETOUR_TICKS};}
         }
       }
@@ -666,7 +695,7 @@ function propose(world:World,state:AgentsRuntimeState,actor:RuntimeActor,graph:S
   // straight on (route walking has its own recovery above): a step the physical layer would refuse becomes a step out to the nearest free
   // spot towards where it wants to go, instead of pressing against a vehicle for good.
   if(actor.model!=="drone"&&!direct){
-    const near=vehicles.filter(v=>Math.abs(v.x-actor.x)<8&&Math.abs(v.z-actor.z)<8);
+    near??=vehicles.filter(v=>Math.abs(v.x-actor.x)<8&&Math.abs(v.z-actor.z)<8);
     const brain=intent?.movement?.kind==="pursue"||intent?.movement?.kind==="flee";
     // Walking straight on, only a vehicle's refusal counts (a wall it stands at is where it waits).
     if((brain&&stepRefused(world,actor,goal,speed,near))||(straightOn&&!brain&&stepRefused(world,actor,goal,speed,near)&&!stepRefused(world,actor,goal,speed,[]))){const out=stepOut(world,actor,near,goal);if(out){goal={x:out.x,z:out.z};actor.pendingCursor=null;}}
