@@ -47,7 +47,8 @@ pub(super) fn wanted(opts: &PlayOpts) -> Vec<&'static str> {
     if only.iter().any(|s| s == "fog_all") {
         return EVALS.to_vec();
     }
-    EVALS.iter().copied().filter(|e| only.iter().any(|s| s == e)).collect()
+    // the tour is a capture, not an eval: it runs only when named
+    EVALS.iter().chain([TOUR].iter()).copied().filter(|e| only.iter().any(|s| s == e)).collect()
 }
 
 /// The evals' reports (play.json's segments) and the names that failed.
@@ -121,6 +122,7 @@ pub(super) fn run_all(sh: &mut Shared, names: &[&'static str]) -> Result<Outcome
             "fog_progress" => progress(&mut sim),
             "fog_race_traffic" => race_traffic(&mut sim),
             "fog_live_race" => live_race(&mut sim),
+            TOUR => tour(&mut sim),
             _ => Err(anyhow!("unknown eval {name}")),
         };
         if let Err(e) = &res {
@@ -208,7 +210,7 @@ impl<'s, 'a> Sim<'s, 'a> {
         let mut cli: Vec<String> = std::env::args().collect();
         cli.push("--fog-city".into());
         let modes = crate::modes::build(&cli, sh.world);
-        let audio = (name == "fog_bayfm").then(|| crate::audio::AudioRuntime::start_null_car_audio(sh.world, sh.args));
+        let audio = (name == "fog_bayfm" || name == TOUR).then(|| crate::audio::AudioRuntime::start_null_car_audio(sh.world, sh.args));
         let aspect = sh.args.width as f32 / sh.args.height as f32;
         let cam = eo_render::camera::Camera::new(glam::Vec3::ZERO, 0.0, 0.0, aspect);
         // each eval starts with an empty save file of its own
@@ -2545,5 +2547,161 @@ fn live_race(sim: &mut Sim) -> Result<()> {
     live_a(sim)?.disconnect();
     b.live().disconnect();
     drop(server);
+    Ok(())
+}
+
+// ------------------------------------------------------------------ the tour (a capture)
+
+/// The tour: a capture for a preview film, not an eval (`--segments
+/// fog_tour`; `fog_all` leaves it out). The north course (Ferry Building to
+/// Marina Green) raced at a city speed with the chase camera and the HUD. It
+/// keeps the grid and the first `TOUR_HEAD_M` of the race (the Ferry
+/// Building, The Embarcadero, the piers), then the last `TOUR_TAIL_M` to the
+/// line (Marina Boulevard, Marina Green): `<out>/fog/fog_tour/frames/NNNNN.png`,
+/// one frame each `TOUR_STEPS` fixed steps (30 a second of game time). A
+/// stop behind standing traffic is cut after a second.
+pub(super) const TOUR: &str = "fog_tour";
+const TOUR_STEPS: usize = 2;
+const TOUR_HEAD_M: f64 = 600.0;
+/// At most this many frames in each stretch (45 s).
+const TOUR_MAX_FRAMES: usize = 1350;
+const TOUR_TAIL_M: f64 = 650.0;
+/// 54 km/h on the straights; the pursuit slows for the bends.
+const TOUR_CRUISE_MPS: f64 = 15.0;
+/// The lines driven (times the course's lane offset): inner, kerb.
+const TOUR_LANES: [f64; 2] = [0.35, 1.3];
+
+fn tour_frame(sim: &mut Sim, frames: &std::path::Path, n: &mut usize) -> Result<()> {
+    sim.render(Some("tour"))?;
+    let file = sim.shots.pop().ok_or_else(|| anyhow!("no frame"))?;
+    std::fs::rename(sim.dir.join(&file), frames.join(format!("{:05}.png", *n)))?;
+    *n += 1;
+    Ok(())
+}
+
+fn tour(sim: &mut Sim) -> Result<()> {
+    use eo_race::rules::Phase;
+    let shared = sim.mode::<crate::race::Race>().ok_or_else(|| anyhow!("the race mode is off"))?.sim_shared();
+    let course_id = || shared.lock().unwrap_or_else(|e| e.into_inner()).session.course.def.id;
+    for _ in 0..4 {
+        if course_id() == "north" {
+            break;
+        }
+        sim.key(KeyCode::KeyY); // the next course
+    }
+    anyhow::ensure!(course_id() == "north", "the north course is off");
+    let phase = || shared.lock().unwrap_or_else(|e| e.into_inner()).session.rules.phase;
+    let hud = || shared.lock().unwrap_or_else(|e| e.into_inner()).session.hud.clone();
+    let (route, finish, dax) = {
+        let g = shared.lock().unwrap_or_else(|e| e.into_inner());
+        (g.session.course.route.clone(), g.session.course.finish, g.session.slot_of(eo_race::session::Car::Rival(0)))
+    };
+    sim.unjam_after = 8.0;
+    // the Ferry Building: drive up behind Dax, the radio on, two honks
+    let p0 = route.at(0.0, route.lane(0.0));
+    sim.place(p0.x, p0.z, p0.heading, true)?;
+    let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+    let mut pilot = Pursuit::new(&route, &car, (route.nearest(dax.x, dax.z).s - 30.0).max(5.0), 9.0);
+    pilot.offset = route.lane(0.0);
+    pilot.offset_end = pilot.offset;
+    for _ in 0..(60.0 / DT) as usize {
+        let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+        let (input, done) = pilot.step(&route, &car);
+        sim.step(input)?;
+        if done {
+            break;
+        }
+    }
+    sim.key(KeyCode::KeyM);
+    sim.wait(1.0)?;
+    sim.key(KeyCode::KeyH);
+    sim.wait(1.0)?;
+    sim.key(KeyCode::KeyH);
+    let frames = sim.dir.join("frames");
+    let _ = std::fs::remove_dir_all(&frames);
+    std::fs::create_dir_all(&frames)?;
+    let mut n = 0usize;
+    // the grid and the countdown (the race holds the car)
+    for k in 0..(20.0 / DT) as usize {
+        if phase() == Phase::Racing {
+            break;
+        }
+        sim.step(StepInput { brake: 1.0, ..Default::default() })?;
+        if k % TOUR_STEPS == 0 {
+            tour_frame(sim, &frames, &mut n)?;
+        }
+    }
+    sim.check("the race started", phase() == Phase::Racing, format!("{:?}", phase()));
+    // let the field go and the street clear before the drive (the rivals bunch at the start)
+    sim.wait(6.0)?;
+    let focus = [sim.cam.eye.x as f64, sim.cam.eye.z as f64, 0.0];
+    if let (Some((ctx, renderer, ..)), Some(rt)) = (sim.sh.gpu.as_ref(), sim.sh.agents.as_mut()) {
+        rt.restart_sim(sim.sh.world, focus, sim.sh.args.agent_density);
+        rt.wait_ready(ctx, renderer, focus, 120.0);
+    }
+    let head = n;
+    let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+    let mut pilot = Pursuit::new(&route, &car, finish + 70.0, TOUR_CRUISE_MPS);
+    pilot.lateral = 2.5;
+    pilot.keep_lane = true;
+    pilot.lane_k = TOUR_LANES[0]; // the inner lane: the field and the queues keep to the kerb lane
+    pilot.offset = route.nearest(car.x, car.z).d;
+    pilot.offset_end = 0.0;
+    let (mut stuck, mut anchor, mut puts_back, mut lane) = (0.0, (car.x, car.z), 0usize, 0usize);
+    let (mut tail_from, mut banner_at, mut still, mut tail_n) = (None::<usize>, None::<usize>, 0.0, 0usize);
+    let head_end = route.nearest(car.x, car.z).s + TOUR_HEAD_M;
+    let t0 = sim.steps;
+    while sim.steps - t0 < (600.0 / DT) as usize {
+        let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+        if pilot.offset != 0.0 && pilot.s > route.nearest(car.x, car.z).s - 1.0 {
+            pilot.offset *= 0.995; // ease to the lane over the first metres
+        }
+        let (input, done) = pilot.step(&route, &car);
+        sim.step(input)?;
+        let h = hud();
+        let here = sim.car().map_or((0.0, 0.0), |c| (c.x, c.z));
+        if (here.0 - anchor.0).hypot(here.1 - anchor.1) > 3.0 {
+            (anchor, stuck) = (here, 0.0);
+        } else {
+            stuck += DT;
+        }
+        if stuck > 2.5 && stuck - DT <= 2.5 {
+            // blocked: the other lane, as a player would
+            lane += 1;
+            pilot.lane_k = TOUR_LANES[lane % TOUR_LANES.len()];
+            sim.note(&format!("tour: blocked at course {:.0} m, lane x{:.1}", pilot.s, pilot.lane_k));
+        }
+        if stuck > 8.0 && phase() == Phase::Racing {
+            sim.note(&format!("G (put back): no headway for 5 s at course {:.0} m", pilot.s));
+            sim.key(KeyCode::KeyG);
+            (stuck, puts_back) = (0.0, puts_back + 1);
+            let c = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+            pilot.s = route.nearest(c.x, c.z).s;
+        }
+        if (sim.steps - t0) % ((10.0 / DT) as usize) == 0 {
+            sim.note(&format!("tour: at ({:.0}, {:.0}) {:.1} m/s, course {:.0} of {finish:.0} m, {:?}, clock {:.1} s, {n} frames", here.0, here.1, car.speed, pilot.s, phase(), h.clock));
+            sim.finish()?;
+        }
+        if tail_from.is_none() && pilot.s >= finish - TOUR_TAIL_M {
+            tail_from = Some(sim.steps);
+            sim.note(&format!("tour: the Marina stretch from frame {n}"));
+        }
+        if banner_at.is_none() && h.banner.is_some() {
+            banner_at = Some(sim.steps);
+        }
+        still = if car.speed.abs() < 1.0 { still + DT } else { 0.0 };
+        let in_head = pilot.s < head_end && n < head + TOUR_MAX_FRAMES;
+        let in_tail = tail_from.is_some() && tail_n < TOUR_MAX_FRAMES;
+        if (in_head || in_tail) && still < 1.0 && (sim.steps - t0) % TOUR_STEPS == 0 {
+            tour_frame(sim, &frames, &mut n)?;
+            tail_n += usize::from(in_tail);
+        }
+        let ended = banner_at.is_some_and(|b| (sim.steps - b) as f64 * DT > 4.0);
+        if done || ended || (tail_from.is_some() && tail_n >= TOUR_MAX_FRAMES) {
+            break;
+        }
+    }
+    sim.check("the drive reached the Marina", tail_from.is_some(), format!("course {:.0} of {finish:.0} m", pilot.s));
+    sim.numbers = format!("{n} frames ({head} on the grid), {:.0} s of film, course {:.0} of {finish:.0} m, puts back {puts_back}", n as f64 / 30.0, pilot.s);
     Ok(())
 }
