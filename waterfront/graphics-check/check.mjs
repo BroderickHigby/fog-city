@@ -46,39 +46,32 @@ export function browserFamily(userAgent = '', brands = []) {
   return 'other';
 }
 
-const CHROMIUM = (name, settings) => ({
-  browser: name,
-  steps: [`Copy this address and paste it into a new ${name} tab:`,
-    'Switch on "Use graphics acceleration when available".',
-    'Press Relaunch. Your tabs come back, and Fog City starts.'],
-  address: settings, toggle: 'Use graphics acceleration when available',
-});
+// Chromium settings open on the switch itself with ?search= (Chrome and Brave highlight the matching row).
+const CHROMIUM = (name, address) => ({ browser: name, address, restart: 'Relaunch',
+  toggles: ['Use graphics acceleration when available'] });
 
-/** What the no-graphics screen says for this browser and reason. */
-export function graphicsHelp(family, reason = 'no-webgl') {
+/**
+ * The guided walk-through for this browser: three short steps, one on screen at a time (./screen.js).
+ * { title, browser, address, toggles, restart, keys } or, when there is nothing to switch on, { title, text }.
+ * `mac` picks ⌘ or Ctrl for the key presses.
+ */
+export function graphicsHelp(family, reason = 'no-webgl', { mac = false } = {}) {
   if (reason === 'webgl1-only') {
-    return { title: 'This browser is too old for Fog City', browser: null, address: null,
-      steps: ['Update your browser to its latest version (or use a current Chrome, Edge, Firefox or Safari), then come back to fogcity.fun.'] };
+    return { title: 'This browser is too old for Fog City', text: 'Update it to the latest version, or open fogcity.fun in Chrome, Edge, Firefox or Safari.' };
   }
-  const title = 'One quick switch and you\'re driving';
   const help = {
-    chrome: CHROMIUM('Chrome', 'chrome://settings/system'),
+    chrome: CHROMIUM('Chrome', 'chrome://settings/?search=graphics'),
+    brave: CHROMIUM('Brave', 'brave://settings/?search=graphics'),
     edge: CHROMIUM('Edge', 'edge://settings/system'),
-    brave: CHROMIUM('Brave', 'brave://settings/system'),
-    opera: { ...CHROMIUM('Opera', 'opera://settings'), steps: ['Copy this address, paste it into a new Opera tab and search for "acceleration":',
-      'Switch on "Use graphics acceleration when available".', 'Press Relaunch. Your tabs come back, and Fog City starts.'] },
-    firefox: { browser: 'Firefox', address: 'about:preferences', toggle: 'Use hardware acceleration when available',
-      steps: ['Copy this address and paste it into a new Firefox tab:',
-        'Under Performance, untick "Use recommended performance settings", then tick "Use hardware acceleration when available".',
-        'Restart Firefox. Fog City starts when it reopens.'] },
-    safari: { browser: 'Safari', address: null, steps: ['Safari always has 3D graphics on, so something is blocking them: update macOS and Safari, then come back to fogcity.fun.',
-      'Or try Chrome or Firefox on this Mac.'] },
-    other: { browser: null, address: null, steps: ['Turn on hardware or graphics acceleration in your browser\'s settings and restart it,',
-      'or open fogcity.fun in a current Chrome, Edge, Firefox or Safari.'] },
-  }[family] ?? null;
-  const steps = help ? help.steps : [];
-  // (acceleration on and still no 3D: the computer's graphics driver is blocked by the browser, or it is a virtual machine)
-  return { title, browser: help?.browser ?? null, address: help?.address ?? null, toggle: help?.toggle ?? null,
-    intro: `Fog City is a 3D game, and ${help?.browser ?? 'this browser'} has its 3D graphics switched off. It takes about 20 seconds to turn on:`,
-    steps, note: 'Already on? Then the graphics driver is out of date or blocked: update it, or try another browser or computer.' };
+    opera: CHROMIUM('Opera', 'opera://settings/system'),
+    firefox: { browser: 'Firefox', address: 'about:preferences#general', restart: 'Restart Firefox',
+      toggles: ['Use recommended performance settings', 'Use hardware acceleration when available'], firstOff: true },
+  }[family];
+  if (!help) {
+    return { title: 'Fog City needs 3D graphics', text: family === 'safari'
+      ? 'Safari always has them on, so something is blocking them here. Update macOS, or open fogcity.fun in Chrome or Firefox.'
+      : 'Turn on graphics acceleration in this browser\'s settings and restart it, or open fogcity.fun in Chrome, Edge, Firefox or Safari.' };
+  }
+  const k = mac ? '⌘' : 'Ctrl+';
+  return { title: 'One switch and you\'re driving', ...help, keys: [k + 'T', k + 'V', 'Enter'] };
 }

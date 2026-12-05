@@ -47,14 +47,17 @@ test('the browser is recognised from its user agent, Chromium cousins first', ()
   assert.equal(browserFamily('curl/8'), 'other');
 });
 
-test('each browser gets its own steps to turn graphics on', () => {
-  assert.equal(graphicsHelp('chrome').address, 'chrome://settings/system');
-  assert.equal(graphicsHelp('chrome').toggle, 'Use graphics acceleration when available');
-  assert.match(graphicsHelp('chrome').intro, /Chrome has its 3D graphics switched off/);
-  assert.match(graphicsHelp('chrome').steps.join(' '), /Use graphics acceleration when available/);
+test('each browser gets its own walk-through, landing as close to the switch as it allows', () => {
+  const chrome = graphicsHelp('chrome', 'no-webgl', { mac: true });
+  assert.equal(chrome.address, 'chrome://settings/?search=graphics');
+  assert.deepEqual(chrome.toggles, ['Use graphics acceleration when available']);
+  assert.equal(chrome.restart, 'Relaunch');
+  assert.deepEqual(chrome.keys, ['⌘T', '⌘V', 'Enter']);
+  assert.deepEqual(graphicsHelp('chrome').keys, ['Ctrl+T', 'Ctrl+V', 'Enter']);
+  assert.equal(graphicsHelp('brave').address, 'brave://settings/?search=graphics');
   assert.equal(graphicsHelp('edge').address, 'edge://settings/system');
-  assert.match(graphicsHelp('firefox').steps.join(' '), /Use hardware acceleration when available/);
-  assert.match(graphicsHelp('safari').steps.join(' '), /update macOS/);
+  assert.equal(graphicsHelp('firefox').toggles.length, 2);
+  assert.match(graphicsHelp('safari').text, /update macOS/i);
+  assert.match(graphicsHelp('other').text, /Chrome, Edge, Firefox or Safari/);
   assert.match(graphicsHelp('chrome', 'webgl1-only').title, /too old/);
-  for (const f of ['chrome', 'edge', 'brave', 'opera', 'firefox', 'safari', 'other']) assert(graphicsHelp(f).steps.length >= 1, f);
 });
