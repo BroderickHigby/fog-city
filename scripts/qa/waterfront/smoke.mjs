@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // The live smoke test: open the game the way a visitor does and fail on anything they would see go wrong.
-//   node scripts/qa/waterfront/smoke.mjs <site url> <out dir> [chromium|webkit|firefox|safari]
+//   node scripts/qa/waterfront/smoke.mjs <site url> <out dir> [chromium|chrome|brave|webkit|firefox|safari]
+// chrome is the installed Google Chrome (Playwright's chrome channel); brave is Brave Browser (BRAVE_PATH,
+// else its usual macOS or Linux place). Both are driven as Chromium.
 // (2026-12-05: a friend opened fogcity.fun on a computer and got "The starting block could not load". The
 // release probe, live.mjs, opens ?perf=1&view=ferry&quality=low, a start no visitor gets, and only once
 // after each release. This opens the bare address in a fresh browser, as a first visit, on a schedule.)
@@ -18,7 +20,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 
 const [site, out, browserName = 'chromium'] = process.argv.slice(2);
-if (!site || !out) { console.error('usage: smoke.mjs <site url> <out dir> [chromium|webkit|firefox|safari]'); process.exit(2); }
+if (!site || !out) { console.error('usage: smoke.mjs <site url> <out dir> [chromium|chrome|brave|webkit|firefox|safari]'); process.exit(2); }
 const url = new URL(site);
 await fs.mkdir(out, { recursive: true });
 const software = process.env.WATERFRONT_PROFILE === 'ci-swiftshader';
@@ -66,9 +68,12 @@ async function until(report, read, done, ms, what) {
 
 async function playwright(report, n) {
   const pw = await import('@playwright/test');
-  const browser = await pw[browserName].launch({
-    executablePath: process.env.SMOKE_EXECUTABLE || undefined,
-    args: browserName === 'chromium' ? ['--mute-audio', '--no-sandbox', '--enable-unsafe-swiftshader', ...(software ? ['--use-angle=swiftshader'] : [])] : [],
+  const chromiumFamily = ['chromium', 'chrome', 'brave'].includes(browserName);
+  const brave = process.env.BRAVE_PATH || (process.platform === 'darwin' ? '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser' : '/usr/bin/brave-browser');
+  const browser = await pw[chromiumFamily ? 'chromium' : browserName].launch({
+    channel: browserName === 'chrome' ? 'chrome' : undefined,
+    executablePath: browserName === 'brave' ? brave : process.env.SMOKE_EXECUTABLE || undefined,
+    args: chromiumFamily ? ['--mute-audio', '--no-sandbox', '--enable-unsafe-swiftshader', ...(software ? ['--use-angle=swiftshader'] : [])] : [],
   });
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await context.newPage();
