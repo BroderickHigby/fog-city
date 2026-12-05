@@ -88,6 +88,12 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let P = c.xyz;
     let vd = dot(P, fwd);
     textureStore(ao_zout, hp, vec4<f32>(vd));
+    // (`--no-underground-cull`, bit 5) inside an enclosed baked station: station pixels do
+    // not read `lk_ao` (only `lk_ao_z` is read by `sky_ssr`), so skip the horizon search.
+    if ((u32(look.ao_params.w + 0.5) & 32u) != 0u) {
+        textureStore(ao_out, hp, vec4<f32>(0.0, 0.0, 0.0, 1.0));
+        return;
+    }
     // Normal from the depth neighbours, the smaller step on each axis.
     let r = ao_pos(px + vec2<i32>(1, 0), dims).xyz - P;
     let l = P - ao_pos(px - vec2<i32>(1, 0), dims).xyz;

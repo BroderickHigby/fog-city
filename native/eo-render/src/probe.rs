@@ -572,6 +572,9 @@ impl ProbeGpu {
             }
             _ => {}
         }
+        if let Some(c) = self.counted.get() {
+            c.set_active(on);
+        }
         if !on || s.frozen {
             self.raise_idle_bound(&s);
             return;

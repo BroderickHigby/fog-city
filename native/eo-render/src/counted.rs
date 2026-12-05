@@ -193,11 +193,16 @@ pub struct EntryOptions {
     /// Run a synchronous conservative recovery cull on cold start / cuts
     /// (true by default; false for small fixed-cap lists like props).
     pub recover_sync: bool,
+    /// Minimum read-back frames required in the window before dropping cached
+    /// `recovered_bounds` (default 1; set to 4 for staggered shadow cascades
+    /// so all 3 cascades are observed before switching from recovery bounds
+    /// back to history peaks).
+    pub min_window: usize,
 }
 
 impl Default for EntryOptions {
     fn default() -> Self {
-        Self { margin: MARGIN, zero_cmds: true, recover_sync: true }
+        Self { margin: MARGIN, zero_cmds: true, recover_sync: true, min_window: 1 }
     }
 }
 
@@ -282,6 +287,7 @@ struct Entry {
     margin: u32,
     zero_cmds: bool,
     recover_sync: bool,
+    min_window: usize,
     readbacks: Vec<Readback>,
     /// Per frame read back, the count of every list (newest last).
     history: VecDeque<Vec<u32>>,
@@ -497,6 +503,7 @@ impl Counts {
             margin: opts.margin,
             zero_cmds: opts.zero_cmds,
             recover_sync: opts.recover_sync,
+            min_window: opts.min_window.max(1),
             readbacks,
             history: VecDeque::new(),
             turns: VecDeque::new(),
@@ -557,9 +564,22 @@ impl Counts {
                         if counts.iter().zip(drawn).any(|(c, b)| c > b) {
                             e.stats.overflows += 1;
                             e.overflow_pending = true;
+                            let already_recovering = e.full_left > 0;
                             e.full_left = e.full_left.max(FULL_FRAMES);
-                            e.recovered_bounds = None;
-                            e.recovered_added = 0;
+                            if already_recovering || e.history.is_empty() || e.stale {
+                                // Already in recovery or no valid history: run a synchronous GPU recovery cull.
+                                e.recovered_bounds = None;
+                                e.recovered_added = 0;
+                            } else {
+                                // Smooth-walk overflow with existing history (e.g. MotionBounds tightened a
+                                // late list just before disocclusion): raise bounds immediately on CPU with
+                                // 2x headroom + early floors instead of stalling the render thread in
+                                // `device.poll(Wait)`. A repeat overflow during `full_left > 0` still falls
+                                // back to synchronous GPU recovery above.
+                                let specs: Vec<(Option<usize>, u32)> = e.lists.iter().map(|l| (l.floor, l.max)).collect();
+                                e.recovered_bounds = Some(smooth_overflow_bounds(&specs, &e.history, &counts, drawn, e.margin));
+                                e.recovered_added = 0;
+                            }
                             if crate::devlog::channel_on(crate::devlog::Channel::Gpu) {
                                 crate::devlog::warn(
                                     crate::devlog::Channel::Gpu,
@@ -610,7 +630,7 @@ impl Counts {
                     _ => {}
                 }
             }
-            let full = e.history.is_empty() || e.full_left > 0;
+            let full = use_full_bounds(e.history.len(), e.full_left, e.recovered_bounds.is_some(), e.stale, e.min_window);
             if !full {
                 e.recovered_bounds = None;
                 e.recovered_added = 0;
@@ -740,22 +760,28 @@ impl Counts {
                     }
                     e.stats.bounds.clone_from(&recovered);
                     e.fallback.clone_from(&recovered);
-                    if e.full_left > 0 {
+                    let cold = e.history.is_empty();
+                    if e.full_left > 0 || (cold && (cut_window || e.min_window > 1)) {
                         e.recovered_bounds = Some(recovered);
                         e.recovered_added = 0;
                     }
                     e.stats.recovery_syncs += 1;
-                    if e.history.is_empty() {
+                    if cold {
                         e.history.push_back(counts);
                         e.turns.push_back(-1.0); // no frame's rotation: no motion-aware bound while it is in the window
                         e.steps.push_back(-1.0);
                         // Cold start has `visible_last == 0` (identical to a cut frame), so
                         // frame `seq`'s late lists contain every visible object in view.
                         // Exclude that cold-start frame from the window and replace this
-                        // synthetic recovery seed once frame `seq + 1` reads back.
+                        // synthetic recovery seed once frame `seq + 1` reads back, keeping
+                        // `recovered_bounds` active across the initial staggered refresh
+                        // window so unrefreshed cascades never drop to `MARGIN`.
                         if cut_window {
                             e.view_from = e.view_from.max(seq + 1);
                             e.stale = true;
+                            if e.min_window > 1 {
+                                e.full_left = e.full_left.max(FULL_FRAMES);
+                            }
                         }
                     }
                 }
@@ -947,6 +973,38 @@ fn trim_stale_spike_floors(history: &mut VecDeque<Vec<u32>>, turns: &mut VecDequ
 fn trim_stale_spike(history: &mut VecDeque<Vec<u32>>, turns: &mut VecDeque<f32>, steps: &mut VecDeque<f32>, lists: &[List]) -> bool {
     let floors: Vec<Option<usize>> = lists.iter().map(|l| l.floor).collect();
     trim_stale_spike_floors(history, turns, steps, &floors)
+}
+
+/// Whether an entry stays on recovery bounds this frame: cold history, active
+/// `full_left` countdown, or a staggered-refresh entry (`min_window > 1`) whose
+/// post-cut window has not yet collected a full refresh rotation.
+fn use_full_bounds(history_len: usize, full_left: u64, has_recovered: bool, stale: bool, min_window: usize) -> bool {
+    history_len == 0 || full_left > 0 || (has_recovered && (stale || history_len < min_window))
+}
+
+/// CPU-only 2x headroom bounds raised immediately on a smooth-walk overflow so
+/// the render thread avoids a synchronous `device.poll(Wait)` stall when
+/// `MotionBounds` slightly under-predicted a disocclusion spike.
+fn smooth_overflow_bounds(lists: &[(Option<usize>, u32)], history: &VecDeque<Vec<u32>>, counts: &[u32], drawn: &[u32], margin: u32) -> Vec<u32> {
+    let mut raised: Vec<u32> = lists
+        .iter()
+        .enumerate()
+        .map(|(i, &(_, max))| {
+            let peak = history.iter().map(|h| h[i]).max().unwrap_or(0).max(counts[i]);
+            let base = draw_reserve_with(peak, max, margin).max(drawn[i]);
+            base.saturating_mul(2).min(max)
+        })
+        .collect();
+    for (i, &(floor, max)) in lists.iter().enumerate() {
+        if let Some(f) = floor {
+            let sum = history
+                .back()
+                .map_or(counts[f].saturating_add(counts[i]), |h| h[f].saturating_add(h[i]).max(counts[f].saturating_add(counts[i])));
+            raised[f] = raised[f].max(draw_reserve_with(sum, lists[f].1, margin));
+            raised[i] = raised[i].max(raised[f]).min(max);
+        }
+    }
+    raised
 }
 
 /// `multi_draw_indexed_indirect_count`, or with the emulation (`lists` set)
@@ -1219,5 +1277,24 @@ mod tests {
         }
         assert!(!trim_stale_spike_floors(&mut h2, &mut t2, &mut s2, &[None, None]));
         assert_eq!(h2.len(), FULL_FRAMES as usize + 1);
+    }
+
+    #[test]
+    fn staggered_min_window_keeps_recovered_bounds_and_smooth_overflow_raises_without_sync() {
+        // Staggered shadow cascades (`min_window = 4`): after `full_left` expires,
+        // keep `recovered_bounds` active while `stale` or `history.len() < 4` so
+        // an unrefreshed cascade's zero readback never collapses its bound to MARGIN.
+        assert!(use_full_bounds(1, 0, true, true, 4));
+        assert!(use_full_bounds(1, 0, true, false, 4));
+        assert!(use_full_bounds(3, 0, true, false, 4));
+        assert!(!use_full_bounds(4, 0, true, false, 4));
+        // Non-staggered list (`min_window = 1`): drops recovery as soon as `stale` clears.
+        assert!(!use_full_bounds(1, 0, true, false, 1));
+
+        // Smooth-walk overflow with existing history raises bounds by 2x + early floor.
+        let history = VecDeque::from(vec![vec![600, 120]]);
+        let raised = smooth_overflow_bounds(&LISTS, &history, &[610, 420], &[900, 360], MARGIN);
+        assert!(raised[0] >= 1_800 && raised[0] <= CAP, "early bound doubled: {raised:?}");
+        assert!(raised[1] >= raised[0] && raised[1] >= 420 * 2, "late bound covers early floor and overflow: {raised:?}");
     }
 }

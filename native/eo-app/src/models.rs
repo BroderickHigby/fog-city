@@ -481,6 +481,55 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     }
     if let Some(zone) = world.station_zone {
         r.look.sky.set_station(zone); // (`--subway-art`) the station's camera under the street
+        if let Ok(dims) = eo_landmarks::subway::dimensions()
+            && let Ok(st) = eo_landmarks::subway::station(crate::station::STATION)
+            && let Ok(b) = eo_landmarks::subway_deck::build(st, dims, &|x, z| world.elevation.sample(x, z).unwrap_or(0.0))
+        {
+            let conc_y = b.level_y.get(&-1).copied().unwrap_or(b.datum_y - 5.8) as f32;
+            let roof_y = b.ceiling_y.get(&-1).copied().unwrap_or(conc_y as f64 + 4.7) as f32;
+            let dropped_ceil_y = roof_y.min(conc_y + 3.6);
+            let origin = [b.deck.view.feet[0] as f32, b.deck.view.feet[2] as f32];
+            let dir = eo_landmarks::access::dir_of(b.deck.view.heading_deg);
+            let u_axis = [dir[0] as f32, dir[1] as f32];
+            let v_axis = [-u_axis[1], u_axis[0]];
+            let portals = b
+                .openings
+                .iter()
+                .filter_map(|o| {
+                    let (mut u0, mut u1, mut v0, mut v1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+                    for p in &o.ring {
+                        let dx = p[0] as f32 - origin[0];
+                        let dz = p[1] as f32 - origin[1];
+                        let u = dx * u_axis[0] + dz * u_axis[1];
+                        let v = dx * v_axis[0] + dz * v_axis[1];
+                        u0 = u0.min(u);
+                        u1 = u1.max(u);
+                        v0 = v0.min(v);
+                        v1 = v1.max(v);
+                    }
+                    (u0 <= u1 && v0 <= v1).then_some(eo_render::sky::UndergroundPortal {
+                        u_min: u0,
+                        u_max: u1,
+                        v_min: v0,
+                        v_max: v1,
+                        top_y: o.top_y as f32,
+                        floor_y: o.floor_y as f32,
+                    })
+                })
+                .collect();
+            r.look.sky.set_enclosure(eo_render::sky::UndergroundEnclosure {
+                min: zone.min,
+                max: zone.max,
+                origin,
+                u_axis,
+                v_axis,
+                datum_y: zone.datum_y,
+                roof_y,
+                dropped_ceil_y,
+                concourse_floor_y: conc_y,
+                portals,
+            });
+        }
     }
     if let Some(meter) = world.house.as_ref().and_then(|h| h.interior_meter()) {
         r.look.enclosure_frame = meter.world_to_local();

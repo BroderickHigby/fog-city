@@ -2940,17 +2940,24 @@ impl Renderer {
     }
 
     fn update_with(&self, queue: &wgpu::Queue, cam: &Camera, occlusion: bool) {
+        let (prev_ug, ug) = self.look.sky.eval_underground(cam.eye, &frustum_planes(cam.view_proj()).map(|p| p.to_array()));
+        let eff_water_active = self.water_active() && !ug.below_street;
+        self.look.set_shadows_suppressed(ug.deep_enclosed);
         if !self.compact && self.look.options.water_optics && let Some(w) = self.water.get() {
             w.locate_fallback_dive(cam);
         }
         if let Some(c) = &self.counts {
             // a cut (the camera moved CUT_M or turned past CUT_COS since the last
             // update): recover bounds for the new view while read-backs catch up.
+            // Also recover when leaving `no_sky_portal` (underground roof cut lifted).
             let fwd = cam.forward();
             let writes = self.vis_writes() + self.occlusion.resets();
             let added = self.vis_added();
             let mut last = self.last_view.lock().unwrap();
-            if last.is_some_and(|(p, _, _)| p.eye.distance(cam.eye) > COUNT_CUT_M || p.forward().dot(fwd) < COUNT_CUT_COS) {
+            if (prev_ug.no_sky_portal && !ug.no_sky_portal)
+                || (prev_ug.deep_enclosed && !ug.deep_enclosed)
+                || last.is_some_and(|(p, _, _)| p.eye.distance(cam.eye) > COUNT_CUT_M || p.forward().dot(fwd) < COUNT_CUT_COS)
+            {
                 c.force_full();
             }
             // what changed since the last update (the motion-aware bounds).
@@ -3011,9 +3018,11 @@ impl Renderer {
         let cine_world = self.look.options.look.is_cinematic() && farshore::world_edge_on();
         // (and stands down for distance past `CINEMATIC_SEA_LOD_M`, the far terrain drawing the water then)
         let cine_fog_far = if cine_world { self.look.fog_far_in_use().min(water::CINEMATIC_SEA_LOD_M) } else { 0.0 };
-        if let Some(f) = self.farshore.get().filter(|_| self.farshore_active()) {
-            let skipped = cine_world && self.water_active() && water::sea_fogged(cam, cine_fog_far);
-            f.update(queue, cam, self.water_active() && !skipped, cine_world, skipped); // the far terrain's nodes and camera (jittered, as the city), and where the sea is drawn
+        if !ug.no_sky_portal
+            && let Some(f) = self.farshore.get().filter(|_| self.farshore_active())
+        {
+            let skipped = cine_world && eff_water_active && water::sea_fogged(cam, cine_fog_far);
+            f.update(queue, cam, eff_water_active && !skipped, cine_world, skipped); // the far terrain's nodes and camera (jittered, as the city), and where the sea is drawn
         }
         self.occlusion_frame.store(occlusion, std::sync::atomic::Ordering::Relaxed); // occlusion
         let vp = cam.view_proj();
@@ -3036,7 +3045,7 @@ impl Renderer {
             occ: [
                 occlusion as u32,
                 2 * self.object_count,
-                self.water_active() as u32,
+                (self.water_active() || ug.below_street) as u32,
                 match &self.class_pipelines {
                     None => 0,
                     Some(cp) if cp.special.is_some() => 2,
@@ -3044,8 +3053,9 @@ impl Renderer {
                 },
             ], // occlusion; z = the flat sea quad stands down; w = the city's classes split (1 = 3-class, 2 = 4-class with CITY_SPECIAL)
             // (the bounded draws) the guards: the widened frustum, the ring's reach, the near sphere, on.
+            // w: underground roof cutoff (0 = disabled; non-zero = reject objects with o.min.y > guard.w).
             wide: if self.bounded { frustum_planes(bounds::ViewKey::widened(cam).view_proj()).map(|p| p.to_array()) } else { [[0.0; 4]; 6] },
-            guard: [cam.far + ring_margin, bounds::NEAR_M, self.bounded as u32 as f32, 0.0],
+            guard: [cam.far + ring_margin, bounds::NEAR_M, self.bounded as u32 as f32, self.look.sky.underground_roof_cut_y()],
         };
         // (no multi-draw-indirect-count) the blocks of slots this frame's cull can fill.
         *self.frame_ranges.lock().unwrap() = self.ranges.as_ref().map(|r| {
@@ -3056,18 +3066,26 @@ impl Renderer {
             (opaque, blend)
         });
         if let Some(h) = self.hlod.get() {
-            h.update(queue, vp, planes, cam.eye); // the far layer's cull, the same camera
-            if self.bounded {
-                h.set_guard(queue, frustum_planes(bounds::ViewKey::widened(cam).view_proj()).map(|p| p.to_array()), cam.far + ring_margin);
+            h.set_counted_active(!ug.no_sky_portal);
+            if !ug.no_sky_portal {
+                h.update(queue, vp, planes, cam.eye); // the far layer's cull, the same camera
+                if self.bounded {
+                    h.set_guard(queue, frustum_planes(bounds::ViewKey::widened(cam).view_proj()).map(|p| p.to_array()), cam.far + ring_margin);
+                }
             }
         }
-        if let Some(l) = self.hlod_lights.get() {
+        if !ug.no_sky_portal
+            && let Some(l) = self.hlod_lights.get()
+        {
             l.update(queue, cam.fov_y_deg, self.look.render_size().1, true); // stage 3
         }
         if let Some(t) = self.hlod_trees.get() {
-            t.update(queue, true, vp, planes, cam.eye); // stage 4, its blocks culled with the same camera
-            if self.bounded {
-                t.set_guard(queue, frustum_planes(bounds::ViewKey::widened(cam).view_proj()).map(|p| p.to_array()), cam.far + ring_margin);
+            t.set_counted_active(!ug.no_sky_portal);
+            if !ug.no_sky_portal {
+                t.update(queue, true, vp, planes, cam.eye); // stage 4, its blocks culled with the same camera
+                if self.bounded {
+                    t.set_guard(queue, frustum_planes(bounds::ViewKey::widened(cam).view_proj()).map(|p| p.to_array()), cam.far + ring_margin);
+                }
             }
         }
         // A fixed afternoon sun from the south-west, for readability only.
@@ -3103,8 +3121,8 @@ impl Renderer {
             if cut && (l.far_shadows > 0 || l.probe_grid > 0) {
                 self.probe.restart_capture_at(probe_eye);
             }
-            self.probe.update(queue, probe_eye, self.look.time_of_day(), sky_up, probe_on && !grid, bytemuck::cast_ref(&frame));
-            self.probe_grid.update(self, queue, cam, bytemuck::cast_ref(&frame), probe_on, cut);
+            self.probe.update(queue, probe_eye, self.look.time_of_day(), sky_up, probe_on && !grid && !ug.no_sky_portal, bytemuck::cast_ref(&frame));
+            self.probe_grid.update(self, queue, cam, bytemuck::cast_ref(&frame), probe_on && !ug.below_street, cut);
             // (`--npc-hero`) the hero probe round the eye, and only while a hero is drawn (they stand within the live-pose
             // radius of it; without one nothing reads the probe). The eye moves smoothly where the
             // nearest hero jumps from one person to the next, which recaptured a face every frame.
@@ -3120,7 +3138,9 @@ impl Renderer {
         // the lighting additions' CPU side, before the look's uniform takes their `lx` rows.
         self.ambient.update(self, queue, cam);
         self.light_shadow.update(self, queue); // the lamp and headlight shadow maps' atlas and parameters (lighting)
-        self.far_shadow.update(self, queue, cam, frame.copy_step[0]); // the far sun shadow map's tile and rows (lighting)
+        if !ug.no_sky_portal {
+            self.far_shadow.update(self, queue, cam, frame.copy_step[0]); // the far sun shadow map's tile and rows (lighting)
+        }
         if let Some(s) = self.structures.get().filter(|s| s.has_bores()) {
             let bore = s.eye_bore_depth(cam.eye);
             self.look.sky.set_bore(bore, true); // a tunnel's bore (`--tunnels`): its exposure and lamps
@@ -3193,11 +3213,13 @@ impl Renderer {
         }
         if let Some(p) = self.props.get() {
             p.set_cc0_run(self.cc0.run_bits()); // the tree basins' soil scan
-            p.update(queue, cam, &self.look, occlusion && self.compact); // props
+            p.update_with_suppress(queue, cam, &self.look, occlusion && self.compact, ug.no_sky_portal); // props
         }
-        self.groundcover.update(queue, cam, &self.look, occlusion && self.compact, self.structures.get().map(|s| s.world()));
-        if let Some(hr) = &self.hybrid_rooms {
-            hr.update(queue, vp, cam.eye);
+        if !ug.no_sky_portal {
+            self.groundcover.update(queue, cam, &self.look, occlusion && self.compact, self.structures.get().map(|s| s.world()));
+            if let Some(hr) = &self.hybrid_rooms {
+                hr.update(queue, vp, cam.eye);
+            }
         }
         if let Some(w) = self.water.get() {
             // the grid, the clock, the gate, the uniforms (the probe as the mirror's fallback).
@@ -3212,16 +3234,17 @@ impl Renderer {
             let clock = if self.look.options.water_optics { self.look.sky.world_time() } else { 0.0 };
             w.set_south_reach(if cine_world { water::CINEMATIC_SOUTH_REACH_M } else { 0.0 }); // stage L5
             let fog_far = if cine_world { cine_fog_far } else { self.look.frame().aerial.far as f32 };
-            w.update_at_time(queue, cam, probe, self.water_active(), fog_far, clock, mapped_ocean);
+            w.update_at_time(queue, cam, probe, eff_water_active, fog_far, clock, mapped_ocean);
         }
         if let Some(s) = self.surf.get() {
             let swell_hs = self.water.get().and_then(|w| w.plan()).map(|p| p.state.swell.hs as f32).unwrap_or(1.8); // the swell's Hs scales the incoming surf
-            s.update(queue, cam, self.water_active(), 0.0, swell_hs); // the strips in view, their columns
+            s.update(queue, cam, eff_water_active, 0.0, swell_hs); // the strips in view, their columns
         }
         if let Some(s) = self.structures.get() {
             s.update(queue, cam); // grade-separated roads (their near level streams with the app's uploads)
         }
         if let Some(counts) = &self.counts {
+            let mut restored_shadow = false;
             counts.prepare_recovery(queue, |enc| {
                 // Without the depth test the city's opaque count bounds both
                 // partitions, even if all visibility changes in this frame.
@@ -3229,10 +3252,15 @@ impl Renderer {
                 conservative.occ[0] = 0;
                 queue.write_buffer(&self.cull_params_buf, 0, bytemuck::bytes_of(&conservative));
                 self.encode_cull(enc, false, None);
-                self.look.encode_shadow_cull(enc, self.look.encoded_shadow_mask() != 0, None);
-                self.far_shadow.encode_recovery_cull(self, enc); // the far sun shadow map's lists (lighting)
+                restored_shadow = self.look.encode_recovery_shadow_cull(queue, enc);
+                if !ug.no_sky_portal {
+                    self.far_shadow.encode_recovery_cull(self, enc); // the far sun shadow map's lists (lighting)
+                }
                 self.probe.encode_face_cull(enc, None);
             });
+            if restored_shadow {
+                self.look.restore_shadow_cull(queue);
+            }
         }
         queue.write_buffer(&self.cull_params_buf, 0, bytemuck::bytes_of(&params));
     }
@@ -3386,14 +3414,16 @@ impl Renderer {
     }
 
     fn encode_cull(&self, enc: &mut wgpu::CommandEncoder, occlusion: bool, ts: Option<(&wgpu::QuerySet, u32)>) {
+        let ug = self.look.sky.underground_frame();
         enc.clear_buffer(&self.counter_buf, 0, None);
         // (the bounded draws: the far layer's and the distant trees' bounds; a list not planned draws nothing)
         let fb = self.frame_bounds();
-        let hlod = self.hlod.get(); // hlod
+        let hlod = self.hlod.get().filter(|_| !ug.no_sky_portal); // hlod
         if let Some(h) = hlod {
             h.clear(enc, fb.map(|m| m.hlod.unwrap_or(0)));
         }
-        if let Some(t) = self.hlod_trees.get() {
+        let hlod_trees = self.hlod_trees.get().filter(|_| !ug.no_sky_portal);
+        if let Some(t) = hlod_trees {
             t.clear(enc, fb.map(|m| m.trees.unwrap_or(0))); // stage 4
         }
         let tw = ts.map(|(q, base)| wgpu::ComputePassTimestampWrites {
@@ -3416,7 +3446,7 @@ impl Renderer {
                 h.encode_cull(&mut pass, None);
             }
         }
-        if let Some(t) = self.hlod_trees.get() {
+        if let Some(t) = hlod_trees {
             if !occlusion {
                 t.encode_cull(&mut pass, None); // stage 4, the tree blocks
             }
@@ -3447,6 +3477,7 @@ impl Renderer {
         ids: Option<&wgpu::TextureView>,
         ts: Option<(&wgpu::QuerySet, u32)>,
     ) {
+        let ug = self.look.sky.underground_frame();
         if let Some(c) = &self.counts {
             if self.last_view.lock().unwrap().is_some_and(|(_, seen_w, seen_a)| seen_w != self.vis_writes() + self.occlusion.resets() || seen_a != self.vis_added()) {
                 c.relax(); // written since the update: no motion-aware bound this frame
@@ -3463,8 +3494,16 @@ impl Renderer {
         // sun shadow cull + depth passes; the city renders into the HDR
         // target (resolving MSAA into it) and post writes the output.
         // the ground cover's casters go into each refreshed cascade's pass (nothing attached: none).
-        self.look.encode_shadows_with(enc, &self.vertex_buf, &self.index_buf, ts, &|pass, c| self.groundcover.draw_shadow(pass, c, &self.look));
-        self.far_shadow.encode(enc, self, lts); // the far sun shadow map (lighting)
+        self.look.encode_shadows_with(enc, &self.vertex_buf, &self.index_buf, ts, &|pass, c| {
+            if !ug.no_sky_portal {
+                self.groundcover.draw_shadow(pass, c, &self.look);
+            }
+        });
+        if ug.no_sky_portal {
+            lighting::empty_span(enc, lts, lighting::Q_FAR_SHADOW, "far shadow (underground)");
+        } else {
+            self.far_shadow.encode(enc, self, lts); // the far sun shadow map (lighting)
+        }
         self.ambient.encode(enc, &self.look, lts); // the ambient volume's uploads (lighting)
         if let Some(a) = self.agents.get() {
             a.encode(enc, &self.look); // cull + LOD compute, casters into the refreshed cascades
@@ -3472,9 +3511,11 @@ impl Renderer {
         if let Some(p) = self.props.get() {
             p.encode_pre(enc, &self.look); // cascade cull + casters (and the camera cull with occlusion off)
         }
-        self.groundcover.encode_pre(enc, &self.look);
-        if let Some(hr) = &self.hybrid_rooms {
-            hr.encode_pre(enc, self.compact && self.occlusion_frame.load(std::sync::atomic::Ordering::Relaxed));
+        if !ug.no_sky_portal {
+            self.groundcover.encode_pre(enc, &self.look);
+            if let Some(hr) = &self.hybrid_rooms {
+                hr.encode_pre(enc, self.compact && self.occlusion_frame.load(std::sync::atomic::Ordering::Relaxed));
+            }
         }
         // the scene probe's face for this frame (after the shadows it is lit with).
         {
@@ -3565,7 +3606,7 @@ impl Renderer {
         let car_rt_bg = rt.as_ref().map(|(s, _, _)| s.bind_group());
         let active_blend = if use_blend_rt { self.blend_rt_pipeline.as_ref().unwrap() } else { &self.blend_pipeline };
         // the bridges' wire members over the resolved frame (single-sample depth only), not in the glass pass.
-        let wire_overlay = !self.debug_ids && depth.texture().sample_count() == 1 && self.landmarks.get().is_some_and(|l| l.overlay());
+        let wire_overlay = !ug.no_sky_portal && !self.debug_ids && depth.texture().sample_count() == 1 && self.landmarks.get().is_some_and(|l| l.overlay());
         // (`--taa-polish`) draw unjittered tent-CDF street + bridge wires onto non-history `post_hdr`
         // AFTER `sky-resolve` and BEFORE DoF / Motion Blur / `sky-bloom` (never touching `t.hist[parity]`).
         let post_resolve_wires = allow_scale && self.look.taa_polish_active() && self.look.sky.options().any_post();
@@ -3586,7 +3627,7 @@ impl Renderer {
         // late (newly visible objects, agents, the sky, the glass); off, one pass.
         let occlusion = self.compact && self.occlusion_frame.load(std::sync::atomic::Ordering::Relaxed);
         // with the water pass on, the glass is drawn after the water (its own pass below).
-        let water = self.water.get().filter(|_| self.water_active());
+        let water = self.water.get().filter(|_| self.water_active() && !ug.below_street);
         let water_on = water.is_some();
         // When single-sample with no debug_ids or visible surf strip (and not deferred to post-resolve
         // under `--taa-polish`), fold the overhead wires into the water pass (or `CityPart::Rest` /
@@ -3703,13 +3744,17 @@ impl Renderer {
             }
             for &(pipeline, offset, counter) in &lists {
                 if std::ptr::eq(pipeline, active_blend) {
-                    if let Some(h) = self.hlod.get() {
+                    if !ug.no_sky_portal
+                        && let Some(h) = self.hlod.get()
+                    {
                         // the far layer after the opaque city (the late pass with occlusion), before the sky.
                         h.draw(&mut pass, fb.map(|m| m.hlod.unwrap_or(0))); // (the bounded draws: its bound)
                         pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
                         pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
                     }
-                    if let Some(t) = self.hlod_trees.get() {
+                    if !ug.no_sky_portal
+                        && let Some(t) = self.hlod_trees.get()
+                    {
                         t.draw(&mut pass, fb.map(|m| m.trees.unwrap_or(0))); // stage 4, the distant trees (the bounded draws: their bound)
                     }
                     if let Some(p) = self.props.get() {
@@ -3718,13 +3763,15 @@ impl Renderer {
                         pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
                         pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
                     }
-                    if let Some(ocean) = self.ocean_life.get()
-                        && ocean.draw(&mut pass, &self.look) {
+                    if !ug.below_street
+                        && let Some(ocean) = self.ocean_life.get()
+                        && ocean.draw(&mut pass, &self.look)
+                    {
                         pass.set_bind_group(0, &draw_bg, &[]);
                         pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
                         pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
                     }
-                    if self.groundcover.draw(&mut pass, &self.look) {
+                    if !ug.no_sky_portal && self.groundcover.draw(&mut pass, &self.look) {
                         // the ground cover after the props; the city buffers again if it bound its own.
                         pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
                         pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
@@ -3735,13 +3782,17 @@ impl Renderer {
                         pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
                         pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
                     }
-                    if let Some(hr) = &self.hybrid_rooms {
+                    if !ug.no_sky_portal
+                        && let Some(hr) = &self.hybrid_rooms
+                    {
                         // (`--hybrid-rooms`) Tier A real 3D interior rooms after opaque city, ahead of sky & glass.
                         hr.draw(&mut pass, &draw_bg, &self.look);
                         pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
                         pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
                     }
-                    if let Some(f) = self.farshore.get().filter(|_| self.farshore_active()) {
+                    if !ug.no_sky_portal
+                        && let Some(f) = self.farshore.get().filter(|_| self.farshore_active())
+                    {
                         // the far terrain behind the city (its depth past the far plane), before the sky and the sea.
                         f.draw(&mut pass, &self.look);
                         pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
@@ -3753,7 +3804,9 @@ impl Renderer {
                     if water_on {
                         continue; // the glass after the water pass
                     }
-                    if let Some(l) = self.hlod_lights.get() {
+                    if !ug.no_sky_portal
+                        && let Some(l) = self.hlod_lights.get()
+                    {
                         // stage 3, the far lamps over the sky and the city (with water: after the water pass).
                         self.look.bind_main(&mut pass);
                         l.draw(&mut pass);
@@ -3824,20 +3877,28 @@ impl Renderer {
                     if let Some(p) = self.props.get() {
                         p.cull_camera(pass, hzb_bg); // the camera view against this frame's pyramid
                     }
-                    self.groundcover.cull_camera(pass, hzb_bg);
+                    if !ug.no_sky_portal {
+                        self.groundcover.cull_camera(pass, hzb_bg);
+                    }
                     if let Some(a) = self.agents.get() {
                         a.cull_camera(pass, hzb_bg); // moving agents against this frame's pyramid
                     }
-                    if let Some(hr) = &self.hybrid_rooms {
+                    if !ug.no_sky_portal
+                        && let Some(hr) = &self.hybrid_rooms
+                    {
                         hr.cull_camera(pass, hzb_bg); // (`--hybrid-rooms`) Tier A 3D rooms against this frame's pyramid
                     }
                     if let Some(w) = water {
                         w.cull_hzb(pass, hzb_bg); // the grid patches against this frame's pyramid
                     }
-                    if let Some(h) = self.hlod.get() {
+                    if !ug.no_sky_portal
+                        && let Some(h) = self.hlod.get()
+                    {
                         h.encode_cull(pass, Some(hzb_bg)); // the far cells against this frame's pyramid
                     }
-                    if let Some(t) = self.hlod_trees.get() {
+                    if !ug.no_sky_portal
+                        && let Some(t) = self.hlod_trees.get()
+                    {
                         t.encode_cull(pass, Some(hzb_bg)); // stage 4, the tree blocks against it too
                     }
                 });

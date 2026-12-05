@@ -1975,7 +1975,7 @@ impl PropsGpu {
                 });
             }
         }
-        let opts = crate::counted::EntryOptions { margin: 32, zero_cmds: false, recover_sync: false };
+        let opts = crate::counted::EntryOptions { margin: 32, zero_cmds: false, recover_sync: false, ..Default::default() };
         let _ = self.counted.set(counts.register_with("props", &self.list_counts, lists, opts));
     }
 
@@ -2089,6 +2089,20 @@ impl PropsGpu {
     /// The camera's uniforms (after the look's update). `occlusion`: whether
     /// this frame's camera view is culled in the occlusion pass (Hi-Z).
     pub fn update(&self, queue: &wgpu::Queue, cam: &Camera, look: &LookGpu, occlusion: bool) {
+        self.update_with_suppress(queue, cam, look, occlusion, false);
+    }
+
+    /// As [`Self::update`], optionally suppressing all exterior props/wires/shadow casters
+    /// when the camera is deep inside an enclosed underground station (`--no-underground-cull`).
+    pub fn update_with_suppress(&self, queue: &wgpu::Queue, cam: &Camera, look: &LookGpu, occlusion: bool, suppress: bool) {
+        if suppress {
+            self.cam_in_range.store(false, Ordering::Relaxed);
+            self.close_boats_in_range.store(false, Ordering::Relaxed);
+            self.shadow_in_range.store(false, Ordering::Relaxed);
+            self.wires_in_range.store(false, Ordering::Relaxed);
+            self.camera_late.store(occlusion, Ordering::Relaxed);
+            return;
+        }
         let vp = cam.view_proj();
         let planes = frustum_planes(vp).map(|p| p.to_array());
         // Conservative CPU AABB reject for props camera cull, shadow cascades and overhead wires:

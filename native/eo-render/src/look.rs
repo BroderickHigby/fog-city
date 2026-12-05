@@ -1335,6 +1335,15 @@ pub struct LookGpu {
     shadow_counters: wgpu::Buffer,
     /// The cascades' lists in the count emulation (counter word c, list c).
     shadow_lists: Option<crate::counted::CountedLists>,
+    /// Last normal frame's shadow cull params and all-cascade recovery cull params
+    /// (so `prepare_recovery` always measures all 3 cascades instead of zeroing unrefreshed ones).
+    shadow_cull_last: Mutex<Option<ShadowCullParams>>,
+    shadow_cull_recovery: Mutex<Option<ShadowCullParams>>,
+    /// Per-frame suppression of sun shadows when completely enclosed underground (`--no-underground-cull`).
+    shadows_suppressed: std::sync::atomic::AtomicBool,
+    /// True when the camera is deep inside `StationZone` (`weight >= 1.0`) so exposure is fixed and
+    /// the GPU scene meter pass + blocking readback are unnecessary.
+    station_fixed_exposure: std::sync::atomic::AtomicBool,
     /// the cascade planes and refresh mask the last `update` wrote for the shadow cull.
     shadow_planes: Mutex<([[f32; 4]; 18], u32)>,
     /// (fixed-slot lists) each cascade's slot ranges for this frame (`draw_ranges`, set by
@@ -4070,7 +4079,8 @@ impl LookGpu {
             let lists = (0..CASCADES as u32)
                 .map(|k| crate::counted::List { word: k, draws: shadow_draws.clone(), offset: k as u64 * n * crate::DRAW_ARGS_BYTES, stride: crate::DRAW_ARGS_BYTES, max: n as u32, floor: None })
                 .collect();
-            c.register("shadow", &shadow_counters, lists)
+            let opts = crate::counted::EntryOptions { min_window: REFRESH_SCHEDULE.len(), ..Default::default() };
+            c.register_with("shadow", &shadow_counters, lists, opts)
         });
         let (shadow_layers, shadow_array, shadow_bytes) = shadow_texture(device, options.shadow_map);
         let cmp_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -4406,6 +4416,10 @@ impl LookGpu {
             shadow_draws,
             shadow_counters,
             shadow_lists,
+            shadow_cull_last: Mutex::new(None),
+            shadow_cull_recovery: Mutex::new(None),
+            shadows_suppressed: std::sync::atomic::AtomicBool::new(false),
+            station_fixed_exposure: std::sync::atomic::AtomicBool::new(false),
             shadow_planes: Mutex::new(([[0.0; 4]; 18], 0)),
             shadow_ranges: Mutex::new(None),
             shadow_bounds: Mutex::new(None),
@@ -5475,7 +5489,10 @@ impl LookGpu {
             far: cam.far as f64,
         };
         let fitted = shadow::fit_cascades(&cc, f.key_dir, self.options.shadow_map);
-        let shadows_on = self.options.shadows && f.shadow_strength > 0.0;
+        let shadows_on = self.shadows_active();
+        if let Some(sl) = &self.shadow_lists {
+            sl.set_active(shadows_on);
+        }
         // Which cascades the coming encode refreshes; the others keep the box
         // their depth map was rendered with (committed in `encode_shadows`).
         let mut st = self.state.lock().unwrap();
@@ -5518,18 +5535,24 @@ impl LookGpu {
         drop(st);
         // the sky passes' uniform (unjittered camera) and the exposure, adapted.
         let out_size = self.post.lock().unwrap().as_ref().map(|t| t.size).unwrap_or((1920, 1080));
+        let station_fixed = self.sky.station_full_exposure(cam.eye);
+        self.station_fixed_exposure.store(station_fixed, std::sync::atomic::Ordering::Relaxed);
         let exposure = match terms {
             Some(t) => {
                 let _span = crate::hitch::span(crate::hitch::Phase::SkyUpdate);
                 // the scene meter's reading of a fixed frame back, whatever the GPU's lag
-                // (`--no-scene-meter`: the dome estimate)
-                let scene = if self.scene_meter_active() {
+                // (`--no-scene-meter`: the dome estimate). Deep inside `StationZone` (`weight >= 1.0`),
+                // exposure is fixed to the station's baked value, so never block waiting on the GPU.
+                let scene = if self.scene_meter_active() && !station_fixed {
                     let need = self.sky.meter_reading_frame();
                     self.meter.poll(&self.device, need);
                     *self.meter_prior.lock().unwrap() = t.exposure_target;
                     self.meter.set_prior_v2(queue, t.exposure_target, self.sky.options().auto_exposure_v2);
                     Some((self.meter.reading(need), self.display_shoulder()))
                 } else {
+                    if self.scene_meter_active() {
+                        self.meter.poll_nonblocking(&self.device);
+                    }
                     None
                 };
                 // the camera without this frame's temporal sample (its lens shift, the house's
@@ -5560,7 +5583,7 @@ impl LookGpu {
                     daylight.as_deref().map(std::borrow::Cow::Borrowed)
                 };
                 let e = self.sky.update(queue, &unjittered, &f, &t, out_size, self.sky_depth_ok.load(std::sync::atomic::Ordering::Relaxed), sky_daylight.as_deref(), scene, source_lens);
-                if self.scene_meter_active() {
+                if self.scene_meter_active() && !station_fixed {
                     // the first frame of a new view must be metered (a free readback slot)
                     self.meter.ensure_free(&self.device, self.sky.meter_snap_pending().is_some());
                 }
@@ -5698,12 +5721,14 @@ impl LookGpu {
                 // the occlusion's additions that run: bit 0 (`--sun-bounce`) the gather (it reads
                 // ring 1 of the far sun map, in the occlusion pass), bit 1 (`--ao-albedo`) the albedo's multi-bounce,
                 // bit 2 (`--occluder-light`) the light of what hides the sky, bit 3 (`--sky-vis`) the canyon-scale sky visibility,
-                // bit 4 (`--sun-bounce-reach`) the sun bounce's disc out to its reach.
+                // bit 4 (`--sun-bounce-reach`) the sun bounce's disc out to its reach,
+                // bit 5 (`--no-underground-cull`) z-only fast path inside enclosed baked stations (`sky_ssr` keeps exact `lk_ao_z`).
                 (if self.ao_sun && self.options.sun_bounce && self.options.ao && self.options.lighting.far_shadows > 0 { 1.0 } else { 0.0 })
                     + if self.options.ao_albedo { 2.0 } else { 0.0 }
                     + if self.options.occluder_light { 4.0 } else { 0.0 }
                     + if self.sky.options().sky_vis { 8.0 } else { 0.0 }
-                    + if self.options.sun_bounce_reach { 16.0 } else { 0.0 },
+                    + if self.options.sun_bounce_reach { 16.0 } else { 0.0 }
+                    + if self.sky.underground_frame().deep_enclosed { 32.0 } else { 0.0 },
             ],
             field: {
                 // makeGroundField's practicals ramps on the sun's altitude (dry, model exposure 1).
@@ -5853,6 +5878,17 @@ impl LookGpu {
             wide,
             wide_z,
         };
+        let mut recovery_planes = [[0f32; 4]; 18];
+        for (c, cas) in fitted.iter().enumerate() {
+            recovery_planes[c * 6..c * 6 + 6].copy_from_slice(&cas.planes);
+        }
+        let p_recovery = ShadowCullParams {
+            planes: recovery_planes,
+            mask: (1u32 << CASCADES) - 1,
+            ..p
+        };
+        *self.shadow_cull_last.lock().unwrap() = Some(p);
+        *self.shadow_cull_recovery.lock().unwrap() = Some(p_recovery);
         queue.write_buffer(&self.cull_buf, 0, bytemuck::bytes_of(&p));
         *self.shadow_planes.lock().unwrap() = (planes, mask);
         *self.shadow_ranges.lock().unwrap() = None; // the renderer sets this update's (draw_ranges)
@@ -5867,8 +5903,40 @@ impl LookGpu {
         }
     }
 
+    /// Suppress or re-enable sun shadow cascades for the current frame (used deep underground
+    /// inside an enclosed station box; `--no-underground-cull` disables suppression).
+    pub(crate) fn set_shadows_suppressed(&self, suppressed: bool) {
+        let prev = self.shadows_suppressed.swap(suppressed, std::sync::atomic::Ordering::Relaxed);
+        if prev && !suppressed {
+            self.state.lock().unwrap().force_all = true;
+        }
+    }
+
     fn shadows_active(&self) -> bool {
-        self.options.shadows && self.frame().shadow_strength > 0.0
+        !self.shadows_suppressed.load(std::sync::atomic::Ordering::Relaxed) && self.options.shadows && self.frame().shadow_strength > 0.0
+    }
+
+    /// Recovery shadow cull for `Counts::prepare_recovery`: always culls ALL 3 fitted cascades
+    /// (`mask = 0b111`) so staggered refresh never records 0 for an unrefreshed cascade and
+    /// triggers a 4-frame overflow/recovery loop. Returns true if `restore_shadow_cull` must
+    /// restore this frame's staggered params after `prepare_recovery` finishes.
+    pub(crate) fn encode_recovery_shadow_cull(&self, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder) -> bool {
+        if !self.shadows_active() {
+            return false;
+        }
+        let Some(p_rec) = *self.shadow_cull_recovery.lock().unwrap() else {
+            return false;
+        };
+        queue.write_buffer(&self.cull_buf, 0, bytemuck::bytes_of(&p_rec));
+        self.encode_shadow_cull(enc, true, None);
+        true
+    }
+
+    /// Restore this frame's staggered shadow cull params after `prepare_recovery` completes.
+    pub(crate) fn restore_shadow_cull(&self, queue: &wgpu::Queue) {
+        if let Some(p) = *self.shadow_cull_last.lock().unwrap() {
+            queue.write_buffer(&self.cull_buf, 0, bytemuck::bytes_of(&p));
+        }
     }
 
     /// How far the eye may move before the shadow lists' ring guard is stale
@@ -6274,7 +6342,7 @@ impl LookGpu {
     ) {
         let p = self.post.lock().unwrap();
         let t = p.as_ref().expect("hdr_target before encode_post");
-        if self.scene_meter_active() {
+        if self.scene_meter_active() && !self.station_fixed_exposure.load(std::sync::atomic::Ordering::Relaxed) {
             // the scene meter reads the frame post reads, before post
             let src = self.post_source.load(std::sync::atomic::Ordering::Relaxed) as usize;
             let prior = *self.meter_prior.lock().unwrap();
