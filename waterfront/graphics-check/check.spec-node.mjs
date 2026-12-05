@@ -49,6 +49,8 @@ test('the browser is recognised from its user agent, Chromium cousins first', ()
 
 test('each browser gets its own steps to turn graphics on', () => {
   assert.equal(graphicsHelp('chrome').address, 'chrome://settings/system');
+  assert.equal(graphicsHelp('chrome').toggle, 'Use graphics acceleration when available');
+  assert.match(graphicsHelp('chrome').intro, /Chrome has its 3D graphics switched off/);
   assert.match(graphicsHelp('chrome').steps.join(' '), /Use graphics acceleration when available/);
   assert.equal(graphicsHelp('edge').address, 'edge://settings/system');
   assert.match(graphicsHelp('firefox').steps.join(' '), /Use hardware acceleration when available/);
