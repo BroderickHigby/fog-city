@@ -738,7 +738,16 @@ fn race(sim: &mut Sim) -> Result<()> {
         sim.note(&format!("UPSTREAM the car moved {creep:.2} m/s on the grid with its brakes held: shoved by another car (the street's traffic runs into the grid; see the grid log lines)"));
     }
     sim.check("Go", phase() == Phase::Racing, format!("{:?}", phase()));
+    // the other modes wait for the race (modes.rs busy): U and I are refused with a line
+    sim.key(KeyCode::KeyU);
+    sim.key(KeyCode::KeyI);
     sim.render(None)?;
+    let ride_along = fare_money(sim).2;
+    sim.check(
+        "no fare and no Ride Along while racing (U, I refused)",
+        !ride_along && sim.texts_have("Not now: you are racing Dax"),
+        format!("Ride Along {ride_along}, refusal shown {}", sim.texts_have("Not now: you are racing Dax")),
+    );
     if hud().go {
         sim.shot("go")?;
     }
@@ -840,6 +849,8 @@ fn race(sim: &mut Sim) -> Result<()> {
         return Ok(());
     };
     let drawn = sim.texts_have("Place") && sim.texts_have("Stake");
+    let fare = fare_now(sim).is_some();
+    sim.check("no fare was booked during the race", !fare, format!("a fare on at the result: {fare}"));
     sim.check("the result card", drawn && h.phase == Phase::Result, format!("{r:?}"));
     sim.check("a place in the field", (1..=h.field).contains(&r.place), format!("{} of {}", r.place, h.field));
     sim.check("the stake follows the winner", r.stake_cents == if r.winner == eo_race::rules::Who::Player { eo_race::rules::STAKE_CENTS } else { -eo_race::rules::STAKE_CENTS }, format!("stake {} cents, winner {:?}", r.stake_cents, r.winner));
@@ -1034,6 +1045,8 @@ const CAR_LENGTH_M: f64 = 4.5;
 const MIN_GAP_M: f64 = 1.0;
 /// It came up behind a car ahead: a bumper gap under this (m).
 const FOLLOWED_M: f64 = 8.0;
+/// A gap that drops this much in one step is a car cutting in (m).
+const CUT_IN_M: f64 = 0.5;
 
 fn ride_along(sim: &mut Sim) -> Result<()> {
     use eo_fares::journey::Phase;
@@ -1054,6 +1067,7 @@ fn ride_along(sim: &mut Sim) -> Result<()> {
     // (a car put back round the cab) is the restart's, not the gap keeper's
     let (mut damage, mut excused, mut last_damage) = (0i64, 0i64, 0i64);
     let (mut unjams_seen, mut settle_until) = (sim.unjams, 0usize);
+    let (mut prev_ahead, mut min_gap_at) = (f64::MAX, (0.0f64, 0.0f64));
     let t0 = sim.steps;
     while sim.steps - t0 < (360.0 / DT) as usize {
         sim.step(StepInput::default())?;
@@ -1069,17 +1083,26 @@ fn ride_along(sim: &mut Sim) -> Result<()> {
             settle_until = sim.steps + (2.0 / DT) as usize;
         }
         let closing = sim.car().is_some_and(|c| c.speed > 1.0) && sim.steps >= settle_until;
-        if let (Some(c), Some(rt), true) = (sim.car(), sim.sh.agents.as_ref(), on_trip && closing) {
+        // the nearest car ahead in the cab's path this step (bumper gap, m); a gap
+        // that drops by more than CUT_IN_M in one step is a car that pulled in or
+        // crossed in front, not one the cab closed on
+        let mut ahead = f64::MAX;
+        if let (Some(c), Some(rt), true) = (sim.car(), sim.sh.agents.as_ref(), on_trip) {
             let (fx, fz) = (c.yaw.sin(), c.yaw.cos());
             for a in rt.snapshot().iter() {
                 let (dx, dz) = (f64::from(a.pos[0]) - c.x, f64::from(a.pos[2]) - c.z);
                 let along = dx * fx + dz * fz;
                 // (centre to centre less a car length, as the gap keeper reads it)
-                if along > 1.0 && along < 20.0 && (dx * fz - dz * fx).abs() < 1.7 && along - CAR_LENGTH_M < min_gap.0 {
-                    min_gap = (along - CAR_LENGTH_M, c.x, c.z);
+                if along > 1.0 && along < 20.0 && (dx * fz - dz * fx).abs() < 1.7 {
+                    ahead = ahead.min(along - CAR_LENGTH_M);
                 }
             }
+            if closing && ahead < min_gap.0 && prev_ahead - ahead < CUT_IN_M {
+                min_gap = (ahead, c.x, c.z);
+                min_gap_at = (sim.steps as f64 * DT, c.speed);
+            }
         }
+        prev_ahead = ahead;
         let d = fare_now(sim).map_or(0, |f| f.1.damage_cents);
         if d > last_damage {
             if sim.steps < settle_until {
@@ -1096,7 +1119,12 @@ fn ride_along(sim: &mut Sim) -> Result<()> {
             sim.note(&format!("ride along: {:?} rider {:?}, {:.0} m metered, {:.0} s left, {:.0} s overdue, damage {} cents ({:?}), quote {} cents", f.1.phase, f.2, f.1.metres, f.1.left, f.1.overdue, f.1.damage_cents, f.1.last_fault, f.1.quote_cents));
         }
         if !offer_shot && now.is_some() {
+            // the race waits for the fare (modes.rs busy): T (start a race now) is refused with a line
+            sim.key(KeyCode::KeyT);
             sim.render(None)?;
+            let phase = sim.mode::<crate::race::Race>().map(|r| r.sim_shared().lock().unwrap_or_else(|e| e.into_inner()).session.rules.phase);
+            let refused = sim.texts_have("Not now: Ride Along is driving the cab");
+            sim.check("no race while Ride Along drives a fare (T refused)", phase == Some(eo_race::rules::Phase::Idle) && refused, format!("race phase {phase:?}, refusal shown {refused}"));
             sim.shot("ride-along-booked")?;
             offer_shot = true;
             if let Some(f) = &now {
@@ -1136,7 +1164,7 @@ fn ride_along(sim: &mut Sim) -> Result<()> {
     // the gap keeper: up behind the traffic, never into it
     if sim.sh.agents.is_some() {
         sim.check("Ride Along came up behind a car ahead", min_gap.0 < FOLLOWED_M, format!("the least gap to a car ahead {:.1} m", min_gap.0));
-        sim.check("Ride Along keeps a gap to the car ahead, no contact", min_gap.0 >= MIN_GAP_M && damage == 0, format!("least bumper gap {:.2} m at ({:.0}, {:.0}) (at least {MIN_GAP_M} m), damage {damage} cents ({excused} cents just after a traffic restart, not counted)", min_gap.0, min_gap.1, min_gap.2));
+        sim.check("Ride Along keeps a gap to the car ahead, no contact", min_gap.0 >= MIN_GAP_M && damage == 0, format!("least bumper gap {:.2} m at ({:.0}, {:.0}), {:.1} s, cab {:.1} m/s (at least {MIN_GAP_M} m), damage {damage} cents ({excused} cents just after a traffic restart, not counted)", min_gap.0, min_gap.1, min_gap.2, min_gap_at.0, min_gap_at.1));
     }
     if on {
         sim.key(KeyCode::KeyI);
@@ -1220,6 +1248,13 @@ fn city_map(sim: &mut Sim) -> Result<()> {
     sim.step(StepInput::default())?;
     let (open, _, _, _, _, driving_itself, note) = map_state(sim);
     sim.check("Drive there closes the map and drives", pressed && !open && driving_itself, format!("note {note:?}"));
+    // the fares wait for Drive there (modes.rs busy): U is refused with a line
+    sim.key(KeyCode::KeyU);
+    sim.step(StepInput::default())?;
+    sim.render(None)?;
+    let refused = sim.texts_have("Not now: Drive there is driving the car");
+    let fare = fare_now(sim).is_some();
+    sim.check("no fare while Drive there drives (U refused)", refused && !fare, format!("refusal shown {refused}, a fare on {fare}"));
     let mut hud_shot = false;
     let mut turn_seen = false;
     let mut arrived_note = false;
