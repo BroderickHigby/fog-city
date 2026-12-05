@@ -24,6 +24,7 @@ eo-sky = { path = "../eo-sky" } # sky
 eo-street = { path = "../eo-street" }
 eo-structures = { path = "../eo-structures" } # structures: grade-separated roads (`--structures`)
 eo-ui = { path = "../eo-ui" }
+eo-race = { path = "../eo-race" } # city map: the street graph and the line (router.rs, route.rs)
 eo-water = { path = "../eo-water" } # water
 eo-landmarks = { path = "../eo-landmarks" } # landmarks
 eo-hills = { path = "../eo-hills" } # the hill builder's planting map (props/vegetation.rs)
