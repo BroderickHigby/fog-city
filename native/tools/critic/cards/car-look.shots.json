@@ -1,0 +1,121 @@
+[
+  {
+    "name": "car-a-1000",
+    "time_of_day": 10,
+    "weather": "clear",
+    "eye": [
+      -176,
+      17.0,
+      1960
+    ],
+    "look_at": [
+      -183,
+      16.0,
+      1935
+    ],
+    "fov": 50,
+    "what": "Valencia St near 19th St: a white pickup and moving cars at 3-8 m, 10:00 clear"
+  },
+  {
+    "name": "car-b-1000",
+    "time_of_day": 10,
+    "weather": "clear",
+    "eye": [
+      -174,
+      17.0,
+      1975
+    ],
+    "look_at": [
+      -182,
+      16.0,
+      1950
+    ],
+    "fov": 50,
+    "what": "Valencia St at 19th St: a white sedan in the crossing, parked cars behind, 10:00 clear"
+  },
+  {
+    "name": "car-c-1000",
+    "time_of_day": 10,
+    "weather": "clear",
+    "eye": [
+      -176,
+      17.0,
+      1925
+    ],
+    "look_at": [
+      -183,
+      16.0,
+      1905
+    ],
+    "fov": 50,
+    "what": "Valencia St: silver and dark parked cars, traffic ahead, 10:00 clear"
+  },
+  {
+    "name": "car-d-1000",
+    "time_of_day": 10,
+    "weather": "clear",
+    "eye": [
+      -180,
+      17.0,
+      1915
+    ],
+    "look_at": [
+      -184,
+      16.3,
+      1903
+    ],
+    "fov": 50,
+    "what": "Valencia St: a dark parked car's side glass and paint at about 4 m, 10:00 clear"
+  },
+  {
+    "name": "car-b-1730",
+    "time_of_day": 17.5,
+    "weather": "clear",
+    "eye": [
+      -174,
+      17.0,
+      1975
+    ],
+    "look_at": [
+      -182,
+      16.0,
+      1950
+    ],
+    "fov": 50,
+    "what": "As car-b at 17:30 clear"
+  },
+  {
+    "name": "car-c-1730",
+    "time_of_day": 17.5,
+    "weather": "clear",
+    "eye": [
+      -176,
+      17.0,
+      1925
+    ],
+    "look_at": [
+      -183,
+      16.0,
+      1905
+    ],
+    "fov": 50,
+    "what": "As car-c at 17:30 clear"
+  },
+  {
+    "name": "car-a-overcast",
+    "time_of_day": 12,
+    "weather": "overcast",
+    "eye": [
+      -176,
+      17.0,
+      1960
+    ],
+    "look_at": [
+      -183,
+      16.0,
+      1935
+    ],
+    "fov": 50,
+    "what": "As car-a at noon, overcast"
+  }
+]

@@ -1,0 +1,39 @@
+[
+ {
+  "name": "car-shadow-flicker",
+  "seconds": 4,
+  "fps": 60,
+  "time_of_day": 10,
+  "fov": 50,
+  "weather": "clear",
+  "keys": [
+   {
+    "t": 0,
+    "eye": [
+     -181,
+     17.0,
+     1930
+    ],
+    "look_at": [
+     -174,
+     16.0,
+     1905
+    ]
+   },
+   {
+    "t": 4,
+    "eye": [
+     -181,
+     17.0,
+     1930
+    ],
+    "look_at": [
+     -174,
+     16.0,
+     1905
+    ]
+   }
+  ],
+  "what": "Fixed camera on Valencia St at 10:00, clear: traffic passes 25-60 m out. A moving car past the near shadow cascade showed its body flash dark every 4th frame."
+ }
+]
