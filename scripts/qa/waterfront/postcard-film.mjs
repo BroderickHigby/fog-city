@@ -6,6 +6,7 @@
 // 1/fps a frame, so water, trees, traffic and people move as in real play.
 //
 //   node scripts/qa/waterfront/postcard-film.mjs --url http://127.0.0.1:<port>/waterfront/ --out <dir>
+//        [--fov-scale 1.6 (a portrait --size 1080x1920 wants a wider vertical field)]
 //        [--only id,id] [--frames 48] [--fps 30] [--size 1920x1080] [--quality cinema] [--plan <file>]
 //
 // Writes <out>/<id>/0000.jpg ... and <out>/film.json. Each view's frames encode with
@@ -66,7 +67,8 @@ async function filmView(context, url, view, plan, opts, log) {
   const t0 = Date.now();
   try {
     const v = { ...view, weather: plan.weather ?? view.weather, params: { ...(view.params ?? {}), quality: opts.quality, texGate: '0', ...(plan.params ?? {}) } };
-    const moves = Array.from({ length: opts.frames }, (_, f) => poseAt(view.pose, plan.move, plan.amount ?? null, opts.frames > 1 ? f / (opts.frames - 1) : 0.5));
+    const base = opts.fovScale !== 1 ? [...view.pose.slice(0, 6), Math.min(100, view.pose[6] * opts.fovScale)] : view.pose;
+    const moves = Array.from({ length: opts.frames }, (_, f) => poseAt(base, plan.move, plan.amount ?? null, opts.frames > 1 ? f / (opts.frames - 1) : 0.5));
     await page.goto(viewUrl(url, { ...v, pose: moves[0] }, true), { timeout: 120000 });
     await page.waitForFunction(() => window.__waterfront?.info().mode === 'intro', null, { timeout: 120000 });
     await page.addStyleTag({ content: 'body > :not(#world) { visibility:hidden!important }' });
@@ -94,7 +96,7 @@ async function filmView(context, url, view, plan, opts, log) {
   } finally { await page.close().catch(() => {}); }
 }
 
-export async function film({ url, out, only = null, frames = 48, fps = 30, size = '1920x1080', quality = 'cinema', planFile = path.join(HERE, 'postcard-film.json'), jobs = 1, root = process.cwd(), log = console.log }) {
+export async function film({ url, out, only = null, frames = 48, fps = 30, size = '1920x1080', quality = 'cinema', planFile = path.join(HERE, 'postcard-film.json'), jobs = 1, fovScale = 1, root = process.cwd(), log = console.log }) {
   const views = new Map(JSON.parse(await readFile(path.join(HERE, 'postcards.json'), 'utf8')).map((v) => [v.id, v]));
   let plan = JSON.parse(await readFile(planFile, 'utf8'));
   if (only) plan = plan.filter((p) => only.includes(p.id));
@@ -109,7 +111,7 @@ export async function film({ url, out, only = null, frames = 48, fps = 30, size 
   const line = (id, r) => log(`${String(Math.round((Date.now() - t0) / 1000)).padStart(5)} s  ${id.padEnd(28)} ${r.ok ? `${frames} frames in ${(r.ms / 1000).toFixed(0)} s${r.unsettled ? ' (not settled)' : ''}${r.errors.length ? ' ' + r.errors.length + ' errors' : ''}` : 'FAILED ' + r.error}`);
   try {
     const queue = plan.filter((p) => { if (!views.has(p.id)) { log('no postcard view named ' + p.id); return false; } return true; });
-    const worker = async () => { while (queue.length) { const p = queue.shift(); results[p.id] = await filmView(context, url, views.get(p.id), p, { out, frames, fps, quality }, line); } };
+    const worker = async () => { while (queue.length) { const p = queue.shift(); results[p.id] = await filmView(context, url, views.get(p.id), p, { out, frames, fps, quality, fovScale }, line); } };
     await Promise.all(Array.from({ length: Math.max(1, jobs) }, worker));
   } finally { await browser.close(); }
   const manifest = { url, size, frames, fps, quality, browser: undefined, filmedAt: new Date().toISOString(), seconds: +((Date.now() - t0) / 1000).toFixed(1), plan, results };
@@ -123,7 +125,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   const url = opt('url'); const out = opt('out');
   if (!url || !out) { console.error('usage: postcard-film.mjs --url <game url> --out <dir> [--only a,b] [--frames 48] [--size 1920x1080] [--quality cinema] [--jobs 1]'); process.exit(2); }
   const m = await film({ url, out: path.resolve(out), only: opt('only')?.split(',') ?? null, frames: +opt('frames', 48), fps: +opt('fps', 30), size: opt('size', '1920x1080'),
-    quality: opt('quality', 'cinema'), planFile: opt('plan') ? path.resolve(opt('plan')) : undefined, jobs: +opt('jobs', 1) });
+    quality: opt('quality', 'cinema'), planFile: opt('plan') ? path.resolve(opt('plan')) : undefined, jobs: +opt('jobs', 1), fovScale: +opt('fov-scale', 1) });
   const failed = Object.entries(m.results).filter(([, r]) => !r.ok).map(([id]) => id);
   console.log(`filmed ${Object.keys(m.results).length - failed.length} views in ${m.seconds} s${failed.length ? '; failed: ' + failed.join(', ') : ''}`);
   process.exit(failed.length ? 1 : 0);
