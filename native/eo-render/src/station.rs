@@ -99,6 +99,62 @@ impl StationTextureExtra {
     };
 }
 
+/// Sign/poster GPU array dimensions (power-of-2 on both axes for exact hardware mipmaps):
+/// - Portrait 2:3 slices (`1024x1536`) upload upright (`rot90 = false`).
+/// - Landscape 4:1 slices (`2048x512`) upload transposed (`rot90 = true`), keeping full 2048 px
+///   horizontal sharpness across BART/Muni wayfinding & LED dot-matrix text with zero mip bleed.
+pub const SIGN_TEX_W: u32 = 1024;
+pub const SIGN_TEX_H: u32 = 2048;
+
+/// Shading category of a UV0-mapped station sign or backlit ad poster (matches draw.wgsl `ST_SIGN_*`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum SignKind {
+    /// Backlit transit ad lightbox (acrylic glazing + subtle internal fluorescent diffuser falloff).
+    Poster = 0,
+    /// Backlit polycarbonate BART / Muni hanging wayfinding sign.
+    Wayfinding = 1,
+    /// Smoked-acrylic overhead dot-matrix LED train arrival display.
+    Led = 2,
+    /// Ambient-lit architectural enamel/aluminum graphic plate (Emergency Call Box).
+    Plaque = 3,
+}
+
+impl SignKind {
+    pub fn default_emissive(self) -> f32 {
+        match self {
+            Self::Poster => 1.35,
+            Self::Wayfinding => 1.55,
+            Self::Led => 3.20,
+            Self::Plaque => 0.0,
+        }
+    }
+}
+
+/// One decoded sign or backlit poster image ready to upload into the station's `st_signs` texture array.
+#[derive(Clone, Debug)]
+pub struct StationSignSlice {
+    /// Material index in `MaterialTable` that renders this sign/poster.
+    pub material: u32,
+    /// Shading model (`Poster`, `Wayfinding`, `Led`, `Plaque`).
+    pub kind: SignKind,
+    /// Emissive radiance multiplier.
+    pub emissive: f32,
+    /// Source PNG dimensions (pixels).
+    pub width: u32,
+    pub height: u32,
+    /// Raw sRGB RGBA8 pixels, top-left origin (`width * height * 4` bytes).
+    pub rgba: Vec<u8>,
+}
+
+impl StationSignSlice {
+    /// Landscape signs (`width > height`) upload transposed into `1024x2048` so their wide text
+    /// axis gets the full 2048 px dimension without horizontal downsampling.
+    pub fn rot90(&self) -> bool {
+        self.width > self.height
+    }
+}
+
 struct Table {
     /// The station's axis in plan (x, z), a unit vector: its textures run along it, across it and up.
     axis: [f32; 2],
@@ -110,9 +166,10 @@ struct State {
     table: Option<Table>,
     layout: Option<StationLayout>,
     extras: Vec<StationTextureExtra>,
+    signs: Vec<StationSignSlice>,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { table: None, layout: None, extras: Vec::new() });
+static STATE: Mutex<State> = Mutex::new(State { table: None, layout: None, extras: Vec::new(), signs: Vec::new() });
 
 /// Set the station's textures (eo-app, with the station's art loaded): before the city's shaders are made.
 pub fn set_textures(axis: [f32; 2], textures: Vec<StationTexture>) {
@@ -126,6 +183,17 @@ pub fn clear_textures() {
     s.extras.clear();
 }
 
+/// Register the station's high-resolution UV0 sign & backlit poster slices (`eo-app` `Station::load`,
+/// before shaders compile and GPU resources are uploaded).
+pub fn set_signs(signs: Vec<StationSignSlice>) {
+    STATE.lock().unwrap().signs = signs;
+}
+
+/// Clear any previously registered station sign slices (e.g. `--no-station-textures`).
+pub fn clear_signs() {
+    STATE.lock().unwrap().signs.clear();
+}
+
 /// Set the station's architectural layout constants (eo-app `Station::load`, before shaders compile).
 pub fn set_layout(layout: StationLayout) {
     STATE.lock().unwrap().layout = Some(layout);
@@ -134,6 +202,203 @@ pub fn set_layout(layout: StationLayout) {
 /// Set optional per-material recipe overrides resolved alongside [`set_textures`].
 pub fn set_extras(extras: Vec<StationTextureExtra>) {
     STATE.lock().unwrap().extras = extras;
+}
+
+fn srgb_to_lin_lut() -> [f32; 256] {
+    let mut lut = [0.0f32; 256];
+    for (i, slot) in lut.iter_mut().enumerate() {
+        let s = i as f32 / 255.0;
+        *slot = if s <= 0.04045 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) };
+    }
+    lut
+}
+
+fn lin_to_srgb_lut() -> [u8; 4096] {
+    let mut lut = [0u8; 4096];
+    for (i, slot) in lut.iter_mut().enumerate() {
+        let l = i as f32 / 4095.0;
+        let s = if l <= 0.003_130_8 { l * 12.92 } else { 1.055 * l.powf(1.0 / 2.4) - 0.055 };
+        *slot = (s.clamp(0.0, 1.0) * 255.0).round() as u8;
+    }
+    lut
+}
+
+#[inline]
+fn encode_srgb(l: f32, lut: &[u8; 4096]) -> u8 {
+    lut[(l.clamp(0.0, 1.0) * 4095.0).round() as usize]
+}
+
+/// Resample one sign slice into `(dst_w, dst_h)` in linear light (transposing landscape images when
+/// `rot90` is true so `uv_tex = uv.yx` samples upright) and build its full power-of-2 mip chain.
+fn build_sign_mips(slice: &StationSignSlice, dst_w: u32, dst_h: u32, s2l: &[f32; 256], l2s: &[u8; 4096]) -> Vec<(u32, u32, Vec<u8>)> {
+    let sw = slice.width.max(1) as usize;
+    let sh = slice.height.max(1) as usize;
+    let dw = dst_w as usize;
+    let dh = dst_h as usize;
+    let rot90 = slice.rot90();
+    let src = &slice.rgba;
+    // Decode source once to linear RGBA f32 so bilinear resampling is physically accurate on sRGB text & LEDs.
+    let mut src_lin = vec![[0.0f32; 4]; sw * sh];
+    for (i, px) in src.chunks_exact(4).take(sw * sh).enumerate() {
+        src_lin[i] = [s2l[px[0] as usize], s2l[px[1] as usize], s2l[px[2] as usize], px[3] as f32 / 255.0];
+    }
+    let mut cur_lin = vec![[0.0f32; 4]; dw * dh];
+    let mut mip0 = vec![0u8; dw * dh * 4];
+    for dy in 0..dh {
+        for dx in 0..dw {
+            // Portrait: (u, v) = ((dx+0.5)/dw, (dy+0.5)/dh).
+            // Landscape rot90: transpose so u_src runs along dy (2048 px) and v_src runs along dx (1024 px);
+            // WGSL samples with uv_tex = uv.yx.
+            let (u, v) = if rot90 {
+                ((dy as f32 + 0.5) / dh as f32, (dx as f32 + 0.5) / dw as f32)
+            } else {
+                ((dx as f32 + 0.5) / dw as f32, (dy as f32 + 0.5) / dh as f32)
+            };
+            let fx = (u * sw as f32 - 0.5).clamp(0.0, (sw - 1) as f32);
+            let fy = (v * sh as f32 - 0.5).clamp(0.0, (sh - 1) as f32);
+            let x0 = fx.floor() as usize;
+            let y0 = fy.floor() as usize;
+            let x1 = (x0 + 1).min(sw - 1);
+            let y1 = (y0 + 1).min(sh - 1);
+            let tx = fx - x0 as f32;
+            let ty = fy - y0 as f32;
+            let p00 = src_lin[y0 * sw + x0];
+            let p10 = src_lin[y0 * sw + x1];
+            let p01 = src_lin[y1 * sw + x0];
+            let p11 = src_lin[y1 * sw + x1];
+            let mut out = [0.0f32; 4];
+            for c in 0..4 {
+                let top = p00[c] + (p10[c] - p00[c]) * tx;
+                let bot = p01[c] + (p11[c] - p01[c]) * tx;
+                out[c] = top + (bot - top) * ty;
+            }
+            let idx = dy * dw + dx;
+            cur_lin[idx] = out;
+            let o = idx * 4;
+            mip0[o] = encode_srgb(out[0], l2s);
+            mip0[o + 1] = encode_srgb(out[1], l2s);
+            mip0[o + 2] = encode_srgb(out[2], l2s);
+            mip0[o + 3] = (out[3].clamp(0.0, 1.0) * 255.0).round() as u8;
+        }
+    }
+    let mip_count = dst_w.max(dst_h).ilog2() + 1;
+    let mut mips = Vec::with_capacity(mip_count as usize);
+    mips.push((dst_w, dst_h, mip0));
+    let (mut cw, mut ch) = (dw, dh);
+    for _ in 1..mip_count {
+        let nw = (cw / 2).max(1);
+        let nh = (ch / 2).max(1);
+        let mut next_lin = vec![[0.0f32; 4]; nw * nh];
+        let mut bytes = vec![0u8; nw * nh * 4];
+        for y in 0..nh {
+            let sy0 = (y * 2).min(ch - 1);
+            let sy1 = (y * 2 + 1).min(ch - 1);
+            for x in 0..nw {
+                let sx0 = (x * 2).min(cw - 1);
+                let sx1 = (x * 2 + 1).min(cw - 1);
+                let a = cur_lin[sy0 * cw + sx0];
+                let b = cur_lin[sy0 * cw + sx1];
+                let c = cur_lin[sy1 * cw + sx0];
+                let d = cur_lin[sy1 * cw + sx1];
+                let mut avg = [0.0f32; 4];
+                for k in 0..4 {
+                    avg[k] = 0.25 * (a[k] + b[k] + c[k] + d[k]);
+                }
+                let i = y * nw + x;
+                next_lin[i] = avg;
+                let o = i * 4;
+                bytes[o] = encode_srgb(avg[0], l2s);
+                bytes[o + 1] = encode_srgb(avg[1], l2s);
+                bytes[o + 2] = encode_srgb(avg[2], l2s);
+                bytes[o + 3] = (avg[3].clamp(0.0, 1.0) * 255.0).round() as u8;
+            }
+        }
+        mips.push((nw as u32, nh as u32, bytes));
+        cur_lin = next_lin;
+        cw = nw;
+        ch = nh;
+    }
+    mips
+}
+
+/// Upload the registered station sign/poster slices into a dedicated `Rgba8UnormSrgb` 2D texture array
+/// (`@group(0) @binding(38)` `st_signs`). When no slices are registered (e.g. `--no-station-textures`
+/// or before sign PNGs exist), returns a 1x1x1 stand-in `D2Array` texture (0 counted bytes).
+pub fn upload_signs(ctx: &crate::GpuContext) -> (wgpu::Texture, wgpu::TextureView, u64) {
+    let slices = STATE.lock().unwrap().signs.clone();
+    let d = &ctx.device;
+    if slices.is_empty() {
+        let size = wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 };
+        let tex = d.create_texture(&wgpu::TextureDescriptor {
+            label: Some("station-signs-empty"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        ctx.queue.write_texture(
+            tex.as_image_copy(),
+            &[0u8, 0, 0, 255],
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4), rows_per_image: Some(1) },
+            size,
+        );
+        let view = tex.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+        return (tex, view, 0);
+    }
+    let (w, h) = (SIGN_TEX_W, SIGN_TEX_H);
+    let mip_count = w.max(h).ilog2() + 1;
+    let layers = slices.len() as u32;
+    let s2l = srgb_to_lin_lut();
+    let l2s = lin_to_srgb_lut();
+    let cooked: Vec<Vec<(u32, u32, Vec<u8>)>> = std::thread::scope(|sc| {
+        let handles: Vec<_> = slices
+            .iter()
+            .map(|sl| sc.spawn(|| build_sign_mips(sl, w, h, &s2l, &l2s)))
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let tex = d.create_texture(&wgpu::TextureDescriptor {
+        label: Some("station-signs"),
+        size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: layers },
+        mip_level_count: mip_count,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    let mut total_bytes = 0u64;
+    for (layer, mips) in cooked.iter().enumerate() {
+        for (mip_level, (mw, mh, data)) in mips.iter().enumerate() {
+            total_bytes += data.len() as u64;
+            ctx.queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &tex,
+                    mip_level: mip_level as u32,
+                    origin: wgpu::Origin3d { x: 0, y: 0, z: layer as u32 },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                data,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(mw * 4),
+                    rows_per_image: Some(*mh),
+                },
+                wgpu::Extent3d { width: *mw, height: *mh, depth_or_array_layers: 1 },
+            );
+        }
+    }
+    let view = tex.create_view(&wgpu::TextureViewDescriptor {
+        dimension: Some(wgpu::TextureViewDimension::D2Array),
+        ..Default::default()
+    });
+    (tex, view, total_bytes)
 }
 
 fn f(v: f32) -> String {
@@ -156,7 +421,8 @@ fn format_wgsl(state: &State) -> String {
     let layout = state.layout.unwrap_or_default();
     let (axis, textures) = state.table.as_ref().map_or((layout.axis, &[][..]), |t| (t.axis, &t.textures[..]));
     let extras = &state.extras;
-    let mut s = String::from("\n// sf:STATION+\n// generated by station.rs: the station's layout & textured materials\n");
+    let signs = &state.signs;
+    let mut s = String::from("\n// sf:STATION+\n// generated by station.rs: the station's layout, textured materials & UV0 sign slices\n");
     s += &format!("const ST_AXIS: vec2<f32> = {};\n", v2(axis));
     s += &format!("const ST_ORIGIN: vec2<f32> = {};\n", v2(layout.origin));
     s += &format!("const ST_HALF_W: vec2<f32> = {};\n", v2(layout.half_w));
@@ -187,13 +453,25 @@ fn format_wgsl(state: &State) -> String {
     for x in textures {
         s += &format!("        case {}u: {{ return {}; }}\n", x.material, lit(x));
     }
-    s += "        default: { return StTex(-1, 1.0, vec3<f32>(0.0), 0.0, 1.0, vec3<f32>(0.0), vec2<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0), vec2<f32>(0.5, 0.0), 0.0, vec4<f32>(-1.0, 1.0, 0.92, 0.65), -1.0); }\n    }\n}\n// sf:end\n";
+    s += "        default: { return StTex(-1, 1.0, vec3<f32>(0.0), 0.0, 1.0, vec3<f32>(0.0), vec2<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0), vec2<f32>(0.5, 0.0), 0.0, vec4<f32>(-1.0, 1.0, 0.92, 0.65), -1.0); }\n    }\n}\n";
+    s += "struct StSign {\n    slice: i32,\n    kind: u32,\n    rot90: u32,\n    emissive: f32,\n}\n";
+    s += "fn st_sign(mi: u32) -> StSign {\n    switch mi {\n";
+    for (idx, sg) in signs.iter().enumerate() {
+        s += &format!(
+            "        case {}u: {{ return StSign({}, {}u, {}u, {}); }}\n",
+            sg.material,
+            idx as i32,
+            sg.kind as u32,
+            u32::from(sg.rot90()),
+            f(sg.emissive),
+        );
+    }
+    s += "        default: { return StSign(-1, 0u, 0u, 0.0); }\n    }\n}\n// sf:end\n";
     s
 }
 
-/// The station's layout constants and texture table as WGSL, inside `// sf:STATION` markers (so
-/// `sf_select` drops it with the station off): `ST_AXIS`, `ST_ORIGIN`, `ST_HALF_W`, `ST_LEVEL_Y`,
-/// `ST_CEIL_Y`, `ST_TRACKBED_Y`, `StTex`, and `st_tex(material)` (layer -1: untextured).
+/// The station's layout constants, texture table, and UV0 sign lookup table as WGSL, inside
+/// `// sf:STATION` markers (so `sf_select` drops it with the station off).
 pub fn wgsl() -> String {
     format_wgsl(&STATE.lock().unwrap())
 }
@@ -237,6 +515,7 @@ mod tests {
                 ao: 0.7,
                 rough_scuff: 0.08,
             }],
+            signs: Vec::new(),
         };
         let s = format_wgsl(&state);
         assert!(s.trim_start().starts_with("// sf:STATION+") && s.trim_end().ends_with("// sf:end"));
@@ -246,6 +525,7 @@ mod tests {
         assert!(s.contains("const ST_CEIL_Y: vec3<f32> = vec3<f32>(-0.360000, -4.860000, -11.200000);"));
         assert!(s.contains("const ST_TRACKBED_Y: vec2<f32> = vec2<f32>(-10.300000, -15.690000);"));
         assert!(s.contains("vec4<f32>(-1.000000, 1.250000, 0.940000, 0.700000), 0.080000)"));
+        assert!(s.contains("fn st_sign(mi: u32) -> StSign"));
     }
 
     #[test]
@@ -261,10 +541,61 @@ mod tests {
                 trackbed_y: [-10.29, -15.68],
             }),
             extras: Vec::new(),
+            signs: Vec::new(),
         };
         let s = format_wgsl(&state);
         assert_eq!(s.matches("case ").count(), 0);
         assert!(s.contains("const ST_AXIS: vec2<f32> = vec2<f32>(0.600000, -0.800000);"));
         assert!(s.contains("const ST_LEVEL_Y: vec3<f32> = vec3<f32>(-3.950000, -9.230000, -14.490000);"));
+    }
+
+    #[test]
+    fn sign_slices_emit_rot90_for_landscape_and_build_exact_mips() {
+        let portrait = StationSignSlice {
+            material: 10,
+            kind: SignKind::Poster,
+            emissive: 1.35,
+            width: 4,
+            height: 6,
+            rgba: vec![200u8; 4 * 6 * 4],
+        };
+        // 8x2 landscape sign: left half red, right half blue; top row bright, bottom row dim.
+        let mut land_rgba = vec![0u8; 8 * 2 * 4];
+        for y in 0..2 {
+            for x in 0..8 {
+                let o = (y * 8 + x) * 4;
+                let k = if y == 0 { 240 } else { 60 };
+                land_rgba[o] = if x < 4 { k } else { 0 };
+                land_rgba[o + 1] = 0;
+                land_rgba[o + 2] = if x >= 4 { k } else { 0 };
+                land_rgba[o + 3] = 255;
+            }
+        }
+        let landscape = StationSignSlice {
+            material: 11,
+            kind: SignKind::Led,
+            emissive: 3.2,
+            width: 8,
+            height: 2,
+            rgba: land_rgba,
+        };
+        assert!(!portrait.rot90());
+        assert!(landscape.rot90());
+        let state = State { signs: vec![portrait, landscape.clone()], ..State::default() };
+        let s = format_wgsl(&state);
+        assert!(s.contains("case 10u: { return StSign(0, 0u, 0u, 1.350000); }"));
+        assert!(s.contains("case 11u: { return StSign(1, 2u, 1u, 3.200000); }"));
+        // Verify rot90 transpose maps uv_tex = uv.yx: top-left (dx=0, dy=0) is bright red,
+        // top-right (dx=0, dy=7) is bright blue, bottom-left (dx=3, dy=0) is dim red.
+        let s2l = srgb_to_lin_lut();
+        let l2s = lin_to_srgb_lut();
+        let mips = build_sign_mips(&landscape, 4, 8, &s2l, &l2s);
+        assert_eq!(mips.len(), 4); // 4x8, 2x4, 1x2, 1x1
+        let (w0, h0, ref px) = mips[0];
+        assert_eq!((w0, h0), (4, 8));
+        let at = |dx: usize, dy: usize| [px[(dy * 4 + dx) * 4], px[(dy * 4 + dx) * 4 + 2]];
+        assert!(at(0, 0)[0] > 200 && at(0, 0)[1] < 20, "top-left should be bright red: {:?}", at(0, 0));
+        assert!(at(0, 7)[1] > 200 && at(0, 7)[0] < 20, "top-right should be bright blue: {:?}", at(0, 7));
+        assert!(at(3, 0)[0] < 100 && at(3, 0)[0] > 30, "bottom-left should be dim red: {:?}", at(3, 0));
     }
 }

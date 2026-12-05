@@ -270,11 +270,19 @@ fn vs(
     }
 // sf:end
 // sf:STATION+
-    // (`--subway-art`, eo-app station.rs) the station's Cycles light pass, encoded E = sqrt(L / (1 + L))
-    // per channel: decoded per vertex, so the light (not its code) interpolates across the triangle.
+    // (`--subway-art`, eo-app station.rs) the station's Cycles light pass (ST_BAKED_W = 24),
+    // or packed 12-bit UV0 + 8-bit baked luminance for high-res station signs & ad lightboxes (ST_SIGN_W = 25).
     if (kind == 4u && abs(normal.w * 127.0 - ST_BAKED_W) < 0.5) {
         let e = min(color.rgb, vec3<f32>(0.998));
         out.color = e * e / (vec3<f32>(1.0) - e * e);
+    } else if (kind == 4u && abs(normal.w * 127.0 - ST_SIGN_W) < 0.5) {
+        let cb = vec4<u32>(round(color * 255.0));
+        let u12 = cb.r | ((cb.b & 15u) << 8u);
+        let v12 = cb.g | ((cb.b >> 4u) << 8u);
+        out.ft = vec2<f32>(f32(u12), f32(v12)) / 4095.0;
+        let el = min(color.a, 0.998);
+        let ll = el * el / (1.0 - el * el);
+        out.color = vec3<f32>(ll);
     }
 // sf:end
     if (kind == 5u) {
@@ -1819,10 +1827,17 @@ fn measured_wall_light(chart: vec3<f32>) -> vec3<f32> {
 }
 
 // sf:STATION+
-// (`--subway-art`, eo-app station.rs) The station model's baked light: a model vertex whose normal w
-// byte is `ST_BAKED_W` carries the Cycles diffuse light pass (direct + indirect, its tube lamps;
-// scripts/blender-subway/build_embarcadero.py `export_station`) in its colour, decoded in `vs`.
+// (`--subway-art`, eo-app station.rs) High-resolution UV0 station signs, LED train arrival displays,
+// and backlit transit ad lightboxes (1024x2048 power-of-2 sRGB array; bound only when SF_STATION is on).
+@group(0) @binding(38) var st_signs: texture_2d_array<f32>;
+// The station model's baked light: a model vertex whose normal w byte is `ST_BAKED_W` (24) carries the
+// Cycles diffuse light pass in its colour; `ST_SIGN_W` (25) carries packed 12-bit UV0 + 8-bit baked luma.
 const ST_BAKED_W: f32 = 24.0;
+const ST_SIGN_W: f32 = 25.0;
+const ST_SIGN_POSTER: u32 = 0u;
+const ST_SIGN_WAYFINDING: u32 = 1u;
+const ST_SIGN_LED: u32 = 2u;
+const ST_SIGN_PLAQUE: u32 = 3u;
 // The surroundings a glossy station surface mirrors where the screen trace finds nothing, as a share
 // of the light it receives: about the mean albedo round it in the bake (marble 0.42, track wall 0.42,
 // ceilings 0.12-0.46, track bed 0.09). INFERRED.
@@ -1830,6 +1845,10 @@ const ST_ENV_SHARE: f32 = 0.35;
 
 fn st_baked(in: VOut) -> bool {
     return (objects[in.object].kind & 255u) == 4u && abs(in.aux.y * 127.0 - ST_BAKED_W) < 0.5;
+}
+
+fn st_is_sign(in: VOut) -> bool {
+    return (objects[in.object].kind & 255u) == 4u && abs(in.aux.y * 127.0 - ST_SIGN_W) < 0.5;
 }
 
 // Physically plausible room & overhead linear fluorescent trough reflection fallback where SSR misses
@@ -1859,11 +1878,11 @@ fn st_ceiling_env(
     let row_v = half_w * 0.56;
     let dv = min(abs(hit_v), min(abs(hit_v - row_v), abs(hit_v + row_v)));
     let a = rough * rough;
-    let cone_u = max(t_ceil * a * 0.80, 0.07 + 0.012 * t_ceil);
-    let cone_v = max(t_ceil * a * 0.70 * max(nv, 0.25), 0.09 + 0.012 * t_ceil);
-    let in_u = 1.0 - smoothstep(max(0.09 - cone_u, 0.0), 0.09 + cone_u * 1.4, du);
-    let in_v = 1.0 - smoothstep(max(0.61 - cone_v, 0.0), 0.61 + cone_v * 1.4, dv);
-    let norm_u = 0.14 / (0.14 + cone_u);
+    let cone_u = max(t_ceil * a * 0.90, 0.13 + 0.018 * t_ceil);
+    let cone_v = max(t_ceil * a * 0.78 * max(nv, 0.25), 0.15 + 0.018 * t_ceil);
+    let in_u = 1.0 - smoothstep(max(0.09 - cone_u, 0.0), 0.09 + cone_u * 1.45, du);
+    let in_v = 1.0 - smoothstep(max(0.61 - cone_v, 0.0), 0.61 + cone_v * 1.45, dv);
+    let norm_u = 0.16 / (0.16 + cone_u);
     let norm_v = 0.61 / (0.61 + cone_v);
     let in_box = 1.0 - smoothstep(half_w * 0.92, half_w * 1.08, abs(hit_v));
     let dist_fade = 1.0 - smoothstep(26.0, 40.0, t_ceil);
@@ -1875,17 +1894,109 @@ fn st_ceiling_env(
     // Coffered concrete ceiling beams between luminaire bays darken the reflected ceiling rhythm.
     let du_beam = abs(fract(hit_u / 3.0 + 0.5) - 0.5) * 3.0;
     let beam_mask = (1.0 - smoothstep(0.16, 0.18 + cone_u, du_beam)) * in_box * up_fade * dist_fade;
-    let ceil_coffer = mix(1.0, 0.55, beam_mask * (1.0 - smoothstep(0.25, 0.65, rough)));
+    let ceil_coffer = mix(1.0, 0.52, beam_mask * (1.0 - smoothstep(0.25, 0.65, rough)));
     let bay_tint = mix(vec3<f32>(0.96, 1.00, 0.95), vec3<f32>(1.04, 0.99, 0.90), st_hash(vec2<f32>(floor(hit_u / 3.0), 3.7)));
-    let trough_rad = bay_tint * (16.5 * trough_w);
+    let trough_rad = bay_tint * (15.5 * trough_w);
     let wall_contrast = 0.76 + 0.38 * smoothstep(-0.7, 0.7, abs(dot(refl.xz, wa_xz)));
     let dielectric_env = light * mix(ST_ENV_SHARE * 0.48, ST_ENV_SHARE * 1.55 * ceil_coffer, smoothstep(-0.45, 0.55, refl.y)) * wall_contrast + trough_rad;
-    let metal_base = max(light, vec3<f32>(0.34, 0.33, 0.32));
-    let lateral_var = 0.60 + 0.68 * smoothstep(-0.62, 0.62, dot(refl.xz, wa_xz));
-    let floor_to_ceil = mix(0.24, 1.82 * ceil_coffer, smoothstep(-0.38, 0.44, refl.y));
+    let metal_base = max(light, vec3<f32>(0.34, 0.33, 0.32)) * vec3<f32>(1.02, 1.00, 0.97);
+    let lateral_var = 0.62 + 0.66 * smoothstep(-0.62, 0.62, dot(refl.xz, wa_xz));
+    let floor_to_ceil = mix(0.28, 1.85 * ceil_coffer, smoothstep(-0.38, 0.44, refl.y));
     let overhead_glow = (0.42 + 0.52 * (0.5 + 0.5 * cos(dot(refl.xz, ua_xz) * 9.0 + along_st * 2.094))) * pow(max(refl.y, 0.0), 1.45) * vec3<f32>(1.04, 1.01, 0.96);
     let metal_env = metal_base * (floor_to_ceil * lateral_var + overhead_glow) + trough_rad * 0.32;
     return mix(dielectric_env, metal_env, smoothstep(0.30, 0.70, metal));
+}
+
+// Photoreal UV0-mapped station signs, backlit transit ad lightboxes, smoked-acrylic LED train
+// arrival displays, and emergency call-box plaques (single sky_ssr / st_ceiling_env call site).
+fn st_sign_light(
+    s_in: Surface,
+    m: Material,
+    mi: u32,
+    v: vec3<f32>,
+    n: vec3<f32>,
+    world: vec3<f32>,
+    light: vec3<f32>,
+    uv: vec2<f32>,
+    dft_dx: vec2<f32>,
+    dft_dy: vec2<f32>,
+) -> vec4<f32> {
+    let sg = st_sign(mi);
+    let dims_u = textureDimensions(st_signs).xy;
+    if (sg.slice < 0 || dims_u.x <= 1u) {
+        return vec4<f32>(s_in.albedo * light + m.emissive.rgb, s_in.alpha);
+    }
+    let half_tx = vec2<f32>(0.5) / max(vec2<f32>(dims_u), vec2<f32>(2.0));
+    let uv_raw = select(uv, uv.yx, sg.rot90 != 0u);
+    let gx = select(dft_dx, dft_dx.yx, sg.rot90 != 0u);
+    let gy = select(dft_dy, dft_dy.yx, sg.rot90 != 0u);
+    // Mip-aware half-texel inset keeps Repeat-mode kit_sampler from wrapping across sign edges at distance.
+    let mip_half = min(max(half_tx, 0.55 * max(abs(gx), abs(gy))), vec2<f32>(0.06));
+    let uv_s = clamp(uv_raw, mip_half, vec2<f32>(1.0) - mip_half);
+    let tex_c = textureSampleGrad(st_signs, kit_sampler, uv_s, sg.slice, gx, gy).rgb;
+    let rel_xz = world.xz - ST_ORIGIN;
+    let along_st = dot(rel_xz, ST_AXIS);
+    let across_st = dot(rel_xz, vec2<f32>(-ST_AXIS.y, ST_AXIS.x));
+    let on_concourse = world.y >= ST_LEVEL_Y.x - 0.35;
+    let lvl_ceil = select(
+        select(ST_CEIL_Y.z, ST_CEIL_Y.y, world.y >= ST_TRACKBED_Y.x - 0.5),
+        ST_CEIL_Y.x,
+        on_concourse
+    );
+    let half_w = select(ST_HALF_W.y, ST_HALF_W.x, on_concourse);
+    let nv = max(dot(n, v), 1e-4);
+    let refl = reflect(-v, n);
+    let edge_d = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+    var glass_r = 0.08;
+    var ssr_scale = 0.55;
+    var spec_scale = 0.72;
+    var diff_scale = 0.18;
+    var emit_c = vec3<f32>(0.0);
+    if (sg.kind == ST_SIGN_POSTER) {
+        // Backlit ad lightbox: gentle internal diffuser falloff near bezel + clear acrylic cover.
+        let bezel_vig = 0.90 + 0.10 * smoothstep(0.0, 0.06, edge_d);
+        let center_glow = 1.03 - 0.06 * length((uv - vec2<f32>(0.5)) * vec2<f32>(1.0, 0.85));
+        let raw_e = tex_c * (sg.emissive * bezel_vig * center_glow);
+        let e_luma = dot(raw_e, vec3<f32>(0.2126, 0.7152, 0.0722));
+        emit_c = raw_e / (1.0 + 0.16 * e_luma);
+    } else if (sg.kind == ST_SIGN_WAYFINDING) {
+        // Backlit polycarbonate BART/Muni wayfinding sign: deep dark navy + crisp satin-gloss diffuser.
+        glass_r = 0.14;
+        ssr_scale = 0.42;
+        spec_scale = 0.55;
+        diff_scale = 0.15;
+        let diffuser = (0.94 + 0.06 * smoothstep(0.0, 0.04, edge_d)) * (0.97 + 0.04 * sin(uv.y * 3.14159265));
+        let raw_e = tex_c * (sg.emissive * diffuser);
+        let e_luma = dot(raw_e, vec3<f32>(0.2126, 0.7152, 0.0722));
+        emit_c = raw_e / (1.0 + 0.12 * e_luma);
+    } else if (sg.kind == ST_SIGN_LED) {
+        // Smoked-acrylic overhead LED arrival board: pitch-black smoked face + vivid amber/red dot-matrix pop.
+        glass_r = 0.06;
+        ssr_scale = 0.62;
+        spec_scale = 0.78;
+        diff_scale = 0.06;
+        let px_luma = dot(tex_c, vec3<f32>(0.2126, 0.7152, 0.0722));
+        let led_mask = smoothstep(0.015, 0.14, px_luma);
+        emit_c = tex_c * (sg.emissive * (0.20 + 1.00 * led_mask));
+    } else {
+        // Ambient-lit brushed aluminum / enamel Emergency Call Box graphic plate.
+        glass_r = 0.28;
+        ssr_scale = 0.0;
+        spec_scale = 0.85;
+        diff_scale = 1.0;
+        emit_c = tex_c * sg.emissive;
+    }
+    let dfg = lk_dfg(nv, glass_r);
+    let fss = vec3<f32>(0.04) * dfg.x + vec3<f32>(dfg.y);
+    let env_c = st_ceiling_env(world, refl, light, along_st, across_st, lvl_ceil, half_w, glass_r, nv, 0.0);
+    var ssr = vec4<f32>(0.0);
+    if (ssr_scale > 0.01) {
+        let s = sky_ssr(world, n, v, glass_r);
+        ssr = vec4<f32>(min(s.rgb, light * 3.0 + vec3<f32>(1.6)), s.a * ssr_scale);
+    }
+    let spec_c = sky_sr_spec(env_c, ssr, fss, 1.0) * spec_scale;
+    let lit = tex_c * light * (diff_scale * (vec3<f32>(1.0) - fss)) + emit_c + spec_c;
+    return vec4<f32>(lit, 1.0);
 }
 
 // A station surface lit by its bake alone, as a bore by its lamps (structures.wgsl `sx_bore_light_at`):
@@ -1989,7 +2100,7 @@ fn st_baked_light(
     if (is_vertical && s.alpha > 0.95) {
         let contact_tight = 0.36 + 0.64 * smoothstep(0.0, 0.20, dy_lvl);
         let contact_soft = 0.86 + 0.14 * smoothstep(0.0, 0.65, dy_lvl);
-        let ceil_cove = 0.84 + 0.16 * smoothstep(0.0, 0.35, dy_ceil);
+        let ceil_cove = 0.80 + 0.20 * smoothstep(0.0, 0.38, dy_ceil);
         s.ao = s.ao * contact_tight * contact_soft * ceil_cove;
         if (s.metal < 0.2 && dy_lvl < 0.42) {
             let base_m = 1.0 - smoothstep(0.0, 0.38, dy_lvl);
@@ -2038,7 +2149,7 @@ fn st_baked_light(
     // Polished transit marble/terrazzo floors carry a clear commercial floor-sealer sheen over honed stone:
     // cleanly separates glossy tile interiors (rough <= 0.56) from matte recessed grout (0.92) & concrete (> 0.64).
     let floor_coat = select(0.0, 1.0 - smoothstep(0.46, 0.62, rough), is_floor);
-    let refl_rough = mix(rough, clamp(rough * 0.48, 0.12, 0.27), floor_coat * 0.90);
+    let refl_rough = mix(rough, clamp(rough * 0.60, 0.16, 0.28), floor_coat * 0.88);
     let dn_l = dot(n - n_geom, l_dom);
     let n_relief = clamp(1.0 + dn_l * 0.85, 0.62, 1.38);
     let diffuse = s.albedo * (1.0 - s.metal);
@@ -2319,8 +2430,8 @@ fn shade(in: VOut) -> vec4<f32> {
     let interior_transfer = house_finish && in.aux.y > 64.5 / 127.0;
     var vcol = select(in.color, vec3<f32>(1.0), house_finish);
 // sf:STATION+
-    if (st_baked(in)) {
-        vcol = vec3<f32>(1.0); // (`--subway-art`) the colour is the station's light, not a tint
+    if (st_baked(in) || st_is_sign(in)) {
+        vcol = vec3<f32>(1.0); // (`--subway-art`) the colour is the station's light or packed UV0, not a tint
     }
 // sf:end
     if (LM_GG_NET && (m.flags & F_BLEND) != 0u && m.thin_absorption == -5.) {
@@ -3838,6 +3949,9 @@ fn shade(in: VOut) -> vec4<f32> {
 
         // Lighting, shadows and fog: the JS game's light rig (look_light.wgsl).
 // sf:STATION+
+        if (st_is_sign(in)) {
+            return st_sign_light(s, m, in.material, v, n, in.world, in.color, in.ft, scan_dx, scan_dy);
+        }
         if (st_baked(in)) {
             var st_s = s;
             let st_scuff = st_textured(&st_s, in.material, in.world, n, dpx, dpy); // (`--subway-art`) the station's 4K CC0 textures

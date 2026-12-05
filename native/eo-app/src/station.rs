@@ -16,17 +16,22 @@ use eo_assets::{AssetRef, CookedModel};
 use eo_render::authored::{F_BLEND, GpuMaterial, MaterialTable};
 use eo_render::scene::{BLEND_BIT, GpuObject, ObjectKind, Scene, Vertex};
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 const DIR: &str = "public/assets/stations/embarcadero";
 const PROVENANCE_FILE: &str = "embarcadero-station.provenance.json";
 /// Each textured material's recipe (build_embarcadero.py `--texture-spec`), beside the GLB.
 const TEXTURES_FILE: &str = "embarcadero-station.textures.json";
+/// High-resolution UV0 station sign & backlit ad poster images + SHA-256 manifest (`build_station_signs.py`).
+const SIGNS_DIR: &str = "public/assets/stations/embarcadero/signs";
+const SIGNS_PROVENANCE_FILE: &str = "signs.provenance.json";
 /// The station the art draws (`eo_landmarks::subway::station`).
 pub const STATION: &str = "Embarcadero";
 /// Normal w byte of a baked vertex (draw.wgsl `ST_BAKED_W`).
 pub const BAKED_W: u32 = 24;
+/// Normal w byte of a UV0-mapped station sign / backlit poster vertex (draw.wgsl `ST_SIGN_W`).
+pub const SIGN_W: u32 = 25;
 /// The cull cell (m): each material's triangles are cut into objects this wide in
 /// plan, so the frustum and occlusion culls skip what the eye cannot see of a box
 /// over 200 m long. INFERRED (a few columns' bays; a few hundred objects).
@@ -162,11 +167,91 @@ struct Provenance {
     bake: Bake,
 }
 
+#[derive(Deserialize)]
+struct SignEntry {
+    material: String,
+    file: String,
+    kind: String,
+    width: u32,
+    height: u32,
+    bytes: u64,
+    sha256: String,
+    #[serde(default)]
+    emissive: Option<f32>,
+}
+
+#[derive(Deserialize)]
+struct SignsProvenance {
+    version: String,
+    signs: Vec<SignEntry>,
+}
+
+/// Decode an RGB, RGBA, Grayscale, or Palette PNG into top-left sRGB RGBA8 pixels.
+fn decode_png_rgba(bytes: &[u8], expected_w: u32, expected_h: u32, label: &str) -> Result<Vec<u8>> {
+    let mut dec = png::Decoder::new(std::io::Cursor::new(bytes));
+    dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = dec.read_info().with_context(|| format!("decoding PNG header {label}"))?;
+    let info = reader.info();
+    ensure!(
+        info.width == expected_w && info.height == expected_h,
+        "{label}: PNG dimensions {}x{} differ from manifest {}x{}",
+        info.width,
+        info.height,
+        expected_w,
+        expected_h
+    );
+    let mut buf = vec![0u8; reader.output_buffer_size().context("PNG buffer size")?];
+    let out_info = reader.next_frame(&mut buf).with_context(|| format!("decoding PNG frame {label}"))?;
+    let data = &buf[..out_info.buffer_size()];
+    let n = (expected_w as usize) * (expected_h as usize);
+    let rgba = match out_info.color_type {
+        png::ColorType::Rgba => data.to_vec(),
+        png::ColorType::Rgb => {
+            let mut out = Vec::with_capacity(n * 4);
+            for p in data.chunks_exact(3) {
+                out.extend_from_slice(&[p[0], p[1], p[2], 255]);
+            }
+            out
+        }
+        png::ColorType::GrayscaleAlpha => {
+            let mut out = Vec::with_capacity(n * 4);
+            for p in data.chunks_exact(2) {
+                out.extend_from_slice(&[p[0], p[0], p[0], p[1]]);
+            }
+            out
+        }
+        png::ColorType::Grayscale => {
+            let mut out = Vec::with_capacity(n * 4);
+            for &g in data {
+                out.extend_from_slice(&[g, g, g, 255]);
+            }
+            out
+        }
+        other => anyhow::bail!("{label}: unsupported decoded PNG color type {other:?}"),
+    };
+    ensure!(rgba.len() == n * 4, "{label}: decoded {} bytes, expected {}", rgba.len(), n * 4);
+    Ok(rgba)
+}
+
+fn parse_sign_kind(kind: &str) -> Result<eo_render::station::SignKind> {
+    match kind {
+        "poster" => Ok(eo_render::station::SignKind::Poster),
+        "wayfinding" => Ok(eo_render::station::SignKind::Wayfinding),
+        "led" => Ok(eo_render::station::SignKind::Led),
+        "plaque" => Ok(eo_render::station::SignKind::Plaque),
+        other => anyhow::bail!("unknown station sign kind '{other}'"),
+    }
+}
+
 /// The station's baked model, ready to append to the scene.
 pub struct Station {
     model: CookedModel,
     /// Each vertex's encoded light (E per channel), as baked.
     light: Vec<[f32; 3]>,
+    /// Optional per-vertex UV0 (`TEXCOORD_0`), present when the GLB exports UVs and sign art is loaded.
+    uv0: Option<Vec<[f32; 2]>>,
+    /// GLB material indices rendered via UV0 high-res sign/poster slices (`SIGN_W`).
+    sign_part_materials: BTreeSet<u32>,
     /// Each glTF material's index in the material table.
     materials: Vec<u32>,
     /// The street datum over the station (the deck's).
@@ -301,6 +386,14 @@ fn e_byte(e: f32) -> u32 {
     (e.clamp(0.0, 1.0) * 255.0).round() as u32
 }
 
+/// Returns true if the GLB JSON chunk declares `TEXCOORD_0` on its primitives.
+fn glb_has_uv0(bytes: &[u8]) -> Result<bool> {
+    ensure!(bytes.len() >= 20 && &bytes[0..4] == b"glTF", "not a GLB");
+    let len = u32::from_le_bytes(bytes[12..16].try_into()?) as usize;
+    let json = bytes.get(20..20 + len).context("GLB JSON chunk")?;
+    Ok(json.windows(12).any(|w| w == b"\"TEXCOORD_0\""))
+}
+
 /// The vertex colour of a baked vertex: E per channel in r, g, b (Unorm8x4, byte 0 r).
 pub fn pack_light(e: [f32; 3]) -> u32 {
     e_byte(e[0]) | e_byte(e[1]) << 8 | e_byte(e[2]) << 16 | 0xff << 24
@@ -309,6 +402,26 @@ pub fn pack_light(e: [f32; 3]) -> u32 {
 /// A packed normal (`eo_assets::glb::pack_normal`, w 0) marked baked.
 pub fn mark_baked(normal: u32) -> u32 {
     (normal & 0x00ff_ffff) | (BAKED_W << 24)
+}
+
+/// Pack UV0 (`[0..1]` x 2, 12 bits each; corners 0.0 and 1.0 are bit-exact) + encoded Cycles
+/// baked luminance (`E_luma = sqrt(L / (1 + L))`, 8 bits in byte 3) into `Vertex::color`.
+pub fn pack_sign_uv_luma(uv: [f32; 2], e: [f32; 3]) -> u32 {
+    let u12 = (uv[0].clamp(0.0, 1.0) * 4095.0).round() as u32;
+    let v12 = (uv[1].clamp(0.0, 1.0) * 4095.0).round() as u32;
+    let hi = (u12 >> 8) | ((v12 >> 8) << 4);
+    let dec = |c: f32| {
+        let x = c.clamp(0.0, 0.998);
+        x * x / (1.0 - x * x)
+    };
+    let luma = 0.2126 * dec(e[0]) + 0.7152 * dec(e[1]) + 0.0722 * dec(e[2]);
+    let e_luma = (luma / (1.0 + luma)).sqrt();
+    (u12 & 0xff) | ((v12 & 0xff) << 8) | (hi << 16) | (e_byte(e_luma) << 24)
+}
+
+/// A packed normal (`eo_assets::glb::pack_normal`, w 0) marked as a UV0 station sign/poster (`SIGN_W`).
+pub fn mark_sign(normal: u32) -> u32 {
+    (normal & 0x00ff_ffff) | (SIGN_W << 24)
 }
 
 impl Station {
@@ -357,7 +470,65 @@ impl Station {
             eo_render::station::clear_textures();
             None
         };
-        Ok(Self { model, light, materials: resolved, datum_y, opening_bounds, textures })
+        let signs_manifest = root.join(SIGNS_DIR).join(SIGNS_PROVENANCE_FILE);
+        let mut sign_part_materials = BTreeSet::new();
+        let mut uv0 = None;
+        if textures_on() && signs_manifest.exists() {
+            let sp: SignsProvenance = serde_json::from_slice(
+                &std::fs::read(&signs_manifest).with_context(|| format!("reading {}", signs_manifest.display()))?,
+            )
+            .with_context(|| format!("parsing {}", signs_manifest.display()))?;
+            ensure!(sp.version == "station-signs-v1", "{}: unsupported version '{}'", signs_manifest.display(), sp.version);
+            let has_uv = glb_has_uv0(&bytes)?;
+            let mut slices = Vec::new();
+            for entry in &sp.signs {
+                let kind = parse_sign_kind(&entry.kind)?;
+                let emissive = entry.emissive.unwrap_or_else(|| kind.default_emissive());
+                ensure!(emissive >= 0.0 && emissive <= 20.0, "{}: '{}' bad emissive {emissive}", signs_manifest.display(), entry.material);
+                let Some(mat_idx) = model.materials.iter().position(|m| m.name == entry.material) else {
+                    continue;
+                };
+                let png_path = root.join(SIGNS_DIR).join(&entry.file);
+                let png_bytes = std::fs::read(&png_path).with_context(|| format!("reading {}", png_path.display()))?;
+                ensure!(
+                    png_bytes.len() as u64 == entry.bytes,
+                    "{}: size {} differs from provenance {}",
+                    png_path.display(),
+                    png_bytes.len(),
+                    entry.bytes
+                );
+                let digest = eo_assets::glb::sha256_hex(&png_bytes);
+                ensure!(
+                    digest == entry.sha256,
+                    "{}: sha256 {digest} differs from provenance {}",
+                    png_path.display(),
+                    entry.sha256
+                );
+                let rgba = decode_png_rgba(&png_bytes, entry.width, entry.height, &entry.file)?;
+                sign_part_materials.insert(mat_idx as u32);
+                slices.push(eo_render::station::StationSignSlice {
+                    material: resolved[mat_idx],
+                    kind,
+                    emissive,
+                    width: entry.width,
+                    height: entry.height,
+                    rgba,
+                });
+            }
+            if !slices.is_empty() && has_uv {
+                let (_uv_model, coords) = eo_assets::glb::cook_glb_with_uv0(&bytes)?;
+                ensure!(coords.len() == model.positions.len(), "station: {} UVs for {} vertices", coords.len(), model.positions.len());
+                eprintln!("subway: {} high-res UV0 station signs & posters verified from {}", slices.len(), SIGNS_DIR);
+                eo_render::station::set_signs(slices);
+                uv0 = Some(coords);
+            } else {
+                sign_part_materials.clear();
+                eo_render::station::clear_signs();
+            }
+        } else {
+            eo_render::station::clear_signs();
+        }
+        Ok(Self { model, light, uv0, sign_part_materials, materials: resolved, datum_y, opening_bounds, textures })
     }
 
     /// Its textured materials (None without the recipe file or with `--no-station-textures`).
@@ -390,8 +561,25 @@ impl Station {
 
     fn append_to(&self, vertices: &mut Vec<Vertex>, indices: &mut Vec<u32>, objects: &mut Vec<GpuObject>, materials: &MaterialTable) -> (usize, usize) {
         let base = vertices.len();
-        for ((&pos, &n), &e) in self.model.positions.iter().zip(&self.model.normals).zip(&self.light) {
-            vertices.push(Vertex { pos, color: pack_light(e), normal: mark_baked(n) });
+        let mut is_sign_vert = vec![false; self.model.positions.len()];
+        if self.uv0.is_some() && !self.sign_part_materials.is_empty() {
+            let ix = &self.model.indices;
+            for part in &self.model.parts {
+                if self.sign_part_materials.contains(&part.material) {
+                    for &vi in &ix[part.first_index as usize..(part.first_index + part.index_count) as usize] {
+                        is_sign_vert[vi as usize] = true;
+                    }
+                }
+            }
+        }
+        let uvs = self.uv0.as_deref();
+        for (vi, ((&pos, &n), &e)) in self.model.positions.iter().zip(&self.model.normals).zip(&self.light).enumerate() {
+            if is_sign_vert[vi] {
+                let uv = uvs.map_or([0.0, 0.0], |u| u[vi]);
+                vertices.push(Vertex { pos, color: pack_sign_uv_luma(uv, e), normal: mark_sign(n) });
+            } else {
+                vertices.push(Vertex { pos, color: pack_light(e), normal: mark_baked(n) });
+            }
         }
         let first_object = objects.len();
         let ix = &self.model.indices;
@@ -486,7 +674,13 @@ mod tests {
         let (a, b) = st.append_to(&mut vertices, &mut indices, &mut objects, &table);
         assert!(b - a > st.model.parts.len(), "cut into cells: {} objects", b - a);
         assert_eq!(indices.len(), st.model.indices.len(), "every triangle in one cell");
-        assert!(vertices.iter().all(|v: &Vertex| v.normal >> 24 == BAKED_W));
+        assert!(
+            vertices.iter().all(|v: &Vertex| {
+                let w = v.normal >> 24;
+                w == BAKED_W || (!st.sign_part_materials.is_empty() && w == SIGN_W)
+            }),
+            "every station vertex carries BAKED_W or SIGN_W"
+        );
         // dynamic 1:1 layout heights propagated into WGSL (not the stale 1.25x -4.809/-11.413/-17.986 constants)
         let wgsl = eo_render::station::wgsl();
         assert!(wgsl.contains("const ST_LEVEL_Y: vec3<f32> ="), "dynamic level heights emitted");
@@ -504,6 +698,81 @@ mod tests {
             assert!(z.min[0] <= o_lo[0] && z.min[1] <= o_lo[1] && z.max[0] >= o_hi[0] && z.max[1] >= o_hi[1], "StationZone covers all street stairwell openings");
         }
         eprintln!("{} objects, marble median light {median}, levels {:?}, half_w {:?}", b - a, lay.level_y, lay.half_w);
+    }
+
+    #[test]
+    fn sign_vertex_packs_bit_exact_uv0_corners_and_baked_luma() {
+        let n = eo_assets::glb::pack_normal(glam::Vec3::X);
+        let m = mark_sign(n);
+        assert_eq!(m & 0x00ff_ffff, n & 0x00ff_ffff);
+        assert_eq!(m >> 24, SIGN_W);
+        let l = 1.8f32;
+        let e = (l / (1.0 + l)).sqrt();
+        for uv in [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0], [0.375, 0.625]] {
+            let c = pack_sign_uv_luma(uv, [e, e, e]);
+            // Exact WGSL vertex decode:
+            let r = c & 0xff;
+            let g = (c >> 8) & 0xff;
+            let b = (c >> 16) & 0xff;
+            let a = (c >> 24) & 0xff;
+            let u = (r | ((b & 15) << 8)) as f32 / 4095.0;
+            let v = (g | ((b >> 4) << 8)) as f32 / 4095.0;
+            assert!((u - uv[0]).abs() < 3e-4, "u {u} vs {}", uv[0]);
+            assert!((v - uv[1]).abs() < 3e-4, "v {v} vs {}", uv[1]);
+            if uv[0] == 0.0 || uv[0] == 1.0 {
+                assert_eq!(u, uv[0], "corner u bit-exact");
+            }
+            if uv[1] == 0.0 || uv[1] == 1.0 {
+                assert_eq!(v, uv[1], "corner v bit-exact");
+            }
+            let el = a as f32 / 255.0;
+            let decoded_l = el * el / (1.0 - el * el);
+            assert!((decoded_l - l).abs() / l < 0.04, "luma {decoded_l} vs {l}");
+        }
+    }
+
+    #[test]
+    fn signs_provenance_parses_and_png_decoder_expands_rgb_to_rgba() {
+        let json = r#"{
+            "version": "station-signs-v1",
+            "signs": [
+                {
+                    "material": "poster0",
+                    "file": "poster0.png",
+                    "kind": "poster",
+                    "width": 2,
+                    "height": 2,
+                    "bytes": 100,
+                    "sha256": "0000"
+                },
+                {
+                    "material": "sign_led_bart",
+                    "file": "sign_led_bart.png",
+                    "kind": "led",
+                    "width": 4,
+                    "height": 1,
+                    "bytes": 100,
+                    "sha256": "1111",
+                    "emissive": 3.5
+                }
+            ]
+        }"#;
+        let sp: SignsProvenance = serde_json::from_str(json).expect("manifest parses");
+        assert_eq!(sp.signs.len(), 2);
+        assert_eq!(parse_sign_kind(&sp.signs[0].kind).unwrap(), eo_render::station::SignKind::Poster);
+        assert_eq!(parse_sign_kind(&sp.signs[1].kind).unwrap(), eo_render::station::SignKind::Led);
+        assert_eq!(sp.signs[1].emissive, Some(3.5));
+        // Encode a 2x2 RGB8 PNG in memory and verify decode_png_rgba expands alpha to 255 cleanly.
+        let mut png_buf = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut png_buf, 2, 2);
+            enc.set_color(png::ColorType::Rgb);
+            enc.set_depth(png::BitDepth::Eight);
+            let mut w = enc.write_header().unwrap();
+            w.write_image_data(&[10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120]).unwrap();
+        }
+        let rgba = decode_png_rgba(&png_buf, 2, 2, "test.png").expect("rgb png decodes");
+        assert_eq!(rgba, vec![10, 20, 30, 255, 40, 50, 60, 255, 70, 80, 90, 255, 100, 110, 120, 255]);
     }
 
     #[test]
