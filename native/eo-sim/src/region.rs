@@ -442,6 +442,8 @@ pub struct Region {
     pub crowd: Crowd,
     pub incident_director: crate::incidents::IncidentDirector,
     pub emergency_director: crate::emergency::EmergencyDirector,
+    /// (`--race-traffic`) The traffic gives way to the player's horn and to a race (off until called).
+    pub give_way: crate::give_way::GiveWay,
     car_rng: Mulberry32,
     walker_rng: Mulberry32,
     local_timer: f64,
@@ -499,6 +501,7 @@ impl Region {
             crowd: Crowd::default(),
             incident_director: crate::incidents::IncidentDirector::new(cfg.incidents),
             emergency_director: crate::emergency::EmergencyDirector::new(cfg.incidents.emergencies),
+            give_way: Default::default(),
             car_rng: Mulberry32::new(car_seed),
             walker_rng: Mulberry32::new(car_seed ^ 0x5bd1_e995),
             local_timer: 0.0,
@@ -590,7 +593,7 @@ impl Region {
     /// (`--npc-interact`) Apply a player's action: a car taken (a resident's through its
     /// `LifeSim`, else a traffic car leaves the fleet; witnesses within 22 m react when
     /// the residents' social life runs), a walker bumped, a horn sounded.
-    pub fn apply_command(&mut self, _net: &Network, cmd: SimCommand, time: f64) {
+    pub fn apply_command(&mut self, net: &Network, cmd: SimCommand, time: f64) {
         match cmd {
             SimCommand::StealVehicle { vehicle_id, player_pos, player_yaw: _ } => {
                 let ambient_witnesses: Vec<u32> = self
@@ -635,6 +638,18 @@ impl Region {
             SimCommand::PlayerHonk { pos } => {
                 if let Some(life) = &mut self.life {
                     life.player_honk(pos, time);
+                }
+            }
+            SimCommand::GiveWayHorn { x, z, yaw } => self.give_way.horn(net, &mut self.fleet, x, z, yaw),
+            SimCommand::RaceZone(zone) => self.give_way.set_zone(Some(zone)),
+            SimCommand::RaceOver => self.give_way.set_zone(None),
+            SimCommand::RaceClear(zone) => {
+                let landing_clear = |body| self.crowd.traffic_landing_clear(body, self.on_foot_player);
+                self.give_way.clear_for_race(net, &mut self.fleet, &zone, &landing_clear, &mut self.car_rng, self.cfg.seed_int, time);
+            }
+            SimCommand::SpawnCar { x, z, yaw, speed } => {
+                if let Some(i) = crate::give_way::spawn_near(net, &mut self.fleet, x, z, yaw, speed, self.cfg.seed_int) {
+                    self.fleet.write_pose(net, i);
                 }
             }
         }
@@ -1711,6 +1726,11 @@ impl Region {
             self.fleet.sense_traffic_observation(net, observation);
         }
         if let Some(person) = self.on_foot_player { self.fleet.sense_person(net, person); }
+        // (`--race-traffic`) the racers are obstacles too; who gives way, who holds at a line
+        if self.give_way.active() {
+            self.give_way.sense(net, &mut self.fleet);
+            self.give_way.apply(net, &mut self.fleet, self.traffic_obstacle, dt);
+        }
         // (`--npc-life`) ambient cars brake for residents crossing on foot, and treat
         // residents' moving cars as obstacles.
         for &person in &resident_people {

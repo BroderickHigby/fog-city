@@ -30,6 +30,7 @@ pub mod corridor;
 pub mod emergency;
 pub mod fauna; // (`--pigeons`) rock-pigeon flocks where rock pigeons live
 pub mod geom;
+pub mod give_way; // (`--race-traffic`) the traffic gives way to the player's horn and to a race
 pub mod grid;
 pub mod import_js;
 pub mod incidents;
