@@ -34,7 +34,7 @@ use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
 /// The evals, in the order `fog_all` runs them.
-pub(super) const EVALS: [&str; 6] = ["fog_race", "fog_fare", "fog_ride_along", "fog_map", "fog_bayfm", "fog_solids"];
+pub(super) const EVALS: [&str; 7] = ["fog_race", "fog_fare", "fog_ride_along", "fog_map", "fog_bayfm", "fog_solids", "fog_race_traffic"];
 
 /// A frame is drawn every this many fixed steps (the overlay too).
 const RENDER_EVERY: usize = 3;
@@ -116,6 +116,7 @@ pub(super) fn run_all(sh: &mut Shared, names: &[&'static str]) -> Result<Outcome
             "fog_map" => city_map(&mut sim),
             "fog_bayfm" => bay_fm(&mut sim),
             "fog_solids" => solids(&mut sim),
+            "fog_race_traffic" => race_traffic(&mut sim),
             _ => Err(anyhow!("unknown eval {name}")),
         };
         if let Err(e) = &res {
@@ -1684,5 +1685,246 @@ fn solids(sim: &mut Sim) -> Result<()> {
         None => sim.check("a car is stopped by a hill rock block", false, "no hill rock block with a drivable approach found"),
     }
     sim.numbers = results.join(", ");
+    Ok(())
+}
+
+// ------------------------------------------------------------------ race traffic
+
+/// The horn's city car gives way within this (s of the horn): it stands.
+const RT_GIVE_WAY_S: f64 = 3.0;
+/// The player is past it within this (s of the horn).
+const RT_PASS_S: f64 = 20.0;
+/// After the player is past, it drives on within this (s).
+const RT_GOES_ON_S: f64 = 12.0;
+/// No racer stands behind a city car on the course longer than this (s).
+const RT_HELD_MAX_S: f64 = 4.0;
+
+/// The city's cars of the local simulation now: (id, x, z, speed, heading).
+fn city_cars(sim: &mut Sim) -> Vec<(u32, f64, f64, f64, f64)> {
+    let Some(s) = sim.sh.agents.as_mut().and_then(|rt| rt.sim.as_mut()) else { return vec![] };
+    let fr = s.latest();
+    let Some(r) = fr.regions.first() else { return vec![] };
+    r.vehicles
+        .iter()
+        .filter(|a| a.kind < eo_sim::output::KIND_WALKER_BASE)
+        .map(|a| (a.id, f64::from(a.pos[0]) + r.origin[0], f64::from(a.pos[2]) + r.origin[1], f64::from(a.speed), f64::from(a.heading)))
+        .collect()
+}
+
+fn sim_command(sim: &mut Sim, cmd: eo_sim::output::SimCommand) -> bool {
+    match sim.sh.agents.as_ref().and_then(|rt| rt.sim.as_ref()) {
+        Some(s) => {
+            s.push_command(cmd);
+            true
+        }
+        None => false,
+    }
+}
+
+fn race_traffic(sim: &mut Sim) -> Result<()> {
+    use eo_race::rules::Phase;
+    anyhow::ensure!(sim.mode::<crate::race_traffic::RaceTraffic>().is_some(), "the race traffic mode is off");
+    // 1. the horn: a city car ahead in the player's lane on The Embarcadero
+    let route = embarcadero(sim, 1300.0)?;
+    let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+    let s0 = route.nearest(car.x, car.z).s;
+    // the player in the simulation's own lane on this street: where its cars our way run
+    let way = route.heading(s0);
+    let lane = city_cars(sim)
+        .iter()
+        .filter(|c| wrap(c.4 - way).cos() > 0.9 && (c.1 - car.x).hypot(c.2 - car.z) < 120.0)
+        .map(|c| route.nearest(c.1, c.2))
+        .filter(|n| (n.s - s0).abs() < 120.0)
+        .map(|n| n.d)
+        .reduce(f64::max) // the kerb lane (California: the right): the next lane over is for passing
+        .unwrap_or_else(|| route.lane(s0));
+    let p = route.at(s0, lane);
+    sim.place(p.x, p.z, p.heading, true)?;
+    let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+    let spot = route.at(s0 + 22.0, lane);
+    let before: Vec<u32> = city_cars(sim).iter().map(|c| c.0).collect();
+    anyhow::ensure!(sim_command(sim, eo_sim::output::SimCommand::SpawnCar { x: spot.x, z: spot.z, yaw: spot.heading, speed: 6.0 }), "no traffic simulation");
+    let mut target = None;
+    for _ in 0..(3.0 / DT) as usize {
+        sim.step(StepInput { brake: 1.0, ..Default::default() })?;
+        target = city_cars(sim).into_iter().filter(|c| !before.contains(&c.0) && (c.1 - spot.x).hypot(c.2 - spot.z) < eo_sim::give_way::SPAWN_REACH_M + 5.0).map(|c| c.0).next();
+        if target.is_some() {
+            break;
+        }
+    }
+    let Some(id) = target else {
+        sim.check("a city car placed ahead in the player's lane", false, format!("none came at ({:.0}, {:.0})", spot.x, spot.z));
+        return Ok(());
+    };
+    let at = |sim: &mut Sim| city_cars(sim).into_iter().find(|c| c.0 == id);
+    let c0 = at(sim).ok_or_else(|| anyhow!("the placed car left"))?;
+    sim.note(&format!("placed city car {id} at ({:.0}, {:.0}), {:.0} m ahead", c0.1, c0.2, route.nearest(c0.1, c0.2).s - s0));
+    // the player drives the city car's own lane (where the simulation's lane runs on this street)
+    let lane = route.nearest(c0.1, c0.2).d;
+    sim.check("a city car placed ahead in the player's lane", true, format!("car {id}, its lane {lane:.1} m right of the line"));
+    let mut pilot = Pursuit::new(&route, &car, route.length, 16.0);
+    pilot.stop = false;
+    pilot.offset = lane;
+    pilot.offset_end = lane;
+    let (mut honked, mut gave_way, mut passed, mut went_on) = (None::<usize>, None::<usize>, None::<usize>, None::<usize>);
+    // the city car's place across the street at the horn (m right of the line), and its most toward the kerb since
+    let (mut d_horn, mut d_kerb) = (0.0f64, 0.0f64);
+    let mut trail = String::new();
+    let t0 = sim.steps;
+    while sim.steps - t0 < (90.0 / DT) as usize {
+        let me = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+        let Some(c) = at(sim) else {
+            sim.note("the placed car left the simulation");
+            break;
+        };
+        let cn = route.nearest_from(c.1, c.2, pilot.s);
+        let (cs, ms) = (cn.s, pilot.s);
+        let gap = cs - ms;
+        // honk at it while it drives (not while it stands at a light)
+        if honked.is_none() && gap < 25.0 && c.3 > 2.0 {
+            sim.key(KeyCode::KeyH);
+            honked = Some(sim.steps);
+            d_horn = cn.d;
+            d_kerb = cn.d;
+            sim.note(&format!("H: the city car {gap:.0} m ahead at {:.1} m/s, {:.2} m right of the line", c.3, cn.d));
+        }
+        if let Some(h) = honked {
+            // (California: the kerb is on the right)
+            d_kerb = d_kerb.max(cn.d);
+            if gave_way.is_none() && c.3 < 1.0 && d_kerb - d_horn > 0.25 {
+                gave_way = Some(sim.steps);
+                sim.note(&format!("the city car stands {:.2} m nearer the kerb, {gap:.0} m ahead, {:.1} s after the horn", d_kerb - d_horn, (sim.steps - h) as f64 * DT));
+                sim.render(None)?;
+                sim.shot("gave-way")?;
+            }
+            // round it: one lane toward the line's centre while beside it
+            pilot.offset = if gap > -8.0 && gap < 30.0 { lane - 3.2 } else { lane };
+            pilot.offset_end = pilot.offset;
+            if passed.is_none() && gap < -5.0 {
+                passed = Some(sim.steps);
+                sim.note(&format!("past the city car {:.1} s after the horn", (sim.steps - h) as f64 * DT));
+            }
+            if let Some(p) = passed
+                && went_on.is_none()
+                && c.3 > 3.0
+            {
+                went_on = Some(sim.steps);
+                sim.note(&format!("the city car drives on {:.1} s after the player passed", (sim.steps - p) as f64 * DT));
+            }
+        }
+        if (sim.steps - t0) % ((1.0 / DT) as usize) == 0 {
+            let _ = write!(trail, " [{:.0}s gap {gap:.0} m car {:.1} m/s me {:.1} m/s]", (sim.steps - t0) as f64 * DT, c.3, me.speed);
+        }
+        let (input, _) = pilot.step(&route, &me);
+        sim.step(input)?;
+        if went_on.is_some() || passed.is_some_and(|p| sim.steps > p + (RT_GOES_ON_S / DT) as usize) {
+            break;
+        }
+    }
+    sim.note(&format!("horn trail:{trail}"));
+    let secs = |a: Option<usize>, b: Option<usize>| match (a, b) {
+        (Some(a), Some(b)) => (b - a) as f64 * DT,
+        _ => f64::INFINITY,
+    };
+    let give = secs(honked, gave_way);
+    let pass = secs(honked, passed);
+    let on = secs(passed, went_on);
+    sim.check("the horn: the city car ahead gives way", give <= RT_GIVE_WAY_S, format!("stood at the kerb {give:.1} s after the horn (at most {RT_GIVE_WAY_S} s); moved {:.2} m toward the kerb", d_kerb - d_horn));
+    sim.check("the horn: the player passes it", pass <= RT_PASS_S, format!("past {pass:.1} s after the horn (at most {RT_PASS_S} s)"));
+    sim.check("the horn: it drives on after", on <= RT_GOES_ON_S, format!("drove on {on:.1} s after the player passed (at most {RT_GOES_ON_S} s)"));
+    // 2. a race on the opening course: no racer held behind a city car on it
+    let shared = sim.mode::<crate::race::Race>().ok_or_else(|| anyhow!("the race mode is off"))?.sim_shared();
+    let route = shared.lock().unwrap_or_else(|e| e.into_inner()).session.course.route.clone();
+    let phase = || shared.lock().unwrap_or_else(|e| e.into_inner()).session.rules.phase;
+    let p0 = route.at(0.0, route.lane(0.0));
+    sim.place(p0.x, p0.z, p0.heading, true)?;
+    sim.key(KeyCode::KeyT);
+    for _ in 0..(30.0 / DT) as usize {
+        sim.step(StepInput { brake: 1.0, ..Default::default() })?;
+        if phase() == Phase::Racing {
+            break;
+        }
+    }
+    sim.check("T: the race starts", phase() == Phase::Racing, format!("{:?}", phase()));
+    let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+    let finish = shared.lock().unwrap_or_else(|e| e.into_inner()).session.course.finish;
+    let mut pilot = Pursuit::new(&route, &car, finish + 60.0, 21.0);
+    pilot.lateral = 4.5;
+    pilot.stop = false;
+    pilot.keep_lane = true;
+    let mut held = vec![0.0f64; 8];
+    let mut worst = (0.0f64, 0usize, 0.0f64, 0.0f64);
+    let mut held_total = 0.0;
+    let (mut stuck, mut anchor, mut puts_back) = (0.0, (car.x, car.z), 0usize);
+    let t0 = sim.steps;
+    while sim.steps - t0 < (360.0 / DT) as usize && phase() != Phase::Result {
+        let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+        let (mut input, _) = pilot.step(&route, &car);
+        if phase() != Phase::Racing && phase() != Phase::Banner {
+            input = StepInput { brake: 1.0, ..Default::default() };
+        }
+        sim.step(input)?;
+        if phase() != Phase::Racing {
+            continue;
+        }
+        // each racer standing behind a city car on the course
+        let cars = city_cars(sim);
+        let racers: Vec<(f64, f64, f64, f64)> = sim.player.vehicles.iter().map(|v| { let d = v.datum(&sim.cw); (d.x, d.z, v.yaw(&sim.cw), v.forward_speed(&sim.cw)) }).collect();
+        held.resize(racers.len(), 0.0);
+        for (k, r) in racers.iter().enumerate() {
+            // (on the course and short of the finish: a car parked past the line is not racing)
+            let n = route.nearest(r.0, r.1);
+            if n.dist > 25.0 || n.s > finish - 10.0 {
+                held[k] = 0.0;
+                continue;
+            }
+            let (fx, fz) = (r.2.sin(), r.2.cos());
+            let blocker = (r.3.abs() < 3.0).then(|| cars.iter().find(|c| {
+                let (dx, dz) = (c.1 - r.0, c.2 - r.1);
+                let along = dx * fx + dz * fz;
+                along > 1.0 && along < 14.0 && (dx * fz - dz * fx).abs() < 2.2
+            })).flatten();
+            let blocked = blocker.is_some();
+            held[k] = if blocked { held[k] + DT } else { 0.0 };
+            if let Some(b) = blocker
+                && (held[k] - 4.0).abs() < DT * 0.5
+            {
+                sim.note(&format!("racer {k} at ({:.0}, {:.0}) course {:.0} m held 4 s behind city car {} at ({:.0}, {:.0}) {:.1} m/s heading {:.2} (racer heading {:.2})", r.0, r.1, n.s, b.0, b.1, b.2, b.3, b.4, r.2));
+            }
+            if blocked {
+                held_total += DT;
+            }
+            if held[k] > worst.0 {
+                worst = (held[k], k, r.0, r.1);
+            }
+        }
+        // the player's own car stuck (a kerb, a crash): G, as in fog_race
+        let here = sim.car().map_or((0.0, 0.0), |c| (c.x, c.z));
+        if (here.0 - anchor.0).hypot(here.1 - anchor.1) > 3.0 {
+            anchor = here;
+            stuck = 0.0;
+        } else {
+            stuck += DT;
+        }
+        if stuck > 5.0 && pilot.s < finish {
+            stuck = 0.0;
+            sim.key(KeyCode::KeyG);
+            puts_back += 1;
+            pilot.lane_k = [1.0, 0.3, 1.6, -0.4][puts_back % 4];
+            let c = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+            pilot.s = route.nearest(c.x, c.z).s;
+        }
+    }
+    sim.wait(1.0)?;
+    let sent = sim.mode::<crate::race_traffic::RaceTraffic>().map(|m| m.sent).unwrap_or_default();
+    sim.note(&format!("race: {:?} after {:.0} s, corridor sent {} times, start cleared {} times, races ended {}, puts back {puts_back}, racers held {held_total:.1} s in all", phase(), (sim.steps - t0) as f64 * DT, sent.zones, sent.clears, sent.races));
+    sim.check("the race ran to its result", phase() == Phase::Result, format!("{:?}", phase()));
+    sim.check("the corridor went to the traffic", sent.zones > 0, format!("{} corridors sent, {} race ends", sent.zones, sent.races));
+    sim.check(
+        "no racer held behind a city car on the course",
+        worst.0 <= RT_HELD_MAX_S,
+        format!("longest {:.1} s (racer {} at ({:.0}, {:.0})); at most {RT_HELD_MAX_S} s", worst.0, worst.1, worst.2, worst.3),
+    );
+    sim.numbers = format!("horn: gave way {give:.1} s, passed {pass:.1} s, on {on:.1} s; race: longest held {:.1} s, {held_total:.1} s in all", worst.0);
     Ok(())
 }
