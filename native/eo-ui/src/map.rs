@@ -677,6 +677,72 @@ impl MapGpu {
     }
 }
 
+/// The full-screen city map's view (eo-app `--city-map`): the city point at
+/// the window's centre (metres), the scale (px per metre) and the window (px).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CityView {
+    pub cx: f32,
+    pub cz: f32,
+    pub s: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl CityView {
+    /// The closest the map zooms in (px per metre).
+    pub const MAX_S: f32 = 4.0;
+    /// Each wheel notch scales the view by this.
+    pub const NOTCH: f32 = 1.2;
+
+    /// The whole of `bounds` ([minx, minz, maxx, maxz]) in a `w` x `h` window, centred.
+    pub fn fit(bounds: [f32; 4], w: f32, h: f32) -> CityView {
+        let s = Self::min_s(bounds, w, h);
+        CityView { cx: (bounds[0] + bounds[2]) * 0.5, cz: (bounds[1] + bounds[3]) * 0.5, s, w, h }
+    }
+
+    /// The farthest the map zooms out: the city's bounds fill the window.
+    pub fn min_s(bounds: [f32; 4], w: f32, h: f32) -> f32 {
+        let (bw, bh) = ((bounds[2] - bounds[0]).max(1.0), (bounds[3] - bounds[1]).max(1.0));
+        (w / bw).min(h / bh).min(Self::MAX_S)
+    }
+
+    /// A city point (x east, z south) in window pixels.
+    pub fn to_screen(&self, x: f32, z: f32) -> [f32; 2] {
+        [self.w * 0.5 + (x - self.cx) * self.s, self.h * 0.5 + (z - self.cz) * self.s]
+    }
+
+    /// The city point under a window pixel.
+    pub fn to_world(&self, px: [f32; 2]) -> [f32; 2] {
+        [self.cx + (px[0] - self.w * 0.5) / self.s, self.cz + (px[1] - self.h * 0.5) / self.s]
+    }
+
+    /// A drag of `d` px: the city moves with the pointer.
+    pub fn pan(&mut self, d: [f32; 2]) {
+        self.cx -= d[0] / self.s;
+        self.cz -= d[1] / self.s;
+    }
+
+    /// `notches` of the wheel over `at` (positive zooms in): the city point under `at` stays there.
+    pub fn zoom_at(&mut self, at: [f32; 2], notches: f32, min_s: f32) {
+        let before = self.to_world(at);
+        self.s = (self.s * Self::NOTCH.powf(notches)).clamp(min_s.min(Self::MAX_S), Self::MAX_S);
+        let after = self.to_world(at);
+        self.cx += before[0] - after[0];
+        self.cz += before[1] - after[1];
+    }
+
+    /// Keep the centre over the city's `bounds`.
+    pub fn clamp_to(&mut self, bounds: [f32; 4]) {
+        self.cx = self.cx.clamp(bounds[0], bounds[2].max(bounds[0]));
+        self.cz = self.cz.clamp(bounds[1], bounds[3].max(bounds[1]));
+    }
+
+    /// The view at a new window size, the same centre and scale.
+    pub fn resized(self, w: f32, h: f32) -> CityView {
+        CityView { w, h, ..self }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -685,6 +751,47 @@ mod tests {
         c.press(at);
         c.moved(drag);
         c.release(now)
+    }
+
+
+    fn close(a: [f32; 2], b: [f32; 2]) -> bool {
+        (a[0] - b[0]).abs() < 1e-2 && (a[1] - b[1]).abs() < 1e-2
+    }
+
+    #[test]
+    fn city_view_screen_and_world_round_trip() {
+        let v = CityView { cx: 1200.0, cz: -800.0, s: 0.5, w: 1920.0, h: 1080.0 };
+        assert!(close(v.to_screen(1200.0, -800.0), [960.0, 540.0]), "the centre is mid-window");
+        // east is right, south is down
+        let p = v.to_screen(1300.0, -700.0);
+        assert!(close(p, [1010.0, 590.0]), "{p:?}");
+        for px in [[0.0, 0.0], [1919.0, 3.0], [400.5, 1000.25]] {
+            let w = v.to_world(px);
+            assert!(close(v.to_screen(w[0], w[1]), px));
+        }
+    }
+
+    #[test]
+    fn city_view_pans_with_the_pointer_and_zooms_about_it() {
+        let mut v = CityView { cx: 0.0, cz: 0.0, s: 1.0, w: 800.0, h: 600.0 };
+        let under = v.to_world([100.0, 100.0]);
+        v.pan([30.0, -20.0]);
+        assert!(close(v.to_screen(under[0], under[1]), [130.0, 80.0]), "the city point follows the drag");
+        let at = [650.0, 120.0];
+        let under = v.to_world(at);
+        v.zoom_at(at, 3.0, 0.1);
+        assert!((v.s - 1.2f32.powi(3)).abs() < 1e-4);
+        assert!(close(v.to_screen(under[0], under[1]), at), "the point under the wheel stays put");
+        v.zoom_at(at, 100.0, 0.1);
+        assert_eq!(v.s, CityView::MAX_S, "zoom in stops at the closest");
+        v.zoom_at(at, -100.0, 0.1);
+        assert!((v.s - 0.1).abs() < 1e-6, "zoom out stops at the whole city");
+        let bounds = [-5000.0, -4000.0, 6000.0, 5000.0];
+        let fit = CityView::fit(bounds, 1100.0, 900.0);
+        assert!((fit.s - 0.1).abs() < 1e-6 && close([fit.cx, fit.cz], [500.0, 500.0]));
+        let mut far = CityView { cx: 99_000.0, cz: -99_000.0, ..fit };
+        far.clamp_to(bounds);
+        assert!(close([far.cx, far.cz], [6000.0, -4000.0]));
     }
 
     #[test]
