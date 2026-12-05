@@ -240,10 +240,20 @@ pub fn rebuild_streets(streets: &StreetWorld, joins: StructureJoins) -> StreetWo
 }
 
 fn rebuild_with_landings(streets: &StreetWorld, joins: StructureJoins, landings: &[(P2, Rise)]) -> StreetWorld {
+    rebuild_with_landings_mode(streets, joins, landings, streets.o.streetscape)
+}
+
+fn rebuild_with_landings_mode(
+    streets: &StreetWorld,
+    joins: StructureJoins,
+    landings: &[(P2, Rise)],
+    streetscape: bool,
+) -> StreetWorld {
     let c = &streets.city;
     let city = StreetCity { segments: c.segments.clone(), intersections: c.intersections.clone(), crossings: c.crossings.clone(), crossing_nodes: c.crossing_nodes.clone(), continental: c.continental.clone() };
     let mut o = streets.o.clone().with_structures(Some(std::sync::Arc::new(joins)));
     o.landings = landings.to_vec();
+    o.streetscape = streetscape;
     StreetWorld::build(o, city, streets.terrain.clone(), BuildingIndex::new(streets.buildings.rings.clone()))
 }
 
@@ -286,10 +296,21 @@ pub fn build_joined(
     landmarks: &eo_landmarks::LandmarksJs,
     options: crate::StructureOptions,
 ) -> anyhow::Result<Joined> {
-    let first = StructureWorld::solve_only(streets, city, standards, landmarks, options)?;
-    let mut asked = first.street_joins(streets);
+    let want_streetscape = streets.o.streetscape;
+    // Stage A6 probes structure abutment elevations across up to 10 intermediate street rebuilds.
+    // Run those intermediate elevation probes on the fast base street surface (`streetscape = false`)
+    // so startup stays fast (~70s instead of 300s+) and structure clearances stay deterministic,
+    // then restore `streetscape = true` on the final returned `StreetWorld` before handoff/rendering.
+    let probe_owned = want_streetscape.then(|| {
+        let joins = streets.o.structures.as_deref().cloned().unwrap_or_default();
+        rebuild_with_landings_mode(streets, joins, &streets.o.landings, false)
+    });
+    let probe_streets: &StreetWorld = probe_owned.as_ref().unwrap_or(streets);
+
+    let first = StructureWorld::solve_only(probe_streets, city, standards, landmarks, options)?;
+    let mut asked = first.street_joins(probe_streets);
     let approach_grade = standards.metric_key("freeway-profile-grade-max", "rolling")?;
-    let direct_landings = direct_landmark_landings(&first, streets, approach_grade);
+    let direct_landings = direct_landmark_landings(&first, probe_streets, approach_grade);
     let mut landings = direct_landings.clone();
     for c in first.held() {
         for (e, end) in c.ends.iter().enumerate() {
@@ -328,7 +349,7 @@ pub fn build_joined(
     }
     if asked.is_empty() && direct_landings.is_empty() {
         let mut w = first;
-        w.attach(streets, city, standards, landmarks)?;
+        w.attach(probe_streets, city, standards, landmarks)?;
         return Ok(Joined { streets: None, structures: w });
     }
     // Where an adjacent junction pad already covers a stub, its upper paving
@@ -365,9 +386,9 @@ pub fn build_joined(
         }
     };
     if options.tunnels {
-        crate::tunnel_clearance::freeway_crossings(&first.chains, streets, standards, &mut landings)?;
+        crate::tunnel_clearance::freeway_crossings(&first.chains, probe_streets, standards, &mut landings)?;
     }
-    let mut second_streets = rebuild_with_landings(streets, asked.clone(), &landings);
+    let mut second_streets = rebuild_with_landings_mode(probe_streets, asked.clone(), &landings, false);
     let mut second;
     let mut pass = 0;
     // Residual clearance at a trimmed junction may raise its next connected approach.
@@ -378,7 +399,7 @@ pub fn build_joined(
         if second_streets.o.structures.as_deref() == Some(&asked) {
             second_streets.update_structure_landings(&landings);
         } else {
-            second_streets = rebuild_with_landings(streets, asked.clone(), &landings);
+            second_streets = rebuild_with_landings_mode(probe_streets, asked.clone(), &landings, false);
         }
         second = StructureWorld::solve_only(&second_streets, city, standards, landmarks, options)?;
         if pass == 1 {
@@ -478,12 +499,12 @@ pub fn build_joined(
     let (mut final_streets, mut w) = if kept == asked {
         (second_streets, second)
     } else if kept.is_empty() && direct_landings.is_empty() {
-        let mut w = StructureWorld::solve_only(streets, city, standards, landmarks, options)?;
-        w.attach(streets, city, standards, landmarks)?;
+        let mut w = StructureWorld::solve_only(probe_streets, city, standards, landmarks, options)?;
+        w.attach(probe_streets, city, standards, landmarks)?;
         return Ok(Joined { streets: None, structures: w });
     } else {
         let remaining_landings = if kept.is_empty() { &direct_landings } else { &landings };
-        let s3 = rebuild_with_landings(streets, kept, remaining_landings);
+        let s3 = rebuild_with_landings_mode(probe_streets, kept, remaining_landings, false);
         let w3 = StructureWorld::solve_only(&s3, city, standards, landmarks, options)?;
         stats.passes += 1;
         (s3, w3)
@@ -496,6 +517,9 @@ pub fn build_joined(
     w.attach(&final_streets, city, standards, landmarks)?;
     if !w.tiles.openings.is_empty() {
         final_streets.set_road_openings(w.tiles.openings.clone());
+    }
+    if want_streetscape {
+        final_streets.set_streetscape(true);
     }
     Ok(Joined { streets: Some(final_streets), structures: w })
 }

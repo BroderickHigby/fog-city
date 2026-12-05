@@ -148,11 +148,6 @@ impl<V: Clone + HeapBytes> TileCache<V> {
         }
     }
 
-    /// Whether the tile at `key` is held (it is not marked read).
-    pub(crate) fn holds(&self, key: Key) -> bool {
-        self.inner.lock().unwrap().map.contains_key(&key)
-    }
-
     /// The tile at `key`, now the most recently used.
     pub(crate) fn get(&self, key: Key) -> Option<V> {
         let mut c = self.inner.lock().unwrap();

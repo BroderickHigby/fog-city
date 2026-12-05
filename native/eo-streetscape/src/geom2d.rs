@@ -362,7 +362,9 @@ pub fn polygons_strictly_overlap(a: &[P2], b: &[P2], tol_m: f64) -> bool {
             let eps_b = (tol_m / lb).min(0.45);
             if let Some((_, ta, tb)) = intersect_lines(a1, sub(a2, a1), b1, sub(b2, b1)) {
                 if ta > eps_a && ta < 1.0 - eps_a && tb > eps_b && tb < 1.0 - eps_b {
-                    return true;
+                    if poly_overlap_area(a, b) > tol_m * tol_m {
+                        return true;
+                    }
                 }
             }
         }
@@ -386,34 +388,133 @@ pub fn polygons_strictly_overlap(a: &[P2], b: &[P2], tol_m: f64) -> bool {
             return true;
         }
     }
-    // Also test edge midpoints (catches concave / shared-endpoint polygons whose interior
-    // swings across another polygon while all vertices sit on or outside the boundary!).
-    for i in 0..a.len() {
-        let m = [(a[i][0] + a[(i + 1) % a.len()][0]) * 0.5, (a[i][1] + a[(i + 1) % a.len()][1]) * 0.5];
-        if point_in_polygon(m, b) && distance_to_ring_boundary(m, b) > tol_m {
-            return true;
-        }
-    }
-    for i in 0..b.len() {
-        let m = [(b[i][0] + b[(i + 1) % b.len()][0]) * 0.5, (b[i][1] + b[(i + 1) % b.len()][1]) * 0.5];
-        if point_in_polygon(m, a) && distance_to_ring_boundary(m, a) > tol_m {
-            return true;
-        }
-    }
     false
 }
 
+/// Compute one shared clamped miter vector per polyline station simultaneously constrained
+/// for both left (`-half_left[i]`) and right (`+half_right[i]`) carriageway extents so every
+/// span quad `(l0, l1, r1, r0)` advances strictly forward AND stays strictly convex
+/// (`orient2d(l0, l1, r1) > 0` and `orient2d(l0, r1, r0) > 0`) with exact preserved width.
+pub fn offset_station_vecs(
+    pts: &[P2],
+    half_left_at_s: impl Fn(f64) -> f64,
+    half_right_at_s: impl Fn(f64) -> f64,
+) -> Vec<P2> {
+    let n = pts.len();
+    if n < 2 {
+        return vec![[0.0, 1.0]; n];
+    }
+    let cum = arc_lengths(pts);
+    let hl: Vec<f64> = (0..n).map(|i| half_left_at_s(cum[i]).max(0.0)).collect();
+    let hr: Vec<f64> = (0..n).map(|i| half_right_at_s(cum[i]).max(0.0)).collect();
+    let spans: Vec<(f64, P2, P2)> = (0..n - 1)
+        .map(|i| {
+            let d = sub(pts[i + 1], pts[i]);
+            let l = len(d);
+            if l < 1e-6 {
+                (0.0, [1.0, 0.0], [0.0, 1.0])
+            } else {
+                let t = [d[0] / l, d[1] / l];
+                (l, t, right_normal(t))
+            }
+        })
+        .collect();
+    let mut vecs: Vec<P2> = Vec::with_capacity(n);
+    for i in 0..n {
+        let normal = if i == 0 {
+            spans[0].2
+        } else if i == n - 1 {
+            spans[n - 2].2
+        } else {
+            let n0 = spans[i - 1].2;
+            let n1 = spans[i].2;
+            let bis = add(n0, n1);
+            let bl = len(bis);
+            if bl < 1e-6 {
+                n0
+            } else {
+                let unit = scale(bis, 1.0 / bl);
+                let cos_half = dot(unit, n0).clamp(0.45, 1.0);
+                scale(unit, 1.0 / cos_half)
+            }
+        };
+        vecs.push(normal);
+    }
+
+    for _ in 0..128 {
+        let mut max_viol = 0.0f64;
+        for (i, &(l, t, _)) in spans.iter().enumerate() {
+            if l < 1e-6 {
+                continue;
+            }
+            // 1. Both outer edges must advance forward along `t`.
+            for (ua, ub) in [(-hl[i], -hl[i + 1]), (hr[i], hr[i + 1])] {
+                let denom = ua * ua + ub * ub;
+                if denom < 1e-8 {
+                    continue;
+                }
+                let a_t = dot(vecs[i], t);
+                let b_t = dot(vecs[i + 1], t);
+                let proj = l + ub * b_t - ua * a_t;
+                let min_proj = 0.02 * l;
+                if proj < min_proj {
+                    let deficit = min_proj - proj;
+                    let da = -deficit * ua / denom;
+                    let db = deficit * ub / denom;
+                    vecs[i][0] += da * t[0];
+                    vecs[i][1] += da * t[1];
+                    vecs[i + 1][0] += db * t[0];
+                    vecs[i + 1][1] += db * t[1];
+                    max_viol = max_viol.max(deficit);
+                }
+            }
+            // 2. Both quad triangles `(l0, l1, r1)` and `(l0, r1, r0)` must stay strictly positive.
+            let l0 = add(pts[i], scale(vecs[i], -hl[i]));
+            let r0 = add(pts[i], scale(vecs[i], hr[i]));
+            let l1 = add(pts[i + 1], scale(vecs[i + 1], -hl[i + 1]));
+            let r1 = add(pts[i + 1], scale(vecs[i + 1], hr[i + 1]));
+            let o0 = orient2d(l0, l1, r1);
+            let o1 = orient2d(l0, r1, r0);
+            if o0 < 1e-3 || o1 < 1e-3 {
+                // Damp tangential miter shear along `t` toward perpendicular normal `n`,
+                // and if a 180-deg hairpin flipped `vecs` across `n_span`, pull it back.
+                let a_t = dot(vecs[i], t);
+                let b_t = dot(vecs[i + 1], t);
+                vecs[i][0] -= 0.35 * a_t * t[0];
+                vecs[i][1] -= 0.35 * a_t * t[1];
+                vecs[i + 1][0] -= 0.35 * b_t * t[0];
+                vecs[i + 1][1] -= 0.35 * b_t * t[1];
+                let n_span = spans[i].2;
+                if dot(vecs[i], n_span) <= 0.05 {
+                    vecs[i][0] += 0.35 * (n_span[0] - vecs[i][0]);
+                    vecs[i][1] += 0.35 * (n_span[1] - vecs[i][1]);
+                }
+                if dot(vecs[i + 1], n_span) <= 0.05 {
+                    vecs[i + 1][0] += 0.35 * (n_span[0] - vecs[i + 1][0]);
+                    vecs[i + 1][1] += 0.35 * (n_span[1] - vecs[i + 1][1]);
+                }
+                max_viol = max_viol.max((-o0).max(-o1).max(0.01));
+            }
+        }
+        if max_viol <= 1e-5 {
+            break;
+        }
+    }
+    vecs
+}
+
 /// Offset a polyline laterally by `offset_fn(station_s)` along `right_normal`,
-/// with miter clamping to prevent sharp-corner spikes.
+/// with alternating half-space inner-bend relaxation so tight bends never fold
+/// backwards or produce inverted quads.
 pub fn offset_polyline_varying(pts: &[P2], offset_at_s: impl Fn(f64) -> f64) -> Vec<P2> {
     if pts.len() < 2 {
         return pts.to_vec();
     }
     let cum = arc_lengths(pts);
     let n = pts.len();
-    let mut out = Vec::with_capacity(n);
+    let us: Vec<f64> = (0..n).map(|i| offset_at_s(cum[i])).collect();
+    let mut vecs: Vec<P2> = Vec::with_capacity(n);
     for i in 0..n {
-        let u = offset_at_s(cum[i]);
         let normal = if i == 0 {
             right_normal(normalize(sub(pts[1], pts[0])))
         } else if i == n - 1 {
@@ -427,13 +528,51 @@ pub fn offset_polyline_varying(pts: &[P2], offset_at_s: impl Fn(f64) -> f64) -> 
                 n0
             } else {
                 let unit = scale(bis, 1.0 / bl);
-                let cos_half = dot(unit, n0).clamp(0.4, 1.0);
+                let cos_half = dot(unit, n0).clamp(0.45, 1.0);
                 scale(unit, 1.0 / cos_half)
             }
         };
-        out.push(add(pts[i], scale(normal, u)));
+        vecs.push(normal);
     }
-    out
+    // Enforce monotonically forward progress `(p_b - p_a) . t >= 0.01 * L` on every span!
+    let spans: Vec<(f64, P2)> = (0..n - 1)
+        .map(|i| {
+            let d = sub(pts[i + 1], pts[i]);
+            let l = len(d);
+            if l < 1e-6 { (0.0, [1.0, 0.0]) } else { (l, [d[0] / l, d[1] / l]) }
+        })
+        .collect();
+    for _ in 0..64 {
+        let mut max_viol = 0.0f64;
+        for (i, &(l, t)) in spans.iter().enumerate() {
+            if l < 1e-6 {
+                continue;
+            }
+            let (ua, ub) = (us[i], us[i + 1]);
+            let denom = ua * ua + ub * ub;
+            if denom < 1e-8 {
+                continue;
+            }
+            let a_t = dot(vecs[i], t);
+            let b_t = dot(vecs[i + 1], t);
+            let proj = l + ub * b_t - ua * a_t;
+            let min_proj = 0.01 * l;
+            if proj < min_proj {
+                let deficit = min_proj - proj;
+                let da = -deficit * ua / denom;
+                let db = deficit * ub / denom;
+                vecs[i][0] += da * t[0];
+                vecs[i][1] += da * t[1];
+                vecs[i + 1][0] += db * t[0];
+                vecs[i + 1][1] += db * t[1];
+                max_viol = max_viol.max(deficit);
+            }
+        }
+        if max_viol <= 1e-6 {
+            break;
+        }
+    }
+    (0..n).map(|i| add(pts[i], scale(vecs[i], us[i]))).collect()
 }
 
 /// Offset a polyline by constant signed right-normal offset `u`.
@@ -521,8 +660,11 @@ pub fn triangulate_polygon(outer: &[P2], holes: &[Vec<P2>]) -> (Vec<P2>, Vec<[us
         .chunks_exact(3)
         .filter_map(|t| {
             let (a, b, c) = (verts[t[0]], verts[t[1]], verts[t[2]]);
-            if orient2d(a, b, c).abs() > 1e-10 {
+            let area = orient2d(a, b, c);
+            if area > 1e-10 {
                 Some([t[0], t[1], t[2]])
+            } else if area < -1e-10 {
+                Some([t[0], t[2], t[1]])
             } else {
                 None
             }
@@ -531,76 +673,420 @@ pub fn triangulate_polygon(outer: &[P2], holes: &[Vec<P2>]) -> (Vec<P2>, Vec<[us
     (verts, tris)
 }
 
-/// Inward offset of a simple positive-winding polygon by `distance_m` (miters clamped,
-/// self-intersections trimmed). Returns `None` if the polygon collapses completely.
-pub fn inset_polygon(ring: &[P2], distance_m: f64) -> Option<Vec<P2>> {
-    if distance_m <= 1e-6 {
-        return Some(ring.to_vec());
+/// Constrained Lawson Delaunay edge-flipping on a 2D CCW triangulation `(verts, tris)`.
+///
+/// Only interior diagonals shared by two triangles are ever flipped, so polygon outer/hole
+/// boundary edges remain 100% invariant (preserving exact tile-border welding). Eliminates
+/// long skinny earcut fans across curved city-block sidewalks and diagonal boulevards so
+/// linear attributes (`gutter_dist_m`) and terrain elevations interpolate cleanly!
+pub fn delaunay_flip_tris(verts: &[P2], tris: &mut [[usize; 3]]) {
+    if tris.len() < 2 {
+        return;
     }
-    let mut poly = clean_ring(ring, 1e-4);
-    if poly.len() < 3 {
-        return None;
+    let mut edge_map: std::collections::HashMap<(usize, usize), (usize, usize)> =
+        std::collections::HashMap::with_capacity(tris.len() * 3);
+    for (ti, &[i0, i1, i2]) in tris.iter().enumerate() {
+        edge_map.insert((i0, i1), (ti, i2));
+        edge_map.insert((i1, i2), (ti, i0));
+        edge_map.insert((i2, i0), (ti, i1));
     }
-    ensure_positive_winding(&mut poly);
-    let n = poly.len();
-    let mut inset = Vec::with_capacity(n);
-    for i in 0..n {
-        let prev = poly[(i + n - 1) % n];
-        let curr = poly[i];
-        let next = poly[(i + 1) % n];
-        let d0 = normalize(sub(curr, prev));
-        let d1 = normalize(sub(next, curr));
-        // For positive signed area (x*z2 - x2*z > 0), inward normal of edge (a->b) is (-dz, dx) = right_normal!
-        let n0 = right_normal(d0);
-        let n1 = right_normal(d1);
-        let p0 = add(curr, scale(n0, distance_m));
-        let p1 = add(curr, scale(n1, distance_m));
-        let pt = if let Some((inter, _, _)) = intersect_lines(p0, d0, p1, d1) {
-            // Clamp extreme miter spikes on razor-acute corners.
-            let delta = sub(inter, curr);
-            let max_miter = distance_m * 2.5;
-            if len(delta) > max_miter {
-                add(curr, scale(normalize(delta), max_miter))
-            } else {
-                inter
-            }
-        } else {
-            add(curr, scale(n0, distance_m))
-        };
-        inset.push(pt);
-    }
-    // Check that inset polygon keeps positive area and lies inside the original ring.
-    let cleaned = clean_ring(&inset, 1e-4);
-    if cleaned.len() < 3 || signed_area(&cleaned) <= 0.1 {
-        return None;
-    }
-    let c = polygon_centroid(&cleaned);
-    if !point_in_polygon(c, &poly) {
-        return None;
-    }
-    // Every inset vertex must stay strictly inside the outer ring (prevents concave reflex
-    // vertices from escaping into an adjacent roadway!).
-    for &v in &cleaned {
-        if !point_in_polygon(v, &poly) {
-            return None;
+    let mut stack: Vec<(usize, usize)> = Vec::with_capacity(tris.len() * 2);
+    for &(a, b) in edge_map.keys() {
+        if a < b && edge_map.contains_key(&(b, a)) {
+            stack.push((a, b));
         }
     }
-    // Verify no inset edges invert/cross each other.
-    for i in 0..cleaned.len() {
-        let a1 = cleaned[i];
-        let a2 = cleaned[(i + 1) % cleaned.len()];
-        for j in (i + 2)..cleaned.len() {
-            if i == 0 && j + 1 == cleaned.len() {
+    stack.sort_unstable();
+    let max_flips = (tris.len() * 12).max(64);
+    let mut flips = 0usize;
+    while let Some((a, b)) = stack.pop() {
+        if flips >= max_flips {
+            break;
+        }
+        let Some(&(ti, c)) = edge_map.get(&(a, b)) else {
+            continue;
+        };
+        let Some(&(tj, d)) = edge_map.get(&(b, a)) else {
+            continue;
+        };
+        if ti == tj || c == d {
+            continue;
+        }
+        let (pa, pb, pc, pd) = (verts[a], verts[b], verts[c], verts[d]);
+        let area_c = orient2d(pa, pb, pc);
+        let area_d = orient2d(pb, pa, pd);
+        if area_c <= 1e-9 || area_d <= 1e-9 {
+            continue;
+        }
+        // Strict convexity of flipped quad `(a, d, b, c)`
+        let new_a1 = orient2d(pc, pd, pb);
+        let new_a2 = orient2d(pd, pc, pa);
+        if new_a1 <= 1e-8 || new_a2 <= 1e-8 {
+            continue;
+        }
+        // Scale-invariant cotangent Delaunay test: `cot(C) + cot(D) < -1e-4`
+        let ca = sub(pa, pc);
+        let cb = sub(pb, pc);
+        let db = sub(pb, pd);
+        let da = sub(pa, pd);
+        let cot_sum = dot(ca, cb) / area_c + dot(db, da) / area_d;
+        if cot_sum < -1e-4 {
+            // Remove old half-edges of ti=(a,b,c) and tj=(b,a,d)
+            edge_map.remove(&(a, b));
+            edge_map.remove(&(b, a));
+            // Flip ti -> (c, d, b), tj -> (d, c, a)
+            tris[ti] = [c, d, b];
+            tris[tj] = [d, c, a];
+            edge_map.insert((c, d), (ti, b));
+            edge_map.insert((d, b), (ti, c));
+            edge_map.insert((b, c), (ti, d));
+            edge_map.insert((d, c), (tj, a));
+            edge_map.insert((c, a), (tj, d));
+            edge_map.insert((a, d), (tj, c));
+            flips += 1;
+            // Re-check the 4 bounding edges of the flipped quad
+            for &(u, v) in &[(d, b), (b, c), (c, a), (a, d)] {
+                if edge_map.contains_key(&(v, u)) {
+                    stack.push((u, v));
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Exact Snap-Rounded 64-bit Integer 2D Boolean & Offset Core (`i_overlay`)
+// ---------------------------------------------------------------------------
+
+/// A 2D polygon shape with positive-winding outer contour and optional negative-winding holes.
+#[derive(Clone, Debug)]
+pub struct PolyShape {
+    pub outer: Vec<P2>,
+    pub holes: Vec<Vec<P2>>,
+}
+
+fn prep_poly_for_overlay(poly: &[P2]) -> Option<Vec<P2>> {
+    let mut c = clean_ring(poly, 1e-4);
+    if c.len() < 3 || signed_area(&c).abs() < 1e-5 {
+        return None;
+    }
+    ensure_positive_winding(&mut c);
+    Some(c)
+}
+
+fn shapes_from_overlay(shapes: Vec<Vec<Vec<P2>>>) -> Vec<PolyShape> {
+    let mut out = Vec::with_capacity(shapes.len());
+    for shape in shapes {
+        if shape.is_empty() {
+            continue;
+        }
+        let mut outer = clean_ring(&shape[0], 1e-4);
+        if outer.len() < 3 {
+            continue;
+        }
+        ensure_positive_winding(&mut outer);
+        if signed_area(&outer) < 1e-4 {
+            continue;
+        }
+        let mut holes = Vec::new();
+        for raw_hole in shape.into_iter().skip(1) {
+            let mut h = clean_ring(&raw_hole, 1e-4);
+            if h.len() < 3 {
                 continue;
             }
-            let b1 = cleaned[j];
-            let b2 = cleaned[(j + 1) % cleaned.len()];
-            if segments_strictly_cross(a1, a2, b1, b2, 1e-4) {
-                return None;
+            // Holes carry negative winding (opposite of outer).
+            if signed_area(&h) > 0.0 {
+                h.reverse();
+            }
+            if signed_area(&h).abs() >= 1e-4 {
+                holes.push(h);
+            }
+        }
+        out.push(PolyShape { outer, holes });
+    }
+    out
+}
+
+/// Exact snap-rounded 2D boolean union of polygons (`i_overlay` `i64` engine).
+/// Returns disjoint `PolyShape`s (each with positive-winding outer ring and negative-winding holes).
+pub fn poly_union(polys: &[Vec<P2>]) -> Vec<PolyShape> {
+    use i_overlay::core::fill_rule::FillRule;
+    use i_overlay::core::overlay_rule::OverlayRule;
+    use i_overlay::float::overlay::FloatOverlay;
+
+    let prepped: Vec<Vec<P2>> = polys.iter().filter_map(|p| prep_poly_for_overlay(p)).collect();
+    if prepped.is_empty() {
+        return Vec::new();
+    }
+    let shapes = FloatOverlay::<P2, i64>::from_subj(&prepped)
+        .overlay(OverlayRule::Subject, FillRule::NonZero);
+    shapes_from_overlay(shapes)
+}
+
+/// Exact snap-rounded 2D boolean difference `subject \ union(clips)`.
+pub fn poly_difference(subject: &[P2], clips: &[Vec<P2>]) -> Vec<PolyShape> {
+    use i_overlay::core::fill_rule::FillRule;
+    use i_overlay::core::overlay_rule::OverlayRule;
+    use i_overlay::float::overlay::FloatOverlay;
+
+    let Some(subj) = prep_poly_for_overlay(subject) else {
+        return Vec::new();
+    };
+    let prepped_clips: Vec<Vec<P2>> = clips.iter().filter_map(|p| prep_poly_for_overlay(p)).collect();
+    if prepped_clips.is_empty() {
+        return vec![PolyShape { outer: subj, holes: Vec::new() }];
+    }
+    let shapes = FloatOverlay::<P2, i64>::from_subj_and_clip(&subj, &prepped_clips)
+        .overlay(OverlayRule::Difference, FillRule::NonZero);
+    shapes_from_overlay(shapes)
+}
+
+/// Exact snap-rounded 2D boolean difference `union(subjects) \ union(clips)`.
+pub fn polys_difference(subjects: &[Vec<P2>], clips: &[Vec<P2>]) -> Vec<PolyShape> {
+    use i_overlay::core::fill_rule::FillRule;
+    use i_overlay::core::overlay_rule::OverlayRule;
+    use i_overlay::float::overlay::FloatOverlay;
+
+    let prepped_subj: Vec<Vec<P2>> = subjects.iter().filter_map(|p| prep_poly_for_overlay(p)).collect();
+    if prepped_subj.is_empty() {
+        return Vec::new();
+    }
+    let prepped_clips: Vec<Vec<P2>> = clips.iter().filter_map(|p| prep_poly_for_overlay(p)).collect();
+    if prepped_clips.is_empty() {
+        return poly_union(&prepped_subj);
+    }
+    let shapes = FloatOverlay::<P2, i64>::from_subj_and_clip(&prepped_subj, &prepped_clips)
+        .overlay(OverlayRule::Difference, FillRule::NonZero);
+    shapes_from_overlay(shapes)
+}
+
+/// Exact snap-rounded 2D boolean intersection `a ∩ b`.
+pub fn poly_intersection(a: &[P2], b: &[P2]) -> Vec<PolyShape> {
+    use i_overlay::core::fill_rule::FillRule;
+    use i_overlay::core::overlay_rule::OverlayRule;
+    use i_overlay::float::overlay::FloatOverlay;
+
+    let (Some(pa), Some(pb)) = (prep_poly_for_overlay(a), prep_poly_for_overlay(b)) else {
+        return Vec::new();
+    };
+    let shapes = FloatOverlay::<P2, i64>::from_subj_and_clip(&pa, &pb)
+        .overlay(OverlayRule::Intersect, FillRule::NonZero);
+    shapes_from_overlay(shapes)
+}
+
+/// Exact area of overlap between two polygons (`0.0` when disjoint or edge-touching).
+pub fn poly_overlap_area(a: &[P2], b: &[P2]) -> f64 {
+    if a.len() < 3 || b.len() < 3 {
+        return 0.0;
+    }
+    if !bboxes_overlap(bbox(a), bbox(b), 1e-4) {
+        return 0.0;
+    }
+    poly_intersection(a, b)
+        .iter()
+        .map(|s| {
+            let outer_a = polygon_area(&s.outer);
+            let holes_a: f64 = s.holes.iter().map(|h| polygon_area(h)).sum();
+            (outer_a - holes_a).max(0.0)
+        })
+        .sum()
+}
+
+/// Clip a polygon to an axis-aligned rectangle `[x0..x1] x [z0..z1]`.
+pub fn poly_clip_to_rect(poly: &[P2], x0: f64, z0: f64, x1: f64, z1: f64) -> Vec<PolyShape> {
+    let rect = vec![[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+    poly_intersection(poly, &rect)
+}
+
+/// Exact snap-rounded offset of a simple positive-winding polygon:
+/// positive `delta_m` expands outward, negative `delta_m` shrinks inward, with automatic
+/// self-intersection removal and miter beveling (`i_overlay` `i64` outline engine).
+pub fn poly_offset(ring: &[P2], delta_m: f64) -> Vec<PolyShape> {
+    use i_overlay::mesh::float::outline::offset::OutlineOffset;
+    use i_overlay::mesh::float::style::{LineJoin, OutlineStyle};
+
+    let Some(poly) = prep_poly_for_overlay(ring) else {
+        return Vec::new();
+    };
+    if delta_m.abs() <= 1e-6 {
+        return vec![PolyShape { outer: poly, holes: Vec::new() }];
+    }
+    // `i_overlay` OutlineOffset expects CCW outer contour (positive `signed_area`):
+    // positive `delta_m` expands outward, negative `delta_m` shrinks inward!
+    let style = OutlineStyle::new(delta_m).line_join(LineJoin::Miter(0.35));
+    let raw = poly.outline_as::<i64>(&style);
+    shapes_from_overlay(raw)
+}
+
+/// Extract exact enclosed city blocks as the interior holes of `Union(all_road_polygons)`.
+/// Uses a tiny 2 cm morphological close to seal diagonal floating-point quantization slits
+/// across corridor-junction mouths, then restores exact un-dilated kerb boundaries via
+/// boolean difference against the original road polygons.
+/// Guaranteed by construction: ZERO overlap with any carriageway or junction polygon,
+/// ZERO dead-end leaks, O((N+K) log N) via snap-rounded `i_overlay`.
+pub fn extract_complement_blocks(road_polys: &[Vec<P2>], min_area_m2: f64, max_area_m2: f64) -> Vec<Vec<P2>> {
+    const CLOSE_EPS_M: f64 = 0.02;
+    let mut dilated: Vec<Vec<P2>> = Vec::with_capacity(road_polys.len());
+    for p in road_polys {
+        let exp = poly_offset(p, CLOSE_EPS_M);
+        if exp.is_empty() {
+            if let Some(prepped) = prep_poly_for_overlay(p) {
+                dilated.push(prepped);
+            }
+        } else {
+            for s in exp {
+                dilated.push(s.outer);
             }
         }
     }
-    Some(cleaned)
+    let union_shapes = poly_union(&dilated);
+    let mut blocks = Vec::new();
+    for shape in union_shapes {
+        for mut hole in shape.holes {
+            ensure_positive_winding(&mut hole);
+            let area = signed_area(&hole);
+            if area < (min_area_m2 * 0.5).max(0.5) || area > max_area_m2 {
+                continue;
+            }
+            // Restore exact un-dilated kerb edges by expanding back by CLOSE_EPS_M and
+            // subtracting nearby exact road polygons.
+            let expanded: Vec<Vec<P2>> = poly_offset(&hole, CLOSE_EPS_M)
+                .into_iter()
+                .map(|s| s.outer)
+                .collect();
+            let cand_rings = if expanded.is_empty() { vec![hole] } else { expanded };
+            for cand in cand_rings {
+                let cbb = bbox(&cand);
+                let local_roads: Vec<Vec<P2>> = road_polys
+                    .iter()
+                    .filter(|rp| rp.len() >= 3 && bboxes_overlap(cbb, bbox(rp), 0.1))
+                    .cloned()
+                    .collect();
+                let exact_pieces = poly_difference(&cand, &local_roads);
+                for piece in exact_pieces {
+                    let mut ring = clean_ring(&piece.outer, 1e-3);
+                    ensure_positive_winding(&mut ring);
+                    let exact_area = signed_area(&ring);
+                    if ring.len() >= 3 && exact_area >= min_area_m2 && exact_area <= max_area_m2 {
+                        blocks.push(ring);
+                    }
+                }
+            }
+        }
+    }
+    blocks
+}
+
+/// Inward offset of a simple positive-winding polygon by `distance_m` using exact snap-rounded
+/// `i_overlay` offsetting (handles concave, acute, and narrow blocks with zero self-intersections).
+/// Returns the largest surviving interior contour, or `None` if the polygon collapses completely.
+pub fn inset_polygon(ring: &[P2], distance_m: f64) -> Option<Vec<P2>> {
+    if distance_m <= 1e-6 {
+        let mut p = clean_ring(ring, 1e-4);
+        ensure_positive_winding(&mut p);
+        return (p.len() >= 3).then_some(p);
+    }
+    let shapes = poly_offset(ring, -distance_m);
+    shapes
+        .into_iter()
+        .map(|s| s.outer)
+        .filter(|r| r.len() >= 3 && signed_area(r) > 0.1)
+        .max_by(|a, b| signed_area(a).total_cmp(&signed_area(b)))
+}
+
+/// Clip a polyline against a slice of polygons (keeping only sub-segments whose points lie
+/// strictly inside at least one polygon by at least `inward_margin_m`, splitting at boundary crossings).
+pub fn clip_polyline_to_polygons(pts: &[P2], polys: &[&[P2]], inward_margin_m: f64) -> Vec<Vec<P2>> {
+    if pts.len() < 2 || polys.is_empty() {
+        return Vec::new();
+    }
+    let inside_ok = |p: P2| -> bool {
+        polys.iter().any(|poly| {
+            point_in_polygon(p, poly)
+                && (inward_margin_m <= 0.0 || distance_to_ring_boundary(p, poly) >= inward_margin_m)
+        })
+    };
+    let mut out: Vec<Vec<P2>> = Vec::new();
+    let mut current: Vec<P2> = Vec::new();
+    for seg in pts.windows(2) {
+        let (a, b) = (seg[0], seg[1]);
+        let seg_len = dist(a, b);
+        if seg_len < 1e-5 {
+            continue;
+        }
+        // Sample finely enough (every <= 0.5 m) to cleanly trim ends at curved/tapered kerb edges.
+        let steps = ((seg_len / 0.5).ceil() as usize).clamp(2, 64);
+        for k in 0..steps {
+            let t0 = k as f64 / steps as f64;
+            let t1 = (k + 1) as f64 / steps as f64;
+            let p0 = [a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0];
+            let p1 = [a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1];
+            let pm = [0.5 * (p0[0] + p1[0]), 0.5 * (p0[1] + p1[1])];
+            let ok0 = inside_ok(p0);
+            let ok1 = inside_ok(p1);
+            let okm = inside_ok(pm);
+            if ok0 && ok1 && okm {
+                if current.is_empty() {
+                    current.push(p0);
+                } else if dist(*current.last().unwrap(), p0) > 1e-4 {
+                    if current.len() >= 2 {
+                        out.push(std::mem::take(&mut current));
+                    } else {
+                        current.clear();
+                    }
+                    current.push(p0);
+                }
+                current.push(p1);
+            } else if ok0 || ok1 {
+                // Bisect the exact entry/exit point along [p0, p1].
+                let (mut lo, mut hi) = (0.0, 1.0);
+                for _ in 0..8 {
+                    let mid = 0.5 * (lo + hi);
+                    let q = [p0[0] + (p1[0] - p0[0]) * mid, p0[1] + (p1[1] - p0[1]) * mid];
+                    if inside_ok(q) == ok0 {
+                        lo = mid;
+                    } else {
+                        hi = mid;
+                    }
+                }
+                let cut = if ok0 { lo } else { hi };
+                let pc = [p0[0] + (p1[0] - p0[0]) * cut, p0[1] + (p1[1] - p0[1]) * cut];
+                if ok0 {
+                    if current.is_empty() {
+                        current.push(p0);
+                    }
+                    if dist(*current.last().unwrap(), pc) > 1e-3 {
+                        current.push(pc);
+                    }
+                    if current.len() >= 2 {
+                        out.push(std::mem::take(&mut current));
+                    } else {
+                        current.clear();
+                    }
+                } else {
+                    if current.len() >= 2 {
+                        out.push(std::mem::take(&mut current));
+                    } else {
+                        current.clear();
+                    }
+                    if dist(pc, p1) > 1e-3 {
+                        current.push(pc);
+                        current.push(p1);
+                    }
+                }
+            } else if !current.is_empty() {
+                if current.len() >= 2 {
+                    out.push(std::mem::take(&mut current));
+                } else {
+                    current.clear();
+                }
+            }
+        }
+    }
+    if current.len() >= 2 {
+        out.push(current);
+    }
+    out
 }
 
 // ---------------------------------------------------------------------------
@@ -626,33 +1112,23 @@ impl PlanarDcel {
     /// welds vertices within `snap_m`.
     pub fn from_segments(segments: &[(P2, P2)], snap_m: f64) -> Self {
         let snap = snap_m.max(1e-4);
-        // 1. Collect all split parameters per segment using an R-tree spatial index (O(N log N)).
+        // 1. Collect all split parameters per segment from pairwise intersections.
         let mut splits: Vec<Vec<f64>> = vec![vec![0.0, 1.0]; segments.len()];
-        let mut items: Vec<BBoxItem> = Vec::with_capacity(segments.len());
-        let mut seg_boxes: Vec<(P2, P2)> = Vec::with_capacity(segments.len());
-        for (i, &(a1, a2)) in segments.iter().enumerate() {
-            let (mn, mx) = bbox(&[a1, a2]);
-            seg_boxes.push((mn, mx));
-            if dist(a1, a2) >= snap {
-                items.push(BBoxItem {
-                    id: i,
-                    min: [mn[0] - snap, mn[1] - snap],
-                    max: [mx[0] + snap, mx[1] + snap],
-                });
-            }
-        }
-        let rtree = SpatialIndex2D::bulk_load(items);
         for i in 0..segments.len() {
             let (a1, a2) = segments[i];
             if dist(a1, a2) < snap {
                 continue;
             }
-            let (mn, mx) = seg_boxes[i];
-            for j in rtree.query_aabb([mn[0] - snap, mn[1] - snap], [mx[0] + snap, mx[1] + snap]) {
-                if j <= i {
+            let ba = bbox(&[a1, a2]);
+            for j in (i + 1)..segments.len() {
+                let (b1, b2) = segments[j];
+                if dist(b1, b2) < snap {
                     continue;
                 }
-                let (b1, b2) = segments[j];
+                let bb = bbox(&[b1, b2]);
+                if !bboxes_overlap(ba, bb, snap) {
+                    continue;
+                }
                 if let Some((_, ta, tb)) = intersect_segments(a1, a2, b1, b2, 1e-6) {
                     splits[i].push(ta);
                     splits[j].push(tb);
@@ -857,5 +1333,38 @@ mod tests {
         let (verts, tris) = triangulate_polygon(&sq, &[]);
         assert_eq!(verts.len(), 4);
         assert_eq!(tris.len(), 2);
+    }
+
+    #[test]
+    fn i_overlay_booleans_complement_blocks_and_concave_insets_are_exact() {
+        // 2x2 grid of 10 m wide roads bounding four 40x40 m city blocks (centers at 25/75).
+        let roads = vec![
+            vec![[-5.0, -5.0], [105.0, -5.0], [105.0, 5.0], [-5.0, 5.0]],
+            vec![[-5.0, 45.0], [105.0, 45.0], [105.0, 55.0], [-5.0, 55.0]],
+            vec![[-5.0, 95.0], [105.0, 95.0], [105.0, 105.0], [-5.0, 105.0]],
+            vec![[-5.0, -5.0], [5.0, -5.0], [5.0, 105.0], [-5.0, 105.0]],
+            vec![[45.0, -5.0], [55.0, -5.0], [55.0, 105.0], [45.0, 105.0]],
+            vec![[95.0, -5.0], [105.0, -5.0], [105.0, 105.0], [95.0, 105.0]],
+        ];
+        let blocks = extract_complement_blocks(&roads, 10.0, 100_000.0);
+        assert_eq!(blocks.len(), 4, "union complement must find exactly 4 enclosed 40x40m blocks");
+        for b in &blocks {
+            assert!((polygon_area(b) - 1600.0).abs() < 1e-2, "block area={}", polygon_area(b));
+            let inner = inset_polygon(b, 3.0).expect("3m inward sidewalk offset");
+            assert!((polygon_area(&inner) - 34.0 * 34.0).abs() < 1.0, "inset area={}", polygon_area(&inner));
+        }
+
+        // L-shaped concave block inset must succeed without self-intersection!
+        let l_block = vec![[0.0, 0.0], [40.0, 0.0], [40.0, 15.0], [15.0, 15.0], [15.0, 40.0], [0.0, 40.0]];
+        let l_in = inset_polygon(&l_block, 3.0).expect("concave L-block inset must succeed");
+        assert!(polygon_area(&l_in) > 100.0 && polygon_area(&l_in) < polygon_area(&l_block));
+
+        // Exact boolean difference leaves zero overlap with clip polygon.
+        let subj = vec![[0.0, 0.0], [20.0, 0.0], [20.0, 10.0], [0.0, 10.0]];
+        let clip = vec![vec![[10.0, -2.0], [25.0, -2.0], [25.0, 12.0], [10.0, 12.0]]];
+        let diff = poly_difference(&subj, &clip);
+        assert_eq!(diff.len(), 1);
+        assert!((polygon_area(&diff[0].outer) - 100.0).abs() < 1e-2);
+        assert!(poly_overlap_area(&diff[0].outer, &clip[0]) < 1e-4);
     }
 }

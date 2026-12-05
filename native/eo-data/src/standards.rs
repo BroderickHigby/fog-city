@@ -753,13 +753,16 @@ impl RulebookLayer {
     }
 }
 
-/// Hierarchical worldwide street rulebook (`city -> state -> country`).
+/// Canonical ID of the international UN Vienna Convention / UNECE / ISO baseline rulebook.
+pub const UN_VIENNA_BASELINE_ID: &str = "un-vienna-baseline";
+
+/// Hierarchical worldwide street rulebook (`city -> state -> country -> un-vienna-baseline`).
 /// Every lookup checks the most-specific layer first and walks up to its parent(s).
 /// Missing or unverified (`null`) values return `Err` — never a silent default.
 #[derive(Clone, Debug)]
 pub struct Rulebook {
     pub meta: RulebookMeta,
-    /// Ordered most-specific first (e.g. `[city, state, country]`).
+    /// Ordered most-specific first (e.g. `[city, state, country, un-vienna-baseline]`).
     layers: Vec<RulebookLayer>,
 }
 
@@ -796,7 +799,7 @@ impl Rulebook {
         RulebookMeta {
             id: "us-ca-sf".to_string(),
             name: "San Francisco / California".to_string(),
-            parent: None,
+            parent: Some(UN_VIENNA_BASELINE_ID.to_string()),
             driving_side: DrivingSide::Right,
             emergency_corridor_rule: EmergencyCorridorRule::CurbPullOver,
             center_line_color: CenterLineColor::Yellow,
@@ -806,20 +809,58 @@ impl Rulebook {
         }
     }
 
-    /// Build a hierarchical rulebook from an ordered chain of layers (`[city, state, country]`).
+    /// Bundled international UN Vienna / UNECE / ISO root baseline layer.
+    pub fn un_vienna_baseline_layer() -> Result<RulebookLayer> {
+        RulebookLayer::from_bytes(
+            UN_VIENNA_BASELINE_ID,
+            include_bytes!("../../../scripts/world-data/sources/un-vienna-baseline-street-standards.json"),
+        )
+    }
+
+    /// Build a hierarchical rulebook from an ordered chain of layers (`[city, state, country, ...]`).
     pub fn from_chain(layers: Vec<RulebookLayer>, fallback_meta: Option<RulebookMeta>) -> Result<Self> {
         if layers.is_empty() {
             return Err(anyhow!("rulebook chain cannot be empty"));
         }
         let meta = layers
-            .iter()
-            .find_map(|l| l.meta.clone())
+            .first()
+            .and_then(|l| l.meta.clone())
             .or(fallback_meta)
+            .or_else(|| layers.iter().find_map(|l| l.meta.clone()))
             .ok_or_else(|| anyhow!("rulebook chain has no jurisdiction metadata"))?;
         Ok(Self { meta, layers })
     }
 
-    /// Load a bundled verified rulebook by jurisdiction ID (`"us-ca-sf"`, `"jp-tokyo"`, `"nl-amsterdam"`).
+    /// Build a hierarchical rulebook appending `un-vienna-baseline` as the root fallback layer
+    /// unless it is already present in `layers`.
+    pub fn from_chain_with_baseline(
+        mut layers: Vec<RulebookLayer>,
+        fallback_meta: Option<RulebookMeta>,
+    ) -> Result<Self> {
+        if !layers.iter().any(|l| l.id == UN_VIENNA_BASELINE_ID) {
+            layers.push(Self::un_vienna_baseline_layer()?);
+        }
+        Self::from_chain(layers, fallback_meta)
+    }
+
+    /// Build a worldwide rulebook from a single city/state/country JSON layer, resolving any
+    /// bundled `parent` chain and terminating at `un-vienna-baseline`.
+    pub fn from_override_bytes(fallback_id: &str, bytes: &[u8]) -> Result<Self> {
+        let leaf = RulebookLayer::from_bytes(fallback_id, bytes)?;
+        let parent_id = leaf.meta.as_ref().and_then(|m| m.parent.clone());
+        let mut layers = vec![leaf];
+        if let Some(pid) = parent_id {
+            if pid != UN_VIENNA_BASELINE_ID {
+                let parent_rb = Self::bundled(&pid)?;
+                layers.extend(parent_rb.layers);
+            }
+        }
+        Self::from_chain_with_baseline(layers, None)
+    }
+
+    /// Load a bundled verified rulebook by jurisdiction ID
+    /// (`"us-ca-sf"`, `"jp-tokyo"`, `"nl-amsterdam"`, `"un-vienna-baseline"`).
+    /// All bundled jurisdictions chain cleanly to `un-vienna-baseline` at the root.
     pub fn bundled(jurisdiction_id: &str) -> Result<Self> {
         match jurisdiction_id {
             "us-ca-sf" | "sf" | "us-ca" => {
@@ -827,20 +868,24 @@ impl Rulebook {
                     "us-ca-sf",
                     include_bytes!("../../../scripts/world-data/sources/california-street-standards.json"),
                 )?;
-                Self::from_chain(vec![layer], Some(Self::sf_meta()))
+                Self::from_chain_with_baseline(vec![layer], Some(Self::sf_meta()))
             }
             "jp-tokyo" | "tokyo" => {
                 let layer = RulebookLayer::from_bytes(
                     "jp-tokyo",
                     include_bytes!("../../../scripts/world-data/sources/tokyo-jp-street-standards.json"),
                 )?;
-                Self::from_chain(vec![layer], None)
+                Self::from_chain_with_baseline(vec![layer], None)
             }
             "nl-amsterdam" | "amsterdam" => {
                 let layer = RulebookLayer::from_bytes(
                     "nl-amsterdam",
                     include_bytes!("../../../scripts/world-data/sources/amsterdam-nl-street-standards.json"),
                 )?;
+                Self::from_chain_with_baseline(vec![layer], None)
+            }
+            "un-vienna-baseline" | "un-vienna" | "vienna" => {
+                let layer = Self::un_vienna_baseline_layer()?;
                 Self::from_chain(vec![layer], None)
             }
             other => Err(anyhow!("unknown bundled street rulebook jurisdiction \"{other}\"")),
@@ -848,7 +893,7 @@ impl Rulebook {
     }
 
     /// Load a rulebook from `scripts/world-data/sources/` using `DataPaths`, resolving
-    /// any `parent` chain recursively (city -> state -> country).
+    /// any `parent` chain recursively (`city -> state -> country -> un-vienna-baseline`).
     pub fn load(paths: &DataPaths, jurisdiction_id: &str) -> Result<Self> {
         let dir = paths.repo_root.join("scripts/world-data/sources");
         let file_for = |id: &str| -> std::path::PathBuf {
@@ -856,6 +901,9 @@ impl Rulebook {
                 "us-ca-sf" | "sf" | "us-ca" => dir.join("california-street-standards.json"),
                 "jp-tokyo" | "tokyo" => dir.join("tokyo-jp-street-standards.json"),
                 "nl-amsterdam" | "amsterdam" => dir.join("amsterdam-nl-street-standards.json"),
+                "un-vienna-baseline" | "un-vienna" | "vienna" => {
+                    dir.join("un-vienna-baseline-street-standards.json")
+                }
                 other => dir.join(format!("{other}-street-standards.json")),
             }
         };
@@ -867,8 +915,14 @@ impl Rulebook {
                 return Err(anyhow!("cycle in rulebook parent chain at \"{id}\""));
             }
             let p = file_for(&id);
-            let bytes = std::fs::read(&p).with_context(|| format!("reading rulebook {}", p.display()))?;
-            let layer = RulebookLayer::from_bytes(&id, &bytes)?;
+            let layer = if p.exists() {
+                let bytes = std::fs::read(&p).with_context(|| format!("reading rulebook {}", p.display()))?;
+                RulebookLayer::from_bytes(&id, &bytes)?
+            } else if id == UN_VIENNA_BASELINE_ID {
+                Self::un_vienna_baseline_layer()?
+            } else {
+                return Err(anyhow!("reading rulebook {}: file not found", p.display()));
+            };
             let parent = layer.meta.as_ref().and_then(|m| m.parent.clone());
             layers.push(layer);
             current = parent;
@@ -878,7 +932,12 @@ impl Rulebook {
         } else {
             None
         };
-        Self::from_chain(layers, fallback_meta)
+        Self::from_chain_with_baseline(layers, fallback_meta)
+    }
+
+    /// Ordered jurisdiction IDs in this rulebook's resolution chain (most-specific first).
+    pub fn layer_ids(&self) -> Vec<&str> {
+        self.layers.iter().map(|l| l.id.as_str()).collect()
     }
 
     pub fn id(&self) -> &str {
@@ -1366,65 +1425,186 @@ mod rulebook_tests {
             ("us-ca-sf", DrivingSide::Right, CenterLineColor::Yellow),
             ("jp-tokyo", DrivingSide::Left, CenterLineColor::White),
             ("nl-amsterdam", DrivingSide::Right, CenterLineColor::White),
+            ("un-vienna-baseline", DrivingSide::Right, CenterLineColor::White),
         ] {
             let rb = Rulebook::bundled(id).unwrap_or_else(|e| panic!("{id} failed: {e}"));
             assert_eq!(rb.driving_side(), want_side, "{id}");
             assert_eq!(rb.center_line_color(), want_color, "{id}");
+            assert_eq!(rb.layer_ids().last().copied(), Some(UN_VIENNA_BASELINE_ID), "{id}: must terminate at un-vienna-baseline");
             assert!(rb.lane_width_urban().unwrap() > 2.5, "{id}");
             assert!(rb.lane_width_arterial().unwrap() > 2.8, "{id}");
             assert!(rb.lane_width_highway().unwrap() >= 3.5, "{id}");
+            assert!(rb.lane_width_transit().unwrap() >= 3.0, "{id}");
+            assert!(rb.lane_width_freight().unwrap() >= 3.0, "{id}");
             assert!(rb.turn_lane_width().unwrap() > 2.5, "{id}");
+            assert!(rb.twltl_width().unwrap() >= 2.5, "{id}");
+            assert!(rb.ramp_lane_width().unwrap() >= 3.2, "{id}");
             assert!(rb.bike_lane_width_min().unwrap() > 1.0, "{id}");
+            assert!(rb.bike_lane_width_adjacent_parking().unwrap() >= 1.5, "{id}");
             assert!(rb.bike_lane_separated_width().unwrap() >= 2.0, "{id}");
+            assert!(rb.bike_lane_buffer_width().unwrap() >= 0.4, "{id}");
             assert!(rb.parking_parallel_width().unwrap() >= 2.0, "{id}");
             assert!(rb.parking_parallel_length().unwrap() >= 6.0, "{id}");
+            assert!(rb.parking_parallel_min_length().unwrap() >= 5.0, "{id}");
+            let (ow, ol) = rb.parking_offstreet_stall().unwrap();
+            assert!(ow >= 2.4 && ol >= 4.8, "{id}");
+            assert!(rb.parking_curb_distance().unwrap() >= 0.25, "{id}");
+            assert!(rb.shoulder_right_width().unwrap() >= 0.75, "{id}");
+            assert!(rb.shoulder_left_median_width().unwrap() >= 0.5, "{id}");
+            let (rsl, rsr) = rb.ramp_shoulders().unwrap();
+            assert!(rsl >= 0.5 && rsr >= 1.5, "{id}");
             assert!(rb.curb_height().unwrap() >= 0.1, "{id}");
             assert!(rb.gutter_width().unwrap() >= 0.3, "{id}");
+            assert!(rb.gutter_cross_slope().unwrap() > 0.02, "{id}");
+            assert!(rb.carriageway_cross_slope().unwrap() > 0.01, "{id}");
+            assert!(rb.sidewalk_cross_slope().unwrap() > 0.005, "{id}");
             assert!(rb.sidewalk_width_commercial().unwrap() >= 3.0, "{id}");
             assert!(rb.sidewalk_width_residential().unwrap() >= 2.0, "{id}");
+            assert!(rb.sidewalk_width_industrial().unwrap() >= 1.5, "{id}");
+            assert!(rb.sidewalk_width_alley().unwrap() >= 0.75, "{id}");
+            assert!(rb.sidewalk_throughway_default().unwrap() >= 1.5, "{id}");
             assert!(rb.sidewalk_throughway_min().unwrap() >= 1.2, "{id}");
+            assert!(rb.sidewalk_furnishing_min().unwrap() >= 0.8, "{id}");
+            assert!(rb.sidewalk_frontage_min().unwrap() >= 0.3, "{id}");
+            assert!(rb.sidewalk_edge_zone().unwrap() >= 0.25, "{id}");
+            assert!(rb.sidewalk_scoring_grid().unwrap() >= 0.25, "{id}");
+            assert!(rb.curb_ramp_width().unwrap() >= 1.0, "{id}");
+            assert!(rb.curb_ramp_slope().unwrap() > 0.03, "{id}");
+            assert!(rb.curb_ramp_flare_slope().unwrap() > 0.04, "{id}");
+            assert!(rb.detectable_warning_depth().unwrap() >= 0.5, "{id}");
             assert!(rb.corner_radius_min().unwrap() >= 4.0, "{id}");
+            assert!(rb.corner_radius_max().unwrap() >= rb.corner_radius_min().unwrap(), "{id}");
+            assert!(rb.driveway_width_standard().unwrap() >= 3.0, "{id}");
+            assert!(rb.driveway_wing_width().unwrap() >= 0.4, "{id}");
+            assert!(rb.driveway_apron_depth().unwrap() >= 0.5, "{id}");
+            assert!(rb.driveway_lip_height().unwrap() >= 0.01, "{id}");
+            assert!(rb.taper_turn_bay_urban().unwrap() >= 10.0, "{id}");
+            assert!(rb.turn_storage_min().unwrap() >= 10.0, "{id}");
+            assert!(rb.taper_lane_reduction(11.18, 3.0).unwrap() >= 30.0, "{id}");
             assert!(rb.no_park_crosswalk_daylighting().unwrap() >= 5.0, "{id}");
             assert!(rb.no_park_fire_hydrant().unwrap() >= 2.0, "{id}");
-            assert!(rb.taper_lane_reduction(11.18, 3.0).unwrap() >= 30.0, "{id}");
+            assert!(rb.no_park_signalized_approach().unwrap() >= 5.0, "{id}");
+            assert!(rb.no_park_driveway().unwrap() >= 0.0, "{id}");
+            assert!(rb.no_park_curb_ramp().unwrap() >= 0.0, "{id}");
+            assert!(rb.tree_spacing_medium().unwrap() >= 6.0, "{id}");
+            let (tba, tbl) = rb.tree_basin_size().unwrap();
+            assert!(tba >= 0.9 && tbl >= 1.0, "{id}");
+            assert!(rb.tree_hydrant_clearance().unwrap() >= 1.0, "{id}");
+            assert!(rb.line_width_local_min().unwrap() >= 0.1, "{id}");
+            assert!(rb.line_width_local_max().unwrap() >= rb.line_width_local_min().unwrap(), "{id}");
+            assert!(rb.double_line_spacing().unwrap() >= 0.07, "{id}");
+            let (bl, bg) = rb.broken_line_urban().unwrap();
+            assert!(bl > 0.5 && bg > 1.0, "{id}");
+            let (dl, dg) = rb.dotted_drop_line().unwrap();
+            assert!(dl > 0.3 && dg > 0.5, "{id}");
+            assert!(rb.limit_line_width().unwrap() >= 0.25, "{id}");
+            assert!(rb.limit_line_setback().unwrap() >= 1.0, "{id}");
+            assert!(rb.crosswalk_min_width().unwrap() >= 1.8, "{id}");
+            assert!(rb.crosswalk_bar_width().unwrap() >= 0.3, "{id}");
+            assert!(rb.crosswalk_bar_spacing().unwrap() >= 0.3, "{id}");
             assert!(rb.yellow_change_s(11.18).unwrap() >= 3.0, "{id}");
             assert!(rb.all_red_clearance_s().unwrap() >= 1.0, "{id}");
             assert!(rb.ped_walk_min_s().unwrap() >= 4.0, "{id}");
             assert!(rb.ped_walk_speed_mps().unwrap() >= 0.8, "{id}");
+            assert!(rb.ped_buffer_s().unwrap() >= 1.0, "{id}");
+            assert!(rb.ped_lpi_s().unwrap() >= 0.0, "{id}");
+            assert!(rb.max_grade_freeway().unwrap() >= 0.04, "{id}");
+            assert!(rb.max_grade_connector().unwrap() >= 0.04, "{id}");
+            assert!(rb.max_grade_ramp().unwrap() >= 0.05, "{id}");
             assert!(rb.headroom_freeway().unwrap() >= 4.5, "{id}");
+            assert!(rb.headroom_local().unwrap() >= 4.0, "{id}");
             assert!(rb.vehicle_width_max().unwrap() >= 2.5, "{id}");
+            assert!(rb.speed_urban_mps().unwrap() >= 8.0, "{id}");
+            assert!(rb.speed_highway_mps().unwrap() >= 20.0, "{id}");
+            assert!(rb.barrier_height().unwrap() >= 0.8, "{id}");
+            assert!(rb.barrier_base_width().unwrap() >= 0.4, "{id}");
+            assert!(rb.ramp_running_slope_max().unwrap() >= 0.05, "{id}");
             assert!(rb.metric("definitely-missing-entry").is_err(), "{id}: missing key must error");
         }
     }
 
     #[test]
-    fn hierarchical_city_state_country_fallback_works_and_errors_on_null() {
+    fn hierarchical_city_state_country_un_vienna_fallback_works_and_errors_on_null() {
         let city = RulebookLayer::from_bytes(
-            "demo-city",
+            "de-by-munich",
             br#"{
                 "jurisdiction": {
-                    "id": "demo-city", "name": "Demo City", "parent": "demo-country",
-                    "drivingSide": "Left", "emergencyCorridorRule": "CurbPullOver",
+                    "id": "de-by-munich", "name": "Munich", "parent": "de-by",
+                    "drivingSide": "Right", "emergencyCorridorRule": "CenterRettungsgasse",
                     "centerLineColor": "White", "crosswalkStyle": "Zebra",
-                    "signalPlacement": "HorizontalOverhead", "turnOnRedAllowed": false
+                    "signalPlacement": "NearSidePole", "turnOnRedAllowed": false
                 },
                 "entries": [
-                    { "id": "travel-lane-clearance-at-bulbout-auto-sf", "metricValue": 2.85 },
+                    { "id": "travel-lane-clearance-at-bulbout-auto-sf", "metricValue": 3.05 },
                     { "id": "unverified-only", "metricValue": null }
                 ]
             }"#,
         )
         .unwrap();
-        let country = RulebookLayer::from_bytes(
-            "demo-country",
-            include_bytes!("../../../scripts/world-data/sources/tokyo-jp-street-standards.json"),
+        let state = RulebookLayer::from_bytes(
+            "de-by",
+            br#"{
+                "jurisdiction": {
+                    "id": "de-by", "name": "Bavaria", "parent": "de",
+                    "drivingSide": "Right", "emergencyCorridorRule": "CenterRettungsgasse",
+                    "centerLineColor": "White", "crosswalkStyle": "Zebra",
+                    "signalPlacement": "NearSidePole", "turnOnRedAllowed": false
+                },
+                "entries": [
+                    { "id": "curb-height-sf-standard", "metricValue": 0.14 }
+                ]
+            }"#,
         )
         .unwrap();
-        let rb = Rulebook::from_chain(vec![city, country], None).unwrap();
-        assert_eq!(rb.lane_width_urban().unwrap(), 2.85);
-        assert_eq!(rb.source_of(CITY_LANE_ID), Some("demo-city"));
-        assert_eq!(rb.source_of("curb-height-sf-standard"), Some("jp-tokyo"));
+        let country = RulebookLayer::from_bytes(
+            "de",
+            br#"{
+                "jurisdiction": {
+                    "id": "de", "name": "Germany", "parent": "un-vienna-baseline",
+                    "drivingSide": "Right", "emergencyCorridorRule": "CenterRettungsgasse",
+                    "centerLineColor": "White", "crosswalkStyle": "Zebra",
+                    "signalPlacement": "NearSidePole", "turnOnRedAllowed": false
+                },
+                "entries": [
+                    { "id": "bike-lane-class-ii-width-min", "metricValue": 1.85 }
+                ]
+            }"#,
+        )
+        .unwrap();
+        let rb = Rulebook::from_chain_with_baseline(vec![city, state, country], None).unwrap();
+        assert_eq!(rb.layer_ids(), vec!["de-by-munich", "de-by", "de", UN_VIENNA_BASELINE_ID]);
+        assert_eq!(rb.lane_width_urban().unwrap(), 3.05);
+        assert_eq!(rb.source_of(CITY_LANE_ID), Some("de-by-munich"));
+        assert_eq!(rb.curb_height().unwrap(), 0.14);
+        assert_eq!(rb.source_of("curb-height-sf-standard"), Some("de-by"));
+        assert_eq!(rb.bike_lane_width_min().unwrap(), 1.85);
+        assert_eq!(rb.source_of("bike-lane-class-ii-width-min"), Some("de"));
+        assert_eq!(rb.headroom_freeway().unwrap(), 4.5);
+        assert_eq!(rb.source_of("structure-vertical-clearance-freeway"), Some(UN_VIENNA_BASELINE_ID));
         assert!(rb.metric("unverified-only").is_err(), "null metricValue must never become a silent default");
+
+        // Also test one-call partial city override inheriting 77 metrics from un-vienna-baseline!
+        let synthetic = Rulebook::from_override_bytes(
+            "au-nsw-sydney",
+            br#"{
+                "jurisdiction": {
+                    "id": "au-nsw-sydney", "name": "Sydney (Synthetic Test)", "parent": "un-vienna-baseline",
+                    "drivingSide": "Left", "emergencyCorridorRule": "CurbPullOver",
+                    "centerLineColor": "White", "crosswalkStyle": "Zebra",
+                    "signalPlacement": "NearSidePole", "turnOnRedAllowed": false
+                },
+                "entries": [
+                    { "id": "travel-lane-clearance-at-bulbout-auto-sf", "metricValue": 3.1 },
+                    { "id": "curb-height-sf-standard", "metricValue": 0.15 }
+                ]
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(synthetic.driving_side(), DrivingSide::Left);
+        assert_eq!(synthetic.lane_width_urban().unwrap(), 3.1);
+        assert_eq!(synthetic.source_of(CITY_LANE_ID), Some("au-nsw-sydney"));
+        assert_eq!(synthetic.source_of("crosswalk-min-width"), Some(UN_VIENNA_BASELINE_ID));
+        assert!(synthetic.taper_lane_reduction(11.18, 3.0).unwrap() >= 30.0);
         assert_eq!(DrivingSide::Left.mirror_lateral(1.5), -1.5);
         assert_eq!(DrivingSide::Right.mirror_lateral(1.5), 1.5);
     }

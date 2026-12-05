@@ -87,39 +87,6 @@ pub enum TaperHintKind {
     Drop2To1Zipper,
 }
 
-/// One motor lane of an authored cross-section.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-pub struct AuthoredLane {
-    /// `+1` travels with the way's points, `-1` against them, `0` both (a centre turn lane).
-    pub direction: i8,
-    /// The lane's centre across the way (m, `+` on the right of the way's points, as
-    /// `geom2d::right_normal`).
-    pub u_m: f64,
-    pub width_m: f64,
-    /// A two-way centre turn lane.
-    pub centre_turn: bool,
-}
-
-/// A way's cross-section as authored upstream: surveyed lanes and their positions, the
-/// kerb-to-centreline halves and the bands between the lanes and each kerb. Index `0` of
-/// every pair is the right side (`+u`), `1` the left.
-///
-/// A way that carries one is laid exactly here: the solve folds, merges and narrows
-/// nothing into it and adds no median or island it does not list, so a street world
-/// drawing the same section and the solve agree lane for lane.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct AuthoredSection {
-    pub lanes: Vec<AuthoredLane>,
-    /// Kerb (or carriageway edge) to centreline, m.
-    pub half_m: [f64; 2],
-    pub parking_m: [f64; 2],
-    pub bike_m: [f64; 2],
-    pub bike_buffer_m: [f64; 2],
-    /// The bike lane runs at the kerb (inside the parking), not beside the traffic.
-    pub bike_kerbside: [bool; 2],
-    pub median_m: f64,
-}
-
 /// One ingested street/footway/ramp/bridge/tunnel way with provenance tags.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SourceWay {
@@ -148,6 +115,8 @@ pub struct SourceWay {
     pub bridge: bool,
     pub tunnel: bool,
     pub cut_and_cover: bool,
+    #[serde(default)]
+    pub over_cut: bool,
     pub layer: i8,
     pub roundabout: bool,
     pub stairway: bool,
@@ -156,9 +125,6 @@ pub struct SourceWay {
     pub taper_hint: TaperHintKind,
     pub points: Vec<P2>,
     pub provenance: ProvenanceKind,
-    /// The way's authored cross-section, when its source has one (`AuthoredSection`).
-    #[serde(default)]
-    pub authored: Option<AuthoredSection>,
 }
 
 impl SourceWay {
@@ -189,6 +155,7 @@ impl SourceWay {
             bridge: false,
             tunnel: false,
             cut_and_cover: false,
+            over_cut: false,
             layer: 0,
             roundabout: false,
             stairway: false,
@@ -197,7 +164,6 @@ impl SourceWay {
             taper_hint: TaperHintKind::None,
             points,
             provenance: ProvenanceKind::OsmTag,
-            authored: None,
         }
     }
 }

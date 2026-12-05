@@ -15,6 +15,7 @@
 pub mod access;
 pub mod blocks;
 pub mod contract;
+pub mod cook;
 pub mod geom2d;
 pub mod hardset;
 pub mod heights;
@@ -80,9 +81,8 @@ pub mod sem_flags {
     pub const TAPER: u32 = 1 << 5;
     pub const BUS_STOP: u32 = 1 << 6;
     pub const NO_PARK_ZONE: u32 = 1 << 7;
-    /// A line along the lanes: a centre line, lane divider or bike lane line (not a
-    /// crosswalk bar, stop bar, parking tick or lane-drop line).
-    pub const LANE_LINE: u32 = 1 << 8;
+    pub const ELEVATED: u32 = 1 << 8;
+    pub const UNDERGROUND: u32 = 1 << 9;
 }
 
 /// Exact 32-byte GPU-ready per-vertex layout semantics (zero padding, `std430`-aligned,
@@ -159,34 +159,14 @@ impl StreetscapeWorld {
         let coverage = source.coverage_summary();
         let mut network = network::clean_network(source, rb)?;
         let mut sections = section::build_sections(&network, rb)?;
-        let (mut junctions, mut overlap_pairs) =
-            junction::build_junctions_with_overlap_report(&network, &sections, rb, false)?;
-        for round in 0..3 {
-            if overlap_pairs.is_empty() {
-                break;
-            }
-            let prev_clusters = network.clusters.len();
-            network = network::merge_cluster_pairs(&network, &overlap_pairs, &source.signals, rb)?;
-            let unchanged = network.clusters.len() == prev_clusters;
-            if !unchanged {
-                sections = section::build_sections(&network, rb)?;
-            }
-            let is_last = round == 2 || unchanged;
-            let (next_j, next_pairs) =
-                junction::build_junctions_with_overlap_report(&network, &sections, rb, is_last)?;
-            junctions = next_j;
-            overlap_pairs = next_pairs;
-            if unchanged {
-                break;
-            }
-        }
+        let junctions = junction::build_junctions_and_shed(&mut network, &mut sections, rb)?;
         let blocks = blocks::build_blocks_and_sidewalks(&network, &sections, &junctions, rb)?;
         let access = access::build_access_and_roadside(source, &network, &sections, &junctions, &blocks, rb)?;
         let mut contract = contract::build_street_contract(source, &network, &sections, &junctions, &blocks, &access, rb)?;
         let mut handoff = structures_handoff::build_structures_handoff(&network, &sections, rb)?;
         let heights = heights::solve_heights(&network, &sections, &junctions, &blocks, &access, terrain, rb)?;
         heights::apply_heights_to_contract(&network, &sections, &junctions, &heights, &mut contract, &mut handoff);
-        let meshes = mesh::build_meshes(&network, &sections, &junctions, &blocks, &access, &contract, &heights, terrain, rb, &mut handoff);
+        let meshes = mesh::build_meshes(&network, &sections, &junctions, &blocks, &access, &contract, &heights, terrain, &mut handoff);
 
         Ok(Self {
             name: source.name.clone(),
@@ -202,6 +182,28 @@ impl StreetscapeWorld {
             handoff,
             meshes,
         })
+    }
+
+    /// Build tile-clipped meshes at an alternate LOD (`Far` or `Coarse`) from this already-solved
+    /// world without re-running S1–S8.
+    pub fn build_lod_meshes(
+        &self,
+        terrain: &dyn heights::ElevationSampler,
+        lod: mesh::StreetscapeLod,
+    ) -> mesh::MeshWorld {
+        let mut dummy_handoff = structures_handoff::StructuresHandoff::default();
+        mesh::build_meshes_lod(
+            &self.network,
+            &self.sections,
+            &self.junctions,
+            &self.blocks,
+            &self.access,
+            &self.contract,
+            &self.heights,
+            terrain,
+            &mut dummy_handoff,
+            lod,
+        )
     }
 
     /// Convert this solved world into an offline SVG/HTML `ReportScene` with validation defects!

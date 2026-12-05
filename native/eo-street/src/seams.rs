@@ -56,8 +56,88 @@ const SEAM_MATCH_MAX_M: f64 = 1.0;
 /// at most this far apart (game metres; 0.5 m across a 3 m walk is a 1 in 6
 /// cross fall); further, its outer edge keeps its own level and its bank meets the other walk.
 const WALK_MATCH_MAX_M: f64 = 0.5;
-/// What is left of a clipped carriageway narrower than this is not drawn, game metres.
-const SEAM_MIN_WIDTH_M: f64 = 0.3;
+
+/// Snap a seam-clipped lateral interval `[raw_lo, raw_hi]` to whole motor lanes
+/// and reject any surviving carriageway narrower than `min_w` (standards-derived
+/// `CaStandards::metric("vehicle-width-max")`, CVC 35100(a)).
+/// Unclipped intervals (`raw_lo <= -half` and `raw_hi >= half`) pass through untouched.
+pub(crate) fn snap_seam_interval(
+    raw_lo: f64,
+    raw_hi: f64,
+    half: f64,
+    half_s: f64,
+    motor_lanes: &[(f64, f64)],
+    min_w: f64,
+) -> (f64, f64) {
+    let is_clipped = raw_lo > -half + 1e-4 || raw_hi < half - 1e-4;
+    if !is_clipped {
+        return (raw_lo, raw_hi);
+    }
+    if raw_hi <= raw_lo + 1e-4 {
+        return (0.0, 0.0);
+    }
+    let (mut lo, mut hi) = (raw_lo, raw_hi);
+    for _ in 0..=motor_lanes.len() {
+        let mut changed = false;
+        for &(l0, l1) in motor_lanes {
+            let nom_w = l1 - l0;
+            if nom_w <= 1e-3 {
+                continue;
+            }
+            let eff_lo = l0.max(lo.max(-half_s));
+            let eff_hi = l1.min(hi.min(half_s));
+            let eff_w = eff_hi - eff_lo;
+            // Require every surviving clipped motor lane to remain drivable (>= min_w,
+            // or full nominal width if the lane was already narrower before clipping).
+            let req = min_w.min(nom_w - 1e-3);
+            if eff_w > 1e-4 && eff_w < req {
+                let cut_lo = lo > l0 + 1e-4;
+                let cut_hi = hi < l1 - 1e-4;
+                if cut_lo && !cut_hi {
+                    lo = l1.min(hi);
+                    changed = true;
+                } else if cut_hi && !cut_lo {
+                    hi = l0.max(lo);
+                    changed = true;
+                } else if cut_lo && cut_hi {
+                    lo = 0.0;
+                    hi = 0.0;
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        if !changed || hi <= lo + 1e-4 {
+            break;
+        }
+    }
+    let drawn_w = (hi.min(half_s) - lo.max(-half_s)).max(0.0);
+    if drawn_w < min_w {
+        (0.0, 0.0)
+    } else {
+        (lo, hi)
+    }
+}
+
+fn interval_pinches_lane(lo: f64, hi: f64, half_s: f64, motor_lanes: &[(f64, f64)], min_w: f64) -> bool {
+    let c_lo = lo.max(-half_s);
+    let c_hi = hi.min(half_s);
+    if c_hi - c_lo < min_w {
+        return true;
+    }
+    for &(l0, l1) in motor_lanes {
+        let nom_w = l1 - l0;
+        if nom_w <= 1e-3 {
+            continue;
+        }
+        let eff_w = (l1.min(c_hi) - l0.max(c_lo)).max(0.0);
+        let req = min_w.min(nom_w - 1e-3);
+        if eff_w > 0.05 && eff_w < req {
+            return true;
+        }
+    }
+    false
+}
 
 /// A point on a busier run's drawn carriageway: the run, its station, its lateral offset.
 #[derive(Clone, Copy)]
@@ -143,7 +223,7 @@ impl StreetWorld {
                 ax /= al;
                 az /= al;
                 let c = ax * n1[0] + az * n1[1];
-                if (e.half - o.half).abs() < 0.5 && c > 0.25 && c < 1.0 - 1e-9 {
+                if (e.half - o.half).abs() < 0.5 && c > plan::MITER_MIN_COS && c < 1.0 - 1e-9 {
                     set.push((ei, k, [ax, az], 1.0 / c));
                 }
             }
@@ -516,8 +596,20 @@ impl StreetWorld {
         let stub = e.structure_ends.iter().any(Option::is_some) || !e.structure_ramps.is_empty();
         let mine = rank[ei];
         let half = e.half;
+        let min_w = self.o.vehicle_width_max;
+        let seg = &self.city.segments[e.road];
+        let motor_lanes: Vec<(f64, f64)> = seg
+            .lane_layout
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .filter(|l| l.motor || l.role == "shared-bidirectional" || l.role == "center-turn")
+            .map(|l| (-l.lateral - l.width * 0.5, -l.lateral + l.width * 0.5))
+            .collect();
         let n = g.stations.len();
         let (mut lo, mut hi) = (vec![-half; n], vec![half; n]);
+        let (mut gore_lo, mut gore_hi) = (vec![-half; n], vec![half; n]);
+        let mut any_gore = false;
         let mut target: Vec<Option<f64>> = vec![None; n];
         // the busier surface at each station's clipped edges (for the faces, `SEAM_MATCH_MAX_M`)
         let (mut face_lo, mut face_hi) = (vec![f64::NAN; n], vec![f64::NAN; n]);
@@ -565,6 +657,8 @@ impl StreetWorld {
                 // wholly on the busier run: not drawn here.
                 lo[i] = 0.0;
                 hi[i] = 0.0;
+                gore_lo[i] = 0.0;
+                gore_hi[i] = 0.0;
                 clipped = true;
                 continue;
             }
@@ -588,9 +682,21 @@ impl StreetWorld {
                 let at = boundary(-half, -half - SEAM_GAP_M);
                 meet(-half, at - 0.01);
             }
-            if hi[i] - lo[i] < SEAM_MIN_WIDTH_M {
-                lo[i] = 0.0;
-                hi[i] = 0.0;
+            let raw_lo = lo[i];
+            let raw_hi = hi[i];
+            let half_s = self.half_at(ei, f.s);
+            let (s_lo, s_hi) = snap_seam_interval(raw_lo, raw_hi, half, half_s, &motor_lanes, min_w);
+            lo[i] = s_lo;
+            hi[i] = s_hi;
+            if s_hi > s_lo + 1e-4 {
+                gore_lo[i] = raw_lo.min(s_lo);
+                gore_hi[i] = raw_hi.max(s_hi);
+                if (s_lo - gore_lo[i] > 0.02) || (gore_hi[i] - s_hi > 0.02) {
+                    any_gore = true;
+                }
+            } else {
+                gore_lo[i] = 0.0;
+                gore_hi[i] = 0.0;
             }
             if sums.1 > 0 {
                 target[i] = Some(sums.0 / sums.1 as f64);
@@ -603,41 +709,212 @@ impl StreetWorld {
         // road under a retaining wall beside another): neither is moved; the
         // lesser is clipped and a face stands between the two along the seam.
         let reach = (0..n).filter_map(|i| target[i].map(|t| (t - g.datums[i]).abs())).fold(0.0, f64::max);
-        if stub || reach > SEAM_MATCH_MAX_M {
+        let (mut out, mut pins, has_faces) = if stub || reach > SEAM_MATCH_MAX_M {
             if !clipped {
                 return None;
             }
+            let out = g.clone();
+            (out, vec![false; n], true)
+        } else {
+            // the datum's move: exact at the seamed stations, faded along the run between and past them.
+            let delta: Vec<Option<f64>> = (0..n).map(|i| target[i].map(|t| t - g.datums[i])).collect();
             let mut out = g.clone();
-            out.lo = lo;
-            out.hi = hi;
-            out.face_lo = face_lo;
-            out.face_hi = face_hi;
-            return Some((out, vec![false; n]));
-        }
-        // the datum's move: exact at the seamed stations, faded along the run between and past them.
-        let delta: Vec<Option<f64>> = (0..n).map(|i| target[i].map(|t| t - g.datums[i])).collect();
-        let mut out = g.clone();
-        for i in 0..n {
-            let s = g.stations[i].s;
-            let d = match delta[i] {
-                Some(d) => d,
-                None => {
-                    let left = (0..i).rev().find_map(|k| delta[k].map(|d| (g.stations[k].s, d)));
-                    let right = (i + 1..n).find_map(|k| delta[k].map(|d| (g.stations[k].s, d)));
-                    let fade = |dist: f64| (1.0 - dist / SEAM_BLEND_M).max(0.0);
-                    match (left, right) {
-                        (Some((sl, dl)), Some((sr, dr))) if sr - sl <= 2.0 * SEAM_BLEND_M => dl + (dr - dl) * (s - sl) / (sr - sl).max(1e-9),
-                        _ => left.map_or(0.0, |(sl, dl)| dl * fade(s - sl)) + right.map_or(0.0, |(sr, dr)| dr * fade(sr - s)),
+            for i in 0..n {
+                let s = g.stations[i].s;
+                let d = match delta[i] {
+                    Some(d) => d,
+                    None => {
+                        let left = (0..i).rev().find_map(|k| delta[k].map(|d| (g.stations[k].s, d)));
+                        let right = (i + 1..n).find_map(|k| delta[k].map(|d| (g.stations[k].s, d)));
+                        let fade = |dist: f64| (1.0 - dist / SEAM_BLEND_M).max(0.0);
+                        match (left, right) {
+                            (Some((sl, dl)), Some((sr, dr))) if sr - sl <= 2.0 * SEAM_BLEND_M => dl + (dr - dl) * (s - sl) / (sr - sl).max(1e-9),
+                            _ => left.map_or(0.0, |(sl, dl)| dl * fade(s - sl)) + right.map_or(0.0, |(sr, dr)| dr * fade(sr - s)),
+                        }
+                    }
+                };
+                out.datums[i] += d;
+            }
+            out.seamed = true;
+            (out, target.iter().map(Option::is_some).collect(), false)
+        };
+        if clipped {
+            // Suppress transition sliver spans adjacent to yielded stations and insert
+            // 1 mm clean step stations wherever a lane-snapped clip changes lane count
+            // across a span so no motor lane is pinched across the span midpoint.
+            let mut st_out = Vec::with_capacity(n + 4);
+            let mut dat_out = Vec::with_capacity(n + 4);
+            let mut dep0_out = Vec::with_capacity(n + 4);
+            let mut dep1_out = Vec::with_capacity(n + 4);
+            let mut lo_out = Vec::with_capacity(n + 4);
+            let mut hi_out = Vec::with_capacity(n + 4);
+            let mut glo_out = Vec::with_capacity(n + 4);
+            let mut ghi_out = Vec::with_capacity(n + 4);
+            let mut flo_out = Vec::with_capacity(n + 4);
+            let mut fhi_out = Vec::with_capacity(n + 4);
+            let mut pin_out = Vec::with_capacity(n + 4);
+            let mut keep_out = Vec::with_capacity(n + 3);
+
+            let push_orig = |idx: usize,
+                             st_out: &mut Vec<plan::Frame>,
+                             dat_out: &mut Vec<f64>,
+                             dep0_out: &mut Vec<f64>,
+                             dep1_out: &mut Vec<f64>,
+                             lo_out: &mut Vec<f64>,
+                             hi_out: &mut Vec<f64>,
+                             glo_out: &mut Vec<f64>,
+                             ghi_out: &mut Vec<f64>,
+                             flo_out: &mut Vec<f64>,
+                             fhi_out: &mut Vec<f64>,
+                             pin_out: &mut Vec<bool>| {
+                st_out.push(out.stations[idx]);
+                dat_out.push(out.datums[idx]);
+                dep0_out.push(out.dep[0][idx]);
+                dep1_out.push(out.dep[1][idx]);
+                lo_out.push(lo[idx]);
+                hi_out.push(hi[idx]);
+                glo_out.push(gore_lo[idx]);
+                ghi_out.push(gore_hi[idx]);
+                flo_out.push(face_lo[idx]);
+                fhi_out.push(face_hi[idx]);
+                pin_out.push(pins[idx]);
+            };
+
+            let push_lerp = |i: usize,
+                             t: f64,
+                             s_lo: f64,
+                             s_hi: f64,
+                             s_glo: f64,
+                             s_ghi: f64,
+                             st_out: &mut Vec<plan::Frame>,
+                             dat_out: &mut Vec<f64>,
+                             dep0_out: &mut Vec<f64>,
+                             dep1_out: &mut Vec<f64>,
+                             lo_out: &mut Vec<f64>,
+                             hi_out: &mut Vec<f64>,
+                             glo_out: &mut Vec<f64>,
+                             ghi_out: &mut Vec<f64>,
+                             flo_out: &mut Vec<f64>,
+                             fhi_out: &mut Vec<f64>,
+                             pin_out: &mut Vec<bool>| {
+                let s_val = out.stations[i].s + (out.stations[i + 1].s - out.stations[i].s) * t;
+                st_out.push(out.stations[i].split(out.stations[i + 1], s_val));
+                dat_out.push(out.datums[i] + (out.datums[i + 1] - out.datums[i]) * t);
+                dep0_out.push(out.dep[0][i] + (out.dep[0][i + 1] - out.dep[0][i]) * t);
+                dep1_out.push(out.dep[1][i] + (out.dep[1][i + 1] - out.dep[1][i]) * t);
+                lo_out.push(s_lo);
+                hi_out.push(s_hi);
+                glo_out.push(s_glo);
+                ghi_out.push(s_ghi);
+                flo_out.push(if t < 0.5 { face_lo[i] } else { face_lo[i + 1] });
+                fhi_out.push(if t < 0.5 { face_hi[i] } else { face_hi[i + 1] });
+                pin_out.push(pins[i] && pins[i + 1]);
+            };
+
+            push_orig(0, &mut st_out, &mut dat_out, &mut dep0_out, &mut dep1_out, &mut lo_out, &mut hi_out, &mut glo_out, &mut ghi_out, &mut flo_out, &mut fhi_out, &mut pin_out);
+            for i in 0..n - 1 {
+                let mut span_keep = out.keep[i];
+                let a_yield = hi[i] <= lo[i] + 1e-4;
+                let b_yield = hi[i + 1] <= lo[i + 1] + 1e-4;
+                if a_yield || b_yield {
+                    span_keep = false;
+                }
+                if span_keep {
+                    let span_len = out.stations[i + 1].s - out.stations[i].s;
+                    let smid = 0.5 * (out.stations[i].s + out.stations[i + 1].s);
+                    let h_mid = self.half_at(ei, smid);
+                    let mid_lo = 0.5 * (lo[i] + lo[i + 1]);
+                    let mid_hi = 0.5 * (hi[i] + hi[i + 1]);
+                    let span_clipped = mid_lo > -half + 1e-4 || mid_hi < half - 1e-4;
+                    if span_clipped && interval_pinches_lane(mid_lo, mid_hi, h_mid, &motor_lanes, min_w) {
+                        let safe_lo = lo[i].max(lo[i + 1]);
+                        let safe_hi = hi[i].min(hi[i + 1]);
+                        let safe_glo = gore_lo[i].min(safe_lo).max(-half);
+                        let safe_ghi = gore_hi[i].max(safe_hi).min(half);
+                        if !interval_pinches_lane(safe_lo, safe_hi, h_mid, &motor_lanes, min_w) && span_len > 0.02 {
+                            let step_t = (1e-3 / span_len).clamp(1e-5, 0.05);
+                            let a_diff = (lo[i] - safe_lo).abs() > 1e-4 || (hi[i] - safe_hi).abs() > 1e-4;
+                            let b_diff = (lo[i + 1] - safe_lo).abs() > 1e-4 || (hi[i + 1] - safe_hi).abs() > 1e-4;
+                            if (safe_lo - safe_glo > 0.02) || (safe_ghi - safe_hi > 0.02) {
+                                any_gore = true;
+                            }
+                            if a_diff && b_diff {
+                                // Step in after i, hold safe interval, step out before i+1.
+                                push_lerp(i, step_t, safe_lo, safe_hi, safe_glo, safe_ghi, &mut st_out, &mut dat_out, &mut dep0_out, &mut dep1_out, &mut lo_out, &mut hi_out, &mut glo_out, &mut ghi_out, &mut flo_out, &mut fhi_out, &mut pin_out);
+                                keep_out.push(false);
+                                push_lerp(i, 1.0 - step_t, safe_lo, safe_hi, safe_glo, safe_ghi, &mut st_out, &mut dat_out, &mut dep0_out, &mut dep1_out, &mut lo_out, &mut hi_out, &mut glo_out, &mut ghi_out, &mut flo_out, &mut fhi_out, &mut pin_out);
+                                keep_out.push(true);
+                                push_orig(i + 1, &mut st_out, &mut dat_out, &mut dep0_out, &mut dep1_out, &mut lo_out, &mut hi_out, &mut glo_out, &mut ghi_out, &mut flo_out, &mut fhi_out, &mut pin_out);
+                                keep_out.push(false);
+                                continue;
+                            } else if a_diff {
+                                push_lerp(i, step_t, safe_lo, safe_hi, safe_glo, safe_ghi, &mut st_out, &mut dat_out, &mut dep0_out, &mut dep1_out, &mut lo_out, &mut hi_out, &mut glo_out, &mut ghi_out, &mut flo_out, &mut fhi_out, &mut pin_out);
+                                keep_out.push(false);
+                                push_orig(i + 1, &mut st_out, &mut dat_out, &mut dep0_out, &mut dep1_out, &mut lo_out, &mut hi_out, &mut glo_out, &mut ghi_out, &mut flo_out, &mut fhi_out, &mut pin_out);
+                                keep_out.push(true);
+                                continue;
+                            } else if b_diff {
+                                push_lerp(i, 1.0 - step_t, safe_lo, safe_hi, safe_glo, safe_ghi, &mut st_out, &mut dat_out, &mut dep0_out, &mut dep1_out, &mut lo_out, &mut hi_out, &mut glo_out, &mut ghi_out, &mut flo_out, &mut fhi_out, &mut pin_out);
+                                keep_out.push(true);
+                                push_orig(i + 1, &mut st_out, &mut dat_out, &mut dep0_out, &mut dep1_out, &mut lo_out, &mut hi_out, &mut glo_out, &mut ghi_out, &mut flo_out, &mut fhi_out, &mut pin_out);
+                                keep_out.push(false);
+                                continue;
+                            }
+                        } else {
+                            span_keep = false;
+                        }
                     }
                 }
-            };
-            out.datums[i] += d;
+                push_orig(i + 1, &mut st_out, &mut dat_out, &mut dep0_out, &mut dep1_out, &mut lo_out, &mut hi_out, &mut glo_out, &mut ghi_out, &mut flo_out, &mut fhi_out, &mut pin_out);
+                keep_out.push(span_keep);
+            }
+            out.stations = st_out;
+            out.datums = dat_out;
+            out.dep = [dep0_out, dep1_out];
+            out.keep = keep_out;
+            out.lo = lo_out;
+            out.hi = hi_out;
+            if any_gore {
+                out.seam_gore_lo = glo_out;
+                out.seam_gore_hi = ghi_out;
+            }
+            if has_faces {
+                out.face_lo = flo_out;
+                out.face_hi = fhi_out;
+            }
+            pins = pin_out;
         }
-        out.seamed = true;
-        if clipped {
-            out.lo = lo;
-            out.hi = hi;
-        }
-        Some((out, target.iter().map(Option::is_some).collect()))
+        Some((out, pins))
+    }
+}
+
+#[cfg(test)]
+mod seam_sliver_tests {
+    use super::*;
+
+    #[test]
+    fn seam_clip_snaps_to_whole_lanes_and_yields_undrivable_slivers() {
+        let min_w = eo_data::CaStandards::bundled().unwrap().metric("vehicle-width-max").unwrap();
+        assert!(min_w > 2.5 && min_w < 2.7, "expected CVC 35100(a) ~2.591m, got {min_w}");
+
+        // 3-lane carriageway [-5.7, -1.9], [-1.9, 1.9], [1.9, 5.7]
+        let lanes = [(-5.7, -1.9), (-1.9, 1.9), (1.9, 5.7)];
+        let half = 5.7;
+
+        // Clip eats all but 0.4 m of the left lane -> must snap lo cleanly to -1.9 (keeping 2 full lanes).
+        let (lo, hi) = snap_seam_interval(-2.3, 5.7, half, half, &lanes, min_w);
+        assert!((lo - -1.9).abs() < 1e-6 && (hi - 5.7).abs() < 1e-6, "got ({lo}, {hi})");
+
+        // Clip eats 2.0 m of right lane leaving only 1.8 m (< 2.591 m) -> snap hi cleanly to 1.9.
+        let (lo, hi) = snap_seam_interval(-5.7, 3.7, half, half, &lanes, min_w);
+        assert!((lo - -5.7).abs() < 1e-6 && (hi - 1.9).abs() < 1e-6, "got ({lo}, {hi})");
+
+        // Clip leaves only 1.2 m total carriageway (< 2.591 m) -> must yield completely to (0, 0).
+        let (lo, hi) = snap_seam_interval(4.5, 5.7, half, half, &lanes, min_w);
+        assert_eq!((lo, hi), (0.0, 0.0));
+
+        // Unclipped narrow alley (half = 1.1 m) stays intact when unclipped.
+        let (lo, hi) = snap_seam_interval(-1.1, 1.1, 1.1, 1.1, &[], min_w);
+        assert_eq!((lo, hi), (-1.1, 1.1));
     }
 }
