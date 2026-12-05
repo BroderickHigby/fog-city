@@ -3,7 +3,7 @@
 // and a name, a car, a colour, a pace and a style of his or her own. Rivals race each other by the
 // same rules they race the player by (they pass, cover, slipstream, trade paint, never ram, never
 // drive at a person). Pure: no three.js, no DOM, no clock, no Math.random.
-import { createDax, stepDax, receiveHit, daxCircles, seeded } from './rival-driver.mjs';
+import { createDax, stepDax, receiveHit, daxCircles, seeded, movedSpeed } from './rival-driver.mjs';
 import { RACE_TUNES } from './tune.mjs';
 import { BOOST } from './boost.mjs';
 import { CAR } from '../../src/sim/car.ts';
@@ -89,10 +89,14 @@ export function createField(course, { seed = 1, order = gridOrder(seed), ground 
   });
 }
 
-/** A car as the drivers see it: { key, s (its counted metre), d, speed, lateral, heading, x, z }. */
-export function carView(key, car, near) {
-  return { key, s: near.s, d: near.d, speed: car.speed, lateral: car.lateral ?? 0, heading: car.heading, x: car.x, z: car.z };
+/** A car as the drivers see it: { key, s (its counted metre), d, speed, lateral, heading, x, z }. `moving`
+ * (m/s, rival-driver.mjs movedSpeed): how fast it really goes; a car wedged in a corner reads its stale
+ * speed and stands still, and the others see it standing (and go round it) rather than follow it. */
+export function carView(key, car, near, moving = null) {
+  const v = Math.hypot(car.speed, car.lateral ?? 0), k = moving !== null && v > moving ? moving / v : 1;
+  return { key, s: near.s, d: near.d, speed: car.speed * k, lateral: (car.lateral ?? 0) * k, heading: car.heading, x: car.x, z: car.z };
 }
+const viewOf = (it, ctx) => carView(it.key, it.d.car, ctx.route.nearest(it.d.car.x, it.d.car.z, it.d.progress.s), movedSpeed(it.d, ctx.dt));
 
 /**
  * One tick of every rival in `list`, in order: each sees the others (and the player, `ctx.player` a
@@ -105,7 +109,7 @@ export function carView(key, car, near) {
 export function stepRivals(list0, ctx) {
   const list = list0.map((it) => ({ ...it }));
   const events = [], hits = [];
-  const views = list.map((it) => carView(it.key, it.d.car, ctx.route.nearest(it.d.car.x, it.d.car.z, it.d.progress.s)));
+  const views = list.map((it) => viewOf(it, ctx));
   for (let i = 0; i < list.length; i++) {
     const it = list[i];
     if (it.out) continue;
@@ -122,7 +126,7 @@ export function stepRivals(list0, ctx) {
     // (a car in at the line races no more: it rolls to a stop on its line)
     const r = stepDax(it.d, { ...ctx, racing: ctx.racing && !ctx.done?.(it), cars, player: undefined, obstacles, people, pace: ctx.pace?.(it) ?? 1, leadS: ctx.leadS?.(it) ?? 0, cells: ctx.cells?.(it) ?? [] });
     it.d = r.dax;
-    views[i] = carView(it.key, it.d.car, ctx.route.nearest(it.d.car.x, it.d.car.z, it.d.progress.s));
+    views[i] = viewOf(it, ctx);
     for (const e of r.events) events.push({ key: it.key, ...e });
     for (const k of r.contacts ?? []) {
       const j = list.findIndex((o) => o.key === k.key);
@@ -145,14 +149,14 @@ export function stepRivals(list0, ctx) {
 export const JAM = Object.freeze({ still: 1, reach: 4.5, slow: .6 });
 function unjam(list, dt) {
   for (const it of list) {
-    const d = it.d, v = Math.hypot(d.car.speed ?? 0, d.car.lateral ?? 0);
+    const d = it.d, v = movedSpeed(d, dt);
     d.jam = d.back && v < JAM.slow ? (d.jam ?? 0) + dt : 0;
     if (d.jam < JAM.still) continue;
     const fx = Math.sin(d.car.heading), fz = -Math.cos(d.car.heading);
     for (const o of list) {
       if (o === it || o.out || o.d.back) continue;
       const ox = o.d.car.x - d.car.x, oz = o.d.car.z - d.car.z, along = ox * fx + oz * fz, across = Math.abs(ox * -fz + oz * fx);
-      if (along < 0 && along > -JAM.reach - 2 * 2.2 && across < 2.4 && Math.hypot(o.d.car.speed ?? 0, o.d.car.lateral ?? 0) < JAM.slow) {
+      if (along < 0 && along > -JAM.reach - 2 * 2.2 && across < 2.4 && movedSpeed(o.d, dt) < JAM.slow) {
         o.d = { ...o.d, back: { t: 0, side: 0, s: o.d.progress?.s ?? 0 } };
       }
     }

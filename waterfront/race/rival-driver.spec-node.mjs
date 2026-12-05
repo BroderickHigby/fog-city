@@ -8,11 +8,12 @@ import test from 'node:test';
 import fs from 'node:fs';
 import { prepareWorld } from '../world.mjs';
 import { COURSE, finishMetre, gridPoses } from './course.mjs';
-import { createDax, stepDax, receiveHit, daxCircles, DAX_DRIVE, SPIN_TUNE, seedOf } from './rival-driver.mjs';
+import { createDax, stepDax, receiveHit, daxCircles, DAX_DRIVE, SPIN_TUNE, seedOf, movedSpeed } from './rival-driver.mjs';
+import { carView } from './field.mjs';
 import { carLimits, stepCarBody } from './car-step.mjs';
 import { RACE_TUNES } from './tune.mjs';
 import { roadGround } from '../crossings/streets.mjs';
-import { makeCar, carCircles, RACE_CONTACT } from '../../src/sim/car.ts';
+import { makeCar, carCircles, RACE_CONTACT, CAR } from '../../src/sim/car.ts';
 import { restingSuspension, wheelSupports } from '../suspension.mjs';
 
 const read = (f) => fs.readFileSync(new URL('../../public/tiles/sf/' + f, import.meta.url));
@@ -236,6 +237,51 @@ test('the player close behind and to one side on a straight: he covers that side
   assert.ok(trace.every((t) => Math.abs(t.d) <= room + .5), 'inside his room');
   // (and never toward a car already alongside: the cover is dropped once the nose is level)
   assert.ok(trace.filter((t) => t.rel > -(2 * 2.2 - .3)).every((t, i, a) => i === 0 || (t.d - a[i - 1].d) * toward < .2), 'no move into a car beside him');
+});
+
+/** A car wedged in a corner (PR 194, the first race's first corner): it stands at metre s in his lane and
+ * reads `stale` m/s forward, in its body (what his car meets) and in the view the drivers get. */
+function wedged(s, stale) {
+  const lane = targetOffset(s), p = route.at(s, lane), car = { ...makeCar(p.x, p.z, p.heading, ground(p.x, p.z)), speed: stale };
+  const fx = Math.sin(p.heading), fz = -Math.cos(p.heading);
+  const body = { key: 'race:juno', mass: CAR.mass, x: p.x, z: p.z, y: car.y, vx: fx * stale, vz: fz * stale, box: { heading: p.heading, hl: CAR.halfLength, hw: CAR.halfWidth }, kind: 'sports', height: 1.25 };
+  return { lane, car, circles: carCircles(car).map((c) => ({ ...c, body, dax: true })), view: { key: 'race:juno', s, d: lane, speed: stale, lateral: 0, heading: p.heading, x: p.x, z: p.z } };
+}
+
+test('wedged nose to tail with a car that reads 10 m/s but stands still (PR 194): he knows he is stuck from where he is, and backs out within a second', () => {
+  // (a car only stops closing on a body: pressed on one that reads 10 m/s, his own speed reads about 9 m/s
+  // while neither moves. The stuck rule read that speed, so he sat there until the watchdog put him back, 8 s.)
+  const s0 = 1200, w = wedged(s0, 10);
+  let d = createDax(route, { s: s0 - 4.6, offset: w.lane, seed: 3, ground });
+  d = { ...d, car: { ...d.car, speed: 6 }, prev: { ...d.car }, nextMistake: Infinity };
+  let backedAt = null, reset = null, still = 0, longest = 0, readFast = 0;
+  for (let i = 0; i < 60 * 4; i++) {
+    const r = stepDax(d, { ...base, cars: [w.view], obstacles: w.circles });
+    d = r.dax;
+    if (backedAt === null && r.events.some((e) => e.type === 'reverse')) backedAt = i / 60;
+    reset ??= r.events.find((e) => e.type === 'reset') ?? null;
+    const reads = speedOf(d), moved = Math.hypot(d.car.x - d.prev.x, d.car.z - d.prev.z) * 60;
+    if (reads > 1 && moved < .3) { still += dt; readFast++; longest = Math.max(longest, still); } else still = 0;
+  }
+  assert.ok(readFast > 0, 'the wedge happens: his speed reads high while he stands');
+  assert.ok(backedAt !== null && backedAt < 1, 'backed out at ' + backedAt + ' s');
+  assert.ok(longest < 1.5, 'stood reading speed ' + longest.toFixed(2) + ' s at a time');
+  assert.equal(reset, null, 'no put-back');
+});
+
+test('a wedged rival is seen standing, not driving on: movedSpeed and carView read where it went, not its speed', () => {
+  const w = wedged(1200, 10);
+  const d = { car: w.car, prev: { ...w.car } };
+  assert.equal(movedSpeed(d, dt), 0);
+  const near = route.nearest(w.car.x, w.car.z);
+  assert.equal(carView('race:juno', w.car, near, movedSpeed(d, dt)).speed, 0);
+  // (a car that moves reads its speed: 10 m/s is 1/6 m a tick)
+  const fx = Math.sin(w.car.heading), fz = -Math.cos(w.car.heading);
+  const on = { car: w.car, prev: { ...w.car, x: w.car.x - fx * 10 * dt, z: w.car.z - fz * 10 * dt } };
+  assert.ok(Math.abs(movedSpeed(on, dt) - 10) < 1e-6);
+  assert.ok(Math.abs(carView('race:juno', w.car, near, movedSpeed(on, dt)).speed - 10) < 1e-6);
+  // (no last tick yet, as on the grid: his speed)
+  assert.equal(movedSpeed({ car: w.car, prev: w.car }, dt), 10);
 });
 
 test('the watchdog: driving but getting nowhere (a circle after a spin), he is put back on the course: after watch.onRoad s on the carriageway', () => {

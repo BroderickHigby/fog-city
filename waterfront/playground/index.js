@@ -30,6 +30,7 @@ import { createCityMap, MAP_CSS, MAP_INK } from './map.js';
 import { createRouteGuide } from './guide.js';
 import { createNavigator, progressOn, metres } from './waypoint.mjs';
 import { pointInPolygon } from '../../src/sim/world.ts';
+import { ONLINE_INK, onlineDrivers } from '../multiplayer/online-store.mjs';
 
 const MEDAL_COLOUR = { gold: '#f7c774', silver: '#cfd8dc', bronze: '#c98a4b' };
 const CSS = `
@@ -329,6 +330,15 @@ export function attachPlayground(ctx) {
         c.strokeStyle = MAP_INK.route; c.lineWidth = 5.5; c.stroke();
       }
       pin(waypoint.x, waypoint.z, MAP_INK.route, '');
+    }
+    // other drivers online (multiplayer/online-store.mjs) within the small map's reach: a blue arrow each
+    for (const o of onlineDrivers()) {
+      const dx = o.x - me.x, dz = o.z - me.z;
+      if (Math.hypot(dx, dz) > reach * 0.45) continue;
+      c.save(); c.translate(dx, dz); c.rotate(o.heading ?? 0);
+      c.beginPath(); c.moveTo(0, -8); c.lineTo(5.5, 6); c.lineTo(0, 3); c.lineTo(-5.5, 6); c.closePath();
+      c.fillStyle = ONLINE_INK; c.strokeStyle = '#0d1a22'; c.lineWidth = 1.5; c.stroke(); c.fill();
+      c.restore();
     }
     const near = list.map((k) => ({ k, d: Math.hypot(k.start.x - me.x, k.start.z - me.z) })).filter((o) => o.d < 600).sort((a, b) => a.d - b.d).slice(0, 6);
     for (const { k } of near) pin(k.start.x, k.start.z, KINDS[k.kind].colour, KINDS[k.kind].glyph);

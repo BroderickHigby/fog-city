@@ -1,0 +1,179 @@
+// The room: who is in it, what it passes on, and the race from "who is in?" to the result.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRoom } from '../room.mjs';
+import { MP, RACE, encode } from '../../../waterfront/multiplayer/protocol.mjs';
+
+function setup() {
+  let t = 1_000_000;
+  const results = [], counts = [];
+  const room = createRoom({ code: 'TEST2', now: () => t, onChange: (n) => counts.push(n), onResult: (r) => results.push(r) });
+  const conn = () => { const c = { got: [], closed: null, send(text) { c.got.push(JSON.parse(text)); }, close(code, reason) { c.closed = { code, reason }; } }; return c; };
+  const all = [];
+  const join = (name, more = {}) => { const c = conn(); const p = room.join(c, { name, account: 'acct-' + name, signedIn: false, car: 'taxi', ...more }); const who = { c, p, last: (type) => c.got.filter((m) => m.t === type).at(-1) }; all.push(who); return who; };
+  const say = (who, message) => room.message(who.p, encode(message));
+  /** Time passes; every driver still connected keeps pinging (pass `quiet` to let them go silent). */
+  function advance(ms, quiet = false) {
+    for (let left = ms; left > 0; left -= 5000) {
+      t += Math.min(5000, left);
+      if (!quiet) for (const who of all) if (who.p && !who.c.closed) say(who, { t: 'ping', c: 0 });
+      room.tick();
+    }
+  }
+  const pose = (x = 0, z = 0) => [x, 0, z, 0, 10, 0, 0, 0, 0];
+  return { room, join, say, pose, results, counts, advance, now: () => t };
+}
+
+test('a newcomer is welcomed with everyone in the room, and the others are told', () => {
+  const { join, say, pose } = setup();
+  const a = join('Ana');
+  say(a, { t: 'p', c: 5, s: pose(10, 20), f: 1 });
+  const b = join('Ben');
+  const welcome = b.last('welcome');
+  assert.equal(welcome.you, 1);
+  assert.deepEqual(welcome.players.map((p) => p.name), ['Ana', 'Ben']);
+  assert.equal(welcome.race.phase, 'idle');
+  assert.deepEqual(a.last('join').p, { i: 1, name: 'Ben', car: 'taxi', member: false });
+  // (Ana's car is there for Ben at once)
+  assert.deepEqual(b.last('p').s, pose(10, 20));
+});
+
+test('a pose goes to everyone else, with the sender\'s slot, and never back to the sender', () => {
+  const { join, say, pose } = setup();
+  const a = join('Ana'), b = join('Ben'), c = join('Cy');
+  say(b, { t: 'p', c: 77, s: pose(3, 4), f: 2 });
+  for (const other of [a, c]) assert.deepEqual(other.last('p'), { t: 'p', i: 1, c: 77, s: pose(3, 4), f: 2 });
+  assert.equal(b.last('p'), undefined);
+  // (not a pose: dropped, nothing passed on)
+  const before = a.c.got.length;
+  say(b, { t: 'p', c: 78, s: [1, 2, 'x'], f: 0 });
+  say(b, { t: 'p', c: 79, s: [1e9, 0, 0, 0, 0, 0, 0, 0, 0], f: 0 });
+  assert.equal(a.c.got.length, before);
+});
+
+test('two drivers with one name: the second gets a number', () => {
+  const { join } = setup();
+  join('FogRunner-1');
+  assert.equal(join('fogrunner_1').p.name, 'fogrunner_1-2');
+});
+
+test('the ninth driver is told the room is full', () => {
+  const { join, room } = setup();
+  for (let i = 0; i < MP.maxPlayers; i++) join('Driver' + i);
+  const late = join('Late');
+  assert.equal(late.p, null);
+  assert.equal(late.last('err').code, 'full');
+  assert.equal(late.c.closed.code, 4003);
+  assert.equal(room.count, MP.maxPlayers);
+});
+
+test('a driver who goes quiet is dropped, and one who floods is closed', () => {
+  const { join, say, advance, room } = setup();
+  const a = join('Ana'), b = join('Ben');
+  advance(MP.idleMs - 1000, true);
+  say(a, { t: 'ping', c: 1 });
+  advance(2000, true);
+  assert.equal(room.count, 1);
+  assert.equal(b.c.closed.code, 4000);
+  assert.equal(a.last('leave').i, 1);
+  for (let i = 0; i < MP.burst + 5; i++) say(a, { t: 'ping', c: i });
+  assert.equal(a.c.closed.code, 4008);
+  assert.equal(room.count, 0);
+});
+
+test('a page that reconnects takes its old place', () => {
+  const { join, room } = setup();
+  const a = join('Ana', { tab: 'tab-1' });
+  const again = join('Ana', { tab: 'tab-1' });
+  assert.equal(a.c.closed.code, 4001);
+  assert.equal(room.count, 1);
+  assert.equal(again.p.name, 'Ana');
+});
+
+test('a race: proposed, joined, gridded, counted down, run and placed', () => {
+  const { join, say, pose, advance, results, now } = setup();
+  const a = join('Ana'), b = join('Ben'), c = join('Cy');
+  say(a, { t: 'race', a: 'propose', course: 'wharf' });
+  assert.equal(b.last('race').phase, 'gather');
+  assert.equal(b.last('race').byName, 'Ana');
+  say(b, { t: 'race', a: 'in' });
+  assert.equal(c.last('race').phase, 'gather');
+  say(c, { t: 'race', a: 'out' });
+  // (everyone has answered: the grid at once, Cy not on it)
+  const grid = a.last('race');
+  assert.equal(grid.phase, 'grid');
+  assert.deepEqual(grid.entrants.sort(), [0, 1]);
+  assert.deepEqual(Object.keys(grid.grid).sort(), ['0', '1']);
+  say(a, { t: 'race', a: 'ready' });
+  assert.equal(a.last('race').phase, 'grid');
+  say(b, { t: 'race', a: 'ready' });
+  const count = a.last('race');
+  assert.equal(count.phase, 'countdown');
+  assert.equal(count.goAt, now() + RACE.countdownMs);
+  advance(RACE.countdownMs);
+  assert.equal(a.last('race').phase, 'racing');
+  // (the metre rides on the pose while the race runs)
+  say(a, { t: 'p', c: 1, s: pose(), f: 0, m: 812.34 });
+  assert.equal(b.last('p').m, 812.3);
+  // (a finish before any course could be driven is not one)
+  say(b, { t: 'race', a: 'finish', ms: 3000 });
+  assert.equal(a.last('race').done.length, 0);
+  advance(61_000);
+  say(b, { t: 'race', a: 'finish', ms: 60_870 });
+  assert.deepEqual(a.last('race').done.map((d) => [d.i, d.ms]), [[1, 60_870]]);
+  advance(9_000);
+  // (a time that does not agree with the room's clock: the room's clock counts)
+  say(a, { t: 'race', a: 'finish', ms: 20_000 });
+  const result = c.last('race');
+  assert.equal(result.phase, 'result');
+  assert.deepEqual(result.rows.map((r) => [r.place, r.name, r.ms]), [[1, 'Ben', 60_870], [2, 'Ana', 70_000]]);
+  assert.deepEqual(results[0], { course: 'wharf', id: 1, field: 2, rows: [{ account: 'acct-Ben', place: 1, ms: 60_870 }, { account: 'acct-Ana', place: 2, ms: 70_000 }] });
+  advance(RACE.resultMs);
+  assert.equal(a.last('race').phase, 'idle');
+});
+
+test('a car not in a minute after the winner is placed by its metre; a driver who left is last', () => {
+  const { join, say, pose, advance } = setup();
+  const a = join('Ana'), b = join('Ben'), c = join('Cy'), d = join('Di');
+  say(a, { t: 'race', a: 'propose', course: 'north' });
+  for (const p of [b, c, d]) say(p, { t: 'race', a: 'in' });
+  for (const p of [a, b, c, d]) say(p, { t: 'race', a: 'ready' });
+  advance(RACE.countdownMs);
+  advance(30_000);
+  say(b, { t: 'p', c: 1, s: pose(), f: 0, m: 900 });
+  say(c, { t: 'p', c: 1, s: pose(), f: 0, m: 1500 });
+  say(d, { t: 'race', a: 'quit' });
+  say(a, { t: 'race', a: 'finish', ms: 30_000 });
+  advance(RACE.dnfMs);
+  const result = a.last('race');
+  assert.equal(result.phase, 'result');
+  assert.deepEqual(result.rows.map((r) => [r.place, r.name, r.ms]), [[1, 'Ana', 30_000], [2, 'Cy', null], [3, 'Ben', null], [4, 'Di', null]]);
+});
+
+test('a driver alone can race the clock; the proposer leaving calls a gathering race off', () => {
+  const { join, say, advance, room } = setup();
+  const a = join('Ana');
+  say(a, { t: 'race', a: 'propose', course: 'hills' });
+  assert.equal(a.last('race').phase, 'grid');
+  // (nobody says ready: the countdown starts anyway when the grid's time is up)
+  advance(RACE.gridMs);
+  assert.equal(a.last('race').phase, 'countdown');
+  say(a, { t: 'race', a: 'quit' });
+  assert.equal(a.last('race').phase, 'idle');
+  const b = join('Ben');
+  say(a, { t: 'race', a: 'propose', course: 'hills' });
+  assert.equal(b.last('race').phase, 'gather');
+  say(b, { t: 'race', a: 'propose', course: 'ggp' });
+  assert.equal(b.last('err').code, 'busy');
+  room.leave(a.p);
+  assert.equal(b.last('race').phase, 'idle');
+});
+
+test('nobody answers: the race goes on with the proposer when the time is up', () => {
+  const { join, say, advance } = setup();
+  const a = join('Ana'), b = join('Ben');
+  say(a, { t: 'race', a: 'propose', course: 'north' });
+  advance(RACE.gatherMs);
+  assert.equal(b.last('race').phase, 'grid');
+  assert.deepEqual(b.last('race').entrants, [0]);
+});

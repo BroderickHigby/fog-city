@@ -1,0 +1,38 @@
+// Fog City multiplayer on Cloudflare: the room server, and on the dev site the game's files too.
+// See README.md here. The "Multiplayer dev site" workflow deploys it as fog-city-mp-dev with the
+// built game as static assets (--assets); it has no route and no custom domain, so it cannot
+// change fogcity.fun.
+{
+  "$schema": "https://unpkg.com/wrangler@4.165.0/config-schema.json",
+  "name": "fog-city-mp-dev",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOMS", "class_name": "Room" },
+      { "name": "DIRECTORY", "class_name": "Directory" },
+      { "name": "ONLINE", "class_name": "Online" }
+    ]
+  },
+  // (SQLite-backed objects: the kind the Workers Free plan has)
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Room", "Directory"] },
+    { "tag": "v2", "new_sqlite_classes": ["Online"] }
+  ],
+  "assets": {
+    "binding": "ASSETS",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none",
+    // (the Worker answers /mp/ itself; every other path is a file)
+    "run_worker_first": ["/mp/*"]
+  },
+  "vars": {
+    // Other pages that may use these rooms (this Worker's own pages and loopback pages always may).
+    "ALLOWED_ORIGINS": "",
+    // Set to the OAuth client id to turn "Sign in with Google" on.
+    "GOOGLE_CLIENT_ID": ""
+  }
+}
