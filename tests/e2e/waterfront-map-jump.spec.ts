@@ -6,7 +6,8 @@ import { expect, test } from "@playwright/test";
 
 type Hooks = { info(): { mode: string; car: { x: number; z: number } } };
 type Playground = {
-  setWaypoint(t: { x: number; z: number }): { x: number; z: number } | null;
+  setWaypoint(t: { x: number; z: number } | { id: string }): { x: number; z: number } | null;
+  list(): { id: string; kind: string; start: { x: number; z: number; heading?: number } }[];
   waypoint(): { x: number; z: number } | null;
   jumpToWaypoint(): boolean;
   clearWaypoint(): void;
@@ -47,4 +48,10 @@ test("Jump there puts the cab on the waypoint's street, and does nothing without
   await page.mouse.dblclick(at!.x, at!.y);
   await page.waitForFunction(({ x, z }) => { const c = (window as unknown as W).__waterfront.info().car; return Math.hypot(c.x - x, c.z - z) < 60; }, target, { timeout: 120_000 });
   expect(await page.evaluate(() => (window as unknown as W).__fogPlayground.map().open)).toBe(false);
+
+  // An activity with its own start line (a stunt jump) is joined standing on that line.
+  const jump = await page.evaluate(() => (window as unknown as W).__fogPlayground.list().find((c) => c.kind === "jump" && c.start.heading !== undefined)!);
+  expect(await page.evaluate((id) => { const p = (window as unknown as W).__fogPlayground; p.setWaypoint({ id }); return p.jumpToWaypoint(); }, jump.id)).toBe(true);
+  const onLine = await page.evaluate(() => (window as unknown as W).__waterfront.info().car);
+  expect(Math.hypot(onLine.x - jump.start.x, onLine.z - jump.start.z)).toBeLessThan(3);
 });
