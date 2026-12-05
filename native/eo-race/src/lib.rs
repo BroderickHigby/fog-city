@@ -23,9 +23,9 @@
 //! | [`stunts`] | Jumps: air time scored |
 //! | [`session`] | One race from offer to result: what the host steps |
 
-// pub mod boost; (racing lane: to write)
+pub mod boost;
 pub mod course;
-// pub mod drift; (racing lane: to write)
+pub mod drift;
 // pub mod field; (racing lane: to write)
 // pub mod pickups; (racing lane: to write)
 pub mod route;
