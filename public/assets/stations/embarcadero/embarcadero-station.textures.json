@@ -203,6 +203,27 @@
    "metalness": 0.45,
    "ao": 0.65
   },
+  "esc_step_moving": {
+   "set": "Metal009",
+   "repeat_m": 0.55,
+   "albedo": [
+    0.24,
+    0.25,
+    0.27
+   ],
+   "flatten": 0.3,
+   "saturation": 0.1,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.14,
+    "gain": 0.56
+   },
+   "normal": 0.65,
+   "metalness": 0.78,
+   "ao": 0.72
+  },
   "grate": {
    "set": "painted_metal_shutter",
    "repeat_m": 0.4,
@@ -539,6 +560,27 @@
     "gain": 0.0
    },
    "normal": 1.0
+  },
+  "tvm_navy": {
+   "set": "Metal009",
+   "repeat_m": 0.8,
+   "albedo": [
+    0.045,
+    0.095,
+    0.195
+   ],
+   "flatten": 0.35,
+   "saturation": 0.75,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.14,
+    "gain": 0.5
+   },
+   "normal": 0.35,
+   "metalness": 0.42,
+   "ao": 0.65
   }
  }
 }
