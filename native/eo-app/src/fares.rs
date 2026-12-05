@@ -451,7 +451,9 @@ impl GameMode for Fares {
             let allow = lead.max(0.0) + (2.0 * FOLLOW_DECEL_MPS2 * (gap - FOLLOW_GAP_M).max(0.0)).sqrt();
             if speed > allow {
                 pedals.throttle = 0.0;
-                pedals.brake = pedals.brake.max(((speed - allow) / 3.0).clamp(0.3, 1.0));
+                // (inside the gap: the full brake, or a slow creep rolls on into the car)
+                let firm = if gap < FOLLOW_GAP_M { 1.0 } else { ((speed - allow) / 3.0).clamp(0.3, 1.0) };
+                pedals.brake = pedals.brake.max(firm);
             }
         }
         *input = StepInput {
