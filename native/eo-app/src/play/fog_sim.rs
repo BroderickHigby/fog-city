@@ -29,12 +29,13 @@ use glam::DVec3;
 use serde_json::json;
 use std::fmt::Write as _;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Instant;
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
 /// The evals, in the order `fog_all` runs them.
-pub(super) const EVALS: [&str; 9] = ["fog_race", "fog_fare", "fog_ride_along", "fog_map", "fog_bayfm", "fog_solids", "fog_ghost", "fog_progress", "fog_race_traffic"];
+pub(super) const EVALS: [&str; 10] = ["fog_race", "fog_fare", "fog_ride_along", "fog_map", "fog_bayfm", "fog_solids", "fog_ghost", "fog_progress", "fog_race_traffic", "fog_live_race"];
 
 /// A frame is drawn every this many fixed steps (the overlay too).
 const RENDER_EVERY: usize = 3;
@@ -119,6 +120,7 @@ pub(super) fn run_all(sh: &mut Shared, names: &[&'static str]) -> Result<Outcome
             "fog_ghost" => ghost(&mut sim),
             "fog_progress" => progress(&mut sim),
             "fog_race_traffic" => race_traffic(&mut sim),
+            "fog_live_race" => live_race(&mut sim),
             _ => Err(anyhow!("unknown eval {name}")),
         };
         if let Err(e) = &res {
@@ -2242,5 +2244,306 @@ fn race_traffic(sim: &mut Sim) -> Result<()> {
         format!("longest {:.1} s (racer {} at ({:.0}, {:.0})); at most {RT_HELD_MAX_S} s", worst.0, worst.1, worst.2, worst.3),
     );
     sim.numbers = format!("horn: gave way {give:.1} s, passed {pass:.1} s, on {on:.1} s; race: longest held {:.1} s, {held_total:.1} s in all", worst.0);
+    Ok(())
+}
+
+// ------------------------------------------------------------------ live race
+
+/// The live race eval's driving limit past the slowest car's plain run (s):
+/// no result by then fails it.
+const LR_SLACK_S: f64 = 90.0;
+/// The other racer's car as each client sees it, on the grid, at most this far
+/// from where that racer's own client has it (m).
+const LR_GRID_SEEN_M: f64 = 2.0;
+
+/// The car a player drives (as `Sim::car`, for a player that is not the sim's).
+fn car_of(player: &Player, cw: &CollisionWorld) -> Option<Car> {
+    let Mode::Driving(i) = player.mode else { return None };
+    let v = player.vehicles.get(i)?;
+    let d = v.datum(cw);
+    Some(Car { x: d.x, z: d.z, y: d.y, yaw: v.yaw(cw), speed: v.forward_speed(cw), wheelbase: v.spec.wheelbase, max_steer: v.spec.max_steer_rad, wheels: v.wheels_in_contact() })
+}
+
+/// The second racer: a client of its own (its own player, collision world,
+/// modes, event log and save file), headless, stepped as the window steps
+/// the player (the modes' `before`, `Player::advance`, `after`).
+struct LiveRival {
+    player: Player,
+    cw: CollisionWorld,
+    modes: Vec<Box<dyn GameMode>>,
+    events: crate::modes::Events,
+    profile: crate::profile::Profile,
+}
+
+impl LiveRival {
+    fn modes_run(&mut self, world: &World, dt: f64, mut f: impl FnMut(&mut dyn GameMode, &mut ModeCtx) -> bool) -> bool {
+        let mut ctx = ModeCtx { player: &mut self.player, cw: &mut self.cw, world, agents: None, audio: None, dt, busy: None, events: &mut self.events, profile: &mut self.profile };
+        self.modes.iter_mut().any(|m| f(m.as_mut(), &mut ctx))
+    }
+
+    fn key(&mut self, world: &World, code: KeyCode) -> bool {
+        self.modes_run(world, 0.0, |m, c| m.key(code, c))
+    }
+
+    fn step(&mut self, world: &World, input: StepInput) {
+        let at = self.player.position(&self.cw);
+        self.cw.ensure_step_tiles(at);
+        let mut input = input;
+        let ticks = self.player.ticks;
+        self.modes_run(world, DT, |m, c| {
+            m.before(&mut input, c);
+            false
+        });
+        self.player.advance(&mut self.cw, &input, DT);
+        let steps = self.player.ticks - ticks;
+        self.modes_run(world, DT, |m, c| {
+            m.after(steps, c);
+            false
+        });
+        let at = self.player.position(&self.cw);
+        self.cw.pump(at);
+    }
+
+    fn live(&mut self) -> &mut crate::live_race::LiveRace {
+        self.modes.iter_mut().find_map(|m| m.as_any().and_then(|a| a.downcast_mut::<crate::live_race::LiveRace>())).expect("the rival's live race mode")
+    }
+
+    fn bank(&mut self) -> Option<i64> {
+        self.modes.iter_mut().find_map(|m| m.as_any().and_then(|a| a.downcast_mut::<crate::garage::Garage>())).map(|g| g.sim_progress().bank_cents)
+    }
+}
+
+/// One step of the live race for the sim's player (A): as `Sim::step`, less
+/// the city's traffic and people as bodies (they are this client's own, the
+/// server has none: a live race does not share the traffic, see live_race.rs).
+fn live_step(sim: &mut Sim, input: StepInput) -> Result<()> {
+    let prior = sim.player.position(&sim.cw);
+    sim.cw.ensure_step_tiles(prior);
+    if let Some(rt) = sim.sh.agents.as_mut() {
+        rt.fit_player_vehicles(sim.sh.visual, &mut sim.player, &mut sim.cw);
+    }
+    let mut input = input;
+    let ticks = sim.player.ticks;
+    sim.modes_run(DT, |m, c| {
+        m.before(&mut input, c);
+        false
+    });
+    sim.last_input = input.clone();
+    sim.player.advance(&mut sim.cw, &input, DT);
+    let steps = sim.player.ticks - ticks;
+    sim.modes_run(DT, |m, c| {
+        m.after(steps, c);
+        false
+    });
+    let pos = sim.player.position(&sim.cw);
+    sim.cw.pump(pos);
+    sim.camera();
+    sim.steps += 1;
+    sim.since_render += 1;
+    if sim.since_render >= RENDER_EVERY {
+        sim.render(None)?;
+    }
+    Ok(())
+}
+
+fn live_a<'x>(sim: &'x mut Sim) -> Result<&'x mut crate::live_race::LiveRace> {
+    sim.mode::<crate::live_race::LiveRace>().ok_or_else(|| anyhow!("no live race mode"))
+}
+
+/// Live race: a local eo-server (`--live-race`, on 127.0.0.1 only, ticked
+/// here once a step) and two clients, A (the sim's player, drawn) and B (a
+/// second client, headless). Both join the server's race on its shortest
+/// course, A starts the countdown, the server puts both cars on the grid,
+/// and after the Go both drive the course line in their own lanes, B the
+/// faster. Each client predicts its own car (the live race mode) and sees
+/// the other from the server's snapshots. Checks: each sees the other on the
+/// grid where that racer's own client has it; both get the same result;
+/// the faster car wins and its time is the shorter; the stake moves $1,000
+/// from the loser to the winner, in each one's bank through RaceFinished.
+fn live_race(sim: &mut Sim) -> Result<()> {
+    use eo_net::race::Phase;
+    let world: &World = sim.sh.world;
+    // the courses as the server judges them; the shortest one
+    let courses = eo_server::race::build_courses(&world.city, &world.paths)?;
+    let course = courses.iter().min_by(|a, b| (a.finish - a.start).total_cmp(&(b.finish - b.start))).ok_or_else(|| anyhow!("no course"))?.clone();
+    let slots = eo_race::field::grid_slots(&course);
+    sim.note(&format!("course {} ({}): {:.0} m from the line to the finish, {} gates", course.def.id, course.def.name, course.finish - course.start, course.gates.len()));
+    // A: in a car on grid slot 0, the modes reduced to the garage (the bank) and the live race
+    let (s0, s1) = (slots[0], slots[1]);
+    sim.place(s0.x, s0.z, s0.heading, true)?;
+    sim.modes.retain(|m| m.name() == "progress");
+    // the server, in this process, on localhost only
+    let game = crate::net::game_world(world, sim.sh.args.landmark_access)?;
+    let levels = world.structures.as_ref().map(|s| s.way_levels().clone()).unwrap_or_default();
+    let source = Arc::new(eo_server::configure_traffic_previews(eo_sim::native::load(&world.paths)?.with_levels(levels))?);
+    let cfg = eo_server::ServerConfig { bind: "127.0.0.1:0".into(), player_threads: 2, sim_threads: 2, streets: world.street.is_some(), structures: game.structures, live_race: true, ..Default::default() };
+    let mut server = eo_server::Server::start(cfg, game, source)?;
+    let addr = server.addr().to_string();
+    anyhow::ensure!(server.addr().ip().is_loopback(), "the server listens on {addr}, not localhost");
+    sim.note(&format!("server on {addr} (live races on)"));
+    sim.modes.push(Box::new(crate::live_race::LiveRace::new(world, &addr, "racer-a", course.def.id)?));
+    // B: its own client, in a car on grid slot 1
+    let (mut cw_b, _door) = super::collision_world(world, sim.sh.opts.collision_threads, sim.sh.args.landmark_access)?;
+    cw_b.lockstep = true;
+    cw_b.load_blocking(DVec3::new(s1.x, 0.0, s1.z), eo_player::world::LOAD_RADIUS_M);
+    let feet = DVec3::new(s1.x + 3.0 * s1.heading.cos(), 0.0, s1.z - 3.0 * s1.heading.sin());
+    let mut pb = Player::new(DVec3::new(feet.x, cw_b.arrival_y(feet.x, feet.z), feet.z), s1.heading);
+    pb.spawn_config = sim.sh.opts.vehicle;
+    let ib = pb.spawn_vehicle(&mut cw_b, s1.x, s1.z, s1.heading);
+    for _ in 0..30 {
+        pb.fixed_step(&mut cw_b, &StepInput::default());
+    }
+    pb.enter_vehicle(ib);
+    let dir_b = sim.dir.join("profile-b");
+    let _ = std::fs::remove_dir_all(&dir_b);
+    let mut cli: Vec<String> = std::env::args().collect();
+    cli.push("--fog-city".into());
+    let mut modes_b = crate::modes::build(&cli, world);
+    modes_b.retain(|m| m.name() == "progress");
+    modes_b.push(Box::new(crate::live_race::LiveRace::new(world, &addr, "racer-b", course.def.id)?));
+    let mut b = LiveRival { player: pb, cw: cw_b, modes: modes_b, events: Default::default(), profile: crate::profile::Profile::open(dir_b) };
+    let brake = StepInput { brake: 1.0, ..Default::default() };
+    // a step of the whole world: A, B, then the server's tick
+    let mut tick_ms: Vec<f64> = vec![];
+    macro_rules! both {
+        ($a:expr, $b:expr) => {{
+            live_step(sim, $a)?;
+            b.step(world, $b);
+            tick_ms.push(server.tick().total_ms);
+        }};
+    }
+    // both settle on their wheels; the banks before the race
+    for _ in 0..60 {
+        both!(brake.clone(), brake.clone());
+    }
+    let bank_a0 = progress_now(sim).map(|p| p.0);
+    let bank_b0 = b.bank();
+    // A joins (connects, then asks to race), then B
+    sim.key(KeyCode::KeyJ);
+    let mut waited = 0;
+    while !(live_a(sim)?.joined && live_a(sim)?.state.as_ref().is_some_and(|s| s.racers.len() == 1)) {
+        both!(brake.clone(), brake.clone());
+        waited += 1;
+        anyhow::ensure!(waited < 3600, "A was not in the race after 60 s");
+    }
+    let id_a = live_a(sim)?.player_id();
+    sim.note(&format!("A joined as player {id_a} after {waited} steps"));
+    b.key(world, KeyCode::KeyJ);
+    waited = 0;
+    while !(b.live().joined && live_a(sim)?.state.as_ref().is_some_and(|s| s.racers.len() == 2)) {
+        both!(brake.clone(), brake.clone());
+        waited += 1;
+        anyhow::ensure!(waited < 3600, "B was not in the race after 60 s");
+    }
+    let id_b = b.live().player_id();
+    let st = live_a(sim)?.state.clone();
+    sim.note(&format!("B joined as player {id_b} after {waited} steps: {st:?}"));
+    sim.render(None)?;
+    sim.shot("lobby")?;
+    // A starts the countdown
+    sim.key(KeyCode::KeyJ);
+    waited = 0;
+    while live_a(sim)?.phase() != Some(Phase::Countdown) {
+        both!(brake.clone(), brake.clone());
+        waited += 1;
+        anyhow::ensure!(waited < 600, "no countdown 10 s after the start");
+    }
+    // on the grid: each sees the other where that one's own client has it
+    for _ in 0..120 {
+        both!(brake.clone(), brake.clone());
+    }
+    let (ca, cb) = (sim.car().ok_or_else(|| anyhow!("A not driving"))?, car_of(&b.player, &b.cw).ok_or_else(|| anyhow!("B not driving"))?);
+    let a_sees = live_a(sim)?.others.iter().find(|o| o.player_id == id_b).map(|o| (o.pos[0] - cb.x).hypot(o.pos[2] - cb.z));
+    let b_sees = b.live().others.iter().find(|o| o.player_id == id_a).map(|o| (o.pos[0] - ca.x).hypot(o.pos[2] - ca.z));
+    let on_slot = |c: &Car, s: &eo_race::field::Slot| (c.x - s.x).hypot(c.z - s.z);
+    sim.note(&format!("grid: A {:.1} m from slot 0, B {:.1} m from slot 1; A sees B {a_sees:?} m off, B sees A {b_sees:?} m off", on_slot(&ca, &s0), on_slot(&cb, &s1)));
+    sim.render(None)?;
+    sim.shot("grid")?;
+    sim.check(
+        "each client sees the other's car on the grid",
+        a_sees.is_some_and(|d| d <= LR_GRID_SEEN_M) && b_sees.is_some_and(|d| d <= LR_GRID_SEEN_M),
+        format!("A sees B {a_sees:?} m, B sees A {b_sees:?} m from where each one's own client has it (at most {LR_GRID_SEEN_M} m)"),
+    );
+    sim.check("the server put both cars on the grid", on_slot(&ca, &s0) < 3.0 && on_slot(&cb, &s1) < 3.0, format!("A {:.1} m, B {:.1} m from their slots", on_slot(&ca, &s0), on_slot(&cb, &s1)));
+    waited = 0;
+    while live_a(sim)?.phase() != Some(Phase::Racing) || b.live().phase() != Some(Phase::Racing) {
+        both!(brake.clone(), brake.clone());
+        waited += 1;
+        anyhow::ensure!(waited < 600, "no Go 10 s after the grid");
+    }
+    // the race: both on the course line in their own lanes, B the faster
+    let (cruise_a, cruise_b) = (12.0, 17.0);
+    let end = (course.finish + 25.0).min(course.route.length - 1.0);
+    let mut pa = Pursuit::new(&course.route, &sim.car().ok_or_else(|| anyhow!("A not driving"))?, end, cruise_a);
+    let mut pb = Pursuit::new(&course.route, &car_of(&b.player, &b.cw).ok_or_else(|| anyhow!("B not driving"))?, end, cruise_b);
+    (pa.offset, pa.offset_end, pa.stop) = (s0.offset, s0.offset, false);
+    (pb.offset, pb.offset_end, pb.stop) = (s1.offset, s1.offset, false);
+    let limit = ((course.finish - course.start) / cruise_a + LR_SLACK_S) / DT;
+    let t0 = sim.steps;
+    let mut seen_max: f64 = 0.0;
+    let mut shot_mid = false;
+    let done = |r: &Option<eo_net::race::RaceResult>| r.is_some();
+    while !(done(&live_a(sim)?.result) && done(&b.live().result)) && ((sim.steps - t0) as f64) < limit {
+        let ca = sim.car().ok_or_else(|| anyhow!("A not driving"))?;
+        let cb = car_of(&b.player, &b.cw).ok_or_else(|| anyhow!("B not driving"))?;
+        let (ia, ib) = (if pa.s < end { pa.step(&course.route, &ca).0 } else { brake.clone() }, if pb.s < end { pb.step(&course.route, &cb).0 } else { brake.clone() });
+        both!(ia, ib);
+        if let Some(o) = live_a(sim)?.others.iter().find(|o| o.player_id == id_b) {
+            seen_max = seen_max.max((o.pos[0] - cb.x).hypot(o.pos[2] - cb.z));
+        }
+        if !shot_mid && pa.s > course.start + (course.finish - course.start) * 0.3 {
+            shot_mid = true;
+            sim.render(None)?;
+            sim.shot("racing")?;
+        }
+    }
+    // the result reaches both banks
+    for _ in 0..30 {
+        both!(brake.clone(), brake.clone());
+    }
+    sim.render(None)?;
+    sim.shot("result")?;
+    let (ra, rb) = (live_a(sim)?.result.clone(), b.live().result.clone());
+    let (sa, sb) = (live_a(sim)?.stats.clone(), b.live().stats.clone());
+    let race_us = server.race.as_ref().map_or((0.0, 0.0), |r| (r.tick_us, r.tick_us_max));
+    let bank_a1 = progress_now(sim).map(|p| p.0);
+    let bank_b1 = b.bank();
+    sim.note(&format!("result A {ra:?}"));
+    sim.note(&format!("result B {rb:?}"));
+    sim.note(&format!("A: {sa:?}; B: {sb:?}"));
+    let mut ms = tick_ms.clone();
+    ms.sort_by(f64::total_cmp);
+    let med = ms.get(ms.len() / 2).copied().unwrap_or(0.0);
+    sim.note(&format!("server tick: median {med:.2} ms, max {:.2} ms over {} ticks; race part: last {:.1} us, max {:.1} us", ms.last().copied().unwrap_or(0.0), ms.len(), race_us.0, race_us.1));
+    sim.check("both clients got a result", ra.is_some() && rb.is_some(), format!("A {}, B {}", ra.is_some(), rb.is_some()));
+    sim.check("both clients got the same result", ra.is_some() && ra == rb, "the server's one result, read by each".to_string());
+    let r = ra.unwrap_or_default();
+    let (pa_, pb_) = (r.of(id_a).copied().unwrap_or_default(), r.of(id_b).copied().unwrap_or_default());
+    sim.check(
+        "the faster car won on the shorter time",
+        pb_.place == 1 && pa_.place == 2 && pb_.steps > 0 && pb_.steps < pa_.steps,
+        format!("B (cruise {cruise_b} m/s) place {} in {:.2} s, A (cruise {cruise_a} m/s) place {} in {:.2} s", pb_.place, pb_.seconds(), pa_.place, pa_.seconds()),
+    );
+    let stake = eo_race::rules::STAKE_CENTS;
+    sim.check("the stake moved from the loser to the winner", pb_.delta_cents == stake && pa_.delta_cents == -stake, format!("A {:+}, B {:+} cents", pa_.delta_cents, pb_.delta_cents));
+    let (da, db) = (bank_a1.zip(bank_a0).map(|(x, y)| x - y), bank_b1.zip(bank_b0).map(|(x, y)| x - y));
+    sim.check("each bank took its stake change", da == Some(-stake) && db == Some(stake), format!("A's bank {da:?}, B's bank {db:?} cents"));
+    sim.numbers = format!(
+        "course {}: B won in {:.1} s, A {:.1} s; stake A {:+}, B {:+}; A corrections {} (largest {:.2} m, {} steps run again), B corrections {}; A saw B at most {seen_max:.1} m off while racing; server tick median {med:.2} ms, race part max {:.0} us",
+        course.def.id,
+        pb_.seconds(),
+        pa_.seconds(),
+        pa_.delta_cents / 100,
+        pb_.delta_cents / 100,
+        sa.corrections,
+        sa.correction_max_m,
+        sa.replayed,
+        sb.corrections,
+        race_us.1
+    );
+    // both leave; the server goes with this eval
+    live_a(sim)?.disconnect();
+    b.live().disconnect();
+    drop(server);
     Ok(())
 }

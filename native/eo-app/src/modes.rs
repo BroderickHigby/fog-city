@@ -172,7 +172,7 @@ pub fn enabled(cli: &[String], flag: &str) -> bool {
 }
 
 /// The features' switches (one per lane).
-pub const FEATURES: &[&str] = &["race", "fares", "city-map", "bay-fm", "race-traffic", "ghosts", "progress"];
+pub const FEATURES: &[&str] = &["race", "fares", "city-map", "bay-fm", "race-traffic", "ghosts", "progress", "live-race"];
 
 /// A mode switch on the `--play` command line, which the play parser leaves
 /// to the modes: `--fog-city`, `--<feature>`, `--no-<feature>`, and
@@ -219,6 +219,7 @@ pub fn build(cli: &[String], world: &crate::World) -> Vec<Box<dyn GameMode>> {
     out.extend(crate::race_traffic::build(cli, world));
     out.extend(crate::ghost::build(cli, world));
     out.extend(crate::garage::build(cli, world));
+    out.extend(crate::live_race::build(cli, world));
     out
 }
 
@@ -246,6 +247,8 @@ mod tests {
         assert_eq!(consume_cli_flag("--fog-save-dir", Some("/tmp/x")), Some(1));
         assert_eq!(consume_cli_flag("--no-fog-save", None), Some(0));
         assert_eq!(consume_cli_flag("--no-ghosts", None), Some(0));
+        assert_eq!(consume_cli_flag("--live-race", Some("--play")), Some(0));
+        assert_eq!(consume_cli_flag("--live-race-server", Some("127.0.0.1:47800")), Some(1));
     }
 
     #[test]

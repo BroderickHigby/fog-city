@@ -1,6 +1,6 @@
 //! eo-server: the headless authoritative server, its bot clients and its benches.
 //!
-//!   eo-server [--bind 127.0.0.1:47800] [--snapshot-hz 20] [--budget-kbps 96] [--net-sim RTT,JITTER,LOSS] [--no-streets] [--traffic-street-plan] [--traffic-contact|--no-traffic-contact] [--no-traffic-model-footprints] [--traffic-bend-braking|--no-traffic-bend-braking]
+//!   eo-server [--bind 127.0.0.1:47800] [--snapshot-hz 20] [--budget-kbps 96] [--net-sim RTT,JITTER,LOSS] [--no-streets] [--traffic-street-plan] [--traffic-contact|--no-traffic-contact] [--no-traffic-model-footprints] [--traffic-bend-braking|--no-traffic-bend-braking] [--live-race]
 //!   eo-server bots --connect ADDR --count N [--around X,Z,R | --landmarks] [--drive 0.5] [--drive-mps 12] [--seconds S] [--threads 4]
 //!       (--landmarks: the bots walk up to the landmark viewpoints, emote, and move on by fast travel)
 //!   eo-server bench [--bots 1,16,64,256] [--seconds 20] [--warmup 8] [--out DIR]
@@ -95,6 +95,7 @@ fn server_config(f: &Flags) -> Result<ServerConfig> {
     }
     if let Some(seed) = f.get("--weather-seed") { c.weather_seed = seed.parse()?; }
     if let Some(seconds) = f.get("--world-time") { c.weather_start_tick = eo_net::weather::start_tick(seconds.parse()?)?; }
+    c.live_race = f.switch("--live-race", "--no-live-race", false);
     Ok(c)
 }
 
@@ -154,6 +155,10 @@ fn serve_main(f: &Flags) -> Result<()> {
             last = Instant::now();
             let (cars, walkers) = server.regions.agents();
             eprintln!("tick {}: {} online, {} regions, {} cars, {} walkers, last tick {:.2} ms", server.tick, server.online(), server.regions.active(), cars, walkers, tt.total_ms);
+            if let Some(r) = &server.race {
+                let racers = r.core.as_ref().map_or(0, |c| c.racers.len());
+                eprintln!("  live race: {racers} racer(s), {:.1} us last tick, {:.1} us at most", r.tick_us, r.tick_us_max);
+            }
         }
         next += dt;
         let now = Instant::now();

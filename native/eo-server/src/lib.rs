@@ -30,6 +30,7 @@
 pub mod bots;
 mod npc_contact;
 pub mod predict;
+pub mod race;
 pub mod regions;
 pub mod sys;
 pub mod tiles;
@@ -95,6 +96,8 @@ pub struct ServerConfig {
     pub weather_start_tick: u32,
     /// Seconds between two fast-travel trips of one player.
     pub travel_cooldown_s: f64,
+    /// Live races (`--live-race`, `race.rs`): off by default; a join is then refused.
+    pub live_race: bool,
 }
 
 impl ServerConfig {
@@ -137,6 +140,7 @@ impl Default for ServerConfig {
             weather_physics: true,
             weather_start_tick: 0,
             travel_cooldown_s: 5.0,
+            live_race: false,
         }
     }
 }
@@ -368,6 +372,8 @@ pub struct TickTiming {
     pub sim_cpu_ms: f64,
     pub snapshot_ms: f64,
     pub snapshot_tick: bool,
+    /// The live race's own time this tick (0 without one).
+    pub race_ms: f64,
 }
 
 #[derive(Default)]
@@ -412,6 +418,8 @@ pub struct Server {
     grid: Grid,
     pub stats: ServerStats,
     pub started: Instant,
+    /// The live race (`ServerConfig::live_race`; None when off).
+    pub race: Option<race::RaceHost>,
 }
 
 fn keyed(secret: [u64; 2], parts: &[u64]) -> u64 {
@@ -474,7 +482,9 @@ impl Server {
         let gf = eo_data::geo::GeoFrame::of_city(&game.city.meta);
         let sky0 = SkyClock { hour: cfg.hour.rem_euclid(24.0), rate: cfg.day_rate.max(0.0), weather: cfg.weather, seed: cfg.weather_seed, epoch: 0 };
         let arrivals = vec![0; viewpoints.len()];
+        let race = if cfg.live_race { Some(race::RaceHost::load(&game)?) } else { None };
         Ok(Self {
+            race,
             sky0,
             sky_tick0: 0,
             viewpoints,
@@ -553,6 +563,11 @@ impl Server {
             for m in inbox {
                 let Some((&k, body)) = m.split_first() else { continue };
                 match k {
+                    eo_net::race::msg::JOIN | eo_net::race::msg::START | eo_net::race::msg::LEAVE => match self.race.as_mut() {
+                        Some(r) => r.on_msg(&mut self.sessions, i, &m, tick),
+                        None if k == eo_net::race::msg::JOIN => self.sessions[i].conn.send_reliable(eo_net::race::refused(eo_net::race::Refusal::Off)),
+                        None => {}
+                    },
                     proto::msg::EMOTE => {
                         let s = &mut self.sessions[i];
                         let e = Emote::from_u8(body.first().copied().unwrap_or(0));
@@ -714,6 +729,13 @@ impl Server {
             None => step_players(sessions),
         }
         self.vehicle_contacts();
+        let race_ms = match self.race.as_mut() {
+            Some(r) => {
+                r.tick(&mut self.sessions, tick);
+                r.tick_us / 1e3
+            }
+            None => 0.0,
+        };
         let players_cpu: u64 = self.sessions.iter().map(|s| if s.online { s.stats.step_ns } else { 0 }).sum();
         let t2 = Instant::now();
         let viewers: Vec<Viewer> = self.sessions.iter().map(|s| Viewer { player: s.player_id, x: s.pos.x, z: s.pos.z, yaw: s.view_yaw() }).collect();
@@ -748,6 +770,7 @@ impl Server {
             sim_cpu_ms: self.regions.stats.step_cpu_ms,
             snapshot_ms: ms(t4, t5),
             snapshot_tick: snap,
+            race_ms,
         };
         if self.stats.ticks.len() < 1 << 20 {
             self.stats.ticks.push(t);
