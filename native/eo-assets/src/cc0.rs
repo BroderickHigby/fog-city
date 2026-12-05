@@ -65,8 +65,15 @@ pub struct Cc0File {
     pub path: String,
     pub bytes: u64,
     pub sha256: String,
+    pub resolution: String,
     pub url: Option<String>,
     pub archive: Option<String>,
+}
+
+/// Whether a manifest file resolution string is at least 4K (`4k`, `4K-JPG`, `4K-PNG`, `8k`, ...).
+pub fn is_4k_resolution(res: &str) -> bool {
+    let lower = res.to_ascii_lowercase();
+    lower == "4k" || lower.starts_with("4k-") || lower == "8k" || lower.starts_with("8k-")
 }
 
 #[derive(Clone, Debug)]
@@ -113,6 +120,7 @@ impl Cc0Manifest {
                     path: s(&f["path"]),
                     bytes: f["bytes"].as_u64().unwrap_or(0),
                     sha256: s(&f["sha256"]),
+                    resolution: s(&f["resolution"]),
                     url: f["url"].as_str().map(|u| u.to_string()),
                     archive: f["archive"].as_str().map(|u| u.to_string()),
                 })
@@ -734,6 +742,9 @@ mod tests {
                 assert_eq!(f.sha256.len(), 64, "{} {}", a.id, f.path);
                 assert!(f.bytes > 0);
                 assert!(!f.path.contains(".."), "{}", f.path);
+                if def.kind == SetKind::Material {
+                    assert!(is_4k_resolution(&f.resolution), "{} {} is {}, must be >= 4K", a.id, f.path, f.resolution);
+                }
             }
         }
         assert!(man.downloaded_bytes > 0 && man.downloaded_bytes < 3_000_000_000);
