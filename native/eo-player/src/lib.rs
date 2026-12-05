@@ -22,6 +22,7 @@ pub mod swim; // the swimmer: floating on the drawn sea, the tidal current, the 
 pub mod traffic;
 pub mod traffic_contact;
 pub mod people_contact;
+pub mod rock_contact; // the drawn rock blocks near the player as solids (`--no-rock-collision`)
 pub mod tuning;
 pub mod vehicle;
 pub mod weather;
