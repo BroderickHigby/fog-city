@@ -1211,6 +1211,30 @@ fn ag_shade(in: AgOut) -> vec4<f32> {
     if (SF_PEOPLE_BOUNCE && is_person) {
         c = vec4<f32>(max(c.rgb + pb_person(g, in.world, ag_agents[in.agent].pos) * (1.0 - lk_fog_out), vec3<f32>(0.0)), c.a);
     }
+    // Underground Embarcadero Station character lighting & shoe-sole contact AO (zero impact above ground or outside station).
+    if (SF_LANDMARK_ACCESS && ag_pipe_people() && ag_models[ag_agents[in.agent].model].model_class == AG_PERSON) {
+        let ap = ag_agents[in.agent].pos;
+        if (ap.x > 1870.0 && ap.x < 2095.0 && ap.z > -1755.0 && ap.z < -1530.0 && ap.y < 1.2) {
+            let sub_w = smoothstep(0.8, -1.6, ap.y);
+            if (sub_w > 0.001) {
+                let h_foot = max(in.world.y - ap.y, 0.0);
+                let foot_ao = mix(0.46, 1.0, smoothstep(0.0, 0.24, h_foot))
+                    * mix(0.86, 1.0, smoothstep(0.0, 0.55, h_foot));
+                let l_top = normalize(vec3<f32>(0.22, 0.94, -0.24));
+                let ndl_wrap = 0.52 + 0.48 * clamp(dot(g.n, l_top) * 0.65 + 0.35, 0.0, 1.0);
+                let overhead = vec3<f32>(1.01, 1.00, 0.96) * (1.42 * ndl_wrap);
+                let floor_bounce = vec3<f32>(0.92, 0.93, 0.96) * (0.34 + 0.24 * max(-g.n.y, 0.0));
+                let wall_fill = vec3<f32>(0.97, 0.96, 0.93) * (0.28 * (1.0 - abs(g.n.y)));
+                let st_irrad = overhead + floor_bounce + wall_fill;
+                let char_ao = g.s.ao * foot_ao;
+                let diff_c = g.s.albedo * (1.0 - g.s.metal) * st_irrad * char_ao;
+                let f0_p = mix(vec3<f32>(0.04), g.s.albedo, g.s.metal);
+                let r_p = clamp(g.s.rough, 0.24, 0.96);
+                let spec_c = vec3<f32>(1.01, 1.00, 0.96) * lk_ggx(g.n, g.v, l_top, f0_p, r_p) * (0.90 * max(dot(g.n, l_top), 0.0) * char_ao);
+                c = vec4<f32>(mix(c.rgb, diff_c + spec_c + g.m.emissive.rgb, sub_w), c.a);
+            }
+        }
+    }
     return c;
 }
 

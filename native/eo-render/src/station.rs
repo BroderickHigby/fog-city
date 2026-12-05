@@ -64,7 +64,7 @@ impl Default for StationLayout {
             half_w: [13.57, 7.62],
             // 1:1 Embarcadero fallback heights (overridden dynamically by Station::load from subway_deck::build).
             level_y: [-3.957, -9.240, -14.498],
-            ceil_y: [-0.357, -4.857, -11.204],
+            ceil_y: [0.193, -4.857, -10.138],
             trackbed_y: [-10.304, -15.689],
         }
     }
@@ -123,9 +123,9 @@ pub enum SignKind {
 impl SignKind {
     pub fn default_emissive(self) -> f32 {
         match self {
-            Self::Poster => 1.35,
-            Self::Wayfinding => 1.55,
-            Self::Led => 3.20,
+            Self::Poster => 0.52,
+            Self::Wayfinding => 0.65,
+            Self::Led => 2.10,
             Self::Plaque => 0.0,
         }
     }
@@ -597,5 +597,53 @@ mod tests {
         assert!(at(0, 0)[0] > 200 && at(0, 0)[1] < 20, "top-left should be bright red: {:?}", at(0, 0));
         assert!(at(0, 7)[1] > 200 && at(0, 7)[0] < 20, "top-right should be bright blue: {:?}", at(0, 7));
         assert!(at(3, 0)[0] < 100 && at(3, 0)[0] > 30, "bottom-left should be dim red: {:?}", at(3, 0));
+    }
+
+    #[test]
+    fn station_with_running_and_static_escalators_validates_in_naga() {
+        use crate::look::{CITY_GENERAL, CITY_LANDMARK, ShaderFeatures, city_shader_source, city_shader_source_blend, city_shader_source_class, with_shader_features};
+        use wgpu::naga;
+
+        let _held = crate::escalators::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let validate = |label: &str, src: &str| {
+            let m = naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+            naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+                .validate(&m)
+                .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+        };
+        let belt = eo_landmarks::access::Conveyor {
+            p: [1950.0, -1620.0],
+            u: [0.7071, -0.7071],
+            x: 0.0,
+            half: 0.6,
+            s0: 1.6,
+            s1: 12.0,
+            s_top: 2.8,
+            s_foot: 10.8,
+            top_y: -3.96,
+            floor_y: -9.24,
+            tan: 0.57735,
+            pitch: 0.4,
+            speed: -0.5,
+        };
+        for escalators in [false, true] {
+            crate::escalators::set_belts(if escalators { vec![belt.clone()] } else { vec![] });
+            let f = ShaderFeatures { station: true, escalators, ..ShaderFeatures::ALL };
+            with_shader_features(f, || {
+                for (label, src) in [
+                    ("city", city_shader_source()),
+                    ("city general", city_shader_source_class(CITY_GENERAL)),
+                    ("city landmark", city_shader_source_class(CITY_LANDMARK)),
+                    ("city blend", city_shader_source_blend()),
+                ] {
+                    let tag = format!("{label} (station=true, escalators={escalators})");
+                    validate(&tag, &src);
+                    assert!(src.contains("const ST_ESC_W: f32 = 26.0;"), "{tag}: ST_ESC_W present");
+                    assert_eq!(src.contains("fn esc_move("), escalators, "{tag}: esc_move toggled cleanly");
+                    assert_eq!(src.contains("esc_step_finish(&st_s,"), escalators, "{tag}: station interior esc_step_finish toggled cleanly");
+                }
+            });
+        }
+        crate::escalators::set_belts(vec![]);
     }
 }

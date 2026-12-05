@@ -67,19 +67,25 @@ pub fn wgsl() -> String {
 }
 // A step's vertex run along its belt: the steps advance along the run at the belt's pace over the incline
 // (its speed times the incline's cosine: eo-landmarks `Conveyor::velocity_at`), one pitch at most, each
-// vertex following the noses' path (level, the incline, level), so a step turns the corners with it.
+// vertex following the noses' path (level, the incline, level), clamped strictly inside `[b.s0, b.s1]`
+// so extra steps tuck cleanly into the top/bottom comb lines with zero protrusion or floor Z-fighting.
 fn esc_move(p: vec3<f32>, clock: f32) -> vec3<f32> {
     for (var i = 0u; i < ESC_N; i++) {
         let b = esc_belt(i);
+        if (p.y > b.top_y + 0.35 || p.y < b.floor_y - 0.65) {
+            continue;
+        }
         let d = p.xz - b.p;
         let s = dot(d, b.u);
         let x = -d.x * b.u.y + d.y * b.u.x;
-        if (s < b.s0 - b.pitch - 0.02 || s > b.s1 + b.pitch + 0.02 || abs(x - b.x) > b.half + 0.05 || abs(p.y - esc_y(b, s)) > 0.6) {
+        if (s < b.s0 - b.pitch * 2.0 - 0.05 || s > b.s1 + b.pitch * 2.0 + 0.05 || abs(x - b.x) > b.half + 0.06 || abs(p.y - esc_y(b, s)) > 0.6) {
             continue;
         }
         let pace = abs(b.speed) / sqrt(1.0 + b.tan * b.tan);
         let run = fract(clock * pace / b.pitch) * b.pitch * sign(b.speed);
-        return vec3<f32>(p.x + b.u.x * run, p.y + esc_y(b, s + run) - esc_y(b, s), p.z + b.u.y * run);
+        let s_new = clamp(s + run, b.s0, b.s1);
+        let ds = s_new - s;
+        return vec3<f32>(p.x + b.u.x * ds, p.y + esc_y(b, s_new) - esc_y(b, s), p.z + b.u.y * ds);
     }
     return p;
 }
@@ -93,10 +99,13 @@ fn esc_step_finish(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dp
     var across_dir = vec2<f32>(1.0, 0.0);
     for (var i = 0u; i < ESC_N; i++) {
         let b = esc_belt(i);
+        if (world.y > b.top_y + 0.35 || world.y < b.floor_y - 0.65) {
+            continue;
+        }
         let d = world.xz - b.p;
         let s_pos = dot(d, b.u);
         let x_pos = -d.x * b.u.y + d.y * b.u.x;
-        if (s_pos >= b.s0 - b.pitch - 0.15 && s_pos <= b.s1 + b.pitch + 0.15 && abs(x_pos - b.x) <= b.half + 0.15) {
+        if (s_pos >= b.s0 - b.pitch - 0.15 && s_pos <= b.s1 + b.pitch + 0.15 && abs(x_pos - b.x) <= b.half + 0.15 && abs(world.y - esc_y(b, s_pos)) <= 0.8) {
             across_dir = vec2<f32>(-b.u.y, b.u.x);
             break;
         }
@@ -132,6 +141,7 @@ mod tests {
         let s = wgsl();
         assert!(s.trim_start().starts_with("// sf:ESCALATORS+") && s.trim_end().ends_with("// sf:end"));
         assert!(s.contains("const ESC_N: u32 = 2u;") && s.contains("case 1u: { return EscBelt("));
+        assert!(s.contains("clamp(s + run, b.s0, b.s1)"), "comb-plate clamping keeps moving steps inside [s0, s1]");
         assert_eq!(s.matches("EscBelt(vec2<f32>(1.000000, 2.000000)").count(), 2);
         set_belts(vec![]);
         assert!(wgsl().contains("const ESC_N: u32 = 0u;"), "an empty table still compiles");

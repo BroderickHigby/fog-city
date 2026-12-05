@@ -16,7 +16,7 @@ use eo_assets::{AssetRef, CookedModel};
 use eo_render::authored::{F_BLEND, GpuMaterial, MaterialTable};
 use eo_render::scene::{BLEND_BIT, GpuObject, ObjectKind, Scene, Vertex};
 use serde::Deserialize;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 const DIR: &str = "public/assets/stations/embarcadero";
@@ -32,6 +32,14 @@ pub const STATION: &str = "Embarcadero";
 pub const BAKED_W: u32 = 24;
 /// Normal w byte of a UV0-mapped station sign / backlit poster vertex (draw.wgsl `ST_SIGN_W`).
 pub const SIGN_W: u32 = 25;
+/// Normal w byte of a moving interior escalator step vertex (draw.wgsl `ST_ESC_W`).
+pub const ESC_W: u32 = 26;
+/// GLB material name for hinged Next-Gen BART clear polycarbonate faregate door leaves.
+#[allow(dead_code)]
+const FAREGATE_DOOR_MAT: &str = "faregate_glass_door";
+/// Maximum faregate door swing angle when fully open (radians, ~85 deg).
+#[allow(dead_code)]
+pub const FAREGATE_MAX_SWING_RAD: f32 = 1.48;
 /// The cull cell (m): each material's triangles are cut into objects this wide in
 /// plan, so the frustum and occlusion culls skip what the eye cannot see of a box
 /// over 200 m long. INFERRED (a few columns' bays; a few hundred objects).
@@ -42,7 +50,7 @@ const CELL_M: f32 = 16.0;
 pub const STATION_EXPOSURE: f64 = 0.870_550_563; // 2^-0.2
 
 /// Concourse dropped coffered ceiling height above concourse floor (matches build_embarcadero.py DROPPED_CONCOURSE).
-const DROPPED_CONCOURSE_M: f64 = 3.6;
+const DROPPED_CONCOURSE_M: f64 = 4.15;
 /// Plan margin around street stairwell openings included in `StationZone` (m) for smooth descent exposure.
 const OPENING_ZONE_MARGIN_M: f32 = 1.0;
 
@@ -252,15 +260,108 @@ pub struct Station {
     uv0: Option<Vec<[f32; 2]>>,
     /// GLB material indices rendered via UV0 high-res sign/poster slices (`SIGN_W`).
     sign_part_materials: BTreeSet<u32>,
+    /// GLB material indices rendered as moving interior escalator steps (`ESC_W`).
+    esc_part_materials: BTreeSet<u32>,
     /// Each glTF material's index in the material table.
     materials: Vec<u32>,
     /// The street datum over the station (the deck's).
     datum_y: f64,
+    /// Concourse walking floor height (world y, metres) for faregate door hinges.
+    #[allow(dead_code)]
+    concourse_y: f32,
     /// Plan bounds of the street stairwell openings, merged into `StationZone` so descending
     /// any Market Street stairwell transitions smoothly to subterranean exposure.
     opening_bounds: Option<([f32; 2], [f32; 2])>,
     /// Its textured materials (None: no recipe file, or `--no-station-textures`).
     textures: Option<Textures>,
+}
+
+/// One hinged clear polycarbonate swing-door leaf of a Next-Gen BART faregate (`faregate_glass_door`),
+/// carrying its scene vertex indices and rest-pose vertices for live GPU updates (`Renderer::write_vertices`).
+#[derive(Clone, Debug)]
+#[allow(dead_code)]
+pub struct FaregateDoorLeaf {
+    /// Gate lane id matching `ConcourseInfra` (e.g. `"east-0"`).
+    pub gate_id: String,
+    /// `-1.0` = left leaf, `+1.0` = right leaf (along lane `across_dir`).
+    pub side: f32,
+    /// Hinge pivot position in world XZ, plus floor Y.
+    pub hinge: [f32; 3],
+    /// Swing direction (`+1.0` or `-1.0` radians for opening toward `paid_dir`).
+    pub swing_sign: f32,
+    /// Explicit `(scene_vertex_idx, rest_vertex)` list for all vertices belonging to this leaf.
+    pub verts: Vec<(u32, Vertex)>,
+}
+
+fn is_moving_esc_material(name: &str) -> bool {
+    name.starts_with("esc_step_moving") || name.starts_with("esc_step_yellow_moving")
+}
+
+/// Average baked Cycles linear irradiance across coincident upward-facing `"marble"` floor vertices
+/// (within 1 cm) so unwelded floor-strip seams never show a sharp step discontinuity in diffuse or SSR.
+fn weld_floor_light_seams(model: &CookedModel, light: &mut [[f32; 3]]) {
+    let Some(marble_idx) = model.materials.iter().position(|m| m.name == "marble").map(|i| i as u32) else {
+        return;
+    };
+    let mut is_marble = vec![false; model.positions.len()];
+    for part in &model.parts {
+        if part.material == marble_idx {
+            let end = (part.first_index + part.index_count) as usize;
+            for &vi in &model.indices[part.first_index as usize..end.min(model.indices.len())] {
+                if let Some(slot) = is_marble.get_mut(vi as usize) {
+                    *slot = true;
+                }
+            }
+        }
+    }
+    let mut buckets: HashMap<(i32, i32, i32), Vec<usize>> = HashMap::new();
+    for (vi, (&pos, &n_packed)) in model.positions.iter().zip(&model.normals).enumerate() {
+        if !is_marble[vi] {
+            continue;
+        }
+        if eo_assets::glb::unpack_normal(n_packed).y < 0.95 {
+            continue;
+        }
+        let key = (
+            (pos[0] * 100.0).round() as i32,
+            (pos[1] * 100.0).round() as i32,
+            (pos[2] * 100.0).round() as i32,
+        );
+        buckets.entry(key).or_default().push(vi);
+    }
+    let decode = |e: f32| {
+        let x = e.clamp(0.0, 0.998);
+        x * x / (1.0 - x * x)
+    };
+    let encode = |l: f32| {
+        let lp = l.max(0.0);
+        (lp / (1.0 + lp)).sqrt()
+    };
+    for verts in buckets.values() {
+        if verts.len() < 2 {
+            continue;
+        }
+        let first = light[verts[0]];
+        let differs = verts[1..].iter().any(|&vi| {
+            let e = light[vi];
+            (e[0] - first[0]).abs() > 1e-4 || (e[1] - first[1]).abs() > 1e-4 || (e[2] - first[2]).abs() > 1e-4
+        });
+        if !differs {
+            continue;
+        }
+        let mut sum = [0.0f32; 3];
+        for &vi in verts {
+            let e = light[vi];
+            sum[0] += decode(e[0]);
+            sum[1] += decode(e[1]);
+            sum[2] += decode(e[2]);
+        }
+        let inv = 1.0 / verts.len() as f32;
+        let avg = [encode(sum[0] * inv), encode(sum[1] * inv), encode(sum[2] * inv)];
+        for &vi in verts {
+            light[vi] = avg;
+        }
+    }
 }
 
 fn build_layout(
@@ -424,6 +525,62 @@ pub fn mark_sign(normal: u32) -> u32 {
     (normal & 0x00ff_ffff) | (SIGN_W << 24)
 }
 
+/// A packed normal (`eo_assets::glb::pack_normal`, w 0) marked as a moving interior escalator step (`ESC_W`).
+pub fn mark_esc(normal: u32) -> u32 {
+    (normal & 0x00ff_ffff) | (ESC_W << 24)
+}
+
+/// Rotate one faregate door leaf's vertices and normals smoothly around its Y-axis hinge by
+/// `open_frac * FAREGATE_MAX_SWING_RAD * leaf.swing_sign` (~85 deg at `open_frac = 1.0`),
+/// coalescing contiguous vertex index spans for minimal `Renderer::write_vertices` uploads.
+#[allow(dead_code)]
+pub fn write_faregate_leaf(leaf: &FaregateDoorLeaf, open_frac: f32) -> Vec<(u32, Vec<Vertex>)> {
+    if leaf.verts.is_empty() {
+        return Vec::new();
+    }
+    let theta = open_frac.clamp(-1.0, 1.0) * FAREGATE_MAX_SWING_RAD * leaf.swing_sign;
+    let (sin_t, cos_t) = theta.sin_cos();
+    let hx = leaf.hinge[0];
+    let hz = leaf.hinge[2];
+    let rotate_vert = |v: Vertex| -> Vertex {
+        if theta == 0.0 {
+            return v;
+        }
+        let dx = v.pos[0] - hx;
+        let dz = v.pos[2] - hz;
+        let pos = [hx + dx * cos_t + dz * sin_t, v.pos[1], hz - dx * sin_t + dz * cos_t];
+        let tag = v.normal & 0xff00_0000;
+        let n = eo_assets::glb::unpack_normal(v.normal);
+        let rn = glam::Vec3::new(n.x * cos_t + n.z * sin_t, n.y, -n.x * sin_t + n.z * cos_t);
+        let normal = (eo_assets::glb::pack_normal(rn) & 0x00ff_ffff) | tag;
+        Vertex { pos, color: v.color, normal }
+    };
+    let already_sorted = leaf.verts.windows(2).all(|w| w[0].0 <= w[1].0);
+    let mut spans: Vec<(u32, Vec<Vertex>)> = Vec::new();
+    let mut push_one = |idx: u32, v: Vertex| {
+        let rv = rotate_vert(v);
+        if let Some((start, buf)) = spans.last_mut()
+            && *start + buf.len() as u32 == idx
+        {
+            buf.push(rv);
+        } else {
+            spans.push((idx, vec![rv]));
+        }
+    };
+    if already_sorted {
+        for &(idx, v) in &leaf.verts {
+            push_one(idx, v);
+        }
+    } else {
+        let mut sorted = leaf.verts.clone();
+        sorted.sort_by_key(|(idx, _)| *idx);
+        for (idx, v) in sorted {
+            push_one(idx, v);
+        }
+    }
+    spans
+}
+
 impl Station {
     /// Load and verify the station's art (`root`: the repository), checked against the
     /// layout the deck builds on `height_at` (eo-net `game.rs`'s ground: the elevation grid).
@@ -434,6 +591,7 @@ impl Station {
         ensure!(p.bake.encoding.starts_with("E = sqrt(L / (1 + L))"), "station bake encoding '{}' is not the shader's", p.bake.encoding);
         let (layout, datum_y, station_layout, opening_bounds) = build_layout(height_at)?;
         let axis = station_layout.axis;
+        let concourse_y = station_layout.level_y[0];
         eo_render::station::set_layout(station_layout);
         let layout = eo_assets::glb::sha256_hex(layout.as_bytes());
         ensure!(
@@ -443,8 +601,15 @@ impl Station {
         );
         let asset = AssetRef { url: p.url.clone(), sha256: p.sha256.clone(), bytes: p.bytes, storey: None };
         let bytes = eo_assets::glb::read_verified(&asset.path(root), &asset)?;
-        let (model, light) = eo_assets::glb::cook_glb_with_colors(&bytes)?;
+        let (model, mut light) = eo_assets::glb::cook_glb_with_colors(&bytes)?;
         ensure!(light.len() == model.positions.len(), "station: {} lights for {} vertices", light.len(), model.positions.len());
+        weld_floor_light_seams(&model, &mut light);
+        let esc_part_materials: BTreeSet<u32> = model
+            .materials
+            .iter()
+            .enumerate()
+            .filter_map(|(i, m)| is_moving_esc_material(&m.name).then_some(i as u32))
+            .collect();
         let tr = transmission(&bytes)?;
         let resolved: Vec<u32> = model
             .materials
@@ -528,7 +693,18 @@ impl Station {
         } else {
             eo_render::station::clear_signs();
         }
-        Ok(Self { model, light, uv0, sign_part_materials, materials: resolved, datum_y, opening_bounds, textures })
+        Ok(Self {
+            model,
+            light,
+            uv0,
+            sign_part_materials,
+            esc_part_materials,
+            materials: resolved,
+            datum_y,
+            concourse_y,
+            opening_bounds,
+            textures,
+        })
     }
 
     /// Its textured materials (None without the recipe file or with `--no-station-textures`).
@@ -553,6 +729,93 @@ impl Station {
         self.model.triangles()
     }
 
+    /// Collect hinged clear polycarbonate faregate door leaves (`faregate_glass_door`) from the
+    /// appended station vertices, matching each unique door vertex to the nearest gate lane in `gates`
+    /// (`(center_xz, paid_dir, across_dir, lane_w, id)`).
+    #[allow(dead_code)]
+    pub fn collect_faregate_doors(
+        &self,
+        scene: &Scene,
+        vertex_base: usize,
+        gates: &[([f64; 2], [f64; 2], [f64; 2], f64, String)],
+    ) -> Vec<FaregateDoorLeaf> {
+        if gates.is_empty() {
+            return Vec::new();
+        }
+        let door_mats: BTreeSet<u32> = self
+            .model
+            .materials
+            .iter()
+            .enumerate()
+            .filter_map(|(i, m)| (m.name == FAREGATE_DOOR_MAT).then_some(i as u32))
+            .collect();
+        if door_mats.is_empty() {
+            return Vec::new();
+        }
+        let mut door_verts = BTreeSet::new();
+        for part in &self.model.parts {
+            if door_mats.contains(&part.material) {
+                let end = (part.first_index + part.index_count) as usize;
+                for &vi in &self.model.indices[part.first_index as usize..end.min(self.model.indices.len())] {
+                    door_verts.insert(vi);
+                }
+            }
+        }
+        if door_verts.is_empty() {
+            return Vec::new();
+        }
+        let norm2 = |d: [f64; 2]| {
+            let l = d[0].hypot(d[1]);
+            if l > 1e-9 { [d[0] / l, d[1] / l] } else { [1.0, 0.0] }
+        };
+        let norm_gates: Vec<([f64; 2], [f64; 2], [f64; 2], f64, &str)> = gates
+            .iter()
+            .map(|(c, p, a, w, id)| (*c, norm2(*p), norm2(*a), *w, id.as_str()))
+            .collect();
+        let mut grouped: BTreeMap<(usize, i8), Vec<(u32, Vertex)>> = BTreeMap::new();
+        for vi in door_verts {
+            let scene_vi = vertex_base + vi as usize;
+            let Some(&vert) = scene.vertices.get(scene_vi) else {
+                continue;
+            };
+            let pos = vert.pos;
+            let mut best: Option<(usize, f64, f64)> = None;
+            for (gi, (center, paid, across, lane_w, _)) in norm_gates.iter().enumerate() {
+                let dx = pos[0] as f64 - center[0];
+                let dz = pos[2] as f64 - center[1];
+                let along = dx * paid[0] + dz * paid[1];
+                let acr = dx * across[0] + dz * across[1];
+                if acr.abs() <= lane_w * 0.65 && along.abs() <= 0.8 {
+                    let d2 = along * along + acr * acr;
+                    if best.is_none_or(|(_, bd2, _)| d2 < bd2) {
+                        best = Some((gi, d2, acr));
+                    }
+                }
+            }
+            if let Some((gi, _, acr)) = best {
+                let side_key: i8 = if acr < 0.0 { -1 } else { 1 };
+                grouped.entry((gi, side_key)).or_default().push((scene_vi as u32, vert));
+            }
+        }
+        grouped
+            .into_iter()
+            .map(|((gi, side_key), verts)| {
+                let (center, paid, across, lane_w, id) = norm_gates[gi];
+                let side = side_key as f32;
+                let hinge = [
+                    (center[0] + across[0] * (side as f64 * lane_w * 0.5)) as f32,
+                    self.concourse_y,
+                    (center[1] + across[1] * (side as f64 * lane_w * 0.5)) as f32,
+                ];
+                // Right-handed Y-axis rotation moves leaf_dir = -side * across initially along (-side * across.z, side * across.x).
+                // Its dot with paid_dir is side * (across.x * paid.z - across.z * paid.x).
+                let cross_y = across[0] * paid[1] - across[1] * paid[0];
+                let swing_sign = if side as f64 * cross_y >= 0.0 { 1.0 } else { -1.0 };
+                FaregateDoorLeaf { gate_id: id.to_string(), side, hinge, swing_sign, verts }
+            })
+            .collect()
+    }
+
     /// Append the station to `scene`: its vertices once, and each material's triangles
     /// as one object per [`CELL_M`] plan cell. Returns the objects' range in the table.
     pub fn append(&self, scene: &mut Scene, materials: &MaterialTable) -> (usize, usize) {
@@ -562,12 +825,22 @@ impl Station {
     fn append_to(&self, vertices: &mut Vec<Vertex>, indices: &mut Vec<u32>, objects: &mut Vec<GpuObject>, materials: &MaterialTable) -> (usize, usize) {
         let base = vertices.len();
         let mut is_sign_vert = vec![false; self.model.positions.len()];
+        let mut is_esc_vert = vec![false; self.model.positions.len()];
+        let ix = &self.model.indices;
         if self.uv0.is_some() && !self.sign_part_materials.is_empty() {
-            let ix = &self.model.indices;
             for part in &self.model.parts {
                 if self.sign_part_materials.contains(&part.material) {
                     for &vi in &ix[part.first_index as usize..(part.first_index + part.index_count) as usize] {
                         is_sign_vert[vi as usize] = true;
+                    }
+                }
+            }
+        }
+        if !self.esc_part_materials.is_empty() {
+            for part in &self.model.parts {
+                if self.esc_part_materials.contains(&part.material) {
+                    for &vi in &ix[part.first_index as usize..(part.first_index + part.index_count) as usize] {
+                        is_esc_vert[vi as usize] = true;
                     }
                 }
             }
@@ -577,6 +850,8 @@ impl Station {
             if is_sign_vert[vi] {
                 let uv = uvs.map_or([0.0, 0.0], |u| u[vi]);
                 vertices.push(Vertex { pos, color: pack_sign_uv_luma(uv, e), normal: mark_sign(n) });
+            } else if is_esc_vert[vi] {
+                vertices.push(Vertex { pos, color: pack_light(e), normal: mark_esc(n) });
             } else {
                 vertices.push(Vertex { pos, color: pack_light(e), normal: mark_baked(n) });
             }
@@ -677,9 +952,11 @@ mod tests {
         assert!(
             vertices.iter().all(|v: &Vertex| {
                 let w = v.normal >> 24;
-                w == BAKED_W || (!st.sign_part_materials.is_empty() && w == SIGN_W)
+                w == BAKED_W
+                    || (!st.sign_part_materials.is_empty() && w == SIGN_W)
+                    || (!st.esc_part_materials.is_empty() && w == ESC_W)
             }),
-            "every station vertex carries BAKED_W or SIGN_W"
+            "every station vertex carries BAKED_W, SIGN_W, or ESC_W"
         );
         // dynamic 1:1 layout heights propagated into WGSL (not the stale 1.25x -4.809/-11.413/-17.986 constants)
         let wgsl = eo_render::station::wgsl();
@@ -813,5 +1090,202 @@ mod tests {
         assert_eq!(up.grout_rough, Some(0.95));
         assert_eq!(up.ao, Some(0.8));
         assert_eq!(up.rough_scuff, Some(0.05));
+    }
+
+    #[test]
+    fn moving_escalator_vertex_carries_esc_w_and_material_matcher() {
+        let n = eo_assets::glb::pack_normal(glam::Vec3::Y);
+        let m = mark_esc(n);
+        assert_eq!(m & 0x00ff_ffff, n & 0x00ff_ffff, "normal xyz preserved");
+        assert_eq!(m >> 24, ESC_W, "ESC_W = 26");
+        assert!(is_moving_esc_material("esc_step_moving"));
+        assert!(is_moving_esc_material("esc_step_yellow_moving"));
+        assert!(is_moving_esc_material("esc_step_moving_bart"));
+        assert!(!is_moving_esc_material("marble"));
+        assert!(!is_moving_esc_material("steel"));
+    }
+
+    #[test]
+    fn faregate_door_leaf_rotates_vertices_and_normals_cleanly_around_hinge() {
+        let hinge = [10.0f32, -3.96, -5.0];
+        let rest_n = mark_baked(eo_assets::glb::pack_normal(glam::Vec3::new(0.0, 0.0, -1.0)));
+        let rest_c = pack_light([0.8, 0.8, 0.8]);
+        // 3 vertices: two contiguous (100, 101) and one separated (105) to test span coalescing.
+        // Leaf extends along -X from the right hinge (+X side), swinging toward -Z (paid_dir = (0, -1)):
+        // across = (1, 0), paid = (0, -1), side = +1 => cross_y = -1 => swing_sign = -1.
+        let v_hinge = Vertex { pos: [10.0, -3.5, -5.0], color: rest_c, normal: rest_n };
+        let v_tip = Vertex { pos: [9.6, -3.5, -5.0], color: rest_c, normal: rest_n };
+        let v_top = Vertex { pos: [9.6, -2.13, -5.0], color: rest_c, normal: rest_n };
+        let leaf = FaregateDoorLeaf {
+            gate_id: "east-0".to_string(),
+            side: 1.0,
+            hinge,
+            swing_sign: -1.0,
+            verts: vec![(100, v_hinge), (101, v_tip), (105, v_top)],
+        };
+        // Closed (0.0): exact rest pose and coalesced into 2 spans (100..102 and 105..106).
+        let closed = write_faregate_leaf(&leaf, 0.0);
+        assert_eq!(closed.len(), 2);
+        assert_eq!(closed[0].0, 100);
+        assert_eq!(closed[0].1.len(), 2);
+        assert_eq!(closed[1].0, 105);
+        assert_eq!(closed[1].1.len(), 1);
+        assert_eq!(closed[0].1[1].pos, v_tip.pos);
+        assert_eq!(closed[0].1[1].normal, v_tip.normal);
+
+        // Fully open (1.0 => -1.48 rad ~ -84.8 deg): hinge stays fixed, leaf length preserved,
+        // tip moves in -Z (toward paid_dir), height Y preserved, normal rotated rigidly, BAKED_W kept.
+        let open = write_faregate_leaf(&leaf, 1.0);
+        assert_eq!(open.len(), 2);
+        let oh = open[0].1[0];
+        let ot = open[0].1[1];
+        let otop = open[1].1[0];
+        assert!((oh.pos[0] - hinge[0]).abs() < 1e-6 && (oh.pos[2] - hinge[2]).abs() < 1e-6, "hinge fixed");
+        assert!((ot.pos[1] - v_tip.pos[1]).abs() < 1e-6 && (otop.pos[1] - v_top.pos[1]).abs() < 1e-6, "Y unchanged");
+        let rest_len = (v_tip.pos[0] - hinge[0]).hypot(v_tip.pos[2] - hinge[2]);
+        let open_len = (ot.pos[0] - hinge[0]).hypot(ot.pos[2] - hinge[2]);
+        assert!((open_len - rest_len).abs() < 1e-5, "rigid length preserved: {open_len} vs {rest_len}");
+        let tip_dz = ot.pos[2] - hinge[2];
+        assert!(tip_dz < -0.39, "leaf swung cleanly toward paid_dir (-Z): dz={tip_dz}");
+        assert_eq!(ot.color, rest_c, "baked light colour preserved");
+        assert_eq!(ot.normal >> 24, BAKED_W, "BAKED_W tag preserved");
+        // Rest normal was (0, 0, -1). Rotated by theta = -1.48 rad around +Y:
+        // rx = -sin(-1.48) = +sin(1.48) ~ +0.996, rz = -cos(-1.48) ~ -0.091.
+        let rn = eo_assets::glb::unpack_normal(ot.normal);
+        assert!((rn.length() - 1.0).abs() < 0.02, "rotated normal unit length: {rn:?}");
+        assert!((rn.x - 1.48f32.sin()).abs() < 0.02, "rotated normal x: {rn:?}");
+        assert!((rn.z + 1.48f32.cos()).abs() < 0.02, "rotated normal z: {rn:?}");
+    }
+
+    #[test]
+    fn collect_faregate_doors_splits_left_and_right_leaves_with_matching_swing_signs() {
+        let n = eo_assets::glb::pack_normal(glam::Vec3::NEG_Z);
+        let model = CookedModel {
+            positions: vec![
+                [9.70, -3.5, -5.0],  // left leaf (x < 10.0)
+                [9.95, -2.2, -5.0],  // left leaf tip
+                [10.05, -2.2, -5.0], // right leaf tip
+                [10.30, -3.5, -5.0], // right leaf (x > 10.0)
+            ],
+            normals: vec![n; 4],
+            indices: vec![0, 1, 2, 2, 3, 0],
+            parts: vec![eo_assets::glb::CookedPart {
+                first_index: 0,
+                index_count: 6,
+                material: 0,
+                min: [9.7, -3.5, -5.0],
+                max: [10.3, -2.2, -5.0],
+            }],
+            materials: vec![eo_assets::glb::CookedMaterial {
+                name: FAREGATE_DOOR_MAT.to_string(),
+                base_color: [0.9, 0.95, 1.0, 0.25],
+                metallic: 0.0,
+                roughness: 0.06,
+                emissive: [0.0; 3],
+                emissive_strength: 0.0,
+                alpha_mode: eo_assets::glb::AlphaMode::Blend,
+                alpha_cutoff: 0.5,
+                double_sided: true,
+            }],
+            min: [9.7, -3.5, -5.0],
+            max: [10.3, -2.2, -5.0],
+            ..CookedModel::default()
+        };
+        let st = Station {
+            model,
+            light: vec![[0.8; 3]; 4],
+            uv0: None,
+            sign_part_materials: BTreeSet::new(),
+            esc_part_materials: BTreeSet::new(),
+            materials: vec![0],
+            datum_y: 2.2,
+            concourse_y: -3.96,
+            opening_bounds: None,
+            textures: None,
+        };
+        let mut scene = Scene {
+            vertices: vec![Vertex { pos: [0.0; 3], color: 0, normal: 0 }; 10],
+            indices: Vec::new(),
+            objects: Vec::new(),
+            stats: eo_render::scene::SceneStats::default(),
+            world_min: [0.0; 3],
+            world_max: [0.0; 3],
+        };
+        let vbase = scene.vertices.len();
+        let mut mats = MaterialTable::default();
+        let _ = mats.named("dummy", GpuMaterial::vertex_colour());
+        st.append(&mut scene, &mats);
+
+        // Gate centered at (10.0, -5.0), paid_dir = (0, -1), across_dir = (1, 0), lane_w = 0.62.
+        let gates = vec![([10.0, -5.0], [0.0, -1.0], [1.0, 0.0], 0.62, "east-0".to_string())];
+        let leaves = st.collect_faregate_doors(&scene, vbase, &gates);
+        assert_eq!(leaves.len(), 2);
+        let left = leaves.iter().find(|l| l.side < 0.0).expect("left leaf");
+        let right = leaves.iter().find(|l| l.side > 0.0).expect("right leaf");
+        assert_eq!(left.gate_id, "east-0");
+        assert_eq!(right.gate_id, "east-0");
+        assert_eq!(left.verts.len(), 2);
+        assert_eq!(right.verts.len(), 2);
+        assert_eq!(left.verts[0].0, (vbase + 0) as u32);
+        assert_eq!(right.verts[0].0, (vbase + 2) as u32);
+        // Both left and right leaves must swing their tips toward paid_dir (0, -1) when open_frac = 1.0!
+        for leaf in [left, right] {
+            let spans = write_faregate_leaf(leaf, 1.0);
+            for (_, vs) in spans {
+                for v in vs {
+                    assert!(v.pos[2] <= -5.0 + 1e-4, "leaf side {} moved wrong way: {:?}", leaf.side, v.pos);
+                }
+            }
+            let tip = write_faregate_leaf(leaf, 1.0)
+                .into_iter()
+                .flat_map(|(_, vs)| vs)
+                .map(|v| v.pos[2])
+                .fold(f32::INFINITY, f32::min);
+            assert!(tip < -5.2, "leaf side {} tip swung into paid zone (-Z): {tip}", leaf.side);
+        }
+    }
+
+    #[test]
+    fn weld_floor_light_seams_averages_coincident_marble_vertices_linearly() {
+        let up = eo_assets::glb::pack_normal(glam::Vec3::Y);
+        let encode = |l: f32| (l / (1.0 + l)).sqrt();
+        let decode = |e: f32| e * e / (1.0 - e * e);
+        let model = CookedModel {
+            positions: vec![
+                [10.0, -3.96, -5.0],
+                [10.002, -3.96, -5.001], // coincident within 1 cm
+                [12.0, -3.96, -5.0],     // separate vertex
+            ],
+            normals: vec![up; 3],
+            indices: vec![0, 1, 2],
+            parts: vec![eo_assets::glb::CookedPart {
+                first_index: 0,
+                index_count: 3,
+                material: 0,
+                min: [10.0, -3.96, -5.001],
+                max: [12.0, -3.96, -5.0],
+            }],
+            materials: vec![eo_assets::glb::CookedMaterial {
+                name: "marble".to_string(),
+                base_color: [0.42, 0.42, 0.46, 1.0],
+                metallic: 0.0,
+                roughness: 0.2,
+                emissive: [0.0; 3],
+                emissive_strength: 0.0,
+                alpha_mode: eo_assets::glb::AlphaMode::Opaque,
+                alpha_cutoff: 0.5,
+                double_sided: false,
+            }],
+            min: [10.0, -3.96, -5.001],
+            max: [12.0, -3.96, -5.0],
+            ..CookedModel::default()
+        };
+        let mut light = vec![[encode(1.6); 3], [encode(4.0); 3], [encode(2.5); 3]];
+        weld_floor_light_seams(&model, &mut light);
+        let l0 = decode(light[0][1]);
+        let l1 = decode(light[1][1]);
+        let l2 = decode(light[2][1]);
+        assert!((l0 - 2.8).abs() < 1e-4 && (l1 - 2.8).abs() < 1e-4, "coincident seam averaged linearly: {l0}, {l1}");
+        assert!((l2 - 2.5).abs() < 1e-4, "non-coincident vertex untouched: {l2}");
     }
 }
