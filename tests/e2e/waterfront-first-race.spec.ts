@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 // The first race a new player meets (waterfront/sticky: Race on the start menu, Beach St by Pier 39
 // to the Ferry Building). It is driven here the way a person drives it: real key presses (W, A, D, S)
 // from a crude driver that looks down the road, holds the gas, lifts for the corner and steers with
-// taps. No autopilot, no test input. The sim is advanced in steps on the test's own clock, so the
+// taps, and goes round (or backs off from) a slower rival in front, as a person would. No autopilot, no test input. The sim is advanced in steps on the test's own clock, so the
 // result does not depend on the frame rate of the software renderer.
 //
 // What it guards (owner, 2026-12-03: "make the race start in the daytime on a clear path and make
@@ -22,7 +22,8 @@ type RaceInfo = {
   player: { best: number };
   course: { id: string; finish: number };
   waypoints: { boards: number; gates: number; meshes: string[] };
-  field: { result: { position: number; order: string[] } | null; views: { key: string; loaded: boolean; tier: string }[] };
+  field: { result: { position: number; order: string[] } | null; views: { key: string; loaded: boolean; tier: string }[];
+    cars: { key: string; x: number; z: number; v: number }[] };
   m3: { respawns: number; help: { offer?: boolean } };
 };
 type Info = { mode: string; weather: string; car: { x: number; z: number; heading: number; speed: number }; race: RaceInfo };
@@ -58,6 +59,10 @@ async function look(page: Page, ticks: number) {
       car: { x: i.car.x, z: i.car.z, heading: i.car.heading, speed: i.car.speed },
       near: at(18 + v * 0.7), far: at(70 + v * 1.2),
       respawns: i.race.m3.respawns, stuck: Boolean(i.race.m3.help.offer),
+      // (what the taxi last touched, for the failure message: a rival, a street car, a prop)
+      contact: (i as unknown as { lastContact?: unknown }).lastContact ?? null,
+      // (the other racing cars, which the driver goes round as a person would)
+      rivals: i.race.field.cars.map((c) => ({ key: c.key, x: c.x, z: c.z, v: c.v })),
     };
   }, ticks);
 }
@@ -132,15 +137,39 @@ test("a new player races the first race from the menu to the finish with the key
   let slowest = Infinity, stuckLooks = 0, looks = 0;
   const inRoad = new Set<string>(seen.inRoad);
   const trace: string[] = [];
+  let backing = 0, slowLooks = 0;
   for (let k = 0; k < 1200 && seen.phase === "racing"; k++) {
     const { car, near, far } = seen;
-    const steer = wrap(Math.atan2(near.x - car.x, -(near.z - car.z)) - car.heading);
+    // A racing car in front (a rival who spun or braked hard into the corner): a person lifts and goes round it
+    // on the side with the more room, rather than pushing it along the road (CI, 2026-12-04: the taxi pinned Juno
+    // at the first corner and both stood there).
+    const fx = Math.sin(car.heading), fz = -Math.cos(car.heading), rx = Math.cos(car.heading), rz = Math.sin(car.heading);
+    let block: { ahead: number; side: number; v: number } | null = null;
+    for (const r of seen.rivals) {
+      const dx = r.x - car.x, dz = r.z - car.z, ahead = dx * fx + dz * fz, side = dx * rx + dz * rz;
+      if (ahead > 0 && ahead < 6 + Math.abs(car.speed) * 0.9 && Math.abs(side) < 2.8 && r.v < Math.abs(car.speed) + 1 && (!block || ahead < block.ahead)) block = { ahead, side, v: r.v };
+    }
+    const shift = block ? (block.side >= 0 ? -3.2 : 3.2) : 0;
+    const tx = near.x + rx * shift, tz = near.z + rz * shift;
+    const steer = wrap(Math.atan2(tx - car.x, -(tz - car.z)) - car.heading);
     const bend = Math.abs(wrap(far.heading - car.heading));
-    const want = bend > 0.3 ? CORNER : TOP;
-    await set("d", steer > 0.035);
-    await set("a", steer < -0.035);
-    await set("w", car.speed < want);
-    await set("s", car.speed > want + 5);
+    let want = bend > 0.3 ? CORNER : TOP;
+    if (block && block.ahead < 4 + Math.abs(car.speed) * 0.5) want = Math.min(want, block.v + 3);
+    // Pressed against something and not moving: back off a car length, steering the other way, then go again.
+    slowLooks = seen.t > 3 && Math.abs(car.speed) < 1.5 && held.has("w") ? slowLooks + 1 : 0;
+    if (slowLooks >= 2 && backing <= 0) backing = 4;
+    if (backing > 0) {
+      backing--;
+      await set("w", false);
+      await set("s", true);
+      await set("d", steer < 0);
+      await set("a", steer > 0);
+    } else {
+      await set("d", steer > 0.035);
+      await set("a", steer < -0.035);
+      await set("w", car.speed < want);
+      await set("s", car.speed > want + 5);
+    }
     seen = await look(page, 12);
     looks++;
     for (const c of seen.inRoad) inRoad.add(c);
@@ -150,6 +179,11 @@ test("a new player races the first race from the menu to the finish with the key
       if (Math.abs(seen.car.speed) < 1) stuckLooks++;
     }
     if (k % 25 === 0) trace.push(`${seen.t.toFixed(1)}s ${seen.s.toFixed(0)}m ${seen.car.speed.toFixed(1)}m/s`);
+    if (seen.stuck) {
+      const at = await page.evaluate(() => { const w = (window as unknown as { __waterfront: Hooks }).__waterfront, c = w.info().car; return w.vehiclesNear(c.x, c.z, 12); });
+      trace.push(`stuck at ${seen.car.x.toFixed(1)},${seen.car.z.toFixed(1)} heading ${seen.car.heading.toFixed(2)}; last contact ${JSON.stringify(seen.contact)}; ` +
+        `near: ${JSON.stringify(at)}; in the road: ${JSON.stringify([...inRoad])}`);
+    }
     expect(seen.stuck, `the taxi stuck on the course (${trace.join(" | ")})`).toBe(false);
   }
   for (const key of [...held]) await set(key, false);

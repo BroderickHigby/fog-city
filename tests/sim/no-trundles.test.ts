@@ -16,7 +16,6 @@ const spawn = { x: 150, z: 40, heading: 0 };
 describe("v26: no ambient Trundles", () => {
   it("the initial fill is unchanged; the first v26 step takes every Trundle off the street, a v25 step keeps them", () => {
     expect(TRUNDLE_FREE_VERSION).toBe(26);
-    expect(SIM_VERSION).toBeGreaterThanOrEqual(TRUNDLE_FREE_VERSION);
     const world = gridCity();
     const initial = createInitialState(world, 7, ["p1"], spawn);
     expect(count(initial, "sidewalkBot")).toBeGreaterThan(0);

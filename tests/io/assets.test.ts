@@ -645,9 +645,15 @@ describe("world files through the asset layer", () => {
       const addr = server.address();
       const files = await loadWorldFiles(looseAssets(`http://127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}/`), "dev");
       expect(files.colliders).toBe("json");
-      expect(files.tiles.length).toBeGreaterThan(0);
-      expect(files.roads).not.toBeNull();
+      // The same bytes as on disk, the tiles in manifest order.
+      const disk = <T>(name: string): T => JSON.parse(readFileSync(join(ROOT, "public", "tiles", "dev", name), "utf8")) as T;
+      const manifest = disk<{ tiles: { id: string; collider: string }[]; roads: string; spawn: unknown }>("manifest.json");
+      expect(files.manifest).toEqual(manifest);
+      expect(files.tiles).toEqual(manifest.tiles.map((t) => disk(t.collider)));
+      expect(files.tiles.map((t) => t.tileId)).toEqual(manifest.tiles.map((t) => t.id));
+      expect(files.roads).toEqual(disk(manifest.roads));
       expect(files.boundary).toBeNull();
+      expect(files.streetProps).toBeNull();
     } finally {
       await new Promise<void>((done) => server.close(() => done()));
     }

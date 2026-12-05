@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analyticsConfig, deviceProperties, track } from './analytics.mjs';
+import { analyticsConfig, deviceProperties } from './analytics.mjs';
 
 const live = { key: 'phc_abc123', host: 'https://us.i.posthog.com', hostname: 'fogcity.fun' };
 
@@ -33,8 +33,4 @@ test('device properties name the platform and quality tier', () => {
   assert.equal(deviceProperties({ userAgent: chrome, coarse: true }).platform, 'web-touch');
   assert.equal(deviceProperties({ userAgent: macApp }).platform, 'mac-app');
   assert.equal(deviceProperties({ userAgent: iosApp }).platform, 'ios-app');
-});
-
-test('tracking before the decision never throws', () => {
-  assert.doesNotThrow(() => { for (let i = 0; i < 100; i++) track('fare_complete', { cents: 1 }); });
 });

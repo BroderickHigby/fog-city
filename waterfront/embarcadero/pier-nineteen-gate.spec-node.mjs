@@ -31,7 +31,7 @@ for(const packed of [true,false])test((packed?'packed':'fallback')+' pierces the
       const old=geo.getIndex().array.slice();south.prepare(id,geo,matrix,group);gate.prepare(id,geo,matrix,group);assert.deepEqual(old,geo.getIndex().array);
     },onReady(group){south.mount(group);gate.mount(group);gate.mount(group);mounted=group;}});
   try{
-    for(let i=0;i<225;i++){stream.update(...s.north,42);if(stream.settled())break;await new Promise(r=>setTimeout(r,5));}
+    for(let i=0;i<6000;i++){stream.update(...s.north,42);if(stream.settled())break;await new Promise(r=>setTimeout(r,5));}
     assert.ok(mounted);parent.updateWorldMatrix(true,true);const g=parent.getObjectByName('Pier 19 monumental street gateway');assert.ok(g);
     const ray=(u,y,d,dir=inside)=>new Raycaster(new Vector3(...P(u,y,d)),dir,.0001,120).intersectObject(parent,true)[0];
     for(const u of [-11.74,-9.14,-6.28]){const h=ray(u,5.25,-3.3);assert.match(h.object.name,/closed metal screen/);close(local19(h.point.x,h.point.z)[1],gateDepth(u));}

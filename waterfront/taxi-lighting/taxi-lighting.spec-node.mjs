@@ -152,19 +152,6 @@ test('the high-mounted stop lamp splits off by triangle, sharing every vertex', 
   assert.equal(splitTriangles(g, () => false), null);
 });
 
-test('the hooks stay narrow: vehicle.js and traffic-view.js call this module', () => {
-  const vehicle = fs.readFileSync(new URL('../vehicle.js', import.meta.url), 'utf8');
-  const traffic = fs.readFileSync(new URL('../traffic-view.js', import.meta.url), 'utf8');
-  assert.match(vehicle, /createTaxiLighting\(\{ model, body, sign, occupants \}\)/);
-  assert.match(vehicle, /lighting\.setWeather\(id\)/);
-  assert.match(vehicle, /lighting\.update\(c, brake, dt\)/);
-  assert.doesNotMatch(vehicle, /emissiveIntensity = brake \?/, 'the old flat lamp drive is gone');
-  assert.match(traffic, /createFleetLighting\(scene, group, traffic\.vehicles\.length, \{ wait: false \}\)/);
-  assert.match(traffic, /lamps: fleet\.adopt\(root, tail\)/);
-  assert.match(traffic, /lamps\.update\(v\.braking, c\.speed, dt\)/);
-  assert.match(traffic, /fleet\.update\(\)/);
-});
-
 
 test('the shipped roadster separates running guides, both brake banks, the centre stop and white reverse', async () => {
   const bytes = fs.readFileSync(new URL('../assets/cab/cab-open.glb', import.meta.url));

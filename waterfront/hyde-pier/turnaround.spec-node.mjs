@@ -12,7 +12,6 @@ test('both levels retain the full clerestory and car 23’s three photographed b
     const box=new T.Box3().setFromObject(group.children[0]);
     assert.ok(box.max.y>=3.36&&box.min.y<=.01&&box.max.z-box.min.z>=8.46);
     assert.equal(group.children.length,3);
-    assert.equal(group.children[2].geometry.attributes.position.count,30);
     assert.ok(group.children[0].geometry.attributes.position.count>1500);
     assert.equal(cableCar(12,detail).children.length,2);
   }

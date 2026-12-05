@@ -274,6 +274,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
   const farOn = Boolean(far && evict), nearM = farM * NEAR_M / FAR_M;
   let placed = new Map(); // TextureSource -> { d, textures: Set } from the last full reading of the scene
   let scanList = null, scanI = 0, scanSeen = null, scanAt = -Infinity, scans = 0, moving = 0, viewScale = 1;
+  const scanEye = new T.Vector3(), doneEye = new T.Vector3(NaN, NaN, NaN), here = new T.Vector3();
   const eye = new T.Vector3(), centre = new T.Vector3(), one = new T.Sphere(), all = new T.Sphere(), m4 = new T.Matrix4();
   const instanced = new WeakMap(); // InstancedMesh -> { v, n, sphere } (its instances' bounds, in its own space)
   const drawn = new WeakMap(); // TextureSource -> distance of the nearest draw that asked for it
@@ -287,12 +288,16 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     viewScale = camera.isPerspectiveCamera ? Math.min(1, Math.tan(camera.fov * Math.PI / 360) / (camera.zoom || 1) / Math.tan(Math.PI / 6)) : 1;
     return true;
   };
-  /** Metres from the camera to the object's bounds; 0 when its bounds cannot be trusted. */
+  /** Metres from the camera to the object's bounds; 0 when its bounds cannot be trusted; NaN when it holds nothing yet. */
   function distanceOf(object) {
     const geometry = object.geometry;
     if (!geometry || object.isSkinnedMesh) return 0;
     let sphere = null;
     if (object.isInstancedMesh) {
+      // (an empty instance set: pass-cull.ts and instance-pool.ts park its bounds at the origin with radius 0, which is
+      // no place at all; it says nothing about how near its pictures will be worn)
+      if (object.count === 0) return NaN;
+      if (object.frustumCulled !== false && object.boundingSphere && !(object.boundingSphere.radius > 0)) return NaN;
       if (object.frustumCulled !== false && object.boundingSphere) sphere = object.boundingSphere;
       else {
         const v = object.instanceMatrix?.version ?? 0;
@@ -321,7 +326,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     if (!scene) return;
     if (!scanList) {
       if (now - scanAt < (phase.settling ? 0 : SCAN_EVERY_MS) || !lookFrom()) return;
-      scanList = [];
+      scanList = []; scanEye.copy(eye);
       scene.traverse((o) => { if (o.material && o.geometry) scanList.push(o); });
       scanI = 0; scanSeen = new Map();
     }
@@ -336,13 +341,14 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
           const t = m[SLOTS[i]];
           if (!t || t.isTexture !== true || !t.source || !again(t.source)) continue;
           if (d < 0) d = distanceOf(o);
+          if (Number.isNaN(d)) break;
           const e = scanSeen.get(t.source);
           if (!e) scanSeen.set(t.source, { d, textures: new Set([t]) }); else { if (d < e.d) e.d = d; e.textures.add(t); }
         }
       }
     }
     if (scanI < scanList.length) return;
-    placed = scanSeen; scanList = scanSeen = null; scanAt = now; scans++; stats.placed = placed.size;
+    placed = scanSeen; scanList = scanSeen = null; scanAt = now; scans++; stats.placed = placed.size; doneEye.copy(scanEye);
     resizePlaced();
   }
   const owes = (rec, source) => { for (const ref of rec.owed) { const t = ref.deref(); if (!t || t.source !== source) rec.owed.delete(ref); } return rec.owed.size > 0; };
@@ -529,7 +535,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
             held = true;
             if (!wanted.has(t)) {
               wanted.add(t); wantedAt.set(t, performance.now());
-              if (t.source && sc !== null && lookFrom()) { const d = distanceOf(object); if (!(drawn.get(t.source) <= d)) drawn.set(t.source, d); }
+              if (t.source && sc !== null && lookFrom()) { const d = distanceOf(object); if (!Number.isNaN(d) && !(drawn.get(t.source) <= d)) drawn.set(t.source, d); }
             }
           }
           if (held && playable && material.__fcShown !== true && sc !== null && sc.isScene) {
@@ -620,7 +626,10 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       }
       scan(t0);
     }
-    stats.waiting = waiting.size + (farOn ? stats.growing : 0); stats.queued = decodeQueue.length; stats.ready = ready.length; stats.inflight = inflight; stats.frames++;
+    // (after the camera jumps, the sizes it needs are not known until the scene has been read from there)
+    const camera = farOn && playable ? phase.view?.camera : null;
+    stats.stale = camera && !(here.setFromMatrixPosition(camera.matrixWorld).distanceTo(doneEye) <= (farM - nearM) / 2) ? 1 : 0;
+    stats.waiting = waiting.size + (farOn ? stats.growing + stats.stale : 0); stats.queued = decodeQueue.length; stats.ready = ready.length; stats.inflight = inflight; stats.frames++;
     // (maps a draw near the viewer is waiting for: a start waits for these, not for the far ones)
     let near = 0;
     for (const t of wanted) if (!((drawn.get(t.source) ?? 0) > WANT_NEAR_M)) near++;
@@ -654,6 +663,12 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     },
   });
   stats.on = true;
+  // (for picture checks: every picture now worn at its small size, with the nearest wearer the gate knows of)
+  globalThis.__fcTexSmall = () => {
+    const out = [];
+    for (const [source, e] of placed) { const rec = records.get(source); if (rec?.small) out.push({ name: [...e.textures][0]?.name ?? '', d: Math.round(e.d), w: rec.w, h: rec.h }); }
+    return out.sort((a, b) => a.d - b.d);
+  };
   globalThis.__fcBlobImages = true;
   requestAnimationFrame(frame);
   return stats;

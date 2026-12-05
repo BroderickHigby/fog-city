@@ -120,7 +120,7 @@ async function shootPage(context, origin, views, out, { hold, movers, log }) {
         // lagoon and harbor reflections) still shows its first frame. Two steps of 0.2 s redraw it.
         steady = await page.evaluate(async () => { for (const s of [0.2, 0.2]) { window.__waterfront.tick(s); await window.__postcard.wait(3); } return window.__postcard.steady(10, 600); });
       } else await page.waitForTimeout(400);
-      const info = await page.evaluate(() => { const i = window.__waterfront.info(), p = i.pavement; return { camera: i.camera, weather: i.weather, draws: i.draws, triangles: i.triangles, settled: i.cityLoad?.settled, landmarksMissing: i.cityLoad?.landmarksMissing ?? [], wetRoad: p && { state: p.state, step: p.step, weight: p.weight, gate: p.gate, plane: p.plane, frames: p.frames, frameP75: p.frameP75 } }; });
+      const info = await page.evaluate(() => { const i = window.__waterfront.info(), p = i.pavement; return { camera: i.camera, weather: i.weather, draws: i.draws, triangles: i.triangles, settled: i.cityLoad?.settled, landmarksMissing: i.cityLoad?.landmarksMissing ?? [], texSmall: globalThis.__fcTexSmall?.().filter((t) => t.d < 900), texGate: (() => { try { const g = window.__airPerf.info().textureGate; return g && { shrunk: g.shrunk, grown: g.grown, waiting: g.waiting, stale: g.stale }; } catch { return null; } })(), wetRoad: p && { state: p.state, step: p.step, weight: p.weight, gate: p.gate, plane: p.plane, frames: p.frames, frameP75: p.frameP75 } }; });
       // Two screenshots in a row must match: a frame caught while the canvas is being presented can mix two frames.
       let png = await page.screenshot(), shots = 1;
       for (; shots < 5; shots++) {
