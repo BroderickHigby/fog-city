@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { findContext, browserFamily, graphicsHelp, CONTEXT_LADDER } from './check.mjs';
+
+// A canvas that gives WebGL 2 only to settings `accept` likes, and WebGL 1 when `v1` is set.
+function canvases({ accept = () => false, v1 = false } = {}) {
+  const asked = [];
+  let lost = 0;
+  const make = () => ({ getContext(kind, attrs) {
+    asked.push([kind, attrs]);
+    if (kind === 'webgl2' && accept(attrs)) return { getExtension: (n) => (n === 'WEBGL_lose_context' ? { loseContext: () => lost++ } : null) };
+    if (kind !== 'webgl2' && v1) return {};
+    return null;
+  } });
+  return { make, asked, lost: () => lost };
+}
+
+test('the usual settings are used when they work, and the probe context is released', () => {
+  const c = canvases({ accept: () => true });
+  assert.deepEqual(findContext(c.make), { ok: true, attributes: CONTEXT_LADDER[0], step: 0 });
+  assert.equal(c.lost(), 1);
+});
+
+test('a browser that refuses high-performance still gets the game with easier settings', () => {
+  const c = canvases({ accept: (a) => a.powerPreference !== 'high-performance' });
+  const r = findContext(c.make);
+  assert.equal(r.ok, true);
+  assert.equal(r.step, 1);
+  assert.equal(r.attributes.antialias, false);
+  assert.equal(r.attributes.stencil, true); // (the race's tyre smoke needs it)
+});
+
+test('no WebGL 2 is told apart from no WebGL at all, and a throwing canvas counts as none', () => {
+  assert.deepEqual(findContext(canvases({ v1: true }).make), { ok: false, reason: 'webgl1-only' });
+  assert.deepEqual(findContext(canvases().make), { ok: false, reason: 'no-webgl' });
+  assert.deepEqual(findContext(() => ({ getContext() { throw Error('blocked'); } })), { ok: false, reason: 'no-webgl' });
+});
+
+test('the browser is recognised from its user agent, Chromium cousins first', () => {
+  const chrome = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0 Safari/537.36';
+  assert.equal(browserFamily(chrome), 'chrome');
+  assert.equal(browserFamily(chrome + ' Edg/142.0'), 'edge');
+  assert.equal(browserFamily(chrome + ' OPR/120.0'), 'opera');
+  assert.equal(browserFamily(chrome, [{ brand: 'Brave' }]), 'brave');
+  assert.equal(browserFamily('Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:140.0) Gecko/20100101 Firefox/140.0'), 'firefox');
+  assert.equal(browserFamily('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15'), 'safari');
+  assert.equal(browserFamily('curl/8'), 'other');
+});
+
+test('each browser gets its own steps to turn graphics on', () => {
+  assert.equal(graphicsHelp('chrome').address, 'chrome://settings/system');
+  assert.match(graphicsHelp('chrome').steps.join(' '), /Use graphics acceleration when available/);
+  assert.equal(graphicsHelp('edge').address, 'edge://settings/system');
+  assert.match(graphicsHelp('firefox').steps.join(' '), /Use hardware acceleration when available/);
+  assert.match(graphicsHelp('safari').steps.join(' '), /update macOS/);
+  assert.match(graphicsHelp('chrome', 'webgl1-only').title, /too old/);
+  for (const f of ['chrome', 'edge', 'brave', 'opera', 'firefox', 'safari', 'other']) assert(graphicsHelp(f).steps.length >= 1, f);
+});
