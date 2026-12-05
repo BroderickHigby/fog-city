@@ -81,14 +81,20 @@ export function addCrowd(parent, ground) {
     const frame = renderer.info.render.frame;
     if (frame === lastFrame || !camera?.isPerspectiveCamera) return;
     lastFrame = frame;
-    const now = performance.now() / 1000;
-    if (t0 === null) t0 = now;
     camera.getWorldPosition(v);
-    draw(v, now - t0);
+    // The game's own clock when it hands one over (api.clock): the walkers then stand still under a
+    // held or paused game clock, and two loads place them alike. Before that, page time from the first frame.
+    if (api.clock) draw(v, api.clock());
+    else {
+      const now = performance.now() / 1000;
+      if (t0 === null) t0 = now;
+      draw(v, now - t0);
+    }
     for (const fn of onFrame) fn();
     hook.visible = true;
   };
   // Draw once at the origin of the street so a first frame has bodies in place.
   draw({x: -1960, y: 0, z: -1410}, 0);
-  return {figures, plan, count: () => drawn, draw, onFrame};
+  const api = {figures, plan, count: () => drawn, draw, onFrame, clock: null};
+  return api;
 }

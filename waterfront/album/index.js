@@ -20,6 +20,12 @@ import { albumPages, progress, matchShot, framable, judge, hint, REWARD, rewardI
 import { createAlbumStore, indexedBlobs } from './store.mjs';
 import { startCam, stepCam, forwardOf, eyeOf, RANGE, FILTERS, applyFilter, caption, fileName } from './photo.mjs';
 
+// The outline pictures by file name. A URL built from a variable is invisible to the build, which then
+// leaves the pictures out of the release, so the build is shown every outline here.
+const OUTLINE_URLS = import.meta.env
+  ? import.meta.glob('./outlines/*.webp', { eager: true, query: '?url', import: 'default' })
+  : {};
+
 const VIEWS = postcards.views.filter(v => v.eye && v.target);
 const PAGES = albumPages(VIEWS);
 const BY_ID = new Map(VIEWS.map(v => [v.id, v]));
@@ -379,8 +385,9 @@ export function attachAlbum({ $, renderer, scene, camera, meter, ground, menu, g
       el('figcaption', {}, el('b', { textContent: name }), el('span', { textContent: (view ? view.place + ' · ' : '') + when + (entry.weather ? ' · ' + entry.weather : '') })));
   }
   function emptyCard(v, n, from) {
-    const img = el('img', { alt: '', loading: 'lazy', src: new URL('./outlines/' + v.id + '.webp', import.meta.url).href });
-    img.onerror = () => img.remove();
+    const src = OUTLINE_URLS['./outlines/' + v.id + '.webp'];
+    const img = src ? el('img', { alt: '', loading: 'lazy', src }) : null;
+    if (img) img.onerror = () => img.remove();
     const guide = el('button', { type: 'button', className: 'act', textContent: guideId === v.id ? 'Guiding you there' : 'Guide me', 'aria-pressed': String(guideId === v.id) });
     guide.onclick = () => { setGuide(guideId === v.id ? null : v.id); render(); };
     return el('figure', { className: 'card empty', style: '--tilt:' + tilt(n) }, el('div', { className: 'pic' }, img),
