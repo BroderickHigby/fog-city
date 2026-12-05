@@ -12,5 +12,6 @@ eo-data = { path = "../eo-data" }
 
 [dev-dependencies]
 eo-player = { path = "../eo-player" }
+eo-street = { path = "../eo-street" } # the drawn carriageway a course line keeps to (tests)
 glam = "0.34.3"
 serde_json = "1.0.154"

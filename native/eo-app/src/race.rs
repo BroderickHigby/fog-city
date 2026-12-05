@@ -105,7 +105,8 @@ pub fn build(cli: &[String], world: &crate::World) -> Option<Box<dyn GameMode>> 
     if !crate::modes::enabled(cli, "race") {
         return None;
     }
-    match Race::new(&world.city, &world.paths, crate::modes::value(cli, "race-course")) {
+    let street = world.street.as_ref().map(|s| s.world.clone());
+    match Race::new(&world.city, &world.paths, street.as_deref(), crate::modes::value(cli, "race-course")) {
         Ok(r) => Some(Box::new(r)),
         Err(e) => {
             eprintln!("race: off ({e:#})");
@@ -131,15 +132,19 @@ fn road_y(cw: &CollisionWorld, x: f64, z: f64) -> f64 {
 }
 
 impl Race {
-    pub fn new(city: &eo_data::City, paths: &eo_data::DataPaths, first: Option<&str>) -> anyhow::Result<Race> {
+    /// The courses on `city`; with the drawn `street`, each line kept on its
+    /// carriageway (eo-race `fit`), where a car is put back too.
+    pub fn new(city: &eo_data::City, paths: &eo_data::DataPaths, street: Option<&eo_street::StreetWorld>, first: Option<&str>) -> anyhow::Result<Race> {
         let ca = eo_data::CaStandards::load(paths)?;
         let lane = lane_widths(&ca, eo_data::groundscale::scale())?;
         let graph = Graph::build(city, &lane);
         let geo = eo_data::geo::GeoFrame::of_city(&city.meta);
         let plan = |lat: f64, lon: f64| geo.plan_xz(lat, lon);
+        let road = |x: f64, z: f64| street.is_some_and(|w| matches!(w.paved_layer_at(x, z), Some(eo_street::Layer::Carriageway | eo_street::Layer::Marking)));
+        let road: Option<eo_race::fit::Road> = street.is_some().then_some(&road);
         let mut courses = vec![];
         for def in COURSES.iter() {
-            match Course::build(&graph, def, &plan) {
+            match Course::build_on(&graph, def, &plan, road) {
                 Ok(c) => courses.push(c),
                 Err(e) => eprintln!("race: course {} off ({e:#})", def.id),
             }
@@ -746,8 +751,9 @@ mod tests {
         let lift: serde_json::Value = serde_json::from_slice(&std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../eo-assets/data/authored-placement.json")).unwrap()).unwrap();
         let buildings = Arc::new(BuildingSet::from_city(&city, lift["constructionLiftM"].as_f64().unwrap()));
         let ground = Arc::new(eo_player::street_ground::StreetGround::build(&city, elevation).unwrap());
+        let street = ground.world.clone();
         let mut cw = CollisionWorld::new(ground, buildings, 4);
-        let mut race = Race::new(&city, &paths, Some("opening")).unwrap();
+        let mut race = Race::new(&city, &paths, Some(&street), Some("opening")).unwrap();
         let shared = race.shared.clone();
         let (dax, mine) = {
             let g = shared.lock().unwrap();
