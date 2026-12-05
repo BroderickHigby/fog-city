@@ -800,7 +800,11 @@ mod tests {
             let (ex, ez) = way.route.point(way.route.length);
             assert!((ex - way.end[0]).hypot(ez - way.end[1]) < 1.0);
             let end_snap = r.nav.snap(b[0], b[1], nav::SNAP_REACH_M).unwrap();
-            assert!((way.end[0] - b[0]).hypot(way.end[1] - b[1]) <= end_snap.d + 150.0);
+            // (on the nearest street; when that one is cut off from the rest, on a joined
+            // street up to `MAIN_DETOUR_M` farther, as `Navigator::route` picks)
+            let reach = if r.nav.joined(&end_snap) { 150.0 } else { nav::MAIN_DETOUR_M };
+            let off = (way.end[0] - b[0]).hypot(way.end[1] - b[1]);
+            assert!(off <= end_snap.d + reach, "the way ends {off:.0} m from {b:?}, its nearest street {:.0} m", end_snap.d);
             // every sample lies on a street
             for i in (0..way.route.xs.len()).step_by(5) {
                 let s = r.nav.snap(way.route.xs[i], way.route.zs[i], 30.0);

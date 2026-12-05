@@ -407,7 +407,7 @@ fn synthetic(street: &dyn Fn(&mut eo_street::city::Segment)) -> Synthetic {
     // the roads' tags (the real city file, its roads swapped for these).
     let paths = eo_data::DataPaths::discover().unwrap();
     let mut roads_city = eo_data::City::load(&paths).unwrap();
-    let road = |id: &str, highway: &str, layer: i32, bridge: bool| eo_data::Road { id: id.into(), name: format!("Way {id}"), highway: highway.into(), lanes: 2, maxspeed: String::new(), bridge, tunnel: false, layer, points: vec![], points64: vec![] };
+    let road = |id: &str, highway: &str, layer: i32, bridge: bool| eo_data::Road { id: id.into(), name: format!("Way {id}"), highway: highway.into(), lanes: 2, maxspeed: String::new(), bridge, tunnel: false, layer, oneway: 0, points: vec![], points64: vec![] };
     roads_city.roads = vec![road("1300", "motorway", 0, false), road("1301", "motorway", 1, true), road("1302", "motorway", 0, false), road("1400", "residential", 0, false), road("1401", "residential", 0, false), road("1500", "residential", 0, false), road("1501", "residential", 0, false)];
     roads_city.buildings.clear();
     let ca = eo_data::CaStandards::load(&paths).unwrap();
