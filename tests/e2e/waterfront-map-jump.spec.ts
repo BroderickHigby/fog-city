@@ -17,9 +17,16 @@ type Playground = {
   clearWaypoint(): void;
   openMap(): void;
   closeMap(): void;
-  map(): { open: boolean; pins: number; project(x: number, z: number): { x: number; y: number } | null; look(x: number, z: number, k?: number): void };
+  map(): { open: boolean; pins: number; size: [number, number]; project(x: number, z: number): { x: number; y: number } | null; look(x: number, z: number, k?: number): void };
 };
 type W = { __waterfront: Hooks; __fogPlayground: Playground };
+
+/** Open the L map centred on (x, z). The map's first frame fits the whole city, so wait for it before looking. */
+async function openMapAt(page: import("@playwright/test").Page, at: { x: number; z: number }) {
+  await page.evaluate(() => (window as unknown as W).__fogPlayground.openMap());
+  await page.waitForFunction(() => (window as unknown as W).__fogPlayground.map().size[0] > 0, null, { timeout: 120_000 });
+  await page.evaluate(({ x, z }) => (window as unknown as W).__fogPlayground.map().look(x, z, 0.6), at);
+}
 
 test("Jump there puts the cab on the waypoint's street, and does nothing without a waypoint; a double-click on the map does the same", async ({ page }) => {
   test.setTimeout(900_000);
@@ -46,8 +53,7 @@ test("Jump there puts the cab on the waypoint's street, and does nothing without
 
   // A real double-click on a street of the open map goes there too: Jackson St at Front St, about 1.4 km back.
   const target = { x: -507, z: -160 };
-  await page.evaluate(({ x, z }) => { const p = (window as unknown as W).__fogPlayground; p.openMap(); p.map().look(x, z, 0.6); }, target);
-  await page.waitForFunction(() => Boolean(document.querySelector("#pg-map canvas")), null, { timeout: 120_000 });
+  await openMapAt(page, target);
   const at = await page.evaluate(({ x, z }) => (window as unknown as W).__fogPlayground.map().project(x, z), target);
   expect(at).not.toBeNull();
   await page.mouse.dblclick(at!.x, at!.y);
@@ -57,8 +63,7 @@ test("Jump there puts the cab on the waypoint's street, and does nothing without
   // A single click sets a waypoint and a single click on it clears it again; a right-click clears it too.
   // (Bay St again: a waypoint next to the cab would count as reached at once)
   const far = { x: -1010, z: -1335 };
-  await page.evaluate(({ x, z }) => { const p = (window as unknown as W).__fogPlayground; p.openMap(); p.map().look(x, z, 0.6); }, far);
-  await page.waitForFunction(() => Boolean(document.querySelector("#pg-map canvas")), null, { timeout: 120_000 });
+  await openMapAt(page, far);
   // (activity pins hidden, so no click lands on a pin, which would choose that activity instead)
   const legend = () => page.evaluate(() => document.querySelectorAll<HTMLButtonElement>("#pg-map .legend button").forEach((b) => b.click()));
   await legend();
