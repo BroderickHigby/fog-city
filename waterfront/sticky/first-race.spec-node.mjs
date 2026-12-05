@@ -14,7 +14,7 @@ import { toLocal } from '../../src/geo/project.ts';
 import { planKerb } from '../street-life/plan.mjs';
 import { keepOutLookup } from '../street-life/keep-out.mjs';
 import { courseKeepOut, leavesForRace, COURSE_KEEP_OUT, RACE_TRAFFIC } from '../race/race-traffic.mjs';
-import { gridSlots } from '../race/field.mjs';
+import { gridSlots, gridOrder, orderFor, OPENING_SLOT } from '../race/field.mjs';
 
 const city = await loadRaceCity();
 const course = city.courses.find((c) => c.id === 'opening');
@@ -151,6 +151,23 @@ test('the opening course is closed to traffic: every car on it leaves for the ra
 // The game starts where the menu shows it (owner, 2026-12-04: "make sure that wherever they show up on the map is
 // where the game starts"): a first visit loads on the opening grid, the loading picture is that spot, and the race
 // starts from it with no jump.
+// (CI, 2026-12-04: the race drew the player's slot from the session, 2 to 5, so the taxi jumped up to 8.8 m from
+// where the menu showed it when Race was pressed)
+test('every opening race puts the player on the place the menu showed, whatever the session', () => {
+  const grid = openingGrid(city.roads), slots = gridSlots(course), at = new Set();
+  for (let seed = 1; seed <= 400; seed++) {
+    const o = orderFor(course, seed), p = slots[o.player];
+    assert.ok(Math.hypot(p.x - grid.x, p.z - grid.z) < .01, `seed ${seed}: slot ${o.player}`);
+    assert.equal(new Set([o.player, ...o.rivals]).size, 8, 'no rival on the player\'s place');
+    // (the rivals stand in the seed's order, as they would have: only the player's own place is fixed)
+    const drawn = gridOrder(seed);
+    if (drawn.player === OPENING_SLOT) assert.deepEqual(o, drawn);
+  }
+  // any other course still draws the player's place
+  for (let seed = 1; seed <= 60; seed++) at.add(orderFor(city.courses.find((c) => !c.opening), seed).player);
+  assert.equal(at.size, 4);
+});
+
 test('the place the game loads on is the player\'s grid place of the opening race', () => {
   const grid = openingGrid(city.roads), slots = gridSlots(course);
   assert.ok(grid, 'the real city has the opening course');

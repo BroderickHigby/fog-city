@@ -24,7 +24,7 @@ import { createDax, stepDax, receiveHit, daxCircles, daxBody, daxPoseAt, daxGain
 import { createSwap, stepSwap, resultLine } from './swap.mjs';
 import { buildCourses, courseCells } from './courses.mjs';
 import { launchBurnAt } from './tyre-smoke.mjs';
-import { FIELD, createField, gridSlots, gridOrder, stepRivals, standings as fieldStandings, carView, purseFor, PURSE } from './field.mjs';
+import { FIELD, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE } from './field.mjs';
 import { createFieldViews, createStandingsHud, createCourseMenu, holdParkGroups, ordinal } from './field-game.js';
 import { railHoldFor } from './rail-hold.mjs';
 import { RACE_TUNES } from './tune.mjs';
@@ -337,7 +337,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           const seed = seedOf(session + ':' + state.raceId);
           // (a rematch: the rival alone beside the player on the front row; without Dax his car stays away)
           const solo = Boolean(rematch && rematch.rival !== 'dax');
-          order = rematch ? { player: 0, rivals: [1] } : gridOrder(seed);
+          order = rematch ? { player: 0, rivals: [1] } : orderFor(course, seed);
           const gridCourse = trailerGridStart === null ? course : { ...course, start: trailerGridStart };
           const field = createField(gridCourse, { seed, order, ground, tireHeight: body?.tireHeight, entries: rematch ? FIELD.filter((f) => f.id === rematch.rival) : FIELD });
           dax = solo ? null : field[0].d;
