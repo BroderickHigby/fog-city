@@ -1,0 +1,366 @@
+{
+"segments": [
+{
+"src": "golden-gate-full-dusk",
+"label": "golden-gate",
+"sec": "a",
+"dur": 0.8
+},
+{
+"src": "ferry-front",
+"label": "ferry",
+"sec": "a",
+"dur": 0.8
+},
+{
+"src": "sutro-hill",
+"label": "sutro",
+"sec": "a",
+"dur": 0.8
+},
+{
+"src": "golden-gate-fort-point",
+"label": "fort-point",
+"sec": "a",
+"dur": 0.8
+},
+{
+"src": "alamo-postcard",
+"label": "alamo",
+"sec": "a",
+"dur": 0.8
+},
+{
+"src": "lombard",
+"label": "lombard",
+"sec": "a",
+"dur": 0.8
+},
+{
+"src": "palace-fine-arts",
+"label": "palace",
+"sec": "a",
+"dur": 0.8
+},
+{
+"src": "coit-north-beach",
+"label": "coit",
+"sec": "a",
+"dur": 0.8
+},
+{
+"src": "city-hall",
+"label": "city-hall",
+"sec": "a",
+"dur": 0.8
+},
+{
+"src": "v4",
+"in": 15.4,
+"dur": 2.1,
+"label": "ferry",
+"sec": "b"
+},
+{
+"src": "v4",
+"in": 17.5,
+"dur": 0.9,
+"label": null,
+"sec": "b"
+},
+{
+"src": "ggp-concourse-air",
+"label": "bandshell",
+"sec": "b",
+"dur": 0.72
+},
+{
+"src": "crissy-to-bridge",
+"label": "crissy",
+"sec": "b",
+"dur": 0.72
+},
+{
+"src": "v4",
+"in": 20.95,
+"dur": 1.0,
+"label": "cable-car",
+"sec": "b"
+},
+{
+"src": "embarcadero-north-fog",
+"label": "embarcadero",
+"sec": "b",
+"dur": 0.72
+},
+{
+"src": "bay-bridge-under",
+"label": "bay-bridge",
+"sec": "b",
+"dur": 0.72
+},
+{
+"src": "v4",
+"in": 26.4,
+"dur": 1.0,
+"label": "ferry",
+"sec": "b"
+},
+{
+"src": "alcatraz-close",
+"label": "alcatraz",
+"sec": "b",
+"dur": 0.72
+},
+{
+"src": "alcatraz-headlands",
+"label": "alcatraz",
+"sec": "b",
+"dur": 0.72
+},
+{
+"src": "v4",
+"in": 28.0,
+"dur": 1.2,
+"label": "palace",
+"sec": "b"
+},
+{
+"src": "yacht-harbor-air",
+"label": "yacht",
+"sec": "b",
+"dur": 0.72
+},
+{
+"src": "marina-blvd-west-dusk",
+"label": "marina",
+"sec": "b",
+"dur": 0.72
+},
+{
+"src": "v4",
+"in": 30.0,
+"dur": 0.9,
+"label": null,
+"sec": "b"
+},
+{
+"src": "downtown-air-800",
+"label": "downtown",
+"sec": "c",
+"dur": 0.72
+},
+{
+"src": "ggp-de-young",
+"label": "de-young",
+"sec": "c",
+"dur": 0.72
+},
+{
+"src": "ggp-conservatory",
+"label": "conservatory",
+"sec": "c",
+"dur": 0.72
+},
+{
+"src": "v4",
+"in": 32.0,
+"dur": 1.0,
+"label": "russian-hill",
+"sec": "c"
+},
+{
+"src": "ggp-bandshell",
+"label": "bandshell",
+"sec": "c",
+"dur": 0.72
+},
+{
+"src": "ggp-academy-100",
+"label": "academy",
+"sec": "c",
+"dur": 0.72
+},
+{
+"src": "alamo-air-300",
+"label": "alamo-air",
+"sec": "c",
+"dur": 0.72
+},
+{
+"src": "v4",
+"in": 34.5,
+"dur": 0.8,
+"label": "north-beach",
+"sec": "c"
+},
+{
+"src": "panhandle-fell",
+"label": "panhandle",
+"sec": "c",
+"dur": 0.72
+},
+{
+"src": "residential-dusk",
+"label": null,
+"sec": "c",
+"dur": 0.72
+},
+{
+"src": "jefferson-street",
+"label": "jefferson",
+"sec": "c",
+"dur": 0.72
+},
+{
+"src": "v4",
+"in": 36.6,
+"dur": 0.7,
+"label": "city-hall",
+"sec": "c"
+},
+{
+"src": "golden-gate-full-dusk",
+"label": "golden-gate",
+"sec": "c",
+"dur": 0.72
+},
+{
+"src": "hyde-turnaround",
+"label": "hyde",
+"sec": "c",
+"dur": 0.72
+},
+{
+"src": "lombard-bottom",
+"label": "lombard",
+"sec": "c",
+"dur": 0.72
+},
+{
+"src": "v4",
+"in": 37.5,
+"dur": 1.9,
+"label": null,
+"sec": "d"
+},
+{
+"src": "ferry-arcade-north",
+"label": "ferry",
+"sec": "d",
+"dur": 0.72
+},
+{
+"src": "marina-blvd-houses",
+"label": "marina",
+"sec": "d",
+"dur": 0.72
+},
+{
+"src": "v4",
+"in": 39.6,
+"dur": 0.9,
+"label": null,
+"sec": "d"
+},
+{
+"src": "oracle-park",
+"label": "oracle",
+"sec": "d",
+"dur": 0.72
+},
+{
+"src": "oracle-park-air",
+"label": "oracle",
+"sec": "d",
+"dur": 0.72
+},
+{
+"src": "ferry-front-night",
+"label": "ferry",
+"sec": "d",
+"dur": 0.72
+},
+{
+"src": "coit-night",
+"label": "coit",
+"sec": "d",
+"dur": 0.72
+},
+{
+"src": "alamo-postcard-night",
+"label": "alamo",
+"sec": "d",
+"dur": 0.72
+},
+{
+"src": "v4",
+"in": 43.0,
+"dur": 1.4,
+"label": "race",
+"sec": "d"
+},
+{
+"src": "v4",
+"in": 45.0,
+"dur": 1.3,
+"label": "race",
+"sec": "d"
+},
+{
+"src": "golden-gate-fort-point-dusk",
+"label": "fort-point",
+"sec": "d",
+"dur": 0.72
+},
+{
+"src": "marina-blvd-day",
+"label": "marina",
+"sec": "d",
+"dur": 0.72
+},
+{
+"src": "v4",
+"in": 46.8,
+"dur": 0.8,
+"label": "marina-green",
+"sec": "d"
+},
+{
+"src": "golden-gate-full",
+"label": "golden-gate",
+"sec": "d",
+"dur": 0.9
+},
+{
+"src": "v4",
+"in": 48.0,
+"dur": 1.2,
+"label": null,
+"sec": "d"
+},
+{
+"src": "golden-gate-air-800",
+"label": "golden-gate",
+"sec": "d",
+"dur": 1.6
+},
+{
+"src": "v4",
+"in": 0.3,
+"dur": 1.79,
+"label": "fort-point",
+"sec": "d"
+}
+],
+"montage_end": 49.47,
+"endcard": {
+"in": 49.47,
+"dur": 3.6,
+"sec": "e"
+},
+"audio": {
+"in": 0,
+"dur": 53.07
+}
+}

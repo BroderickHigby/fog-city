@@ -1,0 +1,205 @@
+{
+"segments": [
+{
+"src": "golden-gate-full-dusk",
+"label": "golden-gate",
+"sec": "a",
+"dur": 0.8
+},
+{
+"src": "ferry-front",
+"label": "ferry",
+"sec": "a",
+"dur": 0.7
+},
+{
+"src": "palace-fine-arts",
+"label": "palace",
+"sec": "a",
+"dur": 0.7
+},
+{
+"src": "oracle-park-air",
+"label": "oracle",
+"sec": "a",
+"dur": 0.7
+},
+{
+"src": "lombard",
+"label": "lombard",
+"sec": "a",
+"dur": 0.7
+},
+{
+"src": "coit-north-beach",
+"label": "coit",
+"sec": "a",
+"dur": 0.7
+},
+{
+"src": "golden-gate-fort-point",
+"label": "fort-point",
+"sec": "a",
+"dur": 0.7
+},
+{
+"src": "v4",
+"in": 28.0,
+"dur": 1.2,
+"label": "palace",
+"sec": "b"
+},
+{
+"src": "sutro-hill",
+"label": "sutro",
+"sec": "b",
+"dur": 0.72
+},
+{
+"src": "city-hall",
+"label": "city-hall",
+"sec": "b",
+"dur": 0.72
+},
+{
+"src": "lombard-bottom",
+"label": "lombard",
+"sec": "b",
+"dur": 0.72
+},
+{
+"src": "v4",
+"in": 20.95,
+"dur": 1.0,
+"label": "cable-car",
+"sec": "b"
+},
+{
+"src": "alcatraz-headlands",
+"label": "alcatraz",
+"sec": "b",
+"dur": 0.72
+},
+{
+"src": "bay-bridge-under",
+"label": "bay-bridge",
+"sec": "b",
+"dur": 0.72
+},
+{
+"src": "yacht-harbor-air",
+"label": "yacht",
+"sec": "b",
+"dur": 0.72
+},
+{
+"src": "ggp-conservatory",
+"label": "conservatory",
+"sec": "c",
+"dur": 0.72
+},
+{
+"src": "ggp-de-young",
+"label": "de-young",
+"sec": "c",
+"dur": 0.72
+},
+{
+"src": "downtown-air-800",
+"label": "downtown",
+"sec": "c",
+"dur": 0.72
+},
+{
+"src": "v4",
+"in": 37.5,
+"dur": 1.6,
+"label": null,
+"sec": "c"
+},
+{
+"src": "embarcadero-north-fog",
+"label": "embarcadero",
+"sec": "c",
+"dur": 0.72
+},
+{
+"src": "oracle-park",
+"label": "oracle",
+"sec": "c",
+"dur": 0.72
+},
+{
+"src": "ferry-front-night",
+"label": "ferry",
+"sec": "c",
+"dur": 0.72
+},
+{
+"src": "coit-night",
+"label": "coit",
+"sec": "c",
+"dur": 0.72
+},
+{
+"src": "v4",
+"in": 45.0,
+"dur": 1.3,
+"label": "race",
+"sec": "d"
+},
+{
+"src": "ggp-bandshell",
+"label": "bandshell",
+"sec": "d",
+"dur": 0.72
+},
+{
+"src": "golden-gate-fort-point-dusk",
+"label": "fort-point",
+"sec": "d",
+"dur": 0.72
+},
+{
+"src": "v4",
+"in": 48.0,
+"dur": 1.2,
+"label": null,
+"sec": "d"
+},
+{
+"src": "ggp-academy-100",
+"label": "academy",
+"sec": "d",
+"dur": 0.72
+},
+{
+"src": "crissy-to-bridge",
+"label": "crissy",
+"sec": "d",
+"dur": 0.72
+},
+{
+"src": "golden-gate-full",
+"label": "golden-gate",
+"sec": "d",
+"dur": 0.9
+},
+{
+"src": "golden-gate-air-800",
+"label": "golden-gate",
+"sec": "d",
+"dur": 1.56
+}
+],
+"montage_end": 26.0,
+"endcard": {
+"in": 49.47,
+"dur": 3.6,
+"sec": "e"
+},
+"audio": {
+"in": 23.47,
+"dur": 29.6
+}
+}
