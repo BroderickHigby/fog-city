@@ -675,6 +675,7 @@ dependencies = [
  "cpal",
  "ebur128",
  "eo-data",
+ "eo-radio",
  "hound",
  "rtrb",
  "serde",

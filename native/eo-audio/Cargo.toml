@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 eo-data = { path = "../eo-data" } # groundscale: the sound places on the scaled ground plan
+eo-radio = { path = "../eo-radio" } # Bay FM: the stations' schedule the car radio plays (`--bay-fm`)
 anyhow = "1.0.104"
 cpal = "0.18.2"   # the output device (WASAPI on Windows), on its own thread
 hound = "3.5.1"   # WAV decode (every clip is PCM WAV) and the offline mixes
