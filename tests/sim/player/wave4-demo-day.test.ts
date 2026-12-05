@@ -12,12 +12,14 @@ import { makeFoot } from "../../../src/sim/foot.ts";
 import { datan2 } from "../../../src/sim/dmath.ts";
 import { MISSIONS } from "../../../src/content/catalog.ts";
 import { missionPlace, createMissions, createMissionProgress } from "../../../src/sim/missions/system.ts";
-import { runtimeCombatActors } from "../../../src/sim/agents/runtime.ts";
+import { runtimeCombatActors, STAGE_UPDATE_TICKS } from "../../../src/sim/agents/runtime.ts";
 import { TURNTABLES } from "../../../src/sim/missions/mechanics/bell.ts";
 import { BELL_TOLERANCE_TICKS } from "../../../src/sim/missions/mechanics/bell-duel.ts";
 import type { GameplayCommand } from "../../../src/sim/player/types.ts";
+import { uiProjection } from "../../../src/ui/projection.ts";
 
-function demoDay(outcome: "win" | "lose") {
+/** The composed game at the plaza, just before Demo Day starts (`version` pins an older replay's rules). */
+function plaza(version?: number) {
   const mission = MISSIONS.find(value => value.id === "demo-day")!;
   const first = mission.steps[0]!;
   if (first.type !== "trigger" || first.event.kind !== "enterArea") throw new Error("Missing entry");
@@ -27,7 +29,7 @@ function demoDay(outcome: "win" | "lose") {
   let state = createInitialState(world, 505, ["p"], { x: at.x + 40, z: at.z + 40, heading: 0 });
   const progress = createMissionProgress();
   progress.completedIds = ["hot-desk", "spill", "launch-day", "demoed-correctly"];
-  state = { ...state, players: { p: { ...state.players.p!, mode: "foot", foot: makeFoot(at.x, 0, at.z, 0) } }, ext: { ...state.ext, missions: { ...createMissions(), players: { p: progress } } } };
+  state = { ...state, ...(version !== undefined ? { version } : {}), players: { p: { ...state.players.p!, mode: "foot", foot: makeFoot(at.x, 0, at.z, 0) } }, ext: { ...state.ext, missions: { ...createMissions(), players: { p: progress } } } };
   const systems = createGameSystems({ wave: 4, protectedArea: () => false });
   const commands: GameplayCommand[] = [];
   const seen = new Set<string>();
@@ -57,13 +59,40 @@ function demoDay(outcome: "win" | "lose") {
     expect(predicate(), `stalled at ${stepId()} (${state.ext.missions?.players.p?.status})`).toBe(true);
   }
 
-  tick(0, { kind: "mission-start", targetId: "demo-day" });
-  for (let i = 0; i < 4; i++) tick();
-  expect(stepId()).toBe("interrupt");
-  // The pusher channels a forced update into the guest; water on the pusher breaks it.
-  // Bad firmware sabotages only unobserved: stand off and look away until the channel starts.
-  const standOff = () => { const guest = runtimeCombatActors(state).find(v => v.id === actorId("guest"))!; placeFoot(guest.x, guest.z + 24, Math.PI); };
-  until(() => (state.ext.combat?.attacks ?? []).some(a => a.kind === "forced-update" && a.attackerId === actorId("pusher")), 2400, () => { standOff(); tick(); });
+  const progressOf = () => state.ext.missions!.players.p!;
+  const actor = (alias: string) => {
+    const found = runtimeCombatActors(state).find(value => value.id === actorId(alias));
+    if (!found) throw new Error(`Missing ${alias} at ${stepId()}`);
+    return found;
+  };
+  const update = () => (state.ext.combat?.attacks ?? []).find(a => a.kind === "forced-update" && a.attackerId === actorId("pusher"));
+  /** Stand `distance` m south of the pusher, looking straight at it (bearing 0 is north). */
+  const watchFrom = (distance: number) => { const pusher = actor("pusher"); placeFoot(pusher.x, pusher.z + distance, 0); };
+  /** Start the mission at the plaza's edge, then stand `stand` m off the pusher once it is staged. */
+  const begin = (stand?: number) => {
+    placeFoot(at.x, at.z - 24, Math.PI);
+    tick(0, { kind: "mission-start", targetId: "demo-day" });
+    for (let i = 0; i < 4; i++) { if (stand !== undefined && runtimeCombatActors(state).some(value => value.id === actorId("pusher"))) watchFrom(stand); tick(); }
+    expect(stepId()).toBe("interrupt");
+  };
+  const mutate = (change: (value: SimState) => SimState) => { state = change(state); };
+  return { mission, world, hydrant, get state() { return state; }, mutate, tick, stepId, placeFoot, actorId, actor, face, refillIfDry, until, update, watchFrom, begin, progressOf, seen };
+}
+
+function demoDay(outcome: "win" | "lose") {
+  const h = plaza();
+  const { tick, stepId, placeFoot, face, refillIfDry, until, update, watchFrom, seen } = h;
+  h.begin(26);
+  // The pusher waits on stage until a founder is within 20 m, then updates the guest in plain
+  // view: watching it does not stop it (v29). Out at 26 m nothing starts.
+  for (let i = 0; i < 600; i++) { watchFrom(26); tick(); }
+  expect(update(), "the pusher started its update with nobody near").toBeUndefined();
+  until(() => update() !== undefined, 120, () => { watchFrom(16); tick(); });
+  // The update takes 15 s, not the street's 6 s.
+  expect(update()!.resolveTick - update()!.startTick).toBe(STAGE_UPDATE_TICKS);
+  // The objective's timer on the HUD counts down to the update landing.
+  expect(uiProjection(h.state, "p", null, undefined, 4).objective?.remainingTicks).toBe(update()!.resolveTick - h.state.tick);
+  // Water on the pusher breaks it.
   until(() => stepId() !== "interrupt", 600, () => { refillIfDry(); face("pusher"); tick(Action.fire); });
   expect(stepId()).toBe("melt");
   until(() => stepId() !== "melt", 2400, () => { refillIfDry(); face("sticker"); tick(Action.fire); });
@@ -72,9 +101,9 @@ function demoDay(outcome: "win" | "lose") {
   expect(stepId()).toBe("corner");
   // Five stars on the melts, then the plaza's real fog at this hour (0.5) halves the time to
   // the first decay (heat/system.ts): four stars by the corner.
-  expect(fogDensity(world, state, state.players.p!.foot!.x, state.players.p!.foot!.z)).toBeGreaterThan(0.4);
-  expect(state.ext.heat!.players.p!.vcQuarters).toBe(16);
-  const cashBefore = state.ext.economy!.players.p!.cashCents;
+  expect(fogDensity(h.world, h.state, h.state.players.p!.foot!.x, h.state.players.p!.foot!.z)).toBeGreaterThan(0.4);
+  expect(h.state.ext.heat!.players.p!.vcQuarters).toBe(16);
+  const cashBefore = h.state.ext.economy!.players.p!.cashCents;
 
   // Cornered at the Powell & Market turntable: interact on foot starts the duel.
   const table = TURNTABLES.find(t => t.id === "powell-market")!;
@@ -84,18 +113,18 @@ function demoDay(outcome: "win" | "lose") {
   expect(seen.has("bell.duelStarted")).toBe(true);
   // Repeat the pattern: press on each response tick (win) or a beat late (lose).
   let presses = 0;
-  until(() => state.ext.missions!.players.p!.status !== "active" || stepId() !== "bell", 4000, () => {
-    const duel = state.ext.missions!.bell?.duels.p;
+  until(() => h.state.ext.missions!.players.p!.status !== "active" || stepId() !== "bell", 4000, () => {
+    const duel = h.state.ext.missions!.bell?.duels.p;
     const due = duel?.phase === "response" ? duel.responseTicks[duel.ringIndex] : undefined;
     // Losing: the first ring on time, every later ring a beat past the ±120 ms window.
     const late = outcome === "lose" && (duel?.ringIndex ?? 0) > 0 ? BELL_TOLERANCE_TICKS + 3 : 0;
-    const press = due !== undefined && state.tick + 1 === due + late;
+    const press = due !== undefined && h.state.tick + 1 === due + late;
     if (press) presses++;
     tick(press ? Action.interact : 0);
   });
   // Heat, economy and the player act on the mission's events on the following tick.
   for (let i = 0; i < 3; i++) tick();
-  return { state, seen, presses, cashBefore };
+  return { state: h.state, seen, presses, cashBefore };
 }
 
 describe("Demo Day (wave 4) composed", () => {
@@ -121,6 +150,57 @@ describe("Demo Day (wave 4) composed", () => {
     expect(progress.retryFrom).toBe("start");
     expect(state.ext.economy!.players.p!.cashCents).toBe(Math.floor(cashBefore * 0.9));
     expect(state.ext.heat!.players.p!.vcQuarters).toBe(0);
+  }, 120_000);
+
+  it("ends a lost interrupt at once and offers Try again 3 s later, not after the 90 s limit", () => {
+    const h = plaza();
+    h.begin();
+    // Walk up and watch, never spraying: the update lands after its 15 s.
+    h.until(() => h.update() !== undefined, 120, () => { h.watchFrom(16); h.tick(); });
+    const started = h.state.tick, landsAt = h.update()!.resolveTick;
+    h.until(() => h.progressOf().status !== "active", STAGE_UPDATE_TICKS + 60, () => { h.watchFrom(16); h.tick(); });
+    // The update landed this very tick: combat converted the guest, and the attempt ended with it.
+    expect((h.state.ext.combat?.events ?? []).some(e => e.kind === "robot.converted" && e.sourceId === h.actorId("pusher") && e.targetId === h.actorId("guest"))).toBe(true);
+    const progress = h.progressOf();
+    expect(progress.status).toBe("retry");
+    expect(h.state.tick - landsAt).toBeLessThanOrEqual(2);
+    expect(h.state.tick - started).toBeLessThan(20 * 60);
+    expect(progress.deadlineTick - h.state.tick).toBe(3 * 60);
+    // Try again restages a fresh pusher and guest at the plaza.
+    const before = h.actorId("pusher");
+    for (let i = 0; i < 3 * 60; i++) h.tick();
+    h.tick(0, { kind: "mission-retry" });
+    for (let i = 0; i < 4; i++) h.tick();
+    expect(h.stepId()).toBe("interrupt");
+    expect(h.actorId("pusher")).not.toBe(before);
+    expect(h.actor("guest").firmware).toBe("good");
+  }, 120_000);
+
+  it("counts a pusher rusted before it starts its update as interrupted", () => {
+    const h = plaza();
+    h.begin(26);
+    // Out of its audience the pusher waits; rust already on it (a splash from out of reach of a
+    // scanner-alerted pusher, say) is enough: the update can never start, so it counts as stopped.
+    for (let i = 0; i < 60; i++) { h.watchFrom(26); h.tick(); }
+    expect(h.update()).toBeUndefined();
+    const id = h.actorId("pusher");
+    h.mutate(value => ({ ...value, ext: { ...value.ext, combat: { ...value.ext.combat!, targets: { ...value.ext.combat!.targets, [id]: { ...value.ext.combat!.targets[id]!, rust: .25 } } } } }));
+    h.watchFrom(26); h.tick();
+    expect(h.stepId()).toBe("melt");
+    expect(h.actor("guest").firmware).toBe("good");
+  }, 120_000);
+
+  it("keeps the 6 s update and the full time limit in v28 replays", () => {
+    const h = plaza(28);
+    h.begin();
+    // v28: unwatched, the pusher starts at once with nobody near, and finishes in 6 s.
+    const look = () => { const pusher = h.actor("pusher"); h.placeFoot(pusher.x, pusher.z + 26, Math.PI); };
+    h.until(() => h.update() !== undefined, 600, () => { look(); h.tick(); });
+    expect(h.update()!.resolveTick - h.update()!.startTick).toBe(6 * 60);
+    h.until(() => h.actor("guest").firmware === "bad", 7 * 60, () => { look(); h.tick(); });
+    for (let i = 0; i < 120; i++) { look(); h.tick(); }
+    expect(h.progressOf().status).toBe("active");
+    expect(h.stepId()).toBe("interrupt");
   }, 120_000);
 
   it("is unavailable at wave 3", () => {

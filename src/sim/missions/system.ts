@@ -9,6 +9,8 @@ import type { ActivitiesState,GameplayContext,GameplayFact,HeatState,MissionProg
 
 /** Completion facts with a single measured producer; copies from any other source are dropped. */
 const MEASURED_FACTS=new Set(["demo.parkedLegally","demo.robotPresented","botCheck.falsePositiveSeen","bell.duelStarted","bell.cue","bell.ring","bell.roundWon","bell.roundLost","bell.duelWon","bell-duel.lost"]);
+/** From this sim version an interrupt objective completes on a pre-emptive rust and fails as soon as the update lands. */
+export const INTERRUPT_FAIR_VERSION=29;
 export function createMissionProgress():MissionProgress{return {missionId:"",stepId:"",status:"idle",startedTick:0,stepStartedTick:0,deadlineTick:0,questionIndex:0,objectiveCount:0,objectiveIds:[],meters:{},completedIds:[],rewardedIds:[],retryFrom:"",outcome:"",commandSequence:0,visits:0};}
 export function createMissions(tick=0):MissionState{return {version:1,tick,nextId:1,players:{},factCursors:{},events:[]};}
 export function missionPlace(place:Place):{x:number;y:number;z:number}{return {...toLocal(place.lat,place.lon),y:0};}
@@ -29,6 +31,7 @@ export function stepMissions(previous:MissionState,ctx:GameplayContext,tick:numb
  const bell=ctx.wave>=4?prepareMissionBell(previous.bell,previous,ctx,heat,tick,seed):undefined;
  if(bell)state.bell=bell.state;
  const incoming=facts({...ctx,facts:[...ctx.facts.filter(f=>!MEASURED_FACTS.has(f.kind)),...parking?.facts??[],...bell?.facts??[]]},tick,state.factCursors);
+ const tickFacts=incoming;
  // The duel's beats are public (UI cues, audio) and its result moves heat, cash and the player.
  for(const fact of bell?.facts??[]){
   event(state,fact.kind,fact.playerId,fact.actorId??"",fact.amount??0,fact.detail??"");
@@ -113,6 +116,13 @@ export function stepMissions(previous:MissionState,ctx:GameplayContext,tick:numb
      for(const fact of incoming)if(expected&&fact.kind===expected&&(!targets.length||targets.includes(fact.actorId??""))&&!own.objectiveIds.includes(fact.id)){own.objectiveIds.push(fact.id);own.objectiveCount++;}
      if(kind==="melt"&&targets.length&&own.observed){const melted=targets.filter(id=>own.observed!.melted.includes(id));own.objectiveCount=Math.max(own.objectiveCount,melted.length);}
      complete=own.objectiveCount>=required;
+     if(kind==="interruptUpdate"&&(ctx.simVersion??0)>=INTERRUPT_FAIR_VERSION){
+      // v29 (Demo Day made fair): rusting the pusher before it even starts stops the update too,
+      // and an update that lands ends the attempt at once ("Try again"), not after the time limit.
+      if(!complete&&targets.some(id=>(ctx.rustByActor?.[id]??0)>=.2||own.observed?.melted.includes(id)))complete=true;
+      // Combat names a conversion by the converting robot (player/adapter.ts combatFacts: playerId).
+      if(!complete&&step.onFail&&tickFacts.some(fact=>fact.kind==="robot.converted"&&targets.includes(fact.playerId)))return step.onFail;
+     }
     }
     if(complete)return step.next;
     if(step.timeLimitS!==undefined){own.deadlineTick=own.stepStartedTick+Math.ceil(step.timeLimitS*60)+(own.stepPausedTicks??0);if(tick>=own.deadlineTick){if(step.onFail)return step.onFail;own.status="failed";}}

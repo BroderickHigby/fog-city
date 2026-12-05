@@ -11,7 +11,7 @@ import { STARTUP_KITS } from "../../src/content/kits.ts";
 import { contentHash } from "../../src/content/barks.ts";
 import { DEFAULT_CATALOG } from "../../src/sim/player/catalog.ts";
 import { createGameSystems } from "../../src/sim/game-systems.ts";
-import { createMissionProgress } from "../../src/sim/missions/system.ts";
+import { createMissionProgress, missionPlace } from "../../src/sim/missions/system.ts";
 import { SaveStore, MemorySaveBackend } from "../../src/save/index.ts";
 import { captureProgression, validateSavedProgression } from "../../src/save/progression.ts";
 import { loadWorld } from "../helpers.ts";
@@ -62,6 +62,14 @@ test("Demo Day completes in SF through real controls, the save panel and the bel
   await page.evaluate(() => { const h = (window as unknown as FogWindow).__fogcity!; h.pause(); h.stepN(1); });
   const initial = await simState(page);
   expect(initial.ext.missions!.players.p1!.completedIds).toEqual(EARLIER);
+  // The plaza is marked in the world: a ground ring at the trigger's own 25 m and a light column.
+  const start = MISSIONS.find(mission => mission.id === "demo-day")!.steps[0]!;
+  if (start.type !== "trigger" || start.event.kind !== "enterArea") throw new Error("Demo Day entry missing");
+  await page.waitForFunction(() => (window as unknown as FogWindow).__fogcity!.missionMarker?.().visible === true);
+  const marker = await page.evaluate(() => (window as unknown as FogWindow).__fogcity!.missionMarker!());
+  if (!marker.visible) throw new Error("The Demo Day plaza is not marked");
+  expect(marker).toMatchObject({ missionId: "demo-day", stepId: "start", radius: start.event.place.radiusM });
+  expect(Math.hypot(marker.x - missionPlace(start.event.place).x, marker.z - missionPlace(start.event.place).z)).toBeLessThan(1e-6);
 
   const { world } = loadWorld("sf", { roads: true });
   const driver = new DemoDayDriver(world, initial, "p1", createGameSystems({ wave: 4 }));
@@ -71,13 +79,15 @@ test("Demo Day completes in SF through real controls, the save panel and the bel
     writeFileSync("test-results/demo-day-driver-repro.json", JSON.stringify({ state: driver.state, previousState: driver.previousState, frames: driver.frames.length }));
     throw error;
   } finally { await page.setViewportSize({ width: 960, height: 540 }); }
-  // The pusher starts its 6 s update the tick the plaza is staged, 25 m out: when the bar fills
-  // before the player gets there the mission offers "Try again", and the driver takes it.
+  // Since SIM_VERSION 29 the pusher waits for the founder to come within 20 m, then updates the
+  // guest in plain view for 15 s: walking straight up and spraying wins it first time.
   console.info(`Demo Day planned: ${driver.frames.length} input frames, ${driver.retries} retries of the interrupt`);
   test.info().annotations.push({ type: "demo-day", description: `${driver.frames.length} input frames; the interrupt was retried ${driver.retries} times` });
   const final = await feed(page, driver, initial.tick);
   expect(canonicalJson(final)).toBe(canonicalJson(driver.state));
   const done = final.ext.missions!.players.p1!;
+  // Past the plaza the ring is gone.
+  expect(await page.evaluate(() => (window as unknown as FogWindow).__fogcity!.missionMarker!().visible)).toBe(false);
   expect(done.completedIds).toContain("demo-day");
   expect(final.ext.dodge).toMatchObject({ contacts: 0, failures: 0 });
   writeFileSync("test-results/demo-day-proof.json", JSON.stringify({ initialTick: initial.tick, finalTick: final.tick, frames: driver.frames.length, interruptRetries: driver.retries, hash: hashState(final),
