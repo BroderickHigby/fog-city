@@ -48,10 +48,10 @@ export function browserFamily(userAgent = '', brands = []) {
 
 const CHROMIUM = (name, settings) => ({
   browser: name,
-  steps: [`Open ${settings} in a new tab (copy it into the address bar).`,
-    'Turn on "Use graphics acceleration when available".',
-    `Press Relaunch, then come back to fogcity.fun.`],
-  address: settings,
+  steps: [`Copy this address and paste it into a new ${name} tab:`,
+    'Switch on "Use graphics acceleration when available".',
+    'Press Relaunch. Your tabs come back, and Fog City starts.'],
+  address: settings, toggle: 'Use graphics acceleration when available',
 });
 
 /** What the no-graphics screen says for this browser and reason. */
@@ -60,16 +60,17 @@ export function graphicsHelp(family, reason = 'no-webgl') {
     return { title: 'This browser is too old for Fog City', browser: null, address: null,
       steps: ['Update your browser to its latest version (or use a current Chrome, Edge, Firefox or Safari), then come back to fogcity.fun.'] };
   }
-  const title = 'Fog City needs 3D graphics, which are turned off in this browser';
+  const title = 'One quick switch and you\'re driving';
   const help = {
     chrome: CHROMIUM('Chrome', 'chrome://settings/system'),
     edge: CHROMIUM('Edge', 'edge://settings/system'),
     brave: CHROMIUM('Brave', 'brave://settings/system'),
-    opera: { ...CHROMIUM('Opera', 'opera://settings'), steps: ['Open opera://settings in a new tab and search for "hardware acceleration".',
-      'Turn on "Use graphics acceleration when available".', 'Press Relaunch, then come back to fogcity.fun.'] },
-    firefox: { browser: 'Firefox', address: 'about:preferences', steps: ['Open about:preferences in a new tab.',
-      'Under Performance, untick "Use recommended performance settings", then tick "Use hardware acceleration when available".',
-      'Restart Firefox, then come back to fogcity.fun.'] },
+    opera: { ...CHROMIUM('Opera', 'opera://settings'), steps: ['Copy this address, paste it into a new Opera tab and search for "acceleration":',
+      'Switch on "Use graphics acceleration when available".', 'Press Relaunch. Your tabs come back, and Fog City starts.'] },
+    firefox: { browser: 'Firefox', address: 'about:preferences', toggle: 'Use hardware acceleration when available',
+      steps: ['Copy this address and paste it into a new Firefox tab:',
+        'Under Performance, untick "Use recommended performance settings", then tick "Use hardware acceleration when available".',
+        'Restart Firefox. Fog City starts when it reopens.'] },
     safari: { browser: 'Safari', address: null, steps: ['Safari always has 3D graphics on, so something is blocking them: update macOS and Safari, then come back to fogcity.fun.',
       'Or try Chrome or Firefox on this Mac.'] },
     other: { browser: null, address: null, steps: ['Turn on hardware or graphics acceleration in your browser\'s settings and restart it,',
@@ -77,6 +78,7 @@ export function graphicsHelp(family, reason = 'no-webgl') {
   }[family] ?? null;
   const steps = help ? help.steps : [];
   // (acceleration on and still no 3D: the computer's graphics driver is blocked by the browser, or it is a virtual machine)
-  return { title, browser: help?.browser ?? null, address: help?.address ?? null,
-    steps, note: 'If it is already on, the graphics driver may be out of date or blocked: update it, or try another browser or computer.' };
+  return { title, browser: help?.browser ?? null, address: help?.address ?? null, toggle: help?.toggle ?? null,
+    intro: `Fog City is a 3D game, and ${help?.browser ?? 'this browser'} has its 3D graphics switched off. It takes about 20 seconds to turn on:`,
+    steps, note: 'Already on? Then the graphics driver is out of date or blocked: update it, or try another browser or computer.' };
 }
