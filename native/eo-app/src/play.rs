@@ -2607,8 +2607,10 @@ mod window {
                     Some(g) => (Some((&mut g.agents, &mut g.visual)), Some(&mut g.audio)),
                     None => (None, None),
                 };
-                let mut ctx = crate::modes::ModeCtx { player: &mut self.player, cw: &mut self.cw, world: &self.world, agents, audio, dt };
-                for m in modes.iter_mut() {
+                let busy: Vec<_> = modes.iter().map(|m| m.busy()).collect();
+                let mut ctx = crate::modes::ModeCtx { player: &mut self.player, cw: &mut self.cw, world: &self.world, agents, audio, dt, busy: None };
+                for (k, m) in modes.iter_mut().enumerate() {
+                    ctx.busy = crate::modes::others_busy(&busy, k);
                     if f(m.as_mut(), &mut ctx) {
                         taken = true;
                         break;

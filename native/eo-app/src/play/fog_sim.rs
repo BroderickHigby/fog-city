@@ -260,8 +260,10 @@ impl<'s, 'a> Sim<'s, 'a> {
             (Some(a), v) => Some((a, v)),
             _ => None,
         };
-        let mut ctx = ModeCtx { player: &mut self.player, cw: &mut self.cw, world: self.sh.world, agents, audio: self.audio.as_mut(), dt };
-        for m in self.modes.iter_mut() {
+        let busy: Vec<_> = self.modes.iter().map(|m| m.busy()).collect();
+        let mut ctx = ModeCtx { player: &mut self.player, cw: &mut self.cw, world: self.sh.world, agents, audio: self.audio.as_mut(), dt, busy: None };
+        for (k, m) in self.modes.iter_mut().enumerate() {
+            ctx.busy = crate::modes::others_busy(&busy, k);
             if f(m.as_mut(), &mut ctx) {
                 return true;
             }
