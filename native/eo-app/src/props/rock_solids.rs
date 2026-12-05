@@ -67,6 +67,11 @@ pub fn plant_tile(veg: &VegGround, key: Key) -> Vec<RockSolid> {
 }
 
 impl RockSolids {
+    /// The blocks resident in the collision world now (the Fog City evals).
+    pub fn resident(&self) -> usize {
+        self.bodies.len()
+    }
+
     /// Keep the colliders of the drawn hill rock round `at` (the player) in `cw`.
     pub fn sync(&mut self, veg: Option<&Arc<VegGround>>, cw: &mut CollisionWorld, at: DVec3) {
         let Some(veg) = veg.filter(|v| eo_player::rock_contact::enabled() && super::hill_rock::props_rock_enabled(v)) else {

@@ -586,6 +586,19 @@ impl AudioRuntime {
         Self::start_inner(world, Output::Device, args, true)
     }
 
+    /// The car radio on a null output (no device): the Fog City simulation's
+    /// Bay FM check (play/fog_sim.rs).
+    pub fn start_null_car_audio(world: &World, args: &crate::Args) -> AudioRuntime {
+        Self::start_inner(world, Output::Null, args, true)
+    }
+
+    /// Tick the car radio alone (no city sound): the Fog City simulation.
+    pub fn radio_tick(&mut self, dt: f32, audible: bool) {
+        if let Some(r) = &mut self.radio {
+            r.frame(&mut self.engine, dt, audible, self.music_volume);
+        }
+    }
+
     fn start_inner(world: &World, default: Output, args: &crate::Args, car_radio: bool) -> AudioRuntime {
         let audio_cues = args.audio_cues;
         let output = Output::from_args(default);

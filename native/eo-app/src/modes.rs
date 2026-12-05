@@ -99,6 +99,11 @@ pub trait GameMode {
     fn title_note(&self) -> Option<String> {
         None
     }
+    /// The mode itself, for the Fog City simulation's checks (play/fog_sim.rs
+    /// reads the mode's state after the same calls the window makes).
+    fn as_any(&mut self) -> Option<&mut dyn std::any::Any> {
+        None
+    }
 }
 
 /// Is a feature switched on? `--<flag>` or `--fog-city`, and no `--no-<flag>`.

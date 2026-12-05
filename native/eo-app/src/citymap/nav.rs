@@ -229,6 +229,14 @@ impl Navigator {
         (sg.b[0] - sg.a[0]).atan2(sg.b[1] - sg.a[1])
     }
 
+    /// How far right of a street's middle its right-hand lane runs (m), as
+    /// eo-race's `Route::lane` but never past the middle of the lane next to
+    /// the middle (the kerb side of a wide street is its parked cars): a car put
+    /// on the street keeps to the right, as the drive does.
+    pub fn keep_right(&self, s: &Snap) -> f64 {
+        (self.segs[s.seg as usize].width * 0.25).clamp(1.4, super::drive::KEEP_RIGHT_MAX_M)
+    }
+
     /// The name of the street at a snapped point.
     pub fn street(&self, s: &Snap) -> &str {
         &self.names[self.segs[s.seg as usize].name as usize]

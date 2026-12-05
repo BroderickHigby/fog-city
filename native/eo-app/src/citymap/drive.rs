@@ -17,6 +17,9 @@ pub const LATERAL_MPS2: f64 = 2.6;
 pub const PLAN_DECEL_MPS2: f64 = 2.2;
 /// Arrived: this near the waypoint (m) ...
 pub const ARRIVE_M: f64 = 4.5;
+/// The drive keeps at most this far right of the street's middle (m): the
+/// middle of the lane next to it.
+pub const KEEP_RIGHT_MAX_M: f64 = 1.8;
 /// ... and this slow (m/s) (the browser game's `autopilotArrived`).
 pub const ARRIVE_MPS: f64 = 0.6;
 /// More than this off the line (m): the way is found again.
@@ -101,7 +104,12 @@ impl AutoDrive {
         }
         // pure pursuit: a point a speed-scaled distance ahead on the line
         let look = (4.0 + car.speed.abs() * 0.55).clamp(5.0, 16.0);
-        let (tx, tz) = route.point(self.s + look);
+        // (in the right-hand lane, as eo-race's `Route::lane` but never past the
+        // nearest lane's middle: the street's middle line is no lane, and the
+        // kerb side of a wide street is its parked cars)
+        let keep = route.lane(self.s + look).min(KEEP_RIGHT_MAX_M);
+        let target = route.at(self.s + look, keep);
+        let (tx, tz) = (target.x, target.z);
         let (dx, dz) = (tx - car.x, tz - car.z);
         let ld = dx.hypot(dz).max(1.0);
         let alpha = {
@@ -174,6 +182,11 @@ mod tests {
         // east-facing, the line is to the right (+z): right is negative steer
         assert!(i.steer < -0.05, "{i:?}");
         assert!(i.throttle > 0.0 && i.brake == 0.0);
+        // on the street's middle line: it keeps right, into the lane (right is negative steer)
+        let mid = CarNow { z: 0.0, ..car };
+        let mut d2 = AutoDrive::new(&r, 10.0, 0.0);
+        let Drive::Go(i) = d2.step(&r, &[], &mid) else { panic!() };
+        assert!(i.steer < -0.02, "keeps right of the middle: {i:?}");
         // far off the line: find the way again
         let far = CarNow { z: -60.0, ..car };
         assert!(matches!(d.step(&r, &[], &far), Drive::OffRoute));

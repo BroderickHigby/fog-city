@@ -165,9 +165,20 @@ fn wrap(text: &str, max: usize) -> Vec<String> {
     out
 }
 
+impl BayFm {
+    /// The card (shown, head, lines), for the Fog City simulation's checks (play/fog_sim.rs).
+    pub(crate) fn sim_card(&self) -> (bool, String, Vec<String>) {
+        (self.card.shown, self.card.head.clone(), self.card.lines.clone())
+    }
+}
+
 impl GameMode for BayFm {
     fn name(&self) -> &'static str {
         "bay-fm"
+    }
+
+    fn as_any(&mut self) -> Option<&mut dyn std::any::Any> {
+        Some(self)
     }
 
     fn after(&mut self, _steps: u64, ctx: &mut ModeCtx) {

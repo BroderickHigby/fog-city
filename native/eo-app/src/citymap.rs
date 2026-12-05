@@ -18,7 +18,7 @@
 //! eo-ui `map::CityView`. The streets and the line are eo-race's
 //! (`router::Graph`, `route::Route`): see `nav.rs`.
 
-mod drive;
+pub(crate) mod drive;
 mod nav;
 
 use crate::modes::{Click, GameMode, ModeCtx, OverlayView, Pointer};
@@ -214,6 +214,37 @@ impl CityMap {
             driving: false,
             last_reroute: -1.0,
         }
+    }
+
+    /// The map's state for the Fog City simulation's checks (play/fog_sim.rs):
+    /// open, the map view, the buttons drawn last (rect, label), the waypoint
+    /// (x, z, street), the way left (m), driving itself, the note showing.
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn sim_state(&self) -> (bool, Option<CityView>, Vec<([f32; 4], &'static str)>, Option<(f64, f64, String)>, Option<f64>, bool, Option<String>) {
+        let buttons = self.buttons.iter().map(|(r, b)| (*r, match b {
+            Button::DriveThere => "Drive there",
+            Button::JumpThere => "Jump there",
+            Button::Clear => "Clear",
+        })).collect();
+        let note = self.note.as_ref().filter(|(_, at)| self.clock - at < NOTE_S).map(|(n, _)| n.clone());
+        (
+            self.open,
+            self.view,
+            buttons,
+            self.waypoint.as_ref().map(|w| (w.x, w.z, w.street.clone())),
+            self.way.as_ref().map(|w| (w.route.length - self.along).max(0.0)),
+            self.drive.is_some(),
+            note,
+        )
+    }
+
+    /// The street nearest (x, z) within `reach`: (distance, heading), for the
+    /// simulation's check that a jump lands on a street facing along it.
+    pub(crate) fn sim_street_at(&self, x: f64, z: f64, reach: f64) -> Option<(f64, f64, f64)> {
+        self.nav.snap(x, z, reach).map(|s| {
+            let h = self.nav.heading(&s);
+            (s.d, h, (x - s.x) * -h.cos() + (z - s.z) * h.sin())
+        })
     }
 
     fn say(&mut self, note: impl Into<String>) {
@@ -503,9 +534,16 @@ fn is_water(class: u8) -> bool {
 }
 
 /// The street point nearest (x, z) a car may stand on (`ok`: not in the water,
-/// not in a building), facing along the street: (x, z, yaw, street name).
+/// not in a building), in the right-hand lane facing along the street (not
+/// across the middle, where it would block both ways): (x, z, yaw, street name).
 fn jump_spot(nav: &Navigator, x: f64, z: f64, ok: &mut dyn FnMut(f64, f64) -> bool) -> Option<(f64, f64, f64, String)> {
-    nav.jump_candidates(x, z, 12).into_iter().find(|s| ok(s.x, s.z)).map(|s| (s.x, s.z, nav.heading(&s), nav.street(&s).to_string()))
+    nav.jump_candidates(x, z, 12).into_iter().find_map(|s| {
+        let yaw = nav.heading(&s);
+        let right = nav.keep_right(&s);
+        // (right of travel: (-cos, sin) for forward (sin, cos))
+        let (px, pz) = (s.x - yaw.cos() * right, s.z + yaw.sin() * right);
+        ok(px, pz).then(|| (px, pz, yaw, nav.street(&s).to_string()))
+    })
 }
 
 /// One label per named street: each long enough road's middle, a name at most every 350 m.
@@ -731,6 +769,10 @@ impl GameMode for CityMap {
     fn title_note(&self) -> Option<String> {
         Some(if self.drive.is_some() { "Driving to the waypoint".into() } else { "L: city map".into() })
     }
+
+    fn as_any(&mut self) -> Option<&mut dyn std::any::Any> {
+        Some(self)
+    }
 }
 
 #[cfg(test)]
@@ -924,13 +966,16 @@ mod tests {
             let Some((x, z, yaw, street)) = jump_spot(&r.nav, t[0], t[1], &mut ok) else { continue };
             landed += 1;
             let s = r.nav.snap(x, z, 5.0).expect("on a street");
-            assert!(s.d < 1e-6, "{street}: {:.2} m off the street", s.d);
+            // in the right-hand lane: right of the street's middle by the lane offset
+            let right = r.nav.keep_right(&s);
+            let side = (x - s.x) * -yaw.cos() + (z - s.z) * yaw.sin();
+            assert!((s.d - right).abs() < 0.05 && side > 0.0, "{street}: {:.2} m off the middle (side {side:.2}), not in the right lane ({right:.2} m)", s.d);
             assert!(!is_water(r.land.class_at(x, z)), "in the water at {x:.0}, {z:.0}");
             assert!(!inside_any_building(&r.city, x, z), "in a building at {x:.0}, {z:.0}");
             // facing along the street
             // facing along the street: half a metre ahead or behind is on it too (at a bend, one of them)
-            let along = [-0.5, 0.5].iter().map(|k| r.nav.snap(x + k * yaw.sin(), z + k * yaw.cos(), 5.0).map_or(f64::MAX, |q| q.d)).fold(f64::MAX, f64::min);
-            assert!(along < 0.02, "{street}: facing {yaw:.3} leaves the street by {along:.2} m");
+            let along = [-0.5, 0.5].iter().map(|k| r.nav.snap(x + k * yaw.sin(), z + k * yaw.cos(), 5.0).map_or(f64::MAX, |q| (q.d - right).abs())).fold(f64::MAX, f64::min);
+            assert!(along < 0.05, "{street}: facing {yaw:.3} leaves the lane by {along:.2} m");
         }
         assert!(landed >= 25, "only {landed} of {} jumps found a street", targets.len());
     }

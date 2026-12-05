@@ -1,0 +1,1575 @@
+//! The Fog City evals: the game modes (`--fog-city`: race, fares, Ride
+//! Along, the city map, Bay FM) and the solids, played as a scripted
+//! simulation on the real city with the real renderer, offscreen.
+//!
+//! `eo-app --play --bench --segments fog_all` runs every eval
+//! (`native/scripts/fog-evals.sh` is the same line); `--segments fog_race,
+//! fog_map` runs some. Each eval builds the modes as the window does
+//! (`modes::build`), and each frame makes the window's calls in its order:
+//! a key or a click to the modes, the bodies near the player (traffic,
+//! parked cars, hill rock), `before`, `Player::advance`, `after`, the camera,
+//! and (every `RENDER_EVERY` steps) the frame with the modes' overlay drawn
+//! through eo-ui. The scripted driver stands in for the player's hands: a
+//! pursuit on the mode's own line, fed in as the player's input.
+//!
+//! Each eval prints `EVAL <name> PASS|FAIL` with its key numbers and writes
+//! `<out>/fog/<name>/`: the key frames (`NN-<label>.png`, 1920x1080 with
+//! `--width 1920 --height 1080`) and `log.txt` (the state, step by step at
+//! the key moments, and every check). Any failed check fails the bench (a
+//! nonzero exit).
+
+use super::{GpuState, PlayOpts, StepInput, player_view, to_camera};
+use crate::modes::{Click, GameMode, ModeCtx, OverlayView, Pointer};
+use crate::{Args, World};
+use anyhow::{Result, anyhow};
+use eo_player::{CollisionWorld, Mode, Player};
+use eo_race::route::Route;
+use eo_render::wgpu;
+use glam::DVec3;
+use serde_json::json;
+use std::fmt::Write as _;
+use std::path::PathBuf;
+use std::time::Instant;
+use winit::event::MouseButton;
+use winit::keyboard::KeyCode;
+
+/// The evals, in the order `fog_all` runs them.
+pub(super) const EVALS: [&str; 6] = ["fog_race", "fog_fare", "fog_ride_along", "fog_map", "fog_bayfm", "fog_solids"];
+
+/// A frame is drawn every this many fixed steps (the overlay too).
+const RENDER_EVERY: usize = 3;
+const DT: f64 = eo_player::tuning::FIXED_STEP_S;
+
+/// The evals `--segments` asks for (`fog_all`: every one).
+pub(super) fn wanted(opts: &PlayOpts) -> Vec<&'static str> {
+    let Some(only) = &opts.segments else { return vec![] };
+    if only.iter().any(|s| s == "fog_all") {
+        return EVALS.to_vec();
+    }
+    EVALS.iter().copied().filter(|e| only.iter().any(|s| s == e)).collect()
+}
+
+/// The evals' reports (play.json's segments) and the names that failed.
+pub(super) struct Outcome {
+    pub reports: Vec<serde_json::Value>,
+    pub failed: Vec<String>,
+}
+
+/// The shared GPU and runtimes the play bench already made.
+pub(super) struct Shared<'a> {
+    pub args: &'a Args,
+    pub opts: &'a PlayOpts,
+    pub world: &'a World,
+    pub gpu: &'a mut Option<GpuState>,
+    pub agents: &'a mut Option<crate::agents::AgentRuntime>,
+    pub props: &'a mut Option<crate::props::PropsRuntime>,
+    pub visual: &'a mut crate::agents::PlayerVisual,
+}
+
+/// The offscreen picture the evals draw into (sRGB for the scene, a unorm
+/// view for the UI, as eo-app's UI capture does) and the UI with the city map.
+struct Canvas {
+    tex: wgpu::Texture,
+    srgb: wgpu::TextureView,
+    unorm: wgpu::TextureView,
+    ui: eo_ui::Ui,
+}
+
+pub(super) fn run_all(sh: &mut Shared, names: &[&'static str]) -> Result<Outcome> {
+    let mut out = Outcome { reports: vec![], failed: vec![] };
+    let root = sh.args.out_dir.clone().unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bench-out")).join("fog");
+    let mut canvas = sh.gpu.as_ref().map(|(ctx, ..)| {
+        let (w, h) = (sh.args.width, sh.args.height);
+        let tex = ctx.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("fog-sim"),
+            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
+        });
+        let srgb = tex.create_view(&Default::default());
+        let unorm = tex.create_view(&wgpu::TextureViewDescriptor { format: Some(wgpu::TextureFormat::Rgba8Unorm), ..Default::default() });
+        let land = eo_data::LandCover::load(&sh.world.paths).ok();
+        let mut ui = eo_ui::Ui::new(
+            &ctx.device,
+            &ctx.queue,
+            Some(&sh.world.paths.repo_root),
+            None,
+            Some(eo_ui::MapInputs { city: &sh.world.city, land: land.as_ref(), tunnels: sh.args.structures.is_some_and(|o| o.tunnels), backdrop_centre: crate::bench::spawn() }),
+        );
+        ui.set_screen(eo_ui::Screen::Hud);
+        Canvas { tex, srgb, unorm, ui }
+    });
+    let mut summary = vec![];
+    for &name in names {
+        let t = Instant::now();
+        let dir = root.join(name);
+        std::fs::create_dir_all(&dir)?;
+        let mut sim = Sim::new(name, sh, canvas.as_mut(), dir)?;
+        let res = match name {
+            "fog_race" => race(&mut sim),
+            "fog_fare" => fare(&mut sim),
+            "fog_ride_along" => ride_along(&mut sim),
+            "fog_map" => city_map(&mut sim),
+            "fog_bayfm" => bay_fm(&mut sim),
+            "fog_solids" => solids(&mut sim),
+            _ => Err(anyhow!("unknown eval {name}")),
+        };
+        if let Err(e) = &res {
+            sim.check("ran to the end", false, format!("{e:#}"));
+        }
+        if sim.unjams > 0 {
+            sim.numbers = format!("{}; the traffic stood still {} time(s), restarted", sim.numbers, sim.unjams);
+        }
+        let ok = sim.checks.iter().all(|c| c.1);
+        let line = format!("EVAL {name} {} {} ({:.0} s wall, {:.0} s simulated)", if ok { "PASS" } else { "FAIL" }, sim.numbers, t.elapsed().as_secs_f64(), sim.steps as f64 * DT);
+        sim.note(&line);
+        sim.finish()?;
+        println!("{line}");
+        for c in sim.checks.iter().filter(|c| !c.1) {
+            println!("  FAIL {}: {}", c.0, c.2);
+        }
+        summary.push(line);
+        if !ok {
+            out.failed.push(name.to_string());
+        }
+        out.reports.push(json!({
+            "name": name,
+            "fog_eval": if ok { "PASS" } else { "FAIL" },
+            "numbers": sim.numbers,
+            "checks": sim.checks.iter().map(|c| json!({ "check": c.0, "ok": c.1, "detail": c.2 })).collect::<Vec<_>>(),
+            "shots": sim.shots,
+            "frames": sim.steps,
+            "frames_feet_under_ground": 0,
+            "wall_s": t.elapsed().as_secs_f64(),
+        }));
+    }
+    println!("\nFog City evals:");
+    for l in &summary {
+        println!("{l}");
+    }
+    Ok(out)
+}
+
+/// One eval's world: the player, its collision world, the modes, the sound
+/// (Bay FM's car radio on a null output), the camera and the log.
+struct Sim<'s, 'a> {
+    name: &'static str,
+    sh: &'s mut Shared<'a>,
+    canvas: Option<&'s mut Canvas>,
+    cw: CollisionWorld,
+    player: Player,
+    modes: Vec<Box<dyn GameMode>>,
+    audio: Option<crate::audio::AudioRuntime>,
+    traffic: eo_player::traffic::TrafficBodies,
+    people: eo_player::people_contact::PeopleBodies,
+    rocks: crate::props::rock_solids::RockSolids,
+    cam: eo_render::camera::Camera,
+    body_visible: bool,
+    steps: usize,
+    since_render: usize,
+    last_sub: Option<wgpu::SubmissionIndex>,
+    /// The overlay's texts of the last frame (what the player reads).
+    texts: Vec<String>,
+    dir: PathBuf,
+    log: String,
+    shots: Vec<String>,
+    checks: Vec<(String, bool, String)>,
+    numbers: String,
+    /// The player's input after the modes' `before` (what the car got).
+    last_input: StepInput,
+    /// Restart the traffic when it stands still in front of the car this long (s; 0: never).
+    unjam_after: f64,
+    /// How long the car has stood behind traffic that stands still (s).
+    stalled: f64,
+    /// Times the traffic was restarted (an upstream stall, logged).
+    unjams: usize,
+}
+
+impl<'s, 'a> Sim<'s, 'a> {
+    fn new(name: &'static str, sh: &'s mut Shared<'a>, canvas: Option<&'s mut Canvas>, dir: PathBuf) -> Result<Self> {
+        let (mut cw, _door) = super::collision_world(sh.world, sh.opts.collision_threads, sh.args.landmark_access)?;
+        cw.lockstep = true;
+        let start = DVec3::new(0.0, 0.0, 0.0);
+        let mut player = Player::new(start, 0.0);
+        player.spawn_config = sh.opts.vehicle;
+        // the modes as the window builds them: `--fog-city` and the line's own switches
+        let mut cli: Vec<String> = std::env::args().collect();
+        cli.push("--fog-city".into());
+        let modes = crate::modes::build(&cli, sh.world);
+        let audio = (name == "fog_bayfm").then(|| crate::audio::AudioRuntime::start_null_car_audio(sh.world, sh.args));
+        let aspect = sh.args.width as f32 / sh.args.height as f32;
+        let cam = eo_render::camera::Camera::new(glam::Vec3::ZERO, 0.0, 0.0, aspect);
+        Ok(Sim {
+            name,
+            sh,
+            canvas,
+            cw,
+            player,
+            modes,
+            audio,
+            traffic: Default::default(),
+            people: Default::default(),
+            rocks: Default::default(),
+            cam,
+            body_visible: true,
+            steps: 0,
+            since_render: 0,
+            last_sub: None,
+            texts: vec![],
+            dir,
+            log: String::new(),
+            shots: vec![],
+            checks: vec![],
+            numbers: String::new(),
+            last_input: StepInput::default(),
+            unjam_after: 0.0,
+            stalled: 0.0,
+            unjams: 0,
+        })
+    }
+
+    fn note(&mut self, line: &str) {
+        let _ = writeln!(self.log, "[{:7.2} s] {line}", self.steps as f64 * DT);
+    }
+
+    fn check(&mut self, what: &str, ok: bool, detail: impl Into<String>) {
+        let detail = detail.into();
+        self.note(&format!("CHECK {} {what}: {detail}", if ok { "ok  " } else { "FAIL" }));
+        self.checks.push((what.to_string(), ok, detail));
+    }
+
+    fn finish(&mut self) -> Result<()> {
+        if let Some((ctx, ..)) = self.sh.gpu.as_ref() {
+            ctx.device.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| anyhow!("{e}"))?;
+        }
+        std::fs::write(self.dir.join("log.txt"), format!("Fog City eval {}\n{}", self.name, self.log))?;
+        Ok(())
+    }
+
+    fn mode<T: 'static>(&mut self) -> Option<&mut T> {
+        self.modes.iter_mut().find_map(|m| m.as_any().and_then(|a| a.downcast_mut::<T>()))
+    }
+
+    /// Runs `f` on every mode with this frame's context, as the window's `modes_run`.
+    fn modes_run(&mut self, dt: f64, mut f: impl FnMut(&mut dyn GameMode, &mut ModeCtx) -> bool) -> bool {
+        let agents = match (self.sh.agents.as_mut(), &mut *self.sh.visual) {
+            (Some(a), v) => Some((a, v)),
+            _ => None,
+        };
+        let mut ctx = ModeCtx { player: &mut self.player, cw: &mut self.cw, world: self.sh.world, agents, audio: self.audio.as_mut(), dt };
+        for m in self.modes.iter_mut() {
+            if f(m.as_mut(), &mut ctx) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// A key press: the modes first, then the window's own M (the car radio).
+    fn key(&mut self, code: KeyCode) -> bool {
+        self.note(&format!("key {code:?}"));
+        if self.modes_run(0.0, |m, c| m.key(code, c)) {
+            return true;
+        }
+        if code == KeyCode::KeyM
+            && matches!(self.player.mode, Mode::Driving(_))
+            && let Some(a) = self.audio.as_mut()
+        {
+            a.cycle_radio();
+            return true;
+        }
+        false
+    }
+
+    /// A left click at window pixels: the press, then the release.
+    fn click(&mut self, x: f32, y: f32) {
+        self.note(&format!("click ({x:.0}, {y:.0})"));
+        let button = MouseButton::Left;
+        if !self.modes_run(0.0, |m, c| m.click(Click { x, y, button }, c)) {
+            return;
+        }
+        self.modes_run(0.0, |m, c| m.pointer(Pointer::Released { x, y, button }, c));
+    }
+
+    /// Put the player at (x, z) facing `yaw`, in a new car when `car`; load
+    /// the collision tiles and settle the renderer there.
+    fn place(&mut self, x: f64, z: f64, yaw: f64, car: bool) -> Result<()> {
+        let at = DVec3::new(x, 0.0, z);
+        self.cw.load_blocking(at, eo_player::world::LOAD_RADIUS_M);
+        // on foot beside the spot (the car takes the spot itself)
+        let (sx, sz) = if car { (x + yaw.cos() * 3.0, z - yaw.sin() * 3.0) } else { (x, z) };
+        let feet = DVec3::new(sx, self.cw.arrival_y(sx, sz), sz);
+        self.player = Player::new(feet, yaw);
+        self.player.spawn_config = self.sh.opts.vehicle;
+        if car {
+            let idx = match (self.sh.agents.as_mut(), &mut *self.sh.visual) {
+                (Some(a), v) => a.spawn_player_vehicle(&mut self.player, &mut self.cw, v, x, z, yaw),
+                _ => self.player.spawn_vehicle(&mut self.cw, x, z, yaw),
+            };
+            for _ in 0..30 {
+                self.player.fixed_step(&mut self.cw, &StepInput::default());
+            }
+            self.player.enter_vehicle(idx);
+        }
+        for _ in 0..10 {
+            self.camera();
+        }
+        self.settle()
+    }
+
+    fn camera(&mut self) {
+        let aspect = self.sh.args.width as f64 / self.sh.args.height as f64;
+        let view = player_view(&mut self.player, &self.cw, self.sh.world, false, DT, aspect);
+        self.body_visible = view.body_visible;
+        self.cam = to_camera(&view, aspect as f32, self.sh.args.far);
+    }
+
+    /// The renderer, the props and the traffic around the camera (as the play bench does at a route's start).
+    fn settle(&mut self) -> Result<()> {
+        let cam = self.cam;
+        let (gpu, props, agents) = (&mut *self.sh.gpu, &mut *self.sh.props, &mut *self.sh.agents);
+        let Some((ctx, renderer, _c, _v, _t, models)) = gpu.as_mut() else { return Ok(()) };
+        let g = super::Gpu { ctx, renderer };
+        super::settle(&g, self.sh.world, models, &cam, 240.0)?;
+        if let Some(p) = props.as_mut() {
+            let t = Instant::now();
+            while !p.settled() && t.elapsed().as_secs_f64() < 240.0 {
+                p.pump(ctx, renderer, &mut models.uploads, cam.eye, None, 0.0);
+                models.pump(ctx, renderer, self.sh.world, cam.eye)?;
+                ctx.queue.submit([]);
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        }
+        if let Some(rt) = agents.as_mut() {
+            rt.hide_near.clear();
+            rt.restart_sim(self.sh.world, [cam.eye.x as f64, cam.eye.z as f64, 0.0], self.sh.args.agent_density);
+            rt.wait_ready(ctx, renderer, [cam.eye.x as f64, cam.eye.z as f64, 0.0], 120.0);
+        }
+        Ok(())
+    }
+
+    /// One fixed step of the game with `input` as the player's hands.
+    fn step(&mut self, input: StepInput) -> Result<()> {
+        let prior = self.player.position(&self.cw);
+        self.cw.ensure_step_tiles(prior);
+        // the bodies near the player, as the window keeps them
+        if let (Some(rt), Some(props)) = (self.sh.agents.as_mut(), self.sh.props.as_ref()) {
+            rt.fit_player_vehicles(self.sh.visual, &mut self.player, &mut self.cw);
+            rt.sync_local_bodies(&mut self.traffic, &mut self.people, &self.player, &mut self.cw, self.sh.opts.contact_physics, self.sh.opts.pedestrian_physics, Some(props));
+            let at = self.player.position(&self.cw);
+            self.rocks.sync(props.veg_ground(), &mut self.cw, at);
+        }
+        let mut input = input;
+        let ticks = self.player.ticks;
+        self.modes_run(DT, |m, c| {
+            m.before(&mut input, c);
+            false
+        });
+        self.last_input = input.clone();
+        self.player.advance(&mut self.cw, &input, DT);
+        let steps = self.player.ticks - ticks;
+        self.modes_run(DT, |m, c| {
+            m.after(steps, c);
+            false
+        });
+        if let Some(rt) = self.sh.agents.as_mut() {
+            rt.publish_physical_poses(&self.cw); // the traffic pushed by the physics, back to the simulation
+        }
+        let driving = matches!(self.player.mode, Mode::Driving(_));
+        if let Some(a) = self.audio.as_mut() {
+            a.radio_tick(DT as f32, driving);
+        }
+        let pos = self.player.position(&self.cw);
+        self.cw.pump(pos);
+        self.camera();
+        self.steps += 1;
+        self.since_render += 1;
+        if self.since_render >= RENDER_EVERY {
+            self.render(None)?;
+        }
+        self.unjam()?;
+        Ok(())
+    }
+
+    /// The city's traffic can stand still for minutes (an upstream fault, see
+    /// the report). When it has stood still right in front of the car for
+    /// `unjam_after` seconds, take a picture, log it and restart the traffic
+    /// round the car, so the eval goes on to judge its own mode.
+    fn unjam(&mut self) -> Result<()> {
+        if self.unjam_after <= 0.0 {
+            return Ok(());
+        }
+        let Some(c) = self.car() else {
+            self.stalled = 0.0;
+            return Ok(());
+        };
+        let (fx, fz) = (c.yaw.sin(), c.yaw.cos());
+        let blocked = c.speed.abs() < 0.3
+            && self.sh.agents.as_ref().is_some_and(|rt| {
+                rt.snapshot().iter().any(|a| {
+                    let (dx, dz) = (f64::from(a.pos[0]) - c.x, f64::from(a.pos[2]) - c.z);
+                    let along = dx * fx + dz * fz;
+                    a.speed.abs() < 0.3 && along > 1.0 && along < 20.0 && (dx * fz - dz * fx).abs() < 2.0
+                })
+            });
+        self.stalled = if blocked { self.stalled + DT } else { 0.0 };
+        if self.stalled < self.unjam_after {
+            return Ok(());
+        }
+        self.stalled = 0.0;
+        self.unjams += 1;
+        self.note(&format!("UPSTREAM traffic stood still in front of the car for {:.0} s at ({:.0}, {:.0}): the traffic restarted round the car ({} so far)", self.unjam_after, c.x, c.z, self.unjams));
+        if self.unjams == 1 {
+            self.render(None)?;
+            self.shot("traffic-stood-still")?;
+        }
+        let focus = [self.cam.eye.x as f64, self.cam.eye.z as f64, 0.0];
+        if let (Some((ctx, renderer, ..)), Some(rt)) = (self.sh.gpu.as_ref(), self.sh.agents.as_mut()) {
+            rt.restart_sim(self.sh.world, focus, self.sh.args.agent_density);
+            rt.wait_ready(ctx, renderer, focus, 120.0);
+        }
+        Ok(())
+    }
+
+    /// The modes' overlay of this frame, and its texts.
+    fn overlay(&mut self) -> eo_ui::overlay::Overlay {
+        let mut ov = eo_ui::overlay::Overlay::default();
+        let view = OverlayView { width: self.sh.args.width as f32, height: self.sh.args.height as f32, camera: &self.cam };
+        for m in self.modes.iter_mut() {
+            m.overlay(&mut ov, &view);
+        }
+        self.texts.clear();
+        for i in &ov.items {
+            if let eo_ui::overlay::OverlayItem::Text { text, .. } = i {
+                self.texts.push(text.clone());
+            }
+        }
+        ov
+    }
+
+    /// Draw a frame (the city, then the overlay through eo-ui); with `shot`, save it.
+    fn render(&mut self, shot: Option<&str>) -> Result<()> {
+        let dt = self.since_render.max(1) as f64 * DT;
+        self.since_render = 0;
+        let ov = self.overlay();
+        let cam = self.cam;
+        let pos = self.player.position(&self.cw);
+        let (gpu, props, agents) = (&mut *self.sh.gpu, &mut *self.sh.props, &mut *self.sh.agents);
+        let (Some((ctx, renderer, _c, _v, targets, models)), Some(canvas)) = (gpu.as_mut(), self.canvas.as_deref_mut()) else {
+            if let Some(s) = shot {
+                let _ = writeln!(self.log, "(no renderer: shot {s} not drawn)");
+            }
+            return Ok(());
+        };
+        if let Some(sub) = self.last_sub.take() {
+            ctx.device.poll(wgpu::PollType::Wait { submission_index: Some(sub), timeout: None }).map_err(|e| anyhow!("{e}"))?;
+        }
+        models.set_camera(cam.eye);
+        models.pump(ctx, renderer, self.sh.world, cam.eye)?;
+        if let (Some(p), Some(rt)) = (props.as_mut(), agents.as_mut()) {
+            p.pump(ctx, renderer, &mut models.uploads, cam.eye, Some(rt.sim_time), dt);
+            p.set_occupied_stalls(rt.occupied_stalls());
+            rt.parked = p.parked_agents(rt.lib.as_deref(), cam.eye).to_vec();
+        }
+        if let Some(rt) = agents.as_mut() {
+            rt.set_player_with_car_access(self.sh.visual, &self.player, &self.cw, self.body_visible, dt, None);
+            rt.set_traffic_obstacle(&self.player, &self.cw); // the traffic sees the player's car
+            let d = cam.forward();
+            rt.pump(ctx, renderer, [pos.x, pos.z, f64::from(d.x.atan2(d.z))], dt);
+        }
+        renderer.update(&ctx.queue, &cam);
+        let mut enc = ctx.device.create_command_encoder(&Default::default());
+        let (attach, resolve) = match &targets.msaa {
+            Some(m) => (m, Some(&canvas.srgb)),
+            None => (&canvas.srgb, None),
+        };
+        renderer.encode(&mut enc, attach, resolve, &targets.depth, None);
+        if !ov.is_empty() {
+            let ui = &mut canvas.ui;
+            ui.set_screen(eo_ui::Screen::Hud);
+            ui.photo = None;
+            ui.hud_chrome = false;
+            ui.hud.overlay = ov;
+            ui.set_time(self.steps as f64 * DT);
+            let _ = ui.prepare(&ctx.device, &ctx.queue, &mut enc, self.sh.args.width, self.sh.args.height, &eo_ui::Input::default());
+            ui.draw(&ctx.device, &mut enc, &canvas.unorm, wgpu::TextureFormat::Rgba8Unorm, None);
+        }
+        let sub = eo_render::pace::submit(&ctx.queue, [enc.finish()]);
+        if let Some(label) = shot {
+            let rgba = crate::bench::read_color(ctx, &canvas.tex)?;
+            let file = format!("{:02}-{label}.png", self.shots.len() + 1);
+            crate::bench::write_png(&self.dir.join(&file), canvas.tex.width(), canvas.tex.height(), &rgba)?;
+            self.shots.push(file.clone());
+            let texts = self.texts.join(" | ");
+            let _ = writeln!(self.log, "[{:7.2} s] SHOT {file}: overlay texts: {texts}", self.steps as f64 * DT);
+        } else {
+            self.last_sub = Some(sub);
+        }
+        Ok(())
+    }
+
+    /// Save this frame as a key frame.
+    fn shot(&mut self, label: &str) -> Result<()> {
+        self.render(Some(label))
+    }
+
+    /// The car the player drives: (x, z, yaw, forward speed, wheelbase, max steer).
+    fn car(&self) -> Option<Car> {
+        let Mode::Driving(i) = self.player.mode else { return None };
+        let v = self.player.vehicles.get(i)?;
+        let d = v.datum(&self.cw);
+        Some(Car { x: d.x, z: d.z, y: d.y, yaw: v.yaw(&self.cw), speed: v.forward_speed(&self.cw), wheelbase: v.spec.wheelbase, max_steer: v.spec.max_steer_rad, wheels: v.wheels_in_contact() })
+    }
+
+    /// Hold the brakes for `seconds`.
+    /// Stand still for `seconds`.
+    fn wait_on_foot(&mut self, seconds: f64) -> Result<()> {
+        for _ in 0..(seconds / DT) as usize {
+            self.step(StepInput::default())?;
+        }
+        Ok(())
+    }
+
+    fn wait(&mut self, seconds: f64) -> Result<()> {
+        for _ in 0..(seconds / DT) as usize {
+            self.step(StepInput { brake: 1.0, ..Default::default() })?;
+        }
+        Ok(())
+    }
+
+    fn texts_have(&self, needle: &str) -> bool {
+        self.texts.iter().any(|t| t.contains(needle))
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Car {
+    x: f64,
+    z: f64,
+    y: f64,
+    yaw: f64,
+    speed: f64,
+    wheelbase: f64,
+    max_steer: f64,
+    wheels: usize,
+}
+
+fn wrap(a: f64) -> f64 {
+    a.sin().atan2(a.cos())
+}
+
+/// The scripted driver: pure pursuit on a line with a speed plan from its
+/// bends, ending at `end_s` (a stop there, `offset_end` m right of the line),
+/// or driving on past it when `stop` is false.
+struct Pursuit {
+    s: f64,
+    end_s: f64,
+    offset: f64,
+    offset_end: f64,
+    cruise: f64,
+    lateral: f64,
+    stop: bool,
+    /// Drive the course's own lane (right of its line, where the race puts a car
+    /// back), not the line: on a divided street the line can run over the median.
+    keep_lane: bool,
+    /// Times `route.lane` for the line kept (keep_lane): a stuck driver tries another line.
+    lane_k: f64,
+}
+
+impl Pursuit {
+    fn new(route: &Route, car: &Car, end_s: f64, cruise: f64) -> Self {
+        let s = route.nearest(car.x, car.z).s;
+        Pursuit { s, end_s, offset: 0.0, offset_end: 0.0, cruise, lateral: 3.0, stop: true, keep_lane: false, lane_k: 1.0 }
+    }
+
+    fn off_at(&self, q: f64) -> f64 {
+        let t = ((q - (self.end_s - 40.0)) / 30.0).clamp(0.0, 1.0);
+        let t = t * t * (3.0 - 2.0 * t);
+        self.offset + (self.offset_end - self.offset) * t
+    }
+
+    fn plan(&self, route: &Route, s: f64) -> f64 {
+        let reach = self.cruise * self.cruise / (2.0 * 2.5) + 15.0;
+        let mut v2 = self.cruise * self.cruise;
+        let mut q = s;
+        while q <= s + reach && q < route.length {
+            let k = route.curvature(q, 8.0);
+            let bend = if k > 1e-4 { (self.lateral / k).sqrt() } else { self.cruise };
+            let vq = bend.min(self.cruise).max(4.0);
+            v2 = v2.min(vq * vq + 2.0 * 2.5 * (q - s));
+            q += 3.0;
+        }
+        if self.stop {
+            let left = (self.end_s - s).max(0.0);
+            v2 = v2.min(2.0 * 2.0 * (left - 1.0).max(0.0) + if left > 1.0 { 1.0 } else { 0.0 });
+        }
+        v2.max(0.0).sqrt()
+    }
+
+    /// The input this step; true once standing at the end.
+    fn step(&mut self, route: &Route, car: &Car) -> (StepInput, bool) {
+        self.s = route.nearest_from(car.x, car.z, self.s).s;
+        let look = (4.0 + car.speed.abs() * 0.5).clamp(6.0, 18.0);
+        let q = (self.s + look).min(route.length);
+        let q = if self.stop { q.min(self.end_s + 4.0) } else { q };
+        let p = route.at(q, if self.keep_lane { route.lane(q) * self.lane_k } else { self.off_at(q) });
+        let (dx, dz) = (p.x - car.x, p.z - car.z);
+        let ld = dx.hypot(dz).max(1.0);
+        let alpha = wrap(dx.atan2(dz) - car.yaw);
+        let delta = (2.0 * car.wheelbase * alpha.sin() / ld).atan();
+        let steer = (delta / car.max_steer.max(0.05)).clamp(-1.0, 1.0);
+        let want = self.plan(route, self.s).min(self.cruise * (1.0 - alpha.abs() / std::f64::consts::PI).max(0.3));
+        let done = self.stop && self.s >= self.end_s - 2.0 && car.speed.abs() < 0.5;
+        let dv = want - car.speed;
+        let stopping = self.stop && self.s >= self.end_s - 1.0;
+        (
+            StepInput {
+                throttle: if stopping { 0.0 } else { (dv * 0.5).clamp(0.0, 1.0) },
+                brake: if stopping { 1.0 } else { (-dv * 0.4).clamp(0.0, 1.0) },
+                steer,
+                analog_steer: true,
+                ..Default::default()
+            },
+            done,
+        )
+    }
+}
+
+// ------------------------------------------------------------------ race
+
+fn race(sim: &mut Sim) -> Result<()> {
+    use eo_race::rules::Phase;
+    use eo_race::session::Car as RaceCar;
+    let shared = sim.mode::<crate::race::Race>().ok_or_else(|| anyhow!("the race mode is off"))?.sim_shared();
+    let (route, start, finish, dax) = {
+        let g = shared.lock().unwrap_or_else(|e| e.into_inner());
+        let s = &g.session;
+        (s.course.route.clone(), s.course.start, s.course.finish, s.slot_of(RaceCar::Rival(0)))
+    };
+    let phase = || shared.lock().unwrap_or_else(|e| e.into_inner()).session.rules.phase;
+    let hud = || shared.lock().unwrap_or_else(|e| e.into_inner()).session.hud.clone();
+    let dax_s = route.nearest(dax.x, dax.z).s;
+    sim.note(&format!("course: start {start:.0} m, finish {finish:.0} m, Dax at {dax_s:.0} m ({:.0}, {:.0})", dax.x, dax.z));
+    // drive to Dax: from the line's first metres to 30 m behind his car
+    let p0 = route.at(0.0, route.lane(0.0));
+    sim.place(p0.x, p0.z, p0.heading, true)?;
+    let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+    let mut pilot = Pursuit::new(&route, &car, (dax_s - 30.0).max(5.0), 9.0);
+    pilot.offset = route.lane(0.0);
+    pilot.offset_end = pilot.offset;
+    let mut arrived = false;
+    for _ in 0..(60.0 / DT) as usize {
+        let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+        let (input, done) = pilot.step(&route, &car);
+        sim.step(input)?;
+        if done {
+            arrived = true;
+            break;
+        }
+    }
+    let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+    let to_dax = (car.x - dax.x).hypot(car.z - dax.z);
+    let dax_car = shared.lock().unwrap_or_else(|e| e.into_inner()).cars[0];
+    sim.check("drove up to Dax", arrived && to_dax < eo_race::session::NEAR_DAX_M, format!("stopped {to_dax:.1} m from Dax's slot"));
+    sim.check("Dax's car waits on his slot", dax_car.is_some(), format!("{dax_car:?}"));
+    sim.wait(0.5)?;
+    sim.shot("at-dax")?;
+    // honk twice: the offer, then accept
+    sim.key(KeyCode::KeyH);
+    sim.wait(1.0)?;
+    let offered = phase() == Phase::Offered && hud().offer;
+    sim.render(None)?;
+    let card = sim.texts_have("Race Dax for $1,000");
+    sim.check("H at Dax: the offer card", offered && card, format!("phase {:?}, card drawn {card}", phase()));
+    sim.shot("offer-card")?;
+    sim.key(KeyCode::KeyH);
+    sim.wait(0.2)?;
+    let after_accept = phase();
+    sim.check("H again: the grid", matches!(after_accept, Phase::Grid | Phase::Countdown), format!("{after_accept:?}"));
+    // the grid and the countdown: the player's foot down, the brakes hold the car
+    let mut honks = vec![];
+    let mut grid_shot = false;
+    let mut creep = 0.0f64;
+    let mut held = true;
+    let mut slot_d = f64::NAN;
+    for _ in 0..(30.0 / DT) as usize {
+        sim.step(StepInput { throttle: 1.0, ..Default::default() })?;
+        let h = hud();
+        if let Some(n) = h.honk
+            && honks.last() != Some(&n)
+        {
+            honks.push(n);
+            if !grid_shot {
+                sim.render(None)?;
+                sim.shot("grid-countdown")?;
+                grid_shot = true;
+                let g = shared.lock().unwrap_or_else(|e| e.into_inner());
+                let slot = g.session.slot_of(RaceCar::Player);
+                drop(g);
+                if let Some(c) = sim.car() {
+                    slot_d = (c.x - slot.x).hypot(c.z - slot.z);
+                }
+            }
+        }
+        if phase() == Phase::Countdown
+            && let Some(c) = sim.car()
+        {
+            if sim.steps % 6 == 0 && sim.player.vehicles.iter().any(|v| v.forward_speed(&sim.cw).abs() > 1.0) {
+                let v = sim.player.vehicles.iter().map(|v| { let d = v.datum(&sim.cw); format!("({:.1},{:.1},{:.2}) {:.1}", d.x, d.z, d.y, v.forward_speed(&sim.cw)) }).collect::<Vec<_>>().join("; ");
+                sim.note(&format!("grid: {:?} {:.2} m/s at ({:.2}, {:.2}, {:.2}) {} wheels | all cars: {v}", phase(), c.speed, c.x, c.z, c.y, c.wheels));
+            }
+            creep = creep.max(c.speed.abs());
+            held &= sim.last_input.throttle == 0.0 && sim.last_input.brake >= 1.0;
+        }
+        if phase() == Phase::Racing {
+            break;
+        }
+    }
+    sim.check("the countdown honks 3, 2, 1", honks.len() >= 3, format!("honks {honks:?}"));
+    sim.check("the player's car on its grid slot", slot_d < 3.0, format!("{slot_d:.2} m from the slot"));
+    sim.check("the grid's brakes hold the car", held, format!("full throttle asked; the car got throttle 0 and full brake on every countdown step: {held}"));
+    if creep > 1.0 {
+        sim.note(&format!("UPSTREAM the car moved {creep:.2} m/s on the grid with its brakes held: shoved by another car (the street's traffic runs into the grid; see the grid log lines)"));
+    }
+    sim.check("Go", phase() == Phase::Racing, format!("{:?}", phase()));
+    sim.render(None)?;
+    if hud().go {
+        sim.shot("go")?;
+    }
+    // the race: the scripted driver round the course to the line
+    let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+    let mut pilot = Pursuit::new(&route, &car, finish + 60.0, 21.0);
+    pilot.lateral = 4.5;
+    pilot.stop = false;
+    pilot.keep_lane = true;
+    pilot.offset = route.nearest(car.x, car.z).d;
+    pilot.offset_end = 0.0;
+    let mut mid_shot = false;
+    let mut banner_shot = false;
+    let mut rivals_seen = 0usize;
+    let mut puts_back = 0;
+    let mut stuck = 0.0;
+    let mut anchor = (car.x, car.z);
+    let t0 = sim.steps;
+    while sim.steps - t0 < (420.0 / DT) as usize {
+        let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+        if pilot.offset != 0.0 && pilot.s > route.nearest(car.x, car.z).s - 1.0 {
+            // ease to the centre over the first 80 m
+            pilot.offset *= 0.995;
+        }
+        let (mut input, _) = pilot.step(&route, &car);
+        if phase() != Phase::Racing && phase() != Phase::Banner {
+            input = StepInput { brake: 1.0, ..Default::default() };
+        }
+        sim.step(input)?;
+        let h = hud();
+        // stuck: under 3 m of headway in a row of racing seconds (a car hung on a kerb
+        // rocks, so its speed alone does not say it)
+        let here = sim.car().map_or((0.0, 0.0), |c| (c.x, c.z));
+        if phase() != Phase::Racing || (here.0 - anchor.0).hypot(here.1 - anchor.1) > 3.0 {
+            anchor = here;
+            stuck = 0.0;
+        } else {
+            stuck += DT;
+        }
+        if phase() == Phase::Racing && (sim.steps - t0) % ((10.0 / DT) as usize) == 0
+            && let Some(c) = sim.car()
+        {
+            let i = &sim.last_input;
+            sim.note(&format!("race: at ({:.0}, {:.0}) {:.1} m/s, course {:.0} m, back in {:?}, no headway {stuck:.1} s, input throttle {:.2} brake {:.2} steer {:.2}, wheels down {}", c.x, c.z, c.speed, pilot.s, h.rejoin_in, i.throttle, i.brake, i.steer, c.wheels));
+            if c.speed.abs() < 0.3 && stuck > 1.0 && !sim.shots.iter().any(|s| s.contains("race-stuck")) {
+                sim.render(None)?;
+                sim.shot("race-stuck")?;
+            }
+        }
+        let off = h.back.is_some() && h.rejoin_in.is_none() && sim.car().is_some_and(|c| c.speed.abs() < 0.5);
+        if (off || stuck > 5.0) && pilot.s < finish {
+            // off the course or stuck (a crash, a kerb): G as a player would
+            if sim.car().is_some() {
+                stuck = 0.0;
+                sim.note(&format!("G (put back): {}", if off { "off the course" } else { "no headway for 5 s" }));
+                sim.key(KeyCode::KeyG);
+                puts_back += 1;
+                // stuck again where it was: try another line past it, as a player would
+                pilot.lane_k = [1.0, 0.3, 1.6, -0.4][puts_back % 4];
+                let c = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+                pilot.s = route.nearest(c.x, c.z).s;
+            }
+        }
+        if !mid_shot && h.clock > 20.0 && sim.steps % RENDER_EVERY == 0 {
+            sim.render(None)?;
+            // (a rival's marker: its place and name, as "2nd Tobias")
+            let n = sim.texts.iter().filter(|t| t.split_once(' ').is_some_and(|(p, name)| ["st", "nd", "rd", "th"].iter().any(|o| p.ends_with(o) && p[..p.len() - 2].parse::<u32>().is_ok()) && !name.is_empty() && name != "of 8")).count();
+            rivals_seen = rivals_seen.max(n);
+            if n >= 1 || h.clock > 40.0 {
+                sim.note(&format!("mid-race: place {} of {}, clock {:.1} s, {n} rival markers on screen", h.place, h.field, h.clock));
+                sim.shot("mid-race")?;
+                mid_shot = true;
+            }
+        }
+        if h.banner.is_some() && !banner_shot {
+            sim.render(None)?;
+            sim.shot("finish-banner")?;
+            banner_shot = true;
+        }
+        if phase() == Phase::Result {
+            break;
+        }
+    }
+    sim.wait(1.5)?;
+    sim.render(None)?;
+    sim.shot("result-card")?;
+    let h = hud();
+    sim.note(&format!("result {:?}, bank {} cents, puts back (G) {puts_back}", h.result, h.bank_cents));
+    let Some(r) = h.result else {
+        sim.check("the race ends with a result card", false, format!("phase {:?} at {:.0} s race time", h.phase, h.clock));
+        return Ok(());
+    };
+    let drawn = sim.texts_have("Place") && sim.texts_have("Stake");
+    sim.check("the result card", drawn && h.phase == Phase::Result, format!("{r:?}"));
+    sim.check("a place in the field", (1..=h.field).contains(&r.place), format!("{} of {}", r.place, h.field));
+    sim.check("the stake follows the winner", r.stake_cents == if r.winner == eo_race::rules::Who::Player { eo_race::rules::STAKE_CENTS } else { -eo_race::rules::STAKE_CENTS }, format!("stake {} cents, winner {:?}", r.stake_cents, r.winner));
+    let want = r.stake_cents + r.purse_cents + r.stunt_cents;
+    sim.check("the bank moves by stake + purse + air time", h.bank_cents == want && h.bank_cents != 0, format!("bank {} cents, stake {} + purse {} + air {}", h.bank_cents, r.stake_cents, r.purse_cents, r.stunt_cents));
+    sim.check("the player finished on the line", r.how == eo_race::rules::How::Line, format!("{:?}", r.how));
+    sim.numbers = format!("time {} place {}/{} bank {} (stake {}, purse {})", eo_race::course::race_clock(r.seconds), r.place, h.field, money(h.bank_cents), money(r.stake_cents), money(r.purse_cents));
+    let _ = rivals_seen;
+    Ok(())
+}
+
+fn money(c: i64) -> String {
+    format!("{}${}.{:02}", if c < 0 { "-" } else { "" }, c.abs() / 100, c.abs() % 100)
+}
+
+/// A start for the cab evals: the opening course's line `s` metres along (The Embarcadero).
+fn embarcadero(sim: &mut Sim, s: f64) -> Result<Route> {
+    let shared = sim.mode::<crate::race::Race>().ok_or_else(|| anyhow!("the race mode is off"))?.sim_shared();
+    let route = shared.lock().unwrap_or_else(|e| e.into_inner()).session.course.route.clone();
+    let s = s.min(route.length - 50.0);
+    let p = route.at(s, route.lane(s));
+    sim.place(p.x, p.z, p.heading, true)?;
+    Ok(route)
+}
+
+// ------------------------------------------------------------------ fares
+
+type FareNow = Option<(Route, eo_fares::journey::Fare, eo_fares::lively::Rider, f64)>;
+
+fn fare_now(sim: &mut Sim) -> FareNow {
+    sim.mode::<crate::fares::Fares>().and_then(|f| f.sim_trip().map(|(r, fare, rider, s)| (r.clone(), fare.clone(), rider, s)))
+}
+
+fn fare_money(sim: &mut Sim) -> (i64, u32, bool, Option<(i64, i64, i64)>) {
+    sim.mode::<crate::fares::Fares>().map_or((0, 0, false, None), |f| f.sim_money())
+}
+
+/// U, until a fare is booked (the dispatch thread); drives on and asks again on a street with none.
+fn book(sim: &mut Sim, line: &Route) -> Result<bool> {
+    for attempt in 0..4 {
+        sim.key(KeyCode::KeyU);
+        let t = Instant::now();
+        while t.elapsed().as_secs_f64() < 60.0 {
+            sim.step(StepInput { brake: 1.0, ..Default::default() })?;
+            if fare_now(sim).is_some() {
+                return Ok(true);
+            }
+            if sim.texts_have("No fare on this street") {
+                break;
+            }
+        }
+        sim.note(&format!("no fare (attempt {attempt}): drive on 150 m"));
+        let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+        let s = line.nearest(car.x, car.z).s;
+        let mut p = Pursuit::new(line, &car, s + 150.0, 10.0);
+        p.offset = line.lane(s);
+        p.offset_end = p.offset;
+        for _ in 0..(40.0 / DT) as usize {
+            let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+            let (i, done) = p.step(line, &car);
+            sim.step(i)?;
+            if done {
+                break;
+            }
+        }
+    }
+    Ok(false)
+}
+
+/// Drive the fare's line to its current stop and stand there until the phase changes.
+fn drive_to_stop(sim: &mut Sim, label: &str, shots: &mut dyn FnMut(&mut Sim, f64) -> Result<()>) -> Result<bool> {
+    use eo_fares::journey::Phase;
+    let Some((route, fare, ..)) = fare_now(sim) else { return Ok(false) };
+    let phase = fare.phase;
+    let Some(stop) = fare.target() else { return Ok(false) };
+    let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+    let mut p = Pursuit::new(&route, &car, stop.s, 12.0);
+    p.s = fare_now(sim).map_or(p.s, |f| f.3);
+    let centre = route.at(stop.s, 0.0);
+    let (rx, rz) = centre.right();
+    let kerb = (stop.x - centre.x) * rx + (stop.z - centre.z) * rz;
+    // stop a metre in from the kerb point (inside the stop box, clear of the parked cars)
+    p.offset_end = (kerb.abs() - 1.0).max(1.0).copysign(kerb);
+    p.offset = route.lane(p.s).min(p.offset_end.abs()).copysign(p.offset_end);
+    sim.note(&format!("{label}: the stop {:.0} m along the line, {:.1} m right of its middle", stop.s - p.s, p.offset_end));
+    let t0 = sim.steps;
+    let (mut best_left, mut best_at) = (f64::MAX, sim.steps);
+    while sim.steps - t0 < (300.0 / DT) as usize {
+        let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+        let (input, _) = p.step(&route, &car);
+        sim.step(input)?;
+        let left = stop.s - p.s;
+        // no way on for 60 s (the traffic restarted twice and more): give up
+        if left < best_left - 1.0 {
+            best_left = left;
+            best_at = sim.steps;
+        } else if (sim.steps - best_at) as f64 * DT > 60.0 {
+            sim.render(None)?;
+            sim.shot(&format!("{}-stuck", label.replace(' ', "-")))?;
+            sim.note(&format!("{label}: no way on for 60 s, {left:.0} m from the stop"));
+            return Ok(false);
+        }
+        if (sim.steps - t0) % ((10.0 / DT) as usize) == 0
+            && let Some(f) = fare_now(sim)
+        {
+            sim.note(&format!("{label}: {left:.0} m to the stop, {:.1} m/s, at ({:.0}, {:.0}); fare {:?}, rider {:?}, hold {:.1} s, {:.0} s left", car.speed, car.x, car.z, f.1.phase, f.2, f.1.hold, f.1.left));
+        }
+        shots(sim, left)?;
+        match fare_now(sim) {
+            Some(f) if f.1.phase == phase => {}
+            _ => return Ok(true),
+        }
+        if fare_now(sim).is_some_and(|f| f.1.phase == Phase::Expired) {
+            return Ok(false);
+        }
+    }
+    Ok(false)
+}
+
+fn fare(sim: &mut Sim) -> Result<()> {
+    use eo_fares::journey::Phase;
+    // the Sunset's flat, quiet grid (The Embarcadero's and Lombard Street's traffic can
+    // stand still for minutes, and Russian Hill's 30 % grades stop a car from standing)
+    on_street(sim, 37.7590, -122.4870)?;
+    sim.unjam_after = 25.0;
+    let line = street_line(sim)?;
+    let booked = book(sim, &line)?;
+    sim.check("U books a fare", booked, "");
+    if !booked {
+        return Ok(());
+    }
+    sim.render(None)?;
+    let (route, f, ..) = fare_now(sim).ok_or_else(|| anyhow!("no fare"))?;
+    let trip_m = f.drop.s - f.pickup.s;
+    sim.note(&format!("fare: pickup at {:.0} m, drop at {:.0} m on a {:.0} m line, quote {} cents, {:.0} s allowed", f.pickup.s, f.drop.s, route.length, f.quote_cents, f.allowance));
+    sim.check("the fare card is drawn", sim.texts_have("Pick up at the kerb") || sim.texts_have("PICK-UP"), sim.texts.join(" | "));
+    sim.shot("fare-offer")?;
+    let mut pickup_shot = false;
+    let to_pickup = drive_to_stop(sim, "to the pick-up", &mut |sim, left| {
+        if !pickup_shot && left < 40.0 && sim.steps % RENDER_EVERY == 0 {
+            sim.render(None)?;
+            if sim.texts_have("PICK-UP") {
+                sim.shot("pickup-marker")?;
+                pickup_shot = true;
+            }
+        }
+        Ok(())
+    })?;
+    let now = fare_now(sim);
+    sim.check("the passenger boards at the pick-up", to_pickup && now.as_ref().is_some_and(|f| f.1.phase == Phase::Drop), format!("{:?}", now.as_ref().map(|f| (f.1.phase, f.2))));
+    if now.is_none_or(|f| f.1.phase != Phase::Drop) {
+        return Ok(());
+    }
+    let mut meter_shot = false;
+    let to_drop = drive_to_stop(sim, "to the drop-off", &mut |sim, left| {
+        if !meter_shot && left < (trip_m * 0.5).max(60.0) && sim.steps % RENDER_EVERY == 0 {
+            sim.render(None)?;
+            sim.shot("meter-running")?;
+            meter_shot = true;
+        }
+        Ok(())
+    })?;
+    // the hop-out and the pay card
+    let mut paid = None;
+    for _ in 0..(6.0 / DT) as usize {
+        sim.step(StepInput { brake: 1.0, ..Default::default() })?;
+        let (_, _, _, card) = fare_money(sim);
+        if card.is_some() {
+            sim.wait(0.5)?;
+            sim.render(None)?;
+            sim.shot("payout")?;
+            paid = card;
+            break;
+        }
+    }
+    let metres = fare_now(sim).map_or(f64::NAN, |f| f.1.metres);
+    let (cents, rides, _, _) = fare_money(sim);
+    let depleted = fare_now(sim).is_some_and(|f| f.1.depleted);
+    sim.check("the drop-off completes the fare (at the drop, not run out)", to_drop && !depleted, format!("reached the drop {to_drop}, ran out {depleted}"));
+    sim.check("the pay card", paid.is_some_and(|p| p.0 > 0) && sim.texts_have("PAID"), format!("{paid:?}"));
+    sim.check("the shift's money and rides", rides == 1 && cents > 0, format!("{rides} rides, {cents} cents"));
+    let (total, fare_c, tip) = paid.unwrap_or_default();
+    sim.numbers = format!("trip {trip_m:.0} m (metered {metres:.0} m), paid {} (fare {} + tip {})", money(total), money(fare_c), money(tip));
+    Ok(())
+}
+
+fn ride_along(sim: &mut Sim) -> Result<()> {
+    use eo_fares::journey::Phase;
+    on_street(sim, 37.7880, -122.4200)?;
+    sim.unjam_after = 25.0;
+    sim.key(KeyCode::KeyI);
+    let mut offer_shot = false;
+    let mut drive_shot = false;
+    let mut paid = None;
+    let mut traffic_max = 0usize;
+    let mut drop_started = None;
+    let mut trip_m = 0.0;
+    let mut moved = 0.0f64;
+    let mut last = sim.car().map(|c| (c.x, c.z));
+    let t0 = sim.steps;
+    while sim.steps - t0 < (360.0 / DT) as usize {
+        sim.step(StepInput::default())?;
+        if let (Some(c), Some(l)) = (sim.car(), last) {
+            moved += (c.x - l.0).hypot(c.z - l.1);
+            last = Some((c.x, c.z));
+        }
+        let now = fare_now(sim);
+        if let Some(f) = &now
+            && (sim.steps - t0) % ((10.0 / DT) as usize) == 0
+        {
+            sim.note(&format!("ride along: {:?} rider {:?}, {:.0} m metered, {:.0} s left, {:.0} s overdue, damage {} cents ({:?}), quote {} cents", f.1.phase, f.2, f.1.metres, f.1.left, f.1.overdue, f.1.damage_cents, f.1.last_fault, f.1.quote_cents));
+        }
+        if !offer_shot && now.is_some() {
+            sim.render(None)?;
+            sim.shot("ride-along-booked")?;
+            offer_shot = true;
+            if let Some(f) = &now {
+                trip_m = f.1.drop.s - f.1.pickup.s;
+            }
+        }
+        if let Some(f) = &now
+            && f.1.phase == Phase::Drop
+        {
+            let started = *drop_started.get_or_insert(sim.steps);
+            if !drive_shot && (sim.steps - started) as f64 * DT > 12.0 && sim.steps % RENDER_EVERY == 0 {
+                sim.render(None)?;
+                if let Some(rt) = sim.sh.agents.as_ref() {
+                    let me = sim.player.position(&sim.cw);
+                    traffic_max = rt.snapshot().iter().filter(|a| a.speed.abs() > 0.5 && (f64::from(a.pos[0]) - me.x).hypot(f64::from(a.pos[2]) - me.z) < 120.0).count();
+                }
+                sim.note(&format!("driving itself: {traffic_max} moving agents within 120 m"));
+                sim.shot("ride-along-driving")?;
+                drive_shot = true;
+            }
+        }
+        let (_, rides, _, card) = fare_money(sim);
+        if card.is_some() && paid.is_none() {
+            sim.wait(0.5)?;
+            sim.render(None)?;
+            sim.shot("ride-along-paid")?;
+            paid = card;
+        }
+        if rides >= 1 && paid.is_some() {
+            break;
+        }
+    }
+    let (cents, rides, on, _) = fare_money(sim);
+    sim.check("Ride Along books and drives a fare to its pay", rides >= 1 && cents > 0 && paid.is_some(), format!("{rides} rides, {cents} cents, card {paid:?}"));
+    sim.check("the cab drove itself", moved > 200.0, format!("{moved:.0} m driven"));
+    sim.check("among traffic", sim.sh.agents.is_none() || traffic_max > 0, format!("{traffic_max} moving agents near the cab"));
+    if on {
+        sim.key(KeyCode::KeyI);
+    }
+    let (total, ..) = paid.unwrap_or_default();
+    sim.numbers = format!("trip {trip_m:.0} m, driven {moved:.0} m, paid {}", money(total));
+    Ok(())
+}
+
+// ------------------------------------------------------------------ the city map
+
+type MapState = (bool, Option<eo_ui::map::CityView>, Vec<([f32; 4], &'static str)>, Option<(f64, f64, String)>, Option<f64>, bool, Option<String>);
+
+fn map_state(sim: &mut Sim) -> MapState {
+    sim.mode::<crate::citymap::CityMap>().map(|m| m.sim_state()).unwrap_or((false, None, vec![], None, None, false, None))
+}
+
+/// With the map open: click the street at (x, z), and check the waypoint and the way.
+fn set_waypoint(sim: &mut Sim, x: f64, z: f64) -> Result<Option<(f64, f64, String)>> {
+    sim.render(None)?;
+    let (open, view, ..) = map_state(sim);
+    let view = view.ok_or_else(|| anyhow!("the map has no view (open {open})"))?;
+    let [px, py] = view.to_screen(x as f32, z as f32);
+    sim.click(px, py);
+    sim.step(StepInput { brake: 1.0, ..Default::default() })?;
+    sim.render(None)?;
+    Ok(map_state(sim).3)
+}
+
+fn press(sim: &mut Sim, label: &str) -> Result<bool> {
+    sim.render(None)?;
+    let (_, _, buttons, ..) = map_state(sim);
+    let Some((r, _)) = buttons.iter().find(|(_, l)| *l == label) else { return Ok(false) };
+    sim.click(r[0] + r[2] * 0.5, r[1] + r[3] * 0.5);
+    Ok(true)
+}
+
+/// A straight line ahead of the car (to drive on to the next street when no fare is offered).
+fn street_line(sim: &mut Sim) -> Result<Route> {
+    let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+    let (fx, fz) = (car.yaw.sin(), car.yaw.cos());
+    let pts: Vec<[f64; 2]> = (0..=40).map(|k| [car.x + fx * k as f64 * 20.0, car.z + fz * k as f64 * 20.0]).collect();
+    Ok(Route::new(&pts, &[12.0; 40], &[0; 40], vec!["ahead".into()]))
+}
+
+/// The car on the street nearest a place, in its right-hand lane facing along it.
+fn on_street(sim: &mut Sim, lat: f64, lon: f64) -> Result<()> {
+    let [x, z] = eo_data::geo::GeoFrame::of_city(&sim.sh.world.city.meta).plan_xz(lat, lon);
+    let (_, h, side) = sim.mode::<crate::citymap::CityMap>().and_then(|m| m.sim_street_at(x, z, 200.0)).ok_or_else(|| anyhow!("no street near {lat}, {lon}"))?;
+    let (rx, rz) = (-h.cos(), h.sin());
+    let keep = crate::citymap::drive::KEEP_RIGHT_MAX_M;
+    let (sx, sz) = (x - rx * side + rx * keep, z - rz * side + rz * keep);
+    sim.place(sx, sz, h, true)
+}
+
+fn city_map(sim: &mut Sim) -> Result<()> {
+    // the Marina's flat grid (see `fare`; on the Sunset's grid a queue at 31st Avenue
+    // stood still through every traffic restart)
+    on_street(sim, 37.8020, -122.4370)?;
+    sim.unjam_after = 25.0;
+    let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+    let (fx, fz) = (car.yaw.sin(), car.yaw.cos());
+    let (rx, rz) = (-fz, fx);
+    sim.key(KeyCode::KeyL);
+    sim.step(StepInput { brake: 1.0, ..Default::default() })?;
+    let (open, ..) = map_state(sim);
+    sim.check("L opens the map", open, "");
+    // a waypoint some blocks into the city: 250 m ahead and 300 m right
+    let target = (car.x + fx * 250.0 + rx * 300.0, car.z + fz * 250.0 + rz * 300.0);
+    let wp = set_waypoint(sim, target.0, target.1)?;
+    let (_, _, _, _, way, ..) = map_state(sim);
+    sim.check("a click sets a waypoint with a way by road", wp.is_some() && way.is_some(), format!("{wp:?}, way {way:?} m"));
+    sim.shot("map-route")?;
+    let Some((wx, wz, street)) = wp else { return Ok(()) };
+    let way_m = way.unwrap_or(f64::NAN);
+    let pressed = press(sim, "Drive there")?;
+    sim.step(StepInput::default())?;
+    let (open, _, _, _, _, driving_itself, note) = map_state(sim);
+    sim.check("Drive there closes the map and drives", pressed && !open && driving_itself, format!("note {note:?}"));
+    let mut hud_shot = false;
+    let mut turn_seen = false;
+    let mut arrived_note = false;
+    let t0 = sim.steps;
+    while sim.steps - t0 < (240.0 / DT) as usize {
+        sim.step(StepInput::default())?;
+        if sim.steps % RENDER_EVERY == 0 {
+            turn_seen |= sim.texts.iter().any(|t| t.starts_with("Turn "));
+            if !hud_shot && (sim.texts.iter().any(|t| t.starts_with("Turn ")) || (sim.steps - t0) as f64 * DT > 10.0) {
+                sim.shot("drive-there-hud")?;
+                hud_shot = true;
+            }
+        }
+        if (sim.steps - t0) % ((20.0 / DT) as usize) == 0
+            && let Some(c) = sim.car()
+        {
+            let (fx, fz) = (c.yaw.sin(), c.yaw.cos());
+            let lead = sim.sh.agents.as_ref().and_then(|rt| {
+                rt.snapshot()
+                    .iter()
+                    .map(|a| (f64::from(a.pos[0]) - c.x, f64::from(a.pos[2]) - c.z, a.speed))
+                    .filter(|(dx, dz, _)| dx * fx + dz * fz > 0.0 && (dx * fz - dz * fx).abs() < 2.5)
+                    .min_by(|a, b| a.0.hypot(a.1).total_cmp(&b.0.hypot(b.1)))
+                    .map(|(dx, dz, v)| (dx.hypot(dz), v))
+            });
+            let (_, _, _, _, left, ..) = map_state(sim);
+            let i = &sim.last_input;
+            sim.note(&format!("drive: at ({:.0}, {:.0}) {:.1} m/s, way left {left:?}, nearest car ahead {lead:?}, input throttle {:.2} brake {:.2} steer {:.2}", c.x, c.z, c.speed, i.throttle, i.brake, i.steer));
+            if c.speed.abs() < 0.3 && !sim.shots.iter().any(|s| s.contains("drive-stalled")) && sim.steps - t0 > (5.0 / DT) as usize {
+                sim.render(None)?;
+                sim.shot("drive-stalled")?;
+            }
+        }
+        let (_, _, _, _, _, d, note) = map_state(sim);
+        arrived_note |= note.as_deref() == Some("Arrived");
+        if !d {
+            break;
+        }
+    }
+    sim.wait(1.0)?;
+    let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+    let off = (car.x - wx).hypot(car.z - wz);
+    sim.render(None)?;
+    sim.shot("arrived")?;
+    sim.check("the car drives itself to the waypoint and stops", arrived_note && off < 15.0 && car.speed.abs() < 1.0, format!("note Arrived {arrived_note}, {off:.1} m from the waypoint on {street}, {:.2} m/s", car.speed));
+    sim.check("the HUD gives the next turn", turn_seen, "");
+    // a far waypoint, and Jump there
+    sim.key(KeyCode::KeyL);
+    sim.step(StepInput { brake: 1.0, ..Default::default() })?;
+    let target = (car.x - fx * 300.0 + rx * 900.0, car.z - fz * 300.0 + rz * 900.0);
+    let wp2 = set_waypoint(sim, target.0, target.1)?;
+    sim.shot("map-second-waypoint")?;
+    let Some((jx, jz, jstreet)) = wp2 else {
+        sim.check("a second waypoint", false, "none");
+        return Ok(());
+    };
+    let pressed = press(sim, "Jump there")?;
+    sim.step(StepInput { brake: 1.0, ..Default::default() })?;
+    let (open, _, _, _, _, _, note) = map_state(sim);
+    sim.check("Jump there closes the map", pressed && !open, format!("note {note:?}"));
+    sim.settle()?;
+    sim.wait(2.0)?;
+    sim.render(None)?;
+    sim.shot("after-jump")?;
+    let car = sim.car().ok_or_else(|| anyhow!("not driving after the jump"))?;
+    let landed = (car.x - jx).hypot(car.z - jz);
+    let street_at = sim.mode::<crate::citymap::CityMap>().and_then(|m| m.sim_street_at(car.x, car.z, 30.0));
+    // (`side`: right of the street's middle along the car's way)
+    let (on_street, along, side) = street_at.map_or((f64::NAN, f64::NAN, f64::NAN), |(d, h, side)| {
+        let a = wrap(car.yaw - h).abs();
+        let side = if a < std::f64::consts::FRAC_PI_2 { side } else { -side };
+        (d, a.min(std::f64::consts::PI - a).to_degrees(), side)
+    });
+    let ground = sim.cw.surface_y(car.x, car.z);
+    sim.check("the jump lands by the waypoint", landed < 30.0, format!("{landed:.1} m from it ({jstreet})"));
+    sim.check("on a street, facing along it", on_street < 6.0 && along < 15.0, format!("{on_street:.1} m from the street line, {along:.1} deg off its heading"));
+    sim.check("in the right-hand lane, not across the middle", side > 1.0 && side < 5.0, format!("{side:.1} m right of the street's middle"));
+    sim.check("on its wheels on the road, standing", car.wheels == 4 && (car.y - ground).abs() < 1.0 && car.speed.abs() < 1.0, format!("{} wheels down, {:.2} m over the road, {:.2} m/s", car.wheels, car.y - ground, car.speed));
+    sim.numbers = format!("drive {way_m:.0} m, stopped {off:.1} m from the waypoint; jump landed {landed:.1} m from it, {side:.1} m right of the middle, {along:.0} deg off the street");
+    Ok(())
+}
+
+// ------------------------------------------------------------------ Bay FM
+
+fn bay_fm(sim: &mut Sim) -> Result<()> {
+    let line = embarcadero(sim, 1100.0)?;
+    sim.wait(1.0)?;
+    let card = |sim: &mut Sim| sim.mode::<crate::bayfm::BayFm>().map(|b| b.sim_card()).unwrap_or_default();
+    let (shown0, ..) = card(sim);
+    sim.note(&format!("radio off: card shown {shown0}"));
+    let mut heads: Vec<String> = vec![];
+    for k in 0..8 {
+        sim.key(KeyCode::KeyM);
+        sim.wait(0.5)?;
+        sim.render(None)?;
+        let (shown, head, lines) = card(sim);
+        let label = sim.audio.as_ref().and_then(|a| a.radio_label()).unwrap_or("none").to_string();
+        sim.note(&format!("M #{}: radio {label}; card shown {shown}: {head} / {}", k + 1, lines.join(" / ")));
+        if label == "Off" {
+            sim.check("M past the last station turns the radio off", !shown || head.contains("City guide"), format!("card shown {shown}: {head}"));
+            break;
+        }
+        sim.check(&format!("station {} card", k + 1), shown && head.contains(&label) && !lines.is_empty(), format!("{head} / {}", lines.join(" / ")));
+        if k < 3 {
+            sim.shot(&format!("station-{}", k + 1))?;
+        }
+        heads.push(head);
+    }
+    let distinct = heads.iter().collect::<std::collections::HashSet<_>>().len();
+    sim.check("M cycles the stations, each card its own", heads.len() >= 2 && distinct == heads.len(), format!("{heads:?}"));
+    // the first station again, and a drive past the Ferry Building: the guide's caption
+    sim.key(KeyCode::KeyM);
+    let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+    let s = line.nearest(car.x, car.z).s;
+    let mut p = Pursuit::new(&line, &car, (s + 700.0).min(line.length - 5.0), 11.0);
+    p.offset = line.lane(s);
+    p.offset_end = p.offset;
+    let mut caption = None;
+    for _ in 0..(90.0 / DT) as usize {
+        let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+        let (i, done) = p.step(&line, &car);
+        sim.step(i)?;
+        let (_, _, lines) = card(sim);
+        if caption.is_none() && lines.first().is_some_and(|l| l.starts_with("DJ \u{b7} ")) {
+            sim.render(None)?;
+            sim.shot("dj-caption")?;
+            caption = Some(lines.join(" "));
+        }
+        if done {
+            break;
+        }
+    }
+    sim.note(&format!("guide caption on the drive: {caption:?}"));
+    let pack = (eo_data::external::Set { env: "EO_RADIO_ROOT", dir: "radio" }).root().is_some_and(|d| d.is_dir());
+    sim.note(&format!("music: the car radio pack is {} (no DJ voice ships; silence expected without the pack)", if pack { "here" } else { "absent: the radio is silent" }));
+    sim.numbers = format!("{} stations cycled, guide caption {}, music pack {}", heads.len(), if caption.is_some() { "shown" } else { "not reached" }, if pack { "present" } else { "absent (silent)" });
+    Ok(())
+}
+
+// ------------------------------------------------------------------ the solids
+
+/// The terrain slope (degrees) at (x, z) and its uphill direction.
+fn slope_at(cw: &CollisionWorld, x: f64, z: f64, h: f64) -> (f64, [f64; 2]) {
+    let g = &cw.ground;
+    let gx = (g.ground_y(x + h, z) - g.ground_y(x - h, z)) / (2.0 * h);
+    let gz = (g.ground_y(x, z + h) - g.ground_y(x, z - h)) / (2.0 * h);
+    let m = gx.hypot(gz);
+    (m.atan().to_degrees(), if m > 0.0 { [gx / m, gz / m] } else { [0.0, 0.0] })
+}
+
+fn near_building(world: &World, x: f64, z: f64, reach: f64) -> bool {
+    world.city.buildings.iter().any(|b| {
+        if !b.ring.iter().any(|p| (f64::from(p[0]) - x).hypot(f64::from(p[1]) - z) < reach + 80.0) {
+            return false;
+        }
+        let ring: Vec<[f64; 2]> = b.ring.iter().map(|p| [f64::from(p[0]), f64::from(p[1])]).collect();
+        eo_player::world::point_in_ring(x, z, &ring) || eo_player::world::distance_to_ring(x, z, &ring) < reach
+    })
+}
+
+/// How far (m) past a rock's near face along `dir` the point `p` is.
+fn past_face(rock: &eo_player::rock_contact::RockSolid, dir: [f64; 2], p: DVec3) -> f64 {
+    let face = rock.hull_points().iter().map(|q| q.x * dir[0] + q.z * dir[1]).fold(f64::MAX, f64::min);
+    (p.x - rock.pos.x) * dir[0] + (p.z - rock.pos.z) * dir[1] - face
+}
+
+/// The drawn hill rock's solid blocks on the hills, each with the steepest
+/// grade over `run` m of approach from the side that grade is least.
+fn find_rocks(sim: &mut Sim, run: f64) -> Vec<(eo_player::rock_contact::RockSolid, [f64; 2], f64)> {
+    let Some(veg) = sim.sh.props.as_ref().and_then(|p| p.veg_ground()).cloned() else { return vec![] };
+    let geo = eo_data::geo::GeoFrame::of_city(&sim.sh.world.city.meta);
+    let t = eo_street::STREET_TILE_M;
+    let mut out = vec![];
+    // Bernal Heights, Twin Peaks, Corona Heights, Mount Davidson, Tank Hill
+    for (lat, lon) in [(37.7432, -122.4144), (37.7544, -122.4477), (37.7652, -122.4390), (37.7383, -122.4535), (37.7598, -122.4473)] {
+        let [cx, cz] = geo.plan_xz(lat, lon);
+        sim.cw.load_blocking(DVec3::new(cx, 0.0, cz), eo_player::world::LOAD_RADIUS_M);
+        let (kx, kz) = ((cx / t).floor() as i32, (cz / t).floor() as i32);
+        for dz in -3..=3 {
+            for dx in -3..=3 {
+                for r in crate::props::rock_solids::plant_tile(&veg, (kx + dx, kz + dz)) {
+                    // only blocks standing well clear of the ground: the walker's step and a
+                    // car's wheels go over the low ones, by design
+                    let top = r.hull_points().iter().map(|q| q.y).fold(f64::MIN, f64::max) + r.pos.y;
+                    let bottom = r.hull_points().iter().map(|q| q.y).fold(f64::MAX, f64::min) + r.pos.y;
+                    let ground = sim.cw.ground.ground_y(r.pos.x, r.pos.z);
+                    if top - ground < 1.2 {
+                        continue;
+                    }
+                    // and sitting on the ground, so the block (not the hill under it) is what stops you
+                    if bottom - ground > 0.3 {
+                        continue;
+                    }
+                    // the gentlest of 8 approaches
+                    let best = (0..8)
+                        .map(|k| {
+                            let a = k as f64 * std::f64::consts::FRAC_PI_4;
+                            let dir = [a.sin(), a.cos()];
+                            let ext = r.scale[0].max(r.scale[2]);
+                            let mut worst: f64 = 0.0;
+                            let mut d = ext * 0.6 + 1.0;
+                            while d < ext * 0.6 + run {
+                                let (x, z) = (r.pos.x - dir[0] * d, r.pos.z - dir[1] * d);
+                                let (a, b) = (sim.cw.ground.ground_y(x, z), sim.cw.ground.ground_y(x - dir[0] * 2.0, z - dir[1] * 2.0));
+                                worst = worst.max(((a - b) / 2.0).atan().to_degrees().abs());
+                                d += 2.0;
+                            }
+                            (dir, worst)
+                        })
+                        .min_by(|a, b| a.1.total_cmp(&b.1));
+                    if let Some((dir, worst)) = best {
+                        out.push((r, dir, worst));
+                    }
+                }
+            }
+        }
+    }
+    out.sort_by(|a, b| a.2.total_cmp(&b.2));
+    out
+}
+
+fn solids(sim: &mut Sim) -> Result<()> {
+    use eo_player::tuning::capsule;
+    let mut results = vec![];
+    // 1. the hill rock on foot: a real block, walked at from its gentlest side
+    let world = sim.sh.world;
+    let geo = eo_data::geo::GeoFrame::of_city(&world.city.meta);
+    let [bx, bz] = geo.plan_xz(37.7432, -122.4144);
+    sim.place(bx, bz, 0.0, false)?;
+    let rocks = find_rocks(sim, 12.0);
+    sim.note(&format!("{} solid hill rock blocks found on five hills", rocks.len()));
+    let walkable = rocks.iter().find(|r| r.2 < 20.0 && !near_building(world, r.0.pos.x, r.0.pos.z, 10.0)).cloned();
+    match walkable {
+        Some((rock, dir, grade)) => {
+            let ext = rock.scale[0].max(rock.scale[2]);
+            let d0 = ext * 0.6 + 9.0;
+            let (x0, z0) = (rock.pos.x - dir[0] * d0, rock.pos.z - dir[1] * d0);
+            let yaw = dir[0].atan2(dir[1]);
+            sim.place(x0, z0, yaw, false)?;
+            let top = rock.hull_points().iter().map(|q| q.y).fold(f64::MIN, f64::max) + rock.pos.y - sim.cw.ground.ground_y(rock.pos.x, rock.pos.z);
+            sim.note(&format!("rock {:.1} m across, {top:.1} m over the ground, at ({:.0}, {:.0}), approach grade {grade:.0} deg", ext, rock.pos.x, rock.pos.z));
+            sim.wait_on_foot(1.0)?; // (the rock tiles' solids come from a worker thread)
+            sim.note(&format!("rock solids: {} resident, collision on {}; the block's base y {:.2}, the ground there {:.2}, the feet {:.2}", sim.rocks.resident(), eo_player::rock_contact::enabled(), rock.pos.y, sim.cw.ground.ground_y(rock.pos.x, rock.pos.z), sim.player.character.feet().y));
+            let mut furthest = f64::MIN;
+            for k in 0..(6.0 / DT) as usize {
+                sim.player.yaw = yaw;
+                sim.step(StepInput { move_y: 1.0, sprint: true, ..Default::default() })?;
+                furthest = furthest.max(past_face(&rock, dir, sim.player.character.feet()));
+                if k % ((1.0 / DT) as usize) == 0 {
+                    let f = sim.player.character.feet();
+                    let across = (f.x - rock.pos.x) * dir[1] - (f.z - rock.pos.z) * dir[0];
+                    sim.note(&format!("rock walk: {:+.2} m past the face, {across:+.2} m to the side of its middle", past_face(&rock, dir, f)));
+                }
+                if k == (3.5 / DT) as usize {
+                    sim.render(None)?;
+                    sim.shot("walk-into-hill-rock")?;
+                }
+            }
+            sim.check("on foot: stopped by a hill rock block", furthest < 0.05, format!("the feet got {furthest:.2} m past its face"));
+            results.push(format!("rock walk {furthest:+.2} m"));
+        }
+        None => sim.check("on foot: stopped by a hill rock block", false, "no solid hill rock block with a walkable approach found"),
+    }
+    // 2. a slope too steep to stand on
+    let limit = capsule::MIN_SLIDE_DEGREES;
+    let m = world.elevation.meta.clone();
+    let mut best: Option<(f64, f64, f64, [f64; 2])> = None;
+    for j in (2..m.height - 2).step_by(3) {
+        for i in (2..m.width - 2).step_by(3) {
+            let (x, z) = (m.origin_x + (i as f64 + 0.5) * m.cell_size, m.origin_z + (j as f64 + 0.5) * m.cell_size);
+            if world.elevation.ground(x, z) < 5.0 {
+                continue;
+            }
+            let (deg, up) = slope_at(&sim.cw, x, z, 4.0);
+            // a real hill slope, not a cliff or a data seam: the one nearest limit + 15 deg
+            let aim = limit + 15.0;
+            if (limit + 8.0..=limit + 30.0).contains(&deg) && best.is_none_or(|b| (deg - aim).abs() < (b.0 - aim).abs()) && !near_building(world, x, z, 12.0) {
+                best = Some((deg, x, z, up));
+            }
+        }
+    }
+    match best {
+        Some((deg, x, z, up)) => {
+            let (sx, sz) = (x - up[0] * 6.0, z - up[1] * 6.0);
+            let yaw = up[0].atan2(up[1]);
+            sim.place(sx, sz, yaw, false)?;
+            sim.note(&format!("slope {deg:.0} deg at ({x:.0}, {z:.0}), ground {:.1} m", sim.cw.ground.ground_y(x, z)));
+            let mut trail = sim.player.character.feet();
+            let start = trail;
+            let mut steepest: f64 = 0.0;
+            for k in 0..(8.0 / DT) as usize {
+                sim.player.yaw = yaw;
+                sim.step(StepInput { move_y: 1.0, sprint: true, ..Default::default() })?;
+                let f = sim.player.character.feet();
+                let run = (f.x - trail.x).hypot(f.z - trail.z);
+                if run >= 2.0 {
+                    if sim.player.character.grounded {
+                        steepest = steepest.max((f.y - trail.y).atan2(run).to_degrees());
+                    }
+                    trail = f;
+                }
+                if k == (4.0 / DT) as usize {
+                    sim.render(None)?;
+                    sim.shot("sprint-up-steep-slope")?;
+                }
+            }
+            let gained = sim.player.character.feet().y - start.y;
+            sim.check("on foot: no climbing a slope too steep to stand on", steepest <= limit + 5.0, format!("a {deg:.0} deg slope: climbed at most {steepest:.0} deg (limit {limit:.0}), gained {gained:.1} m"));
+            results.push(format!("slope {deg:.0} deg climbed {steepest:.0} deg"));
+        }
+        None => sim.check("on foot: no climbing a slope too steep to stand on", false, "no slope steeper than the limit found"),
+    }
+    // 3. a parked car (a props parked car, solid as the window makes it)
+    // residential streets: Pacific Heights, the Marina, the Inner Richmond, Noe Valley, Battery Street
+    let mut parked = vec![];
+    for (lat, lon) in [(37.7915, -122.4330), (37.8010, -122.4370), (37.7800, -122.4640), (37.7500, -122.4330), (37.7990, -122.4010)] {
+        let [px, pz] = geo.plan_xz(lat, lon);
+        sim.place(px, pz, 0.0, false)?;
+        sim.wait_on_foot(0.5)?;
+        sim.render(None)?;
+        parked = sim.sh.agents.as_ref().map(|rt| rt.parked.clone()).unwrap_or_default();
+        sim.note(&format!("parked cars drawn near ({lat}, {lon}): {}", parked.len()));
+        if !parked.is_empty() {
+            break;
+        }
+    }
+    let me = sim.player.position(&sim.cw);
+    let pick = parked
+        .iter()
+        .map(|a| (DVec3::new(f64::from(a.pos[0]), f64::from(a.pos[1]), f64::from(a.pos[2])), glam::Quat::from_array(a.rot)))
+        .filter(|(p, _)| (p.x - me.x).hypot(p.z - me.z) < 150.0)
+        .min_by(|a, b| (a.0.x - me.x).hypot(a.0.z - me.z).total_cmp(&(b.0.x - me.x).hypot(b.0.z - me.z)));
+    match pick {
+        Some((at, rot)) => {
+            // walk at its side, across its long axis
+            let fwd = rot * glam::Vec3::Z;
+            let side = [f64::from(-fwd.z), f64::from(fwd.x)];
+            let n = side[0].hypot(side[1]).max(1e-6);
+            let side = [side[0] / n, side[1] / n];
+            // from the side away from the street middle: whichever start is clear
+            let mut ok = false;
+            for sgn in [1.0, -1.0] {
+                let (x0, z0) = (at.x + side[0] * 6.0 * sgn, at.z + side[1] * 6.0 * sgn);
+                let dir = [-side[0] * sgn, -side[1] * sgn];
+                let yaw = dir[0].atan2(dir[1]);
+                sim.place(x0, z0, yaw, false)?;
+                let mut closest = f64::MAX;
+                for k in 0..(4.0 / DT) as usize {
+                    sim.player.yaw = yaw;
+                    sim.step(StepInput { move_y: 1.0, ..Default::default() })?;
+                    let f = sim.player.character.feet();
+                    closest = closest.min(((f.x - at.x) * dir[0] + (f.z - at.z) * dir[1]).abs());
+                    if k == (3.0 / DT) as usize {
+                        sim.shot("walk-into-parked-car")?;
+                    }
+                }
+                let travelled = (sim.player.character.feet() - DVec3::new(x0, 0.0, z0)).with_y(0.0).length();
+                if travelled < 1.5 {
+                    continue; // blocked before the car (a wall, a kerb): the other side
+                }
+                // the car's half width plus the body's radius, less a hand's breadth
+                let floor = 0.9 + capsule::RADIUS_M - 0.15;
+                sim.check("on foot: stopped by a parked car", closest > floor, format!("the body's centre came {closest:.2} m from the car's centre line (body radius {:.2} m)", capsule::RADIUS_M));
+                results.push(format!("parked car {closest:.2} m"));
+                ok = true;
+                break;
+            }
+            if !ok {
+                sim.check("on foot: stopped by a parked car", false, "both sides of the parked car were blocked before it");
+            }
+        }
+        None => sim.check("on foot: stopped by a parked car", false, format!("no parked car drawn within 150 m ({} parked)", parked.len())),
+    }
+    // 4. a car driven into a hill rock block
+    let drivable = rocks.iter().find(|r| r.2 < 12.0 && !near_building(sim.sh.world, r.0.pos.x, r.0.pos.z, 25.0)).cloned();
+    match drivable {
+        Some((rock, dir, grade)) => {
+            let ext = rock.scale[0].max(rock.scale[2]);
+            let d0 = ext * 0.6 + 10.0; // inside the 12 m the approach grade was measured over
+            let (x0, z0) = (rock.pos.x - dir[0] * d0, rock.pos.z - dir[1] * d0);
+            let yaw = dir[0].atan2(dir[1]);
+            sim.place(x0, z0, yaw, true)?;
+            let start = sim.car().map_or(DVec3::ZERO, |c| DVec3::new(c.x, 0.0, c.z));
+            let mut furthest = f64::MIN;
+            let mut shot = false;
+            for _ in 0..(7.0 / DT) as usize {
+                // aim at the block's middle (the hill's camber would pull the car off it)
+                let c = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+                let (dx, dz) = (rock.pos.x - c.x, rock.pos.z - c.z);
+                let alpha = wrap(dx.atan2(dz) - c.yaw);
+                let steer = ((2.0 * c.wheelbase * alpha.sin() / dx.hypot(dz).max(1.0)).atan() / c.max_steer.max(0.05)).clamp(-1.0, 1.0);
+                sim.step(StepInput { throttle: 0.7, steer, analog_steer: true, ..Default::default() })?;
+                let c = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+                let past = past_face(&rock, dir, DVec3::new(c.x, c.y, c.z));
+                furthest = furthest.max(past);
+                if !shot && past > -4.0 {
+                    sim.render(None)?;
+                    sim.shot("drive-into-hill-rock")?;
+                    shot = true;
+                }
+            }
+            let c = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+            let driven = (c.x - start.x).hypot(c.z - start.z);
+            if !shot {
+                sim.shot("drive-into-hill-rock")?;
+            }
+            // (the car's middle is about 2.3 m behind its nose: a car at the block reads about -2.5)
+            sim.check("a car is stopped by a hill rock block", driven > 5.0 && furthest > -4.5 && furthest < 0.0, format!("approach grade {grade:.0} deg; drove {driven:.0} m, the car's middle got {furthest:.2} m past the face"));
+            results.push(format!("car at rock {furthest:+.2} m"));
+        }
+        None => sim.check("a car is stopped by a hill rock block", false, "no hill rock block with a drivable approach found"),
+    }
+    sim.numbers = results.join(", ");
+    Ok(())
+}
