@@ -1,0 +1,77 @@
+{
+  "note": "Known city defects the city evals (native/scripts/city-evals.sh) do not fail on. Each entry matches a finding of the same eval and kind within radius_m (plan metres). Remove an entry when its defect is fixed upstream; add one only with a reason and evidence.",
+  "entries": [
+    {
+      "eval": "road_holes",
+      "kind": "surface_hole",
+      "x": 99.3,
+      "z": 163.0,
+      "radius_m": 10.0,
+      "street": "Fell Street",
+      "reason": "Hairline seam in the street collision mesh (eo-player/eo-street, upstream): a downward ray at this exact point misses the carriageway and lands on the terrain floor; 0.5 m away it hits the paving (--survey-probe X,Z shows HOLE only at the centre sample). Found 2026-12-04 by the city survey."
+    },
+    {
+      "eval": "road_holes",
+      "kind": "surface_hole",
+      "x": -976.0,
+      "z": -750.3,
+      "radius_m": 10.0,
+      "street": "Geary Boulevard",
+      "reason": "Hairline seam in the street collision mesh (eo-player/eo-street, upstream): a downward ray at this exact point misses the carriageway and lands on the terrain floor; 0.5 m away it hits the paving (--survey-probe X,Z shows HOLE only at the centre sample). Found 2026-12-04 by the city survey."
+    },
+    {
+      "eval": "road_holes",
+      "kind": "surface_hole",
+      "x": -72.4,
+      "z": 815.6,
+      "radius_m": 10.0,
+      "street": "Otis Street",
+      "reason": "Hairline seam in the street collision mesh (eo-player/eo-street, upstream): a downward ray at this exact point misses the carriageway and lands on the terrain floor; 0.5 m away it hits the paving (--survey-probe X,Z shows HOLE only at the centre sample). Found 2026-12-04 by the city survey."
+    },
+    {
+      "eval": "road_holes",
+      "kind": "surface_hole",
+      "x": 33.9,
+      "z": 2210.7,
+      "radius_m": 10.0,
+      "street": "Mission Street",
+      "reason": "Hairline seam in the street collision mesh (eo-player/eo-street, upstream): a downward ray at this exact point misses the carriageway and lands on the terrain floor; 0.5 m away it hits the paving (--survey-probe X,Z shows HOLE only at the centre sample). Found 2026-12-04 by the city survey."
+    },
+    {
+      "eval": "road_holes",
+      "kind": "walker_fall",
+      "x": -3128.7,
+      "z": 994.3,
+      "radius_m": 15.0,
+      "street": "Kezar Drive",
+      "reason": "Kezar Drive: the sidewalk and road slab ends in mid-air with a gap and a drop to the terrain; the walker falls about 1.5 m and stands about 2 m under the drawn paving (capture golden_gate_park-anomaly-03). Upstream eo-street geometry against the park terrain. Found 2026-12-04 by the city survey."
+    },
+    {
+      "eval": "road_holes",
+      "kind": "walker_below_paving",
+      "x": -3128.5,
+      "z": 998.3,
+      "radius_m": 15.0,
+      "street": "Kezar Drive",
+      "reason": "Kezar Drive: the sidewalk and road slab ends in mid-air with a gap and a drop to the terrain; the walker falls about 1.5 m and stands about 2 m under the drawn paving (capture golden_gate_park-anomaly-03). Upstream eo-street geometry against the park terrain. Found 2026-12-04 by the city survey."
+    },
+    {
+      "eval": "road_holes",
+      "kind": "surface_hole",
+      "x": 689.6,
+      "z": -353.1,
+      "radius_m": 10.0,
+      "street": "Market Street / McAllister Street / Market Street",
+      "reason": "Hairline seam in the street collision mesh (eo-player/eo-street, upstream): a downward ray at this exact point misses the carriageway and lands on the terrain floor; 0.5 m away it hits the paving (--survey-probe X,Z shows HOLE only at the centre sample). Found 2026-12-04 by the city survey."
+    },
+    {
+      "eval": "road_holes",
+      "kind": "surface_hole",
+      "x": 323.1,
+      "z": 10.0,
+      "radius_m": 10.0,
+      "street": "Market Street",
+      "reason": "Hairline seam in the street collision mesh (eo-player/eo-street, upstream): a downward ray at this exact point misses the carriageway and lands on the terrain floor; 0.5 m away it hits the paving (--survey-probe X,Z shows HOLE only at the centre sample). Found 2026-12-04 by the city survey."
+    }
+  ]
+}

@@ -373,6 +373,16 @@ fn parse(raw: &[String]) -> Result<(Args, PlayOpts)> {
     parse_full(raw).map(|(a, o, _)| (a, o))
 }
 
+/// (`--city-survey`, city_survey.rs) the play arguments and statics, without the play options.
+pub(crate) fn parse_survey_args(raw: &[String]) -> Result<(Args, PlayGlobals)> {
+    parse_full(raw).map(|(a, _, g)| (a, g))
+}
+
+/// (`--city-survey`) the collision world `--play` builds.
+pub(crate) fn survey_collision_world(world: &World, threads: usize, access: bool) -> Result<(CollisionWorld, Option<crate::house::Door>)> {
+    collision_world(world, threads, access)
+}
+
 fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
     let mut a = base_args();
     a.bicycle = raw.iter().any(|s| s == "--ride-bicycle")

@@ -57,6 +57,7 @@ mod race; // racing (`--race`)
 mod fares; // fares and Ride Along (`--fares`)
 mod citymap; // the city map, waypoints, click to drive (`--city-map`)
 mod bayfm; // Bay FM (`--bay-fm`)
+mod city_survey; // the city survey and its evals (`--city-survey`, scripts/city-evals.sh)
 mod ui; // the interface (eo-ui): `--ui`, `--capture-ui`, `--ui-bench`; at the crate root so its tests run
 
 use anyhow::Result;
@@ -3018,6 +3019,10 @@ fn main() -> Result<()> {
     }
     // `--audio-render` (the offline mixes, no GPU), see audio.rs.
     if let Some(r) = audio::intercept(process_start) {
+        return r;
+    }
+    // `--city-survey`: the city survey's evals (city_survey.rs); exits with their code.
+    if let Some(r) = city_survey::intercept(process_start) {
         return r;
     }
     // ==== eo-player: `--play` (window) and `--bench --play` (offscreen), see play.rs ====
