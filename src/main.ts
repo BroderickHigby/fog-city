@@ -64,6 +64,7 @@ import { mountGraphicsSettings } from "./ui/graphics-settings.ts";
 import { takeGraphicsCheckpoint,writeGraphicsCheckpoint,type GraphicsCheckpoint } from "./save/graphics-checkpoint.ts";
 import { PlainWordsLayer } from "./render/plain-words.ts";
 import { HostileMarkerLayer } from "./render/hostile-markers.ts";
+import { MissionMarkerLayer } from "./render/mission-marker.ts";
 import { ContextGuard, RESUME_KEY, SAFE_MODE_KEY, hideGraphicsNotice, showGraphicsNotice } from "./render/context-guard.ts";
 import { createGameAudioDirector } from "./audio/index.ts";
 import { hornBlasts } from "./audio/horn.ts";
@@ -428,7 +429,8 @@ async function boot(): Promise<void> {
   });
   const plainWordsLayer=new PlainWordsLayer(view.scene,ground);
   const hostileMarkerLayer=new HostileMarkerLayer(view.scene);
-  window.addEventListener("pagehide",()=>{persistTaxi();taxiControl.dispose();plainWordsLayer.dispose();hostileMarkerLayer.dispose();coitViewer.dispose();tacticalLayer.dispose();},{once:true});
+  const missionMarkerLayer=new MissionMarkerLayer(view.scene,ground);
+  window.addEventListener("pagehide",()=>{persistTaxi();taxiControl.dispose();plainWordsLayer.dispose();hostileMarkerLayer.dispose();missionMarkerLayer.dispose();coitViewer.dispose();tacticalLayer.dispose();},{once:true});
   const tacticalLayer=new TacticalEffectsLayer(view.scene,container.ownerDocument);
   const coitViewer=mountCoitViewer(container,{voice:{play:(id,text)=>audio.playGuide(id,text),skip:()=>audio.skipGuide()},command:choiceId=>send({kind:"coit-viewer",targetId:"coit-recon",choiceId})});
   const activityPanel=mountActivityPanel(gameUI.element,uiText,id=>send({kind:"activity-start",targetId:id}));
@@ -620,6 +622,7 @@ async function boot(): Promise<void> {
     flyTo: (x, y, z, yawDeg, pitchDeg) => view.flyTo(x, y, z, (yawDeg * Math.PI) / 180, (pitchDeg * Math.PI) / 180),
     tilesSettled: () => view.tilesSettled(),
     hint: () => hud.hintText(),
+    missionMarker: () => missionMarkerLayer.info(),
     runway: {
       start: startRunwayRun,
       quit: quitRunwayRun,
@@ -880,6 +883,7 @@ async function boot(): Promise<void> {
     hudData.viewHeading = view.rig.viewHeading();
     hud.update(now, hudData);
     hostileMarkerLayer.update(shown,me_,view.camera);
+    missionMarkerLayer.update(shown,me_);
     tacticalLayer.update(shown,me_,view.camera);
     const progress=gameplaySnapshot({state:curr}),mission=progress.missions.players[LOCAL_PLAYER];
     if(!inOnlineMatch&&!taxiSession)autosave.observe(curr.tick,JSON.stringify([mission?.completedIds??[],progress.activities.players[LOCAL_PLAYER]?.completedIds??[]]));

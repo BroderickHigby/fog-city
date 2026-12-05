@@ -1350,3 +1350,9 @@ minute). Starting budgets *(tune)*: 60 fps at 1080p on a mid-range 2022 laptop; 
   roof (no corner sensor housings: that is the best-known real pod's signature). It keeps the Meander's own marks (warm white, the dark sensor band with the teal status line, one
   sliding kerb-side door, a different street side) and copies no real pod's shape, logo, name or livery
   (`tests/assets/trade-dress.json`). Render only: the sim's footprint, its 1.6 m height and SIM_VERSION are unchanged.
+- 2026-12-05 · Demo Day's interrupt is fair (SIM_VERSION 29; Broderick asked for the fix on Dec 5). The plaza is marked
+  in the world (a ground ring at the trigger's 25 m and a light column, `src/render/mission-marker.ts`, for every
+  enterArea and goto step). The posted update pusher waits until a founder is within 20 m, then updates the guest
+  in plain view (watching it no longer stops it) over 15 s instead of the street's 6 s, and the HUD timer counts down
+  to the update landing. Rusting it before it starts counts as an interrupt; an update that lands ends the attempt
+  at once and "Try again" comes 3 s later, instead of waiting out the step's 90 s. v28 replays keep the old rules.

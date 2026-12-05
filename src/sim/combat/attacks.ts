@@ -207,7 +207,8 @@ export function stepAttacks(state: CombatState, ctx: CombatContext, inputs: Comb
     if (pair.target.player && spec.melee && state.attacks.filter(attack => ATTACK_SPECS[attack.kind].melee && targetFor(ctx, attack.targetId)?.player?.id === pair.target.player!.id).length >= 2) continue;
     if (request.kind === "ad-blast" && state.attacks.filter(attack => attack.kind === "ad-blast" && targetFor(ctx, attack.targetId)?.player?.id === pair.target.player!.id).length >= 3) continue;
     const scale = targetState(state, request.attackerId).windupScale;
-    const windup = Math.ceil(spec.windup * (Number.isFinite(scale) ? Math.max(1, Math.min(4, scale)) : 1));
+    const staged = request.kind === "forced-update" && (ctx.simVersion ?? 27) >= 29 && Number.isSafeInteger(request.windupTicks) ? Math.max(spec.windup, Math.min(3600, request.windupTicks!)) : spec.windup;
+    const windup = Math.ceil(staged * (Number.isFinite(scale) ? Math.max(1, Math.min(4, scale)) : 1));
     const resolveTick = state.tick + windup;
     const targetId = pair.target.player?.id ?? request.targetId;
     state.attacks.push({ id: request.id, kind: request.kind, attackerId: request.attackerId, targetId,

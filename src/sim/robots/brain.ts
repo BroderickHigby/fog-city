@@ -75,7 +75,15 @@ export interface RobotBrainInput {
   readonly acknowledgedUpdates?: readonly RobotUpdateCompletion[];
   /** Content adapters may replace weights; unsupported attacks remain unavailable. */
   readonly goalWeights?: Readonly<Partial<Record<RobotGoal, number>>>;
+  /** A staged mission scene's update pusher (Demo Day, from SIM_VERSION 29; agents/runtime.ts). */
+  readonly stage?: RobotStage;
 }
+/**
+ * A pusher posted on a mission stage performs in public: it starts its forced update only once a
+ * founder is close enough to stop it (audience), whether or not it is being watched, and the
+ * update takes updateTicks instead of ROBOT_UPDATE_TICKS.
+ */
+export interface RobotStage { readonly audience: boolean; readonly updateTicks: number }
 export interface PlayerKnowledge extends BrainPoint {
   readonly playerId: string;
   readonly observedTick: number;
@@ -185,6 +193,11 @@ function validateInput(state: RobotBrainState, input: RobotBrainInput): void {
   integer(input.conversion.badCount, "bad count");
   integer(input.conversion.reservedCount ?? 0, "reserved count");
   integer(input.meleeSlotsAvailable ?? 2, "melee slots");
+  if (input.stage) {
+    boolean(input.stage.audience, "stage audience flag");
+    integer(input.stage.updateTicks, "stage update ticks");
+    if (input.stage.updateTicks < 1) throw new RangeError("stage update ticks");
+  }
   for (const completion of input.acknowledgedUpdates ?? []) {
     integer(completion.targetId, "acknowledged update id");
     integer(completion.completedTick, "acknowledged update tick");
@@ -400,8 +413,12 @@ export function stepRobotBrain(previous: RobotBrainState, input: RobotBrainInput
   const goodRobots = robots.filter((r) => r.alignment === "good" && distanceSq(input.self, r) <= 10 * 10)
     .sort((a, b) => distanceSq(input.self, a) - distanceSq(input.self, b) || a.id - b.id);
   const hostile = mode === "attack" || mode === "alerted";
-  const playerTarget = hostile && nearestMemory && distanceSq(input.self, nearestMemory) <= 15 * 15 ? nearestMemory : undefined;
-  const maySabotage = (mode === "disguised" && !observed) || hostile;
+  // A staged pusher with its audience performs: it goes for its mark whether it is watched, wary
+  // or squaring up to the founder, and only fleeing (heavy rust) stops it.
+  const performing = input.stage?.audience === true;
+  const playerTarget = hostile && !performing && nearestMemory && distanceSq(input.self, nearestMemory) <= 15 * 15 ? nearestMemory : undefined;
+  const maySabotage = input.stage ? mode !== "flee" : (mode === "disguised" && !observed) || hostile;
+  const updateTicks = input.stage?.updateTicks ?? ROBOT_UPDATE_TICKS;
 
   // An existing channel is checked before choosing a fresh target. Failed channels cannot
   // restart on the same tick, even when a second eligible robot is nearby.
@@ -409,19 +426,19 @@ export function stepRobotBrain(previous: RobotBrainState, input: RobotBrainInput
     const target = robots.find((r) => r.id === previous.update?.targetId && r.alignment === "good");
     const reason = input.self.rust >= 0.2 ? "rust" : input.self.shoved ? "shove" : !conversionAvailable ? "cap" :
       (!consecutive || !target || distanceSq(input.self, target) > 9) ? "contact" :
-      (!maySabotage || !!playerTarget || mode === "alerted" || mode === "flee" || mode === "wary") ? "state" : null;
+      (input.stage ? !maySabotage : !maySabotage || !!playerTarget || mode === "alerted" || mode === "flee" || mode === "wary") ? "state" : null;
     if (reason) action = { kind: "cancel", activity: "update", reason };
     else if (target) {
       const elapsed = tick - previous.update.startedTick - (previous.update.pausedTicks??0);
       movement = { kind: "hold", face: copyPoint(target), avoidFog: movementAvoidFog };
       sabotageActive = true;
-      if (elapsed >= ROBOT_UPDATE_TICKS) {
+      if (elapsed >= updateTicks) {
         action = { kind: "update", targetId: target.id, phase: "complete", progress: 1 };
         pendingUpdates.push({ targetId: target.id, completedTick: tick });
         pendingUpdates.sort((a, b) => a.targetId - b.targetId);
       } else {
         update = { ...previous.update };
-        action = { kind: "update", targetId: target.id, phase: "channel", progress: elapsed / ROBOT_UPDATE_TICKS };
+        action = { kind: "update", targetId: target.id, phase: "channel", progress: elapsed / updateTicks };
       }
     }
   }
@@ -436,7 +453,8 @@ export function stepRobotBrain(previous: RobotBrainState, input: RobotBrainInput
     target = { kind: "player", id: playerTarget.playerId };
     destination = copyPoint(playerTarget);
     contact = players.find((p) => p.id === playerTarget.playerId);
-  } else if (maySabotage && goodRobots[0]) {
+  } else if (maySabotage && goodRobots[0] && (input.stage?.audience ?? true)) {
+    // (A staged pusher with no founder near enough to stop it waits for one: target stays null.)
     const robot = goodRobots[0];
     target = { kind: "robot", id: robot.id }; destination = copyPoint(robot); contact = robot;
   } else if (hostile && nearestMemory) {
@@ -453,7 +471,7 @@ export function stepRobotBrain(previous: RobotBrainState, input: RobotBrainInput
       input.self.rust < 0.2 && !input.self.shoved && !pendingUpdates.some((pending) => pending.targetId === targetId);
     const stopDistance = converting ? 3 : maximumAttackRange(previous, input, target);
     movement = { kind: "pursue", target, destination, stopDistance, avoidFog: movementAvoidFog };
-    if (mode === "alerted") movement = { kind: "hold", face: destination, avoidFog: movementAvoidFog };
+    if (mode === "alerted" && !performing) movement = { kind: "hold", face: destination, avoidFog: movementAvoidFog };
     else if (converting && contact && distance <= 3) {
       update = { targetId: target.id as number, startedTick: tick };
       movement = { kind: "hold", face: destination, avoidFog: movementAvoidFog };
