@@ -423,12 +423,12 @@ impl GhostRace {
     /// record this frame).
     pub fn step(&mut self, steps: u64, car: Option<Sample>) {
         let Some(c) = self.on.as_mut() else { return };
+        let before = c.ticks;
+        c.ticks += steps as i64;
         if c.finished.is_some() {
             c.pose = None;
             return;
         }
-        let before = c.ticks;
-        c.ticks += steps as i64;
         if let Some(car) = car {
             c.recorder.follow(c.ticks, car);
             if let Some((g, _)) = &c.ghost
