@@ -41,12 +41,19 @@ pub enum OverlayItem {
     Line { points: Vec<[f32; 2]>, width: f32, closed: bool, color: Color },
     /// An ellipse ring (`ring` px wide; 0 fills it).
     Ring { cx: f32, cy: f32, r: f32, ring: f32, color: Color },
+    /// The city map image (map.rs, the pause map's cartography) over `rect`
+    /// ([x, y, w, h]), centred on `center` (city metres, x east, z south) at
+    /// `scale` px per metre. The Ui renders it only when the view changes;
+    /// one per overlay (the first is drawn).
+    Map { rect: [f32; 4], center: [f32; 2], scale: f32, alpha: f32 },
 }
 
 /// The whole overlay of one frame.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Overlay {
     pub items: Vec<OverlayItem>,
+    /// The image of the [`OverlayItem::Map`] item, set by the Ui (0: none yet).
+    pub(crate) map_image: crate::draw::ImageId,
 }
 
 impl Overlay {
@@ -55,6 +62,13 @@ impl Overlay {
     }
     pub fn clear(&mut self) {
         self.items.clear();
+    }
+    /// The map item's view: rect, centre and scale, if the overlay has one.
+    pub fn map_view(&self) -> Option<([f32; 4], [f32; 2], f32)> {
+        self.items.iter().find_map(|i| match i {
+            OverlayItem::Map { rect, center, scale, .. } => Some((*rect, *center, *scale)),
+            _ => None,
+        })
     }
     pub fn push(&mut self, item: OverlayItem) {
         self.items.push(item);
@@ -110,6 +124,11 @@ pub(crate) fn draw(p: &mut Painter, overlay: &Overlay) {
                 }
             }
             OverlayItem::Ring { cx, cy, r, ring, color } => p.ellipse(*cx, *cy, *r, *r, *ring, *color),
+            OverlayItem::Map { rect, alpha, .. } => {
+                if overlay.map_image != 0 {
+                    p.image(Rect::new(rect[0], rect[1], rect[2], rect[3]), overlay.map_image, [0.0, 0.0, 1.0, 1.0], 0.0, *alpha);
+                }
+            }
         }
     }
 }
