@@ -1730,6 +1730,9 @@ impl Region {
         if self.give_way.active() {
             self.give_way.sense(net, &mut self.fleet);
             self.give_way.apply(net, &mut self.fleet, self.traffic_obstacle, dt);
+            // (a car that cannot pull out of its lane leaves the course, as at the start)
+            let landing_clear = |body| self.crowd.traffic_landing_clear(body, self.on_foot_player);
+            self.give_way.send_off(net, &mut self.fleet, &landing_clear, &mut self.car_rng, self.cfg.seed_int, time);
         }
         // (`--npc-life`) ambient cars brake for residents crossing on foot, and treat
         // residents' moving cars as obstacles.
