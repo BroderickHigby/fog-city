@@ -4,7 +4,7 @@ name: Multiplayer dev site
 # this cannot change fogcity.fun. Runs for the multiplayer branch only.
 on:
   push:
-    branches: ['claude/project-thread-0rgytp']
+    branches: ['claude/project-thread-0rgytp', 'claude/project-thread-xz4eox']
   workflow_dispatch:
 
 concurrency:

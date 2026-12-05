@@ -5,8 +5,9 @@ drivers in a room see each other's cars and race each other. Each browser drives
 says where it is fifteen times a second; the room passes that on and runs the race (who is in, the
 grid, the green light, the finish times, the result). No physics runs on the server.
 
-It is a dev feature. `waterfront/index.html` ships with `<meta name="fog-city-multiplayer" content="">`,
-which keeps it off, so fogcity.fun loads none of this code.
+fogcity.fun has it on: `waterfront/index.html` names the room server in
+`<meta name="fog-city-multiplayer" content="https://fog-city-mp.broderickhigby.workers.dev">`. Empty content
+turns it off again. A page on this machine ignores the meta and needs `?mp=1` (below).
 
 ## Parts
 
@@ -29,6 +30,17 @@ The messages and the rules both ends share are in `waterfront/multiplayer/protoc
     # open http://127.0.0.1:5173/waterfront/?mp=1 in two windows; add &room=ABCDE to meet in one room
 
 `pnpm test:multiplayer` runs the server tests. The client tests run with `pnpm test:waterfront`.
+
+## Production
+
+The `Multiplayer rooms` workflow (`.github/workflows/multiplayer-cloudflare.yml`) tests the server and
+deploys it from main with `cloudflare/wrangler.prod.jsonc` as the Worker `fog-city-mp`: rooms only, no game
+files, open to pages on https://fogcity.fun. It then runs `cloudflare/smoke.mjs` against it.
+
+On the Workers Free plan the rooms share the account's daily limits (Durable Objects: 100,000 requests,
+where 20 incoming socket messages count as one, and 13,000 GB-s). A driver sends 15 places a second, so
+roughly 2,000 driver-minutes a day fit. Past a limit, rooms fail until 00:00 UTC and the game shows
+multiplayer as offline; the drive itself is unaffected. Workers Paid lifts it.
 
 ## The dev site
 

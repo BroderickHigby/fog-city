@@ -1,6 +1,6 @@
 // Live multiplayer: whether this page has it, and where its room server is. main.js calls
 // startMultiplayer(); the rest of the multiplayer code is loaded only when the page has it, so a
-// page without it (fogcity.fun today) downloads and runs none of it.
+// page without it downloads and runs none of it.
 import { cleanRoomCode } from './protocol.mjs';
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);

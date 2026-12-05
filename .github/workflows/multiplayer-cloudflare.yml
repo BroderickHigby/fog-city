@@ -1,0 +1,66 @@
+name: Multiplayer rooms
+# Tests the multiplayer room server, then deploys it as the Cloudflare Worker fog-city-mp, the
+# rooms fogcity.fun uses (<meta name="fog-city-multiplayer"> in waterfront/index.html). Room server
+# only: GitHub Pages serves the game. The dev site with its own rooms is "Multiplayer dev site".
+on:
+  push:
+    branches: [main, 'claude/project-thread-xz4eox']
+    paths: ['server/multiplayer/**', 'waterfront/multiplayer/protocol.mjs', '.github/workflows/multiplayer-cloudflare.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: multiplayer-cloudflare
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Test and deploy the rooms
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: "false"
+      CONFIG: server/multiplayer/cloudflare/wrangler.prod.jsonc
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Room server tests
+        run: pnpm test:multiplayer
+      - name: Multiplayer client tests
+        run: node --test 'waterfront/multiplayer/*.spec-node.mjs'
+      - name: Check for the Cloudflare secrets
+        id: secrets
+        run: |
+          if [[ -n "$CLOUDFLARE_API_TOKEN" && -n "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "Deploy skipped: CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Deploy
+        id: deploy
+        if: steps.secrets.outputs.present == 'true'
+        run: |
+          pnpm dlx wrangler@4.165.0 deploy --config "$CONFIG" | tee "$RUNNER_TEMP/wrangler.log"
+          url=$(grep -o 'https://[a-z0-9.-]*\.workers\.dev' "$RUNNER_TEMP/wrangler.log" | head -n 1)
+          test -n "$url"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Multiplayer rooms: $url" >> "$GITHUB_STEP_SUMMARY"
+      - name: Check the deployed rooms
+        if: steps.secrets.outputs.present == 'true'
+        run: |
+          url="${{ steps.deploy.outputs.url }}"
+          for try in 1 2 3 4 5 6; do
+            if curl --fail --silent --max-time 10 "$url/mp/health" > /dev/null; then break; fi
+            sleep 5
+          done
+          node server/multiplayer/cloudflare/smoke.mjs "$url" https://fogcity.fun
