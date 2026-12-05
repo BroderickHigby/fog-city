@@ -341,7 +341,8 @@ export function kerbSides(e, rules) {
  * Parked cars and street-tree infill for the part of the road graph inside a box [x0, z0, x1, z1].
  * ctx: { roads, rules (Map 'edge/side' -> Set of kinds), degree (Map node -> edges), ground,
  * hydrants, noPark, garages, trees (pointGrids), occupied(x, z), district(x, z), buildings: [{pts, box}],
- * skipTrees(x, z) }.
+ * water(x, z), skipTrees(x, z) }. `buildings` are the footprints the city draws (box: [x0, x1, z0, z1]):
+ * every one that reaches the planned box, the neighbouring tiles' too. `water` is the ground's water mask.
  */
 // A kerb car belongs to its own street's parking lane. Where its street meets or runs beside another
 // (a wide cross street's mouth, the far carriageway of a divided road, a slip road), the place the
@@ -373,6 +374,77 @@ function junctionNodes(roads) {
   nodeCache.set(roads, grid);
   return grid;
 }
+// Nor in a building. The road graph's width is a table value for the street's class, not a survey: an
+// alley listed 11 m wide between houses 6 m apart, or one carriageway of a divided street listed as wide
+// as the whole street, puts the kerb offset inside the houses (2026-12-04: Quane St, Garden Walk, Taber
+// Pl, the outer kerbs of Divisadero St and Guerrero St). No car is planned whose body, KERB_WALL_M wider
+// all round, touches a building footprint; trees are held to the same footprints.
+export const KERB_WALL_M = 0.15;
+const BUILDING_CELL_M = 25;
+const buildingCache = new WeakMap();
+function buildingGrid(buildings) {
+  let grid = buildingCache.get(buildings);
+  if (grid) return grid;
+  grid = new Map();
+  const c = BUILDING_CELL_M;
+  for (const bd of buildings) {
+    for (let i = Math.floor(bd.box[0] / c); i <= Math.floor(bd.box[1] / c); i++) for (let k = Math.floor(bd.box[2] / c); k <= Math.floor(bd.box[3] / c); k++) {
+      const key = i + ',' + k;
+      let l = grid.get(key); if (!l) grid.set(key, (l = [])); l.push(bd);
+    }
+  }
+  buildingCache.set(buildings, grid);
+  return grid;
+}
+/**
+ * The footprints among `records` ({ footprint }) that reach within `margin` m of the box [x0, z0, x1, z1],
+ * as planKerb's `buildings`: a tile's kerb plan needs the neighbouring tiles' buildings along its edges.
+ */
+export function footprintsNear(box, records, margin = 8) {
+  const out = [];
+  for (const b of records ?? []) {
+    if (!Array.isArray(b?.footprint)) continue;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const [x, z] of b.footprint) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+    if (x1 < box[0] - margin || x0 > box[2] + margin || z1 < box[1] - margin || z0 > box[3] + margin) continue;
+    const pts = cleanRing(b.footprint);
+    if (pts) out.push({ pts, box: [x0, x1, z0, z1] });
+  }
+  return out;
+}
+/** Does test(building) hold for a building whose box reaches the square of half-side `reach` about (x, z)? */
+function someBuilding(grid, x, z, reach, test) {
+  const c = BUILDING_CELL_M, x0 = x - reach, x1 = x + reach, z0 = z - reach, z1 = z + reach;
+  for (let i = Math.floor(x0 / c); i <= Math.floor(x1 / c); i++) for (let k = Math.floor(z0 / c); k <= Math.floor(z1 / c); k++) {
+    for (const bd of grid.get(i + ',' + k) ?? []) {
+      if (x1 > bd.box[0] && x0 < bd.box[1] && z1 > bd.box[2] && z0 < bd.box[3] && test(bd)) return true;
+    }
+  }
+  return false;
+}
+/**
+ * Does the rectangle centred on (x, z), `halfL` along the unit heading (fx, fz) and `halfW` across it,
+ * overlap the ring? True when the centre is inside the ring or a side of the ring passes through the
+ * rectangle (a ring wholly inside a car-sized rectangle is no building).
+ */
+export function rectTouchesRing(pts, x, z, fx, fz, halfL, halfW) {
+  if (inside(pts, x, z)) return true;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    // The side in the rectangle's own frame (u along, v across), clipped to the rectangle.
+    const ax = pts[j][0] - x, az = pts[j][1] - z, bx = pts[i][0] - x, bz = pts[i][1] - z;
+    const au = ax * fx + az * fz, av = ax * fz - az * fx, du = bx * fx + bz * fz - au, dv = bx * fz - bz * fx - av;
+    let t0 = 0, t1 = 1, open = true;
+    for (const [d, lo, hi] of [[du, -halfL - au, halfL - au], [dv, -halfW - av, halfW - av]]) {
+      if (Math.abs(d) < 1e-9) { if (lo > 0 || hi < 0) { open = false; break; } continue; }
+      const ta = lo / d, tb = hi / d;
+      t0 = Math.max(t0, Math.min(ta, tb)); t1 = Math.min(t1, Math.max(ta, tb));
+      if (t0 > t1) { open = false; break; }
+    }
+    if (open) return true;
+  }
+  return false;
+}
+
 /** Is the point more than `limit` m inside the carriageway of a road other than edge `own` (an index into roads.edges)? */
 export function insideAnotherRoad(index, own, x, z, limit = KERB_INTRUDE_M) {
   for (const [ax, az, bx, bz, hw, ei] of index.grid.get(Math.floor(x / index.cell) + ',' + Math.floor(z / index.cell)) ?? []) {
@@ -385,11 +457,29 @@ export function insideAnotherRoad(index, own, x, z, limit = KERB_INTRUDE_M) {
   return false;
 }
 
+// Nor on the inside of a bend in its own street. A car is placed off the one piece of the street's line
+// its middle is on; where the line turns sharply (Avila St's last 17 m swing 43 degrees to meet the
+// Marina Blvd junction) the car at the turn's inside stood at the old angle across the next piece's travel
+// lane, a metre from its centre line, and Ride Along's driver met it end on. No car is planned whose middle
+// or either end is more than KERB_BEND_M nearer its street's line than the kerb row is.
+export const KERB_BEND_M = 0.5;
+/** The distance from a point to a polyline [[x, z], ...]. */
+export function lineDistance(pts, x, z) {
+  let best = Infinity;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const ax = pts[i][0], az = pts[i][1], dx = pts[i + 1][0] - ax, dz = pts[i + 1][1] - az, l2 = dx * dx + dz * dz;
+    const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)) : 0;
+    best = Math.min(best, Math.hypot(ax + dx * t - x, az + dz * t - z));
+  }
+  return best;
+}
+
 export function planKerb(box, ctx) {
   const [bx0, bz0, bx1, bz1] = box, cars = [], trees = [];
   const inBox = (x, z) => x >= bx0 && x < bx1 && z >= bz0 && z < bz1;
   const nodes = ctx.nodes ?? new Map();
   const index = kerbRoadIndex(ctx.roads), junctions = junctionNodes(ctx.roads);
+  const walls = ctx.buildings?.length ? buildingGrid(ctx.buildings) : null;
   for (let ei = 0; ei < ctx.roads.edges.length; ei++) {
     const e = ctx.roads.edges[ei];
     const pts = e.points;
@@ -434,6 +524,16 @@ export function planKerb(box, ctx) {
         const fx = e.oneway || dir > 0 ? p.tx : -p.tx, fz = e.oneway || dir > 0 ? p.tz : -p.tz;
         const reach = half * 0.9;
         if (junctions.near(x, z, KERB_NODE_M) || insideAnotherRoad(index, ei, x, z) || insideAnotherRoad(index, ei, x + fx * reach, z + fz * reach) || insideAnotherRoad(index, ei, x - fx * reach, z - fz * reach)) continue;
+        if (pts.length > 2) {
+          const least = Math.abs(off) - KERB_BEND_M;
+          if (lineDistance(pts, x, z) < least || lineDistance(pts, x + fx * half, z + fz * half) < least || lineDistance(pts, x - fx * half, z - fz * half) < least) continue;
+        }
+        const halfW = type.W / 2 * (L / type.L);
+        if (walls && someBuilding(walls, x, z, half + halfW + KERB_WALL_M, (bd) => rectTouchesRing(bd.pts, x, z, fx, fz, half + KERB_WALL_M, halfW + KERB_WALL_M))) continue;
+        // Nor on open water: the ground under a bridge deck or a wharf is the water's surface.
+        // (its middle, both ends and the four corners, so a shore along its side counts too)
+        if (ctx.water && [[0, 0], [1, 0], [-1, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]].some(([a, b]) =>
+          ctx.water(x + fx * half * a - fz * halfW * b, z + fz * half * a + fx * halfW * b))) continue;
         const k = half * 0.8;
         const yf = ctx.ground(x + fx * k, z + fz * k), yb = ctx.ground(x - fx * k, z - fz * k);
         if (!Number.isFinite(yf) || !Number.isFinite(yb) || Math.abs(yf - yb) > L * 0.4) continue;
@@ -462,7 +562,7 @@ export function planKerb(box, ctx) {
         const x = p.x - p.tz * off, z = p.z + p.tx * off;
         if (!inBox(x, z) || ctx.skipTrees?.(x, z)) continue;
         if (ctx.trees?.near(x, z, 6) || ctx.hydrants?.near(x, z, 2.5) || ctx.garages?.near(x, z, 1.2)) continue;
-        if (ctx.buildings?.some((bd) => x > bd.box[0] - 1.2 && x < bd.box[1] + 1.2 && z > bd.box[2] - 1.2 && z < bd.box[3] + 1.2 && (inside(bd.pts, x, z) || nearRing(bd.pts, x, z, 1.2)))) continue;
+        if (walls && someBuilding(walls, x, z, 1.2, (bd) => inside(bd.pts, x, z) || nearRing(bd.pts, x, z, 1.2))) continue;
         const h = species ? 8 + rand(id, 2) * 4 : 5.5 + rand(id, 2) * 4.5;
         trees.push([id, x, z, species, h, species ? 4 + rand(id, 3) * 1.5 : 4 + rand(id, 3) * 2.5]);
       }

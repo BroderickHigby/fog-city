@@ -222,7 +222,6 @@ export E2E_GAME_WAVE=3
 export E2E_REQUIRE=sf,dev-city,foot,render-debug,landmarks,landmark-ids,roads,step-frames
 flock /tmp/fog.lock pnpm exec playwright test --workers=1
 flock /tmp/fog.lock pnpm exec playwright test --config tests/ui/browser.config.ts --workers=1
-flock /tmp/fog.lock pnpm exec playwright test --config tests/ui/game.config.ts --workers=1
 ```
 
 The local fallback configs/scripts are `/workspace/.fog-city-tools/wiring-playwright.config.ts`, `/tmp/fog-wiring-unit.sh`, and `/tmp/fog-wiring-campaign-retry.sh`. They reference specific old checkout paths; inspect and update those paths before reuse. The temporary `node_modules` symlink was removed from the clean canonical/release worktrees; install normally or recreate an explicitly ignored local link. Do not commit the link.

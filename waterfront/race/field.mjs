@@ -57,16 +57,23 @@ export function gridSlots(course) {
   return out;
 }
 
+/** The opening race's player slot: the place the start menu shows the taxi (sticky/index.js openingGrid). */
+export const OPENING_SLOT = 3;
 /** Who stands where: the player's slot drawn from the middle rows (slots 2 to 5), the rivals in a seeded order in the rest. */
-export function gridOrder(seed, n = FIELD.length) {
+// (`fixed` sets the player's slot, as the opening race does so the taxi starts where the menu showed it: CI,
+// 2026-12-04, the taxi jumped 8.8 m from the menu to a drawn slot. The draw is still made, so the rivals' order
+// for a seed is the same either way.)
+export function gridOrder(seed, n = FIELD.length, fixed = null) {
   const r = seeded(seed >>> 0);
-  const player = 2 + Math.floor(r() * 4);
+  const drawn = 2 + Math.floor(r() * 4), player = fixed ?? drawn;
   const rest = [];
   for (let i = 0; i < n + 1; i++) if (i !== player) rest.push(i);
   // (Fisher-Yates on the seeded sequence)
   for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
   return { player, rivals: rest.slice(0, n) };
 }
+/** The grid order of a race on `course`: the opening race's player at OPENING_SLOT, any other's drawn. */
+export const orderFor = (course, seed, n = FIELD.length) => gridOrder(seed, n, course?.opening ? OPENING_SLOT : null);
 
 /**
  * The rivals on the grid of `course`: [{ key ('race:<id>'), entry, slot, d (rival-driver state) }].

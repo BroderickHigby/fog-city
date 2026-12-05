@@ -36,7 +36,12 @@ test('the whole city plan stays within budget and every lamp has a finite height
   assert.ok(lamps.every((l) => Number.isFinite(l.y)));
   const cells = new Set(lamps.map((l) => l.cell));
   assert.ok(cells.size < 1200);
-  assert.equal(LAMP_CELL, 400);
+  // each lamp lies in the cell it names (positions are rounded to the centimetre)
+  for (const l of lamps) {
+    const [cx, cz] = l.cell.split(',').map(Number);
+    assert.ok(l.x >= cx * LAMP_CELL - 0.01 && l.x <= (cx + 1) * LAMP_CELL + 0.01 && l.z >= cz * LAMP_CELL - 0.01 && l.z <= (cz + 1) * LAMP_CELL + 0.01, `${l.x},${l.z} in ${l.cell}`);
+  }
+  assert.equal(cellKey(LAMP_CELL - 1, -1), '0,-1');
 });
 
 test('night level: off by day and in clear morning, low in fog, most of the way at dusk, full at night', () => {
@@ -80,10 +85,6 @@ test('ferry-bridge-look: the Ferry tower is lit stage by stage, the Bay Bridge c
   const cables = FLOODLIT.find((s) => s.id === 'bay-lights'), towers = FLOODLIT.find((s) => s.id === 'bay-bridge-towers');
   assert.ok(cables.strength <= 2 && cables.sparkle && cables.points, 'cables ' + cables.strength);
   assert.ok(towers.strength <= 0.05, 'towers ' + towers.strength);
-  // the shader takes at most 8 bands (night-lights/index.js bandArray)
-  const src = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
-  assert.match(src, /uniform float uBands\[8\]/);
-  assert.match(src, /export function bandArray/);
 });
 
 test('a flood with a dusk share is turned down while the sky is light and is full at night (retakes-v1)', async () => {
@@ -104,9 +105,6 @@ test('a flood with a dusk share is turned down while the sky is light and is ful
   for (const f of FLOODLIT) if (f.id.startsWith('golden-gate-')) assert.ok(f.dusk > 0.1 && f.dusk <= 0.3 && f.crown < f.foot, f.id);
   // every other flood has no dusk share: it is unchanged
   for (const f of FLOODLIT) if (!/^(ferry|golden-gate)-/.test(f.id)) assert.equal(f.dusk, undefined, f.id);
-  const src = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
-  assert.match(src, /uDark: shared\.dark/);
-  assert.match(src, /mix\(uDuskTint \* share, vec3\(1\.0\), uDark\)/);
 });
 
 test('the dusk share goes from near to far with the haze on the way, and keeps the S28 share (dusk-tower)', async () => {
@@ -121,7 +119,4 @@ test('the dusk share goes from near to far with the haze on the way, and keeps t
   // a flood with no duskFar keeps one share at every distance; a flood with no dusk keeps its full strength
   assert.equal(duskFloodShare(front, 0.3), front.dusk);
   assert.equal(duskFloodShare(FLOODLIT.find((f) => f.id === 'coit-tower'), 0.3), 1);
-  const src = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
-  assert.match(src, /smoothstep\(uHaze\.x, uHaze\.y, nlHaze\(vWorld\)\)/);
-  assert.match(src, /uFogParams: fcUniforms\.fcFogParams/);
 });

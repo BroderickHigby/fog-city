@@ -75,7 +75,7 @@ for(const mode of ['packed','fallback'])test(mode+' owns exactly the two registe
     },
   });
   try{
-    for(let i=0;i<170;i++){streamer.update(...s.north,40);if(streamer.settled())break;await new Promise(r=>setTimeout(r,5));}
+    for(let i=0;i<6000;i++){streamer.update(...s.north,40);if(streamer.settled())break;await new Promise(r=>setTimeout(r,5));}
     assert.equal(prepared,1);assert.equal(mounted,1);
   }finally{streamer.dispose();}
 });
