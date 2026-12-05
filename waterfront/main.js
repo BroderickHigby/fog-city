@@ -221,7 +221,7 @@ import { createBikeShareLayer } from './bike-share-layer.js';
 import { createPatioLayer } from './patio-layer.js';
 import { createVoiceBudget } from './voice-budget.mjs';
 import { menuItems, stepMenuFocus } from './menu-nav.mjs';
-import { track } from './analytics.mjs';
+import { track, startAnalytics } from './analytics.mjs';
 import { CRASH_REPORT, takeLastRun, restartReport, createRunRecord } from './crash-report.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -252,10 +252,20 @@ function showRecovery(message) {
   $('recovery-message').textContent = message;
   if (!recovery.open) recovery.showModal();
 }
-function failGame(error, message) {
+function failGame(error, message, where = 'frame') {
   needsReload = true;
   console.error('[waterfront]', error);
   showRecovery(message);
+  // (counted, so failed loads show in the numbers: analytics otherwise starts only once the menu is ready)
+  track('game_error', { where, message: String(error?.message ?? error).slice(0, 200) });
+  startAnalytics();
+}
+/** Whether this browser can draw WebGL at all (off when hardware acceleration is turned off or the GPU is blocked). */
+function webglAvailable() {
+  try {
+    const canvas = document.createElement('canvas');
+    return Boolean(canvas.getContext('webgl2') || canvas.getContext('webgl'));
+  } catch { return false; }
 }
 attachMenuClean({ $ }); // waterfront/menu-clean: the short start menu, More, the driver name
 fillControlGuide($('intro-keys'), Boolean(activeTune(tuneParam(params), false, params.get('cab'))));
@@ -2835,4 +2845,6 @@ async function start() {
   previous = performance.now();
   requestAnimationFrame(nextFrame);
 }
-start().catch(error => failGame(error, 'The starting block could not load. Reload to try again.'));
+start().catch(error => webglAvailable()
+  ? failGame(error, 'The starting block could not load. Reload to try again.', 'start')
+  : failGame(error, 'Fog City needs WebGL, and this browser has it turned off. Turn on hardware acceleration (graphics acceleration) in your browser settings, then reload.', 'no-webgl'));

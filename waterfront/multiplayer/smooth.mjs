@@ -67,6 +67,8 @@ export function createTrack({ delayMs = SMOOTH.delayMs } = {}) {
         if (over) { out.speed = 0; out.lateral = 0; }
         return out;
       }
+      // (before the oldest place, or only one place so far: the car stands at the oldest place)
+      if (n === 1 || at <= snaps[0].t) return Object.assign(out, snaps[0]);
       let i = n - 2;
       while (i > 0 && snaps[i].t > at) i--;
       const a = snaps[i], b = snaps[i + 1];

@@ -170,8 +170,14 @@ function finishes(){
   if(typeof document!=='undefined'&&document.createElementNS){
     const loader=new T.TextureLoader();
     [m.brick.map,m.brick.normalMap]=masonryTextures();textures.push(m.brick.map,m.brick.normalMap);m.brick.normalScale.setScalar(.44);
-    for(const [id,stem]of [['stone','cast-stone'],['metal','steel-painted'],['interior','garage-wood']]){
-      const maps=[stem+(id==='interior'?'_albedo-tint':'_albedo'),stem+'_normal'].map(f=>loader.load(new URL('../marina-houses/textures/'+f+'.webp',import.meta.url).href));
+    // (each URL written out in full, so the build bundles the file; garage-wood has a plain albedo, not an albedo-tint)
+    const files={
+      stone:[new URL('../marina-houses/textures/cast-stone_albedo.webp',import.meta.url),new URL('../marina-houses/textures/cast-stone_normal.webp',import.meta.url)],
+      metal:[new URL('../marina-houses/textures/steel-painted_albedo.webp',import.meta.url),new URL('../marina-houses/textures/steel-painted_normal.webp',import.meta.url)],
+      interior:[new URL('../marina-houses/textures/garage-wood_albedo.webp',import.meta.url),new URL('../marina-houses/textures/garage-wood_normal.webp',import.meta.url)],
+    };
+    for(const id of ['stone','metal','interior']){
+      const maps=files[id].map(url=>loader.load(url.href));
       for(const t of maps){t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=4;textures.push(t);}
       maps[0].colorSpace=T.SRGBColorSpace;[m[id].map,m[id].normalMap]=maps;m[id].normalScale.setScalar(id==='interior'?.10:.19);
     }

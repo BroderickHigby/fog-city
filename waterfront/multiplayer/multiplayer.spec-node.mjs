@@ -82,6 +82,19 @@ test('a heading turns the short way round, a reset is a jump, and the room\'s fi
   assert.equal(track.sample(1150 + SMOOTH.delayMs).x, 500);
 });
 
+test('a car with one stamped place, drawn before that place, stands there and does not throw', () => {
+  // (a driver who just joined: one message so far, and the draw time is a moment before it)
+  const pose = (x) => ({ x, y: 0, z: 0, heading: 0, speed: 10, lateral: 0, pitch: 0, roll: 0, steer: 0 });
+  const track = createTrack();
+  track.push(5000, pose(7), 1, 5000);
+  const one = track.sample(5000);
+  assert.equal(one.x, 7);
+  assert.equal(one.f, 1);
+  // (and with two places, a draw time before the oldest stands at the oldest)
+  track.push(5066, pose(8), 0, 5066);
+  assert.equal(track.sample(5000).x, 7);
+});
+
 function fakeSockets() {
   const made = [];
   class Socket {
