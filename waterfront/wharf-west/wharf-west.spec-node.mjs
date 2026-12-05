@@ -89,3 +89,25 @@ test('the hook joins the street props to the pier contact list without a second 
   fcUniforms.fcNight.value = 0;
   assert.ok(site.street.crowd.count() > 10);
 });
+
+test('the Jefferson walkers follow the game clock, not page time, once main.js hands it over', () => {
+  const site = addWharfWest(new T.Scene(), world, null), crowd = site.street.crowd;
+  const hook = crowd.figures.m.head.mesh, cam = new T.PerspectiveCamera();
+  const [x, z] = streetPoint((STREET.west + STREET.east) / 2, 0);
+  cam.position.set(x, 5, z); cam.updateMatrixWorld(true);
+  const shot = (frame) => {
+    hook.onBeforeRender({info: {render: {frame}}}, null, cam);
+    return Array.from(crowd.figures.m.head.mesh.instanceMatrix.array.slice(0, 16 * crowd.count()));
+  };
+  let game = 12.5;
+  crowd.clock = () => game;
+  const realNow = performance.now;
+  try {
+    performance.now = () => 1000;
+    const first = shot(1);
+    performance.now = () => 987654;  // a later page time: the walkers must not move
+    assert.deepEqual(shot(2), first);
+    game = 13.5;                     // a second of game time: they walk on
+    assert.notDeepEqual(shot(3), first);
+  } finally { performance.now = realNow; }
+});
