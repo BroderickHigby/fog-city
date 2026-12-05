@@ -19,7 +19,7 @@ eo-fares = { path = "../eo-fares" } # fares: the taximeter, dispatch and Ride Al
 eo-kit = { path = "../eo-kit" }
 eo-net = { path = "../eo-net" } # net
 eo-player = { path = "../eo-player" }
-eo-race = { path = "../eo-race" }
+eo-race = { path = "../eo-race" } # racing (`--race`) and the city map (`--city-map`): the session, the street graph and the line
 eo-server = { path = "../eo-server" } # net: `--connect local` runs a server in-process
 eo-props = { path = "../eo-props" } # props
 eo-render = { path = "../eo-render" }
@@ -27,7 +27,6 @@ eo-sky = { path = "../eo-sky" } # sky
 eo-street = { path = "../eo-street" }
 eo-structures = { path = "../eo-structures" } # structures: grade-separated roads (`--structures`)
 eo-ui = { path = "../eo-ui" }
-eo-race = { path = "../eo-race" } # city map: the street graph and the line (router.rs, route.rs)
 eo-water = { path = "../eo-water" } # water
 eo-landmarks = { path = "../eo-landmarks" } # landmarks
 eo-hills = { path = "../eo-hills" } # the hill builder's planting map (props/vegetation.rs)
