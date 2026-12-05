@@ -29,7 +29,7 @@ export function createLink({ url, hello, on, WebSocketImpl = globalThis.WebSocke
     socket.onopen = () => { if (ws === socket) socket.send(encode({ t: 'hello', v: MP.version, ...hello() })); };
     socket.onmessage = (event) => {
       if (ws !== socket) return;
-      const m = decode(typeof event.data === 'string' ? event.data : '');
+      const m = decode(typeof event.data === 'string' ? event.data : '', MP.receiveBytes);
       if (!m) return;
       if (m.t === 'pong') {
         const t = now(), rtt = t - m.c;

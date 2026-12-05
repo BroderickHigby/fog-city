@@ -1,7 +1,10 @@
 # Multiplayer rooms
 
 The server for live multiplayer in the Waterfront game (`waterfront/multiplayer/`): up to eight
-drivers in a room see each other's cars and race each other. Each browser drives its own car and
+drivers in a room see each other's cars and race each other.
+Everyone joins the lobby (the open rooms OPEN1, OPEN2, ...: 24 drivers each, the fullest first) when they start
+driving, so they see each other's cars with names above them; a private room (8, by code or link) is for friends.
+In the lobby a car says where it is 6 times a second instead of 15, and a race takes the first 8 who say "in". Each browser drives its own car and
 says where it is fifteen times a second; the room passes that on and runs the race (who is in, the
 grid, the green light, the finish times, the result). No physics runs on the server.
 

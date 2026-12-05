@@ -21,7 +21,8 @@ export const SMOOTH = Object.freeze({
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const mix = (a, b, t) => a + (b - a) * t;
 
-export function createTrack() {
+/** delayMs: how far in the past this car is drawn (a slower sender needs more). */
+export function createTrack({ delayMs = SMOOTH.delayMs } = {}) {
   const snaps = []; // { t (the sender's clock, ms), x, y, z, heading, speed, lateral, pitch, roll, steer, f }
   let offset = null, offsetAt = 0, heardAt = -Infinity;
   return {
@@ -54,7 +55,7 @@ export function createTrack() {
       if (!n) return null;
       out.stale = localMs - heardAt > SMOOTH.staleMs;
       if (snaps[0].held || offset === null) return Object.assign(out, snaps[n - 1], { speed: 0, lateral: 0, stale: true });
-      const at = localMs - offset - SMOOTH.delayMs;
+      const at = localMs - offset - delayMs;
       const last = snaps[n - 1];
       if (at >= last.t) {
         // (past the newest place: run on at its speed along its heading a short while, then stand)

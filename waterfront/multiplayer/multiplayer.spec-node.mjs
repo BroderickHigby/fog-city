@@ -244,3 +244,12 @@ test('standings: the cars over the line by time, then the rest by metre', () => 
   const rows = liveStandings([{ i: 0, name: 'Ana', metre: 900 }, { i: 1, name: 'Ben', metre: 1200 }, { i: 2, name: 'Cy', metre: 1500 }, { i: 3, name: 'Di', metre: null }], [{ i: 0, name: 'Ana', ms: 61_000 }]);
   assert.deepEqual(rows.map((r) => [r.place, r.name]), [[1, 'Ana'], [2, 'Cy'], [3, 'Ben'], [4, 'Di']]);
 });
+
+test('a full lobby\'s welcome is read by the game, though the server still refuses a long message from a player', async () => {
+  const { MP: mp, decode: dec, encode: enc } = await import('./protocol.mjs');
+  const players = Array.from({ length: mp.lobbyPlayers }, (_, i) => ({ i, name: 'Driver-Name-' + String(i).padStart(4, '0'), car: 'riptide-spider', member: true }));
+  const text = enc({ t: 'welcome', v: mp.version, you: 23, code: 'OPEN1', open: true, players, race: { phase: 'idle' }, now: Date.now() });
+  assert.ok(text.length > mp.maxBytes, 'longer than a player may send');
+  assert.equal(dec(text), null);
+  assert.equal(dec(text, mp.receiveBytes).players.length, mp.lobbyPlayers);
+});
