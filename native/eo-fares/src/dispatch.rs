@@ -44,6 +44,9 @@ pub struct Block {
     pub len: f64,
     pub a: u32,
     pub b: u32,
+    /// The way's one-way tag (eo-data `Road::oneway`): 0 both ways, 1 from
+    /// `a` to `b` only, -1 from `b` to `a` only.
+    pub oneway: i8,
 }
 
 /// A block driven one way.
@@ -54,6 +57,8 @@ struct Dir {
     end: u32,
     enter: f64,
     leave: f64,
+    /// Traffic may drive the block this way (not against a one-way street).
+    open: bool,
 }
 
 /// The dispatch streets of the city.
@@ -151,7 +156,7 @@ impl Streets {
                     let len = length(&line);
                     if len >= 1.0 {
                         let (a, b) = (node(line[0], &mut nodes), node(p, &mut nodes));
-                        blocks.push(Block { name: r.name.clone(), width, line: std::mem::take(&mut line), len, a, b });
+                        blocks.push(Block { name: r.name.clone(), width, line: std::mem::take(&mut line), len, a, b, oneway: r.oneway });
                     }
                     line = vec![p];
                 }
@@ -170,7 +175,8 @@ impl Streets {
                     (yaw_of(b.line[k - 1], b.line[k - 2]), yaw_of(b.line[1], b.line[0]))
                 };
                 exits[start as usize].push(dirs.len() as u32);
-                dirs.push(Dir { block: i as u32, forward, end, enter, leave });
+                let open = b.oneway == 0 || (b.oneway > 0) == forward;
+                dirs.push(Dir { block: i as u32, forward, end, enter, leave, open });
             }
             let mut seen = vec![];
             let mut m = 0.0;
@@ -205,6 +211,10 @@ impl Streets {
                         continue;
                     }
                     for d in [2 * bi, 2 * bi + 1] {
+                        // (a cab against a one-way street is put on its way, as it will turn)
+                        if !self.dirs[d as usize].open {
+                            continue;
+                        }
                         let forward = self.dirs[d as usize].forward;
                         let way = if forward { bearing } else { bearing + std::f64::consts::PI };
                         let cost = dist + 8.0 * (1.0 - (yaw - way).cos());
@@ -241,7 +251,7 @@ impl Streets {
         let d = self.dirs[dir as usize];
         self.exits[d.end as usize].iter().any(|&n| {
             let next = self.dirs[n as usize];
-            next.block != d.block && angle(d.leave, next.enter) <= 2.2 && self.can_continue(n, remaining - self.blocks[next.block as usize].len, depth + 1)
+            next.open && next.block != d.block && angle(d.leave, next.enter) <= 2.2 && self.can_continue(n, remaining - self.blocks[next.block as usize].len, depth + 1)
         })
     }
 
@@ -308,7 +318,7 @@ impl Streets {
             let cd = self.dirs[cur.dir as usize];
             for &ni in &self.exits[cd.end as usize] {
                 let nd = self.dirs[ni as usize];
-                if nd.block == od.block {
+                if !nd.open || nd.block == od.block {
                     continue;
                 }
                 let delta = angle(cd.leave, nd.enter);
@@ -587,6 +597,81 @@ mod tests {
                 assert!((0.0..1.0).contains(&v));
                 assert_eq!(v, lottery(b, s));
             }
+        }
+    }
+
+    /// A city of these roads (one way each, along their points).
+    fn one_way_city(lines: &[[[f64; 2]; 2]]) -> eo_data::City {
+        let roads = lines
+            .iter()
+            .enumerate()
+            .map(|(i, l)| eo_data::Road {
+                id: format!("{i}"),
+                name: format!("Street {i}"),
+                highway: "residential".into(),
+                lanes: 2,
+                maxspeed: String::new(),
+                bridge: false,
+                tunnel: false,
+                layer: 0,
+                oneway: 1,
+                points: l.iter().map(|p| [p[0] as f32, p[1] as f32]).collect(),
+                points64: l.to_vec(),
+            })
+            .collect::<Vec<_>>();
+        let meta = serde_json::json!({
+            "center": { "lat": 37.7749, "lon": -122.4194 },
+            "projection": { "metersPerDegreeLat": 111_000.0, "metersPerDegreeLon": 88_000.0, "axes": "x east, z south" },
+            "counts": { "roads": roads.len(), "detailBuildings": 0, "coarseBuildings": 0, "signals": 0 },
+            "streetDesign": null
+        });
+        eo_data::City { meta: serde_json::from_value(meta).unwrap(), buildings: vec![], roads, signals: 0, merge: Default::default(), ground_plan: None }
+    }
+
+    #[test]
+    fn a_fare_drives_one_way_streets_only_their_way() {
+        // a 400 m square of one-way streets, clockwise in plan (east, south, west, north)
+        let (a, b, c, d) = ([0.0, 0.0], [400.0, 0.0], [400.0, 400.0], [0.0, 400.0]);
+        let streets = Streets::build(&one_way_city(&[[a, b], [b, c], [c, d], [d, a]]), &|_| 3.05);
+        // a cab on the first street facing against it is put on its way
+        let east = std::f64::consts::FRAC_PI_2;
+        let at = streets.locate(200.0, 0.0, -east).unwrap();
+        assert!(streets.dirs[at.dir as usize].forward);
+        // carriageway 6 m either side of the streets' lines, a sidewalk 3 m on
+        struct Square;
+        impl Ground for Square {
+            fn surface(&self, x: f64, z: f64) -> Surface {
+                let on = |v: f64, lo: f64, hi: f64| if v < lo { lo - v } else if v > hi { v - hi } else { 0.0 };
+                let d = [(z.abs(), on(x, 0.0, 400.0)), ((z - 400.0).abs(), on(x, 0.0, 400.0)), (x.abs(), on(z, 0.0, 400.0)), ((x - 400.0).abs(), on(z, 0.0, 400.0))]
+                    .iter()
+                    .map(|(a, b)| a.hypot(*b))
+                    .fold(f64::INFINITY, f64::min);
+                if d < 6.0 { Surface::Carriageway } else if d < 9.0 { Surface::Kerb } else { Surface::Other }
+            }
+            fn blocked(&self, _x: f64, _z: f64) -> bool {
+                false
+            }
+        }
+        let rule = KerbRule::beside_parking(2.4, 1.0);
+        let bk = streets.booking(200.0, 0.0, -east, 2, &mut |r, s, side| kerb_stop(r, s, side, &Square, &rule), &[]).expect("a booking on the square");
+        // every stretch of the way runs with its street
+        let mut s = 0.0;
+        while s < bk.route.length {
+            let (p, q) = (bk.route.point(s), bk.route.point(s + 5.0));
+            let (dx, dz) = (q.0 - p.0, q.1 - p.1);
+            let along = if p.1.abs() < 1.0 && q.1.abs() < 1.0 {
+                dx
+            } else if (p.0 - 400.0).abs() < 1.0 && (q.0 - 400.0).abs() < 1.0 {
+                dz
+            } else if (p.1 - 400.0).abs() < 1.0 && (q.1 - 400.0).abs() < 1.0 {
+                -dx
+            } else if p.0.abs() < 1.0 && q.0.abs() < 1.0 {
+                -dz
+            } else {
+                1.0
+            };
+            assert!(along > 0.0, "against the one-way street at {p:?}");
+            s += 5.0;
         }
     }
 }

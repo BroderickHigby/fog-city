@@ -328,9 +328,29 @@ pub struct Road {
     /// The OSM `layer` tag (`layer_of`): 0 at grade or untagged, positive
     /// above, negative below.
     pub layer: i32,
+    /// The OSM `oneway` tag (`oneway_of`): 0 both ways, 1 along the points'
+    /// order only, -1 against it only.
+    pub oneway: i8,
     pub points: Vec<[f32; 2]>,
     /// The same points at the file's f64 precision (slice 3: the kit's street index).
     pub points64: Vec<[f64; 2]>,
+}
+
+/// A way's OSM `oneway` tag as the city file writes it: `true`, `false`,
+/// `-1`, or absent (and the strings OSM uses). 1: one way along the points;
+/// -1: one way against them; 0: both ways.
+pub fn oneway_of(v: &serde_json::Value) -> i8 {
+    match v {
+        serde_json::Value::Bool(true) => 1,
+        serde_json::Value::Number(n) if n.as_f64() == Some(-1.0) => -1,
+        serde_json::Value::Number(n) if n.as_f64() == Some(1.0) => 1,
+        serde_json::Value::String(s) => match s.trim() {
+            "yes" | "true" | "1" => 1,
+            "-1" | "reverse" => -1,
+            _ => 0,
+        },
+        _ => 0,
+    }
 }
 
 /// A way's OSM `layer` tag as the city file writes it: a number, a numeric
@@ -608,6 +628,7 @@ impl City {
                 bridge: r.bridge,
                 tunnel: r.tunnel,
                 layer: layer_of(&r.layer),
+                oneway: oneway_of(&r.oneway),
                 points: r.points.chunks_exact(2).map(|c| [(c[0] * gs) as f32, (c[1] * gs) as f32]).collect(), // * gs
                 points64: r.points.chunks_exact(2).map(|c| [c[0] * gs, c[1] * gs]).collect(),                 // * gs
             })
@@ -994,6 +1015,14 @@ mod layer_tests {
         // absent (serde's default Null), empty, not a whole number, not a number: at grade.
         for v in [json!(null), json!(""), json!("1;2"), json!("bridge"), json!(1.5), json!(true), json!([1])] {
             assert_eq!(layer_of(&v), 0, "{v}");
+        }
+    }
+
+    #[test]
+    fn oneway_reads_the_city_files_values_and_osms_strings() {
+        use super::oneway_of;
+        for (v, want) in [(json!(true), 1), (json!(false), 0), (json!(-1), -1), (json!(null), 0), (json!("yes"), 1), (json!("-1"), -1), (json!("no"), 0)] {
+            assert_eq!(oneway_of(&v), want, "{v}");
         }
     }
 }

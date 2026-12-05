@@ -118,6 +118,7 @@ fn push_way(
         bridge,
         tunnel,
         layer: layer_id,
+        oneway: 0,
         points: pts,
         points64: pts64,
     });
