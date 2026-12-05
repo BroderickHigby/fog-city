@@ -81,6 +81,26 @@ const STATION_LIFT_ACCEL: f64 = 0.6;
 /// A lift core stops this far short of the platform's warning strips, m (INFERRED: a walkway past it on
 /// each side; the station's photographs show the core standing well clear of the strips).
 const LIFT_EDGE_CLEAR_M: f64 = 1.0;
+/// Standard escalator step pitch along the run, m (400 mm trade step, matching `subway_well.rs`).
+const ESC_PITCH_M: f64 = 0.40;
+/// Half-width clearance added around internal ramp wells to clear balustrades & skirt housings, m.
+const RAMP_WELL_PAD_M: f64 = 0.45;
+/// Half the Muni-level transfer landing inserted between series `-1->-2` and `-2->-3` escalators, m.
+const SERIES_TRANSFER_HALF_M: f64 = 1.0;
+/// Next-Gen faregate cabinet console width across the array and depth along the lane, m.
+const FAREGATE_CONSOLE_W_M: f64 = 0.28;
+const FAREGATE_CONSOLE_D_M: f64 = 1.35;
+/// Standard faregate lane clear walk opening width, m (ADA lane reads `accessibleGateClearOpening`).
+const FAREGATE_STD_LANE_W_M: f64 = 0.62;
+/// Station Agent Booth footprint along `u` and `v`, m.
+const BOOTH_LEN_U_M: f64 = 2.60;
+const BOOTH_LEN_V_M: f64 = 4.00;
+/// Full-height tempered-glass & stainless perimeter barrier height, m (72-inch+ station hardening).
+const FARE_BARRIER_H_M: f64 = 1.85;
+/// Clipper Ticket Vending Machine cabinet width and depth, m.
+const TVM_WIDTH_M: f64 = 1.05;
+const TVM_DEPTH_M: f64 = 0.72;
+const TVM_PITCH_M: f64 = 1.20;
 
 /// Every station's street openings (`opening_rings`), for `eo_street::set_ground_openings` at start-up (`--subway`).
 pub fn all_opening_rings() -> Result<Vec<Vec<[f64; 2]>>> {
@@ -126,6 +146,118 @@ pub struct Ramp {
     /// From the top end to the bottom end, game metres.
     pub line: Vec<V3>,
     pub width: f64,
+}
+
+/// A Station Agent Booth positioned inline with a concourse fare array.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct AgentBooth {
+    pub center: [f64; 2],
+    pub u_axis: [f64; 2],
+    pub v_axis: [f64; 2],
+    pub len_u: f64,
+    pub len_v: f64,
+    pub front_dir: [f64; 2],
+}
+
+/// One faregate walk lane in a concourse fare array (dynamic door colliders attach to this lane).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct FareGate {
+    pub id: String,
+    pub center: [f64; 2],
+    pub paid_dir: [f64; 2],
+    pub across_dir: [f64; 2],
+    pub lane_w: f64,
+    pub ada: bool,
+}
+
+/// A full-height tempered-glass & stainless fare-array perimeter barrier segment.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct FareBarrier {
+    pub a: [f64; 2],
+    pub b: [f64; 2],
+    pub height: f64,
+}
+
+/// A Clipper / BART Ticket Vending Machine on the unpaid concourse.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct TicketMachine {
+    pub id: String,
+    pub center: [f64; 2],
+    pub front_dir: [f64; 2],
+    pub width: f64,
+    pub depth: f64,
+}
+
+/// One fare-array line (`"west"` or `"east"`) enclosing the central paid concourse zone.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct FareLine {
+    pub id: String,
+    pub u: f64,
+    pub paid_dir: [f64; 2],
+    pub booth: AgentBooth,
+    pub gates: Vec<FareGate>,
+    pub barriers: Vec<FareBarrier>,
+    pub tvms: Vec<TicketMachine>,
+}
+
+/// Authoritative concourse paid/unpaid zone layout shared with art (`build_embarcadero.py`) and
+/// runtime interactive faregates / NPCs (`eo-app`).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct ConcourseInfra {
+    pub level_y: f64,
+    pub ceiling_y: f64,
+    pub muni_y: f64,
+    pub bart_y: f64,
+    pub fare_lines: Vec<FareLine>,
+}
+
+/// An interior escalator's moving belt parameters, matching its `Conveyor` in `Deck::conveyors`.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct InteriorConveyor {
+    pub osm: u64,
+    pub upper: i32,
+    pub lower: i32,
+    pub p: [f64; 2],
+    pub u: [f64; 2],
+    pub x: f64,
+    pub half: f64,
+    pub s0: f64,
+    pub s1: f64,
+    pub s_top: f64,
+    pub s_foot: f64,
+    pub top_y: f64,
+    pub floor_y: f64,
+    pub tan: f64,
+    pub pitch: f64,
+    pub speed: f64,
+}
+
+impl InteriorConveyor {
+    /// Convert into the runtime `Conveyor` used by `eo-player` physics and `eo-render` step animation.
+    pub fn to_conveyor(&self) -> crate::access::Conveyor {
+        crate::access::Conveyor {
+            p: self.p,
+            u: self.u,
+            x: self.x,
+            half: self.half,
+            s0: self.s0,
+            s1: self.s1,
+            s_top: self.s_top,
+            s_foot: self.s_foot,
+            top_y: self.top_y,
+            floor_y: self.floor_y,
+            tan: self.tan,
+            pitch: self.pitch,
+            speed: self.speed,
+        }
+    }
+}
+
+/// Build Embarcadero Station's authoritative paid/unpaid concourse infrastructure on `street_y`.
+pub fn embarcadero_infra(street_y: &dyn Fn(f64, f64) -> f64) -> Result<ConcourseInfra> {
+    let station = crate::subway::station("Embarcadero")?;
+    let dims = crate::subway::dimensions()?;
+    Ok(build(station, dims, street_y)?.concourse_infra)
 }
 
 /// A street entrance's opening: the stair's footprint, where the terrain and the sidewalk are cut.
@@ -178,6 +310,10 @@ pub struct StationBuild {
     pub lift_cores: Vec<(Vec<[f64; 2]>, f64, f64)>,
     /// Each lift core's doors: the ring edge they are in (from corner k to k+1) and the floors they open on.
     pub lift_doors: Vec<(usize, Vec<f64>)>,
+    /// Authoritative paid/unpaid concourse infrastructure (fare lines, booths, gates, barriers, TVMs).
+    pub concourse_infra: ConcourseInfra,
+    /// Moving interior escalator belts (matching `deck.conveyors` when `running_escalators()` is on).
+    pub interior_conveyors: Vec<InteriorConveyor>,
 }
 
 impl StationBuild {
@@ -255,6 +391,8 @@ impl StationBuild {
             "rails": self.rails.iter().map(|(l, r)| serde_json::json!({ "level": l, "a": r[0], "b": r[1] })).collect::<Vec<_>>(),
             "lamps": self.lamps,
             "lift_cores": self.lift_cores.iter().zip(&self.lift_doors).map(|((ring, y0, y1), (face, ys))| serde_json::json!({ "ring": ring, "y0": y0, "y1": y1, "door_face": face, "door_ys": ys, "door_w": crate::access::CAR_DOOR_M, "door_h": crate::access::CAR_DOOR_H_M })).collect::<Vec<_>>(),
+            "interior_conveyors": self.interior_conveyors,
+            "concourse_infra": self.concourse_infra,
         })
     }
 
@@ -461,14 +599,23 @@ fn boundary(g: &Grid, m: &[bool]) -> Vec<([f64; 2], [f64; 2], Option<usize>)> {
 /// Clear the cells under a ramp's footprint beyond `keep` m from its top end (the well through the floor above).
 fn open_well(g: &Grid, m: &mut [bool], line: &[[f64; 2]], half: f64, keep: f64) {
     let total: f64 = line.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
+    let n_segs = line.len().saturating_sub(1);
+    let pad = half + CELL_M * 0.5;
     for j in 0..g.nv {
         for i in 0..g.nu {
             let p = g.centre(i, j);
             let mut along = 0.0;
-            for w in line.windows(2) {
-                let l = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+            for (si, w) in line.windows(2).enumerate() {
+                let (dx, dz) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
+                let l = dx.hypot(dz).max(1e-9);
+                let (ux, uz) = (dx / l, dz / l);
+                let s = (p[0] - w[0][0]) * ux + (p[1] - w[0][1]) * uz;
+                let perp = ((p[0] - w[0][0]) * uz - (p[1] - w[0][1]) * ux).abs();
+                let s_along = along + s;
+                let in_rect = perp <= pad && s_along > keep && s_along <= total + CELL_M && s >= (if si == 0 { keep } else { -CELL_M * 0.5 }) && s <= (if si + 1 == n_segs { l + CELL_M } else { l + CELL_M * 0.5 });
                 let (d, t) = seg_dist(p, w[0], w[1]);
-                if d <= half + CELL_M * 0.5 && along + t * l > keep && along + t * l <= total + CELL_M {
+                let in_seg = (si > 0 || s > keep) && d <= pad && along + t * l > keep.max(0.0) && along + t * l <= total + CELL_M;
+                if in_rect || in_seg {
                     m[j * g.nu + i] = false;
                 }
                 along += l;
@@ -623,14 +770,18 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
     let esc_w = dims.get("escalatorWidth")?;
     let stair_w = dims.get("publicStairMinWidth")?;
     let mut ramps = vec![];
+    let mut ramp_incline_up: Vec<bool> = vec![];
     for c in station.connectors.iter().filter(|c| !c.closed && c.levels.len() == 2 && (c.kind == "escalator" || c.kind == "steps")) {
         let (lower, upper) = (c.levels[0] as i32, c.levels[1] as i32);
         let mut pts: Vec<[f64; 2]> = c.points().into_iter().map(sc).collect();
-        match c.incline.as_str() {
-            "up" => pts.reverse(), // the way runs uphill: its last node is the top
-            "down" => {}
+        let osm_up = match c.incline.as_str() {
+            "up" => {
+                pts.reverse(); // the way runs uphill: its last node is the top
+                true
+            }
+            "down" => false,
             other => return Err(anyhow!("{}: way {} has incline {other:?}; the blockout needs up or down", station.name, c.osm)),
-        }
+        };
         let top_y = if upper == 0 { street_y(pts[0][0], pts[0][1]) } else { level_y[&upper] };
         let bottom_y = level_y[&lower];
         let total: f64 = pts.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
@@ -641,8 +792,55 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
             line.push([w[1][0], top_y + (bottom_y - top_y) * along / total, w[1][1]]);
         }
         ramps.push(Ramp { osm: c.osm, kind: c.kind.clone(), upper, lower, line, width: if c.kind == "escalator" { esc_w } else { stair_w } });
+        ramp_incline_up.push(osm_up);
     }
     ensure!(ramps.iter().any(|r| r.upper == 0), "{}: no stair or escalator reaches the street", station.name);
+    // Give every interior escalator its cited 3 flat steps at top & bottom (`escalatorFlatSteps * 0.40 m`)
+    // around its 30-degree incline, and open a clean `2.0 m` Muni transfer landing where two flights meet
+    // in series so their comb plates, newels, and moving step belts never overlap.
+    let flat_m = dims.get("escalatorFlatSteps")? * ESC_PITCH_M;
+    let orig_ends: Vec<(i32, i32, [f64; 2], [f64; 2])> = ramps
+        .iter()
+        .map(|r| {
+            let p0 = r.line[0];
+            let q0 = r.line[r.line.len() - 1];
+            (r.upper, r.lower, [p0[0], p0[2]], [q0[0], q0[2]])
+        })
+        .collect();
+    let mut esc_belt_geom: Vec<(usize, [f64; 2], [f64; 2], f64, f64, f64, f64, f64)> = vec![];
+    for (ri, r) in ramps.iter_mut().enumerate() {
+        if r.upper >= 0 || r.kind != "escalator" {
+            continue;
+        }
+        let p0 = r.line[0];
+        let q0 = r.line[r.line.len() - 1];
+        let (dx, dz) = (q0[0] - p0[0], q0[2] - p0[2]);
+        let incline_len = dx.hypot(dz).max(1e-6);
+        let u_dir = [dx / incline_len, dz / incline_len];
+        let tan = ((p0[1] - q0[1]) / incline_len).abs();
+        let has_series_below = orig_ends.iter().enumerate().any(|(oj, &(ou, _, op, _))| {
+            oj != ri && ou == r.lower && (op[0] - q0[0]).hypot(op[1] - q0[2]) <= PAIR_M
+        });
+        let has_series_above = orig_ends.iter().enumerate().any(|(oj, &(_, ol, _, oq))| {
+            oj != ri && ol == r.upper && (oq[0] - p0[0]).hypot(oq[1] - p0[2]) <= PAIR_M
+        });
+        let p_start = if has_series_below && !has_series_above {
+            let s1_pt = [q0[0] - u_dir[0] * SERIES_TRANSFER_HALF_M, q0[2] - u_dir[1] * SERIES_TRANSFER_HALF_M];
+            let full = incline_len + 2.0 * flat_m;
+            [s1_pt[0] - u_dir[0] * full, s1_pt[1] - u_dir[1] * full]
+        } else if has_series_above && !has_series_below {
+            [p0[0] + u_dir[0] * SERIES_TRANSFER_HALF_M, p0[2] + u_dir[1] * SERIES_TRANSFER_HALF_M]
+        } else {
+            [p0[0] - u_dir[0] * flat_m, p0[2] - u_dir[1] * flat_m]
+        };
+        let s_top = flat_m;
+        let s_foot = flat_m + incline_len;
+        let s1 = 2.0 * flat_m + incline_len;
+        let at = |s: f64, y: f64| [p_start[0] + u_dir[0] * s, y, p_start[1] + u_dir[1] * s];
+        r.line = vec![at(0.0, p0[1]), at(s_top, p0[1]), at(s_foot, q0[1]), at(s1, q0[1])];
+        esc_belt_geom.push((ri, p_start, u_dir, s_top, s_foot, s1, p0[1], q0[1]));
+        let _ = tan;
+    }
     // Each street ramp as its well: the mapped way's outdoor part the open well, the flight at the cited slope from
     // a landing at the street to a landing on the concourse, an escalator and a stair wide (subway_well.rs).
     let roof = datum_y - dims.get("roofDepth")? * k;
@@ -659,24 +857,32 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
     // concourse's shafts and voids), where a floor's edge is guarded and the ceiling below stays open.
     let mut opened: BTreeMap<i32, Vec<bool>> = grids.iter().map(|(l, g)| (*l, vec![false; g.nu * g.nv])).collect();
     opened.insert(-1, (0..box_cells.len()).map(|c| box_cells[c] && !floors[&-1][c] && !rooms[&-1][c]).collect());
-    for r in ramps.iter().filter(|r| r.upper < 0) {
-        let plan: Vec<[f64; 2]> = r.line.iter().map(|p| [p[0], p[2]]).collect();
-        let g = &grids[&r.upper];
-        let mut kept = vec![true; g.nu * g.nv];
-        open_well(g, &mut kept, &plan, r.width * 0.5, CELL_M);
-        let (m, o) = (floors.get_mut(&r.upper).unwrap(), opened.get_mut(&r.upper).unwrap());
-        for (c, k) in kept.iter().enumerate() {
-            if !k {
-                m[c] = false;
-                o[c] = true;
+    let carve_internal_wells = |floors: &mut BTreeMap<i32, Vec<bool>>, opened: &mut BTreeMap<i32, Vec<bool>>| {
+        for r in ramps.iter().filter(|r| r.upper < 0) {
+            let plan: Vec<[f64; 2]> = r.line.iter().map(|p| [p[0], p[2]]).collect();
+            let g = &grids[&r.upper];
+            let mut kept = vec![true; g.nu * g.nv];
+            // Escalators start moving flat steps right at s = 0, so clear slightly behind s = 0 (-0.10 m,
+            // covered by the top comb/access plate); stairs step down from s = 0 so keep up to s = 0.0.
+            let keep = if r.kind == "escalator" { -0.10 } else { 0.0 };
+            open_well(g, &mut kept, &plan, r.width * 0.5 + RAMP_WELL_PAD_M, keep);
+            let (m, o) = (floors.get_mut(&r.upper).unwrap(), opened.get_mut(&r.upper).unwrap());
+            for (c, k) in kept.iter().enumerate() {
+                if !k {
+                    m[c] = false;
+                    o[c] = true;
+                }
             }
         }
-    }
-    // No concourse floor under a street flight's body (its well and its covered run to the foot): the flight
-    // stands on its own; its landing at the foot meets the floor. Not opened either (no void below).
-    let under_wells = grids[&-1].mask(|p| wells.iter().any(|w| w.over_flight(p)));
-    for (f, u) in floors.get_mut(&-1).unwrap().iter_mut().zip(&under_wells) {
-        *f = *f && !*u;
+    };
+    carve_internal_wells(&mut floors, &mut opened);
+    // No concourse floor under a street flight's body (`floor_cut` clears the full moving escalator flat
+    // run while staying strictly inside the thickened retaining walls so zero side void opens). Keep
+    // `under_wells_ceil` (`over_flight`) separately so the concourse ceiling still meets the bulkhead cleanly.
+    let under_wells_floor = grids[&-1].mask(|p| wells.iter().any(|w| w.floor_cut(p)));
+    let under_wells_ceil = grids[&-1].mask(|p| wells.iter().any(|w| w.over_flight(p)));
+    for (fl, u) in floors.get_mut(&-1).unwrap().iter_mut().zip(&under_wells_floor) {
+        *fl = *fl && !*u;
     }
     // Each ramp end below the street, with the way a body steps off it (out past a top, on past a bottom).
     struct End {
@@ -748,6 +954,13 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
             *f = *f && !*inside_room;
         }
     }
+    // Re-carve EVERY internal ramp's upper-level well AFTER landing/passage `fill()` so adjacent ramp
+    // landings can NEVER overwrite an escalator or stair well back to solid floor + balustrades, and
+    // re-apply `under_wells_floor` so street stairwell pits stay clean.
+    carve_internal_wells(&mut floors, &mut opened);
+    for (fl, u) in floors.get_mut(&-1).unwrap().iter_mut().zip(&under_wells_floor) {
+        *fl = *fl && !*u;
+    }
     for (l, o) in opened.iter_mut() {
         let (g, m) = (&grids[l], &floors[l]);
         let in_box = g.mask(|p| inside(p, &outline));
@@ -766,13 +979,13 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
         }
         mouths.entry(r.lower).or_default().push((plan[n - 1], dir(plan[n - 1], plan[n - 2]), r.width * 0.5));
     }
-    // an edge across a ramp (not along its side) at its end, within its width
+    // an edge across a ramp (not along its side) at its end, within its opening width including balustrades
     let at_mouth = |l: i32, a: [f64; 2], c: [f64; 2]| {
         let q = [(a[0] + c[0]) * 0.5, (a[1] + c[1]) * 0.5];
         let e = dir(a, c);
         mouths.get(&l).into_iter().flatten().any(|(p, d, half)| {
             let (s, t) = ((q[0] - p[0]) * d[0] + (q[1] - p[1]) * d[1], ((q[0] - p[0]) * d[1] - (q[1] - p[1]) * d[0]).abs());
-            (e[0] * d[0] + e[1] * d[1]).abs() < 0.75 && t <= half + CELL_M * 0.75 && (-CELL_M * 2.0..=half + 2.0 * CELL_M).contains(&s)
+            (e[0] * d[0] + e[1] * d[1]).abs() < 0.75 && t <= half + RAMP_WELL_PAD_M + 0.05 && (-CELL_M * 2.0..=half + 2.0 * CELL_M).contains(&s)
         })
     };
 
@@ -903,7 +1116,7 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
         };
         // the floor's edges: along a track bed, its face down to the bed and its guard; over a well or a
         // void, the slab's face down to the ceiling below and a guard, but where a ramp crosses it
-        let under = lowest - slab;
+        let under = y - slab;
         let (mut tracks, mut wells) = (vec![], vec![]);
         for (a, c, past) in boundary(g, m) {
             let Some(o) = past else { continue };
@@ -962,14 +1175,14 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
                 }
             }
         }
-        // the ceiling: the roof over the concourse, the slab under the level above
-        // (the level above's lowest floor: its track bed where it has one)
-        let ceiling = if idx == 0 { roof } else { trackbed_y.get(&levels[idx - 1]).copied().unwrap_or(level_y[&levels[idx - 1]]) - slab };
+        // the ceiling: the roof over the concourse, the slab under the walking floor of the level above
+        // (matching `sf-subway-dimensions.json` `levelSlab`: leaves each platform level ~4.36 m clear).
+        let ceiling = if idx == 0 { roof } else { level_y[&levels[idx - 1]] - slab };
         ensure!(ceiling >= y + dims.get("ceilingClearMin")? * 0.999, "{}: level {l} keeps {:.2} m clear, under ceilingClearMin", station.name, ceiling - y);
         // open under the level above's wells and voids
         let over: Vec<bool> = match idx {
             // the roof: open over the street wells and their flights (the wells' own soffit covers the flights)
-            0 => (0..in_box.len()).map(|c| in_box[c] && !under_wells[c]).collect(),
+            0 => (0..in_box.len()).map(|c| in_box[c] && !under_wells_ceil[c]).collect(),
             _ => {
                 let (ug, uo) = (&grids[&levels[idx - 1]], &opened[&levels[idx - 1]]);
                 (0..in_box.len()).map(|c| in_box[c] && !ug.cell_of(g.centre(c % g.nu, c / g.nu)).is_some_and(|(i, j)| uo[j * ug.nu + i])).collect()
@@ -1081,10 +1294,50 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
         }
     }
 
+    // Authoritative paid/unpaid concourse zone layout (`ConcourseInfra`) and its static collision walls:
+    // two transverse fare-array lines ("west" and "east") plus longitudinal glass corridor partitions
+    // sealing ALL 6 street entrances on the unpaid side and ALL interior ramps & elevator on the paid side.
+    let concourse_infra = build_concourse_infra(
+        &grids[&-1],
+        &floors[&-1],
+        &rooms[&-1],
+        concourse,
+        ceiling_y[&-1],
+        level_y.get(&-2).copied().unwrap_or(concourse - 5.28),
+        level_y.get(&-3).copied().unwrap_or(concourse - 10.54),
+        dims,
+    )?;
+    add_concourse_infra_collision(&mut b, &concourse_infra);
+
     // Ramps: walkable strips, side guards, drawn as plain runs.
     let mut openings = vec![];
     for r in &ramps {
         let half = r.width * 0.5;
+        if r.upper < 0 && r.line.len() >= 2 {
+            // Walkable comb/threshold aprons behind the top mouth and past the bottom mouth so stepping
+            // onto or off any interior escalator/stair has zero floor-grid gap even when the well clears s > -0.10.
+            let (p0, p1) = (r.line[0], r.line[1]);
+            let d0 = dir([p0[0], p0[2]], [p1[0], p1[2]]);
+            let n0 = [-d0[1] * half, d0[0] * half];
+            let back = [p0[0] - d0[0] * 0.60, p0[1], p0[2] - d0[1] * 0.60];
+            b.walk_quad(
+                [back[0] + n0[0], back[1], back[2] + n0[1]],
+                [back[0] - n0[0], back[1], back[2] - n0[1]],
+                [p0[0] - n0[0], p0[1], p0[2] - n0[1]],
+                [p0[0] + n0[0], p0[1], p0[2] + n0[1]],
+            );
+            let n = r.line.len();
+            let (q0, q1) = (r.line[n - 2], r.line[n - 1]);
+            let d1 = dir([q0[0], q0[2]], [q1[0], q1[2]]);
+            let n1 = [-d1[1] * half, d1[0] * half];
+            let fwd = [q1[0] + d1[0] * 0.60, q1[1], q1[2] + d1[1] * 0.60];
+            b.walk_quad(
+                [q1[0] + n1[0], q1[1], q1[2] + n1[1]],
+                [q1[0] - n1[0], q1[1], q1[2] - n1[1]],
+                [fwd[0] - n1[0], fwd[1], fwd[2] - n1[1]],
+                [fwd[0] + n1[0], fwd[1], fwd[2] + n1[1]],
+            );
+        }
         for w in r.line.windows(2) {
             let (p, q) = (w[0], w[1]);
             let d = [q[0] - p[0], q[2] - p[2]];
@@ -1111,10 +1364,16 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
         debug_assert_eq!(r.line[0], w.line()[0]);
         openings.push(Opening { entrance, ring: w.ring(), top_y: w.top_y, floor_y: concourse });
     }
-    // the street escalators run up (INFERRED: one escalator beside a stair at a street entrance carries the
-    // climb, the stair the way down; bfs-r3 has every escalator bi-directional) at escalatorSpeed
+    // Street escalators run UP (`-esc_speed`); interior escalators pair adjacent parallel flights between the
+    // same `(upper, lower)` levels as alternating UP (`-esc_speed`) and DOWN (`+esc_speed`), with any solo
+    // interior escalator running UP (`-esc_speed`).
     let esc_speed = dims.get("escalatorSpeed")?;
-    let conveyors: Vec<crate::access::Conveyor> = if crate::features::running_escalators() { wells.iter().map(|w| w.conveyor(-esc_speed)).collect() } else { vec![] };
+    let interior_conveyors = build_interior_conveyors(&ramps, &ramp_incline_up, &esc_belt_geom, esc_speed);
+    let conveyors: Vec<crate::access::Conveyor> = if crate::features::running_escalators() {
+        wells.iter().map(|w| w.conveyor(-esc_speed)).chain(interior_conveyors.iter().map(InteriorConveyor::to_conveyor)).collect()
+    } else {
+        vec![]
+    };
     if crate::features::well_daylight() && !wells.is_empty() {
         let fill = wells.iter().map(|w| w.fill()).sum::<f64>() / wells.len() as f64;
         b.set_room(Room { portals: wells.iter().flat_map(|w| w.portals()).collect(), transmit: vec![], occluders: wells.iter().flat_map(|w| w.occluders()).collect(), fill, open: wells.iter().map(|w| (w.ring(), w.top_y)).collect() });
@@ -1142,7 +1401,318 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
         .chain(wells.iter().map(|w| Underground { ring: w.covered_ring(), y0: w.floor_y - 1.0, y1: w.head_y }))
         .collect();
     let labels = floors.iter().map(|(l, m)| (*l, label(&grids[l], m))).collect();
-    Ok(StationBuild { deck, openings, wells, ramps, level_y, trackbed_y, datum_y, grids, labels, floors, beds, ceilings, track_edges, well_edges, room_edges, wall_edges, ceiling_y, rails, outline, lamps, lift_cores, lift_doors })
+    Ok(StationBuild { deck, openings, wells, ramps, level_y, trackbed_y, datum_y, grids, labels, floors, beds, ceilings, track_edges, well_edges, room_edges, wall_edges, ceiling_y, rails, outline, lamps, lift_cores, lift_doors, concourse_infra, interior_conveyors })
+}
+
+/// Pair adjacent parallel interior escalators between the same `(upper, lower)` levels as alternating
+/// UP (`-esc_speed`) and DOWN (`+esc_speed`); solo escalators run UP (`-esc_speed`).
+fn build_interior_conveyors(
+    ramps: &[Ramp],
+    osm_up: &[bool],
+    geom: &[(usize, [f64; 2], [f64; 2], f64, f64, f64, f64, f64)],
+    esc_speed: f64,
+) -> Vec<InteriorConveyor> {
+    let mut speeds: Vec<Option<f64>> = vec![None; geom.len()];
+    for i in 0..geom.len() {
+        if speeds[i].is_some() {
+            continue;
+        }
+        let (ri, pi, ui, _, _, s1i, _, _) = geom[i];
+        let mid_i = [pi[0] + ui[0] * s1i * 0.5, pi[1] + ui[1] * s1i * 0.5];
+        let mut partner: Option<(usize, f64)> = None;
+        for j in (i + 1)..geom.len() {
+            if speeds[j].is_some() {
+                continue;
+            }
+            let (rj, pj, uj, _, _, s1j, _, _) = geom[j];
+            if ramps[ri].upper != ramps[rj].upper || ramps[ri].lower != ramps[rj].lower {
+                continue;
+            }
+            if ui[0] * uj[0] + ui[1] * uj[1] < 0.9 {
+                continue;
+            }
+            let mid_j = [pj[0] + uj[0] * s1j * 0.5, pj[1] + uj[1] * s1j * 0.5];
+            let (dx, dz) = (mid_j[0] - mid_i[0], mid_j[1] - mid_i[1]);
+            let along = (dx * ui[0] + dz * ui[1]).abs();
+            let perp = (dx * ui[1] - dz * ui[0]).abs();
+            if along < 2.5 && perp > 0.5 && perp < 6.0 && partner.is_none_or(|(_, best)| perp < best) {
+                partner = Some((j, perp));
+            }
+        }
+        if let Some((j, _)) = partner {
+            let rj = geom[j].0;
+            // Respect OSM directional pairing when the pair already alternates up/down (keeps series
+            // `-1->-2->-3` chains flowing consistently); otherwise force alternating UP/DOWN.
+            if osm_up[ri] != osm_up[rj] {
+                speeds[i] = Some(if osm_up[ri] { -esc_speed } else { esc_speed });
+                speeds[j] = Some(if osm_up[rj] { -esc_speed } else { esc_speed });
+            } else {
+                speeds[i] = Some(-esc_speed);
+                speeds[j] = Some(esc_speed);
+            }
+        } else {
+            speeds[i] = Some(-esc_speed);
+        }
+    }
+    geom.iter()
+        .enumerate()
+        .map(|(k, &(ri, p, u, s_top, s_foot, s1, top_y, floor_y))| {
+            let r = &ramps[ri];
+            let incline_len = (s_foot - s_top).max(1e-6);
+            InteriorConveyor {
+                osm: r.osm,
+                upper: r.upper,
+                lower: r.lower,
+                p,
+                u,
+                x: 0.0,
+                half: r.width * 0.5,
+                s0: 0.0,
+                s1,
+                s_top,
+                s_foot,
+                top_y,
+                floor_y,
+                tan: ((top_y - floor_y) / incline_len).abs(),
+                pitch: ESC_PITCH_M,
+                speed: speeds[k].unwrap_or(-esc_speed),
+            }
+        })
+        .collect()
+}
+
+/// Build the authoritative concourse paid/unpaid layout (`ConcourseInfra`) in the concourse box frame:
+/// two transverse fare-array lines (`"west"` and `"east"`) plus longitudinal tempered-glass corridor
+/// barriers anchored into the mid-station back-of-house rooms so every street entrance (`A1..B3`) sits
+/// on the unpaid side and every interior stair, escalator, and elevator stop sits on the paid side.
+#[allow(clippy::too_many_arguments)]
+fn build_concourse_infra(
+    g: &Grid,
+    floor: &[bool],
+    room: &[bool],
+    level_y: f64,
+    ceiling_y: f64,
+    muni_y: f64,
+    bart_y: f64,
+    dims: &Dimensions,
+) -> Result<ConcourseInfra> {
+    let f = g.f;
+    let ada_w = dims.get("accessibleGateClearOpening")?;
+    let neg = |v: [f64; 2]| [-v[0], -v[1]];
+
+    // Query exact concourse floor & room wall boundaries on the concourse grid so barrier endpoints
+    // seal flush into the architectural walls with zero grid-quantization cracks.
+    // For the West/East TVM alcove back walls, take the *innermost* wall edge across the TVM v-band
+    // (`-3.0..2.0`) so every TVM sits 100% on solid concourse floor flush against the wall.
+    let mut u_west_wall = f64::MIN;
+    let mut u_east_wall = f64::MAX;
+    let mut v_south_wall = f64::MAX;
+    let mut v_north_wall = f64::MIN;
+    for j in 0..g.nv {
+        let mut row_w = f64::MAX;
+        let mut row_e = f64::MIN;
+        let mut row_v = None;
+        for i in 0..g.nu {
+            if !floor[j * g.nu + i] {
+                continue;
+            }
+            let q = f.to_uv(g.centre(i, j));
+            if (-3.0..=2.0).contains(&q[1]) {
+                row_v = Some(q[1]);
+                if q[0] < -80.0 {
+                    row_w = row_w.min(q[0] - CELL_M * 0.5);
+                }
+                if q[0] > 90.0 {
+                    row_e = row_e.max(q[0] + CELL_M * 0.5);
+                }
+            }
+            if (q[0] - (-87.7)).abs() <= 2.0 || (q[0] - 101.0).abs() <= 2.0 {
+                v_south_wall = v_south_wall.min(q[1] - CELL_M * 0.5);
+                v_north_wall = v_north_wall.max(q[1] + CELL_M * 0.5);
+            }
+        }
+        if row_v.is_some() {
+            if row_w.is_finite() {
+                u_west_wall = u_west_wall.max(row_w);
+            }
+            if row_e.is_finite() {
+                u_east_wall = u_east_wall.min(row_e);
+            }
+        }
+    }
+    // Mid-station back-of-house room corners where the unpaid corridors from B2 (south) and A2 (north) terminate.
+    let (mut u_room_sw, mut v_room_sw) = (f64::MAX, f64::MIN);
+    let (mut u_room_ne, mut v_room_ne) = (f64::MIN, f64::MAX);
+    for j in 0..g.nv {
+        for i in 0..g.nu {
+            if !room[j * g.nu + i] {
+                continue;
+            }
+            let q = f.to_uv(g.centre(i, j));
+            if q[1] < 0.0 && (-5.0..=20.0).contains(&q[0]) {
+                u_room_sw = u_room_sw.min(q[0] - CELL_M * 0.5);
+                v_room_sw = v_room_sw.max(q[1] + CELL_M * 0.5);
+            }
+            if q[1] > 0.0 && (0.0..=25.0).contains(&q[0]) {
+                u_room_ne = u_room_ne.max(q[0] + CELL_M * 0.5);
+                v_room_ne = v_room_ne.min(q[1] - CELL_M * 0.5);
+            }
+        }
+    }
+    if !u_west_wall.is_finite() { u_west_wall = -100.43; }
+    if !u_east_wall.is_finite() { u_east_wall = 114.07; }
+    if !v_south_wall.is_finite() { v_south_wall = -13.98; }
+    if !v_north_wall.is_finite() { v_north_wall = 13.02; }
+    if !u_room_sw.is_finite() || !v_room_sw.is_finite() {
+        u_room_sw = 2.57;
+        v_room_sw = -8.48;
+    }
+    if !u_room_ne.is_finite() || !v_room_ne.is_finite() {
+        u_room_ne = 16.57;
+        v_room_ne = 7.52;
+    }
+
+    let u_west = -87.7;
+    let u_east = 101.0;
+
+    // Helper: lay out 7 faregate lanes (6 standard + 1 ADA wide) starting from outer console edge `v0` along +v.
+    let build_bank = |prefix: &str, u_line: f64, paid_dir: [f64; 2], v0: f64, ada_first: bool| -> (Vec<FareGate>, f64) {
+        let mut gates = Vec::with_capacity(7);
+        let mut cur = v0 + FAREGATE_CONSOLE_W_M;
+        for idx in 0..7 {
+            let ada = if ada_first { idx == 0 } else { idx == 6 };
+            let lane_w = if ada { ada_w } else { FAREGATE_STD_LANE_W_M };
+            let vc = cur + lane_w * 0.5;
+            gates.push(FareGate {
+                id: format!("{prefix}-{idx}"),
+                center: f.to_xz([u_line, vc]),
+                paid_dir,
+                across_dir: f.v,
+                lane_w,
+                ada,
+            });
+            cur += lane_w + FAREGATE_CONSOLE_W_M;
+        }
+        (gates, cur)
+    };
+
+    // Helper: 4 Clipper TVMs backed neatly against the unpaid concourse end wall.
+    let build_tvms = |prefix: &str, u_tvm: f64, front_dir: [f64; 2]| -> Vec<TicketMachine> {
+        [-1.5, -0.5, 0.5, 1.5]
+            .iter()
+            .enumerate()
+            .map(|(k, &slot)| TicketMachine {
+                id: format!("{prefix}-tvm-{k}"),
+                center: f.to_xz([u_tvm, slot * TVM_PITCH_M - 0.6]),
+                front_dir,
+                width: TVM_WIDTH_M,
+                depth: TVM_DEPTH_M,
+            })
+            .collect()
+    };
+
+    // --- WEST FARE LINE (u = -87.7, paid_dir = +u) ---
+    let west_bank_v0 = -4.20;
+    let (west_gates, west_bank_v1) = build_bank("west", u_west, f.u, west_bank_v0, false);
+    // Booth sits inline directly north of the ADA gate (`west-6`), flush against Console 7 (`west_bank_v1`).
+    let west_booth_v0 = west_bank_v1;
+    let west_booth_v1 = west_booth_v0 + BOOTH_LEN_V_M;
+    let west_booth = AgentBooth {
+        center: f.to_xz([u_west, 0.5 * (west_booth_v0 + west_booth_v1)]),
+        u_axis: f.u,
+        v_axis: f.v,
+        len_u: BOOTH_LEN_U_M,
+        len_v: BOOTH_LEN_V_M,
+        front_dir: neg(f.u),
+    };
+    let west_barriers = vec![
+        // North transverse barrier: Booth north wall -> North outer concourse wall (tucked 0.30 m past wall edge)
+        FareBarrier { a: f.to_xz([u_west, west_booth_v1]), b: f.to_xz([u_west, v_north_wall + 0.30]), height: FARE_BARRIER_H_M },
+        // South transverse barrier: South unpaid-corridor corner -> Faregate Console 0 south face
+        FareBarrier { a: f.to_xz([u_west, v_room_sw]), b: f.to_xz([u_west, west_bank_v0]), height: FARE_BARRIER_H_M },
+        // South longitudinal glass partition: separates B2 unpaid corridor (v < v_room_sw) from paid concourse,
+        // anchored 0.50 m into Room 775435327's solid wall so zero cell bypasses the corner.
+        FareBarrier { a: f.to_xz([u_west, v_room_sw]), b: f.to_xz([u_room_sw + 0.50, v_room_sw]), height: FARE_BARRIER_H_M },
+    ];
+    let west_tvms = build_tvms("west", u_west_wall + TVM_DEPTH_M * 0.5 + 0.12, f.u);
+
+    // --- EAST FARE LINE (u = +101.0, paid_dir = -u) ---
+    let east_bank_v0 = -2.8268;
+    let (east_gates, east_bank_v1) = build_bank("east", u_east, neg(f.u), east_bank_v0, true);
+    // Booth sits inline directly south of the ADA gate (`east-0`), flush against Console 0 (`east_bank_v0`).
+    let east_booth_v1 = east_bank_v0;
+    let east_booth_v0 = east_booth_v1 - BOOTH_LEN_V_M;
+    let east_booth = AgentBooth {
+        center: f.to_xz([u_east, 0.5 * (east_booth_v0 + east_booth_v1)]),
+        u_axis: neg(f.u),
+        v_axis: f.v,
+        len_u: BOOTH_LEN_U_M,
+        len_v: BOOTH_LEN_V_M,
+        front_dir: f.u,
+    };
+    let east_barriers = vec![
+        // South transverse barrier: South outer concourse wall -> Booth south wall
+        FareBarrier { a: f.to_xz([u_east, v_south_wall - 0.30]), b: f.to_xz([u_east, east_booth_v0]), height: FARE_BARRIER_H_M },
+        // North transverse barrier: Faregate Console 7 north face -> North unpaid-corridor corner
+        FareBarrier { a: f.to_xz([u_east, east_bank_v1]), b: f.to_xz([u_east, v_room_ne]), height: FARE_BARRIER_H_M },
+        // North longitudinal glass partition: separates A2 unpaid corridor (v > v_room_ne) from paid concourse,
+        // anchored 0.50 m into Room 775435328's solid wall so zero cell bypasses the corner.
+        FareBarrier { a: f.to_xz([u_room_ne - 0.50, v_room_ne]), b: f.to_xz([u_east, v_room_ne]), height: FARE_BARRIER_H_M },
+    ];
+    let east_tvms = build_tvms("east", u_east_wall - TVM_DEPTH_M * 0.5 - 0.12, neg(f.u));
+
+    Ok(ConcourseInfra {
+        level_y,
+        ceiling_y,
+        muni_y,
+        bart_y,
+        fare_lines: vec![
+            FareLine { id: "west".into(), u: u_west, paid_dir: f.u, booth: west_booth, gates: west_gates, barriers: west_barriers, tvms: west_tvms },
+            FareLine { id: "east".into(), u: u_east, paid_dir: neg(f.u), booth: east_booth, gates: east_gates, barriers: east_barriers, tvms: east_tvms },
+        ],
+    })
+}
+
+/// Emit solid static collision walls for every `ConcourseInfra` barrier fence, Station Agent Booth,
+/// faregate cabinet console, and Clipper TVM, leaving only the faregate lane openings free for dynamic
+/// ticket-gated door colliders (`eo-app/src/subway_life.rs`).
+fn add_concourse_infra_collision(b: &mut B, infra: &ConcourseInfra) {
+    let y0 = infra.level_y - 0.2;
+    let y1 = infra.level_y + 2.2;
+    let booth_y1 = infra.level_y + 2.6;
+    let wall_box = |b: &mut B, c: [f64; 2], ax_u: [f64; 2], ax_v: [f64; 2], hu: f64, hv: f64, top: f64| {
+        let pt = |su: f64, sv: f64| [c[0] + ax_u[0] * su + ax_v[0] * sv, c[1] + ax_u[1] * su + ax_v[1] * sv];
+        let ring = [pt(-hu, -hv), pt(hu, -hv), pt(hu, hv), pt(-hu, hv)];
+        for k in 0..4 {
+            b.wall(ring[k], ring[(k + 1) % 4], y0, top);
+        }
+    };
+    for fl in &infra.fare_lines {
+        // 1. Full-height glass & stainless perimeter barrier fences
+        for bar in &fl.barriers {
+            b.wall(bar.a, bar.b, y0, y1);
+        }
+        // 2. Station Agent Booth (solid 4-wall enclosure)
+        wall_box(b, fl.booth.center, fl.booth.u_axis, fl.booth.v_axis, fl.booth.len_u * 0.5, fl.booth.len_v * 0.5, booth_y1);
+        // 3. Faregate cabinet consoles (N + 1 consoles bracketing N open walk lanes)
+        let hc_d = FAREGATE_CONSOLE_D_M * 0.5;
+        let hc_w = FAREGATE_CONSOLE_W_M * 0.5;
+        for (idx, g) in fl.gates.iter().enumerate() {
+            let off_lo = -(g.lane_w * 0.5 + hc_w);
+            let c_lo = [g.center[0] + g.across_dir[0] * off_lo, g.center[1] + g.across_dir[1] * off_lo];
+            wall_box(b, c_lo, g.paid_dir, g.across_dir, hc_d, hc_w, y1);
+            if idx + 1 == fl.gates.len() {
+                let off_hi = g.lane_w * 0.5 + hc_w;
+                let c_hi = [g.center[0] + g.across_dir[0] * off_hi, g.center[1] + g.across_dir[1] * off_hi];
+                wall_box(b, c_hi, g.paid_dir, g.across_dir, hc_d, hc_w, y1);
+            }
+        }
+        // 4. Clipper Ticket Vending Machines (solid 4-wall cabinets on the unpaid side)
+        for tvm in &fl.tvms {
+            let side = [-tvm.front_dir[1], tvm.front_dir[0]];
+            wall_box(b, tvm.center, tvm.front_dir, side, tvm.depth * 0.5, tvm.width * 0.5, y1);
+        }
+    }
 }
 
 /// The walk triangles a test or a probe can query: the highest walkable height at (x, z) at or under `below`.

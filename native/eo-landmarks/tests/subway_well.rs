@@ -129,3 +129,26 @@ fn a_well_from_its_mapped_way() {
     assert!(w.over_flight([5.0, 0.0]) && !w.over_flight([5.0, w.half + WALL_M + 0.1]) && !w.over_flight([w.s_body() + 0.1, 0.0]));
     assert!((w.flight_y(w.s_top) - 2.0).abs() < 1e-12 && (w.flight_y(w.s_foot) + 5.0).abs() < 1e-9);
 }
+
+#[test]
+fn street_wells_have_clean_recessed_steps_and_no_degenerate_newel_triangles() {
+    let (_, b) = build();
+    for s in b.deck.structures.iter().filter(|s| s.name.contains(":stainless:") || s.name.contains(":esc-steps:") || s.name.contains(":well-wall:")) {
+        let pos = &s.mesh.positions;
+        for tri in s.mesh.indices.chunks_exact(3) {
+            let p = |k: u32| {
+                let i = k as usize * 3;
+                [pos[i] as f64, pos[i + 1] as f64, pos[i + 2] as f64]
+            };
+            let (a, b0, c) = (p(tri[0]), p(tri[1]), p(tri[2]));
+            let (e1, e2) = ([b0[0] - a[0], b0[1] - a[1], b0[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
+            let area2 = (e1[1] * e2[2] - e1[2] * e2[1]).powi(2) + (e1[2] * e2[0] - e1[0] * e2[2]).powi(2) + (e1[0] * e2[1] - e1[1] * e2[0]).powi(2);
+            assert!(area2 > 1e-12, "{}: degenerate zero-area triangle found", s.name);
+        }
+    }
+    // Escalator steps sit cleanly below concourse floor_y on the bottom flat run (recessed beneath raised comb plates)
+    let floor_y = b.level_y[&-1];
+    let esc_steps = b.deck.structures.iter().find(|s| s.name.contains(":esc-steps:")).expect("esc-steps mesh");
+    let min_step_y = esc_steps.mesh.positions.chunks_exact(3).map(|p| p[1] as f64).fold(f64::MAX, f64::min);
+    assert!(min_step_y < floor_y - 0.01, "esc-steps not recessed below concourse floor ({min_step_y:.4} vs {floor_y:.4})");
+}

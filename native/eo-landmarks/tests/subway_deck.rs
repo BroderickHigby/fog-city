@@ -353,3 +353,389 @@ fn each_track_stands_half_a_car_and_the_gap_off_its_platform_edge() {
         assert!(checked >= 2, "level {level}: {checked} tracks checked");
     }
 }
+
+#[test]
+fn internal_ramps_have_zero_floor_or_balustrade_intersections() {
+    let (_, b) = build();
+    let layout = b.layout();
+    let levels = layout["levels"].as_array().unwrap();
+    let well_edges_of = |lvl: i32| -> Vec<[f64; 4]> {
+        levels
+            .iter()
+            .find(|lv| lv["level"].as_i64().unwrap() == lvl as i64)
+            .unwrap()["well_edges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| [e[0].as_f64().unwrap(), e[1].as_f64().unwrap(), e[2].as_f64().unwrap(), e[3].as_f64().unwrap()])
+            .collect()
+    };
+    for r in b.ramps.iter().filter(|r| r.upper < 0) {
+        let p0 = [r.line[0][0], r.line[0][2]];
+        let p1 = [r.line[r.line.len() - 1][0], r.line[r.line.len() - 1][2]];
+        let (dx, dz) = (p1[0] - p0[0], p1[1] - p0[1]);
+        let run = dx.hypot(dz);
+        let (ux, uz) = (dx / run, dz / run);
+        let (nx, nz) = (-uz, ux);
+        let half_chk = r.width * 0.5 + 0.35;
+        // Dense check across the upper level's floor grid inside the ramp + balustrade envelope
+        let steps_s = ((run - 0.25) / 0.15).ceil() as usize;
+        for si in 0..=steps_s {
+            let s = 0.25 + (run - 0.25) * (si as f64 / steps_s.max(1) as f64);
+            for ti in -6..=6 {
+                let t = ti as f64 * half_chk / 6.0;
+                let wx = p0[0] + ux * s + nx * t;
+                let wz = p0[1] + uz * s + nz * t;
+                assert!(
+                    b.component(r.upper, wx, wz).is_none(),
+                    "ramp {} ({}, {}->{}) intersects upper floor at s={s:.2}, t={t:.2}",
+                    r.osm,
+                    r.kind,
+                    r.upper,
+                    r.lower
+                );
+            }
+        }
+        // Zero well_edges (endpoints or midpoint) inside any interior ramp's balustrade envelope
+        for e in well_edges_of(r.upper) {
+            for frac in [0.0, 0.5, 1.0] {
+                let ex = e[0] + (e[2] - e[0]) * frac;
+                let ez = e[1] + (e[3] - e[1]) * frac;
+                let s = (ex - p0[0]) * ux + (ez - p0[1]) * uz;
+                let t = ((ex - p0[0]) * nx + (ez - p0[1]) * nz).abs();
+                assert!(
+                    !((0.25..=run + 0.25).contains(&s) && t <= half_chk),
+                    "ramp {} ({}, {}->{}) has well_edge inside footprint at s={s:.2}, t={t:.2}",
+                    r.osm,
+                    r.kind,
+                    r.upper,
+                    r.lower
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn street_stairwells_seal_side_voids_and_clear_bottom_escalator_pits() {
+    let (_, b) = build();
+    let frame_v = {
+        let layout = b.layout();
+        let o = [layout["frame"]["origin"][0].as_f64().unwrap(), layout["frame"]["origin"][1].as_f64().unwrap()];
+        let v = [layout["frame"]["v"][0].as_f64().unwrap(), layout["frame"]["v"][1].as_f64().unwrap()];
+        move |p: [f64; 2]| (p[0] - o[0]) * v[0] + (p[1] - o[1]) * v[1]
+    };
+    assert_eq!(b.wells.len(), 6);
+    for (idx, w) in b.wells.iter().enumerate() {
+        let c = w.conveyor(-0.5);
+        // 1. ZERO concourse floor cells under the bottom moving escalator flat steps (no Z-fighting)
+        for si in 0..8 {
+            let s = w.s_foot + (c.s1 - w.s_foot) * (si as f64 / 7.0);
+            for xi in -3..=3 {
+                let x = c.x + (xi as f64 / 3.0) * (c.half - 0.05);
+                let q = w.xz(s, x);
+                assert!(
+                    b.component(-1, q[0], q[1]).is_none(),
+                    "well {idx}: concourse floor pokes through bottom escalator steps at s={s:.2}, x={x:.2}"
+                );
+            }
+        }
+        // 2. Continuous concourse floor right past the bottom landing lip (zero front gap)
+        for xi in -6..=6 {
+            let x = xi as f64 * (w.half - 0.15) / 6.0;
+            let q = w.xz(w.s_end + 0.10, x);
+            assert!(
+                b.component(-1, q[0], q[1]).is_some(),
+                "well {idx}: missing concourse floor at bottom landing lip x={x:.2}"
+            );
+        }
+        // 3. Continuous concourse floor right outside the concourse-facing thickened side wall (zero side void)
+        let end_v = frame_v(w.xz(w.s_end, 0.0));
+        let plus_v = frame_v(w.xz(w.s_end, 1.0));
+        let concourse_side = if plus_v.abs() < end_v.abs() { 1.0 } else { -1.0 };
+        let wall_outer = w.half + subway_well::WALL_M + 0.08;
+        for si in 2..(w.s_end as usize) {
+            let q = w.xz(si as f64, concourse_side * wall_outer);
+            assert!(
+                b.component(-1, q[0], q[1]).is_some(),
+                "well {idx}: open floor void beside stairwell wall at s={si}"
+            );
+        }
+    }
+}
+
+#[test]
+fn station_headroom_meets_one_to_one_scale_and_bart_depth_holds() {
+    let (s, b) = build();
+    let d = subway::dimensions().unwrap();
+    // All three underground levels keep >= 4.0 m structural clear headroom (~4.70 m, ~4.38 m, ~4.36 m)
+    for lvl in [-1, -2, -3] {
+        let clear = b.ceiling_y[&lvl] - b.level_y[&lvl];
+        assert!(clear >= 4.0, "level {lvl} clear headroom {clear:.3} m < 4.0 m");
+    }
+    // BART platform depth below street stays faithful to the published 54 ft (16.46 m)
+    let depths = s.level_depths(d.get("escalatorSlopeDeg").unwrap()).unwrap();
+    let published = d.get("checkBartPlatformBelowStreet").unwrap();
+    assert!((depths[&-3] - published).abs() < 0.5, "BART depth {:.2} m vs {published:.2} m", depths[&-3]);
+}
+
+#[test]
+fn interior_escalators_emit_running_conveyors_both_directions() {
+    let (_, b) = build();
+    let interior_escs: Vec<&Ramp> = b.ramps.iter().filter(|r| r.upper < 0 && r.kind == "escalator").collect();
+    assert_eq!(interior_escs.len(), 16, "Embarcadero has 16 interior escalators");
+    assert_eq!(b.interior_conveyors.len(), interior_escs.len());
+    let up_count = b.interior_conveyors.iter().filter(|c| c.speed < 0.0).count();
+    let down_count = b.interior_conveyors.iter().filter(|c| c.speed > 0.0).count();
+    assert!(up_count > 0 && down_count > 0, "need both UP ({up_count}) and DOWN ({down_count}) escalators");
+    assert_eq!(up_count, down_count, "paired escalators alternate UP and DOWN");
+    // Layout JSON exports the exact same interior_conveyors array
+    let layout = b.layout();
+    assert_eq!(layout["interior_conveyors"].as_array().unwrap().len(), interior_escs.len());
+    // Deck conveyors include all 6 street wells + all 16 interior escalators
+    assert_eq!(b.deck.conveyors.len(), b.wells.len() + b.interior_conveyors.len());
+    for ic in &b.interior_conveyors {
+        let c = ic.to_conveyor();
+        assert!((c.pitch - 0.40).abs() < 1e-9);
+        assert!((c.s_top - c.s0 - 1.20).abs() < 1e-6, "3 flat steps at top");
+        assert!((c.s1 - c.s_foot - 1.20).abs() < 1e-6, "3 flat steps at bottom");
+        // Non-zero velocity returned on top flat steps, mid-incline, and bottom flat steps
+        for s in [c.s0 + 0.4, 0.5 * (c.s_top + c.s_foot), c.s1 - 0.4] {
+            let feet = [c.p[0] + c.u[0] * s, c.y_at(s), c.p[1] + c.u[1] * s];
+            let vel = c.velocity_at(feet).unwrap_or_else(|| panic!("no belt velocity on osm {} at s={s:.2}", ic.osm));
+            let mag = (vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2]).sqrt();
+            assert!(mag > 0.3, "zero/tiny belt velocity {vel:?} on osm {}", ic.osm);
+            // Walkable ramp height matches Conveyor::y_at(s) cleanly
+            let wh = walk_height(&b.deck.walk, feet[0], feet[2], feet[1] + 0.15).expect("walk surface on escalator");
+            assert!((wh - feet[1]).abs() < 0.05, "walk height {wh:.3} vs belt y {:.3} on osm {}", feet[1], ic.osm);
+        }
+    }
+}
+
+/// 2D segment intersection check for horizontal barrier walls.
+fn segs_intersect(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
+    let cross = |p: [f64; 2], q: [f64; 2], r: [f64; 2]| (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+    let d1 = cross(c, d, a);
+    let d2 = cross(c, d, b);
+    let d3 = cross(a, b, c);
+    let d4 = cross(a, b, d);
+    if ((d1 > 0.0 && d2 < 0.0) || (d1 < 0.0 && d2 > 0.0)) && ((d3 > 0.0 && d4 < 0.0) || (d3 < 0.0 && d4 > 0.0)) {
+        return true;
+    }
+    let on_seg = |p: [f64; 2], q: [f64; 2], r: [f64; 2]| {
+        r[0] >= p[0].min(q[0]) - 1e-9
+            && r[0] <= p[0].max(q[0]) + 1e-9
+            && r[1] >= p[1].min(q[1]) - 1e-9
+            && r[1] <= p[1].max(q[1]) + 1e-9
+    };
+    (d1.abs() < 1e-9 && on_seg(c, d, a))
+        || (d2.abs() < 1e-9 && on_seg(c, d, b))
+        || (d3.abs() < 1e-9 && on_seg(a, b, c))
+        || (d4.abs() < 1e-9 && on_seg(a, b, d))
+}
+
+#[test]
+fn concourse_infra_seals_paid_zone_with_zero_bypass_around_faregates() {
+    let (_, b) = build();
+    let d = subway::dimensions().unwrap();
+    let infra = &b.concourse_infra;
+    let infra_helper = subway_deck::embarcadero_infra(&|_, _| STREET_Y).unwrap();
+    assert_eq!(infra.fare_lines.len(), 2);
+    assert_eq!(infra_helper.fare_lines.len(), 2);
+    assert!(infra.fare_lines.iter().any(|fl| fl.id == "west"));
+    assert!(infra.fare_lines.iter().any(|fl| fl.id == "east"));
+
+    let y = b.level_y[&-1];
+    assert!((infra.level_y - y).abs() < 1e-9);
+    assert!((infra.muni_y - b.level_y[&-2]).abs() < 1e-9);
+    assert!((infra.bart_y - b.level_y[&-3]).abs() < 1e-9);
+
+    // Check layout JSON schema presence
+    let layout = b.layout();
+    assert_eq!(layout["concourse_infra"]["fare_lines"].as_array().unwrap().len(), 2);
+
+    // Check faregate counts, ADA width, booth solid collision, TVMs on floor & solid collision,
+    // and open walk lane centers (reserved for dynamic doors in eo-app).
+    let ada_min = d.get("accessibleGateClearOpening").unwrap();
+    let mut gate_door_segs: Vec<([f64; 2], [f64; 2])> = vec![];
+    for fl in &infra.fare_lines {
+        assert!((6..=8).contains(&fl.gates.len()), "line {} has {} gates", fl.id, fl.gates.len());
+        assert!(fl.gates.iter().any(|g| g.ada && g.lane_w >= ada_min - 1e-6), "line {} missing ADA wide gate", fl.id);
+        assert!((3..=4).contains(&fl.tvms.len()), "line {} has {} TVMs", fl.id, fl.tvms.len());
+        // Booth is walled solid
+        let bc = fl.booth.center;
+        let outside = [bc[0] + fl.booth.front_dir[0] * (fl.booth.len_u * 0.5 + 0.8), y + 1.0, bc[1] + fl.booth.front_dir[1] * (fl.booth.len_u * 0.5 + 0.8)];
+        let inside_b = [bc[0], y + 1.0, bc[1]];
+        assert!(blocked(&b, outside, inside_b), "booth {} is not walled solid", fl.id);
+        // Every TVM stands on solid concourse floor and blocks walkthrough
+        for tvm in &fl.tvms {
+            assert!(b.component(-1, tvm.center[0], tvm.center[1]).is_some(), "TVM {} off concourse floor", tvm.id);
+            let front = [tvm.center[0] + tvm.front_dir[0] * (tvm.depth * 0.5 + 0.6), y + 1.0, tvm.center[1] + tvm.front_dir[1] * (tvm.depth * 0.5 + 0.6)];
+            assert!(blocked(&b, front, [tvm.center[0], y + 1.0, tvm.center[1]]), "TVM {} missing static collision", tvm.id);
+        }
+        // Every faregate lane walk center is free of static b.wall (dynamic door attaches there),
+        // while adjacent consoles block walkthrough.
+        for g in &fl.gates {
+            let p_unpaid = [g.center[0] - g.paid_dir[0] * 1.0, y + 1.0, g.center[1] - g.paid_dir[1] * 1.0];
+            let p_paid = [g.center[0] + g.paid_dir[0] * 1.0, y + 1.0, g.center[1] + g.paid_dir[1] * 1.0];
+            assert!(!blocked(&b, p_unpaid, p_paid), "faregate lane {} statically blocked", g.id);
+            // Adjacent console (on low side of lane) IS statically solid
+            let con = [g.center[0] - g.across_dir[0] * (g.lane_w * 0.5 + 0.14), g.center[1] - g.across_dir[1] * (g.lane_w * 0.5 + 0.14)];
+            let c_in = [con[0] - g.paid_dir[0] * 1.0, y + 1.0, con[1] - g.paid_dir[1] * 1.0];
+            let c_out = [con[0] + g.paid_dir[0] * 1.0, y + 1.0, con[1] + g.paid_dir[1] * 1.0];
+            assert!(blocked(&b, c_in, c_out), "faregate console beside {} missing static collision", g.id);
+            // Record the dynamic door segment closing this lane (slightly overlapped into adjacent consoles)
+            let half = g.lane_w * 0.5 + 0.05;
+            let a = [g.center[0] - g.across_dir[0] * half, g.center[1] - g.across_dir[1] * half];
+            let c = [g.center[0] + g.across_dir[0] * half, g.center[1] + g.across_dir[1] * half];
+            gate_door_segs.push((a, c));
+        }
+    }
+
+    // Build 2D concourse navigation graph directly from concourse floor grid + all static barriers at concourse height
+    let fr = &layout["frame"];
+    let o = [fr["origin"][0].as_f64().unwrap(), fr["origin"][1].as_f64().unwrap()];
+    let u = [fr["u"][0].as_f64().unwrap(), fr["u"][1].as_f64().unwrap()];
+    let v = [fr["v"][0].as_f64().unwrap(), fr["v"][1].as_f64().unwrap()];
+    let to_xz = |qu: f64, qv: f64| [o[0] + qu * u[0] + qv * v[0], o[1] + qu * u[1] + qv * v[1]];
+    let to_uv = |p: [f64; 2]| [(p[0] - o[0]) * u[0] + (p[1] - o[1]) * u[1], (p[0] - o[0]) * v[0] + (p[1] - o[1]) * v[1]];
+
+    // Extract 2D wall segments from b.deck.barrier that span concourse walking height (y + 0.5 .. y + 1.5)
+    let mut static_walls: Vec<([f64; 2], [f64; 2])> = vec![];
+    for t in &b.deck.barrier {
+        let lo = t[0][1].min(t[1][1]).min(t[2][1]);
+        let hi = t[0][1].max(t[1][1]).max(t[2][1]);
+        if lo > y + 0.5 || hi < y + 1.5 {
+            continue;
+        }
+        // Horizontal span of this vertical wall triangle
+        let pts = [[t[0][0], t[0][2]], [t[1][0], t[1][2]], [t[2][0], t[2][2]]];
+        let mut best = (0.0, pts[0], pts[1]);
+        for (i, j) in [(0, 1), (1, 2), (2, 0)] {
+            let d = (pts[i][0] - pts[j][0]).hypot(pts[i][1] - pts[j][1]);
+            if d > best.0 {
+                best = (d, pts[i], pts[j]);
+            }
+        }
+        if best.0 > 1e-4 {
+            static_walls.push((best.1, best.2));
+        }
+    }
+
+    // Build a 0.5 m grid over the entire concourse box and run BFS with and without closed gate doors!
+    let (u0, u1, v0, v1, step) = (-110.0f64, 126.0f64, -14.5f64, 13.5f64, 0.5f64);
+    let nu = ((u1 - u0) / step).ceil() as usize;
+    let nv = ((v1 - v0) / step).ceil() as usize;
+    let cell_of = |p: [f64; 2]| -> Option<(usize, usize)> {
+        let q = to_uv(p);
+        let i = ((q[0] - u0) / step).floor() as isize;
+        let j = ((q[1] - v0) / step).floor() as isize;
+        (i >= 0 && j >= 0 && (i as usize) < nu && (j as usize) < nv).then_some((i as usize, j as usize))
+    };
+    let center_of = |i: usize, j: usize| to_xz(u0 + (i as f64 + 0.5) * step, v0 + (j as f64 + 0.5) * step);
+    let mut walkable = vec![false; nu * nv];
+    for j in 0..nv {
+        for i in 0..nu {
+            let p = center_of(i, j);
+            walkable[j * nu + i] = b.component(-1, p[0], p[1]).is_some();
+        }
+    }
+
+    // Spatial bin walls by integer u-bucket (2 m wide) so BFS stays instantaneous (<20 ms)
+    let bfs = |extra_walls: &[([f64; 2], [f64; 2])], seeds: &[[f64; 2]]| -> Vec<bool> {
+        let all_walls: Vec<([f64; 2], [f64; 2])> = static_walls.iter().chain(extra_walls.iter()).copied().collect();
+        let mut buckets: Vec<Vec<usize>> = vec![vec![]; nu + 2];
+        for (wi, &(wa, wb)) in all_walls.iter().enumerate() {
+            let (ua, ub) = (to_uv(wa)[0], to_uv(wb)[0]);
+            let i0 = (((ua.min(ub) - u0) / step).floor() as isize - 1).clamp(0, nu as isize) as usize;
+            let i1 = (((ua.max(ub) - u0) / step).ceil() as isize + 1).clamp(0, nu as isize) as usize;
+            for bi in i0..=i1 {
+                buckets[bi].push(wi);
+            }
+        }
+        let mut seen = vec![false; nu * nv];
+        let mut q = std::collections::VecDeque::new();
+        for &s in seeds {
+            if let Some((i, j)) = cell_of(s) {
+                if walkable[j * nu + i] && !seen[j * nu + i] {
+                    seen[j * nu + i] = true;
+                    q.push_back((i, j));
+                }
+            }
+        }
+        while let Some((i, j)) = q.pop_front() {
+            let p = center_of(i, j);
+            for (di, dj) in [(-1isize, 0isize), (1, 0), (0, -1), (0, 1)] {
+                let (ni, nj) = (i as isize + di, j as isize + dj);
+                if ni < 0 || nj < 0 || ni as usize >= nu || nj as usize >= nv {
+                    continue;
+                }
+                let (ni, nj) = (ni as usize, nj as usize);
+                let idx = nj * nu + ni;
+                if !walkable[idx] || seen[idx] {
+                    continue;
+                }
+                let np = center_of(ni, nj);
+                let hit = buckets[i].iter().any(|&wi| segs_intersect(p, np, all_walls[wi].0, all_walls[wi].1));
+                if !hit {
+                    seen[idx] = true;
+                    q.push_back((ni, nj));
+                }
+            }
+        }
+        seen
+    };
+
+    // Seeds: all 6 street stairwell bottom landings (0.6 m past s_end on the concourse)
+    let street_landings: Vec<[f64; 2]> = b.wells.iter().map(|w| w.xz(w.s_end + 0.6, 0.0)).collect();
+    assert_eq!(street_landings.len(), 6);
+    for (idx, &p) in street_landings.iter().enumerate() {
+        assert!(b.component(-1, p[0], p[1]).is_some(), "street landing {idx} not on concourse floor");
+        // Ample circulation clearance (>= 3.0 m) from every street landing to both fare lines
+        let lu = to_uv(p)[0];
+        for fl in &infra.fare_lines {
+            if (fl.id == "west" && lu < fl.u) || (fl.id == "east" && lu > fl.u) {
+                assert!((lu - fl.u).abs() >= 3.0, "street landing {idx} too close ({:.2} m) to {} fare line", (lu - fl.u).abs(), fl.id);
+            }
+        }
+    }
+
+    // Paid-zone targets: every interior ramp top on level -1 AND the concourse elevator stop!
+    let mut paid_targets: Vec<(String, [f64; 2])> = b
+        .ramps
+        .iter()
+        .filter(|r| r.upper == -1)
+        .map(|r| (format!("ramp {}", r.osm), past(r, true, 0.75)))
+        .collect();
+    let lift_concourse = b
+        .deck
+        .lifts
+        .iter()
+        .flat_map(|l| [l.bottom.feet, l.top.feet])
+        .find(|p| (p[1] - y).abs() < 1e-6)
+        .expect("concourse lift stop");
+    paid_targets.push(("concourse elevator".into(), [lift_concourse[0], lift_concourse[2]]));
+
+    // 1. WITH FAREGATES CLOSED: ZERO paid targets may be reachable from ANY street entrance!
+    let reached_closed = bfs(&gate_door_segs, &street_landings);
+    for (name, pt) in &paid_targets {
+        let (i, j) = cell_of(*pt).expect("paid target in grid");
+        assert!(walkable[j * nu + i], "{name} not on walkable concourse floor");
+        assert!(
+            !reached_closed[j * nu + i],
+            "BYPASS DETECTED: {name} at uv={:?} is reachable from street entrances even with all faregates CLOSED!",
+            to_uv(*pt)
+        );
+    }
+
+    // 2. WITH FAREGATES OPEN: EVERY paid target MUST be reachable from the street entrances!
+    let reached_open = bfs(&[], &street_landings);
+    for (name, pt) in &paid_targets {
+        let (i, j) = cell_of(*pt).expect("paid target in grid");
+        assert!(
+            reached_open[j * nu + i],
+            "{name} at uv={:?} is UNREACHABLE even when faregates are OPEN!",
+            to_uv(*pt)
+        );
+    }
+}

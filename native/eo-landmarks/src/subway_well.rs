@@ -78,6 +78,12 @@ const FRIEZE_PITCH_M: f64 = 0.34;
 const FRIEZE_R: f64 = 0.11;
 /// The portal head's least depth under the street, m (INFERRED: its slab and the coping's footing).
 const HEAD_MIN_M: f64 = 0.5;
+/// How far the moving escalator step treads sit below the landing comb plates, m (prevents coplanar
+/// Z-fighting with concourse tiles and lets steps tuck cleanly underneath the raised comb housings).
+const STEP_RECESS_M: f64 = 0.018;
+/// Extra concourse-side thickness added to the stairwell retaining walls so the 0.5 m concourse floor
+/// grid always tucks cleanly beneath the wall with zero side void gap.
+const WALL_CONC_EXTRA_M: f64 = 0.04;
 /// The drawn arcs' segments (a half circle).
 const ARC_SEGS: usize = 16;
 /// The cut ring's cross-sections round the far end (a quarter circle each side).
@@ -210,10 +216,18 @@ impl Well {
     }
 
     /// Whether a plan point lies over the well's body (the open well and the covered flight, `s_body`, out to the
-    /// walls' outer faces): no concourse floor or ceiling there.
+    /// walls' outer faces): no concourse ceiling there.
     pub fn over_flight(&self, q: [f64; 2]) -> bool {
         let (s, x) = self.local(q);
         (-0.25..=self.s_body()).contains(&s) && x.abs() <= self.half + WALL_M
+    }
+
+    /// Whether a concourse-floor cell centre lies inside the stairwell's footprint: clears the entire
+    /// covered run and moving escalator flat steps up to the bottom comb/access plate while tucking
+    /// cleanly underneath the thickened retaining walls so zero side or front void gap ever opens.
+    pub fn floor_cut(&self, q: [f64; 2]) -> bool {
+        let (s, x) = self.local(q);
+        (-0.25..=self.s_end - 0.30).contains(&s) && x.abs() <= self.half + 0.05
     }
 
     /// The open well's horizontal cross-sections at the street, (s, half-width): the straight part's ends, then
@@ -327,14 +341,45 @@ impl Well {
     }
 
     /// One face of a quad, turned to face `toward` (one face only: the baked sky differs face to face, and two
-    /// coplanar faces would fight).
+    /// coplanar faces would fight). Emits a single non-degenerate triangle whenever an edge collapses to a point.
     fn face(m: &mut MeshArrays, a: V3, b: V3, c: V3, d: V3, colour: Rgb, toward: V3) {
+        let same = |p: V3, q: V3| (p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2) + (p[2] - q[2]).powi(2) < 1e-12;
+        if same(a, b) {
+            Self::tri_face(m, b, c, d, colour, toward);
+            return;
+        }
+        if same(b, c) {
+            Self::tri_face(m, a, c, d, colour, toward);
+            return;
+        }
+        if same(c, d) {
+            Self::tri_face(m, a, b, c, colour, toward);
+            return;
+        }
+        if same(d, a) {
+            Self::tri_face(m, a, b, c, colour, toward);
+            return;
+        }
         let (e, f) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [d[0] - a[0], d[1] - a[1], d[2] - a[2]]);
         let n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
         if n[0] * toward[0] + n[1] * toward[1] + n[2] * toward[2] >= 0.0 {
             m.quad(a, b, c, d, colour);
         } else {
             m.quad(d, c, b, a, colour);
+        }
+    }
+
+    /// One non-degenerate triangle turned to face `toward`.
+    fn tri_face(m: &mut MeshArrays, a: V3, b: V3, c: V3, colour: Rgb, toward: V3) {
+        let (e, f) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
+        let n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
+        if n[0] * n[0] + n[1] * n[1] + n[2] * n[2] < 1e-18 {
+            return;
+        }
+        if n[0] * toward[0] + n[1] * toward[1] + n[2] * toward[2] >= 0.0 {
+            m.tri(a, b, c, colour);
+        } else {
+            m.tri(a, c, b, colour);
         }
     }
 
@@ -364,7 +409,9 @@ impl Well {
         }
         for side in [-1.0, 1.0] {
             let x = side * h;
+            let x_out = side * (h + WALL_M + WALL_CONC_EXTRA_M);
             let inward = self.dir(0.0, -side, 0.0);
+            let outward = self.dir(0.0, side, 0.0);
             let m = b.mi("well-wall");
             for (i, &(s0, s1)) in ss.iter().enumerate() {
                 // each pour's own tone and its run-off stain (INFERRED: the references' walls vary a few per cent
@@ -381,7 +428,42 @@ impl Well {
                 if t0 > g0 || t1 > g1 {
                     Self::face(m, self.at(s0, x, g0.min(t0)), self.at(s1, x, g1.min(t1)), self.at(s1, x, t1), self.at(s0, x, t0), wall, inward);
                 }
+                // Concourse-side outer concrete enclosure face (gives the retaining walls real architectural
+                // thickness `WALL_M + WALL_CONC_EXTRA_M` and seals the concourse floor cleanly beneath them).
+                let outer_top = |s: f64| {
+                    let st = sy(self.xz(s, x_out)) - 0.15;
+                    if open { self.head_y.min(st) } else { self.head_at(s).min(st) }
+                };
+                let (ot0, ot1) = (outer_top(s0), outer_top(s1));
+                let ob = self.floor_y - 0.08;
+                let og = self.floor_y + 0.55;
+                if ot0 > ob + 0.05 && ot1 > ob + 0.05 {
+                    Self::face(m, self.at(s0, x_out, ob), self.at(s1, x_out, ob), self.at(s1, x_out, og.min(ot1)), self.at(s0, x_out, og.min(ot0)), WALL_DIRT, outward);
+                    if ot0 > og || ot1 > og {
+                        Self::face(m, self.at(s0, x_out, og.min(ot0)), self.at(s1, x_out, og.min(ot1)), self.at(s1, x_out, ot1), self.at(s0, x_out, ot0), wall, outward);
+                    }
+                }
             }
+            // Architectural front end-cap at s_end closing the concrete wing wall cleanly on the concourse tiles.
+            let se = self.s_end;
+            let et = self.head_at(se).min(sy(self.xz(se, x_out)) - 0.15);
+            let eb = self.floor_y - 0.08;
+            let eg = self.floor_y + 0.55;
+            let cap_dir = self.dir(1.0, 0.0, 0.0);
+            let (xa, xb) = if side > 0.0 { (x, x_out) } else { (x_out, x) };
+            if et > eb + 0.05 {
+                Self::face(m, self.at(se, xa, eb), self.at(se, xb, eb), self.at(se, xb, eg.min(et)), self.at(se, xa, eg.min(et)), WALL_DIRT, cap_dir);
+                if et > eg {
+                    Self::face(m, self.at(se, xa, eg), self.at(se, xb, eg), self.at(se, xb, et), self.at(se, xa, et), WALL, cap_dir);
+                }
+            }
+            // Brushed stainless base kick trim along the concourse-side wing wall end-cap & lower outer reveal.
+            let sm = b.mi("stainless");
+            let kh0 = self.floor_y;
+            let kh1 = self.floor_y + 0.14;
+            Self::face(sm, self.at(se + 0.004, xa, kh0), self.at(se + 0.004, xb, kh0), self.at(se + 0.004, xb, kh1), self.at(se + 0.004, xa, kh1), STEEL_DARK, cap_dir);
+            let xo_k = x_out + side * 0.004;
+            Self::face(sm, self.at(c, xo_k, kh0), self.at(se + 0.004, xo_k, kh0), self.at(se + 0.004, xo_k, kh1), self.at(c, xo_k, kh1), STEEL_DARK, outward);
         }
         // the portal head round the far end, from the soffit up to the street, with its band of circle reliefs
         let arc = |a: f64, rad: f64| (c + rad * a.sin(), -rad * a.cos());
@@ -421,7 +503,7 @@ impl Well {
             let inward = [-out[0], 0.0, -out[1]];
             for i in 0..segs {
                 let (e0, e1) = (from + (to - from) * i as f64 / segs as f64, from + (to - from) * (i + 1) as f64 / segs as f64);
-                Self::face(m, centre, pt(e0), pt(e1), pt(e1), [0.54, 0.50, 0.42], inward);
+                Self::tri_face(m, centre, pt(e0), pt(e1), [0.54, 0.50, 0.42], inward);
                 let em = (e0 + e1) * 0.5;
                 Self::face(m, pt(e0), pt(e1), back(pt(e1)), back(pt(e0)), [0.40, 0.37, 0.31], [t[0] * em.cos(), em.sin(), t[2] * em.cos()]);
             }
@@ -455,37 +537,53 @@ impl Well {
 
     fn draw_escalator(&self, b: &mut B) {
         let (xl, xs0, xs1, xr) = self.esc_x();
-        // floor access plates recessed flush into machined stainless threshold frames (zero raised flap edge)
+        // Solid recessed dark escalator step trough beneath the top and bottom flat step runs so neither
+        // concourse tiles nor void cracks can ever show between or under the moving steps.
         {
             let m = b.mi("stainless");
-            for (s0, s1, y0) in [(MOUTH_M, MOUTH_M + PLATE_M, self.top_y), (self.s_end - PLATE_M, self.s_end, self.floor_y)] {
+            self.floor_quad(m, MOUTH_M, self.s_top + 0.25, xs0 - 0.01, xs1 + 0.01, self.top_y - 0.16, ALU_DARK);
+            self.floor_quad(m, self.s_foot - 0.25, self.s_end + 0.02, xs0 - 0.01, xs1 + 0.01, self.floor_y - 0.16, ALU_DARK);
+        }
+        // Raised machined stainless access deck plates & comb housings at top and bottom landings (`y0 + 0.008`),
+        // with solid comb front lips dropping down to the recessed step trough so moving steps tuck cleanly
+        // underneath the comb plates with zero protrusion or Z-fighting.
+        {
+            let m = b.mi("stainless");
+            for (s0, s1, y0, comb_s, comb_dir) in [
+                (MOUTH_M, MOUTH_M + PLATE_M, self.top_y, MOUTH_M + PLATE_M, 1.0),
+                (self.s_end - PLATE_M, self.s_end, self.floor_y, self.s_end - PLATE_M, -1.0),
+            ] {
                 let smid = (s0 + s1) * 0.5;
-                // Flush recessed stainless access plate (+1.2 mm above concrete slab) framed inside machined dark trim channel
-                self.floor_quad(m, s0 - 0.035, s1 + 0.015, xs0 - 0.015, xs1 + 0.015, y0 + 0.0008, STEEL_DARK);
-                self.floor_quad(m, s0 + 0.008, s1 - 0.004, xs0 + 0.012, xs1 - 0.012, y0 + 0.0016, STEEL);
+                // Machined dark threshold trim frame & brushed stainless access deck plate cleanly above floor_y
+                self.floor_quad(m, s0 - 0.035, s1 + 0.02, xs0 - 0.018, xs1 + 0.018, y0 + 0.006, STEEL_DARK);
+                self.floor_quad(m, s0 + 0.008, s1 - 0.004, xs0 + 0.012, xs1 - 0.012, y0 + 0.0085, STEEL);
                 // Crisp flush center hatch split seam
-                self.floor_quad(m, smid - 0.005, smid + 0.005, xs0 + 0.012, xs1 - 0.012, y0 + 0.0020, STEEL_DARK);
+                self.floor_quad(m, smid - 0.005, smid + 0.005, xs0 + 0.012, xs1 - 0.012, y0 + 0.0092, STEEL_DARK);
+                // Solid vertical comb-plate front lip & outer threshold apron closing the 8 mm transition cleanly
+                Self::face(m, self.at(comb_s, xs0 - 0.018, y0 - STEP_RECESS_M + 0.002), self.at(comb_s, xs1 + 0.018, y0 - STEP_RECESS_M + 0.002), self.at(comb_s, xs1 + 0.018, y0 + 0.010), self.at(comb_s, xs0 - 0.018, y0 + 0.010), STEEL_DARK, self.dir(comb_dir, 0.0, 0.0));
+                let outer_s = if comb_dir > 0.0 { s0 - 0.035 } else { s1 + 0.02 };
+                Self::face(m, self.at(outer_s, xs0 - 0.018, y0 - 0.004), self.at(outer_s, xs1 + 0.018, y0 - 0.004), self.at(outer_s, xs1 + 0.018, y0 + 0.006), self.at(outer_s, xs0 - 0.018, y0 + 0.006), STEEL_DARK, self.dir(-comb_dir, 0.0, 0.0));
             }
         }
         {
             let m = b.mi("paint");
-            self.floor_quad(m, MOUTH_M + PLATE_M - 0.06, MOUTH_M + PLATE_M, xs0, xs1, self.top_y + 0.0032, YELLOW);
-            self.floor_quad(m, self.s_end - PLATE_M, self.s_end - PLATE_M + 0.06, xs0, xs1, self.floor_y + 0.0032, YELLOW);
+            self.floor_quad(m, MOUTH_M + PLATE_M - 0.075, MOUTH_M + PLATE_M, xs0, xs1, self.top_y + 0.0115, YELLOW);
+            self.floor_quad(m, self.s_end - PLATE_M, self.s_end - PLATE_M + 0.075, xs0, xs1, self.floor_y + 0.0115, YELLOW);
         }
-        // the steps, one pitch apart along the run from under the top plate to under the bottom one (the
-        // flat steps, the incline and the flat steps again: each tread at its back's height on the noses' path,
-        // so a step moved one pitch on along the path is the next): each cast tread edged in yellow, a cleated
-        // riser under its nose. One part ("esc-steps"), which the city's vertex shader runs along the belt
-        // (`conveyor`; eo-render escalators.rs).
+        // the steps, one pitch apart along the run from the top comb to one hidden reserve pitch under the
+        // bottom comb plate (street escalators run UP with negative speed, so `esc_move` shifts steps by
+        // `(-pitch, 0]`, emerging smoothly from under the bottom comb housing and tucking cleanly beneath
+        // the top comb housing at `STEP_RECESS_M` below the raised plates). One part ("esc-steps"), which
+        // the city's vertex shader runs along the belt (`conveyor`; eo-render escalators.rs).
         let c = self.conveyor(0.0);
-        let (a, z) = (c.s0 - c.pitch, c.s1 + c.pitch);
+        let (a, z) = (c.s0, c.s1 + c.pitch);
         let n = ((z - a) / c.pitch).ceil() as usize;
         let m = b.mi("esc-steps");
         for k in 0..n {
             let (s0, s1) = (a + k as f64 * c.pitch, a + (k + 1) as f64 * c.pitch);
-            let y = c.y_at(s0);
+            let y = c.y_at(s0) - STEP_RECESS_M;
             // under the nose down to the path, or a riser's height on the landings (hidden by the next tread there)
-            let low = c.y_at(s1).min(y - c.pitch * c.tan);
+            let low = (c.y_at(s1) - STEP_RECESS_M).min(y - c.pitch * c.tan);
             self.floor_quad(m, s0, s1, xs0 + 0.005, xs1 - 0.005, y, ALU);
             self.floor_quad(m, s1 - 0.035, s1, xs0 + 0.005, xs1 - 0.005, y + 0.003, YELLOW);
             self.floor_quad(m, s0, s1 - 0.035, xs0 + 0.005, xs0 + 0.04, y + 0.003, YELLOW);
@@ -523,15 +621,23 @@ impl Well {
                 // top deck cap under the rubber handrail
                 Self::face(sm, self.at(s0, x_in, hi0), self.at(s1, x_in, hi1), self.at(s1, x_out, hi1), self.at(s0, x_out, hi0), STEEL_DARK, [0.0, 1.0, 0.0]);
             }
-            // the newels: smooth 28-segment circular stainless nose each end
+            // the newels: smooth 28-segment circular stainless nose each end, triangulated in clean horizontal
+            // strips from the vertical diameter (`s = sc`) out to the arc so zero radial fan artifacts appear
             let segs = 28;
             for (sc, dir, y0) in [(top_newel, -1.0, self.top_y), (bot_newel, 1.0, self.floor_y)] {
                 let yc = y0 + BALUSTRADE_H - NEWEL_R;
                 let pt = |a: f64, x: f64| self.at(sc + dir * NEWEL_R * a.sin(), x, yc + NEWEL_R * a.cos());
+                let dia = |a: f64, x: f64| self.at(sc, x, yc + NEWEL_R * a.cos());
                 for i in 0..segs {
                     let (a0, a1) = (PI * i as f64 / segs as f64, PI * (i + 1) as f64 / segs as f64);
                     for x in [x_in, x_out] {
-                        Self::face(sm, self.at(sc, x, yc), pt(a0, x), pt(a1, x), pt(a1, x), STEEL, normal(x));
+                        if i == 0 {
+                            Self::tri_face(sm, dia(a0, x), pt(a1, x), dia(a1, x), STEEL, normal(x));
+                        } else if i + 1 == segs {
+                            Self::tri_face(sm, dia(a0, x), pt(a0, x), dia(a1, x), STEEL, normal(x));
+                        } else {
+                            Self::face(sm, dia(a0, x), pt(a0, x), pt(a1, x), dia(a1, x), STEEL, normal(x));
+                        }
                     }
                     let am = (a0 + a1) * 0.5;
                     Self::face(sm, pt(a0, x_in), pt(a1, x_in), pt(a1, x_out), pt(a0, x_out), STEEL_DARK, self.dir(dir * am.sin(), 0.0, am.cos()));
@@ -578,7 +684,9 @@ impl Well {
             self.floor_quad(b.mi("paint"), s1 - 0.05, s1, xa, xb, y + 0.003, YELLOW);
         }
         self.floor_quad(b.mi("paint"), self.s_top - 0.05, self.s_top, xa, xb, self.top_y + 0.003, YELLOW);
-        self.floor_quad(b.mi("well-floor"), self.s_foot, self.s_end, xa, xb, self.floor_y + 0.003, FLOOR);
+        let fl = b.mi("well-floor");
+        self.floor_quad(fl, self.s_foot, self.s_end + 0.02, xa, xb, self.floor_y + 0.006, FLOOR);
+        Self::face(fl, self.at(self.s_end + 0.02, xa, self.floor_y - 0.004), self.at(self.s_end + 0.02, xb, self.floor_y - 0.004), self.at(self.s_end + 0.02, xb, self.floor_y + 0.006), self.at(self.s_end + 0.02, xa, self.floor_y + 0.006), FLOOR, self.dir(1.0, 0.0, 0.0));
         // handrails: grounded on stainless stanchions where above the retaining wall (including top landing) and
         // wall-bracketed once down inside the concrete retaining wall, eliminating any floating return hooks
         let nose = |s: f64| self.flight_y(s) + rise * 0.5 + self.handrail;
