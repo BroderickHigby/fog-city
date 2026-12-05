@@ -376,6 +376,9 @@ export class Kit {
       if (k === 'fence') mesh.renderOrder = 2;
       triangles += builder.triangles;
       group.add(mesh);
+      // The mesh holds its own copy; drop the plain arrays (the kit can stay referenced by site closures).
+      builder.p = [];
+      builder.c = [];
     }
     return triangles;
   }
