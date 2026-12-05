@@ -37,6 +37,26 @@ pub const RIDE_ALONG: KeyCode = KeyCode::KeyI;
 
 /// A forward-speed drop in one frame that counts as a hit (m/s).
 const HIT_DROP_MPS: f64 = 3.5;
+/// Ride Along stops this far behind the car ahead (centre to centre less a car length, m).
+const FOLLOW_GAP_M: f64 = 2.5;
+/// The braking Ride Along plans on behind the car ahead (m/s^2).
+const FOLLOW_DECEL_MPS2: f64 = 3.5;
+
+/// The nearest car or person in the cab's path (`yaw`: forward = (sin, cos)):
+/// the gap to it (m, less a car length) and its speed (m/s). None: the way is clear.
+fn gap_ahead(agents: &[eo_agents::GpuAgent], x: f64, z: f64, yaw: f64, speed: f64) -> Option<(f64, f64)> {
+    let (fx, fz) = (yaw.sin(), yaw.cos());
+    let look = 14.0 + speed.abs() * 3.0; // (a bus is 12 m long: its middle stands 7 m past its back)
+    agents
+        .iter()
+        .filter_map(|a| {
+            let (dx, dz) = (f64::from(a.pos[0]) - x, f64::from(a.pos[2]) - z);
+            let along = dx * fx + dz * fz;
+            let across = (dx * fz - dz * fx).abs();
+            (along > 1.0 && along < look && across < 1.7).then(|| (along - 4.5, f64::from(a.speed)))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+}
 /// Seconds after a pay before Ride Along books the next fare.
 const NEXT_FARE_AFTER_S: f64 = 2.5;
 /// The cab stands this long before the rider sets off, and they run this far (m).
@@ -131,7 +151,7 @@ struct Card {
     fault: Option<&'static str>,
 }
 
-struct Fares {
+pub(crate) struct Fares {
     to_worker: Sender<Request>,
     from_worker: Receiver<(u64, Option<Booking>)>,
     /// The booking asked for (its id), if one is on its way.
@@ -154,6 +174,8 @@ struct Fares {
     message: Option<(String, f64)>,
     /// The cab at the end of the last frame.
     last_speed: Option<f64>,
+    /// The cab stands in a queue behind the traffic ahead (the deadline waits, as at a signal).
+    held: bool,
     /// What the overlay draws (filled in `after`).
     car_xz: [f64; 2],
     driving: bool,
@@ -178,12 +200,26 @@ impl Fares {
             clock: 0.0,
             caption: None,
             card: None,
+            held: false,
             flourish_until: 0.0,
             message: None,
             last_speed: None,
             car_xz: [0.0; 2],
             driving: false,
         }
+    }
+
+    /// The fare in progress (route, fare, rider, the cab's place on the
+    /// route), for the Fog City simulation's checks (play/fog_sim.rs).
+    pub(crate) fn sim_trip(&self) -> Option<(&Route, &Fare, Rider, f64)> {
+        self.trip.as_ref().map(|t| (&t.route, &t.fare, t.rider, t.s))
+    }
+
+    /// The shift's money (cents) and rides, Ride Along, and the pay card's
+    /// total, fare and tip (cents) while it shows.
+    pub(crate) fn sim_money(&self) -> (i64, u32, bool, Option<(i64, i64, i64)>) {
+        let card = self.card.as_ref().filter(|(_, until)| self.clock < *until).map(|(c, _)| (c.total, c.fare, c.tip));
+        (self.wallet.cents, self.wallet.rides, self.ride_along, card)
     }
 
     fn say(&mut self, text: impl Into<String>, seconds: f64) {
@@ -364,15 +400,26 @@ impl GameMode for Fares {
     }
 
     fn before(&mut self, input: &mut StepInput, ctx: &mut ModeCtx) {
+        // the traffic ahead of the cab on a trip: the gap to it, and whether the
+        // cab stands in a queue (the deadline waits then, as at a signal)
+        self.held = false;
+        let cab = Self::cab(ctx);
+        let ahead = match (&self.trip, cab, ctx.agents.as_ref()) {
+            (Some(_), Some((x, z, yaw, speed, _)), Some((rt, _))) => gap_ahead(&rt.snapshot(), x, z, yaw, speed),
+            _ => None,
+        };
+        if let (Some((gap, lead)), Some((.., speed, _))) = (ahead, cab) {
+            self.held = speed.abs() < 0.7 && lead.abs() < 0.5 && gap < FOLLOW_GAP_M + 12.0;
+        }
         if !self.ride_along {
             return;
         }
-        let Some((x, z, yaw, speed, spec)) = Self::cab(ctx) else {
+        let Some((x, z, yaw, speed, spec)) = cab else {
             self.ride_along = false;
             return;
         };
         let car = CarView { x, z, yaw, speed };
-        let pedals = match &mut self.trip {
+        let mut pedals = match &mut self.trip {
             Some(t) => match t.fare.target() {
                 Some(stop) => t.follower.step(&t.route, &car, &spec, Some(&stop)),
                 None => eo_fares::follow::Pedals { steer: 0.0, throttle: 0.0, brake: 1.0 },
@@ -380,6 +427,14 @@ impl GameMode for Fares {
             // (between fares: stand still)
             None => eo_fares::follow::Pedals { steer: 0.0, throttle: 0.0, brake: 1.0 },
         };
+        // Ride Along keeps a gap to the traffic ahead instead of driving into it
+        if let Some((gap, lead)) = ahead {
+            let allow = lead.max(0.0) + (2.0 * FOLLOW_DECEL_MPS2 * (gap - FOLLOW_GAP_M).max(0.0)).sqrt();
+            if speed > allow {
+                pedals.throttle = 0.0;
+                pedals.brake = pedals.brake.max(((speed - allow) / 3.0).clamp(0.3, 1.0));
+            }
+        }
         *input = StepInput {
             throttle: pedals.throttle,
             brake: pedals.brake,
@@ -389,6 +444,7 @@ impl GameMode for Fares {
             ..StepInput::default()
         };
     }
+
 
     fn after(&mut self, _steps: u64, ctx: &mut ModeCtx) {
         let dt = ctx.dt;
@@ -442,7 +498,7 @@ impl GameMode for Fares {
             }
             Self::step_rider(t, &car, dt);
             let was = t.fare.phase;
-            t.fare = t.fare.updated(&car, dt, false, t.rider == Rider::Boarded, false);
+            t.fare = t.fare.updated(&car, dt, self.held, t.rider == Rider::Boarded, false);
             if was != Phase::Complete && t.fare.phase == Phase::Complete {
                 done = Some(());
             }
@@ -616,7 +672,32 @@ impl GameMode for Fares {
         }
     }
 
+    fn as_any(&mut self) -> Option<&mut dyn std::any::Any> {
+        Some(self)
+    }
+
     fn title_note(&self) -> Option<String> {
         Some(if self.trip.is_some() { "U: cancel fare, I: Ride Along".into() } else { "U: find a fare, I: Ride Along".into() })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(x: f32, z: f32, speed: f32) -> eo_agents::GpuAgent {
+        eo_agents::GpuAgent { pos: [x, 0.0, z], speed, ..Default::default() }
+    }
+
+    #[test]
+    fn ride_along_sees_the_car_in_its_path_and_only_that_one() {
+        // the cab at the origin heading +z (yaw 0), at 10 m/s
+        let cars = [at(0.3, 20.0, 4.0), at(3.5, 8.0, 0.0), at(0.0, -6.0, 0.0), at(0.0, 60.0, 0.0)];
+        let (gap, lead) = gap_ahead(&cars, 0.0, 0.0, 0.0, 10.0).expect("the car 20 m ahead");
+        assert!((gap - 15.5).abs() < 0.01 && lead == 4.0, "gap {gap}, lead {lead}");
+        // the one beside (3.5 m over), behind, and past the look-ahead are not in the way
+        assert_eq!(gap_ahead(&cars[1..], 0.0, 0.0, 0.0, 10.0), None);
+        // heading +x (yaw pi/2) the car at (20, 0.3) is ahead
+        assert!(gap_ahead(&[at(20.0, 0.3, 0.0)], 0.0, 0.0, std::f64::consts::FRAC_PI_2, 10.0).is_some());
     }
 }
