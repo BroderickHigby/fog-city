@@ -1677,7 +1677,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                 over += 1;
                 // + the frame's marks and bytes by target
                 println!(
-                    "    HITCH frame {}: total {:.2} ms = CPU {:.2} + GPU {:.2}; {cause}\n      phases {:?}; writes {} ({} B, largest {} B, {:.2} ms); arrivals {}, evictions {}, jobs done {}, cancelled {}; wait for frame-2 {:.2} ms; gpu {:?}{}\n      marks {:?}; bytes by target {:?}",
+                    "    HITCH frame {}: total {:.2} ms = CPU {:.2} + GPU {:.2}; {cause}\n      phases {:?}; writes {} ({} B, largest {} B, {:.2} ms); arrivals {}, evictions {}, jobs done {}, cancelled {}; wait for frame-2 {:.2} ms; gpu {:?}{}\n      gpu serial {:?}\n      marks {:?}; bytes by target {:?}",
                     k + args.warmup,
                     frame_total[k],
                     cpu,
@@ -1700,6 +1700,9 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                             format!("; allocator blocks {b}, reserved {:.1} MB{}", res as f64 / 1e6, next.map(|(nb, nr)| format!(" (this frame: {:+} blocks, {:+.1} MB)", nb as i64 - b as i64, (nr as f64 - res as f64) / 1e6)).unwrap_or_default())
                         })
                         .unwrap_or_default(),
+                    // each pass's own share (its end minus the previous pass's end): Apple GPUs start a pass's
+                    // clock while earlier passes run, so the windows above overlap and the longest misleads.
+                    SERIAL.iter().zip(&serial).filter_map(|((n, _), v)| v.get(k).filter(|d| **d >= 0.05).map(|d| format!("{n} {d:.2}"))).collect::<Vec<_>>(),
                     r.trace.marks(),
                     r.trace.target_bytes(),
                 );
