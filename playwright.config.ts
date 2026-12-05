@@ -52,6 +52,11 @@ export default defineConfig({
     viewport: VIEWPORT,
     trace: { mode: "retain-on-failure", screenshots: false, snapshots: true },
     screenshot: "only-on-failure",
+    // A click, key press or fill that cannot act (the control never appears, or something covers
+    // it) fails after 2 minutes and names its step. With no limit it waited silently until the
+    // whole test timed out: on 2026-12-05 the 35-minute multiplayer social test ran out on a slow
+    // runner with no clue which step hung. Two minutes is about 40 SwiftShader SF frames.
+    actionTimeout: 120_000,
   },
   projects: [
     { name: "chromium", use: { browserName: "chromium", launchOptions: { args: SWIFTSHADER_ARGS } } },
