@@ -1277,12 +1277,18 @@ fn build_concourse_and_agent_routes(
     let y = concourse.level_y;
     let p3 = |xz: [f64; 2]| DVec3::new(xz[0], y, xz[1]);
 
-    // 1. Station Agent NPCs (1 inside each Station Agent Booth, facing out front window).
+    // 1. Station Agent NPCs (1 inside each Station Agent Booth, framed right behind the
+    //    open center service window between the two angled telemetry monitors!).
     for (fi, fl) in concourse.fare_lines.iter().enumerate() {
         let b = &fl.booth;
+        let dot_u = (b.front_dir[0] * b.u_axis[0] + b.front_dir[1] * b.u_axis[1]).abs();
+        let half_fwd = if dot_u >= 0.5 { b.len_u * 0.5 } else { b.len_v * 0.5 };
+        // Desk rear edge sits at `half_fwd - 0.44` (build_embarcadero.py:2919); stand 0.24 m
+        // behind the desk centered at side_offset = 0.0 between the ±0.62 m monitors.
+        let fwd_off = (half_fwd - 0.68).clamp(-0.15, half_fwd - 0.55);
         let agent_xz = [
-            b.center[0] - b.front_dir[0] * 0.18,
-            b.center[1] - b.front_dir[1] * 0.18,
+            b.center[0] + b.front_dir[0] * fwd_off,
+            b.center[1] + b.front_dir[1] * fwd_off,
         ];
         let yaw = yaw_toward(b.front_dir[0], b.front_dir[1]);
         routes.push(CommuterRoute::new(
@@ -1438,15 +1444,18 @@ fn build_concourse_and_agent_routes(
                 if (start_pt[0] - in_unpaid_far[0]).hypot(start_pt[1] - in_unpaid_far[1]) > 0.3 {
                     segs.push(Segment::Walk { a: p3(in_unpaid_far), b: p3(start_pt), speed: spd });
                 }
-                routes.push(CommuterRoute::new(
+                let base_phase = (k as f64 * 0.23 + fi as f64 * 0.13).rem_euclid(1.0);
+                let mut route = CommuterRoute::new(
                     format!("sub-conc-{}-{k}", fl.id),
                     CommuterRole::ConcourseFaregate,
                     -1,
                     *next_slot,
                     false,
-                    (k as f64 * 0.23 + fi as f64 * 0.13).rem_euclid(1.0),
+                    base_phase,
                     segs,
-                ));
+                );
+                pick_capture_clear_gate_phase(&mut route, &fl.gates, base_phase);
+                routes.push(route);
                 *next_slot += 1;
                 continue;
             }
@@ -1465,20 +1474,69 @@ fn build_concourse_and_agent_routes(
                 segs.push(Segment::Walk { a: p3(out_unpaid_far), b: p3(start_pt), speed: spd });
             }
 
-            routes.push(CommuterRoute::new(
+            let base_phase = (k as f64 * 0.24 + fi as f64 * 0.11).rem_euclid(1.0);
+            let mut route = CommuterRoute::new(
                 format!("sub-conc-{}-{k}", fl.id),
                 CommuterRole::ConcourseFaregate,
                 -1,
                 *next_slot,
                 false,
-                (k as f64 * 0.24 + fi as f64 * 0.11).rem_euclid(1.0),
+                base_phase,
                 segs,
-            ));
+            );
+            pick_capture_clear_gate_phase(&mut route, &fl.gates, base_phase);
+            routes.push(route);
             *next_slot += 1;
         }
     }
 
     routes
+}
+
+/// Choose a deterministic `phase_offset_s` near `base_phase` so static captures (`t = 0.0 s`
+/// for `EO_CAPTURE_POSES` and `t = 2.0 s` for `--shots` after 120 warmup steps) never freeze
+/// a concourse commuter inside a closed polycarbonate faregate leaf (`|along| < 1.50 m`).
+fn pick_capture_clear_gate_phase(route: &mut CommuterRoute, gates: &[GateLayout], base_phase: f64) {
+    let clear_at = |r: &CommuterRoute| -> bool {
+        for t in [0.0, 0.5, 1.0, 1.5, 2.0, 2.5] {
+            let p = r.sample(t).pos;
+            for g in gates {
+                let dx = p.x - g.center[0];
+                let dz = p.z - g.center[1];
+                let along = (dx * g.paid_dir[0] + dz * g.paid_dir[1]).abs();
+                let across = (dx * g.across_dir[0] + dz * g.across_dir[1]).abs();
+                if along < 1.55 && across < g.lane_w * 0.5 + 0.85 {
+                    return false;
+                }
+            }
+        }
+        true
+    };
+    for step in 0..50 {
+        let ph = (base_phase + step as f64 * 0.02).rem_euclid(1.0);
+        route.phase_offset_s = ph * route.total_s;
+        if clear_at(route) {
+            return;
+        }
+    }
+    // Fallback: guarantee at least `t = 0.0` and `t = 2.0` are strictly clear of closed leaves.
+    for step in 0..100 {
+        let ph = (base_phase + step as f64 * 0.01).rem_euclid(1.0);
+        route.phase_offset_s = ph * route.total_s;
+        let ok = [0.0, 2.0].iter().all(|&t| {
+            let p = route.sample(t).pos;
+            gates.iter().all(|g| {
+                let dx = p.x - g.center[0];
+                let dz = p.z - g.center[1];
+                let along = (dx * g.paid_dir[0] + dz * g.paid_dir[1]).abs();
+                let across = (dx * g.across_dir[0] + dz * g.across_dir[1]).abs();
+                !(along < 1.50 && across < g.lane_w * 0.5 + 0.80)
+            })
+        });
+        if ok {
+            return;
+        }
+    }
 }
 
 fn ramp_ends_and_dir(r: &Ramp) -> Option<(DVec3, DVec3, [f64; 2], [f64; 2])> {
@@ -1687,7 +1745,9 @@ fn find_platform_benches(
     let mut benches = Vec::new();
     for k in 0..count {
         let uu = pu0 + spacing * (k as f64 + 1.0);
-        let vv = pv - 0.4;
+        // Matches `build_embarcadero.py:3052` (benches centered on platform midline `vv = pv`,
+        // half-width 0.58 m across `v`).
+        let vv = pv;
         // Require generous floor clearance + >= 2.8 m clear of every ramp/escalator mouth (matches station-geo-2!).
         let mut ok = true;
         for &du in &[-1.55, 0.0, 1.55] {
@@ -1739,7 +1799,11 @@ fn build_platform_routes(
         let bench_centers: Vec<[f64; 2]> = benches.iter().map(|b| b.0).collect();
 
         // 1. Bench commuters: 2 per platform (4 total across Muni & BART!).
-        //    Pick two well-separated benches near the middle/featured sections.
+        //    Standing positions stay strictly outside the centerline furniture band (`|v - pv| = 1.42 m`,
+        //    >= 0.84 m clear of `pv ± 0.58 m` bench slats & call-box pylons and >= 1.55 m back from
+        //    yellow tactile strips!) so ZERO standing commuters can ever clip a bench regardless of
+        //    any longitudinal `du` shift applied by `build_embarcadero.py`.
+        let pv = 0.5 * (geo.floor_v.0 + geo.floor_v.1);
         let bench_picks: Vec<usize> = match benches.len() {
             0 => Vec::new(),
             1 => vec![0],
@@ -1747,19 +1811,21 @@ fn build_platform_routes(
         };
         for (bi, &idx) in bench_picks.iter().enumerate() {
             let (bc, bu, bv) = benches[idx];
+            let bc_uv = geo.to_uv(bc);
             let side = if (bi + lvl.unsigned_abs() as usize) % 2 == 0 { 1.0 } else { -1.0 };
             let facing_v = [bv[0] * side, bv[1] * side];
-            // Seat pan center (0.34 m from bench midline along facing side, 0.38 m along bench bay).
+            // Seat pan center (`vv = pv + side * 0.34`, used only when `Family::SitChair` is cooked).
             let seat_xz = [
                 bc[0] + bu[0] * (if bi % 2 == 0 { 0.38 } else { -0.38 }) + facing_v[0] * 0.34,
                 bc[1] + bu[1] * (if bi % 2 == 0 { 0.38 } else { -0.38 }) + facing_v[1] * 0.34,
             ];
-            // Standing fallback cleanly beside bench end (`1.58 m` along `u`, facing track).
-            let mut stand_xz = [bc[0] + bu[0] * 1.58 + facing_v[0] * 0.25, bc[1] + bu[1] * 1.58 + facing_v[1] * 0.25];
-            if !is_safe_floor_point(built, levels, lvl, stand_xz, 1.45, 0.85, 0.65) {
-                stand_xz = [bc[0] - bu[0] * 1.58 + facing_v[0] * 0.25, bc[1] - bu[1] * 1.58 + facing_v[1] * 0.25];
+            // Standing position strictly outside centerline furniture band (`vv = pv + side * 1.42`)
+            // and clear of track tactile strips (`>= 1.55 m`), facing the track!
+            let mut stand_xz = geo.to_xz([bc_uv[0] + if bi % 2 == 0 { 0.45 } else { -0.45 }, pv + side * 1.42]);
+            if !is_safe_floor_point(built, levels, lvl, stand_xz, 1.55, 0.90, 0.65) {
+                stand_xz = geo.to_xz([bc_uv[0], pv - side * 1.42]);
             }
-            if !is_safe_floor_point(built, levels, lvl, stand_xz, 1.45, 0.85, 0.65) {
+            if !is_safe_floor_point(built, levels, lvl, stand_xz, 1.55, 0.90, 0.65) {
                 continue;
             }
             routes.push(CommuterRoute::new(
@@ -1781,14 +1847,14 @@ fn build_platform_routes(
         }
 
         // 2. Platform strollers: 2 per platform (4 total across Muni & BART), strictly clear of
-        //    yellow tactile strips (>= 1.45 m from track edges), benches, wells, and lift cores.
-        let pv = 0.5 * (geo.floor_v.0 + geo.floor_v.1);
+        //    centerline benches/bins (`|v - pv| >= 1.40 m`), yellow tactile strips (`>= 1.45 m`),
+        //    wells, and lift cores.
         let u_span = geo.floor_u.1 - geo.floor_u.0;
         let candidate_lanes = [
-            (geo.floor_u.0 + u_span * 0.16, geo.floor_u.0 + u_span * 0.28, pv + 1.55),
+            (geo.floor_u.0 + u_span * 0.16, geo.floor_u.0 + u_span * 0.28, pv + 1.65),
             (geo.floor_u.0 + u_span * 0.42, geo.floor_u.0 + u_span * 0.54, pv - 1.75),
-            (geo.floor_u.0 + u_span * 0.66, geo.floor_u.0 + u_span * 0.78, pv + 1.55),
-            (geo.floor_u.0 + u_span * 0.30, geo.floor_u.0 + u_span * 0.40, pv + 1.40),
+            (geo.floor_u.0 + u_span * 0.66, geo.floor_u.0 + u_span * 0.78, pv + 1.65),
+            (geo.floor_u.0 + u_span * 0.30, geo.floor_u.0 + u_span * 0.40, pv + 1.55),
             (geo.floor_u.0 + u_span * 0.56, geo.floor_u.0 + u_span * 0.66, pv - 1.65),
         ];
         let mut strollers_added = 0usize;
@@ -2576,8 +2642,11 @@ mod tests {
         }
         assert!(moved >= 18, "expected moving commuters across stairs, escalators, gates and platforms; moved={moved}");
 
-        // Verify platform commuters never fall onto track beds (stay on solid platform floor!).
-        for t in [0.0, 4.0, 9.0, 17.0] {
+        // Verify platform commuters never fall onto track beds AND stay strictly outside the
+        // `pv ± 0.58 m` centerline bench/furniture band (|v - pv| >= 1.25 m) so ZERO standing
+        // commuters can ever clip a platform bench or emergency call box!
+        let levels = parse_levels_from_layout(&built.layout());
+        for t in [0.0, 2.0, 4.0, 9.0, 17.0] {
             for s in roster.sample_all(t) {
                 if matches!(s.role, CommuterRole::PlatformStroll | CommuterRole::PlatformWait | CommuterRole::PlatformBench) {
                     assert!(
@@ -2587,6 +2656,59 @@ mod tests {
                         s.pos,
                         s.level
                     );
+                    let geo = &levels[&s.level];
+                    let pv = 0.5 * (geo.floor_v.0 + geo.floor_v.1);
+                    let uv = geo.to_uv([s.pos.x, s.pos.z]);
+                    assert!(
+                        (uv[1] - pv).abs() >= 1.25,
+                        "platform commuter {:?} at v={:.2} (pv={pv:.2}, delta={:.2}) must stay outside centerline bench band (>= 1.25 m)",
+                        s.role,
+                        uv[1],
+                        (uv[1] - pv).abs()
+                    );
+                }
+            }
+        }
+
+        // Verify Station Agents stand centered behind the booth front service desk (between the two monitors).
+        for (fi, fl) in roster.concourse.fare_lines.iter().enumerate() {
+            let b = &fl.booth;
+            let dot_u = (b.front_dir[0] * b.u_axis[0] + b.front_dir[1] * b.u_axis[1]).abs();
+            let half_fwd = if dot_u >= 0.5 { b.len_u * 0.5 } else { b.len_v * 0.5 };
+            let side_ax = [b.front_dir[1], -b.front_dir[0]];
+            let agent = s0
+                .iter()
+                .filter(|x| x.role == CommuterRole::StationAgent)
+                .nth(fi)
+                .expect("agent for fare line");
+            let dx = agent.pos.x - b.center[0];
+            let dz = agent.pos.z - b.center[1];
+            let fwd = dx * b.front_dir[0] + dz * b.front_dir[1];
+            let side = (dx * side_ax[0] + dz * side_ax[1]).abs();
+            assert!(
+                fwd >= half_fwd - 0.78 && fwd <= half_fwd - 0.55 && side < 0.05,
+                "agent {} must stand centered behind booth service desk (fwd={fwd:.2}, half_fwd={half_fwd:.2}, side={side:.2})",
+                fl.id
+            );
+        }
+
+        // Verify static capture timestamps (`t = 0.0 s` and `t = 2.0 s`) never freeze a concourse
+        // commuter inside a closed glass faregate leaf (`|along| < 1.45 m`).
+        let all_gates: Vec<&GateLayout> = roster.concourse.fare_lines.iter().flat_map(|fl| fl.gates.iter()).collect();
+        for t in [0.0, 2.0] {
+            for s in roster.sample_all(t) {
+                if s.role == CommuterRole::ConcourseFaregate {
+                    for g in &all_gates {
+                        let dx = s.pos.x - g.center[0];
+                        let dz = s.pos.z - g.center[1];
+                        let along = (dx * g.paid_dir[0] + dz * g.paid_dir[1]).abs();
+                        let across = (dx * g.across_dir[0] + dz * g.across_dir[1]).abs();
+                        assert!(
+                            !(along < 1.45 && across < g.lane_w * 0.5 + 0.75),
+                            "static capture t={t} commuter at along={along:.2}, across={across:.2} overlaps closed faregate {}",
+                            g.id
+                        );
+                    }
                 }
             }
         }
