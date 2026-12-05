@@ -61,7 +61,11 @@ pub const V_BANK: u32 = V_GARDEN + V_GARDENS;
 pub const V_SPECIMEN: u32 = V_BANK + 4;
 pub const V_SPECIMENS: u32 = eo_landmarks::vegetation::PARK_SPECIMENS as u32;
 pub const V_FORK: u32 = V_SPECIMEN + V_SPECIMENS;
-pub const COUNT: u32 = (V_FORK - VEG_BASE) + 3;
+/// How many forked park tree models: the first coastal species, as many as
+/// `eo_landmarks::park::GroveForm` picks from (0..=2). The ids after them are the
+/// boats' and the sign models', so only these are cooked.
+pub const V_FORKS: u32 = 3;
+pub const COUNT: u32 = (V_FORK - VEG_BASE) + V_FORKS;
 
 /// The mown lawn patch's blades' green (linear): a well-watered cool-season
 /// turf (perennial rye and fescue) is darker and bluer than the headlands'
@@ -1184,7 +1188,7 @@ pub(crate) fn cook(out: &mut Out, ez: Option<&eo_props::eztree::EzLibrary>, m_ba
         out.sources.push(format!("coastal trees and scrub: {} ez-tree species (eo_props::eztree coastal.rs)", eo_props::eztree::COASTAL_TREES.len() + eo_props::eztree::COASTAL_SHRUBS.len()));
     }
     if ez.is_some() {
-        for (k, species) in eo_props::eztree::COASTAL_TREES.iter().enumerate() {
+        for (k, species) in eo_props::eztree::COASTAL_TREES.iter().enumerate().take(V_FORKS as usize) {
             let mut ids = [NONE; 3];
             for (lod, tier) in ["near", "coarse", "distant"].into_iter().enumerate() {
                 match crate::park_tree_mesh::forked(species, tier) {
@@ -4250,7 +4254,10 @@ mod tests {
         assert_eq!(V_GARDEN + V_GARDENS, V_BANK);
         assert_eq!(V_BANK + 4, V_SPECIMEN);
         assert_eq!(V_SPECIMEN + V_SPECIMENS, V_FORK);
-        assert_eq!(V_FORK + 3, VEG_BASE + COUNT);
+        assert_eq!(V_FORK + V_FORKS, VEG_BASE + COUNT);
+        // the forked trees fit their slots (the boats and sign models follow them)
+        assert!(V_FORKS as usize <= eo_props::eztree::COASTAL_TREES.len());
+        assert_eq!(VEG_BASE + COUNT, crate::props_lib2::BOAT_BASE);
     }
 
     #[test]
