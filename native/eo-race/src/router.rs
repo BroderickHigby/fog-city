@@ -26,6 +26,17 @@ pub struct Stop {
     pub near: (f64, f64),
 }
 
+/// A stop found on the graph.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Resolved {
+    pub node: u32,
+    /// The junction of the stop's two streets was found (false: the nearest
+    /// point of `on`, also for a stop with no cross street).
+    pub junction: bool,
+    /// From the stop's estimated place (m, drawn plan).
+    pub dist: f64,
+}
+
 /// The share of a leg's length counted on its preferred streets: a detour
 /// off them has to save more than this much to be taken.
 pub const PREFERRED_COST: f64 = 0.45;
@@ -51,23 +62,24 @@ pub fn raceable(highway: &str, tunnel: bool) -> bool {
     eo_data::standards::is_vehicle_way(highway) && !tunnel && !highway.starts_with("motorway") && highway != "service"
 }
 
+/// One lane's width on the drawn plan, by class of street: the standards'
+/// city lane (SF Better Streets), the urban State-route lane on primary and
+/// trunk ways, each times `plan_scale` (the approved ground-plan factor,
+/// `eo_data::groundscale::scale()`). What [`Graph::build`] takes.
+pub fn lane_widths(ca: &eo_data::CaStandards, plan_scale: f64) -> Result<impl Fn(&str) -> f64 + use<>> {
+    use eo_data::CaStandards as Ca;
+    let city = Ca::ceil_to_cm(ca.metric(eo_data::standards::CITY_LANE_ID)?) * plan_scale;
+    let arterial = Ca::ceil_to_cm(ca.metric(eo_data::standards::STATE_URBAN_LANE_ID)?) * plan_scale;
+    Ok(move |highway: &str| if matches!(highway, "primary" | "primary_link" | "trunk" | "trunk_link") { arterial } else { city })
+}
+
 impl Graph {
     /// The graph of `city`'s raceable ways. `lane_width(highway)`: one lane's
     /// width on that class of street (m, on the drawn plan).
     pub fn build(city: &eo_data::City, lane_width: &dyn Fn(&str) -> f64) -> Graph {
-        let mut ids: HashMap<(i64, i64), u32> = HashMap::new();
-        let mut nodes = vec![];
-        let mut adj: Vec<Vec<Edge>> = vec![];
         let mut names: Vec<String> = vec![];
         let mut name_ids: HashMap<String, u16> = HashMap::new();
-        let mut id_of = |p: [f64; 2], nodes: &mut Vec<[f64; 2]>, adj: &mut Vec<Vec<Edge>>| -> u32 {
-            let key = ((p[0] * 20.0).round() as i64, (p[1] * 20.0).round() as i64);
-            *ids.entry(key).or_insert_with(|| {
-                nodes.push(p);
-                adj.push(vec![]);
-                (nodes.len() - 1) as u32
-            })
-        };
+        let mut segs: Vec<Seg> = vec![];
         for r in &city.roads {
             if !raceable(&r.highway, r.tunnel) || r.points64.len() < 2 {
                 continue;
@@ -79,13 +91,36 @@ impl Graph {
             let lanes = r.lanes.max(2) as f64;
             let width = lanes * lane_width(&r.highway);
             for w in r.points64.windows(2) {
+                if (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]) > 1e-6 {
+                    segs.push(Seg { a: w[0], b: w[1], name, width, layer: r.layer, cuts: vec![] });
+                }
+            }
+        }
+        split_crossings(&mut segs);
+        let mut ids: HashMap<(i64, i64), u32> = HashMap::new();
+        let mut nodes = vec![];
+        let mut adj: Vec<Vec<Edge>> = vec![];
+        let mut id_of = |p: [f64; 2], nodes: &mut Vec<[f64; 2]>, adj: &mut Vec<Vec<Edge>>| -> u32 {
+            let key = ((p[0] * 20.0).round() as i64, (p[1] * 20.0).round() as i64);
+            *ids.entry(key).or_insert_with(|| {
+                nodes.push(p);
+                adj.push(vec![]);
+                (nodes.len() - 1) as u32
+            })
+        };
+        for sg in &mut segs {
+            sg.cuts.sort_by(|x, y| x.0.partial_cmp(&y.0).unwrap_or(Ordering::Equal));
+            let mut pts = vec![sg.a];
+            pts.extend(sg.cuts.iter().map(|c| c.1));
+            pts.push(sg.b);
+            for w in pts.windows(2) {
                 let (a, b) = (id_of(w[0], &mut nodes, &mut adj), id_of(w[1], &mut nodes, &mut adj));
                 if a == b {
                     continue;
                 }
                 let len = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
-                adj[a as usize].push(Edge { to: b, len, name, width });
-                adj[b as usize].push(Edge { to: a, len, name, width });
+                adj[a as usize].push(Edge { to: b, len, name: sg.name, width: sg.width });
+                adj[b as usize].push(Edge { to: a, len, name: sg.name, width: sg.width });
             }
         }
         Graph { nodes, adj, names }
@@ -95,12 +130,25 @@ impl Graph {
         self.names.iter().position(|n| n == name).map(|i| i as u16)
     }
 
+    /// The names of the streets that meet at a node.
+    pub fn street_names_at(&self, node: usize) -> Vec<&str> {
+        let mut v: Vec<&str> = self.adj[node].iter().map(|e| self.names[e.name as usize].as_str()).collect();
+        v.dedup();
+        v
+    }
+
     fn touches(&self, node: usize, name: u16) -> bool {
         self.adj[node].iter().any(|e| e.name == name)
     }
 
     /// The node of a stop; `at` is the stop's `near` on the drawn plan.
     pub fn resolve(&self, stop: &Stop, at: [f64; 2]) -> Result<u32> {
+        self.resolve_detail(stop, at).map(|r| r.node)
+    }
+
+    /// The node of a stop, whether it is the junction the stop names, and how
+    /// far it lies from `at` (m). A check on the stops' estimated places.
+    pub fn resolve_detail(&self, stop: &Stop, at: [f64; 2]) -> Result<Resolved> {
         let on = self.name_id(stop.on).ok_or_else(|| anyhow!("no raceable street named {}", stop.on))?;
         let cross = stop.cross.and_then(|c| self.name_id(c));
         let dist = |i: usize| (self.nodes[i][0] - at[0]).hypot(self.nodes[i][1] - at[1]);
@@ -109,8 +157,9 @@ impl Graph {
                 .filter(|&i| self.touches(i, on) && (!want_cross || cross.is_some_and(|c| self.touches(i, c))))
                 .min_by(|&a, &b| dist(a).partial_cmp(&dist(b)).unwrap_or(Ordering::Equal))
         };
-        let node = if stop.cross.is_some() { pick(true).filter(|&i| dist(i) < 400.0).or_else(|| pick(false)) } else { pick(false) };
-        node.map(|i| i as u32).ok_or_else(|| anyhow!("no node on {}", stop.on))
+        let junction = if stop.cross.is_some() { pick(true).filter(|&i| dist(i) < 400.0) } else { None };
+        let node = junction.or_else(|| pick(false)).ok_or_else(|| anyhow!("no node on {}", stop.on))?;
+        Ok(Resolved { node: node as u32, junction: junction.is_some(), dist: dist(node) })
     }
 
     /// The shortest way from `a` to `b`, the streets `prefer` counted at
@@ -202,5 +251,119 @@ impl Graph {
             }
         }
         Ok(Route::new(&pts, &widths, &street, self.names.clone()))
+    }
+}
+
+/// One straight piece of a way, and the points where other ways meet it
+/// (the parameter along it and the point).
+struct Seg {
+    a: [f64; 2],
+    b: [f64; 2],
+    name: u16,
+    width: f64,
+    layer: i32,
+    cuts: Vec<(f64, [f64; 2])>,
+}
+
+/// A crossing counts this close to a piece's end (m): a way that ends on
+/// another (a T junction) joins it there.
+const JOIN_M: f64 = 0.6;
+
+/// The city's ways are drawn as long straight pieces that pass over the
+/// junctions without a shared point. Cut every piece where another piece of
+/// the same level crosses it or ends on it, at one point both share.
+fn split_crossings(segs: &mut [Seg]) {
+    const CELL: f64 = 60.0;
+    let mut grid: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
+    for (i, s) in segs.iter().enumerate() {
+        let (x0, x1) = (s.a[0].min(s.b[0]), s.a[0].max(s.b[0]));
+        let (z0, z1) = (s.a[1].min(s.b[1]), s.a[1].max(s.b[1]));
+        for cx in (x0 / CELL).floor() as i32..=(x1 / CELL).floor() as i32 {
+            for cz in (z0 / CELL).floor() as i32..=(z1 / CELL).floor() as i32 {
+                grid.entry((cx, cz)).or_default().push(i as u32);
+            }
+        }
+    }
+    let mut pairs: Vec<(u32, u32)> = vec![];
+    for cell in grid.values() {
+        for (k, &i) in cell.iter().enumerate() {
+            for &j in &cell[k + 1..] {
+                pairs.push((i.min(j), i.max(j)));
+            }
+        }
+    }
+    pairs.sort_unstable();
+    pairs.dedup();
+    for (i, j) in pairs {
+        let (i, j) = (i as usize, j as usize);
+        if segs[i].layer != segs[j].layer {
+            continue;
+        }
+        let (p, r) = (segs[i].a, [segs[i].b[0] - segs[i].a[0], segs[i].b[1] - segs[i].a[1]]);
+        let (q, s) = (segs[j].a, [segs[j].b[0] - segs[j].a[0], segs[j].b[1] - segs[j].a[1]]);
+        let (li, lj) = (r[0].hypot(r[1]), s[0].hypot(s[1]));
+        let den = r[0] * s[1] - r[1] * s[0];
+        if den.abs() < 1e-9 * li * lj {
+            continue; // parallel
+        }
+        let qp = [q[0] - p[0], q[1] - p[1]];
+        let t = (qp[0] * s[1] - qp[1] * s[0]) / den;
+        let u = (qp[0] * r[1] - qp[1] * r[0]) / den;
+        // (within JOIN_M of either piece's ends counts: a way that stops at the kerb line of another)
+        let (ti, tj) = (JOIN_M / li, JOIN_M / lj);
+        if t < -ti || t > 1.0 + ti || u < -tj || u > 1.0 + tj {
+            continue;
+        }
+        let (t, u) = (t.clamp(0.0, 1.0), u.clamp(0.0, 1.0));
+        // the shared point: an existing end where there is one, else the crossing
+        let end_i = t * li < JOIN_M || (1.0 - t) * li < JOIN_M;
+        let end_j = u * lj < JOIN_M || (1.0 - u) * lj < JOIN_M;
+        let at = if end_j {
+            if u < 0.5 { q } else { segs[j].b }
+        } else if end_i {
+            if t < 0.5 { p } else { segs[i].b }
+        } else {
+            [p[0] + r[0] * t, p[1] + r[1] * t]
+        };
+        if end_i && end_j {
+            // two ends: join them if they are not already one point
+            let (ai, aj) = (if t < 0.5 { p } else { segs[i].b }, at);
+            if (ai[0] - aj[0]).hypot(ai[1] - aj[1]) > 1e-3 {
+                segs[i].cuts.push((if t < 0.5 { 0.0 } else { 1.0 }, aj));
+            }
+            continue;
+        }
+        if !end_i {
+            segs[i].cuts.push((t, at));
+        }
+        if !end_j {
+            segs[j].cuts.push((u, at));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn seg(a: [f64; 2], b: [f64; 2], name: u16) -> Seg {
+        Seg { a, b, name, width: 7.0, layer: 0, cuts: vec![] }
+    }
+
+    #[test]
+    fn crossings_and_t_junctions_become_shared_points() {
+        // a cross at (50, 0), a T where the third piece ends 0.4 m short of the first
+        let mut s = vec![seg([0.0, 0.0], [100.0, 0.0], 0), seg([50.0, -50.0], [50.0, 50.0], 1), seg([80.0, 30.0], [80.0, 0.4], 2)];
+        split_crossings(&mut s);
+        assert_eq!(s[0].cuts.len(), 2, "{:?}", s[0].cuts);
+        assert!(s[0].cuts.iter().any(|c| (c.1[0] - 50.0).abs() < 1e-9 && c.1[1].abs() < 1e-9));
+        assert_eq!(s[1].cuts.len(), 1);
+        assert_eq!(s[1].cuts[0].1, [50.0, 0.0]);
+        // the T: the first piece is cut at the third's end
+        assert!(s[0].cuts.iter().any(|c| c.1 == [80.0, 0.4]));
+        // another level does not meet it
+        let mut b = vec![seg([0.0, 0.0], [100.0, 0.0], 0), Seg { layer: 1, ..seg([50.0, -50.0], [50.0, 50.0], 1) }];
+        split_crossings(&mut b);
+        assert!(b[0].cuts.is_empty() && b[1].cuts.is_empty());
     }
 }

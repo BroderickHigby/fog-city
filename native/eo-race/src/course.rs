@@ -47,10 +47,10 @@ pub const OPENING: CourseDef = CourseDef {
     run_out: 0.0,
     pace: 0.72,
     stops: &[
-        stop("Beach Street", Some("Powell Street"), 37.8077, -122.4113),
-        stop("Beach Street", Some("The Embarcadero"), 37.8085, -122.4097),
-        stop("The Embarcadero", None, 37.7956, -122.3935),
-        stop("The Embarcadero", Some("Mission Street"), 37.7934, -122.3922),
+        stop("Beach Street", Some("Powell Street"), 37.80770, -122.41235),
+        stop("Beach Street", Some("The Embarcadero"), 37.80816, -122.40939),
+        stop("The Embarcadero", None, 37.79548, -122.39412),
+        stop("The Embarcadero", Some("Mission Street"), 37.79372, -122.39261),
     ],
     finish_stop: 2,
 };
@@ -66,12 +66,12 @@ pub const NORTH: CourseDef = CourseDef {
     run_out: 0.0,
     pace: 0.95,
     stops: &[
-        stop("The Embarcadero", None, 37.7953, -122.3932),
-        stop("The Embarcadero", Some("Bay Street"), 37.8063, -122.4045),
-        stop("Bay Street", Some("Laguna Street"), 37.8030, -122.4316),
-        stop("Laguna Street", Some("Marina Boulevard"), 37.8057, -122.4322),
-        stop("Marina Boulevard", None, 37.8063, -122.4400),
-        stop("Marina Boulevard", None, 37.8066, -122.4440),
+        stop("The Embarcadero", None, 37.79505, -122.39373),
+        stop("The Embarcadero", Some("Bay Street"), 37.80669, -122.40563),
+        stop("Bay Street", Some("Laguna Street"), 37.80327, -122.43171),
+        stop("Laguna Street", Some("Marina Boulevard"), 37.80518, -122.43209),
+        stop("Marina Boulevard", None, 37.80611, -122.43988),
+        stop("Marina Boulevard", Some("Divisadero Street"), 37.80559, -122.44400),
     ],
     finish_stop: 4,
 };
@@ -88,35 +88,37 @@ pub const HILLS: CourseDef = CourseDef {
     run_out: 180.0,
     pace: 0.9,
     stops: &[
-        stop("Bay Street", Some("Taylor Street"), 37.8057, -122.4148),
-        stop("Bay Street", Some("Polk Street"), 37.8040, -122.4229),
-        stop("Polk Street", Some("Filbert Street"), 37.7998, -122.4220),
-        stop("Filbert Street", Some("Taylor Street"), 37.8013, -122.4135),
-        stop("Taylor Street", Some("Bay Street"), 37.8057, -122.4148),
+        stop("Bay Street", Some("Taylor Street"), 37.80542, -122.41526),
+        stop("Bay Street", Some("Polk Street"), 37.80436, -122.42348),
+        stop("Polk Street", Some("Filbert Street"), 37.79970, -122.42255),
+        stop("Filbert Street", Some("Taylor Street"), 37.80076, -122.41432),
+        stop("Taylor Street", Some("Bay Street"), 37.80542, -122.41526),
     ],
     finish_stop: 0,
 };
 
-/// Alamo Square and the Panhandle: Oak St, Scott St, Fulton St, Steiner St
-/// past the Painted Ladies, Fell St along the Panhandle, two laps.
+/// Alamo Square and the Panhandle: west on Oak St, Masonic Ave, east on Fell
+/// St along the Panhandle, Steiner St past the Painted Ladies, Fulton St,
+/// Scott St, two laps. The stops are junctions read from the city data.
 pub const ALAMO: CourseDef = CourseDef {
     id: "alamo",
     name: "Alamo Square and the Panhandle",
-    short: "Oak \u{b7} Scott \u{b7} Fulton \u{b7} Steiner \u{b7} Fell \u{b7} Masonic",
+    short: "Oak \u{b7} Masonic \u{b7} Fell \u{b7} Steiner \u{b7} Fulton \u{b7} Scott",
     laps: 2,
     closed: true,
     start: 40.0,
     run_out: 180.0,
     pace: 0.92,
+    // (the way the one-way streets run: west on Oak, east on Fell)
     stops: &[
-        stop("Oak Street", Some("Central Avenue"), 37.7729, -122.4447),
-        stop("Oak Street", Some("Scott Street"), 37.7741, -122.4363),
-        stop("Scott Street", Some("Fulton Street"), 37.7778, -122.4370),
-        stop("Fulton Street", Some("Steiner Street"), 37.7782, -122.4337),
-        stop("Steiner Street", Some("Fell Street"), 37.7754, -122.4331),
-        stop("Fell Street", Some("Masonic Avenue"), 37.7738, -122.4460),
-        stop("Masonic Avenue", Some("Oak Street"), 37.7729, -122.4458),
-        stop("Oak Street", Some("Central Avenue"), 37.7729, -122.4447),
+        stop("Oak Street", Some("Central Avenue"), 37.77231, -122.44404),
+        stop("Masonic Avenue", Some("Oak Street"), 37.77209, -122.44574),
+        stop("Fell Street", Some("Masonic Avenue"), 37.77300, -122.44591),
+        stop("Steiner Street", Some("Fell Street"), 37.77470, -122.43267),
+        stop("Fulton Street", Some("Steiner Street"), 37.77750, -122.43324),
+        stop("Scott Street", Some("Fulton Street"), 37.77708, -122.43653),
+        stop("Oak Street", Some("Scott Street"), 37.77335, -122.43577),
+        stop("Oak Street", Some("Central Avenue"), 37.77231, -122.44404),
     ],
     finish_stop: 0,
 };
