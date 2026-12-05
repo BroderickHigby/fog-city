@@ -62,7 +62,10 @@ export const DAX_DRIVE = Object.freeze({
   /** No progress: under `metres` of counted progress in `seconds` while racing and not held (circling off
    * the course after a spin, lost on a lawn): he is put back on the course as by the stuck rule; never
    * within `view` m of the player (ctx.viewer), where he goes on recovering in sight instead. */
-  watch: Object.freeze({ seconds: 6, onRoad: 10, metres: 4, view: 160 }),
+  // (owner, 2026-12-03: the rivals piled up at a corner beside the player and never came free, so the race was won
+  // by default: `view` was 160 m and the hold had no end. Now only a rival close to the player waits, and for
+  // `holds` looks at most; after that he is put back in sight: a visible put-back beats a race with no rivals.)
+  watch: Object.freeze({ seconds: 6, onRoad: 8, metres: 4, view: 45, holds: 1, past: 10 }),
   /** People: he stops this far short of a person in his path (m), the path this wide each side of
    * his line (m), braking at this (m/s^2); slow, he holds still with a person this near his body. */
   person: Object.freeze({ short: 4, half: 2.2, brake: 7, hold: 3.2, slow: 3 }),
@@ -621,7 +624,7 @@ export function daxDrive(d0, ctx) {
   if (d.stuck > DAX_DRIVE.stuck.seconds && d.reverse <= 0 && d.stuck < DAX_DRIVE.stuck.reset) { d.reverse = DAX_DRIVE.stuck.reverse; d.stuck = 0; d.stuckTimes = (d.stuckTimes ?? 0) + 1; events.push({ type: 'reverse' }); }
   if ((d.stuckTimes ?? 0) >= 5 && d.stuck > DAX_DRIVE.stuck.seconds) {
     const V = ctx.viewer;
-    if (V && Math.hypot(c.x - V.x, c.z - V.z) < DAX_DRIVE.watch.view) { d.stuckTimes = 0; d.rejoin = d.rejoin ?? 0; }
+    if (V && Math.hypot(c.x - V.x, c.z - V.z) < DAX_DRIVE.watch.view && (d.watchHeld ?? 0) < DAX_DRIVE.watch.holds) { d.stuckTimes = 0; d.rejoin = d.rejoin ?? 0; d.watchHeld = (d.watchHeld ?? 0) + 1; }
     else events.push({ type: 'reset' });
   }
   if (v > 4) d.stuckTimes = 0;
@@ -635,9 +638,9 @@ export function daxDrive(d0, ctx) {
     const V = ctx.viewer, back = route.at(Math.max(0, best - 8));
     const seen = V && (Math.hypot(c.x - V.x, c.z - V.z) < Wd.view || Math.hypot(back.x - V.x, back.z - V.z) < Wd.view);
     if (best - d.watch.best < Wd.metres && !events.some((e) => e.type === 'reset')) {
-      if (seen) { d.rejoin = d.rejoin ?? 0; d.watchHeld = (d.watchHeld ?? 0) + 1; }
+      if (seen && (d.watchHeld ?? 0) < Wd.holds) { d.rejoin = d.rejoin ?? 0; d.watchHeld = (d.watchHeld ?? 0) + 1; }
       else events.push({ type: 'reset', why: 'no progress' });
-    }
+    } else if (best - d.watch.best >= Wd.metres) d.watchHeld = 0; // (he is getting on: the next hold is his again)
     d.watch = { best, t: d.clock };
   }
   // (a reset carries what he was doing: where, how fast, his line and why, for the logs)
@@ -663,10 +666,11 @@ export function stepDax(d0, ctx) {
   if (d0.susp?.tumble?.reset && !events.some((e) => e.type === 'reset')) events.push({ type: 'reset', why: 'flip' });
   if (events.some((e) => e.type === 'reset')) {
     // The last resort: back on the course 8 m behind his counted metre, in his lane, rolling.
-    const s = Math.max(24, d.progress.best - 8), p = route.at(s, ctx.targetOffset(s));
-    const car = { ...makeCar(p.x, p.z, p.heading, ground(p.x, p.z)), speed: 8 };
+    // (a car that made no progress is put back DAX_DRIVE.watch.past m past his counted metre: clear of whatever held him)
     const why = events.find((e) => e.type === 'reset').why;
-    d = { ...d, car, prev: car, susp: restingSuspension(wheelSupports(car, tireHeight)), stuck: 0, stuckTimes: 0, reverse: 0, back: null, loose: null, rejoin: null, watch: null,
+    const s = Math.max(24, d.progress.best + (why === 'flip' ? -8 : DAX_DRIVE.watch.past)), p = route.at(s, ctx.targetOffset(s));
+    const car = { ...makeCar(p.x, p.z, p.heading, ground(p.x, p.z)), speed: 8 };
+    d = { ...d, car, prev: car, susp: restingSuspension(wheelSupports(car, tireHeight)), stuck: 0, stuckTimes: 0, reverse: 0, back: null, loose: null, rejoin: null, watch: null, watchHeld: 0,
       resets: d.resets + 1, watchResets: (d.watchResets ?? 0) + (why === 'no progress' ? 1 : 0), grace: 1.5, laneNow: null,
       rc: settleRaceCar(d.rc), progress: { ...d.progress, s } };
     return { dax: d, events, input, slip: false };

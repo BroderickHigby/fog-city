@@ -5,6 +5,7 @@
 // game passes a `speak` (the browser's own voice) only with ?robotVoice=1 (radio.js, voices/robot.mjs).
 import { estimateSeconds } from './bay-fm/city-guide.mjs';
 import { OPEN_BUDGET } from './voice-budget.mjs';
+import { createRadioTone } from './radio-tone.mjs';
 
 const musicVolume = .55;
 const duckedVolume = .16;
@@ -25,6 +26,8 @@ export function createRadioHost(context, bus, musicGain, player, guide, canSpeak
   const voiceGain = context.createGain();
   voiceGain.gain.value = voiceVolume;
   voiceGain.connect(bus);
+  // The host is heard over the car radio (radio-tone.mjs): recordings play through its band and static.
+  const radioTone = createRadioTone(context, voiceGain);
   const buffers = new Map();
   let host = firstHost;
   let nextCheck = 0;
@@ -52,6 +55,7 @@ export function createRadioHost(context, bus, musicGain, player, guide, canSpeak
     if (voice) {
       const source = voice;
       voice = null;
+      radioTone.onAir(false);
       source.onended = null;
       if (fade && voiceGain.gain.setTargetAtTime) {
         const t = context.currentTime;
@@ -147,12 +151,14 @@ export function createRadioHost(context, bus, musicGain, player, guide, canSpeak
       if (!again || again.line.id !== line.id) return;
       const source = context.createBufferSource();
       source.buffer = buffer;
-      source.connect(voiceGain);
+      source.connect(radioTone.input);
+      radioTone.onAir(true);
       voice = source;
       source.onended = () => {
         source.disconnect();
         if (source !== voice) return;
         voice = null;
+        radioTone.onAir(false);
         onLine(null);
         volume(musicVolume, .22);
       };

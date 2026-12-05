@@ -25,6 +25,8 @@ export interface PassState {
   commit: number;
   /** The vehicle it is going round: "p:<player id>" (a player's car) or "a:<agent id>". */
   target: string;
+  /** v28: the offset it starts from at s0 (a pass planned again part-way out); absent: 0, on its lane. */
+  lat0?: number;
 }
 
 /** Ticks a robotaxi waits behind a stationary vehicle (1.5 s) before it tries to go round it. */
@@ -62,8 +64,10 @@ function ease(t: number): number {
 
 /** The pass offset at arc length s. */
 export function passLat(p: Readonly<PassState>, s: number): number {
-  if (s <= p.s0 || s >= p.s3) return 0;
-  if (s < p.s1) return p.off * ease((s - p.s0) / (p.s1 - p.s0));
+  if (s >= p.s3) return 0;
+  const lat0 = p.lat0 ?? 0;
+  if (s <= p.s0) return lat0;
+  if (s < p.s1) return lat0 + (p.off - lat0) * ease((s - p.s0) / (p.s1 - p.s0));
   if (s <= p.s2) return p.off;
   return p.off * (1 - ease((s - p.s2) / (p.s3 - p.s2)));
 }

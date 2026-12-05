@@ -39,7 +39,7 @@ export async function createTieredView(scene, id) {
     setPaint(color) { if (color) for (const m of paints) m.color.set(color); },
     setVisible(v) { chassis.visible = v; },
     setTier(d) {
-      const want = d < FIELD_VIEW.nearTier ? 'near' : d < FIELD_VIEW.midTier ? 'mid' : 'far';
+      const want = fieldTier(d);
       if (want === tier) return;
       roots[tier].visible = false; roots[want].visible = true; tier = want;
     },
@@ -83,7 +83,13 @@ const viewModel = (id) => (['riptide-spider', 'longshore-roadster', 'taxi-sedan'
  */
 // (cost, third pass: the full model only within 12 m, the light far tier, which casts no shadow, from 40 m;
 // a seated driver to 30 m, casting no shadow of his own: he sits in the car's)
-export const FIELD_VIEW = Object.freeze({ far: 30, hide: 420, tagFrom: 9, tagTo: 70, nearTier: 12, midTier: 40 });
+// (first-race polish 2026-12-03, owner: "get the other cars to render properly": a rival a few lengths ahead is
+// what the player looks at for a whole race, and at 12 m it was already the mid model and at 40 m the far one, a
+// plain shape with no shadow. The full model now holds to 32 m and the mid one to 120 m; with the opening
+// course closed to street traffic and kerb cars there are fewer cars to draw than before.)
+export const FIELD_VIEW = Object.freeze({ far: 30, hide: 420, tagFrom: 9, tagTo: 70, nearTier: 32, midTier: 120 });
+/** The tier a rival's car is drawn in at `d` m from the camera: 'near' (the full model), 'mid' or 'far'. */
+export const fieldTier = (d, V = FIELD_VIEW) => (d < V.nearTier ? 'near' : d < V.midTier ? 'mid' : 'far');
 
 function nameTag(text, colour) {
   const c = globalThis.document?.createElement('canvas');

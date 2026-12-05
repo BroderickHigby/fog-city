@@ -169,3 +169,42 @@ test('a kerb car is a vehicle the player can use: its heading, model and body fo
   assert.equal(left.length, cars.length - 1);
   assert.ok(!left.includes(cars[3]));
 });
+
+test('no kerb car anywhere in the city stands in another road: not in a junction, not in the far carriageway', async () => {
+  // (owner, 2026-12-04: "random cars sitting in the middle of the road ... traffic in the middle of every
+  // intersection". About 9,000 of the city's 308,000 kerb cars were planned inside a cross street's lanes.)
+  const { insideAnotherRoad, KERB_INTRUDE_M } = await import('./plan.mjs');
+  const rules = new Map();
+  for (const r of json('parking.json').rules) { const k = r.edge + '/' + r.side; if (!rules.has(k)) rules.set(k, new Set()); rules.get(k).add(r.kind); }
+  const degree = new Map();
+  for (const e of roads.edges) for (const n of [e.a, e.b]) degree.set(n, (degree.get(n) ?? 0) + 1);
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const e of roads.edges) for (const [x, z] of e.points) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+  const { cars } = planKerb([x0 - 1, z0 - 1, x1 + 1, z1 + 1], { roads, rules, degree, ground: flat, buildings: [], cameras: [] });
+  assert.ok(cars.length > 250000, String(cars.length));
+  const index = roadIndex(roads), own = new Map(roads.edges.map((e, i) => [String(e.id), i]));
+  for (const c of cars) {
+    const mine = own.get(c.id.replace(/[RL]:\d+$/, ''));
+    assert.ok(!insideAnotherRoad(index, mine, c.x, c.z, KERB_INTRUDE_M + 0.01), `${c.id} at ${c.x.toFixed(0)}, ${c.z.toFixed(0)} stands in another road`);
+  }
+  // Bryant St at The Embarcadero: three cars stood in The Embarcadero's lanes (the owner's screenshot).
+  assert.ok(!cars.some((c) => Math.hypot(c.x - 508, c.z - 932) < 14), 'the mouth of Bryant St is clear');
+  // The median side of a divided road has no cars (The Embarcadero, where its two carriageways meet at Bryant St).
+  assert.ok(!cars.some((c) => /^c1254[89][12]01L:/.test(c.id)), 'no cars along The Embarcadero median');
+});
+
+// First-race polish (owner, 2026-12-03: "get the other cars to render properly"): past 80 m a kerb car was its far
+// form, a plain dark box, in the open lots along The Embarcadero that the first race drives by.
+test('a kerb car keeps its detailed form to 150 m and more; the far form is the box it was', async () => {
+  const { RANGES } = await import('./index.js');
+  assert.ok(RANGES.carNear >= 150, 'detailed to ' + RANGES.carNear + ' m');
+  assert.ok(RANGES.carNear < RANGES.carFar, 'then the far form, to ' + RANGES.carFar + ' m');
+  const kit = buildKit();
+  for (const t of CAR_TYPES) {
+    const near = kit[`car-${t.id}`].idx.length / 3, far = kit[`carfar-${t.id}`].idx.length / 3;
+    assert.ok(far <= 40, `${t.id}: the far form is a box (${far} triangles)`);
+    assert.ok(near >= 4 * far, `${t.id}: the detailed car is a car (${near} triangles)`);
+    // (the cost of holding it further: a detailed car stays a few hundred triangles)
+    assert.ok(near <= 400, `${t.id}: ${near} triangles`);
+  }
+});

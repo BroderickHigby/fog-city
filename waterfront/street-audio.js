@@ -1,32 +1,18 @@
-import { AmbienceSynth } from '../src/audio/ambience-synth.ts';
-import {
-  ambienceLevels,
-  AmbientEventClock,
-  districtAt,
-  TRAFFIC_M,
-  CROWD_M,
-} from '../src/audio/ambience.ts';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { createImpactTracker } from './contact-effects/impacts.mjs';
 import { createImpactVoices } from './contact-effects/voices.js';
 import { KERB_CLIPS } from './contact-effects/kerb-sounds.mjs';
+import { CRASH_CLIPS } from './contact-effects/crash-sounds.mjs';
 import {createStreetReactions} from './contact-effects/street-reactions.mjs';
 import {createFootsteps} from './promenade/footsteps.mjs';
 import { createGameVoices } from './voices/clips.js';
 import { robotVoiceOn } from './voices/robot.mjs';
 
-const weatherConditions = {
-  dusk: { fog: 0.15, rain: 0, hour: 18, sheltered: false },
-  fog: { fog: 0.85, rain: 0, hour: 10, sheltered: false },
-  clear: { fog: 0, rain: 0, hour: 14, sheltered: false },
-  morning: { fog: .08, rain: 0, hour: 8, sheltered: false },
-  'blue-hour': { fog: .10, rain: 0, hour: 20, sheltered: false },
-  night: { fog: .08, rain: 0, hour: 23, sheltered: false },
-};
-
 export function createStreetAudio(ctx, bus, audible = () => true, budget = undefined) {
-  const ambience = new AmbienceSynth(ctx, bus),
-    clock = new AmbientEventClock();
+  // No background bed (owner, 2026-12-04: "we don't need to have the ocean sound in the background
+  // the whole time", and "a weird other sound"): the synthesised wind, traffic rumble, crowd murmur,
+  // gulls and foghorn of src/audio/ambience-synth.ts no longer play. The street is heard through
+  // its events: footsteps, doors, horns, voices, impacts.
   const sounds = new Map();
   const footsteps=createFootsteps();
   // The recorded voices (waterfront/voices): street shouts and Dax's race lines share one player,
@@ -137,15 +123,11 @@ export function createStreetAudio(ctx, bus, audible = () => true, budget = undef
     voices[0].onended = () => { for (const voice of voices) voice.disconnect(); level.disconnect(); };
     return true;
   }
-  let nextBackground = 0,
-    lastDistrict = null,
-    prevX = Infinity,
-    prevZ = Infinity,
-    inCar = false;
+  let inCar = false;
   // Collisions, scrapes, kerb strikes and landings, from the physics each tick.
-  // The recorded kerb clips (contact-effects/kerb-sounds.mjs): loaded once; until then the synthesised sounds play.
+  // The recorded kerb and crash clips (contact-effects/kerb-sounds.mjs, crash-sounds.mjs): loaded once; until then the synthesised sounds play.
   const kerbSamples = new Map();
-  for (const id of KERB_CLIPS)
+  for (const id of [...KERB_CLIPS, ...CRASH_CLIPS])
     fetch(CITY_ASSET_ROOT + 'audio/' + id + '.mp3')
       .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(Error(r.status))))
       .then((data) => ctx.decodeAudioData(data))
@@ -171,31 +153,6 @@ export function createStreetAudio(ctx, bus, audible = () => true, budget = undef
     inCar = cameraMode === 'bonnet';
     footsteps.update(car,viewer,people,guests,seconds,dt,cameraMode==='bonnet',play);
     reactions.update(car, people, seconds, inCar, audible() && ctx.state === 'running');
-    if (seconds < nextBackground) return;
-    nextBackground = seconds + 0.28;
-    if (Math.hypot(car.x - prevX, car.z - prevZ) > 30) {
-      lastDistrict = districtAt(car.x, car.z);
-      prevX = car.x;
-      prevZ = car.z;
-    }
-    const vehiclesNear = vehicles
-      .filter((v) => v.active)
-      .map((v) => Math.hypot(v.state.x - car.x, v.state.z - car.z))
-      .filter((d) => d < TRAFFIC_M);
-    const peopleNear = people.concat(guests).filter(p=>p&&p.visible!==false)
-      .map((p) => Math.hypot(p.x - car.x, p.z - car.z))
-      .filter((d) => d < CROWD_M);
-    const condition = weatherConditions[weather],
-      levels = ambienceLevels({
-        vehiclesNear,
-        peopleNear,
-        district: lastDistrict,
-        weather: condition,
-        inCar: cameraMode === 'bonnet',
-      });
-    ambience.set(levels);
-    for (const event of clock.update(levels, condition.fog, seconds))
-      ambience[event.kind](event.gain * 0.48, event.pan);
   }
   return {
     contact,

@@ -59,6 +59,13 @@ body.sticky-finish #act-hint { display: none; } /* (the one-time F hint never co
 #options .mc-pause-name .row > button { flex: 0 0 auto; width: auto; padding: 0 14px; }
 #options .mc-pause-name input { flex: 1 1 auto; width: auto; min-width: 0; height: 42px; padding: 0 10px; color: #f8f1df; background: #233337; border: 1px solid #85928c77; border-radius: 4px; font: inherit; font-size: 15px; font-weight: 600; }
 #options .mc-pause-name .opt-note { margin: 0; min-height: 1em; }
+#options .mc-time-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+#options .mc-time-row button { justify-content: center; padding: 0 4px; font-size: 13px; }
+#options .mc-time-row button[aria-pressed="true"] { box-shadow: inset 0 -3px 0 var(--gold, #f7c774); }
+#options .mc-fold { gap: 6px; }
+#options .mc-fold[open] > summary { margin-bottom: 6px; }
+#options .mc-fold > :not(summary) { margin-bottom: 6px; }
+#options .opt-group.mc-empty { display: none; }
 `;
 
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -224,6 +231,7 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
   observer = new MutationObserver((records) => { if (records.some((r) => [...r.addedNodes].some(added))) arrange(); });
   const plan = arrange();
   attachPauseName($);
+  attachPauseTidy($);
   return { arrange, showMore, plan, info: () => ({ plan: arrange(), inMore: !more.hidden, focused: document.activeElement?.id || document.activeElement?.textContent?.trim().slice(0, 30) }) };
 }
 
@@ -277,4 +285,55 @@ function attachPauseName($) {
   settings.insertBefore(box, $('opt-settings').nextSibling);
   fill();
   return box;
+}
+
+// ------------------------------------------------------------ the short pause menu
+/**
+ * The pause menu, short (owner, 2026-12-03: "there's too many buttons", "I want it to be daytime"): the time
+ * of day is one tap at the top (Morning, Day, Dusk, Night: the game's own Weather choice, which stays under
+ * Settings with the rest), Drive keeps the four things a driver reaches for, and everything else folds into
+ * "More", "Radio host" and "Controls". Nothing is deleted and every node keeps its listeners: this only moves
+ * nodes, again each time the menu opens, so a button another module adds later is folded too.
+ */
+export const PAUSE_TIMES = Object.freeze([['morning', 'Morning'], ['clear', 'Day'], ['dusk', 'Dusk'], ['night', 'Night']]);
+/** Stays on the front of the pause menu, by id; MORE folds away in this order. */
+export const PAUSE_MORE = Object.freeze(['ride', 'recover', 'restart', 'waterfront-route', 'fly-drive', 'album-menu', 'album-menu-photo', 'qa-ride-menu', 'street-view']);
+export const PAUSE_RADIO_FOLD = Object.freeze(['host-voice', 'radio-host']);
+function attachPauseTidy($) {
+  const options = $('options'), weather = $('weather');
+  if (!options || options.querySelector('.mc-time')) return null;
+  const fold = (title, cls) => el('details', { className: 'opt-group mc-fold ' + cls }, el('summary', { textContent: title }));
+  const row = el('div', { className: 'mc-time-row', role: 'group', ariaLabel: 'Time of day' });
+  const buttons = PAUSE_TIMES.map(([id, label]) => {
+    const b = el('button', { type: 'button', textContent: label });
+    b.dataset.weather = id;
+    b.onclick = () => {
+      if (!weather || weather.disabled || ![...weather.options].some((o) => o.value === id)) return;
+      weather.value = id;
+      weather.onchange?.(); // (main.js chooseWeather; the picker has no other listener)
+      mark();
+    };
+    row.append(b);
+    return b;
+  });
+  const mark = () => { for (const b of buttons) { b.setAttribute('aria-pressed', String(weather?.value === b.dataset.weather)); b.disabled = Boolean(weather?.disabled); } };
+  const time = el('section', { className: 'opt-group mc-time' }, el('h2', { textContent: 'Time of day' }), row);
+  options.prepend(time);
+  const more = fold('More', 'mc-pause-more'), host = fold('Radio host', 'mc-pause-host'), keys = fold('Controls', 'mc-pause-keys');
+  const whole = (n) => (n?.parentElement?.tagName === 'LABEL' ? n.parentElement : n);
+  function tidy() {
+    const drive = $('opt-drive')?.parentElement, radio = $('opt-radio')?.parentElement, controls = $('opt-controls')?.parentElement;
+    if (drive && !more.isConnected) drive.after(more);
+    if (radio && !host.isConnected) radio.append(host);
+    if (controls && !keys.isConnected) { controls.after(keys); keys.append($('pause-keys')); }
+    for (const id of PAUSE_MORE) { const n = whole($(id)); if (n && n.parentElement !== more) more.append(n); }
+    for (const id of PAUSE_RADIO_FOLD) { const n = whole($(id)); if (n && n.parentElement !== host) host.append(n); }
+    // (a group left with only its heading is not shown)
+    for (const g of options.querySelectorAll('section.opt-group')) g.classList.toggle('mc-empty', ![...g.children].some((c) => c.tagName !== 'H2' && !(c.id === 'pause-keys')) || g === controls);
+    mark();
+  }
+  new MutationObserver(tidy).observe(options, { attributes: true, attributeFilter: ['hidden'] });
+  weather?.addEventListener('change', mark);
+  tidy();
+  return { tidy, info: () => ({ time: buttons.map((b) => [b.dataset.weather, b.getAttribute('aria-pressed') === 'true']), more: [...more.children].map((c) => c.id || c.querySelector?.('select')?.id || c.tagName) }) };
 }

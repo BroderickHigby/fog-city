@@ -135,14 +135,19 @@ export const TUMBLE = Object.freeze({
   halfWidth: .92, halfLength: 2.25, below: .55, above: .95, pivot: .205,
   k2: Object.freeze({ roll: .5, pitch: 1.5 }), // m^2: radius of gyration squared about the centre
   slap: .5, // the share of the turn that goes on when a face hits the road
+  // (owner, 2026-12-04: "make the car actually come down a little bit faster": a body near its balance point crept
+  // over for a second or more and rocked on its roof before it lay still. Its weight now turns it `fall` times as
+  // hard as a rigid box's would, and it lies flat from a wider rock.)
+  // A race rival (`putBack`) keeps the rigid box's own fall and the narrow settle: the seeded races stay as they were.
+  fall: 2.4, settleRateFast: .9, settleAngleFast: .12,
   settleRate: .45, settleAngle: .06, // rad/s and rad: under both near a face it lies flat
   tyreMu: .9, bodyMu: .55, rollMu: .85, // sliding friction: the tyres (wheels down), the body, a body still rolling
   trip: .5, tripFrom: 2, // share of the slide's trip that turns the body, and the slide (m/s) it starts at
   stillSpeed: .6, // m/s: at rest
   // Righting in place: under rightSpeed (m/s) for rightAfter s on its side or roof, the body turns back
   // onto its wheels at rightRate (rad/s), lifted up to rightHop (m) half way: a roof in 0.6 s, a side in 0.3 s.
-  rightSpeed: 4, rightAfter: .35, rightRate: 5.2, rightHop: .3,
-  resetAfter: 2, // s at rest on its side or roof before a race car is put back on the course
+  rightSpeed: 4, rightAfter: .2, rightRate: 6.5, rightHop: .3,
+  resetAfter: 1, // (owner, 2026-12-03: a crash must not end the race; was 2) s at rest on its side or roof before a race car is put back on the course
   most: 8, // s: the put-back if the car has still not righted itself
 });
 const HALF_PI = Math.PI / 2;
@@ -240,12 +245,12 @@ function stepTumble(car, previous, contact, dt) {
     t.hop = TUMBLE.rightHop * Math.sin(Math.PI * Math.min(1, Math.abs(angle - t.righting.from) / Math.max(1e-6, Math.abs(t.righting.to - t.righting.from))));
     if (angle === t.righting.to) t = { ...t, righting: null, hop: 0 };
   } else if (!t.settled) {
-    const steps = 4, h = dt / steps;
+    const steps = 4, h = dt / steps, fall = t.putBack ? 1 : TUMBLE.fall;
     for (let i = 0; i < steps; i++) {
       const c = lowest(t.axis, angle);
       if (c.i !== corner) { rate *= TUMBLE.slap; corner = c.i; }
       // Its weight turns it about the lowest edge (none in the air) ...
-      let accel = car.grounded === false ? 0 : 9.81 * (c.x * Math.cos(angle) - c.y * Math.sin(angle)) / inertia(t.axis, c);
+      let accel = car.grounded === false ? 0 : fall * 9.81 * (c.x * Math.cos(angle) - c.y * Math.sin(angle)) / inertia(t.axis, c);
       // ... and a slide across the road trips it (the top goes the way of the slide).
       if (t.axis === 'roll' && car.grounded !== false && Math.abs(car.lateral) > TUMBLE.tripFrom)
         accel -= Math.sign(car.lateral) * TUMBLE.trip * mu * 9.81 * c.h / inertia(t.axis, c) * Math.min(1, (Math.abs(car.lateral) - TUMBLE.tripFrom) / 2);
@@ -253,7 +258,7 @@ function stepTumble(car, previous, contact, dt) {
       angle += rate * h;
     }
     const face = Math.round(angle / HALF_PI) * HALF_PI;
-    if (Math.abs(rate) < TUMBLE.settleRate && Math.abs(angle - face) < TUMBLE.settleAngle && (t.axis !== 'roll' || Math.abs(car.lateral) < TUMBLE.tripFrom)) {
+    if (Math.abs(rate) < (t.putBack ? TUMBLE.settleRate : TUMBLE.settleRateFast) && Math.abs(angle - face) < (t.putBack ? TUMBLE.settleAngle : TUMBLE.settleAngleFast) && (t.axis !== 'roll' || Math.abs(car.lateral) < TUMBLE.tripFrom)) {
       angle = face; rate = 0; t.settled = true;
     }
   }

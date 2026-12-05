@@ -357,6 +357,12 @@ function nearbyNodes(graph:SidewalkGraph,point:{x:number;z:number},radius:number
   return result.sort((a,b)=>compare(a.id,b.id));
 }
 
+/** Is the actor part-way along a street crossing of its route (not at either kerb)? */
+function midCrossing(graph:SidewalkGraph,actor:RuntimeActor):boolean{
+  const step=actor.route?.steps[actor.cursor.stepIndex],edge=step?graph.edgeById.get(step.edgeId):undefined;
+  return edge?.kind==="crosswalk"&&actor.cursor.distanceM>0&&actor.cursor.distanceM<edge.path.len;
+}
+
 function desiredMovement(actor:RuntimeActor,intent:RobotBrainIntent|undefined,others:RuntimeActor[]):{goal:{x:number;z:number}|null;speed:number}{
   const movement=intent?.movement;
   if(movement?.kind==="hold")return {goal:null,speed:0};
@@ -552,7 +558,12 @@ function propose(world:World,state:AgentsRuntimeState,actor:RuntimeActor,graph:S
     if(actor.legacyId===null||controls)state.proposals.push(proposalOf(actor,null,"vehicle",actor.x,actor.y,actor.z,actor.heading,0,controls));
     return;
   }
-  const wanted=desiredMovement(actor,intent,others);
+  let wanted=desiredMovement(actor,intent,others);
+  // v28 (agents.ts FLOW_VERSION): a robot whose brain says to stand (holding to wind up, or in range
+  // of whoever it is after) while it is part-way over a street crossing walks on to the kerb the
+  // crossing ends at first. Standing in the carriageway it held every robotaxi that came to it,
+  // and one stopped on its turn kept the whole junction (Marina Blvd at Fillmore St, 2026-12-04).
+  if(sim.version>=28&&wanted.speed===0&&!wanted.goal&&(intent?.movement?.kind==="hold"||intent?.movement?.kind==="pursue")&&graph&&midCrossing(graph,actor))wanted={goal:null,speed:1.8};
   const effect=activeCombat(sim)?.targets[actor.id];
   const updating=(activeCombat(sim)?.attacks??[]).some(attack=>attack.kind==="forced-update"&&attack.targetId===actor.id);
   const frozen=Boolean(effect&&effect.phase!=="active"||updating);

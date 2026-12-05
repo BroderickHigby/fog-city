@@ -702,6 +702,41 @@ export class FarLayer {
     return !this.started || (this.opts.budget ? this.wanted() : this.cells).every(cell => this.roots.has(cell.id) || this.failedIds.has(cell.id));
   }
 
+  /** True once every cell within `radius` of (x, z) has loaded or failed; the rest of the skyline may still be arriving. */
+  settledWithin(x: number, z: number, radius: number): boolean {
+    if (!this.started) return false;
+    return selectFarCells(this.opts.budget ? this.wanted() : this.cells, x, z, radius).every(cell => this.roots.has(cell.id) || this.failedIds.has(cell.id));
+  }
+
+  /**
+   * Hulls to take out of cells that are already built (a landmark placed after its cell arrived): `filter`
+   * is run over each built cell's meshes, one cell per animation frame. Cells built later use the layer's
+   * own filterGeometry, which the caller keeps up to date.
+   */
+  refilter(filter: (geo: THREE.BufferGeometry, matrixWorld: THREE.Matrix4) => THREE.BufferGeometry | null): void {
+    const todo = [...this.roots.keys()];
+    const one = (): void => {
+      if (this.disposed) return;
+      const id = todo.shift();
+      const entry = id === undefined ? undefined : this.roots.get(id);
+      entry?.root.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh || mesh.name === "far-stitch" || mesh.name === "far-apron") return;
+        const filtered = filter(mesh.geometry, mesh.matrixWorld);
+        if (!filtered) return;
+        const previous = mesh.geometry;
+        const count = (g: THREE.BufferGeometry): number => (g.getIndex()?.count ?? g.getAttribute("position").count) / 3;
+        const less = count(previous) - count(filtered);
+        this.triangles -= less; entry.triangles -= less;
+        mesh.geometry = filtered;
+        previous.dispose();
+      });
+      if (todo.length === 0) return;
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(one); else one();
+    };
+    one();
+  }
+
   private drop(root: THREE.Object3D): void {
     root.removeFromParent();
     disposeRenderObjects(root);

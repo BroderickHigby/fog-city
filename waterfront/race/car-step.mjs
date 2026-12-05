@@ -59,15 +59,19 @@ export function carLimits(car, suspension, wheels, wetness, { manual = false, ha
  * The crash (suspension.mjs TUMBLE): a big hit this tick starts a tumble; while the car tumbles
  * the controls do nothing (the tyres hold nothing either: the suspension gives them no load).
  */
-export function stepCarBody({ world, car, input, obstacles = [], contacts = [], suspension, dimensions, limits, roadFeel, tireHeight, dt }) {
+export function stepCarBody({ world, car, input, obstacles = [], contacts = [], suspension, dimensions, limits, roadFeel, tireHeight, dt, player = false }) {
+  // (`player`: the car the player drives. In a race too it takes a car hit as its own change of speed and rights
+  // itself where it lies, as outside a race (owner, 2026-12-04: "we shouldn't be so quick to press reset if you hit
+  // a car"); the rivals keep the closing speed and the put-back on the course line.)
+  const raceRules = Boolean(limits?.race) && !player;
   const before = car;
   const advanced = advanceCab(world, car, suspension.tumble ? IDLE : input, obstacles, contacts, Math.min(1, suspension.traction), dimensions, limits);
   const stepped = stepCurb(rollingResistance(advanced, roadFeel, dt), suspension, tireHeight, dt, before);
   // (never stuck on a kerb: kerb-physics.mjs unstick)
   const next = unstick(stepped.car, stepped.suspension, input, dt);
-  let springs = crashed(next.suspension, before, advanced, contacts, Boolean(limits?.race));
+  let springs = crashed(next.suspension, before, advanced, contacts, raceRules);
   // (a race car on its side or roof is put back on the course, not righted where it lies: suspension.mjs TUMBLE)
-  if (limits?.race && springs.tumble && !springs.tumble.putBack) springs = { ...springs, tumble: { ...springs.tumble, putBack: true } };
+  if (raceRules && springs.tumble && !springs.tumble.putBack) springs = { ...springs, tumble: { ...springs.tumble, putBack: true } };
   return { car: next.car, suspension: springs, advanced };
 }
 

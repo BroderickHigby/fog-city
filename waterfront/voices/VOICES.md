@@ -7,7 +7,7 @@ A line with no recording shows as a caption only. The browser's built-in voice s
 
 | Group | Lines | Voices | Recordings | Recorded |
 | --- | --- | --- | --- | --- |
-| Bay FM city guide (bay-fm/guide-lines.json) | 82 | a Host A · Dee, b Host B · Sal | 164 | 164 |
+| Bay FM city guide (bay-fm/guide-lines.json) | 103 | a Host A · Ray, b Host B · Mack | 206 | 206 |
 | Dax (race) | 110 | dax | 110 | 0 |
 | Race: Bay FM traffic line | 1 | bayfm-a, bayfm-b | 2 | 0 |
 | Street reactions | 4 | street-1, street-2, street-3 | 12 | 0 |
@@ -206,9 +206,30 @@ Game voices outside the guide: 0 of 124 recordings exist.
 | dolores-park | place | Dolores Park was a pair of cemeteries until the 1890s. The graves moved out of town when city land got too expensive, even for the departed. | yes | yes |
 | castro-theatre | place | The Castro Theatre opened in June 1922. The mayor came to the first screening, which was invitation only. Some things about this town never change. | yes | yes |
 | vermont-street | place | Vermont Street, between 20th and 22nd, has seven sharp turns and is steeper than Lombard's famous block. Lombard just has the better publicist. | yes | yes |
-| ident-1 | general | This is Bay FM, the station that tells you what you are driving past. Keep the windows down and I will keep talking. | yes | yes |
-| ident-2 | general | Bay FM. Music, and one true thing about wherever you happen to be. No quiz at the end. | yes | yes |
-| ident-3 | general | You are riding with Bay FM. Drive past something worth knowing and I will say so. | yes | yes |
+| twin-peaks | place | Twin Peaks. Two hills, each about 925 feet, known as Eureka and Noe. On a clear day you get the whole city. On a foggy one you get the idea. | yes | yes |
+| sutro-tower | place | That three-legged giant is Sutro Tower. It is 977 feet of antenna, switched on in 1973, and it was the tallest thing in town until 2018. | yes | yes |
+| grace-cathedral | place | Grace Cathedral, top of Nob Hill. The main doors are casts of Ghiberti's Gates of Paradise in Florence, and the building took until 1964 to finish. | yes | yes |
+| cable-car-powerhouse | place | Every cable car in the city is pulled from this one building. Four cables run under the streets at a steady nine and a half miles an hour. | yes | yes |
+| steep-filbert | place | Filbert Street drops away here at a grade of thirty-one and a half percent. People call it the steepest street in town. It is actually tied for sixth. | yes | yes |
+| fillmore-jazz | place | In the forties and fifties they called the Fillmore the Harlem of the West. Billie Holiday, Charlie Parker and John Coltrane all played these blocks. | yes | yes |
+| south-park | place | South Park is an oval copied from a London square. It was built in 1855 with mansions all around it, long before anybody pitched a startup here. | yes | yes |
+| un-charter | place | On June 26, 1945, the United Nations Charter was signed on a theatre stage in this building. The world agreed on something, right here on Van Ness. | yes | yes |
+| living-roof | place | The science museum here wears a lawn for a hat. Its living roof covers two and a half acres, hills included. | yes | yes |
+| tiled-steps | place | Up the hill is a staircase of 163 mosaic steps. Two artists designed it, the neighbors pitched in, and it opened in 2005. | yes | yes |
+| twin-peaks-tunnel | place | The streetcars vanish into the hill here. When the Twin Peaks Tunnel opened in 1918 it ran more than two miles, the longest streetcar tunnel in the world. | yes | yes |
+| mount-davidson | place | Mount Davidson is the highest natural point in the city, 928 feet, three more than Twin Peaks. The concrete cross on top stands 103 feet. | yes | yes |
+| candlestick | place | Candlestick Point. A ballpark stood out here, and on August 29, 1966, the Beatles played their last show in it. Nobody knew that yet. | yes | yes |
+| sutro-baths | place | Down on the rocks are the ruins of Sutro Baths. In 1896 it opened with seven pools under glass, the biggest indoor swimming place on Earth. It burned in 1966. | yes | yes |
+| old-mint | place | The old Mint, finished in 1874. It rode out the 1906 earthquake and fire with a third of the country's gold reserves inside. | yes | yes |
+| buried-ship | place | You are driving over a ship. The Niantic was run aground here in 1849 and turned into a warehouse. She was found again in 1978. | yes | yes |
+| octagon-house | place | The house with eight sides was built in 1861. In 1951 it was picked up and moved across the street, corners and all. | yes | yes |
+| balmy-alley | place | Balmy Alley, off 24th Street. The first murals went up in 1972, and a wave more followed in the mid-eighties. Drive slowly. It is a gallery. | yes | yes |
+| buena-vista | place | That hill is Buena Vista, the oldest official park in San Francisco. It was set aside in 1867 under the plain name of Hill Park. | yes | yes |
+| stern-grove | place | Stern Grove. The summer concerts here have been free since the very first one, in July 1938. Bring a blanket. | yes | yes |
+| treasure-island | place | Treasure Island is man-made. It was piled up from rock and dredged sand in 1936 and '37 to hold a world's fair, and named after the pirate novel. | yes | yes |
+| ident-1 | general | This is Bay FM. Keep the windows down and the radio up. | yes | yes |
+| ident-2 | general | Bay FM, San Francisco. Good music, low fog, and no quiz at the end. | yes | yes |
+| ident-3 | general | You are riding with Bay FM. Sit back. I will take it from here. | yes | yes |
 | fog-1 | general | Marine fog over the city right now. Somewhere in there is a bridge. Take my word for it. | yes | yes |
 | fog-2 | general | Bay FM fog report: yes. Headlights on, expectations low, views later. | yes | yes |
 | night-1 | general | It is night on Bay FM. The city looks expensive from here, and for once it is free to look. | yes | yes |
@@ -219,5 +240,5 @@ Game voices outside the guide: 0 of 124 recordings exist.
 | morning-1 | general | Early morning on Bay FM. The light is low, the streets are quiet, and the coffee line already is not. | yes | yes |
 | blue-hour-1 | general | Blue hour on Bay FM. The sky has gone the color of a good suit and the lamps just came on. Nice time for a drive. | yes | yes |
 | quiet-1 | general | Nothing famous on this block, as far as I know. Sometimes a street is just a street. Bay FM. | yes | yes |
-| quiet-2 | general | Bay FM, still here. Head for the water or a hill and I will have something to tell you. | yes | yes |
+| quiet-2 | general | Bay FM, still here. So are you, apparently. Good. | yes | yes |
 | quiet-3 | general | Quiet stretch. If you want a fact, find a landmark. If you want peace, keep doing exactly this. Bay FM. | yes | yes |

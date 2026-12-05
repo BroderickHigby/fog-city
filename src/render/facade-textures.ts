@@ -88,6 +88,13 @@ async function arrayTexture(bytes: Uint8Array, px: number, layers: number, colou
     texture.generateMipmaps = true;
     texture.anisotropy = anisotropy;
     texture.needsUpdate = true;
+    // The pixels are kept only until the GPU has them (some 25 MB a strip; nothing reads them again).
+    // dataReady false: a later update of the texture (a new anisotropy) keeps the pixels the GPU has.
+    texture.onUpdate = () => {
+      texture.onUpdate = null as unknown as () => void;
+      texture.source.dataReady = false;
+      (texture.image as { data: Uint8Array | null }).data = null;
+    };
     return texture;
   } finally {
     bitmap.close();

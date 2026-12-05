@@ -126,3 +126,55 @@ test('a board the camera comes near shrinks away, so a board never fills the cha
   wp.update(1 / 60, { racing: true, s: COURSE.start, car: null, speed: 0 });
   assert.ok(Math.abs(scaleOf(0) - 1) < 1e-6, 'whole again ' + scaleOf(0));
 });
+
+// Owner, 2026-12-03: "make sure the arrows are floating with no sticks down to the pavement".
+test('the arrows float: the boards and the gates are all that is drawn, and nothing of them comes near the pavement', async () => {
+  const T = await import('three');
+  const { createWaypoints } = await import('./waypoints-view.js');
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera(60, 1.7, .1, 2000);
+  const wp = createWaypoints({ scene, route, world, ground, from: COURSE.start, to: finish, camera });
+  // everything the waypoints added to the scene: two instanced planes, by name, and info() lists the same
+  const added = []; scene.traverse((o) => { if (o !== scene) added.push(o); });
+  assert.deepEqual(added.map((o) => o.name).sort(), ['race:gates', 'race:turn-boards']);
+  assert.deepEqual([...wp.info().meshes].sort(), ['race:gates', 'race:turn-boards']);
+  assert.ok(added.every((o) => o.isInstancedMesh && o.children.length === 0 && o.geometry.type === 'PlaneGeometry'), 'flat planes with nothing hung on them');
+  assert.ok(added.every((o) => o.castShadow === false), 'no shadow on the road either');
+  assert.ok(wp.boards.length > 0 && wp.gates.length > 0);
+  // the lowest point of every instance, from its own matrix and geometry, against the ground under it
+  const m = new T.Matrix4(), v = new T.Vector3();
+  const lowest = (mesh, i) => {
+    mesh.getMatrixAt(i, m);
+    const pos = mesh.geometry.getAttribute('position'); let low = Infinity, at = null;
+    for (let k = 0; k < pos.count; k++) { v.fromBufferAttribute(pos, k).applyMatrix4(m); if (v.y < low) { low = v.y; at = v.clone(); } }
+    return at;
+  };
+  const boards = scene.getObjectByName('race:turn-boards'), gates = scene.getObjectByName('race:gates');
+  assert.equal(boards.count, wp.boards.length); assert.equal(gates.count, wp.gates.length);
+  for (let i = 0; i < boards.count; i++) {
+    const low = lowest(boards, i), b = wp.boards[i], clear = low.y - b.ground;
+    // (over a van's roof, 2.3 m: the lower edge is 2.8 m up, more for a raised board)
+    assert.ok(clear >= 2.75, `board ${i}: lower edge ${clear.toFixed(2)} m over the road`);
+    assert.ok(clear - Math.max(0, b.y - WAYPOINTS.board.y) <= 2.85, `board ${i} is no taller than the board itself: ${clear.toFixed(2)}`);
+    assert.ok(Math.hypot(low.x - b.x, low.z - b.z) <= WAYPOINTS.board.w / 2 + .01); // (instance matrices are 32-bit: a millimetre or so at city coordinates)
+  }
+  for (let i = 0; i < gates.count; i++) {
+    const low = lowest(gates, i), g = wp.gates[i], clear = low.y - ground(g.x, g.z);
+    assert.ok(clear >= 6.35 && clear <= 6.45, `gate ${i}: lower edge ${clear.toFixed(2)} m over the road`);
+  }
+  // shown and shrunk, they are still the same two meshes
+  wp.update(1 / 60, { racing: true, s: COURSE.start, car: null, speed: 0 });
+  const after = []; scene.traverse((o) => { if (o !== scene) after.push(o.name); });
+  assert.deepEqual(after.sort(), ['race:gates', 'race:turn-boards']);
+});
+
+test('the opening race\'s boards float too, on the real first corner', async () => {
+  const T = await import('three');
+  const { createWaypoints } = await import('./waypoints-view.js');
+  const { loadRaceCity } = await import('./field-table.mjs');
+  const city = await loadRaceCity(), course = city.courses.find((c) => c.id === 'opening');
+  const scene = new T.Scene();
+  const wp = createWaypoints({ scene, route: course.route, world: city.world, ground: city.ground, from: course.start, to: course.finish });
+  assert.ok(wp.info().corners >= 1 && wp.boards.length >= 1 && wp.gates.length >= 1, JSON.stringify(wp.info()));
+  assert.deepEqual(scene.children.map((o) => o.name).sort(), ['race:gates', 'race:turn-boards']);
+  for (const b of wp.boards) assert.ok(b.y - WAYPOINTS.board.h / 2 >= 2.75, 'lower edge ' + (b.y - WAYPOINTS.board.h / 2).toFixed(2));
+});
