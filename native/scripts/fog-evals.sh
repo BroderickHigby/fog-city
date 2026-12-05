@@ -1,5 +1,5 @@
 #!/bin/sh
-# The Fog City evals: race, fare, Ride Along, city map, Bay FM, the solids and ghosts,
+# The Fog City evals: race, fare, Ride Along, city map, Bay FM, the solids, ghosts and progress,
 # played offscreen on the real city with the real renderer (eo-app
 # src/play/fog_sim.rs). One summary line per eval (`EVAL <name> PASS|FAIL`).
 #
