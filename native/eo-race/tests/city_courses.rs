@@ -4,12 +4,13 @@
 //! the pickups and the waypoints lay out on the carriageway.
 
 use eo_race::course::{COURSES, Course};
-use eo_race::router::{Graph, lane_widths};
+use eo_race::router::{Footprints, Graph, lane_widths};
 use std::sync::OnceLock;
 
 struct City {
     graph: Graph,
     geo: eo_data::geo::GeoFrame,
+    footprints: Footprints,
 }
 
 fn city() -> &'static City {
@@ -20,7 +21,7 @@ fn city() -> &'static City {
         let ca = eo_data::CaStandards::load(&paths).unwrap();
         let lane = lane_widths(&ca, eo_data::groundscale::scale()).unwrap();
         let graph = Graph::build(&city, &lane);
-        City { graph, geo: eo_data::geo::GeoFrame::of_city(&city.meta) }
+        City { graph, geo: eo_data::geo::GeoFrame::of_city(&city.meta), footprints: Footprints::of_city(&city) }
     })
 }
 
@@ -102,3 +103,57 @@ fn a_loop_closes_on_itself_and_an_open_course_reaches_its_finish() {
     }
 }
 
+#[test]
+fn the_grid_the_pickups_and_the_waypoints_lay_out_on_the_carriageway() {
+    use eo_race::field::{GRID, grid_slots};
+    use eo_race::pickups::{Kind, PICKUPS, layout_course, row_metres};
+    use eo_race::waypoints::{Ctx, banners, corner_boards, corners, turn_warning};
+    let c = city();
+    let blocked = |x: f64, z: f64| c.footprints.inside(x, z, 1.2);
+    for def in COURSES {
+        let course = build(def.id);
+        let r = &course.route;
+        // the grid: 8 slots behind the line, on the carriageway, out of the buildings, apart
+        let slots = grid_slots(&course);
+        for sl in &slots {
+            assert!(sl.s < course.start, "{}", def.id);
+            assert!(sl.offset.abs() + GRID.half_car <= r.width(sl.s) / 2.0 + 1e-6, "{}: slot {} off the road", def.id, sl.i);
+            assert!(!c.footprints.inside(sl.x, sl.z, 1.0), "{}: slot {} in a building", def.id, sl.i);
+        }
+        for (i, a) in slots.iter().enumerate() {
+            for b in &slots[i + 1..] {
+                assert!((a.x - b.x).hypot(a.z - b.z) >= 3.5, "{}: slots {} and {} overlap", def.id, a.i, b.i);
+            }
+        }
+        // the pickups: a row each 380 m, three gold cells, all on the road and out of the buildings
+        let cells = layout_course(&course, &blocked);
+        let gold = cells.iter().filter(|k| k.kind == Kind::Gold).count();
+        let rows: std::collections::BTreeSet<i64> = cells.iter().filter(|k| k.kind == Kind::Boost).map(|k| k.s.round() as i64).collect();
+        println!("{}: {} cells in {} rows, {gold} gold", def.id, cells.len(), rows.len());
+        assert_eq!(gold, 3, "{}", def.id);
+        assert!(rows.len() + 1 >= row_metres(&course).len(), "{}: {} rows of {}", def.id, rows.len(), row_metres(&course).len());
+        for k in &cells {
+            assert!(k.offset.abs() <= r.width(k.s) / 2.0 - PICKUPS.kerb + 1e-6 || k.kind == Kind::Gold, "{}: cell {} off the road", def.id, k.id);
+            if k.kind == Kind::Boost {
+                assert!(!blocked(k.x, k.z), "{}: cell {} in a building", def.id, k.id);
+            }
+        }
+        // the waypoints: turns with boards out of the buildings; banners; a warning before each turn
+        let cs = corners(r, course.start, course.finish);
+        assert!(!cs.is_empty(), "{}: no turn", def.id);
+        let inside = |x: f64, z: f64, rr: f64| c.footprints.inside(x, z, rr);
+        let (seen, ground) = (|_: [f64; 3], _: [f64; 3]| true, |_: f64, _: f64| 0.0);
+        let mut boards = 0;
+        for (i, k) in cs.iter().enumerate() {
+            let ctx = Ctx { inside: &inside, seen: &seen, ground: &ground, prev: if i > 0 { cs[i - 1].s } else { course.start } };
+            let b = corner_boards(r, k, &ctx);
+            assert!(b.iter().all(|p| !inside(p.x, p.z, 0.6)));
+            boards += b.len();
+            assert!(turn_warning(&cs, k.s - 60.0, 25.0).is_some(), "{}: no warning before the turn at {:.0}", def.id, k.s);
+        }
+        let bs = banners(r, course.start, course.finish, &cs);
+        println!("{}: {} turns, {boards} boards, {} banners", def.id, cs.len(), bs.len());
+        assert!(boards >= 2 * cs.len(), "{}: {boards} boards for {} turns", def.id, cs.len());
+        assert!(!bs.is_empty());
+    }
+}

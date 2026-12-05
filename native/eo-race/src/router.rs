@@ -342,6 +342,88 @@ fn split_crossings(segs: &mut [Seg]) {
     }
 }
 
+/// The city's building footprints on a grid, for "is this spot inside a
+/// building" (a pickup, a waypoint board, a grid slot).
+pub struct Footprints {
+    rings: Vec<Vec<[f64; 2]>>,
+    cells: std::collections::HashMap<(i32, i32), Vec<u32>>,
+}
+
+const FOOTPRINT_CELL_M: f64 = 40.0;
+
+impl Footprints {
+    pub fn of_city(city: &eo_data::City) -> Footprints {
+        let mut rings = vec![];
+        let mut cells: std::collections::HashMap<(i32, i32), Vec<u32>> = Default::default();
+        for b in &city.buildings {
+            if b.ring.len() < 3 {
+                continue;
+            }
+            let ring: Vec<[f64; 2]> = b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect();
+            let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+            for p in &ring {
+                for k in 0..2 {
+                    lo[k] = lo[k].min(p[k]);
+                    hi[k] = hi[k].max(p[k]);
+                }
+            }
+            let id = rings.len() as u32;
+            let c = |v: f64| (v / FOOTPRINT_CELL_M).floor() as i32;
+            for cx in c(lo[0])..=c(hi[0]) {
+                for cz in c(lo[1])..=c(hi[1]) {
+                    cells.entry((cx, cz)).or_default().push(id);
+                }
+            }
+            rings.push(ring);
+        }
+        Footprints { rings, cells }
+    }
+
+    /// True when (x, z) is inside a footprint or within `r` m of one.
+    pub fn inside(&self, x: f64, z: f64, r: f64) -> bool {
+        let c = |v: f64| (v / FOOTPRINT_CELL_M).floor() as i32;
+        for cx in c(x - r)..=c(x + r) {
+            for cz in c(z - r)..=c(z + r) {
+                let Some(ids) = self.cells.get(&(cx, cz)) else { continue };
+                for &id in ids {
+                    let ring = &self.rings[id as usize];
+                    if in_ring(x, z, ring) || (r > 0.0 && ring_distance(x, z, ring) < r) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+}
+
+fn in_ring(x: f64, z: f64, ring: &[[f64; 2]]) -> bool {
+    let mut inside = false;
+    let mut j = ring.len() - 1;
+    for i in 0..ring.len() {
+        let (a, b) = (ring[i], ring[j]);
+        if (a[1] > z) != (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0] {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
+}
+
+fn ring_distance(x: f64, z: f64, ring: &[[f64; 2]]) -> f64 {
+    let mut best = f64::INFINITY;
+    let mut j = ring.len() - 1;
+    for i in 0..ring.len() {
+        let (a, b) = (ring[j], ring[i]);
+        let (ex, ez) = (b[0] - a[0], b[1] - a[1]);
+        let l2 = ex * ex + ez * ez;
+        let t = if l2 > 0.0 { (((x - a[0]) * ex + (z - a[1]) * ez) / l2).clamp(0.0, 1.0) } else { 0.0 };
+        best = best.min((x - a[0] - ex * t).hypot(z - a[1] - ez * t));
+        j = i;
+    }
+    best
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
