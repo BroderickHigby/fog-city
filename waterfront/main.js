@@ -266,14 +266,14 @@ function browserFacts() {
   } catch { env.webgl2 = env.webgl2 ?? null; }
   return env;
 }
-let failureReported = false, errorsReported = 0;
+let failureReported = false, errorsReported = 0, startDone = false;
 function failGame(error, message) {
   needsReload = true;
   console.error('[waterfront]', error);
   showRecovery(message);
   try {
     const stage = lastLoadMark();
-    const report = failureReport(stage === 'built' ? 'game_failed' : 'load_failed', error, { stage, env: browserFacts() });
+    const report = failureReport(startDone ? 'game_failed' : 'load_failed', error, { stage, env: browserFacts() });
     window.__waterfrontFailure = { message, ...report };
     if (!failureReported) { failureReported = true; track(report.kind, report); startAnalytics({ soon: true }); }
   } catch { /* the report never hides the recovery dialog */ }
@@ -2878,6 +2878,7 @@ async function start() {
   // Playground (waterfront/playground): jumps, trials, deliveries, drift zones, traps, photo hunts.
   attachPlayground({ scene, roads, world, ground, camera, race, geography: { world, roads, districts, boundary }, get: () => ({ mode, car, walking: walking.player, riding: riding ? (riding.tram ? 'tram' : 'car') : null, fare, menuOpen: !$('options').hidden }), act: { place: (p) => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }); }, travel: (x, z) => { const p = recoveryPose({ x, z }, roads, world, ground, nearbyObjects); if (!p) return false; waterCrash.reset(); return recoverCab(p); } } });
   markLoad('built');
+  startDone = true;
   startQueue.started();
   previous = performance.now();
   requestAnimationFrame(nextFrame);

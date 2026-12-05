@@ -10,15 +10,18 @@ export const MAX_ERROR_REPORTS = 5;
 
 const clip = (text, n) => String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 /** A URL in an error keeps its path only: no host, query or hash (a query can carry a driver name). */
-const plainUrls = (text) => String(text ?? '').replace(/\b(?:https?|blob|file):\/\/[^\s)'"]*/g, (url) => {
-  try { const u = new URL(url); return u.protocol === 'blob:' ? 'blob' : u.pathname; } catch { return 'url'; }
+const plainUrls = (text) => String(text ?? '').replace(/\b(?:https?|blob|file):\/\/[^\s'"]*/g, (url) => {
+  const tail = url.match(/[),.;]*$/)[0];
+  try { const u = new URL(url.slice(0, url.length - tail.length)); return (u.protocol === 'blob:' ? 'blob' : u.pathname) + tail; } catch { return 'url'; }
 });
 
 /** The error's name, message and first stack frames, short and without hosts or queries. */
 export function describeError(error) {
-  const e = error instanceof Object ? error : { message: String(error) };
-  const name = clip(e.name || (error instanceof Event ? error.type : '') || 'Error', 60);
-  const message = clip(plainUrls(e.message ?? e.reason ?? e.type ?? String(error)), 300);
+  const e = typeof error === 'object' && error !== null ? error : { message: String(error) };
+  const name = clip(e.name || 'Error', 60);
+  let fallback;
+  try { fallback = String(error); } catch { fallback = 'unprintable error'; }
+  const message = clip(plainUrls(e.message ?? e.reason ?? e.type ?? fallback), 300);
   const stack = String(e.stack ?? '').split('\n').map((line) => clip(plainUrls(line), 160))
     .filter((line) => line && !line.includes(message.slice(0, 40) || '\u0000')).slice(0, 6).join(' | ');
   return { error_name: name, error_message: message, error_stack: clip(stack, 900) };

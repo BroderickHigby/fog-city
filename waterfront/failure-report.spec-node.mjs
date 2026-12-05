@@ -33,3 +33,8 @@ test('a browser without WebGL is told how to turn it on; any other start failure
   assert.equal(startFailureMessage(new TypeError('Failed to fetch')), START_FAILED);
   assert.equal(startFailureMessage(undefined), START_FAILED);
 });
+
+test('a query after a bracket in a URL is dropped too, and a bare object without a prototype is read', () => {
+  assert.equal(describeError(new Error('bad https://fogcity.fun/assets/model(1).glb?driver=Sam here')).error_message, 'bad /assets/model(1).glb here');
+  assert.equal(describeError(Object.assign(Object.create(null), { message: 'gone' })).error_message, 'gone');
+});

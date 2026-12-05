@@ -6,6 +6,7 @@ name: fogcity.fun live smoke
 # repository's watchers (GitHub's workflow-failure notification).
 # (2026-12-05: a friend got "The starting block could not load" and "Take the wheel" crashed in 4 of 6 fresh
 # loads, while every check was green: the release probe, live.mjs, only opens ?perf=1&view=ferry once.)
+# After a release it runs whatever that run's outcome: a failed Cloudflare preview can still mean a new live site.
 on:
   schedule:
     - cron: '17 * * * *'
@@ -20,7 +21,8 @@ on:
         default: https://fogcity.fun/
 
 concurrency:
-  group: waterfront-live-smoke
+  # (one group per trigger: a manual run never displaces the run that follows a release)
+  group: waterfront-live-smoke-${{ github.event_name }}
   cancel-in-progress: false
 
 permissions:
@@ -32,7 +34,6 @@ env:
 jobs:
   playwright:
     name: Visit fogcity.fun (${{ matrix.browser }})
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     strategy:
       fail-fast: false
       matrix:
@@ -61,7 +62,6 @@ jobs:
 
   safari:
     name: Visit fogcity.fun (Safari)
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: macos-latest
     timeout-minutes: 25
     steps:
