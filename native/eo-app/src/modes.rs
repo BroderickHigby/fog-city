@@ -85,6 +85,28 @@ pub fn enabled(cli: &[String], flag: &str) -> bool {
     on && !cli.iter().any(|a| a == &format!("--no-{flag}"))
 }
 
+/// The features' switches (one per lane).
+pub const FEATURES: &[&str] = &["race", "fares", "city-map", "bay-fm"];
+
+/// A mode switch on the `--play` command line, which the play parser leaves
+/// to the modes: `--fog-city`, `--<feature>`, `--no-<feature>`, and
+/// `--<feature>-<name>` (with its value when the next word is not a switch).
+/// The values it takes after the switch (none: not a mode switch).
+pub fn consume_cli_flag(s: &str, next: Option<&str>) -> Option<usize> {
+    if s == "--fog-city" {
+        return Some(0);
+    }
+    let name = s.strip_prefix("--")?;
+    let bare = name.strip_prefix("no-").unwrap_or(name);
+    if FEATURES.contains(&bare) {
+        return Some(0);
+    }
+    FEATURES
+        .iter()
+        .any(|f| name.strip_prefix(f).is_some_and(|rest| rest.starts_with('-')))
+        .then(|| if next.is_some_and(|n| !n.starts_with("--")) { 1 } else { 0 })
+}
+
 /// The value after `--<flag>` (as in `--race-course north`).
 pub fn value<'a>(cli: &'a [String], flag: &str) -> Option<&'a str> {
     let key = format!("--{flag}");
@@ -117,5 +139,11 @@ mod tests {
         assert!(enabled(&cli(&["--fog-city"]), "fares"));
         assert!(!enabled(&cli(&["--fog-city", "--no-fares"]), "fares"));
         assert_eq!(value(&cli(&["--race-course", "north"]), "race-course"), Some("north"));
+        assert_eq!(consume_cli_flag("--fares", None), Some(0));
+        assert_eq!(consume_cli_flag("--no-bay-fm", Some("--play")), Some(0));
+        assert_eq!(consume_cli_flag("--fog-city", None), Some(0));
+        assert_eq!(consume_cli_flag("--race-course", Some("north")), Some(1));
+        assert_eq!(consume_cli_flag("--play", None), None);
+        assert_eq!(consume_cli_flag("--racer", None), None);
     }
 }
