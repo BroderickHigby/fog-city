@@ -909,6 +909,7 @@ dependencies = [
  "eo-data",
  "eo-net",
  "eo-player",
+ "eo-race",
  "eo-sim",
  "eo-street",
  "eo-structures",

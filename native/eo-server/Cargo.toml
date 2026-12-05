@@ -11,6 +11,7 @@ anyhow = "1.0.104"
 eo-data = { path = "../eo-data" }
 eo-net = { path = "../eo-net" }
 eo-player = { path = "../eo-player" }
+eo-race = { path = "../eo-race" } # live races (`--live-race`): the courses, progress and the stake
 eo-sim = { path = "../eo-sim" }
 eo-structures = { path = "../eo-structures" } # structures: `--structures`, `--tunnels`
 eo-street = { path = "../eo-street" } # `--street-tapers`: the street worlds this process builds
