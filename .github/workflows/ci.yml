@@ -197,3 +197,25 @@ jobs:
           path: test-results/
           retention-days: 14
           if-no-files-found: warn
+
+  # The one status main's branch protection requires. Posted only when every job above passed,
+  # so a failed or cancelled job leaves "tests-passed" missing and the merge blocked. A full pass
+  # on Broderick's Mac posts the same status (.github/scripts/mac-checks.sh), so either one
+  # unblocks a merge (his rule, 2026-12-04: a Mac pass counts when the Mac is on).
+  gate:
+    name: CI gate
+    needs: [verify, e2e]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - name: Post tests-passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: >
+          gh api -X POST "repos/${{ github.repository }}/statuses/$SHA"
+          -f state=success -f context=tests-passed
+          -f description="Every CI job passed on GitHub"
+          -f target_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
