@@ -45,6 +45,9 @@ pub enum ModeEvent {
     RaceGo { course: &'static str },
     /// The race's finish: who won, the player's time (s), the stake's change (cents).
     RaceFinished { course: &'static str, player_won: bool, seconds: f64, delta_cents: i64 },
+    /// The player crossed the finish line (sent after `RaceFinished`, which
+    /// also comes for a time-out or a forfeit): the race time (s).
+    RaceLine { course: &'static str, seconds: f64 },
     /// The race is over and the field is back on the grid (finished or cancelled).
     RaceEnded { course: &'static str },
     /// The player's horn, at the car (x, z) facing `yaw`.
