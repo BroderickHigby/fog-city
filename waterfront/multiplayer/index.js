@@ -13,6 +13,8 @@ import { leavesForRace } from '../race/race-traffic.mjs';
 import { createCarViews, slotColour } from './cars.js';
 import { createIdentity } from './identity.mjs';
 import { createLink } from './link.mjs';
+import { startOnline } from './online.mjs';
+import { onlineCount } from './online-store.mjs';
 import { HZ, createLiveRace, liveStandings } from './live-race.mjs';
 import { FLAG, MP, cleanCar, cleanPose, cleanRoomCode, isOpenRoom, makeRoomCode, packPose, unpackPose } from './protocol.mjs';
 import { createTrack } from './smooth.mjs';
@@ -45,6 +47,8 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
   // The clock stamped on each place sent: the sim's own (one tick is 1/60 s), set again from the wall clock after a pause.
   let simClock = performance.now();
   const full = new Set();
+  // Who is online (online.mjs): everyone with the game open, on the maps; where this player is, for it.
+  let whereNow = null, online = null;
 
   // ----------------------------------------------------------------------------------- the courses
   let built = null;
@@ -225,16 +229,16 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     async rename(name) {
       const r = await identity.rename(name);
       if (!r.ok) return { ok: false, message: r.offline ? 'The multiplayer server is not answering.' : r.message };
-      showAccount(); rejoin();
+      showAccount(); rejoin(); online?.renew();
       return { ok: true, message: 'You are now ' + r.account.name + '.' };
     },
     async google(credential) {
       const r = await identity.google(credential);
       if (!r.ok) return { ok: false, message: r.offline ? 'The multiplayer server is not answering.' : r.message };
-      showAccount(); rejoin();
+      showAccount(); rejoin(); online?.renew();
       return { ok: true, message: 'Signed in as ' + r.account.name + '.' };
     },
-    async signOut() { identity.signOut(); leave(); await identity.start(); showAccount(); return { ok: true, message: 'Signed out on this device.' }; },
+    async signOut() { identity.signOut(); leave(); await identity.start(); showAccount(); online?.renew(); return { ok: true, message: 'Signed out on this device.' }; },
     propose(courseId) {
       const why = blocked();
       if (why) return { ok: false, message: WHY[why] ?? WHY.busy };
@@ -248,6 +252,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
   refreshRace();
   // (who this device is, and whether Google sign-in is on: asked in the background, the drive does not wait)
   void identity.config().then((c) => { serverConfig = c; return identity.start(); }).then((s) => {
+    online ??= startOnline({ base: setup.base, session: () => identity.token, where: () => whereNow });
     if (s?.ok) showAccount(); else ui.setAccount(identity.account, { offline: true });
   });
 
@@ -265,6 +270,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     /** Once per sim tick. car: the player's car; braking; foot (the player is out of the car); away (no car to show, such as on a streetcar); horn. */
     tick({ car, braking = false, foot = false, away = false, horn = false }) {
       ticks++;
+      whereNow = away || !car ? null : { x: car.x, z: car.z, heading: car.heading };
       simClock += TICK_MS;
       if (wanted && !room && !link && !entering && Date.now() >= wantedAt) {
         // (the room a link named: a server that does not answer at once, as while the city is still loading, is asked again a few times)
@@ -348,7 +354,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     quick, leave,
     propose: (courseId) => link?.send({ t: 'race', a: 'propose', course: courseId }) ?? false,
     answer: (a) => link?.send({ t: 'race', a }) ?? false,
-    info: () => ({ on: true, base: setup.base, account: identity.account, link: linkStatus, rtt: link?.rtt ?? null, solid,
+    info: () => ({ on: true, base: setup.base, online: { open: Boolean(online?.open), count: onlineCount() }, account: identity.account, link: linkStatus, rtt: link?.rtt ?? null, solid,
       room: room && { code: room.code, open: room.open, me: room.me, players: [...room.players].map(([slot, p]) => ({ slot, name: p.name, car: p.car, member: p.member, metre: p.metre,
         x: p.pose?.x ?? null, z: p.pose?.z ?? null, heading: p.pose?.heading ?? null, speed: p.pose?.speed ?? null, stale: p.pose?.stale ?? null, heard: p.track.count })) },
       race: race.info(), cars: views.info(), ui: ui.info(), hiddenTraffic: hidden.size }),

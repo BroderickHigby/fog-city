@@ -118,3 +118,40 @@ export function raceTime(ms) {
   return m + ':' + (total - m * 60).toFixed(2).padStart(5, '0');
 }
 export const ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th');
+
+// ------------------------------------------------------------------------------- who is online
+// Everyone with the game open, on the city map, whether or not they are in a room. One more socket per
+// player, to /mp/online, kept cheap: a place every few seconds, and the answer to each is the others' places.
+//   game -> server   hello { v, session?, tab? }        the first message
+//                    at { x, z, h }                     where this player is (m, m, compass radians)
+//   server -> game   online { you, list: [[id, name, x, z, h], ...], count, now }   the answer to each `at`
+export const ONLINE = Object.freeze({
+  /** How often the game says where it is (ms). */
+  everyMs: 3_000,
+  /** A player not heard from for this long is off the map (ms). */
+  staleMs: 12_000,
+  /** The most places in one answer (the nearest ones are kept). */
+  max: 150,
+  /** The farthest a place may be from the Ferry Building (m): the city with room to spare. */
+  reach: 40_000,
+});
+
+/** A place the game sent ({ x, z, h }), rounded, or null. */
+export function cleanAt(m) {
+  const x = Number(m?.x), z = Number(m?.z), h = Number(m?.h ?? 0);
+  if (![x, z, h].every(Number.isFinite) || Math.abs(x) > ONLINE.reach || Math.abs(z) > ONLINE.reach) return null;
+  const turn = Math.PI * 2;
+  return { x: Math.round(x), z: Math.round(z), h: Math.round((((h % turn) + turn) % turn) * 100) / 100 };
+}
+
+/**
+ * The answer to one player: the others who are fresh, nearest first, at most ONLINE.max.
+ * entries: [{ id, name, x, z, h, at }] (at: when last heard, ms; x null until the first place).
+ */
+export function onlineList(selfId, entries, now) {
+  const me = entries.find((e) => e.id === selfId);
+  const fresh = entries.filter((e) => e.id !== selfId && e.x !== null && e.x !== undefined && now - e.at <= ONLINE.staleMs);
+  if (me && me.x !== null && fresh.length > ONLINE.max) fresh.sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z));
+  const list = fresh.slice(0, ONLINE.max).map((e) => [e.id, e.name, e.x, e.z, e.h]);
+  return { t: 'online', you: selfId, list, count: fresh.length + 1, now };
+}

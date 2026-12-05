@@ -72,6 +72,27 @@ a.send({ t: 'race', a: 'quit' }); b.send({ t: 'race', a: 'quit' });
 await a.next((m) => m.t === 'race' && m.phase === 'idle', 'idle');
 a.ws.close(); b.ws.close();
 
+// who is online: two open games, no room, see each other's places
+{
+  const open = () => {
+    const ws = new WebSocket(wsBase + '/mp/online'), got = [];
+    ws.addEventListener('message', (event) => got.push(JSON.parse(event.data)));
+    return { ws, got, opened: new Promise((resolve, reject) => { ws.addEventListener('open', resolve, { once: true }); ws.addEventListener('error', () => reject(Error('online socket refused')), { once: true }); }) };
+  };
+  const waitFor = async (fn, what) => { for (let i = 0; i < 150; i++) { const v = fn(); if (v) return v; await new Promise((r) => setTimeout(r, 100)); } throw Error('timed out waiting for ' + what); };
+  const x = open(), y = open();
+  await Promise.all([x.opened, y.opened]);
+  x.ws.send(JSON.stringify({ t: 'hello', v: 1, session: one.data.token }));
+  y.ws.send(JSON.stringify({ t: 'hello', v: 1, session: two.data.token }));
+  await new Promise((r) => setTimeout(r, 1500));
+  x.ws.send(JSON.stringify({ t: 'at', x: 321, z: -123, h: 0.5 }));
+  await waitFor(() => x.got.length, 'the first answer');
+  y.ws.send(JSON.stringify({ t: 'at', x: 0, z: 0, h: 0 }));
+  const seen = await waitFor(() => y.got.find((m) => m.t === 'online' && m.list.some((e) => e[2] === 321 && e[3] === -123)), 'the other driver online');
+  check(seen.count >= 2, 'who is online: a driver with no room is seen on the others\' map (' + seen.count + ' online)');
+  x.ws.close(); y.ws.close();
+}
+
 if (pageOrigin) {
   const allowed = await json('GET', '/mp/health', { origin: pageOrigin });
   check(allowed.res.headers.get('access-control-allow-origin') === pageOrigin, 'the game page may call the server');
