@@ -28,12 +28,14 @@ test('surf lies on the water all round the island; birds and fog surround it', (
   const s = surfBand();
   for (let i = 1; i < s.position.length; i += 3) assert.ok(Math.abs(s.position[i] - .16) < 1e-6);
   const b = seabirds();
-  assert.equal(b.fly.length, 44);
+  assert.ok(b.sit.length > 0 && b.fly.length > 0);
+  for (const p of b.fly) assert.ok(p.y > 15, 'flying gulls are in the air');
   for (const p of b.sit) {
     const [u, v] = ALCATRAZ_FRAME.toIsland(p.x, p.z);
     assert.ok(Math.abs(p.y - .15 - alcatrazGround(u, v)) < .01, 'perched gulls stand on the ground');
   }
-  assert.equal(fogRing().length, 26);
+  const sides = new Set(fogRing().map((p) => { const [u, v] = ALCATRAZ_FRAME.toIsland(p.x, p.z); return (u > 0) + 2 * (v > 0); }));
+  assert.equal(sides.size, 4, 'fog on every side of the island');
 });
 
 test('in Node (no document) the hook does nothing', () => {

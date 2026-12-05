@@ -5,6 +5,8 @@ import { cityStarts, createCityDispatch, neighborhoodStart } from './city-dispat
 import { prepareWorld } from './world.mjs';
 import { makeBallparkRoute } from './route.mjs';
 import { spawnCab } from './journey.mjs';
+import { quoteRide } from './taximeter.mjs';
+import { BEST_FARE_CENTS, LONGEST_RIDE_M } from '../server/leaderboard/daily.mjs';
 
 const tile = (name) => fs.readFileSync(new URL('../public/tiles/sf/' + name, import.meta.url));
 const {
@@ -31,6 +33,10 @@ test('consecutive city fares can leave the waterfront in both driving modes', ()
         drop = route.nearest(fare.drop.x, fare.drop.z);
       assert(pickup.s >= route.nearest(car.x, car.z).s && drop.s - pickup.s > 250);
       assert(pickup.d > 0 && drop.d > 0);
+      // The price is the taximeter's for the route booked, and inside what the daily board accepts for one fare.
+      assert.equal(fare.quoteCents, quoteRide(route, fare.pickup, fare.drop).quoteCents);
+      assert(drop.s - pickup.s <= LONGEST_RIDE_M && fare.quoteCents <= BEST_FARE_CENTS, 'a ' + (drop.s - pickup.s).toFixed(0) + ' m ride quotes ' + fare.quoteCents);
+      assert(fare.allowance > (drop.s - pickup.s) / 30, 'a deadline that needs no more than 30 m/s: ' + fare.allowance + ' s');
       let lastEnd;
       for (const block of route.streets) {
         const street = edges.get(block.id),
@@ -74,6 +80,7 @@ test('each named neighborhood has a reachable fare outside the stairway and tunn
     const car = spawnCab(world, start.route, start.s);
     const trip = dispatch.booking(car, 1, () => true, null, false);
     assert(trip, 'no city fare at ' + id);
+    assert(trip.fare.quoteCents > 1250 && trip.fare.quoteCents <= BEST_FARE_CENTS, id + ' quotes ' + trip.fare.quoteCents);
     for (const street of trip.route.streets) {
       assert(!['c8591000', 'c6459000'].includes(street.id) && !/tunl|tunnel/i.test(street.name));
     }

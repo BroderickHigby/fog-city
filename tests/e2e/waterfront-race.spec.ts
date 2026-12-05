@@ -1,0 +1,163 @@
+import { expect, test, type Page } from "@playwright/test";
+
+// Two whole races in the shipped game, from the Start race button to the money in the wallet.
+//  1. Pier 39 to the Ferry Building, driven by the race's own test driver (race/autopilot.mjs) from the
+//     grid over every checkpoint to the line: the player wins the $1,000 stake from Dax and a purse.
+//  2. The Fisherman's Wharf sprint with the taxi left standing on the grid: the field finishes, the race
+//     ends 45 s after the first car in, the player is last and owes Dax the $1,000 stake, with no purse.
+// The sim is run by window.__waterfront.advance (the frame loop only draws), so a race takes seconds.
+
+const STAKE_CENTS = 100_000; // waterfront/race/state.mjs
+const PURSE = [50_000, 25_000, 10_000, 5_000, 0, 0, 0, 0]; // waterfront/race/field.mjs, by position
+const FIELD = 8;
+
+type Wallet = { cents: number; rides: number; recent: Record<string, number> };
+type RaceInfo = {
+  phase: string; raceId: number; races: number; wins: number; losses: number;
+  winner: string | null; how: string | null; deltaCents: number; raceSeconds: number;
+  banner: string | null; balanceBefore: number; forfeit: { stakeCents: number } | null;
+  events: { type: string }[];
+  player: { best: number; gate: number };
+  course: { id: string; start: number; finish: number };
+  field: { crossed: Record<string, number>; result: { order: string[]; position: number; purse: number } | null };
+};
+type Hooks = {
+  info(): { mode: string; race: RaceInfo; earnings: Wallet };
+  advance(n: number): number;
+  raceTest(options: { autopilot: { race: boolean } | null }): unknown;
+};
+type Snapshot = { race: RaceInfo; wallet: Wallet };
+
+const snapshot = (page: Page): Promise<Snapshot> =>
+  page.evaluate(() => {
+    const info = (window as unknown as { __waterfront: Hooks }).__waterfront.info();
+    return { race: info.race, wallet: info.earnings };
+  });
+
+/** Run the sim until the race is in one of `phases` (at most `seconds` of game time). */
+async function runUntil(page: Page, phases: string[], seconds: number): Promise<Snapshot> {
+  for (let left = seconds * 60; left > 0; left -= 600) {
+    const done = await page.evaluate((want) => {
+      const w = (window as unknown as { __waterfront: Hooks }).__waterfront;
+      for (let i = 0; i < 60 && !want.includes(w.info().race.phase); i++) w.advance(10);
+      return want.includes(w.info().race.phase);
+    }, phases);
+    if (done) break;
+  }
+  const s = await snapshot(page);
+  expect(phases, `the race reached one of ${phases.join(", ")} within ${seconds} s of game time`).toContain(s.race.phase);
+  return s;
+}
+
+/** Press Start race and choose a course from the list by its name. */
+async function startRace(page: Page, courseName: string): Promise<Snapshot> {
+  // (under the software renderer a frame takes seconds: click from the page, not with the pointer)
+  await page.waitForFunction(() => {
+    const b = document.getElementById("race-start") as HTMLButtonElement;
+    return !b.hidden && !b.disabled;
+  }, null, { timeout: 120_000 });
+  await page.evaluate(() => (document.getElementById("race-start") as HTMLButtonElement).click());
+  // (the race is read in the same call as the click: the game's own frames run on between two calls, and
+  // on a slow runner the grid had already turned to the countdown by the next read, CI Dec 4)
+  const { picked, at } = await page.evaluate((name) => {
+    const b = [...document.querySelectorAll<HTMLButtonElement>("#race-courses button")].find((x) => x.textContent!.includes(name));
+    b?.click();
+    const info = (window as unknown as { __waterfront: Hooks }).__waterfront.info();
+    return { picked: Boolean(b), at: { race: info.race, wallet: info.earnings } };
+  }, courseName);
+  expect(picked, `the course list offers "${courseName}"`).toBe(true);
+  return at;
+}
+
+const walletText = (cents: number) => "$" + (cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+test("a race won from the grid to the line pays the stake and a purse; a race lost takes the stake, each once", async ({ page }) => {
+  test.setTimeout(600_000);
+  await page.goto("/waterfront/?view=ferry&weather=clear&quality=low&perf=1", { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => (window as unknown as { __waterfront?: Hooks }).__waterfront?.info().mode === "intro", null, { timeout: 600_000 });
+  await page.evaluate(() => (document.getElementById("drive") as HTMLButtonElement).click());
+  await page.waitForFunction(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info().mode === "driver", null, { timeout: 600_000 });
+  const before = await snapshot(page);
+  expect(before.wallet).toMatchObject({ cents: 0, rides: 0, recent: {} });
+  expect(before.race).toMatchObject({ phase: "idle", races: 0 });
+
+  // ---- Race 1: Pier 39 to the Ferry Building, driven by the race's test driver.
+  await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.raceTest({ autopilot: { race: true } }));
+  const grid = await startRace(page, "Pier 39 to the Ferry Building");
+  expect(grid.race).toMatchObject({ phase: "grid", raceId: 1, course: { id: "opening" }, balanceBefore: 0 });
+  expect(grid.race.forfeit, "the stake is on the table from the grid").toMatchObject({ stakeCents: STAKE_CENTS });
+
+  const go = await runUntil(page, ["racing"], 60);
+  expect(go.race.events.map((e) => e.type)).toEqual(expect.arrayContaining(["accept", "grid", "honk", "go"]));
+  expect(go.wallet.cents, "nothing is paid before the line").toBe(0);
+
+  const won = await runUntil(page, ["banner"], 240);
+  const r1 = won.race, result1 = r1.field.result!;
+  expect(r1).toMatchObject({ winner: "player", how: "line", deltaCents: STAKE_CENTS, races: 1, wins: 1, losses: 0 });
+  // The car drove the whole course: every checkpoint, then the line, in a time a car can do.
+  expect(r1.player.best).toBeGreaterThanOrEqual(r1.course.finish);
+  expect(r1.field.crossed.player).toBeCloseTo(r1.raceSeconds, 1);
+  expect(r1.raceSeconds).toBeGreaterThan(30);
+  expect(r1.raceSeconds).toBeLessThan(180);
+  expect(result1.order).toHaveLength(FIELD);
+  expect(result1.order[result1.position - 1]).toBe("player");
+  expect(result1.order.indexOf("race:dax")).toBeGreaterThan(result1.position - 1);
+  // (the field's pace on this course is set so that a new player finishes in the top three)
+  expect(result1.position).toBeLessThanOrEqual(3);
+  const purse1 = PURSE[result1.position - 1]!;
+  expect(result1.purse).toBe(purse1);
+  const place1 = ["1st", "2nd", "3rd"][result1.position - 1]!;
+  expect(r1.banner).toBe(`${place1} of ${FIELD}. You won. Dax pays $1,000. Purse +$${purse1 / 100}.`);
+  await expect(page.locator("#race-count")).toHaveText(r1.banner!, { timeout: 60_000 });
+  await expect(page.locator("#race-count")).toHaveClass("banner won");
+
+  // The race ends by itself (this course's result is a short notice that asks nothing); the stake
+  // and the purse are in the wallet, one line each.
+  const after1 = await runUntil(page, ["idle"], 30);
+  expect(after1.race.events.map((e) => e.type)).toContain("end");
+  const wallet1 = STAKE_CENTS + purse1;
+  await expect.poll(async () => (await snapshot(page)).wallet.cents, { timeout: 60_000 }).toBe(wallet1);
+  const paid1 = (await snapshot(page)).wallet;
+  expect(Object.keys(paid1.recent).map((k) => k.replace(/^race:[^:]+:/, "")).sort()).toEqual(["1:leg1", "1:purse"]);
+  expect(Object.values(paid1.recent).sort((a, b) => a - b)).toEqual([purse1, STAKE_CENTS]);
+  expect(paid1.rides, "race money is not a ride").toBe(0);
+  await expect(page.locator("#earnings")).toHaveText(walletText(wallet1), { timeout: 60_000 });
+
+  // ---- Race 2: the Fisherman's Wharf sprint, the taxi left standing on the grid.
+  await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.raceTest({ autopilot: null }));
+  const grid2 = await startRace(page, "Fisherman's Wharf sprint");
+  expect(grid2.race).toMatchObject({ phase: "grid", raceId: 2, course: { id: "wharf" }, balanceBefore: wallet1 });
+
+  const lost = await runUntil(page, ["banner"], 600);
+  const r2 = lost.race, result2 = r2.field.result!;
+  expect(r2).toMatchObject({ winner: "dax", how: "line", deltaCents: -STAKE_CENTS, races: 2, wins: 1, losses: 1 });
+  expect(r2.field.crossed.player, "the standing taxi never crossed the line").toBeUndefined();
+  expect(Object.keys(r2.field.crossed).length, "cars of the field finished").toBeGreaterThan(0);
+  expect(result2).toMatchObject({ position: FIELD, purse: 0 });
+  expect(result2.order.at(-1)).toBe("player");
+  expect(r2.banner).toBe(`8th of ${FIELD}. Dax won. You lose $1,000.`);
+  await expect(page.locator("#race-count")).toHaveText(r2.banner!, { timeout: 60_000 });
+  await expect(page.locator("#race-count")).toHaveClass("banner lost");
+
+  // The result card: the place, who pays whom, the race money, the purse and the balance.
+  const wallet2 = wallet1 - STAKE_CENTS;
+  await runUntil(page, ["result"], 10);
+  await expect.poll(async () => (await snapshot(page)).wallet.cents, { timeout: 60_000 }).toBe(wallet2);
+  await expect(page.locator("#race-card")).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator("#race-card-title")).toHaveText("8th OF 8");
+  await expect(page.locator("#race-card-text")).toHaveText("Fisherman's Wharf sprint. Dax beat you: you owe him $1,000.");
+  const rows = await page.locator("#race-card-lines > div").evaluateAll((divs) => divs.map((d) => [d.querySelector("span")!.textContent, d.querySelector("b")!.textContent]));
+  expect(rows).toEqual(expect.arrayContaining([["Race", "−$1,000"], ["Purse", "$0"], ["Balance", walletText(wallet2)], ["8. You", expect.any(String)]]));
+
+  // The card goes by itself; the stake was taken once and nothing else moved.
+  const after2 = await runUntil(page, ["idle"], 30);
+  expect(after2.race.forfeit).toBeNull();
+  await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.advance(300));
+  const end = (await snapshot(page)).wallet;
+  expect(end.cents).toBe(wallet2);
+  expect(end.rides).toBe(0);
+  expect(Object.keys(end.recent).map((k) => k.replace(/^race:[^:]+:/, "")).sort()).toEqual(["1:leg1", "1:purse", "2:leg1"]);
+  expect(Object.values(end.recent).reduce((a, b) => a + b, 0)).toBe(wallet2);
+  await expect(page.locator("#race-card")).toBeHidden({ timeout: 60_000 });
+  await expect(page.locator("#earnings")).toHaveText(walletText(wallet2), { timeout: 60_000 });
+});

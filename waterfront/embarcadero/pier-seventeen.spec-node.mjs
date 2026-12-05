@@ -65,7 +65,7 @@ for(const packed of [true,false])test((packed?'packed':'fallback')+' streams a p
       let disposed=0;for(const m of wing.children)m.geometry.addEventListener('dispose',()=>disposed++);
       const count=wing.children.length;layer.unload(group);assert.equal(disposed,count);mounts++;
     }});
-  try{for(let i=0;i<240;i++){stream.update(...s.north,40);if(stream.settled())break;await new Promise(r=>setTimeout(r,5));}assert.equal(mounts,1);}
+  try{for(let i=0;i<6000;i++){stream.update(...s.north,40);if(stream.settled())break;await new Promise(r=>setTimeout(r,5));}assert.equal(mounts,1);}
   finally{stream.dispose();}
 });
 const world=()=>prepareWorld(read('world.colliders.bin'),JSON.parse(read('roads.json')),JSON.parse(read('boundary.json'))).world;

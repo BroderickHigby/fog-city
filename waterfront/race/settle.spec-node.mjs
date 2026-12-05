@@ -1,0 +1,45 @@
+// What a race pays at the line (settle.mjs, used by race/index.js 'finish').
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { settleFinish } from './settle.mjs';
+import { PURSE } from './field.mjs';
+
+const id = 'race:s1:7:leg1';
+const field = (playerAt) => { const o = ['race:dax', 'race:b', 'race:c', 'race:d']; o.splice(playerAt - 1, 0, 'player'); return o; };
+
+test('a win pays the stake back on the race id and the first-place purse on its own id', () => {
+  const s = settleFinish({ event: { how: 'line', winner: 'player', deltaCents: 1000 }, order: field(1), moneyId: id });
+  assert.equal(s.position, 1);
+  assert.equal(s.won, true);
+  assert.deepEqual(s.stake, { id, cents: 1000 });
+  assert.deepEqual(s.purse, { id: 'race:s1:7:purse', cents: PURSE[0] });
+  assert.notEqual(s.purse.id, s.stake.id, 'stake and purse are separate payments, so neither replaces the other');
+});
+
+test('the purse goes by position: 2nd to 4th are paid on a falling scale, 5th and lower get nothing', () => {
+  const paid = [1, 2, 3, 4, 5].map((p) => settleFinish({ event: { how: 'line', winner: 'race:dax', deltaCents: -1000 }, order: field(p), moneyId: id }));
+  assert.deepEqual(paid.map((s) => s.position), [1, 2, 3, 4, 5]);
+  assert.deepEqual(paid.map((s) => s.purseCents), [50000, 25000, 10000, 5000, 0]);
+  assert.equal(paid[4].purse, null, 'no zero-cent payment is sent');
+  for (const s of paid) assert.deepEqual(s.stake, { id, cents: -1000 }, 'the lost stake is still settled');
+});
+
+test('a forfeit settles the stake but earns no purse, even from the front', () => {
+  const s = settleFinish({ event: { how: 'forfeit', winner: 'race:dax', deltaCents: -1000 }, order: field(1), moneyId: id });
+  assert.equal(s.won, false);
+  assert.equal(s.purse, null);
+  assert.deepEqual(s.stake, { id, cents: -1000 });
+});
+
+test('a rematch moves no money: no stake, no purse; it is won by finishing ahead of the rival', () => {
+  const ahead = settleFinish({ event: { how: 'line', winner: 'race:b', deltaCents: -1000 }, order: ['race:b', 'player', 'race:dax'], rematch: { rival: 'dax' }, moneyId: id });
+  assert.equal(ahead.stake, null);
+  assert.equal(ahead.purse, null);
+  assert.equal(ahead.won, true, 'second overall but ahead of Dax wins the rematch');
+  assert.deepEqual(ahead.rematch, { rival: 'dax', won: true });
+  const behind = settleFinish({ event: { how: 'line', winner: 'player', deltaCents: 1000 }, order: ['race:dax', 'player'], rematch: { rival: 'dax' }, moneyId: id });
+  assert.equal(behind.won, false, 'behind the rival loses the rematch');
+  assert.equal(behind.stake, null);
+  const forfeit = settleFinish({ event: { how: 'forfeit', winner: 'player', deltaCents: 0 }, order: ['player', 'race:dax'], rematch: { rival: 'dax' }, moneyId: id });
+  assert.equal(forfeit.won, false, 'a forfeited rematch is lost even from the front');
+});
