@@ -54,6 +54,15 @@ const SQL = {
   confirm: `UPDATE emails SET status = 'confirmed', confirmed_at = ? WHERE confirm_hash = ? AND status = 'pending'`,
   unsubscribe: 'DELETE FROM emails WHERE unsubscribe_hash = ?',
   deleteEmail: 'DELETE FROM emails WHERE player_id = ?',
+  putDesktopLink: `INSERT INTO desktop_links(email_key, email, created_at, consent_version, notify, sent_at, tries, unsubscribe_hash)
+    VALUES (?, ?, ?, ?, ?, NULL, 0, NULL) ON CONFLICT(email_key) DO UPDATE SET email = excluded.email, created_at = excluded.created_at,
+    consent_version = excluded.consent_version, notify = excluded.notify, sent_at = NULL, tries = 0, unsubscribe_hash = NULL`,
+  pendingDesktopLinks: `SELECT email_key AS emailKey, email, created_at AS createdAt, consent_version AS consentVersion, notify,
+    sent_at AS sentAt, tries FROM desktop_links WHERE sent_at IS NULL AND tries < ? ORDER BY created_at ASC LIMIT ?`,
+  desktopLinkSent: `UPDATE desktop_links SET sent_at = ?, unsubscribe_hash = ? WHERE email_key = ?`,
+  desktopLinkFailed: `UPDATE desktop_links SET tries = tries + 1 WHERE email_key = ?`,
+  pruneDesktopLinks: `DELETE FROM desktop_links WHERE notify = 0 AND sent_at IS NOT NULL AND sent_at < ?`,
+  unsubscribeLink: `DELETE FROM desktop_links WHERE unsubscribe_hash = ?`,
   metaInsert: 'INSERT OR IGNORE INTO meta(key, value) VALUES (?, ?)',
   meta: 'SELECT value FROM meta WHERE key = ?',
   // ?1 id, ?2 the end of a new window, ?3 now. A window that is over starts again at 1.
@@ -70,6 +79,7 @@ export function openD1Store(db) {
   const first = async (name, ...args) => (await q(name, ...args).first()) ?? null;
   const all = async (name, ...args) => (await q(name, ...args).all()).results;
   const daily = (row) => (row ? { ...row, parts: JSON.parse(row.parts) } : null);
+  const link = (row) => ({ ...row, notify: Boolean(row.notify) });
   return assertStore({
     async createPlayer(p) {
       try { await q('insertPlayer', p.id, p.name, p.nameKey, p.secretHash, p.createdAt).run(); } catch (e) { if (taken(e)) throw nameTaken(); throw e; }
@@ -112,8 +122,14 @@ export function openD1Store(db) {
     },
     getEmail: (playerId) => first('email', playerId),
     confirmEmail: (hash, at) => changed('confirm', at, hash),
-    unsubscribe: (hash) => changed('unsubscribe', hash),
+    // (not `||`: both tables are cleared, whichever holds the token)
+    async unsubscribe(hash) { const a = await changed('unsubscribe', hash), b = await changed('unsubscribeLink', hash); return a || b; },
     deleteEmail: (playerId) => changed('deleteEmail', playerId),
+    async putDesktopLink(l) { await q('putDesktopLink', l.emailKey, l.email, l.createdAt, l.consentVersion, l.notify ? 1 : 0).run(); },
+    async pendingDesktopLinks(limit, maxTries) { return (await all('pendingDesktopLinks', maxTries, limit)).map(link); },
+    desktopLinkSent: (emailKey, hash, at) => changed('desktopLinkSent', at, hash, emailKey),
+    async desktopLinkFailed(emailKey) { await q('desktopLinkFailed', emailKey).run(); },
+    async pruneDesktopLinks(before) { return Number((await q('pruneDesktopLinks', before).run()).meta.changes); },
     async close() {},
 
     // Not in the store interface (the hosted board only):
@@ -124,6 +140,7 @@ export function openD1Store(db) {
       await q('metaInsert', key, make()).run();
       return (await first('meta', key)).value;
     },
+    async metaGet(key) { return (await first('meta', key))?.value ?? null; },
     /** One request in the window of `id`: null when allowed, else the seconds to wait. */
     async hitWindow(id, rule, t) {
       const w = await q('hit', id, t + rule.windowMs, t).first();

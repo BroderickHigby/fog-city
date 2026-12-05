@@ -19,12 +19,14 @@
 //   GET    /daily/:day/top             top 20 of that day (names and totals only; cached for 2 s)
 //   GET    /daily/:day/me              auth: this player's best and rank that day
 //   GET    /players/me/history         auth: the last 30 days and the streak
+//   POST   /desktop-link               { email, consentVersion, notify? } from the phone page: stores the address and
+//                                      mails the game link (202 { accepted, mailing }; with no mailer the mail waits)
 //   GET    /email/confirm?token=       HTML page with a Confirm button (POST does the confirming,
 //   POST   /email/confirm              so a mail scanner that opens links cannot opt someone in)
 //   GET    /email/unsubscribe?token=   HTML: one click unsubscribes
 //   POST   /email/unsubscribe?token=   RFC 8058 one-click (List-Unsubscribe-Post)
 import { COURSES, MAX_TIME_MS } from './courses.mjs';
-import { CONSENT_TEXTS } from './consent.mjs';
+import { CONSENT_TEXTS, DESKTOP_LINK_TEXTS } from './consent.mjs';
 import { DAILY_DATA_VERSION, DAILY_GRACE_MS, DAILY_MIN_SHIFT_MS, DAILY_TOP, HISTORY_DAYS, addDays, cleanParts, countStreak,
   dailyRunKey, dayEnd, dayOf, isDay, totalProblem } from './daily.mjs';
 import { GHOST_MAX_BODY, GHOST_WHO, ghostProblem } from './ghosts.mjs';
@@ -38,6 +40,8 @@ const HISTORY_PAGE = 64; // rows per store call: more than HISTORY_DAYS, so one 
 const DAILY_RUN = dailyRunKey('');
 const EMAIL_IN_TEXT = /[^\s@<>()",;:]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const EMAIL = /^[^\s@<>()",;:]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,63}$/;
+const DESKTOP_LINK_TRIES = 5; // sends of one desktop-link mail before it is left alone
+const DESKTOP_LINK_KEEP_MS = 30 * 24 * 60 * 60_000; // how long a sent address stays when it did not ask for launch news
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
 class HttpError extends Error {
@@ -131,6 +135,41 @@ export function createApp({ store, mailer, config, now = Date.now, log = console
         + `If this was not you, ignore this email and nothing more will arrive.\nUnsubscribe at any time: ${unsubscribe}\n`,
       headers: { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
     });
+  }
+
+  /** Mails the game link to one stored desktop-link row. True when it went out. */
+  async function sendDesktopLink(link) {
+    const token = randomId(24);
+    const remove = `${config.publicUrl}/email/unsubscribe?token=${token}`;
+    const game = config.gameUrl ?? 'https://fogcity.fun/';
+    try {
+      await mailer.send({
+        to: link.email,
+        subject: 'Your Fog City link',
+        text: `Here is the link you asked for. Open it on a computer:\n\n${game}${game.includes('?') ? '&' : '?'}utm_source=desktop-link&utm_medium=email\n\n`
+          + 'Fog City is a driving game set in San Francisco. It plays in the browser, with a keyboard or a controller.\n\n'
+          + 'You got this email because this address was entered at fogcity.fun on a phone. If that was not you, ignore it.\n'
+          + (link.notify ? 'We will also email you once when Fog City comes to phones.\n' : 'We will not email you again.\n')
+          + `Remove your address now: ${remove}\n`,
+        headers: { 'List-Unsubscribe': `<${remove}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
+      });
+    } catch (error) {
+      logError(error);
+      await store.desktopLinkFailed(link.emailKey);
+      return false;
+    }
+    await store.desktopLinkSent(link.emailKey, sha256(token), now());
+    return true;
+  }
+
+  /**
+   * The hourly chore of a hosted board: mails the links that are still waiting (stored while no
+   * mail service was connected, or after a failed send) and deletes old sent addresses.
+   */
+  async function desktopLinkChores(limit = 40) {
+    let sent = 0;
+    if (mailer) for (const link of await store.pendingDesktopLinks(limit, DESKTOP_LINK_TRIES)) if (await sendDesktopLink(link)) sent++;
+    return { sent, pruned: await store.pruneDesktopLinks(now() - DESKTOP_LINK_KEEP_MS) };
   }
 
   async function newPlayer() {
@@ -326,6 +365,25 @@ export function createApp({ store, mailer, config, now = Date.now, log = console
       return { day, best: best && dailyView(best), ...(best ? await store.dailyRankOf(best) : { rank: null, players: null }) };
     }
 
+    if (at('POST', 'desktop-link')) {
+      await limit('desktopLink', ip);
+      const { email, consentVersion, notify } = await readBody(req);
+      if (typeof consentVersion !== 'string' || !Object.hasOwn(DESKTOP_LINK_TEXTS, consentVersion))
+        fail(422, 'bad_consent', 'Unknown consent version. Reload the page.');
+      if (typeof email !== 'string' || email.length > 254 || !EMAIL.test(email.trim())) fail(422, 'bad_email', 'That email address does not look right.');
+      const address = email.trim().replace(/@(.*)$/, (_, d) => '@' + d.toLowerCase());
+      const emailKey = address.toLowerCase();
+      // (the same answer whatever happens next, so the page cannot be used to learn which addresses are stored.
+      // An address over its own limit gets no more mail and its row is left as it is.)
+      if (await limiter.hit('desktopLinkAddress', sha256(emailKey)) === null) {
+        const link = { emailKey, email: address, createdAt: now(), consentVersion, notify: notify === true };
+        await store.putDesktopLink(link);
+        if (mailer) await sendDesktopLink(link);
+      }
+      // (`mailing` says whether this board has a mail service at all, not what happened to this address)
+      return [202, { accepted: true, mailing: Boolean(mailer) }];
+    }
+
     if (parts[0] === 'email' && parts.length === 2) {
       await limit('emailLink', ip);
       if (parts[1] === 'confirm' && req.method === 'GET') {
@@ -344,7 +402,7 @@ export function createApp({ store, mailer, config, now = Date.now, log = console
         if (req.method === 'POST') await readBody(req, 'form');
         if (token.length > 0 && token.length < 128) await store.unsubscribe(sha256(token));
         // (the same answer either way: the page does not say whether an address was on the list)
-        return page(res, 200, 'Unsubscribed', '<p>You will get no more Fog City update emails. Your address is deleted.</p>');
+        return page(res, 200, 'Unsubscribed', '<p>You will get no more Fog City emails. Your address is deleted.</p>');
       }
     }
     return fail(404, 'not_found', 'No such route.');
@@ -391,5 +449,5 @@ export function createApp({ store, mailer, config, now = Date.now, log = console
   /** The request listener. Nothing may reject out of it: an unhandled rejection would stop the process. */
   const handle = (req, res) => answer(req, res).catch((error) => { logError(error); res.destroy(); });
 
-  return { handle, limits };
+  return { handle, limits, desktopLinkChores };
 }
