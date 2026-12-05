@@ -110,9 +110,12 @@ const AMBIENTCG = [
   ['RoadLines004', '1K-JPG', 'mask: worn-paint pattern inside the geometric lane markings (never marking geometry)'],
   ['RoadLines001', '1K-JPG', 'worn-paint candidate (fetched; not drawn: RoadLines004 laid along each marking serves every width)'],
   // the stations (--subway-art; owner-approved 2026-12-01): the pale grey-veined marble of Embarcadero's floors and walls,
-  // and brushed architectural stainless steel for faregates, benches, bins, handrails, escalators and elevator framing.
+  // brushed architectural stainless steel for transit hardware, yellow ADA truncated-dome warning tiles, and raw cast concrete
+  // for William Mitchell's brutalist wall reliefs and platform coping edges.
   ['Marble012', '4K-JPG', 'the stations\' marble floors and wall cladding (--subway-art)'],
   ['Metal009', '4K-JPG', 'the stations\' brushed stainless steel hardware, faregates, benches and trim (--subway-art)'],
+  ['TactilePaving003', '4K-JPG', 'the stations\' yellow ADA truncated-dome platform warning tiles (--subway-art)'],
+  ['Concrete042A', '4K-JPG', 'the stations\' raw architectural cast concrete for William Mitchell wall reliefs and platform coping edges (--subway-art)'],
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

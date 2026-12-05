@@ -208,14 +208,12 @@ fn set_a_loaded() -> impl Iterator<Item = &'static ac::SetDef> {
 /// (`--subway-art`, eo-app station.rs) The stations' sets, after set A's loaded ones: the 4K
 /// marble of Embarcadero's floors and wall cladding (`Marble012`, ambientCG gives no size: a
 /// nominal metre; the station's own table sets each material's repeat), the 4K plaster its
-/// track walls take (loaded here only when set A has not loaded it), and the 4K brushed
-/// stainless steel (`Metal009`) for faregates, benches, bins, handrails, escalators and elevator
-/// framing. Off: none loaded, the arrays as before.
-pub const STATION_SETS: [ac::SetDef; 3] = [
-    ac::SetDef { id: "Marble012", kind: ac::SetKind::Material, scale: ac::Scale::Metres([1.0, 1.0]), rough_default: 0.3 },
-    set_a("plastered_wall_02"),
-    ac::SetDef { id: "Metal009", kind: ac::SetKind::Material, scale: ac::Scale::Metres([1.0, 1.0]), rough_default: 0.32 },
-];
+/// track walls take (loaded here only when set A has not loaded it), the 4K brushed stainless
+/// steel (`Metal009`) for transit hardware, the 4K yellow ADA truncated-dome platform warning
+/// tiles (`TactilePaving003`), and the 4K raw architectural cast concrete (`Concrete042A`) for
+/// William Mitchell's brutalist wall reliefs and platform coping edges. Off: none loaded, the
+/// arrays as before.
+pub use ac::STATION_SETS;
 
 static STATION_ON: AtomicBool = AtomicBool::new(false);
 
@@ -1479,26 +1477,39 @@ mod tests {
             }
         }
         assert!(man.asset("Metal009").unwrap().file("metalness").is_some(), "Metal009 carries a metalness map");
+        assert!(man.asset("TactilePaving003").unwrap().file("roughness").is_some(), "TactilePaving003 carries roughness");
+        assert!(man.asset("Concrete042A").unwrap().file("ao").is_some(), "Concrete042A carries AO");
 
         assert!(!station_sets_on(), "STATION_SETS stays off by default");
         let base_layers = material_layers_for(0, false);
         assert!(layer_of_for("Marble012", 0, false).is_none());
         assert!(layer_of_for("Metal009", 0, false).is_none());
+        assert!(layer_of_for("TactilePaving003", 0, false).is_none());
+        assert!(layer_of_for("Concrete042A", 0, false).is_none());
 
         let on_layers = material_layers_for(0, true);
         assert_eq!(on_layers, base_layers + STATION_SETS.len());
         let marble = layer_of_for("Marble012", 0, true).expect("Marble012 layer");
         let plaster = layer_of_for("plastered_wall_02", 0, true).expect("plastered_wall_02 layer");
         let steel = layer_of_for("Metal009", 0, true).expect("Metal009 layer");
+        let tactile = layer_of_for("TactilePaving003", 0, true).expect("TactilePaving003 layer");
+        let concrete = layer_of_for("Concrete042A", 0, true).expect("Concrete042A layer");
         let grate = layer_of_for("painted_metal_shutter", 0, true).expect("painted_metal_shutter layer");
-        assert!(marble < on_layers as u32 && plaster < on_layers as u32 && steel < on_layers as u32 && grate < on_layers as u32);
-        assert_ne!(marble, steel);
-        assert_ne!(marble, plaster);
-        assert_ne!(steel, plaster);
+        for l in [marble, plaster, steel, tactile, concrete, grate] {
+            assert!(l < on_layers as u32);
+        }
+        let station_layers = [marble, plaster, steel, tactile, concrete];
+        for (i, a) in station_layers.iter().enumerate() {
+            for b in &station_layers[i + 1..] {
+                assert_ne!(a, b);
+            }
+        }
         // Deduplication when set A already loads plastered_wall_02
         assert_eq!(material_layers_for(SET_A_STUCCO_WEAR, true), on_layers);
         assert!(layer_of_for("plastered_wall_02", SET_A_STUCCO_WEAR, true).is_some());
         assert!(layer_of_for("Metal009", SET_A_STUCCO_WEAR, true).is_some());
+        assert!(layer_of_for("TactilePaving003", SET_A_STUCCO_WEAR, true).is_some());
+        assert!(layer_of_for("Concrete042A", SET_A_STUCCO_WEAR, true).is_some());
 
         assert!(layer_of_for("Grate002", 0, true).is_none(), "Grate002 is a 1K street decal, not a 4K material layer");
         assert!(decal_layer_of("Grate002").is_some());
