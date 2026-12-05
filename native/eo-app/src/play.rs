@@ -2370,6 +2370,9 @@ mod window {
         cli_raw: Vec<String>,
         /// The game modes switched on (modes.rs); empty: `--play` as before.
         modes: Vec<Box<dyn crate::modes::GameMode>>,
+        /// The modes' event log and the Fog City save file (modes.rs, profile.rs).
+        mode_events: crate::modes::Events,
+        profile: crate::profile::Profile,
         /// The pointer in window pixels (for a mode's clicks).
         cursor: Option<[f32; 2]>,
         settings_apply: bool,
@@ -2483,8 +2486,11 @@ mod window {
         let event_loop = EventLoop::new()?;
         let swim_feed = swim_water::SwimWaterFeed::new(opts.swim, &world);
         let modes = crate::modes::build(cli_raw, &world);
+        let profile = if modes.is_empty() { crate::profile::Profile::in_memory() } else { crate::profile::Profile::from_cli(cli_raw) };
         let mut app = App {
             modes,
+            mode_events: Default::default(),
+            profile,
             cursor: None,
             contact_physics: opts.contact_physics,
             pedestrian_physics: opts.pedestrian_physics,
@@ -2608,7 +2614,7 @@ mod window {
                     None => (None, None),
                 };
                 let busy: Vec<_> = modes.iter().map(|m| m.busy()).collect();
-                let mut ctx = crate::modes::ModeCtx { player: &mut self.player, cw: &mut self.cw, world: &self.world, agents, audio, dt, busy: None };
+                let mut ctx = crate::modes::ModeCtx { player: &mut self.player, cw: &mut self.cw, world: &self.world, agents, audio, dt, busy: None, events: &mut self.mode_events, profile: &mut self.profile };
                 for (k, m) in modes.iter_mut().enumerate() {
                     ctx.busy = crate::modes::others_busy(&busy, k);
                     if f(m.as_mut(), &mut ctx) {
@@ -2863,6 +2869,7 @@ mod window {
                     m.after(steps, c);
                     false
                 });
+                self.profile.tick();
             }
             if let Some(g) = &mut self.gfx {
                 g.agents.publish_physical_poses(&self.cw);

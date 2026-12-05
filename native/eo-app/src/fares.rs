@@ -164,6 +164,8 @@ pub(crate) struct Fares {
     /// Ride Along books the next fare at this clock.
     book_at: Option<f64>,
     wallet: Wallet,
+    /// Paid at drops since the last frame, for the other modes (cents).
+    paid_unsent: i64,
     show: Show,
     cues: Vec<Cue>,
     pay: Option<Pay>,
@@ -194,6 +196,7 @@ impl Fares {
             ride_along: false,
             book_at: None,
             wallet: Wallet::new(),
+            paid_unsent: 0,
             show: Show::default(),
             cues: vec![],
             pay: None,
@@ -302,6 +305,7 @@ impl Fares {
         if tip > 0 {
             self.wallet.adjust(t.id << 1 | 1, tip);
         }
+        self.paid_unsent += fare_cents + tip.max(0);
         let rating = lively::rate_ride(Some(&pay));
         self.card = Some((
             Card { fare: fare_cents, tip, total: pay.total, rating: rating.text, line: pay.line.to_string(), late: pay.late, fault: t.fare.last_fault },
@@ -468,6 +472,9 @@ impl GameMode for Fares {
 
 
     fn after(&mut self, _steps: u64, ctx: &mut ModeCtx) {
+        if self.paid_unsent != 0 {
+            ctx.events.emit(crate::modes::ModeEvent::FarePaid { cents: std::mem::take(&mut self.paid_unsent) });
+        }
         let dt = ctx.dt;
         self.clock += dt;
         // a booking came back

@@ -163,6 +163,9 @@ struct Sim<'s, 'a> {
     cw: CollisionWorld,
     player: Player,
     modes: Vec<Box<dyn GameMode>>,
+    /// The modes' event log, and a save file in this eval's own folder.
+    events: crate::modes::Events,
+    profile: crate::profile::Profile,
     audio: Option<crate::audio::AudioRuntime>,
     traffic: eo_player::traffic::TrafficBodies,
     people: eo_player::people_contact::PeopleBodies,
@@ -203,6 +206,8 @@ impl<'s, 'a> Sim<'s, 'a> {
         let audio = (name == "fog_bayfm").then(|| crate::audio::AudioRuntime::start_null_car_audio(sh.world, sh.args));
         let aspect = sh.args.width as f32 / sh.args.height as f32;
         let cam = eo_render::camera::Camera::new(glam::Vec3::ZERO, 0.0, 0.0, aspect);
+        // each eval starts with an empty save file of its own
+        let _ = std::fs::remove_dir_all(dir.join("profile"));
         Ok(Sim {
             name,
             sh,
@@ -210,6 +215,8 @@ impl<'s, 'a> Sim<'s, 'a> {
             cw,
             player,
             modes,
+            events: Default::default(),
+            profile: crate::profile::Profile::open(dir.join("profile")),
             audio,
             traffic: Default::default(),
             people: Default::default(),
@@ -261,7 +268,7 @@ impl<'s, 'a> Sim<'s, 'a> {
             _ => None,
         };
         let busy: Vec<_> = self.modes.iter().map(|m| m.busy()).collect();
-        let mut ctx = ModeCtx { player: &mut self.player, cw: &mut self.cw, world: self.sh.world, agents, audio: self.audio.as_mut(), dt, busy: None };
+        let mut ctx = ModeCtx { player: &mut self.player, cw: &mut self.cw, world: self.sh.world, agents, audio: self.audio.as_mut(), dt, busy: None, events: &mut self.events, profile: &mut self.profile };
         for (k, m) in self.modes.iter_mut().enumerate() {
             ctx.busy = crate::modes::others_busy(&busy, k);
             if f(m.as_mut(), &mut ctx) {

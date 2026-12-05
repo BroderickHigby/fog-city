@@ -1,0 +1,9 @@
+[package]
+name = "eo-progress"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+description = "Fog City progress: money between drives, the garage, upgrades, horns and the daily run (pure rules, no engine)"
+
+[dependencies]
+serde = { version = "1.0.229", features = ["derive"] }

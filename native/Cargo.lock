@@ -634,6 +634,7 @@ dependencies = [
  "eo-look",
  "eo-net",
  "eo-player",
+ "eo-progress",
  "eo-props",
  "eo-race",
  "eo-radio",
@@ -819,6 +820,13 @@ dependencies = [
  "rapier3d",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "eo-progress"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

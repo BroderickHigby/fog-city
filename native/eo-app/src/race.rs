@@ -29,7 +29,7 @@ use eo_ui::theme::{Color, hex, rgba};
 use glam::{DVec3, Vec3};
 use winit::keyboard::KeyCode;
 
-use crate::modes::{GameMode, ModeCtx, OverlayView};
+use crate::modes::{GameMode, ModeCtx, ModeEvent, OverlayView};
 
 /// Dax's car is spawned when the player comes this close to his slot (m).
 const SPAWN_DAX_M: f64 = 250.0;
@@ -544,7 +544,15 @@ impl GameMode for Race {
 
     fn key(&mut self, code: KeyCode, ctx: &mut ModeCtx) -> bool {
         self.others_busy = ctx.busy;
-        self.key_parts(code, ctx.player, ctx.cw)
+        let taken = self.key_parts(code, ctx.player, ctx.cw);
+        if taken && code == KeyCode::KeyH && self.horn {
+            // the other modes hear the horn too (traffic yields to it)
+            if let Some(v) = Self::driving(ctx.player).and_then(|i| ctx.player.vehicles.get(i)) {
+                let p = v.datum(ctx.cw);
+                ctx.events.emit(ModeEvent::Horn { x: p.x, z: p.z, yaw: v.yaw(ctx.cw) });
+            }
+        }
+        taken
     }
 
     fn before(&mut self, input: &mut StepInput, ctx: &mut ModeCtx) {
@@ -570,6 +578,18 @@ impl GameMode for Race {
         }
         let agents = ctx.agents.as_mut().map(|(a, v)| (&mut **a, &mut **v));
         self.after_parts(steps, ctx.player, ctx.cw, agents);
+        // tell the other modes (ghosts, traffic, progress) what the race did
+        let course = self.courses[self.course_i].def.id;
+        for e in &self.events {
+            match e {
+                Ev::Rules(Event::Go) => ctx.events.emit(ModeEvent::RaceGo { course }),
+                Ev::Rules(Event::Finish { winner, delta_cents, seconds, .. }) => {
+                    ctx.events.emit(ModeEvent::RaceFinished { course, player_won: *winner == Who::Player, seconds: *seconds, delta_cents: *delta_cents })
+                }
+                Ev::Rules(Event::End) => ctx.events.emit(ModeEvent::RaceEnded { course }),
+                _ => {}
+            }
+        }
         self.sound(ctx.audio.as_deref_mut());
     }
 

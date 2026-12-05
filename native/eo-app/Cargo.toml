@@ -20,6 +20,7 @@ eo-kit = { path = "../eo-kit" }
 eo-net = { path = "../eo-net" } # net
 eo-player = { path = "../eo-player" }
 eo-race = { path = "../eo-race" } # racing (`--race`) and the city map (`--city-map`): the session, the street graph and the line
+eo-progress = { path = "../eo-progress" } # progress (`--progress`): money between drives, the garage, upgrades
 eo-server = { path = "../eo-server" } # net: `--connect local` runs a server in-process
 eo-props = { path = "../eo-props" } # props
 eo-render = { path = "../eo-render" }

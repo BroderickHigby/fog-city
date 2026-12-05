@@ -31,6 +31,52 @@ pub struct ModeCtx<'a> {
     /// for a refusal caption. None: no other mode is busy. A mode does not
     /// start its own activity while this is set.
     pub busy: Option<&'static str>,
+    /// What the modes tell each other (a race started, a fare paid, a horn).
+    pub events: &'a mut Events,
+    /// The save file: money, best laps, upgrades (profile.rs).
+    pub profile: &'a mut crate::profile::Profile,
+}
+
+/// One thing a mode tells the others. A mode reads them with
+/// [`Events::since`] and its own cursor; a new kind is a `seam:` commit.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ModeEvent {
+    /// The race's Go on this course (`CourseDef::id`).
+    RaceGo { course: &'static str },
+    /// The race's finish: who won, the player's time (s), the stake's change (cents).
+    RaceFinished { course: &'static str, player_won: bool, seconds: f64, delta_cents: i64 },
+    /// The race is over and the field is back on the grid (finished or cancelled).
+    RaceEnded { course: &'static str },
+    /// The player's horn, at the car (x, z) facing `yaw`.
+    Horn { x: f64, z: f64, yaw: f64 },
+    /// A fare paid the player (fare and tip, cents).
+    FarePaid { cents: i64 },
+}
+
+/// The modes' event log: the last [`Events::KEEP`] events, each with a number.
+#[derive(Default, Debug)]
+pub struct Events {
+    log: std::collections::VecDeque<(u64, ModeEvent)>,
+    next: u64,
+}
+
+impl Events {
+    pub const KEEP: usize = 256;
+
+    pub fn emit(&mut self, e: ModeEvent) {
+        if self.log.len() == Self::KEEP {
+            self.log.pop_front();
+        }
+        self.log.push_back((self.next, e));
+        self.next += 1;
+    }
+
+    /// The events since `cursor` (a mode's own, starting at 0); moves it past them.
+    pub fn since(&self, cursor: &mut u64) -> impl Iterator<Item = &ModeEvent> {
+        let from = *cursor;
+        *cursor = self.next;
+        self.log.iter().filter(move |(n, _)| *n >= from).map(|(_, e)| e)
+    }
 }
 
 /// A mouse press in window pixels.
@@ -123,15 +169,18 @@ pub fn enabled(cli: &[String], flag: &str) -> bool {
 }
 
 /// The features' switches (one per lane).
-pub const FEATURES: &[&str] = &["race", "fares", "city-map", "bay-fm"];
+pub const FEATURES: &[&str] = &["race", "fares", "city-map", "bay-fm", "race-traffic", "ghosts", "progress"];
 
 /// A mode switch on the `--play` command line, which the play parser leaves
 /// to the modes: `--fog-city`, `--<feature>`, `--no-<feature>`, and
 /// `--<feature>-<name>` (with its value when the next word is not a switch).
 /// The values it takes after the switch (none: not a mode switch).
 pub fn consume_cli_flag(s: &str, next: Option<&str>) -> Option<usize> {
-    if s == "--fog-city" {
+    if s == "--fog-city" || s == "--no-fog-save" {
         return Some(0);
+    }
+    if s == "--fog-save-dir" {
+        return Some(usize::from(next.is_some()));
     }
     let name = s.strip_prefix("--")?;
     let bare = name.strip_prefix("no-").unwrap_or(name);
@@ -164,6 +213,9 @@ pub fn build(cli: &[String], world: &crate::World) -> Vec<Box<dyn GameMode>> {
     out.extend(crate::fares::build(cli, world));
     out.extend(crate::citymap::build(cli, world));
     out.extend(crate::bayfm::build(cli, world));
+    out.extend(crate::race_traffic::build(cli, world));
+    out.extend(crate::ghost::build(cli, world));
+    out.extend(crate::garage::build(cli, world));
     out
 }
 
@@ -188,6 +240,25 @@ mod tests {
         assert_eq!(consume_cli_flag("--race-course", Some("north")), Some(1));
         assert_eq!(consume_cli_flag("--play", None), None);
         assert_eq!(consume_cli_flag("--racer", None), None);
+        assert_eq!(consume_cli_flag("--fog-save-dir", Some("/tmp/x")), Some(1));
+        assert_eq!(consume_cli_flag("--no-fog-save", None), Some(0));
+        assert_eq!(consume_cli_flag("--no-ghosts", None), Some(0));
+    }
+
+    #[test]
+    fn each_reader_sees_each_event_once() {
+        let mut ev = Events::default();
+        let (mut a, mut b) = (0, 0);
+        ev.emit(ModeEvent::FarePaid { cents: 100 });
+        assert_eq!(ev.since(&mut a).count(), 1);
+        ev.emit(ModeEvent::RaceGo { course: "opening" });
+        assert_eq!(ev.since(&mut a).collect::<Vec<_>>(), vec![&ModeEvent::RaceGo { course: "opening" }]);
+        assert_eq!(ev.since(&mut a).count(), 0);
+        assert_eq!(ev.since(&mut b).count(), 2);
+        for _ in 0..Events::KEEP + 10 {
+            ev.emit(ModeEvent::FarePaid { cents: 1 });
+        }
+        assert_eq!(ev.since(&mut b).count(), Events::KEEP);
     }
 
     #[test]
