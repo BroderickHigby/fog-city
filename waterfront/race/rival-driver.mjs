@@ -166,6 +166,18 @@ function nextRandom(d) {
 }
 const tally = (d, key) => { d.tactics = { ...d.tactics, [key]: (d.tactics?.[key] ?? 0) + 1 }; };
 
+/**
+ * How fast he really moves (m/s): the lesser of his car's speed and the metres between his last two
+ * ticks over dt. Two cars wedged in a corner each meet the other as a body moving at its own stale
+ * speed (src/sim/car.ts: a car only stops closing on a body), so both read 9 to 12 m/s and stand
+ * still (PR 194, the first race's first corner); the speed alone kept the stuck rule waiting.
+ */
+export function movedSpeed(d, dt) {
+  const c = d.car, p = d.prev, v = Math.hypot(c.speed ?? 0, c.lateral ?? 0);
+  if (!p || p === c || !(dt > 0)) return v;
+  return Math.min(v, Math.hypot(c.x - p.x, c.z - p.z) / dt);
+}
+
 /** His body for another car's step (an ImpactBody on each of his contact circles) and for a walker (a top). */
 export function daxBody(d, key = 'race:dax', height = 1.25) {
   const c = d.car, s = Math.sin(c.heading), co = Math.cos(c.heading);
@@ -468,6 +480,9 @@ export function daxDrive(d0, ctx) {
   const st = d.style ?? {};
   const fx = Math.sin(c.heading), fz = -Math.cos(c.heading), rx = -fz, rz = fx;
   const vx = fx * c.speed + rx * (c.lateral ?? 0), vz = fz * c.speed + rz * (c.lateral ?? 0), v = Math.hypot(vx, vz);
+  // (how fast he really goes: wedged against another car his speed reads high while he stands still, so the
+  // stuck and boxed rules read the metres he moved last tick)
+  const moving = movedSpeed(d, dt);
   const stop = { throttle: 0, steer: 0, brake: 1, drift: false, boost: false, actions: 0 };
   if (hold) return { input: stop, tune, dax: d, events };
   const off = wrap(route.at(near.s).heading - c.heading);
@@ -597,7 +612,7 @@ export function daxDrive(d0, ctx) {
       d.back = null;
       d.push = Math.max(d.push, d.clock + DAX_DRIVE.race.push.hit);
     } else input = backUp(d.back);
-  } else if (line.boxed && v < 3 && caps.hold !== 'person') {
+  } else if (line.boxed && moving < 3 && caps.hold !== 'person') {
     d.back = { t: 0, side: line.boxed.side, s: near.s };
     tally(d, 'reverse');
     events.push({ type: 'reverse', why: 'boxed' });
@@ -620,14 +635,14 @@ export function daxDrive(d0, ctx) {
     if (mt.input) { input = mt.input; d.rejoin = null; d.reverse = 0; d.stuck = 0; d.watch = { best: d.progress?.best ?? near.s, t: d.clock }; }
   }
   const trying = input.throttle > .3 && !caps.hold && caps.cap > 2 && !d.back;
-  d.stuck = trying && v < DAX_DRIVE.stuck.speed ? d.stuck + dt : Math.max(0, d.stuck - dt * 2);
+  d.stuck = trying && moving < DAX_DRIVE.stuck.speed ? d.stuck + dt : Math.max(0, d.stuck - dt * 2);
   if (d.stuck > DAX_DRIVE.stuck.seconds && d.reverse <= 0 && d.stuck < DAX_DRIVE.stuck.reset) { d.reverse = DAX_DRIVE.stuck.reverse; d.stuck = 0; d.stuckTimes = (d.stuckTimes ?? 0) + 1; events.push({ type: 'reverse' }); }
   if ((d.stuckTimes ?? 0) >= 5 && d.stuck > DAX_DRIVE.stuck.seconds) {
     const V = ctx.viewer;
     if (V && Math.hypot(c.x - V.x, c.z - V.z) < DAX_DRIVE.watch.view && (d.watchHeld ?? 0) < DAX_DRIVE.watch.holds) { d.stuckTimes = 0; d.rejoin = d.rejoin ?? 0; d.watchHeld = (d.watchHeld ?? 0) + 1; }
     else events.push({ type: 'reset' });
   }
-  if (v > 4) d.stuckTimes = 0;
+  if (moving > 4) d.stuckTimes = 0;
   // (the watchdog, the last resort: counted progress over the last seconds, unless he is held for a person)
   const Wd = DAX_DRIVE.watch, best = d.progress?.best ?? near.s;
   if (!d.watch || caps.hold === 'person' || d.loose) d.watch = { best, t: d.clock };
