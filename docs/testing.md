@@ -48,8 +48,8 @@ city costs real memory in every process that holds it. The configs keep a plain
   add 0.4. The whole suite peaks at 2.9 GB with three workers (47 s) and 2.5 GB with two
   (59 s); 3.9 GB if the three biggest files ever ran together. Vitest's own default (cores - 1)
   would load 15 cities at once on a 16-core machine.
-- `playwright.config.ts` runs one worker locally (CI keeps Playwright's default, one job per
-  runner). With one worker the e2e suite peaks at 3.0 GB (runner, Vite server and one
+- `playwright.config.ts` runs one worker locally (CI passes `--workers=1` to each of its
+  shards). With one worker the e2e suite peaks at 3.0 GB (runner, Vite server and one
   SwiftShader Chromium on the city) and takes about 9 minutes.
 - A Node script that builds the whole city's sim world (`buildWorld` over the collider pack
   and the road graph, as `agent-budget` does) peaks at about 1.6 GB; the pipeline and
@@ -216,6 +216,7 @@ sets its own (`it(name, fn, 60_000)`).
 | `waterfront-touch-layout.spec.ts` | Checks the shipped Waterfront HUD at phone sizes in both orientations, including simulated display cutouts. Verifies that menus, steering, pedals and vehicle actions are reachable, and checks touch target sizes, spacing and map clearance. | Chromium |
 | `waterfront-touch-fare.spec.ts` | Leaves and re-enters the taxi in the Marina. Checks that the first fare button appears after the driver door closes and that a single tap starts the fare. | Chromium |
 | `waterfront-junctions.spec.ts` | Places the Waterfront cab beside five junctions across the city and runs the game for about a minute at each. Fails if a kerb or parked car sits within 6 m of a junction node or more than 2 m inside another road's carriageway, or if a traffic car stands on a junction for 10 s without a signal, stop sign, person or the player holding it. | Chromium |
+| `waterfront-first-race.spec.ts` | Opens Waterfront as a first visit, checks that it starts in clear daylight with the taxi on the opening race's grid and no kerb car beside it, clicks Race on the start menu and drives the opening race (Beach St by Pier 39 to the Ferry Building) with real W, A, S and D key presses, stepping the sim on the test's own clock. Fails if the taxi jumps between the menu and the grid, if a rival is not drawn as its full model on the grid, if the turn boards or gates draw anything but their two floating meshes, if a parked car, kerb car or street traffic stands within 6.5 m of the course's centre line ahead at any look, if the taxi is stopped or needs a reset, if it is not still daylight at the finish, or if this clumsy driver takes two minutes or more. | Chromium |
 | `camera.spec.ts` | With the real mouse on the dev world, game paused: click-hold-drag 150 px right on the view swings the chase camera round the car (the compass bearing turns 35–70 degrees clockwise), and `hash()` is unchanged: the camera never reaches the sim. | — |
 | `graphics-recovery.spec.ts` | On the dev world in a 600 × 400 viewport, pauses the sim and feeds sustained render-overload timings with a simulation catch-up hint through the renderer exposed by `?debug=1`. The automatic governor takes both pixel-reduction steps, the actual drawing buffer shrinks while respecting the minimum pixel ratio, and the paused simulation hash stays unchanged. Requires no browser errors; does not measure or assert frame rate. | — |
 | `dev-world.spec.ts` | With its road graph answering 404, the game refuses to start (HUD "Failed to start: road graph ...", no debug handle) instead of running a roadless world. The dev world boots with no console error, uncaught exception, HTTP error or failed request, and draws a frame that is not blank. Real keys reach the sim (W moves the car north, D turns it clockwise). Stepping `stepN(1)` 600 times at full throttle ends against the wall: the car centre is never inside it or past its face, and `hits` counts the impact. **KeyC never changes the sim**: with the car moving and turning, C is pressed (and once held) while paused, the paused sim must not move, then the game's own loop runs ~36 ticks consuming input and Node replays the snapshot with neutral input for as many ticks: the states must be identical. KeyC also cycles `renderInfo().cameraMode` and comes back, with the same check after every press. | `render-debug` (camera-mode test only) |
@@ -364,12 +365,15 @@ On every pull request and every push to main, on Ubuntu with Node 22 and pnpm (v
 `package.json`), with the pnpm store and Playwright browsers cached: check out (tiles are in
 plain git), `pnpm install --frozen-lockfile`, typecheck, unit tests, `pnpm build` (the static
 web build; it fails if the build breaks the host's limits), Playwright browsers with system
-dependencies, `pnpm e2e` (with `E2E_REQUIRE` from the repository variable), then `pnpm shots`
+dependencies. A second job runs `pnpm e2e` (with `E2E_REQUIRE` from the repository variable)
+split by spec file over six runners at once, one browser per runner (`--shard=N/6 --workers=1`,
+`fail-fast: false`): as one job the browser suite outgrew a 90-minute limit on 2026-12-04, and two
+workers on one runner starved each other's real-time waits. The first shard then runs `pnpm shots`
 (informational: it never fails CI. Playwright's 9-minute `--global-timeout` stops it before
 the step's 12-minute backstop, because a step that reaches its own `timeout-minutes` fails
 the job even under `continue-on-error`). Each check runs whenever install succeeded, so one
 failure does not hide another. `test-results/` (Playwright artefacts and HTML report,
-`perf.json`, `shots/`) is uploaded as an artifact for 14 days. With `CI` set, `test.only` fails the run. The workflow has passed `actionlint` and
+`perf.json`, `shots/`) is uploaded as one artifact per shard for 14 days. With `CI` set, `test.only` fails the run. The workflow has passed `actionlint` and
 its commands have run locally with `CI=true`; its first run on GitHub's runners happens on
 the first push.
 

@@ -16,7 +16,7 @@ export const TIMING = Object.freeze({
   honkGap: 60, // one second between Dax's honks
   honks: Object.freeze([0.3, 0.3, 0.6]), // seconds each; the third is long
   banner: 3 * HZ,
-  result: 20 * HZ,
+  result: 10 * HZ, // (owner, 2026-12-03: the result asks nothing and goes by itself; was 20 s)
   leadHold: 2 * HZ, // a lead must last this long to count as a change
   lineGap: 8 * HZ, // at least this long between two race lines
   limit: 12 * 60 * HZ, // a race that runs this long ends as a loss

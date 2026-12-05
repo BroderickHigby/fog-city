@@ -38,13 +38,63 @@ async function startRelay(): Promise<void> {
 }
 const health = async (): Promise<Record<string, number>> => (await (await fetch(`http://127.0.0.1:${RELAY_PORT}/health`)).json()) as Record<string, number>;
 
+/**
+ * The city is up. A boot beside another software-GL city is slow (60 s alone, over 150 s on a GitHub
+ * runner, 2026-12-04), so the wait is long; a boot that fails says so at once with the screen's own
+ * message, and one that never finishes reports what the page showed.
+ */
+async function ready(page: Page): Promise<void> {
+  const started = Date.now();
+  const value = await page.waitForFunction(() => {
+    if ((window as unknown as NetWindow).__fogcity?.ready === true) return "ready";
+    const hud = document.getElementById("hud")?.textContent ?? "";
+    return hud.startsWith("Failed to start") ? hud : false;
+  }, null, { timeout: 420_000 }).then((h) => h.jsonValue(), async (err: Error) => {
+    // Still loading after 7 minutes: say what the screen and the page reported.
+    const seen = await Promise.race([
+      page.evaluate(async () => ({
+        hud: document.getElementById("hud")?.textContent ?? "",
+        status: document.getElementById("splash-status")?.textContent ?? "",
+        visible: document.visibilityState,
+        frame: await new Promise<string>((done) => {
+          const t0 = performance.now();
+          requestAnimationFrame(() => done(`a frame came after ${Math.round(performance.now() - t0)} ms`));
+          setTimeout(() => done("no frame in 20 s"), 20_000);
+        }),
+      })).catch((e: Error) => `evaluate failed: ${e.message}`),
+      new Promise<string>((done) => setTimeout(() => done("the page did not answer in 30 s"), 30_000)),
+    ]);
+    const problems = (page as Page & { problems?: string[] }).problems ?? [];
+    const said = (page as Page & { said?: string[] }).said ?? [];
+    throw new Error(`${err.message}\nscreen: ${JSON.stringify(seen)}\npage errors: ${JSON.stringify(problems)}\nconsole (latest last):\n${said.join("\n")}`);
+  });
+  if (value !== "ready") throw new Error(`the city did not start: ${value}`);
+  // In the run's log: how long each boot took on this machine.
+  console.log(`multiplayer: a city was ready ${Math.round((Date.now() - started) / 1000)} s after its page opened`);
+}
+
+/**
+ * Two players are two computers: each gets a browser of its own, so its own GPU process. As two
+ * contexts of one browser, both cities drew through one software-GL process, and on a GitHub
+ * runner player 2's reload beside player 1's running match left its page unresponsive for over
+ * 7 minutes (2026-12-04; the same reload takes about a minute on an idle 4-core machine).
+ */
+async function twoPlayers(browser: Browser): Promise<{ first: BrowserContext; second: BrowserContext; close: () => Promise<void> }> {
+  const other = await browser.browserType().launch();
+  const first = await browser.newContext(), second = await other.newContext();
+  return { first, second, close: async () => { await first.close(); await second.close(); await other.close(); } };
+}
+
 async function open(context: BrowserContext, query = ""): Promise<Page> {
   const page = await context.newPage();
   const problems: string[] = [];
   page.on("pageerror", (e) => problems.push(e.message));
   (page as Page & { problems?: string[] }).problems = problems;
+  const said: string[] = [];
+  page.on("console", (m) => { said.push(`${m.type()}: ${m.text().slice(0, 200)}`); if (said.length > 40) said.shift(); });
+  (page as Page & { said?: string[] }).said = said;
   await page.goto(`/?world=sf&gfx=default&pr=0.5&radius=250&relay=${encodeURIComponent(RELAY)}${query}`);
-  await page.waitForFunction(() => (window as unknown as NetWindow).__fogcity?.ready === true, null, { timeout: 150_000 });
+  await ready(page);
   await page.waitForFunction(() => (window as unknown as NetWindow).__fogcityNet?.available === true, null, { timeout: 30_000 });
   return page;
 }
@@ -56,13 +106,14 @@ const cityXp = (page: Page) => net(page, (_n, city) => ((city.ext.progression as
 
 test.describe("online Bot Sweep", () => {
   test.describe.configure({ mode: "serial" });
-  test.setTimeout(900_000);
+  // Four city boots (two browsers, then a reload each) at up to 7 minutes apiece, plus the match.
+  test.setTimeout(2_100_000);
   test.beforeAll(async () => { if (worldExists("sf")) await startRelay(); });
   test.afterAll(async () => { relay?.kill("SIGINT"); relay = null; }); // SIGTERM would drain for RELAY_DRAIN_SECONDS
 
   test("two browsers: invite, join, play, reload to rejoin, finish, payout once, return to the city", async ({ browser }: { browser: Browser }) => {
     gateWorld("sf");
-    const first = await browser.newContext(), second = await browser.newContext();
+    const { first, second, close } = await twoPlayers(browser);
     try {
       // Host creates a private room through the lobby UI.
       const a = await open(first);
@@ -152,7 +203,7 @@ test.describe("online Bot Sweep", () => {
 
       // Player 2 reloads mid-match: same seat, same player id, back in the running match.
       await b.reload();
-      await b.waitForFunction(() => (window as unknown as NetWindow).__fogcity?.ready === true, null, { timeout: 150_000 });
+      await ready(b);
       await waitNet(b, `n.info()?.phase === "match" && n.info()?.playerId === "p2" && n.match() !== null`, 120_000);
       await waitNet(a, `n.info()?.members.every((m) => m.connected)`);
       // Both browsers agree with the relay: no hash mismatch was ever reported.
@@ -172,7 +223,7 @@ test.describe("online Bot Sweep", () => {
 
       // A reload in the results: the city comes back from its autosave and is not paid again.
       await a.reload();
-      await a.waitForFunction(() => (window as unknown as NetWindow).__fogcity?.ready === true, null, { timeout: 150_000 });
+      await ready(a);
       await waitNet(a, `n.info()?.phase === "results" && n.settlements().length > 0`, 120_000);
       expect((await net(a, (n) => n.settlements())).map((s) => s.status)).toEqual(["already"]);
       expect(await cityXp(a)).toBe(xpBefore + settlement.xp);
@@ -199,13 +250,13 @@ test.describe("online Bot Sweep", () => {
       console.log(relayLog.slice(-2000), JSON.stringify(await health().catch(() => null)));
       throw error;
     } finally {
-      await first.close(); await second.close();
+      await close();
     }
   });
 
   test("quick play: public room list, two browsers matched, a bot teammate fills a seat", async ({ browser }: { browser: Browser }) => {
     gateWorld("sf");
-    const first = await browser.newContext(), second = await browser.newContext();
+    const { first, second, close } = await twoPlayers(browser);
     try {
       const a = await open(first);
       await a.getByRole("button", { name: "Play with friends" }).click();
@@ -237,13 +288,13 @@ test.describe("online Bot Sweep", () => {
       for (const page of [a, b]) { await page.getByRole("button", { name: "Back to city" }).click(); await waitNet(page, `n.info()?.phase === "none"`); }
       for (const page of [a, b]) expect((page as Page & { problems?: string[] }).problems).toEqual([]);
     } finally {
-      await first.close(); await second.close();
+      await close();
     }
   });
 
   test("Clean Streets: the host picks the mode, two teams play, flowers lob, the match ends and pays once", async ({ browser }: { browser: Browser }) => {
     gateWorld("sf");
-    const first = await browser.newContext(), second = await browser.newContext();
+    const { first, second, close } = await twoPlayers(browser);
     try {
       const a = await open(first);
       await a.getByRole("button", { name: "Play with friends" }).click();
@@ -275,13 +326,13 @@ test.describe("online Bot Sweep", () => {
       for (const page of [a, b]) { await page.getByRole("button", { name: "Back to city" }).click(); await waitNet(page, `n.info()?.phase === "none"`); }
       for (const page of [a, b]) expect((page as Page & { problems?: string[] }).problems).toEqual([]);
     } finally {
-      await first.close(); await second.close();
+      await close();
     }
   });
 
   test("social: watch a match, join it in progress, quick-chat, end and rematch", async ({ browser }: { browser: Browser }) => {
     gateWorld("sf");
-    const first = await browser.newContext(), second = await browser.newContext();
+    const { first, second, close } = await twoPlayers(browser);
     try {
       const a = await open(first);
       await a.getByRole("button", { name: "Play with friends" }).click();
@@ -322,14 +373,14 @@ test.describe("online Bot Sweep", () => {
       for (const page of [a, b]) { await page.getByRole("button", { name: "Leave room" }).click(); await waitNet(page, `n.info()?.phase === "none"`); }
       for (const page of [a, b]) expect((page as Page & { problems?: string[] }).problems).toEqual([]);
     } finally {
-      await first.close(); await second.close();
+      await close();
     }
   });
 
   test("without a relay the game boots single-player with no lobby", async ({ page }) => {
     gateWorld("sf");
     await page.goto(`/?world=sf&gfx=default&pr=0.5&radius=250`);
-    await page.waitForFunction(() => (window as unknown as NetWindow).__fogcity?.ready === true, null, { timeout: 150_000 });
+    await ready(page);
     expect(await page.evaluate(() => (window as unknown as NetWindow).__fogcityNet?.available)).toBe(false);
     await expect(page.getByRole("button", { name: "Play with friends" })).toHaveCount(0);
     const tick = await page.evaluate(() => (window as unknown as NetWindow).__fogcity!.state().tick);

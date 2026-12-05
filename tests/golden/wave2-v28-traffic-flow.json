@@ -1,0 +1,12 @@
+{
+  "sourceInput": "wave1-v2.json",
+  "sourcePhysics": "v28: traffic jam breakers (a stalled pass plans again, robots do not stand on a crossing); v27 handling is retained; all earlier fixture bytes are preserved",
+  "simVersion": 28,
+  "hashes": [
+    "d20917f6",
+    "00e19af7",
+    "325ab6d1",
+    "9bfe95b1",
+    "6360fb3a"
+  ]
+}

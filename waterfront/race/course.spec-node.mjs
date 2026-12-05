@@ -103,16 +103,23 @@ test('the rubber band is light and stops for the last 500 m', () => {
   assert.equal(bandPace(1, 6, 400), 1);
 });
 
-test('help (drive notes 2026-11-29, item 1): off the course at once, stuck after 3 s, and R puts the car back on the course rolling', () => {
+test('help (drive notes 2026-11-29, item 1): off the course at once, stuck after HELP.stuck s, and R (or a short wait) puts the car back on the course rolling', () => {
   const dt = 1 / 60;
   let h = createHelp();
   h = stepHelp(h, { speed: 20, dist: COURSE.onRoute + 1 }, dt);
   assert.equal(h.offer, 'off', 'far off the course: the offer shows at once');
   h = createHelp();
-  for (let i = 0; i < 2.9 * 60; i++) h = stepHelp(h, { speed: 0.2, dist: 3 }, dt);
-  assert.equal(h.offer, null, 'not before 3 s');
+  for (let i = 0; i < (HELP.stuck - .1) * 60; i++) h = stepHelp(h, { speed: 0.2, dist: 3 }, dt);
+  assert.equal(h.offer, null, 'not before HELP.stuck s');
   for (let i = 0; i < 0.2 * 60; i++) h = stepHelp(h, { speed: 0.2, dist: 3 }, dt);
   assert.equal(h.offer, 'stuck');
+  // (owner, 2026-12-03: a crash never ends the race: the car is put back by itself HELP.auto s after the offer)
+  assert.ok(!h.auto && h.rejoinIn > HELP.auto - .2 && h.rejoinIn <= HELP.auto, 'the countdown to the put-back: ' + h.rejoinIn);
+  for (let i = 0; i < HELP.auto * 60; i++) h = stepHelp(h, { speed: 0.2, dist: 3 }, dt);
+  assert.ok(h.auto && h.rejoinIn === 0, 'put back by itself');
+  let off = createHelp();
+  for (let i = 0; i < (HELP.offAuto + .1) * 60; i++) off = stepHelp(off, { speed: 20, dist: COURSE.onRoute + 1 }, dt);
+  assert.ok(off.auto, 'off the course HELP.offAuto s: put back by itself');
   h = stepHelp(h, { speed: 15, dist: 3 }, dt);
   assert.equal(h.offer, null, 'moving again clears it');
   // A car on its side counts as stuck even while it slides.

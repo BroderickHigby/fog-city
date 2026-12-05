@@ -193,3 +193,34 @@ test('slow frames: the play budgets keep their share of a slow frame, and only a
   for (let i = 0; i < 8; i++) s = crawl.frame(5000);
   assert.equal(s, 16);
 });
+
+test('the view warm-up hands the compile only what the camera can see', async () => {
+  const T = await import('three');
+  const { inView } = await import('./start-queue.js');
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera(60, 1.6, 0.1, 1000);
+  camera.position.set(0, 0, 0); camera.lookAt(0, 0, -1);
+  const box = (x, z, visible = true) => { const m = new T.Mesh(new T.BoxGeometry(1, 1, 1), new T.MeshBasicMaterial()); m.position.set(x, 0, z); m.visible = visible; m.geometry.computeBoundingSphere(); return m; };
+  const ahead = box(0, -20), behind = box(0, 20), hidden = box(0, -30, false), never = box(0, 50);
+  never.frustumCulled = false; // (three always draws it)
+  const group = new T.Group(); group.visible = false; group.add(box(0, -10));
+  scene.add(ahead, behind, hidden, never, group);
+  const got = [];
+  const stand = inView(scene, camera);
+  stand.traverse((o) => got.push(o));
+  assert.deepEqual(got, [ahead, never]);
+  assert.equal(stand.count, 2);
+});
+
+test('texture gate: a far picture is a quarter of its size; a small one is left alone; a GPU copy is keyed by its settings', async () => {
+  const { farSize, uploadKey, FAR_M, NEAR_M } = await import('./texture-gate.js');
+  assert.deepEqual(farSize(2048, 2048), [512, 512]);
+  assert.deepEqual(farSize(1024, 2048), [256, 512]);
+  assert.deepEqual(farSize(512, 512), [128, 128]);
+  assert.equal(farSize(256, 256), null); // (not worth a second decode)
+  assert.deepEqual(farSize(4096, 128), [1024, 128]); // (never under 128 px a side, never larger than it was)
+  assert.ok(NEAR_M < FAR_M); // (a picture between the two keeps the size it has)
+  const t = { wrapS: 1000, wrapT: 1000, magFilter: 1006, minFilter: 1008, anisotropy: 4, format: 1023, type: 1009, generateMipmaps: true, premultiplyAlpha: false, flipY: false, unpackAlignment: 4, colorSpace: 'srgb' };
+  assert.equal(uploadKey(t), uploadKey({ ...t }));
+  assert.notEqual(uploadKey(t), uploadKey({ ...t, anisotropy: 8 }));
+  assert.notEqual(uploadKey(t), uploadKey({ ...t, colorSpace: '' }));
+});

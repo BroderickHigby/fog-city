@@ -84,7 +84,7 @@ const assetKey = (url) => assetKeyOf(url, typeof location === 'undefined' ? unde
 
 // --- the gate -----------------------------------------------------------------------------------
 const held = []; // { url, kind, place, release }
-let playable = false, inflight = 0, lastMove = 0, viewer = null;
+let playable = false, inflight = 0, inflightNear = 0, lastMove = 0, viewer = null;
 const stalled = [], log = { started: 0, held: 0, released: 0, early: 0 };
 /** A policy "early" file near the camera (only once the camera is known: trackLoads). */
 function early(url) {
@@ -120,9 +120,11 @@ function waitTurn(url, kind) {
   });
 }
 
-function track(promise) {
+/** `near`: a held file let through for a place near the viewer (a start waits for those: stats().inflightNear). */
+function track(promise, near = false) {
   inflight++; lastMove = performance.now(); log.started++;
-  const done = () => { inflight--; lastMove = performance.now(); pump(); };
+  if (near) inflightNear++;
+  const done = () => { inflight--; if (near) inflightNear--; lastMove = performance.now(); pump(); };
   promise.then(done, done);
   return promise;
 }
@@ -141,9 +143,9 @@ if (ON || LEARN) {
           if (!r.ok || r.headers.get('content-type')?.includes('text/html')) return fetch0(input, init);
           const bytes = unshuffleBytes(new Uint8Array(await r.arrayBuffer()), 4);
           return new Response(bytes, { status: 200, headers: { 'content-type': 'application/octet-stream' } });
-        }).catch(() => fetch0(input, init)));
+        }).catch(() => fetch0(input, init)), turn?.near === true);
       }
-      const p = track(fetch0(input, init));
+      const p = track(fetch0(input, init), turn?.near === true);
       if (LEARN && HEAVY.test(url)) p.then((r) => { const ab = r.arrayBuffer.bind(r); r.arrayBuffer = () => ab().then((b) => (learnUrls.set(b, url), b)); });
       return p;
     };
@@ -159,7 +161,7 @@ if (ON || LEARN) {
     const go = (turn) => {
       let settle;
       const p = new Promise((r) => { settle = r; });
-      track(p);
+      track(p, turn?.near === true);
       // air-perf 2: with the texture gate on, the file comes as bytes (kept on the <img> as __fcBlob), so the
       // gate decodes it off the main thread without asking the server again (air-perf/texture-gate.js).
       if (globalThis.__fcBlobImages && typeof full === 'string' && !/^(data|blob):/.test(full)) {
@@ -312,7 +314,7 @@ if (typeof window !== 'undefined') {
     pending: () => held.length + inflight,
     held: () => held.map((h) => ({ key: assetKey(h.url), kind: h.kind })),
     stalled: () => [...stalled],
-    stats: () => ({ ...log, held: held.length, inflight, playable }),
+    stats: () => ({ ...log, held: held.length, inflight, inflightNear, playable }),
     learn: () => (tracked ? learn(tracked.scene) : null),
     // diagnosis: what the camera sees at a screen point (-1..1): object names and materials, nearest first
     pick: (nx, ny) => {

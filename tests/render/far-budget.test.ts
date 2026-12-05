@@ -66,4 +66,27 @@ describe("software far-city budget", () => {
     expect(layer.info().loaded).toBe(1);
     layer.dispose();
   });
+  it("says when the cells near the viewer are in, before the whole skyline is", async () => {
+    let resolveWest!: (gltf: GLTF) => void;
+    const layer = new FarLayer({ manifest, base: "/", load: url => url === "/west.glb" ? new Promise(resolve => { resolveWest = resolve; }) : Promise.resolve(model()) });
+    expect(layer.settledWithin(0, 0, 500)).toBe(false); // (not started)
+    layer.start(); await flush();
+    expect(layer.settled()).toBe(false);
+    expect(layer.settledWithin(0, 0, 500)).toBe(true);
+    expect(layer.settledWithin(0, 0, 1000)).toBe(false);
+    resolveWest(model()); await flush();
+    expect(layer.settledWithin(0, 0, 1000)).toBe(true);
+    layer.dispose();
+  });
+
+  it("takes hulls out of cells that are already built", async () => {
+    const layer = new FarLayer({ manifest, base: "/", load: async () => model() });
+    layer.start(); await flush();
+    expect(layer.info().triangles).toBe(3);
+    let seen = 0;
+    layer.refilter((geo) => { seen++; return seen === 1 ? geo.clone().setIndex([]) : null; });
+    expect(seen).toBe(3);
+    expect(layer.info().triangles).toBe(2);
+    layer.dispose();
+  });
 });

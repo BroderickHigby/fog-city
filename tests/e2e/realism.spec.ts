@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { bootWorld, frames, type FogWindow } from "./fixtures.ts";
+import { bootWorld, frames, surfaceScans, type FogWindow } from "./fixtures.ts";
 
 test.use({ viewport: { width: 1280, height: 800 } });
 test("SF high-quality presentation compiles, draws leaf foliage and preserves the simulation", async ({ page }) => {
@@ -13,11 +13,11 @@ test("SF high-quality presentation compiles, draws leaf foliage and preserves th
     return game.hash();
   });
   await page.waitForFunction(() => ((window as unknown as FogWindow).__fogcity!.renderInfo!().foliage?.near ?? 0) > 0);
-  await page.waitForFunction(() => (window as unknown as FogWindow).__fogcity!.renderInfo!().surfaceTextures?.length === 2);
+  const scans = await surfaceScans(page);
   await frames(page, 3);
   const info = await page.evaluate(() => (window as unknown as FogWindow).__fogcity!.renderInfo!());
   expect(info.presentation).toBe(true);
-  expect(info.surfaceTextures).toEqual(["asphalt", "concrete"]);
+  expect(scans.loaded, `surface scans on ${scans.backend}`).toEqual(scans.expected);
   expect(info.shadows).toBe(true);
   expect(info.lightingPreset).toBe("golden");
   expect(info.foliage!.draws).toBeGreaterThan(0);

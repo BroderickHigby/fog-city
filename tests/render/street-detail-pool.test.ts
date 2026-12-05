@@ -5,7 +5,8 @@
 import * as THREE from "three";
 import { describe, expect, it, vi } from "vitest";
 import { createSharedMaterials } from "../../src/render/materials.ts";
-import { StreetDetailLayer } from "../../src/render/street-detail.ts";
+import { FRAME_WORK_MAX_MS, frameWorkBudgetMs } from "../../src/render/frame-budget.ts";
+import { STREET_DETAIL_BUDGET_MS, StreetDetailLayer } from "../../src/render/street-detail.ts";
 import { BladeAtlas, MAX_PAGES, PAGE_ROWS, SignCell } from "../../src/render/street-signs.ts";
 
 /** Six cells in a row along x (200 m cells), each with signals, stop signs, signs, shops and a palm. */
@@ -235,5 +236,19 @@ describe("street-name atlas", () => {
     atlas.release(a);
     expect(atlas.acquire("B ST")).toMatchObject({ page: slots[2]!.page, row: slots[2]!.row });
     expect(atlas.material(0)).toBe(atlas.material(0));
+  });
+});
+
+describe("street detail frame budget", () => {
+  it("is the fixed budget at playable frame rates and a tenth of a slow frame, capped", () => {
+    const budget = (s: number): number => frameWorkBudgetMs(s, STREET_DETAIL_BUDGET_MS);
+    expect(budget(1 / 60)).toBe(STREET_DETAIL_BUDGET_MS);
+    expect(budget(1 / 25)).toBe(STREET_DETAIL_BUDGET_MS);
+    expect(budget(0.5)).toBe(50);
+    expect(budget(1)).toBe(FRAME_WORK_MAX_MS);
+    // A tab left hidden for a minute, or the first frame (0), never asks for more than the cap or less than the base.
+    expect(budget(60)).toBe(FRAME_WORK_MAX_MS);
+    expect(budget(0)).toBe(STREET_DETAIL_BUDGET_MS);
+    expect(budget(Number.NaN)).toBe(STREET_DETAIL_BUDGET_MS);
   });
 });

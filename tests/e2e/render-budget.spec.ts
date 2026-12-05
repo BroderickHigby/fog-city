@@ -8,13 +8,23 @@ import { expect, test } from "@playwright/test";
 import { bootWorld, frames, type FogWindow } from "./fixtures.ts";
 
 const QUERY = "&gfx=default&radius=300&pr=0.75&debug=1";
-/** The SF spawn frame was 236k triangles before release #67 and is about 330k with it. */
-const FRAME_TRIANGLES = 450_000;
+/**
+ * The SF spawn frame was 236k triangles before release #67 and about 330k with it (budget 450k).
+ * Measured 2026-12-04 it is 927k to 956k on both renderers, and the growth is art added on purpose:
+ * the cast street lamps the Waterfront game shares (lamp-fixtures.ts, 1,160 + 288 triangles a lamp,
+ * 271 lamps in the spawn's four tiles: 392k, where the old box lamp was about 60 each) and the
+ * fitted landmarks around the Ferry Building (117k for the Ferry Building itself). The streamed
+ * tiles are 42k and the far skyline 230k. The budget is that frame plus 15%; lamps drawn at full
+ * detail hundreds of metres away are the first thing to cut if the frame must come back down.
+ */
+const FRAME_TRIANGLES = 1_100_000;
 
 type View = { renderer: { info: { programs: Array<{ id: number; name: string }> | null } } };
 
 test("sf: the frame stays in its triangle budget, and play compiles no shader programs", async ({ page }) => {
-  test.slow();
+  // Counted in frames, and a software-GL frame of the city with the car moving took seconds on a
+  // GitHub runner (2026-12-04: 60 frames outlasted the 9 minutes test.slow() gave). 1.7 minutes alone.
+  test.setTimeout(1_200_000);
   const problems = await bootWorld(page, "sf", QUERY, 240_000);
   await page.waitForFunction(() => (window as unknown as FogWindow).__fogcity!.tilesSettled?.() ?? true, null, { timeout: 300_000, polling: 1000 });
   await frames(page, 10);

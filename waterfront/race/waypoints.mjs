@@ -19,7 +19,7 @@ export const WAYPOINTS = Object.freeze({
   /** A board: width, height and its centre above the ground (m); a hidden one rises this far at most (m).
    * (5 m wide: about 37 px at 150 m on a 1,120 px wide view. Owner, 2026-11-30: "the arrows can be a
    * little higher to indicate that they're not going to block the road": the lower edge stands 2.8 m
-   * up, well over a car's roof (1.5 m) and a van's (2.3 m), on two posts.) */
+   * up, well over a car's roof (1.5 m) and a van's (2.3 m). Owner, 2026-12-03: floating, no posts under it.) */
   board: Object.freeze({ w: 5, h: 3.2, y: 4.4, rise: 7 }),
   /** Seen from the approach lane at this eye height, from this far before the apex (m) at most. */
   eye: 1.3, sight: 150,

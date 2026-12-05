@@ -47,7 +47,8 @@ import { CROWD_FILES, CrowdHumans } from "./crowd-humans.ts";
 import { BLASTER_FILE, type SprayCue } from "./held-blaster.ts";
 import { loadSurfaceTextures, type SurfaceTextures } from "./surface-textures.ts";
 import { trackGpuMemory, type GpuMemory } from "./gpu-memory.ts";
-import { StreetDetailLayer, type StreetDetailInfo } from "./street-detail.ts";
+import { STREET_DETAIL_BUDGET_MS, StreetDetailLayer, type StreetDetailInfo } from "./street-detail.ts";
+import { frameWorkBudgetMs } from "./frame-budget.ts";
 import type { GrassInfo } from "./grass.ts";
 import { createGpuEngine, type GpuEngine, type RendererBackendRequest, type PostProcessingInfo } from "./gpu-engine.ts";
 import type { WebGPURenderer } from "three/webgpu";
@@ -270,6 +271,8 @@ export class SceneRenderer {
   private readonly statsScratch: StreamerStats = { total: 0, ready: 0, pending: 0, failed: 0, glbReady: 0, builtReady: 0 };
   /** Frames rendered since a camera jump (debug fly-to, mode switch). */
   private framesSinceJump = 0;
+  /** performance.now() at the last frame(), 0 before the first: sets the streaming layers' budget. */
+  private lastFrameAtMs = 0;
   private nodeFailed = false;
   private disposed = false;
   /** Only admitted scene objects are held here; removed tiles immediately release their listeners. */
@@ -878,6 +881,10 @@ export class SceneRenderer {
     _simCatchingUp = false,
   ): void {
     this.frameDelta = dtSeconds;
+    // Wall time since the last frame, measured here: the boot loop draws with a zero time step.
+    const frameAtMs = performance.now();
+    const sinceFrameS = this.lastFrameAtMs > 0 ? (frameAtMs - this.lastFrameAtMs) / 1000 : 0;
+    this.lastFrameAtMs = frameAtMs;
     this.time += dtSeconds;
     fcUniforms.fcTime.value = this.time;
     if (this.gpu) updateGpuMaterialTime(this.time, this.ground(this.camera.position.x, this.camera.position.z));
@@ -931,13 +938,13 @@ export class SceneRenderer {
     this.sun.target.position.set(sx, groundY, sz);
     this.sun.position.set(sx + this.sunDir.x * 800, groundY + this.sunDir.y * 800, sz + this.sunDir.z * 800);
     this.sun.target.updateMatrixWorld();
-    this.streamer.update(cam.x, cam.z, 4);
+    this.streamer.update(cam.x, cam.z, frameWorkBudgetMs(sinceFrameS, 4));
     this.streetLights?.update(cam.x, cam.z, dtSeconds, this.streamer.lampHeads());
     this.lampPool?.update(cam.x, cam.z, dtSeconds, this.streamer.lampHeads(), this.viewer.fx, this.viewer.fz);
     this.far.update(cam.x, cam.z);
     this.foliage.update(cam.x, cam.z);
     this.streetDetail.setView(this.camera, this.shadows ? this.sunDir : null);
-    this.streetDetail.update(cam.x, cam.z, this.sim?activeWorldTick(this.sim.curr):0);
+    this.streetDetail.update(cam.x, cam.z, this.sim?activeWorldTick(this.sim.curr):0, frameWorkBudgetMs(sinceFrameS, STREET_DETAIL_BUDGET_MS));
     this.landmarks.update(minuteOfDay);
     this.weather.update(this.weatherLook, this.camera, this.time, fcUniforms.fcNight.value);
     this.staticScene.update();

@@ -18,6 +18,7 @@
 // Off (everything built at once, as before) with ?deferStart=0, ?trailer=, ?quality=cinema, a review
 // camera (?sight, ?photo, ?reviewCamera, ?buildingId) and ?fly=1 (governed by main.js's `enabled`);
 // ?deferStart=1 keeps it on with a review camera (for pictures of what the queue builds).
+import { Frustum, Matrix4 } from 'three';
 import { pageQuality } from '../load-time/quality.js';
 import { AIR_LITE } from './lite.js';
 import { phase } from './ready.js';
@@ -97,11 +98,40 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
 }
 
 /**
- * Start the GPU's compile of every material in the scene now, without waiting for it (with
+ * Start the GPU's compile of the scene's materials now, without waiting for it (with
  * KHR_parallel_shader_compile the link runs on the browser's own threads while the start goes on
  * building). The first frame then finds most programs linked instead of waiting for some 300 of them.
+ *
+ * mode 'all' (as before): every material in the scene, drawn by the first frame or not (hidden parts,
+ * things behind the camera: about half of the programs at the Marina start).
+ * mode 'view': only the materials of objects the camera can see now, so the programs the first frame
+ * waits for are not queued behind ones it does not draw. The rest compile when they first come into view
+ * (shader-gate.js). ?warmPrograms=all|view|0 picks the mode for a run.
  */
-export function warmPrograms(renderer, scene, camera) {
-  if (!AIR_LITE || !renderer?.extensions?.get?.('KHR_parallel_shader_compile') || renderer.debug?.checkShaderErrors) return 0;
-  try { return renderer.compile(scene, camera).size ?? 0; } catch { return 0; }
+export function warmPrograms(renderer, scene, camera, mode = 'all') {
+  if (mode === '0' || !AIR_LITE || !renderer?.extensions?.get?.('KHR_parallel_shader_compile') || renderer.debug?.checkShaderErrors) return 0;
+  try {
+    if (mode !== 'view') return renderer.compile(scene, camera).size ?? 0;
+    return renderer.compile(inView(scene, camera), camera, scene).size ?? 0;
+  } catch { return 0; }
+}
+
+/** A stand-in for the scene that hands renderer.compile only the drawable objects the camera can see. */
+export function inView(scene, camera) {
+  scene.updateMatrixWorld();
+  camera.updateMatrixWorld();
+  const frustum = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  const seen = [];
+  const walk = (object) => {
+    if (!object.visible) return;
+    if ((object.isMesh || object.isPoints || object.isLine || object.isSprite) && object.material) {
+      // (an object three would not cull, or one with no bounds yet, counts as seen)
+      let hit = true;
+      try { if (object.frustumCulled && !object.isSprite && (object.geometry?.boundingSphere || object.boundingSphere)) hit = frustum.intersectsObject(object); } catch { hit = true; }
+      if (hit) seen.push(object);
+    }
+    for (const child of object.children) walk(child);
+  };
+  walk(scene);
+  return { traverse(visit) { for (const object of seen) visit(object); }, traverseVisible() {}, count: seen.length };
 }

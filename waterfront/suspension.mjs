@@ -147,7 +147,7 @@ export const TUMBLE = Object.freeze({
   // Righting in place: under rightSpeed (m/s) for rightAfter s on its side or roof, the body turns back
   // onto its wheels at rightRate (rad/s), lifted up to rightHop (m) half way: a roof in 0.6 s, a side in 0.3 s.
   rightSpeed: 4, rightAfter: .2, rightRate: 6.5, rightHop: .3,
-  resetAfter: 2, // s at rest on its side or roof before a race car is put back on the course
+  resetAfter: 1, // (owner, 2026-12-03: a crash must not end the race; was 2) s at rest on its side or roof before a race car is put back on the course
   most: 8, // s: the put-back if the car has still not righted itself
 });
 const HALF_PI = Math.PI / 2;
