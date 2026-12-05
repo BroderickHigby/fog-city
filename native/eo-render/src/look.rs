@@ -230,9 +230,11 @@ struct ShadowCullParams {
 pub const REFRESH_SCHEDULE: [usize; 4] = [0, 1, 0, 2];
 /// Cascade refresh masks with `--stable-car-shadows` (default on): cascade 0
 /// refreshes every frame (60 Hz) so moving vehicles never desynchronise from
-/// their near shadow on alternating frames, while cascades 1 and 2 keep their
-/// 4-frame cadence. `--no-stable-car-shadows` restores `REFRESH_SCHEDULE`.
-pub const REFRESH_MASKS_STABLE: [u32; 4] = [0b001, 0b011, 0b001, 0b101];
+/// their near shadow, and cascades 1 and 2 every other frame. On a 4-frame
+/// cadence a moving car past cascade 0 (about 27 m) fell into its own stale
+/// shadow for three frames in four and its body flashed dark (the "shadow
+/// flicker" on traffic). `--no-stable-car-shadows` restores `REFRESH_SCHEDULE`.
+pub const REFRESH_MASKS_STABLE: [u32; 4] = [0b011, 0b101, 0b011, 0b101];
 /// A camera move larger than this between two updates refreshes every cascade.
 pub const CONVERGE_JUMP_M: f32 = 4.0;
 
@@ -7313,12 +7315,15 @@ mod rt_shadows_tests {
     fn stable_car_shadows_refreshes_c0_every_frame_and_preserves_staggered_schedule() {
         assert!(LookOptions::default().stable_car_shadows);
         assert_eq!(REFRESH_SCHEDULE, [0, 1, 0, 2]);
-        assert_eq!(REFRESH_MASKS_STABLE, [0b001, 0b011, 0b001, 0b101]);
+        assert_eq!(REFRESH_MASKS_STABLE, [0b011, 0b101, 0b011, 0b101]);
         for m in REFRESH_MASKS_STABLE {
             assert_ne!(m & 0b001, 0, "cascade 0 must refresh every frame");
             assert_ne!(m, 0b111, "rotation must advance every steady-state frame");
         }
-        assert_eq!(REFRESH_MASKS_STABLE.iter().filter(|&&m| m & 0b010 != 0).count(), 1, "cascade 1 refreshes once per 4 frames");
-        assert_eq!(REFRESH_MASKS_STABLE.iter().filter(|&&m| m & 0b100 != 0).count(), 1, "cascade 2 refreshes once per 4 frames");
+        // a moving car's stale shadow in cascades 1 and 2 lasts one frame at most
+        for (i, m) in REFRESH_MASKS_STABLE.iter().enumerate() {
+            let next = REFRESH_MASKS_STABLE[(i + 1) % REFRESH_MASKS_STABLE.len()];
+            assert_eq!((m | next) & 0b110, 0b110, "cascades 1 and 2 each refresh within any two frames");
+        }
     }
 }
