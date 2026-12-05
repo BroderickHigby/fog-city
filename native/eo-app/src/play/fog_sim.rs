@@ -34,7 +34,7 @@ use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
 /// The evals, in the order `fog_all` runs them.
-pub(super) const EVALS: [&str; 6] = ["fog_race", "fog_fare", "fog_ride_along", "fog_map", "fog_bayfm", "fog_solids"];
+pub(super) const EVALS: [&str; 7] = ["fog_race", "fog_fare", "fog_ride_along", "fog_map", "fog_bayfm", "fog_solids", "fog_progress"];
 
 /// A frame is drawn every this many fixed steps (the overlay too).
 const RENDER_EVERY: usize = 3;
@@ -116,6 +116,7 @@ pub(super) fn run_all(sh: &mut Shared, names: &[&'static str]) -> Result<Outcome
             "fog_map" => city_map(&mut sim),
             "fog_bayfm" => bay_fm(&mut sim),
             "fog_solids" => solids(&mut sim),
+            "fog_progress" => progress(&mut sim),
             _ => Err(anyhow!("unknown eval {name}")),
         };
         if let Err(e) = &res {
@@ -1684,5 +1685,111 @@ fn solids(sim: &mut Sim) -> Result<()> {
         None => sim.check("a car is stopped by a hill rock block", false, "no hill rock block with a drivable approach found"),
     }
     sim.numbers = results.join(", ");
+    Ok(())
+}
+
+// ------------------------------------------------------------------ progress
+
+/// The progress mode's saved state: (bank cents, owned upgrades, menu open, racing).
+fn progress_now(sim: &mut Sim) -> Option<(i64, Vec<String>, bool, bool)> {
+    sim.mode::<crate::garage::Garage>().map(|g| {
+        let p = g.sim_progress();
+        (p.bank_cents, p.upgrades.clone(), g.sim_menu_open(), g.sim_racing())
+    })
+}
+
+/// The driven car's assist (push m/s^2, rear grip).
+fn assist_now(sim: &Sim) -> Option<(f64, f64)> {
+    let Mode::Driving(i) = sim.player.mode else { return None };
+    sim.player.vehicles.get(i).map(|v| (v.assist.push_mps2, v.assist.rear_grip))
+}
+
+/// Progress: one fare and one race, then the bank holds the fare plus the
+/// race's stake change; one upgrade bought in the garage (B, then its digit)
+/// takes its price and changes the car's assist as stated; the profile,
+/// dropped and opened again from its folder, still holds the bank and the
+/// upgrade.
+fn progress(sim: &mut Sim) -> Result<()> {
+    use eo_progress::catalog::{Kind, item_of};
+    if progress_now(sim).is_none() {
+        sim.check("the progress mode is on", false, "--no-progress or not built");
+        return Ok(());
+    }
+    // one fare (the fare eval's drive), then one race (the race eval's)
+    fare(sim)?;
+    let fare_cents = fare_money(sim).0;
+    let after_fare = progress_now(sim).map(|p| p.0);
+    sim.note(&format!("after the fare: shift {fare_cents} cents, bank {after_fare:?}"));
+    race(sim)?;
+    let mut cursor = 0;
+    let delta = sim.events.since(&mut cursor).find_map(|e| match e {
+        crate::modes::ModeEvent::RaceFinished { delta_cents, .. } => Some(*delta_cents),
+        _ => None,
+    });
+    let bank = progress_now(sim).map_or(0, |p| p.0);
+    sim.check("a fare and a race were paid", fare_cents > 0 && delta.is_some(), format!("fare {fare_cents} cents, race stake change {delta:?}"));
+    let want = fare_cents + delta.unwrap_or(0);
+    sim.check("the bank is the fare plus the race's stake change", bank == want && delta.is_some(), format!("bank {bank} cents, fare {fare_cents} + stake {delta:?} = {want}"));
+    sim.render(None)?;
+    let shown = sim.texts_have(&eo_progress::catalog::bank_text(bank));
+    sim.check("the bank card shows it", shown, format!("looked for {:?} in {}", eo_progress::catalog::bank_text(bank), sim.texts.join(" | ")));
+    sim.shot("bank-after-race")?;
+    // the race owns the car's assist until its end: wait it out, parked
+    for _ in 0..(20.0 / DT) as usize {
+        if !progress_now(sim).is_some_and(|p| p.3) {
+            break;
+        }
+        sim.step(StepInput { brake: 1.0, ..Default::default() })?;
+    }
+    sim.wait(1.0)?;
+    let before = assist_now(sim);
+    sim.check("no upgrade: the car's assist does nothing", before == Some((0.0, 1.0)), format!("{before:?}"));
+    // buy the street tires: menu row 1
+    let item = item_of(Kind::Upgrade, "street-tires").ok_or_else(|| anyhow!("no street tires"))?;
+    let bank = progress_now(sim).map_or(0, |p| p.0);
+    if bank < item.price {
+        // (a lost race leaves the bank in debt: more shifts' pay, as the fare's event)
+        let top = item.price - bank + 10_000;
+        sim.note(&format!("the bank holds {bank} cents, under the price: {top} cents of fares paid in as FarePaid"));
+        sim.events.emit(crate::modes::ModeEvent::FarePaid { cents: top });
+        sim.wait(0.2)?;
+    }
+    let bank0 = progress_now(sim).map_or(0, |p| p.0);
+    sim.key(crate::garage::GARAGE_KEY);
+    sim.wait(0.2)?;
+    let open = progress_now(sim).is_some_and(|p| p.2);
+    sim.render(None)?;
+    sim.check("B parked opens the garage", open && sim.texts_have("Garage") && sim.texts_have(item.name), sim.texts.join(" | "));
+    sim.shot("garage")?;
+    sim.key(KeyCode::Digit1);
+    sim.wait(0.2)?;
+    sim.render(None)?;
+    sim.shot("bought")?;
+    let (bank1, owned, ..) = progress_now(sim).ok_or_else(|| anyhow!("no progress"))?;
+    sim.check("the purchase takes the price", bank0 - bank1 == item.price, format!("bank {bank0} -> {bank1} cents, price {}", item.price));
+    sim.check("the upgrade is owned", owned.iter().any(|u| u == item.id), format!("{owned:?}"));
+    sim.key(crate::garage::GARAGE_KEY);
+    sim.wait(0.5)?;
+    let after = assist_now(sim);
+    sim.check("the street tires: rear grip 5 percent up, no push", after == Some((0.0, eo_progress::upgrades::TIRES_REAR_GRIP)), format!("{after:?}"));
+    // a restart: the profile written, dropped, opened again from its folder, and a new progress mode
+    sim.profile.flush();
+    let dir = sim.dir.join("profile");
+    sim.profile = crate::profile::Profile::open(&dir);
+    // (a restart starts with an empty event log)
+    sim.events = Default::default();
+    let on_disk = sim.profile.get::<eo_progress::Progress>(eo_progress::PROFILE_KEY);
+    let k = sim.modes.iter_mut().position(|m| m.as_any().is_some_and(|a| a.is::<crate::garage::Garage>())).ok_or_else(|| anyhow!("no progress mode"))?;
+    sim.modes[k] = Box::new(crate::garage::Garage::new(None));
+    sim.wait(0.5)?;
+    let (bank2, owned2, ..) = progress_now(sim).ok_or_else(|| anyhow!("no progress"))?;
+    sim.check(
+        "the bank and the upgrade survive a restart",
+        on_disk.bank_cents == bank1 && bank2 == bank1 && owned2.iter().any(|u| u == item.id),
+        format!("file: bank {} upgrades {:?}; reopened mode: bank {bank2} upgrades {owned2:?}", on_disk.bank_cents, on_disk.upgrades),
+    );
+    let again = assist_now(sim);
+    sim.check("after the restart the car still has the tires", again == Some((0.0, eo_progress::upgrades::TIRES_REAR_GRIP)), format!("{again:?}"));
+    sim.numbers = format!("fare {} + stake {} = bank {}; bought {} for {}; bank {} after a restart", money(fare_cents), money(delta.unwrap_or(0)), money(want), item.name, money(item.price), money(bank2));
     Ok(())
 }
