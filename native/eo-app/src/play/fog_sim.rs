@@ -34,7 +34,7 @@ use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
 /// The evals, in the order `fog_all` runs them.
-pub(super) const EVALS: [&str; 6] = ["fog_race", "fog_fare", "fog_ride_along", "fog_map", "fog_bayfm", "fog_solids"];
+pub(super) const EVALS: [&str; 7] = ["fog_race", "fog_fare", "fog_ride_along", "fog_map", "fog_bayfm", "fog_solids", "fog_ghost"];
 
 /// A frame is drawn every this many fixed steps (the overlay too).
 const RENDER_EVERY: usize = 3;
@@ -116,6 +116,7 @@ pub(super) fn run_all(sh: &mut Shared, names: &[&'static str]) -> Result<Outcome
             "fog_map" => city_map(&mut sim),
             "fog_bayfm" => bay_fm(&mut sim),
             "fog_solids" => solids(&mut sim),
+            "fog_ghost" => ghost(&mut sim),
             _ => Err(anyhow!("unknown eval {name}")),
         };
         if let Err(e) = &res {
@@ -1684,5 +1685,213 @@ fn solids(sim: &mut Sim) -> Result<()> {
         None => sim.check("a car is stopped by a hill rock block", false, "no hill rock block with a drivable approach found"),
     }
     sim.numbers = results.join(", ");
+    Ok(())
+}
+
+// ------------------------------------------------------------------ ghosts
+
+/// One race of the ghost eval, from the honk at Dax (or the rematch honk) to
+/// the result card, or to `max_s` seconds of race time. `each(sim, ticks)`
+/// after every step from Go (`ticks`: fixed ticks since Go, the eval's own
+/// count). Returns the race time when the player crossed the line.
+fn ghost_race(sim: &mut Sim, cruise: f64, max_s: f64, each: &mut dyn FnMut(&mut Sim, i64) -> Result<()>) -> Result<Option<f64>> {
+    use eo_race::rules::Phase;
+    let shared = sim.mode::<crate::race::Race>().ok_or_else(|| anyhow!("the race mode is off"))?.sim_shared();
+    let (route, finish) = {
+        let g = shared.lock().unwrap_or_else(|e| e.into_inner());
+        (g.session.course.route.clone(), g.session.course.finish)
+    };
+    let phase = || shared.lock().unwrap_or_else(|e| e.into_inner()).session.rules.phase;
+    let mut cursor = 0u64;
+    sim.events.since(&mut cursor).for_each(drop);
+    // the grid and the countdown, to Go
+    let mut go_tick = None;
+    for _ in 0..(40.0 / DT) as usize {
+        sim.step(StepInput { brake: 1.0, ..Default::default() })?;
+        if sim.events.since(&mut cursor).any(|e| matches!(e, crate::modes::ModeEvent::RaceGo { .. })) {
+            go_tick = Some(sim.player.ticks);
+            break;
+        }
+    }
+    let Some(go_tick) = go_tick else {
+        sim.check("Go", false, format!("no Go in 40 s: {:?}", phase()));
+        return Ok(None);
+    };
+    each(sim, 0)?;
+    let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+    let mut pilot = Pursuit::new(&route, &car, finish + 60.0, cruise);
+    pilot.lateral = 4.5;
+    pilot.stop = false;
+    pilot.keep_lane = true;
+    let (mut stuck, mut anchor, mut backs, mut line) = (0.0, (car.x, car.z), 0usize, None);
+    while ((sim.player.ticks - go_tick) as f64) < max_s / DT {
+        let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+        let (mut input, _) = pilot.step(&route, &car);
+        if phase() != Phase::Racing {
+            input = StepInput { brake: 1.0, ..Default::default() };
+        }
+        sim.step(input)?;
+        for e in sim.events.since(&mut cursor) {
+            if let crate::modes::ModeEvent::RaceLine { seconds, .. } = e {
+                line = Some(*seconds);
+            }
+        }
+        each(sim, (sim.player.ticks - go_tick) as i64)?;
+        let here = sim.car().map_or((0.0, 0.0), |c| (c.x, c.z));
+        if phase() != Phase::Racing || (here.0 - anchor.0).hypot(here.1 - anchor.1) > 3.0 {
+            anchor = here;
+            stuck = 0.0;
+        } else {
+            stuck += DT;
+        }
+        if stuck > 5.0 && pilot.s < finish {
+            // stuck (a crash, a kerb): G as a player would
+            stuck = 0.0;
+            backs += 1;
+            sim.note(&format!("G (put back): no headway for 5 s at course {:.0} m", pilot.s));
+            sim.key(KeyCode::KeyG);
+            pilot.lane_k = [1.0, 0.3, 1.6, -0.4][backs % 4];
+            let c = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+            pilot.s = route.nearest(c.x, c.z).s;
+        }
+        if phase() == Phase::Result {
+            break;
+        }
+    }
+    Ok(line)
+}
+
+fn ghost(sim: &mut Sim) -> Result<()> {
+    use crate::ghost::Ghosts;
+    use eo_race::rules::Phase;
+    use eo_race::session::Car as RaceCar;
+    let state = |sim: &mut Sim| sim.mode::<Ghosts>().map(|g| g.sim_state());
+    if state(sim).is_none() {
+        sim.check("the ghosts mode is on", false, "--no-ghosts or not built");
+        return Ok(());
+    }
+    let shared = sim.mode::<crate::race::Race>().ok_or_else(|| anyhow!("the race mode is off"))?.sim_shared();
+    let (route, course, dax) = {
+        let g = shared.lock().unwrap_or_else(|e| e.into_inner());
+        (g.session.course.route.clone(), g.session.course.def.id, g.session.slot_of(RaceCar::Rival(0)))
+    };
+    let phase = || shared.lock().unwrap_or_else(|e| e.into_inner()).session.rules.phase;
+    // drive up to Dax and honk twice (the offer, then accept)
+    let dax_s = route.nearest(dax.x, dax.z).s;
+    let p0 = route.at(0.0, route.lane(0.0));
+    sim.place(p0.x, p0.z, p0.heading, true)?;
+    let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+    let mut pilot = Pursuit::new(&route, &car, (dax_s - 30.0).max(5.0), 9.0);
+    pilot.offset = route.lane(0.0);
+    pilot.offset_end = pilot.offset;
+    for _ in 0..(60.0 / DT) as usize {
+        let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+        let (input, done) = pilot.step(&route, &car);
+        sim.step(input)?;
+        if done {
+            break;
+        }
+    }
+    sim.wait(0.5)?;
+    sim.key(KeyCode::KeyH);
+    sim.wait(1.0)?;
+    sim.key(KeyCode::KeyH);
+    sim.wait(0.2)?;
+    sim.check("race 1: the grid", matches!(phase(), Phase::Grid | Phase::Countdown), format!("{:?}", phase()));
+
+    // race 1: no ghost yet; the eval keeps its own trace of the player's car by race tick
+    let mut trace: Vec<(i64, f64, f64)> = Vec::with_capacity(20_000);
+    let mut ghost_seen_1 = false;
+    let mut new_best_seen = false;
+    let line1 = ghost_race(sim, 21.0, 420.0, &mut |sim, t| {
+        if let Some(c) = sim.car() {
+            trace.push((t, c.x, c.z));
+        }
+        ghost_seen_1 |= state(sim).is_some_and(|s| s.pose.is_some());
+        if sim.steps % RENDER_EVERY == 0 {
+            new_best_seen |= sim.texts_have("New best");
+            if new_best_seen && !sim.shots.iter().any(|s| s.contains("new-best")) {
+                sim.shot("new-best")?;
+            }
+        }
+        Ok(())
+    })?;
+    sim.check("race 1: the player crossed the line", line1.is_some(), format!("{line1:?}, phase {:?}", phase()));
+    sim.check("race 1: no ghost on the first race", !ghost_seen_1, format!("a ghost drawn: {ghost_seen_1}"));
+    let dir = sim.profile.dir().map(|d| crate::ghost::ghost_file(d, course));
+    let saved = dir.as_ref().is_some_and(|f| f.is_file());
+    let kept = state(sim).map_or(0, |s| s.kept);
+    sim.check("race 1: the run saved as a new best", saved && kept == 1, format!("file {dir:?} there {saved}, runs kept {kept}"));
+    sim.check("race 1: \"New best\" at the finish", new_best_seen, format!("seen {new_best_seen}"));
+    let t1 = line1.unwrap_or(0.0);
+
+    // race 2: the rematch (H at the result card), a slower drive with the ghost
+    sim.wait(1.0)?;
+    if phase() != Phase::Result {
+        sim.check("race 1: the result card", false, format!("{:?}", phase()));
+        return Ok(());
+    }
+    sim.key(KeyCode::KeyH);
+    sim.wait(0.2)?;
+    sim.check("race 2: the rematch grid", matches!(phase(), Phase::Grid | Phase::Countdown), format!("{:?}", phase()));
+    let vehicles = sim.player.vehicles.len();
+    let marks: Vec<i64> = [5.0, 15.0, 25.0, 40.0, 60.0].iter().map(|s| (s / DT).round() as i64).filter(|&t| (t as f64) * DT < t1 - 1.0).collect();
+    let mut at_go = None;
+    let mut compared: Vec<String> = vec![];
+    let (mut worst, mut ticks_ok, mut gap_seen, mut drawn_shot, mut more_cars) = (0.0f64, true, false, false, 0usize);
+    let mut line_text = None;
+    let line2 = ghost_race(sim, 17.0, t1 + 120.0, &mut |sim, t| {
+        let Some(s) = state(sim) else { return Ok(()) };
+        if t == 0 {
+            at_go = Some(s);
+        }
+        ticks_ok &= s.ticks == t;
+        more_cars = more_cars.max(sim.player.vehicles.len().saturating_sub(vehicles));
+        if marks.contains(&t) {
+            let want = trace.iter().find(|r| r.0 == t);
+            match (s.pose, want) {
+                (Some(p), Some(&(_, x, z))) => {
+                    let d = (p.x - x).hypot(p.z - z);
+                    worst = worst.max(d);
+                    compared.push(format!("{:.0} s: {d:.2} m", t as f64 * DT));
+                }
+                (p, w) => {
+                    worst = f64::INFINITY;
+                    compared.push(format!("{:.0} s: ghost {} recorded {}", t as f64 * DT, p.is_some(), w.is_some()));
+                }
+            }
+        }
+        if sim.steps % RENDER_EVERY == 0 && t > 0 {
+            if let Some(l) = sim.texts.iter().find(|l| l.starts_with("Ghost +") || l.starts_with("Ghost -")) {
+                gap_seen = true;
+                line_text = Some(l.clone());
+            }
+            if !drawn_shot && t as f64 * DT > 6.0 && s.pose.is_some() && sim.texts_have("Ghost") {
+                sim.shot("ghost-beside")?;
+                drawn_shot = true;
+            }
+        }
+        Ok(())
+    })?;
+    let go = at_go.unwrap_or_default();
+    let want_ms = eo_race::ghost::race_ms(t1);
+    sim.check("race 2: the saved run loaded at Go", go.ghost.is_some_and(|(ms, n)| ms == want_ms && n > 10), format!("ghost {:?}, race 1 {want_ms} ms", go.ghost));
+    sim.check("race 2: the ghost runs on the race clock (fixed ticks from Go)", ticks_ok, format!("the mode's ticks equal the eval's: {ticks_ok}"));
+    sim.check("race 2: the ghost is where race 1's car was, at the same race time", !compared.is_empty() && worst < 1.0, format!("{} (worst {worst:.2} m, under 1 m)", compared.join(", ")));
+    sim.check("race 2: the gap to the ghost on the HUD", gap_seen, format!("{line_text:?}"));
+    sim.check("race 2: the ghost never touches the player's car (no body: no car added)", more_cars == 0, format!("cars added during the race: {more_cars}"));
+    let kept2 = state(sim).map_or(0, |s| s.kept);
+    let file_ms = dir.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).and_then(|v| v["ms"].as_u64());
+    // (kept only when faster: a slower race 2 leaves race 1 in the file, a faster one replaces it)
+    let (want_kept, want_file) = match line2 {
+        Some(t2) if eo_race::ghost::race_ms(t2) < want_ms => (2, Some(eo_race::ghost::race_ms(t2))),
+        _ => (1, Some(want_ms)),
+    };
+    sim.check(
+        "race 2: over the line, its run is kept only when faster",
+        line2.is_some() && kept2 == want_kept && file_ms == want_file,
+        format!("race 2 {line2:?} s against {t1:.2} s; runs kept {kept2} (want {want_kept}); the file holds {file_ms:?} ms (want {want_file:?})"),
+    );
+    sim.numbers = format!("race 1 {}, race 2 {}, ghost checked at {} times, worst {worst:.2} m, {}", eo_race::ghost::clock(want_ms), line2.map_or("-".into(), |t| eo_race::ghost::clock(eo_race::ghost::race_ms(t))), compared.len(), line_text.unwrap_or_default());
     Ok(())
 }

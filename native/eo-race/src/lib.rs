@@ -29,6 +29,7 @@ pub mod course;
 pub mod drift;
 pub mod field;
 pub mod fit;
+pub mod ghost;
 pub mod pickups;
 pub mod route;
 pub mod router;
