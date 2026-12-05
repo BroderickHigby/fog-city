@@ -151,6 +151,8 @@ export interface DebugHandle {
   bodyMotion?(id: string): { pitch: number; roll: number; heave: number; shown: number } | null;
   /** The HUD hint on screen now ("" when none), e.g. "No room to get out". */
   hint(): string;
+  /** The current mission's place as drawn in the world (render/mission-marker.ts): a ground ring at the trigger radius and a light column. */
+  missionMarker?(): { visible: false } | { visible: true; missionId: string; stepId: string; label: string; x: number; z: number; radius: number };
   /**
    * Render-only: errand robots' bags full (true), empty (false), or as each agent says (null,
    * the default: full, since the sim carries no bag tell yet).

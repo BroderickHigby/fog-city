@@ -14,8 +14,8 @@ for (const segment of baseline.segments) {
   for (let tick = 0; tick < segment.ticks; tick++) state = step(world, state, segment.inputs as InputFrame, [], []);
   hashes.push(hashState(state));
 }
-const file = join(import.meta.dirname, "../../tests/golden/wave2-v28-traffic-flow.json");
-const text = JSON.stringify({ sourceInput: "wave1-v2.json", sourcePhysics: "v28: traffic jam breakers (a stalled pass plans again, robots do not stand on a crossing); v27 handling is retained; all earlier fixture bytes are preserved", simVersion: SIM_VERSION, hashes }, null, 2) + "\n";
+const file = join(import.meta.dirname, "../../tests/golden/wave2-v29-demo-day.json");
+const text = JSON.stringify({ sourceInput: "wave1-v2.json", sourcePhysics: "v29: Demo Day's staged update pusher and fair interrupt (no change to this replay's motion); v28 traffic flow is retained; all earlier fixture bytes are preserved", simVersion: SIM_VERSION, hashes }, null, 2) + "\n";
 if (process.argv.includes("--update")) writeFileSync(file, text);
 else if (readFileSync(file, "utf8") !== text) throw new Error("current core replay pins changed");
 console.log(file);

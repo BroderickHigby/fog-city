@@ -4,7 +4,7 @@ import {
   sanitizeInput, step, upgradeState, type InputFrame, type SimState, type SimSystem,
 } from "../../src/sim/index.ts";
 import baseline from "../golden/wave1-v2.json";
-import currentReplay from "../golden/wave2-v28-traffic-flow.json";
+import currentReplay from "../golden/wave2-v29-demo-day.json";
 import previous27 from "../golden/wave2-v27-consolidated.json";
 import previous19 from "../golden/wave2-v19-reference-driving.json";
 import previous18 from "../golden/wave2-v18-solid-vehicles.json";
@@ -91,7 +91,7 @@ describe("wave-2 shared interface", () => {
       // people dodge (on their feet), which this replay's traffic does. The v7 and v11 fixtures
       // stay as the record. The combined v15 release adds civilian traffic and faster walking;
       // its separate pin normalizes only the version header. The consolidated v27 pin and the
-      // v28 traffic-flow pin keep the same input log; v19 handling and every earlier recorded fixture remain separate.
+      // v28 traffic-flow and v29 Demo Day pins keep the same input log; v19 handling and every earlier recorded fixture remain separate.
       expect(hashState(state)).toBe(currentReplay.hashes[i]);
       // The old v11 prefix-equality assertion predates v14 dodge velocity/profile fields and
       // combined vehicle dynamics. Historical v11 data stays unchanged; this release pins its own payload.
