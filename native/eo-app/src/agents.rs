@@ -858,6 +858,8 @@ pub struct AgentRuntime {
     scratch: Vec<GpuAgent>,
     /// Instances the caller adds this frame (the player and the player's car).
     pub extras: Vec<GpuAgent>,
+    /// Extra scripted people pushed per frame (e.g. Embarcadero commuters from `SubwayLife`).
+    extra_people: Vec<GpuAgent>,
     pub(super) test_rows: Vec<[f32; 4]>,
     /// the parked cars near the camera (static instances, set each frame).
     pub parked: Vec<GpuAgent>,
@@ -1108,6 +1110,8 @@ impl AgentRuntime {
             let yaw = h.entry_yaw();
             ([p.x, p.z], [-yaw.sin(), -yaw.cos()], p.y)
         });
+        // (`--subway`) initialize capture-mode Embarcadero commuter layout on the exact elevation grid.
+        crate::subway_life::init_capture_layout(&world.elevation);
         let mut rt = AgentRuntime {
             opts,
             driver_eye: None,
@@ -1144,6 +1148,7 @@ impl AgentRuntime {
             last_corridor_steps: 0,
             scratch: vec![],
             extras: vec![],
+            extra_people: vec![],
             test_rows: vec![],
             parked: vec![], // props
             hide_near: vec![],
@@ -2002,7 +2007,9 @@ impl AgentRuntime {
                     base
                 };
                 let dolores_on = !self.hide_people && crate::dolores_visitors::active_near(focus);
-                let list: &[GpuAgent] = if self.extras.is_empty() && self.parked.is_empty() && self.hide_near.is_empty() && self.remap_people.is_empty() && !dolores_on { // + parked; + hide_near; + remap_people; + dolores_visitors
+                let subway_extra_on = !self.hide_people && !self.extra_people.is_empty();
+                let subway_capture_on = !self.hide_people && !subway_extra_on && crate::subway_life::active_near(focus);
+                let list: &[GpuAgent] = if self.extras.is_empty() && self.parked.is_empty() && self.hide_near.is_empty() && self.remap_people.is_empty() && !dolores_on && !subway_extra_on && !subway_capture_on { // + parked; + hide_near; + remap_people; + dolores_visitors; + subway_life
                     base
                 } else {
                     self.scratch.clear();
@@ -2036,6 +2043,13 @@ impl AgentRuntime {
                     if dolores_on {
                         if let Some(lib) = self.lib.as_deref() {
                             crate::dolores_visitors::append_visitors(lib, &self.ground, self.decks.as_deref(), focus, self.sim_time, &mut self.scratch);
+                        }
+                    }
+                    if subway_extra_on {
+                        self.scratch.extend_from_slice(&self.extra_people);
+                    } else if subway_capture_on {
+                        if let Some(lib) = self.lib.as_deref() {
+                            crate::subway_life::append_capture_commuters(lib, &self.ground, focus, self.sim_time, &mut self.scratch);
                         }
                     }
                     if self.physical_traffic.is_empty() {
@@ -2336,6 +2350,11 @@ impl AgentRuntime {
             }
         }
         self.mark_bores();
+    }
+
+    /// Replace extra scripted people rendered alongside the simulation (e.g. `SubwayLife` commuters).
+    pub fn set_extra_people(&mut self, extra: Vec<GpuAgent>) {
+        self.extra_people = extra;
     }
 
     /// (captures) A sedan standing at `datum` facing `yaw` as this frame's only extra
@@ -3046,6 +3065,7 @@ mod tests {
             last_corridor_steps: 0,
             scratch: vec![],
             extras: vec![],
+            extra_people: vec![],
             test_rows: vec![],
             parked: vec![],
             hide_near: vec![],

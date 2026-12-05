@@ -20,6 +20,7 @@ mod house;
 mod supermarket; // the walkable Bay Market (`--supermarket`)
 mod park;
 mod station; // Embarcadero station's baked art (`--subway-art`, with `--subway`)
+mod subway_life; // Embarcadero commuters, ticketed faregate physics, TVM/booth prompts (`--subway`)
 mod park_aaa_assets;
 mod play;
 mod props; // props
@@ -1699,6 +1700,10 @@ pub struct World {
     pub supermarket_handles: Option<supermarket::SupermarketSceneHandles>,
     /// (`--subway-art`) the station art's objects in the scene's table (station.rs).
     pub station_objects: Option<(usize, usize)>,
+    /// (`--subway-art`) base vertex index where `station` was appended to `scene.vertices`.
+    pub station_vertex_base: usize,
+    /// (`--subway-art`) verified station art handle (retained for faregate door leaf lookup).
+    pub station: Option<Arc<station::Station>>,
     /// (`--subway-art`) the station's camera zone (sky.rs `set_station`).
     pub station_zone: Option<eo_render::sky::StationZone>,
     /// (`--subway-art`) its textured materials, resolved to the CC0 layers in models.rs.
@@ -2626,9 +2631,11 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     let house_vertex_base = scene.vertices.len();
     if let Some(house) = &house { house.append(&mut scene, &authored.materials, args.house_photo_lod); }
     let supermarket_handles = supermarket.as_ref().map(|sm| sm.append(&mut scene, &authored.materials)); // (`--supermarket`)
+    let station_vertex_base = scene.vertices.len();
     let station_objects = station.as_ref().map(|st| st.append(&mut scene, &authored.materials)); // (`--subway-art`)
     let station_zone = station.as_ref().map(station::Station::zone);
     let station_textures = station.as_mut().and_then(station::Station::take_textures);
+    let station = station.map(Arc::new);
     if let Some(park_aaa) = &park_aaa_loaded {
         let (cons_anchors, wm_anchors) = eo_landmarks::park_aaa::snapshot_anchors();
         let outdoor = park.as_ref().map(|p| &p.outdoor_aaa);
@@ -2846,7 +2853,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         None => None,
     };
     let farshore = farshore::take();
-    let mut world = World { farshore, park, places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, supermarket_layer_count, park_aaa_layer_count, supermarket, supermarket_handles, station_objects, station_zone, station_textures, lift_defs, lift_cars, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), pier_piles, fleet, fleet_bodies, boat_interiors, dock_walls, footway_decks: Arc::new(footway_decks), garage_cuts, bridge_walk, promenades }; // hlod
+    let mut world = World { farshore, park, places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, supermarket_layer_count, park_aaa_layer_count, supermarket, supermarket_handles, station_objects, station_vertex_base, station, station_zone, station_textures, lift_defs, lift_cars, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), pier_piles, fleet, fleet_bodies, boat_interiors, dock_walls, footway_decks: Arc::new(footway_decks), garage_cuts, bridge_walk, promenades }; // hlod
     let marine = args.look.ocean_life && args.look.water;
     // the vegetation's (props.rs) and the ocean floor's ground, copied before the scene's vertices are freed.
     if marine || eo_landmarks::vegetation::switches().any() {
