@@ -912,6 +912,8 @@ wall_lights = []  # (pos_blender, inward_normal_blender, tangent_blender, energy
 enclosure_lights = []  # (pos_blender, energy_W, radius_m, rgb) for glazed lift hoistway, booth, & tunnel mouths
 CONTACT_BOXES = []  # Blender AABB (x0, x1, y0, y1, z0, z1) for local floor/wall contact AO refinement
 TIGHT_CONTACT_BOXES = []  # Tighter AABB around bench feet, trash bins, faregate plinths for 0.12 m vertex AO
+HANGING_SIGN_POS = []  # (x, z, y_bot) of every hanging sign so ceiling PA speakers & cameras stay >= 3.0 m clear
+CEILING_MEP_LEVELS = []  # deferred camera domes & PA speakers placed after all hanging signs are registered
 
 
 def add_contact(cx, cz, y, rx, rz, tight=False):
@@ -957,10 +959,11 @@ def build_poster(c, d, n, y0, h, idx):
     add_uv_panel(POSTER_MATS[idx % len(POSTER_MATS)], c, (n.x, n.y), y0, y1, w, off=0.007)
 
 
-def build_hanging_sign(c, u_axis, v_axis, half_thick, width, y_bot, ceil_y, mat_pos, mat_neg, is_led=False):
+def build_hanging_sign(c, u_axis, v_axis, half_thick, width, y_bot, ceil_y, mat_pos, mat_neg, is_led=False, skip_ceil_flange=False):
     """Build an authentic slim 4:1 hanging BART/Muni wayfinding or smoked-bezel LED arrival sign box
     with chamfered brushed-stainless/anodized casing, twin cylindrical conduit hanger rods, coupling
     collars, ceiling mounting escutcheon flanges, and crisp left-to-right UV0 sign faces."""
+    HANGING_SIGN_POS.append((c[0], c[1], y_bot))
     h = width * 0.25  # exact 4:1 landscape aspect ratio matching 2048x512 sign slices
     y_top = y_bot + h
     half_w = width * 0.5
@@ -973,8 +976,9 @@ def build_hanging_sign(c, u_axis, v_axis, half_thick, width, y_bot, ceil_y, mat_
     for e in (-1, 1):
         rc = (c[0] + v_axis[0] * e * rod_span, c[1] + v_axis[1] * e * rod_span)
         B.cylinder(M["steel"], rc[0], rc[1], y_top + 0.024, ceil_y, 0.014, 0.014, segs=6, cap_top=False, cap_bot=False)
-        B.cylinder(M["dark_panel"], rc[0], rc[1], y_top + 0.022, y_top + 0.052, 0.024, 0.020, segs=6, cap_top=True, cap_bot=False)
-        B.cylinder(M["steel"], rc[0], rc[1], ceil_y - 0.022, ceil_y, 0.048, 0.052, segs=8, cap_top=False, cap_bot=True)
+        B.cylinder(M["dark_panel"], rc[0], rc[1], y_top + 0.022, min(ceil_y, y_top + 0.052), 0.024, 0.020, segs=6, cap_top=True, cap_bot=False)
+        if not skip_ceil_flange:
+            B.cylinder(M["steel"], rc[0], rc[1], ceil_y - 0.022, ceil_y, 0.048, 0.052, segs=8, cap_top=False, cap_bot=True)
     # Upright left-to-right UV0 sign faces on +u_axis and/or -u_axis (zero mirroring on back faces!)
     face_off = half_thick + 0.009
     if mat_pos is not None:
@@ -1618,24 +1622,9 @@ for l in order:
                 sp_q = to_xz((us_p, sp_v))
                 B.cylinder(M["sprinkler_pipe"], sp_q[0], sp_q[1], sy - 0.085, sy - 0.01, 0.026, 0.028, segs=6, cap_top=True, cap_bot=True)
                 B.cylinder(M["steel"], sp_q[0], sp_q[1], sy - 0.125, sy - 0.085, 0.016, 0.024, segs=6, cap_top=False, cap_bot=True)
-    vc = (v0 + v1) / 2 + (0.0 if is_concourse else 1.5)
-    for k in range(int((u1 - u0 - 12.0) / 18.0)):
-        u_cam = u0 + 6.0 + 18.0 * (k + 0.5)
-        q = to_xz((u_cam, vc))
-        if inside(q, outline) and covered(crs, u_cam, vc):
-            # Sleek hemispherical smoked-glass ceiling security camera dome on cylindrical stem & flange
-            B.cylinder(M["steel"], q[0], q[1], ceil - BEAM_DEPTH - 0.018, ceil - BEAM_DEPTH + 0.01, 0.068, 0.072, segs=8, cap_top=False, cap_bot=True)
-            B.cylinder(M["steel"], q[0], q[1], sy - 0.02, ceil - BEAM_DEPTH - 0.018, 0.022, 0.022, segs=8, cap_top=False, cap_bot=False)
-            B.cylinder(M["housing"], q[0], q[1], sy - 0.065, sy - 0.015, 0.095, 0.082, segs=12, cap_top=True, cap_bot=True)
-            B.dome(M["dark_glass"], q[0], q[1], sy - 0.065, 0.082, 0.078, segs=12, rings=3, down=True)
-        # Ceiling-mounted transit PA speaker enclosure halfway between security cameras
-        u_pa = u_cam + 9.0
-        qp = to_xz((u_pa, vc))
-        if u_pa < u1 - 6.0 and inside(qp, outline) and covered(crs, u_pa, vc):
-            B.cylinder(M["steel"], qp[0], qp[1], sy - 0.01, ceil - BEAM_DEPTH + 0.01, 0.018, 0.018, segs=8, cap_top=False, cap_bot=False)
-            B.chamfer_box(M["housing"], qp, u, v, 0.14, 0.18, sy - 0.14, sy - 0.01, bevel=0.016, bot_bevel=0.014, top_bevel=0.010)
-            for sp_s in (-1, 1):
-                B.box(M["dark_panel"], (qp[0] + u[0] * sp_s * 0.142, qp[1] + u[1] * sp_s * 0.142), u, v, 0.006, 0.14, sy - 0.12, sy - 0.03)
+    # Defer ceiling security camera domes & PA speakers until after all hanging signs are placed so every
+    # fixture stays >= 3.0 m clear (in plan) of concourse faregate, ramp EXIT, and platform hanging signs.
+    CEILING_MEP_LEVELS.append((u0, u1, v0, v1, is_concourse, tuple(o), tuple(u), tuple(v), crs, ceil, sy))
 
 # --------------------------------------------------------------- ramps
 for r in L["ramps"]:
@@ -2290,6 +2279,11 @@ for r in L["ramps"]:
 # --------------------------------------------------------------- signs
 # Authentic 4:1 UV0 hanging BART/Muni wayfinding station-name signs & smoked-bezel dot-matrix LED train arrival
 # boards along every island platform, hung cleanly from the ceiling slab on twin stainless conduit rods.
+# - Muni (4.38 m headroom): LED arrival boards stack directly underneath each station-name sign in the SAME
+#   (u, v) plane with an 8 cm vertical gap & twin coupler tubes (zero parallax occlusion from any angle!).
+# - BART (3.30 m headroom, beam soffits at +2.745 m): station-name signs hang down platform centerline (v = pv)
+#   while LED arrival boards flank cleanly over BOTH track waiting lanes (v = pv +/- 2.75 m, 0.87 m lateral air
+#   gap to centerline sign, 100% below beams & >= 2.20 m head clearance — zero occlusion from any platform view!).
 SIGN_PITCH = 24.0
 for lv in L["levels"]:
     if lv["trackbed_y"] is None:
@@ -2297,31 +2291,68 @@ for lv in L["levels"]:
     fr = lv["frame"]
     o_, u_, v_ = fr["origin"], fr["u"], fr["v"]
     fl = rects(lv["floor"], fr)
+    ceil_r = rects(lv["ceiling"], fr)
     pu0, pu1 = min(r[0] for r in fl), max(r[1] for r in fl)
     pv = (min(r[2] for r in fl) + max(r[3] for r in fl)) / 2
-    bottom = lv["ceiling_y"] - BEAM_DEPTH - 0.50
+    half = (max(r[3] for r in fl) - min(r[2] for r in fl)) / 2
     is_bart = lv["level"] == min(levels)
     name_mat = M["sign_embarcadero_bart"] if is_bart else M["sign_embarcadero_muni"]
     led_mat = M["sign_led_bart"] if is_bart else M["sign_led_muni"]
+    beam_bot = lv["ceiling_y"] - BEAM_DEPTH
     for k in range(int((pu1 - pu0) / SIGN_PITCH)):
         uu = pu0 + SIGN_PITCH * (k + 0.5)
-        if not covered(fl, uu, pv) or not covered(rects(lv["ceiling"], fr), uu, pv):
-            continue
-        # Centerline double-sided 4:1 station-name sign (2.24 x 0.56 m) + slim smoked-bezel LED arrival board (1.76 x 0.44 m)
-        c_name = (o_[0] + uu * u_[0] + pv * v_[0], o_[1] + uu * u_[1] + pv * v_[1])
-        build_hanging_sign(c_name, u_, v_, 0.038, 2.24, bottom, lv["ceiling_y"], name_mat, name_mat, is_led=False)
-        c_led = (o_[0] + (uu + 1.15) * u_[0] + pv * v_[0], o_[1] + (uu + 1.15) * u_[1] + pv * v_[1])
-        if covered(rects(lv["ceiling"], fr), uu + 1.15, pv):
-            build_hanging_sign(c_led, u_, v_, 0.042, 1.76, bottom - 0.10, lv["ceiling_y"], led_mat, led_mat, is_led=True)
-        # Track-side 4:1 platform name sign (2.08 x 0.52 m) + LED arrival board (1.60 x 0.40 m) halfway to next pair
-        half = (max(r[3] for r in fl) - min(r[2] for r in fl)) / 2
-        ue, ve = uu + SIGN_PITCH / 2, pv + (half - 1.8) * (1 if k % 2 else -1)
-        if covered(fl, ue, ve) and covered(rects(lv["ceiling"], fr), ue, ve):
-            c = (o_[0] + ue * u_[0] + ve * v_[0], o_[1] + ue * u_[1] + ve * v_[1])
-            build_hanging_sign(c, u_, v_, 0.038, 2.08, bottom, lv["ceiling_y"], name_mat, name_mat, is_led=False)
-            cb = (c[0] + u_[0] * 1.2, c[1] + u_[1] * 1.2)
-            if covered(rects(lv["ceiling"], fr), ue + 1.2, ve):
-                build_hanging_sign(cb, u_, v_, 0.042, 1.60, bottom - 0.12, lv["ceiling_y"], led_mat, led_mat, is_led=True)
+        if is_bart:
+            # Centerline 4:1 station-name sign (2.08 x 0.52 m, y = floor + [2.20..2.72 m], clear of beam soffit)
+            name_bot = beam_bot - 0.55
+            led_bot = beam_bot - 0.48
+            if covered(fl, uu, pv) and covered(ceil_r, uu, pv):
+                c_name = (o_[0] + uu * u_[0] + pv * v_[0], o_[1] + uu * u_[1] + pv * v_[1])
+                build_hanging_sign(c_name, u_, v_, 0.038, 2.08, name_bot, lv["ceiling_y"], name_mat, name_mat, is_led=False)
+            # Flanking track-lane 4:1 LED arrival boards (1.68 x 0.42 m) at BOTH uu and uu + SIGN_PITCH / 2
+            for u_led in (uu, uu + SIGN_PITCH / 2):
+                for side_v in (-1, 1):
+                    v_led = pv + side_v * min(2.75, half - 2.15)
+                    if covered(fl, u_led, v_led) and covered(ceil_r, u_led, v_led):
+                        c_led = (o_[0] + u_led * u_[0] + v_led * v_[0], o_[1] + u_led * u_[1] + v_led * v_[1])
+                        build_hanging_sign(c_led, u_, v_, 0.042, 1.68, led_bot, lv["ceiling_y"], led_mat, led_mat, is_led=True)
+        else:
+            # Muni: generous 3.83 m beam soffit allows exact same-plane vertical stacking (name on top, LED below)
+            if covered(fl, uu, pv) and covered(ceil_r, uu, pv):
+                c_name = (o_[0] + uu * u_[0] + pv * v_[0], o_[1] + uu * u_[1] + pv * v_[1])
+                name_bot = beam_bot - 0.64  # y = floor + [3.19..3.71 m]
+                led_bot = name_bot - 0.08 - 0.42  # y = floor + [2.69..3.11 m]
+                build_hanging_sign(c_name, u_, v_, 0.038, 2.08, name_bot, lv["ceiling_y"], name_mat, name_mat, is_led=False)
+                build_hanging_sign(c_name, u_, v_, 0.042, 1.68, led_bot, name_bot - 0.024, led_mat, led_mat, is_led=True, skip_ceil_flange=True)
+            ue, ve = uu + SIGN_PITCH / 2, pv + (half - 1.8) * (1 if k % 2 else -1)
+            if covered(fl, ue, ve) and covered(ceil_r, ue, ve):
+                c = (o_[0] + ue * u_[0] + ve * v_[0], o_[1] + ue * u_[1] + ve * v_[1])
+                name_bot = beam_bot - 0.60  # y = floor + [3.23..3.71 m]
+                led_bot = name_bot - 0.08 - 0.40  # y = floor + [2.75..3.15 m]
+                build_hanging_sign(c, u_, v_, 0.038, 1.92, name_bot, lv["ceiling_y"], name_mat, name_mat, is_led=False)
+                build_hanging_sign(c, u_, v_, 0.042, 1.60, led_bot, name_bot - 0.024, led_mat, led_mat, is_led=True, skip_ceil_flange=True)
+
+# Ceiling security camera domes & PA speakers (deferred until after all signs so every fixture stays >= 3.0 m clear)
+def clear_of_signs(p, y_ref, min_dist=3.0):
+    d2 = min_dist * min_dist
+    return all((p[0] - sx) ** 2 + (p[1] - sz) ** 2 >= d2 or abs(y_ref - syb) > 1.8 for sx, sz, syb in HANGING_SIGN_POS)
+
+for u0, u1, v0, v1, is_concourse, o_m, u_m, v_m, crs, ceil, sy in CEILING_MEP_LEVELS:
+    vc = (v0 + v1) / 2 + (0.0 if is_concourse else 1.5)
+    for k in range(int((u1 - u0 - 12.0) / 18.0)):
+        u_cam = u0 + 6.0 + 18.0 * (k + 0.5)
+        q = (o_m[0] + u_cam * u_m[0] + vc * v_m[0], o_m[1] + u_cam * u_m[1] + vc * v_m[1])
+        if inside(q, outline) and covered(crs, u_cam, vc) and clear_of_signs(q, sy):
+            B.cylinder(M["steel"], q[0], q[1], ceil - BEAM_DEPTH - 0.018, ceil - BEAM_DEPTH + 0.01, 0.068, 0.072, segs=8, cap_top=False, cap_bot=True)
+            B.cylinder(M["steel"], q[0], q[1], sy - 0.02, ceil - BEAM_DEPTH - 0.018, 0.022, 0.022, segs=8, cap_top=False, cap_bot=False)
+            B.cylinder(M["housing"], q[0], q[1], sy - 0.065, sy - 0.015, 0.095, 0.082, segs=12, cap_top=True, cap_bot=True)
+            B.dome(M["dark_glass"], q[0], q[1], sy - 0.065, 0.082, 0.078, segs=12, rings=3, down=True)
+        u_pa = u_cam + 9.0
+        qp = (o_m[0] + u_pa * u_m[0] + vc * v_m[0], o_m[1] + u_pa * u_m[1] + vc * v_m[1])
+        if u_pa < u1 - 6.0 and inside(qp, outline) and covered(crs, u_pa, vc) and clear_of_signs(qp, sy):
+            B.cylinder(M["steel"], qp[0], qp[1], sy - 0.01, ceil - BEAM_DEPTH + 0.01, 0.018, 0.018, segs=8, cap_top=False, cap_bot=False)
+            B.chamfer_box(M["housing"], qp, u_m, v_m, 0.14, 0.18, sy - 0.14, sy - 0.01, bevel=0.016, bot_bevel=0.014, top_bevel=0.010)
+            for sp_s in (-1, 1):
+                B.box(M["dark_panel"], (qp[0] + u_m[0] * sp_s * 0.142, qp[1] + u_m[1] * sp_s * 0.142), u_m, v_m, 0.006, 0.14, sy - 0.12, sy - 0.03)
 
 B.emit()
 
