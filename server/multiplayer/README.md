@@ -31,6 +31,14 @@ The messages and the rules both ends share are in `waterfront/multiplayer/protoc
 
 `pnpm test:multiplayer` runs the server tests. The client tests run with `pnpm test:waterfront`.
 
+## Who is online
+
+Every open game (not only those in a room) keeps one more socket, to `/mp/online` (`online.mjs`; client
+`waterfront/multiplayer/online.mjs`). It says where the car is every 3 seconds and gets back everyone
+else's place, which the L map and the minimap draw as blue arrows (`online-store.mjs`). On Cloudflare
+this is one Durable Object, `Online`, whose sockets use the Hibernation API: it is billed only while it
+answers, and a player costs about one request a minute (20 incoming messages count as one).
+
 ## Production
 
 The `Multiplayer rooms` workflow (`.github/workflows/multiplayer-cloudflare.yml`) tests the server and

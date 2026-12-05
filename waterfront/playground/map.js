@@ -8,6 +8,7 @@ import { MapAtlas } from '../../src/ui/map-atlas.ts';
 import coastSites from '../landscape/surfaces.json' with { type: 'json' };
 import fortMason from '../landscape/fort-mason/surfaces.json' with { type: 'json' };
 import { metres } from './waypoint.mjs';
+import { ONLINE_INK, onlineCount, onlineDrivers } from '../multiplayer/online-store.mjs';
 
 export const MAP_INK = Object.freeze({
   water: '#1c3347', shallows: '#223d54', land: '#39414a', block: '#4a545e', blockEdge: '#2f363e', park: '#3d5a41', sand: '#6d6a52', wetland: '#2f5560',
@@ -389,6 +390,34 @@ export function createCityMap(opts) {
       }
     }
 
+    // everyone else with the game open (multiplayer/online-store.mjs): a blue arrow each, named where there is room
+    const others = onlineDrivers();
+    for (const o of others) {
+      const [px, py] = toScreen(o.x, o.z);
+      if (px < -20 || py < -20 || px > W + 20 || py > H + 20) continue;
+      ink.save(); ink.translate(px, py); ink.rotate(o.heading ?? 0);
+      ink.beginPath(); ink.moveTo(0, -9); ink.lineTo(6.5, 7); ink.lineTo(0, 3.5); ink.lineTo(-6.5, 7); ink.closePath();
+      ink.fillStyle = ONLINE_INK; ink.strokeStyle = '#0d1a22'; ink.lineWidth = 2; ink.stroke(); ink.fill();
+      ink.restore();
+      if (others.length <= 40 || k > 0.3) {
+        ink.font = '700 11px system-ui,sans-serif';
+        const w = ink.measureText(o.name).width;
+        if (clear(px, py - 17, w + 8, 14)) {
+          placed.push([px, py - 17, w + 8, 14]);
+          ink.textAlign = 'center'; ink.textBaseline = 'middle'; ink.lineWidth = 3; ink.strokeStyle = 'rgba(10,16,22,.9)';
+          ink.strokeText(o.name, px, py - 17); ink.fillStyle = '#c9ecff'; ink.fillText(o.name, px, py - 17);
+        }
+      }
+    }
+    const count = onlineCount();
+    if (count > 1) {
+      ink.font = '700 12px system-ui,sans-serif'; ink.textAlign = 'right'; ink.textBaseline = 'middle';
+      const text = count + ' drivers online', w = ink.measureText(text).width;
+      ink.fillStyle = 'rgba(13,18,23,.82)'; ink.beginPath(); ink.roundRect(W - 30 - w, 62, w + 24, 22, 11); ink.fill();
+      ink.beginPath(); ink.arc(W - 22 - w, 73, 4, 0, Math.PI * 2); ink.fillStyle = ONLINE_INK; ink.fill();
+      ink.fillStyle = '#eef2f5'; ink.fillText(text, W - 14, 73);
+    }
+
     // the player: an arrow that turns with the car, in a soft halo
     const me = opts.player();
     if (me) {
@@ -488,6 +517,7 @@ export function createCityMap(opts) {
     const key = (draw, text) => { const c = el('canvas'), i = el('i', {}, c); c.width = c.height = 44; c.style.width = c.style.height = '22px'; const k2 = c.getContext('2d'); k2.translate(22, 22); draw(k2); legend.append(el('div', { className: 'key' }, i, text)); };
     key((c) => { c.beginPath(); c.moveTo(0, -16); c.lineTo(11, 12); c.lineTo(0, 6); c.lineTo(-11, 12); c.closePath(); c.fillStyle = '#fff'; c.fill(); }, 'You');
     key((c) => { c.beginPath(); c.arc(0, 0, 11, 0, Math.PI * 2); c.fillStyle = MAP_INK.route; c.fill(); c.lineWidth = 4; c.strokeStyle = '#fff'; c.stroke(); }, 'Waypoint');
+    key((c) => { c.beginPath(); c.moveTo(0, -14); c.lineTo(10, 11); c.lineTo(0, 5); c.lineTo(-10, 11); c.closePath(); c.fillStyle = ONLINE_INK; c.fill(); }, 'Other drivers online');
     key((c) => { c.scale(15, 15); c.fillStyle = '#ffe9a8'; ICONS.landmark(c); }, 'Landmark');
     key((c) => { c.beginPath(); c.arc(0, 0, 12, 0, Math.PI * 2); c.fillStyle = '#39414a'; c.fill(); c.lineWidth = 5; c.strokeStyle = MEDAL.gold; c.stroke(); }, 'Medal won');
     side.append(el('h3', { textContent: 'Legend' }), legend, selBox);

@@ -140,3 +140,38 @@ test('a room is one room however slowly its drivers say hello', async (t) => {
   assert.equal((await b.next((m) => m.t === 'welcome')).players.length, 2);
   a.ws.close(); b.ws.close();
 });
+
+test('who is online: two open games see each other on the map without a room, and a stranger site is refused', async (t) => {
+  const running = await startServer({ port: 0 });
+  t.after(() => running.close());
+  const ana = await (await fetch(running.url + '/mp/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json();
+  await fetch(running.url + '/mp/me', { method: 'PATCH', headers: { authorization: 'Bearer ' + ana.token, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Ana' }) });
+  const open = (headers) => {
+    const ws = new WebSocket(running.ws + '/mp/online', headers ? { headers } : undefined);
+    const got = [];
+    ws.on('message', (d) => got.push(JSON.parse(d.toString())));
+    return { ws, got, opened: new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject); }), send: (m) => ws.send(JSON.stringify(m)) };
+  };
+  const wait = async (fn) => { for (let i = 0; i < 100; i++) { const v = fn(); if (v) return v; await new Promise((r) => setTimeout(r, 20)); } throw Error('timed out'); };
+  const a = open(), b = open();
+  await Promise.all([a.opened, b.opened]);
+  a.send({ t: 'hello', v: 1, session: ana.token });
+  b.send({ t: 'hello', v: 1 });
+  await wait(() => running.online.size === 2 && [...running.online.values()].every(Boolean));
+  a.send({ t: 'at', x: 100.4, z: -200, h: 1.5 });
+  await wait(() => a.got.length);
+  b.send({ t: 'at', x: 0, z: 0, h: 0 });
+  const seen = await wait(() => b.got.find((m) => m.t === 'online'));
+  assert.deepEqual(seen.list.map(([, name, x, z, h]) => [name, x, z, h]), [['Ana', 100, -200, 1.5]]);
+  assert.equal(seen.count, 2);
+  b.send({ t: 'at', x: 1, z: 1, h: 0 });
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(b.got.length, 1, 'a second place within a second is not answered');
+  b.ws.close();
+  await wait(() => running.online.size === 1);
+
+  const stranger = new WebSocket(running.ws + '/mp/online', { headers: { origin: 'https://example.org' } });
+  const refused = await new Promise((resolve) => { stranger.once('error', () => resolve(true)); stranger.once('open', () => resolve(false)); });
+  assert.ok(refused);
+  a.ws.close();
+});

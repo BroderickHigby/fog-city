@@ -12,6 +12,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { createApp, originAllowed } from '../app.mjs';
 import { createDirectory } from '../directory.mjs';
+import { onlineMessage } from '../online.mjs';
 import { createRoom } from '../room.mjs';
 import { seatConnection } from '../seat.mjs';
 import { CODE_RULE } from '../../../waterfront/multiplayer/protocol.mjs';
@@ -76,9 +77,38 @@ export class Room extends DurableObject {
   }
 }
 
+// Who is online (../online.mjs): one object for every open game. The sockets hibernate between messages
+// (the WebSocket Hibernation API), so the object is billed only while it answers; each socket's entry
+// lives in its attachment, which survives hibernation.
+export class Online extends DurableObject {
+  async fetch(request) {
+    if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') return new Response('Expected a WebSocket', { status: 426 });
+    const pair = new WebSocketPair();
+    this.ctx.acceptWebSocket(pair[1]);
+    return new Response(null, { status: 101, webSocket: pair[0] });
+  }
+  async webSocketMessage(ws, text) {
+    if (typeof text !== 'string') { ws.close(4007, 'text only'); return; }
+    try {
+      const reply = await onlineMessage({ text, me: ws.deserializeAttachment() ?? null, save: (e) => ws.serializeAttachment(e),
+        entries: () => this.ctx.getWebSockets().map((s) => s.deserializeAttachment()).filter(Boolean),
+        verify: (token) => directoryOf(this.env).verify(token),
+        newId: () => crypto.getRandomValues(new Uint32Array(1))[0], now: Date.now });
+      if (reply) ws.send(reply);
+    } catch (error) { ws.close(error.code ?? 4007, error.reason ?? 'bad message'); }
+  }
+  webSocketClose(ws, code) { try { ws.close(code === 1005 ? 1000 : code, 'bye'); } catch { /* closed */ } }
+  webSocketError() { /* the socket is gone; its entry goes with it */ }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === '/mp/online') {
+      const origin = request.headers.get('origin');
+      if (origin && origin !== url.origin && !originAllowed(origin, origins(env))) return new Response('Forbidden', { status: 403 });
+      return env.ONLINE.get(env.ONLINE.idFromName('everyone')).fetch(request);
+    }
     if (url.pathname.startsWith('/mp/room/')) {
       const code = url.pathname.slice('/mp/room/'.length);
       const origin = request.headers.get('origin');

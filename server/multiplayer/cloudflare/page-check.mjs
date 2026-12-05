@@ -47,6 +47,27 @@ try {
   log('the page is in room', code, 'as', first.account?.name);
 
   const car = await page.evaluate(() => window.__waterfront.info().car);
+
+  // who is online: a driver with the game open and no room shows on the page's map, and the page's car on theirs
+  const watcher = new WebSocket(site.replace(/^http/, 'ws') + '/mp/online'), heard = [];
+  watcher.addEventListener('message', (event) => heard.push(JSON.parse(event.data)));
+  await new Promise((resolve, reject) => { watcher.addEventListener('open', resolve, { once: true }); watcher.addEventListener('error', () => reject(Error('online socket refused')), { once: true }); });
+  watcher.send(JSON.stringify({ t: 'hello', v: 1 }));
+  const beat = setInterval(() => watcher.send(JSON.stringify({ t: 'at', x: car.x + 60, z: car.z - 40, h: 1 })), 3000);
+  try {
+    await page.waitForFunction(() => globalThis.__fogMultiplayer.info().online.count >= 2, null, { timeout: 120_000 });
+    for (let i = 0; i < 60 && !heard.some((m) => m.t === 'online' && m.list.some((e) => Math.hypot(e[2] - car.x, e[3] - car.z) < 80)); i++) await new Promise((r) => setTimeout(r, 1000));
+    assert.ok(heard.some((m) => m.t === 'online' && m.list.some((e) => Math.hypot(e[2] - car.x, e[3] - car.z) < 80)), "the page's car is on the others' map");
+    log('who is online: the page sees', (await mp()).online.count, 'drivers, and is seen');
+    if (shots) {
+      await page.keyboard.press('l');
+      await page.waitForFunction(() => document.querySelector('#pg-map') && !document.querySelector('#pg-map').hidden, null, { timeout: 60_000 }).catch(() => {});
+      await page.waitForTimeout(3000);
+      await page.screenshot({ path: path.join(shots, 'online-map.png') });
+      await page.keyboard.press('l');
+    }
+  } finally { clearInterval(beat); watcher.close(); }
+
   bot = await startBot({ base: site, room: code, x: car.x, z: car.z - 30, y: car.y, radius: 7, speed: 5, name: 'Check-Driver', finishAfterMs: 20_000, log: (line) => log('second driver:', line) });
   await page.waitForFunction(() => { const i = globalThis.__fogMultiplayer.info(); return i.room?.players.length === 2 && i.cars.some((c) => c.loaded && c.shown); }, null, { timeout: 240_000 });
   const seen = await mp();

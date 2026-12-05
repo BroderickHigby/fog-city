@@ -7,6 +7,7 @@ import { WebSocketServer } from 'ws';
 import { createApp, originAllowed } from './app.mjs';
 import { createDirectory, memoryKv } from './directory.mjs';
 import { createRoom } from './room.mjs';
+import { onlineMessage } from './online.mjs';
 import { seatConnection } from './seat.mjs';
 import { CODE_RULE, MP } from '../../waterfront/multiplayer/protocol.mjs';
 
@@ -49,7 +50,30 @@ export function startServer({ port = Number(process.env.MP_PORT ?? 8790), host =
     res.end(response.body ? Buffer.from(await response.arrayBuffer()) : undefined);
   });
   const sockets = new WebSocketServer({ noServer: true, maxPayload: MP.maxBytes });
+  // who is online (online.mjs): every open game, one socket each
+  const online = new Map();
+  let onlineIds = 0;
+  function onlineSocket(ws) {
+    const key = {};
+    ws.on('message', async (data, binary) => {
+      if (binary) { ws.close(4007, 'text only'); return; }
+      try {
+        const reply = await onlineMessage({ text: data.toString(), me: online.get(key) ?? null, save: (e) => online.set(key, e), entries: () => [...online.values()],
+          verify: (token) => directory.verify(token), newId: () => ++onlineIds, now });
+        if (reply) ws.send(reply);
+      } catch (error) { ws.close(error.code ?? 4007, error.reason ?? 'bad message'); }
+    });
+    const gone = () => online.delete(key);
+    ws.on('close', gone);
+    ws.on('error', gone);
+  }
   server.on('upgrade', (req, socket, head) => {
+    if (new URL(req.url, 'http://x').pathname === '/mp/online') {
+      const origin = req.headers.origin;
+      if (origin && !originAllowed(origin, origins)) { socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); socket.destroy(); return; }
+      sockets.handleUpgrade(req, socket, head, onlineSocket);
+      return;
+    }
     const code = /^\/mp\/room\/([A-Z0-9]+)$/.exec(new URL(req.url, 'http://x').pathname)?.[1];
     const origin = req.headers.origin;
     // (a page on another site cannot open a room socket; a program with no Origin, such as a test, can)
@@ -66,7 +90,7 @@ export function startServer({ port = Number(process.env.MP_PORT ?? 8790), host =
     });
   });
   return new Promise((resolve) => server.listen(port, host, () => resolve({
-    server, directory, rooms, url: `http://${host}:${server.address().port}`, ws: `ws://${host}:${server.address().port}`,
+    server, directory, rooms, online, url: `http://${host}:${server.address().port}`, ws: `ws://${host}:${server.address().port}`,
     async close() { clearInterval(timer); for (const ws of sockets.clients) ws.terminate(); server.closeAllConnections?.(); await new Promise((r) => server.close(r)); },
   })));
 }
