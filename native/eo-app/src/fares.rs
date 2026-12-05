@@ -372,12 +372,21 @@ impl GameMode for Fares {
             FIND => {
                 if self.trip.is_some() || self.asked.is_some() {
                     self.cancel();
+                } else if let Some(why) = ctx.busy {
+                    // (another mode is busy: a race, Drive there)
+                    self.say(format!("Not now: {why}"), 3.0);
                 } else {
                     self.ask(ctx);
                 }
                 true
             }
             RIDE_ALONG => {
+                if !self.ride_along
+                    && let Some(why) = ctx.busy
+                {
+                    self.say(format!("Not now: {why}"), 3.0);
+                    return true;
+                }
                 self.ride_along = !self.ride_along;
                 if self.ride_along {
                     if Self::cab(ctx).is_none() {
@@ -396,6 +405,16 @@ impl GameMode for Fares {
                 true
             }
             _ => false,
+        }
+    }
+
+    fn busy(&self) -> Option<&'static str> {
+        if self.ride_along {
+            Some("Ride Along is driving the cab (I)")
+        } else if self.trip.is_some() || self.asked.is_some() {
+            Some("you have a fare on (U cancels)")
+        } else {
+            None
         }
     }
 
@@ -469,6 +488,7 @@ impl GameMode for Fares {
             && self.trip.is_none()
             && self.asked.is_none()
             && self.book_at.is_some_and(|t| self.clock >= t)
+            && ctx.busy.is_none()
         {
             self.book_at = None;
             self.ask(ctx);
