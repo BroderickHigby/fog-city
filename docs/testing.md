@@ -484,6 +484,7 @@ Main's branch protection requires one status, `tests-passed`. Two things post it
 one unblocks a merge:
 
 - GitHub: the `CI gate` job in `.github/workflows/ci.yml`, after every CI job passes.
-- Broderick's Mac, when it is on: `.github/scripts/mac-checks.sh <PR number>` runs the same
-  suites on a clean worktree of the PR's head commit and posts the status only if all pass
-  (his rule, 2026-12-04). Never post `tests-passed` by hand or after a partial run.
+- Broderick's Mac, when it is on (his rule, 2026-12-04): `.github/scripts/mac-checks.sh <PR number>`
+  runs the same suites on a clean worktree of the PR's head commit and records a pass; then
+  `.github/scripts/mac-checks.sh --post <PR number>` posts the status, and only if the PR's
+  current head is the commit that passed. Never post `tests-passed` by hand or after a partial run.
