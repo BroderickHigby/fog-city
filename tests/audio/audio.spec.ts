@@ -32,33 +32,42 @@ async function bootGame(page: Page, errors: string[]): Promise<void> {
   expect(errors).toEqual([]);
 }
 
-/** Steer the car with held keys until it is within `radius` m of `to`, then brake. */
+/**
+ * Drive the car until it is within `radius` m of `to`, then brake to a stop. The throttle key is a real
+ * key press (the car must pick up speed from it); the steering after that runs on the sim's own steps
+ * with the game paused, so a slow software-GL runner drives the same line as a fast machine. (Held keys
+ * over wall-clock time left the car 56 m short after 150 s on CI, Dec 4.)
+ */
 async function driveTo(page: Page, to: { x: number; z: number }, radius: number): Promise<void> {
-  const held = new Set<string>();
-  const hold = async (key: string, on: boolean): Promise<void> => {
-    if (on && !held.has(key)) { await page.keyboard.down(key); held.add(key); }
-    if (!on && held.has(key)) { await page.keyboard.up(key); held.delete(key); }
-  };
-  const deadline = Date.now() + 150_000;
+  await page.keyboard.down("KeyW");
   try {
-    for (;;) {
-      const car = await page.evaluate(() => window.__fogcity!.state().players.p1!.car);
-      const dx = to.x - car.x, dz = to.z - car.z, d = Math.hypot(dx, dz);
-      if (d < radius) break;
-      if (Date.now() > deadline) throw new Error(`still ${d.toFixed(1)} m from the plaza`);
-      const bearing = Math.atan2(dx, -dz);
-      const off = Math.atan2(Math.sin(bearing - car.heading), Math.cos(bearing - car.heading));
-      await hold("KeyW", true);
-      await hold("KeyD", off > 0.15);
-      await hold("KeyA", off < -0.15);
-      await page.waitForTimeout(150);
-    }
+    await expect.poll(async () => page.evaluate(() => window.__fogcity!.state().players.p1!.car.speed), { timeout: 30_000 }).toBeGreaterThan(1);
   } finally {
-    for (const key of [...held]) await hold(key, false);
+    await page.keyboard.up("KeyW");
   }
-  await page.keyboard.down("Space");
+  const left = await page.evaluate(({ to, radius }) => {
+    const h = window.__fogcity!;
+    const car = () => h.state().players.p1!.car;
+    h.pause();
+    try {
+      // At most two minutes of game time, three ticks at a time.
+      for (let t = 0; t < 60 * 120; t += 3) {
+        const c = car(), dx = to.x - c.x, dz = to.z - c.z, d = Math.hypot(dx, dz);
+        if (d < radius) {
+          for (let i = 0; i < 200 && Math.abs(car().speed) >= 0.5; i++) h.stepN(3, { throttle: 0, steer: 0, brake: 1, actions: 0 });
+          return d;
+        }
+        const bearing = Math.atan2(dx, -dz);
+        const off = Math.atan2(Math.sin(bearing - c.heading), Math.cos(bearing - c.heading));
+        h.stepN(3, { throttle: 1, steer: off > 0.15 ? 1 : off < -0.15 ? -1 : 0, brake: 0, actions: 0 });
+      }
+      return Math.hypot(to.x - car().x, to.z - car().z);
+    } finally {
+      h.resume();
+    }
+  }, { to, radius });
+  expect(left, "metres from the plaza after two minutes of driving").toBeLessThan(radius);
   await expect.poll(async () => page.evaluate(() => Math.abs(window.__fogcity!.state().players.p1!.car.speed)), { timeout: 30_000 }).toBeLessThan(1);
-  await page.keyboard.up("Space");
 }
 
 test.use({ viewport: { width: 960, height: 540 } });
@@ -83,7 +92,18 @@ test("real controls play Hot Desk with subtitles, contextual music, the car radi
   const subtitles = page.locator(".fc-subtitles");
   await expect(subtitles).toBeVisible({ timeout: 120_000 });
   await expect(subtitles).toContainText("Your cofounder:");
-  await expect(subtitles).toContainText(/welcome to sf!!|bad robots look exactly/);
+  // The subtitle shows the opening line cue by cue, so by the time this reads it the cue may be any part
+  // of the line: check the line id and that the text shown is a piece of that line's own text.
+  // (one read of both, so the line id and the text come from the same cue; that read must be an opening cue)
+  const readCue = () => subtitles.evaluate((el) => ({ line: el.getAttribute("data-line") ?? "", text: el.textContent ?? "" }));
+  let cue = await readCue();
+  await expect.poll(async () => (cue = await readCue()).line, { timeout: 30_000 }).toMatch(/^hot-desk\.arrive\.line[01]$/);
+  const lineIndex = Number(cue.line.slice(-1));
+  const hotDesk = JSON.parse(readFileSync(join(ROOT, "content/missions/hot-desk.json"), "utf8")) as { steps: { id: string; lines?: { text: string }[] }[] };
+  const opening = hotDesk.steps.find((s) => s.id === "arrive")!.lines![lineIndex]!.text;
+  const shown = cue.text.replace(/^\s*Your cofounder:\s*/, "").trim();
+  expect(shown.length).toBeGreaterThan(0);
+  expect(opening).toContain(shown);
   expect((await audio(page)).subtitle?.mode).toBe("text");
   await page.screenshot({ path: "test-results/audio-subtitles.png" });
 
@@ -147,7 +167,9 @@ test("real controls play Hot Desk with subtitles, contextual music, the car radi
   const hornsBefore = (await audio(page)).effectsPlayed.horn ?? 0;
   await page.keyboard.press("KeyH");
   await expect.poll(async () => (await audio(page)).effectsPlayed.horn ?? 0, { timeout: 30_000 }).toBe(hornsBefore + 1);
-  await driveTo(page, PLAZA, 30);
+  // The arrive step triggers within 40 m of the plaza (content/missions/hot-desk.json radiusM); stop well
+  // inside it. (30 m left a car that came to rest against the plaza's edge at 30.0 m driving on: CI, Dec 4.)
+  await driveTo(page, PLAZA, 34);
   await expect.poll(async () => mission(page), { timeout: 120_000 }).not.toBe("hot-desk:arrive");
 
   // The voiced line plays as voice: no subtitle (they are off), and the music ducks under it.

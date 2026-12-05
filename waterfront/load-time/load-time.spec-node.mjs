@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { assetKey, distanceTo, inReach, makeClassifier } from './policy.mjs';
-import { LEVELS, qualityLevel } from './quality.js';
+import { LEVELS, qualityLevel, qualitySource } from './quality.js';
 
 const policy = JSON.parse(readFileSync(new URL('./policy.json', import.meta.url), 'utf8'));
 const { classify, placesFor } = makeClassifier(policy, { base: 'http://127.0.0.1:4173/' });
@@ -65,4 +65,51 @@ test('after the menu: the spawn landmark comes first, the fleet next, far landma
   assert.ok(at('models/ferry-building.glb') < at('models/waterfront-fleet/sedan.lod0.glb'));
   assert.ok(at('models/waterfront-fleet/sedan.lod0.glb') < at('models/de-young.glb'));
   assert.ok(Number.isFinite(at('models/golden-gate-span.glb')), 'every landmark of content/landmarks.json has a place');
+});
+
+test('the gate holds only heavy files it can name: page-made URLs, scripts, audio and unknown files are never district-held', () => {
+  for (const url of ['blob:http://127.0.0.1:4173/0c1f-22', 'data:image/png;base64,AAAA', city('audio/engine-loop.ogg'), 'http://127.0.0.1:4173/assets/index-B4Jq80Up.js', city('tiles/sf/boundary.json')]) {
+    assert.equal(classify(url), 'start', url);
+  }
+  // (a heavy file the policy has never seen waits for the menu, not for a district)
+  assert.equal(classify(city('models/not-in-the-policy.glb')), 'ready');
+  assert.equal(placesFor('models/not-in-the-policy.glb'), null);
+  assert.equal(distanceTo(null, { x: 0, y: 0, z: 0 }), Infinity);
+});
+
+test('district loading follows the policy: a kit file is never held for a district, and a hashed build name finds its place only when one file has that name', () => {
+  const p = { start: ['^tiles/'], places: { 'models/pier/shed.glb': { r: 500, p: [[100, 0]] }, 'models/street/bench.glb': { r: 500, p: [[100, 0]] },
+    'a/sign.glb': { r: 600, p: [[0, 0]] }, 'b/sign.glb': { r: 600, p: [[900, 0]] } }, seen: { 'models/tower.glb': [[0, 0], [300, 400]] }, soon: { '^models/fleet/.*\\.lod0\\.glb$': 250 } };
+  const r = makeClassifier(p, { base: 'http://h/' });
+  assert.equal(r.classify('http://h/city-assets/models/pier/shed.glb'), 'near');
+  assert.equal(r.classify('http://h/city-assets/models/street/bench.glb'), 'ready', 'a street kit loads by its own layer');
+  assert.equal(r.classify('http://h/city-assets/tiles/sf/t-1_-1.glb'), 'start');
+  assert.equal(r.classify('http://h/assets/shed-B4Jq80Up.glb'), 'near', 'the built name of a district file');
+  assert.equal(r.classify('http://h/assets/sign-B4Jq80Up.glb'), 'ready', 'two files share the name: not held for either place');
+  // (a landmark seen from far has places but no radius: fetched after the menu, nearest first)
+  assert.equal(r.classify('http://h/city-assets/models/tower.glb'), 'ready');
+  assert.equal(distanceTo(r.placesFor('models/tower.glb'), { x: 300, y: 0, z: 0 }), 300);
+  assert.equal(distanceTo(r.placesFor('models/tower.glb'), { x: 300, y: 0, z: 390 }), 10);
+  assert.equal(distanceTo(r.placesFor('models/fleet/sedan.lod0.glb'), { x: 9000, y: 0, z: 9000 }), 250, 'a file with no one place stands a set distance away');
+  // with ?hold= only the named files are held; the rest start at once
+  const only = makeClassifier(p, { base: 'http://h/', holdOnly: /pier/ });
+  assert.equal(only.classify('http://h/city-assets/models/pier/shed.glb'), 'near');
+  assert.equal(only.classify('http://h/city-assets/models/tower.glb'), 'start');
+});
+
+test('the saved menu choice beats the GPU class and the frame-rate watch; the address flag beats the saved choice', () => {
+  const store = new Map([['fogcity.quality', 'low'], ['fogcity.quality.auto', 'medium']]);
+  globalThis.window = {}; globalThis.localStorage = { getItem: (k) => store.get(k) ?? null };
+  try {
+    assert.equal(qualityLevel('', 'NVIDIA GeForce RTX 4070'), 'low');
+    assert.equal(qualitySource(''), 'saved');
+    assert.equal(qualityLevel('?quality=high', 'NVIDIA GeForce RTX 4070'), 'high');
+    assert.equal(qualitySource('?quality=high'), 'flag');
+    assert.equal(qualitySource('?quality=cinema'), 'flag');
+    store.set('fogcity.quality', 'ultra'); // (a value from another build: ignored)
+    assert.equal(qualityLevel('', 'NVIDIA GeForce RTX 4070'), 'medium', 'then the watch\'s lowered level');
+    assert.equal(qualitySource('?quality=ultra'), 'auto');
+    globalThis.localStorage = { getItem: () => { throw new Error('blocked'); } }; // (storage refused: the game still starts)
+    assert.equal(qualityLevel('', 'NVIDIA GeForce RTX 4070'), 'high');
+  } finally { delete globalThis.window; delete globalThis.localStorage; }
 });

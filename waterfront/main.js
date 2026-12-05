@@ -17,6 +17,7 @@ import { bindStartMenu, fillControlGuide } from './start-menu.js';
 import { startAudioContext } from './audio-start.mjs';
 import { attachMenuClean } from './menu-clean/index.js';
 import { cityStarts, neighborhoodStart, createCityDispatch } from './city-dispatch.mjs';
+import { createFareClearways, kerbFree, boxDistance, UNPLANNED_STOP_M } from './fare-kerb.mjs';
 import { makeBallparkRoute, makeRoute } from './route.mjs';
 import { drivingRule } from './intersections.mjs';
 import { secondsToGreen, signalAspect } from '../src/sim/traffic-signals.ts';
@@ -47,7 +48,7 @@ import { stepCurb, wheelSupports, restingSuspension } from './suspension.mjs';
 import { createCab, addReflection, SPORTS_RIDES } from './vehicle.js';
 import { setGltfRenderer } from '../src/render/gltf-loader.ts';
 import { impactFeedback } from './gamepad-feedback.mjs';
-import { createTaximeter, priceFare, scoreRide, dollars, signedDollars } from './taximeter.mjs';
+import { createTaximeter, priceFare, scoreRide, controlSeconds, creditTrafficStop, dollars, signedDollars } from './taximeter.mjs';
 import { createRace, carLimits, stepCarBody, activeTune, tuneParam, TUNE_START_METRE, raceKeys, createRaceKeysState } from './race/index.js';
 import { attachProfile } from './profile/index.js';
 import { attachGhosts } from './ghost/index.js';
@@ -651,7 +652,11 @@ async function start() {
   const updateBusinesses=createBusinessFronts(scene);
   const passing = createTourPassing();
   const tourStall = createTourStallMonitor();
-  const dispatch=createCityDispatch(roads,world,parked), recentDropStreets=[];
+  // (a fare's stops are booked clear of the kerb-parked cars that stand: no car is moved for a stop, fare-kerb.mjs)
+  // (a stop whose kerb is not planned yet is booked only out of sight of the cab: its cars are planned round it unseen)
+  const standingKerbCars = (box) => city?.streetLife?.standingCars?.(box) ?? [];
+  const settledKerb = (box, at) => !city?.streetLife?.plannedOver || city.streetLife.plannedOver(box) || boxDistance(box, at.x, at.z) > UNPLANNED_STOP_M;
+  const dispatch=createCityDispatch(roads,world,parked,{ standing: standingKerbCars, settled: settledKerb }), recentDropStreets=[];
   const dispatchCurbs={contact:(x,z)=>curbs.contact(x,z) || curbs.stream.plannedContact(x,z)};
   let navigation=cityStart?.route ?? route, leg=0;
   let rules = intersections.forRoute(navigation);
@@ -1601,6 +1606,9 @@ async function start() {
       : mode !== 'driver' || riding?.tram ? 'mode' : waterCrash.info().phase !== 'driving' ? 'busy' : null;
   function recover() { const p = race.reset(); if (p === null) return; if (recoverCab(p) && p?.speed) car = { ...car, speed: p.speed }; }
   let lastReceipt=null, nextDispatchTick = 0, nearbyHail = null, pullOverArmed = false, curbDwell = 0, farePadHeld = false;
+  // A booked fare's kerb is a clear loading zone: no kerb-parked car where the cab pulls in, waits or pulls out.
+  // The stop is booked where no car stands; on streets still to stream in, the cars are planned round it (fare-kerb.mjs).
+  const fareKerb = createFareClearways();
   const canLoad = target => clearFareStop(world, curbs, parked, target);
   const canPlanLoad = target => clearFareStop(world, dispatchCurbs, parked, target);
   function lettingRiderOut() {
@@ -1615,13 +1623,16 @@ async function start() {
     if(!trip && hail)trip=dispatch.booking(car,sequence,canPlanLoad,null,manual,recentDropStreets);
     // A wharf apron can connect to the original approach outside the street graph.
     if(!trip && navigation===route && pos.dist<20){
-      const next=startFare(route,pos.s,canLoad,null,manual,sequence);
+      const next=startFare(route,pos.s,p=>canLoad(p)&&kerbFree(route,p,standingKerbCars,box=>settledKerb(box,car)),null,manual,sequence,undefined,true);
       if(next)trip={route,fare:next};
     }
     if(!trip)return;
     changeLeg(trip.route);
     leg++;
-    fare = { ...trip.fare, streetRoute:navigation, tripId:meter.newTrip() };
+    // (the guided driver stops at every sign on the way: its deadline has the time for them, taximeter.mjs)
+    fare = { ...trip.fare, allowance: trip.fare.allowance + (manual ? 0 : controlSeconds(rules, trip.fare.pickup, trip.fare.drop)), streetRoute:navigation, tripId:meter.newTrip() };
+    fareKerb.book(navigation, fare);
+    city.streetLife.clearway?.(fareKerb.zone());
     recentDropStreets.push(navigation.street(fare.drop.s).name);
     if(recentDropStreets.length>4)recentDropStreets.shift();
     lastReceipt=null;
@@ -1977,6 +1988,9 @@ async function start() {
       nextDispatchTick=simTick+60;
       acceptHail(promenade?.localHail(car,canLoad,true));
     }
+    // (a stop's kerb is given back to the parked cars once the cab has driven away from it; the cab may be
+    // parked while the player is in another car, and a settled fare no longer holds its stops)
+    if (simTick % 30 === 0 && fareKerb.release(taxiPark?.car ?? car, fareTarget(fare) ? fare : null)) city.streetLife.clearway?.(fareKerb.zone());
     const passenger = fareTarget(fare);
     const stopping = rule && (!passenger || rule.s < passenger.s) ? rule : null;
     waitingFor =
@@ -2004,7 +2018,7 @@ async function start() {
     if (movingPeople.length && mode === 'tour' && Math.abs(lane - pos.d) > .25)
       pedestrianLimit = pedestrianSpeedLimit({...navigation.at(pos.s, lane), speed: car.speed}, movingPeople, pedestrianLimit);
     const mergingAtCurb = mode === 'tour' && curbMergeBlocked(navigation, pos, car, lane, stop, traffic.vehicles);
-    const cruise = mode === 'tour' ? (standStill || mergingAtCurb ? 0 : followingSpeed(car, traffic.vehicles, pedestrianLimit)) : 17;
+    const cruise = mode === 'tour' ? (standStill || mergingAtCurb ? 0 : followingSpeed(car, traffic.vehicles, pedestrianLimit, { route: navigation, pos, lane })) : 17;
     if (mode === 'tour' && !standStill && cruise < 0.8 && Math.abs(car.speed) < 1 && !waitingFor)
       waitingFor = pedestrianLimit < .8 ? 'crosswalk' : 'traffic';
     // The driver's own door: the car holds still while it plays. A held move key hurries it.
@@ -2143,6 +2157,8 @@ async function start() {
     // While the player drives a sports car the fare's rider holds still and the fare is frozen;
     // on foot its clock pauses.
     promenade?.step(car,riding && fare ? {...fare, phase:'paused'} : fare,door.fraction,cab.boardPoint,guests);
+    // (a stop the guided driver makes for traffic is given a stop sign's time, taximeter.mjs creditTrafficStop)
+    if (!riding && mode === 'tour') fare = creditTrafficStop(fare, waitingFor, car.speed);
     if (!riding) fare = updateFare(
       scoreRide(fare, before, advanced),
       car,
@@ -2704,6 +2720,9 @@ async function start() {
         crossTrack: pos.dist,
         phase: fare?.phase,
         earnings: meter.read(), lastReceipt,
+        // (the booking's id: the wallet's line for the fare is kept under it, earnings.recent[tripId])
+        tripId: fare?.tripId,
+        fareKerb: fareKerb.info(),
         fareQuote:fare?.quoteCents, fareValue:fare ? priceFare(fare) : undefined, fareAllowance:fare?.allowance,
         hold: fare?.hold,
         hail: nearbyHail,

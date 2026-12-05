@@ -323,7 +323,7 @@ describe("harness wiring", () => {
 
   it("CI installs from the lockfile and runs typecheck, unit tests and e2e", () => {
     const ci = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
-    for (const cmd of ["pnpm install --frozen-lockfile", "pnpm typecheck", "pnpm test", "pnpm e2e", "actions/upload-artifact"]) {
+    for (const cmd of ["pnpm install --frozen-lockfile", "pnpm typecheck", "pnpm test", "pnpm e2e", "pnpm e2e:extra", "actions/upload-artifact"]) {
       expect(ci, `ci.yml no longer runs ${cmd}`).toContain(cmd);
     }
     // Every pull request runs CI; a push runs it again only on main.

@@ -474,6 +474,8 @@ export function passCullFor(scene: THREE.Scene, options: { detail?: boolean } = 
   if (!registry) {
     const made = (registry = new PassCullRegistry());
     registries.set(scene, made);
+    // (not enumerable: scene JSON stays as it was; the picture checks' page hold reads it, scripts/qa/waterfront/postcards/page-hold.js)
+    Object.defineProperty(scene.userData, "fcPassCull", { value: made, configurable: true, enumerable: false });
     let screenCamera: THREE.Camera | null = null;
     type Hook = (this: THREE.Scene, ...args: unknown[]) => void;
     const before = scene.onBeforeRender as unknown as Hook, after = scene.onAfterRender as unknown as Hook;
