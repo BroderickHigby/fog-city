@@ -7,4 +7,8 @@ description = "Bay FM: stations, song clock, DJ segments and the city guide, pur
 
 [dependencies]
 anyhow = "1"
-eo-data = { path = "../eo-data" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+
+[dev-dependencies]
+eo-data = { path = "../eo-data" } # tests/guide_city.rs: the guide on the real city
