@@ -1820,7 +1820,7 @@ fn measured_wall_light(chart: vec3<f32>) -> vec3<f32> {
 
 // sf:STATION+
 // (`--subway-art`, eo-app station.rs) The station model's baked light: a model vertex whose normal w
-// byte is `ST_BAKED_W` carries the Cycles diffuse light pass (direct + indirect, its 743 tube lamps;
+// byte is `ST_BAKED_W` carries the Cycles diffuse light pass (direct + indirect, its tube lamps;
 // scripts/blender-subway/build_embarcadero.py `export_station`) in its colour, decoded in `vs`.
 const ST_BAKED_W: f32 = 24.0;
 // The surroundings a glossy station surface mirrors where the screen trace finds nothing, as a share
@@ -1832,66 +1832,193 @@ fn st_baked(in: VOut) -> bool {
     return (objects[in.object].kind & 255u) == 4u && abs(in.aux.y * 127.0 - ST_BAKED_W) < 0.5;
 }
 
+// Physically plausible room & overhead linear fluorescent trough reflection fallback where SSR misses
+// (e.g. steep upward reflection rays pointing off the top of the screen), phase-locked to the station's
+// real 3.0 m bay pitch and 3 ceiling luminaire rows across ST_HALF_W.
+fn st_ceiling_env(
+    world: vec3<f32>,
+    refl: vec3<f32>,
+    light: vec3<f32>,
+    along_st: f32,
+    across_st: f32,
+    lvl_ceil: f32,
+    half_w: f32,
+    rough: f32,
+    nv: f32,
+    metal: f32,
+) -> vec3<f32> {
+    let ua_xz = ST_AXIS;
+    let wa_xz = vec2<f32>(-ST_AXIS.y, ST_AXIS.x);
+    let lamp_y = lvl_ceil - 0.54;
+    let below_lamps = smoothstep(-0.05, 0.35, lamp_y - world.y);
+    let dy_up = max(lamp_y - world.y, 0.30);
+    let t_ceil = min(dy_up / max(refl.y, 0.045), 42.0);
+    let hit_u = along_st + dot(refl.xz, ua_xz) * t_ceil;
+    let hit_v = across_st + dot(refl.xz, wa_xz) * t_ceil;
+    let du = abs(fract(hit_u / 3.0) - 0.5) * 3.0;
+    let row_v = half_w * 0.56;
+    let dv = min(abs(hit_v), min(abs(hit_v - row_v), abs(hit_v + row_v)));
+    let a = rough * rough;
+    let cone_u = max(t_ceil * a * 0.80, 0.07 + 0.012 * t_ceil);
+    let cone_v = max(t_ceil * a * 0.70 * max(nv, 0.25), 0.09 + 0.012 * t_ceil);
+    let in_u = 1.0 - smoothstep(max(0.09 - cone_u, 0.0), 0.09 + cone_u * 1.4, du);
+    let in_v = 1.0 - smoothstep(max(0.61 - cone_v, 0.0), 0.61 + cone_v * 1.4, dv);
+    let norm_u = 0.14 / (0.14 + cone_u);
+    let norm_v = 0.61 / (0.61 + cone_v);
+    let in_box = 1.0 - smoothstep(half_w * 0.92, half_w * 1.08, abs(hit_v));
+    let dist_fade = 1.0 - smoothstep(26.0, 40.0, t_ceil);
+    let rough_fade = 1.0 - smoothstep(0.46, 0.72, rough);
+    let up_fade = smoothstep(0.02, 0.12, refl.y) * below_lamps;
+    let light_luma = dot(light, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let lit_gate = clamp(light_luma * 0.65, 0.12, 1.30);
+    let trough_w = in_u * in_v * norm_u * norm_v * in_box * dist_fade * rough_fade * up_fade * lit_gate;
+    // Coffered concrete ceiling beams between luminaire bays darken the reflected ceiling rhythm.
+    let du_beam = abs(fract(hit_u / 3.0 + 0.5) - 0.5) * 3.0;
+    let beam_mask = (1.0 - smoothstep(0.16, 0.18 + cone_u, du_beam)) * in_box * up_fade * dist_fade;
+    let ceil_coffer = mix(1.0, 0.55, beam_mask * (1.0 - smoothstep(0.25, 0.65, rough)));
+    let bay_tint = mix(vec3<f32>(0.96, 1.00, 0.95), vec3<f32>(1.04, 0.99, 0.90), st_hash(vec2<f32>(floor(hit_u / 3.0), 3.7)));
+    let trough_rad = bay_tint * (16.5 * trough_w);
+    let wall_contrast = 0.76 + 0.38 * smoothstep(-0.7, 0.7, abs(dot(refl.xz, wa_xz)));
+    let dielectric_env = light * mix(ST_ENV_SHARE * 0.48, ST_ENV_SHARE * 1.55 * ceil_coffer, smoothstep(-0.45, 0.55, refl.y)) * wall_contrast + trough_rad;
+    let metal_base = max(light, vec3<f32>(0.34, 0.33, 0.32));
+    let lateral_var = 0.60 + 0.68 * smoothstep(-0.62, 0.62, dot(refl.xz, wa_xz));
+    let floor_to_ceil = mix(0.24, 1.82 * ceil_coffer, smoothstep(-0.38, 0.44, refl.y));
+    let overhead_glow = (0.42 + 0.52 * (0.5 + 0.5 * cos(dot(refl.xz, ua_xz) * 9.0 + along_st * 2.094))) * pow(max(refl.y, 0.0), 1.45) * vec3<f32>(1.04, 1.01, 0.96);
+    let metal_env = metal_base * (floor_to_ceil * lateral_var + overhead_glow) + trough_rad * 0.32;
+    return mix(dielectric_env, metal_env, smoothstep(0.30, 0.70, metal));
+}
+
 // A station surface lit by its bake alone, as a bore by its lamps (structures.wgsl `sx_bore_light_at`):
 // no sun, sky, probes or screen GI reach it underground. `light` is the pass in the rig's units (the
 // house's bakes' too): Cycles' diffuse pass is the light a white diffuser sends, so albedo x light.
-fn st_baked_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, light: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -> vec4<f32> {
+fn st_baked_light(
+    s_in: Surface,
+    m: Material,
+    v: vec3<f32>,
+    n_geom: vec3<f32>,
+    world: vec3<f32>,
+    light: vec3<f32>,
+    dpx: vec3<f32>,
+    dpy: vec3<f32>,
+    rough_scuff_in: f32,
+) -> vec4<f32> {
     var s = s_in;
     var n = s.n;
     var rough = clamp(s.rough, 0.03, 1.0);
     let ua = vec3<f32>(ST_AXIS.x, 0.0, ST_AXIS.y);
     let wa = vec3<f32>(-ST_AXIS.y, 0.0, ST_AXIS.x);
+    let rel_xz = world.xz - ST_ORIGIN;
+    let along_st = dot(rel_xz, ST_AXIS);
+    let across_st = dot(rel_xz, vec2<f32>(-ST_AXIS.y, ST_AXIS.x));
     let fw = length(dpx) + length(dpy);
-    // ADA 705.1 yellow platform-edge tactile warning strip: 60 mm truncated dome bumps, dark inter-dome grime,
-    // and subtle foot-traffic wear along the platform edge.
-    if (s.metal < 0.1 && s.alpha > 0.95 && n.y > 0.7 && s.albedo.r > 0.60 && s.albedo.g > 0.30 && s.albedo.b < 0.12) {
-        let p = vec2<f32>(dot(world, ua), dot(world, wa));
+    // Dynamic level heights from eo-landmarks `subway_deck::build` (ST_LEVEL_Y, ST_CEIL_Y, ST_TRACKBED_Y):
+    // signed height above the nearest floor directly below (never creates false dark bands below slabs/stairs).
+    let d_l0 = world.y - ST_LEVEL_Y.x;
+    let d_l1 = world.y - ST_LEVEL_Y.y;
+    let d_l2 = world.y - ST_LEVEL_Y.z;
+    var dy_floor = 99.0;
+    if (d_l0 >= -0.03) { dy_floor = min(dy_floor, max(d_l0, 0.0)); }
+    if (d_l1 >= -0.03) { dy_floor = min(dy_floor, max(d_l1, 0.0)); }
+    if (d_l2 >= -0.03) { dy_floor = min(dy_floor, max(d_l2, 0.0)); }
+    let d_tb1 = world.y - ST_TRACKBED_Y.x;
+    let d_tb2 = world.y - ST_TRACKBED_Y.y;
+    var dy_bed = 99.0;
+    if (d_tb1 >= -0.03 && d_l1 < 0.25) { dy_bed = min(dy_bed, max(d_tb1, 0.0)); }
+    if (d_tb2 >= -0.03 && d_l2 < 0.25) { dy_bed = min(dy_bed, max(d_tb2, 0.0)); }
+    let dy_lvl = min(dy_floor, dy_bed);
+    let on_concourse = world.y >= ST_LEVEL_Y.x - 0.35;
+    let lvl_ceil = select(
+        select(ST_CEIL_Y.z, ST_CEIL_Y.y, world.y >= ST_TRACKBED_Y.x - 0.5),
+        ST_CEIL_Y.x,
+        on_concourse
+    );
+    let half_w = select(ST_HALF_W.y, ST_HALF_W.x, on_concourse);
+    let dy_ceil = max(lvl_ceil - world.y, 0.0);
+    // Dominant overhead fluorescent luminaire direction for micro-normal relief, tactile domes, and brushed metal.
+    let bay_u = (floor(along_st / 3.0) + 0.5) * 3.0;
+    let row_v = half_w * 0.56;
+    let near_v = select(select(-row_v, row_v, across_st > 0.0), 0.0, abs(across_st) < row_v * 0.5);
+    let lamp_dy = max((lvl_ceil - 0.54) - world.y, 0.35);
+    let to_lamp = ua * (bay_u - along_st) + wa * clamp(near_v - across_st, -2.6, 2.6) + vec3<f32>(0.0, lamp_dy, 0.0);
+    var l_dom = normalize(to_lamp);
+    if (n_geom.y < -0.5) {
+        l_dom = normalize(vec3<f32>(l_dom.x, -0.55, l_dom.z));
+    }
+    var st_spec = vec3<f32>(0.0);
+    // ADA 705.1 yellow platform-edge tactile warning strip: crisp 60 mm truncated domes, beveled normal relief,
+    // inter-dome grime & AO, overhead dome-crown sheen, and subtle foot-traffic wear along the platform edge.
+    let is_tactile = s.metal < 0.1 && s.alpha > 0.95 && n_geom.y > 0.7 && s.albedo.r > 0.60 && s.albedo.g > 0.30 && s.albedo.b < 0.12;
+    if (is_tactile) {
+        let p = vec2<f32>(along_st, across_st);
         let cell = (fract(p / 0.06) - 0.5) * 0.06;
         let d = length(cell);
-        let keep = 1.0 - smoothstep(0.008, 0.024, fw);
-        let e = max(fw * 0.6, 0.0012);
-        let dome = 1.0 - smoothstep(0.012 - e, 0.015 + e, d);
-        let shoulder = smoothstep(0.009, 0.013, d) * (1.0 - smoothstep(0.013, 0.0165 + e, d));
+        let keep = 1.0 - smoothstep(0.012, 0.048, fw);
+        let e = max(fw * 0.72, 0.0012);
+        let dome = 1.0 - smoothstep(0.0115 - e, 0.0155 + e, d);
+        let crown = 1.0 - smoothstep(0.0085 - e, 0.012 + e, d);
+        let shoulder = smoothstep(0.0085, 0.0125, d) * (1.0 - smoothstep(0.0125, 0.017 + e, d));
         let grime = st_noise(p * 1.4 + vec2<f32>(4.1, 7.3));
-        let edge_wear = 0.88 + 0.14 * st_noise(p * 0.55 + vec2<f32>(1.7, 9.2));
-        let dome_k = mix(0.60 + 0.12 * grime, 1.05, dome);
+        let edge_wear = 0.89 + 0.13 * st_noise(p * 0.55 + vec2<f32>(1.7, 9.2));
+        let dome_k = mix(0.54 + 0.14 * grime, 1.06, dome);
         s.albedo = s.albedo * mix(0.84 + 0.08 * grime, dome_k, keep) * edge_wear;
-        rough = clamp(mix(0.78, mix(0.86, 0.58, dome), keep), 0.45, 0.94);
+        s.ao = s.ao * mix(1.0, mix(0.76, 1.0, dome), keep);
+        rough = clamp(mix(0.76, mix(0.88, mix(0.62, 0.44, crown), dome), keep), 0.40, 0.94);
         let dir = cell / max(d, 1e-5);
-        n = normalize(n + (ua * dir.x + wa * dir.y) * (0.45 * shoulder * keep));
+        n = normalize(n + (ua * dir.x + wa * dir.y) * (0.58 * shoulder * keep));
+        let dome_ggx = lk_ggx(n, v, l_dom, vec3<f32>(0.04), rough);
+        st_spec = st_spec + light * dome_ggx * (0.26 * max(dot(n, l_dom), 0.0) * keep) * s.ao;
     }
-    // Brushed 304 stainless station hardware (fare gates, ticket kiosks, agent booth, elevator framing,
-    // balustrade stanchions, fluted trash bins, island benches): multi-scale #4 directional brushed grain +
-    // analytical anisotropic GGX specular from the station's periodic overhead fluorescent troughs (3.0 m bay pitch
-    // along ST_AXIS) + directional horizon-to-ceiling reflection contrast + floor contact AO. Zero SSR blotches!
-    let along_st = dot(world, ua);
-    let across_st = dot(world, wa);
-    let dy_lvl = min(abs(world.y - (-4.809)), min(abs(world.y - (-11.413)), abs(world.y - (-17.986))));
-    let floor_contact = select(1.0, 0.44 + 0.56 * smoothstep(0.0, 0.16, dy_lvl), abs(n.y) < 0.75);
-    s.ao = s.ao * floor_contact;
-    var st_spec = vec3<f32>(0.0);
+    // Walkable station floors: subtle foot-traffic scuff tracks & patina along pedestrian lanes
+    // (leaves edges & column zones slightly sleeker and more reflective while breaking uniform CG sheen).
+    let is_floor = !is_tactile && s.metal < 0.15 && s.alpha > 0.95 && n_geom.y > 0.80 && dy_floor < 0.18;
+    if (is_floor && rough < 0.72) {
+        let lane = select(
+            smoothstep(0.6, 1.6, abs(across_st)) * (1.0 - smoothstep(2.6, 3.6, abs(across_st))),
+            smoothstep(0.3, 1.2, abs(across_st)) * (1.0 - smoothstep(4.5, half_w, abs(across_st))),
+            on_concourse
+        );
+        let scuff_macro = st_noise(vec2<f32>(along_st * 0.35 + 1.3, across_st * 0.75 + 4.7));
+        let scuff_micro = st_noise(vec2<f32>(along_st * 1.9 + 7.1, across_st * 2.4 + 2.9));
+        let scuff = 0.65 * scuff_macro + 0.35 * scuff_micro;
+        let scuff_gain = select(0.08, rough_scuff_in, rough_scuff_in >= 0.0);
+        rough = clamp(rough + (scuff - 0.35) * scuff_gain * (0.35 + 0.65 * lane), 0.10, 0.75);
+        s.albedo = s.albedo * (1.0 - 0.045 * lane * scuff);
+    }
+    // Grounded floor-contact AO, baseboard grime, and ceiling-cove darkening at the true dynamic level heights.
+    let is_vertical = abs(n_geom.y) < 0.78;
+    if (is_vertical && s.alpha > 0.95) {
+        let contact_tight = 0.36 + 0.64 * smoothstep(0.0, 0.20, dy_lvl);
+        let contact_soft = 0.86 + 0.14 * smoothstep(0.0, 0.65, dy_lvl);
+        let ceil_cove = 0.84 + 0.16 * smoothstep(0.0, 0.35, dy_ceil);
+        s.ao = s.ao * contact_tight * contact_soft * ceil_cove;
+        if (s.metal < 0.2 && dy_lvl < 0.42) {
+            let base_m = 1.0 - smoothstep(0.0, 0.38, dy_lvl);
+            let mop = st_noise(vec2<f32>(along_st * 1.1 + across_st * 1.1 + 3.4, dy_lvl * 5.0 + 1.2));
+            s.albedo = s.albedo * (1.0 - 0.11 * base_m * (0.55 + 0.45 * mop));
+            rough = clamp(rough + 0.10 * base_m, 0.04, 0.98);
+        }
+    }
+    // Brushed 304 stainless hardware (faregates, benches, bins, handrails, escalator skirts, elevator framing):
+    // preserves 4K CC0 normal/roughness/AO/metalness maps cleanly + subtle #4 directional brushed sheen +
+    // analytical anisotropic GGX specular from the phase-locked overhead fluorescent troughs.
     if (s.metal > 0.5 && s.alpha > 0.95) {
-        rough = max(rough, 0.28);
+        rough = clamp(rough, 0.16, 0.68);
         let u_m = along_st + across_st;
-        let fine_g = (st_noise(vec2<f32>(u_m / 0.0025, world.y / 0.16)) - 0.5) * (1.0 - smoothstep(0.0012, 0.006, fw));
-        let mid_g  = (st_noise(vec2<f32>(u_m / 0.014,  world.y / 0.45)) - 0.5) * (1.0 - smoothstep(0.006, 0.028, fw));
+        let fine_g = (st_noise(vec2<f32>(u_m / 0.0028, world.y / 0.18)) - 0.5) * (1.0 - smoothstep(0.0012, 0.006, fw));
+        let mid_g  = (st_noise(vec2<f32>(u_m / 0.016,  world.y / 0.48)) - 0.5) * (1.0 - smoothstep(0.006, 0.028, fw));
         let panel_mottle = st_noise(vec2<f32>(u_m * 0.55, world.y * 0.55) + vec2<f32>(3.7, 8.1)) - 0.5;
-        let grain_sum = 0.50 * fine_g + 0.35 * mid_g + 0.15 * panel_mottle;
-        s.albedo = s.albedo * (1.0 + 0.12 * grain_sum);
-        rough = clamp(rough + 0.07 * grain_sum, 0.24, 0.54);
-        // Analytical anisotropic overhead fluorescent trough specular (nearest 3.0 m ceiling luminaire bay):
-        // rolls genuine bright metallic sheen across curved trash bins, fare gates, kiosks, booth & balusters.
-        let bay_u = (floor(along_st / 3.0) + 0.5) * 3.0;
-        let ceil_dy = select(2.65, 2.25, world.y > -7.5);
-        let l_dir = normalize(ua * (bay_u - along_st) + vec3<f32>(0.0, ceil_dy, 0.0) + v * 0.55);
+        let grain_sum = 0.45 * fine_g + 0.35 * mid_g + 0.20 * panel_mottle;
+        s.albedo = s.albedo * (1.0 + 0.06 * grain_sum);
+        rough = clamp(rough + 0.045 * grain_sum, 0.16, 0.68);
+        let l_dir = normalize(to_lamp + v * 0.45);
         let h_dir = normalize(l_dir + v);
         let ndotl = max(dot(n, l_dir), 0.0);
         let ndoth = max(dot(n, h_dir), 0.0);
         let t_up = normalize(select(vec3<f32>(0.0, 1.0, 0.0), ua, abs(n.y) > 0.85));
         let b_ax = normalize(cross(n, t_up));
         let t_ax = normalize(cross(b_ax, n));
-        let ax = 0.11;
-        let ay = clamp(rough * 0.90, 0.22, 0.46);
+        let ax = clamp(rough * 0.42, 0.09, 0.22);
+        let ay = clamp(rough * 1.00, 0.22, 0.52);
         let hx = dot(h_dir, t_ax) / ax;
         let hy = dot(h_dir, b_ax) / ay;
         let denom = hx * hx + hy * hy + ndoth * ndoth;
@@ -1899,59 +2026,78 @@ fn st_baked_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, li
         let l_f0 = mix(vec3<f32>(0.04), s.albedo, s.metal);
         let lh = max(dot(l_dir, h_dir), 0.0);
         let fr_s = l_f0 + (vec3<f32>(1.0) - l_f0) * pow(1.0 - lh, 5.0);
-        let trough_light = max(light, vec3<f32>(0.42, 0.41, 0.39)) * vec3<f32>(1.04, 1.01, 0.96);
-        st_spec = trough_light * fr_s * (d_aniso * 0.24 * (0.25 + 0.75 * ndotl)) * s.ao;
+        let trough_light = max(light, vec3<f32>(0.36, 0.35, 0.34)) * vec3<f32>(1.04, 1.01, 0.96);
+        st_spec = st_spec + trough_light * fr_s * (d_aniso * 0.20 * (0.22 + 0.78 * ndotl)) * s.ao;
     }
-    // Subtle vertical precast weathering on lower track walls so precast panels read architectural, never drywall.
-    if (s.metal < 0.1 && s.alpha > 0.95 && abs(n.y) < 0.35 && world.y < -8.0 && s.albedo.r > 0.42) {
+    // Subtle vertical precast weathering on lower Muni & BART track walls (anchored to true dynamic dy_lvl).
+    if (s.metal < 0.1 && s.alpha > 0.95 && abs(n_geom.y) < 0.35 && world.y < ST_LEVEL_Y.x - 1.0 && s.albedo.r > 0.38) {
         let streak = st_noise(vec2<f32>(along_st * 1.4 + 2.3, world.y * 0.28 + 5.1));
         let low_w = 1.0 - smoothstep(0.0, 2.2, dy_lvl);
-        s.albedo = s.albedo * (0.94 + 0.10 * streak) * (1.0 - 0.14 * low_w * streak);
+        s.albedo = s.albedo * (0.94 + 0.10 * streak) * (1.0 - 0.15 * low_w * streak);
     }
+    // Polished transit marble/terrazzo floors carry a clear commercial floor-sealer sheen over honed stone:
+    // cleanly separates glossy tile interiors (rough <= 0.56) from matte recessed grout (0.92) & concrete (> 0.64).
+    let floor_coat = select(0.0, 1.0 - smoothstep(0.46, 0.62, rough), is_floor);
+    let refl_rough = mix(rough, clamp(rough * 0.48, 0.12, 0.27), floor_coat * 0.90);
+    let dn_l = dot(n - n_geom, l_dom);
+    let n_relief = clamp(1.0 + dn_l * 0.85, 0.62, 1.38);
     let diffuse = s.albedo * (1.0 - s.metal);
     let f0 = mix(vec3<f32>(0.04), s.albedo, s.metal);
     let nv = max(dot(n, v), 1e-4);
-    let dfg = lk_dfg(nv, rough);
+    let dfg = lk_dfg(nv, refl_rough);
     let fss = f0 * dfg.x + vec3<f32>(dfg.y);
-    var lit = diffuse * light * (vec3<f32>(1.0) - fss) * s.ao + st_spec;
-    // True metallic station room reflection: darker floor reflection below horizon, bright periodic overhead
-    // fluorescent tube reflections above horizon, and warm/cool lateral wall contrast so vertical brushed
-    // stainless panels exhibit genuine metallic sheen instead of flat matte grey.
+    // Moderate redundant diffuse wash on backlit posters & transit screens (excludes bright ceiling tubes & signs).
+    let max_emit = max(m.emissive.r, max(m.emissive.g, m.emissive.b));
+    let is_backlit_panel = max_emit > 0.01 && max_emit < 2.4 && abs(n_geom.y) < 0.35 && s.metal < 0.2 && s.alpha > 0.95;
+    let diff_scale = select(1.0, 0.68, is_backlit_panel);
+    var lit = diffuse * light * (vec3<f32>(1.0) - fss) * (s.ao * n_relief * diff_scale) + st_spec;
     let refl = reflect(-v, n);
-    let dielectric_env = light * mix(ST_ENV_SHARE * 0.62, ST_ENV_SHARE * 1.48, smoothstep(-0.55, 0.65, refl.y));
-    let metal_base = max(light, vec3<f32>(0.34, 0.33, 0.32));
-    let tube_band = 0.5 + 0.5 * cos(dot(refl, ua) * 9.0 + along_st * 2.094);
-    let lateral_var = 0.62 + 0.64 * smoothstep(-0.62, 0.62, dot(refl, wa));
-    let floor_to_ceil = mix(0.24, 1.62, smoothstep(-0.46, 0.40, refl.y));
-    let overhead_tubes = (0.58 + 0.85 * tube_band) * pow(max(refl.y, 0.0), 1.7) * vec3<f32>(1.05, 1.02, 0.96);
-    let metal_env = metal_base * (floor_to_ceil * lateral_var + overhead_tubes);
-    let env_grad = mix(dielectric_env, metal_env, smoothstep(0.30, 0.70, s.metal));
-    // Gate screen-space reflections cleanly by roughness and metalness to eliminate jagged mirror-white SSR blotches
-    // on brushed stainless fare gates, ticket machines, stair rails, and the agent booth.
-    let ssr_w = (1.0 - smoothstep(0.10, 0.34, rough)) * select(1.0, 0.18, s.metal > 0.5) * select(1.0, 0.35, s.alpha < 0.95);
+    let env_grad = st_ceiling_env(world, refl, light, along_st, across_st, lvl_ceil, half_w, refl_rough, nv, s.metal);
+    // Roughness-modulated screen-space reflections: polished/sealed marble floors (with soft contact-hardened
+    // reflections of benches, bins, columns, signs & ceiling strips), tempered glass, and gated brushed metal.
+    let floor_ssr_w = floor_coat * (1.0 - smoothstep(0.12, 0.42, refl_rough));
+    let other_ssr_w = 1.0 - smoothstep(0.10, 0.38, rough);
+    var ssr_w = select(other_ssr_w, floor_ssr_w, is_floor);
+    if (s.metal > 0.5) {
+        ssr_w = ssr_w * 0.22;
+    } else if (s.alpha < 0.95) {
+        ssr_w = (1.0 - smoothstep(0.06, 0.32, rough)) * 0.75;
+    }
     var ssr = vec4<f32>(0.0);
     if (ssr_w > 0.01) {
-        ssr = sky_ssr(world, n, v, rough);
-        ssr = vec4<f32>(min(ssr.rgb, light * 2.0 + vec3<f32>(0.45)), ssr.a * ssr_w);
+        let ssr_r = select(rough, min(refl_rough, 0.29), is_floor);
+        ssr = sky_ssr(world, n, v, ssr_r);
+        let l_luma = dot(light, vec3<f32>(0.2126, 0.7152, 0.0722));
+        let s_luma = dot(ssr.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+        let max_lum = select(max(l_luma * 5.0 + 3.2, 6.5), max(l_luma * 2.2 + 0.6, 2.0), s.metal > 0.5);
+        let cap_k = select(1.0, max_lum / max(s_luma, 1e-4), s_luma > max_lum);
+        ssr = vec4<f32>(ssr.rgb * cap_k, ssr.a * ssr_w);
     }
     lit = lit + sky_sr_spec(env_grad, ssr, fss, s.ao);
-    // the tubes, signs, screens, and backlit textured photo lightboxes (modulate emission by CC0 photo albedo when textured).
-    let tex_emit = select(m.emissive.rgb, m.emissive.rgb * clamp(s.albedo / max(m.base.rgb, vec3<f32>(0.04)), vec3<f32>(0.0), vec3<f32>(4.0)), any(m.emissive.rgb > vec3<f32>(0.001)) && any(abs(s.albedo - m.base.rgb) > vec3<f32>(0.005)));
+    // Tubes, signs, screens, and backlit photo/transit posters (keep backlit colours vivid & natural under AgX).
+    var tex_emit = select(
+        m.emissive.rgb,
+        m.emissive.rgb * clamp(s.albedo / max(m.base.rgb, vec3<f32>(0.04)), vec3<f32>(0.0), vec3<f32>(2.4)),
+        max_emit > 0.001 && any(abs(s.albedo - m.base.rgb) > vec3<f32>(0.005))
+    );
+    if (is_backlit_panel) {
+        let e_luma = dot(tex_emit, vec3<f32>(0.2126, 0.7152, 0.0722));
+        tex_emit = tex_emit / (1.0 + 0.22 * e_luma);
+    }
     lit = lit + tex_emit;
     // Tempered architectural balustrade & elevator shaft glass: physical Fresnel grazing visibility from both sides.
     let out_a = select(s.alpha, clamp(s.alpha + 0.36 * pow(1.0 - nv, 3.0), 0.22, 0.88), s.alpha < 0.95);
     return vec4<f32>(lit, out_a);
 }
 
-// A station surface from the CC0 sets (station.rs `st_tex`), as the look-dev's material draws it: the scan in the
-// station's frame (along the box, across it, up: tiles square to the walls), scaled to the material's mean albedo,
-// pulled toward it (`flatten`) and desaturated as there; each tile its own tone and its own patch of the scan; the
-// joints between tiles, filtered over the pixel's footprint; the scan's roughness and normal. An untextured
-// material, or the sets not resident (or not downloaded): the material's own factors, as before.
-fn st_textured(s: ptr<function, Surface>, mi: u32, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) {
+// A station surface from the 4K CC0 sets (station.rs `st_tex`): station-aligned projection, albedo
+// normalization, tile tone/shift variation, physically recessed tile/panel grout joints (beveled normal,
+// matte grout roughness, crevice AO, subtle per-tile micro-tilt), 4K normal/roughness/AO/metalness support.
+// Returns the optional per-material rough_scuff override (< 0.0: automatic).
+fn st_textured(s: ptr<function, Surface>, mi: u32, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -> f32 {
     let t = st_tex(mi);
     if (t.layer < 0 || !cc0_on(CC0_RUN_ON)) {
-        return;
+        return -1.0;
     }
     let ua = vec3<f32>(ST_AXIS.x, 0.0, ST_AXIS.y);
     let wa = vec3<f32>(-ST_AXIS.y, 0.0, ST_AXIS.x);
@@ -1965,7 +2111,8 @@ fn st_textured(s: ptr<function, Surface>, mi: u32, world: vec3<f32>, n: vec3<f32
             ta = wa;
         }
     }
-    let p = vec2<f32>(dot(world, ta), dot(world, tb));
+    let world_rel = vec3<f32>(world.x - ST_ORIGIN.x, world.y, world.z - ST_ORIGIN.y);
+    let p = vec2<f32>(dot(world_rel, ta), dot(world_rel, tb));
     let gp = vec2<f32>(dot(dpx, ta), dot(dpx, tb));
     let gq = vec2<f32>(dot(dpy, ta), dot(dpy, tb));
     var uv = p * t.inv_m;
@@ -1980,21 +2127,63 @@ fn st_textured(s: ptr<function, Surface>, mi: u32, world: vec3<f32>, n: vec3<f32
     if (t.tone.x > 0.0) {
         c = c * mix(t.tone.z, 1.0, st_hash(floor(p / t.tone.xy) + vec2<f32>(3.1, 9.7)));
     }
+    let ex_metal = t.extra0.x;
+    let grout_depth = t.extra0.y;
+    let grout_rough = t.extra0.z;
+    let ao_str = t.extra0.w;
+    if (ex_metal >= 0.0) {
+        (*s).metal = clamp(ex_metal, 0.0, 1.0);
+    }
+    if ((*s).metal > 0.5 && tap.metal > 0.15) {
+        // Preserve brushed stainless metalness while picking up real 4K scanned metalness micro-variation (e.g. Metal009).
+        (*s).metal = clamp((*s).metal * mix(0.80, 1.0, tap.metal), 0.55, 1.0);
+    }
+    if (t.rough.y > 0.0) {
+        (*s).rough = clamp(t.rough.x + t.rough.y * tap.rough, 0.04, 1.0);
+    } else if (t.rough.x > 0.0) {
+        (*s).rough = clamp(t.rough.x, 0.04, 1.0);
+    }
+    var joint_m = 0.0;
+    var grout_n = vec3<f32>(0.0);
+    var tile_tilt_n = vec3<f32>(0.0);
     if (t.joints.z > 0.0) {
-        // the distance to the nearest joint's centre line (m) against its half width, over the pixel's footprint
-        let e = abs(fract(p / t.joints.xy + 0.5) - 0.5) * t.joints.xy;
+        // Signed distance to nearest tile/panel joint centreline (m), filtered over pixel footprint.
+        let signed_d = (fract(p / t.joints.xy + 0.5) - 0.5) * t.joints.xy;
+        let e = abs(signed_d);
+        let hw = t.joints.z * 0.5;
         let fw = max(abs(gp) + abs(gq), vec2<f32>(1e-4));
-        let k = vec2<f32>(1.0) - smoothstep(-fw, fw, e - vec2<f32>(t.joints.z * 0.5));
-        c = mix(c, t.joint_colour, max(k.x, k.y));
+        let k = vec2<f32>(1.0) - smoothstep(-fw, fw, e - vec2<f32>(hw));
+        joint_m = max(k.x, k.y);
+        let g_var = 0.88 + 0.20 * st_noise(p * 3.2 + vec2<f32>(1.9, 5.4));
+        c = mix(c, t.joint_colour * g_var, joint_m);
+        // Physical bevel / grout valley normal perturbation (tilts toward joint centreline along edges).
+        let bevel_w = max(hw * 1.25, 0.005);
+        let keep_j = vec2<f32>(1.0) - smoothstep(vec2<f32>(hw * 0.8), vec2<f32>(hw * 4.5 + bevel_w), fw);
+        let sx = smoothstep(hw * 0.20, hw * 0.95, e.x) * (1.0 - smoothstep(hw * 0.95, hw + bevel_w, e.x)) * keep_j.x;
+        let sy = smoothstep(hw * 0.20, hw * 0.95, e.y) * (1.0 - smoothstep(hw * 0.95, hw + bevel_w, e.y)) * keep_j.y;
+        grout_n = -(ta * (sign(signed_d.x) * sx) + tb * (sign(signed_d.y) * sy)) * (0.45 * grout_depth);
+        // Subtle per-tile installation micro-tilt so specular reflections break naturally across stone seams.
+        let tid = floor(p / t.joints.xy + 0.5);
+        let tu = (st_hash(tid + vec2<f32>(11.3, 4.7)) - 0.5) * 0.015;
+        let tv = (st_hash(tid + vec2<f32>(29.1, 13.9)) - 0.5) * 0.015;
+        tile_tilt_n = (ta * tu + tb * tv) * ((1.0 - joint_m) * min(keep_j.x, keep_j.y) * min(grout_depth, 1.0));
+        // Matte grout roughness & recessed crevice AO inside the joint line.
+        (*s).rough = mix((*s).rough, grout_rough, joint_m);
+        (*s).ao = (*s).ao * (1.0 - (0.36 * clamp(grout_depth, 0.0, 1.5)) * joint_m);
     }
     (*s).albedo = c;
-    if (t.rough.y > 0.0) {
-        (*s).rough = clamp(t.rough.x + t.rough.y * tap.rough, 0.02, 1.0);
-    }
+    var n_pert = grout_n + tile_tilt_n;
     if (t.normal > 0.0) {
-        (*s).n = normalize(n + (ta * tap.n.x + tb * tap.n.y) * t.normal);
+        n_pert = n_pert + (ta * tap.n.x + tb * tap.n.y) * (t.normal * (1.0 - 0.78 * joint_m));
     }
-    (*s).ao = (*s).ao * mix(1.0, tap.ao, 0.5);
+    if (dot(n_pert, n_pert) > 1e-8) {
+        (*s).n = normalize(n + n_pert);
+    }
+    // Combine 4K scanned AO with subtle height-cavity occlusion (for ambientCG sets without separate AO maps).
+    let h_ao = clamp(0.84 + 0.32 * tap.h, 0.76, 1.04);
+    let scan_ao = min(tap.ao, h_ao);
+    (*s).ao = (*s).ao * mix(1.0, scan_ao, ao_str);
+    return t.rough_scuff;
 }
 // sf:end
 
@@ -3651,8 +3840,8 @@ fn shade(in: VOut) -> vec4<f32> {
 // sf:STATION+
         if (st_baked(in)) {
             var st_s = s;
-            st_textured(&st_s, in.material, in.world, n, dpx, dpy); // (`--subway-art`) the station's CC0 textures
-            return st_baked_light(st_s, m, v, in.world, in.color, dpx, dpy); // its bake
+            let st_scuff = st_textured(&st_s, in.material, in.world, n, dpx, dpy); // (`--subway-art`) the station's 4K CC0 textures
+            return st_baked_light(st_s, m, v, n, in.world, in.color, dpx, dpy, st_scuff); // its bake
         }
 // sf:end
         if (sx_in_bore(in.object)) {

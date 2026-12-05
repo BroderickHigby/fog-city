@@ -36,6 +36,11 @@ const CELL_M: f32 = 16.0;
 /// matched against the reference photos in the game's own camera.
 pub const STATION_EXPOSURE: f64 = 0.870_550_563; // 2^-0.2
 
+/// Concourse dropped coffered ceiling height above concourse floor (matches build_embarcadero.py DROPPED_CONCOURSE).
+const DROPPED_CONCOURSE_M: f64 = 3.6;
+/// Plan margin around street stairwell openings included in `StationZone` (m) for smooth descent exposure.
+const OPENING_ZONE_MARGIN_M: f32 = 1.0;
+
 #[derive(Deserialize)]
 struct Joints {
     tile_m: [f32; 2],
@@ -62,6 +67,21 @@ struct TexSpec {
     joints: Option<Joints>,
     roughness: Rough,
     normal: f32,
+    /// Optional metalness override (keeps GLB material's own metalness when omitted).
+    #[serde(default)]
+    metalness: Option<f32>,
+    /// Optional physical grout bevel normal + crevice AO strength (defaults to 1.0 when `joints` is set).
+    #[serde(default)]
+    grout_depth: Option<f32>,
+    /// Optional matte grout roughness (defaults to 0.92 when `joints` is set).
+    #[serde(default)]
+    grout_rough: Option<f32>,
+    /// Optional CC0 AO + height-cavity weight (defaults to 0.65).
+    #[serde(default)]
+    ao: Option<f32>,
+    /// Optional foot-traffic / wear roughness modulation (auto on walkable floors when omitted).
+    #[serde(default)]
+    rough_scuff: Option<f32>,
 }
 
 #[derive(Deserialize)]
@@ -85,12 +105,22 @@ impl Textures {
     /// The table for the shaders (eo-render station.rs), each recipe on its set's layer (`layer_of`:
     /// eo-render cc0.rs); a set not loaded leaves its material untextured.
     pub fn resolve(&self, layer_of: impl Fn(&str) -> Option<u32>) -> ([f32; 2], Vec<eo_render::station::StationTexture>) {
+        let mut extras = Vec::new();
         let v = self
             .specs
             .iter()
             .filter_map(|(mi, t)| {
                 let layer = layer_of(&t.set)?;
                 let j = t.joints.as_ref();
+                let def = eo_render::station::StationTextureExtra::DEFAULT;
+                extras.push(eo_render::station::StationTextureExtra {
+                    material: *mi,
+                    metalness: t.metalness.unwrap_or(def.metalness),
+                    grout_depth: t.grout_depth.unwrap_or(def.grout_depth),
+                    grout_rough: t.grout_rough.unwrap_or(def.grout_rough),
+                    ao: t.ao.unwrap_or(def.ao),
+                    rough_scuff: t.rough_scuff.unwrap_or(def.rough_scuff),
+                });
                 Some(eo_render::station::StationTexture {
                     material: *mi,
                     layer,
@@ -108,6 +138,7 @@ impl Textures {
                 })
             })
             .collect();
+        eo_render::station::set_extras(extras);
         (self.axis, v)
     }
 }
@@ -140,19 +171,98 @@ pub struct Station {
     materials: Vec<u32>,
     /// The street datum over the station (the deck's).
     datum_y: f64,
+    /// Plan bounds of the street stairwell openings, merged into `StationZone` so descending
+    /// any Market Street stairwell transitions smoothly to subterranean exposure.
+    opening_bounds: Option<([f32; 2], [f32; 2])>,
     /// Its textured materials (None: no recipe file, or `--no-station-textures`).
     textures: Option<Textures>,
 }
 
-/// The deck layout's bytes as the art build reads them (the `subway_layout` example's
-/// stdout) on the ground `height_at`.
-pub fn layout_bytes(height_at: &dyn Fn(f64, f64) -> f64) -> Result<(String, f64, [f32; 2])> {
+fn build_layout(
+    height_at: &dyn Fn(f64, f64) -> f64,
+) -> Result<(String, f64, eo_render::station::StationLayout, Option<([f32; 2], [f32; 2])>)> {
     let dims = eo_landmarks::subway::dimensions()?;
     let s = eo_landmarks::subway::station(STATION)?;
     let b = eo_landmarks::subway_deck::build(s, dims, height_at)?;
     // the box's axis (the deck's view looks down it): x east, z south
     let h = b.deck.view.heading_deg.to_radians();
-    Ok((b.layout_json(), b.datum_y, [h.sin() as f32, -h.cos() as f32]))
+    let axis = [h.sin() as f32, -h.cos() as f32];
+    let across = [-axis[1], axis[0]];
+    // Anchor ST_ORIGIN at (u_min, v_mid) of the box outline so along_st = 0 aligns with
+    // build_embarcadero.py's u0 (3.0 m ceiling beam/trough pitch) and across_st = 0 is the box centreline.
+    let (mut u_min, mut v_min, mut v_max) = (f64::MAX, f64::MAX, f64::MIN);
+    for p in &b.outline {
+        let u = p[0] * axis[0] as f64 + p[1] * axis[1] as f64;
+        let v = p[0] * across[0] as f64 + p[1] * across[1] as f64;
+        u_min = u_min.min(u);
+        v_min = v_min.min(v);
+        v_max = v_max.max(v);
+    }
+    let (origin, conc_half_w, v_mid) = if u_min.is_finite() && v_max > v_min {
+        let v_mid = 0.5 * (v_min + v_max);
+        (
+            [(u_min * axis[0] as f64 + v_mid * across[0] as f64) as f32, (u_min * axis[1] as f64 + v_mid * across[1] as f64) as f32],
+            (0.5 * (v_max - v_min)) as f32,
+            v_mid,
+        )
+    } else {
+        ([0.0, 0.0], 13.57, 0.0)
+    };
+    // Platform levels (-2, -3) span their track walls (`rails` + `trackCentreToWall`) rather than the wider concourse box.
+    let wall_off = dims.get("trackCentreToWall").unwrap_or(2.3);
+    let (mut pv_min, mut pv_max) = (f64::MAX, f64::MIN);
+    for (_, [a, c]) in &b.rails {
+        for p in [a, c] {
+            let v = p[0] * across[0] as f64 + p[2] * across[1] as f64 - v_mid;
+            pv_min = pv_min.min(v);
+            pv_max = pv_max.max(v);
+        }
+    }
+    let plat_half_w = if pv_min.is_finite() && pv_max > pv_min {
+        (0.5 * (pv_max - pv_min) + wall_off) as f32
+    } else {
+        7.62
+    };
+    let half_w = [conc_half_w, plat_half_w];
+    let lvl = |k: i32, fallback: f32| b.level_y.get(&k).map_or(fallback, |&y| y as f32);
+    let y_conc = lvl(-1, (b.datum_y - 5.8) as f32);
+    let y_muni = lvl(-2, y_conc - 5.28);
+    let y_bart = lvl(-3, y_muni - 5.26);
+    let c_conc = b.ceiling_y.get(&-1).map_or(y_conc + DROPPED_CONCOURSE_M as f32, |&c| c.min(y_conc as f64 + DROPPED_CONCOURSE_M) as f32);
+    let c_muni = b.ceiling_y.get(&-2).map_or(y_muni + 4.3, |&c| c as f32);
+    let c_bart = b.ceiling_y.get(&-3).map_or(y_bart + 3.3, |&c| c as f32);
+    let tb_muni = b.trackbed_y.get(&-2).map_or(y_muni - 1.06, |&y| y as f32);
+    let tb_bart = b.trackbed_y.get(&-3).map_or(y_bart - 1.19, |&y| y as f32);
+    let layout = eo_render::station::StationLayout {
+        axis,
+        origin,
+        half_w,
+        level_y: [y_conc, y_muni, y_bart],
+        ceil_y: [c_conc, c_muni, c_bart],
+        trackbed_y: [tb_muni, tb_bart],
+    };
+    let mut o_lo = [f32::MAX; 2];
+    let mut o_hi = [f32::MIN; 2];
+    let mut any_o = false;
+    for o in &b.openings {
+        for p in &o.ring {
+            o_lo[0] = o_lo[0].min(p[0] as f32);
+            o_lo[1] = o_lo[1].min(p[1] as f32);
+            o_hi[0] = o_hi[0].max(p[0] as f32);
+            o_hi[1] = o_hi[1].max(p[1] as f32);
+            any_o = true;
+        }
+    }
+    let opening_bounds = any_o.then_some((o_lo, o_hi));
+    Ok((b.layout_json(), b.datum_y, layout, opening_bounds))
+}
+
+/// The deck layout's bytes as the art build reads them (the `subway_layout` example's
+/// stdout) on the ground `height_at`.
+#[allow(dead_code)]
+pub fn layout_bytes(height_at: &dyn Fn(f64, f64) -> f64) -> Result<(String, f64, [f32; 2])> {
+    let (json, datum_y, layout, _) = build_layout(height_at)?;
+    Ok((json, datum_y, layout.axis))
 }
 
 /// Each material's transmission (KHR_materials_transmission): the share of light a pane
@@ -209,7 +319,9 @@ impl Station {
         let p: Provenance = serde_json::from_slice(&std::fs::read(&side).with_context(|| format!("reading {}", side.display()))?)
             .with_context(|| format!("parsing {}", side.display()))?;
         ensure!(p.bake.encoding.starts_with("E = sqrt(L / (1 + L))"), "station bake encoding '{}' is not the shader's", p.bake.encoding);
-        let (layout, datum_y, axis) = layout_bytes(height_at)?;
+        let (layout, datum_y, station_layout, opening_bounds) = build_layout(height_at)?;
+        let axis = station_layout.axis;
+        eo_render::station::set_layout(station_layout);
         let layout = eo_assets::glb::sha256_hex(layout.as_bytes());
         ensure!(
             layout == p.layout_sha256,
@@ -233,13 +345,19 @@ impl Station {
             for (name, t) in f.materials {
                 let i = model.materials.iter().position(|m| m.name == name).with_context(|| format!("{}: material '{name}' is not in the station's GLB", tex_path.display()))?;
                 ensure!(t.repeat_m > 0.0 && t.albedo.iter().all(|c| (0.0..=1.0).contains(c)), "{}: '{name}' has a bad repeat or albedo", tex_path.display());
+                ensure!(t.metalness.is_none_or(|v| (0.0..=1.0).contains(&v)), "{}: '{name}' has a bad metalness", tex_path.display());
+                ensure!(t.grout_depth.is_none_or(|v| (0.0..=2.0).contains(&v)), "{}: '{name}' has a bad grout_depth", tex_path.display());
+                ensure!(t.grout_rough.is_none_or(|v| (0.02..=1.0).contains(&v)), "{}: '{name}' has a bad grout_rough", tex_path.display());
+                ensure!(t.ao.is_none_or(|v| (0.0..=1.0).contains(&v)), "{}: '{name}' has a bad ao", tex_path.display());
+                ensure!(t.rough_scuff.is_none_or(|v| (0.0..=1.0).contains(&v)), "{}: '{name}' has a bad rough_scuff", tex_path.display());
                 specs.push((resolved[i], t));
             }
             Some(Textures { axis, specs })
         } else {
+            eo_render::station::clear_textures();
             None
         };
-        Ok(Self { model, light, materials: resolved, datum_y, textures })
+        Ok(Self { model, light, materials: resolved, datum_y, opening_bounds, textures })
     }
 
     /// Its textured materials (None without the recipe file or with `--no-station-textures`).
@@ -247,9 +365,17 @@ impl Station {
         self.textures.take()
     }
 
-    /// The camera's zone: the art's plan bounds, under the street datum.
+    /// The camera's zone: the art's plan bounds plus street stairwell openings, under the street datum.
     pub fn zone(&self) -> eo_render::sky::StationZone {
-        eo_render::sky::StationZone { min: [self.model.min[0], self.model.min[2]], max: [self.model.max[0], self.model.max[2]], datum_y: self.datum_y as f32, exposure: STATION_EXPOSURE }
+        let mut min = [self.model.min[0], self.model.min[2]];
+        let mut max = [self.model.max[0], self.model.max[2]];
+        if let Some((o_lo, o_hi)) = self.opening_bounds {
+            min[0] = min[0].min(o_lo[0] - OPENING_ZONE_MARGIN_M);
+            min[1] = min[1].min(o_lo[1] - OPENING_ZONE_MARGIN_M);
+            max[0] = max[0].max(o_hi[0] + OPENING_ZONE_MARGIN_M);
+            max[1] = max[1].max(o_hi[1] + OPENING_ZONE_MARGIN_M);
+        }
+        eo_render::sky::StationZone { min, max, datum_y: self.datum_y as f32, exposure: STATION_EXPOSURE }
     }
 
     pub fn triangles(&self) -> u64 {
@@ -361,6 +487,62 @@ mod tests {
         assert!(b - a > st.model.parts.len(), "cut into cells: {} objects", b - a);
         assert_eq!(indices.len(), st.model.indices.len(), "every triangle in one cell");
         assert!(vertices.iter().all(|v: &Vertex| v.normal >> 24 == BAKED_W));
-        eprintln!("{} objects, marble median light {median}", b - a);
+        // dynamic 1:1 layout heights propagated into WGSL (not the stale 1.25x -4.809/-11.413/-17.986 constants)
+        let wgsl = eo_render::station::wgsl();
+        assert!(wgsl.contains("const ST_LEVEL_Y: vec3<f32> ="), "dynamic level heights emitted");
+        assert!(wgsl.contains("const ST_CEIL_Y: vec3<f32> ="), "dynamic ceiling heights emitted");
+        assert!(wgsl.contains("const ST_TRACKBED_Y: vec2<f32> ="), "dynamic trackbed heights emitted");
+        assert!(!wgsl.contains("-4.809") && !wgsl.contains("-11.413") && !wgsl.contains("-17.986"), "stale 1.25x heights must not appear");
+        let (_, _, lay, openings) = build_layout(&|x, z| elevation.sample(x, z).unwrap_or(0.0)).expect("build_layout");
+        assert!(lay.level_y[0] > -4.5 && lay.level_y[0] < -3.4, "concourse floor 1:1 y: {}", lay.level_y[0]);
+        assert!(lay.level_y[1] > -9.8 && lay.level_y[1] < -8.6, "muni floor 1:1 y: {}", lay.level_y[1]);
+        assert!(lay.level_y[2] > -15.1 && lay.level_y[2] < -13.8, "bart floor 1:1 y: {}", lay.level_y[2]);
+        assert!(lay.half_w[0] > 8.0 && lay.half_w[0] < 18.0, "concourse half-width: {}", lay.half_w[0]);
+        assert!(lay.half_w[1] > 5.0 && lay.half_w[1] < 12.0, "platform half-width: {}", lay.half_w[1]);
+        if let Some((o_lo, o_hi)) = openings {
+            let z = st.zone();
+            assert!(z.min[0] <= o_lo[0] && z.min[1] <= o_lo[1] && z.max[0] >= o_hi[0] && z.max[1] >= o_hi[1], "StationZone covers all street stairwell openings");
+        }
+        eprintln!("{} objects, marble median light {median}, levels {:?}, half_w {:?}", b - a, lay.level_y, lay.half_w);
+    }
+
+    #[test]
+    fn optional_recipe_fields_default_cleanly_and_override_when_present() {
+        let json = r#"{
+            "materials": {
+                "legacy": {
+                    "set": "Marble012",
+                    "repeat_m": 0.8,
+                    "albedo": [0.42, 0.42, 0.46],
+                    "flatten": 0.2,
+                    "saturation": 1.0,
+                    "roughness": { "base": 0.14, "gain": 0.8 },
+                    "normal": 1.0
+                },
+                "upgraded": {
+                    "set": "Metal009",
+                    "repeat_m": 0.6,
+                    "albedo": [0.74, 0.75, 0.76],
+                    "flatten": 0.1,
+                    "saturation": 0.2,
+                    "roughness": { "base": 0.12, "gain": 0.6 },
+                    "normal": 0.9,
+                    "metalness": 0.94,
+                    "grout_depth": 1.3,
+                    "grout_rough": 0.95,
+                    "ao": 0.8,
+                    "rough_scuff": 0.05
+                }
+            }
+        }"#;
+        let parsed: TexFile = serde_json::from_str(json).expect("recipe parses");
+        let legacy = &parsed.materials["legacy"];
+        assert!(legacy.metalness.is_none() && legacy.grout_depth.is_none() && legacy.grout_rough.is_none() && legacy.ao.is_none() && legacy.rough_scuff.is_none());
+        let up = &parsed.materials["upgraded"];
+        assert_eq!(up.metalness, Some(0.94));
+        assert_eq!(up.grout_depth, Some(1.3));
+        assert_eq!(up.grout_rough, Some(0.95));
+        assert_eq!(up.ao, Some(0.8));
+        assert_eq!(up.rough_scuff, Some(0.05));
     }
 }
