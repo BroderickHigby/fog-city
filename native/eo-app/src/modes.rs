@@ -37,6 +37,18 @@ pub struct Click {
     pub button: winit::event::MouseButton,
 }
 
+/// The pointer, for a mode that has it free (`GameMode::wants_pointer`):
+/// window pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pointer {
+    /// It moved to (x, y).
+    Moved { x: f32, y: f32 },
+    /// A button came up at (x, y).
+    Released { x: f32, y: f32, button: winit::event::MouseButton },
+    /// The wheel turned `steps` notches (positive: away from the user) over (x, y).
+    Wheel { x: f32, y: f32, steps: f32 },
+}
+
 /// What an overlay sees: the window size and the camera, to project world
 /// points to window pixels.
 pub struct OverlayView<'a> {
@@ -64,6 +76,16 @@ pub trait GameMode {
     }
     /// A mouse press while playing. True: the mode took it.
     fn click(&mut self, _click: Click, _ctx: &mut ModeCtx) -> bool {
+        false
+    }
+    /// The mode wants the mouse pointer free and shown (no mouse look) and
+    /// the city map built into the overlay's Ui (a full-screen map).
+    fn wants_pointer(&self) -> bool {
+        false
+    }
+    /// The pointer moved, a button came up, or the wheel turned, while
+    /// playing. True: the mode took it.
+    fn pointer(&mut self, _ev: Pointer, _ctx: &mut ModeCtx) -> bool {
         false
     }
     /// Before the player's fixed steps of this frame: may change the input

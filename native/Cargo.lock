@@ -635,6 +635,7 @@ dependencies = [
  "eo-net",
  "eo-player",
  "eo-props",
+ "eo-race",
  "eo-radio",
  "eo-render",
  "eo-server",

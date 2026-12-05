@@ -327,6 +327,9 @@ pub(crate) struct MapState {
     pause_image: ImageId,
     title: Option<MapTarget>,
     title_image: ImageId,
+    /// A game mode's map (`overlay::OverlayItem::Map`), while its overlay has one.
+    overlay: Option<MapTarget>,
+    overlay_image: ImageId,
     backdrop_centre: [f32; 2],
     mesh_ms: f64,
 }
@@ -459,6 +462,8 @@ impl Ui {
                 pause_image: 0,
                 title: None,
                 title_image: 0,
+                overlay: None,
+                overlay_image: 0,
                 backdrop_centre: m.backdrop_centre,
                 mesh_ms,
             }
@@ -522,6 +527,11 @@ impl Ui {
             title_blur_valid: false,
             title_blur_at: -1.0,
         }
+    }
+
+    /// The Ui has the city map (built with `MapInputs`): an overlay's map item draws.
+    pub fn has_map(&self) -> bool {
+        self.map.is_some()
     }
 
     /// Milliseconds spent building the map mesh at start-up.
@@ -845,6 +855,28 @@ impl Ui {
                         rendered += 1;
                     }
                     self.dirty = true;
+                }
+                // a game mode's map (overlay.rs `Map`): redrawn when its view changes, dropped when gone.
+                match self.hud.overlay.map_view() {
+                    Some((rect, [cx, cz], s)) => {
+                        let (w, h) = (rect[2].round().max(1.0) as u32, rect[3].round().max(1.0) as u32);
+                        let fits = m.overlay.as_ref().is_some_and(|t| t.texture.width() == w && t.texture.height() == h);
+                        if !fits {
+                            let t = m.gpu.target(device, Style::Pause, w, h, true);
+                            if m.overlay_image == 0 {
+                                m.overlay_image = self.gpu.add_image(device, &t.view_tex);
+                            } else {
+                                self.gpu.set_image(device, m.overlay_image, &t.view_tex);
+                            }
+                            m.overlay = Some(t);
+                        }
+                        if m.gpu.render(queue, enc, m.overlay.as_mut().unwrap(), MapView { cx, cz, s, w, h }) {
+                            rendered += 1;
+                        }
+                        self.hud.overlay.map_image = m.overlay_image;
+                        self.dirty = true;
+                    }
+                    None => m.overlay = None,
                 }
             }
             Screen::Title | Screen::Loading => {

@@ -2596,6 +2596,18 @@ mod window {
             if eo_render::devlog::enabled() && self.gfx.as_ref().is_some_and(|g| g.ui.is_none()) {
                 self.ensure_ui();
             }
+            if self.modes.iter().any(|m| m.wants_pointer()) {
+                // a mode's full-screen map (modes.rs `wants_pointer`): the pointer free, and a Ui with the city map
+                if let Some(g) = self.gfx.as_mut()
+                    && g.ui.as_ref().is_some_and(|u| !u.has_map())
+                {
+                    g.ui = None;
+                }
+                self.ensure_ui();
+                if self.looking {
+                    self.set_looking(false);
+                }
+            }
             let now = Instant::now();
             let dt = (now - self.last).as_secs_f64().min(0.1);
             self.last = now;
@@ -3309,7 +3321,9 @@ mod window {
                     self.set_looking(false);
                 }
                 WindowEvent::CursorMoved { position, .. } if !self.paused => {
-                    self.cursor = Some([position.x as f32, position.y as f32]);
+                    let (x, y) = (position.x as f32, position.y as f32);
+                    self.cursor = Some([x, y]);
+                    self.modes_run(0.0, |m, c| m.pointer(crate::modes::Pointer::Moved { x, y }, c));
                 }
                 WindowEvent::CursorMoved { position, .. } if self.paused => {
                     let p = [position.x as f32, position.y as f32];
@@ -3337,6 +3351,12 @@ mod window {
                     if state == ElementState::Pressed
                         && let Some([x, y]) = self.cursor
                         && self.modes_run(0.0, |m, c| m.click(crate::modes::Click { x, y, button }, c))
+                    {
+                        return;
+                    }
+                    if state == ElementState::Released
+                        && let Some([x, y]) = self.cursor
+                        && self.modes_run(0.0, |m, c| m.pointer(crate::modes::Pointer::Released { x, y, button }, c))
                     {
                         return;
                     }
@@ -3559,6 +3579,16 @@ mod window {
                     }
                 }
                 WindowEvent::MouseWheel { delta, .. } => {
+                    let steps = match delta {
+                        winit::event::MouseScrollDelta::LineDelta(_, y) => y,
+                        winit::event::MouseScrollDelta::PixelDelta(p) => (p.y / 40.0) as f32,
+                    };
+                    if !self.paused
+                        && let Some([x, y]) = self.cursor
+                        && self.modes_run(0.0, |m, c| m.pointer(crate::modes::Pointer::Wheel { x, y, steps }, c))
+                    {
+                        return;
+                    }
                     if self.paused {
                         self.ui_input.wheel += match delta {
                             winit::event::MouseScrollDelta::LineDelta(_, y) => y,
