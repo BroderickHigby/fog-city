@@ -698,6 +698,11 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "eo-data",
+ "eo-player",
+ "eo-race",
+ "eo-street",
+ "glam 0.34.3",
+ "serde_json",
 ]
 
 [[package]]
