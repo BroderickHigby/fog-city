@@ -9,6 +9,7 @@
 //!   `interest`  64 m cells keyed by zone, per-class radii with hysteresis
 //!   `game`      the shared player rules (spawn, the one authoritative step)
 //!   `predict`   client prediction and reconciliation
+//!   `race`      the live race messages (join, state, result), optional on the reliable channel
 //!   `presence`  emotes and states a player shows, the shared sky clock, the landmark viewpoints
 //!   `client`    the client's network thread
 //!   `pool`      the server's worker pool
@@ -27,6 +28,7 @@ pub mod pool;
 pub mod predict;
 pub mod presence;
 pub mod proto;
+pub mod race;
 pub mod snapshot;
 pub mod weather;
 pub mod wire;
