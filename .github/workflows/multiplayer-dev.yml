@@ -1,0 +1,86 @@
+name: Multiplayer dev site
+# Tests the multiplayer room server, then deploys it with a copy of the game that has multiplayer
+# on as the Cloudflare Worker fog-city-mp-dev. The Worker has no route and no custom domain, so
+# this cannot change fogcity.fun. Runs for the multiplayer branch only.
+on:
+  push:
+    branches: ['claude/project-thread-0rgytp', 'claude/project-thread-xz4eox']
+  workflow_dispatch:
+
+concurrency:
+  group: multiplayer-dev
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Test and deploy the dev site
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: "false"
+      CONFIG: server/multiplayer/cloudflare/wrangler.jsonc
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Room server tests
+        run: pnpm test:multiplayer
+      - name: Multiplayer client tests
+        run: node --test 'waterfront/multiplayer/*.spec-node.mjs'
+      - name: Build the game
+        run: pnpm build:waterfront "$RUNNER_TEMP/site"
+      - name: Turn multiplayer on in this copy
+        run: |
+          node server/multiplayer/cloudflare/stamp-dev.mjs "$RUNNER_TEMP/site"
+          cp deploy/cloudflare/_headers "$RUNNER_TEMP/site/_headers"
+      - name: Check for the Cloudflare secrets
+        id: secrets
+        run: |
+          if [[ -n "$CLOUDFLARE_API_TOKEN" && -n "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "Deploy skipped: CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Deploy
+        id: deploy
+        if: steps.secrets.outputs.present == 'true'
+        run: |
+          pnpm dlx wrangler@4.165.0 deploy --config "$CONFIG" --name fog-city-mp-dev --assets "$RUNNER_TEMP/site" | tee "$RUNNER_TEMP/wrangler.log"
+          url=$(grep -o 'https://[a-z0-9.-]*\.workers\.dev' "$RUNNER_TEMP/wrangler.log" | head -n 1)
+          test -n "$url"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Multiplayer dev site: $url" >> "$GITHUB_STEP_SUMMARY"
+      - name: Check the deployed rooms
+        if: steps.secrets.outputs.present == 'true'
+        run: |
+          url="${{ steps.deploy.outputs.url }}"
+          for try in 1 2 3 4 5 6; do
+            if curl --fail --silent --max-time 10 "$url/mp/health" > /dev/null; then break; fi
+            sleep 5
+          done
+          curl --fail --silent --max-time 20 "$url/" | grep -q 'name="fog-city-multiplayer" content="same-origin"'
+          node server/multiplayer/cloudflare/smoke.mjs "$url" "$url"
+      - name: Install the browser
+        if: steps.secrets.outputs.present == 'true'
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Play on the deployed site
+        if: steps.secrets.outputs.present == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/shots"
+          node server/multiplayer/cloudflare/page-check.mjs "${{ steps.deploy.outputs.url }}" "$RUNNER_TEMP/shots"
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: multiplayer-dev-shots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore

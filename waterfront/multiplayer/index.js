@@ -1,0 +1,358 @@
+// Live multiplayer for the waterfront game: other people's cars in your street, and races against
+// them. Each browser drives its own car and tells a room server (server/multiplayer) where it is;
+// the room passes that on and runs the race's clock. This file wires the parts to the game.
+//
+// Hook (waterfront/main.js, through setup.mjs startMultiplayer): once per sim tick
+// multiplayer.tick({ car, braking, foot, away, horn }); once per drawn frame multiplayer.frame(dt, viewer);
+// the car's obstacles take multiplayer.obstacles(point); the brakes ask multiplayer.held(); R asks
+// multiplayer.reset(). With no room joined every one of these does nothing.
+import { CAR, carCircles } from '../../src/sim/car.ts';
+import { track as count } from '../analytics.mjs';
+import { buildCourses } from '../race/courses.mjs';
+import { leavesForRace } from '../race/race-traffic.mjs';
+import { createCarViews, slotColour } from './cars.js';
+import { createIdentity } from './identity.mjs';
+import { createLink } from './link.mjs';
+import { HZ, createLiveRace, liveStandings } from './live-race.mjs';
+import { FLAG, MP, cleanCar, cleanPose, cleanRoomCode, isOpenRoom, makeRoomCode, packPose, unpackPose } from './protocol.mjs';
+import { createTrack } from './smooth.mjs';
+import { createUi } from './ui.js';
+
+const SEND_EVERY = HZ / MP.poseHz;
+const TICK_MS = 1000 / HZ;
+/** Another car is met within this far of a point (m), and not for this long after this car was put somewhere (ticks). */
+const REACH = 14, GRACE_TICKS = 90;
+const WHY = Object.freeze({ fare: 'Finish your fare first.', foot: 'Get back in a car first.', mode: 'Take the wheel first.', busy: 'Finish what you are doing first.', race: 'Finish your race with Dax first.' });
+
+/**
+ * setup: { base, room } (setup.mjs). scene, $ (getElementById), ground(x, z), springs(car) (a resting
+ * suspension), createView(model) (a drawn car), takeover (seated drivers), roads and northRoute (the
+ * courses are built on them), courses ([{ id, name, km, laps }]), traffic, place(pose, route) (put the
+ * player's car there, true when done), release() (back to the street's own route), blocked() (why no
+ * race can start now, or null), cityReady() (the streets round the car are built), vehicle() (the
+ * model id of the car the player drives).
+ */
+export function attachMultiplayer({ setup, scene, $, ground, springs, createView, takeover = null, roads, northRoute, courses = [], traffic = null,
+  place, release, blocked = () => null, cityReady = () => true, vehicle = () => 'taxi' }) {
+  let storage = null;
+  try { storage = localStorage; } catch { /* private mode: the account lasts this page only */ }
+  const identity = createIdentity({ base: setup.base, storage });
+  const views = createCarViews({ scene, createView, takeover, springs });
+  const tab = Math.random().toString(36).slice(2, 12);
+  const solid = !/[?&]mpSolid=0\b/.test(location.search);
+  let link = null, room = null, linkStatus = 'closed', wanted = setup.room, wantedAt = 0, wantedTries = 0, entering = false, serverConfig = null;
+  let ticks = 0, sentCar = null, hornWas = false, graceUntil = 0, frames = 0, goShownUntil = 0;
+  // The clock stamped on each place sent: the sim's own (one tick is 1/60 s), set again from the wall clock after a pause.
+  let simClock = performance.now();
+  const full = new Set();
+
+  // ----------------------------------------------------------------------------------- the courses
+  let built = null;
+  const courseOf = (id) => (built ??= buildCourses(roads, northRoute)).find((c) => c.id === id) ?? null;
+  const courseName = (id) => courses.find((c) => c.id === id)?.name ?? null;
+
+  // (the street's cars leave the grid and the first stretch for the race, and come back after: race/race-traffic.mjs)
+  const hidden = new Map();
+  function clearGrid(course, pose) {
+    for (const v of traffic?.vehicles ?? []) {
+      if (v.taken || hidden.has(v)) continue;
+      const c = v.state;
+      if (Math.hypot(c.x - pose.x, c.z - pose.z) > 320) continue;
+      const near = course.route.nearest(c.x, c.z);
+      if (!leavesForRace(v, near, { start: course.start, finish: course.finish, north: course.north })) continue;
+      hidden.set(v, c);
+      v.state = { ...c, x: c.x + 1e5, z: c.z + 1e5, speed: 0, lateral: 0, yawRate: 0 };
+      v.active = false;
+    }
+  }
+  function restoreTraffic() {
+    for (const [v, c] of hidden) if (!v.taken) v.state = c;
+    hidden.clear();
+  }
+
+  const race = createLiveRace({
+    courseOf, ground,
+    send: (m) => Boolean(link?.send(m)),
+    serverNow: () => link?.serverNow() ?? Date.now(),
+    ready: cityReady,
+    place(pose, course) {
+      if (blocked()) return false;
+      if (!place(pose, course.route)) return false;
+      clearGrid(course, pose);
+      graceUntil = ticks + GRACE_TICKS;
+      count('mp_race_start', { course: course.id, field: race.view.entrants?.length ?? 1 });
+      return true;
+    },
+    release() { restoreTraffic(); release(); },
+  });
+
+  // -------------------------------------------------------------------------------------- the room
+  const others = () => [...room.players].filter(([slot]) => slot !== room.me);
+  function addPlayer(p) {
+    room.players.set(p.i, { name: p.name, car: cleanCar(p.car), member: Boolean(p.member), track: createTrack(), pose: null, metre: null });
+    if (p.i !== room.me) views.set(p.i, { name: p.name, car: viewModel(p.car) });
+  }
+  /** The drawn car for a model id another player drives (a model this game cannot draw is a taxi). */
+  function viewModel(id) { return cleanCar(id); }
+  function refresh() { ui.setRoom(room, linkStatus); refreshRace(); }
+  function refreshRace() {
+    const why = blocked();
+    ui.setRace(race.view, { me: room?.me ?? -1, players: room?.players ?? new Map(), courseName, blocked: why ? WHY[why] ?? WHY.busy : null, now: link?.serverNow() ?? Date.now() });
+  }
+  function setUrl(code) {
+    try {
+      const url = new URL(location.href);
+      if (code) url.searchParams.set('room', code); else url.searchParams.delete('room');
+      history.replaceState(history.state, '', url);
+    } catch { /* an embedded page without history */ }
+  }
+  function inviteLink() {
+    const url = new URL(location.href);
+    url.search = '';
+    if (setup.local) url.searchParams.set('mp', '1');
+    url.searchParams.set('room', room.code);
+    return url.href;
+  }
+
+  function onWelcome(m) {
+    views.hideAll();
+    room = { code: m.code, open: Boolean(m.open), me: m.you, players: new Map() };
+    for (const p of m.players) addPlayer(p);
+    race.setMe(m.you);
+    race.onRace(m.race);
+    sentCar = null;
+    setUrl(m.code);
+    ui.say('');
+    refresh();
+  }
+  function onMessage(m) {
+    if (!room) return;
+    switch (m.t) {
+      case 'p': {
+        const p = room.players.get(m.i), pose = cleanPose(m.s);
+        if (!p || !pose) return;
+        p.track.push(m.c, unpackPose(pose), m.f | 0, performance.now());
+        if (Number.isFinite(m.m)) p.metre = m.m;
+        return;
+      }
+      case 'join': addPlayer(m.p); ui.toast(m.p.name + ' joined the room'); refresh(); return;
+      case 'leave': {
+        const p = room.players.get(m.i);
+        if (!p) return;
+        room.players.delete(m.i); views.remove(m.i);
+        ui.toast(p.name + ' left the room'); refresh();
+        return;
+      }
+      case 'me': {
+        const p = room.players.get(m.i);
+        if (p) { p.car = cleanCar(m.car); views.set(m.i, { name: p.name, car: viewModel(p.car) }); }
+        return;
+      }
+      case 'honk': { const p = room.players.get(m.i); if (p) ui.toast(p.name + ' honked'); return; }
+      case 'race': {
+        const before = race.view;
+        race.onRace(m);
+        if (m.phase === 'racing' && before.phase !== 'racing') for (const [, p] of room.players) p.metre = null;
+        if (m.phase === 'result' && before.phase !== 'result') {
+          const own = m.rows.find((r) => r.i === room.me);
+          if (own) { count('mp_race_finish', { course: m.course, position: own.place, field: m.rows.length, finished: own.ms !== null }); void identity.refresh().then(showAccount); }
+        }
+        if (m.phase === 'idle' && (before.phase === 'gather' || before.phase === 'grid')) ui.toast('The race was called off');
+        refreshRace();
+        return;
+      }
+      case 'err': ui.say(m.message ?? 'The room refused that.', true); return;
+      default:
+    }
+  }
+  function onStatus(status, detail) {
+    linkStatus = status;
+    if (status === 'closed') {
+      race.drop();
+      if (detail?.final) {
+        const code = room?.code ?? wantedCode;
+        views.hideAll();
+        room = null; link = null;
+        if (detail.code === 4003 && code && isOpenRoom(code) && full.size < 4) { full.add(code); void quick(); return; }
+        if (detail.code !== 1000) ui.say(detail.error?.message ?? (detail.code === 4003 ? 'That room is full.' : 'The room closed the connection.'), true);
+        setUrl(null);
+      }
+    }
+    refresh();
+  }
+
+  let wantedCode = null;
+  async function enter(raw) {
+    const code = cleanRoomCode(raw);
+    if (!code) return { ok: false, message: 'A room code is 4 to 8 letters or digits.' };
+    if (entering) return { ok: false, message: 'Joining…' };
+    entering = true;
+    try {
+      const s = await identity.start();
+      if (!s.ok) return { ok: false, offline: Boolean(s.offline), message: s.offline ? 'The multiplayer server is not answering. Try again in a moment.' : s.message };
+      showAccount();
+      leave(false);
+      wantedCode = code;
+      link = createLink({ url: setup.base.replace(/^http/, 'ws') + '/mp/room/' + code, hello: () => ({ session: identity.token, car: vehicle(), tab }),
+        on: { welcome: onWelcome, message: onMessage, status: onStatus } });
+      count('mp_join', { open: isOpenRoom(code) });
+      return { ok: true, message: 'Joining ' + code + '…' };
+    } finally { entering = false; }
+  }
+  async function quick() {
+    const r = await identity.quick([...full]);
+    if (!r.ok) return { ok: false, message: 'The multiplayer server is not answering. Try again in a moment.' };
+    return enter(r.data.code);
+  }
+  function leave(clearUrl = true) {
+    race.quit();
+    link?.close();
+    link = null; room = null; linkStatus = 'closed';
+    views.hideAll();
+    if (clearUrl) { setUrl(null); wanted = null; }
+    refresh();
+  }
+  /** After a new name or a sign-in: the room learns it when this page comes in again. */
+  function rejoin() { const code = room?.code; if (code) { leave(false); void enter(code); } }
+  function showAccount() { ui.setAccount(identity.account, { googleClientId: serverConfig?.googleClientId ?? null }); }
+
+  const ui = createUi({ $, courses, slotColour, on: {
+    quick: () => { full.clear(); return quick(); },
+    create: () => enter(makeRoomCode()),
+    join: (code) => enter(code),
+    leave: () => leave(),
+    invite: () => inviteLink(),
+    async rename(name) {
+      const r = await identity.rename(name);
+      if (!r.ok) return { ok: false, message: r.offline ? 'The multiplayer server is not answering.' : r.message };
+      showAccount(); rejoin();
+      return { ok: true, message: 'You are now ' + r.account.name + '.' };
+    },
+    async google(credential) {
+      const r = await identity.google(credential);
+      if (!r.ok) return { ok: false, message: r.offline ? 'The multiplayer server is not answering.' : r.message };
+      showAccount(); rejoin();
+      return { ok: true, message: 'Signed in as ' + r.account.name + '.' };
+    },
+    async signOut() { identity.signOut(); leave(); await identity.start(); showAccount(); return { ok: true, message: 'Signed out on this device.' }; },
+    propose(courseId) {
+      const why = blocked();
+      if (why) return { ok: false, message: WHY[why] ?? WHY.busy };
+      return link?.send({ t: 'race', a: 'propose', course: courseId }) ? { ok: true } : { ok: false, message: 'Not connected to the room.' };
+    },
+    answer(a) { if (a === 'in' && blocked()) return; link?.send({ t: 'race', a }); },
+    cancel() { link?.send({ t: 'race', a: 'cancel' }); },
+    quit() { race.quit(); refreshRace(); },
+  } });
+  ui.setRoom(null);
+  refreshRace();
+  // (who this device is, and whether Google sign-in is on: asked in the background, the drive does not wait)
+  void identity.config().then((c) => { serverConfig = c; return identity.start(); }).then((s) => {
+    if (s?.ok) showAccount(); else ui.setAccount(identity.account, { offline: true });
+  });
+
+  addEventListener('keydown', (event) => {
+    if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
+    const k = event.key.toLowerCase();
+    if (k === 'p' && !$('hud')?.hidden) ui.toggle();
+    else if (room && race.view.phase === 'gather' && !race.view.in.includes(room.me) && !race.view.out.includes(room.me)) {
+      if (k === 'y' && !blocked()) link?.send({ t: 'race', a: 'in' });
+      else if (k === 'n') link?.send({ t: 'race', a: 'out' });
+    }
+  });
+
+  const hooks = {
+    /** Once per sim tick. car: the player's car; braking; foot (the player is out of the car); away (no car to show, such as on a streetcar); horn. */
+    tick({ car, braking = false, foot = false, away = false, horn = false }) {
+      ticks++;
+      simClock += TICK_MS;
+      if (wanted && !room && !link && !entering && Date.now() >= wantedAt) {
+        // (the room a link named: a server that does not answer at once, as while the city is still loading, is asked again a few times)
+        const code = wanted; wanted = null;
+        void enter(code).then((r) => { if (r.ok) return; if (r.offline && ++wantedTries < 5) { wanted = code; wantedAt = Date.now() + 4000; } else ui.say(r.message, true); });
+      }
+      if (!room || linkStatus !== 'open') { hornWas = horn; return; }
+      race.tick(car);
+      if (ticks % SEND_EVERY === 0) {
+        const wall = performance.now();
+        if (Math.abs(wall - simClock) > 250) simClock = wall;
+        const m = { t: 'p', c: Math.round(simClock), s: packPose(car, car.steer ?? 0), f: (braking ? FLAG.brake : 0) | (foot ? FLAG.foot : 0) | (car.grounded === false ? FLAG.air : 0) | (away ? FLAG.away : 0) };
+        const metre = race.metre();
+        if (metre !== null) m.m = metre;
+        link.send(m);
+        const model = cleanCar(vehicle());
+        if (model !== sentCar) { if (sentCar !== null) link.send({ t: 'me', car: model }); sentCar = model; }
+      }
+      if (horn && !hornWas) link.send({ t: 'honk' });
+      hornWas = horn;
+    },
+
+    /** Once per drawn frame. viewer: the camera's ground point. */
+    frame(dt, viewer) {
+      frames++;
+      if (!room) return;
+      const nowMs = performance.now(), list = [];
+      for (const [slot, p] of others()) {
+        p.pose = p.track.sample(nowMs, p.pose ?? {});
+        if (!p.pose) continue;
+        const f = p.pose.f | 0;
+        p.pose.grounded = !(f & FLAG.air);
+        list.push({ slot, pose: p.pose, braking: f & FLAG.brake, empty: f & FLAG.foot, away: f & FLAG.away });
+      }
+      views.frame(dt, list, viewer);
+
+      // the race over the drive
+      const view = race.view, info = race.info().mine;
+      if (info && !info.started) {
+        const left = race.countdown();
+        ui.count(view.phase === 'grid' ? 'Waiting for the other drivers…' : left === null ? null : left > 3 ? 'Get ready' : Math.max(1, Math.ceil(left)));
+        goShownUntil = nowMs + 1100;
+      } else ui.count(info && info.finishedMs === null && nowMs < goShownUntil ? 'GO' : null);
+      if (info?.started && (view.phase === 'racing' || view.phase === 'countdown')) {
+        const cars = view.entrants.map((slot) => ({ i: slot, name: room.players.get(slot)?.name ?? '?', metre: slot === room.me ? info.best : room.players.get(slot)?.metre }));
+        const rows = liveStandings(cars, view.done ?? []);
+        const lead = rows.find((r) => r.ms === null)?.metre ?? 0;
+        for (const r of rows) { r.me = r.i === room.me; r.gapM = r.ms === null ? lead - r.metre : 0; }
+        const own = rows.find((r) => r.me);
+        ui.status({ place: own?.place ?? rows.length, of: rows.length, seconds: race.clock(), finished: info.finishedMs !== null });
+        ui.standings(rows.length > 1 ? rows : null);
+      } else { ui.status(null); ui.standings(null); }
+      ui.result(view.phase === 'result' ? { id: view.id, courseName: courseName(view.course) ?? view.course, rows: view.rows, me: room.me } : null);
+      if (frames % 20 === 0) refreshRace();
+    },
+
+    /** The other drivers' cars near `point` as the player's car meets them: contact circles, each carrying its body. */
+    obstacles(point) {
+      if (!room || !solid || ticks < graceUntil) return [];
+      const out = [];
+      for (const [slot, p] of others()) {
+        const c = p.pose;
+        if (!c || (c.f & FLAG.away) || Math.abs(c.x - point.x) > REACH || Math.abs(c.z - point.z) > REACH) continue;
+        const s = Math.sin(c.heading), co = Math.cos(c.heading);
+        const body = { key: 'mp:' + slot, mass: CAR.mass, x: c.x, z: c.z, y: c.y, vx: s * c.speed + co * c.lateral, vz: -co * c.speed + s * c.lateral,
+          box: { heading: c.heading, hl: CAR.halfLength, hw: CAR.halfWidth }, kind: 'sports', height: 1.4 };
+        for (const circle of carCircles(c)) out.push({ ...circle, body, multiplayer: true });
+      }
+      return out;
+    },
+    /** The brakes are held: on a race's grid until the green light. */
+    held: () => race.held(),
+    /** In a room's race, from the grid to the line. */
+    racing: () => race.racing(),
+    /** R: where a race puts the car back (see live-race.mjs), or undefined when no race has a say. */
+    reset() { const p = race.reset(); if (p) graceUntil = ticks + GRACE_TICKS; return p; },
+    /** The other drivers for the map: [{ slot, name, colour, x, z, heading }]. */
+    players: () => (room ? others().filter(([, p]) => p.pose).map(([slot, p]) => ({ slot, name: p.name, colour: slotColour(slot), x: p.pose.x, z: p.pose.z, heading: p.pose.heading })) : []),
+    // (test hooks and the console)
+    join: (code) => enter(code),
+    quick, leave,
+    propose: (courseId) => link?.send({ t: 'race', a: 'propose', course: courseId }) ?? false,
+    answer: (a) => link?.send({ t: 'race', a }) ?? false,
+    info: () => ({ on: true, base: setup.base, account: identity.account, link: linkStatus, rtt: link?.rtt ?? null, solid,
+      room: room && { code: room.code, open: room.open, me: room.me, players: [...room.players].map(([slot, p]) => ({ slot, name: p.name, car: p.car, member: p.member, metre: p.metre,
+        x: p.pose?.x ?? null, z: p.pose?.z ?? null, heading: p.pose?.heading ?? null, speed: p.pose?.speed ?? null, stale: p.pose?.stale ?? null, heard: p.track.count })) },
+      race: race.info(), cars: views.info(), ui: ui.info(), hiddenTraffic: hidden.size }),
+  };
+  globalThis.__fogMultiplayer = hooks;
+  return hooks;
+}

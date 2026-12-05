@@ -23,7 +23,9 @@
     "verify": "pnpm typecheck && pnpm test && pnpm test:waterfront && pnpm test:leaderboard && pnpm e2e && pnpm e2e:extra",
     "relay": "node server/main.ts",
     "relay:load": "node server/load/load-test.ts",
-    "board": "node server/leaderboard/main.mjs"
+    "board": "node server/leaderboard/main.mjs",
+    "rooms": "node server/multiplayer/main.mjs",
+    "test:multiplayer": "node --test 'server/multiplayer/test/*.spec-node.mjs'"
   },
   "dependencies": {
     "posthog-js": "1.451.2",
