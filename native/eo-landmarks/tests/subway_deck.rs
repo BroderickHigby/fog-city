@@ -468,11 +468,19 @@ fn street_stairwells_seal_side_voids_and_clear_bottom_escalator_pits() {
 fn station_headroom_meets_one_to_one_scale_and_bart_depth_holds() {
     let (s, b) = build();
     let d = subway::dimensions().unwrap();
-    // All three underground levels keep >= 4.0 m structural clear headroom (~4.70 m, ~4.38 m, ~4.36 m)
+    let min_clear = d.get("ceilingClearMin").unwrap();
     for lvl in [-1, -2, -3] {
         let clear = b.ceiling_y[&lvl] - b.level_y[&lvl];
-        assert!(clear >= 4.0, "level {lvl} clear headroom {clear:.3} m < 4.0 m");
+        assert!(clear >= min_clear, "level {lvl} clear headroom {clear:.3} m < ceilingClearMin ({min_clear:.3} m)");
     }
+    // Concourse keeps its full structural roof clearance (~4.70 m; art/app drop the coffered ceiling to 3.55 m),
+    // Muni (-2) keeps crisp 3.95..=4.10 m clear (4.05 m), and BART (-3) tightens to true 1:1 3.85..=4.05 m (3.95 m).
+    let conc_clear = b.ceiling_y[&-1] - b.level_y[&-1];
+    let muni_clear = b.ceiling_y[&-2] - b.level_y[&-2];
+    let bart_clear = b.ceiling_y[&-3] - b.level_y[&-3];
+    assert!(conc_clear >= 4.0, "concourse structural clear headroom {conc_clear:.3} m < 4.0 m");
+    assert!((3.95..=4.10).contains(&muni_clear), "Muni clear ceiling {muni_clear:.3} m outside 3.95..=4.10 m");
+    assert!((3.85..=4.05).contains(&bart_clear), "BART clear ceiling {bart_clear:.3} m outside 3.85..=4.05 m");
     // BART platform depth below street stays faithful to the published 54 ft (16.46 m)
     let depths = s.level_depths(d.get("escalatorSlopeDeg").unwrap()).unwrap();
     let published = d.get("checkBartPlatformBelowStreet").unwrap();
@@ -562,6 +570,12 @@ fn concourse_infra_seals_paid_zone_with_zero_bypass_around_faregates() {
         assert!((6..=8).contains(&fl.gates.len()), "line {} has {} gates", fl.id, fl.gates.len());
         assert!(fl.gates.iter().any(|g| g.ada && g.lane_w >= ada_min - 1e-6), "line {} missing ADA wide gate", fl.id);
         assert!((3..=4).contains(&fl.tvms.len()), "line {} has {} TVMs", fl.id, fl.tvms.len());
+        // True 1:1 compact Station Agent Booth (2.25 x 3.40 m) & Clipper TVM (0.86 x 0.62 m, 1.02 m pitch)
+        assert!((fl.booth.len_u - 2.25).abs() < 1e-6 && (fl.booth.len_v - 3.40).abs() < 1e-6, "booth {} dims {:.2}x{:.2}", fl.id, fl.booth.len_u, fl.booth.len_v);
+        for w in fl.tvms.windows(2) {
+            let pitch = (w[1].center[0] - w[0].center[0]).hypot(w[1].center[1] - w[0].center[1]);
+            assert!((pitch - 1.02).abs() < 1e-6, "TVM pitch {:.3} m != 1.02 m", pitch);
+        }
         // Booth is walled solid
         let bc = fl.booth.center;
         let outside = [bc[0] + fl.booth.front_dir[0] * (fl.booth.len_u * 0.5 + 0.8), y + 1.0, bc[1] + fl.booth.front_dir[1] * (fl.booth.len_u * 0.5 + 0.8)];
@@ -569,6 +583,7 @@ fn concourse_infra_seals_paid_zone_with_zero_bypass_around_faregates() {
         assert!(blocked(&b, outside, inside_b), "booth {} is not walled solid", fl.id);
         // Every TVM stands on solid concourse floor and blocks walkthrough
         for tvm in &fl.tvms {
+            assert!((tvm.width - 0.86).abs() < 1e-6 && (tvm.depth - 0.62).abs() < 1e-6, "TVM {} dims {:.2}x{:.2}", tvm.id, tvm.width, tvm.depth);
             assert!(b.component(-1, tvm.center[0], tvm.center[1]).is_some(), "TVM {} off concourse floor", tvm.id);
             let front = [tvm.center[0] + tvm.front_dir[0] * (tvm.depth * 0.5 + 0.6), y + 1.0, tvm.center[1] + tvm.front_dir[1] * (tvm.depth * 0.5 + 0.6)];
             assert!(blocked(&b, front, [tvm.center[0], y + 1.0, tvm.center[1]]), "TVM {} missing static collision", tvm.id);
@@ -740,5 +755,150 @@ fn concourse_infra_seals_paid_zone_with_zero_bypass_around_faregates() {
             "{name} at uv={:?} is UNREACHABLE even when faregates are OPEN!",
             to_uv(*pt)
         );
+    }
+}
+
+/// 2D point-to-segment distance.
+fn pt_seg_dist(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+    let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+    let l2 = (dx * dx + dz * dz).max(1e-12);
+    let t = (((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2).clamp(0.0, 1.0);
+    (a[0] + t * dx - p[0]).hypot(a[1] + t * dz - p[1])
+}
+
+/// Minimum 2D distance from a point `p` to an oriented rectangle `(c, u, v, hu, hv)`.
+fn pt_obb_dist(p: [f64; 2], c: [f64; 2], u: [f64; 2], v: [f64; 2], hu: f64, hv: f64) -> f64 {
+    let dx = p[0] - c[0];
+    let dz = p[1] - c[1];
+    let lu = (dx * u[0] + dz * u[1]).abs() - hu;
+    let lv = (dx * v[0] + dz * v[1]).abs() - hv;
+    lu.max(0.0).hypot(lv.max(0.0))
+}
+
+#[test]
+fn platform_benches_stand_clear_and_block_walkthrough_with_open_aisles() {
+    let (_, b) = build();
+    let d = subway::dimensions().unwrap();
+    let warn_w = d.get("platformEdgeWarningWidth").unwrap();
+    let benches = &b.concourse_infra.benches;
+
+    // 1. Authoritative bench counts across Muni (-2) and BART (-3) and 1:1 JSON export
+    assert!(benches.len() >= 10, "expected >= 10 platform benches, got {}", benches.len());
+    let muni_count = benches.iter().filter(|bn| bn.level == -2).count();
+    let bart_count = benches.iter().filter(|bn| bn.level == -3).count();
+    assert!((6..=8).contains(&muni_count), "expected 6..=8 Muni (-2) benches, got {muni_count}");
+    assert!((8..=10).contains(&bart_count), "expected 8..=10 BART (-3) benches, got {bart_count}");
+    assert_eq!(muni_count + bart_count, benches.len(), "benches only on levels -2 and -3");
+
+    let layout = b.layout();
+    let json_benches = layout["concourse_infra"]["benches"].as_array().expect("concourse_infra.benches in layout_json");
+    assert_eq!(json_benches.len(), benches.len());
+    for (jb, bn) in json_benches.iter().zip(benches.iter()) {
+        assert_eq!(jb["id"].as_str().unwrap(), bn.id);
+        assert_eq!(jb["level"].as_i64().unwrap(), bn.level as i64);
+        assert!((jb["seat_y"].as_f64().unwrap() - bn.seat_y).abs() < 1e-9);
+    }
+
+    // Track boarding edges per platform level for exact tactile-strip aisle clearance
+    let levels_json = layout["levels"].as_array().unwrap();
+    let track_edges_of = |lvl: i32| -> Vec<([f64; 2], [f64; 2])> {
+        levels_json
+            .iter()
+            .find(|lv| lv["level"].as_i64().unwrap() == lvl as i64)
+            .unwrap()["track_edges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| ([e[0].as_f64().unwrap(), e[1].as_f64().unwrap()], [e[2].as_f64().unwrap(), e[3].as_f64().unwrap()]))
+            .collect()
+    };
+
+    for (idx, bn) in benches.iter().enumerate() {
+        let y = b.level_y[&bn.level];
+        assert!((bn.floor_y - y).abs() < 1e-9, "{} floor_y mismatch", bn.id);
+        assert!((bn.seat_y - (y + 0.455)).abs() < 1e-9, "{} seat_y {:.4} != floor_y + 0.455", bn.id, bn.seat_y);
+        assert!((bn.len_u - 2.46).abs() < 1e-9 && (bn.len_v - 1.12).abs() < 1e-9, "{} dims {:.2}x{:.2}", bn.id, bn.len_u, bn.len_v);
+        assert!((bn.u_axis[0].hypot(bn.u_axis[1]) - 1.0).abs() < 1e-9, "{} u_axis not unit", bn.id);
+        assert!((bn.v_axis[0].hypot(bn.v_axis[1]) - 1.0).abs() < 1e-9, "{} v_axis not unit", bn.id);
+        assert!((bn.u_axis[0] * bn.v_axis[0] + bn.u_axis[1] * bn.v_axis[1]).abs() < 1e-9, "{} axes not orthogonal", bn.id);
+
+        let hu = bn.len_u * 0.5;
+        let hv = bn.len_v * 0.5;
+        let pt = |su: f64, sv: f64| [bn.center[0] + bn.u_axis[0] * su + bn.v_axis[0] * sv, bn.center[1] + bn.u_axis[1] * su + bn.v_axis[1] * sv];
+        let corners = [pt(-hu, -hv), pt(hu, -hv), pt(hu, hv), pt(-hu, hv)];
+
+        // 2. Bench stands entirely on walkable platform floor
+        for p in std::iter::once(bn.center).chain(corners) {
+            assert!(b.component(bn.level, p[0], p[1]).is_some(), "{} corner {:?} off platform floor", bn.id, p);
+            let wh = walk_height(&b.deck.walk, p[0], p[1], y + 0.05).expect("walkable floor under bench");
+            assert!((wh - y).abs() < 1e-6, "{} floor height {wh:.3} != {y:.3}", bn.id);
+        }
+
+        // 3. Strictly >= 3.0 m (design target >= 3.2 m) clear of every ramp mouth/balustrade on this level
+        for r in b.ramps.iter().filter(|r| r.upper == bn.level || r.lower == bn.level) {
+            let bal_r = r.width * 0.5 + 0.25;
+            for w in r.line.windows(2) {
+                let a = [w[0][0], w[0][2]];
+                let c = [w[1][0], w[1][2]];
+                let min_d = corners
+                    .iter()
+                    .map(|&p| pt_seg_dist(p, a, c))
+                    .chain([pt_obb_dist(a, bn.center, bn.u_axis, bn.v_axis, hu, hv), pt_obb_dist(c, bn.center, bn.u_axis, bn.v_axis, hu, hv)])
+                    .fold(f64::MAX, f64::min)
+                    - bal_r;
+                assert!(min_d >= 3.0, "{} is only {min_d:.2} m clear of ramp {} ({})", bn.id, r.osm, r.kind);
+            }
+        }
+
+        // 4. Strictly >= 3.0 m (design target >= 3.2 m) clear of every lift core
+        for (ring, _, _) in &b.lift_cores {
+            let mut min_d = f64::MAX;
+            for k in 0..ring.len() {
+                let (a, c) = (ring[k], ring[(k + 1) % ring.len()]);
+                for &p in &corners {
+                    min_d = min_d.min(pt_seg_dist(p, a, c));
+                }
+                min_d = min_d.min(pt_obb_dist(a, bn.center, bn.u_axis, bn.v_axis, hu, hv));
+            }
+            assert!(min_d >= 3.0, "{} is only {min_d:.2} m clear of lift core", bn.id);
+        }
+
+        // 5. Solid static b.wall collision blocks walking into or across the bench from every side
+        for y_ray in [y + 0.50, y + 0.85] {
+            let ctr = [bn.center[0], y_ray, bn.center[1]];
+            for (su, sv, side_name) in [(0.0, hv + 0.6, "+v"), (0.0, -(hv + 0.6), "-v"), (hu + 0.6, 0.0, "+u"), (-(hu + 0.6), 0.0, "-u")] {
+                let out = pt(su, sv);
+                assert!(blocked(&b, [out[0], y_ray, out[1]], ctr), "{} missing solid static collision on {side_name} face at y+{:.2}", bn.id, y_ray - y);
+            }
+            let a = pt(0.0, -(hv + 0.6));
+            let c = pt(0.0, hv + 0.6);
+            assert!(blocked(&b, [a[0], y_ray, a[1]], [c[0], y_ray, c[1]]), "{} allows walk-through across seat", bn.id);
+        }
+
+        // 6. Walking aisles on BOTH sides (+v and -v) stay >= 1.8 m (design >= 2.2 m) clear to tactile strips & open
+        let t_edges = track_edges_of(bn.level);
+        for side in [-1.0, 1.0] {
+            let edge_mid = pt(0.0, side * hv);
+            let mut best_board = f64::MAX;
+            for &(ea, eb) in &t_edges {
+                let mid_e = [(ea[0] + eb[0]) * 0.5, (ea[1] + eb[1]) * 0.5];
+                let dv_side = (mid_e[0] - bn.center[0]) * bn.v_axis[0] + (mid_e[1] - bn.center[1]) * bn.v_axis[1];
+                if dv_side * side > 0.0 {
+                    best_board = best_board.min(pt_seg_dist(edge_mid, ea, eb));
+                }
+            }
+            let clear_to_tactile = best_board - warn_w;
+            assert!(clear_to_tactile >= 1.8, "{} side {side:+.0} aisle clear {clear_to_tactile:.2} m to tactile strip (< 1.8 m)", bn.id);
+            let aisle_a = pt(-(hu + 0.8), side * (hv + 0.90));
+            let aisle_b = pt(hu + 0.8, side * (hv + 0.90));
+            assert!(b.component(bn.level, aisle_a[0], aisle_a[1]).is_some() && b.component(bn.level, aisle_b[0], aisle_b[1]).is_some(), "{} side {side:+.0} aisle off floor", bn.id);
+            assert!(!blocked(&b, [aisle_a[0], y + 0.85, aisle_a[1]], [aisle_b[0], y + 0.85, aisle_b[1]]), "{} side {side:+.0} walking aisle is blocked", bn.id);
+        }
+
+        // 7. Clean separation between adjacent benches on the same level
+        for other in benches.iter().skip(idx + 1).filter(|o| o.level == bn.level) {
+            let d_cc = (bn.center[0] - other.center[0]).hypot(bn.center[1] - other.center[1]);
+            assert!(d_cc >= bn.len_u + 2.0, "{} and {} too close ({d_cc:.2} m center-to-center)", bn.id, other.id);
+        }
     }
 }

@@ -93,15 +93,29 @@ const FAREGATE_CONSOLE_D_M: f64 = 1.35;
 /// Standard faregate lane clear walk opening width, m (clears the 0.70 m player capsule diameter plus
 /// Rapier character-controller skin offset with ~7 cm per-side margin; ADA lane reads `accessibleGateClearOpening`).
 const FAREGATE_STD_LANE_W_M: f64 = 0.86;
-/// Station Agent Booth footprint along `u` and `v`, m.
-const BOOTH_LEN_U_M: f64 = 2.60;
-const BOOTH_LEN_V_M: f64 = 4.00;
+/// Station Agent Booth footprint along `u` and `v`, m (true 1:1 compact BART booth scale).
+const BOOTH_LEN_U_M: f64 = 2.25;
+const BOOTH_LEN_V_M: f64 = 3.40;
 /// Full-height tempered-glass & stainless perimeter barrier height, m (72-inch+ station hardening).
 const FARE_BARRIER_H_M: f64 = 1.85;
-/// Clipper Ticket Vending Machine cabinet width and depth, m.
-const TVM_WIDTH_M: f64 = 1.05;
-const TVM_DEPTH_M: f64 = 0.72;
-const TVM_PITCH_M: f64 = 1.20;
+/// Clipper Ticket Vending Machine cabinet width, depth and center-to-center pitch, m (true 1:1 scale).
+const TVM_WIDTH_M: f64 = 0.86;
+const TVM_DEPTH_M: f64 = 0.62;
+const TVM_PITCH_M: f64 = 1.02;
+/// Architectural clear ceiling caps on platform levels (m): keeps human scale 1:1 while preserving all
+/// derived `level_y` depths (`checkBartPlatformBelowStreet`), Muni catenary clearances, and `ceilingClearMin`.
+const MUNI_CEILING_CLEAR_M: f64 = 4.05;
+const BART_CEILING_CLEAR_M: f64 = 3.95;
+/// Double-sided platform island bench dimensions and placement clearances, m (true 1:1 seating scale).
+const BENCH_LEN_U_M: f64 = 2.46;
+const BENCH_LEN_V_M: f64 = 1.12;
+const BENCH_SEAT_H_M: f64 = 0.455;
+const BENCH_COLLIDE_H_M: f64 = 0.95;
+const BENCH_OBSTACLE_CLEAR_M: f64 = 3.50;
+const BENCH_ESC_NEWEL_M: f64 = 0.70;
+const BENCH_TACTILE_CLEAR_M: f64 = 2.20;
+const BENCH_END_CLEAR_M: f64 = 5.0;
+const BENCH_BAY_PITCH_M: f64 = 14.0;
 
 /// Every station's street openings (`opening_rings`), for `eo_street::set_ground_openings` at start-up (`--subway`).
 pub fn all_opening_rings() -> Result<Vec<Vec<[f64; 2]>>> {
@@ -201,8 +215,23 @@ pub struct FareLine {
     pub tvms: Vec<TicketMachine>,
 }
 
-/// Authoritative concourse paid/unpaid zone layout shared with art (`build_embarcadero.py`) and
-/// runtime interactive faregates / NPCs (`eo-app`).
+/// A double-sided platform island bench shared identically by static collision, Blender GLB art,
+/// contextual player sitting, and seated commuter NPCs.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct PlatformBench {
+    pub id: String,
+    pub level: i32,
+    pub center: [f64; 2],
+    pub floor_y: f64,
+    pub seat_y: f64,
+    pub u_axis: [f64; 2],
+    pub v_axis: [f64; 2],
+    pub len_u: f64,
+    pub len_v: f64,
+}
+
+/// Authoritative concourse paid/unpaid zone layout and platform bench specs shared with art
+/// (`build_embarcadero.py`) and runtime interactive faregates / sitting / NPCs (`eo-app`).
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ConcourseInfra {
     pub level_y: f64,
@@ -210,6 +239,8 @@ pub struct ConcourseInfra {
     pub muni_y: f64,
     pub bart_y: f64,
     pub fare_lines: Vec<FareLine>,
+    #[serde(default)]
+    pub benches: Vec<PlatformBench>,
 }
 
 /// An interior escalator's moving belt parameters, matching its `Conveyor` in `Deck::conveyors`.
@@ -1098,6 +1129,16 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
         let wall = dims.get("trackCentreToWall")?;
         track_walls.insert(l, (lo.map_or(e0, |v| v - wall), hi.map_or(e1, |v| v + wall)));
     }
+    let ceiling_for = |idx: usize| -> f64 {
+        let lvl = levels[idx];
+        let ly = level_y[&lvl];
+        let structural = if idx == 0 { roof } else { level_y[&levels[idx - 1]] - slab };
+        match lvl {
+            -2 => structural.min(ly + MUNI_CEILING_CLEAR_M),
+            -3 => structural.min(ly + BART_CEILING_CLEAR_M),
+            _ => structural,
+        }
+    };
     for (idx, &l) in levels.iter().enumerate() {
         let g = &grids[&l];
         // the level's extent: the box, out to the track walls on a platform level
@@ -1117,7 +1158,7 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
         };
         // the floor's edges: along a track bed, its face down to the bed and its guard; over a well or a
         // void, the slab's face down to the ceiling below and a guard, but where a ramp crosses it
-        let under = y - slab;
+        let under = if idx + 1 < levels.len() { ceiling_for(idx + 1) } else { y - slab };
         let (mut tracks, mut wells) = (vec![], vec![]);
         for (a, c, past) in boundary(g, m) {
             let Some(o) = past else { continue };
@@ -1176,9 +1217,9 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
                 }
             }
         }
-        // the ceiling: the roof over the concourse, the slab under the walking floor of the level above
-        // (matching `sf-subway-dimensions.json` `levelSlab`: leaves each platform level ~4.36 m clear).
-        let ceiling = if idx == 0 { roof } else { level_y[&levels[idx - 1]] - slab };
+        // the ceiling: the roof over the concourse, or the architectural ceiling under the level above
+        // (capped to 4.05 m clear on Muni -2 and 3.95 m clear on BART -3 for true 1:1 human station scale).
+        let ceiling = ceiling_for(idx);
         ensure!(ceiling >= y + dims.get("ceilingClearMin")? * 0.999, "{}: level {l} keeps {:.2} m clear, under ceilingClearMin", station.name, ceiling - y);
         // open under the level above's wells and voids
         let over: Vec<bool> = match idx {
@@ -1295,10 +1336,11 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
         }
     }
 
-    // Authoritative paid/unpaid concourse zone layout (`ConcourseInfra`) and its static collision walls:
-    // two transverse fare-array lines ("west" and "east") plus longitudinal glass corridor partitions
-    // sealing ALL 6 street entrances on the unpaid side and ALL interior ramps & elevator on the paid side.
-    let concourse_infra = build_concourse_infra(
+    // Authoritative paid/unpaid concourse zone layout (`ConcourseInfra`), platform island benches,
+    // and their static collision walls: two transverse fare-array lines ("west" and "east") plus
+    // longitudinal glass corridor partitions sealing ALL 6 street entrances on the unpaid side and
+    // ALL interior ramps & elevator on the paid side, plus solid benches down Muni (-2) & BART (-3).
+    let mut concourse_infra = build_concourse_infra(
         &grids[&-1],
         &floors[&-1],
         &rooms[&-1],
@@ -1308,6 +1350,7 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
         level_y.get(&-3).copied().unwrap_or(concourse - 10.54),
         dims,
     )?;
+    concourse_infra.benches = build_platform_benches(&grids, &floors, &level_y, &islands, &ramps, &lift_cores, dims)?;
     add_concourse_infra_collision(&mut b, &concourse_infra);
 
     // Ramps: walkable strips, side guards, drawn as plain runs.
@@ -1673,21 +1716,168 @@ fn build_concourse_infra(
             FareLine { id: "west".into(), u: u_west, paid_dir: f.u, booth: west_booth, gates: west_gates, barriers: west_barriers, tvms: west_tvms },
             FareLine { id: "east".into(), u: u_east, paid_dir: neg(f.u), booth: east_booth, gates: east_gates, barriers: east_barriers, tvms: east_tvms },
         ],
+        benches: vec![],
     })
 }
 
+/// Place well-spaced double-sided platform island benches down the Muni (`-2`) and BART (`-3`)
+/// centerlines (`v = pv`), strictly clearing every ramp mouth/balustrade, elevator core, platform
+/// end transition, and tactile edge strip.
+fn build_platform_benches(
+    grids: &BTreeMap<i32, Grid>,
+    floors: &BTreeMap<i32, Vec<bool>>,
+    level_y: &BTreeMap<i32, f64>,
+    islands: &BTreeMap<i32, (f64, f64)>,
+    ramps: &[Ramp],
+    lift_cores: &[(Vec<[f64; 2]>, f64, f64)],
+    dims: &Dimensions,
+) -> Result<Vec<PlatformBench>> {
+    let warn_w = dims.get("platformEdgeWarningWidth")?;
+    let end_margin = BENCH_END_CLEAR_M.max(dims.get("platformEndTransition")? + 2.0);
+    let half_u = BENCH_LEN_U_M * 0.5;
+    let half_v = BENCH_LEN_V_M * 0.5;
+    let mut out = vec![];
+
+    for (level, prefix) in [(-2, "muni"), (-3, "bart")] {
+        let (Some(g), Some(m), Some(&y), Some(&(v_edge0, v_edge1))) =
+            (grids.get(&level), floors.get(&level), level_y.get(&level), islands.get(&level))
+        else {
+            continue;
+        };
+        let pf = g.f;
+        let pv = 0.5 * (v_edge0 + v_edge1);
+        let tactile_clear = 0.5 * (v_edge1 - v_edge0) - half_v - warn_w;
+        if tactile_clear < BENCH_TACTILE_CLEAR_M {
+            continue;
+        }
+
+        // Occupied platform floor u-extent in its own frame
+        let (mut pu0, mut pu1) = (f64::MAX, f64::MIN);
+        for j in 0..g.nv {
+            for i in 0..g.nu {
+                if m[j * g.nu + i] {
+                    let qu = pf.to_uv(g.centre(i, j))[0];
+                    pu0 = pu0.min(qu - CELL_M * 0.5);
+                    pu1 = pu1.max(qu + CELL_M * 0.5);
+                }
+            }
+        }
+        if !pu0.is_finite() || !pu1.is_finite() || pu1 - pu0 < 2.0 * end_margin + BENCH_LEN_U_M {
+            continue;
+        }
+
+        // Collect every obstacle touching this platform level as (raw_lo, raw_hi, pad_lo, pad_hi)
+        let mut obstacles: Vec<(f64, f64, f64, f64)> = vec![];
+        for r in ramps.iter().filter(|r| r.upper == level || r.lower == level) {
+            let (mut ru0, mut ru1) = (f64::MAX, f64::MIN);
+            for p in &r.line {
+                let qu = pf.to_uv([p[0], p[2]])[0];
+                ru0 = ru0.min(qu);
+                ru1 = ru1.max(qu);
+            }
+            let pad = BENCH_OBSTACLE_CLEAR_M + if r.kind == "escalator" { BENCH_ESC_NEWEL_M } else { 0.0 };
+            obstacles.push((ru0, ru1, ru0 - pad, ru1 + pad));
+        }
+        for (ring, _, _) in lift_cores {
+            let (mut cu0, mut cu1) = (f64::MAX, f64::MIN);
+            for p in ring {
+                let qu = pf.to_uv(*p)[0];
+                cu0 = cu0.min(qu);
+                cu1 = cu1.max(qu);
+            }
+            let pad = BENCH_OBSTACLE_CLEAR_M + 0.50;
+            obstacles.push((cu0, cu1, cu0 - pad, cu1 + pad));
+        }
+        obstacles.sort_by(|a, b| a.2.total_cmp(&b.2));
+
+        // Merge overlapping padded obstacle intervals into contiguous blocked spans
+        let mut merged: Vec<(f64, f64, f64, f64)> = vec![];
+        for obs in obstacles {
+            if let Some(last) = merged.last_mut() {
+                if obs.2 <= last.3 {
+                    last.0 = last.0.min(obs.0);
+                    last.1 = last.1.max(obs.1);
+                    last.2 = last.2.min(obs.2);
+                    last.3 = last.3.max(obs.3);
+                    continue;
+                }
+            }
+            merged.push(obs);
+        }
+
+        // Extract clear island bays between merged obstacles (and platform ends)
+        let mut bays: Vec<(f64, f64, f64, f64)> = vec![];
+        let mut raw_lo = pu0;
+        let mut safe_lo = pu0 + end_margin;
+        for &(obs_r0, obs_r1, obs_p0, obs_p1) in &merged {
+            bays.push((raw_lo, obs_r0, safe_lo, obs_p0));
+            raw_lo = raw_lo.max(obs_r1);
+            safe_lo = safe_lo.max(obs_p1);
+        }
+        bays.push((raw_lo, pu1, safe_lo, pu1 - end_margin));
+
+        let on_floor = |qu: f64, qv: f64| -> bool {
+            let p = pf.to_xz([qu, qv]);
+            g.cell_of(p).is_some_and(|(i, j)| m[j * g.nu + i])
+        };
+
+        let mut bench_idx = 0usize;
+        for (r_lo, r_hi, s_lo, s_hi) in bays {
+            let raw_span = r_hi - r_lo;
+            let safe_span = s_hi - s_lo;
+            if safe_span < BENCH_LEN_U_M + 1.5 {
+                continue;
+            }
+            let max_n = ((safe_span + 3.0) / (BENCH_LEN_U_M + 3.0)).floor() as usize;
+            if max_n == 0 {
+                continue;
+            }
+            let n = ((raw_span / BENCH_BAY_PITCH_M).round() as usize).clamp(1, max_n);
+            for k in 0..n {
+                let uc = s_lo + safe_span * (k as f64 + 0.5) / n as f64;
+                // Verify the entire bench footprint plus 0.50 m perimeter sits on walkable platform floor
+                let mut clear = true;
+                'chk: for du in [-half_u - 0.5, -half_u, 0.0, half_u, half_u + 0.5] {
+                    for dv in [-half_v - 0.5, -half_v, 0.0, half_v, half_v + 0.5] {
+                        if !on_floor(uc + du, pv + dv) {
+                            clear = false;
+                            break 'chk;
+                        }
+                    }
+                }
+                if !clear {
+                    continue;
+                }
+                out.push(PlatformBench {
+                    id: format!("{prefix}-bench-{bench_idx}"),
+                    level,
+                    center: pf.to_xz([uc, pv]),
+                    floor_y: y,
+                    seat_y: y + BENCH_SEAT_H_M,
+                    u_axis: pf.u,
+                    v_axis: pf.v,
+                    len_u: BENCH_LEN_U_M,
+                    len_v: BENCH_LEN_V_M,
+                });
+                bench_idx += 1;
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Emit solid static collision walls for every `ConcourseInfra` barrier fence, Station Agent Booth,
-/// faregate cabinet console, and Clipper TVM, leaving only the faregate lane openings free for dynamic
-/// ticket-gated door colliders (`eo-app/src/subway_life.rs`).
+/// faregate cabinet console, Clipper TVM, and platform island bench, leaving only the faregate lane
+/// openings free for dynamic ticket-gated door colliders (`eo-app/src/subway_life.rs`).
 fn add_concourse_infra_collision(b: &mut B, infra: &ConcourseInfra) {
     let y0 = infra.level_y - 0.2;
     let y1 = infra.level_y + 2.2;
     let booth_y1 = infra.level_y + 2.6;
-    let wall_box = |b: &mut B, c: [f64; 2], ax_u: [f64; 2], ax_v: [f64; 2], hu: f64, hv: f64, top: f64| {
+    let wall_box = |b: &mut B, c: [f64; 2], ax_u: [f64; 2], ax_v: [f64; 2], hu: f64, hv: f64, bot: f64, top: f64| {
         let pt = |su: f64, sv: f64| [c[0] + ax_u[0] * su + ax_v[0] * sv, c[1] + ax_u[1] * su + ax_v[1] * sv];
         let ring = [pt(-hu, -hv), pt(hu, -hv), pt(hu, hv), pt(-hu, hv)];
         for k in 0..4 {
-            b.wall(ring[k], ring[(k + 1) % 4], y0, top);
+            b.wall(ring[k], ring[(k + 1) % 4], bot, top);
         }
     };
     for fl in &infra.fare_lines {
@@ -1696,25 +1886,38 @@ fn add_concourse_infra_collision(b: &mut B, infra: &ConcourseInfra) {
             b.wall(bar.a, bar.b, y0, y1);
         }
         // 2. Station Agent Booth (solid 4-wall enclosure)
-        wall_box(b, fl.booth.center, fl.booth.u_axis, fl.booth.v_axis, fl.booth.len_u * 0.5, fl.booth.len_v * 0.5, booth_y1);
+        wall_box(b, fl.booth.center, fl.booth.u_axis, fl.booth.v_axis, fl.booth.len_u * 0.5, fl.booth.len_v * 0.5, y0, booth_y1);
         // 3. Faregate cabinet consoles (N + 1 consoles bracketing N open walk lanes)
         let hc_d = FAREGATE_CONSOLE_D_M * 0.5;
         let hc_w = FAREGATE_CONSOLE_W_M * 0.5;
         for (idx, g) in fl.gates.iter().enumerate() {
             let off_lo = -(g.lane_w * 0.5 + hc_w);
             let c_lo = [g.center[0] + g.across_dir[0] * off_lo, g.center[1] + g.across_dir[1] * off_lo];
-            wall_box(b, c_lo, g.paid_dir, g.across_dir, hc_d, hc_w, y1);
+            wall_box(b, c_lo, g.paid_dir, g.across_dir, hc_d, hc_w, y0, y1);
             if idx + 1 == fl.gates.len() {
                 let off_hi = g.lane_w * 0.5 + hc_w;
                 let c_hi = [g.center[0] + g.across_dir[0] * off_hi, g.center[1] + g.across_dir[1] * off_hi];
-                wall_box(b, c_hi, g.paid_dir, g.across_dir, hc_d, hc_w, y1);
+                wall_box(b, c_hi, g.paid_dir, g.across_dir, hc_d, hc_w, y0, y1);
             }
         }
         // 4. Clipper Ticket Vending Machines (solid 4-wall cabinets on the unpaid side)
         for tvm in &fl.tvms {
             let side = [-tvm.front_dir[1], tvm.front_dir[0]];
-            wall_box(b, tvm.center, tvm.front_dir, side, tvm.depth * 0.5, tvm.width * 0.5, y1);
+            wall_box(b, tvm.center, tvm.front_dir, side, tvm.depth * 0.5, tvm.width * 0.5, y0, y1);
         }
+    }
+    // 5. Platform island benches (solid static boxes on Muni -2 & BART -3 preventing walk-over/clipping)
+    for bench in &infra.benches {
+        wall_box(
+            b,
+            bench.center,
+            bench.u_axis,
+            bench.v_axis,
+            bench.len_u * 0.5,
+            bench.len_v * 0.5,
+            bench.floor_y - 0.1,
+            bench.floor_y + BENCH_COLLIDE_H_M,
+        );
     }
 }
 
