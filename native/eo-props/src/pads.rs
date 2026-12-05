@@ -75,6 +75,11 @@ fn pad(w: &PropsWorld, kerb_a: [f64; 2], kerb_b: [f64; 2], out: [f64; 2], out_pr
             if !reseated {
                 return;
             }
+            // One panel per solved ramp: two displaced panels can reseat onto the same nearest
+            // ramp, where the second would lie exactly on the first.
+            if out_props.iter().any(|p| p.model == Model::TactilePad && (p.pos[0] - c[0]).hypot(p.pos[2] - c[1]) < 0.01) {
+                return;
+            }
         }
     }
     // Running slope of the drawn ramp across the panel's depth.
