@@ -73,11 +73,13 @@ test('start queue: near parts are built at once, far ones later, nearest first, 
   for (let i = 0; i < 6; i++) q.pump({ x: 0, z: 0 }, false);
   await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual(built, ['near']);
+  // (a queued part runs in its own task: wait for it, then one more turn so a second part would show)
+  const builtTo = async (n) => { for (let i = 0; i < 2000 && built.length < n; i++) await new Promise((r) => setTimeout(r, 1)); await new Promise((r) => setImmediate(r)); };
   for (let i = 0; i < 3; i++) q.pump({ x: -5900, z: 0 }); // (menu: the one nearest the camera first)
-  await new Promise((r) => setTimeout(r, 10));
+  await builtTo(2);
   assert.deepEqual(built, ['near', 'farther']);
   for (let i = 0; i < 3; i++) q.pump({ x: -5900, z: 0 });
-  await new Promise((r) => setTimeout(r, 10));
+  await builtTo(4);
   assert.deepEqual(built, ['near', 'farther', 'far', 'far:late']);
   assert.equal(far, 2);
   assert.equal(q.pending(), 0);

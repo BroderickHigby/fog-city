@@ -5,7 +5,7 @@
 // Pure apart from the city it is handed. Run: node waterfront/sticky/novice-race.mjs [races=6]
 import { createProgress, advanceProgress, crossed, respawnPose, respawnSpeed, RESPAWN, createHelp, stepHelp, upright } from '../race/course.mjs';
 import { receiveHit, daxCircles, daxGain, readyCells, seedOf } from '../race/rival-driver.mjs';
-import { createField, gridSlots, gridOrder, stepRivals, standings, carView, FIELD } from '../race/field.mjs';
+import { createField, gridSlots, orderFor, stepRivals, standings, carView, FIELD } from '../race/field.mjs';
 import { raceAutopilot } from '../race/autopilot.mjs';
 import { RACE_TUNES } from '../race/tune.mjs';
 import { createRaceCar, stepRaceCar, settleRaceCar } from '../race/race-car.mjs';
@@ -26,7 +26,7 @@ export function runNoviceRace({ world, course, cells, ground = () => 0, seed = 1
   const dt = 1 / HZ, route = course.route, finish = course.finish, gates = course.gates;
   const targetOffset = (s) => route.lane(s) - (route.street(s).oneway ? 1.8 : 2.4);
   const tireHeight = () => 0;
-  const order = gridOrder(seed, FIELD.length), slots = gridSlots(course);
+  const order = orderFor(course, seed, FIELD.length), slots = gridSlots(course);
   let rivals = createField(course, { seed, order, ground });
   const ps = slots[order.player];
   let car = makeCar(ps.x, ps.z, ps.heading, ground(ps.x, ps.z));

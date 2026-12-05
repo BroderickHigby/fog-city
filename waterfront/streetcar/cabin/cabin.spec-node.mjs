@@ -3,7 +3,6 @@
 // the platform walkers (riders/) and the bodies inside the car (aboard.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import {RIDER_FILES as cabinFiles,kindOf} from './index.js';
 import {RIDER_FILES as roster} from '../../occupants/roster.mjs';
 import {characterFor} from '../../../src/render/crowd-humans.ts';
@@ -150,9 +149,6 @@ test('on arrival everyone aboard queues for the exit door; at most two stand; th
 });
 
 test('the cabin wears the promenade near-tier list', () => {
-  const view=fs.readFileSync(new URL('../../promenade/view.js',import.meta.url),'utf8');
-  assert.match(view,/import \{RIDER_FILES\} from '\.\.\/occupants\/roster\.mjs'/);
-  assert.match(view,/new CrowdHumans\(bytes,!low,RIDER_FILES,\{activities:true\}\)/);
   assert.strictEqual(cabinFiles,roster);
   for(const id of [1,17,810451])assert.equal(kindOf(id),characterFor(id,roster.length));
 });

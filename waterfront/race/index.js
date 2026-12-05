@@ -24,7 +24,7 @@ import { createDax, stepDax, receiveHit, daxCircles, daxBody, daxPoseAt, daxGain
 import { createSwap, stepSwap, resultLine } from './swap.mjs';
 import { buildCourses, courseCells } from './courses.mjs';
 import { launchBurnAt } from './tyre-smoke.mjs';
-import { FIELD, createField, gridSlots, gridOrder, stepRivals, standings as fieldStandings, carView, purseFor, PURSE } from './field.mjs';
+import { FIELD, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE } from './field.mjs';
 import { createFieldViews, createStandingsHud, createCourseMenu, holdParkGroups, ordinal } from './field-game.js';
 import { railHoldFor } from './rail-hold.mjs';
 import { RACE_TUNES } from './tune.mjs';
@@ -45,6 +45,7 @@ import { circleBlocked } from '../../src/sim/world.ts';
 import { signedDollars } from '../taximeter.mjs';
 import { createPause, checkPause, tickPause, countInDigit } from './pause.mjs';
 import { createForfeit } from './forfeit.mjs';
+import { settleFinish } from './settle.mjs';
 import { carCircles, makeCar } from '../../src/sim/car.ts';
 // (the race's story: Dax's voice, the Presidio chase, traffic on the course: story.js)
 import { createStory } from './story.js';
@@ -336,7 +337,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           const seed = seedOf(session + ':' + state.raceId);
           // (a rematch: the rival alone beside the player on the front row; without Dax his car stays away)
           const solo = Boolean(rematch && rematch.rival !== 'dax');
-          order = rematch ? { player: 0, rivals: [1] } : gridOrder(seed);
+          order = rematch ? { player: 0, rivals: [1] } : orderFor(course, seed);
           const gridCourse = trailerGridStart === null ? course : { ...course, start: trailerGridStart };
           const field = createField(gridCourse, { seed, order, ground, tireHeight: body?.tireHeight, entries: rematch ? FIELD.filter((f) => f.id === rematch.rival) : FIELD });
           dax = solo ? null : field[0].d;
@@ -371,19 +372,17 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         case 'restart': count = null; launch = createLaunch(); break;
         case 'finish': {
           const lock = forfeit.pending()?.lock;
-          // (a rematch carries no stake and no purse: a lost rematch costs nothing but pride)
-          if (rematch) forfeit.end(lock);
-          else Promise.resolve(meter.adjust(moneyId(e.raceId), e.deltaCents)).finally(() => forfeit.end(lock));
-          // The field's order at the line, and the purse by the player's position (field.mjs PURSE).
+          // The field's order at the line, and what it pays (settle.mjs: stake, purse by position, no money on a rematch).
           const finalOrder = fieldStandings(fieldCars());
-          const position = finalOrder.indexOf('player') + 1;
-          if (rematch) rematch = { ...rematch, won: e.how !== 'forfeit' && position < finalOrder.indexOf('race:' + rematch.rival) + 1 };
-          const won = rematch ? rematch.won : e.winner === 'player';
-          const purse = e.how === 'forfeit' || rematch ? 0 : purseFor(position);
+          const settled = settleFinish({ event: e, order: finalOrder, rematch, moneyId: moneyId(e.raceId) });
+          const { position, won, purseCents: purse } = settled;
+          if (rematch) rematch = settled.rematch;
+          if (!settled.stake) forfeit.end(lock);
+          else Promise.resolve(meter.adjust(settled.stake.id, settled.stake.cents)).finally(() => forfeit.end(lock));
           track('race_finish', { course: course.id, rematch: Boolean(rematch), won, how: e.how, position, field: finalOrder.length, seconds: e.seconds });
           try { progress()?.raceFinished?.({ id: session + ':' + e.raceId, order: finalOrder, position, how: e.how, course: course.id, rematch: rematch?.rival ?? null }); }
           catch (error) { console.warn('Race progress', error); }
-          if (purse) Promise.resolve(meter.adjust(moneyId(e.raceId).replace(/:leg1$/, ':purse'), purse)).catch(() => {});
+          if (settled.purse) Promise.resolve(meter.adjust(settled.purse.id, settled.purse.cents)).catch(() => {});
           fieldResult = { order: finalOrder, cars: new Map(fieldCars().map((c) => [c.key, c])), rows: new Map(standingRows().map((r) => [r.key, r])), position, purse, course: course.name };
           banner = {
             won, how: e.how, seconds: e.seconds,

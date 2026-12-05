@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createRaceState, stepRace, requestRace, stopRace, locked, brakesHeld, noticeOpen, TIMING, GO_TICK, STAKE_CENTS, HZ } from './state.mjs';
+import { createRaceState, stepRace, requestRace, startNow, stopRace, locked, brakesHeld, noticeOpen, TIMING, GO_TICK, STAKE_CENTS, HZ } from './state.mjs';
 
 /** Run ticks with one input; collect every event. */
 function run(state, ticks, input = {}) {
@@ -139,7 +139,7 @@ test('a lead change that holds two seconds plays one line; the finish settles pl
   assert.ok(lose.events.some((e) => e.type === 'caption' && /thousand down/.test(e.text)));
 });
 
-test('the banner lasts 3 s, the result card takes a rematch honk, or ends after 20 s', () => {
+test('the banner lasts 3 s, the result card takes a rematch honk, or ends by itself after TIMING.result', () => {
   let state = stepRace(toGo(), { finished: 'dax' }).state;
   let r = run(state, TIMING.banner);
   assert.equal(r.state.phase, 'result');
@@ -168,4 +168,77 @@ test('the menu offer works anywhere a race may start', () => {
   const r = requestRace(createRaceState());
   assert.equal(r.state.phase, 'offered');
   assert.ok(r.events.some((e) => e.type === 'offer' && e.by === 'menu'));
+});
+
+test('a race nobody finishes in 12 minutes ends as a loss on time, once', () => {
+  const start = toGo();
+  let r = run(start, TIMING.limit - 2, { player: 10, dax: 5 });
+  assert.equal(r.state.phase, 'racing');
+  assert.ok(!types(r.events).includes('finish'));
+  r = run(r.state, 3, { player: 10, dax: 5 });
+  const f = r.events.filter((e) => e.type === 'finish');
+  assert.equal(f.length, 1);
+  assert.deepEqual([f[0].winner, f[0].how, f[0].deltaCents], ['dax', 'time', -STAKE_CENTS]);
+  assert.equal(r.state.phase, 'banner');
+  assert.equal(f[0].seconds, TIMING.limit / HZ);
+});
+
+test('the tally: each finish counts one race and one win or loss, and the finish reports the race time', () => {
+  let state = toGo();
+  ({ state } = run(state, 90 * HZ - 1 - (state.tick - state.startTick), { player: 100, dax: 50 }));
+  let r = stepRace(state, { player: 6000, dax: 5000, finished: 'player' });
+  assert.equal(r.events.find((e) => e.type === 'finish').seconds, 90);
+  assert.deepEqual([r.state.races, r.state.wins, r.state.losses], [1, 1, 0]);
+  // (a finish reported again on the banner books nothing more)
+  const again = stepRace(r.state, { finished: 'player' });
+  assert.ok(!types(again.events).includes('finish'));
+  assert.equal(again.state.races, 1);
+  // the rematch, lost: a new race id, its own finish
+  ({ state } = run(r.state, TIMING.banner));
+  state = stepRace(state, { horn: true }).state;
+  ({ state } = run(state, 2 * TIMING.fade + 1));
+  ({ state } = run(state, GO_TICK));
+  assert.equal(state.phase, 'racing');
+  r = stepRace(state, { finished: 'dax' });
+  const f = r.events.find((e) => e.type === 'finish');
+  assert.deepEqual([f.raceId, f.winner, f.deltaCents], [2, 'dax', -STAKE_CENTS]);
+  assert.deepEqual([r.state.races, r.state.wins, r.state.losses], [2, 1, 1]);
+});
+
+test('money moves once per race: closing the banner or the card pays nothing, and no race starts inside a race', () => {
+  const done = stepRace(toGo(), { finished: 'player' }).state;
+  for (const s of [done, run(done, TIMING.banner).state]) {
+    const stop = stopRace(s);
+    assert.deepEqual(types(stop.events), ['end']);
+    assert.equal(stop.state.phase, 'idle');
+    assert.equal(stop.state.wins, 1);
+  }
+  // (the menu's offer and the Start button do nothing on the grid, in the countdown, in the race or on the banner)
+  for (const s of [raceStarted(), toGo(), done]) {
+    for (const r of [requestRace(s), startNow(s, null)]) { assert.equal(r.state, s); assert.deepEqual(r.events, []); }
+  }
+  // a rematch honk with a fare aboard starts nothing
+  const card = run(done, TIMING.banner).state;
+  assert.equal(stepRace(card, { horn: true, blocked: 'fare' }).state.phase, 'result');
+});
+
+test('Dax\'s race lines: at least 8 s apart, none twice in one race, one per lead change at most', () => {
+  let state = toGo();
+  const lines = [];
+  let changes = 0;
+  // the lead swaps every 3 s for 2 minutes
+  for (let i = 0; i < 120 * HZ; i++) {
+    const ahead = Math.floor(i / (3 * HZ)) % 2 === 0;
+    const r = stepRace(state, { player: ahead ? 110 : 100, dax: ahead ? 100 : 110 });
+    state = r.state;
+    for (const e of r.events) {
+      if (e.type === 'lead') changes++;
+      if (e.type === 'caption') { assert.equal(e.who, 'Dax'); lines.push({ at: i, text: e.text }); }
+    }
+  }
+  assert.equal(changes, 39, 'each swap that held 2 s is a lead change');
+  assert.equal(state.leadChanges, changes);
+  assert.ok(lines.length >= 8 && lines.length <= 10, String(lines.length));
+  for (let i = 1; i < lines.length; i++) assert.ok(lines[i].at - lines[i - 1].at >= TIMING.lineGap, 'too soon: ' + lines[i].text);
+  assert.equal(new Set(lines.map((l) => l.text)).size, lines.length, 'no line twice');
 });

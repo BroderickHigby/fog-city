@@ -101,3 +101,19 @@ test('a car another part of the game has put off the map (a race\'s closed cours
   assert.equal(v.state, held);
   assert(ACTIVE_RANGE >= DRAWN, 'simulated as far as traffic is drawn (traffic-view.js)');
 });
+
+test('a car backing off from the player\'s car holds instead of reversing into a race\'s car close behind it', () => {
+  const backed = (race) => {
+    const traffic = createTraffic(world, route, roads, intersections);
+    const [a] = traffic.vehicles.filter((x) => x.kind === 'neighborhood');
+    const s = a.s + 60, p = a.path.at(s, a.path.lane(s)), sin = Math.sin(p.heading), cos = Math.cos(p.heading);
+    a.state = { ...a.state, x: p.x, z: p.z, heading: p.heading, speed: 0 };
+    // The player's car stands nose to nose with it 6 m ahead; a race's car stands 3 m behind its tail.
+    const player = { x: p.x + sin * 6, z: p.z - cos * 6, heading: p.heading + Math.PI, speed: 0 };
+    const others = race ? [{ x: p.x - sin * 7.5, z: p.z + cos * 7.5, heading: p.heading, speed: 0 }] : [];
+    for (let tick = 1; tick <= 60 * 5; tick++) { traffic.nearby(player); traffic.update([], player, tick, [], others); }
+    return -((a.state.x - p.x) * sin - (a.state.z - p.z) * cos);
+  };
+  assert(backed(false) > 2, 'with nothing behind it, it backs off: ' + backed(false).toFixed(2) + ' m');
+  assert(backed(true) < 0.3, 'with a race\'s car behind it, it stands: ' + backed(true).toFixed(2) + ' m');
+});

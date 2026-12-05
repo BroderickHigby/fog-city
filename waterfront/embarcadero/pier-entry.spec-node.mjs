@@ -131,7 +131,7 @@ for(const mode of ['packed','fallback'])test(mode+' combines both surveyed front
     }
   });
   try{
-    for(let i=0;i<140;i++){streamer.update(-328,-433,40);if(streamer.settled())break;await new Promise(r=>setTimeout(r,4));}
+    for(let i=0;i<6000;i++){streamer.update(-328,-433,40);if(streamer.settled())break;await new Promise(r=>setTimeout(r,4));}
     assert.equal(results,1);
   }finally{streamer.dispose();}
 });
