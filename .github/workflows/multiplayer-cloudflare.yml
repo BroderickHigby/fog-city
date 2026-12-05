@@ -4,7 +4,7 @@ name: Multiplayer rooms
 # only: GitHub Pages serves the game. The dev site with its own rooms is "Multiplayer dev site".
 on:
   push:
-    branches: [main, 'claude/project-thread-xz4eox']
+    branches: [main]
     paths: ['server/multiplayer/**', 'waterfront/multiplayer/protocol.mjs', '.github/workflows/multiplayer-cloudflare.yml']
   workflow_dispatch:
 
