@@ -4,7 +4,11 @@ import { expect, test } from "@playwright/test";
 // waypoint at once. In free roam it lands in a clear lane near the waypoint, facing along the street; with no
 // waypoint it stays where it is.
 
-type Hooks = { info(): { mode: string; car: { x: number; z: number } } };
+type Hooks = {
+  info(): { mode: string; car: { x: number; z: number }; waterCrash: { phase: string } };
+  placeCar(x: number, z: number, heading: number, speed?: number): boolean;
+  advance(n: number): number;
+};
 type Playground = {
   setWaypoint(t: { x: number; z: number } | { id: string }): { x: number; z: number } | null;
   list(): { id: string; kind: string; start: { x: number; z: number; heading?: number } }[];
@@ -70,9 +74,14 @@ test("Jump there puts the cab on the waypoint's street, and does nothing without
   await page.waitForFunction(() => !(window as unknown as W).__fogPlayground.waypoint(), null, { timeout: 60_000 });
   await page.evaluate(() => (window as unknown as W).__fogPlayground.closeMap());
 
-  // An activity with its own start line (a stunt jump) is joined standing on that line.
+  // An activity with its own start line (a stunt jump) is joined standing on that line, even when the jump is
+  // made in the second after the cab drove into the bay: the crash's pending respawn must not pull it back.
   const jump = await page.evaluate(() => (window as unknown as W).__fogPlayground.list().find((c) => c.kind === "jump" && c.start.heading !== undefined)!);
+  const phase = await page.evaluate(() => { const w = (window as unknown as W).__waterfront; w.placeCar(300, 0, Math.PI / 2, 14); w.advance(40); return w.info().waterCrash.phase; });
+  expect(phase).toBe("burst"); // (300 m east of the clock tower, heading east: off the seawall into the bay)
   expect(await page.evaluate((id) => { const p = (window as unknown as W).__fogPlayground; p.setWaypoint({ id }); return p.jumpToWaypoint(); }, jump.id)).toBe(true);
-  const onLine = await page.evaluate(() => (window as unknown as W).__waterfront.info().car);
-  expect(Math.hypot(onLine.x - jump.start.x, onLine.z - jump.start.z)).toBeLessThan(3);
+  // 1.5 s of game time, past the 1.05 s at which a crash respawns the cab
+  const onLine = await page.evaluate(() => { const w = (window as unknown as W).__waterfront; w.advance(90); return w.info(); });
+  expect(onLine.waterCrash.phase).toBe("driving");
+  expect(Math.hypot(onLine.car.x - jump.start.x, onLine.car.z - jump.start.z)).toBeLessThan(3);
 });
