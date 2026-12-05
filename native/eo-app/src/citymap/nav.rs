@@ -418,6 +418,7 @@ mod tests {
             bridge: false,
             tunnel: false,
             layer: 0,
+            oneway: 0,
             points: pts.iter().map(|p| [p[0] as f32, p[1] as f32]).collect(),
             points64: pts.to_vec(),
         }
