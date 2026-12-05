@@ -81,6 +81,14 @@ pub const STREET_TILE_M: f64 = 128.0;
 /// overlays; a quarter of them thrashed the structures' joins); the drawn
 /// meshes, read round the camera (the street's near packs within 250 m,
 /// collision), about 500.
+/// The tiles a street world held (`StreetWorld::tile_cache_keys`), to build
+/// into another ahead of its readers (`StreetWorld::warm_tiles`).
+#[derive(Clone, Debug, Default)]
+pub struct WarmTiles {
+    pub meshes: Vec<(i32, i32)>,
+    pub surfaces: Vec<(i32, i32)>,
+}
+
 const MESH_CACHE_BYTES: usize = 640 << 20;
 const SURFACE_CACHE_BYTES: usize = 288 << 20;
 const PAVING_CACHE_BYTES: usize = 128 << 20;
@@ -2271,6 +2279,46 @@ impl StreetWorld {
             return m;
         }
         self.mesh_cache.insert(key, Arc::new(self.tile_mesh(key)))
+    }
+
+    /// Stage A6's street joins (eo-structures `build_joined`): while loading,
+    /// the near meshes, walking surfaces and paving are kept whole
+    /// (`tile_cache::LOADING_SCALE`, no idle rule); off, the play budgets again.
+    pub fn set_tile_caches_loading(&self, on: bool) {
+        self.mesh_cache.set_loading(on);
+        self.surface_cache.set_loading(on);
+        self.paving_cache.set_loading(on);
+    }
+
+    /// The near meshes and walking surfaces held now (`warm_tiles`).
+    pub fn tile_cache_keys(&self) -> WarmTiles {
+        WarmTiles { meshes: self.mesh_cache.keys(), surfaces: self.surface_cache.keys() }
+    }
+
+    /// Build `tiles` (another street world's `tile_cache_keys`) into the
+    /// caches on `threads` threads, the meshes and then their surfaces. A
+    /// tile is the same whoever builds it and when (the caches return what
+    /// the same inputs build): this only moves the builds off the reader.
+    pub fn warm_tiles(&self, tiles: &WarmTiles, threads: usize) {
+        let threads = threads.max(1);
+        let run = |keys: &[(i32, i32)], build: &(dyn Fn((i32, i32)) + Sync)| {
+            let next = std::sync::atomic::AtomicUsize::new(0);
+            std::thread::scope(|sc| {
+                for _ in 0..threads.min(keys.len()) {
+                    sc.spawn(|| loop {
+                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(&k) = keys.get(i) else { break };
+                        build(k);
+                    });
+                }
+            });
+        };
+        run(&tiles.meshes, &|k| {
+            self.cached_mesh(k);
+        });
+        run(&tiles.surfaces, &|k| {
+            self.surface_tile(k);
+        });
     }
 
     fn surface_tile(&self, key: (i32, i32)) -> Arc<SurfaceTile> {
