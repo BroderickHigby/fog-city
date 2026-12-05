@@ -2203,8 +2203,8 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         // the count emulation (no MULTI_DRAW_INDIRECT_COUNT): what every list drew against its count.
         for s in c.stats() {
             println!(
-                "count emulation [{}]: {} read-backs, {} overflows (a count past its bound), {} frames drawn whole; peak count {:?}, peak bound {:?}, bound now {:?}",
-                s.label, s.readbacks, s.overflows, s.full_frames, s.peak_counts, s.peak_bounds, s.bounds
+                "count emulation [{}]: {} read-backs, {} overflows (a count past its bound; {} recovered from the window), {} recovery culls waited for, {} frames drawn whole; peak count {:?}, peak bound {:?}, bound now {:?}",
+                s.label, s.readbacks, s.overflows, s.window_recoveries, s.recovery_syncs, s.full_frames, s.peak_counts, s.peak_bounds, s.bounds
             );
         }
     }

@@ -3280,10 +3280,12 @@ impl Renderer {
                 conservative.occ[0] = 0;
                 queue.write_buffer(&self.cull_params_buf, 0, bytemuck::bytes_of(&conservative));
                 self.encode_cull(enc, false, None);
-                self.look.encode_shadow_cull(enc, self.look.encoded_shadow_mask() != 0, None);
+                // every cascade, not only the ones this frame refreshes (look::RecoveryCascades)
+                self.look.encode_shadow_recovery_cull(queue, enc);
                 self.far_shadow.encode_recovery_cull(self, enc); // the far sun shadow map's lists (lighting)
                 self.probe.encode_face_cull(enc, None);
             });
+            self.look.restore_shadow_cull(queue);
         }
         queue.write_buffer(&self.cull_params_buf, 0, bytemuck::bytes_of(&params));
     }

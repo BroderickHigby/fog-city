@@ -1061,7 +1061,7 @@ online, and crate-level kill switches.
 | Bridges & Golden Gate crate roll-ups | `--no-bridges2`, `--no-bridges3`, `--no-bridges4`, `--no-bridges5` (`--no-gg3-bridge`), `--no-gg-aging`, `--no-gg2-{camera,daylight,water,ground,far,vegetation}`, `--no-corridor-traffic`, `--no-deck-walkers`, `--no-gg3`, `--no-gg3-{perf,sky,colour,ground,rock,vegetation,water}`, `--no-grass2`, `--no-grass3`, `--no-flora`, `--no-flora2` |
 | Load | `--no-join-warm` (stage A6's street joins: each solve builds its street tiles one by one as it reads them, within the play tile budgets; by default the street worlds the joins solve on keep every tile while loading and build the last solve's tiles on every core first. The joined streets and structures are the same either way; at 1:1 the joins took about 10 min of the play look's load) |
 | Shader compilation | `--no-agents-relaxed-math` (see `vendor/wgpu-hal/EARTH-ONLINE.md`) |
-| Visibility and streaming | `--no-occlusion`, `--no-view-detail`, `--no-upload-ring`, `--no-submit-pacing`, `--no-indirect-count`, `--no-count-emulation`, `--no-bounded-draws` (wins over `--bounded-draws`), `--no-city-classes`, `--no-motion-bounds`, `--no-probe-face-counts`, `--no-cut-window`, `--no-vm-blocks` (macOS VM block cache janitor idle wait defaults to 10 s; `EO_VM_CACHE_IDLE_S=S` overrides, 0 keeps every block) |
+| Visibility and streaming | `--no-occlusion`, `--no-view-detail`, `--no-upload-ring`, `--no-submit-pacing`, `--no-indirect-count`, `--no-count-emulation`, `--no-bounded-draws` (wins over `--bounded-draws`), `--no-city-classes`, `--no-motion-bounds`, `--no-probe-face-counts`, `--no-cut-window`, `--no-turn-memory`, `--no-recovery-cascades`, `--no-overflow-window`, `--no-vm-blocks` (macOS VM block cache janitor idle wait defaults to 10 s; `EO_VM_CACHE_IDLE_S=S` overrides, 0 keeps every block) |
 | Interface and sound | `--no-hud`, `--no-audio`, `--audio-null`, `--no-settings-apply` |
 | Optional assets | `--no-external` (read each set only from its `EO_*_ROOT` env var, not `external/`) |
 | Online (`--connect`) | `--no-remote-bodies`, `--no-name-tags`, `--no-player-contact`, `--no-shared-sky` |
@@ -1578,6 +1578,28 @@ frame's count zeroed to empty draws. The paths, in this precedence
    pass found visible, so its count is at most the newest read-back's early
    and late counts plus the late bounds of the frames encoded since
    (`--no-motion-bounds` keeps the floor and the reserves, as before).
+   A fast turn (over 4 degrees a frame) and the 8 frames after it draw each
+   list to at least the reserve of the largest count it read back over the
+   last 480 read-backs (8 s), at most 1,024 commands over its window bound:
+   turning back to a view seen a few seconds ago, gone from the 64-read-back
+   window but under the 90-degree cut a frame, no longer outruns the lists
+   and waits on a recovery cull (`--no-turn-memory` draws a fast turn to the
+   window alone, as before).
+   The recovery cull counts the sun's shadow lists for every cascade, each
+   against the box it holds now: a frame's own cull counts only the cascades
+   it refreshes (the middle and far ones every fourth frame), so a recovery
+   on a frame refreshing the near cascade alone bounded the other two lists
+   to the margin, their next refresh overflowed into another recovery, and
+   the loop waited 4-5 ms every fourth frame (`--no-recovery-cascades`
+   recovers with the frame's cascades alone, as before).
+   An overflow in a frame of the window's view (no cut since) is not
+   recovered with the waited-for cull: its read-back holds the frame's true
+   counts, which join the window and bound the coming frames (a late list
+   floored by its early list's reserve of the two counts together). The wait
+   held the render thread 4-5 ms, once for every frame already encoded, and
+   pushed the park walk and the turn-arounds past the 10 ms budget at 1:1; a
+   cold list and a cut still wait (`--no-overflow-window`: every overflow
+   does, as before).
 3. The bounded draws, opt-in with `--bounded-draws` on top of 2
    (`eo-render/src/bounds.rs`; `--no-bounded-draws` wins wherever it stands
    and gives 2): every cull also counts guards, the objects in a frustum

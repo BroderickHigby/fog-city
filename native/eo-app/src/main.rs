@@ -1249,6 +1249,9 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             s if s == eo_render::counted::MotionBounds::SWITCH => {} // read by its crate (the count emulation's motion-aware bounds)
             s if s == eo_render::probe::ProbeFaceCounts::SWITCH => {} // read by its crate (the count emulation's probe faces drawn to their count pass)
             s if s == eo_render::counted::CutWindow::SWITCH => {} // read by its crate (the count emulation's fresh read-back window on a cut)
+            s if s == eo_render::counted::TurnMemory::SWITCH => {} // read by its crate (the count emulation's memory of the views a fast turn returns to)
+            s if s == eo_render::look::RecoveryCascades::SWITCH => {} // read by its crate (the count recovery's shadow cull of every cascade)
+            s if s == eo_render::counted::OverflowWindow::SWITCH => {} // read by its crate (an overflow outside a cut recovers from the read-back window)
             s if s == eo_render::alloc::VmBlocks::SWITCH => {} // read by its crate (macOS: blocks of 1 MiB and more from the VM)
             s if eo_look::season::SWITCHES.contains(&s) => {} // read by its crate (the photo dates, season and sky)
             s if eo_look::features::GG3_SWITCHES.contains(&s) => {} // read by its crate (the colour and camera)
@@ -3140,6 +3143,27 @@ mod tests {
     fn the_cut_window_switch_parses() {
         assert_eq!(eo_render::counted::CutWindow::SWITCH, "--no-cut-window");
         assert!(super::parse_args_from(&[eo_render::counted::CutWindow::SWITCH.to_string()]).is_ok());
+    }
+
+    /// `--no-turn-memory` (eo-render `counted::TurnMemory`, read by that crate) parses.
+    #[test]
+    fn the_turn_memory_switch_parses() {
+        assert_eq!(eo_render::counted::TurnMemory::SWITCH, "--no-turn-memory");
+        assert!(super::parse_args_from(&[eo_render::counted::TurnMemory::SWITCH.to_string()]).is_ok());
+    }
+
+    /// `--no-recovery-cascades` (eo-render `look::RecoveryCascades`, read by that crate) parses.
+    #[test]
+    fn the_recovery_cascades_switch_parses() {
+        assert_eq!(eo_render::look::RecoveryCascades::SWITCH, "--no-recovery-cascades");
+        assert!(super::parse_args_from(&[eo_render::look::RecoveryCascades::SWITCH.to_string()]).is_ok());
+    }
+
+    /// `--no-overflow-window` (eo-render `counted::OverflowWindow`, read by that crate) parses.
+    #[test]
+    fn the_overflow_window_switch_parses() {
+        assert_eq!(eo_render::counted::OverflowWindow::SWITCH, "--no-overflow-window");
+        assert!(super::parse_args_from(&[eo_render::counted::OverflowWindow::SWITCH.to_string()]).is_ok());
     }
 
     /// `--no-vm-blocks` (eo-render `alloc::VmBlocks`, read by that crate) parses.

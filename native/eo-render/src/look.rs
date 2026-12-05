@@ -233,6 +233,52 @@ pub const REFRESH_SCHEDULE: [usize; 4] = [0, 1, 0, 2];
 /// their near shadow on alternating frames, while cascades 1 and 2 keep their
 /// 4-frame cadence. `--no-stable-car-shadows` restores `REFRESH_SCHEDULE`.
 pub const REFRESH_MASKS_STABLE: [u32; 4] = [0b001, 0b011, 0b001, 0b101];
+
+/// The count emulation's recovery cull of the shadow lists counts every
+/// cascade, each against the box it holds now (`encode_shadow_recovery_cull`).
+/// The frame's own cull counts only the cascades it refreshes, so a recovery
+/// on a frame refreshing the near cascade alone read the middle and far lists
+/// as empty and bounded them to the margin; their next refresh overflowed into
+/// another recovery, a 4-5 ms wait every fourth frame for as long as the loop
+/// held. `--no-recovery-cascades` recovers with the frame's cascades alone.
+pub struct RecoveryCascades;
+
+thread_local! {
+    static RECOVERY_CASCADES_SCOPE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+impl RecoveryCascades {
+    /// The switch (eo-app accepts it; this crate reads it).
+    pub const SWITCH: &'static str = "--no-recovery-cascades";
+
+    /// Whether the recovery counts every cascade (unless `--no-recovery-cascades`,
+    /// or a `with` scope on this thread says otherwise).
+    pub fn wanted() -> bool {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        RECOVERY_CASCADES_SCOPE.with(|s| s.get()).unwrap_or_else(|| *ON.get_or_init(|| !std::env::args().any(|a| a == Self::SWITCH)))
+    }
+
+    /// Runs `body` with recoveries encoded meanwhile on this thread counting
+    /// every cascade or not (tests: the two side by side in one process).
+    pub fn with<R>(on: bool, body: impl FnOnce() -> R) -> R {
+        let old = RECOVERY_CASCADES_SCOPE.with(|s| s.replace(Some(on)));
+        struct Restore(Option<bool>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                RECOVERY_CASCADES_SCOPE.with(|s| s.set(self.0));
+            }
+        }
+        let _restore = Restore(old);
+        body()
+    }
+}
+
+/// The cull uniform with every cascade in its mask (`RecoveryCascades`), or
+/// None when the frame's own already holds them all.
+fn every_cascade(p: &ShadowCullParams) -> Option<ShadowCullParams> {
+    let all = (1u32 << CASCADES) - 1;
+    (p.mask != all).then_some(ShadowCullParams { mask: all, ..*p })
+}
 /// A camera move larger than this between two updates refreshes every cascade.
 pub const CONVERGE_JUMP_M: f32 = 4.0;
 
@@ -1337,6 +1383,10 @@ pub struct LookGpu {
     shadow_lists: Option<crate::counted::CountedLists>,
     /// the cascade planes and refresh mask the last `update` wrote for the shadow cull.
     shadow_planes: Mutex<([[f32; 4]; 18], u32)>,
+    /// the shadow-cull uniform the last `update` wrote, and whether the count
+    /// recovery's every-cascade copy stands in the buffer in its place
+    /// (`encode_shadow_recovery_cull`; `restore_shadow_cull` writes it back).
+    cull_params: Mutex<(Option<ShadowCullParams>, bool)>,
     /// (fixed-slot lists) each cascade's slot ranges for this frame (`draw_ranges`, set by
     /// the renderer after `update`; None: the whole list).
     shadow_ranges: Mutex<Option<[crate::draw_ranges::Ranges; 3]>>,
@@ -4429,6 +4479,7 @@ impl LookGpu {
             shadow_counters,
             shadow_lists,
             shadow_planes: Mutex::new(([[0.0; 4]; 18], 0)),
+            cull_params: Mutex::new((None, false)),
             shadow_ranges: Mutex::new(None),
             shadow_bounds: Mutex::new(None),
             shadow_layers,
@@ -5876,6 +5927,7 @@ impl LookGpu {
             wide_z,
         };
         queue.write_buffer(&self.cull_buf, 0, bytemuck::bytes_of(&p));
+        *self.cull_params.lock().unwrap() = (Some(p), false);
         *self.shadow_planes.lock().unwrap() = (planes, mask);
         *self.shadow_ranges.lock().unwrap() = None; // the renderer sets this update's (draw_ranges)
         *self.shadow_bounds.lock().unwrap() = None; // and the bounded draws' (bounds.rs)
@@ -5928,6 +5980,37 @@ impl LookGpu {
                 pass.set_bind_group(0, &self.cull_bg, &[]);
                 pass.dispatch_workgroups(self.object_count.div_ceil(64), 1, 1);
             }
+        }
+    }
+
+    /// The count emulation's recovery cull of the shadow lists
+    /// (`Counts::prepare_recovery`): every cascade against the box it holds
+    /// now, the refreshed ones this update's and the others their last
+    /// (`RecoveryCascades`), so each list's recovered bound covers its next
+    /// refresh. Its uniform goes in for the recovery's submit alone;
+    /// `restore_shadow_cull` puts the frame's back before the frame's.
+    pub(crate) fn encode_shadow_recovery_cull(&self, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder) {
+        let active = self.encoded_shadow_mask() != 0;
+        if active && RecoveryCascades::wanted() {
+            let mut held = self.cull_params.lock().unwrap();
+            if let (Some(p), overridden) = &mut *held
+                && let Some(all) = every_cascade(p)
+            {
+                queue.write_buffer(&self.cull_buf, 0, bytemuck::bytes_of(&all));
+                *overridden = true;
+            }
+        }
+        self.encode_shadow_cull(enc, active, None);
+    }
+
+    /// After the recovery's submit: the frame's own shadow-cull uniform back
+    /// (nothing to do when the recovery wrote none).
+    pub(crate) fn restore_shadow_cull(&self, queue: &wgpu::Queue) {
+        let mut held = self.cull_params.lock().unwrap();
+        if let (Some(p), overridden) = &mut *held
+            && std::mem::take(overridden)
+        {
+            queue.write_buffer(&self.cull_buf, 0, bytemuck::bytes_of(p));
         }
     }
 
