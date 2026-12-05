@@ -15,6 +15,7 @@
 //                         counts it (pose { x, z, fx, fz }; the camera when left out).
 //   on(fn)                events: { type: 'start' | 'result' | 'fail' | 'photo' | 'waypoint', id, kind, ... }; returns an unsubscribe.
 //   setWaypoint({ id } | { x, z }), clearWaypoint(), waypoint()   the map's waypoint: a purple line on the road leads to it.
+//   jumpToWaypoint()      Jump there: the cab is put on the waypoint's street (free roam only).
 // The playground hands each hunt photo to the album when one is there: globalThis.__fogAlbum?.capture?.(shot).
 import * as T from 'three';
 import { groundWater } from '../../src/sim/world.ts';
@@ -29,6 +30,7 @@ import { createPlaygroundView } from './view.js';
 import { createCityMap, MAP_CSS, MAP_INK } from './map.js';
 import { createRouteGuide } from './guide.js';
 import { createNavigator, progressOn, metres } from './waypoint.mjs';
+import { jumpRefusal, jumpTarget } from './travel.mjs';
 import { pointInPolygon } from '../../src/sim/world.ts';
 
 const MEDAL_COLOUR = { gold: '#f7c774', silver: '#cfd8dc', bronze: '#c98a4b' };
@@ -246,6 +248,20 @@ export function attachPlayground(ctx) {
   }
   const waypointInfo = () => (waypoint ? { id: waypoint.id, x: waypoint.x, z: waypoint.z, name: waypoint.name, length: waypoint.route?.length ?? null, left: waypoint.route ? Math.max(0, waypoint.route.length - waypoint.s) : null, off: waypoint.off ?? null } : null);
   wayBtn.onclick = () => clearWaypoint('Waypoint cleared');
+  /** Jump there: the cab is put on the street at the waypoint (free roam only). Returns true when it went. */
+  function jumpToWaypoint() {
+    const g = get();
+    const why = jumpRefusal({ mode: g.mode, raceBusy: raceBusy(), runLive: phase === 'run' || phase === 'count', fare: g.fare, waypoint });
+    if (why) { toast(why); return false; }
+    const c = waypoint.id ? byId.get(waypoint.id) : null, at = jumpTarget(waypoint, c), name = waypoint.name;
+    const went = at.heading !== undefined ? act.place(at) : act.travel?.(at.x, at.z);
+    if (!went) { toast('No clear street there to put the cab'); return false; }
+    closeMap();
+    if (c) { if (phase === 'free') dismissed = null; } else clearWaypoint();
+    toast('You jumped to ' + name);
+    emit({ type: 'jump', id: c?.id ?? null, x: at.x, z: at.z });
+    return true;
+  }
   function followWaypoint(g, dt, shown) {
     const me = playerPos(g);
     if (!waypoint || !me) { guide.update(dt, 0, camera.position, false); return; }
@@ -271,6 +287,7 @@ export function attachPlayground(ctx) {
     pick: (target) => setWaypoint(target),
     clear: () => clearWaypoint('Waypoint cleared'),
     start: (id) => begin(id),
+    jump: () => jumpToWaypoint(),
   });
   const openMap = () => cityMap.open(), closeMap = () => cityMap.close();
   openBtn.onclick = () => (cityMap.isOpen ? closeMap() : openMap());
@@ -461,6 +478,8 @@ export function attachPlayground(ctx) {
     setWaypoint: (target) => setWaypoint(target),
     clearWaypoint: () => clearWaypoint(),
     waypoint: () => waypointInfo(),
+    /** Jump there: put the cab on the street at the waypoint (free roam only; refused with a toast otherwise). */
+    jumpToWaypoint: () => jumpToWaypoint(),
     map: () => ({ ...cityMap.info(), project: cityMap.project, look: cityMap.look }),
     route: (id, s) => { const c = byId.get(id); return c?.course ? c.course.route.at(s) : null; },
     state: () => ({ phase, id: current?.id ?? null, t: runT, hud: run?.state.hud ?? null, last: lastResult, bests: bests.all(), view: view.info(), dismissed, waypoint: waypointInfo(), guide: guide.info(), mapOpen: cityMap.isOpen }),
