@@ -16,10 +16,16 @@
 export const MP = Object.freeze({
   version: 1,
   maxPlayers: 8,
+  /** The lobby (the open rooms, OPEN1, OPEN2, ...: everyone joins one when they start driving) holds more. */
+  lobbyPlayers: 24,
+  /** Car poses a second in the lobby: fewer, so a full lobby stays inside the hosting's free daily limits. */
+  lobbyPoseHz: 6,
   /** Car poses a second from each player. */
   poseHz: 15,
   /** The longest message the room reads (bytes of text). */
   maxBytes: 1200,
+  /** The longest message the game reads (bytes of text): a full lobby's welcome is far longer than a player's message. */
+  receiveBytes: 64_000,
   /** Messages a second a player may send (a bucket of `burst`). */
   rate: 40, burst: 90,
   /** A player the room has not heard from for this long is gone (ms). */
@@ -40,6 +46,8 @@ export const RACE = Object.freeze({
   countdownMs: 5_000,
   /** The race ends this long after the first car is in; a car not in by then is placed by its metre. */
   dnfMs: 60_000,
+  /** The most cars in one race (the grid's places); in a big lobby the first who say "in" race. */
+  most: 8,
   /** No race is longer than this. */
   maxMs: 15 * 60_000,
   /** The result stays up this long, then the room is free again. */
@@ -58,6 +66,8 @@ export const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const CODE_RULE = /^[A-Z0-9]{4,8}$/;
 export const OPEN_RULE = /^OPEN[1-9][0-9]?$/;
 export const isOpenRoom = (code) => OPEN_RULE.test(code);
+/** How many drivers a room holds: the lobby more than a private room. */
+export const capacity = (code) => (isOpenRoom(code) ? MP.lobbyPlayers : MP.maxPlayers);
 /** A private room's code: five letters, `random()` in [0, 1). */
 export function makeRoomCode(random = Math.random) {
   for (;;) {
@@ -104,8 +114,8 @@ export function unpackPose(s, out = {}) {
 /** A message as text. */
 export const encode = (message) => JSON.stringify(message);
 /** The message in `text` (an object with a string type), or null. */
-export function decode(text) {
-  if (typeof text !== 'string' || text.length > MP.maxBytes) return null;
+export function decode(text, max = MP.maxBytes) {
+  if (typeof text !== 'string' || text.length > max) return null;
   try {
     const m = JSON.parse(text);
     return m && typeof m === 'object' && !Array.isArray(m) && typeof m.t === 'string' ? m : null;

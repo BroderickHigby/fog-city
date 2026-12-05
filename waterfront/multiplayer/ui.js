@@ -2,7 +2,7 @@
 // sign-in, starting a race), opened from the start menu and from a button beside Menu; and, over the
 // drive, the race offer, the countdown, the position line, the standings and the result. Nothing here
 // stops the drive: every card sits to the side and goes away by itself.
-import { MP, ordinal, raceTime } from './protocol.mjs';
+import { MP, capacity, ordinal, raceTime } from './protocol.mjs';
 
 const STYLE = `
 #mp-panel { position: fixed; top: 70px; right: 22px; width: 340px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 88px); overflow-y: auto; overscroll-behavior: contain;
@@ -105,7 +105,7 @@ export function createUi({ $, courses, on, slotColour }) {
   account.style.cssText = 'display:flex;flex-direction:column;gap:6px';
 
   // (not in a room)
-  const quickBtn = el('button', { type: 'button', className: 'main wide', textContent: 'Join an open room' });
+  const quickBtn = el('button', { type: 'button', className: 'main wide', textContent: 'Join the lobby' });
   quickBtn.onclick = () => run(quickBtn, on.quick);
   const createBtn = el('button', { type: 'button', className: 'wide', textContent: 'Make a private room' });
   createBtn.onclick = () => run(createBtn, on.create);
@@ -113,7 +113,7 @@ export function createUi({ $, courses, on, slotColour }) {
   const joinBtn = el('button', { type: 'button', textContent: 'Join' });
   joinBtn.onclick = () => run(joinBtn, () => on.join(codeInput.value));
   codeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') joinBtn.click(); });
-  const lobby = el('div', {}, el('p', { className: 'quiet-text', textContent: 'Drive the city with other people, and race them. Up to ' + MP.maxPlayers + ' drivers in a room.' }),
+  const lobby = el('div', {}, el('p', { className: 'quiet-text', textContent: 'Everyone driving is in the lobby: their cars and names are in your streets, and you can race them. A private room holds up to ' + MP.maxPlayers + ' friends.' }),
     el('div', { className: 'row' }, quickBtn), el('div', { className: 'row' }, createBtn), el('div', { className: 'row' }, codeInput, joinBtn));
   lobby.style.cssText = 'display:flex;flex-direction:column;gap:8px';
 
@@ -211,11 +211,11 @@ export function createUi({ $, courses, on, slotColour }) {
     setRoom(r, link = 'open') {
       lobby.hidden = Boolean(r); room.hidden = !r;
       const n = r ? r.players.size : 0;
-      openBtn.replaceChildren(...(r ? ['Room ', el('b', { textContent: r.code }), ' · ' + n] : ['Multiplayer']));
-      introBtn.replaceChildren(...(r ? ['In room ', el('b', { textContent: r.code }), ' · ' + n + (n === 1 ? ' driver' : ' drivers')] : ['Play with friends']));
+      openBtn.replaceChildren(...(r ? (r.open ? ['Lobby · ', el('b', { textContent: String(n) })] : ['Room ', el('b', { textContent: r.code }), ' · ' + n]) : ['Multiplayer']));
+      introBtn.replaceChildren(...(r ? (r.open ? ['In the lobby · ', el('b', { textContent: String(n) }), n === 1 ? ' driver' : ' drivers'] : ['In room ', el('b', { textContent: r.code }), ' · ' + n + (n === 1 ? ' driver' : ' drivers')]) : ['Play with friends']));
       if (!r) return;
       codeLine.textContent = r.code;
-      roomKind.textContent = (r.open ? 'open room' : 'private room') + ' · ' + n + '/' + MP.maxPlayers + (link === 'open' ? '' : ' · reconnecting…');
+      roomKind.textContent = (r.open ? 'the lobby' : 'private room') + ' · ' + n + '/' + capacity(r.code) + (link === 'open' ? '' : ' · reconnecting…');
       inviteBtn.hidden = false;
       players.replaceChildren(...[...r.players].sort((a, b) => a[0] - b[0]).map(([slot, p]) => {
         const dot = el('i'); dot.style.background = slotColour(slot);

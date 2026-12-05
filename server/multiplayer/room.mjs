@@ -6,7 +6,7 @@
 //
 // A connection is { send(text), close(code, reason) }. The host calls join() once it knows who the
 // player is, message() for each text frame, leave() when the socket closes, and tick() a few times a second.
-import { MP, RACE, COURSE_RULE, cleanCar, cleanPose, decode, encode, isOpenRoom } from '../../waterfront/multiplayer/protocol.mjs';
+import { MP, RACE, COURSE_RULE, capacity, cleanCar, cleanPose, decode, encode, isOpenRoom } from '../../waterfront/multiplayer/protocol.mjs';
 
 const nameKey = (name) => name.toLowerCase().replace(/[_-]/g, '');
 
@@ -97,6 +97,8 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
   }
   function gatherDone() {
     if (race.phase !== 'gather') return;
+    // (a full grid goes at once: in a big lobby nobody waits for the rest to answer)
+    if (race.in.size >= RACE.most) { toGrid(); return; }
     const here = [...players.keys()];
     if (here.every((slot) => race.in.has(slot) || race.out.has(slot))) { if (race.in.size) toGrid(); else setIdle(); }
   }
@@ -112,7 +114,11 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
         return;
       }
       case 'in': case 'out':
-        if (r.phase !== 'gather') return;
+        if (r.phase !== 'gather') {
+          if (m.a === 'in' && r.entrants && !r.entrants.has(slot)) fail(player, 'race-full', 'That race is full or has started.');
+          return;
+        }
+        if (m.a === 'in' && !r.in.has(slot) && r.in.size >= RACE.most) return fail(player, 'race-full', 'That race is full or has started.');
         r.in.delete(slot); r.out.delete(slot);
         (m.a === 'in' ? r.in : r.out).add(slot);
         if (m.a === 'out' && slot === r.by) { setIdle(); return; }
@@ -151,7 +157,7 @@ export function createRoom({ code, now = Date.now, onChange = () => {}, onResult
 
   // ------------------------------------------------------------------------------------------ players
   function freeSlot() {
-    for (let i = 0; i < MP.maxPlayers; i++) if (!players.has(i)) return i;
+    for (let i = 0, n = capacity(code); i < n; i++) if (!players.has(i)) return i;
     return -1;
   }
   function uniqueName(name) {

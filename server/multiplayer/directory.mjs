@@ -8,7 +8,7 @@
 // the same account back on any other device. The server keeps Google's id for the person and the
 // driver name: no email address, no picture.
 import { friendlyName, nameProblem } from '../leaderboard/names.mjs';
-import { MP, cleanRoomCode, isOpenRoom } from '../../waterfront/multiplayer/protocol.mjs';
+import { MP, capacity, cleanRoomCode, isOpenRoom } from '../../waterfront/multiplayer/protocol.mjs';
 import { googleKeySource, randomToken, readToken, sha256, signToken, verifyGoogleIdToken } from './auth.mjs';
 
 const SESSION_MS = 180 * 24 * 60 * 60_000;
@@ -138,7 +138,7 @@ export function createDirectory({ kv, now = Date.now, googleClientId = '', googl
         const code = 'OPEN' + n;
         if (skip.has(code)) continue;
         const entry = open.get(code), count = entry && now() - entry.at < FRESH_MS ? entry.count : 0;
-        if (count >= MP.maxPlayers) continue;
+        if (count >= capacity(code)) continue;
         if (count > 0 && (!best || count > best.count)) best = { code, count };
         if (count === 0) empty ??= { code, count };
       }
