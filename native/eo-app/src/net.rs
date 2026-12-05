@@ -465,7 +465,7 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
 }
 
 /// The collision world and its parts, as `--play` builds them (the server builds the same).
-fn game_world(world: &World, access: bool) -> Result<Arc<GameWorld>> {
+pub(crate) fn game_world(world: &World, access: bool) -> Result<Arc<GameWorld>> {
     let lift = eo_assets::placement::PlacementConstants::load()?.construction_lift_m;
     let elevation = Arc::new(world.elevation.clone());
     let ground: Arc<dyn GroundProvider> = match &world.street {

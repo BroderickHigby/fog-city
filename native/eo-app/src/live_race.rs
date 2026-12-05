@@ -172,11 +172,6 @@ impl LiveRace {
         })
     }
 
-    /// Every course, as the server builds them.
-    pub fn courses(&self) -> &[Course] {
-        &self.courses
-    }
-
     /// The course of the server's race (none before a state came).
     pub fn course(&self) -> Option<&Course> {
         let id = self.state.as_ref().map(|s| s.course.as_str())?;
