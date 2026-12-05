@@ -430,11 +430,12 @@ def _ccw_blender_xy(pts_xz):
 
 
 class Builder:
-    """Collects faces per material into one mesh each, with strictly outward normals on all solids."""
+    """Collects faces (and optional per-face UV0 coords) per material into one mesh each, with strictly outward normals."""
 
     def __init__(self):
         self.parts = {}
         self.mats = {}
+        self.face_uvs = {}  # mat_name -> list of per-face [(u, v), ...] when UV0 is authored
 
     def _part(self, mat):
         self.mats[mat.name] = mat
@@ -451,6 +452,14 @@ class Builder:
         i = len(v)
         v.extend([a, b, c, d])
         f.append((i, i + 1, i + 2, i + 3))
+
+    def uv_quad(self, mat, a, b, c, d, uva=(0.0, 0.0), uvb=(1.0, 0.0), uvc=(1.0, 1.0), uvd=(0.0, 1.0)):
+        """A quad with explicit UV0 coordinates (stored in Blender UVMap -> glTF TEXCOORD_0)."""
+        v, f = self._part(mat)
+        i = len(v)
+        v.extend([a, b, c, d])
+        f.append((i, i + 1, i + 2, i + 3))
+        self.face_uvs.setdefault(mat.name, []).append([uva, uvb, uvc, uvd])
 
     def poly(self, mat, pts):
         if len(pts) < 3:
@@ -699,11 +708,18 @@ class Builder:
     def emit(self):
         for name, (v, f) in self.parts.items():
             o = obj(name, v, f, self.mats[name])
-            bm = bmesh.new()
-            bm.from_mesh(o.data)
-            bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4)
-            bm.to_mesh(o.data)
-            bm.free()
+            f_uvs = self.face_uvs.get(name)
+            if f_uvs and len(f_uvs) == len(o.data.polygons):
+                uv_layer = o.data.uv_layers.new(name="UVMap")
+                for poly, uvs in zip(o.data.polygons, f_uvs):
+                    for li, uv_pt in zip(poly.loop_indices, uvs):
+                        uv_layer.data[li].uv = uv_pt
+            else:
+                bm = bmesh.new()
+                bm.from_mesh(o.data)
+                bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4)
+                bm.to_mesh(o.data)
+                bm.free()
 
 
 def inside(p, poly):
@@ -854,17 +870,25 @@ M = {
     "housing": material("housing", maps=METAL_4K, scale=0.90, albedo=(0.56, 0.56, 0.55), metal=0.35, flatten=0.40, sat=0.08, rough_remap=(0.14, 0.58), normal_strength=0.45, ao_strength=0.65),
     "sign": material("sign", base=(0.032, 0.036, 0.044), rough=0.42),
     "sign_face": material("sign_face", base=(0.92, 0.93, 0.95), rough=0.40, emission=((0.95, 0.96, 1.0), 6.0)),
-    # Original backlit San Francisco civic & transit poster graphic palette (crisp vector-art lightboxes, zero dirt/brick scans!)
-    "poster_ivory": material("poster_ivory", base=(0.90, 0.88, 0.83), rough=0.18, emission=((0.90, 0.88, 0.82), 0.42)),
-    "poster_navy": material("poster_navy", base=(0.05, 0.11, 0.24), rough=0.18, emission=((0.06, 0.14, 0.32), 0.58)),
-    "poster_orange": material("poster_orange", base=(0.76, 0.18, 0.07), rough=0.18, emission=((0.84, 0.22, 0.08), 0.65)),
-    "poster_teal": material("poster_teal", base=(0.06, 0.30, 0.34), rough=0.18, emission=((0.08, 0.38, 0.42), 0.60)),
-    "poster_ochre": material("poster_ochre", base=(0.84, 0.58, 0.10), rough=0.18, emission=((0.90, 0.64, 0.14), 0.62)),
-    "poster_forest": material("poster_forest", base=(0.06, 0.24, 0.14), rough=0.18, emission=((0.07, 0.30, 0.18), 0.56)),
-    "poster_crimson": material("poster_crimson", base=(0.54, 0.09, 0.13), rough=0.18, emission=((0.64, 0.12, 0.16), 0.62)),
-    "poster_sky": material("poster_sky", base=(0.20, 0.44, 0.66), rough=0.18, emission=((0.24, 0.52, 0.76), 0.54)),
-    "poster_ink": material("poster_ink", base=(0.03, 0.035, 0.045), rough=0.30, emission=((0.03, 0.035, 0.045), 0.04)),
+    # Canonical 15 UV0-mapped station sign & backlit ad lightbox materials (omitted from textures.json;
+    # bound to public/assets/stations/embarcadero/signs/ via TEXCOORD_0 + ST_SIGN_W with clean --no-station-textures fallbacks)
+    "poster0": material("poster0", base=(0.52, 0.36, 0.28), rough=0.18, emission=((0.52, 0.36, 0.28), 0.38)),
+    "poster1": material("poster1", base=(0.24, 0.44, 0.32), rough=0.18, emission=((0.24, 0.44, 0.32), 0.38)),
+    "poster2": material("poster2", base=(0.20, 0.38, 0.52), rough=0.18, emission=((0.20, 0.38, 0.52), 0.38)),
+    "poster3": material("poster3", base=(0.38, 0.26, 0.16), rough=0.18, emission=((0.38, 0.26, 0.16), 0.38)),
+    "poster4": material("poster4", base=(0.28, 0.38, 0.48), rough=0.18, emission=((0.28, 0.38, 0.48), 0.38)),
+    "poster5": material("poster5", base=(0.18, 0.34, 0.22), rough=0.18, emission=((0.18, 0.34, 0.22), 0.38)),
+    "poster6": material("poster6", base=(0.76, 0.78, 0.80), rough=0.18, emission=((0.76, 0.78, 0.80), 0.35)),
+    "poster7": material("poster7", base=(0.14, 0.28, 0.46), rough=0.18, emission=((0.14, 0.28, 0.46), 0.38)),
+    "sign_embarcadero_bart": material("sign_embarcadero_bart", base=(0.04, 0.08, 0.14), rough=0.20, emission=((0.16, 0.26, 0.38), 0.45)),
+    "sign_embarcadero_muni": material("sign_embarcadero_muni", base=(0.05, 0.09, 0.16), rough=0.20, emission=((0.18, 0.28, 0.40), 0.45)),
+    "sign_dir_ew": material("sign_dir_ew", base=(0.04, 0.08, 0.14), rough=0.20, emission=((0.16, 0.26, 0.38), 0.45)),
+    "sign_exit_market": material("sign_exit_market", base=(0.05, 0.12, 0.16), rough=0.20, emission=((0.22, 0.34, 0.32), 0.45)),
+    "sign_led_bart": material("sign_led_bart", base=(0.025, 0.025, 0.030), rough=0.12, emission=((0.85, 0.24, 0.04), 0.75)),
+    "sign_led_muni": material("sign_led_muni", base=(0.025, 0.025, 0.030), rough=0.12, emission=((0.92, 0.50, 0.06), 0.75)),
+    "sign_emergency": material("sign_emergency", base=(0.78, 0.62, 0.08), rough=0.35),
 }
+POSTER_MATS = [M[f"poster{i}"] for i in range(8)]
 if args.texture_spec:
     # the game's copy draws these from its CC0 arrays (eo-app station.rs, draw.wgsl `st_textured`); nothing is built
     Path(args.texture_spec).write_text(json.dumps({
@@ -874,11 +898,10 @@ if args.texture_spec:
     }, indent=1) + "\n")
     print(f"texture spec: {len(MAT_TEX)} materials -> {args.texture_spec}", flush=True)
     raise SystemExit(0)
-# Tubes age apart: four diffusers of slightly different white and output, and an occasional failing one
+# Tubes age apart: four Cycles lighting outputs & subtle tints, sharing 2 clean GLB diffuser materials (tube0, tube1)
 TUBES = [((1.0, 1.0, 0.90), 1.0), ((0.93, 1.0, 0.93), 0.9), ((1.0, 0.96, 0.88), 1.1), ((0.95, 1.0, 0.95), 0.45)]  # fluorescent: a touch green
-TUBE_MATS = [material(f"tube{i}", base=(0.9, 0.9, 0.9), rough=0.5, emission=(c, 9.0 * k)) for i, (c, k) in enumerate(TUBES)]
+TUBE_MATS = [material(f"tube{i}", base=(0.9, 0.9, 0.9), rough=0.5, emission=(c, 9.0 * k)) for i, (c, k) in enumerate(TUBES[:2])]
 M["indicator"] = material("indicator", base=(0.1, 0.8, 0.3), rough=0.4, emission=((0.1, 1.0, 0.35), 4.0))
-M["booth_light"] = material("booth_light", base=(1.0, 0.85, 0.65), rough=0.5, emission=((1.0, 0.82, 0.6), 8.0))
 
 B = Builder()
 texts = []  # (text, centre, outward normal, size, material): placed after the meshes
@@ -904,205 +927,88 @@ def _orient_face_pair(a, b, n_face):
     return (a, b) if (qx * n_face.x + qz * n_face.y) >= 0.0 else (b, a)
 
 
-def build_poster(c, d, n, y0, y1, w, idx):
-    """Build an original, brand-free backlit San Francisco civic/transit lightbox poster with
-    chamfered brushed-stainless perimeter frame, wall brackets, dark shadow bezel, and crisp
-    layered vector-geometric graphic artwork + typography."""
-    h = y1 - y0
-    # Chamfered brushed stainless steel outer frame + wall mounting brackets + recessed dark bezel
+def add_uv_panel(mat, c, n, y0, y1, w, off=0.0):
+    """Place a flat UV0 quad facing outward normal `n` (game XZ) with Blender UV0
+    BL=(0,0), BR=(1,0), TR=(1,1), TL=(0,1) reading strictly left-to-right from viewer at +n."""
+    nv = Vector((n[0], n[1])).normalized()
+    rt = Vector((nv.y, -nv.x))
+    cx, cz = c[0] + nv.x * off, c[1] + nv.y * off
+    hw = w * 0.5
+    bl = G(cx - rt.x * hw, y0, cz - rt.y * hw)
+    br = G(cx + rt.x * hw, y0, cz + rt.y * hw)
+    tr = G(cx + rt.x * hw, y1, cz + rt.y * hw)
+    tl = G(cx - rt.x * hw, y1, cz - rt.y * hw)
+    B.uv_quad(mat, bl, br, tr, tl, (0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))
+
+
+def build_poster(c, d, n, y0, h, idx):
+    """Build a photorealistic 2:3 backlit ad lightbox frame (chamfered 4K brushed stainless outer bezel,
+    recessed dark anodized gasket surround, wall mounting brackets) with a single flat UV0 quad
+    mapped to `poster0`..`poster7` (exact 2:3 portrait aspect ratio, zero stretching)."""
+    w = h * (2.0 / 3.0)
+    y1 = y0 + h
     fc = (c[0] - n.x * 0.036, c[1] - n.y * 0.036)
-    B.chamfer_box(M["steel"], fc, (d.x, d.y), (n.x, n.y), w * 0.5 + 0.088, 0.030, y0 - 0.088, y1 + 0.088, bevel=0.014, top_bevel=0.010, bot_bevel=0.010)
-    B.box(M["dark_panel"], (c[0] - n.x * 0.014, c[1] - n.y * 0.014), (d.x, d.y), (n.x, n.y), w * 0.5 + 0.032, 0.016, y0 - 0.032, y1 + 0.032)
+    B.chamfer_box(M["steel"], fc, (d.x, d.y), (n.x, n.y), w * 0.5 + 0.072, 0.030, y0 - 0.072, y1 + 0.072, bevel=0.012, top_bevel=0.008, bot_bevel=0.008)
+    B.box(M["dark_panel"], (c[0] - n.x * 0.014, c[1] - n.y * 0.014), (d.x, d.y), (n.x, n.y), w * 0.5 + 0.026, 0.016, y0 - 0.026, y1 + 0.026)
     for su in (-0.36, 0.36):
-        for y_br in (y0 - 0.105, y1 + 0.085):
-            bp = (c[0] + d.x * (w * su) - n.x * 0.058, c[1] + d.y * (w * su) - n.y * 0.058)
-            B.box(M["dark_panel"], bp, (d.x, d.y), (n.x, n.y), 0.038, 0.024, y_br, y_br + 0.022)
-    face_n = Vector((n.x, -n.y, 0.0))
-    # Determine horizontal reading axis `rt` (rightward when facing the poster from +n side)
-    # Since Blender +Z x face_n gives rightward in Blender XY (x, -z), in game XZ that is (-n.y, n.x)
-    # Wait: check (0,0,1) x (nx, -ny, 0) = (ny, nx, 0) -> game XZ = (ny, -nx)
-    rt = Vector((n.y, -n.x)).normalized()
-
-    def pt_at(u_f, v_f, layer=0):
-        off = 0.005 + layer * 0.0018
-        lu = (u_f - 0.5) * w
-        return G(c[0] + rt.x * lu + n.x * off, y0 + v_f * h, c[1] + rt.y * lu + n.y * off)
-
-    def prect(mat, u0f, u1f, v0f, v1f, layer=0):
-        # Points ordered so Blender normal = (pt(u1,v0)-pt(u0,v0)) x (pt(u0,v1)-pt(u0,v0)) = rt x (+Z) = +face_n!
-        # Let's check: rt in Blender is (ny, nx, 0), +Z is (0,0,1). (ny, nx, 0) x (0,0,1) = (nx, -ny, 0) = face_n!
-        B.quad(mat, pt_at(u0f, v0f, layer), pt_at(u1f, v0f, layer), pt_at(u1f, v1f, layer), pt_at(u0f, v1f, layer))
-
-    def ppoly(mat, uvs, layer=0):
-        # uvs in CCW order in (u_right, v_up) gives outward normal +face_n
-        B.poly(mat, [pt_at(u_, v_, layer) for u_, v_ in uvs])
-
-    def pdisc(mat, uc, vc, ru, rv, segs=16, layer=1):
-        ppoly(mat, [(uc + ru * math.cos(2 * math.pi * i / segs), vc + rv * math.sin(2 * math.pi * i / segs)) for i in range(segs)], layer)
-
-    def ptxt(s, uf, vf, sz, mat):
-        texts.append((s, pt_at(uf, vf, layer=5), face_n, sz, mat))
-
-    kind = idx % 8
-    if kind == 0:
-        # BAY TRANSIT SYSTEM DIAGRAM: clean geometric transit network map (original, brand-free)
-        prect(M["poster_ivory"], 0.0, 1.0, 0.0, 1.0, 0)
-        prect(M["poster_navy"], 0.0, 1.0, 0.83, 1.0, 1)
-        prect(M["poster_navy"], 0.0, 1.0, 0.0, 0.12, 1)
-        # Stylized bay water body on right/center
-        ppoly(M["poster_sky"], [(0.42, 0.14), (0.96, 0.14), (0.96, 0.78), (0.64, 0.78), (0.50, 0.62), (0.46, 0.38)], 1)
-        # 4 crisp transit route lines converging through downtown corridor
-        ppoly(M["poster_orange"], [(0.12, 0.22), (0.48, 0.50), (0.86, 0.72), (0.88, 0.69), (0.50, 0.47), (0.14, 0.19)], 2)
-        ppoly(M["poster_ochre"], [(0.14, 0.72), (0.46, 0.50), (0.88, 0.50), (0.88, 0.47), (0.45, 0.47), (0.12, 0.69)], 2)
-        ppoly(M["poster_forest"], [(0.22, 0.18), (0.48, 0.48), (0.76, 0.24), (0.79, 0.27), (0.50, 0.52), (0.20, 0.21)], 2)
-        ppoly(M["poster_crimson"], [(0.34, 0.76), (0.50, 0.50), (0.50, 0.18), (0.46, 0.18), (0.46, 0.50), (0.31, 0.74)], 2)
-        # Interchange & terminal station dots
-        for su, sv in ((0.48, 0.49), (0.13, 0.205), (0.87, 0.705), (0.13, 0.705), (0.87, 0.485), (0.77, 0.255), (0.33, 0.75), (0.48, 0.19)):
-            pdisc(M["poster_ink"], su, sv, 0.032, 0.022, 10, 3)
-            pdisc(M["poster_ivory"], su, sv, 0.017, 0.012, 8, 4)
-        ptxt("BAY  TRANSIT  MAP", 0.50, 0.915, 0.088 * w, M["sign_face"])
-        ptxt("REGIONAL  RAIL   /   METRO", 0.50, 0.060, 0.044 * w, M["sign_face"])
-    elif kind == 1:
-        # GOLDEN SPAN / WATERFRONT PROMENADE: modernist suspension span poster
-        prect(M["poster_ivory"], 0.0, 1.0, 0.0, 1.0, 0)
-        prect(M["poster_navy"], 0.0, 1.0, 0.0, 0.34, 1)
-        prect(M["poster_sky"], 0.0, 1.0, 0.34, 0.44, 1)
-        pdisc(M["poster_ochre"], 0.50, 0.58, 0.22, 0.155, 18, 1)
-        # Twin modernist art-deco bridge towers & suspension deck
-        for tx in (0.30, 0.70):
-            prect(M["poster_orange"], tx - 0.045, tx + 0.045, 0.34, 0.80, 2)
-            prect(M["poster_ivory"], tx - 0.016, tx + 0.016, 0.50, 0.62, 3)
-            prect(M["poster_ivory"], tx - 0.016, tx + 0.016, 0.66, 0.75, 3)
-        prect(M["poster_orange"], 0.06, 0.94, 0.43, 0.465, 3)
-        ppoly(M["poster_orange"], [(0.06, 0.48), (0.30, 0.79), (0.30, 0.77), (0.06, 0.46)], 3)
-        ppoly(M["poster_orange"], [(0.70, 0.79), (0.94, 0.48), (0.94, 0.46), (0.70, 0.77)], 3)
-        ppoly(M["poster_orange"], [(0.30, 0.79), (0.50, 0.48), (0.70, 0.79), (0.70, 0.76), (0.50, 0.45), (0.30, 0.76)], 3)
-        # Water shimmer bars
-        for wi, (wu0, wu1, wv) in enumerate(((0.22, 0.78, 0.28), (0.32, 0.68, 0.23), (0.40, 0.60, 0.19))):
-            prect(M["poster_ochre"], wu0, wu1, wv, wv + 0.014, 2)
-        ptxt("WATERFRONT", 0.50, 0.90, 0.105 * w, M["poster_ink"])
-        ptxt("SAN  FRANCISCO  BAY  TRAIL", 0.50, 0.085, 0.045 * w, M["sign_face"])
-    elif kind == 2:
-        # CIVIC SYMPHONY: Swiss Bauhaus geometric concert poster
-        prect(M["poster_navy"], 0.0, 1.0, 0.0, 1.0, 0)
-        pdisc(M["poster_crimson"], 0.50, 0.48, 0.34, 0.24, 20, 1)
-        pdisc(M["poster_ochre"], 0.50, 0.48, 0.24, 0.17, 18, 2)
-        pdisc(M["poster_ivory"], 0.50, 0.48, 0.14, 0.10, 16, 3)
-        pdisc(M["poster_navy"], 0.50, 0.48, 0.06, 0.042, 12, 4)
-        prect(M["poster_ochre"], 0.08, 0.92, 0.77, 0.79, 2)
-        prect(M["poster_ivory"], 0.08, 0.92, 0.17, 0.185, 2)
-        ptxt("CIVIC  SYMPHONY", 0.50, 0.875, 0.088 * w, M["sign_face"])
-        ptxt("AUTUMN  CONCERT  SEASON", 0.50, 0.095, 0.046 * w, M["sign_face"])
-    elif kind == 3:
-        # BOTANICAL CONSERVATORY: glass dome & minimalist botanical geometry
-        prect(M["poster_forest"], 0.0, 1.0, 0.0, 1.0, 0)
-        prect(M["poster_ivory"], 0.08, 0.92, 0.20, 0.76, 1)
-        pdisc(M["poster_teal"], 0.50, 0.46, 0.30, 0.21, 18, 2)
-        prect(M["poster_ivory"], 0.18, 0.82, 0.24, 0.46, 3)
-        prect(M["poster_forest"], 0.24, 0.76, 0.28, 0.46, 4)
-        # Architectural dome mullions & stylized leaves
-        for mx in (0.34, 0.50, 0.66):
-            prect(M["poster_ivory"], mx - 0.012, mx + 0.012, 0.28, 0.66, 4)
-        prect(M["poster_ochre"], 0.08, 0.92, 0.14, 0.18, 2)
-        ptxt("BOTANICAL  GARDENS", 0.50, 0.875, 0.076 * w, M["sign_face"])
-        ptxt("CONSERVATORY   /   OPEN  DAILY", 0.50, 0.075, 0.042 * w, M["sign_face"])
-    elif kind == 4:
-        # RIDER SERVICE GUIDE: authentic civic transit information notice
-        prect(M["poster_ivory"], 0.0, 1.0, 0.0, 1.0, 0)
-        prect(M["poster_navy"], 0.0, 1.0, 0.82, 1.0, 1)
-        prect(M["poster_teal"], 0.0, 1.0, 0.0, 0.13, 1)
-        for ri, (col_m, ry) in enumerate(((M["poster_orange"], 0.66), (M["poster_sky"], 0.52), (M["poster_forest"], 0.38), (M["poster_ochre"], 0.24))):
-            prect(col_m, 0.10, 0.26, ry, ry + 0.085, 2)
-            prect(M["poster_ink"], 0.31, 0.88, ry + 0.052, ry + 0.074, 2)
-            prect(M["poster_navy"], 0.31, 0.74 - ri * 0.04, ry + 0.014, ry + 0.036, 2)
-        ptxt("SERVICE  GUIDE", 0.50, 0.91, 0.092 * w, M["sign_face"])
-        ptxt("FREQUENT  METRO  &  RAIL", 0.50, 0.065, 0.045 * w, M["sign_face"])
-    elif kind == 5:
-        # MODERN ART PAVILION: crisp mid-century color-field gallery graphic
-        prect(M["poster_ivory"], 0.0, 1.0, 0.0, 1.0, 0)
-        prect(M["poster_orange"], 0.10, 0.58, 0.42, 0.78, 1)
-        prect(M["poster_navy"], 0.42, 0.90, 0.24, 0.62, 2)
-        pdisc(M["poster_ochre"], 0.38, 0.38, 0.20, 0.145, 18, 3)
-        prect(M["poster_teal"], 0.62, 0.90, 0.66, 0.78, 3)
-        prect(M["poster_ink"], 0.10, 0.90, 0.17, 0.19, 3)
-        ptxt("ART  PAVILION", 0.50, 0.885, 0.095 * w, M["poster_ink"])
-        ptxt("BAY  EXHIBITION  NOW  OPEN", 0.50, 0.090, 0.044 * w, M["poster_ink"])
-    elif kind == 6:
-        # MARITIME HARBOR / PIERS: stylized sails & horizon bands
-        prect(M["poster_teal"], 0.0, 1.0, 0.0, 1.0, 0)
-        prect(M["poster_navy"], 0.0, 1.0, 0.0, 0.30, 1)
-        pdisc(M["poster_orange"], 0.72, 0.68, 0.15, 0.105, 16, 1)
-        ppoly(M["poster_ivory"], [(0.24, 0.34), (0.50, 0.76), (0.50, 0.34)], 2)
-        ppoly(M["poster_ochre"], [(0.54, 0.34), (0.54, 0.66), (0.78, 0.34)], 2)
-        prect(M["poster_ivory"], 0.20, 0.80, 0.28, 0.31, 3)
-        ptxt("MARITIME  HARBOR", 0.50, 0.885, 0.084 * w, M["sign_face"])
-        ptxt("EMBARCADERO  PIERS  &  FERRIES", 0.50, 0.095, 0.042 * w, M["sign_face"])
-    else:
-        # COASTAL HEADLANDS: layered California ridge silhouettes & sunset
-        prect(M["poster_ivory"], 0.0, 1.0, 0.0, 1.0, 0)
-        pdisc(M["poster_orange"], 0.50, 0.64, 0.22, 0.155, 18, 1)
-        ppoly(M["poster_ochre"], [(0.0, 0.36), (1.0, 0.36), (1.0, 0.56), (0.72, 0.62), (0.38, 0.50), (0.0, 0.58)], 2)
-        ppoly(M["poster_teal"], [(0.0, 0.22), (1.0, 0.22), (1.0, 0.44), (0.62, 0.50), (0.28, 0.38), (0.0, 0.46)], 3)
-        ppoly(M["poster_forest"], [(0.0, 0.0), (1.0, 0.0), (1.0, 0.28), (0.52, 0.36), (0.18, 0.24), (0.0, 0.30)], 4)
-        ptxt("COASTAL  HEADLANDS", 0.50, 0.885, 0.076 * w, M["poster_ink"])
-        ptxt("SAN  FRANCISCO  BAY  TRAILS", 0.50, 0.090, 0.044 * w, M["sign_face"])
+        for y_br in (y0 - 0.090, y1 + 0.070):
+            bp = (c[0] + d.x * (w * su) - n.x * 0.056, c[1] + d.y * (w * su) - n.y * 0.056)
+            B.box(M["dark_panel"], bp, (d.x, d.y), (n.x, n.y), 0.034, 0.022, y_br, y_br + 0.020)
+    add_uv_panel(POSTER_MATS[idx % len(POSTER_MATS)], c, (n.x, n.y), y0, y1, w, off=0.007)
 
 
-def build_hanging_sign(c, u_axis, v_axis, half_thick, half_width, y_bot, y_top, ceil_y, text_pos, text_neg, mat_text, is_led=False, accent=False):
-    """Build a crisp hanging transit wayfinding or LED arrival sign box with chamfered brushed-stainless
-    perimeter frame, recessed dark face, optional transit-blue bottom accent stripe, twin cylindrical
-    conduit hanger rods, box-top coupling collars, and ceiling mounting flanges."""
-    # Chamfered brushed stainless steel structural outer casing
-    B.chamfer_box(M["steel"], c, u_axis, v_axis, half_thick, half_width, y_bot, y_top, bevel=0.010, top_bevel=0.008, bot_bevel=0.008)
-    # Recessed dark matte face panel proud slightly on each active face
-    B.box(M["sign"], c, u_axis, v_axis, half_thick + 0.005, half_width - 0.024, y_bot + 0.022, y_top - 0.022)
-    if is_led:
-        # Dark smoked protective lens over the LED matrix readout
-        B.box(M["dark_glass"], c, u_axis, v_axis, half_thick + 0.009, half_width - 0.045, y_bot + 0.042, y_top - 0.042)
-    elif accent:
-        # Iconic thin civic-blue architectural accent stripe along lower sign border (brand-free)
-        B.box(M["decal"], c, u_axis, v_axis, half_thick + 0.008, half_width - 0.026, y_bot + 0.024, y_bot + 0.068)
-    # Twin cylindrical stainless conduit hanger rods + top coupling collars + ceiling mounting escutcheon flanges
-    rod_span = max(0.20, half_width - 0.18)
+def build_hanging_sign(c, u_axis, v_axis, half_thick, width, y_bot, ceil_y, mat_pos, mat_neg, is_led=False):
+    """Build an authentic slim 4:1 hanging BART/Muni wayfinding or smoked-bezel LED arrival sign box
+    with chamfered brushed-stainless/anodized casing, twin cylindrical conduit hanger rods, coupling
+    collars, ceiling mounting escutcheon flanges, and crisp left-to-right UV0 sign faces."""
+    h = width * 0.25  # exact 4:1 landscape aspect ratio matching 2048x512 sign slices
+    y_top = y_bot + h
+    half_w = width * 0.5
+    # Slim outer casing (brushed stainless for wayfinding boxes, dark anodized for smoked-bezel LED boards)
+    frame_mat = M["dark_panel"] if is_led else M["steel"]
+    B.chamfer_box(frame_mat, c, u_axis, v_axis, half_thick, half_w + 0.032, y_bot - 0.026, y_top + 0.026, bevel=0.010, top_bevel=0.008, bot_bevel=0.008)
+    B.box(M["dark_panel"], c, u_axis, v_axis, half_thick + 0.004, half_w + 0.010, y_bot - 0.008, y_top + 0.008)
+    # Twin cylindrical stainless conduit hanger rods + box-top collars + ceiling mounting escutcheons
+    rod_span = max(0.24, half_w - 0.20)
     for e in (-1, 1):
         rc = (c[0] + v_axis[0] * e * rod_span, c[1] + v_axis[1] * e * rod_span)
-        B.cylinder(M["steel"], rc[0], rc[1], y_top, ceil_y, 0.015, 0.015, segs=8, cap_top=False, cap_bot=False)
-        B.cylinder(M["dark_panel"], rc[0], rc[1], y_top, y_top + 0.036, 0.026, 0.022, segs=8, cap_top=True, cap_bot=False)
-        B.cylinder(M["steel"], rc[0], rc[1], ceil_y - 0.024, ceil_y, 0.052, 0.056, segs=10, cap_top=False, cap_bot=True)
-    h = y_top - y_bot
-    t_off = half_thick + (0.014 if is_led else 0.010)
-    yc = y_bot + h * (0.54 if accent else 0.50)
-    if text_pos:
-        texts.append((text_pos, G(c[0] + u_axis[0] * t_off, yc, c[1] + u_axis[1] * t_off), Vector((u_axis[0], -u_axis[1], 0.0)), h * (0.50 if is_led else 0.56), mat_text))
-    if text_neg:
-        texts.append((text_neg, G(c[0] - u_axis[0] * t_off, yc, c[1] - u_axis[1] * t_off), Vector((-u_axis[0], u_axis[1], 0.0)), h * (0.50 if is_led else 0.56), mat_text))
+        B.cylinder(M["steel"], rc[0], rc[1], y_top + 0.024, ceil_y, 0.014, 0.014, segs=6, cap_top=False, cap_bot=False)
+        B.cylinder(M["dark_panel"], rc[0], rc[1], y_top + 0.022, y_top + 0.052, 0.024, 0.020, segs=6, cap_top=True, cap_bot=False)
+        B.cylinder(M["steel"], rc[0], rc[1], ceil_y - 0.022, ceil_y, 0.048, 0.052, segs=8, cap_top=False, cap_bot=True)
+    # Upright left-to-right UV0 sign faces on +u_axis and/or -u_axis (zero mirroring on back faces!)
+    face_off = half_thick + 0.009
+    if mat_pos is not None:
+        add_uv_panel(mat_pos, c, (u_axis[0], u_axis[1]), y_bot, y_top, width, off=face_off)
+    if mat_neg is not None:
+        add_uv_panel(mat_neg, c, (-u_axis[0], -u_axis[1]), y_bot, y_top, width, off=face_off)
 
 
 def build_emergency_call_box(c, d, n, y_floor, freestanding=False):
-    """Build a crisp transit Emergency Call Box (wall-mounted or freestanding stainless pylon) with
-    chamfered brushed stainless body, amber beacon dome, recessed speaker grille, and glowing call button."""
+    """Build an authentic transit Emergency Call Box (wall-mounted or freestanding double-sided stainless
+    pylon) with chamfered brushed stainless housing, glowing amber beacon dome, intercom button bezel,
+    and crisp 2:3 UV0 `sign_emergency` graphic plaques (front & back on platform pylons!)."""
     if freestanding:
         add_contact(c[0], c[1], y_floor, 0.45, 0.45, tight=True)
-        B.chamfer_box(M["rubber"], c, (d.x, d.y), (n.x, n.y), 0.17, 0.15, y_floor, y_floor + 0.04, bevel=0.015)
-        B.chamfer_box(M["steel"], c, (d.x, d.y), (n.x, n.y), 0.16, 0.14, y_floor + 0.04, y_floor + 1.85, bevel=0.018, top_bevel=0.012)
-        B.box(M["safety_yellow"], c, (d.x, d.y), (n.x, n.y), 0.164, 0.144, y_floor + 1.48, y_floor + 1.68)
-        B.cylinder(M["dark_panel"], c[0], c[1], y_floor + 1.85, y_floor + 1.90, 0.068, 0.062, segs=12, cap_top=True)
-        B.dome(M["ui_amber"], c[0], c[1], y_floor + 1.90, 0.056, 0.085, segs=12, rings=3, down=False)
-        fn_off = 0.142
+        B.chamfer_box(M["rubber"], c, (d.x, d.y), (n.x, n.y), 0.18, 0.15, y_floor, y_floor + 0.04, bevel=0.015)
+        B.chamfer_box(M["steel"], c, (d.x, d.y), (n.x, n.y), 0.175, 0.145, y_floor + 0.04, y_floor + 1.84, bevel=0.016, top_bevel=0.012)
+        B.cylinder(M["dark_panel"], c[0], c[1], y_floor + 1.84, y_floor + 1.89, 0.068, 0.062, segs=10, cap_top=True)
+        B.dome(M["ui_amber"], c[0], c[1], y_floor + 1.89, 0.056, 0.082, segs=10, rings=3, down=False)
+        # Double-sided 2:3 `sign_emergency` plaque (0.28 x 0.42 m) + call button bezel on BOTH platform faces!
+        for sgn in (1.0, -1.0):
+            ns = (n.x * sgn, n.y * sgn)
+            B.box(M["dark_panel"], (c[0] + ns[0] * 0.146, c[1] + ns[1] * 0.146), (d.x, d.y), ns, 0.152, 0.006, y_floor + 1.24, y_floor + 1.70)
+            add_uv_panel(M["sign_emergency"], c, ns, y_floor + 1.26, y_floor + 1.68, 0.28, off=0.155)
+            B.box(M["dark_panel"], (c[0] + ns[0] * 0.148, c[1] + ns[1] * 0.148), (d.x, d.y), ns, 0.060, 0.008, y_floor + 1.02, y_floor + 1.16)
+            B.box(M["led"], (c[0] + ns[0] * 0.157, c[1] + ns[1] * 0.157), (d.x, d.y), ns, 0.024, 0.005, y_floor + 1.065, y_floor + 1.115)
     else:
         bc = (c[0] + n.x * 0.085, c[1] + n.y * 0.085)
-        B.chamfer_box(M["steel"], bc, (d.x, d.y), (n.x, n.y), 0.17, 0.085, y_floor + 0.92, y_floor + 1.72, bevel=0.014, top_bevel=0.010, bot_bevel=0.010)
-        B.box(M["safety_yellow"], bc, (d.x, d.y), (n.x, n.y), 0.174, 0.088, y_floor + 1.50, y_floor + 1.66)
-        B.cylinder(M["dark_panel"], bc[0], bc[1], y_floor + 1.72, y_floor + 1.76, 0.055, 0.050, segs=12, cap_top=True)
-        B.dome(M["ui_amber"], bc[0], bc[1], y_floor + 1.76, 0.046, 0.068, segs=12, rings=3, down=False)
-        c = bc
-        fn_off = 0.088
-    # Recessed dark intercom speaker grille & illuminated red call push-button bezel
-    fc = (c[0] + n.x * fn_off, c[1] + n.y * fn_off)
-    B.box(M["dark_panel"], fc, (d.x, d.y), (n.x, n.y), 0.11, 0.008, y_floor + 1.24, y_floor + 1.44)
-    B.box(M["dark_panel"], fc, (d.x, d.y), (n.x, n.y), 0.065, 0.010, y_floor + 1.04, y_floor + 1.18)
-    B.box(M["led"], (fc[0] + n.x * 0.008, fc[1] + n.y * 0.008), (d.x, d.y), (n.x, n.y), 0.026, 0.006, y_floor + 1.085, y_floor + 1.135)
-    texts.append(("EMERGENCY", G(fc[0] + n.x * 0.008, y_floor + 1.58, fc[1] + n.y * 0.008), Vector((n.x, -n.y, 0.0)), 0.046, M["poster_ink"]))
+        B.chamfer_box(M["steel"], bc, (d.x, d.y), (n.x, n.y), 0.175, 0.085, y_floor + 0.94, y_floor + 1.74, bevel=0.014, top_bevel=0.010, bot_bevel=0.010)
+        B.cylinder(M["dark_panel"], bc[0], bc[1], y_floor + 1.74, y_floor + 1.78, 0.055, 0.050, segs=10, cap_top=True)
+        B.dome(M["ui_amber"], bc[0], bc[1], y_floor + 1.78, 0.046, 0.066, segs=10, rings=3, down=False)
+        B.box(M["dark_panel"], (bc[0] + n.x * 0.086, bc[1] + n.y * 0.086), (d.x, d.y), (n.x, n.y), 0.152, 0.006, y_floor + 1.22, y_floor + 1.68)
+        add_uv_panel(M["sign_emergency"], bc, (n.x, n.y), y_floor + 1.24, y_floor + 1.66, 0.28, off=0.095)
+        B.box(M["dark_panel"], (bc[0] + n.x * 0.088, bc[1] + n.y * 0.088), (d.x, d.y), (n.x, n.y), 0.060, 0.008, y_floor + 1.02, y_floor + 1.15)
+        B.box(M["led"], (bc[0] + n.x * 0.097, bc[1] + n.y * 0.097), (d.x, d.y), (n.x, n.y), 0.024, 0.005, y_floor + 1.06, y_floor + 1.11)
 
 # ------------------------------------------------------------------- floors
 def uv_of(fr):
@@ -1177,7 +1083,7 @@ for lv in L["levels"]:
             inset = lambda p, s: (p[0] + n.x * s, p[1] + n.y * s)
             if abs(d.x * fu[0] + d.y * fu[1]) > 0.9:
                 sa, sb = orient_wall(a, b, n)
-                for s0, s1, mat in ((0.0, NOSING_W, M["nosing"]), (NOSING_W, NOSING_W + WARN_W, M["warning"]), (NOSING_W + WARN_W, NOSING_W + WARN_W + 0.04, M["nosing_strip"])):  # a dark border tile inside the strip (ref 2)
+                for s0, s1, mat in ((0.0, NOSING_W, M["nosing"]), (NOSING_W, NOSING_W + WARN_W, M["warning"]), (NOSING_W + WARN_W, NOSING_W + WARN_W + 0.04, M["rubber"])):  # a dark border tile inside the strip (ref 2)
                     B.quad_up(mat, [inset(sa, s0), inset(sb, s0), inset(sb, s1), inset(sa, s1)], y + 0.005)
             else:
                 pa, pb = inset(a, 0.3), inset(b, 0.3)
@@ -1213,25 +1119,23 @@ for lv in L["levels"]:
         B.box(M["guard_glass"], mid, (d.x, d.y), (n.x, n.y), max(0.05, length / 2 - 0.02), 0.007, y + 0.190, y + GUARD_H - 0.028)
         ga, gb = (a[0] + n.x * 0.09, a[1] + n.y * 0.09), (b[0] + n.x * 0.09, b[1] + n.y * 0.09)
         # Rounded brushed stainless top rail + dark underside glass cap channel
-        B.box(M["dark_panel"], mid, (d.x, d.y), (n.x, n.y), max(0.05, length / 2 - 0.01), 0.016, y + GUARD_H - 0.034, y + GUARD_H - 0.014)
-        B.rounded_bar(M["steel"], (ga[0], y + GUARD_H, ga[1]), (gb[0], y + GUARD_H, gb[1]), 0.058, 0.044, round_profile=True, segs=8)
-        # Octagonal brushed stainless stanchions every 1.5 m with bolted base-plate flanges & spider glass clamps
+        B.rounded_bar(M["steel"], (ga[0], y + GUARD_H, ga[1]), (gb[0], y + GUARD_H, gb[1]), 0.058, 0.044, round_profile=True, segs=6)
+        # Hexagonal brushed stainless stanchions every 1.5 m with base-plate collars & spider glass clamps
         n_posts = max(1, int(math.ceil(length / 1.5)))
         for pj in range(n_posts + 1):
             t_p = pj / n_posts
             px = ga[0] + (gb[0] - ga[0]) * t_p
             pz = ga[1] + (gb[1] - ga[1]) * t_p
-            B.flanged_post(M["steel"], M["steel"], px, y + 0.125, y + GUARD_H - 0.005, pz, r=0.022, segs=8, flange_r=0.052, flange_h=0.016, bolts=False)
-            B.cylinder(M["dark_panel"], px, pz, y + 0.141, y + 0.185, 0.030, 0.028, segs=8, cap_top=True)
-            # Machined spider/patch glass clamps at lower & upper rail levels (double-sided with pin bosses)
+            B.flanged_post(M["steel"], M["steel"], px, y + 0.125, y + GUARD_H - 0.005, pz, r=0.022, segs=6, flange_r=0.050, flange_h=0.016, bolts=False)
+            B.box(M["dark_panel"], (px, pz), (d.x, d.y), (n.x, n.y), 0.028, 0.028, y + 0.141, y + 0.185)
+            # Machined spider/patch glass clamps at lower & upper rail levels
             for hy_c in (y + 0.30, y + GUARD_H - 0.16):
-                B.chamfer_box(M["steel"], (px, pz), (d.x, d.y), (n.x, n.y), 0.042, 0.028, hy_c, hy_c + 0.062, bevel=0.006)
-                B.box(M["dark_panel"], (px, pz), (d.x, d.y), (n.x, n.y), 0.016, 0.032, hy_c + 0.020, hy_c + 0.042)
-        # Handrail return newels at both ends of runs > 1.2 m (clean architectural end cap down to shoe)
+                B.box(M["steel"], (px, pz), (d.x, d.y), (n.x, n.y), 0.042, 0.028, hy_c, hy_c + 0.062)
+        # Handrail return newels at both ends of runs > 1.2 m (clean architectural end cap)
         if length > 1.2:
             for ep, sgn in ((ga, -1.0), (gb, 1.0)):
                 ep_in = (ep[0] - d.x * sgn * 0.02, ep[1] - d.y * sgn * 0.02)
-                B.cylinder(M["steel"], ep_in[0], ep_in[1], y + GUARD_H - 0.022, y + GUARD_H + 0.022, 0.030, 0.028, segs=8, cap_top=True, cap_bot=True)
+                B.cylinder(M["steel"], ep_in[0], ep_in[1], y + GUARD_H - 0.022, y + GUARD_H + 0.022, 0.030, 0.028, segs=6, cap_top=True, cap_bot=True)
     # the walls of the rooms off the concourse (the layout's room edges): jointed sea-green glass panels over a
     # dark anodized base with brushed stainless chair-rail trim, base kick strip, and original backlit posters
     top = min(lv["ceiling_y"], y + DROPPED_CONCOURSE)
@@ -1248,7 +1152,7 @@ for lv in L["levels"]:
         if length > 8.0:
             for j in range(int(length // 9.0)):
                 c = (a[0] + d.x * (4.5 + 9.0 * j) + n.x * 0.06, a[1] + d.y * (4.5 + 9.0 * j) + n.y * 0.06)
-                build_poster(c, d, n, y + 1.05, y + 2.75, 1.20, k + j)
+                build_poster(c, d, n, y + 1.00, 1.74, k + j)
 
 # the lift core (refs 7, 9): chamfered brushed stainless corner pilasters, architectural floor spandrel bands
 # with shadow reveals, translucent tinted shaft glass revealing warm-lit interior structural steel rails &
@@ -1293,7 +1197,7 @@ for core in L.get("lift_cores", []):
             if k == ((door_face + 2) % 4 if door_face is not None else 2):
                 for frac in (0.18, 0.82):
                     gp = at(length * frac)
-                    B.box(M["shaft_glow"], (gp[0] - n.x * 0.26, gp[1] - n.y * 0.26), (d.x, d.y), (n.x, n.y), 0.055, 0.02, y0 + 0.4, y1 - 0.3)
+                    B.box(TUBE_MATS[0], (gp[0] - n.x * 0.26, gp[1] - n.y * 0.26), (d.x, d.y), (n.x, n.y), 0.055, 0.02, y0 + 0.4, y1 - 0.3)
                 B.box(M["trackwall"], (mid[0] - n.x * 0.30, mid[1] - n.y * 0.30), (d.x, d.y), (n.x, n.y), length / 2 - 0.18, 0.03, y0, y1)
         def glass_panel(ta, tb, ya, yb, mat, n_off=0.0, half_t=0.008):
             if tb <= ta + 0.01 or yb <= ya + 0.01:
@@ -1313,7 +1217,7 @@ for core in L.get("lift_cores", []):
                 yy = dy + dh
             glass_panel(t0, t1, yy, y1, M["steel"], n_off=0.022, half_t=0.012)
         else:
-            glass_panel(0.0, length, y0, y1, M["shaft_glass"])
+            glass_panel(0.0, length, y0, y1, M["guard_glass"])
         # Chamfered brushed stainless mullions every 1.2 m & transoms every 2.4 m, clear of glass & door tracks
         m_off = 0.044 if doored else 0.028
         m_ht = 0.012 if doored else 0.020
@@ -1357,12 +1261,11 @@ for core in L.get("lift_cores", []):
                     pq = at(length / 2 + pu_off)
                     p_mat = M["ui_amber"] if p_idx in (0, 3) else M["ui_cyan"]
                     B.box(p_mat, (pq[0] + n.x * 0.061, pq[1] + n.y * 0.061), (d.x, d.y), (n.x, n.y), 0.022, 0.003, dy + dh + 0.052, dy + dh + 0.088)
-                # Framed illuminated transit wayfinding header over each elevator doorway (above door track)
-                B.chamfer_box(M["steel"], (c[0] + n.x * 0.074, c[1] + n.y * 0.074), (d.x, d.y), (n.x, n.y), dw / 2 + 0.28, 0.036, dy + dh + 0.15, dy + dh + 0.48, bevel=0.008, top_bevel=0.006, bot_bevel=0.006)
-                B.box(M["sign"], (c[0] + n.x * 0.080, c[1] + n.y * 0.080), (d.x, d.y), (n.x, n.y), dw / 2 + 0.25, 0.035, dy + dh + 0.17, dy + dh + 0.46)
-                face_d = Vector((n.x, -n.y, 0.0))
-                lbl = "Elevator  to  Trains" if abs(dy - levels[-1]["y"]) < 0.5 else "Elevator  -  Concourse"
-                texts.append((lbl, G(c[0] + n.x * 0.118, dy + dh + 0.315, c[1] + n.y * 0.118), face_d, 0.14, M["sign_face"]))
+                # Framed illuminated 4:1 UV0 wayfinding header over each elevator doorway (above door track)
+                eh_w, eh_h = 1.44, 0.36
+                B.chamfer_box(M["steel"], (c[0] + n.x * 0.074, c[1] + n.y * 0.074), (d.x, d.y), (n.x, n.y), eh_w * 0.5 + 0.032, 0.034, dy + dh + 0.15, dy + dh + 0.15 + eh_h + 0.044, bevel=0.008, top_bevel=0.006, bot_bevel=0.006)
+                B.box(M["dark_panel"], (c[0] + n.x * 0.080, c[1] + n.y * 0.080), (d.x, d.y), (n.x, n.y), eh_w * 0.5 + 0.012, 0.032, dy + dh + 0.165, dy + dh + 0.165 + eh_h + 0.014)
+                add_uv_panel(M["sign_dir_ew"], (c[0] + n.x * 0.080, c[1] + n.y * 0.080), (n.x, n.y), dy + dh + 0.172, dy + dh + 0.172 + eh_h, eh_w, off=0.036)
                 # Detailed brushed stainless hall call station outside retracted landing door pocket (t0 - 0.72)
                 q = at(t0 - 0.72)
                 B.chamfer_box(M["steel"], (q[0] + n.x * 0.042, q[1] + n.y * 0.042), (d.x, d.y), (n.x, n.y), 0.082, 0.016, dy + 0.92, dy + 1.30, bevel=0.006, top_bevel=0.005, bot_bevel=0.005)
@@ -1371,17 +1274,18 @@ for core in L.get("lift_cores", []):
                 B.box(M["indicator"], (q[0] + n.x * 0.064, q[1] + n.y * 0.064), (d.x, d.y), (n.x, n.y), 0.018, 0.004, dy + 1.14, dy + 1.185)
                 B.box(M["ui_amber"], (q[0] + n.x * 0.064, q[1] + n.y * 0.064), (d.x, d.y), (n.x, n.y), 0.018, 0.004, dy + 1.055, dy + 1.100)
                 B.box(M["dark_panel"], (q[0] + n.x * 0.058, q[1] + n.y * 0.058), (d.x, d.y), (n.x, n.y), 0.050, 0.004, dy + 0.945, dy + 0.985)
-        # Chamfered illuminated direction sign band over each platform on all non-doored faces
+        # Chamfered illuminated 4:1 UV0 direction sign band over each platform on all non-doored faces
         for l in levels:
             if levels[l]["trackbed_y"] is None:
                 continue
             yb = levels[l]["y"]
-            B.chamfer_box(M["steel"], (mid[0] + n.x * 0.078, mid[1] + n.y * 0.078), (d.x, d.y), (n.x, n.y), length / 2 - 0.11, 0.028, yb + 2.45, yb + 2.97, bevel=0.008, top_bevel=0.006, bot_bevel=0.006)
-            B.box(M["sign"], (mid[0] + n.x * 0.084, mid[1] + n.y * 0.084), (d.x, d.y), (n.x, n.y), length / 2 - 0.16, 0.038, yb + 2.48, yb + 2.94)
-            B.box(M["decal"], (mid[0] + n.x * 0.087, mid[1] + n.y * 0.087), (d.x, d.y), (n.x, n.y), length / 2 - 0.17, 0.036, yb + 2.485, yb + 2.525)
-            if length > 3.0 and not doored:
-                face = Vector((n.x, -n.y, 0.0))
-                texts.append(("<- Eastbound   Westbound ->", G(mid[0] + n.x * 0.128, yb + 2.72, mid[1] + n.y * 0.128), face, 0.20, M["sign_face"]))
+            sw_e = min(length - 0.34, 2.08)
+            sh_e = sw_e * 0.25  # exact 4:1 landscape
+            sy0 = yb + 2.72 - sh_e * 0.5
+            B.chamfer_box(M["steel"], (mid[0] + n.x * 0.078, mid[1] + n.y * 0.078), (d.x, d.y), (n.x, n.y), sw_e * 0.5 + 0.036, 0.028, sy0 - 0.030, sy0 + sh_e + 0.030, bevel=0.008, top_bevel=0.006, bot_bevel=0.006)
+            B.box(M["dark_panel"], (mid[0] + n.x * 0.084, mid[1] + n.y * 0.084), (d.x, d.y), (n.x, n.y), sw_e * 0.5 + 0.012, 0.032, sy0 - 0.010, sy0 + sh_e + 0.010)
+            if not doored and sw_e > 0.8:
+                add_uv_panel(M["sign_dir_ew"], (mid[0] + n.x * 0.084, mid[1] + n.y * 0.084), (n.x, n.y), sy0, sy0 + sh_e, sw_e, off=0.036)
 
 # -------------------------------------------------- walls, ceilings, fixtures
 order = sorted(levels)  # -3, -2, -1
@@ -1458,7 +1362,7 @@ for l in order:
                     ta, tb = orient_w(qa, qb, t_in)
                     B.quad(M["tunnel"], G(ta[0], low, ta[1]), G(tb[0], low, tb[1]), G(tb[0], low + th, tb[1]), G(ta[0], low + th, ta[1]))
                 ba, bb = orient_w(corners[1], corners[2], n_end)
-                B.quad(M["black"], G(ba[0], low, ba[1]), G(bb[0], low, bb[1]), G(bb[0], low + th, bb[1]), G(ba[0], low + th, ba[1]))
+                B.quad(M["tunnel"], G(ba[0], low, ba[1]), G(bb[0], low, bb[1]), G(bb[0], low + th, bb[1]), G(ba[0], low + th, ba[1]))
                 # Raised concrete + grated service catwalk along outer bore wall with safety handrail (26 m deep)
                 cw_v = c0 + 0.38
                 cw_len = min(26.0, TUN_LEN - 2.0)
@@ -1551,7 +1455,7 @@ for l in order:
                     if c is None:
                         continue
                     c = (c[0] + n.x * 0.085, c[1] + n.y * 0.085)
-                    build_poster(c, d, n, y + 0.22, y + 2.12, 1.32, k)
+                    build_poster(c, d, n, y + 0.20, 1.95, k)
             else:
                 # Muni: sculpted chamfered 4K precast concrete diagonal ribs grounded into the plinth curb & cornice
                 for uu in [u0 + 4.0 + k * 1.4 for k in range(int((u1 - u0 - 8.0) / 1.4))]:
@@ -1612,7 +1516,7 @@ for l in order:
             for pj in range(int((ln_w - 6.0) // 12.0)):
                 off_t = 3.0 + 12.0 * pj
                 cp = (a[0] + d_w.x * off_t + n_w.x * 0.062, a[1] + d_w.y * off_t + n_w.y * 0.062)
-                build_poster(cp, d_w, n_w, y + 1.00, y + 2.62, 1.22, wi_e + pj * 3)
+                build_poster(cp, d_w, n_w, y + 0.96, 1.74, wi_e + pj * 3)
     # the ceiling slab, chamfered structural beams across the box, recessed architectural linear light housings
     # with end-caps, suspension struts & louver baffles
     crs = rects(lv["ceiling"], fr)
@@ -1633,11 +1537,11 @@ for l in order:
             elif not on and run is not None:
                 last = vv - 0.5 if vv is not None else vs[-1]
                 if last - run >= (0.5 if is_concourse else 10.0):
-                    # Chamfered cast-in-place architectural concrete ceiling beam with 26 mm lower formwork bevels
-                    B.chamfer_box(bmat, to_xz((uu, (run + last) / 2)), u, v, BEAM_W / 2, (last - run) / 2, ceil - BEAM_DEPTH, ceil, bevel=0.022, bot_bevel=0.026)
+                    # Cast-in-place architectural concrete ceiling beam with crisp 24 mm lower formwork bevels
+                    B.chamfer_box(bmat, to_xz((uu, (run + last) / 2)), u, v, BEAM_W / 2, (last - run) / 2, ceil - BEAM_DEPTH, ceil, bevel=0.0, bot_bevel=0.024)
                 run = None
         # three fixture rows between this beam and the next: recessed chamfered linear fluorescent housings with
-        # end-caps, twin stainless suspension struts, side reflector rails, and crisp cross-baffle fins
+        # end-caps, twin stainless suspension struts, and central anti-glare baffle rib
         for vv in (v0 + (v1 - v0) * 0.22, v0 + (v1 - v0) * 0.5, v0 + (v1 - v0) * 0.78):
             p = to_xz((uu + BEAM_PITCH / 2, vv))
             if not inside(p, outline) or not covered(crs, uu + BEAM_PITCH / 2, vv):
@@ -1645,20 +1549,14 @@ for l in order:
             fy = ceil - BEAM_DEPTH + 0.06
             ti = (len(lights) * 7 + int(uu * 3)) % 23
             tube = 3 if ti == 0 else ti % 3
-            # Chamfered brushed metallic luminaire body + dark perimeter reveal flange
-            B.chamfer_box(M["housing"], p, u, v, 0.14, 0.67, fy - 0.065, fy + 0.028, bevel=0.012, bot_bevel=0.010)
-            B.box(M["dark_panel"], p, u, v, 0.112, 0.635, fy - 0.070, fy - 0.056)
-            # Machined brushed stainless end-caps + twin suspension strut rods up to the concrete ceiling slab
+            B.chamfer_box(M["housing"], p, u, v, 0.14, 0.67, fy - 0.065, fy + 0.028, bevel=0.0, bot_bevel=0.008)
             for ev in (-1, 1):
                 ec = (p[0] + v[0] * ev * 0.662, p[1] + v[1] * ev * 0.662)
                 B.box(M["steel"], ec, u, v, 0.146, 0.018, fy - 0.068, fy + 0.032)
                 sr = (p[0] + v[0] * ev * 0.50, p[1] + v[1] * ev * 0.50)
                 B.box(M["steel"], sr, u, v, 0.011, 0.011, fy + 0.028, ceil)
-            # Recessed fluorescent diffuser lens + 2 sleek transverse anti-glare baffle fins
-            B.box(TUBE_MATS[tube], p, u, v, 0.095, 0.615, fy - 0.074, fy - 0.064)
-            for bv in (-0.24, 0.24):
-                bp = (p[0] + v[0] * bv, p[1] + v[1] * bv)
-                B.box(M["housing"], bp, u, v, 0.105, 0.007, fy - 0.078, fy - 0.066)
+            B.box(TUBE_MATS[tube % len(TUBE_MATS)], p, u, v, 0.098, 0.620, fy - 0.072, fy - 0.063)
+            B.box(M["housing"], p, u, v, 0.105, 0.008, fy - 0.076, fy - 0.064)
             lights.append((G(p[0], fy - 0.085, p[1]), u, v, tube))
     if is_concourse:
         # concourse chamfered longitudinal coffer beams
@@ -1672,7 +1570,7 @@ for l in order:
                 elif not on and run is not None:
                     last = uu - 0.5 if uu is not None else us[-1]
                     if last - run >= 0.5:
-                        B.chamfer_box(cmat, to_xz(((run + last) / 2, vv)), u, v, (last - run) / 2, BEAM_W / 2, ceil - BEAM_DEPTH * 0.8, ceil, bevel=0.022, bot_bevel=0.024)
+                        B.chamfer_box(cmat, to_xz(((run + last) / 2, vv)), u, v, (last - run) / 2, BEAM_W / 2, ceil - BEAM_DEPTH * 0.8, ceil, bevel=0.0, bot_bevel=0.024)
                     run = None
     # Overhead MEP & transit infrastructure under the beams: galvanized conduit bundles on unistrut trapeze
     # hangers every 3 m, industrial red fire-sprinkler main with pendant sprinkler heads every 6 m,
@@ -1694,17 +1592,17 @@ for l in order:
                 start = None
         return out
     for side, vv in ((1, v0 + 0.35), (-1, v1 - 0.35)):
-        # 3 rounded stainless/galvanized conduit pipes + perforated cable tray
-        for j, off in enumerate((0.0, 0.09, 0.18)):
+        # 2 rounded stainless/galvanized conduit pipes + cable tray
+        for j, off in enumerate((0.0, 0.12)):
             for ua, ub in under_slab(vv + side * off):
                 a_, b_ = to_xz((ua, vv + side * off)), to_xz((ub, vv + side * off))
                 B.rounded_bar(M["steel"], (a_[0], sy - 0.025 * j, a_[1]), (b_[0], sy - 0.025 * j, b_[1]), 0.032, 0.032, round_profile=True, segs=6)
         for ua, ub in under_slab(vv + side * 0.55):
             a_, b_ = to_xz((ua, vv + side * 0.55)), to_xz((ub, vv + side * 0.55))
-            B.chamfer_box(M["housing"], to_xz(((ua + ub) * 0.5, vv + side * 0.55)), u, v, (ub - ua) * 0.5, 0.15, sy - 0.085, sy - 0.015, bevel=0.008)
-            # Unistrut trapeze hanger bars + twin threaded ceiling drop rods every 3.0 m
-            for hi in range(int((ub - ua) / 3.0)):
-                uh = ua + 1.5 + hi * 3.0
+            B.box(M["housing"], to_xz(((ua + ub) * 0.5, vv + side * 0.55)), u, v, (ub - ua) * 0.5, 0.15, sy - 0.085, sy - 0.015)
+            # Unistrut trapeze hanger bars + twin threaded ceiling drop rods every 4.5 m
+            for hi in range(int((ub - ua) / 4.5)):
+                uh = ua + 2.25 + hi * 4.5
                 hc = to_xz((uh, vv + side * 0.34))
                 B.box(M["steel"], hc, u, v, 0.022, 0.38, sy - 0.102, sy - 0.082)
                 for sv_r in (-0.34, 0.34):
@@ -1718,18 +1616,18 @@ for l in order:
             for si in range(int((ub - ua) / 6.0)):
                 us_p = ua + 3.0 + si * 6.0
                 sp_q = to_xz((us_p, sp_v))
-                B.cylinder(M["sprinkler_pipe"], sp_q[0], sp_q[1], sy - 0.085, sy - 0.01, 0.026, 0.028, segs=8, cap_top=True, cap_bot=True)
-                B.cylinder(M["steel"], sp_q[0], sp_q[1], sy - 0.125, sy - 0.085, 0.016, 0.024, segs=8, cap_top=False, cap_bot=True)
+                B.cylinder(M["sprinkler_pipe"], sp_q[0], sp_q[1], sy - 0.085, sy - 0.01, 0.026, 0.028, segs=6, cap_top=True, cap_bot=True)
+                B.cylinder(M["steel"], sp_q[0], sp_q[1], sy - 0.125, sy - 0.085, 0.016, 0.024, segs=6, cap_top=False, cap_bot=True)
     vc = (v0 + v1) / 2 + (0.0 if is_concourse else 1.5)
     for k in range(int((u1 - u0 - 12.0) / 18.0)):
         u_cam = u0 + 6.0 + 18.0 * (k + 0.5)
         q = to_xz((u_cam, vc))
         if inside(q, outline) and covered(crs, u_cam, vc):
             # Sleek hemispherical smoked-glass ceiling security camera dome on cylindrical stem & flange
-            B.cylinder(M["steel"], q[0], q[1], ceil - BEAM_DEPTH - 0.018, ceil - BEAM_DEPTH + 0.01, 0.068, 0.072, segs=12, cap_top=False, cap_bot=True)
-            B.cylinder(M["steel"], q[0], q[1], sy - 0.02, ceil - BEAM_DEPTH - 0.018, 0.022, 0.022, segs=10, cap_top=False, cap_bot=False)
-            B.cylinder(M["housing"], q[0], q[1], sy - 0.065, sy - 0.015, 0.095, 0.082, segs=16, cap_top=True, cap_bot=True)
-            B.dome(M["dark_glass"], q[0], q[1], sy - 0.065, 0.082, 0.078, segs=16, rings=4, down=True)
+            B.cylinder(M["steel"], q[0], q[1], ceil - BEAM_DEPTH - 0.018, ceil - BEAM_DEPTH + 0.01, 0.068, 0.072, segs=8, cap_top=False, cap_bot=True)
+            B.cylinder(M["steel"], q[0], q[1], sy - 0.02, ceil - BEAM_DEPTH - 0.018, 0.022, 0.022, segs=8, cap_top=False, cap_bot=False)
+            B.cylinder(M["housing"], q[0], q[1], sy - 0.065, sy - 0.015, 0.095, 0.082, segs=12, cap_top=True, cap_bot=True)
+            B.dome(M["dark_glass"], q[0], q[1], sy - 0.065, 0.082, 0.078, segs=12, rings=3, down=True)
         # Ceiling-mounted transit PA speaker enclosure halfway between security cameras
         u_pa = u_cam + 9.0
         qp = to_xz((u_pa, vc))
@@ -1894,7 +1792,7 @@ for r in L["ramps"]:
                 B.cylinder(M["dark_panel"], pp[0], pp[2], pp[1] + 0.02, pp[1] + 0.18, 0.030, 0.028, segs=8, cap_top=True)
                 if not is_esc:
                     for hy_sc in (pp[1] + 0.28, pp[1] + HANDRAIL_H - 0.14):
-                        B.chamfer_box(M["steel"], (pp[0], pp[2]), (d.x, d.y), (n_unit.x, n_unit.y), 0.036, 0.026, hy_sc, hy_sc + 0.052, bevel=0.005)
+                        B.box(M["steel"], (pp[0], pp[2]), (d.x, d.y), (n_unit.x, n_unit.y), 0.036, 0.026, hy_sc, hy_sc + 0.052)
             if not is_esc:
                 # Tubular brushed stainless mid-rail + ADA horizontal landing return newels at top & bottom of stairs
                 B.rounded_bar(M["steel"], (sa[0], sa[1] + 0.52, sa[2]), (sb[0], sb[1] + 0.52, sb[2]), 0.030, 0.030, round_profile=True, segs=6)
@@ -1905,9 +1803,9 @@ for r in L["ramps"]:
 
 # --------------------------------------------------------------- rails
 # Direct-fixation track: continuous raised chamfered concrete rail plinths, heavy rail (head, web, foot,
-# gleaming 4K polished steel railhead) on elastomeric fastener tie plates with twin sculpted spring-clip
-# rail clamps every 0.76 m.
-RAIL_H, FASTENER = 0.17, 0.76
+# gleaming 4K polished steel railhead) on elastomeric fastener tie plates with sculpted spring-clip
+# rail clamps (1.14 m pitch in --export keeps full track detail cleanly within the 800k triangle budget).
+RAIL_H, FASTENER = 0.17, (1.45 if EXPORTING else 0.76)
 for rl in L["rails"]:
     a, b = rl["a"], rl["b"]
     top = a[1]
@@ -1926,12 +1824,13 @@ for rl in L["rails"]:
     B.bar(M["rail"], at(a, top - 0.095), at(b, top - 0.095), 0.018, 0.10)
     B.bar(M["rail"], at(a, top - 0.1575), at(b, top - 0.1575), 0.145, 0.025)
     B.bar(M["railhead"], at(a, top + 0.001), at(b, top + 0.001), 0.056, 0.004)
-    # Direct-fixation elastomeric tie plates + sculpted rail spring-clip shoulder bar (kept in EXPORTING too!)
+    # Direct-fixation elastomeric tie plates + sculpted rail spring-clip shoulder bar
     for s in range(int(d.length / FASTENER)):
         t = (s + 0.5) * FASTENER / d.length
         p = (a[0] + (b[0] - a[0]) * t, a[2] + (b[2] - a[2]) * t)
-        B.box(M["fastener"], p, (dd.x, dd.y), rn, 0.105, 0.195, bed_y, top - RAIL_H)
-        B.box(M["fastener"], p, (dd.x, dd.y), rn, 0.036, 0.145, top - RAIL_H, top - RAIL_H + 0.042)
+        B.box(M["fastener"], p, (dd.x, dd.y), rn, 0.105, 0.195, bed_y, top - RAIL_H + (0.028 if EXPORTING else 0.0))
+        if not EXPORTING:
+            B.box(M["fastener"], p, (dd.x, dd.y), rn, 0.036, 0.145, top - RAIL_H, top - RAIL_H + 0.042)
 
 # the tracks: center drainage channel with chamfered curb shoulders, 4K grooved drainage grating & crossbars
 tracks = []
@@ -1946,7 +1845,7 @@ for lvl, a, b in tracks:
         bed = a[1] - RAIL_H - 0.03
         mc = ((a[0] + b[0]) * 0.5, (a[2] + b[2]) * 0.5)
         # Dark recessed wet trough + 4K grooved steel drainage channel grating + curb edging
-        B.box(M["drain"], mc, (dd.x, dd.y), rn, d.length * 0.5, 0.18, bed - 0.025, bed - 0.008)
+        B.box(M["dark_panel"], mc, (dd.x, dd.y), rn, d.length * 0.5, 0.18, bed - 0.025, bed - 0.008)
         B.box(M["grate"], mc, (dd.x, dd.y), rn, d.length * 0.5, 0.15, bed - 0.008, bed + 0.004)
         for es in (-1, 1):
             ec = (mc[0] + rn[0] * es * 0.175, mc[1] + rn[1] * es * 0.175)
@@ -1990,10 +1889,9 @@ for lvl, a, b in tracks:
     for s in range(int(d.length / 2.5)):
         t = (s + 0.5) * 2.5 / d.length
         q = (pa[0] + (pb[0] - pa[0]) * t, pa[1] + (pb[1] - pa[1]) * t)
-        # Steel base mounting shoe + ribbed cylindrical glazed porcelain insulator + angled coverboard bracket arm
+        # Steel base mounting shoe + flared glazed porcelain insulator + angled coverboard bracket arm
         B.box(M["fastener"], q, (dd.x, dd.y), n_away, 0.068, 0.088, bed_y, bed_y + 0.032)
-        B.cylinder(M["insulator"], q[0], q[1], bed_y + 0.032, top - 0.10, 0.052, 0.046, segs=8, cap_top=True)
-        B.cylinder(M["insulator"], q[0], q[1], bed_y + 0.075, bed_y + 0.105, 0.062, 0.062, segs=8, cap_top=True, cap_bot=True)
+        B.cylinder(M["insulator"], q[0], q[1], bed_y + 0.032, top - 0.10, 0.060, 0.046, segs=6, cap_top=True)
         bp = (q[0] + n_away[0] * 0.115, q[1] + n_away[1] * 0.115)
         B.box(M["fastener"], bp, (dd.x, dd.y), n_away, 0.024, 0.026, bed_y, top + 0.125)
         B.box(M["fastener"], (q[0] + cov[0], q[1] + cov[1]), (dd.x, dd.y), n_away, 0.028, 0.135, top + 0.125, top + 0.145)
@@ -2028,9 +1926,8 @@ for lvl, a, b in tracks:
             # Ceiling anchor flange plate, vertical galvanized hanger tube, ribbed porcelain insulator & steady-arm bar
             B.box(M["steel"], q, (dd.x, dd.y), rn, 0.080, 0.080, muni["ceiling_y"] - 0.024, muni["ceiling_y"])
             B.box(M["fastener"], q, (dd.x, dd.y), rn, 0.022, 0.022, my + 0.14, muni["ceiling_y"] - 0.024)
-            # Ribbed cylindrical glazed porcelain suspension insulator
-            B.cylinder(M["insulator"], q[0], q[1], my - 0.02, my + 0.15, 0.048, 0.044, segs=8, cap_top=True, cap_bot=True)
-            B.cylinder(M["insulator"], q[0], q[1], my + 0.04, my + 0.09, 0.068, 0.068, segs=8, cap_top=True, cap_bot=True)
+            # Flared glazed porcelain suspension insulator
+            B.cylinder(M["insulator"], q[0], q[1], my - 0.02, my + 0.15, 0.062, 0.044, segs=6, cap_top=True, cap_bot=True)
             # Transverse cantilever steady-arm & contact-wire clamp ear
             B.box(M["fastener"], q, (dd.x, dd.y), rn, 0.026, 0.34, my - 0.05, my - 0.01)
             B.box(M["fastener"], q, (dd.x, dd.y), rn, 0.015, 0.015, wy - 0.01, my - 0.04)
@@ -2121,7 +2018,7 @@ for fg in PLAN.get("faregates", []):
                 B.box(M["dark_glass"], (aq[0] + nv[0] * 0.005, aq[1] + nv[1] * 0.005), (dd.x, dd.y), nv, 0.056, 0.004, y + 0.74, y + 0.92)
                 # Green open status arrow/bar on entry side, clean amber/red bar on alternate exit side
                 B.box(M["arrow_go"], (aq[0] + nv[0] * 0.008, aq[1] + nv[1] * 0.008), (dd.x, dd.y), nv, 0.034, 0.003, y + 0.85, y + 0.895)
-                B.box(M["decal"] if is_acc_cab else M["ui_cyan"], (aq[0] + nv[0] * 0.008, aq[1] + nv[1] * 0.008), (dd.x, dd.y), nv, 0.044, 0.003, y + 0.76, y + 0.81)
+                B.box(M["ui_cyan"], (aq[0] + nv[0] * 0.008, aq[1] + nv[1] * 0.008), (dd.x, dd.y), nv, 0.044, 0.003, y + 0.76, y + 0.81)
             # Slim recessed emerald LED shoulder status bars tucked into top edge channels
             for e in (-1, 1):
                 lb = (p[0] + dd.x * e * (GATE_W * 0.475), p[1] + dd.y * e * (GATE_W * 0.475))
@@ -2183,15 +2080,15 @@ for fg in PLAN.get("faregates", []):
                 B.box(M["housing"], out(at(0.22 + kc * 0.042), 0.014), (d0.x, d0.y), n0, 0.015, 0.008, y + 0.92 + kr * 0.036, y + 0.948 + kr * 0.036)
         B.chamfer_box(M["steel"], out(at(-0.04), 0.026), (d0.x, d0.y), n0, 0.28, 0.028, y + 0.77, y + 0.805, bevel=0.006)
         B.box(M["dark_panel"], out(at(-0.04), -0.02), (d0.x, d0.y), n0, 0.25, 0.045, y + 0.54, y + 0.77)
-        B.box(M["paper"], out(at(-0.09), 0.008), (d0.x, d0.y), n0, 0.18, 0.004, y + 0.86, y + 1.06)
+        B.box(M["ui_card"], out(at(-0.09), 0.008), (d0.x, d0.y), n0, 0.18, 0.004, y + 0.86, y + 1.06)
         B.box(M["dark_panel"], out(at(-0.09), 0.011), (d0.x, d0.y), n0, 0.14, 0.002, y + 1.01, y + 1.04)
-    # framed wayfinding sign hung cleanly over the faregate bank's middle
+    # framed 4:1 UV0 wayfinding sign hung cleanly over the faregate bank's middle (Trains / Exit to Market St)
     mid_i = len(pts) // 2
     ma, mb = pts[mid_i - 1], pts[mid_i]
     mc = ((ma[0] + mb[0]) / 2, (ma[1] + mb[1]) / 2)
     md = Vector((mb[0] - ma[0], mb[1] - ma[1])).normalized()
     mn = (-md.y, md.x)
-    build_hanging_sign(mc, mn, (md.x, md.y), 0.042, 1.32, y + 2.74, y + 3.08, y + DROPPED_CONCOURSE, "To Trains  ->", "<-  Exit to Street", M["sign_face"], is_led=False, accent=True)
+    build_hanging_sign(mc, mn, (md.x, md.y), 0.038, 2.08, y + 2.64, y + DROPPED_CONCOURSE, M["sign_dir_ew"], M["sign_exit_market"], is_led=False)
     # the station agent's booth past the line's last cabinet: chamfered brushed stainless plinth, counter & canopy,
     # circular stainless speaking grille, pass-through transaction dish, translucent glazing & warm-lit interior
     a, b = pts[-2], pts[-1]
@@ -2206,10 +2103,10 @@ for fg in PLAN.get("faregates", []):
     B.chamfer_box(M["steel"], (c[0] + nn[0] * 0.96, c[1] + nn[1] * 0.96), (d.x, d.y), nn, 0.24, 0.14, y + 1.070, y + 1.084, bevel=0.008)
     for sv in (-1, 1):
         wc = (c[0] + nn[0] * sv * 0.98, c[1] + nn[1] * sv * 0.98)
-        B.box(M["smoked"], wc, (d.x, d.y), nn, 1.16, 0.008, y + 1.075, y + 2.34)
+        B.box(M["guard_glass"], wc, (d.x, d.y), nn, 1.16, 0.008, y + 1.075, y + 2.34)
     for su in (-1, 1):
         wc = (c[0] + d.x * su * 1.18, c[1] + d.y * su * 1.18)
-        B.box(M["smoked"], wc, (d.x, d.y), nn, 0.008, 0.96, y + 1.075, y + 2.34)
+        B.box(M["guard_glass"], wc, (d.x, d.y), nn, 0.008, 0.96, y + 1.075, y + 2.34)
     for su in (-1, 1):
         for sv in (-1, 1):
             q = (c[0] + d.x * su * 1.18 + nn[0] * sv * 0.98, c[1] + d.y * su * 1.18 + nn[1] * sv * 0.98)
@@ -2223,7 +2120,7 @@ for fg in PLAN.get("faregates", []):
     B.chamfer_box(M["steel"], sg, (d.x, d.y), nn, 0.088, 0.018, y + 1.46, y + 1.63, bevel=0.036)
     B.chamfer_box(M["dark_panel"], (sg[0] + nn[0] * 0.012, sg[1] + nn[1] * 0.012), (d.x, d.y), nn, 0.062, 0.010, y + 1.485, y + 1.605, bevel=0.025)
     B.chamfer_box(M["steel"], c, (d.x, d.y), nn, 1.27, 1.07, y + 2.34, y + 2.55, bevel=0.022, top_bevel=0.014, bot_bevel=0.012)
-    B.box(M["booth_light"], c, (d.x, d.y), nn, 0.65, 0.14, y + 2.28, y + 2.34)
+    B.box(TUBE_MATS[1], c, (d.x, d.y), nn, 0.65, 0.14, y + 2.28, y + 2.34)
     enclosure_lights.append((G(c[0], y + 2.02, c[1]), 140.0, 0.35, (1.0, 0.92, 0.78)))
     B.chamfer_box(M["housing"], (c[0] - nn[0] * 0.42, c[1] - nn[1] * 0.42), (d.x, d.y), nn, 0.98, 0.28, y + 0.08, y + 0.94, bevel=0.012)
     for du in (-0.36, 0.24):
@@ -2300,61 +2197,72 @@ for lv in L["levels"]:
                 B.cylinder(M["steel"], cx_, cz_, y + 1.075, y + 1.102, 0.242, 0.148, segs=16, cap_top=False)
                 B.cylinder(M["bin_flute"], cx_, cz_, y + 1.102, y + 1.118, 0.148, 0.055, segs=16, cap_top=True)
             else:
+                # Verify generous clearance around the full 1:1 human-scale double-sided bench (2.46 x 1.12 m)
+                if not all(covered(fl, uu + du, vv + dv) for du in (-1.55, 0.0, 1.55) for dv in (-1.45, 0.0, 1.45)):
+                    continue
                 BENCHES.append((c, u_, v_, y))
-                add_contact(c[0], c[1], y, 1.45, 0.88, tight=True)
-                # Hero sculpted 4K brushed-stainless & dark-cast-steel island bench: bolted floor anchor flange
-                # plates (4 hex bolts each) over neoprene pads, sculpted tapered pedestals, 7 contoured chamfered
-                # seat slats (rolled waterfall front nosing + subtle bucket contour), 4 gently reclined backrest
-                # slats with welded end trim bars, and 3 smooth curved tubular stainless armrest loops!
-                for e in (-0.82, 0.0, 0.82):
+                add_contact(c[0], c[1], y, 1.65, 1.05, tight=True)
+                # True 1:1 human/NPC-scale double-sided BART/SFMTA transit island bench:
+                # - Length 2.46 m -> 3 generous adult seat bays per side (0.72 m clear width between armrests; seats 6-8 adults!)
+                # - Double-sided back-to-back depth 1.12 m -> TWO full 0.51 m (20 in) deep seat pans (one facing each track!)
+                # - Ergonomic seat height 0.455 m, dual 10-deg reclined backrests to 0.90 m, 0.64 m curved stainless armrests
+                # - Heavy 4-bolt brushed-stainless anchor plates, twin tapered cast-steel leg columns & structural cross-beam
+                for e in (-1.14, -0.38, 0.38, 1.14):
                     q = (c[0] + u_[0] * e, c[1] + u_[1] * e)
-                    # Neoprene floor pad + chamfered brushed stainless anchor base flange + 4 hex anchor bolts
-                    B.chamfer_box(M["rubber"], q, u_, v_, 0.088, 0.285, y, y + 0.012, bevel=0.018)
-                    B.chamfer_box(M["steel"], q, u_, v_, 0.084, 0.278, y + 0.012, y + 0.032, bevel=0.018, top_bevel=0.005)
-                    for bu in (-0.056, 0.056):
-                        for bv in (-0.232, 0.232):
+                    # Wide bolted floor anchor plate spanning both seat sides over dark neoprene pad + 4 hex bolts
+                    B.chamfer_box(M["rubber"], q, u_, v_, 0.095, 0.485, y, y + 0.012, bevel=0.018)
+                    B.chamfer_box(M["steel"], q, u_, v_, 0.090, 0.475, y + 0.012, y + 0.032, bevel=0.018, top_bevel=0.005)
+                    for bu in (-0.060, 0.060):
+                        for bv in (-0.425, 0.425):
                             bq = (q[0] + u_[0] * bu + v_[0] * bv, q[1] + u_[1] * bu + v_[1] * bv)
-                            B.box(M["dark_panel"], bq, u_, v_, 0.009, 0.009, y + 0.032, y + 0.042)
-                    # Tapered dark cast-steel structural pedestal leg + twin curved under-seat cradle ribs
-                    B.chamfer_box(M["bin"], q, u_, v_, 0.038, 0.195, y + 0.032, y + 0.365, bevel=0.010)
-                    B.chamfer_box(M["bin"], q, u_, v_, 0.032, 0.255, y + 0.365, y + 0.422, bevel=0.008, bot_bevel=0.014)
-                    # Continuous curved tubular brushed-stainless armrest loop (5-segment ergonomic arc!)
-                    arm_pts = [
-                        (q[0] - v_[0] * 0.235, y + 0.425, q[1] - v_[1] * 0.235),
-                        (q[0] - v_[0] * 0.245, y + 0.565, q[1] - v_[1] * 0.245),
-                        (q[0] - v_[0] * 0.185, y + 0.628, q[1] - v_[1] * 0.185),
-                        (q[0] + v_[0] * 0.185, y + 0.628, q[1] + v_[1] * 0.185),
-                        (q[0] + v_[0] * 0.245, y + 0.565, q[1] + v_[1] * 0.245),
-                        (q[0] + v_[0] * 0.235, y + 0.425, q[1] + v_[1] * 0.235),
-                    ]
-                    for pa_a, pb_a in zip(arm_pts, arm_pts[1:]):
-                        B.rounded_bar(M["steel"], pa_a, pb_a, 0.036, 0.028, round_profile=True, segs=8)
-                    # Central spine backrest stanchion bar (double-sided transit island bench)
-                    B.chamfer_box(M["bin"], q, u_, v_, 0.028, 0.034, y + 0.425, y + 0.895, bevel=0.008, top_bevel=0.008)
-                # 7 contoured chamfered brushed-stainless seat slats (rolled front/back waterfall edge + subtle bucket dip)
-                seat_profile = [
-                    (-0.258, 0.428, 0.034, 0.032),  # rolled waterfall front bullnose
-                    (-0.182, 0.444, 0.056, 0.026),
-                    (-0.100, 0.436, 0.058, 0.024),
-                    ( 0.000, 0.432, 0.058, 0.024),
-                    ( 0.100, 0.436, 0.058, 0.024),
-                    ( 0.182, 0.444, 0.056, 0.026),
-                    ( 0.258, 0.428, 0.034, 0.032),  # rolled waterfall back bullnose
+                            B.box(M["dark_panel"], bq, u_, v_, 0.010, 0.010, y + 0.032, y + 0.044)
+                    # Twin sturdy tapered cast-steel pedestal columns + continuous horizontal under-seat cradle beam
+                    for side_l in (-1, 1):
+                        lq = (q[0] + v_[0] * side_l * 0.34, q[1] + v_[1] * side_l * 0.34)
+                        B.chamfer_box(M["bin"], lq, u_, v_, 0.038, 0.068, y + 0.032, y + 0.375, bevel=0.010)
+                    B.chamfer_box(M["bin"], q, u_, v_, 0.036, 0.515, y + 0.365, y + 0.436, bevel=0.008, bot_bevel=0.016)
+                    # Sweeping curved tubular brushed-stainless armrest loops on BOTH sides + dual reclined backrest ribs
+                    for side_a in (-1, 1):
+                        arm_pts = [
+                            (q[0] + v_[0] * side_a * 0.065, y + 0.642, q[1] + v_[1] * side_a * 0.065),
+                            (q[0] + v_[0] * side_a * 0.420, y + 0.642, q[1] + v_[1] * side_a * 0.420),
+                            (q[0] + v_[0] * side_a * 0.505, y + 0.578, q[1] + v_[1] * side_a * 0.505),
+                            (q[0] + v_[0] * side_a * 0.495, y + 0.436, q[1] + v_[1] * side_a * 0.495),
+                        ]
+                        for pa_a, pb_a in zip(arm_pts, arm_pts[1:]):
+                            B.rounded_bar(M["steel"], pa_a, pb_a, 0.038, 0.030, round_profile=True, segs=6)
+                        # Angled 10-deg ergonomic backrest stanchion rib on each side
+                        br0 = (q[0] + v_[0] * side_a * 0.055, y + 0.436, q[1] + v_[1] * side_a * 0.055)
+                        br1 = (q[0] + v_[0] * side_a * 0.018, y + 0.900, q[1] + v_[1] * side_a * 0.018)
+                        B.rounded_bar(M["bin"], br0, br1, 0.034, 0.042, chamfer=0.006)
+                # 7 contoured chamfered 4K brushed-stainless seat slats PER SIDE (full 0.51 m seated depth at 0.455 m height!)
+                seat_half_profile = [
+                    (0.088, 0.448, 0.060, 0.025, False),  # rear hip pocket
+                    (0.164, 0.450, 0.062, 0.025, False),
+                    (0.242, 0.454, 0.062, 0.025, False),
+                    (0.320, 0.458, 0.062, 0.025, False),
+                    (0.398, 0.462, 0.062, 0.025, False),  # ergonomic thigh support
+                    (0.474, 0.460, 0.060, 0.026, False),
+                    (0.544, 0.446, 0.044, 0.036, True),   # rolled waterfall front bullnose
                 ]
-                for dv, y_s, sw, sh in seat_profile:
-                    qa = (c[0] - u_[0] * 1.03 + v_[0] * dv, y + y_s, c[1] - u_[1] * 1.03 + v_[1] * dv)
-                    qb = (c[0] + u_[0] * 1.03 + v_[0] * dv, y + y_s, c[1] + u_[1] * 1.03 + v_[1] * dv)
-                    B.rounded_bar(M["steel"], qa, qb, sw, sh, round_profile=(abs(dv) > 0.24), chamfer=0.007, segs=8)
-                # 4 chamfered brushed-stainless backrest slats + rounded top crest rail
-                for hi, (hb, sh_b, round_top) in enumerate(((0.56, 0.052, False), (0.655, 0.052, False), (0.75, 0.052, False), (0.855, 0.044, True))):
-                    qa = (c[0] - u_[0] * 1.03, y + hb, c[1] - u_[1] * 1.03)
-                    qb = (c[0] + u_[0] * 1.03, y + hb, c[1] + u_[1] * 1.03)
-                    B.rounded_bar(M["steel"], qa, qb, 0.034 if round_top else 0.028, sh_b, round_profile=round_top, chamfer=0.006, segs=8)
-                # Brushed stainless welded end-cap trim bars uniting seat & backrest slats at both bench ends
-                for end_u in (-1.035, 1.035):
+                for side_s in (-1, 1):
+                    for dv_mag, y_s, sw, sh, is_round in seat_half_profile:
+                        dv = side_s * dv_mag
+                        qa = (c[0] - u_[0] * 1.23 + v_[0] * dv, y + y_s, c[1] - u_[1] * 1.23 + v_[1] * dv)
+                        qb = (c[0] + u_[0] * 1.23 + v_[0] * dv, y + y_s, c[1] + u_[1] * 1.23 + v_[1] * dv)
+                        B.rounded_bar(M["steel"], qa, qb, sw, sh, round_profile=is_round, chamfer=0.007, segs=6)
+                    # 4 contoured reclined backrest slats per side (leaning gently back toward spine)
+                    for hb, dv_b, sh_b in ((0.555, 0.062, 0.056), (0.648, 0.054, 0.056), (0.742, 0.046, 0.056), (0.835, 0.038, 0.054)):
+                        dv = side_s * dv_b
+                        qa = (c[0] - u_[0] * 1.23 + v_[0] * dv, y + hb, c[1] - u_[1] * 1.23 + v_[1] * dv)
+                        qb = (c[0] + u_[0] * 1.23 + v_[0] * dv, y + hb, c[1] + u_[1] * 1.23 + v_[1] * dv)
+                        B.rounded_bar(M["steel"], qa, qb, 0.026, sh_b, round_profile=False, chamfer=0.006, segs=6)
+                # Shared rounded brushed-stainless top backrest crest rail at 0.905 m + welded end-cap trim bars
+                B.rounded_bar(M["steel"], (c[0] - u_[0] * 1.23, y + 0.905, c[1] - u_[1] * 1.23), (c[0] + u_[0] * 1.23, y + 0.905, c[1] + u_[1] * 1.23), 0.064, 0.040, round_profile=True, segs=8)
+                for end_u in (-1.235, 1.235):
                     eq = (c[0] + u_[0] * end_u, c[1] + u_[1] * end_u)
-                    B.chamfer_box(M["steel"], eq, u_, v_, 0.012, 0.270, y + 0.415, y + 0.456, bevel=0.004)
-                    B.chamfer_box(M["steel"], eq, u_, v_, 0.012, 0.024, y + 0.535, y + 0.878, bevel=0.004)
+                    B.chamfer_box(M["steel"], eq, u_, v_, 0.014, 0.555, y + 0.432, y + 0.470, bevel=0.005)
+                    B.chamfer_box(M["steel"], eq, u_, v_, 0.014, 0.064, y + 0.525, y + 0.915, bevel=0.005)
         # Freestanding brushed-stainless Emergency Call Box pylon tucked neatly off center sightline,
         # facing along the platform so its detailed EMERGENCY header, speaker grille & glowing call button read cleanly!
         if k % 3 == 1:
@@ -2364,7 +2272,7 @@ for lv in L["levels"]:
                 ec = (o_[0] + ue_c * u_[0] + ve_c * v_[0], o_[1] + ue_c * u_[1] + ve_c * v_[1])
                 build_emergency_call_box(ec, Vector((-v_[0], -v_[1])), Vector((u_[0], u_[1])), y, freestanding=True)
 
-# EXIT signs over the platform ends of the ramps up from each platform (framed chamfered housings + twin conduit rods)
+# EXIT signs over the platform ends of the ramps up from each platform (4:1 UV0 `sign_exit_market` + twin conduit rods)
 for r in L["ramps"]:
     lvl = levels.get(r["lower"])
     if lvl is None or lvl["trackbed_y"] is None:
@@ -2376,12 +2284,12 @@ for r in L["ramps"]:
     cq = uv_of(lvl["frame"])(c)
     if not covered(rects(lvl["ceiling"], lvl["frame"]), cq[0], cq[1]):
         continue  # under the void there is nothing to hang it from
-    hy = lvl["ceiling_y"] - BEAM_DEPTH - 0.75
-    build_hanging_sign(c, (d.x, d.y), (-d.y, d.x), 0.038, 0.58, hy, hy + 0.30, lvl["ceiling_y"], "EXIT  ->", None, M["exit"], is_led=False, accent=False)
+    hy = lvl["ceiling_y"] - BEAM_DEPTH - 0.68
+    build_hanging_sign(c, (d.x, d.y), (-d.y, d.x), 0.036, 1.44, hy, lvl["ceiling_y"], M["sign_exit_market"], M["sign_exit_market"], is_led=False)
 
 # --------------------------------------------------------------- signs
-# Crisp hanging BART/Muni wayfinding station-name signs & red LED arrival boards with chamfered brushed-stainless
-# perimeter frames, transit-blue accent bands, twin cylindrical conduit hanger rods, and ceiling escutcheon plates.
+# Authentic 4:1 UV0 hanging BART/Muni wayfinding station-name signs & smoked-bezel dot-matrix LED train arrival
+# boards along every island platform, hung cleanly from the ceiling slab on twin stainless conduit rods.
 SIGN_PITCH = 24.0
 for lv in L["levels"]:
     if lv["trackbed_y"] is None:
@@ -2391,26 +2299,29 @@ for lv in L["levels"]:
     fl = rects(lv["floor"], fr)
     pu0, pu1 = min(r[0] for r in fl), max(r[1] for r in fl)
     pv = (min(r[2] for r in fl) + max(r[3] for r in fl)) / 2
-    bottom = lv["ceiling_y"] - BEAM_DEPTH - 0.55
+    bottom = lv["ceiling_y"] - BEAM_DEPTH - 0.50
+    is_bart = lv["level"] == min(levels)
+    name_mat = M["sign_embarcadero_bart"] if is_bart else M["sign_embarcadero_muni"]
+    led_mat = M["sign_led_bart"] if is_bart else M["sign_led_muni"]
     for k in range(int((pu1 - pu0) / SIGN_PITCH)):
         uu = pu0 + SIGN_PITCH * (k + 0.5)
         if not covered(fl, uu, pv) or not covered(rects(lv["ceiling"], fr), uu, pv):
             continue
-        board = (["Richmond   2 min", "Antioch   5 min", "Millbrae   8 min", "Dublin   11 min"] if lv["level"] == min(levels) else ["Inbound   3 min", "Outbound   6 min"])[k % (4 if lv["level"] == min(levels) else 2)]
-        # Station name sign (back) + red LED arrival board (front)
-        c_name = (o_[0] + (uu - 0.07) * u_[0] + pv * v_[0], o_[1] + (uu - 0.07) * u_[1] + pv * v_[1])
-        build_hanging_sign(c_name, u_, v_, 0.042, 1.62, bottom, bottom + 0.56, lv["ceiling_y"], None, "Embarcadero", M["sign_face"], is_led=False, accent=True)
-        c_led = (o_[0] + (uu + 0.07) * u_[0] + pv * v_[0], o_[1] + (uu + 0.07) * u_[1] + pv * v_[1])
-        build_hanging_sign(c_led, u_, v_, 0.044, 1.12, bottom, bottom + 0.36, lv["ceiling_y"], board, None, M["led"], is_led=True, accent=False)
-        # Track-side platform name sign & red LED arrival board halfway to the next pair
+        # Centerline double-sided 4:1 station-name sign (2.24 x 0.56 m) + slim smoked-bezel LED arrival board (1.76 x 0.44 m)
+        c_name = (o_[0] + uu * u_[0] + pv * v_[0], o_[1] + uu * u_[1] + pv * v_[1])
+        build_hanging_sign(c_name, u_, v_, 0.038, 2.24, bottom, lv["ceiling_y"], name_mat, name_mat, is_led=False)
+        c_led = (o_[0] + (uu + 1.15) * u_[0] + pv * v_[0], o_[1] + (uu + 1.15) * u_[1] + pv * v_[1])
+        if covered(rects(lv["ceiling"], fr), uu + 1.15, pv):
+            build_hanging_sign(c_led, u_, v_, 0.042, 1.76, bottom - 0.10, lv["ceiling_y"], led_mat, led_mat, is_led=True)
+        # Track-side 4:1 platform name sign (2.08 x 0.52 m) + LED arrival board (1.60 x 0.40 m) halfway to next pair
         half = (max(r[3] for r in fl) - min(r[2] for r in fl)) / 2
         ue, ve = uu + SIGN_PITCH / 2, pv + (half - 1.8) * (1 if k % 2 else -1)
         if covered(fl, ue, ve) and covered(rects(lv["ceiling"], fr), ue, ve):
             c = (o_[0] + ue * u_[0] + ve * v_[0], o_[1] + ue * u_[1] + ve * v_[1])
-            build_hanging_sign(c, u_, v_, 0.042, 1.42, bottom, bottom + 0.52, lv["ceiling_y"], "Embarcadero", "Embarcadero", M["sign_face"], is_led=False, accent=True)
+            build_hanging_sign(c, u_, v_, 0.038, 2.08, bottom, lv["ceiling_y"], name_mat, name_mat, is_led=False)
             cb = (c[0] + u_[0] * 1.2, c[1] + u_[1] * 1.2)
-            lbl_b = "Millbrae  3 min" if lv["level"] == min(levels) else "Inbound  3 min"
-            build_hanging_sign(cb, u_, v_, 0.050, 0.78, bottom - 0.10, bottom + 0.26, lv["ceiling_y"], lbl_b, lbl_b, M["led"], is_led=True, accent=False)
+            if covered(rects(lv["ceiling"], fr), ue + 1.2, ve):
+                build_hanging_sign(cb, u_, v_, 0.042, 1.60, bottom - 0.12, lv["ceiling_y"], led_mat, led_mat, is_led=True)
 
 B.emit()
 
@@ -2419,13 +2330,13 @@ for i, (text, centre, face, size, mat) in enumerate(texts):
     cu.body = text
     cu.size = size
     cu.align_x, cu.align_y = "CENTER", "CENTER"
-    if mat in (M["sign_face"], M["led"], M["exit"], M["poster_ink"]):
-        cu.offset = size * 0.018  # crisp architectural transit stroke weight so wayfinding & poster headlines never drop thin pixels
+    if mat in (M["sign_face"], M["led"], M["exit"]):
+        cu.offset = size * 0.018
     if EXPORTING:
-        cu.resolution_u = 2  # the glyphs' curves as few segments as read (round-curve text was 270k triangles)
+        cu.resolution_u = 2
     to = bpy.data.objects.new(f"sign_text{i}", cu)
     zx = face.normalized()
-    xx = Vector((0.0, 0.0, 1.0)).cross(zx).normalized()  # reading to the right of one facing the sign
+    xx = Vector((0.0, 0.0, 1.0)).cross(zx).normalized()
     yx = zx.cross(xx)
     to.matrix_world = Matrix.Translation(centre) @ Matrix((xx, yx, zx)).transposed().to_4x4()
     to.data.materials.append(mat)
@@ -2644,9 +2555,9 @@ except Exception as e:  # noqa: BLE001 - the frame still renders without them
 # x --vertex-grid: the floors finest (the tube rows' bands across them show on a matte floor), the walls next; the
 # ceilings, beams, tunnels and the dark track beds coarser (their light turns slowly; at the floors' grid they
 # were 0.4 of the station's million triangles)
-BAKE_GRID = {"marble": 1.15, "nosing": 1.1, "warning": 1.1, "marble_wall": 1.45, "concrete": 2.2,
-             "trackwall": 1.45, "bronze_tile": 1.45, "panel_wall": 1.45, "brake_dust": 1.6, "brake_dust_light": 1.6,
-             "trackbed": 2.4, "tunnel": 4.0, "ceiling": 1.9, "beam": 2.2, "concourse_ceiling": 2.1}
+BAKE_GRID = {"marble": 1.75, "nosing": 1.9, "warning": 1.9, "marble_wall": 2.1, "concrete": 3.5,
+             "trackwall": 2.1, "bronze_tile": 2.1, "panel_wall": 2.1, "brake_dust": 2.4, "brake_dust_light": 2.4,
+             "trackbed": 3.5, "tunnel": 5.5, "ceiling": 3.6, "beam": 3.8, "concourse_ceiling": 3.8}
 
 
 def _in_boxes(p, boxes):
@@ -2712,25 +2623,12 @@ def export_station(path):
                     no, pt = Vector((0.0, 0.0, 0.0)), Vector((0.0, 0.0, 0.0))
                     no[axis], pt[axis] = 1.0, k * step
                     bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=pt, plane_no=no)
-            # Adaptive local contact refinement for sharp Cycles vertex-light AO near fixtures & wall/curb corners!
+            # Adaptive local contact refinement for sharp Cycles vertex-light AO directly around hero fixtures
+            # (shader dynamic floor-contact AO already handles crisp pixel-resolution wall/curb bases cleanly!)
             mw = o.matrix_world
             if mat == "marble":
-                # Pass 1 (~0.28 m): floor boundaries (walls/curbs/stairs/wells) + all fixture contact zones
-                near_e = set(_boundary_ring_edges(bm, rings=1))
-                for e in bm.edges:
-                    if e not in near_e and e.calc_length() > 0.30:
-                        mid = mw @ ((e.verts[0].co + e.verts[1].co) * 0.5)
-                        if _in_boxes(mid, CONTACT_BOXES):
-                            near_e.add(e)
-                if near_e:
-                    bmesh.ops.subdivide_edges(bm, edges=list(near_e), cuts=1, use_grid_fill=True)
-                # Pass 2 (~0.14 m): directly beneath bench feet, trash bin bases, faregate plinths & kiosks
-                tight_e = [e for e in bm.edges if e.calc_length() > 0.16 and _in_boxes(mw @ ((e.verts[0].co + e.verts[1].co) * 0.5), TIGHT_CONTACT_BOXES)]
-                if tight_e:
-                    bmesh.ops.subdivide_edges(bm, edges=tight_e, cuts=1, use_grid_fill=True)
-            elif mat in WALL_CORNER_MATS:
-                # Single pass (~0.36 m) along wall-floor & wall-ceiling corners
-                near_e = [e for e in _boundary_ring_edges(bm, rings=1) if e.calc_length() > 0.38]
+                # Single targeted refinement (~0.35 m) directly beneath benches, bins, faregates, kiosks & elevator
+                near_e = [e for e in bm.edges if e.calc_length() > 0.36 and _in_boxes(mw @ ((e.verts[0].co + e.verts[1].co) * 0.5), CONTACT_BOXES)]
                 if near_e:
                     bmesh.ops.subdivide_edges(bm, edges=near_e, cuts=1, use_grid_fill=True)
         bmesh.ops.dissolve_degenerate(bm, dist=1e-5, edges=bm.edges[:])
@@ -2763,8 +2661,9 @@ def export_station(path):
         "sign", "sign_face", "led", "exit", "arrow_go", "indicator", "lightbar", "tunnel_lamp",
         "ticket_header", "screen", "ui_cyan", "ui_card", "ui_amber", "decal", "paper", "booth_light",
         "tube0", "tube1", "tube2", "tube3",
-        "poster_ivory", "poster_navy", "poster_orange", "poster_teal", "poster_ochre",
-        "poster_forest", "poster_crimson", "poster_sky", "poster_ink",
+        "poster0", "poster1", "poster2", "poster3", "poster4", "poster5", "poster6", "poster7",
+        "sign_embarcadero_bart", "sign_embarcadero_muni", "sign_dir_ew", "sign_exit_market",
+        "sign_led_bart", "sign_led_muni", "sign_emergency",
     }
     flipped = 0
     for o in meshes:
@@ -2877,7 +2776,12 @@ def export_station(path):
         bsdf.inputs["Roughness"].default_value = max(0.02, min(1.0, rough))
         if bsdf.inputs["Emission Strength"].default_value > 0.0 and tuple(bsdf.inputs["Emission Color"].default_value)[:3] == (1.0, 1.0, 1.0):
             bsdf.inputs["Emission Color"].default_value = (*colour, 1.0)
-    bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_yup=True, export_vertex_color="ACTIVE", export_materials="EXPORT", export_image_format="NONE", export_texcoords=False, export_normals=True, export_animations=False)
+    # Guarantee every exported mesh carries TEXCOORD_0 (UVMap) alongside COLOR_0 so cook_glb_with_uv0
+    # reads exact [0..1] sign/poster UV0 coordinates cleanly on all primitives.
+    for o in meshes:
+        if not o.data.uv_layers:
+            o.data.uv_layers.new(name="UVMap")
+    bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_yup=True, export_vertex_color="ACTIVE", export_materials="EXPORT", export_image_format="NONE", export_texcoords=True, export_normals=True, export_animations=False)
     data = Path(path).read_bytes()
     layout = Path(args.layout).read_bytes()
     url_str = str(path)
