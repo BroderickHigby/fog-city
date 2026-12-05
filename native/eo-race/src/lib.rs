@@ -26,13 +26,13 @@
 pub mod boost;
 pub mod course;
 pub mod drift;
-// pub mod field; (racing lane: to write)
+pub mod field;
 pub mod pickups;
 pub mod route;
 pub mod router;
 pub mod rules;
 // pub mod session; (racing lane: to write)
-// pub mod stunts; (racing lane: to write)
+pub mod stunts;
 pub mod waypoints;
 
 /// Ticks per second (the player's fixed step, eo-player `tuning::FIXED_STEP_S`).
