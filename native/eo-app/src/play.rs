@@ -48,6 +48,7 @@ mod boarding_bench;
 mod bicycle_bench;
 mod handling_bench;
 mod vehicle_scenes;
+mod fog_sim; // the Fog City evals (`--segments fog_all`)
 mod swim_bench; // the scripted swims (`--segments swim_cove,swim_kelp,swim_surf,swim_channel,swim_reef`)
 mod swim_surge; // (`--swim-surge`) the beach surf's push on a swimmer
 mod swim_water; // what the `--swim-*` switches read from the drawn world
@@ -2288,6 +2289,14 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
         verdicts.push((name, ok));
         reports.push(report);
     }
+    // the Fog City evals (fog_sim.rs), each only when `--segments` names it (or `fog_all`)
+    let fog = fog_sim::wanted(opts);
+    let fog_failed = if fog.is_empty() { vec![] } else {
+        let mut sh = fog_sim::Shared { args, opts, world: &world, gpu: &mut gpu_state, agents: &mut agents_rt, props: &mut props_rt, visual: &mut visual };
+        let o = fog_sim::run_all(&mut sh, &fog)?;
+        reports.extend(o.reports);
+        o.failed
+    };
     let dir = args.out_dir.clone().unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../bench-out"));
     std::fs::create_dir_all(&dir)?;
     let out = dir.join("play.json");
@@ -2303,6 +2312,7 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
         println!("player route checks failed for {failed:?}");
         anyhow::ensure!(!args.perf.check_max, "player route checks failed for {failed:?}");
     }
+    anyhow::ensure!(fog_failed.is_empty(), "Fog City evals failed: {fog_failed:?}");
     anyhow::ensure!(reports.iter().all(|r| r["frames_feet_under_ground"].as_u64() == Some(0)),
         "character penetrated the route floor, see {}", out.display());
     Ok(())
