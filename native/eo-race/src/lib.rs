@@ -31,7 +31,7 @@ pub mod pickups;
 pub mod route;
 pub mod router;
 pub mod rules;
-// pub mod session; (racing lane: to write)
+pub mod session;
 pub mod stunts;
 pub mod waypoints;
 
