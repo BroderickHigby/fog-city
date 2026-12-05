@@ -1125,13 +1125,9 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             }
             "--no-landmarks2" => a.landmarks2 = false,
             "--no-rail-tunnel-filter" => eo_landmarks::features::set_rail_tunnel_filter(false), // underground rail ways drawn in the street, as before
-            "--subway" | "--no-subway" => eo_landmarks::features::set_subway(s == "--subway"), // the underground stations (opt-in; a world switch)
-            // (with `--subway`; opt-in) the station drawn as its baked Blender art (station.rs), the deck drawing only its street entrances
-            "--subway-art" | "--no-subway-art" => eo_landmarks::features::set_subway_art(s == "--subway-art"),
-            "--no-station-textures" => {} // (with --subway-art) its materials flat, as before its textures (station.rs `textures_on`)
-            "--no-running-escalators" => eo_landmarks::features::set_running_escalators(false), // (with --subway) the escalators stand still, as before: nothing carried, the steps not run
-            "--no-lift-interior" => eo_landmarks::features::set_lift_interior(false), // a lift car as the plain box before its finished interior (panels, handrails, operating panel, lit ceiling, studded floor)
-            "--no-well-daylight" => eo_landmarks::features::set_well_daylight(false), // (with --subway) the street wells lit as open ground, without the sky they see through their openings
+            // Underground stations (opt-in; initialized once at startup by `subway_flags()` and read by
+            // `station::textures_on()` for `--no-station-textures`).
+            s if SUBWAY_SWITCHES.contains(&s) => {}
             // canonical group 10: bridge architectural detail (`--bridge-detail`; `--no-bridge-detail` in suspension::SWITCHES)
             "--bridge-detail" => {}
             s if eo_landmarks::suspension::SWITCHES.contains(&s) => {} // read by eo_landmarks::suspension::features (the bridges)
@@ -1367,6 +1363,9 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --kerb-stalls  The metered kerbs' parallel stalls marked, T and L marks from the city's meter inventory (opt-in; parking plan P10)\n\
     --signals            Modelled traffic signals, mast arms, cabinets, signs & street furniture (--signal-light, --surveyed-furniture, --stand-ins, --poster-hoardings)\n\
     --beaver-house [basic|furnished|photo|fitted]  Walkable 21 Beaver Street terrace house\n\
+    --subway             Underground Embarcadero Station blockout, stairwells, escalators & lift (opt-in; world switch)\n\
+    --subway-art         With --subway: baked Blender station art & 4K CC0 materials (--no-station-textures: flat)\n\
+    --embarcadero        In --play / --connect: start on Market St outside Embarcadero Station (--spawn-subway; --spawn X,Z[,YAW])\n\
   Nature & Yards:\n\
     --foliage-light      Subsurface foliage, palm detail, turf, hillside cover & relief\n\
     --street-trees       Surveyed street trees & basins (--tree-keep, --tree-sizes, --tree-species, --tree-basins)\n\
@@ -1520,10 +1519,71 @@ pub(crate) fn kit_look_switch(flag: &str) -> bool {
     true
 }
 
+/// The subway switches accepted across every mode (`main.rs`, `--play`, `--ui`, `--connect`),
+/// initialized once at process startup in `subway_flags()` before any mode intercepts.
+pub(crate) const SUBWAY_SWITCHES: &[&str] = &[
+    "--subway",
+    "--no-subway",
+    "--subway-art",
+    "--no-subway-art",
+    "--no-station-textures",
+    "--running-escalators",
+    "--no-running-escalators",
+    "--lift-interior",
+    "--no-lift-interior",
+    "--well-daylight",
+    "--no-well-daylight",
+];
+
+/// Process-wide subway feature toggles resolved once at startup (last switch wins).
+/// Both `subway` and `subway_art` stay strictly opt-in (off by default in every mode and tier).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SubwayFlags {
+    pub subway: bool,
+    pub subway_art: bool,
+    pub running_escalators: bool,
+    pub lift_interior: bool,
+    pub well_daylight: bool,
+}
+
+impl SubwayFlags {
+    pub fn from_args(args: &[String]) -> Self {
+        Self {
+            subway: last_switch_in(args, "subway").unwrap_or(false),
+            subway_art: last_switch_in(args, "subway-art").unwrap_or(false),
+            running_escalators: last_switch_in(args, "running-escalators").unwrap_or(true),
+            lift_interior: last_switch_in(args, "lift-interior").unwrap_or(true),
+            well_daylight: last_switch_in(args, "well-daylight").unwrap_or(true),
+        }
+    }
+
+    pub fn apply(self) {
+        eo_landmarks::features::set_subway(self.subway);
+        eo_landmarks::features::set_subway_art(self.subway_art);
+        eo_landmarks::features::set_running_escalators(self.running_escalators);
+        eo_landmarks::features::set_lift_interior(self.lift_interior);
+        eo_landmarks::features::set_well_daylight(self.well_daylight);
+        if eo_landmarks::features::subway() {
+            eo_net::game::set_subway(true);
+        }
+    }
+}
+
+fn subway_flags() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    SubwayFlags::from_args(&args).apply();
+}
+
+/// The last of `--<name>` and `--no-<name>` in `args`: on, off or not given.
+fn last_switch_in(args: &[String], name: &str) -> Option<bool> {
+    let (on, off) = (format!("--{name}"), format!("--no-{name}"));
+    args.iter().rev().find(|a| a.as_str() == on || a.as_str() == off).map(|a| a.as_str() == on)
+}
+
 /// The last of `--<name>` and `--no-<name>` on the command line: on, off or not given.
 fn last_switch(name: &str) -> Option<bool> {
-    let (on, off) = (format!("--{name}"), format!("--no-{name}"));
-    std::env::args().rev().find(|a| *a == on || *a == off).map(|a| a == on)
+    let args: Vec<String> = std::env::args().collect();
+    last_switch_in(&args, name)
 }
 
 /// The last of `--<sub_name>`/`--no-<sub_name>` or `--<group>`/`--no-<group>` on the command line.
@@ -2976,6 +3036,10 @@ fn main() -> Result<()> {
     eo_street::options::set_kerb_stalls(last_switch("kerb-stalls").unwrap_or(false));
     eo_street::options::set_streetscape(streetscape());
     eo_street::options::set_market_brick(market_brick());
+    // `--subway` / `--subway-art` (strictly opt-in across every mode and tier) and companion switches:
+    // initialized before `net::intercept`, `play::intercept`, `ui::run`, and `parse_args()` so every mode
+    // opens the street stairwells, builds the station deck/lifts/conveyors, and loads the baked art.
+    subway_flags();
     let process_start = Instant::now();
     // `--connect ADDR|local` (online: window, --net-bench, --net-capture), see net.rs.
     if let Some(r) = net::intercept(process_start) {
@@ -2996,10 +3060,6 @@ fn main() -> Result<()> {
     }
     // ---- end eo-ui ----
     let args = parse_args()?;
-    // `--subway`: the street surface and the terrain opened over the stations' stairwells, before any street world draws.
-    if eo_landmarks::features::subway() {
-        eo_net::game::set_subway(true);
-    }
     // the ground plants' parts (`--basin-plants` .. `--wall-ivy`; on in the play look).
     props::ground_plants::apply(&args);
     // `--play-look`: the play look's statics, before the world loads or any worker starts.
@@ -3263,5 +3323,44 @@ mod tests {
         assert_eq!(eo_assets::cc0::material_res(), eo_assets::cc0::MATERIAL_RES_4K);
         assert!(super::parse_args_from(&raw(&["--cc0-res", "1024"])).is_err());
         assert_eq!(eo_assets::cc0::material_res(), eo_assets::cc0::MATERIAL_RES_4K);
+    }
+
+    /// The subway switches resolve last-switch-wins, keep `--subway` and `--subway-art`
+    /// strictly opt-in in every mode and tier, and parse cleanly with or without `--play-look`.
+    #[test]
+    fn subway_flags_resolve_last_switch_wins_and_stay_opt_in() {
+        let raw = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(!eo_landmarks::features::subway() && !eo_landmarks::features::subway_art(), "process defaults stay off");
+
+        // Defaults: subway & subway_art strictly opt-in; companion features default on.
+        for line in [&[][..], &["--play"], &["--play-look"], &["--ui"], &["--connect", "local"], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"]] {
+            let f = super::SubwayFlags::from_args(&raw(line));
+            assert_eq!(f, super::SubwayFlags { subway: false, subway_art: false, running_escalators: true, lift_interior: true, well_daylight: true }, "{line:?}");
+        }
+
+        // Enabling and last-switch-wins semantics for every toggle.
+        let on = super::SubwayFlags::from_args(&raw(&["--play", "--subway", "--subway-art"]));
+        assert!(on.subway && on.subway_art && on.running_escalators && on.lift_interior && on.well_daylight);
+        let toggled = super::SubwayFlags::from_args(&raw(&[
+            "--subway", "--no-subway", "--subway-art", "--no-subway-art",
+            "--no-running-escalators", "--no-lift-interior", "--no-well-daylight",
+        ]));
+        assert_eq!(toggled, super::SubwayFlags { subway: false, subway_art: false, running_escalators: false, lift_interior: false, well_daylight: false });
+        let restored = super::SubwayFlags::from_args(&raw(&[
+            "--no-subway", "--subway", "--no-subway-art", "--subway-art",
+            "--no-running-escalators", "--running-escalators",
+            "--no-lift-interior", "--lift-interior",
+            "--no-well-daylight", "--well-daylight",
+        ]));
+        assert_eq!(restored, super::SubwayFlags { subway: true, subway_art: true, running_escalators: true, lift_interior: true, well_daylight: true });
+
+        // Every listed subway switch parses in main.rs alone, with `--play-look`, and with every tier,
+        // without mutating process-wide statics.
+        for &flag in super::SUBWAY_SWITCHES {
+            assert!(super::parse_args_from(&raw(&[flag])).is_ok(), "main refuses {flag}");
+            assert!(super::parse_args_from(&raw(&["--play-look", flag])).is_ok(), "--play-look refuses {flag}");
+            assert!(super::parse_args_from(&raw(&["--quality", "hyper", flag])).is_ok(), "--quality hyper refuses {flag}");
+        }
+        assert!(!eo_landmarks::features::subway() && !eo_landmarks::features::subway_art(), "parsing leaves process defaults untouched");
     }
 }

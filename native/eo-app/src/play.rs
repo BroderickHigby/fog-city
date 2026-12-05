@@ -78,6 +78,8 @@ struct PlayOpts {
     replay_physics: Option<std::path::PathBuf>,
     dive: Option<String>,
     beaver_spawn: bool,
+    subway_spawn: bool,
+    spawn: Option<[f64; 3]>,
     interior_eye: bool,
     car_door_animation: bool,
     bench: bool,
@@ -379,7 +381,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
         && !raw.iter().any(|s| s == "--no-boat-interiors");
     let mut g = PlayGlobals::default();
     let mut test_character = crate::test_characters::Options::default();
-    let mut o = PlayOpts { vehicle: VehicleConfig { model: VehicleModel::Sedan, ..Default::default() }, contact_physics: true, pedestrian_physics: false, npc_interact: false, physics_location: None, gate_drive: false, boat_drive: false, bicycle_paint: eo_agents::hex_packed("#187d7b"), record_physics: false, replay_physics: None, dive: None, beaver_spawn: false, interior_eye: true, car_door_animation: false, bench: false, frames: None, segments: None, render: true, collision_threads: 2, swim: Default::default(), capture_every: None };
+    let mut o = PlayOpts { vehicle: VehicleConfig { model: VehicleModel::Sedan, ..Default::default() }, contact_physics: true, pedestrian_physics: false, npc_interact: false, physics_location: None, gate_drive: false, boat_drive: false, bicycle_paint: eo_agents::hex_packed("#187d7b"), record_physics: false, replay_physics: None, dive: None, beaver_spawn: false, subway_spawn: false, spawn: None, interior_eye: true, car_door_animation: false, bench: false, frames: None, segments: None, render: true, collision_threads: 2, swim: Default::default(), capture_every: None };
     let interactive_play = raw.iter().any(|s| s == "--play") && !raw.iter().any(|s| s == "--bench");
     // The play look: interactive play always, `--play --bench` only when `--play-look` asks
     // (so the walk/drive bench can time the frame the player sees).
@@ -413,6 +415,13 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--ride-bicycle" | "--no-ride-bicycle" | "--no-bicycle" => {}
             "--bicycle-color" => o.bicycle_paint = eo_agents::bicycle::paint(&val()?)?,
             "--drive-boat" => o.boat_drive = true,
+            "--embarcadero" | "--spawn-subway" => o.subway_spawn = true,
+            "--no-embarcadero" | "--no-spawn-subway" => o.subway_spawn = false,
+            "--spawn" => {
+                let v: Vec<f64> = val()?.split(',').map(|x| x.trim().parse()).collect::<Result<_, _>>()?;
+                anyhow::ensure!(v.len() == 2 || v.len() == 3, "--spawn expects X,Z or X,Z,YAW");
+                o.spawn = Some([v[0], v[1], v.get(2).copied().unwrap_or(0.0)]);
+            }
             "--walk-scoring" => a.look.cc0 |= eo_render::cc0::RUN_WALK_SCORING,
             "--no-walk-scoring" => a.look.cc0 &= !eo_render::cc0::RUN_WALK_SCORING,
             "--palm-leaflets" => a.palm_leaflets = true,
@@ -957,6 +966,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             flag if eo_render::light_balance::is_switch(flag) => {}
             // (`--window-glass`; off by default, not in the play look) read by eo_render::hybrid_rooms::window_glass_from_args
             "--window-glass" | "--no-window-glass" => {}
+            // Underground stations (opt-in; initialized once at startup by main.rs `subway_flags()`).
+            s if crate::SUBWAY_SWITCHES.contains(&s) => {}
             flag if test_character.parse(flag, &mut val)? => {}
             other => anyhow::bail!("--play: unknown argument {other} (see native/eo-app/src/play.rs)"),
         }
@@ -994,7 +1005,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
         anyhow::ensure!(a.look.ocean_life && a.look.water, "playable dive sites require --underwater-habitats and water");
     }
     if o.boat_drive {
-        anyhow::ensure!(!o.bench && o.dive.is_none() && o.physics_location.is_none() && !o.gate_drive && !o.beaver_spawn,
+        anyhow::ensure!(!o.bench && o.dive.is_none() && o.physics_location.is_none() && !o.gate_drive && !o.beaver_spawn && !o.subway_spawn && o.spawn.is_none(),
             "--drive-boat selects the interactive starting location");
         anyhow::ensure!(a.look.water && a.props && a.props2.boats && a.props2.features & eo_render::props::F_AFLOAT != 0,
             "--drive-boat requires water, boats and boat motion");
@@ -1430,13 +1441,37 @@ fn collision_world(
     Ok((collision, door))
 }
 
-/// The park, furnished rooms and boat decks can use the character’s eye height.
+/// Market Street sidewalk pose 3 m outside Embarcadero Station's central street
+/// entrance, aligned with the descending stair side so walking forward enters the
+/// concourse cleanly (`--embarcadero` / `--spawn-subway`).
+pub(crate) fn embarcadero_spawn(elevation: &eo_data::ElevationGrid) -> Result<(DVec3, f64)> {
+    let dims = eo_landmarks::subway::dimensions()?;
+    let station = eo_landmarks::subway::station(crate::station::STATION)?;
+    let built = eo_landmarks::subway_deck::build(station, dims, &|x, z| elevation.sample(x, z).unwrap_or(0.0))?;
+    let (eye, _) = built.deck.deck_camera;
+    let well = built
+        .wells
+        .iter()
+        .min_by(|a, b| {
+            let d = |w: &eo_landmarks::subway_well::Well| (w.p[0] - eye[0]).hypot(w.p[1] - eye[2]);
+            d(a).total_cmp(&d(b))
+        })
+        .ok_or_else(|| anyhow!("Embarcadero station has no street entrance"))?;
+    // Looking down the well, the stair sits on the +r (right) side and the up-escalator on the -r (left) side.
+    let [x, z] = well.xz(-3.0, well.half * 0.5);
+    let yaw = well.u[0].atan2(well.u[1]);
+    Ok((DVec3::new(x, well.top_y, z), yaw))
+}
+
+/// The park, furnished rooms, underground stations, lift cars, and boat decks use the character's eye height.
 fn player_view(player: &mut Player, cw: &CollisionWorld, world: &World, eye_camera: bool, dt: f64, aspect: f64) -> CameraView {
     let view = player.camera(cw, dt, aspect);
     let feet = player.character.feet();
     // an interior: the park, the house, a station under the ground (`--subway`) or a lift's car, seen from the eye
     let at_eye = world.park.as_ref().is_some_and(|p| p.contains(feet.x, feet.z))
-        || (eye_camera && (world.house.as_ref().is_some_and(|h| h.contains_feet(feet)) || cw.is_underground(feet.x, feet.z, feet.y) || player.lift.is_some() || player.aboard_boat(cw).is_some()));
+        || cw.is_underground(feet.x, feet.z, feet.y)
+        || player.lift.is_some()
+        || (eye_camera && (world.house.as_ref().is_some_and(|h| h.contains_feet(feet)) || player.aboard_boat(cw).is_some()));
     if player.mode == Mode::OnFoot && at_eye {
         let crouch_drop = 2. * (eo_player::tuning::capsule::CENTER_FROM_FEET_M - player.character.half_extent_y());
         CameraView {
@@ -2404,6 +2439,15 @@ mod window {
             feet = h.entry_position();
             yaw = h.entry_yaw();
         }
+        if opts.subway_spawn {
+            let (pos, heading) = embarcadero_spawn(&world.elevation)?;
+            feet = pos;
+            yaw = heading;
+        }
+        if let Some([x, z, heading]) = opts.spawn {
+            feet = DVec3::new(x, world.elevation.ground(x, z), z);
+            yaw = heading;
+        }
         if opts.gate_drive {
             anyhow::ensure!(args.landmarks && opts.dive.is_none() && saved.is_none(), "--drive-golden-gate requires landmarks and selects its own starting location");
             let js = eo_landmarks::LandmarksJs::get();
@@ -2438,7 +2482,7 @@ mod window {
             if opts.gate_drive {
                 let car = player.spawn_vehicle_below(&mut cw, feet, yaw);
                 player.enter_vehicle(car);
-            } else if opts.dive.is_none() && start_boat.is_none() {
+            } else if opts.dive.is_none() && start_boat.is_none() && !opts.subway_spawn {
                 player.spawn_vehicle(&mut cw, feet.x - yaw.cos() * 4.0, feet.z + yaw.sin() * 4.0, yaw);
             }
             player
@@ -2804,7 +2848,7 @@ mod window {
             self.player_ms_sum += ms;
             let Some(g) = self.gfx.as_mut() else { return };
             let mut fg = g.perf.frame_begin(&g.ctx.device);
-            if !photo_on && !fly_on && self.player.mode == Mode::OnFoot {
+            if !photo_on && !fly_on && self.player.mode == Mode::OnFoot && !self.cw.is_underground(pos.x, pos.z, pos.y) && self.player.lift.is_none() {
                 apply_lounge_camera(&mut view, &self.cw, g.visual.camera_drop_m());
             }
             let mut cam = to_camera(&view, aspect as f32, self.args.far);
@@ -5453,5 +5497,155 @@ mod play_defaults_tests {
         assert!(!parse_full(&raw(&["--play", "--no-stable-car-shadows"])).unwrap().0.look.stable_car_shadows);
         assert!(parse_full(&raw(&["--play", "--no-stable-car-shadows", "--stable-car-shadows"])).unwrap().0.look.stable_car_shadows);
         assert!(!parse_full(&raw(&["--play", "--bench", "--no-stable-car-shadows"])).unwrap().0.look.stable_car_shadows);
+    }
+
+    #[test]
+    fn subway_switches_parse_in_every_mode_and_stay_opt_in() {
+        assert!(!eo_landmarks::features::subway() && !eo_landmarks::features::subway_art());
+        for &flag in crate::SUBWAY_SWITCHES {
+            assert!(crate::parse_args_from(&raw(&[flag])).is_ok(), "free camera refuses {flag}");
+            assert!(crate::parse_args_from(&raw(&["--play-look", flag])).is_ok(), "--play-look refuses {flag}");
+            assert!(parse_full(&raw(&["--play", flag])).is_ok(), "--play refuses {flag}");
+            assert!(parse_full(&raw(&["--play", "--bench", flag])).is_ok(), "--play --bench refuses {flag}");
+            assert!(parse_full(&raw(&["--play", "--bench", "--play-look", flag])).is_ok(), "--play --bench --play-look refuses {flag}");
+            assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", flag])).is_ok(), "--connect refuses {flag}");
+        }
+        // Combined interactive launch line parses cleanly across modes.
+        assert!(parse_full(&raw(&["--play", "--subway", "--subway-art", "--no-station-textures", "--no-running-escalators", "--no-lift-interior", "--no-well-daylight"])).is_ok());
+        assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--subway", "--subway-art", "--embarcadero"])).is_ok());
+        assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--subway", "--spawn-subway"])).is_ok());
+        // Strictly opt-in: never promoted by `--play`, `--play-look`, or any quality tier.
+        for s in ["subway", "station-textures", "running-escalators", "lift-interior", "well-daylight"] {
+            assert!(!play_look_switches().iter().any(|f| f.contains(s)), "{s} must not be part of play_look_defaults");
+        }
+        for line in [&["--play"][..], &["--play", "--bench"], &["--play", "--quality", "low"], &["--play", "--quality", "medium"], &["--play", "--quality", "high"], &["--play", "--quality", "hyper"]] {
+            assert!(parse_full(&raw(line)).is_ok(), "{line:?}");
+            let f = crate::SubwayFlags::from_args(&raw(line));
+            assert!(!f.subway && !f.subway_art, "{line:?} must leave subway & subway_art off");
+        }
+        assert!(!eo_landmarks::features::subway() && !eo_landmarks::features::subway_art());
+    }
+
+    #[test]
+    fn embarcadero_spawn_flag_is_opt_in_and_keeps_default_downtown_spawn() {
+        // Omitting spawn flags leaves default downtown spawn untouched, even with `--subway --subway-art`.
+        for line in [&["--play"][..], &["--play", "--subway"], &["--play", "--subway", "--subway-art"]] {
+            let (_, o, _) = parse_full(&raw(line)).unwrap();
+            assert!(!o.subway_spawn && o.spawn.is_none(), "{line:?}");
+        }
+        assert!(parse_full(&raw(&["--play", "--subway", "--embarcadero"])).unwrap().1.subway_spawn);
+        assert!(parse_full(&raw(&["--play", "--subway", "--spawn-subway"])).unwrap().1.subway_spawn);
+        assert!(!parse_full(&raw(&["--play", "--embarcadero", "--no-embarcadero"])).unwrap().1.subway_spawn);
+        assert!(!parse_full(&raw(&["--play", "--spawn-subway", "--no-spawn-subway"])).unwrap().1.subway_spawn);
+        assert_eq!(parse_full(&raw(&["--play", "--spawn", "1988.5,-1636.0"])).unwrap().1.spawn, Some([1988.5, -1636.0, 0.0]));
+        assert_eq!(parse_full(&raw(&["--play", "--spawn", "1988.5,-1636.0,2.1"])).unwrap().1.spawn, Some([1988.5, -1636.0, 2.1]));
+        assert!(parse_full(&raw(&["--play", "--spawn", "1988.5"])).is_err());
+        assert!(parse_full(&raw(&["--play", "--spawn", "1,2,3,4"])).is_err());
+    }
+
+    /// End-to-end physics check on Embarcadero Station: stairwell openings cut the collision
+    /// ground, walking from `embarcadero_spawn` descends onto the concourse (entering the
+    /// underground eye-camera region), street-well escalators carry a standing player up, and
+    /// Embarcadero's elevator boards and rides between levels.
+    #[test]
+    fn embarcadero_subway_play_collision_escalators_and_elevator_work() {
+        let paths = eo_data::DataPaths::discover().expect("city data");
+        let elevation = Arc::new(eo_data::ElevationGrid::load(&paths).expect("elevation"));
+        let city = eo_data::City::load(&paths).expect("city");
+        let lift_const = eo_assets::placement::PlacementConstants::load().expect("placement").construction_lift_m;
+
+        let dims = eo_landmarks::subway::dimensions().expect("subway dims");
+        let station = eo_landmarks::subway::station(crate::station::STATION).expect("Embarcadero station");
+        let built = eo_landmarks::subway_deck::build(station, dims, &|x, z| elevation.sample(x, z).unwrap_or(0.0)).expect("Embarcadero deck");
+        let (spawn_feet, spawn_yaw) = embarcadero_spawn(&elevation).expect("Embarcadero spawn");
+
+        let concourse_y = built.level_y[&-1];
+        assert!(!built.openings.is_empty(), "Embarcadero must open street stairwells");
+        assert!(!built.deck.conveyors.is_empty(), "Embarcadero must expose running escalator conveyors");
+        assert!(!built.deck.lifts.is_empty(), "Embarcadero must expose station elevator lifts");
+
+        // Build CollisionWorld directly from Embarcadero's AccessSet without mutating global SUBWAY state.
+        let decks = eo_net::game::decks_of(&eo_landmarks::access::AccessSet { decks: vec![built.deck.clone()] });
+        let ground: Arc<dyn GroundProvider> = Arc::new(ElevationGround(elevation.clone()));
+        let buildings = Arc::new(BuildingSet::from_city(&city, lift_const).with_decks(decks));
+        let mut cw = CollisionWorld::new(ground, buildings, 1);
+        cw.load_blocking(spawn_feet, pworld::LOAD_RADIUS_M);
+
+        // 1. Every stairwell opening cuts the collision heightfield so a downward ray reaches the flight below street level.
+        let well = built
+            .wells
+            .iter()
+            .min_by(|a, b| {
+                let d = |w: &eo_landmarks::subway_well::Well| (w.p[0] - built.deck.deck_camera.0[0]).hypot(w.p[1] - built.deck.deck_camera.0[2]);
+                d(a).total_cmp(&d(b))
+            })
+            .unwrap();
+        let mid_s = (well.s_top + well.s_foot) * 0.5;
+        let [ox, oz] = well.xz(mid_s.min(well.open - 0.5), well.half * 0.5);
+        let hit = cw
+            .raycast(DVec3::new(ox, well.top_y + 1.0, oz), DVec3::NEG_Y, 20.0, pworld::layer::WORLD | pworld::layer::STREET, None)
+            .expect("ray down the stairwell must hit the flight");
+        assert!(hit.point.y < well.top_y - 0.5, "stairwell opening must cut collision ground (hit y={:.2}, street y={:.2})", hit.point.y, well.top_y);
+
+        // 2. Spawning at `embarcadero_spawn` and walking straight forward enters the stairwell and reaches the concourse.
+        let mut p = Player::new(DVec3::new(spawn_feet.x, cw.arrival_y(spawn_feet.x, spawn_feet.z), spawn_feet.z), spawn_yaw);
+        for _ in 0..30 {
+            p.fixed_step(&mut cw, &StepInput::default());
+        }
+        let mut entered_underground = false;
+        let mut min_y = p.character.feet().y;
+        for _ in 0..1200 {
+            p.fixed_step(&mut cw, &StepInput { move_y: 1.0, ..Default::default() });
+            let f = p.character.feet();
+            min_y = min_y.min(f.y);
+            if cw.is_underground(f.x, f.z, f.y) {
+                entered_underground = true;
+            }
+            assert!(f.y > concourse_y - 0.5, "player fell below concourse floor: {f:?} (concourse_y={concourse_y:.2})");
+            if (f.y - concourse_y).abs() < 0.25 {
+                break;
+            }
+        }
+        let f = p.character.feet();
+        assert!(entered_underground, "walking down from embarcadero_spawn must enter cw.is_underground");
+        assert!((f.y - concourse_y).abs() < 0.35, "walking down from embarcadero_spawn should reach concourse y={concourse_y:.2}, got {f:?} (min_y={min_y:.2})");
+
+        // 3. Standing still on a real Embarcadero street-well escalator conveyor carries the player up toward the street.
+        let conv = built.deck.conveyors.first().expect("street-well escalator conveyor");
+        let mid_esc_s = (conv.s_top + conv.s_foot) * 0.5;
+        let esc_x = conv.p[0] + conv.u[0] * mid_esc_s - conv.u[1] * conv.x;
+        let esc_z = conv.p[1] + conv.u[1] * mid_esc_s + conv.u[0] * conv.x;
+        let esc_y = (conv.top_y - (mid_esc_s - conv.s_top).max(0.0) * conv.tan).max(conv.floor_y);
+        let mut rider = Player::new(DVec3::new(esc_x, esc_y + 0.05, esc_z), 0.0);
+        cw.load_blocking(rider.character.feet(), pworld::LOAD_RADIUS_M);
+        for _ in 0..20 {
+            rider.fixed_step(&mut cw, &StepInput::default());
+        }
+        let y_before = rider.character.feet().y;
+        for _ in 0..240 {
+            rider.fixed_step(&mut cw, &StepInput::default());
+        }
+        let y_after = rider.character.feet().y;
+        assert!(y_after - y_before > 0.7, "Embarcadero escalator must carry a standing player upward (before={y_before:.2}, after={y_after:.2})");
+
+        // 4. Standing at an Embarcadero elevator stop prompts and rides the elevator to the destination floor.
+        let lift = cw.buildings.decks.lifts.first().expect("Embarcadero lift").clone();
+        cw.load_blocking(lift.bottom, pworld::LOAD_RADIUS_M);
+        let mut lifter = Player::new(lift.bottom + DVec3::Y * 0.05, lift.bottom_yaw);
+        for _ in 0..20 {
+            lifter.fixed_step(&mut cw, &StepInput::default());
+        }
+        assert!(lifter.lift_prompt(&cw).is_some(), "standing at Embarcadero lift stop must offer lift_prompt");
+        lifter.fixed_step(&mut cw, &StepInput { interact: true, ..Default::default() });
+        assert!(lifter.lift.is_some(), "pressing E at Embarcadero lift stop must start a lift ride");
+        assert!(lifter.lift_car(&cw).is_some(), "active lift ride must publish lift_car pose");
+        for _ in 0..2400 {
+            lifter.fixed_step(&mut cw, &StepInput::default());
+            if lifter.lift.is_none() {
+                break;
+            }
+        }
+        assert!(lifter.lift.is_none(), "Embarcadero lift ride should complete");
+        assert!((lifter.character.feet().y - lift.top.y).abs() < 0.35, "lift should deliver player to top stop y={:.2}, got {:.2}", lift.top.y, lifter.character.feet().y);
     }
 }
