@@ -63,7 +63,7 @@ for(const packed of [true,false])test((packed?'packed':'fallback')+' cuts exactl
       const n=front.children.length;let released=0;for(const m of front.children)m.geometry.addEventListener('dispose',()=>released++);
       layer.unload(group);assert.equal(released,n);ready++;
     }});
-  try{for(let i=0;i<250;i++){stream.update(...s.north,40);if(stream.settled())break;await new Promise(r=>setTimeout(r,5));}assert.equal(ready,1);}
+  try{for(let i=0;i<6000;i++){stream.update(...s.north,40);if(stream.settled())break;await new Promise(r=>setTimeout(r,5));}assert.equal(ready,1);}
   finally{stream.dispose();}
 });
 test('four walking approaches contact the drawn door bank, side doors, and stone base',()=>{

@@ -48,8 +48,17 @@ test('the larger tank holds five pips; the drift refill pays a quarter more', ()
   assert.equal(pipsReady(rc.boost), 5);
   const plain = { ...createRaceCar(0) };
   assert.equal(gainBoost(plain.boost, 200, 'cell').units, BOOST.max);
-  assert.ok(all.driftReward && base.driftReward);
-  assert.equal(up.driftGainScale, 1.25);
+  // (one second of a held drift, driven through the race car: the upgraded meter gets 1.25 x the units)
+  const filled = (tune) => {
+    let c = createRaceCar(0);
+    const sliding = { speed: 22 * Math.cos(.49), lateral: -22 * Math.sin(.49), heading: 0, sinceContact: 600 };
+    for (let i = 0; i < 60; i++) c = stepRaceCar(c, tune, { drift: true, boost: false, steer: i < 3 ? 1 : 0, throttle: 1, brake: 0 }, sliding, 1 / 60).raceCar;
+    assert.equal(c.drift.phase, 'drift');
+    return c.boost.units;
+  };
+  const plainUnits = filled(stock), moreUnits = filled(upgradedTune(stock, ['drift-refill']));
+  assert.ok(plainUnits > 5 && plainUnits < BOOST.max, 'a drift fills the stock meter: ' + plainUnits);
+  assert.ok(Math.abs(moreUnits / plainUnits - 1.25) < 1e-9, moreUnits + ' / ' + plainUnits);
 });
 
 test('a board run (?board=1, or a daily shift that says so) races the stock car', () => {

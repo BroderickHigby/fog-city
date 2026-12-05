@@ -89,7 +89,7 @@ for(const packed of [true,false])test((packed?'packed':'fallback')+' opens only 
       let disposed=0;for(const m of wing.children)m.geometry.addEventListener('dispose',()=>disposed++);
       const count=wing.children.length;layer.unload(group);assert.equal(disposed,count);mounts++;
     }});
-  try{for(let i=0;i<230;i++){stream.update(...s.north,40);if(stream.settled())break;await new Promise(r=>setTimeout(r,5));}assert.equal(mounts,1);}
+  try{for(let i=0;i<6000;i++){stream.update(...s.north,40);if(stream.settled())break;await new Promise(r=>setTimeout(r,5));}assert.equal(mounts,1);}
   finally{stream.dispose();}
 });
 

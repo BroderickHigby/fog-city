@@ -65,8 +65,15 @@ test('the tyre is a disc: it meets a step with its front and rolls round the edg
   assert.ok(touch[0] > 0 && touch[0] < 0.1 && Math.abs(touch[3] - 0.23) < 0.012, String(touch));
   // (the same both ways: rolling off a step the hub comes down round the edge)
   assert.equal(tyreSupport(step, 0, -10 + 0.2, 0, 1), touch[1]);
-  // A ramp loses no energy to a strike; a steep edge does, a share that falls with speed.
-  assert.equal(edgeLoss(10, 0.01, 0.17, DT) - edgeLoss(10, 0.01, 0.17, DT), 0);
+  // A ramp loses no energy to a strike: only the lift, whatever its length. The same rise met as a steep
+  // edge costs more; a steep edge loses a share that falls with speed.
+  const ramp = edgeLoss(10, 0.01, 0.17, DT);
+  assert.ok(Math.abs(ramp - (10 - Math.sqrt(10 * 10 - 2 * KERB.liftShare * 9.81 * 0.01))) < 1e-12, 'the energy to lift one corner 1 cm: ' + ramp);
+  assert.equal(edgeLoss(10, 0.01, 0.1, DT), ramp, 'a shorter gentle ramp of the same rise');
+  assert.ok(edgeLoss(10, 0.01, 0.005, DT) > ramp * 1.5, 'the same rise as an edge strikes');
+  assert.equal(edgeLoss(10, 0, 0.17, DT), 0, 'no rise, no loss');
+  assert.equal(edgeLoss(0, 0.1, 0.1, DT), 0, 'not moving into the face, no loss');
+  assert.equal(edgeLoss(-3, 0.1, 0.1, DT), 0);
   assert.ok(edgeLoss(10, 0.002, 0.17, DT) < 0.002 * 10);
   assert.ok(edgeLoss(5, 0.1, 0.1, DT) / 5 > edgeLoss(30, 0.1, 0.6, DT) / 30);
 });

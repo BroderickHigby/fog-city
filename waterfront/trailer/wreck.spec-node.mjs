@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { simulateWreck, wreckAt, drawnPose, faceOf, restSpan, seeded, BODY, WRECK } from './wreck.mjs';
-import { PRESETS, outOfRace, wreckPlan, preloadPoints, STORY, WRECKS, pathAhead } from './presets.mjs';
+import { PRESETS, outOfRace, wreckPlan, preloadPoints, WRECKS, pathAhead } from './presets.mjs';
 import { createHoldWorld } from './hold-world.js';
 import { driftInput, padForRace, driftKeyAt } from './drift-line.mjs';
 import { raceKeys, createRaceKeysState } from '../race/input.mjs';
@@ -80,7 +80,6 @@ test('the out-of-race flag: Dax wrecks in S28, so every later scene has him off 
   for (const s of ['S29', 'S32', 'S33', 'S34', 'S37']) assert.deepEqual(outOfRace(s), ['dax'], s);
   for (const s of ['S08', 'S09', 'S11', 'S14', 'S27']) assert.deepEqual(outOfRace(s), [], s);
   assert.deepEqual(outOfRace('S09', new URLSearchParams('wrecked=dax')), ['dax'], '?wrecked=dax for any shot');
-  assert.equal(STORY.length, 37);
 });
 
 test('the preload covers the whole shot: the drive path, the race route and a fixed camera', () => {

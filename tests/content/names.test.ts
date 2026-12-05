@@ -235,16 +235,14 @@ describe("prng", () => {
     expect(hashString("foobar")).toBe(0xbf9cf968);
   });
 
+  // The contract every seeded generator stands on: the same seed gives the same 32-bit stream in
+  // every JS engine and every build. Literal values on purpose (not a snapshot `-u` can rewrite):
+  // changing them reseeds every generated name, billboard and kit.
   it("matches a pinned sequence (engines must agree)", () => {
     const r = makePrng(12345);
-    expect(Array.from({ length: 5 }, () => r.nextU32())).toMatchInlineSnapshot(`
-      [
-        2977242774,
-        3666342370,
-        284612288,
-        1272139869,
-        3250622756,
-      ]
-    `);
+    expect(Array.from({ length: 5 }, () => r.nextU32())).toEqual([2977242774, 3666342370, 284612288, 1272139869, 3250622756]);
+    // A string seed is hashed first, so it is the same stream as its FNV-1a number.
+    const byName = makePrng("foobar"), byHash = makePrng(0xbf9cf968);
+    expect(Array.from({ length: 5 }, () => byName.nextU32())).toEqual(Array.from({ length: 5 }, () => byHash.nextU32()));
   });
 });
