@@ -1307,7 +1307,7 @@ impl AgentRuntime {
 
     /// (Re)build the simulation around `focus` at a population density.
     pub fn restart_sim(&mut self, world: &World, focus: [f64; 3], density: u32) {
-        self.sim = None;
+        retire_sim(self.sim.take());
         self.feed = None;
         self.feed_failed = false;
         self.last = None;
@@ -2167,7 +2167,7 @@ impl AgentRuntime {
                     self.cut_rx = None;
                     if !stale {
                         if let Some(src) = self.source.clone() {
-                            self.sim = Some(start_async(w, src, self.life_shared.clone(), self.opts.npc.vehicles));
+                            retire_sim(self.sim.replace(start_async(w, src, self.life_shared.clone(), self.opts.npc.vehicles)));
                             self.last_steps = 0;
                             self.cut_post = Some(0); // the next post is the cut's first frame
                             self.cuts += 1;
@@ -2611,6 +2611,17 @@ fn build_sim_with(source: &eo_sim::native::NativeSource, focus: [f64; 3], densit
 /// The simulation on its own thread, streaming the network round its focus;
 /// (`--npc-life`) handing the residents the rain, the player's feet and, with
 /// their cars (`ingest_props_stalls`), the props' kerb stalls as the focus moves.
+/// A replaced simulation stops and is freed off the render thread: its drop waits
+/// for the step in flight and then frees the whole world (a crowd cut's swap held
+/// a frame 373 ms). Nothing reads it again, so the frames are the same.
+fn retire_sim(old: Option<AsyncSim>) {
+    if let Some(old) = old {
+        if let Err(e) = std::thread::Builder::new().name("eo-agents-retire".into()).spawn(move || drop(old)) {
+            eprintln!("agents: retiring the old simulation on this thread ({e})");
+        }
+    }
+}
+
 fn start_async(w: SimWorld, src: Arc<eo_sim::native::NativeSource>, life_shared: Arc<LifeShared>, ingest_props_stalls: bool) -> AsyncSim {
     let mut last = [f64::NAN; 2];
     let life_on = w.regions.first().is_some_and(|r| r.life.is_some());
