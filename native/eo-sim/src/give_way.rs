@@ -15,8 +15,12 @@
 //!     field is past; a car on a side street whose lane ends in it holds at
 //!     its line, as at a red light, while it can still stop there. The racers
 //!     are obstacles the traffic gives way to, as it does to the player's car
-//!     (the browser game's `yieldToRacers`). Traffic outside the zone runs
-//!     as before.
+//!     (the browser game's `yieldToRacers`). A car whose pull-over cannot take
+//!     it out of its lane (no shoulder: [`clears_lane`]) would stand in a
+//!     racer's path, and the racer would push it along: it leaves the course
+//!     instead ([`GiveWay::send_off`]), to a free slot off it as at the start,
+//!     or drives on as before when there is none. Traffic outside the zone
+//!     runs as before.
 //!   * the start ([`GiveWay::clear_for_race`]): at the green light the city
 //!     cars on the grid and the first stretch of the course leave the street
 //!     (the browser game's `leavesForRace`, its `gridBack` and `clearAfter`),
@@ -64,6 +68,9 @@ pub const ZONE_DISCS: usize = 64;
 pub const MAX_RACERS: usize = 8;
 /// A side-street car holds at its line when its lane ends in the zone this near (m).
 pub const JUNCTION_HOLD_M: f64 = 45.0;
+/// A car giving way for the race stands only when its pull-over takes it out
+/// of its lane, but for this much (m): else it would stand in a racer's path.
+pub const CLEAR_LANE_SLACK_M: f64 = 0.3;
 /// At the start the street is cleared from this far behind the line (m; the browser game's `gridBack`).
 pub const GRID_BACK_M: f64 = 60.0;
 /// ... to this far past it (m; `clearAfter`).
@@ -179,6 +186,8 @@ pub struct GiveWayStats {
     pub released: u64,
     /// Cars that left the street at a race's start.
     pub race_cleared: u64,
+    /// Cars in the zone that left the course: they could not pull out of their lane.
+    pub left_course: u64,
 }
 
 /// The give-way rules of one region (default: nothing on).
@@ -186,6 +195,10 @@ pub struct GiveWayStats {
 pub struct GiveWay {
     zone: Option<RaceZone>,
     held: Vec<Held>,
+    /// Cars that could not pull out of their lane and found no free slot this race: they drive on as before (to the race's end).
+    through: Vec<u32>,
+    /// Cars that cannot pull out of their lane: they leave the course at the next [`GiveWay::send_off`].
+    leaving: Vec<u32>,
     /// A race just ended: the next step lets its line holds go.
     lines_held: bool,
     pub stats: GiveWayStats,
@@ -194,6 +207,12 @@ pub struct GiveWay {
 #[inline]
 fn wrap(a: f64) -> f64 {
     a.sin().atan2(a.cos())
+}
+
+/// Does a car `wid` wide, pulled `room` toward the kerb, leave a lane
+/// `lane_wid` wide (all but [`CLEAR_LANE_SLACK_M`])?
+pub fn clears_lane(lane_wid: f64, room: f64, wid: f64) -> bool {
+    room - wid * 0.5 >= lane_wid * 0.5 - CLEAR_LANE_SLACK_M
 }
 
 /// Along and across (left +) of a point from a pose facing `yaw` (forward = (sin, cos)).
@@ -263,6 +282,8 @@ impl GiveWay {
         seed_int: u32,
         time: f64,
     ) -> usize {
+        // a new race (a rematch comes with no race end between): no car drives on from the last one
+        self.through.clear();
         let inside = |x: f64, z: f64| zone.heading_at(x, z).is_some();
         let land = |b: TrafficObstacle| !inside(b.pos[0], b.pos[1]) && landing_clear(b);
         let ctx = StepCtx { net, time, seed_int, homing_focus: None, visible: &|_, _| false, landing_clear: &land };
@@ -282,8 +303,45 @@ impl GiveWay {
         left
     }
 
+    /// The cars that cannot pull out of their lane leave the course (a free
+    /// slot off it, as at the start); one with no free slot drives on as before.
+    pub fn send_off(
+        &mut self,
+        net: &Network,
+        fleet: &mut Fleet,
+        landing_clear: &dyn Fn(TrafficObstacle) -> bool,
+        rng: &mut Mulberry32,
+        seed_int: u32,
+        time: f64,
+    ) -> usize {
+        let Some(zone) = self.zone else {
+            self.leaving.clear();
+            return 0;
+        };
+        let inside = |x: f64, z: f64| zone.heading_at(x, z).is_some();
+        let land = |b: TrafficObstacle| !inside(b.pos[0], b.pos[1]) && landing_clear(b);
+        let ctx = StepCtx { net, time, seed_int, homing_focus: None, visible: &|_, _| false, landing_clear: &land };
+        let mut left = 0;
+        for id in std::mem::take(&mut self.leaving) {
+            let Some(i) = fleet.cars.iter().position(|c| c.id == id) else { continue };
+            if fleet.respawn(&ctx, i, rng) {
+                fleet.write_pose(net, i);
+                self.held.retain(|h| h.id != id);
+                left += 1;
+            } else {
+                self.through.push(id);
+            }
+        }
+        self.stats.left_course += left as u64;
+        left
+    }
+
     pub fn set_zone(&mut self, zone: Option<RaceZone>) {
         self.lines_held |= self.zone.is_some() && zone.is_none();
+        if zone.is_none() {
+            self.through.clear();
+            self.leaving.clear();
+        }
         self.zone = zone;
     }
 
@@ -311,8 +369,25 @@ impl GiveWay {
                     continue;
                 }
                 let (x, z, yaw) = (fleet.x[i], fleet.z[i], fleet.yaw[i]);
-                let in_zone = zone.heading_at(x, z).filter(|h| wrap(yaw - h).cos() >= ALIGN_COS);
+                let mut in_zone = zone.heading_at(x, z).filter(|h| wrap(yaw - h).cos() >= ALIGN_COS);
                 let id = c.id;
+                // a car that cannot pull out of its lane would stand in a racer's path
+                // (the racer pushes it along): it leaves the course, as at the start,
+                // or drives on as before when there is no free slot
+                if in_zone.is_some() && !c.cornering() && !self.held.iter().any(|h| h.id == id) {
+                    let lane = &net.lanes[c.lane as usize];
+                    let toward = -net.driving_side.curb_side_sign();
+                    let room = EmergencyDirector::max_safe_pullover_m(lane, c.wid, toward > 0.0);
+                    if !clears_lane(lane.width, room, c.wid) {
+                        if !self.through.contains(&id) && !self.leaving.contains(&id) {
+                            self.leaving.push(id);
+                        }
+                        in_zone = None;
+                    }
+                }
+                if self.through.contains(&id) {
+                    in_zone = None;
+                }
                 let held = self.held.iter().position(|h| h.id == id);
                 if in_zone.is_some() && !c.cornering() {
                     match held {
@@ -455,7 +530,7 @@ mod tests {
     use crate::consts::FIXED_STEP_S;
     use crate::geom::{LaneRole, P2};
     use crate::grid::Grid;
-    use crate::network::{ControlKind, LaneBuild, NetworkBuild, TileKey};
+    use crate::network::{ControlKind, LaneBuild, NetworkBuild, RuntimeShoulder, TileKey};
     use crate::rng::Mulberry32;
     use crate::standards::{SignalTiming, Standards, StreetDims};
     use crate::vehicles::StepCtx;
@@ -521,6 +596,7 @@ mod tests {
             if gw.active() {
                 gw.sense(net, fleet);
                 gw.apply(net, fleet, honker, FIXED_STEP_S);
+                gw.send_off(net, fleet, &|_| true, &mut rng, 7, 0.0);
             }
             fleet.act(&ctx, FIXED_STEP_S, &mut rng, k as u64);
         }
@@ -652,7 +728,12 @@ mod tests {
 
     #[test]
     fn a_car_on_the_course_ahead_of_the_field_pulls_over_and_drives_on_once_the_field_is_past() {
-        let net = street();
+        // the eastbound lane has a paved shoulder (a lane wide) to pull out to
+        let mut net = street();
+        let east = net.lane_by_key("east").unwrap() as usize;
+        let w = net.lanes[east].width;
+        let kerb_left = -net.driving_side.curb_side_sign() > 0.0; // (as the pull-over reads it)
+        net.lanes[east].shoulder = Some(RuntimeShoulder { curb_side: if kerb_left { -1 } else { 1 }, offset_m: w, width_m: w, level: 0 });
         let mut fleet = Fleet::default();
         let ahead = car(&net, &mut fleet, "east", 360.0, 10.0); // x = 60
         let oncoming = car(&net, &mut fleet, "west", 200.0, 10.0); // x = 100, the other way
@@ -671,13 +752,62 @@ mod tests {
         let x = fleet.x[ahead];
         let racer = Racer { x: (x + 60.0) as f32, ..racer };
         gw.set_zone(Some(straight_zone(x + 12.0, x + 200.0, &|_| 8.0, &[racer])));
+        let out = fleet.cars[ahead].lateral_offset.abs();
         run(&net, &mut fleet, &mut gw, None, (1.0 / FIXED_STEP_S) as usize);
         assert_eq!(gw.giving_way(fleet.cars[ahead].id), None);
-        assert!(fleet.cars[ahead].lateral_offset == 0.0 && fleet.spd[ahead] > 0.5, "it drives on: {} m/s", fleet.spd[ahead]);
+        assert!(fleet.cars[ahead].lateral_offset.abs() < out && fleet.spd[ahead] > 0.5, "it moves back and drives on: {} m/s", fleet.spd[ahead]);
         // the race over: every car runs as before
         gw.set_zone(None);
-        run(&net, &mut fleet, &mut gw, None, 60);
-        assert!(!gw.active() && fleet.cars.iter().all(|c| !c.giving_way && !c.hold_line));
+        run(&net, &mut fleet, &mut gw, None, (4.0 / FIXED_STEP_S) as usize); // (back from the shoulder at the pull rate)
+        assert!(!gw.active() && fleet.cars.iter().all(|c| !c.giving_way && !c.hold_line && c.lateral_offset == 0.0));
+    }
+
+    #[test]
+    fn a_car_ahead_of_the_field_that_cannot_pull_out_of_its_lane_leaves_the_course() {
+        // no shoulder: pulled to the kerb, it would still stand in the lane, in a racer's path
+        // (a block's ring of streets: a car lands only on a lane that leads on)
+        let net = network(&[
+            ("east", vec![[-300.0, 0.0], [300.0, 0.0]], 12.0),
+            ("south", vec![[300.0, 0.0], [300.0, 600.0]], 12.0),
+            ("west", vec![[300.0, 600.0], [-300.0, 600.0]], 12.0),
+            ("north", vec![[-300.0, 600.0], [-300.0, 0.0]], 12.0),
+        ]);
+        let mut fleet = Fleet::default();
+        let i = car(&net, &mut fleet, "east", 360.0, 10.0); // x = 60
+        let id = fleet.cars[i].id;
+        let racer = Racer { x: 0.0, z: 1.5, yaw: EAST as f32, len: 4.6, wid: 1.9 };
+        let mut gw = GiveWay::default();
+        gw.set_zone(Some(straight_zone(-RACE_BEHIND_M, RACE_AHEAD_M, &|_| 8.0, &[racer])));
+        run(&net, &mut fleet, &mut gw, None, 1);
+        let i = fleet.cars.iter().position(|c| c.id == id).unwrap();
+        assert!(!zone_holds(&gw, &fleet, i), "it left the course: ({}, {})", fleet.x[i], fleet.z[i]);
+        assert_eq!(gw.giving_way(id), None, "it does not stand");
+        assert_eq!(gw.stats.left_course, 1);
+        assert_eq!(gw.stats.race_yields, 0);
+    }
+
+    #[test]
+    fn with_no_free_slot_it_drives_on_as_before_and_does_not_stand_that_race() {
+        let net = street();
+        let mut fleet = Fleet::default();
+        let i = car(&net, &mut fleet, "east", 360.0, 10.0);
+        let racer = Racer { x: 0.0, z: 1.5, yaw: EAST as f32, len: 4.6, wid: 1.9 };
+        let mut gw = GiveWay::default();
+        gw.set_zone(Some(straight_zone(-RACE_BEHIND_M, RACE_AHEAD_M, &|_| 8.0, &[racer])));
+        let (x0, mut rng) = (fleet.x[i], Mulberry32::new(7));
+        gw.apply(&net, &mut fleet, None, FIXED_STEP_S);
+        assert_eq!(gw.send_off(&net, &mut fleet, &|_| false, &mut rng, 7, 0.0), 0);
+        assert_eq!(fleet.x[i], x0, "it stays where it is");
+        run(&net, &mut fleet, &mut gw, None, (4.0 / FIXED_STEP_S) as usize);
+        assert!(zone_holds(&gw, &fleet, i) && gw.giving_way(fleet.cars[i].id).is_none());
+        assert!(fleet.spd[i] > 5.0, "it drives on: {} m/s", fleet.spd[i]);
+        // the next race starts afresh
+        gw.set_zone(None);
+        assert!(gw.through.is_empty());
+    }
+
+    fn zone_holds(gw: &GiveWay, fleet: &Fleet, i: usize) -> bool {
+        gw.zone().is_some_and(|z| z.heading_at(fleet.x[i], fleet.z[i]).is_some())
     }
 
     #[test]

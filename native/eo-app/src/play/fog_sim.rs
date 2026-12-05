@@ -808,6 +808,11 @@ fn race(sim: &mut Sim) -> Result<()> {
         {
             let i = &sim.last_input;
             sim.note(&format!("race: at ({:.0}, {:.0}) {:.1} m/s, course {:.0} m, back in {:?}, no headway {stuck:.1} s, input throttle {:.2} brake {:.2} steer {:.2}, wheels down {}", c.x, c.z, c.speed, pilot.s, h.rejoin_in, i.throttle, i.brake, i.steer, c.wheels));
+            let field = {
+                let g = shared.lock().unwrap_or_else(|e| e.into_inner());
+                g.session.rivals.iter().map(|r| format!("{:.0}{}{}", r.driver.s, if r.ghost { "g" } else { "" }, r.car.map_or(String::new(), |c| format!("@{:.0}", c.speed)))).collect::<Vec<_>>().join(" ")
+            };
+            sim.note(&format!("race: the field's course metres (g: coasting off the streamed area, @ m/s), Dax first: {field}"));
             if c.speed.abs() < 0.3 && stuck > 1.0 && !sim.shots.iter().any(|s| s.contains("race-stuck")) {
                 sim.render(None)?;
                 sim.shot("race-stuck")?;
@@ -858,6 +863,15 @@ fn race(sim: &mut Sim) -> Result<()> {
     sim.shot("result-card")?;
     let h = hud();
     sim.note(&format!("result {:?}, bank {} cents, puts back (G) {puts_back}", h.result, h.bank_cents));
+    {
+        let g = shared.lock().unwrap_or_else(|e| e.into_inner());
+        let start = i64::from(g.session.rules.start_tick);
+        let t = |at: Option<i64>| at.map_or("-".to_string(), |a| format!("{:.1} s", (a - start) as f64 / eo_race::HZ as f64));
+        let line = g.session.rivals.iter().map(|r| t(r.crossed_at)).collect::<Vec<_>>().join(", ");
+        let me = t(g.session.player.crossed_at);
+        drop(g);
+        sim.note(&format!("over the line: the player {me}; the rivals, Dax first: {line}"));
+    }
     let Some(r) = h.result else {
         sim.check("the race ends with a result card", false, format!("phase {:?} at {:.0} s race time", h.phase, h.clock));
         return Ok(());
@@ -1699,8 +1713,9 @@ fn solids(sim: &mut Sim) -> Result<()> {
 /// One race of the ghost eval, from the honk at Dax (or the rematch honk) to
 /// the result card, or to `max_s` seconds of race time. `each(sim, ticks)`
 /// after every step from Go (`ticks`: fixed ticks since Go, the eval's own
-/// count). Returns the race time when the player crossed the line.
-fn ghost_race(sim: &mut Sim, cruise: f64, max_s: f64, each: &mut dyn FnMut(&mut Sim, i64) -> Result<()>) -> Result<Option<f64>> {
+/// count). Returns the race time when the player crossed the line, and the
+/// longest the player's car stood behind a city car while racing (s).
+fn ghost_race(sim: &mut Sim, cruise: f64, max_s: f64, each: &mut dyn FnMut(&mut Sim, i64) -> Result<()>) -> Result<(Option<f64>, f64)> {
     use eo_race::rules::Phase;
     let shared = sim.mode::<crate::race::Race>().ok_or_else(|| anyhow!("the race mode is off"))?.sim_shared();
     let (route, finish) = {
@@ -1721,7 +1736,7 @@ fn ghost_race(sim: &mut Sim, cruise: f64, max_s: f64, each: &mut dyn FnMut(&mut 
     }
     let Some(go_tick) = go_tick else {
         sim.check("Go", false, format!("no Go in 40 s: {:?}", phase()));
-        return Ok(None);
+        return Ok((None, 0.0));
     };
     each(sim, 0)?;
     let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
@@ -1730,6 +1745,9 @@ fn ghost_race(sim: &mut Sim, cruise: f64, max_s: f64, each: &mut dyn FnMut(&mut 
     pilot.stop = false;
     pilot.keep_lane = true;
     let (mut stuck, mut anchor, mut backs, mut line) = (0.0, (car.x, car.z), 0usize, None);
+    let (mut slow, mut held, mut held_shots) = (0.0f64, 0.0f64, 0usize);
+    // behind a city car: where the simulation has it, or its body where the physics has it
+    let (mut behind, mut behind_max) = (0.0f64, 0.0f64);
     while ((sim.player.ticks - go_tick) as f64) < max_s / DT {
         let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
         let (mut input, _) = pilot.step(&route, &car);
@@ -1743,6 +1761,85 @@ fn ghost_race(sim: &mut Sim, cruise: f64, max_s: f64, each: &mut dyn FnMut(&mut 
             }
         }
         each(sim, (sim.player.ticks - go_tick) as i64)?;
+        let t = (sim.player.ticks - go_tick) as f64 * DT;
+        if let Some(c) = sim.car() {
+            // slow in the race: what stands in front (the race log reads it)
+            slow = if phase() == Phase::Racing && c.speed.abs() < 2.0 { slow + DT } else { 0.0 };
+            if (sim.player.ticks - go_tick) % ((10.0 / DT) as u64) == 0 || (slow >= 3.0 && slow < 3.0 + DT) {
+                let i = sim.last_input.clone();
+                let (fx, fz) = (c.yaw.sin(), c.yaw.cos());
+                let ahead: Vec<String> = city_cars(sim)
+                    .iter()
+                    .filter_map(|&(id, x, z, v, _)| {
+                        let (dx, dz) = (x - c.x, z - c.z);
+                        let along = dx * fx + dz * fz;
+                        (along > 0.0 && along < 25.0 && (dx * fz - dz * fx).abs() < 4.0).then(|| format!("#{id} {along:.0} m ahead {v:.1} m/s"))
+                    })
+                    .collect();
+                // everything drawn near (the city's cars and people, all regions, at their physical poses; and the race's cars)
+                let mut near: Vec<String> = sim.sh.agents.as_ref().map_or(vec![], |rt| {
+                    rt.snapshot()
+                        .iter()
+                        .filter_map(|a| {
+                            let (dx, dz) = (f64::from(a.pos[0]) - c.x, f64::from(a.pos[2]) - c.z);
+                            (dx.hypot(dz) < 12.0).then(|| format!("drawn {:.1} m ahead {:.1} m across {:.1} m/s", dx * fx + dz * fz, dx * fz - dz * fx, a.speed))
+                        })
+                        .collect()
+                });
+                let regions = sim.sh.agents.as_mut().and_then(|rt| rt.sim.as_mut()).map_or(0, |s| s.latest().regions.len());
+                near.push(format!("{regions} regions"));
+                for v in sim.player.vehicles.iter() {
+                    let d = v.datum(&sim.cw);
+                    let (dx, dz) = (d.x - c.x, d.z - c.z);
+                    if dx.hypot(dz) < 12.0 && dx.hypot(dz) > 0.5 {
+                        near.push(format!("race car {:.1} m ahead {:.1} m across {:.1} m/s", dx * fx + dz * fz, dx * fz - dz * fx, v.forward_speed(&sim.cw)));
+                    }
+                }
+                // a city car's body near, and where the simulation has that car
+                let cars = city_cars(sim);
+                for (id, x, z, v, _) in city_bodies(sim) {
+                    let (dx, dz) = (x - c.x, z - c.z);
+                    if dx.hypot(dz) < 12.0 {
+                        let at = cars.iter().find(|s| u64::from(s.0) == id).map_or("not in the simulation".to_string(), |s| {
+                            let (sx, sz) = (s.1 - c.x, s.2 - c.z);
+                            format!("simulated {:.1} m ahead {:.1} m across {:.1} m/s", sx * fx + sz * fz, sx * fz - sz * fx, s.3)
+                        });
+                        near.push(format!("body #{id} {:.1} m ahead {:.1} m across {v:.1} m/s ({at})", dx * fx + dz * fz, dx * fz - dz * fx));
+                    }
+                }
+                sim.note(&format!(
+                    "race {t:.0} s: at ({:.0}, {:.0}) {:.1} m/s, course {:.0} m, {:?}, slow {slow:.1} s, input throttle {:.2} brake {:.2} steer {:.2}, city cars ahead in 25 m: [{}]; near: [{}]",
+                    c.x,
+                    c.z,
+                    c.speed,
+                    pilot.s,
+                    phase(),
+                    i.throttle,
+                    i.brake,
+                    i.steer,
+                    ahead.join(", "),
+                    near.join("; ")
+                ));
+                if slow >= 3.0 && held_shots < 2 {
+                    held_shots += 1;
+                    sim.render(None)?;
+                    sim.shot(&format!("held-at-{:.0}m", pilot.s))?;
+                }
+            }
+            held += if slow > 0.0 { DT } else { 0.0 };
+            let blocked = phase() == Phase::Racing && c.speed.abs() < 3.0 && {
+                let (fx, fz) = (c.yaw.sin(), c.yaw.cos());
+                let mut cars: Vec<(f64, f64)> = city_cars(sim).iter().map(|b| (b.1, b.2)).collect();
+                cars.extend(city_bodies(sim).iter().filter(|b| !parked_body(b.0)).map(|b| (b.1, b.2)));
+                cars.iter().any(|&(x, z)| {
+                    let (dx, dz) = (x - c.x, z - c.z);
+                    let along = dx * fx + dz * fz;
+                    along > 1.0 && along < 14.0 && (dx * fz - dz * fx).abs() < 2.2
+                })
+            };
+            behind = if blocked { behind + DT } else { 0.0 };
+            behind_max = behind_max.max(behind);
+        }
         let here = sim.car().map_or((0.0, 0.0), |c| (c.x, c.z));
         if phase() != Phase::Racing || (here.0 - anchor.0).hypot(here.1 - anchor.1) > 3.0 {
             anchor = here;
@@ -1764,8 +1861,14 @@ fn ghost_race(sim: &mut Sim, cruise: f64, max_s: f64, each: &mut dyn FnMut(&mut 
             break;
         }
     }
-    Ok(line)
+    sim.note(&format!("race over: line {line:?}, under 2 m/s for {held:.1} s of racing, longest behind a city car {behind_max:.1} s, puts back (G) {backs}"));
+    Ok((line, behind_max))
 }
+
+/// With race traffic on, the player's car stands behind a city car (where the
+/// simulation has it, or its body pushed along) at most this long in a race (s):
+/// a red light, not a car that stands in the racer's way for minutes.
+const GHOST_HELD_MAX_S: f64 = 30.0;
 
 fn ghost(sim: &mut Sim) -> Result<()> {
     use crate::ghost::Ghosts;
@@ -1809,7 +1912,7 @@ fn ghost(sim: &mut Sim) -> Result<()> {
     let mut trace: Vec<(i64, f64, f64)> = Vec::with_capacity(20_000);
     let mut ghost_seen_1 = false;
     let mut new_best_seen = false;
-    let line1 = ghost_race(sim, 21.0, 420.0, &mut |sim, t| {
+    let (line1, behind1) = ghost_race(sim, 21.0, 420.0, &mut |sim, t| {
         if let Some(c) = sim.car() {
             trace.push((t, c.x, c.z));
         }
@@ -1846,7 +1949,7 @@ fn ghost(sim: &mut Sim) -> Result<()> {
     let mut compared: Vec<String> = vec![];
     let (mut worst, mut ticks_ok, mut gap_seen, mut drawn_shot, mut more_cars) = (0.0f64, true, false, false, 0usize);
     let mut line_text = None;
-    let line2 = ghost_race(sim, 17.0, t1 + 120.0, &mut |sim, t| {
+    let (line2, behind2) = ghost_race(sim, 17.0, t1 + 120.0, &mut |sim, t| {
         let Some(s) = state(sim) else { return Ok(()) };
         if t == 0 {
             at_go = Some(s);
@@ -1898,6 +2001,13 @@ fn ghost(sim: &mut Sim) -> Result<()> {
         line2.is_some() && kept2 == want_kept && file_ms == want_file,
         format!("race 2 {line2:?} s against {t1:.2} s; runs kept {kept2} (want {want_kept}); the file holds {file_ms:?} ms (want {want_file:?})"),
     );
+    // with race traffic on, the course is the racers': no city car stands in the
+    // player's way (a car the player pushes along at walking pace holds it for minutes)
+    if sim.mode::<crate::race_traffic::RaceTraffic>().is_some() {
+        for (n, b) in [(1, behind1), (2, behind2)] {
+            sim.check(&format!("race {n}: no city car holds the player's car up"), b <= GHOST_HELD_MAX_S, format!("longest behind a city car {b:.1} s (at most {GHOST_HELD_MAX_S} s)"));
+        }
+    }
     sim.numbers = format!("race 1 {}, race 2 {}, ghost checked at {} times, worst {worst:.2} m, {}", eo_race::ghost::clock(want_ms), line2.map_or("-".into(), |t| eo_race::ghost::clock(eo_race::ghost::race_ms(t))), compared.len(), line_text.unwrap_or_default());
     Ok(())
 }
@@ -2029,6 +2139,37 @@ fn city_cars(sim: &mut Sim) -> Vec<(u32, f64, f64, f64, f64)> {
         .filter(|a| a.kind < eo_sim::output::KIND_WALKER_BASE)
         .map(|a| (a.id, f64::from(a.pos[0]) + r.origin[0], f64::from(a.pos[2]) + r.origin[1], f64::from(a.speed), f64::from(a.heading)))
         .collect()
+}
+
+/// The city's cars near the player as the physics has them: a car the player
+/// touched becomes a body that can be pushed, and its body can stand metres
+/// from where the simulation still has it. (id, x, z, speed, heading)
+fn city_bodies(sim: &Sim) -> Vec<(u64, f64, f64, f64, f64)> {
+    sim.cw
+        .contact_traffic
+        .poses(&sim.cw)
+        .map(|(id, p, r, v)| {
+            let fwd = glam::Quat::from_array(r) * glam::Vec3::Z;
+            (id, f64::from(p[0]), f64::from(p[2]), f64::from(v), f64::from(fwd.x.atan2(fwd.z)))
+        })
+        .collect()
+}
+
+/// A parked car's body (`agents.rs`'s `parked_id`).
+fn parked_body(id: u64) -> bool {
+    id >> 63 == 0 && id >> 62 == 1
+}
+
+/// Whose body a contact id is (`agents.rs` builds them): a parked car, the
+/// corridor traffic beyond the simulated regions, or a region's own traffic.
+fn body_kind(id: u64) -> &'static str {
+    if id >> 63 == 1 {
+        "corridor traffic's body"
+    } else if parked_body(id) {
+        "a parked car's body"
+    } else {
+        "the traffic's body"
+    }
 }
 
 fn sim_command(sim: &mut Sim, cmd: eo_sim::output::SimCommand) -> bool {
@@ -2187,8 +2328,11 @@ fn race_traffic(sim: &mut Sim) -> Result<()> {
         if phase() != Phase::Racing {
             continue;
         }
-        // each racer standing behind a city car on the course
-        let cars = city_cars(sim);
+        // each racer standing behind a city car on the course (where the simulation
+        // has it, or its body where the physics has it: a car pushed along by a racer)
+        let mut cars = city_cars(sim);
+        // (a parked car is not traffic: race traffic does not move it)
+        cars.extend(city_bodies(sim).into_iter().filter(|b| !parked_body(b.0)).map(|b| (b.0 as u32, b.1, b.2, b.3, b.4)));
         let racers: Vec<(f64, f64, f64, f64)> = sim.player.vehicles.iter().map(|v| { let d = v.datum(&sim.cw); (d.x, d.z, v.yaw(&sim.cw), v.forward_speed(&sim.cw)) }).collect();
         held.resize(racers.len(), 0.0);
         for (k, r) in racers.iter().enumerate() {
@@ -2207,9 +2351,17 @@ fn race_traffic(sim: &mut Sim) -> Result<()> {
             let blocked = blocker.is_some();
             held[k] = if blocked { held[k] + DT } else { 0.0 };
             if let Some(b) = blocker
-                && (held[k] - 4.0).abs() < DT * 0.5
+                && held[k] >= 4.0 - DT * 0.5
+                && (held[k] - 4.0 + DT * 0.25).rem_euclid(10.0) < DT * 0.5
             {
-                sim.note(&format!("racer {k} at ({:.0}, {:.0}) course {:.0} m held 4 s behind city car {} at ({:.0}, {:.0}) {:.1} m/s heading {:.2} (racer heading {:.2})", r.0, r.1, n.s, b.0, b.1, b.2, b.3, b.4, r.2));
+                // (where the simulation has that car: a body pushed ahead of it is not where the car is)
+                let at = cars.iter().find(|s| s.0 == b.0 && (s.1 != b.1 || s.2 != b.2)).map_or(String::new(), |s| {
+                    let (dx, dz) = (s.1 - r.0, s.2 - r.1);
+                    format!(", simulated {:.1} m ahead {:.1} m across {:.1} m/s", dx * fx + dz * fz, dx * fz - dz * fx, s.3)
+                });
+                // (whose body: the simulation's own traffic, the corridor traffic beyond it, or a parked car)
+                let whose = city_bodies(sim).iter().find(|p| p.1 == b.1 && p.2 == b.2).map_or("simulated", |p| body_kind(p.0));
+                sim.note(&format!("racer {k} at ({:.0}, {:.0}) course {:.0} m held {:.0} s behind city car {} ({whose}) at ({:.0}, {:.0}) {:.1} m/s heading {:.2} (racer heading {:.2}){at}", r.0, r.1, n.s, held[k], b.0, b.1, b.2, b.3, b.4, r.2));
             }
             if blocked {
                 held_total += DT;
