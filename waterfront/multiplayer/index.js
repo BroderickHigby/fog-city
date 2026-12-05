@@ -17,10 +17,14 @@ import { startOnline } from './online.mjs';
 import { onlineCount } from './online-store.mjs';
 import { HZ, createLiveRace, liveStandings } from './live-race.mjs';
 import { FLAG, MP, cleanCar, cleanPose, cleanRoomCode, isOpenRoom, makeRoomCode, packPose, unpackPose } from './protocol.mjs';
-import { createTrack } from './smooth.mjs';
+import { SMOOTH, createTrack } from './smooth.mjs';
 import { createUi } from './ui.js';
 
-const SEND_EVERY = HZ / MP.poseHz;
+const SEND_EVERY = HZ / MP.poseHz, LOBBY_SEND_EVERY = HZ / MP.lobbyPoseHz;
+/** A lobby car is drawn this far in the past (ms): two of its slower messages and a little more. */
+const LOBBY_DELAY_MS = 380;
+/** The lobby is asked for again this long after a try that did not get in (ms). */
+const LOBBY_RETRY_MS = 30_000;
 const TICK_MS = 1000 / HZ;
 /** Another car is met within this far of a point (m), and not for this long after this car was put somewhere (ticks). */
 const REACH = 14, GRACE_TICKS = 90;
@@ -49,6 +53,8 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
   const full = new Set();
   // Who is online (online.mjs): everyone with the game open, on the maps; where this player is, for it.
   let whereNow = null, online = null;
+  // The lobby (protocol.mjs: the open rooms): everyone joins it once they are driving, unless they left it.
+  let lobby = true, lobbyAt = 0;
 
   // ----------------------------------------------------------------------------------- the courses
   let built = null;
@@ -93,7 +99,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
   // -------------------------------------------------------------------------------------- the room
   const others = () => [...room.players].filter(([slot]) => slot !== room.me);
   function addPlayer(p) {
-    room.players.set(p.i, { name: p.name, car: cleanCar(p.car), member: Boolean(p.member), track: createTrack(), pose: null, metre: null });
+    room.players.set(p.i, { name: p.name, car: cleanCar(p.car), member: Boolean(p.member), track: createTrack({ delayMs: room.open ? LOBBY_DELAY_MS : SMOOTH.delayMs }), pose: null, metre: null });
     if (p.i !== room.me) views.set(p.i, { name: p.name, car: viewModel(p.car) });
   }
   /** The drawn car for a model id another player drives (a model this game cannot draw is a taxi). */
@@ -139,12 +145,13 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
         if (Number.isFinite(m.m)) p.metre = m.m;
         return;
       }
-      case 'join': addPlayer(m.p); ui.toast(m.p.name + ' joined the room'); refresh(); return;
+      case 'join': addPlayer(m.p); if (!room.open) ui.toast(m.p.name + ' joined the room'); refresh(); return;
       case 'leave': {
         const p = room.players.get(m.i);
         if (!p) return;
         room.players.delete(m.i); views.remove(m.i);
-        ui.toast(p.name + ' left the room'); refresh();
+        if (!room.open) ui.toast(p.name + ' left the room');
+        refresh();
         return;
       }
       case 'me': {
@@ -221,10 +228,11 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
   function showAccount() { ui.setAccount(identity.account, { googleClientId: serverConfig?.googleClientId ?? null }); }
 
   const ui = createUi({ $, courses, slotColour, on: {
-    quick: () => { full.clear(); return quick(); },
+    quick: () => { full.clear(); lobby = true; return quick(); },
     create: () => enter(makeRoomCode()),
     join: (code) => enter(code),
-    leave: () => leave(),
+    // (leaving the lobby keeps this page out of it until the player joins again; leaving a private room goes back to the lobby)
+    leave: () => { if (room?.open) lobby = false; else lobbyAt = Date.now() + 1500; leave(); },
     invite: () => inviteLink(),
     async rename(name) {
       const r = await identity.rename(name);
@@ -277,9 +285,13 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
         const code = wanted; wanted = null;
         void enter(code).then((r) => { if (r.ok) return; if (r.offline && ++wantedTries < 5) { wanted = code; wantedAt = Date.now() + 4000; } else ui.say(r.message, true); });
       }
+      if (lobby && !wanted && !room && !link && !entering && serverConfig && Date.now() >= lobbyAt) {
+        lobbyAt = Date.now() + LOBBY_RETRY_MS;
+        void quick();
+      }
       if (!room || linkStatus !== 'open') { hornWas = horn; return; }
       race.tick(car);
-      if (ticks % SEND_EVERY === 0) {
+      if (ticks % (room.open ? LOBBY_SEND_EVERY : SEND_EVERY) === 0) {
         const wall = performance.now();
         if (Math.abs(wall - simClock) > 250) simClock = wall;
         const m = { t: 'p', c: Math.round(simClock), s: packPose(car, car.steer ?? 0), f: (braking ? FLAG.brake : 0) | (foot ? FLAG.foot : 0) | (car.grounded === false ? FLAG.air : 0) | (away ? FLAG.away : 0) };

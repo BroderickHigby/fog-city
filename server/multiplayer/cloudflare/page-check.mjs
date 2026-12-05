@@ -1,17 +1,17 @@
 // Checks the multiplayer dev site in a real browser: `node page-check.mjs <site url> [screenshot folder]`.
-// One game page starts driving and joins a private room; a scripted second driver (bot.mjs) joins
-// it. The page must show that driver's car, and a race the page proposes must put the page's car
+// One game page starts driving and is put in the lobby by itself; a scripted second driver (bot.mjs)
+// joins it. The page must show that driver's car, and a race the page proposes must put the page's car
 // on the grid. The browser draws on the CPU here, so the check waits on states, never on frame rate.
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { chromium } from '@playwright/test';
-import { makeRoomCode } from '../../../waterfront/multiplayer/protocol.mjs';
+import { isOpenRoom } from '../../../waterfront/multiplayer/protocol.mjs';
 import { startBot } from '../bot.mjs';
 
 const site = (process.argv[2] ?? '').replace(/\/$/, '');
 if (!site) throw Error('Pass the site address.');
 const shots = process.argv[3] ?? null;
-const code = makeRoomCode();
+let code = null;
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 let bot = null;
@@ -33,7 +33,7 @@ try {
     throw error;
   };
   try {
-  await page.goto(site + '/?perf=1&quality=low&mute=1&weather=clear&room=' + code, { waitUntil: 'domcontentloaded' });
+  await page.goto(site + '/?perf=1&quality=low&mute=1&weather=clear', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => document.querySelector('#drive') && !document.querySelector('#drive').disabled, null, { timeout: 300_000 });
   assert.ok(await page.locator('#mp-intro').count(), 'the start menu has the multiplayer button');
   await page.evaluate(() => document.querySelector('#drive').click());
@@ -43,8 +43,9 @@ try {
   await page.waitForFunction(() => globalThis.__fogMultiplayer?.info().room, null, { timeout: 300_000 });
   const mp = () => page.evaluate(() => globalThis.__fogMultiplayer.info());
   const first = await mp();
-  assert.equal(first.room.code, code);
-  log('the page is in room', code, 'as', first.account?.name);
+  code = first.room.code;
+  assert.ok(isOpenRoom(code), 'the page joined the lobby by itself, not ' + code);
+  log('the page is in the lobby', code, 'as', first.account?.name);
 
   const car = await page.evaluate(() => window.__waterfront.info().car);
 
@@ -69,7 +70,7 @@ try {
   } finally { clearInterval(beat); watcher.close(); }
 
   bot = await startBot({ base: site, room: code, x: car.x, z: car.z - 30, y: car.y, radius: 7, speed: 5, name: 'Check-Driver', finishAfterMs: 20_000, log: (line) => log('second driver:', line) });
-  await page.waitForFunction(() => { const i = globalThis.__fogMultiplayer.info(); return i.room?.players.length === 2 && i.cars.some((c) => c.loaded && c.shown); }, null, { timeout: 240_000 });
+  await page.waitForFunction(() => { const i = globalThis.__fogMultiplayer.info(); return i.room?.players.length >= 2 && i.cars.some((c) => c.name === 'Check-Driver' && c.loaded && c.shown && c.tag); }, null, { timeout: 240_000 });
   const seen = await mp();
   log('the page shows', seen.cars.map((c) => c.name + ' in a ' + c.car).join(', '), '· round trip', seen.rtt, 'ms');
   if (shots) await page.screenshot({ path: path.join(shots, 'room.png') });

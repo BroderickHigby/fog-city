@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 import { createRoom } from '../room.mjs';
 import { MP, RACE, encode } from '../../../waterfront/multiplayer/protocol.mjs';
 
-function setup() {
+function setup(code = 'TEST2') {
   let t = 1_000_000;
   const results = [], counts = [];
-  const room = createRoom({ code: 'TEST2', now: () => t, onChange: (n) => counts.push(n), onResult: (r) => results.push(r) });
+  const room = createRoom({ code, now: () => t, onChange: (n) => counts.push(n), onResult: (r) => results.push(r) });
   const conn = () => { const c = { got: [], closed: null, send(text) { c.got.push(JSON.parse(text)); }, close(code, reason) { c.closed = { code, reason }; } }; return c; };
   const all = [];
   const join = (name, more = {}) => { const c = conn(); const p = room.join(c, { name, account: 'acct-' + name, signedIn: false, car: 'taxi', ...more }); const who = { c, p, last: (type) => c.got.filter((m) => m.t === type).at(-1) }; all.push(who); return who; };
@@ -176,4 +176,18 @@ test('nobody answers: the race goes on with the proposer when the time is up', (
   advance(RACE.gatherMs);
   assert.equal(b.last('race').phase, 'grid');
   assert.deepEqual(b.last('race').entrants, [0]);
+});
+
+test('the lobby holds everyone up to its size, and a race in it takes the first eight who say "in"', () => {
+  const { join, say } = setup('OPEN1');
+  const drivers = Array.from({ length: MP.lobbyPlayers }, (_, i) => join('D' + i));
+  assert.ok(drivers.every((d) => d.p), 'all ' + MP.lobbyPlayers + ' are in');
+  const late = join('Late');
+  assert.equal(late.last('err').code, 'full');
+  say(drivers[0], { t: 'race', a: 'propose', course: 'wharf' });
+  for (const d of drivers.slice(1, RACE.most + 2)) say(d, { t: 'race', a: 'in' });
+  assert.equal(drivers[RACE.most].last('err').code, 'race-full');
+  const view = drivers[0].last('race');
+  assert.equal(view.phase, 'grid', 'eight in: the race goes to the grid');
+  assert.equal(view.entrants.length, RACE.most);
 });

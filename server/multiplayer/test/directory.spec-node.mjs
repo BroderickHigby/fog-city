@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { createApp } from '../app.mjs';
 import { toBase64Url, readToken, signToken } from '../auth.mjs';
 import { createDirectory, memoryKv } from '../directory.mjs';
+import { MP, capacity } from '../../../waterfront/multiplayer/protocol.mjs';
 
 const CLIENT = 'test-client.apps.googleusercontent.com';
 const text = new TextEncoder();
@@ -111,11 +112,13 @@ test('rename follows the name rules; delete removes the account', async () => {
   assert.notEqual(again.account.id, s.account.id);
 });
 
-test('quick join: the fullest open room with space, else an empty one; full rooms and refused ones are passed over', async () => {
+test('the lobby: the fullest open room with space, else an empty one; full rooms and refused ones are passed over', async () => {
   let t = 5_000_000;
   const directory = createDirectory({ kv: memoryKv(), now: () => t });
   assert.deepEqual(directory.quick(), { code: 'OPEN1', count: 0 });
-  directory.report('OPEN1', 8); directory.report('OPEN2', 3); directory.report('OPEN3', 5); directory.report('ABCDE', 2);
+  assert.equal(capacity('OPEN1'), MP.lobbyPlayers);
+  assert.ok(MP.lobbyPlayers > MP.maxPlayers, 'the lobby holds more than a private room');
+  directory.report('OPEN1', MP.lobbyPlayers); directory.report('OPEN2', 3); directory.report('OPEN3', 5); directory.report('ABCDE', 2);
   assert.deepEqual(directory.quick(), { code: 'OPEN3', count: 5 });
   assert.deepEqual(directory.quick(['OPEN3']), { code: 'OPEN2', count: 3 });
   directory.report('OPEN3', 0);
