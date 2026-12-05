@@ -6,7 +6,7 @@
 //
 // Hook (waterfront/main.js, one import and one call at the end of start-up):
 //   attachPlayground({ scene, roads, world, ground, camera, race,
-//     get: () => ({ mode, car, walking, fare, menuOpen }), act: { place(pose) } })
+//     get: () => ({ mode, car, walking, fare, menuOpen, autopilot, autopilotEnded }), act: { place(pose), drive(target, runActive) } })
 // This module runs its own frame callback after main.js's frame and reads the game only through ctx.
 //
 // For the other sticky builds (globalThis.__fogPlayground):
@@ -15,6 +15,7 @@
 //                         counts it (pose { x, z, fx, fz }; the camera when left out).
 //   on(fn)                events: { type: 'start' | 'result' | 'fail' | 'photo' | 'waypoint', id, kind, ... }; returns an unsubscribe.
 //   setWaypoint({ id } | { x, z }), clearWaypoint(), waypoint()   the map's waypoint: a purple line on the road leads to it.
+//   driveToWaypoint()     "Drive me there": the cab drives itself to the waypoint (waterfront/autopilot.mjs); { ok, message }.
 // The playground hands each hunt photo to the album when one is there: globalThis.__fogAlbum?.capture?.(shot).
 import * as T from 'three';
 import { groundWater } from '../../src/sim/world.ts';
@@ -246,6 +247,23 @@ export function attachPlayground(ctx) {
   }
   const waypointInfo = () => (waypoint ? { id: waypoint.id, x: waypoint.x, z: waypoint.z, name: waypoint.name, length: waypoint.route?.length ?? null, left: waypoint.route ? Math.max(0, waypoint.route.length - waypoint.s) : null, off: waypoint.off ?? null } : null);
   wayBtn.onclick = () => clearWaypoint('Waypoint cleared');
+  // "Drive me there" (owner, 2026-12-04: "clicking the map could make the car drive itself there"): main.js drives the
+  // cab like Ride Along to the waypoint; any steering, throttle or brake input takes the wheel back.
+  function driveToWaypoint() {
+    if (!waypoint) return { ok: false, message: 'Set a waypoint first' };
+    const out = act.drive?.({ x: waypoint.x, z: waypoint.z, name: waypoint.name }, phase === 'run' || phase === 'count') ?? { ok: false, message: 'Not available here' };
+    if (out.ok) { if (cityMap.isOpen) closeMap(); autopilotOn = true; }
+    toast(out.message, out.ok ? 3.2 : 2.2);
+    return out;
+  }
+  let autopilotOn = false;
+  function followAutopilot(g) {
+    if (autopilotOn && !g.autopilot) {
+      autopilotOn = false;
+      if (g.autopilotEnded === 'arrived' && waypoint) clearWaypoint('You have arrived: ' + waypoint.name);
+      else if (g.autopilotEnded !== 'arrived') toast('You have the wheel');
+    }
+  }
   function followWaypoint(g, dt, shown) {
     const me = playerPos(g);
     if (!waypoint || !me) { guide.update(dt, 0, camera.position, false); return; }
@@ -271,6 +289,8 @@ export function attachPlayground(ctx) {
     pick: (target) => setWaypoint(target),
     clear: () => clearWaypoint('Waypoint cleared'),
     start: (id) => begin(id),
+    drive: () => driveToWaypoint(),
+    driveState: () => { const g = get(); return g.autopilot ? 'driving' : 'ready'; },
   });
   const openMap = () => cityMap.open(), closeMap = () => cityMap.close();
   openBtn.onclick = () => (cityMap.isOpen ? closeMap() : openMap());
@@ -416,7 +436,8 @@ export function attachPlayground(ctx) {
     }
     if (phase !== 'run') { runBox.hidden = true; arrow.hidden = true; }
     // The waypoint's line and arrow: out of the way during a run, a race and a fare (they have their own guides).
-    wayShown = Boolean(waypoint) && !live && g.mode === 'driver' && !raceBusy() && !(g.fare?.phase === 'pickup' || g.fare?.phase === 'drop');
+    followAutopilot(g);
+    wayShown = Boolean(waypoint) && !live && (g.mode === 'driver' || Boolean(g.autopilot)) && !raceBusy() && !(g.fare?.phase === 'pickup' || g.fare?.phase === 'drop');
     followWaypoint(g, dt, wayShown);
     wayBtn.hidden = !(waypoint && wayShown) || cityMap.isOpen || phase !== 'free';
     if (waypoint && wayShown && me && phase === 'free' && !cityMap.isOpen) {
@@ -460,6 +481,7 @@ export function attachPlayground(ctx) {
     /** Set the waypoint to a thing to do (`{ id }`) or to a point (`{ x, z }`); the purple line leads there. */
     setWaypoint: (target) => setWaypoint(target),
     clearWaypoint: () => clearWaypoint(),
+    driveToWaypoint: () => driveToWaypoint(),
     waypoint: () => waypointInfo(),
     map: () => ({ ...cityMap.info(), project: cityMap.project, look: cityMap.look }),
     route: (id, s) => { const c = byId.get(id); return c?.course ? c.course.route.at(s) : null; },
