@@ -359,8 +359,9 @@ impl Race {
         }
         // act on the events
         self.honks.clear();
-        let mut events = std::mem::take(&mut self.events);
-        for e in events.drain(..) {
+        // (kept after acting on them: `after` tells the other modes from this list)
+        let events = std::mem::take(&mut self.events);
+        for e in events.iter().cloned() {
             match e {
                 Ev::PlaceGrid => {
                     let s = &g.session;
