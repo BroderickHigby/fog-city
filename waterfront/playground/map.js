@@ -123,7 +123,7 @@ const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.crea
  * opts: host (the element the map goes in), geography { world, roads, boundary, districts }, list (the challenges),
  * kinds, districts (the playground's, with their sights), landmarks [{ name, x, z }], bests,
  * player() -> { x, z, heading } | null, waypoint() -> { x, z, name, id, route, s } | null,
- * describe(challenge) -> the goal line, pick({ id } | { x, z }) (set the waypoint), clear(), start(id), closed().
+ * describe(challenge) -> the goal line, pick({ id } | { x, z }) (set the waypoint), clear(), start(id), jump() (Jump there), closed().
  */
 export function createCityMap(opts) {
   const { host, geography, list, kinds, landmarks, bests } = opts;
@@ -476,14 +476,15 @@ export function createCityMap(opts) {
     meta.append(el('span', {}, el('b', { textContent: wp.route ? metres(Math.max(0, wp.route.length - (wp.s ?? 0))) : '–' }), ' by road'));
     const row = el('div', { className: 'row' });
     const clear = el('button', { textContent: 'Clear waypoint' }); clear.onclick = () => { opts.clear(); };
+    const jump = el('button', { className: 'jump', textContent: 'Jump there', title: 'Put the cab on this street now (double-click the map does the same)' }); jump.onclick = () => { opts.jump?.(); };
     if (c) {
       const best = bests.get(c.id);
       meta.append(el('span', { textContent: opts.describe(c) }), el('span', { textContent: best ? `Best ${best.score}${best.medal ? ' · ' + best.medal : ''}` : 'Not tried yet' }));
       const go = el('button', { className: 'go', textContent: 'Start now' }); go.onclick = () => opts.start(c.id);
-      row.append(go, clear);
+      row.append(go, jump, clear);
       selBox.append(el('div', { className: 'kick', textContent: 'Waypoint · ' + kinds[c.kind].label }), el('div', { className: 'name', textContent: c.name }), el('p', { textContent: c.line }), meta, row);
     } else {
-      row.append(clear);
+      row.append(jump, clear);
       selBox.append(el('div', { className: 'kick', textContent: 'Waypoint' }), el('div', { className: 'name', textContent: wp.name }), el('p', { textContent: 'Follow the purple line on the road and on the small map.' }), meta, row);
     }
   }
@@ -537,7 +538,7 @@ export function createCityMap(opts) {
       }
     }
     const hints = el('div', { className: 'hints' });
-    for (const [k2, text] of [['Click', 'set a waypoint'], ['Click an icon', 'waypoint to it, then Start now'], ['Drag', 'move the map'], ['Scroll', 'zoom'], ['Right-click', 'clear the waypoint'], ['L', 'back to the street']])
+    for (const [k2, text] of [['Click', 'set a waypoint'], ['Click an icon', 'waypoint to it, then Start now'], ['Drag', 'move the map'], ['Scroll', 'zoom'], ['Double-click', 'jump there'], ['Right-click', 'clear the waypoint'], ['L', 'back to the street']])
       hints.append(el('span', {}, el('b', { textContent: k2 }), text));
     panel.append(bar, stage, side, hints);
     host.append(panel);
@@ -554,7 +555,9 @@ export function createCityMap(opts) {
   // ------------------------------------------------------------ the hand: drag, pinch, wheel, click
   function wire() {
     const pointers = new Map();
-    let moved = 0, pinch = null;
+    // (a left click on the waypoint clears it, but only once the browser's click says it was a single click: the
+    // second click of a double-click lands on the waypoint the first one set, and the dblclick then jumps there)
+    let moved = 0, pinch = null, clearAsked = false;
     const local = (ev) => { const r = canvas.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; };
     const hitAt = (x, y) => { let best = null, bd = Infinity; for (const h of hits) { const d = Math.hypot(h.px - x, h.py - y); if (d < h.r && d < bd) { bd = d; best = h; } } return best; };
     canvas.addEventListener('pointerdown', (ev) => {
@@ -602,7 +605,7 @@ export function createCityMap(opts) {
       const [x, y] = local(ev), h = hitAt(x, y);
       if (h) { choose(h.c, false); return; }
       const wp = opts.waypoint();
-      if (wp) { const [wx, wy] = toScreen(wp.x, wp.z); if (Math.hypot(wx - x, wy - y) < 14) { opts.clear(); return; } }
+      if (wp) { const [wx, wy] = toScreen(wp.x, wp.z); if (Math.hypot(wx - x, wy - y) < 14) { clearAsked = true; return; } }
       selected = null;
       opts.pick(toWorld(x, y));
       refreshSide();
@@ -616,6 +619,9 @@ export function createCityMap(opts) {
       zoomAt(x, y, Math.exp(-Math.max(-120, Math.min(120, ev.deltaY)) * (ev.ctrlKey ? 0.012 : 0.0028)));
       paintAt = performance.now() + 140;
     }, { passive: false });
+    // (earthonline's map: a double-click goes there at once. The first click of the pair has set the waypoint.)
+    canvas.addEventListener('click', (ev) => { if (clearAsked && ev.detail <= 1) opts.clear(); clearAsked = false; });
+    canvas.addEventListener('dblclick', (ev) => { ev.preventDefault(); if (opts.waypoint()) opts.jump?.(); });
     canvas.addEventListener('contextmenu', (ev) => { ev.preventDefault(); opts.clear(); });
   }
 

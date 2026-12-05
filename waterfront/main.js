@@ -2829,7 +2829,7 @@ async function start() {
   // The postcard album and photo mode (waterfront/album): globalThis.__album.open() opens it.
   attachAlbum({ $, renderer, scene, camera, meter, ground, menu, get: () => ({ mode, car, walker: walking.player, flight: mode === 'flight' ? flight.pose : null, weather, weatherLabel: WEATHER_CHOICES[weather]?.label }) });
   // Playground (waterfront/playground): jumps, trials, deliveries, drift zones, traps, photo hunts.
-  attachPlayground({ scene, roads, world, ground, camera, race, geography: { world, roads, districts, boundary }, get: () => ({ mode, car, walking: walking.player, fare, menuOpen: !$('options').hidden }), act: { place: (p) => recoverCab({ ...p, y: ground(p.x, p.z) }) } });
+  attachPlayground({ scene, roads, world, ground, camera, race, geography: { world, roads, districts, boundary }, get: () => ({ mode, car, walking: walking.player, riding: riding ? (riding.tram ? 'tram' : 'car') : null, fare, menuOpen: !$('options').hidden }), act: { place: (p) => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }); }, travel: (x, z) => { const p = recoveryPose({ x, z }, roads, world, ground, nearbyObjects); if (!p) return false; waterCrash.reset(); return recoverCab(p); } } });
   markLoad('built');
   startQueue.started();
   previous = performance.now();

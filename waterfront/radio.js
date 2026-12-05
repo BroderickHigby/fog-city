@@ -5,6 +5,7 @@ import loveIsTheFunk from './assets/radio/love-is-the-funk.mp3?url';
 import { createRadioHost } from './radio-host.mjs';
 import { robotVoiceOn, builtInSpeaker } from './voices/robot.mjs';
 import { createCityGuide } from './bay-fm/city-guide.mjs';
+import { joinInProgress } from './bay-fm/live.mjs';
 import guideScript from './bay-fm/guide-lines.json';
 import nightLife from './assets/radio/night-life.mp3?url';
 import dayDreams from './assets/radio/day-dreams.mp3?url';
@@ -126,7 +127,8 @@ const remember = (key, value) => {
 };
 
 // The music continues underneath the city guide: one fact about the place the cab drives through.
-// Bay FM music is off until the player turns it on (menu or B). The host's city facts are on
+// Bay FM music is off until the player turns it on (menu or B). Off, the station plays on: turning it back on
+// joins the song in progress (bay-fm/live.mjs). The host's city facts are on
 // while the player drives, with or without the music, and never on foot (owner, 2026-11-28).
 // Both choices are remembered: bayFmOn (music) and bayFmVoice (host voice). bayFmHost names the
 // chosen host. `budget` (voice-budget.mjs) spaces every spoken line in the game.
@@ -182,11 +184,22 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
     report();
     play();
   }
+  // When the music went off (performance.now()), so turning it back on joins the song where it would be now.
+  let offAt = null;
   function toggle() {
     if (!blocked) enabled = !enabled;
     blocked = false;
     remember('bayFmOn', enabled);
-    if (enabled) play(); else { host.cancel(); player.pause(); }
+    if (enabled) {
+      if (offAt !== null && player.src) {
+        const join = joinInProgress(player.currentTime, player.duration, (performance.now() - offAt) / 1000);
+        offAt = null;
+        if (join.next) { report(); next(); return; }
+        try { player.currentTime = join.at; } catch { /* A stream that cannot seek picks up where it was. */ }
+      }
+      offAt = null;
+      play();
+    } else { host.cancel(); player.pause(); offAt = performance.now(); }
     report();
   }
   function toggleHost() {
