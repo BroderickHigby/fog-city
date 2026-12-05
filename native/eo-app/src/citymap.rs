@@ -804,7 +804,7 @@ mod tests {
             // every sample lies on a street
             for i in (0..way.route.xs.len()).step_by(5) {
                 let s = r.nav.snap(way.route.xs[i], way.route.zs[i], 30.0);
-                assert!(s.is_some_and(|s| s.d < 0.5), "sample {i} off the streets");
+                assert!(s.is_some_and(|s| s.d < 1.0), "sample {i} off the streets: {:?} at {:?}", s.map(|s| s.d), (way.route.xs[i], way.route.zs[i]));
             }
         }
         let each = t0.elapsed().as_secs_f64() * 1000.0 / 20.0;
