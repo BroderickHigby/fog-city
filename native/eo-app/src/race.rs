@@ -172,6 +172,11 @@ impl Race {
         })
     }
 
+    /// The race state, for the Fog City simulation's checks (play/fog_sim.rs).
+    pub(crate) fn sim_shared(&self) -> Arc<Mutex<Shared>> {
+        self.shared.clone()
+    }
+
     fn session(course: &Course, fp: &Footprints) -> Session {
         Session::new(course.clone(), SEED, &|x, z| fp.inside(x, z, 1.5))
     }
@@ -528,6 +533,10 @@ impl GameMode for Race {
 
     fn overlay(&mut self, out: &mut Overlay, view: &OverlayView) {
         draw_hud(out, view, &self.hud, &self.marks);
+    }
+
+    fn as_any(&mut self) -> Option<&mut dyn std::any::Any> {
+        Some(self)
     }
 
     fn title_note(&self) -> Option<String> {
