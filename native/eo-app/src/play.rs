@@ -745,6 +745,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-tree-variety" => {} // read by props/lidar_trees.rs
             "--no-city-relief" => {} // read by eo-render (terrain_detail.rs `cooked`)
             "--no-mountain-collision" => eo_render::farshore::set_close_detail_on(false), // also read by eo-player (world_ground.rs)
+            "--no-rock-collision" => {} // read by eo-player (rock_contact.rs)
             "--no-hillside-grounding" => {} // read by eo-street (grounding.rs)
             "--no-city-planting" => {} // read by props/vegetation.rs
             "--no-ground-cover" => {} // read by eo-landmarks/src/vegetation.rs
@@ -2365,6 +2366,8 @@ mod window {
         cw: CollisionWorld,
         traffic_bodies: eo_player::traffic::TrafficBodies,
         people_bodies: eo_player::people_contact::PeopleBodies,
+        /// (`--no-rock-collision`) the drawn hill rock near the player as solids.
+        rock_solids: crate::props::rock_solids::RockSolids,
         door: Option<crate::house::Door>,
         /// (`--supermarket`) the market's sliding doors (they open for the player and the walkers near them).
         supermarket_doors: Option<crate::supermarket::SlidingDoors>,
@@ -2484,6 +2487,7 @@ mod window {
             cw,
             traffic_bodies: Default::default(),
             people_bodies: Default::default(),
+            rock_solids: Default::default(),
             door,
             supermarket_doors,
             player,
@@ -2788,6 +2792,8 @@ mod window {
                 if let Some(g) = &mut self.gfx {
                     g.agents.fit_player_vehicles(&mut g.visual, &mut self.player, &mut self.cw);
                     g.agents.sync_local_bodies(&mut self.traffic_bodies, &mut self.people_bodies, &self.player, &mut self.cw, self.contact_physics, self.pedestrian_physics, Some(&g.props));
+                    let at = self.player.position(&self.cw);
+                    self.rock_solids.sync(g.props.veg_ground(), &mut self.cw, at);
                     // (`--npc-interact`) F on foot with none of the player's own cars at hand takes a stopped simulated car.
                     if self.npc_interact
                         && !self.car_access.is_active()

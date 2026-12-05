@@ -18,6 +18,7 @@ mod hill_rock; // the hill rock's mid ring past the props tiles
 pub(crate) mod vegetation; // the Golden Gate's coastal trees, ground cover and hill rock on the props tiles
 pub(crate) mod ground_plants; // (`--basin-plants` .. `--wall-ivy`) the street's ground plants in the fine cells
 pub(crate) mod lidar_trees; // (`--no-lidar-trees`) the hill parks' trees from the USGS 3DEP lidar (eo-hills trees)
+pub(crate) mod rock_solids; // (`--no-rock-collision`) the hill rock near the player as solids
 
 use eo_props::{Live, Model, ParkedCar, PropsWorld, TilePlacement};
 use eo_render::props::{EMPTY, GpuLampLight, GpuPropInstance, GpuWireSeg, INSTANCE_CAPACITY, LAMP_CAPACITY, LIGHT_CAPACITY, WIRE_CAPACITY};
@@ -2163,6 +2164,11 @@ impl PropsRuntime {
             self.occupied_stalls.clone_from(stalls);
             self.parked_dirty = true;
         }
+    }
+
+    /// The drawn ground the vegetation and the hill rock are planted on, once the props have loaded.
+    pub fn veg_ground(&self) -> Option<&Arc<vegetation::VegGround>> {
+        self.veg.as_ref().filter(|_| self.on)
     }
 
     pub fn parked_agents(&mut self, lib: Option<&eo_agents::library::Library>, eye: Vec3) -> &[eo_agents::GpuAgent] {
