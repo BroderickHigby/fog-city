@@ -15,6 +15,7 @@ eo-radio = { path = "../eo-radio" } # Bay FM (`--bay-fm`): the stations' schedul
 eo-assets = { path = "../eo-assets" }
 eo-sim = { path = "../eo-sim" }
 eo-data = { path = "../eo-data" }
+eo-fares = { path = "../eo-fares" } # fares: the taximeter, dispatch and Ride Along (`--fares`)
 eo-kit = { path = "../eo-kit" }
 eo-net = { path = "../eo-net" } # net
 eo-player = { path = "../eo-player" }

@@ -4,7 +4,15 @@ version = "0.1.0"
 edition = "2024"
 license.workspace = true
 description = "Fares and Ride Along (the browser game's taximeter, dispatch and journeys), pure Rust"
+publish = false
 
 [dependencies]
 anyhow = "1"
 eo-data = { path = "../eo-data" }
+eo-race = { path = "../eo-race" } # route::Route (a fare's line) and router::raceable, read only
+eo-street = { path = "../eo-street" } # the drawn kerbs a stop stands at
+
+[dev-dependencies]
+eo-player = { path = "../eo-player" } # the headless Ride Along drive
+glam = "0.34.3"
+serde_json = "1.0.154"
