@@ -17,7 +17,7 @@ type Playground = {
   clearWaypoint(): void;
   openMap(): void;
   closeMap(): void;
-  map(): { open: boolean; project(x: number, z: number): { x: number; y: number } | null; look(x: number, z: number, k?: number): void };
+  map(): { open: boolean; pins: number; project(x: number, z: number): { x: number; y: number } | null; look(x: number, z: number, k?: number): void };
 };
 type W = { __waterfront: Hooks; __fogPlayground: Playground };
 
@@ -59,6 +59,10 @@ test("Jump there puts the cab on the waypoint's street, and does nothing without
   const far = { x: -1010, z: -1335 };
   await page.evaluate(({ x, z }) => { const p = (window as unknown as W).__fogPlayground; p.openMap(); p.map().look(x, z, 0.6); }, far);
   await page.waitForFunction(() => Boolean(document.querySelector("#pg-map canvas")), null, { timeout: 120_000 });
+  // (activity pins hidden, so no click lands on a pin, which would choose that activity instead)
+  const legend = () => page.evaluate(() => document.querySelectorAll<HTMLButtonElement>("#pg-map .legend button").forEach((b) => b.click()));
+  await legend();
+  await page.waitForFunction(() => (window as unknown as W).__fogPlayground.map().pins === 0, null, { timeout: 60_000 });
   const spot = (await page.evaluate(({ x, z }) => (window as unknown as W).__fogPlayground.map().project(x, z), far))!;
   const waypoint = () => page.evaluate(() => (window as unknown as W).__fogPlayground.waypoint());
   await page.mouse.click(spot.x, spot.y);
@@ -72,6 +76,7 @@ test("Jump there puts the cab on the waypoint's street, and does nothing without
   await page.waitForFunction(() => Boolean((window as unknown as W).__fogPlayground.waypoint()), null, { timeout: 60_000 });
   await page.mouse.click(spot.x + 120, spot.y, { button: "right" });
   await page.waitForFunction(() => !(window as unknown as W).__fogPlayground.waypoint(), null, { timeout: 60_000 });
+  await legend();
   await page.evaluate(() => (window as unknown as W).__fogPlayground.closeMap());
 
   // An activity with its own start line (a stunt jump) is joined standing on that line, even when the jump is
