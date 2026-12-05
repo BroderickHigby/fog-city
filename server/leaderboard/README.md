@@ -58,9 +58,10 @@ the server stores only a SHA-256 of the secret).
 | `PUT /courses/:id/ghost` `{ timeMs, data }` | yes | The packed run of this player's best time on the course: see [Ghost runs](#ghost-runs) |
 | `GET /courses/:id/ghost?who=leader\|ahead\|me` | `me` only | A run to race: `{ ghost: { name, ms, data, me } \| null }` |
 | `GET /daily`, `POST /daily/runs`, `POST /daily/finish`, `GET /daily/:day/top`, `GET /daily/:day/me`, `GET /players/me/history` | | The daily board: see [Daily board](#daily-board) |
+| `POST /desktop-link` `{ email, consentVersion, notify? }` | | From the phone page: stores the address and mails the game link. See [Desktop link](#desktop-link) |
 | `GET /email/confirm?token=` | | Page with a Confirm button |
 | `POST /email/confirm` | | Confirms (a POST, so a mail scanner that opens links cannot opt someone in) |
-| `GET /email/unsubscribe?token=` | | One click: deletes the address |
+| `GET /email/unsubscribe?token=` | | One click: deletes the address (an update email or a desktop link) |
 | `POST /email/unsubscribe?token=` | | RFC 8058 one-click (mails carry `List-Unsubscribe` and `List-Unsubscribe-Post`) |
 
 ### Ghost runs
@@ -78,6 +79,26 @@ shows anyway: `who=leader` is the fastest time that has a run; `who=ahead` (sign
 time faster than this player's, their own run when nobody is ahead, and the leader when they have no
 time yet; `who=me` is their own. "Delete my data" deletes the player's runs with everything else.
 Uploads are limited to 20 per player per 10 minutes.
+
+### Desktop link
+
+Fog City is desktop-only for now. A phone that opens the game gets a small page instead
+(`waterfront/phone/`) with one field: "Email me the link". The page posts here.
+
+- The address is checked, stored in `desktop_links` (one row per address, with the time, the version of
+  the line shown under the form and whether the visitor ticked "Also email me when Fog City comes to
+  phones") and mailed the game link at once. The answer is `202 { accepted, mailing }` whatever
+  happened to the address, so the route cannot be used to learn which addresses are stored.
+  `mailing` only says whether this board has a mail service.
+- With no mail service the row waits. The hourly chore (`desktopLinkChores` in `app.mjs`; the Worker's
+  schedule runs it) mails up to 40 waiting rows a run, so sign-ups taken before mail was connected
+  still get their link. A send that fails is tried again by the chore, five times in all.
+- Every mail carries a remove-me link (the unsubscribe routes and `List-Unsubscribe` headers above).
+  The chore deletes a row 30 days after its mail went out, unless the visitor asked for the phone
+  launch mail. The text the visitor saw is in `consent.mjs` (`DESKTOP_LINK_TEXTS`); the page's copy
+  is checked against it by a test. Sending the phone launch mail itself is not built.
+- Limits: 20 requests an hour for each client address, and 3 mails a day for each email address
+  (past that the answer is still 202 and nothing is sent).
 
 ### Race-time checks
 
@@ -101,6 +122,8 @@ would need the game's inputs and the deterministic sim, which this board does no
 | email sign-up | player | 5 an hour |
 | confirm and unsubscribe links | IP | 20 an hour |
 | daily shift start | player | 60 in 10 minutes |
+| desktop-link request | IP | 20 an hour |
+| desktop-link mail | email address | 3 a day |
 
 A refused request gets `429` with `Retry-After`. Every route counts against its address (the
 preflight too), and every signed-in route against its player. An IPv4 address is its own key. An
@@ -270,7 +293,9 @@ stand behind it with no change to `app.mjs`. `store/sqlite.mjs` is the local imp
 store contract test in `test/units.spec-node.mjs` shows what a new adapter must do. Stored data:
 player id, name, secret hash, creation time; best time per course; the best shift total per
 San Francisco day with its two parts and its finish time; the email address, its status,
-consent time and consent text version, and hashes of the mailed tokens. No IP addresses are
+consent time and consent text version, and hashes of the mailed tokens; for a desktop link, the
+email address, the request time, the text version, the launch-news tick, when the mail went out
+and a hash of its remove-me token. No IP addresses are
 stored. Unsubscribe and delete remove the rows; they are not soft-deleted.
 
 ## Hosting

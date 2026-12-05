@@ -14,6 +14,15 @@
          content (project "Fog City", US cloud). data-host is the relay in server/analytics-relay, which forwards to
          PostHog so ad blockers that block posthog.com still let the counts through. Empty content turns them off. -->
     <meta name="fog-city-analytics" content="phc_kjHvmSKXLvmk5yuhKabVVDwEdU7u7T7jLH8VGYUbcvPn" data-host="https://fog-city-relay.broderickhigby.workers.dev" />
+    <!-- Desktop-only for now: a phone goes to the small page that emails the link (waterfront/phone/), before the
+         game's code and city data start to download. Tablets stay. ?phone=0 skips it; ?phone=1 forces it. -->
+    <script>
+      // phone-gate
+      (function () {
+        var want = new URLSearchParams(location.search).get('phone');
+        if (want === '1' || (want !== '0' && /iPhone|iPod|Android.+Mobile|Windows Phone/.test(navigator.userAgent))) location.replace('./phone/' + location.search);
+      })();
+    </script>
     <link rel="stylesheet" href="./style.css" />
     <link rel="icon" href="data:," />
     <title>Fog City · The Waterfront</title>

@@ -10,6 +10,9 @@ export const DEFAULT_RATES = Object.freeze({
   emailLink: { limit: 20, windowMs: 60 * 60_000 }, // confirm and unsubscribe links, per IP
   dailyRun: { limit: 60, windowMs: 10 * 60_000 }, // daily shift starts, per player
   ghost: { limit: 20, windowMs: 10 * 60_000 },    // ghost run uploads, per player
+  // (the phone page's "email me the link": a carrier can put many phones behind one address)
+  desktopLink: { limit: 20, windowMs: 60 * 60_000 },               // desktop-link requests, per IP
+  desktopLinkAddress: { limit: 3, windowMs: 24 * 60 * 60_000 },    // desktop-link mails, per email address
 });
 
 export function createRateLimiter(rules, now = Date.now) {

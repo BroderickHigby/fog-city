@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#172326">
+  <meta name="robots" content="noindex">
+  <!-- The same board and analytics tags as the game page (../index.html); gate.spec-node.mjs checks they match. -->
+  <meta name="fog-city-board" content="https://fog-city-board.broderickhigby.workers.dev" data-email="off" />
+  <meta name="fog-city-analytics" content="phc_kjHvmSKXLvmk5yuhKabVVDwEdU7u7T7jLH8VGYUbcvPn" data-host="https://fog-city-relay.broderickhigby.workers.dev" />
+  <title>Fog City · Play on a computer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./phone.css">
+  <script type="module" src="./phone.js"></script>
+</head>
+<body>
+  <main>
+    <p class="mast"><span></span> SAN FRANCISCO</p>
+    <h1>Fog City<span>.</span></h1>
+    <h2>Built for a computer, for now.</h2>
+    <p class="lede">Fog City is a driving game across all of San Francisco. It needs a bigger screen and a keyboard. We can email you the link so it is waiting when you sit down.</p>
+    <form id="link-form" novalidate>
+      <label for="link-email">Your email</label>
+      <div class="row">
+        <input id="link-email" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="you@example.com" required maxlength="254" aria-describedby="link-status link-consent">
+        <button id="link-send" type="submit">Email me the link</button>
+      </div>
+      <label class="tick"><input id="link-notify" name="notify" type="checkbox"><span id="link-notify-text"></span></label>
+      <p id="link-status" role="status" aria-live="polite"></p>
+      <p id="link-consent" class="fine"></p>
+    </form>
+    <section id="link-done" hidden tabindex="-1">
+      <h3 id="link-done-title">Check your inbox.</h3>
+      <p>The link is on its way to <strong id="link-sent-to"></strong>. Open it on a computer to play. <span id="link-done-when">If it is not there in a few minutes, look in spam.</span></p>
+      <button id="link-again" type="button" class="quiet">Use another address</button>
+    </section>
+    <p class="fine share"><button id="link-copy" type="button" class="quiet">Copy the link instead</button> <span id="link-copied" role="status" aria-live="polite"></span></p>
+  </main>
+</body>
+</html>
