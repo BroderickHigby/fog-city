@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { jumpRefusal, jumpTarget, secondOfDouble } from './travel.mjs';
+import { jumpRefusal, jumpTarget } from './travel.mjs';
 
 const wp = { x: 100, z: -50, id: null, name: 'Bay Street' };
 const free = { mode: 'driver', waypoint: wp };
@@ -33,11 +33,3 @@ test('an activity is joined on its own start line; a plain waypoint on its stree
   assert.deepEqual(jumpTarget({ ...wp, id: 'jump-1' }, { start: { x: 5, z: 6, heading: 1.2 } }), { x: 5, z: 6, heading: 1.2 });
 });
 
-test('only the second click of a double-click on the same spot is held back for the jump', () => {
-  const last = { t: 1000, x: 200, y: 150 };
-  assert.equal(secondOfDouble(last, 1250, 202, 151), true);
-  // (a click elsewhere soon after, a click on the spot later, or no click before: ordinary clicks)
-  assert.equal(secondOfDouble(last, 1250, 260, 150), false);
-  assert.equal(secondOfDouble(last, 1600, 200, 150), false);
-  assert.equal(secondOfDouble(null, 1250, 200, 150), false);
-});

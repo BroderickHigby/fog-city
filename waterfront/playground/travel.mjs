@@ -23,9 +23,3 @@ export function jumpTarget(waypoint, challenge) {
   return { x: waypoint.x, z: waypoint.z };
 }
 
-/** Double-click window and reach (ms, px), the same as a browser's own double-click. */
-export const DOUBLE = Object.freeze({ ms: 500, px: 8 });
-/** Whether a map click at (x, y), time `now`, is the second click of a double-click on the spot the last click picked. */
-export function secondOfDouble(last, now, x, y) {
-  return Boolean(last) && now - last.t < DOUBLE.ms && Math.hypot(x - last.x, y - last.y) <= DOUBLE.px;
-}

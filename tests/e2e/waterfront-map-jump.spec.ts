@@ -12,6 +12,7 @@ type Playground = {
   jumpToWaypoint(): boolean;
   clearWaypoint(): void;
   openMap(): void;
+  closeMap(): void;
   map(): { open: boolean; project(x: number, z: number): { x: number; y: number } | null; look(x: number, z: number, k?: number): void };
 };
 type W = { __waterfront: Hooks; __fogPlayground: Playground };
@@ -48,6 +49,26 @@ test("Jump there puts the cab on the waypoint's street, and does nothing without
   await page.mouse.dblclick(at!.x, at!.y);
   await page.waitForFunction(({ x, z }) => { const c = (window as unknown as W).__waterfront.info().car; return Math.hypot(c.x - x, c.z - z) < 60; }, target, { timeout: 120_000 });
   expect(await page.evaluate(() => (window as unknown as W).__fogPlayground.map().open)).toBe(false);
+
+  // A single click sets a waypoint and a single click on it clears it again; a right-click clears it too.
+  // (Bay St again: a waypoint next to the cab would count as reached at once)
+  const far = { x: -1010, z: -1335 };
+  await page.evaluate(({ x, z }) => { const p = (window as unknown as W).__fogPlayground; p.openMap(); p.map().look(x, z, 0.6); }, far);
+  await page.waitForFunction(() => Boolean(document.querySelector("#pg-map canvas")), null, { timeout: 120_000 });
+  const spot = (await page.evaluate(({ x, z }) => (window as unknown as W).__fogPlayground.map().project(x, z), far))!;
+  const waypoint = () => page.evaluate(() => (window as unknown as W).__fogPlayground.waypoint());
+  await page.mouse.click(spot.x, spot.y);
+  await page.waitForFunction(() => Boolean((window as unknown as W).__fogPlayground.waypoint()), null, { timeout: 60_000 });
+  const set = (await waypoint())!;
+  const onScreen = (await page.evaluate(({ x, z }) => (window as unknown as W).__fogPlayground.map().project(x, z), set))!;
+  await page.waitForTimeout(800); // (well past any double-click interval)
+  await page.mouse.click(onScreen.x, onScreen.y);
+  await page.waitForFunction(() => !(window as unknown as W).__fogPlayground.waypoint(), null, { timeout: 60_000 });
+  await page.mouse.click(spot.x, spot.y);
+  await page.waitForFunction(() => Boolean((window as unknown as W).__fogPlayground.waypoint()), null, { timeout: 60_000 });
+  await page.mouse.click(spot.x + 120, spot.y, { button: "right" });
+  await page.waitForFunction(() => !(window as unknown as W).__fogPlayground.waypoint(), null, { timeout: 60_000 });
+  await page.evaluate(() => (window as unknown as W).__fogPlayground.closeMap());
 
   // An activity with its own start line (a stunt jump) is joined standing on that line.
   const jump = await page.evaluate(() => (window as unknown as W).__fogPlayground.list().find((c) => c.kind === "jump" && c.start.heading !== undefined)!);

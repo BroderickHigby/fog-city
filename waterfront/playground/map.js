@@ -8,7 +8,6 @@ import { MapAtlas } from '../../src/ui/map-atlas.ts';
 import coastSites from '../landscape/surfaces.json' with { type: 'json' };
 import fortMason from '../landscape/fort-mason/surfaces.json' with { type: 'json' };
 import { metres } from './waypoint.mjs';
-import { secondOfDouble } from './travel.mjs';
 
 export const MAP_INK = Object.freeze({
   water: '#1c3347', shallows: '#223d54', land: '#39414a', block: '#4a545e', blockEdge: '#2f363e', park: '#3d5a41', sand: '#6d6a52', wetland: '#2f5560',
@@ -526,7 +525,9 @@ export function createCityMap(opts) {
   // ------------------------------------------------------------ the hand: drag, pinch, wheel, click
   function wire() {
     const pointers = new Map();
-    let moved = 0, pinch = null, lastPick = null;
+    // (a left click on the waypoint clears it, but only once the browser's click says it was a single click: the
+    // second click of a double-click lands on the waypoint the first one set, and the dblclick then jumps there)
+    let moved = 0, pinch = null, clearAsked = false;
     const local = (ev) => { const r = canvas.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; };
     const hitAt = (x, y) => { let best = null, bd = Infinity; for (const h of hits) { const d = Math.hypot(h.px - x, h.py - y); if (d < h.r && d < bd) { bd = d; best = h; } } return best; };
     canvas.addEventListener('pointerdown', (ev) => {
@@ -572,14 +573,10 @@ export function createCityMap(opts) {
       canvas.classList.remove('drag');
       if (!was || ev.type === 'pointercancel' || moved > 6 || pointers.size) return;
       const [x, y] = local(ev), h = hitAt(x, y);
-      if (h) { if (!secondOfDouble(lastPick, performance.now(), x, y)) { lastPick = { t: performance.now(), x, y }; choose(h.c, false); } return; }
-      const wp = opts.waypoint(), now = performance.now();
-      // (the second release of a double-click on the spot just picked: the dblclick that follows jumps there, so the
-      // waypoint the first click set must stay)
-      if (secondOfDouble(lastPick, now, x, y)) return;
-      if (wp) { const [wx, wy] = toScreen(wp.x, wp.z); if (Math.hypot(wx - x, wy - y) < 14) { opts.clear(); return; } }
+      if (h) { choose(h.c, false); return; }
+      const wp = opts.waypoint();
+      if (wp) { const [wx, wy] = toScreen(wp.x, wp.z); if (Math.hypot(wx - x, wy - y) < 14) { clearAsked = true; return; } }
       selected = null;
-      lastPick = { t: now, x, y };
       opts.pick(toWorld(x, y));
       refreshSide();
     };
@@ -593,6 +590,7 @@ export function createCityMap(opts) {
       paintAt = performance.now() + 140;
     }, { passive: false });
     // (earthonline's map: a double-click goes there at once. The first click of the pair has set the waypoint.)
+    canvas.addEventListener('click', (ev) => { if (clearAsked && ev.detail <= 1) opts.clear(); clearAsked = false; });
     canvas.addEventListener('dblclick', (ev) => { ev.preventDefault(); if (opts.waypoint()) opts.jump?.(); });
     canvas.addEventListener('contextmenu', (ev) => { ev.preventDefault(); opts.clear(); });
   }
