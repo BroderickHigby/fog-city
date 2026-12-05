@@ -43,7 +43,7 @@ o=f'{TMP}/end.mp4'; files.append(o)
 ec=plan['endcard']
 ein=['-ss',str(ec['in']),'-i',V4,'-i',f"{OV}/sec-{ec['sec']}.png"]
 fy=600 if mode=='wide' else 656
-g=(f"[0:v]setsar=1,split[a][b];[a]scale=-2:1920,crop=1080:1920,boxblur=36:2,eq=brightness=-0.28[bg];[b]scale=1080:608:flags=lanczos[fg];[bg][fg]overlay=0:{fy}[v0];[v0][1:v]overlay=0:0,fps={FPS},format=yuv420p[v]")
+g=(f"color=c=0x0d0a1e:s=1080x1920:r={FPS}[bg];[0:v]setsar=1,scale=1080:608:flags=lanczos[fg];[bg][fg]overlay=0:{fy}:shortest=1[v0];[v0][1:v]overlay=0:0,fps={FPS},format=yuv420p[v]")
 nend=round(ec['dur']*FPS)
 subprocess.run(['ffmpeg','-v','error','-y']+ein+['-filter_complex',g,'-map','[v]','-frames:v',str(nend),'-an','-c:v','libx264','-crf','14','-r',str(FPS),o],check=True)
 lst=f'{TMP}/list.txt'; open(lst,'w').write(''.join(f"file '{f}'\n" for f in files))
