@@ -360,7 +360,7 @@ impl Race {
         // act on the events
         self.honks.clear();
         let mut events = std::mem::take(&mut self.events);
-        for e in events.drain(..) {
+        for e in events.iter().cloned() {
             match e {
                 Ev::PlaceGrid => {
                     let s = &g.session;
@@ -421,6 +421,7 @@ impl Race {
                 _ => {}
             }
         }
+        // (kept to the next step: `after` tells the other modes what the race did)
         self.events = events;
         self.hud.clone_from(&g.session.hud);
         // the marks
@@ -583,8 +584,11 @@ impl GameMode for Race {
         for e in &self.events {
             match e {
                 Ev::Rules(Event::Go) => ctx.events.emit(ModeEvent::RaceGo { course }),
-                Ev::Rules(Event::Finish { winner, delta_cents, seconds, .. }) => {
-                    ctx.events.emit(ModeEvent::RaceFinished { course, player_won: *winner == Who::Player, seconds: *seconds, delta_cents: *delta_cents })
+                Ev::Rules(Event::Finish { winner, how, delta_cents, seconds }) => {
+                    ctx.events.emit(ModeEvent::RaceFinished { course, player_won: *winner == Who::Player, seconds: *seconds, delta_cents: *delta_cents });
+                    if *how == How::Line {
+                        ctx.events.emit(ModeEvent::RaceLine { course, seconds: *seconds });
+                    }
                 }
                 Ev::Rules(Event::End) => ctx.events.emit(ModeEvent::RaceEnded { course }),
                 _ => {}
