@@ -339,6 +339,11 @@ impl CityMap {
     }
 
     fn press_button(&mut self, b: Button, ctx: &mut ModeCtx) {
+        if let (Button::DriveThere | Button::JumpThere, Some(why)) = (b, ctx.busy) {
+            // (another mode is busy: a race, a fare)
+            self.say(format!("Not now: {why}"));
+            return;
+        }
         match b {
             Button::Clear => self.clear(),
             Button::DriveThere => {
@@ -723,6 +728,10 @@ impl GameMode for CityMap {
 
     fn wants_pointer(&self) -> bool {
         self.open
+    }
+
+    fn busy(&self) -> Option<&'static str> {
+        self.drive.as_ref().map(|_| "Drive there is driving the car")
     }
 
     fn before(&mut self, input: &mut StepInput, ctx: &mut ModeCtx) {
