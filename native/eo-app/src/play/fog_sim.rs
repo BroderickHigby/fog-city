@@ -752,6 +752,8 @@ fn race(sim: &mut Sim) -> Result<()> {
     let mut banner_shot = false;
     let mut rivals_seen = 0usize;
     let mut puts_back = 0;
+    // the course metre of each put-back for being stuck (a loop: twice at one place)
+    let mut stuck_backs: Vec<f64> = vec![];
     let mut stuck = 0.0;
     let mut anchor = (car.x, car.z);
     let t0 = sim.steps;
@@ -791,7 +793,10 @@ fn race(sim: &mut Sim) -> Result<()> {
             // off the course or stuck (a crash, a kerb): G as a player would
             if sim.car().is_some() {
                 stuck = 0.0;
-                sim.note(&format!("G (put back): {}", if off { "off the course" } else { "no headway for 5 s" }));
+                sim.note(&format!("G (put back): {} at course {:.0} m", if off { "off the course" } else { "no headway for 5 s" }, pilot.s));
+                if !off {
+                    stuck_backs.push(pilot.s);
+                }
                 sim.key(KeyCode::KeyG);
                 puts_back += 1;
                 // stuck again where it was: try another line past it, as a player would
@@ -820,6 +825,9 @@ fn race(sim: &mut Sim) -> Result<()> {
             break;
         }
     }
+    // the course's line keeps to the carriageway: a car on it never hangs on a kerb
+    // (a car hung on one and put back behind it loops there)
+    sim.check("the car never hangs on the course (no put-back for want of headway)", stuck_backs.is_empty(), format!("stuck and put back at course metres {stuck_backs:.0?}"));
     sim.wait(1.5)?;
     sim.render(None)?;
     sim.shot("result-card")?;
@@ -1016,6 +1024,15 @@ fn fare(sim: &mut Sim) -> Result<()> {
     Ok(())
 }
 
+/// A car's length, centre to centre less this is the bumper gap (m), as
+/// Ride Along's gap keeper reads it (eo-app fares.rs).
+const CAR_LENGTH_M: f64 = 4.5;
+/// Ride Along, moving, keeps at least this bumper gap to the car ahead (it
+/// stops 2.5 m short; less is a near touch, and under 0 a contact).
+const MIN_GAP_M: f64 = 1.0;
+/// It came up behind a car ahead: a bumper gap under this (m).
+const FOLLOWED_M: f64 = 8.0;
+
 fn ride_along(sim: &mut Sim) -> Result<()> {
     use eo_fares::journey::Phase;
     on_street(sim, 37.7880, -122.4200)?;
@@ -1029,6 +1046,12 @@ fn ride_along(sim: &mut Sim) -> Result<()> {
     let mut trip_m = 0.0;
     let mut moved = 0.0f64;
     let mut last = sim.car().map(|c| (c.x, c.z));
+    // the least bumper gap to the car ahead in the cab's path on a trip (m), and where
+    let mut min_gap = (f64::MAX, 0.0, 0.0);
+    // damage charged on the trips (cents); a hit just after a traffic restart
+    // (a car put back round the cab) is the restart's, not the gap keeper's
+    let (mut damage, mut excused, mut last_damage) = (0i64, 0i64, 0i64);
+    let (mut unjams_seen, mut settle_until) = (sim.unjams, 0usize);
     let t0 = sim.steps;
     while sim.steps - t0 < (360.0 / DT) as usize {
         sim.step(StepInput::default())?;
@@ -1036,6 +1059,34 @@ fn ride_along(sim: &mut Sim) -> Result<()> {
             moved += (c.x - l.0).hypot(c.z - l.1);
             last = Some((c.x, c.z));
         }
+        // (on a trip, closing in: a stopped cab can have a car put in front of it by a
+        // traffic restart, so the gap counts only while the cab moves, and not just after one)
+        let on_trip = fare_now(sim).is_some();
+        if sim.unjams != unjams_seen {
+            unjams_seen = sim.unjams;
+            settle_until = sim.steps + (2.0 / DT) as usize;
+        }
+        let closing = sim.car().is_some_and(|c| c.speed > 1.0) && sim.steps >= settle_until;
+        if let (Some(c), Some(rt), true) = (sim.car(), sim.sh.agents.as_ref(), on_trip && closing) {
+            let (fx, fz) = (c.yaw.sin(), c.yaw.cos());
+            for a in rt.snapshot().iter() {
+                let (dx, dz) = (f64::from(a.pos[0]) - c.x, f64::from(a.pos[2]) - c.z);
+                let along = dx * fx + dz * fz;
+                // (centre to centre less a car length, as the gap keeper reads it)
+                if along > 1.0 && along < 20.0 && (dx * fz - dz * fx).abs() < 1.7 && along - CAR_LENGTH_M < min_gap.0 {
+                    min_gap = (along - CAR_LENGTH_M, c.x, c.z);
+                }
+            }
+        }
+        let d = fare_now(sim).map_or(0, |f| f.1.damage_cents);
+        if d > last_damage {
+            if sim.steps < settle_until {
+                excused += d - last_damage;
+            } else {
+                damage += d - last_damage;
+            }
+        }
+        last_damage = d;
         let now = fare_now(sim);
         if let Some(f) = &now
             && (sim.steps - t0) % ((10.0 / DT) as usize) == 0
@@ -1080,11 +1131,16 @@ fn ride_along(sim: &mut Sim) -> Result<()> {
     sim.check("Ride Along books and drives a fare to its pay", rides >= 1 && cents > 0 && paid.is_some(), format!("{rides} rides, {cents} cents, card {paid:?}"));
     sim.check("the cab drove itself", moved > 200.0, format!("{moved:.0} m driven"));
     sim.check("among traffic", sim.sh.agents.is_none() || traffic_max > 0, format!("{traffic_max} moving agents near the cab"));
+    // the gap keeper: up behind the traffic, never into it
+    if sim.sh.agents.is_some() {
+        sim.check("Ride Along came up behind a car ahead", min_gap.0 < FOLLOWED_M, format!("the least gap to a car ahead {:.1} m", min_gap.0));
+        sim.check("Ride Along keeps a gap to the car ahead, no contact", min_gap.0 >= MIN_GAP_M && damage == 0, format!("least bumper gap {:.2} m at ({:.0}, {:.0}) (at least {MIN_GAP_M} m), damage {damage} cents ({excused} cents just after a traffic restart, not counted)", min_gap.0, min_gap.1, min_gap.2));
+    }
     if on {
         sim.key(KeyCode::KeyI);
     }
     let (total, ..) = paid.unwrap_or_default();
-    sim.numbers = format!("trip {trip_m:.0} m, driven {moved:.0} m, paid {}", money(total));
+    sim.numbers = format!("trip {trip_m:.0} m, driven {moved:.0} m, least gap to the car ahead {:.1} m, paid {}", min_gap.0, money(total));
     Ok(())
 }
 
@@ -1134,6 +1190,10 @@ fn on_street(sim: &mut Sim, lat: f64, lon: f64) -> Result<()> {
     sim.place(sx, sz, h, true)
 }
 
+/// Drive there may stand at full throttle this long at most (s): a car
+/// parked across its way is passed or backed off from, not pushed.
+const MAX_PUSH_S: f64 = 2.5;
+
 fn city_map(sim: &mut Sim) -> Result<()> {
     // the Marina's flat grid (see `fare`; on the Sunset's grid a queue at 31st Avenue
     // stood still through every traffic restart)
@@ -1161,9 +1221,17 @@ fn city_map(sim: &mut Sim) -> Result<()> {
     let mut hud_shot = false;
     let mut turn_seen = false;
     let mut arrived_note = false;
+    // the longest push: full throttle asked, the car standing (s), and where
+    let (mut push, mut worst_push) = (0.0f64, (0.0f64, 0.0, 0.0));
     let t0 = sim.steps;
     while sim.steps - t0 < (240.0 / DT) as usize {
         sim.step(StepInput::default())?;
+        if let Some(c) = sim.car() {
+            push = if sim.last_input.throttle >= 0.9 && c.speed.abs() < 0.3 { push + DT } else { 0.0 };
+            if push > worst_push.0 {
+                worst_push = (push, c.x, c.z);
+            }
+        }
         if sim.steps % RENDER_EVERY == 0 {
             turn_seen |= sim.texts.iter().any(|t| t.starts_with("Turn "));
             if !hud_shot && (sim.texts.iter().any(|t| t.starts_with("Turn ")) || (sim.steps - t0) as f64 * DT > 10.0) {
@@ -1204,6 +1272,7 @@ fn city_map(sim: &mut Sim) -> Result<()> {
     sim.shot("arrived")?;
     sim.check("the car drives itself to the waypoint and stops", arrived_note && off < 15.0 && car.speed.abs() < 1.0, format!("note Arrived {arrived_note}, {off:.1} m from the waypoint on {street}, {:.2} m/s", car.speed));
     sim.check("the HUD gives the next turn", turn_seen, "");
+    sim.check("Drive there never pushes at full throttle against something", worst_push.0 <= MAX_PUSH_S, format!("the longest push with the car standing {:.1} s at ({:.0}, {:.0}) (at most {MAX_PUSH_S} s)", worst_push.0, worst_push.1, worst_push.2));
     // a far waypoint, and Jump there
     sim.key(KeyCode::KeyL);
     sim.step(StepInput { brake: 1.0, ..Default::default() })?;
