@@ -17,7 +17,7 @@ const CELL: f64 = 120.0;
 /// A picked point snaps to a street at most this far away (m).
 pub const SNAP_REACH_M: f64 = 600.0;
 /// A way starts or ends on a street of the joined set up to this much farther than a cut-off street (m).
-const MAIN_DETOUR_M: f64 = 300.0;
+pub const MAIN_DETOUR_M: f64 = 300.0;
 /// Starting a way behind the car (a U-turn) counts this many metres more.
 const U_TURN_M: f64 = 120.0;
 /// A turn of more than this along the line is a turn for the hint (rad).
@@ -210,6 +210,12 @@ impl Navigator {
 
     fn nearest_main(&self, p: [f64; 2], reach: f64) -> Vec<Snap> {
         self.nearest(p[0], p[1], reach, 3, &|i, _| self.main[i as usize])
+    }
+
+    /// Whether a snapped point's street is in the largest joined set of streets
+    /// (a way ends on a joined street, not on one cut off from the rest).
+    pub fn joined(&self, s: &Snap) -> bool {
+        self.main[s.seg as usize]
     }
 
     /// The nearest point on a street within `reach` m.
