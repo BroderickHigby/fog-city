@@ -47,6 +47,11 @@ mod street_life; // litter, graffiti, posters (`--street-life`): the level and i
 mod structures; // grade-separated roads (`--structures`): build and attach
 mod window;
 mod audio; // the sound (eo-audio), see audio.rs
+mod modes; // the Fog City game modes in --play (`--fog-city`, `--race`, ...); see modes.rs
+mod race; // racing (`--race`)
+mod fares; // fares and Ride Along (`--fares`)
+mod citymap; // the city map, waypoints, click to drive (`--city-map`)
+mod bayfm; // Bay FM (`--bay-fm`)
 mod ui; // the interface (eo-ui): `--ui`, `--capture-ui`, `--ui-bench`; at the crate root so its tests run
 
 use anyhow::Result;

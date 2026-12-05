@@ -1,0 +1,121 @@
+//! Game modes in `--play`: the Fog City features (racing, fares, the city
+//! map, Bay FM, ...). Each feature is one [`GameMode`] in its own file and
+//! its own crate; `play.rs` only calls the list built here. A mode is off
+//! unless its switch is given (`--race`, `--fares`, `--city-map`,
+//! `--bay-fm`, or `--fog-city` for all of them); `--no-<feature>` turns one
+//! off again. With no mode on, `--play` runs exactly as before.
+//!
+//! What a mode may touch is what [`ModeCtx`] hands it: the player and its
+//! cars (with the car assist and the autopilot hooks of eo-player
+//! `assist.rs`), the collision world, the city data, and, when a window is
+//! up, the agents (to spawn cars that are drawn) and the audio. It draws
+//! through the overlay (eo-ui `overlay.rs`), never by editing a screen.
+
+use eo_player::{CollisionWorld, Player, StepInput};
+use eo_render::camera::Camera;
+use eo_ui::overlay::Overlay;
+use winit::keyboard::KeyCode;
+
+/// What a mode works on this frame.
+pub struct ModeCtx<'a> {
+    pub player: &'a mut Player,
+    pub cw: &'a mut CollisionWorld,
+    pub world: &'a crate::World,
+    /// The window's agents and the player's drawn cars (none headless).
+    pub agents: Option<(&'a mut crate::agents::AgentRuntime, &'a mut crate::agents::PlayerVisual)>,
+    /// The sound (none headless or with `--no-audio`).
+    pub audio: Option<&'a mut crate::audio::AudioRuntime>,
+    /// Seconds since the last frame (at most 0.1).
+    pub dt: f64,
+}
+
+/// A mouse press in window pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Click {
+    pub x: f32,
+    pub y: f32,
+    pub button: winit::event::MouseButton,
+}
+
+/// What an overlay sees: the window size and the camera, to project world
+/// points to window pixels.
+pub struct OverlayView<'a> {
+    pub width: f32,
+    pub height: f32,
+    pub camera: &'a Camera,
+}
+
+impl OverlayView<'_> {
+    /// A world point (x east, y up, z south) in window pixels, or none
+    /// behind the camera.
+    pub fn project(&self, p: glam::Vec3) -> Option<[f32; 2]> {
+        let c = self.camera.view_proj() * p.extend(1.0);
+        (c.w > 0.05).then(|| [(c.x / c.w * 0.5 + 0.5) * self.width, (1.0 - (c.y / c.w * 0.5 + 0.5)) * self.height])
+    }
+}
+
+pub trait GameMode {
+    /// A short name (logs, the bench).
+    fn name(&self) -> &'static str;
+    /// A key press while playing (not paused). True: the mode took it, and
+    /// nothing else sees it.
+    fn key(&mut self, _code: KeyCode, _ctx: &mut ModeCtx) -> bool {
+        false
+    }
+    /// A mouse press while playing. True: the mode took it.
+    fn click(&mut self, _click: Click, _ctx: &mut ModeCtx) -> bool {
+        false
+    }
+    /// Before the player's fixed steps of this frame: may change the input
+    /// (hold the brakes on the grid, drive for the player).
+    fn before(&mut self, _input: &mut StepInput, _ctx: &mut ModeCtx) {}
+    /// After them. `steps`: fixed steps run this frame.
+    fn after(&mut self, _steps: u64, _ctx: &mut ModeCtx) {}
+    /// The overlay of this frame (appended to `out`).
+    fn overlay(&mut self, _out: &mut Overlay, _view: &OverlayView) {}
+    /// A short line for the window title (prompts such as "H: race Dax").
+    fn title_note(&self) -> Option<String> {
+        None
+    }
+}
+
+/// Is a feature switched on? `--<flag>` or `--fog-city`, and no `--no-<flag>`.
+pub fn enabled(cli: &[String], flag: &str) -> bool {
+    let on = cli.iter().any(|a| a == &format!("--{flag}") || a == "--fog-city");
+    on && !cli.iter().any(|a| a == &format!("--no-{flag}"))
+}
+
+/// The value after `--<flag>` (as in `--race-course north`).
+pub fn value<'a>(cli: &'a [String], flag: &str) -> Option<&'a str> {
+    let key = format!("--{flag}");
+    cli.iter().position(|a| a == &key).and_then(|i| cli.get(i + 1)).map(String::as_str)
+}
+
+/// Every mode switched on, in a fixed order (the order they draw and see keys).
+pub fn build(cli: &[String], world: &crate::World) -> Vec<Box<dyn GameMode>> {
+    let mut out: Vec<Box<dyn GameMode>> = vec![];
+    // One line per feature lane; each lane edits only its own file.
+    out.extend(crate::race::build(cli, world));
+    out.extend(crate::fares::build(cli, world));
+    out.extend(crate::citymap::build(cli, world));
+    out.extend(crate::bayfm::build(cli, world));
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cli(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn switches() {
+        assert!(!enabled(&cli(&["--play"]), "race"));
+        assert!(enabled(&cli(&["--play", "--race"]), "race"));
+        assert!(enabled(&cli(&["--fog-city"]), "fares"));
+        assert!(!enabled(&cli(&["--fog-city", "--no-fares"]), "fares"));
+        assert_eq!(value(&cli(&["--race-course", "north"]), "race-course"), Some("north"));
+    }
+}

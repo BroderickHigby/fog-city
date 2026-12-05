@@ -1125,6 +1125,7 @@ fn demo_hud(player: [f32; 2], heading: f32) -> HudState {
         objective: Some(("Explore freely".into(), "San Francisco".into())),
         prompt: None,
         sky: eo_ui::theme::hud::SKY,
+        overlay: Default::default(),
     }
 }
 

@@ -296,6 +296,8 @@ pub struct Vehicle {
     pub controller: DynamicRayCastVehicleController,
     pub shaper: DriveShaper,
     pub controls: Controls,
+    /// A game mode's extra drive (`assist.rs`); the default does nothing.
+    pub assist: crate::assist::RaceAssist,
 }
 
 /// Wheel roles in catalogue order: front-left, front-right, rear-left, rear-right.
@@ -467,7 +469,7 @@ impl Vehicle {
             }
             controller.add_wheel(Vector::new(x as f32, y, z as f32), Vector::new(0.0, -1.0, 0.0), Vector::new(-1.0, 0.0, 0.0), rest as f32, spec.wheel_radius as f32, &axle_tuning);
         }
-        Self { transmission: Transmission::default(), flood_ticks: 0, spec, body, collider, controller, shaper: DriveShaper::new(spec.wheelbase), controls: Controls::default() }
+        Self { transmission: Transmission::default(), flood_ticks: 0, spec, body, collider, controller, shaper: DriveShaper::new(spec.wheelbase), controls: Controls::default(), assist: Default::default() }
     }
 
     pub fn pose(&self, world: &CollisionWorld) -> (DVec3, DQuat) {
@@ -612,6 +614,7 @@ impl Vehicle {
             let mut road = c;
             if self.displace_water(world) { road.throttle = 0.0; }
             self.road_step(world, road, weather, speed);
+            self.apply_assist_push(world);
             return;
         }
         let s = &self.spec;
@@ -688,6 +691,21 @@ impl Vehicle {
         let queries = p.broad_phase.as_query_pipeline_mut(p.narrow_phase.query_dispatcher(), &mut p.bodies, &mut p.colliders, filter);
         self.controller.update_vehicle(dt as f32, queries);
         self.hold_brakes(world, c, weather, speed);
+        self.apply_assist_push(world);
+    }
+
+    /// The race assist's forward push (`assist.rs`): nothing by default.
+    fn apply_assist_push(&mut self, world: &mut CollisionWorld) {
+        if self.assist.push_mps2 == 0.0 || self.wheels_in_contact() == 0 {
+            return;
+        }
+        let (_, rot) = self.pose(world);
+        let f = rot * DVec3::Z;
+        let flat = DVec3::new(f.x, 0.0, f.z).normalize_or_zero();
+        let j = flat * (self.spec.mass_kg * self.assist.push_mps2 * tuning::FIXED_STEP_S);
+        let body = &mut world.physics.bodies[self.body];
+        body.wake_up(true);
+        body.apply_impulse(Vector::new(j.x as f32, 0.0, j.z as f32), true);
     }
 
     /// No driver: brakes on, no drive (a parked car).

@@ -19,6 +19,7 @@
 pub mod draw;
 pub mod icons;
 pub mod map;
+pub mod overlay; // game-mode shapes and text over the game (eo-app `modes`)
 pub mod photo; // the photo mode panel
 mod screens;
 pub mod settings;
@@ -165,6 +166,8 @@ pub struct HudState {
     pub prompt: Option<(String, String)>,
     /// `--hud-sky-r/g/b`.
     pub sky: theme::Color,
+    /// A game mode's overlay (`overlay.rs`); empty: nothing drawn.
+    pub overlay: overlay::Overlay,
 }
 
 impl Default for HudState {
@@ -182,6 +185,7 @@ impl Default for HudState {
             objective: Some(("Explore freely".into(), "San Francisco".into())),
             prompt: None,
             sky: theme::hud::SKY,
+            overlay: Default::default(),
         }
     }
 }

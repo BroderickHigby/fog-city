@@ -693,6 +693,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "eo-fares"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "eo-data",
+]
+
+[[package]]
 name = "eo-farshore"
 version = "0.1.0"
 dependencies = [
@@ -818,6 +826,25 @@ dependencies = [
  "serde_json",
  "sha2",
  "tiny-skia",
+]
+
+[[package]]
+name = "eo-race"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "eo-data",
+ "eo-player",
+ "glam 0.34.3",
+ "serde_json",
+]
+
+[[package]]
+name = "eo-radio"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "eo-data",
 ]
 
 [[package]]

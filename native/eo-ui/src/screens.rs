@@ -126,6 +126,7 @@ pub(crate) fn build(p: &mut Painter, c: &mut Ctx) {
         Screen::Title | Screen::Loading => title_screen(p, c),
         Screen::Pause => pause_screen(p, c),
         Screen::Hud => {
+            crate::overlay::draw(p, &c.hud.overlay);
             name_tags(p, c);
             if c.chrome {
                 hud_screen(p, c);

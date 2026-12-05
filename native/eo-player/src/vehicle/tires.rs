@@ -199,6 +199,9 @@ impl Vehicle {
                 .max(1.0);
             jx /= ellipse;
             jy /= ellipse;
+            if i >= 2 {
+                jy *= self.assist.rear_grip as f32; // (a held drift: `assist.rs`; 1 as built)
+            }
             // Also supplies the low-speed, coupled brake solve below.
             w.brake = retarding * dt;
             w.forward_impulse = jx;

@@ -2269,6 +2269,10 @@ mod window {
         world: World,
         args: Args,
         cli_raw: Vec<String>,
+        /// The game modes switched on (modes.rs); empty: `--play` as before.
+        modes: Vec<Box<dyn crate::modes::GameMode>>,
+        /// The pointer in window pixels (for a mode's clicks).
+        cursor: Option<[f32; 2]>,
         settings_apply: bool,
         paused: bool,
         ui_input: eo_ui::Input,
@@ -2377,7 +2381,10 @@ mod window {
         };
         let event_loop = EventLoop::new()?;
         let swim_feed = swim_water::SwimWaterFeed::new(opts.swim, &world);
+        let modes = crate::modes::build(cli_raw, &world);
         let mut app = App {
+            modes,
+            cursor: None,
             contact_physics: opts.contact_physics,
             pedestrian_physics: opts.pedestrian_physics,
             npc_interact: opts.npc_interact,
@@ -2484,6 +2491,30 @@ mod window {
                 self.player.vehicles.len(),
             );
             Ok(())
+        }
+
+        /// Runs `f` on every game mode with this frame's context (modes.rs).
+        fn modes_run(&mut self, dt: f64, mut f: impl FnMut(&mut dyn crate::modes::GameMode, &mut crate::modes::ModeCtx) -> bool) -> bool {
+            if self.modes.is_empty() {
+                return false;
+            }
+            let mut modes = std::mem::take(&mut self.modes);
+            let mut taken = false;
+            {
+                let (agents, audio) = match self.gfx.as_mut() {
+                    Some(g) => (Some((&mut g.agents, &mut g.visual)), Some(&mut g.audio)),
+                    None => (None, None),
+                };
+                let mut ctx = crate::modes::ModeCtx { player: &mut self.player, cw: &mut self.cw, world: &self.world, agents, audio, dt };
+                for m in modes.iter_mut() {
+                    if f(m.as_mut(), &mut ctx) {
+                        taken = true;
+                        break;
+                    }
+                }
+            }
+            self.modes = modes;
+            taken
         }
 
         fn ensure_ui(&mut self) {
@@ -2694,6 +2725,11 @@ mod window {
                         g.visual.clear_emote();
                     }
                 }
+                let ticks_before = self.player.ticks;
+                self.modes_run(dt, |m, c| {
+                    m.before(&mut input, c);
+                    false
+                });
                 if self.start_boat.is_none() {
                     if self.args.vehicle_entry && let Some(g) = &self.gfx {
                         self.car_access.advance_all(&mut self.player, &mut self.cw, g.agents.lib.as_deref(), &g.visual, input, dt);
@@ -2704,6 +2740,11 @@ mod window {
                         self.player.advance(&mut self.cw, &input, dt);
                     }
                 }
+                let steps = self.player.ticks - ticks_before;
+                self.modes_run(dt, |m, c| {
+                    m.after(steps, c);
+                    false
+                });
             }
             if let Some(g) = &mut self.gfx {
                 g.agents.publish_physical_poses(&self.cw);
@@ -2906,6 +2947,32 @@ mod window {
                     let _ = ui.prepare(&g.ctx.device, &g.ctx.queue, &mut enc, g.config.width, g.config.height, &eo_ui::Input::default());
                     ui.draw(&g.ctx.device, &mut enc, &ui_view, ui_format, None);
                 }
+            } else if !self.modes.is_empty() {
+                // the game modes' overlay over the game (modes.rs, eo-ui overlay.rs)
+                let mut ov = eo_ui::overlay::Overlay::default();
+                let ov_view = crate::modes::OverlayView { width: g.config.width as f32, height: g.config.height as f32, camera: &cam };
+                for m in self.modes.iter_mut() {
+                    m.overlay(&mut ov, &ov_view);
+                }
+                if !ov.is_empty() || g.ui.as_ref().is_some_and(|u| !u.hud.overlay.is_empty()) {
+                    let ui = g.ui.get_or_insert_with(|| {
+                        let mut u = eo_ui::Ui::new(&g.ctx.device, &g.ctx.queue, Some(&self.world.paths.repo_root), None, None);
+                        u.set_screen(eo_ui::Screen::Hud);
+                        u
+                    });
+                    ui.set_screen(eo_ui::Screen::Hud);
+                    ui.photo = None;
+                    ui.hud_chrome = false;
+                    ui.hud.overlay = ov;
+                    ui.set_time(self.process_start.elapsed().as_secs_f64());
+                    let ui_view = if use_plain {
+                        surf.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(plain_format), ..Default::default() })
+                    } else {
+                        surf.texture.create_view(&Default::default())
+                    };
+                    let _ = ui.prepare(&g.ctx.device, &g.ctx.queue, &mut enc, g.config.width, g.config.height, &eo_ui::Input::default());
+                    ui.draw(&g.ctx.device, &mut enc, &ui_view, ui_format, None);
+                }
             }
             // (fly mode) the city heard from the flying camera, as in the fly-through.
             let mut audio_in = if fly_on {
@@ -2995,8 +3062,9 @@ mod window {
                     _ => "F: car",
                 };
                 let keys = keys.replacen("F: car", vehicle_hint, 1);
+                let mode_note: String = self.modes.iter().filter_map(|m| m.title_note()).map(|n| n + " - ").collect();
                 g.window.set_title(&format!(
-                    "{saved}{prompt}Earth Online - {hh:02}:{mm:02} {wx_label} - {:.0} fps - {mode} {:.1} m/s - player {:.2} ms avg / {:.2} max - {keys}{door_hint}{bed_hint}{radio_hint}",
+                    "{mode_note}{saved}{prompt}Earth Online - {hh:02}:{mm:02} {wx_label} - {:.0} fps - {mode} {:.1} m/s - player {:.2} ms avg / {:.2} max - {keys}{door_hint}{bed_hint}{radio_hint}",
                     self.fps_frames as f64 / el_s,
                     speed,
                     self.player_ms_sum / self.fps_frames.max(1) as f64,
@@ -3236,6 +3304,9 @@ mod window {
                     self.player.clear_vehicle_toggle();
                     self.set_looking(false);
                 }
+                WindowEvent::CursorMoved { position, .. } if !self.paused => {
+                    self.cursor = Some([position.x as f32, position.y as f32]);
+                }
                 WindowEvent::CursorMoved { position, .. } if self.paused => {
                     let p = [position.x as f32, position.y as f32];
                     if self.ui_mouse_down {
@@ -3257,6 +3328,12 @@ mod window {
                                 self.ui_input.release = true; // (the pause map's click-to-mark)
                             }
                         }
+                        return;
+                    }
+                    if state == ElementState::Pressed
+                        && let Some([x, y]) = self.cursor
+                        && self.modes_run(0.0, |m, c| m.click(crate::modes::Click { x, y, button }, c))
+                    {
                         return;
                     }
                     if state == ElementState::Pressed && !self.looking {
@@ -3326,6 +3403,9 @@ mod window {
                                 }
                                 if (code == crate::photo::TOGGLE && !event.repeat && self.photo.is_some()) || (code == KeyCode::Escape && photo_on) {
                                     self.toggle_photo();
+                                    return;
+                                }
+                                if !event.repeat && !photo_on && self.modes_run(0.0, |m, c| m.key(code, c)) {
                                     return;
                                 }
                                 if photo_on && self.photo.as_mut().is_some_and(|p| p.key(code)) {

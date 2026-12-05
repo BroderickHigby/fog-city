@@ -1,0 +1,10 @@
+[package]
+name = "eo-fares"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+description = "Fares and Ride Along (the browser game's taximeter, dispatch and journeys), pure Rust"
+
+[dependencies]
+anyhow = "1"
+eo-data = { path = "../eo-data" }

@@ -160,6 +160,9 @@ pub struct Player {
     pub on_foot_cam: OnFootCamera,
     pub drive_cam: DriveCamera,
     pub vehicles: Vec<Vehicle>,
+    /// A game mode's driver for the cars the player is not driving
+    /// (`assist.rs`); none: they park as before.
+    pub autopilot: Option<Box<dyn crate::assist::Autopilot>>,
     pub bicycles: Vec<crate::bicycle::Bicycle>,
     pub(crate) bicycle_transfer: Option<crate::bicycle::Transfer>,
     pub spawn_config: VehicleConfig,
@@ -205,6 +208,7 @@ impl Player {
             on_foot_cam: OnFootCamera::default(),
             drive_cam: DriveCamera::default(),
             vehicles: vec![],
+            autopilot: None,
             bicycles: vec![],
             bicycle_transfer: None,
             spawn_config: VehicleConfig::default(),
@@ -399,8 +403,8 @@ impl Player {
             self.sprint = 0.0;
             self.ground_speed = 0.0;
             self.lift = (r.step < crate::lift::RIDE_STEPS).then_some(r);
-            for v in &mut self.vehicles {
-                v.park_with_weather(world, &self.weather);
+            for (k, v) in self.vehicles.iter_mut().enumerate() {
+                idle_car(&mut self.autopilot, k, v, world, &self.weather, self.ticks);
             }
             world.step_physics();
             for bike in &mut self.bicycles { bike.sync(world); }
@@ -435,8 +439,8 @@ impl Player {
                     floor = self.walk_step(world, input, dt);
                     self.character.apply_pedestrian_pushes(world); // (`--npc-interact`; nothing queued without it)
                 }
-                for v in &mut self.vehicles {
-                    v.park_with_weather(world, &self.weather);
+                for (k, v) in self.vehicles.iter_mut().enumerate() {
+                    idle_car(&mut self.autopilot, k, v, world, &self.weather, self.ticks);
                 }
             }
             Mode::Driving(i) => {
@@ -456,17 +460,17 @@ impl Player {
                         };
                         v.pre_step_with_weather(world, input.steer, throttle, brake, input.handbrake, input.analog_steer, &wx);
                     } else {
-                        v.park_with_weather(world, &wx);
+                        idle_car(&mut self.autopilot, k, v, world, &wx, self.ticks);
                     }
                 }
             }
             Mode::Cycling(i) => {
-                for v in &mut self.vehicles { v.park_with_weather(world, &self.weather); }
+                for (k, v) in self.vehicles.iter_mut().enumerate() { idle_car(&mut self.autopilot, k, v, world, &self.weather, self.ticks); }
                 self.cycle_step(world, input, i);
             }
             Mode::Boating(i) => {
-                for v in &mut self.vehicles {
-                    v.park_with_weather(world, &self.weather);
+                for (k, v) in self.vehicles.iter_mut().enumerate() {
+                    idle_car(&mut self.autopilot, k, v, world, &self.weather, self.ticks);
                 }
                 self.steer_boat(world, input, i);
             }
@@ -879,4 +883,39 @@ impl Player {
         self.last_camera_distance = (lens.position - vehicle.datum).length();
         CameraView { eye: lens.position, forward: pose.look_dir, fov_deg: pose.fov_deg, body_visible: true, roll: 0.0 }
     }
+}
+
+/// A car the player is not driving: the autopilot's pedals while its ground
+/// is streamed, else parked as before (`assist.rs`).
+fn idle_car(
+    autopilot: &mut Option<Box<dyn crate::assist::Autopilot>>,
+    index: usize,
+    v: &mut Vehicle,
+    world: &mut CollisionWorld,
+    weather: &crate::weather::WeatherPhysics,
+    tick: u64,
+) {
+    if let Some(ap) = autopilot.as_mut() {
+        let at = v.datum(world);
+        let margin = 0.5 * v.spec.length.hypot(v.spec.width);
+        let resident = [-margin, margin].into_iter().all(|dx| [-margin, margin].into_iter().all(|dz| world.is_resident(at.x + dx, at.z + dz)));
+        let view = crate::assist::AutoView {
+            index,
+            x: at.x,
+            y: at.y,
+            z: at.z,
+            yaw: v.yaw(world),
+            speed: v.forward_speed(world),
+            wheels_in_contact: v.wheels_in_contact(),
+            resident,
+            tick,
+        };
+        if let Some(c) = ap.drive(&view)
+            && resident
+        {
+            v.pre_step_with_weather(world, c.steer, c.throttle, c.brake, c.handbrake, true, weather);
+            return;
+        }
+    }
+    v.park_with_weather(world, weather);
 }

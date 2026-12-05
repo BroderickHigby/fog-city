@@ -7,6 +7,7 @@
 //! `vehicle.rs` for the car, `camera.rs` for the rigs, `routes.rs` for the
 //! scripted walk and drive the bench and tests run.
 
+pub mod assist; // game-mode hooks: a car's race assist, an autopilot for other cars
 pub mod bicycle;
 pub mod camera;
 pub mod character;
@@ -27,5 +28,6 @@ pub mod weather;
 pub mod world;
 
 pub use player::{BoardingTarget, CameraView, Mode, Player, PlayerState, StepInput}; // + PlayerState
+pub use assist::{AutoCommand, AutoView, Autopilot, RaceAssist};
 pub use weather::WeatherPhysics;
 pub use world::{BuildingSet, CollisionWorld, DeckPart, Decks, ElevationGround, GroundProvider, LiftDef, PrismCut, SurfaceMesh, TileFeed, TileKey}; // + TileFeed, decks
