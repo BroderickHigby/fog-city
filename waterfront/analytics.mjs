@@ -56,8 +56,11 @@ export function track(event, properties) {
   } catch { /* analytics never breaks the game */ }
 }
 
-/** Decide once, after the start menu is ready, and load the client lazily if analytics is on. */
-export function startAnalytics() {
+/**
+ * Decide once, after the start menu is ready, and load the client lazily if analytics is on.
+ * `{ soon: true }` loads it at once: a start that failed has no menu to wait for, and its report must not be lost.
+ */
+export function startAnalytics({ soon = false } = {}) {
   if (state !== 'waiting' || typeof document === 'undefined') return;
   const meta = document.querySelector('meta[name="fog-city-analytics"]');
   const config = analyticsConfig({
@@ -100,6 +103,7 @@ export function startAnalytics() {
     state = 'on';
     for (const [event, properties] of queue.splice(0)) track(event, properties);
   }).catch(() => { state = 'off'; queue.length = 0; });
+  if (soon) { load(); return; }
   setTimeout(() => {
     if (globalThis.requestIdleCallback) requestIdleCallback(load, { timeout: IDLE_TIMEOUT_MS });
     else load();

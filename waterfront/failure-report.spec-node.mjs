@@ -1,0 +1,35 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { describeError, failureReport, startFailureMessage, NO_WEBGL, START_FAILED } from './failure-report.mjs';
+
+test('an error is reported by name, message and stack frames, without hosts or queries', () => {
+  const error = new TypeError('Failed to fetch https://fogcity.fun/assets/x.glb?driver=Sam');
+  error.stack = 'TypeError: Failed to fetch https://fogcity.fun/assets/x.glb?driver=Sam\n    at load (https://fogcity.fun/assets/main-abc.js:1:200)\n    at start (https://fogcity.fun/assets/main-abc.js:9:10)';
+  const d = describeError(error);
+  assert.equal(d.error_name, 'TypeError');
+  assert.equal(d.error_message, 'Failed to fetch /assets/x.glb');
+  assert.equal(d.error_stack, 'at load (/assets/main-abc.js:1:200) | at start (/assets/main-abc.js:9:10)');
+  assert(!JSON.stringify(d).includes('Sam') && !JSON.stringify(d).includes('fogcity.fun'));
+});
+
+test('anything thrown, not only an Error, gives a report', () => {
+  assert.equal(describeError('plain words').error_message, 'plain words');
+  assert.equal(describeError({ reason: 'gone' }).error_message, 'gone');
+  assert.equal(describeError(null).error_message, 'null');
+  assert(describeError(new Error('x'.repeat(5000))).error_message.length <= 300);
+});
+
+test('the failure report carries the load stage and browser facts', () => {
+  const r = failureReport('load_failed', new Error('boom'), { stage: 'got-world', env: { webgl2: false, gpu: 'Apple M1', deviceMemory: 8, cores: 8, screen: '1440x900', ms: 12400 } });
+  assert.deepEqual(r, { kind: 'load_failed', stage: 'got-world', error_name: 'Error', error_message: 'boom', error_stack: r.error_stack,
+    webgl2: false, gpu: 'Apple M1', device_memory_gb: 8, cores: 8, screen: '1440x900', seconds: 12 });
+  assert.equal(failureReport('x', new Error('y')).webgl2, null);
+});
+
+test('a browser without WebGL is told how to turn it on; any other start failure says reload', () => {
+  // (three.js throws these two when no WebGL context can be made: hardware acceleration off, a blocked GPU, a VM)
+  assert.equal(startFailureMessage(new Error('Error creating WebGL context.')), NO_WEBGL);
+  assert.equal(startFailureMessage(Object.assign(new Error('no context'), { name: 'NoWebGL' })), NO_WEBGL);
+  assert.equal(startFailureMessage(new TypeError('Failed to fetch')), START_FAILED);
+  assert.equal(startFailureMessage(undefined), START_FAILED);
+});

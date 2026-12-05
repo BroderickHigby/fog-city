@@ -67,6 +67,9 @@ export function createTrack({ delayMs = SMOOTH.delayMs } = {}) {
         if (over) { out.speed = 0; out.lateral = 0; }
         return out;
       }
+      // (one place so far, and the moment drawn is before it: the car stands there. 2026-12-05: this read
+      // snaps[-1] and threw, which stopped the whole game when a second driver joined the lobby.)
+      if (n === 1) return Object.assign(out, last);
       let i = n - 2;
       while (i > 0 && snaps[i].t > at) i--;
       const a = snaps[i], b = snaps[i + 1];
