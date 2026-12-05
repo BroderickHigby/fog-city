@@ -24,6 +24,8 @@ export const MP = Object.freeze({
   poseHz: 15,
   /** The longest message the room reads (bytes of text). */
   maxBytes: 1200,
+  /** The longest message the game reads (bytes of text): a full lobby's welcome is far longer than a player's message. */
+  receiveBytes: 64_000,
   /** Messages a second a player may send (a bucket of `burst`). */
   rate: 40, burst: 90,
   /** A player the room has not heard from for this long is gone (ms). */
@@ -112,8 +114,8 @@ export function unpackPose(s, out = {}) {
 /** A message as text. */
 export const encode = (message) => JSON.stringify(message);
 /** The message in `text` (an object with a string type), or null. */
-export function decode(text) {
-  if (typeof text !== 'string' || text.length > MP.maxBytes) return null;
+export function decode(text, max = MP.maxBytes) {
+  if (typeof text !== 'string' || text.length > max) return null;
   try {
     const m = JSON.parse(text);
     return m && typeof m === 'object' && !Array.isArray(m) && typeof m.t === 'string' ? m : null;

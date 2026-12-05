@@ -75,6 +75,9 @@ try {
   log('the page shows', seen.cars.map((c) => c.name + ' in a ' + c.car).join(', '), '· round trip', seen.rtt, 'ms');
   if (shots) await page.screenshot({ path: path.join(shots, 'room.png') });
 
+  // (the lobby is shared: another race there has to end before this one can be proposed)
+  await page.waitForFunction(() => ['idle', 'result'].includes(globalThis.__fogMultiplayer.info().race.phase ?? 'idle'), null, { timeout: 180_000 })
+    .catch(() => { throw Error('another race in the lobby did not end within 3 minutes'); });
   assert.ok(await page.evaluate(() => globalThis.__fogMultiplayer.propose('wharf')), 'the page proposed a race');
   await page.waitForFunction(() => globalThis.__fogMultiplayer.info().race.mine, null, { timeout: 240_000 });
   const raced = await mp();

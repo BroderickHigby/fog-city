@@ -54,7 +54,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
   // Who is online (online.mjs): everyone with the game open, on the maps; where this player is, for it.
   let whereNow = null, online = null;
   // The lobby (protocol.mjs: the open rooms): everyone joins it once they are driving, unless they left it.
-  let lobby = true, lobbyAt = 0;
+  let lobby = true, lobbyAt = 0, started = false;
 
   // ----------------------------------------------------------------------------------- the courses
   let built = null;
@@ -210,8 +210,10 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
       return { ok: true, message: 'Joining ' + code + '…' };
     } finally { entering = false; }
   }
-  async function quick() {
+  /** auto: the lobby asked for by tick(); its answer is dropped if the player chose a room meanwhile. */
+  async function quick(auto = false) {
     const r = await identity.quick([...full]);
+    if (auto && (!lobby || room || link || entering || wanted)) return { ok: false, message: '' };
     if (!r.ok) return { ok: false, message: 'The multiplayer server is not answering. Try again in a moment.' };
     return enter(r.data.code);
   }
@@ -232,7 +234,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
     create: () => enter(makeRoomCode()),
     join: (code) => enter(code),
     // (leaving the lobby keeps this page out of it until the player joins again; leaving a private room goes back to the lobby)
-    leave: () => { if (room?.open) lobby = false; else lobbyAt = Date.now() + 1500; leave(); },
+    leave: () => { if (room?.open) lobby = false; else { lobby = true; lobbyAt = Date.now() + 1500; } leave(); },
     invite: () => inviteLink(),
     async rename(name) {
       const r = await identity.rename(name);
@@ -260,6 +262,7 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
   refreshRace();
   // (who this device is, and whether Google sign-in is on: asked in the background, the drive does not wait)
   void identity.config().then((c) => { serverConfig = c; return identity.start(); }).then((s) => {
+    started = true;
     online ??= startOnline({ base: setup.base, session: () => identity.token, where: () => whereNow });
     if (s?.ok) showAccount(); else ui.setAccount(identity.account, { offline: true });
   });
@@ -285,9 +288,11 @@ export function attachMultiplayer({ setup, scene, $, ground, springs, createView
         const code = wanted; wanted = null;
         void enter(code).then((r) => { if (r.ok) return; if (r.offline && ++wantedTries < 5) { wanted = code; wantedAt = Date.now() + 4000; } else ui.say(r.message, true); });
       }
-      if (lobby && !wanted && !room && !link && !entering && serverConfig && Date.now() >= lobbyAt) {
+      if (lobby && started && !wanted && !room && !link && !entering && Date.now() >= lobbyAt) {
         lobbyAt = Date.now() + LOBBY_RETRY_MS;
-        void quick();
+        void quick(true);
+        // (a server that did not answer at the start: its settings, such as Google sign-in, are asked for again)
+        if (!serverConfig?.version) void identity.config().then((c) => { if (c?.version) { serverConfig = c; showAccount(); } });
       }
       if (!room || linkStatus !== 'open') { hornWas = horn; return; }
       race.tick(car);
