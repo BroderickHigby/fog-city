@@ -99,7 +99,15 @@ pub struct Race {
     /// Horns to sound this frame: where.
     honks: Vec<[f32; 3]>,
     last_speed: f64,
+    /// Another mode is busy (a fare, Drive there): its reason (modes.rs). No
+    /// offer, no grid while it is set.
+    others_busy: Option<&'static str>,
+    /// A refusal line on screen, and its seconds left.
+    note: Option<(String, f64)>,
 }
+
+/// A refusal line stays up this long (s).
+const NOTE_S: f64 = 3.0;
 
 pub fn build(cli: &[String], world: &crate::World) -> Option<Box<dyn GameMode>> {
     if !crate::modes::enabled(cli, "race") {
@@ -174,6 +182,8 @@ impl Race {
             events: Vec::with_capacity(32),
             honks: Vec::with_capacity(4),
             last_speed: 0.0,
+            others_busy: None,
+            note: None,
         })
     }
 
@@ -325,7 +335,9 @@ impl Race {
         } else {
             tick.player = eo_race::session::PlayerIn { x: me.x, z: me.z, upright: true, blocked: Self::blocked(player), ..Default::default() };
         }
-        tick.player.blocked = Self::blocked(player);
+        // (another mode busy: no offer and no grid, and an open offer is withdrawn)
+        let open = matches!(g.session.rules.phase, Phase::Idle | Phase::Offered | Phase::Result);
+        tick.player.blocked = Self::blocked(player).or(self.others_busy.filter(|_| open).map(|_| Blocked::Mode));
         for k in 0..RIVALS {
             let Some(v) = g.cars[k].and_then(|c| player.vehicles.get(c)) else { continue };
             let at = v.datum(cw);
@@ -476,12 +488,20 @@ impl Race {
                 let dax = g.cars[0].and_then(|c| player.vehicles.get(c)).map_or(DVec3::new(dax.x, 0.0, dax.z), |v| v.datum(cw));
                 let me = Self::driving(player).and_then(|i| player.vehicles.get(i)).map_or(player.character.feet(), |v| v.datum(cw));
                 let wanted = matches!(phase, Phase::Offered | Phase::Result) || g.session.rules.notice_open() || (dax.x - me.x).hypot(dax.z - me.z) <= eo_race::session::NEAR_DAX_M;
+                if wanted && let Some(why) = self.others_busy.filter(|_| matches!(phase, Phase::Idle | Phase::Offered | Phase::Result)) {
+                    self.note = Some((format!("Not now: {why}"), NOTE_S));
+                    return true;
+                }
                 if wanted {
                     self.horn = true;
                 }
                 wanted
             }
             KeyCode::KeyT if Self::driving(player).is_some() && matches!(phase, Phase::Idle | Phase::Offered | Phase::Result) => {
+                if let Some(why) = self.others_busy {
+                    self.note = Some((format!("Not now: {why}"), NOTE_S));
+                    return true;
+                }
                 g.session.start_now(None);
                 true
             }
@@ -523,14 +543,31 @@ impl GameMode for Race {
     }
 
     fn key(&mut self, code: KeyCode, ctx: &mut ModeCtx) -> bool {
+        self.others_busy = ctx.busy;
         self.key_parts(code, ctx.player, ctx.cw)
     }
 
     fn before(&mut self, input: &mut StepInput, ctx: &mut ModeCtx) {
+        self.others_busy = ctx.busy;
         self.before_parts(input, ctx.player, ctx.cw);
     }
 
+    fn busy(&self) -> Option<&'static str> {
+        // (an open offer does not hold the others up: it is withdrawn when one starts)
+        match self.hud.phase {
+            Phase::Grid | Phase::Countdown | Phase::Racing | Phase::Banner => Some("you are racing Dax"),
+            Phase::Idle | Phase::Offered | Phase::Result => None,
+        }
+    }
+
     fn after(&mut self, steps: u64, ctx: &mut ModeCtx) {
+        self.others_busy = ctx.busy;
+        if let Some((_, left)) = self.note.as_mut() {
+            *left -= ctx.dt;
+            if *left <= 0.0 {
+                self.note = None;
+            }
+        }
         let agents = ctx.agents.as_mut().map(|(a, v)| (&mut **a, &mut **v));
         self.after_parts(steps, ctx.player, ctx.cw, agents);
         self.sound(ctx.audio.as_deref_mut());
@@ -538,6 +575,10 @@ impl GameMode for Race {
 
     fn overlay(&mut self, out: &mut Overlay, view: &OverlayView) {
         draw_hud(out, view, &self.hud, &self.marks);
+        if let Some((line, _)) = &self.note {
+            let u = (view.height / 900.0).clamp(0.6, 2.0);
+            text(out, view.width / 2.0, view.height - 160.0 * u, line.clone(), 20.0 * u, Font::Sans, Align::Center, INK);
+        }
     }
 
     fn as_any(&mut self) -> Option<&mut dyn std::any::Any> {
@@ -546,6 +587,7 @@ impl GameMode for Race {
 
     fn title_note(&self) -> Option<String> {
         let note = match self.hud.phase {
+            Phase::Idle | Phase::Result if self.others_busy.is_some() => return None,
             Phase::Idle | Phase::Result => "H: race Dax",
             Phase::Offered => "H: accept",
             Phase::Racing => "Shift: boost, Space: drift, G: back on course",
@@ -786,6 +828,14 @@ mod tests {
         let near = |player: &Player, cw: &CollisionWorld| player.vehicles[own].datum(cw);
         let p = near(&player, &cw);
         assert!((p.x - dax.x).hypot(p.z - dax.z) < eo_race::session::NEAR_DAX_M, "the own car starts near Dax");
+        // another mode busy (a fare on): H and T are refused with a line, and no offer comes
+        race.others_busy = Some("you have a fare on");
+        assert!(race.key_parts(KeyCode::KeyH, &mut player, &mut cw));
+        assert!(race.key_parts(KeyCode::KeyT, &mut player, &mut cw));
+        step(&mut race, &mut player, &mut cw, &mut input);
+        assert_eq!(shared.lock().unwrap().session.rules.phase, Phase::Idle, "no offer while a fare is on");
+        assert_eq!(race.note.as_ref().map(|n| n.0.as_str()), Some("Not now: you have a fare on"));
+        race.others_busy = None;
         assert!(race.key_parts(KeyCode::KeyH, &mut player, &mut cw));
         step(&mut race, &mut player, &mut cw, &mut input);
         assert_eq!(shared.lock().unwrap().session.rules.phase, Phase::Offered);
