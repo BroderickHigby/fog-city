@@ -626,6 +626,7 @@ dependencies = [
  "eo-assets",
  "eo-audio",
  "eo-data",
+ "eo-fares",
  "eo-farshore",
  "eo-hills",
  "eo-kit",
