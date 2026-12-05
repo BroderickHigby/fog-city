@@ -29,7 +29,7 @@ def section(name,l1,l2,sub,bottom=True):
         if bottom:
             for y in range(1300,1720): t=(y-1300)/420; sd.line([(0,y),(W,y)],fill=(12,8,28,int(160*min(1,t*2)*(1-max(0,t-0.7)/0.3))))
         im.alpha_composite(sc)
-    pill(im,150,'FOG CITY UPDATE',font('Inter-Black.otf',38))
+    if S.get('pill','FOG CITY UPDATE'): pill(im,150,S.get('pill','FOG CITY UPDATE'),font('Inter-Black.otf',38))
     big=font('Inter-Black.otf',92 if max(len(l1),len(l2))<=14 else 78)
     def draw(d,sc):
         c=sc or FILL; 
@@ -40,7 +40,7 @@ def section(name,l1,l2,sub,bottom=True):
         ctext(d,FY1+170,'fogcity.fun',font('Inter-Black.otf',96),c,0 if sc else 6)
         ctext(d,FY1+290,'PLAY FREE IN YOUR BROWSER',font('Inter-ExtraBold.otf',36),(220,205,245,255) if not sc else c,0 if sc else 3)
     shadowed(im,draw)
-    im.save(f"{'/tmp/reel/ovv' if VERT else '/tmp/reel/ov'}/sec-{name}.png")
+    im.save(f"{OUT}/sec-{name}.png")
 def label(key,text):
     im=Image.new('RGBA',(W,140),(0,0,0,0)); d=ImageDraw.Draw(im)
     f=font('Inter-Black.otf',44); tw=d.textlength(text,font=f)
@@ -49,8 +49,9 @@ def label(key,text):
     # pin
     cx,cy=x0+16,y+22; d.ellipse([cx-15,cy-15,cx+15,cy+15],fill=(255,110,140,255)); d.polygon([(cx-12,cy+8),(cx+12,cy+8),(cx,cy+34)],fill=(255,110,140,255)); d.ellipse([cx-6,cy-6,cx+6,cy+6],fill=(19,16,42,255))
     d.text((x0+56,y),text,font=f,fill=FILL)
-    im.save(f"{'/tmp/reel/ovv' if VERT else '/tmp/reel/ov'}/lab-{key}.png")
+    im.save(f"{OUT}/lab-{key}.png")
 S=json.load(open(sys.argv[1]))
+OUT=sys.argv[2] if len(sys.argv)>2 else ('/tmp/reel/ovv' if VERT else '/tmp/reel/ov')
+os.makedirs(OUT,exist_ok=True)
 for s in S['sections']: section(s['name'],s['l1'],s.get('l2',''),s.get('sub',''),s.get('bottom',True))
-OUT='/tmp/reel/ovv' if VERT else '/tmp/reel/ov'
-for k,v in S['labels'].items(): label(k,v)
+for k,v in S.get('labels',{}).items(): label(k,v)

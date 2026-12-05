@@ -5,6 +5,8 @@ plan=json.load(open(sys.argv[1])); clips=sys.argv[2]; out=sys.argv[3]; mode=sys.
 V4=sys.argv[5]; OV=sys.argv[6]
 TMP=os.path.join(sys.argv[7],'seg-'+mode); os.makedirs(TMP,exist_ok=True)
 FPS=30
+# recorded 16:9 trailer shots ({"src": "file", "path": ..., "in": s}): $SHOTS, else shots/ beside the clips dir
+SHOTS=os.environ.get('SHOTS') or os.path.join(os.path.dirname(os.path.abspath(clips)),'shots')
 segs=plan['segments']; total_frames=round(plan['montage_end']*FPS)
 # frame counts that add up exactly
 t=0.0; acc=0; frames=[]
@@ -18,6 +20,7 @@ for i,(s,n) in enumerate(zip(segs,frames)):
     o=f'{TMP}/{i:03d}.mp4'; files.append(o)
     if os.path.exists(o) and not plan.get('force'): continue
     if s['src']=='v4': inp=['-ss',str(s['in']),'-i',V4]; native=False
+    elif s['src']=='file': inp=['-ss',str(s.get('in',0)),'-i',os.path.join(SHOTS,s['path'])]; native=False
     else:
         path=f"{clips}/{s['src']}.mp4"
         dur=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',path]))
