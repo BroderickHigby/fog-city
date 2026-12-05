@@ -541,6 +541,18 @@ pub enum SimCommand {
     PlayerHonk {
         pos: [f64; 3],
     },
+    /// (`--race-traffic`) The player's horn at (x, z) facing `yaw`: the city cars
+    /// ahead in its lane give way (`give_way`).
+    GiveWayHorn { x: f64, z: f64, yaw: f64 },
+    /// (`--race-traffic`) The race's corridor this moment (`give_way::RaceZone`).
+    RaceZone(crate::give_way::RaceZone),
+    /// (`--race-traffic`) The race is over: the traffic it held drives on.
+    RaceOver,
+    /// (`--race-traffic`) The start: the city cars in this zone (the grid and
+    /// the first stretch of the course) leave the street for the race.
+    RaceClear(crate::give_way::RaceZone),
+    /// (the race-traffic eval) A sedan on the lane nearest (x, z) headed `yaw`, at `speed`.
+    SpawnCar { x: f64, z: f64, yaw: f64, speed: f64 },
 }
 
 /// One region's agents after a step.

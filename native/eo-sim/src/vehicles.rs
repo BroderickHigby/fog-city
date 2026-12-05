@@ -161,6 +161,10 @@ pub struct Car {
     pub yielding_to_siren: bool,
     /// Active emergency unit permitted cautious red-light crossing once cross traffic is clear.
     pub emergency_red_override: bool,
+    /// Giving way to the player's horn or a race (`give_way`): pulled to the kerb, standing.
+    pub giving_way: bool,
+    /// Held at the end of its lane, as at a red light, while a race passes the junction (`give_way`).
+    pub hold_line: bool,
     horn_until: f64,
     horn_ready_at: f64,
     horn_count: u32,
@@ -1130,6 +1134,8 @@ impl Fleet {
             lateral_offset: 0.0,
             yielding_to_siren: false,
             emergency_red_override: false,
+            giving_way: false,
+            hold_line: false,
             horn_until: 0.0,
             horn_ready_at: 0.0,
             horn_count: 0,
@@ -1223,6 +1229,8 @@ impl Fleet {
             lateral_offset: 0.0,
             yielding_to_siren: false,
             emergency_red_override: emergency_strobe,
+            giving_way: false,
+            hold_line: false,
             horn_until: 0.0,
             horn_ready_at: 0.0,
             horn_count: 0,
@@ -2479,7 +2487,7 @@ impl Fleet {
             ControlKind::Stop { enforced: true, .. } | ControlKind::MappedStop { .. }
         );
         let ped_hold = self.person_gap[i].is_finite() || self.crossing_hold[i].is_finite();
-        let legit_hold = sig_red_or_yellow || stop_control || ped_hold || c.yielding_to_siren || c.parked || lane.terminus;
+        let legit_hold = sig_red_or_yellow || stop_control || ped_hold || c.yielding_to_siren || c.giving_way || c.hold_line || c.parked || lane.terminus;
 
         // 1. Cut-off sudden hard-braking warning horn (external vehicle/player or crossing/merging cut-in).
         let decel = (prev_speed - c.speed) / dt;
@@ -2695,6 +2703,8 @@ impl Fleet {
         c.claim_stall = 0.0;
         c.turn_side = 0;
         c.lateral_offset = 0.0;
+        c.giving_way = false;
+        c.hold_line = false;
         c.horn_until = 0.0;
         c.horn_ready_at = 0.0;
         c.horn_count = 0;
@@ -3402,7 +3412,7 @@ impl Fleet {
 
         // 1. Continue or complete an active lateral bypass or lateral lane transfer.
         if self.cars[i].bypass_lat_target.abs() > 1e-6 || self.cars[i].bypass_lane != NONE {
-            if self.cars[i].bypass_lane != lane_id || self.cars[i].yielding_to_siren {
+            if self.cars[i].bypass_lane != lane_id || self.cars[i].yielding_to_siren || self.cars[i].giving_way {
                 let c = &mut self.cars[i];
                 c.bypass_lat_target = 0.0;
                 c.bypass_target = None;
@@ -3915,6 +3925,8 @@ impl Fleet {
                 || stop_hold
                 || ped_hold
                 || cur.yielding_to_siren
+                || cur.giving_way
+                || cur.hold_line
                 || cur.parked
                 || cur.emergency_strobe
                 || cur_lane.terminus
@@ -4054,12 +4066,12 @@ impl Fleet {
             && !self.person_gap[i].is_finite()
             && !self.crossing_hold[i].is_finite();
         let hold_at_line = mapped_hold
-            || (((matches!(sig, Some(RED | YELLOW)) && !cautious_emergency_pass) || stop_armed)
+            || (((matches!(sig, Some(RED | YELLOW)) && !cautious_emergency_pass) || stop_armed || self.cars[i].hold_line)
                 && remaining <= signal_lookahead);
         if cautious_emergency_pass && matches!(sig, Some(RED | YELLOW)) && remaining <= signal_lookahead {
             target = target.min(5.0);
         }
-        if self.cars[i].yielding_to_siren {
+        if self.cars[i].yielding_to_siren || self.cars[i].giving_way {
             target = 0.0;
         }
         // Junction claims: a stalled holder lets go (`CLAIM_STALL_S`).
