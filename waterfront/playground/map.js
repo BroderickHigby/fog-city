@@ -525,7 +525,8 @@ export function createCityMap(opts) {
   // ------------------------------------------------------------ the hand: drag, pinch, wheel, click
   function wire() {
     const pointers = new Map();
-    let moved = 0, pinch = null;
+    let moved = 0, pinch = null, lastPick = -Infinity;
+    const DOUBLE_MS = 500;
     const local = (ev) => { const r = canvas.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; };
     const hitAt = (x, y) => { let best = null, bd = Infinity; for (const h of hits) { const d = Math.hypot(h.px - x, h.py - y); if (d < h.r && d < bd) { bd = d; best = h; } } return best; };
     canvas.addEventListener('pointerdown', (ev) => {
@@ -571,10 +572,14 @@ export function createCityMap(opts) {
       canvas.classList.remove('drag');
       if (!was || ev.type === 'pointercancel' || moved > 6 || pointers.size) return;
       const [x, y] = local(ev), h = hitAt(x, y);
-      if (h) { choose(h.c, false); return; }
-      const wp = opts.waypoint();
+      if (h) { if (performance.now() - lastPick >= DOUBLE_MS) { lastPick = performance.now(); choose(h.c, false); } return; }
+      const wp = opts.waypoint(), now = performance.now();
+      // (the second release of a double-click: the dblclick that follows jumps there, so the waypoint the first
+      // click set must stay)
+      if (now - lastPick < DOUBLE_MS) return;
       if (wp) { const [wx, wy] = toScreen(wp.x, wp.z); if (Math.hypot(wx - x, wy - y) < 14) { opts.clear(); return; } }
       selected = null;
+      lastPick = now;
       opts.pick(toWorld(x, y));
       refreshSide();
     };

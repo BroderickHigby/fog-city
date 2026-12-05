@@ -251,7 +251,7 @@ export function attachPlayground(ctx) {
   /** Jump there: the cab is put on the street at the waypoint (free roam only). Returns true when it went. */
   function jumpToWaypoint() {
     const g = get();
-    const why = jumpRefusal({ mode: g.mode, raceBusy: raceBusy(), runLive: phase === 'run' || phase === 'count', fare: g.fare, waypoint });
+    const why = jumpRefusal({ mode: g.mode, walking: g.walking, raceBusy: raceBusy(), runLive: phase === 'run' || phase === 'count', fare: g.fare, waypoint });
     if (why) { toast(why); return false; }
     const c = waypoint.id ? byId.get(waypoint.id) : null, at = jumpTarget(waypoint, c), name = waypoint.name;
     const went = at.heading !== undefined ? act.place(at) : act.travel?.(at.x, at.z);

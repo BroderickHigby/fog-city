@@ -10,10 +10,12 @@ type Playground = {
   waypoint(): { x: number; z: number } | null;
   jumpToWaypoint(): boolean;
   clearWaypoint(): void;
+  openMap(): void;
+  map(): { open: boolean; project(x: number, z: number): { x: number; y: number } | null; look(x: number, z: number, k?: number): void };
 };
 type W = { __waterfront: Hooks; __fogPlayground: Playground };
 
-test("Jump there puts the cab on the waypoint's street, and does nothing without a waypoint", async ({ page }) => {
+test("Jump there puts the cab on the waypoint's street, and does nothing without a waypoint; a double-click on the map does the same", async ({ page }) => {
   test.setTimeout(900_000);
   await page.goto("/waterfront/?view=ferry&weather=clear&quality=low&perf=1", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => (window as unknown as { __waterfront?: Hooks }).__waterfront?.info().mode === "intro", null, { timeout: 600_000 });
@@ -35,4 +37,14 @@ test("Jump there puts the cab on the waypoint's street, and does nothing without
   expect(Math.hypot(after.car.x - wp!.x, after.car.z - wp!.z)).toBeLessThan(40);
   // A plain waypoint is reached by the jump, so it is cleared.
   expect(await page.evaluate(() => (window as unknown as W).__fogPlayground.waypoint())).toBeNull();
+
+  // A real double-click on a street of the open map goes there too: Jackson St at Front St, about 1.4 km back.
+  const target = { x: -507, z: -160 };
+  await page.evaluate(({ x, z }) => { const p = (window as unknown as W).__fogPlayground; p.openMap(); p.map().look(x, z, 0.6); }, target);
+  await page.waitForFunction(() => Boolean(document.querySelector("#pg-map canvas")), null, { timeout: 120_000 });
+  const at = await page.evaluate(({ x, z }) => (window as unknown as W).__fogPlayground.map().project(x, z), target);
+  expect(at).not.toBeNull();
+  await page.mouse.dblclick(at!.x, at!.y);
+  await page.waitForFunction(({ x, z }) => { const c = (window as unknown as W).__waterfront.info().car; return Math.hypot(c.x - x, c.z - z) < 60; }, target, { timeout: 120_000 });
+  expect(await page.evaluate(() => (window as unknown as W).__fogPlayground.map().open)).toBe(false);
 });
