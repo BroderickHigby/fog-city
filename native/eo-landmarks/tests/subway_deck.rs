@@ -573,12 +573,15 @@ fn concourse_infra_seals_paid_zone_with_zero_bypass_around_faregates() {
             let front = [tvm.center[0] + tvm.front_dir[0] * (tvm.depth * 0.5 + 0.6), y + 1.0, tvm.center[1] + tvm.front_dir[1] * (tvm.depth * 0.5 + 0.6)];
             assert!(blocked(&b, front, [tvm.center[0], y + 1.0, tvm.center[1]]), "TVM {} missing static collision", tvm.id);
         }
-        // Every faregate lane walk center is free of static b.wall (dynamic door attaches there),
-        // while adjacent consoles block walkthrough.
+        // Every faregate lane clears the 0.70 m player capsule (+ skin offset = 0.72 m) with zero static b.wall
+        // blocking center or ±0.36 m capsule shoulders, while adjacent consoles block walkthrough.
         for g in &fl.gates {
-            let p_unpaid = [g.center[0] - g.paid_dir[0] * 1.0, y + 1.0, g.center[1] - g.paid_dir[1] * 1.0];
-            let p_paid = [g.center[0] + g.paid_dir[0] * 1.0, y + 1.0, g.center[1] + g.paid_dir[1] * 1.0];
-            assert!(!blocked(&b, p_unpaid, p_paid), "faregate lane {} statically blocked", g.id);
+            assert!(g.lane_w >= 0.84, "faregate lane {} width {:.2} m too narrow for 0.70 m player capsule", g.id, g.lane_w);
+            for off in [-0.36, 0.0, 0.36] {
+                let p_unpaid = [g.center[0] - g.paid_dir[0] * 1.0 + g.across_dir[0] * off, y + 1.0, g.center[1] - g.paid_dir[1] * 1.0 + g.across_dir[1] * off];
+                let p_paid = [g.center[0] + g.paid_dir[0] * 1.0 + g.across_dir[0] * off, y + 1.0, g.center[1] + g.paid_dir[1] * 1.0 + g.across_dir[1] * off];
+                assert!(!blocked(&b, p_unpaid, p_paid), "faregate lane {} statically blocked at shoulder offset {off:+.2} m", g.id);
+            }
             // Adjacent console (on low side of lane) IS statically solid
             let con = [g.center[0] - g.across_dir[0] * (g.lane_w * 0.5 + 0.14), g.center[1] - g.across_dir[1] * (g.lane_w * 0.5 + 0.14)];
             let c_in = [con[0] - g.paid_dir[0] * 1.0, y + 1.0, con[1] - g.paid_dir[1] * 1.0];

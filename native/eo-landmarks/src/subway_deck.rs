@@ -90,8 +90,9 @@ const SERIES_TRANSFER_HALF_M: f64 = 1.0;
 /// Next-Gen faregate cabinet console width across the array and depth along the lane, m.
 const FAREGATE_CONSOLE_W_M: f64 = 0.28;
 const FAREGATE_CONSOLE_D_M: f64 = 1.35;
-/// Standard faregate lane clear walk opening width, m (ADA lane reads `accessibleGateClearOpening`).
-const FAREGATE_STD_LANE_W_M: f64 = 0.62;
+/// Standard faregate lane clear walk opening width, m (clears the 0.70 m player capsule diameter plus
+/// Rapier character-controller skin offset with ~7 cm per-side margin; ADA lane reads `accessibleGateClearOpening`).
+const FAREGATE_STD_LANE_W_M: f64 = 0.86;
 /// Station Agent Booth footprint along `u` and `v`, m.
 const BOOTH_LEN_U_M: f64 = 2.60;
 const BOOTH_LEN_V_M: f64 = 4.00;
@@ -1575,12 +1576,14 @@ fn build_concourse_infra(
     let u_west = -87.7;
     let u_east = 101.0;
 
-    // Helper: lay out 7 faregate lanes (6 standard + 1 ADA wide) starting from outer console edge `v0` along +v.
+    // Helper: lay out 6 faregate lanes (5 standard 0.86 m + 1 ADA wide 1.0668 m) starting from outer
+    // console edge `v0` along +v (total bank width 7.3268 m; every lane clears the 0.70 m player capsule).
     let build_bank = |prefix: &str, u_line: f64, paid_dir: [f64; 2], v0: f64, ada_first: bool| -> (Vec<FareGate>, f64) {
-        let mut gates = Vec::with_capacity(7);
+        const LANES: usize = 6;
+        let mut gates = Vec::with_capacity(LANES);
         let mut cur = v0 + FAREGATE_CONSOLE_W_M;
-        for idx in 0..7 {
-            let ada = if ada_first { idx == 0 } else { idx == 6 };
+        for idx in 0..LANES {
+            let ada = if ada_first { idx == 0 } else { idx + 1 == LANES };
             let lane_w = if ada { ada_w } else { FAREGATE_STD_LANE_W_M };
             let vc = cur + lane_w * 0.5;
             gates.push(FareGate {
@@ -1612,9 +1615,9 @@ fn build_concourse_infra(
     };
 
     // --- WEST FARE LINE (u = -87.7, paid_dir = +u) ---
-    let west_bank_v0 = -4.20;
+    let west_bank_v0 = -4.35;
     let (west_gates, west_bank_v1) = build_bank("west", u_west, f.u, west_bank_v0, false);
-    // Booth sits inline directly north of the ADA gate (`west-6`), flush against Console 7 (`west_bank_v1`).
+    // Booth sits inline directly north of the ADA gate (`west-5`), flush against Console 6 (`west_bank_v1`).
     let west_booth_v0 = west_bank_v1;
     let west_booth_v1 = west_booth_v0 + BOOTH_LEN_V_M;
     let west_booth = AgentBooth {
@@ -1637,7 +1640,7 @@ fn build_concourse_infra(
     let west_tvms = build_tvms("west", u_west_wall + TVM_DEPTH_M * 0.5 + 0.12, f.u);
 
     // --- EAST FARE LINE (u = +101.0, paid_dir = -u) ---
-    let east_bank_v0 = -2.8268;
+    let east_bank_v0 = -2.9768;
     let (east_gates, east_bank_v1) = build_bank("east", u_east, neg(f.u), east_bank_v0, true);
     // Booth sits inline directly south of the ADA gate (`east-0`), flush against Console 0 (`east_bank_v0`).
     let east_booth_v1 = east_bank_v0;
