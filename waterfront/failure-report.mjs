@@ -15,14 +15,17 @@ const plainUrls = (text) => String(text ?? '').replace(/\b(?:https?|blob|file):\
   try { const u = new URL(url.slice(0, url.length - tail.length)); return (u.protocol === 'blob:' ? 'blob' : u.pathname) + tail; } catch { return 'url'; }
 });
 
+/** A relative reference keeps no query either (`/assets/x.glb?driver=Sam` -> `/assets/x.glb`). */
+const noQueries = (text) => text.replace(/(\/[\w.~%()-]*)\?[^\s'"]*/g, '$1');
+
 /** The error's name, message and first stack frames, short and without hosts or queries. */
 export function describeError(error) {
   const e = typeof error === 'object' && error !== null ? error : { message: String(error) };
   const name = clip(e.name || 'Error', 60);
   let fallback;
   try { fallback = String(error); } catch { fallback = 'unprintable error'; }
-  const message = clip(plainUrls(e.message ?? e.reason ?? e.type ?? fallback), 300);
-  const stack = String(e.stack ?? '').split('\n').map((line) => clip(plainUrls(line), 160))
+  const message = clip(noQueries(plainUrls(e.message ?? e.reason ?? e.type ?? fallback)), 300);
+  const stack = String(e.stack ?? '').split('\n').map((line) => clip(noQueries(plainUrls(line)), 160))
     .filter((line) => line && !line.includes(message.slice(0, 40) || '\u0000')).slice(0, 6).join(' | ');
   return { error_name: name, error_message: message, error_stack: clip(stack, 900) };
 }
