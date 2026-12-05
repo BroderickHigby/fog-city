@@ -32,7 +32,11 @@ const save = () => fs.writeFile(path.join(out, `smoke-${browserName}.json`), JSO
 // The page's state, read the same way in every browser. A failure the game showed is on window.__waterfrontFailure.
 const STATE = `(() => {
   const dialog = document.getElementById('game-recovery');
-  const info = (() => { try { return window.__waterfrontStatus?.() ?? null; } catch (e) { return { infoError: String(e) }; } })();
+  // (a build before 2026-12-05 has no __waterfrontStatus: then body.city-ready stands for the start menu and
+  // body.playing for driving, which main.js sets as the mode leaves the intro)
+  const body = document.body.classList;
+  const info = (() => { try { return window.__waterfrontStatus?.() ??
+    (body.contains('playing') ? { mode: 'driver' } : body.contains('city-ready') ? { mode: 'intro' } : null); } catch (e) { return { infoError: String(e) }; } })();
   return { failed: Boolean(dialog?.open), message: dialog?.open ? document.getElementById('recovery-message')?.textContent : null,
     failure: window.__waterfrontFailure ?? null, mode: info?.mode ?? null,
     driveReady: Boolean(document.getElementById('drive') && !document.getElementById('drive').disabled),

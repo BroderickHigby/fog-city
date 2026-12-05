@@ -67,7 +67,8 @@ test('helpers read built code the way Vite writes it', () => {
 });
 
 test('the public release ships every file its code asks for by URL', { timeout: 600000 }, () => {
-  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'waterfront-release-'));
+  // (realpath: on macOS the temp folder is a /var symlink, which build.mjs --public-release refuses)
+  const out = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'waterfront-release-')));
   try {
     execFileSync(process.execPath, [path.join(here, 'build.mjs'), '--public-release', out], { stdio: 'pipe' });
     const problems = [];
