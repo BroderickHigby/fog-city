@@ -1076,6 +1076,62 @@
         "nightTemp": 0.9,
         "source": "Deep brick lintel/jamb reveal shadows and cozy golden warehouse loft windows (INFERRED)"
       }
+    },
+    "transamerica-pane": {
+      "moduleM": 1.62,
+      "storeyM": 4.0654,
+      "glazeX": 1.0,
+      "glazeY": 1.0,
+      "glassSrgb": "#3b444c",
+      "glassRoughness": 0.08,
+      "pattern": "grid",
+      "nightLit": 1.0,
+      "led": 0,
+      "finDepthM": 0.0,
+      "source": "the near panes of eo-landmarks transamerica5.rs: each quad is one pane at the back of its precast reveals (the geometry's depth, so no painted frame or reveal), one cell a window: the cell the window pitch (1.62 m, measured on Wikimedia Commons SF_Transamerica_full_CA.jpg) by the storey (landmarks-js.json floorM). Tint as transamerica-window",
+      "v3": {
+        "reflectance": 0.08,
+        "bodySrgb": "#1c1f22",
+        "jitterDeg": 0.25,
+        "bayModules": 1,
+        "windowCd": 3.2,
+        "nightLit": 0.6,
+        "source": "as transamerica-window"
+      },
+      "v4": {
+        "finDepthM": 0.0,
+        "revealShadow": 0,
+        "source": "the reveals are geometry (transamerica5.rs), not the shader's",
+        "nightTemp": -0.25
+      }
+    },
+    "transamerica-far5": {
+      "moduleM": 1.62,
+      "storeyM": 4.0654,
+      "glazeX": 0.69,
+      "glazeY": 0.43,
+      "glassSrgb": "#3b444c",
+      "glassRoughness": 0.08,
+      "pattern": "grid",
+      "nightLit": 1.0,
+      "led": 0,
+      "finDepthM": 0.2,
+      "source": "the far item's walls with transamerica5.rs's windows: the opening 1.12 m of the 1.62 m pitch, 1.75 m of the 4.065 m storey, on the same cells as the near panes",
+      "v3": {
+        "reflectance": 0.08,
+        "bodySrgb": "#1c1f22",
+        "jitterDeg": 0.0,
+        "bayModules": 1,
+        "windowCd": 3.2,
+        "nightLit": 0.6,
+        "source": "as transamerica-window"
+      },
+      "v4": {
+        "finDepthM": 0.3,
+        "revealShadow": 1,
+        "source": "as transamerica-window",
+        "nightTemp": -0.25
+      }
     }
   },
   "v3Night": {

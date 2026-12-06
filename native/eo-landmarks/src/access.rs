@@ -1415,7 +1415,9 @@ fn transamerica(js: &LandmarksJs, height_at: &dyn Fn(f64, f64) -> Option<f64>) -
     let at = |a: f64, b2: f64, y: f64| -> V3 { [cx + u[0] * a + v[0] * b2, base + y, cz + u[1] * a + v[1] * b2] };
     let top0 = num(d, "baseStoreysM");
     let floor_m = num(d, "floorM");
-    let band = num(d, "windowBandM");
+    // transamerica5.rs's openings when the pyramid is drawn as built (`--no-transamerica-detail`: the export's band).
+    let detail = crate::features::transamerica_detail() && crate::towers4_on();
+    let band = if detail { crate::transamerica5::OPEN_H_M } else { num(d, "windowBandM") };
     let pitch = num(d, "windowPitchM");
     // towers.rs `transamerica`: the levels, the last one under the spire.
     let mut levels = Vec::new();
@@ -1445,7 +1447,14 @@ fn transamerica(js: &LandmarksJs, height_at: &dyn Fn(f64, f64) -> Option<f64>) -
     // sides 0 and 2 are the +-v faces: the wings (their normals run nearest east-west).
     let winged = |side: usize| side == 0 || side == 2;
     // The windows of a face as the generator spaces them: (t0, t1) along it.
+    let ta5 = crate::transamerica5::Frame::of(site);
     let windows = |side: usize| -> Vec<(f64, f64)> {
+        if detail {
+            // the generator's windows (their middles along the face) as shares of the face's half width.
+            let hm = half((yw0 + yw1) / 2.0);
+            let w2 = crate::transamerica5::OPEN_W_M / 2.0;
+            return ta5.windows(side, yw0, yw1).iter().map(|s| ((s - w2) / hm, (s + w2) / hm)).collect();
+        }
         let h0 = half(yw0) + 0.06;
         let count = ((2.0 * h0 - 2.0) / pitch).floor().max(1.0) as i64;
         (0..count)

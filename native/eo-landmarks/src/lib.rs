@@ -66,6 +66,7 @@ pub mod suspension;
 pub mod towers;
 pub mod towers2; // the landmark buildings' second generators
 pub mod coit5; // Coit Tower as built (`--no-coit-detail`)
+pub mod transamerica5; // Transamerica Pyramid as built (`--no-transamerica-detail`)
 pub mod towers3; // their third pass (projector floodlights, the base truss, the fluted shaft, the lattice) and fourth (`towers4_on`)
 pub mod tram;
 pub mod vegetation; // the coastal tree stands, ground vegetation and hill rock (empty for now)
