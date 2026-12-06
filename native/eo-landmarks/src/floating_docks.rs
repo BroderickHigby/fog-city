@@ -171,16 +171,25 @@ fn samples(line: &[[f64; 2]], step: f64) -> Vec<[f64; 2]> {
 /// a decked pier, cut to its runs over the water (a run must be over a metre),
 /// a main walk or a finger by its mapped length.
 pub fn plan_docks(lines: &[Vec<[f64; 2]>], oracle: &eo_water::shoreline::Oracle, piers: &[Pier]) -> Vec<Dock> {
+    plan_docks_with(lines, &|x, z| oracle.is_water(x, z), piers, false)
+}
+
+/// `plan_docks` on a water test of the caller's (`marina_water`); with
+/// `long_walks` a main walk in the Marina harbour may run to `MARINA_MAIN_MAX_M`.
+pub fn plan_docks_with(lines: &[Vec<[f64; 2]>], is_water: &dyn Fn(f64, f64) -> bool, piers: &[Pier], long_walks: bool) -> Vec<Dock> {
     let on_pier = |x: f64, z: f64| piers.iter().any(|p| p.near(x, z, ON_PIER_M));
     let mut out = Vec::new();
     for line in lines {
         let len = length(line);
-        if !(2.0..=MAIN_MAX_M).contains(&len) {
+        // (`marina_water`'s callers) the Marina harbour's long walks.
+        let marina = long_walks && in_marina(line[0][0], line[0][1]);
+        let max = if marina { MARINA_MAIN_MAX_M * eo_data::groundscale::scale() } else { MAIN_MAX_M };
+        if !(2.0..=max).contains(&len) {
             continue;
         }
         let pts = samples(line, 1.0);
         let n = pts.len() as f64;
-        let water = pts.iter().filter(|p| oracle.is_water(p[0], p[1])).count() as f64;
+        let water = pts.iter().filter(|p| is_water(p[0], p[1])).count() as f64;
         let pier = pts.iter().filter(|p| on_pier(p[0], p[1])).count() as f64;
         if water / n < WATER_SHARE || pier / n > ON_PIER_SHARE {
             continue;
@@ -196,7 +205,7 @@ pub fn plan_docks(lines: &[Vec<[f64; 2]>], oracle: &eo_water::shoreline::Oracle,
             run.clear();
         };
         for p in &pts {
-            if oracle.is_water(p[0], p[1]) && !on_pier(p[0], p[1]) {
+            if is_water(p[0], p[1]) && !on_pier(p[0], p[1]) {
                 run.push(*p);
             } else {
                 flush(&mut run);
@@ -494,4 +503,44 @@ pub fn plan_berths(docks: &[Dock], water: &dyn Fn(f64, f64) -> bool) -> Vec<Bert
         }
     }
     out
+}
+
+/// The Marina Small Craft Harbor (West Harbor and Gashouse Cove, the city's
+/// marina off Marina Green): its middle (lat, lon) and the reach (metres,
+/// before the ground plan's scale) inside which `marina_water` works.
+pub const MARINA_HARBOUR: (f64, f64, f64) = (37.8068, -122.4400, 700.0);
+/// How far `marina_water` reaches for open water from a point. Metres before
+/// the ground plan's scale. The shoreline's water mask leaves the harbour's
+/// mapped floats on strips of land up to some 12 m wide (the pier areas cut
+/// out of the bay; its cells are a few metres), so most of its mapped main
+/// walks failed `WATER_SHARE` and their berths their clearance. INFERRED.
+pub const MARINA_WATER_REACH_M: f64 = 6.0;
+/// The harbour's main walks run longer than `MAIN_MAX_M`: the map draws each
+/// of its long walks (the West Harbor's, along the basin) as one line.
+/// Metres before the ground plan's scale. INFERRED (read off the map's lines).
+pub const MARINA_MAIN_MAX_M: f64 = 700.0;
+
+fn marina_centre() -> ([f64; 2], f64) {
+    let f = eo_data::Frame::sf();
+    let s = eo_data::groundscale::scale();
+    let (lat, lon, reach) = MARINA_HARBOUR;
+    ([(lon - f.center_lon) * f.m_per_deg_lon * s, -(lat - f.center_lat) * f.m_per_deg_lat * s], reach * s)
+}
+
+/// Whether a plan point lies inside `MARINA_HARBOUR`'s reach.
+pub fn in_marina(x: f64, z: f64) -> bool {
+    let (c, reach) = marina_centre();
+    (x - c[0]).hypot(z - c[1]) <= reach
+}
+
+/// (`--no-marina-docks`, gg_photo.rs) Open water for the docks and their
+/// berths: inside `MARINA_HARBOUR`, a point is water where the mask is water
+/// at it or within `MARINA_WATER_REACH_M` of it (eight ways); elsewhere the
+/// mask as it is.
+pub fn marina_water<'a>(water: &'a dyn Fn(f64, f64) -> bool) -> impl Fn(f64, f64) -> bool + 'a {
+    let r = MARINA_WATER_REACH_M * eo_data::groundscale::scale();
+    let d = r * std::f64::consts::FRAC_1_SQRT_2;
+    move |x: f64, z: f64| {
+        water(x, z) || (in_marina(x, z) && [[r, 0.0], [-r, 0.0], [0.0, r], [0.0, -r], [d, d], [d, -d], [-d, d], [-d, -d]].iter().any(|o| water(x + o[0], z + o[1])))
+    }
 }

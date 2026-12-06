@@ -864,10 +864,15 @@ impl LandmarkSet {
             // the harbours' floating docks: the pier lines over open water, off the decked piers.
             if opts.floating_docks {
                 let lines = crate::floating_docks::load_pier_lines(repo_root)?;
-                docks = crate::floating_docks::plan_docks(&lines, &oracle, &piers);
+                let mask = |x: f64, z: f64| oracle.is_water(x, z);
+                // (`--no-marina-docks`) the Marina harbour's mapped floats over its water, not the mask's land strips.
+                let marina = crate::floating_docks::marina_water(&mask);
+                let on = crate::gg_photo::get().marina_docks;
+                let water: &dyn Fn(f64, f64) -> bool = if on { &marina } else { &mask };
+                docks = crate::floating_docks::plan_docks_with(&lines, water, &piers, on);
                 let dm = crate::floating_docks::build_meshes(&docks, js.sea_level_y);
                 docks_built = (dm.docks, dm.piles, dm.length_m);
-                berths = crate::floating_docks::plan_berths(&docks, &|x, z| oracle.is_water(x, z));
+                berths = crate::floating_docks::plan_berths(&docks, water);
                 structures.push(Structure { cast: true, footway: false, kit: None, name: "waterfront:floating-docks".into(), material: plain_material(0.92, 0.0, "facade-masonry"), mesh: dm.mesh });
             }
             structures.push(Structure { cast: false, footway: true, kit: None, name: "waterfront:paving".into(), material: plain_material(0.9, 0.0, "sidewalk"), mesh: m.paving });

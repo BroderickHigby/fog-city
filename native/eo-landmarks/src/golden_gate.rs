@@ -25,6 +25,7 @@ pub(crate) use marin::{abutment, apron_median};
 pub(crate) mod lamps;
 pub use lamps::{amber_aperture, amber_downward_zones, amber_lens_luminance, emitting_lenses, zonal_lens};
 mod cables;
+mod handropes;
 pub use cables::{LAMP2_CURB_OFFSET_M, lamp2_luminaire};
 mod legs;
 mod pylon_survey;
@@ -1120,6 +1121,10 @@ impl Ctx<'_> {
         let runs = self.cable_runs();
         let d = self.d;
         suspension::main_cables(wires, far, self.frame, &runs, &CableSpec { half_plane: self.site.half_plane, diameter: num(d, "cableDiameterM"), colour: self.k.orange, far_beams: !self.wires });
+        // (`--no-gg-handropes`) the handropes along each cable's top (golden_gate/handropes.rs).
+        if crate::gg_photo::get().handropes {
+            handropes::draw(wires, self.frame, &runs, self.site.half_plane, num(d, "cableDiameterM"), num(d, "suspenderSpacingM"), self.k.orange);
+        }
         let p = self.plan;
         if self.cable_detail {
             let attach = |c: f64| p.deck_top(c) - 0.5;

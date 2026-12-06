@@ -1285,6 +1285,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             s if eo_render::shade_fix::SWITCHES.contains(&s) => {} // read by its crate (`--shade-fix`: the traced sun shadow only darkens)
             s if crate::ROAD_REVIEW_SWITCHES.contains(&s) => {}
             s if eo_landmarks::suspension::AGING_SWITCHES.contains(&s) => {} // read by its crate (the Golden Gate's aging)
+            s if eo_landmarks::gg_photo::SWITCHES.contains(&s) => {} // read by its crate (the Golden Gate's photo pass)
             // (`--rt-contact`; off by default, in no tier nor the play look) traced contact grounding.
             "--rt-contact" | "--no-rt-contact" => a.look.rt_contact = s == "--rt-contact",
             "--segments" => a.segments = Some(val()?.split(',').map(|s| s.trim().to_string()).collect()),
@@ -3074,7 +3075,7 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     /// Every round-3 track's lists, as main.rs accepts them.
-    const GG3_LISTS: [&[&str]; 9] = [
+    const GG3_LISTS: [&[&str]; 10] = [
         eo_render::pace::GG3_SWITCHES,
         eo_look::season::SWITCHES,
         eo_look::features::GG3_SWITCHES,
@@ -3084,6 +3085,7 @@ mod tests {
         eo_water::switches::GG3_SWITCHES,
         eo_landmarks::suspension::GG3_SWITCHES,
         eo_landmarks::suspension::AGING_SWITCHES,
+        eo_landmarks::gg_photo::SWITCHES,
     ];
 
     #[test]
