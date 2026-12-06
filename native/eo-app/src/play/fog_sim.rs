@@ -105,6 +105,13 @@ pub(super) fn run_all(sh: &mut Shared, names: &[&'static str]) -> Result<Outcome
         ui.set_screen(eo_ui::Screen::Hud);
         Canvas { tex, srgb, unorm, ui }
     });
+    // (`--traffic-lockstep`; on here unless `--no-traffic-lockstep`) each eval's
+    // traffic, built at its start, steps with the game: the same lines every run.
+    let lockstep = crate::agents::traffic_lockstep_or(true);
+    if let Some(rt) = sh.agents.as_mut() {
+        rt.set_lockstep(lockstep);
+    }
+    println!("fog evals: traffic {}", if lockstep { "in lockstep (--no-traffic-lockstep: threaded)" } else { "threaded (--no-traffic-lockstep)" });
     let mut summary = vec![];
     for &name in names {
         let t = Instant::now();
@@ -187,6 +194,9 @@ struct Sim<'s, 'a> {
     body_visible: bool,
     steps: usize,
     since_render: usize,
+    /// (`--traffic-lockstep`) game time the traffic has not stepped yet (a step
+    /// that did not tick it, as the live race's): the next draw posts it.
+    traffic_due: f64,
     last_sub: Option<wgpu::SubmissionIndex>,
     /// The overlay's texts of the last frame (what the player reads).
     texts: Vec<String>,
@@ -238,6 +248,7 @@ impl<'s, 'a> Sim<'s, 'a> {
             body_visible: true,
             steps: 0,
             since_render: 0,
+            traffic_due: 0.0,
             last_sub: None,
             texts: vec![],
             dir,
@@ -413,6 +424,11 @@ impl<'s, 'a> Sim<'s, 'a> {
         let pos = self.player.position(&self.cw);
         self.cw.pump(pos);
         self.camera();
+        // (`--traffic-lockstep`) the traffic steps with the game, one fixed step a tick.
+        if let Some(rt) = self.sh.agents.as_mut().filter(|rt| rt.in_lockstep()) {
+            let d = self.cam.forward();
+            rt.tick_traffic([pos.x, pos.z, f64::from(d.x.atan2(d.z))], DT);
+        }
         self.steps += 1;
         self.since_render += 1;
         if self.since_render >= RENDER_EVERY {
@@ -482,6 +498,9 @@ impl<'s, 'a> Sim<'s, 'a> {
     fn render(&mut self, shot: Option<&str>) -> Result<()> {
         let dt = self.since_render.max(1) as f64 * DT;
         self.since_render = 0;
+        // (`--traffic-lockstep`) the ticks stepped the traffic already: the draw posts only what they did not.
+        let traffic_dt = std::mem::take(&mut self.traffic_due);
+        let traffic_dt = if self.sh.agents.as_ref().is_some_and(|rt| rt.in_lockstep()) { traffic_dt } else { dt };
         let ov = self.overlay();
         let cam = self.cam;
         let pos = self.player.position(&self.cw);
@@ -506,7 +525,7 @@ impl<'s, 'a> Sim<'s, 'a> {
             rt.set_player_with_car_access(self.sh.visual, &self.player, &self.cw, self.body_visible, dt, None);
             rt.set_traffic_obstacle(&self.player, &self.cw); // the traffic sees the player's car
             let d = cam.forward();
-            rt.pump(ctx, renderer, [pos.x, pos.z, f64::from(d.x.atan2(d.z))], dt);
+            rt.pump(ctx, renderer, [pos.x, pos.z, f64::from(d.x.atan2(d.z))], traffic_dt);
         }
         renderer.update(&ctx.queue, &cam);
         let mut enc = ctx.device.create_command_encoder(&Default::default());
@@ -2583,6 +2602,7 @@ fn live_step(sim: &mut Sim, input: StepInput) -> Result<()> {
     let pos = sim.player.position(&sim.cw);
     sim.cw.pump(pos);
     sim.camera();
+    sim.traffic_due += DT; // (`--traffic-lockstep`) stepped at the next draw
     sim.steps += 1;
     sim.since_render += 1;
     if sim.since_render >= RENDER_EVERY {
