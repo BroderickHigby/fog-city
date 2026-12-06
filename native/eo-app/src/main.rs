@@ -1136,6 +1136,11 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
                 eo_assets::cc0::set_material_res(res)?;
             }
             "--no-landmarks2" => a.landmarks2 = false,
+            "--no-ferry-building" => eo_landmarks::features::set_ferry_building(false), // the Ferry Building's record as its plain box
+            "--no-ferry-building-detail" => eo_landmarks::features::set_ferry_building_detail(false), // the Ferry Building's first pass
+            "--no-facade-relief" => eo_landmarks::features::set_ferry_building_relief(false), // the Ferry Building's second pass
+            "--no-ferry-depth" => eo_landmarks::features::set_ferry_building_depth(false), // the Ferry Building's third pass (no stepped reveals, tower detail, flag or seamed roof)
+            "--no-ferry-plaza-dressing" => eo_landmarks::features::set_ferry_plaza_dressing(false), // the Ferry Building's plain forecourt (no paving bands or market canopies)
             "--no-rail-tunnel-filter" => eo_landmarks::features::set_rail_tunnel_filter(false), // underground rail ways drawn in the street, as before
             "--subway" | "--no-subway" => eo_landmarks::features::set_subway(s == "--subway"), // the underground stations (opt-in; a world switch)
             // (with `--subway`; opt-in) the station drawn as its baked Blender art (station.rs), the deck drawing only its street entrances
