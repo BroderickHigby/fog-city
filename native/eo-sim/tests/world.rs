@@ -161,6 +161,75 @@ fn same_seed_same_world_on_any_thread_count() {
     assert_eq!(fa, fb, "one thread and four threads differ");
 }
 
+/// The frame's agents as bytes (positions, headings, ids), for a byte-for-byte compare.
+fn frame_bytes(f: &eo_sim::world::Frame) -> Vec<u8> {
+    let mut v = vec![];
+    for r in &f.regions {
+        for a in r.vehicles.iter().chain(&r.walkers) {
+            for x in a.pos {
+                v.extend_from_slice(&x.to_bits().to_le_bytes());
+            }
+            v.extend_from_slice(&a.heading.to_bits().to_le_bytes());
+            v.extend_from_slice(&a.id.to_le_bytes());
+        }
+    }
+    v
+}
+
+/// Lockstep (`AsyncSim::start_lockstep`): every posted second becomes whole
+/// fixed steps, none dropped (a post of 20 steps runs 20, past the threaded
+/// clock's cap of `MAX_STEPS_PER_ADVANCE`), a part step waits for the next
+/// post, and the post returns with its frame published; a slow thread or a
+/// late read cannot change the world, so two runs are byte for byte the same,
+/// and the same as the world stepped by hand.
+#[test]
+fn lockstep_runs_every_posted_step_and_replays_byte_for_byte() {
+    use eo_sim::world::{AsyncSim, MAX_STEPS_PER_ADVANCE};
+    use eo_sim::consts::FIXED_STEP_S;
+    let centres = [*SOMA];
+    // (posted steps, in thousandths; the steps due after it)
+    let posts: [(i64, u64); 6] = [(1000, 1), (3000, 4), (500, 4), (500, 5), (20_000, 25), (2_250, 27)];
+    let run_lockstep = |slow: bool| {
+        let mut sim = AsyncSim::start_lockstep(world_around(&centres, 0), move |_| {
+            if slow {
+                std::thread::sleep(std::time::Duration::from_millis(3));
+            }
+        });
+        assert!(sim.lockstep());
+        let mut frames = vec![];
+        for (k, &(parts, due)) in posts.iter().enumerate() {
+            sim.post(parts as f64 / 1000.0 * FIXED_STEP_S, &[(0, focus_at(centres[0], k as f64))]);
+            let f = sim.latest();
+            assert_eq!(f.steps, due, "post {k}: the frame published is the one with every step posted");
+            frames.push(frame_bytes(f));
+        }
+        let world = sim.stop();
+        assert_eq!(world.steps, 27);
+        frames
+    };
+    let fast = run_lockstep(false);
+    let slow = run_lockstep(true);
+    assert!(!fast.last().unwrap().is_empty());
+    assert_eq!(fast, slow, "a slow simulation thread changed the lockstep world");
+    // By hand: the same focus before the steps each post made due.
+    let mut w = world_around(&centres, 0);
+    let mut by_hand = vec![];
+    let mut done = 0;
+    for (k, &(_, due)) in posts.iter().enumerate() {
+        w.set_focus(0, focus_at(centres[0], k as f64));
+        w.advance_steps((due - done) as u32);
+        done = due;
+        let mut f = eo_sim::world::Frame::default();
+        f.regions = w.regions.iter().map(|r| r.out.clone()).collect();
+        by_hand.push(frame_bytes(&f));
+    }
+    assert_eq!(fast, by_hand, "lockstep is the world stepped by hand");
+    // The threaded clock drops what a frame cannot catch up; lockstep does not.
+    let mut t = world_around(&centres, 0);
+    t.advance(20.0 * FIXED_STEP_S);
+    assert_eq!(t.steps, u64::from(MAX_STEPS_PER_ADVANCE));
+}
+
 #[test]
 fn tiles_stream_with_the_focus_and_agents_follow() {
     let src = source();
