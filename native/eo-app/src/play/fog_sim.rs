@@ -35,7 +35,7 @@ use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
 /// The evals, in the order `fog_all` runs them.
-pub(super) const EVALS: [&str; 10] = ["fog_race", "fog_fare", "fog_ride_along", "fog_map", "fog_bayfm", "fog_solids", "fog_ghost", "fog_progress", "fog_race_traffic", "fog_live_race"];
+pub(super) const EVALS: [&str; 13] = ["fog_race", "fog_fare", "fog_ride_along", "fog_map", "fog_bayfm", "fog_solids", "fog_ghost", "fog_progress", "fog_race_traffic", "fog_live_race", "fog_handling", "fog_junctions", "fog_drives"];
 
 /// A frame is drawn every this many fixed steps (the overlay too).
 const RENDER_EVERY: usize = 3;
@@ -122,6 +122,9 @@ pub(super) fn run_all(sh: &mut Shared, names: &[&'static str]) -> Result<Outcome
             "fog_progress" => progress(&mut sim),
             "fog_race_traffic" => race_traffic(&mut sim),
             "fog_live_race" => live_race(&mut sim),
+            "fog_handling" => handling(&mut sim),
+            "fog_junctions" => junctions(&mut sim),
+            "fog_drives" => drives(&mut sim),
             TOUR => tour(&mut sim),
             "fog_tour_ghost" => tour_ghost(&mut sim),
             "fog_tour_traffic" => tour_traffic(&mut sim),
@@ -3163,4 +3166,463 @@ fn tour_garage(sim: &mut Sim) -> Result<()> {
     reel.hold(sim, 3.0)?;
     sim.numbers = format!("{} frames ({:.0} s); bank {} -> {} (fare) -> {} ({} bought)", reel.n, reel.n as f64 / 30.0, money(before), money(after_fare), money(after_buy), item.name);
     Ok(())
+}
+
+// ------------------------------------------------------------------ handling (reverse whip, grip back)
+
+/// Fog City's handling check (`scripts/qa/waterfront/handling.mjs`): the cab
+/// backs up hard, steers right, whips round, and once the keys are released
+/// it stops sliding. Backing faster than this (m/s) before the turn: this
+/// cab's reverse power ends at 6 m/s (Fog City backs at 7 m/s).
+const HD_REVERSE_MPS: f64 = 5.0;
+/// The right steer is held this many fixed steps (as Fog City: 38 ticks).
+const HD_TURN_STEPS: usize = 38;
+/// The car turns at least this far while backing with the steer held (deg).
+const HD_MIN_TURN_DEG: f64 = 12.0;
+/// The keys released, this many steps later (Fog City: 75 ticks) ...
+const HD_SETTLE_STEPS: usize = 75;
+/// ... it slides sideways slower than this (m/s) ...
+const HD_SIDE_MPS: f64 = 0.5;
+/// ... and turns slower than this (rad/s).
+const HD_YAW_RATE: f64 = 0.09;
+/// No impact: the car's speed never changes faster than this (m/s each
+/// second; the brakes and the reverse drive stay well under it).
+const HD_JOLT_MPS2: f64 = 12.0;
+
+/// (forward speed, sideways speed (right +), yaw rate (rad/s), yaw) of the player's car.
+fn car_motion(sim: &Sim) -> Option<(f64, f64, f64, f64)> {
+    let Mode::Driving(i) = sim.player.mode else { return None };
+    let v = sim.player.vehicles.get(i)?;
+    let body = &sim.cw.physics.bodies[v.body];
+    let yaw = v.yaw(&sim.cw);
+    let lin = body.linvel();
+    let (vx, vz) = (f64::from(lin.x), f64::from(lin.z));
+    // forward (sin yaw, cos yaw); the right side (-cos yaw, sin yaw)
+    let side = -vx * yaw.cos() + vz * yaw.sin();
+    Some((v.forward_speed(&sim.cw), side, f64::from(body.angvel().y), yaw))
+}
+
+fn handling(sim: &mut Sim) -> Result<()> {
+    use eo_player::input::{ActionMap, RawInput};
+    let route = embarcadero(sim, 700.0)?;
+    let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+    // the street behind the cab clear of city cars (as the race clears its grid)
+    let s0 = route.nearest(car.x, car.z).s;
+    let at = |s: f64| {
+        let p = route.at(s, 0.0);
+        (p.x, p.z, p.heading, route.width(s))
+    };
+    let zone = eo_sim::give_way::RaceZone::along(&at, (s0 - 90.0).max(0.0), (s0 + 20.0).min(route.length), &[]);
+    sim_command(sim, eo_sim::output::SimCommand::RaceClear(zone));
+    sim.wait(1.0)?;
+    let mut map = ActionMap::default();
+    let keys = |held: &[&str], map: &mut ActionMap| {
+        let mut raw = RawInput::default();
+        for k in held {
+            raw.held.insert((*k).into());
+        }
+        StepInput::from_frame(&map.resolve(&mut raw, DT, false))
+    };
+    let start = car_motion(sim).ok_or_else(|| anyhow!("not driving"))?;
+    let mut jolt: f64 = 0.0;
+    let mut last = start.0;
+    let track = |sim: &Sim, jolt: &mut f64, last: &mut f64| {
+        if let Some(m) = car_motion(sim) {
+            *jolt = jolt.max((m.0 - *last).abs() / DT);
+            *last = m.0;
+        }
+    };
+    // 1. back up hard (S held) until faster than HD_REVERSE_MPS backwards
+    let mut backing = None;
+    for _ in 0..(12.0 / DT) as usize {
+        let input = keys(&["KeyS"], &mut map);
+        sim.step(input)?;
+        track(sim, &mut jolt, &mut last);
+        let m = car_motion(sim).ok_or_else(|| anyhow!("not driving"))?;
+        if m.0 < -HD_REVERSE_MPS {
+            backing = Some(m);
+            break;
+        }
+    }
+    let Some(backing) = backing else {
+        let m = car_motion(sim).unwrap_or_default();
+        sim.check("backs up faster than 5 m/s", false, format!("{:.1} m/s after 12 s of S", m.0));
+        return Ok(());
+    };
+    sim.check("backs up faster than 5 m/s", true, format!("{:.1} m/s", backing.0));
+    // 2. S and D held: the cab whips round
+    for k in 0..HD_TURN_STEPS {
+        let input = keys(&["KeyS", "KeyD"], &mut map);
+        sim.step(input)?;
+        track(sim, &mut jolt, &mut last);
+        if k == HD_TURN_STEPS / 2 {
+            sim.render(None)?;
+            sim.shot("reverse-whip")?;
+        }
+    }
+    let turned = car_motion(sim).ok_or_else(|| anyhow!("not driving"))?;
+    // backing with the wheels steered right, the nose swings left: yaw grows
+    let turn = wrap(turned.3 - backing.3).to_degrees();
+    sim.check("whips round backing with the steer held right", turn > HD_MIN_TURN_DEG, format!("{turn:+.1} deg in {HD_TURN_STEPS} steps (needs over +{HD_MIN_TURN_DEG:.0})"));
+    // 3. the keys released: the grip comes back
+    for _ in 0..HD_SETTLE_STEPS {
+        let input = keys(&[], &mut map);
+        sim.step(input)?;
+        track(sim, &mut jolt, &mut last);
+    }
+    let settled = car_motion(sim).ok_or_else(|| anyhow!("not driving"))?;
+    sim.shot("settled")?;
+    sim.check(
+        "stops sliding once the keys are released",
+        settled.1.abs() < HD_SIDE_MPS && settled.2.abs() < HD_YAW_RATE,
+        format!("{HD_SETTLE_STEPS} steps after: {:.2} m/s sideways (under {HD_SIDE_MPS}), {:.3} rad/s yaw (under {HD_YAW_RATE}), {:.1} m/s along", settled.1, settled.2, settled.0),
+    );
+    sim.check("no impact during the manoeuvre", jolt < HD_JOLT_MPS2, format!("the sharpest change of speed {jolt:.1} m/s2 (under {HD_JOLT_MPS2})"));
+    sim.numbers = format!("backing {:.1} m/s, turned {turn:+.1} deg, then {:.2} m/s sideways, {:.3} rad/s yaw", backing.0, settled.1, settled.2);
+    Ok(())
+}
+
+// ------------------------------------------------------------------ junctions
+
+/// Fog City's junction check (`tests/e2e/waterfront-junctions.spec.ts`):
+/// beside five junctions of the city, a game minute each, no car stands in
+/// one. The junctions (street, cross street, lat, lon).
+const JN_STOPS: [(&str, &str, f64, f64); 5] = [
+    ("The Embarcadero", "Bryant Street", 37.7869, -122.3879),
+    ("Front Street", "Jackson Street", 37.7969, -122.3992),
+    ("The Embarcadero", "Bay Street", 37.8065, -122.4057),
+    ("Marina Boulevard", "Scott Street", 37.8053, -122.4412),
+    ("Divisadero Street", "California Street", 37.7884, -122.4402),
+];
+/// The cars are read every this many seconds ...
+const JN_SAMPLE_S: f64 = 5.0;
+/// ... this many times at each junction (a game minute).
+const JN_SAMPLES: usize = 12;
+/// A traffic car standing (slower than 0.3 m/s, within 1 m of where it
+/// stood) this near a junction's middle and in its box (`in_box`) ...
+const JN_TRAFFIC_R: f64 = 12.0;
+/// ... at this many samples in a row (over 10 s) stands in the junction.
+const JN_STAND_SAMPLES: usize = 3;
+/// A parked car this near a junction's middle is parked in it.
+const JN_PARKED_R: f64 = 6.0;
+/// The cars are read this far round the observer (m).
+const JN_READ_R: f64 = 300.0;
+/// A car this near the observer may stand for them: not counted.
+const JN_OBSERVER_R: f64 = 12.0;
+/// In the box: this deep inside both streets' carriageways (m). A car waiting
+/// at its stop line stands outside the cross street's carriageway.
+const JN_IN_BOX_M: f64 = 1.0;
+/// A parked car more than this inside a carriageway's lanes stands in the road (m).
+const JN_PARKED_IN_LANES_M: f64 = 2.05;
+
+/// The vehicle carriageways at (x, z): each street's name and how deep inside
+/// it the point is (m; negative: outside, the distance to its edge). A
+/// carriageway: the way's lanes (at least two) at the standards' lane width,
+/// so it leaves out the parking strips.
+fn carriageways_at<'w>(world: &'w World, lane: &dyn Fn(&str) -> f64, x: f64, z: f64) -> Vec<(&'w str, f64)> {
+    let mut out: Vec<(&str, f64)> = vec![];
+    for r in &world.city.roads {
+        if !eo_race::router::raceable(&r.highway, r.tunnel) || r.points64.len() < 2 {
+            continue;
+        }
+        let half = r.lanes.max(2) as f64 * lane(&r.highway) / 2.0;
+        let mut best = f64::MIN;
+        for w in r.points64.windows(2) {
+            let (ax, az, bx, bz) = (w[0][0], w[0][1], w[1][0], w[1][1]);
+            if (ax.min(bx) - x > 60.0) || (x - ax.max(bx) > 60.0) || (az.min(bz) - z > 60.0) || (z - az.max(bz) > 60.0) {
+                continue;
+            }
+            let (dx, dz) = (bx - ax, bz - az);
+            let l2 = dx * dx + dz * dz;
+            if l2 < 1e-6 {
+                continue;
+            }
+            let t = (((x - ax) * dx + (z - az) * dz) / l2).clamp(0.0, 1.0);
+            best = best.max(half - (ax + dx * t - x).hypot(az + dz * t - z));
+        }
+        if best > f64::MIN {
+            match out.iter_mut().find(|o| o.0 == r.name.as_str()) {
+                Some(o) => o.1 = o.1.max(best),
+                None => out.push((r.name.as_str(), best)),
+            }
+        }
+    }
+    out
+}
+
+/// How far (x, z) is outside the nearest carriageway (m; negative: inside one).
+fn kerb_clearance(world: &World, lane: &dyn Fn(&str) -> f64, x: f64, z: f64) -> f64 {
+    carriageways_at(world, lane, x, z).iter().map(|c| -c.1).fold(f64::MAX, f64::min)
+}
+
+/// In a junction's box: at least `JN_IN_BOX_M` inside the carriageways of two streets of different names.
+fn in_box(world: &World, lane: &dyn Fn(&str) -> f64, x: f64, z: f64) -> bool {
+    carriageways_at(world, lane, x, z).iter().filter(|c| !c.0.is_empty() && c.1 >= JN_IN_BOX_M).count() >= 2
+}
+
+fn junctions(sim: &mut Sim) -> Result<()> {
+    use eo_race::router::{Graph, Stop, lane_widths};
+    let world = sim.sh.world;
+    let ca = eo_data::CaStandards::load(&world.paths)?;
+    let lane = lane_widths(&ca, eo_data::groundscale::scale())?;
+    let graph = Graph::build(&world.city, &lane);
+    let geo = eo_data::geo::GeoFrame::of_city(&world.city.meta);
+    // a junction: a node where two streets of different names meet
+    let names_at = |i: usize| {
+        let mut v: Vec<&str> = graph.street_names_at(i).into_iter().filter(|n| !n.is_empty()).collect();
+        v.sort_unstable();
+        v.dedup();
+        v
+    };
+    let mut problems: Vec<String> = vec![];
+    let (mut stops, mut traffic_seen, mut moving_seen, mut parked_seen, mut junctions_watched) = (0usize, 0usize, 0usize, 0usize, 0usize);
+    for &(on, cross, lat, lon) in &JN_STOPS {
+        let near = geo.plan_xz(lat, lon);
+        let stop = Stop { on, cross: Some(cross), near: (near[0], near[1]) };
+        let r = match graph.resolve_detail(&stop, near) {
+            Ok(r) if r.junction && r.dist < 400.0 => r,
+            other => {
+                sim.note(&format!("junction {on} at {cross}: not found ({:?})", other.map(|r| (r.junction, r.dist))));
+                continue;
+            }
+        };
+        let node = graph.nodes[r.node as usize];
+        // the junctions round the observer
+        let near_j: Vec<[f64; 2]> = (0..graph.nodes.len())
+            .filter(|&i| (graph.nodes[i][0] - node[0]).hypot(graph.nodes[i][1] - node[1]) < JN_READ_R + 50.0 && names_at(i).len() >= 2)
+            .map(|i| graph.nodes[i])
+            .collect();
+        junctions_watched += near_j.len();
+        let junction_within = |x: f64, z: f64, rad: f64| near_j.iter().find(|p| (p[0] - x).hypot(p[1] - z) < rad).copied();
+        // the observer on foot 30 m up the cross street, 14 m to its side, facing the junction
+        let up = (0..graph.nodes.len())
+            .filter(|&i| i != r.node as usize && graph.street_names_at(i).contains(&cross))
+            .map(|i| (i, (graph.nodes[i][0] - node[0]).hypot(graph.nodes[i][1] - node[1])))
+            .filter(|(_, d)| *d > 15.0 && *d < 200.0)
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        let Some((ui, ud)) = up else {
+            sim.note(&format!("junction {on} at {cross}: no node up {cross}"));
+            continue;
+        };
+        let (ux, uz) = ((graph.nodes[ui][0] - node[0]) / ud, (graph.nodes[ui][1] - node[1]) / ud);
+        // on the footway: the first spot out from the street 1.5 m to 12 m from the nearest carriageway
+        let spots = [14.0, -14.0, 18.0, -18.0, 22.0, -22.0, 26.0, -26.0];
+        let spot = spots.iter().map(|&side| (node[0] + ux * 30.0 + uz * side, node[1] + uz * 30.0 - ux * side)).find(|&(x, z)| (1.5..12.0).contains(&kerb_clearance(world, &lane, x, z)));
+        let Some((ox, oz)) = spot else {
+            sim.note(&format!("junction {on} at {cross}: no footway spot 30 m up {cross}"));
+            continue;
+        };
+        let yaw = (node[0] - ox).atan2(node[1] - oz);
+        sim.place(ox, oz, yaw, false)?;
+        stops += 1;
+        sim.note(&format!("junction {on} at {cross}: node ({:.0}, {:.0}), {:.0} m from the estimate; observer at ({ox:.0}, {oz:.0}); {} junctions within {:.0} m", node[0], node[1], r.dist, near_j.len(), JN_READ_R + 50.0));
+        let mut standing: std::collections::HashMap<u32, (usize, f64, f64)> = Default::default();
+        for k in 0..JN_SAMPLES {
+            for _ in 0..(JN_SAMPLE_S / DT) as usize {
+                sim.player.yaw = yaw;
+                sim.step(StepInput::default())?;
+            }
+            let (x0, z0) = (ox, oz);
+            let cars = city_cars_flags(sim);
+            let mut seen = std::collections::HashSet::new();
+            for (id, x, z, speed, flags) in cars {
+                if (x - x0).hypot(z - z0) > JN_READ_R {
+                    continue;
+                }
+                if flags & eo_sim::output::FLAG_PARKED != 0 {
+                    parked_seen += 1;
+                    parked_problem(world, &lane, &mut problems, &format!("parked city car {id}"), x, z, junction_within(x, z, JN_PARKED_R), on, cross);
+                    continue;
+                }
+                traffic_seen += 1;
+                seen.insert(id);
+                let still = speed.abs() < 0.3;
+                if !still {
+                    moving_seen += 1;
+                }
+                // (a car may wait for the observer on foot: as Fog City excuses one waiting for the player)
+                if (x - ox).hypot(z - oz) < JN_OBSERVER_R {
+                    standing.remove(&id);
+                    continue;
+                }
+                let Some(j) = still.then(|| junction_within(x, z, JN_TRAFFIC_R)).flatten().filter(|_| in_box(world, &lane, x, z)) else {
+                    standing.remove(&id);
+                    continue;
+                };
+                let n = match standing.get(&id) {
+                    Some(&(n, px, pz)) if (px - x).hypot(pz - z) < 1.0 => n + 1,
+                    _ => 1,
+                };
+                standing.insert(id, (n, x, z));
+                if n == JN_STAND_SAMPLES {
+                    // drawn: an agent of this frame's picture within 2 m of it
+                    let drawn = sim.sh.agents.as_ref().is_some_and(|rt| rt.snapshot().iter().any(|a| (f64::from(a.pos[0]) - x).hypot(f64::from(a.pos[2]) - z) < 2.0));
+                    problems.push(format!(
+                        "traffic car {id} has stood in the junction at ({:.0}, {:.0}) for over {:.0} s ({on} at {cross}, sample {}): at ({x:.1}, {z:.1}), {:.1} m from its middle, flags {flags:#06x}{}, {}",
+                        j[0],
+                        j[1],
+                        JN_SAMPLE_S * (JN_STAND_SAMPLES - 1) as f64,
+                        k + 1,
+                        (x - j[0]).hypot(z - j[1]),
+                        if flags & eo_sim::output::FLAG_TURN_LEFT != 0 && flags & eo_sim::output::FLAG_TURN_RIGHT == 0 { " (turning left)" } else { "" },
+                        if drawn { "drawn" } else { "not drawn" }
+                    ));
+                    if problems.len() == 1 {
+                        sim.shot("car-standing-in-junction")?;
+                    }
+                }
+            }
+            standing.retain(|id, _| seen.contains(id));
+            // the kerb cars the props park along the streets
+            let kerb: Vec<(f64, f64)> = sim.sh.agents.as_ref().map(|rt| rt.parked.iter().map(|a| (f64::from(a.pos[0]), f64::from(a.pos[2]))).collect()).unwrap_or_default();
+            for (x, z) in kerb {
+                if (x - x0).hypot(z - z0) > JN_READ_R {
+                    continue;
+                }
+                parked_seen += 1;
+                parked_problem(world, &lane, &mut problems, "a kerb car", x, z, junction_within(x, z, JN_PARKED_R), on, cross);
+            }
+        }
+        sim.shot(&format!("junction-{}", cross.split(' ').next().unwrap_or("x").to_lowercase()))?;
+    }
+    problems.sort();
+    problems.dedup();
+    for p in problems.iter().take(20) {
+        sim.note(p);
+    }
+    sim.check("no car stands in a junction", problems.is_empty(), if problems.is_empty() { "none".to_string() } else { format!("{} found; first: {}", problems.len(), problems[0]) });
+    sim.check("stood beside at least four junctions", stops >= 4, format!("{stops} of {}", JN_STOPS.len()));
+    sim.check("watched among parked cars and moving traffic", parked_seen > 300 && traffic_seen > 60 && moving_seen > 30, format!("{parked_seen} parked, {traffic_seen} traffic ({moving_seen} moving) sightings"));
+    sim.numbers = format!("{stops} junctions a minute each, {junctions_watched} junctions in view, {traffic_seen} traffic ({moving_seen} moving) and {parked_seen} parked sightings, {} problems", problems.len());
+    Ok(())
+}
+
+/// A parked car on a junction, or standing in a carriageway's lanes.
+#[allow(clippy::too_many_arguments)]
+fn parked_problem(world: &World, lane: &dyn Fn(&str) -> f64, problems: &mut Vec<String>, what: &str, x: f64, z: f64, junction: Option<[f64; 2]>, on: &str, cross: &str) {
+    if let Some(j) = junction {
+        problems.push(format!("{what} at ({x:.0}, {z:.0}) is parked on the junction at ({:.0}, {:.0}) ({on} at {cross})", j[0], j[1]));
+    }
+    if let Some((name, deep)) = carriageways_at(world, lane, x, z).into_iter().filter(|c| c.1 > JN_PARKED_IN_LANES_M).max_by(|a, b| a.1.total_cmp(&b.1)) {
+        problems.push(format!("{what} at ({x:.0}, {z:.0}) stands {deep:.1} m inside the lanes of {name} ({on} at {cross})"));
+    }
+}
+
+/// The city's cars of the local simulation now: (id, x, z, speed, flags).
+fn city_cars_flags(sim: &mut Sim) -> Vec<(u32, f64, f64, f64, u16)> {
+    let Some(s) = sim.sh.agents.as_mut().and_then(|rt| rt.sim.as_mut()) else { return vec![] };
+    let fr = s.latest();
+    let mut out = vec![];
+    for r in &fr.regions {
+        out.extend(r.vehicles.iter().filter(|a| a.kind < eo_sim::output::KIND_WALKER_BASE).map(|a| (a.id, f64::from(a.pos[0]) + r.origin[0], f64::from(a.pos[2]) + r.origin[1], f64::from(a.speed), a.flags)));
+    }
+    out
+}
+
+// ------------------------------------------------------------------ seeded drives
+
+/// Fog City's seeded drives (`scripts/qa/waterfront/drive.mjs`): the same
+/// shuffle of its twelve start districts with the same seed, the first four
+/// driven by Ride Along. The districts (Fog City's start id, lat, lon).
+const DR_STARTS: [(&str, f64, f64); 12] = [
+    ("mission", 37.7599, -122.4148),
+    ("hayes-valley", 37.7765, -122.4241),
+    ("chestnut-shops", 37.8003, -122.4380),
+    ("marina", 37.8037, -122.4368),
+    ("north-beach", 37.8006, -122.4103),
+    ("pacific-heights", 37.7925, -122.4382),
+    ("inner-richmond", 37.7802, -122.4645),
+    ("castro", 37.7609, -122.4350),
+    ("inner-sunset", 37.7638, -122.4669),
+    ("wharf", 37.8080, -122.4177),
+    ("fort", 37.8065, -122.4316),
+    ("ballpark", 37.7786, -122.3893),
+];
+/// Fog City's QA seed for the four drives.
+const DR_SEED: u32 = 20261127;
+/// Each drive has this long (s of game time) ...
+const DR_SECONDS: f64 = 70.0;
+/// ... to take a frame every this many metres driven, `DR_FRAMES` in all.
+const DR_EVERY_M: f64 = 22.0;
+const DR_FRAMES: usize = 4;
+
+/// drive.mjs's shuffle: its LCG and a Fisher-Yates pass from the end.
+fn drive_order(seed: u32) -> Vec<usize> {
+    let mut state = seed;
+    let mut random = || {
+        state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+        f64::from(state) / 4294967296.0
+    };
+    let mut order: Vec<usize> = (0..DR_STARTS.len()).collect();
+    for i in (1..order.len()).rev() {
+        let j = (random() * (i + 1) as f64).floor() as usize;
+        order.swap(i, j);
+    }
+    order
+}
+
+fn drives(sim: &mut Sim) -> Result<()> {
+    sim.unjam_after = 25.0;
+    let order = drive_order(DR_SEED);
+    let mut short = vec![];
+    let mut summary = vec![];
+    for &k in order.iter().take(4) {
+        let (start, lat, lon) = DR_STARTS[k];
+        if let Err(e) = on_street(sim, lat, lon) {
+            sim.check(&format!("{start}: a start on a street"), false, format!("{e:#}"));
+            short.push(start);
+            continue;
+        }
+        if fare_money(sim).2 {
+            sim.key(KeyCode::KeyI); // (off from the last drive)
+        }
+        sim.key(KeyCode::KeyI);
+        let mut last = sim.car().map(|c| (c.x, c.z));
+        let (mut metres, mut frames, mut left_mode) = (0.0f64, 0usize, false);
+        let t0 = sim.steps;
+        while sim.steps - t0 < (DR_SECONDS / DT) as usize && frames < DR_FRAMES {
+            sim.step(StepInput::default())?;
+            if let (Some(c), Some(l)) = (sim.car(), last) {
+                metres += (c.x - l.0).hypot(c.z - l.1);
+                last = Some((c.x, c.z));
+            }
+            if !fare_money(sim).2 || sim.car().is_none() {
+                left_mode = true;
+                break;
+            }
+            if metres >= frames as f64 * DR_EVERY_M {
+                sim.render(None)?;
+                sim.shot(&format!("{start}-{frames}"))?;
+                frames += 1;
+            }
+        }
+        sim.note(&format!("drive {start}: {metres:.0} m, {frames} frames in {:.0} s", (sim.steps - t0) as f64 * DT));
+        sim.check(&format!("{start}: Ride Along kept driving"), !left_mode, if left_mode { "Ride Along switched off or the player left the cab".into() } else { "on".to_string() });
+        if frames < DR_FRAMES {
+            short.push(start);
+        }
+        summary.push(format!("{start} {metres:.0} m"));
+        if fare_money(sim).2 {
+            sim.key(KeyCode::KeyI);
+        }
+    }
+    sim.check("four seeded drives each went 66 m within 70 s", short.is_empty(), if short.is_empty() { "all four".to_string() } else { format!("stopped short: {}", short.join(", ")) });
+    sim.numbers = format!("seed {DR_SEED}: {}", summary.join(", "));
+    Ok(())
+}
+
+#[cfg(test)]
+mod drive_order_tests {
+    use super::*;
+
+    /// drive.mjs with seed 20261127 drives these four (node, checked by hand).
+    const FOG_CITY_FIRST_FOUR: [&str; 4] = ["north-beach", "castro", "ballpark", "hayes-valley"];
+
+    /// The four districts drive.mjs drives with its seed 20261127.
+    #[test]
+    fn the_seed_picks_the_same_four_districts_as_fog_city() {
+        let order = drive_order(DR_SEED);
+        let picked: Vec<&str> = order.iter().take(4).map(|&k| DR_STARTS[k].0).collect();
+        assert_eq!(picked, FOG_CITY_FIRST_FOUR);
+    }
 }

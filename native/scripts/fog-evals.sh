@@ -1,6 +1,8 @@
 #!/bin/sh
 # The Fog City evals: race, fare, Ride Along, city map, Bay FM, the solids, ghosts, progress,
-# race traffic and the live race (a local server on 127.0.0.1 and two clients),
+# race traffic, the live race (a local server on 127.0.0.1 and two clients), and
+# the checks ported from the browser game's QA: handling (reverse whip, grip back),
+# junctions (no car stands in one) and four seeded Ride Along drives,
 # played offscreen on the real city with the real renderer (eo-app
 # src/play/fog_sim.rs). One summary line per eval (`EVAL <name> PASS|FAIL`).
 #
