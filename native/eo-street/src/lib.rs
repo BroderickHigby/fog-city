@@ -922,7 +922,7 @@ impl StreetWorld {
                 Err(e) => eprintln!("market brick: {e:#}; footways as before"),
             }
         }
-        if w.o.lot_surface {
+        if w.o.lot_surface || !w.o.hero_lots.is_empty() {
             w.load_lots();
         }
         if w.o.kerb_stalls {
@@ -2243,7 +2243,10 @@ impl StreetWorld {
     fn load_lots(&mut self) {
         let loaded = eo_data::DataPaths::discover().and_then(|p| {
             let rb = eo_data::standards::Rulebook::bundled("us-ca-sf")?;
-            lots::LotSet::load(&p, &rb, eo_data::groundscale::scale())
+            // with `--lot-surface` off only the hero scenes' lots (`options::set_hero_lots`)
+            let all = self.o.lot_surface;
+            let hero = self.o.hero_lots.clone();
+            lots::LotSet::load_where(&p, &rb, eo_data::groundscale::scale(), &|osm| all || hero.iter().any(|h| h == osm))
         });
         match loaded {
             Ok(set) => {

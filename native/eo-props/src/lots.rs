@@ -97,14 +97,20 @@ pub fn park(w: &PropsWorld, place: &str, i: usize, st: &eo_street::lots::Stall, 
     })
 }
 
-/// The parked cars whose stall's middle lies in street tile `key` (none unless `--lot-cars` and the lots are drawn).
+/// The parked cars whose stall's middle lies in street tile `key` (none unless `--lot-cars`, or a hero scene's lot, and the lots are drawn).
 pub fn plan_tile(w: &PropsWorld, key: (i32, i32)) -> Vec<ParkedCar> {
     let mut out = vec![];
-    if !lot_cars() {
+    // the hero scenes' lots are parked even without `--lot-cars`
+    let all = lot_cars();
+    let hero = eo_street::options::hero_lots();
+    if !all && hero.is_empty() {
         return out;
     }
     let Some(set) = &w.street.lots else { return out };
     for lot in set.in_tile(key) {
+        if !all && !hero.iter().any(|h| h == &lot.osm) {
+            continue;
+        }
         let mut last_paint: Option<u32> = None;
         for (i, st) in lot.layout.stalls.iter().enumerate() {
             if st.kind != StallKind::Regular || eo_street::tile_key(st.centre[0], st.centre[1]) != key {
