@@ -50,7 +50,7 @@ const CELL_M: f32 = 16.0;
 pub const STATION_EXPOSURE: f64 = 0.870_550_563; // 2^-0.2
 
 /// Concourse dropped coffered ceiling height above concourse floor (matches build_embarcadero.py DROPPED_CONCOURSE).
-const DROPPED_CONCOURSE_M: f64 = 4.15;
+const DROPPED_CONCOURSE_M: f64 = 3.55;
 /// Plan margin around street stairwell openings included in `StationZone` (m) for smooth descent exposure.
 const OPENING_ZONE_MARGIN_M: f32 = 1.0;
 

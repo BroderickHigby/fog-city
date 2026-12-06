@@ -2054,6 +2054,7 @@ fn st_baked_light(
     dpy: vec3<f32>,
     rough_scuff_in: f32,
     is_esc_step: bool,
+    has_cc0_tex: bool,
 ) -> vec4<f32> {
     var s = s_in;
     var n = s.n;
@@ -2098,60 +2099,76 @@ fn st_baked_light(
         l_dom = normalize(vec3<f32>(l_dom.x, -0.55, l_dom.z));
     }
     var st_spec = vec3<f32>(0.0);
-    // ADA 705.1 yellow platform-edge tactile warning strip: crisp 60 mm truncated domes, bolted 0.60 m
-    // modular tile seams + recessed stainless anchor fasteners, inter-dome grime & AO, overhead dome-crown
-    // sheen, and commuter foot-traffic scuff/wear modulation along the platform edge.
-    let is_tactile = !is_esc_step && !on_concourse && dy_floor < 0.14 && s.metal < 0.1 && s.alpha > 0.95 && n_geom.y > 0.7 && s.albedo.r > 0.60 && s.albedo.g > 0.30 && s.albedo.b < 0.12;
+    // ADA 705.1 yellow platform-edge tactile warning strip:
+    // - When backed by a real 4K CC0 scanned TactilePaving set (`has_cc0_tex`), preserve the crisp 4K
+    //   scanned truncated-dome albedo, normal, roughness & AO directly, adding only subtle modular panel
+    //   seams, commuter-path patina & overhead GGX sheen off the real scanned normals.
+    // - When untextured (`--no-station-textures` / `--no-cc0`), fall back to procedural 60 mm domes.
+    let is_tactile = !is_esc_step && !on_concourse && dy_floor < 0.14 && s.metal < 0.1 && s.alpha > 0.95 && n_geom.y > 0.7 && m.base.r > 0.55 && m.base.g > 0.30 && m.base.b < 0.15;
     if (is_tactile) {
         let p = vec2<f32>(along_st, across_st);
-        // 0.60 m bolted tactile tile panel grid along platform edge (tile seams + subtle per-tile aging).
+        // 0.60 m modular tactile tile panel grid along platform edge (tile seams + subtle per-tile aging).
         let tile_u = p.x / 0.60;
         let tile_id = floor(tile_u);
         let tile_f = fract(tile_u);
         let seam_d = min(tile_f, 1.0 - tile_f) * 0.60;
         let keep_seam = 1.0 - smoothstep(0.004, 0.024, fw);
         let seam_m = (1.0 - smoothstep(0.0020, 0.0050 + fw * 0.5, seam_d)) * keep_seam;
-        let tile_tone = 0.94 + 0.11 * st_hash(vec2<f32>(tile_id, 7.3));
-        // Subtle recessed stainless corner anchor bolts inset 4.5 cm from each 0.60 m tile seam.
-        let bolt_u = min(abs(tile_f * 0.60 - 0.045), abs((1.0 - tile_f) * 0.60 - 0.045));
-        let across_tile = fract(p.y / 0.60) * 0.60;
-        let bolt_v = min(abs(across_tile - 0.065), abs(0.60 - across_tile - 0.065));
-        let bolt_r = length(vec2<f32>(bolt_u, bolt_v));
-        let keep_bolt = 1.0 - smoothstep(0.003, 0.016, fw);
-        let bolt_head = (1.0 - smoothstep(0.0042, 0.0062 + fw * 0.4, bolt_r)) * keep_bolt;
-        let bolt_ring = smoothstep(0.0042, 0.0065, bolt_r) * (1.0 - smoothstep(0.0075, 0.0105 + fw * 0.4, bolt_r)) * keep_bolt;
-        let cell = (fract(p / 0.06) - 0.5) * 0.06;
-        let d = length(cell);
-        let keep = 1.0 - smoothstep(0.012, 0.048, fw);
-        let e = max(fw * 0.72, 0.0012);
-        let dome_mask = (1.0 - seam_m) * (1.0 - clamp(bolt_head + bolt_ring, 0.0, 1.0));
-        let dome = (1.0 - smoothstep(0.0115 - e, 0.0155 + e, d)) * dome_mask;
-        let crown = (1.0 - smoothstep(0.0085 - e, 0.012 + e, d)) * dome_mask;
-        let shoulder = smoothstep(0.0085, 0.0125, d) * (1.0 - smoothstep(0.0125, 0.017 + e, d)) * dome_mask;
-        // Multi-scale commuter wear: brake-dust / rubber-heel scuffs settled in valleys + burnished crowns.
-        let grime = st_noise(p * 1.4 + vec2<f32>(4.1, 7.3));
         let scuff_lane = st_noise(p * vec2<f32>(0.75, 2.8) + vec2<f32>(2.3, 6.1));
         let scuff_fine = st_noise(p * vec2<f32>(5.2, 8.6) + vec2<f32>(8.7, 1.4));
         let wear_scuff = 0.65 * scuff_lane + 0.35 * scuff_fine;
-        let edge_wear = (0.87 + 0.14 * wear_scuff) * tile_tone;
-        let dome_k = mix(0.50 + 0.16 * grime, 1.05 + 0.04 * wear_scuff, dome);
-        var tac_col = s.albedo * mix(0.82 + 0.08 * grime, dome_k, keep) * edge_wear;
-        // Subtle desaturated rubber-sole scuffing in worn commuter paths (breaks flat plastic yellow).
-        let tac_luma = dot(tac_col, vec3<f32>(0.2126, 0.7152, 0.0722));
-        tac_col = mix(tac_col, vec3<f32>(tac_luma * 0.76), (0.14 + 0.14 * (1.0 - dome)) * smoothstep(0.45, 0.85, wear_scuff));
-        // Dark tile expansion seam & recessed bolt shadow ring; metallic stainless bolt cap.
-        tac_col = mix(tac_col, vec3<f32>(0.09, 0.08, 0.07), seam_m * 0.88);
-        tac_col = tac_col * (1.0 - 0.55 * bolt_ring);
-        tac_col = mix(tac_col, vec3<f32>(0.54, 0.55, 0.57), bolt_head * 0.88);
-        s.albedo = tac_col;
-        s.metal = mix(s.metal, 0.78, bolt_head);
-        s.ao = s.ao * mix(1.0, mix(0.74, 1.0, dome), keep) * (1.0 - 0.42 * seam_m) * (1.0 - 0.35 * bolt_ring);
-        rough = clamp(mix(0.76, mix(0.88, mix(0.60, 0.40 + 0.08 * wear_scuff, crown), dome), keep) + 0.12 * seam_m, 0.34, 0.95);
-        rough = mix(rough, 0.30, bolt_head);
-        let dir = cell / max(d, 1e-5);
-        n = normalize(n + (ua * dir.x + wa * dir.y) * (0.58 * shoulder * keep));
-        let dome_ggx = lk_ggx(n, v, l_dom, vec3<f32>(0.04), rough);
-        st_spec = st_spec + light * dome_ggx * (0.26 * max(dot(n, l_dom), 0.0) * keep) * s.ao;
+        if (has_cc0_tex) {
+            // TactilePaving003 already carries real photographed 0.30 m tile seams, 60 mm truncated dome bevels,
+            // and inter-dome grime at 4K: preserve them 100% cleanly (NO procedural dot or seam override!), adding
+            // only gentle macro commuter-path patina + overhead trough GGX sheen directly off the 4K dome normals.
+            let macro_tile = 0.96 + 0.07 * st_hash(vec2<f32>(floor(p.x / 0.30), 7.3));
+            var tac_col = s.albedo * ((0.95 + 0.08 * wear_scuff) * macro_tile);
+            let tac_luma = dot(tac_col, vec3<f32>(0.2126, 0.7152, 0.0722));
+            tac_col = mix(tac_col, vec3<f32>(tac_luma * 0.84), 0.10 * smoothstep(0.52, 0.88, wear_scuff));
+            s.albedo = tac_col;
+            rough = clamp(rough + (wear_scuff - 0.45) * 0.08, 0.32, 0.96);
+            let dome_ggx = lk_ggx(n, v, l_dom, vec3<f32>(0.04), rough);
+            st_spec = st_spec + light * dome_ggx * (0.26 * max(dot(n, l_dom), 0.0)) * s.ao;
+        } else {
+            let tile_tone = 0.94 + 0.11 * st_hash(vec2<f32>(tile_id, 7.3));
+            // Subtle recessed stainless corner anchor bolts inset 4.5 cm from each 0.60 m tile seam.
+            let bolt_u = min(abs(tile_f * 0.60 - 0.045), abs((1.0 - tile_f) * 0.60 - 0.045));
+            let across_tile = fract(p.y / 0.60) * 0.60;
+            let bolt_v = min(abs(across_tile - 0.065), abs(0.60 - across_tile - 0.065));
+            let bolt_r = length(vec2<f32>(bolt_u, bolt_v));
+            let keep_bolt = 1.0 - smoothstep(0.003, 0.016, fw);
+            let bolt_head = (1.0 - smoothstep(0.0042, 0.0062 + fw * 0.4, bolt_r)) * keep_bolt;
+            let bolt_ring = smoothstep(0.0042, 0.0065, bolt_r) * (1.0 - smoothstep(0.0075, 0.0105 + fw * 0.4, bolt_r)) * keep_bolt;
+            let cell = (fract(p / 0.06) - 0.5) * 0.06;
+            let d = length(cell);
+            let keep = 1.0 - smoothstep(0.012, 0.048, fw);
+            let e = max(fw * 0.72, 0.0012);
+            let dome_mask = (1.0 - seam_m) * (1.0 - clamp(bolt_head + bolt_ring, 0.0, 1.0));
+            let dome = (1.0 - smoothstep(0.0115 - e, 0.0155 + e, d)) * dome_mask;
+            let crown = (1.0 - smoothstep(0.0085 - e, 0.012 + e, d)) * dome_mask;
+            let shoulder = smoothstep(0.0085, 0.0125, d) * (1.0 - smoothstep(0.0125, 0.017 + e, d)) * dome_mask;
+            // Multi-scale commuter wear: brake-dust / rubber-heel scuffs settled in valleys + burnished crowns.
+            let grime = st_noise(p * 1.4 + vec2<f32>(4.1, 7.3));
+            let edge_wear = (0.87 + 0.14 * wear_scuff) * tile_tone;
+            let dome_k = mix(0.50 + 0.16 * grime, 1.05 + 0.04 * wear_scuff, dome);
+            var tac_col = s.albedo * mix(0.82 + 0.08 * grime, dome_k, keep) * edge_wear;
+            // Subtle desaturated rubber-sole scuffing in worn commuter paths (breaks flat plastic yellow).
+            let tac_luma = dot(tac_col, vec3<f32>(0.2126, 0.7152, 0.0722));
+            tac_col = mix(tac_col, vec3<f32>(tac_luma * 0.76), (0.14 + 0.14 * (1.0 - dome)) * smoothstep(0.45, 0.85, wear_scuff));
+            // Dark tile expansion seam & recessed bolt shadow ring; metallic stainless bolt cap.
+            tac_col = mix(tac_col, vec3<f32>(0.09, 0.08, 0.07), seam_m * 0.88);
+            tac_col = tac_col * (1.0 - 0.55 * bolt_ring);
+            tac_col = mix(tac_col, vec3<f32>(0.54, 0.55, 0.57), bolt_head * 0.88);
+            s.albedo = tac_col;
+            s.metal = mix(s.metal, 0.78, bolt_head);
+            s.ao = s.ao * mix(1.0, mix(0.74, 1.0, dome), keep) * (1.0 - 0.42 * seam_m) * (1.0 - 0.35 * bolt_ring);
+            rough = clamp(mix(0.76, mix(0.88, mix(0.60, 0.40 + 0.08 * wear_scuff, crown), dome), keep) + 0.12 * seam_m, 0.34, 0.95);
+            rough = mix(rough, 0.30, bolt_head);
+            let dir = cell / max(d, 1e-5);
+            n = normalize(n + (ua * dir.x + wa * dir.y) * (0.58 * shoulder * keep));
+            let dome_ggx = lk_ggx(n, v, l_dom, vec3<f32>(0.04), rough);
+            st_spec = st_spec + light * dome_ggx * (0.26 * max(dot(n, l_dom), 0.0) * keep) * s.ao;
+        }
     }
     // Walkable station floors: subtle foot-traffic scuff tracks & patina along pedestrian lanes
     // (leaves edges & column zones slightly sleeker and more reflective while breaking uniform CG sheen).
@@ -4033,6 +4050,7 @@ fn shade(in: VOut) -> vec4<f32> {
         }
         if (st_baked(in)) {
             var st_s = s;
+            let st_has_tex = st_tex(in.material).layer >= 0 && cc0_on(CC0_RUN_ON);
             let st_scuff = st_textured(&st_s, in.material, in.world, n, dpx, dpy); // (`--subway-art`) the station's 4K CC0 textures
             let st_is_esc = abs(in.aux.y * 127.0 - ST_ESC_W) < 0.5;
 // sf:STATION&ESCALATORS+
@@ -4041,7 +4059,7 @@ fn shade(in: VOut) -> vec4<f32> {
                 esc_step_finish(&st_s, in.world, st_s.n, dpx, dpy);
             }
 // sf:STATION+
-            return st_baked_light(st_s, m, v, n, in.world, in.color, dpx, dpy, st_scuff, st_is_esc); // its bake
+            return st_baked_light(st_s, m, v, n, in.world, in.color, dpx, dpy, st_scuff, st_is_esc, st_has_tex); // its bake
         }
 // sf:end
         if (sx_in_bore(in.object)) {

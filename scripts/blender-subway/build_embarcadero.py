@@ -64,8 +64,9 @@ HANDRAIL_H = DIMS["stairHandrailHeight"]
 ESC_W = DIMS["escalatorWidth"]
 GUARD_H = 1.07  # glass balustrades round the wells (42 in guard, the building code's guard height; INFERRED as built)
 BEAM_PITCH = 3.0  # ceiling beams along the box (INFERRED from refs 2, 5, 7: a bay of about 10 ft)
-BEAM_DEPTH, BEAM_W = 0.55, 0.35  # INFERRED from the refs' deep beams
-DROPPED_CONCOURSE = 4.15  # the concourse's coffered ceiling over its floor (matches eo-app DROPPED_CONCOURSE_M = 4.15)
+BEAM_DEPTH, BEAM_W = 0.55, 0.35  # deep platform structural beams (INFERRED from refs)
+CONCOURSE_BEAM_DEPTH = 0.40  # shallower mezzanine waffle-coffer beams under 3.55 m concourse ceiling
+DROPPED_CONCOURSE = 3.55  # 1:1 human-scale concourse coffered ceiling (~11.65 ft; matches eo-app DROPPED_CONCOURSE_M = 3.55)
 COLUMN_PITCH = 9.0  # island columns (INFERRED from refs 5, 7)
 # Tunnel mouths at the box's ends (Stage 4 in brief, art only for now): a bore about the car's size and a
 # little more, 30 m deep, dark concrete with dim lamps on one side, fading to black (INFERRED from the refs'
@@ -774,56 +775,91 @@ clear_scene()
 
 
 def ph(n, suffix):
-    """Resolve Poly Haven texture preferring 4K, falling back to 2K."""
+    """Resolve Poly Haven texture preferring 4K (.jpg/.png), falling back to 2K."""
     d = CC0 / "polyhaven" / n
     for res in ("4k", "2k"):
-        p = d / f"{n}_{suffix}_{res}.jpg"
-        if p.exists():
-            return p
+        for ext in ("jpg", "png"):
+            p = d / f"{n}_{suffix}_{res}.{ext}"
+            if p.exists():
+                return p
     return d / f"{n}_{suffix}_4k.jpg"
 
 
 def acg(n, suffix):
-    """Resolve ambientCG texture preferring 4K-JPG inside x/ or root, falling back to 2K/1K."""
+    """Resolve ambientCG texture preferring 4K-PNG / 4K-JPG inside x/ or root, falling back to 2K/1K."""
     d = CC0 / "ambientcg" / n
     for base in (d / "x", d):
-        for res in ("4K-JPG", "2K-JPG", "1K-JPG"):
-            p = base / f"{n}_{res}_{suffix}.jpg"
+        for res, ext in (("4K-PNG", "png"), ("4K-JPG", "jpg"), ("2K-PNG", "png"), ("2K-JPG", "jpg"), ("1K-JPG", "jpg")):
+            p = base / f"{n}_{res}_{suffix}.{ext}"
             if p.exists():
                 return p
     return d / "x" / f"{n}_4K-JPG_{suffix}.jpg"
 
 
-MARBLE = (acg("Marble012", "Color"), acg("Marble012", "NormalGL"), acg("Marble012", "Roughness"))
-METAL_4K = (acg("Metal009", "Color"), acg("Metal009", "NormalGL"), acg("Metal009", "Roughness"))
-GRATE_4K = (ph("painted_metal_shutter", "diff"), ph("painted_metal_shutter", "nor_gl"), ph("painted_metal_shutter", "arm"))
+def cc0_set_maps(src, set_id):
+    """Return (colour, normal, roughness_or_arm) paths for an ambientCG or Poly Haven 4K CC0 set."""
+    if src == "ambientcg":
+        return (acg(set_id, "Color"), acg(set_id, "NormalGL"), acg(set_id, "Roughness"))
+    return (ph(set_id, "diff"), ph(set_id, "nor_gl"), ph(set_id, "arm"))
+
+
+def resolve_4k_set(preferred_src, preferred_id, fallback_src, fallback_id, label):
+    """Use the Round 4 4K CC0 set when present; allow fallback ONLY for pre-rebase --validate-only dry-runs."""
+    pref = cc0_set_maps(preferred_src, preferred_id)
+    if all(p.exists() for p in pref):
+        return pref
+    if args.export or args.texture_spec:
+        raise RuntimeError(
+            f"Missing required 4K CC0 {label} set '{preferred_src}/{preferred_id}' under {CC0} "
+            f"(checked {pref[0]}); wait for assets-4k-r4 before running --export / --texture-spec"
+        )
+    print(f"WARNING: 4K CC0 {label} '{preferred_id}' not yet on disk; using dry-run fallback '{fallback_id}'", flush=True)
+    return cc0_set_maps(fallback_src, fallback_id)
+
+
+# Round 4 4K CC0 scanned sets (from assets-4k-r4: TactilePaving003 6x6 ADA dome tiles & Concrete042A raw cast concrete)
+TACTILE_4K_ID = ("ambientcg", "TactilePaving003")
+BRUTALIST_4K_ID = ("ambientcg", "Concrete042A")
+
+MARBLE = cc0_set_maps("ambientcg", "Marble012")
+METAL_4K = cc0_set_maps("ambientcg", "Metal009")
+GRATE_4K = cc0_set_maps("polyhaven", "painted_metal_shutter")
+TACTILE_4K = resolve_4k_set(*TACTILE_4K_ID, "polyhaven", "concrete_floor_worn_001", "ADA tactile paving")
+BRUTALIST_4K = resolve_4k_set(*BRUTALIST_4K_ID, "polyhaven", "concrete_wall_008", "brutalist architectural concrete")
 GUM = acg("ChewingGum001", "Opacity")
 STAIN = acg("Leaking003", "Opacity")
 IMPERF = acg("SurfaceImperfections008", "Opacity")
 OIL = acg("Leaking001", "Opacity")  # oil and brake dust down the track's middle
 M = {
-    # floors: 4K pale grey-veined honed-to-polished marble in 0.6 m squares (flatten 0.12 lets 4K veining read;
-    # roughness 0.14 + 1.05*map -> p10 0.185, mean 0.209, p90 0.243 so overhead troughs reflect naturally via SSR)
-    "marble": material("marble", maps=MARBLE, scale=0.85, tint=(1.0, 1.0, 0.99), tile_tone=(0.6, 0.6, 0.94), tile_shift=(0.6, 0.6), flatten=0.12, joints=(0.6, 0.6, 0.014, (0.22, 0.22, 0.21)), grime=[(GUM, 3.0, 0.28, (0.42, 0.42, 0.41))], rough_remap=(0.14, 1.05), rough_scuff=(IMPERF, 0.45, 0.08), normal_strength=0.35, grout_depth=1.0, grout_rough=0.92, ao_strength=0.65),
+    # floors: 4K pale grey-veined honed-to-polished marble in authentic 0.60 m x 0.60 m (24 in) squares
+    # (roughness 0.14 + 1.05*map -> mean ~0.21 so overhead troughs reflect naturally via SSR)
+    "marble": material("marble", maps=MARBLE, scale=0.72, tint=(1.0, 1.0, 0.99), tile_tone=(0.6, 0.6, 0.93), tile_shift=(0.6, 0.6), flatten=0.12, joints=(0.6, 0.6, 0.012, (0.20, 0.20, 0.19)), grime=[(GUM, 3.0, 0.28, (0.42, 0.42, 0.41))], rough_remap=(0.14, 1.05), rough_scuff=(IMPERF, 0.45, 0.08), normal_strength=0.35, grout_depth=1.0, grout_rough=0.92, ao_strength=0.65),
     "marble_wall": material("marble_wall", maps=MARBLE, scale=1.2, tint=(0.96, 0.96, 0.95), rough_remap=(0.19, 1.15), tile_shift=(1.2, 0.6), flatten=0.15, normal_strength=0.45, ao_strength=0.65),
     # the concourse's warm architectural concrete ceiling and chamfered coffers
     "concourse_ceiling": material("concourse_ceiling", rough=0.84, maps=(ph("concrete_wall_008", "diff"), ph("concrete_wall_008", "nor_gl"), ph("concrete_wall_008", "arm")), scale=2.5, albedo=(0.48, 0.44, 0.37), sat=0.55, ao_strength=0.70),
     "nosing_strip": material("nosing_strip", base=(0.045, 0.045, 0.048), rough=0.68),
     "insulator": material("insulator", base=(0.58, 0.46, 0.34), rough=0.22, spec=0.65),  # glazed brown-ivory ceramic porcelain insulator
     "lightbar": material("lightbar", base=(0.08, 0.62, 0.30), rough=0.28, emission=((0.12, 0.95, 0.38), 2.4)),
-    # ADA 705.1 matte yellow tactile warning tile
-    "warning": material("warning", base=(0.86, 0.54, 0.0), rough=0.75, domes=True, spec=0.15),
+    # ADA 705.1 yellow platform-edge truncated-dome tactile warning strip: real 4K CC0 scanned TactilePaving003
+    # (6x6 square tiles x 5x5 domes -> repeat_m = 1.80 gives exact 1:1 0.30 m tiles & 60 mm dome pitch; zero procedural blur!)
+    "warning": material("warning", base=(0.68, 0.39, 0.004), maps=TACTILE_4K, scale=1.80, albedo=(0.68, 0.39, 0.004), sat=1.0, flatten=0.0, rough_remap=(0.18, 0.88), normal_strength=1.35, ao_strength=0.82, domes=False, spec=0.22),
     "safety_yellow": material("safety_yellow", base=(0.88, 0.62, 0.04), rough=0.42, spec=0.35),
-    "nosing": material("nosing", rough=0.46, maps=(ph("concrete_floor_worn_001", "diff"), ph("concrete_floor_worn_001", "nor_gl"), ph("concrete_floor_worn_001", "arm")), scale=0.8, albedo=(0.45, 0.45, 0.43), sat=0.30, ao_strength=0.65),
+    # Honed architectural precast concrete platform-edge coping lip (4K CC0 scanned Concrete042A, stone-matte)
+    "nosing": material("nosing", maps=BRUTALIST_4K, scale=1.2, albedo=(0.29, 0.285, 0.27), sat=0.45, rough_remap=(0.34, 0.68), joints=(1.2, 1.2, 0.008, (0.13, 0.128, 0.122)), grout_depth=1.0, grout_rough=0.94, normal_strength=1.20, ao_strength=0.82),
     "trackbed": material("trackbed", rough=0.92, maps=(ph("dirty_concrete", "diff"), ph("dirty_concrete", "nor_gl"), ph("dirty_concrete", "arm")), scale=2.0, albedo=(0.11, 0.11, 0.105), grime=[(STAIN, 4.0, 0.75, (0.12, 0.11, 0.10)), (OIL, 1.5, 0.65, (0.25, 0.22, 0.20))], sat=0.30, ao_strength=0.75),
     "concrete": material("concrete", rough=0.84, maps=(ph("concrete_wall_008", "diff"), ph("concrete_wall_008", "nor_gl"), ph("concrete_wall_008", "arm")), scale=2.5, albedo=(0.36, 0.35, 0.33), grime=(STAIN, 5.0, 0.45, (0.38, 0.36, 0.33)), sat=0.35, ao_strength=0.70),
     # platform dark structural ceilings & board-formed chamfered beams
     "ceiling": material("ceiling", rough=0.88, maps=(ph("concrete_wall_008", "diff"), ph("concrete_wall_008", "nor_gl"), ph("concrete_wall_008", "arm")), scale=2.5, albedo=(0.15, 0.15, 0.14), sat=0.30, ao_strength=0.75),
     "beam": material("beam", rough=0.88, maps=(ph("wood_textured_concrete", "diff"), ph("wood_textured_concrete", "nor_gl"), ph("wood_textured_concrete", "arm")), scale=2.0, albedo=(0.42, 0.41, 0.39), sat=0.30, grime=(STAIN, 5.0, 0.38, (0.40, 0.40, 0.40)), ao_strength=0.70),
-    # light warm-grey/beige architectural precast concrete track walls with crisp 2.4 m vertical slab joints
-    "trackwall": material("trackwall", rough=0.66, maps=(ph("plastered_wall_02", "diff"), ph("plastered_wall_02", "nor_gl"), ph("plastered_wall_02", "arm")), scale=3.0, albedo=(0.58, 0.56, 0.53), tile_tone=(2.4, 6.0, 0.90), joints=(2.4, 6.0, 0.007, (0.26, 0.25, 0.23)), grime=(STAIN, 6.0, 0.52, (0.56, 0.54, 0.50)), sat=0.22, grout_depth=1.2, grout_rough=0.94, ao_strength=0.70),
-    # sculpted warm precast concrete circle & diagonal wall reliefs (4K scanned precast grain!)
-    "relief": material("relief", rough=0.70, maps=(ph("plastered_wall_02", "diff"), ph("plastered_wall_02", "nor_gl"), ph("plastered_wall_02", "arm")), scale=2.4, albedo=(0.54, 0.52, 0.49), sat=0.24, normal_strength=0.85, ao_strength=0.70),
+    # 1970s Brutalist monolithic precast concrete track walls with crisp 1.20 m vertical panel seams (4K CC0 Concrete042A)
+    "trackwall": material("trackwall", maps=BRUTALIST_4K, scale=2.4, albedo=(0.35, 0.34, 0.32), sat=0.45, rough_remap=(0.34, 0.68), tile_tone=(1.2, 5.0, 0.90), joints=(1.2, 5.0, 0.008, (0.15, 0.145, 0.138)), grime=(STAIN, 6.0, 0.48, (0.36, 0.34, 0.32)), normal_strength=1.20, grout_depth=1.2, grout_rough=0.95, ao_strength=0.82),
+    # Photoreal William Mitchell Brutalist cast-concrete architectural reliefs & deeply patinated shadow recesses (4K Concrete042A)
+    "relief": material("relief", maps=BRUTALIST_4K, scale=2.2, albedo=(0.37, 0.36, 0.34), sat=0.45, rough_remap=(0.36, 0.66), grime=(STAIN, 5.5, 0.36, (0.32, 0.30, 0.28)), normal_strength=1.35, ao_strength=0.85),
+    "relief_recess": material("relief_recess", maps=BRUTALIST_4K, scale=2.0, albedo=(0.20, 0.195, 0.185), sat=0.35, rough_remap=(0.44, 0.60), normal_strength=1.35, ao_strength=0.90),
+    # Hollow Station Agent Booth interior vinyl/terrazzo floor, crystal-clear security glazing, and ergonomic chair fabric
+    "booth_floor": material("booth_floor", maps=(ph("concrete_floor_worn_001", "diff"), ph("concrete_floor_worn_001", "nor_gl"), ph("concrete_floor_worn_001", "arm")), scale=0.90, albedo=(0.14, 0.145, 0.155), sat=0.20, rough_remap=(0.28, 0.46), joints=(0.45, 0.45, 0.008, (0.07, 0.07, 0.075)), grout_depth=0.65, grout_rough=0.90, normal_strength=0.55, ao_strength=0.72),
+    "booth_glass": material("booth_glass", base=(0.82, 0.90, 0.90), rough=0.02, glass=0.82, spec=0.88),
+    "upholstery": material("upholstery", base=(0.055, 0.062, 0.078), rough=0.88, metal=0.0, spec=0.20),
     # 4K Metal009 brushed/anodized hardware across faregates, benches, bins, handrails, escalator skirts, elevator framing
     "dark_panel": material("dark_panel", maps=METAL_4K, scale=0.85, albedo=(0.052, 0.056, 0.064), metal=0.45, flatten=0.35, sat=0.15, rough_remap=(0.08, 0.56), normal_strength=0.40, ao_strength=0.65),
     "dark_glass": material("dark_glass", base=(0.032, 0.036, 0.044), rough=0.08, spec=0.82),
@@ -1153,23 +1189,24 @@ class ClearanceRegistry:
                     errors.append(f"FURNITURE_LIFT_APRON: {f.label} blocks elevator lobby {lap.label}")
                     break
 
-        # 2. Zero hanging signs / LED boards within 0.85 m of any escalator/stair envelope, AND bottom >= 2.75 m above floor
+        # 2. Zero hanging signs / LED boards within 0.85 m of any escalator/stair envelope, AND bottom >= 2.62 m above floor
+        #    (strictly above BART ceilingClearLocalMin = 2.59 m for 1:1 3.55 m concourse / 3.95 m BART ceiling!)
         for s_obb, floor_y, _beam_soffit in self.hanging_signs:
             headroom = s_obb.y0 - floor_y
-            if headroom < 2.749:
-                errors.append(f"SIGN_LOW_HEADROOM: {s_obb.label} bottom is {headroom:.3f} m above floor (< 2.75 m)")
+            if headroom < 2.619:
+                errors.append(f"SIGN_LOW_HEADROOM: {s_obb.label} bottom is {headroom:.3f} m above floor (< 2.62 m)")
             for sl in self.ramp_headroom_slices:
                 if obb_3d_overlap(s_obb, sl, pad_xz=0.85, pad_y=0.05):
                     errors.append(f"SIGN_RAMP_CLIP: {s_obb.label} is within 0.85 m of {sl.label}")
                     break
 
-        # 3. Zero poster lightboxes overlapping any BART wall relief medallion (>= 0.45 m horizontal wall clearance)
+        # 3. Zero poster lightboxes overlapping any BART wall relief bay (>= 0.50 m horizontal wall clearance)
         for p_lv, p_wk, p_u, p_hu, p_y0, p_y1, p_obb in self.posters:
             for m_lv, m_wk, m_u, m_hu, m_y0, m_y1, m_obb in self.medallions:
                 if p_lv == m_lv and p_wk == m_wk:
                     horiz_gap = abs(p_u - m_u) - (p_hu + m_hu)
-                    if horiz_gap < 0.449:
-                        errors.append(f"POSTER_MEDALLION_OVERLAP: {p_obb.label} vs {m_obb.label} horiz_gap={horiz_gap:.3f} m (< 0.45 m)")
+                    if horiz_gap < 0.499:
+                        errors.append(f"POSTER_MEDALLION_OVERLAP: {p_obb.label} vs {m_obb.label} horiz_gap={horiz_gap:.3f} m (< 0.50 m)")
         for i in range(len(self.posters)):
             for j in range(i + 1, len(self.posters)):
                 a_, b_ = self.posters[i], self.posters[j]
@@ -1513,7 +1550,7 @@ def build_poster(c, d, n, y0, h, idx, level=None, wall_key=None, u_center=None):
         CLEARANCE.posters.append((level, wall_key, float(u_center), bezel_hw, y0 - 0.072, y1 + 0.072, p_obb))
 
 
-def build_hanging_sign(c, u_axis, v_axis, half_thick, width, y_bot, ceil_y, mat_pos, mat_neg, is_led=False, skip_ceil_flange=False, floor_y=None, label="hanging_sign"):
+def build_hanging_sign(c, u_axis, v_axis, half_thick, width, y_bot, ceil_y, mat_pos, mat_neg, is_led=False, skip_ceil_flange=False, floor_y=None, label="hanging_sign", beam_depth=BEAM_DEPTH):
     """Build an authentic slim 4:1 hanging BART/Muni wayfinding or smoked-bezel LED arrival sign box
     with chamfered brushed-stainless/anodized casing, twin cylindrical conduit hanger rods, coupling
     collars, ceiling mounting escutcheon flanges, and crisp left-to-right UV0 sign faces."""
@@ -1523,7 +1560,7 @@ def build_hanging_sign(c, u_axis, v_axis, half_thick, width, y_bot, ceil_y, mat_
     half_w = width * 0.5
     if floor_y is not None:
         s_obb = OBB(label, c[0], c[1], u_axis, v_axis, half_thick + 0.012, half_w + 0.036, y_bot - 0.026, y_top + 0.026)
-        CLEARANCE.hanging_signs.append((s_obb, float(floor_y), float(ceil_y - BEAM_DEPTH)))
+        CLEARANCE.hanging_signs.append((s_obb, float(floor_y), float(ceil_y - beam_depth)))
     # Slim outer casing (brushed stainless for wayfinding boxes, dark anodized for smoked-bezel LED boards)
     frame_mat = M["dark_panel"] if is_led else M["steel"]
     B.chamfer_box(frame_mat, c, u_axis, v_axis, half_thick, half_w + 0.032, y_bot - 0.026, y_top + 0.026, bevel=0.010, top_bevel=0.008, bot_bevel=0.008)
@@ -1666,16 +1703,21 @@ for lv in L["levels"]:
             if length < 0.4:
                 continue
             wa, wb = orient_wall(a, b, -n)
-            # Slightly inset concrete apron wall beneath a 45 mm projecting chamfered platform edge coping
+            # Slightly inset concrete apron wall beneath a projecting chamfered bullnose architectural concrete coping
             apron_a = (wa[0] + n.x * 0.04, wa[1] + n.y * 0.04)
             apron_b = (wb[0] + n.x * 0.04, wb[1] + n.y * 0.04)
             B.quad(M["concrete"], G(apron_a[0], ty, apron_a[1]), G(apron_b[0], ty, apron_b[1]), G(apron_b[0], y - 0.08, apron_b[1]), G(apron_a[0], y - 0.08, apron_a[1]))
-            mid_e = ((a[0] + b[0]) * 0.5 + n.x * 0.06, (a[1] + b[1]) * 0.5 + n.y * 0.06)
-            B.chamfer_box(M["nosing"], mid_e, (d.x, d.y), (n.x, n.y), length * 0.5, 0.085, y - 0.085, y + 0.004, bevel=0.008, bot_bevel=0.014)
+            # Single clean bullnose/chamfered 4K precast concrete coping block spanning n = -0.025..+NOSING_W (0.175 m wide,
+            # zero redundant coplanar top quad!), with subtle shadow drip overhang & rounded/beveled lip facing the track.
+            cop_half_n = (NOSING_W + 0.025) * 0.5
+            cop_ctr_n = -0.025 + cop_half_n
+            mid_e = ((a[0] + b[0]) * 0.5 + n.x * cop_ctr_n, (a[1] + b[1]) * 0.5 + n.y * cop_ctr_n)
+            B.chamfer_box(M["nosing"], mid_e, (d.x, d.y), (n.x, n.y), length * 0.5, cop_half_n, y - 0.085, y + 0.006, bevel=0.008, top_bevel=0.012, bot_bevel=0.016)
             inset = lambda p, s: (p[0] + n.x * s, p[1] + n.y * s)
             if abs(d.x * fu[0] + d.y * fu[1]) > 0.9:
                 sa, sb = orient_wall(a, b, n)
-                for s0, s1, mat in ((0.0, NOSING_W, M["nosing"]), (NOSING_W, NOSING_W + WARN_W, M["warning"]), (NOSING_W + WARN_W, NOSING_W + WARN_W + 0.04, M["rubber"])):  # a dark border tile inside the strip (ref 2)
+                # Real 4K CC0 scanned ADA yellow truncated-dome warning strip + dark rubber isolation border strip
+                for s0, s1, mat in ((NOSING_W, NOSING_W + WARN_W, M["warning"]), (NOSING_W + WARN_W, NOSING_W + WARN_W + 0.04, M["rubber"])):
                     B.quad_up(mat, [inset(sa, s0), inset(sb, s0), inset(sb, s1), inset(sa, s1)], y + 0.005)
             else:
                 pa, pb = inset(a, 0.3), inset(b, 0.3)
@@ -1913,9 +1955,9 @@ for core in L.get("lift_cores", []):
             if levels[l]["trackbed_y"] is None:
                 continue
             yb = levels[l]["y"]
-            sw_e = min(length - 0.34, 2.08)
+            sw_e = min(length - 0.34, 1.84)
             sh_e = sw_e * 0.25  # exact 4:1 landscape
-            sy0 = yb + 2.76
+            sy0 = yb + 2.68
             if not doored and sw_e > 0.8:
                 B.chamfer_box(M["steel"], (mid[0] + n.x * 0.078, mid[1] + n.y * 0.078), (d.x, d.y), (n.x, n.y), sw_e * 0.5 + 0.036, 0.028, sy0 - 0.030, sy0 + sh_e + 0.030, bevel=0.008, top_bevel=0.006, bot_bevel=0.006)
                 B.box(M["dark_panel"], (mid[0] + n.x * 0.084, mid[1] + n.y * 0.084), (d.x, d.y), (n.x, n.y), sw_e * 0.5 + 0.012, 0.032, sy0 - 0.010, sy0 + sh_e + 0.010)
@@ -2068,81 +2110,196 @@ for l in order:
                         return p
                 return None
             if l == min(order):
-                # BART: authentic William Mitchell architectural cast-concrete circular bas-relief wall medallions
-                # (>= 36 smooth segments, flush architectural framing cast into the precast concrete wall, 4K concrete)
-                # laid out cleanly in dedicated bays ALTERNATING with backlit poster triptych bays (>= 1.1 m gap!).
+                # BART: genuine 1970s Brutalist William Mitchell monolithic architectural cast-concrete bas-reliefs
+                # textured with 4K CC0 scanned raw architectural concrete (zero floating white bullseye targets!):
+                # - Full-height 3-panel monolithic precast bays (1.16 m panels with crisp V-groove joints & form-tie dimples)
+                # - Deeply carved recessed sweeping interlocking eccentric partial arcs (>= 48 segs, 0.06-0.11 m shadow depth!)
+                # - Stepped chamfered Brutalist vertical ribs & light-catching angled concrete wedge facets
+                # - Strict >= 0.50 m clearance from alternating backlit poster triptych bays (enforced by validate_clearances!).
                 wall_key = f"track_side_{side}"
-                y_wall_lo = low + 0.52
-                y_wall_hi = ceil - BEAM_DEPTH - 0.22
-                wall_h = max(1.6, y_wall_hi - y_wall_lo)
-                med_cy = 0.5 * (y_wall_lo + y_wall_hi)
-                med_r = min(1.36, wall_h * 0.42)  # smooth ~2.72 m architectural cast-concrete medallion
-                med_frame_hw = med_r + 0.14
+                y_panel_lo = low + 0.36
+                y_panel_hi = ceil - BEAM_DEPTH - 0.04
+                bay_hw = 1.84  # 3.68 m seamless 3-panel precast bay (1.008 m clear of poster bezels; crisp 7 cm bay joint!)
+                relief_cy = max(y_panel_lo + 1.50, min(y_panel_hi - 1.45, y + 1.42))
 
-                def build_bart_medallion(c_w, uu_m):
-                    """Sculpt a 36-segment flush cast-concrete circular bas-relief medallion on the BART track wall."""
-                    # Right-handed wall frame in Blender coords: T_b x U_b = +N_b (mathematically outward normals!)
+                def build_william_mitchell_bay(c_w, uu_m, bay_idx):
+                    """Sculpt a monolithic 3-panel Brutalist William Mitchell architectural cast-concrete relief bay."""
                     s_hand = d.x * n.y - d.y * n.x
                     tx, tz = (d.x, d.y) if s_hand >= 0.0 else (-d.x, -d.y)
                     T_b = Vector((tx, -tz, 0.0)).normalized()
                     U_b = Vector((0.0, 0.0, 1.0))
                     N_b = Vector((n.x, -n.y, 0.0)).normalized()
-                    C_b = G(c_w[0], med_cy, c_w[1])
-                    # 1. Flush bevelled precast concrete architectural relief backing slab (0..0.030 m off wall)
-                    B.chamfer_box(
-                        M["relief"],
-                        (c_w[0] + n.x * 0.015, c_w[1] + n.y * 0.015),
-                        (d.x, d.y), (n.x, n.y),
-                        med_frame_hw, 0.015,
-                        med_cy - med_frame_hw, med_cy + med_frame_hw,
-                        bevel=0.012, top_bevel=0.014, bot_bevel=0.014,
-                    )
-                    segs = 36
-                    P = lambda rad, ang, depth: C_b + T_b * (rad * math.cos(ang)) + U_b * (rad * math.sin(ang)) + N_b * depth
+                    C_b = G(c_w[0], relief_cy, c_w[1])
+                    mir = 1.0 if (bay_idx % 2 == 0) else -1.0
 
-                    def sculpted_annulus(r_in, r_out, z_base, z_top, bev=0.016):
-                        z_mid = max(z_base + 0.004, z_top - bev)
-                        for qi in range(segs):
-                            a0 = 2.0 * math.pi * qi / segs
-                            a1 = 2.0 * math.pi * (qi + 1) / segs
-                            # Outer wall + outer 45-deg bevel
-                            B.quad(M["relief"], P(r_out, a0, z_base), P(r_out, a1, z_base), P(r_out, a1, z_mid), P(r_out, a0, z_mid))
-                            B.quad(M["relief"], P(r_out, a0, z_mid), P(r_out, a1, z_mid), P(r_out - bev, a1, z_top), P(r_out - bev, a0, z_top))
-                            # Flat front face
-                            B.quad(M["relief"], P(r_in + bev, a0, z_top), P(r_out - bev, a0, z_top), P(r_out - bev, a1, z_top), P(r_in + bev, a1, z_top))
+                    def W(lt, lu, ln):
+                        return C_b + T_b * lt + U_b * lu + N_b * ln
+
+                    def wall_prism(mat, t0, t1, u0_l, u1_l, z0, z1, bev=0.012):
+                        """Chamfered architectural relief block in local wall (t, u, n) frame, strictly outward normals."""
+                        ct = 0.5 * (t0 + t1)
+                        cu = 0.5 * (u0_l + u1_l)
+                        ht = abs(t1 - t0) * 0.5
+                        hu = abs(u1_l - u0_l) * 0.5
+                        if ht < 1e-4 or hu < 1e-4 or z1 <= z0 + 1e-4:
+                            return
+                        b = min(bev, ht * 0.35, hu * 0.35, (z1 - z0) * 0.45)
+                        z_mid = z1 - b
+                        r0 = [(ct - ht, cu - hu), (ct + ht, cu - hu), (ct + ht, cu + hu), (ct - ht, cu + hu)]
+                        r1 = [(ct - ht + b, cu - hu + b), (ct + ht - b, cu - hu + b), (ct + ht - b, cu + hu - b), (ct - ht + b, cu + hu - b)]
+                        p_lo = [W(pt, pu, z0) for pt, pu in r0]
+                        p_mi = [W(pt, pu, z_mid) for pt, pu in r0]
+                        p_hi = [W(pt, pu, z1) for pt, pu in r1]
+                        for i in range(4):
+                            j = (i + 1) % 4
+                            B.quad(mat, p_lo[i], p_lo[j], p_mi[j], p_mi[i])
+                            B.quad(mat, p_mi[i], p_mi[j], p_hi[j], p_hi[i])
+                        B.quad(mat, p_hi[0], p_hi[1], p_hi[2], p_hi[3])
+
+                    def wall_wedge(mat, t0, t1, u0_l, u1_l, z0, z_tl, z_tr, z_bl, z_br):
+                        """Angled Brutalist light-catching concrete facet prism with custom corner relief depths."""
+                        if abs(t1 - t0) < 1e-4 or abs(u1_l - u0_l) < 1e-4:
+                            return
+                        lo = [W(t0, u0_l, z0), W(t1, u0_l, z0), W(t1, u1_l, z0), W(t0, u1_l, z0)]
+                        hi = [W(t0, u0_l, z_bl), W(t1, u0_l, z_br), W(t1, u1_l, z_tr), W(t0, u1_l, z_tl)]
+                        for i in range(4):
+                            j = (i + 1) % 4
+                            B.quad(mat, lo[i], lo[j], hi[j], hi[i])
+                        B.quad(mat, hi[0], hi[1], hi[2], hi[3])
+
+                    def sculpted_arc(mat, cx_t, cy_u, r_in, r_out, a_deg0, a_deg1, z_base, z_top, bev=0.016, full_segs=48, skip_outer=False):
+                        """48-segment chamfered eccentric partial concrete arc with sealed crisp end-caps."""
+                        a0_r = math.radians(a_deg0)
+                        a1_r = math.radians(a_deg1)
+                        if a1_r < a0_r:
+                            a0_r, a1_r = a1_r, a0_r
+                        span = a1_r - a0_r
+                        n_seg = max(12, int(round(full_segs * span / (2.0 * math.pi))))
+                        b = min(bev, (r_out - r_in) * 0.30, (z_top - z_base) * 0.45)
+                        z_mid = z_top - b
+                        r_top_out = r_out if skip_outer else (r_out - b)
+                        P = lambda rad, ang, depth: W(cx_t + rad * math.cos(ang), cy_u + rad * math.sin(ang), depth)
+                        for qi in range(n_seg):
+                            ta = a0_r + span * qi / n_seg
+                            tb = a0_r + span * (qi + 1) / n_seg
+                            if not skip_outer:
+                                # Outer curved flank + outer 45-deg bevel
+                                B.quad(mat, P(r_out, ta, z_base), P(r_out, tb, z_base), P(r_out, tb, z_mid), P(r_out, ta, z_mid))
+                                B.quad(mat, P(r_out, ta, z_mid), P(r_out, tb, z_mid), P(r_top_out, tb, z_top), P(r_top_out, ta, z_top))
+                            # Flat front sculpted concrete face
+                            B.quad(mat, P(r_in + b, ta, z_top), P(r_top_out, ta, z_top), P(r_top_out, tb, z_top), P(r_in + b, tb, z_top))
                             # Inner 45-deg bevel + inner cove wall
-                            B.quad(M["relief"], P(r_in + bev, a0, z_top), P(r_in + bev, a1, z_top), P(r_in, a1, z_mid), P(r_in, a0, z_mid))
-                            B.quad(M["relief"], P(r_in, a0, z_mid), P(r_in, a1, z_mid), P(r_in, a1, z_base), P(r_in, a0, z_base))
+                            B.quad(mat, P(r_in + b, ta, z_top), P(r_in + b, tb, z_top), P(r_in, tb, z_mid), P(r_in, ta, z_mid))
+                            B.quad(mat, P(r_in, ta, z_mid), P(r_in, tb, z_mid), P(r_in, tb, z_base), P(r_in, ta, z_base))
+                        # Crisp beveled start & end architectural stop caps (radial x N_b = -tangent -> outward at a0_r!)
+                        for ang_e, rev in ((a0_r, False), (a1_r, True)):
+                            q0 = P(r_in, ang_e, z_base)
+                            q1 = P(r_out, ang_e, z_base)
+                            q2 = P(r_out, ang_e, z_mid)
+                            q3 = P(r_top_out, ang_e, z_top)
+                            q4 = P(r_in + b, ang_e, z_top)
+                            q5 = P(r_in, ang_e, z_mid)
+                            cap_pts = [q0, q1, q2, q3, q4, q5] if not rev else [q5, q4, q3, q2, q1, q0]
+                            B.poly(mat, cap_pts)
 
-                    # 2. Bold outer sculpted circular bas-relief ring (cast directly out of backing slab, z=0.028..0.098 m)
-                    sculpted_annulus(med_r * 0.72, med_r, 0.028, 0.098, bev=0.018)
-                    # 3. Concentric inner architectural circular boss ring (z=0.028..0.082 m)
-                    sculpted_annulus(med_r * 0.24, med_r * 0.50, 0.028, 0.082, bev=0.015)
-                    # 4. Central recessed precast disc cap (z=0.052 m)
-                    c_ctr = C_b + N_b * 0.052
-                    for qi in range(segs):
-                        a0 = 2.0 * math.pi * qi / segs
-                        a1 = 2.0 * math.pi * (qi + 1) / segs
-                        B.tri(M["relief"], c_ctr, P(med_r * 0.25, a0, 0.052), P(med_r * 0.25, a1, 0.052))
-                    # 5. William Mitchell Brutalist horizontal & vertical sculpted concrete relief bars bridging cove
-                    for sgn_h in (-1.0, 1.0):
-                        u_bar = med_r * 0.61 * sgn_h
-                        bc = (c_w[0] + d.x * u_bar + n.x * 0.048, c_w[1] + d.y * u_bar + n.y * 0.048)
-                        B.chamfer_box(M["relief"], bc, (d.x, d.y), (n.x, n.y), med_r * 0.13, 0.022, med_cy - 0.11, med_cy + 0.11, bevel=0.010, top_bevel=0.010, bot_bevel=0.010)
-                    m_obb = OBB(f"bart_medallion({wall_key} u={uu_m:.1f})", c_w[0] + n.x * 0.05, c_w[1] + n.y * 0.05, (d.x, d.y), (n.x, n.y), med_frame_hw, 0.055, med_cy - med_frame_hw, med_cy + med_frame_hw, level=l)
-                    CLEARANCE.medallions.append((l, wall_key, float(uu_m), med_frame_hw, med_cy - med_frame_hw, med_cy + med_frame_hw, m_obb))
+                    def recess_arc_strip(mat, cx_t, cy_u, r_in, r_out, a_deg0, a_deg1, z_dep, full_segs=48):
+                        """Crisp recessed dark concrete cove floor strip along a 48-segment arc (lean 2 tris/seg)."""
+                        a0_r = math.radians(a_deg0)
+                        a1_r = math.radians(a_deg1)
+                        if a1_r < a0_r:
+                            a0_r, a1_r = a1_r, a0_r
+                        span = a1_r - a0_r
+                        n_seg = max(12, int(round(full_segs * span / (2.0 * math.pi))))
+                        P = lambda rad, ang: W(cx_t + rad * math.cos(ang), cy_u + rad * math.sin(ang), z_dep)
+                        for qi in range(n_seg):
+                            ta = a0_r + span * qi / n_seg
+                            tb = a0_r + span * (qi + 1) / n_seg
+                            B.quad(mat, P(r_in, ta), P(r_out, ta), P(r_out, tb), P(r_in, tb))
+
+                    # 1. Full-height monolithic 3-panel architectural precast concrete bay (1.14 m panels, V-grooves + form ties)
+                    u_lo_l = y_panel_lo - relief_cy
+                    u_hi_l = y_panel_hi - relief_cy
+                    # Continuous deep patinated recessed backing groove so V-grooves & shadow channels read razor sharp
+                    B.quad(M["relief_recess"], W(-bay_hw, u_lo_l, 0.008), W(bay_hw, u_lo_l, 0.008), W(bay_hw, u_hi_l, 0.008), W(-bay_hw, u_hi_l, 0.008))
+                    panel_w = (2.0 * bay_hw - 0.044) / 3.0
+                    for pi in range(3):
+                        pt0 = -bay_hw + pi * (panel_w + 0.022)
+                        pt1 = pt0 + panel_w
+                        wall_prism(M["relief"], pt0, pt1, u_lo_l, u_hi_l, 0.008, 0.030, bev=0.010)
+                        # Authentic cast-in-place architectural concrete form-tie dimples near upper & lower panel edges
+                        for tie_u in (u_lo_l + 0.44, u_hi_l - 0.36):
+                            for tie_f in (0.24, 0.76):
+                                tt = pt0 + panel_w * tie_f
+                                B.quad(M["relief_recess"], W(tt - 0.022, tie_u - 0.022, 0.032), W(tt + 0.022, tie_u - 0.022, 0.032),
+                                       W(tt + 0.022, tie_u + 0.022, 0.032), W(tt - 0.022, tie_u + 0.022, 0.032))
+                    # Horizontal formwork datum reveal bands unifying the 3 precast panels
+                    for u_dat in (u_lo_l + 0.72, u_hi_l - 0.16):
+                        B.quad(M["relief_recess"], W(-bay_hw + 0.02, u_dat - 0.016, 0.032), W(bay_hw - 0.02, u_dat - 0.016, 0.032),
+                               W(bay_hw - 0.02, u_dat + 0.016, 0.032), W(-bay_hw + 0.02, u_dat + 0.016, 0.032))
+
+                    # 2. Deeply carved recessed shadow field framing the eccentric William Mitchell brutalist arcs
+                    #    Exact mirror reflection across vertical axis (angle -> 180 - angle) for harmonious alternating bays!
+                    def mir_arc(a0, a1):
+                        return (a0, a1) if mir > 0 else (180.0 - a1, 180.0 - a0)
+
+                    arc1_c = (-0.20 * mir, 0.08)
+                    arc2_c = (0.36 * mir, -0.22)
+                    a1_0, a1_1 = mir_arc(-34.0, 196.0)
+                    a1s_0, a1s_1 = mir_arc(-20.0, 172.0)
+                    a2_0, a2_1 = mir_arc(128.0, 342.0)
+                    a2b_0, a2b_1 = mir_arc(155.0, 315.0)
+                    # Dark patinated recessed cove floor tucked inside the sweeping arcs (0.075-0.080 m shadow depth!)
+                    recess_arc_strip(M["relief_recess"], arc1_c[0], arc1_c[1], 0.56, 0.96, a1_0 + 4.0, a1_1 - 4.0, 0.032, full_segs=48)
+                    recess_arc_strip(M["relief_recess"], arc2_c[0], arc2_c[1], 0.20, 0.46, a2_0 + 6.0, a2_1 - 6.0, 0.032, full_segs=48)
+
+                    # 3. Primary monumental sweeping eccentric brutalist concrete arc (48 segs, deep 0.110 m relief!)
+                    sculpted_arc(M["relief"], arc1_c[0], arc1_c[1], 0.94, 1.24, a1_0, a1_1, 0.028, 0.110, bev=0.020, full_segs=48)
+                    # Stepped inner formwork shoulder along primary arc (0.072 m mid-tier ledge; outer face nested in arc1)
+                    sculpted_arc(M["relief"], arc1_c[0], arc1_c[1], 0.76, 0.95, a1s_0, a1s_1, 0.028, 0.072, bev=0.014, full_segs=48, skip_outer=True)
+
+                    # 4. Counter-sweeping interlocking eccentric partial ring (48 segs, 0.096 m relief!)
+                    sculpted_arc(M["relief"], arc2_c[0], arc2_c[1], 0.44, 0.68, a2_0, a2_1, 0.028, 0.096, bev=0.018, full_segs=48)
+                    # Sculpted eccentric inner concrete boss crescent inside counter-arc
+                    sculpted_arc(M["relief"], arc2_c[0], arc2_c[1], 0.08, 0.28, a2b_0, a2b_1, 0.028, 0.078, bev=0.014, full_segs=48)
+
+                    # 5. Stepped Brutalist vertical chamfered concrete ribs & angled light-catching architectural wedge facets
+                    #    rising out of the monolithic bay flanks (asymmetrical sculptural counterweight to the sweeping arcs!)
+                    rib_specs = [
+                        (1.20 * mir, 1.38 * mir, -1.22, 1.06, 0.090),
+                        (1.44 * mir, 1.62 * mir, -0.92, 1.28, 0.074),
+                        (-1.62 * mir, -1.42 * mir, -1.18, 0.56, 0.086),
+                        (-1.35 * mir, -1.16 * mir, -1.22, -0.44, 0.068),
+                        (0.78 * mir, 0.98 * mir, 0.62, 1.28, 0.080),
+                    ]
+                    for rt0, rt1, ru0, ru1, rz1 in rib_specs:
+                        t_lo, t_hi = min(rt0, rt1), max(rt0, rt1)
+                        wall_prism(M["relief"], t_lo, t_hi, max(u_lo_l + 0.14, ru0), min(u_hi_l - 0.18, ru1), 0.028, rz1, bev=0.014)
+                    # Deep vertical shadow recess slot beside the twin fluted flank ribs
+                    s_lo, s_hi = sorted((1.38 * mir, 1.44 * mir))
+                    B.quad(M["relief_recess"], W(s_lo, max(u_lo_l + 0.14, -1.16), 0.032), W(s_hi, max(u_lo_l + 0.14, -1.16), 0.032),
+                           W(s_hi, min(u_hi_l - 0.18, 1.18), 0.032), W(s_lo, min(u_hi_l - 0.18, 1.18), 0.032))
+                    # Angled cantilevered Brutalist concrete wedge facets catching grazing overhead cove light!
+                    w1_lo, w1_hi = sorted((0.28 * mir, 0.98 * mir))
+                    wall_wedge(M["relief"], w1_lo, w1_hi, 0.72, 1.18, 0.028, 0.104 if mir > 0 else 0.056, 0.056 if mir > 0 else 0.104, 0.048, 0.048)
+                    # Sleek horizontal stepped concrete datum bar anchoring the lower-opposite architectural quadrant
+                    hb_lo, hb_hi = sorted((-1.42 * mir, -0.34 * mir))
+                    wall_prism(M["relief"], hb_lo, hb_hi, -1.04, -0.82, 0.028, 0.082, bev=0.014)
+
+                    m_obb = OBB(f"bart_relief({wall_key} u={uu_m:.1f})", c_w[0] + n.x * 0.05, c_w[1] + n.y * 0.05, (d.x, d.y), (n.x, n.y), bay_hw, 0.062, y_panel_lo, y_panel_hi, level=l)
+                    CLEARANCE.medallions.append((l, wall_key, float(uu_m), bay_hw, y_panel_lo, y_panel_hi, m_obb))
 
                 # Alternating bay rhythm (18.0 m pitch):
                 # - Poster triptych bays at bay_u = u0 + 14.0 + 18.0*b (3 posters at bay_u + [-1.68, 0, +1.68], bezels +/-2.402 m)
-                # - Sculpted concrete medallion bays at bay_u + [5.25, 9.00, 12.75] (each +/-1.50 m -> >= 1.34 m clear of posters!)
+                # - William Mitchell concrete relief bays at bay_u + [5.25, 9.00, 12.75] (+/-1.72 m -> 1.128 m clear of posters!)
                 poster_idx = 0
+                relief_idx = 0
                 bay_starts = [u0 + 14.0 + 18.0 * bi for bi in range(int((u1 - u0 - 20.0) // 18.0) + 1)]
-                # Optional initial relief medallion before first poster bay if >= 1.0 m clear
                 u_init_med = u0 + 8.0
-                if bay_starts and (bay_starts[0] - 2.402) - (u_init_med + med_frame_hw) >= 0.70:
+                if bay_starts and (bay_starts[0] - 2.402) - (u_init_med + bay_hw) >= 0.70:
                     c_im = wall_at(u_init_med)
                     if c_im is not None:
-                        build_bart_medallion(c_im, u_init_med)
+                        build_william_mitchell_bay(c_im, u_init_med, relief_idx)
+                        relief_idx += 1
                 for b_u in bay_starts:
                     if b_u + 2.5 < u1 - 5.0:
                         for gi, du_p in enumerate((-1.68, 0.0, 1.68)):
@@ -2155,11 +2312,12 @@ for l in order:
                             poster_idx += 1
                     for du_m in (5.25, 9.00, 12.75):
                         uu_m = b_u + du_m
-                        if uu_m + med_frame_hw > u1 - 5.5:
+                        if uu_m + bay_hw > u1 - 5.5:
                             continue
                         c_m = wall_at(uu_m)
                         if c_m is not None:
-                            build_bart_medallion(c_m, uu_m)
+                            build_william_mitchell_bay(c_m, uu_m, relief_idx)
+                            relief_idx += 1
             else:
                 # Muni: sculpted chamfered 4K precast concrete diagonal ribs grounded into the plinth curb & cornice
                 for uu in [u0 + 4.0 + k * 1.4 for k in range(int((u1 - u0 - 8.0) / 1.4))]:
@@ -2172,14 +2330,14 @@ for l in order:
                     rise = y_rib1 - y_rib0
                     tip = (base[0] + d.x * rise * 0.52, base[1] + d.y * rise * 0.52)
                     B.rounded_bar(M["relief"], (base[0], y_rib0, base[1]), (tip[0], y_rib1, tip[1]), 0.125, 0.082, chamfer=0.026)
-            # Continuous overhead track-wall valance/cove wash lights matching refs 2, 3, 5, 10
+            # Continuous overhead track-wall grazing cove wash lights raking down the sculpted brutalist concrete reliefs
             for uu in [u0 + 6.0 + k * 4.5 for k in range(int((u1 - u0 - 12.0) / 4.5))]:
                 c = wall_at(uu)
                 if c is None:
                     continue
-                wp = (c[0] + n.x * 0.85, c[1] + n.y * 0.85)
-                wy = ceil - BEAM_DEPTH - 0.15
-                wall_lights.append((G(wp[0], wy, wp[1]), Vector((n.x, -n.y, 0.0)), Vector((d.x, -d.y, 0.0)), 135.0))
+                wp = (c[0] + n.x * 0.74, c[1] + n.y * 0.74)
+                wy = ceil - BEAM_DEPTH - 0.14
+                wall_lights.append((G(wp[0], wy, wp[1]), Vector((n.x, -n.y, 0.0)), Vector((d.x, -d.y, 0.0)), 155.0))
     else:
         crs_c = rects(lv["ceiling"], fr)
         # Warm perimeter corridor wall-wash along EVERY concourse bronze-tile & sea-green wall segment
@@ -2197,7 +2355,7 @@ for l in order:
                 pz = a[1] + dw.y * t_w + n_w.y * 0.85
                 pq = uvq((px, pz))
                 if covered(room, pq[0], pq[1]) or (not covered(crs_c, pq[0], pq[1]) and inside((px, pz), outline)):
-                    wall_lights.append((G(px, ceil - BEAM_DEPTH - 0.14, pz), Vector((n_w.x, -n_w.y, 0.0)), Vector((d_w.x, -d_w.y, 0.0)), 215.0))
+                    wall_lights.append((G(px, ceil - CONCOURSE_BEAM_DEPTH - 0.14, pz), Vector((n_w.x, -n_w.y, 0.0)), Vector((d_w.x, -d_w.y, 0.0)), 215.0))
         # Outer concourse bronze-tile walls: chamfered brushed stainless baseboard with dark reveal shadow groove,
         # chamfered divider pilasters every 6 m, original backlit civic lightboxes every 12 m, and wall Emergency Call Boxes
         for wi_e, (a, b) in enumerate(merge_edges(lv["wall_edges"], fr)):
@@ -2212,7 +2370,7 @@ for l in order:
             B.box(M["dark_panel"], (mid_[0] + n_w.x * 0.010, mid_[1] + n_w.y * 0.010), (d_w.x, d_w.y), (n_w.x, n_w.y), ln_w * 0.5, 0.010, y + 0.16, y + 0.182)
             for pj in range(1, int(ln_w // 6.0)):
                 pp = (a[0] + d_w.x * (6.0 * pj) + n_w.x * 0.028, a[1] + d_w.y * (6.0 * pj) + n_w.y * 0.028)
-                B.chamfer_box(M["steel"], pp, (d_w.x, d_w.y), (n_w.x, n_w.y), 0.065, 0.028, y, ceil - BEAM_DEPTH, bevel=0.010)
+                B.chamfer_box(M["steel"], pp, (d_w.x, d_w.y), (n_w.x, n_w.y), 0.065, 0.028, y, ceil - CONCOURSE_BEAM_DEPTH, bevel=0.010)
                 if pj % 4 == 2 and ln_w > 16.0:
                     # Wall-mounted Emergency Call Box beside every 4th concourse pilaster (clear of fare lines/TVMs)
                     ecp = (a[0] + d_w.x * (6.0 * pj + 0.55), a[1] + d_w.y * (6.0 * pj + 0.55))
@@ -2222,10 +2380,11 @@ for l in order:
                 off_t = 3.0 + 12.0 * pj
                 cp = (a[0] + d_w.x * off_t + n_w.x * 0.062, a[1] + d_w.y * off_t + n_w.y * 0.062)
                 if is_concourse_wall_spot_clear(cp, pad=1.55):
-                    build_poster(cp, d_w, n_w, y + 0.96, 1.74, wi_e + pj * 3)
+                    build_poster(cp, d_w, n_w, y + 0.90, 1.62, wi_e + pj * 3)
     # the ceiling slab, chamfered structural beams across the box, recessed architectural linear light housings
     # with end-caps, suspension struts & louver baffles
     crs = rects(lv["ceiling"], fr)
+    beam_d = CONCOURSE_BEAM_DEPTH if is_concourse else BEAM_DEPTH
     cmat = M["concourse_ceiling"] if is_concourse else M["ceiling"]
     bmat = M["concourse_ceiling"] if is_concourse else M["beam"]
     for q in lv["ceiling"]:
@@ -2244,19 +2403,19 @@ for l in order:
                 last = vv - 0.5 if vv is not None else vs[-1]
                 if last - run >= (0.5 if is_concourse else 10.0):
                     # Cast-in-place architectural concrete ceiling beam with crisp 24 mm lower formwork bevels
-                    B.chamfer_box(bmat, to_xz((uu, (run + last) / 2)), u, v, BEAM_W / 2, (last - run) / 2, ceil - BEAM_DEPTH, ceil, bevel=0.0, bot_bevel=0.024)
+                    B.chamfer_box(bmat, to_xz((uu, (run + last) / 2)), u, v, BEAM_W / 2, (last - run) / 2, ceil - beam_d, ceil, bevel=0.0, bot_bevel=0.024)
                 run = None
         # Fixture rows between this beam and the next:
-        # - Concourse (27.4 m wide, 4.15 m ceiling): 5 evenly spaced rows eliminate outer dark bands & seams!
+        # - Concourse (27.4 m wide, 3.55 m ceiling): 5 evenly spaced rows eliminate outer dark bands & seams!
         # - Platforms (15.2 m wide): 3 rows across platform & track edges.
         v_fracs = (0.10, 0.30, 0.50, 0.70, 0.90) if is_concourse else (0.22, 0.50, 0.78)
-        e_scale = 0.78 if is_concourse else 1.0
+        e_scale = 0.70 if is_concourse else 1.0
         for vf in v_fracs:
             vv = v0 + (v1 - v0) * vf
             p = to_xz((uu + BEAM_PITCH / 2, vv))
             if not inside(p, outline) or not covered(crs, uu + BEAM_PITCH / 2, vv):
                 continue
-            fy = ceil - BEAM_DEPTH + 0.06
+            fy = ceil - beam_d + 0.06
             ti = (len(lights) * 7 + int(uu * 3)) % 23
             tube = 3 if ti == 0 else ti % 3
             B.chamfer_box(M["housing"], p, u, v, 0.14, 0.67, fy - 0.065, fy + 0.028, bevel=0.0, bot_bevel=0.008)
@@ -2280,12 +2439,12 @@ for l in order:
                 elif not on and run is not None:
                     last = uu - 0.5 if uu is not None else us[-1]
                     if last - run >= 0.5:
-                        B.chamfer_box(cmat, to_xz(((run + last) / 2, vv)), u, v, (last - run) / 2, BEAM_W / 2, ceil - BEAM_DEPTH * 0.8, ceil, bevel=0.0, bot_bevel=0.024)
+                        B.chamfer_box(cmat, to_xz(((run + last) / 2, vv)), u, v, (last - run) / 2, BEAM_W / 2, ceil - beam_d * 0.8, ceil, bevel=0.0, bot_bevel=0.024)
                     run = None
     # Overhead MEP & transit infrastructure under the beams: galvanized conduit bundles on unistrut trapeze
     # hangers every 3 m, industrial red fire-sprinkler main with pendant sprinkler heads every 6 m,
     # hemispherical security camera domes every 18 m, and angled ceiling PA speakers halfway between cameras.
-    sy = ceil - BEAM_DEPTH - 0.11
+    sy = ceil - beam_d - 0.11
 
     def under_slab(vv):
         """the stretches along the box at vv with slab over them (runs never cross open voids unhung)"""
@@ -2330,7 +2489,7 @@ for l in order:
                 B.cylinder(M["steel"], sp_q[0], sp_q[1], sy - 0.125, sy - 0.085, 0.016, 0.024, segs=6, cap_top=False, cap_bot=True)
     # Defer ceiling security camera domes & PA speakers until after all hanging signs are placed so every
     # fixture stays >= 3.0 m clear (in plan) of concourse faregate, ramp EXIT, and platform hanging signs.
-    CEILING_MEP_LEVELS.append((u0, u1, v0, v1, is_concourse, tuple(o), tuple(u), tuple(v), crs, ceil, sy))
+    CEILING_MEP_LEVELS.append((u0, u1, v0, v1, is_concourse, tuple(o), tuple(u), tuple(v), crs, ceil, sy, beam_d))
 
 # --------------------------------------------------------------- ramps
 for r in L["ramps"]:
@@ -2668,8 +2827,9 @@ for lvl, a, b in tracks:
         continue
     dd = d.normalized()
     rn = (-dd.y, dd.x)
-    wy = a[1] + WIRE_H
-    my = wy + 0.36
+    wy_raw = a[1] + WIRE_H
+    my = min(wy_raw + 0.36, muni["ceiling_y"] - 0.22)
+    wy = min(wy_raw, my - 0.24)
     B.rounded_bar(M["rail"], (a[0], wy, a[2]), (b[0], wy, b[2]), 0.020, 0.020, round_profile=True, segs=6)
     B.rounded_bar(M["steel"], (a[0], my, a[2]), (b[0], my, b[2]), 0.014, 0.014, round_profile=True, segs=6)
     # Vertical catenary dropper wires every 3.0 m linking messenger wire to contact wire
@@ -2836,7 +2996,8 @@ for fl_line in CONCOURSE_INFRA.get("fare_lines", []):
     for pc, ax_a, ax_p, is_ada in pedestals:
         build_faregate_pedestal(pc, ax_a, ax_p, is_ada=is_ada)
 
-    # Framed 4:1 UV0 wayfinding sign centered high above the faregate array (y_bot = y_conc + 2.90 m >= 2.75 m!)
+    # Framed 4:1 UV0 wayfinding sign centered cleanly above the faregate array (1:1 3.55 m concourse ceiling:
+    # bottom >= y_conc + 2.66 m >= 2.62 m, sitting cleanly below the 3.15 m concourse coffer beam soffit!)
     if gates:
         g_cx = sum(g["center"][0] for g in gates) / len(gates)
         g_cz = sum(g["center"][1] for g in gates) / len(gates)
@@ -2846,17 +3007,29 @@ for fl_line in CONCOURSE_INFRA.get("fare_lines", []):
         adl0 = math.hypot(ad0[0], ad0[1])
         ax_p0 = (pd0[0] / pdl0, pd0[1] / pdl0)
         ax_a0 = (ad0[0] / adl0, ad0[1] / adl0)
-        fg_sign_y = max(y_conc + 2.86, min(ceil_conc - BEAM_DEPTH - 0.56, y_conc + 2.92))
-        fg_sign_obb = OBB(f"faregate_sign({line_id})", g_cx, g_cz, ax_p0, ax_a0, 0.05, 1.04, fg_sign_y - 0.03, fg_sign_y + 0.53)
+        fg_sign_w = 1.64
+        fg_sign_h = fg_sign_w * 0.25  # 0.41 m tall (exact 4:1 landscape)
+        fg_sign_y = max(y_conc + 2.64, min(ceil_conc - CONCOURSE_BEAM_DEPTH - fg_sign_h - 0.08, y_conc + 2.68))
+        fg_sign_obb = OBB(f"faregate_sign({line_id})", g_cx, g_cz, ax_p0, ax_a0, 0.05, fg_sign_w * 0.5 + 0.04, fg_sign_y - 0.03, fg_sign_y + fg_sign_h + 0.03)
         if CLEARANCE.is_hanging_sign_clear(fg_sign_obb, min_ramp_clear=0.90, min_sign_clear=1.8):
             # Face unpaid (-ax_p0) with "Trains / Platforms", face paid (+ax_p0) with "Exit to Market St"
             build_hanging_sign(
-                (g_cx, g_cz), ax_p0, ax_a0, 0.038, 2.00, fg_sign_y, ceil_conc,
+                (g_cx, g_cz), ax_p0, ax_a0, 0.038, fg_sign_w, fg_sign_y, ceil_conc,
                 M["sign_exit_market"], M["sign_dir_ew"], is_led=False,
-                floor_y=y_conc, label=f"faregate_sign({line_id})",
+                floor_y=y_conc, label=f"faregate_sign({line_id})", beam_depth=CONCOURSE_BEAM_DEPTH,
             )
 
-    # 3) Single Realistic Inline Staffed Station Agent Booth (`booth`)
+    # 3) REAL HOLLOW STAFFED STATION AGENT BOOTH (`booth`) — 1:1 human scale, ZERO solid filler inside!
+    #    - 4 hollow perimeter walls (0.12 m thick) enclosing a real dark-grey interior vinyl/terrazzo floor (`y + 0.01`)
+    #    - Lower walls 0.08..0.94 m (brushed stainless exterior + dark interior finish + recessed 0.94 m deal counter sill
+    #      with stainless pass-through tray + circular perforated intercom grille at 1.42 m)
+    #    - Crystal-clear wide-angle security glazing 0.94..2.36 m with slim dark anodized mullions
+    #    - Compact illuminated overhead fascia canopy 2.36..2.70 m with crisp 4:1 UV0 `sign_agent_booth`
+    #    - Sleek thin open-knee interior desk (`0.74..0.78 m`, depth `0.48 m`, slim side leg panels ONLY -> 100% open knee
+    #      space!) with keyboard, mouse, Clipper card verifier, radio handset, and dual slim-arm angled telemetry monitors
+    #      (`sign_booth_monitor`) at `+/-0.64 m` (never blocking the agent's face!)
+    #    - Real ergonomic office swivel task chair (`0.455 m` seat top, 5-star caster base, chrome cylinder, lumbar backrest)
+    #      at `fwd_offset = half_fwd - 0.72 m, side = 0.0` so the seated Station Agent NPC sits naturally inside!
     booth = fl_line.get("booth")
     if booth:
         bc = tuple(booth["center"])
@@ -2875,101 +3048,344 @@ for fl_line in CONCOURSE_INFRA.get("fare_lines", []):
             half_side = float(booth["len_u"]) * 0.5
         side_ax = (fwd[1], -fwd[0])  # right-handed in game XZ (viewer at +fwd sees +side_ax to their right)
         add_contact(bc[0], bc[1], y_conc, half_side + 0.65, half_fwd + 0.65, tight=False)
-        # Recessed rubber toe-kick + Brutalist concrete & 4K brushed stainless lower counter body (0.08..1.05 m)
-        B.chamfer_box(M["rubber"], bc, side_ax, fwd, half_side - 0.04, half_fwd - 0.04, y_conc, y_conc + 0.08, bevel=0.018)
-        B.chamfer_box(M["steel"], bc, side_ax, fwd, half_side - 0.01, half_fwd - 0.01, y_conc + 0.08, y_conc + 1.01, bevel=0.024)
-        B.chamfer_box(M["dark_panel"], bc, side_ax, fwd, half_side + 0.015, half_fwd + 0.015, y_conc + 1.01, y_conc + 1.06, bevel=0.014, top_bevel=0.008)
-        # Recessed stainless service counter transaction tray + circular perforated intercom grille on front (+fwd) face
-        tray_c = (bc[0] + fwd[0] * (half_fwd - 0.06), bc[1] + fwd[1] * (half_fwd - 0.06))
-        B.chamfer_box(M["steel"], tray_c, side_ax, fwd, 0.28, 0.14, y_conc + 1.055, y_conc + 1.072, bevel=0.008)
-        ig_c = (bc[0] + fwd[0] * (half_fwd + 0.004), bc[1] + fwd[1] * (half_fwd + 0.004))
-        B.chamfer_box(M["steel"], ig_c, side_ax, fwd, 0.095, 0.018, y_conc + 1.46, y_conc + 1.65, bevel=0.038)
-        B.chamfer_box(M["dark_panel"], (ig_c[0] + fwd[0] * 0.012, ig_c[1] + fwd[1] * 0.012), side_ax, fwd, 0.068, 0.010, y_conc + 1.488, y_conc + 1.622, bevel=0.026)
-        # Wide-angle clear security glazing (1.06..2.55 m) on all 4 sides with thin dark anodized mullions
-        for sv in (-1.0, 1.0):
-            wc = (bc[0] + fwd[0] * sv * (half_fwd - 0.02), bc[1] + fwd[1] * sv * (half_fwd - 0.02))
-            B.box(M["guard_glass"], wc, side_ax, fwd, half_side - 0.04, 0.008, y_conc + 1.06, y_conc + 2.55)
-            for ds in (-half_side * 0.44, half_side * 0.44):
+
+        def bpt(ls, lf):
+            return (bc[0] + side_ax[0] * ls + fwd[0] * lf, bc[1] + side_ax[1] * ls + fwd[1] * lf)
+
+        def wall_disc(mat, c_xz, yc, n_xz, r0, r1, d0, d1, segs=16, cap_front=True, cap_back=False):
+            """Circular disc / ring oriented along horizontal normal `n_xz` (for authentic round intercom grille)."""
+            nv = Vector((n_xz[0], n_xz[1])).normalized()
+            sv = Vector((nv.y, -nv.x))
+            T_b = Vector((sv.x, -sv.y, 0.0)).normalized()
+            U_b = Vector((0.0, 0.0, 1.0))
+            N_b = Vector((nv.x, -nv.y, 0.0)).normalized()
+            C_b = G(c_xz[0], yc, c_xz[1])
+            P = lambda rad, ang, dep: C_b + T_b * (rad * math.cos(ang)) + U_b * (rad * math.sin(ang)) + N_b * dep
+            for qi in range(segs):
+                a0 = 2.0 * math.pi * qi / segs
+                a1 = 2.0 * math.pi * (qi + 1) / segs
+                B.quad(mat, P(r1, a0, d0), P(r1, a1, d0), P(r1, a1, d1), P(r1, a0, d1))
+                if r0 > 1e-4:
+                    B.quad(mat, P(r0, a0, d1), P(r0, a1, d1), P(r0, a1, d0), P(r0, a0, d0))
+                    if cap_front:
+                        B.quad(mat, P(r0, a0, d1), P(r1, a0, d1), P(r1, a1, d1), P(r0, a1, d1))
+                    if cap_back:
+                        B.quad(mat, P(r1, a0, d0), P(r0, a0, d0), P(r0, a1, d0), P(r1, a1, d0))
+                else:
+                    if cap_front:
+                        B.tri(mat, C_b + N_b * d1, P(r1, a0, d1), P(r1, a1, d1))
+                    if cap_back:
+                        B.tri(mat, C_b + N_b * d0, P(r1, a1, d0), P(r1, a0, d0))
+
+        WALL_T = 0.12
+        in_side = max(0.45, half_side - WALL_T)
+        in_fwd = max(0.45, half_fwd - WALL_T)
+        y_in_fl = y_conc + 0.010
+
+        # A. Real hollow interior dark-grey vinyl/terrazzo floor slab (y = y_conc + 0.01 m)
+        B.quad_up(
+            M["booth_floor"],
+            [bpt(-in_side - 0.01, -in_fwd - 0.01), bpt(in_side + 0.01, -in_fwd - 0.01),
+             bpt(in_side + 0.01, in_fwd + 0.01), bpt(-in_side - 0.01, in_fwd + 0.01)],
+            y_in_fl,
+        )
+
+        # B. 4 Hollow Perimeter Walls (0.12 m thick: 0.08 m brushed 4K stainless exterior + 0.04 m dark interior wainscoting)
+        #    ZERO solid filler inside!
+        # Front (+fwd) and Rear (-fwd) lower walls
+        for sf in (1.0, -1.0):
+            # Recessed rubber toe-kick along outer wall foot (0.00..0.08 m)
+            B.box(M["rubber"], bpt(0.0, sf * (half_fwd - 0.065)), side_ax, fwd, half_side - 0.02, 0.045, y_conc, y_conc + 0.08)
+            # Outer brushed 4K stainless cladding (0.08..0.90 m)
+            B.chamfer_box(M["steel"], bpt(0.0, sf * (half_fwd - 0.040)), side_ax, fwd, half_side, 0.040, y_conc + 0.08, y_conc + 0.90, bevel=0.010)
+            # Dark interior wainscoting + interior baseboard trim (0.01..0.90 m)
+            B.box(M["dark_panel"], bpt(0.0, sf * (half_fwd - 0.100)), side_ax, fwd, in_side + 0.02, 0.020, y_in_fl, y_conc + 0.90)
+            B.box(M["rubber"], bpt(0.0, sf * (in_fwd - 0.006)), side_ax, fwd, in_side, 0.006, y_in_fl, y_in_fl + 0.09)
+            # Hollow perimeter deal counter sill ledge (0.90..0.94 m, 0.18 m wide straddling the perimeter wall)
+            B.chamfer_box(M["dark_panel"], bpt(0.0, sf * (half_fwd - 0.055)), side_ax, fwd, half_side + 0.018, 0.090, y_conc + 0.90, y_conc + 0.94, bevel=0.010, top_bevel=0.006)
+        # Left (-side_ax) and Right (+side_ax) lower walls (span cleanly between front & rear inner faces)
+        for ss in (-1.0, 1.0):
+            B.box(M["rubber"], bpt(ss * (half_side - 0.065), 0.0), side_ax, fwd, 0.045, in_fwd + 0.01, y_conc, y_conc + 0.08)
+            B.chamfer_box(M["steel"], bpt(ss * (half_side - 0.040), 0.0), side_ax, fwd, 0.040, in_fwd + 0.04, y_conc + 0.08, y_conc + 0.90, bevel=0.010)
+            B.box(M["dark_panel"], bpt(ss * (half_side - 0.100), 0.0), side_ax, fwd, 0.020, in_fwd, y_in_fl, y_conc + 0.90)
+            B.box(M["rubber"], bpt(ss * (in_side - 0.006), 0.0), side_ax, fwd, 0.006, in_fwd, y_in_fl, y_in_fl + 0.09)
+            B.chamfer_box(M["dark_panel"], bpt(ss * (half_side - 0.055), 0.0), side_ax, fwd, 0.090, in_fwd + 0.01, y_conc + 0.90, y_conc + 0.94, bevel=0.010, top_bevel=0.006)
+
+        # Front recessed stainless pass-through transaction tray centered on the 0.94 m deal counter sill
+        tray_c = bpt(0.0, half_fwd - 0.035)
+        B.chamfer_box(M["steel"], tray_c, side_ax, fwd, 0.27, 0.115, y_conc + 0.935, y_conc + 0.952, bevel=0.008, top_bevel=0.004)
+        B.box(M["dark_panel"], tray_c, side_ax, fwd, 0.22, 0.078, y_conc + 0.950, y_conc + 0.955)
+        # Subtle rear agent entry door frame & stainless lever handle on the far rear wall
+        door_s = -in_side + 0.44
+        B.box(M["steel"], bpt(door_s, -half_fwd - 0.004), side_ax, fwd, 0.38, 0.006, y_conc + 0.08, y_conc + 0.90)
+        B.box(M["steel"], bpt(door_s + 0.28, -half_fwd - 0.024), side_ax, fwd, 0.065, 0.014, y_conc + 0.86, y_conc + 0.885)
+
+        # C. Crystal-clear wide-angle security glazing (0.94..2.36 m) with thin dark anodized mullions
+        for sf in (-1.0, 1.0):
+            wc = bpt(0.0, sf * (half_fwd - 0.032))
+            B.box(M["booth_glass"], wc, side_ax, fwd, half_side - 0.04, 0.007, y_conc + 0.94, y_conc + 2.36)
+            for ds in (-half_side * 0.48, half_side * 0.48):
                 mq = (wc[0] + side_ax[0] * ds, wc[1] + side_ax[1] * ds)
-                B.chamfer_box(M["dark_panel"], mq, side_ax, fwd, 0.024, 0.022, y_conc + 1.06, y_conc + 2.55, bevel=0.005)
-        for su in (-1.0, 1.0):
-            wc = (bc[0] + side_ax[0] * su * (half_side - 0.02), bc[1] + side_ax[1] * su * (half_side - 0.02))
-            B.box(M["guard_glass"], wc, side_ax, fwd, 0.008, half_fwd - 0.04, y_conc + 1.06, y_conc + 2.55)
-        for su in (-1.0, 1.0):
-            for sv in (-1.0, 1.0):
-                cp = (bc[0] + side_ax[0] * su * (half_side - 0.02) + fwd[0] * sv * (half_fwd - 0.02),
-                      bc[1] + side_ax[1] * su * (half_side - 0.02) + fwd[1] * sv * (half_fwd - 0.02))
-                B.chamfer_box(M["dark_panel"], cp, side_ax, fwd, 0.048, 0.048, y_conc + 1.04, y_conc + 2.56, bevel=0.010)
-        # Illuminated overhead fascia canopy (2.55..3.06 m) with planar UV0 `sign_agent_booth` (exact 4:1 landscape)
-        B.chamfer_box(M["dark_panel"], bc, side_ax, fwd, half_side + 0.05, half_fwd + 0.05, y_conc + 2.55, y_conc + 3.06, bevel=0.018, top_bevel=0.012, bot_bevel=0.012)
-        B.chamfer_box(M["steel"], bc, side_ax, fwd, half_side + 0.06, half_fwd + 0.06, y_conc + 2.54, y_conc + 2.58, bevel=0.008)
-        B.chamfer_box(M["steel"], bc, side_ax, fwd, half_side + 0.06, half_fwd + 0.06, y_conc + 3.03, y_conc + 3.08, bevel=0.008)
-        fascia_w = min(half_side * 2.0 - 0.24, 1.88)
-        fascia_h = fascia_w * 0.25  # exact 4:1 matching 2048x512 sign_agent_booth.png
-        fy0 = y_conc + 2.805 - fascia_h * 0.5
+                B.chamfer_box(M["dark_panel"], mq, side_ax, fwd, 0.020, 0.020, y_conc + 0.94, y_conc + 2.36, bevel=0.004)
+        for ss in (-1.0, 1.0):
+            wc = bpt(ss * (half_side - 0.032), 0.0)
+            B.box(M["booth_glass"], wc, side_ax, fwd, 0.007, half_fwd - 0.04, y_conc + 0.94, y_conc + 2.36)
+        for ss in (-1.0, 1.0):
+            for sf in (-1.0, 1.0):
+                cp = bpt(ss * (half_side - 0.032), sf * (half_fwd - 0.032))
+                B.chamfer_box(M["dark_panel"], cp, side_ax, fwd, 0.042, 0.042, y_conc + 0.93, y_conc + 2.37, bevel=0.008)
+
+        # Circular perforated brushed-stainless intercom grille mounted on front security glass at y = 1.42 m
+        ig_c = bpt(0.0, half_fwd - 0.032)
+        wall_disc(M["steel"], ig_c, y_conc + 1.42, fwd, 0.066, 0.090, -0.014, 0.018, segs=16, cap_front=True, cap_back=True)
+        wall_disc(M["dark_panel"], ig_c, y_conc + 1.42, fwd, 0.0, 0.068, -0.011, 0.013, segs=16, cap_front=True, cap_back=True)
+        wall_disc(M["steel"], ig_c, y_conc + 1.42, fwd, 0.026, 0.034, 0.013, 0.016, segs=16, cap_front=True, cap_back=False)
+
+        # D. Compact illuminated overhead fascia canopy (2.36..2.70 m — 1:1 human scale, 0.45 m below 3.15 m beams!)
+        B.chamfer_box(M["dark_panel"], bc, side_ax, fwd, half_side + 0.045, half_fwd + 0.045, y_conc + 2.36, y_conc + 2.70, bevel=0.016, top_bevel=0.010, bot_bevel=0.010)
+        B.chamfer_box(M["steel"], bc, side_ax, fwd, half_side + 0.055, half_fwd + 0.055, y_conc + 2.35, y_conc + 2.38, bevel=0.006)
+        B.chamfer_box(M["steel"], bc, side_ax, fwd, half_side + 0.055, half_fwd + 0.055, y_conc + 2.68, y_conc + 2.71, bevel=0.006)
+        fascia_h = 0.28
+        fascia_w = min(half_side * 2.0 - 0.24, fascia_h * 4.0)  # exact 4:1 matching 2048x512 sign_agent_booth.png
+        fascia_h = fascia_w * 0.25
+        fy0 = y_conc + 2.53 - fascia_h * 0.5
         for sgn_f in (1.0, -1.0):
             nf = (fwd[0] * sgn_f, fwd[1] * sgn_f)
-            fc_s = (bc[0] + nf[0] * (half_fwd + 0.052), bc[1] + nf[1] * (half_fwd + 0.052))
-            B.box(M["steel"], fc_s, side_ax, nf, fascia_w * 0.5 + 0.024, 0.008, fy0 - 0.020, fy0 + fascia_h + 0.020)
-            add_uv_panel(M["sign_agent_booth"], fc_s, nf, fy0, fy0 + fascia_h, fascia_w, off=0.012)
-        # Warm interior overhead luminaire + warm interior point light so the Station Agent NPC is warmly lit!
-        B.box(TUBE_MATS[1], bc, side_ax, fwd, min(0.80, half_side * 0.55), 0.16, y_conc + 2.49, y_conc + 2.55)
-        enclosure_lights.append((G(bc[0], y_conc + 2.30, bc[1]), 165.0, 0.38, (1.0, 0.94, 0.82)))
-        # Built-in dark interior front counter desk (hugging front glazing so center floor is 100% open for Agent NPC!)
-        desk_c = (bc[0] + fwd[0] * (half_fwd - 0.24), bc[1] + fwd[1] * (half_fwd - 0.24))
-        B.chamfer_box(M["dark_panel"], desk_c, side_ax, fwd, half_side - 0.16, 0.20, y_conc + 0.08, y_conc + 0.94, bevel=0.010)
-        # Dual angled transit operations telemetry monitors on front desk (flanking center sightline, planar UV0 `sign_booth_monitor`)
-        mon_off_s = min(0.62, max(0.38, half_side * 0.42))
+            fc_s = (bc[0] + nf[0] * (half_fwd + 0.048), bc[1] + nf[1] * (half_fwd + 0.048))
+            B.box(M["steel"], fc_s, side_ax, nf, fascia_w * 0.5 + 0.020, 0.007, fy0 - 0.016, fy0 + fascia_h + 0.016)
+            add_uv_panel(M["sign_agent_booth"], fc_s, nf, fy0, fy0 + fascia_h, fascia_w, off=0.011)
+        # Warm interior light-matte acoustic ceiling liner + recessed luminaire + dual interior point lights!
+        B.quad_down(
+            M["housing"],
+            [bpt(-in_side - 0.04, -in_fwd - 0.04), bpt(in_side + 0.04, -in_fwd - 0.04),
+             bpt(in_side + 0.04, in_fwd + 0.04), bpt(-in_side - 0.04, in_fwd + 0.04)],
+            y_conc + 2.356,
+        )
+        B.box(TUBE_MATS[1], bc, side_ax, fwd, min(0.76, in_side * 0.56), 0.14, y_conc + 2.32, y_conc + 2.356)
+        enclosure_lights.append((G(bc[0], y_conc + 2.15, bc[1]), 210.0, 0.40, (1.0, 0.95, 0.85)))
+        fill_c = bpt(0.0, half_fwd - 0.55)
+        enclosure_lights.append((G(fill_c[0], y_conc + 1.25, fill_c[1]), 65.0, 0.30, (1.0, 0.94, 0.84)))
+
+        # E. Real Detailed Open-Knee Interior Workspace (100% hollow beneath y = 0.74 m for agent's legs & knees!)
+        desk_depth = 0.48
+        desk_fwd_mid = in_fwd - desk_depth * 0.5
+        desk_hw = max(0.60, in_side - 0.02)
+        # Sleek thin tabletop (y = 0.74..0.78 m) + brushed stainless front edge trim
+        B.chamfer_box(M["dark_panel"], bpt(0.0, desk_fwd_mid), side_ax, fwd, desk_hw, desk_depth * 0.5, y_conc + 0.74, y_conc + 0.78, bevel=0.008, top_bevel=0.004)
+        B.box(M["steel"], bpt(0.0, in_fwd - desk_depth + 0.006), side_ax, fwd, desk_hw, 0.008, y_conc + 0.742, y_conc + 0.778)
+        # Slim side leg panels ONLY at far left & right ends + slim upper rear cable chase -> 100% open underneath!
+        for ss in (-1.0, 1.0):
+            B.chamfer_box(M["dark_panel"], bpt(ss * (desk_hw - 0.022), desk_fwd_mid), side_ax, fwd, 0.020, desk_depth * 0.46, y_in_fl, y_conc + 0.74, bevel=0.004)
+        B.box(M["dark_panel"], bpt(0.0, in_fwd - 0.025), side_ax, fwd, desk_hw - 0.04, 0.020, y_conc + 0.60, y_conc + 0.74)
+
+        # Desktop details resting cleanly on y = y_conc + 0.78 m:
+        # 1) Dark desk mat + slim black keyboard + sculpted mouse centered cleanly in front of the seated agent
+        B.box(M["rubber"], bpt(0.02, in_fwd - 0.34), side_ax, fwd, 0.34, 0.13, y_conc + 0.780, y_conc + 0.784)
+        B.sloped_box(M["dark_panel"], bpt(-0.04, in_fwd - 0.35), side_ax, fwd, 0.21, 0.070, y_conc + 0.784, y_conc + 0.794, y_conc + 0.806, bevel=0.004)
+        B.chamfer_box(M["dark_panel"], bpt(0.24, in_fwd - 0.36), side_ax, fwd, 0.032, 0.052, y_conc + 0.784, y_conc + 0.808, bevel=0.010, top_bevel=0.008)
+        # 2) Desk Clipper card verifier terminal (right-front of keyboard, glowing cyan/blue contactless reader pad)
+        clip_c = bpt(0.40, in_fwd - 0.18)
+        B.sloped_box(M["dark_panel"], clip_c, side_ax, fwd, 0.072, 0.090, y_conc + 0.78, y_conc + 0.855, y_conc + 0.815, bevel=0.008)
+        B.sloped_box(M["ui_cyan"], clip_c, side_ax, fwd, 0.042, 0.046, y_conc + 0.80, y_conc + 0.862, y_conc + 0.826, bevel=0.012)
+        # 3) Transit dispatch radio handset & base cradle (left-front of keyboard)
+        rad_c = bpt(-0.40, in_fwd - 0.21)
+        B.chamfer_box(M["dark_panel"], rad_c, side_ax, fwd, 0.065, 0.085, y_conc + 0.78, y_conc + 0.835, bevel=0.006)
+        B.box(M["indicator"], bpt(-0.36, in_fwd - 0.27), side_ax, fwd, 0.010, 0.008, y_conc + 0.835, y_conc + 0.842)
+        B.rounded_bar(M["rubber"], (rad_c[0] - side_ax[0] * 0.035 - fwd[0] * 0.06, y_conc + 0.855, rad_c[1] - side_ax[1] * 0.035 - fwd[1] * 0.06),
+                      (rad_c[0] - side_ax[0] * 0.035 + fwd[0] * 0.06, y_conc + 0.865, rad_c[1] - side_ax[1] * 0.035 + fwd[1] * 0.06), 0.036, 0.030, round_profile=True, segs=6)
+        # 4) Dual slim-arm angled telemetry monitors (`sign_booth_monitor`, 1:1 0.36 x 0.36 m) positioned cleanly at
+        #    side = +/-0.64 m (inner edges at +/-0.46 m -> wide 0.92 m clear center sightline to the agent's face!)
+        mon_off_s = min(0.64, max(0.56, in_side - 0.36))
         for sgn_m in (-1.0, 1.0):
-            mc = (desk_c[0] + side_ax[0] * sgn_m * mon_off_s, desk_c[1] + side_ax[1] * sgn_m * mon_off_s)
-            # Angled inward ~22 deg toward the Agent standing behind the desk (screen faces -fwd + inward)
-            ang_m = math.radians(22.0) * (-sgn_m)
+            base_m = bpt(sgn_m * mon_off_s, in_fwd - 0.12)
+            # Slim brushed-stainless articulating desk clamp post + cantilevered arm
+            B.cylinder(M["steel"], base_m[0], base_m[1], y_conc + 0.78, y_conc + 1.08, 0.016, 0.016, segs=8, cap_top=True, cap_bot=False)
+            B.cylinder(M["dark_panel"], base_m[0], base_m[1], y_conc + 0.78, y_conc + 0.805, 0.044, 0.040, segs=8, cap_top=True, cap_bot=False)
+            mc = bpt(sgn_m * mon_off_s, in_fwd - 0.20)
+            B.rounded_bar(M["steel"], (base_m[0], y_conc + 1.06, base_m[1]), (mc[0], y_conc + 1.06, mc[1]), 0.022, 0.022, round_profile=True, segs=6)
+            # Angled inward ~24 deg toward the seated Agent at (0.0, half_fwd - 0.72)
+            ang_m = math.radians(24.0) * (-sgn_m)
             ca_m, sa_m = math.cos(ang_m), math.sin(ang_m)
             mn_in = (-fwd[0] * ca_m + side_ax[0] * sa_m, -fwd[1] * ca_m + side_ax[1] * sa_m)
             ms_ax = (mn_in[1], -mn_in[0])
-            B.box(M["dark_panel"], mc, ms_ax, mn_in, 0.042, 0.042, y_conc + 0.94, y_conc + 1.08)
-            B.chamfer_box(M["dark_panel"], mc, ms_ax, mn_in, 0.215, 0.022, y_conc + 1.06, y_conc + 1.49, bevel=0.006)
-            add_uv_panel(M["sign_booth_monitor"], mc, mn_in, y_conc + 1.085, y_conc + 1.465, 0.38, off=0.025)
+            B.chamfer_box(M["dark_panel"], mc, ms_ax, mn_in, 0.195, 0.016, y_conc + 0.89, y_conc + 1.28, bevel=0.005)
+            add_uv_panel(M["sign_booth_monitor"], mc, mn_in, y_conc + 0.905, y_conc + 1.265, 0.36, off=0.019)
 
-    # 4) Authentic Clipper / BART Ticket Vending Machines (`tvms`, strictly on UNPAID side)
+        # F. Real Ergonomic Office Swivel Task Chair (`0.455 m` seat cushion top!) centered behind the open-knee desk
+        #    at exact coordinates expected by subway-life-r4 (`fwd_offset = half_fwd - 0.72 m`, `side = 0.0`)
+        chair_fwd = half_fwd - 0.72
+        ch_c = bpt(0.0, chair_fwd)
+        # 5-star splayed steel caster base + 5 twin-wheel casters resting cleanly on interior floor (`y_in_fl`)
+        B.cylinder(M["dark_panel"], ch_c[0], ch_c[1], y_in_fl + 0.048, y_in_fl + 0.095, 0.042, 0.036, segs=10, cap_top=True, cap_bot=True)
+        for ci_leg in range(5):
+            ang_l = math.radians(18.0 + 72.0 * ci_leg)
+            lx = side_ax[0] * math.cos(ang_l) + fwd[0] * math.sin(ang_l)
+            lz = side_ax[1] * math.cos(ang_l) + fwd[1] * math.sin(ang_l)
+            tip_x, tip_z = ch_c[0] + lx * 0.27, ch_c[1] + lz * 0.27
+            B.rounded_bar(M["steel"], (ch_c[0] + lx * 0.03, y_in_fl + 0.072, ch_c[1] + lz * 0.03),
+                          (tip_x, y_in_fl + 0.048, tip_z), 0.030, 0.022, chamfer=0.005)
+            B.cylinder(M["rubber"], tip_x, tip_z, y_in_fl, y_in_fl + 0.046, 0.022, 0.022, segs=8, cap_top=True, cap_bot=True)
+        # Central chrome pneumatic gas lift cylinder + under-seat tilt mechanism box
+        B.cylinder(M["dark_panel"], ch_c[0], ch_c[1], y_in_fl + 0.095, y_conc + 0.245, 0.026, 0.024, segs=10, cap_top=True)
+        B.cylinder(M["steel"], ch_c[0], ch_c[1], y_conc + 0.245, y_conc + 0.375, 0.016, 0.016, segs=10, cap_top=True)
+        B.chamfer_box(M["dark_panel"], ch_c, side_ax, fwd, 0.075, 0.088, y_conc + 0.365, y_conc + 0.408, bevel=0.006)
+        # Contoured ergonomic dark upholstered seat cushion (`y = 0.405..0.455 m` -> EXACT 0.455 m seat top!)
+        B.chamfer_box(M["upholstery"], ch_c, side_ax, fwd, 0.23, 0.22, y_conc + 0.405, y_conc + 0.455, bevel=0.036, top_bevel=0.012, bot_bevel=0.012)
+        # Swept rear chrome spine bracket + contoured reclined lumbar backrest (`fwd = -0.22..-0.27 m`, clears seated back!)
+        sp0 = bpt(0.0, chair_fwd - 0.06)
+        sp1 = bpt(0.0, chair_fwd - 0.245)
+        sp2 = bpt(0.0, chair_fwd - 0.285)
+        B.rounded_bar(M["steel"], (sp0[0], y_conc + 0.388, sp0[1]), (sp1[0], y_conc + 0.415, sp1[1]), 0.044, 0.020, chamfer=0.004)
+        B.rounded_bar(M["steel"], (sp1[0], y_conc + 0.415, sp1[1]), (sp2[0], y_conc + 0.720, sp2[1]), 0.044, 0.022, chamfer=0.004)
+        # Two-tier contoured reclined backrest pad (lower lumbar + upper thoracic, gentle 8-deg recline)
+        B.chamfer_box(M["upholstery"], bpt(0.0, chair_fwd - 0.248), side_ax, fwd, 0.21, 0.026, y_conc + 0.535, y_conc + 0.735, bevel=0.016, top_bevel=0.006, bot_bevel=0.010)
+        B.chamfer_box(M["upholstery"], bpt(0.0, chair_fwd - 0.272), side_ax, fwd, 0.20, 0.025, y_conc + 0.725, y_conc + 0.935, bevel=0.018, top_bevel=0.014, bot_bevel=0.006)
+        # Wide-spaced slim T-shaped ergonomic armrests (`side = +/-0.275 m` -> 0.51 m clear width, below 0.74 m desk!)
+        for ss in (-1.0, 1.0):
+            ap0 = bpt(ss * 0.16, chair_fwd - 0.02)
+            ap1 = bpt(ss * 0.275, chair_fwd - 0.02)
+            B.rounded_bar(M["dark_panel"], (ap0[0], y_conc + 0.400, ap0[1]), (ap1[0], y_conc + 0.420, ap1[1]), 0.024, 0.018, chamfer=0.004)
+            B.rounded_bar(M["dark_panel"], (ap1[0], y_conc + 0.420, ap1[1]), (ap1[0], y_conc + 0.618, ap1[1]), 0.026, 0.020, chamfer=0.004)
+            B.chamfer_box(M["rubber"], bpt(ss * 0.275, chair_fwd + 0.01), side_ax, fwd, 0.028, 0.115, y_conc + 0.614, y_conc + 0.636, bevel=0.008, top_bevel=0.005)
+        # Slim rear interior telemetry/electrical breaker cabinet mounted flush on back wall (leaves > 1.2 m open floor!)
+        B.chamfer_box(M["steel"], bpt(in_side - 0.36, -in_fwd + 0.065), side_ax, fwd, 0.24, 0.065, y_conc + 0.98, y_conc + 1.66, bevel=0.008)
+
+    # 4) Authentic Clipper / BART Ticket Vending Machines (`tvms`, 1:1 human scale 1.84 m tall on UNPAID side)
     for tvm in fl_line.get("tvms", []):
         tc = tuple(tvm["center"])
         fd = tvm["front_dir"]
         fl_d = math.hypot(fd[0], fd[1])
         fwd = (fd[0] / fl_d, fd[1] / fl_d)
         side_ax = (fwd[1], -fwd[0])
-        tw = float(tvm.get("width", 0.98))
-        td = float(tvm.get("depth", 0.66))
+        tw = float(tvm.get("width", 0.86))
+        td = float(tvm.get("depth", 0.62))
         hw_t, hd_t = tw * 0.5, td * 0.5
         add_contact(tc[0], tc[1], y_conc, hw_t + 0.35, hd_t + 0.35, tight=True)
-        # Dark rubber floor toe-kick plinth
-        B.chamfer_box(M["rubber"], tc, side_ax, fwd, hw_t - 0.03, hd_t - 0.03, y_conc, y_conc + 0.09, bevel=0.012)
-        # Sleek beveled BART/Clipper dark-navy & brushed stainless main cabinet body (0.09..1.98 m)
-        B.chamfer_box(M["tvm_navy"], tc, side_ax, fwd, hw_t, hd_t, y_conc + 0.09, y_conc + 1.98, bevel=0.018)
+        # Dark rubber floor toe-kick plinth (0.00..0.08 m)
+        B.chamfer_box(M["rubber"], tc, side_ax, fwd, hw_t - 0.03, hd_t - 0.03, y_conc, y_conc + 0.08, bevel=0.012)
+        # Sleek beveled BART/Clipper dark-navy & brushed stainless main cabinet body (0.08..1.78 m)
+        B.chamfer_box(M["tvm_navy"], tc, side_ax, fwd, hw_t, hd_t, y_conc + 0.08, y_conc + 1.78, bevel=0.016)
         # Brushed stainless side trim rails framing the front panel
         for sgn_s in (-1.0, 1.0):
-            tr_p = (tc[0] + side_ax[0] * sgn_s * (hw_t - 0.016) + fwd[0] * (hd_t - 0.004),
-                    tc[1] + side_ax[1] * sgn_s * (hw_t - 0.016) + fwd[1] * (hd_t - 0.004))
-            B.chamfer_box(M["steel"], tr_p, side_ax, fwd, 0.018, 0.012, y_conc + 0.09, y_conc + 1.98, bevel=0.005)
-        # Recessed overhanging top canopy hood/lip (1.98..2.06 m, protruding +0.045 m over front face)
-        can_c = (tc[0] + fwd[0] * 0.022, tc[1] + fwd[1] * 0.022)
-        B.chamfer_box(M["dark_panel"], can_c, side_ax, fwd, hw_t + 0.018, hd_t + 0.026, y_conc + 1.98, y_conc + 2.06, bevel=0.014, top_bevel=0.010, bot_bevel=0.008)
-        # Subtle recessed lower cash/card dispenser tray lip at y + 0.48 m (pure stainless accent, never overlaps touchscreen)
-        lip_c = (tc[0] + fwd[0] * (hd_t + 0.014), tc[1] + fwd[1] * (hd_t + 0.014))
-        B.chamfer_box(M["steel"], lip_c, side_ax, fwd, hw_t * 0.52, 0.018, y_conc + 0.45, y_conc + 0.475, bevel=0.005)
+            tr_p = (tc[0] + side_ax[0] * sgn_s * (hw_t - 0.015) + fwd[0] * (hd_t - 0.004),
+                    tc[1] + side_ax[1] * sgn_s * (hw_t - 0.015) + fwd[1] * (hd_t - 0.004))
+            B.chamfer_box(M["steel"], tr_p, side_ax, fwd, 0.016, 0.011, y_conc + 0.08, y_conc + 1.78, bevel=0.004)
+        # Slim overhanging top canopy hood/lip (1.78..1.84 m -> exact 1.84 m total height!)
+        can_c = (tc[0] + fwd[0] * 0.020, tc[1] + fwd[1] * 0.020)
+        B.chamfer_box(M["dark_panel"], can_c, side_ax, fwd, hw_t + 0.016, hd_t + 0.024, y_conc + 1.78, y_conc + 1.84, bevel=0.012, top_bevel=0.008, bot_bevel=0.006)
+        # Subtle recessed lower cash/card dispenser tray lip at y + 0.44 m
+        lip_c = (tc[0] + fwd[0] * (hd_t + 0.012), tc[1] + fwd[1] * (hd_t + 0.012))
+        B.chamfer_box(M["steel"], lip_c, side_ax, fwd, hw_t * 0.52, 0.016, y_conc + 0.43, y_conc + 0.455, bevel=0.005)
         # Clean front planar UV0 panel mapped to `sign_tvm_ui` (exact 1:2 portrait matching 1024x2048!)
-        panel_w = min(tw - 0.06, 0.92)
-        panel_h = min(1.86, panel_w * 2.0)
+        panel_w = min(tw - 0.06, 0.80)
+        panel_h = min(1.66, panel_w * 2.0)
         panel_w = panel_h * 0.5  # lock exact 1:2 portrait aspect ratio
-        py0 = y_conc + 0.10 + max(0.0, (1.87 - panel_h) * 0.5)
+        py0 = y_conc + 0.09 + max(0.0, (1.68 - panel_h) * 0.5)
         front_c = (tc[0] + fwd[0] * hd_t, tc[1] + fwd[1] * hd_t)
         add_uv_panel(M["sign_tvm_ui"], front_c, fwd, py0, py0 + panel_h, panel_w, off=0.006)
 
 # --------------------------------------------------------------- platform furniture
 BENCHES = []  # (centre, u, v, floor y): for the seated people
-# Sculpted fluted hooded stainless waste/recycling bins, contoured slatted brushed-stainless benches with
-# bolted floor flanges & curved tubular armrests, and freestanding platform Emergency Call Box pylons.
-# Every item is clearance-checked against ALL ramps, balustrades, 2.5 m landing aprons, and elevator lobbies!
+
+
+def build_platform_bench(c, u_, v_, y, seat_y=None, len_u=2.46, len_v=1.12, label="bench", lv_id=None):
+    """Build a 1:1 human-scale double-sided BART/SFMTA island bench (`2.46 x 1.12 m`, exact `0.455 m` seat top!).
+    Sculpted curved brushed-stainless armrests sit cleanly at the TWO ENDS (`+/- (len_u/2 - 0.05)`) so the entire
+    `2.28 m` double-sided slatted seat pan is 100% continuous & unobstructed for Hold-W/S sitting and seated NPCs!"""
+    hu = len_u * 0.5
+    hv = len_v * 0.5
+    seat_top_off = (seat_y - y) if seat_y is not None else 0.455
+    dy_s = seat_top_off - 0.455  # exact millimeter alignment to layout seat_y!
+    bench_obb = OBB(label, c[0], c[1], u_, v_, hu + 0.02, hv + 0.02, y, y + 0.92 + dy_s, level=lv_id)
+    CLEARANCE.furniture.append(bench_obb)
+    BENCHES.append((c, u_, v_, y))
+    add_contact(c[0], c[1], y, hu + 0.42, hv + 0.48, tight=True)
+    # Heavy 4-bolt brushed-stainless anchor plates, tapered gunmetal leg columns & under-seat cross-beams at ends & quarter-spans
+    leg_us = (-hu + 0.09, -hu * 0.36, hu * 0.36, hu - 0.09)
+    for li, e in enumerate(leg_us):
+        q = (c[0] + u_[0] * e, c[1] + u_[1] * e)
+        B.chamfer_box(M["rubber"], q, u_, v_, 0.088, hv - 0.075, y, y + 0.012, bevel=0.016)
+        B.chamfer_box(M["steel"], q, u_, v_, 0.082, hv - 0.085, y + 0.012, y + 0.032, bevel=0.016, top_bevel=0.005)
+        for bu in (-0.054, 0.054):
+            for bv in (-(hv - 0.135), hv - 0.135):
+                bq = (q[0] + u_[0] * bu + v_[0] * bv, q[1] + u_[1] * bu + v_[1] * bv)
+                B.box(M["dark_panel"], bq, u_, v_, 0.010, 0.010, y + 0.032, y + 0.044)
+        for side_l in (-1, 1):
+            lq = (q[0] + v_[0] * side_l * (hv - 0.22), q[1] + v_[1] * side_l * (hv - 0.22))
+            B.chamfer_box(M["bin"], lq, u_, v_, 0.036, 0.064, y + 0.032, y + 0.368 + dy_s, bevel=0.009)
+        B.chamfer_box(M["bin"], q, u_, v_, 0.034, hv - 0.048, y + 0.358 + dy_s, y + 0.426 + dy_s, bevel=0.008, bot_bevel=0.014)
+        # Reclined twin backrest support stanchions tucked cleanly inside the central backrest spine (|v| <= 0.06 m)
+        for side_a in (-1, 1):
+            br0 = (q[0] + v_[0] * side_a * 0.055, y + 0.426 + dy_s, q[1] + v_[1] * side_a * 0.055)
+            br1 = (q[0] + v_[0] * side_a * 0.018, y + 0.890 + dy_s, q[1] + v_[1] * side_a * 0.018)
+            B.rounded_bar(M["bin"], br0, br1, 0.032, 0.038, chamfer=0.006)
+            # Curved brushed-stainless armrests ONLY at the two outer ends (e = +/- (hu - 0.09)) so entire seat pan is open!
+            if li in (0, len(leg_us) - 1):
+                arm_pts = [
+                    (q[0] + v_[0] * side_a * 0.065, y + 0.635 + dy_s, q[1] + v_[1] * side_a * 0.065),
+                    (q[0] + v_[0] * side_a * (hv - 0.140), y + 0.635 + dy_s, q[1] + v_[1] * side_a * (hv - 0.140)),
+                    (q[0] + v_[0] * side_a * (hv - 0.058), y + 0.572 + dy_s, q[1] + v_[1] * side_a * (hv - 0.058)),
+                    (q[0] + v_[0] * side_a * (hv - 0.068), y + 0.426 + dy_s, q[1] + v_[1] * side_a * (hv - 0.068)),
+                ]
+                for pa_a, pb_a in zip(arm_pts, arm_pts[1:]):
+                    B.rounded_bar(M["steel"], pa_a, pb_a, 0.036, 0.028, round_profile=True, segs=6)
+    # Contoured stainless seat slats calibrated so top surface rests EXACTLY at `y + 0.455 + dy_s` (= `seat_y`!)
+    seat_half_profile = [
+        (0.088, 0.436, 0.060, 0.024, False),
+        (0.164, 0.439, 0.062, 0.024, False),
+        (0.242, 0.442, 0.062, 0.024, False),
+        (0.320, 0.443, 0.062, 0.024, False),  # top = 0.443 + 0.012 = 0.455 m exact!
+        (0.398, 0.443, 0.062, 0.024, False),  # top = 0.455 m exact!
+        (0.474, 0.440, 0.060, 0.024, False),
+        (hv - 0.022, 0.426, 0.042, 0.034, True),  # smooth front waterfall bullnose edge
+    ]
+    for side_s in (-1, 1):
+        for dv_mag, y_s, sw, sh, is_round in seat_half_profile:
+            dv = side_s * dv_mag
+            qa = (c[0] - u_[0] * hu + v_[0] * dv, y + y_s + dy_s, c[1] - u_[1] * hu + v_[1] * dv)
+            qb = (c[0] + u_[0] * hu + v_[0] * dv, y + y_s + dy_s, c[1] + u_[1] * hu + v_[1] * dv)
+            B.rounded_bar(M["steel"], qa, qb, sw, sh, round_profile=is_round, chamfer=0.006, segs=6)
+        for hb, dv_b, sh_b in ((0.548, 0.062, 0.056), (0.640, 0.054, 0.056), (0.732, 0.046, 0.056), (0.824, 0.038, 0.054)):
+            dv = side_s * dv_b
+            qa = (c[0] - u_[0] * hu + v_[0] * dv, y + hb + dy_s, c[1] - u_[1] * hu + v_[1] * dv)
+            qb = (c[0] + u_[0] * hu + v_[0] * dv, y + hb + dy_s, c[1] + u_[1] * hu + v_[1] * dv)
+            B.rounded_bar(M["steel"], qa, qb, 0.026, sh_b, round_profile=False, chamfer=0.006, segs=6)
+    B.rounded_bar(M["steel"], (c[0] - u_[0] * hu, y + 0.895 + dy_s, c[1] - u_[1] * hu),
+                  (c[0] + u_[0] * hu, y + 0.895 + dy_s, c[1] + u_[1] * hu), 0.062, 0.038, round_profile=True, segs=8)
+    for end_u in (-(hu + 0.005), hu + 0.005):
+        eq = (c[0] + u_[0] * end_u, c[1] + u_[1] * end_u)
+        B.chamfer_box(M["steel"], eq, u_, v_, 0.014, hv - 0.005, y + 0.422 + dy_s, y + 0.456 + dy_s, bevel=0.005)
+        B.chamfer_box(M["steel"], eq, u_, v_, 0.014, 0.062, y + 0.515 + dy_s, y + 0.905 + dy_s, bevel=0.005)
+
+
+# 1) Authoritative platform benches from `layout["concourse_infra"]["benches"]` (1:1 aligned to Rapier collision,
+#    player Hold-W/S sitting, and seated NPC commuters!). Built FIRST so bins & call-box pylons clear every bench!
+AUTH_BENCHES = CONCOURSE_INFRA.get("benches") or []
+if AUTH_BENCHES:
+    print(f"layout: building {len(AUTH_BENCHES)} authoritative platform benches from concourse_infra", flush=True)
+    for b_spec in AUTH_BENCHES:
+        bu_raw = b_spec["u_axis"]
+        bv_raw = b_spec["v_axis"]
+        bul = max(math.hypot(bu_raw[0], bu_raw[1]), 1e-6)
+        bvl = max(math.hypot(bv_raw[0], bv_raw[1]), 1e-6)
+        build_platform_bench(
+            tuple(b_spec["center"]),
+            (bu_raw[0] / bul, bu_raw[1] / bul),
+            (bv_raw[0] / bvl, bv_raw[1] / bvl),
+            float(b_spec["floor_y"]),
+            seat_y=float(b_spec.get("seat_y", float(b_spec["floor_y"]) + 0.455)),
+            len_u=float(b_spec.get("len_u", 2.46)),
+            len_v=float(b_spec.get("len_v", 1.12)),
+            label=f"bench({b_spec.get('id', 'auth')})",
+            lv_id=b_spec.get("level"),
+        )
+elif not args.allow_fallback_infra and (args.export or args.texture_spec):
+    raise RuntimeError(
+        "layout JSON concourse_infra is missing authoritative 'benches' (required from scale-deck-r4 before --export)"
+    )
+
+# 2) Sculpted 1:1 human-scale hooded stainless waste receptacles (`0.94 m` tall) & freestanding Emergency Call Box pylons
+#    (plus fallback procedural benches ONLY during pre-rebase dry-runs without authoritative `concourse_infra.benches`).
 for lv in L["levels"]:
     if lv["trackbed_y"] is None:
         continue
@@ -3002,114 +3418,59 @@ for lv in L["levels"]:
         return None
 
     for k in range(int((pu1 - pu0) / spacing)):
-        for u_nom, kind in ((pu0 + spacing * (k + 0.5), "bin"), (pu0 + spacing * (k + 1.0), "bench")):
+        items = [(pu0 + spacing * (k + 0.5), "bin")]
+        if not AUTH_BENCHES:
+            items.append((pu0 + spacing * (k + 1.0), "bench"))
+        for u_nom, kind in items:
             if kind == "bin":
-                found = find_clear_furniture(u_nom, (pv + 1.15, pv - 1.15, pv), 0.34, 0.34, 1.14, 1.25, 1.35, "bin")
+                found = find_clear_furniture(u_nom, (pv + 1.15, pv - 1.15, pv), 0.28, 0.28, 0.96, 1.25, 1.35, "bin")
                 if not found:
                     continue
                 uu, vv, c, bin_obb = found
                 CLEARANCE.furniture.append(bin_obb)
-                # Hero cylindrical 4K brushed-stainless civic waste receptacle: bolted floor anchor ring over
-                # recessed rubber plinth, bevelled stepped base collar & dark shadow reveal, 16-seg drum with
-                # 12 bevelled satin-gunmetal vertical architectural flutes, chamfered throat collar & recessed
-                # dark waste opening, 4 tapered canopy struts, and smooth 5-ring curved domed rain hood.
+                # 1:1 human-scale 0.94 m tall cylindrical 4K brushed-stainless civic waste receptacle: bolted floor ring,
+                # stepped collar, 16-seg drum with 12 bevelled satin-gunmetal vertical flutes, recessed dark throat,
+                # 4 tapered canopy struts, and smooth 5-ring domed brushed-stainless rain hood (exact 0.94 m top!).
                 cx_, cz_ = c[0], c[1]
-                add_contact(cx_, cz_, y, 0.78, 0.78, tight=True)
-                B.cylinder(M["rubber"], cx_, cz_, y, y + 0.036, 0.258, 0.264, segs=16, cap_top=True)
-                B.cylinder(M["steel"], cx_, cz_, y + 0.004, y + 0.022, 0.302, 0.296, segs=16, cap_top=True)
+                add_contact(cx_, cz_, y, 0.68, 0.68, tight=True)
+                B.cylinder(M["rubber"], cx_, cz_, y, y + 0.030, 0.222, 0.228, segs=16, cap_top=True)
+                B.cylinder(M["steel"], cx_, cz_, y + 0.004, y + 0.018, 0.262, 0.256, segs=16, cap_top=True)
                 for bi in range(4):
                     ang_b = math.pi * 0.25 + math.pi * 0.5 * bi
-                    B.box(M["dark_panel"], (cx_ + 0.282 * math.cos(ang_b), cz_ + 0.282 * math.sin(ang_b)), (1.0, 0.0), (0.0, 1.0), 0.008, 0.008, y + 0.022, y + 0.030)
-                B.cylinder(M["steel"], cx_, cz_, y + 0.036, y + 0.068, 0.278, 0.288, segs=16, cap_top=True)
-                B.cylinder(M["steel"], cx_, cz_, y + 0.068, y + 0.118, 0.288, 0.284, segs=16, cap_top=True)
-                B.cylinder(M["dark_panel"], cx_, cz_, y + 0.118, y + 0.146, 0.274, 0.274, segs=16, cap_top=False)
+                    B.box(M["dark_panel"], (cx_ + 0.244 * math.cos(ang_b), cz_ + 0.244 * math.sin(ang_b)), (1.0, 0.0), (0.0, 1.0), 0.007, 0.007, y + 0.018, y + 0.025)
+                B.cylinder(M["steel"], cx_, cz_, y + 0.030, y + 0.056, 0.240, 0.248, segs=16, cap_top=True)
+                B.cylinder(M["steel"], cx_, cz_, y + 0.056, y + 0.096, 0.248, 0.244, segs=16, cap_top=True)
+                B.cylinder(M["dark_panel"], cx_, cz_, y + 0.096, y + 0.118, 0.236, 0.236, segs=16, cap_top=False)
                 # Brushed 4K stainless main drum + 12 bevelled satin-gunmetal architectural flutes
-                B.cylinder(M["steel"], cx_, cz_, y + 0.146, y + 0.745, 0.286, 0.286, segs=16, cap_top=True)
+                B.cylinder(M["steel"], cx_, cz_, y + 0.118, y + 0.625, 0.246, 0.246, segs=16, cap_top=True)
                 for fi in range(12):
                     ang = 2.0 * math.pi * fi / 12.0
-                    fx = cx_ + 0.287 * math.cos(ang)
-                    fz = cz_ + 0.287 * math.sin(ang)
-                    B.chamfer_box(M["bin_flute"], (fx, fz), (math.cos(ang), math.sin(ang)), (-math.sin(ang), math.cos(ang)), 0.009, 0.017, y + 0.168, y + 0.720, bevel=0.003)
+                    fx = cx_ + 0.247 * math.cos(ang)
+                    fz = cz_ + 0.247 * math.sin(ang)
+                    B.chamfer_box(M["bin_flute"], (fx, fz), (math.cos(ang), math.sin(ang)), (-math.sin(ang), math.cos(ang)), 0.008, 0.015, y + 0.138, y + 0.602, bevel=0.003)
                 # Bevelled upper collar & dark shadow groove + recessed dark waste liner throat
-                B.cylinder(M["dark_panel"], cx_, cz_, y + 0.722, y + 0.752, 0.290, 0.290, segs=16, cap_top=True)
-                B.cylinder(M["steel"], cx_, cz_, y + 0.752, y + 0.785, 0.296, 0.296, segs=16, cap_top=True)
-                B.cylinder(M["steel"], cx_, cz_, y + 0.785, y + 0.818, 0.296, 0.274, segs=16, cap_top=True)
-                B.cylinder(M["dark_panel"], cx_, cz_, y + 0.805, y + 0.965, 0.212, 0.206, segs=16, cap_top=True)
+                B.cylinder(M["dark_panel"], cx_, cz_, y + 0.605, y + 0.632, 0.250, 0.250, segs=16, cap_top=True)
+                B.cylinder(M["steel"], cx_, cz_, y + 0.632, y + 0.660, 0.254, 0.254, segs=16, cap_top=True)
+                B.cylinder(M["steel"], cx_, cz_, y + 0.660, y + 0.688, 0.254, 0.236, segs=16, cap_top=True)
+                B.cylinder(M["dark_panel"], cx_, cz_, y + 0.675, y + 0.810, 0.180, 0.175, segs=16, cap_top=True)
                 # Four sleek chamfered brushed-stainless canopy struts
                 for si in range(4):
                     ang = math.pi * 0.25 + math.pi * 0.5 * si
-                    sx = cx_ + 0.264 * math.cos(ang)
-                    sz = cz_ + 0.264 * math.sin(ang)
-                    B.chamfer_box(M["steel"], (sx, sz), (math.cos(ang), math.sin(ang)), (-math.sin(ang), math.cos(ang)), 0.016, 0.030, y + 0.80, y + 1.00, bevel=0.005)
-                # Smooth 5-ring curved domed brushed-stainless rain canopy with drip bevel & crown cap
-                B.cylinder(M["bin_flute"], cx_, cz_, y + 0.985, y + 1.005, 0.298, 0.312, segs=16, cap_top=False, cap_bot=True)
-                B.cylinder(M["steel"], cx_, cz_, y + 1.005, y + 1.040, 0.312, 0.296, segs=16, cap_top=False)
-                B.cylinder(M["steel"], cx_, cz_, y + 1.040, y + 1.075, 0.296, 0.242, segs=16, cap_top=False)
-                B.cylinder(M["steel"], cx_, cz_, y + 1.075, y + 1.102, 0.242, 0.148, segs=16, cap_top=False)
-                B.cylinder(M["bin_flute"], cx_, cz_, y + 1.102, y + 1.118, 0.148, 0.055, segs=16, cap_top=True)
+                    sx = cx_ + 0.228 * math.cos(ang)
+                    sz = cz_ + 0.228 * math.sin(ang)
+                    B.chamfer_box(M["steel"], (sx, sz), (math.cos(ang), math.sin(ang)), (-math.sin(ang), math.cos(ang)), 0.014, 0.026, y + 0.672, y + 0.840, bevel=0.004)
+                # Smooth 5-ring curved domed brushed-stainless rain canopy (exact 0.940 m top!)
+                B.cylinder(M["bin_flute"], cx_, cz_, y + 0.828, y + 0.844, 0.256, 0.268, segs=16, cap_top=False, cap_bot=True)
+                B.cylinder(M["steel"], cx_, cz_, y + 0.844, y + 0.874, 0.268, 0.252, segs=16, cap_top=False)
+                B.cylinder(M["steel"], cx_, cz_, y + 0.874, y + 0.904, 0.252, 0.204, segs=16, cap_top=False)
+                B.cylinder(M["steel"], cx_, cz_, y + 0.904, y + 0.926, 0.204, 0.124, segs=16, cap_top=False)
+                B.cylinder(M["bin_flute"], cx_, cz_, y + 0.926, y + 0.940, 0.124, 0.046, segs=16, cap_top=True)
             else:
-                # Verify generous 3D clearance around the full 1:1 human-scale double-sided bench (2.46 x 1.12 m)
                 found = find_clear_furniture(u_nom, (pv, pv - 0.35, pv + 0.35), 1.25, 0.58, 0.93, 1.55, 1.55, "bench")
                 if not found:
                     continue
-                uu, vv, c, bench_obb = found
-                CLEARANCE.furniture.append(bench_obb)
-                BENCHES.append((c, u_, v_, y))
-                add_contact(c[0], c[1], y, 1.65, 1.05, tight=True)
-                # True 1:1 human/NPC-scale double-sided BART/SFMTA transit island bench:
-                # - Length 2.46 m -> 3 generous adult seat bays per side (0.72 m clear width between armrests; seats 6-8 adults!)
-                # - Double-sided back-to-back depth 1.12 m -> TWO full 0.51 m (20 in) deep seat pans (one facing each track!)
-                # - Ergonomic seat height 0.455 m, dual 10-deg reclined backrests to 0.90 m, 0.64 m curved stainless armrests
-                # - Heavy 4-bolt brushed-stainless anchor plates, twin tapered cast-steel leg columns & structural cross-beam
-                for e in (-1.14, -0.38, 0.38, 1.14):
-                    q = (c[0] + u_[0] * e, c[1] + u_[1] * e)
-                    B.chamfer_box(M["rubber"], q, u_, v_, 0.095, 0.485, y, y + 0.012, bevel=0.018)
-                    B.chamfer_box(M["steel"], q, u_, v_, 0.090, 0.475, y + 0.012, y + 0.032, bevel=0.018, top_bevel=0.005)
-                    for bu in (-0.060, 0.060):
-                        for bv in (-0.425, 0.425):
-                            bq = (q[0] + u_[0] * bu + v_[0] * bv, q[1] + u_[1] * bu + v_[1] * bv)
-                            B.box(M["dark_panel"], bq, u_, v_, 0.010, 0.010, y + 0.032, y + 0.044)
-                    for side_l in (-1, 1):
-                        lq = (q[0] + v_[0] * side_l * 0.34, q[1] + v_[1] * side_l * 0.34)
-                        B.chamfer_box(M["bin"], lq, u_, v_, 0.038, 0.068, y + 0.032, y + 0.375, bevel=0.010)
-                    B.chamfer_box(M["bin"], q, u_, v_, 0.036, 0.515, y + 0.365, y + 0.436, bevel=0.008, bot_bevel=0.016)
-                    for side_a in (-1, 1):
-                        arm_pts = [
-                            (q[0] + v_[0] * side_a * 0.065, y + 0.642, q[1] + v_[1] * side_a * 0.065),
-                            (q[0] + v_[0] * side_a * 0.420, y + 0.642, q[1] + v_[1] * side_a * 0.420),
-                            (q[0] + v_[0] * side_a * 0.505, y + 0.578, q[1] + v_[1] * side_a * 0.505),
-                            (q[0] + v_[0] * side_a * 0.495, y + 0.436, q[1] + v_[1] * side_a * 0.495),
-                        ]
-                        for pa_a, pb_a in zip(arm_pts, arm_pts[1:]):
-                            B.rounded_bar(M["steel"], pa_a, pb_a, 0.038, 0.030, round_profile=True, segs=6)
-                        br0 = (q[0] + v_[0] * side_a * 0.055, y + 0.436, q[1] + v_[1] * side_a * 0.055)
-                        br1 = (q[0] + v_[0] * side_a * 0.018, y + 0.900, q[1] + v_[1] * side_a * 0.018)
-                        B.rounded_bar(M["bin"], br0, br1, 0.034, 0.042, chamfer=0.006)
-                seat_half_profile = [
-                    (0.088, 0.448, 0.060, 0.025, False),
-                    (0.164, 0.450, 0.062, 0.025, False),
-                    (0.242, 0.454, 0.062, 0.025, False),
-                    (0.320, 0.458, 0.062, 0.025, False),
-                    (0.398, 0.462, 0.062, 0.025, False),
-                    (0.474, 0.460, 0.060, 0.026, False),
-                    (0.544, 0.446, 0.044, 0.036, True),
-                ]
-                for side_s in (-1, 1):
-                    for dv_mag, y_s, sw, sh, is_round in seat_half_profile:
-                        dv = side_s * dv_mag
-                        qa = (c[0] - u_[0] * 1.23 + v_[0] * dv, y + y_s, c[1] - u_[1] * 1.23 + v_[1] * dv)
-                        qb = (c[0] + u_[0] * 1.23 + v_[0] * dv, y + y_s, c[1] + u_[1] * 1.23 + v_[1] * dv)
-                        B.rounded_bar(M["steel"], qa, qb, sw, sh, round_profile=is_round, chamfer=0.007, segs=6)
-                    for hb, dv_b, sh_b in ((0.555, 0.062, 0.056), (0.648, 0.054, 0.056), (0.742, 0.046, 0.056), (0.835, 0.038, 0.054)):
-                        dv = side_s * dv_b
-                        qa = (c[0] - u_[0] * 1.23 + v_[0] * dv, y + hb, c[1] - u_[1] * 1.23 + v_[1] * dv)
-                        qb = (c[0] + u_[0] * 1.23 + v_[0] * dv, y + hb, c[1] + u_[1] * 1.23 + v_[1] * dv)
-                        B.rounded_bar(M["steel"], qa, qb, 0.026, sh_b, round_profile=False, chamfer=0.006, segs=6)
-                B.rounded_bar(M["steel"], (c[0] - u_[0] * 1.23, y + 0.905, c[1] - u_[1] * 1.23), (c[0] + u_[0] * 1.23, y + 0.905, c[1] + u_[1] * 1.23), 0.064, 0.040, round_profile=True, segs=8)
-                for end_u in (-1.235, 1.235):
-                    eq = (c[0] + u_[0] * end_u, c[1] + u_[1] * end_u)
-                    B.chamfer_box(M["steel"], eq, u_, v_, 0.014, 0.555, y + 0.432, y + 0.470, bevel=0.005)
-                    B.chamfer_box(M["steel"], eq, u_, v_, 0.014, 0.064, y + 0.525, y + 0.915, bevel=0.005)
+                uu, vv, c, _bench_obb = found
+                build_platform_bench(c, u_, v_, y, seat_y=y + 0.455, len_u=2.46, len_v=1.12, label=f"bench_fb(lv={lv_id} u={uu:.1f})", lv_id=lv_id)
         # Freestanding brushed-stainless Emergency Call Box pylon tucked neatly in unobstructed platform bay
         if k % 3 == 1:
             ue_nom = pu0 + spacing * (k + 0.22)
@@ -3142,14 +3503,14 @@ def find_clear_sign_u(lv_id, u_target, v_pos, width, half_thick, y_bot, fl, ceil
 
 
 def sign_y_bot(lv, sign_h, pref_bot):
-    """Choose hanging sign bottom >= floor + 2.82 m (strictly >= 2.75 m) while sitting cleanly below beams."""
+    """Choose hanging sign bottom >= floor + 2.66 m (strictly >= 2.62 m, above BART ceilingClearLocalMin = 2.59 m)
+    while sitting cleanly below the 3.95 m platform beam soffit (`ceiling_y - BEAM_DEPTH`)."""
     y_fl = lv["y"]
     beam_bot = lv["ceiling_y"] - BEAM_DEPTH
-    max_under_beam = beam_bot - sign_h - 0.08
-    if max_under_beam >= y_fl + 2.78:
-        return max(y_fl + 2.82, min(pref_bot, max_under_beam))
-    # Fallback only if running on legacy 3.30 m layout: hang between beams with >= 2.78 m floor clearance
-    return max(y_fl + 2.78, min(lv["ceiling_y"] - sign_h - 0.05, y_fl + 2.80))
+    max_under_beam = beam_bot - sign_h - 0.10
+    if max_under_beam >= y_fl + 2.64:
+        return max(y_fl + 2.66, min(pref_bot, max_under_beam))
+    return max(y_fl + 2.64, min(lv["ceiling_y"] - sign_h - 0.06, y_fl + 2.68))
 
 
 # Group parallel platform ramp feet within 6.5 m into banks -> ONE right-sized Exit sign (1.68 x 0.42 m) per bank
@@ -3187,8 +3548,8 @@ for l_id, banks in exit_banks.items():
     fl = rects(lvl["floor"], fr)
     ceil_r = rects(lvl["ceiling"], fr)
     pv = (min(r[2] for r in fl) + max(r[3] for r in fl)) / 2
-    ew = 1.68  # right-sized 1.68 x 0.42 m (exact 4:1) Exit sign!
-    ey_bot = sign_y_bot(lvl, ew * 0.25, lvl["y"] + 2.90)
+    ew = 1.64  # right-sized 1:1 1.64 x 0.41 m (exact 4:1) Exit sign!
+    ey_bot = sign_y_bot(lvl, ew * 0.25, lvl["y"] + 2.74)
     for bi, bk in enumerate(banks):
         u_foot = bk["u_sum"] / bk["n"]
         # Hang 4.2 m past the ramp bank foot along the approach walkway (strictly outside ramp/balustrade envelope)
@@ -3218,9 +3579,9 @@ for lv in L["levels"]:
     is_bart = l_id == min(levels)
     name_mat = M["sign_embarcadero_bart"] if is_bart else M["sign_embarcadero_muni"]
     led_mat = M["sign_led_bart"] if is_bart else M["sign_led_muni"]
-    name_w, led_w = 2.00, 1.68
-    name_bot = sign_y_bot(lv, name_w * 0.25, lv["y"] + 2.98)
-    led_bot = sign_y_bot(lv, led_w * 0.25, lv["y"] + 2.86)
+    name_w, led_w = 1.84, 1.64
+    name_bot = sign_y_bot(lv, name_w * 0.25, lv["y"] + 2.76)
+    led_bot = sign_y_bot(lv, led_w * 0.25, lv["y"] + 2.72)
     for k in range(int((pu1 - pu0 - 12.0) / SIGN_PITCH)):
         uu = pu0 + 6.0 + SIGN_PITCH * (k + 0.5)
         hit_n = find_clear_sign_u(l_id, uu, pv, name_w, 0.038, name_bot, fl, ceil_r, o_, u_, v_, min_sign_clear=4.0)
@@ -3247,20 +3608,20 @@ def clear_of_signs(p, y_ref, min_dist=3.0):
     d2 = min_dist * min_dist
     return all((p[0] - sx) ** 2 + (p[1] - sz) ** 2 >= d2 or abs(y_ref - syb) > 1.8 for sx, sz, syb in HANGING_SIGN_POS)
 
-for u0, u1, v0, v1, is_concourse, o_m, u_m, v_m, crs, ceil, sy in CEILING_MEP_LEVELS:
+for u0, u1, v0, v1, is_concourse, o_m, u_m, v_m, crs, ceil, sy, beam_d_m in CEILING_MEP_LEVELS:
     vc = (v0 + v1) / 2 + (0.0 if is_concourse else 1.5)
     for k in range(int((u1 - u0 - 12.0) / 18.0)):
         u_cam = u0 + 6.0 + 18.0 * (k + 0.5)
         q = (o_m[0] + u_cam * u_m[0] + vc * v_m[0], o_m[1] + u_cam * u_m[1] + vc * v_m[1])
         if inside(q, outline) and covered(crs, u_cam, vc) and clear_of_signs(q, sy):
-            B.cylinder(M["steel"], q[0], q[1], ceil - BEAM_DEPTH - 0.018, ceil - BEAM_DEPTH + 0.01, 0.068, 0.072, segs=8, cap_top=False, cap_bot=True)
-            B.cylinder(M["steel"], q[0], q[1], sy - 0.02, ceil - BEAM_DEPTH - 0.018, 0.022, 0.022, segs=8, cap_top=False, cap_bot=False)
+            B.cylinder(M["steel"], q[0], q[1], ceil - beam_d_m - 0.018, ceil - beam_d_m + 0.01, 0.068, 0.072, segs=8, cap_top=False, cap_bot=True)
+            B.cylinder(M["steel"], q[0], q[1], sy - 0.02, ceil - beam_d_m - 0.018, 0.022, 0.022, segs=8, cap_top=False, cap_bot=False)
             B.cylinder(M["housing"], q[0], q[1], sy - 0.065, sy - 0.015, 0.095, 0.082, segs=12, cap_top=True, cap_bot=True)
             B.dome(M["dark_glass"], q[0], q[1], sy - 0.065, 0.082, 0.078, segs=12, rings=3, down=True)
         u_pa = u_cam + 9.0
         qp = (o_m[0] + u_pa * u_m[0] + vc * v_m[0], o_m[1] + u_pa * u_m[1] + vc * v_m[1])
         if u_pa < u1 - 6.0 and inside(qp, outline) and covered(crs, u_pa, vc) and clear_of_signs(qp, sy):
-            B.cylinder(M["steel"], qp[0], qp[1], sy - 0.01, ceil - BEAM_DEPTH + 0.01, 0.018, 0.018, segs=8, cap_top=False, cap_bot=False)
+            B.cylinder(M["steel"], qp[0], qp[1], sy - 0.01, ceil - beam_d_m + 0.01, 0.018, 0.018, segs=8, cap_top=False, cap_bot=False)
             B.chamfer_box(M["housing"], qp, u_m, v_m, 0.14, 0.18, sy - 0.14, sy - 0.01, bevel=0.016, bot_bevel=0.014, top_bevel=0.010)
             for sp_s in (-1, 1):
                 B.box(M["dark_panel"], (qp[0] + u_m[0] * sp_s * 0.142, qp[1] + u_m[1] * sp_s * 0.142), u_m, v_m, 0.006, 0.14, sy - 0.12, sy - 0.03)
@@ -3616,9 +3977,9 @@ def export_station(path):
     NO_BVH_FLIP = {
         "marble", "marble_wall", "nosing", "warning", "nosing_strip", "trackbed", "tunnel", "black",
         "bronze_tile", "panel_wall", "trackwall", "brake_dust", "brake_dust_light",
-        "concrete", "ceiling", "concourse_ceiling", "beam", "relief",
+        "concrete", "ceiling", "concourse_ceiling", "beam", "relief", "relief_recess", "booth_floor", "upholstery",
         "steel", "bin_flute", "bin", "dark_panel", "dark_glass", "rubber", "housing", "grate", "drain",
-        "guard_glass", "shaft_glass", "smoked", "glass", "flap", "faregate_glass_door", "shaft_glow",
+        "guard_glass", "booth_glass", "shaft_glass", "smoked", "glass", "flap", "faregate_glass_door", "shaft_glow",
         "esc_step_moving", "esc_step_yellow_moving", "tvm_navy",
         "rail", "railhead", "fastener", "coverboard", "insulator", "sprinkler_pipe", "safety_yellow",
         "sign", "sign_face", "led", "exit", "arrow_go", "indicator", "lightbar", "tunnel_lamp",
@@ -3757,7 +4118,7 @@ def export_station(path):
         "blender": bpy.app.version_string, "triangles": tris, "meshes": len(meshes),
         "bake": {"engine": "Cycles", "type": "DIFFUSE (direct + indirect, no colour; metals and glass baked as diffuse)", "target": "per-vertex colour baked_light (COLOR_0)", "encoding": "E = sqrt(L / (1 + L)) per channel; L = E^2 / (1 - E^2)", "samples": args.bake_samples, "vertex_grid_m": args.vertex_grid, "smooth_passes": args.bake_smooth, "lights": len(lights), "tube_spread_deg": TUBE_SPREAD_DEG, "uplight": UPLIGHT},
         "materials": sorted({m.name for o in meshes for m in o.data.materials if m}),
-        "sources": "4K CC0 PBR textures from external/cc0 (Poly Haven *_4k.jpg & ambientCG Marble012/Metal009 4K-JPG, pinned in native/assets/cc0-manifest.json); the plan from OpenStreetMap (ODbL, native/eo-landmarks/data/sf-subway.json)",
+        "sources": f"4K CC0 PBR textures from external/cc0 (Poly Haven *_4k.jpg & ambientCG Marble012/Metal009/{TACTILE_4K_ID[1]}/{BRUTALIST_4K_ID[1]} 4K, pinned in native/assets/cc0-manifest.json); the plan from OpenStreetMap (ODbL, native/eo-landmarks/data/sf-subway.json)",
     }
     Path(path).with_suffix(".provenance.json").write_text(json.dumps(side, indent=1))
     print(f"export: wrote {path} ({len(data) / 1e6:.1f} MB, sha256 {side['sha256'][:12]})", flush=True)

@@ -1,12 +1,12 @@
 {
  "url": "assets/stations/embarcadero/embarcadero-station.glb",
- "sha256": "c87909ac1b01654983a51c0c1a7ad7bfbb62ae7122f10948eff6ac6a006ede06",
- "bytes": 84771968,
- "layout_sha256": "9eb67e3e8133425eef4880e0a59f5955e3ecbb2362ed5796a0a97375fa329d84",
+ "sha256": "f0de053e392808438ab8375745eb663311c466bf9e08757d00b11116171bd63f",
+ "bytes": 87646612,
+ "layout_sha256": "59e76403d435dd349be737762fb01ecd2508a5b1189255f4d624c1fc1e1fd39f",
  "builder": "scripts/blender-subway/build_embarcadero.py",
  "blender": "5.3.0",
- "triangles": 767924,
- "meshes": 65,
+ "triangles": 788328,
+ "meshes": 69,
  "bake": {
   "engine": "Cycles",
   "type": "DIFFUSE (direct + indirect, no colour; metals and glass baked as diffuse)",
@@ -24,6 +24,8 @@
   "beam",
   "bin",
   "bin_flute",
+  "booth_floor",
+  "booth_glass",
   "brake_dust",
   "brake_dust_light",
   "bronze_tile",
@@ -60,6 +62,7 @@
   "rail",
   "railhead",
   "relief",
+  "relief_recess",
   "rubber",
   "safety_yellow",
   "sign_agent_booth",
@@ -84,7 +87,8 @@
   "tvm_navy",
   "ui_amber",
   "ui_cyan",
+  "upholstery",
   "warning"
  ],
- "sources": "4K CC0 PBR textures from external/cc0 (Poly Haven *_4k.jpg & ambientCG Marble012/Metal009 4K-JPG, pinned in native/assets/cc0-manifest.json); the plan from OpenStreetMap (ODbL, native/eo-landmarks/data/sf-subway.json)"
+ "sources": "4K CC0 PBR textures from external/cc0 (Poly Haven *_4k.jpg & ambientCG Marble012/Metal009/TactilePaving003/Concrete042A 4K, pinned in native/assets/cc0-manifest.json); the plan from OpenStreetMap (ODbL, native/eo-landmarks/data/sf-subway.json)"
 }
