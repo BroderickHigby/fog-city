@@ -20,7 +20,8 @@ pub const VERSION: u32 = 1;
 pub enum Money<'a> {
     /// A fare paid (fare and tip, cents).
     Fare { cents: i64 },
-    /// A race finished: the stake's change (cents) on course `course`.
+    /// A race finished on course `course`: the player's whole payout (cents),
+    /// the stake, the purse and the air time.
     Race { course: &'a str, delta_cents: i64 },
 }
 
