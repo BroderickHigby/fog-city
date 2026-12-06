@@ -43,7 +43,9 @@ pub struct ModeCtx<'a> {
 pub enum ModeEvent {
     /// The race's Go on this course (`CourseDef::id`).
     RaceGo { course: &'static str },
-    /// The race's finish: who won, the player's time (s), the stake's change (cents).
+    /// The race's finish: who won, the player's time (s), and the player's
+    /// whole bank change (cents): the stake, the purse and the air time, as
+    /// the result card adds them.
     RaceFinished { course: &'static str, player_won: bool, seconds: f64, delta_cents: i64 },
     /// The player crossed the finish line (sent after `RaceFinished`, which
     /// also comes for a time-out or a forfeit): the race time (s).
@@ -54,6 +56,9 @@ pub enum ModeEvent {
     Horn { x: f64, z: f64, yaw: f64 },
     /// A fare paid the player (fare and tip, cents).
     FarePaid { cents: i64 },
+    /// The bank the progress mode keeps (cents), sent whenever it changes:
+    /// the one bank. The race card shows it when it comes.
+    Bank { cents: i64 },
 }
 
 /// The modes' event log: the last [`Events::KEEP`] events, each with a number.
