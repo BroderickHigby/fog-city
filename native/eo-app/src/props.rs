@@ -2612,6 +2612,21 @@ fn cook(world: &PropsWorld, source: &eo_sim::native::NativeSource, junctions: &M
             }
         }
     }
+    // (`--no-grove-models`) Pioneer Park's trees round Coit Tower as the coastal tree
+    // models at the grove's planting (eo-landmarks grove.rs), as the measured hill trees are drawn.
+    {
+        let t = eo_street::STREET_TILE_M;
+        let (x0, z0) = (key.0 as f64 * t, key.1 as f64 * t);
+        for p in lidar_trees::grove_placed_in(x0, z0, x0 + t, z0 + t, &|x, z| world.ground(x, z)) {
+            if let lidar_trees::Form::Coastal(sp) = p.form {
+                let k = 0.85 + 0.3 * p.draw as f32;
+                let hue = eo_landmarks::vegetation::tree_hue(p.x, p.z);
+                let base = eo_landmarks::vegetation::TREE_LEAF_TINT[sp as usize];
+                let tint = [base[0] * k * hue[0], base[1] * k * hue[1], base[2] * k * hue[2]];
+                plants.push(eo_landmarks::vegetation::Plant { kind: eo_landmarks::vegetation::Kind::Tree(sp), pos: [p.x, p.y, p.z], yaw: p.yaw, scale: p.scale(), rank: 0.0, tint, grad: p.lean, tip: eo_landmarks::vegetation::TIP_NONE });
+            }
+        }
+    }
     // `--yard-lidar-trees`: residential trees measured from the USGS lidar (eo-props
     // lidar_trees.rs) where nothing else stands: off the footprints and the
     // drawn street, clear of the trees planted above, outside the hill parks'
