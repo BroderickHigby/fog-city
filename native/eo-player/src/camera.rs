@@ -130,9 +130,224 @@ pub mod on_foot {
     pub const INTERIOR_WHISKER_M: f64 = 0.45;
     pub const INTERIOR_WHISKER_MAX_PUSH_M: f64 = 0.16;
     pub const INTERIOR_RECOVER_RATE: f64 = 3.2;
+    pub const INTERIOR_BODY_CULL_DISTANCE: f64 = 0.48;
+    pub const INTERIOR_BODY_REVEAL_DISTANCE: f64 = 0.58;
     pub const CEILING_CLEARANCE_M: f64 = 0.34;
     pub fn interior_rest_elevation() -> f64 {
         ((INTERIOR_LENS_HEIGHT_M - PIVOT_HEIGHT_M) / INTERIOR_WALK_DISTANCE).asin()
+    }
+    // Enclosed vertical-lift cab third-person mode (e.g. Embarcadero 2.0 x 1.6 x 2.35 m cab):
+    // tight shoulder framing strictly inside cab walls/doors/ceiling, wider FOV, moving-frame
+    // vertical tracking (zero accel lag/snap), disabled swing/rise/whisker, and close-quarters
+    // body-cull hysteresis so 3rd-person stays smooth and flicker-free across 360 deg yaw.
+    pub const CAB_DISTANCE: f64 = 0.82;
+    pub const CAB_SHOULDER: f64 = 0.20;
+    pub const CAB_LENS_HEIGHT_M: f64 = 1.54;
+    pub const CAB_FOV: f64 = 60.0;
+    pub const CAB_RATE: f64 = 7.0;
+    pub const CAB_WALL_PAD_M: f64 = 0.14;
+    pub const CAB_DOOR_INSET_M: f64 = 0.03;
+    pub const CAB_CEILING_PAD_M: f64 = 0.26;
+    pub const CAB_FLOOR_PAD_M: f64 = 0.35;
+    pub const CAB_MIN_DISTANCE: f64 = 0.22;
+    pub const CAB_BODY_CULL_DISTANCE: f64 = 0.45;
+    pub const CAB_BODY_REVEAL_DISTANCE: f64 = 0.54;
+    pub fn cab_rest_elevation() -> f64 {
+        ((CAB_LENS_HEIGHT_M - PIVOT_HEIGHT_M) / CAB_DISTANCE).asin()
+    }
+}
+
+/// Oriented moving cabin enclosure (e.g. an elevator cab) that bounds the on-foot
+/// third-person camera strictly inside its inner walls, doors, floor and ceiling.
+#[derive(Clone, Copy, Debug)]
+pub struct CameraEnclosure {
+    /// World position of the cabin floor center (e.g. `lift::CarState::centre`).
+    pub centre: DVec3,
+    /// Yaw the cabin doors face (`forward = (sin yaw, 0, cos yaw)`).
+    pub yaw: f64,
+    /// Inner half-width across the cabin (`CAR_WIDTH_M * 0.5`).
+    pub half_width: f64,
+    /// Inner half-depth along the cabin (`CAR_DEPTH_M * 0.5`).
+    pub half_depth: f64,
+    /// Inner ceiling height above `centre.y` (`CAR_HEIGHT_M`).
+    pub height: f64,
+    /// Front door openness (`0.0` shut .. `1.0` open). While open during boarding/exiting,
+    /// the camera can glide smoothly through the doorway aperture (`door_half_width x door_height`).
+    pub door_open: f64,
+    /// Half-width of the front doorway aperture (`CAR_DOOR_M * 0.5`).
+    pub door_half_width: f64,
+    /// Height of the front doorway aperture (`CAR_DOOR_H_M`).
+    pub door_height: f64,
+}
+
+impl CameraEnclosure {
+    /// Standard passenger elevator cab enclosure around `car` (`eo_landmarks::access::CAR_*`).
+    pub fn lift_car(car: crate::lift::CarState) -> Self {
+        Self {
+            centre: car.centre,
+            yaw: car.yaw,
+            half_width: eo_landmarks::access::CAR_WIDTH_M * 0.5,
+            half_depth: eo_landmarks::access::CAR_DEPTH_M * 0.5,
+            height: eo_landmarks::access::CAR_HEIGHT_M,
+            door_open: car.doors,
+            door_half_width: eo_landmarks::access::CAR_DOOR_M * 0.5,
+            door_height: eo_landmarks::access::CAR_DOOR_H_M,
+        }
+    }
+
+    /// World point `p` in cab-local coordinates `(right, up, forward)` relative to `centre`.
+    #[inline]
+    pub fn to_local(&self, p: DVec3) -> DVec3 {
+        let d = p - self.centre;
+        let (s, c) = self.yaw.sin_cos();
+        DVec3::new(-c * d.x + s * d.z, d.y, s * d.x + c * d.z)
+    }
+
+    /// Cab-local `(right, up, forward)` point back to world coordinates.
+    #[inline]
+    pub fn to_world(&self, local: DVec3) -> DVec3 {
+        let (s, c) = self.yaw.sin_cos();
+        DVec3::new(
+            self.centre.x - c * local.x + s * local.z,
+            self.centre.y + local.y,
+            self.centre.z + s * local.x + c * local.z,
+        )
+    }
+
+    /// World direction vector in cab-local `(right, up, forward)` coordinates.
+    #[inline]
+    pub fn dir_to_local(&self, dir: DVec3) -> DVec3 {
+        let (s, c) = self.yaw.sin_cos();
+        DVec3::new(-c * dir.x + s * dir.z, dir.y, s * dir.x + c * dir.z)
+    }
+
+    /// True when `feet` stand inside (or on the immediate threshold of) this cab.
+    #[inline]
+    pub fn contains_feet(&self, feet: DVec3) -> bool {
+        let l = self.to_local(feet);
+        l.x.abs() <= self.half_width + 0.05
+            && l.z >= -self.half_depth - 0.05
+            && l.z <= self.half_depth + 0.15
+            && l.y >= -0.35
+            && l.y <= self.height + 0.25
+    }
+
+    #[inline]
+    pub fn inner_bounds(&self) -> (f64, f64, f64, f64, f64) {
+        use on_foot as c;
+        let x_lim = (self.half_width - c::CAB_WALL_PAD_M).max(0.15);
+        let z_back = -(self.half_depth - c::CAB_WALL_PAD_M).max(0.15);
+        let z_front = (self.half_depth - c::CAB_DOOR_INSET_M - c::CAB_WALL_PAD_M).max(0.15);
+        let y_min = c::CAB_FLOOR_PAD_M;
+        let y_max = (self.height - c::CAB_CEILING_PAD_M).max(y_min + 0.4);
+        (x_lim, z_back, z_front, y_min, y_max)
+    }
+
+    #[inline]
+    fn doorway_open_at(&self, local_x: f64, local_y: f64) -> bool {
+        use on_foot as c;
+        self.door_open > 0.65
+            && local_x.abs() <= (self.door_half_width - c::CAB_WALL_PAD_M).max(0.10)
+            && local_y >= c::CAB_FLOOR_PAD_M
+            && local_y <= (self.door_height - c::CAB_CEILING_PAD_M).max(c::CAB_FLOOR_PAD_M + 0.3)
+    }
+
+    /// Clamp a camera pivot inside the cab so ray bounds always start cleanly inside.
+    fn clamp_pivot(&self, pivot: DVec3) -> DVec3 {
+        let (x_lim, z_back, z_front, y_min, y_max) = self.inner_bounds();
+        let mut lp = self.to_local(pivot);
+        let x_pad = (x_lim - 0.06).max(0.05);
+        lp.x = clamp(lp.x, -x_pad, x_pad);
+        lp.y = clamp(lp.y, y_min + 0.06, (y_max - 0.06).max(y_min + 0.06));
+        if self.door_open <= 0.65 {
+            lp.z = clamp(lp.z, z_back + 0.06, (z_front - 0.06).max(z_back + 0.06));
+        } else {
+            lp.z = clamp(lp.z, z_back + 0.06, self.half_depth + 0.25);
+        }
+        self.to_world(lp)
+    }
+
+    /// Maximum ray distance from `origin` along unit `dir` before hitting any padded inner
+    /// cab wall, closed door, floor or ceiling. Returns `None` if clear up to `max_dist`.
+    fn ray_limit(&self, origin: DVec3, dir: DVec3, max_dist: f64) -> Option<f64> {
+        let (x_lim, z_back, z_front, y_min, y_max) = self.inner_bounds();
+        let o = self.to_local(origin);
+        let d = self.dir_to_local(dir);
+        let mut best = max_dist;
+        let mut hit = false;
+        let doors_open = self.door_open > 0.65;
+
+        // Check front door face first so we know if the ray exits cleanly through the open doorway.
+        let mut exits_doorway_at: Option<f64> = None;
+        if d.z > 1e-6 && o.z <= z_front + 0.05 {
+            let t = ((z_front - o.z) / d.z).max(0.0);
+            if t < best {
+                let hx = o.x + d.x * t;
+                let hy = o.y + d.y * t;
+                if self.doorway_open_at(hx, hy) {
+                    exits_doorway_at = Some(t);
+                } else {
+                    best = t;
+                    hit = true;
+                }
+            }
+        }
+
+        let mut consider = |t: f64| {
+            let t = t.max(0.0);
+            if t >= best {
+                return;
+            }
+            if doors_open {
+                let hz = o.z + d.z * t;
+                if exits_doorway_at.is_some_and(|td| t > td + 1e-4) || hz > z_front + 0.05 {
+                    return;
+                }
+            }
+            best = t;
+            hit = true;
+        };
+
+        if d.x > 1e-6 {
+            consider((x_lim - o.x) / d.x);
+        } else if d.x < -1e-6 {
+            consider((-x_lim - o.x) / d.x);
+        }
+        if d.z < -1e-6 && o.z >= z_back - 0.05 {
+            consider((z_back - o.z) / d.z);
+        }
+        if d.y > 1e-6 {
+            consider((y_max - o.y) / d.y);
+        } else if d.y < -1e-6 {
+            consider((y_min - o.y) / d.y);
+        }
+        hit.then_some(best)
+    }
+
+    /// Belt-and-suspenders final position clamp inside the cab (permits lobby positions reached
+    /// cleanly through the open doorway aperture during boarding/exiting).
+    fn clamp_position(&self, pivot: DVec3, pos: DVec3) -> DVec3 {
+        let (x_lim, z_back, z_front, y_min, y_max) = self.inner_bounds();
+        let mut lp = self.to_local(pos);
+        if self.door_open > 0.65 && lp.z > z_front + 1e-4 {
+            let lo = self.to_local(pivot);
+            if lo.z > z_front {
+                return pos;
+            }
+            let dz = lp.z - lo.z;
+            if dz > 1e-6 {
+                let f = ((z_front - lo.z) / dz).clamp(0.0, 1.0);
+                let cx = lo.x + (lp.x - lo.x) * f;
+                let cy = lo.y + (lp.y - lo.y) * f;
+                if self.doorway_open_at(cx, cy) {
+                    return pos;
+                }
+            }
+        }
+        lp.x = clamp(lp.x, -x_lim, x_lim);
+        lp.z = clamp(lp.z, z_back, z_front);
+        lp.y = clamp(lp.y, y_min, y_max);
+        self.to_world(lp)
     }
 }
 
@@ -146,6 +361,7 @@ pub struct OnFootCamera {
     run: f64,
     sprint: Option<f64>,
     interior: f64,
+    enclosure: f64,
     height: f64,
     follow: (f64, f64),
     rise: f64,
@@ -176,6 +392,9 @@ pub struct OnFootInput {
     /// Optional ceiling/soffit elevation (world metres) above the player; camera keeps
     /// `on_foot::CEILING_CLEARANCE_M` below it so beams and ceilings never clip the lens.
     pub ceiling_y: Option<f64>,
+    /// Optional oriented cabin enclosure (e.g. a moving elevator cab) bounding the camera
+    /// strictly inside its walls, doors, floor and ceiling with moving-frame vertical tracking.
+    pub enclosure: Option<CameraEnclosure>,
     pub delta: f64,
 }
 
@@ -228,10 +447,15 @@ impl OnFootCamera {
         let dt = clamp(i.delta, 0.0, 0.1);
         let feet = i.feet;
         let yaw = i.yaw;
-        let teleported = match self.feet {
+        let prev_feet = self.feet;
+        let teleported = match prev_feet {
             None => true,
             Some(f) => (feet - f).length() > 8.0,
         };
+        let active_enc = i.enclosure.filter(|enc| enc.contains_feet(feet));
+        let enc_target = if active_enc.is_some() { 1.0 } else { 0.0 };
+        self.enclosure = if teleported { enc_target } else { damp(self.enclosure, enc_target, c::CAB_RATE, dt) };
+        let enc_blend = self.enclosure;
         self.crouch = if teleported { if i.crouched { 1.0 } else { 0.0 } } else { damp(self.crouch, if i.crouched { 1.0 } else { 0.0 }, 14.0, dt) };
         let lift = clamp(i.cover_lift, 0.0, 0.5);
         self.cover_lift = if teleported { lift } else { damp(self.cover_lift, lift, 8.0, dt) };
@@ -239,10 +463,22 @@ impl OnFootCamera {
         let interior_target = if i.interior { 1.0 } else { 0.0 };
         self.interior = if teleported { interior_target } else { damp(self.interior, interior_target, c::INTERIOR_RATE, dt) };
         let interior = self.interior;
-        let base_walk_dist = c::walk_distance() + (c::INTERIOR_WALK_DISTANCE - c::walk_distance()) * interior;
-        let base_run_dist = c::run_distance() + (c::INTERIOR_RUN_DISTANCE - c::run_distance()) * interior;
-        let base_shoulder = c::SHOULDER + (c::INTERIOR_SHOULDER - c::SHOULDER) * interior;
-        let base_rest_elev = c::rest_elevation() + (c::interior_rest_elevation() - c::rest_elevation()) * interior;
+        let base_walk_dist = {
+            let d = c::walk_distance() + (c::INTERIOR_WALK_DISTANCE - c::walk_distance()) * interior;
+            d + (c::CAB_DISTANCE - d) * enc_blend
+        };
+        let base_run_dist = {
+            let d = c::run_distance() + (c::INTERIOR_RUN_DISTANCE - c::run_distance()) * interior;
+            d + (c::CAB_DISTANCE - d) * enc_blend
+        };
+        let base_shoulder = {
+            let s = c::SHOULDER + (c::INTERIOR_SHOULDER - c::SHOULDER) * interior;
+            s + (c::CAB_SHOULDER - s) * enc_blend
+        };
+        let base_rest_elev = {
+            let e = c::rest_elevation() + (c::interior_rest_elevation() - c::rest_elevation()) * interior;
+            e + (c::cab_rest_elevation() - e) * enc_blend
+        };
         if teleported {
             self.aim = if i.aiming { 1.0 } else { 0.0 };
             self.run = 0.0;
@@ -258,7 +494,7 @@ impl OnFootCamera {
             _ => in_cover,
         });
         let cover = self.cover.unwrap();
-        let in_interior = i.interior || interior > 0.5;
+        let in_interior = i.interior || interior > 0.5 || active_enc.is_some() || enc_blend > 0.25;
         let owns_side = !i.in_cover && !i.aiming && self.aim < 0.5 && !in_interior;
         let mut auto_side = match self.auto_side {
             Some(s) if !teleported => s,
@@ -311,6 +547,12 @@ impl OnFootCamera {
             _ => 0.0,
         });
         let sprint = self.sprint.unwrap();
+        if !teleported && i.enclosure.is_some() {
+            // Track vertical elevator cab displacement in the moving cab reference frame so
+            // acceleration/deceleration never lags, snaps against PIVOT_SLACK, or drifts into the roof.
+            let dy = prev_feet.map_or(0.0, |f| feet.y - f.y);
+            self.height += dy;
+        }
         self.height = clamp(damp(self.height, feet.y + pivot_height, 14.0, dt), feet.y + pivot_height - c::PIVOT_SLACK, feet.y + pivot_height + c::PIVOT_SLACK);
         self.follow = (damp(self.follow.0, feet.x, c::FOLLOW_RATE, dt), damp(self.follow.1, feet.z, c::FOLLOW_RATE, dt));
         let right = DVec3::new(-yaw.cos(), 0.0, yaw.sin());
@@ -325,21 +567,40 @@ impl OnFootCamera {
                     side_distance = clamp(h.distance - c::RADIUS, 0.0, shoulder);
                 }
             }
+            if let Some(enc) = active_enc {
+                if let Some(lim) = enc.ray_limit(pivot, lateral, side_distance) {
+                    side_distance = side_distance.min((lim - 0.06).max(0.0));
+                }
+            }
         }
         pivot.x += lateral.x * side_distance;
         pivot.z += lateral.z * side_distance;
         pivot.y += self.aim * c::AIM_RISE;
+        if let Some(enc) = active_enc {
+            pivot = enc.clamp_pivot(pivot);
+        }
         let rest = clamp(i.pitch + base_rest_elev * (1.0 - self.aim), c::ELEVATION_MIN, c::ELEVATION_MAX);
         let walk_distance = base_walk_dist + (c::COVER_DISTANCE.min(base_walk_dist) - base_walk_dist) * cover;
-        let free_distance = walk_distance + (base_run_dist - walk_distance) * self.run + c::SPRINT_DISTANCE_ADD * sprint * (1.0 - 0.5 * interior);
+        let free_distance = walk_distance + (base_run_dist - walk_distance) * self.run + c::SPRINT_DISTANCE_ADD * sprint * (1.0 - 0.5 * interior) * (1.0 - enc_blend);
         let desired = free_distance + (c::AIM_DISTANCE - free_distance) * self.aim;
         let max_eye_y = i.ceiling_y.map(|ceil| ceil - c::CEILING_CLEARANCE_M);
+        let min_dist = if active_enc.is_some() { c::CAB_MIN_DISTANCE } else { c::MIN_DISTANCE };
         let arm_for = |angle: f64, swing: f64| DVec3::new(-(yaw + swing).sin() * angle.cos(), angle.sin(), -(yaw + swing).cos() * angle.cos());
         let mut reach = |arm: DVec3| -> Reach {
             let mut r = Reach { allowed: desired, blocked: false, soft_blocked: false, hard_blocked: false };
+            if let Some(enc) = active_enc {
+                if let Some(t_enc) = enc.ray_limit(pivot, arm, r.allowed) {
+                    let clamped = t_enc.max(min_dist);
+                    if clamped < r.allowed {
+                        r.allowed = clamped;
+                        r.blocked = true;
+                        r.hard_blocked = true;
+                    }
+                }
+            }
             if let Some(ceil_cap) = max_eye_y {
                 if arm.y > 1e-4 {
-                    let t_ceil = ((ceil_cap - pivot.y) / arm.y).max(c::MIN_DISTANCE);
+                    let t_ceil = ((ceil_cap - pivot.y) / arm.y).max(min_dist);
                     if t_ceil < r.allowed {
                         r.allowed = t_ceil;
                         r.blocked = true;
@@ -360,20 +621,20 @@ impl OnFootCamera {
                     if h.distance <= c::SOFT_IGNORE_DISTANCE {
                         continue;
                     }
-                    let floor = c::SOFT_MIN_DISTANCE.max(c::MIN_DISTANCE);
+                    let floor = c::SOFT_MIN_DISTANCE.max(min_dist);
                     let short = h.distance - c::CLEARANCE;
-                    r.allowed = r.allowed.min(if short >= floor { short } else { c::MIN_DISTANCE.max(short) });
+                    r.allowed = r.allowed.min(if short >= floor { short } else { min_dist.max(short) });
                     r.blocked = true;
                     r.soft_blocked = true;
                     continue;
                 }
-                r.allowed = r.allowed.min(c::MIN_DISTANCE.max(h.distance - c::CLEARANCE));
+                r.allowed = r.allowed.min(min_dist.max(h.distance - c::CLEARANCE));
                 r.blocked = true;
                 r.hard_blocked = true;
             }
             if let Some(s) = probe.probe(pivot, arm, desired + c::CLEARANCE, Some(c::SWEEP_RADIUS)) {
                 if s.distance.is_finite() && s.distance < desired + c::CLEARANCE && !s.soft {
-                    r.allowed = r.allowed.min(c::MIN_DISTANCE.max(s.distance + c::SWEEP_RADIUS - c::CLEARANCE));
+                    r.allowed = r.allowed.min(min_dist.max(s.distance + c::SWEEP_RADIUS - c::CLEARANCE));
                     r.blocked = true;
                     r.hard_blocked = true;
                 }
@@ -394,7 +655,7 @@ impl OnFootCamera {
             f64::INFINITY
         };
         let ground_hit = looking_up && best.allowed >= ground_clear - 0.35;
-        let allow_rise = interior < 0.5 && max_eye_y.is_none();
+        let allow_rise = interior < 0.5 && max_eye_y.is_none() && active_enc.is_none() && enc_blend < 0.25;
         if best.blocked && best.allowed < desired * c::RISE_TARGET && !aiming_against_car && !looking_up && allow_rise {
             let at_eye = best.allowed;
             let gain_needed = if at_eye >= c::BODY_REVEAL_DISTANCE { c::RISE_MIN_GAIN_M } else { 0.0 };
@@ -484,7 +745,8 @@ impl OnFootCamera {
             None => allowed,
             Some(b) if handover > 0.0 => {
                 let next = damp(b, allowed, c::HANDOVER_RATE, dt);
-                b + clamp(next - b, -c::HANDOVER_MAX_STEP_M, c::HANDOVER_MAX_STEP_M)
+                let stepped = b + clamp(next - b, -c::HANDOVER_MAX_STEP_M, c::HANDOVER_MAX_STEP_M);
+                if r.hard_blocked { stepped.min(allowed) } else { stepped }
             }
             Some(b) if i.aiming && !blocked && !soft_blocked && allowed < b => allowed.max(b - c::AIM_IN_BOOM_MPS * dt),
             Some(b) => {
@@ -498,7 +760,11 @@ impl OnFootCamera {
         self.boom = Some(boom);
         let mut position = pivot + back * boom;
         let mut target = pivot - back * 8.0;
-        let whisker_weight = (1.0 - self.aim) * (1.0 - cover);
+        let whisker_weight = if active_enc.is_some() || enc_blend > 0.25 {
+            0.0
+        } else {
+            (1.0 - self.aim) * (1.0 - cover)
+        };
         let mut whisker_target = 0.0;
         let lens_yaw = yaw + self.swing;
         let lens_right = DVec3::new(-lens_yaw.cos(), 0.0, lens_yaw.sin());
@@ -546,6 +812,14 @@ impl OnFootCamera {
             target.x += lens_right.x * whisker;
             target.z += lens_right.z * whisker;
         }
+        if let Some(enc) = active_enc {
+            let clamped = enc.clamp_position(pivot, position);
+            let shift = clamped - position;
+            if shift.length_squared() > 1e-12 {
+                position = clamped;
+                target += shift;
+            }
+        }
         if let Some(ceil_cap) = max_eye_y {
             if position.y > ceil_cap {
                 let drop = position.y - ceil_cap;
@@ -553,11 +827,29 @@ impl OnFootCamera {
                 target.y -= drop * 0.35;
             }
         }
-        let walk_fov = c::WALK_FOV + (c::INTERIOR_WALK_FOV - c::WALK_FOV) * interior;
-        let run_fov = c::RUN_FOV + (c::INTERIOR_RUN_FOV - c::RUN_FOV) * interior;
+        let walk_fov = {
+            let f = c::WALK_FOV + (c::INTERIOR_WALK_FOV - c::WALK_FOV) * interior;
+            f + (c::CAB_FOV - f) * enc_blend
+        };
+        let run_fov = {
+            let f = c::RUN_FOV + (c::INTERIOR_RUN_FOV - c::RUN_FOV) * interior;
+            f + (c::CAB_FOV - f) * enc_blend
+        };
         let free_fov = walk_fov + (run_fov - walk_fov) * self.run + c::SPRINT_FOV_KICK * sprint;
-        let cull_at = c::BODY_CULL_DISTANCE.min(c::MIN_VISIBLE_DISTANCE);
-        let reveal_at = c::BODY_REVEAL_DISTANCE.min(c::MIN_VISIBLE_DISTANCE + 0.23);
+        let outdoor_cull = c::BODY_CULL_DISTANCE.min(c::MIN_VISIBLE_DISTANCE);
+        let outdoor_reveal = c::BODY_REVEAL_DISTANCE.min(c::MIN_VISIBLE_DISTANCE + 0.23);
+        let base_cull = outdoor_cull + (c::INTERIOR_BODY_CULL_DISTANCE - outdoor_cull) * interior;
+        let base_reveal = outdoor_reveal + (c::INTERIOR_BODY_REVEAL_DISTANCE - outdoor_reveal) * interior;
+        let cull_at = if active_enc.is_some() {
+            c::CAB_BODY_CULL_DISTANCE
+        } else {
+            base_cull + (c::CAB_BODY_CULL_DISTANCE - base_cull) * enc_blend
+        };
+        let reveal_at = if active_enc.is_some() {
+            c::CAB_BODY_REVEAL_DISTANCE
+        } else {
+            base_reveal + (c::CAB_BODY_REVEAL_DISTANCE - base_reveal) * enc_blend
+        };
         let bv = match self.body_visible {
             None => boom > cull_at,
             Some(true) if boom < cull_at => false,
@@ -1089,6 +1381,228 @@ mod tests {
             "boom should recover to ~{:.2} m, got {:.2} m",
             on_foot::INTERIOR_WALK_DISTANCE,
             pose.boom
+        );
+    }
+
+    #[test]
+    fn elevator_cab_enclosure_clamps_360_yaw_and_steep_pitch_strictly_inside_cab() {
+        // Simulates the Embarcadero glass hoistway (~2.4 x 2.4 m outer shaft) containing
+        // the moving 2.0 x 1.6 x 2.35 m passenger cab oriented along a diagonal Market St yaw.
+        struct OuterShaftProbe {
+            centre: DVec3,
+            yaw: f64,
+            half_shaft: f64,
+        }
+        impl CameraProbe for OuterShaftProbe {
+            fn probe(&mut self, origin: DVec3, direction: DVec3, max_distance: f64, radius: Option<f64>) -> Option<ProbeHit> {
+                let pad = radius.unwrap_or(0.0);
+                let (s, c) = self.yaw.sin_cos();
+                let d = origin - self.centre;
+                let (ox, oz) = (-c * d.x + s * d.z, s * d.x + c * d.z);
+                let (dx, dz) = (-c * direction.x + s * direction.z, s * direction.x + c * direction.z);
+                let lim = self.half_shaft - pad;
+                let mut best = f64::INFINITY;
+                for (o, v) in [(ox, dx), (oz, dz)] {
+                    if v > 1e-6 {
+                        let t = (lim - o) / v;
+                        if t >= 0.0 && t <= max_distance { best = best.min(t); }
+                    } else if v < -1e-6 {
+                        let t = (-lim - o) / v;
+                        if t >= 0.0 && t <= max_distance { best = best.min(t); }
+                    }
+                }
+                best.is_finite().then_some(ProbeHit { distance: best, soft: false })
+            }
+        }
+
+        let cab_yaw = 0.78;
+        let centre = DVec3::new(1986.7, -9.13, -1649.2);
+        let car = crate::lift::CarState { centre, yaw: cab_yaw, doors: 0.0, speed: 0.0 };
+        let enc = CameraEnclosure::lift_car(car);
+        let (x_lim, z_back, z_front, y_min, y_max) = enc.inner_bounds();
+
+        let mut cam = OnFootCamera::default();
+        let mut probe = OuterShaftProbe { centre, yaw: cab_yaw, half_shaft: 1.22 };
+
+        for yi in 0..24 {
+            let yaw = cab_yaw + (yi as f64) * std::f64::consts::TAU / 24.0;
+            // Level look across all 360 degrees: stays strictly inside cab & flicker-free 3rd-person.
+            let level = OnFootInput {
+                feet: centre + DVec3::Y * 0.02,
+                yaw,
+                pitch: 0.0,
+                shoulder_side: 1.0,
+                interior: true,
+                ceiling_y: Some(centre.y + enc.height),
+                enclosure: Some(enc),
+                delta: 1.0 / 60.0,
+                ..Default::default()
+            };
+            let mut pose = cam.update(&level, &mut probe);
+            for _ in 0..20 {
+                pose = cam.update(&level, &mut probe);
+            }
+            let lp = enc.to_local(pose.position);
+            assert!(lp.x.abs() <= x_lim + 1e-6, "yaw {yi}: clipped side wall lx={:.3} > {x_lim:.3}", lp.x);
+            assert!(lp.z >= z_back - 1e-6 && lp.z <= z_front + 1e-6, "yaw {yi}: clipped front/back wall lz={:.3} not in [{z_back:.3}, {z_front:.3}]", lp.z);
+            assert!(lp.y >= y_min - 1e-6 && lp.y <= y_max + 1e-6, "yaw {yi}: clipped floor/ceiling ly={:.3} not in [{y_min:.3}, {y_max:.3}]", lp.y);
+            assert_eq!(pose.swing, 0.0, "cab must never whip swing");
+            assert_eq!(pose.rise, 0.0, "cab must never trigger upward anti-crush rise");
+            assert_eq!(pose.whisker, 0.0, "cab must not jitter laterally with whisker");
+            assert!(pose.body_visible, "level 360 look in 2.0x1.6m cab should keep 3rd-person body visible (boom={:.3})", pose.boom);
+
+            // Steep pitch sweep (straight up to straight down): never clips floor, ceiling, or walls!
+            for &pitch in &[WALK_PITCH_MIN, -0.6, 0.45, WALK_PITCH_MAX] {
+                let pitched = OnFootInput { pitch, ..level };
+                let p = cam.update(&pitched, &mut probe);
+                let lp = enc.to_local(p.position);
+                assert!(lp.x.abs() <= x_lim + 1e-6, "yaw {yi} pitch {pitch}: clipped side wall lx={:.3}", lp.x);
+                assert!(lp.z >= z_back - 1e-6 && lp.z <= z_front + 1e-6, "yaw {yi} pitch {pitch}: clipped door/back lz={:.3}", lp.z);
+                assert!(lp.y >= y_min - 1e-6 && lp.y <= y_max + 1e-6, "yaw {yi} pitch {pitch}: clipped cab ceiling/floor ly={:.3}", lp.y);
+            }
+        }
+    }
+
+    #[test]
+    fn elevator_cab_tracks_vertical_acceleration_smoothly_and_transitions_doorway() {
+        struct OpenProbe;
+        impl CameraProbe for OpenProbe {
+            fn probe(&mut self, _o: DVec3, _d: DVec3, _m: f64, _r: Option<f64>) -> Option<ProbeHit> {
+                None
+            }
+        }
+        let mut cam = OnFootCamera::default();
+        let mut probe = OpenProbe;
+        let dt = 1.0 / 60.0;
+        let y0 = -14.39;
+        let y1 = -3.85;
+        let travel = crate::lift::Travel::new(y1 - y0, 1.8, 1.2);
+
+        // 1. Standing in lobby outside elevator doorway: normal interior 3rd-person boom.
+        let mut car = crate::lift::CarState { centre: DVec3::new(0.0, y0, 0.0), yaw: 0.0, doors: 1.0, speed: 0.0 };
+        let lobby_feet = DVec3::new(0.0, y0, eo_landmarks::access::CAR_DEPTH_M * 0.5 + eo_landmarks::access::CAR_SILL_M);
+        let mut pose = cam.update(
+            &OnFootInput {
+                feet: lobby_feet,
+                yaw: 0.0,
+                pitch: 0.0,
+                shoulder_side: 1.0,
+                interior: true,
+                ceiling_y: Some(y0 + 3.80),
+                enclosure: Some(CameraEnclosure::lift_car(car)),
+                delta: dt,
+                ..Default::default()
+            },
+            &mut probe,
+        );
+        assert!(pose.boom > 1.8, "lobby start should have full interior boom, got {:.2}", pose.boom);
+
+        // 2. Step smoothly into the cab through the open doorway (doors = 1.0) -> boom pulls in smoothly.
+        for k in 1..=84 {
+            let t = k as f64 / 84.0;
+            let feet = lobby_feet.lerp(DVec3::new(0.0, y0 + 0.02, 0.0), t);
+            pose = cam.update(
+                &OnFootInput {
+                    feet,
+                    yaw: 0.0,
+                    pitch: 0.0,
+                    shoulder_side: 1.0,
+                    interior: true,
+                    ceiling_y: Some(y0 + eo_landmarks::access::CAR_HEIGHT_M),
+                    enclosure: Some(CameraEnclosure::lift_car(car)),
+                    delta: dt,
+                    ..Default::default()
+                },
+                &mut probe,
+            );
+        }
+
+        // 3. Doors close and cab accelerates vertically across 10.54 m (BART -> Concourse).
+        car.doors = 0.0;
+        let total_steps = (travel.duration() / dt).ceil() as usize;
+        let mut prev_eye_y = pose.position.y;
+        let mut prev_feet_y = y0 + 0.02;
+        for step in 1..=total_steps {
+            let t = (step as f64 * dt).min(travel.duration());
+            let y = y0 + travel.at(t);
+            car.centre.y = y;
+            car.speed = travel.speed(t);
+            let enc = CameraEnclosure::lift_car(car);
+            let feet = DVec3::new(0.0, y + 0.02, 0.0);
+            pose = cam.update(
+                &OnFootInput {
+                    feet,
+                    yaw: 0.0,
+                    pitch: 0.0,
+                    shoulder_side: 1.0,
+                    interior: true,
+                    ceiling_y: Some(y + enc.height),
+                    enclosure: Some(enc),
+                    delta: dt,
+                    ..Default::default()
+                },
+                &mut probe,
+            );
+            let lp = enc.to_local(pose.position);
+            let (x_lim, z_back, z_front, y_min, y_max) = enc.inner_bounds();
+            assert!(lp.x.abs() <= x_lim + 1e-6 && lp.z >= z_back - 1e-6 && lp.z <= z_front + 1e-6 && lp.y >= y_min - 1e-6 && lp.y <= y_max + 1e-6, "step {step}: camera escaped moving cab: {lp:?}");
+            // Moving-frame vertical tracking: pivot tracks feet.y + PIVOT_HEIGHT with negligible lag & zero snap.
+            let pivot_err = ((pose.pivot.y - feet.y) - on_foot::PIVOT_HEIGHT).abs();
+            assert!(pivot_err < 0.015, "step {step}: vertical pivot lag/snap err={pivot_err:.4} m");
+            let eye_dy = (pose.position.y - prev_eye_y) - (feet.y - prev_feet_y);
+            assert!(eye_dy.abs() < 0.05, "step {step}: jerky relative vertical eye jump {eye_dy:.4} m");
+            prev_eye_y = pose.position.y;
+            prev_feet_y = feet.y;
+        }
+
+        // 4. Doors open and player steps out onto Concourse -> boom expands smoothly without snap.
+        car.doors = 1.0;
+        let exit_target = DVec3::new(0.0, y1, eo_landmarks::access::CAR_DEPTH_M * 0.5 + eo_landmarks::access::CAR_SILL_M);
+        let cab_boom = pose.boom;
+        for k in 1..=90 {
+            let t = (k as f64 / 72.0).clamp(0.0, 1.0);
+            let feet = DVec3::new(0.0, y1 + 0.02, 0.0).lerp(exit_target, t);
+            let next = cam.update(
+                &OnFootInput {
+                    feet,
+                    yaw: 0.0,
+                    pitch: 0.0,
+                    shoulder_side: 1.0,
+                    interior: true,
+                    ceiling_y: Some(y1 + 4.0),
+                    enclosure: (k <= 72).then(|| CameraEnclosure::lift_car(car)),
+                    delta: dt,
+                    ..Default::default()
+                },
+                &mut probe,
+            );
+            assert!((next.boom - pose.boom).abs() < 0.15, "exit step {k}: sudden boom jump {:.3} -> {:.3}", pose.boom, next.boom);
+            pose = next;
+        }
+        assert!(pose.boom > cab_boom + 0.5, "camera should smoothly expand back toward interior boom after exit (from {cab_boom:.2} to {:.2})", pose.boom);
+    }
+
+    #[test]
+    fn handover_never_clips_through_hard_wall() {
+        let mut cam = OnFootCamera::default();
+        let mut wall = FlatGround { y: 0.0, wall_z: Some(-0.75) };
+        cam.seed(DVec3::ZERO, 3.5);
+        let pose = cam.update(
+            &OnFootInput {
+                feet: DVec3::ZERO,
+                yaw: 0.0,
+                pitch: 0.0,
+                shoulder_side: 1.0,
+                interior: true,
+                delta: 1.0 / 60.0,
+                ..Default::default()
+            },
+            &mut wall,
+        );
+        assert!(
+            pose.position.z > -0.75 + on_foot::CLEARANCE - 0.02,
+            "seeded handover clipped past hard wall at z=-0.75: pos.z={:.3}",
+            pose.position.z
         );
     }
 }
