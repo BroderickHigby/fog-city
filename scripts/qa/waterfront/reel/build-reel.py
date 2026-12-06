@@ -49,7 +49,7 @@ fy=600 if mode=='wide' else 656
 g=(f"color=c=0x0d0a1e:s=1080x1920:r={FPS}[bg];[0:v]setsar=1,scale=1080:608:flags=lanczos[fg];[bg][fg]overlay=0:{fy}:shortest=1[v0];[v0][1:v]overlay=0:0,fps={FPS},format=yuv420p[v]")
 nend=round(ec['dur']*FPS)
 subprocess.run(['ffmpeg','-v','error','-y']+ein+['-filter_complex',g,'-map','[v]','-frames:v',str(nend),'-an','-c:v','libx264','-crf','14','-r',str(FPS),o],check=True)
-lst=f'{TMP}/list.txt'; open(lst,'w').write(''.join(f"file '{f}'\n" for f in files))
+lst=f'{TMP}/list.txt'; open(lst,'w').write(''.join(f"file '{os.path.abspath(f)}'\n" for f in files))
 au=plan['audio']
 subprocess.run(['ffmpeg','-v','error','-y','-f','concat','-safe','0','-i',lst,'-ss',str(au['in']),'-t',str(au['dur']),'-i',V4,
   '-map','0:v','-map','1:a','-c:v','libx264','-crf','17','-preset','slow','-profile:v','high','-pix_fmt','yuv420p','-movflags','+faststart',

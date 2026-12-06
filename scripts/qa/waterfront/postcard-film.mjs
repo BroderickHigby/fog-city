@@ -13,7 +13,7 @@
 //   ffmpeg -framerate 30 -i <out>/<id>/%04d.jpg -c:v libx264 -crf 14 -pix_fmt yuv420p <id>.mp4
 // The plan file (default postcard-film.json beside this script) lists the views to film, in order, with an
 // optional move per view: { "id": "...", "move": "push|pull|orbit-left|orbit-right|rise|slide-left|slide-right", "amount": 0.05 }.
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,7 +28,7 @@ export function poseAt(pose, move = 'push', amount = null, s = 0) {
   const dist = Math.hypot(dx, dy, dz) || 1;
   const flat = Math.hypot(dx, dz) || 1;
   const k = s - 0.5; // centred, so the plan's pose is the middle frame
-  const side = [dz / flat, 0, -dx / flat]; // right of the view direction, level
+  const side = [-dz / flat, 0, dx / flat]; // right of the view direction, level (looking north (-z): east, +x)
   const out = (e) => [e[0], e[1], e[2], tx, ty, tz, fov];
   switch (move) {
     case 'pull': return out([ex - dx * (amount ?? 0.05) * k, ey - dy * (amount ?? 0.05) * k, ez - dz * (amount ?? 0.05) * k]);
@@ -80,6 +80,7 @@ async function filmView(context, url, view, plan, opts, log) {
     // a few frames of the move before the first kept one, so motion blur and the wet-road mirror have a past
     for (const p of [moves[0], moves[0], moves[0]]) await page.evaluate(async (p) => { window.__postcard.move(p); window.__waterfront.tick(1 / 30); await window.__postcard.wait(2); }, p);
     const dir = path.join(opts.out, view.id);
+    await rm(dir, { recursive: true, force: true }); // (no frames left over from a longer earlier take)
     await mkdir(dir, { recursive: true });
     for (const [f, p] of moves.entries()) {
       await page.evaluate(async ([p, dt]) => { window.__postcard.move(p); window.__waterfront.tick(dt); await window.__postcard.wait(2); }, [p, 1 / opts.fps]);
