@@ -466,7 +466,7 @@ fn subway_segment(world: &World, frames: usize, aspect: f32, far: f32) -> Option
         return None;
     }
     let elev = &world.elevation;
-    let b = eo_landmarks::subway_deck::build(eo_landmarks::subway::station(crate::station::STATION).ok()?, eo_landmarks::subway::dimensions().ok()?, &|x, z| elev.sample(x, z).unwrap_or(0.0)).ok()?;
+    let b = eo_landmarks::subway_deck::build_on_terrain(eo_landmarks::subway::station(crate::station::STATION).ok()?, eo_landmarks::subway::dimensions().ok()?, &|x, z| elev.sample(x, z).unwrap_or(0.0)).ok()?;
     let ramp = b.ramps.iter().find(|r| r.upper == 0)?;
     let eye = |p: [f64; 3]| Vec3::new(p[0] as f32, p[1] as f32 + EYE_HEIGHT_M, p[2] as f32);
     let axis = {

@@ -473,14 +473,14 @@ fn station_headroom_meets_one_to_one_scale_and_bart_depth_holds() {
         let clear = b.ceiling_y[&lvl] - b.level_y[&lvl];
         assert!(clear >= min_clear, "level {lvl} clear headroom {clear:.3} m < ceilingClearMin ({min_clear:.3} m)");
     }
-    // Concourse keeps its full structural roof clearance (~4.70 m; art/app drop the coffered ceiling to 3.55 m),
-    // Muni (-2) keeps crisp 3.95..=4.10 m clear (4.05 m), and BART (-3) tightens to true 1:1 3.85..=4.05 m (3.95 m).
+    // Concourse keeps its full structural roof clearance (~4.68 m; art/app drop the coffered ceiling to 4.55 m),
+    // Muni (-2) and BART (-3) uncap to their full structural slab clearances (~4.38 m and ~4.36 m under 0.90 m `levelSlab`).
     let conc_clear = b.ceiling_y[&-1] - b.level_y[&-1];
     let muni_clear = b.ceiling_y[&-2] - b.level_y[&-2];
     let bart_clear = b.ceiling_y[&-3] - b.level_y[&-3];
     assert!(conc_clear >= 4.0, "concourse structural clear headroom {conc_clear:.3} m < 4.0 m");
-    assert!((3.95..=4.10).contains(&muni_clear), "Muni clear ceiling {muni_clear:.3} m outside 3.95..=4.10 m");
-    assert!((3.85..=4.05).contains(&bart_clear), "BART clear ceiling {bart_clear:.3} m outside 3.85..=4.05 m");
+    assert!((4.30..=4.70).contains(&muni_clear), "Muni clear ceiling {muni_clear:.3} m outside 4.30..=4.70 m");
+    assert!((4.30..=4.55).contains(&bart_clear), "BART clear ceiling {bart_clear:.3} m outside 4.30..=4.55 m");
     // BART platform depth below street stays faithful to the published 54 ft (16.46 m)
     let depths = s.level_depths(d.get("escalatorSlopeDeg").unwrap()).unwrap();
     let published = d.get("checkBartPlatformBelowStreet").unwrap();

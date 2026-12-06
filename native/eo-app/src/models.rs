@@ -483,7 +483,7 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
         r.look.sky.set_station(zone); // (`--subway-art`) the station's camera under the street
         if let Ok(dims) = eo_landmarks::subway::dimensions()
             && let Ok(st) = eo_landmarks::subway::station(crate::station::STATION)
-            && let Ok(b) = eo_landmarks::subway_deck::build(st, dims, &|x, z| world.elevation.sample(x, z).unwrap_or(0.0))
+            && let Ok(b) = eo_landmarks::subway_deck::build_on_terrain(st, dims, &|x, z| world.elevation.sample(x, z).unwrap_or(0.0))
         {
             let conc_y = b.level_y.get(&-1).copied().unwrap_or(b.datum_y - 5.8) as f32;
             let roof_y = b.ceiling_y.get(&-1).copied().unwrap_or(conc_y as f64 + 4.7) as f32;

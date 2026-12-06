@@ -81,6 +81,23 @@ const HEAD_MIN_M: f64 = 0.5;
 /// How far the moving escalator step treads sit below the landing comb plates, m (prevents coplanar
 /// Z-fighting with concourse tiles and lets steps tuck cleanly underneath the raised comb housings).
 const STEP_RECESS_M: f64 = 0.018;
+/// Longitudinal inset applied to each moving escalator step (`[s_k + inset, s_k + pitch - inset]`), m,
+/// giving rigid per-step `esc_move` (`eo-render/src/escalators.rs`) an unambiguous step index.
+const STEP_INSET_M: f64 = 0.0015;
+/// Deep vertical cleated riser drop below each moving escalator tread, m (overlaps cleanly past the next
+/// lower tread across `s_top` and `s_foot` bends so zero black gap opens at any animation phase).
+const STEP_RISER_DROP_M: f64 = 0.250;
+/// Solid street-side concrete/granite entry sill depth ahead of `s = 0` (`MOUTH_M`), m.
+const THRESHOLD_SILL_M: f64 = 0.18;
+/// Total outward reach of the beveled street entry threshold apron ahead of `s = 0`, m.
+pub const THRESHOLD_APRON_M: f64 = 1.05;
+/// Vertical drop across the beveled outer entry apron (tucks cleanly under cross-sloped brick walks), m.
+const THRESHOLD_BEVEL_DROP_M: f64 = 0.22;
+/// Full-depth vertical granite/concrete perimeter foundation skirt below street grade (seals cross-slopes,
+/// verge banks, and terrain cuts down past bare earth so zero grass strip or sky slit can ever peek through), m.
+const PERIMETER_SKIRT_M: f64 = 0.95;
+/// Width of the outer beveled granite perimeter curb apron outside the coping along the sides and curved end, m.
+const OUTER_APRON_W: f64 = 0.30;
 /// Extra concourse-side thickness added to the stairwell retaining walls so the 0.5 m concourse floor
 /// grid always tucks cleanly beneath the wall with zero side void gap.
 const WALL_CONC_EXTRA_M: f64 = 0.04;
@@ -92,7 +109,10 @@ const CUT_SECTIONS: usize = 6;
 const WALL: Rgb = [0.60, 0.55, 0.46];
 const WALL_DIRT: Rgb = [0.36, 0.33, 0.29];
 const FLOOR: Rgb = [0.46, 0.45, 0.43];
+const FLOOR_OUTER: Rgb = [0.56, 0.55, 0.52];
+const TACTILE: Rgb = [0.74, 0.67, 0.48];
 const GRANITE: Rgb = [0.62, 0.61, 0.58];
+const GRANITE_DARK: Rgb = [0.48, 0.47, 0.44];
 const STEEL: Rgb = [0.66, 0.67, 0.69];
 const STEEL_DARK: Rgb = [0.34, 0.35, 0.38];
 const ALU: Rgb = [0.36, 0.37, 0.39];
@@ -143,7 +163,13 @@ impl Well {
         let s_top = MOUTH_M + PLATE_M + flat;
         let s_foot = s_top + (top_y - floor_y) / tan;
         let s_end = s_foot + flat + PLATE_M;
-        Ok(Self { p, u, r: [-u[1], u[0]], top_y, floor_y, head_y: head_y.min(top_y - 1.0), half, open, s_top, s_foot, s_end, esc_w, tan, handrail: dims.get("stairHandrailHeight")?, clear: dims.get("ceilingClearLocalMin")?, clear_min: dims.get("ceilingClearMin")? })
+        let clear = dims.get("ceilingClearLocalMin")?;
+        let clear_min = dims.get("ceilingClearMin")?;
+        // Ensure the open sky stadium always runs far enough down the 30° incline that the portal head
+        // at `arc_s()` maintains at least `ceilingClearLocalMin` (8 ft 6 in) under `HEAD_MIN_M` slab cover.
+        let min_open = s_top + (clear + HEAD_MIN_M) / tan + half;
+        let open = open.max(min_open);
+        Ok(Self { p, u, r: [-u[1], u[0]], top_y, floor_y, head_y: head_y.min(top_y - 1.0), half, open, s_top, s_foot, s_end, esc_w, tan, handrail: dims.get("stairHandrailHeight")?, clear, clear_min })
     }
 
     /// The plan point `s` along the run and `x` to the right.
@@ -286,6 +312,21 @@ impl Well {
         self.draw_street(b, sy);
     }
 
+    /// Walkable street-entry threshold sill & gentle beveled approach apron (`s = -THRESHOLD_APRON_M..0.02`)
+    /// matching the rendered concrete/granite entry slab so walking from Market St red-brick sidewalks onto
+    /// the top landing & escalator comb plate is smooth and snag-free across every cross-slope.
+    pub(crate) fn walk_threshold(&self, b: &mut B) {
+        let h = self.half;
+        let s_sill = -THRESHOLD_SILL_M;
+        let s_apron = -THRESHOLD_APRON_M;
+        let y_top = self.top_y;
+        let y_low = self.top_y - THRESHOLD_BEVEL_DROP_M;
+        // Flush level entry sill overlapping 2 cm cleanly onto the top landing at s = 0
+        b.walk_quad(self.at(s_sill, -h, y_top), self.at(s_sill, h, y_top), self.at(0.02, h, y_top), self.at(0.02, -h, y_top));
+        // Gentle beveled concrete/granite approach apron tucking cleanly beneath adjacent sidewalk pavers
+        b.walk_quad(self.at(s_apron, -h, y_low), self.at(s_apron, h, y_low), self.at(s_sill, h, y_top), self.at(s_sill, -h, y_top));
+    }
+
     /// The escalator's belt (access.rs `Conveyor`): between its combs, at `speed` along the incline (negative:
     /// up the run, toward the street).
     pub fn conveyor(&self, speed: f64) -> Conveyor {
@@ -420,7 +461,7 @@ impl Well {
                 let tone = 0.90 + 0.12 * (hash % 1000) as f64 / 1000.0;
                 let wall = [WALL[0] * tone, WALL[1] * tone, WALL[2] * tone];
                 let open = (s0 + s1) * 0.5 < c;
-                let top = |s: f64| if open { sy(self.xz(s, x)) } else { self.head_at(s) };
+                let top = |s: f64| if open { sy(self.xz(s, x)) + 0.05 } else { self.head_at(s) };
                 let (b0, b1) = (self.flight_y(s0) - 0.25, self.flight_y(s1) - 0.25);
                 let (g0, g1) = (self.flight_y(s0) + 0.55, self.flight_y(s1) + 0.55);
                 let (t0, t1) = (top(s0), top(s1));
@@ -479,7 +520,7 @@ impl Well {
             let head_mid = (h0 + sy(q0)) * 0.5;
             let head_mid1 = (h1 + sy(q1)) * 0.5;
             Self::face(m, self.at(p0.0, p0.1, h0), self.at(p1.0, p1.1, h1), self.at(p1.0, p1.1, head_mid1), self.at(p0.0, p0.1, head_mid), [0.58, 0.54, 0.46], inward);
-            Self::face(m, self.at(p0.0, p0.1, head_mid), self.at(p1.0, p1.1, head_mid1), [q1[0], sy(q1), q1[1]], [q0[0], sy(q0), q0[1]], [0.68, 0.64, 0.55], inward);
+            Self::face(m, self.at(p0.0, p0.1, head_mid), self.at(p1.0, p1.1, head_mid1), [q1[0], sy(q1) + 0.05, q1[1]], [q0[0], sy(q0) + 0.05, q0[1]], [0.68, 0.64, 0.55], inward);
             // the head's soffit out to the side walls (the far end's corners), facing down: shaded concrete soffit
             let side = if 2 * k < ARC_SEGS { -h } else { h };
             let (y0, y1) = (h0 - 0.01, h1 - 0.01);
@@ -541,12 +582,12 @@ impl Well {
         // concourse tiles nor void cracks can ever show between or under the moving steps.
         {
             let m = b.mi("stainless");
-            self.floor_quad(m, MOUTH_M, self.s_top + 0.25, xs0 - 0.01, xs1 + 0.01, self.top_y - 0.16, ALU_DARK);
-            self.floor_quad(m, self.s_foot - 0.25, self.s_end + 0.02, xs0 - 0.01, xs1 + 0.01, self.floor_y - 0.16, ALU_DARK);
+            self.floor_quad(m, MOUTH_M, self.s_top + 0.25, xs0 - 0.01, xs1 + 0.01, self.top_y - 0.30, ALU_DARK);
+            self.floor_quad(m, self.s_foot - 0.25, self.s_end + 0.02, xs0 - 0.01, xs1 + 0.01, self.floor_y - 0.30, ALU_DARK);
         }
-        // Raised machined stainless access deck plates & comb housings at top and bottom landings (`y0 + 0.008`),
-        // with solid comb front lips dropping down to the recessed step trough so moving steps tuck cleanly
-        // underneath the comb plates with zero protrusion or Z-fighting.
+        // Flush-inset machined brushed stainless access deck plates & grooved comb housings at top and bottom
+        // landings (`y0 + 0.0038`), with dark mitered perimeter bezels, brushed deck ribs, and solid comb lips
+        // overhanging 25 mm above the recessed step trough so moving steps tuck cleanly underneath with zero gap.
         {
             let m = b.mi("stainless");
             for (s0, s1, y0, comb_s, comb_dir) in [
@@ -554,36 +595,40 @@ impl Well {
                 (self.s_end - PLATE_M, self.s_end, self.floor_y, self.s_end - PLATE_M, -1.0),
             ] {
                 let smid = (s0 + s1) * 0.5;
-                // Machined dark threshold trim frame & brushed stainless access deck plate cleanly above floor_y
-                self.floor_quad(m, s0 - 0.035, s1 + 0.02, xs0 - 0.018, xs1 + 0.018, y0 + 0.006, STEEL_DARK);
-                self.floor_quad(m, s0 + 0.008, s1 - 0.004, xs0 + 0.012, xs1 - 0.012, y0 + 0.0085, STEEL);
-                // Crisp flush center hatch split seam
-                self.floor_quad(m, smid - 0.005, smid + 0.005, xs0 + 0.012, xs1 - 0.012, y0 + 0.0092, STEEL_DARK);
-                // Solid vertical comb-plate front lip & outer threshold apron closing the 8 mm transition cleanly
-                Self::face(m, self.at(comb_s, xs0 - 0.018, y0 - STEP_RECESS_M + 0.002), self.at(comb_s, xs1 + 0.018, y0 - STEP_RECESS_M + 0.002), self.at(comb_s, xs1 + 0.018, y0 + 0.010), self.at(comb_s, xs0 - 0.018, y0 + 0.010), STEEL_DARK, self.dir(comb_dir, 0.0, 0.0));
-                let outer_s = if comb_dir > 0.0 { s0 - 0.035 } else { s1 + 0.02 };
-                Self::face(m, self.at(outer_s, xs0 - 0.018, y0 - 0.004), self.at(outer_s, xs1 + 0.018, y0 - 0.004), self.at(outer_s, xs1 + 0.018, y0 + 0.006), self.at(outer_s, xs0 - 0.018, y0 + 0.006), STEEL_DARK, self.dir(-comb_dir, 0.0, 0.0));
+                let (frame_s0, frame_s1) = if comb_dir > 0.0 { (s0 - 0.032, s1 + 0.025) } else { (s0 - 0.025, s1 + 0.032) };
+                let comb_edge = comb_s + comb_dir * 0.025;
+                // Crisp dark mitered perimeter frame & brushed stainless access cover plate flush with landing
+                self.floor_quad(m, frame_s0, frame_s1, xs0 - 0.020, xs1 + 0.020, y0 + 0.0022, STEEL_DARK);
+                self.floor_quad(m, s0 + 0.008, s1 - 0.006, xs0 + 0.012, xs1 - 0.012, y0 + 0.0038, STEEL);
+                // Crisp center hatch split seam & subtle machined anti-slip stainless deck ribs
+                self.floor_quad(m, smid - 0.005, smid + 0.005, xs0 + 0.012, xs1 - 0.012, y0 + 0.0044, STEEL_DARK);
+                for rib in 1..6 {
+                    let rx = xs0 + 0.06 + (xs1 - xs0 - 0.12) * rib as f64 / 6.0;
+                    self.floor_quad(m, s0 + 0.025, s1 - 0.085, rx - 0.004, rx + 0.004, y0 + 0.0043, STEEL_DARK);
+                }
+                // Solid vertical comb-plate front lip & outer threshold bevel closing the 3.8 mm transition cleanly
+                Self::face(m, self.at(comb_edge, xs0 - 0.020, y0 - STEP_RECESS_M + 0.003), self.at(comb_edge, xs1 + 0.020, y0 - STEP_RECESS_M + 0.003), self.at(comb_edge, xs1 + 0.020, y0 + 0.0055), self.at(comb_edge, xs0 - 0.020, y0 + 0.0055), STEEL_DARK, self.dir(comb_dir, 0.0, 0.0));
+                let outer_s = if comb_dir > 0.0 { frame_s0 } else { frame_s1 };
+                Self::face(m, self.at(outer_s, xs0 - 0.020, y0 - 0.004), self.at(outer_s, xs1 + 0.020, y0 - 0.004), self.at(outer_s, xs1 + 0.020, y0 + 0.0022), self.at(outer_s, xs0 - 0.020, y0 + 0.0022), STEEL_DARK, self.dir(-comb_dir, 0.0, 0.0));
             }
         }
         {
             let m = b.mi("paint");
-            self.floor_quad(m, MOUTH_M + PLATE_M - 0.075, MOUTH_M + PLATE_M, xs0, xs1, self.top_y + 0.0115, YELLOW);
-            self.floor_quad(m, self.s_end - PLATE_M, self.s_end - PLATE_M + 0.075, xs0, xs1, self.floor_y + 0.0115, YELLOW);
+            self.floor_quad(m, MOUTH_M + PLATE_M - 0.070, MOUTH_M + PLATE_M + 0.025, xs0, xs1, self.top_y + 0.0052, YELLOW);
+            self.floor_quad(m, self.s_end - PLATE_M - 0.025, self.s_end - PLATE_M + 0.070, xs0, xs1, self.floor_y + 0.0052, YELLOW);
         }
-        // the steps, one pitch apart along the run from the top comb to one hidden reserve pitch under the
-        // bottom comb plate (street escalators run UP with negative speed, so `esc_move` shifts steps by
-        // `(-pitch, 0]`, emerging smoothly from under the bottom comb housing and tucking cleanly beneath
-        // the top comb housing at `STEP_RECESS_M` below the raised plates). One part ("esc-steps"), which
-        // the city's vertex shader runs along the belt (`conveyor`; eo-render escalators.rs).
+        // Pitch-locked moving steps anchored to `s_top` from one reserve pitch behind `s0` through one reserve
+        // pitch past `s1`, each inset by `STEP_INSET_M` (1.5 mm) with a deep `STEP_RISER_DROP_M` (0.25 m) cleated
+        // riser so rigid per-step `esc_move` keeps every tread dead-horizontal with zero black tear across bends.
         let c = self.conveyor(0.0);
-        let (a, z) = (c.s0, c.s1 + c.pitch);
-        let n = ((z - a) / c.pitch).ceil() as usize;
+        let k_min = ((c.s0 - c.s_top) / c.pitch + 1e-6).floor() as i32 - 1;
+        let k_max = ((c.s1 - c.s_top) / c.pitch - 1e-6).floor() as i32 + 1;
         let m = b.mi("esc-steps");
-        for k in 0..n {
-            let (s0, s1) = (a + k as f64 * c.pitch, a + (k + 1) as f64 * c.pitch);
-            let y = c.y_at(s0) - STEP_RECESS_M;
-            // under the nose down to the path, or a riser's height on the landings (hidden by the next tread there)
-            let low = (c.y_at(s1) - STEP_RECESS_M).min(y - c.pitch * c.tan);
+        for k in k_min..=k_max {
+            let s_nose = c.s_top + k as f64 * c.pitch;
+            let (s0, s1) = (s_nose + STEP_INSET_M, s_nose + c.pitch - STEP_INSET_M);
+            let y = c.y_at(s_nose) - STEP_RECESS_M;
+            let low = (c.y_at(s_nose + c.pitch) - STEP_RECESS_M).min(y - STEP_RISER_DROP_M);
             self.floor_quad(m, s0, s1, xs0 + 0.005, xs1 - 0.005, y, ALU);
             self.floor_quad(m, s1 - 0.035, s1, xs0 + 0.005, xs1 - 0.005, y + 0.003, YELLOW);
             self.floor_quad(m, s0, s1 - 0.035, xs0 + 0.005, xs0 + 0.04, y + 0.003, YELLOW);
@@ -640,15 +685,27 @@ impl Well {
                         }
                     }
                     let am = (a0 + a1) * 0.5;
-                    Self::face(sm, pt(a0, x_in), pt(a1, x_in), pt(a1, x_out), pt(a0, x_out), STEEL_DARK, self.dir(dir * am.sin(), 0.0, am.cos()));
+                    Self::face(sm, pt(a0, x_in), pt(a1, x_in), pt(a1, x_out), pt(a0, x_out), STEEL, self.dir(dir * am.sin(), 0.0, am.cos()));
                 }
-                // the newel's foot down to the landing (seated cleanly into the concrete slab)
+                // the newel's foot down to the landing (seated cleanly into the concrete slab / floor plate)
                 let low = pt(PI, x_in);
                 for x in [x_in, x_out] {
                     Self::face(sm, self.at(sc, x, y0 - 0.02), self.at(sc + dir * NEWEL_R, x, y0 - 0.02), self.at(sc + dir * NEWEL_R, x, low[1]), self.at(sc, x, low[1]), STEEL_DARK, normal(x));
                 }
+                // Front lower brushed-stainless plinth closing the curved bullnose cleanly down to the access deck
+                Self::face(sm, self.at(sc + dir * NEWEL_R, x_in, y0 - 0.02), self.at(sc + dir * NEWEL_R, x_out, y0 - 0.02), self.at(sc + dir * NEWEL_R, x_out, low[1]), self.at(sc + dir * NEWEL_R, x_in, low[1]), STEEL_DARK, self.dir(dir, 0.0, 0.0));
             }
-            // continuous smooth black rubber handrail in `rubber` material along top runs AND 28-segment newel loops
+            // Continuous safety-yellow skirt-brush deflector strip along the lower inner balustrade kick skirt
+            {
+                let pm = b.mi("paint");
+                let bx = x_in + k * 0.004;
+                for w in prof.windows(2) {
+                    let (s0, s1) = (w[0], w[1]);
+                    Self::face(pm, self.at(s0, bx, self.flight_y(s0) + 0.045), self.at(s1, bx, self.flight_y(s1) + 0.045), self.at(s1, bx, self.flight_y(s1) + 0.068), self.at(s0, bx, self.flight_y(s0) + 0.068), YELLOW, normal(x_in));
+                }
+            }
+            // continuous smooth black rubber handrail in `rubber` material along top runs, 28-segment newel loops,
+            // and recessed lower elastomeric handrail-entry finger-guard cuffs
             let rm = b.mi("rubber");
             for (sc, dir, y0) in [(top_newel, -1.0, self.top_y), (bot_newel, 1.0, self.floor_y)] {
                 let yc = y0 + BALUSTRADE_H - NEWEL_R;
@@ -660,6 +717,14 @@ impl Well {
                     let a1 = (PI * (i + 1) as f64 / segs as f64 + 0.015).min(PI);
                     rm.beam(hpt(a0), hpt(a1), 0.088, 0.062, RUBBER);
                 }
+                // Elastomeric handrail-entry finger-guard cuff tucking cleanly into the lower stainless newel
+                rm.beam(
+                    self.at(sc + dir * (NEWEL_R + 0.01), xm, yc - r_hr),
+                    self.at(sc + dir * (NEWEL_R - 0.14), xm, yc - r_hr),
+                    0.115,
+                    0.095,
+                    RUBBER,
+                );
             }
             for w in prof.windows(2) {
                 rm.beam(self.at(w[0], xm, hand(w[0]) + 0.032), self.at(w[1], xm, hand(w[1]) + 0.032), 0.088, 0.062, RUBBER);
@@ -684,6 +749,8 @@ impl Well {
             self.floor_quad(b.mi("paint"), s1 - 0.05, s1, xa, xb, y + 0.003, YELLOW);
         }
         self.floor_quad(b.mi("paint"), self.s_top - 0.05, self.s_top, xa, xb, self.top_y + 0.003, YELLOW);
+        // Subtle ADA detectable-warning tactile concrete band on the stair top landing before the yellow nosing
+        self.floor_quad(b.mi("well-floor"), self.s_top - 0.66, self.s_top - 0.06, xa + 0.04, xb - 0.04, self.top_y + 0.0022, TACTILE);
         let fl = b.mi("well-floor");
         self.floor_quad(fl, self.s_foot, self.s_end + 0.02, xa, xb, self.floor_y + 0.006, FLOOR);
         Self::face(fl, self.at(self.s_end + 0.02, xa, self.floor_y - 0.004), self.at(self.s_end + 0.02, xb, self.floor_y - 0.004), self.at(self.s_end + 0.02, xb, self.floor_y + 0.006), self.at(self.s_end + 0.02, xa, self.floor_y + 0.006), FLOOR, self.dir(1.0, 0.0, 0.0));
@@ -715,10 +782,10 @@ impl Well {
         }
     }
 
-    /// The railing's path at the coping's middle: from `s0` along the left side, round the far end, back along
-    /// the right side (plan points).
-    fn rail_path(&self, s0: f64) -> Vec<[f64; 2]> {
-        let (rad, c) = (self.half - 0.05 + COPING_W * 0.5, self.arc_s());
+    /// A stadium path around the well at radial offset `rad` from the centerline (`s0` down left, round far
+    /// semicircle, back up right), in plan coordinates.
+    fn perimeter_path(&self, s0: f64, rad: f64) -> Vec<[f64; 2]> {
+        let c = self.arc_s();
         let mut v = vec![];
         let n = ((c - s0) / 1.0).ceil().max(1.0) as usize;
         for k in 0..=n {
@@ -734,17 +801,106 @@ impl Well {
         v
     }
 
+    /// The railing's path at the coping's middle: from `s0` along the left side, round the far end, back along
+    /// the right side (plan points).
+    fn rail_path(&self, s0: f64) -> Vec<[f64; 2]> {
+        self.perimeter_path(s0, self.half - 0.05 + COPING_W * 0.5)
+    }
+
     fn draw_street(&self, b: &mut B, sy: &dyn Fn([f64; 2]) -> f64) {
         let y = |q: [f64; 2]| sy(q);
-        // the granite coping round the sides and the far end
-        let path = self.rail_path(0.0);
+        // 1. Solid flush granite/concrete entry threshold sill & gently beveled approach apron ahead of `s = 0`
+        // plus a full-depth vertical foundation skirt down past bare earth so Market St red-brick sidewalks meet
+        // every entrance tightly with ZERO grass strip and ZERO white triangular sky slit across all cross-slopes.
+        let outer_w = self.half - 0.05 + COPING_W;
+        let rad_mid = self.half - 0.05 + COPING_W * 0.5;
+        let rad_skirt = self.half + (WALL_M + 0.14) * 0.5;
+        let skirt_w = (WALL_M + 0.14).max(0.32);
         {
             let m = b.m("granite");
+            let s_sill = -THRESHOLD_SILL_M;
+            let s_apron = -THRESHOLD_APRON_M;
+            let y_top = self.top_y;
+            let y_low = self.top_y - THRESHOLD_BEVEL_DROP_M;
+            let y_bot = self.top_y - PERIMETER_SKIRT_M;
+            // Level granite/concrete entry sill meeting the top landing at s = 0 cleanly (zero coplanar overlap)
+            self.floor_quad(m, s_sill, 0.0, -outer_w, outer_w, y_top, FLOOR_OUTER);
+            // Gently beveled approach apron extending outward under adjacent brick pavers
+            Self::face(
+                m,
+                self.at(s_apron, -outer_w, y_low),
+                self.at(s_apron, outer_w, y_low),
+                self.at(s_sill, outer_w, y_top),
+                self.at(s_sill, -outer_w, y_top),
+                FLOOR_OUTER,
+                [0.0, 1.0, 0.0],
+            );
+            // Solid full-depth front apron foundation skirt closing the leading edge down past bare earth
+            Self::face(
+                m,
+                self.at(s_apron, -outer_w, y_bot),
+                self.at(s_apron, outer_w, y_bot),
+                self.at(s_apron, outer_w, y_low),
+                self.at(s_apron, -outer_w, y_low),
+                GRANITE_DARK,
+                self.dir(-1.0, 0.0, 0.0),
+            );
+            // Mitered front-outer granite corner bevels + vertical foundation skirts seamlessly tying the
+            // entry apron into both outer perimeter curb aprons at s = s_sill with zero open seam
+            let apron_outer_rad = outer_w + OUTER_APRON_W;
+            for side in [-1.0, 1.0] {
+                let x_in = side * outer_w;
+                let x_out = side * apron_outer_rad;
+                let q_sill_out = self.xz(s_sill, x_out);
+                let y_sill_out_low = y(q_sill_out) - THRESHOLD_BEVEL_DROP_M;
+                let y_sill_out_bot = y(q_sill_out) - PERIMETER_SKIRT_M;
+                let diag_out = self.dir(-OUTER_APRON_W, side * (s_sill - s_apron), 0.0);
+                Self::tri_face(
+                    m,
+                    self.at(s_sill, x_in, y_top),
+                    self.at(s_apron, x_in, y_low),
+                    [q_sill_out[0], y_sill_out_low, q_sill_out[1]],
+                    GRANITE,
+                    [0.0, 1.0, 0.0],
+                );
+                Self::face(
+                    m,
+                    self.at(s_apron, x_in, y_bot),
+                    [q_sill_out[0], y_sill_out_bot, q_sill_out[1]],
+                    [q_sill_out[0], y_sill_out_low, q_sill_out[1]],
+                    self.at(s_apron, x_in, y_low),
+                    GRANITE_DARK,
+                    diag_out,
+                );
+            }
+            // 2. Pale-grey granite perimeter coping proud `+COPING_H` above street grade, seated on a solid
+            // full-depth outer foundation plinth (strictly outside the clear stairwell width!) plus an outer
+            // beveled granite curb apron sealing the brick cut seam around both sides and the curved far end.
+            let path = self.rail_path(s_sill);
             for w in path.windows(2) {
                 let (a, c) = (w[0], w[1]);
                 let (ya, yc) = (y(a), y(c));
-                let mid = (COPING_H - 0.05) * 0.5;
-                m.beam([a[0], ya + mid, a[1]], [c[0], yc + mid, c[1]], COPING_W, COPING_H + 0.05, GRANITE);
+                let mid = (COPING_H - 0.06) * 0.5;
+                m.beam([a[0], ya + mid, a[1]], [c[0], yc + mid, c[1]], COPING_W, COPING_H + 0.06, GRANITE);
+            }
+            let skirt_path = self.perimeter_path(s_sill, rad_skirt);
+            for w in skirt_path.windows(2) {
+                let (a, c) = (w[0], w[1]);
+                let (ya, yc) = (y(a), y(c));
+                let mid = (0.02 - PERIMETER_SKIRT_M) * 0.5;
+                m.beam([a[0], ya + mid, a[1]], [c[0], yc + mid, c[1]], skirt_w, PERIMETER_SKIRT_M + 0.02, GRANITE_DARK);
+            }
+            let inner_apron = self.perimeter_path(s_sill, outer_w - 0.02);
+            let outer_apron = self.perimeter_path(s_sill, outer_w + OUTER_APRON_W);
+            for i in 0..inner_apron.len().saturating_sub(1) {
+                let (i0, i1) = (inner_apron[i], inner_apron[i + 1]);
+                let (o0, o1) = (outer_apron[i], outer_apron[i + 1]);
+                let (yi0, yi1) = (y(i0) - 0.005, y(i1) - 0.005);
+                let (yo0, yo1) = (y(o0) - THRESHOLD_BEVEL_DROP_M, y(o1) - THRESHOLD_BEVEL_DROP_M);
+                let (yb0, yb1) = (y(o0) - PERIMETER_SKIRT_M, y(o1) - PERIMETER_SKIRT_M);
+                Self::face(m, [i0[0], yi0, i0[1]], [i1[0], yi1, i1[1]], [o1[0], yo1, o1[1]], [o0[0], yo0, o0[1]], GRANITE, [0.0, 1.0, 0.0]);
+                let out_n = [(o0[0] + o1[0]) * 0.5 - (i0[0] + i1[0]) * 0.5, 0.0, (o0[1] + o1[1]) * 0.5 - (i0[1] + i1[1]) * 0.5];
+                Self::face(m, [o0[0], yb0, o0[1]], [o1[0], yb1, o1[1]], [o1[0], yo1, o1[1]], [o0[0], yo0, o0[1]], GRANITE_DARK, out_n);
             }
         }
         // the railing on it: top and bottom rails, posts every RAIL_POST_M, bars between (the gates' stretch at
@@ -771,11 +927,10 @@ impl Well {
         }
         // stainless at the open end: the corner posts, the gates folded back along the railing, the divider's post
         let sm = b.m("stainless");
-        let rad = self.half - 0.05 + COPING_W * 0.5;
         for side in [-1.0, 1.0] {
-            let c = self.xz(0.12, side * rad);
-            sm.beam([c[0], y(c), c[1]], [c[0], y(c) + 1.3, c[1]], 0.2, 0.2, STEEL);
-            let (g0, g1) = (self.xz(0.25, side * rad), self.xz(GATE_M, side * rad));
+            let c = self.xz(0.12, side * rad_mid);
+            sm.beam([c[0], y(c) - 0.04, c[1]], [c[0], y(c) + 1.3, c[1]], 0.2, 0.2, STEEL);
+            let (g0, g1) = (self.xz(0.25, side * rad_mid), self.xz(GATE_M, side * rad_mid));
             let (y0, y1) = (y(g0) + COPING_H + 0.05, y(g0) + 1.18);
             sm.beam([g0[0], y1, g0[1]], [g1[0], y1, g1[1]], 0.04, 0.05, STEEL);
             sm.beam([g0[0], y0, g0[1]], [g1[0], y0, g1[1]], 0.04, 0.05, STEEL);
@@ -787,9 +942,9 @@ impl Well {
             }
         }
         let dp = self.xz(0.3, self.divider_x());
-        let yd = y(dp);
-        // Stepped brushed stainless divider bollard with dark recessed collar, beveled cap, and anchor base plate
-        sm.beam([dp[0], yd, dp[1]], [dp[0], yd + 0.024, dp[1]], 0.22, 0.22, STEEL_DARK);
+        let yd = self.top_y;
+        // Stepped brushed stainless divider bollard anchored directly onto the concrete landing slab
+        sm.beam([dp[0], yd - 0.04, dp[1]], [dp[0], yd + 0.024, dp[1]], 0.22, 0.22, STEEL_DARK);
         sm.beam([dp[0], yd + 0.024, dp[1]], [dp[0], yd + 0.94, dp[1]], 0.115, 0.115, STEEL);
         sm.beam([dp[0], yd + 0.94, dp[1]], [dp[0], yd + 0.975, dp[1]], 0.102, 0.102, STEEL_DARK);
         sm.beam([dp[0], yd + 0.975, dp[1]], [dp[0], yd + 1.045, dp[1]], 0.115, 0.115, STEEL);

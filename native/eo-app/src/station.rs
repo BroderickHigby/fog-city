@@ -50,7 +50,7 @@ const CELL_M: f32 = 16.0;
 pub const STATION_EXPOSURE: f64 = 0.870_550_563; // 2^-0.2
 
 /// Concourse dropped coffered ceiling height above concourse floor (matches build_embarcadero.py DROPPED_CONCOURSE).
-const DROPPED_CONCOURSE_M: f64 = 3.55;
+const DROPPED_CONCOURSE_M: f64 = 4.55;
 /// Plan margin around street stairwell openings included in `StationZone` (m) for smooth descent exposure.
 const OPENING_ZONE_MARGIN_M: f32 = 1.0;
 
@@ -369,7 +369,7 @@ fn build_layout(
 ) -> Result<(String, f64, eo_render::station::StationLayout, Option<([f32; 2], [f32; 2])>)> {
     let dims = eo_landmarks::subway::dimensions()?;
     let s = eo_landmarks::subway::station(STATION)?;
-    let b = eo_landmarks::subway_deck::build(s, dims, height_at)?;
+    let b = eo_landmarks::subway_deck::build_on_terrain(s, dims, height_at)?;
     // the box's axis (the deck's view looks down it): x east, z south
     let h = b.deck.view.heading_deg.to_radians();
     let axis = [h.sin() as f32, -h.cos() as f32];
@@ -415,8 +415,8 @@ fn build_layout(
     let y_muni = lvl(-2, y_conc - 5.28);
     let y_bart = lvl(-3, y_muni - 5.26);
     let c_conc = b.ceiling_y.get(&-1).map_or(y_conc + DROPPED_CONCOURSE_M as f32, |&c| c.min(y_conc as f64 + DROPPED_CONCOURSE_M) as f32);
-    let c_muni = b.ceiling_y.get(&-2).map_or(y_muni + 4.3, |&c| c as f32);
-    let c_bart = b.ceiling_y.get(&-3).map_or(y_bart + 3.3, |&c| c as f32);
+    let c_muni = b.ceiling_y.get(&-2).map_or(y_muni + 4.65, |&c| c as f32);
+    let c_bart = b.ceiling_y.get(&-3).map_or(y_bart + 4.45, |&c| c as f32);
     let tb_muni = b.trackbed_y.get(&-2).map_or(y_muni - 1.06, |&y| y as f32);
     let tb_bart = b.trackbed_y.get(&-3).map_or(y_bart - 1.19, |&y| y as f32);
     let layout = eo_render::station::StationLayout {
@@ -965,9 +965,9 @@ mod tests {
         assert!(wgsl.contains("const ST_TRACKBED_Y: vec2<f32> ="), "dynamic trackbed heights emitted");
         assert!(!wgsl.contains("-4.809") && !wgsl.contains("-11.413") && !wgsl.contains("-17.986"), "stale 1.25x heights must not appear");
         let (_, _, lay, openings) = build_layout(&|x, z| elevation.sample(x, z).unwrap_or(0.0)).expect("build_layout");
-        assert!(lay.level_y[0] > -4.5 && lay.level_y[0] < -3.4, "concourse floor 1:1 y: {}", lay.level_y[0]);
-        assert!(lay.level_y[1] > -9.8 && lay.level_y[1] < -8.6, "muni floor 1:1 y: {}", lay.level_y[1]);
-        assert!(lay.level_y[2] > -15.1 && lay.level_y[2] < -13.8, "bart floor 1:1 y: {}", lay.level_y[2]);
+        assert!(lay.level_y[0] > -3.8 && lay.level_y[0] < -2.6, "concourse floor 1:1 y: {}", lay.level_y[0]);
+        assert!(lay.level_y[1] > -9.1 && lay.level_y[1] < -7.9, "muni floor 1:1 y: {}", lay.level_y[1]);
+        assert!(lay.level_y[2] > -14.4 && lay.level_y[2] < -13.1, "bart floor 1:1 y: {}", lay.level_y[2]);
         assert!(lay.half_w[0] > 8.0 && lay.half_w[0] < 18.0, "concourse half-width: {}", lay.half_w[0]);
         assert!(lay.half_w[1] > 5.0 && lay.half_w[1] < 12.0, "platform half-width: {}", lay.half_w[1]);
         if let Some((o_lo, o_hi)) = openings {

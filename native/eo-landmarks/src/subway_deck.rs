@@ -102,10 +102,11 @@ const FARE_BARRIER_H_M: f64 = 1.85;
 const TVM_WIDTH_M: f64 = 0.86;
 const TVM_DEPTH_M: f64 = 0.62;
 const TVM_PITCH_M: f64 = 1.02;
-/// Architectural clear ceiling caps on platform levels (m): keeps human scale 1:1 while preserving all
+/// Architectural clear ceiling caps on platform levels (m): matches real Embarcadero 1:1 architectural
+/// heights (real ~4.68 m Muni structural soffit, ~4.45 m BART platform ceiling) while preserving all
 /// derived `level_y` depths (`checkBartPlatformBelowStreet`), Muni catenary clearances, and `ceilingClearMin`.
-const MUNI_CEILING_CLEAR_M: f64 = 4.05;
-const BART_CEILING_CLEAR_M: f64 = 3.95;
+const MUNI_CEILING_CLEAR_M: f64 = 4.65;
+const BART_CEILING_CLEAR_M: f64 = 4.45;
 /// Double-sided platform island bench dimensions and placement clearances, m (true 1:1 seating scale).
 const BENCH_LEN_U_M: f64 = 2.46;
 const BENCH_LEN_V_M: f64 = 1.12;
@@ -719,6 +720,32 @@ fn enclosed_holes(g: &Grid, in_box: &[bool], mapped: &[bool], min_cells: usize) 
     l.iter().map(|&k| k > 0 && !open[k as usize] && size[k as usize] >= min_cells).collect()
 }
 
+/// Drawn sidewalk datum above bare-earth LiDAR elevation (`LandmarksJs::default_road_lift_m` +
+/// SF standard 6-inch curb height + downtown commercial sidewalk cross-slope rise, read from the
+/// California street-standards table so street stairwells sit flush with Market Street's drawn
+/// red-brick footways rather than sunken underneath them).
+pub fn street_footway_lift_m() -> Result<f64> {
+    static LIFT: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    if let Some(&v) = LIFT.get() {
+        return Ok(v);
+    }
+    let ca = eo_data::CaStandards::bundled()?;
+    let road_lift = crate::LandmarksJs::get().default_road_lift_m;
+    let curb = ca.metric("curb-height-sf-standard")?;
+    let walk_w = ca.metric_key("sidewalk-width-sf-commercial-throughway", "recommended")?;
+    let cross_slope = ca.metric_key("sidewalk-cross-slope-sf", "constructedMax")?;
+    let lift = road_lift + curb + walk_w * cross_slope;
+    let _ = LIFT.set(lift);
+    Ok(lift)
+}
+
+/// Build the station's walkable blockout over a bare-earth terrain height sampler (`elevation.sample`),
+/// lifting the street datum by [`street_footway_lift_m`] onto the drawn Market Street sidewalk surface.
+pub fn build_on_terrain(station: &Station, dims: &Dimensions, terrain_y: &dyn Fn(f64, f64) -> f64) -> Result<StationBuild> {
+    let lift = street_footway_lift_m()?;
+    build(station, dims, &|x, z| terrain_y(x, z) + lift)
+}
+
 /// Build the station's walkable blockout over the drawn street (`street_y(x, z)`, game metres, on the scaled plan).
 pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -> f64) -> Result<StationBuild> {
     let k = eo_data::groundscale::scale();
@@ -1218,7 +1245,7 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
             }
         }
         // the ceiling: the roof over the concourse, or the architectural ceiling under the level above
-        // (capped to 4.05 m clear on Muni -2 and 3.95 m clear on BART -3 for true 1:1 human station scale).
+        // (capped to 4.65 m clear on Muni -2 and 4.45 m clear on BART -3 matching real Embarcadero 1:1 scale).
         let ceiling = ceiling_for(idx);
         ensure!(ceiling >= y + dims.get("ceilingClearMin")? * 0.999, "{}: level {l} keeps {:.2} m clear, under ceilingClearMin", station.name, ceiling - y);
         // open under the level above's wells and voids
@@ -1402,6 +1429,7 @@ pub fn build(station: &Station, dims: &Dimensions, street_y: &dyn Fn(f64, f64) -
     let sy = |p: [f64; 2]| street_y(p[0], p[1]);
     for (w, r) in wells.iter().zip(ramps.iter().filter(|r| r.upper == 0)) {
         w.draw(if art { &mut street } else { &mut b }, &sy);
+        w.walk_threshold(&mut b);
         w.guard(&mut b, &sy, GUARD_M);
         let a = w.p;
         let entrance = station.entrances.iter().filter(|e| e.levels == vec![0.0]).min_by(|e1, e2| (e1.x * k - a[0]).hypot(e1.z * k - a[1]).total_cmp(&(e2.x * k - a[0]).hypot(e2.z * k - a[1]))).map(|e| e.reference.clone()).unwrap_or_default();

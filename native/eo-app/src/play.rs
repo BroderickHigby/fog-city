@@ -1447,7 +1447,7 @@ fn collision_world(
 pub(crate) fn embarcadero_spawn(elevation: &eo_data::ElevationGrid) -> Result<(DVec3, f64)> {
     let dims = eo_landmarks::subway::dimensions()?;
     let station = eo_landmarks::subway::station(crate::station::STATION)?;
-    let built = eo_landmarks::subway_deck::build(station, dims, &|x, z| elevation.sample(x, z).unwrap_or(0.0))?;
+    let built = eo_landmarks::subway_deck::build_on_terrain(station, dims, &|x, z| elevation.sample(x, z).unwrap_or(0.0))?;
     let (eye, _) = built.deck.deck_camera;
     let well = built
         .wells

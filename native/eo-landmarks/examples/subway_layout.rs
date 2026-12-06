@@ -8,7 +8,7 @@ fn main() -> anyhow::Result<()> {
     let elevation = eo_data::ElevationGrid::load(&paths)?;
     let dims = eo_landmarks::subway::dimensions()?;
     let s = eo_landmarks::subway::station("Embarcadero")?;
-    let b = eo_landmarks::subway_deck::build(s, dims, &|x, z| elevation.sample(x, z).unwrap_or(0.0))?;
+    let b = eo_landmarks::subway_deck::build_on_terrain(s, dims, &|x, z| elevation.sample(x, z).unwrap_or(0.0))?;
     print!("{}", b.layout_json());
     Ok(())
 }

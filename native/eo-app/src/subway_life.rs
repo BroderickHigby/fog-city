@@ -149,7 +149,8 @@ pub fn init_capture_layout(elevation: &ElevationGrid) {
     if lock.read().is_ok_and(|g| g.is_some()) {
         return;
     }
-    if let Ok(roster) = build_embarcadero_roster(&|x, z| elevation.sample(x, z).unwrap_or(0.0)) {
+    let lift = eo_landmarks::subway_deck::street_footway_lift_m().unwrap_or(0.0);
+    if let Ok(roster) = build_embarcadero_roster(&|x, z| elevation.sample(x, z).unwrap_or(0.0) + lift) {
         if let Ok(mut w) = lock.write() {
             *w = Some(Arc::new(roster));
         }
@@ -456,7 +457,7 @@ impl ConcourseLayout {
         bench_spacing: f64,
     ) -> Self {
         let level_y = built.level_y.get(&-1).copied().unwrap_or(built.datum_y - 5.8);
-        let ceiling_y = built.ceiling_y.get(&-1).copied().unwrap_or(level_y + 3.55);
+        let ceiling_y = built.ceiling_y.get(&-1).copied().unwrap_or(level_y + 4.55);
         let muni_y = built.level_y.get(&-2).copied().unwrap_or(level_y - 5.28);
         let bart_y = built.level_y.get(&-3).copied().unwrap_or(muni_y - 5.26);
         let benches = fallback_platform_benches(built, levels, bench_spacing);
@@ -3297,7 +3298,7 @@ impl SubwayLife {
     pub fn new(world: &crate::World, cw: &mut CollisionWorld) -> Result<Self> {
         let dims = eo_landmarks::subway::dimensions()?;
         let station = eo_landmarks::subway::station(crate::station::STATION)?;
-        let built = eo_landmarks::subway_deck::build(station, dims, &|x, z| {
+        let built = eo_landmarks::subway_deck::build_on_terrain(station, dims, &|x, z| {
             world.elevation.sample(x, z).unwrap_or(0.0)
         })
         .context("building Embarcadero layout for SubwayLife")?;
@@ -3427,18 +3428,18 @@ impl SubwayLife {
                 }
             }
         }
-        if pos.y > c.level_y + 3.25 {
+        if pos.y > c.level_y + 4.25 {
             return None;
         }
         if pos.y >= c.level_y - 0.85 {
-            // Dropped coffered concourse ceiling (3.55 m) minus beam depth (0.40 m) = 3.15 m beam soffit.
-            Some(c.ceiling_y.min(c.level_y + 3.15))
+            // Dropped coffered concourse ceiling (4.55 m) minus beam depth (0.55 m) = 4.00 m clear under beams.
+            Some((c.ceiling_y - 0.55).min(c.level_y + 4.00))
         } else if pos.y >= c.muni_y - 0.85 {
-            // Muni platform (-2): 4.05 m ceiling minus ~0.45 m beam depth = 3.60 m soffit.
-            Some(c.muni_y + 3.60)
+            // Muni platform (-2): full structural ceiling (~4.38 m under 0.90 m levelSlab) minus 0.55 m beam depth = ~3.83 m soffit.
+            Some(c.muni_y + 3.80)
         } else {
-            // BART platform (-3): 3.95 m ceiling minus ~0.45 m beam depth = 3.50 m soffit.
-            Some(c.bart_y + 3.50)
+            // BART platform (-3): full structural ceiling (~4.36 m under 0.90 m levelSlab) minus 0.55 m beam depth = ~3.81 m soffit.
+            Some(c.bart_y + 3.80)
         }
     }
 
