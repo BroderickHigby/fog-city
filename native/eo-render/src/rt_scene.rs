@@ -693,6 +693,8 @@ pub struct RtScene {
     local_count_buf: wgpu::Buffer,
     /// (`--interior-pbr`) rt_scene.wgsl bindings 7 and 8 (made only with its code compiled in).
     interior_bufs: Option<(wgpu::Buffer, wgpu::Buffer)>,
+    /// (`--interior-volumes`) rt_scene.wgsl binding 18 (compute-only; `blend-rt` reads Group 1's `lx_interiors`).
+    interior_volumes_buf: Option<wgpu::Buffer>,
     tlas: Mutex<wgpu::Tlas>,
     bgl: wgpu::BindGroupLayout,
     bg: wgpu::BindGroup,
@@ -752,6 +754,7 @@ pub fn blend_trace_wgsl(group: u32) -> String {
         let trimmed = line.trim_start();
         if trimmed.starts_with("@group(0) @binding(0) var<uniform> look:")
             || trimmed.starts_with("@group(0) @binding(16) var<storage, read> rt_local_lights:")
+            || trimmed.starts_with("@group(0) @binding(18) var<storage, read> rt_interiors:")
         {
             continue;
         }
@@ -759,6 +762,10 @@ pub fn blend_trace_wgsl(group: u32) -> String {
             out.push_str(
                 "    let sl = sky_lights[i];\n    return RtLocalLight(sl.pos, sl.intensity, sl.color, sl.range, sl.dir, sl.cos_outer, sl.cos_inner, sl.kind, sl.size, sl.pad);\n",
             );
+            continue;
+        }
+        if trimmed.contains("// RT_BLEND_INTERIOR_FETCH") {
+            out.push_str("    return lx_interiors[i];\n");
             continue;
         }
         out.push_str(&line.replace("@group(0)", &format!("@group({group})")));
@@ -1152,6 +1159,16 @@ impl RtScene {
             ec(16, sbuf),
             e(17, sbuf),
         ]);
+        // (`--interior-volumes`) multi-volume interior descriptors: COMPUTE-only binding 18 so
+        // `blend-rt` keeps zero additional fragment buffer slots (reads Group 1's `lx_interiors`).
+        let interior_volumes_buf = features.interior_volumes_active().then(|| {
+            layout_entries.push(ec(18, sbuf));
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("rt-interior-volumes-dummy"),
+                contents: &[0u8; 128],
+                usage: wgpu::BufferUsages::STORAGE,
+            })
+        });
         let albedo_samp = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("rt-albedo-sampler"),
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -1222,8 +1239,10 @@ impl RtScene {
             &water_buf,
             &local_lights_buf,
             &local_count_buf,
+            interior_volumes_buf.as_ref(),
         );
-        let int_bytes = interior_bufs.as_ref().map_or(0, |(p, l)| p.size() + l.size());
+        let int_bytes = interior_bufs.as_ref().map_or(0, |(p, l)| p.size() + l.size())
+            + interior_volumes_buf.as_ref().map_or(0, |b| b.size());
         Self {
             config,
             device: device.clone(),
@@ -1245,6 +1264,7 @@ impl RtScene {
             local_lights_buf,
             local_count_buf,
             interior_bufs,
+            interior_volumes_buf,
             tlas: Mutex::new(tlas),
             bgl,
             bg,
@@ -1303,6 +1323,7 @@ impl RtScene {
         water_buf: &wgpu::Buffer,
         local_lights_buf: &wgpu::Buffer,
         local_count_buf: &wgpu::Buffer,
+        interior_volumes_buf: Option<&wgpu::Buffer>,
     ) -> wgpu::BindGroup {
         let mut entries = vec![
             wgpu::BindGroupEntry { binding: 0, resource: look_buf.as_entire_binding() },
@@ -1330,6 +1351,9 @@ impl RtScene {
             wgpu::BindGroupEntry { binding: 16, resource: local_lights_buf.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 17, resource: local_count_buf.as_entire_binding() },
         ]);
+        if let Some(iv_buf) = interior_volumes_buf {
+            entries.push(wgpu::BindGroupEntry { binding: 18, resource: iv_buf.as_entire_binding() });
+        }
         device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("rt-scene-bg"), layout: bgl, entries: &entries })
     }
 
@@ -1355,7 +1379,17 @@ impl RtScene {
             &self.water_buf,
             &self.local_lights_buf,
             &self.local_count_buf,
+            self.interior_volumes_buf.as_ref(),
         );
+    }
+
+    /// Bind `LookGpu`'s multi-volume `InteriorVolume` buffer (`interior_volumes_buffer`) into
+    /// `@group(0) @binding(18)` when `INTERIOR_VOLUMES_ALL` is compiled in.
+    pub fn bind_interior_volumes(&mut self, buf: &wgpu::Buffer) {
+        if self.interior_volumes_buf.is_some() {
+            self.interior_volumes_buf = Some(buf.clone());
+            self.rebuild_bg();
+        }
     }
 
     /// Rebind the kit albedo texture array (`D2Array`, sRGB) before storing `RtScene` in `Renderer`.

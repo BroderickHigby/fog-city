@@ -813,27 +813,47 @@ fn lk_cloud_t(world: vec3<f32>, cached: ptr<function, f32>) -> f32 {
     return *cached;
 }
 
+// sf:INTERIOR_VOLUMES+
+// Optional low-frequency indirect diffuse irradiance fed by unified station shading (`draw.wgsl`),
+// attenuated by real GTAO inside `look_light` and reset to zero on exit.
+var<private> iv_baked_irr: vec3<f32> = vec3<f32>(0.0);
+// Active interior volume tube-axis state for `sky_local_lights_ao` linear-tube speculars.
+var<private> iv_tube_on: bool = false;
+var<private> iv_tube_inv_basis: vec4<f32> = vec4<f32>(1.0, 0.0, 0.0, 1.0);
+// Allows vertical/grazing SSR on brushed stainless, marble, and glass inside interior volumes.
+var<private> iv_ssr_allow: bool = false;
+// sf:end
+
 fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: vec3<f32>, object: u32) -> vec4<f32> {
     var s = s_in; // sky
-// sf:INTERIOR_PBR-
-    if ((m.flags & F_GLASS) == 0u && s.env <= 0 && (!SF_HOUSE || room_enclosure < 0.5)) { // (not inside the house's rooms)
+// sf:INTERIOR_VOLUMES+
+    let iv = iv_eval(world);
+// sf:end
+    var allow_wet = (m.flags & F_GLASS) == 0u && s.env <= 0 && (!SF_HOUSE || room_enclosure < 0.5);
 // sf:INTERIOR_PBR+
     // (`--interior-pbr`) the market's enclosure weight (0 outside it)
     var sm_enc = 0.0;
     if (LK_INTERIOR_PBR) {
         sm_enc = lk_sm_enclosure(world);
+        allow_wet = allow_wet && sm_enc < 0.5;
     }
-    if ((m.flags & F_GLASS) == 0u && s.env <= 0 && (!SF_HOUSE || room_enclosure < 0.5) && (!LK_INTERIOR_PBR || sm_enc < 0.5)) { // (not inside the house's rooms or the market)
 // sf:end
+// sf:INTERIOR_VOLUMES+
+    allow_wet = allow_wet && iv.seal_sky < 0.5;
+// sf:end
+    if (allow_wet) {
         sky_wet_generic_at(&s, ng, world, object != 0u); // roofs, ground, walls, bodies in the rain (the street wets itself)
     }
 // sf:AAA_BUILDINGS+
     var dry_flat_roof = false;
+    var allow_dry_roof = true;
+// sf:AAA_BUILDINGS&INTERIOR_VOLUMES+
+    allow_dry_roof = iv.seal_sky < 0.5;
 // sf:AAA_BUILDINGS&!UV0_MAPS+
-    if (SF_AAA_BRDF && skyu.wet.x < 0.02 && ng.y > 0.65 && s.env <= 0 && (!SF_HOUSE || (objects[object].kind & 0xfffffe00u) == 0u)) {
+    if (allow_dry_roof && SF_AAA_BRDF && skyu.wet.x < 0.02 && ng.y > 0.65 && s.env <= 0 && (!SF_HOUSE || (objects[object].kind & 0xfffffe00u) == 0u)) {
 // sf:AAA_BUILDINGS&UV0_MAPS+
     // (`--supermarket`, `--park-aaa-assets`) not on a UV0-mapped surface: market goods and park heroes are no roof
-    if (SF_AAA_BRDF && skyu.wet.x < 0.02 && ng.y > 0.65 && s.env <= 0 && (!SF_HOUSE || (objects[object].kind & 0xfffffe00u) == 0u) && (m.flags & F_UV0_MAPS) == 0u) {
+    if (allow_dry_roof && SF_AAA_BRDF && skyu.wet.x < 0.02 && ng.y > 0.65 && s.env <= 0 && (!SF_HOUSE || (objects[object].kind & 0xfffffe00u) == 0u) && (m.flags & F_UV0_MAPS) == 0u) {
 // sf:AAA_BUILDINGS+
         let rk = objects[object].kind & 255u;
         if (rk == 0u || rk == 4u || rk == 5u || rk == 9u || rk == 10u) {
@@ -962,6 +982,8 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     var lk_out_w = 1.0;
 // sf:WEATHER_FX_FLOOR&INTERIOR_PBR+
     lk_out_w = 1.0 - sm_enc;
+// sf:WEATHER_FX_FLOOR&INTERIOR_VOLUMES+
+    lk_out_w = lk_out_w * (1.0 - iv.seal_sky);
 // sf:WEATHER_FX_FLOOR+
     let cine_on = SF_CINEMATIC_SHADERS && SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC) && frame.copy_step.z < 0.5;
     let cine_day = select(0.0, smoothstep(0.02, 0.16, look.sun.y) * (1.0 - clamp(look.wx.x, 0.0, 1.0) * 0.85) * lk_out_w, cine_on && s.env != ENV_SUBMERGED && !(SF_HOUSE && (measured_room || room_enclosure > 0.0 || measured_front > 0.0 || measured_wall > 0.0)));
@@ -1048,6 +1070,16 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         }
 // sf:end
     }
+// sf:INTERIOR_VOLUMES+
+    if (iv.seal_sun > 0.0) {
+        let iv_sun_keep = 1.0 - iv.seal_sun;
+        key = key * iv_sun_keep;
+        lk_key_vis = lk_key_vis * iv_sun_keep;
+// sf:INTERIOR_VOLUMES&RT_SHADOWS+
+        lk_key_unsh = lk_key_unsh * iv_sun_keep;
+// sf:INTERIOR_VOLUMES+
+    }
+// sf:end
     var direct_d = key * diffuse / LK_PI;
 // sf:RT_SHADOWS-
     var direct_s = key * lk_ggx(n, v, l, f0, rough);
@@ -1066,6 +1098,11 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
 // sf:INTERIOR_PBR+
     if (LK_INTERIOR_PBR && sm_enc > 0.0) {
         rim = rim * (1.0 - sm_enc); // (`--interior-pbr`) no outdoor rim light inside the market
+    }
+// sf:end
+// sf:INTERIOR_VOLUMES+
+    if (iv.seal_sun > 0.0 || iv.seal_sky > 0.0) {
+        rim = rim * (1.0 - max(iv.seal_sun, iv.seal_sky));
     }
 // sf:end
 // sf:GARAGE_LIGHTS+
@@ -1148,6 +1185,16 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         irr = mix(irr, sm_bounce, sm_enc);
     }
 // sf:end
+// sf:INTERIOR_VOLUMES+
+    // Multi-volume sky-IBL seal + low-frequency station indirect bounce (attenuated by GTAO `ao_d`).
+    var iv_base = 0.0;
+    if (iv.seal_sky > 0.0) {
+        iv_base = select(max(lk_luma(irr) * 0.18, 0.030 / max(look.key.w, 0.25)), iv.ambient_floor.w, iv.ambient_floor.w > 0.0);
+        let iv_floor_col = mix(iv.ambient_floor.rgb * 0.90, iv.ambient_floor.rgb * 1.08, n.y * 0.5 + 0.5) * iv_base;
+        irr = mix(irr, iv_floor_col, iv.seal_sky);
+    }
+    irr = irr + iv_baked_irr;
+// sf:end
     let nv = max(dot(n, v), 1e-4);
     let dfg = lk_dfg(nv, rough);
     let fss = f0 * dfg.x + vec3<f32>(dfg.y);
@@ -1189,6 +1236,8 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         var day_cool = smoothstep(0.03, 0.18, look.sun.y) * (1.0 - clamp(look.wx.x, 0.0, 1.0) * 0.75) * out_w;
 // sf:AAA_BUILDINGS&GARAGE_LIGHTS+
         day_cool = day_cool * gl_e; // no unshadowed outdoor sky fill through garage slabs
+// sf:AAA_BUILDINGS&INTERIOR_VOLUMES+
+        day_cool = day_cool * (1.0 - iv.seal_sky);
 // sf:AAA_BUILDINGS+
         // (`--shade-fill`, `SF_AAA_SHADE_FILL`; look.rs `AAA_SHADE_FILL`)
         if (SF_AAA_SHADE_FILL && day_cool > 0.001) {
@@ -1216,6 +1265,8 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         var night_cool = smoothstep(0.55, 0.95, skyu.night.z) * (1.0 - smoothstep(-0.08, 0.02, look.sun.y)) * out_w;
 // sf:AAA_BUILDINGS&GARAGE_LIGHTS+
         night_cool = night_cool * gl_e;
+// sf:AAA_BUILDINGS&INTERIOR_VOLUMES+
+        night_cool = night_cool * (1.0 - iv.seal_sky);
 // sf:AAA_BUILDINGS+
         // (`--night-indigo`, `SF_AAA_NIGHT_INDIGO`; look.rs `AAA_NIGHT_INDIGO`)
         if (SF_AAA_NIGHT_INDIGO && night_cool > 0.001) {
@@ -1348,6 +1399,10 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     }
 // sf:end
     var ssr = vec4<f32>(0.0);
+// sf:INTERIOR_VOLUMES+
+    let iv_ssr_on = iv.weight > 0.05 && (rough <= 0.36 || glass || s.metal > 0.5);
+    iv_ssr_allow = iv_ssr_on;
+// sf:end
     if (!kitchen && !lk_rt_opaque_cov && !(SF_GLASS_RT && (glass || n.y < 0.6))) {
         sky_sr_glass = glass; // (`--screen-reflect`) panes trace too
         let ssr_n = select(n, select(ng, n, lk_no_contact_shadow), coat_on);
@@ -1359,6 +1414,13 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         ssr = sky_surface_reflection(world, ssr_n, v, ssr_r, lake);
 // sf:end
     }
+// sf:INTERIOR_VOLUMES+
+    iv_ssr_allow = false;
+    if (iv_ssr_on && s.metal > 0.5 && ssr.a > 0.0) {
+        // Temper brushed stainless steel SSR so metallic hardware keeps physical sheen without mirror shimmer.
+        ssr = vec4<f32>(ssr.rgb, ssr.a * 0.38);
+    }
+// sf:end
     var rad_e = rad;
     if (!kitchen) {
         rad_e = rad * env_s;
@@ -1395,6 +1457,18 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
             // (`--interior-pbr`) the terrazzo, the deli glass, the chrome and the bottles reflect the
             // store (and the tubes, the traced reflections), not the outdoor sky.
             rad_e = mix(rad_e, lk_sm_env_rad(r, sm_base), sm_enc);
+        }
+// sf:end
+// sf:INTERIOR_VOLUMES+
+        if (iv.seal_sky > 0.0 || (iv.weight > 0.05 && (iv.flags & IV_PARALLAX_PROBE) != 0u)) {
+            let iv_fb_rad = iv_env_fallback(r, iv.ambient_floor.rgb, max(iv_base, 0.08));
+            var iv_env_rad = iv_fb_rad;
+            if (frame.copy_step.z < 0.5 && (iv.flags & IV_PARALLAX_PROBE) != 0u) {
+                let pg_iv = pg_sample_interior(world, r, rough, iv.probe_box_min.xyz, iv.probe_box_max.xyz, iv.probe_box_min.w);
+                iv_env_rad = mix(iv_fb_rad, pg_iv.rgb, pg_iv.w);
+            }
+            let iv_spec_w = select(iv.seal_sky, max(iv.seal_sky, iv.weight * 0.85), (iv.flags & IV_PARALLAX_PROBE) != 0u);
+            rad_e = mix(rad_e, iv_env_rad, clamp(iv_spec_w, 0.0, 1.0));
         }
 // sf:end
 // sf:GARAGE_LIGHTS+
@@ -1747,7 +1821,14 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         }
     }
 // sf:end
+// sf:INTERIOR_VOLUMES+
+    iv_tube_on = iv.weight > 0.05 && (iv.flags & IV_TUBE_SPEC) != 0u;
+    iv_tube_inv_basis = iv.inv_basis;
+// sf:end
     var local_lit = sky_local_lights_ao(world, n, v, diffuse, f0, rough_loc, ao); // street lamps, headlamps (`ao` and their shadows only with the light shadows on)
+// sf:INTERIOR_VOLUMES+
+    iv_tube_on = false;
+// sf:end
 // sf:INTERIOR_PBR+
     if (LK_INTERIOR_PBR) {
         sm_bottle_sparkle = 0.0;
@@ -1902,6 +1983,17 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         }
 // sf:end
         rad_c = sky_sr_glass_mix(rad_c, ssr, env_i); // (`--screen-reflect`) the trace over the probes
+// sf:INTERIOR_VOLUMES+
+        if (iv.seal_sky > 0.0 || (iv.weight > 0.05 && (iv.flags & IV_PARALLAX_PROBE) != 0u)) {
+            let iv_fb_c = iv_env_fallback(rc, iv.ambient_floor.rgb, max(iv_base, 0.08));
+            var iv_c_rad = iv_fb_c;
+            if (frame.copy_step.z < 0.5 && (iv.flags & IV_PARALLAX_PROBE) != 0u) {
+                let pg_c = pg_sample_interior(world, rc, ccr, iv.probe_box_min.xyz, iv.probe_box_max.xyz, iv.probe_box_min.w);
+                iv_c_rad = mix(iv_fb_c, pg_c.rgb, pg_c.w);
+            }
+            rad_c = mix(rad_c, iv_c_rad / max(env_i, 1e-3), clamp(max(iv.seal_sky, iv.weight * 0.85), 0.0, 1.0));
+        }
+// sf:end
 // sf:GARAGE_LIGHTS+
         rad_c = rad_c * gl_e; // (`--garage-enclosure`) attenuate outdoor sky on glass inside covered decks
 // sf:end
@@ -2002,6 +2094,18 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
             let fv_t = select(fv, clamp(lk_luma(fss), fv, 1.0), SF_GLASS_RT);
             alpha = clamp(1.0 - (1.0 - fv_t) * (1.0 - m.thin_absorption), 0.04, 1.0);
             lit = select(indirect_s + direct_s, (indirect_s + direct_s) / alpha, SF_GLASS_RT && (m.flags & F_BLEND) != 0u);
+// sf:INTERIOR_VOLUMES+
+            if (iv.weight > 0.05 && (m.flags & F_BLEND) != 0u) {
+                // Crystal-clear architectural tempered glass inside interior volumes: physically conserved
+                // Fresnel reflection (parallax cubemap + SSR + overhead tube glints) + subtle tempered edge tint,
+                // with zero milky alpha floor (~0.05-0.12 head-on).
+                let fv_iv = clamp(lk_luma(fss), fv, 1.0);
+                alpha = clamp(1.0 - (1.0 - fv_iv) * (1.0 - m.thin_absorption), 0.04, 1.0);
+                let edge_tint = s.albedo * (m.thin_absorption * (0.20 + 0.80 * pow(1.0 - nv, 2.2)));
+                let spec_tot = indirect_s + direct_s + local_lit;
+                lit = spec_tot / max(alpha, 0.04) + edge_tint;
+            }
+// sf:end
 // sf:RT_SHADOWS+
             lk_sun_u = vec3<f32>(0.0);
 // sf:end
@@ -2027,6 +2131,10 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     // (`--garage-enclosure`) outdoor marine-layer sky haze does not fill a covered parking deck.
     fog = fog * gl_e;
 // sf:end
+// sf:INTERIOR_VOLUMES+
+    // Outdoor marine fog does not enter sky-sealed interior volumes.
+    fog = fog * (1.0 - iv.seal_sky);
+// sf:end
 // sf:AAA_AERIAL+
     if (frame.copy_step.z < 0.5 && skyu.atmo2.x > 0.5 && skyu.flags.w == 1u) {
         fog = 0.0; // physical volume aerial perspective owns atmospheric attenuation (zero double-fog)
@@ -2034,6 +2142,15 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
 // sf:end
     lk_fog_out = fog; // (`--people-shading`)
     lit = mix(lit, look.fog_color.xyz, fog);
+// sf:INTERIOR_VOLUMES+
+    // Subterranean vault / humid conservatory distance haze (`IV_DEPTH_HAZE`).
+    if ((iv.flags & IV_DEPTH_HAZE) != 0u && iv.haze_params.w > 0.0 && iv.weight > 0.01) {
+        let iv_dist = length(world - look.cam_pos.xyz);
+        let iv_h = (1.0 - exp(-iv_dist * iv.haze_params.w)) * iv.weight;
+        lit = mix(lit, iv.haze_params.rgb, clamp(iv_h, 0.0, 0.72));
+    }
+    iv_baked_irr = vec3<f32>(0.0);
+// sf:end
     // the radiance probe (`lk_probe`): one term of the light in place of the whole
     if (look.ao_params.z > 9.5) {
         lit = lk_probe(i32(round(look.ao_params.z)), lit, direct_d, direct_s, indirect_d, indirect_s, bounce + m.emissive.rgb + rm_emit, s.albedo);

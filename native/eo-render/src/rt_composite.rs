@@ -203,6 +203,8 @@ pub struct RtComposite {
     queue: wgpu::Queue,
     look_buf: wgpu::Buffer,
     view_buf: wgpu::Buffer,
+    /// (`--interior-volumes`) multi-volume interior buffer bound at `@group(0) @binding(16)` when active.
+    interior_volumes_buf: Option<wgpu::Buffer>,
     /// The bytes of `RtCompositeView` written: all with the market's interior code compiled in,
     /// else all but its enclosure rows (the write as before).
     view_len: usize,
@@ -216,42 +218,63 @@ pub struct RtComposite {
 
 /// The composite's shader source.
 pub fn shader_source() -> String {
-    // (`--interior-pbr`, `--rt-refine`) their blocks (`// sf:`) with their code compiled in.
-    format!("{}\n{}", crate::look::look_common_source(), crate::look::sf_select(include_str!("rt_composite.wgsl")))
+    // (`--interior-pbr`, `--interior-volumes`, `--rt-refine`) their blocks (`// sf:`) with their code compiled in.
+    let mut s = format!("{}\n{}", crate::look::look_common_source(), crate::look::sf_select(include_str!("rt_composite.wgsl")));
+    if crate::look::shader_features().interior_volumes_active() {
+        s.push_str("\n@group(0) @binding(16) var<storage, read> lx_interiors: array<InteriorVolume>;\n");
+        s.push_str(&crate::look::sf_select(&crate::interior_volumes::wgsl_all()));
+    }
+    s
 }
 
 impl RtComposite {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, look_buf: &wgpu::Buffer, gi: bool, refl: bool, shadows: bool) -> Self {
+        Self::new_with_interiors(device, queue, look_buf, None, gi, refl, shadows)
+    }
+
+    pub fn new_with_interiors(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        look_buf: &wgpu::Buffer,
+        interior_volumes_buf: Option<&wgpu::Buffer>,
+        gi: bool,
+        refl: bool,
+        shadows: bool,
+    ) -> Self {
         // (`--interior-pbr`) the enclosure's rows only with its code compiled in: the uniform as before without it.
-        let view_len = {
-            let f = crate::look::shader_features();
-            if f.interior_pbr && f.supermarket { std::mem::size_of::<RtCompositeView>() } else { std::mem::offset_of!(RtCompositeView, int_origin_extent) }
-        };
+        let sf = crate::look::shader_features();
+        let view_len = if sf.interior_pbr && sf.supermarket { std::mem::size_of::<RtCompositeView>() } else { std::mem::offset_of!(RtCompositeView, int_origin_extent) };
         let view_buf = device.create_buffer(&wgpu::BufferDescriptor { label: Some("rt-composite-view"), size: view_len as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let f = |binding, ty| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::FRAGMENT, ty, count: None };
         let ubuf = wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None };
+        let sbuf = wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None };
         let tex = wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: false }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false };
         let depth_tex = wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Depth, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false };
+        let mut bgl_entries = vec![
+            f(0, ubuf),
+            f(1, ubuf),
+            f(2, tex),
+            f(3, tex),
+            f(4, tex),
+            f(5, depth_tex),
+            f(6, tex),
+            f(7, tex),
+            f(8, tex),
+            f(9, tex),
+            f(10, tex),
+            f(11, tex),
+            f(12, tex),
+            f(13, tex),
+            f(14, tex),
+            f(15, tex),
+        ];
+        let iv_buf = sf.interior_volumes_active().then(|| {
+            bgl_entries.push(f(16, sbuf));
+            interior_volumes_buf.cloned().unwrap_or_else(|| crate::interior_volumes::create_buffer(device))
+        });
         let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("rt-composite-bgl"),
-            entries: &[
-                f(0, ubuf),
-                f(1, ubuf),
-                f(2, tex),
-                f(3, tex),
-                f(4, tex),
-                f(5, depth_tex),
-                f(6, tex),
-                f(7, tex),
-                f(8, tex),
-                f(9, tex),
-                f(10, tex),
-                f(11, tex),
-                f(12, tex),
-                f(13, tex),
-                f(14, tex),
-                f(15, tex),
-            ],
+            entries: &bgl_entries,
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("rt_composite.wgsl"), source: wgpu::ShaderSource::Wgsl(shader_source().into()) });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("rt-composite"), bind_group_layouts: &[Some(&bgl)], immediate_size: 0 });
@@ -291,6 +314,7 @@ impl RtComposite {
             queue: queue.clone(),
             look_buf: look_buf.clone(),
             view_buf,
+            interior_volumes_buf: iv_buf,
             view_len,
             bgl,
             add,
@@ -417,27 +441,31 @@ impl RtComposite {
             let (rf_r, rf_z) = refl.as_ref().map(|r| (r.result, r.z)).unwrap_or((&self.stand_in.0, &self.stand_in.1));
             let gl_r = glass_bound.unwrap_or(&self.stand_in.0);
             let (sh_r, sh_z) = shadow_bound.as_ref().map(|r| (r.result, r.z)).unwrap_or((&self.stand_in.0, &self.stand_in.1));
+            let mut bg_entries = vec![
+                wgpu::BindGroupEntry { binding: 0, resource: self.look_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: self.view_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: tv(at(GSlot::A)) },
+                wgpu::BindGroupEntry { binding: 3, resource: tv(at(GSlot::B)) },
+                wgpu::BindGroupEntry { binding: 4, resource: tv(at(GSlot::N)) },
+                wgpu::BindGroupEntry { binding: 5, resource: tv(depth) },
+                wgpu::BindGroupEntry { binding: 6, resource: tv(gi_r) },
+                wgpu::BindGroupEntry { binding: 7, resource: tv(gi_z) },
+                wgpu::BindGroupEntry { binding: 8, resource: tv(at(GSlot::C)) },
+                wgpu::BindGroupEntry { binding: 9, resource: tv(at(GSlot::D)) },
+                wgpu::BindGroupEntry { binding: 10, resource: tv(rf_r) },
+                wgpu::BindGroupEntry { binding: 11, resource: tv(rf_z) },
+                wgpu::BindGroupEntry { binding: 12, resource: tv(gl_r) },
+                wgpu::BindGroupEntry { binding: 13, resource: tv(at(GSlot::K)) },
+                wgpu::BindGroupEntry { binding: 14, resource: tv(sh_r) },
+                wgpu::BindGroupEntry { binding: 15, resource: tv(sh_z) },
+            ];
+            if let Some(iv_buf) = self.interior_volumes_buf.as_ref() {
+                bg_entries.push(wgpu::BindGroupEntry { binding: 16, resource: iv_buf.as_entire_binding() });
+            }
             let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("rt-composite-bg"),
                 layout: &self.bgl,
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: self.look_buf.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 1, resource: self.view_buf.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 2, resource: tv(at(GSlot::A)) },
-                    wgpu::BindGroupEntry { binding: 3, resource: tv(at(GSlot::B)) },
-                    wgpu::BindGroupEntry { binding: 4, resource: tv(at(GSlot::N)) },
-                    wgpu::BindGroupEntry { binding: 5, resource: tv(depth) },
-                    wgpu::BindGroupEntry { binding: 6, resource: tv(gi_r) },
-                    wgpu::BindGroupEntry { binding: 7, resource: tv(gi_z) },
-                    wgpu::BindGroupEntry { binding: 8, resource: tv(at(GSlot::C)) },
-                    wgpu::BindGroupEntry { binding: 9, resource: tv(at(GSlot::D)) },
-                    wgpu::BindGroupEntry { binding: 10, resource: tv(rf_r) },
-                    wgpu::BindGroupEntry { binding: 11, resource: tv(rf_z) },
-                    wgpu::BindGroupEntry { binding: 12, resource: tv(gl_r) },
-                    wgpu::BindGroupEntry { binding: 13, resource: tv(at(GSlot::K)) },
-                    wgpu::BindGroupEntry { binding: 14, resource: tv(sh_r) },
-                    wgpu::BindGroupEntry { binding: 15, resource: tv(sh_z) },
-                ],
+                entries: &bg_entries,
             });
             st.bg = Some((key, bg));
         }

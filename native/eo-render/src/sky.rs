@@ -1368,8 +1368,9 @@ impl SkyGpu {
         let streak_words = streak_words + rear;
         let clusters = buffer("sky-clusters", (ncl * (1 + CLUSTER_CAP as u64) + streak_words) * 4, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC);
         let light_order = buffer("sky-light-order", FRAME_LIGHT_CAP as u64 * 4, wgpu::BufferUsages::STORAGE);
-        // (`--supermarket`) the `interior` row only with the market's code compiled in: the uniform as before without it.
-        let lt_params_len = if crate::look::shader_features().supermarket { std::mem::size_of::<LtParams>() } else { std::mem::offset_of!(LtParams, interior) };
+        // (`--supermarket`, `--interior-volumes`) the `interior` row only with market or multi-volume code compiled in: the uniform as before without it.
+        let sf_now = crate::look::shader_features();
+        let lt_params_len = if sf_now.supermarket || sf_now.interior_volumes_active() { std::mem::size_of::<LtParams>() } else { std::mem::offset_of!(LtParams, interior) };
         let lt_params = buffer("sky-light-params", lt_params_len as u64, uni);
         let dummy_storage = buffer("sky-dummy-storage", 256, wgpu::BufferUsages::STORAGE);
         // (`--look cinematic`, stage L2) the lamp palette's words after the masks, only with the look compiled in.
@@ -2868,14 +2869,18 @@ impl SkyGpu {
         let shop_n = s.shops.as_ref().filter(|_| (o.shop_light > 0 || o.neon_lights || s.has_interior_shops || s.has_garage_lights) && o.lights).map(|(_, n)| *n).unwrap_or(0);
         let shop_k = if shop_n > 0 && (o.shop_light > 0 || o.neon_lights) { lamp_k * crate::rooms::drive_ramp(f.model.sun.altitude_deg, f.hour, crate::rooms::dusk_ramp()).0[0] as f64 } else { 0.0 };
         let shop_bits = if shop_n > 0 && o.shop_light > 0 { crate::shop_lights::SKY_SHOPS | if o.shop_light >= 2 { crate::shop_lights::SKY_SHOPS_FAR } else { 0 } } else { 0 };
-        // (`--supermarket`) the market's practicals, lit day and night: by day at an indoor
-        // commercial level that holds against the daylight's exposure, by night at the lamps' scale.
+        // (`--supermarket`, `--interior-volumes`) interior practicals, lit day and night: by day at an indoor
+        // commercial level that holds against daylight exposure, by night at the lamps' scale; inside a
+        // fixed-exposure underground station (`s.station`), stay calibrated to `STATION_EXPOSURE` day and night.
         let interior_k = if shop_n > 0 && s.has_interior_shops {
             let day_g = eo_sky::night::key_on_ground(f) * eo_sky::night::mean_beam(&terms.weather) + eo_sky::night::ground_fill(f, eo_sky::night::SIDEWALK_ENV);
             let day_k = 0.022 * (0.45 + 0.55 * day_g).max(0.75);
             let night_k = lamp_k * 0.48;
+            let st_w = s.station.as_ref().map_or(0.0, |z| z.weight(cam.eye) as f64);
             let nt = terms.lamps_on.clamp(0.0, 1.0);
-            day_k * (1.0 - nt) + night_k * nt
+            let base_k = day_k * (1.0 - nt) + night_k * nt;
+            let st_k = 0.028;
+            base_k * (1.0 - st_w) + st_k * st_w
         } else {
             0.0
         };

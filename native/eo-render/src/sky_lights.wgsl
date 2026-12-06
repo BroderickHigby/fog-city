@@ -74,8 +74,8 @@ struct LtParams {
     // many, y units per candela (the lamps' scale times the rooms' dusk; 0 by
     // day or without them), z the drawn hour, w the eye distance they are gathered within.
     shops: vec4<f32>,
-// sf:SUPERMARKET+
-    // (`--supermarket`) the walkable market's practicals (open day and night): x units per
+// sf:SUPERMARKET|INTERIOR_VOLUMES_ALL+
+    // (`--supermarket`, `--interior-volumes`) interior practicals (open day and night): x units per
     // candela (0 without them), y the eye distance they are gathered within.
     interior: vec4<f32>,
 // sf:end
@@ -677,16 +677,19 @@ fn lights_agents(@builtin(global_invocation_id) gid: vec3<u32>) {
 /// window's lobe (sky_light.wgsl kinds 3 and up: full out along its axis, none
 /// behind its glass), `size` its glazed area (rooms.wgsl reads the window's
 /// luminance from it). No lens or pool is drawn for it (no sprite).
-// sf:SUPERMARKET+
-// (`--supermarket`) shop_lights.rs `INTERIOR_TUBE_*_KIND`: a market practical's tube axis.
+// sf:SUPERMARKET|INTERIOR_VOLUMES_ALL+
+// (`--supermarket`, `--interior-volumes`) interior practical tube axes & hero shadow-caster flag.
 const SHOP_INT_TUBE_Z: u32 = 32769u;
 const SHOP_INT_TUBE_X: u32 = 32770u;
 const SHOP_INT_TUBE_Y: u32 = 32771u;
+const SHOP_INT_SHADOW_FLAG: u32 = 65536u;
+const INTERIOR_SHADOW_LIGHT_KIND: u32 = 11u;
 
-/// (`--supermarket`) A market practical (a shop light open all day, aimed down): lit day and
-/// night at the indoor scale (`lt.interior.x`), its tube's axis carried by the cone's cosines
-/// (sky_light.wgsl `sky_sm_tube_axis`): a vertical cooler bar -1.10..-0.40, a troffer along
-/// the market's x -0.33..0.45, along its z (and the rest) -0.30..0.45.
+/// (`--supermarket`, `--interior-volumes`) An interior practical (open all day, aimed down): lit
+/// day and night at the indoor scale (`lt.interior.x`), its tube's axis carried by the cone's
+/// cosines (`sky_sm_tube_axis` / `iv_tube_axis`). When bit 16 (`SHOP_INT_SHADOW_FLAG`) is set in
+/// `p.kind`, emits `INTERIOR_SHADOW_LIGHT_KIND` (11) so `light_shadow.wgsl::ls_is_lamp` allocates
+/// a cached shadow tile in `lx_light_shadow_atlas`.
 fn lt_interior_shop(p: ShopLamp) {
     if (lt.interior.x <= 0.0 || distance(p.pos, skyu.eye.xyz) > lt.interior.y) {
         return;
@@ -697,17 +700,19 @@ fn lt_interior_shop(p: ShopLamp) {
     l.color = p.colour;
     l.range = p.range;
     l.dir = p.dir;
-    if (p.kind == SHOP_INT_TUBE_Y) {
+    let shadowed = (p.kind & SHOP_INT_SHADOW_FLAG) != 0u;
+    let base_kind = p.kind & 65535u;
+    if (base_kind == SHOP_INT_TUBE_Y) {
         l.cos_outer = -1.10;
         l.cos_inner = -0.40;
-    } else if (p.kind == SHOP_INT_TUBE_X) {
+    } else if (base_kind == SHOP_INT_TUBE_X) {
         l.cos_outer = -0.33;
         l.cos_inner = 0.45;
     } else {
         l.cos_outer = -0.30;
         l.cos_inner = 0.45;
     }
-    l.kind = SHOP_KIND;
+    l.kind = select(SHOP_KIND, INTERIOR_SHADOW_LIGHT_KIND, shadowed);
     l.size = p.area;
     l.pad = 0.0;
     if (lt_visible(l.pos, l.range)) {
@@ -830,9 +835,9 @@ fn lights_shops(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
 // sf:end
-// sf:SUPERMARKET+
+// sf:SUPERMARKET|INTERIOR_VOLUMES_ALL+
     if (i < min(u32(lt.shops.x), arrayLength(&lt_shops)) && lt_shops[i].span >= 24.0 && lt_shops[i].dir.y < -0.5) {
-        lt_interior_shop(lt_shops[i]); // (`--supermarket`) the market's practicals: their own scale and reach
+        lt_interior_shop(lt_shops[i]); // (`--supermarket`, `--interior-volumes`) interior practicals: their own scale and reach
         return;
     }
 // sf:end

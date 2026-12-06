@@ -25,6 +25,7 @@ pub mod authored;
 pub mod bounds; // compacted lists drawn with a bounded fixed count (no indirect count)
 pub mod camera;
 pub mod interior_meter;
+pub mod interior_volumes;
 pub mod clouds; // the cloud noise, blue noise and cloud-shadow map
 pub mod counted; // the count-driven draws where MULTI_DRAW_INDIRECT_COUNT is missing (Metal)
 pub mod cc0; // the CC0 scanned sets
@@ -1752,6 +1753,7 @@ impl Renderer {
                 Some(look_gpu.sky.cloud_refl_view()),
             );
             s.bind_local_lights(look_gpu.sky.lights_buffer(), look_gpu.sky.light_count_buffer(), look_gpu.options.rt_local_lights);
+            s.bind_interior_volumes(look_gpu.interior_volumes_buffer());
             let rt_objs = rt_static_objects(init.objects, init.materials);
             let cells = rt_scene::static_cells(&rt_objs, init.indices, vertex_capacity, rt_scene::traced_models());
             eprintln!("rt: scene on ({} static cells, {} triangles; {:?})", cells.len(), cells.iter().flat_map(|c| &c.1).map(|g| g.index_count as u64 / 3).sum::<u64>(), s.config);
@@ -1838,7 +1840,7 @@ impl Renderer {
             perf_log::log_shader("draw-blend-rt", &blend_rt_src, rt_t0.elapsed().as_secs_f64() * 1e3);
             pipe
         });
-        let rt_composite = rt_scene.as_ref().map(|_| rt_composite::RtComposite::new(d, &ctx.queue, look_gpu.look_buffer(), rt_features.rt_gi, rt_refl_on, rt_shad_on));
+        let rt_composite = rt_scene.as_ref().map(|_| rt_composite::RtComposite::new_with_interiors(d, &ctx.queue, look_gpu.look_buffer(), Some(look_gpu.interior_volumes_buffer()), rt_features.rt_gi, rt_refl_on, rt_shad_on));
         let rt_gi = rt_scene.as_ref().filter(|_| rt_features.rt_gi).map(|s| {
             let r = rt_gi::RtGi::new(d, &ctx.queue, s);
             eprintln!("rt-gi: on ({:?})", r.config);
@@ -2184,6 +2186,34 @@ impl Renderer {
             self.probe.register_counts(c);
         }
         self.probe_grid.attach(self, level, anchors)
+    }
+
+    /// Upload up to `interior_volumes::MAX_INTERIOR_VOLUMES` (32) active multi-volume interior
+    /// descriptors (`LookGpu::set_interior_volumes`, group 1 binding 25 `lx_interiors`).
+    pub fn set_interior_volumes(&self, queue: &wgpu::Queue, volumes: &[interior_volumes::InteriorVolume]) {
+        self.look.set_interior_volumes(queue, volumes);
+    }
+
+    /// Register static box-bounded interior/landmark reflection probes into `probe_grid`.
+    /// When `probe_grid` is not yet attached and outdoor `--probe-grid` is off (`medium` tier),
+    /// lazily attaches a level-1 (4 x 128 px) grid that stays 100% idle outdoors and captures
+    /// only when the camera enters a registered interior probe box.
+    pub fn add_interior_probes(&self, probes: &[probe_grid::InteriorProbe]) {
+        if probes.is_empty() {
+            return;
+        }
+        if !self.probe_grid.attached()
+            && self.look.options.lighting.probe_grid == 0
+            && look::shader_features().interior_volumes_active()
+        {
+            if let Some(c) = self.counts.as_ref().filter(|_| self.bounded && !self.probe.in_count_emulation()) {
+                self.probe.register_counts(c);
+            }
+            let anchors = probe_grid::Anchors::default().with_interior_probes(probes);
+            self.probe_grid.attach(self, 1, anchors);
+        } else {
+            self.probe_grid.add_interior_probes(probes);
+        }
     }
 
     /// Attach the grade-separated roads once built: their far and coarse
@@ -3115,14 +3145,15 @@ impl Renderer {
             // (lighting) the probe grid captures in the single probe's place while it is on;
             // with far shadows or the grid, a camera jump starts a capture under way again
             // (its six faces lit under one camera's cascades and far map: no seam where they meet).
-            let grid = self.probe_grid.active(&self.look);
+            let interior_probes_live = self.look.options.interior_volumes && self.probe_grid.has_interior_probes_near(cam.eye);
+            let grid = self.probe_grid.active(&self.look) || interior_probes_live;
             let cut = self.probe_grid.observe_eye(cam.eye);
             let l = self.look.options.lighting;
             if cut && (l.far_shadows > 0 || l.probe_grid > 0) {
                 self.probe.restart_capture_at(probe_eye);
             }
             self.probe.update(queue, probe_eye, self.look.time_of_day(), sky_up, probe_on && !grid && !ug.no_sky_portal, bytemuck::cast_ref(&frame));
-            self.probe_grid.update(self, queue, cam, bytemuck::cast_ref(&frame), probe_on && !ug.below_street, cut);
+            self.probe_grid.update(self, queue, cam, bytemuck::cast_ref(&frame), probe_on && (!ug.below_street || interior_probes_live), cut);
             // (`--npc-hero`) the hero probe round the eye, and only while a hero is drawn (they stand within the live-pose
             // radius of it; without one nothing reads the probe). The eye moves smoothly where the
             // nearest hero jumps from one person to the next, which recaptured a face every frame.

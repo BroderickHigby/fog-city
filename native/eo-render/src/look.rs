@@ -550,6 +550,14 @@ pub struct LookOptions {
     /// occlusion target, and contact-true primary RT sun shadows (`ShaderFeatures::rt_contact`).
     /// Needs a traced scene (`--rt-shadows`, `--glass-rt`, `--rt-gi` or `--rt-reflect`).
     pub rt_contact: bool,
+    /// Multi-volume interior lighting (`--interior-volumes` / `--no-interior-volumes`;
+    /// `interior_volumes.rs`, `interior_volumes.wgsl`, `ShaderFeatures::interior_volumes`):
+    /// seals sun/sky inside registered `InteriorVolume` enclosures, restores underground GTAO,
+    /// routes Embarcadero through unified `look_light()`, activates parallax-corrected interior
+    /// probes, shadowed hero interior practicals, and subterranean vault depth haze.
+    /// Off by default (compiled out in `ShaderFeatures::ALL`/`NONE` unless enabled alongside
+    /// `station` or `supermarket + interior_pbr`).
+    pub interior_volumes: bool,
 }
 
 /// (`--interior-pbr`) An oriented ground-floor enclosure (the walkable market's):
@@ -590,6 +598,12 @@ impl InteriorEnclosure {
         let dx = world_xz[0] - self.origin_xz[0];
         let dz = world_xz[1] - self.origin_xz[1];
         [dx * self.inv_across_xz[0] + dz * self.inv_across_xz[1], dx * self.inv_back_xz[0] + dz * self.inv_back_xz[1]]
+    }
+
+    /// Convert this ground-floor enclosure into a multi-volume `InteriorVolume` record
+    /// (`interior_volumes.rs::InteriorVolume::from_enclosure`) for `lx_interiors[0]`.
+    pub fn to_interior_volume(self) -> crate::interior_volumes::InteriorVolume {
+        crate::interior_volumes::InteriorVolume::from_enclosure(self)
     }
 }
 
@@ -840,6 +854,7 @@ impl Default for LookOptions {
             air_lens: false,
             cinematic_shaders: false,
             rt_contact: false,
+            interior_volumes: false,
         } // + rooms, agent pyramid test, probe deferral // water // sky
     }
 }
@@ -1205,6 +1220,9 @@ pub const B_CLOUD_REFL: u32 = 23;
 /// Group 1 binding of the citywide 2.5D skyline heightfield + horizon sky-vis / bent-normal
 /// map (2048^2 RGBA16F, 5 mips; skyline_field.rs, look_light.wgsl `lx_skyline_field`).
 pub const B_SKYLINE_FIELD: u32 = 24;
+/// Group 1 binding of the multi-volume interior descriptors (`interior_volumes.rs`,
+/// `interior_volumes.wgsl`, `look_ext.wgsl`: `lx_interiors`, up to 32 x 128-byte volumes).
+pub const B_INTERIOR_VOLUMES: u32 = 25;
 
 /// What group 1 bindings 12-19 hold: a feature's real resources, or the
 /// 1 x 1 stand-ins made once with the look (`LookGpu::lighting_stand_ins`).
@@ -1309,6 +1327,12 @@ pub struct LookGpu {
     /// (`--interior-pbr`) the walkable market's ground floor (eo-app sets it with the market
     /// loaded); written into the uniform only with the option on.
     pub interior_enclosure: Option<InteriorEnclosure>,
+    /// (`--interior-volumes`) GPU storage buffer holding up to 32 `InteriorVolume` records (binding 25).
+    interior_volumes_buf: wgpu::Buffer,
+    /// Last explicit interior volumes uploaded via `set_interior_volumes`.
+    interior_volumes: Mutex<Vec<crate::interior_volumes::InteriorVolume>>,
+    /// Tracks whether `interior_enclosure` was auto-mirrored into `interior_volumes_buf[0]`.
+    interior_enclosure_synced: Mutex<Option<InteriorEnclosure>>,
     /// World position and emitting radius of the furnished house pendant.
     pub dining_lamp: [f32; 4],
     pub table_light: [[f32; 4]; 3],
@@ -1362,6 +1386,8 @@ pub struct LookGpu {
     ao_bgl: wgpu::BindGroupLayout,
     /// (`--sun-bounce`) the occlusion pass has the sun bounce compiled in: its binding 5 is the far sun map.
     ao_sun: bool,
+    /// (`--interior-volumes`) the occlusion pass has multi-volume micro-GTAO compiled in: binding 9 is `lx_interiors`.
+    ao_iv: bool,
     /// (`--screen-gi`) the gather and its filter, when compiled in.
     ao_gi: Option<AoGiPipelines>,
     ao_sampler: wgpu::Sampler,
@@ -1481,6 +1507,7 @@ pub fn city_shader_source_far() -> String {
             "SF_WET_RELIEF",
             "SF_LAMP_STREAKS",
             "SF_SCREEN_REFLECT",
+            "SF_INTERIOR_VOLUMES",
             "LK_INTERIOR_PBR",
             "LK_GLASS_COAT",
             "LK_STREAKS",
@@ -1546,6 +1573,7 @@ pub fn city_shader_source_wire() -> String {
             "SF_AAA_LEAF_PALETTE",
             "SF_WET_RELIEF",
             "SF_LAMP_STREAKS",
+            "SF_INTERIOR_VOLUMES",
             "LK_INTERIOR_PBR",
             "LK_GLASS_COAT",
             "LK_STREAKS",
@@ -1968,6 +1996,10 @@ pub struct ShaderFeatures {
     /// Ray-traced contact grounding (`--rt-contact`; `// sf:RT_CONTACT+` in rt_shadow.wgsl, the
     /// near-field occlusion pass rt_contact.rs made only with it). Opt-in (`ALL` and `NONE` leave it false).
     pub rt_contact: bool,
+    /// Multi-volume interior lighting (`--interior-volumes`; `SF_INTERIOR_VOLUMES`,
+    /// `// sf:INTERIOR_VOLUMES+`, `// sf:INTERIOR_VOLUMES_ALL+`). Opt-in (`ALL` and `NONE` leave
+    /// it false so existing shader-gate and outdoor `medium` tests remain bit-identical).
+    pub interior_volumes: bool,
 }
 
 impl ShaderFeatures {
@@ -2024,6 +2056,7 @@ impl ShaderFeatures {
         window_glass: false,
         car_rt: false,
         rt_contact: false,
+        interior_volumes: false,
     };
     /// No opt-in feature compiled in (the default frame's pipelines: the
     /// features on by default, `phys_sky`, `ap_lut`, `far_facade`, `volumetric_clouds` and `weather_fx`, stay in).
@@ -2076,6 +2109,7 @@ impl ShaderFeatures {
         window_glass: false,
         car_rt: false,
         rt_contact: false,
+        interior_volumes: false,
     };
 
     /// The features the look's options ask for, with the world's (`structures`,
@@ -2183,7 +2217,16 @@ impl ShaderFeatures {
             window_glass: crate::hybrid_rooms::window_glass_from_args(),
             car_rt: crate::agents::car_rt() && o.car_materials > 0,
             rt_contact: o.rt_contact,
+            interior_volumes: o.interior_volumes,
         }
+    }
+
+    /// Whether multi-volume interior lighting (`// sf:INTERIOR_VOLUMES`,
+    /// `// sf:INTERIOR_VOLUMES_ALL`) is compiled into shaders: active when
+    /// `interior_volumes` or `station` is enabled, or when both `interior_pbr`
+    /// and `supermarket` are active.
+    pub fn interior_volumes_active(&self) -> bool {
+        self.interior_volumes || self.station || (self.interior_pbr && self.supermarket)
     }
 
     /// Whether the lamp and headlight shadow test is compiled in (light_shadow.rs `use_wgsl`).
@@ -2311,6 +2354,7 @@ impl ShaderFeatures {
         l.air_lens &= self.air_lens;
         l.cinematic_shaders &= self.cinematic_shaders;
         l.rt_contact &= self.rt_contact;
+        l.interior_volumes &= self.interior_volumes_active();
         l
     }
 
@@ -2429,6 +2473,7 @@ impl ShaderFeatures {
                 ("SF_AIR_LENS", self.air_lens),
                 ("SF_CINEMATIC_SHADERS", self.cinematic_shaders),
                 ("SF_NIGHT_LIGHT", self.night_light),
+                ("SF_INTERIOR_VOLUMES", self.interior_volumes_active()),
             ]
             .iter()
             .map(|(name, on)| format!("const {name}: bool = {on};\n"))
@@ -2616,6 +2661,10 @@ fn sf_select_with_mask(src: &str, weather_fx_floor: bool, aaa_buildings: bool, p
         "WINDOW_GLASS_ALL" => f.window_glass,
         // (`--rt-contact`) the contact-true primary RT sun shadow's refinements (rt_shadow.wgsl)
         "RT_CONTACT" => f.rt_contact,
+        // (`--interior-volumes`) multi-volume interior lighting: `INTERIOR_VOLUMES` in city near/blend/probe
+        // pipelines (excluded from props, agents, far layer), `INTERIOR_VOLUMES_ALL` in compute & RT passes.
+        "INTERIOR_VOLUMES" => f.interior_volumes_active() && weather_fx_floor,
+        "INTERIOR_VOLUMES_ALL" => f.interior_volumes_active(),
         _ => false,
     };
     // `A|B`: either bit in (code two features share); `A&B`: both (code that joins them);
@@ -3216,6 +3265,11 @@ const BLEND_GLASS_RT_HOOK: &str = r#"    // (`--glass-rt`) inline 3D hardware ra
                     b_rad = rad_e;
                 }
 // sf:end
+// sf:INTERIOR_VOLUMES+
+                if (iv.seal_sky > 0.05) {
+                    b_rad = rad_e;
+                }
+// sf:end
             }
             let b_max = 32.0 / max(look.key.w, 0.15);
             b_rad = clamp(max(b_rad, vec3<f32>(0.0)), vec3<f32>(0.0), vec3<f32>(b_max));
@@ -3362,6 +3416,7 @@ pub fn props_city_source(src: String) -> String {
             "SF_DOF",
             "SF_MOTION_BLUR",
             "SF_BLOOM_KARIS",
+            "SF_INTERIOR_VOLUMES",
         ],
     )
 }
@@ -3653,6 +3708,7 @@ fn city_shader_source_variant_ex(ambient: crate::ambient::ShaderLevels, shadow: 
                 "SF_DOF",
                 "SF_MOTION_BLUR",
                 "SF_BLOOM_KARIS",
+                "SF_INTERIOR_VOLUMES",
             ],
         );
     }
@@ -3709,6 +3765,7 @@ fn city_shader_source_variant_ex(ambient: crate::ambient::ShaderLevels, shadow: 
             "SF_DOF",
             "SF_MOTION_BLUR",
             "SF_BLOOM_KARIS",
+            "SF_INTERIOR_VOLUMES",
             "GL_ENCLOSURE",
             "GL_DECK_ON",
         ] {
@@ -3732,7 +3789,8 @@ fn city_shader_parts_ex(ambient: crate::ambient::ShaderLevels, shadow: ShadowLev
         crate::facade::facade_constants_wgsl()        // facade
     ) + "\n" + &crate::rooms::wgsl_constants() + include_str!("rooms.wgsl")
         + "\n" + include_str!("sky_light_core.wgsl") + "\n" + &crate::sky_reflect::sky_light_source(single_probe && shadow == ShadowLevels::Full) // sky (the reflect track's switches' code out of the props', agents' and far-layer variants, sky_reflect.rs: none has LK_SHADOW_FAR)
-        + "\n" + LOOK_EXT_WGSL // group 1 bindings 12-18
+        + "\n" + LOOK_EXT_WGSL // group 1 bindings 12-25
+        + &crate::interior_volumes::wgsl() // (`--interior-volumes`) multi-volume descriptors & evaluation (`// sf:INTERIOR_VOLUMES+`)
         + "\n" + crate::far_shadow::WGSL + &shadow_wgsl(shadow) // the far sun shadow map's lookup and the variant's shadow parts (lighting)
         + "\n" + &crate::ambient::wgsl(ambient) // the ambient volume's sampling (lighting)
         + "\n// sf:AAA_BUILDINGS|UNIFIED_REFLECT+\n" + crate::skyline_field::WGSL + "\n// sf:end\n" // citywide 2.5D skyline field (compiled out in medium / props / agents unless --unified-reflect)
@@ -3791,6 +3849,10 @@ pub fn camera_wgsl_at(group: u32, lut: u32, sampler: u32) -> String {
 pub fn ao_shader_source() -> String {
     // (`--interior-pbr`) the market's close contact occlusion (`// sf:INTERIOR_PBR`) with its code compiled in.
     let mut s = format!("{}\n{}", look_common_source(), sf_select(include_str!("surfaces_ao.wgsl")));
+    if shader_features().interior_volumes_active() {
+        s.push_str("\n@group(0) @binding(9) var<storage, read> lx_interiors: array<InteriorVolume>;\n");
+        s.push_str(&sf_select(&crate::interior_volumes::wgsl_all()));
+    }
     s.push_str(&crate::props::signal_light_ao_wgsl()); // (`--signal-light`) the marked pixels' bound
     if shader_features().sun_bounce {
         use eo_look::sun_bounce as sb;
@@ -4140,6 +4202,8 @@ impl LookGpu {
                 entry(B_CLOUD_REFL, fs, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
                 // the citywide 2.5D skyline heightfield + horizon sky-vis / bent-normal map (skyline_field.rs `lx_skyline_field`)
                 entry(B_SKYLINE_FIELD, fs, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
+                // multi-volume interior descriptors (interior_volumes.rs, `lx_interiors`)
+                entry(B_INTERIOR_VOLUMES, fs, sbuf(true)),
             ],
         });
         let (lighting_stand_ins, stand_in_bytes) = LightingBindings::stand_ins(device);
@@ -4157,10 +4221,12 @@ impl LookGpu {
             crate::sky::SkyInit { look_buf: &look_buf, hdr_format: HDR_FORMAT, depth_format: crate::DEPTH_FORMAT, shadow_array: &shadow_array, cmp_sampler: &cmp_sampler },
         );
         let window_optics = buffer("empty-window-optics", 16, wgpu::BufferUsages::STORAGE);
-        let main_bg = [0, 1].map(|_| Self::make_main_bg(device, &main_bgl, &look_buf, &shadow_array, &cmp_sampler, &ao_dummy.0, &ao_dummy.1, &ao_sampler, &sky, &sky.dummy_hist, &lighting_stand_ins, &window_optics));
+        let interior_volumes_buf = crate::interior_volumes::create_buffer(device);
+        let main_bg = [0, 1].map(|_| Self::make_main_bg(device, &main_bgl, &look_buf, &shadow_array, &cmp_sampler, &ao_dummy.0, &ao_dummy.1, &ao_sampler, &sky, &sky.dummy_hist, &lighting_stand_ins, &window_optics, &interior_volumes_buf));
         // the occlusion + bounce compute.
         let ao_src = ao_shader_source();
         let ao_sun = shader_features().sun_bounce;
+        let ao_iv = shader_features().interior_volumes_active();
         let ao_module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("surfaces_ao.wgsl"), source: wgpu::ShaderSource::Wgsl(ao_src.into()) });
         let mut ao_entries = vec![
             entry(0, cs, ubuf),
@@ -4172,6 +4238,10 @@ impl LookGpu {
         if ao_sun {
             // (`--sun-bounce`) the far sun map (ring 1's layer read with textureLoad).
             ao_entries.push(entry(5, cs, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Depth, view_dimension: wgpu::TextureViewDimension::D2Array, multisampled: false }));
+        }
+        if ao_iv {
+            // (`--interior-volumes`) multi-volume descriptors for underground/interior micro-GTAO.
+            ao_entries.push(entry(9, cs, sbuf(true)));
         }
         let ao_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("ao-bgl"), entries: &ao_entries });
         let ao_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("ao-layout"), bind_group_layouts: &[Some(&ao_bgl)], immediate_size: 0 });
@@ -4377,7 +4447,7 @@ impl LookGpu {
         let cam_lut = camera_look::CameraLut::new(device);
         let cam_switches = CameraSwitches::from_env();
         let meter = scene_meter::SceneMeter::new(device);
-        let bytes = meter.bytes + shadow_bytes + draws_bytes + (SHADOW_COUNTER_WORDS * 4) as u64 + look_buf.size() + cull_buf.size() + view_buf.size() + sky.bytes + stand_in_bytes + cam_lut.bytes + window_optics.size(); // sky; + the lighting stand-ins; + the camera look's table
+        let bytes = meter.bytes + shadow_bytes + draws_bytes + (SHADOW_COUNTER_WORDS * 4) as u64 + look_buf.size() + cull_buf.size() + view_buf.size() + sky.bytes + stand_in_bytes + cam_lut.bytes + window_optics.size() + interior_volumes_buf.size(); // sky; + the lighting stand-ins; + the camera look's table; + interior volumes
         Self {
             guard_move: std::sync::atomic::AtomicU32::new(SHADOW_GUARD_MOVE_M.to_bits()),
             sky, // sky
@@ -4395,6 +4465,9 @@ impl LookGpu {
             options,
             enclosure_frame: glam::Mat4::ZERO,
             interior_enclosure: None,
+            interior_volumes_buf,
+            interior_volumes: Mutex::new(Vec::new()),
+            interior_enclosure_synced: Mutex::new(None),
             dining_lamp: [0.;4],
             table_light: [[0.;4];3],
             oak_finish: [[0.;4];3],
@@ -4430,6 +4503,7 @@ impl LookGpu {
             ao_pipeline,
             ao_bgl,
             ao_sun,
+            ao_iv,
             ao_gi,
             ao_sampler,
             ao_dummy,
@@ -4495,6 +4569,7 @@ impl LookGpu {
         prev: &wgpu::TextureView,     // the previous resolved frame
         lighting: &LightingBindings,  // bindings 12-18
         optics: &wgpu::Buffer,       // the house's window optics (B_WINDOW_OPTICS)
+        interior_volumes: &wgpu::Buffer, // multi-volume interior descriptors (B_INTERIOR_VOLUMES)
     ) -> wgpu::BindGroup {
         let [l12, l13, l14, l15, l16, l17, l18, l19] = lighting.entries();
         device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -4528,8 +4603,31 @@ impl LookGpu {
                 wgpu::BindGroupEntry { binding: B_LAMP_MAP, resource: wgpu::BindingResource::TextureView(&sky.lamp_map_view) },
                 wgpu::BindGroupEntry { binding: B_CLOUD_REFL, resource: wgpu::BindingResource::TextureView(sky.cloud_refl_view()) },
                 wgpu::BindGroupEntry { binding: B_SKYLINE_FIELD, resource: wgpu::BindingResource::TextureView(&lighting.skyline_field) },
+                wgpu::BindGroupEntry { binding: B_INTERIOR_VOLUMES, resource: interior_volumes.as_entire_binding() },
             ],
         })
+    }
+
+    /// Upload up to `MAX_INTERIOR_VOLUMES` (32) active `InteriorVolume` descriptors into
+    /// group 1 binding 25 (`lx_interiors`). Passing an empty slice clears explicit volumes
+    /// (falling back to `interior_enclosure` if set).
+    pub fn set_interior_volumes(&self, queue: &wgpu::Queue, volumes: &[crate::interior_volumes::InteriorVolume]) {
+        let clamped = &volumes[..volumes.len().min(crate::interior_volumes::MAX_INTERIOR_VOLUMES)];
+        if !clamped.is_empty() {
+            queue.write_buffer(&self.interior_volumes_buf, 0, bytemuck::cast_slice(clamped));
+        }
+        *self.interior_volumes.lock().unwrap() = clamped.to_vec();
+        *self.interior_enclosure_synced.lock().unwrap() = None;
+    }
+
+    /// Storage buffer holding the active `InteriorVolume` table (shared with `RtScene` and `RtComposite`).
+    pub fn interior_volumes_buffer(&self) -> &wgpu::Buffer {
+        &self.interior_volumes_buf
+    }
+
+    /// Number of explicitly uploaded interior volumes (clamped to `MAX_INTERIOR_VOLUMES`).
+    pub fn interior_volume_count(&self) -> u32 {
+        self.interior_volumes.lock().unwrap().len() as u32
     }
 
     /// The optical survey measured the entry leaf at its closed position.
@@ -4563,7 +4661,7 @@ impl LookGpu {
         // main_bg[p] is bound while the resolve writes history p: it reads history 1 - p.
         let bg = |p: usize| {
             let prev = self.sky.reflect_view(1 - p).unwrap_or_else(|| self.sky.dummy_hist.clone()); // (`--screen-reflect`: with its mip chain)
-            Self::make_main_bg(&self.device, &self.main_bgl, &self.look_buf, &self.shadow_array, &self.cmp_sampler, a, z, &self.ao_sampler, &self.sky, &prev, &lighting, &self.window_optics)
+            Self::make_main_bg(&self.device, &self.main_bgl, &self.look_buf, &self.shadow_array, &self.cmp_sampler, a, z, &self.ao_sampler, &self.sky, &prev, &lighting, &self.window_optics, &self.interior_volumes_buf)
         };
         *self.main_bg.lock().unwrap() = [bg(0), bg(1)];
     }
@@ -4730,6 +4828,9 @@ impl LookGpu {
                 entries.push(wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&g.hist) });
                 entries.push(wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(&g.hist_z) });
                 entries.push(wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::Sampler(&self.ao_sampler) });
+                if self.ao_iv {
+                    entries.push(wgpu::BindGroupEntry { binding: 9, resource: self.interior_volumes_buf.as_entire_binding() });
+                }
                 let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("ao-gi-bg"), layout: &p.gather_bgl, entries: &entries });
                 g.bind = Some((dt.clone(), ht.clone(), bg));
             }
@@ -4772,6 +4873,9 @@ impl LookGpu {
             ];
             if let Some(f) = far.as_ref() {
                 entries.push(wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(f) });
+            }
+            if self.ao_iv {
+                entries.push(wgpu::BindGroupEntry { binding: 9, resource: self.interior_volumes_buf.as_entire_binding() });
             }
             let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("ao-bg"), layout: &self.ao_bgl, entries: &entries });
             t.bind = Some((dt.clone(), ht.clone(), bg));
@@ -5728,7 +5832,7 @@ impl LookGpu {
                     + if self.options.occluder_light { 4.0 } else { 0.0 }
                     + if self.sky.options().sky_vis { 8.0 } else { 0.0 }
                     + if self.options.sun_bounce_reach { 16.0 } else { 0.0 }
-                    + if self.sky.underground_frame().deep_enclosed { 32.0 } else { 0.0 },
+                    + if self.sky.underground_frame().deep_enclosed && !self.options.interior_volumes { 32.0 } else { 0.0 },
             ],
             field: {
                 // makeGroundField's practicals ramps on the sun's altitude (dry, model exposure 1).
@@ -5796,6 +5900,29 @@ impl LookGpu {
         // (`--garage-enclosure`) covered-storey eye indoor share (`0..1`, `0` outdoors or off) for
         // `sky_resolve.wgsl` so outdoor atmospheric haze never fills an enclosed garage deck.
         u.lx[17][3] = garage_indoor;
+        // (`--interior-volumes`) active volume count in `lx[20].w` and runtime enable in `lx[21].w`
+        // (0.0 when disabled or compiled out so outdoor `medium` stays bit-identical).
+        if self.options.interior_volumes && self.compiled.interior_volumes_active() {
+            let explicit_len = self.interior_volumes.lock().unwrap().len();
+            let count = if explicit_len > 0 {
+                explicit_len.min(crate::interior_volumes::MAX_INTERIOR_VOLUMES)
+            } else if let Some(enc) = self.interior_enclosure {
+                let mut synced = self.interior_enclosure_synced.lock().unwrap();
+                if *synced != Some(enc) {
+                    let vol = enc.to_interior_volume();
+                    queue.write_buffer(&self.interior_volumes_buf, 0, bytemuck::bytes_of(&vol));
+                    *synced = Some(enc);
+                }
+                1
+            } else {
+                0
+            };
+            u.lx[20][3] = count as f32;
+            u.lx[21][3] = 1.0;
+        } else {
+            u.lx[20][3] = 0.0;
+            u.lx[21][3] = 0.0;
+        }
         queue.write_buffer(&self.look_buf, 0, bytemuck::bytes_of(&u));
         // `--photo-finish`: the photo pass's frame (the camera's ISO from the scene's light, the noise's seed, the lens).
         if let (Some(p), true) = (&self.photo, self.options.photo_finish > 0) {

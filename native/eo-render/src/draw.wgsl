@@ -2020,15 +2020,41 @@ fn st_sign_light(
     }
     let dfg = lk_dfg(nv, glass_r);
     let fss = vec3<f32>(0.04) * dfg.x + vec3<f32>(dfg.y);
-    var env_c = st_ceiling_env(world, refl, light, along_st, across_st, lvl_ceil, half_w, glass_r, nv, 0.0);
-    // Front acrylic glazing grazing Fresnel reflection (F0 = 0.04, roughness 0.08): reflects cool overhead
-    // fluorescent ceiling light troughs across vertical posters, TVM screens, and glass-fronted wayfinding.
-    if (acrylic_w > 0.01) {
-        let refl_glaze = normalize(vec3<f32>(refl.x, max(refl.y, 0.16 + 0.26 * (1.0 - uv.y)), refl.z));
-        let env_glaze = st_ceiling_env(world, refl_glaze, max(light, vec3<f32>(0.85)), along_st, across_st, lvl_ceil, half_w, 0.08, nv, 0.0);
-        let fres_graz = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
-        let cool_tint = vec3<f32>(0.94, 0.98, 1.05);
-        env_c = mix(env_c, env_glaze * cool_tint, clamp(acrylic_w * (0.45 + 1.35 * fres_graz), 0.0, 0.85));
+    var env_c: vec3<f32>;
+    if (iv_enabled()) {
+        // Unified multi-volume path: parallax-corrected local interior probe + smooth fallback.
+        let iv_s = iv_eval(world);
+        let iv_b = select(max(dot(light, vec3<f32>(0.2126, 0.7152, 0.0722)) * 0.45, 0.16), iv_s.ambient_floor.w, iv_s.ambient_floor.w > 0.0);
+        let iv_col = select(vec3<f32>(0.96, 0.94, 0.90), iv_s.ambient_floor.rgb, iv_s.weight > 0.01);
+        let iv_fb = iv_env_fallback(refl, iv_col, iv_b);
+        var iv_p = vec4<f32>(0.0);
+        if (frame.copy_step.z < 0.5 && iv_s.weight > 0.01 && (iv_s.flags & IV_PARALLAX_PROBE) != 0u) {
+            iv_p = pg_sample_interior(world, refl, glass_r, iv_s.probe_box_min.xyz, iv_s.probe_box_max.xyz, iv_s.probe_box_min.w);
+        }
+        env_c = mix(iv_fb, iv_p.rgb, iv_p.w);
+        if (acrylic_w > 0.01) {
+            let refl_glaze = normalize(vec3<f32>(refl.x, max(refl.y, 0.16 + 0.26 * (1.0 - uv.y)), refl.z));
+            let gl_fb = iv_env_fallback(refl_glaze, iv_col, max(iv_b, 0.35));
+            var gl_p = vec4<f32>(0.0);
+            if (frame.copy_step.z < 0.5 && iv_s.weight > 0.01 && (iv_s.flags & IV_PARALLAX_PROBE) != 0u) {
+                gl_p = pg_sample_interior(world, refl_glaze, 0.08, iv_s.probe_box_min.xyz, iv_s.probe_box_max.xyz, iv_s.probe_box_min.w);
+            }
+            let env_glaze = mix(gl_fb, gl_p.rgb, gl_p.w);
+            let fres_graz = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
+            let cool_tint = vec3<f32>(0.94, 0.98, 1.05);
+            env_c = mix(env_c, env_glaze * cool_tint, clamp(acrylic_w * (0.45 + 1.35 * fres_graz), 0.0, 0.85));
+        }
+    } else {
+        env_c = st_ceiling_env(world, refl, light, along_st, across_st, lvl_ceil, half_w, glass_r, nv, 0.0);
+        // Front acrylic glazing grazing Fresnel reflection (F0 = 0.04, roughness 0.08): reflects cool overhead
+        // fluorescent ceiling light troughs across vertical posters, TVM screens, and glass-fronted wayfinding.
+        if (acrylic_w > 0.01) {
+            let refl_glaze = normalize(vec3<f32>(refl.x, max(refl.y, 0.16 + 0.26 * (1.0 - uv.y)), refl.z));
+            let env_glaze = st_ceiling_env(world, refl_glaze, max(light, vec3<f32>(0.85)), along_st, across_st, lvl_ceil, half_w, 0.08, nv, 0.0);
+            let fres_graz = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
+            let cool_tint = vec3<f32>(0.94, 0.98, 1.05);
+            env_c = mix(env_c, env_glaze * cool_tint, clamp(acrylic_w * (0.45 + 1.35 * fres_graz), 0.0, 0.85));
+        }
     }
     var ssr = vec4<f32>(0.0);
     if (ssr_scale > 0.01) {
@@ -2036,7 +2062,11 @@ fn st_sign_light(
         ssr = vec4<f32>(min(s.rgb, light * 3.0 + vec3<f32>(1.6)), s.a * ssr_scale);
     }
     let spec_c = sky_sr_spec(env_c, ssr, fss, 1.0) * spec_scale;
-    let lit = tex_c * light * (diff_scale * frame_ao * (vec3<f32>(1.0) - fss)) + emit_c + spec_c;
+    var loc_sign = vec3<f32>(0.0);
+    if (iv_enabled() && diff_scale > 0.5) {
+        loc_sign = sky_local_lights_ao(world, n, v, tex_c * (diff_scale * frame_ao), vec3<f32>(0.04), glass_r, 1.0);
+    }
+    let lit = tex_c * light * (diff_scale * frame_ao * (vec3<f32>(1.0) - fss)) + loc_sign + emit_c + spec_c;
     return vec4<f32>(lit, 1.0);
 }
 
@@ -2293,7 +2323,7 @@ fn st_baked_light(
     }
     lit = lit + tex_emit;
     // Tempered architectural balustrade & elevator shaft glass: physical Fresnel grazing visibility from both sides.
-    let out_a = select(s.alpha, clamp(s.alpha + 0.36 * pow(1.0 - nv, 3.0), 0.22, 0.88), s.alpha < 0.95);
+    let out_a = select(s.alpha, clamp(s.alpha + 0.36 * pow(1.0 - nv, 3.0), 0.04, 0.88), s.alpha < 0.95);
     return vec4<f32>(lit, out_a);
 }
 
@@ -4044,6 +4074,7 @@ fn shade(in: VOut) -> vec4<f32> {
         }
 
         // Lighting, shadows and fog: the JS game's light rig (look_light.wgsl).
+        var st_unified = false;
 // sf:STATION+
         if (st_is_sign(in)) {
             return st_sign_light(s, m, in.material, v, n, in.world, in.color, in.ft, scan_dx, scan_dy);
@@ -4059,13 +4090,75 @@ fn shade(in: VOut) -> vec4<f32> {
                 esc_step_finish(&st_s, in.world, st_s.n, dpx, dpy);
             }
 // sf:STATION+
-            return st_baked_light(st_s, m, v, n, in.world, in.color, dpx, dpy, st_scuff, st_is_esc, st_has_tex); // its bake
+            if (!iv_enabled()) {
+                return st_baked_light(st_s, m, v, n, in.world, in.color, dpx, dpy, st_scuff, st_is_esc, st_has_tex); // legacy `--no-interior-volumes` kill-switch
+            }
+            // Unified multi-volume PBR path: preserve tactile/floor-scuff/brushed-metal micro-detail,
+            // feed retuned low-frequency Cycles bounce as GTAO-attenuated indirect irradiance, and
+            // fall through to unified `look_light()` (live clustered shadowed practicals, parallax
+            // interior cubemaps, SSR, real Fresnel glass, subterranean depth haze, and HDR bloom).
+            let st_rel_xz = in.world.xz - ST_ORIGIN;
+            let st_along = dot(st_rel_xz, ST_AXIS);
+            let st_across = dot(st_rel_xz, vec2<f32>(-ST_AXIS.y, ST_AXIS.x));
+            let st_on_conc = in.world.y >= ST_LEVEL_Y.x - 0.35;
+            let st_half_w = select(ST_HALF_W.y, ST_HALF_W.x, st_on_conc);
+            let st_fw = length(dpx) + length(dpy);
+            // Walkable marble/terrazzo floor scuffing along commuter lanes.
+            if (!st_is_esc && st_s.metal < 0.15 && st_s.alpha > 0.95 && n.y > 0.80 && st_s.rough < 0.72) {
+                let st_lane = select(
+                    smoothstep(0.6, 1.6, abs(st_across)) * (1.0 - smoothstep(2.6, 3.6, abs(st_across))),
+                    smoothstep(0.3, 1.2, abs(st_across)) * (1.0 - smoothstep(4.5, st_half_w, abs(st_across))),
+                    st_on_conc
+                );
+                let st_sm = st_noise(vec2<f32>(st_along * 0.35 + 1.3, st_across * 0.75 + 4.7));
+                let st_sf = st_noise(vec2<f32>(st_along * 1.9 + 7.1, st_across * 2.4 + 2.9));
+                let st_sc = 0.65 * st_sm + 0.35 * st_sf;
+                let st_sg = select(0.08, st_scuff, st_scuff >= 0.0);
+                st_s.rough = clamp(st_s.rough + (st_sc - 0.35) * st_sg * (0.35 + 0.65 * st_lane), 0.10, 0.75);
+                st_s.albedo = st_s.albedo * (1.0 - 0.045 * st_lane * st_sc);
+            }
+            // Grounded player contact shadow on floors, landings, and stairs.
+            if (SF_LANDMARK_ACCESS && n.y > 0.45 && st_s.alpha > 0.95) {
+                st_s.ao = st_s.ao * mix(0.24, 1.0, deck_player_occlusion(in.world, n));
+            }
+            // Brushed 304 stainless hardware subtle directional grain.
+            if (st_s.metal > 0.5 && st_s.alpha > 0.95) {
+                let u_m = st_along + st_across;
+                let fine_g = (st_noise(vec2<f32>(u_m / 0.0028, in.world.y / 0.18)) - 0.5) * (1.0 - smoothstep(0.0012, 0.006, st_fw));
+                let mid_g = (st_noise(vec2<f32>(u_m / 0.016, in.world.y / 0.48)) - 0.5) * (1.0 - smoothstep(0.006, 0.028, st_fw));
+                let pm = st_noise(vec2<f32>(u_m * 0.55, in.world.y * 0.55) + vec2<f32>(3.7, 8.1)) - 0.5;
+                let gs = 0.45 * fine_g + 0.35 * mid_g + 0.20 * pm;
+                st_s.albedo = st_s.albedo * (1.0 + 0.06 * gs);
+                st_s.rough = clamp(st_s.rough + 0.045 * gs, 0.16, 0.68);
+            }
+            // Preserve textured emissive tint & AgX balance on backlit panels while keeping tubes/LEDs HDR for bloom.
+            let st_max_e = max(m.emissive.r, max(m.emissive.g, m.emissive.b));
+            if (st_max_e > 0.001) {
+                var st_emit = select(
+                    m.emissive.rgb,
+                    m.emissive.rgb * clamp(st_s.albedo / max(m.base.rgb, vec3<f32>(0.04)), vec3<f32>(0.0), vec3<f32>(2.4)),
+                    any(abs(st_s.albedo - m.base.rgb) > vec3<f32>(0.005))
+                );
+                if (st_max_e < 2.4 && abs(n.y) < 0.35 && st_s.metal < 0.2 && st_s.alpha > 0.95) {
+                    let e_luma = dot(st_emit, vec3<f32>(0.2126, 0.7152, 0.0722));
+                    st_emit = st_emit / (1.0 + 0.22 * e_luma);
+                }
+                m.emissive = vec4<f32>(st_emit, m.emissive.w);
+            }
+            // Ensure transparent architectural glass enters physical Fresnel glass shading.
+            if (st_s.alpha < 0.95 && (m.flags & F_GLASS) == 0u) {
+                m.flags = m.flags | F_GLASS | F_BLEND;
+            }
+            iv_baked_irr = in.color * (0.34 * LK_PI);
+            s = st_s;
+            n_light = n;
+            st_unified = true;
         }
 // sf:end
-        if (sx_in_bore(in.object)) {
+        if (!st_unified && sx_in_bore(in.object)) {
             n_light = n;
             use_bore = true; // a tunnel bore's paint and luminaire (structures.wgsl)
-        } else {
+        } else if (!st_unified) {
             if SF_HOUSE && (m.flags & F_JOINERY_LIGHT) != 0u && frame.copy_step.z < .5 {
                 // (the playable house) source-lit joinery: its baked finish traced through the windows
                 let finish = (m.flags >> 8u) & 7u;

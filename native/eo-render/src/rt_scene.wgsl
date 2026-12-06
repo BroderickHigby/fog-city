@@ -113,6 +113,74 @@ const RT_NEON_LIGHT_KIND: u32 = 9u;
 fn rt_fetch_local_light(i: u32) -> RtLocalLight {
     return rt_local_lights[i]; // RT_BLEND_LIGHT_FETCH
 }
+// sf:INTERIOR_VOLUMES_ALL+
+// (`--interior-volumes`) multi-volume interior descriptors (binding 18 compute-only;
+// `blend_trace_wgsl` strips binding 18 and reads Group 1's `lx_interiors`).
+@group(0) @binding(18) var<storage, read> rt_interiors: array<InteriorVolume>;
+
+fn rt_fetch_interior(i: u32) -> InteriorVolume {
+    return rt_interiors[i]; // RT_BLEND_INTERIOR_FETCH
+}
+
+struct RtIvSample {
+    seal_sky: f32,
+    seal_sun: f32,
+    weight: f32,
+    ambient: vec3<f32>,
+};
+
+fn rt_iv_eval(world: vec3<f32>) -> RtIvSample {
+    var out = RtIvSample(0.0, 0.0, 0.0, vec3<f32>(0.0));
+    if (look.lx[21].w < 0.5) {
+        return out;
+    }
+    let n = min(u32(look.lx[20].w + 0.5), 32u);
+    if (n == 0u) {
+        return out;
+    }
+    for (var i = 0u; i < n; i = i + 1u) {
+        let v = rt_fetch_interior(i);
+        let y0 = v.y_bounds_flags.x;
+        let y1 = v.y_bounds_flags.y;
+        let fade = max(v.y_bounds_flags.w, 0.05);
+        if (world.y < y0 - fade || world.y > y1 + 0.15) {
+            continue;
+        }
+        let w = v.origin_extent.z;
+        let d = v.origin_extent.w;
+        if (w <= 0.0 || d <= 0.0) {
+            continue;
+        }
+        let dp = world.xz - v.origin_extent.xy;
+        let lx = dot(dp, v.inv_basis.xy);
+        let lz = dot(dp, v.inv_basis.zw);
+        if (lx < 0.0 || lx > w || lz < 0.0 || lz > d) {
+            continue;
+        }
+        let edge = min(fade, min(w, d) * 0.25);
+        let sx = smoothstep(0.0, edge, lx) * (1.0 - smoothstep(w - edge, w, lx));
+        let sz = smoothstep(0.0, edge, lz) * (1.0 - smoothstep(d - edge, d, lz));
+        let sy = smoothstep(y0 - fade, y0 - 0.02, world.y) * (1.0 - smoothstep(y1 - min(fade * 0.5, 0.14), y1 + 0.05, world.y));
+        let wt = sx * sz * sy;
+        if (wt > out.weight) {
+            let fl = u32(max(v.y_bounds_flags.z, 0.0) + 0.5);
+            let side_mask = u32(max(v.portal_rect.z, 0.0) + 0.5);
+            var sun_k = select(0.0, 1.0, (fl & 1u) != 0u);
+            var sky_k = select(0.0, 1.0, (fl & 2u) != 0u);
+            if ((side_mask & 16u) != 0u) {
+                sky_k = clamp(v.portal_rect.x, 0.0, 1.0);
+                sun_k = clamp(v.portal_rect.y, 0.0, 1.0);
+            }
+            out.weight = wt;
+            out.seal_sun = wt * sun_k;
+            out.seal_sky = wt * sky_k;
+            let floor_l = select(0.030 / max(look.key.w, 0.25), v.ambient_floor.w, v.ambient_floor.w > 0.0);
+            out.ambient = v.ambient_floor.rgb * floor_l;
+        }
+    }
+    return out;
+}
+// sf:end
 
 const RT_F_VERTEX_COLOUR: u32 = 1u;
 const RT_F_TEXTURED: u32 = 2u;
@@ -1019,7 +1087,7 @@ fn rt_eval_local_lights(p: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
         let dist = sqrt(d2c);
         let l = dv / dist;
         let is_neon = li.kind == RT_NEON_LIGHT_KIND;
-        let is_shop = li.kind == 4u;
+        let is_shop = li.kind == 4u && li.cos_outer >= 0.0;
         let nl_raw = dot(n, l);
         var nl = max(nl_raw, 0.0);
         var d2_eff = d2c;
@@ -1147,16 +1215,24 @@ fn rt_hit_light_ex(h: RtHit, o: vec3<f32>, d: vec3<f32>, sky: f32, reach: f32, e
     let is_person = (h.flags & RT_HF_PERSON) != 0u;
 // sf:INTERIOR_PBR-
     var e = rt_rig_irradiance(h.n) * sky;
-    let in_enc = 0.0;
+    var in_enc = 0.0;
 // sf:INTERIOR_PBR+
     // (`--interior-pbr`) inside the market's enclosure no open sky: the cream floor's warm bounce
     // (stronger on the down-facing ceiling slats and signs), and below its practicals.
-    let in_enc = rt_in_interior_enclosure(p);
+    var in_enc = rt_in_interior_enclosure(p);
     let in_lgt = rt_in_interior_lights(p);
     var e = rt_rig_irradiance(h.n) * sky * (1.0 - in_enc);
     if (in_enc > 0.001) {
         let warm_floor = vec3<f32>(1.01, 0.98, 0.93) * (rt_interior_k() * 14.5 * (0.60 + 0.40 * max(-h.n.y, 0.0)));
         e = e + warm_floor * in_enc;
+    }
+// sf:end
+// sf:INTERIOR_VOLUMES_ALL+
+    let iv_rt = rt_iv_eval(p);
+    if (iv_rt.seal_sky > 0.001) {
+        let sky_cut = clamp(iv_rt.seal_sky, 0.0, 1.0);
+        e = e * (1.0 - sky_cut) + iv_rt.ambient * (0.65 + 0.35 * max(-h.n.y, 0.0)) * sky_cut;
+        in_enc = max(in_enc, sky_cut);
     }
 // sf:end
     let l = look.key_dir.xyz;
@@ -1176,10 +1252,14 @@ fn rt_hit_light_ex(h: RtHit, o: vec3<f32>, d: vec3<f32>, sky: f32, reach: f32, e
             sun_vis = 1.0;
         }
         // Match `look_light.wgsl` full sunlit irradiance (do not dim `look.key` by `key_dir.w`).
+        var sun_keep = 1.0;
+// sf:INTERIOR_VOLUMES_ALL+
+        sun_keep = 1.0 - iv_rt.seal_sun;
+// sf:end
 // sf:INTERIOR_PBR-
-        e = e + look.key.xyz * (nl * sun_vis);
+        e = e + look.key.xyz * (nl * sun_vis * sun_keep);
 // sf:INTERIOR_PBR+
-        e = e + look.key.xyz * (nl * sun_vis * mix(1.0, 1.35, in_lgt));
+        e = e + look.key.xyz * (nl * sun_vis * sun_keep * mix(1.0, 1.35, in_lgt));
 // sf:end
     }
     let day_sun = smoothstep(-0.02, 0.08, look.sun.y);
@@ -1199,10 +1279,16 @@ fn rt_hit_light_ex(h: RtHit, o: vec3<f32>, d: vec3<f32>, sky: f32, reach: f32, e
         let street_bounce = look.key.xyz * (max(look.sun.y, 0.05) * 0.18);
         e = e + (sky_fill * 0.52 + street_bounce) * day_sun * (1.0 - sun_vis * 0.50) * (1.0 - in_enc);
     }
-    // Night local illumination on reflected surfaces: real `lt_frame` streetlamps, shop lights,
-    // neon signs, headlights, and taillights when `--rt-local-lights` is active (`rt_water.lights.x > 0.5`);
-    // legacy 28 m grid fallback when `--no-rt-local-lights` is set or far behind the camera frustum.
-    if (night_w > 0.02 && in_enc < 0.5) {
+    // Local illumination on reflected surfaces: outdoor streetlamps/headlights at night AND
+    // multi-volume interior practicals (`lt_frame`) day and night inside active `InteriorVolume`s.
+    var iv_local = false;
+// sf:INTERIOR_VOLUMES_ALL+
+    iv_local = iv_rt.weight > 0.05;
+// sf:end
+    if (iv_local && rt_water.lights.x > 0.5) {
+        let rl_iv = rt_eval_local_lights(p, h.n);
+        e = e + rl_iv.rgb;
+    } else if (night_w > 0.02 && in_enc < 0.5) {
         if (rt_water.lights.x > 0.5) {
             let rl = rt_eval_local_lights(p, h.n);
             let canopy_occ = select(1.0, 0.42, is_foliage);
