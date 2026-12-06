@@ -2661,6 +2661,7 @@ impl FeedThread {
                     m.build_ms = feeder.last_ms;
                     m.moved = feeder.moved_to_footway;
                     m.built = seq;
+                    s.1.notify_all(); // a caller in `wait_built`
                 }
             })
             .expect("spawn agent feed thread");
@@ -2711,6 +2712,19 @@ impl FeedThread {
         let mut m = self.shared.0.lock().unwrap();
         let built = m.built;
         (m.output.take().map(|o| (o, built)), m.build_ms)
+    }
+
+    /// (lockstep) Block until the frame posted as `seq` (or a later one) is
+    /// built, so the next `take_with_walkers` returns its build and not an
+    /// older one (which build a caller gets no longer depends on timing).
+    pub fn wait_built(&self, seq: u64) {
+        let mut m = self.shared.0.lock().unwrap();
+        while m.built < seq && !m.shutdown {
+            m = self.shared.1.wait_timeout(m, std::time::Duration::from_secs(1)).unwrap().0;
+            if self.thread.as_ref().is_none_or(|t| t.is_finished()) {
+                panic!("the agent feed thread exited with a frame unbuilt");
+            }
+        }
     }
 
     /// Walkers the last build moved off a drawn carriageway onto its footway.
