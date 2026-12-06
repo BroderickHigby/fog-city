@@ -1283,7 +1283,34 @@ fn street_line(sim: &mut Sim) -> Result<Route> {
 /// The car on the street nearest a place, in its right-hand lane facing along it.
 fn on_street(sim: &mut Sim, lat: f64, lon: f64) -> Result<()> {
     let [x, z] = eo_data::geo::GeoFrame::of_city(&sim.sh.world.city.meta).plan_xz(lat, lon);
-    let (_, h, side) = sim.mode::<crate::citymap::CityMap>().and_then(|m| m.sim_street_at(x, z, 200.0)).ok_or_else(|| anyhow!("no street near {lat}, {lon}"))?;
+    on_street_xz(sim, x, z)
+}
+
+/// The nearest point to (lat, lon) on a street the fares' dispatch serves
+/// (`eo_fares::dispatch::is_dispatch_road`: no alley, no ramp, no bridge),
+/// in the city's plan (x, z).
+fn taxi_street_near(sim: &Sim, lat: f64, lon: f64) -> Option<(f64, f64)> {
+    let [x, z] = eo_data::geo::GeoFrame::of_city(&sim.sh.world.city.meta).plan_xz(lat, lon);
+    let mut best: Option<(f64, f64, f64)> = None;
+    for r in sim.sh.world.city.roads.iter().filter(|r| eo_fares::dispatch::is_dispatch_road(r)) {
+        for w in r.points64.windows(2) {
+            let ([ax, az], [bx, bz]) = (w[0], w[1]);
+            let (ex, ez) = (bx - ax, bz - az);
+            let l2 = ex * ex + ez * ez;
+            let t = if l2 > 0.0 { (((x - ax) * ex + (z - az) * ez) / l2).clamp(0.0, 1.0) } else { 0.0 };
+            let (px, pz) = (ax + ex * t, az + ez * t);
+            let d = (x - px).hypot(z - pz);
+            if best.is_none_or(|b| d < b.0) {
+                best = Some((d, px, pz));
+            }
+        }
+    }
+    best.map(|b| (b.1, b.2))
+}
+
+/// [`on_street`] at a point in the city's plan.
+fn on_street_xz(sim: &mut Sim, x: f64, z: f64) -> Result<()> {
+    let (_, h, side) = sim.mode::<crate::citymap::CityMap>().and_then(|m| m.sim_street_at(x, z, 200.0)).ok_or_else(|| anyhow!("no street near ({x:.0}, {z:.0})"))?;
     let (rx, rz) = (-h.cos(), h.sin());
     let keep = crate::citymap::drive::KEEP_RIGHT_MAX_M;
     let (sx, sz) = (x - rx * side + rx * keep, z - rz * side + rz * keep);
@@ -3626,13 +3653,25 @@ fn drives(sim: &mut Sim) -> Result<()> {
     let mut summary = vec![];
     for &k in order.iter().take(4) {
         let (start, lat, lon) = DR_STARTS[k];
-        if let Err(e) = on_street(sim, lat, lon) {
+        // (on the nearest street a fare can be booked on: the nearest street of
+        // all can be an alley the dispatch does not serve, Linden Street in
+        // Hayes Valley, and Ride Along then has no fare to drive)
+        let placed = match taxi_street_near(sim, lat, lon) {
+            Some((x, z)) => on_street_xz(sim, x, z),
+            None => Err(anyhow!("no taxi street near {lat}, {lon}")),
+        };
+        if let Err(e) = placed {
             sim.check(&format!("{start}: a start on a street"), false, format!("{e:#}"));
             short.push(start);
             continue;
         }
         if fare_money(sim).2 {
             sim.key(KeyCode::KeyI); // (off from the last drive)
+        }
+        // (the last drive's fare is cancelled: its way starts across the city,
+        // and each of drive.mjs's drives starts on a fresh page with none)
+        if fare_now(sim).is_some() {
+            sim.key(KeyCode::KeyU);
         }
         sim.key(KeyCode::KeyI);
         let mut last = sim.car().map(|c| (c.x, c.z));
