@@ -337,6 +337,11 @@ impl<'s, 'a> Sim<'s, 'a> {
             }
             self.player.enter_vehicle(idx);
         }
+        // (the traffic `settle` restarts sees the car where it now stands, not
+        // where it stood before: a car warming up behind it stops short of it)
+        if let Some(rt) = self.sh.agents.as_mut() {
+            rt.set_traffic_obstacle(&self.player, &self.cw);
+        }
         for _ in 0..10 {
             self.camera();
         }

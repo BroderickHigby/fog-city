@@ -2164,7 +2164,7 @@ impl Network {
                     continue;
                 }
                 if let Some(plan) = &link.plan {
-                    sweeps.push(self.junction_samples(lane, link.to, plan, bus, 0.3, false));
+                    sweeps.push((a, self.junction_samples(lane, link.to, plan, bus, 0.3, false)));
                 }
             }
         }
@@ -2179,7 +2179,12 @@ impl Network {
                     let body = (crate::consts::PRESENTED_LENGTH[kind] as f64, crate::consts::PRESENTED_WIDTH[kind] as f64);
                     let radius = geom::hypot(body.1, body.0) / 2.0;
                     let mut setback = 0.0f64;
-                    for (samples, b) in &sweeps {
+                    // A lane's own movements start ahead of the car waiting on
+                    // it (the car is behind them in its own lane), so they do
+                    // not set its hold: counted, they put the wait point of a
+                    // short lane between two close junctions back inside the
+                    // junction before.
+                    for (_, (samples, b)) in sweeps.iter().filter(|(from, _)| *from != l) {
                         for seg in 0..lane.pts.len() - 1 {
                             let (s, e) = (lane.pts[seg], lane.pts[seg + 1]);
                             let length = lane.cum[seg + 1] - lane.cum[seg];
@@ -2608,5 +2613,37 @@ mod tests {
             net.movements_conflict(node, m_thru_1, m_right_2),
             "adjacent curb right turn whose tail swings across the straight corridor must conflict"
         );
+    }
+
+    /// A car waits on its lane behind any car of that lane turning ahead of
+    /// it, so the lane's own movements do not set its junction hold; another
+    /// approach's movements still do. (Counted, a lane's own left turn put the
+    /// wait point of a short lane between two close junctions back inside the
+    /// junction before: The Embarcadero at Bay Street.)
+    #[test]
+    fn a_lane_s_own_movements_do_not_set_its_junction_hold() {
+        let (dims, timing) = dims_and_timing();
+        let lw = dims.city_lane_m;
+        let eastbound = || lane_build("in", "in", lw, vec![[-60.0, lw / 2.0], [0.0, lw / 2.0]], [-60.0, 0.0], [0.0, 0.0]);
+        let exits = || vec![
+            lane_build("east", "east", lw, vec![[0.0, lw / 2.0], [60.0, lw / 2.0]], [0.0, 0.0], [60.0, 0.0]),
+            lane_build("north", "north", lw, vec![[lw / 2.0, 0.0], [lw / 2.0, -60.0]], [0.0, 0.0], [0.0, -60.0]),
+        ];
+        let build = |lanes: Vec<LaneBuild>| {
+            let mut net = Network::new(timing.clone());
+            net.add(NetworkBuild { tiles: vec![TileKey::of(0.0, 0.0)], lanes, ..Default::default() });
+            net
+        };
+        // One approach, through and turning: nothing crosses it.
+        let mut lanes = vec![eastbound()];
+        lanes.extend(exits());
+        let net = build(lanes);
+        assert!(net.lanes[0].links.len() >= 2, "through and turn links: {:?}", net.lanes[0].links.len());
+        assert_eq!(net.lanes[0].hold, [0.0; 4], "the lane's own movements set no hold");
+        // A northbound approach crossing it: its movements still set the hold.
+        let mut lanes = vec![eastbound(), lane_build("up", "up", lw, vec![[lw / 2.0, 60.0], [lw / 2.0, 0.0]], [0.0, 60.0], [0.0, 0.0])];
+        lanes.extend(exits());
+        let net = build(lanes);
+        assert!(net.lanes[0].hold.iter().all(|&h| h > 0.0), "a crossing approach sets the hold: {:?}", net.lanes[0].hold);
     }
 }
