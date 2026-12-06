@@ -7,7 +7,8 @@
     "min_ssim": 0.985,
     "min_tile_ssim": 0.96,
     "max_mean_delta": 1.5,
-    "why": "Eight runs of one build against its baseline (three before the probe-grid wait, five after): lowest SSIM 0.9987, lowest tile SSIM 0.9955, highest mean delta 0.45 levels (downtown-street, transamerica, ferry-building). The limits sit about ten times the run-to-run noise below 1 (SSIM 1 - 0.015, tile 1 - 0.04) and three times above it (delta 1.5)."
+    "taa_frames": 128,
+    "why": "Eight runs of one build against its baseline (three before the probe-grid wait, five after): lowest SSIM 0.9987, lowest tile SSIM 0.9955, highest mean delta 0.45 levels (downtown-street, transamerica, ferry-building). The limits sit about ten times the run-to-run noise below 1 (SSIM 1 - 0.015, tile 1 - 0.04) and three times above it (delta 1.5). Since lane/gates2 every still is written at frame 128 (taa_frames): the convergence rule's stop had moved between runs (72, 88, 128 frames) and the image a frame shows depends on its index, which once flipped a tower's glass reflection in transamerica (tile SSIM 0.8445). Five runs at frame 128 on fog-city-port 07539bad with the machine loaded (load average 8 to 16) against baselines from a sixth: lowest SSIM 0.9988, lowest tile SSIM 0.9912, highest mean delta 0.31 levels."
   },
   "geometry": {
     "margin": 0.1,
@@ -76,17 +77,17 @@
   "baselines": {
     "recorded": {
       "build": {
-        "commit": "0928b21c7b56b9080fc313991f2943afa6062eb2",
+        "commit": "07539badae65be14ef6be2b1a62b90b36a2383ca",
         "profile": "release",
-        "checkout_commit": "6a86cbb40168dce05d0b7442eadb65e0be2aa7bc",
-        "checkout_changed_tracked_files": 8
+        "checkout_commit": "07539badae65be14ef6be2b1a62b90b36a2383ca",
+        "checkout_changed_tracked_files": 11
       },
       "command_line": [
         "./target/release/eo-app",
         "--shots",
-        "/Users/broderickhigby/workspace/earthonline/native/eo-app/data/postcards/postcards.shots.json",
+        "/Users/broderickhigby/workspace/earthonline-lanes/gates2/native/eo-app/data/postcards/postcards.shots.json",
         "--out",
-        "/Users/broderickhigby/workspace/earthonline/native/bench-out/city-survey/postcards",
+        "/Users/broderickhigby/workspace/ai-output/earthonline-night/gates2/upd/postcards",
         "--width",
         "1920",
         "--height",
@@ -104,51 +105,51 @@
     "views": {
       "bay-bridge": {
         "png": "bay-bridge.png",
-        "sha256": "536fb79f251672a96b8e969e67019eb77348793e8df5331b73a2e64d47cb9519",
+        "sha256": "fb6227878d91461bdf10dd8a70bbe3df1bc0c7e158344fb159be395851907a31",
         "triangles": 336037,
         "objects": 914
       },
       "coit-tower": {
         "png": "coit-tower.png",
-        "sha256": "c1fbbb4cf987c3a578cedac6ee61a316d0a2f70a6804b69c1e47c455261ca0e8",
+        "sha256": "8b30614831dacae32904d6eca646e8254bc9a37a3dd8c2e69121323ceb3886ca",
         "triangles": 1001881,
         "objects": 365
       },
       "downtown-street": {
         "png": "downtown-street.png",
-        "sha256": "4495d6ded204fd55e3e7a0370d191362e344154edd345b806c042d94227c6dbf",
-        "triangles": 1288167,
-        "objects": 665
+        "sha256": "7c058787d6a5c68428241c3da7b8a75cd2d4f0a046b859e097c3e07c8251b4f5",
+        "triangles": 1274187,
+        "objects": 664
       },
       "ferry-building": {
         "png": "ferry-building.png",
-        "sha256": "39d5d27426f2246c36b912906226eb575479935f65778d97dd19e28ecf4beb8a",
+        "sha256": "a4dcc4cc4e9f9b438c7efe94c205028bae292d2e3f462ab92bc69f41e1cdd2fd",
         "triangles": 569719,
         "objects": 425
       },
       "golden-gate-crissy": {
         "png": "golden-gate-crissy.png",
-        "sha256": "d2cc5d167c3c8107127ae59dc0da3cdc647b97df65341fb37e1751e07d3b3ea6",
+        "sha256": "ac473078df7372bee517051e195047047b34de33addcc6da25f9d3931e9ef878",
         "triangles": 458454,
         "objects": 687
       },
       "lombard-street": {
         "png": "lombard-street.png",
-        "sha256": "17e8ecbca96032313ab73b9aba80ac6cd94db071f4aac0f1304a89a4fb06e097",
+        "sha256": "b7513ca1f55aaea1a7b992d4553b9cfdbda318f227d4fe19d5f4cd97f2431d1b",
         "triangles": 618753,
         "objects": 248
       },
       "marina-green": {
         "png": "marina-green.png",
-        "sha256": "c7dc265700cbf2f9bae7d395c1a424834726898e5777cbb8048952cb4930d824",
+        "sha256": "c5a84e4eb8169f7667218d19e34b359c26f5bbbbb511c8af7982146a49b5d1c1",
         "triangles": 1109954,
         "objects": 1103
       },
       "transamerica": {
         "png": "transamerica.png",
-        "sha256": "1521c5b3ddbaba3841816a595fd39804a1d386d4273bbaeef99d2331672bef24",
-        "triangles": 923694,
-        "objects": 470
+        "sha256": "00413f2d313a62cea6266b31d2fd328ad0124985f68d3e3321567b6487c2de95",
+        "triangles": 954850,
+        "objects": 474
       }
     }
   }
