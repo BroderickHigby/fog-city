@@ -538,10 +538,14 @@ pub fn build_all(repo_root: &std::path::Path, height_at: &(dyn Fn(f64, f64) -> O
             out.push(l);
         }
     }
+    let mut park_trees = Vec::new();
     if redwoods && let Some(park) = crate::redwood_park::park_ring(&greens) {
-        let trees = crate::redwood_park::plant(&park, &crate::redwood_park::clear_of_pyramid, &buildings, height_at);
-        out.extend(crate::redwood_park::landmark(&trees, ta_centre, height_at));
+        let layout = crate::redwood_park::Layout::of(&park);
+        let trees = crate::redwood_park::plant(&park, &layout, &crate::redwood_park::clear_of_pyramid, &buildings, height_at);
+        park_trees = crate::redwood_park::model_trees(&trees);
+        out.extend(crate::redwood_park::landmark(&park, &layout, &trees, &crate::redwood_park::clear_of_pyramid, &buildings, height_at));
     }
+    install_park_model_trees(park_trees);
     Ok((out, lights))
 }
 
@@ -1016,7 +1020,16 @@ fn install_model_trees(trees: &[Tree]) {
 
 /// The grove trees drawn as models whose foot lies in [x0, x1) x [z0, z1); all with an infinite box.
 pub fn model_trees_in(x0: f64, z0: f64, x1: f64, z1: f64) -> Vec<ModelTree> {
-    MODEL_TREES.read().unwrap().iter().filter(|t| t.x >= x0 && t.x < x1 && t.z >= z0 && t.z < z1).copied().collect()
+    let (a, b) = (MODEL_TREES.read().unwrap(), PARK_MODEL_TREES.read().unwrap());
+    a.iter().chain(b.iter()).filter(|t| t.x >= x0 && t.x < x1 && t.z >= z0 && t.z < z1).copied().collect()
+}
+
+/// Other parks' trees drawn as the same models (redwood_park.rs), kept apart from the grove's.
+static PARK_MODEL_TREES: std::sync::RwLock<Vec<ModelTree>> = std::sync::RwLock::new(Vec::new());
+
+/// Set the other parks' model trees (an empty list clears them).
+pub fn install_park_model_trees(v: Vec<ModelTree>) {
+    *PARK_MODEL_TREES.write().unwrap() = v;
 }
 
 // ---- (`--no-coit-detail` off) the parking circle's island ----
