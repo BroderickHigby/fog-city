@@ -34,7 +34,7 @@
   {
    "src": "file",
    "path": "jump-field-front.mp4",
-   "in": 1.7,
+   "in": 2.2,
    "sec": "a",
    "dur": 6.4
   },
@@ -62,7 +62,7 @@
   {
    "src": "file",
    "path": "drift-palace.mp4",
-   "in": 0,
+   "in": 3.2,
    "sec": "a",
    "dur": 2.4
   },
@@ -107,7 +107,7 @@
   {
    "src": "file",
    "path": "taxi-wins.mp4",
-   "in": 0,
+   "in": 24.0,
    "sec": "a",
    "dur": 4.0
   },
