@@ -9,7 +9,7 @@
 //!
 //! | What | How | Source |
 //! | --- | --- | --- |
-//! | The walk's surface | aged asphalt (the shared CC0 `:asphalt` scan round the vertex tone), oxidised light grey, mottled, with darker patches of newer asphalt, transverse cracks a few metres apart that branch, and a ragged crack along the coping where the asphalt breaks off the wall | public photographs of the Marina Green promenade walkways (BCDC Design Review Board public comment, 2026-04-06, figures 1-3); crack pitch, widths and tones INFERRED from them |
+//! | The walk's surface | aged asphalt (the shared CC0 `:asphalt` scan round the vertex tone), oxidised light grey, mottled, with darker patches of newer asphalt behind sealed or dusty seams; cracks 3-10 mm wide that taper, break up and branch, half of them under a 3-5 cm tar sealant band with soft edges: long cracks parallel to the edge, cross cracks a few metres apart, broken cracks along the coping, and small map-cracked areas | public photographs of the Marina Green promenade walkways (BCDC Design Review Board public comment, 2026-04-06, figures 1-3); crack pitch, widths and tones INFERRED from them |
 //! | The walk's width | from the coping to the seaward edge of the grass strips (where a strip lies inside the apron), else the apron's width | the strips: OSM ways 852178263, 852178264, 852178265 (marina_green.rs `GRASS_STRIPS`) |
 //! | The grass edge | a concrete header between the asphalt and each grass strip, its top width the standard curb's | the photographs (a concrete header at the turf); width: `curb-height-sf-standard` (6 in top width) |
 //! | The grass strips | laid on the walk's plane where they lie inside the apron, so they show | OSM ways 852178263-852178265 |
@@ -58,8 +58,13 @@ pub fn enabled() -> bool {
 pub const ASPHALT_SRGB: u32 = 0x7a7873;
 /// A newer asphalt patch: darker, less oxidised.
 pub const PATCH_SRGB: u32 = 0x67655f;
-/// An open crack: the shadowed gap with dirt in it.
-pub const CRACK_SRGB: u32 = 0x3a3834;
+/// An open crack: a dusty, dark grey gap (dirt and fines in it, not a black void).
+pub const CRACK_SRGB: u32 = 0x55524d;
+/// Tar crack sealant: darker than the asphalt, a little warm, worn grey by
+/// traffic and dust (lighter than the open gap, so a band reads faint at a distance).
+pub const SEAL_SRGB: u32 = 0x67645f;
+/// A dusty seam round a patch (fines packed in the saw cut).
+pub const SEAM_SRGB: u32 = 0x87837b;
 /// The concrete header at the grass.
 pub const HEADER_SRGB: u32 = 0xa6a298;
 /// The coping's cut stone (a light grey granite, weathered).
@@ -67,8 +72,26 @@ pub const STONE_SRGB: u32 = 0x9a968d;
 
 /// Transverse cracks: the gap between neighbours, metres (old asphalt on fill cracks every few metres).
 pub const CRACK_GAP_M: [f64; 2] = [2.0, 5.5];
-/// A crack's drawn width, metres.
-pub const CRACK_W_M: [f64; 2] = [0.008, 0.02];
+/// An open crack's width at its widest, metres (the photographs: hairline to about a centimetre).
+pub const CRACK_W_M: [f64; 2] = [0.003, 0.010];
+/// The ravelled margin round an open crack: its full width over the gap's.
+pub const CRACK_RAVEL: f64 = 2.6;
+/// A tar sealant band's width, metres (a squeegeed overband).
+pub const SEAL_W_M: [f64; 2] = [0.03, 0.05];
+/// A dusty patch seam's width, metres.
+pub const SEAM_W_M: f64 = 0.012;
+/// The share of the long and cross cracks under sealant.
+pub const SEALED_SHARE: f64 = 0.5;
+/// The step along a crack's path, metres (its jag scale).
+pub const CRACK_STEP_M: f64 = 0.07;
+/// Long cracks parallel to the edge: their length and the gap between them, metres.
+pub const LONG_CRACK_M: [f64; 2] = [4.0, 14.0];
+pub const LONG_GAP_M: [f64; 2] = [3.0, 12.0];
+/// Map-cracked areas: the gap between them along the walk and their half size, metres.
+pub const MAP_GAP_M: [f64; 2] = [14.0, 34.0];
+pub const MAP_HALF_M: [f64; 2] = [0.5, 1.3];
+/// A map-cracked area's block size, metres.
+pub const MAP_CELL_M: f64 = 0.26;
 /// The ragged crack along the coping: its distance from the coping's landward face, metres.
 pub const EDGE_CRACK_M: [f64; 2] = [0.3, 0.75];
 /// Patches of newer asphalt: the gap between them along the walk and their size, metres.
@@ -130,6 +153,44 @@ pub fn crack_stations(len: f64, salt: u64) -> Vec<f64> {
     while s < len - CRACK_GAP_M[0] * 0.5 {
         out.push(s);
         s += lerp(CRACK_GAP_M, hash(k, salt));
+        k += 1;
+    }
+    out
+}
+
+/// A crack's width along its length `f` (0 to 1): nothing at the ends,
+/// widest in its middle third.
+pub fn crack_taper(f: f64) -> f64 {
+    let e = (f.min(1.0 - f) / 0.3).clamp(0.0, 1.0);
+    e * e * (3.0 - 2.0 * e)
+}
+
+/// The long cracks parallel to the edge along a run `len` long: (start,
+/// end, across fraction of the walk), each within `LONG_CRACK_M`, gaps
+/// within `LONG_GAP_M`, on the middle of the walk (the paving passes' joint).
+pub fn longitudinal_cracks(len: f64, salt: u64) -> Vec<(f64, f64, f64)> {
+    let mut out = Vec::new();
+    let mut s = lerp(LONG_GAP_M, hash(500, salt)) * 0.5;
+    let mut k = 501;
+    // one joint line per run, wandering a little between cracks
+    let f0 = 0.35 + 0.3 * hash(499, salt);
+    while s + LONG_CRACK_M[0] < len {
+        let e = (s + lerp(LONG_CRACK_M, hash(k, salt))).min(len - 0.1);
+        out.push((s, e, (f0 + (hash(k + 1000, salt) - 0.5) * 0.1).clamp(0.2, 0.8)));
+        s = e + lerp(LONG_GAP_M, hash(k + 2000, salt));
+        k += 1;
+    }
+    out
+}
+
+/// Map-cracked areas along a run: (station, across fraction, half size along, half size across).
+pub fn map_cracking(len: f64, salt: u64) -> Vec<(f64, f64, f64, f64)> {
+    let mut out = Vec::new();
+    let mut s = lerp(MAP_GAP_M, hash(700, salt)) * 0.5;
+    let mut k = 701;
+    while s < len - MAP_HALF_M[0] {
+        out.push((s, 0.2 + 0.6 * hash(k + 1000, salt), lerp(MAP_HALF_M, hash(k, salt)), lerp(MAP_HALF_M, hash(k + 2000, salt)) * 0.8));
+        s += lerp(MAP_GAP_M, hash(k + 3000, salt));
         k += 1;
     }
     out
@@ -240,7 +301,6 @@ pub struct Walk {
 /// strips `strips` or `max_w`. `header_w`: the header's top width.
 pub fn build(runs: &[Run], strips: &[Vec<[f64; 2]>], max_w: f64, header_w: f64, y_at: &dyn Fn(f64, f64) -> f64) -> Walk {
     let mut w = Walk { asphalt: MeshArrays::new("marina-green:promenade:asphalt"), header: MeshArrays::new("marina-green:promenade-header"), walk_faces: Vec::new(), widths: Vec::new() };
-    let crack_c = srgb_hex(CRACK_SRGB);
     let header_c = srgb_hex(HEADER_SRGB);
     for (ri, run) in runs.iter().enumerate() {
         let (a, b, n) = (run.a, run.b, run.n);
@@ -293,37 +353,129 @@ pub fn build(runs: &[Run], strips: &[Vec<[f64; 2]>], max_w: f64, header_w: f64, 
             let k = ((s / len) * steps as f64).round().clamp(0.0, steps as f64) as usize;
             widths[k]
         };
-        let crack = |pts: &[[f64; 2]], wid: f64, m: &mut MeshArrays| {
-            for q in pts.windows(2) {
-                let (p0, p1) = (q[0], q[1]);
-                let l = (p1[0] - p0[0]).hypot(p1[1] - p0[1]);
-                if l < 1e-4 {
+        // The patches in walk coordinates (station, across centre, half sizes), for the cracks to stop at.
+        let patch_su: Vec<(f64, f64, f64, f64)> = plist
+            .iter()
+            .map(|&(ps, pf, ha, hc)| {
+                let wd = width_at(ps.clamp(0.0, len));
+                (ps, (pf * wd).clamp(hc.min(wd * 0.5), (wd - hc).max(wd * 0.5)), ha, hc)
+            })
+            .collect();
+        let in_patch = |s: f64, u: f64| patch_su.iter().any(|&(ps, cu, ha, hc)| ((s - ps) / ha).abs().max(((u - cu) / hc).abs()) < 1.2);
+        // A soft-edged ribbon along `pts` (station, across) with a width at
+        // each point: the core in `core` across the middle `sharp` of the
+        // width, its edges fading to the tone under it (`under`), so the
+        // crack or the sealant has no drawn outline.
+        let ribbon = |pts: &[[f64; 2]], wid: &[f64], core: Rgb, sharp: f64, lift: f64, under: &dyn Fn(f64, f64, f64) -> Rgb, m: &mut MeshArrays| {
+            if pts.len() < 2 {
+                return;
+            }
+            let mut prev: Option<u32> = None;
+            for i in 0..pts.len() {
+                let (j0, j1) = (i.saturating_sub(1), (i + 1).min(pts.len() - 1));
+                let d = [pts[j1][0] - pts[j0][0], pts[j1][1] - pts[j0][1]];
+                let dl = d[0].hypot(d[1]).max(1e-9);
+                // the across direction in (s, u): perpendicular to the path
+                let q = [-d[1] / dl, d[0] / dl];
+                let w = wid[i];
+                if w <= 1e-5 {
+                    prev = None;
                     continue;
                 }
-                let side = [-(p1[1] - p0[1]) / l * wid * 0.5, (p1[0] - p0[0]) / l * wid * 0.5];
-                let y = |p: [f64; 2]| ys(p) + CRACK_LIFT_M;
-                let (c0, c1, c2, c3) = ([p0[0] - side[0], p0[1] - side[1]], [p1[0] - side[0], p1[1] - side[1]], [p1[0] + side[0], p1[1] + side[1]], [p0[0] + side[0], p0[1] + side[1]]);
-                let i = m.vertex_count();
-                for c in [c0, c1, c2, c3] {
-                    m.vertex([c[0], y(c), c[1]], [0.0, 1.0, 0.0], crack_c);
+                let offs = [-0.5 * w, -0.5 * w * sharp, 0.5 * w * sharp, 0.5 * w];
+                let idx = m.vertex_count();
+                for (k, &o) in offs.iter().enumerate() {
+                    let (s, u) = ((pts[i][0] + q[0] * o).clamp(0.0, len), pts[i][1] + q[1] * o);
+                    let p = at(s, u);
+                    let c = if k == 1 || k == 2 { core } else { under(s, u, (k as f64 - 1.5).signum()) };
+                    m.vertex([p[0], ys(p) + lift, p[1]], [0.0, 1.0, 0.0], c);
                 }
-                let cy = (c1[1] - c0[1]) * (c2[0] - c0[0]) - (c1[0] - c0[0]) * (c2[1] - c0[1]);
-                if cy >= 0.0 {
-                    m.tri_idx(i, i + 1, i + 2);
-                    m.tri_idx(i, i + 2, i + 3);
-                } else {
-                    m.tri_idx(i, i + 2, i + 1);
-                    m.tri_idx(i, i + 3, i + 2);
+                if let Some(pi) = prev {
+                    for k in 0..3u32 {
+                        let (a0, a1, b0, b1) = (pi + k, pi + k + 1, idx + k, idx + k + 1);
+                        for tri in [[a0, b0, b1], [a0, b1, a1]] {
+                            let pp = |v: u32| [m.positions[v as usize * 3] as f64, m.positions[v as usize * 3 + 2] as f64];
+                            let (x, y, z) = (pp(tri[0]), pp(tri[1]), pp(tri[2]));
+                            let cy = (y[1] - x[1]) * (z[0] - x[0]) - (y[0] - x[0]) * (z[1] - x[1]);
+                            if cy.abs() < 1e-14 {
+                                continue;
+                            }
+                            if cy > 0.0 { m.tri_idx(tri[0], tri[1], tri[2]) } else { m.tri_idx(tri[0], tri[2], tri[1]) }
+                        }
+                    }
                 }
+                prev = Some(idx);
             }
         };
-        // the patches of newer asphalt: crisp, ragged outlines a few millimetres proud
+        let plain = |s: f64, u: f64, _side: f64| {
+            let wd = width_at(s);
+            asphalt_tone(at(s, u), s, u.clamp(0.0, wd), wd, &[])
+        };
+        let core_c = srgb_hex(CRACK_SRGB);
+        let seal_c = srgb_hex(SEAL_SRGB);
+        // One crack along the path `path` (station, across), `cs` its salt:
+        // tapered at both ends, breaking up, thinned into the patches, sealed
+        // with a tar band if `sealed`.
+        let crack = |path: &[[f64; 2]], cs: u64, scale: f64, sealed: bool, m: &mut MeshArrays| {
+            let n = path.len();
+            if n < 2 {
+                return;
+            }
+            let mut along = vec![0.0; n];
+            for i in 1..n {
+                along[i] = along[i - 1] + (path[i][0] - path[i - 1][0]).hypot(path[i][1] - path[i - 1][1]);
+            }
+            let total = along[n - 1].max(1e-6);
+            let base = lerp(CRACK_W_M, hash(1, cs)) * scale;
+            if sealed {
+                // the sealant: smooth, continuous, a little past the crack's ends
+                let sw = lerp(SEAL_W_M, hash(2, cs));
+                let wid: Vec<f64> = (0..n)
+                    .map(|i| {
+                        let e = (along[i].min(total - along[i]) / 0.12).clamp(0.0, 1.0);
+                        if in_patch(path[i][0], path[i][1]) { 0.0 } else { sw * (0.6 + 0.6 * noise1(along[i], 0.6, cs + 5)) * e.sqrt() }
+                    })
+                    .collect();
+                let tone = shade(seal_c, 0.9 + 0.2 * hash(3, cs));
+                ribbon(path, &wid, tone, 0.25, CRACK_LIFT_M * 0.6, &plain, m);
+            }
+            // the open crack: where sealed only where the sealant has split
+            let wid: Vec<f64> = (0..n)
+                .map(|i| {
+                    let f = along[i] / total;
+                    let brk = noise1(along[i], 0.35, cs + 7);
+                    let open = if sealed { ((brk - 0.62) / 0.12).clamp(0.0, 1.0) } else { ((brk - 0.18) / 0.16).clamp(0.0, 1.0) };
+                    if in_patch(path[i][0], path[i][1]) { 0.0 } else { base * crack_taper(f) * open * (0.55 + 0.45 * hash(i as i64 + 50, cs)) }
+                })
+                .collect();
+            let under = |s: f64, u: f64, side: f64| if sealed { shade(seal_c, 0.95) } else { plain(s, u, side) };
+            // the gap is the middle of a wider ribbon whose edges fade out: the ravelled margin
+            let wid: Vec<f64> = wid.iter().map(|w| w * CRACK_RAVEL).collect();
+            ribbon(path, &wid, core_c, 1.0 / CRACK_RAVEL, CRACK_LIFT_M, &under, m);
+        };
+        // A crack's path: from (s0, u0) heading `dir` (s, u unit) for `l`
+        // metres, wandering at two scales and jagged at a third.
+        let path = |s0: f64, u0: f64, dir: [f64; 2], l: f64, cs: u64| -> Vec<[f64; 2]> {
+            let k = ((l / CRACK_STEP_M).ceil() as usize).max(2);
+            let side = [-dir[1], dir[0]];
+            (0..=k)
+                .map(|i| {
+                    let d = l * i as f64 / k as f64;
+                    let off = (noise1(d, 0.9, cs + 11) - 0.5) * 0.36 + (noise1(d, 0.16, cs + 12) - 0.5) * 0.09 + (hash(i as i64 + 90, cs) - 0.5) * 0.028;
+                    let s = (s0 + dir[0] * d + side[0] * off).clamp(0.0, len);
+                    let u = u0 + dir[1] * d + side[1] * off;
+                    [s, u.clamp(0.02, (width_at(s) - 0.02).max(0.03))]
+                })
+                .collect()
+        };
+        // the patches of newer asphalt: crisp, ragged saw-cut outlines a few
+        // millimetres proud, their seams sealed dark or dusty pale
         let patch_c = srgb_hex(PATCH_SRGB);
-        for (pi, &(ps, pf, ha, hc)) in plist.iter().enumerate() {
-            let wd = width_at(ps.clamp(0.0, len));
-            let cu = (pf * wd).clamp(hc.min(wd * 0.5), (wd - hc).max(wd * 0.5));
+        let seam_c = srgb_hex(SEAM_SRGB);
+        for (pi, &(ps, _, ha, hc)) in plist.iter().enumerate() {
+            let cu = patch_su[pi].1;
             let ps_ = salt + 211 * pi as u64;
-            let ring: Vec<[f64; 2]> = (0..28)
+            let ring_su: Vec<[f64; 2]> = (0..28)
                 .map(|k| {
                     let th = k as f64 / 28.0 * std::f64::consts::TAU;
                     // a squarish outline (a saw-cut repair) with a ragged edge
@@ -332,9 +484,10 @@ pub fn build(runs: &[Run], strips: &[Vec<[f64; 2]>], max_w: f64, header_w: f64, 
                     let r = (0.6 * sq.min(1.3) + 0.4) * (0.72 + 0.28 * noise1(k as f64, 2.5, ps_) + 0.14 * hash(k, ps_));
                     let s = (ps + c * ha * r).clamp(0.0, len);
                     let u = (cu + sn * hc * r).clamp(0.03, width_at(s) - 0.03);
-                    at(s, u)
+                    [s, u]
                 })
                 .collect();
+            let ring: Vec<[f64; 2]> = ring_su.iter().map(|q| at(q[0], q[1])).collect();
             let tone = shade(patch_c, 0.9 + 0.2 * hash(99, ps_));
             let c0 = at(ps.clamp(0.0, len), cu);
             let y = |p: [f64; 2]| ys(p) + CRACK_LIFT_M * 0.5;
@@ -348,56 +501,92 @@ pub fn build(runs: &[Run], strips: &[Vec<[f64; 2]>], max_w: f64, header_w: f64, 
                 let (ia, ib) = (i0 + 1 + k, i0 + 1 + (k + 1) % ring.len() as u32);
                 if cy >= 0.0 { w.asphalt.tri_idx(i0, ia, ib) } else { w.asphalt.tri_idx(i0, ib, ia) }
             }
+            // the seam round it: sealed (dark tar) on most, dusty pale (fines in the cut) on the rest
+            let mut closed = ring_su.clone();
+            closed.push(ring_su[0]);
+            let sealed_seam = hash(98, ps_) < 0.6;
+            let (sc, sw) = if sealed_seam { (shade(seal_c, 0.95 + 0.1 * hash(97, ps_)), lerp(SEAL_W_M, hash(96, ps_)) * 0.8) } else { (shade(seam_c, 0.95 + 0.1 * hash(97, ps_)), SEAM_W_M) };
+            let wid: Vec<f64> = (0..closed.len()).map(|k| sw * (0.7 + 0.5 * noise1(k as f64, 3.0, ps_ + 1))).collect();
+            ribbon(&closed, &wid, sc, 0.4, CRACK_LIFT_M * 0.75, &|s, u, _| plain(s, u, 0.0), &mut w.asphalt);
         }
-        // transverse cracks, meandering across the walk, some with a branch
+        // cross cracks a few metres apart, some stopping short, most with a branch
         for (ci, &s0) in crack_stations(len, salt).iter().enumerate() {
             let wd = width_at(s0);
             let cs = salt + 31 * ci as u64;
-            let wid = lerp(CRACK_W_M, hash(1, cs));
-            let segs = ((wd / 0.12).ceil() as usize).max(2);
-            // some stop short of the far edge
             let reach = if hash(2, cs) < 0.3 { 0.45 + 0.4 * hash(3, cs) } else { 1.0 };
-            let skew = (hash(4, cs) - 0.5) * 0.6;
-            let pts: Vec<[f64; 2]> = (0..=segs)
-                .map(|k| {
-                    let f = k as f64 / segs as f64 * reach;
-                    let u = 0.04 + f * (wd - 0.08);
-                    let ds = skew * f * wd * 0.3 + (noise1(u, 0.45, cs) - 0.5) * 0.35 + (hash(k as i64 + 40, cs) - 0.5) * 0.05;
-                    at((s0 + ds).clamp(0.0, len), u)
-                })
-                .collect();
-            crack(&pts, wid, &mut w.asphalt);
+            let skew = (hash(4, cs) - 0.5) * 0.25;
+            let dir = [skew, 1.0];
+            let dl = dir[0].hypot(dir[1]);
+            let pts = path(s0, 0.03, [dir[0] / dl, dir[1] / dl], (wd - 0.06) * reach, cs);
+            let sealed = hash(10, cs) < SEALED_SHARE;
+            crack(&pts, cs, 1.0, sealed, &mut w.asphalt);
             if hash(5, cs) < 0.7 {
-                // a branch off it, running along the walk a metre or two
-                let k0 = ((segs as f64) * (0.2 + 0.6 * hash(6, cs))) as usize;
-                let origin = pts[k0.min(pts.len() - 1)];
-                let dir = if hash(7, cs) < 0.5 { -1.0 } else { 1.0 };
-                let bl = 0.8 + 1.8 * hash(8, cs);
-                let bs = ((bl / 0.12).ceil() as usize).max(2);
-                let o_rel = [origin[0] - a[0], origin[1] - a[1]];
-                let (os, ou) = (o_rel[0] * t[0] + o_rel[1] * t[1], o_rel[0] * n[0] + o_rel[1] * n[1]);
-                let bpts: Vec<[f64; 2]> = (0..=bs)
-                    .map(|k| {
-                        let f = k as f64 / bs as f64;
-                        let s = (os + dir * f * bl).clamp(0.0, len);
-                        let u = (ou + (hash(9, cs) - 0.5) * 1.2 * f + (noise1(s, 0.5, cs + 3) - 0.5) * 0.3).clamp(0.04, (width_at(s) - 0.04).max(0.05));
-                        at(s, u)
-                    })
-                    .collect();
-                crack(&bpts, wid * 0.7, &mut w.asphalt);
+                let o = pts[((pts.len() as f64) * (0.2 + 0.6 * hash(6, cs))) as usize % pts.len()];
+                let sgn = if hash(7, cs) < 0.5 { -1.0 } else { 1.0 };
+                let ang = 0.5 + 0.7 * hash(9, cs);
+                let bl = 0.5 + 1.4 * hash(8, cs);
+                let b = path(o[0], o[1], [sgn * ang.cos(), (hash(12, cs) - 0.5).signum() * ang.sin()], bl, cs + 1);
+                crack(&b, cs + 1, 0.8, false, &mut w.asphalt);
+                // and a hairline off the branch
+                if hash(13, cs) < 0.5 && b.len() > 4 {
+                    let o2 = b[b.len() / 2];
+                    let a2 = 0.6 + 0.8 * hash(14, cs);
+                    let h = path(o2[0], o2[1], [-sgn * a2.cos(), (hash(15, cs) - 0.5).signum() * a2.sin()], 0.3 + 0.6 * hash(16, cs), cs + 2);
+                    crack(&h, cs + 2, 0.5, false, &mut w.asphalt);
+                }
             }
         }
-        // the ragged crack along the coping
+        // long cracks parallel to the edge (the joints between paving passes) and the one at the coping
+        for (li, &(s0, s1, f)) in longitudinal_cracks(len, salt).iter().enumerate() {
+            let cs = salt + 977 * (li as u64 + 1);
+            let pts = path(s0, f * width_at(s0), [1.0, 0.0], s1 - s0, cs);
+            crack(&pts, cs, 1.0, hash(10, cs) < SEALED_SHARE, &mut w.asphalt);
+        }
         {
-            let segs = ((len / 0.15).ceil() as usize).max(2);
-            let pts: Vec<[f64; 2]> = (0..=segs)
-                .map(|k| {
-                    let s = len * k as f64 / segs as f64;
-                    let u = lerp(EDGE_CRACK_M, noise1(s, 2.2, salt + 77)) + (noise1(s, 0.4, salt + 78) - 0.5) * 0.12;
-                    at(s, u)
-                })
-                .collect();
-            crack(&pts, CRACK_W_M[1] * 1.3, &mut w.asphalt);
+            let cs = salt + 77;
+            let mut s = 0.0;
+            let mut k = 0;
+            while s < len - 0.5 {
+                let l = (3.0 + 6.0 * hash(k, cs)).min(len - s);
+                let pts = path(s, lerp(EDGE_CRACK_M, hash(k + 40, cs)), [1.0, 0.0], l, cs + k as u64);
+                crack(&pts, cs + k as u64, 0.9, false, &mut w.asphalt);
+                s += l + 1.0 + 4.0 * hash(k + 80, cs);
+                k += 1;
+            }
+        }
+        // map cracking: small areas broken into blocks a hand's width or two across
+        for (mi, &(ms, mf, ha, hc)) in map_cracking(len, salt).iter().enumerate() {
+            let cs = salt + 4099 * (mi as u64 + 1);
+            let mu = mf * width_at(ms.clamp(0.0, len));
+            let (ni, nj) = ((ha / MAP_CELL_M).ceil() as i64, (hc / MAP_CELL_M).ceil() as i64);
+            let node = |i: i64, j: i64| {
+                let h = |q: i64| hash(i.wrapping_mul(131) ^ j.wrapping_mul(7919) ^ q, cs);
+                [ms + (i as f64 + (h(1) - 0.5) * 0.7) * MAP_CELL_M, mu + (j as f64 + (h(2) - 0.5) * 0.7) * MAP_CELL_M]
+            };
+            for i in -ni..=ni {
+                for j in -nj..=nj {
+                    let a0 = node(i, j);
+                    // fading out to the edge of the area
+                    let r = ((a0[0] - ms) / ha).hypot((a0[1] - mu) / hc);
+                    for (di, dj, q) in [(1, 0, 3), (0, 1, 4)] {
+                        if r > 1.0 || hash(i.wrapping_mul(31) ^ j.wrapping_mul(17) ^ q, cs) > 0.75 * (1.0 - r * r) + 0.1 {
+                            continue;
+                        }
+                        let b0 = node(i + di, j + dj);
+                        let l = (b0[0] - a0[0]).hypot(b0[1] - a0[1]);
+                        let e = cs ^ ((i as u64) << 20) ^ ((j as u64) << 4) ^ q as u64;
+                        let pts: Vec<[f64; 2]> = (0..=4)
+                            .map(|k| {
+                                let t = k as f64 / 4.0;
+                                let jog = if k == 0 || k == 4 { 0.0 } else { (hash(k, e) - 0.5) * 0.25 * l };
+                                let (s, u) = (a0[0] + (b0[0] - a0[0]) * t - (b0[1] - a0[1]) / l * jog, a0[1] + (b0[1] - a0[1]) * t + (b0[0] - a0[0]) / l * jog);
+                                [s.clamp(0.0, len), u.clamp(0.02, (width_at(s.clamp(0.0, len)) - 0.02).max(0.03))]
+                            })
+                            .collect();
+                        crack(&pts, e, 0.55, false, &mut w.asphalt);
+                    }
+                }
+            }
         }
         // the header at the grass: where a strip stops the walk short of the apron's edge
         for k in 0..steps {
@@ -438,6 +627,49 @@ mod tests {
             assert!(st.iter().all(|&s| s > 0.0 && s < 120.0));
         }
         assert!(crack_stations(1.0, 3).is_empty(), "no crack on a stub");
+    }
+
+    #[test]
+    fn cracks_taper_to_nothing_and_stay_thin() {
+        assert_eq!(crack_taper(0.0), 0.0);
+        assert_eq!(crack_taper(1.0), 0.0);
+        assert_eq!(crack_taper(0.5), 1.0);
+        assert!((0..=100).map(|i| crack_taper(i as f64 / 100.0)).all(|t| (0.0..=1.0).contains(&t)));
+        // hairline to a centimetre; sealant a few centimetres, always wider than the crack
+        assert!(CRACK_W_M[0] >= 0.002 && CRACK_W_M[1] <= 0.011);
+        assert!(SEAL_W_M[0] >= 0.03 && SEAL_W_M[1] <= 0.05 && SEAL_W_M[0] > CRACK_W_M[1] * 2.0);
+    }
+
+    #[test]
+    fn crack_tones_are_dusty_grey_and_sealant_darker() {
+        let lum = |c: Rgb| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        let (asphalt, crack, seal, seam, patch) = (lum(srgb_hex(ASPHALT_SRGB)), lum(srgb_hex(CRACK_SRGB)), lum(srgb_hex(SEAL_SRGB)), lum(srgb_hex(SEAM_SRGB)), lum(srgb_hex(PATCH_SRGB)));
+        // a crack is darker than the asphalt but not black (over the scan's own dark grain)
+        assert!(crack < asphalt * 0.75 && crack > asphalt * 0.4, "{crack} vs {asphalt}");
+        // the sealant is darker than the asphalt, lighter than the open gap
+        assert!(seal < asphalt * 0.85 && seal > crack);
+        // a patch's dusty seam reads in a tone of its own, lighter than both
+        assert!(seam > asphalt && seam > patch * 1.3);
+    }
+
+    #[test]
+    fn long_cracks_and_map_cracking_stay_in_range() {
+        for salt in 0..20 {
+            let lc = longitudinal_cracks(150.0, salt);
+            assert!(lc.len() >= 3, "{}", lc.len());
+            for &(a, b, f) in &lc {
+                assert!(b - a <= LONG_CRACK_M[1] + 1e-9 && b > a && a >= 0.0 && b <= 150.0);
+                assert!((0.2..=0.8).contains(&f));
+            }
+            for w in lc.windows(2) {
+                let g = w[1].0 - w[0].1;
+                assert!(g >= LONG_GAP_M[0] - 1e-9 && g <= LONG_GAP_M[1] + 1e-9);
+            }
+            let mc = map_cracking(150.0, salt);
+            assert!(!mc.is_empty() && mc.len() <= (150.0 / MAP_GAP_M[0]).ceil() as usize + 1);
+            assert!(mc.iter().all(|&(_, f, ha, hc)| (0.2..=0.8).contains(&f) && ha <= MAP_HALF_M[1] && hc <= MAP_HALF_M[1]));
+        }
+        assert!(longitudinal_cracks(2.0, 1).is_empty());
     }
 
     #[test]
@@ -511,6 +743,9 @@ mod tests {
         // some vertices are crack-dark
         let crack = srgb_hex(CRACK_SRGB);
         assert!(f.colors.chunks_exact(3).any(|c| (c[0] as f64 - crack[0]).abs() < 1e-4));
+        // and the sealant bands are there, in tones near the sealant's
+        let seal = srgb_hex(SEAL_SRGB);
+        assert!(f.colors.chunks_exact(3).any(|c| (c[0] as f64 / seal[0] - 1.0).abs() < 0.12));
         assert!(!w.walk_faces.is_empty());
         // the patches are laid as their own darker outlines over the skin
         let lum = |c: &[f32]| 0.2126 * c[0] as f64 + 0.7152 * c[1] as f64 + 0.0722 * c[2] as f64;
