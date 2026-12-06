@@ -136,6 +136,11 @@ pub fn landmark(trees: &[Tree], centre: [f64; 2], height_at: &dyn Fn(f64, f64) -
         Draw { key: "crowns".into(), role: Role::Near, material: leaf.clone(), mesh: crowns.freeze() },
         Draw { key: "trunks".into(), role: Role::Near, material: bark, mesh: trunks.freeze() },
     ];
+    if !floor.indices.is_empty() {
+        draws.push(Draw { key: "floor".into(), role: Role::Always, material: plain_material(0.95, 0.0, "facade-masonry", None), mesh: floor.freeze() });
+    }
+    draws.push(Draw { key: "far".into(), role: Role::Far, material: leaf, mesh: far.freeze() });
+    // the box over every draw (the floor reaches past the crowns).
     let (mut mn, mut mx) = ([f32::MAX; 3], [f32::MIN; 3]);
     for d in &draws {
         for p in d.mesh.positions.chunks_exact(3) {
@@ -145,10 +150,6 @@ pub fn landmark(trees: &[Tree], centre: [f64; 2], height_at: &dyn Fn(f64, f64) -
             }
         }
     }
-    if !floor.indices.is_empty() {
-        draws.push(Draw { key: "floor".into(), role: Role::Always, material: plain_material(0.95, 0.0, "facade-masonry", None), mesh: floor.freeze() });
-    }
-    draws.push(Draw { key: "far".into(), role: Role::Far, material: leaf, mesh: far.freeze() });
     let tallest = trees.iter().map(|t| t.height).fold(0.0, f64::max);
     Some(Landmark {
         id: "grove-redwood-park".into(),
