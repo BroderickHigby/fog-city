@@ -47,22 +47,22 @@
    "set": "Metal009",
    "repeat_m": 0.6,
    "albedo": [
-    0.36,
     0.38,
-    0.41
+    0.4,
+    0.43
    ],
-   "flatten": 0.25,
-   "saturation": 0.1,
+   "flatten": 0.42,
+   "saturation": 0.08,
    "tile_tone": null,
    "tile_shift": null,
    "joints": null,
    "roughness": {
-    "base": 0.04,
-    "gain": 0.62
+    "base": 0.08,
+    "gain": 0.48
    },
-   "normal": 0.55,
+   "normal": 0.5,
    "metalness": 0.9,
-   "ao": 0.65
+   "ao": 0.55
   },
   "booth_floor": {
    "set": "concrete_floor_worn_001",
@@ -534,22 +534,22 @@
    "set": "Metal009",
    "repeat_m": 0.65,
    "albedo": [
-    0.76,
-    0.77,
-    0.78
+    0.82,
+    0.83,
+    0.84
    ],
-   "flatten": 0.3,
-   "saturation": 0.08,
+   "flatten": 0.52,
+   "saturation": 0.06,
    "tile_tone": null,
    "tile_shift": null,
    "joints": null,
    "roughness": {
-    "base": 0.0,
-    "gain": 0.55
+    "base": 0.04,
+    "gain": 0.44
    },
-   "normal": 0.55,
+   "normal": 0.45,
    "metalness": 0.94,
-   "ao": 0.65
+   "ao": 0.48
   },
   "trackbed": {
    "set": "dirty_concrete",

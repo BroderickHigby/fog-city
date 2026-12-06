@@ -1,11 +1,11 @@
 {
  "url": "assets/stations/embarcadero/embarcadero-station.glb",
- "sha256": "f0de053e392808438ab8375745eb663311c466bf9e08757d00b11116171bd63f",
- "bytes": 87646612,
- "layout_sha256": "59e76403d435dd349be737762fb01ecd2508a5b1189255f4d624c1fc1e1fd39f",
+ "sha256": "cdccf8fc0970f366c919b59c8d6c51a391104bfdcae3187a04cc9990d853af34",
+ "bytes": 95252612,
+ "layout_sha256": "82230e2a92b81dfedcce223d174577c261c294f3740ffa483f7d343558b1408a",
  "builder": "scripts/blender-subway/build_embarcadero.py",
  "blender": "5.3.0",
- "triangles": 788328,
+ "triangles": 846406,
  "meshes": 69,
  "bake": {
   "engine": "Cycles",
@@ -15,7 +15,7 @@
   "samples": 128,
   "vertex_grid_m": 0.5,
   "smooth_passes": 2,
-  "lights": 707,
+  "lights": 676,
   "tube_spread_deg": 148.0,
   "uplight": 0.0
  },
