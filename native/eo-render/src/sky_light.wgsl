@@ -298,11 +298,15 @@ fn sky_sm_tube_axis(cos_outer: f32) -> vec3<f32> {
 /// toward the strongest unshadowed interior practical within 14.5 m of the eye: contact shadows
 /// under benches, fare gates, shelves, crates and balustrades on `medium` and above.
 fn sky_interior_shadow(world: vec3<f32>, n: vec3<f32>, l_dir: vec3<f32>, max_dist: f32) -> f32 {
-    if (look.ao_params.x < 0.5 || frame.copy_step.z > 0.5) {
+    if (look.ao_params.x < 0.5 || frame.copy_step.z > 0.5 || n.y < -0.5) {
+        return 1.0;
+    }
+    let nl_i = dot(n, l_dir);
+    if (nl_i <= 0.02) {
         return 1.0;
     }
     let dist = length(world - skyu.eye.xyz);
-    let fade = 1.0 - smoothstep(9.0, 14.5, dist);
+    let fade = 1.0 - smoothstep(7.5, 12.0, dist);
     if (fade <= 0.0) {
         return 1.0;
     }
@@ -596,10 +600,20 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
         }
 // sf:end
         let d = li.pos - world;
-        let d2 = max(dot(d, d), 0.04);
+        let d2_raw = dot(d, d);
+        let r_max = max(li.range, 1e-4);
+        if (d2_raw >= r_max * r_max) {
+            continue;
+        }
+        let is_neon = li.kind == SKY_NEON_KIND;
+        if (!is_neon && dot(n, d) <= 0.0) {
+            continue;
+        }
+        let d2 = max(d2_raw, 0.04);
         let dist = sqrt(d2);
         let l = d / dist;
-        let w = clamp(1.0 - pow(dist / li.range, 4.0), 0.0, 1.0);
+        let r2 = d2 / (r_max * r_max);
+        let w = clamp(1.0 - r2 * r2, 0.0, 1.0);
         let ca = dot(-l, li.dir);
         var shape = 1.0;
         if (li.kind == 0u) {
@@ -679,7 +693,6 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
             }
 // sf:end
         }
-        let is_neon = li.kind == SKY_NEON_KIND;
         let is_shop = li.kind == 4u && li.cos_outer >= 0.0;
         let nl_raw = dot(n, l);
         var nl = max(nl_raw, 0.0);
@@ -741,6 +754,18 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
                     dom_l = l;
                     dom_dist = dist;
                 }
+                var sm_bs = 0.0;
+                var sm_has_coat = false;
+// sf:INTERIOR_PBR+
+                sm_bs = sm_bottle_sparkle;
+                sm_has_coat = LK_INTERIOR_PBR && sm_coat > 0.001;
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES+
+                var spec: vec3<f32>;
+                if (rough > 0.58 && f0.r < 0.08 && !sm_has_coat) {
+                    // Matte concrete/plaster walls & ceilings: broadened GGX without linear-tube projection.
+                    let re_m = sqrt(min(rough * rough + 0.35 / (2.0 * dist), 1.0));
+                    spec = min(lk_ggx(n, v, l, f0, re_m), vec3<f32>(1.4));
+                } else {
                 // Linear tube GGX by the representative point (Karis 2013): ceiling fluorescent troughs,
                 // cooler bars, under-shelf strips, and architectural pendants across all interior volumes.
                 var t_axis = vec3<f32>(0.0, 0.0, 1.0);
@@ -752,12 +777,6 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
                 if (iv_tube_on) {
                     t_axis = iv_tube_axis(iv_tube_inv_basis, li.cos_outer);
                 }
-// sf:INTERIOR_PBR|INTERIOR_VOLUMES+
-                var sm_bs = 0.0;
-                var sm_has_coat = false;
-// sf:INTERIOR_PBR+
-                sm_bs = sm_bottle_sparkle;
-                sm_has_coat = LK_INTERIOR_PBR && sm_coat > 0.001;
 // sf:INTERIOR_PBR|INTERIOR_VOLUMES+
                 let half_len = clamp(li.size, 0.06, 2.5);
                 let is_floor = n.y > 0.85 && rough < 0.22;
@@ -775,7 +794,7 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
                 let glass_cap = mix(0.22, 4.4, sm_bs);
                 let opaque_cap = select(1.4, 6.8, is_floor);
                 let spec_cap = select(opaque_cap, glass_cap, is_clear_glass);
-                let spec = min(lk_ggx(n, v, l_spec, f0, re_tube) * spec_scale, vec3<f32>(spec_cap));
+                spec = min(lk_ggx(n, v, l_spec, f0, re_tube) * spec_scale, vec3<f32>(spec_cap));
 // sf:INTERIOR_PBR+
                 if (sm_coat > 0.001) {
                     if (is_floor && li.pos.y > world.y + 2.35 && nl_spec > 0.0) {
@@ -807,6 +826,7 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
                     }
                 }
 // sf:INTERIOR_PBR|INTERIOR_VOLUMES+
+                }
                 let contrib = li.color * e * (diffuse / LK_PI + spec);
                 if (has_shadow_map) {
                     // Already shadow-mapped by `ls_light_visibility`: skip double-darkening by `sky_interior_shadow`.
@@ -870,7 +890,8 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
         }
     }
 // sf:INTERIOR_PBR|INTERIOR_VOLUMES+
-    if (dom_e > 0.0) {
+    let is_thin_glass_loc = rough < 0.14 && f0.r < 0.06 && max(diffuse.r, max(diffuse.g, diffuse.b)) < 1e-4;
+    if (dom_e > 0.02 && !is_thin_glass_loc) {
         let sh_int = sky_interior_shadow(world, n, dom_l, dom_dist);
         out = out + int_out * mix(1.0, sh_int, 0.78);
 // sf:INTERIOR_PBR+
@@ -878,6 +899,8 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
             sm_coat_lights = sm_coat_lights * mix(1.0, sh_int, 0.65);
         }
 // sf:INTERIOR_PBR|INTERIOR_VOLUMES+
+    } else if (dom_e > 0.0) {
+        out = out + int_out;
     }
 // sf:end
 // sf:GARAGE_LIGHTS+
@@ -1419,7 +1442,7 @@ fn sky_surface_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f
     }
 // sf:end
 // sf:INTERIOR_VOLUMES&!UNIFIED_REFLECT+
-    if (iv_vert && range > 48.0) {
+    if (iv_vert && range > 24.0) {
         return vec4<f32>(0.0);
     }
 // sf:end
@@ -1489,7 +1512,8 @@ fn sky_surface_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f
     c = c * min(1.0, cap / max(lk_luma(c), 1e-4));
     let edge = smoothstep(0.0, 0.05, min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)));
 // sf:UNIFIED_REFLECT-
-    let w = edge * (1.0 - smoothstep(0.1, 0.36, rough)) * (1.0 - smoothstep(0.3, 0.5, r.y));
+    let iv_df = select(1.0, 1.0 - smoothstep(14.0, 24.0, range), iv_vert);
+    let w = edge * (1.0 - smoothstep(0.1, 0.36, rough)) * (1.0 - smoothstep(0.3, 0.5, r.y)) * iv_df;
 // sf:end
 // sf:UNIFIED_REFLECT+
     let ry_fade = 1.0 - smoothstep(select(0.3, 0.45, ur_vert), select(0.5, 0.65, ur_vert), r.y);

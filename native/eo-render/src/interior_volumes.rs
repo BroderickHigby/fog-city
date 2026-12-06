@@ -251,21 +251,37 @@ impl InteriorVolume {
             return 0.0;
         }
         let [lx, lz] = self.world_to_local([world[0], world[2]]);
-        if lx < 0.0 || lx > w || lz < 0.0 || lz > d {
+        let side_mask = self.portal_rect[2].max(0.0).round() as u32;
+        let flags = self.flags();
+        let closed_box = side_mask == 0 && (flags & (IV_SEAL_SUN | IV_SEAL_SKY)) == (IV_SEAL_SUN | IV_SEAL_SKY);
+        let wall_pad = if closed_box { 0.35 } else { 0.0 };
+        if lx < -wall_pad || lx > w + wall_pad || lz < -wall_pad || lz > d + wall_pad {
             return 0.0;
         }
-        let in_y = smoothstep(floor_y - fade, floor_y - 0.02, world[1])
-            * (1.0 - smoothstep(ceil_y - (fade * 0.5).min(0.14), ceil_y + 0.05, world[1]));
-        let edge = fade.min(w.min(d) * 0.25);
-        let in_box = smoothstep(0.0, edge, lx)
-            * (1.0 - smoothstep(w - edge, w, lx))
-            * smoothstep(0.0, edge, lz)
-            * (1.0 - smoothstep(d - edge, d, lz));
+        let (in_y, in_box) = if closed_box {
+            (
+                smoothstep(floor_y - fade, floor_y - 0.02, world[1])
+                    * (1.0 - smoothstep(ceil_y - 0.04, ceil_y + 0.10, world[1])),
+                smoothstep(-0.35, 0.0, lx)
+                    * (1.0 - smoothstep(w, w + 0.35, lx))
+                    * smoothstep(-0.35, 0.0, lz)
+                    * (1.0 - smoothstep(d, d + 0.35, lz)),
+            )
+        } else {
+            let edge = fade.min(w.min(d) * 0.25);
+            (
+                smoothstep(floor_y - fade, floor_y - 0.02, world[1])
+                    * (1.0 - smoothstep(ceil_y - (fade * 0.5).min(0.14), ceil_y + 0.05, world[1])),
+                smoothstep(0.0, edge, lx)
+                    * (1.0 - smoothstep(w - edge, w, lx))
+                    * smoothstep(0.0, edge, lz)
+                    * (1.0 - smoothstep(d - edge, d, lz)),
+            )
+        };
         let base = in_y * in_box;
         if base <= 1e-4 {
             return 0.0;
         }
-        let side_mask = self.portal_rect[2].max(0.0).round() as u32;
         let open_sides = side_mask & 15;
         if open_sides == 0 {
             return base;
@@ -383,6 +399,21 @@ mod tests {
         assert!(InteriorVolume::from_basis([0.0, 0.0], [1.0, 0.0], [2.0, 0.0], [10.0, 10.0], 0.0, 4.0, 0).is_none());
         assert!(InteriorVolume::from_basis([0.0, 0.0], u, v, [0.0, 10.0], 0.0, 4.0, 0).is_none());
         assert!(InteriorVolume::from_basis([0.0, 0.0], u, v, [10.0, 10.0], 4.0, 4.0, 0).is_none());
+    }
+
+    #[test]
+    fn closed_station_box_keeps_full_seal_on_inner_side_walls_and_ceiling() {
+        let vol = InteriorVolume::from_basis([0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [27.0, 235.0], -3.4, 1.5, IV_SEAL_SUN | IV_SEAL_SKY | IV_MICRO_AO)
+            .unwrap()
+            .with_portal_fade(2.4);
+        // Inner side walls (`lx = 0.0` and `lx = 27.0`) and ceiling slab (`ceil_y - 0.20`) stay fully sealed.
+        assert!((vol.eval_weight([0.0, -1.0, 100.0]) - 1.0).abs() < 1e-5, "west inner wall");
+        assert!((vol.eval_weight([27.0, -1.0, 100.0]) - 1.0).abs() < 1e-5, "east inner wall");
+        assert!((vol.eval_weight([13.5, 1.30, 100.0]) - 1.0).abs() < 1e-5, "ceiling slab");
+        assert_eq!(vol.eval_seals([0.0, -1.0, 100.0]), (1.0, 1.0));
+        // Outside the 0.35 m concrete wall skin or street level above stays 0.0.
+        assert_eq!(vol.eval_weight([-0.40, -1.0, 100.0]), 0.0, "outside wall skin");
+        assert_eq!(vol.eval_weight([13.5, 1.80, 100.0]), 0.0, "above ceiling slab");
     }
 
     #[test]

@@ -998,7 +998,11 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     var lk_key_unsh = vec3<f32>(0.0);
     var lk_sun_vis = 1.0;
 // sf:end
-    if (nl > -lk_vis_wrap && ngl > -0.05 - lk_vis_wrap) {
+    var iv_sun_open = true;
+// sf:INTERIOR_VOLUMES+
+    iv_sun_open = iv.seal_sun < 0.999;
+// sf:end
+    if (iv_sun_open && nl > -lk_vis_wrap && ngl > -0.05 - lk_vis_wrap) {
         var sun_vis = lk_sun_pre;
         if (!LK_SUN_PRE) {
             sun_vis = lk_shadow(world, ng);
@@ -1131,8 +1135,13 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     var env_e = lk_sh(n);
     // the probe grid (`--probe-grid`, probe_grid.wgsl): the two probes round
     // the point by distance and presence, in the single probe's place (never
-    // inside the probe pass).
-    let pg = pg_live() && frame.copy_step.z < 0.5;
+    // inside the probe pass). Skip outdoor probe & ambient-volume lookups inside
+    // completely sky-sealed interior volumes where `iv` replaces both `irr` and `rad_e`.
+    var iv_sky_open = true;
+// sf:INTERIOR_VOLUMES+
+    iv_sky_open = iv.seal_sky < 0.999;
+// sf:end
+    let pg = iv_sky_open && pg_live() && frame.copy_step.z < 0.5;
     var pgs = PgSel(vec4<f32>(0.0), vec4<f32>(0.0), 0u, 0.0, 0.0);
     if (pg) {
         pgs = pg_select(world);
@@ -1145,7 +1154,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     var irr = hemi + look.ambient.xyz + env_e * env_i;
     // the ambient volume (`--ambient-volume`, ambient.wgsl): the sky terms
     // by the large-scale sky visibility round the normal.
-    let amb = amb_on();
+    let amb = iv_sky_open && amb_on();
     var av = AMB_OPEN;
     if (amb) {
         av = amb_sample_ground(world, ng, n);
@@ -1400,8 +1409,11 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
 // sf:end
     var ssr = vec4<f32>(0.0);
 // sf:INTERIOR_VOLUMES+
-    let iv_ssr_on = iv.weight > 0.05 && (rough <= 0.36 || glass || s.metal > 0.5);
-    iv_ssr_allow = iv_ssr_on;
+    // Gate vertical interior SSR (`n.y < 0.6`) strictly to smooth surfaces (`glass || rough <= 0.22`)
+    // so satin brushed panels (`rough ~ 0.35-0.45`) reflect the smooth parallax cubemap without
+    // single-ray mirror SSR wedges, while glossy marble floors (`n.y >= 0.6`) keep full SSR.
+    let iv_ssr_vert = iv.weight > 0.05 && n.y < 0.6 && (glass || rough <= 0.22);
+    iv_ssr_allow = iv_ssr_vert;
 // sf:end
     if (!kitchen && !lk_rt_opaque_cov && !(SF_GLASS_RT && (glass || n.y < 0.6))) {
         sky_sr_glass = glass; // (`--screen-reflect`) panes trace too
@@ -1416,9 +1428,9 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     }
 // sf:INTERIOR_VOLUMES+
     iv_ssr_allow = false;
-    if (iv_ssr_on && s.metal > 0.5 && ssr.a > 0.0) {
-        // Temper brushed stainless steel SSR so metallic hardware keeps physical sheen without mirror shimmer.
-        ssr = vec4<f32>(ssr.rgb, ssr.a * 0.38);
+    if (iv_ssr_vert && !glass && ssr.a > 0.0) {
+        let iv_v_fade = smoothstep(0.24, 0.12, rough) * select(1.0, 0.45, s.metal > 0.5);
+        ssr = vec4<f32>(ssr.rgb, ssr.a * iv_v_fade);
     }
 // sf:end
     var rad_e = rad;
@@ -1463,7 +1475,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         if (iv.seal_sky > 0.0 || (iv.weight > 0.05 && (iv.flags & IV_PARALLAX_PROBE) != 0u)) {
             let iv_fb_rad = iv_env_fallback(r, iv.ambient_floor.rgb, max(iv_base, 0.08));
             var iv_env_rad = iv_fb_rad;
-            if (frame.copy_step.z < 0.5 && (iv.flags & IV_PARALLAX_PROBE) != 0u) {
+            if (frame.copy_step.z < 0.5 && (iv.flags & IV_PARALLAX_PROBE) != 0u && (glass || s.metal > 0.15 || rough <= 0.72)) {
                 let pg_iv = pg_sample_interior(world, r, rough, iv.probe_box_min.xyz, iv.probe_box_max.xyz, iv.probe_box_min.w);
                 iv_env_rad = mix(iv_fb_rad, pg_iv.rgb, pg_iv.w);
             }
@@ -1821,11 +1833,17 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         }
     }
 // sf:end
+    var loc_diff = diffuse;
 // sf:INTERIOR_VOLUMES+
+    if (glass && (m.flags & F_THIN_GLASS) != 0u) {
+        // Clear architectural thin glass reflects specular glints only (zero opaque Lambertian
+        // diffuse wash divided by `alpha` on booth, elevator-shaft, and balustrade panes).
+        loc_diff = vec3<f32>(0.0);
+    }
     iv_tube_on = iv.weight > 0.05 && (iv.flags & IV_TUBE_SPEC) != 0u;
     iv_tube_inv_basis = iv.inv_basis;
 // sf:end
-    var local_lit = sky_local_lights_ao(world, n, v, diffuse, f0, rough_loc, ao); // street lamps, headlamps (`ao` and their shadows only with the light shadows on)
+    var local_lit = sky_local_lights_ao(world, n, v, loc_diff, f0, rough_loc, ao); // street lamps, headlamps (`ao` and their shadows only with the light shadows on)
 // sf:INTERIOR_VOLUMES+
     iv_tube_on = false;
 // sf:end

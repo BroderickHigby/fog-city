@@ -154,17 +154,27 @@ fn rt_iv_eval(world: vec3<f32>) -> RtIvSample {
         let dp = world.xz - v.origin_extent.xy;
         let lx = dot(dp, v.inv_basis.xy);
         let lz = dot(dp, v.inv_basis.zw);
-        if (lx < 0.0 || lx > w || lz < 0.0 || lz > d) {
+        let fl = u32(max(v.y_bounds_flags.z, 0.0) + 0.5);
+        let side_mask = u32(max(v.portal_rect.z, 0.0) + 0.5);
+        let closed_box = side_mask == 0u && (fl & 3u) == 3u;
+        let wall_pad = select(0.0, 0.35, closed_box);
+        if (lx < -wall_pad || lx > w + wall_pad || lz < -wall_pad || lz > d + wall_pad) {
             continue;
         }
-        let edge = min(fade, min(w, d) * 0.25);
-        let sx = smoothstep(0.0, edge, lx) * (1.0 - smoothstep(w - edge, w, lx));
-        let sz = smoothstep(0.0, edge, lz) * (1.0 - smoothstep(d - edge, d, lz));
-        let sy = smoothstep(y0 - fade, y0 - 0.02, world.y) * (1.0 - smoothstep(y1 - min(fade * 0.5, 0.14), y1 + 0.05, world.y));
-        let wt = sx * sz * sy;
+        var wt: f32;
+        if (closed_box) {
+            let sx = smoothstep(-0.35, 0.0, lx) * (1.0 - smoothstep(w, w + 0.35, lx));
+            let sz = smoothstep(-0.35, 0.0, lz) * (1.0 - smoothstep(d, d + 0.35, lz));
+            let sy = smoothstep(y0 - fade, y0 - 0.02, world.y) * (1.0 - smoothstep(y1 - 0.04, y1 + 0.10, world.y));
+            wt = sx * sz * sy;
+        } else {
+            let edge = min(fade, min(w, d) * 0.25);
+            let sx = smoothstep(0.0, edge, lx) * (1.0 - smoothstep(w - edge, w, lx));
+            let sz = smoothstep(0.0, edge, lz) * (1.0 - smoothstep(d - edge, d, lz));
+            let sy = smoothstep(y0 - fade, y0 - 0.02, world.y) * (1.0 - smoothstep(y1 - min(fade * 0.5, 0.14), y1 + 0.05, world.y));
+            wt = sx * sz * sy;
+        }
         if (wt > out.weight) {
-            let fl = u32(max(v.y_bounds_flags.z, 0.0) + 0.5);
-            let side_mask = u32(max(v.portal_rect.z, 0.0) + 0.5);
             var sun_k = select(0.0, 1.0, (fl & 1u) != 0u);
             var sky_k = select(0.0, 1.0, (fl & 2u) != 0u);
             if ((side_mask & 16u) != 0u) {
@@ -176,6 +186,9 @@ fn rt_iv_eval(world: vec3<f32>) -> RtIvSample {
             out.seal_sky = wt * sky_k;
             let floor_l = select(0.030 / max(look.key.w, 0.25), v.ambient_floor.w, v.ambient_floor.w > 0.0);
             out.ambient = v.ambient_floor.rgb * floor_l;
+            if (wt >= 0.999) {
+                break;
+            }
         }
     }
     return out;

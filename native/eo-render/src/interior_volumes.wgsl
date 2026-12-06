@@ -84,42 +84,51 @@ fn iv_empty() -> IvEval {
     );
 }
 
-// Evaluate one volume's smooth containment & portal-attenuated weight at `world`.
-fn iv_volume_weight(vol: InteriorVolume, world: vec3<f32>) -> f32 {
-    let floor_y = vol.y_bounds_flags.x;
-    let ceil_y = vol.y_bounds_flags.y;
-    let fade = max(vol.y_bounds_flags.w, 0.05);
-    if (world.y < floor_y - fade || world.y > ceil_y + 0.10) {
-        return 0.0;
+// Evaluate one volume's smooth containment & portal-attenuated weight at `world`
+// given preloaded bounds & local coordinates `(lx, lz)`.
+fn iv_box_weight(
+    yb: vec4<f32>,
+    oe: vec4<f32>,
+    pr: vec4<f32>,
+    lx: f32,
+    lz: f32,
+    world_y: f32,
+    closed_box: bool,
+) -> f32 {
+    let floor_y = yb.x;
+    let ceil_y = yb.y;
+    let fade = max(yb.w, 0.05);
+    let w = oe.z;
+    let d = oe.w;
+    var in_y: f32;
+    var in_box: f32;
+    if (closed_box) {
+        // Fully-sealed solid-walled boxes (underground stations): full weight 1.0 up to and
+        // including the inner side walls (`lx = 0..w`, `lz = 0..d`) and ceiling slab (`ceil_y`),
+        // fading smoothly to 0 across a 0.35 m wall-thickness skin outside.
+        in_y = smoothstep(floor_y - fade, floor_y - 0.02, world_y)
+            * (1.0 - smoothstep(ceil_y - 0.04, ceil_y + 0.10, world_y));
+        in_box = smoothstep(-0.35, 0.0, lx) * (1.0 - smoothstep(w, w + 0.35, lx))
+            * smoothstep(-0.35, 0.0, lz) * (1.0 - smoothstep(d, d + 0.35, lz));
+    } else {
+        in_y = smoothstep(floor_y - fade, floor_y - 0.02, world_y)
+            * (1.0 - smoothstep(ceil_y - min(fade * 0.5, 0.14), ceil_y + 0.05, world_y));
+        let edge = min(fade, min(w, d) * 0.25);
+        in_box = smoothstep(0.0, edge, lx) * (1.0 - smoothstep(w - edge, w, lx))
+            * smoothstep(0.0, edge, lz) * (1.0 - smoothstep(d - edge, d, lz));
     }
-    let w = vol.origin_extent.z;
-    let d = vol.origin_extent.w;
-    if (w <= 0.0 || d <= 0.0) {
-        return 0.0;
-    }
-    let dp = world.xz - vol.origin_extent.xy;
-    let lx = dot(dp, vol.inv_basis.xy);
-    let lz = dot(dp, vol.inv_basis.zw);
-    if (lx < 0.0 || lx > w || lz < 0.0 || lz > d) {
-        return 0.0;
-    }
-    let in_y = smoothstep(floor_y - fade, floor_y - 0.02, world.y)
-        * (1.0 - smoothstep(ceil_y - min(fade * 0.5, 0.14), ceil_y + 0.05, world.y));
-    let edge = min(fade, min(w, d) * 0.25);
-    let in_box = smoothstep(0.0, edge, lx) * (1.0 - smoothstep(w - edge, w, lx))
-        * smoothstep(0.0, edge, lz) * (1.0 - smoothstep(d - edge, d, lz));
     let base = in_y * in_box;
     if (base <= 1e-4) {
         return 0.0;
     }
-    let side_mask = u32(max(vol.portal_rect.z, 0.0) + 0.5);
+    let side_mask = u32(max(pr.z, 0.0) + 0.5);
     let open_sides = side_mask & 15u;
     if (open_sides == 0u) {
         return base;
     }
-    let reach = max(vol.portal_rect.w, 0.5);
-    let u0 = vol.portal_rect.x;
-    let u1 = vol.portal_rect.y;
+    let reach = max(pr.w, 0.5);
+    let u0 = pr.x;
+    let u1 = pr.y;
     var depth_w = 1.0;
     if ((open_sides & IV_PORTAL_FRONT) != 0u) {
         let door_w = select(
@@ -142,7 +151,8 @@ fn iv_volume_weight(vol: InteriorVolume, world: vec3<f32>) -> f32 {
     return base * mix(0.35, 1.0, depth_w);
 }
 
-// Evaluate all active `lx_interiors` at `world`.
+// Evaluate all active `lx_interiors` at `world` with lazy SSBO field loads (1 vec4 Y-cull
+// before XZ/payload reads) and early exit once a volume reaches full containment (`w >= 0.999`).
 // Zero storage reads when `iv_count() == 0u` (bit-identical outdoor `medium`).
 fn iv_eval(world: vec3<f32>) -> IvEval {
     let n = iv_count();
@@ -152,27 +162,51 @@ fn iv_eval(world: vec3<f32>) -> IvEval {
     let nu = iv_nu(world.y);
     var best = iv_empty();
     for (var i = 0u; i < n; i = i + 1u) {
-        let vol = lx_interiors[i + nu];
-        let w = iv_volume_weight(vol, world);
+        let idx = i + nu;
+        let yb = lx_interiors[idx].y_bounds_flags;
+        let fade = max(yb.w, 0.05);
+        if (world.y < yb.x - fade || world.y > yb.y + 0.10) {
+            continue;
+        }
+        let oe = lx_interiors[idx].origin_extent;
+        let w_ext = oe.z;
+        let d_ext = oe.w;
+        if (w_ext <= 0.0 || d_ext <= 0.0) {
+            continue;
+        }
+        let ib = lx_interiors[idx].inv_basis;
+        let dp = world.xz - oe.xy;
+        let lx = dot(dp, ib.xy);
+        let lz = dot(dp, ib.zw);
+        let pr = lx_interiors[idx].portal_rect;
+        let side_mask = u32(max(pr.z, 0.0) + 0.5);
+        let flags = u32(max(yb.z, 0.0) + 0.5);
+        let closed_box = side_mask == 0u && (flags & (IV_SEAL_SUN | IV_SEAL_SKY)) == (IV_SEAL_SUN | IV_SEAL_SKY);
+        let wall_pad = select(0.0, 0.35, closed_box);
+        if (lx < -wall_pad || lx > w_ext + wall_pad || lz < -wall_pad || lz > d_ext + wall_pad) {
+            continue;
+        }
+        let w = iv_box_weight(yb, oe, pr, lx, lz, world.y, closed_box);
         if (w > best.weight) {
-            let flags = u32(max(vol.y_bounds_flags.z, 0.0) + 0.5);
-            let side_mask = u32(max(vol.portal_rect.z, 0.0) + 0.5);
             var sun_k = select(0.0, 1.0, (flags & IV_SEAL_SUN) != 0u);
             var sky_k = select(0.0, 1.0, (flags & IV_SEAL_SKY) != 0u);
             if ((side_mask & IV_PORTAL_TRANSLUCENT_ROOF) != 0u) {
-                sky_k = clamp(vol.portal_rect.x, 0.0, 1.0);
-                sun_k = clamp(vol.portal_rect.y, 0.0, 1.0);
+                sky_k = clamp(pr.x, 0.0, 1.0);
+                sun_k = clamp(pr.y, 0.0, 1.0);
             }
             best.weight = w;
             best.seal_sun = w * sun_k;
             best.seal_sky = w * sky_k;
             best.index = i;
             best.flags = flags;
-            best.ambient_floor = vol.ambient_floor;
-            best.haze_params = vol.haze_params;
-            best.probe_box_min = vol.probe_box_min;
-            best.probe_box_max = vol.probe_box_max;
-            best.inv_basis = vol.inv_basis;
+            best.ambient_floor = lx_interiors[idx].ambient_floor;
+            best.haze_params = lx_interiors[idx].haze_params;
+            best.probe_box_min = lx_interiors[idx].probe_box_min;
+            best.probe_box_max = lx_interiors[idx].probe_box_max;
+            best.inv_basis = ib;
+            if (w >= 0.999) {
+                break;
+            }
         }
     }
     return best;

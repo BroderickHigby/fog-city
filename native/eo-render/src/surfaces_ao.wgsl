@@ -148,7 +148,12 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     interior_macro = interior_macro || (vd < 10.0 && ao_sm_inside(P + look.cam_pos.xyz));
 // sf:end
 // sf:INTERIOR_VOLUMES_ALL+
-    interior_macro = interior_macro || (vd < 10.0 && ao_iv_micro_inside(P + look.cam_pos.xyz));
+    let iv_here = iv_eval(P + look.cam_pos.xyz);
+    let iv_in = iv_here.weight > 0.05;
+    interior_macro = interior_macro || (vd < 10.0 && iv_in && (iv_here.flags & IV_MICRO_AO) != 0u);
+    if (iv_here.seal_sun > 0.0) {
+        sun_b = sun_b * (1.0 - iv_here.seal_sun);
+    }
 // sf:end
 // sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
     let tan_bias = select(0.03, mix(0.004, 0.03, smoothstep(0.5, 8.0, vd)), interior_macro);
@@ -220,6 +225,22 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                     let w = abs(ao_arc(h, n) - ao_arc(ch, n));
                     let hs = textureLoad(ao_hdr_in, clamp(sp, vec2<i32>(0), dims - 1), 0);
                     var rad = min(hs.rgb, vec3<f32>(AO_RADIANCE_CAP));
+// sf:INTERIOR_VOLUMES_ALL+
+                    if (iv_in) {
+                        // Reject HDR emissive sources (ceiling tubes, LED arrival boards, lightboxes)
+                        // from 2-slice stochastic GTAO color bounce and soft-clamp remaining diffuse
+                        // bounce by exposure-relative peak RGB channel so ceilings, beams, and tile
+                        // walls stay free of white/orange fireflies while crevice `ao_out.a` stays full.
+                        let iv_inv_exp = 1.0 / max(look.key.w, 0.25);
+                        let hs_pk = max(hs.r, max(hs.g, hs.b));
+                        let em_keep = smoothstep(1.05 * iv_inv_exp, 0.65 * iv_inv_exp, hs_pk);
+                        let iv_cap = 0.18 * iv_inv_exp;
+                        let r_pk = max(rad.r, max(rad.g, rad.b));
+                        if (r_pk > 1e-5) {
+                            rad = rad * ((iv_cap / (r_pk + iv_cap)) * em_keep);
+                        }
+                    }
+// sf:end
                     if (SL_AO_BOUND && abs(hs.a - SL_AO_MARK) < 0.004) {
                         // (`--signal-light`, props.rs `SL_AO_MARK`) a signal's lens or lit visor: its light no
                         // brighter than SL_AO_CAP of the display's white (a few samples of a source many times

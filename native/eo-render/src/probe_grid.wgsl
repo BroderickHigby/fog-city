@@ -311,7 +311,7 @@ fn pg_sample_interior(
     let lod = pg_lod(max(rough, 0.04));
     let d1 = select(normalize(r), pg_box_parallax(world, r, p1, box_min, box_max), has_box);
     var rad = pg_sample_entry(i1, d1, lod);
-    if (w2 > 0.001 * w1) {
+    if (rough <= 0.48 && w2 > 0.001 * w1) {
         let d2 = select(normalize(r), pg_box_parallax(world, r, p2, box_min, box_max), has_box);
         let rad2 = pg_sample_entry(i2, d2, lod);
         let share = w2 / (w1 + w2);
