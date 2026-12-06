@@ -1088,9 +1088,15 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
 // sf:end
     var direct_d = key * diffuse / LK_PI;
 // sf:RT_SHADOWS-
-    var direct_s = key * lk_ggx(n, v, l, f0, rough);
+    var direct_s = vec3<f32>(0.0);
+    if (any(key > vec3<f32>(0.0))) {
+        direct_s = key * lk_ggx(n, v, l, f0, rough);
+    }
 // sf:RT_SHADOWS+
-    let lk_sun_ggx = lk_ggx(n, v, l, f0, rough);
+    var lk_sun_ggx = vec3<f32>(0.0);
+    if (any(key > vec3<f32>(0.0)) || any(lk_key_unsh > vec3<f32>(0.0))) {
+        lk_sun_ggx = lk_ggx(n, v, l, f0, rough);
+    }
     var direct_s = key * lk_sun_ggx;
     var lk_sun_u = lk_key_unsh * (diffuse / LK_PI + lk_sun_ggx);
 // sf:end
@@ -1126,32 +1132,40 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         // Suppress the rig's synthetic rim-light glare on glossy rain puddles so storm puddles reflect the sky instead of a false white sun.
         rim_spec_w = rim_spec_w * (1.0 - smoothstep(0.32, 0.06, rough) * skyu.wet.x);
     }
-    direct_s = direct_s + rim * lk_ggx(n, v, rl, f0, rough) * rim_spec_w;
+    if (any(rim > vec3<f32>(0.0)) && rim_spec_w > 0.0) {
+        direct_s = direct_s + rim * lk_ggx(n, v, rl, f0, rough) * rim_spec_w;
+    }
 // sf:end
 // sf:WEATHER_FX_FLOOR-
-    direct_s = direct_s + rim * lk_ggx(n, v, rl, f0, rough) * select(1.0, 0.0, lake || s.env == ENV_WET_FILM || s.env == ENV_LOCAL_PROBE || s.env == ENV_INTERIOR_FLOOR); // the rig's rim light draws no false sun in a water film
+    let rim_sw = select(1.0, 0.0, lake || s.env == ENV_WET_FILM || s.env == ENV_LOCAL_PROBE || s.env == ENV_INTERIOR_FLOOR);
+    if (any(rim > vec3<f32>(0.0)) && rim_sw > 0.0) {
+        direct_s = direct_s + rim * lk_ggx(n, v, rl, f0, rough) * rim_sw; // the rig's rim light draws no false sun in a water film
+    }
 // sf:end
 
     // Indirect diffuse.
-    let hemi = mix(look.hemi_ground.xyz, look.hemi_sky.xyz, n.y * 0.5 + 0.5);
-    var env_e = lk_sh(n);
-    // the probe grid (`--probe-grid`, probe_grid.wgsl): the two probes round
-    // the point by distance and presence, in the single probe's place (never
-    // inside the probe pass). Skip outdoor probe & ambient-volume lookups inside
-    // completely sky-sealed interior volumes where `iv` replaces both `irr` and `rad_e`.
+    // Skip outdoor SH, probe grid, and ambient-volume lookups inside completely sky-sealed
+    // interior volumes where `iv` replaces both `irr` and `rad_e`.
     var iv_sky_open = true;
+    var iv_has_floor = false;
 // sf:INTERIOR_VOLUMES+
     iv_sky_open = iv.seal_sky < 0.999;
+    iv_has_floor = !iv_sky_open && iv.ambient_floor.w > 0.0;
 // sf:end
+    let hemi = mix(look.hemi_ground.xyz, look.hemi_sky.xyz, n.y * 0.5 + 0.5);
+    var env_e = vec3<f32>(0.0);
     let pg = iv_sky_open && pg_live() && frame.copy_step.z < 0.5;
     var pgs = PgSel(vec4<f32>(0.0), vec4<f32>(0.0), 0u, 0.0, 0.0);
-    if (pg) {
-        pgs = pg_select(world);
-    }
-    if (fa_probe_on() && (fa_run() & 16u) != 0u) {
-        env_e = fa_probe_irradiance(n); // the bound scene probe's diffuse
-    } else if (pg && pgs.cover > 0.0 && (fa_run() & 16u) != 0u) {
-        env_e = mix(env_e, pg_irradiance(pgs, n), pgs.cover); // the grid's diffuse (`--probe-yield`)
+    if (!iv_has_floor) {
+        env_e = lk_sh(n);
+        if (pg) {
+            pgs = pg_select(world);
+        }
+        if (fa_probe_on() && (fa_run() & 16u) != 0u) {
+            env_e = fa_probe_irradiance(n); // the bound scene probe's diffuse
+        } else if (pg && pgs.cover > 0.0 && (fa_run() & 16u) != 0u) {
+            env_e = mix(env_e, pg_irradiance(pgs, n), pgs.cover); // the grid's diffuse (`--probe-yield`)
+        }
     }
     var irr = hemi + look.ambient.xyz + env_e * env_i;
     // the ambient volume (`--ambient-volume`, ambient.wgsl): the sky terms
@@ -1317,33 +1331,36 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
 
     // Indirect specular: the sky along the reflection, blurred with roughness.
     let r = reflect(-v, n);
-    var rad = lk_sh(r) / LK_PI;
+    var rad = vec3<f32>(0.0);
     let sharp = 1.0 - lk_smooth(0.15, 0.5, rough);
-    if (SF_HOUSE && (s.env == ENV_LOCAL_PROBE || s.env == ENV_INTERIOR_FLOOR)) { // (only the house's surfaces take these classes)
-        rad = room_radiance;
-    } else if (fa_probe_on()) {
-        // the scene probe is the specular environment (glass reads it
-        // through the glazing floor and canyon parallax).
-        if (glass) {
-            rad = fa_glazing(r, world, rough);
-        } else {
+    if (iv_sky_open) {
+        rad = lk_sh(r) / LK_PI;
+        if (SF_HOUSE && (s.env == ENV_LOCAL_PROBE || s.env == ENV_INTERIOR_FLOOR)) { // (only the house's surfaces take these classes)
+            rad = room_radiance;
+        } else if (fa_probe_on()) {
+            // the scene probe is the specular environment (glass reads it
+            // through the glazing floor and canyon parallax).
+            if (glass) {
+                rad = fa_glazing(r, world, rough);
+            } else {
 // sf:AAA_BUILDINGS-
-            rad = fa_probe_sample(r, fa_probe_lod(rough));
+                rad = fa_probe_sample(r, fa_probe_lod(rough));
 // sf:end
 // sf:AAA_BUILDINGS+
-            if (!SF_AAA_BRDF || sharp > 0.0 || lk_phys() <= 0.0) {
-                rad = fa_probe_sample(r, fa_probe_lod(rough));
-            }
+                if (!SF_AAA_BRDF || sharp > 0.0 || lk_phys() <= 0.0) {
+                    rad = fa_probe_sample(r, fa_probe_lod(rough));
+                }
 // sf:end
-        }
-    } else {
-        if (sharp > 0.0) {
-            rad = mix(rad, lk_sky_spec(r, lk_sky_sample(r)), sharp);
-        }
-        if (pg && pgs.cover > 0.0) {
-            // the probe grid is the specular environment where its probes reach
-            // (glass through the glazing floor and the canyon lift).
-            rad = mix(rad, pg_reflect(pgs, r, world, rough, glass), pgs.cover);
+            }
+        } else {
+            if (sharp > 0.0) {
+                rad = mix(rad, lk_sky_spec(r, lk_sky_sample(r)), sharp);
+            }
+            if (pg && pgs.cover > 0.0) {
+                // the probe grid is the specular environment where its probes reach
+                // (glass through the glazing floor and the canyon lift).
+                rad = mix(rad, pg_reflect(pgs, r, world, rough, glass), pgs.cover);
+            }
         }
     }
 // sf:AAA_BUILDINGS+

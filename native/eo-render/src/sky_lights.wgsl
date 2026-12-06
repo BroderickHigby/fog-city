@@ -691,16 +691,29 @@ const INTERIOR_SHADOW_LIGHT_KIND: u32 = 11u;
 /// `p.kind`, emits `INTERIOR_SHADOW_LIGHT_KIND` (11) so `light_shadow.wgsl::ls_is_lamp` allocates
 /// a cached shadow tile in `lx_light_shadow_atlas`.
 fn lt_interior_shop(p: ShopLamp) {
-    if (lt.interior.x <= 0.0 || distance(p.pos, skyu.eye.xyz) > lt.interior.y) {
+    if (lt.interior.x <= 0.0) {
+        return;
+    }
+    let underground = p.pos.y < 1.5;
+    // Underground multi-level stations (e.g. Embarcadero -1/-2/-3, 242 tubes): cull lights more than
+    // one storey away vertically (10.5 m keeps Concourse + Muni atrium together while separating BART)
+    // and past 48 m horizontally, and tighten standard ceiling bay range to 8.2 m so each Concourse
+    // cluster holds ~4-8 nearby tubes instead of saturating all 32 slots. Above-ground interiors
+    // (Bay Market, Toll Plaza, y >= 1.5 m) keep their exact full range.
+    if (underground && abs(p.pos.y - skyu.eye.y) > 10.5) {
+        return;
+    }
+    let gather_r = select(lt.interior.y, min(lt.interior.y, 48.0), underground);
+    if (distance(p.pos, skyu.eye.xyz) > gather_r) {
         return;
     }
     var l: SkyLight;
     l.pos = p.pos;
     l.intensity = p.candela * lt.interior.x;
     l.color = p.colour;
-    l.range = p.range;
-    l.dir = p.dir;
     let shadowed = (p.kind & SHOP_INT_SHADOW_FLAG) != 0u;
+    l.range = select(p.range, select(min(p.range, 8.2), min(p.range, 10.0), shadowed), underground);
+    l.dir = p.dir;
     let base_kind = p.kind & 65535u;
     if (base_kind == SHOP_INT_TUBE_Y) {
         l.cos_outer = -1.10;
@@ -929,12 +942,18 @@ fn lt_rank_less(a: vec4<u32>, am: vec2<u32>, ai: u32, b: vec4<u32>, bm: vec2<u32
 }
 
 /// Tightened cluster intersection test: vehicle headlights (`kind == 1`) project forward along
-/// `l.dir`, so culling against their forward bounding sphere (`center = pos + dir * 0.5 * r`,
-/// `radius = 0.55 * r`) cuts behind-car froxel overlap ~4x while covering the low-beam cone.
+/// `l.dir`, and downward interior ceiling practicals (`kind == 4|11`, `cos_outer < 0`, `dir.y < -0.7`)
+/// emit into the room below the ceiling rather than the slab above, cutting cross-level cluster
+/// overlap ~3-4x while covering the full luminaire lobe.
 fn lt_cluster_hit(l: SkyLight, lo: vec3<f32>, hi: vec3<f32>) -> bool {
     let is_head = l.kind == 1u;
-    let center = select(l.pos, l.pos + l.dir * (0.5 * l.range), is_head);
-    let rad = select(l.range, 0.55 * l.range, is_head);
+    let is_int_down = (l.kind == 4u || l.kind == 11u) && l.cos_outer < 0.0 && l.dir.y < -0.7;
+    var center = select(l.pos, l.pos + l.dir * (0.5 * l.range), is_head);
+    var rad = select(l.range, 0.55 * l.range, is_head);
+    if (is_int_down) {
+        center = l.pos + l.dir * (0.25 * l.range);
+        rad = 0.88 * l.range;
+    }
     let v = lt_view(center);
     let dd = v - clamp(v, lo, hi);
     return dot(dd, dd) <= rad * rad;

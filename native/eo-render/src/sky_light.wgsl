@@ -307,7 +307,7 @@ fn sky_interior_shadow(world: vec3<f32>, n: vec3<f32>, l_dir: vec3<f32>, max_dis
         return 1.0;
     }
     let dist = length(world - skyu.eye.xyz);
-    let max_r = select(12.0, 8.0, rough > 0.45);
+    let max_r = select(select(11.0, 7.0, rough > 0.45), 5.5, abs(n.y) < 0.35);
     let fade = 1.0 - smoothstep(max_r * 0.625, max_r, dist);
     if (fade <= 0.0) {
         return 1.0;
@@ -627,6 +627,11 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
         }
 // sf:end
         let ca = dot(-l, li.dir);
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES+
+        if ((li.kind == 4u || li.kind == 11u) && li.cos_outer < 0.0 && ca <= li.cos_outer) {
+            continue;
+        }
+// sf:end
         var shape = 1.0;
         if (li.kind == 0u) {
             // A full-cutoff road luminaire: batwing toward its 60 deg peak, nothing past 75 deg.
@@ -741,9 +746,16 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
 // sf:end
         if (LS_SHADER && li.pad != 0.0 && e > 0.0) {
             e = e * ao;
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES+
+            if (li.pad >= 1.0 && !is_thin_glass_loc) {
+                e = e * ls_light_visibility(u32(li.pad) - 1u, world, n);
+            }
+// sf:end
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES-
             if (li.pad >= 1.0) {
                 e = e * ls_light_visibility(u32(li.pad) - 1u, world, n);
             }
+// sf:end
         } else if ((is_neon || is_shop) && e > 0.0) {
             // Neon signs and unshadowed shop bays use SSAO so colored/warm spill stays out of
             // deep masonry crevices and never bleeds through walls/alcoves.
@@ -781,8 +793,11 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
                 sm_has_coat = LK_INTERIOR_PBR && sm_coat > 0.001;
 // sf:INTERIOR_PBR|INTERIOR_VOLUMES+
                 var spec: vec3<f32>;
-                if (rough > 0.58 && f0.r < 0.08 && !sm_has_coat) {
-                    // Matte concrete/plaster walls & ceilings: broadened GGX without linear-tube projection.
+                if (rough > 0.72 && f0.r < 0.06 && !sm_has_coat) {
+                    // Matte concrete/plaster walls & ceilings (`rough > 0.72, F0 = 0.04`): skip negligible specular.
+                    spec = vec3<f32>(0.0);
+                } else if (rough > 0.58 && f0.r < 0.08 && !sm_has_coat) {
+                    // Semi-matte walls & trim: broadened GGX without linear-tube projection.
                     let re_m = sqrt(min(rough * rough + 0.35 / (2.0 * dist), 1.0));
                     spec = min(lk_ggx(n, v, l, f0, re_m), vec3<f32>(1.4));
                 } else {
@@ -1458,7 +1473,7 @@ fn sky_surface_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f
     var iv_int_ssr = false;
 // sf:INTERIOR_VOLUMES+
     iv_int_ssr = iv_ssr_interior && !lake;
-    if (iv_int_ssr && range > 32.0) {
+    if (iv_int_ssr && range > 26.0) {
         return vec4<f32>(0.0);
     }
 // sf:end
@@ -1472,12 +1487,13 @@ fn sky_surface_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f
         return vec4<f32>(0.0);
     }
 // sf:end
-    var step = 0.22 * max(range / 30.0, 1.0);
+    var step = select(0.22, 0.24, iv_int_ssr) * max(range / 30.0, 1.0);
     // Start beyond the water plane’s own depth footprint at grazing angles.
     var t = select(0.12, max(0.4, 0.12 / max(0.015, r.y)), lake);
     var t_prev = 0.0;
     var hit = -1.0;
-    let ssr_steps = select(12, 9, iv_int_ssr);
+    let ssr_steps = select(12, 8, iv_int_ssr);
+    let step_grow = select(1.7, 1.75, iv_int_ssr);
     for (var i = 0; i < ssr_steps; i = i + 1) {
         let p = world + r * t;
         let clip = look.ao_vp * vec4<f32>(p, 1.0);
@@ -1501,14 +1517,14 @@ fn sky_surface_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f
         }
         t_prev = t;
         t = t + step;
-        step = step * 1.7;
+        step = step * step_grow;
     }
     if (hit < 0.0) {
         return vec4<f32>(0.0);
     }
     var lo = t_prev;
     var hi = hit;
-    let ssr_refine = select(6, 3, iv_int_ssr);
+    let ssr_refine = select(6, 2, iv_int_ssr);
     for (var i = 0; i < ssr_refine; i = i + 1) {
         let mid = 0.5 * (lo + hi);
         let p = world + r * mid;
@@ -1540,7 +1556,7 @@ fn sky_surface_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f
     c = c * min(1.0, cap / max(lk_luma(c), 1e-4));
     let edge = smoothstep(0.0, 0.05, min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)));
 // sf:UNIFIED_REFLECT-
-    let iv_df = select(select(1.0, 1.0 - smoothstep(20.0, 32.0, range), iv_int_ssr), 1.0 - smoothstep(14.0, 24.0, range), iv_vert);
+    let iv_df = select(select(1.0, 1.0 - smoothstep(16.0, 26.0, range), iv_int_ssr), 1.0 - smoothstep(14.0, 24.0, range), iv_vert);
     let w = edge * (1.0 - smoothstep(0.1, 0.36, rough)) * (1.0 - smoothstep(0.3, 0.5, r.y)) * iv_df;
 // sf:end
 // sf:UNIFIED_REFLECT+

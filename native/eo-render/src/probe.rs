@@ -747,16 +747,16 @@ impl ProbeGpu {
     }
 
     /// Put the face's list (count word 0) in the count emulation with a
-    /// non-blocking seed bound (`8_192`) so cubemap captures never stall
+    /// non-blocking seed bound (`4_096`) so cubemap captures never stall
     /// `camera_update` in synchronous `device.poll(Wait)` recovery while staying
-    /// tightly bounded on Metal (overflows raise on CPU and trigger a clean
-    /// face recapture).
+    /// tightly bounded on Metal (halves CPU indirect-draw encoding on `probe_face`
+    /// frames; overflows raise on CPU and trigger a clean face recapture).
     pub fn register_counts(&self, counts: &std::sync::Arc<crate::counted::Counts>) {
         let list = crate::counted::List { word: 0, draws: self.draws.clone(), offset: 0, stride: crate::DRAW_ARGS_BYTES, max: self.object_count.max(1), floor: None };
         let opts = crate::counted::EntryOptions {
-            margin: 512,
+            margin: 256,
             recover_sync: false,
-            recover_seed: Some(8_192),
+            recover_seed: Some(4_096),
             ..Default::default()
         };
         let _ = self.counted.set(counts.register_with("probe", &self.counters, vec![list], opts));
