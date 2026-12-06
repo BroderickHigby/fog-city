@@ -2196,8 +2196,9 @@ impl Renderer {
 
     /// Register static box-bounded interior/landmark reflection probes into `probe_grid`.
     /// When `probe_grid` is not yet attached and outdoor `--probe-grid` is off (`medium` tier),
-    /// lazily attaches a level-1 (4 x 128 px) grid that stays 100% idle outdoors and captures
-    /// only when the camera enters a registered interior probe box.
+    /// lazily attaches a compact 128 px interior grid (`interior_level`, 6 active probes / 8 slots)
+    /// that stays 100% idle outdoors and captures only when the camera enters a registered interior
+    /// probe box without evicting multi-level station probes.
     pub fn add_interior_probes(&self, probes: &[probe_grid::InteriorProbe]) {
         if probes.is_empty() {
             return;
@@ -2210,7 +2211,7 @@ impl Renderer {
                 self.probe.register_counts(c);
             }
             let anchors = probe_grid::Anchors::default().with_interior_probes(probes);
-            self.probe_grid.attach(self, 1, anchors);
+            self.probe_grid.attach_level(self, probe_grid::interior_level(), anchors);
         } else {
             self.probe_grid.add_interior_probes(probes);
         }
@@ -3273,6 +3274,13 @@ impl Renderer {
         }
         if let Some(s) = self.structures.get() {
             s.update(queue, cam); // grade-separated roads (their near level streams with the app's uploads)
+        }
+        // When `probe_grid` owns face captures, synchronize the shared `probe` face list's
+        // count-emulation active flag AFTER `probe_grid.update` and `probe_grid.defer` so Metal
+        // count emulation reads back & bounds `encode_face_into` instead of issuing full-capacity
+        // indirect draws on every `probe_face` frame.
+        if self.probe_grid.active(&self.look) {
+            self.probe.set_counted_active(self.probe_grid.draws_this_frame());
         }
         if let Some(counts) = &self.counts {
             let mut restored_shadow = false;

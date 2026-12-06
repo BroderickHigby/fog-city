@@ -109,6 +109,13 @@ pub fn level(l: u8) -> Option<Level> {
     }
 }
 
+/// Compact 128 px interior probe cache (6 active probes + `SPARE_SLOTS` = 8 slots <= `MAX_SLOTS`):
+/// holds all 5 multi-level station probes simultaneously without eviction/re-capture thrash while
+/// keeping `level(1)` (`high` outdoor default) unchanged.
+pub fn interior_level() -> Level {
+    Level { probes: 6, slots: 6 + SPARE_SLOTS, face: 128, mips: 6 }
+}
+
 impl Level {
     /// One cube with its levels (Rgba16Float, 6 faces).
     pub fn cube_bytes(&self) -> u64 {
@@ -300,8 +307,9 @@ impl Anchors {
     }
 
     /// When `eye` lies inside/near any registered `InteriorProbe` box, returns up to `n`
-    /// priority anchor IDs centered on `eye` (interior probes covering `eye` first, then
-    /// nearby general anchors if spare slots remain).
+    /// priority interior probe anchor IDs centered on `eye` (keeping already-resident probes
+    /// in the same facility within 200 m so multi-level stations never evict/thrash, and never
+    /// pulling unrelated distant landmarks or overhead street anchors into spare slots).
     pub fn interior_want(&self, eye: Vec3, n: usize, keep: &[u32], margin: f32) -> Option<Vec<u32>> {
         if n == 0 || !self.has_interior_probes_near(eye, 4.0) {
             return None;
@@ -318,8 +326,10 @@ impl Anchors {
                 && eye.z <= ip.box_max[2] + 4.0;
             let box_diag = (Vec3::from_array(ip.box_max) - Vec3::from_array(ip.box_min)).length().max(24.0);
             let rad = if ip.radius_m > 0.0 { ip.radius_m } else { box_diag };
-            if in_box || d <= rad + 8.0 {
-                let eff_d = d - if keep.contains(&id) { margin * 0.5 } else { 0.0 };
+            let kept = keep.contains(&id);
+            let keep_reach = if kept { (rad + 8.0).max(200.0) } else { rad + 8.0 };
+            if in_box || d <= keep_reach {
+                let eff_d = d - if kept { margin * 0.5 } else { 0.0 };
                 cands.push((!in_box, eff_d, id));
             }
         }
@@ -327,17 +337,7 @@ impl Anchors {
             return None;
         }
         cands.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
-        let mut out: Vec<u32> = cands.into_iter().take(n).map(|(_, _, id)| id).collect();
-        if out.len() < n {
-            for id in self.nearest(eye, n, keep, margin) {
-                if out.len() >= n {
-                    break;
-                }
-                if !out.contains(&id) {
-                    out.push(id);
-                }
-            }
-        }
+        let out: Vec<u32> = cands.into_iter().take(n).map(|(_, _, id)| id).collect();
         Some(out)
     }
 
@@ -1090,10 +1090,24 @@ impl ProbeGridGpu {
         cut
     }
 
+    /// Whether `encode` will draw a probe face on the current frame (false when idle or deferred).
+    pub(crate) fn draws_this_frame(&self) -> bool {
+        self.state.lock().unwrap().grid.as_ref().is_some_and(|g| g.this_frame().is_some())
+    }
+
     /// Make the cubes (`level` 1 or 2), the face target, the table and the
     /// finishing bind groups; bind 15 and 16. Returns the bytes allocated.
     pub(crate) fn attach(&self, r: &crate::Renderer, level: u8, anchors: Anchors) -> u64 {
-        let Some(lv) = self::level(level.max(1)) else { return 0 };
+        let Some(mut lv) = self::level(level.max(1)) else { return 0 };
+        if level == 1 && r.look.options.interior_volumes {
+            lv = interior_level();
+        }
+        self.attach_level(r, lv, anchors)
+    }
+
+    /// Attach with an explicit `Level` (`lv.slots <= MAX_SLOTS`).
+    pub(crate) fn attach_level(&self, r: &crate::Renderer, lv: Level, anchors: Anchors) -> u64 {
+        debug_assert!(lv.slots <= MAX_SLOTS);
         if self.res.get().is_some() {
             return 0;
         }
@@ -1666,5 +1680,59 @@ mod tests {
         for sid in &station_ids {
             assert!(active.contains(sid), "expected interior probe {sid} in active set {active:?}");
         }
+    }
+
+    #[test]
+    fn five_embarcadero_interior_probes_stay_resident_without_eviction_or_recapture() {
+        let ilv = interior_level();
+        assert!(ilv.probes >= 5 && ilv.slots <= MAX_SLOTS, "interior_level must fit 5 station probes within MAX_SLOTS: {ilv:?}");
+
+        // Exact Embarcadero 5-probe layout (-1 east/center/west, -2 Muni atrium, -3 BART platform),
+        // plus overhead Market St anchors and a distant Ferry Building interior probe (~320 m away).
+        let street_pts: Vec<[f32; 3]> = (0..12).map(|i| [1900.0 + i as f32 * 16.0, 2.5, -1650.0]).collect();
+        let probes = [
+            InteriorProbe { pos: [2036.439, -1.314, -1695.675], box_min: [1998.736, -3.264, -1735.968], box_max: [2074.650, 1.286, -1660.380], radius_m: 65.0 },
+            InteriorProbe { pos: [1994.155, -1.314, -1647.422], box_min: [1941.932, -3.264, -1679.658], box_max: [2017.846, 1.286, -1604.070], radius_m: 60.0 },
+            InteriorProbe { pos: [1932.752, -1.314, -1592.889], box_min: [1888.470, -3.264, -1623.348], box_max: [1961.043, 1.286, -1551.072], radius_m: 65.0 },
+            InteriorProbe { pos: [1997.244, -6.447, -1658.511], box_min: [1892.092, -9.610, -1732.314], box_max: [2071.482, 1.286, -1554.268], radius_m: 95.0 },
+            InteriorProbe { pos: [1992.983, -11.805, -1654.287], box_min: [1892.092, -14.996, -1732.314], box_max: [2071.834, -9.247, -1553.913], radius_m: 95.0 },
+            // Distant Ferry Building probe (>300 m away) must never enter Embarcadero's active set.
+            InteriorProbe { pos: [2260.0, 4.0, -1910.0], box_min: [2230.0, 2.0, -1940.0], box_max: [2290.0, 10.0, -1880.0], radius_m: 50.0 },
+        ];
+        let anchors = Anchors::new(street_pts).with_interior_probes(&probes);
+        let station_ids: Vec<u32> = anchors.interior_probes()[..5].iter().map(|(id, _)| *id).collect();
+        let ferry_id = anchors.interior_probes()[5].0;
+        let mut g = Grid::new(ilv, anchors);
+
+        // Walk across all 3 levels (concourse east -> center -> west -> Muni -> BART) to warm up all 5 probes.
+        let route = [
+            Vec3::new(2036.0, -1.6, -1695.0),
+            Vec3::new(1994.0, -1.6, -1647.0),
+            Vec3::new(1933.0, -1.6, -1593.0),
+            Vec3::new(1997.0, -6.5, -1658.0),
+            Vec3::new(1993.0, -11.8, -1654.0),
+        ];
+        for &p in &route {
+            settle(&mut g, p, Vec3::NEG_X, 12.0, SETTLE_FRAMES_MAX);
+        }
+        let active: Vec<u32> = g.probes().iter().filter(|p| p.wanted && p.cur.is_some()).map(|p| p.anchor).collect();
+        assert_eq!(active.len(), 5, "all 5 Embarcadero probes resident simultaneously: {active:?}");
+        for sid in &station_ids {
+            assert!(active.contains(sid), "missing station probe {sid} from {active:?}");
+        }
+        assert!(!active.contains(&ferry_id), "distant landmark probe must not enter underground set");
+        assert_eq!(g.stats.captures, 5, "each Embarcadero probe captured once");
+        assert_eq!(g.stats.abandoned, 0, "zero abandoned captures");
+        assert_eq!(g.stats.recaptures, 0, "zero recaptures");
+
+        // Traverse back and forth across all 3 levels: ZERO additional faces or evictions!
+        let faces_after_warmup = g.stats.faces;
+        for &p in route.iter().rev().chain(route.iter()) {
+            for _ in 0..20 {
+                assert!(g.update(DT, p, Vec3::X, 12.0, 1.0, false).is_none(), "expected 0 probe faces after warmup at {p:?}");
+            }
+        }
+        assert_eq!(g.stats.faces, faces_after_warmup);
+        assert_eq!(g.stats.captures, 5);
     }
 }

@@ -897,8 +897,20 @@ impl ProbeGpu {
                 false
             }
         };
-        if changed && let Some(c) = self.counted.get() {
-            c.invalidate_recovery();
+        if let Some(c) = self.counted.get() {
+            c.set_active(true);
+            if changed {
+                c.invalidate_recovery();
+            }
+        }
+    }
+
+    /// Enable or disable count-emulation read-backs for the shared probe face
+    /// draw list (used by `probe_grid` so Metal count emulation bounds
+    /// `encode_face_into` instead of issuing full-capacity indirect draws).
+    pub(crate) fn set_counted_active(&self, active: bool) {
+        if let Some(c) = self.counted.get() {
+            c.set_active(active);
         }
     }
 
