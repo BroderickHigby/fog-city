@@ -1,0 +1,69 @@
+{
+ "sections": [
+  {
+   "name": "a",
+   "l1": "SAN FRANCISCO,",
+   "l2": "REBUILT 1:1",
+   "sub": "real streets, real landmarks"
+  },
+  {
+   "name": "b",
+   "l1": "NEW: LIVE",
+   "l2": "MULTIPLAYER",
+   "sub": "race anyone who's online"
+  },
+  {
+   "name": "c",
+   "l1": "177,023 REAL",
+   "l2": "BUILDINGS",
+   "sub": "from the city's own map data"
+  },
+  {
+   "name": "d",
+   "l1": "DRIFT IT. RACE IT.",
+   "l2": "WRECK IT.",
+   "sub": "day, dusk, fog and night"
+  },
+  {
+   "name": "e",
+   "l1": "DRIVE SF",
+   "l2": "RIGHT NOW",
+   "sub": "no download, no sign-up",
+   "bottom": false
+  }
+ ],
+ "labels": {
+  "golden-gate": "GOLDEN GATE BRIDGE",
+  "ferry": "FERRY BUILDING",
+  "sutro": "SUTRO TOWER",
+  "fort-point": "FORT POINT",
+  "alamo": "PAINTED LADIES",
+  "lombard": "LOMBARD STREET",
+  "palace": "PALACE OF FINE ARTS",
+  "coit": "COIT TOWER",
+  "city-hall": "CITY HALL",
+  "cable-car": "CABLE CARS",
+  "crissy": "CRISSY FIELD",
+  "downtown": "DOWNTOWN",
+  "embarcadero": "THE EMBARCADERO",
+  "bay-bridge": "BAY BRIDGE",
+  "alcatraz": "ALCATRAZ",
+  "marina": "THE MARINA",
+  "yacht": "MARINA YACHT HARBOR",
+  "de-young": "DE YOUNG MUSEUM",
+  "conservatory": "CONSERVATORY OF FLOWERS",
+  "bandshell": "GOLDEN GATE PARK",
+  "academy": "ACADEMY OF SCIENCES",
+  "alamo-air": "ALAMO SQUARE",
+  "panhandle": "THE PANHANDLE",
+  "residential": "THE AVENUES",
+  "jefferson": "FISHERMAN'S WHARF",
+  "aquatic": "AQUATIC PARK",
+  "hyde": "HYDE STREET",
+  "oracle": "ORACLE PARK",
+  "russian-hill": "RUSSIAN HILL",
+  "race": "RACE MODE",
+  "north-beach": "NORTH BEACH",
+  "marina-green": "MARINA GREEN"
+ }
+}

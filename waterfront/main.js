@@ -308,8 +308,10 @@ async function start() {
       addReflection(renderer).catch(e => console.warn('Cab reflection', e.message)).then(r => (markLoad('got-reflection'), r)),
       loadCityAppearance(),
     ]);
+  const cinemaFrames = lookLevelFromParams(params) === 'cinema'; // (water mirrors render every frame for film: art/harbor-reflection.js)
   const sky = (fullSky?.createAtmosphere ?? createLowSky)(scene, renderer, {
     surveyedIsland: true, environment: false, shadows: !low,
+    everyFrameReflections: () => cinemaFrames,
   });
   sceneLook.attach(scene, sky, { ground: (x, z) => meshGroundHeight(world, x, z) });
   markLoad('world');
