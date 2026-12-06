@@ -50,6 +50,10 @@ use crate::network::*;
 use crate::signals::{AxisInput, JunctionInput, MemberInput, cluster_axes};
 use crate::standards::{SignalTiming, StreetDims};
 
+/// The step (m) a walk's end is drawn back by until it is off every other
+/// carriageway at its junction (`kerb_clear` in the footway build).
+const KERB_CLEAR_STEP_M: f64 = 0.25;
+
 mod junctions;
 mod stops;
 mod surveyed_routes;
@@ -2271,14 +2275,43 @@ impl NativeSource {
                     });
                     Some(found.map(|m| (m[0] - p[0]) * ux + (m[1] - p[1]) * uz))
                 };
-                let end = |h: f64, junction: bool, p: P2, toward: P2| {
-                    let arc = trim(h, junction) + self.dims.crosswalk_m / 2.0;
+                // Where a street meets the junction askew, the walk's end at
+                // the cross street's half-width can still lie inside another
+                // street's carriageway there: people would wait and stand in
+                // the road, and the cars stand in the junction for them. The
+                // end is drawn back along the walk until it is on the kerb of
+                // every other carriageway at the node (at most half the walk).
+                let walk_cum = geom::cumulative(&points);
+                let walk_total = walk_cum.last().copied().unwrap_or(0.0);
+                let kerb_clear = |e: usize, from: f64| -> f64 {
+                    let Some(neighbors) = adjoining[e] else { return from };
+                    let inside = |t: f64| {
+                        let arc = if e == 0 { t } else { walk_total - t };
+                        let (x, z, ..) = geom::at_arc(&points, &walk_cum, arc.clamp(0.0, walk_total));
+                        neighbors.iter().any(|&(k, half)| {
+                            k != si && self.level_of(&self.roads[segs[k].road as usize]) == 0
+                                && geom::dist_to_polyline(&segs[k].pts, x, z) + 1e-6 < half
+                        })
+                    };
+                    let mut t = from;
+                    while t < walk_total / 2.0 {
+                        if !inside(t) {
+                            return t;
+                        }
+                        t += KERB_CLEAR_STEP_M;
+                    }
+                    from
+                };
+                let end = |h: f64, junction: bool, p: P2, toward: P2, e: usize| {
+                    let kerb = if junction || h > 0.0 { kerb_clear(e, trim(h, junction)) } else { trim(h, junction) };
+                    let arc = kerb + self.dims.crosswalk_m / 2.0;
                     match zebra(p, toward, arc) {
-                        Some(Some(at)) => FootEndBuild { kerb_trim: trim(h, junction), crossing_arc: at.max(trim(h, junction)), no_crossing: false, zebra_only: true },
-                        Some(None) => FootEndBuild { kerb_trim: trim(h, junction), crossing_arc: arc, no_crossing: true, zebra_only: true },
-                        None => FootEndBuild { kerb_trim: trim(h, junction), crossing_arc: arc, no_crossing: !mapped(p, toward, arc), zebra_only: false },
+                        Some(Some(at)) => FootEndBuild { kerb_trim: kerb, crossing_arc: at.max(kerb), no_crossing: false, zebra_only: true },
+                        Some(None) => FootEndBuild { kerb_trim: kerb, crossing_arc: arc, no_crossing: true, zebra_only: true },
+                        None => FootEndBuild { kerb_trim: kerb, crossing_arc: arc, no_crossing: !mapped(p, toward, arc), zebra_only: false },
                     }
                 };
+                let ends = [end(ha, ja, a, centreline[1], 0), end(hb, jb, b, centreline[centreline.len() - 2], 1)];
                 let footway = FootwayBuild {
                     points,
                     highway: road.highway.clone(),
@@ -2288,7 +2321,7 @@ impl NativeSource {
                     normal,
                     cross_index: [None; 2],
                     original_arc_start: None,
-                    ends: [end(ha, ja, a, centreline[1]), end(hb, jb, b, centreline[centreline.len() - 2])],
+                    ends,
                     tile: Some(seg_tile),
                 };
                 let at_grade = |r: usize| self.level_of(&self.roads[r]) == 0;
