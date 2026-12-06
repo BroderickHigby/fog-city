@@ -1393,7 +1393,20 @@ pub fn shoot(io: &mut Io, common: &Map<String, Value>, shot: &Shot, dir: &Path, 
         io.renderer.look.set_time_of_day(shot.hour + 1e-9);
         io.renderer.look.set_time_of_day(shot.hour);
     }
+    // (`--probe-grid`, the hyper tier) the probe grid's set at this camera captured and faded
+    // in before the frame converges, as the bench's captures wait for it: without the wait a
+    // still drew whatever share of the set the settle's frames happened to capture, and two
+    // runs of one shot differed in every reflection and in the exposure metered from them.
+    let mut probe_frames = 0;
+    while !io.renderer.probe_grid.settled() && probe_frames < eo_render::probe_grid::SETTLE_FRAMES_MAX {
+        draw(io.ctx, io.renderer, io.attach, io.resolve, &io.targets.depth, &cam);
+        probe_frames += 1;
+    }
+    let probes_settled = io.renderer.probe_grid.settled();
     let mut notes = shot.notes.clone();
+    if !probes_settled {
+        notes.push(format!("the probe grid did not settle in {probe_frames} frames"));
+    }
     if settle["settled"] != json!(true) {
         notes.push(format!("streaming did not settle within {timeout_s} s: {}", settle["unsettled"]));
     }
@@ -1440,6 +1453,7 @@ pub fn shoot(io: &mut Io, common: &Map<String, Value>, shot: &Shot, dir: &Path, 
     }
     m.insert("settle".into(), settle);
     m.insert("settled_at_process_ms".into(), json!(settled_at_ms));
+    m.insert("probe_grid".into(), json!({ "settle_frames": probe_frames, "settled": probes_settled }));
     m.insert("taa".into(), taa);
     m.insert("blocked_view".into(), json!(blocked));
     m.insert("eye_inside_building".into(), json!(inside));
