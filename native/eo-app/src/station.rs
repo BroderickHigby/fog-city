@@ -54,7 +54,7 @@ const CELL_M: f32 = 16.0;
 pub const STATION_EXPOSURE: f64 = 0.870_550_563; // 2^-0.2
 
 /// Concourse dropped coffered ceiling height above concourse floor (matches build_embarcadero.py DROPPED_CONCOURSE).
-const DROPPED_CONCOURSE_M: f64 = 4.55;
+pub const DROPPED_CONCOURSE_M: f64 = 4.55;
 /// Plan margin around street stairwell openings included in `StationZone` (m) for smooth descent exposure.
 const OPENING_ZONE_MARGIN_M: f32 = 1.0;
 
@@ -264,6 +264,78 @@ pub struct StationLights {
     pub volumes: Vec<StationVolumeSpec>,
     pub probes: Vec<StationProbeSpec>,
     pub lights: Vec<StationPracticalSpec>,
+}
+
+impl StationLights {
+    /// Convert the 3 station level descriptors (Concourse `-1`, Muni `-2`, BART `-3`) into GPU `InteriorVolume`s.
+    pub fn interior_volumes(&self) -> Vec<eo_render::interior_volumes::InteriorVolume> {
+        use eo_render::interior_volumes::{
+            IV_DEPTH_HAZE, IV_MICRO_AO, IV_PARALLAX_PROBE, IV_SEAL_SKY, IV_SEAL_SUN, IV_TUBE_SPEC, InteriorVolume,
+        };
+        self.volumes
+            .iter()
+            .filter_map(|v| {
+                let mut flags = 0u32;
+                if v.seal_sun {
+                    flags |= IV_SEAL_SUN;
+                }
+                if v.seal_sky {
+                    flags |= IV_SEAL_SKY;
+                }
+                if v.depth_haze && v.haze_density > 0.0 {
+                    flags |= IV_DEPTH_HAZE;
+                }
+                if v.micro_ao {
+                    flags |= IV_MICRO_AO;
+                }
+                if v.parallax_probe {
+                    flags |= IV_PARALLAX_PROBE;
+                }
+                if v.tube_spec {
+                    flags |= IV_TUBE_SPEC;
+                }
+                let mut vol = InteriorVolume::from_basis(v.origin_xz, v.across_xz, v.back_xz, v.extent_xz, v.floor_y, v.ceil_y, flags)?
+                    .with_portal_fade(v.portal_fade_m)
+                    .with_ambient_floor(v.ambient_bounce_rgb, v.base_irrad)
+                    .with_probe_box(v.probe_box_min, v.probe_box_max, v.probe_slot)
+                    .with_exposure_target(v.exposure_target);
+                if v.depth_haze && v.haze_density > 0.0 {
+                    vol = vol.with_haze(v.haze_rgb, v.haze_density);
+                }
+                Some(vol)
+            })
+            .collect()
+    }
+
+    /// Convert the 5 station parallax-corrected local cubemap probe boxes into `probe_grid::InteriorProbe`s.
+    pub fn interior_probes(&self) -> Vec<eo_render::probe_grid::InteriorProbe> {
+        self.probes
+            .iter()
+            .map(|p| eo_render::probe_grid::InteriorProbe {
+                pos: p.pos,
+                box_min: p.box_min,
+                box_max: p.box_max,
+                radius_m: p.radius_m,
+            })
+            .collect()
+    }
+
+    /// Convert the curated ~6 m ceiling fluorescent bays, booth lights & atrium hero practicals into
+    /// `GpuShopLight` entries (flagging top 8 shadow heroes with `INTERIOR_SHADOW_FLAG`).
+    pub fn shop_lights(&self) -> Vec<eo_render::shop_lights::GpuShopLight> {
+        use eo_render::shop_lights::{INTERIOR_TUBE_X_KIND, INTERIOR_TUBE_Y_KIND, INTERIOR_TUBE_Z_KIND, interior_practical};
+        self.lights
+            .iter()
+            .map(|l| {
+                let tube_kind = match l.tube_kind.as_str() {
+                    "tube_x" => INTERIOR_TUBE_X_KIND,
+                    "tube_y" => INTERIOR_TUBE_Y_KIND,
+                    _ => INTERIOR_TUBE_Z_KIND,
+                };
+                interior_practical(l.pos, l.dir, l.color_rgb, l.candela, l.range_m, l.half_len_m, tube_kind, l.shadow)
+            })
+            .collect()
+    }
 }
 
 /// Decode an RGB, RGBA, Grayscale, or Palette PNG into top-left sRGB RGBA8 pixels.
@@ -1121,6 +1193,19 @@ mod tests {
             assert!(ls.lights.len() >= 100, "curated practical bays: {}", ls.lights.len());
             let shadow_heroes = ls.lights.iter().filter(|l| l.shadow).count();
             assert!((6..=8).contains(&shadow_heroes), "6-8 hero shadow lights, got {shadow_heroes}");
+            let gpu_vols = ls.interior_volumes();
+            assert_eq!(gpu_vols.len(), 3, "all 3 station levels convert to valid InteriorVolumes");
+            assert!(gpu_vols.iter().all(|v| (v.flags() & eo_render::interior_volumes::IV_DEPTH_HAZE) != 0));
+            let gpu_probes = ls.interior_probes();
+            assert_eq!(gpu_probes.len(), 5);
+            let gpu_lights = ls.shop_lights();
+            assert_eq!(gpu_lights.len(), ls.lights.len());
+            assert!(gpu_lights.iter().all(eo_render::shop_lights::is_interior));
+            assert_eq!(
+                gpu_lights.iter().filter(|l| eo_render::shop_lights::is_shadowed_interior(l)).count(),
+                shadow_heroes,
+                "shadow hero count preserved in GpuShopLight::kind"
+            );
         }
         eprintln!("{} objects, marble median light {median}, levels {:?}, half_w {:?}", b - a, lay.level_y, lay.half_w);
     }

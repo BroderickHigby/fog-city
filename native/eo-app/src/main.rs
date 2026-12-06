@@ -1367,6 +1367,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --beaver-house [basic|furnished|photo|fitted]  Walkable 21 Beaver Street terrace house\n\
     --subway             Underground Embarcadero Station blockout, stairwells, escalators & lift (opt-in; world switch)\n\
     --subway-art         With --subway: baked Blender station art & 4K CC0 materials (--no-station-textures: flat)\n\
+    --interior-volumes   Multi-volume interior lighting, sealing, depth haze & local cubemap probes (auto with --subway/--supermarket/--interior-pbr; --no-interior-volumes: legacy)\n\
     --embarcadero        In --play / --connect: start on Market St outside Embarcadero Station (--spawn-subway; --spawn X,Z[,YAW])\n\
   Nature & Yards:\n\
     --foliage-light      Subsurface foliage, palm detail, turf, hillside cover & relief\n\
