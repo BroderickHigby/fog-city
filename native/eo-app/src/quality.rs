@@ -1438,7 +1438,10 @@ impl Switches {
         let dna = self.player_dna.as_ref().is_some_and(|(on, _)| *on);
         let hero = if self.npc_hero.unwrap_or(false) { NPC_HERO_MASK } else { 0 } | if dna { NPC_PLAYER_DNA_MASK } else { 0 };
         let hero = hero | if hero != 0 && self.portrait_dof.unwrap_or(false) { NPC_PORTRAIT_DOF } else { 0 };
+        // (`--no-npc-dogs` is no bit of the mask: kept as it was given, or the residents' dogs come back)
+        let no_dogs = a.npc.no_dogs;
         a.npc = NpcLifeOptions::from_mask((a.npc.mask() & !NPC_HERO_ALL) | hero);
+        a.npc.no_dogs = no_dogs;
         a.player_dna = self.player_dna.as_ref().filter(|(on, _)| *on).and_then(|(_, spec)| spec.clone());
     }
 }
