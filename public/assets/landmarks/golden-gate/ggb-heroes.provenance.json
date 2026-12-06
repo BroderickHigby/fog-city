@@ -132,7 +132,7 @@
       "source": {
         "generator": "deterministic Blender 5.1 model + Cycles bake sampled from 4K CC0 PBR maps (scripts/blender-landmarks/build_ggb_heroes.py)",
         "script": "scripts/blender-landmarks/build_ggb_heroes.py",
-        "scriptSha256": "716d65f7294e027e96c61a2aa3a0e63ab193cffee23b33b40e141341a2792ae8",
+        "scriptSha256": "8913cfca5fa0991113215436f837030484d2cbadcbbca84c64ef509b4a2bc87c",
         "blender": "5.3.0",
         "license": "authored for this repository (material micro-detail from CC0-1.0 4K scans)"
       }
@@ -267,7 +267,7 @@
       "source": {
         "generator": "deterministic Blender 5.1 model + Cycles bake sampled from 4K CC0 PBR maps (scripts/blender-landmarks/build_ggb_heroes.py)",
         "script": "scripts/blender-landmarks/build_ggb_heroes.py",
-        "scriptSha256": "716d65f7294e027e96c61a2aa3a0e63ab193cffee23b33b40e141341a2792ae8",
+        "scriptSha256": "8913cfca5fa0991113215436f837030484d2cbadcbbca84c64ef509b4a2bc87c",
         "blender": "5.3.0",
         "license": "authored for this repository (material micro-detail from CC0-1.0 4K scans)"
       }
@@ -402,7 +402,7 @@
       "source": {
         "generator": "deterministic Blender 5.1 model + Cycles bake sampled from 4K CC0 PBR maps (scripts/blender-landmarks/build_ggb_heroes.py)",
         "script": "scripts/blender-landmarks/build_ggb_heroes.py",
-        "scriptSha256": "716d65f7294e027e96c61a2aa3a0e63ab193cffee23b33b40e141341a2792ae8",
+        "scriptSha256": "8913cfca5fa0991113215436f837030484d2cbadcbbca84c64ef509b4a2bc87c",
         "blender": "5.3.0",
         "license": "authored for this repository (material micro-detail from CC0-1.0 4K scans)"
       }
@@ -576,7 +576,7 @@
       "source": {
         "generator": "deterministic Blender 5.1 model + Cycles bake sampled from 4K CC0 PBR maps (scripts/blender-landmarks/build_ggb_heroes.py)",
         "script": "scripts/blender-landmarks/build_ggb_heroes.py",
-        "scriptSha256": "716d65f7294e027e96c61a2aa3a0e63ab193cffee23b33b40e141341a2792ae8",
+        "scriptSha256": "8913cfca5fa0991113215436f837030484d2cbadcbbca84c64ef509b4a2bc87c",
         "blender": "5.3.0",
         "license": "authored for this repository (material micro-detail from CC0-1.0 4K scans)"
       }

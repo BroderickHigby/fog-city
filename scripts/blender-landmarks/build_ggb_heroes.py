@@ -42,6 +42,7 @@ import json
 import math
 import os
 import struct
+import subprocess
 import sys
 import zlib
 
@@ -67,8 +68,20 @@ def discover_cc0_root():
     candidates = [
         os.environ.get('EO_CC0_ROOT', ''),
         os.path.join(ROOT, 'external', 'cc0'),
-        '/Users/ziwenxu/Code/earth/earth-online/external/cc0',
     ]
+    # When invoked from a git worktree, also check the shared main repository's external/cc0.
+    try:
+        common_dir = subprocess.check_output(
+            ['git', 'rev-parse', '--git-common-dir'],
+            cwd=ROOT,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        ).strip()
+        if common_dir:
+            common_abs = os.path.abspath(os.path.join(ROOT, common_dir))
+            candidates.append(os.path.join(os.path.dirname(common_abs), 'external', 'cc0'))
+    except (OSError, subprocess.SubprocessError):
+        pass
     for path in candidates:
         if path and os.path.isdir(path):
             return path
