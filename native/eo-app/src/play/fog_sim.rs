@@ -39,6 +39,13 @@ pub(super) const EVALS: [&str; 13] = ["fog_race", "fog_fare", "fog_ride_along", 
 
 /// A frame is drawn every this many fixed steps (the overlay too).
 const RENDER_EVERY: usize = 3;
+/// (`--traffic-lockstep`) The longest a draw waits for the props to stream in (s).
+const LOCKSTEP_PROPS_WAIT_S: f64 = 30.0;
+/// (`--traffic-lockstep`) A fare's booking is taken this long after it is asked (s; the
+/// dispatch thread answers in tens of ms, so the answer is in by then).
+const LOCKSTEP_DISPATCH_S: f64 = 0.5;
+/// (`--traffic-lockstep`) The traffic runs this long (s) times the restarts so far after a jam's restart.
+const LOCKSTEP_UNJAM_RUN_S: f64 = 5.0;
 const DT: f64 = eo_player::tuning::FIXED_STEP_S;
 
 /// The evals `--segments` asks for (`fog_all`: every one).
@@ -197,6 +204,9 @@ struct Sim<'s, 'a> {
     /// (`--traffic-lockstep`) game time the traffic has not stepped yet (a step
     /// that did not tick it, as the live race's): the next draw posts it.
     traffic_due: f64,
+    /// (`--traffic-lockstep`) the run is the same every time: the traffic ticks
+    /// with the game, a fare's booking and the props' parked cars are waited for.
+    lockstep: bool,
     last_sub: Option<wgpu::SubmissionIndex>,
     /// The overlay's texts of the last frame (what the player reads).
     texts: Vec<String>,
@@ -231,7 +241,8 @@ impl<'s, 'a> Sim<'s, 'a> {
         let cam = eo_render::camera::Camera::new(glam::Vec3::ZERO, 0.0, 0.0, aspect);
         // each eval starts with an empty save file of its own
         let _ = std::fs::remove_dir_all(dir.join("profile"));
-        Ok(Sim {
+        let lockstep = crate::agents::traffic_lockstep_or(true);
+        let mut sim = Sim {
             name,
             sh,
             canvas,
@@ -260,7 +271,15 @@ impl<'s, 'a> Sim<'s, 'a> {
             unjam_after: 0.0,
             stalled: 0.0,
             unjams: 0,
-        })
+            lockstep,
+        };
+        if lockstep {
+            // (`--traffic-lockstep`) a fare booked lands on the step it was asked on
+            if let Some(f) = sim.mode::<crate::fares::Fares>() {
+                f.set_wait_for_dispatch(Some(LOCKSTEP_DISPATCH_S));
+            }
+        }
+        Ok(sim)
     }
 
     fn note(&mut self, line: &str) {
@@ -474,6 +493,12 @@ impl<'s, 'a> Sim<'s, 'a> {
         if let (Some((ctx, renderer, ..)), Some(rt)) = (self.sh.gpu.as_ref(), self.sh.agents.as_mut()) {
             rt.restart_sim(self.sh.world, focus, self.sh.args.agent_density);
             rt.wait_ready(ctx, renderer, focus, 120.0);
+            if self.lockstep {
+                // (`--traffic-lockstep`) a restart builds the same street every time, and its
+                // loading wait runs no traffic: run it on (longer each restart) with the car
+                // standing, so a second restart does not put the same jam back.
+                rt.tick_traffic(focus, self.unjams as f64 * LOCKSTEP_UNJAM_RUN_S);
+            }
         }
         Ok(())
     }
@@ -518,6 +543,20 @@ impl<'s, 'a> Sim<'s, 'a> {
         models.pump(ctx, renderer, self.sh.world, cam.eye)?;
         if let (Some(p), Some(rt)) = (props.as_mut(), agents.as_mut()) {
             p.pump(ctx, renderer, &mut models.uploads, cam.eye, Some(rt.sim_time), dt);
+            if self.lockstep {
+                // (`--traffic-lockstep`) the props round the camera (their parked cars are
+                // bodies the car can hit) streamed in before the draw, not when a thread is done.
+                let t = Instant::now();
+                while !p.settled() && t.elapsed().as_secs_f64() < LOCKSTEP_PROPS_WAIT_S {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                    models.pump(ctx, renderer, self.sh.world, cam.eye)?;
+                    p.pump(ctx, renderer, &mut models.uploads, cam.eye, Some(rt.sim_time), 0.0);
+                    ctx.queue.submit([]);
+                }
+                if !p.settled() {
+                    let _ = writeln!(self.log, "[{:7.2} s] LOCKSTEP the props did not settle in {LOCKSTEP_PROPS_WAIT_S:.0} s: this run may differ", self.steps as f64 * DT);
+                }
+            }
             p.set_occupied_stalls(rt.occupied_stalls());
             rt.parked = p.parked_agents(rt.lib.as_deref(), cam.eye).to_vec();
         }
