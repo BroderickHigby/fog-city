@@ -289,6 +289,32 @@ pub fn set_coit_detail(on: bool) {
     COIT_DETAIL.store(on, Ordering::Relaxed);
 }
 
+/// Transamerica Pyramid as built (transamerica5.rs: deep-set windows at the
+/// photographs' pitch, plain wings topped at the spire's foot, the spire's
+/// aluminium courses and corner ribs, the base's five A frames a face and
+/// its band storey); off (`--no-transamerica-detail`): the fourth pass's pyramid, as before.
+static TRANSAMERICA_DETAIL: AtomicBool = AtomicBool::new(true);
+
+pub fn transamerica_detail() -> bool {
+    TRANSAMERICA_DETAIL.load(Ordering::Relaxed)
+}
+
+pub fn set_transamerica_detail(on: bool) {
+    TRANSAMERICA_DETAIL.store(on, Ordering::Relaxed);
+}
+
+/// Redwood Park's coast redwoods at the pyramid's east side (redwood_park.rs);
+/// off (`--no-redwood-park`): the park's open lawn, as before. Needs `transamerica_detail`.
+static REDWOOD_PARK: AtomicBool = AtomicBool::new(true);
+
+pub fn redwood_park() -> bool {
+    REDWOOD_PARK.load(Ordering::Relaxed)
+}
+
+pub fn set_redwood_park(on: bool) {
+    REDWOOD_PARK.store(on, Ordering::Relaxed);
+}
+
 /// Pioneer Park's trees round Coit Tower drawn as the coastal tree models
 /// (the near tier's Monterey cypress and pine, the far cards) at the grove's
 /// planting; off (`--no-grove-models`): the grove's lumped crowns, as before.

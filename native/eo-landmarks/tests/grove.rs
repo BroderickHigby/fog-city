@@ -10,7 +10,14 @@ fn the_groves_stand_on_the_mapped_woods() {
     let elev = eo_data::ElevationGrid::load(&paths).unwrap();
     let ca = eo_data::CaStandards::load(&paths).unwrap();
     let height_at = |x: f64, z: f64| elev.sample(x, z);
-    let (groves, lights) = grove::build_all(&paths.repo_root, &height_at, &ca).unwrap();
+    let (mut groves, lights) = grove::build_all(&paths.repo_root, &height_at, &ca).unwrap();
+    // Redwood Park (redwood_park.rs, tests/transamerica5.rs) rides along after the sites.
+    let redwoods = groves.iter().filter(|l| l.id == "grove-redwood-park").count();
+    let want = eo_landmarks::features::redwood_park() && eo_landmarks::features::transamerica_detail() && eo_landmarks::towers4_on();
+    assert_eq!(redwoods, want as usize, "Redwood Park planted with its switches");
+    // its trees are models too (grove.rs `model_trees_in` lists both).
+    let park_models = groves.iter().find(|l| l.id == "grove-redwood-park").map_or(0, |l| l.stats["models"].as_u64().unwrap());
+    groves.retain(|l| l.id != "grove-redwood-park");
     // the fourth pass lights Coit's parking loop (and nothing else); the third none.
     let v4 = eo_landmarks::towers4_on();
     assert_eq!(lights.is_empty(), !v4, "{} grove lights", lights.len());
@@ -27,9 +34,11 @@ fn the_groves_stand_on_the_mapped_woods() {
             // (`--no-grove-models` not given) Pioneer Park's trees are the coastal models: the grove keeps its floor.
             assert_eq!(models, n);
             assert!(l.draws.iter().all(|d| d.key != "crowns" && d.key != "trunks" && d.key != "far"), "{}: lumps and models both", site.id);
-            let trees = grove::model_trees_in(f64::MIN, f64::MIN, f64::MAX, f64::MAX);
+            let all = grove::model_trees_in(f64::MIN, f64::MIN, f64::MAX, f64::MAX);
+            assert_eq!(all.len() as u64, n + park_models);
+            let trees: Vec<_> = all.iter().filter(|t| (t.x - c[0]).hypot(t.z - c[1]) < site.reach_m + 1.0).collect();
             assert_eq!(trees.len() as u64, n);
-            for t in &trees {
+            for t in trees {
                 let r = (t.x - c[0]).hypot(t.z - c[1]);
                 assert!(r > site.keep_out_m - 1.0 && r < site.reach_m + 1.0, "{}: a tree {r} m from the tower", site.id);
                 assert!(!lots.iter().any(|lot| eo_landmarks::waterfront::point_in_ring(lot, t.x, t.z)), "{}: a tree in a car park", site.id);

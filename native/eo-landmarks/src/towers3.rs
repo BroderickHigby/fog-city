@@ -799,6 +799,8 @@ pub fn build_v(id: &str, site: &Value, g: &GroundGrid, v4: bool) -> Option<Out> 
 pub fn build_v_opened(id: &str, site: &Value, g: &GroundGrid, v4: bool, open: bool) -> Option<Out> {
     if v4 {
         return Some(match id {
+            // Transamerica Pyramid as built (transamerica5.rs; `--no-transamerica-detail`: the fourth pass's, as before).
+            "transamerica-pyramid" if crate::features::transamerica_detail() => crate::transamerica5::transamerica_opened(site, g, open),
             "transamerica-pyramid" => transamerica4_opened(site, g, open),
             "salesforce-tower" => salesforce4_opened(site, g, open),
             "city-hall" => city_hall4(site, g),
