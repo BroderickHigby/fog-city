@@ -2,7 +2,7 @@ name: fogcity.fun live smoke
 # Opens https://fogcity.fun/ the way a visitor does (bare address, fresh browser, first visit), takes the
 # wheel and drives, and fails on anything a player would see go wrong: the "could not load" or "could not
 # draw" dialog, a page error, a missing file. Two visitors at once in each Playwright browser, so they meet
-# in the online lobby. Runs every hour, after every release, and by hand. A failed scheduled run emails the
+# in the online lobby. Chrome (real Google Chrome), Chromium, WebKit, Firefox and real Safari. Runs every hour, after every release, and by hand. A failed scheduled run emails the
 # repository's watchers (GitHub's workflow-failure notification).
 # (2026-12-05: a friend got "The starting block could not load" and "Take the wheel" crashed in 4 of 6 fresh
 # loads, while every check was green: the release probe, live.mjs, only opens ?perf=1&view=ferry once.)
@@ -37,7 +37,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [chromium, webkit, firefox]
+        # (chrome: the real Google Chrome on the runner, where most visitors are)
+        browser: [chrome, chromium, webkit, firefox]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -50,7 +51,10 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
+      - if: matrix.browser != 'chrome'
+        run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
+      - if: matrix.browser == 'chrome'
+        run: google-chrome --version
       - name: Two fresh visitors load, take the wheel and drive
         run: node scripts/qa/waterfront/smoke.mjs "$SITE" "$RUNNER_TEMP/smoke" ${{ matrix.browser }}
       - if: always()

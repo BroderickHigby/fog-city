@@ -222,7 +222,9 @@ import { createPatioLayer } from './patio-layer.js';
 import { createVoiceBudget } from './voice-budget.mjs';
 import { menuItems, stepMenuFocus } from './menu-nav.mjs';
 import { track, startAnalytics } from './analytics.mjs';
-import { failureReport, MAX_ERROR_REPORTS, startFailureMessage } from './failure-report.mjs';
+import { failureReport, MAX_ERROR_REPORTS, startFailureMessage, NO_WEBGL } from './failure-report.mjs';
+import { findContext } from './graphics-check/check.mjs';
+import { showGraphicsHelp } from './graphics-check/screen.js';
 import { CRASH_REPORT, takeLastRun, restartReport, createRunRecord } from './crash-report.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -271,9 +273,12 @@ function failGame(error, message) {
   needsReload = true;
   console.error('[waterfront]', error);
   showRecovery(message);
+  let graphicsHelp = null;
+  if (message === NO_WEBGL) { try { graphicsHelp = showGraphicsHelp(recovery, error?.reason); } catch { /* the one-line message stays */ } }
   try {
     const stage = lastLoadMark();
     const report = failureReport(startDone ? 'game_failed' : 'load_failed', error, { stage, env: browserFacts() });
+    if (graphicsHelp) Object.assign(report, { graphics: error?.reason ?? 'no-webgl', browser_family: graphicsHelp.family });
     window.__waterfrontFailure = { message, ...report };
     if (!failureReported) { failureReported = true; track(report.kind, report); startAnalytics({ soon: true }); }
   } catch { /* the report never hides the recovery dialog */ }
@@ -301,10 +306,11 @@ async function start() {
   const low = params.get('quality') === 'low';
   // (a stencil buffer: the race's tyre smoke is kept off the player's own car with it, race/tyre-smoke-view.js)
   // (no WebGL 2 at all, e.g. graphics acceleration turned off: say so plainly, before anything loads)
-  const webglProbe = document.createElement('canvas').getContext('webgl2');
-  if (!webglProbe) throw Object.assign(Error('This browser has no WebGL 2 context'), { name: 'NoWebGL' });
-  webglProbe.getExtension('WEBGL_lose_context')?.loseContext();
-  const renderer = new T.WebGLRenderer({ antialias: !low, powerPreference: 'high-performance', stencil: true });
+  // (graphics-check/: the usual settings first, then easier ones a reluctant GPU accepts; none at all -> the help screen)
+  const graphics = findContext(() => document.createElement('canvas'));
+  if (!graphics.ok) throw Object.assign(Error('This browser has no WebGL 2 context (' + graphics.reason + ')'), { name: 'NoWebGL', reason: graphics.reason });
+  if (graphics.step > 0) track('graphics_fallback', { step: graphics.step });
+  const renderer = new T.WebGLRenderer({ ...graphics.attributes, antialias: graphics.attributes.antialias && !low });
   let graphicsPaused = false;
   renderer.domElement.addEventListener('webglcontextlost', event => {
     event.preventDefault();
