@@ -10,7 +10,12 @@ fn the_groves_stand_on_the_mapped_woods() {
     let elev = eo_data::ElevationGrid::load(&paths).unwrap();
     let ca = eo_data::CaStandards::load(&paths).unwrap();
     let height_at = |x: f64, z: f64| elev.sample(x, z);
-    let (groves, lights) = grove::build_all(&paths.repo_root, &height_at, &ca).unwrap();
+    let (mut groves, lights) = grove::build_all(&paths.repo_root, &height_at, &ca).unwrap();
+    // Redwood Park (redwood_park.rs, tests/transamerica5.rs) rides along after the sites.
+    let redwoods = groves.iter().filter(|l| l.id == "grove-redwood-park").count();
+    let want = eo_landmarks::features::redwood_park() && eo_landmarks::features::transamerica_detail() && eo_landmarks::towers4_on();
+    assert_eq!(redwoods, want as usize, "Redwood Park planted with its switches");
+    groves.retain(|l| l.id != "grove-redwood-park");
     // the fourth pass lights Coit's parking loop (and nothing else); the third none.
     let v4 = eo_landmarks::towers4_on();
     assert_eq!(lights.is_empty(), !v4, "{} grove lights", lights.len());

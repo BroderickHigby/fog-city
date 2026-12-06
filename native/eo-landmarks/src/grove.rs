@@ -466,13 +466,20 @@ pub fn city_near(repo_root: &std::path::Path, centres: &[([f64; 2], f64)], lane_
 pub fn build_all(repo_root: &std::path::Path, height_at: &(dyn Fn(f64, f64) -> Option<f64> + Sync), ca: &eo_data::CaStandards) -> Result<(Vec<Landmark>, Vec<LandmarkLight>)> {
     let js = crate::LandmarksJs::get();
     let s = eo_data::groundscale::scale();
-    let centres: Vec<([f64; 2], f64)> = SITES
+    let mut centres: Vec<([f64; 2], f64)> = SITES
         .iter()
         .map(|site| {
             let a = &js.registry[site.landmark].anchor;
             ([a["x"].as_f64().unwrap_or(0.0) * s, a["z"].as_f64().unwrap_or(0.0) * s], site.reach_m)
         })
         .collect();
+    // Redwood Park at the Transamerica Pyramid's base (redwood_park.rs; `--no-redwood-park`): its buildings too.
+    let redwoods = crate::features::redwood_park() && crate::features::transamerica_detail() && v4_on();
+    let ta = &js.registry["transamerica-pyramid"].anchor;
+    let ta_centre = [ta["x"].as_f64().unwrap_or(0.0) * s, ta["z"].as_f64().unwrap_or(0.0) * s];
+    if redwoods {
+        centres.push((ta_centre, 120.0));
+    }
     let lane = ca.metric(eo_data::standards::CITY_LANE_ID)?;
     let (ways, buildings) = city_near(repo_root, &centres, lane)?;
     let (greens, _) = crate::plaza::load_areas(repo_root)?;
@@ -481,7 +488,7 @@ pub fn build_all(repo_root: &std::path::Path, height_at: &(dyn Fn(f64, f64) -> O
     let tree_cover = |x: f64, z: f64| cover.class_at(x, z) == WORLDCOVER_TREE;
     let mut out = Vec::new();
     let mut lights = Vec::new();
-    let v4 = crate::towers4_on();
+    let v4 = v4_on();
     for (site, (c, reach)) in SITES.iter().zip(&centres) {
         // a ring whose bounds meet the site's square (a large green may have no vertex near it).
         let near = |r: &[[f64; 2]]| {
@@ -531,7 +538,15 @@ pub fn build_all(repo_root: &std::path::Path, height_at: &(dyn Fn(f64, f64) -> O
             out.push(l);
         }
     }
+    if redwoods && let Some(park) = crate::redwood_park::park_ring(&greens) {
+        let trees = crate::redwood_park::plant(&park, &crate::redwood_park::clear_of_pyramid, &buildings, height_at);
+        out.extend(crate::redwood_park::landmark(&trees, ta_centre, height_at));
+    }
     Ok((out, lights))
+}
+
+fn v4_on() -> bool {
+    crate::towers4_on()
 }
 
 /// The car parks of sf-lots-parks.json.gz (`lots`), on the scaled plan.

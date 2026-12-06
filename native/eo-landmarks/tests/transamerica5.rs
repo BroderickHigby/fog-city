@@ -171,3 +171,24 @@ fn opened_leaves_the_top_floor() {
     let top_row: usize = (0..4).map(|s| f.windows(s, y0, y1).len()).sum();
     assert_eq!(shut.stats["windows"].as_u64().unwrap() - open.stats["windows"].as_u64().unwrap(), top_row as u64);
 }
+
+/// Redwood Park: a dense stand of coast redwoods in the park's green, east of the pyramid, clear of its base.
+#[test]
+fn redwood_park_is_planted_east_of_the_pyramid() {
+    eo_data::groundscale::pin(1.0);
+    let paths = eo_data::DataPaths::discover().unwrap();
+    let g = eo_data::ElevationGrid::load(&paths).unwrap();
+    let (greens, _) = eo_landmarks::plaza::load_areas(&paths.repo_root).unwrap();
+    let park = eo_landmarks::redwood_park::park_ring(&greens).expect("the park's OSM green");
+    let trees = eo_landmarks::redwood_park::plant(&park, &eo_landmarks::redwood_park::clear_of_pyramid, &[], &|x, z| g.sample(x, z));
+    assert!((40..=140).contains(&trees.len()), "{} trees", trees.len());
+    let f = Frame::of(&LandmarksJs::get().buildings["transamerica-pyramid"]);
+    for t in &trees {
+        assert!((18.0..=30.0).contains(&t.height));
+        assert!(t.radius * 2.0 <= t.height * 0.37, "a narrow crown");
+        assert!(t.at[0] > f.cx, "east of the pyramid");
+        assert!(eo_landmarks::redwood_park::clear_of_pyramid(t.at[0], t.at[2]));
+    }
+    let l = eo_landmarks::redwood_park::landmark(&trees, [f.cx, f.cz], &|x, z| g.sample(x, z)).unwrap();
+    assert!(l.draws.iter().any(|d| d.key == "crowns") && l.draws.iter().any(|d| d.key == "far"));
+}
