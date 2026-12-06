@@ -1148,6 +1148,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-station-textures" => {} // (with --subway-art) its materials flat, as before its textures (station.rs `textures_on`)
             "--no-running-escalators" => eo_landmarks::features::set_running_escalators(false), // (with --subway) the escalators stand still, as before: nothing carried, the steps not run
             "--no-coit-detail" => eo_landmarks::features::set_coit_detail(false), // Coit Tower as the fourth pass drew it (no pour lifts, weathering, cut arches, open crown, entrance or island)
+            "--no-transamerica-detail" => eo_landmarks::features::set_transamerica_detail(false), // the Transamerica Pyramid as the fourth pass drew it (3 m window grid, glazed wings 12 m over the spire foot, nine-foot truss, plain spire)
+            "--no-redwood-park" => eo_landmarks::features::set_redwood_park(false), // Redwood Park at the pyramid's base as the open lawn, without its coast redwoods
             "--no-grove-models" => eo_landmarks::features::set_grove_models(false), // Pioneer Park's trees as the grove's lumped crowns, not the coastal tree models
             "--no-lift-interior" => eo_landmarks::features::set_lift_interior(false), // a lift car as the plain box before its finished interior (panels, handrails, operating panel, lit ceiling, studded floor)
             "--no-well-daylight" => eo_landmarks::features::set_well_daylight(false), // (with --subway) the street wells lit as open ground, without the sky they see through their openings
