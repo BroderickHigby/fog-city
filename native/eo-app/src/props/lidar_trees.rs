@@ -616,3 +616,25 @@ mod tests {
         assert!((r - legacy::BROADLEAF_CROWN_R_M).abs() < 0.03 * r && (h - legacy::BROADLEAF_HEIGHT_M).abs() < 0.03 * h, "{}: {r:.2} {h:.2}", legacy::BROADLEAF_SPECIES);
     }
 }
+
+/// (`--no-grove-models`) Pioneer Park's trees round Coit Tower as the coastal
+/// tree models, at the grove's planting (eo-landmarks grove.rs
+/// `model_trees_in`: its species, heights and crowns, its summit cone and
+/// clearances), on the ground `ground` less the root sink; the near tier
+/// (props.rs `cook`) and the far cards (main.rs `hlod_trees`) read the same.
+pub fn grove_placed_in(x0: f64, z0: f64, x1: f64, z1: f64, ground: &dyn Fn(f64, f64) -> f64) -> Vec<Placed> {
+    eo_landmarks::grove::model_trees_in(x0, z0, x1, z1)
+        .into_iter()
+        .map(|t| Placed {
+            x: t.x,
+            y: ground(t.x, t.z) - 0.15,
+            z: t.z,
+            height_m: t.height,
+            crown_r_m: t.radius,
+            form: Form::Coastal(t.model),
+            lean: [0.0; 2],
+            yaw: t.draw * std::f64::consts::TAU,
+            draw: t.draw,
+        })
+        .collect()
+}

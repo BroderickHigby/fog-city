@@ -22,6 +22,21 @@ fn the_groves_stand_on_the_mapped_woods() {
         let a = &js.registry[site.landmark].anchor;
         let c = [a["x"].as_f64().unwrap() * s, a["z"].as_f64().unwrap() * s];
         let n = l.stats["trees"].as_u64().unwrap();
+        assert!(n > 150, "{}: only {n} trees", site.id);
+        if let Some(models) = l.stats.get("models").and_then(|v| v.as_u64()) {
+            // (`--no-grove-models` not given) Pioneer Park's trees are the coastal models: the grove keeps its floor.
+            assert_eq!(models, n);
+            assert!(l.draws.iter().all(|d| d.key != "crowns" && d.key != "trunks" && d.key != "far"), "{}: lumps and models both", site.id);
+            let trees = grove::model_trees_in(f64::MIN, f64::MIN, f64::MAX, f64::MAX);
+            assert_eq!(trees.len() as u64, n);
+            for t in &trees {
+                let r = (t.x - c[0]).hypot(t.z - c[1]);
+                assert!(r > site.keep_out_m - 1.0 && r < site.reach_m + 1.0, "{}: a tree {r} m from the tower", site.id);
+                assert!(!lots.iter().any(|lot| eo_landmarks::waterfront::point_in_ring(lot, t.x, t.z)), "{}: a tree in a car park", site.id);
+                assert!((t.model as usize) < eo_landmarks::vegetation::TREE_SPECIES);
+            }
+            continue;
+        }
         let crowns = l.draws.iter().find(|d| d.key == "crowns").unwrap();
         let far = l.draws.iter().find(|d| d.key == "far").unwrap();
         eprintln!("{}: {} trees {:?}, {} crown triangles, {} far", site.id, n, l.stats["species"], crowns.mesh.triangles(), far.mesh.triangles());

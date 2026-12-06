@@ -802,6 +802,8 @@ pub fn build_v_opened(id: &str, site: &Value, g: &GroundGrid, v4: bool, open: bo
             "transamerica-pyramid" => transamerica4_opened(site, g, open),
             "salesforce-tower" => salesforce4_opened(site, g, open),
             "city-hall" => city_hall4(site, g),
+            // Coit Tower as built (coit5.rs; `--no-coit-detail`: the fourth pass's, as before).
+            "coit-tower" if crate::features::coit_detail() => crate::coit5::coit_opened(site, g, open),
             "coit-tower" => coit_opened(site, g, open),
             "sutro-tower" => sutro(site, g),
             _ => return None,

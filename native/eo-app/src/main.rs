@@ -1142,6 +1142,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--subway-art" | "--no-subway-art" => eo_landmarks::features::set_subway_art(s == "--subway-art"),
             "--no-station-textures" => {} // (with --subway-art) its materials flat, as before its textures (station.rs `textures_on`)
             "--no-running-escalators" => eo_landmarks::features::set_running_escalators(false), // (with --subway) the escalators stand still, as before: nothing carried, the steps not run
+            "--no-coit-detail" => eo_landmarks::features::set_coit_detail(false), // Coit Tower as the fourth pass drew it (no pour lifts, weathering, cut arches, open crown, entrance or island)
+            "--no-grove-models" => eo_landmarks::features::set_grove_models(false), // Pioneer Park's trees as the grove's lumped crowns, not the coastal tree models
             "--no-lift-interior" => eo_landmarks::features::set_lift_interior(false), // a lift car as the plain box before its finished interior (panels, handrails, operating panel, lit ceiling, studded floor)
             "--no-well-daylight" => eo_landmarks::features::set_well_daylight(false), // (with --subway) the street wells lit as open ground, without the sky they see through their openings
             // canonical group 10: bridge architectural detail (`--bridge-detail`; `--no-bridge-detail` in suspension::SWITCHES)
@@ -2412,6 +2414,9 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                     let far_species = eo_landmarks::vegetation::gg3().far_species;
                     let lidar = crate::props::lidar_trees::placed_in(g.0, g.1, g.2, g.3, &ground, &blocked, false);
                     trees.extend(lidar.iter().map(|p| crate::props::lidar_trees::far_tree(p, far_species)));
+                    // (`--no-grove-models`) Pioneer Park's trees round Coit Tower, as the near tier draws them.
+                    let grove = crate::props::lidar_trees::grove_placed_in(f64::MIN, f64::MIN, f64::MAX, f64::MAX, &ground);
+                    trees.extend(grove.iter().map(|p| crate::props::lidar_trees::far_tree(p, far_species)));
                     if cove_detail {
                         eo_render::hlod_trees::fill_black_point(&mut trees, cover, &ground, &blocked);
                     }
