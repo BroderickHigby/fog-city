@@ -36,6 +36,7 @@ pub mod grove; // the groves round Coit and Sutro towers
 pub mod lift_car; // a lift car's interior as a transit lift's is finished (`--no-lift-interior`)
 pub mod lights;
 pub mod marina_green; // Marina Green: the striped, worn lawn, the seawall rail, benches, lamps (`--no-marina-green`)
+pub mod marina_promenade; // Marina Green's walk: aged, cracked asphalt, the grass header, the stone coping (`--no-promenade-detail`)
 pub mod palms;
 pub mod park;
 pub mod park_buildings;
