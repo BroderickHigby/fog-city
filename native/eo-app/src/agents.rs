@@ -3223,6 +3223,7 @@ mod tests {
             lib_ready_ms: None,
             errors: vec![],
             sim_time: 0.0,
+            lockstep: false,
             remote: None,
             remote_mode,
             hide_people: false,
