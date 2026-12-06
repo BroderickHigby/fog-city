@@ -39,6 +39,7 @@ pub const CITY_HEROES_PROVENANCE_REL: &str =
 pub const CITY_HEROES_MATERIAL_PREFIX: &str = "city-heroes/";
 
 /// Strict total instanced triangle ceiling across all four city landmarks.
+#[allow(dead_code)]
 pub const MAX_CITY_HERO_TRIANGLES: usize = 30_000;
 
 pub const KEY_BAY_BRIDGE_LUMINAIRE: &str = "bay_bridge_luminaire_hero";
@@ -55,6 +56,7 @@ const BAY_STRINGER_DEPTH_M: f64 = 0.90;
 const CONSERVATORY_FLOOR_H: f64 = 0.56;
 
 /// Configuration for registering all city landmark hero GLBs and world weathering decals.
+#[allow(dead_code)]
 pub struct CityHeroesConfig<'a> {
     pub repo_root: &'a Path,
     /// Ground / footway elevation sampler `ground(x, z) -> y` in world metres.
@@ -75,6 +77,7 @@ pub struct CityHeroesConfig<'a> {
 /// Output of [`register_city_heroes`], ready to wire into `models.rs` / `main.rs`
 /// (`reg.library.bind_texture_layers(&mut materials, first_layer)` and
 /// `reg.library.take_texture_maps()`).
+#[allow(dead_code)]
 pub struct CityHeroesRegistration {
     pub library: Uv0HeroLibrary,
     pub hero_stats: Uv0HeroStats,
@@ -85,9 +88,20 @@ pub struct CityHeroesRegistration {
     pub dolores_decals: usize,
 }
 
+/// Load the city landmark `F_UV0_MAPS` hero GLB library from provenance without yet instancing it.
+pub fn load_library(repo_root: &Path, materials: &mut MaterialTable) -> Uv0HeroLibrary {
+    Uv0HeroLibrary::load_provenance(
+        repo_root,
+        CITY_HEROES_PROVENANCE_REL,
+        CITY_HEROES_MATERIAL_PREFIX,
+        materials,
+    )
+}
+
 /// Load the city landmark `F_UV0_MAPS` hero GLB library, append curated lightweight
 /// instances across Bay Bridge West Span, Ferry Building, Conservatory of Flowers,
 /// and Dolores Park into `scene`, and register Y-banded `cc0_decals` world decals.
+#[allow(dead_code)]
 pub fn register_city_heroes(
     cfg: &CityHeroesConfig<'_>,
     scene: &mut Scene,

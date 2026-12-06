@@ -89,7 +89,6 @@ pub fn cc0_survey(city: &City) {
 
 /// Register Y-banded world PBR weathering decals (`station_modular`, `ggb_heroes`, `city_heroes`)
 /// into the shared 128 m `cc0_decals` tile grid. No-op when `--no-world-decals` is active.
-#[allow(dead_code)]
 pub fn register_world_decals(tag: &str, decals: Vec<eo_render::cc0_decals::Decal>) {
     if !eo_render::cc0_decals::world_decals_enabled() || decals.is_empty() {
         return;

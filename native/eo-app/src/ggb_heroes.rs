@@ -46,6 +46,7 @@ pub const PROVENANCE_REL: &str = "public/assets/landmarks/golden-gate/ggb-heroes
 /// Material namespace prefix inside `MaterialTable` for Golden Gate `F_UV0_MAPS` heroes.
 pub const MATERIAL_PREFIX: &str = "ggb-hero-uv/";
 /// Strict upper bound on total instanced hero triangles added to the bridge scene.
+#[allow(dead_code)]
 pub const TRIANGLE_BUDGET: usize = 30_000;
 
 pub const KEY_ART_DECO_LAMP: &str = "ggb_art_deco_lamp";
@@ -54,6 +55,7 @@ pub const KEY_CABLE_COLLAR_BAND: &str = "ggb_cable_collar_band";
 pub const KEY_WALKWAY_PLAQUE_BENCH: &str = "ggb_walkway_plaque_bench";
 
 /// All four provenance asset keys owned by this module.
+#[allow(dead_code)]
 pub const HERO_KEYS: [&str; 4] = [
     KEY_ART_DECO_LAMP,
     KEY_EMERGENCY_CALLBOX,
@@ -68,7 +70,9 @@ const TIE_OVER_RAILING_M: f64 = 0.5;
 /// Feet to metres.
 const FT: f64 = 0.3048;
 /// Main pedestrian walking-lane lateral band on the east sidewalk (`s` in metres).
+#[allow(dead_code)]
 pub const EAST_WALK_LANE_MIN_S: f64 = 10.35;
+#[allow(dead_code)]
 pub const EAST_WALK_LANE_MAX_S: f64 = 12.90;
 
 /// Loaded Golden Gate Bridge `F_UV0_MAPS` hero asset library.
@@ -78,6 +82,7 @@ pub struct GgbHeroes {
 
 /// Summary returned by [`register_ggb_heroes`] so `main.rs`/`models.rs` can upload
 /// the deduplicated `F_UV0_MAPS` texture layers and bind their base layer offset.
+#[allow(dead_code)]
 pub struct GgbHeroRegistration {
     pub heroes: GgbHeroes,
     pub stats: Uv0HeroStats,
@@ -94,6 +99,7 @@ pub struct PlannedPlacements {
     pub plaque_benches: Vec<WalkwayPlacement>,
 }
 
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug)]
 pub struct LampPlacement {
     pub station_c: f64,
@@ -103,6 +109,7 @@ pub struct LampPlacement {
     pub yaw_rad: f32,
 }
 
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug)]
 pub struct WalkwayPlacement {
     pub station_c: f64,
@@ -112,6 +119,7 @@ pub struct WalkwayPlacement {
     pub yaw_rad: f32,
 }
 
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug)]
 pub struct CableBandPlacement {
     pub station_c: f64,
@@ -275,25 +283,30 @@ impl<'a> BridgeContext<'a> {
 
     fn plan_placements(&self, plan: &Plan<'_>) -> PlannedPlacements {
         let mut lamps = Vec::new();
-        let lamp_c_min = plan.arch_south_c - 60.0;
-        let lamp_c_max = plan.anchor_north_c + 60.0;
-        for c in golden_gate::lamp_stations(&self.g, plan) {
-            if c < lamp_c_min || c > lamp_c_max {
-                continue;
-            }
-            let y = plan.deck_top(c) + self.curb_m;
-            for side in [-1.0_f64, 1.0_f64] {
-                let s = side * (self.road_half + LAMP2_CURB_OFFSET_M);
-                let [x, z] = self.site.deck_point(c, s);
-                // Lamp model cantilevered arm reaches along local +Z; point it inward over the roadway.
-                let yaw_rad = if side > 0.0 { self.yaw_west } else { self.yaw_east };
-                lamps.push(LampPlacement {
-                    station_c: c,
-                    lateral_s: s,
-                    side,
-                    pos: [x, y, z],
-                    yaw_rad,
-                });
+        // When `--golden-gate-surfaces` is active, `golden_gate::measured_standards` draws 122
+        // surveyed lamp poles at `+-12.84 m` instead of `lamp_standards2` at `+-9.70 m`; skip
+        // hero shrouds in that opt-in mode so the bridge never gets a double row of poles.
+        if !golden_gate::surveyed_surfaces() {
+            let lamp_c_min = plan.arch_south_c - 60.0;
+            let lamp_c_max = plan.anchor_north_c + 60.0;
+            for c in golden_gate::lamp_stations(&self.g, plan) {
+                if c < lamp_c_min || c > lamp_c_max {
+                    continue;
+                }
+                let y = plan.deck_top(c) + self.curb_m;
+                for side in [-1.0_f64, 1.0_f64] {
+                    let s = side * (self.road_half + LAMP2_CURB_OFFSET_M);
+                    let [x, z] = self.site.deck_point(c, s);
+                    // Lamp model cantilevered arm reaches along local +Z; point it inward over the roadway.
+                    let yaw_rad = if side > 0.0 { self.yaw_west } else { self.yaw_east };
+                    lamps.push(LampPlacement {
+                        station_c: c,
+                        lateral_s: s,
+                        side,
+                        pos: [x, y, z],
+                        yaw_rad,
+                    });
+                }
             }
         }
 
@@ -456,95 +469,112 @@ impl GgbHeroes {
         Self { library }
     }
 
+    pub fn into_library(self) -> Uv0HeroLibrary {
+        self.library
+    }
+
     pub fn is_empty(&self) -> bool {
         self.library.is_empty()
     }
 
+    #[allow(dead_code)]
     pub fn assets_loaded(&self) -> usize {
         self.library.len()
     }
 
+    #[allow(dead_code)]
     pub fn texture_layer_count(&self) -> usize {
         self.library.texture_layer_count()
     }
 
+    #[allow(dead_code)]
     pub fn take_texture_maps(&mut self) -> Vec<BakedMaps> {
         self.library.take_texture_maps()
     }
 
+    #[allow(dead_code)]
     pub fn bind_texture_layers(&self, materials: &mut MaterialTable, first_layer: usize) {
         self.library.bind_texture_layers(materials, first_layer);
     }
 
     /// Append all planned Golden Gate Bridge hero GLB instances into `scene` as
     /// `ObjectKind::Landmark` (`F_UV0_MAPS`), staying strictly under [`TRIANGLE_BUDGET`].
+    #[allow(dead_code)]
     pub fn append(
         &self,
         scene: &mut Scene,
         materials: &MaterialTable,
         ground: &dyn Fn(f64, f64) -> f64,
     ) -> Uv0HeroStats {
-        let mut stats = Uv0HeroStats {
-            instances: 0,
-            triangles: 0,
-            assets_loaded: self.library.len(),
-            texture_layers: self.library.texture_layer_count(),
-        };
-        if self.library.is_empty() {
-            return stats;
-        }
-        let js = LandmarksJs::get();
-        let ctx = BridgeContext::new(js);
-        let plan = ctx.plan(ground);
-        let planned = ctx.plan_placements(&plan);
-
-        for lamp in &planned.lamps {
-            let p = Uv0HeroPlacement::new(
-                [lamp.pos[0] as f32, lamp.pos[1] as f32, lamp.pos[2] as f32],
-                lamp.yaw_rad,
-            )
-            .with_kind(ObjectKind::Landmark);
-            self.library
-                .append_instance(scene, materials, KEY_ART_DECO_LAMP, p, &mut stats);
-        }
-
-        for cb in &planned.callboxes {
-            let p = Uv0HeroPlacement::new(
-                [cb.pos[0] as f32, cb.pos[1] as f32, cb.pos[2] as f32],
-                cb.yaw_rad,
-            )
-            .with_kind(ObjectKind::Landmark);
-            self.library
-                .append_instance(scene, materials, KEY_EMERGENCY_CALLBOX, p, &mut stats);
-        }
-
-        for band in &planned.cable_bands {
-            self.library.append_instance_transform(
-                scene,
-                materials,
-                KEY_CABLE_COLLAR_BAND,
-                band.linear,
-                Vec3::new(band.pos[0] as f32, band.pos[1] as f32, band.pos[2] as f32),
-                ObjectKind::Landmark,
-                &mut stats,
-            );
-        }
-
-        for pb in &planned.plaque_benches {
-            let p = Uv0HeroPlacement::new(
-                [pb.pos[0] as f32, pb.pos[1] as f32, pb.pos[2] as f32],
-                pb.yaw_rad,
-            )
-            .with_kind(ObjectKind::Landmark);
-            self.library
-                .append_instance(scene, materials, KEY_WALKWAY_PLAQUE_BENCH, p, &mut stats);
-        }
-
-        stats
+        append_with_library(&self.library, scene, materials, ground)
     }
 }
 
+/// Append all planned Golden Gate Bridge hero GLB instances using an already-registered [`Uv0HeroLibrary`].
+pub fn append_with_library(
+    library: &Uv0HeroLibrary,
+    scene: &mut Scene,
+    materials: &MaterialTable,
+    ground: &dyn Fn(f64, f64) -> f64,
+) -> Uv0HeroStats {
+    let mut stats = Uv0HeroStats {
+        instances: 0,
+        triangles: 0,
+        assets_loaded: library.len(),
+        texture_layers: library.texture_layer_count(),
+    };
+    if library.is_empty() {
+        return stats;
+    }
+    let js = LandmarksJs::get();
+    let ctx = BridgeContext::new(js);
+    let plan = ctx.plan(ground);
+    let planned = ctx.plan_placements(&plan);
+
+    for lamp in &planned.lamps {
+        let p = Uv0HeroPlacement::new(
+            [lamp.pos[0] as f32, lamp.pos[1] as f32, lamp.pos[2] as f32],
+            lamp.yaw_rad,
+        )
+        .with_kind(ObjectKind::Landmark);
+        library.append_instance(scene, materials, KEY_ART_DECO_LAMP, p, &mut stats);
+    }
+
+    for cb in &planned.callboxes {
+        let p = Uv0HeroPlacement::new(
+            [cb.pos[0] as f32, cb.pos[1] as f32, cb.pos[2] as f32],
+            cb.yaw_rad,
+        )
+        .with_kind(ObjectKind::Landmark);
+        library.append_instance(scene, materials, KEY_EMERGENCY_CALLBOX, p, &mut stats);
+    }
+
+    for band in &planned.cable_bands {
+        library.append_instance_transform(
+            scene,
+            materials,
+            KEY_CABLE_COLLAR_BAND,
+            band.linear,
+            Vec3::new(band.pos[0] as f32, band.pos[1] as f32, band.pos[2] as f32),
+            ObjectKind::Landmark,
+            &mut stats,
+        );
+    }
+
+    for pb in &planned.plaque_benches {
+        let p = Uv0HeroPlacement::new(
+            [pb.pos[0] as f32, pb.pos[1] as f32, pb.pos[2] as f32],
+            pb.yaw_rad,
+        )
+        .with_kind(ObjectKind::Landmark);
+        library.append_instance(scene, materials, KEY_WALKWAY_PLAQUE_BENCH, p, &mut stats);
+    }
+
+    stats
+}
+
 /// Compute exact Golden Gate Bridge hero placements without touching GPU/scene buffers.
+#[allow(dead_code)]
 pub fn plan_placements(ground: &dyn Fn(f64, f64) -> f64) -> PlannedPlacements {
     let js = LandmarksJs::get();
     let ctx = BridgeContext::new(js);
@@ -831,6 +861,7 @@ pub fn build_world_decals(ground: &dyn Fn(f64, f64) -> f64) -> Vec<Decal> {
 /// loads all 4 SHA-256-verified Golden Gate Bridge `F_UV0_MAPS` hero GLBs, appends
 /// their instanced geometry into `scene`, and optionally registers all Golden Gate
 /// Bridge Y-banded `WorldDecal` weathering decals via `eo_render::cc0_decals::add_world_decals`.
+#[allow(dead_code)]
 pub fn register_ggb_heroes(
     repo_root: &Path,
     materials: &mut MaterialTable,

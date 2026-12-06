@@ -30,7 +30,6 @@ pub struct HeroUv0Registry {
     total_layers: usize,
 }
 
-#[allow(dead_code)]
 impl HeroUv0Registry {
     pub fn new() -> Self {
         Self::default()

@@ -20,8 +20,11 @@ mod house;
 mod supermarket; // the walkable Bay Market (`--supermarket`)
 mod park;
 mod station; // Embarcadero station's baked art (`--subway-art`, with `--subway`)
+mod station_modular; // Embarcadero & reusable modular station F_UV0_MAPS hero GLBs & world decals (`--uv0-maps`, `--world-decals`)
 mod subway_life; // Embarcadero commuters, ticketed faregate physics, TVM/booth prompts (`--subway`)
 mod park_aaa_assets;
+mod ggb_heroes; // Golden Gate Bridge F_UV0_MAPS hero GLBs & world decals (`--uv0-maps`, `--world-decals`)
+mod city_heroes; // Bay Bridge, Ferry Building, Conservatory & Dolores Park F_UV0_MAPS hero GLBs & world decals
 mod play;
 mod props; // props
 mod bench;
@@ -2205,11 +2208,33 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     // (`--park-aaa-assets`) Golden Gate Park UV0 maps: after the market's, before Phase 3 heroes & house.
     let park_aaa_maps = park_aaa_loaded.as_mut().map(park_aaa_assets::ParkAaaAssets::take_texture_maps).unwrap_or_default();
     let park_aaa_layer_count = park_aaa_maps.len() as u32;
-    // (`--uv0-maps`) Clean registration hook for Phase 3 `F_UV0_MAPS` hero libraries
-    // (`station_modular`, `ggb_heroes`, `city_heroes`) and their `WorldDecal` weathering sets.
+    // (`--uv0-maps`) Phase 3 `F_UV0_MAPS` hero libraries (`station_modular`, `ggb_heroes`, `city_heroes`):
+    // loaded and texture-registered before the kit bake thread starts, then instanced onto `scene`
+    // below after terrain detail relief is installed (`--no-uv0-maps` skips loading and keeps UV0_MAPS off).
     let mut hero_uv0 = models::HeroUv0Registry::new();
+    let mut station_modular_idx: Option<usize> = None;
+    let mut ggb_heroes_idx: Option<usize> = None;
+    let mut city_heroes_idx: Option<usize> = None;
+    if uv0_maps_enabled() && kit_lib.is_some() {
+        if eo_landmarks::features::subway() {
+            let loaded = station_modular::StationModularAssets::load(&paths.repo_root, &mut authored.materials);
+            if !loaded.is_empty() {
+                station_modular_idx = Some(hero_uv0.register(loaded.into_library()));
+            }
+        }
+        if args.landmarks {
+            let loaded = ggb_heroes::GgbHeroes::load(&paths.repo_root, &mut authored.materials);
+            if !loaded.is_empty() {
+                ggb_heroes_idx = Some(hero_uv0.register(loaded.into_library()));
+            }
+            let city_lib = city_heroes::load_library(&paths.repo_root, &mut authored.materials);
+            if !city_lib.is_empty() {
+                city_heroes_idx = Some(hero_uv0.register(city_lib));
+            }
+        }
+    }
+    let hero_uv0_layer_count = hero_uv0.layer_count();
     let hero_uv0_maps = hero_uv0.take_all_maps();
-    let hero_uv0_layer_count = hero_uv0_maps.len() as u32;
     let kit_prepare_ms = t.elapsed().as_secs_f64() * 1e3;
     let mut street_parts = None;
     if let Some(sw) = &street_world {
@@ -2734,6 +2759,112 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
             "park aaa assets: placed {} instances ({} tris, {} texture layers, {} hero / {} cc0 slots)",
             stats.instances, stats.triangles, park_aaa_layer_count, stats.hero_slots, stats.cc0_slots
         );
+    }
+    // (`--uv0-maps`, `--world-decals`) Phase 3 authored `F_UV0_MAPS` hero GLBs & Y-banded `cc0_decals`
+    // world weathering decals for Embarcadero Station, Golden Gate Bridge, Bay Bridge, Ferry Building,
+    // Conservatory of Flowers, and Mission Dolores Park.
+    let world_decals_on = world_decals_enabled();
+    eo_render::cc0_decals::set_world_decals_enabled(world_decals_on);
+    eo_render::cc0_decals::set_world_decals(Vec::new());
+    if eo_landmarks::features::subway() && (station_modular_idx.is_some() || world_decals_on) {
+        let station_ground = |x: f64, z: f64| elevation.sample(x, z).unwrap_or(0.0);
+        match station_modular::build_embarcadero_deck(&station_ground) {
+            Ok(build) => {
+                if let Some(lib) = station_modular_idx.and_then(|i| hero_uv0.get(i)) {
+                    let placements = station_modular::plan_embarcadero_placements(&build);
+                    let stats = station_modular::append_placements_with_library(lib, &mut scene, &authored.materials, &placements);
+                    eprintln!(
+                        "station modular heroes: placed {} instances ({} tris, {} assets)",
+                        stats.instances, stats.triangles, stats.assets_loaded
+                    );
+                }
+                if world_decals_on {
+                    streets::register_world_decals(
+                        "embarcadero-station",
+                        station_modular::build_embarcadero_decals(&build),
+                    );
+                }
+            }
+            Err(e) => eprintln!("warning: Embarcadero modular heroes/decals skipped ({e:#})"),
+        }
+    }
+    if args.landmarks && (ggb_heroes_idx.is_some() || world_decals_on) {
+        let bridge_ground = |x: f64, z: f64| elevation.ground(x, z);
+        if let Some(lib) = ggb_heroes_idx.and_then(|i| hero_uv0.get(i)) {
+            let stats = ggb_heroes::append_with_library(lib, &mut scene, &authored.materials, &bridge_ground);
+            eprintln!(
+                "ggb heroes: placed {} instances ({} tris, {} assets)",
+                stats.instances, stats.triangles, stats.assets_loaded
+            );
+        }
+        if world_decals_on {
+            streets::register_world_decals(
+                "golden-gate-bridge",
+                ggb_heroes::build_world_decals(&bridge_ground),
+            );
+        }
+    }
+    if args.landmarks && (city_heroes_idx.is_some() || world_decals_on) {
+        let elev_ground = |x: f64, z: f64| elevation.ground(x, z);
+        let ferry_level = |x: f64, z: f64| match &street_world {
+            Some(sw) => sw.ground(x, z) + sw.o.footway_lift,
+            None => elevation.ground(x, z),
+        };
+        let conservatory_ground = |x: f64, z: f64| match &street_world {
+            Some(sw) => sw.surface_at(x, z, None).max(sw.carpet_y(x, z)),
+            None => elevation.ground(x, z),
+        };
+        let dolores_ground = |x: f64, z: f64| {
+            eo_data::detail_ground::height(x, z)
+                .unwrap_or_else(|| street_world.as_ref().map_or_else(|| elevation.ground(x, z), |sw| sw.carpet_y(x, z)))
+        };
+        let ferry_base_y = args.landmarks2.then(|| city_heroes::ferry_building_base_y(&ferry_level));
+        let conservatory_ring: Option<Vec<[f64; 2]>> = (args.golden_gate_park && args.park_conservatory)
+            .then(|| {
+                city.buildings
+                    .iter()
+                    .find(|b| b.id.trim_start_matches("sf-building-") == eo_landmarks::conservatory::RECORD_ID)
+                    .map(|b| b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect())
+            })
+            .flatten();
+        let dolores_on = args.landmarks2 && eo_landmarks::dolores_park::enabled();
+
+        if let Some(lib) = city_heroes_idx.and_then(|i| hero_uv0.get(i)) {
+            let mut placements = city_heroes::bay_bridge_hero_placements(&elev_ground);
+            if let Some(base_y) = ferry_base_y {
+                placements.extend(city_heroes::ferry_building_hero_placements(base_y));
+            }
+            if let Some(ring) = conservatory_ring.as_deref() {
+                placements.extend(city_heroes::conservatory_hero_placements(ring, &conservatory_ground));
+            }
+            if dolores_on {
+                placements.extend(city_heroes::dolores_park_hero_placements(&dolores_ground));
+            }
+            let mut stats = eo_render::authored::Uv0HeroStats {
+                assets_loaded: lib.len(),
+                ..Default::default()
+            };
+            for (key, placement) in placements {
+                lib.append_instance(&mut scene, &authored.materials, key, placement, &mut stats);
+            }
+            eprintln!(
+                "city heroes: placed {} instances ({} tris, {} assets)",
+                stats.instances, stats.triangles, stats.assets_loaded
+            );
+        }
+        if world_decals_on {
+            let mut decals = city_heroes::bay_bridge_world_decals(&elev_ground);
+            if let Some(base_y) = ferry_base_y {
+                decals.extend(city_heroes::ferry_building_world_decals(base_y));
+            }
+            if let Some(ring) = conservatory_ring.as_deref() {
+                decals.extend(city_heroes::conservatory_world_decals(ring, &conservatory_ground));
+            }
+            if dolores_on {
+                decals.extend(city_heroes::dolores_park_world_decals(&dolores_ground));
+            }
+            streets::register_world_decals("city-heroes", decals);
+        }
     }
     let mut dive_sites = vec![];
     if args.look.water && (args.underwater_habitats || args.cove_detail || args.dive_site.is_some() || args.capture || args.bench)

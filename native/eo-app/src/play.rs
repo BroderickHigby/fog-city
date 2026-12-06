@@ -755,6 +755,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             s if s == eo_landmarks::vegetation::CITY_GRASS_SWITCH => {} // read by its crate (the city's annual grassland)
             "--no-external" => {} // main's `external_flag`
             "--cc0-4k" | "--no-cc0-4k" => {} // main's `cc0_res_flags`
+            "--uv0-maps" | "--no-uv0-maps" | "--world-decals" | "--no-world-decals" => {} // main's Phase 3 UV0 hero & world decal switches
             "--cc0-res" => {
                 val()?;
             }

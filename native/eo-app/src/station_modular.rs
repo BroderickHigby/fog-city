@@ -51,6 +51,7 @@ pub const MODULAR_PROVENANCE_REL: &str = "public/assets/stations/modular/modular
 /// Unique `MaterialTable` key prefix so `bind_texture_layers` rebases only modular station maps.
 pub const MODULAR_MATERIAL_PREFIX: &str = "station-modular-uv/";
 /// Hard ceiling on total added instanced triangles across Embarcadero (`subway_walk` < 10 ms).
+#[allow(dead_code)]
 pub const MAX_EMBARCADERO_MODULAR_TRIS: usize = 40_000;
 
 /// Canonical asset keys matching `public/assets/stations/modular/modular.provenance.json`.
@@ -61,6 +62,7 @@ pub const KEY_FLOOR_DRAIN_GRATE: &str = "floor_drain_grate_hero";
 pub const KEY_ELECTRICAL_PANEL: &str = "electrical_panel_hero";
 pub const KEY_ELEVATOR_CALL_PLATE: &str = "elevator_call_plate_hero";
 
+#[allow(dead_code)]
 pub const ALL_MODULAR_KEYS: [&str; 6] = [
     KEY_TRANSIT_BENCH,
     KEY_CCTV_DOME,
@@ -83,7 +85,9 @@ const LIFT_CLADDING_FRONT_M: f64 = 0.034;
 #[derive(Clone, Debug)]
 pub struct ModularPlacement {
     pub asset_key: &'static str,
+    #[allow(dead_code)]
     pub label: String,
+    #[allow(dead_code)]
     pub level: i32,
     pub pos: [f32; 3],
     pub yaw_rad: f32,
@@ -91,6 +95,7 @@ pub struct ModularPlacement {
 }
 
 /// Summary returned by [`register_embarcadero_modular`].
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct StationModularReport {
     pub hero_stats: Uv0HeroStats,
@@ -119,52 +124,50 @@ impl StationModularAssets {
         self.library.is_empty()
     }
 
+    pub fn into_library(self) -> Uv0HeroLibrary {
+        self.library
+    }
+
+    #[allow(dead_code)]
     pub fn len(&self) -> usize {
         self.library.len()
     }
 
+    #[allow(dead_code)]
     pub fn library(&self) -> &Uv0HeroLibrary {
         &self.library
     }
 
+    #[allow(dead_code)]
     pub fn texture_layer_count(&self) -> usize {
         self.library.texture_layer_count()
     }
 
     /// Take cooked `512x512` `BakedMaps` layers for concatenation onto `kit_textures`.
+    #[allow(dead_code)]
     pub fn take_texture_maps(&mut self) -> Vec<BakedMaps> {
         self.library.take_texture_maps()
     }
 
     /// Rebase modular station UV0 PBR material layers after `kit_textures` concatenation.
+    #[allow(dead_code)]
     pub fn bind_texture_layers(&self, materials: &mut MaterialTable, first_layer: usize) {
         self.library.bind_texture_layers(materials, first_layer);
     }
 
     /// Append a list of planned modular hero placements into `scene` (`ObjectKind::Landmark`).
+    #[allow(dead_code)]
     pub fn append_placements(
         &self,
         scene: &mut Scene,
         materials: &MaterialTable,
         placements: &[ModularPlacement],
     ) -> Uv0HeroStats {
-        let mut stats = Uv0HeroStats {
-            instances: 0,
-            triangles: 0,
-            assets_loaded: self.library.len(),
-            texture_layers: self.library.texture_layer_count(),
-        };
-        for p in placements {
-            let inst = Uv0HeroPlacement::new(p.pos, p.yaw_rad)
-                .with_scale(p.scale)
-                .with_kind(ObjectKind::Landmark);
-            self.library
-                .append_instance(scene, materials, p.asset_key, inst, &mut stats);
-        }
-        stats
+        append_placements_with_library(&self.library, scene, materials, placements)
     }
 
     /// Build Embarcadero's authoritative `StationBuild` and append all modular hero props into `scene`.
+    #[allow(dead_code)]
     pub fn append_embarcadero(
         &self,
         scene: &mut Scene,
@@ -177,10 +180,33 @@ impl StationModularAssets {
     }
 }
 
+/// Append a list of planned modular hero placements using an already-registered [`Uv0HeroLibrary`].
+pub fn append_placements_with_library(
+    library: &Uv0HeroLibrary,
+    scene: &mut Scene,
+    materials: &MaterialTable,
+    placements: &[ModularPlacement],
+) -> Uv0HeroStats {
+    let mut stats = Uv0HeroStats {
+        instances: 0,
+        triangles: 0,
+        assets_loaded: library.len(),
+        texture_layers: library.texture_layer_count(),
+    };
+    for p in placements {
+        let inst = Uv0HeroPlacement::new(p.pos, p.yaw_rad)
+            .with_scale(p.scale)
+            .with_kind(ObjectKind::Landmark);
+        library.append_instance(scene, materials, p.asset_key, inst, &mut stats);
+    }
+    stats
+}
+
 /// One-call registration hook ready to wire into `models.rs` / `main.rs`:
 /// appends Embarcadero's verified modular `F_UV0_MAPS` hero GLBs into `scene` AND
 /// registers Y-banded `DK_STATION_SCUFF` & `DK_STATION_VAULT_STREAK` weathering decals
 /// via `eo_render::cc0_decals::add_world_decals`.
+#[allow(dead_code)]
 pub fn register_embarcadero_modular(
     assets: &StationModularAssets,
     scene: &mut Scene,
@@ -204,6 +230,7 @@ pub fn register_embarcadero_modular(
 
 /// Register Embarcadero weathering decals alone (useful when registering world decals
 /// before street tiles stream, independent of scene geometry append order).
+#[allow(dead_code)]
 pub fn register_embarcadero_decals(height_at: &dyn Fn(f64, f64) -> f64) -> Result<usize> {
     let build = build_embarcadero_deck(height_at)?;
     let decals = build_embarcadero_decals(&build);
