@@ -10,9 +10,14 @@
 //! `RaceEnded` takes the ghost off the street. The race clock
 //! is the fixed ticks counted from Go, so a replay is deterministic.
 //!
-//! The ghost is drawn on the overlay: a see-through outline of a car (the
-//! renderer has no see-through cars), projected from the run's pose. It has no
-//! body in the physics world, so it never touches anything.
+//! The ghost is drawn on the overlay: a see-through car (body, glass and
+//! wheels in a pale tint, glowing edges, a glow on the road), projected from
+//! the run's pose (the renderer has no see-through cars). The overlay has no
+//! depth, so the ghost fades out where it would sit on a car: where it
+//! overlaps a car on the road (a rival, the player's car, city traffic), or
+//! where a car a few metres from the camera (the player's car) covers it on
+//! screen. It has no body in the physics world, so
+//! it never touches anything.
 //!
 //! Saving: one file per course, `<profile dir>/ghosts/<course>.ghost` (JSON:
 //! the time in ms and the packed run). Without a profile folder the runs are
@@ -32,6 +37,8 @@ use crate::modes::{GameMode, ModeCtx, ModeEvent, OverlayView};
 const NEW_BEST_S: f64 = 6.0;
 /// The ghost is drawn this close to the camera (m).
 const DRAW_M: f32 = 350.0;
+/// The cars this close to the ghost are looked at for its fade (m).
+const NEAR_M: f32 = 40.0;
 /// The outline when the player's car gives no size (m: length, width, height).
 const CAR_SIZE: [f64; 3] = [4.7, 1.85, 1.45];
 
@@ -89,6 +96,8 @@ pub struct SimState {
     pub pose: Option<Pose>,
     pub gap: Option<f64>,
     pub recorded: usize,
+    /// How much of the ghost the cars near it leave drawn (0..1; 1: no ghost).
+    pub fade: f32,
     /// Runs kept (new bests) since the mode began.
     pub kept: usize,
 }
@@ -103,6 +112,12 @@ pub struct Ghosts {
     /// Seconds "New best" has been up (none: not shown).
     since_line: Option<f64>,
     kept: usize,
+    /// The cars near the ghost this frame.
+    near: Vec<Near>,
+    /// How much of the ghost the cars near it leave drawn (0..1).
+    near_fade: f32,
+    /// The ghost's drawn strength last frame (eased, so it does not blink).
+    shown: f32,
 }
 
 impl Ghosts {
@@ -128,6 +143,34 @@ impl Ghosts {
         self.shelf.best(course).cloned()
     }
 
+    /// The cars within `NEAR_M` of the ghost at `p`, and how much of the
+    /// ghost they leave drawn.
+    fn look_near(&mut self, p: Option<Pose>, player: &Player, cw: &eo_player::CollisionWorld) {
+        self.near.clear();
+        let Some(p) = p else {
+            self.near_fade = 1.0;
+            return;
+        };
+        let g = Vec3::new(p.x as f32, p.y as f32, p.z as f32);
+        let close = |at: Vec3| at.distance(g) < NEAR_M;
+        for v in &player.vehicles {
+            let at = v.datum(cw).as_vec3();
+            if close(at) {
+                self.near.push(Near { at, heading: v.yaw(cw) as f32, size: [v.spec.length, v.spec.width, v.spec.height].map(|x| x as f32) });
+            }
+        }
+        for (_, at, q, _) in cw.contact_traffic.poses(cw) {
+            let at = Vec3::from(at);
+            if close(at) {
+                let fw = glam::Quat::from_array(q) * Vec3::Z;
+                self.near.push(Near { at, heading: fw.x.atan2(fw.z), size: CAR_SIZE.map(|x| x as f32) });
+            }
+        }
+        let [len, wid, _] = self.size.map(|v| v as f32);
+        let me = Foot { x: g.x, z: g.z, heading: p.heading as f32, hl: len / 2.0, hw: wid / 2.0 };
+        self.near_fade = self.near.iter().map(|n| near_fade(gap(&me, &n.foot()))).fold(1.0, f32::min);
+    }
+
     pub fn sim_state(&self) -> SimState {
         SimState {
             active: self.race.active(),
@@ -136,8 +179,35 @@ impl Ghosts {
             pose: self.race.pose(),
             gap: self.race.gap(),
             recorded: self.race.recorded(),
+            fade: self.near_fade,
             kept: self.kept,
         }
+    }
+}
+
+impl Ghosts {
+    /// How much of the ghost to draw this frame (0..1): the cars it overlaps,
+    /// the cars a few metres from the camera that cover it on screen (the
+    /// player's car first), and its distance.
+    fn strength(&self, view: &OverlayView, p: &Pose) -> f32 {
+        let at = Vec3::new(p.x as f32, p.y as f32, p.z as f32);
+        let far = view.camera.eye.distance(at);
+        let mut k = self.near_fade * (1.0 - smoothstep(DRAW_M - 60.0, DRAW_M, far));
+        if k <= 0.0 {
+            return 0.0;
+        }
+        let me = Near { at, heading: p.heading as f32, size: self.size.map(|v| v as f32) };
+        let Some(mine) = me.screen(view) else { return 0.0 };
+        for n in &self.near {
+            let eye = view.camera.eye.distance(n.at);
+            if eye < far
+                && eye < COVER_EYE_M
+                && let Some(b) = n.screen(view)
+            {
+                k = k.min(cover_fade(covered(mine, b)));
+            }
+        }
+        k
     }
 }
 
@@ -185,12 +255,20 @@ impl GameMode for Ghosts {
             }
         }
         self.cursor = cursor;
+        let pose = self.race.pose();
+        self.look_near(pose, ctx.player, ctx.cw);
     }
 
     fn overlay(&mut self, out: &mut Overlay, view: &OverlayView) {
         let u = (view.height / 900.0).clamp(0.6, 2.0);
-        if let Some(p) = self.race.pose() {
-            draw_ghost(out, view, &p, self.size, u);
+        match self.race.pose() {
+            Some(p) => {
+                let want = self.strength(view, &p);
+                // eased over a few frames; a fresh ghost (or one hidden at Go) starts from its target
+                self.shown = if self.shown < 0.0 { want } else { self.shown + (want - self.shown) * 0.35 };
+                draw_ghost(out, view, &p, self.size, u, self.shown);
+            }
+            None => self.shown = -1.0,
         }
         let line = self.race.line().filter(|(t, _)| !t.starts_with("New best") || self.since_line.is_some_and(|s| s < NEW_BEST_S));
         if let Some((t, tone)) = line {
@@ -210,46 +288,244 @@ impl GameMode for Ghosts {
     }
 }
 
-/// The ghost car: two see-through boxes (body and cabin), each a filled hull
-/// and its edges, and "Ghost" over the roof.
-fn draw_ghost(out: &mut Overlay, view: &OverlayView, p: &Pose, size: [f64; 3], u: f32) {
-    let at = Vec3::new(p.x as f32, p.y as f32, p.z as f32);
-    if view.camera.eye.distance(at) > DRAW_M {
-        return;
+/// A car's footprint on the road: centre (x, z), heading (rad, as the
+/// samples), half length and half width (m).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Foot {
+    pub x: f32,
+    pub z: f32,
+    pub heading: f32,
+    pub hl: f32,
+    pub hw: f32,
+}
+
+impl Foot {
+    /// Forward and right on the road.
+    fn axes(&self) -> ([f32; 2], [f32; 2]) {
+        let (s, c) = self.heading.sin_cos();
+        ([s, c], [c, -s])
     }
-    let [len, wid, hgt] = size.map(|v| v as f32);
-    let (s, c) = (p.heading as f32).sin_cos();
-    let (f, r) = (Vec3::new(s, 0.0, c), Vec3::new(c, 0.0, -s));
-    // (along, across, low, high) of each box, in metres from the datum
-    let boxes = [(0.0, len / 2.0, wid / 2.0, 0.25, 0.55 * hgt), (-0.08 * len, 0.24 * len, 0.42 * wid, 0.55 * hgt, hgt)];
-    let mut top = None;
-    for (off, hl, hw, lo, hi) in boxes {
+
+    /// How far the point (x, z) is outside the footprint (0 inside).
+    fn outside(&self, p: [f32; 2]) -> f32 {
+        let (f, r) = self.axes();
+        let d = [p[0] - self.x, p[1] - self.z];
+        let a = (d[0] * f[0] + d[1] * f[1]).abs() - self.hl;
+        let b = (d[0] * r[0] + d[1] * r[1]).abs() - self.hw;
+        a.max(0.0).hypot(b.max(0.0))
+    }
+
+    /// The corners, the middles of the sides and the centre.
+    fn rim(&self) -> [[f32; 2]; 9] {
+        let (f, r) = self.axes();
+        let mut out = [[self.x, self.z]; 9];
+        for (k, (a, b)) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)].into_iter().enumerate() {
+            let (a, b) = (a * self.hl, b * self.hw);
+            out[k] = [self.x + f[0] * a + r[0] * b, self.z + f[1] * a + r[1] * b];
+        }
+        out
+    }
+}
+
+/// The road between two footprints (m; 0 when they overlap).
+pub fn gap(a: &Foot, b: &Foot) -> f32 {
+    let ab = a.rim().iter().map(|&p| b.outside(p)).fold(f32::INFINITY, f32::min);
+    let ba = b.rim().iter().map(|&p| a.outside(p)).fold(f32::INFINITY, f32::min);
+    ab.min(ba)
+}
+
+fn smoothstep(lo: f32, hi: f32, x: f32) -> f32 {
+    let t = ((x - lo) / (hi - lo)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The ghost is hidden this close to a car (m of road between them) ...
+const HIDE_GAP_M: f32 = 0.2;
+/// ... and fully drawn from this far (a car in the next lane leaves it drawn).
+const SHOW_GAP_M: f32 = 1.2;
+/// A car this close to the camera (m) hides the ghost where it covers it on
+/// screen (the player's car, a car beside it).
+const COVER_EYE_M: f32 = 16.0;
+
+/// How much of the ghost to draw (0..1) for the road between it and the
+/// nearest car (m): none when it overlaps a car, all a metre or so clear.
+pub fn near_fade(gap_m: f32) -> f32 {
+    smoothstep(HIDE_GAP_M, SHOW_GAP_M, gap_m)
+}
+
+/// How much of the ghost to draw (0..1) when a car nearer the camera covers
+/// `covered` (0..1) of the ghost's box on screen: the overlay has no depth,
+/// so a ghost behind a car would be drawn on top of it.
+pub fn cover_fade(covered: f32) -> f32 {
+    1.0 - smoothstep(0.12, 0.5, covered)
+}
+
+/// The share of box `a` ([x0, y0, x1, y1]) that box `b` covers.
+fn covered(a: [f32; 4], b: [f32; 4]) -> f32 {
+    let w = (a[2].min(b[2]) - a[0].max(b[0])).max(0.0);
+    let h = (a[3].min(b[3]) - a[1].max(b[1])).max(0.0);
+    let area = ((a[2] - a[0]) * (a[3] - a[1])).max(1e-3);
+    (w * h / area).min(1.0)
+}
+
+/// The screen box of points.
+fn bounds(pts: &[[f32; 2]]) -> [f32; 4] {
+    pts.iter().fold([f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])])
+}
+
+/// A car near the ghost: its datum (the middle of its footprint, on the
+/// road), heading, and (length, width, height).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Near {
+    at: Vec3,
+    heading: f32,
+    size: [f32; 3],
+}
+
+impl Near {
+    fn foot(&self) -> Foot {
+        Foot { x: self.at.x, z: self.at.z, heading: self.heading, hl: self.size[0] / 2.0, hw: self.size[1] / 2.0 }
+    }
+
+    /// Its box on screen (none: partly behind the camera).
+    fn screen(&self, view: &OverlayView) -> Option<[f32; 4]> {
+        let (s, c) = self.heading.sin_cos();
+        let (f, r) = (Vec3::new(s, 0.0, c), Vec3::new(c, 0.0, -s));
+        let [l, w, h] = self.size.map(|v| v / 2.0);
         let mut pts = [[0.0f32; 2]; 8];
         for (k, q) in pts.iter_mut().enumerate() {
-            let a = if k & 1 == 0 { off - hl } else { off + hl };
-            let b = if k & 2 == 0 { -hw } else { hw };
-            let y = if k & 4 == 0 { lo } else { hi };
-            let w = at + f * a + r * b + Vec3::Y * y;
-            let Some(px) = view.project(w) else { return };
-            *q = px;
+            let a = if k & 1 == 0 { -l } else { l };
+            let b = if k & 2 == 0 { -w } else { w };
+            let y = if k & 4 == 0 { 0.0 } else { 2.0 * h };
+            *q = view.project(self.at + f * a + r * b + Vec3::Y * y)?;
         }
-        out.push(OverlayItem::Polygon { points: hull(&pts), color: GHOST_FILL });
-        for (i, j) in [(0, 1), (1, 3), (3, 2), (2, 0), (4, 5), (5, 7), (7, 6), (6, 4), (0, 4), (1, 5), (2, 6), (3, 7)] {
-            out.push(OverlayItem::Line { points: vec![pts[i], pts[j]], width: 1.5 * u, closed: false, color: GHOST_EDGE });
-        }
-        top = view.project(at + Vec3::Y * (hi + 0.6));
+        Some(bounds(&pts))
     }
-    if let Some([x, y]) = top {
-        out.push(OverlayItem::Text { x, y, text: "Ghost".into(), size: 13.0 * u, weight: 700, font: Font::Sans, align: Align::Center, color: GHOST_EDGE, shadow: true });
+}
+
+/// The side profile of the ghost car, rear to nose, over the roof: (along,
+/// up) as shares of the car's length and height (from the wheel centres'
+/// height, `r`, for the bumpers' bottoms), and the half width there as a
+/// share of the width (the cabin is narrower than the body).
+const PROFILE: [(f32, f32, f32); 10] = [
+    (-0.50, 0.0, 0.48),  // 0 rear bumper, bottom
+    (-0.50, 0.50, 0.49), // 1 tail
+    (-0.45, 0.57, 0.48), // 2 boot lid
+    (-0.28, 0.60, 0.47), // 3 rear window, foot
+    (-0.14, 0.96, 0.40), // 4 roof, rear
+    (0.06, 0.99, 0.40),  // 5 roof, front
+    (0.22, 0.62, 0.47),  // 6 windscreen, foot
+    (0.45, 0.53, 0.48),  // 7 bonnet, front
+    (0.50, 0.42, 0.49),  // 8 nose
+    (0.50, 0.0, 0.48),   // 9 front bumper, bottom
+];
+/// The wheel centres along the car (share of the length).
+const AXLES: [f32; 2] = [0.31, -0.31];
+/// Points on each wheel arch and each wheel.
+const ARCH_N: usize = 7;
+const WHEEL_N: usize = 12;
+
+const GHOST_GLASS: Color = rgba(120, 175, 235, 0.10);
+const GHOST_WHEEL: Color = rgba(40, 70, 110, 0.22);
+const GHOST_GLOW: Color = rgba(150, 210, 255, 0.13);
+const GHOST_ROAD: Color = rgba(150, 210, 255, 0.10);
+
+/// The ghost car: a see-through car (body, glass, wheels, a soft glow on its
+/// edges and on the road under it) at the run's pose, with "Ghost" over the
+/// roof, all at `alpha` (0..1).
+fn draw_ghost(out: &mut Overlay, view: &OverlayView, p: &Pose, size: [f64; 3], u: f32, alpha: f32) {
+    if alpha < 0.02 {
+        return;
+    }
+    let at = Vec3::new(p.x as f32, p.y as f32, p.z as f32);
+    let [len, wid, hgt] = size.map(|v| v as f32);
+    let (s, c) = (p.heading as f32).sin_cos();
+    let (ps, pc) = (p.pitch as f32).sin_cos();
+    let f = Vec3::new(s * pc, ps, c * pc);
+    let r = Vec3::new(c, 0.0, -s);
+    let up = f.cross(r).normalize_or(Vec3::Y);
+    let up = if up.y < 0.0 { -up } else { up };
+    let wheel = (0.23 * hgt).clamp(0.28, 0.40);
+    let point = |a: f32, y: f32, b: f32| view.project(at + f * a + up * y + r * b);
+    let col = |c: Color| c.alpha(alpha);
+
+    // the glow on the road under it
+    let road: Option<Vec<[f32; 2]>> = [(1.0, 1.0), (1.0, -1.0), (-1.0, -1.0), (-1.0, 1.0)].iter().map(|&(a, b)| point(a * 0.53 * len, 0.03, b * 0.56 * wid)).collect();
+    // each side: the outline (profile and the bottom with its arches), the cabin, the wheels
+    let mut sides: Vec<(Vec<[f32; 2]>, [[f32; 2]; 4], Vec<Vec<[f32; 2]>>)> = Vec::with_capacity(2);
+    for side in [-1.0f32, 1.0] {
+        let mut outline = Vec::with_capacity(PROFILE.len() + 2 * ARCH_N);
+        for &(a, y, w) in &PROFILE {
+            let y = if y == 0.0 { wheel } else { y * hgt };
+            outline.push(point(a * len, y, side * w * wid));
+        }
+        // the sill, nose to tail, over the wheels
+        let arch = wheel + 0.06;
+        for axle in AXLES {
+            for k in 0..ARCH_N {
+                let t = std::f32::consts::PI * k as f32 / (ARCH_N - 1) as f32;
+                outline.push(point(axle * len + arch * t.cos(), wheel + arch * t.sin(), side * 0.48 * wid));
+            }
+        }
+        let Some(outline) = outline.into_iter().collect::<Option<Vec<_>>>() else { return };
+        let cabin = [outline[3], outline[4], outline[5], outline[6]];
+        let mut wheels = Vec::with_capacity(2);
+        for axle in AXLES {
+            let disc: Option<Vec<[f32; 2]>> = (0..WHEEL_N)
+                .map(|k| {
+                    let t = std::f32::consts::TAU * k as f32 / WHEEL_N as f32;
+                    point(axle * len + 0.92 * wheel * t.cos(), wheel + 0.92 * wheel * t.sin(), side * 0.47 * wid)
+                })
+                .collect();
+            let Some(disc) = disc else { return };
+            wheels.push(disc);
+        }
+        sides.push((outline, cabin, wheels));
+    }
+    if let Some(road) = road {
+        out.push(OverlayItem::Polygon { points: road, color: col(GHOST_ROAD) });
+    }
+    // the fills: the body (all but the cabin), the glass, the wheels
+    let body: Vec<[f32; 2]> = sides.iter().flat_map(|(o, _, _)| o.iter().enumerate().filter(|(k, _)| !(4..=5).contains(k)).map(|(_, p)| *p)).collect();
+    out.push(OverlayItem::Polygon { points: hull(&body), color: col(GHOST_FILL) });
+    let glass: Vec<[f32; 2]> = sides.iter().flat_map(|(_, g, _)| g.iter().copied()).collect();
+    out.push(OverlayItem::Polygon { points: hull(&glass), color: col(GHOST_GLASS) });
+    for (_, _, wheels) in &sides {
+        for w in wheels {
+            out.push(OverlayItem::Polygon { points: w.clone(), color: col(GHOST_WHEEL) });
+        }
+    }
+    // the edges, each twice: a wide soft glow, then the line
+    let (o0, o1) = (&sides[0].0, &sides[1].0);
+    let mut edges: Vec<(Vec<[f32; 2]>, bool)> = vec![(o0.clone(), true), (o1.clone(), true)];
+    for k in 0..PROFILE.len() {
+        edges.push((vec![o0[k], o1[k]], false));
+    }
+    for (o, _, w) in &sides {
+        edges.push((vec![o[3], o[6]], false)); // the windows' foot
+        let pillar = |t: f32| [o[3][0] + (o[6][0] - o[3][0]) * t, o[3][1] + (o[6][1] - o[3][1]) * t];
+        let roof = |t: f32| [o[4][0] + (o[5][0] - o[4][0]) * t, o[4][1] + (o[5][1] - o[4][1]) * t];
+        edges.push((vec![pillar(0.45), roof(0.45)], false)); // the middle pillar
+        for disc in w {
+            edges.push((disc.clone(), true));
+        }
+    }
+    for (width, color) in [(6.0 * u, GHOST_GLOW), (1.5 * u, GHOST_EDGE)] {
+        for (pts, closed) in &edges {
+            out.push(OverlayItem::Line { points: pts.clone(), width, closed: *closed, color: col(color) });
+        }
+    }
+    if let Some([x, y]) = point(0.0, hgt + 0.6, 0.0) {
+        out.push(OverlayItem::Text { x, y, text: "Ghost".into(), size: 13.0 * u, weight: 700, font: Font::Sans, align: Align::Center, color: col(GHOST_EDGE), shadow: true });
     }
 }
 
 /// The convex hull of the points (monotone chain), counter-clockwise on screen.
-fn hull(pts: &[[f32; 2]; 8]) -> Vec<[f32; 2]> {
-    let mut p = *pts;
+fn hull(pts: &[[f32; 2]]) -> Vec<[f32; 2]> {
+    let mut p = pts.to_vec();
     p.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
     let cross = |o: [f32; 2], a: [f32; 2], b: [f32; 2]| (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-    let mut h: Vec<[f32; 2]> = Vec::with_capacity(16);
+    let mut h: Vec<[f32; 2]> = Vec::with_capacity(p.len() + 2);
     for pass in 0..2 {
         let start = h.len();
         for k in 0..p.len() {
@@ -276,6 +552,70 @@ mod tests {
         for c in [[0.0, 0.0], [10.0, 0.0], [0.0, 10.0], [10.0, 10.0]] {
             assert!(h.contains(&c));
         }
+    }
+
+    #[test]
+    fn the_ghost_hides_on_a_car_and_shows_a_few_metres_clear() {
+        let car = |x: f32, z: f32, heading: f32| Foot { x, z, heading, hl: 2.35, hw: 0.925 };
+        let me = car(0.0, 0.0, 0.0);
+        // on the same spot, half a car ahead, side by side touching: hidden
+        assert_eq!(gap(&me, &car(0.0, 0.0, 0.0)), 0.0);
+        assert_eq!(near_fade(gap(&me, &car(0.0, 2.0, 0.0))), 0.0);
+        assert_eq!(near_fade(gap(&me, &car(1.8, 0.0, 0.0))), 0.0);
+        // a car crossway over the ghost's nose: hidden
+        assert_eq!(near_fade(gap(&me, &car(0.0, 3.0, 1.57))), 0.0);
+        // nearly touching: partly; a lane over (3.5 m between centres: 1.65 m of road): drawn
+        let touch = near_fade(gap(&me, &car(2.5, 0.0, 0.0)));
+        assert!(touch > 0.0 && touch < 1.0, "{touch}");
+        assert_eq!(near_fade(gap(&me, &car(3.5, 0.0, 0.0))), 1.0);
+        // a car length and more ahead: drawn in full
+        assert!((gap(&me, &car(0.0, 8.0, 0.0)) - 3.3).abs() < 1e-4);
+        assert_eq!(near_fade(gap(&me, &car(0.0, 8.0, 0.0))), 1.0);
+        assert_eq!(near_fade(gap(&me, &car(-6.0, 0.0, 0.0))), 1.0);
+    }
+
+    #[test]
+    fn a_car_nearer_the_camera_that_covers_the_ghost_hides_it() {
+        let ghost = [100.0, 100.0, 200.0, 160.0];
+        assert_eq!(cover_fade(covered(ghost, [300.0, 0.0, 400.0, 50.0])), 1.0);
+        assert_eq!(cover_fade(covered(ghost, [0.0, 0.0, 500.0, 500.0])), 0.0);
+        assert!((covered(ghost, [150.0, 0.0, 500.0, 500.0]) - 0.5).abs() < 1e-5);
+        assert_eq!(cover_fade(0.5), 0.0);
+        let edge = cover_fade(covered(ghost, [180.0, 0.0, 500.0, 500.0]));
+        assert!(edge > 0.5 && edge < 1.0, "{edge}");
+    }
+
+    /// A chase camera 7 m behind and 2.5 m over the player's car, looking north.
+    fn chase(ghost_ahead_m: f32, ghost_across_m: f32) -> (Vec<OverlayItem>, f32) {
+        let camera = eo_render::camera::Camera::new(Vec3::new(0.0, 2.5, 7.0), 0.0, -0.12, 16.0 / 9.0);
+        let view = OverlayView { width: 1920.0, height: 1080.0, camera: &camera };
+        let mut g = Ghosts { size: CAR_SIZE, ..Default::default() };
+        let player = Near { at: Vec3::ZERO, heading: std::f32::consts::PI, size: CAR_SIZE.map(|v| v as f32) };
+        let p = Pose { x: ghost_across_m as f64, z: -ghost_ahead_m as f64, heading: std::f64::consts::PI, ..Default::default() };
+        let me = Foot { x: p.x as f32, z: p.z as f32, heading: p.heading as f32, hl: 2.35, hw: 0.925 };
+        g.near = vec![player];
+        g.near_fade = near_fade(gap(&me, &player.foot()));
+        let k = g.strength(&view, &p);
+        let mut out = Overlay::default();
+        draw_ghost(&mut out, &view, &p, g.size, 1.0, k);
+        (out.items, k)
+    }
+
+    #[test]
+    fn the_ghost_ahead_of_the_chase_camera_is_drawn_and_on_the_players_car_it_is_not() {
+        // 25 m ahead, in the lane: clear of the player's car on screen, drawn in full
+        let (items, k) = chase(25.0, 0.0);
+        assert!(k > 0.95, "{k}");
+        assert!(items.iter().any(|i| matches!(i, OverlayItem::Text { text, .. } if text == "Ghost")));
+        assert!(items.len() > 30, "{}", items.len());
+        // in the player's car's place, or just ahead where the player's car covers it: nothing
+        for ahead in [0.0, 3.0] {
+            let (items, k) = chase(ahead, 0.0);
+            assert!(k < 0.05 && items.is_empty(), "{ahead} m: {k}, {} items", items.len());
+        }
+        // beside the player's car, a lane over: drawn
+        let (_, k) = chase(0.0, 3.5);
+        assert!(k > 0.5, "{k}");
     }
 
     #[test]
