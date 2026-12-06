@@ -666,6 +666,9 @@ impl Pursuit {
 fn race(sim: &mut Sim) -> Result<()> {
     use eo_race::rules::Phase;
     use eo_race::session::Car as RaceCar;
+    // every grid slot of every course: the whole car on a drivable lane (the drawn carriageway)
+    let off = grid_off_carriageway(sim);
+    sim.check("every grid slot stands on the carriageway (no kerb, no sidewalk)", off.as_ref().is_some_and(Vec::is_empty), format!("{off:?}"));
     let shared = sim.mode::<crate::race::Race>().ok_or_else(|| anyhow!("the race mode is off"))?.sim_shared();
     let (route, start, finish, dax) = {
         let g = shared.lock().unwrap_or_else(|e| e.into_inner());
@@ -674,6 +677,8 @@ fn race(sim: &mut Sim) -> Result<()> {
     };
     let phase = || shared.lock().unwrap_or_else(|e| e.into_inner()).session.rules.phase;
     let hud = || shared.lock().unwrap_or_else(|e| e.into_inner()).session.hud.clone();
+    // (the bank before the race: the progress mode's, when it is on)
+    let bank0 = hud().bank_cents;
     let dax_s = route.nearest(dax.x, dax.z).s;
     sim.note(&format!("course: start {start:.0} m, finish {finish:.0} m, Dax at {dax_s:.0} m ({:.0}, {:.0})", dax.x, dax.z));
     // drive to Dax: from the line's first metres to 30 m behind his car
@@ -889,7 +894,7 @@ fn race(sim: &mut Sim) -> Result<()> {
     sim.check("a place in the field", (1..=h.field).contains(&r.place), format!("{} of {}", r.place, h.field));
     sim.check("the stake follows the winner", r.stake_cents == if r.winner == eo_race::rules::Who::Player { eo_race::rules::STAKE_CENTS } else { -eo_race::rules::STAKE_CENTS }, format!("stake {} cents, winner {:?}", r.stake_cents, r.winner));
     let want = r.stake_cents + r.purse_cents + r.stunt_cents;
-    sim.check("the bank moves by stake + purse + air time", h.bank_cents == want && h.bank_cents != 0, format!("bank {} cents, stake {} + purse {} + air {}", h.bank_cents, r.stake_cents, r.purse_cents, r.stunt_cents));
+    sim.check("the bank moves by stake + purse + air time", h.bank_cents - bank0 == want && want != 0, format!("bank {bank0} -> {} cents, stake {} + purse {} + air {}", h.bank_cents, r.stake_cents, r.purse_cents, r.stunt_cents));
     sim.check("the player finished on the line", r.how == eo_race::rules::How::Line, format!("{:?}", r.how));
     sim.numbers = format!("time {} place {}/{} bank {} (stake {}, purse {})", eo_race::course::race_clock(r.seconds), r.place, h.field, money(h.bank_cents), money(r.stake_cents), money(r.purse_cents));
     let _ = rivals_seen;
@@ -898,6 +903,32 @@ fn race(sim: &mut Sim) -> Result<()> {
 
 fn money(c: i64) -> String {
     format!("{}${}.{:02}", if c < 0 { "-" } else { "" }, c.abs() / 100, c.abs() % 100)
+}
+
+/// The grid slots (of every course) where a car's footprint (its corners,
+/// side and end midpoints) leaves the drawn carriageway: "course slot: points".
+/// None when the race mode or the drawn streets are off.
+fn grid_off_carriageway(sim: &mut Sim) -> Option<Vec<String>> {
+    use eo_race::fit::{CAR_HALF_LENGTH_M as L, CAR_HALF_WIDTH_M as W};
+    let street = sim.sh.world.street.as_ref().map(|s| s.world.clone())?;
+    let road = |x: f64, z: f64| matches!(street.paved_layer_at(x, z), Some(eo_street::Layer::Carriageway | eo_street::Layer::Marking));
+    let race = sim.mode::<crate::race::Race>()?;
+    let mut off = vec![];
+    for c in race.sim_courses() {
+        for slot in eo_race::field::grid_slots(c) {
+            let bad = [(-L, -W), (-L, 0.0), (-L, W), (0.0, -W), (0.0, 0.0), (0.0, W), (L, -W), (L, 0.0), (L, W)]
+                .iter()
+                .filter(|&&(along, across)| {
+                    let p = c.route.at(slot.s + along, slot.offset + across);
+                    !road(p.x, p.z)
+                })
+                .count();
+            if bad > 0 {
+                off.push(format!("{} slot {} (offset {:.1} m of width {:.1} m): {bad}/9 points off", c.def.id, slot.i, slot.offset, c.route.width(slot.s)));
+            }
+        }
+    }
+    Some(off)
 }
 
 /// A start for the cab evals: the opening course's line `s` metres along (The Embarcadero).
@@ -2035,7 +2066,8 @@ fn assist_now(sim: &Sim) -> Option<(f64, f64)> {
 }
 
 /// Progress: one fare and one race, then the bank holds the fare plus the
-/// race's stake change; one upgrade bought in the garage (B, then its digit)
+/// race's whole payout (stake, purse, air time), and the race's result card
+/// shows that same bank; one upgrade bought in the garage (B, then its digit)
 /// takes its price and changes the car's assist as stated; the profile,
 /// dropped and opened again from its folder, still holds the bank and the
 /// upgrade.
@@ -2057,12 +2089,24 @@ fn progress(sim: &mut Sim) -> Result<()> {
         _ => None,
     });
     let bank = progress_now(sim).map_or(0, |p| p.0);
-    sim.check("a fare and a race were paid", fare_cents > 0 && delta.is_some(), format!("fare {fare_cents} cents, race stake change {delta:?}"));
+    sim.check("a fare and a race were paid", fare_cents > 0 && delta.is_some(), format!("fare {fare_cents} cents, race payout {delta:?}"));
+    // the race's payout is the result card's sum: the stake, the purse and the air time
+    let shared = sim.mode::<crate::race::Race>().ok_or_else(|| anyhow!("the race mode is off"))?.sim_shared();
+    let race_hud = shared.lock().unwrap_or_else(|e| e.into_inner()).session.hud.clone();
+    let card = race_hud.result.map(|r| r.stake_cents + r.purse_cents + r.stunt_cents);
+    sim.check("the race pays the bank its whole card (stake + purse + air time)", delta.is_some() && delta == card, format!("RaceFinished {delta:?} cents, result card {:?}", race_hud.result));
     let want = fare_cents + delta.unwrap_or(0);
-    sim.check("the bank is the fare plus the race's stake change", bank == want && delta.is_some(), format!("bank {bank} cents, fare {fare_cents} + stake {delta:?} = {want}"));
+    sim.check("the bank is the fare plus the race's payout", bank == want && delta.is_some(), format!("bank {bank} cents, fare {fare_cents} + race {delta:?} = {want}"));
     sim.render(None)?;
     let shown = sim.texts_have(&eo_progress::catalog::bank_text(bank));
     sim.check("the bank card shows it", shown, format!("looked for {:?} in {}", eo_progress::catalog::bank_text(bank), sim.texts.join(" | ")));
+    // one bank: the race's result card and the bank card show the same money
+    let race_line = format!("Bank {}", eo_progress::catalog::bank_text(bank));
+    sim.check(
+        "the race card and the bank card show one bank",
+        race_hud.bank_cents == bank && sim.texts_have(&race_line),
+        format!("race card bank {} cents, bank card {bank} cents; looked for {race_line:?} in {}", race_hud.bank_cents, sim.texts.join(" | ")),
+    );
     sim.shot("bank-after-race")?;
     // the race owns the car's assist until its end: wait it out, parked
     for _ in 0..(20.0 / DT) as usize {
@@ -2120,7 +2164,7 @@ fn progress(sim: &mut Sim) -> Result<()> {
     );
     let again = assist_now(sim);
     sim.check("after the restart the car still has the tires", again == Some((0.0, eo_progress::upgrades::TIRES_REAR_GRIP)), format!("{again:?}"));
-    sim.numbers = format!("fare {} + stake {} = bank {}; bought {} for {}; bank {} after a restart", money(fare_cents), money(delta.unwrap_or(0)), money(want), item.name, money(item.price), money(bank2));
+    sim.numbers = format!("fare {} + race {} = bank {}; bought {} for {}; bank {} after a restart", money(fare_cents), money(delta.unwrap_or(0)), money(want), item.name, money(item.price), money(bank2));
     Ok(())
 }
 

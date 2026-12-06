@@ -434,7 +434,7 @@ mod tests {
             gates.push(s);
             s += GATE_EVERY_M;
         }
-        Course { def: COURSES[0], route, start, finish, lap_length: finish - start, gates, clear: vec![] }
+        Course { def: COURSES[0], route, start, finish, lap_length: finish - start, gates, clear: vec![], grid_room: vec![] }
     }
 
     fn at(id: u32, z: f64, seq: u32) -> Sample {

@@ -759,7 +759,7 @@ mod tests {
             gates.push(s);
             s += course::GATE_EVERY_M;
         }
-        Course { def, route, start, finish, lap_length: finish - start, gates, clear: vec![] }
+        Course { def, route, start, finish, lap_length: finish - start, gates, clear: vec![], grid_room: vec![] }
     }
 
     fn session() -> Session {

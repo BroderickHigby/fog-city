@@ -104,6 +104,8 @@ pub struct Race {
     others_busy: Option<&'static str>,
     /// A refusal line on screen, and its seconds left.
     note: Option<(String, f64)>,
+    /// The modes' event log read so far (the progress mode's `Bank`).
+    cursor: u64,
 }
 
 /// A refusal line stays up this long (s).
@@ -180,6 +182,7 @@ impl Race {
             hud: Hud::default(),
             marks: Vec::with_capacity(64),
             events: Vec::with_capacity(32),
+            cursor: 0,
             honks: Vec::with_capacity(4),
             last_speed: 0.0,
             others_busy: None,
@@ -190,6 +193,11 @@ impl Race {
     /// The race state, for the Fog City simulation's checks (play/fog_sim.rs).
     pub(crate) fn sim_shared(&self) -> Arc<Mutex<Shared>> {
         self.shared.clone()
+    }
+
+    /// The built courses, for the Fog City simulation's checks.
+    pub(crate) fn sim_courses(&self) -> &[Course] {
+        &self.courses
     }
 
     fn session(course: &Course, fp: &Footprints) -> Session {
@@ -577,6 +585,11 @@ impl GameMode for Race {
                 self.note = None;
             }
         }
+        // the progress mode's bank is the one bank: the result card shows it
+        let bank = ctx.events.since(&mut self.cursor).filter_map(|e| if let ModeEvent::Bank { cents } = e { Some(*cents) } else { None }).last();
+        if let Some(cents) = bank {
+            self.shared.lock().unwrap_or_else(|e| e.into_inner()).session.hud.bank_cents = cents;
+        }
         let agents = ctx.agents.as_mut().map(|(a, v)| (&mut **a, &mut **v));
         self.after_parts(steps, ctx.player, ctx.cw, agents);
         // tell the other modes (ghosts, traffic, progress) what the race did
@@ -585,7 +598,9 @@ impl GameMode for Race {
             match e {
                 Ev::Rules(Event::Go) => ctx.events.emit(ModeEvent::RaceGo { course }),
                 Ev::Rules(Event::Finish { winner, how, delta_cents, seconds }) => {
-                    ctx.events.emit(ModeEvent::RaceFinished { course, player_won: *winner == Who::Player, seconds: *seconds, delta_cents: *delta_cents });
+                    // the bank's whole change: the stake, the purse and the air time (the card's sum)
+                    let paid = self.hud.result.map_or(*delta_cents, |r| r.stake_cents + r.purse_cents + r.stunt_cents);
+                    ctx.events.emit(ModeEvent::RaceFinished { course, player_won: *winner == Who::Player, seconds: *seconds, delta_cents: paid });
                     if *how == How::Line {
                         ctx.events.emit(ModeEvent::RaceLine { course, seconds: *seconds });
                     }
@@ -775,7 +790,7 @@ fn draw_hud(out: &mut Overlay, view: &OverlayView, hud: &Hud, marks: &[(Mark, Ve
             let color = if *label == "Stake" && r.stake_cents < 0 { RED } else { INK };
             text(out, x + cw - 24.0 * u, ry, value.clone(), 16.0 * u, Font::Mono, Align::Right, color);
         }
-        text(out, w / 2.0, y + ch - 10.0 * u, format!("Bank {}  \u{b7}  H: rematch", money(hud.bank_cents)), 14.0 * u, Font::Sans, Align::Center, DIM);
+        text(out, w / 2.0, y + ch - 10.0 * u, format!("Bank {}  \u{b7}  H: rematch", eo_progress::catalog::bank_text(hud.bank_cents)), 14.0 * u, Font::Sans, Align::Center, DIM);
     }
 }
 

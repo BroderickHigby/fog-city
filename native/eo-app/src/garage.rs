@@ -2,8 +2,10 @@
 //! between drives, the garage, upgrades, horns and the daily run. The rules
 //! are the pure crate eo-progress; this file is the mode.
 //!
-//!  - The bank: every `FarePaid` and every `RaceFinished` stake change from the
-//!    modes' event log, saved in the profile under "progress". It can go below
+//!  - The bank: every `FarePaid` and every `RaceFinished` payout (stake, purse
+//!    and air time) from the modes' event log, saved in the profile under
+//!    "progress". It is the one bank: each change goes out as `ModeEvent::Bank`
+//!    and the race's result card shows it. It can go below
 //!    zero ("$1,000 down"). A small card on the right shows it.
 //!  - The garage: B while parked in the car opens a menu of upgrades and horns
 //!    (1-9 and 0, or the arrows and Enter, buy or choose; B or Esc closes).
@@ -77,6 +79,8 @@ pub struct Garage {
     /// The card's lines, rebuilt when something changes.
     lines: [String; 3],
     stale: bool,
+    /// The bank last sent to the other modes as `ModeEvent::Bank`.
+    told: Option<i64>,
 }
 
 fn now_ms() -> i64 {
@@ -110,6 +114,7 @@ impl Garage {
             horn_playing: Vec::with_capacity(8),
             lines: Default::default(),
             stale: true,
+            told: None,
         }
     }
 
@@ -384,6 +389,11 @@ impl GameMode for Garage {
         }
         if changed {
             self.save(ctx);
+        }
+        // this bank is the one bank: the race's card shows what is sent here
+        if self.told != Some(self.p.bank_cents) {
+            self.told = Some(self.p.bank_cents);
+            ctx.events.emit(ModeEvent::Bank { cents: self.p.bank_cents });
         }
         let speed = match ctx.player.mode {
             Mode::Driving(i) => ctx.player.vehicles.get(i).map(|v| v.forward_speed(ctx.cw)),

@@ -145,6 +145,9 @@ pub struct Course {
     /// Each sample of the line where a car on the race lane stands on the
     /// carriageway (`fit::clear_samples`); empty: every sample (no surface known).
     pub clear: Vec<bool>,
+    /// Each grid row's carriageway (`fit::room_at`): its left and right
+    /// edges, metres right of the line; empty: the route's width (no surface known).
+    pub grid_room: Vec<[f64; 2]>,
 }
 
 impl Course {
@@ -208,7 +211,8 @@ impl Course {
             s += GATE_EVERY_M;
         }
         let clear = road.map(|road| crate::fit::clear_samples(&route, road)).unwrap_or_default();
-        Ok(Course { def: *def, route, start, finish, lap_length, gates, clear })
+        let grid_room = road.map(|road| crate::field::grid_rooms(&route, start, road)).unwrap_or_default();
+        Ok(Course { def: *def, route, start, finish, lap_length, gates, clear, grid_room })
     }
 
     /// Racing metres from the line to the finish.
@@ -409,7 +413,7 @@ mod tests {
             gates.push(s);
             s += GATE_EVERY_M;
         }
-        Course { def, route, start: 20.0, finish, lap_length: finish - 20.0, gates, clear: vec![] }
+        Course { def, route, start: 20.0, finish, lap_length: finish - 20.0, gates, clear: vec![], grid_room: vec![] }
     }
 
     fn near(s: f64) -> Near {
