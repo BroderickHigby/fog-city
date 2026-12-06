@@ -347,6 +347,33 @@ impl Quay<'_> {
         }
         best
     }
+
+    /// The quay apron's paving over (x, z), when (x, z) is in the apron's band:
+    /// the plane waterfront.rs lays from the crest at each edge's ends
+    /// (`build_meshes_with`), which stands over the walk `walk_y` gives.
+    pub fn paving_y(&self, x: f64, z: f64) -> Option<f64> {
+        let band = self.coping_land + self.apron_w;
+        let mut best: Option<f64> = None;
+        for &(a, b, n) in &self.edges {
+            let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+            let l2 = dx * dx + dz * dz;
+            if l2 < 1e-9 {
+                continue;
+            }
+            let t = ((x - a[0]) * dx + (z - a[1]) * dz) / l2;
+            if !(-0.02..=1.02).contains(&t) {
+                continue;
+            }
+            let d = (x - a[0]) * n[0] + (z - a[1]) * n[1];
+            if d < -0.1 || d > band + 0.05 {
+                continue;
+            }
+            let (ya, yb) = ((self.crest_at)(a[0], a[1]), (self.crest_at)(b[0], b[1]));
+            let y = ya + (yb - ya) * t.clamp(0.0, 1.0);
+            best = Some(best.map_or(y, |b: f64| b.max(y)));
+        }
+        best
+    }
 }
 
 /// The quay wall edges on Marina Green's span, from the shore press's edges.
@@ -387,16 +414,50 @@ pub fn build(ground: &dyn Fn(f64, f64) -> f64, quay: &Quay, ca: Option<&eo_data:
         let g = ground(x, z);
         quay.walk_y(ground, x, z).map_or(g, |w| w.max(g))
     };
+    // (`--no-promenade-detail` off) the walk the apron's paving shows: its plane where it lies, so the
+    // grass strips, the seat wall and the benches stand on what is drawn (marina_promenade.rs)
+    let detail = crate::marina_promenade::enabled();
+    let paved_y = |x: f64, z: f64| -> f64 {
+        let s = surface_y(x, z);
+        if detail { quay.paving_y(x, z).map_or(s, |p| p.max(s)) } else { s }
+    };
+    let mut asphalt = MeshArrays::new("marina-green:promenade:asphalt");
+    let mut header = MeshArrays::new("marina-green:promenade-header");
+    let mut stone = MeshArrays::new("marina-green:coping:granite");
 
     lay_lawn(&mut turf, &mut soil, ground);
     lay_north_walk(&mut walk, &mut walk_faces, &surface_y);
-    lay_grass_strips(&mut turf, &surface_y);
+    lay_grass_strips(&mut turf, &paved_y);
+    if detail {
+        let runs: Vec<crate::marina_promenade::Run> = quay
+            .edges
+            .iter()
+            .map(|&(a, b, n)| {
+                let o = quay.coping_land + PARAPET_T_M;
+                crate::marina_promenade::Run { a: [a[0] + n[0] * o, a[1] + n[1] * o], b: [b[0] + n[0] * o, b[1] + n[1] * o], n }
+            })
+            .collect();
+        let strips: Vec<Vec<[f64; 2]>> = GRASS_STRIPS.iter().map(|r| plan_ring(r)).collect();
+        // the header's top width: the standard curb's (6 in), else none
+        let header_w = ca.and_then(|c| c.metric("curb-height-sf-standard").ok());
+        let w = crate::marina_promenade::build(&runs, &strips, quay.apron_w - PARAPET_T_M, header_w.unwrap_or(0.0), &paved_y);
+        if !w.widths.is_empty() {
+            let mut ws = w.widths.clone();
+            ws.sort_by(f64::total_cmp);
+            eprintln!("[promenade-detail] the walk's width: median {:.1} m, min {:.1} m ({} stations)", ws[ws.len() / 2], ws[0], ws.len());
+        }
+        asphalt = w.asphalt;
+        if header_w.is_some() {
+            header = w.header;
+        }
+        walk_faces.extend(w.walk_faces);
+    }
     if let Some(ca) = ca {
-        match build_seawall(&mut wall, &mut rail, quay, &surface_y, ca) {
+        match build_seawall(&mut wall, if detail { None } else { Some(&mut rail) }, if detail { Some(&mut stone) } else { None }, quay, &paved_y, ca) {
             Ok(()) => {}
             Err(e) => eprintln!("marina green: seawall guard not built ({e:#})"),
         }
-        if let Err(e) = build_benches(&mut wood, &mut iron, quay, &surface_y) {
+        if let Err(e) = build_benches(&mut wood, &mut iron, quay, &paved_y) {
             eprintln!("marina green: benches not built ({e:#})");
         }
         if let Err(e) = build_lamps(&mut lamp, &mut lens, &mut lights, &surface_y, ca) {
@@ -419,6 +480,10 @@ pub fn build(ground: &dyn Fn(f64, f64) -> f64, quay: &Quay, ca: Option<&eo_data:
     push(false, true, plain_material(0.9, 0.0, "sidewalk"), walk);
     // the parapet (`seawall` -> the shared cast-concrete scan)
     push(true, false, Material { surface: Some("seawall".into()), ..plain_material(0.88, 0.0, "facade-masonry") }, wall);
+    // (promenade detail) the walk's asphalt (`:asphalt` -> the shared clean_asphalt scan), the header and the stone coping (`:granite`)
+    push(false, false, plain_material(0.92, 0.0, "sidewalk"), asphalt);
+    push(true, false, plain_material(0.9, 0.0, "facade-masonry"), header);
+    push(true, false, plain_material(0.88, 0.0, "facade-masonry"), stone);
     // the galvanised guard, the bench frames and the lamp standards: painted or galvanised steel
     push(true, false, plain_material(0.42, 0.55, "painted-metal"), rail);
     push(true, false, plain_material(0.84, 0.0, "facade-masonry"), wood);
@@ -638,7 +703,9 @@ fn slab(m: &mut MeshArrays, a: [f64; 2], b: [f64; 2], w: f64, y0: f64, y1: f64, 
     m.box_((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, y0, y1, l * 0.5, w * 0.5, yaw, c, ALL);
 }
 
-fn build_seawall(wall: &mut MeshArrays, rail: &mut MeshArrays, quay: &Quay, walk_at: &dyn Fn(f64, f64) -> f64, ca: &eo_data::CaStandards) -> anyhow::Result<()> {
+/// The seat wall; its cap as cast concrete, or (`stone`, promenade detail) as cut stone blocks;
+/// the pipe guard on it when `rail` is given.
+fn build_seawall(wall: &mut MeshArrays, mut rail: Option<&mut MeshArrays>, mut stone: Option<&mut MeshArrays>, quay: &Quay, walk_at: &dyn Fn(f64, f64) -> f64, ca: &eo_data::CaStandards) -> anyhow::Result<()> {
     use crate::waterfront as wf;
     let seat = SEAT_H_M;
     let rail_d = ca.metric_range("public-stair-circular-handrail", "diameter").map(|r| 0.5 * (r[0] + r[1]))?;
@@ -668,9 +735,28 @@ fn build_seawall(wall: &mut MeshArrays, rail: &mut MeshArrays, quay: &Quay, walk
             // the parapet, its cap a shade lighter and a little proud; overlap the next piece by a centimetre
             let ext = [(p1[0] - p0[0]) * 0.01 / ((p1[0] - p0[0]).hypot(p1[1] - p0[1]).max(1e-6)), (p1[1] - p0[1]) * 0.01 / ((p1[0] - p0[0]).hypot(p1[1] - p0[1]).max(1e-6))];
             let (q0, q1) = ([p0[0] - ext[0], p0[1] - ext[1]], [p1[0] + ext[0], p1[1] + ext[1]]);
-            slab(wall, q0, q1, PARAPET_T_M, foot - 0.3, y + seat - 0.05, concrete);
-            slab(wall, q0, q1, PARAPET_T_M + 0.06, y + seat - 0.05, y + seat, cap);
+            match stone.as_deref_mut() {
+                None => {
+                    slab(wall, q0, q1, PARAPET_T_M, foot - 0.3, y + seat - 0.05, concrete);
+                    slab(wall, q0, q1, PARAPET_T_M + 0.06, y + seat - 0.05, y + seat, cap);
+                }
+                Some(st) => {
+                    // the wall in cast concrete to under the coping, the coping in cut blocks with joints
+                    slab(wall, q0, q1, PARAPET_T_M, foot - 0.3, y + seat - 0.12, concrete);
+                    let pl = (q1[0] - q0[0]).hypot(q1[1] - q0[1]);
+                    let dir = [(q1[0] - q0[0]) / pl, (q1[1] - q0[1]) / pl];
+                    let salt = (m[0] * 7.0).round().abs() as u64 ^ ((m[1] * 13.0).round().abs() as u64) << 20;
+                    for (bi, (s0, s1)) in crate::marina_promenade::coping_blocks(pl, salt).into_iter().enumerate() {
+                        let h = crate::marina_promenade::hash(bi as i64, salt ^ 0xB10C);
+                        let tone = shade(srgb_hex(crate::marina_promenade::STONE_SRGB), 0.88 + 0.2 * h);
+                        let lift = (h - 0.5) * 0.012;
+                        let (b0, b1) = ([q0[0] + dir[0] * s0, q0[1] + dir[1] * s0], [q0[0] + dir[0] * s1, q0[1] + dir[1] * s1]);
+                        slab(st, b0, b1, PARAPET_T_M + 0.08, y + seat - 0.12, y + seat + lift, tone);
+                    }
+                }
+            }
         }
+        let Some(rail) = rail.as_deref_mut() else { continue };
         // the guard: posts on the parapet, a top rail at the guard height and a mid rail
         let posts = (len / wf::PIER_GUARD_POST_PITCH_M).ceil().max(1.0) as usize;
         let walk = |p: [f64; 2]| walk_at(p[0] + n[0] * (PARAPET_T_M * 0.5 + 0.15), p[1] + n[1] * (PARAPET_T_M * 0.5 + 0.15));
@@ -837,6 +923,7 @@ mod tests {
         let paths = eo_data::DataPaths::discover().unwrap();
         let ca = eo_data::CaStandards::load(&paths).unwrap();
         set_enabled(true);
+        crate::marina_promenade::set_enabled(false);
         let q = quay_for(&crest);
         let mg = build(&ground, &q, Some(&ca));
         let turf = mg.structures.iter().find(|s| s.name == "marina-green:park").expect("turf");
@@ -863,6 +950,47 @@ mod tests {
         set_enabled(false);
         let off = build(&ground, &q, Some(&ca));
         assert!(off.structures.is_empty() && off.lights.is_empty() && off.triangles == 0);
+        clear_override();
+        crate::marina_promenade::clear_override();
+    }
+
+    #[test]
+    fn promenade_detail_lays_asphalt_and_drops_the_guard() {
+        let _g = LOCK.lock().unwrap();
+        // the apron's paving plane stands over the ground (the shore press sinks the ground under it)
+        let ground = |_: f64, _: f64| 3.0;
+        let crest = |_: f64, _: f64| 3.37;
+        let paths = eo_data::DataPaths::discover().unwrap();
+        let ca = eo_data::CaStandards::load(&paths).unwrap();
+        set_enabled(true);
+        let q = quay_for(&crest);
+        let names = |mg: &MarinaGreen| mg.structures.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
+        crate::marina_promenade::set_enabled(false);
+        let before = build(&ground, &q, Some(&ca));
+        crate::marina_promenade::set_enabled(true);
+        let after = build(&ground, &q, Some(&ca));
+        let (nb, na) = (names(&before), names(&after));
+        assert!(nb.iter().any(|n| n == "marina-green:guard") && !nb.iter().any(|n| n.contains("promenade")), "{nb:?}");
+        assert!(!na.iter().any(|n| n == "marina-green:guard"), "no pipe guard on the seat wall: {na:?}");
+        for key in ["marina-green:promenade:asphalt", "marina-green:promenade-header", "marina-green:coping:granite"] {
+            assert!(na.iter().any(|n| n == key), "{key} built");
+        }
+        // the asphalt takes the shared asphalt tag, not the footway layer and its panel grid
+        let asphalt = after.structures.iter().find(|s| s.name == "marina-green:promenade:asphalt").unwrap();
+        assert!(asphalt.name.ends_with(":asphalt") && !asphalt.footway);
+        // it lies on the apron's plane, not the sunken ground
+        assert!(asphalt.mesh.positions.chunks_exact(3).all(|v| v[1] as f64 >= 3.37));
+        // the seat wall's coping is a seat over the asphalt
+        let coping = after.structures.iter().find(|s| s.name == "marina-green:coping:granite").unwrap();
+        let top = coping.mesh.positions.chunks_exact(3).map(|v| v[1] as f64).fold(f64::MIN, f64::max);
+        assert!((top - 3.37 - SEAT_H_M).abs() < 0.02, "coping top {top}");
+        // the grass strips sit on the plane too, so the apron does not cover them
+        let turf = after.structures.iter().find(|s| s.name == "marina-green:park").unwrap();
+        assert!(turf.mesh.positions.chunks_exact(3).any(|v| v[1] as f64 > 3.37));
+        assert!(after.walk_faces.len() > before.walk_faces.len());
+        crate::marina_promenade::set_enabled(false);
+        assert!(!crate::marina_promenade::enabled());
+        crate::marina_promenade::clear_override();
         clear_override();
     }
 
