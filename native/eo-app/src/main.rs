@@ -1181,6 +1181,10 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--supermarket" | "--no-supermarket" => a.supermarket = s == "--supermarket",
             // (`--audio-cues`; off by default) the procedural sound cues (audio.rs).
             "--audio-cues" | "--no-audio-cues" => a.audio_cues = s == "--audio-cues",
+            // Universal soft NPC ground contact shadows (default on across all tiers; `--no-people-contact` restores prior output).
+            // 13-capsule + local-lamp shadow pass (default on `high`/`hyper`/`--crowd`; `--no-people-capsules` falls back to soft contact).
+            // Resolved from `raw` + `a.quality` via `people_ground_switches_from_args` below.
+            "--people-contact" | "--no-people-contact" | "--people-capsules" | "--no-people-capsules" => {}
             // canonical group 22: crowds & pedestrian detail (`--crowd` / `--no-crowd`)
             "--crowd" | "--no-crowd" => {
                 let on = s == "--crowd";
@@ -1193,7 +1197,6 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
                 eo_agents::feed::set_personal_space(on);
                 eo_render::agents::set_people_shading(on);
                 eo_render::agents::set_people_bounce(on);
-                eo_render::agents::set_people_capsules(on);
                 eo_render::agents::set_people_lamps(on);
                 eo_agents::motion::set_steady_heads(on);
                 eo_agents::motion::set_more_idles(on);
@@ -1382,6 +1385,8 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --landmark-access    Walkable landmark decks, towers & lifts\n\
   Life & Camera:\n\
     --crowd              Place-and-hour crowds, social groups, crosswalks, shading, capsules & idles\n\
+    --people-contact     Universal soft NPC ground contact shadows (on by default across all tiers; --no-people-contact: off)\n\
+    --people-capsules    Full 13-capsule + local-lamp NPC ground shadows (on in high/hyper/--crowd; --no-people-capsules: soft contact)\n\
     --npc-life           Resident NPCs: daily routines, own cars & kerb stalls, chats & conflicts, handheld props, leashed dogs (off in all presets)\n\
     --no-npc-dogs        With --npc-life: the residents' dogs as the old box dog, no leash (the skinned bulldog by default)\n\
     --pigeons            Rock-pigeon flocks at piers, stations, plazas, food streets and park lawns; they flush when you walk up (off in all presets)\n\
@@ -1484,7 +1489,39 @@ Display, world, capture, streaming & hardware:\n\
     eo_render::tree_impostors::set_shadows(a.props2.tree_impostor_shadow);
     // (`--npc-fade`) smooth screen-space dither fade for live NPC spawns & building portal transitions
     eo_render::agents::set_npc_fade(npc_fade.unwrap_or(a.npc.any()));
+    // (`--people-contact`, `--people-capsules`) universal NPC soft contact shadows default ON
+    // across all tiers (`--no-people-contact` restores prior output cleanly); full 13-capsule
+    // shadows on `high`/`hyper`/`--crowd` (`--no-people-capsules` falls back to soft contact).
+    let (people_contact_on, people_capsules_on) = people_ground_switches_from_args(raw, a.quality);
+    eo_render::agents::set_people_contact(people_contact_on);
+    eo_render::agents::set_people_capsules(people_capsules_on);
     Ok(a)
+}
+
+/// Pure resolver for `--people-contact` / `--people-capsules` (and `--crowd` / `--no-crowd`)
+/// given the resolved quality tier. Returns `(people_contact, people_capsules)`.
+fn people_ground_switches_from_args(raw: &[String], quality: quality::Quality) -> (bool, bool) {
+    enum Capsules { Auto, Crowd(bool), Explicit(bool) }
+    let mut contact: Option<bool> = None;
+    let mut capsules = Capsules::Auto;
+    for s in raw {
+        match s.as_str() {
+            "--people-contact" => contact = Some(true),
+            "--no-people-contact" => contact = Some(false),
+            "--people-capsules" => capsules = Capsules::Explicit(true),
+            "--no-people-capsules" => capsules = Capsules::Explicit(false),
+            "--crowd" => capsules = Capsules::Crowd(true),
+            "--no-crowd" => capsules = Capsules::Crowd(false),
+            _ => {}
+        }
+    }
+    let contact_on = contact.unwrap_or(true);
+    let capsules_on = match capsules {
+        Capsules::Explicit(v) => v,
+        Capsules::Crowd(v) => contact_on && v,
+        Capsules::Auto => contact_on && matches!(quality, quality::Quality::High | quality::Quality::Hyper),
+    };
+    (contact_on, capsules_on)
 }
 
 /// `--street-pbr`: the street's physically based surface pass (eo-render
@@ -3378,5 +3415,36 @@ mod tests {
             assert!(super::parse_args_from(&raw(&["--quality", "hyper", flag])).is_ok(), "--quality hyper refuses {flag}");
         }
         assert!(!eo_landmarks::features::subway() && !eo_landmarks::features::subway_art(), "parsing leaves process defaults untouched");
+    }
+
+    /// Universal NPC soft contact shadows default ON across all tiers (`--no-people-contact`
+    /// restores prior off output cleanly), while `--people-capsules` activates on
+    /// `high`/`hyper`/`--crowd` (`--no-people-capsules` falls back to soft contact).
+    #[test]
+    fn people_contact_defaults_on_across_tiers_with_kill_switch_and_capsules_on_high() {
+        let raw = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let resolve = |a: &[&str]| {
+            let r = raw(a);
+            let parsed = super::parse_args_from(&r).unwrap();
+            super::people_ground_switches_from_args(&r, parsed.quality)
+        };
+
+        assert_eq!(resolve(&[]), (true, false), "medium default: soft contact ON, capsules OFF");
+        assert_eq!(resolve(&["--quality", "low"]), (true, false), "low tier: soft contact ON");
+        assert_eq!(resolve(&["--no-people-contact"]), (false, false), "kill switch restores off");
+        assert_eq!(resolve(&["--no-people-contact", "--people-contact"]), (true, false), "last switch wins");
+        assert_eq!(resolve(&["--quality", "high"]), (true, true), "high tier: capsules ON");
+        assert_eq!(resolve(&["--quality", "hyper"]), (true, true), "hyper tier: capsules ON");
+        assert_eq!(resolve(&["--quality", "high", "--no-people-capsules"]), (true, false), "high + --no-people-capsules falls back to soft contact");
+        assert_eq!(resolve(&["--quality", "high", "--no-people-contact"]), (false, false), "high + --no-people-contact disables ground shadows");
+        assert_eq!(resolve(&["--quality", "high", "--no-people-contact", "--people-contact"]), (true, true), "re-enabling contact on high restores capsules");
+        assert_eq!(resolve(&["--crowd"]), (true, true), "--crowd enables capsules");
+        assert_eq!(resolve(&["--crowd", "--no-people-capsules"]), (true, false), "--crowd + --no-people-capsules keeps soft contact");
+        assert_eq!(resolve(&["--crowd", "--no-people-contact"]), (false, false), "--crowd + --no-people-contact disables ground shadows");
+        assert_eq!(resolve(&["--no-crowd"]), (true, false), "--no-crowd disables capsules, keeps default soft contact");
+        assert_eq!(resolve(&["--no-people-contact", "--people-capsules"]), (false, true), "explicit --people-capsules honored");
+
+        // Restore process default (`medium`).
+        let _ = super::parse_args_from(&raw(&[])).unwrap();
     }
 }

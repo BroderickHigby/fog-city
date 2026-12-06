@@ -59,9 +59,11 @@ const PK_JOINTS: array<u32, 13> = array<u32, 13>(49u, 53u, 48u, 52u, 47u, 51u, 0
 // faded out over the last `PK_LAMP_FADE_M`.
 const PK_SKY_REACH_M: f32 = 1.3;
 const PK_SKY_FADE_M: f32 = 0.8;
-const PK_LAMP_REACH_M: f32 = 3.2;
-const PK_LAMP_FADE_M: f32 = 0.8;
+const PK_INT_REACH_M: f32 = 1.6;
+const PK_LAMP_REACH_M: f32 = 2.6;
+const PK_LAMP_FADE_M: f32 = 0.7;
 const PK_REACH_M: f32 = 90.0;
+const PK_FADE_SPAN_M: f32 = 10.0;
 const PK_LIFT_M: f32 = 0.03;
 // The capsules' ends packed to the vertex stage's flat outputs: x and z in
 // 11 bits over +-PK_BOX_M round the feet (1.3 mm), y in 10 bits from
@@ -125,6 +127,16 @@ fn pk_unpack(w: u32, o: vec3<f32>) -> vec3<f32> {
     return o + q * vec3<f32>(2.0 * PK_BOX_M, PK_BOX_H, 2.0 * PK_BOX_M);
 }
 
+fn pk_in_frustum(center: vec3<f32>, radius: f32) -> bool {
+    for (var p = 0u; p < 6u; p = p + 1u) {
+        let pl = ag.planes[p];
+        if (dot(pl.xyz, center) + pl.w < -radius) {
+            return false;
+        }
+    }
+    return true;
+}
+
 @vertex
 fn agent_contact_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> PkOut {
     var out: PkOut;
@@ -134,7 +146,15 @@ fn agent_contact_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii:
     }
     let a = ag_agents[ii];
     let m = ag_models[a.model];
-    if (m.model_class != AG_PERSON || m.pad.y < PK_PARTS || distance(a.pos, frame.cam_pos.xyz) > PK_REACH_M) {
+    let dist = distance(a.pos, frame.cam_pos.xyz);
+    if (m.model_class != AG_PERSON || m.pad.y < PK_PARTS || a.scale <= 0.0 || a.clip == AG_CABIN_CLIP || a.clip == AG_RIDING_CLIP || dist >= PK_REACH_M) {
+        return out;
+    }
+    let lamps = sky_on(skyu.flags.x, SKY_LIGHTS) && skyu.lights.x > 0u;
+    let outdoor_night = skyu.night.x > 0.05 || skyu.night.z > 0.05;
+    let half = select(PK_SKY_REACH_M, select(PK_INT_REACH_M, PK_LAMP_REACH_M, outdoor_night), lamps);
+    // Frustum cull before skinning 13 limb capsules.
+    if (!pk_in_frustum(vec3<f32>(a.pos.x, a.pos.y + 0.1, a.pos.z), half * 1.5 + 0.5)) {
         return out;
     }
     var ends: array<vec3<f32>, 26>;
@@ -158,10 +178,17 @@ fn agent_contact_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii:
     for (var k = 0u; k < 2u * PK_PARTS; k = k + 1u) {
         w[k] = pk_pack(ends[k], o);
     }
-    let lamps = sky_on(skyu.flags.x, SKY_LIGHTS) && skyu.lights.x > 0u;
-    let half = select(PK_SKY_REACH_M, PK_LAMP_REACH_M, lamps);
+    let eye = frame.cam_pos.xyz;
+    var q_center = c;
+    let eye_h = eye.y - a.pos.y;
+    if (eye_h > PK_LIFT_M + 0.05) {
+        let shift = (eye.xz - c) * (PK_LIFT_M / eye_h);
+        let sl = length(shift);
+        let max_shift = half * 0.65;
+        q_center = c + select(shift, shift * (max_shift / sl), sl > max_shift);
+    }
     var corner = array<vec2<f32>, 6>(vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, -1.0), vec2<f32>(1.0, 1.0), vec2<f32>(-1.0, -1.0), vec2<f32>(1.0, 1.0), vec2<f32>(-1.0, 1.0));
-    let xz = c + corner[vi % 6u] * half;
+    let xz = q_center + corner[vi % 6u] * half;
     let p = vec3<f32>(xz.x, a.pos.y + PK_LIFT_M, xz.y);
     out.clip = frame.view_proj * vec4<f32>(p, 1.0);
     out.world = vec4<f32>(p, a.pos.y);
@@ -290,25 +317,27 @@ fn pk_factor(in: PkOut) -> f32 {
     var g = vec3<f32>(in.world.x, in.world.w, in.world.z);
     let drop = eye.y - in.world.y;
     if (drop > 1e-3 && eye.y > in.world.w) {
-        g = eye + (in.world.xyz - eye) * ((eye.y - in.world.w) / drop);
+        let t = min((eye.y - in.world.w) / drop, 2.5);
+        g = eye + (in.world.xyz - eye) * t;
     }
     // the maps (lamps, the key) read at that point lifted as the quad is
     let lifted = g + up * PK_LIFT_M;
     let off = g.xz - in.body.xz;
     let reach = max(abs(off.x), abs(off.y));
+    let rd = length(off);
+    if (reach >= in.body.w) {
+        return 1.0;
+    }
     pk_decode(in);
     // the sky's share
     var sky_vis = 1.0;
-    let rd = length(off);
     if (rd < PK_SKY_REACH_M) {
         for (var k = 0u; k < PK_PARTS; k = k + 1u) {
             sky_vis = sky_vis * (1.0 - pk_sky(g, pk_a[k].xyz, pk_b[k], pk_a[k].w));
         }
         sky_vis = 1.0 - (1.0 - sky_vis) * (1.0 - smoothstep(PK_SKY_FADE_M, PK_SKY_REACH_M, rd));
     }
-    let env_i = look.ambient.w * look.env_class.w;
-    let e_amb = lk_luma(look.hemi_sky.xyz + look.ambient.xyz + lk_sh(up) * env_i);
-    var lost = e_amb * (1.0 - sky_vis);
+    var lamp_lost = 0.0;
     var e_lamps = 0.0;
     // the lamps: the point's light cluster (as sky_local_lights_ao finds it)
     let fade = 1.0 - smoothstep(in.body.w - PK_LAMP_FADE_M, in.body.w, reach);
@@ -341,7 +370,7 @@ fn pk_factor(in: PkOut) -> f32 {
                             if (mapped) {
                                 e = e * ls_light_visibility(u32(li.pad) - 1u, lifted, up);
                             }
-                            lost = lost + e * (1.0 - vis) * fade;
+                            lamp_lost = lamp_lost + e * (1.0 - vis) * fade;
                         }
                     }
                 }
@@ -349,16 +378,50 @@ fn pk_factor(in: PkOut) -> f32 {
             }
         }
     }
+    var iv_weight = 0.0;
+    var iv_seal_sun = 0.0;
+    var iv_seal_sky = 0.0;
+    var iv_amb_floor = vec4<f32>(0.0);
+    var iv_haze = vec4<f32>(0.0);
+    var iv_flags = 0u;
+// sf:INTERIOR_VOLUMES+
+    if (SF_INTERIOR_VOLUMES) {
+        let iv = iv_eval(g);
+        iv_weight = iv.weight;
+        iv_seal_sun = iv.seal_sun;
+        iv_seal_sky = iv.seal_sky;
+        iv_amb_floor = iv.ambient_floor;
+        iv_haze = iv.haze_params;
+        iv_flags = iv.flags;
+    }
+// sf:end
+    let env_i = look.ambient.w * look.env_class.w;
+    var e_amb = lk_luma(look.hemi_sky.xyz + look.ambient.xyz + lk_sh(up) * env_i);
+    if (iv_seal_sky > 0.0) {
+        let iv_base = select(max(e_amb * 0.18, 0.030 / max(look.key.w, 0.25)), iv_amb_floor.w, iv_amb_floor.w > 0.0);
+        let iv_tint_l = select(1.0, lk_luma(iv_amb_floor.rgb), any(iv_amb_floor.rgb > vec3<f32>(1e-4)));
+        let e_iv_amb = iv_base * iv_tint_l * 1.08 + 0.25 * e_lamps;
+        e_amb = mix(e_amb, e_iv_amb, iv_seal_sky);
+    }
+    let lost = e_amb * (1.0 - sky_vis) + lamp_lost;
     if (lost <= 0.0) {
         return 1.0;
     }
     var e_key = 0.0;
-    if (look.key_dir.y > 0.0) {
-        e_key = lk_luma(look.key.xyz) * look.key_dir.y * lk_shadow(lifted, up) * sky_cloud_transmittance(g);
+    if (look.key_dir.y > 0.0 && iv_seal_sun < 0.999) {
+        e_key = lk_luma(look.key.xyz) * look.key_dir.y * lk_shadow(lifted, up) * sky_cloud_transmittance(g) * (1.0 - iv_seal_sun);
     }
     let vd = dot(g - look.cam_pos.xyz, look.cam_fwd.xyz);
-    let fog = lk_smooth(look.fog.x, look.fog.y, vd);
-    return 1.0 - clamp(lost / max(e_amb + e_key + e_lamps, 1e-6), 0.0, 1.0) * (1.0 - fog);
+    var fog = lk_smooth(look.fog.x, look.fog.y, vd) * (1.0 - iv_weight);
+// sf:INTERIOR_VOLUMES+
+    if (SF_INTERIOR_VOLUMES && iv_weight > 0.0 && (iv_flags & IV_DEPTH_HAZE) != 0u && iv_haze.w > 0.0) {
+        fog = clamp(fog + (1.0 - exp(-max(vd, 0.0) * iv_haze.w)) * iv_weight, 0.0, 1.0);
+    }
+// sf:end
+    let dist_fade = 1.0 - smoothstep(max(PK_REACH_M - PK_FADE_SPAN_M, 0.0), PK_REACH_M, distance(g, eye));
+    let max_dark = mix(1.0, 0.80, iv_weight);
+    let dark = min(clamp(lost / max(e_amb + e_key + e_lamps, 1e-6), 0.0, 1.0), max_dark);
+    return 1.0 - dark * dist_fade * (1.0 - fog);
 }
 
 @fragment

@@ -1566,9 +1566,13 @@ impl AgentRuntime {
                         }
                     };
                     footprints_slot.set(report);
+                    // Attach ground shadow anchors unconditionally at library load so EVERY
+                    // NPC (Embarcadero SubwayLife extra_people, Golden Gate Bridge corridor
+                    // walkers, Bay Market shoppers, and city pedestrians) carries grounded
+                    // soft contact anchors (or full 13-capsule anchors under `--people-capsules`).
                     if eo_render::agents::people_capsules() {
                         eo_agents::people::add_capsule_anchors(&mut lib);
-                    } else if eo_render::agents::people_contact() {
+                    } else {
                         eo_agents::people::add_contact_anchors(&mut lib);
                     }
                     let issue = test_character.as_ref().and_then(|selection| {
@@ -4021,5 +4025,68 @@ mod tests {
             .filter(|s| zones.iter().any(|z| z.contains_with_margin(s.pos.x, s.pos.z, 0.0)))
             .count();
         assert!(stair_commuters_in_well > 0, "SubwayLife must keep intentional stairwell commuters untouched");
+    }
+
+    /// Universal NPC soft contact anchors attach cleanly to every `CLASS_PERSON` model
+    /// referenced by Embarcadero `SubwayLife` `extra_people` (standing, walking, bench-sitting,
+    /// wall-leaning, station agents) and Golden Gate Bridge east-walk corridor walkers.
+    #[test]
+    fn subway_extra_people_and_corridor_walkers_resolve_contact_anchors() {
+        use eo_agents::{AgentVertex, CLASS_PERSON, GpuMesh, GpuModel, NO_MESH};
+        use eo_sim::output::{CorridorInstance, KIND_WALKER_BASE};
+
+        let mut lib = Library::default();
+        lib.meta.clip_frames = [2, 2, 2, 2];
+        lib.meta.clip_base = [0, 2, 4, 6];
+        let joints: &[(u8, [f32; 3])] = &[
+            (49, [-0.10, 0.04, -0.06]), (49, [-0.10, 0.04, 0.10]),
+            (53, [0.10, 0.04, -0.06]),  (53, [0.10, 0.04, 0.10]),
+            (48, [-0.10, 0.35, 0.0]),   (52, [0.10, 0.35, 0.0]),
+            (47, [-0.10, 0.72, 0.0]),   (51, [0.10, 0.72, 0.0]),
+            (0,  [0.0, 0.96, 0.0]),
+        ];
+        for (i, &(j, pos)) in joints.iter().enumerate() {
+            lib.vertices.push(AgentVertex { pos, joints: [j, 0, 0, 0], weights: [255, 0, 0, 0], ..Default::default() });
+            lib.indices.push(i as u32);
+        }
+        lib.meshes.push(GpuMesh { first_index: 0, index_count: joints.len() as u32, base_vertex: 0, ..Default::default() });
+        lib.models.push(GpuModel { class: CLASS_PERSON, meshes: [0, 0, NO_MESH, NO_MESH], radius: 0.9, ..Default::default() });
+        lib.meta.people_models.push(0);
+        lib.meta.family_heights.push(1.72);
+        eo_agents::people::add_contact_anchors(&mut lib);
+
+        // 1. Embarcadero SubwayLife extra_people commuters & station agents.
+        let roster = crate::subway_life::build_embarcadero_roster(&|_, _| 2.5).expect("Embarcadero roster");
+        let mut extra = Vec::new();
+        roster.emit_agents(&lib, 12.5, &mut extra);
+        let extra_people_n = extra.iter().filter(|a| lib.models.get(a.model as usize).is_some_and(|m| m.class == CLASS_PERSON)).count();
+        assert!(extra_people_n >= 20, "expected Embarcadero commuters + station agents, got {extra_people_n}");
+        for a in &extra {
+            let m = lib.models[a.model as usize];
+            if m.class == CLASS_PERSON {
+                assert_eq!(m.pad[1] as usize, eo_agents::people::CONTACT_JOINTS.len(), "SubwayLife commuter missing contact anchors");
+                assert!((m.pad[0] as usize + m.pad[1] as usize) <= lib.bones.len());
+            }
+        }
+
+        // 2. Golden Gate Bridge corridor walkers fed through Feeder.
+        let lib_arc = Arc::new(lib);
+        let mut feeder = Feeder::new(lib_arc.clone(), Ground::Flat, None, 42).expect("feeder");
+        let frame = eo_sim::world::Frame {
+            corridor: vec![
+                CorridorInstance { id: 1, kind: KIND_WALKER_BASE, pos: [-1400.0, 68.5, -6200.0], heading: 0.0, speed: 1.3, ..Default::default() },
+                CorridorInstance { id: 2, kind: KIND_WALKER_BASE, pos: [-1400.0, 71.2, -6100.0], heading: 3.14, speed: 1.2, ..Default::default() },
+            ],
+            ..Default::default()
+        };
+        let mut fed = Vec::new();
+        feeder.build(&frame, &mut fed);
+        assert_eq!(fed.len(), 2, "both bridge corridor walkers emitted");
+        for a in &fed {
+            let m = lib_arc.models[a.model as usize];
+            assert_eq!(m.class, CLASS_PERSON);
+            assert_eq!(m.pad[1] as usize, eo_agents::people::CONTACT_JOINTS.len(), "corridor walker missing contact anchors");
+            assert!((m.pad[0] as usize + m.pad[1] as usize) <= lib_arc.bones.len());
+        }
     }
 }
