@@ -179,6 +179,36 @@ fn detour_bad_stretches(route: &Route, road: Road) -> Route {
     Route::new(&pts, &ws[1..], &st[1..], route.names.clone())
 }
 
+/// The carriageway beside the line at `s` over a car's length: the left and
+/// right edges (metres right of the line) that hold on every cross-section
+/// from `s - CAR_HALF_LENGTH_M` to `s + CAR_HALF_LENGTH_M`, found going out
+/// sideways from `from`. None when `from` itself is off the carriageway.
+pub fn room_at(route: &Route, s: f64, from: f64, road: Road) -> Option<[f64; 2]> {
+    const STEP_M: f64 = 0.1;
+    const REACH_M: f64 = 20.0;
+    const ALONG: usize = 8;
+    let mut out = [f64::MIN, f64::MAX];
+    for k in 0..=ALONG {
+        let along = -CAR_HALF_LENGTH_M + 2.0 * CAR_HALF_LENGTH_M * k as f64 / ALONG as f64;
+        let on = |d: f64| {
+            let p = route.at(s + along, d);
+            road(p.x, p.z)
+        };
+        if !on(from) {
+            return None;
+        }
+        let (mut l, mut r) = (from, from);
+        while l - STEP_M >= from - REACH_M && on(l - STEP_M) {
+            l -= STEP_M;
+        }
+        while r + STEP_M <= from + REACH_M && on(r + STEP_M) {
+            r += STEP_M;
+        }
+        out = [out[0].max(l), out[1].min(r)];
+    }
+    Some(out)
+}
+
 /// Every sample of `route` where a car on its race lane stands on the
 /// carriageway, nose to tail and side to side (where a car may be put back).
 pub fn clear_samples(route: &Route, road: Road) -> Vec<bool> {

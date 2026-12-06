@@ -88,18 +88,48 @@ pub struct Slot {
     pub heading: f64,
 }
 
-/// The eight grid slots of a course (front row first, left then right).
+/// A grid row's line metre on a course that starts at `start`.
+fn row_s(start: f64, row: usize) -> f64 {
+    start - GRID.front - row as f64 * GRID.apart
+}
+
+/// Each grid row's carriageway, measured on the drawn street (`road`): its
+/// left and right edges, metres right of the line, over a car's length.
+/// A row whose race lane and line are both off the street keeps the
+/// route's width.
+pub fn grid_rooms(route: &Route, start: f64, road: crate::fit::Road) -> Vec<[f64; 2]> {
+    (0..GRID.rows)
+        .map(|row| {
+            let s = row_s(start, row);
+            let half = route.width(s) / 2.0;
+            crate::fit::room_at(route, s, route.lane(s), road).or_else(|| crate::fit::room_at(route, s, 0.0, road)).unwrap_or([-half, half])
+        })
+        .collect()
+}
+
+/// The eight grid slots of a course (front row first, left then right),
+/// each car with the kerb room on the row's carriageway: measured on the
+/// drawn street when the course has it (`Course::grid_room`), else the
+/// route's width. Where the carriageway is too narrow for two columns
+/// `GRID.across` apart, the columns close up (never nearer than two half
+/// cars and the kerb room).
 pub fn grid_slots(course: &Course) -> [Slot; 8] {
     let r = &course.route;
     let mut out = [Slot { i: 0, row: 0, col: 0, s: 0.0, offset: 0.0, x: 0.0, z: 0.0, heading: 0.0 }; 8];
+    let margin = GRID.half_car + GRID.kerb;
     for row in 0..GRID.rows {
-        let s = course.start - GRID.front - row as f64 * GRID.apart;
+        let s = row_s(course.start, row);
         let half = r.width(s) / 2.0;
-        let lo = -half + GRID.half_car + GRID.kerb + GRID.across / 2.0;
-        let hi = half - GRID.half_car - GRID.kerb - GRID.across / 2.0;
-        let centre = if lo > hi { 0.0 } else { r.lane(s).clamp(lo, hi) };
+        let [left, right] = course.grid_room.get(row).copied().unwrap_or([-half, half]);
+        let lo = left + margin + GRID.across / 2.0;
+        let hi = right - margin - GRID.across / 2.0;
+        let (centre, across) = if lo <= hi {
+            (r.lane(s).clamp(lo, hi), GRID.across)
+        } else {
+            ((left + right) / 2.0, (right - left - 2.0 * margin).max(2.0 * GRID.half_car + GRID.kerb))
+        };
         for col in 0..2 {
-            let offset = centre + if col == 1 { 1.0 } else { -1.0 } * GRID.across / 2.0;
+            let offset = centre + if col == 1 { 1.0 } else { -1.0 } * across / 2.0;
             let p = r.at(s, offset);
             let i = row * 2 + col;
             out[i] = Slot { i, row, col, s, offset, x: p.x, z: p.z, heading: p.heading };
@@ -565,6 +595,38 @@ mod tests {
         assert!(by("wes").mistakes.1 < 25.0 && by("priya").mistakes.0 > 25.0);
         // the band keeps every pace near the plan
         assert!(FIELD.iter().all(|f| (0.9..=1.1).contains(&f.style.pace)));
+    }
+
+    /// A straight course 14 m wide whose drawn carriageway runs only from
+    /// `left` to `right` metres right of the line, measured as the app does.
+    fn narrowed(left: f64, right: f64) -> (Course, impl Fn(f64, f64) -> bool) {
+        let route = Route::new(&[[0.0, 0.0], [0.0, 1600.0]], &[14.0], &[0], vec!["A".into()]);
+        let def = crate::course::CourseDef { id: "t", name: "Test", short: "", laps: 1, closed: false, start: 60.0, run_out: 50.0, pace: 1.0, stops: &[], finish_stop: 0 };
+        let probe = route.clone();
+        let road = move |x: f64, z: f64| (left..=right).contains(&probe.nearest(x, z).d);
+        let grid_room = grid_rooms(&route, 60.0, &road);
+        (Course { def, route, start: 60.0, finish: 1500.0, lap_length: 1440.0, gates: vec![], clear: vec![], grid_room }, road)
+    }
+
+    #[test]
+    fn every_grid_slot_on_the_drawn_carriageway_with_kerb_room() {
+        use crate::fit::{CAR_HALF_LENGTH_M as L, CAR_HALF_WIDTH_M as W};
+        // wide enough for two columns but narrower than the route's width (a kerb at 4.5 m);
+        // then too narrow for two columns 3.6 m apart (the columns close up)
+        for (left, right) in [(-1.0, 4.5), (-0.5, 4.0)] {
+            let (course, road) = narrowed(left, right);
+            let slots = grid_slots(&course);
+            for slot in slots {
+                for (along, across) in [(-L, -W), (-L, W), (0.0, -W), (0.0, W), (L, -W), (L, W)] {
+                    let p = course.route.at(slot.s + along, slot.offset + across);
+                    assert!(road(p.x, p.z), "carriageway {left}..{right}: slot {} at offset {:.2} has a corner off it", slot.i, slot.offset);
+                }
+            }
+            for row in 0..GRID.rows {
+                let (a, b) = (slots[row * 2], slots[row * 2 + 1]);
+                assert!(b.offset - a.offset >= 2.0 * GRID.half_car + GRID.kerb - 1e-9, "row {row}: the two cars touch");
+            }
+        }
     }
 
     #[test]
