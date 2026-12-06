@@ -16,16 +16,16 @@
   "load": {
     "limit_ms": 170000.0,
     "measured_ms": [
-      99946,
-      99557,
-      110801,
-      81373,
-      98339,
-      69220,
-      91271,
-      68610,
-      72379,
-      69947
+      99946.0,
+      99557.0,
+      110801.0,
+      81373.0,
+      98339.0,
+      69220.0,
+      91271.0,
+      68610.0,
+      72379.0,
+      69947.0
     ],
     "why": "Process start to the first view (ferry-building) settled, warm cache, ten runs: 68.6 to 110.8 s on a machine shared with other builds. Limit: the slowest run times 1.5, rounded up to 170 s. A cold cache (a fresh checkout) prints SKIP when over."
   },
@@ -76,17 +76,17 @@
   "baselines": {
     "recorded": {
       "build": {
-        "commit": "bf7c43821de798183b10186e6efea98238da4407",
+        "commit": "0928b21c7b56b9080fc313991f2943afa6062eb2",
         "profile": "release",
-        "checkout_commit": "bf7c43821de798183b10186e6efea98238da4407",
-        "checkout_changed_tracked_files": 9
+        "checkout_commit": "6a86cbb40168dce05d0b7442eadb65e0be2aa7bc",
+        "checkout_changed_tracked_files": 8
       },
       "command_line": [
         "./target/release/eo-app",
         "--shots",
-        "/Users/broderickhigby/workspace/earthonline-lanes/gates/native/eo-app/data/postcards/postcards.shots.json",
+        "/Users/broderickhigby/workspace/earthonline/native/eo-app/data/postcards/postcards.shots.json",
         "--out",
-        "/Users/broderickhigby/workspace/ai-output/earthonline-night/gates/update3/postcards",
+        "/Users/broderickhigby/workspace/earthonline/native/bench-out/city-survey/postcards",
         "--width",
         "1920",
         "--height",
@@ -104,51 +104,51 @@
     "views": {
       "bay-bridge": {
         "png": "bay-bridge.png",
-        "sha256": "b19de65cbfe78d1e4516483b2fd3c26b5d55bad8ab6c201320954f6d0fc6788a",
+        "sha256": "536fb79f251672a96b8e969e67019eb77348793e8df5331b73a2e64d47cb9519",
         "triangles": 336037,
         "objects": 914
       },
       "coit-tower": {
         "png": "coit-tower.png",
-        "sha256": "577bf91c81a0182d7558252ee939b7768664dc2e8264048e028250157ab14a92",
+        "sha256": "c1fbbb4cf987c3a578cedac6ee61a316d0a2f70a6804b69c1e47c455261ca0e8",
         "triangles": 1001881,
         "objects": 365
       },
       "downtown-street": {
         "png": "downtown-street.png",
-        "sha256": "00d4232697c48d9377408536d9071c1a5be4612dc5178075c8fa3fbc8cf66dc8",
-        "triangles": 1253891,
-        "objects": 664
+        "sha256": "4495d6ded204fd55e3e7a0370d191362e344154edd345b806c042d94227c6dbf",
+        "triangles": 1288167,
+        "objects": 665
       },
       "ferry-building": {
         "png": "ferry-building.png",
-        "sha256": "ad2bd55d012346b06b7ecb80b458b77a3ad907add45d04c1f86a52f7244b2f22",
+        "sha256": "39d5d27426f2246c36b912906226eb575479935f65778d97dd19e28ecf4beb8a",
         "triangles": 569719,
         "objects": 425
       },
       "golden-gate-crissy": {
         "png": "golden-gate-crissy.png",
-        "sha256": "4c0a02863ae261d35dd5d4c3a15246b6068e1fce0abe95f281208adcfc2075fe",
+        "sha256": "d2cc5d167c3c8107127ae59dc0da3cdc647b97df65341fb37e1751e07d3b3ea6",
         "triangles": 458454,
         "objects": 687
       },
       "lombard-street": {
         "png": "lombard-street.png",
-        "sha256": "f075874731f4f95502042332c1c370e717b2df6e61ee222d7e6556c24ea0382d",
+        "sha256": "17e8ecbca96032313ab73b9aba80ac6cd94db071f4aac0f1304a89a4fb06e097",
         "triangles": 618753,
         "objects": 248
       },
       "marina-green": {
         "png": "marina-green.png",
-        "sha256": "0723cbdabf4d8180fac3fefbeb135d11b626cd50d288bd24596cbd03d9920ddc",
-        "triangles": 1036210,
-        "objects": 1097
+        "sha256": "c7dc265700cbf2f9bae7d395c1a424834726898e5777cbb8048952cb4930d824",
+        "triangles": 1109954,
+        "objects": 1103
       },
       "transamerica": {
         "png": "transamerica.png",
-        "sha256": "eb839014d447f119a002be0036beeb918b130eecd2d416f28589f087c4ba6556",
-        "triangles": 917464,
-        "objects": 473
+        "sha256": "1521c5b3ddbaba3841816a595fd39804a1d386d4273bbaeef99d2331672bef24",
+        "triangles": 923694,
+        "objects": 470
       }
     }
   }
