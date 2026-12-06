@@ -760,6 +760,10 @@ impl GroundCover {
                 if skip_dolores && self.in_dolores_park(x, z) {
                     continue;
                 }
+                // Marina Green's lawn is open: its kite field has no trees (marina_green.rs).
+                if crate::marina_green::open_lawn(x, z) {
+                    continue;
+                }
                 let Some(rule) = tree_rule(self.tree_class_at(x, z)) else { continue };
                 let mut clear = true;
                 'k: for dz in [-1.0, 0.0, 1.0] {
