@@ -18,6 +18,8 @@ export const BEAT_MS = 20;
 const marks = [];
 /** A named moment of the start (main.js: after the world, the city, the last part), ms since the page opened. */
 export function markLoad(name) { if (marks.length < 40 && typeof performance !== 'undefined') marks.push([name, Math.round(performance.now())]); }
+/** The last start-up moment reached ('start', 'got-world', 'built', ...), or null before the first. */
+export const lastLoadMark = () => marks.at(-1)?.[0] ?? null;
 /** A timer this late was held up by work on the main thread (a late timer in a hidden tab is not counted). */
 export const LATE_MS = 30;
 const SETTLE_WATCH_MS = 90000;

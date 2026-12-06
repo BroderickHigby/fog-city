@@ -82,6 +82,20 @@ test('a heading turns the short way round, a reset is a jump, and the room\'s fi
   assert.equal(track.sample(1150 + SMOOTH.delayMs).x, 500);
 });
 
+test('a car with one stamped place, drawn at a moment before it, stands there (no throw)', () => {
+  // (2026-12-05: with one place and the drawn moment before it, sample() read snaps[-1] and threw a TypeError,
+  // which stopped the whole game with "could not draw the street" when another driver joined the lobby)
+  const pose = (x) => ({ x, y: 0, z: 0, heading: 0, speed: 10, lateral: 0, pitch: 0, roll: 0, steer: 0 });
+  const track = createTrack();
+  track.push(5000, pose(7), 1, 100);
+  const at = track.sample(100);
+  assert.equal(at.x, 7);
+  assert.equal(at.f, 1);
+  // a second place, then a moment before both: the first place
+  track.push(5066, pose(8), 1, 166);
+  assert.equal(track.sample(100).x, 7);
+});
+
 function fakeSockets() {
   const made = [];
   class Socket {

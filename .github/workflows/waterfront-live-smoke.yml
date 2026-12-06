@@ -1,0 +1,80 @@
+name: fogcity.fun live smoke
+# Opens https://fogcity.fun/ the way a visitor does (bare address, fresh browser, first visit), takes the
+# wheel and drives, and fails on anything a player would see go wrong: the "could not load" or "could not
+# draw" dialog, a page error, a missing file. Two visitors at once in each Playwright browser, so they meet
+# in the online lobby. Runs every hour, after every release, and by hand. A failed scheduled run emails the
+# repository's watchers (GitHub's workflow-failure notification).
+# (2026-12-05: a friend got "The starting block could not load" and "Take the wheel" crashed in 4 of 6 fresh
+# loads, while every check was green: the release probe, live.mjs, only opens ?perf=1&view=ferry once.)
+# After a release it runs whatever that run's outcome: a failed Cloudflare preview can still mean a new live site.
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_run:
+    workflows: [Waterfront release]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      site:
+        description: Address to check
+        default: https://fogcity.fun/
+
+concurrency:
+  # (one group per trigger: a manual run never displaces the run that follows a release)
+  group: waterfront-live-smoke-${{ github.event_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  SITE: ${{ inputs.site || 'https://fogcity.fun/' }}
+
+jobs:
+  playwright:
+    name: Visit fogcity.fun (${{ matrix.browser }})
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit, firefox]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      WATERFRONT_PROFILE: ci-swiftshader
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
+      - name: Two fresh visitors load, take the wheel and drive
+        run: node scripts/qa/waterfront/smoke.mjs "$SITE" "$RUNNER_TEMP/smoke" ${{ matrix.browser }}
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: live-smoke-${{ matrix.browser }}
+          path: ${{ runner.temp }}/smoke
+          if-no-files-found: ignore
+
+  safari:
+    name: Visit fogcity.fun (Safari)
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: sudo safaridriver --enable
+      - name: A fresh Safari loads, takes the wheel and drives
+        run: node scripts/qa/waterfront/smoke.mjs "$SITE" "$RUNNER_TEMP/smoke" safari
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: live-smoke-safari
+          path: ${{ runner.temp }}/smoke
+          if-no-files-found: ignore

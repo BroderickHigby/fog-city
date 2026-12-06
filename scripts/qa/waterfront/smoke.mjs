@@ -1,0 +1,155 @@
+#!/usr/bin/env node
+// The live smoke test: open the game the way a visitor does and fail on anything they would see go wrong.
+//   node scripts/qa/waterfront/smoke.mjs <site url> <out dir> [chromium|webkit|firefox|safari]
+// (2026-12-05: a friend opened fogcity.fun on a computer and got "The starting block could not load". The
+// release probe, live.mjs, opens ?perf=1&view=ferry&quality=low, a start no visitor gets, and only once
+// after each release. This opens the bare address in a fresh browser, as a first visit, on a schedule.)
+//
+// Fails when the recovery dialog opens ("could not load", "could not draw"), on an uncaught page error, on a
+// failed or 4xx/5xx request from the site itself, or when the start menu or the drive does not come in time.
+// It then presses "Take the wheel" and checks that the taxi is driven and nothing fails for a few seconds.
+// SMOKE_PLAYERS=2 (the default for Playwright browsers) opens two visitors at once, each in its own browser, so
+// they meet in the online lobby: the "Take the wheel" crash of 2026-12-05 came only when a second driver joined.
+// `safari` drives real Safari through safaridriver (macOS: `sudo safaridriver --enable` once). Never run that
+// on a machine somebody is using: it opens a Safari window.
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+
+const [site, out, browserName = 'chromium'] = process.argv.slice(2);
+if (!site || !out) { console.error('usage: smoke.mjs <site url> <out dir> [chromium|webkit|firefox|safari]'); process.exit(2); }
+const url = new URL(site);
+await fs.mkdir(out, { recursive: true });
+const software = process.env.WATERFRONT_PROFILE === 'ci-swiftshader';
+const MENU_MS = Number(process.env.SMOKE_MENU_MS ?? (software ? 300000 : 180000));
+const DRIVE_MS = 60000, WATCH_MS = Number(process.env.SMOKE_WATCH_MS ?? 20000);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const players = browserName === 'safari' ? 1 : Math.max(1, Number(process.env.SMOKE_PLAYERS ?? 2));
+const reports = [];
+const save = () => fs.writeFile(path.join(out, `smoke-${browserName}.json`), JSON.stringify({ site, browser: browserName, at: new Date().toISOString(), players: reports }, null, 2));
+
+// The page's state, read the same way in every browser. A failure the game showed is on window.__waterfrontFailure.
+const STATE = `(() => {
+  const dialog = document.getElementById('game-recovery');
+  // (a build before 2026-12-05 has no __waterfrontStatus: then body.city-ready stands for the start menu and
+  // body.playing for driving, which main.js sets as the mode leaves the intro)
+  const body = document.body.classList;
+  const info = (() => { try { return window.__waterfrontStatus?.() ??
+    (body.contains('playing') ? { mode: 'driver' } : body.contains('city-ready') ? { mode: 'intro' } : null); } catch (e) { return { infoError: String(e) }; } })();
+  return { failed: Boolean(dialog?.open), message: dialog?.open ? document.getElementById('recovery-message')?.textContent : null,
+    failure: window.__waterfrontFailure ?? null, mode: info?.mode ?? null,
+    driveReady: Boolean(document.getElementById('drive') && !document.getElementById('drive').disabled),
+    revision: document.querySelector('meta[name="fogcity-revision"]')?.content ?? null };
+})()`;
+const DRIVE = `(() => { const b = document.getElementById('drive'); b.scrollIntoView({ block: 'center' }); b.click(); return true; })()`;
+
+function fail(state, what) {
+  const detail = state?.failure ? ` (${state.failure.error_name}: ${state.failure.error_message} at stage ${state.failure.stage})` : '';
+  return Error(`${what}: ${state?.message ?? 'no dialog'}${detail}`);
+}
+
+/** Waits for `done(state)`, failing at once on the recovery dialog or a page error. */
+async function until(report, read, done, ms, what) {
+  const deadline = Date.now() + ms;
+  let state = null;
+  while (Date.now() < deadline) {
+    state = await read();
+    report.state = state;
+    if (state?.failed) throw fail(state, 'The game showed its failure dialog');
+    assert.deepEqual(report.errors, [], 'Errors on the page');
+    if (done(state)) return state;
+    await sleep(1000);
+  }
+  throw Error(`${what} did not happen within ${Math.round(ms / 1000)} s (last state ${JSON.stringify(state)})`);
+}
+
+async function playwright(report, n) {
+  const pw = await import('@playwright/test');
+  const browser = await pw[browserName].launch({
+    executablePath: process.env.SMOKE_EXECUTABLE || undefined,
+    args: browserName === 'chromium' ? ['--mute-audio', '--no-sandbox', '--enable-unsafe-swiftshader', ...(software ? ['--use-angle=swiftshader'] : [])] : [],
+  });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await context.newPage();
+  page.on('pageerror', (error) => report.errors.push('page error: ' + error.message));
+  page.on('console', (message) => { if (message.type() === 'error' && message.text().startsWith('[waterfront]')) report.errors.push(message.text().slice(0, 600)); });
+  page.on('requestfailed', (request) => {
+    const failure = request.failure()?.errorText ?? 'failed';
+    if (new URL(request.url()).origin === url.origin && !/ERR_ABORTED|cancelled|NS_BINDING_ABORTED/i.test(failure)) report.errors.push(failure + ' ' + request.url());
+  });
+  page.on('response', (response) => {
+    const address = new URL(response.url());
+    if (address.origin === url.origin && response.status() >= 400) report.errors.push(response.status() + ' ' + address.pathname);
+  });
+  try {
+    const response = await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 90000 });
+    assert.equal(response?.status(), 200, 'The page did not load');
+    return await play(report, () => page.evaluate(STATE), () => page.evaluate(DRIVE));
+  } finally {
+    await page.screenshot({ path: path.join(out, `smoke-${browserName}-${n}.png`), timeout: 15000 }).catch(() => {});
+    await browser.close();
+  }
+}
+
+async function safari(report) {
+  if (process.platform !== 'darwin') throw Error('Safari runs on macOS only.');
+  const port = 4726;
+  const driver = spawn('safaridriver', ['-p', String(port)], { stdio: 'inherit' });
+  const wd = async (method, route, body) => {
+    const r = await fetch(`http://127.0.0.1:${port}${route}`, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw Error(`${method} ${route}: ${r.status} ${JSON.stringify(j).slice(0, 300)}`);
+    return j.value;
+  };
+  let session = null;
+  try {
+    for (let i = 0; ; i++) { try { await wd('GET', '/status'); break; } catch (e) { if (i > 40) throw e; await sleep(250); } }
+    session = (await wd('POST', '/session', { capabilities: { alwaysMatch: { browserName: 'safari' } } })).sessionId;
+    await wd('POST', `/session/${session}/window/rect`, { width: 1280, height: 860 }).catch(() => {});
+    await wd('POST', `/session/${session}/url`, { url: url.href });
+    const run = (js) => wd('POST', `/session/${session}/execute/sync`, { script: `return ${js};`, args: [] });
+    return await play(report, () => run(STATE), () => run(DRIVE));
+  } finally {
+    if (session) {
+      const png = await wd('GET', `/session/${session}/screenshot`).catch(() => null);
+      if (png) await fs.writeFile(path.join(out, 'smoke-safari.png'), Buffer.from(png, 'base64'));
+      await wd('DELETE', `/session/${session}`).catch(() => {});
+    }
+    driver.kill();
+  }
+}
+
+async function play(report, read, drive) {
+  const started = Date.now();
+  const menu = await until(report, read, (s) => s?.mode === 'intro' && s.driveReady, MENU_MS, 'The start menu');
+  report.menuSeconds = Math.round((Date.now() - started) / 1000);
+  report.revision = menu.revision;
+  await drive();
+  await until(report, read, (s) => s?.mode === 'driver', DRIVE_MS, 'Taking the wheel');
+  const watchEnd = Date.now() + WATCH_MS;
+  await until(report, read, () => Date.now() >= watchEnd, WATCH_MS + 30000, 'Driving for a few seconds');
+  report.ok = true;
+}
+
+async function visit(n) {
+  const report = { player: n, errors: [] };
+  reports.push(report);
+  try {
+    if (browserName === 'safari') await safari(report);
+    else await playwright(report, n);
+    console.log(`OK ${browserName} visitor ${n}: menu in ${report.menuSeconds} s, revision ${report.revision}`);
+  } catch (error) {
+    report.ok = false;
+    report.failure = error.message;
+    console.error(`FAILED ${browserName} visitor ${n}: ${error.message}`);
+    if (report.errors.length) console.error(report.errors.join('\n'));
+    process.exitCode = 1;
+  }
+}
+try {
+  // (the second visitor arrives a few seconds after the first, as a friend joining would)
+  await Promise.all(Array.from({ length: players }, (_, i) => sleep(i * 5000).then(() => visit(i + 1))));
+} finally {
+  await save();
+}

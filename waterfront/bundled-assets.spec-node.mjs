@@ -1,0 +1,99 @@
+// Every file the release reaches through new URL(..., import.meta.url) must be in the release.
+// Vite bundles such a file only when the path is one literal string. A path glued together at
+// run time ('../textures/' + name + '.webp') is left in the code untouched and 404s on the
+// live site (Jefferson Street fronts, Dec 2026). This builds the public release and checks it.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+/** The first argument of each `new URL(<arg>, import.meta.url)` call in a piece of built code. */
+export function assetUrlArguments(code) {
+  const found = [];
+  for (let at = code.indexOf('new URL('); at !== -1; at = code.indexOf('new URL(', at + 1)) {
+    let depth = 0, quote = null, end = -1, comma = -1;
+    for (let i = at + 7; i < code.length; i++) {
+      const c = code[i];
+      if (quote) {
+        if (c === '\\') i++;
+        else if (c === quote) quote = null;
+        continue;
+      }
+      if (c === '"' || c === "'" || c === '`') quote = c;
+      else if (c === '(' || c === '[' || c === '{') depth++;
+      else if (c === ')' || c === ']' || c === '}') { if (--depth === 0) { end = i; break; } }
+      else if (c === ',' && depth === 1 && comma === -1) comma = i;
+    }
+    if (end === -1 || comma === -1) continue;
+    if (code.slice(comma + 1, end).trim() !== 'import.meta.url') continue;
+    const before = code.slice(Math.max(0, at - 60), at);
+    found.push({ arg: code.slice(at + 8, comma).trim(), before });
+  }
+  return found;
+}
+
+/** The literal path of an argument, or null when the build could not have seen the whole path. */
+export function literalPath(arg) {
+  const m = /^(["'`])([^"'`]*)\1$/.exec(arg);
+  if (!m || (m[1] === '`' && m[2].includes('${'))) return null;
+  return m[2];
+}
+
+// Vite's own module-preload helper resolves an import specifier, not an asset:
+// `import.meta.resolve?new URL(import.meta.resolve(e)):new URL(e,import.meta.url)`.
+const isPreloadHelper = ({ arg, before }) => /^[\w$]+$/.test(arg) && before.endsWith(`new URL(import.meta.resolve(${arg})):`);
+// A template path with a variable (new URL(`./shrubs/${name}.glb`, import.meta.url)) is one Vite can
+// read: it bundles every matching file and looks the name up in a table, `Object.assign({...})[...]`.
+const isGlobTable = ({ arg }) => /^Object\.assign\(\{"[^"]+":/.test(arg);
+
+test('helpers read built code the way Vite writes it', () => {
+  const code = 'a=new URL(`x-1.webp`,import.meta.url),b=new URL(`../t/`+f+`.webp`,import.meta.url),'
+    + 'c=new URL(location.href),d=import.meta.resolve?new URL(import.meta.resolve(e)):new URL(e,import.meta.url),'
+    + 'g=new URL(Object.assign({"./s/a.glb":A,"./s/b.glb":B})[`./s/${n}.glb`],import.meta.url)';
+  const args = assetUrlArguments(code);
+  assert.deepEqual(args.map(a => a.arg), ['`x-1.webp`', '`../t/`+f+`.webp`', 'e', 'Object.assign({"./s/a.glb":A,"./s/b.glb":B})[`./s/${n}.glb`]']);
+  assert.ok(isGlobTable(args[3]));
+  assert.ok(!isGlobTable(args[1]));
+  assert.equal(literalPath(args[0].arg), 'x-1.webp');
+  assert.equal(literalPath(args[1].arg), null);
+  assert.equal(literalPath('`a/${b}.png`'), null);
+  assert.ok(isPreloadHelper(args[2]));
+  assert.ok(!isPreloadHelper(args[1]));
+});
+
+test('the public release ships every file its code asks for by URL', { timeout: 600000 }, () => {
+  // (realpath: on macOS the temp folder is a /var symlink, which build.mjs --public-release refuses)
+  const out = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'waterfront-release-')));
+  try {
+    execFileSync(process.execPath, [path.join(here, 'build.mjs'), '--public-release', out], { stdio: 'pipe' });
+    const problems = [];
+    let checked = 0;
+    const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e =>
+      e.isDirectory() ? (e.name === 'city-assets' ? [] : walk(path.join(dir, e.name))) : [path.join(dir, e.name)]);
+    for (const file of walk(out).filter(f => f.endsWith('.js'))) {
+      const code = fs.readFileSync(file, 'utf8');
+      for (const call of assetUrlArguments(code)) {
+        if (isPreloadHelper(call) || isGlobTable(call)) continue;
+        const rel = path.relative(out, file);
+        const literal = literalPath(call.arg);
+        if (literal === null) {
+          problems.push(`${rel}: new URL(${call.arg}, import.meta.url) is built at run time, so the build cannot bundle it. Write the whole path as one string, or use import.meta.glob.`);
+          continue;
+        }
+        if (/^[a-z]+:/i.test(literal)) continue;
+        checked++;
+        const target = path.resolve(path.dirname(file), literal.split(/[?#]/)[0]);
+        if (!fs.existsSync(target)) problems.push(`${rel}: ${literal} is not in the release (would 404).`);
+      }
+    }
+    assert.ok(checked > 100, 'expected the game to reach many bundled files by URL, found ' + checked);
+    assert.deepEqual(problems, []);
+  } finally {
+    fs.rmSync(out, { recursive: true, force: true });
+  }
+});

@@ -12,7 +12,7 @@ import { benchSites, LAYER_KINDS } from './street-furniture-kit/placements.mjs';
 import { createTrailLife } from './marina-trail/view.js';
 import * as T from 'three';
 import { trackLoads } from './load-time/index.js';
-import { markLoad } from './load-time/timings.js'; // (what the wait before the menu is made of, measured in the player's browser)
+import { markLoad, lastLoadMark } from './load-time/timings.js'; // (what the wait before the menu is made of, measured in the player's browser)
 import { bindStartMenu, fillControlGuide } from './start-menu.js';
 import { startAudioContext } from './audio-start.mjs';
 import { attachMenuClean } from './menu-clean/index.js';
@@ -221,7 +221,8 @@ import { createBikeShareLayer } from './bike-share-layer.js';
 import { createPatioLayer } from './patio-layer.js';
 import { createVoiceBudget } from './voice-budget.mjs';
 import { menuItems, stepMenuFocus } from './menu-nav.mjs';
-import { track } from './analytics.mjs';
+import { track, startAnalytics } from './analytics.mjs';
+import { failureReport, MAX_ERROR_REPORTS, startFailureMessage } from './failure-report.mjs';
 import { CRASH_REPORT, takeLastRun, restartReport, createRunRecord } from './crash-report.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -252,16 +253,57 @@ function showRecovery(message) {
   $('recovery-message').textContent = message;
   if (!recovery.open) recovery.showModal();
 }
+// (2026-12-05: a failed start used to send nothing, so nobody knew players met it. Now it is reported once,
+// with the start-up stage it reached and the browser's graphics, and kept on window.__waterfrontFailure.)
+function browserFacts() {
+  const env = { deviceMemory: navigator.deviceMemory, cores: navigator.hardwareConcurrency, screen: innerWidth + 'x' + innerHeight, ms: performance.now() };
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    env.webgl2 = Boolean(gl);
+    const info = gl?.getExtension('WEBGL_debug_renderer_info');
+    env.gpu = gl ? String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : null;
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  } catch { env.webgl2 = env.webgl2 ?? null; }
+  return env;
+}
+let failureReported = false, errorsReported = 0, startDone = false;
 function failGame(error, message) {
   needsReload = true;
   console.error('[waterfront]', error);
   showRecovery(message);
+  try {
+    const stage = lastLoadMark();
+    const report = failureReport(startDone ? 'game_failed' : 'load_failed', error, { stage, env: browserFacts() });
+    window.__waterfrontFailure = { message, ...report };
+    if (!failureReported) { failureReported = true; track(report.kind, report); startAnalytics({ soon: true }); }
+  } catch { /* the report never hides the recovery dialog */ }
 }
+/** A fault the game carries on through: logged and reported (up to MAX_ERROR_REPORTS a page), never shown. */
+function reportError(kind, error) {
+  console.error('[waterfront] ' + kind, error);
+  if (errorsReported >= MAX_ERROR_REPORTS) return;
+  errorsReported++;
+  try { track('js_error', failureReport(kind, error, { stage: lastLoadMark() })); } catch { /* never throws */ }
+}
+addEventListener('error', (event) => {
+  if (errorsReported >= MAX_ERROR_REPORTS || !(event.error || event.message)) return;
+  errorsReported++;
+  try { track('js_error', failureReport('uncaught', event.error ?? event.message, { stage: lastLoadMark() })); } catch { /* never throws */ }
+});
+addEventListener('unhandledrejection', (event) => {
+  if (errorsReported >= MAX_ERROR_REPORTS) return;
+  errorsReported++;
+  try { track('js_error', failureReport('unhandled_rejection', event.reason, { stage: lastLoadMark() })); } catch { /* never throws */ }
+});
 attachMenuClean({ $ }); // waterfront/menu-clean: the short start menu, More, the driver name
 fillControlGuide($('intro-keys'), Boolean(activeTune(tuneParam(params), false, params.get('cab'))));
 async function start() {
   const low = params.get('quality') === 'low';
   // (a stencil buffer: the race's tyre smoke is kept off the player's own car with it, race/tyre-smoke-view.js)
+  // (no WebGL 2 at all, e.g. graphics acceleration turned off: say so plainly, before anything loads)
+  const webglProbe = document.createElement('canvas').getContext('webgl2');
+  if (!webglProbe) throw Object.assign(Error('This browser has no WebGL 2 context'), { name: 'NoWebGL' });
+  webglProbe.getExtension('WEBGL_lose_context')?.loseContext();
   const renderer = new T.WebGLRenderer({ antialias: !low, powerPreference: 'high-performance', stencil: true });
   let graphicsPaused = false;
   renderer.domElement.addEventListener('webglcontextlost', event => {
@@ -424,7 +466,7 @@ async function start() {
   const bakery = addWharfBakery(scene,world);
   const turnaround = addTurnaround(scene,world,{line:true});
   const hydePier = addHydePier(scene,world);
-  addWharfWest(scene, world, hydePier);
+  const wharfWest = addWharfWest(scene, world, hydePier);
   const warehouse = addHaslettWarehouse(scene,world);
   const rowingClubs = addHydeClubs(scene,world);
   const bakeryCourt = addBakeryCourt(scene,world);
@@ -687,6 +729,8 @@ async function start() {
     seconds = 0,
     lastHud = -1,
     finished = false;
+  // The Jefferson Street walkers keep game time (they used page time, so two loads placed them differently).
+  wharfWest.street.crowd.clock = () => seconds;
   let cameraMode = 'chase',
     audioContext,
     bus,
@@ -2387,7 +2431,8 @@ async function start() {
     walking.draw(dt);
     race.frame(dt, accumulator / DT, walking.player ?? car, walking.player ? null : rendered.car, wetness, walking.player ? null : (riding ? riding.view : cab).body);
     ghosts?.frame(accumulator / DT, camera.position);
-    multiplayer?.frame(dt, camera.position);
+    // (online play is extra: a fault in it is reported and the drive goes on, never "could not draw the street")
+    try { multiplayer?.frame(dt, camera.position); } catch (error) { reportError('multiplayer', error); }
     view(dt, rendered.car, rendered.suspension);
     cablecarJump?.frame(dt, accumulator / DT);
     globalThis.__trailerHold?.aim(camera); // (a trailer take: the main camera on the take's pose before the scenery updates: trailer/hold-world.js)
@@ -2639,6 +2684,8 @@ async function start() {
     intervals = [];
     lastStat = previous;
   });
+  // (the live smoke test, scripts/qa/waterfront/smoke.mjs, reads this on the plain address, where ?perf hooks are off)
+  window.__waterfrontStatus = () => ({ mode, menuOpen: !$('options').hidden });
   if (perf)
     window.__waterfront = Object.freeze({
       // Test hooks (?perf only, waterfront/any-car): put the walker on a clear spot; list the
@@ -2831,8 +2878,9 @@ async function start() {
   // Playground (waterfront/playground): jumps, trials, deliveries, drift zones, traps, photo hunts.
   attachPlayground({ scene, roads, world, ground, camera, race, geography: { world, roads, districts, boundary }, get: () => ({ mode, car, walking: walking.player, riding: riding ? (riding.tram ? 'tram' : 'car') : null, fare, menuOpen: !$('options').hidden }), act: { place: (p) => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }); }, travel: (x, z) => { const p = recoveryPose({ x, z }, roads, world, ground, nearbyObjects); if (!p) return false; waterCrash.reset(); return recoverCab(p); } } });
   markLoad('built');
+  startDone = true;
   startQueue.started();
   previous = performance.now();
   requestAnimationFrame(nextFrame);
 }
-start().catch(error => failGame(error, 'The starting block could not load. Reload to try again.'));
+start().catch(error => failGame(error, startFailureMessage(error)));

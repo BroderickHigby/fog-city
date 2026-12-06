@@ -103,8 +103,12 @@ function materials(){
   const textures=[];
   if(typeof document!=='undefined'&&document.createElementNS){
     const loader=new T.TextureLoader();
-    for(const [key,stem]of [['stone','cast-stone'],['metal','steel-painted'],['paint','garage-wood']]){
-      const maps=[stem+(key==='paint'?'_albedo-tint':'_albedo'),stem+'_normal'].map(file=>loader.load(new URL('../marina-houses/textures/'+file+'.webp',import.meta.url).href));
+    // Whole literal paths: the build only bundles a new URL(..., import.meta.url) it can read as one string.
+    for(const [key,urls]of [
+      ['stone',[new URL('../marina-houses/textures/cast-stone_albedo.webp',import.meta.url),new URL('../marina-houses/textures/cast-stone_normal.webp',import.meta.url)]],
+      ['metal',[new URL('../marina-houses/textures/steel-painted_albedo.webp',import.meta.url),new URL('../marina-houses/textures/steel-painted_normal.webp',import.meta.url)]],
+      ['paint',[new URL('../marina-houses/textures/garage-wood_albedo-tint.webp',import.meta.url),new URL('../marina-houses/textures/garage-wood_normal.webp',import.meta.url)]]]){
+      const maps=urls.map(url=>loader.load(url.href));
       for(const t of maps){t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=4;textures.push(t);}
       maps[0].colorSpace=T.SRGBColorSpace;[m[key].map,m[key].normalMap]=maps;m[key].normalScale.setScalar(key==='paint'?.08:.16);
     }
