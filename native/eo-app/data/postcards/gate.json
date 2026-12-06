@@ -1,0 +1,131 @@
+{
+  "note": "The postcard gate (eo-app/src/bench/postcards.rs, run by native/scripts/city-evals.sh): eight fixed views at the hyper tier, 1920 x 1080, --no-agents, compared with these 320 x 180 baselines. Every limit below is a measurement on lane/gates at a4a24e02 (Apple M5 Max, other builds running on the machine) plus the stated margin. Regression signals only: they cannot approve a quality bar.",
+  "regenerate": "native/scripts/city-evals.sh --postcards-only --update-baselines   (from the repository root; then look at each PNG here and review this file's diff)",
+  "image": {
+    "width": 320,
+    "height": 180,
+    "min_ssim": 0.985,
+    "min_tile_ssim": 0.96,
+    "max_mean_delta": 1.5,
+    "why": "Three runs of one build against the baseline: lowest SSIM 0.9987, lowest tile SSIM 0.9955, highest mean delta 0.45 levels (downtown-street, transamerica, ferry-building). The limits sit about ten times the run-to-run noise below 1 (SSIM 1 - 0.015, tile 1 - 0.04) and three times above it (delta 1.5)."
+  },
+  "geometry": {
+    "margin": 0.1,
+    "why": "Three runs of one build: the triangles drawn per view varied by up to 1.1 % (downtown-street 1239911 to 1253891, transamerica 910272 to 917464), the objects by up to 3 (0.5 %). A view fails 10 % over its baseline count."
+  },
+  "load": {
+    "limit_ms": 170000,
+    "measured_ms": [
+      99946,
+      99557,
+      110801,
+      81373
+    ],
+    "why": "Process start to the first view (ferry-building) settled, warm cache, four runs: 81.4 to 110.8 s on a machine shared with other builds. Limit: the slowest run times 1.5, rounded up to 170 s."
+  },
+  "memory": {
+    "limit_peak_resident_bytes": 9000000000,
+    "limit_peak_footprint_bytes": 16000000000,
+    "limit_gpu_bytes": 6100000000,
+    "measured": {
+      "peak_resident_bytes": [
+        3718643712,
+        6861979648,
+        6399164416,
+        6192431104
+      ],
+      "peak_footprint_bytes": [
+        13247388248,
+        13415537336,
+        13630134728,
+        13754767696
+      ],
+      "peak_renderer_gpu_bytes": [
+        5512191762,
+        5512191762,
+        5512191762,
+        5512191762
+      ]
+    },
+    "why": "Four runs over the eight-stop tour. Peak resident 3.72 to 6.86 GB (macOS compresses and pages it under pressure): limit 6.86 x 1.3 = 9.0 GB. Peak physical footprint (holds the GPU's private allocations on unified memory) 13.25 to 13.75 GB: limit x 1.15 = 16.0 GB. Renderer GPU memory 5.512 GB every run: limit x 1.1 = 6.1 GB."
+  },
+  "baselines": {
+    "recorded": {
+      "build": {
+        "commit": "a4a24e02291df2d80bb0a6ac247afaf5e4068671",
+        "profile": "release",
+        "checkout_commit": "a4a24e02291df2d80bb0a6ac247afaf5e4068671",
+        "checkout_changed_tracked_files": 4
+      },
+      "command_line": [
+        "./target/release/eo-app",
+        "--shots",
+        "/Users/broderickhigby/workspace/earthonline-lanes/gates/native/eo-app/data/postcards/postcards.shots.json",
+        "--out",
+        "/Users/broderickhigby/workspace/ai-output/earthonline-night/gates/update2/postcards",
+        "--width",
+        "1920",
+        "--height",
+        "1080",
+        "--quality",
+        "hyper",
+        "--no-agents"
+      ],
+      "width": 1920,
+      "height": 1080,
+      "quality": "hyper"
+    },
+    "people_drawable": false,
+    "adapter": "Apple M5 Max",
+    "views": {
+      "bay-bridge": {
+        "png": "bay-bridge.png",
+        "sha256": "17cafd3a1e2f46b0781e34733db1ed088c840a54796d9c02de5a906be48ec09d",
+        "triangles": 336037,
+        "objects": 914
+      },
+      "coit-tower": {
+        "png": "coit-tower.png",
+        "sha256": "78cb1ad44fb56d7273861ec5c14c8ffd72e2f34396fe5e5945a1d6456a27f8bc",
+        "triangles": 1001881,
+        "objects": 365
+      },
+      "downtown-street": {
+        "png": "downtown-street.png",
+        "sha256": "631486165cb1dc7fa0e4ce87a1a0eb5d08c064d3b17d7933e26cf32d330ea6fd",
+        "triangles": 1253891,
+        "objects": 664
+      },
+      "ferry-building": {
+        "png": "ferry-building.png",
+        "sha256": "27f5fc80446b92cd95f68b690fac6d3c5aaaba7607aca081735a52abca373220",
+        "triangles": 569719,
+        "objects": 425
+      },
+      "golden-gate-crissy": {
+        "png": "golden-gate-crissy.png",
+        "sha256": "5e97423672598128e1c1827e9937149408527f5d2545a27483a9d64498c60131",
+        "triangles": 458454,
+        "objects": 687
+      },
+      "lombard-street": {
+        "png": "lombard-street.png",
+        "sha256": "4e4b20b82fb0b89c2baee421156bd55ce4fd85864ddadd7465cb50d8ff2e2337",
+        "triangles": 618753,
+        "objects": 248
+      },
+      "marina-green": {
+        "png": "marina-green.png",
+        "sha256": "019e4fe5e99ec90f79050c1a7fcea434075fe501ef2dffbca18656b19b87cc83",
+        "triangles": 1036210,
+        "objects": 1097
+      },
+      "transamerica": {
+        "png": "transamerica.png",
+        "sha256": "6f91ad35c900c60048b04ba5dcadb743cde0dac71f6197badbec9c714d884e21",
+        "triangles": 910272,
+        "objects": 472
+      }
+    }
+  }
+}

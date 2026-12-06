@@ -143,6 +143,7 @@ mod scale_card; // the scale check card (`--scale-card`)
 mod depth_probe; // the scale card's read of the scene depth
 mod clip; // moving clips along camera paths (`--clip FILE.json`)
 pub(crate) mod shots; // offscreen geo-referenced shots (`--shots FILE.json`); play.rs's tests read `look_digest`
+mod postcards; // the postcard gate over a `--shots` run (`EO_POSTCARD_GATE`; scripts/city-evals.sh)
 
 struct Segment {
     name: &'static str,
@@ -661,6 +662,7 @@ fn settle_p(ctx: &GpuContext, renderer: &Renderer, world: &World, models: &mut M
 
 pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     shots::preflight()?; // a shots file that does not parse stops here, before the world loads
+    postcards::mark_start(process_start); // the postcard gate's load time counts from here
     SETTLE_PACE.store(args.perf.settle_pace, std::sync::atomic::Ordering::Relaxed);
     // the render thread above normal (workers lower themselves when started).
     hitch::set_worker_priority_lowered(args.perf.thread_priority);
