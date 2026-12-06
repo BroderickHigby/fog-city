@@ -314,3 +314,31 @@ mod tests {
         assert!(cache_dir_in(&args(&["eo-app"]), None).is_some_and(|p| p.ends_with("../cache")));
     }
 }
+
+static FERRY_BUILDING_DEPTH: AtomicBool = AtomicBool::new(true);
+static FERRY_PLAZA_DRESSING: AtomicBool = AtomicBool::new(true);
+
+/// The Ferry Building's fourth pass (ferry_building.rs `Depth`): stepped,
+/// deeper reveals on the arcade and the upper arches, a weathered stone tone
+/// with bay-to-bay mottling and a darker foot, the tower's quoins, bracketed
+/// cornices, colonnettes in the belfry and lantern openings, the clock's
+/// minute ring, frame and counterweighted hands, the flag on its staff, and
+/// the roof's seamed, patchy sheet (`--no-ferry-depth`: the third pass, as before).
+pub fn ferry_building_depth() -> bool {
+    FERRY_BUILDING_DEPTH.load(Ordering::Relaxed)
+}
+
+pub fn set_ferry_building_depth(on: bool) {
+    FERRY_BUILDING_DEPTH.store(on, Ordering::Relaxed);
+}
+
+/// The Ferry Building forecourt's dressing (ferry_building.rs `Plaza`): the
+/// paving's granite bands and the farmers-market canopy line along the plaza
+/// front (`--no-ferry-plaza-dressing`: the plain forecourt, as before).
+pub fn ferry_plaza_dressing() -> bool {
+    FERRY_PLAZA_DRESSING.load(Ordering::Relaxed)
+}
+
+pub fn set_ferry_plaza_dressing(on: bool) {
+    FERRY_PLAZA_DRESSING.store(on, Ordering::Relaxed);
+}
