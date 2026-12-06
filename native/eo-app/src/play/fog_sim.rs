@@ -1952,10 +1952,14 @@ fn ghost(sim: &mut Sim) -> Result<()> {
     let mut compared: Vec<String> = vec![];
     let (mut worst, mut ticks_ok, mut gap_seen, mut drawn_shot, mut more_cars) = (0.0f64, true, false, false, 0usize);
     let mut line_text = None;
+    let mut clear_seen = 0.0f32;
     let (line2, behind2) = ghost_race(sim, 17.0, t1 + 120.0, &mut |sim, t| {
         let Some(s) = state(sim) else { return Ok(()) };
         if t == 0 {
             at_go = Some(s);
+        }
+        if s.pose.is_some() {
+            clear_seen = clear_seen.max(s.fade);
         }
         ticks_ok &= s.ticks == t;
         more_cars = more_cars.max(sim.player.vehicles.len().saturating_sub(vehicles));
@@ -1992,6 +1996,9 @@ fn ghost(sim: &mut Sim) -> Result<()> {
     sim.check("race 2: the ghost is where race 1's car was, at the same race time", !compared.is_empty() && worst < 1.0, format!("{} (worst {worst:.2} m, under 1 m)", compared.join(", ")));
     sim.check("race 2: the gap to the ghost on the HUD", gap_seen, format!("{line_text:?}"));
     sim.check("race 2: the ghost never touches the player's car (no body: no car added)", more_cars == 0, format!("cars added during the race: {more_cars}"));
+    // the overlay has no depth: on the player's car (the grid slot at Go) the ghost is not drawn; clear of the cars it is
+    sim.check("race 2: the ghost is hidden while it sits on the player's car (Go)", go.ghost.is_some() && go.fade < 0.05, format!("drawn {:.2} at Go", go.fade));
+    sim.check("race 2: the ghost is drawn in full once clear of the cars", clear_seen > 0.95, format!("most drawn {clear_seen:.2}"));
     let kept2 = state(sim).map_or(0, |s| s.kept);
     let file_ms = dir.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).and_then(|v| v["ms"].as_u64());
     // (kept only when faster: a slower race 2 leaves race 1 in the file, a faster one replaces it)
