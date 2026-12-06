@@ -117,6 +117,20 @@ pub mod on_foot {
     pub const WHISKER_MAX_PUSH_M: f64 = 0.75;
     pub const WHISKER_RATE: f64 = 7.0;
     pub const FOLLOW_RATE: f64 = 20.0;
+    // Interior third-person mode (e.g. underground subway stations): tighter over-the-shoulder
+    // boom, slightly wider FOV, gentler elevation, no upward anti-crush ceiling push, and hard
+    // ceiling soffit clearance so the lens never clips beams, dropped ceilings, or stairwell roofs.
+    pub const INTERIOR_WALK_DISTANCE: f64 = 2.25;
+    pub const INTERIOR_RUN_DISTANCE: f64 = 2.55;
+    pub const INTERIOR_SHOULDER: f64 = 0.36;
+    pub const INTERIOR_LENS_HEIGHT_M: f64 = 1.66;
+    pub const INTERIOR_WALK_FOV: f64 = 56.0;
+    pub const INTERIOR_RUN_FOV: f64 = 59.0;
+    pub const INTERIOR_RATE: f64 = 5.0;
+    pub const CEILING_CLEARANCE_M: f64 = 0.34;
+    pub fn interior_rest_elevation() -> f64 {
+        ((INTERIOR_LENS_HEIGHT_M - PIVOT_HEIGHT_M) / INTERIOR_WALK_DISTANCE).asin()
+    }
 }
 
 /// Persistent filter state of the on-foot rig (the JS `state` object).
@@ -128,6 +142,7 @@ pub struct OnFootCamera {
     aim: f64,
     run: f64,
     sprint: Option<f64>,
+    interior: f64,
     height: f64,
     follow: (f64, f64),
     rise: f64,
@@ -153,6 +168,11 @@ pub struct OnFootInput {
     pub cover_lift: f64,
     pub shoulder_side: f64,
     pub in_cover: bool,
+    /// Tighter over-the-shoulder boom and wider FOV for enclosed transit interiors.
+    pub interior: bool,
+    /// Optional ceiling/soffit elevation (world metres) above the player; camera keeps
+    /// `on_foot::CEILING_CLEARANCE_M` below it so beams and ceilings never clip the lens.
+    pub ceiling_y: Option<f64>,
     pub delta: f64,
 }
 
@@ -213,6 +233,13 @@ impl OnFootCamera {
         let lift = clamp(i.cover_lift, 0.0, 0.5);
         self.cover_lift = if teleported { lift } else { damp(self.cover_lift, lift, 8.0, dt) };
         let pivot_height = c::PIVOT_HEIGHT - 0.38 * self.crouch + self.cover_lift;
+        let interior_target = if i.interior { 1.0 } else { 0.0 };
+        self.interior = if teleported { interior_target } else { damp(self.interior, interior_target, c::INTERIOR_RATE, dt) };
+        let interior = self.interior;
+        let base_walk_dist = c::walk_distance() + (c::INTERIOR_WALK_DISTANCE - c::walk_distance()) * interior;
+        let base_run_dist = c::run_distance() + (c::INTERIOR_RUN_DISTANCE - c::run_distance()) * interior;
+        let base_shoulder = c::SHOULDER + (c::INTERIOR_SHOULDER - c::SHOULDER) * interior;
+        let base_rest_elev = c::rest_elevation() + (c::interior_rest_elevation() - c::rest_elevation()) * interior;
         if teleported {
             self.aim = if i.aiming { 1.0 } else { 0.0 };
             self.run = 0.0;
@@ -237,7 +264,7 @@ impl OnFootCamera {
             let mut room_on = |sign: f64| {
                 let dir = DVec3::new(-yaw.cos() * sign, 0.0, yaw.sin() * sign);
                 let mut room = f64::INFINITY;
-                for back in [0.0, c::walk_distance() * 0.85] { // walk_distance()
+                for back in [0.0, base_walk_dist * 0.85] {
                     let origin = DVec3::new(feet.x - yaw.sin() * back, feet.y + pivot_height, feet.z - yaw.cos() * back);
                     if let Some(h) = probe.probe(origin, dir, c::WALL_SENSE_M + c::SWAP_RELEASE_M + 0.5, None) {
                         if h.distance.is_finite() && !h.soft {
@@ -284,7 +311,7 @@ impl OnFootCamera {
         self.follow = (damp(self.follow.0, feet.x, c::FOLLOW_RATE, dt), damp(self.follow.1, feet.z, c::FOLLOW_RATE, dt));
         let right = DVec3::new(-yaw.cos(), 0.0, yaw.sin());
         let side_sign = if shoulder_side < 0.0 { -1.0 } else { 1.0 };
-        let shoulder = (c::SHOULDER + self.aim * c::AIM_SHOULDER) * shoulder_side.abs();
+        let shoulder = (base_shoulder + self.aim * c::AIM_SHOULDER) * shoulder_side.abs();
         let lateral = right * side_sign;
         let mut pivot = DVec3::new(self.follow.0, self.height, self.follow.1);
         let mut side_distance = shoulder;
@@ -298,13 +325,24 @@ impl OnFootCamera {
         pivot.x += lateral.x * side_distance;
         pivot.z += lateral.z * side_distance;
         pivot.y += self.aim * c::AIM_RISE;
-        let rest = clamp(i.pitch + c::rest_elevation() * (1.0 - self.aim), c::ELEVATION_MIN, c::ELEVATION_MAX);
-        let walk_distance = c::walk_distance() + (c::COVER_DISTANCE - c::walk_distance()) * cover; // walk_distance()
-        let free_distance = walk_distance + (c::run_distance() - walk_distance) * self.run + c::SPRINT_DISTANCE_ADD * sprint; // run_distance()
+        let rest = clamp(i.pitch + base_rest_elev * (1.0 - self.aim), c::ELEVATION_MIN, c::ELEVATION_MAX);
+        let walk_distance = base_walk_dist + (c::COVER_DISTANCE.min(base_walk_dist) - base_walk_dist) * cover;
+        let free_distance = walk_distance + (base_run_dist - walk_distance) * self.run + c::SPRINT_DISTANCE_ADD * sprint * (1.0 - 0.5 * interior);
         let desired = free_distance + (c::AIM_DISTANCE - free_distance) * self.aim;
+        let max_eye_y = i.ceiling_y.map(|ceil| ceil - c::CEILING_CLEARANCE_M);
         let arm_for = |angle: f64, swing: f64| DVec3::new(-(yaw + swing).sin() * angle.cos(), angle.sin(), -(yaw + swing).cos() * angle.cos());
         let mut reach = |arm: DVec3| -> Reach {
             let mut r = Reach { allowed: desired, blocked: false, soft_blocked: false, hard_blocked: false };
+            if let Some(ceil_cap) = max_eye_y {
+                if arm.y > 1e-4 {
+                    let t_ceil = ((ceil_cap - pivot.y) / arm.y).max(c::MIN_DISTANCE);
+                    if t_ceil < r.allowed {
+                        r.allowed = t_ceil;
+                        r.blocked = true;
+                        r.hard_blocked = true;
+                    }
+                }
+            }
             let flat = arm.x.hypot(arm.z);
             let flat = if flat == 0.0 { 1.0 } else { flat };
             let (rail_x, rail_z) = (-arm.z / flat, arm.x / flat);
@@ -352,7 +390,8 @@ impl OnFootCamera {
             f64::INFINITY
         };
         let ground_hit = looking_up && best.allowed >= ground_clear - 0.35;
-        if best.blocked && best.allowed < desired * c::RISE_TARGET && !aiming_against_car && !looking_up {
+        let allow_rise = interior < 0.5 && max_eye_y.is_none();
+        if best.blocked && best.allowed < desired * c::RISE_TARGET && !aiming_against_car && !looking_up && allow_rise {
             let at_eye = best.allowed;
             let gain_needed = if at_eye >= c::BODY_REVEAL_DISTANCE { c::RISE_MIN_GAIN_M } else { 0.0 };
             for step in c::RISE_STEPS {
@@ -372,7 +411,7 @@ impl OnFootCamera {
             let current = self.swing;
             let preferred = if current != 0.0 { current.signum() } else { 1.0 };
             let mut score = best.allowed;
-            let lifts: &[f64] = if looking_up { &[0.0] } else { &[0.0, c::RISE_STEPS[0], c::RISE_STEPS[1], c::RISE_STEPS[2]] };
+            let lifts: &[f64] = if looking_up || !allow_rise { &[0.0] } else { &[0.0, c::RISE_STEPS[0], c::RISE_STEPS[1], c::RISE_STEPS[2]] };
             for step in c::SWING_STEPS {
                 for sign in [preferred, -preferred] {
                     let offset = sign * step;
@@ -499,7 +538,16 @@ impl OnFootCamera {
             target.x += lens_right.x * whisker;
             target.z += lens_right.z * whisker;
         }
-        let free_fov = c::WALK_FOV + (c::RUN_FOV - c::WALK_FOV) * self.run + c::SPRINT_FOV_KICK * sprint;
+        if let Some(ceil_cap) = max_eye_y {
+            if position.y > ceil_cap {
+                let drop = position.y - ceil_cap;
+                position.y = ceil_cap;
+                target.y -= drop * 0.35;
+            }
+        }
+        let walk_fov = c::WALK_FOV + (c::INTERIOR_WALK_FOV - c::WALK_FOV) * interior;
+        let run_fov = c::RUN_FOV + (c::INTERIOR_RUN_FOV - c::RUN_FOV) * interior;
+        let free_fov = walk_fov + (run_fov - walk_fov) * self.run + c::SPRINT_FOV_KICK * sprint;
         let cull_at = c::BODY_CULL_DISTANCE.min(c::MIN_VISIBLE_DISTANCE);
         let reveal_at = c::BODY_REVEAL_DISTANCE.min(c::MIN_VISIBLE_DISTANCE + 0.23);
         let bv = match self.body_visible {
@@ -893,5 +941,56 @@ mod tests {
         assert!(pose.position.y >= 0.54, "drive lens must stay above road: y={}", pose.position.y);
         // With 55 deg vertical FOV (+/- 27.5 deg), look_up_deg >= 28 deg frames the 52 deg noon sun.
         assert!(look_up_deg >= 28.0, "expected drive upward look >= 28 deg, got {look_up_deg:.1} deg");
+    }
+
+    #[test]
+    fn interior_mode_tightens_boom_widens_fov_and_respects_ceiling_cap() {
+        struct EmptyProbe;
+        impl CameraProbe for EmptyProbe {
+            fn probe(&mut self, _o: DVec3, _d: DVec3, _m: f64, _r: Option<f64>) -> Option<ProbeHit> {
+                None
+            }
+        }
+        let mut cam = OnFootCamera::default();
+        let mut probe = EmptyProbe;
+        let ceil_y = 3.15;
+        let input = OnFootInput {
+            feet: DVec3::ZERO,
+            yaw: 0.0,
+            pitch: 0.0,
+            shoulder_side: 1.0,
+            interior: true,
+            ceiling_y: Some(ceil_y),
+            delta: 1.0 / 60.0,
+            ..Default::default()
+        };
+        let pose = cam.update(&input, &mut probe);
+        assert!(pose.body_visible, "open interior concourse must show character in 3rd-person");
+        assert!(
+            (pose.boom - on_foot::INTERIOR_WALK_DISTANCE).abs() < 0.05,
+            "interior boom should tighten to ~{:.2} m, got {:.2} m",
+            on_foot::INTERIOR_WALK_DISTANCE,
+            pose.boom
+        );
+        assert!(pose.fov_deg >= 55.5, "interior FOV should widen to ~56 deg, got {:.1}", pose.fov_deg);
+        assert!(
+            pose.position.y <= ceil_y - on_foot::CEILING_CLEARANCE_M + 1e-6,
+            "camera y={:.3} exceeded ceiling cap {:.3}",
+            pose.position.y,
+            ceil_y - on_foot::CEILING_CLEARANCE_M
+        );
+        // Pitching steeply downward raises the rear boom toward the ceiling; ceiling_y must hold hard.
+        let steep = OnFootInput { pitch: 0.95, ..input };
+        let mut pose_steep = pose;
+        for _ in 0..90 {
+            pose_steep = cam.update(&steep, &mut probe);
+            assert!(
+                pose_steep.position.y <= ceil_y - on_foot::CEILING_CLEARANCE_M + 1e-6,
+                "steep downward look clipped ceiling: y={:.3} > {:.3}",
+                pose_steep.position.y,
+                ceil_y - on_foot::CEILING_CLEARANCE_M
+            );
+        }
+        assert!(pose_steep.rise.abs() < 1e-6, "interior camera must never trigger upward anti-crush rise");
     }
 }

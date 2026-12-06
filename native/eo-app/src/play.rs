@@ -1490,16 +1490,32 @@ pub(crate) fn compute_hud_prompt(
     None
 }
 
-/// The park, furnished rooms, underground stations, lift cars, and boat decks use the character's eye height.
+/// The park, furnished rooms, lift cars, and boat decks use the character's eye height.
+/// Underground transit stations default to collision-aware interior third-person (with ceiling
+/// soffit clamping), and `first_person` (toggled via `F5`) switches cleanly to first-person anywhere.
 fn player_view(player: &mut Player, cw: &CollisionWorld, world: &World, eye_camera: bool, dt: f64, aspect: f64) -> CameraView {
-    let view = player.camera(cw, dt, aspect);
+    player_view_ext(player, cw, world, eye_camera, false, None, dt, aspect)
+}
+
+fn player_view_ext(
+    player: &mut Player,
+    cw: &CollisionWorld,
+    world: &World,
+    eye_camera: bool,
+    first_person: bool,
+    subway_ceiling_y: Option<f64>,
+    dt: f64,
+    aspect: f64,
+) -> CameraView {
     let feet = player.character.feet();
-    // an interior: the park, the house, a station under the ground (`--subway`) or a lift's car, seen from the eye
-    let at_eye = world.park.as_ref().is_some_and(|p| p.contains(feet.x, feet.z))
-        || cw.is_underground(feet.x, feet.z, feet.y)
+    let underground = cw.is_underground(feet.x, feet.z, feet.y);
+    let view = player.camera_with_bounds(cw, dt, aspect, underground, underground.then_some(subway_ceiling_y).flatten());
+    // Forced first-person only in tight spaces where a trailing boom has no room (park, house, lift car, boat);
+    // underground subway concourses & platforms use interior third-person unless the user toggles first-person (F5).
+    let forced_eye = world.park.as_ref().is_some_and(|p| p.contains(feet.x, feet.z))
         || player.lift.is_some()
         || (eye_camera && (world.house.as_ref().is_some_and(|h| h.contains_feet(feet)) || player.aboard_boat(cw).is_some()));
-    if player.mode == Mode::OnFoot && at_eye {
+    if player.mode == Mode::OnFoot && (forced_eye || first_person) {
         let crouch_drop = 2. * (eo_player::tuning::capsule::CENTER_FROM_FEET_M - player.character.half_extent_y());
         CameraView {
             eye: feet + DVec3::Y * (f64::from(crate::bench::EYE_HEIGHT_M) - crouch_drop),
@@ -2394,6 +2410,8 @@ mod window {
         pedestrian_physics: bool,
         npc_interact: bool,
         interior_eye: bool,
+        /// User-toggled first-person camera (`F5`); false = third-person (including underground stations).
+        first_person: bool,
         car_door_animation: bool,
         car_access: crate::car_access::CarAccess,
         world: World,
@@ -2536,6 +2554,7 @@ mod window {
             pedestrian_physics: opts.pedestrian_physics,
             npc_interact: opts.npc_interact,
             interior_eye: args.house_finishes && args.house_furniture && opts.interior_eye,
+            first_person: false,
             car_door_animation: opts.car_door_animation,
             car_access: Default::default(),
             world,
@@ -2987,7 +3006,17 @@ mod window {
             let pos = self.player.position(&self.cw);
             self.cw.pump(pos);
             let boarding = self.car_access.boarding.as_ref().and_then(|entry| entry.frame(&self.player, &self.cw));
-            let mut view = player_view(&mut self.player, &self.cw, &self.world, self.interior_eye && boarding.is_none(), wdt, aspect);
+            let subway_ceil_y = self.subway_life.as_ref().and_then(|s| s.ceiling_y_at(pos));
+            let mut view = player_view_ext(
+                &mut self.player,
+                &self.cw,
+                &self.world,
+                self.interior_eye && boarding.is_none(),
+                self.first_person && boarding.is_none(),
+                subway_ceil_y,
+                wdt,
+                aspect,
+            );
             if self.args.vehicle_occupants && matches!(self.player.mode, Mode::Boating(_)) { view.body_visible = true; }
             if let Some(frame) = boarding.as_ref() {
                 // Follow the moving body during the approach, keeping the player's camera angle.
@@ -3010,11 +3039,20 @@ mod window {
             let mut fg = g.perf.frame_begin(&g.ctx.device);
             if !photo_on && !fly_on && self.player.mode == Mode::OnFoot && self.player.lift.is_none() {
                 if bench_step.camera_drop_m > 1e-4 {
-                    // Smooth 1st- and 3rd-person eye drop + gentle seat setback while sitting on a station bench.
-                    view.eye.y = (view.eye.y - bench_step.camera_drop_m).max(pos.y + 0.55);
-                    view.eye += bench_step.eye_seat_offset;
+                    // Smooth 3rd-person seated framing (subtle torso-level drop) and 1st-person eye-level drop.
+                    if view.body_visible {
+                        view.eye.y = (view.eye.y - bench_step.camera_drop_m * 0.72).max(pos.y + 0.65);
+                    } else {
+                        view.eye.y = (view.eye.y - bench_step.camera_drop_m).max(pos.y + 0.55);
+                        view.eye += bench_step.eye_seat_offset;
+                    }
+                    if let Some(ceil) = subway_ceil_y {
+                        view.eye.y = view.eye.y.min(ceil - eo_player::camera::on_foot::CEILING_CLEARANCE_M);
+                    }
                 } else if !self.cw.is_underground(pos.x, pos.z, pos.y) {
                     apply_lounge_camera(&mut view, &self.cw, g.visual.camera_drop_m());
+                } else if g.visual.camera_drop_m() > 1e-4 {
+                    view.eye.y = (view.eye.y - g.visual.camera_drop_m()).max(pos.y + 0.38);
                 }
             }
             let mut cam = to_camera(&view, aspect as f32, self.args.far);
@@ -3338,9 +3376,9 @@ mod window {
                 let keys = if fly_on {
                     "O or Esc: back to the player, T: teleport here, W A S D: fly, E/Space and Q: up and down, Shift/Ctrl: faster/slower, wheel: cruising speed, [/]: time, \\: live SF time, K: weather"
                 } else if self.fly.is_some() {
-                    "F: car, V: new car, L: lounge, E: lift, P: photo, O: fly, F8: location, F9: devlogs, [/]: time, \\: live SF time, K: weather, Esc: pause/settings"
+                    "F: car, V: new car, L: lounge, E: interact, F5: 1st/3rd cam, P: photo, O: fly, F8: location, F9: devlogs, [/]: time, \\: live SF time, K: weather, Esc: pause/settings"
                 } else {
-                    "F: car, V: new car, L: lounge, E: lift, P: photo, F8: location, F9: devlogs, [/]: time, \\: live SF time, K: weather, Esc: pause/settings"
+                    "F: car, V: new car, L: lounge, E: interact, F5: 1st/3rd cam, P: photo, F8: location, F9: devlogs, [/]: time, \\: live SF time, K: weather, Esc: pause/settings"
                 };
                 let hour = g.renderer.look.time_of_day().rem_euclid(24.0);
                 let hh = hour.floor() as u32;
@@ -3462,8 +3500,10 @@ mod window {
                 g.renderer.photo_mode.set(None);
             } else {
                 let aspect = g.config.width as f64 / g.config.height.max(1) as f64;
-                // the game's view (in the house, the eye camera) and its hour (slept or not).
-                let view = player_view(&mut self.player, &self.cw, &self.world, self.interior_eye, 0.0, aspect);
+                // the game's view (respecting F5 1st/3rd person and station ceiling bounds) and its hour.
+                let pos = self.player.position(&self.cw);
+                let ceil = self.subway_life.as_ref().and_then(|s| s.ceiling_y_at(pos));
+                let view = player_view_ext(&mut self.player, &self.cw, &self.world, self.interior_eye, self.first_person, ceil, 0.0, aspect);
                 let cam = to_camera(&view, aspect as f32, self.args.far);
                 ph.game_hour = g.renderer.look.time_of_day();
                 ph.enter(&cam, crate::photo::anchor_of(self.player.position(&self.cw)));
@@ -3481,7 +3521,9 @@ mod window {
                 fl.leave();
             } else {
                 let aspect = g.config.width as f64 / g.config.height.max(1) as f64;
-                let view = player_view(&mut self.player, &self.cw, &self.world, self.interior_eye, 0.0, aspect);
+                let pos = self.player.position(&self.cw);
+                let ceil = self.subway_life.as_ref().and_then(|s| s.ceiling_y_at(pos));
+                let view = player_view_ext(&mut self.player, &self.cw, &self.world, self.interior_eye, self.first_person, ceil, 0.0, aspect);
                 fl.enter(&to_camera(&view, aspect as f32, self.args.far));
             }
             // nothing held carries across: the flight's keys never move the player, nor the player's the camera.
@@ -3721,6 +3763,12 @@ mod window {
                                 // (in photo mode O is the photo camera's orbit, taken above)
                                 if code == crate::fly::TOGGLE && !event.repeat && self.fly.is_some() {
                                     self.toggle_fly();
+                                    return;
+                                }
+                                if code == KeyCode::F5 && !event.repeat && !photo_on && self.player.mode == Mode::OnFoot {
+                                    self.first_person = !self.first_person;
+                                    let label = if self.first_person { "First-person camera - " } else { "Third-person camera - " };
+                                    self.location_notice = Some((Instant::now(), label.to_owned()));
                                     return;
                                 }
                                 if code == KeyCode::F8 && !event.repeat && !photo_on {
@@ -5876,6 +5924,34 @@ mod play_defaults_tests {
         let f = p.character.feet();
         assert!(entered_underground, "walking down from embarcadero_spawn must enter cw.is_underground");
         assert!((f.y - concourse_y).abs() < 0.35, "walking down from embarcadero_spawn should reach concourse y={concourse_y:.2}, got {f:?} (min_y={min_y:.2})");
+
+        // 2b. Underground concourse defaults to interior third-person with tightened boom & ceiling clamp.
+        let conc_ceil = concourse_y + 3.15;
+        let mut cam_view = p.camera_with_bounds(&cw, 1.0 / 60.0, 16.0 / 9.0, true, Some(conc_ceil));
+        for _ in 0..90 {
+            cam_view = p.camera_with_bounds(&cw, 1.0 / 60.0, 16.0 / 9.0, true, Some(conc_ceil));
+        }
+        assert!(cam_view.body_visible, "Embarcadero concourse should default to third-person (body_visible=true)");
+        assert!(cam_view.fov_deg >= 54.0, "interior third-person should widen FOV, got {:.1}", cam_view.fov_deg);
+        let cam_dist = (cam_view.eye - f).length();
+        assert!(cam_dist <= 3.0, "interior boom should stay compact (<= 3.0 m), got {cam_dist:.2} m");
+        assert!(
+            cam_view.eye.y <= conc_ceil - eo_player::camera::on_foot::CEILING_CLEARANCE_M + 1e-5,
+            "concourse camera eye y={:.2} must stay below ceiling soffit {:.2}",
+            cam_view.eye.y,
+            conc_ceil - eo_player::camera::on_foot::CEILING_CLEARANCE_M
+        );
+        // Pitching steeply down underground must never push the lens through the concourse ceiling.
+        p.pitch = 0.85;
+        for _ in 0..60 {
+            let steep = p.camera_with_bounds(&cw, 1.0 / 60.0, 16.0 / 9.0, true, Some(conc_ceil));
+            assert!(
+                steep.eye.y <= conc_ceil - eo_player::camera::on_foot::CEILING_CLEARANCE_M + 1e-5,
+                "steep pitch underground clipped ceiling: y={:.2}",
+                steep.eye.y
+            );
+        }
+        p.pitch = 0.0;
 
         // 3. Standing still on a real Embarcadero street-well escalator conveyor carries the player up toward the street.
         let conv = built.deck.conveyors.first().expect("street-well escalator conveyor");

@@ -3248,11 +3248,24 @@ impl GateRuntime {
     }
 }
 
+/// Compact street stairwell soffit descriptor for third-person ceiling clearance checks.
+#[derive(Clone, Copy, Debug)]
+struct WellSoffit {
+    p: [f64; 2],
+    u: [f64; 2],
+    r: [f64; 2],
+    half: f64,
+    open: f64,
+    s_end: f64,
+    head_y: f64,
+}
+
 /// Live `--play` controller owning Embarcadero commuters, Clipper balance & kiosk trigger,
 /// automatic walk-up ticketed faregates, smooth Hold-W/S bench sitting, Rapier door
 /// colliders, vertex-animated polycarbonate door leaves, and HUD prompts.
 pub struct SubwayLife {
     roster: SubwayRoster,
+    wells: Vec<WellSoffit>,
     gates: Vec<GateRuntime>,
     sim_clock_s: f64,
     pub has_clipper_card: bool,
@@ -3302,7 +3315,14 @@ impl SubwayLife {
             &all_gates,
             roster.concourse.level_y,
         );
-        Ok(Self::from_parts(roster, leaves, cw))
+        let wells: Vec<WellSoffit> = built
+            .wells
+            .iter()
+            .map(|w| WellSoffit { p: w.p, u: w.u, r: w.r, half: w.half, open: w.open, s_end: w.s_end, head_y: w.head_y })
+            .collect();
+        let mut life = Self::from_parts(roster, leaves, cw);
+        life.wells = wells;
+        Ok(life)
     }
 
     /// Construct from prebuilt roster & door leaves (used both by `new` and unit/integration tests).
@@ -3342,6 +3362,7 @@ impl SubwayLife {
         }
         Self {
             roster,
+            wells: Vec::new(),
             gates,
             sim_clock_s: 0.0,
             has_clipper_card: false,
@@ -3384,6 +3405,41 @@ impl SubwayLife {
             return None;
         }
         Some(format!("CLIPPER  ${:.2}", self.clipper_balance_cents as f64 / 100.0))
+    }
+
+    /// Beam/soffit ceiling elevation (world metres) above `pos` when inside Embarcadero Station,
+    /// used by the interior third-person camera so the lens never clips ceilings, beams, or
+    /// street stairwell roofs. Returns `None` outdoors or under an open-sky stairwell portal.
+    pub fn ceiling_y_at(&self, pos: DVec3) -> Option<f64> {
+        if !self.is_near([pos.x, pos.z]) {
+            return None;
+        }
+        let c = &self.roster.concourse;
+        // Street stairwell wells: open sky over the outdoor stair run, covered soffit past `open`.
+        if pos.y > c.level_y + 0.25 {
+            for w in &self.wells {
+                let dx = pos.x - w.p[0];
+                let dz = pos.z - w.p[1];
+                let s = dx * w.u[0] + dz * w.u[1];
+                let across = (dx * w.r[0] + dz * w.r[1]).abs();
+                if across <= w.half + 0.85 && s >= -1.0 && s <= w.s_end + 0.75 {
+                    return (s >= w.open - 0.60).then_some(w.head_y);
+                }
+            }
+        }
+        if pos.y > c.level_y + 3.25 {
+            return None;
+        }
+        if pos.y >= c.level_y - 0.85 {
+            // Dropped coffered concourse ceiling (3.55 m) minus beam depth (0.40 m) = 3.15 m beam soffit.
+            Some(c.ceiling_y.min(c.level_y + 3.15))
+        } else if pos.y >= c.muni_y - 0.85 {
+            // Muni platform (-2): 4.05 m ceiling minus ~0.45 m beam depth = 3.60 m soffit.
+            Some(c.muni_y + 3.60)
+        } else {
+            // BART platform (-3): 3.95 m ceiling minus ~0.45 m beam depth = 3.50 m soffit.
+            Some(c.bart_y + 3.50)
+        }
     }
 
     /// Advance the smooth contextual Hold-W / Hold-S platform bench sitting state machine.

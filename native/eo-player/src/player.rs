@@ -825,28 +825,34 @@ impl Player {
 
     /// The camera for this drawn frame (advances the camera filters by `frame_dt`).
     pub fn camera(&mut self, world: &CollisionWorld, frame_dt: f64, aspect: f64) -> CameraView {
+        self.camera_with_bounds(world, frame_dt, aspect, false, None)
+    }
+
+    /// Like [`Self::camera`], with optional interior over-the-shoulder mode and ceiling soffit bound
+    /// (e.g. underground transit stations so third-person stays tight and never clips beams or ceilings).
+    pub fn camera_with_bounds(&mut self, world: &CollisionWorld, frame_dt: f64, aspect: f64, interior: bool, ceiling_y: Option<f64>) -> CameraView {
         let swimming = self.is_swimming(world);
         if !self.swim_options.entry {
-            return self.rig_camera(world, swimming, frame_dt, aspect);
+            return self.rig_camera(world, swimming, frame_dt, aspect, interior, ceiling_y);
         }
         // (`--swim-entry`) the walk's rig starts afresh at the feet when the body walks out of the
         // water (its filters held the place it walked in at), and the views blend across the change
         if !swimming && self.swim_cam.was_swimming() && self.mode == Mode::OnFoot {
             self.on_foot_cam.seed(self.character.feet(), self.last_camera_distance);
         }
-        let view = self.rig_camera(world, swimming, frame_dt, aspect);
+        let view = self.rig_camera(world, swimming, frame_dt, aspect, interior, ceiling_y);
         let mut cam = std::mem::take(&mut self.swim_cam);
         let out = cam.apply(swimming, view, frame_dt);
         self.swim_cam = cam;
         out
     }
 
-    fn rig_camera(&mut self, world: &CollisionWorld, swimming: bool, frame_dt: f64, aspect: f64) -> CameraView {
+    fn rig_camera(&mut self, world: &CollisionWorld, swimming: bool, frame_dt: f64, aspect: f64, interior: bool, ceiling_y: Option<f64>) -> CameraView {
         if swimming {
             return crate::swim::view(self);
         }
         match self.mode {
-            Mode::OnFoot => self.walk_camera(world, frame_dt),
+            Mode::OnFoot => self.walk_camera(world, frame_dt, interior, ceiling_y),
             Mode::Driving(i) => {
                 let v = &self.vehicles[i];
                 let (_, rot) = v.pose(world);
@@ -863,7 +869,7 @@ impl Player {
                 self.chase_camera(world, cv, bike.body, bike.speed, frame_dt, aspect)
             }
             Mode::Boating(_) => {
-                let Some(boat) = self.piloted_boat(world) else { return self.walk_camera(world, frame_dt) };
+                let Some(boat) = self.piloted_boat(world) else { return self.walk_camera(world, frame_dt, interior, ceiling_y) };
                 let cv = DriveCameraVehicle {
                     length_m: boat.hull.loa,
                     width_m: boat.hull.beam,
@@ -878,7 +884,7 @@ impl Player {
         }
     }
 
-    fn walk_camera(&mut self, world: &CollisionWorld, frame_dt: f64) -> CameraView {
+    fn walk_camera(&mut self, world: &CollisionWorld, frame_dt: f64, interior: bool, ceiling_y: Option<f64>) -> CameraView {
         let mut probe = WorldProbe { world, exclude: None, filter: layer::WORLD | layer::STREET | layer::VEHICLE | layer::BOAT };
         let feet = self.character.feet();
         let pose: CameraPose = self.on_foot_cam.update(
@@ -892,6 +898,8 @@ impl Player {
                 cover_lift: 0.0,
                 shoulder_side: 1.0,
                 in_cover: false,
+                interior,
+                ceiling_y,
                 delta: frame_dt,
             },
             &mut probe,
