@@ -132,6 +132,8 @@ pub fn detail_surface_tag(kind: Option<&str>, options: Option<&serde_json::Value
         "lm-park-concrete" => Some(-16.0),
         "lm-aged-brick" => Some(-17.0),
         "lm-sail-canvas" => Some(-18.0),
+        "lm-ferry-clock-dial" => Some(-19.0),
+        "lm-ferry-clerestory" => Some(-20.0),
         _ => None,
     }
 }
@@ -371,10 +373,26 @@ pub fn append(scene: &mut Scene, set: &LandmarkSet, materials: &mut MaterialTabl
             meshes.push(&w.far);
         }
     }
+    // Golden Gate Toll Plaza booth glazing (`F_GLASS | F_BLEND`): emitted alongside
+    // blended landmark structures whenever the `"toll-plaza"` draw is present and not
+    // already supplied in `set.structures`.
+    let has_toll_plaza = set.landmarks.iter().any(|l| {
+        l.id == "golden-gate-bridge"
+            && l.draws.iter().any(|d| d.key == eo_landmarks::golden_gate::toll_plaza::DRAW)
+    });
+    let toll_glass = (has_toll_plaza
+        && !set
+            .structures
+            .iter()
+            .any(|s| s.name == eo_landmarks::golden_gate::toll_plaza::GLASS_STRUCTURE))
+    .then(eo_landmarks::golden_gate::toll_plaza::booth_glass_structure);
     // the glazing last (access.rs): blended objects must stand at the end of the static table.
     let is_blended = |s: &&eo_landmarks::set::Structure| matches!(s.material.draw.as_deref(), Some(DRAW_GLASS_PANE | eo_landmarks::golden_gate::safety_net::DRAW));
     meshes.extend(set.structures.iter().filter(|s| !s.mesh.is_empty()).filter(|s| !is_blended(s)).map(|s| &s.mesh));
     meshes.extend(set.structures.iter().filter(|s| !s.mesh.is_empty()).filter(is_blended).map(|s| &s.mesh));
+    if let Some(tg) = toll_glass.as_ref().filter(|s| !s.mesh.is_empty()) {
+        meshes.push(&tg.mesh);
+    }
     let t = std::time::Instant::now();
     let chunks = chunk_meshes(&meshes);
     out.append_ms[0] = t.elapsed().as_secs_f64() * 1e3;
@@ -466,7 +484,14 @@ pub fn append(scene: &mut Scene, set: &LandmarkSet, materials: &mut MaterialTabl
             out.wall_far_triangles += w.far.triangles();
         }
     }
-    let ordered: Vec<&eo_landmarks::set::Structure> = set.structures.iter().filter(|s| !s.mesh.is_empty()).filter(|s| !is_blended(s)).chain(set.structures.iter().filter(|s| !s.mesh.is_empty()).filter(is_blended)).collect();
+    let ordered: Vec<&eo_landmarks::set::Structure> = set
+        .structures
+        .iter()
+        .filter(|s| !s.mesh.is_empty())
+        .filter(|s| !is_blended(s))
+        .chain(set.structures.iter().filter(|s| !s.mesh.is_empty()).filter(is_blended))
+        .chain(toll_glass.as_ref().filter(|s| !s.mesh.is_empty()))
+        .collect();
     for s in ordered {
         if is_blended(&s) {
             let mat = materials.named(&format!("structure:{}", s.name), material(&s.material, [0.0, 0.0], false));
@@ -495,10 +520,32 @@ pub fn append(scene: &mut Scene, set: &LandmarkSet, materials: &mut MaterialTabl
         }
         // a structure drawn in a kit finish takes the kit palette's material (textured, aged).
         // (`<finish>*<k>`: the finish at k times its texture repeat, authored::kit_repeat.)
-        let kit = s.kit.as_deref().and_then(|k| materials.kit_finish(k));
-        let mat = match kit {
-            Some(m) => m,
-            None => materials.named(&format!("structure:{}", s.name), material(&s.material, [0.0, 0.0], false)),
+        let mat = if s.name == "ferry-building:dial" {
+            // Backlit 22-ft Ferry Building clock dials (subtle dusk/night HDR glow on vertical
+            // dial faces below the shaft top, keeping the high flagstaff unlit matte white).
+            let sp = eo_landmarks::ferry_building::spec();
+            let base_y = s.mesh.max_y - sp.tower.flagstaff_top_m;
+            let dial_ceil_y = eo_landmarks::ferry_building::dial_emissive_ceiling_y(base_y);
+            let mut gm = material(&s.material, [0.0, 0.0], false);
+            gm.flags = F_VERTEX_COLOUR | surface_flags(SURFACE_PRECAST);
+            gm.params[0] = 0.68;
+            gm.params[1] = 0.0;
+            gm.rough_flatten = -19.0;
+            gm.thin_absorption = dial_ceil_y as f32;
+            materials.named("structure:ferry-building:dial", gm)
+        } else if s.name == "ferry-building:skylight" {
+            // Ferry Building nave roof monitor clerestory & skylight (glossy glass by day,
+            // subtle warm dusk/night interior lantern HDR glow).
+            let mut gm = material(&s.material, [0.0, 0.0], false);
+            gm.flags = F_VERTEX_COLOUR | surface_flags(SURFACE_PRECAST);
+            gm.rough_flatten = -20.0;
+            materials.named("structure:ferry-building:skylight", gm)
+        } else {
+            let kit = s.kit.as_deref().and_then(|k| materials.kit_finish(k));
+            match kit {
+                Some(m) => m,
+                None => materials.named(&format!("structure:{}", s.name), material(&s.material, [0.0, 0.0], false)),
+            }
         };
         let kind = if s.cast { ObjectKind::Landmark } else { ObjectKind::LandmarkNoShadow };
         let first = scene.objects.len();
@@ -897,10 +944,22 @@ fn bridges_wgsl(js: &eo_landmarks::LandmarksJs) -> String {
     ));
     s.push_str(&bridges5_wgsl(js));
     s.push_str(&bridges6_wgsl(js));
+    let gg_lens_rgb = eo_landmarks::lights::golden_gate_lens();
+    let gg_lens_cd = eo_landmarks::golden_gate::amber_lens_luminance();
+    let bay_lens_rgb = eo_landmarks::bay_bridge::lower_lights::led_colour_linear();
+    let bay_lens_cd = eo_landmarks::bay_bridge::lower_lights::hdr_lens_luminance(js);
+    s.push_str(&format!(
+        "const LM_GG_LENS_RGB: vec3<f32> = vec3<f32>({:.5}, {:.5}, {:.5});\nconst LM_GG_LENS_CD: vec2<f32> = vec2<f32>({:.2}, {:.2});\nconst LM_BAY_LOWER_LENS_RGB: vec3<f32> = vec3<f32>({:.5}, {:.5}, {:.5});\nconst LM_BAY_LOWER_LENS_CD: f32 = {:.2};\n",
+        gg_lens_rgb[0], gg_lens_rgb[1], gg_lens_rgb[2],
+        gg_lens_cd[0], gg_lens_cd[1],
+        bay_lens_rgb[0], bay_lens_rgb[1], bay_lens_rgb[2],
+        bay_lens_cd,
+    ));
     s.push_str(&format!("const LM_GG_WATER_C: vec2<f32> = vec2<f32>({:.3}, {:.3});\n", ch("archNorth"), ch("northAnchor")));
     s.push_str(&format!(
-        "const LM_SHADE2_ON: bool = {};\nconst LM_DIELECTRIC_ON: bool = {};\nconst LM_GG_STAGE_N: u32 = {}u;\nconst LM_GG_STAGES: array<vec4<f32>, {}> = array<vec4<f32>, {}>({});\n",
+        "const LM_SHADE2_ON: bool = {};\nconst LM_BAY_SHADE2_ON: bool = {};\nconst LM_DIELECTRIC_ON: bool = {};\nconst LM_GG_STAGE_N: u32 = {}u;\nconst LM_GG_STAGES: array<vec4<f32>, {}> = array<vec4<f32>, {}>({});\n",
         feat.shade2 && feat.finish && gg.is_some(),
+        feat.shade2 && feat.finish && bay.is_some(),
         feat.dielectric && feat.finish,
         stages.len(),
         stages.len(),
@@ -1528,5 +1587,26 @@ mod bridge_pavement_tests {
         let gt = material(&trim, [0.0, 0.0], true);
         assert_eq!(gt.rough_flatten, 0.0);
         assert_eq!(gt.thin_absorption, 0.0);
+    }
+
+    #[test]
+    fn phase1_landmark_lighting_constants_and_glass_materials_validate() {
+        let wgsl = city_wgsl();
+        for sym in [
+            "const LM_BAY_SHADE2_ON: bool",
+            "const LM_GG_LENS_RGB: vec3<f32>",
+            "const LM_GG_LENS_CD: vec2<f32>",
+            "const LM_BAY_LOWER_LENS_RGB: vec3<f32>",
+            "const LM_BAY_LOWER_LENS_CD: f32",
+        ] {
+            assert!(wgsl.contains(sym), "missing generated WGSL symbol {sym}");
+        }
+        assert_eq!(detail_surface_tag(Some("lm-ferry-clock-dial"), None), Some(-19.0));
+        assert_eq!(detail_surface_tag(Some("lm-ferry-clerestory"), None), Some(-20.0));
+        let glass = eo_landmarks::golden_gate::toll_plaza::booth_glass_structure();
+        let gm = material(&glass.material, [0.0, 0.0], false);
+        assert_ne!(gm.flags & F_GLASS, 0, "toll booth glazing must set F_GLASS");
+        assert_ne!(gm.flags & F_BLEND, 0, "toll booth glazing must set F_BLEND");
+        assert!(gm.base[3] > 0.05 && gm.base[3] < 0.30, "unexpected booth glass opacity {}", gm.base[3]);
     }
 }

@@ -203,6 +203,47 @@ fn lm_surface_kind(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: 
     // a bridge's own coat (eo-landmarks suspension.rs `finish_material`).
     let bridge = m.rough_flatten > 0.5;
     if (kind == 1u) {
+        let c0_raw = (*s).albedo;
+        if (bridge) {
+            if (lm_is_gg(world)) {
+                // Golden Gate deck lamp lenses (amber acrylic `0xc2a146` & south-approach tall
+                // luminaire `0xb9b7a6`): keep clean glass optics (no steel rust/rivets) and emit
+                // subtle physically scaled HDR bloom at dusk/night (PNNL-21894).
+                let c_gg = dot(world.xz - LM_GG_ORIGIN, LM_GG_AXIS);
+                let above_deck = world.y - lm_gg_deck_top(c_gg);
+                let is_amber_lens = above_deck > 4.0 && c0_raw.r > 0.40 && c0_raw.g > 0.25 && c0_raw.g > c0_raw.r * 0.50 && c0_raw.b < 0.14;
+                let is_tall_lens = above_deck > 6.0 && c0_raw.r > 0.38 && c0_raw.g > 0.36 && c0_raw.b > 0.28 && abs(c0_raw.r - c0_raw.g) < 0.08;
+                if (is_amber_lens || is_tall_lens) {
+                    (*s).rough = 0.18;
+                    (*s).metal = 0.0;
+                    (*s).env = 0;
+                    let lamps = skyu.night.x;
+                    if (lamps > 0.001) {
+                        let face_cd = select(LM_GG_LENS_CD.y, LM_GG_LENS_CD.x, n.y < -0.45);
+                        let raw_hdr = face_cd * skyu.bloom_w2.z * 0.22;
+                        let bloom_hdr = clamp(raw_hdr, select(0.85, 1.85, n.y < -0.45), select(1.80, 3.80, n.y < -0.45));
+                        let lens_rgb = select(vec3<f32>(1.04, 0.98, 0.86), LM_GG_LENS_RGB, is_amber_lens);
+                        rm_emit = rm_emit + lens_rgb * (bloom_hdr * lamps);
+                    }
+                    return;
+                }
+            } else {
+                // Bay Bridge West Span lower-deck linear LED luminaire diffusers (`0xe2e6e5`):
+                // skip steel paint weathering and emit crisp HDR luminance for covered-deck bloom.
+                let c_bay = dot(world.xz - LM_BAY_ORIGIN, LM_BAY_AXIS);
+                let dh_bay = lm_bay_deck_top(c_bay) - world.y;
+                let is_bay_lens = n.y < -0.75 && dh_bay > 0.35 && dh_bay < LM_BAY_DECK[6] - 1.2 && c0_raw.r > 0.55 && c0_raw.g > 0.55 && c0_raw.b > 0.55;
+                if (is_bay_lens) {
+                    (*s).rough = 0.22;
+                    (*s).metal = 0.0;
+                    (*s).env = 0;
+                    let cov_on = max(skyu.night.x, 0.70);
+                    let hdr = clamp(LM_BAY_LOWER_LENS_CD * skyu.bloom_w2.z * 0.30, 1.85, 3.60);
+                    rm_emit = rm_emit + LM_BAY_LOWER_LENS_RGB * (hdr * cov_on);
+                    return;
+                }
+            }
+        }
         // the bridges' paint is renewed panel by panel and touched up: its
         // tone wanders little over a member (a fifth of the landmark steel's
         // 9 m patches, half its 2.6 m ones), where the landmark mottle drew blotches.
@@ -237,6 +278,15 @@ fn lm_surface_kind(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: 
                 lm_gg_age_paint(s, world, n, uv, footprint, vertical, ud.x);
             }
         }
+        let fs = lm_fade(footprint, LM_PS_PLATE_U);
+        let fr2 = lm_fade(footprint, LM_PS_RIVET_PITCH);
+        var h0 = vec2<f32>(0.0, 0.0);
+        if (fs + fr2 > 0.0) {
+            h0 = lm_steel_height(uv);
+            let hx = lm_steel_height(uv + du);
+            let hy = lm_steel_height(uv + dv);
+            (*s).n = lm_bump(n, dpx, dpy, h0.x * fs + h0.y * fr2, hx.x * fs + hx.y * fr2, hy.x * fs + hy.y * fr2);
+        }
         // (the bridges' coat a quarter of the landmark steel's roughness spread:
         // one film, renewed as one; its patches under 0.5 took the sky's sharp
         // reflection and drew the clouds on the struts.)
@@ -244,16 +294,23 @@ fn lm_surface_kind(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: 
         (*s).rough = clamp((*s).rough + lm_noise(local / (LM_PS_PATCH_M * 0.7) + vec3<f32>(5.1, 2.3, 9.4)) * spread
             + chalk / max(1e-3, LM_PS_CHALK_TONE) * LM_PS_CHALK_ROUGH, 0.2, 0.95);
         if (bridge && LM_AGE_MATTE_ON && lm_is_gg(world)) {
-            // (`matte`) the chalked coat's flat finish.
-            (*s).rough = max((*s).rough, LM_AGE_ROUGH);
-        }
-        let fs = lm_fade(footprint, LM_PS_PLATE_U);
-        let fr2 = lm_fade(footprint, LM_PS_RIVET_PITCH);
-        if (fs + fr2 > 0.0) {
-            let h0 = lm_steel_height(uv);
-            let hx = lm_steel_height(uv + du);
-            let hy = lm_steel_height(uv + dv);
-            (*s).n = lm_bump(n, dpx, dpy, h0.x * fs + h0.y * fr2, hx.x * fs + hx.y * fr2, hy.x * fs + hy.y * fr2);
+            // (`matte`) Distant chalked acrylic stays flat (`LM_AGE_ROUGH`), while close-range
+            // riveted tower steel collars, cable bands, plate crevices, and stainless walkway
+            // hardware retain crisp micro-specular contrast & directional sun glints.
+            let is_bare_hw = c0_raw.b > c0_raw.r * 0.65 && abs(c0_raw.r - c0_raw.b) < 0.09;
+            if (is_bare_hw) {
+                (*s).rough = clamp(0.34 + 0.08 * clamp(tone * 4.0, -1.0, 1.0), 0.26, 0.48);
+                (*s).metal = max((*s).metal, 0.65);
+            } else {
+                let rivet_crown = clamp(h0.y / max(LM_PS_RIVET_HEIGHT, 1e-4), 0.0, 1.0) * fr2;
+                let seam_crev = clamp(-h0.x / max(LM_PS_SEAM_DEPTH, 1e-4), 0.0, 1.0) * fs;
+                let c_gg = dot(world.xz - LM_GG_ORIGIN, LM_GG_AXIS);
+                let deck_band = 1.0 - lm_ss(3.5, 10.0, abs(world.y - lm_gg_deck_top(c_gg)));
+                let near_spec = lm_fade(footprint, 0.28);
+                let collar_floor = mix(LM_AGE_ROUGH, 0.56, near_spec * (0.60 * deck_band + 0.30 * lm_ss(0.35, 0.85, abs(n.y))));
+                (*s).rough = clamp(max((*s).rough, collar_floor) - 0.38 * rivet_crown + 0.09 * seam_crev, 0.34, 0.96);
+                (*s).ao = (*s).ao * (1.0 - 0.16 * seam_crev);
+            }
         }
         rm_emit = rm_emit + lm_floodlit(world, (*s).n, (*s).albedo);
         if (bridge) {
@@ -560,7 +617,58 @@ fn lm_vf_rect(a: f32, b: f32, c: f32) -> f32 {
 //    the face across the gap (lm_vf_rect over its four quadrants).
 // The occluders' own reflected light (paint of a 0.14 albedo) is left out.
 fn lm_bridge_sky_vis(p: vec3<f32>, n: vec3<f32>) -> f32 {
-    if (!LM_SHADE2_ON || !lm_is_gg(p)) {
+    if (!lm_is_gg(p)) {
+        // Bay Bridge West Span: analytic Howell B-14/B-15 upper-deck and lower-deck
+        // sky occlusion so the covered lower deck, stiffening truss interior, and
+        // piers receive genuine upper-deck ambient/sky occlusion.
+        if (!LM_BAY_SHADE2_ON) {
+            return 1.0;
+        }
+        let ax = LM_BAY_AXIS;
+        let across = vec2<f32>(-ax.y, ax.x);
+        let rel = p.xz - LM_BAY_ORIGIN;
+        let c = dot(rel, ax);
+        let u = dot(rel, across);
+        let hw = LM_BAY_DECK[7];
+        if (c <= LM_BAY_DECK[0] || c >= LM_BAY_DECK[1] || abs(u) >= hw + 40.0) {
+            return 1.0;
+        }
+        let upper_top = lm_bay_deck_top(c);
+        let lower_top = upper_top - LM_BAY_DECK[6];
+        let na = dot(n.xz, across);
+        let nc = dot(n.xz, ax);
+        let horiz = max(abs(na) + abs(nc), 1e-4);
+        var f = 0.0;
+        // Upper roadway slab + floor-beam soffit occluding the lower deck & truss interior.
+        let dh_up = upper_top - 1.35 - p.y;
+        if (dh_up > 0.05) {
+            let ea = hw - u;
+            let eb = hw + u;
+            let f_up = 0.5 * (ea / sqrt(ea * ea + dh_up * dh_up) + eb / sqrt(eb * eb + dh_up * dh_up));
+            let e = max(select(eb, ea, na > 0.0), 0.0);
+            let f_side = 0.5 * (1.0 - dh_up / sqrt(dh_up * dh_up + e * e));
+            let f_vert = (abs(na) * f_side + abs(nc) * 0.5 * f_up) / horiz;
+            f = select((1.0 + n.y) * f_vert, n.y * f_up + (1.0 - n.y) * f_vert, n.y > 0.0);
+            // Flanking stiffening truss planes attenuate remaining low-elevation side sky inside the lower deck.
+            let in_corridor = (1.0 - lm_ss(hw - 0.4, hw + 0.8, abs(u)))
+                * lm_ss(lower_top - 1.0, lower_top - 0.1, p.y);
+            f = clamp(f + (1.0 - f) * 0.28 * in_corridor, 0.0, 0.88);
+        }
+        // Lower roadway slab occluding piers and underside chords below the lower deck.
+        let dh_lo = lower_top - 0.35 - p.y;
+        if (dh_lo > 0.05) {
+            let ea = hw - u;
+            let eb = hw + u;
+            let f_up = 0.5 * (ea / sqrt(ea * ea + dh_lo * dh_lo) + eb / sqrt(eb * eb + dh_lo * dh_lo));
+            let e = max(select(eb, ea, na > 0.0), 0.0);
+            let f_side = 0.5 * (1.0 - dh_lo / sqrt(dh_lo * dh_lo + e * e));
+            let f_vert = (abs(na) * f_side + abs(nc) * 0.5 * f_up) / horiz;
+            let f_lo = select((1.0 + n.y) * f_vert, n.y * f_up + (1.0 - n.y) * f_vert, n.y > 0.0);
+            f = max(f, f_lo);
+        }
+        return clamp(1.0 - f, 0.0, 1.0);
+    }
+    if (!LM_SHADE2_ON) {
         return 1.0;
     }
     let ax = LM_GG_AXIS;
@@ -3389,7 +3497,33 @@ fn lm_conservatory_surface(
         lm_aged_brick(s, world, n, dpx, dpy, ft, fb, uv, du, dv, floor_y);
         return;
     }
-    lm_sail_canvas(s, world, n, dpx, dpy, uv, du, dv);
+    if (tag > -18.5) {
+        lm_sail_canvas(s, world, n, dpx, dpy, uv, du, dv);
+        return;
+    }
+    if (tag > -19.5) {
+        // Ferry Building 22-ft clock dials & flagstaff (`-19.0`): crisp painted-white face by day,
+        // subtle warm ivory backlit milk-glass HDR bloom on the four vertical dials at dusk/night.
+        let fine = lm_noise(world * 3.5) * 0.03;
+        (*s).albedo = (*s).albedo * (1.0 + fine);
+        (*s).rough = 0.68;
+        (*s).metal = 0.0;
+        let lamps = skyu.night.x;
+        if (lamps > 0.001 && abs(n.y) < 0.35 && world.y < floor_y) {
+            rm_emit = rm_emit + vec3<f32>(1.55, 1.36, 0.98) * lamps;
+        }
+        return;
+    }
+    // Ferry Building nave roof monitor clerestory & skylight (`-20.0`): smooth architectural
+    // glazing by day, subtle warm golden interior clerestory HDR glow at dusk/night.
+    (*s).rough = 0.08;
+    (*s).metal = 0.0;
+    (*s).env = 0;
+    let lamps_cl = skyu.night.x;
+    if (lamps_cl > 0.001) {
+        let side_w = 0.45 + 0.55 * (1.0 - abs(n.y));
+        rm_emit = rm_emit + vec3<f32>(1.15, 0.80, 0.40) * (lamps_cl * side_w);
+    }
 }
 
 fn lm_building_surface(s: ptr<function, Surface>, m: Material, kind: u32, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) {
