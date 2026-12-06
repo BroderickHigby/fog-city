@@ -118,15 +118,18 @@ pub mod on_foot {
     pub const WHISKER_RATE: f64 = 7.0;
     pub const FOLLOW_RATE: f64 = 20.0;
     // Interior third-person mode (e.g. underground subway stations): tighter over-the-shoulder
-    // boom, slightly wider FOV, gentler elevation, no upward anti-crush ceiling push, and hard
-    // ceiling soffit clearance so the lens never clips beams, dropped ceilings, or stairwell roofs.
+    // boom, slightly wider FOV, gentler elevation, no upward anti-crush ceiling push, no 90 deg
+    // corridor camera whip, stable shoulder side, tamed whisker, and hard ceiling soffit clearance.
     pub const INTERIOR_WALK_DISTANCE: f64 = 2.25;
     pub const INTERIOR_RUN_DISTANCE: f64 = 2.55;
-    pub const INTERIOR_SHOULDER: f64 = 0.36;
+    pub const INTERIOR_SHOULDER: f64 = 0.24;
     pub const INTERIOR_LENS_HEIGHT_M: f64 = 1.66;
     pub const INTERIOR_WALK_FOV: f64 = 56.0;
     pub const INTERIOR_RUN_FOV: f64 = 59.0;
     pub const INTERIOR_RATE: f64 = 5.0;
+    pub const INTERIOR_WHISKER_M: f64 = 0.45;
+    pub const INTERIOR_WHISKER_MAX_PUSH_M: f64 = 0.16;
+    pub const INTERIOR_RECOVER_RATE: f64 = 3.2;
     pub const CEILING_CLEARANCE_M: f64 = 0.34;
     pub fn interior_rest_elevation() -> f64 {
         ((INTERIOR_LENS_HEIGHT_M - PIVOT_HEIGHT_M) / INTERIOR_WALK_DISTANCE).asin()
@@ -255,7 +258,8 @@ impl OnFootCamera {
             _ => in_cover,
         });
         let cover = self.cover.unwrap();
-        let owns_side = !i.in_cover && !i.aiming && self.aim < 0.5;
+        let in_interior = i.interior || interior > 0.5;
+        let owns_side = !i.in_cover && !i.aiming && self.aim < 0.5 && !in_interior;
         let mut auto_side = match self.auto_side {
             Some(s) if !teleported => s,
             _ => 1.0,
@@ -406,8 +410,9 @@ impl OnFootCamera {
                 }
             }
         }
+        let allow_swing = !in_interior;
         let mut swing = 0.0;
-        if best.blocked && best.allowed < desired * c::RISE_TARGET && self.aim < 0.5 && !ground_hit {
+        if best.blocked && best.allowed < desired * c::RISE_TARGET && self.aim < 0.5 && !ground_hit && allow_swing {
             let current = self.swing;
             let preferred = if current != 0.0 { current.signum() } else { 1.0 };
             let mut score = best.allowed;
@@ -462,7 +467,7 @@ impl OnFootCamera {
         self.swing = if teleported {
             swing_target
         } else {
-            damp(prior_swing, swing_target, if i.aiming { 14.0 } else if swing_target.abs() >= prior_swing.abs() { c::SWING_RATE } else { c::SWING_RETURN_RATE }, dt)
+            damp(prior_swing, swing_target, if i.aiming || !allow_swing { 14.0 } else if swing_target.abs() >= prior_swing.abs() { c::SWING_RATE } else { c::SWING_RETURN_RATE }, dt)
         };
         if self.swing.abs() < 1e-4 {
             self.swing = 0.0;
@@ -474,6 +479,7 @@ impl OnFootCamera {
         let (allowed, blocked, soft_blocked) = (r.allowed, r.blocked, r.soft_blocked);
         let handover = (self.handover - dt).max(0.0);
         self.handover = handover;
+        let recover_rate = c::RECOVER_RATE + (c::INTERIOR_RECOVER_RATE - c::RECOVER_RATE) * interior;
         let boom = match self.boom {
             None => allowed,
             Some(b) if handover > 0.0 => {
@@ -485,7 +491,7 @@ impl OnFootCamera {
                 if allowed < b {
                     allowed
                 } else {
-                    damp(b, allowed, c::RECOVER_RATE, dt)
+                    damp(b, allowed, recover_rate, dt)
                 }
             }
         };
@@ -496,20 +502,22 @@ impl OnFootCamera {
         let mut whisker_target = 0.0;
         let lens_yaw = yaw + self.swing;
         let lens_right = DVec3::new(-lens_yaw.cos(), 0.0, lens_yaw.sin());
+        let whisker_m = c::WHISKER_M + (c::INTERIOR_WHISKER_M - c::WHISKER_M) * interior;
+        let whisker_max = c::WHISKER_MAX_PUSH_M + (c::INTERIOR_WHISKER_MAX_PUSH_M - c::WHISKER_MAX_PUSH_M) * interior;
         if whisker_weight > 1e-3 {
-            let reach_m = c::WHISKER_M + c::WHISKER_MAX_PUSH_M + c::RADIUS;
+            let reach_m = whisker_m + whisker_max + c::RADIUS;
             let mut room_along = |sign: f64| match probe.probe(position, lens_right * sign, reach_m, None) {
                 Some(h) if h.distance.is_finite() && !h.soft => h.distance,
                 _ => f64::INFINITY,
             };
             let d_r = room_along(1.0);
             let d_l = room_along(-1.0);
-            if d_r < c::WHISKER_M && d_r <= d_l {
-                whisker_target = -(c::WHISKER_M - d_r).min((d_l - d_r) / 2.0);
-            } else if d_l < c::WHISKER_M && d_l < d_r {
-                whisker_target = (c::WHISKER_M - d_l).min((d_r - d_l) / 2.0);
+            if d_r < whisker_m && d_r <= d_l {
+                whisker_target = -(whisker_m - d_r).min((d_l - d_r) / 2.0);
+            } else if d_l < whisker_m && d_l < d_r {
+                whisker_target = (whisker_m - d_l).min((d_r - d_l) / 2.0);
             }
-            whisker_target = clamp(whisker_target, -c::WHISKER_MAX_PUSH_M, c::WHISKER_MAX_PUSH_M) * whisker_weight;
+            whisker_target = clamp(whisker_target, -whisker_max, whisker_max) * whisker_weight;
             if whisker_target.abs() > 1e-3 {
                 let pushed = DVec3::new(position.x + lens_right.x * whisker_target, position.y, position.z + lens_right.z * whisker_target);
                 let o = pushed - pivot;
@@ -992,5 +1000,95 @@ mod tests {
             );
         }
         assert!(pose_steep.rise.abs() < 1e-6, "interior camera must never trigger upward anti-crush rise");
+    }
+
+    #[test]
+    fn interior_escalator_corridor_never_whips_or_swaps_shoulder() {
+        // Narrow 1.4 m parallel escalator balustrade corridor (x = +/-0.70 m) plus an obstacle wall
+        // behind the player at z = -0.80 m (inside WALL_SWING_ENTER_M = 0.95 m).
+        struct EscalatorCorridor {
+            half_w: f64,
+            back_wall_z: Option<f64>,
+        }
+        impl CameraProbe for EscalatorCorridor {
+            fn probe(&mut self, origin: DVec3, direction: DVec3, max_distance: f64, radius: Option<f64>) -> Option<ProbeHit> {
+                let pad = radius.unwrap_or(0.0);
+                let mut best = f64::INFINITY;
+                for &wx in &[-self.half_w, self.half_w] {
+                    if direction.x.abs() > 1e-6 {
+                        let target = if wx > 0.0 { wx - pad } else { wx + pad };
+                        let t = (target - origin.x) / direction.x;
+                        if t >= 0.0 && t <= max_distance {
+                            best = best.min(t);
+                        }
+                    }
+                }
+                if let Some(wz) = self.back_wall_z {
+                    if direction.z < -1e-6 {
+                        let t = (wz + pad - origin.z) / direction.z;
+                        if t >= 0.0 && t <= max_distance {
+                            best = best.min(t);
+                        }
+                    }
+                }
+                best.is_finite().then_some(ProbeHit { distance: best, soft: false })
+            }
+        }
+
+        let mut cam = OnFootCamera::default();
+        let mut corridor = EscalatorCorridor { half_w: 0.70, back_wall_z: Some(-0.80) };
+        let yaw = 0.18;
+        let input = OnFootInput {
+            feet: DVec3::new(0.20, 0.0, 0.0), // off-center near the right balustrade wall
+            yaw,
+            pitch: 0.15,
+            shoulder_side: 1.0,
+            interior: true,
+            ceiling_y: Some(3.2),
+            delta: 1.0 / 60.0,
+            ..Default::default()
+        };
+        let mut pose = cam.update(&input, &mut corridor);
+        for _ in 0..120 {
+            pose = cam.update(&input, &mut corridor);
+            assert_eq!(pose.swing, 0.0, "interior corridor must never trigger sideways SWING/WALL_SWING whip");
+            assert!(
+                (pose.shoulder_side - 1.0).abs() < 1e-6,
+                "interior corridor must not ping-pong auto_side shoulder: {}",
+                pose.shoulder_side
+            );
+            assert!(
+                pose.whisker.abs() <= on_foot::INTERIOR_WHISKER_MAX_PUSH_M + 1e-6,
+                "interior whisker push {} exceeded cap",
+                pose.whisker
+            );
+            // Horizontal camera view direction must stay strictly aligned with player look yaw.
+            let fwd = pose.target - pose.position;
+            let cam_yaw = fwd.x.atan2(fwd.z);
+            let err = (cam_yaw - yaw).sin().atan2((cam_yaw - yaw).cos()).abs();
+            assert!(err < 1e-5, "camera look yaw {cam_yaw:.4} diverged from player yaw {yaw:.4}");
+        }
+        let pulled_boom = pose.boom;
+        assert!(pulled_boom < 1.2, "rear wall at -0.80 m should pull boom smoothly straight in, got {pulled_boom:.2} m");
+
+        // Once the rear wall clears, boom recovers smoothly toward INTERIOR_WALK_DISTANCE without snapping.
+        corridor.back_wall_z = None;
+        let open_input = OnFootInput { feet: DVec3::ZERO, yaw: 0.0, pitch: 0.0, ..input };
+        let next = cam.update(&open_input, &mut corridor);
+        assert!(
+            next.boom > pulled_boom && next.boom < pulled_boom + 0.20,
+            "boom recovery should be smooth, jumped from {pulled_boom:.3} to {:.3}",
+            next.boom
+        );
+        for _ in 0..120 {
+            pose = cam.update(&open_input, &mut corridor);
+            assert_eq!(pose.swing, 0.0);
+        }
+        assert!(
+            (pose.boom - on_foot::INTERIOR_WALK_DISTANCE).abs() < 0.08,
+            "boom should recover to ~{:.2} m, got {:.2} m",
+            on_foot::INTERIOR_WALK_DISTANCE,
+            pose.boom
+        );
     }
 }

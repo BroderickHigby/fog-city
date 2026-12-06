@@ -65,10 +65,37 @@ pub fn wgsl() -> String {
     s += r#"fn esc_y(b: EscBelt, s: f32) -> f32 {
     return max(b.top_y - max(s - b.s_top, 0.0) * b.tan, b.floor_y);
 }
-// A step's vertex run along its belt: the steps advance along the run at the belt's pace over the incline
-// (its speed times the incline's cosine: eo-landmarks `Conveyor::velocity_at`), one pitch at most, each
-// vertex following the noses' path (level, the incline, level), clamped strictly inside `[b.s0, b.s1]`
-// so extra steps tuck cleanly into the top/bottom comb lines with zero protrusion or floor Z-fighting.
+// Smoothly dip hidden reserve steps -30 mm ONLY once the entire step clears well behind the top
+// comb (`s_target + b.pitch < b.s0`) or past the bottom comb (`s_target > b.s1 + b.pitch`), keeping
+// every visible step dead-level at tread height (for both inset and non-inset step meshes).
+fn esc_tuck_dy(b: EscBelt, s_target: f32) -> f32 {
+    let span = max(b.pitch * 0.5, 0.0001);
+    let tuck_top = smoothstep(0.0, span, b.s0 - (s_target + b.pitch));
+    let tuck_bot = smoothstep(0.0, span, s_target - (b.s1 + b.pitch));
+    return -0.030 * max(tuck_top, tuck_bot);
+}
+// Pitch-locked step index anchored at `b.s_top` (`s_k = b.s_top + k * b.pitch`). Inset steps
+// (`[s_k + 0.0015, s_k + pitch - 0.0015]`) stay well clear of integer boundaries so `floor(u)`
+// uniquely identifies the owning step; non-inset seams (`|u - round(u)| < 0.0018`, e.g. street
+// wells) disambiguate upper step front (`u_round - 1`) vs lower step rear (`u_round`) by `py`.
+fn esc_step_index(b: EscBelt, s: f32, py: f32) -> f32 {
+    let u = (s - b.s_top) / b.pitch;
+    let u_round = round(u);
+    if (abs(u - u_round) < 0.0018) {
+        let y_lo = esc_y(b, b.s_top + (u_round - 1.0) * b.pitch);
+        let y_hi = esc_y(b, b.s_top + u_round * b.pitch);
+        if (y_lo > y_hi + 0.008) {
+            let y_mid = 0.5 * (y_lo + y_hi) - 0.016;
+            return select(u_round, u_round - 1.0, py >= y_mid);
+        }
+        return u_round;
+    }
+    return floor(u);
+}
+// Rigid per-step run along its belt: every vertex of step `k` translates by the exact same
+// horizontal `run` (belt pace over the incline: `eo-landmarks::access::Conveyor::velocity_at`)
+// and vertical `dy = esc_y(b, s_k + run) - esc_y(b, s_k) + esc_tuck_dy(b, s_k + run)`, keeping
+// every tread dead-horizontal and every riser vertical across `s_top` and `s_foot` with zero tear.
 fn esc_move(p: vec3<f32>, clock: f32) -> vec3<f32> {
     for (var i = 0u; i < ESC_N; i++) {
         let b = esc_belt(i);
@@ -78,14 +105,16 @@ fn esc_move(p: vec3<f32>, clock: f32) -> vec3<f32> {
         let d = p.xz - b.p;
         let s = dot(d, b.u);
         let x = -d.x * b.u.y + d.y * b.u.x;
-        if (s < b.s0 - b.pitch * 2.0 - 0.05 || s > b.s1 + b.pitch * 2.0 + 0.05 || abs(x - b.x) > b.half + 0.06 || abs(p.y - esc_y(b, s)) > 0.6) {
+        if (s < b.s0 - b.pitch * 1.5 - 0.05 || s > b.s1 + b.pitch * 2.15 + 0.05 || abs(x - b.x) > b.half + 0.06 || abs(p.y - esc_y(b, s)) > 0.6) {
             continue;
         }
+        let k = esc_step_index(b, s, p.y);
+        let s_k = b.s_top + k * b.pitch;
         let pace = abs(b.speed) / sqrt(1.0 + b.tan * b.tan);
         let run = fract(clock * pace / b.pitch) * b.pitch * sign(b.speed);
-        let s_new = clamp(s + run, b.s0, b.s1);
-        let ds = s_new - s;
-        return vec3<f32>(p.x + b.u.x * ds, p.y + esc_y(b, s_new) - esc_y(b, s), p.z + b.u.y * ds);
+        let s_target = s_k + run;
+        let dy = esc_y(b, s_target) - esc_y(b, s_k) + esc_tuck_dy(b, s_target);
+        return vec3<f32>(p.x + b.u.x * run, p.y + dy, p.z + b.u.y * run);
     }
     return p;
 }
@@ -105,7 +134,7 @@ fn esc_step_finish(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dp
         let d = world.xz - b.p;
         let s_pos = dot(d, b.u);
         let x_pos = -d.x * b.u.y + d.y * b.u.x;
-        if (s_pos >= b.s0 - b.pitch - 0.15 && s_pos <= b.s1 + b.pitch + 0.15 && abs(x_pos - b.x) <= b.half + 0.15 && abs(world.y - esc_y(b, s_pos)) <= 0.8) {
+        if (s_pos >= b.s0 - b.pitch * 2.0 - 0.15 && s_pos <= b.s1 + b.pitch * 2.5 + 0.15 && abs(x_pos - b.x) <= b.half + 0.15 && abs(world.y - esc_y(b, s_pos)) <= 0.8) {
             across_dir = vec2<f32>(-b.u.y, b.u.x);
             break;
         }
@@ -117,7 +146,8 @@ fn esc_step_finish(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dp
     let ph = u * 6.2831853 / pitch;
     let rib = sin(ph);
     let slope = cos(ph);
-    let k = mix(0.84, 1.0 + 0.44 * rib, keep);
+    let tread_scale = select(0.78, 1.0, n.y > 0.5);
+    let k = mix(0.84, 1.0 + 0.44 * rib, keep) * tread_scale;
     (*s).albedo = (*s).albedo * k;
     (*s).metal = mix(0.55, clamp(0.44 + 0.38 * rib, 0.22, 0.86), keep);
     (*s).rough = mix(0.46, clamp(0.50 - 0.22 * rib, 0.22, 0.78), keep);
@@ -132,18 +162,335 @@ fn esc_step_finish(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dp
 #[cfg(test)]
 mod tests {
     use super::*;
+    use eo_landmarks::access::Conveyor;
+
+    fn wgsl_smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
+        let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+
+    fn eval_esc_y(b: &Conveyor, s: f32) -> f32 {
+        (b.top_y as f32 - (s - b.s_top as f32).max(0.0) * b.tan as f32).max(b.floor_y as f32)
+    }
+
+    fn eval_esc_tuck_dy(b: &Conveyor, s_target: f32) -> f32 {
+        let pitch = b.pitch as f32;
+        let span = (pitch * 0.5).max(0.0001);
+        let tuck_top = wgsl_smoothstep(0.0, span, b.s0 as f32 - (s_target + pitch));
+        let tuck_bot = wgsl_smoothstep(0.0, span, s_target - (b.s1 as f32 + pitch));
+        -0.030 * tuck_top.max(tuck_bot)
+    }
+
+    fn eval_esc_step_index(b: &Conveyor, s: f32, py: f32) -> f32 {
+        let s_top = b.s_top as f32;
+        let pitch = b.pitch as f32;
+        let u = (s - s_top) / pitch;
+        let u_round = u.round();
+        if (u - u_round).abs() < 0.0018 {
+            let y_lo = eval_esc_y(b, s_top + (u_round - 1.0) * pitch);
+            let y_hi = eval_esc_y(b, s_top + u_round * pitch);
+            if y_lo > y_hi + 0.008 {
+                let y_mid = 0.5 * (y_lo + y_hi) - 0.016;
+                return if py >= y_mid { u_round - 1.0 } else { u_round };
+            }
+            return u_round;
+        }
+        u.floor()
+    }
+
+    /// Exact f32 CPU mirror of the generated WGSL `esc_move`.
+    fn eval_esc_move(belts: &[Conveyor], p: [f32; 3], clock: f32) -> [f32; 3] {
+        for b in belts {
+            let top_y = b.top_y as f32;
+            let floor_y = b.floor_y as f32;
+            if p[1] > top_y + 0.35 || p[1] < floor_y - 0.65 {
+                continue;
+            }
+            let dx = p[0] - b.p[0] as f32;
+            let dz = p[2] - b.p[1] as f32;
+            let ux = b.u[0] as f32;
+            let uz = b.u[1] as f32;
+            let s = dx * ux + dz * uz;
+            let x = -dx * uz + dz * ux;
+            let pitch = b.pitch as f32;
+            let s0 = b.s0 as f32;
+            let s1 = b.s1 as f32;
+            if s < s0 - pitch * 1.5 - 0.05 || s > s1 + pitch * 2.15 + 0.05 || (x - b.x as f32).abs() > b.half as f32 + 0.06 || (p[1] - eval_esc_y(b, s)).abs() > 0.6 {
+                continue;
+            }
+            let k = eval_esc_step_index(b, s, p[1]);
+            let s_k = b.s_top as f32 + k * pitch;
+            let tan = b.tan as f32;
+            let speed = b.speed as f32;
+            let pace = speed.abs() / (1.0 + tan * tan).sqrt();
+            let frac = (clock * pace / pitch).rem_euclid(1.0);
+            let sgn = if speed > 0.0 { 1.0 } else if speed < 0.0 { -1.0 } else { 0.0 };
+            let run = frac * pitch * sgn;
+            let s_target = s_k + run;
+            let dy = eval_esc_y(b, s_target) - eval_esc_y(b, s_k) + eval_esc_tuck_dy(b, s_target);
+            return [p[0] + ux * run, p[1] + dy, p[2] + uz * run];
+        }
+        p
+    }
+
+    fn world_pt(b: &Conveyor, s: f64, x_off: f64, y: f64) -> [f32; 3] {
+        let rx = -b.u[1];
+        let rz = b.u[0];
+        [
+            (b.p[0] + b.u[0] * s + rx * (b.x + x_off)) as f32,
+            y as f32,
+            (b.p[1] + b.u[1] * s + rz * (b.x + x_off)) as f32,
+        ]
+    }
+
+    fn local_s(b: &Conveyor, p: [f32; 3]) -> f32 {
+        (p[0] - b.p[0] as f32) * b.u[0] as f32 + (p[2] - b.p[1] as f32) * b.u[1] as f32
+    }
 
     #[test]
     fn the_table_is_one_belt_a_conveyor_inside_its_markers() {
         let _held = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let c = eo_landmarks::access::Conveyor { p: [1.0, 2.0], u: [0.0, 1.0], x: -0.8, half: 0.6, s0: 1.6, s1: 16.0, s_top: 2.8, s_foot: 15.0, top_y: 3.0, floor_y: -4.0, tan: 0.57735, pitch: 0.4, speed: -0.5 };
+        let c = Conveyor { p: [1.0, 2.0], u: [0.0, 1.0], x: -0.8, half: 0.6, s0: 1.6, s1: 16.0, s_top: 2.8, s_foot: 15.0, top_y: 3.0, floor_y: -4.0, tan: 0.57735, pitch: 0.4, speed: -0.5 };
         set_belts(vec![c.clone(), c]);
         let s = wgsl();
         assert!(s.trim_start().starts_with("// sf:ESCALATORS+") && s.trim_end().ends_with("// sf:end"));
         assert!(s.contains("const ESC_N: u32 = 2u;") && s.contains("case 1u: { return EscBelt("));
-        assert!(s.contains("clamp(s + run, b.s0, b.s1)"), "comb-plate clamping keeps moving steps inside [s0, s1]");
+        assert!(s.contains("fn esc_step_index("), "rigid per-step indexing must be emitted");
+        assert!(s.contains("fn esc_tuck_dy("), "comb-plate reserve tuck must be emitted");
+        assert!(!s.contains("clamp(s + run, b.s0, b.s1)"), "per-vertex comb clamping shears end steps and must not be used");
         assert_eq!(s.matches("EscBelt(vec2<f32>(1.000000, 2.000000)").count(), 2);
         set_belts(vec![]);
         assert!(wgsl().contains("const ESC_N: u32 = 0u;"), "an empty table still compiles");
+    }
+
+    #[test]
+    fn rigid_steps_stay_horizontal_with_zero_gaps_across_bends_up_and_down() {
+        let inv_s2 = std::f64::consts::FRAC_1_SQRT_2;
+        let tan = 30.0_f64.to_radians().tan();
+        let top_y = -4.25;
+        let floor_y = -9.53;
+        let incline_len = (top_y - floor_y) / tan; // ~9.145 m (intentionally non-integer multiple of 0.40)
+        for speed in [-0.5_f64, 0.5_f64] {
+            let belt = Conveyor {
+                p: [3421.75, -514.25],
+                u: [inv_s2, -inv_s2],
+                x: 0.0,
+                half: 0.61,
+                s0: 0.0,
+                s1: 2.4 + incline_len,
+                s_top: 1.2,
+                s_foot: 1.2 + incline_len,
+                top_y,
+                floor_y,
+                tan,
+                pitch: 0.40,
+                speed,
+            };
+            let belts = [belt.clone()];
+            let pace = belt.speed.abs() / (1.0 + belt.tan * belt.tan).sqrt();
+            let period = belt.pitch / pace;
+            let k_min = ((belt.s0 - belt.s_top) / belt.pitch).floor() as i32 - 1;
+            let k_max = ((belt.s1 - belt.s_top) / belt.pitch).floor() as i32 + 1;
+            const DROP: f64 = 0.016;
+            const INSET: f64 = 0.0015;
+            const RISER_H: f64 = 0.250;
+
+            for ph_i in 0..20 {
+                let clock = (ph_i as f64 / 20.0 * period) as f32;
+                let mut prev: Option<(f32, f32, f32)> = None; // (s_front, y_tread, y_riser_bot)
+                for k in k_min..=k_max {
+                    let s_k = belt.s_top + k as f64 * belt.pitch;
+                    let sa = s_k + INSET;
+                    let sb = s_k + belt.pitch - INSET;
+                    let yt = belt.y_at(s_k) - DROP;
+                    let yl = yt - RISER_H;
+
+                    let p_rear = eval_esc_move(&belts, world_pt(&belt, sa, 0.0, yt), clock);
+                    let p_front = eval_esc_move(&belts, world_pt(&belt, sb, 0.0, yt), clock);
+                    let p_yellow = eval_esc_move(&belts, world_pt(&belt, sb - 0.036, 0.4, yt + 0.003), clock);
+                    let p_rtop = eval_esc_move(&belts, world_pt(&belt, sb, -0.4, yt), clock);
+                    let p_rbot = eval_esc_move(&belts, world_pt(&belt, sb, -0.4, yl), clock);
+
+                    // 1. Tread stays dead-horizontal (zero tilt/warping across s_top and s_foot).
+                    assert!(
+                        (p_front[1] - p_rear[1]).abs() < 1e-5,
+                        "speed={speed} phase={ph_i} k={k}: warped tread front_y={} rear_y={}",
+                        p_front[1],
+                        p_rear[1]
+                    );
+                    assert!(
+                        ((p_yellow[1] - p_rear[1]) - 0.003).abs() < 1e-4,
+                        "speed={speed} phase={ph_i} k={k}: yellow stripe detached from tread"
+                    );
+                    // 2. Riser stays dead-vertical and keeps its full overlapping height.
+                    let s_rtop = local_s(&belt, p_rtop);
+                    let s_rbot = local_s(&belt, p_rbot);
+                    assert!(
+                        (s_rtop - s_rbot).abs() < 1e-4,
+                        "speed={speed} phase={ph_i} k={k}: sheared riser"
+                    );
+                    assert!(
+                        ((p_rtop[1] - p_rbot[1]) - RISER_H as f32).abs() < 1e-4,
+                        "speed={speed} phase={ph_i} k={k}: riser height squashed to {}",
+                        p_rtop[1] - p_rbot[1]
+                    );
+                    // 3. Consecutive steps maintain exact 3 mm horizontal clearance and zero vertical gap/tear.
+                    let s_rear = local_s(&belt, p_rear);
+                    let s_front = local_s(&belt, p_front);
+                    if let Some((prev_front, prev_y, prev_rbot)) = prev {
+                        let gap_s = s_rear - prev_front;
+                        assert!(
+                            (gap_s - 2.0 * INSET as f32).abs() < 2e-3,
+                            "speed={speed} phase={ph_i} k={k}: horizontal gap tear {gap_s:.4} m"
+                        );
+                        // Previous step's riser bottom reaches at or below this step's tread (zero black hole).
+                        assert!(
+                            prev_rbot <= p_rear[1] + 1e-3,
+                            "speed={speed} phase={ph_i} k={k}: vertical tear prev_rbot={prev_rbot:.4} > cur_y={:.4}",
+                            p_rear[1]
+                        );
+                        // Visible steps inside [s0, s1] descend monotonically (never ski-jump upward above the preceding step).
+                        if prev_front > belt.s0 as f32 + 0.01 && s_rear < belt.s1 as f32 - 0.01 {
+                            assert!(
+                                p_rear[1] <= prev_y + 1e-3,
+                                "speed={speed} phase={ph_i} k={k}: step ski-jumped above previous ({:.4} > {prev_y:.4})",
+                                p_rear[1]
+                            );
+                        }
+                    }
+                    // 4. Visible steps inside [s0, s1] have zero premature comb dip.
+                    if s_front > belt.s0 as f32 + 0.01 && s_rear < belt.s1 as f32 - 0.01 {
+                        let expected_y = eval_esc_y(&belt, s_rear - INSET as f32) - DROP as f32;
+                        assert!(
+                            (p_rear[1] - expected_y).abs() < 2e-3,
+                            "speed={speed} phase={ph_i} k={k}: visible step y={:.4} drifted from path {expected_y:.4}",
+                            p_rear[1]
+                        );
+                    }
+                    prev = Some((s_front, p_front[1], p_rbot[1]));
+                }
+            }
+
+            // 5. Seamless periodicity: end of cycle (phase -> 1.0) matches neighbor step at phase 0.0.
+            let end_clock = (0.9995 * period) as f32;
+            let k_test = 0; // right at s_top bend
+            let s_k = belt.s_top + k_test as f64 * belt.pitch;
+            let k_next = if speed > 0.0 { k_test + 1 } else { k_test - 1 };
+            let s_next = belt.s_top + k_next as f64 * belt.pitch;
+            let p_end = eval_esc_move(&belts, world_pt(&belt, s_k + 0.20, 0.0, belt.y_at(s_k) - DROP), end_clock);
+            let p_wrap = eval_esc_move(&belts, world_pt(&belt, s_next + 0.20, 0.0, belt.y_at(s_next) - DROP), 0.0);
+            assert!(
+                (p_end[0] - p_wrap[0]).hypot(p_end[2] - p_wrap[2]) < 2e-3 && (p_end[1] - p_wrap[1]).abs() < 2e-3,
+                "speed={speed}: periodicity jump at wrap end={p_end:?} wrap={p_wrap:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn street_well_steps_stay_horizontal_across_bends() {
+        let tan = 30.0_f64.to_radians().tan();
+        let top_y = 3.2;
+        let floor_y = -2.1;
+        let incline_len = (top_y - floor_y) / tan;
+        let belt = Conveyor {
+            p: [3150.0, -480.0],
+            u: [0.6, 0.8],
+            x: -0.8,
+            half: 0.61,
+            s0: 1.6,
+            s1: 2.8 + incline_len + 1.2,
+            s_top: 2.8,
+            s_foot: 2.8 + incline_len,
+            top_y,
+            floor_y,
+            tan,
+            pitch: 0.40,
+            speed: -0.5,
+        };
+        let belts = [belt.clone()];
+        let pace = belt.speed.abs() / (1.0 + belt.tan * belt.tan).sqrt();
+        let period = belt.pitch / pace;
+        let n = ((belt.s1 + belt.pitch - belt.s0) / belt.pitch).ceil() as usize;
+        const RECESS: f64 = 0.018;
+        const INSET: f64 = 0.0015;
+
+        for ph_i in 0..20 {
+            let clock = (ph_i as f64 / 20.0 * period) as f32;
+            for k in 0..n {
+                let s_k = belt.s0 + k as f64 * belt.pitch;
+                let yt = belt.y_at(s_k) - RECESS;
+                // 1. Inset street-well steps (1.5 mm per side): EVERY step stays dead-horizontal across s0, s_top, s_foot, s1.
+                let p_rear = eval_esc_move(&belts, world_pt(&belt, s_k + INSET, 0.0, yt), clock);
+                let p_front = eval_esc_move(&belts, world_pt(&belt, s_k + belt.pitch - INSET, 0.0, yt), clock);
+                assert!(
+                    (p_front[1] - p_rear[1]).abs() < 1e-5,
+                    "street well inset phase={ph_i} k={k} s_k={s_k:.2}: tread tilted front_y={} rear_y={}",
+                    p_front[1],
+                    p_rear[1]
+                );
+                // 2. Legacy non-inset fallback across top landing, s_top bend, and full incline (zero s_top ski-jump).
+                if s_k + belt.pitch < belt.s_foot - 0.02 {
+                    let nr = eval_esc_move(&belts, world_pt(&belt, s_k, 0.0, yt), clock);
+                    let nf = eval_esc_move(&belts, world_pt(&belt, s_k + belt.pitch, 0.0, yt), clock);
+                    assert!(
+                        (nf[1] - nr[1]).abs() < 1e-4,
+                        "street well non-inset phase={ph_i} k={k} s_k={s_k:.2}: tread tilted front_y={} rear_y={}",
+                        nf[1],
+                        nr[1]
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn series_escalators_do_not_steal_each_others_steps() {
+        let tan = 30.0_f64.to_radians().tan();
+        let incline_len = 5.28 / tan;
+        let upper = Conveyor {
+            p: [100.0, 200.0],
+            u: [1.0, 0.0],
+            x: 0.0,
+            half: 0.61,
+            s0: 0.0,
+            s1: 2.4 + incline_len,
+            s_top: 1.2,
+            s_foot: 1.2 + incline_len,
+            top_y: -4.0,
+            floor_y: -9.28,
+            tan,
+            pitch: 0.40,
+            speed: 0.5, // DOWN
+        };
+        // Series partner begins 2.0 m past upper.s1 (`2 * SERIES_TRANSFER_HALF_M`)
+        let lower = Conveyor {
+            p: [100.0 + upper.s1 + 2.0, 200.0],
+            u: [1.0, 0.0],
+            x: 0.0,
+            half: 0.61,
+            s0: 0.0,
+            s1: 2.4 + incline_len,
+            s_top: 1.2,
+            s_foot: 1.2 + incline_len,
+            top_y: -9.28,
+            floor_y: -14.56,
+            tan,
+            pitch: 0.40,
+            speed: -0.5, // UP (opposite direction!)
+        };
+        let belts = [upper.clone(), lower.clone()];
+        let clock = 0.25_f32;
+        // Upper's last reserve step (past upper.s1) must still move DOWN (+x) with `upper`, not UP with `lower`.
+        let k_u_max = ((upper.s1 - upper.s_top) / upper.pitch).floor() as i32 + 1;
+        let su = upper.s_top + k_u_max as f64 * upper.pitch + 0.20;
+        let pu0 = world_pt(&upper, su, 0.0, upper.floor_y - 0.016);
+        let pu1 = eval_esc_move(&belts, pu0, clock);
+        assert!(pu1[0] > pu0[0] + 0.05, "upper reserve step should move +x (DOWN), got dx={}", pu1[0] - pu0[0]);
+
+        // Lower's first reserve step (before lower.s0) must move UP (-x) with `lower`, not DOWN with `upper`.
+        let sl = lower.s0 - lower.pitch + 0.20;
+        let pl0 = world_pt(&lower, sl, 0.0, lower.top_y - 0.016);
+        let pl1 = eval_esc_move(&belts, pl0, clock);
+        assert!(pl1[0] < pl0[0] - 0.05, "lower reserve step should move -x (UP), got dx={}", pl1[0] - pl0[0]);
     }
 }

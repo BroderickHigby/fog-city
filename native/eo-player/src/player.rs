@@ -586,17 +586,29 @@ impl Player {
         let relative = after - before - result.support_motion - belt;
         self.momentum.settle(relative.x, relative.z, dt, after.x, after.z);
         let moved = relative.x.hypot(relative.z);
-        self.ground_speed = moved / dt;
-        let travel = if dx.hypot(dz) > 1e-5 { Some(dx.atan2(dz)) } else if moved > 1e-4 { Some(relative.x.atan2(relative.z)) } else { None };
-        let travel = self.momentum.plant_yaw.or(travel);
-        let max_rate = if travel.is_none() && !input.aim {
-            speed::STANDING_TURN_RATE_RAD_PER_S
-        } else if self.momentum.plant_yaw.is_some() && !input.aim {
-            momentum::c::PLANT_TURN_RAD_PER_S
+        let on_belt = belt.length_squared() > 1e-8;
+        let has_cmd = dx.hypot(dz) > 1e-5;
+        self.ground_speed = if on_belt && !has_cmd && moved <= 0.08 * dt { 0.0 } else { moved / dt };
+        let travel = if has_cmd {
+            Some(dx.atan2(dz))
+        } else if !on_belt && moved > 0.08 * dt {
+            Some(relative.x.atan2(relative.z))
         } else {
-            f64::INFINITY
+            None
         };
-        self.facing_yaw = momentum::facing_yaw(self.facing_yaw, self.yaw, travel, input.aim, dt, max_rate);
+        let travel = self.momentum.plant_yaw.or(travel);
+        // When standing still on a running escalator without WASD, smoothly face the player's
+        // look direction (`self.yaw`) so tiny balustrade/slope residuals never spin the body away.
+        let (target_travel, max_rate) = if on_belt && travel.is_none() && !input.aim {
+            (Some(self.yaw), speed::STANDING_TURN_RATE_RAD_PER_S)
+        } else if travel.is_none() && !input.aim {
+            (None, speed::STANDING_TURN_RATE_RAD_PER_S)
+        } else if self.momentum.plant_yaw.is_some() && !input.aim {
+            (travel, momentum::c::PLANT_TURN_RAD_PER_S)
+        } else {
+            (travel, f64::INFINITY)
+        };
+        self.facing_yaw = momentum::facing_yaw(self.facing_yaw, self.yaw, target_travel, input.aim, dt, max_rate);
         floor
     }
 
@@ -928,5 +940,98 @@ impl Player {
         }
         self.last_camera_distance = (lens.position - vehicle.datum).length();
         CameraView { eye: lens.position, forward: pose.look_dir, fov_deg: pose.fov_deg, body_visible: true, roll: 0.0 }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::{BuildingSet, DeckOpening, DeckPart, Decks, GroundProvider, SurfaceMesh, TileKey, UndergroundRegion};
+    use std::sync::Arc;
+
+    struct FlatGround;
+    impl GroundProvider for FlatGround {
+        fn ground_y(&self, _x: f64, _z: f64) -> f64 {
+            0.0
+        }
+        fn surface_tile(&self, _key: TileKey) -> Option<SurfaceMesh> {
+            None
+        }
+    }
+
+    #[test]
+    fn standing_on_escalator_never_spins_facing_yaw_from_belt_residuals() {
+        let depth = 5.0;
+        let tan = 30.0_f64.to_radians().tan();
+        let run = depth / tan;
+        let q = |a: [f64; 3], b: [f64; 3], c: [f64; 3], d: [f64; 3]| [[a, b, c], [a, c, d]];
+        let mut walk = vec![];
+        // Flat top, 30 deg incline, flat bottom landing
+        walk.extend(q([-0.61, 0.0, -1.2], [0.61, 0.0, -1.2], [0.61, 0.0, 0.0], [-0.61, 0.0, 0.0]));
+        walk.extend(q([-0.61, 0.0, 0.0], [0.61, 0.0, 0.0], [0.61, -depth, run], [-0.61, -depth, run]));
+        walk.extend(q([-2.5, -depth, run], [2.5, -depth, run], [2.5, -depth, run + 4.0], [-2.5, -depth, run + 4.0]));
+        // Narrow 1.22 m escalator balustrade walls at x = +/-0.61 m
+        let mut barrier = vec![];
+        for x in [-0.61, 0.61] {
+            barrier.extend(q([x, -depth - 0.2, -1.2], [x, -depth - 0.2, run + 1.2], [x, 2.0, run + 1.2], [x, 2.0, -1.2]));
+        }
+        let conveyor = eo_landmarks::access::Conveyor {
+            p: [0.0, -1.2],
+            u: [0.0, 1.0],
+            x: 0.0,
+            half: 0.61,
+            s0: 0.0,
+            s1: run + 2.4,
+            s_top: 1.2,
+            s_foot: 1.2 + run,
+            top_y: 0.0,
+            floor_y: -depth,
+            tan,
+            pitch: 0.4,
+            speed: -0.5, // UP
+        };
+        let decks = Decks {
+            parts: vec![DeckPart { name: "esc".into(), walk, barrier, ..Default::default() }],
+            openings: vec![DeckOpening { ring: vec![[-0.8, -1.4], [0.8, -1.4], [0.8, run + 0.5], [-0.8, run + 0.5]], floor_y: -depth }],
+            underground: vec![UndergroundRegion { ring: vec![[-3.0, -2.0], [3.0, -2.0], [3.0, run + 5.0], [-3.0, run + 5.0]], y0: -depth - 1.0, y1: 2.0 }],
+            conveyors: vec![conveyor],
+            ..Default::default()
+        };
+        let mut cw = CollisionWorld::new(Arc::new(FlatGround), Arc::new(BuildingSet::empty().with_decks(decks)), 1);
+        cw.load_blocking(DVec3::new(0.0, 0.0, run * 0.5), 60.0);
+
+        // Stand slightly off-center (x = 0.23 m, right beside the +0.61 m balustrade with 0.35 m capsule)
+        // facing straight up the escalator (-Z => yaw = PI).
+        let up_yaw = std::f64::consts::PI;
+        let mut p = Player::new(DVec3::new(0.23, -depth + 0.05, run + 0.5), up_yaw);
+        for _ in 0..20 {
+            p.fixed_step(&mut cw, &StepInput::default());
+        }
+        let y_start = p.character.feet().y;
+        for step in 0..300 {
+            p.fixed_step(&mut cw, &StepInput::default());
+            let err = (p.facing_yaw - p.yaw).sin().atan2((p.facing_yaw - p.yaw).cos()).abs();
+            assert!(
+                err < 0.02,
+                "tick {step}: standing on running escalator spun facing_yaw={:.3} away from yaw={:.3} (err={err:.3})",
+                p.facing_yaw,
+                p.yaw
+            );
+            assert!(
+                p.ground_speed < 0.08,
+                "tick {step}: stationary escalator rider triggered ground_speed={:.3} m/s",
+                p.ground_speed
+            );
+        }
+        assert!(p.character.feet().y - y_start > 1.0, "player should ride smoothly up the escalator");
+
+        // Turning camera look while standing still on the escalator smoothly aligns facing_yaw with yaw.
+        p.look(0.45, 0.0);
+        let desired_yaw = p.yaw;
+        for _ in 0..60 {
+            p.fixed_step(&mut cw, &StepInput::default());
+        }
+        let align_err = (p.facing_yaw - desired_yaw).sin().atan2((p.facing_yaw - desired_yaw).cos()).abs();
+        assert!(align_err < 0.02, "facing_yaw={:.3} should smoothly track look yaw={:.3}", p.facing_yaw, desired_yaw);
     }
 }
