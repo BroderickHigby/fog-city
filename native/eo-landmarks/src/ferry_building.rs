@@ -215,6 +215,65 @@ pub struct Relief {
     pub voussoir_tone_spread: f64,
 }
 
+/// The fourth pass (`depth` in the spec; INFERRED unless named): the facade's
+/// depth and the tower's detail read off public photographs. Drawn while
+/// `features::ferry_building_depth` is on (and the third pass).
+#[derive(Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Depth {
+    /// The weathered stone's multiply on the kit bake (in place of `stone.tintLinear`) and the scan's variation kept.
+    pub stone_tint_linear: [f64; 3],
+    pub ashlar_contrast: f64,
+    /// Bay-to-bay tone mottling: its spread round 1 and the cell it changes over.
+    pub mottle_spread: f64,
+    pub mottle_cell_m: f64,
+    /// The splash and grime at the walls' foot: the tone at the paving, rising to 1 over `foot_m`.
+    pub foot_tone: f64,
+    pub foot_m: f64,
+    /// The arcade's depth through the wall (in place of `inferred.wallM`).
+    pub wall_m: f64,
+    /// Each arch's outer order: how far it widens the opening each side and how deep it steps.
+    pub order_step_m: f64,
+    pub order_depth_m: f64,
+    pub upper_reveal_m: f64,
+    pub shaft_reveal_m: f64,
+    pub void_reveal_m: f64,
+    pub quoin_course_m: f64,
+    pub quoin_proud_m: f64,
+    pub colonnette_diameter_m: f64,
+    /// The square frame round each dial past its ring, and the dial's white.
+    pub dial_frame_m: f64,
+    pub dial_linear: [f64; 3],
+    /// The flag's fly and hoist.
+    pub flag_m: [f64; 2],
+    /// The roof sheet's strips (each its own weathered tone within the spread) and its seams' pitch.
+    pub roof_strip_m: f64,
+    pub roof_tone_spread: f64,
+    pub roof_seam_pitch_m: f64,
+    /// The arcade's gallery (its ceiling, back and end walls) darker by this: the sky it sees through the arches only.
+    pub gallery_tone: f64,
+}
+
+/// The forecourt's dressing (`plaza` in the spec; INFERRED): drawn while
+/// `features::ferry_plaza_dressing` is on.
+#[derive(Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Plaza {
+    pub band_pitch_m: f64,
+    pub band_m: f64,
+    pub band_tone: f64,
+    /// The market canopies: size, how far out of the arcade's face, tents to a run, the gap between runs.
+    pub canopy_m: f64,
+    pub canopy_out_m: f64,
+    pub canopy_run: usize,
+    pub canopy_gap_m: f64,
+    pub canopy_eave_m: f64,
+    pub canopy_ridge_m: f64,
+    pub canopy_linear: [f64; 3],
+    pub canopy_coloured: Vec<[f64; 3]>,
+    pub coloured_share: f64,
+}
+
 #[derive(Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Spec {
@@ -227,6 +286,8 @@ pub struct Spec {
     pub inferred: Inferred,
     pub detail: Detail,
     pub relief: Relief,
+    pub depth: Depth,
+    pub plaza: Plaza,
 }
 
 /// The stone finish with the detail pass: the kit finish's scan at the
@@ -236,6 +297,13 @@ pub struct Spec {
 pub fn detail_stone_kit() -> &'static str {
     static K: OnceLock<String> = OnceLock::new();
     K.get_or_init(|| format!("{}*{:.3}~{:.3}", spec().stone.kit, spec().detail.ashlar_scale(), spec().detail.ashlar_contrast))
+}
+
+/// The stone finish with the fourth pass: the detail pass's course, the
+/// weathered face's evenness (`Depth::ashlar_contrast`).
+pub fn depth_stone_kit() -> &'static str {
+    static K: OnceLock<String> = OnceLock::new();
+    K.get_or_init(|| format!("{}*{:.3}~{:.3}", spec().stone.kit, spec().detail.ashlar_scale(), spec().depth.ashlar_contrast))
 }
 
 /// The spec compiled into the crate.
@@ -437,11 +505,13 @@ enum F {
     Dial,
     Dark,
     Floor,
+    Flag,
+    Canopy,
 }
 
 /// key, kit finish (kit-material-specs.json), casts, footway, and a vertex-colour part's roughness and metalness.
 type PartSpec = (&'static str, Option<&'static str>, bool, bool, f64, f64);
-const PARTS: [PartSpec; 11] = [
+const PARTS: [PartSpec; 13] = [
     ("stone", None, true, false, 0.0, 0.0), // the spec's kit (limestone-ashlar), set below
     ("trim", Some("cast-stone-trim"), true, false, 0.0, 0.0),
     ("plinth", Some("cast-stone"), true, false, 0.0, 0.0),
@@ -458,6 +528,9 @@ const PARTS: [PartSpec; 11] = [
     ("dial", Some("painted-white"), false, false, 0.0, 0.0),
     ("dark", None, false, false, 0.95, 0.0),
     ("floor", None, false, true, 0.9, 0.0),
+    // the fourth pass's flag (dyed bunting) and the forecourt's market canopies (polyester).
+    ("flag", None, false, false, 0.85, 0.0),
+    ("canopy", None, true, false, 0.8, 0.0),
 ];
 
 struct B {
@@ -468,6 +541,8 @@ struct B {
     dt: Option<Detail>,
     /// The third pass (None: the second pass's output, `--no-facade-relief`).
     rl: Option<Relief>,
+    /// The fourth pass (None: the third pass's output, `--no-ferry-depth`).
+    dp: Option<Depth>,
 }
 
 impl B {
@@ -517,6 +592,7 @@ impl B {
             F::Skylight => [0.06, 0.065, 0.07],
             // the gallery floor's paving tone (multiplies the street's concrete).
             F::Floor => [0.62, 0.6, 0.57],
+            F::Dial => self.dp.as_ref().map(|d| d.dial_linear).unwrap_or([1.0; 3]),
             _ => [1.0; 3],
         }
     }
@@ -863,24 +939,31 @@ impl B {
     /// An opening complete: reveal, what is behind it, archivolt and sill trim.
     #[allow(clippy::too_many_arguments)]
     fn opening(&mut self, w: &Wall, o: &Op, depth: f64, back: Back, band: f64, sill_trim: bool, reveal_sill: bool) {
+        self.opening_at(w, o, 0.0, depth, back, band, sill_trim, reveal_sill);
+    }
+
+    /// `opening` with its reveal starting `d0` (at or behind the face) and going back `depth` from there.
+    #[allow(clippy::too_many_arguments)]
+    fn opening_at(&mut self, w: &Wall, o: &Op, d0: f64, depth: f64, back: Back, band: f64, sill_trim: bool, reveal_sill: bool) {
         let at = self.mark(F::Stone);
-        self.reveal(F::Stone, w, o, 0.0, -depth, reveal_sill, 0.8);
+        let back_d = d0 - depth;
+        self.reveal(F::Stone, w, o, d0, back_d, reveal_sill, 0.8);
         if let Some(deep) = self.rl.as_ref().map(|r| r.reveal_deep_tone).or(self.dt.as_ref().map(|d| d.reveal_deep_tone)) {
             // the sky a reveal sees falls off into the wall: darkest at the glass.
             let r = self.wref(w);
-            self.shade_from(F::Stone, at, &move |p| 1.0 - (1.0 - deep) * smooth(-r.d(p) / depth));
+            self.shade_from(F::Stone, at, &move |p| 1.0 - (1.0 - deep) * smooth(-r.d(p) / -back_d));
         }
         match back {
             Back::Glass => {
-                self.pane(F::Glass, w, o, -depth, 1.0);
-                self.mullions(w, o, -depth, false);
+                self.pane(F::Glass, w, o, back_d, 1.0);
+                self.mullions(w, o, back_d, false);
             }
             Back::Shop => {
                 let k = self.shop_tone(w, o.s);
-                self.pane(F::Shop, w, o, -depth, k);
-                self.mullions(w, o, -depth, true);
+                self.pane(F::Shop, w, o, back_d, k);
+                self.mullions(w, o, back_d, true);
             }
-            Back::Void => self.pane(F::Dark, w, o, -depth, 1.0),
+            Back::Void => self.pane(F::Dark, w, o, back_d, 1.0),
             Back::Open => {}
         }
         if band > 0.0 {
@@ -1092,6 +1175,159 @@ impl B {
     }
 }
 
+/// Smooth value noise in [0, 1) over a lattice of `cell` metres (the stone's mottling).
+fn vnoise(p: V3, cell: f64) -> f64 {
+    let g = [p[0] / cell, p[1] / cell, p[2] / cell];
+    let i = [g[0].floor(), g[1].floor(), g[2].floor()];
+    let t = [smooth(g[0] - i[0]), smooth(g[1] - i[1]), smooth(g[2] - i[2])];
+    let mut v = 0.0;
+    for c in 0..8 {
+        let (a, b, e) = ((c & 1) as f64, ((c >> 1) & 1) as f64, ((c >> 2) & 1) as f64);
+        let wgt = (if a > 0.0 { t[0] } else { 1.0 - t[0] }) * (if b > 0.0 { t[1] } else { 1.0 - t[1] }) * (if e > 0.0 { t[2] } else { 1.0 - t[2] });
+        v += wgt * h01(i[0] + a, i[2] + e, 977 + (i[1] + b) as i64);
+    }
+    v
+}
+
+/// The fourth pass's pieces (each a no-op, or the third pass's own, without `dp`).
+impl B {
+    /// An arch widened by its outer order (itself without the fourth pass).
+    fn wide(&self, o: &Op) -> Op {
+        match &self.dp {
+            Some(d) => Op { w: o.w + 2.0 * d.order_step_m, ..*o },
+            None => *o,
+        }
+    }
+
+    /// An opening with its outer order: the wall cut to `wide(o)`, a reveal
+    /// `order_depth_m` deep round it, the step's face, then `o` itself from
+    /// the step back `depth` (so its back stands `order_depth_m + depth` in);
+    /// the archivolt and the sill trim round the outer order. Without the
+    /// fourth pass, `opening`.
+    #[allow(clippy::too_many_arguments)]
+    fn stepped(&mut self, w: &Wall, o: &Op, depth: f64, back: Back, band: f64, sill_trim: bool, reveal_sill: bool) {
+        let Some(od) = self.dp.as_ref().map(|d| d.order_depth_m) else {
+            self.opening(w, o, depth, back, band, sill_trim, reveal_sill);
+            return;
+        };
+        let wo = self.wide(o);
+        let at = self.mark(F::Stone);
+        self.reveal(F::Stone, w, &wo, 0.0, -od, reveal_sill, 0.92);
+        // the step's face: the outer order's opening less the inner one (its
+        // corners past the outer arch stand behind the wall's face).
+        self.panel(F::Stone, w, [wo.l(), wo.rt()], [wo.sill, wo.top()], -od, 1.0, &[*o], 0.88);
+        let r = self.wref(w);
+        self.shade_from(F::Stone, at, &move |p| 1.0 - 0.16 * smooth(-r.d(p) / od));
+        self.opening_at(w, o, -od, depth, back, 0.0, false, reveal_sill);
+        if band > 0.0 {
+            self.archivolt(w, &wo, band, 0.09, 0.0);
+        }
+        if sill_trim {
+            self.wbox(F::Trim, w, [wo.l() - 0.18, wo.rt() + 0.18], [wo.sill - 0.16, wo.sill], [0.0, 0.16], false, true, 1.0);
+        }
+    }
+
+    /// Quoins on a tower face's corner piers (reaching `ext` along the face
+    /// from each corner, `proud` out of it) from `y0` to `y1`: courses alternately long and short, each corner
+    /// block wrapping the corner on alternate courses (the face's start corner
+    /// on even courses, its end corner on odd ones, so two faces never draw the same block).
+    fn quoins(&mut self, w: &Wall, ext: f64, proud: f64, y0: f64, y1: f64) {
+        let Some(d) = self.dp.clone() else { return };
+        let n = ((y1 - y0) / d.quoin_course_m).round().max(1.0) as usize;
+        let c = (y1 - y0) / n as f64;
+        let (qp, joint) = (d.quoin_proud_m, 0.05);
+        let short = (ext - 0.45).max(0.3);
+        let at = self.mark(F::Stone);
+        for k in 0..n {
+            let (a, b) = (y0 + c * k as f64 + joint / 2.0, y0 + c * (k + 1) as f64 - joint / 2.0);
+            let even = k % 2 == 0;
+            // start corner (s = 0): owned on even courses
+            let s = if even { [-(proud + qp), ext] } else { [-proud, short] };
+            self.wbox(F::Stone, w, s, [a, b], [proud, proud + qp], false, true, 1.0);
+            // end corner (s = len): owned on odd courses
+            let s = if even { [w.len - short, w.len + proud] } else { [w.len - ext, w.len + proud + qp] };
+            self.wbox(F::Stone, w, s, [a, b], [proud, proud + qp], false, true, 1.0);
+        }
+        // each block's tone a little its own (the stones of one face were not cut from one bed)
+        let r = self.wref(w);
+        self.shade_from(F::Stone, at, &move |p| 0.94 + 0.1 * h01((p[1] / c).floor(), r.d(p).round(), 41));
+    }
+
+    /// Engaged colonnettes at an arched opening's jambs: base, shaft and a
+    /// capital under the impost, standing `diameter / 2` proud of the face.
+    fn colonnettes(&mut self, w: &Wall, o: &Op) {
+        let Some(d) = self.dp.clone() else { return };
+        let r = d.colonnette_diameter_m / 2.0;
+        let base = self.f.base;
+        let col = self.tone(F::Trim);
+        for s in [o.l() - r * 0.6, o.rt() + r * 0.6] {
+            let c = self.p(w, s, 0.0, r * 0.9);
+            let (y0, y1) = (o.sill, o.spring);
+            let prof = [[r * 1.3, y0], [r * 1.3, y0 + 0.12], [r * 1.05, y0 + 0.2], [r, y0 + 0.3], [r * 0.9, y1 - 0.32], [r * 1.0, y1 - 0.26], [r * 1.35, y1 - 0.1], [r * 1.45, y1]];
+            let prof: Vec<[f64; 2]> = prof.iter().map(|[a, yy]| [*a, base + yy]).collect();
+            self.mesh(F::Trim).lathe(c[0], c[2], &prof, 10, col, None, None);
+        }
+    }
+
+    /// The flag on the staff's head at world `top`, flying toward world plan
+    /// direction `fly` (unit), `size` = (fly, hoist): thirteen stripes and the
+    /// canton, rippled, both faces.
+    fn flag(&mut self, top: V3, fly: [f64; 2], size: [f64; 2]) {
+        let (red, white, blue) = ([0.42, 0.025, 0.035], [0.78, 0.78, 0.76], [0.03, 0.045, 0.16]);
+        let perp = [-fly[1], fly[0]];
+        let cols = 12;
+        let at = |u: f64, v: f64| -> V3 {
+            // u along the fly (0 at the staff), v down from the head; a ripple that grows toward the fly end and a little droop.
+            let x = u / size[0];
+            let wave = 0.14 * size[1] * x * (2.0 * PI * (1.6 * x + 0.15)).sin();
+            [top[0] + fly[0] * u + perp[0] * wave, top[1] - v - 0.12 * size[1] * x * x, top[2] + fly[1] * u + perp[1] * wave]
+        };
+        let m = self.mesh(F::Flag);
+        for row in 0..13 {
+            let (v0, v1) = (size[1] * row as f64 / 13.0, size[1] * (row + 1) as f64 / 13.0);
+            for c in 0..cols {
+                let (u0, u1) = (size[0] * c as f64 / cols as f64, size[0] * (c + 1) as f64 / cols as f64);
+                let canton = row < 7 && (u0 + u1) / 2.0 < size[0] * 0.4;
+                let col = if canton { blue } else if row % 2 == 0 { red } else { white };
+                let q = [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)];
+                let n = [perp[0], 0.0, perp[1]];
+                quad(m, q[0], q[1], q[2], q[3], col, n);
+                quad(m, q[0], q[1], q[2], q[3], col, [-n[0], 0.0, -n[2]]);
+            }
+        }
+    }
+
+    /// A market canopy: square `size` centred at world plan `c` on ground `y`,
+    /// its sides along `t` (unit plan), four legs, a pyramid roof from `eave` to
+    /// `ridge` over the ground, and a valance round its eave.
+    #[allow(clippy::too_many_arguments)]
+    fn canopy(&mut self, c: [f64; 2], y: f64, t: [f64; 2], size: f64, eave: f64, ridge: f64, col: Rgb) {
+        let n = [-t[1], t[0]];
+        let h = size / 2.0;
+        let corner = |a: f64, b: f64, yy: f64| -> V3 { [c[0] + t[0] * a + n[0] * b, yy, c[1] + t[1] * a + n[1] * b] };
+        let ring = [corner(-h, -h, y + eave), corner(h, -h, y + eave), corner(h, h, y + eave), corner(-h, h, y + eave)];
+        let apex = [c[0], y + ridge, c[1]];
+        let frame = self.tone(F::Frame);
+        for k in 0..4 {
+            let p = ring[k];
+            self.mesh(F::Frame).beam_up([p[0], y, p[2]], [p[0], y + eave, p[2]], 0.045, 0.045, frame, None);
+        }
+        let m = self.mesh(F::Canopy);
+        for k in 0..4 {
+            let (a, b) = (ring[k], ring[(k + 1) % 4]);
+            let mid = [(a[0] + b[0]) / 2.0 - c[0], 0.0, (a[2] + b[2]) / 2.0 - c[1]];
+            let out = [mid[0], h * 1.2, mid[2]];
+            tri(m, a, b, apex, col, out);
+            // the underside, in the fabric's shade
+            tri(m, a, b, apex, mul(col, 0.55), [-out[0], -out[1], -out[2]]);
+            // the valance
+            let (a2, b2) = ([a[0], a[1] - 0.24, a[2]], [b[0], b[1] - 0.24, b[2]]);
+            quad(m, a2, b2, b, a, col, [mid[0], 0.0, mid[2]]);
+            quad(m, a2, b2, b, a, mul(col, 0.7), [-mid[0], 0.0, -mid[2]]);
+        }
+    }
+}
+
 /// `n` bay centres evenly over a..b with at least `pier` of wall at each end.
 fn bays(a: f64, b: f64, pitch: f64, pier: f64) -> Vec<f64> {
     let span = b - a - 2.0 * pier;
@@ -1162,9 +1398,14 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
     };
     let dt = crate::features::ferry_building_detail().then(|| sp.detail.clone());
     let rl = (dt.is_some() && crate::features::ferry_building_relief()).then(|| sp.relief.clone());
-    let mut b = B { f, m: PARTS.iter().map(|(k, ..)| MeshArrays::new(&format!("ferry-building:{k}"))).collect(), stone: sp.stone.tint_linear, dt: dt.clone(), rl: rl.clone() };
-    // the upper windows' reveal (the second pass sets the glazing deeper)
-    let upper_reveal = dt.as_ref().map(|d| d.upper_reveal_m).unwrap_or(inf.upper_reveal_m);
+    let dp = (rl.is_some() && crate::features::ferry_building_depth()).then(|| sp.depth.clone());
+    let pz = crate::features::ferry_plaza_dressing().then(|| sp.plaza.clone());
+    let stone = dp.as_ref().map(|d| d.stone_tint_linear).unwrap_or(sp.stone.tint_linear);
+    let mut b = B { f, m: PARTS.iter().map(|(k, ..)| MeshArrays::new(&format!("ferry-building:{k}"))).collect(), stone, dt: dt.clone(), rl: rl.clone(), dp: dp.clone() };
+    // the upper windows' reveal (the second pass sets the glazing deeper, the fourth deeper still)
+    let upper_reveal = dp.as_ref().map(|d| d.upper_reveal_m).or(dt.as_ref().map(|d| d.upper_reveal_m)).unwrap_or(inf.upper_reveal_m);
+    // the outer order's depth (0 without the fourth pass): the inner arch's reveal starts there
+    let order_d = dp.as_ref().map(|d| d.order_depth_m).unwrap_or(0.0);
 
     let pitch = {
         // the surveyed bay pitch: the record's surveyed length over its 22 nave arches.
@@ -1173,7 +1414,7 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
     };
     let top = sp.body.parapet_top_m;
     let (c0, c1) = (inf.cornice[0], inf.cornice[1]);
-    let wall_t = inf.wall_m;
+    let wall_t = dp.as_ref().map(|d| d.wall_m).unwrap_or(inf.wall_m);
     let gallery = inf.gallery_depth_m;
     let ceil = inf.gallery_ceiling_m;
     let corner_pier: f64 = 2.2; // INFERRED: the wing's end piers
@@ -1196,15 +1437,15 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
         let upper: Vec<Op> = centres.iter().map(|&c| Op { s: c, w: inf.upper_arch_width_m, sill: inf.upper_sill_m, spring: inf.upper_spring_m, arch: true }).collect();
         // the overlap at a corner: long boxes run past the wall's ends by their projection.
         let ext = |p: f64| [-p, w.len + p];
-        let mut ops = arcade.clone();
-        ops.extend(upper.iter().copied());
+        let mut ops: Vec<Op> = arcade.iter().map(|o| b.wide(o)).collect();
+        ops.extend(upper.iter().map(|o| b.wide(o)));
         b.panel_bands(F::Stone, &w, [0.0, w.len], [foot, c1], &[inf.string_course[0]], 0.0, &ops, 1.0);
         for o in &arcade {
             let back = if with_gallery { Back::Open } else { Back::Shop };
-            b.opening(&w, o, wall_t, back, 0.42, false, false);
+            b.stepped(&w, o, wall_t - order_d, back, 0.42, false, false);
         }
         for o in &upper {
-            b.opening(&w, o, upper_reveal, Back::Glass, 0.3, true, true);
+            b.stepped(&w, o, upper_reveal, Back::Glass, 0.3, true, true);
             // dirt washed off the sill, down to the string course and over its face
             b.sill_streaks(F::Stone, &w, o, o.sill - 0.16, o.sill - 0.16 - inf.string_course[1], 0.0);
             b.sill_streaks(F::Trim, &w, o, inf.string_course[1], inf.string_course[1] - inf.string_course[0], 0.25);
@@ -1213,6 +1454,7 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
         let mut spans = Vec::new();
         let mut cur = 0.0;
         for o in &arcade {
+            let o = b.wide(o);
             spans.push([cur, o.l()]);
             cur = o.rt();
         }
@@ -1245,6 +1487,7 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
         b.wbox(F::Trim, &w, ext(0.1), [top - 0.12, top], [-0.6, 0.1], true, true, 1.0);
         // the gallery behind the arcade
         if with_gallery && !arcade.is_empty() {
+            let gat = (b.mark(F::Stone), b.mark(F::Shop));
             let (g0, g1) = (arcade[0].l() - 0.8, arcade[arcade.len() - 1].rt() + 0.8);
             let back_d = -wall_t - gallery;
             // the front wall's inner face (seen through the other arches)
@@ -1278,6 +1521,11 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
                 let q = [b.p(&w, g0, 0.02, 0.0), b.p(&w, g1, 0.02, 0.0), b.p(&w, g1, 0.02, back_d), b.p(&w, g0, 0.02, back_d)];
                 quad(b.mesh(F::Floor), q[0], q[1], q[2], q[3], col, [0.0, 1.0, 0.0]);
             }
+            if let Some(g) = dp.as_ref().map(|d| d.gallery_tone) {
+                // the fourth pass: the gallery in the shade its arcade throws
+                b.shade_from(F::Stone, gat.0, &move |_| g);
+                b.shade_from(F::Shop, gat.1, &move |_| 0.5 + 0.5 * g);
+            }
         }
     }
 
@@ -1305,18 +1553,18 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
         let upper: Vec<Op> = centres.iter().map(|&c| Op { s: c, w: inf.pavilion_upper_arch_width_m, sill: inf.pavilion_upper_sill_m, spring: inf.pavilion_upper_spring_m, arch: true }).collect();
         let (pc0, pc1) = (inf.pavilion_cornice[0], inf.pavilion_cornice[1]);
         let attic: Vec<Op> = centres.iter().map(|&c| Op { s: c, w: 1.6, sill: pc1 + 0.8, spring: pc1 + 2.3, arch: false }).collect();
-        let mut ops = ground.clone();
-        ops.extend(upper.iter().copied());
+        let mut ops: Vec<Op> = ground.iter().map(|o| b.wide(o)).collect();
+        ops.extend(upper.iter().map(|o| b.wide(o)));
         ops.extend(attic.iter().copied());
         let scy = inf.pavilion_arch_spring_m + inf.pavilion_arch_width_m / 2.0 + 0.25;
         b.panel_bands(F::Stone, &w, [0.0, w.len], [foot, ptop - 0.3], &[scy, pc1], 0.0, &ops, 1.0);
         for o in &ground {
             // the entrances: a vestibule with glazed doors at its back.
             let d = if main(o.s) { wall_t + 2.4 } else { wall_t };
-            b.opening(&w, o, d, Back::Shop, 0.5, false, false);
+            b.stepped(&w, o, d - order_d, Back::Shop, 0.5, false, false);
         }
         for o in &upper {
-            b.opening(&w, o, upper_reveal, Back::Glass, 0.32, true, true);
+            b.stepped(&w, o, upper_reveal, Back::Glass, 0.32, true, true);
             b.sill_streaks(F::Stone, &w, o, o.sill - 0.16, 1.2, 0.0);
         }
         for o in &attic {
@@ -1326,6 +1574,7 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
         let mut spans = Vec::new();
         let mut cur = 0.0;
         for o in &ground {
+            let o = b.wide(o);
             spans.push([cur, o.l()]);
             cur = o.rt();
         }
@@ -1411,7 +1660,31 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
             let (a, bb, c, d) = (f.at(r0[i][0], r0[i][1], eave), f.at(r0[j][0], r0[j][1], eave), f.at(r1[j][0], r1[j][1], mfoot), f.at(r1[i][0], r1[i][1], mfoot));
             let mid = [(r0[i][0] + r0[j][0]) / 2.0 - length / 2.0, (r0[i][1] + r0[j][1]) / 2.0 + depth / 2.0];
             let want = f.dir(mid[0], mid[1], 30.0);
-            quad(b.mesh(F::Roof), a, bb, c, d, col, want);
+            match dp.clone() {
+                None => quad(b.mesh(F::Roof), a, bb, c, d, col, want),
+                Some(dd) => {
+                    // the fourth pass: the sheet in strips, each its own weathered tone, the
+                    // eave's run-off darker, and standing seams down the slope.
+                    let lerp = |p: [f64; 2], q: [f64; 2], t: f64| [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+                    let el = (r0[j][0] - r0[i][0]).hypot(r0[j][1] - r0[i][1]);
+                    let ns = (el / dd.roof_strip_m).ceil().max(1.0) as usize;
+                    let at = b.mark(F::Roof);
+                    for k in 0..ns {
+                        let (t0, t1) = (k as f64 / ns as f64, (k + 1) as f64 / ns as f64);
+                        let (a0, a1, c0, c1) = (lerp(r0[i], r0[j], t0), lerp(r0[i], r0[j], t1), lerp(r1[i], r1[j], t0), lerp(r1[i], r1[j], t1));
+                        let tone = 1.0 + dd.roof_tone_spread * (h01(k as f64, i as f64, 59) - 0.5) * 2.0;
+                        quad(b.mesh(F::Roof), f.at(a0[0], a0[1], eave), f.at(a1[0], a1[1], eave), f.at(c1[0], c1[1], mfoot), f.at(c0[0], c0[1], mfoot), mul(col, tone), want);
+                    }
+                    let base = f.base;
+                    b.shade_from(F::Roof, at, &move |p| if p[1] - base < eave + 0.05 { 0.86 } else { 1.0 });
+                    let nseam = (el / dd.roof_seam_pitch_m).floor().max(1.0) as usize;
+                    for k in 1..nseam {
+                        let t = k as f64 / nseam as f64;
+                        let (pa, pc) = (lerp(r0[i], r0[j], t), lerp(r1[i], r1[j], t));
+                        b.mesh(F::Roof).beam_up(f.at(pa[0], pa[1], eave + 0.03), f.at(pc[0], pc[1], mfoot + 0.03), 0.07, 0.06, mul(col, 0.78), None);
+                    }
+                }
+            }
         }
         // the clerestory: glazing between posts round the monitor
         let mlen = length - 2.0 * inset;
@@ -1494,13 +1767,16 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
                 }
             }
             b.panel_bands(F::Stone, &w, [0.0, w.len], [shaft_y0, shaft_top - 0.6], &[ptop + 7.6], 0.0, &ops, 1.0);
+            let shaft_reveal = dp.as_ref().map(|d| d.shaft_reveal_m).unwrap_or(0.4);
             for o in &ops {
-                b.opening(&w, o, 0.4, Back::Glass, 0.16, true, true);
+                b.opening(&w, o, shaft_reveal, Back::Glass, 0.16, true, true);
             }
             // the corner piers, proud of the face
             for s0 in [-0.25, w.len - cp + 0.25] {
                 b.wbox(F::Stone, &w, [s0, s0 + cp], [shaft_y0, shaft_top - 0.6], [0.0, 0.25], false, false, 1.0);
             }
+            // the fourth pass: quoins on them over the pavilion's roof
+            b.quoins(&w, cp - 0.25, 0.25, ptop, shaft_top - 0.6);
             // bands at the tiers, and the clock zone's string course
             b.wbox(F::Trim, &w, [-0.3, w.len + 0.3], [ptop + 1.6, ptop + 2.0], [0.0, 0.33], false, true, 1.0);
             b.wbox(F::Trim, &w, [-0.3, w.len + 0.3], [dial_y - dial_r - 1.3, dial_y - dial_r - 0.9], [0.0, 0.33], false, true, 1.0);
@@ -1549,10 +1825,52 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
                 let col = b.tone(F::Frame);
                 b.mesh(F::Frame).beam_up(p0, p1, wdt, 0.06, col, Some(up));
             }
+            if let Some(d) = dp.clone() {
+                // the fourth pass: the dial's square stone frame with its spandrels and a
+                // raised border, the chapter rings, the minute ring's ticks, the hands'
+                // counterweights and the boss they turn on.
+                let fr = (dial_r + 0.45 + d.dial_frame_m).min(shaft_top - 0.7 - dial_y).min(dial_r + 0.9);
+                b.wbox(F::Trim, &w, [cs - fr, cs + fr], [dial_y - fr, dial_y + fr], [0.0, 0.05], false, true, 0.9);
+                let bw = 0.26;
+                for (ss, yy) in [([cs - fr, cs + fr], [dial_y + fr - bw, dial_y + fr]), ([cs - fr, cs + fr], [dial_y - fr, dial_y - fr + bw]), ([cs - fr, cs - fr + bw], [dial_y - fr + bw, dial_y + fr - bw]), ([cs + fr - bw, cs + fr], [dial_y - fr + bw, dial_y + fr - bw])] {
+                    b.wbox(F::Trim, &w, ss, yy, [0.0, 0.2], false, true, 1.0);
+                }
+                ring(&mut b, dial_r - 0.9, dial_r - 0.84, 0.12, 0.135, F::Frame);
+                ring(&mut b, dial_r - 0.16, dial_r - 0.1, 0.12, 0.135, F::Frame);
+                let up = b.wn(&w, 1.0);
+                let col = b.tone(F::Frame);
+                for k in 0..60 {
+                    if k % 5 == 0 {
+                        continue;
+                    }
+                    let a = 2.0 * PI * k as f64 / 60.0;
+                    let (sx, sy) = (a.sin(), a.cos());
+                    let (r0, r1) = (dial_r - 0.4, dial_r - 0.18);
+                    let (p0, p1) = (b.p(&w, cs + sx * r0, dial_y + sy * r0, 0.165), b.p(&w, cs + sx * r1, dial_y + sy * r1, 0.165));
+                    b.mesh(F::Frame).beam_up(p0, p1, 0.07, 0.04, col, Some(up));
+                }
+                for (ang, tail, wdt) in [(hour / 12.0 * 2.0 * PI, 0.7, 0.42), ((inf.clock_hour.fract()) * 2.0 * PI, 1.0, 0.34)] {
+                    let (sx, sy) = (ang.sin(), ang.cos());
+                    let (p0, p1) = (b.p(&w, cs - sx * tail, dial_y - sy * tail, 0.225), b.p(&w, cs - sx * (tail - 0.45), dial_y - sy * (tail - 0.45), 0.225));
+                    b.mesh(F::Frame).beam_up(p0, p1, wdt, 0.06, col, Some(up));
+                }
+                ring(&mut b, 0.0, 0.3, 0.12, 0.3, F::Frame);
+            }
         }
         // the shaft's cornice, and the balustrade round the belfry's foot on it
         cbox(&mut b, F::Trim, h0 + 0.35, shaft_top - 0.6, shaft_top - 0.25);
         cbox(&mut b, F::Trim, h0 + 0.7, shaft_top - 0.25, shaft_top);
+        if dp.is_some() {
+            // the fourth pass: brackets under the cornice's corona, standing on the corner piers' line
+            for w in faces(h0) {
+                let n = ((w.len + 0.4) / 0.85).floor().max(2.0) as usize;
+                for k in 1..n {
+                    let s = -0.2 + (w.len + 0.4) * k as f64 / n as f64;
+                    b.wbox(F::Trim, &w, [s - 0.11, s + 0.11], [shaft_top - 0.25 - 0.42, shaft_top - 0.25], [0.3, 0.66], false, true, 1.0);
+                    b.wbox(F::Trim, &w, [s - 0.08, s + 0.08], [shaft_top - 0.25 - 0.62, shaft_top - 0.25 - 0.42], [0.3, 0.44], false, true, 1.0);
+                }
+            }
+        }
         b.balustrade(tc, h0 + 0.42, shaft_top, true);
         // the upper stages: each with its openings (voids), corner piers and cornice
         let mut y = shaft_top;
@@ -1571,8 +1889,19 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
                     Op { s: pitch * (k as f64 + 0.5), w: ow, sill: y + tall * 0.16, spring: spring.min(stg.top_m - 0.55 - ow / 2.0), arch: true }
                 }).collect();
                 b.panel(F::Stone, &w, [0.0, w.len], [y, stg.top_m - 0.4], 0.0, 1.0, &ops, 1.0);
+                let void = dp.as_ref().map(|d| d.void_reveal_m).unwrap_or(0.55);
                 for o in &ops {
-                    b.opening(&w, o, 0.55, Back::Void, 0.14, i == 1, true);
+                    b.opening(&w, o, void, Back::Void, 0.14, i == 1, true);
+                    // the fourth pass: colonnettes at the openings' jambs
+                    b.colonnettes(&w, o);
+                }
+                if dp.is_some() {
+                    // brackets under the stage's corona
+                    let n = ((w.len) / 0.8).floor().max(2.0) as usize;
+                    for k in 1..n {
+                        let s = w.len * k as f64 / n as f64;
+                        b.wbox(F::Trim, &w, [s - 0.08, s + 0.08], [stg.top_m - 0.45, stg.top_m - 0.15], [0.26, 0.43], false, true, 1.0);
+                    }
                 }
                 let pier = (stg.side_m * 0.11).max(0.5);
                 for s0 in [-0.15, w.len - pier + 0.15] {
@@ -1633,6 +1962,11 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
         let pole = [[0.09, base + t.finial_top_m], [0.05, base + t.flagstaff_top_m], [0.0, base + t.flagstaff_top_m]];
         let white = b.tone(F::Dial);
         b.mesh(F::Dial).lathe(c[0], c[2], &pole, 8, white, None, None);
+        if let Some(d) = dp.clone() {
+            // the fourth pass: the flag on the staff's head, flying east-southeast on the bay's afternoon westerly
+            let fly = [0.966, 0.259];
+            b.flag([c[0] + fly[0] * 0.06, base + t.flagstaff_top_m - 0.2, c[2] + fly[1] * 0.06], fly, d.flag_m);
+        }
     }
 
     // ---- the forecourt ----
@@ -1665,7 +1999,13 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
                 };
                 let bay = ((um / FORECOURT_BAY_M).floor() as i64, (vm / FORECOURT_BAY_M).floor() as i64);
                 let h = (bay.0.wrapping_mul(73_856_093) ^ bay.1.wrapping_mul(19_349_663)).rem_euclid(41) as f64;
-                let k = 1.0 + (h - 20.0) / 20.0 * 0.05;
+                let mut k = 1.0 + (h - 20.0) / 20.0 * 0.05;
+                if let Some(pz) = &pz {
+                    // the dressing: granite bands across the paving on its bay grid
+                    if um.rem_euclid(pz.band_pitch_m) < pz.band_m || vm.rem_euclid(pz.band_pitch_m) < pz.band_m {
+                        k *= pz.band_tone;
+                    }
+                }
                 quads.push(([corner(0.0, 0.0), corner(c, 0.0), corner(c, c), corner(0.0, c)], mul(base_tone, k)));
             }
         }
@@ -1673,6 +2013,39 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
         for (q, col) in quads {
             quad(m, q[0], q[1], q[2], q[3], col, [0.0, 1.0, 0.0]);
         }
+    }
+
+    // ---- the forecourt's dressing: the farmers-market canopies along the plaza front ----
+    if let Some(pz) = &pz {
+        let fr = b.f;
+        let unit = pz.canopy_m + 0.15;
+        for (u0, u1) in [(corner_pier + 1.0, pu0 - 2.0), (pu1 + 2.0, length - corner_pier - 1.0)] {
+            let (mut u, mut k) = (u0, 0usize);
+            while u + pz.canopy_m <= u1 {
+                let p = fr.at(u + pz.canopy_m / 2.0, pz.canopy_out_m + pz.canopy_m / 2.0, 0.0);
+                if carpet_at(p[0], p[2]) >= eo_water::shoreline::SEA_LEVEL_Y + FORECOURT_DRY_M {
+                    let h = h01(p[0], p[2], 71);
+                    let col = if h < pz.coloured_share && !pz.canopy_coloured.is_empty() {
+                        pz.canopy_coloured[(h01(p[0], p[2], 73) * pz.canopy_coloured.len() as f64) as usize % pz.canopy_coloured.len()]
+                    } else {
+                        mul(pz.canopy_linear, 0.94 + 0.1 * h01(p[0], p[2], 79))
+                    };
+                    b.canopy([p[0], p[2]], level_at(p[0], p[2]), fr.u, pz.canopy_m, pz.canopy_eave_m, pz.canopy_ridge_m, col);
+                }
+                k += 1;
+                u += unit;
+                if k % pz.canopy_run.max(1) == 0 {
+                    u += pz.canopy_gap_m;
+                }
+            }
+        }
+    }
+
+    // ---- the fourth pass's weathering: bay-to-bay mottling and the walls' darker foot ----
+    if let Some(d) = dp.clone() {
+        let base = b.f.base;
+        b.shade_from(F::Stone, 0, &move |p| (1.0 + d.mottle_spread * (vnoise(p, d.mottle_cell_m) - 0.5) * 2.0) * (d.foot_tone + (1.0 - d.foot_tone) * smooth((p[1] - base) / d.foot_m)));
+        b.shade_from(F::Trim, 0, &move |p| 1.0 + 0.6 * d.mottle_spread * (vnoise(p, d.mottle_cell_m) - 0.5) * 2.0);
     }
 
     let mut parts = Vec::new();
@@ -1683,7 +2056,7 @@ pub fn build_with(level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64
             continue;
         }
         triangles += mesh.triangles();
-        let kit = if *key == "stone" { Some(if dt.is_some() { detail_stone_kit() } else { stone_kit }) } else { *kit };
+        let kit = if *key == "stone" { Some(if dp.is_some() { depth_stone_kit() } else if dt.is_some() { detail_stone_kit() } else { stone_kit }) } else { *kit };
         let rough = match (&rl, *key) {
             (Some(r), "glass") => r.glass_roughness,
             _ => *rough,
@@ -1716,10 +2089,13 @@ mod tests {
     #[test]
     fn the_detail_pass_adds_to_the_first_and_names_its_scaled_ashlar() {
         let _g = PASSES.lock().unwrap_or_else(|e| e.into_inner());
+        // the second pass against the first: the fourth (on by default) held off
+        crate::features::set_ferry_building_depth(false);
         crate::features::set_ferry_building_detail(false);
         let a = build(&|_, _| 3.0);
         crate::features::set_ferry_building_detail(true);
         let b = build(&|_, _| 3.0);
+        crate::features::set_ferry_building_depth(true);
         assert!(b.triangles > a.triangles && b.triangles < 150_000, "{} -> {} triangles", a.triangles, b.triangles);
         let kit = |x: &Built| x.parts.iter().find(|p| p.key == "stone").and_then(|p| p.kit).unwrap();
         assert_eq!(kit(&a), "limestone-ashlar");
@@ -1737,11 +2113,13 @@ mod tests {
     #[test]
     fn the_relief_pass_splits_the_glazing_into_lights_within_the_budget() {
         let _g = PASSES.lock().unwrap_or_else(|e| e.into_inner());
+        crate::features::set_ferry_building_depth(false);
         crate::features::set_ferry_building_detail(true);
         crate::features::set_ferry_building_relief(false);
         let a = build(&|_, _| 3.0);
         crate::features::set_ferry_building_relief(true);
         let b = build(&|_, _| 3.0);
+        crate::features::set_ferry_building_depth(true);
         let part = |x: &Built, k: &str| x.parts.iter().find(|p| p.key == k).map(|p| (p.mesh.triangles(), p.rough)).unwrap();
         let (ga, gb) = (part(&a, "glass"), part(&b, "glass"));
         // a pane a light (the fanlights stay fans): more than twice the glazing's triangles; the glass a near-mirror.
@@ -1753,6 +2131,47 @@ mod tests {
         // the cornices' occlusion darkens the wall under them past the second pass's dirt.
         let darkest = |x: &Built| x.parts.iter().find(|p| p.key == "stone").unwrap().mesh.colors.chunks_exact(3).map(|c| c[1] as f64).fold(f64::MAX, f64::min);
         assert!(darkest(&b) <= darkest(&a) + 1e-9);
+    }
+
+    #[test]
+    fn the_depth_pass_deepens_the_arches_and_dresses_the_tower_within_the_budget() {
+        let _g = PASSES.lock().unwrap_or_else(|e| e.into_inner());
+        crate::features::set_ferry_building_detail(true);
+        crate::features::set_ferry_building_relief(true);
+        crate::features::set_ferry_building_depth(false);
+        let a = build(&|_, _| 3.0);
+        crate::features::set_ferry_building_depth(true);
+        let b = build(&|_, _| 3.0);
+        let part = |x: &Built, k: &str| x.parts.iter().find(|p| p.key == k).map(|p| p.mesh.triangles()).unwrap_or(0);
+        assert!(part(&b, "stone") > part(&a, "stone") && part(&b, "trim") > part(&a, "trim"), "stone and trim grow");
+        // the flag flies only with the pass; the roof is seamed.
+        assert_eq!(part(&a, "flag"), 0);
+        assert!(part(&b, "flag") > 0 && part(&b, "roof") > part(&a, "roof"));
+        assert!(b.triangles < 150_000, "{} -> {} triangles", a.triangles, b.triangles);
+        let kit = |x: &Built| x.parts.iter().find(|p| p.key == "stone").and_then(|p| p.kit).unwrap();
+        assert_eq!(kit(&a), detail_stone_kit());
+        assert_eq!(kit(&b), depth_stone_kit());
+        // the arcade and the upper windows deeper than the earlier passes'
+        assert!(spec().depth.wall_m > spec().inferred.wall_m && spec().depth.upper_reveal_m > spec().detail.upper_reveal_m);
+        // nothing below the foot or over the flagstaff.
+        let (lo, hi) = b.parts.iter().flat_map(|p| p.mesh.positions.chunks_exact(3).map(|v| v[1] as f64)).fold((f64::MAX, f64::MIN), |(l, h), y| (l.min(y), h.max(y)));
+        assert!(lo > 3.0 - 6.0 && hi <= 3.0 + spec().tower.flagstaff_top_m + 1e-3, "{lo} .. {hi}");
+    }
+
+    #[test]
+    fn the_plaza_dressing_lines_the_front_with_canopies_only_when_on() {
+        let _g = PASSES.lock().unwrap_or_else(|e| e.into_inner());
+        let dry = |_: f64, _: f64| 10.0;
+        crate::features::set_ferry_plaza_dressing(false);
+        let a = build_with(&|_, _| 3.0, &|_, _| None, &dry);
+        crate::features::set_ferry_plaza_dressing(true);
+        let b = build_with(&|_, _| 3.0, &|_, _| None, &dry);
+        let part = |x: &Built, k: &str| x.parts.iter().find(|p| p.key == k).map(|p| p.mesh.triangles()).unwrap_or(0);
+        assert_eq!(part(&a, "canopy"), 0);
+        // a canopy is 4 roof faces, 4 undersides and 4 valances both sides (16 triangles + 8 quads)
+        assert!(part(&b, "canopy") >= 20 * 24, "{} canopy triangles", part(&b, "canopy"));
+        // the same floor cells, only their tones change
+        assert_eq!(part(&a, "floor"), part(&b, "floor"));
     }
 
     #[test]
