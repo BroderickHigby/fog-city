@@ -504,7 +504,21 @@ pub fn build_all(repo_root: &std::path::Path, height_at: &(dyn Fn(f64, f64) -> O
                 lot: summit_lot(*c, &g.lots),
             });
             let trees = plant4(site, *c, &g, summit.as_ref());
-            if let Some(l) = landmark4(site, *c, &trees, height_at) {
+            // (`--no-grove-models` off) Pioneer Park's trees as the coastal tree models: the
+            // near tier's and the far cards' (eo-app props), the grove keeping its floor.
+            let models = site.landmark == "coit-tower" && crate::features::grove_models();
+            if models {
+                install_model_trees(&trees);
+            }
+            let island = (site.landmark == "coit-tower" && crate::features::coit_detail()).then(|| island_near(repo_root, *c)).flatten();
+            if let Some(mut l) = landmark4(site, *c, &trees, height_at) {
+                if models {
+                    l.draws.retain(|d| d.key == "floor");
+                    l.stats["models"] = json!(trees.len());
+                }
+                if let Some((ic, ir)) = island {
+                    parking_island(&mut l, ic, ir, height_at);
+                }
                 out.push(l);
             }
             if site.landmark == "coit-tower" {
@@ -938,4 +952,114 @@ pub fn loop_lamps(centre: [f64; 2], lots: &[Vec<[f64; 2]>], height_at: &dyn Fn(f
         carry = s - len;
     }
     out
+}
+
+// ---- (`--no-grove-models`) the grove's trees as the coastal tree models ----
+
+/// A grove tree drawn as a coastal tree model (eo-landmarks vegetation
+/// `Kind::Tree`): its trunk's foot, height and crown radius (m) and model.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ModelTree {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+    pub height: f64,
+    pub radius: f64,
+    /// The `Kind::Tree` model (vegetation `tree_model`).
+    pub model: u8,
+    /// A per-tree draw in [0, 1) (its tint and yaw).
+    pub draw: f64,
+}
+
+static MODEL_TREES: std::sync::RwLock<Vec<ModelTree>> = std::sync::RwLock::new(Vec::new());
+
+/// The model for a grove species: Monterey cypress as the cypress or (a third,
+/// on the exposed hilltop) the wind-shorn cypress, Monterey pine as the pine or
+/// (a third) the old pine, tea tree and the edge's scrub as the small acacia
+/// (Pioneer Park's 'cypress, pine, and tea trees': the species table above;
+/// the split INFERRED).
+pub fn model_of(species: &str, draw: f64, draw2: f64) -> u8 {
+    let sp = match species {
+        "monterey-cypress" => if draw2 < 0.33 { 4 } else { 0 },
+        "monterey-pine" => if draw2 < 0.33 { 5 } else { 1 },
+        "blue-gum" => 2,
+        _ => 9,
+    };
+    crate::vegetation::tree_model(sp, draw)
+}
+
+fn install_model_trees(trees: &[Tree]) {
+    let v: Vec<ModelTree> = trees
+        .iter()
+        .map(|t| {
+            let (d1, d2) = (hash(t.seed as i64, 1, 97), hash(t.seed as i64, 2, 101));
+            ModelTree { x: t.at[0], y: t.at[1], z: t.at[2], height: t.height, radius: t.radius, model: model_of(t.species.name, d1, d2), draw: hash(t.seed as i64, 3, 103) }
+        })
+        .collect();
+    *MODEL_TREES.write().unwrap() = v;
+}
+
+/// The grove trees drawn as models whose foot lies in [x0, x1) x [z0, z1); all with an infinite box.
+pub fn model_trees_in(x0: f64, z0: f64, x1: f64, z1: f64) -> Vec<ModelTree> {
+    MODEL_TREES.read().unwrap().iter().filter(|t| t.x >= x0 && t.x < x1 && t.z >= z0 && t.z < z1).copied().collect()
+}
+
+// ---- (`--no-coit-detail` off) the parking circle's island ----
+
+/// The parking circle's raised island (the hole in OSM relation 4221904,
+/// where the Columbus statue stood until 2020: Wikipedia, Coit Tower): a
+/// step ring, a concrete wall 0.75 m high with its cap, planted soil and a
+/// low railing (Commons, Coit_Tower_2021.jpg). Heights INFERRED.
+pub fn parking_island(l: &mut Landmark, c: [f64; 2], r: f64, height_at: &dyn Fn(f64, f64) -> Option<f64>) {
+    let y = height_at(c[0], c[1]).unwrap_or(0.0);
+    let concrete_c = crate::geometry::srgb_hex(crate::coit5::CONCRETE_SRGB);
+    let mut wall = MeshArrays::new(&format!("{}:island-concrete", l.id));
+    let segs = 48;
+    wall.lathe(c[0], c[1], &[[r + 0.75, y - 0.3], [r + 0.75, y + 0.16], [r + 0.4, y + 0.16]], segs, crate::geometry::shade(concrete_c, 0.9), None, None);
+    wall.lathe(c[0], c[1], &[[r, y + 0.1], [r, y + 0.75], [r + 0.08, y + 0.75], [r + 0.08, y + 0.85], [r - 0.25, y + 0.85]], segs, concrete_c, None, None);
+    let mut soil = MeshArrays::new(&format!("{}:island-planting", l.id));
+    soil.lathe(c[0], c[1], &[[r - 0.25, y + 0.62], [0.0, y + 0.95]], segs, [0.05, 0.075, 0.03], None, None);
+    let mut rail = MeshArrays::new(&format!("{}:island-steel", l.id));
+    let rr = r - 0.12;
+    let green: Rgb = [0.02, 0.035, 0.025];
+    for k in 0..segs {
+        let a = k as f64 / segs as f64 * TAU;
+        let b = (k + 1) as f64 / segs as f64 * TAU;
+        let p = |a: f64, h: f64| [c[0] + a.cos() * rr, y + h, c[1] - a.sin() * rr];
+        rail.beam(p(a, 0.85), p(a, 1.7), 0.04, 0.04, green);
+        rail.beam(p(a, 1.68), p(b, 1.68), 0.05, 0.03, green);
+        rail.beam(p(a, 0.95), p(b, 0.95), 0.03, 0.03, green);
+    }
+    let concrete_m = plain_material(0.85, 0.0, "facade-masonry", None);
+    let steel = plain_material(0.5, 0.0, "facade-masonry", None);
+    l.draws.push(Draw { key: "island-concrete".into(), role: Role::Near, material: concrete_m.clone(), mesh: wall.freeze() });
+    l.draws.push(Draw { key: "island-planting".into(), role: Role::Near, material: concrete_m, mesh: soil.freeze() });
+    l.draws.push(Draw { key: "island-steel".into(), role: Role::Near, material: steel, mesh: rail.freeze() });
+}
+
+/// The island's centre and radius: the hole of the car park within 120 m of
+/// `centre` (sf-lots-parks.json.gz `holes`), on the scaled plan.
+pub fn island_near(repo_root: &std::path::Path, centre: [f64; 2]) -> Option<([f64; 2], f64)> {
+    use std::io::Read;
+    let bytes = std::fs::read(repo_root.join("public/data/sf/sf-lots-parks.json.gz")).ok()?;
+    let mut s = String::new();
+    flate2::read::GzDecoder::new(&bytes[..]).read_to_string(&mut s).ok()?;
+    let v: Value = serde_json::from_str(&s).ok()?;
+    let gs = eo_data::groundscale::scale();
+    let mut best: Option<(f64, [f64; 2], f64)> = None;
+    for lot in v["lots"].as_array()? {
+        for hole in lot["holes"].as_array().into_iter().flatten() {
+            let pts: Vec<[f64; 2]> = hole.as_array()?.chunks_exact(2).map(|c| [c[0].as_f64().unwrap_or(0.0) * gs, c[1].as_f64().unwrap_or(0.0) * gs]).collect();
+            if pts.len() < 3 {
+                continue;
+            }
+            let m = [pts.iter().map(|p| p[0]).sum::<f64>() / pts.len() as f64, pts.iter().map(|p| p[1]).sum::<f64>() / pts.len() as f64];
+            let d = (m[0] - centre[0]).hypot(m[1] - centre[1]);
+            let r = pts.iter().map(|p| (p[0] - m[0]).hypot(p[1] - m[1])).sum::<f64>() / pts.len() as f64;
+            if d < 120.0 && best.is_none_or(|b| d < b.0) {
+                best = Some((d, m, r));
+            }
+        }
+    }
+    best.map(|b| (b.1, b.2))
 }
