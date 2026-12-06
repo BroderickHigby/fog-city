@@ -1270,6 +1270,7 @@ take effect on the next launch. An absent file uses normal defaults.
 | `EO_UI_FONT_DIR` | A font folder to use instead of the system font folder |
 | `EO_CAPTURE_POSES` | Pose file for `--bench --capture` offscreen captures (used by Blender glazing bakes) |
 | `EO_BENCH_POSES` | Pose file (`EO_CAPTURE_POSES` format, or a `--shots` file such as the critic cards, its shots' hour and weather not applied): each pose runs as a held-camera bench path `pose-<name>` (`--segments pose-a,pose-b` runs only those) |
+| `EO_POSTCARD_GATE`, `EO_POSTCARD_UPDATE` | The postcard gate over a `--shots` run (`eo-app/src/bench/postcards.rs`): the gate file, and `1` to write its baselines instead of comparing; `scripts/city-evals.sh` sets both |
 | `EO_SIGNAL_CLOCK_S` | Deterministic signal-controller clock offset (seconds) for matched captures |
 | `EO_BOAT_TRACE` | A CSV file the moored boats write to (`eo-app/src/boats.rs` `Trace`): each sea plan's numbers, every boat's place (shore distance, shore gain, cascade amplitudes, the drawn sea's significant height there), then every frame each boat within 150 m of the camera's heave, roll and pitch and the time spent posing the floating boats |
 | `EO_UW_DEBUG` | The submerged camera draws one term instead of the frame: `1` the bed's caustic focus (grey, 0.4 x the factor, before blur), `2` the light's entries (r the sightline's sun, g its sky, b the bed's sun); unset or `0` the frame (eo-render `water.rs` `uw_debug`) |
@@ -2171,6 +2172,47 @@ What the tests cover, in short:
   10 ms budget at the median on the standard paths, no frame over the
   upload budget, and (`--check-max`) every path's worst frame under 10 ms.
   It needs a GPU and a quiet machine; a loaded machine can fail it.
+
+### The city evals and the postcard gate
+
+`scripts/city-evals.sh` runs the city survey (`eo-app --city-survey`:
+road holes, pass-through, floating objects, textures, frame time) and then
+the postcard gate (`eo-app/src/bench/postcards.rs`), one `EVAL` line each.
+The gate shoots eight fixed views at the hyper tier, 1920 x 1080, with no
+traffic or people (their simulation is not repeatable to the pixel): the
+Ferry Building, Coit Tower, the Transamerica Pyramid, the Golden Gate from
+Crissy Field, Marina Green, Lombard Street, California Street downtown and
+the Bay Bridge. The views, with their hour, date, sky and weather, are in
+`eo-app/data/postcards/postcards.shots.json`; the 320 x 180 baselines, their
+SHA-256 digests, the counts and every limit, with the measurements they come
+from, are beside it in `gate.json`.
+
+- `postcard_images`: each still, box-filtered to 320 x 180, against its
+  baseline: luma SSIM, the lowest SSIM of a 4 x 4 grid of tiles, and the mean
+  RGB difference. A failed view writes `<name>.diff.png` (baseline, new,
+  difference times four).
+- `postcard_geometry`: the city's triangles and objects drawn per view (the
+  renderer's cull counters) against the baseline's count plus the margin.
+- `load_time`: process start to the first view settled and drawn. With a
+  cold cache (packs or models cooked in the run) an overrun prints SKIP:
+  run it again.
+- `memory`: peak resident memory, peak physical footprint and the GPU memory
+  the renderer allocated, over the eight views in order.
+
+These are regression signals; they cannot approve a quality bar
+([visual gate](../Docs/VISUAL_QUALITY_GATE.md)). A change meant to change a
+landmark (or anything else in a view) regenerates the baselines on purpose,
+from `native/`'s parent, with the release build of that change:
+
+```sh
+native/scripts/city-evals.sh --postcards-only --update-baselines
+```
+
+Look at each new PNG in `native/eo-app/data/postcards/`, read the
+`gate.json` diff (the counts it records), and commit both with the change.
+`--postcards-only` skips the survey, `--no-postcards` skips the gate. The
+gate is switched on by `EO_POSTCARD_GATE=<gate.json>` (with
+`EO_POSTCARD_UPDATE=1` to write the baselines), which the script sets.
 
 ### Known failing tests
 

@@ -1385,6 +1385,7 @@ pub fn shoot(io: &mut Io, common: &Map<String, Value>, shot: &Shot, dir: &Path, 
         io.agents.keep_focus(crate::agents::AgentRuntime::focus_of(cam.eye, cam.forward()), io.renderer.look.time_of_day());
     }
     let settle = io.settle(&cam, timeout_s)?;
+    let settled_at_ms = super::postcards::since_start_ms(); // (the postcard gate's load time)
     // the look frame, and the daylight's ground albedo with it, is made on an hour or weather
     // change from the camera drawn last (the shot before's): once this shot's camera has
     // been drawn, make it again so the ground is this eye's (eo-look `phys::ground_albedo_at`).
@@ -1392,7 +1393,20 @@ pub fn shoot(io: &mut Io, common: &Map<String, Value>, shot: &Shot, dir: &Path, 
         io.renderer.look.set_time_of_day(shot.hour + 1e-9);
         io.renderer.look.set_time_of_day(shot.hour);
     }
+    // (`--probe-grid`, the hyper tier) the probe grid's set at this camera captured and faded
+    // in before the frame converges, as the bench's captures wait for it: without the wait a
+    // still drew whatever share of the set the settle's frames happened to capture, and two
+    // runs of one shot differed in every reflection and in the exposure metered from them.
+    let mut probe_frames = 0;
+    while !io.renderer.probe_grid.settled() && probe_frames < eo_render::probe_grid::SETTLE_FRAMES_MAX {
+        draw(io.ctx, io.renderer, io.attach, io.resolve, &io.targets.depth, &cam);
+        probe_frames += 1;
+    }
+    let probes_settled = io.renderer.probe_grid.settled();
     let mut notes = shot.notes.clone();
+    if !probes_settled {
+        notes.push(format!("the probe grid did not settle in {probe_frames} frames"));
+    }
     if settle["settled"] != json!(true) {
         notes.push(format!("streaming did not settle within {timeout_s} s: {}", settle["unsettled"]));
     }
@@ -1438,6 +1452,8 @@ pub fn shoot(io: &mut Io, common: &Map<String, Value>, shot: &Shot, dir: &Path, 
         m.insert("resolved_framed".into(), json!({ "eye": [cam.eye.x, cam.eye.y, cam.eye.z], "yaw_rad": cam.yaw, "pitch_rad": cam.pitch }));
     }
     m.insert("settle".into(), settle);
+    m.insert("settled_at_process_ms".into(), json!(settled_at_ms));
+    m.insert("probe_grid".into(), json!({ "settle_frames": probe_frames, "settled": probes_settled }));
     m.insert("taa".into(), taa);
     m.insert("blocked_view".into(), json!(blocked));
     m.insert("eye_inside_building".into(), json!(inside));
@@ -1473,6 +1489,8 @@ pub fn run(io: &mut Io, mode: Mode, dir: &Path) -> Result<()> {
             let common = common_json(io, "shots");
             let (aspect, far) = (io.aspect(), file_far(io.args));
             let mut n = 0;
+            // (`EO_POSTCARD_GATE`) the postcard gate: each shot's counters and the tour's memory, then the verdicts.
+            let mut gate = super::postcards::Gate::from_env()?;
             for spec in specs.iter().filter(|s| wanted(&s.name)) {
                 let mut shot = resolve(spec, io.world, &gf, io.args, aspect, far);
                 shot.info.insert("shots_file".into(), json!(path.display().to_string()));
@@ -1508,12 +1526,21 @@ pub fn run(io: &mut Io, mode: Mode, dir: &Path) -> Result<()> {
                     shot.extras.extend(body);
                     io.agents.hide_near.push((feet.as_vec3().to_array(), 0.8));
                 }
-                shoot(io, &common, &shot, dir, timeout)?;
+                let manifest = shoot(io, &common, &shot, dir, timeout)?;
+                if let Some(g) = gate.as_mut() {
+                    g.sample(io, &shot.cam, &shot.name, &dir.join(format!("{}.png", shot.name)), &manifest)?;
+                }
                 eo_render::deck_rooms::set_player(None);
                 io.agents.hide_near.clear();
                 n += 1;
             }
             println!("shots: {n} shots in {}", dir.display());
+            if let Some(g) = gate
+                && !g.finish(io, dir)?
+            {
+                // a failed eval: the verdict lines are printed; exit 1 as the city survey does
+                std::process::exit(1);
+            }
             Ok(())
         }
         Mode::SceneCards => super::scene_cards::run(io, dir, timeout),
