@@ -874,6 +874,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--audio-cues" | "--no-audio-cues" => a.audio_cues = s == "--audio-cues",
             // (`--rt-contact`; off by default, not part of the play look) traced contact grounding.
             "--rt-contact" | "--no-rt-contact" => a.look.rt_contact = s == "--rt-contact",
+            // (`--traffic-lockstep`; on in the Fog City evals, off in the game) the traffic in lockstep (agents.rs).
+            "--traffic-lockstep" | "--no-traffic-lockstep" => crate::agents::set_traffic_lockstep(s == "--traffic-lockstep"),
             "--crowd" | "--no-crowd" => {
                 let on = s == "--crowd";
                 g.crowd = Some(on);

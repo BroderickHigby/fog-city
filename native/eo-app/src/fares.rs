@@ -181,9 +181,21 @@ pub(crate) struct Fares {
     /// What the overlay draws (filled in `after`).
     car_xz: [f64; 2],
     driving: bool,
+    /// (`--traffic-lockstep`, the headless evals) a booking's answer is taken
+    /// this long (s of the mode's clock) after it was asked, waited for then,
+    /// so it lands on the same step every run. None: taken when it comes.
+    wait_for_dispatch: Option<f64>,
+    /// The mode's clock when the booking on its way was asked for.
+    asked_at: f64,
 }
 
 impl Fares {
+    /// (`--traffic-lockstep`) Take each booking's answer `after_s` after it was asked,
+    /// waiting for it then, instead of when it comes (None).
+    pub(crate) fn set_wait_for_dispatch(&mut self, after_s: Option<f64>) {
+        self.wait_for_dispatch = after_s;
+    }
+
     fn new(to_worker: Sender<Request>, from_worker: Receiver<(u64, Option<Booking>)>) -> Self {
         Fares {
             to_worker,
@@ -209,6 +221,8 @@ impl Fares {
             last_speed: None,
             car_xz: [0.0; 2],
             driving: false,
+            wait_for_dispatch: None,
+            asked_at: 0.0,
         }
     }
 
@@ -254,6 +268,7 @@ impl Fares {
         let q = Request { id, x, z, yaw, sequence: self.sequence, previous: self.previous.clone() };
         if self.to_worker.send(q).is_ok() {
             self.asked = Some(id);
+            self.asked_at = self.clock;
             self.say("Finding a fare…", 2.0);
         }
     }
@@ -477,8 +492,21 @@ impl GameMode for Fares {
         }
         let dt = ctx.dt;
         self.clock += dt;
-        // a booking came back
-        while let Ok((id, booking)) = self.from_worker.try_recv() {
+        // a booking came back (`wait_for_dispatch`: waited for)
+        let mut waited = None;
+        let due = self.wait_for_dispatch.map(|s| self.clock - self.asked_at >= s);
+        while let (Some(true), Some(want)) = (due, self.asked) {
+            match self.from_worker.recv() {
+                Ok(a) if a.0 == want => {
+                    waited = Some(a);
+                    break;
+                }
+                Ok(_) => continue,
+                Err(_) => break,
+            }
+        }
+        let early = due == Some(false); // (asked, not yet due: the answer waits in the channel)
+        while let Some((id, booking)) = waited.take().or_else(|| if early { None } else { self.from_worker.try_recv().ok() }) {
             if self.asked != Some(id) {
                 continue;
             }

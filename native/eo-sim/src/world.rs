@@ -214,6 +214,9 @@ pub struct World {
 pub const CORRIDOR_CATCH_UP_STEPS: i64 = 600;
 const CORRIDOR_STEP_PARTS: i64 = 1000;
 
+/// (lockstep) A fixed step's parts: posted time is counted in whole thousandths of a step.
+const LOCKSTEP_PARTS: i64 = CORRIDOR_STEP_PARTS;
+
 /// The most fixed steps one `advance` runs (the JS clock's catch-up cap).
 pub const MAX_STEPS_PER_ADVANCE: u32 = 8;
 
@@ -251,17 +254,27 @@ impl World {
 
     /// The corridor layer's due fixed steps (`frame_dt` more posted). Returns how many ran.
     fn advance_corridors(&mut self, frame_dt: f64) -> u32 {
+        self.advance_corridors_parts(Self::parts_of(frame_dt), CORRIDOR_CATCH_UP_STEPS)
+    }
+
+    /// `frame_dt` in thousandths of a fixed step (whole numbers: a sum of posts never rounds differently).
+    fn parts_of(frame_dt: f64) -> i64 {
+        (frame_dt.max(0.0) / FIXED_STEP_S * CORRIDOR_STEP_PARTS as f64).round() as i64
+    }
+
+    /// The corridor layer's due fixed steps (`parts` thousandths of a step more), at most `cap` of them.
+    fn advance_corridors_parts(&mut self, parts: i64, cap: i64) -> u32 {
         let Some(c) = &mut self.corridors else { return 0 };
-        self.corridor_due += (frame_dt.max(0.0) / FIXED_STEP_S * CORRIDOR_STEP_PARTS as f64).round() as i64;
+        self.corridor_due += parts;
         let focus = self.regions.first().map(|r| [r.focus.x, r.focus.z]);
         let t1 = Instant::now();
         let mut n = 0;
-        while self.corridor_due >= CORRIDOR_STEP_PARTS && n < CORRIDOR_CATCH_UP_STEPS {
+        while self.corridor_due >= CORRIDOR_STEP_PARTS && n < cap {
             self.corridor_due -= CORRIDOR_STEP_PARTS;
             c.step(FIXED_STEP_S, focus);
             n += 1;
         }
-        if n == CORRIDOR_CATCH_UP_STEPS {
+        if n == cap {
             self.corridor_due = self.corridor_due.min(CORRIDOR_STEP_PARTS - 1);
         }
         self.corridor_steps += n as u64;
@@ -278,8 +291,13 @@ impl World {
     /// caller has not given and the regions' walkers as the people the birds
     /// step aside from. Returns how many ran.
     fn advance_fauna(&mut self, frame_dt: f64) -> u32 {
+        self.advance_fauna_parts(Self::parts_of(frame_dt), CORRIDOR_CATCH_UP_STEPS)
+    }
+
+    /// The pigeon layer's due fixed steps (`parts` thousandths of a step more), at most `cap` of them.
+    fn advance_fauna_parts(&mut self, parts: i64, cap: i64) -> u32 {
         let Some(p) = &mut self.fauna else { return 0 };
-        self.fauna_due += (frame_dt.max(0.0) / FIXED_STEP_S * CORRIDOR_STEP_PARTS as f64).round() as i64;
+        self.fauna_due += parts;
         if self.fauna_due < CORRIDOR_STEP_PARTS {
             return 0;
         }
@@ -287,12 +305,12 @@ impl World {
         let focus = self.regions.first().map(|r| [r.focus.x, r.focus.z]);
         p.begin(focus, self.regions.iter().flat_map(|r| r.out.walkers.iter().map(move |a| [r.out.origin[0] + a.pos[0] as f64, r.out.origin[1] + a.pos[2] as f64])));
         let mut n = 0;
-        while self.fauna_due >= CORRIDOR_STEP_PARTS && n < CORRIDOR_CATCH_UP_STEPS {
+        while self.fauna_due >= CORRIDOR_STEP_PARTS && n < cap {
             self.fauna_due -= CORRIDOR_STEP_PARTS;
             p.step(FIXED_STEP_S);
             n += 1;
         }
-        if n == CORRIDOR_CATCH_UP_STEPS {
+        if n == cap {
             self.fauna_due = self.fauna_due.min(CORRIDOR_STEP_PARTS - 1);
         }
         p.write_output();
@@ -318,6 +336,20 @@ impl World {
             self.accumulator = self.accumulator.min(FIXED_STEP_S);
         }
         n + self.advance_corridors(frame_dt) + self.advance_fauna(frame_dt)
+    }
+
+    /// (lockstep) Exactly `steps` fixed steps of every layer (the regions, the
+    /// corridor layer, the pigeons): no time dropped (no `MAX_STEPS_PER_ADVANCE`
+    /// or catch-up cap) and none carried to a later call, so the world after
+    /// a run of calls is a function of the steps asked for alone. Returns how
+    /// many ran (all layers).
+    pub fn advance_steps(&mut self, steps: u32) -> u32 {
+        for _ in 0..steps {
+            self.step();
+        }
+        let parts = i64::from(steps) * CORRIDOR_STEP_PARTS;
+        let cap = i64::from(steps);
+        steps + self.advance_corridors_parts(parts, cap) + self.advance_fauna_parts(parts, cap)
     }
 
     pub fn set_focus(&mut self, region: usize, focus: Focus) {
@@ -396,14 +428,31 @@ struct Mailbox {
     middle: Frame,
     fresh: bool,
     shutdown: bool,
+    /// (lockstep) fixed steps posted and not yet simulated (`pending_dt` stays 0).
+    pending_steps: u32,
+    /// (lockstep) posted time not yet a whole step, in thousandths of a step.
+    step_parts: i64,
+    /// (lockstep) posts with work in them, and the post the published frame answers.
+    posted: u64,
+    done: u64,
 }
 
 struct AsyncShared {
     mail: Mutex<Mailbox>,
     wake: Condvar,
+    /// (lockstep) the simulation thread has answered a post.
+    answered: Condvar,
+    lockstep: bool,
 }
 
 /// The world on its own thread, with a triple-buffered frame for the render thread.
+///
+/// LOCKSTEP (`start_lockstep`, for headless evals and captures): every post
+/// becomes a whole number of fixed steps (the posted time counted in
+/// thousandths of a step, the remainder kept for the next post), the thread
+/// runs exactly those steps (`World::advance_steps`: nothing dropped), and the
+/// post returns only once their frame is published, so `latest` is that frame.
+/// The traffic is then a function of the posts alone, not of machine load.
 pub struct AsyncSim {
     shared: Arc<AsyncShared>,
     front: Frame,
@@ -415,10 +464,24 @@ impl AsyncSim {
         Self::start_with(world, |_| {})
     }
 
+    /// `start_with`, in lockstep (see the type's head).
+    pub fn start_lockstep(world: World, hook: impl FnMut(&mut World) + Send + 'static) -> Self {
+        Self::start_mode(world, hook, true)
+    }
+
+    /// Whether this runner is in lockstep.
+    pub fn lockstep(&self) -> bool {
+        self.shared.lockstep
+    }
+
     /// `start`, with `hook` run on the simulation thread after the
     /// foci are applied and before each advance (eo-app streams the network
     /// around the foci there, off the render thread).
-    pub fn start_with(mut world: World, mut hook: impl FnMut(&mut World) + Send + 'static) -> Self {
+    pub fn start_with(world: World, hook: impl FnMut(&mut World) + Send + 'static) -> Self {
+        Self::start_mode(world, hook, false)
+    }
+
+    fn start_mode(mut world: World, mut hook: impl FnMut(&mut World) + Send + 'static, lockstep: bool) -> Self {
         let regions = world.regions.len();
         let mut first = Frame::default();
         first.copy_from(&world);
@@ -432,8 +495,14 @@ impl AsyncSim {
                 middle: first.clone(),
                 fresh: false,
                 shutdown: false,
+                pending_steps: 0,
+                step_parts: 0,
+                posted: 0,
+                done: 0,
             }),
             wake: Condvar::new(),
+            answered: Condvar::new(),
+            lockstep,
         });
         let s = shared.clone();
         let thread = std::thread::Builder::new()
@@ -442,9 +511,9 @@ impl AsyncSim {
                 let mut back = Frame::default();
                 let mut foci: Vec<Option<Focus>> = vec![None; regions];
                 loop {
-                    let (dt, obstacle, observations, commands) = {
+                    let (dt, steps, post, obstacle, observations, commands) = {
                         let mut m = s.mail.lock().unwrap();
-                        while m.pending_dt <= 0.0 && m.pending_commands.is_empty() && !m.shutdown {
+                        while m.pending_dt <= 0.0 && m.pending_steps == 0 && m.pending_commands.is_empty() && !m.shutdown {
                             m = s.wake.wait(m).unwrap();
                         }
                         if m.shutdown {
@@ -456,6 +525,8 @@ impl AsyncSim {
                         }
                         (
                             std::mem::take(&mut m.pending_dt),
+                            std::mem::take(&mut m.pending_steps),
+                            m.posted,
                             m.traffic_obstacle.take(),
                             m.traffic_observations.take(),
                             std::mem::take(&mut m.pending_commands),
@@ -484,7 +555,7 @@ impl AsyncSim {
                             }
                         }
                     }
-                    let ran = world.advance(dt);
+                    let ran = if lockstep { world.advance_steps(steps) } else { world.advance(dt) };
                     if ran == 0 && had_commands {
                         // no step this time: the output shows the action now.
                         let t = world.time;
@@ -498,6 +569,11 @@ impl AsyncSim {
                         std::mem::swap(&mut m.middle, &mut back);
                         m.fresh = true;
                     }
+                    if lockstep {
+                        let mut m = s.mail.lock().unwrap();
+                        m.done = post;
+                        s.answered.notify_all();
+                    }
                 }
             })
             .expect("spawn simulation thread");
@@ -509,7 +585,24 @@ impl AsyncSim {
     pub fn push_command(&self, cmd: SimCommand) {
         let mut m = self.shared.mail.lock().unwrap();
         m.pending_commands.push(cmd);
+        if self.shared.lockstep {
+            m.posted += 1;
+        }
         self.shared.wake.notify_one();
+        self.wait_answered(m);
+    }
+
+    /// (lockstep) Hold the caller until the simulation thread has answered every post.
+    fn wait_answered(&self, mut m: std::sync::MutexGuard<'_, Mailbox>) {
+        if !self.shared.lockstep {
+            return;
+        }
+        while m.done < m.posted && !m.shutdown {
+            m = self.shared.answered.wait_timeout(m, std::time::Duration::from_secs(1)).unwrap().0;
+            if self.thread.as_ref().is_none_or(|t| t.is_finished()) {
+                panic!("the simulation thread exited with a lockstep post unanswered");
+            }
+        }
     }
 
     /// Render thread, once per frame: hand over the frame's time and focus inputs.
@@ -534,7 +627,19 @@ impl AsyncSim {
 
     fn post_frame(&self, frame_dt: f64, foci: &[(usize, Focus)], obstacle: Option<(Option<TrafficObstacle>,Option<TrafficObstacle>)>) {
         let mut m = self.shared.mail.lock().unwrap();
-        m.pending_dt += frame_dt;
+        let mut work = false;
+        if self.shared.lockstep {
+            m.step_parts += (frame_dt.max(0.0) / FIXED_STEP_S * LOCKSTEP_PARTS as f64).round() as i64;
+            let whole = m.step_parts / LOCKSTEP_PARTS;
+            if whole > 0 {
+                m.step_parts -= whole * LOCKSTEP_PARTS;
+                m.pending_steps += whole as u32;
+                m.posted += 1;
+                work = true;
+            }
+        } else {
+            m.pending_dt += frame_dt;
+        }
         if obstacle.is_some() {
             m.traffic_obstacle = obstacle;
         }
@@ -544,6 +649,9 @@ impl AsyncSim {
             }
         }
         self.shared.wake.notify_one();
+        if work {
+            self.wait_answered(m);
+        }
     }
 
     /// Render thread: the newest published frame (swapped in if the simulation has finished one).
@@ -567,6 +675,7 @@ impl AsyncSim {
         let mut m = self.shared.mail.lock().unwrap();
         m.shutdown = true;
         self.shared.wake.notify_one();
+        self.shared.answered.notify_all();
     }
 }
 

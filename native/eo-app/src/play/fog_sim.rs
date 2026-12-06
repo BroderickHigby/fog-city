@@ -39,6 +39,13 @@ pub(super) const EVALS: [&str; 13] = ["fog_race", "fog_fare", "fog_ride_along", 
 
 /// A frame is drawn every this many fixed steps (the overlay too).
 const RENDER_EVERY: usize = 3;
+/// (`--traffic-lockstep`) The longest a draw waits for the props to stream in (s).
+const LOCKSTEP_PROPS_WAIT_S: f64 = 30.0;
+/// (`--traffic-lockstep`) A fare's booking is taken this long after it is asked (s; the
+/// dispatch thread answers in tens of ms, so the answer is in by then).
+const LOCKSTEP_DISPATCH_S: f64 = 0.5;
+/// (`--traffic-lockstep`) The traffic runs this long (s) times the restarts so far after a jam's restart.
+const LOCKSTEP_UNJAM_RUN_S: f64 = 5.0;
 const DT: f64 = eo_player::tuning::FIXED_STEP_S;
 
 /// The evals `--segments` asks for (`fog_all`: every one).
@@ -105,6 +112,13 @@ pub(super) fn run_all(sh: &mut Shared, names: &[&'static str]) -> Result<Outcome
         ui.set_screen(eo_ui::Screen::Hud);
         Canvas { tex, srgb, unorm, ui }
     });
+    // (`--traffic-lockstep`; on here unless `--no-traffic-lockstep`) each eval's
+    // traffic, built at its start, steps with the game: the same lines every run.
+    let lockstep = crate::agents::traffic_lockstep_or(true);
+    if let Some(rt) = sh.agents.as_mut() {
+        rt.set_lockstep(lockstep);
+    }
+    println!("fog evals: traffic {}", if lockstep { "in lockstep (--no-traffic-lockstep: threaded)" } else { "threaded (--no-traffic-lockstep)" });
     let mut summary = vec![];
     for &name in names {
         let t = Instant::now();
@@ -187,6 +201,12 @@ struct Sim<'s, 'a> {
     body_visible: bool,
     steps: usize,
     since_render: usize,
+    /// (`--traffic-lockstep`) game time the traffic has not stepped yet (a step
+    /// that did not tick it, as the live race's): the next draw posts it.
+    traffic_due: f64,
+    /// (`--traffic-lockstep`) the run is the same every time: the traffic ticks
+    /// with the game, a fare's booking and the props' parked cars are waited for.
+    lockstep: bool,
     last_sub: Option<wgpu::SubmissionIndex>,
     /// The overlay's texts of the last frame (what the player reads).
     texts: Vec<String>,
@@ -221,7 +241,8 @@ impl<'s, 'a> Sim<'s, 'a> {
         let cam = eo_render::camera::Camera::new(glam::Vec3::ZERO, 0.0, 0.0, aspect);
         // each eval starts with an empty save file of its own
         let _ = std::fs::remove_dir_all(dir.join("profile"));
-        Ok(Sim {
+        let lockstep = crate::agents::traffic_lockstep_or(true);
+        let mut sim = Sim {
             name,
             sh,
             canvas,
@@ -238,6 +259,7 @@ impl<'s, 'a> Sim<'s, 'a> {
             body_visible: true,
             steps: 0,
             since_render: 0,
+            traffic_due: 0.0,
             last_sub: None,
             texts: vec![],
             dir,
@@ -249,7 +271,15 @@ impl<'s, 'a> Sim<'s, 'a> {
             unjam_after: 0.0,
             stalled: 0.0,
             unjams: 0,
-        })
+            lockstep,
+        };
+        if lockstep {
+            // (`--traffic-lockstep`) a fare booked lands on the step it was asked on
+            if let Some(f) = sim.mode::<crate::fares::Fares>() {
+                f.set_wait_for_dispatch(Some(LOCKSTEP_DISPATCH_S));
+            }
+        }
+        Ok(sim)
     }
 
     fn note(&mut self, line: &str) {
@@ -413,6 +443,11 @@ impl<'s, 'a> Sim<'s, 'a> {
         let pos = self.player.position(&self.cw);
         self.cw.pump(pos);
         self.camera();
+        // (`--traffic-lockstep`) the traffic steps with the game, one fixed step a tick.
+        if let Some(rt) = self.sh.agents.as_mut().filter(|rt| rt.in_lockstep()) {
+            let d = self.cam.forward();
+            rt.tick_traffic([pos.x, pos.z, f64::from(d.x.atan2(d.z))], DT);
+        }
         self.steps += 1;
         self.since_render += 1;
         if self.since_render >= RENDER_EVERY {
@@ -458,6 +493,12 @@ impl<'s, 'a> Sim<'s, 'a> {
         if let (Some((ctx, renderer, ..)), Some(rt)) = (self.sh.gpu.as_ref(), self.sh.agents.as_mut()) {
             rt.restart_sim(self.sh.world, focus, self.sh.args.agent_density);
             rt.wait_ready(ctx, renderer, focus, 120.0);
+            if self.lockstep {
+                // (`--traffic-lockstep`) a restart builds the same street every time, and its
+                // loading wait runs no traffic: run it on (longer each restart) with the car
+                // standing, so a second restart does not put the same jam back.
+                rt.tick_traffic(focus, self.unjams as f64 * LOCKSTEP_UNJAM_RUN_S);
+            }
         }
         Ok(())
     }
@@ -482,6 +523,9 @@ impl<'s, 'a> Sim<'s, 'a> {
     fn render(&mut self, shot: Option<&str>) -> Result<()> {
         let dt = self.since_render.max(1) as f64 * DT;
         self.since_render = 0;
+        // (`--traffic-lockstep`) the ticks stepped the traffic already: the draw posts only what they did not.
+        let traffic_dt = std::mem::take(&mut self.traffic_due);
+        let traffic_dt = if self.sh.agents.as_ref().is_some_and(|rt| rt.in_lockstep()) { traffic_dt } else { dt };
         let ov = self.overlay();
         let cam = self.cam;
         let pos = self.player.position(&self.cw);
@@ -499,6 +543,20 @@ impl<'s, 'a> Sim<'s, 'a> {
         models.pump(ctx, renderer, self.sh.world, cam.eye)?;
         if let (Some(p), Some(rt)) = (props.as_mut(), agents.as_mut()) {
             p.pump(ctx, renderer, &mut models.uploads, cam.eye, Some(rt.sim_time), dt);
+            if self.lockstep {
+                // (`--traffic-lockstep`) the props round the camera (their parked cars are
+                // bodies the car can hit) streamed in before the draw, not when a thread is done.
+                let t = Instant::now();
+                while !p.settled() && t.elapsed().as_secs_f64() < LOCKSTEP_PROPS_WAIT_S {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                    models.pump(ctx, renderer, self.sh.world, cam.eye)?;
+                    p.pump(ctx, renderer, &mut models.uploads, cam.eye, Some(rt.sim_time), 0.0);
+                    ctx.queue.submit([]);
+                }
+                if !p.settled() {
+                    let _ = writeln!(self.log, "[{:7.2} s] LOCKSTEP the props did not settle in {LOCKSTEP_PROPS_WAIT_S:.0} s: this run may differ", self.steps as f64 * DT);
+                }
+            }
             p.set_occupied_stalls(rt.occupied_stalls());
             rt.parked = p.parked_agents(rt.lib.as_deref(), cam.eye).to_vec();
         }
@@ -506,7 +564,7 @@ impl<'s, 'a> Sim<'s, 'a> {
             rt.set_player_with_car_access(self.sh.visual, &self.player, &self.cw, self.body_visible, dt, None);
             rt.set_traffic_obstacle(&self.player, &self.cw); // the traffic sees the player's car
             let d = cam.forward();
-            rt.pump(ctx, renderer, [pos.x, pos.z, f64::from(d.x.atan2(d.z))], dt);
+            rt.pump(ctx, renderer, [pos.x, pos.z, f64::from(d.x.atan2(d.z))], traffic_dt);
         }
         renderer.update(&ctx.queue, &cam);
         let mut enc = ctx.device.create_command_encoder(&Default::default());
@@ -2583,6 +2641,7 @@ fn live_step(sim: &mut Sim, input: StepInput) -> Result<()> {
     let pos = sim.player.position(&sim.cw);
     sim.cw.pump(pos);
     sim.camera();
+    sim.traffic_due += DT; // (`--traffic-lockstep`) stepped at the next draw
     sim.steps += 1;
     sim.since_render += 1;
     if sim.since_render >= RENDER_EVERY {

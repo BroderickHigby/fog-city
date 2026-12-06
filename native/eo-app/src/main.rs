@@ -1205,6 +1205,9 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--supermarket" | "--no-supermarket" => a.supermarket = s == "--supermarket",
             // (`--audio-cues`; off by default) the procedural sound cues (audio.rs).
             "--audio-cues" | "--no-audio-cues" => a.audio_cues = s == "--audio-cues",
+            // (`--traffic-lockstep`; on in the headless Fog City evals, off in the game) the
+            // traffic stepped in lockstep with the caller: the same every run (agents.rs).
+            "--traffic-lockstep" | "--no-traffic-lockstep" => agents::set_traffic_lockstep(s == "--traffic-lockstep"),
             // canonical group 22: crowds & pedestrian detail (`--crowd` / `--no-crowd`)
             "--crowd" | "--no-crowd" => {
                 let on = s == "--crowd";
@@ -1406,6 +1409,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --landmark-access    Walkable landmark decks, towers & lifts\n\
   Life & Camera:\n\
     --crowd              Place-and-hour crowds, social groups, crosswalks, shading, capsules & idles\n\
+    --traffic-lockstep   Traffic stepped in lockstep with the caller, the same every run (on in the Fog City evals; --no-traffic-lockstep off)\n\
     --npc-life           Resident NPCs: daily routines, own cars & kerb stalls, chats & conflicts, handheld props, leashed dogs (off in all presets)\n\
     --no-npc-dogs        With --npc-life: the residents' dogs as the old box dog, no leash (the skinned bulldog by default)\n\
     --pigeons            Rock-pigeon flocks at piers, stations, plazas, food streets and park lawns; they flush when you walk up (off in all presets)\n\
