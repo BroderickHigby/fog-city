@@ -1001,6 +1001,7 @@ impl CommuterRoute {
 pub struct SubwayRoster {
     pub center_xz: [f64; 2],
     pub concourse: ConcourseLayout,
+    lift_cores: Vec<LiftCoreMeta>,
     routes: Vec<CommuterRoute>,
 }
 
@@ -2759,7 +2760,7 @@ pub fn build_roster_from_station(
     routes.extend(build_interior_connector_routes(built, &levels, &conveyors, esc_speed, &mut next_slot));
     routes.extend(build_platform_routes(built, &levels, &concourse, &lift_cores, &mut next_slot));
 
-    SubwayRoster { center_xz, concourse, routes }
+    SubwayRoster { center_xz, concourse, lift_cores, routes }
 }
 
 // ---------------------------------------------------------------------------
@@ -3409,13 +3410,23 @@ impl SubwayLife {
     }
 
     /// Beam/soffit ceiling elevation (world metres) above `pos` when inside Embarcadero Station,
-    /// used by the interior third-person camera so the lens never clips ceilings, beams, or
-    /// street stairwell roofs. Returns `None` outdoors or under an open-sky stairwell portal.
+    /// used by the interior third-person camera so the lens never clips ceilings, beams, elevator
+    /// cab roofs, or street stairwell roofs. Returns `None` outdoors or under an open-sky portal.
     pub fn ceiling_y_at(&self, pos: DVec3) -> Option<f64> {
         if !self.is_near([pos.x, pos.z]) {
             return None;
         }
         let c = &self.roster.concourse;
+        // Inside the central glass elevator shaft (`lift_cores`), track the moving cab's roof
+        // (`CAR_HEIGHT_M = 2.35 m`) continuously across Concourse (-1), Muni (-2), and BART (-3)
+        // so level soffit transitions never slam the camera below the rider.
+        if self.roster.lift_cores.iter().any(|core| {
+            pos.y >= core.y0 - 0.5
+                && pos.y <= core.y1
+                && point_in_poly_or_near([pos.x, pos.z], &core.ring, 0.25)
+        }) {
+            return Some((pos.y + eo_landmarks::access::CAR_HEIGHT_M).min(c.ceiling_y));
+        }
         // Street stairwell wells: open sky over the outdoor stair run, covered soffit past `open`.
         if pos.y > c.level_y + 0.25 {
             for w in &self.wells {
@@ -3431,10 +3442,13 @@ impl SubwayLife {
         if pos.y > c.level_y + 4.25 {
             return None;
         }
-        if pos.y >= c.level_y - 0.85 {
+        // Once rising more than 1.20 m above a lower platform (ascending an interior escalator or
+        // stair through the floor opening), the rider is already inside the upper level's volume —
+        // never return the lower platform's soffit (which sits below the rider near the top!).
+        if pos.y > c.muni_y + 1.20 {
             // Dropped coffered concourse ceiling (4.55 m) minus beam depth (0.55 m) = 4.00 m clear under beams.
             Some((c.ceiling_y - 0.55).min(c.level_y + 4.00))
-        } else if pos.y >= c.muni_y - 0.85 {
+        } else if pos.y > c.bart_y + 1.20 {
             // Muni platform (-2): full structural ceiling (~4.38 m under 0.90 m levelSlab) minus 0.55 m beam depth = ~3.83 m soffit.
             Some(c.muni_y + 3.80)
         } else {
@@ -4586,5 +4600,57 @@ mod tests {
         assert!((BENCH_SIT_DOWN_S as f32 - eo_agents::motion::SIT_DOWN_SECONDS).abs() < 1e-4);
         assert!((BENCH_STAND_UP_S as f32 - eo_agents::motion::STAND_UP_SECONDS).abs() < 1e-4);
         assert!((BENCH_SEAT_HEIGHT_M as f32 - eo_agents::pose_edit::BENCH_SEAT_HEIGHT_M).abs() < 1e-4);
+    }
+
+    #[test]
+    fn ceiling_y_at_tracks_lift_core_cab_and_interlevel_escalators_smoothly() {
+        let dims = eo_landmarks::subway::dimensions().expect("dims");
+        let station = eo_landmarks::subway::station(crate::station::STATION).expect("Embarcadero");
+        let built = eo_landmarks::subway_deck::build(station, dims, &|_, _| 0.0).expect("build");
+        let decks = eo_net::game::decks_of(&eo_landmarks::access::AccessSet { decks: vec![built.deck.clone()] });
+        let mut cw = CollisionWorld::new(
+            Arc::new(FlatGround(0.0)),
+            Arc::new(BuildingSet::new(Vec::new(), 0.0).with_decks(decks)),
+            1,
+        );
+        let roster = build_roster_from_station(&built, dims);
+        assert!(!roster.lift_cores.is_empty(), "Embarcadero must record lift_cores on SubwayRoster");
+        let core_ring = roster.lift_cores[0].ring.clone();
+        let core_cx = core_ring.iter().map(|p| p[0]).sum::<f64>() / core_ring.len() as f64;
+        let core_cz = core_ring.iter().map(|p| p[1]).sum::<f64>() / core_ring.len() as f64;
+        let life = SubwayLife::from_parts(roster, Vec::new(), &mut cw);
+        let c = life.concourse();
+
+        // 1. Inside the central lift core shaft: ceiling tracks moving cab roof (CAR_HEIGHT_M = 2.35 m)
+        //    monotonically across the entire BART (-3) -> Muni (-2) -> Concourse (-1) travel span!
+        let mut prev_ceil = f64::NEG_INFINITY;
+        for step in 0..=40 {
+            let y = c.bart_y + (c.level_y - c.bart_y) * (step as f64 / 40.0);
+            let ceil = life
+                .ceiling_y_at(DVec3::new(core_cx, y, core_cz))
+                .expect("lift core must report moving cab ceiling");
+            let expected = (y + eo_landmarks::access::CAR_HEIGHT_M).min(c.ceiling_y);
+            assert!(
+                (ceil - expected).abs() < 1e-6,
+                "lift core at y={y:.2}: expected cab ceiling {expected:.2}, got {ceil:.2}"
+            );
+            assert!(ceil >= prev_ceil - 1e-6, "lift core ceiling dropped unexpectedly: {ceil:.2} < {prev_ceil:.2}");
+            prev_ceil = ceil;
+        }
+
+        // 2. Outside the lift core (interior escalators & stairs between BART -> Muni -> Concourse):
+        //    ceiling_y_at must ALWAYS remain >= 2.5 m above feet (never dipping below feet near upper landings!).
+        let open_xz = [core_cx + 12.0, core_cz];
+        for step in 0..=60 {
+            let y = c.bart_y + (c.level_y - c.bart_y) * (step as f64 / 60.0);
+            let ceil = life
+                .ceiling_y_at(DVec3::new(open_xz[0], y, open_xz[1]))
+                .expect("underground inter-level point must report soffit ceiling");
+            assert!(
+                ceil >= y + 2.50,
+                "inter-level ceiling_y_at({y:.2})={ceil:.2} dipped too close/below feet (headroom {:.2} m)",
+                ceil - y
+            );
+        }
     }
 }

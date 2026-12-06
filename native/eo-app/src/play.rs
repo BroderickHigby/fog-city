@@ -1490,9 +1490,10 @@ pub(crate) fn compute_hud_prompt(
     None
 }
 
-/// The park, furnished rooms, lift cars, and boat decks use the character's eye height.
-/// Underground transit stations default to collision-aware interior third-person (with ceiling
-/// soffit clamping), and `first_person` (toggled via `F5`) switches cleanly to first-person anywhere.
+/// The park, furnished rooms, and boat decks use the character's eye height.
+/// Underground transit stations, elevator cabs, and Bay Market default to
+/// collision-aware interior third-person (with cab/ceiling clamping), and
+/// `first_person` (toggled via `F5`) switches cleanly to first-person anywhere.
 fn player_view(player: &mut Player, cw: &CollisionWorld, world: &World, eye_camera: bool, dt: f64, aspect: f64) -> CameraView {
     player_view_ext(player, cw, world, eye_camera, false, None, dt, aspect)
 }
@@ -1509,11 +1510,14 @@ fn player_view_ext(
 ) -> CameraView {
     let feet = player.character.feet();
     let underground = cw.is_underground(feet.x, feet.z, feet.y);
-    let view = player.camera_with_bounds(cw, dt, aspect, underground, underground.then_some(subway_ceiling_y).flatten());
-    // Forced first-person only in tight spaces where a trailing boom has no room (park, house, lift car, boat);
-    // underground subway concourses & platforms use interior third-person unless the user toggles first-person (F5).
+    let supermarket_ceil = world.supermarket.as_ref().and_then(|sm| sm.contains_feet(feet).then_some(sm.layout.ceiling_y));
+    let interior = underground || supermarket_ceil.is_some();
+    let ceiling_y = underground.then_some(subway_ceiling_y).flatten().or(supermarket_ceil);
+    let view = player.camera_with_bounds(cw, dt, aspect, interior, ceiling_y);
+    // Forced first-person only in tight spaces where a trailing boom has no room (park, house, boat);
+    // underground subway concourses, elevator cabs, and Bay Market use bounded interior third-person
+    // unless the user toggles first-person (F5).
     let forced_eye = world.park.as_ref().is_some_and(|p| p.contains(feet.x, feet.z))
-        || player.lift.is_some()
         || (eye_camera && (world.house.as_ref().is_some_and(|h| h.contains_feet(feet)) || player.aboard_boat(cw).is_some()));
     if player.mode == Mode::OnFoot && (forced_eye || first_person) {
         let crouch_drop = 2. * (eo_player::tuning::capsule::CENTER_FROM_FEET_M - player.character.half_extent_y());
@@ -3056,7 +3060,11 @@ mod window {
                 }
             }
             let mut cam = to_camera(&view, aspect as f32, self.args.far);
-            if self.player.aboard_boat(&self.cw).is_some() {
+            if self.player.aboard_boat(&self.cw).is_some()
+                || self.player.lift.is_some()
+                || self.cw.is_underground(pos.x, pos.z, pos.y)
+                || self.world.supermarket.as_ref().is_some_and(|sm| sm.contains_feet(pos))
+            {
                 cam.near = 0.075;
             }
             if let (Some(ph), true) = (self.photo.as_mut(), photo_on) {
@@ -5971,7 +5979,9 @@ mod play_defaults_tests {
         let y_after = rider.character.feet().y;
         assert!(y_after - y_before > 0.7, "Embarcadero escalator must carry a standing player upward (before={y_before:.2}, after={y_after:.2})");
 
-        // 4. Standing at an Embarcadero elevator stop prompts and rides the elevator to the destination floor.
+        // 4. Standing at an Embarcadero elevator stop prompts and rides the elevator cleanly in bounded 3rd-person.
+        let roster = crate::subway_life::build_roster_from_station(&built, dims);
+        let subway_life = crate::subway_life::SubwayLife::from_parts(roster, Vec::new(), &mut cw);
         let lift = cw.buildings.decks.lifts.first().expect("Embarcadero lift").clone();
         cw.load_blocking(lift.bottom, pworld::LOAD_RADIUS_M);
         let mut lifter = Player::new(lift.bottom + DVec3::Y * 0.05, lift.bottom_yaw);
@@ -5982,14 +5992,97 @@ mod play_defaults_tests {
         lifter.fixed_step(&mut cw, &StepInput { interact: true, ..Default::default() });
         assert!(lifter.lift.is_some(), "pressing E at Embarcadero lift stop must start a lift ride");
         assert!(lifter.lift_car(&cw).is_some(), "active lift ride must publish lift_car pose");
-        for _ in 0..2400 {
+        let mut inside_cab_samples = 0usize;
+        let mut ride_facing: Option<f64> = None;
+        let mut prev_rel_y: Option<f64> = None;
+        for step_i in 0..2400 {
+            let ride_before = lifter.lift;
             lifter.fixed_step(&mut cw, &StepInput::default());
+            let feet = lifter.character.feet();
+            let underground = cw.is_underground(feet.x, feet.z, feet.y);
+            let ceil = subway_life.ceiling_y_at(feet);
+            if let Some((_, car)) = lifter.lift_car(&cw) {
+                let enc = eo_player::camera::CameraEnclosure::lift_car(car);
+                let in_cab = enc.contains_feet(feet);
+                if in_cab {
+                    lifter.yaw += 0.05;
+                    lifter.pitch = 0.65 * (step_i as f64 * 0.03).sin();
+                } else {
+                    lifter.pitch = 0.0;
+                }
+                let view = lifter.camera_with_bounds(&cw, 1.0 / 60.0, 16.0 / 9.0, underground, ceil);
+                if in_cab {
+                    inside_cab_samples += 1;
+                    let local = enc.to_local(view.eye);
+                    let (x_lim, z_back, z_front, y_min, y_max) = enc.inner_bounds();
+                    assert!(
+                        local.x.abs() <= x_lim + 1e-4
+                            && local.y >= y_min - 1e-4 && local.y <= y_max + 1e-4
+                            && local.z >= z_back - 1e-4,
+                        "Embarcadero elevator camera clipped cab side/back/roof at step {step_i}: local={local:?}, limits=(x<=±{x_lim:.3}, y=[{y_min:.3},{y_max:.3}], z>={z_back:.3})"
+                    );
+                    if car.doors < 0.65 {
+                        assert!(
+                            local.z <= z_front + 1e-4,
+                            "Embarcadero elevator camera clipped closed front doors at step {step_i}: local_z={:.3} > {z_front:.3}",
+                            local.z
+                        );
+                    }
+                    if let Some(c) = ceil {
+                        assert!(c > feet.y + 1.8, "lift core ceiling {c:.2} dipped too close to feet {:.2}", feet.y);
+                    }
+                    // After boarding completes until exit starts, facing stays strictly locked even while orbiting camera yaw.
+                    if let Some(r) = ride_before {
+                        let ph = eo_player::lift::phases(&lift);
+                        if r.step >= ph.board && r.step < ph.open2 {
+                            let expected_facing = *ride_facing.get_or_insert(lifter.facing_yaw);
+                            assert!(
+                                (lifter.facing_yaw - expected_facing).abs() < 1e-6,
+                                "Embarcadero lift travel facing drifted at step {}: got {:.4}, expected {:.4}",
+                                r.step,
+                                lifter.facing_yaw,
+                                expected_facing
+                            );
+                            let rel_y = view.eye.y - feet.y;
+                            if let Some(py) = prev_rel_y {
+                                assert!(
+                                    (rel_y - py).abs() < 0.12,
+                                    "Embarcadero lift vertical eye jump at step {}: rel_dy={:.4} m",
+                                    r.step,
+                                    rel_y - py
+                                );
+                            }
+                            prev_rel_y = Some(rel_y);
+                        }
+                    }
+                }
+            } else {
+                prev_rel_y = None;
+            }
             if lifter.lift.is_none() {
                 break;
             }
         }
+        assert!(inside_cab_samples >= 60, "expected >= 60 inside-cab camera samples, got {inside_cab_samples}");
         assert!(lifter.lift.is_none(), "Embarcadero lift ride should complete");
         assert!((lifter.character.feet().y - lift.top.y).abs() < 0.35, "lift should deliver player to top stop y={:.2}, got {:.2}", lift.top.y, lifter.character.feet().y);
+        // After stepping out onto the upper landing, 3rd-person settles smoothly without snapping.
+        lifter.pitch = 0.0;
+        let mut exit_view = lifter.camera_with_bounds(&cw, 1.0 / 60.0, 16.0 / 9.0, cw.is_underground(lifter.character.feet().x, lifter.character.feet().z, lifter.character.feet().y), subway_life.ceiling_y_at(lifter.character.feet()));
+        for _ in 0..90 {
+            let f = lifter.character.feet();
+            exit_view = lifter.camera_with_bounds(&cw, 1.0 / 60.0, 16.0 / 9.0, cw.is_underground(f.x, f.z, f.y), subway_life.ceiling_y_at(f));
+        }
+        assert!(
+            exit_view.body_visible,
+            "Embarcadero landing after lift exit should remain in third-person (feet={:?}, eye={:?}, dist={:.3}, yaw={:.2}, top_yaw={:.2}, underground={})",
+            lifter.character.feet(),
+            exit_view.eye,
+            (exit_view.eye - (lifter.character.feet() + DVec3::Y * eo_player::camera::on_foot::PIVOT_HEIGHT)).length(),
+            lifter.yaw,
+            lift.top_yaw,
+            cw.is_underground(lifter.character.feet().x, lifter.character.feet().z, lifter.character.feet().y)
+        );
     }
 
     #[test]
