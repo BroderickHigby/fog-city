@@ -503,6 +503,30 @@ pub fn car_density_on() -> bool {
     CAR_DENSITY.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// (`--traffic-lockstep` / `--no-traffic-lockstep`) The traffic in lockstep
+/// with the caller (eo-sim `AsyncSim::start_lockstep`): each post runs exactly
+/// the fixed steps its time makes, none dropped, and returns with their frame
+/// published; the feed's build of that frame is waited for too; waits for
+/// loading post no time. Traffic is then the same every run, whatever the
+/// machine's load. 0: not given (the caller's default: on in the headless
+/// Fog City evals, off in the game, which keeps the threaded traffic and its
+/// free frame time); 1: on; 2: off.
+static TRAFFIC_LOCKSTEP: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// `--traffic-lockstep` / `--no-traffic-lockstep`.
+pub fn set_traffic_lockstep(on: bool) {
+    TRAFFIC_LOCKSTEP.store(if on { 1 } else { 2 }, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The lockstep switch as given, or `default` when it was not given.
+pub fn traffic_lockstep_or(default: bool) -> bool {
+    match TRAFFIC_LOCKSTEP.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => true,
+        2 => false,
+        _ => default,
+    }
+}
+
 /// Opt-in living-city traffic incidents (`--traffic-incidents`, OFF by default).
 static TRAFFIC_INCIDENTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Opt-in emergency response dispatch (`--traffic-emergencies`, OFF by default).
@@ -866,6 +890,8 @@ pub struct AgentRuntime {
     pub lib_ready_ms: Option<f64>,
     pub errors: Vec<String>,
     pub sim_time: f64,
+    /// (`--traffic-lockstep`) the next simulation built runs in lockstep (see `TRAFFIC_LOCKSTEP`).
+    lockstep: bool,
     /// the frame to draw this frame, posted by the online client (`--connect`) instead of a local simulation.
     pub remote: Option<eo_sim::world::Frame>,
     pub remote_traffic: eo_agents::feed::TrafficPoses,
@@ -1167,6 +1193,7 @@ impl AgentRuntime {
             lib_ready_ms: None,
             errors: vec![],
             sim_time: 0.0,
+            lockstep: traffic_lockstep_or(false),
             remote: None,  // net
             remote_mode,
             hide_people: false, // people
@@ -1477,11 +1504,38 @@ impl AgentRuntime {
         lib_dead || sim_dead || self.feed_failed
     }
 
+    /// (`--traffic-lockstep`) Run the simulation for the next simulation built (`restart_sim`) in lockstep.
+    pub fn set_lockstep(&mut self, on: bool) {
+        self.lockstep = on;
+    }
+
+    /// (`--traffic-lockstep`) One tick of the caller's clock: the traffic steps
+    /// `dt` (whole fixed steps; a part step waits for the next tick) round
+    /// `focus` with the player as it was last set, and is back when the call
+    /// returns. The caller then pumps with no time (the frame is already in).
+    /// Does nothing when the simulation is not in lockstep.
+    pub fn tick_traffic(&mut self, focus: [f64; 3], dt: f64) {
+        let Some(sim) = self.sim.as_mut().filter(|s| s.lockstep() && self.opts.on) else { return };
+        if let Some(obs) = self.traffic_observations.take() {
+            sim.set_traffic_observations(obs);
+        }
+        sim.post_local(dt, &[(0, Focus { x: focus[0], z: focus[1], yaw: focus[2] })], self.traffic_obstacle, self.on_foot_player);
+        self.sim_time = sim.latest().time;
+    }
+
+    /// Whether the simulation running now is in lockstep.
+    pub fn in_lockstep(&self) -> bool {
+        self.sim.as_ref().is_some_and(|s| s.lockstep())
+    }
+
     /// Wait (pumping) until ready, startup fails terminally, or `timeout_s`.
     pub fn wait_ready(&mut self, ctx: &GpuContext, renderer: &Renderer, focus: [f64; 3], timeout_s: f64) -> bool {
         let t = Instant::now();
+        // (`--traffic-lockstep`) the wait posts no time: the traffic does not move
+        // by how long the loading took.
+        let dt = if self.lockstep { 0.0 } else { 1.0 / 60.0 };
         while !self.ready() && !self.startup_failed() && t.elapsed().as_secs_f64() < timeout_s {
-            self.pump(ctx, renderer, focus, 1.0 / 60.0);
+            self.pump(ctx, renderer, focus, dt);
             if self.startup_failed() {
                 break;
             }
@@ -1919,7 +1973,7 @@ impl AgentRuntime {
                             if self.opts.crowd {
                                 self.source = Some(src.clone()); // `--crowd`: a cut builds from it
                             }
-                            self.sim = Some(start_async(w, src, self.life_shared.clone(), self.opts.npc.vehicles));
+                            self.sim = Some(start_async(w, src, self.life_shared.clone(), self.opts.npc.vehicles, self.lockstep));
                             self.sim_ready_ms = Some(self.started.elapsed().as_secs_f64() * 1e3);
                         }
                         Err(e) => {
@@ -1941,7 +1995,14 @@ impl AgentRuntime {
             // a remote runtime starts its feed without a local simulation
             if let Some(lib) = &self.lib {
                 match self.make_feeder(lib.clone()) {
-                    Ok(f) => self.feed = Some(FeedThread::start(f)),
+                    Ok(f) => {
+                        self.feed = Some(FeedThread::start(f));
+                        if self.lockstep {
+                            // (`--traffic-lockstep`) the frame the simulation holds goes to the new
+                            // feed now: no step comes while the wait posts no time.
+                            self.last_steps = u64::MAX;
+                        }
+                    }
                     Err(e) => {
                         let msg = format!("agent feed failed: {e:#}");
                         eprintln!("agents: {msg}");
@@ -2006,6 +2067,9 @@ impl AgentRuntime {
                     let seq = feed.post_visible_with_context(fr.clone(), self.physical_traffic.clone(), self.driver_eye.filter(|_| self.opts.occupants), feed_ctx());
                     if self.cut_post == Some(0) {
                         self.cut_post = Some(seq); // `--crowd`: the cut's first frame
+                    }
+                    if self.lockstep {
+                        feed.wait_built(seq); // (`--traffic-lockstep`) this frame's build, taken below
                     }
                 }
             }
@@ -2162,13 +2226,15 @@ impl AgentRuntime {
             (a[0] - b[0]).hypot(a[1] - b[1]) > CUT_JUMP_M || dh.min(24.0 - dh) > CUT_HOUR_H
         };
         if let Some((rx, at, h)) = &self.cut_rx {
-            match rx.try_recv() {
+            // (`--traffic-lockstep`) the cut swaps in when it is built, not when the thread is done.
+            let got = if self.lockstep { rx.recv().map_err(|_| std::sync::mpsc::TryRecvError::Disconnected) } else { rx.try_recv() };
+            match got {
                 Ok(Ok(w)) => {
                     let stale = jumped(at, *h, &focus, hour);
                     self.cut_rx = None;
                     if !stale {
                         if let Some(src) = self.source.clone() {
-                            self.sim = Some(start_async(w, src, self.life_shared.clone(), self.opts.npc.vehicles));
+                            self.sim = Some(start_async(w, src, self.life_shared.clone(), self.opts.npc.vehicles, self.lockstep));
                             self.last_steps = 0;
                             self.cut_post = Some(0); // the next post is the cut's first frame
                             self.cuts += 1;
@@ -2623,7 +2689,7 @@ fn build_sim_with(source: &eo_sim::native::NativeSource, focus: [f64; 3], densit
 /// The simulation on its own thread, streaming the network round its focus;
 /// (`--npc-life`) handing the residents the rain, the player's feet and, with
 /// their cars (`ingest_props_stalls`), the props' kerb stalls as the focus moves.
-fn start_async(w: SimWorld, src: Arc<eo_sim::native::NativeSource>, life_shared: Arc<LifeShared>, ingest_props_stalls: bool) -> AsyncSim {
+fn start_async(w: SimWorld, src: Arc<eo_sim::native::NativeSource>, life_shared: Arc<LifeShared>, ingest_props_stalls: bool, lockstep: bool) -> AsyncSim {
     let mut last = [f64::NAN; 2];
     let life_on = w.regions.first().is_some_and(|r| r.life.is_some());
     let mut last_stalls = w
@@ -2631,7 +2697,7 @@ fn start_async(w: SimWorld, src: Arc<eo_sim::native::NativeSource>, life_shared:
         .first()
         .filter(|r| r.life.as_ref().is_some_and(|l| l.stalls.has_ingested_stalls()))
         .map_or([f64::NAN; 2], |r| [r.focus.x, r.focus.z]);
-    AsyncSim::start_with(w, move |w| {
+    let hook = move |w: &mut SimWorld| {
         let f = w.regions.first().map(|r| [r.focus.x, r.focus.z]).unwrap_or([0.0; 2]);
         if !((f[0] - last[0]).hypot(f[1] - last[1]) < RESTREAM_M) {
             last = f;
@@ -2654,7 +2720,8 @@ fn start_async(w: SimWorld, src: Arc<eo_sim::native::NativeSource>, life_shared:
                 }
             }
         }
-    })
+    };
+    if lockstep { AsyncSim::start_lockstep(w, hook) } else { AsyncSim::start_with(w, hook) }
 }
 
 /// The player's drawn state between frames: the walk phase (`advanceGaitPhase`;
