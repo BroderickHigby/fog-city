@@ -1255,7 +1255,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-lidar-trees" => {} // read by props/lidar_trees.rs (the hill parks' trees from the lidar, not the greens' lattice)
             "--no-tree-variety" => {} // read by props/lidar_trees.rs (the lidar trees' species by height and crown alone, not each park's own mix)
             "--no-hill-outcrops" => {} // read by eo-landmarks (rocks/hills.rs: the hills' scanned rock faces, stones and cliffs)
-            "--no-dolores-park" | "--no-dolores-landmarks" | "--no-dolores-foliage" | "--no-lawn-blades" | "--no-dolores-life" | "--dolores-optics" | "--no-dolores-optics" => {} // read by their crates (Mission Dolores Park 1:1)
+            "--no-dolores-park" | "--no-marina-green" | "--no-dolores-landmarks" | "--no-dolores-foliage" | "--no-lawn-blades" | "--no-dolores-life" | "--dolores-optics" | "--no-dolores-optics" => {} // read by their crates (Mission Dolores Park 1:1)
             "--no-deck-ground" => {} // read by eo-data (decks.rs: the roof decks the survey keeps as ground, Moscone South's, down to the streets' grade)
             "--no-real-stature" => {} // read by eo-data (stature.rs: the drawn adults at their authored size)
             "--no-city-relief" => {} // read by eo-render (terrain_detail.rs `cooked`: the hill builder's 2 m relief over the city's hills)
@@ -2687,6 +2687,9 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
             };
             let _ = set.add_dolores_park(&drawn_ground);
             let _ = set.add_dolores_life(&drawn_ground);
+            if let Some(t) = set.add_marina_green(&drawn_ground, &|x, z| elevation.sample(x, z)) {
+                eprintln!("[marina-green] {t} triangles");
+            }
         }
         let base = authored.groups.len() as u32 + kit_set.as_ref().map(|k| k.groups.len() as u32).unwrap_or(0) + street_parts.as_ref().map(|p| p.0.groups.len() as u32).unwrap_or(0);
         if keep_footways || args.agents {
@@ -3010,6 +3013,8 @@ fn main() -> Result<()> {
     eo_street::options::set_lot_surface(last_switch("lot-surface").unwrap_or(false));
     eo_street::options::set_lot_oil(last_switch("lot-oil").unwrap_or(true));
     eo_props::lots::set_lot_cars(last_switch("lot-cars").unwrap_or(false));
+    // Marina Green's car park drawn with its stalls and cars (marina_green.rs; `--no-marina-green` leaves it as before)
+    eo_street::options::set_hero_lots(if eo_landmarks::marina_green::enabled() { vec![eo_landmarks::marina_green::LOT_OSM.to_string()] } else { vec![] });
     eo_kit::garages::set_enabled(last_switch("garage-structures").unwrap_or(false));
     eo_render::kit::set_garage_excavation(last_switch("garage-excavation").unwrap_or(true));
     eo_kit::garages::set_lights(last_switch("garage-lights").unwrap_or(false));

@@ -851,7 +851,7 @@ impl Flags {
                 s if eo_landmarks::suspension::SWITCHES.contains(&s) => {} // eo_landmarks::suspension::features
                 s if eo_render::cc0::SET_A_FLAGS.contains(&s) => {} // the CC0 set A uses (models.rs, eo-landmarks rocks::scan)
                 "--no-external" => {} // main's `external_flag`
-                "--no-dolores-park" | "--no-dolores-landmarks" | "--no-dolores-foliage" | "--no-lawn-blades" | "--no-dolores-life" | "--dolores-optics" | "--no-dolores-optics" => {} // Mission Dolores Park 1:1
+                "--no-dolores-park" | "--no-marina-green" | "--no-dolores-landmarks" | "--no-dolores-foliage" | "--no-lawn-blades" | "--no-dolores-life" | "--dolores-optics" | "--no-dolores-optics" => {} // Mission Dolores Park 1:1
                 "--lounge" | "--no-lounge" => args.lounge_motions = s == "--lounge",
                 flag if crate::kit_look_switch(flag) => {} // `--stucco-variety`, `--wall-palette-v2`
                 "--cc0-4k" | "--no-cc0-4k" => {} // main's `cc0_res_flags`

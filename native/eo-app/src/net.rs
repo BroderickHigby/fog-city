@@ -417,7 +417,7 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--low-camera" | "--default-camera" => {}
             s if eo_landmarks::suspension::SWITCHES.contains(&s) => {} // eo_landmarks::suspension::features
             "--no-external" => {} // main's `external_flag`
-            "--no-dolores-park" | "--no-dolores-landmarks" | "--no-dolores-foliage" | "--no-lawn-blades" | "--no-dolores-life" | "--dolores-optics" | "--no-dolores-optics" => {} // Mission Dolores Park 1:1
+            "--no-dolores-park" | "--no-marina-green" | "--no-dolores-landmarks" | "--no-dolores-foliage" | "--no-lawn-blades" | "--no-dolores-life" | "--dolores-optics" | "--no-dolores-optics" => {} // Mission Dolores Park 1:1
             "--cc0-4k" | "--no-cc0-4k" => {} // main's `cc0_res_flags`
             "--cc0-res" => {
                 val()?;
