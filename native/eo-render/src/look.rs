@@ -2548,16 +2548,23 @@ fn night_gain(on: bool, f: &LookFrame) -> f32 {
 /// at the edge of what Apple's compiler takes (the props' cut-out) compiles as
 /// before, and with a bit in it holds its code alone, not the code it replaces.
 pub fn sf_select(src: &str) -> String {
-    sf_select_with_mask(src, true, true, true)
+    sf_select_full(src, true, true, true, true, false)
 }
 
 fn sf_select_with(src: &str, weather_fx_floor: bool, aaa_buildings: bool) -> String {
-    sf_select_with_mask(src, weather_fx_floor, aaa_buildings, true)
+    sf_select_full(src, weather_fx_floor, aaa_buildings, true, weather_fx_floor, false)
 }
 
-fn sf_select_with_mask(src: &str, weather_fx_floor: bool, aaa_buildings: bool, park_aaa_mask: bool) -> String {
+fn sf_select_full(
+    src: &str,
+    weather_fx_floor: bool,
+    aaa_buildings: bool,
+    park_aaa_mask: bool,
+    interior_volumes: bool,
+    tag_iv_for_props: bool,
+) -> String {
     let f = shader_features();
-    let on = |name: &str| match name {
+    let on = |name: &str, iv_on: bool| match name {
         "FOLIAGE" => f.nature & NATURE_FOLIAGE != 0,
         "LOD_FADE" => f.nature & NATURE_LOD_FADE != 0,
         "TURF" => f.nature & NATURE_TURF != 0,
@@ -2662,35 +2669,69 @@ fn sf_select_with_mask(src: &str, weather_fx_floor: bool, aaa_buildings: bool, p
         // (`--rt-contact`) the contact-true primary RT sun shadow's refinements (rt_shadow.wgsl)
         "RT_CONTACT" => f.rt_contact,
         // (`--interior-volumes`) multi-volume interior lighting: `INTERIOR_VOLUMES` in city near/blend/probe
-        // pipelines (excluded from props, agents, far layer), `INTERIOR_VOLUMES_ALL` in compute & RT passes.
-        "INTERIOR_VOLUMES" => f.interior_volumes_active() && weather_fx_floor,
+        // and agent pipelines (excluded from props and far layer), `INTERIOR_VOLUMES_AGENTS` in `agents_draw.wgsl`
+        // (matching `agents_city_source`, which clears `station`/`supermarket`/`interior_pbr`), and
+        // `INTERIOR_VOLUMES_ALL` in compute & RT passes.
+        "INTERIOR_VOLUMES" => f.interior_volumes_active() && iv_on,
+        "INTERIOR_VOLUMES_AGENTS" => f.interior_volumes,
         "INTERIOR_VOLUMES_ALL" => f.interior_volumes_active(),
         _ => false,
     };
     // `A|B`: either bit in (code two features share); `A&B`: both (code that joins them);
     // `!A`: the bit out (`A&!B`: code of A's that B replaces).
-    let term = |t: &str| t.strip_prefix('!').map_or_else(|| on(t), |n| !on(n));
-    let any_on = |names: &str| names.split('|').any(|n| n.split('&').all(term));
+    let any_on = |names: &str, iv_on: bool| {
+        names.split('|').any(|n| {
+            n.split('&').all(|t| t.strip_prefix('!').map_or_else(|| on(t, iv_on), |u| !on(u, iv_on)))
+        })
+    };
+    let tag_iv = tag_iv_for_props && f.interior_volumes_active();
     let mut out = String::with_capacity(src.len());
     let mut keep = true;
+    let mut keep_no_iv = true;
+    let mut in_iv_drop = false;
     for line in src.split_inclusive('\n') {
         if let Some(rest) = line.trim().strip_prefix("// sf:") {
             if rest == "end" {
                 keep = true;
+                keep_no_iv = true;
                 continue;
             }
             if let Some(names) = rest.strip_suffix('+') {
-                keep = any_on(names);
+                keep = any_on(names, interior_volumes);
+                keep_no_iv = if tag_iv { any_on(names, false) } else { keep };
                 continue;
             }
             if let Some(names) = rest.strip_suffix('-') {
-                keep = !any_on(names);
+                keep = !any_on(names, interior_volumes);
+                keep_no_iv = if tag_iv { !any_on(names, false) } else { keep };
                 continue;
             }
         }
-        if keep {
+        if tag_iv {
+            if keep && !keep_no_iv {
+                if !in_iv_drop {
+                    out.push_str("// iv:drop+\n");
+                    in_iv_drop = true;
+                }
+                out.push_str(line);
+            } else {
+                if in_iv_drop {
+                    out.push_str("// iv:end\n");
+                    in_iv_drop = false;
+                }
+                if keep {
+                    out.push_str(line);
+                } else if keep_no_iv {
+                    out.push_str("// iv:alt:");
+                    out.push_str(line);
+                }
+            }
+        } else if keep {
             out.push_str(line);
         }
+    }
+    if in_iv_drop {
+        out.push_str("// iv:end\n");
     }
     out
 }
@@ -3328,6 +3369,31 @@ pub fn city_shader_source_variant(ambient: crate::ambient::ShaderLevels, shadow:
 /// the city overview's early draw took about 1 ms more by day, when no light
 /// runs; with it in the props' alone, nothing measurable).
 pub fn props_city_source(src: String) -> String {
+    let src = if src.contains("// iv:") {
+        let mut stripped = String::with_capacity(src.len());
+        let mut drop = false;
+        for line in src.split_inclusive('\n') {
+            if line == "// iv:drop+\n" {
+                drop = true;
+                continue;
+            }
+            if line == "// iv:end\n" {
+                drop = false;
+                continue;
+            }
+            if drop {
+                continue;
+            }
+            if let Some(alt) = line.strip_prefix("// iv:alt:") {
+                stripped.push_str(alt);
+            } else {
+                stripped.push_str(line);
+            }
+        }
+        stripped
+    } else {
+        src
+    };
     let s = src
         .replace("const SKY_LEAF_ON: bool = false;", "const SKY_LEAF_ON: bool = true;")
         .replace("const LK_GLASS_COAT: bool = true;", "const LK_GLASS_COAT: bool = false;");
@@ -3651,8 +3717,18 @@ fn city_shader_source_variant_ex(ambient: crate::ambient::ShaderLevels, shadow: 
     // The far layer (`ShadowLevels::Far`: hlod-draw, hlod-trees, hlod-lights) lies past
     // street-level puddle/rain-ring range and stands at Apple's shader compiler's limit.
     // `single_probe` is true for city & far-layer building shaders and false for props/agents,
-    // keeping `AAA_BUILDINGS` compiled out of `prop-cutout` and `agents`.
-    let mut s = sf_select_with_mask(&city_shader_parts_ex(ambient, shadow, single_probe, house_varyings, streetscape_varyings), single_probe && shadow != ShadowLevels::Far, single_probe, park_aaa_mask); // the natural-detail, weather-fx and building blocks (`// sf:`) of the features compiled in
+    // keeping `AAA_BUILDINGS` compiled out of `prop-cutout` and `agents` while keeping
+    // `INTERIOR_VOLUMES` active for agents (`props_city_source` strips the tagged IV blocks).
+    let weather_fx_floor = single_probe && shadow != ShadowLevels::Far;
+    let interior_volumes = shadow != ShadowLevels::Far;
+    let mut s = sf_select_full(
+        &city_shader_parts_ex(ambient, shadow, single_probe, house_varyings, streetscape_varyings),
+        weather_fx_floor,
+        single_probe,
+        park_aaa_mask,
+        interior_volumes,
+        !single_probe && interior_volumes,
+    ); // the natural-detail, weather-fx and building blocks (`// sf:`) of the features compiled in
     if ambient == crate::ambient::ShaderLevels::Plane {
         // (`--occluder-light`) the plane-only pipelines (the far layer, the props) keep the
         // stand-in for the blocked sky: on Apple's GPU `hlod-draw` failed to build with the
@@ -3708,7 +3784,6 @@ fn city_shader_source_variant_ex(ambient: crate::ambient::ShaderLevels, shadow: 
                 "SF_DOF",
                 "SF_MOTION_BLUR",
                 "SF_BLOOM_KARIS",
-                "SF_INTERIOR_VOLUMES",
             ],
         );
     }
@@ -7473,5 +7548,347 @@ mod rt_shadows_tests {
         }
         assert_eq!(REFRESH_MASKS_STABLE.iter().filter(|&&m| m & 0b010 != 0).count(), 1, "cascade 1 refreshes once per 4 frames");
         assert_eq!(REFRESH_MASKS_STABLE.iter().filter(|&&m| m & 0b100 != 0).count(), 1, "cascade 2 refreshes once per 4 frames");
+    }
+}
+
+#[cfg(test)]
+mod agent_interior_volume_tests {
+    //! (Phase 2A) Unified `InteriorVolume` + clustered local-light shading for standard agents,
+    //! remote multiplayer contact patches (`ag_contact`), and LOD0 hero characters
+    //! (`people_hero_common.wgsl` + `people_strands`): validates Naga WGSL composition across
+    //! `--interior-volumes`, `--no-interior-volumes`, station kill-switch parity, and heavy
+    //! `--play` combos while keeping `props` and `far` stripped cleanly.
+    use super::*;
+    use wgpu::naga;
+
+    fn validate(label: &str, src: &str) {
+        let m = naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+            .validate(&m)
+            .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+    }
+
+    fn compose_agents(ambient: crate::ambient::ShaderLevels, shadows: ShadowLevels) -> String {
+        format!(
+            "{}\n{}\n{}\n{}\n{}\n{}\n{}",
+            city_shader_source_variant_probes(ambient, shadows, false),
+            "const SF_PEOPLE_SHADING: bool = true;\nconst SF_PEOPLE_BOUNCE: bool = true;\nconst SF_PEOPLE_LAMPS: bool = true;",
+            crate::agents::car_wgsl(),
+            include_str!("agents_types.wgsl"),
+            include_str!("agents_common.wgsl"),
+            sf_select(include_str!("agents_draw.wgsl")),
+            sf_select(include_str!("sky_velocity.wgsl")),
+        )
+    }
+
+    #[test]
+    fn agents_and_heroes_compose_valid_interior_volume_shaders_and_preserve_kill_switch() {
+        let cases = [
+            ("default-off", ShaderFeatures::ALL, false),
+            ("none-off", ShaderFeatures::NONE, false),
+            // Kill-switch parity: `--subway --subway-art --no-interior-volumes` (`station=true, interior_volumes=false`).
+            ("station-kill-switch", ShaderFeatures { station: true, interior_volumes: false, player_contact: true, ..ShaderFeatures::ALL }, false),
+            ("medium-iv", ShaderFeatures { interior_volumes: true, player_contact: true, ..ShaderFeatures::NONE }, true),
+            (
+                "station-iv",
+                ShaderFeatures {
+                    interior_volumes: true,
+                    station: true,
+                    escalators: true,
+                    landmark_access: true,
+                    player_contact: true,
+                    aaa_buildings: AAA_ALL,
+                    ..ShaderFeatures::ALL
+                },
+                true,
+            ),
+            (
+                "heavy-play-iv",
+                ShaderFeatures {
+                    interior_volumes: true,
+                    station: true,
+                    supermarket: true,
+                    interior_pbr: true,
+                    landmark_access: true,
+                    player_contact: true,
+                    car_materials: true,
+                    car_reflections: true,
+                    car_lamps: true,
+                    car_finish: true,
+                    car_signals: true,
+                    structures: true,
+                    tunnels: true,
+                    cinematic: true,
+                    aaa_buildings: AAA_ALL,
+                    ..ShaderFeatures::ALL
+                },
+                true,
+            ),
+        ];
+
+        for (name, f, expect_ag_iv) in cases {
+            with_shader_features(f, || {
+                // Mirror `agents_city_source`'s feature stripping (which clears `station`/`supermarket`/`interior_pbr`).
+                let mut ag_f = f;
+                ag_f.station = false;
+                ag_f.supermarket = false;
+                ag_f.interior_pbr = false;
+                let ag_city = with_shader_features(ag_f, || city_shader_source_variant_probes(crate::ambient::ShaderLevels::Full, ShadowLevels::Full, false));
+                let ag_full = format!(
+                    "{ag_city}\nconst SF_PEOPLE_SHADING: bool = true;\nconst SF_PEOPLE_BOUNCE: bool = true;\nconst SF_PEOPLE_LAMPS: bool = true;\n{}\n{}\n{}\n{}\n{}",
+                    crate::agents::car_wgsl(),
+                    include_str!("agents_types.wgsl"),
+                    include_str!("agents_common.wgsl"),
+                    sf_select(include_str!("agents_draw.wgsl")),
+                    sf_select(include_str!("sky_velocity.wgsl")),
+                );
+                validate(&format!("{name}/agent-opaque"), &ag_full);
+                assert!(!ag_full.contains("// sf:"), "{name}/agent-opaque: leftover sf directive");
+                assert_eq!(ag_full.contains("const SF_INTERIOR_VOLUMES: bool = true;"), expect_ag_iv, "{name}: SF_INTERIOR_VOLUMES");
+                assert_eq!(ag_full.contains("fn iv_eval("), expect_ag_iv, "{name}: iv_eval");
+                assert_eq!(ag_full.contains("let iv_pl = iv_eval(world);"), expect_ag_iv, "{name}: pl_person iv_eval");
+                assert_eq!(ag_full.contains("let iv_c = iv_eval(in.world);"), expect_ag_iv, "{name}: ag_contact iv_eval");
+                assert!(ag_full.contains("if (!ag_iv_active() && SF_LANDMARK_ACCESS && is_person_model)"), "{name}: Embarcadero AABB gated on !ag_iv_active()");
+                assert!(ag_full.contains("mix(0.58, 1.0, smoothstep(0.0, 0.22, h_foot))"), "{name}: universal foot_ao");
+
+                // Also validate Plane/Near agent variant (used under heavy car_finish + car_signals + tunnels).
+                let ag_plane = compose_agents(crate::ambient::ShaderLevels::Plane, ShadowLevels::Near);
+                validate(&format!("{name}/agent-plane-near"), &ag_plane);
+
+                // Props and far layer must remain completely free of InteriorVolume code.
+                let props = props_city_source(city_shader_source_variant_probes(crate::ambient::ShaderLevels::Plane, ShadowLevels::Near, false));
+                validate(&format!("{name}/props"), &props);
+                assert!(!props.contains("fn iv_eval"), "{name}/props must strip iv_eval");
+                assert!(!props.contains("fn pg_box_parallax"), "{name}/props must strip pg_box_parallax");
+                assert!(!props.contains("// iv:"), "{name}/props must strip internal iv markers");
+                assert!(props.contains("const SF_INTERIOR_VOLUMES: bool = false;"), "{name}/props must fold SF_INTERIOR_VOLUMES false");
+
+                // Hero shaders (skin, eye, hair, fur, strands) validate with and without InteriorVolumes.
+                let hero_srcs = crate::people_hero::hero_shader_sources(crate::people_hero::HeroPeopleFeatures::ALL, false);
+                for (hlabel, hsrc) in [
+                    ("hero-skin", &hero_srcs.skin),
+                    ("hero-eye", &hero_srcs.eye),
+                    ("hero-hair", &hero_srcs.hair),
+                    ("hero-fur", &hero_srcs.fur),
+                ] {
+                    validate(&format!("{name}/{hlabel}"), hsrc);
+                    assert!(hsrc.contains("@group(1) @binding(25) var<storage, read> lx_interiors"), "{name}/{hlabel}: lx_interiors binding");
+                    assert!(hsrc.contains("fn iv_eval("), "{name}/{hlabel}: iv_eval");
+                    assert!(hsrc.contains("fn hero_pg_sample_interior("), "{name}/{hlabel}: hero_pg_sample_interior");
+                    assert!(hsrc.contains("IV_DEPTH_HAZE"), "{name}/{hlabel}: IV_DEPTH_HAZE");
+                    assert_eq!(hsrc.contains("const SF_INTERIOR_VOLUMES: bool = true;"), f.interior_volumes_active(), "{name}/{hlabel}: SF_INTERIOR_VOLUMES");
+                }
+                let strands = crate::people_strands::draw_shader_source(crate::people_hero::HeroPeopleFeatures::ALL, false);
+                validate(&format!("{name}/hero-strands"), &strands);
+                assert!(strands.contains("fn iv_eval("), "{name}/hero-strands: iv_eval");
+            });
+        }
+    }
+
+    #[test]
+    fn metal_compiles_agents_and_heroes_with_interior_volumes() {
+        use crate::{GpuContext, GpuOptions, Renderer, Targets};
+        use crate::camera::Camera;
+        use crate::interior_volumes::{IV_DEPTH_HAZE, IV_MICRO_AO, IV_PARALLAX_PROBE, IV_SEAL_SKY, IV_SEAL_SUN, IV_TUBE_SPEC, InteriorVolume};
+        use crate::people_hero::{HeroPeopleFeatures, with_hero_features};
+        use crate::scene::{GpuObject, ObjectKind, Vertex};
+
+        let opts = GpuOptions::default();
+        let Ok(ctx) = GpuContext::new(GpuContext::create_instance(&opts), None, opts) else {
+            return;
+        };
+
+        let mut lib = eo_agents::library::Library::default();
+        let mut atlas = eo_agents::people::Atlas { res: 4, ..Default::default() };
+        for k in 0..3 {
+            let px = match k {
+                0 => [205u8, 152, 126, 255],
+                1 => [128u8, 128, 255, 255],
+                _ => [255u8, 128, 0, 255],
+            };
+            atlas.maps[k] = px.repeat(16);
+        }
+        lib.atlases.push(atlas);
+        lib.meta.atlas_res = 4;
+        lib.meta.clip_frames = [1, 1, 1, 1];
+        lib.meta.clip_base = [0, 1, 2, 3];
+        lib.materials.push(eo_agents::AgentMaterial {
+            base: [0.2, 0.3, 0.7, 1.0],
+            params: [0.25, 0.4, 1.0, 0.0],
+            flags: eo_agents::M_PAINT,
+            ..Default::default()
+        });
+        lib.materials.push(eo_agents::AgentMaterial {
+            base: [0.78, 0.56, 0.46, 1.0],
+            params: [0.50, 0.0, 1.0, 0.0],
+            layer: 0,
+            flags: eo_agents::M_ATLAS,
+            ..Default::default()
+        });
+        for _ in 0..8 {
+            lib.bones.push([1.0, 0.0, 0.0, 0.0]);
+            lib.bones.push([0.0, 1.0, 0.0, 0.0]);
+            lib.bones.push([0.0, 0.0, 1.0, 0.0]);
+        }
+        for (model_class, mat_id) in [(eo_agents::CLASS_VEHICLE, 0u32), (eo_agents::CLASS_PERSON, 1u32)] {
+            let base = lib.vertices.len() as i32;
+            let first = lib.indices.len() as u32;
+            for p in [[-0.4, 0.0, 0.0], [0.4, 0.0, 0.0], [0.4, 1.7, 0.0], [-0.4, 1.7, 0.0]] {
+                lib.vertices.push(eo_agents::AgentVertex {
+                    pos: p,
+                    normal: [0, 0, 127, 0],
+                    uv: [0, 0],
+                    joints: [0; 4],
+                    weights: [255, 0, 0, 0],
+                    tag: mat_id | (1u32 << crate::people_hero::HERO_ROLE_SHIFT),
+                });
+            }
+            lib.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
+            let mi = lib.meshes.len() as u32;
+            lib.meshes.push(eo_agents::GpuMesh {
+                first_index: first,
+                index_count: 6,
+                glass_first: lib.indices.len() as u32,
+                glass_count: 0,
+                base_vertex: base,
+                pad: [0, 0, 0],
+            });
+            lib.models.push(eo_agents::GpuModel {
+                meshes: [mi, mi, mi, mi],
+                center: [0.0, 0.85, 0.0],
+                radius: 1.2,
+                class: model_class,
+                joints: 1,
+                ..Default::default()
+            });
+        }
+
+        let floor_scene = || {
+            let (mut v, mut i, mut o) = (vec![], vec![], vec![]);
+            for k in 0..8 {
+                let p = [if k & 1 != 0 { 20.0 } else { -20.0 }, if k & 2 != 0 { 0.0 } else { -1.0 }, if k & 4 != 0 { 20.0 } else { -20.0 }];
+                v.push(Vertex { pos: p, normal: 0, color: 0xff80_8080 });
+            }
+            for f in [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]] {
+                i.extend_from_slice(&[f[0], f[1], f[2], f[0], f[2], f[3]]);
+            }
+            o.push(GpuObject::new(ObjectKind::Terrain, [-20.0, -1.0, -20.0], [20.0, 0.0, 20.0], 0, 36, 0));
+            (v, i, o)
+        };
+
+        let iv = InteriorVolume::from_basis(
+            [-15.0, -15.0],
+            [1.0, 0.0],
+            [0.0, 1.0],
+            [30.0, 30.0],
+            -1.0,
+            6.0,
+            IV_SEAL_SUN | IV_SEAL_SKY | IV_DEPTH_HAZE | IV_MICRO_AO | IV_PARALLAX_PROBE | IV_TUBE_SPEC,
+        )
+        .unwrap()
+        .with_ambient_floor([0.98, 0.96, 0.92], 0.14)
+        .with_haze([0.10, 0.11, 0.12], 0.004);
+
+        let combos = [
+            (
+                "unsplit-medium-subway-iv",
+                ShaderFeatures {
+                    interior_volumes: true,
+                    station: true,
+                    landmark_access: true,
+                    player_contact: true,
+                    ..ShaderFeatures::NONE
+                },
+                HeroPeopleFeatures::NONE,
+                LightingOptions::OFF,
+            ),
+            (
+                "heavy-play-subway-iv+heroes",
+                ShaderFeatures {
+                    interior_volumes: true,
+                    station: true,
+                    supermarket: true,
+                    interior_pbr: true,
+                    landmark_access: true,
+                    player_contact: true,
+                    car_materials: true,
+                    car_reflections: true,
+                    car_lamps: true,
+                    car_wet: true,
+                    car_finish: true,
+                    car_signals: true,
+                    structures: true,
+                    tunnels: true,
+                    soft_shadows: true,
+                    occluder_light: true,
+                    cinematic: true,
+                    lx_bits: LightingOptions { light_shadows: 1, ..LightingOptions::OFF }.mask(),
+                    ..ShaderFeatures::ALL
+                },
+                HeroPeopleFeatures::ALL,
+                LightingOptions { light_shadows: 1, ..LightingOptions::OFF },
+            ),
+        ];
+
+        for (label, f, hero_f, lighting) in combos {
+            let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+            with_shader_features(f, || {
+                with_hero_features(hero_f, || {
+                    crate::agents::set_people_shading(true);
+                    crate::agents::set_people_bounce(true);
+                    crate::agents::set_people_lamps(true);
+
+                    let (v, i, o) = floor_scene();
+                    let mut r = Renderer::from_parts(&ctx, &v, &i, &o, wgpu::TextureFormat::Rgba8UnormSrgb, 1).unwrap();
+                    let opts = LookOptions {
+                        ao: false,
+                        interior_volumes: true,
+                        lighting,
+                        car_materials: u8::from(f.car_materials),
+                        car_finish: u8::from(f.car_finish),
+                        car_lamps: u8::from(f.car_lamps),
+                        car_signals: f.car_signals,
+                        soft_shadows: f.soft_shadows,
+                        occluder_light: f.occluder_light,
+                        ..r.look.options
+                    };
+                    r.look.set_options(&ctx.device, opts);
+                    r.look.set_interior_volumes(&ctx.queue, &[iv]);
+                    r.look.set_time_of_day(14.0);
+                    r.attach_agents(&ctx, &lib).unwrap();
+                    if let Some(ag) = r.agents.get() {
+                        let insts = [
+                            eo_agents::GpuAgent { pos: [0.0, 0.0, -3.0], model: 1, rot: [0.0, 0.0, 0.0, 1.0], color: 0xffffffff, scale: 1.0, ..Default::default() },
+                            eo_agents::GpuAgent { pos: [2.5, 0.0, -4.0], model: 0, rot: [0.0, 0.0, 0.0, 1.0], color: 0xff2244aa, scale: 1.0, ..Default::default() },
+                        ];
+                        ag.upload(&ctx.queue, &insts);
+                    }
+                    let out = ctx.device.create_texture(&wgpu::TextureDescriptor {
+                        label: None,
+                        size: wgpu::Extent3d { width: 128, height: 72, depth_or_array_layers: 1 },
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                        view_formats: &[],
+                    });
+                    let ov = out.create_view(&Default::default());
+                    let targets = Targets::new(&ctx.device, 128, 72, wgpu::TextureFormat::Rgba8UnormSrgb, 1);
+                    let cam = Camera::new(glam::Vec3::new(0.0, 1.5, 0.0), 0.0, 0.0, 128.0 / 72.0);
+                    r.update(&ctx.queue, &cam);
+                    let mut enc = ctx.device.create_command_encoder(&Default::default());
+                    r.encode(&mut enc, &ov, None, &targets.depth, None);
+                    ctx.queue.submit([enc.finish()]);
+
+                    crate::agents::set_people_shading(false);
+                    crate::agents::set_people_bounce(false);
+                    crate::agents::set_people_lamps(false);
+                });
+            });
+            if let Some(e) = pollster::block_on(scope.pop()) {
+                panic!("{label}: GPU validation error: {e}");
+            }
+        }
     }
 }
