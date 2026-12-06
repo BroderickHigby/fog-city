@@ -53,6 +53,18 @@ const WIN: usize = 8;
 const STEP: usize = 4;
 
 static PROCESS_START: OnceLock<Instant> = OnceLock::new();
+static FIXED_TAA_FRAMES: OnceLock<usize> = OnceLock::new();
+
+/// With the gate on, the converging frames every still is written after.
+/// The image a frame shows depends on its frame index (the TAA jitter and the
+/// frame-seeded noise run on a 16384-frame phase), and the convergence rule's
+/// stop (72, 88, 128 frames...) moved with the frame-to-frame noise, which a
+/// loaded machine raised: two runs of one build wrote different frames, and a
+/// tower's glass reflection changed between them. A fixed count writes the
+/// same frame index every run.
+pub fn fixed_taa_frames() -> Option<usize> {
+    FIXED_TAA_FRAMES.get().copied()
+}
 
 /// The bench's process start (the load time is counted from it).
 pub fn mark_start(t: Instant) {
@@ -72,6 +84,10 @@ pub struct ImageRule {
     pub min_ssim: f64,
     pub min_tile_ssim: f64,
     pub max_mean_delta: f64,
+    /// Every postcard is written after exactly this many converging frames
+    /// (`fixed_taa_frames`); None: the shots' own convergence rule decides.
+    #[serde(default)]
+    pub taa_frames: Option<usize>,
     #[serde(default)]
     pub why: String,
 }
@@ -169,6 +185,9 @@ impl Gate {
         let file: GateFile = serde_json::from_slice(&std::fs::read(&path).with_context(|| format!("the postcard gate file {}", path.display()))?)
             .with_context(|| format!("the postcard gate file {}", path.display()))?;
         let update = std::env::var(ENV_UPDATE).is_ok_and(|v| v == "1");
+        if let Some(n) = file.image.taa_frames {
+            let _ = FIXED_TAA_FRAMES.set(n);
+        }
         Ok(Some(Gate { path, file, update, samples: vec![], peak_footprint: 0, peak_gpu: 0 }))
     }
 
@@ -659,5 +678,7 @@ mod tests {
             assert!(v.triangles > 0 && v.objects > 0, "{}", s.name);
         }
         assert!(gate.image.min_ssim < 1.0 && gate.image.min_tile_ssim <= gate.image.min_ssim && gate.load.limit_ms > 0.0);
+        // a fixed frame count on the shots' step (8) between their least and most frames (48, 320)
+        assert!(gate.image.taa_frames.is_some_and(|n| n % 8 == 0 && (48..=320).contains(&n)), "the gate writes every still at a fixed frame");
     }
 }

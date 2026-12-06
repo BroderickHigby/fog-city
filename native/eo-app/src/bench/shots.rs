@@ -995,6 +995,9 @@ impl Io<'_> {
         let mut last = (f64::NAN, f64::NAN);
         let mut trace = vec![];
         let mut converged = None;
+        // (the postcard gate) write the frame at a fixed index: the rule below is still
+        // measured, and reported as it stood on that frame, but it does not stop the frames.
+        let fixed = super::postcards::fixed_taa_frames();
         let img = loop {
             for _ in 0..TAA_STEP {
                 draw(self.ctx, self.renderer, self.attach, self.resolve, &self.targets.depth, cam);
@@ -1007,21 +1010,28 @@ impl Io<'_> {
             if let Some(p) = &prev {
                 last = difference(p, &img);
                 trace.push((frames, last.0, last.1));
+                if fixed.is_some() {
+                    converged = None;
+                }
                 if last.0 <= TAA_RMS {
                     converged = Some("under the RMS");
-                    break img;
+                    if fixed.is_none() {
+                        break img;
+                    }
                 }
                 if let [.., a, b, c] = trace.as_slice() {
                     let spread = |x: [f64; 3]| (x.iter().fold(f64::MIN, |m, v| m.max(*v)) - x.iter().fold(f64::MAX, |m, v| m.min(*v)), (x[0] + x[1] + x[2]) / 3.0);
                     let (rs, rm) = spread([a.1, b.1, c.1]);
                     let (ss, sm) = spread([a.2, b.2, c.2]);
-                    if rs <= TAA_STATIONARY * rm && ss <= 0.5 * sm.max(1e-5) {
+                    if converged.is_none() && rs <= TAA_STATIONARY * rm && ss <= 0.5 * sm.max(1e-5) {
                         converged = Some("stationary: what is left changes every frame");
-                        break img;
+                        if fixed.is_none() {
+                            break img;
+                        }
                     }
                 }
             }
-            if frames >= TAA_MAX_FRAMES {
+            if fixed.is_some_and(|n| frames >= n) || frames >= TAA_MAX_FRAMES {
                 break img;
             }
             prev = Some(img);
@@ -1029,7 +1039,7 @@ impl Io<'_> {
         let (w, h) = (self.color.width(), self.color.height());
         write_png(png, w, h, &img)?;
         Ok(json!({
-            "frames": frames, "converged": converged.is_some(), "by": converged, "rms_8bit": last.0, "share_over_8_levels": last.1,
+            "frames": frames, "fixed_frames": fixed, "converged": converged.is_some(), "by": converged, "rms_8bit": last.0, "share_over_8_levels": last.1,
             "trace_frame_rms_share": trace.iter().map(|t| json!([t.0, (t.1 * 1e3).round() / 1e3, (t.2 * 1e6).round() / 1e6])).collect::<Vec<_>>(),
             "rule": format!("two frames {TAA_STEP} apart (one jitter cycle) under {TAA_RMS} RMS (8-bit), or the last three such differences within {} % of their mean RMS and half of their mean share of channels more than 8 levels apart; at least {TAA_MIN_FRAMES} and at most {TAA_MAX_FRAMES} frames, the camera still", TAA_STATIONARY * 100.0),
         }))

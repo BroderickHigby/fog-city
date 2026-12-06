@@ -2193,6 +2193,11 @@ from, are beside it in `gate.json`.
   baseline: luma SSIM, the lowest SSIM of a 4 x 4 grid of tiles, and the mean
   RGB difference. A failed view writes `<name>.diff.png` (baseline, new,
   difference times four).
+  With the gate on, every still is written at the same frame,
+  `image.taa_frames` (128): the image a frame shows depends on its index, so
+  a still that stops wherever the convergence rule happens to stop is not
+  repeatable. The manifest's `taa.converged` still says whether the rule held
+  on that frame.
 - `postcard_geometry`: the city's triangles and objects drawn per view (the
   renderer's cull counters) against the baseline's count plus the margin.
 - `load_time`: process start to the first view settled and drawn. With a
