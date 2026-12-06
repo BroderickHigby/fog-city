@@ -135,6 +135,11 @@ pub struct PlayGlobals {
     people_motion: Option<bool>,
     people_idles: Option<bool>,
     people_gait: Option<bool>,
+    // (the blind review of 2026-12-05) switches read by their own crates
+    kit_relief: Option<bool>,
+    night_light: Option<bool>,
+    window_glass: Option<bool>,
+    tree_crowns: Option<bool>,
 }
 
 impl PlayGlobals {
@@ -186,6 +191,10 @@ impl PlayGlobals {
         if let Some(v) = self.people_motion { eo_agents::motion::set_steady_heads(v); }
         if let Some(v) = self.people_idles { eo_agents::motion::set_more_idles(v); }
         if let Some(v) = self.people_gait { eo_agents::motion::set_realistic_gait(v); }
+        if let Some(v) = self.kit_relief { eo_kit::relief::set_enabled(v); }
+        if let Some(v) = self.night_light { eo_sky::night::set_night_light(v); }
+        if let Some(v) = self.window_glass { eo_render::hybrid_rooms::set_window_glass(v); }
+        if let Some(v) = self.tree_crowns { eo_props::eztree::crown::set_tree_crowns_enabled(v); }
     }
 }
 
@@ -350,7 +359,7 @@ fn base_args() -> Args {
         pigeons: false, // `--pigeons` (off, also in the play look)
         animal_sounds: true, // `--no-animal-sounds`
         player_dna: None, // `--player-dna`
-        supermarket: false, // `--supermarket` (off, also in the play look)
+        supermarket: false, // `--supermarket` (off; on in the play look)
         audio_cues: false, // `--audio-cues` (off, also in the play look)
     }
 }
@@ -852,7 +861,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--npc-dogs" | "--no-npc-dogs" => a.npc.no_dogs = s == "--no-npc-dogs",
             "--pigeons" | "--no-pigeons" => a.pigeons = s == "--pigeons", // (off by default, not in the play look)
             "--animal-sounds" | "--no-animal-sounds" => a.animal_sounds = s == "--animal-sounds", // (on with the animals)
-            // (`--supermarket`; off by default, not part of the play look) the walkable Bay Market.
+            // (`--supermarket`; off by default, on in the play look) the walkable Bay Market.
             "--supermarket" | "--no-supermarket" => a.supermarket = s == "--supermarket",
             // (`--audio-cues`; off by default, not part of the play look) the procedural sound cues.
             "--audio-cues" | "--no-audio-cues" => a.audio_cues = s == "--audio-cues",
@@ -1130,7 +1139,6 @@ fn play_look_defaults_with(
         }
     }
     // 3. Street PBR, rear yards, surveyed street trees & surveyed streets
-    // (`--tree-crowns` remains opt-in: its 70-200 m hull blobs street trees).
     g.play_street_defaults = query("--street-pbr", "--no-street-pbr", None);
     g.play_facade_defaults = a.look.aaa_buildings != 0;
     g.yard_detail = Some(query("--yard-detail", "--no-yard-detail", None));
@@ -1157,6 +1165,14 @@ fn play_look_defaults_with(
     // (V4) the hero species grown by the arbor generator, their leaves in the leaf pipeline
     a.props2.arbor = query("--arbor", "--no-arbor", None);
     a.props2.leaf_pbr = query("--leaf-pbr", "--no-leaf-pbr", None);
+    // (the blind review of 2026-12-05: five critics, each switch judged on its own poses, on
+    // against off; a switch passes when, on every pose, at most one critic prefers it off and no
+    // defect of the on image alone is reported by two) the grown arbor trees (5-0 on both poses),
+    // the falling leaves (2-0-3 and 0-0-5), the palms' leaflets (5-0), the crown hulls (1-1-3)
+    a.props2.arbor2 = query("--arbor2", "--no-arbor2", None);
+    a.props2.leaf_fall = query("--leaf-fall", "--no-leaf-fall", None);
+    a.palm_leaflets = query("--palm-leaflets", "--no-palm-leaflets", None);
+    g.tree_crowns = Some(query("--tree-crowns", "--no-tree-crowns", None));
     // (the AAA vegetation programme, wave 1) its switches, each with its `--no-` form; carried
     // inert by the base (V0) until its package lands; `--veg-baseline` turns them all off
     // (props.rs `VegSwitches::resolved`)
@@ -1332,6 +1348,16 @@ fn play_look_defaults_with(
     if hybrid_rooms {
         a.look.window_sunlight = true;
     }
+    // 11. (the blind review of 2026-12-05, as in section 3) the cinematic shaders (1-0-4 and
+    // 4-1-0), the night's unlit fill (3-1-1 and 3-0-2), the windows' glass (4-1-0 and 1-1-3),
+    // the RT refinement (0-1-4 and 0-0-5, as `--glass-rt` alone turns it on), the kit's relief
+    // (5-0 on both poses) and the walk-in supermarket (4-1-0 and 5-0-0)
+    a.look.cinematic_shaders = query("--cinematic-shaders", "--no-cinematic-shaders", None);
+    g.night_light = Some(query("--night-light", "--no-night-light", None));
+    g.window_glass = Some(query("--window-glass", "--no-window-glass", None));
+    a.look.rt_refine = query("--rt-refine", "--no-rt-refine", None);
+    g.kit_relief = Some(query("--kit-relief", "--no-kit-relief", None));
+    a.supermarket = query("--supermarket", "--no-supermarket", None);
 }
 
 fn load_world(args: &Args) -> Result<World> {
@@ -4988,19 +5014,64 @@ mod play_defaults_tests {
     }
 
     #[test]
-    fn the_market_and_its_shading_are_off_in_play_and_every_tier_until_asked_for() {
-        // (`--supermarket`, `--interior-pbr`, `--rt-refine`) off in plain play, the play look and every tier
-        for line in [&["--play"][..], &["--play", "--bench"], &["--play", "--bench", "--play-look"], &["--play", "--quality", "hyper"], &["--play", "--quality", "low"]] {
-            let a = parse_full(&raw(line)).unwrap().0;
-            assert!(!a.supermarket && !a.look.interior_pbr && !a.look.rt_refine, "{line:?}");
+    fn the_reviewed_switches_are_on_in_the_play_look_each_with_its_kill_switch() {
+        // (the blind review of 2026-12-05) on in plain play and the play look; each `--no-` form
+        // turns its own switch off and leaves the others on.
+        type Get = fn(&Args, &PlayGlobals) -> bool;
+        let set: [(&str, Get); 10] = [
+            ("arbor2", |a, _| a.props2.arbor2),
+            ("leaf-fall", |a, _| a.props2.leaf_fall),
+            ("palm-leaflets", |a, _| a.palm_leaflets),
+            ("tree-crowns", |_, g| g.tree_crowns == Some(true)),
+            ("cinematic-shaders", |a, _| a.look.cinematic_shaders),
+            ("night-light", |_, g| g.night_light == Some(true)),
+            ("window-glass", |_, g| g.window_glass == Some(true)),
+            ("rt-refine", |a, _| a.look.rt_refine),
+            ("kit-relief", |_, g| g.kit_relief == Some(true)),
+            ("supermarket", |a, _| a.supermarket),
+        ];
+        for line in [&["--play"][..], &["--play", "--bench", "--play-look"], &["--play", "--quality", "hyper"]] {
+            let (a, _, g) = parse_full(&raw(line)).unwrap();
+            for (name, on) in &set {
+                assert!(on(&a, &g), "--{name} in {line:?}");
+            }
         }
+        for (name, on) in &set {
+            let off = format!("--no-{name}");
+            let (a, _, g) = parse_full(&raw(&["--play", &off])).unwrap();
+            assert!(!on(&a, &g), "{off}");
+            for (other, on) in &set {
+                if other != name {
+                    assert!(on(&a, &g), "{off} leaves --{other} on");
+                }
+            }
+            let (a, _, g) = parse_full(&raw(&["--play", &off, &format!("--{name}")])).unwrap();
+            assert!(on(&a, &g), "the last word wins for --{name}");
+            assert!(play_look_switches().contains(&format!("--{name}")) && play_look_switches().contains(&off), "--{name}");
+        }
+    }
+
+    #[test]
+    fn the_market_and_rt_refine_are_on_in_play_and_its_shading_stays_opt_in() {
+        // (`--supermarket`, `--rt-refine`: on in plain play and the play look since the blind review
+        // of 2026-12-05; `--interior-pbr` still off in plain play, the play look and every tier)
+        for line in [&["--play"][..], &["--play", "--bench", "--play-look"], &["--play", "--quality", "hyper"], &["--play", "--quality", "low"]] {
+            let a = parse_full(&raw(line)).unwrap().0;
+            assert!(a.supermarket && !a.look.interior_pbr && a.look.rt_refine, "{line:?}");
+        }
+        // a bench without `--play-look` has no play look
+        let a = parse_full(&raw(&["--play", "--bench"])).unwrap().0;
+        assert!(!a.supermarket && !a.look.interior_pbr && !a.look.rt_refine);
+        let a = parse_full(&raw(&["--play", "--no-supermarket", "--no-rt-refine"])).unwrap().0;
+        assert!(!a.supermarket && !a.look.rt_refine, "each has its kill switch");
         let a = parse_full(&raw(&["--play", "--supermarket", "--interior-pbr", "--rt-gi", "--rt-refine"])).unwrap().0;
         assert!(a.supermarket && a.look.interior_pbr && a.look.rt_refine && a.look.lighting.rt_gi);
         let a = parse_full(&raw(&["--play", "--supermarket", "--interior-pbr", "--rt-refine", "--no-supermarket", "--no-interior-pbr", "--no-rt-refine"])).unwrap().0;
         assert!(!a.supermarket && !a.look.interior_pbr && !a.look.rt_refine, "the last word wins");
-        for s in ["supermarket", "interior-pbr", "rt-refine"] {
-            assert!(!play_look_switches().iter().any(|f| f.contains(s)), "--{s} is not part of the play look");
+        for s in ["--supermarket", "--no-supermarket", "--rt-refine", "--no-rt-refine"] {
+            assert!(play_look_switches().iter().any(|f| f == s), "{s} is part of the play look");
         }
+        assert!(!play_look_switches().iter().any(|f| f.contains("interior-pbr")), "--interior-pbr is not part of the play look");
         assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--supermarket", "--interior-pbr", "--rt-refine"])).is_ok(), "--connect accepts them");
     }
 
@@ -5101,7 +5172,9 @@ mod play_defaults_tests {
         assert_eq!(g.bike_lane_green, Some(true));
         assert_eq!(g.survey_parking, Some(true));
         assert_eq!(g.midblock_crossings, Some(true));
-        assert!(!eo_props::eztree::tree_crowns_enabled(), "--tree-crowns remains opt-in");
+        // (set by `PlayGlobals::apply`, not by parsing: the process-wide switch stays off here)
+        assert!(!eo_props::eztree::tree_crowns_enabled(), "parsing leaves --tree-crowns' process switch alone");
+        assert_eq!(g.tree_crowns, Some(true), "--tree-crowns is the play look's (the blind review of 2026-12-05)");
         assert_eq!(g.crowd, Some(true));
         assert_eq!(g.people_shading, Some(true));
         assert_eq!(g.people_capsules, Some(true));

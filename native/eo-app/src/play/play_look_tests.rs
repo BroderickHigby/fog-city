@@ -459,7 +459,7 @@ fn play_look_enables_rt_and_hybrid_rooms_with_kill_switches() {
     assert!(p.look.glass_rt && p.look.lighting.rt_reflect && p.look.unified_reflect && p.look.window_sunlight, "--play enables --glass-rt");
     assert!(!p.look.rt_shadows, "--play leaves --rt-shadows off");
     assert!(p.look.hybrid_rooms, "--play enables --hybrid-rooms");
-    assert!(!p.look.rt_refine && !p.look.lighting.rt_gi, "--play does not force --rt-refine or --rt-gi");
+    assert!(p.look.rt_refine && !p.look.lighting.rt_gi, "--play turns --rt-refine on (the blind review of 2026-12-05), not --rt-gi");
 
     let m = main_parse(&["--play-look"]);
     assert_same_frame(&p, &g, &m, "--play-look RT and hybrid rooms");

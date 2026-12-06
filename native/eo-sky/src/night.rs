@@ -1059,10 +1059,25 @@ mod photocell_tests {
 // so only the unlit city moves: down by `night_light_fill_scale`.
 
 /// `--night-light` (`--no-night-light`): the last of the two on the command
-/// line wins; off without either. Read once.
+/// line wins; off without either, unless the play look set it
+/// (`set_night_light`). Read once.
 pub fn night_light() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| night_light_from(&std::env::args().collect::<Vec<_>>()))
+    match NIGHT_LIGHT_SET.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => false,
+        2 => true,
+        _ => *ON.get_or_init(|| night_light_from(&std::env::args().collect::<Vec<_>>())),
+    }
+}
+
+/// (`set_night_light`) 0 while unset, 1 off, 2 on.
+static NIGHT_LIGHT_SET: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// The play look's `--night-light` (on unless `--no-night-light` is last of
+/// the two), set before the world loads; it wins over the command line's own
+/// reading (eo-app `PlayGlobals::apply`).
+pub fn set_night_light(on: bool) {
+    NIGHT_LIGHT_SET.store(if on { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// `night_light` over an argument list.
