@@ -48,7 +48,7 @@ pub(super) fn wanted(opts: &PlayOpts) -> Vec<&'static str> {
         return EVALS.to_vec();
     }
     // the tour is a capture, not an eval: it runs only when named
-    EVALS.iter().chain([TOUR].iter()).copied().filter(|e| only.iter().any(|s| s == e)).collect()
+    EVALS.iter().chain(TOURS.iter()).copied().filter(|e| only.iter().any(|s| s == e)).collect()
 }
 
 /// The evals' reports (play.json's segments) and the names that failed.
@@ -123,6 +123,9 @@ pub(super) fn run_all(sh: &mut Shared, names: &[&'static str]) -> Result<Outcome
             "fog_race_traffic" => race_traffic(&mut sim),
             "fog_live_race" => live_race(&mut sim),
             TOUR => tour(&mut sim),
+            "fog_tour_ghost" => tour_ghost(&mut sim),
+            "fog_tour_traffic" => tour_traffic(&mut sim),
+            "fog_tour_garage" => tour_garage(&mut sim),
             _ => Err(anyhow!("unknown eval {name}")),
         };
         if let Err(e) = &res {
@@ -210,7 +213,7 @@ impl<'s, 'a> Sim<'s, 'a> {
         let mut cli: Vec<String> = std::env::args().collect();
         cli.push("--fog-city".into());
         let modes = crate::modes::build(&cli, sh.world);
-        let audio = (name == "fog_bayfm" || name == TOUR).then(|| crate::audio::AudioRuntime::start_null_car_audio(sh.world, sh.args));
+        let audio = (name == "fog_bayfm" || TOURS.contains(&name)).then(|| crate::audio::AudioRuntime::start_null_car_audio(sh.world, sh.args));
         let aspect = sh.args.width as f32 / sh.args.height as f32;
         let cam = eo_render::camera::Camera::new(glam::Vec3::ZERO, 0.0, 0.0, aspect);
         // each eval starts with an empty save file of its own
@@ -2713,6 +2716,8 @@ fn live_race(sim: &mut Sim) -> Result<()> {
 /// one frame each `TOUR_STEPS` fixed steps (30 a second of game time). A
 /// stop behind standing traffic is cut after a second.
 pub(super) const TOUR: &str = "fog_tour";
+/// The captures (each run only when named; none is in `EVALS`).
+const TOURS: [&str; 4] = [TOUR, "fog_tour_ghost", "fog_tour_traffic", "fog_tour_garage"];
 const TOUR_STEPS: usize = 2;
 const TOUR_HEAD_M: f64 = 600.0;
 /// At most this many frames in each stretch (45 s).
@@ -2855,5 +2860,307 @@ fn tour(sim: &mut Sim) -> Result<()> {
     }
     sim.check("the drive reached the Marina", tail_from.is_some(), format!("course {:.0} of {finish:.0} m", pilot.s));
     sim.numbers = format!("{n} frames ({head} on the grid), {:.0} s of film, course {:.0} of {finish:.0} m, puts back {puts_back}", n as f64 / 30.0, pilot.s);
+    Ok(())
+}
+
+// ------------------------------------------------------------------ the wave 2 clips (captures)
+
+/// A capture's frames: `<out>/fog/<name>/frames/NNNNN.png`, one each
+/// `TOUR_STEPS` fixed steps while `on` (30 a second of game time); the
+/// stretches with `on` false are cuts.
+struct Reel {
+    dir: PathBuf,
+    n: usize,
+    on: bool,
+    t: usize,
+}
+
+impl Reel {
+    fn new(sim: &Sim) -> Result<Self> {
+        let dir = sim.dir.join("frames");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir)?;
+        Ok(Reel { dir, n: 0, on: false, t: 0 })
+    }
+
+    /// After a step: a frame each `TOUR_STEPS` steps while on.
+    fn tick(&mut self, sim: &mut Sim) -> Result<()> {
+        if self.on {
+            self.t += 1;
+            if self.t % TOUR_STEPS == 0 {
+                tour_frame(sim, &self.dir, &mut self.n)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn step(&mut self, sim: &mut Sim, input: StepInput) -> Result<()> {
+        sim.step(input)?;
+        self.tick(sim)
+    }
+
+    /// Stand on the brakes for `seconds`, filmed.
+    fn hold(&mut self, sim: &mut Sim, seconds: f64) -> Result<()> {
+        let on = self.on;
+        self.on = true;
+        for _ in 0..(seconds / DT) as usize {
+            self.step(sim, StepInput { brake: 1.0, ..Default::default() })?;
+        }
+        self.on = on;
+        Ok(())
+    }
+}
+
+/// Drive the race's course from its first metres up behind Dax and honk twice
+/// (the offer, then accept): the grid.
+fn tour_to_grid(sim: &mut Sim) -> Result<()> {
+    use eo_race::rules::Phase;
+    let shared = sim.mode::<crate::race::Race>().ok_or_else(|| anyhow!("the race mode is off"))?.sim_shared();
+    let (route, dax) = {
+        let g = shared.lock().unwrap_or_else(|e| e.into_inner());
+        (g.session.course.route.clone(), g.session.slot_of(eo_race::session::Car::Rival(0)))
+    };
+    let p0 = route.at(0.0, route.lane(0.0));
+    sim.place(p0.x, p0.z, p0.heading, true)?;
+    let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+    let mut pilot = Pursuit::new(&route, &car, (route.nearest(dax.x, dax.z).s - 30.0).max(5.0), 9.0);
+    pilot.offset = route.lane(0.0);
+    pilot.offset_end = pilot.offset;
+    for _ in 0..(60.0 / DT) as usize {
+        let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+        let (input, done) = pilot.step(&route, &car);
+        sim.step(input)?;
+        if done {
+            break;
+        }
+    }
+    sim.wait(0.5)?;
+    sim.key(KeyCode::KeyH);
+    sim.wait(1.0)?;
+    sim.key(KeyCode::KeyH);
+    sim.wait(0.2)?;
+    let phase = shared.lock().unwrap_or_else(|e| e.into_inner()).session.rules.phase;
+    anyhow::ensure!(matches!(phase, Phase::Grid | Phase::Countdown), "no grid: {phase:?}");
+    Ok(())
+}
+
+/// Ghosts: race 1 (not filmed) is saved as the best. Race 2, slower, is
+/// filmed from the grid for `GT_HEAD_S` (the ghost ahead, the gap line);
+/// race 3, faster, over its last `GT_TAIL_M` to the result card ("New best").
+const GT_HEAD_S: f64 = 22.0;
+const GT_TAIL_M: f64 = 300.0;
+
+fn tour_ghost(sim: &mut Sim) -> Result<()> {
+    use eo_race::rules::Phase;
+    let shared = sim.mode::<crate::race::Race>().ok_or_else(|| anyhow!("the race mode is off"))?.sim_shared();
+    let (route, finish) = {
+        let g = shared.lock().unwrap_or_else(|e| e.into_inner());
+        (g.session.course.route.clone(), g.session.course.finish)
+    };
+    let phase = || shared.lock().unwrap_or_else(|e| e.into_inner()).session.rules.phase;
+    tour_to_grid(sim)?;
+    let (line1, _) = ghost_race(sim, 19.0, 420.0, &mut |_, _| Ok(()))?;
+    let t1 = line1.ok_or_else(|| anyhow!("race 1 not finished"))?;
+    let mut reel = Reel::new(sim)?;
+    let (mut ghost_line, mut new_best) = (None::<String>, false);
+    let mut lines = vec![];
+    for (k, cruise) in [(2, 15.0), (3, 23.0)] {
+        sim.wait(1.0)?;
+        anyhow::ensure!(phase() == Phase::Result, "no result card before race {k}: {:?}", phase());
+        sim.key(KeyCode::KeyH); // the rematch
+        reel.on = k == 2;
+        let (line, _) = ghost_race(sim, cruise, t1 + 90.0, &mut |sim, t| {
+            let at = sim.car().map_or(0.0, |c| route.nearest(c.x, c.z).s);
+            reel.on = if k == 2 { phase() != Phase::Racing || (t as f64) * DT <= GT_HEAD_S } else { at >= finish - GT_TAIL_M || phase() != Phase::Racing && t > 0 };
+            if k == 2 && (t as f64) * DT > GT_HEAD_S + 1.0 {
+                reel.on = false;
+            }
+            reel.tick(sim)?;
+            if let Some(l) = sim.texts.iter().find(|l| l.starts_with("Ghost +") || l.starts_with("Ghost -")) {
+                ghost_line = Some(l.clone());
+            }
+            new_best |= k == 3 && sim.texts_have("New best");
+            Ok(())
+        })?;
+        if k == 3 {
+            reel.hold(sim, 2.5)?;
+        }
+        lines.push(line);
+    }
+    sim.check("race 3 over the line with New best", new_best, format!("{lines:?} against {t1:.1} s"));
+    sim.numbers = format!("{} frames ({:.0} s); race 1 {t1:.1} s, races 2 and 3 {lines:?}; last gap line {ghost_line:?}; New best shown {new_best}", reel.n, reel.n as f64 / 30.0);
+    Ok(())
+}
+
+/// Race traffic: the horn behind a city car on The Embarcadero (it pulls to
+/// the kerb and stands; the player passes), then a race start (T) where the
+/// city's cars clear the course. The city car is placed in the player's lane
+/// ahead, as the race traffic eval does.
+const TT_RACE_S: f64 = 24.0;
+
+fn tour_traffic(sim: &mut Sim) -> Result<()> {
+    use eo_race::rules::Phase;
+    let route = embarcadero(sim, 1300.0)?;
+    let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+    let s0 = route.nearest(car.x, car.z).s;
+    let way = route.heading(s0);
+    let lane = city_cars(sim)
+        .iter()
+        .filter(|c| wrap(c.4 - way).cos() > 0.9 && (c.1 - car.x).hypot(c.2 - car.z) < 120.0)
+        .map(|c| route.nearest(c.1, c.2))
+        .filter(|n| (n.s - s0).abs() < 120.0)
+        .map(|n| n.d)
+        .reduce(f64::max)
+        .unwrap_or_else(|| route.lane(s0));
+    let p = route.at(s0, lane);
+    sim.place(p.x, p.z, p.heading, true)?;
+    let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+    let spot = route.at(s0 + 30.0, lane);
+    let before: Vec<u32> = city_cars(sim).iter().map(|c| c.0).collect();
+    anyhow::ensure!(sim_command(sim, eo_sim::output::SimCommand::SpawnCar { x: spot.x, z: spot.z, yaw: spot.heading, speed: 6.0 }), "no traffic simulation");
+    let mut id = None;
+    for _ in 0..(3.0 / DT) as usize {
+        sim.step(StepInput { brake: 1.0, ..Default::default() })?;
+        id = city_cars(sim).into_iter().filter(|c| !before.contains(&c.0) && (c.1 - spot.x).hypot(c.2 - spot.z) < eo_sim::give_way::SPAWN_REACH_M + 5.0).map(|c| c.0).next();
+        if id.is_some() {
+            break;
+        }
+    }
+    let id = id.ok_or_else(|| anyhow!("no city car came ahead"))?;
+    let at = |sim: &mut Sim| city_cars(sim).into_iter().find(|c| c.0 == id);
+    let lane = at(sim).map_or(lane, |c| route.nearest(c.1, c.2).d);
+    let mut reel = Reel::new(sim)?;
+    reel.on = true;
+    let mut pilot = Pursuit::new(&route, &car, route.length, 12.0);
+    pilot.stop = false;
+    pilot.offset = lane;
+    pilot.offset_end = lane;
+    let (mut honked, mut gave_way, mut passed) = (None::<usize>, None::<usize>, None::<usize>);
+    let t0 = sim.steps;
+    while sim.steps - t0 < (40.0 / DT) as usize {
+        let me = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+        let Some(c) = at(sim) else { break };
+        let gap = route.nearest_from(c.1, c.2, pilot.s).s - pilot.s;
+        // close up on it quickly, then ease off once the horn sounds
+        pilot.cruise = if honked.is_none() { 18.0 } else { 11.0 };
+        if honked.is_none() && gap < 22.0 && c.3 > 2.0 {
+            sim.key(KeyCode::KeyH);
+            honked = Some(sim.steps);
+        }
+        if honked.is_some() {
+            if gave_way.is_none() && c.3 < 1.0 {
+                gave_way = Some(sim.steps);
+            }
+            // round it a lane over once it stands
+            pilot.offset = if gave_way.is_some() && gap > -8.0 && gap < 30.0 { lane - 3.2 } else { lane };
+            pilot.offset_end = pilot.offset;
+            if passed.is_none() && gap < -5.0 {
+                passed = Some(sim.steps);
+            }
+        }
+        let (input, _) = pilot.step(&route, &me);
+        reel.step(sim, input)?;
+        if passed.is_some_and(|p| sim.steps > p + (3.0 / DT) as usize) {
+            break;
+        }
+    }
+    let secs = |a: Option<usize>, b: Option<usize>| a.zip(b).map(|(a, b)| (b - a) as f64 * DT);
+    sim.check("the horn: the city car gives way and the player passes", gave_way.is_some() && passed.is_some(), format!("gave way {:?} s, passed {:?} s after the horn", secs(honked, gave_way), secs(honked, passed)));
+    let horn_frames = reel.n;
+    // a race start: the city's cars clear the course
+    reel.on = false;
+    let shared = sim.mode::<crate::race::Race>().ok_or_else(|| anyhow!("the race mode is off"))?.sim_shared();
+    let route = shared.lock().unwrap_or_else(|e| e.into_inner()).session.course.route.clone();
+    let phase = || shared.lock().unwrap_or_else(|e| e.into_inner()).session.rules.phase;
+    let p0 = route.at(0.0, route.lane(0.0));
+    sim.place(p0.x, p0.z, p0.heading, true)?;
+    sim.key(KeyCode::KeyT);
+    reel.on = true;
+    for _ in 0..(30.0 / DT) as usize {
+        reel.step(sim, StepInput { brake: 1.0, ..Default::default() })?;
+        if phase() == Phase::Racing {
+            break;
+        }
+    }
+    sim.check("T: the race starts", phase() == Phase::Racing, format!("{:?}", phase()));
+    let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+    let mut pilot = Pursuit::new(&route, &car, route.length, 17.0);
+    pilot.stop = false;
+    pilot.keep_lane = true;
+    // half way from the line to the course's lane: the full lane runs on the kerb here
+    pilot.lane_k = 0.5;
+    for _ in 0..(TT_RACE_S / DT) as usize {
+        let car = sim.car().ok_or_else(|| anyhow!("not driving"))?;
+        let (input, _) = pilot.step(&route, &car);
+        reel.step(sim, input)?;
+    }
+    let sent = sim.mode::<crate::race_traffic::RaceTraffic>().map(|m| m.sent).unwrap_or_default();
+    sim.numbers = format!("{} frames ({:.0} s): horn {horn_frames}, race {}; corridors sent {}, start cleared {}", reel.n, reel.n as f64 / 30.0, reel.n - horn_frames, sent.zones, sent.clears);
+    Ok(())
+}
+
+/// Progress: races (not filmed) until one is won, for money to spend; a fare
+/// to its drop-off and pay card (the bank card goes up); parked, B opens the
+/// garage, the first upgrade bought (the bank drops), B closes it.
+fn tour_garage(sim: &mut Sim) -> Result<()> {
+    use eo_race::rules::Phase;
+    let item = eo_progress::catalog::item_of(eo_progress::catalog::Kind::Upgrade, "street-tires").ok_or_else(|| anyhow!("no street tires"))?;
+    let bank = |sim: &mut Sim| progress_now(sim).map_or(0, |p| p.0);
+    let shared = sim.mode::<crate::race::Race>().ok_or_else(|| anyhow!("the race mode is off"))?.sim_shared();
+    let phase = || shared.lock().unwrap_or_else(|e| e.into_inner()).session.rules.phase;
+    tour_to_grid(sim)?;
+    for k in 0..4 {
+        let (line, _) = ghost_race(sim, 25.0, 420.0, &mut |_, _| Ok(()))?;
+        sim.wait(1.0)?;
+        let b = bank(sim);
+        sim.note(&format!("race {}: line {line:?}, bank {b} cents", k + 1));
+        if bank(sim) >= item.price + 1_000 || phase() != Phase::Result {
+            break;
+        }
+        sim.key(KeyCode::KeyH); // a rematch
+    }
+    anyhow::ensure!(bank(sim) >= item.price, "no race won: bank {} cents, under {}", bank(sim), item.price);
+    for _ in 0..(20.0 / DT) as usize {
+        if !progress_now(sim).is_some_and(|p| p.3) {
+            break;
+        }
+        sim.step(StepInput { brake: 1.0, ..Default::default() })?;
+    }
+    // a fare in the Sunset, filmed over its last metres and the pay card
+    on_street(sim, 37.7590, -122.4870)?;
+    sim.unjam_after = 25.0;
+    let line = street_line(sim)?;
+    anyhow::ensure!(book(sim, &line)?, "no fare booked");
+    anyhow::ensure!(drive_to_stop(sim, "to the pick-up", &mut |_, _| Ok(()))?, "no pick-up");
+    let mut reel = Reel::new(sim)?;
+    let before = bank(sim);
+    let dropped = drive_to_stop(sim, "to the drop-off", &mut |sim, left| {
+        reel.on = left < 110.0;
+        reel.tick(sim)
+    })?;
+    anyhow::ensure!(dropped, "no drop-off");
+    reel.on = true;
+    let mut paid = false;
+    for _ in 0..(8.0 / DT) as usize {
+        reel.step(sim, StepInput { brake: 1.0, ..Default::default() })?;
+        if fare_money(sim).3.is_some() {
+            paid = true;
+            break;
+        }
+    }
+    reel.hold(sim, 3.0)?;
+    let after_fare = bank(sim);
+    sim.check("the fare paid into the bank", paid && after_fare > before, format!("bank {before} -> {after_fare} cents"));
+    // parked: the garage
+    sim.key(crate::garage::GARAGE_KEY);
+    reel.hold(sim, 3.0)?;
+    let open = progress_now(sim).is_some_and(|p| p.2);
+    sim.key(KeyCode::Digit1);
+    reel.hold(sim, 3.0)?;
+    let after_buy = bank(sim);
+    sim.check("B opens the garage and the tires are bought", open && after_fare - after_buy == item.price, format!("menu open {open}, bank {after_fare} -> {after_buy} cents, price {}", item.price));
+    sim.key(crate::garage::GARAGE_KEY);
+    reel.hold(sim, 3.0)?;
+    sim.numbers = format!("{} frames ({:.0} s); bank {} -> {} (fare) -> {} ({} bought)", reel.n, reel.n as f64 / 30.0, money(before), money(after_fare), money(after_buy), item.name);
     Ok(())
 }
