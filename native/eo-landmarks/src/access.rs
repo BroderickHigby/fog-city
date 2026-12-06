@@ -985,7 +985,8 @@ fn coit(js: &LandmarksJs, height_at: &dyn Fn(f64, f64) -> Option<f64>) -> Deck {
     let bel0 = y0 + num(d, "belvedereFromM");
     let bel1 = y0 + num(d, "belvedereToM");
     let arches = num(d, "arches") as usize;
-    let concrete = hexc(d, "concreteSrgb");
+    // the tower's tone (coit5.rs: the weathered grey; with `--no-coit-detail` the export's).
+    let concrete = srgb_hex(crate::coit5::concrete_srgb(d));
     let outer_c = shade(concrete, 0.82);
     // the gallery's own walls: unpainted cast concrete out of the weather's
     // bleaching, reflectance about 0.35 to 0.40 (fresh grey Portland-cement

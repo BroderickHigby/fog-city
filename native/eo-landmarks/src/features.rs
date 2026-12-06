@@ -275,6 +275,33 @@ pub fn shore_ground_in(args: &[String], name: &str) -> bool {
     !args.iter().any(|a| a == "--no-gg2-ground" || a.strip_prefix("--no-") == Some(name))
 }
 
+/// Coit Tower as built (coit5.rs: the fluted shaft cast in pour lifts and
+/// weathered, the belvedere's arches and the crown's open arcade cut with
+/// depth, the base building's entrance, terrace and steps, the parking
+/// circle's island); off (`--no-coit-detail`): the fourth pass's tower, as before.
+static COIT_DETAIL: AtomicBool = AtomicBool::new(true);
+
+pub fn coit_detail() -> bool {
+    COIT_DETAIL.load(Ordering::Relaxed)
+}
+
+pub fn set_coit_detail(on: bool) {
+    COIT_DETAIL.store(on, Ordering::Relaxed);
+}
+
+/// Pioneer Park's trees round Coit Tower drawn as the coastal tree models
+/// (the near tier's Monterey cypress and pine, the far cards) at the grove's
+/// planting; off (`--no-grove-models`): the grove's lumped crowns, as before.
+static GROVE_MODELS: AtomicBool = AtomicBool::new(true);
+
+pub fn grove_models() -> bool {
+    GROVE_MODELS.load(Ordering::Relaxed)
+}
+
+pub fn set_grove_models(on: bool) {
+    GROVE_MODELS.store(on, Ordering::Relaxed);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

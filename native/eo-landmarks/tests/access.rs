@@ -149,8 +149,11 @@ fn with_access_off_the_set_is_built_as_before() {
     let coit_on = on.landmarks.iter().find(|l| l.id == "coit-tower").unwrap();
     let coit_off = off.landmarks.iter().find(|l| l.id == "coit-tower").unwrap();
     let openings = |l: &eo_landmarks::Landmark| l.draws.iter().find(|d| d.key == "openings").map(|d| d.mesh.triangles()).unwrap_or(0);
-    // the belvedere's twelve painted arches (two triangles and one more each) go; the lantern's eight stay.
-    assert_eq!(openings(coit_off) - openings(coit_on), 12 * 3, "Coit's painted arches with access off only");
+    // the belvedere's twelve painted arches (two triangles and one more each) go; the lantern's eight stay
+    // (coit5.rs, `--no-coit-detail` not given: the twelve niches' dark backs go, the small windows stay).
+    let want = coit_off.stats.get("belvedereOpeningTris").and_then(|v| v.as_u64()).unwrap_or(12 * 3) as usize;
+    assert!(want > 0);
+    assert_eq!(openings(coit_off) - openings(coit_on), want, "Coit's belvedere arches with access off only");
 }
 
 #[test]
