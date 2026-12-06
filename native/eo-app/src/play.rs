@@ -2401,6 +2401,8 @@ mod window {
         cli_raw: Vec<String>,
         settings_apply: bool,
         paused: bool,
+        /// (`--subway`) Interactive BART / Clipper Ticket Kiosk mini-game overlay open.
+        clipper_kiosk_open: bool,
         ui_input: eo_ui::Input,
         ui_mouse_down: bool,
         last_time_pref: (Option<f64>, Option<bool>),
@@ -2541,6 +2543,7 @@ mod window {
             cli_raw: cli_raw.to_vec(),
             settings_apply,
             paused: false,
+            clipper_kiosk_open: false,
             ui_input: eo_ui::Input::default(),
             ui_mouse_down: false,
             last_time_pref: (None, None),
@@ -2698,6 +2701,44 @@ mod window {
             eo_render::devlog_msg!(eo_render::devlog::Channel::Ui, eo_render::devlog::Level::Info, "pause opened");
         }
 
+        fn open_clipper_kiosk(&mut self) {
+            self.clipper_kiosk_open = true;
+            self.set_looking(false);
+            self.raw.direction_pressed = false;
+            self.raw.held.clear();
+            self.interact_requested = false;
+            self.vehicle_toggle_requested = false;
+            self.player.clear_vehicle_toggle();
+            self.ui_input = eo_ui::Input::default();
+            self.ui_mouse_down = false;
+            let (balance, has_card) = self
+                .subway_life
+                .as_ref()
+                .map_or((0, false), |s| (s.clipper_balance_cents, s.has_clipper_card));
+            if let Some(subway) = &mut self.subway_life {
+                subway.cancel_bench_sit();
+            }
+            self.ensure_ui();
+            if let Some(u) = self.gfx.as_mut().and_then(|g| g.ui.as_mut()) {
+                u.photo = None;
+                u.open_clipper_kiosk(balance, has_card, "Embarcadero Station");
+            }
+            eo_render::devlog_msg!(eo_render::devlog::Channel::Ui, eo_render::devlog::Level::Info, "clipper kiosk opened");
+        }
+
+        fn close_clipper_kiosk(&mut self) {
+            self.clipper_kiosk_open = false;
+            self.ui_mouse_down = false;
+            self.ui_input = eo_ui::Input::default();
+            self.raw.held.clear();
+            if let Some(u) = self.gfx.as_mut().and_then(|g| g.ui.as_mut()) {
+                u.close_clipper_kiosk();
+                u.set_screen(eo_ui::Screen::Hud);
+            }
+            self.set_looking(true);
+            eo_render::devlog_msg!(eo_render::devlog::Channel::Ui, eo_render::devlog::Level::Info, "clipper kiosk closed");
+        }
+
         fn set_looking(&mut self, on: bool) {
             self.looking = on;
             if let Some(g) = &self.gfx {
@@ -2732,10 +2773,18 @@ mod window {
             let frozen = photo_on || self.paused;
             // fly mode: the world runs on, the player gets no input (the keys and mouse fly the camera).
             let wdt = if frozen { 0.0 } else { dt };
+            let mut bench_step = crate::subway_life::BenchSitStep::default();
+            let mut open_kiosk_now = false;
+            let mut faregate_tapped = false;
             if !frozen {
-                let frame = if fly_on { Default::default() } else { self.map.resolve(&mut self.raw, dt, false) };
-                let mut interact = std::mem::take(&mut self.interact_requested)
-                    || frame.tapped(eo_player::input::Action::Interact);
+                let frame = if fly_on || self.clipper_kiosk_open { Default::default() } else { self.map.resolve(&mut self.raw, dt, false) };
+                let mut interact = if self.clipper_kiosk_open {
+                    self.interact_requested = false;
+                    false
+                } else {
+                    std::mem::take(&mut self.interact_requested)
+                        || frame.tapped(eo_player::input::Action::Interact)
+                };
                 if let Some(door) = &mut self.door {
                     let feet = self.player.position(&self.cw);
                     // (the door waits while the demo avatar gets in or out of the car)
@@ -2765,10 +2814,21 @@ mod window {
                 if let Some(subway) = &mut self.subway_life {
                     let feet = self.player.position(&self.cw);
                     let lift_active = self.player.lift_prompt(&self.cw).is_some() || self.player.lift_choice(&self.cw).is_some();
-                    let can_interact = self.player.mode == Mode::OnFoot && !self.car_access.is_active() && !fly_on && !lift_active;
+                    let can_interact = self.player.mode == Mode::OnFoot
+                        && !self.car_access.is_active()
+                        && !fly_on
+                        && !lift_active
+                        && !self.clipper_kiosk_open
+                        && subway.bench_sit_phase() == crate::subway_life::BenchSitPhase::Standing;
                     let step = subway.step(dt, feet, can_interact, interact && can_interact, &mut self.cw);
                     if step.consumed_interact {
                         interact = false;
+                    }
+                    if step.open_clipper_kiosk {
+                        open_kiosk_now = true;
+                    }
+                    if step.faregate_tapped {
+                        faregate_tapped = true;
                     }
                     if !step.door_writes.is_empty()
                         && let Some(g) = &mut self.gfx
@@ -2777,8 +2837,45 @@ mod window {
                             g.renderer.write_vertices(&g.ctx.queue, at, &verts);
                         }
                     }
+                    // Smooth contextual Hold-W / Hold-S platform bench sitting.
+                    let bench_eligible = !self.clipper_kiosk_open
+                        && !fly_on
+                        && self.player.mode == Mode::OnFoot
+                        && !self.car_access.is_active()
+                        && self.player.lift.is_none()
+                        && !self.player.is_swimming(&self.cw);
+                    bench_step = subway.step_bench_sit(
+                        dt,
+                        crate::subway_life::BenchSitInput {
+                            feet,
+                            look_yaw: self.player.yaw,
+                            facing_yaw: self.player.facing_yaw,
+                            move_y: frame.move_y,
+                            w_just_pressed: frame.tapped(eo_player::input::Action::WalkForward),
+                            jump_pressed: frame.tapped(eo_player::input::Action::Jump),
+                            eligible: bench_eligible,
+                        },
+                    );
+                    if let Some(g) = &mut self.gfx {
+                        g.visual.set_bench_sit(bench_step.visual_pose, bench_step.camera_drop_m);
+                    }
                 }
-                self.player.look(frame.look_yaw, frame.look_pitch);
+                if open_kiosk_now {
+                    self.open_clipper_kiosk();
+                }
+                if bench_step.look_yaw_override.is_none() {
+                    self.player.look(frame.look_yaw, frame.look_pitch);
+                }
+                if let Some(ly) = bench_step.look_yaw_override {
+                    self.player.yaw = ly;
+                }
+                if let Some(fy) = bench_step.facing_yaw_override {
+                    self.player.facing_yaw = fy;
+                }
+                if let Some(p) = bench_step.feet_override {
+                    self.player.character.teleport_feet(p);
+                    self.player.ground_speed = 0.0;
+                }
                 // the interact tap (a quick one between redraws too) also rides a landmark lift from its stop
                 // (photo mode takes no input: no ride starts in it, and one under way waits).
                 let mut input = StepInput { interact, ..StepInput::from_frame(&frame) };
@@ -2869,7 +2966,7 @@ mod window {
                         g.visual.clear_emote();
                     }
                 }
-                if self.start_boat.is_none() {
+                if self.start_boat.is_none() && !bench_step.controls_locked && !self.clipper_kiosk_open {
                     if self.args.vehicle_entry && let Some(g) = &self.gfx {
                         self.car_access.advance_all(&mut self.player, &mut self.cw, g.agents.lib.as_deref(), &g.visual, input, dt);
                     } else if self.car_door_animation {
@@ -2911,8 +3008,14 @@ mod window {
             self.player_ms_sum += ms;
             let Some(g) = self.gfx.as_mut() else { return };
             let mut fg = g.perf.frame_begin(&g.ctx.device);
-            if !photo_on && !fly_on && self.player.mode == Mode::OnFoot && !self.cw.is_underground(pos.x, pos.z, pos.y) && self.player.lift.is_none() {
-                apply_lounge_camera(&mut view, &self.cw, g.visual.camera_drop_m());
+            if !photo_on && !fly_on && self.player.mode == Mode::OnFoot && self.player.lift.is_none() {
+                if bench_step.camera_drop_m > 1e-4 {
+                    // Smooth 1st- and 3rd-person eye drop + gentle seat setback while sitting on a station bench.
+                    view.eye.y = (view.eye.y - bench_step.camera_drop_m).max(pos.y + 0.55);
+                    view.eye += bench_step.eye_seat_offset;
+                } else if !self.cw.is_underground(pos.x, pos.z, pos.y) {
+                    apply_lounge_camera(&mut view, &self.cw, g.visual.camera_drop_m());
+                }
             }
             let mut cam = to_camera(&view, aspect as f32, self.args.far);
             if self.player.aboard_boat(&self.cw).is_some() {
@@ -3018,8 +3121,11 @@ mod window {
             let use_plain = g.config.view_formats.contains(&plain_format);
             let ui_format = if use_plain { plain_format } else { g.config.format };
             let hud_prompt = compute_hud_prompt(&self.player, &self.cw, self.subway_life.as_ref(), photo_on, fly_on);
+            let clipper_badge = self.subway_life.as_ref().and_then(|s| s.clipper_badge(pos));
             let mut ui_event = None;
-            let mut ui_cues = 0u32;
+            let mut clipper_events: [Option<eo_ui::Event>; 2] = [None, None];
+            let mut kiosk_still_open = self.clipper_kiosk_open;
+            let mut ui_cues = if faregate_tapped { eo_ui::cue::CONFIRM } else { 0u32 };
             if self.paused {
                 if let Some(ui) = g.ui.as_mut() {
                     let ui_view = if use_plain {
@@ -3032,6 +3138,7 @@ mod window {
                     ui.hud.player = [pos.x as f32, pos.z as f32];
                     ui.hud.heading = self.player.yaw as f32;
                     ui.hud.prompt = hud_prompt.clone();
+                    ui.hud.clipper_badge = clipper_badge.clone();
                     ui.set_time(self.process_start.elapsed().as_secs_f64());
                     crate::devlog::sync_ui(ui, &mut g.devlogs_seq);
                     let input = std::mem::take(&mut self.ui_input);
@@ -3040,7 +3147,7 @@ mod window {
                     self.ui_input.mouse = input.mouse;
                     ui.update_backdrop_from_texture(&g.ctx.device, &g.ctx.queue, &mut enc, &surf.texture, None);
                     ui.draw(&g.ctx.device, &mut enc, &ui_view, ui_format, None);
-                    ui_cues = ui.take_cues();
+                    ui_cues |= ui.take_cues();
                     if ui_event == Some(eo_ui::Event::SettingsChanged) {
                         crate::devlog::sync_from_ui_setting(ui.settings.player.devlogs);
                         eo_render::devlog_msg!(eo_render::devlog::Channel::Ui, eo_render::devlog::Level::Info, "settings changed (pause) devlogs={}", ui.settings.player.devlogs);
@@ -3065,6 +3172,35 @@ mod window {
                         }
                     }
                 }
+            } else if self.clipper_kiosk_open {
+                // Interactive BART / Clipper Ticket Kiosk mini-game modal over blurred station backdrop.
+                if let Some(ui) = g.ui.as_mut() {
+                    let ui_view = if use_plain {
+                        surf.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(plain_format), ..Default::default() })
+                    } else {
+                        surf.texture.create_view(&Default::default())
+                    };
+                    ui.photo = None;
+                    ui.hud.clipper_badge = clipper_badge.clone();
+                    ui.set_time(self.process_start.elapsed().as_secs_f64());
+                    let mut input = std::mem::take(&mut self.ui_input);
+                    input.held = self.ui_mouse_down;
+                    if self.raw.held.contains("Space")
+                        || self.raw.held.contains("Enter")
+                        || self.raw.held.contains("NumpadEnter")
+                    {
+                        input.keys |= eo_ui::key::HOLD_CONFIRM;
+                    }
+                    // Tick before prepare so the radial NFC ring & emerald confirm render freshly each frame!
+                    let tick_ev = ui.tick_clipper_kiosk(dt as f32);
+                    let prep_ev = ui.prepare(&g.ctx.device, &g.ctx.queue, &mut enc, g.config.width, g.config.height, &input);
+                    self.ui_input.mouse = input.mouse;
+                    ui.update_backdrop_from_texture(&g.ctx.device, &g.ctx.queue, &mut enc, &surf.texture, None);
+                    ui.draw(&g.ctx.device, &mut enc, &ui_view, ui_format, None);
+                    ui_cues |= ui.take_cues();
+                    clipper_events = [tick_ev, prep_ev];
+                    kiosk_still_open = ui.is_clipper_kiosk_open();
+                }
             } else if let (Some(ph), true) = (self.photo.as_ref(), photo_on) {
                 // the photo panel over the picture (never in a saved photo).
                 let ui = g.ui.get_or_insert_with(|| {
@@ -3084,7 +3220,8 @@ mod window {
                 ui.update_backdrop_from_texture(&g.ctx.device, &g.ctx.queue, &mut enc, &surf.texture, None);
                 ui.draw(&g.ctx.device, &mut enc, &ui_view, ui_format, None);
             } else if !fly_on && (hud_prompt.is_some() || self.subway_life.is_some()) {
-                // Live gameplay HUD with unmistakable on-screen contextual prompts (elevator, faregates, TVMs, agent booths).
+                // Live gameplay HUD with unmistakable on-screen contextual prompts (elevator, faregates, TVMs, agent booths, benches)
+                // and underground Clipper balance pill.
                 if let Some(ui) = g.ui.as_mut() {
                     ui.set_screen(eo_ui::Screen::Hud);
                     ui.photo = None;
@@ -3099,6 +3236,7 @@ mod window {
                         _ => eo_ui::HudMode::OnFoot,
                     };
                     ui.hud.prompt = hud_prompt;
+                    ui.hud.clipper_badge = clipper_badge;
                     ui.set_time(self.process_start.elapsed().as_secs_f64());
                     if eo_render::devlog::enabled() {
                         crate::devlog::sync_ui(ui, &mut g.devlogs_seq);
@@ -3120,6 +3258,7 @@ mod window {
                     ui.photo = None;
                     ui.hud_chrome = false;
                     ui.hud.prompt = None;
+                    ui.hud.clipper_badge = None;
                     ui.set_time(self.process_start.elapsed().as_secs_f64());
                     crate::devlog::sync_ui(ui, &mut g.devlogs_seq);
                     let ui_view = if use_plain {
@@ -3139,6 +3278,8 @@ mod window {
             };
             if self.paused {
                 audio_in.menu = eo_audio::city::Menu::Paused;
+                audio_in.ui = ui_cues;
+            } else if ui_cues != 0 {
                 audio_in.ui = ui_cues;
             }
             audio_in.radio_audible = !frozen && !self.car_access.is_active() && matches!(self.player.mode, Mode::Driving(_));
@@ -3246,6 +3387,22 @@ mod window {
                 self.player_ms_max = 0.0;
                 self.player_ms_sum = 0.0;
                 self.fps_t = Instant::now();
+            }
+            for ev in clipper_events.into_iter().flatten() {
+                match ev {
+                    eo_ui::Event::ClipperPurchased { added_cents, new_card } => {
+                        if let Some(subway) = &mut self.subway_life {
+                            subway.credit_clipper(added_cents, new_card);
+                        }
+                    }
+                    eo_ui::Event::ClipperClosed => {
+                        self.close_clipper_kiosk();
+                    }
+                    _ => {}
+                }
+            }
+            if self.clipper_kiosk_open && !kiosk_still_open {
+                self.close_clipper_kiosk();
             }
             match ui_event {
                 Some(eo_ui::Event::Resume) => {
@@ -3462,7 +3619,7 @@ mod window {
                     self.player.clear_vehicle_toggle();
                     self.set_looking(false);
                 }
-                WindowEvent::CursorMoved { position, .. } if self.paused => {
+                WindowEvent::CursorMoved { position, .. } if self.paused || self.clipper_kiosk_open => {
                     let p = [position.x as f32, position.y as f32];
                     if self.ui_mouse_down {
                         if let Some(old) = self.ui_input.mouse {
@@ -3474,13 +3631,13 @@ mod window {
                     self.ui_input.mouse = Some(p);
                 }
                 WindowEvent::MouseInput { state, button, .. } => {
-                    if self.paused {
+                    if self.paused || self.clipper_kiosk_open {
                         if button == MouseButton::Left {
                             self.ui_mouse_down = state == ElementState::Pressed;
                             if self.ui_mouse_down {
                                 self.ui_input.click = true;
                             } else {
-                                self.ui_input.release = true; // (the pause map's click-to-mark)
+                                self.ui_input.release = true; // (the pause map's click-to-mark / kiosk NFC release)
                             }
                         }
                         return;
@@ -3503,7 +3660,7 @@ mod window {
                 WindowEvent::KeyboardInput { event, .. } => {
                     if let PhysicalKey::Code(code) = event.physical_key {
                         let name = format!("{code:?}");
-                        if self.paused {
+                        if self.paused || self.clipper_kiosk_open {
                             if event.state == ElementState::Pressed {
                                 let shift = self.raw.held.contains("ShiftLeft") || self.raw.held.contains("ShiftRight");
                                 if !event.repeat && crate::devlog::handle_hotkey(code, shift, self.gfx.as_mut().and_then(|g| g.ui.as_mut())) {
@@ -3514,11 +3671,15 @@ mod window {
                                     KeyCode::ArrowDown => eo_ui::key::DOWN,
                                     KeyCode::ArrowLeft => eo_ui::key::LEFT,
                                     KeyCode::ArrowRight => eo_ui::key::RIGHT,
-                                    KeyCode::Enter | KeyCode::Space => eo_ui::key::ENTER,
+                                    KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space => eo_ui::key::ENTER,
                                     KeyCode::Escape => eo_ui::key::ESCAPE,
                                     KeyCode::Tab if shift => eo_ui::key::SHIFT_TAB,
                                     KeyCode::Tab => eo_ui::key::TAB,
                                     KeyCode::KeyR => eo_ui::key::RESET,
+                                    KeyCode::Digit1 => eo_ui::key::DIGIT_1,
+                                    KeyCode::Digit2 => eo_ui::key::DIGIT_2,
+                                    KeyCode::Digit3 => eo_ui::key::DIGIT_3,
+                                    KeyCode::Digit4 => eo_ui::key::DIGIT_4,
                                     _ => 0,
                                 };
                                 self.raw.held.insert(name);
@@ -5802,5 +5963,36 @@ mod play_defaults_tests {
         let tvm_prompt = compute_hud_prompt(&buyer, &cw, Some(&subway_life), false, false)
             .expect("TVM HUD prompt must populate");
         assert_eq!(tvm_prompt, ("E".into(), "Buy BART / Clipper Ticket".into()));
+
+        // 3. Standing near a platform bench edge shows the lower-priority W/S sit hint,
+        //    while Elevator prompts still take strict top priority.
+        if let Some(bench) = subway_life.concourse().benches.first().cloned() {
+            let bench_feet = DVec3::new(
+                bench.center[0] + bench.v_axis[0] * 0.90,
+                bench.floor_y,
+                bench.center[1] + bench.v_axis[1] * 0.90,
+            );
+            let toward_yaw = (-bench.v_axis[0]).atan2(-bench.v_axis[1]);
+            let sitter = Player::new(bench_feet, toward_yaw);
+            let _ = subway_life.step(1.0 / 60.0, bench_feet, true, false, &mut cw);
+            let _ = subway_life.step_bench_sit(
+                1.0 / 60.0,
+                crate::subway_life::BenchSitInput {
+                    feet: bench_feet,
+                    look_yaw: toward_yaw,
+                    facing_yaw: toward_yaw,
+                    move_y: 0.0,
+                    eligible: true,
+                    ..Default::default()
+                },
+            );
+            let bench_prompt = compute_hud_prompt(&sitter, &cw, Some(&subway_life), false, false)
+                .expect("bench sit hint must populate");
+            assert_eq!(bench_prompt, ("W/S".into(), "Hold W or S to Sit on Bench".into()));
+            // Elevator prompt at lift stop still takes top priority over bench hint!
+            let elev_over_bench = compute_hud_prompt(&lifter, &cw, Some(&subway_life), false, false)
+                .expect("elevator priority preserved");
+            assert!(elev_over_bench.1.starts_with("Take Elevator — "));
+        }
     }
 }

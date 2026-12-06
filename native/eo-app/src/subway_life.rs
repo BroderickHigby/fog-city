@@ -1,38 +1,48 @@
 //! (`--subway`) Underground Embarcadero Station life:
 //!
-//! 1. **Underground Commuters & Station Agents**: 28–36 rigged Rocketbox adult
+//! 1. **Underground Commuters & Station Agents**: ~36–40 rigged Rocketbox adult
 //!    characters (`eo_agents::library::Library`) active only when `--subway` is
 //!    enabled and the camera/player is within `ACTIVE_RADIUS_M` (160 m) of
 //!    Embarcadero Station (zero overhead elsewhere in San Francisco). Covers:
-//!    - Station Agent NPCs standing behind each booth counter facing out toward
-//!      the unpaid concourse / TVMs / faregates.
+//!    - Seated Station Agent NPCs inside each hollow Station Agent Booth on the
+//!      office swivel chair behind the open-knee service desk.
 //!    - Market Street entrance commuters walking down the stairs and riding up
 //!      the moving street escalators (`0.50 m/s` standing smoothly on steps).
 //!    - Concourse commuters stopping at Clipper TVMs, tapping & walking through
-//!      faregate lanes (swinging the twin polycarbonate doors open), and
-//!      circulating across the paid concourse.
+//!      faregate lanes (swinging the twin polycarbonate doors open), leaning on
+//!      marble concourse walls, and browsing 3D smartphones.
 //!    - Interior escalator & stair commuters riding between Concourse (`-1`),
 //!      Muni Metro (`-2`), and BART (`-3`).
-//!    - Muni & BART island-platform strollers, track-edge waiters (cleanly back
-//!      from the yellow ADA tactile warning strip), and commuters resting on or
-//!      beside the 1:1 platform benches.
+//!    - Muni & BART island-platform seated bench commuters (calm waiting,
+//!      seated smartphone browsing with real 3D phones, and smooth periodic
+//!      `SitDown -> Seated -> StandUp` cycles), wall/shaft-leaning commuters,
+//!      standing smartphone browsers, and trackside platform strollers.
 //!    Works identically in live `--play` mode and deterministic `--shots` /
 //!    `--capture` / `--bench` renders.
 //!
-//! 2. **Interactive Ticketed Faregates with Real Physics**:
+//! 2. **Clipper Ticket Kiosk Mini-Game & Automatic Walk-Up Faregates**:
 //!    - Every faregate lane registers a solid 72-inch+ (`2.16 m` tall) Rapier
 //!      `MovableBox` collider in `CollisionWorld` so an unticketed player
 //!      physically cannot walk, jump, or squeeze past a closed gate.
-//!    - Buying a Clipper ticket at any Ticket Vending Machine (`E`) or Station
-//!      Agent Booth (`E`) activates `has_clipper_ticket` and triggers a 3-second
-//!      HUD confirmation banner (`"OK"`).
-//!    - Tapping `E` at a faregate on the unpaid side (with a ticket) or on the
-//!      paid side (always allowed to exit!) smoothly swings both clear
-//!      polycarbonate door leaves open (`0° -> 85°` over `0.35 s`) via
-//!      `Renderer::write_vertices` and retracts that lane's Rapier collider for
-//!      `4.0 s` (extended while the player remains inside the lane).
-//!    - Approaching NPC commuters visually swing their lane's doors open without
-//!      unlocking Rapier collision for an unticketed player.
+//!    - Pressing `E` at any Clipper TVM or Station Agent Booth opens the
+//!      interactive Clipper Kiosk Mini-Game overlay (`eo-ui`), crediting the
+//!      player's Clipper balance (`$5 / $10 / $20 / $40`) on completion.
+//!    - Walking within `1.65 m` of any faregate with valid Clipper balance
+//!      (`>= $2.40`) — or exiting from the paid side — AUTOMATICALLY taps
+//!      Clipper, deducts `$2.40` on entry (zero double-charge), unlocks the
+//!      Rapier collider, and smoothly swings both 72-inch polycarbonate doors
+//!      wide open (`0° -> 85°`) via `Renderer::write_vertices`.
+//!    - Walking up to an unpaid faregate without a valid Clipper balance keeps
+//!      the collider strictly locked and prompts `("!", "Clipper Ticket Required — Use Ticket Machine [E]")`.
+//!
+//! 3. **Smooth Contextual Hold-W / Hold-S Bench Sitting**:
+//!    - Near any Muni or BART double-sided bench edge (`<= 1.05 m`), holding
+//!      `W` (pushing toward the bench) or `S` (backing/leaning toward it) for
+//!      `0.35 s` smoothly glides the player to the seat edge (`Approaching`),
+//!      plays a smooth `SitDown` transition (`0.70 s`) with monotonic camera
+//!      eye drop (`0.0 -> 0.44 m`), settles into `Seated` (`SitBench`), and
+//!      smoothly plays `StandUp` (`0.65 s`) stepping clear when `W` is pressed
+//!      again (after a `0.25 s` debounce).
 
 use anyhow::{Context, Result};
 use eo_agents::library::Library;
@@ -56,10 +66,16 @@ pub const ACTIVE_RADIUS_M: f64 = 160.0;
 /// Faregate door open/close swing duration (s) and max swing angle (~85 deg).
 const GATE_SWING_S: f64 = 0.35;
 const GATE_MAX_ANGLE_RAD: f32 = 1.48;
+/// Standard SF transit fare deducted automatically on unpaid faregate entry ($2.40).
+pub const SF_FARE_CENTS: u32 = 240;
+/// Automatic walk-up faregate tap/open trigger distance (m).
+pub const GATE_AUTO_OPEN_M: f64 = 1.65;
 /// How long an authorized player tap keeps a faregate unlocked (s).
 const GATE_PLAYER_OPEN_S: f64 = 4.0;
 /// Minimum remaining open window while player stands inside the lane corridor (s).
 const GATE_PLAYER_HOLD_S: f64 = 0.65;
+/// Cooldown preventing double-charging on the same faregate passage or paid exit (s).
+const GATE_CHARGE_COOLDOWN_S: f64 = 4.5;
 /// How long an approaching NPC visually holds a faregate leaf open (s).
 const GATE_NPC_OPEN_S: f64 = 1.25;
 /// Distance at which an NPC triggers visual faregate door swing (m).
@@ -68,12 +84,28 @@ const GATE_NPC_TRIGGER_M: f64 = 1.40;
 const GATE_INTERACT_M: f64 = 2.10;
 const TVM_INTERACT_M: f64 = 2.30;
 const BOOTH_INTERACT_M: f64 = 2.60;
-/// Duration of the ticket purchase confirmation HUD banner (s).
+/// Duration of the ticket purchase / fare tap confirmation HUD banner (s).
 const TICKET_TOAST_S: f64 = 3.0;
 /// Vertical height of the closed faregate Rapier barrier (m, impossible to jump over).
 const GATE_COLLIDER_HEIGHT_M: f64 = 2.16;
 /// Safe retracted Y offset when a faregate collider is opened for a player (m).
 const GATE_COLLIDER_OPEN_DROP_M: f64 = 50.0;
+
+/// Contextual Hold-W / Hold-S bench sitting timing and geometry constants.
+pub const BENCH_DETECT_M: f64 = 1.05;
+pub const BENCH_HOLD_TRIGGER_S: f64 = 0.35;
+pub const BENCH_APPROACH_S: f64 = 0.40;
+pub const BENCH_SIT_DOWN_S: f64 = 0.70;
+pub const BENCH_STAND_DEBOUNCE_S: f64 = 0.25;
+pub const BENCH_STAND_UP_S: f64 = 0.65;
+pub const BENCH_CAMERA_DROP_M: f64 = 0.44;
+pub const BENCH_SEAT_EDGE_OFFSET_M: f64 = 0.48;
+pub const BENCH_STAND_STEP_OUT_M: f64 = 0.26;
+/// Exact platform bench seat slat height above walking floor (m).
+pub const BENCH_SEAT_HEIGHT_M: f64 = 0.455;
+/// Standard Embarcadero double-sided platform bench dimensions (m).
+const BENCH_LEN_U_M: f64 = 2.46;
+const BENCH_LEN_V_M: f64 = 1.12;
 
 /// Cached unscaled Embarcadero center in city metres for fast O(1) `active_near`.
 static EMBARCADERO_CENTER_RAW: OnceLock<[f64; 2]> = OnceLock::new();
@@ -166,6 +198,34 @@ pub struct ConcourseLayout {
     pub muni_y: f64,
     pub bart_y: f64,
     pub fare_lines: Vec<FareLineLayout>,
+    #[serde(default)]
+    pub benches: Vec<PlatformBenchLayout>,
+}
+
+/// Authoritative Muni (`-2`) / BART (`-3`) double-sided platform bench descriptor
+/// (mirrors `eo_landmarks::subway_deck::PlatformBench`).
+#[derive(Clone, Debug, Deserialize)]
+#[allow(dead_code)]
+pub struct PlatformBenchLayout {
+    pub id: String,
+    pub level: i32,
+    pub center: [f64; 2],
+    pub floor_y: f64,
+    pub seat_y: f64,
+    pub u_axis: [f64; 2],
+    pub v_axis: [f64; 2],
+    pub len_u: f64,
+    pub len_v: f64,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[allow(dead_code)]
+struct LiftCoreMeta {
+    ring: Vec<[f64; 2]>,
+    y0: f64,
+    y1: f64,
+    #[serde(default)]
+    door_face: Option<usize>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -353,28 +413,55 @@ fn parse_interior_conveyors(layout: &serde_json::Value) -> HashMap<u64, Interior
     out
 }
 
+fn parse_lift_cores(layout: &serde_json::Value) -> Vec<LiftCoreMeta> {
+    let mut out = Vec::new();
+    if let Some(arr) = layout.get("lift_cores").and_then(|v| v.as_array()) {
+        for item in arr {
+            if let Ok(c) = serde_json::from_value::<LiftCoreMeta>(item.clone()) {
+                if c.ring.len() >= 3 {
+                    out.push(c);
+                }
+            }
+        }
+    }
+    out
+}
+
 impl ConcourseLayout {
     /// Read authoritative `concourse_infra` from `StationBuild::layout()` (emitted by
     /// `eo_landmarks::subway_deck`), falling back cleanly to a geometrically validated
-    /// concourse layout when running against an older deck build.
-    fn from_station_build(built: &StationBuild, layout: &serde_json::Value, levels: &BTreeMap<i32, LevelGeo>) -> Self {
+    /// concourse & platform-bench layout when running against an older deck build.
+    fn from_station_build(
+        built: &StationBuild,
+        layout: &serde_json::Value,
+        levels: &BTreeMap<i32, LevelGeo>,
+        bench_spacing: f64,
+    ) -> Self {
         if let Some(val) = layout.get("concourse_infra") {
-            if let Ok(parsed) = serde_json::from_value::<ConcourseLayout>(val.clone()) {
+            if let Ok(mut parsed) = serde_json::from_value::<ConcourseLayout>(val.clone()) {
                 if !parsed.fare_lines.is_empty() {
+                    if parsed.benches.is_empty() {
+                        parsed.benches = fallback_platform_benches(built, levels, bench_spacing);
+                    }
                     return parsed;
                 }
             }
         }
-        Self::fallback_from_build(built, levels)
+        Self::fallback_from_build(built, levels, bench_spacing)
     }
 
-    fn fallback_from_build(built: &StationBuild, levels: &BTreeMap<i32, LevelGeo>) -> Self {
+    fn fallback_from_build(
+        built: &StationBuild,
+        levels: &BTreeMap<i32, LevelGeo>,
+        bench_spacing: f64,
+    ) -> Self {
         let level_y = built.level_y.get(&-1).copied().unwrap_or(built.datum_y - 5.8);
-        let ceiling_y = built.ceiling_y.get(&-1).copied().unwrap_or(level_y + 4.15);
+        let ceiling_y = built.ceiling_y.get(&-1).copied().unwrap_or(level_y + 3.55);
         let muni_y = built.level_y.get(&-2).copied().unwrap_or(level_y - 5.28);
         let bart_y = built.level_y.get(&-3).copied().unwrap_or(muni_y - 5.26);
+        let benches = fallback_platform_benches(built, levels, bench_spacing);
         let Some(conc) = levels.get(&-1) else {
-            return Self { level_y, ceiling_y, muni_y, bart_y, fare_lines: Vec::new() };
+            return Self { level_y, ceiling_y, muni_y, bart_y, fare_lines: Vec::new(), benches };
         };
 
         // Compute bounds of interior connectors on level -1 so both fare lines sit strictly
@@ -458,6 +545,7 @@ impl ConcourseLayout {
                 build_line("east", east_u, 1.0),
                 build_line("west", west_u, -1.0),
             ],
+            benches,
         }
     }
 }
@@ -622,6 +710,7 @@ pub fn write_door_leaf(leaf: &DoorLeaf, open_frac: f32) -> Vec<(u32, Vec<Vertex>
 
 /// Role tag for diagnostics & unit tests.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
 pub enum CommuterRole {
     StationAgent,
     StreetStair,
@@ -632,19 +721,82 @@ pub enum CommuterRole {
     PlatformStroll,
     PlatformWait,
     PlatformBench,
+    WallLean,
+    PhoneBrowse,
+}
+
+/// Semantic pose for Embarcadero underground NPCs and station agents.
+/// Resolves directly onto `anim-poses-r4`'s skeletal families (`SitBench`,
+/// `SitBenchPhone`, `SitDown`, `StandUp`, `LeanWall`, `PhoneBrowse`) with
+/// clean fallback on older motion tables.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
+pub enum SubwayPose {
+    Idle,
+    Wait,
+    Talk,
+    Call,
+    /// Standing commuter gazing at a 3D smartphone in hand (`PhoneBrowse` + 3D phone prop).
+    PhoneBrowse,
+    /// Seated upright on a `0.455 m` platform bench or hollow-booth swivel chair (`SitBench`).
+    SitBench,
+    /// Seated on a `0.455 m` platform bench gazing at a 3D smartphone (`SitBenchPhone` + 3D phone prop).
+    SitBenchPhone,
+    /// Non-looping smooth stand -> sit transition (`0.0..=1.0`, `SitDown`).
+    SitDown,
+    /// Non-looping smooth sit -> stand transition (`0.0..=1.0`, `StandUp`).
+    StandUp,
+    /// Casual commuter leaning back against a station marble wall or shaft face (`LeanWall`).
+    LeanWall,
+}
+
+impl SubwayPose {
+    /// Map directly onto `eo_agents::motion::Family` (including Round 4 transit poses
+    /// `SitBench`, `SitBenchPhone`, `SitDown`, `StandUp`, `LeanWall`, and `PhoneBrowse`).
+    #[inline]
+    pub const fn to_family(self) -> Family {
+        match self {
+            SubwayPose::Idle => Family::Idle,
+            SubwayPose::Wait => Family::Wait,
+            SubwayPose::Talk => Family::Talk,
+            SubwayPose::Call => Family::Call,
+            SubwayPose::PhoneBrowse => Family::PhoneBrowse,
+            SubwayPose::SitBench => Family::SitBench,
+            SubwayPose::SitBenchPhone => Family::SitBenchPhone,
+            SubwayPose::SitDown => Family::SitDown,
+            SubwayPose::StandUp => Family::StandUp,
+            SubwayPose::LeanWall => Family::LeanWall,
+        }
+    }
+
+    #[inline]
+    pub const fn holds_phone(self) -> bool {
+        self.to_family().holds_phone()
+    }
+
+    #[inline]
+    #[allow(dead_code)]
+    pub const fn is_seated(self) -> bool {
+        matches!(self, SubwayPose::SitBench | SubwayPose::SitBenchPhone)
+    }
 }
 
 #[derive(Clone, Debug)]
 enum Segment {
     Walk { a: DVec3, b: DVec3, speed: f64 },
-    RideEscalator { a: DVec3, b: DVec3, speed: f64, yaw: f32, family: Family },
+    RideEscalator { a: DVec3, b: DVec3, speed: f64, yaw: f32, pose: SubwayPose },
     Dwell {
         pos: DVec3,
-        /// Optional bench seat anchor when `Family::SitChair` is cooked in `Library`.
-        seat_pos: Option<DVec3>,
         yaw: f32,
         duration_s: f64,
-        family: Family,
+        pose: SubwayPose,
+    },
+    /// Smooth non-looping skeletal transition (`SitDown` or `StandUp`, `progress` 0.0 -> 1.0).
+    Transition {
+        pos: DVec3,
+        yaw: f32,
+        duration_s: f64,
+        pose: SubwayPose,
     },
 }
 
@@ -653,14 +805,16 @@ impl Segment {
         match self {
             Segment::Walk { a, b, speed } => ((*b - *a).length() / speed.max(0.25)).max(0.05),
             Segment::RideEscalator { a, b, speed, .. } => ((*b - *a).length() / speed.max(0.15)).max(0.1),
-            Segment::Dwell { duration_s, .. } => duration_s.max(0.2),
+            Segment::Dwell { duration_s, .. } | Segment::Transition { duration_s, .. } => duration_s.max(0.2),
         }
     }
 
     fn start_yaw(&self) -> f32 {
         match self {
             Segment::Walk { a, b, .. } => yaw_toward(b.x - a.x, b.z - a.z),
-            Segment::RideEscalator { yaw, .. } | Segment::Dwell { yaw, .. } => *yaw,
+            Segment::RideEscalator { yaw, .. }
+            | Segment::Dwell { yaw, .. }
+            | Segment::Transition { yaw, .. } => *yaw,
         }
     }
 }
@@ -669,13 +823,17 @@ impl Segment {
 #[allow(dead_code)]
 pub struct CommuterSample {
     pub pos: DVec3,
-    pub seat_pos: Option<DVec3>,
     pub yaw: f32,
     pub speed_mps: f32,
-    pub family: Family,
+    pub pose: SubwayPose,
+    pub transition_progress: Option<f32>,
+    pub holds_phone: bool,
     pub walk_dist_m: f64,
     pub role: CommuterRole,
     pub level: i32,
+    pub avatar_slot: usize,
+    pub anchor_wall: Option<([f64; 2], [f64; 2])>,
+    pub bench_id: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -685,10 +843,11 @@ struct CommuterRoute {
     level: i32,
     avatar_slot: usize,
     is_agent: bool,
-    scale_jitter: f32,
     phase_offset_s: f64,
     segments: Vec<Segment>,
     total_s: f64,
+    anchor_wall: Option<([f64; 2], [f64; 2])>,
+    bench_id: Option<String>,
 }
 
 impl CommuterRoute {
@@ -702,18 +861,28 @@ impl CommuterRoute {
         segments: Vec<Segment>,
     ) -> Self {
         let total_s: f64 = segments.iter().map(Segment::duration).sum::<f64>().max(1.0);
-        let jitter_hash = (avatar_slot.wrapping_mul(2654435761) >> 24) as f32 / 255.0;
         Self {
             tag: tag.into(),
             role,
             level,
             avatar_slot,
             is_agent,
-            scale_jitter: 0.96 + jitter_hash * 0.08,
             phase_offset_s: phase_frac.rem_euclid(1.0) * total_s,
             segments,
             total_s,
+            anchor_wall: None,
+            bench_id: None,
         }
+    }
+
+    fn with_anchor_wall(mut self, wall: ([f64; 2], [f64; 2])) -> Self {
+        self.anchor_wall = Some(wall);
+        self
+    }
+
+    fn with_bench_id(mut self, id: impl Into<String>) -> Self {
+        self.bench_id = Some(id.into());
+        self
     }
 
     fn sample(&self, time_s: f64) -> CommuterSample {
@@ -745,37 +914,63 @@ impl CommuterRoute {
                         let base_yaw = yaw_toward(b.x - a.x, b.z - a.z);
                         CommuterSample {
                             pos,
-                            seat_pos: None,
                             yaw: smooth_yaw(base_yaw),
                             speed_mps: *speed as f32,
-                            family: Family::Idle,
+                            pose: SubwayPose::Idle,
+                            transition_progress: None,
+                            holds_phone: false,
                             walk_dist_m: walk_dist + len * frac,
                             role: self.role,
                             level: self.level,
+                            avatar_slot: self.avatar_slot,
+                            anchor_wall: self.anchor_wall,
+                            bench_id: self.bench_id.clone(),
                         }
                     }
-                    Segment::RideEscalator { a, b, yaw, family, .. } => {
+                    Segment::RideEscalator { a, b, yaw, pose, .. } => {
                         let pos = a.lerp(*b, frac);
                         CommuterSample {
                             pos,
-                            seat_pos: None,
                             yaw: smooth_yaw(*yaw),
                             speed_mps: 0.0, // stand naturally on moving steps
-                            family: *family,
+                            pose: *pose,
+                            transition_progress: None,
+                            holds_phone: pose.holds_phone(),
                             walk_dist_m: walk_dist,
                             role: self.role,
                             level: self.level,
+                            avatar_slot: self.avatar_slot,
+                            anchor_wall: self.anchor_wall,
+                            bench_id: self.bench_id.clone(),
                         }
                     }
-                    Segment::Dwell { pos, seat_pos, yaw, family, .. } => CommuterSample {
+                    Segment::Dwell { pos, yaw, pose, .. } => CommuterSample {
                         pos: *pos,
-                        seat_pos: *seat_pos,
-                        yaw: smooth_yaw(*yaw),
+                        yaw: if n == 1 { *yaw } else { smooth_yaw(*yaw) },
                         speed_mps: 0.0,
-                        family: *family,
+                        pose: *pose,
+                        transition_progress: None,
+                        holds_phone: pose.holds_phone(),
                         walk_dist_m: walk_dist,
                         role: self.role,
                         level: self.level,
+                        avatar_slot: self.avatar_slot,
+                        anchor_wall: self.anchor_wall,
+                        bench_id: self.bench_id.clone(),
+                    },
+                    Segment::Transition { pos, yaw, pose, .. } => CommuterSample {
+                        pos: *pos,
+                        yaw: *yaw,
+                        speed_mps: 0.0,
+                        pose: *pose,
+                        transition_progress: Some(frac as f32),
+                        holds_phone: false,
+                        walk_dist_m: walk_dist,
+                        role: self.role,
+                        level: self.level,
+                        avatar_slot: self.avatar_slot,
+                        anchor_wall: self.anchor_wall,
+                        bench_id: self.bench_id.clone(),
                     },
                 };
             }
@@ -786,13 +981,17 @@ impl CommuterRoute {
         }
         CommuterSample {
             pos: DVec3::ZERO,
-            seat_pos: None,
             yaw: 0.0,
             speed_mps: 0.0,
-            family: Family::Idle,
+            pose: SubwayPose::Idle,
+            transition_progress: None,
+            holds_phone: false,
             walk_dist_m: 0.0,
             role: self.role,
             level: self.level,
+            avatar_slot: self.avatar_slot,
+            anchor_wall: self.anchor_wall,
+            bench_id: self.bench_id.clone(),
         }
     }
 }
@@ -891,23 +1090,143 @@ fn lerp_angle(a: f32, b: f32, t: f32) -> f32 {
 }
 
 #[inline]
+fn lerp_angle_f64(a: f64, b: f64, t: f64) -> f64 {
+    let mut d = (b - a) % std::f64::consts::TAU;
+    if d > std::f64::consts::PI {
+        d -= std::f64::consts::TAU;
+    } else if d < -std::f64::consts::PI {
+        d += std::f64::consts::TAU;
+    }
+    a + d * t
+}
+
+#[inline]
+fn smoothstep(u: f64) -> f64 {
+    let t = u.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+#[inline]
 fn fract(x: f64) -> f64 {
     x - x.floor()
 }
 
-fn standing_clip(lib: &Library, family: Family, key: &str, time_s: f64, phase_off: f64) -> (u32, f32) {
-    let mo = &lib.meta.motion;
-    if let Some((slot, lp)) = mo.pick_loop(family, key) {
-        let secs = mo.loop_seconds(slot, lp).max(0.5);
-        return (slot as u32, mo.clip_phase(slot, lp, time_s / secs + phase_off));
+/// Target realistic adult stature height (metres) for Embarcadero underground NPCs:
+/// full SF adult height range `1.70..=1.88 m` (mean `~1.78 m`), eliminating downward
+/// `0.96` shrink jitter on shorter avatars so people match 1:1 station architecture.
+pub fn npc_target_height_m(avatar_slot: usize, female: Option<bool>) -> f64 {
+    let h = ((avatar_slot as u32).wrapping_mul(2654435761) >> 24) as f64 / 255.0;
+    match female {
+        Some(true) => 1.70 + h * 0.09,   // 1.70..=1.79 m (mean 1.745 m)
+        Some(false) => 1.76 + h * 0.12,  // 1.76..=1.88 m (mean 1.82 m)
+        None => 1.72 + h * 0.14,         // 1.72..=1.86 m (mean 1.79 m)
     }
-    let fallback = match family {
-        Family::Talk | Family::Listen => CLIP_TALK,
-        Family::Text | Family::Call => CLIP_PHONE,
+}
+
+/// Resolve `GpuAgent::scale` so an underground commuter renders at exact target
+/// adult height (`1.70..=1.88 m`).
+pub fn npc_adult_scale(lib: &Library, pool_idx: usize, avatar_slot: usize) -> f32 {
+    let people = eo_data::groundscale::people();
+    let target_h = npc_target_height_m(avatar_slot, lib.meta.person_female(pool_idx));
+    if let Some(&authored_h) = lib.meta.family_heights.get(pool_idx) {
+        let authored = f64::from(authored_h);
+        if authored.is_finite() && (1.3..=2.2).contains(&authored) {
+            return ((target_h / authored) * people) as f32;
+        }
+    }
+    let base = lib.meta.person_scale(pool_idx);
+    let drawn = lib.meta.drawn_height(pool_idx);
+    if drawn.is_finite() && drawn > 0.5 {
+        (base * (target_h / drawn).max(1.0)) as f32
+    } else {
+        base as f32
+    }
+}
+
+/// Resolve `(clip_slot, clip_phase)` for any `SubwayPose`, using `eo_agents::motion::MotionMeta`'s
+/// exact Round 4 transit families (`SitBench`, `SitBenchPhone`, `SitDown`, `StandUp`, `LeanWall`,
+/// `PhoneBrowse`) with non-wrapping `sample_transition` for one-shot sit/stand animations and clean
+/// fallback when running with `--no-lounge`.
+pub fn resolve_pose_clip(
+    lib: &Library,
+    pose: SubwayPose,
+    key: &str,
+    time_s: f64,
+    phase_off: f64,
+    one_shot_progress: Option<f32>,
+) -> (u32, f32) {
+    let mo = &lib.meta.motion;
+    let primary = pose.to_family();
+    if let Some(prog) = one_shot_progress {
+        if let Some(res) = mo.sample_transition(primary, key, f64::from(prog)) {
+            return res;
+        }
+    } else if let Some(res) = mo.sample_loop(primary, key, time_s, phase_off) {
+        return res;
+    }
+
+    // Fallback preference chain when `--no-lounge` disables transit poses.
+    let fallbacks: &[Family] = match pose {
+        SubwayPose::Idle => &[Family::Idle],
+        SubwayPose::Wait => &[Family::Wait, Family::Idle],
+        SubwayPose::Talk => &[Family::Talk, Family::Idle],
+        SubwayPose::Call => &[Family::Call, Family::Text],
+        SubwayPose::PhoneBrowse => &[Family::Text, Family::Call],
+        SubwayPose::SitBench => &[Family::SitChair, Family::SitLounge, Family::Idle],
+        SubwayPose::SitBenchPhone => &[Family::SitBench, Family::SitChair, Family::Text, Family::Idle],
+        SubwayPose::SitDown | SubwayPose::StandUp => &[Family::SitBench, Family::SitChair, Family::SitLounge, Family::Idle],
+        SubwayPose::LeanWall => &[Family::Wait, Family::Idle],
+    };
+    for &fam in fallbacks {
+        if let Some(prog) = one_shot_progress {
+            if let Some(res) = mo.sample_transition(fam, key, f64::from(prog)) {
+                return res;
+            }
+        } else if let Some(res) = mo.sample_loop(fam, key, time_s, phase_off) {
+            return res;
+        }
+    }
+    let fallback = match pose {
+        SubwayPose::Talk => CLIP_TALK,
+        SubwayPose::Call | SubwayPose::PhoneBrowse | SubwayPose::SitBenchPhone => CLIP_PHONE,
         _ => CLIP_IDLE,
     };
+    if let Some(prog) = one_shot_progress {
+        return (fallback, prog.clamp(0.0, 0.999));
+    }
     let secs = lib.meta.clip_seconds[fallback as usize].max(0.5) as f64;
     (fallback, fract(time_s / secs + phase_off) as f32)
+}
+
+/// Apply a `SubwayPose` directly to `agent` using `Library::apply_motion_transition` (for
+/// one-shot `SitDown` / `StandUp`) or `Library::apply_motion_loop` (for `SitBench`,
+/// `SitBenchPhone`, `LeanWall`, `PhoneBrowse`, etc.), falling back cleanly when `--no-lounge`.
+pub fn apply_pose_to_agent(
+    lib: &Library,
+    agent: &mut GpuAgent,
+    pose: SubwayPose,
+    key: &str,
+    time_s: f64,
+    phase_off: f64,
+    one_shot_progress: Option<f32>,
+) {
+    let applied = if let Some(prog) = one_shot_progress {
+        lib.apply_motion_transition(agent, pose.to_family(), key, f64::from(prog))
+    } else {
+        lib.apply_motion_loop(agent, pose.to_family(), key, time_s, phase_off)
+    };
+    if !applied {
+        let (slot, ph) = resolve_pose_clip(lib, pose, key, time_s, phase_off, one_shot_progress);
+        agent.clip = slot;
+        agent.clip_phase = ph;
+        agent.speed = 0.0;
+    }
+}
+
+/// Emit a real 3D smartphone `GpuAgent` anchored cleanly in the commuter's right hand
+/// using `eo_agents::feed::person_held_phone_instance`.
+fn emit_commuter_phone(lib: &Library, person: &GpuAgent, pose: SubwayPose) -> Option<GpuAgent> {
+    eo_agents::feed::person_held_phone_instance(lib, person, pose.to_family())
 }
 
 impl SubwayRoster {
@@ -920,7 +1239,8 @@ impl SubwayRoster {
         self.routes.iter().map(|r| r.sample(time_s)).collect()
     }
 
-    /// Emit all Embarcadero Station commuters & agents as GPU instances.
+    /// Emit all Embarcadero Station commuters, seated station agents, and held 3D smartphone
+    /// props as GPU instances.
     pub fn emit_agents(&self, lib: &Library, time_s: f64, out: &mut Vec<GpuAgent>) {
         if lib.meta.people_models.is_empty() {
             return;
@@ -928,51 +1248,55 @@ impl SubwayRoster {
         let commuters = resolve_pool(lib, COMMUTER_AVATARS);
         let agents = resolve_pool(lib, AGENT_AVATARS);
         let mo = &lib.meta.motion;
-        out.reserve(self.routes.len());
+        out.reserve(self.routes.len() + 12);
 
         for route in &self.routes {
             let s = route.sample(time_s);
             let pool = if route.is_agent { &agents } else { &commuters };
             let (pool_idx, model_id) = pool[route.avatar_slot % pool.len()];
-            let scale = lib.meta.person_scale(pool_idx) as f32 * route.scale_jitter;
+            let scale = npc_adult_scale(lib, pool_idx, route.avatar_slot);
             let phase_off = fract(route.avatar_slot as f64 * 0.3719);
 
-            // Bench sitters use `Family::SitChair` when cooked (`--npc-life`), else stand cleanly beside the bench.
-            let (pos, active_family) = if let Some(seat) = s.seat_pos {
-                if mo.pick_loop(Family::SitChair, &route.tag).is_some() {
-                    (seat, Family::SitChair)
-                } else {
-                    (s.pos, s.family)
-                }
-            } else {
-                (s.pos, s.family)
-            };
-
-            let (clip, clip_phase, anim) = if s.speed_mps > 0.1 {
-                let style = mo.pick_style(pool_idx, f64::from(s.speed_mps), scale, false, &route.tag);
-                let stride = mo.walk_of(pool_idx, style)[0].max(0.6) as f64 * f64::from(scale);
-                let walk_cycles = s.walk_dist_m / stride + phase_off;
-                let (idle_slot, idle_phase) = standing_clip(lib, Family::Idle, &route.tag, time_s, phase_off);
-                let _ = idle_slot;
-                (CLIP_WALK, idle_phase, mo.walk_anim(style, walk_cycles))
-            } else {
-                let (slot, ph) = standing_clip(lib, active_family, &route.tag, time_s, phase_off);
-                (slot, ph, 0.0)
-            };
-
-            out.push(GpuAgent {
-                pos: [pos.x as f32, pos.y as f32, pos.z as f32],
+            let mut agent = GpuAgent {
+                pos: [s.pos.x as f32, s.pos.y as f32, s.pos.z as f32],
                 model: model_id,
                 rot: Quat::from_rotation_y(s.yaw).to_array(),
                 color: 0xffff_ffff,
                 flags: 0,
-                anim,
+                anim: 0.0,
                 steer: 0.0,
                 speed: s.speed_mps,
                 scale,
-                clip_phase,
-                clip,
-            });
+                clip_phase: 0.0,
+                clip: CLIP_IDLE,
+            };
+
+            if s.speed_mps > 0.1 {
+                let style = mo.pick_style(pool_idx, f64::from(s.speed_mps), scale, false, &route.tag);
+                let stride = mo.walk_of(pool_idx, style)[0].max(0.6) as f64 * f64::from(scale);
+                let walk_cycles = s.walk_dist_m / stride + phase_off;
+                let (_, idle_phase) = resolve_pose_clip(lib, SubwayPose::Idle, &route.tag, time_s, phase_off, None);
+                agent.clip = CLIP_WALK;
+                agent.clip_phase = idle_phase;
+                agent.anim = mo.walk_anim(style, walk_cycles);
+            } else {
+                apply_pose_to_agent(
+                    lib,
+                    &mut agent,
+                    s.pose,
+                    &route.tag,
+                    time_s,
+                    phase_off,
+                    s.transition_progress,
+                );
+            }
+            out.push(agent);
+
+            if s.holds_phone {
+                if let Some(phone) = emit_commuter_phone(lib, &agent, s.pose) {
+                    out.push(phone);
+                }
+            }
         }
     }
 }
@@ -1066,6 +1390,44 @@ fn inside_booth_margin(p: [f64; 2], booth: &BoothLayout, margin: f64) -> bool {
     u <= booth.len_u * 0.5 + margin && v <= booth.len_v * 0.5 + margin
 }
 
+/// Merge per-cell grid wall edges along `geo`'s `(u, v)` axes into continuous straight wall
+/// runs (mirroring `build_embarcadero.py::merge_edges`), so wall-leaning commuters target
+/// genuine flat wall runs rather than 1 m grid segments or corners.
+fn merge_wall_runs(edges: &[[f64; 4]], geo: &LevelGeo) -> Vec<([f64; 2], [f64; 2])> {
+    let mut groups: BTreeMap<(u8, i64, bool), Vec<(f64, f64)>> = BTreeMap::new();
+    for e in edges {
+        let a = geo.to_uv([e[0], e[1]]);
+        let b = geo.to_uv([e[2], e[3]]);
+        if (a[1] - b[1]).abs() < 1e-4 {
+            let key = (0u8, (a[1] * 1000.0).round() as i64, b[0] > a[0]);
+            groups.entry(key).or_default().push((a[0].min(b[0]), a[0].max(b[0])));
+        } else {
+            let key = (1u8, (a[0] * 1000.0).round() as i64, b[1] > a[1]);
+            groups.entry(key).or_default().push((a[1].min(b[1]), a[1].max(b[1])));
+        }
+    }
+    let mut runs = Vec::new();
+    for ((ax, coord_mm, fwd), mut ivs) in groups {
+        ivs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let coord = coord_mm as f64 / 1000.0;
+        let mut cur = ivs[0];
+        for &(s, e) in ivs.iter().skip(1) {
+            if s <= cur.1 + 1e-3 {
+                cur.1 = cur.1.max(e);
+            } else {
+                let (p0, p1) = if fwd { (cur.0, cur.1) } else { (cur.1, cur.0) };
+                let (ua, ub) = if ax == 0 { ([p0, coord], [p1, coord]) } else { ([coord, p0], [coord, p1]) };
+                runs.push((geo.to_xz(ua), geo.to_xz(ub)));
+                cur = (s, e);
+            }
+        }
+        let (p0, p1) = if fwd { (cur.0, cur.1) } else { (cur.1, cur.0) };
+        let (ua, ub) = if ax == 0 { ([p0, coord], [p1, coord]) } else { ([coord, p0], [coord, p1]) };
+        runs.push((geo.to_xz(ua), geo.to_xz(ub)));
+    }
+    runs
+}
+
 fn concourse_segment_clear(
     built: &StationBuild,
     levels: &BTreeMap<i32, LevelGeo>,
@@ -1099,13 +1461,21 @@ fn concourse_segment_clear(
     true
 }
 
+fn inside_bench_margin(p: [f64; 2], bench: &PlatformBenchLayout, margin: f64) -> bool {
+    let dx = p[0] - bench.center[0];
+    let dz = p[1] - bench.center[1];
+    let u = (dx * bench.u_axis[0] + dz * bench.u_axis[1]).abs();
+    let v = (dx * bench.v_axis[0] + dz * bench.v_axis[1]).abs();
+    u <= bench.len_u * 0.5 + margin && v <= bench.len_v * 0.5 + margin
+}
+
 fn platform_segment_clear(
     built: &StationBuild,
     levels: &BTreeMap<i32, LevelGeo>,
     level: i32,
     a: [f64; 2],
     b: [f64; 2],
-    benches: &[[f64; 2]],
+    benches: &[&PlatformBenchLayout],
 ) -> bool {
     let len = (b[0] - a[0]).hypot(b[1] - a[1]);
     let steps = (len / 0.45).ceil().max(1.0) as usize;
@@ -1115,8 +1485,8 @@ fn platform_segment_clear(
         if !is_safe_floor_point(built, levels, level, p, 1.45, 0.90, 0.65) {
             return false;
         }
-        // Keep clear of bench envelopes (2.46 x 1.12 m -> ~1.55 m radius clearance).
-        if benches.iter().any(|bn| (p[0] - bn[0]).hypot(p[1] - bn[1]) < 1.50) {
+        // Keep strictly clear of bench footprints + seated commuters' legs (`margin = 0.72 m`).
+        if benches.iter().any(|bn| inside_bench_margin(p, bn, 0.72)) {
             return false;
         }
         // Keep clear of ramp touchdown mouths on this level.
@@ -1162,14 +1532,14 @@ fn build_well_routes(
         by_u.sort_by(|a, b| a.1.total_cmp(&b.1));
         for idx_opt in [by_u.first().map(|x| x.0), by_u.last().map(|x| x.0)] {
             if let Some(idx) = idx_opt {
-                if !chosen.contains(&idx) && chosen.len() < 4 {
+                if !chosen.contains(&idx) && chosen.len() < 3 {
                     chosen.push(idx);
                 }
             }
         }
     }
     for &idx in &by_spawn {
-        if chosen.len() >= 4 {
+        if chosen.len() >= 3 {
             break;
         }
         if !chosen.contains(&idx) {
@@ -1215,13 +1585,13 @@ fn build_well_routes(
             Segment::Walk { a: pt(0.0, st_down_x), b: pt(w.s_top, st_down_x), speed: spd_a },
             Segment::Walk { a: pt(w.s_top, st_down_x), b: pt(w.s_foot, st_down_x), speed: spd_a * 0.92 },
             Segment::Walk { a: pt(w.s_foot, st_down_x), b: pt(s_land, st_down_x), speed: spd_a },
-            Segment::Dwell { pos: pt(s_land, st_down_x), seat_pos: None, yaw: down_yaw, duration_s: 1.8, family: Family::Wait },
+            Segment::Dwell { pos: pt(s_land, st_down_x), yaw: down_yaw, duration_s: 1.8, pose: SubwayPose::Wait },
             Segment::Walk { a: pt(s_land, st_down_x), b: pt(s_land, st_up_x), speed: spd_a * 0.9 },
             Segment::Walk { a: pt(s_land, st_up_x), b: pt(w.s_foot, st_up_x), speed: spd_a },
             Segment::Walk { a: pt(w.s_foot, st_up_x), b: pt(w.s_top, st_up_x), speed: spd_a * 0.86 },
             Segment::Walk { a: pt(w.s_top, st_up_x), b: pt(0.0, st_up_x), speed: spd_a },
             Segment::Walk { a: pt(0.0, st_up_x), b: pt(s_street, st_up_x), speed: spd_a },
-            Segment::Dwell { pos: pt(s_street, st_up_x), seat_pos: None, yaw: up_yaw, duration_s: 1.8, family: Family::Idle },
+            Segment::Dwell { pos: pt(s_street, st_up_x), yaw: up_yaw, duration_s: 1.8, pose: SubwayPose::Idle },
             Segment::Walk { a: pt(s_street, st_up_x), b: pt(s_street, st_down_x), speed: spd_a * 0.9 },
         ];
         routes.push(CommuterRoute::new(
@@ -1238,15 +1608,15 @@ fn build_well_routes(
         // Commuter B: Rides UP the moving street escalator standing still (0.50 m/s),
         // steps onto Market St sidewalk, crosses over and walks DOWN the stairs cleanly!
         let spd_b = 1.22 + ((wi + 1) % 3) as f64 * 0.05;
-        let ride_fam = if wi % 2 == 0 { Family::Idle } else { Family::Text };
+        let ride_pose = if wi % 2 == 0 { SubwayPose::Idle } else { SubwayPose::PhoneBrowse };
         let segs_b = vec![
             Segment::Walk { a: pt(s_land, esc_x), b: pt(w.s_end, esc_x), speed: spd_b },
-            Segment::RideEscalator { a: pt(w.s_end, esc_x), b: pt(w.s_foot, esc_x), speed: esc_speed, yaw: up_yaw, family: ride_fam },
-            Segment::RideEscalator { a: pt(w.s_foot, esc_x), b: pt(w.s_top, esc_x), speed: esc_speed, yaw: up_yaw, family: ride_fam },
-            Segment::RideEscalator { a: pt(w.s_top, esc_x), b: pt(0.0, esc_x), speed: esc_speed, yaw: up_yaw, family: ride_fam },
+            Segment::RideEscalator { a: pt(w.s_end, esc_x), b: pt(w.s_foot, esc_x), speed: esc_speed, yaw: up_yaw, pose: ride_pose },
+            Segment::RideEscalator { a: pt(w.s_foot, esc_x), b: pt(w.s_top, esc_x), speed: esc_speed, yaw: up_yaw, pose: ride_pose },
+            Segment::RideEscalator { a: pt(w.s_top, esc_x), b: pt(0.0, esc_x), speed: esc_speed, yaw: up_yaw, pose: ride_pose },
             Segment::Walk { a: pt(0.0, esc_x), b: pt(s_street, esc_x), speed: spd_b },
             Segment::Walk { a: pt(s_street, esc_x), b: pt(s_street, st_down_x), speed: spd_b * 0.95 },
-            Segment::Dwell { pos: pt(s_street, st_down_x), seat_pos: None, yaw: down_yaw, duration_s: 1.2, family: Family::Wait },
+            Segment::Dwell { pos: pt(s_street, st_down_x), yaw: down_yaw, duration_s: 1.2, pose: SubwayPose::Wait },
             Segment::Walk { a: pt(s_street, st_down_x), b: pt(0.0, st_down_x), speed: spd_b },
             Segment::Walk { a: pt(0.0, st_down_x), b: pt(w.s_top, st_down_x), speed: spd_b },
             Segment::Walk { a: pt(w.s_top, st_down_x), b: pt(w.s_foot, st_down_x), speed: spd_b * 0.92 },
@@ -1277,15 +1647,16 @@ fn build_concourse_and_agent_routes(
     let y = concourse.level_y;
     let p3 = |xz: [f64; 2]| DVec3::new(xz[0], y, xz[1]);
 
-    // 1. Station Agent NPCs (1 inside each Station Agent Booth, framed right behind the
-    //    open center service window between the two angled telemetry monitors!).
+    // 1. Seated Station Agent NPCs (1 inside each hollow Station Agent Booth, sitting
+    //    naturally in the office swivel chair at `fwd_offset = half_fwd - 0.72 m`, `side = 0.0`
+    //    facing straight out `booth.front_dir` behind the 0.76 m open-knee desk between monitors!).
     for (fi, fl) in concourse.fare_lines.iter().enumerate() {
         let b = &fl.booth;
         let dot_u = (b.front_dir[0] * b.u_axis[0] + b.front_dir[1] * b.u_axis[1]).abs();
         let half_fwd = if dot_u >= 0.5 { b.len_u * 0.5 } else { b.len_v * 0.5 };
-        // Desk rear edge sits at `half_fwd - 0.44` (build_embarcadero.py:2919); stand 0.24 m
-        // behind the desk centered at side_offset = 0.0 between the ±0.62 m monitors.
-        let fwd_off = (half_fwd - 0.68).clamp(-0.15, half_fwd - 0.55);
+        // Hollow booth swivel chair anchor (`fwd_offset = half_fwd - 0.72 m`, `side = 0.0`),
+        // with feet cleanly on the interior vinyl floor (`y + 0.01`) and hips at `0.455 m`.
+        let fwd_off = (half_fwd - 0.72).clamp(-0.25, half_fwd - 0.55);
         let agent_xz = [
             b.center[0] + b.front_dir[0] * fwd_off,
             b.center[1] + b.front_dir[1] * fwd_off,
@@ -1299,22 +1670,21 @@ fn build_concourse_and_agent_routes(
             true,
             0.0,
             vec![Segment::Dwell {
-                pos: p3(agent_xz),
-                seat_pos: None,
+                pos: DVec3::new(agent_xz[0], y + 0.01, agent_xz[1]),
                 yaw,
                 duration_s: 60.0,
-                family: if fi % 2 == 0 { Family::Idle } else { Family::Wait },
+                pose: SubwayPose::SitBench,
             }],
         ));
     }
 
-    // 2. Unpaid -> TVM -> Faregate -> Paid -> Exit Faregate commuters (4 per fare line = 8 total).
+    // 2. Unpaid -> TVM -> Faregate -> Paid -> Exit Faregate commuters (3 per fare line = 6 total).
     for (fi, fl) in concourse.fare_lines.iter().enumerate() {
         if fl.gates.is_empty() {
             continue;
         }
         let n_gates = fl.gates.len();
-        let count = 4usize.min(n_gates.max(1));
+        let count = 3usize.min(n_gates.max(1));
         for k in 0..count {
             let g_in = &fl.gates[(k * n_gates / count) % n_gates];
             let g_out = &fl.gates[((k * n_gates / count) + 1) % n_gates];
@@ -1381,10 +1751,9 @@ fn build_concourse_and_agent_routes(
                     segs.push(Segment::Walk { a: p3(tvm_step_out), b: p3(tvm_stand), speed: spd * 0.9 });
                     segs.push(Segment::Dwell {
                         pos: p3(tvm_stand),
-                        seat_pos: None,
                         yaw: yaw_toward(-tvm.front_dir[0], -tvm.front_dir[1]),
                         duration_s: 2.8,
-                        family: Family::Idle,
+                        pose: SubwayPose::Idle,
                     });
                     segs.push(Segment::Walk { a: p3(tvm_stand), b: p3(tvm_step_out), speed: spd * 0.95 });
                     segs.push(Segment::Walk { a: p3(tvm_step_out), b: p3(in_unpaid_far), speed: spd });
@@ -1394,10 +1763,9 @@ fn build_concourse_and_agent_routes(
                     start_pt = tvm_stand;
                     segs.push(Segment::Dwell {
                         pos: p3(tvm_stand),
-                        seat_pos: None,
                         yaw: yaw_toward(-tvm.front_dir[0], -tvm.front_dir[1]),
                         duration_s: 2.8,
-                        family: Family::Idle,
+                        pose: SubwayPose::Idle,
                     });
                     segs.push(Segment::Walk { a: p3(tvm_stand), b: p3(in_unpaid_far), speed: spd });
                 }
@@ -1407,10 +1775,9 @@ fn build_concourse_and_agent_routes(
             segs.push(Segment::Walk { a: p3(in_unpaid_far), b: p3(in_tap), speed: spd });
             segs.push(Segment::Dwell {
                 pos: p3(in_tap),
-                seat_pos: None,
                 yaw: yaw_toward(g_in.paid_dir[0], g_in.paid_dir[1]),
                 duration_s: 0.55,
-                family: Family::Wait,
+                pose: SubwayPose::Wait,
             });
             segs.push(Segment::Walk { a: p3(in_tap), b: p3(in_paid_exit), speed: spd * 0.95 });
 
@@ -1420,10 +1787,9 @@ fn build_concourse_and_agent_routes(
             }
             segs.push(Segment::Dwell {
                 pos: p3(paid_a),
-                seat_pos: None,
                 yaw: yaw_toward(g_in.paid_dir[0], g_in.paid_dir[1]),
                 duration_s: 1.8,
-                family: if k % 2 == 0 { Family::Text } else { Family::Wait },
+                pose: if k % 2 == 0 { SubwayPose::PhoneBrowse } else { SubwayPose::Wait },
             });
 
             if use_paid_b {
@@ -1435,10 +1801,9 @@ fn build_concourse_and_agent_routes(
                 segs.push(Segment::Walk { a: p3(paid_a), b: p3(back_tap), speed: spd });
                 segs.push(Segment::Dwell {
                     pos: p3(back_tap),
-                    seat_pos: None,
                     yaw: yaw_toward(-g_in.paid_dir[0], -g_in.paid_dir[1]),
                     duration_s: 0.45,
-                    family: Family::Wait,
+                    pose: SubwayPose::Wait,
                 });
                 segs.push(Segment::Walk { a: p3(back_tap), b: p3(in_unpaid_far), speed: spd * 0.95 });
                 if (start_pt[0] - in_unpaid_far[0]).hypot(start_pt[1] - in_unpaid_far[1]) > 0.3 {
@@ -1463,10 +1828,9 @@ fn build_concourse_and_agent_routes(
             // Tap & exit cleanly through `g_out` back to unpaid side!
             segs.push(Segment::Dwell {
                 pos: p3(out_paid_tap),
-                seat_pos: None,
                 yaw: yaw_toward(-g_out.paid_dir[0], -g_out.paid_dir[1]),
                 duration_s: 0.45,
-                family: Family::Wait,
+                pose: SubwayPose::Wait,
             });
             segs.push(Segment::Walk { a: p3(out_paid_tap), b: p3(out_unpaid_exit), speed: spd * 0.95 });
             segs.push(Segment::Walk { a: p3(out_unpaid_exit), b: p3(out_unpaid_far), speed: spd });
@@ -1487,6 +1851,187 @@ fn build_concourse_and_agent_routes(
             pick_capture_clear_gate_phase(&mut route, &fl.gates, base_phase);
             routes.push(route);
             *next_slot += 1;
+        }
+    }
+
+    // 3. Concourse Wall-Leaning Commuters (3–4 along marble perimeter walls, back cleanly
+    //    ~0.18–0.24 m off the wall facing out into the concourse, zero wall/TVM/booth clipping!).
+    if let Some(conc) = levels.get(&-1) {
+        let mut lean_taken: Vec<[f64; 2]> = Vec::new();
+        let all_gates: Vec<&GateLayout> = concourse.fare_lines.iter().flat_map(|fl| fl.gates.iter()).collect();
+        let all_tvms: Vec<&TvmLayout> = concourse.fare_lines.iter().flat_map(|fl| fl.tvms.iter()).collect();
+        let all_barriers: Vec<&BarrierLayout> = concourse.fare_lines.iter().flat_map(|fl| fl.barriers.iter()).collect();
+
+        // Collect long merged perimeter wall runs spanning unpaid & paid concourse zones.
+        let merged_walls = merge_wall_runs(
+            &conc.wall_edges.iter().chain(&conc.room_edges).copied().collect::<Vec<_>>(),
+            conc,
+        );
+        let mut wall_cands: Vec<([f64; 2], [f64; 2], [f64; 2], [f64; 2], f64)> = Vec::new();
+        for &(a, b) in &merged_walls {
+            let dx = b[0] - a[0];
+            let dz = b[1] - a[1];
+            let len = dx.hypot(dz);
+            if len < 2.2 {
+                continue;
+            }
+            let tx = dx / len;
+            let tz = dz / len;
+            // Sample every ~4 m along long straight marble concourse walls, staying >= 1.2 m from corners.
+            let n_samples = ((len - 2.0) / 4.0).floor().max(1.0) as usize;
+            for si in 0..n_samples {
+                let fr = (si as f64 + 0.5) / n_samples as f64;
+                let s_along = 1.0 + fr * (len - 2.0).max(0.2);
+                let mid = [a[0] + tx * s_along, a[1] + tz * s_along];
+                // Pick the normal pointing INTO walkable concourse floor (opposite side outside floor).
+                let n1 = [-tz, tx];
+                let n2 = [tz, -tx];
+                let in1 = built.component(-1, mid[0] + n1[0] * 0.85, mid[1] + n1[1] * 0.85).is_some();
+                let in2 = built.component(-1, mid[0] + n2[0] * 0.85, mid[1] + n2[1] * 0.85).is_some();
+                let n = match (in1, in2) {
+                    (true, false) => n1,
+                    (false, true) => n2,
+                    _ => continue,
+                };
+                // Place root 0.26 m off the wall so leaned upper back (~-0.08 m aft) rests ~0.18 m off wall!
+                let pos_xz = [mid[0] + n[0] * 0.26, mid[1] + n[1] * 0.26];
+                let front_xz = [mid[0] + n[0] * 0.85, mid[1] + n[1] * 0.85];
+                if built.component(-1, pos_xz[0], pos_xz[1]).is_none()
+                    || !is_safe_floor_point(built, levels, -1, front_xz, 0.0, 1.10, 0.0)
+                {
+                    continue;
+                }
+                // Clear of booths, TVMs, faregates, glass barriers, ramps, wells, lift cores.
+                if concourse.fare_lines.iter().any(|fl| inside_booth_margin(pos_xz, &fl.booth, 1.40)) {
+                    continue;
+                }
+                if all_tvms.iter().any(|t| (pos_xz[0] - t.center[0]).hypot(pos_xz[1] - t.center[1]) < 1.85) {
+                    continue;
+                }
+                if all_gates.iter().any(|g| (pos_xz[0] - g.center[0]).hypot(pos_xz[1] - g.center[1]) < 2.20) {
+                    continue;
+                }
+                if all_barriers.iter().any(|br| seg_dist_2d(pos_xz, br.a, br.b) < 1.10) {
+                    continue;
+                }
+                if built.ramps.iter().filter(|r| r.upper == -1 || r.lower == -1).any(|r| {
+                    r.line.windows(2).any(|w| seg_dist_2d(pos_xz, [w[0][0], w[0][2]], [w[1][0], w[1][2]]) < r.width * 0.5 + 1.40)
+                }) {
+                    continue;
+                }
+                if built.wells.iter().any(|w| (pos_xz[0] - w.p[0]).hypot(pos_xz[1] - w.p[1]) < 2.5) {
+                    continue;
+                }
+                // Avoid adjacent perpendicular wall corners within 0.55 m.
+                let near_other_wall = merged_walls.iter().any(|&(oa, ob)| {
+                    if (oa[0] - a[0]).hypot(oa[1] - a[1]) < 0.05 && (ob[0] - b[0]).hypot(ob[1] - b[1]) < 0.05 {
+                        return false;
+                    }
+                    seg_dist_2d(pos_xz, oa, ob) < 0.55
+                });
+                if near_other_wall {
+                    continue;
+                }
+                let u_val = conc.to_uv(pos_xz)[0];
+                wall_cands.push((pos_xz, n, a, b, u_val));
+            }
+        }
+        wall_cands.sort_by(|a, b| a.4.total_cmp(&b.4));
+        // Pick 3–4 well-distributed wall-leaning spots spanning east unpaid, central paid, and west zones.
+        let target_leaners = 4usize;
+        if !wall_cands.is_empty() {
+            let step = (wall_cands.len() / target_leaners).max(1);
+            for idx in (0..wall_cands.len()).step_by(step) {
+                if lean_taken.len() >= target_leaners {
+                    break;
+                }
+                let (pos_xz, n, wa, wb, _) = wall_cands[idx];
+                if lean_taken.iter().any(|p| (p[0] - pos_xz[0]).hypot(p[1] - pos_xz[1]) < 7.0) {
+                    continue;
+                }
+                lean_taken.push(pos_xz);
+                routes.push(
+                    CommuterRoute::new(
+                        format!("sub-conc-lean-{}", lean_taken.len() - 1),
+                        CommuterRole::WallLean,
+                        -1,
+                        *next_slot,
+                        false,
+                        0.0,
+                        vec![Segment::Dwell {
+                            pos: p3(pos_xz),
+                            yaw: yaw_toward(n[0], n[1]),
+                            duration_s: 60.0,
+                            pose: SubwayPose::LeanWall,
+                        }],
+                    )
+                    .with_anchor_wall((wa, wb)),
+                );
+                *next_slot += 1;
+            }
+        }
+
+        // 4. Concourse Standing Phone-Browsing Commuters (2–3 across unpaid waiting zones & paid concourse,
+        //    holding real 3D smartphones cleanly away from gates, booths, TVMs, and stairwell mouths!).
+        let mut phone_taken: Vec<[f64; 2]> = Vec::new();
+        for (fi, fl) in concourse.fare_lines.iter().enumerate() {
+            if phone_taken.len() >= 3 {
+                break;
+            }
+            let unpaid_dir = [-fl.paid_dir[0], -fl.paid_dir[1]];
+            let side_dir = [-fl.paid_dir[1], fl.paid_dir[0]];
+            // Probe open unpaid waiting lobby and open paid concourse near each fare line.
+            let probes = [
+                (fl.booth.center, unpaid_dir, 4.2, side_dir, -2.6),
+                (fl.booth.center, unpaid_dir, 5.2, side_dir, 1.8),
+                (fl.booth.center, fl.paid_dir, 4.6, side_dir, -2.2),
+                (fl.booth.center, fl.paid_dir, 5.8, side_dir, 1.6),
+            ];
+            let mut added_here = 0usize;
+            for (pi, &(base, fwd, df, lat, dl)) in probes.iter().enumerate() {
+                if added_here >= 1 && (fi > 0 || phone_taken.len() >= 2) {
+                    break;
+                }
+                let cand = [
+                    base[0] + fwd[0] * df + lat[0] * dl,
+                    base[1] + fwd[1] * df + lat[1] * dl,
+                ];
+                if !is_safe_floor_point(built, levels, -1, cand, 0.0, 1.15, 0.75) {
+                    continue;
+                }
+                if concourse.fare_lines.iter().any(|f| inside_booth_margin(cand, &f.booth, 0.90))
+                    || all_tvms.iter().any(|t| (cand[0] - t.center[0]).hypot(cand[1] - t.center[1]) < 1.35)
+                    || all_gates.iter().any(|g| (cand[0] - g.center[0]).hypot(cand[1] - g.center[1]) < 2.10)
+                    || all_barriers.iter().any(|br| seg_dist_2d(cand, br.a, br.b) < 0.85)
+                    || lean_taken.iter().any(|p| (p[0] - cand[0]).hypot(p[1] - cand[1]) < 1.8)
+                    || phone_taken.iter().any(|p| (p[0] - cand[0]).hypot(p[1] - cand[1]) < 2.2)
+                {
+                    continue;
+                }
+                if built.ramps.iter().filter(|r| r.upper == -1 || r.lower == -1).any(|r| {
+                    r.line.windows(2).any(|w| seg_dist_2d(cand, [w[0][0], w[0][2]], [w[1][0], w[1][2]]) < r.width * 0.5 + 1.25)
+                }) {
+                    continue;
+                }
+                let look_dir = if pi % 2 == 0 { fl.paid_dir } else { unpaid_dir };
+                phone_taken.push(cand);
+                added_here += 1;
+                routes.push(CommuterRoute::new(
+                    format!("sub-conc-phone-{}", phone_taken.len() - 1),
+                    CommuterRole::PhoneBrowse,
+                    -1,
+                    *next_slot,
+                    false,
+                    0.0,
+                    vec![Segment::Dwell {
+                        pos: p3(cand),
+                        yaw: yaw_toward(look_dir[0] + side_dir[0] * 0.35, look_dir[1] + side_dir[1] * 0.35),
+                        duration_s: 60.0,
+                        pose: SubwayPose::PhoneBrowse,
+                    }],
+                ));
+                *next_slot += 1;
+            }
         }
     }
 
@@ -1578,12 +2123,12 @@ fn build_interior_connector_routes(
         end
     };
 
-    // 1. Central Concourse (-1) <-> Muni (-2) stair walkers (2 commuters).
+    // 1. Central Concourse (-1) <-> Muni (-2) stair walker (1 commuter).
     let stairs: Vec<&Ramp> = built
         .ramps
         .iter()
         .filter(|r| r.upper == -1 && r.lower == -2 && r.kind == "steps")
-        .take(2)
+        .take(1)
         .collect();
     for (si, r) in stairs.iter().enumerate() {
         let Some((top, bot, dir, right)) = ramp_ends_and_dir(r) else { continue };
@@ -1596,12 +2141,12 @@ fn build_interior_connector_routes(
             Segment::Walk { a: shift(top_out, lat), b: shift(top, lat), speed: spd },
             Segment::Walk { a: shift(top, lat), b: shift(bot, lat), speed: spd * 0.90 },
             Segment::Walk { a: shift(bot, lat), b: shift(bot_out, lat), speed: spd },
-            Segment::Dwell { pos: shift(bot_out, lat), seat_pos: None, yaw: yaw_toward(dir[0], dir[1]), duration_s: 1.6, family: Family::Wait },
+            Segment::Dwell { pos: shift(bot_out, lat), yaw: yaw_toward(dir[0], dir[1]), duration_s: 1.6, pose: SubwayPose::Wait },
             Segment::Walk { a: shift(bot_out, lat), b: shift(bot_out, -lat), speed: spd * 0.9 },
             Segment::Walk { a: shift(bot_out, -lat), b: shift(bot, -lat), speed: spd },
             Segment::Walk { a: shift(bot, -lat), b: shift(top, -lat), speed: spd * 0.85 },
             Segment::Walk { a: shift(top, -lat), b: shift(top_out, -lat), speed: spd },
-            Segment::Dwell { pos: shift(top_out, -lat), seat_pos: None, yaw: yaw_toward(-dir[0], -dir[1]), duration_s: 1.6, family: Family::Idle },
+            Segment::Dwell { pos: shift(top_out, -lat), yaw: yaw_toward(-dir[0], -dir[1]), duration_s: 1.6, pose: SubwayPose::Idle },
             Segment::Walk { a: shift(top_out, -lat), b: shift(top_out, lat), speed: spd * 0.9 },
         ];
         routes.push(CommuterRoute::new(
@@ -1663,7 +2208,7 @@ fn build_interior_connector_routes(
 
             // Helper: emit exact flat-top -> incline -> flat-bottom escalator segments when
             // `interior_conveyors` metadata is present, else smooth ramp chord.
-            let ride_segments = |osm: u64, start: DVec3, end: DVec3, yaw: f32, fam: Family, speed: f64| -> Vec<Segment> {
+            let ride_segments = |osm: u64, start: DVec3, end: DVec3, yaw: f32, pose: SubwayPose, speed: f64| -> Vec<Segment> {
                 if let Some(c) = conveyors.get(&osm).filter(|c| c.s1 > c.s0 + 1.0 && c.tan > 0.1) {
                     let r = [-c.u[1], c.u[0]];
                     let pt_at = |s: f64| {
@@ -1684,7 +2229,7 @@ fn build_interior_connector_routes(
                     for w in ks.windows(2) {
                         let (pa, pb) = (pt_at(w[0]), pt_at(w[1]));
                         if (pb - pa).length() > 0.05 {
-                            out.push(Segment::RideEscalator { a: pa, b: pb, speed, yaw, family: fam });
+                            out.push(Segment::RideEscalator { a: pa, b: pb, speed, yaw, pose });
                         }
                     }
                     let plast = pt_at(ks[3]);
@@ -1695,19 +2240,19 @@ fn build_interior_connector_routes(
                         return out;
                     }
                 }
-                vec![Segment::RideEscalator { a: start, b: end, speed, yaw, family: fam }]
+                vec![Segment::RideEscalator { a: start, b: end, speed, yaw, pose }]
             };
 
             let _ = levels;
             let spd = 1.18 + added as f64 * 0.05;
             let ride_spd = esc_speed.clamp(0.40, 0.65);
-            let fam = if added % 2 == 0 { Family::Idle } else { Family::Text };
+            let ride_pose = if added % 2 == 0 { SubwayPose::Idle } else { SubwayPose::PhoneBrowse };
             let mut segs = vec![Segment::Walk { a: td_out, b: td, speed: spd }];
-            segs.extend(ride_segments(down_r.osm, td, bd, yaw_toward(dd[0], dd[1]), fam, ride_spd));
+            segs.extend(ride_segments(down_r.osm, td, bd, yaw_toward(dd[0], dd[1]), ride_pose, ride_spd));
             segs.push(Segment::Walk { a: bd, b: bd_out, speed: spd });
             segs.push(Segment::Walk { a: bd_out, b: bu_out, speed: spd * 0.92 });
             segs.push(Segment::Walk { a: bu_out, b: bu, speed: spd });
-            segs.extend(ride_segments(up_r.osm, bu, tu, yaw_toward(-du[0], -du[1]), Family::Wait, ride_spd));
+            segs.extend(ride_segments(up_r.osm, bu, tu, yaw_toward(-du[0], -du[1]), SubwayPose::Wait, ride_spd));
             segs.push(Segment::Walk { a: tu, b: tu_out, speed: spd });
             segs.push(Segment::Walk { a: tu_out, b: td_out, speed: spd * 0.92 });
             routes.push(CommuterRoute::new(
@@ -1727,66 +2272,87 @@ fn build_interior_connector_routes(
     routes
 }
 
-fn find_platform_benches(
+/// Fallback double-sided platform bench generator matching `scale-deck-r4`'s exact
+/// `PlatformBench` contract (`2.46 m x 1.12 m`, `seat_y = floor_y + 0.455`, strictly
+/// clearing ramps, lift cores, and platform tactile edges) used only when running
+/// against a legacy layout JSON without `concourse_infra.benches`.
+fn fallback_platform_benches(
     built: &StationBuild,
     levels: &BTreeMap<i32, LevelGeo>,
-    level: i32,
     spacing: f64,
-) -> Vec<([f64; 2], [f64; 2], [f64; 2])> {
-    let Some(geo) = levels.get(&level) else {
-        return Vec::new();
-    };
-    let (pu0, pu1) = geo.floor_u;
-    let pv = 0.5 * (geo.floor_v.0 + geo.floor_v.1);
-    if !pu0.is_finite() || pu1 - pu0 < spacing {
-        return Vec::new();
-    }
-    let count = ((pu1 - pu0) / spacing) as usize;
-    let mut benches = Vec::new();
-    for k in 0..count {
-        let uu = pu0 + spacing * (k as f64 + 1.0);
-        // Matches `build_embarcadero.py:3052` (benches centered on platform midline `vv = pv`,
-        // half-width 0.58 m across `v`).
-        let vv = pv;
-        // Require generous floor clearance + >= 2.8 m clear of every ramp/escalator mouth (matches station-geo-2!).
-        let mut ok = true;
-        for &du in &[-1.55, 0.0, 1.55] {
-            for &dv in &[-1.45, 0.0, 1.45] {
-                let p = geo.to_xz([uu + du, vv + dv]);
-                if !is_safe_floor_point(built, levels, level, p, 0.70, 0.75, 0.55) {
-                    ok = false;
+) -> Vec<PlatformBenchLayout> {
+    let mut out = Vec::new();
+    let step = spacing.clamp(12.0, 20.0);
+    for &level in &[-2, -3] {
+        let Some(geo) = levels.get(&level) else { continue };
+        let (pu0, pu1) = geo.floor_u;
+        let pv = 0.5 * (geo.floor_v.0 + geo.floor_v.1);
+        if !pu0.is_finite() || pu1 - pu0 < step {
+            continue;
+        }
+        let count = ((pu1 - pu0) / step) as usize;
+        let mut idx = 0usize;
+        for k in 0..count {
+            let uu = pu0 + step * (k as f64 + 0.75);
+            let vv = pv;
+            let mut ok = true;
+            for &du in &[-1.45, 0.0, 1.45] {
+                for &dv in &[-1.15, 0.0, 1.15] {
+                    let p = geo.to_xz([uu + du, vv + dv]);
+                    if !is_safe_floor_point(built, levels, level, p, 1.65, 0.90, 0.55) {
+                        ok = false;
+                        break;
+                    }
+                }
+                if !ok {
                     break;
                 }
             }
             if !ok {
-                break;
+                continue;
             }
-        }
-        if !ok {
-            continue;
-        }
-        let c = geo.to_xz([uu, vv]);
-        let near_ramp = built
-            .ramps
-            .iter()
-            .filter(|r| r.upper == level || r.lower == level)
-            .any(|r| {
-                r.line.windows(2).any(|w| {
-                    seg_dist_2d(c, [w[0][0], w[0][2]], [w[1][0], w[1][2]]) < r.width * 0.5 + 2.8
-                })
+            let c = geo.to_xz([uu, vv]);
+            let near_ramp = built
+                .ramps
+                .iter()
+                .filter(|r| r.upper == level || r.lower == level)
+                .any(|r| {
+                    r.line.windows(2).any(|w| {
+                        seg_dist_2d(c, [w[0][0], w[0][2]], [w[1][0], w[1][2]]) < r.width * 0.5 + 3.0
+                    })
+                });
+            if near_ramp {
+                continue;
+            }
+            let near_lift = built
+                .lift_cores
+                .iter()
+                .any(|(ring, _, _)| point_in_poly_or_near(c, ring, 2.8));
+            if near_lift {
+                continue;
+            }
+            out.push(PlatformBenchLayout {
+                id: format!("bench-L{level}-{idx}"),
+                level,
+                center: c,
+                floor_y: geo.y,
+                seat_y: geo.y + BENCH_SEAT_HEIGHT_M,
+                u_axis: geo.u,
+                v_axis: geo.v,
+                len_u: BENCH_LEN_U_M,
+                len_v: BENCH_LEN_V_M,
             });
-        if near_ramp {
-            continue;
+            idx += 1;
         }
-        benches.push((c, geo.u, geo.v));
     }
-    benches
+    out
 }
 
 fn build_platform_routes(
     built: &StationBuild,
     levels: &BTreeMap<i32, LevelGeo>,
-    spacing: f64,
+    concourse: &ConcourseLayout,
+    lift_cores: &[LiftCoreMeta],
     next_slot: &mut usize,
 ) -> Vec<CommuterRoute> {
     let mut routes = Vec::new();
@@ -1795,80 +2361,321 @@ fn build_platform_routes(
         let Some(geo) = levels.get(&lvl) else { continue };
         let y = geo.y;
         let p3 = |xz: [f64; 2]| DVec3::new(xz[0], y, xz[1]);
-        let benches = find_platform_benches(built, levels, lvl, spacing);
-        let bench_centers: Vec<[f64; 2]> = benches.iter().map(|b| b.0).collect();
-
-        // 1. Bench commuters: 2 per platform (4 total across Muni & BART!).
-        //    Standing positions stay strictly outside the centerline furniture band (`|v - pv| = 1.42 m`,
-        //    >= 0.84 m clear of `pv ± 0.58 m` bench slats & call-box pylons and >= 1.55 m back from
-        //    yellow tactile strips!) so ZERO standing commuters can ever clip a bench regardless of
-        //    any longitudinal `du` shift applied by `build_embarcadero.py`.
+        let level_benches: Vec<&PlatformBenchLayout> = concourse
+            .benches
+            .iter()
+            .filter(|b| b.level == lvl)
+            .collect();
         let pv = 0.5 * (geo.floor_v.0 + geo.floor_v.1);
-        let bench_picks: Vec<usize> = match benches.len() {
-            0 => Vec::new(),
-            1 => vec![0],
-            n => vec![n / 3, (2 * n) / 3],
-        };
-        for (bi, &idx) in bench_picks.iter().enumerate() {
-            let (bc, bu, bv) = benches[idx];
-            let bc_uv = geo.to_uv(bc);
-            let side = if (bi + lvl.unsigned_abs() as usize) % 2 == 0 { 1.0 } else { -1.0 };
-            let facing_v = [bv[0] * side, bv[1] * side];
-            // Seat pan center (`vv = pv + side * 0.34`, used only when `Family::SitChair` is cooked).
-            let seat_xz = [
-                bc[0] + bu[0] * (if bi % 2 == 0 { 0.38 } else { -0.38 }) + facing_v[0] * 0.34,
-                bc[1] + bu[1] * (if bi % 2 == 0 { 0.38 } else { -0.38 }) + facing_v[1] * 0.34,
-            ];
-            // Standing position strictly outside centerline furniture band (`vv = pv + side * 1.42`)
-            // and clear of track tactile strips (`>= 1.55 m`), facing the track!
-            let mut stand_xz = geo.to_xz([bc_uv[0] + if bi % 2 == 0 { 0.45 } else { -0.45 }, pv + side * 1.42]);
-            if !is_safe_floor_point(built, levels, lvl, stand_xz, 1.55, 0.90, 0.65) {
-                stand_xz = geo.to_xz([bc_uv[0], pv - side * 1.42]);
+        let u_span = geo.floor_u.1 - geo.floor_u.0;
+
+        // 1. Seated Platform Bench Commuters: 3–4 per platform (7 total across Muni & BART!),
+        //    actually SITTING on the 0.455 m slats (`bench.center + side * 0.42 * v_axis`),
+        //    mixing calm `SitBench`, `SitBenchPhone` (with real 3D smartphone!), AND smooth
+        //    periodic `SitBench -> StandUp -> Walk -> SitDown` cycles!
+        let target_sitters: usize = if lvl == -3 { 4 } else { 3 };
+        let mut sitters_added = 0usize;
+        if !level_benches.is_empty() {
+            let n = level_benches.len();
+            // Spread sitters evenly across distinct benches (and opposite sides if few benches exist).
+            let mut picks: Vec<(usize, f64, f64)> = Vec::new();
+            for s in 0..target_sitters {
+                let bi = if n >= target_sitters {
+                    (s * n + n / 2) / target_sitters
+                } else {
+                    s % n
+                };
+                let side = if (s + lvl.unsigned_abs() as usize) % 2 == 0 { 1.0 } else { -1.0 };
+                let u_off = match s % 3 {
+                    0 => -0.52,
+                    1 => 0.52,
+                    _ => 0.0,
+                };
+                picks.push((bi.min(n - 1), side, u_off));
             }
-            if !is_safe_floor_point(built, levels, lvl, stand_xz, 1.55, 0.90, 0.65) {
-                continue;
+            for (si, (bi, side, u_off)) in picks.into_iter().enumerate() {
+                let b = level_benches[bi];
+                let clamped_u = u_off.clamp(-(b.len_u * 0.5 - 0.42), b.len_u * 0.5 - 0.42);
+                let out_v = [b.v_axis[0] * side, b.v_axis[1] * side];
+                let seat_xz = [
+                    b.center[0] + b.u_axis[0] * clamped_u + out_v[0] * 0.42,
+                    b.center[1] + b.u_axis[1] * clamped_u + out_v[1] * 0.42,
+                ];
+                let seat_pos = DVec3::new(seat_xz[0], b.floor_y, seat_xz[1]);
+                let seat_yaw = yaw_toward(out_v[0], out_v[1]);
+
+                // Make 1 commuter per platform perform a smooth periodic StandUp -> stroll -> SitDown cycle!
+                // Phase starts at 0.0 inside a 15 s seated dwell so static captures (t = 0.0 / 2.0 s)
+                // always show them seated cleanly on the bench.
+                let periodic_cycle = si == 1;
+                let segs = if periodic_cycle {
+                    let step_out_xz = [
+                        b.center[0] + b.u_axis[0] * clamped_u + out_v[0] * 1.48,
+                        b.center[1] + b.u_axis[1] * clamped_u + out_v[1] * 1.48,
+                    ];
+                    let stroll_opt = [2.6, -2.6, 1.8, -1.8].into_iter().find_map(|du| {
+                        let cand = [
+                            step_out_xz[0] + b.u_axis[0] * du,
+                            step_out_xz[1] + b.u_axis[1] * du,
+                        ];
+                        platform_segment_clear(built, levels, lvl, step_out_xz, cand, &level_benches)
+                            .then_some(cand)
+                    });
+                    if let Some(stroll_xz) = stroll_opt {
+                        let step_out = DVec3::new(step_out_xz[0], b.floor_y, step_out_xz[1]);
+                        let stroll_pt = DVec3::new(stroll_xz[0], b.floor_y, stroll_xz[1]);
+                        vec![
+                            Segment::Dwell {
+                                pos: seat_pos,
+                                yaw: seat_yaw,
+                                duration_s: 15.0,
+                                pose: SubwayPose::SitBench,
+                            },
+                            Segment::Transition {
+                                pos: seat_pos,
+                                yaw: seat_yaw,
+                                duration_s: BENCH_STAND_UP_S,
+                                pose: SubwayPose::StandUp,
+                            },
+                            Segment::Walk { a: seat_pos, b: step_out, speed: 1.05 },
+                            Segment::Walk { a: step_out, b: stroll_pt, speed: 1.18 },
+                            Segment::Dwell {
+                                pos: stroll_pt,
+                                yaw: seat_yaw,
+                                duration_s: 2.4,
+                                pose: SubwayPose::Wait,
+                            },
+                            Segment::Walk { a: stroll_pt, b: step_out, speed: 1.15 },
+                            Segment::Walk { a: step_out, b: seat_pos, speed: 0.95 },
+                            Segment::Transition {
+                                pos: seat_pos,
+                                yaw: seat_yaw,
+                                duration_s: BENCH_SIT_DOWN_S,
+                                pose: SubwayPose::SitDown,
+                            },
+                        ]
+                    } else {
+                        vec![Segment::Dwell {
+                            pos: seat_pos,
+                            yaw: seat_yaw,
+                            duration_s: 60.0,
+                            pose: SubwayPose::SitBench,
+                        }]
+                    }
+                } else {
+                    let sit_pose = if si % 2 == 0 { SubwayPose::SitBenchPhone } else { SubwayPose::SitBench };
+                    vec![Segment::Dwell {
+                        pos: seat_pos,
+                        yaw: seat_yaw,
+                        duration_s: 60.0,
+                        pose: sit_pose,
+                    }]
+                };
+
+                routes.push(
+                    CommuterRoute::new(
+                        format!("sub-plat{lvl}-bench-{sitters_added}"),
+                        CommuterRole::PlatformBench,
+                        lvl,
+                        *next_slot,
+                        false,
+                        0.0,
+                        segs,
+                    )
+                    .with_bench_id(b.id.clone()),
+                );
+                *next_slot += 1;
+                sitters_added += 1;
             }
-            routes.push(CommuterRoute::new(
-                format!("sub-plat{lvl}-bench-{bi}"),
-                CommuterRole::PlatformBench,
-                lvl,
-                *next_slot,
-                false,
-                0.0,
-                vec![Segment::Dwell {
-                    pos: p3(stand_xz),
-                    seat_pos: Some(p3(seat_xz)),
-                    yaw: yaw_toward(facing_v[0], facing_v[1]),
-                    duration_s: 60.0,
-                    family: if bi % 2 == 0 { Family::Wait } else { Family::Text },
-                }],
-            ));
-            *next_slot += 1;
         }
 
-        // 2. Platform strollers: 2 per platform (4 total across Muni & BART), strictly clear of
-        //    centerline benches/bins (`|v - pv| >= 1.40 m`), yellow tactile strips (`>= 1.45 m`),
-        //    wells, and lift cores.
-        let u_span = geo.floor_u.1 - geo.floor_u.0;
+        // 2. Platform Wall-Leaning Commuters: 1 per platform (2 across Muni & BART -> 5 total
+        //    with Concourse!) leaning casually against solid non-door lift-core shaft faces
+        //    (or platform end walls), back cleanly ~0.18–0.24 m off the shaft face facing outward!
+        let mut plat_lean_added = 0usize;
+        'lift_lean: for core in lift_cores {
+            if plat_lean_added >= 1 {
+                break;
+            }
+            if y < core.y0 - 0.5 || y > core.y1 - 1.5 || core.ring.len() < 4 {
+                continue;
+            }
+            let cx = core.ring.iter().map(|p| p[0]).sum::<f64>() / core.ring.len() as f64;
+            let cz = core.ring.iter().map(|p| p[1]).sum::<f64>() / core.ring.len() as f64;
+            for k in 0..core.ring.len() {
+                if core.door_face == Some(k) {
+                    continue;
+                }
+                let a = core.ring[k];
+                let b = core.ring[(k + 1) % core.ring.len()];
+                let dx = b[0] - a[0];
+                let dz = b[1] - a[1];
+                let len = dx.hypot(dz);
+                if len < 1.2 {
+                    continue;
+                }
+                let mid = [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])];
+                let mut n = [dz / len, -dx / len];
+                if (mid[0] - cx) * n[0] + (mid[1] - cz) * n[1] < 0.0 {
+                    n = [-n[0], -n[1]];
+                }
+                let lean_xz = [mid[0] + n[0] * 0.26, mid[1] + n[1] * 0.26];
+                let front_xz = [mid[0] + n[0] * 0.85, mid[1] + n[1] * 0.85];
+                if built.component(lvl, lean_xz[0], lean_xz[1]).is_none()
+                    || built.component(lvl, front_xz[0], front_xz[1]).is_none()
+                {
+                    continue;
+                }
+                let near_track = geo
+                    .track_edges
+                    .iter()
+                    .any(|e| seg_dist_2d(lean_xz, [e[0], e[1]], [e[2], e[3]]) < 1.45);
+                if near_track || level_benches.iter().any(|bn| inside_bench_margin(lean_xz, bn, 0.70)) {
+                    continue;
+                }
+                routes.push(
+                    CommuterRoute::new(
+                        format!("sub-plat{lvl}-lean-{plat_lean_added}"),
+                        CommuterRole::WallLean,
+                        lvl,
+                        *next_slot,
+                        false,
+                        0.0,
+                        vec![Segment::Dwell {
+                            pos: p3(lean_xz),
+                            yaw: yaw_toward(n[0], n[1]),
+                            duration_s: 60.0,
+                            pose: SubwayPose::LeanWall,
+                        }],
+                    )
+                    .with_anchor_wall((a, b)),
+                );
+                *next_slot += 1;
+                plat_lean_added += 1;
+                break 'lift_lean;
+            }
+        }
+        // Fallback to merged platform end walls / shaft walls if no non-door lift face qualified.
+        if plat_lean_added == 0 {
+            let plat_walls = merge_wall_runs(
+                &geo.wall_edges.iter().chain(&geo.room_edges).copied().collect::<Vec<_>>(),
+                geo,
+            );
+            for &(a, b) in &plat_walls {
+                let dx = b[0] - a[0];
+                let dz = b[1] - a[1];
+                let len = dx.hypot(dz);
+                if len < 2.0 {
+                    continue;
+                }
+                let mid = [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])];
+                let n1 = [-dz / len, dx / len];
+                let n2 = [dz / len, -dx / len];
+                let in1 = built.component(lvl, mid[0] + n1[0] * 0.85, mid[1] + n1[1] * 0.85).is_some();
+                let in2 = built.component(lvl, mid[0] + n2[0] * 0.85, mid[1] + n2[1] * 0.85).is_some();
+                let n = match (in1, in2) {
+                    (true, false) => n1,
+                    (false, true) => n2,
+                    _ => continue,
+                };
+                let lean_xz = [mid[0] + n[0] * 0.26, mid[1] + n[1] * 0.26];
+                if built.component(lvl, lean_xz[0], lean_xz[1]).is_some()
+                    && !geo.track_edges.iter().any(|te| seg_dist_2d(lean_xz, [te[0], te[1]], [te[2], te[3]]) < 1.45)
+                {
+                    routes.push(
+                        CommuterRoute::new(
+                            format!("sub-plat{lvl}-lean-0"),
+                            CommuterRole::WallLean,
+                            lvl,
+                            *next_slot,
+                            false,
+                            0.0,
+                            vec![Segment::Dwell {
+                                pos: p3(lean_xz),
+                                yaw: yaw_toward(n[0], n[1]),
+                                duration_s: 60.0,
+                                pose: SubwayPose::LeanWall,
+                            }],
+                        )
+                        .with_anchor_wall((a, b)),
+                    );
+                    *next_slot += 1;
+                    break;
+                }
+            }
+        }
+
+        // 3. Standing Phone-Browsing Commuters: 2 per platform (4 across Muni & BART -> 6–7
+        //    total with Concourse!), holding real 3D smartphones cleanly >= 1.55 m back from
+        //    tactile strips and strictly outside every bench envelope!
+        let phone_probes = [
+            (geo.floor_u.0 + u_span * 0.28, pv + 1.85, 1.0),
+            (geo.floor_u.0 + u_span * 0.54, pv - 1.85, -1.0),
+            (geo.floor_u.0 + u_span * 0.72, pv + 1.80, 1.0),
+            (geo.floor_u.0 + u_span * 0.40, pv + 1.85, 1.0),
+            (geo.floor_u.0 + u_span * 0.64, pv - 1.80, -1.0),
+            (geo.floor_u.0 + u_span * 0.18, pv - 1.85, -1.0),
+        ];
+        let mut phone_added = 0usize;
+        let mut phone_spots: Vec<[f64; 2]> = Vec::new();
+        for &(uu, vv, side) in &phone_probes {
+            if phone_added >= 2 {
+                break;
+            }
+            let pt = geo.to_xz([uu, vv]);
+            if is_safe_floor_point(built, levels, lvl, pt, 1.55, 1.0, 0.70)
+                && !level_benches.iter().any(|bn| inside_bench_margin(pt, bn, 0.85))
+                && !built.ramps.iter().filter(|r| r.upper == lvl || r.lower == lvl).any(|r| {
+                    r.line.windows(2).any(|w| seg_dist_2d(pt, [w[0][0], w[0][2]], [w[1][0], w[1][2]]) < r.width * 0.5 + 1.10)
+                })
+                && phone_spots.iter().all(|p| (p[0] - pt[0]).hypot(p[1] - pt[1]) >= 4.0)
+            {
+                let look_track = yaw_toward(
+                    geo.v[0] * side + geo.u[0] * if phone_added % 2 == 0 { 0.35 } else { -0.35 },
+                    geo.v[1] * side + geo.u[1] * if phone_added % 2 == 0 { 0.35 } else { -0.35 },
+                );
+                phone_spots.push(pt);
+                routes.push(CommuterRoute::new(
+                    format!("sub-plat{lvl}-phone-{phone_added}"),
+                    CommuterRole::PhoneBrowse,
+                    lvl,
+                    *next_slot,
+                    false,
+                    0.0,
+                    vec![Segment::Dwell {
+                        pos: p3(pt),
+                        yaw: look_track,
+                        duration_s: 60.0,
+                        pose: SubwayPose::PhoneBrowse,
+                    }],
+                ));
+                *next_slot += 1;
+                phone_added += 1;
+            }
+        }
+
+        // 4. Platform Strollers: 2 per platform (4 total across Muni & BART), strictly clear of
+        //    centerline benches/seated commuters, yellow tactile strips (`>= 1.45 m`), wells, and lifts.
         let candidate_lanes = [
-            (geo.floor_u.0 + u_span * 0.16, geo.floor_u.0 + u_span * 0.28, pv + 1.65),
+            (geo.floor_u.0 + u_span * 0.16, geo.floor_u.0 + u_span * 0.28, pv + 1.75),
             (geo.floor_u.0 + u_span * 0.42, geo.floor_u.0 + u_span * 0.54, pv - 1.75),
-            (geo.floor_u.0 + u_span * 0.66, geo.floor_u.0 + u_span * 0.78, pv + 1.65),
-            (geo.floor_u.0 + u_span * 0.30, geo.floor_u.0 + u_span * 0.40, pv + 1.55),
+            (geo.floor_u.0 + u_span * 0.66, geo.floor_u.0 + u_span * 0.78, pv + 1.75),
+            (geo.floor_u.0 + u_span * 0.30, geo.floor_u.0 + u_span * 0.40, pv + 1.65),
             (geo.floor_u.0 + u_span * 0.56, geo.floor_u.0 + u_span * 0.66, pv - 1.65),
         ];
         let mut strollers_added = 0usize;
+        let max_strollers = if lvl == -3 { 2 } else { 2 };
         for (li, &(ua, ub, vv)) in candidate_lanes.iter().enumerate() {
-            if strollers_added >= 2 {
+            if strollers_added >= max_strollers {
                 break;
             }
-            // Trim `(ua, ub)` to the longest clean sub-span of length >= 5.0 m.
             let mut best_span: Option<(f64, f64)> = None;
             let mut cur_start: Option<f64> = None;
             let mut u_cur = ua;
             while u_cur <= ub + 1e-6 {
                 let pt = geo.to_xz([u_cur, vv]);
-                let ok = platform_segment_clear(built, levels, lvl, pt, pt, &bench_centers);
+                let ok = platform_segment_clear(built, levels, lvl, pt, pt, &level_benches)
+                    && phone_spots.iter().all(|p| (p[0] - pt[0]).hypot(p[1] - pt[1]) >= 1.10);
                 if ok {
                     cur_start.get_or_insert(u_cur);
                 } else if let Some(s0) = cur_start.take() {
@@ -1886,7 +2693,7 @@ fn build_platform_routes(
             let Some((s0, s1)) = best_span else { continue };
             let a = geo.to_xz([s0, vv]);
             let b = geo.to_xz([s1, vv]);
-            if !platform_segment_clear(built, levels, lvl, a, b, &bench_centers) {
+            if !platform_segment_clear(built, levels, lvl, a, b, &level_benches) {
                 continue;
             }
             let track_side = if vv >= pv { 1.0 } else { -1.0 };
@@ -1894,9 +2701,9 @@ fn build_platform_routes(
             let spd = 1.14 + (li % 3) as f64 * 0.06;
             let segs = vec![
                 Segment::Walk { a: p3(a), b: p3(b), speed: spd },
-                Segment::Dwell { pos: p3(b), seat_pos: None, yaw: look_track, duration_s: 3.2, family: Family::Wait },
+                Segment::Dwell { pos: p3(b), yaw: look_track, duration_s: 3.2, pose: SubwayPose::Wait },
                 Segment::Walk { a: p3(b), b: p3(a), speed: spd },
-                Segment::Dwell { pos: p3(a), seat_pos: None, yaw: look_track, duration_s: 2.8, family: Family::Call },
+                Segment::Dwell { pos: p3(a), yaw: look_track, duration_s: 2.8, pose: SubwayPose::Call },
             ];
             routes.push(CommuterRoute::new(
                 format!("sub-plat{lvl}-stroll-{strollers_added}"),
@@ -1909,39 +2716,6 @@ fn build_platform_routes(
             ));
             *next_slot += 1;
             strollers_added += 1;
-        }
-
-        // 3. Standing trackside waiters (1 per platform, cleanly >= 1.55 m back from tactile strip).
-        let waiter_probes = [
-            (geo.floor_u.0 + u_span * 0.50, pv + 1.95, 1.0),
-            (geo.floor_u.0 + u_span * 0.36, pv - 1.95, -1.0),
-            (geo.floor_u.0 + u_span * 0.62, pv + 1.85, 1.0),
-            (geo.floor_u.0 + u_span * 0.24, pv - 1.85, -1.0),
-        ];
-        for (wi, &(uu, vv, side)) in waiter_probes.iter().enumerate() {
-            let pt = geo.to_xz([uu, vv]);
-            if is_safe_floor_point(built, levels, lvl, pt, 1.55, 1.0, 0.70)
-                && bench_centers.iter().all(|bn| (pt[0] - bn[0]).hypot(pt[1] - bn[1]) >= 1.65)
-            {
-                let look_track = yaw_toward(geo.v[0] * side, geo.v[1] * side);
-                routes.push(CommuterRoute::new(
-                    format!("sub-plat{lvl}-wait-{wi}"),
-                    CommuterRole::PlatformWait,
-                    lvl,
-                    *next_slot,
-                    false,
-                    0.0,
-                    vec![Segment::Dwell {
-                        pos: p3(pt),
-                        seat_pos: None,
-                        yaw: look_track,
-                        duration_s: 60.0,
-                        family: if lvl == -2 { Family::Wait } else { Family::Call },
-                    }],
-                ));
-                *next_slot += 1;
-                break;
-            }
         }
     }
 
@@ -1963,9 +2737,10 @@ pub fn build_roster_from_station(
     let layout = built.layout();
     let levels = parse_levels_from_layout(&layout);
     let conveyors = parse_interior_conveyors(&layout);
-    let concourse = ConcourseLayout::from_station_build(built, &layout, &levels);
+    let lift_cores = parse_lift_cores(&layout);
     let esc_speed = dims.get("escalatorSpeed").unwrap_or(0.50);
     let spacing = dims.get("platformTrashSpacing").unwrap_or(18.0);
+    let concourse = ConcourseLayout::from_station_build(built, &layout, &levels, spacing);
 
     let center_xz = if built.outline.is_empty() {
         let raw = station_center_raw();
@@ -1977,17 +2752,449 @@ pub fn build_roster_from_station(
     };
 
     let mut next_slot = 0usize;
-    let mut routes = Vec::with_capacity(36);
+    let mut routes = Vec::with_capacity(42);
     routes.extend(build_concourse_and_agent_routes(built, &levels, &concourse, &mut next_slot));
     routes.extend(build_well_routes(built, &levels, esc_speed, &mut next_slot));
     routes.extend(build_interior_connector_routes(built, &levels, &conveyors, esc_speed, &mut next_slot));
-    routes.extend(build_platform_routes(built, &levels, spacing, &mut next_slot));
+    routes.extend(build_platform_routes(built, &levels, &concourse, &lift_cores, &mut next_slot));
 
     SubwayRoster { center_xz, concourse, routes }
 }
 
 // ---------------------------------------------------------------------------
-// Interactive Faregate Physics + Ticket State + Live `--play` Controller
+// Smooth Contextual Hold-W / Hold-S Platform Bench Sitting State Machine
+// ---------------------------------------------------------------------------
+
+/// High-level phase of the player's smooth bench-sitting controller.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BenchSitPhase {
+    Standing,
+    Approaching,
+    SittingDown,
+    Seated,
+    StandingUp,
+}
+
+/// Skeletal pose snapshot forwarded from `SubwayLife` -> `play.rs` -> `PlayerVisual`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum PlayerBenchPose {
+    #[default]
+    None,
+    /// Non-looping `SitDown` transition (`0.0..=1.0`, monotonic).
+    SittingDown { progress: f32 },
+    /// Calm seated idle on a `0.455 m` platform bench (`SitBench`).
+    Seated,
+    /// Non-looping `StandUp` transition (`0.0..=1.0`, monotonic).
+    StandingUp { progress: f32 },
+}
+
+/// Per-frame player pose & movement input for `SubwayLife::step_bench_sit`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct BenchSitInput {
+    pub feet: DVec3,
+    /// Camera look yaw (radians, `forward = (yaw.sin(), 0, yaw.cos())`).
+    pub look_yaw: f64,
+    /// Character body facing yaw (radians).
+    pub facing_yaw: f64,
+    /// Forward/back stick/key axis (`+1.0` = W held, `-1.0` = S held).
+    pub move_y: f64,
+    /// True if W was newly tapped this frame.
+    pub w_just_pressed: bool,
+    /// True if Jump was newly tapped this frame (also stands up smoothly).
+    pub jump_pressed: bool,
+    /// True when on foot, not flying, not in photo mode, not in car access, not riding a lift, not in kiosk UI.
+    pub eligible: bool,
+}
+
+/// Output of one `BenchSitState::step` tick, applied to `Player`, `CameraView`, and `PlayerVisual`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct BenchSitStep {
+    /// True during `Approaching`, `SittingDown`, `Seated`, `StandingUp` (pauses normal walking physics).
+    pub controls_locked: bool,
+    /// Smoothly positions player feet during scripted sit/stand transitions.
+    pub feet_override: Option<DVec3>,
+    /// Smoothly rotates character body yaw to face outward from the bench.
+    pub facing_yaw_override: Option<f64>,
+    /// Gently turns 1st-person look yaw outward during `Approaching` when sitting via Hold-W.
+    pub look_yaw_override: Option<f64>,
+    /// Smooth camera eye drop in metres (`0.0..=0.44`).
+    pub camera_drop_m: f64,
+    /// Gentle 1st-person eye setback over the seat slats while sitting (`DVec3::ZERO` when standing).
+    pub eye_seat_offset: DVec3,
+    /// Skeletal pose for 3rd-person / photo-mode `PlayerVisual`.
+    pub visual_pose: PlayerBenchPose,
+}
+
+#[derive(Clone, Debug)]
+enum BenchSitInternal {
+    Standing {
+        hold_timer: f64,
+    },
+    Approaching {
+        t: f64,
+        start_feet: DVec3,
+        seat_feet: DVec3,
+        exit_feet: DVec3,
+        outward: [f64; 2],
+        start_facing_yaw: f64,
+        start_look_yaw: f64,
+        outward_yaw: f64,
+        turn_look_to_outward: bool,
+    },
+    SittingDown {
+        t: f64,
+        seat_feet: DVec3,
+        exit_feet: DVec3,
+        outward: [f64; 2],
+        outward_yaw: f64,
+    },
+    Seated {
+        elapsed_s: f64,
+        saw_w_release: bool,
+        seat_feet: DVec3,
+        exit_feet: DVec3,
+        outward: [f64; 2],
+        outward_yaw: f64,
+    },
+    StandingUp {
+        t: f64,
+        seat_feet: DVec3,
+        exit_feet: DVec3,
+        outward: [f64; 2],
+        outward_yaw: f64,
+    },
+}
+
+/// Smooth contextual Hold-W / Hold-S bench sitting state machine.
+#[derive(Clone, Debug)]
+pub struct BenchSitState {
+    inner: BenchSitInternal,
+    hint: Option<(String, String)>,
+    last_camera_drop_m: f64,
+}
+
+impl Default for BenchSitState {
+    fn default() -> Self {
+        Self {
+            inner: BenchSitInternal::Standing { hold_timer: 0.0 },
+            hint: None,
+            last_camera_drop_m: 0.0,
+        }
+    }
+}
+
+impl BenchSitState {
+    pub fn phase(&self) -> BenchSitPhase {
+        match self.inner {
+            BenchSitInternal::Standing { .. } => BenchSitPhase::Standing,
+            BenchSitInternal::Approaching { .. } => BenchSitPhase::Approaching,
+            BenchSitInternal::SittingDown { .. } => BenchSitPhase::SittingDown,
+            BenchSitInternal::Seated { .. } => BenchSitPhase::Seated,
+            BenchSitInternal::StandingUp { .. } => BenchSitPhase::StandingUp,
+        }
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.phase() != BenchSitPhase::Standing
+    }
+
+    #[allow(dead_code)]
+    pub fn camera_drop_m(&self) -> f64 {
+        self.last_camera_drop_m
+    }
+
+    pub fn prompt(&self) -> Option<(String, String)> {
+        self.hint.clone()
+    }
+
+    pub fn cancel(&mut self) {
+        self.inner = BenchSitInternal::Standing { hold_timer: 0.0 };
+        self.hint = None;
+        self.last_camera_drop_m = 0.0;
+    }
+
+    /// Advance the bench sitting state machine by `dt` seconds.
+    pub fn step(&mut self, dt: f64, input: BenchSitInput, benches: &[PlatformBenchLayout]) -> BenchSitStep {
+        let dt = dt.max(0.0);
+        if !input.eligible {
+            self.cancel();
+            return BenchSitStep::default();
+        }
+
+        match &mut self.inner {
+            BenchSitInternal::Standing { hold_timer } => {
+                self.last_camera_drop_m = 0.0;
+                // Find the nearest Muni/BART bench seating edge within `BENCH_DETECT_M` (1.05 m).
+                let mut best: Option<(&PlatformBenchLayout, f64, f64, f64)> = None;
+                for b in benches {
+                    if (input.feet.y - b.floor_y).abs() > 0.85 {
+                        continue;
+                    }
+                    let dx = input.feet.x - b.center[0];
+                    let dz = input.feet.z - b.center[1];
+                    let u = dx * b.u_axis[0] + dz * b.u_axis[1];
+                    let v = dx * b.v_axis[0] + dz * b.v_axis[1];
+                    let half_u = b.len_u * 0.5;
+                    let half_v = b.len_v * 0.5;
+                    // Stay along the front (+v) or back (-v) seating faces, not narrow endcaps.
+                    if u.abs() > half_u + 0.25 || v.abs() < half_v * 0.45 {
+                        continue;
+                    }
+                    let du = (u.abs() - (half_u - 0.12).max(0.1)).max(0.0);
+                    let dv = (v.abs() - half_v).max(0.0);
+                    let edge_dist = du.hypot(dv);
+                    if edge_dist <= BENCH_DETECT_M && best.is_none_or(|cur| edge_dist < cur.3) {
+                        let side = if v >= 0.0 { 1.0 } else { -1.0 };
+                        best = Some((b, u, side, edge_dist));
+                    }
+                }
+
+                if let Some((b, u, side, _)) = best {
+                    let toward_bench = [-side * b.v_axis[0], -side * b.v_axis[1]];
+                    let outward = [side * b.v_axis[0], side * b.v_axis[1]];
+                    let look_fwd = [input.look_yaw.sin(), input.look_yaw.cos()];
+                    let dot_toward = look_fwd[0] * toward_bench[0] + look_fwd[1] * toward_bench[1];
+                    let facing_toward = dot_toward > 0.20;
+                    let backing_toward = dot_toward < -0.20;
+
+                    if facing_toward || backing_toward {
+                        self.hint = Some(("W/S".into(), "Hold W or S to Sit on Bench".into()));
+                        let pushing = (facing_toward && input.move_y > 0.45)
+                            || (backing_toward && input.move_y < -0.45);
+                        if pushing {
+                            *hold_timer += dt;
+                            if *hold_timer >= BENCH_HOLD_TRIGGER_S {
+                                let clamped_u = u.clamp(-(b.len_u * 0.5 - 0.38), b.len_u * 0.5 - 0.38);
+                                let seat_feet = DVec3::new(
+                                    b.center[0] + outward[0] * BENCH_SEAT_EDGE_OFFSET_M + b.u_axis[0] * clamped_u,
+                                    b.floor_y,
+                                    b.center[1] + outward[1] * BENCH_SEAT_EDGE_OFFSET_M + b.u_axis[1] * clamped_u,
+                                );
+                                // Step clearly forward at least `0.26 m` AND outside bench collider + player capsule!
+                                let exit_v = (BENCH_SEAT_EDGE_OFFSET_M + BENCH_STAND_STEP_OUT_M)
+                                    .max(b.len_v * 0.5 + 0.38);
+                                let exit_feet = DVec3::new(
+                                    b.center[0] + outward[0] * exit_v + b.u_axis[0] * clamped_u,
+                                    b.floor_y,
+                                    b.center[1] + outward[1] * exit_v + b.u_axis[1] * clamped_u,
+                                );
+                                let outward_yaw = outward[0].atan2(outward[1]);
+                                let start_feet = DVec3::new(input.feet.x, b.floor_y, input.feet.z);
+                                self.hint = None;
+                                self.inner = BenchSitInternal::Approaching {
+                                    t: 0.0,
+                                    start_feet,
+                                    seat_feet,
+                                    exit_feet,
+                                    outward,
+                                    start_facing_yaw: input.facing_yaw,
+                                    start_look_yaw: input.look_yaw,
+                                    outward_yaw,
+                                    turn_look_to_outward: facing_toward,
+                                };
+                                return BenchSitStep {
+                                    controls_locked: true,
+                                    feet_override: Some(start_feet),
+                                    facing_yaw_override: Some(input.facing_yaw),
+                                    look_yaw_override: None,
+                                    camera_drop_m: 0.0,
+                                    eye_seat_offset: DVec3::ZERO,
+                                    visual_pose: PlayerBenchPose::None,
+                                };
+                            }
+                        } else {
+                            *hold_timer = (*hold_timer - dt * 2.5).max(0.0);
+                        }
+                    } else {
+                        self.hint = None;
+                        *hold_timer = 0.0;
+                    }
+                } else {
+                    self.hint = None;
+                    *hold_timer = 0.0;
+                }
+                BenchSitStep::default()
+            }
+
+            BenchSitInternal::Approaching {
+                t,
+                start_feet,
+                seat_feet,
+                exit_feet,
+                outward,
+                start_facing_yaw,
+                start_look_yaw,
+                outward_yaw,
+                turn_look_to_outward,
+            } => {
+                *t += dt;
+                let u = (*t / BENCH_APPROACH_S).clamp(0.0, 1.0);
+                let s = smoothstep(u);
+                let pos = start_feet.lerp(*seat_feet, s);
+                let facing = lerp_angle_f64(*start_facing_yaw, *outward_yaw, s);
+                let look = if *turn_look_to_outward {
+                    Some(lerp_angle_f64(*start_look_yaw, *outward_yaw, s))
+                } else {
+                    None
+                };
+                self.hint = None;
+                self.last_camera_drop_m = 0.0;
+
+                let done = *t >= BENCH_APPROACH_S;
+                let (sf, ef, ow, oy) = (*seat_feet, *exit_feet, *outward, *outward_yaw);
+                if done {
+                    self.inner = BenchSitInternal::SittingDown {
+                        t: 0.0,
+                        seat_feet: sf,
+                        exit_feet: ef,
+                        outward: ow,
+                        outward_yaw: oy,
+                    };
+                }
+                BenchSitStep {
+                    controls_locked: true,
+                    feet_override: Some(pos),
+                    facing_yaw_override: Some(facing),
+                    look_yaw_override: look,
+                    camera_drop_m: 0.0,
+                    eye_seat_offset: DVec3::ZERO,
+                    visual_pose: PlayerBenchPose::None,
+                }
+            }
+
+            BenchSitInternal::SittingDown {
+                t,
+                seat_feet,
+                exit_feet,
+                outward,
+                outward_yaw,
+            } => {
+                *t += dt;
+                let u = (*t / BENCH_SIT_DOWN_S).clamp(0.0, 1.0);
+                let s = smoothstep(u);
+                let drop = s * BENCH_CAMERA_DROP_M;
+                self.last_camera_drop_m = drop;
+                self.hint = None;
+                let eye_seat_offset = DVec3::new(-outward[0] * 0.14 * s, 0.0, -outward[1] * 0.14 * s);
+
+                let done = *t >= BENCH_SIT_DOWN_S;
+                let (sf, ef, ow, oy) = (*seat_feet, *exit_feet, *outward, *outward_yaw);
+                if done {
+                    self.inner = BenchSitInternal::Seated {
+                        elapsed_s: 0.0,
+                        saw_w_release: !(input.move_y > 0.45),
+                        seat_feet: sf,
+                        exit_feet: ef,
+                        outward: ow,
+                        outward_yaw: oy,
+                    };
+                }
+                BenchSitStep {
+                    controls_locked: true,
+                    feet_override: Some(sf),
+                    facing_yaw_override: Some(oy),
+                    look_yaw_override: None,
+                    camera_drop_m: drop,
+                    eye_seat_offset,
+                    visual_pose: PlayerBenchPose::SittingDown { progress: u as f32 },
+                }
+            }
+
+            BenchSitInternal::Seated {
+                elapsed_s,
+                saw_w_release,
+                seat_feet,
+                exit_feet,
+                outward,
+                outward_yaw,
+            } => {
+                *elapsed_s += dt;
+                let w_held = input.move_y > 0.45;
+                if !w_held {
+                    *saw_w_release = true;
+                }
+                self.last_camera_drop_m = BENCH_CAMERA_DROP_M;
+                self.hint = Some(("W".into(), "Press W to Stand Up".into()));
+                let eye_seat_offset = DVec3::new(-outward[0] * 0.14, 0.0, -outward[1] * 0.14);
+
+                let (sf, ef, ow, oy) = (*seat_feet, *exit_feet, *outward, *outward_yaw);
+                let want_stand = *elapsed_s >= BENCH_STAND_DEBOUNCE_S
+                    && (input.w_just_pressed || (*saw_w_release && w_held) || input.jump_pressed);
+                if want_stand {
+                    self.hint = None;
+                    self.inner = BenchSitInternal::StandingUp {
+                        t: 0.0,
+                        seat_feet: sf,
+                        exit_feet: ef,
+                        outward: ow,
+                        outward_yaw: oy,
+                    };
+                }
+                BenchSitStep {
+                    controls_locked: true,
+                    feet_override: Some(sf),
+                    facing_yaw_override: Some(oy),
+                    look_yaw_override: None,
+                    camera_drop_m: BENCH_CAMERA_DROP_M,
+                    eye_seat_offset,
+                    visual_pose: PlayerBenchPose::Seated,
+                }
+            }
+
+            BenchSitInternal::StandingUp {
+                t,
+                seat_feet,
+                exit_feet,
+                outward,
+                outward_yaw,
+            } => {
+                *t += dt;
+                let u = (*t / BENCH_STAND_UP_S).clamp(0.0, 1.0);
+                let s = smoothstep(u);
+                let drop = (1.0 - s) * BENCH_CAMERA_DROP_M;
+                self.last_camera_drop_m = drop;
+                self.hint = None;
+
+                // Rise smoothly off slats first, then step cleanly forward clear of the bench!
+                let step_u = ((u - 0.35) / 0.65).clamp(0.0, 1.0);
+                let pos = seat_feet.lerp(*exit_feet, smoothstep(step_u));
+                let eye_seat_offset = DVec3::new(
+                    -outward[0] * 0.14 * (1.0 - s),
+                    0.0,
+                    -outward[1] * 0.14 * (1.0 - s),
+                );
+                let (ef, oy) = (*exit_feet, *outward_yaw);
+
+                if *t >= BENCH_STAND_UP_S {
+                    self.last_camera_drop_m = 0.0;
+                    self.inner = BenchSitInternal::Standing { hold_timer: 0.0 };
+                    BenchSitStep {
+                        controls_locked: false,
+                        feet_override: Some(ef),
+                        facing_yaw_override: Some(oy),
+                        look_yaw_override: None,
+                        camera_drop_m: 0.0,
+                        eye_seat_offset: DVec3::ZERO,
+                        visual_pose: PlayerBenchPose::None,
+                    }
+                } else {
+                    BenchSitStep {
+                        controls_locked: true,
+                        feet_override: Some(pos),
+                        facing_yaw_override: Some(oy),
+                        look_yaw_override: None,
+                        camera_drop_m: drop,
+                        eye_seat_offset,
+                        visual_pose: PlayerBenchPose::StandingUp { progress: u as f32 },
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Interactive Faregate Physics + Clipper Balance + Live `--play` Controller
 // ---------------------------------------------------------------------------
 
 struct GateRuntime {
@@ -1997,6 +3204,7 @@ struct GateRuntime {
     collider: MovableBox,
     collider_open: bool,
     player_open_timer: f64,
+    player_exiting_paid: bool,
     npc_open_timer: f64,
     open_frac: f32,
     last_uploaded_frac: f32,
@@ -2040,21 +3248,32 @@ impl GateRuntime {
     }
 }
 
-/// Live `--play` controller owning Embarcadero commuters, ticketed faregates,
-/// Rapier door colliders, vertex-animated polycarbonate door leaves, and HUD prompts.
+/// Live `--play` controller owning Embarcadero commuters, Clipper balance & kiosk trigger,
+/// automatic walk-up ticketed faregates, smooth Hold-W/S bench sitting, Rapier door
+/// colliders, vertex-animated polycarbonate door leaves, and HUD prompts.
 pub struct SubwayLife {
     roster: SubwayRoster,
     gates: Vec<GateRuntime>,
     sim_clock_s: f64,
+    pub has_clipper_card: bool,
+    pub clipper_balance_cents: u32,
+    /// Mirrors `has_valid_fare()` (`has_clipper_card && clipper_balance_cents >= SF_FARE_CENTS`).
     pub has_clipper_ticket: bool,
+    fare_charge_cooldown_s: f64,
     toast: Option<(String, String, f64)>,
     active_prompt: Option<(String, String)>,
+    bench_sit: BenchSitState,
 }
 
 /// Result of one `SubwayLife::step` tick.
 pub struct StepOutput {
     /// True if `SubwayLife` handled the `E` press (TVM / Agent Booth / Faregate).
     pub consumed_interact: bool,
+    /// True if pressing `E` at a Clipper TVM or Station Agent Booth should open the
+    /// interactive `eo-ui` Clipper Kiosk Mini-Game overlay.
+    pub open_clipper_kiosk: bool,
+    /// True on the frame a player automatically tapped Clipper at an entry faregate.
+    pub faregate_tapped: bool,
     /// Dirty GPU vertex spans to upload via `Renderer::write_vertices`.
     pub door_writes: Vec<(u32, Vec<Vertex>)>,
 }
@@ -2113,6 +3332,7 @@ impl SubwayLife {
                     collider,
                     collider_open: false,
                     player_open_timer: 0.0,
+                    player_exiting_paid: false,
                     npc_open_timer: 0.0,
                     open_frac: 0.0,
                     last_uploaded_frac: 0.0,
@@ -2124,10 +3344,67 @@ impl SubwayLife {
             roster,
             gates,
             sim_clock_s: 0.0,
+            has_clipper_card: false,
+            clipper_balance_cents: 0,
             has_clipper_ticket: false,
+            fare_charge_cooldown_s: 0.0,
             toast: None,
             active_prompt: None,
+            bench_sit: BenchSitState::default(),
         }
+    }
+
+    /// True if the player holds a Clipper card with at least one SF fare (`>= $2.40`).
+    pub fn has_valid_fare(&self) -> bool {
+        self.has_clipper_card && self.clipper_balance_cents >= SF_FARE_CENTS
+    }
+
+    /// Credit balance after completing the interactive Clipper Kiosk Mini-Game.
+    pub fn credit_clipper(&mut self, added_cents: u32, new_card: bool) {
+        if new_card || added_cents > 0 {
+            self.has_clipper_card = true;
+        }
+        self.clipper_balance_cents = self.clipper_balance_cents.saturating_add(added_cents);
+        self.has_clipper_ticket = self.has_valid_fare();
+        let added_dollars = added_cents as f64 / 100.0;
+        let bal_dollars = self.clipper_balance_cents as f64 / 100.0;
+        let msg = format!("Clipper Loaded +${added_dollars:.2} (Bal ${bal_dollars:.2}) — Walk Through Any Faregate");
+        self.toast = Some(("OK".into(), msg.clone(), TICKET_TOAST_S));
+        self.active_prompt = Some(("OK".into(), msg));
+    }
+
+    /// Compact cyan HUD badge (e.g. `"CLIPPER  $20.00"`) shown underground in Embarcadero
+    /// once the player holds a Clipper card (returns `None` on exterior SF streets).
+    pub fn clipper_badge(&self, player_feet: DVec3) -> Option<String> {
+        if !self.has_clipper_card || !self.is_near([player_feet.x, player_feet.z]) {
+            return None;
+        }
+        // Only display while inside / descending into the underground station (`<= ceiling + 1.5 m`).
+        if player_feet.y > self.roster.concourse.ceiling_y + 1.5 {
+            return None;
+        }
+        Some(format!("CLIPPER  ${:.2}", self.clipper_balance_cents as f64 / 100.0))
+    }
+
+    /// Advance the smooth contextual Hold-W / Hold-S platform bench sitting state machine.
+    pub fn step_bench_sit(&mut self, dt: f64, input: BenchSitInput) -> BenchSitStep {
+        if !self.is_near([input.feet.x, input.feet.z]) && !self.bench_sit.is_active() {
+            return BenchSitStep::default();
+        }
+        self.bench_sit.step(dt, input, &self.roster.concourse.benches)
+    }
+
+    pub fn bench_sit_phase(&self) -> BenchSitPhase {
+        self.bench_sit.phase()
+    }
+
+    #[allow(dead_code)]
+    pub fn bench_sit_camera_drop_m(&self) -> f64 {
+        self.bench_sit.camera_drop_m()
+    }
+
+    pub fn cancel_bench_sit(&mut self) {
+        self.bench_sit.cancel();
     }
 
     #[allow(dead_code)]
@@ -2156,8 +3433,12 @@ impl SubwayLife {
     }
 
     /// Current contextual HUD prompt `(key_badge, message)`, if any.
+    /// Priority: Seated bench stand-up > Faregate / TVM / Booth / Toast > Standing bench-sit hint.
     pub fn hud_prompt(&self) -> Option<(String, String)> {
-        self.active_prompt.clone()
+        if self.bench_sit.phase() == BenchSitPhase::Seated {
+            return self.bench_sit.prompt();
+        }
+        self.active_prompt.clone().or_else(|| self.bench_sit.prompt())
     }
 
     /// Fast O(1) distance check from Embarcadero Station center.
@@ -2171,13 +3452,13 @@ impl SubwayLife {
         if !self.is_near(focus_xz) || lib.meta.people_models.is_empty() {
             return Vec::new();
         }
-        let mut out = Vec::with_capacity(self.roster.commuter_count());
+        let mut out = Vec::with_capacity(self.roster.commuter_count() + 12);
         self.roster.emit_agents(lib, self.sim_clock_s, &mut out);
         out
     }
 
-    /// Step commuters, evaluate TVM / Agent Booth / Faregate prompts & interactions,
-    /// update Rapier door colliders, and return changed faregate leaf vertex uploads.
+    /// Step commuters, evaluate automatic walk-up faregates & Clipper TVM / Agent Booth
+    /// prompts, update Rapier door colliders, and return changed faregate leaf vertex uploads.
     pub fn step(
         &mut self,
         dt: f64,
@@ -2186,13 +3467,16 @@ impl SubwayLife {
         interact_pressed: bool,
         cw: &mut CollisionWorld,
     ) -> StepOutput {
-        self.sim_clock_s += dt.max(0.0);
+        let dt = dt.max(0.0);
+        self.sim_clock_s += dt;
+        self.fare_charge_cooldown_s = (self.fare_charge_cooldown_s - dt).max(0.0);
         if let Some((_, _, rem)) = &mut self.toast {
             *rem -= dt;
             if *rem <= 0.0 {
                 self.toast = None;
             }
         }
+        self.has_clipper_ticket = self.has_valid_fare();
 
         // Skip expensive checks if player is far away AND all gates are shut/idle.
         let player_near_station = self.is_near([player_feet.x, player_feet.z]);
@@ -2201,7 +3485,12 @@ impl SubwayLife {
         });
         if !player_near_station && !any_gate_active {
             self.active_prompt = None;
-            return StepOutput { consumed_interact: false, door_writes: Vec::new() };
+            return StepOutput {
+                consumed_interact: false,
+                open_clipper_kiosk: false,
+                faregate_tapped: false,
+                door_writes: Vec::new(),
+            };
         }
 
         // 1. Evaluate nearby NPC commuters to visually swing their faregate lane open.
@@ -2224,8 +3513,10 @@ impl SubwayLife {
             }
         }
 
-        // 2. Evaluate player proximity to Faregates, TVMs, and Station Agent Booths.
+        // 2. Evaluate player proximity to Faregates (automatic walk-up opening!), TVMs, and Booths.
         let mut consumed_interact = false;
+        let mut open_clipper_kiosk = false;
+        let mut faregate_tapped = false;
         let mut prompt: Option<(String, String)> = None;
         let on_concourse = (player_feet.y - conc_y).abs() < 2.2;
 
@@ -2281,76 +3572,108 @@ impl SubwayLife {
                 })
                 .min_by(f64::total_cmp);
 
-            if let Some((gi, _)) = nearest_gate {
+            if let Some((gi, gate_dist)) = nearest_gate {
                 let g = &mut self.gates[gi];
                 let signed_paid = (player_feet.x - g.layout.center[0]) * g.layout.paid_dir[0]
                     + (player_feet.z - g.layout.center[1]) * g.layout.paid_dir[1];
+                let in_auto_range = gate_dist <= GATE_AUTO_OPEN_M;
+
                 if signed_paid < 0.0 {
-                    // UNPAID side: require Clipper ticket before unlocking!
-                    if !self.has_clipper_ticket {
+                    // UNPAID side:
+                    // If this gate was opened from the paid side for an exit, keep letting the
+                    // player step out without charging an entry fare!
+                    if g.player_exiting_paid && g.player_open_timer > 0.0 {
+                        g.player_open_timer = g.player_open_timer.max(GATE_PLAYER_HOLD_S);
+                        self.fare_charge_cooldown_s = self.fare_charge_cooldown_s.max(1.2);
+                    } else if g.player_open_timer > 0.0 {
+                        // Already unlocked on entry — hold open smoothly while walking through!
+                        if in_auto_range {
+                            g.player_open_timer = g.player_open_timer.max(GATE_PLAYER_HOLD_S);
+                        }
+                    } else if self.has_clipper_card && self.clipper_balance_cents >= SF_FARE_CENTS {
+                        // AUTOMATIC walk-up Clipper tap & door swing (`<= 1.65 m`) — zero stop-and-press-E!
+                        if in_auto_range {
+                            g.player_open_timer = GATE_PLAYER_OPEN_S;
+                            g.player_exiting_paid = false;
+                            g.sync_collider(cw, true);
+                            if self.fare_charge_cooldown_s <= 0.0 {
+                                self.clipper_balance_cents = self.clipper_balance_cents.saturating_sub(SF_FARE_CENTS);
+                                self.has_clipper_ticket = self.has_valid_fare();
+                                self.fare_charge_cooldown_s = GATE_CHARGE_COOLDOWN_S;
+                                faregate_tapped = true;
+                                self.toast = Some((
+                                    "OK".into(),
+                                    format!(
+                                        "Clipper Tapped -$2.40 (Bal ${:.2})",
+                                        self.clipper_balance_cents as f64 / 100.0
+                                    ),
+                                    TICKET_TOAST_S,
+                                ));
+                            }
+                        } else {
+                            prompt = Some((
+                                "OK".into(),
+                                format!(
+                                    "Clipper Ready (${:.2}) — Walk Through Faregate",
+                                    self.clipper_balance_cents as f64 / 100.0
+                                ),
+                            ));
+                        }
+                    } else {
+                        // Unticketed or insufficient balance: keep doors strictly LOCKED & SOLID!
                         prompt = Some((
                             "!".into(),
-                            "Ticket Required — Buy a Clipper Ticket at the Machines First".into(),
+                            "Clipper Ticket Required — Use Ticket Machine [E]".into(),
                         ));
-                    } else {
-                        prompt = Some(("E".into(), "Tap Clipper — Open Faregate".into()));
-                        if interact_pressed {
-                            g.player_open_timer = GATE_PLAYER_OPEN_S;
-                            g.sync_collider(cw, true);
-                            consumed_interact = true;
-                        }
                     }
                 } else {
-                    // PAID side: always allow exiting cleanly!
-                    prompt = Some(("E".into(), "Tap Clipper — Exit Faregate".into()));
-                    if interact_pressed {
-                        g.player_open_timer = GATE_PLAYER_OPEN_S;
-                        g.sync_collider(cw, true);
-                        consumed_interact = true;
+                    // PAID side: ALWAYS automatically open cleanly on walk-up (`<= 1.65 m`) with zero charge!
+                    if in_auto_range {
+                        if g.player_open_timer <= 0.0 {
+                            g.player_open_timer = GATE_PLAYER_OPEN_S;
+                            g.player_exiting_paid = true;
+                            g.sync_collider(cw, true);
+                        } else {
+                            g.player_open_timer = g.player_open_timer.max(GATE_PLAYER_HOLD_S);
+                            g.player_exiting_paid = true;
+                        }
+                        self.fare_charge_cooldown_s = self.fare_charge_cooldown_s.max(GATE_CHARGE_COOLDOWN_S);
+                        prompt = Some(("OK".into(), "Exit Faregate — Opening".into()));
+                    } else {
+                        prompt = Some(("OK".into(), "Walk Up to Exit Faregate".into()));
                     }
                 }
             } else if nearest_tvm.is_some()
                 && nearest_booth.is_none_or(|bd| nearest_tvm.unwrap() <= bd)
             {
-                let label = if !self.has_clipper_ticket {
+                let label = if !self.has_clipper_card {
                     "Buy BART / Clipper Ticket"
                 } else {
                     "Reload Clipper Card"
                 };
                 prompt = Some(("E".into(), label.into()));
                 if interact_pressed {
-                    self.has_clipper_ticket = true;
-                    self.toast = Some((
-                        "OK".into(),
-                        "Clipper Ticket Active — Tap at Faregates".into(),
-                        TICKET_TOAST_S,
-                    ));
+                    open_clipper_kiosk = true;
                     consumed_interact = true;
                 }
             } else if nearest_booth.is_some() {
-                let label = if !self.has_clipper_ticket {
+                let label = if !self.has_clipper_card {
                     "Ask Agent — Buy Clipper Ticket"
                 } else {
                     "Reload Clipper Card"
                 };
                 prompt = Some(("E".into(), label.into()));
                 if interact_pressed {
-                    self.has_clipper_ticket = true;
-                    self.toast = Some((
-                        "OK".into(),
-                        "Clipper Ticket Active — Tap at Faregates".into(),
-                        TICKET_TOAST_S,
-                    ));
+                    open_clipper_kiosk = true;
                     consumed_interact = true;
                 }
             }
         }
 
-        // Show 3-second confirmation banner unless the player is already standing at a faregate ready to tap.
-        let at_faregate = prompt.as_ref().is_some_and(|(k, t)| {
-            k == "!" || t.contains("Faregate")
-        });
-        if !at_faregate {
+        // Show 3-second confirmation banner (e.g. "Clipper Tapped -$2.40 (Bal $17.60)")
+        // unless showing an unticketed "!" faregate warning.
+        let is_locked_warning = prompt.as_ref().is_some_and(|(k, _)| k == "!");
+        if !is_locked_warning {
             if let Some((badge, msg, _)) = &self.toast {
                 prompt = Some((badge.clone(), msg.clone()));
             }
@@ -2365,6 +3688,12 @@ impl SubwayLife {
                 // Keep gate unlocked while player is actively walking through the lane!
                 if g.player_in_lane(player_feet) {
                     g.player_open_timer = g.player_open_timer.max(GATE_PLAYER_HOLD_S);
+                    if g.player_exiting_paid {
+                        self.fare_charge_cooldown_s = self.fare_charge_cooldown_s.max(1.2);
+                    }
+                }
+                if g.player_open_timer <= 0.0 {
+                    g.player_exiting_paid = false;
                 }
             }
             if g.npc_open_timer > 0.0 {
@@ -2388,7 +3717,12 @@ impl SubwayLife {
             }
         }
 
-        StepOutput { consumed_interact, door_writes }
+        StepOutput {
+            consumed_interact,
+            open_clipper_kiosk,
+            faregate_tapped,
+            door_writes,
+        }
     }
 }
 
@@ -2521,15 +3855,16 @@ mod tests {
             "unticketed walking player MUST NOT cross closed faregate plane (signed_paid={blocked_signed:.3})"
         );
 
-        // 2. Pressing E unticketed at the unpaid side keeps the gate locked and shows the warning prompt.
+        // 2. Walking up unticketed at the unpaid side keeps the gate locked and shows the warning prompt.
         let out = life.step(1.0 / 60.0, unpaid_pos, true, true, &mut cw);
         assert!(!out.consumed_interact);
+        assert!(!out.open_clipper_kiosk);
         assert_eq!(life.gate_collider_open(&gate.id), Some(false));
         let prompt = life.hud_prompt().expect("ticket-required prompt shown");
         assert_eq!(prompt.0, "!");
-        assert!(prompt.1.contains("Ticket Required"), "prompt={prompt:?}");
+        assert_eq!(prompt.1, "Clipper Ticket Required — Use Ticket Machine [E]");
 
-        // 3. Walk to the TVM and press E to buy a Clipper ticket.
+        // 3. Walk to the TVM and press E -> requests Clipper Kiosk Mini-Game overlay!
         let tvm_pos = DVec3::new(
             tvm.center[0] + tvm.front_dir[0] * (tvm.depth * 0.5 + 0.8),
             y,
@@ -2539,22 +3874,35 @@ mod tests {
         assert_eq!(life.hud_prompt(), Some(("E".into(), "Buy BART / Clipper Ticket".into())));
         let buy = life.step(1.0 / 60.0, tvm_pos, true, true, &mut cw);
         assert!(buy.consumed_interact);
-        assert!(life.has_clipper_ticket);
+        assert!(buy.open_clipper_kiosk, "TVM [E] opens the interactive Clipper Kiosk mini-game");
+
+        // Completing the Clipper Kiosk mini-game credits $20.00 and shows the underground badge.
+        life.credit_clipper(2000, true);
+        assert!(life.has_clipper_card);
+        assert!(life.has_valid_fare());
+        assert_eq!(life.clipper_balance_cents, 2000);
+        assert_eq!(life.clipper_badge(tvm_pos), Some("CLIPPER  $20.00".into()));
+        assert_eq!(life.clipper_badge(DVec3::new(tvm_pos.x, 20.0, tvm_pos.z)), None, "no badge above ground");
+
+        // 4. Walk back up within 1.65 m of the unpaid faregate WITHOUT pressing E ->
+        //    AUTOMATICALLY taps Clipper (-$2.40 -> $17.60), unlocks collider & swings doors open!
+        let tap = life.step(1.0 / 60.0, unpaid_pos, true, false, &mut cw);
+        cw.step_physics();
+        assert!(tap.faregate_tapped, "walk-up within 1.65 m automatically taps Clipper");
+        assert_eq!(life.clipper_balance_cents, 1760, "$2.40 deducted once ($20.00 -> $17.60)");
+        assert_eq!(life.clipper_badge(unpaid_pos), Some("CLIPPER  $17.60".into()));
+        assert_eq!(life.gate_collider_open(&gate.id), Some(true));
         assert_eq!(
             life.hud_prompt(),
-            Some(("OK".into(), "Clipper Ticket Active — Tap at Faregates".into()))
+            Some(("OK".into(), "Clipper Tapped -$2.40 (Bal $17.60)".into()))
         );
-
-        // 4. Return to the unpaid faregate and press E to tap Clipper -> unlocks collider & swings doors open!
-        let tap = life.step(1.0 / 60.0, unpaid_pos, true, true, &mut cw);
-        cw.step_physics();
-        assert!(tap.consumed_interact);
-        assert_eq!(life.gate_collider_open(&gate.id), Some(true));
         let mut saw_writes = !tap.door_writes.is_empty();
         for _ in 0..30 {
             let step = life.step(0.02, unpaid_pos, true, false, &mut cw);
             saw_writes |= !step.door_writes.is_empty();
+            assert!(!step.faregate_tapped, "standing in approach must NOT double-charge");
         }
+        assert_eq!(life.clipper_balance_cents, 1760, "balance unchanged during same passage");
         assert!(saw_writes, "opening faregate emits GPU vertex writes for its polycarbonate leaves");
         assert!(
             (life.gate_open_frac(&gate.id).unwrap() - 1.0).abs() < 1e-3,
@@ -2581,7 +3929,7 @@ mod tests {
             "ticketed walking player MUST pass cleanly through opened faregate into paid zone (signed_paid={passed_signed:.3})"
         );
 
-        // 5. After walking well away for > 4.0 s, gate closes and re-locks.
+        // 5. After walking well away for > 4.5 s, gate closes and re-locks.
         let away = DVec3::new(gate.center[0] + gate.paid_dir[0] * 5.0, y, gate.center[1] + gate.paid_dir[1] * 5.0);
         for _ in 0..25 {
             life.step(0.25, away, true, false, &mut cw);
@@ -2590,17 +3938,23 @@ mod tests {
         assert_eq!(life.gate_collider_open(&gate.id), Some(false), "gate re-locks after timer expires");
         assert!(life.gate_open_frac(&gate.id).unwrap() < 1e-3, "door leaf swings shut cleanly");
 
-        // 6. Paid-side exit works EVEN WITHOUT a ticket (e.g. spawned inside paid zone).
+        // 6. Paid-side walk-up exit works AUTOMATICALLY even with $0 balance (and never double-charges!).
+        life.clipper_balance_cents = 0;
+        life.has_clipper_card = false;
         life.has_clipper_ticket = false;
         let paid_pos = DVec3::new(
             gate.center[0] + gate.paid_dir[0] * 1.1,
             y,
             gate.center[1] + gate.paid_dir[1] * 1.1,
         );
-        let exit = life.step(1.0 / 60.0, paid_pos, true, true, &mut cw);
-        assert!(exit.consumed_interact);
-        assert_eq!(life.gate_collider_open(&gate.id), Some(true));
-        assert_eq!(life.hud_prompt(), Some(("E".into(), "Tap Clipper — Exit Faregate".into())));
+        let exit = life.step(1.0 / 60.0, paid_pos, true, false, &mut cw);
+        assert!(!exit.faregate_tapped, "paid-side exit never deducts fare");
+        assert_eq!(life.gate_collider_open(&gate.id), Some(true), "paid-side walk-up automatically opens gate");
+        // Stepping across to the unpaid side while exiting must NOT charge even if balance > $2.40!
+        life.has_clipper_card = true;
+        life.clipper_balance_cents = 1000;
+        let _ = life.step(0.05, unpaid_pos, true, false, &mut cw);
+        assert_eq!(life.clipper_balance_cents, 1000, "stepping out to unpaid side after paid exit must NOT charge");
     }
 
     #[test]
@@ -2611,7 +3965,7 @@ mod tests {
         let roster = build_roster_from_station(&built, dims);
 
         let n = roster.commuter_count();
-        assert!((28..=36).contains(&n), "expected 28..=36 Embarcadero commuters, got {n}");
+        assert!((34..=42).contains(&n), "expected 34..=42 Embarcadero commuters, got {n}");
 
         let s0 = roster.sample_all(0.0);
         let s1 = roster.sample_all(3.5);
@@ -2619,17 +3973,32 @@ mod tests {
 
         // Verify all required roles exist across street, concourse, Muni (-2), and BART (-3)!
         let count_role = |r: CommuterRole| s0.iter().filter(|x| x.role == r).count();
-        assert!(count_role(CommuterRole::StationAgent) >= 2, "Station Agent inside each booth");
+        assert!(count_role(CommuterRole::StationAgent) >= 2, "Seated Station Agent inside each hollow booth");
         assert!(count_role(CommuterRole::StreetStair) >= 2, "Market St descending stair commuters");
         assert!(count_role(CommuterRole::StreetEscalator) >= 2, "Market St street escalator riders");
         assert!(count_role(CommuterRole::ConcourseFaregate) >= 4, "TVM/faregate concourse commuters");
         assert!(count_role(CommuterRole::InteriorStair) >= 1, "Interior stair commuters");
         assert!(count_role(CommuterRole::InteriorEscalator) >= 2, "Interior escalator riders");
-        assert!(count_role(CommuterRole::PlatformStroll) >= 4, "Muni & BART platform strollers");
-        assert!(count_role(CommuterRole::PlatformBench) >= 2, "Platform bench commuters");
+        assert!(count_role(CommuterRole::PlatformStroll) >= 3, "Muni & BART platform strollers");
+        assert!(count_role(CommuterRole::PlatformBench) >= 6, "6-8 seated Muni & BART bench commuters, got {}", count_role(CommuterRole::PlatformBench));
+        assert!(count_role(CommuterRole::WallLean) >= 4, "4-6 wall-leaning commuters, got {}", count_role(CommuterRole::WallLean));
+        assert!(count_role(CommuterRole::PhoneBrowse) >= 6, "6-8 standing phone-browsing commuters, got {}", count_role(CommuterRole::PhoneBrowse));
         assert!(s0.iter().any(|x| x.level == -1), "concourse commuters present");
         assert!(s0.iter().any(|x| x.level == -2), "Muni (-2) commuters present");
         assert!(s0.iter().any(|x| x.level == -3), "BART (-3) commuters present");
+
+        // Verify realistic adult SF target heights (1.70..=1.88 m, mean ~1.78 m) with zero shrink!
+        let mut h_sum = 0.0;
+        let mut h_cnt = 0usize;
+        for (i, s) in s0.iter().enumerate() {
+            let female = i % 2 == 0;
+            let h = npc_target_height_m(s.avatar_slot, Some(female));
+            assert!((1.70..=1.88).contains(&h), "NPC height {h:.3} m must lie in 1.70..=1.88 m");
+            h_sum += h;
+            h_cnt += 1;
+        }
+        let h_mean = h_sum / h_cnt as f64;
+        assert!((1.74..=1.82).contains(&h_mean), "mean NPC stature {h_mean:.3} m should be ~1.78 m");
 
         // Verify every sampled commuter has finite transforms & moving commuters genuinely advance!
         let mut moved = 0usize;
@@ -2640,37 +4009,9 @@ mod tests {
                 moved += 1;
             }
         }
-        assert!(moved >= 18, "expected moving commuters across stairs, escalators, gates and platforms; moved={moved}");
+        assert!(moved >= 14, "expected moving commuters across stairs, escalators, gates and platforms; moved={moved}");
 
-        // Verify platform commuters never fall onto track beds AND stay strictly outside the
-        // `pv ± 0.58 m` centerline bench/furniture band (|v - pv| >= 1.25 m) so ZERO standing
-        // commuters can ever clip a platform bench or emergency call box!
-        let levels = parse_levels_from_layout(&built.layout());
-        for t in [0.0, 2.0, 4.0, 9.0, 17.0] {
-            for s in roster.sample_all(t) {
-                if matches!(s.role, CommuterRole::PlatformStroll | CommuterRole::PlatformWait | CommuterRole::PlatformBench) {
-                    assert!(
-                        built.component(s.level, s.pos.x, s.pos.z).is_some(),
-                        "platform commuter {:?} at {:?} (t={t}) must stand on solid platform floor (level {})",
-                        s.role,
-                        s.pos,
-                        s.level
-                    );
-                    let geo = &levels[&s.level];
-                    let pv = 0.5 * (geo.floor_v.0 + geo.floor_v.1);
-                    let uv = geo.to_uv([s.pos.x, s.pos.z]);
-                    assert!(
-                        (uv[1] - pv).abs() >= 1.25,
-                        "platform commuter {:?} at v={:.2} (pv={pv:.2}, delta={:.2}) must stay outside centerline bench band (>= 1.25 m)",
-                        s.role,
-                        uv[1],
-                        (uv[1] - pv).abs()
-                    );
-                }
-            }
-        }
-
-        // Verify Station Agents stand centered behind the booth front service desk (between the two monitors).
+        // Verify seated Station Agents sit inside the hollow booth at `half_fwd - 0.72` with `SitBench`!
         for (fi, fl) in roster.concourse.fare_lines.iter().enumerate() {
             let b = &fl.booth;
             let dot_u = (b.front_dir[0] * b.u_axis[0] + b.front_dir[1] * b.u_axis[1]).abs();
@@ -2681,15 +4022,105 @@ mod tests {
                 .filter(|x| x.role == CommuterRole::StationAgent)
                 .nth(fi)
                 .expect("agent for fare line");
+            assert_eq!(agent.pose, SubwayPose::SitBench, "Station Agent sits in office swivel chair");
             let dx = agent.pos.x - b.center[0];
             let dz = agent.pos.z - b.center[1];
             let fwd = dx * b.front_dir[0] + dz * b.front_dir[1];
             let side = (dx * side_ax[0] + dz * side_ax[1]).abs();
             assert!(
                 fwd >= half_fwd - 0.78 && fwd <= half_fwd - 0.55 && side < 0.05,
-                "agent {} must stand centered behind booth service desk (fwd={fwd:.2}, half_fwd={half_fwd:.2}, side={side:.2})",
+                "agent {} must sit centered on booth swivel chair (fwd={fwd:.2}, half_fwd={half_fwd:.2}, side={side:.2})",
                 fl.id
             );
+        }
+
+        // Verify seated platform bench commuters align cleanly to `concourse.benches` with mixed
+        // `SitBench` + `SitBenchPhone` (3D phone!), AND verify periodic smooth `StandUp`/`SitDown`!
+        let mut saw_sit_plain = false;
+        let mut saw_sit_phone = false;
+        for s in s0.iter().filter(|x| x.role == CommuterRole::PlatformBench) {
+            assert!(s.pose.is_seated(), "bench commuter at t=0 must sit cleanly: {:?}", s.pose);
+            saw_sit_plain |= s.pose == SubwayPose::SitBench;
+            saw_sit_phone |= s.pose == SubwayPose::SitBenchPhone && s.holds_phone;
+            let bid = s.bench_id.as_deref().expect("bench_id recorded");
+            let bench = roster
+                .concourse
+                .benches
+                .iter()
+                .find(|b| b.id == bid)
+                .expect("bench exists in concourse.benches");
+            let dx = s.pos.x - bench.center[0];
+            let dz = s.pos.z - bench.center[1];
+            let u = (dx * bench.u_axis[0] + dz * bench.u_axis[1]).abs();
+            let v = (dx * bench.v_axis[0] + dz * bench.v_axis[1]).abs();
+            assert!(u <= bench.len_u * 0.5 - 0.30, "seated commuter stays inside armrests (u={u:.2})");
+            assert!((v - 0.42).abs() < 0.05, "seated commuter feet aligned to 0.42 m seat edge (v={v:.2})");
+        }
+        assert!(saw_sit_plain && saw_sit_phone, "mix of calm seated and phone-browsing seated bench commuters");
+
+        // Verify at least one bench commuter smoothly transitions through StandUp -> Walk -> SitDown over time.
+        let mut saw_stand_up = false;
+        let mut saw_sit_down = false;
+        for step in 0..350 {
+            let t = step as f64 * 0.1;
+            for s in roster.sample_all(t) {
+                if s.role == CommuterRole::PlatformBench {
+                    if s.pose == SubwayPose::StandUp && s.transition_progress.is_some() {
+                        saw_stand_up = true;
+                    }
+                    if s.pose == SubwayPose::SitDown && s.transition_progress.is_some() {
+                        saw_sit_down = true;
+                    }
+                }
+            }
+        }
+        assert!(saw_stand_up && saw_sit_down, "periodic bench commuters smoothly transition StandUp & SitDown");
+
+        // Verify wall-leaning commuters have `LeanWall`, stand on solid floor, and sit cleanly 0.18..0.32 m off their wall!
+        for s in s0.iter().filter(|x| x.role == CommuterRole::WallLean) {
+            assert_eq!(s.pose, SubwayPose::LeanWall);
+            assert!(
+                built.component(s.level, s.pos.x, s.pos.z).is_some(),
+                "wall-leaner at {:?} (L{}) must stand on solid floor",
+                s.pos,
+                s.level
+            );
+            let (wa, wb) = s.anchor_wall.expect("wall-leaner has anchor wall");
+            let d = seg_dist_2d([s.pos.x, s.pos.z], wa, wb);
+            assert!((0.18..=0.35).contains(&d), "wall-leaner distance {d:.3} m must clear wall cleanly");
+        }
+
+        // Verify standing phone-browsing commuters use `PhoneBrowse` + 3D phone & clear benches/tracks!
+        for s in s0.iter().filter(|x| x.role == CommuterRole::PhoneBrowse) {
+            assert_eq!(s.pose, SubwayPose::PhoneBrowse);
+            assert!(s.holds_phone, "PhoneBrowse commuter holds real 3D smartphone");
+            assert!(built.component(s.level, s.pos.x, s.pos.z).is_some());
+            for bn in roster.concourse.benches.iter().filter(|b| b.level == s.level) {
+                assert!(!inside_bench_margin([s.pos.x, s.pos.z], bn, 0.45), "PhoneBrowse commuter clears benches");
+            }
+        }
+
+        // Verify standing/strolling platform commuters never fall onto track beds OR clip benches!
+        for t in [0.0, 2.0, 4.0, 9.0, 17.0] {
+            for s in roster.sample_all(t) {
+                if matches!(s.role, CommuterRole::PlatformStroll | CommuterRole::PlatformWait) {
+                    assert!(
+                        built.component(s.level, s.pos.x, s.pos.z).is_some(),
+                        "platform commuter {:?} at {:?} (t={t}) must stand on solid platform floor (level {})",
+                        s.role,
+                        s.pos,
+                        s.level
+                    );
+                    for bn in roster.concourse.benches.iter().filter(|b| b.level == s.level) {
+                        assert!(
+                            !inside_bench_margin([s.pos.x, s.pos.z], bn, 0.40),
+                            "strolling commuter {:?} must never clip bench {}",
+                            s.role,
+                            bn.id
+                        );
+                    }
+                }
+            }
         }
 
         // Verify static capture timestamps (`t = 0.0 s` and `t = 2.0 s`) never freeze a concourse
@@ -2712,6 +4143,210 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn hold_w_and_hold_s_smooth_bench_sit_state_machine() {
+        let bench = PlatformBenchLayout {
+            id: "bench-test-0".into(),
+            level: -3,
+            center: [100.0, -200.0],
+            floor_y: -14.39,
+            seat_y: -14.39 + BENCH_SEAT_HEIGHT_M,
+            u_axis: [1.0, 0.0],
+            v_axis: [0.0, 1.0],
+            len_u: BENCH_LEN_U_M,
+            len_v: BENCH_LEN_V_M,
+        };
+        let benches = [bench.clone()];
+
+        // --- Scenario A: Facing the bench on the +v side and HOLDING W (0.35 s) ---
+        let mut sm = BenchSitState::default();
+        let start_feet = DVec3::new(100.2, bench.floor_y, -200.0 + 0.92);
+        // Facing -Z (toward bench from +v side): yaw = PI -> sin(PI)=0, cos(PI)=-1.
+        let toward_yaw = std::f64::consts::PI;
+        let outward_yaw = 0.0; // +Z outward from bench
+
+        // Standing near edge shows W/S hint.
+        let s0 = sm.step(
+            0.05,
+            BenchSitInput {
+                feet: start_feet,
+                look_yaw: toward_yaw,
+                facing_yaw: toward_yaw,
+                move_y: 0.0,
+                eligible: true,
+                ..Default::default()
+            },
+            &benches,
+        );
+        assert!(!s0.controls_locked);
+        assert_eq!(sm.phase(), BenchSitPhase::Standing);
+        assert_eq!(sm.prompt(), Some(("W/S".into(), "Hold W or S to Sit on Bench".into())));
+
+        // Hold W continuously for 0.35 s -> enters Approaching smoothly!
+        for _ in 0..8 {
+            sm.step(
+                0.05,
+                BenchSitInput {
+                    feet: start_feet,
+                    look_yaw: toward_yaw,
+                    facing_yaw: toward_yaw,
+                    move_y: 1.0,
+                    eligible: true,
+                    ..Default::default()
+                },
+                &benches,
+            );
+        }
+        assert_eq!(sm.phase(), BenchSitPhase::Approaching, "0.35 s Hold-W triggers Approaching");
+
+        // Advance Approaching (0.40 s) -> enters SittingDown with outward facing & seat-edge feet!
+        let mut last_step = BenchSitStep::default();
+        for _ in 0..9 {
+            last_step = sm.step(
+                0.05,
+                BenchSitInput {
+                    feet: start_feet,
+                    look_yaw: toward_yaw,
+                    facing_yaw: toward_yaw,
+                    move_y: 1.0, // even if W stays held lazily!
+                    eligible: true,
+                    ..Default::default()
+                },
+                &benches,
+            );
+        }
+        assert_eq!(sm.phase(), BenchSitPhase::SittingDown);
+        let seat_pos = last_step.feet_override.expect("approaching positions feet");
+        assert!((seat_pos.z - (-200.0 + BENCH_SEAT_EDGE_OFFSET_M)).abs() < 0.03, "aligned to seat edge: {seat_pos:?}");
+
+        // Advance SittingDown (0.70 s) -> camera drop & pose progress MUST increase monotonically!
+        let mut prev_drop = -1.0_f64;
+        let mut prev_prog = -1.0_f32;
+        for _ in 0..14 {
+            let st = sm.step(
+                0.05,
+                BenchSitInput {
+                    feet: seat_pos,
+                    look_yaw: outward_yaw,
+                    facing_yaw: outward_yaw,
+                    move_y: 1.0, // still holding W from sit trigger
+                    eligible: true,
+                    ..Default::default()
+                },
+                &benches,
+            );
+            assert!(st.controls_locked);
+            assert!(st.camera_drop_m >= prev_drop - 1e-9, "camera_drop_m monotonic during SittingDown");
+            prev_drop = st.camera_drop_m;
+            if let PlayerBenchPose::SittingDown { progress } = st.visual_pose {
+                assert!(progress >= prev_prog - 1e-6, "SitDown progress monotonic");
+                prev_prog = progress;
+            }
+        }
+        assert_eq!(sm.phase(), BenchSitPhase::Seated);
+        assert!((prev_drop - BENCH_CAMERA_DROP_M).abs() < 1e-3, "reaches 0.44 m seated camera drop");
+
+        // Holding W continuously without releasing (even past 0.25 s) must NOT immediately stand up!
+        for _ in 0..8 {
+            let st = sm.step(
+                0.05,
+                BenchSitInput {
+                    feet: seat_pos,
+                    look_yaw: outward_yaw,
+                    facing_yaw: outward_yaw,
+                    move_y: 1.0,
+                    eligible: true,
+                    ..Default::default()
+                },
+                &benches,
+            );
+            assert_eq!(st.visual_pose, PlayerBenchPose::Seated);
+        }
+        assert_eq!(sm.phase(), BenchSitPhase::Seated, "still seated until W released & pressed again");
+        assert_eq!(sm.prompt(), Some(("W".into(), "Press W to Stand Up".into())));
+
+        // Release W, then press W again -> transitions smoothly into StandingUp!
+        let _ = sm.step(
+            0.05,
+            BenchSitInput {
+                feet: seat_pos,
+                look_yaw: outward_yaw,
+                facing_yaw: outward_yaw,
+                move_y: 0.0,
+                eligible: true,
+                ..Default::default()
+            },
+            &benches,
+        );
+        let _ = sm.step(
+            0.05,
+            BenchSitInput {
+                feet: seat_pos,
+                look_yaw: outward_yaw,
+                facing_yaw: outward_yaw,
+                move_y: 1.0,
+                w_just_pressed: true,
+                eligible: true,
+                ..Default::default()
+            },
+            &benches,
+        );
+        assert_eq!(sm.phase(), BenchSitPhase::StandingUp);
+
+        // Advance StandingUp (0.65 s) -> camera drop decreases monotonically to 0 and steps clear!
+        let mut prev_up_drop = BENCH_CAMERA_DROP_M + 1.0;
+        let mut prev_up_prog = -1.0_f32;
+        let mut exit_pos = seat_pos;
+        for _ in 0..14 {
+            let st = sm.step(
+                0.05,
+                BenchSitInput {
+                    feet: seat_pos,
+                    look_yaw: outward_yaw,
+                    facing_yaw: outward_yaw,
+                    move_y: 0.0,
+                    eligible: true,
+                    ..Default::default()
+                },
+                &benches,
+            );
+            assert!(st.camera_drop_m <= prev_up_drop + 1e-9, "camera_drop_m monotonically decreases during StandingUp");
+            prev_up_drop = st.camera_drop_m;
+            if let PlayerBenchPose::StandingUp { progress } = st.visual_pose {
+                assert!(progress >= prev_up_prog - 1e-6, "StandUp progress monotonic");
+                prev_up_prog = progress;
+            }
+            if let Some(p) = st.feet_override {
+                exit_pos = p;
+            }
+        }
+        assert_eq!(sm.phase(), BenchSitPhase::Standing);
+        assert!(prev_up_drop < 1e-6, "camera drop returns smoothly to 0.0");
+        assert!(
+            exit_pos.z - seat_pos.z >= BENCH_STAND_STEP_OUT_M - 1e-4,
+            "standing up steps >= 0.26 m forward clear of bench (delta={:.3})",
+            exit_pos.z - seat_pos.z
+        );
+
+        // --- Scenario B: Back to the bench (facing outward +Z) and HOLDING S (0.35 s) ---
+        let mut sm_s = BenchSitState::default();
+        for _ in 0..8 {
+            sm_s.step(
+                0.05,
+                BenchSitInput {
+                    feet: start_feet,
+                    look_yaw: outward_yaw,
+                    facing_yaw: outward_yaw,
+                    move_y: -1.0, // holding S backing/leaning toward bench!
+                    eligible: true,
+                    ..Default::default()
+                },
+                &benches,
+            );
+        }
+        assert_eq!(sm_s.phase(), BenchSitPhase::Approaching, "0.35 s Hold-S backing toward bench triggers sit");
     }
 
     #[test]
@@ -2799,10 +4434,14 @@ mod tests {
         );
         let buy = life.step(0.05, booth_front, true, true, &mut cw);
         assert!(buy.consumed_interact);
+        assert!(buy.open_clipper_kiosk, "booth [E] opens Clipper Kiosk mini-game");
+        life.credit_clipper(1000, true);
+        assert!(life.has_clipper_card);
         assert!(life.has_clipper_ticket);
-        assert_eq!(
-            life.hud_prompt(),
-            Some(("OK".into(), "Clipper Ticket Active — Tap at Faregates".into()))
+        assert_eq!(life.clipper_balance_cents, 1000);
+        assert!(
+            life.hud_prompt().is_some_and(|(k, t)| k == "OK" && t.contains("+$10.00")),
+            "toast confirms Clipper load"
         );
         // After the 3-second confirmation banner expires, booth offers Reload Clipper Card.
         for _ in 0..70 {
@@ -2828,20 +4467,33 @@ mod tests {
                             "center": [2040.0, -1705.0],
                             "u_axis": [0.707, -0.707],
                             "v_axis": [0.707, 0.707],
-                            "len_u": 2.6,
-                            "len_v": 4.0,
+                            "len_u": 2.25,
+                            "len_v": 3.40,
                             "front_dir": [-0.707, 0.707]
                         },
                         "gates": [
-                            { "id": "east-0", "center": [2038.0, -1703.0], "paid_dir": [0.707, -0.707], "across_dir": [0.707, 0.707], "lane_w": 0.62, "ada": false },
+                            { "id": "east-0", "center": [2038.0, -1703.0], "paid_dir": [0.707, -0.707], "across_dir": [0.707, 0.707], "lane_w": 0.86, "ada": false },
                             { "id": "east-1", "center": [2037.0, -1702.0], "paid_dir": [0.707, -0.707], "across_dir": [0.707, 0.707], "lane_w": 1.07, "ada": true }
                         ],
                         "barriers": [
                             { "a": [2035.0, -1700.0], "b": [2036.0, -1701.0], "height": 1.85 }
                         ],
                         "tvms": [
-                            { "id": "east-tvm-0", "center": [2044.0, -1709.0], "front_dir": [-0.707, 0.707], "width": 1.05, "depth": 0.72 }
+                            { "id": "east-tvm-0", "center": [2044.0, -1709.0], "front_dir": [-0.707, 0.707], "width": 0.86, "depth": 0.62 }
                         ]
+                    }
+                ],
+                "benches": [
+                    {
+                        "id": "bench-L-3-0",
+                        "level": -3,
+                        "center": [2000.0, -1650.0],
+                        "floor_y": -14.39,
+                        "seat_y": -13.935,
+                        "u_axis": [0.707, -0.707],
+                        "v_axis": [0.707, 0.707],
+                        "len_u": 2.46,
+                        "len_v": 1.12
                     }
                 ]
             }
@@ -2850,12 +4502,32 @@ mod tests {
         let station = eo_landmarks::subway::station(crate::station::STATION).expect("Embarcadero");
         let built = eo_landmarks::subway_deck::build(station, dims, &|_, _| 0.0).expect("build");
         let levels = parse_levels_from_layout(&built.layout());
-        let parsed = ConcourseLayout::from_station_build(&built, &json, &levels);
+        let parsed = ConcourseLayout::from_station_build(&built, &json, &levels, 18.0);
         assert_eq!(parsed.fare_lines.len(), 1);
         assert_eq!(parsed.fare_lines[0].id, "east");
         assert_eq!(parsed.fare_lines[0].gates.len(), 2);
         assert!(parsed.fare_lines[0].gates[1].ada);
         assert_eq!(parsed.fare_lines[0].barriers.len(), 1);
         assert_eq!(parsed.fare_lines[0].tvms.len(), 1);
+        assert_eq!(parsed.benches.len(), 1);
+        assert_eq!(parsed.benches[0].id, "bench-L-3-0");
+        assert_eq!(parsed.benches[0].level, -3);
+    }
+
+    #[test]
+    fn subway_poses_and_timings_match_eo_agents_transit_families() {
+        assert_eq!(SubwayPose::SitBench.to_family(), Family::SitBench);
+        assert_eq!(SubwayPose::SitBenchPhone.to_family(), Family::SitBenchPhone);
+        assert_eq!(SubwayPose::SitDown.to_family(), Family::SitDown);
+        assert_eq!(SubwayPose::StandUp.to_family(), Family::StandUp);
+        assert_eq!(SubwayPose::LeanWall.to_family(), Family::LeanWall);
+        assert_eq!(SubwayPose::PhoneBrowse.to_family(), Family::PhoneBrowse);
+        assert!(SubwayPose::PhoneBrowse.holds_phone());
+        assert!(SubwayPose::SitBenchPhone.holds_phone());
+        assert!(!SubwayPose::SitBench.holds_phone());
+        assert!(!SubwayPose::LeanWall.holds_phone());
+        assert!((BENCH_SIT_DOWN_S as f32 - eo_agents::motion::SIT_DOWN_SECONDS).abs() < 1e-4);
+        assert!((BENCH_STAND_UP_S as f32 - eo_agents::motion::STAND_UP_SECONDS).abs() < 1e-4);
+        assert!((BENCH_SEAT_HEIGHT_M as f32 - eo_agents::pose_edit::BENCH_SEAT_HEIGHT_M).abs() < 1e-4);
     }
 }

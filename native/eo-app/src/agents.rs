@@ -1219,7 +1219,7 @@ impl AgentRuntime {
             cabin_windows: opts.occupants,
             vehicle_poses: opts.occupants || args.vehicle_entry || args.bicycle,
             bicycle: args.bicycle,
-            handheld_props: opts.npc.props,
+            handheld_props: opts.npc.props || eo_landmarks::features::subway(),
             // (`--npc-hero`) the HD heads, the morphs and the close-up cast; (`--player-dna`) the digital-human pack.
             hd_head: opts.npc.hd_head,
             hd_head_2k: opts.npc.hd_head && opts.hero_hyper,
@@ -2618,6 +2618,10 @@ pub struct PlayerVisual {
     last_lounge: eo_net::presence::Emote,
     /// Smooth 0..1 blend while lounging, used to lower the third-person camera eye gently.
     pub lounge_blend: f64,
+    /// Smooth Embarcadero platform bench sitting pose (`SitDown` / `SitBench` / `StandUp`).
+    pub bench_pose: crate::subway_life::PlayerBenchPose,
+    /// Smooth camera eye drop (m) while sitting on a platform bench (both 1st- and 3rd-person).
+    pub bench_camera_drop_m: f64,
     /// (`--npc-interact`) the body and paint of a player's car taken from the
     /// simulation, by vehicle slot (none: the player's own sedan).
     vehicle_overrides: Vec<Option<(String, String)>>,
@@ -2715,14 +2719,20 @@ impl PlayerVisual {
         }
     }
 
-    /// Smooth third-person camera eye drop in metres while lounging (0 when standing).
+    /// Update the smooth platform-bench sitting pose & camera drop from `SubwayLife`.
+    pub fn set_bench_sit(&mut self, pose: crate::subway_life::PlayerBenchPose, camera_drop_m: f64) {
+        self.bench_pose = pose;
+        self.bench_camera_drop_m = camera_drop_m.max(0.0);
+    }
+
+    /// Smooth camera eye drop in metres while lounging or sitting on a bench (0 when standing).
     pub fn camera_drop_m(&self) -> f64 {
         let full = match self.last_lounge {
             eo_net::presence::Emote::SitLounge => 0.44,
             eo_net::presence::Emote::LieBack | eo_net::presence::Emote::LieSide | eo_net::presence::Emote::LieStomach => 0.72,
             _ => 0.0,
         };
-        self.lounge_blend * full
+        (self.lounge_blend * full).max(self.bench_camera_drop_m)
     }
 }
 
@@ -2783,7 +2793,22 @@ impl PlayerVisual {
         if player.mode == Mode::OnFoot && body_visible {
             let f = player.character.feet();
             if let Some(mut b) = eo_agents::feed::player_body_with_dna(lib, self.dna.as_ref(), [f.x, f.y, f.z], player.facing_yaw, player.ground_speed, self.phase, self.time) {
-                if self.emote != Emote::None
+                if self.bench_pose != crate::subway_life::PlayerBenchPose::None {
+                    let (pose, prog) = match self.bench_pose {
+                        crate::subway_life::PlayerBenchPose::SittingDown { progress } => {
+                            (crate::subway_life::SubwayPose::SitDown, Some(progress))
+                        }
+                        crate::subway_life::PlayerBenchPose::Seated => {
+                            (crate::subway_life::SubwayPose::SitBench, None)
+                        }
+                        crate::subway_life::PlayerBenchPose::StandingUp { progress } => {
+                            (crate::subway_life::SubwayPose::StandUp, Some(progress))
+                        }
+                        crate::subway_life::PlayerBenchPose::None => unreachable!(),
+                    };
+                    crate::subway_life::apply_pose_to_agent(lib, &mut b, pose, "player-self", self.time, 0.0, prog);
+                    b.rot = glam::Quat::from_rotation_y(player.facing_yaw as f32).to_array();
+                } else if self.emote != Emote::None
                     && let Some(family) = eo_agents::remote::emote_family(self.emote as u8)
                     && let Some((slot, lp)) = lib.meta.motion.pick_loop(family, "player-self")
                 {
