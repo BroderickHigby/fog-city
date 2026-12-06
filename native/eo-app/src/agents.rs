@@ -1352,6 +1352,7 @@ impl AgentRuntime {
         // (`--pigeons`) the habitat, built once on this thread's first build and kept.
         let habitat_in = self.habitat.clone();
         let habitat_src = self.habitat_src.clone();
+        let player = (self.traffic_obstacle, self.on_foot_player);
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::Builder::new()
             .name("eo-agents-sim-build".into())
@@ -1443,7 +1444,7 @@ impl AgentRuntime {
                         source = source.with_model_footprints(report);
                     }
                     let source = Arc::new(source);
-                    let mut w = build_sim(&source, focus, density, crowd, traffic_density, corridors, WARMUP_STEPS, &life_ctx);
+                    let mut w = build_sim(&source, focus, density, crowd, traffic_density, corridors, WARMUP_STEPS, &life_ctx, player);
                     if let Some(src) = habitat_src {
                         let habitat = habitat_in.unwrap_or_else(|| {
                             let g = crate::fauna::build(&src);
@@ -2199,11 +2200,12 @@ impl AgentRuntime {
         let Some(src) = self.source.clone() else { return };
         let density = self.opts.density;
         let life_ctx = self.life_context();
+        let player = (self.traffic_obstacle, self.on_foot_player);
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::Builder::new()
             .name("eo-agents-sim-cut".into())
             .spawn(move || {
-                let _ = tx.send(Ok(build_sim(&src, focus, density, Some(hour), car_density_on().then_some(hour), None, CUT_WARMUP_STEPS, &life_ctx)));
+                let _ = tx.send(Ok(build_sim(&src, focus, density, Some(hour), car_density_on().then_some(hour), None, CUT_WARMUP_STEPS, &life_ctx, player)));
             })
             .expect("spawn simulation cut");
         self.cut_rx = Some((rx, focus, hour));
@@ -2538,18 +2540,23 @@ fn life_venues(ctx: &LifeContext) -> eo_sim::venues::VenueRegistry {
     venues
 }
 
+/// The player's car and the player on foot, as the running simulation is told
+/// them (`set_traffic_obstacle`), for a new simulation's warm-up.
+type WarmPlayer = (Option<TrafficObstacle>, Option<TrafficObstacle>);
+
 /// A simulation round `focus`: the network within `SIM_RADIUS_M` from the
-/// source, one region (`region_config`), `steps` fixed steps run; with
-/// `--npc-life` the residents round the focus (`Region::enable_life`).
+/// source, one region (`region_config`), `steps` fixed steps run with the
+/// player where it stands (`player`); with `--npc-life` the residents round
+/// the focus (`Region::enable_life`).
 #[allow(clippy::too_many_arguments)]
-fn build_sim(source: &eo_sim::native::NativeSource, focus: [f64; 3], density: u32, crowd: Option<f64>, traffic: Option<f64>, corridors: Option<eo_sim::corridor::Corridors>, steps: usize, life: &LifeContext) -> SimWorld {
-    build_sim_with(source, focus, density, crowd, region_config(density, crowd, traffic, life.npc), corridors, steps, life)
+fn build_sim(source: &eo_sim::native::NativeSource, focus: [f64; 3], density: u32, crowd: Option<f64>, traffic: Option<f64>, corridors: Option<eo_sim::corridor::Corridors>, steps: usize, life: &LifeContext, player: WarmPlayer) -> SimWorld {
+    build_sim_with(source, focus, density, crowd, region_config(density, crowd, traffic, life.npc), corridors, steps, life, player)
 }
 
 /// `build_sim` with the region's configuration given (a test sets the play look's
 /// crowd switches on it without the process-wide statics `region_config` reads).
 #[allow(clippy::too_many_arguments)]
-fn build_sim_with(source: &eo_sim::native::NativeSource, focus: [f64; 3], density: u32, crowd: Option<f64>, mut cfg: RegionConfig, corridors: Option<eo_sim::corridor::Corridors>, steps: usize, life: &LifeContext) -> SimWorld {
+fn build_sim_with(source: &eo_sim::native::NativeSource, focus: [f64; 3], density: u32, crowd: Option<f64>, mut cfg: RegionConfig, corridors: Option<eo_sim::corridor::Corridors>, steps: usize, life: &LifeContext, player: WarmPlayer) -> SimWorld {
     let tiles = source.resident_tiles(focus[0], focus[1], SIM_RADIUS_M);
     let mut net = source.new_network();
     net.add(source.build(&tiles));
@@ -2592,6 +2599,11 @@ fn build_sim_with(source: &eo_sim::native::NativeSource, focus: [f64; 3], densit
             l.set_dog_ground(life.dog_ground.clone());
         }
     }
+    // the player's car (or the player on foot) where it stands: the warm-up's
+    // cars stop short of it, as the running simulation's do, and none drives
+    // into it before the first frame
+    let near = |o: &TrafficObstacle| (o.pos[0] - focus[0]).hypot(o.pos[1] - focus[1]) <= SIM_RADIUS_M;
+    (r.traffic_obstacle, r.on_foot_player) = (player.0.filter(near), player.1.filter(near));
     w.regions.push(r);
     for _ in 0..steps {
         w.step();
@@ -3080,7 +3092,7 @@ mod tests {
             ("embarcadero-blue", 3087.0, -2068.0, 19.25),
         ] {
             let t = std::time::Instant::now();
-            let _ = build_sim(&source, [x, z, 0.0], 1, Some(hour), None, None, 60, &LifeContext::default());
+            let _ = build_sim(&source, [x, z, 0.0], 1, Some(hour), None, None, 60, &LifeContext::default(), (None, None));
             eprintln!("  {name}: {:.0} ms", t.elapsed().as_secs_f64() * 1e3);
         }
     }
@@ -3335,7 +3347,7 @@ mod tests {
         let zebras = drawn_zebras(&sw);
         let src = base_src.with_frontage(frontage_edges(&city)).with_paths(walks).with_sections(sections).with_crossings(crossing_points(&paths)).with_zebras(zebras);
         let focus = [3060.0, -1420.0, 1.9198621909637936];
-        let w = build_sim(&src, focus, 1, Some(16.25), Some(16.25), None, WARMUP_STEPS, &LifeContext::default());
+        let w = build_sim(&src, focus, 1, Some(16.25), Some(16.25), None, WARMUP_STEPS, &LifeContext::default(), (None, None));
         let r = &w.regions[0];
         let dist_to_bldg = |x: f64, z: f64| -> (bool, f64) {
             let inside = sw.buildings.contains(x, z);
@@ -3446,7 +3458,7 @@ mod tests {
         (cfg.groups, cfg.windows, cfg.stagger) = (true, true, true);
         // the Embarcadero at Market, surveyed, on the process's plan
         let [fx, fz] = eo_data::groundscale::plan([2061.6, -1711.2]);
-        let mut w = build_sim_with(&src, [fx, fz, 0.0], 1, Some(12.0), cfg, None, WARMUP_STEPS, &life);
+        let mut w = build_sim_with(&src, [fx, fz, 0.0], 1, Some(12.0), cfg, None, WARMUP_STEPS, &life, (None, None));
         assert!(w.regions[0].life.as_ref().is_some_and(|l| l.citizens.iter().any(|c| c.materialized)), "residents round the focus");
         assert!(w.regions[0].crowd.walkers.iter().any(|w| w.party.is_some()), "the crowd's groups");
         // the play look's cook: the far bodies, the cars' materials and panels, the steady heads, the wider idles.
