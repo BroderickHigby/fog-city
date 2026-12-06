@@ -178,6 +178,9 @@ pub struct StreetOptions {
     pub lot_surface: bool,
     /// (`--no-lot-oil`, with `--lot-surface`) the oil drips under the lots' stalls. On by default with the lots.
     pub lot_oil: bool,
+    /// The car parks drawn with their stalls even with `--lot-surface` off: a
+    /// hero scene's own lot (`set_hero_lots`, OSM ids). Empty: as before.
+    pub hero_lots: Vec<String>,
     /// (`--kerb-stalls`, `StreetWorld::plan_kerb_stalls`, parking plan P10) the metered kerbs'
     /// parallel stalls marked (T and L marks, from the city's meter inventory). Off, the
     /// default: as before.
@@ -247,6 +250,19 @@ pub fn set_lot_surface(on: bool) {
 
 pub fn lot_surface() -> bool {
     LOT_SURFACE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The hero scenes' car parks (OSM ids) for every street world this process builds.
+static HERO_LOTS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Draw these car parks (OSM ids, e.g. `way/749262347`) with their stalls even
+/// with `--lot-surface` off; a hero scene sets its own lot here.
+pub fn set_hero_lots(ids: Vec<String>) {
+    *HERO_LOTS.lock().unwrap_or_else(|e| e.into_inner()) = ids;
+}
+
+pub fn hero_lots() -> Vec<String> {
+    HERO_LOTS.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 /// `--no-lot-oil` for every street world this process builds (on unless switched off).
@@ -467,6 +483,7 @@ impl StreetOptions {
             midblock: midblock(),
             lot_surface: lot_surface(),
             lot_oil: lot_oil(),
+            hero_lots: hero_lots(),
             kerb_stalls: kerb_stalls(),
             streetscape: streetscape(),
             market_brick: market_brick(),
@@ -512,6 +529,11 @@ impl StreetOptions {
                 tag.push_str(if tag.is_empty() { "street:" } else { ":" });
                 tag.push_str(name);
             }
+        }
+        // the hero scenes' lots (drawn with `--lot-surface` off): their own key; none, the key as before
+        if !self.lot_surface && !self.hero_lots.is_empty() {
+            tag.push_str(if tag.is_empty() { "street:" } else { ":" });
+            tag.push_str(&format!("hero-lots-v1:{}", self.hero_lots.join(",")));
         }
         tag
     }

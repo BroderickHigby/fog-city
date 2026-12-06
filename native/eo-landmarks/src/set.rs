@@ -1433,6 +1433,31 @@ impl LandmarkSet {
         Some(tris)
     }
 
+    /// Marina Green (marina_green.rs) on the drawn ground (`ground_at`): the
+    /// mown, worn lawn, the seawall's seat wall and guard over the quay wall
+    /// the shore press built (`height_at`, the terrain, sets its crest), the
+    /// surveyed benches and the promenade's lamps. Nothing when
+    /// `--no-marina-green` or with the waterfront off.
+    pub fn add_marina_green(&mut self, ground_at: &dyn Fn(f64, f64) -> f64, height_at: &dyn Fn(f64, f64) -> Option<f64>) -> Option<usize> {
+        use crate::waterfront as wf;
+        if !crate::marina_green::enabled() {
+            return None;
+        }
+        let press = self.press.clone()?;
+        let js = LandmarksJs::get();
+        let sh = &js.shore;
+        let crest_at = |x: f64, z: f64| wf::crest_ground(height_at, x, z) + sh.road_lift + sh.crest_above_road_m;
+        let quay = crate::marina_green::Quay { edges: crate::marina_green::span_edges(press.edges()), crest_at: &crest_at, coping_land: wf::COPING_LAND_M, apron_w: wf::CAP_W_M };
+        let ca = eo_data::DataPaths::discover().and_then(|p| eo_data::CaStandards::load(&p)).map_err(|e| eprintln!("[marina-green] street standards unavailable ({e}); no guard, benches or lamps")).ok();
+        let mg = crate::marina_green::build(ground_at, &quay, ca.as_ref());
+        self.structures.extend(mg.structures);
+        self.lights.extend(mg.lights);
+        if !mg.walk_faces.is_empty() {
+            self.promenade_surfaces.push(crate::promenade::Surfaces { name: "Marina Green", walk: mg.walk_faces, barrier: Vec::new() });
+        }
+        Some(mg.triangles)
+    }
+
     /// Mission Dolores Park sunlit picnic life (dolores_life.rs: terrain-draped
     /// woven blankets, backpacks/totes/coolers, shade tents, and parked bicycles)
     /// seated on the drawn ground (`ground_at`). Nothing when `--no-dolores-life`.

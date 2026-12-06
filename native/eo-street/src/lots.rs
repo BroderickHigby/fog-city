@@ -217,6 +217,11 @@ fn pairs(v: &serde_json::Value, s: f64) -> Vec<P> {
 impl LotSet {
     /// The car parks of `sf-lots-parks.json.gz` laid out from `sf-lot-survey.json.gz`, on the plan scaled by `s`.
     pub fn load(paths: &eo_data::DataPaths, rb: &Rulebook, s: f64) -> Result<Self> {
+        Self::load_where(paths, rb, s, &|_| true)
+    }
+
+    /// `load`, keeping only the car parks whose OSM id passes `keep`.
+    pub fn load_where(paths: &eo_data::DataPaths, rb: &Rulebook, s: f64, keep: &dyn Fn(&str) -> bool) -> Result<Self> {
         let read = |name: &str| -> Result<serde_json::Value> {
             let p = paths.sf(name);
             serde_json::from_slice(&eo_data::read_maybe_gzip(&p)?).with_context(|| format!("parsing {}", p.display()))
@@ -225,6 +230,9 @@ impl LotSet {
         let parks = read("sf-lots-parks.json.gz")?;
         let mut set = LotSet::default();
         for l in parks["lots"].as_array().context("sf-lots-parks: no lots")? {
+            if !keep(l["osm"].as_str().unwrap_or("")) {
+                continue;
+            }
             let kind = l["parking"].as_str().unwrap_or("");
             if l["building"].as_bool().unwrap_or(false) || matches!(kind, "multi-storey" | "underground" | "rooftop" | "street_side" | "lane" | "layby") {
                 continue;
