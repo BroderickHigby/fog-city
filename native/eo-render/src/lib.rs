@@ -3295,7 +3295,9 @@ impl Renderer {
                 if !ug.no_sky_portal {
                     self.far_shadow.encode_recovery_cull(self, enc); // the far sun shadow map's lists (lighting)
                 }
-                self.probe.encode_face_cull(enc, None);
+                if !self.probe_grid.active(&self.look) && self.probe.job().is_some() {
+                    self.probe.encode_face_cull(enc, None);
+                }
             });
             if restored_shadow {
                 self.look.restore_shadow_cull(queue);

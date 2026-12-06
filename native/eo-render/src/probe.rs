@@ -746,10 +746,20 @@ impl ProbeGpu {
         self.counted.get().is_some()
     }
 
-    /// Put the face's list (count word 0) in the count emulation.
+    /// Put the face's list (count word 0) in the count emulation with a
+    /// non-blocking seed bound (`8_192`) so cubemap captures never stall
+    /// `camera_update` in synchronous `device.poll(Wait)` recovery while staying
+    /// tightly bounded on Metal (overflows raise on CPU and trigger a clean
+    /// face recapture).
     pub fn register_counts(&self, counts: &std::sync::Arc<crate::counted::Counts>) {
         let list = crate::counted::List { word: 0, draws: self.draws.clone(), offset: 0, stride: crate::DRAW_ARGS_BYTES, max: self.object_count.max(1), floor: None };
-        let _ = self.counted.set(counts.register("probe", &self.counters, vec![list]));
+        let opts = crate::counted::EntryOptions {
+            margin: 512,
+            recover_sync: false,
+            recover_seed: Some(8_192),
+            ..Default::default()
+        };
+        let _ = self.counted.set(counts.register_with("probe", &self.counters, vec![list], opts));
     }
 
     /// In the count emulation: a face drawn to a bound its count went past
@@ -887,21 +897,12 @@ impl ProbeGpu {
         fu[32..36].copy_from_slice(&[0.0; 4]); // no probe inside the probe pass
         fu[38] = 1.0; // copy_step.z: the probe pass
         queue.write_buffer(&self.frame_buf, 0, bytemuck::cast_slice(&fu));
-        let key = Some((pos, face));
-        let changed = {
+        {
             let mut s = self.state.lock().unwrap();
-            if s.last_written_face != key {
-                s.last_written_face = key;
-                true
-            } else {
-                false
-            }
-        };
+            s.last_written_face = Some((pos, face));
+        }
         if let Some(c) = self.counted.get() {
             c.set_active(true);
-            if changed {
-                c.invalidate_recovery();
-            }
         }
     }
 

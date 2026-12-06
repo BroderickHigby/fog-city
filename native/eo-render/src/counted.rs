@@ -198,11 +198,16 @@ pub struct EntryOptions {
     /// so all 3 cascades are observed before switching from recovery bounds
     /// back to history peaks).
     pub min_window: usize,
+    /// Optional non-blocking initial/post-cut draw bound when `recover_sync` is
+    /// false (`None`: fall back to `l.max`). Used by `probe` so 128 px cubemap
+    /// captures never stall `camera_update` in `device.poll(Wait)` while staying
+    /// tightly bounded on Metal instead of issuing full-capacity indirect draws.
+    pub recover_seed: Option<u32>,
 }
 
 impl Default for EntryOptions {
     fn default() -> Self {
-        Self { margin: MARGIN, zero_cmds: true, recover_sync: true, min_window: 1 }
+        Self { margin: MARGIN, zero_cmds: true, recover_sync: true, min_window: 1, recover_seed: None }
     }
 }
 
@@ -288,6 +293,7 @@ struct Entry {
     zero_cmds: bool,
     recover_sync: bool,
     min_window: usize,
+    recover_seed: Option<u32>,
     readbacks: Vec<Readback>,
     /// Per frame read back, the count of every list (newest last).
     history: VecDeque<Vec<u32>>,
@@ -494,7 +500,7 @@ impl Counts {
             })
             .collect();
         let n = lists.len();
-        let full: Vec<u32> = lists.iter().map(|l| l.max).collect();
+        let full: Vec<u32> = lists.iter().map(|l| opts.recover_seed.map_or(l.max, |s| s.min(l.max))).collect();
         let mut st = self.state.lock().unwrap();
         st.entries.push(Entry {
             counts: counts.clone(),
@@ -504,6 +510,7 @@ impl Counts {
             zero_cmds: opts.zero_cmds,
             recover_sync: opts.recover_sync,
             min_window: opts.min_window.max(1),
+            recover_seed: opts.recover_seed,
             readbacks,
             history: VecDeque::new(),
             turns: VecDeque::new(),
@@ -566,16 +573,14 @@ impl Counts {
                             e.overflow_pending = true;
                             let already_recovering = e.full_left > 0;
                             e.full_left = e.full_left.max(FULL_FRAMES);
-                            if already_recovering || e.history.is_empty() || e.stale {
+                            if e.recover_sync && (already_recovering || e.history.is_empty() || e.stale) {
                                 // Already in recovery or no valid history: run a synchronous GPU recovery cull.
                                 e.recovered_bounds = None;
                                 e.recovered_added = 0;
                             } else {
-                                // Smooth-walk overflow with existing history (e.g. MotionBounds tightened a
-                                // late list just before disocclusion): raise bounds immediately on CPU with
-                                // 2x headroom + early floors instead of stalling the render thread in
-                                // `device.poll(Wait)`. A repeat overflow during `full_left > 0` still falls
-                                // back to synchronous GPU recovery above.
+                                // Smooth-walk overflow (or non-blocking `recover_sync: false` entry such as
+                                // `probe`): raise bounds immediately on CPU with 2x headroom + early floors
+                                // instead of stalling the render thread in `device.poll(Wait)`.
                                 let specs: Vec<(Option<usize>, u32)> = e.lists.iter().map(|l| (l.floor, l.max)).collect();
                                 e.recovered_bounds = Some(smooth_overflow_bounds(&specs, &e.history, &counts, drawn, e.margin));
                                 e.recovered_added = 0;
@@ -649,10 +654,12 @@ impl Counts {
                     }
                     _ => {
                         // A large streaming burst (e.g. settle) or non-append write:
-                        // invalidate cached recovery bounds so prepare_recovery
-                        // re-measures once instead of accumulating unbounded bloat.
-                        e.recovered_bounds = None;
-                        e.recovered_added = 0;
+                        // invalidate cached recovery bounds on sync-recovery entries so
+                        // `prepare_recovery` re-measures once instead of accumulating bloat.
+                        if e.recover_sync {
+                            e.recovered_bounds = None;
+                            e.recovered_added = 0;
+                        }
                     }
                 }
             }
@@ -663,7 +670,9 @@ impl Counts {
                 .enumerate()
                 .map(|(i, l)| {
                     if full {
-                        e.recovered_bounds.as_ref().map_or(l.max, |rb| rb[i])
+                        e.recovered_bounds
+                            .as_ref()
+                            .map_or_else(|| e.recover_seed.map_or(l.max, |seed| seed.min(l.max)), |rb| rb[i])
                     } else {
                         let peak = e.history.iter().map(|h| h[i]).max().unwrap_or(0);
                         draw_reserve_with(peak, l.max, margin)
@@ -1296,5 +1305,12 @@ mod tests {
         let raised = smooth_overflow_bounds(&LISTS, &history, &[610, 420], &[900, 360], MARGIN);
         assert!(raised[0] >= 1_800 && raised[0] <= CAP, "early bound doubled: {raised:?}");
         assert!(raised[1] >= raised[0] && raised[1] >= 420 * 2, "late bound covers early floor and overflow: {raised:?}");
+
+        // Non-blocking seeded overflow (e.g. `probe` with `recover_sync: false`, `recover_seed: Some(8192)`):
+        // even with empty history, raises cleanly on CPU above 2x observed count without sync recovery.
+        let probe_lists = [(None, 209_973u32)];
+        let empty = VecDeque::new();
+        let raised_probe = smooth_overflow_bounds(&probe_lists, &empty, &[10_000], &[8_192], 512);
+        assert!(raised_probe[0] >= 20_000 && raised_probe[0] < 209_973, "probe CPU overflow raise: {raised_probe:?}");
     }
 }

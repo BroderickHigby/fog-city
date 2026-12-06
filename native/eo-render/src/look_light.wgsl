@@ -820,8 +820,10 @@ var<private> iv_baked_irr: vec3<f32> = vec3<f32>(0.0);
 // Active interior volume tube-axis state for `sky_local_lights_ao` linear-tube speculars.
 var<private> iv_tube_on: bool = false;
 var<private> iv_tube_inv_basis: vec4<f32> = vec4<f32>(1.0, 0.0, 0.0, 1.0);
-// Allows vertical/grazing SSR on brushed stainless, marble, and glass inside interior volumes.
+// Allows vertical/grazing SSR on smooth surfaces inside interior volumes, and enables
+// compact interior-room SSR march bounds (`iv_ssr_interior`) on glossy marble floors.
 var<private> iv_ssr_allow: bool = false;
+var<private> iv_ssr_interior: bool = false;
 // sf:end
 
 fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: vec3<f32>, object: u32) -> vec4<f32> {
@@ -1208,8 +1210,14 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     let dfg = lk_dfg(nv, rough);
     let fss = f0 * dfg.x + vec3<f32>(dfg.y);
     // the scene-scale occlusion and bounce (previous frame).
+    // Thin transparent glass inside interior volumes discards diffuse/bounce and should not
+    // sample opaque geometry behind the pane into `spec_occ`.
+    var iv_skip_ao = false;
+// sf:INTERIOR_VOLUMES+
+    iv_skip_ao = iv.weight > 0.05 && glass && (m.flags & F_THIN_GLASS) != 0u;
+// sf:end
     var ao4 = vec4<f32>(0.0, 0.0, 0.0, 1.0);
-    if (frame.copy_step.z < 0.5 && !(SF_HOUSE && measured_room)) {
+    if (!iv_skip_ao && frame.copy_step.z < 0.5 && !(SF_HOUSE && measured_room)) {
         ao4 = ao_fetch(world); // no screen-space AO inside the probe pass (nor in the house's measured rooms: their bake holds it)
         if (SF_HOUSE && measured_front > 0.0) {
             ao4 = vec4<f32>(ao4.rgb * (1.0 - measured_front), ao4.a); // (the house's measured site carries its share of the bounce)
@@ -1408,14 +1416,19 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     }
 // sf:end
     var ssr = vec4<f32>(0.0);
+    var iv_skip_ssr = false;
 // sf:INTERIOR_VOLUMES+
-    // Gate vertical interior SSR (`n.y < 0.6`) strictly to smooth surfaces (`glass || rough <= 0.22`)
-    // so satin brushed panels (`rough ~ 0.35-0.45`) reflect the smooth parallax cubemap without
-    // single-ray mirror SSR wedges, while glossy marble floors (`n.y >= 0.6`) keep full SSR.
-    let iv_ssr_vert = iv.weight > 0.05 && n.y < 0.6 && (glass || rough <= 0.22);
+    // Stacked thin architectural glass (`F_THIN_GLASS`, 4-6 layers at booths/faregates/balustrades)
+    // reflects the real 3D parallax cubemap + crisp tube glints directly without multi-layer SSR;
+    // vertical opaque SSR stays gated to smooth chrome (`rough <= 0.22`), and glossy marble floors
+    // keep crisp interior SSR (`iv_ssr_interior`).
+    let iv_thin_glass_ssr = iv.weight > 0.05 && glass && (m.flags & F_THIN_GLASS) != 0u;
+    iv_skip_ssr = iv_thin_glass_ssr;
+    let iv_ssr_vert = iv.weight > 0.05 && n.y < 0.6 && !iv_thin_glass_ssr && (glass || rough <= 0.22);
     iv_ssr_allow = iv_ssr_vert;
+    iv_ssr_interior = iv.weight > 0.05 && !lake;
 // sf:end
-    if (!kitchen && !lk_rt_opaque_cov && !(SF_GLASS_RT && (glass || n.y < 0.6))) {
+    if (!iv_skip_ssr && !kitchen && !lk_rt_opaque_cov && !(SF_GLASS_RT && (glass || n.y < 0.6))) {
         sky_sr_glass = glass; // (`--screen-reflect`) panes trace too
         let ssr_n = select(n, select(ng, n, lk_no_contact_shadow), coat_on);
 // sf:UNIFIED_REFLECT-
@@ -1428,6 +1441,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     }
 // sf:INTERIOR_VOLUMES+
     iv_ssr_allow = false;
+    iv_ssr_interior = false;
     if (iv_ssr_vert && !glass && ssr.a > 0.0) {
         let iv_v_fade = smoothstep(0.24, 0.12, rough) * select(1.0, 0.45, s.metal > 0.5);
         ssr = vec4<f32>(ssr.rgb, ssr.a * iv_v_fade);
@@ -1476,7 +1490,9 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
             let iv_fb_rad = iv_env_fallback(r, iv.ambient_floor.rgb, max(iv_base, 0.08));
             var iv_env_rad = iv_fb_rad;
             if (frame.copy_step.z < 0.5 && (iv.flags & IV_PARALLAX_PROBE) != 0u && (glass || s.metal > 0.15 || rough <= 0.72)) {
-                let pg_iv = pg_sample_interior(world, r, rough, iv.probe_box_min.xyz, iv.probe_box_max.xyz, iv.probe_box_min.w);
+                // Single-probe parallax lookup on stacked thin transparent glass (`slot_hint < -1.5`).
+                let iv_slot_h = select(iv.probe_box_min.w, -2.0, iv_thin_glass_ssr && iv.probe_box_min.w < 0.0);
+                let pg_iv = pg_sample_interior(world, r, rough, iv.probe_box_min.xyz, iv.probe_box_max.xyz, iv_slot_h);
                 iv_env_rad = mix(iv_fb_rad, pg_iv.rgb, pg_iv.w);
             }
             let iv_spec_w = select(iv.seal_sky, max(iv.seal_sky, iv.weight * 0.85), (iv.flags & IV_PARALLAX_PROBE) != 0u);

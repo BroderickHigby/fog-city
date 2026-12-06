@@ -294,10 +294,11 @@ fn sky_sm_tube_axis(cos_outer: f32) -> vec3<f32> {
 }
 // sf:end
 // sf:INTERIOR_PBR|INTERIOR_VOLUMES+
-/// (`--interior-pbr`, `--interior-volumes`) An 8-step march of the screen's depth (0.015..0.65 m)
-/// toward the strongest unshadowed interior practical within 14.5 m of the eye: contact shadows
-/// under benches, fare gates, shelves, crates and balustrades on `medium` and above.
-fn sky_interior_shadow(world: vec3<f32>, n: vec3<f32>, l_dir: vec3<f32>, max_dist: f32) -> f32 {
+/// (`--interior-pbr`, `--interior-volumes`) A 4-step quadratic march of the screen's depth
+/// (0.04..0.65 m) toward the strongest unshadowed interior practical within 12 m (8 m on rough
+/// matte surfaces) of the eye: contact shadows under benches, fare gates, shelves, crates and
+/// balustrades on `medium` and above.
+fn sky_interior_shadow(world: vec3<f32>, n: vec3<f32>, l_dir: vec3<f32>, max_dist: f32, rough: f32) -> f32 {
     if (look.ao_params.x < 0.5 || frame.copy_step.z > 0.5 || n.y < -0.5) {
         return 1.0;
     }
@@ -306,7 +307,8 @@ fn sky_interior_shadow(world: vec3<f32>, n: vec3<f32>, l_dir: vec3<f32>, max_dis
         return 1.0;
     }
     let dist = length(world - skyu.eye.xyz);
-    let fade = 1.0 - smoothstep(7.5, 12.0, dist);
+    let max_r = select(12.0, 8.0, rough > 0.45);
+    let fade = 1.0 - smoothstep(max_r * 0.625, max_r, dist);
     if (fade <= 0.0) {
         return 1.0;
     }
@@ -315,8 +317,8 @@ fn sky_interior_shadow(world: vec3<f32>, n: vec3<f32>, l_dir: vec3<f32>, max_dis
     let start = world + n * bias;
     let march_len = min(0.65, max(max_dist - 0.12, 0.14));
     var hits = 0.0;
-    for (var i = 1; i <= 8; i = i + 1) {
-        let t = f32(i) / 8.0;
+    for (var i = 1; i <= 4; i = i + 1) {
+        let t = f32(i) / 4.0;
         let p = start + l_dir * (march_len * t * t);
         let clip = look.ao_vp * vec4<f32>(p, 1.0);
         if (clip.w <= 1e-3) {
@@ -333,8 +335,8 @@ fn sky_interior_shadow(world: vec3<f32>, n: vec3<f32>, l_dir: vec3<f32>, max_dis
             hits = hits + 1.0;
         }
     }
-    let occ = clamp(hits / (0.40 * 8.0), 0.0, 1.0);
-    return 1.0 - occ * 0.46 * fade * smoothstep(0.0, 0.20, dot(n, l_dir));
+    let occ = clamp(hits / (0.40 * 4.0), 0.0, 1.0);
+    return 1.0 - occ * 0.46 * fade * smoothstep(0.0, 0.20, nl_i);
 }
 
 /// (`--interior-pbr`, `--interior-volumes`) The representative point (Karis 2013) of a tube of
@@ -573,13 +575,14 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
     let base = g.x * g.y * g.z + c * SKY_CLUSTER_CAP;
     var out = vec3<f32>(0.0);
 // sf:INTERIOR_PBR|INTERIOR_VOLUMES+
-    // (`--interior-pbr`, `--interior-volumes`) interior practicals gathered apart for 8-step contact shadows
+    // (`--interior-pbr`, `--interior-volumes`) interior practicals gathered apart for 4-step contact shadows
     var int_out = vec3<f32>(0.0);
     var dom_e = 0.0;
     var dom_l = vec3<f32>(0.0, 1.0, 0.0);
     var dom_dist = 1.0;
     var int_pbr = false;
     let r_refl = reflect(-v, n);
+    let is_thin_glass_loc = rough < 0.14 && f0.r < 0.06 && max(diffuse.r, max(diffuse.g, diffuse.b)) < 1e-4;
 // sf:end
 // sf:INTERIOR_PBR+
     int_pbr = int_pbr || (LK_INTERIOR_PBR && look.hemi_ground.w > 0.5);
@@ -614,6 +617,15 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
         let l = d / dist;
         let r2 = d2 / (r_max * r_max);
         let w = clamp(1.0 - r2 * r2, 0.0, 1.0);
+        let w2 = w * w;
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES+
+        if ((li.kind == 4u || li.kind == 11u) && li.cos_outer < 0.0 && w2 < 0.015) {
+            continue;
+        }
+        if (is_thin_glass_loc && dot(r_refl, l) < 0.20) {
+            continue;
+        }
+// sf:end
         let ca = dot(-l, li.dir);
         var shape = 1.0;
         if (li.kind == 0u) {
@@ -714,10 +726,18 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
             shape = smoothstep(0.18, 0.96, ca) * transom * 0.55;
             d2_eff = d2 + 1.15 * area + 1.5;
         }
-        var e = li.intensity * shape * w * w / d2_eff * nl;
+        var e = li.intensity * shape * w2 / d2_eff * nl;
 // sf:SUPERMARKET|INTERIOR_VOLUMES+
         // (`--supermarket`, `--interior-volumes`) interior practical: kind 4 or 11 (shadow-casting hero) whose `cos_outer < 0` carries its tube axis
         let interior_diffuser = (li.kind == 4u || li.kind == 11u) && li.cos_outer < 0.0;
+// sf:end
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES+
+        if (interior_diffuser && e < 0.012) {
+            continue;
+        }
+        if (is_thin_glass_loc && e < 0.02) {
+            continue;
+        }
 // sf:end
         if (LS_SHADER && li.pad != 0.0 && e > 0.0) {
             e = e * ao;
@@ -890,9 +910,8 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
         }
     }
 // sf:INTERIOR_PBR|INTERIOR_VOLUMES+
-    let is_thin_glass_loc = rough < 0.14 && f0.r < 0.06 && max(diffuse.r, max(diffuse.g, diffuse.b)) < 1e-4;
     if (dom_e > 0.02 && !is_thin_glass_loc) {
-        let sh_int = sky_interior_shadow(world, n, dom_l, dom_dist);
+        let sh_int = sky_interior_shadow(world, n, dom_l, dom_dist, rough);
         out = out + int_out * mix(1.0, sh_int, 0.78);
 // sf:INTERIOR_PBR+
         if (LK_INTERIOR_PBR && sm_coat > 0.001) {
@@ -1436,6 +1455,13 @@ fn sky_surface_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f
 // sf:end
     let dims = vec2<i32>(textureDimensions(lk_ao_z));
     let range = length(world - skyu.eye.xyz);
+    var iv_int_ssr = false;
+// sf:INTERIOR_VOLUMES+
+    iv_int_ssr = iv_ssr_interior && !lake;
+    if (iv_int_ssr && range > 32.0) {
+        return vec4<f32>(0.0);
+    }
+// sf:end
 // sf:UNIFIED_REFLECT+
     if (ur_vert && range > 95.0) {
         return vec4<f32>(0.0);
@@ -1451,7 +1477,8 @@ fn sky_surface_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f
     var t = select(0.12, max(0.4, 0.12 / max(0.015, r.y)), lake);
     var t_prev = 0.0;
     var hit = -1.0;
-    for (var i = 0; i < 12; i = i + 1) {
+    let ssr_steps = select(12, 9, iv_int_ssr);
+    for (var i = 0; i < ssr_steps; i = i + 1) {
         let p = world + r * t;
         let clip = look.ao_vp * vec4<f32>(p, 1.0);
         if (clip.w <= 1e-3) {
@@ -1481,7 +1508,8 @@ fn sky_surface_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f
     }
     var lo = t_prev;
     var hi = hit;
-    for (var i = 0; i < 6; i = i + 1) {
+    let ssr_refine = select(6, 3, iv_int_ssr);
+    for (var i = 0; i < ssr_refine; i = i + 1) {
         let mid = 0.5 * (lo + hi);
         let p = world + r * mid;
         let clip = look.ao_vp * vec4<f32>(p, 1.0);
@@ -1512,7 +1540,7 @@ fn sky_surface_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f
     c = c * min(1.0, cap / max(lk_luma(c), 1e-4));
     let edge = smoothstep(0.0, 0.05, min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)));
 // sf:UNIFIED_REFLECT-
-    let iv_df = select(1.0, 1.0 - smoothstep(14.0, 24.0, range), iv_vert);
+    let iv_df = select(select(1.0, 1.0 - smoothstep(20.0, 32.0, range), iv_int_ssr), 1.0 - smoothstep(14.0, 24.0, range), iv_vert);
     let w = edge * (1.0 - smoothstep(0.1, 0.36, rough)) * (1.0 - smoothstep(0.3, 0.5, r.y)) * iv_df;
 // sf:end
 // sf:UNIFIED_REFLECT+
