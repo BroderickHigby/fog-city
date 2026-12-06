@@ -1,12 +1,12 @@
 {
  "url": "assets/stations/embarcadero/embarcadero-station.glb",
- "sha256": "cdccf8fc0970f366c919b59c8d6c51a391104bfdcae3187a04cc9990d853af34",
- "bytes": 95252612,
+ "sha256": "6a376a4015121661887cf06b83f0f0a3ed9ded7240c78c9fb0ae0157da198cc8",
+ "bytes": 95332940,
  "layout_sha256": "82230e2a92b81dfedcce223d174577c261c294f3740ffa483f7d343558b1408a",
  "builder": "scripts/blender-subway/build_embarcadero.py",
  "blender": "5.3.0",
- "triangles": 846406,
- "meshes": 69,
+ "triangles": 847046,
+ "meshes": 70,
  "bake": {
   "engine": "Cycles",
   "type": "DIFFUSE (direct + indirect, no colour; metals and glass baked as diffuse)",
@@ -16,7 +16,7 @@
   "vertex_grid_m": 0.5,
   "smooth_passes": 2,
   "lights": 676,
-  "tube_spread_deg": 148.0,
+  "tube_spread_deg": 78.0,
   "uplight": 0.0
  },
  "materials": [
@@ -39,6 +39,7 @@
   "esc_step_yellow_moving",
   "faregate_glass_door",
   "fastener",
+  "floor_plate",
   "grate",
   "guard_glass",
   "housing",

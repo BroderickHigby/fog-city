@@ -257,6 +257,27 @@
    "metalness": 0.78,
    "ao": 0.72
   },
+  "floor_plate": {
+   "set": "Metal009",
+   "repeat_m": 0.55,
+   "albedo": [
+    0.46,
+    0.48,
+    0.51
+   ],
+   "flatten": 0.32,
+   "saturation": 0.08,
+   "tile_tone": null,
+   "tile_shift": null,
+   "joints": null,
+   "roughness": {
+    "base": 0.16,
+    "gain": 0.52
+   },
+   "normal": 0.65,
+   "metalness": 0.88,
+   "ao": 0.68
+  },
   "grate": {
    "set": "painted_metal_shutter",
    "repeat_m": 0.4,

@@ -13,7 +13,7 @@
 
 use anyhow::{Context, Result, ensure};
 use eo_assets::{AssetRef, CookedModel};
-use eo_render::authored::{F_BLEND, GpuMaterial, MaterialTable};
+use eo_render::authored::{F_BLEND, F_GLASS, F_THIN_GLASS, GpuMaterial, MaterialTable};
 use eo_render::scene::{BLEND_BIT, GpuObject, ObjectKind, Scene, Vertex};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -26,6 +26,10 @@ const TEXTURES_FILE: &str = "embarcadero-station.textures.json";
 /// High-resolution UV0 station sign & backlit ad poster images + SHA-256 manifest (`build_station_signs.py`).
 const SIGNS_DIR: &str = "public/assets/stations/embarcadero/signs";
 const SIGNS_PROVENANCE_FILE: &str = "signs.provenance.json";
+/// Curated real-time clustered practicals, parallax cubemap probes & level `InteriorVolume`s (`build_embarcadero.py`).
+const LIGHTS_FILE: &str = "embarcadero-lights.json";
+/// Minimum HDR emissive radiance for smoked-acrylic LED arrival signs so active dots exceed `sky_bloom.wgsl`'s threshold.
+const LED_SIGN_HDR_MIN_EMISSIVE: f32 = 3.15;
 /// The station the art draws (`eo_landmarks::subway::station`).
 pub const STATION: &str = "Embarcadero";
 /// Normal w byte of a baked vertex (draw.wgsl `ST_BAKED_W`).
@@ -194,6 +198,74 @@ struct SignsProvenance {
     signs: Vec<SignEntry>,
 }
 
+/// One level's `InteriorVolume` descriptor exported in `embarcadero-lights.json`.
+#[derive(Clone, Debug, Deserialize)]
+#[allow(dead_code)]
+pub struct StationVolumeSpec {
+    pub id: String,
+    pub level: i32,
+    pub origin_xz: [f64; 2],
+    pub across_xz: [f64; 2],
+    pub back_xz: [f64; 2],
+    pub extent_xz: [f64; 2],
+    pub floor_y: f64,
+    pub ceil_y: f64,
+    pub seal_sun: bool,
+    pub seal_sky: bool,
+    pub depth_haze: bool,
+    pub micro_ao: bool,
+    pub parallax_probe: bool,
+    pub tube_spec: bool,
+    pub portal_fade_m: f32,
+    pub ambient_bounce_rgb: [f32; 3],
+    pub base_irrad: f32,
+    pub haze_rgb: [f32; 3],
+    pub haze_density: f32,
+    pub probe_box_min: [f32; 3],
+    pub probe_box_max: [f32; 3],
+    pub probe_slot: f32,
+    pub exposure_target: f32,
+}
+
+/// One parallax-corrected local reflection cubemap probe box exported in `embarcadero-lights.json`.
+#[derive(Clone, Debug, Deserialize)]
+#[allow(dead_code)]
+pub struct StationProbeSpec {
+    pub id: String,
+    pub level: i32,
+    pub pos: [f32; 3],
+    pub box_min: [f32; 3],
+    pub box_max: [f32; 3],
+    pub radius_m: f32,
+}
+
+/// One curated real-time clustered practical luminaire exported in `embarcadero-lights.json`.
+#[derive(Clone, Debug, Deserialize)]
+#[allow(dead_code)]
+pub struct StationPracticalSpec {
+    pub id: String,
+    pub level: i32,
+    pub pos: [f32; 3],
+    pub dir: [f32; 3],
+    pub tube_kind: String,
+    pub half_len_m: f32,
+    pub range_m: f32,
+    pub color_rgb: [f32; 3],
+    pub candela: f32,
+    pub shadow: bool,
+}
+
+/// Curated Embarcadero lighting, local cubemap probes, and level `InteriorVolume` specs (`embarcadero-lights.json`).
+#[derive(Clone, Debug, Deserialize)]
+#[allow(dead_code)]
+pub struct StationLights {
+    pub version: String,
+    pub layout_sha256: String,
+    pub volumes: Vec<StationVolumeSpec>,
+    pub probes: Vec<StationProbeSpec>,
+    pub lights: Vec<StationPracticalSpec>,
+}
+
 /// Decode an RGB, RGBA, Grayscale, or Palette PNG into top-left sRGB RGBA8 pixels.
 fn decode_png_rgba(bytes: &[u8], expected_w: u32, expected_h: u32, label: &str) -> Result<Vec<u8>> {
     let mut dec = png::Decoder::new(std::io::Cursor::new(bytes));
@@ -274,6 +346,9 @@ pub struct Station {
     opening_bounds: Option<([f32; 2], [f32; 2])>,
     /// Its textured materials (None: no recipe file, or `--no-station-textures`).
     textures: Option<Textures>,
+    /// Curated real-time practical lights, 5 local cubemap probes & 3 level `InteriorVolume`s (`embarcadero-lights.json`).
+    #[allow(dead_code)]
+    lights_spec: Option<StationLights>,
 }
 
 /// One hinged clear polycarbonate swing-door leaf of a Next-Gen BART faregate (`faregate_glass_door`),
@@ -467,16 +542,50 @@ fn transmission(bytes: &[u8]) -> Result<BTreeMap<String, f32>> {
 }
 
 /// A glTF material as the station's own entry (never a kit or city material of the same
-/// name): its factors, its emission x strength, and a transmitting pane drawn blended.
+/// name): its factors, its emission x strength, and transmitting glass panes configured
+/// as physical thin architectural glass (`F_GLASS | F_BLEND | F_THIN_GLASS`) with low
+/// physical base absorption and subtle green tempered-glass edge tint so `look_light()`
+/// renders crisp Fresnel reflections without milky diffuse wash.
 fn station_material(m: &eo_assets::glb::CookedMaterial, transmission: f32) -> GpuMaterial {
     let s = m.emissive_strength;
-    let opacity = (1.0 - transmission).clamp(0.05, 1.0);
+    let is_glass = transmission > 0.0
+        || matches!(
+            m.name.as_str(),
+            "booth_glass" | "guard_glass" | "shaft_glass" | "smoked" | "faregate_glass_door" | "glass" | "flap"
+        );
+    if is_glass {
+        let (thin_absorption, tint, rough_max) = match m.name.as_str() {
+            "booth_glass" => (0.05, [0.84, 0.94, 0.90], 0.04),
+            "guard_glass" => (0.09, [0.68, 0.85, 0.79], 0.06),
+            "shaft_glass" => (0.18, [0.56, 0.71, 0.68], 0.08),
+            "smoked" => (0.18, [0.42, 0.51, 0.49], 0.09),
+            "faregate_glass_door" | "flap" => (0.06, [0.76, 0.90, 0.88], 0.06),
+            _ => (
+                ((1.0 - transmission) * 0.35).clamp(0.05, 0.24),
+                [
+                    (m.base_color[0] * 0.92).clamp(0.0, 1.0),
+                    (m.base_color[1] * 1.02).clamp(0.0, 1.0),
+                    (m.base_color[2] * 0.97).clamp(0.0, 1.0),
+                ],
+                0.08,
+            ),
+        };
+        return GpuMaterial {
+            base: [tint[0], tint[1], tint[2], thin_absorption],
+            emissive: [m.emissive[0] * s, m.emissive[1] * s, m.emissive[2] * s, 0.0],
+            params: [m.roughness.clamp(0.015, rough_max), 0.0, 0.0, 0.0],
+            layer: -1,
+            flags: F_GLASS | F_BLEND | F_THIN_GLASS,
+            rough_flatten: 0.0,
+            thin_absorption,
+        };
+    }
     GpuMaterial {
-        base: [m.base_color[0], m.base_color[1], m.base_color[2], if transmission > 0.0 { opacity } else { 1.0 }],
+        base: [m.base_color[0], m.base_color[1], m.base_color[2], 1.0],
         emissive: [m.emissive[0] * s, m.emissive[1] * s, m.emissive[2] * s, 0.0],
         params: [m.roughness, m.metallic, 0.0, 0.0],
         layer: -1,
-        flags: if transmission > 0.0 { F_BLEND } else { 0 },
+        flags: 0,
         rough_flatten: 0.0,
         thin_absorption: 0.0,
     }
@@ -648,7 +757,10 @@ impl Station {
             let mut slices = Vec::new();
             for entry in &sp.signs {
                 let kind = parse_sign_kind(&entry.kind)?;
-                let emissive = entry.emissive.unwrap_or_else(|| kind.default_emissive());
+                let mut emissive = entry.emissive.unwrap_or_else(|| kind.default_emissive());
+                if kind == eo_render::station::SignKind::Led {
+                    emissive = emissive.max(LED_SIGN_HDR_MIN_EMISSIVE);
+                }
                 ensure!(emissive >= 0.0 && emissive <= 20.0, "{}: '{}' bad emissive {emissive}", signs_manifest.display(), entry.material);
                 let Some(mat_idx) = model.materials.iter().position(|m| m.name == entry.material) else {
                     continue;
@@ -693,6 +805,23 @@ impl Station {
         } else {
             eo_render::station::clear_signs();
         }
+        let lights_path = root.join(DIR).join(LIGHTS_FILE);
+        let lights_spec = if lights_path.exists() {
+            let ls: StationLights = serde_json::from_slice(
+                &std::fs::read(&lights_path).with_context(|| format!("reading {}", lights_path.display()))?,
+            )
+            .with_context(|| format!("parsing {}", lights_path.display()))?;
+            ensure!(ls.version == "embarcadero-lights-v1", "{}: unsupported version '{}'", lights_path.display(), ls.version);
+            ensure!(
+                ls.layout_sha256 == layout,
+                "{}: layout_sha256 {} differs from deck layout {layout}",
+                lights_path.display(),
+                ls.layout_sha256
+            );
+            Some(ls)
+        } else {
+            None
+        };
         Ok(Self {
             model,
             light,
@@ -704,7 +833,14 @@ impl Station {
             concourse_y,
             opening_bounds,
             textures,
+            lights_spec,
         })
+    }
+
+    /// Curated real-time practical lights, 5 cubemap probe boxes & 3 level volumes (`embarcadero-lights.json`).
+    #[allow(dead_code)]
+    pub fn lights_spec(&self) -> Option<&StationLights> {
+        self.lights_spec.as_ref()
     }
 
     /// Its textured materials (None without the recipe file or with `--no-station-textures`).
@@ -974,6 +1110,18 @@ mod tests {
             let z = st.zone();
             assert!(z.min[0] <= o_lo[0] && z.min[1] <= o_lo[1] && z.max[0] >= o_hi[0] && z.max[1] >= o_hi[1], "StationZone covers all street stairwell openings");
         }
+        if let Some(ls) = st.lights_spec() {
+            assert_eq!(ls.volumes.len(), 3, "3 level InteriorVolumes (concourse, muni, bart)");
+            assert_eq!(ls.probes.len(), 5, "5 parallax-corrected local cubemap probe boxes");
+            for pr in &ls.probes {
+                for k in 0..3 {
+                    assert!(pr.box_min[k] < pr.pos[k] && pr.pos[k] < pr.box_max[k], "probe '{}' pos inside box on axis {k}", pr.id);
+                }
+            }
+            assert!(ls.lights.len() >= 100, "curated practical bays: {}", ls.lights.len());
+            let shadow_heroes = ls.lights.iter().filter(|l| l.shadow).count();
+            assert!((6..=8).contains(&shadow_heroes), "6-8 hero shadow lights, got {shadow_heroes}");
+        }
         eprintln!("{} objects, marble median light {median}, levels {:?}, half_w {:?}", b - a, lay.level_y, lay.half_w);
     }
 
@@ -1202,6 +1350,7 @@ mod tests {
             concourse_y: -3.96,
             opening_bounds: None,
             textures: None,
+            lights_spec: None,
         };
         let mut scene = Scene {
             vertices: vec![Vertex { pos: [0.0; 3], color: 0, normal: 0 }; 10],
@@ -1287,5 +1436,39 @@ mod tests {
         let l2 = decode(light[2][1]);
         assert!((l0 - 2.8).abs() < 1e-4 && (l1 - 2.8).abs() < 1e-4, "coincident seam averaged linearly: {l0}, {l1}");
         assert!((l2 - 2.5).abs() < 1e-4, "non-coincident vertex untouched: {l2}");
+    }
+
+    #[test]
+    fn station_glass_materials_use_physical_thin_glass_flags_and_absorption() {
+        let mk = |name: &str, rough: f32| eo_assets::glb::CookedMaterial {
+            name: name.to_string(),
+            base_color: [0.8, 0.85, 0.85, 1.0],
+            metallic: 0.0,
+            roughness: rough,
+            emissive: [0.0; 3],
+            emissive_strength: 0.0,
+            alpha_mode: eo_assets::glb::AlphaMode::Blend,
+            alpha_cutoff: 0.5,
+            double_sided: true,
+        };
+        let expected_flags = F_GLASS | F_BLEND | F_THIN_GLASS;
+        for (name, tr, want_abs) in [
+            ("booth_glass", 0.91, 0.05f32),
+            ("guard_glass", 0.68, 0.09),
+            ("shaft_glass", 0.72, 0.18),
+            ("smoked", 0.62, 0.18),
+            ("faregate_glass_door", 0.76, 0.06),
+        ] {
+            let gpu = station_material(&mk(name, 0.06), tr);
+            assert_eq!(gpu.flags, expected_flags, "{name} flags");
+            assert!((gpu.thin_absorption - want_abs).abs() < 1e-5, "{name} thin_absorption: {}", gpu.thin_absorption);
+            assert!((gpu.base[3] - want_abs).abs() < 1e-5, "{name} base.a: {}", gpu.base[3]);
+            assert!(gpu.base[1] > gpu.base[0], "{name} subtle green tempered tint: {:?}", gpu.base);
+            assert!(gpu.is_blend(), "{name} stays in blend pass");
+        }
+        let opaque = station_material(&mk("marble", 0.2), 0.0);
+        assert_eq!(opaque.flags, 0);
+        assert_eq!(opaque.thin_absorption, 0.0);
+        assert_eq!(opaque.base[3], 1.0);
     }
 }
