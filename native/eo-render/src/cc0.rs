@@ -820,8 +820,29 @@ pub fn wgsl_constants(scoring_m: f32) -> String {
         ("LANE", crate::cc0_decals::DK_LANE),
         ("GARAGE_AISLE", crate::cc0_decals::DK_GARAGE_AISLE),
         ("GARAGE_STALL_ROW", crate::cc0_decals::DK_GARAGE_STALL_ROW),
+        ("STATION_SCUFF", crate::cc0_decals::DK_STATION_SCUFF),
+        ("STATION_VAULT_STREAK", crate::cc0_decals::DK_STATION_VAULT_STREAK),
+        ("BRIDGE_DECK_WEAR", crate::cc0_decals::DK_BRIDGE_DECK_WEAR),
+        ("BRIDGE_JOINT_GRIME", crate::cc0_decals::DK_BRIDGE_JOINT_GRIME),
+        ("BRIDGE_RUST_STREAK", crate::cc0_decals::DK_BRIDGE_RUST_STREAK),
+        ("PLAZA_PATINA", crate::cc0_decals::DK_PLAZA_PATINA),
     ] {
         s.push_str(&format!("const CC0_DK_{k}: u32 = {v}u;\n"));
+    }
+    // (`--world-decals`, `--no-world-decals`) generalized Y-banded station, bridge & landmark weathering decals
+    {
+        use crate::cc0_decals as d;
+        s.push_str(&format!(
+            "const CC0_WORLD_DECALS: bool = {};\nconst CC0_WD_Y_SHIFT: u32 = {}u;\nconst CC0_WD_Y_MASK: u32 = {}u;\nconst CC0_WD_Y_OFFSET: f32 = {:.4};\nconst CC0_WD_Y_STEP: f32 = {:.4};\nconst CC0_WD_BAND_SHIFT: u32 = {}u;\nconst CC0_WD_ALT: u32 = {}u;\nconst CC0_HEADER_WORLD_DECALS: u32 = {}u;\n",
+            d::world_decals_enabled(),
+            d::WORLD_DECAL_Y_SHIFT,
+            d::WORLD_DECAL_Y_MASK,
+            d::WORLD_DECAL_Y_OFFSET_M,
+            d::WORLD_DECAL_Y_STEP_M,
+            d::WORLD_DECAL_BAND_SHIFT,
+            d::WORLD_DECAL_VARIANT_ALT,
+            HEADER_WORLD_DECALS,
+        ));
     }
     // (`--garage-floor-decals`, `--garage-patina`) garage aisle tyre tracks, stall oil drips & interior patina
     {
@@ -1200,9 +1221,13 @@ pub fn life_cells_offset(slot: u32) -> u64 {
     (GRID_VEC4 + slot as u64 * (CELLS * CELLS) as u64) * 16
 }
 
-/// A tile slot header: tile key, decal count.
+/// Tile header flag bit 0: slot is populated; bit 1: slot holds at least one world decal (`DK_STATION_SCUFF..=DK_PLAZA_PATINA`).
+pub const HEADER_WORLD_DECALS: u32 = 2;
+
+/// A tile slot header: tile key, decal count, validity/content flags.
 pub fn header(key: (i32, i32), count: u32) -> [u32; 4] {
-    [key.0 as u32, key.1 as u32, count, 1]
+    let flags = 1u32 | if crate::cc0_decals::has_world_decals_in_tile(key) { HEADER_WORLD_DECALS } else { 0 };
+    [key.0 as u32, key.1 as u32, count, flags]
 }
 
 pub fn empty_header() -> [u32; 4] {
@@ -1241,18 +1266,21 @@ mod tests {
     fn city_shader_with_cc0_parses_and_validates() {
         let _switches = crate::garage_lights::SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
         use wgpu::naga;
-        for (gfd, gp) in [(true, true), (false, true), (true, false)] {
+        for (gfd, gp, wd) in [(true, true, true), (false, true, true), (true, false, false)] {
             crate::cc0_decals::set_garage_floor_decals(gfd);
+            crate::cc0_decals::set_world_decals_enabled(wd);
             set_garage_patina(gp);
             let src = crate::look::city_shader_source();
             assert!(src.contains(&format!("const CC0_GARAGE_FLOOR_DECALS: bool = {gfd};")));
             assert!(src.contains(&format!("const CC0_GARAGE_PATINA: bool = {gp};")));
-            let module = naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("city shader (gfd={gfd}, gp={gp}): {}", e.emit_to_string(&src)));
+            assert!(src.contains(&format!("const CC0_WORLD_DECALS: bool = {wd};")));
+            let module = naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("city shader (gfd={gfd}, gp={gp}, wd={wd}): {}", e.emit_to_string(&src)));
             naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
                 .validate(&module)
-                .unwrap_or_else(|e| panic!("city shader (gfd={gfd}, gp={gp}): {}", e.emit_to_string(&src)));
+                .unwrap_or_else(|e| panic!("city shader (gfd={gfd}, gp={gp}, wd={wd}): {}", e.emit_to_string(&src)));
         }
         crate::cc0_decals::set_garage_floor_decals(true);
+        crate::cc0_decals::set_world_decals_enabled(true);
         set_garage_patina(true);
     }
 

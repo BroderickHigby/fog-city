@@ -1148,6 +1148,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             | "--market-brick" | "--no-market-brick" => {}
             // the open-air car parks' paving and stalls (opt-in in every mode, not in the play look until it wins a blind A/B)
             "--lot-surface" | "--no-lot-surface" | "--lot-oil" | "--no-lot-oil" | "--lot-cars" | "--no-lot-cars" | "--garage-structures" | "--no-garage-structures" | "--garage-excavation" | "--no-garage-excavation" | "--garage-lights" | "--no-garage-lights" | "--garage-deck-fill" | "--no-garage-deck-fill" | "--garage-enclosure" | "--no-garage-enclosure" | "--garage-deck-finish" | "--no-garage-deck-finish" | "--garage-floor" | "--no-garage-floor" | "--garage-floor-decals" | "--no-garage-floor-decals" | "--garage-patina" | "--no-garage-patina" | "--garage-arrows" | "--no-garage-arrows" | "--garage-pillars" | "--no-garage-pillars" | "--garage-bays" | "--no-garage-bays" | "--garage-recorded-levels" | "--no-garage-recorded-levels" | "--garage-cores" | "--no-garage-cores" | "--garage-ceiling" | "--no-garage-ceiling" | "--kerb-stalls" | "--no-kerb-stalls" => {}
+            // (`--uv0-maps`, `--world-decals`) Phase 3 runtime `F_UV0_MAPS` hero auto-enable & Y-banded world weathering decals (default ON; `--no-*` kill-switches)
+            "--uv0-maps" | "--no-uv0-maps" | "--world-decals" | "--no-world-decals" => {}
             // the CC0 set A uses (opt-in in every mode, in no tier and not in the play look): read where the
             // shaders are chosen (models.rs, eo-render cc0.rs `set_a_from_args`) and the rock library loads
             // (`--rock-variety`, eo-landmarks rocks::scan `Switches`)
@@ -1371,6 +1373,8 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --subway             Underground Embarcadero Station blockout, stairwells, escalators & lift (opt-in; world switch)\n\
     --subway-art         With --subway: baked Blender station art & 4K CC0 materials (--no-station-textures: flat)\n\
     --interior-volumes   Multi-volume interior lighting, sealing, depth haze & local cubemap probes (auto with --subway/--supermarket/--interior-pbr; --no-interior-volumes: legacy)\n\
+    --uv0-maps           Auto-enable direct UV0 PBR maps whenever any F_UV0_MAPS hero asset is registered (on by default; --no-uv0-maps: off)\n\
+    --world-decals       Generalized Y-banded world PBR weathering decals for stations, bridges & plazas (on by default; --no-world-decals: off)\n\
     --embarcadero        In --play / --connect: start on Market St outside Embarcadero Station (--spawn-subway; --spawn X,Z[,YAW])\n\
   Nature & Yards:\n\
     --foliage-light      Subsurface foliage, palm detail, turf, hillside cover & relief\n\
@@ -1626,6 +1630,29 @@ fn last_switch(name: &str) -> Option<bool> {
     last_switch_in(&args, name)
 }
 
+/// (`--uv0-maps` / `--no-uv0-maps`) Pure resolver for runtime Path B `F_UV0_MAPS` auto-enable (default ON).
+pub fn uv0_maps_enabled_in(args: &[String]) -> bool {
+    last_switch_in(args, "uv0-maps").unwrap_or(true)
+}
+
+/// (`--uv0-maps` / `--no-uv0-maps`) Whether runtime Path B auto-enables `ShaderFeatures::uv0_maps`
+/// whenever any `F_UV0_MAPS` material is registered in `MaterialTable`.
+pub fn uv0_maps_enabled() -> bool {
+    let args: Vec<String> = std::env::args().collect();
+    uv0_maps_enabled_in(&args)
+}
+
+/// (`--world-decals` / `--no-world-decals`) Pure resolver for generalized Y-banded world PBR weathering decals (default ON).
+pub fn world_decals_enabled_in(args: &[String]) -> bool {
+    last_switch_in(args, "world-decals").unwrap_or(true)
+}
+
+/// (`--world-decals` / `--no-world-decals`) Whether generalized Y-banded world PBR weathering decals are active.
+pub fn world_decals_enabled() -> bool {
+    let args: Vec<String> = std::env::args().collect();
+    world_decals_enabled_in(&args)
+}
+
 /// The last of `--<sub_name>`/`--no-<sub_name>` or `--<group>`/`--no-<group>` on the command line.
 fn group_switch(sub: &str, group: &str) -> Option<bool> {
     let (s_on, s_off) = (format!("--{sub}"), format!("--no-{sub}"));
@@ -1733,6 +1760,9 @@ pub struct World {
     /// (`--park-aaa-assets`) Golden Gate Park UV0-mapped hero & CC0 GLB texture layers in the
     /// kit texture array, after the market's and before the house's (0 without it).
     pub park_aaa_layer_count: u32,
+    /// (`--uv0-maps`) Phase 3 hero GLB (`station_modular`, `ggb_heroes`, `city_heroes`) UV0
+    /// texture layers in the kit texture array, after park AAA and before the house's (0 when empty).
+    pub hero_uv0_layer_count: u32,
     /// (`--supermarket`) the walkable Bay Market and where its doors and objects are in the scene.
     pub supermarket: Option<Arc<supermarket::Supermarket>>,
     pub supermarket_handles: Option<supermarket::SupermarketSceneHandles>,
@@ -2172,9 +2202,14 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     let supermarket_maps = supermarket_loaded.as_mut().map(supermarket::Supermarket::take_texture_maps).unwrap_or_default();
     let supermarket_layer_count = supermarket_maps.len() as u32;
     let supermarket = supermarket_loaded.map(Arc::new);
-    // (`--park-aaa-assets`) Golden Gate Park UV0 maps: after the market's, before the house's.
+    // (`--park-aaa-assets`) Golden Gate Park UV0 maps: after the market's, before Phase 3 heroes & house.
     let park_aaa_maps = park_aaa_loaded.as_mut().map(park_aaa_assets::ParkAaaAssets::take_texture_maps).unwrap_or_default();
     let park_aaa_layer_count = park_aaa_maps.len() as u32;
+    // (`--uv0-maps`) Clean registration hook for Phase 3 `F_UV0_MAPS` hero libraries
+    // (`station_modular`, `ggb_heroes`, `city_heroes`) and their `WorldDecal` weathering sets.
+    let mut hero_uv0 = models::HeroUv0Registry::new();
+    let hero_uv0_maps = hero_uv0.take_all_maps();
+    let hero_uv0_layer_count = hero_uv0_maps.len() as u32;
     let kit_prepare_ms = t.elapsed().as_secs_f64() * 1e3;
     let mut street_parts = None;
     if let Some(sw) = &street_world {
@@ -2198,8 +2233,18 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
             let first = authored.materials.layers.len() + usize::from(rock_maps.is_some()) + supermarket_maps.len();
             park_aaa_assets::ParkAaaAssets::bind_texture_layers(&mut authored.materials, first);
         }
+        if !hero_uv0_maps.is_empty() {
+            let first = authored.materials.layers.len()
+                + usize::from(rock_maps.is_some())
+                + supermarket_maps.len()
+                + park_aaa_maps.len();
+            hero_uv0.bind_all(&mut authored.materials, first);
+        }
         if house_has_scans {
-            house::Scan::bind(&mut authored.materials, usize::from(rock_maps.is_some()) + supermarket_maps.len() + park_aaa_maps.len());
+            house::Scan::bind(
+                &mut authored.materials,
+                usize::from(rock_maps.is_some()) + supermarket_maps.len() + park_aaa_maps.len() + hero_uv0_maps.len(),
+            );
         }
         let layers = authored.materials.layers.clone();
         if let Some(maps) = &rock_maps {
@@ -2232,6 +2277,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                     maps.extend(rock_maps);
                     maps.extend(supermarket_maps);
                     maps.extend(park_aaa_maps);
+                    maps.extend(hero_uv0_maps);
                     maps.extend(finish_maps);
                     (KitUpload::build(&maps), t.elapsed().as_secs_f64() * 1e3)
                 })
@@ -2891,7 +2937,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         None => None,
     };
     let farshore = farshore::take();
-    let mut world = World { farshore, park, places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, supermarket_layer_count, park_aaa_layer_count, supermarket, supermarket_handles, station_objects, station_vertex_base, station, station_zone, station_textures, lift_defs, lift_cars, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), pier_piles, fleet, fleet_bodies, boat_interiors, dock_walls, footway_decks: Arc::new(footway_decks), garage_cuts, bridge_walk, promenades }; // hlod
+    let mut world = World { farshore, park, places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, supermarket_layer_count, park_aaa_layer_count, hero_uv0_layer_count, supermarket, supermarket_handles, station_objects, station_vertex_base, station, station_zone, station_textures, lift_defs, lift_cars, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), pier_piles, fleet, fleet_bodies, boat_interiors, dock_walls, footway_decks: Arc::new(footway_decks), garage_cuts, bridge_walk, promenades }; // hlod
     let marine = args.look.ocean_life && args.look.water;
     // the vegetation's (props.rs) and the ocean floor's ground, copied before the scene's vertices are freed.
     if marine || eo_landmarks::vegetation::switches().any() {
@@ -3072,6 +3118,7 @@ fn main() -> Result<()> {
     eo_kit::garages::set_deck_finish(last_switch("garage-deck-finish").unwrap_or(true));
     eo_render::cc0::set_garage_floor(last_switch("garage-floor").unwrap_or(true));
     eo_render::cc0_decals::set_garage_floor_decals(last_switch("garage-floor-decals").unwrap_or(true));
+    eo_render::cc0_decals::set_world_decals_enabled(world_decals_enabled());
     eo_render::cc0::set_garage_patina(last_switch("garage-patina").unwrap_or(true));
     eo_kit::garages::set_aisle_arrows(last_switch("garage-arrows").unwrap_or(true));
     eo_kit::garages::set_pillars(last_switch("garage-pillars").unwrap_or(true));
@@ -3445,6 +3492,29 @@ mod tests {
         assert_eq!(resolve(&["--no-people-contact", "--people-capsules"]), (false, true), "explicit --people-capsules honored");
 
         // Restore process default (`medium`).
+        let _ = super::parse_args_from(&raw(&[])).unwrap();
+    }
+
+    /// `--uv0-maps` / `--no-uv0-maps` and `--world-decals` / `--no-world-decals` default ON,
+    /// honour last-switch-wins, and parse cleanly across plain runs, `--play-look`, and tiers.
+    #[test]
+    fn uv0_maps_and_world_decals_switches_default_on_and_honor_kill_switches() {
+        let raw = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(super::uv0_maps_enabled_in(&raw(&[])));
+        assert!(!super::uv0_maps_enabled_in(&raw(&["--no-uv0-maps"])));
+        assert!(super::uv0_maps_enabled_in(&raw(&["--no-uv0-maps", "--uv0-maps"])));
+        assert!(!super::uv0_maps_enabled_in(&raw(&["--uv0-maps", "--no-uv0-maps"])));
+
+        assert!(super::world_decals_enabled_in(&raw(&[])));
+        assert!(!super::world_decals_enabled_in(&raw(&["--no-world-decals"])));
+        assert!(super::world_decals_enabled_in(&raw(&["--no-world-decals", "--world-decals"])));
+        assert!(!super::world_decals_enabled_in(&raw(&["--world-decals", "--no-world-decals"])));
+
+        for flag in ["--uv0-maps", "--no-uv0-maps", "--world-decals", "--no-world-decals"] {
+            assert!(super::parse_args_from(&raw(&[flag])).is_ok(), "main refuses {flag}");
+            assert!(super::parse_args_from(&raw(&["--play-look", flag])).is_ok(), "--play-look refuses {flag}");
+            assert!(super::parse_args_from(&raw(&["--quality", "hyper", flag])).is_ok(), "--quality hyper refuses {flag}");
+        }
         let _ = super::parse_args_from(&raw(&[])).unwrap();
     }
 }

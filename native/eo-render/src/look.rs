@@ -1896,6 +1896,11 @@ pub struct ShaderFeatures {
     /// `// sf:UV0_MAPS`): UV0-mapped PBR maps (`authored::F_UV0_MAPS`) + `AlphaMode::Mask` cutout
     /// (`authored::F_ALPHA_MASK`) on landmark hero & CC0 GLBs. Opt-in (`ALL` and `NONE` leave it false).
     pub park_aaa: bool,
+    /// Generalized runtime `F_UV0_MAPS` shader path (`--uv0-maps` / `--no-uv0-maps`; `// sf:UV0_MAPS`):
+    /// auto-enabled by `eo-app` whenever any `F_UV0_MAPS` material is registered in `MaterialTable`
+    /// (Embarcadero modular props, Golden Gate Bridge & city landmark heroes, Bay Market, park heroes).
+    /// `ALL`, `NONE`, and `of` leave it false so existing shader-gate tests remain unchanged.
+    pub uv0_maps: bool,
     /// The market's interior shading (`--interior-pbr` with `--supermarket`;
     /// `// sf:INTERIOR_PBR`, `LK_INTERIOR_PBR`). The world's, as `supermarket`.
     pub interior_pbr: bool,
@@ -2028,6 +2033,7 @@ impl ShaderFeatures {
         grade_retune: false,
         supermarket: false,
         park_aaa: false,
+        uv0_maps: false,
         interior_pbr: false,
         garage_lights: false,
         rt_refine: false,
@@ -2081,6 +2087,7 @@ impl ShaderFeatures {
         grade_retune: false,
         supermarket: false,
         park_aaa: false,
+        uv0_maps: false,
         interior_pbr: false,
         garage_lights: false,
         rt_refine: false,
@@ -2189,6 +2196,7 @@ impl ShaderFeatures {
             grade_retune: o.look.is_cinematic() && o.grade_retune,
             supermarket: false,
             park_aaa: false,
+            uv0_maps: false,
             interior_pbr: false,
             garage_lights: false,
             rt_refine: o.rt_refine && (o.lighting.rt_gi || o.lighting.rt_reflect || o.glass_rt || o.rt_shadows),
@@ -2610,7 +2618,7 @@ fn sf_select_full(
         // (`--supermarket`, `--interior-pbr`) the market's code in the city's pipelines only (not the
         // far layer's, the props' or the agents'), and in the traced scene's: the shaders as before without it
         "SUPERMARKET" => f.supermarket && weather_fx_floor,
-        "UV0_MAPS" => (f.supermarket || f.park_aaa) && weather_fx_floor,
+        "UV0_MAPS" => (f.supermarket || f.park_aaa || f.uv0_maps) && weather_fx_floor,
         "PARK_AAA" => f.park_aaa && weather_fx_floor && park_aaa_mask,
         "INTERIOR_PBR" => f.interior_pbr && f.supermarket && weather_fx_floor,
         "GARAGE_LIGHTS" => f.garage_lights,
@@ -3784,6 +3792,7 @@ fn city_shader_source_variant_ex(ambient: crate::ambient::ShaderLevels, shadow: 
                 "SF_DOF",
                 "SF_MOTION_BLUR",
                 "SF_BLOOM_KARIS",
+                "CC0_WORLD_DECALS",
             ],
         );
     }
@@ -3843,6 +3852,7 @@ fn city_shader_source_variant_ex(ambient: crate::ambient::ShaderLevels, shadow: 
             "SF_INTERIOR_VOLUMES",
             "GL_ENCLOSURE",
             "GL_DECK_ON",
+            "CC0_WORLD_DECALS",
         ] {
             s = s.replacen(&format!("const {name}: bool = true;"), &format!("const {name}: bool = false;"), 1);
         }
@@ -7070,6 +7080,37 @@ mod market_shader_tests {
         assert!(ShaderFeatures::of(&rt, false, false, false).rt_refine);
         assert!(!ShaderFeatures::NONE.limit(&LookOptions { interior_pbr: true, rt_refine: true, ..o }).interior_pbr);
         assert!(!ShaderFeatures::ALL.supermarket && !ShaderFeatures::ALL.interior_pbr && !ShaderFeatures::ALL.rt_refine);
+    }
+
+    #[test]
+    fn uv0_maps_validates_in_city_and_rt_and_stays_opt_in_for_all_none() {
+        let o = LookOptions::default();
+        assert!(!ShaderFeatures::ALL.uv0_maps && !ShaderFeatures::NONE.uv0_maps && !ShaderFeatures::of(&o, true, true, true).uv0_maps);
+        for (taau, aaa) in [(false, 0), (true, AAA_ALL)] {
+            let f = ShaderFeatures {
+                uv0_maps: true,
+                taau,
+                aaa_buildings: aaa,
+                rt_gi: true,
+                rt_reflect: true,
+                ..ShaderFeatures::ALL
+            };
+            with_shader_features(f, || {
+                for (label, src) in sources() {
+                    let what = format!("{label} (uv0_maps, taau {taau}, aaa {aaa})");
+                    validate(&what, &src);
+                    let uv0_here = matches!(
+                        label,
+                        "city" | "city general" | "city street" | "city landmark" | "city special" | "city probe" | "city blend" | "rt-gi" | "rt-reflect"
+                    );
+                    assert_eq!(src.contains("F_UV0_MAPS"), uv0_here, "{what}: F_UV0_MAPS");
+                    assert!(!src.contains("F_ALPHA_MASK"), "{what}: uv0_maps alone does not pull park_aaa discard");
+                }
+                assert!(city_shader_source().contains("kind == 4u || kind == 9u || kind == 10u"));
+                assert!(city_shader_source_far().contains("const CC0_WORLD_DECALS: bool = false;"));
+                assert!(props_city_source(city_shader_source_variant_probes(crate::ambient::ShaderLevels::Plane, ShadowLevels::Near, false)).contains("const CC0_WORLD_DECALS: bool = false;"));
+            });
+        }
     }
 
     #[test]

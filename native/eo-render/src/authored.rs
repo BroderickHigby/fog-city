@@ -43,12 +43,13 @@ pub const F_FRONT_DAYLIGHT: u32 = 64;
 pub const F_JOINERY_LIGHT: u32 = 128;
 /// Registered diffuse light on the fitted entrance clay.
 pub const F_STOOP_LIGHT: u32 = 1 << 18;
-/// (`--supermarket`, `--park-aaa-assets`) Direct UV0-mapped PBR maps: albedo, normal and ORM
-/// layers in the kit texture array, the vertex colour packing the f16 x 2 UV0 (draw.wgsl,
-/// compiled in only with `ShaderFeatures::supermarket` or `ShaderFeatures::park_aaa`).
+/// (`--uv0-maps`, `--supermarket`, `--park-aaa-assets`) Direct UV0-mapped PBR maps: albedo, normal
+/// and ORM layers in the kit texture array, the vertex colour packing the f16 x 2 UV0 (draw.wgsl,
+/// compiled in with `ShaderFeatures::uv0_maps`, `supermarket`, or `park_aaa`; auto-enabled at
+/// runtime whenever any `F_UV0_MAPS` material is registered unless `--no-uv0-maps` is passed).
 pub const F_UV0_MAPS: u32 = 1 << 19;
-/// (`--park-aaa-assets`) Alpha-cutout discard for UV0-mapped glTF `AlphaMode::Mask` foliage
-/// (`base.a` carries `alpha_cutoff`; compiled in only with `ShaderFeatures::park_aaa`).
+/// (`--park-aaa-assets`, `--uv0-maps`) Alpha-cutout discard for UV0-mapped glTF `AlphaMode::Mask`
+/// foliage/perforated props (`base.a` carries `alpha_cutoff`).
 pub const F_ALPHA_MASK: u32 = 1 << 20;
 /// Playable house material routed to `CITY_SPECIAL` (`cull.wgsl::city_class`) so
 /// `CITY_GENERAL` can compile out `SF_HOUSE` and `HOUSE_VARYINGS` for all other buildings.
@@ -310,6 +311,16 @@ impl MaterialTable {
         let mut g = self.gpu[self.by_name(name)? as usize];
         g.params[3] /= k as f32;
         Some(self.push(key.to_string(), g))
+    }
+
+    /// True when any registered material carries `F_UV0_MAPS` (runtime Path B auto-enable).
+    pub fn has_uv0_maps(&self) -> bool {
+        self.gpu.iter().any(|g| g.flags & F_UV0_MAPS != 0)
+    }
+
+    /// True when any registered material carries `F_ALPHA_MASK` (alpha-cutout discard).
+    pub fn has_alpha_mask(&self) -> bool {
+        self.gpu.iter().any(|g| g.flags & F_ALPHA_MASK != 0)
     }
 
     fn push(&mut self, key: String, g: GpuMaterial) -> u32 {
@@ -888,9 +899,450 @@ pub fn mip_chain(rgba: &[u8], res: usize, srgb: bool) -> Vec<Vec<u8>> {
     levels
 }
 
+/// Pack UV0 `[u, v]` into two IEEE-754 f16 lanes inside `Vertex::color` for `F_UV0_MAPS`.
+pub fn pack_uv0_f16(uv: [f32; 2]) -> u32 {
+    let u = u32::from(eo_farshore::half::f16::from_f32(uv[0].clamp(-65000.0, 65000.0)).to_bits());
+    let v = u32::from(eo_farshore::half::f16::from_f32(uv[1].clamp(-65000.0, 65000.0)).to_bits());
+    u | (v << 16)
+}
+
+fn flat_rgba_u8(px: [u8; 4], res: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(res * res * 4);
+    for _ in 0..(res * res) {
+        out.extend_from_slice(&px);
+    }
+    out
+}
+
+/// A cooked `F_UV0_MAPS` hero GLB mesh ready to instance into [`crate::scene::Scene`].
+#[derive(Clone, Debug)]
+pub struct Uv0HeroAsset {
+    pub mesh: eo_assets::park_models::ParkAssetMesh,
+    pub materials: Vec<u32>,
+    pub double_sided: Vec<bool>,
+}
+
+/// World-space placement for one [`Uv0HeroAsset`] instance.
+#[derive(Clone, Copy, Debug)]
+pub struct Uv0HeroPlacement {
+    pub pos: [f32; 3],
+    pub yaw_rad: f32,
+    pub scale: [f32; 3],
+    pub kind: ObjectKind,
+}
+
+impl Uv0HeroPlacement {
+    pub fn new(pos: [f32; 3], yaw_rad: f32) -> Self {
+        Self {
+            pos,
+            yaw_rad,
+            scale: [1.0, 1.0, 1.0],
+            kind: ObjectKind::Landmark,
+        }
+    }
+
+    pub fn with_scale(mut self, scale: [f32; 3]) -> Self {
+        self.scale = scale;
+        self
+    }
+
+    pub fn with_kind(mut self, kind: ObjectKind) -> Self {
+        self.kind = kind;
+        self
+    }
+}
+
+/// Instance and geometry summary accumulated while appending [`Uv0HeroLibrary`] assets.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Uv0HeroStats {
+    pub instances: usize,
+    pub triangles: usize,
+    pub assets_loaded: usize,
+    pub texture_layers: usize,
+}
+
+/// Reusable loader, content-addressed 512x512 albedo/normal/ORM texture cooker, and
+/// `Scene` instancer for SHA-256-verified `F_UV0_MAPS` hero GLBs.
+pub struct Uv0HeroLibrary {
+    prefix: String,
+    assets: HashMap<String, Uv0HeroAsset>,
+    texture_maps: Vec<eo_assets::kit::BakedMaps>,
+    layer_cache: HashMap<String, usize>,
+    /// `(material_table_index, relative_layer_index)` pairs owned by this library.
+    uv0_materials: Vec<(u32, usize)>,
+}
+
+impl Uv0HeroLibrary {
+    pub fn new(prefix: impl Into<String>) -> Self {
+        Self {
+            prefix: prefix.into(),
+            assets: HashMap::new(),
+            texture_maps: Vec::new(),
+            layer_cache: HashMap::new(),
+            uv0_materials: Vec::new(),
+        }
+    }
+
+    /// Load and SHA-256-verify every GLB under `"assets": { "<key>": { "path", "sha256", "bytes" } }`
+    /// in `provenance_rel` (relative to `repo_root`). Missing or corrupt files warn and skip cleanly.
+    pub fn load_provenance(
+        repo_root: &Path,
+        provenance_rel: &str,
+        prefix: impl Into<String>,
+        materials: &mut MaterialTable,
+    ) -> Self {
+        let mut lib = Self::new(prefix);
+        let prov_path = repo_root.join(provenance_rel);
+        let bytes = match std::fs::read(&prov_path) {
+            Ok(b) => b,
+            Err(e) => {
+                eprintln!("uv0 hero ({}): provenance {} not found ({e}); skipping", lib.prefix, prov_path.display());
+                return lib;
+            }
+        };
+        let parsed: serde_json::Value = match serde_json::from_slice(&bytes) {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("uv0 hero ({}): failed to parse {} ({e}); skipping", lib.prefix, prov_path.display());
+                return lib;
+            }
+        };
+        let Some(entries) = parsed.get("assets").and_then(|v| v.as_object()) else {
+            eprintln!("uv0 hero ({}): provenance {} has no 'assets' object; skipping", lib.prefix, prov_path.display());
+            return lib;
+        };
+        let mut keys: Vec<&String> = entries.keys().collect();
+        keys.sort();
+        for key in keys {
+            let entry = &entries[key];
+            let Some(rel) = entry.get("path").and_then(|v| v.as_str()) else { continue };
+            let Some(sha) = entry.get("sha256").and_then(|v| v.as_str()) else { continue };
+            let Some(len) = entry.get("bytes").and_then(|v| v.as_u64()) else { continue };
+            let thin_sheet = entry
+                .get("thinSheet")
+                .or_else(|| entry.get("thin_sheet"))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let glb_path = repo_root.join(rel);
+            match eo_assets::park_models::load_glb_verified(&glb_path, len, sha) {
+                Ok(mesh) if !mesh.positions.is_empty() => {
+                    lib.insert_mesh(key.clone(), mesh, thin_sheet, materials);
+                }
+                Ok(_) => {
+                    eprintln!("uv0 hero ({}): asset '{key}' is empty; skipping", lib.prefix);
+                }
+                Err(e) => {
+                    eprintln!("uv0 hero ({}): asset '{key}' failed verification/load ({e:#}); skipping", lib.prefix);
+                }
+            }
+        }
+        lib
+    }
+
+    /// Cook a loaded `ParkAssetMesh` under `key`, deduplicating 512x512 PBR texture triplets.
+    pub fn insert_mesh(
+        &mut self,
+        key: impl Into<String>,
+        mesh: eo_assets::park_models::ParkAssetMesh,
+        thin_sheet: bool,
+        materials: &mut MaterialTable,
+    ) -> &Uv0HeroAsset {
+        let key = key.into();
+        let mut mat_ids = Vec::with_capacity(mesh.materials.len());
+        let mut double_sided = Vec::with_capacity(mesh.materials.len());
+        for (idx, mat) in mesh.materials.iter().enumerate() {
+            let id = self.register_material(&key, idx, mat, materials);
+            mat_ids.push(id);
+            double_sided.push(mat.alpha_mode == AlphaMode::Mask || (thin_sheet && mat.double_sided));
+        }
+        let asset = Uv0HeroAsset {
+            mesh,
+            materials: mat_ids,
+            double_sided,
+        };
+        self.assets.insert(key.clone(), asset);
+        self.assets.get(&key).expect("inserted hero asset")
+    }
+
+    fn register_material(
+        &mut self,
+        tag: &str,
+        idx: usize,
+        mat: &eo_assets::park_models::ParkAssetMaterial,
+        table: &mut MaterialTable,
+    ) -> u32 {
+        let has_any_map = mat.albedo.is_some() || mat.normal.is_some() || mat.orm.is_some();
+        let s = mat.emissive_strength;
+        let emissive = [mat.emissive[0] * s, mat.emissive[1] * s, mat.emissive[2] * s, 0.0];
+        let name_lc = mat.name.to_ascii_lowercase();
+        let glass_like = mat.alpha_mode == AlphaMode::Blend
+            && (name_lc.contains("glass")
+                || name_lc.contains("polycarb")
+                || name_lc.contains("acrylic")
+                || name_lc.contains("globe")
+                || name_lc.contains("dome")
+                || name_lc.contains("lens"));
+
+        if !has_any_map {
+            let blend = mat.alpha_mode == AlphaMode::Blend;
+            let mut flags = if blend { F_BLEND } else { 0 };
+            if glass_like {
+                flags |= F_GLASS;
+            }
+            let gpu = GpuMaterial {
+                base: [
+                    mat.base_color[0],
+                    mat.base_color[1],
+                    mat.base_color[2],
+                    if blend { mat.base_color[3].clamp(0.0, 1.0) } else { 1.0 },
+                ],
+                emissive,
+                params: [mat.roughness.clamp(0.04, 1.0), mat.metallic.clamp(0.0, 1.0), 0.0, 0.0],
+                layer: -1,
+                flags,
+                rough_flatten: 0.0,
+                thin_absorption: if glass_like { 0.06 } else { 0.0 },
+            };
+            let key = format!("{}flat/{tag}/{idx}/{}", self.prefix, mat.name);
+            return table.named(&key, gpu);
+        }
+
+        let res = eo_assets::kit::HIGH_RES as u32;
+        let albedo = match &mat.albedo {
+            Some(img) => {
+                let mut resized = img.resize_rgba(res);
+                if mat.alpha_mode == AlphaMode::Mask && resized.rgba.chunks_exact(4).any(|p| p[3] < 128) {
+                    resized.dilate_alpha_rgb(4);
+                }
+                resized.rgba
+            }
+            None => flat_rgba_u8([255, 255, 255, 255], eo_assets::kit::HIGH_RES),
+        };
+        let has_normal = mat.normal.is_some();
+        let normal = match &mat.normal {
+            Some(img) => img.resize_normal(res).rgba,
+            None => flat_rgba_u8([128, 128, 255, 255], eo_assets::kit::HIGH_RES),
+        };
+        let orm = match &mat.orm {
+            Some(img) => img.resize_rgba(res).rgba,
+            None => {
+                let r = (mat.roughness.clamp(0.04, 1.0) * 255.0).round() as u8;
+                let m = (mat.metallic.clamp(0.0, 1.0) * 255.0).round() as u8;
+                flat_rgba_u8([255, r, m, 255], eo_assets::kit::HIGH_RES)
+            }
+        };
+
+        let digest = format!(
+            "{}{}{}",
+            eo_assets::glb::sha256_hex(&albedo),
+            eo_assets::glb::sha256_hex(&normal),
+            eo_assets::glb::sha256_hex(&orm)
+        );
+        let rel_layer = if let Some(&existing) = self.layer_cache.get(&digest) {
+            existing
+        } else {
+            let layer_idx = self.texture_maps.len();
+            self.texture_maps.push(eo_assets::kit::BakedMaps {
+                res: eo_assets::kit::HIGH_RES,
+                metres_per_tile: 1.0,
+                albedo,
+                normal,
+                orm,
+            });
+            self.layer_cache.insert(digest, layer_idx);
+            layer_idx
+        };
+
+        let (flags, base_a) = match mat.alpha_mode {
+            AlphaMode::Opaque => (F_UV0_MAPS, 1.0),
+            AlphaMode::Mask => (F_UV0_MAPS | F_ALPHA_MASK, mat.alpha_cutoff.clamp(0.05, 0.95)),
+            AlphaMode::Blend => (
+                F_UV0_MAPS | F_BLEND | if glass_like { F_GLASS } else { 0 },
+                mat.base_color[3].clamp(0.0, 1.0),
+            ),
+        };
+        let gpu = GpuMaterial {
+            base: [mat.base_color[0], mat.base_color[1], mat.base_color[2], base_a],
+            emissive,
+            params: [
+                mat.roughness.clamp(0.04, 1.0),
+                mat.metallic.clamp(0.0, 1.0),
+                if has_normal { 1.0 } else { 0.0 },
+                1.0,
+            ],
+            layer: rel_layer as i32,
+            flags,
+            rough_flatten: 0.0,
+            thin_absorption: if glass_like { 0.06 } else { 0.0 },
+        };
+        let key = format!("{}{tag}/{idx}/{}", self.prefix, mat.name);
+        let id = table.named(&key, gpu);
+        self.uv0_materials.push((id, rel_layer));
+        id
+    }
+
+    pub fn get(&self, key: &str) -> Option<&Uv0HeroAsset> {
+        self.assets.get(key)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.assets.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.assets.len()
+    }
+
+    pub fn texture_layer_count(&self) -> usize {
+        self.texture_maps.len()
+    }
+
+    /// Idempotently rebase this library's `F_UV0_MAPS` texture layers onto `first_layer`
+    /// inside the shared kit texture array.
+    pub fn bind_texture_layers(&self, materials: &mut MaterialTable, first_layer: usize) {
+        for &(id, rel) in &self.uv0_materials {
+            if let Some(gpu) = materials.gpu.get_mut(id as usize) {
+                gpu.layer = (first_layer + rel) as i32;
+            }
+        }
+    }
+
+    /// Take the deduplicated 512x512 maps to append into `KitUpload::build`.
+    pub fn take_texture_maps(&mut self) -> Vec<eo_assets::kit::BakedMaps> {
+        std::mem::take(&mut self.texture_maps)
+    }
+
+    /// Append one world-space instance of `key` into `scene`. Returns `false` if not loaded.
+    pub fn append_instance(
+        &self,
+        scene: &mut crate::scene::Scene,
+        materials: &MaterialTable,
+        key: &str,
+        placement: Uv0HeroPlacement,
+        stats: &mut Uv0HeroStats,
+    ) -> bool {
+        let lin = Mat3::from_rotation_y(placement.yaw_rad) * Mat3::from_diagonal(Vec3::from(placement.scale));
+        self.append_instance_transform(scene, materials, key, lin, Vec3::from(placement.pos), placement.kind, stats)
+    }
+
+    /// Append one world-space instance using an arbitrary affine transform (`linear` + `translation`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn append_instance_transform(
+        &self,
+        scene: &mut crate::scene::Scene,
+        materials: &MaterialTable,
+        key: &str,
+        linear: Mat3,
+        translation: Vec3,
+        kind: ObjectKind,
+        stats: &mut Uv0HeroStats,
+    ) -> bool {
+        let Some(asset) = self.assets.get(key) else {
+            return false;
+        };
+        let mesh = &asset.mesh;
+        let n_verts = mesh.positions.len();
+        if n_verts == 0 || mesh.indices.is_empty() {
+            return false;
+        }
+        let nmat = if linear.determinant().abs() > 1e-12 {
+            linear.inverse().transpose()
+        } else {
+            Mat3::IDENTITY
+        };
+        let base_vertex = scene.vertices.len();
+
+        let mut uv_mask = vec![false; n_verts];
+        for part in &mesh.parts {
+            let mat_idx = asset.materials[part.material as usize] as usize;
+            if materials.gpu.get(mat_idx).is_some_and(|g| g.flags & F_UV0_MAPS != 0) {
+                let start = part.first_index as usize;
+                let end = (start + part.index_count as usize).min(mesh.indices.len());
+                for &vi in &mesh.indices[start..end] {
+                    if let Some(slot) = uv_mask.get_mut(vi as usize) {
+                        *slot = true;
+                    }
+                }
+            }
+        }
+
+        let mut world_pos = Vec::with_capacity(n_verts);
+        let mut world_nrm = Vec::with_capacity(n_verts);
+        let mut colors = Vec::with_capacity(n_verts);
+        for vi in 0..n_verts {
+            let wp = linear * Vec3::from(mesh.positions[vi]) + translation;
+            let wn = (nmat * Vec3::from(mesh.normals[vi])).normalize_or(Vec3::Y);
+            let col = if uv_mask[vi] { pack_uv0_f16(mesh.uvs[vi]) } else { u32::MAX };
+            world_pos.push(wp);
+            world_nrm.push(wn);
+            colors.push(col);
+            scene.vertices.push(Vertex {
+                pos: wp.to_array(),
+                color: col,
+                normal: eo_assets::glb::pack_normal(wn),
+            });
+        }
+
+        let any_double = mesh.parts.iter().any(|p| asset.double_sided[p.material as usize]);
+        let back_offset = if any_double {
+            let off = n_verts as u32;
+            for vi in 0..n_verts {
+                scene.vertices.push(Vertex {
+                    pos: world_pos[vi].to_array(),
+                    color: colors[vi],
+                    normal: eo_assets::glb::pack_normal(-world_nrm[vi]),
+                });
+            }
+            Some(off)
+        } else {
+            None
+        };
+
+        for part in &mesh.parts {
+            let first_index = scene.indices.len() as u32;
+            let start = part.first_index as usize;
+            let end = (start + part.index_count as usize).min(mesh.indices.len());
+            let slice = &mesh.indices[start..end];
+            if slice.is_empty() {
+                continue;
+            }
+            let mut lo = Vec3::splat(f32::INFINITY);
+            let mut hi = -lo;
+            for &vi in slice {
+                let p = world_pos[vi as usize];
+                lo = lo.min(p);
+                hi = hi.max(p);
+            }
+            scene.indices.extend_from_slice(slice);
+
+            if asset.double_sided[part.material as usize]
+                && let Some(off) = back_offset
+            {
+                for tri in slice.chunks_exact(3) {
+                    scene.indices.push(tri[0] + off);
+                    scene.indices.push(tri[2] + off);
+                    scene.indices.push(tri[1] + off);
+                }
+            }
+
+            let index_count = scene.indices.len() as u32 - first_index;
+            let mat_idx = asset.materials[part.material as usize];
+            let mut obj = GpuObject::new(kind, lo.to_array(), hi.to_array(), first_index, index_count, base_vertex as i32);
+            obj.material = mat_idx;
+            if materials.gpu.get(mat_idx as usize).is_some_and(|g| g.is_blend()) {
+                obj.kind |= BLEND_BIT;
+            }
+            scene.objects.push(obj);
+            stats.triangles += index_count as usize / 3;
+        }
+        stats.instances += 1;
+        true
+    }
+}
+
 #[cfg(test)]
 mod kit_repeat_tests {
-    use super::kit_repeat;
+    use super::*;
 
     #[test]
     fn a_finish_key_reads_its_repeat_and_contrast() {
@@ -899,5 +1351,78 @@ mod kit_repeat_tests {
         assert_eq!(kit_repeat("limestone-ashlar*3.300~0.500"), ("limestone-ashlar", 3.3, 0.5));
         // a malformed scale is the plain finish's
         assert_eq!(kit_repeat("cast-stone*x"), ("cast-stone", 1.0, 1.0));
+    }
+
+    #[test]
+    fn uv0_hero_library_cooks_deduplicates_rebases_and_instances_cleanly() {
+        use eo_assets::park_models::{DecodedImage, ParkAssetMaterial, ParkAssetMesh, ParkAssetPart};
+        let make_mesh = |alpha_mode: AlphaMode, name: &str| ParkAssetMesh {
+            positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            normals: vec![[0.0, 0.0, 1.0]; 3],
+            uvs: vec![[0.25, 0.75], [0.5, 0.25], [0.75, 0.5]],
+            indices: vec![0, 1, 2],
+            parts: vec![ParkAssetPart {
+                material: 0,
+                first_index: 0,
+                index_count: 3,
+                min: [0.0, 0.0, 0.0],
+                max: [1.0, 1.0, 0.0],
+            }],
+            materials: vec![ParkAssetMaterial {
+                name: name.into(),
+                base_color: [1.0, 1.0, 1.0, 0.6],
+                metallic: 0.2,
+                roughness: 0.35,
+                emissive: [0.0; 3],
+                emissive_strength: 1.0,
+                alpha_mode,
+                alpha_cutoff: 0.5,
+                double_sided: false,
+                albedo: Some(DecodedImage { width: 4, height: 4, rgba: flat_rgba_u8([180, 90, 60, 255], 4) }),
+                normal: Some(DecodedImage { width: 4, height: 4, rgba: flat_rgba_u8([128, 128, 255, 255], 4) }),
+                orm: Some(DecodedImage { width: 4, height: 4, rgba: flat_rgba_u8([255, 90, 51, 255], 4) }),
+            }],
+            min: [0.0, 0.0, 0.0],
+            max: [1.0, 1.0, 0.0],
+        };
+
+        let mut table = MaterialTable::new();
+        assert!(!table.has_uv0_maps());
+        assert!(!table.has_alpha_mask());
+
+        let mut lib = Uv0HeroLibrary::new("hero-test/");
+        lib.insert_mesh("bench_a", make_mesh(AlphaMode::Opaque, "steel"), false, &mut table);
+        lib.insert_mesh("bench_b", make_mesh(AlphaMode::Opaque, "steel"), false, &mut table);
+        lib.insert_mesh("globe", make_mesh(AlphaMode::Blend, "frosted_glass"), false, &mut table);
+        assert!(table.has_uv0_maps());
+        assert!(!table.has_alpha_mask());
+        assert_eq!(lib.len(), 3);
+        assert_eq!(lib.texture_layer_count(), 1, "identical 512px PBR maps deduplicate to 1 layer");
+
+        lib.bind_texture_layers(&mut table, 25);
+        lib.bind_texture_layers(&mut table, 25); // idempotent
+        let bench_mat = lib.get("bench_a").unwrap().materials[0] as usize;
+        let globe_mat = lib.get("globe").unwrap().materials[0] as usize;
+        assert_eq!(table.gpu[bench_mat].layer, 25);
+        assert_eq!(table.gpu[globe_mat].layer, 25);
+        assert_ne!(table.gpu[globe_mat].flags & (F_UV0_MAPS | F_BLEND | F_GLASS), 0);
+
+        let mut scene = crate::scene::Scene {
+            vertices: Vec::new(),
+            indices: Vec::new(),
+            objects: Vec::new(),
+            stats: Default::default(),
+            world_min: [0.0; 3],
+            world_max: [0.0; 3],
+        };
+        let mut stats = Uv0HeroStats::default();
+        assert!(lib.append_instance(&mut scene, &table, "bench_a", Uv0HeroPlacement::new([10.0, 2.0, -5.0], 0.0).with_kind(ObjectKind::Model), &mut stats));
+        assert!(lib.append_instance(&mut scene, &table, "globe", Uv0HeroPlacement::new([12.0, 2.0, -5.0], 1.57).with_kind(ObjectKind::LandmarkNoShadow), &mut stats));
+        assert!(!lib.append_instance(&mut scene, &table, "missing", Uv0HeroPlacement::new([0.0; 3], 0.0), &mut stats));
+        assert_eq!(stats.instances, 2);
+        assert_eq!(stats.triangles, 2);
+        assert_eq!(scene.objects[0].kind, ObjectKind::Model as u32);
+        assert_eq!(scene.objects[1].kind, (ObjectKind::LandmarkNoShadow as u32) | BLEND_BIT);
+        assert_eq!(scene.vertices[0].color, pack_uv0_f16([0.25, 0.75]));
     }
 }

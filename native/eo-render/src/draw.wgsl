@@ -264,8 +264,8 @@ fn vs(
         out.ft = unpack2x16float(pack4x8unorm(color));
     }
 // sf:UV0_MAPS+
-    // (`--supermarket`, `--park-aaa-assets`) a hand-built model's UV0-mapped material: the colour bytes are its UV0, the tint white.
-    if ((kind == 4u || kind == 9u) && (materials[out.material].flags & F_UV0_MAPS) != 0u) {
+    // (`--uv0-maps`, `--supermarket`, `--park-aaa-assets`) a hand-built model's or landmark hero's UV0-mapped material: the colour bytes are its UV0, the tint white.
+    if ((kind == 4u || kind == 9u || kind == 10u) && (materials[out.material].flags & F_UV0_MAPS) != 0u) {
         out.ft = unpack2x16float(pack4x8unorm(color));
         out.color = vec3<f32>(1.0);
         out.aux.x = 255.0;
@@ -2738,6 +2738,9 @@ fn shade(in: VOut) -> vec4<f32> {
             s.n = normalize(n + vec3<f32>(scan.tn.x, 0., scan.tn.y) * ST_ASPHALT_NORMAL);
             s.metal = 0.;
             s.env = ENV_ASPHALT;
+            if (CC0_WORLD_DECALS) {
+                cc0_world_decals(&s, in.world, n, dpx, dpy);
+            }
             if (LM_GG_SURFACES) {
                 // An exposed, drained epoxy-asphalt course. Its thin film coats
                 // the scanned aggregate. Viewing angle changes Fresnel in the
@@ -2763,6 +2766,9 @@ fn shade(in: VOut) -> vec4<f32> {
             // Caltrans identifies the wearing course on both western decks as
             // polyester concrete. Only the exposed road receives rainfall.
             bridge_polyester_concrete(&s, in.world.xz, dpx.xz, dpy.xz, n);
+            if (CC0_WORLD_DECALS) {
+                cc0_world_decals(&s, in.world, n, dpx, dpy);
+            }
             let c = dot(in.world.xz - LM_BAY_ORIGIN, LM_BAY_AXIS);
             if (in.world.y > lm_bay_deck_top(c) - 0.5 * LM_BAY_DECK[6]) {
                 sky_wet_street(&s, in.world, n, -1., false);
@@ -4073,6 +4079,10 @@ fn shade(in: VOut) -> vec4<f32> {
             }
         }
 
+        if (CC0_WORLD_DECALS && (lm_kind == 9u || lm_kind == 10u) && (m.flags & (F_GLASS | F_BLEND)) == 0u) {
+            cc0_world_decals(&s, in.world, n, dpx, dpy);
+        }
+
         // Lighting, shadows and fog: the JS game's light rig (look_light.wgsl).
         var st_unified = false;
 // sf:STATION+
@@ -4090,6 +4100,9 @@ fn shade(in: VOut) -> vec4<f32> {
                 esc_step_finish(&st_s, in.world, st_s.n, dpx, dpy);
             }
 // sf:STATION+
+            if (CC0_WORLD_DECALS && !st_is_esc && st_s.alpha > 0.95 && (m.flags & F_GLASS) == 0u) {
+                cc0_world_decals(&st_s, in.world, n, dpx, dpy);
+            }
             if (!iv_enabled()) {
                 return st_baked_light(st_s, m, v, n, in.world, in.color, dpx, dpy, st_scuff, st_is_esc, st_has_tex); // legacy `--no-interior-volumes` kill-switch
             }

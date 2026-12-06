@@ -21,6 +21,55 @@ static PLAY_STREET_DEFAULTS: AtomicBool = AtomicBool::new(false);
 static PLAY_ROAD_WEAR: AtomicBool = AtomicBool::new(false);
 static PLAY_PAVEMENT_AGE: AtomicBool = AtomicBool::new(false);
 
+/// Clean collector for Phase 3 `F_UV0_MAPS` hero GLB libraries (`station_modular`,
+/// `ggb_heroes`, `city_heroes`) so each module registers into the shared kit texture array
+/// and `World::hero_uv0_layer_count` without manually tracking layer offsets.
+#[derive(Default)]
+pub struct HeroUv0Registry {
+    libs: Vec<(eo_render::authored::Uv0HeroLibrary, usize)>,
+    total_layers: usize,
+}
+
+#[allow(dead_code)]
+impl HeroUv0Registry {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Register a loaded hero library; returns its index inside this registry.
+    pub fn register(&mut self, lib: eo_render::authored::Uv0HeroLibrary) -> usize {
+        let off = self.total_layers;
+        self.total_layers += lib.texture_layer_count();
+        let idx = self.libs.len();
+        self.libs.push((lib, off));
+        idx
+    }
+
+    pub fn layer_count(&self) -> u32 {
+        self.total_layers as u32
+    }
+
+    pub fn get(&self, idx: usize) -> Option<&eo_render::authored::Uv0HeroLibrary> {
+        self.libs.get(idx).map(|(lib, _)| lib)
+    }
+
+    /// Rebase every registered library's `F_UV0_MAPS` materials onto `first_layer`.
+    pub fn bind_all(&self, materials: &mut eo_render::authored::MaterialTable, first_layer: usize) {
+        for (lib, off) in &self.libs {
+            lib.bind_texture_layers(materials, first_layer + *off);
+        }
+    }
+
+    /// Take all deduplicated 512x512 texture maps in registration order for `KitUpload::build`.
+    pub fn take_all_maps(&mut self) -> Vec<eo_assets::kit::BakedMaps> {
+        let mut out = Vec::with_capacity(self.total_layers);
+        for (lib, _) in &mut self.libs {
+            out.extend(lib.take_texture_maps());
+        }
+        out
+    }
+}
+
 /// Enable the street PBR & round-2 street detail passes by default in interactive
 /// play (`--play`), while still letting every `--no-<feature>` switch turn any off.
 pub fn set_play_street_defaults(on: bool) {
@@ -488,11 +537,18 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     // (`--supermarket`, `--interior-pbr`) the market's materials and lights, and its interior shading: with
     // the market loaded (its interior only with the option on); off, compiled out (the frame as before).
     // (`--park-aaa-assets`) Golden Gate Park UV0-mapped textured hero/CC0 GLB assets + alpha-cutout foliage.
+    // (`--uv0-maps` / `--no-uv0-maps`) Path B runtime auto-enable: whenever any `F_UV0_MAPS` material is
+    // registered in `MaterialTable` (Embarcadero modular props, GGB & city heroes, Bay Market, park heroes),
+    // enable `ShaderFeatures::uv0_maps = true` unless `--no-uv0-maps` is passed.
     // (`--subway-art`) the station's baked light, with the station's art in the scene.
+    let allow_uv0 = crate::uv0_maps_enabled();
+    let auto_uv0_maps = allow_uv0 && set.materials.has_uv0_maps();
+    let auto_alpha_mask = allow_uv0 && set.materials.has_alpha_mask();
     let features = eo_render::look::ShaderFeatures {
         supermarket: world.supermarket.is_some(),
         station: world.station_objects.is_some(),
-        park_aaa: world.park_aaa_layer_count > 0,
+        park_aaa: world.park_aaa_layer_count > 0 || auto_alpha_mask,
+        uv0_maps: auto_uv0_maps,
         interior_pbr: world.supermarket.is_some() && args.look.interior_pbr,
         interior_volumes: args.look.interior_volumes,
         ..features
@@ -570,6 +626,7 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     eo_render::people_hero::set_hero_features(hero);
     features.npc_hero = hero.any_enabled();
     features.portrait_dof = hero.portrait_dof;
+    eo_render::cc0_decals::set_world_decals_enabled(crate::world_decals_enabled());
     eo_render::look::set_shader_features(features);
     let mut r = Renderer::from_init_with_park_surfaces(
         ctx,
@@ -584,11 +641,12 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
             hlod_enter_m: set.hlod_enter_m,
             hlod_exit_m: set.hlod_exit_m,
             // the kit's bake, the shore rock, (`--supermarket`) the market's UV0 maps,
-            // (`--park-aaa-assets`) park hero/CC0 UV0 maps, then the house's maps (main.rs `load_world`)
+            // (`--park-aaa-assets`) park hero/CC0 UV0 maps, Phase 3 hero UV0 maps, then the house's maps (main.rs `load_world`)
             kit_layers: set.materials.layers.len() as u32
                 + u32::from(set.materials.by_name(eo_render::seabed::rock_maps::NAME).is_some())
                 + world.supermarket_layer_count
                 + world.park_aaa_layer_count
+                + world.hero_uv0_layer_count
                 + world.house_layer_count,
             kit_res: eo_assets::kit::HIGH_RES as u32,
             color_format: format,
@@ -607,11 +665,12 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     if streetscape_look && street.vertex_capacity > 0 {
         r.bytes.vertex += r.attach_street_semantics(ctx, street);
     }
-    // the house's first layer in the texture array: after the kit's bake, shore rock, market, and park AAA maps (main.rs `load_world`).
+    // the house's first layer in the texture array: after the kit's bake, shore rock, market, park AAA, and Phase 3 hero maps (main.rs `load_world`).
     let house_first_layer = set.materials.layers.len()
         + usize::from(set.materials.by_name(eo_render::seabed::rock_maps::NAME).is_some())
         + world.supermarket_layer_count as usize
-        + world.park_aaa_layer_count as usize;
+        + world.park_aaa_layer_count as usize
+        + world.hero_uv0_layer_count as usize;
     r.look.kitchen_frame = world.house.as_ref().map(|house| house.kitchen_frame()).unwrap_or_default();
     r.look.fitted_finish = world.house.as_ref().map(|house| house.fitted_finish()).unwrap_or_default();
     r.look.oak_finish = world.house.as_ref().map(|house| house.oak_finish()).unwrap_or_default();
@@ -1124,8 +1183,13 @@ pub struct ModelRuntime {
     /// the kit map layers' mean colours (what the CC0 scans are scaled to).
     kit_means: Option<Vec<[f32; 3]>>,
     cc0_cache: Option<std::path::PathBuf>,
+    /// Tiles covered by `StreetSet` (those tiles pack world decals inside `cc0_decals::place`);
+    /// world-decal-only tiles (e.g. over-water bridge main spans) stream via `world_decal_slots`.
+    street_tile_keys: std::collections::HashSet<(i32, i32)>,
+    world_decal_slots: [Option<(i32, i32)>; eo_render::cc0::SLOTS as usize],
 }
 
+const TAG_WORLD_DECALS: u64 = 1 << 56;
 const TAG_TEXTURES: u64 = 1 << 60;
 const TAG_MODEL: u64 = 1 << 61;
 /// (`--shop-light`) The shop windows' lights are placed on this many worker
@@ -1266,6 +1330,11 @@ impl ModelRuntime {
         if let (Some(k), Some(n)) = (kit.as_mut(), bases.kit_near) {
             k.split_near(n.0, n.1, n.2);
         }
+        let street_tile_keys: std::collections::HashSet<(i32, i32)> = world
+            .street
+            .as_ref()
+            .map(|s| s.tiles.iter().map(|t| t.key).collect())
+            .unwrap_or_default();
         let street = world.street.as_ref().map(|s| eo_render::street::StreetRuntime::start(s.clone(), bases.street, Default::default(), 2, camera));
         // the grade-separated roads' arena (reserved only for a non-empty `--structures` world): the static levels, then the near packs.
         let sa = bases.structures;
@@ -1312,6 +1381,8 @@ impl ModelRuntime {
             cc0: None,
             kit_means: None,
             cc0_cache: cache_dir(args),
+            street_tile_keys,
+            world_decal_slots: [None; eo_render::cc0::SLOTS as usize],
         }
     }
 
@@ -1504,6 +1575,12 @@ impl ModelRuntime {
             let _s = hitch::span(hitch::Phase::StreetUpdate); // hitch
             s.update(renderer, &ctx.queue, &mut self.uploads, cam);
         }
+        if renderer.cc0.attached()
+            && eo_render::cc0_decals::world_decals_enabled()
+            && eo_render::cc0_decals::world_decal_count() > 0
+        {
+            self.update_world_decal_tiles(cam);
+        }
         if let Some(s) = &mut self.structures {
             let _s = hitch::span(hitch::Phase::StreetUpdate); // the grade-separated roads' near packs, in the street's span
             s.update(renderer, &ctx.queue, &mut self.uploads, cam);
@@ -1628,6 +1705,64 @@ impl ModelRuntime {
         self.stats.max_pump_ms = self.stats.max_pump_ms.max(ms);
         self.stats.max_pump_bytes = self.stats.max_pump_bytes.max(bytes);
         Ok(PumpFrame { bytes })
+    }
+
+    /// Stream world-decal-only tiles (e.g. Golden Gate Bridge & Bay Bridge main spans over water,
+    /// where `StreetSet` has no street spans) into the shared `cc0_grid` / `cc0_decals` buffers.
+    fn update_world_decal_tiles(&mut self, cam: Vec3) {
+        let tile = eo_street::STREET_TILE_M as f32;
+        let cx = (cam.x / tile).floor() as i32;
+        let cz = (cam.z / tile).floor() as i32;
+        // Release local slot tracking once a world-decal-only tile moves > 3 tiles away so
+        // returning to it later cleanly re-uploads if a street tile reused that toroidal slot.
+        for slot in &mut self.world_decal_slots {
+            if let Some(k) = *slot
+                && (k.0 - cx).abs().max((k.1 - cz).abs()) > 3
+            {
+                *slot = None;
+            }
+        }
+        for dz in -2..=2 {
+            for dx in -2..=2 {
+                let key = (cx + dx, cz + dz);
+                if self.street_tile_keys.contains(&key) || !eo_render::cc0_decals::has_world_decals_in_tile(key) {
+                    continue;
+                }
+                let slot = eo_render::cc0::slot_of(key) as usize;
+                if self.world_decal_slots[slot] == Some(key) {
+                    continue;
+                }
+                let Some(d) = eo_render::cc0_decals::pack_world_only(key) else { continue };
+                let s = slot as u32;
+                let mut bulk = vec![
+                    Write {
+                        target: Target::Cc0Decals,
+                        offset: eo_render::cc0::decals_offset(s),
+                        data: Data::Bytes(bytemuck::cast_slice(&d.records).to_vec()),
+                    },
+                    Write {
+                        target: Target::Cc0Grid,
+                        offset: eo_render::cc0::cells_offset(s),
+                        data: Data::Bytes(bytemuck::cast_slice(&d.cells).to_vec()),
+                    },
+                ];
+                if eo_render::cc0::LIFE_CELLS.load(Ordering::Relaxed) {
+                    let empty_life = vec![[0xffff_ffffu32; 4]; eo_render::cc0_decals::CELLS * eo_render::cc0_decals::CELLS];
+                    bulk.push(Write {
+                        target: Target::Cc0Grid,
+                        offset: eo_render::cc0::life_cells_offset(s),
+                        data: Data::Bytes(bytemuck::cast_slice(&empty_life).to_vec()),
+                    });
+                }
+                let finish = vec![Write {
+                    target: Target::Cc0Grid,
+                    offset: eo_render::cc0::header_offset(s),
+                    data: Data::Words(eo_render::cc0::header(key, d.count as u32).to_vec()),
+                }];
+                self.uploads.push(Job::new(TAG_WORLD_DECALS | slot as u64, bulk, finish));
+                self.world_decal_slots[slot] = Some(key);
+            }
+        }
     }
 
     /// Models and kit maps resident.
