@@ -1591,8 +1591,8 @@ fn sky_surface_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f
 // sf:INTERIOR_VOLUMES+
     if (!lake && iv_fl_hi) {
         // Soft vertical glossy lobe blur on honed station granite & marble floors so reflected
-        // gallery posters, piers, glass rails, and bright hall stretch naturally like real stone.
-        let lobe_y = clamp(max(rough * rough * 0.14, 0.0045), 0.0045, 0.032);
+        // gallery posters, piers, glass rails, and bright hall stretch naturally without louver striping.
+        let lobe_y = clamp(max(rough * rough * 0.18, 0.0065), 0.0065, 0.038);
         let b1 = vec2<f32>(0.0, lobe_y * 0.5);
         let b2 = vec2<f32>(0.0, lobe_y);
         c = c * 0.36
@@ -1727,8 +1727,9 @@ fn sky_ssr_cine(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec
     // the film's lobe along the frame's vertical (alpha, as a share of the frame's height)
     var along = mix(rough * rough, mix(SKY_CINE_STREAK_ALONG, SKY_CINE_PUDDLE_ALPHA, sky_streak_pud), sky_streak_w);
     if (iv_fl_hi) {
-        // Honed station granite & marble vertical anisotropic glossy lobe streaking for soft poster/pier/hall slides.
-        along = max(along * 1.30, 0.032);
+        // Satin-honed station granite & marble vertical anisotropic glossy lobe: blends 36 mm
+        // overhead ceiling louvers into a smooth sheen while keeping vivid poster slides distinct.
+        along = max(rough * rough * 1.55, 0.052);
     }
     let spread = along / max(skyu.cluster.z, 0.1);
     var c = vec3<f32>(0.0);
@@ -1752,12 +1753,12 @@ fn sky_ssr_cine(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec
     let cap = SKY_CINE_SSR_CAP / max(look.key.w, 0.1);
     c = c * min(1.0, cap / max(lk_luma(c), 1e-4));
     if (iv_fl_hi) {
-        // Keep vivid posters & marble reflections 1:1 linear while gently rolling off >2.2x
-        // overhead louver glare so SSR complements analytic tube specular without double-burn.
-        let knee = 2.2 / max(look.key.w, 0.1);
+        // Keep vivid posters & marble reflections 1:1 linear while softly rolling off >1.85x
+        // overhead louver glare so bright ceiling sheen reads satin without overpowering slides.
+        let knee = 1.85 / max(look.key.w, 0.1);
         let cl = lk_luma(c);
         if (cl > knee) {
-            c = c * ((knee + 0.55 * (cl - knee) / (1.0 + (cl - knee) / knee)) / max(cl, 1e-4));
+            c = c * ((knee + 0.48 * (cl - knee) / (1.0 + (cl - knee) / knee)) / max(cl, 1e-4));
         }
     }
     let edge = smoothstep(0.0, 0.05, min(min(q.x, 1.0 - q.x), min(q.y, 1.0 - q.y)));
@@ -2730,10 +2731,10 @@ fn sky_sr_ssr(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec4<
         a_across = mix(a_across, a_along, sky_wr_iso * (1.0 - sky_streak_pud)); // (`--wet-relief`) a walk's film is isotropic
     }
     if (iv_fl_hi) {
-        // Honed station granite & marble vertical anisotropic glossy lobe streaking: keeps crisp
-        // horizontal separation between vivid posters/piers/glass while casting soft vertical slides.
-        a_along = max(rough * rough * 1.30, 0.032);
-        a_across = clamp(rough * rough * 0.80, 0.014, 0.082);
+        // Satin-honed station granite & marble vertical anisotropic glossy lobe: blends 36 mm
+        // overhead parabolic louvers into a smooth sheen while keeping poster floor slides silky.
+        a_along = max(rough * rough * 1.55, 0.052);
+        a_across = clamp(rough * rough * 0.95, 0.026, 0.115);
     }
     let cw = select(1.0, max(dot(n, v), 0.02), ground);
     // pixels a radian at the frame's centre
@@ -2851,12 +2852,12 @@ fn sky_sr_ssr(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec4<
     }
     var c = (hit_c * hit_w + sky_c * sky_w * (1.0 - hit_w)) / w;
     if (iv_fl_hi) {
-        // Keep vivid posters & marble reflections 1:1 linear while gently rolling off >2.2x
-        // overhead louver glare so SSR complements analytic tube specular without double-burn.
-        let knee = 2.2 / max(look.key.w, 0.1);
+        // Keep vivid posters & marble reflections 1:1 linear while softly rolling off >1.85x
+        // overhead louver glare so bright ceiling sheen reads satin without overpowering slides.
+        let knee = 1.85 / max(look.key.w, 0.1);
         let cl = lk_luma(c);
         if (cl > knee) {
-            c = c * ((knee + 0.55 * (cl - knee) / (1.0 + (cl - knee) / knee)) / max(cl, 1e-4));
+            c = c * ((knee + 0.48 * (cl - knee) / (1.0 + (cl - knee) / knee)) / max(cl, 1e-4));
         }
     }
 // sf:UNIFIED_REFLECT-
