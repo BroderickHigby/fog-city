@@ -240,13 +240,13 @@ fn pr_leaf_pbr(in: PrOut, front: bool) -> vec4<f32> {
     let fp_shell = smoothstep(0.35, 0.95, tone);
     let fp_back = pow(clamp(dot(-v, fp_l), 0.0, 1.0), 3.0);
     let fp_wrap = clamp((dot(-sn, fp_l) + 0.36) / 1.36, 0.0, 1.0);
-    let fp_sss = look.key.xyz * (t * vec3<f32>(1.14, 1.20, 0.44)) * ((fp_back * 0.68 + fp_wrap * 0.24) * sh * fp_cloud * (0.28 + 0.72 * fp_shell) / LK_PI);
+    let fp_sss = look.key.xyz * (t * vec3<f32>(1.06, 1.08, 0.50)) * ((fp_back * 0.36 + fp_wrap * 0.14) * sh * fp_cloud * (0.28 + 0.72 * fp_shell) / LK_PI);
     let fp_down = smoothstep(0.2, -0.8, sn.y);
     let fp_gnd_sun = look.key.xyz * max(fp_l.y, 0.0) * fp_cloud * vec3<f32>(0.24, 0.27, 0.16);
     let fp_gnd = (look.hemi_ground.xyz * 0.85 + fp_gnd_sun) * s.albedo * (0.44 * fp_down * fp_day / LK_PI);
     let fp_deep = mix(1.0, 0.36, smoothstep(0.32, 0.92, s.ao));
     let fp_env = look.hemi_sky.xyz * 0.42 + look.hemi_ground.xyz * 0.34 + look.ambient.xyz * 0.62 + look.key.xyz * max(fp_l.y, 0.0) * fp_cloud * 0.14;
-    let fp_mb = fp_env * (s.albedo * vec3<f32>(0.84, 1.08, 0.42)) * (0.26 * fp_deep * fp_day / LK_PI);
+    let fp_mb = fp_env * (s.albedo * vec3<f32>(0.88, 1.02, 0.50)) * (0.22 * fp_deep * fp_day / LK_PI);
     let fp_up = smoothstep(-0.15, 0.65, sn.y);
     let fp_fres = 0.035 + 0.965 * pow(1.0 - clamp(dot(sn, v), 0.0, 1.0), 5.0);
     let fp_sky_c = (look.hemi_sky.xyz * 0.72 + look.ambient.xyz * 0.38) * vec3<f32>(0.88, 0.95, 1.08);
