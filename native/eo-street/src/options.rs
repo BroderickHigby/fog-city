@@ -198,6 +198,15 @@ pub struct StreetOptions {
     /// overlap-free lot/frontage corridor clipping. Off by default so turning
     /// it off restores exact previous mesh output byte-for-byte.
     pub sidewalk_blend: bool,
+    /// (`--driveway-cuts` / `--no-driveway-cuts`) Real 3D depressed driveway,
+    /// drive-through, and surface parking-lot curb cuts with flared wings and
+    /// red-curb tips fed into `eo-streetscape`. Off by default.
+    pub driveway_cuts: bool,
+    /// (`--real-paving` / `--no-real-paving`) Planet-ready 3-tier street,
+    /// sidewalk, plaza, and curb paving material resolution (OSM tags ->
+    /// cited regional overlay -> `Rulebook` palette + per-block slab variation).
+    /// Off by default.
+    pub real_paving: bool,
 }
 
 /// `--market-brick` for every street world this process builds (as `set_tapers`).
@@ -231,6 +240,28 @@ pub fn set_sidewalk_blend(on: bool) {
 
 pub fn sidewalk_blend() -> bool {
     SIDEWALK_BLEND.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `--driveway-cuts` / `--no-driveway-cuts` for every street world this process builds (default: false).
+static DRIVEWAY_CUTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_driveway_cuts(on: bool) {
+    DRIVEWAY_CUTS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn driveway_cuts() -> bool {
+    DRIVEWAY_CUTS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `--real-paving` / `--no-real-paving` for every street world this process builds (default: false).
+static REAL_PAVING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_real_paving(on: bool) {
+    REAL_PAVING.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn real_paving() -> bool {
+    REAL_PAVING.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// `--survey-parking` for every street world this process builds (as `set_tapers`).
@@ -353,8 +384,22 @@ impl StreetOptions {
                 _ => {}
             }
         }
-        // Honor explicit CLI kill switches `--streetscape` / `--no-streetscape`
-        // and `--sidewalk-blend` / `--no-sidewalk-blend` (last flag wins).
+        if let Ok(v) = std::env::var("EO_DRIVEWAY_CUTS") {
+            match v.trim().to_ascii_lowercase().as_str() {
+                "1" | "true" | "on" | "yes" => options.driveway_cuts = true,
+                "0" | "false" | "off" | "no" => options.driveway_cuts = false,
+                _ => {}
+            }
+        }
+        if let Ok(v) = std::env::var("EO_REAL_PAVING") {
+            match v.trim().to_ascii_lowercase().as_str() {
+                "1" | "true" | "on" | "yes" => options.real_paving = true,
+                "0" | "false" | "off" | "no" => options.real_paving = false,
+                _ => {}
+            }
+        }
+        // Honor explicit CLI kill switches `--streetscape`, `--sidewalk-blend`,
+        // `--driveway-cuts`, and `--real-paving` (and their `--no-*` counterparts; last flag wins).
         for arg in std::env::args_os() {
             if arg == "--streetscape" {
                 options.streetscape = true;
@@ -364,6 +409,14 @@ impl StreetOptions {
                 options.sidewalk_blend = true;
             } else if arg == "--no-sidewalk-blend" {
                 options.sidewalk_blend = false;
+            } else if arg == "--driveway-cuts" {
+                options.driveway_cuts = true;
+            } else if arg == "--no-driveway-cuts" {
+                options.driveway_cuts = false;
+            } else if arg == "--real-paving" {
+                options.real_paving = true;
+            } else if arg == "--no-real-paving" {
+                options.real_paving = false;
             }
         }
         Ok(options)
@@ -499,6 +552,8 @@ impl StreetOptions {
             streetscape: streetscape(),
             market_brick: market_brick(),
             sidewalk_blend: sidewalk_blend(),
+            driveway_cuts: driveway_cuts(),
+            real_paving: real_paving(),
         })
     }
 
@@ -537,6 +592,8 @@ impl StreetOptions {
             (self.kerb_stalls, "kerb-stalls-v1"),
             (self.streetscape, "streetscape-v1"),
             (self.sidewalk_blend, "sidewalk-blend-v1"),
+            (self.driveway_cuts, "driveway-cuts-v1"),
+            (self.real_paving, "real-paving-v1"),
         ] {
             if on {
                 tag.push_str(if tag.is_empty() { "street:" } else { ":" });

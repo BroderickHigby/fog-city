@@ -20,10 +20,97 @@ use eo_streetscape::geom2d::{P2, point_in_polygon, project_point_to_polyline};
 use eo_streetscape::heights::ElevationSampler;
 use eo_streetscape::ingest::{GlobalFrame, ParkingSideHint, SourceNetwork, SourceOneway, SourceWay};
 use eo_streetscape::mesh::{StreetscapeLod, StreetscapeTileMesh};
+use eo_streetscape::paving_material::{
+    CurbMaterial, PavingMaterial, ResolutionTier, ResolvedPaving, apply_to_semantics,
+    unpack_material_id, with_block_variation,
+};
 use eo_streetscape::structures_handoff::StructuresHandoff;
 use eo_streetscape::{StreetscapeWorld, SurfaceKind, VertexSemantics, sem_flags, stable_id};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
+
+/// Resolve the nearest ground corridor's `ResolvedPaving` for an urban storefront apron
+/// behind a sidewalk ring so special paving (e.g. Market St brick) flows cleanly to storefronts.
+fn resolve_urban_frontage_paving(sw: &StreetscapeWorld, pt: P2, seed: u64) -> Option<ResolvedPaving> {
+    let plan = sw.paving_plan.as_ref()?;
+    let mut best: Option<(f64, usize)> = None;
+    for (ci, tc) in sw.junctions.trimmed_corridors.iter().enumerate() {
+        if tc.level_id != 0 {
+            continue;
+        }
+        let mut d = f64::INFINITY;
+        for edge in [&tc.left_kerb_edge, &tc.right_kerb_edge] {
+            for seg in edge.windows(2) {
+                d = d.min(eo_streetscape::geom2d::project_point_to_segment(pt, seg[0], seg[1]).2);
+            }
+        }
+        if !d.is_finite() {
+            continue;
+        }
+        let Some(&rp) = plan.corridors.get(ci) else { continue };
+        let bonus = if d <= 8.0
+            && (rp.sidewalk_tier != ResolutionTier::RulebookDefault
+                || rp.curb_tier != ResolutionTier::RulebookDefault)
+        {
+            0.8
+        } else {
+            0.0
+        };
+        let score = d - bonus;
+        if best.is_none_or(|b| score < b.0 - 1e-4) {
+            best = Some((score, ci));
+        }
+    }
+    best.and_then(|(_, ci)| {
+        let rp = *plan.corridors.get(ci)?;
+        let face_id = seed ^ sw.network.corridors[ci].id.rotate_left(17);
+        Some(with_block_variation(rp, face_id))
+    })
+}
+
+/// Choose material-accurate base vertex RGBA for `--real-paving` and driveway aprons so
+/// Far/Coarse LODs and non-streetscape-look passes match Near `--real-paving` shading.
+fn real_paving_vertex_rgba(
+    mat: &crate::material::StreetMaterial,
+    sem: VertexSemantics,
+    fallback: u32,
+) -> u32 {
+    let is_red = (sem.flags & sem_flags::RED_CURB) != 0;
+    if sem.surface_kind == SurfaceKind::DrivewayApron as u8 {
+        return crate::mesh::rgba([176, 173, 166]);
+    }
+    let Some((paving, curb)) = unpack_material_id(sem.material_id) else {
+        return fallback;
+    };
+    if sem.surface_kind == SurfaceKind::CurbFace as u8 || sem.surface_kind == SurfaceKind::CurbTop as u8 {
+        if is_red {
+            return fallback;
+        }
+        return match curb {
+            CurbMaterial::GraniteCurb => crate::mesh::rgba([164, 166, 170]),
+            CurbMaterial::FlushCurb => crate::mesh::rgba([184, 182, 178]),
+            CurbMaterial::ConcreteCurb => fallback,
+        };
+    }
+    if sem.surface_kind == SurfaceKind::BikeLane as u8
+        || sem.surface_kind == SurfaceKind::Marking as u8
+        || sem.surface_kind == SurfaceKind::Verge as u8
+        || sem.surface_kind == SurfaceKind::Grass as u8
+    {
+        return fallback;
+    }
+    match paving {
+        PavingMaterial::BrickHerringbone | PavingMaterial::BrickRunningBond => {
+            crate::mesh::rgba(mat.tint("plazaBrick"))
+        }
+        PavingMaterial::GraniteSett | PavingMaterial::Cobblestone => {
+            crate::mesh::rgba([142, 145, 148])
+        }
+        PavingMaterial::ConcretePavers => crate::mesh::rgba([184, 182, 178]),
+        PavingMaterial::Gravel | PavingMaterial::Compacted => crate::mesh::rgba([156, 146, 130]),
+        _ => fallback,
+    }
+}
 
 /// Exact `eo-streetscape` ground road lift (`3 * curb_height + gutter_depth`, read from the
 /// active `Rulebook`) so `curb_top_y` aligns with `eo-street`'s `footway_lift` and A6 bridge
@@ -682,6 +769,11 @@ impl StreetWorld {
                 return;
             }
             let base = mesh.positions.len() as u32;
+            let apron_paving = if is_urban && self.o.real_paving {
+                resolve_urban_frontage_paving(sw, [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5], seed as u64)
+            } else {
+                None
+            };
             for pt in &clipped {
                 let out_d = ((pt[0] - a[0]) * out_n[0] + (pt[2] - a[1]) * out_n[1]).max(0.0);
                 let g_dist = if out_skind == SurfaceKind::Sidewalk {
@@ -689,7 +781,7 @@ impl StreetWorld {
                 } else {
                     -1.0
                 };
-                let sem = VertexSemantics {
+                let mut sem = VertexSemantics {
                     surface_kind: out_skind as u8,
                     material_id: out_skind as u8,
                     lane_id: 0,
@@ -700,9 +792,17 @@ impl StreetWorld {
                     wear_seed: seed,
                     flags: if out_skind == SurfaceKind::Sidewalk { sem_flags::NO_PARK_ZONE } else { 0 },
                 };
+                if let Some(rp) = apron_paving {
+                    apply_to_semantics(&mut sem, SurfaceKind::Sidewalk, rp);
+                }
+                let v_rgba = if is_urban {
+                    real_paving_vertex_rgba(mat, sem, out_rgba)
+                } else {
+                    out_rgba
+                };
                 mesh.positions.push([pt[0] as f32, pt[1] as f32, pt[2] as f32]);
                 mesh.normals.push(n);
-                mesh.colors.push(out_rgba);
+                mesh.colors.push(v_rgba);
                 mesh.kerb.push(g_dist);
                 mesh.semantics.push(sem);
             }
@@ -1592,10 +1692,19 @@ impl StreetWorld {
                         continue;
                     }
                     let base = mesh.positions.len() as u32;
+                    let apron_paving = if self.o.real_paving {
+                        resolve_urban_frontage_paving(
+                            sw,
+                            [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5],
+                            seed as u64,
+                        )
+                    } else {
+                        None
+                    };
                     for pt in &clipped {
                         let out_d = ((pt[0] - a[0]) * ei.out_n[0] + (pt[2] - a[1]) * ei.out_n[1]).max(0.0);
                         let g_dist = (2.4 + out_d).min(6.0) as f32;
-                        let sem = VertexSemantics {
+                        let mut sem = VertexSemantics {
                             surface_kind: SurfaceKind::Sidewalk as u8,
                             material_id: SurfaceKind::Sidewalk as u8,
                             lane_id: 0,
@@ -1606,9 +1715,13 @@ impl StreetWorld {
                             wear_seed: seed,
                             flags: sem_flags::NO_PARK_ZONE,
                         };
+                        if let Some(rp) = apron_paving {
+                            apply_to_semantics(&mut sem, SurfaceKind::Sidewalk, rp);
+                        }
+                        let v_rgba = real_paving_vertex_rgba(mat, sem, walk_rgb);
                         mesh.positions.push([pt[0] as f32, pt[1] as f32, pt[2] as f32]);
                         mesh.normals.push(nrm);
-                        mesh.colors.push(walk_rgb);
+                        mesh.colors.push(v_rgba);
                         mesh.kerb.push(g_dist);
                         mesh.semantics.push(sem);
                     }
@@ -2989,8 +3102,27 @@ impl StreetWorld {
                 }
             }
         }
+        if self.o.driveway_cuts {
+            if let Ok(access) = crate::driveway_cuts::extract_tile_access_default(self, key, halo) {
+                net.driveways.extend(access.driveways);
+                net.lots.extend(access.lots);
+            }
+        }
         let sampler = StreetWorldSampler::for_tile(self, key);
-        StreetscapeWorld::build(&net, &sampler).ok()
+        if self.o.real_paving {
+            let rb = eo_data::standards::Rulebook::bundled("us-ca-sf").ok()?;
+            let overlay = self
+                .streetscape_paving_overlay
+                .get_or_init(|| {
+                    crate::special_paving::build_city_overlay(&self.city, &rb)
+                        .ok()
+                        .map(Arc::new)
+                })
+                .as_deref();
+            StreetscapeWorld::build_with_options(&net, &rb, &sampler, overlay, true).ok()
+        } else {
+            StreetscapeWorld::build(&net, &sampler).ok()
+        }
     }
 
     /// Apply `--streetscape` S8-S9 post-pass to `mesh` for tile `key`:
@@ -3616,7 +3748,7 @@ impl StreetWorld {
                     positions[vi][1] = floor;
                 }
             }
-            let c = match sem.surface_kind {
+            let base_c = match sem.surface_kind {
                 x if x == SurfaceKind::Asphalt as u8
                     || x == SurfaceKind::JunctionPad as u8
                     || x == SurfaceKind::ParkingLot as u8 => asphalt_rgba,
@@ -3637,6 +3769,7 @@ impl StreetWorld {
                 x if x == SurfaceKind::BikeLane as u8 => bike_rgba,
                 _ => stm.colors[vi],
             };
+            let c = real_paving_vertex_rgba(mat, sem, base_c);
             colors.push(c);
             let k = if sem.surface_kind == SurfaceKind::CurbFace as u8 {
                 sem.uv[1].max(0.0)

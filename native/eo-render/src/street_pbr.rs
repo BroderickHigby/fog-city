@@ -1013,7 +1013,7 @@ pub fn wgsl() -> String {
     }
     // (`--real-paving` / `--no-real-paving`) compile-time shader feature toggle and canonical IDs.
     // When off (default), emits empty 1-line stubs so default/agent/prop Metal shaders pay zero IR cost.
-    let rp_on = real_paving();
+    let rp_on = real_paving() || (crate::look::shader_features().street & crate::look::REAL_PAVING != 0);
     s.push_str(&format!("const SF_REAL_PAVING: bool = {rp_on};\n"));
     for (k, v) in [
         ("RP_PACKED_BIT", RP_PACKED_BIT),
@@ -1178,6 +1178,11 @@ fn rp_paving_apply(
         }
     }
 
+    let is_laid = !rp_is_scored_concrete(pave_id) && pave_id < RP_MAT_ASPHALT_FRESH;
+    if (is_laid) {
+        blend_k = 0.96;
+    }
+
     let dist = length(frame.cam_pos.xyz - world);
     let near_k = 1.0 - smoothstep(CC0_EXTRA_FAR * 0.75, CC0_EXTRA_FAR * 1.15, dist);
     let macro_n = 0.92 + 0.16 * st_noise(world.xz / 14.0 + vseed * 9.0);
@@ -1195,12 +1200,22 @@ fn rp_paving_apply(
         alb = alb * mix(vec3<f32>(1.0), rel, near_k);
         rough = clamp(target_rough * mix(1.0, t.rough / max(lx.x, 0.05), 0.65 * near_k), 0.28, 0.98);
         ao = clamp(mix(1.0, t.ao / max(lx.y, 0.05), 0.75 * near_k), 0.35, 1.0);
-        sp_lean(s, vec2<f32>(t.n.x, -t.n.y) * (n_str * near_k * blend_k));
+        if (is_laid) {
+            (*s).n = normalize(n_geom + vec3<f32>(t.n.x, 0.0, -t.n.y) * (n_str * near_k));
+        } else {
+            sp_lean(s, vec2<f32>(t.n.x, -t.n.y) * (n_str * near_k * blend_k));
+        }
+    } else if (is_laid) {
+        (*s).n = n_geom;
     }
 
     (*s).albedo = mix((*s).albedo, alb, blend_k);
     (*s).rough = mix((*s).rough, rough, blend_k);
-    (*s).ao = (*s).ao * mix(1.0, ao, blend_k);
+    if (is_laid) {
+        (*s).ao = mix((*s).ao, ao, blend_k);
+    } else {
+        (*s).ao = (*s).ao * mix(1.0, ao, blend_k);
+    }
 
     if (rp_is_scored_concrete(pave_id)) {
         rp_block_concrete_tint(s, world.xz, vseed, fw);

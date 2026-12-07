@@ -258,6 +258,12 @@ fn inside_convex(hull: &[[f64; 2]], x: f64, z: f64, margin: f64) -> bool {
 /// The lattice neighbours a vertex shares a triangle with (the cells' diagonal runs (0,0)-(1,1)).
 const STAR: [(i64, i64); 6] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1)];
 
+/// Alpha sentinel tag placed on `ground_overlay` vertices raised flush across
+/// sidewalk-flanked urban plazas (`--sidewalk-blend`) so `eo-render` shades built-up
+/// urban plazas with 4K CC0 concrete plaza paving while leaving parks/hillsides/yards
+/// as natural terrain ground.
+pub const PLAZA_GROUND_MARK: u32 = 0xa8;
+
 /// One street tile's street ground on its lattice (`StreetWorld::overlay_grid`).
 pub struct OverlayGrid {
     /// The lattice index of the tile's first vertex.
@@ -275,6 +281,10 @@ pub struct OverlayGrid {
     /// Per vertex: an island's edge vertex, the paving's level at it (its kerb
     /// face's foot); NaN elsewhere (`street_islands`).
     pub kerb: Vec<f32>,
+    /// (`--sidewalk-blend`) Per vertex: true when raised flush as part of a sidewalk-flanked
+    /// inter-sidewalk / transit / urban plaza stitch (`w_plaza >= 0.35`, plus its snapped walk
+    /// border and one-ring facade support). False everywhere when `--sidewalk-blend` is off.
+    pub plaza_stitch: Vec<bool>,
     /// The islands traced from the paving's edge (`StreetWorld::island_outline`)
     /// this tile draws: their tops' triangles and their kerb faces (each with
     /// its outward direction).
@@ -285,7 +295,7 @@ pub struct OverlayGrid {
 impl crate::tile_cache::HeapBytes for OverlayGrid {
     fn heap_bytes(&self) -> usize {
         use crate::tile_cache::vec_bytes;
-        std::mem::size_of::<Self>() + vec_bytes(&self.pos) + vec_bytes(&self.nrm) + vec_bytes(&self.drawn) + vec_bytes(&self.kerb) + vec_bytes(&self.island_tris) + vec_bytes(&self.island_faces)
+        std::mem::size_of::<Self>() + vec_bytes(&self.pos) + vec_bytes(&self.nrm) + vec_bytes(&self.drawn) + vec_bytes(&self.kerb) + vec_bytes(&self.plaza_stitch) + vec_bytes(&self.island_tris) + vec_bytes(&self.island_faces)
     }
 }
 
@@ -1019,6 +1029,7 @@ impl StreetWorld {
         // Computed purely from the symmetric `we x we` halo (`plaza_span < ISLAND_WINDOW * 2 m`),
         // so neighboring tiles produce bit-identical elevations along shared tile borders.
         let mut stitch_y: Vec<f64> = if blend { vec![f64::NAN; ge * ge] } else { vec![] };
+        let mut plaza_stitch_g: Vec<bool> = if blend { vec![false; ge * ge] } else { vec![] };
         if blend {
             #[derive(Clone, Copy)]
             enum RayHit {
@@ -1179,6 +1190,9 @@ impl StreetWorld {
                         let y_s = (y_raw + w * delta).min(y_walk).min(road_cap);
                         if y_s > y_raw + 1e-4 {
                             stitch_y[k] = y_s;
+                            if w_plaza >= 0.35 {
+                                plaza_stitch_g[k] = true;
+                            }
                         }
                     }
                 }
@@ -1188,6 +1202,7 @@ impl StreetWorld {
             // digging down 0.49 m to `carpet_y` right across the exterior facade wall (still 5 cm
             // below the building's floor slab so ground never pokes inside doorways).
             let ext_stitch = stitch_y.clone();
+            let ext_plaza = plaza_stitch_g.clone();
             for j in 0..ge {
                 for i in 0..ge {
                     let k = j * ge + i;
@@ -1198,18 +1213,24 @@ impl StreetWorld {
                     }
                     let mut sum = 0.0_f64;
                     let mut cnt = 0usize;
+                    let mut adj_plaza = false;
                     for (di, dj) in STAR {
                         let (ni, nj) = (i as i64 + di, j as i64 + dj);
                         if ni >= 0 && nj >= 0 && ni < ge as i64 && nj < ge as i64 {
-                            let sy = ext_stitch[nj as usize * ge + ni as usize];
+                            let nk = nj as usize * ge + ni as usize;
+                            let sy = ext_stitch[nk];
                             if sy.is_finite() {
                                 sum += sy;
                                 cnt += 1;
+                                adj_plaza |= ext_plaza[nk];
                             }
                         }
                     }
                     if cnt > 0 {
                         stitch_y[k] = sum / cnt as f64 - UNDER_PAVING_M;
+                        if adj_plaza {
+                            plaza_stitch_g[k] = true;
+                        }
                     }
                 }
             }
@@ -1572,10 +1593,36 @@ impl StreetWorld {
                 }
             }
         }
+        if blend {
+            let pre_plaza = plaza_stitch_g.clone();
+            for j in 0..ge {
+                for i in 0..ge {
+                    let k = j * ge + i;
+                    if pre_plaza[k]
+                        || !stitch_y[k].is_finite()
+                        || !matches!(edge_layer[k], Some(Layer::Sidewalk | Layer::Ramp | Layer::CurbTop))
+                    {
+                        continue;
+                    }
+                    let adj_plaza = STAR.iter().any(|&(di, dj)| {
+                        let (ni, nj) = (i as i64 + di, j as i64 + dj);
+                        ni >= 0
+                            && nj >= 0
+                            && ni < ge as i64
+                            && nj < ge as i64
+                            && pre_plaza[nj as usize * ge + ni as usize]
+                    });
+                    if adj_plaza {
+                        plaza_stitch_g[k] = true;
+                    }
+                }
+            }
+        }
         // the tile's vertices: positions, normals, what is shown
         let off = R as usize;
         let mut out_pos = vec![[0.0f64; 3]; side * side];
         let mut nrm = vec![[0.0f32; 3]; side * side];
+        let mut out_plaza = vec![false; side * side];
         let mut show = vec![false; side * side];
         let mut cut = vec![false; side * side];
         let mut any = false;
@@ -1585,6 +1632,9 @@ impl StreetWorld {
                 let p = pos[g];
                 let k = j * side + i;
                 out_pos[k] = p;
+                if blend {
+                    out_plaza[k] = plaza_stitch_g[g];
+                }
                 let a = nacc[g];
                 let l = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
                 let mut n = if l > 1e-12 { [a[0] / l, a[1] / l, a[2] / l] } else { [0.0, 1.0, 0.0] };
@@ -1636,7 +1686,18 @@ impl StreetWorld {
             }
         }
         let kerb: Vec<f32> = (0..side * side).map(|k| kerb_at[(k / side + off) * ge + k % side + off] as f32).collect();
-        Some(OverlayGrid { i0, j0, side, pos: out_pos, nrm, drawn, kerb, island_tris, island_faces })
+        Some(OverlayGrid {
+            i0,
+            j0,
+            side,
+            pos: out_pos,
+            nrm,
+            drawn,
+            kerb,
+            plaza_stitch: out_plaza,
+            island_tris,
+            island_faces,
+        })
     }
 
     /// An island's outline traced from the paving's edge round its lattice
@@ -1826,18 +1887,23 @@ impl StreetWorld {
         let Some(g) = self.overlay_grid(key) else { return m };
         let side = g.side;
         let ncell = side - 1;
+        let plaza_rgba = (crate::mesh::rgba(crate::material::StreetMaterial::get().tint("sidewalk"))
+            & 0x00ff_ffff)
+            | (PLAZA_GROUND_MARK << 24);
         let mut index = vec![u32::MAX; side * side];
-        let mut vert = |m: &mut TileMesh, i: usize, j: usize| -> u32 {
+        let mut index_plaza = vec![u32::MAX; if self.o.sidewalk_blend { side * side } else { 0 }];
+        let mut vert = |m: &mut TileMesh, i: usize, j: usize, plaza: bool| -> u32 {
             let k = j * side + i;
-            if index[k] == u32::MAX {
+            let slot = if plaza { &mut index_plaza[k] } else { &mut index[k] };
+            if *slot == u32::MAX {
                 let p = g.pos[k];
                 m.positions.push([p[0] as f32, p[1] as f32, p[2] as f32]);
                 m.normals.push(g.nrm[k]);
-                m.colors.push(0);
+                m.colors.push(if plaza { plaza_rgba } else { 0 });
                 m.kerb.push(-1.0);
-                index[k] = (m.positions.len() - 1) as u32;
+                *slot = (m.positions.len() - 1) as u32;
             }
-            index[k]
+            *slot
         };
         for j in 0..ncell {
             for i in 0..ncell {
@@ -1846,7 +1912,9 @@ impl StreetWorld {
                     if !g.drawn[j * ncell + i][t] {
                         continue;
                     }
-                    let v: Vec<u32> = tri.iter().map(|&(a, b)| vert(&mut m, a, b)).collect();
+                    let is_plaza = self.o.sidewalk_blend
+                        && tri.iter().all(|&(a, b)| g.plaza_stitch[b * side + a]);
+                    let v: Vec<u32> = tri.iter().map(|&(a, b)| vert(&mut m, a, b, is_plaza)).collect();
                     m.indices.extend_from_slice(&v);
                     m.layers.push(Layer::Ground);
                 }
@@ -1942,7 +2010,63 @@ impl StreetWorld {
             m.indices.extend(over.indices.iter().map(|i| i + base));
             m.layers.extend_from_slice(&over.layers);
             if !m.semantics.is_empty() {
-                m.semantics.resize(m.positions.len(), Default::default());
+                let tile_seed =
+                    (eo_streetscape::stable_id("ground-tile", &format!("{}:{}", key.0, key.1))
+                        & 0xFFFF_FFFF) as u32;
+                let block_var = eo_streetscape::paving_material::BlockSlabVariation::for_block(
+                    eo_streetscape::stable_id("plaza-block", &format!("{}:{}", key.0, key.1)),
+                );
+                let plaza_seed = (tile_seed & 0xFFFF_0000) | (block_var.seed & 0x0000_FFFF);
+                let plaza_mat = if self.o.real_paving {
+                    eo_streetscape::paving_material::pack_material_id(
+                        eo_streetscape::paving_material::PavingMaterial::ConcreteCommercial,
+                        eo_streetscape::paving_material::CurbMaterial::ConcreteCurb,
+                    )
+                } else {
+                    eo_streetscape::SurfaceKind::Sidewalk as u8
+                };
+                m.semantics.reserve(over.positions.len());
+                for (vi, &p) in over.positions.iter().enumerate() {
+                    let alpha = over.colors[vi] >> 24;
+                    let sem = if alpha == PLAZA_GROUND_MARK {
+                        eo_streetscape::VertexSemantics {
+                            surface_kind: eo_streetscape::SurfaceKind::Sidewalk as u8,
+                            material_id: plaza_mat,
+                            lane_id: 0,
+                            uv: [p[0], p[2]],
+                            wheel_path_coord: -2.0,
+                            stop_line_dist_m: -1.0,
+                            gutter_dist_m: -1.0,
+                            wear_seed: plaza_seed,
+                            flags: eo_streetscape::sem_flags::NO_PARK_ZONE,
+                        }
+                    } else if alpha == 0xff {
+                        eo_streetscape::VertexSemantics {
+                            surface_kind: eo_streetscape::SurfaceKind::CurbFace as u8,
+                            material_id: eo_streetscape::SurfaceKind::CurbFace as u8,
+                            lane_id: 0,
+                            uv: [p[0], p[2]],
+                            wheel_path_coord: -2.0,
+                            stop_line_dist_m: -1.0,
+                            gutter_dist_m: 0.0,
+                            wear_seed: tile_seed,
+                            flags: 0,
+                        }
+                    } else {
+                        eo_streetscape::VertexSemantics {
+                            surface_kind: eo_streetscape::SurfaceKind::Grass as u8,
+                            material_id: eo_streetscape::SurfaceKind::Grass as u8,
+                            lane_id: 0,
+                            uv: [p[0], p[2]],
+                            wheel_path_coord: -2.0,
+                            stop_line_dist_m: -1.0,
+                            gutter_dist_m: -1.0,
+                            wear_seed: tile_seed,
+                            flags: 0,
+                        }
+                    };
+                    m.semantics.push(sem);
+                }
             }
             std::sync::Arc::new(m)
         };

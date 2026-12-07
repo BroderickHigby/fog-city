@@ -17,6 +17,10 @@ use crate::geom2d::{
 use crate::heights::{ElevationSampler, HeightSolution};
 use crate::junction::JunctionLayout;
 use crate::network::CleanedNetwork;
+use crate::paving_material::{
+    CurbMaterial, PavingMaterial, ResolutionTier, ResolvedPaving, ResolvedPavingPlan,
+    apply_to_semantics, pack_material_id, with_block_variation,
+};
 use crate::section::{CorridorSection, StripKind};
 use crate::structures_handoff::{LowerClearanceZone, StructuresHandoff};
 use crate::{SurfaceKind, VertexSemantics, sem_flags, stable_id};
@@ -63,9 +67,10 @@ struct TileBuilder {
     indices: Vec<u32>,
     surface_kinds: Vec<SurfaceKind>,
     semantics: Vec<VertexSemantics>,
-    /// Deterministic 1 mm welding map keyed by `(qx, qy, qz, surface_kind, lane_id)` so
-    /// vertices of the same surface weld cleanly while crisp kerb edges keep distinct normals.
-    weld: HashMap<(i64, i64, i64, u8, u16), u32>,
+    /// Deterministic 1 mm welding map keyed by `(qx, qy, qz, surface_kind, material_id, lane_id)` so
+    /// vertices of the same surface and paving material weld cleanly while crisp kerb edges and
+    /// block-corner material transitions keep distinct normals and flat `material_id` attributes.
+    weld: HashMap<(i64, i64, i64, u8, u8, u16), u32>,
 }
 
 impl TileBuilder {
@@ -79,6 +84,7 @@ impl TileBuilder {
             (p[1] * 1000.0).round() as i64,
             (p[2] * 1000.0).round() as i64,
             sem.surface_kind,
+            sem.material_id,
             sem.lane_id,
         );
         if let Some(&idx) = self.weld.get(&qk) {
@@ -386,7 +392,39 @@ pub fn build_meshes_lod(
     handoff: &mut StructuresHandoff,
     lod: StreetscapeLod,
 ) -> MeshWorld {
+    build_meshes_lod_with_paving(
+        net, sections, jlayout, blocks, access, contract, heights, terrain, handoff, lod, None,
+    )
+}
+
+/// Build S9 welded 128 m tile-clipped meshes at `lod`, optionally packing resolved 3-tier
+/// `--real-paving` materials and per-block slab variation into `VertexSemantics`.
+#[allow(clippy::too_many_arguments)]
+pub fn build_meshes_lod_with_paving(
+    net: &CleanedNetwork,
+    sections: &[CorridorSection],
+    jlayout: &JunctionLayout,
+    blocks: &BlockLayout,
+    access: &AccessAndRoadsideLayout,
+    contract: &StreetContract,
+    heights: &HeightSolution,
+    terrain: &dyn ElevationSampler,
+    handoff: &mut StructuresHandoff,
+    lod: StreetscapeLod,
+    paving: Option<&ResolvedPavingPlan>,
+) -> MeshWorld {
     let mut builders: BTreeMap<(i32, i32), TileBuilder> = BTreeMap::new();
+    let corridor_paving = |ci: usize| -> Option<ResolvedPaving> {
+        paving.and_then(|plan| plan.corridors.get(ci).copied())
+    };
+    let junction_paving = |ji: usize| -> Option<ResolvedPaving> {
+        paving.and_then(|plan| plan.junctions.get(ji).copied())
+    };
+    let stamp_paving = |sem: &mut VertexSemantics, kind: SurfaceKind, rp_opt: Option<ResolvedPaving>| {
+        if let Some(rp) = rp_opt {
+            apply_to_semantics(sem, kind, rp);
+        }
+    };
     macro_rules! emit_tri {
         ($pts:expr, $rgba:expr, $kind:expr, $sems:expr) => {
             emit_clipped_tri_to_tiles(&mut builders, $pts, $rgba, $kind, $sems);
@@ -982,6 +1020,7 @@ pub fn build_meshes_lod(
         let cum = arc_lengths(&tc.centerline);
         let total_len = *cum.last().unwrap_or(&0.0);
         let seed_base = (c.id & 0xFFFF_FFFF) as u32;
+        let c_paving = corridor_paving(tc.corridor_idx);
 
         // Populate LowerClearanceZone for ground corridors (Near LOD only; avoids duplicates).
         if lod == StreetscapeLod::Near && c.level_id == 0 {
@@ -1019,16 +1058,20 @@ pub fn build_meshes_lod(
                     } else {
                         0
                     };
-                    let sems = tri.map(|vi| VertexSemantics {
-                        surface_kind: SurfaceKind::Asphalt as u8,
-                        material_id: material_id_for(SurfaceKind::Asphalt),
-                        lane_id: 0,
-                        uv: [verts[vi][0] as f32, verts[vi][1] as f32],
-                        wheel_path_coord: -2.0,
-                        stop_line_dist_m: -1.0,
-                        gutter_dist_m: -1.0,
-                        wear_seed: seed_base,
-                        flags: lvl_flag,
+                    let sems = tri.map(|vi| {
+                        let mut sem = VertexSemantics {
+                            surface_kind: SurfaceKind::Asphalt as u8,
+                            material_id: material_id_for(SurfaceKind::Asphalt),
+                            lane_id: 0,
+                            uv: [verts[vi][0] as f32, verts[vi][1] as f32],
+                            wheel_path_coord: -2.0,
+                            stop_line_dist_m: -1.0,
+                            gutter_dist_m: -1.0,
+                            wear_seed: seed_base,
+                            flags: lvl_flag,
+                        };
+                        stamp_paving(&mut sem, SurfaceKind::Asphalt, c_paving);
+                        sem
                     });
                     emit_tri!(pts, rgba, SurfaceKind::Asphalt, sems);
                 }
@@ -1198,16 +1241,20 @@ pub fn build_meshes_lod(
                         | (if skind == SurfaceKind::Gutter { sem_flags::LOW_SPOT } else { 0 })
                         | (if strip.kind != StripKind::Parking { sem_flags::NO_PARK_ZONE } else { 0 });
 
-                    let make_sem = |s_val: f64, u_val: f64, wheel: f32, g_dist: f32| VertexSemantics {
-                        surface_kind: skind as u8,
-                        material_id: material_id_for(skind),
-                        lane_id,
-                        uv: [s_val as f32, u_val as f32],
-                        wheel_path_coord: if is_lane { wheel } else { -2.0 },
-                        stop_line_dist_m: stop_dist(s_val),
-                        gutter_dist_m: g_dist,
-                        wear_seed: strip_seed,
-                        flags: base_flags,
+                    let make_sem = |s_val: f64, u_val: f64, wheel: f32, g_dist: f32| {
+                        let mut sem = VertexSemantics {
+                            surface_kind: skind as u8,
+                            material_id: material_id_for(skind),
+                            lane_id,
+                            uv: [s_val as f32, u_val as f32],
+                            wheel_path_coord: if is_lane { wheel } else { -2.0 },
+                            stop_line_dist_m: stop_dist(s_val),
+                            gutter_dist_m: g_dist,
+                            wear_seed: strip_seed,
+                            flags: base_flags,
+                        };
+                        stamp_paving(&mut sem, skind, c_paving);
+                        sem
                     };
 
                     let s00 = make_sem(sa, u_lo_a, wheel_lo, gutter_dist(u_lo_a, hl_a, hr_a));
@@ -1529,16 +1576,20 @@ pub fn build_meshes_lod(
                     let is_red = in_drv_red_tip || red_curb_polys.iter().any(|rp| point_in_polygon(mid, rp));
                     let flags = if is_red { sem_flags::RED_CURB | sem_flags::NO_PARK_ZONE } else { 0 };
                     let rgba = if is_red { pack_rgba([206, 46, 42]) } else { kf_rgba };
-                    let sem_for = |s_val: f64, h: f32| VertexSemantics {
-                        surface_kind: SurfaceKind::CurbFace as u8,
-                        material_id: material_id_for(SurfaceKind::CurbFace),
-                        lane_id: 0,
-                        uv: [s_val as f32, h],
-                        wheel_path_coord: -2.0,
-                        stop_line_dist_m: -1.0,
-                        gutter_dist_m: 0.0,
-                        wear_seed: seed_base ^ (side_k as u32),
-                        flags,
+                    let sem_for = |s_val: f64, h: f32| {
+                        let mut sem = VertexSemantics {
+                            surface_kind: SurfaceKind::CurbFace as u8,
+                            material_id: material_id_for(SurfaceKind::CurbFace),
+                            lane_id: 0,
+                            uv: [s_val as f32, h],
+                            wheel_path_coord: -2.0,
+                            stop_line_dist_m: -1.0,
+                            gutter_dist_m: 0.0,
+                            wear_seed: seed_base ^ (side_k as u32),
+                            flags,
+                        };
+                        stamp_paving(&mut sem, SurfaceKind::CurbFace, c_paving);
+                        sem
                     };
                     let pa_b = [a[0], ya_bot, a[1]];
                     let pb_b = [b[0], yb_bot, b[1]];
@@ -1598,6 +1649,27 @@ pub fn build_meshes_lod(
     // 2. Single-Polygon Junction Areas (clipped per 128 m tile before earcut for exact 0 mm seams!).
     for (ji, j) in jlayout.junctions.iter().enumerate() {
         let j_seed = (j.cluster_id & 0xFFFF_FFFF) as u32;
+        let j_paving = junction_paving(ji);
+        let nearest_leg_paving = |pt: P2| -> Option<ResolvedPaving> {
+            paving?;
+            let mut best: Option<(f64, ResolvedPaving)> = None;
+            for m in &j.leg_mouths {
+                let Some(rp) = corridor_paving(m.corridor_idx) else { continue };
+                let d = crate::geom2d::project_point_to_segment(pt, m.left_pt, m.right_pt).2;
+                let bonus = if rp.curb_tier != ResolutionTier::RulebookDefault
+                    || rp.sidewalk_tier != ResolutionTier::RulebookDefault
+                {
+                    0.8
+                } else {
+                    0.0
+                };
+                let score = if d <= 6.0 { d - bonus } else { d };
+                if best.is_none_or(|b| score < b.0 - 1e-4) {
+                    best = Some((score, rp));
+                }
+            }
+            best.map(|(_, rp)| rp).or(j_paving)
+        };
         let j_lvl_flag = if j.level_id > 0 {
             sem_flags::ELEVATED
         } else if j.level_id < 0 {
@@ -1926,7 +1998,7 @@ pub fn build_meshes_lod(
                         } else {
                             -1.0
                         };
-                        VertexSemantics {
+                        let mut sem = VertexSemantics {
                             surface_kind: skind as u8,
                             material_id: material_id_for(skind),
                             lane_id: 0,
@@ -1936,7 +2008,9 @@ pub fn build_meshes_lod(
                             gutter_dist_m: g_dist,
                             wear_seed: j_seed,
                             flags,
-                        }
+                        };
+                        stamp_paving(&mut sem, skind, j_paving);
+                        sem
                     });
                     b.push_tri(pts, rgba, skind, sems);
                 }
@@ -2050,16 +2124,21 @@ pub fn build_meshes_lod(
                     let is_red = red_curb_polys.iter().any(|rp| point_in_polygon(mid, rp));
                     let flags = if is_red { sem_flags::RED_CURB | sem_flags::NO_PARK_ZONE } else { 0 };
                     let rgba = if is_red { pack_rgba([206, 46, 42]) } else { kf_rgba };
-                    let sem_for = |s_val: f64, h: f32| VertexSemantics {
-                        surface_kind: SurfaceKind::CurbFace as u8,
-                        material_id: material_id_for(SurfaceKind::CurbFace),
-                        lane_id: 0,
-                        uv: [s_val as f32, h],
-                        wheel_path_coord: -2.0,
-                        stop_line_dist_m: -1.0,
-                        gutter_dist_m: 0.0,
-                        wear_seed: j_seed ^ (fi as u32),
-                        flags,
+                    let fillet_paving = nearest_leg_paving(mid);
+                    let sem_for = |s_val: f64, h: f32| {
+                        let mut sem = VertexSemantics {
+                            surface_kind: SurfaceKind::CurbFace as u8,
+                            material_id: material_id_for(SurfaceKind::CurbFace),
+                            lane_id: 0,
+                            uv: [s_val as f32, h],
+                            wheel_path_coord: -2.0,
+                            stop_line_dist_m: -1.0,
+                            gutter_dist_m: 0.0,
+                            wear_seed: j_seed ^ (fi as u32),
+                            flags,
+                        };
+                        stamp_paving(&mut sem, SurfaceKind::CurbFace, fillet_paving);
+                        sem
                     };
                     let pa_b = [a[0], ya_bot, a[1]];
                     let pb_b = [b[0], yb_bot, b[1]];
@@ -2084,6 +2163,7 @@ pub fn build_meshes_lod(
         for r in &j.curb_ramps {
             let (rv, rt) = triangulate_polygon(&r.polygon, &[]);
             let r_seed = (r.id & 0xFFFF_FFFF) as u32;
+            let r_paving = nearest_leg_paving(r.kerb_point);
             let base_y = heights.junction_surface_y_with_terrain(j, r.kerb_point, terrain);
             for tri in rt {
                 let pts = tri.map(|vi| {
@@ -2097,7 +2177,7 @@ pub fn build_meshes_lod(
                 });
                 let sems = tri.map(|vi| {
                     let p2 = rv[vi];
-                    VertexSemantics {
+                    let mut sem = VertexSemantics {
                         surface_kind: SurfaceKind::CurbRamp as u8,
                         material_id: material_id_for(SurfaceKind::CurbRamp),
                         lane_id: 0,
@@ -2107,7 +2187,9 @@ pub fn build_meshes_lod(
                         gutter_dist_m: 0.0,
                         wear_seed: r_seed,
                         flags: sem_flags::TACTILE_DOME | sem_flags::NO_PARK_ZONE,
-                    }
+                    };
+                    stamp_paving(&mut sem, SurfaceKind::CurbRamp, r_paving);
+                    sem
                 });
                 emit_tri!(pts, ramp_rgba, SurfaceKind::CurbRamp, sems);
             }
@@ -2143,9 +2225,82 @@ pub fn build_meshes_lod(
         .collect();
     let walk_slope_cap_m = heights.curb_height_m * 10.0;
 
+    // Helper for per-face sidewalk & curb paving resolution when `--real-paving` is active:
+    // finds the nearest bordering ground corridor kerb edge (with a modest corner preference for
+    // explicit OSM/overlay corridors like Market St so brick + granite curb wraps corners cleanly)
+    // and mixes a deterministic per-block-face `BlockSlabVariation`.
+    let resolve_face_paving = |pt: P2,
+                               owner_id: u64,
+                               local_corrs: &[usize],
+                               fallback_ci: Option<usize>|
+     -> Option<ResolvedPaving> {
+        let plan = paving?;
+        let mut best: Option<(f64, usize)> = None;
+        for &ci in local_corrs {
+            let tc = &jlayout.trimmed_corridors[ci];
+            let mut d = f64::INFINITY;
+            for edge in [&tc.left_kerb_edge, &tc.right_kerb_edge] {
+                for seg in edge.windows(2) {
+                    d = d.min(crate::geom2d::project_point_to_segment(pt, seg[0], seg[1]).2);
+                }
+            }
+            if !d.is_finite() {
+                continue;
+            }
+            let Some(&rp) = plan.corridors.get(ci) else { continue };
+            let bonus = if d <= 5.0
+                && (rp.sidewalk_tier != ResolutionTier::RulebookDefault
+                    || rp.curb_tier != ResolutionTier::RulebookDefault)
+            {
+                0.8
+            } else {
+                0.0
+            };
+            let score = d - bonus;
+            if best.is_none_or(|b| score < b.0 - 1e-4) {
+                best = Some((score, ci));
+            }
+        }
+        let chosen_ci = best.map(|(_, ci)| ci).or(fallback_ci);
+        if let Some(ci) = chosen_ci {
+            if let Some(&rp) = plan.corridors.get(ci) {
+                let face_id = owner_id ^ net.corridors[ci].id.rotate_left(17);
+                return Some(with_block_variation(rp, face_id));
+            }
+        }
+        // Rare isolated pedestrian island touching only junctions: fall back to nearest junction.
+        let mut best_j: Option<(f64, usize)> = None;
+        for (ji, j) in jlayout.junctions.iter().enumerate() {
+            if j.level_id != 0 {
+                continue;
+            }
+            let d = dist(pt, j.center);
+            if best_j.is_none_or(|b| d < b.0) {
+                best_j = Some((d, ji));
+            }
+        }
+        best_j
+            .and_then(|(_, ji)| plan.junctions.get(ji).copied())
+            .map(|rp| with_block_variation(rp, owner_id))
+    };
+
     for b in &blocks.blocks {
         let b_seed = (b.id & 0xFFFF_FFFF) as u32;
         let bbb = crate::geom2d::bbox(&b.kerb_loop);
+        let block_paving_corrs: Vec<usize> = if paving.is_some() {
+            jlayout
+                .trimmed_corridors
+                .iter()
+                .enumerate()
+                .filter(|&(ci, tc)| {
+                    tc.level_id == 0
+                        && crate::geom2d::bboxes_overlap(bbb, corr_bboxes[ci], 8.0)
+                })
+                .map(|(ci, _)| ci)
+                .collect()
+        } else {
+            Vec::new()
+        };
         let local_roads: Vec<((P2, P2), &[P2])> = ground_road_refs
             .iter()
             .filter(|(rbb, _)| crate::geom2d::bboxes_overlap(bbb, *rbb, walk_slope_cap_m + 0.5))
@@ -2209,16 +2364,21 @@ pub fn build_meshes_lod(
                         let is_red = red_curb_polys.iter().any(|rp| point_in_polygon(c2, rp));
                         let ct_flags = if is_red { sem_flags::RED_CURB | sem_flags::NO_PARK_ZONE } else { 0 };
                         let ct_rgba = if is_red { pack_rgba([206, 46, 42]) } else { curb_top_rgba };
-                        let sems = tri.map(|vi| VertexSemantics {
-                            surface_kind: SurfaceKind::CurbTop as u8,
-                            material_id: material_id_for(SurfaceKind::CurbTop),
-                            lane_id: 0,
-                            uv: [verts[vi][0] as f32, verts[vi][1] as f32],
-                            wheel_path_coord: -2.0,
-                            stop_line_dist_m: -1.0,
-                            gutter_dist_m: 0.0,
-                            wear_seed: b_seed,
-                            flags: ct_flags,
+                        let ct_paving = resolve_face_paving(c2, b.id, &block_paving_corrs, None);
+                        let sems = tri.map(|vi| {
+                            let mut sem = VertexSemantics {
+                                surface_kind: SurfaceKind::CurbTop as u8,
+                                material_id: material_id_for(SurfaceKind::CurbTop),
+                                lane_id: 0,
+                                uv: [verts[vi][0] as f32, verts[vi][1] as f32],
+                                wheel_path_coord: -2.0,
+                                stop_line_dist_m: -1.0,
+                                gutter_dist_m: 0.0,
+                                wear_seed: b_seed,
+                                flags: ct_flags,
+                            };
+                            stamp_paving(&mut sem, SurfaceKind::CurbTop, ct_paving);
+                            sem
                         });
                         tb.push_tri(pts, ct_rgba, SurfaceKind::CurbTop, sems);
                     }
@@ -2226,6 +2386,9 @@ pub fn build_meshes_lod(
             }
             // Emit exact crisp `RED_CURB | NO_PARK_ZONE` curb-return tips on this block's kerb top.
             for cg in &block_cgs {
+                let tip_paving = access.driveways[cg.d_idx]
+                    .corridor_idx
+                    .and_then(&corridor_paving);
                 for tip in [&cg.tip_lo, &cg.tip_hi] {
                     if let Some((_, tq)) = tip {
                         let mid = [
@@ -2236,16 +2399,20 @@ pub fn build_meshes_lod(
                             continue;
                         }
                         let q3 = tq.map(|p| [p[0], eval_walk_y(p), p[1]]);
-                        let qsem = tq.map(|p| VertexSemantics {
-                            surface_kind: SurfaceKind::CurbTop as u8,
-                            material_id: material_id_for(SurfaceKind::CurbTop),
-                            lane_id: 0,
-                            uv: [p[0] as f32, p[1] as f32],
-                            wheel_path_coord: -2.0,
-                            stop_line_dist_m: -1.0,
-                            gutter_dist_m: 0.0,
-                            wear_seed: b_seed,
-                            flags: sem_flags::RED_CURB | sem_flags::NO_PARK_ZONE,
+                        let qsem = tq.map(|p| {
+                            let mut sem = VertexSemantics {
+                                surface_kind: SurfaceKind::CurbTop as u8,
+                                material_id: material_id_for(SurfaceKind::CurbTop),
+                                lane_id: 0,
+                                uv: [p[0] as f32, p[1] as f32],
+                                wheel_path_coord: -2.0,
+                                stop_line_dist_m: -1.0,
+                                gutter_dist_m: 0.0,
+                                wear_seed: b_seed,
+                                flags: sem_flags::RED_CURB | sem_flags::NO_PARK_ZONE,
+                            };
+                            stamp_paving(&mut sem, SurfaceKind::CurbTop, tip_paving);
+                            sem
                         });
                         let red_rgba = pack_rgba([206, 46, 42]);
                         emit_tri!([q3[0], q3[1], q3[2]], red_rgba, SurfaceKind::CurbTop, [qsem[0], qsem[1], qsem[2]]);
@@ -2278,9 +2445,14 @@ pub fn build_meshes_lod(
                     for tri in st {
                         let d_kerbs = tri.map(|vi| crate::geom2d::distance_to_ring_boundary(sv[vi], &b.kerb_loop).clamp(0.0, 6.0));
                         let pts = tri.map(|vi| [sv[vi][0], eval_walk_y(sv[vi]), sv[vi][1]]);
+                        let c2 = [
+                            (sv[tri[0]][0] + sv[tri[1]][0] + sv[tri[2]][0]) / 3.0,
+                            (sv[tri[0]][1] + sv[tri[1]][1] + sv[tri[2]][1]) / 3.0,
+                        ];
+                        let sw_paving = resolve_face_paving(c2, b.id, &block_paving_corrs, None);
                         let sems = [0, 1, 2].map(|k| {
                             let p = sv[tri[k]];
-                            VertexSemantics {
+                            let mut sem = VertexSemantics {
                                 surface_kind: SurfaceKind::Sidewalk as u8,
                                 material_id: material_id_for(SurfaceKind::Sidewalk),
                                 lane_id: 0,
@@ -2290,7 +2462,9 @@ pub fn build_meshes_lod(
                                 gutter_dist_m: d_kerbs[k] as f32,
                                 wear_seed: b_seed,
                                 flags: sem_flags::NO_PARK_ZONE,
-                            }
+                            };
+                            stamp_paving(&mut sem, SurfaceKind::Sidewalk, sw_paving);
+                            sem
                         });
                         tb.push_tri(pts, walk_rgba, SurfaceKind::Sidewalk, sems);
                     }
@@ -2318,9 +2492,14 @@ pub fn build_meshes_lod(
                     for tri in st {
                         let d_kerbs = tri.map(|vi| crate::geom2d::distance_to_ring_boundary(sv[vi], &b.kerb_loop).clamp(0.0, 6.0));
                         let pts = tri.map(|vi| [sv[vi][0], eval_walk_y(sv[vi]), sv[vi][1]]);
+                        let c2 = [
+                            (sv[tri[0]][0] + sv[tri[1]][0] + sv[tri[2]][0]) / 3.0,
+                            (sv[tri[0]][1] + sv[tri[1]][1] + sv[tri[2]][1]) / 3.0,
+                        ];
+                        let isl_paving = resolve_face_paving(c2, b.id, &block_paving_corrs, None);
                         let sems = [0, 1, 2].map(|k| {
                             let p = sv[tri[k]];
-                            VertexSemantics {
+                            let mut sem = VertexSemantics {
                                 surface_kind: SurfaceKind::Sidewalk as u8,
                                 material_id: material_id_for(SurfaceKind::Sidewalk),
                                 lane_id: 0,
@@ -2330,7 +2509,9 @@ pub fn build_meshes_lod(
                                 gutter_dist_m: d_kerbs[k] as f32,
                                 wear_seed: b_seed,
                                 flags: sem_flags::NO_PARK_ZONE,
-                            }
+                            };
+                            stamp_paving(&mut sem, SurfaceKind::Sidewalk, isl_paving);
+                            sem
                         });
                         tb.push_tri(pts, walk_rgba, SurfaceKind::Sidewalk, sems);
                     }
@@ -2350,6 +2531,20 @@ pub fn build_meshes_lod(
 
         if skind == SurfaceKind::Sidewalk && tc.level_id == 0 {
             let ebb = crate::geom2d::bbox(&ext.polygon);
+            let ext_paving_corrs: Vec<usize> = if paving.is_some() {
+                jlayout
+                    .trimmed_corridors
+                    .iter()
+                    .enumerate()
+                    .filter(|&(ci, otc)| {
+                        otc.level_id == 0
+                            && crate::geom2d::bboxes_overlap(ebb, corr_bboxes[ci], 8.0)
+                    })
+                    .map(|(ci, _)| ci)
+                    .collect()
+            } else {
+                Vec::new()
+            };
             let local_roads: Vec<((P2, P2), &[P2])> = ground_road_refs
                 .iter()
                 .filter(|(rbb, _)| crate::geom2d::bboxes_overlap(ebb, *rbb, walk_slope_cap_m + 0.5))
@@ -2465,16 +2660,26 @@ pub fn build_meshes_lod(
                             let is_red = red_curb_polys.iter().any(|rp| point_in_polygon(c2, rp));
                             let ct_flags = if is_red { sem_flags::RED_CURB | sem_flags::NO_PARK_ZONE } else { 0 };
                             let ct_rgba = if is_red { pack_rgba([206, 46, 42]) } else { curb_top_rgba };
-                            let sems = tri.map(|vi| VertexSemantics {
-                                surface_kind: SurfaceKind::CurbTop as u8,
-                                material_id: material_id_for(SurfaceKind::CurbTop),
-                                lane_id: 0,
-                                uv: [verts[vi][0] as f32, verts[vi][1] as f32],
-                                wheel_path_coord: -2.0,
-                                stop_line_dist_m: -1.0,
-                                gutter_dist_m: 0.0,
-                                wear_seed: seed,
-                                flags: ct_flags,
+                            let ct_paving = resolve_face_paving(
+                                c2,
+                                ext.id,
+                                &ext_paving_corrs,
+                                Some(ext.corridor_idx),
+                            );
+                            let sems = tri.map(|vi| {
+                                let mut sem = VertexSemantics {
+                                    surface_kind: SurfaceKind::CurbTop as u8,
+                                    material_id: material_id_for(SurfaceKind::CurbTop),
+                                    lane_id: 0,
+                                    uv: [verts[vi][0] as f32, verts[vi][1] as f32],
+                                    wheel_path_coord: -2.0,
+                                    stop_line_dist_m: -1.0,
+                                    gutter_dist_m: 0.0,
+                                    wear_seed: seed,
+                                    flags: ct_flags,
+                                };
+                                stamp_paving(&mut sem, SurfaceKind::CurbTop, ct_paving);
+                                sem
                             });
                             tb.push_tri(pts, ct_rgba, SurfaceKind::CurbTop, sems);
                         }
@@ -2482,6 +2687,9 @@ pub fn build_meshes_lod(
                 }
             }
             for cg in &ext_cgs {
+                let tip_paving = access.driveways[cg.d_idx]
+                    .corridor_idx
+                    .and_then(&corridor_paving);
                 for tip in [&cg.tip_lo, &cg.tip_hi] {
                     if let Some((_, tq)) = tip {
                         let mid = [
@@ -2492,16 +2700,20 @@ pub fn build_meshes_lod(
                             continue;
                         }
                         let q3 = tq.map(|p| [p[0], eval_walk_y(p), p[1]]);
-                        let qsem = tq.map(|p| VertexSemantics {
-                            surface_kind: SurfaceKind::CurbTop as u8,
-                            material_id: material_id_for(SurfaceKind::CurbTop),
-                            lane_id: 0,
-                            uv: [p[0] as f32, p[1] as f32],
-                            wheel_path_coord: -2.0,
-                            stop_line_dist_m: -1.0,
-                            gutter_dist_m: 0.0,
-                            wear_seed: seed,
-                            flags: sem_flags::RED_CURB | sem_flags::NO_PARK_ZONE,
+                        let qsem = tq.map(|p| {
+                            let mut sem = VertexSemantics {
+                                surface_kind: SurfaceKind::CurbTop as u8,
+                                material_id: material_id_for(SurfaceKind::CurbTop),
+                                lane_id: 0,
+                                uv: [p[0] as f32, p[1] as f32],
+                                wheel_path_coord: -2.0,
+                                stop_line_dist_m: -1.0,
+                                gutter_dist_m: 0.0,
+                                wear_seed: seed,
+                                flags: sem_flags::RED_CURB | sem_flags::NO_PARK_ZONE,
+                            };
+                            stamp_paving(&mut sem, SurfaceKind::CurbTop, tip_paving);
+                            sem
                         });
                         let red_rgba = pack_rgba([206, 46, 42]);
                         emit_tri!([q3[0], q3[1], q3[2]], red_rgba, SurfaceKind::CurbTop, [qsem[0], qsem[1], qsem[2]]);
@@ -2561,11 +2773,21 @@ pub fn build_meshes_lod(
                     for tri in tris {
                         let d_kerbs = tri.map(|vi| dist_to_kerb_segs(verts[vi]));
                         let pts = tri.map(|vi| [verts[vi][0], eval_walk_y(verts[vi]), verts[vi][1]]);
+                        let c2 = [
+                            (verts[tri[0]][0] + verts[tri[1]][0] + verts[tri[2]][0]) / 3.0,
+                            (verts[tri[0]][1] + verts[tri[1]][1] + verts[tri[2]][1]) / 3.0,
+                        ];
+                        let sw_paving = resolve_face_paving(
+                            c2,
+                            ext.id,
+                            &ext_paving_corrs,
+                            Some(ext.corridor_idx),
+                        );
                         let sems = [0, 1, 2].map(|k| {
                             let p = verts[tri[k]];
                             let u_along = (p[0] * dom_tan[0] + p[1] * dom_tan[1]) as f32;
                             let v_across = (p[0] * dom_nrm[0] + p[1] * dom_nrm[1]) as f32;
-                            VertexSemantics {
+                            let mut sem = VertexSemantics {
                                 surface_kind: SurfaceKind::Sidewalk as u8,
                                 material_id: material_id_for(SurfaceKind::Sidewalk),
                                 lane_id: 0,
@@ -2575,7 +2797,9 @@ pub fn build_meshes_lod(
                                 gutter_dist_m: d_kerbs[k] as f32,
                                 wear_seed: seed,
                                 flags: sem_flags::NO_PARK_ZONE,
-                            }
+                            };
+                            stamp_paving(&mut sem, SurfaceKind::Sidewalk, sw_paving);
+                            sem
                         });
                         tb.push_tri(pts, rgba, SurfaceKind::Sidewalk, sems);
                     }
@@ -2596,6 +2820,8 @@ pub fn build_meshes_lod(
                 0.5
             }
         };
+        let ext_fallback_paving = corridor_paving(ext.corridor_idx)
+            .map(|rp| with_block_variation(rp, ext.id));
         for (tkey, po, ph) in clip_poly_per_tile(&ext.polygon, &ext.holes) {
             let d_po = subdivide_ring_edges(&po, 8.0);
             let d_ph: Vec<Vec<P2>> = ph.iter().map(|h| subdivide_ring_edges(h, 8.0)).collect();
@@ -2618,7 +2844,7 @@ pub fn build_meshes_lod(
                 });
                 let sems = [0, 1, 2].map(|k| {
                     let p = verts[tri[k]];
-                    VertexSemantics {
+                    let mut sem = VertexSemantics {
                         surface_kind: skind as u8,
                         material_id: material_id_for(skind),
                         lane_id: 0,
@@ -2628,7 +2854,9 @@ pub fn build_meshes_lod(
                         gutter_dist_m: if skind == SurfaceKind::Sidewalk { d_kerbs[k] as f32 } else { -1.0 },
                         wear_seed: seed,
                         flags: sem_flags::NO_PARK_ZONE,
-                    }
+                    };
+                    stamp_paving(&mut sem, skind, ext_fallback_paving);
+                    sem
                 });
                 tb.push_tri(pts, rgba, skind, sems);
             }
@@ -2646,6 +2874,7 @@ pub fn build_meshes_lod(
         let d = &access.driveways[cg.d_idx];
         carved_done[cg.d_idx] = true;
         let seed = (d.id & 0xFFFF_FFFF) as u32;
+        let d_paving = d.corridor_idx.and_then(&corridor_paving);
         let local_roads: Vec<((P2, P2), &[P2])> = ground_road_refs
             .iter()
             .filter(|(rbb, _)| crate::geom2d::bboxes_overlap(cg.cutter_bbox, *rbb, walk_slope_cap_m + 0.5))
@@ -2690,16 +2919,20 @@ pub fn build_meshes_lod(
             let bp = cg.back_pts[k];
             let yb = eval_walk_y(bp);
 
-            let make_sem = |u: f64, v: f64| VertexSemantics {
-                surface_kind: SurfaceKind::DrivewayApron as u8,
-                material_id: material_id_for(SurfaceKind::DrivewayApron),
-                lane_id: 0,
-                uv: [u as f32, v as f32],
-                wheel_path_coord: -2.0,
-                stop_line_dist_m: -1.0,
-                gutter_dist_m: v as f32,
-                wear_seed: seed,
-                flags: sem_flags::NO_PARK_ZONE,
+            let make_sem = |u: f64, v: f64| {
+                let mut sem = VertexSemantics {
+                    surface_kind: SurfaceKind::DrivewayApron as u8,
+                    material_id: material_id_for(SurfaceKind::DrivewayApron),
+                    lane_id: 0,
+                    uv: [u as f32, v as f32],
+                    wheel_path_coord: -2.0,
+                    stop_line_dist_m: -1.0,
+                    gutter_dist_m: v as f32,
+                    wear_seed: seed,
+                    flags: sem_flags::NO_PARK_ZONE,
+                };
+                stamp_paving(&mut sem, SurfaceKind::DrivewayApron, d_paving);
+                sem
             };
             f3.push([fp[0], yf, fp[1]]);
             m3.push([mp[0], ym, mp[1]]);
@@ -2764,7 +2997,7 @@ pub fn build_meshes_lod(
                 let sems = tri.map(|vi| {
                     let p = verts[vi];
                     let d_in = crate::geom2d::dot(sub(p, d.curb_point), d.outward_normal).max(0.0);
-                    VertexSemantics {
+                    let mut sem = VertexSemantics {
                         surface_kind: SurfaceKind::DrivewayApron as u8,
                         material_id: material_id_for(SurfaceKind::DrivewayApron),
                         lane_id: 0,
@@ -2774,7 +3007,9 @@ pub fn build_meshes_lod(
                         gutter_dist_m: d_in as f32,
                         wear_seed: seed,
                         flags: sem_flags::NO_PARK_ZONE,
-                    }
+                    };
+                    stamp_paving(&mut sem, SurfaceKind::DrivewayApron, d_paving);
+                    sem
                 });
                 emit_tri!(pts, drv_rgba, SurfaceKind::DrivewayApron, sems);
             }
@@ -2785,6 +3020,7 @@ pub fn build_meshes_lod(
             continue;
         }
         let seed = (d.id & 0xFFFF_FFFF) as u32;
+        let d_paving = d.corridor_idx.and_then(&corridor_paving);
         for poly in [&d.apron_polygon, &d.pad_polygon] {
             if poly.len() < 3 {
                 continue;
@@ -2796,16 +3032,20 @@ pub fn build_meshes_lod(
                     let y = terrain.sample_ground(p[0], p[1]) + heights.road_lift_m + d.lip_height_m;
                     [p[0], y, p[1]]
                 });
-                let sems = tri.map(|vi| VertexSemantics {
-                    surface_kind: SurfaceKind::DrivewayApron as u8,
-                    material_id: material_id_for(SurfaceKind::DrivewayApron),
-                    lane_id: 0,
-                    uv: [verts[vi][0] as f32, verts[vi][1] as f32],
-                    wheel_path_coord: -2.0,
-                    stop_line_dist_m: -1.0,
-                    gutter_dist_m: -1.0,
-                    wear_seed: seed,
-                    flags: sem_flags::NO_PARK_ZONE,
+                let sems = tri.map(|vi| {
+                    let mut sem = VertexSemantics {
+                        surface_kind: SurfaceKind::DrivewayApron as u8,
+                        material_id: material_id_for(SurfaceKind::DrivewayApron),
+                        lane_id: 0,
+                        uv: [verts[vi][0] as f32, verts[vi][1] as f32],
+                        wheel_path_coord: -2.0,
+                        stop_line_dist_m: -1.0,
+                        gutter_dist_m: -1.0,
+                        wear_seed: seed,
+                        flags: sem_flags::NO_PARK_ZONE,
+                    };
+                    stamp_paving(&mut sem, SurfaceKind::DrivewayApron, d_paving);
+                    sem
                 });
                 emit_tri!(pts, drv_rgba, SurfaceKind::DrivewayApron, sems);
             }
@@ -2815,6 +3055,11 @@ pub fn build_meshes_lod(
     let lot_rgba = color_for_surface(SurfaceKind::ParkingLot);
     for lot in &access.parking_lots {
         let seed = (lot.id & 0xFFFF_FFFF) as u32;
+        let lot_mat_id = if paving.is_some() {
+            pack_material_id(PavingMaterial::AsphaltWorn, CurbMaterial::ConcreteCurb)
+        } else {
+            material_id_for(SurfaceKind::ParkingLot)
+        };
         let (verts, tris) = triangulate_polygon(&lot.polygon, &[]);
         for tri in tris {
             let pts = tri.map(|vi| {
@@ -2824,7 +3069,7 @@ pub fn build_meshes_lod(
             });
             let sems = tri.map(|vi| VertexSemantics {
                 surface_kind: SurfaceKind::ParkingLot as u8,
-                material_id: material_id_for(SurfaceKind::ParkingLot),
+                material_id: lot_mat_id,
                 lane_id: 0,
                 uv: [verts[vi][0] as f32, verts[vi][1] as f32],
                 wheel_path_coord: -2.0,

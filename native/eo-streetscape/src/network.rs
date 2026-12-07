@@ -78,6 +78,14 @@ pub struct Corridor {
     #[serde(default)]
     pub over_cut: bool,
     pub taper_hint: crate::ingest::TaperHintKind,
+    #[serde(default)]
+    pub surface: Option<String>,
+    #[serde(default)]
+    pub sidewalk_surface: Option<String>,
+    #[serde(default)]
+    pub kerb_material: Option<String>,
+    #[serde(default)]
+    pub smoothness: Option<String>,
     pub points: Vec<P2>,
     pub start_cluster: usize,
     pub end_cluster: usize,
@@ -94,6 +102,25 @@ impl Corridor {
 
     pub fn is_pedestrian_only(&self) -> bool {
         matches!(self.highway.as_str(), "footway" | "path" | "pedestrian" | "steps")
+    }
+
+    /// Project this cleaned corridor back into a minimal `SourceWay` carrying the street
+    /// identity, geometry, and Tier-1 OSM paving tags needed by `paving_material::resolve`.
+    pub fn to_paving_source_way(&self) -> SourceWay {
+        let mut sw = SourceWay::simple(
+            &format!("corridor-{}", self.id),
+            &self.name,
+            &self.highway,
+            self.points.clone(),
+        );
+        sw.kerb_free = self.kerb_free;
+        sw.rural_verge_ditch = self.rural_verge_ditch;
+        sw.shared_plaza = self.shared_plaza;
+        sw.surface = self.surface.clone();
+        sw.sidewalk_surface = self.sidewalk_surface.clone();
+        sw.kerb_material = self.kerb_material.clone();
+        sw.smoothness = self.smoothness.clone();
+        sw
     }
 }
 
@@ -557,6 +584,16 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
             // and `wj`'s outer left sidewalk sits on `wi`'s right side.
             comb.sidewalk_left_m = max_opt(wi.sidewalk_left_m, wj.sidewalk_right_m);
             comb.sidewalk_right_m = max_opt(wi.sidewalk_right_m, wj.sidewalk_left_m);
+            comb.surface = wi.surface.clone().or_else(|| wj.surface.clone());
+            comb.sidewalk_surface = wi
+                .sidewalk_surface
+                .clone()
+                .or_else(|| wj.sidewalk_surface.clone());
+            comb.kerb_material = wi
+                .kerb_material
+                .clone()
+                .or_else(|| wj.kerb_material.clone());
+            comb.smoothness = wi.smoothness.clone().or_else(|| wj.smoothness.clone());
             let mut ev = sidewalk_ev[i].clone();
             ev.left_present |= sidewalk_ev[j].left_present;
             ev.right_present |= sidewalk_ev[j].right_present;
@@ -931,6 +968,10 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
                 cul_de_sac: w.cul_de_sac,
                 over_cut: w.over_cut,
                 taper_hint: w.taper_hint,
+                surface: w.surface.clone(),
+                sidewalk_surface: w.sidewalk_surface.clone(),
+                kerb_material: w.kerb_material.clone(),
+                smoothness: w.smoothness.clone(),
                 points: pts,
                 start_cluster: 0,
                 end_cluster: 0,

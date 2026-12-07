@@ -482,9 +482,17 @@ pub fn apply_to_semantics(sem: &mut VertexSemantics, kind: SurfaceKind, resolved
         | SurfaceKind::JunctionPad
         | SurfaceKind::Gutter
         | SurfaceKind::ParkingLot => resolved.carriageway,
+        SurfaceKind::DrivewayApron => {
+            // Driveway aprons remain monolithic poured Portland concrete even along brick/paver
+            // sidewalks (SFDPW Standard Plan 87,171 / Caltrans A87A).
+            if resolved.sidewalk.is_scored_concrete() {
+                resolved.sidewalk
+            } else {
+                PavingMaterial::ConcreteCommercial
+            }
+        }
         SurfaceKind::Sidewalk
         | SurfaceKind::CurbRamp
-        | SurfaceKind::DrivewayApron
         | SurfaceKind::Plaza
         | SurfaceKind::Median
         | SurfaceKind::CurbFace
@@ -496,6 +504,110 @@ pub fn apply_to_semantics(sem: &mut VertexSemantics, kind: SurfaceKind, resolved
     // Preserve high 16 bits of caller wear_seed while encoding block variation seed in low 16 bits
     // (read by `street_pbr.wgsl` as `vseed = f32(sm.y & 65535u) / 65535.0`).
     sem.wear_seed = (sem.wear_seed & 0xFFFF_0000) | (resolved.block_variation.seed & 0x0000_FFFF);
+}
+
+/// Clone a `ResolvedPaving` with a deterministic per-block-face `BlockSlabVariation`.
+#[inline]
+pub fn with_block_variation(mut resolved: ResolvedPaving, block_id: u64) -> ResolvedPaving {
+    resolved.block_variation = BlockSlabVariation::for_block(block_id);
+    resolved
+}
+
+/// Pre-resolved per-corridor and per-junction paving assignments for S9 mesh generation.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ResolvedPavingPlan {
+    pub corridors: Vec<ResolvedPaving>,
+    pub junctions: Vec<ResolvedPaving>,
+}
+
+fn tier_priority(t: ResolutionTier) -> u8 {
+    match t {
+        ResolutionTier::OsmTag => 3,
+        ResolutionTier::RegionalOverlay => 2,
+        ResolutionTier::RulebookDefault => 1,
+    }
+}
+
+fn highway_priority(highway: &str) -> u8 {
+    match highway.trim().to_ascii_lowercase().as_str() {
+        "motorway" | "trunk" => 6,
+        "primary" => 5,
+        "secondary" => 4,
+        "tertiary" => 3,
+        "residential" | "unclassified" => 2,
+        _ => 1,
+    }
+}
+
+/// Resolve paving materials for every corridor and junction in a cleaned network using the
+/// worldwide 3-tier cascade (OSM tags -> optional regional open-data overlay -> `Rulebook`).
+pub fn resolve_network_paving(
+    net: &crate::network::CleanedNetwork,
+    jlayout: &crate::junction::JunctionLayout,
+    overlay: Option<&PavingOverlay>,
+    rulebook: &Rulebook,
+) -> Result<ResolvedPavingPlan> {
+    let mut corridors = Vec::with_capacity(net.corridors.len());
+    for c in &net.corridors {
+        let sw = c.to_paving_source_way();
+        let rp = resolve(&ResolveContext {
+            way: &sw,
+            role_override: None,
+            block_id: c.id,
+            overlay,
+            rulebook,
+        })?;
+        corridors.push(rp);
+    }
+
+    let mut junctions = Vec::with_capacity(jlayout.junctions.len());
+    for j in &jlayout.junctions {
+        let mut best_cw: Option<(u8, u8, usize)> = None;
+        let mut best_sw: Option<(u8, u8, usize)> = None;
+        let mut best_cb: Option<(u8, u8, usize)> = None;
+        for m in &j.leg_mouths {
+            let ci = m.corridor_idx;
+            let Some(&rp) = corridors.get(ci) else { continue };
+            let hprio = highway_priority(&net.corridors[ci].highway);
+            let cw_key = (tier_priority(rp.carriageway_tier), hprio);
+            if best_cw.is_none_or(|b| cw_key > (b.0, b.1)) {
+                best_cw = Some((cw_key.0, cw_key.1, ci));
+            }
+            let sw_key = (tier_priority(rp.sidewalk_tier), hprio);
+            if best_sw.is_none_or(|b| sw_key > (b.0, b.1)) {
+                best_sw = Some((sw_key.0, sw_key.1, ci));
+            }
+            let cb_key = (tier_priority(rp.curb_tier), hprio);
+            if best_cb.is_none_or(|b| cb_key > (b.0, b.1)) {
+                best_cb = Some((cb_key.0, cb_key.1, ci));
+            }
+        }
+        let rp = if let (Some((_, _, ci_cw)), Some((_, _, ci_sw)), Some((_, _, ci_cb))) =
+            (best_cw, best_sw, best_cb)
+        {
+            ResolvedPaving {
+                carriageway: corridors[ci_cw].carriageway,
+                sidewalk: corridors[ci_sw].sidewalk,
+                curb: corridors[ci_cb].curb,
+                carriageway_tier: corridors[ci_cw].carriageway_tier,
+                sidewalk_tier: corridors[ci_sw].sidewalk_tier,
+                curb_tier: corridors[ci_cb].curb_tier,
+                block_variation: BlockSlabVariation::for_block(j.cluster_id),
+            }
+        } else {
+            let dummy = SourceWay::simple("junction", "", "residential", vec![j.center]);
+            resolve(&ResolveContext {
+                way: &dummy,
+                role_override: None,
+                block_id: j.cluster_id,
+                overlay: None,
+                rulebook,
+            })?
+        };
+        junctions.push(rp);
+    }
+
+    Ok(ResolvedPavingPlan { corridors, junctions })
 }
 
 /// Parse an OSM `surface=` or `sidewalk:surface=` tag (+ optional `smoothness=`).
@@ -905,5 +1017,86 @@ mod tests {
         let mut sem = VertexSemantics::default();
         apply_to_semantics(&mut sem, SurfaceKind::Sidewalk, res);
         assert_eq!(unpack_material_id(sem.material_id), Some((PavingMaterial::ConcreteBroom, CurbMaterial::ConcreteCurb)));
+    }
+
+    #[test]
+    fn real_paving_mesh_packs_per_side_block_paving_and_concrete_driveway_aprons() {
+        use crate::StreetscapeWorld;
+        use crate::heights::FlatElevation;
+        use crate::ingest::{GlobalFrame, SourceDriveway, SourceNetwork};
+
+        let rb = Rulebook::bundled("us-ca-sf").unwrap();
+        let mut src = SourceNetwork::empty("real-paving-e2e", "us-ca-sf", GlobalFrame::at_lat_lon(37.778, -122.4194, 1.0));
+        // 4-street closed city block: Market Street along z=0, cross streets at x=0 and x=80, back street at z=60.
+        src.ways.push(SourceWay::simple("w-mkt", "Market Street", "primary", vec![[-20.0, 0.0], [100.0, 0.0]]));
+        src.ways.push(SourceWay::simple("w-back", "Mission Street", "secondary", vec![[-20.0, 60.0], [100.0, 60.0]]));
+        src.ways.push(SourceWay::simple("w-west", "Spear Street", "tertiary", vec![[0.0, -20.0], [0.0, 80.0]]));
+        src.ways.push(SourceWay::simple("w-east", "Main Street", "tertiary", vec![[80.0, -20.0], [80.0, 80.0]]));
+        src.driveways.push(SourceDriveway {
+            id: "drv-mkt".into(),
+            curb_point: [40.0, 7.5],
+            inner_point: [40.0, 14.0],
+            width_m: Some(3.6),
+        });
+
+        let overlay = PavingOverlay::new(vec![OverlayRule {
+            source_id: "sidewalk-paving-sf-market-street".into(),
+            street_name: "Market Street".into(),
+            extent_bounds: Some([[-40.0, 0.0], [120.0, 0.0]]),
+            carriageway: None,
+            sidewalk: Some(PavingMaterial::BrickHerringbone),
+            curb: Some(CurbMaterial::GraniteCurb),
+        }]);
+        let terrain = FlatElevation(5.0);
+
+        let off_world = StreetscapeWorld::build_with_options(&src, &rb, &terrain, Some(&overlay), false).unwrap();
+        assert!(off_world.paving_plan.is_none());
+        for tile in off_world.meshes.tiles.values() {
+            assert!(
+                tile.semantics.iter().all(|s| (s.material_id & REAL_PAVING_PACKED_BIT) == 0),
+                "real_paving=false must never set REAL_PAVING_PACKED_BIT"
+            );
+        }
+
+        let on_world = StreetscapeWorld::build_with_options(&src, &rb, &terrain, Some(&overlay), true).unwrap();
+        assert!(on_world.paving_plan.is_some());
+        let mut brick_walk_verts = 0usize;
+        let mut concrete_walk_verts = 0usize;
+        let mut granite_curb_verts = 0usize;
+        let mut concrete_curb_verts = 0usize;
+        let mut apron_verts = 0usize;
+        for tile in on_world.meshes.tiles.values() {
+            for sem in &tile.semantics {
+                let Some((pave, curb)) = unpack_material_id(sem.material_id) else {
+                    continue;
+                };
+                if sem.surface_kind == SurfaceKind::Sidewalk as u8 {
+                    if pave == PavingMaterial::BrickHerringbone {
+                        brick_walk_verts += 1;
+                    } else if pave.is_scored_concrete() {
+                        concrete_walk_verts += 1;
+                    }
+                } else if sem.surface_kind == SurfaceKind::CurbFace as u8
+                    || sem.surface_kind == SurfaceKind::CurbTop as u8
+                {
+                    if curb == CurbMaterial::GraniteCurb {
+                        granite_curb_verts += 1;
+                    } else if curb == CurbMaterial::ConcreteCurb {
+                        concrete_curb_verts += 1;
+                    }
+                } else if sem.surface_kind == SurfaceKind::DrivewayApron as u8 {
+                    apron_verts += 1;
+                    assert!(
+                        pave.is_scored_concrete(),
+                        "driveway apron must stay poured concrete even along brick streets, got {pave:?}"
+                    );
+                }
+            }
+        }
+        assert!(brick_walk_verts > 0, "Market St block side must pack BrickHerringbone");
+        assert!(concrete_walk_verts > 0, "cross-street block sides must pack scored concrete");
+        assert!(granite_curb_verts > 0, "Market St curbs must pack GraniteCurb");
+        assert!(concrete_curb_verts > 0, "cross-street curbs must pack ConcreteCurb");
+        assert!(apron_verts > 0, "driveway apron must be emitted and packed");
     }
 }

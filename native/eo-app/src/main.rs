@@ -1153,6 +1153,10 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             | "--street-survey" | "--no-street-survey"
             | "--streetscape" | "--no-streetscape"
             | "--streetscape-look" | "--no-streetscape-look"
+            | "--smooth-curb-step" | "--no-smooth-curb-step"
+            | "--sidewalk-blend" | "--no-sidewalk-blend"
+            | "--driveway-cuts" | "--no-driveway-cuts"
+            | "--real-paving" | "--no-real-paving"
             | "--road-wear" | "--no-road-wear" | "--pavement-age" | "--no-pavement-age"
             | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways"
             | "--bike-lane-green" | "--no-bike-lane-green"
@@ -1370,6 +1374,10 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --street-pbr         Physically based street surfaces, aggregate, setts, walk relief & wear (--road-wear, --pavement-age, --grime, --street-life)\n\
     --street-survey      Surveyed street geometry: tapers, bikeways, parking & midblock crossings (--street-tapers, --bikeways, --survey-parking, --midblock-crossings)\n\
     --market-brick       Market Street's surveyed red brick herringbone footways, The Embarcadero to Octavia (on in the play look)\n\
+    --smooth-curb-step   Smooth angled pedestrian curb traversal without jumping (opt-in; --no-smooth-curb-step)\n\
+    --sidewalk-blend     Automatic walkable sidewalk-to-ground blending & urban plaza stitching (opt-in; --no-sidewalk-blend)\n\
+    --driveway-cuts      3D depressed driveway, drive-through, and parking-lot curb cuts in --streetscape (opt-in; --no-driveway-cuts)\n\
+    --real-paving        3-tier real-life street, sidewalk, plaza, and curb 4K CC0 paving materials (opt-in; --no-real-paving)\n\
     --lot-surface        The open-air car parks drawn as paving with surveyed stall rows and the CBC's accessible spaces (opt-in; --no-lot-surface)\n\
     --no-lot-oil         With --lot-surface: no oil drips under the stalls\n\
     --lot-cars           With --lot-surface: parked cars in the lots' stalls (opt-in; --no-lot-cars)\n\
@@ -1710,6 +1718,32 @@ pub fn streetscape() -> bool {
 /// Off by default; the last of it and `--no-streetscape-look` wins.
 pub fn streetscape_look() -> bool {
     last_switch("streetscape-look").unwrap_or(false)
+}
+
+/// `--smooth-curb-step`: smooth angled pedestrian curb traversal without jumping
+/// (`eo_player::Character::smooth_curb_step`). Off by default; last switch wins.
+pub fn smooth_curb_step() -> bool {
+    last_switch("smooth-curb-step").unwrap_or(false)
+}
+
+/// `--sidewalk-blend`: automatic walkable sidewalk-to-ground blending and flush
+/// urban plaza stitching (`eo_street::options::sidewalk_blend`). Off by default.
+pub fn sidewalk_blend() -> bool {
+    last_switch("sidewalk-blend").unwrap_or(false)
+}
+
+/// `--driveway-cuts`: real 3D depressed driveway, drive-through, and parking-lot
+/// curb cuts with flared wings in `--streetscape` (`eo_street::options::driveway_cuts`).
+/// Off by default.
+pub fn driveway_cuts() -> bool {
+    last_switch("driveway-cuts").unwrap_or(false)
+}
+
+/// `--real-paving`: planet-ready 3-tier street, sidewalk, plaza, and curb paving
+/// materials (`eo_street::options::real_paving`, `eo_render::street_pbr::real_paving`).
+/// Off by default.
+pub fn real_paving() -> bool {
+    last_switch("real-paving").unwrap_or(false)
 }
 
 pub fn street_tapers() -> bool {
@@ -3302,6 +3336,10 @@ fn main() -> Result<()> {
     eo_kit::garages::set_ceiling(last_switch("garage-ceiling").unwrap_or(true));
     eo_street::options::set_kerb_stalls(last_switch("kerb-stalls").unwrap_or(false));
     eo_street::options::set_streetscape(streetscape());
+    eo_street::options::set_sidewalk_blend(sidewalk_blend());
+    eo_street::options::set_driveway_cuts(driveway_cuts());
+    eo_street::options::set_real_paving(real_paving());
+    eo_render::street_pbr::set_real_paving(real_paving());
     eo_street::options::set_market_brick(market_brick());
     // `--subway` / `--subway-art` (strictly opt-in across every mode and tier) and companion switches:
     // initialized before `net::intercept`, `play::intercept`, `ui::run`, and `parse_args()` so every mode

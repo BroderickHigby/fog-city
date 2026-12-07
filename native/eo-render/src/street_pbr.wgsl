@@ -3034,8 +3034,8 @@ fn ssl_walk(
     rp_packed: bool,
     rp_pave_id: u32,
 ) {
-    // Do not overwrite laid stone/brick plazas.
-    if (cc0_p_plaza.w > 0.5) {
+    // Do not overwrite legacy laid stone/brick plazas unless explicitly dispatched by `--real-paving`.
+    if (cc0_p_plaza.w > 0.5 && !(SF_REAL_PAVING && rp_packed)) {
         return;
     }
     let pitch = CC0_SCORING_M;
@@ -3074,8 +3074,23 @@ fn ssl_walk(
         k_off = dot(tile, vec2<f32>(131.0, 977.0));
     }
 
-    // Subtle broom-finish concrete micro-grain + warm light-concrete contrast vs dark asphalt.
-    if (!rp_laid_paver) {
+    // Subtle broom-finish concrete micro-grain + warm light-concrete contrast vs dark asphalt,
+    // or monolithic heavy-pour driveway apron finish (distinct tone, transverse broom grain,
+    // crisp gutter-lip joint, and subtle vehicle tire tracks) on `SSL_KIND_DRIVEWAY`.
+    let is_driveway = has_sem && sk == SSL_KIND_DRIVEWAY;
+    if (is_driveway) {
+        let keep_d = wx_keep(0.06, fw);
+        let broom_d = (st_noise(vec2<f32>(along * 3.5, across * 24.0) + 2.7) - 0.5) * keep_d;
+        let tire = smoothstep(0.18, 0.75, across) * (0.5 + 0.5 * sin(along * 3.8 + vseed * 6.283)) * wx_keep(0.35, fw);
+        let lip_joint = wx_band(across, 0.022, fw) * wx_keep(0.08, fw);
+        let slope_k = smoothstep(0.9992, 0.991, n_geom.y);
+        (*s).albedo = (*s).albedo
+            * vec3<f32>(0.90, 0.895, 0.88)
+            * (1.0 + 0.06 * broom_d - 0.08 * tire - 0.38 * lip_joint - 0.04 * slope_k);
+        (*s).rough = clamp((*s).rough + 0.04 * broom_d - 0.06 * tire + 0.08 * lip_joint, 0.52, 0.98);
+        (*s).ao = mix((*s).ao, 0.95, 0.55) * (1.0 - 0.35 * lip_joint);
+        (*s).n = normalize(mix((*s).n, n_geom, 0.72));
+    } else if (!rp_laid_paver) {
         let broom = (st_noise(world.xz / 0.06 + 4.3) - 0.5) * wx_keep(0.06, fw);
         (*s).albedo = (*s).albedo * vec3<f32>(1.06, 1.05, 1.02) * (1.0 + 0.05 * broom);
         (*s).rough = clamp((*s).rough + 0.05 * broom, 0.55, 0.98);
@@ -3085,8 +3100,9 @@ fn ssl_walk(
     //    When `SF_STREET_PBR && gl > 0.3`, `sp_slabs` + `wr_joints` already rendered crisp
     //    kerb-aligned 3 ft SF concrete squares from the linear kerb gradient — do NOT double-draw
     //    a competing world-X/Z grid on top; apply semantic slab scoring only when `!SF_STREET_PBR`
-    //    or on wide islands/plazas where `gl <= 0.3`. Suppressed on non-concrete laid paving.
-    let need_ssl_slabs = pitch > 0.0 && !rp_laid_paver && has_frame && (!SF_STREET_PBR || gl <= 0.3);
+    //    or on wide islands/plazas where `gl <= 0.3`. Suppressed on non-concrete laid paving
+    //    and monolithic poured driveway aprons.
+    let need_ssl_slabs = pitch > 0.0 && !rp_laid_paver && !is_driveway && has_frame && (!SF_STREET_PBR || gl <= 0.3);
     if (need_ssl_slabs) {
         let cell = floor(vec2<f32>(along, across) / pitch) + vec2<f32>(k_off, 0.0);
         let la = fract(along / pitch);
