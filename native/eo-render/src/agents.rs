@@ -473,6 +473,10 @@ const LT_HEAD_LENS_SHARE: f32 = 0.06;\n{}{}",
 /// compiled out: the full ground lobe below them, the sunlit street's bounce
 /// under a deck), brighter than a deck's shade round them.
 fn agents_city_source() -> String {
+    agents_city_source_for(crate::look::shader_features().interior_volumes)
+}
+
+fn agents_city_source_for(with_interior_volumes: bool) -> String {
     let f = crate::look::shader_features();
     // Building-only `// sf:AAA_BUILDINGS+` blocks in `look_light.wgsl` (roof roughness,
     // skyline-field shadows/reflections, facade bounce) never apply to vehicles or people;
@@ -480,6 +484,7 @@ fn agents_city_source() -> String {
     // under `--play` (`--quality high --structures --tunnels --car-finish`) while buildings,
     // skyline, and HLOD keep full `AAA_ALL`.
     let mut ag_f = f;
+    ag_f.interior_volumes = with_interior_volumes;
     ag_f.aaa_buildings = 0;
     ag_f.unified_reflect = false;
     ag_f.window_sunlight = false;
@@ -543,7 +548,7 @@ fn agents_city_source() -> String {
     ag_f.auto_exposure_v2 = false;
     ag_f.photo_mode = false;
     ag_f.wire_light = false;
-    let heavy_extra = f.tunnels || f.interior_volumes;
+    let heavy_extra = f.tunnels || f.interior_volumes || (f.car_finish && (f.car_signals || f.garage_lights));
     let metal_ir_guard = (f.car_finish || f.car_signals || f.garage_lights) && heavy_extra;
     let ambient = if f.car_finish && (f.car_signals || f.garage_lights) && heavy_extra {
         crate::ambient::ShaderLevels::Plane
@@ -558,11 +563,11 @@ fn agents_city_source() -> String {
     let mut src = crate::look::with_shader_features(ag_f, || {
         crate::look::city_shader_source_variant_probes(ambient, shadows, false)
     });
-    // Keep `SF_INTERIOR_VOLUMES` & `iv_eval` available for agents (`people_contact.wgsl`,
-    // `people_capsules.wgsl`, `agents_draw.wgsl`) whenever `f.interior_volumes` is active
-    // (matching `ag_f.interior_volumes_active()`), without leaking `iv_eval` into
-    // `props_city_source` or duplicating it if `city_shader_source_variant_probes` already emitted it.
-    if f.interior_volumes {
+    // Keep `SF_INTERIOR_VOLUMES` & `iv_eval` available for people (`people_contact.wgsl`,
+    // `people_capsules.wgsl`, `agent-opaque-people`) whenever `with_interior_volumes` is true,
+    // while cars (`AG_PIPE = 1u`, `with_interior_volumes = false`) omit the `iv_eval` loop
+    // so `agent-opaque` stays strictly below Apple AGX's MTLCompilerService IR limit.
+    if with_interior_volumes {
         src = src.replacen("const SF_INTERIOR_VOLUMES: bool = false;", "const SF_INTERIOR_VOLUMES: bool = true;", 1);
         if !src.contains("fn iv_eval(") {
             src.push('\n');
@@ -1754,22 +1759,48 @@ impl AgentsGpu {
         let split = if split_pipes { person_mesh_split(lib) } else { None };
         let fs = if debug_ids { "agent_fs_ids" } else { "agent_fs" };
         let cars = if split_pipes && (split.is_some() || !has_atlas_side(lib)) { 1u32 } else { 0u32 };
+        // Cars (`AG_PIPE = 1u`) never enter subway stations or interior-volume buildings (garages
+        // use `GL_ENCLOSURE_EYE` and tunnels use the separate `bore` pipelines). Build the car-only
+        // module without `InteriorVolume` (`iv_eval`) or ground-contact entry points so `agent-opaque`
+        // and `agent-opaque-car-rt` stay well under Apple AGX's MTLCompilerService IR limit, while
+        // `agent-opaque-people` (`AG_PIPE = 2u`) and `people_contact` keep full `InteriorVolume`.
+        let cars_draw_src = (cars == 1).then(|| {
+            let mut car_sf = sf;
+            car_sf.interior_volumes = false;
+            car_sf.station = false;
+            car_sf.supermarket = false;
+            car_sf.interior_pbr = false;
+            let mut src = format!(
+                "{}\n{}\n{}\n{}\n{}\n{}\n{}",
+                agents_city_source_for(false),
+                people_shading_wgsl(),
+                car_wgsl(),
+                include_str!("agents_types.wgsl"),
+                include_str!("agents_common.wgsl"),
+                crate::look::with_shader_features(car_sf, || crate::look::sf_select(include_str!("agents_draw.wgsl"))),
+                crate::look::sf_select(include_str!("sky_velocity.wgsl")),
+            );
+            if npc_fade() {
+                src = src.replacen("const SF_NPC_FADE: bool = false;", "const SF_NPC_FADE: bool = true;", 1);
+            }
+            src.replacen("const AG_PIPE: u32 = 0u;", "const AG_PIPE: u32 = 1u;", 1)
+        });
         let make_pipe_module = |pipe: u32| -> wgpu::ShaderModule {
             let src = draw_src.replacen("const AG_PIPE: u32 = 0u;", &format!("const AG_PIPE: u32 = {pipe}u;"), 1);
             d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(draw_module_label()), source: wgpu::ShaderSource::Wgsl(src.into()) })
         };
-        let (opaque, glass) = if cars == 0 {
-            (pipes.make("agent-opaque", fs, false), pipes.make("agent-glass", fs, true))
-        } else {
-            let m = make_pipe_module(cars);
+        let (opaque, glass) = if let Some(car_src) = &cars_draw_src {
+            let m = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(draw_module_label()), source: wgpu::ShaderSource::Wgsl(car_src.as_str().into()) });
             (pipes.make_with_module(&m, "agent-opaque", fs, false), pipes.make_with_module(&m, "agent-glass", fs, true))
+        } else {
+            (pipes.make("agent-opaque", fs, false), pipes.make("agent-glass", fs, true))
         };
         let people_pipes = split.map(|k| {
             let m = make_pipe_module(2);
             (k, pipes.make_with_module(&m, "agent-opaque-people", fs, false), pipes.make_with_module(&m, "agent-glass-people", fs, true))
         });
         // (`--car-rt`) the cars' own module (`AG_PIPE` 1) kept for their traced pipelines (`enable_car_rt`).
-        let car_rt_init = (sf.car_rt && cars == 1).then(|| (draw_src.replacen("const AG_PIPE: u32 = 0u;", "const AG_PIPE: u32 = 1u;", 1), [draw_bgl.clone(), look.main_bind_group_layout().clone(), data_bgl.clone()]));
+        let car_rt_init = (sf.car_rt && cars == 1).then(|| (cars_draw_src.unwrap(), [draw_bgl.clone(), look.main_bind_group_layout().clone(), data_bgl.clone()]));
         // the agents' screen motion for the temporal resolve (single-sample, no ids).
         let prev_vel_on = sf.taa_polish || sf.motion_blur;
         let (velocity, velocity_glass, vel_prev_buf, vel_prev_bg) = if sample_count == 1 && !debug_ids {
