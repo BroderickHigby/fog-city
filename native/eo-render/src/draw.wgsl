@@ -730,43 +730,48 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
                 + st_noise(in.world.xz / 2.6 + vec2<f32>(8.3, 1.9)) * 0.30
                 + (1.0 - slab_h) * 0.15;
             let sheet_w = smoothstep(0.18, 0.86, broad_w);
-            let target_r = mix(0.24, 0.085, sheet_w);
+            let target_r = mix(0.24, 0.095, sheet_w);
             // Subtle slab-sheet wet variation only (`sky_light.wgsl` owns porous Lekner darkening)
             s.albedo = s.albedo * mix(1.0, mix(1.00, 0.90, sheet_w), wet_ramp);
-            let glz_r = mix(s.rough, min(s.rough, target_r), wet_ramp * 0.94);
-            let aa_w = min(0.08, 0.065 * smoothstep(0.04, 0.24, fw_w));
-            s.rough = sqrt(clamp(glz_r * glz_r + aa_w, 0.004, 1.0));
-            s.n = normalize(mix(s.n, n_geom, clamp((0.38 + 0.44 * sheet_w) * wet_ramp, 0.0, 0.84)));
+            // Use `target_r` directly (not `min(s.rough, target_r)`) and clamp strictly >= 0.085
+            // so NO promenade pixel ever crosses `rt_reflect.wgsl`'s `RR_MIRROR = 0.06` 3x cliff
+            // (eliminates the hard horizontal white-to-grey cutoff seam and `taa_rms` flicker).
+            let glz_r = max(mix(s.rough, target_r, wet_ramp * 0.94), mix(0.03, 0.085, wet_ramp));
+            let aa_w = min(0.055, 0.045 * smoothstep(0.04, 0.28, fw_w));
+            s.rough = max(sqrt(clamp(glz_r * glz_r + aa_w, 0.004, 1.0)), mix(0.03, 0.085, wet_ramp));
+            s.n = normalize(mix(s.n, n_geom, clamp((0.38 + 0.42 * sheet_w) * wet_ramp, 0.0, 0.82)));
             if (sky_w2_on()) {
                 sky_w2_water = max(sky_w2_water, mix(0.68, 0.96, sheet_w) * wet_ramp);
             }
             if (SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC)) {
                 sky_streak_w = max(sky_streak_w, mix(0.62, 0.94, sheet_w) * wet_ramp);
-                sky_streak_pud = max(sky_streak_pud, smoothstep(0.55, 0.95, sheet_w) * 0.48 * wet_ramp);
+                sky_streak_pud = max(sky_streak_pud, smoothstep(0.55, 0.95, sheet_w) * 0.42 * wet_ramp);
             }
             if (SKY_WR_FULL) {
                 let ak_c = s.rough / 0.22;
-                sky_wr_alpha_k = clamp(ak_c * ak_c, 0.18, 1.8);
+                sky_wr_alpha_k = clamp(ak_c * ak_c, 0.20, 1.8);
             }
         } else if (!concrete) {
             let road_sheet = smoothstep(0.20, 0.85, st_noise(in.world.xz / 7.8 + 5.3) * 0.62 + st_noise(in.world.xz / 2.6 + 1.9) * 0.38);
-            let target_ar = mix(0.22, 0.075, road_sheet);
+            let target_ar = mix(0.22, 0.085, road_sheet);
             // Subtle drainage-sheet tonal variation only (`sky_light.wgsl` owns porous wet asphalt darkening)
             s.albedo = s.albedo * mix(1.0, mix(1.00, 0.90, road_sheet), wet_ramp);
-            let glz_ar = mix(s.rough, min(s.rough, target_ar), wet_ramp * 0.92);
-            let aa_a = min(0.08, 0.065 * smoothstep(0.04, 0.24, fw_w));
-            s.rough = sqrt(clamp(glz_ar * glz_ar + aa_a, 0.004, 1.0));
-            s.n = normalize(mix(s.n, n_geom, clamp((0.42 + 0.38 * road_sheet) * wet_ramp, 0.0, 0.82)));
+            // Clamp strictly >= 0.080 so wet asphalt never crosses `RR_MIRROR = 0.06` (`rt_reflect.wgsl`)
+            // while remaining well inside crisp RT car & red taillight reflection range (`0.080..0.22`).
+            let glz_ar = max(mix(s.rough, target_ar, wet_ramp * 0.92), mix(0.03, 0.080, wet_ramp));
+            let aa_a = min(0.055, 0.045 * smoothstep(0.04, 0.28, fw_w));
+            s.rough = max(sqrt(clamp(glz_ar * glz_ar + aa_a, 0.004, 1.0)), mix(0.03, 0.080, wet_ramp));
+            s.n = normalize(mix(s.n, n_geom, clamp((0.42 + 0.36 * road_sheet) * wet_ramp, 0.0, 0.80)));
             if (sky_w2_on()) {
                 sky_w2_water = max(sky_w2_water, mix(0.75, 0.98, road_sheet) * wet_ramp);
             }
             if (SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC)) {
                 sky_streak_w = max(sky_streak_w, mix(0.70, 0.96, road_sheet) * wet_ramp);
-                sky_streak_pud = max(sky_streak_pud, smoothstep(0.55, 0.95, road_sheet) * 0.45 * wet_ramp);
+                sky_streak_pud = max(sky_streak_pud, smoothstep(0.55, 0.95, road_sheet) * 0.40 * wet_ramp);
             }
             if (SKY_WR_FULL) {
                 let ak_a = s.rough / 0.17;
-                sky_wr_alpha_k = clamp(ak_a * ak_a, 0.16, 1.8);
+                sky_wr_alpha_k = clamp(ak_a * ak_a, 0.18, 1.8);
             }
         }
     }
@@ -3809,14 +3814,15 @@ fn shade(in: VOut) -> vec4<f32> {
                 }
                 s.n = gn_l;
                 n_light = gn_l;
-                // Promote to `F_GLASS` with `lk_win_f0 == 0.0` so `look_light` derives warm bronze
-                // `f0 = mix(0.04, s.albedo, s.metal) = (0.041, 0.036, 0.032)` -> `igu_f ~ (0.078, 0.070, 0.062)`
-                // instead of `lm_lobby_glass`'s bright cool-blue `(0.18, 0.20, 0.21)`.
+                // Promote to `F_GLASS` with `lk_win_f0 == 0.0` so `look_light` derives warm dark smoked-bronze
+                // `f0 = mix(0.04, s.albedo, s.metal) = (0.036, 0.034, 0.032)` -> `igu_f ~ (0.070, 0.065, 0.061)`
+                // instead of `lm_lobby_glass`'s bright cool-blue `(0.18, 0.20, 0.21)`, keeping crisp dark
+                // street/car/forest-olive RT reflections with zero milky haze.
                 m.flags = m.flags | F_GLASS;
-                s.albedo = vec3<f32>(0.042, 0.028, 0.014);
-                s.metal = 0.30;
-                s.rough = 0.046;
-                // 3D parallax warm dark-bronze recessed lobby interior & recessed ceiling downlights
+                s.albedo = vec3<f32>(0.022, 0.015, 0.009);
+                s.metal = 0.26;
+                s.rough = 0.042;
+                // Deep dark-shadow 3D parallax recessed lobby interior + small subtle 3000K recessed ceiling downlights
                 let rd_l = -v;
                 let into_l = max(-dot(rd_l, n), 0.08);
                 let lob_d = 7.6;
@@ -3827,32 +3833,29 @@ fn shade(in: VOut) -> vec4<f32> {
                 let p_in = in.world + rd_l * t_hit_l;
                 let d_in = t_hit_l * into_l;
                 let u_in = dot(p_in.xz, tw_g);
-                // Architectural interior luminance scaled cleanly against scene exposure
-                let lob_scale = mix(1.0, 0.55, smoothstep(0.24, 0.55, look.sun.y)) / max(look.key.w, 0.35);
+                // Calibrated low interior exposure scale so walls/floor stay deep smoked shadow (~20 sRGB)
+                // while small warm ceiling downlight discs glint cleanly at the top soffit (card3 target).
+                let lob_scale = mix(0.28, 0.14, smoothstep(0.24, 0.55, look.sun.y)) / max(look.key.w, 1.0);
                 var lob_rad = vec3<f32>(0.0);
                 if (t_ceil_l <= t_back_l && t_ceil_l <= t_flr_l) {
-                    // Recessed dark warm-bronze lobby ceiling with soft 3000K recessed downlight grid
                     let g_u = (fract(u_in / 3.4) - 0.5) * 3.4;
                     let g_d = (fract(d_in / 3.0) - 0.5) * 3.0;
                     let d_lamp = length(vec2<f32>(g_u, g_d));
-                    let in_span = smoothstep(0.65, 1.35, d_in) * (1.0 - smoothstep(5.8, 7.4, d_in));
-                    let disc = (1.0 - smoothstep(0.10, 0.22, d_lamp)) * in_span;
-                    let halo = exp(-d_lamp * d_lamp * 1.25) * 0.14 * in_span;
-                    let ceil_base = vec3<f32>(0.028, 0.022, 0.016) * (1.0 - 0.35 * clamp(d_in / lob_d, 0.0, 1.0));
-                    lob_rad = (ceil_base + vec3<f32>(1.00, 0.80, 0.52) * (disc * 1.15 + halo)) * lob_scale;
+                    let in_span = smoothstep(0.75, 1.40, d_in) * (1.0 - smoothstep(5.4, 7.0, d_in));
+                    let disc = (1.0 - smoothstep(0.075, 0.155, d_lamp)) * in_span;
+                    let halo = exp(-d_lamp * d_lamp * 3.6) * 0.032 * in_span;
+                    let ceil_base = vec3<f32>(0.008, 0.006, 0.004) * (1.0 - 0.45 * clamp(d_in / lob_d, 0.0, 1.0));
+                    lob_rad = (ceil_base + vec3<f32>(1.00, 0.82, 0.54) * (disc * 0.72 + halo)) * lob_scale;
                 } else if (t_flr_l < t_back_l) {
-                    // Honed dark-stone lobby floor with soft warm downlight pool reflections
-                    let f_pool = exp(-pow((fract(u_in / 3.4) - 0.5) * 2.4, 2.0)) * (1.0 - clamp(d_in / lob_d, 0.0, 1.0));
-                    lob_rad = (vec3<f32>(0.020, 0.016, 0.013) + vec3<f32>(0.036, 0.026, 0.016) * f_pool) * lob_scale;
+                    let f_pool = exp(-pow((fract(u_in / 3.4) - 0.5) * 2.6, 2.0)) * (1.0 - clamp(d_in / lob_d, 0.0, 1.0));
+                    lob_rad = (vec3<f32>(0.005, 0.004, 0.003) + vec3<f32>(0.007, 0.005, 0.003) * f_pool) * lob_scale;
                 } else {
-                    // Recessed warm travertine/walnut lobby back wall with subtle vertical pilaster & wash
                     let h_in = clamp((p_in.y - objects[in.object].min.y) / 5.2, 0.0, 1.0);
-                    let pil = 0.82 + 0.18 * smoothstep(0.15, 0.35, abs(fract(u_in / 3.4) - 0.5));
-                    let wash = exp(-pow(1.0 - h_in, 2.0) * 2.8) * 0.048;
-                    lob_rad = (vec3<f32>(0.030, 0.023, 0.017) * (0.65 + 0.45 * h_in) + vec3<f32>(1.00, 0.78, 0.48) * wash) * pil * lob_scale;
+                    let pil = 0.80 + 0.20 * smoothstep(0.15, 0.35, abs(fract(u_in / 3.4) - 0.5));
+                    let wash = exp(-pow(1.0 - h_in, 2.0) * 3.4) * 0.009;
+                    lob_rad = (vec3<f32>(0.008, 0.006, 0.004) * (0.55 + 0.45 * h_in) + vec3<f32>(1.00, 0.78, 0.48) * wash) * pil * lob_scale;
                 }
-                // Perimeter soffit & kickplate darkening so mullions frame the glass cleanly
-                let edge_v = smoothstep(0.0, 0.25, h_lob) * smoothstep(5.35, 4.90, h_lob);
+                let edge_v = smoothstep(0.0, 0.22, h_lob) * smoothstep(5.35, 4.95, h_lob);
                 rm_emit = rm_emit + lob_rad * mix(0.45, 1.0, edge_v);
             }
         }

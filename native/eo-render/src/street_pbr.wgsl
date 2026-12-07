@@ -1176,16 +1176,16 @@ fn sp_pave(la: i32, p: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, world: vec3<f32>
 // sf:PHOTOREAL_CITY+
     if (la == CC0_L_HERRINGBONE_PAVEMENT) {
         // Crisp Market St clay herringbone brick: deep sandy mortar-joint cavity AO, warm clay
-        // crown richness, and foot-polished worn brick crowns (0.25-0.42 with tight Tokuyoshi-Kaplanyan
-        // specular AA) so card6 catches long warm storefront & headlight grazing reflections cleanly.
+        // crown richness, and foot-polished worn brick crowns (0.22-0.38 with tight Tokuyoshi-Kaplanyan
+        // specular AA) so card6 catches long warm storefront & Path-of-Gold grazing reflections cleanly.
         let fw_p = max(length(gx), length(gy));
         let joint_k = low * (1.0 - smoothstep(0.015, 0.14, fw_p));
         o.ao = clamp(o.ao * (1.0 - 0.44 * joint_k), 0.16, 1.35);
         o.alb = o.alb * mix(vec3<f32>(1.0), vec3<f32>(1.06, 0.99, 0.93), crown * 0.70) * (1.0 - 0.18 * joint_k);
-        let brick_r = mix(mix(0.42, 0.25, traffic), 0.92, low);
-        let aa_s2 = min(0.09, 0.075 * smoothstep(0.022, 0.14, fw_p));
+        let brick_r = mix(mix(0.38, 0.22, traffic), 0.92, low);
+        let aa_s2 = min(0.065, 0.055 * smoothstep(0.025, 0.16, fw_p));
         let aa_r = sqrt(clamp(brick_r * brick_r + aa_s2, 0.0009, 1.0));
-        o.rough = clamp(aa_r / max(lx.x, 0.05), 0.24, 1.6);
+        o.rough = clamp(aa_r / max(lx.x, 0.05), 0.21, 1.6);
     }
 // sf:end
     var crown_g = crown;
@@ -1288,7 +1288,14 @@ fn sp_paint_wear(s: ptr<function, Surface>, world: vec3<f32>, an: f32, dpx: vec3
     // which of it reaches through: the aggregate's tops first (the scan's least
     // occluded texels), decorrelated by the stones' own scatter
     let top = clamp(0.5 + (t.ao - ST_ASPHALT_MEAN_AO) * 1.5, 0.0, 1.0) * 0.6 + st_noise(q / 0.014 + 5.5) * 0.4;
+// sf:PHOTOREAL_CITY-
     let worn = mix(wear, smoothstep(1.0 - wear - 0.06, 1.0 - wear + 0.06, top), wx_keep(0.03, fw));
+// sf:end
+// sf:PHOTOREAL_CITY+
+    // Wider, softly feathered aggregate wear transition on road paint so wet crosswalks and white
+    // bike-lane stripes weather naturally instead of punching high-contrast black pepper speckles (card5).
+    let worn = mix(wear * 0.76, smoothstep(1.0 - wear - 0.24, 1.0 - wear + 0.24, top) * 0.80, wx_keep(0.045, fw));
+// sf:end
     var a = mix((*s).albedo, road, worn);
     // the line's own finish: a cast resin film, smooth fresh and chalking with
     // age (the weathering's soil, chips and tyre polish kept round it), so in a
@@ -1380,20 +1387,20 @@ fn sp_paint_wet_at(s: ptr<function, Surface>, p: vec2<f32>, has_pos: bool, worn:
     var w_r = pow(clamp(w, 0.0, 1.0), 0.78);
     var paint_streak_w = w;
 // sf:PHOTOREAL_CITY+
-    // Continuous, softly feathered rainwater glaze aligned to the carriageway sheet in `draw.wgsl`
-    // (eliminates binary chrome sticker islands on crosswalks/bike lanes and lets car & red taillight
-    // reflections glide seamlessly across road paint in coastal drizzle).
+    // Continuous, softly feathered rainwater glaze aligned to the carriageway sheet in `draw.wgsl`,
+    // kept strictly >= 0.078 (above `rt_reflect.wgsl`'s `RR_MIRROR = 0.06` cliff) so car & red
+    // taillight reflections glide seamlessly across road paint without binary seams or TAA flicker.
     let w_ramp_p = smoothstep(0.08, 0.45, w);
     w_r = max(w_r, w_ramp_p * 0.94);
     let sheet_p = select(0.5, smoothstep(0.20, 0.85, st_noise(p / 7.8 + 5.3) * 0.62 + st_noise(p / 2.6 + 1.9) * 0.38), has_pos);
-    let pr_gloss = clamp(mix(0.145, 0.068, sheet_p) + (micro - 0.5) * 0.025, 0.058, 0.16);
-    let pr_worn = clamp(mix(0.22, 0.125, sheet_p) + (micro - 0.5) * 0.04, 0.11, 0.25);
+    let pr_gloss = clamp(mix(0.155, 0.082, sheet_p) + (micro - 0.5) * 0.020, 0.078, 0.17);
+    let pr_worn = clamp(mix(0.22, 0.130, sheet_p) + (micro - 0.5) * 0.035, 0.115, 0.25);
     wet_r = mix(pr_gloss, pr_worn, wn);
-    paint_pud = smoothstep(0.55, 0.95, sheet_p) * 0.42 * w_ramp_p;
+    paint_pud = smoothstep(0.55, 0.95, sheet_p) * 0.40 * w_ramp_p;
     paint_streak_w = max(w, mix(0.72, 0.95, sheet_p) * w_ramp_p);
-    (*s).n = normalize(mix((*s).n, vec3<f32>(0.0, 1.0, 0.0), clamp((0.52 + 0.34 * sheet_p) * w_ramp_p, 0.0, 0.88)));
+    (*s).n = normalize(mix((*s).n, vec3<f32>(0.0, 1.0, 0.0), clamp((0.52 + 0.32 * sheet_p) * w_ramp_p, 0.0, 0.86)));
 // sf:end
-    (*s).rough = mix((*s).rough, min((*s).rough, wet_r), w_r);
+    (*s).rough = max(mix((*s).rough, min((*s).rough, wet_r), w_r), select(0.0, 0.078 * smoothstep(0.08, 0.45, w), SF_PHOTOREAL));
     if (sky_w2_on()) {
         sky_w2_water = max(sky_w2_water, max(paint_streak_w, paint_pud));
     }

@@ -1079,12 +1079,12 @@ fn pr_palm(s: ptr<function, Surface>, inst: PrInstance, local: vec3<f32>, uv: ve
         let wet_p = select(0.0, smoothstep(0.08, 0.45, skyu.wet.x), sky_on(skyu.flags.x, SKY_WET));
         let outer_p = smoothstep(0.85, 3.6, rh) * smoothstep(-1.6, 1.3, rel.y);
         if (leaflet) {
-            let sun_palm = mix(vec3<f32>(1.52, 1.44, 0.88), vec3<f32>(2.05, 1.76, 0.84), outer_p);
-            (*s).albedo = (*s).albedo * sun_palm * mix(1.0, 0.56, wet_p);
+            let sun_palm = mix(vec3<f32>(1.72, 1.54, 0.84), vec3<f32>(2.42, 2.00, 0.78), outer_p);
+            (*s).albedo = (*s).albedo * sun_palm * mix(1.0, 0.48, wet_p);
             (*s).rough = mix(0.46, 0.36, outer_p) + 0.07 * lw;
-            (*s).ao = mix((*s).ao, max((*s).ao, mix(0.54, 0.92, outer_p)), 0.55);
+            (*s).ao = mix((*s).ao, max((*s).ao, mix(0.58, 0.94, outer_p)), 0.62);
         } else {
-            (*s).albedo = (*s).albedo * vec3<f32>(1.42, 1.30, 0.96) * mix(1.0, 0.62, wet_p);
+            (*s).albedo = (*s).albedo * vec3<f32>(1.65, 1.46, 0.96) * mix(1.0, 0.56, wet_p);
         }
     }
     // the leaflets' normals: toward the crown's outward normal, each turned its own way
@@ -2652,7 +2652,19 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
         let rim_k_lf = select(0.22, mix(0.22, 0.48, dry_w), is_palm_pr);
         let rim_tint_lf = select(vec3<f32>(0.96, 1.08, 0.34), vec3<f32>(1.10, 1.08, 0.30), is_palm_pr);
         let leaf_rim = look.key.xyz * (s.albedo * rim_tint_lf) * (rim_k_lf * leaf_fres * leaf_rim_w / LK_PI) * leaf_g;
-        let leaf_tr_col = select(leaf_tr * tr_w, leaf_tr * tr_boost * tr_w, SF_DOLORES_OPTICS) + leaf_rim;
+        var leaf_tr_col = select(leaf_tr * tr_w, leaf_tr * tr_boost * tr_w, SF_DOLORES_OPTICS) + leaf_rim;
+        if (is_palm_pr) {
+            // Dry-daytime overhead sky & sunlit opposing-tower warm indirect canopy translucency
+            // through shaded street palm crowns (card1: Market St palms sit in building shadow;
+            // strictly 0 at night card6 and suppressed in wet overcast card5).
+            let palm_day_k = smoothstep(0.08, 0.25, look.sun.y) * dry_w * dry_w;
+            if (palm_day_k > 0.01) {
+                let sky_canyon = look.hemi_sky.xyz * vec3<f32>(1.24, 1.08, 0.72) + look.ambient.xyz * vec3<f32>(1.38, 1.16, 0.70);
+                let palm_t_ind = s.albedo * vec3<f32>(1.45, 1.24, 0.34);
+                let palm_crown_open = smoothstep(0.28, 0.88, s.ao) * smoothstep(-1.8, 1.2, in.local.y - 7.4);
+                leaf_tr_col = leaf_tr_col + sky_canyon * palm_t_ind * ((0.55 + 0.95 * palm_crown_open) * palm_day_k / LK_PI) * leaf_g;
+            }
+        }
         m.emissive = vec4<f32>(m.emissive.rgb + leaf_tr_col, m.emissive.w);
         // The street's lamps light the leaves from every side: what falls on
         // the far face passes through as the sun's does (T = R x T/R), so a
