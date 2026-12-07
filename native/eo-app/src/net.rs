@@ -381,6 +381,8 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--shop-patrons" | "--no-shop-patrons" => a.look.shop_patrons = s == "--shop-patrons",
             // the cinematic grade's retuned day and golden hours (render-only, opt-in)
             "--grade-retune" | "--no-grade-retune" => a.look.grade_retune = s == "--grade-retune",
+            // the trees' crowns over the ground (render-only, opt-in; eo-render canopy.rs)
+            "--canopy-light" | "--no-canopy-light" => a.look.canopy_light = s == "--canopy-light",
             "--stable-car-shadows" | "--no-stable-car-shadows" => a.look.stable_car_shadows = s == "--stable-car-shadows",
             "--bridge-detail" | "--no-bridge-detail" => {} // read by `crate::bridge_detail`
             "--no-vsync" => a.vsync = false,

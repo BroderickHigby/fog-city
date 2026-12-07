@@ -1,5 +1,5 @@
-//! (`--light-balance`, eo-render `light_balance::PART_CANOPY`) The crowns the
-//! occlusion pass's map round the eye holds (eo-render canopy.rs): every tree
+//! (`--canopy-light`, off by default) The crowns the occlusion pass's map
+//! round the eye holds (eo-render canopy.rs): every tree
 //! prop a props tile draws (the street trees, the parks' `Model::Tree` trees,
 //! the lidar broadleaves and the yards' lidar trees), each at its species' size
 //! times its own scale (`PropLibrary::tree_dims`: height, half crown) with its
@@ -11,12 +11,11 @@
 //! `record` is called as a tile is cooked (props.rs `cook`, on its worker) and
 //! keeps the tile's crowns; `pump` (props.rs `PropsRuntime::pump`, each frame)
 //! rasters the map on a thread when the eye's snapped origin moved or the
-//! crowns changed, and writes the finished raster. Without the part both
+//! crowns changed, and writes the finished raster. Without the switch both
 //! return at once: nothing is kept and no map exists.
 
 use eo_props::{Model, Prop};
 use eo_render::canopy::{self as cn, Crown};
-use eo_render::light_balance::{PART_CANOPY, part_on};
 use glam::Vec3;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -32,6 +31,8 @@ static DIRTY: AtomicBool = AtomicBool::new(false);
 /// The raster running on its thread: (origin, texels, crowns in it).
 type Raster = ([f64; 2], Vec<[f32; 2]>, usize);
 static PENDING: Mutex<Option<Receiver<Raster>>> = Mutex::new(None);
+/// A raster has been written to the map.
+static WRITTEN: AtomicBool = AtomicBool::new(false);
 
 /// Tiles whose centre lies further than this from the eye are let go (m): past the map's
 /// half diagonal (181 m) and its crowns' reach, with room for the eye to come back.
@@ -68,9 +69,9 @@ pub fn crowns_of(tree_dims: &[[f32; 2]], props: &[Prop]) -> Vec<Crown> {
         .collect()
 }
 
-/// Keeps a cooked tile's crowns (nothing without the part).
+/// Keeps a cooked tile's crowns (nothing without the switch).
 pub fn record(key: Key, tree_dims: &[[f32; 2]], props: &[Prop]) {
-    if !part_on(PART_CANOPY) {
+    if !cn::compiled() {
         return;
     }
     let crowns = crowns_of(tree_dims, props);
@@ -86,16 +87,14 @@ pub fn record(key: Key, tree_dims: &[[f32; 2]], props: &[Prop]) {
 /// Each frame: writes a finished raster, and starts one when the eye's snapped origin
 /// moved or the crowns changed (one at a time; the old map stays bound meanwhile).
 pub fn pump(ctx: &eo_render::GpuContext, look: &eo_render::look::LookGpu, eye: Vec3) {
-    if !part_on(PART_CANOPY) {
-        return;
-    }
     let Some(map) = look.canopy() else { return };
     let mut pending = PENDING.lock().unwrap();
     if let Some(rx) = pending.as_ref() {
         match rx.try_recv() {
             Ok((origin, texels, n)) => {
                 map.write(&ctx.queue, origin, &texels);
-                eprintln!("light-balance canopy: {n} crowns in the {} m map at ({:.0}, {:.0})", cn::N as f64 * cn::TEXEL_M, origin[0], origin[1]);
+                WRITTEN.store(true, Ordering::Relaxed);
+                eprintln!("canopy-light: {n} crowns in the {} m map at ({:.0}, {:.0})", cn::N as f64 * cn::TEXEL_M, origin[0], origin[1]);
                 *pending = None;
             }
             Err(TryRecvError::Empty) => return,
@@ -120,6 +119,12 @@ pub fn pump(ctx: &eo_render::GpuContext, look: &eo_render::look::LookGpu, eye: V
         let n = crowns.len();
         let _ = tx.send((origin, cn::raster(&crowns, origin), n));
     });
+}
+
+/// Whether the map holds the cooked tiles' crowns (props.rs `PropsRuntime::settled`, so a
+/// capture waits for it): a raster written, none running and none owed. True without the switch.
+pub fn settled() -> bool {
+    !cn::compiled() || (WRITTEN.load(Ordering::Relaxed) && PENDING.lock().unwrap().is_none() && !DIRTY.load(Ordering::Relaxed))
 }
 
 #[cfg(test)]
