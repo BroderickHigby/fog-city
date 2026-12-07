@@ -497,6 +497,31 @@ fn play_look_enables_rt_and_hybrid_rooms_with_kill_switches() {
     assert!(!b.look.glass_rt && !b.look.rt_shadows && !b.look.hybrid_rooms, "--play --bench without --play-look stays off");
 }
 
+/// (`--far-haze`, `--far-filter`) on in the play look (`--play`, and `--play-look` on any
+/// line), off in a plain run and every `--quality` tier; each `--no-` form takes its own out
+/// (compiled out: the far city as before), and the last of a switch and its `--no-` form wins.
+#[test]
+fn the_far_haze_and_filter_are_play_look_defaults_with_kill_switches() {
+    let feats = |a: &Args| {
+        let f = eo_render::look::ShaderFeatures::of(&a.look, false, false, false);
+        (f.far_haze, f.far_filter)
+    };
+    for tier in [&[][..], &["--quality", "high"][..], &["--quality", "hyper"][..]] {
+        assert_eq!(feats(&main_parse(tier)), (false, false), "{tier:?}");
+        assert_eq!(feats(&main_parse(&[&["--play-look"], tier].concat())), (true, true), "--play-look {tier:?}");
+        assert_eq!(feats(&play(tier).0), (true, true), "--play {tier:?}");
+        assert_eq!(feats(&main_parse(&[&["--play-look", "--no-far-haze"], tier].concat())), (false, true), "{tier:?}");
+        assert_eq!(feats(&main_parse(&[&["--play-look", "--no-far-filter"], tier].concat())), (true, false), "{tier:?}");
+        assert_eq!(feats(&play(&[&["--no-far-haze", "--no-far-filter"], tier].concat()).0), (false, false), "--play {tier:?}");
+    }
+    for line in [&["--shots", "views.json", "--out", "caps"][..], &["--scene-cards", "--out", "caps"][..], &["--bench"][..]] {
+        assert_eq!(feats(&main_parse(&[line, &["--play-look", "--no-far-haze", "--no-far-filter"]].concat())), (false, false), "{line:?}");
+        assert_eq!(feats(&main_parse(&[line, &["--play-look", "--no-far-haze", "--far-haze"]].concat())), (true, true), "{line:?}: the last wins");
+    }
+    assert_eq!(feats(&main_parse(&["--far-haze", "--far-filter"])), (true, true), "asked for on a plain line");
+    assert_eq!(feats(&main_parse(&["--far-haze", "--no-far-haze"])), (false, false), "the last wins");
+}
+
 /// (`--air-lens`) off in every default: a plain run, `--play`, `--play-look` and every
 /// `--quality` tier; the line turns it on (compiled in only under the cinematic look) with
 /// `--shots`, `--scene-cards`, `--bench` and `--play-look`, and the last of it and its `--no-`

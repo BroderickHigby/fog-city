@@ -679,6 +679,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-sky-ground-light" => a.look.sky.sky_ground_light = false,
             "--haze-medium" => a.look.sky.haze_medium = true,
             "--no-haze-medium" => a.look.sky.haze_medium = false,
+            "--far-haze" | "--no-far-haze" => a.look.far_haze = s == "--far-haze",
+            "--far-filter" | "--no-far-filter" => a.look.far_filter = s == "--far-filter",
             "--weather" => {
                 let v = val()?;
                 a.look.sky.weather = match v.as_str() {
@@ -1215,6 +1217,11 @@ fn play_look_defaults_with(
     // 5b. Sky track (San Francisco's fair-weather cumulus; the haze in the sky's own medium)
     a.look.sky.fair_cumulus = query("--fair-cumulus", "--no-fair-cumulus", None);
     a.look.sky.haze_medium = query("--haze-medium", "--no-haze-medium", None);
+    // the far city in the air's own haze away from the sun (`--far-haze`: the skyline aerial's
+    // day pull-back toward the sun only) and its far glass filtered by its pixel footprint
+    // (`--far-filter`); each `--no-` form draws the far city as before
+    a.look.far_haze = query("--far-haze", "--no-far-haze", None);
+    a.look.far_filter = query("--far-filter", "--no-far-filter", None);
     a.look.sky.sky_ground_light = query("--sky-ground-light", "--no-sky-ground-light", None);
     a.look.sky.god_rays = query("--god-rays", "--no-god-rays", None);
     a.look.sky.marine_fog = query("--marine-fog", "--no-marine-fog", None);
