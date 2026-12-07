@@ -269,7 +269,7 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
     let preset = info & 0xffu;
     var wear = f32((info >> 16u) & 0xffu) * (1.0 / 255.0);
     if ((info & 0x100u) != 0u && sw.misc.x > 0.5) {
-        wear = max(wear, ts_cover_wear(sw_aerial(xz)));
+        wear = max(wear, ts_cover_wear(sw_aerial(xz)) * 0.45);
     }
     let pr = ts_preset(preset);
     let f = ts_field(xz, TsPatch(preset, wear, edge_m));

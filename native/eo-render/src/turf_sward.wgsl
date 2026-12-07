@@ -105,24 +105,31 @@ fn ts_field_fw(xz: vec2<f32>, p: TsPatch, fw: f32) -> TsField {
     let q = xz + (vec2<f32>(ts_noise(wp + vec2<f32>(1.7, 9.2)), ts_noise(wp + vec2<f32>(6.3, 2.8))) - 0.5) * 12.0;
     let k2 = 1.0 - smoothstep(0.5, 1.6, fw);
     let k3 = 1.0 - smoothstep(0.15, 0.5, fw);
+    // keep low-frequency ragged breakup active beyond 15 m grazing angles (fixes GGP hard tan block)
+    let k2_rag = 1.0 - smoothstep(0.8, 2.8, fw);
     // irrigation and soil vigour (37 m and 11 m)
     let vig = (ts_noise(ts_turn(q / 37.0, 0.3)) * 0.62 + ts_noise(ts_turn(q / 11.0, 1.1) + vec2<f32>(3.7, 0.4)) * 0.38 - 0.5) * 2.0;
     // the lawn's own dry patches (5.5 m, 2.1 m, 0.7 m), drier where the vigour is low
     let cn = ts_noise(ts_turn(q / 5.5, 0.9) + vec2<f32>(11.3, 2.0)) * 0.62
         + mix(0.5, ts_noise(ts_turn(q / 2.1, 2.0) + vec2<f32>(5.1, 8.8)), k2) * 0.26
         + mix(0.5, ts_noise(ts_turn(xz / 0.7, 0.4) + vec2<f32>(7.7, 1.3)), k3) * 0.12;
-    let thr = 0.715 - 0.41 * pr.cure;
-    let base_cure = smoothstep(thr - 0.1, thr + 0.1, cn - 0.08 * vig);
+    let cure_share = select(pr.cure, clamp(pr.cure + 0.12, 0.0, 0.85), TS_LAWN_MIX);
+    let thr = 0.715 - 0.41 * cure_share;
+    let base_cure = smoothstep(thr - 0.11, thr + 0.11, cn - select(0.08, 0.14, TS_LAWN_MIX) * vig);
     // the worn band along the lawn's edge, ragged
     let rag = mix(0.5, ts_noise(ts_turn(xz / 0.55, 1.3) + vec2<f32>(2.2, 4.9)), k3) - 0.5;
     let edge = 1.0 - smoothstep(0.0, pr.edge_band_m, p.edge_m + rag * 0.4 * pr.edge_band_m);
     let wear = clamp(max(p.wear * pr.wear_resp, edge * 0.8), 0.0, 1.0);
-    // worn ground cures in a ragged mottle of straw and green, never a flat sheet
-    let wrag = mix(0.5, ts_noise(ts_turn(xz / 0.9, 0.7) + vec2<f32>(4.4, 3.1)), k3) - 0.5;
-    let worn_cure = smoothstep(0.2, 0.9, wear + wrag * 0.5) * 0.75;
+    // worn ground cures in a ragged mottle of straw and green, never a flat sheet or hard block
+    let wrag_lo = mix(0.5, ts_noise(ts_turn(q / 3.2, 1.4) + vec2<f32>(1.9, 6.2)), k2_rag) - 0.5;
+    let wrag_hi = mix(0.5, ts_noise(ts_turn(xz / 0.9, 0.7) + vec2<f32>(4.4, 3.1)), k3) - 0.5;
+    let wrag = wrag_lo * 0.65 + wrag_hi * 0.35;
+    let worn_cure = smoothstep(0.24, 0.92, wear + wrag * 0.55) * 0.52;
     let cure = clamp(max(base_cure, worn_cure), 0.0, 1.0);
-    let soil = smoothstep(0.62, 1.0, wear + (mix(0.5, ts_noise(xz / 0.45 + vec2<f32>(9.9, 0.3)), k3) - 0.5) * 0.5) * 0.75;
-    let thatch = clamp(cure * 0.55 + wear * 0.45, 0.0, 1.0);
+    let soil_n = wrag_lo * 0.5 + (mix(0.5, ts_noise(xz / 0.45 + vec2<f32>(9.9, 0.3)), k3) - 0.5) * 0.5;
+    let soil = smoothstep(0.68, 1.02, wear + soil_n * 0.5) * 0.45;
+    let thatch_n = mix(0.5, ts_noise(ts_turn(xz / 1.4, 2.1) + vec2<f32>(3.3, 7.1)), k2);
+    let thatch = clamp(cure * 0.55 + wear * 0.35 + select(0.0, smoothstep(0.45, 0.85, thatch_n - 0.15 * vig) * 0.28, TS_LAWN_MIX), 0.0, 1.0);
     // clover in patches 0.3-2 m across, not in the worn or cured ground
     let cl = ts_noise(ts_turn(xz / 1.3, 2.4) + vec2<f32>(13.1, 6.0)) * 0.7 + mix(0.5, ts_noise(ts_turn(xz / 0.42, 0.2) + vec2<f32>(6.6, 2.2)), k3) * 0.3;
     let cthr = 0.80 - 1.05 * pr.clover;
@@ -137,16 +144,26 @@ fn ts_field(xz: vec2<f32>, p: TsPatch) -> TsField {
 
 // The live green's albedo for vigour `vig` and clover `clover` (linear).
 fn ts_green(pr: TsPreset, vig: f32, clover: f32) -> vec3<f32> {
-    var g = pr.green * (1.0 + 0.14 * vig);
-    g = g * mix(vec3<f32>(1.0), select(vec3<f32>(1.08, 1.0, 0.82), vec3<f32>(0.93, 1.0, 1.04), vig > 0.0), abs(vig) * 0.6);
-    // white clover's leaves: a darker, cooler green than the grass
-    return mix(g, pr.green * vec3<f32>(0.74, 0.9, 1.0), clover);
+    var base = pr.green;
+    if (TS_LAWN_MIX) {
+        // Warm California late-summer olive-green (~116-120 deg Oklab) instead of cold emerald.
+        base = base * vec3<f32>(1.08, 0.99, 0.92);
+    }
+    var g = base * (1.0 + 0.14 * vig);
+    g = g * mix(vec3<f32>(1.0), select(vec3<f32>(1.10, 1.0, 0.80), vec3<f32>(0.94, 1.0, 0.98), vig > 0.0), abs(vig) * 0.6);
+    // white clover's leaves: slightly deeper warm-olive green
+    let cl_tint = select(vec3<f32>(0.74, 0.9, 1.0), vec3<f32>(0.82, 0.92, 0.84), TS_LAWN_MIX);
+    return mix(g, base * cl_tint, clover);
 }
 
 // The sward's mean albedo where the field is `f` (linear).
 fn ts_albedo(f: TsField, p: TsPatch) -> vec3<f32> {
     let pr = ts_preset(p.preset);
     var a = mix(ts_green(pr, f.vigour, f.clover), pr.straw, f.cure);
+    if (TS_LAWN_MIX) {
+        let earth_thatch = mix(pr.soil, pr.straw * 0.72, 0.35);
+        a = mix(a, earth_thatch, f.thatch * 0.24);
+    }
     return mix(a, pr.soil, f.soil);
 }
 
@@ -155,7 +172,7 @@ fn ts_albedo(f: TsField, p: TsPatch) -> vec3<f32> {
 // terrain's aerial survey); the image's colour itself is never drawn.
 fn ts_cover_wear(c: vec3<f32>) -> f32 {
     let rg = c.r / max(c.g, 1e-4);
-    return smoothstep(0.72, 1.02, rg);
+    return smoothstep(0.80, 1.18, rg) * 0.65;
 }
 
 // The canopy's light at height fraction `t` (0 the floor, 1 the top), for the
@@ -173,8 +190,10 @@ struct TsCanopy {
 fn ts_canopy_light(alb: vec3<f32>, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, t: f32, p: TsPatch) -> TsCanopy {
     let pr = ts_preset(p.preset);
     let depth = (1.0 - t) * (1.0 - t);
-    let sun = exp(-pr.k_sun * pr.lai * depth);
-    let sky = exp(-pr.k_sky * pr.lai * depth);
+    // Relaxed Beer-Lambert floor so lower canopy / floor quads keep warm bounced energy
+    // and near sward luminance matches the far ground seamlessly across FADE_START_M..FADE_END_M.
+    let sun = mix(0.58, 1.0, exp(-pr.k_sun * pr.lai * depth));
+    let sky = mix(0.68, 1.0, exp(-pr.k_sky * pr.lai * depth));
     // the sun on the blade's far side (n faces the eye): light through the leaf, strongest toward the sun
     let back = clamp(-dot(n, l), 0.0, 1.0);
     let fwd = pow(clamp(dot(-v, l) * 0.5 + 0.5, 0.0, 1.0), 3.0);

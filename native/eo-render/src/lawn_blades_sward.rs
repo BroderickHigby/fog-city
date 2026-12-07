@@ -68,6 +68,7 @@ use crate::look::LookGpu;
 use crate::scene::{GpuObject, ObjectKind, Vertex};
 use crate::{DEPTH_FORMAT, IDS_FORMAT};
 use bytemuck::{Pod, Zeroable};
+use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -104,6 +105,92 @@ pub fn on() -> bool {
 /// Whether the sward's blades draw (the material, and the blades not turned off).
 pub fn blades_on() -> bool {
     on() && super::enabled()
+}
+
+// ---- Stage 4 & 5 feature flags (`--lawn-mix`, `--lawn-kinds`) -------------------------
+
+/// Stage 4: photographic warm SF lawn material (off by default on `medium`; enabled by
+/// `--lawn-mix` or `--play-look`, disabled by `--no-lawn-mix`).
+pub const LAWN_MIX_SWITCH: &str = "--lawn-mix";
+pub const NO_LAWN_MIX_SWITCH: &str = "--no-lawn-mix";
+pub const LAWN_MIX_SWITCHES: [&str; 2] = [LAWN_MIX_SWITCH, NO_LAWN_MIX_SWITCH];
+
+/// Stage 5: near blade botanical variety & TAA-safe sub-pixel stability (off by default on
+/// `medium`; enabled by `--lawn-kinds` or `--play-look`, disabled by `--no-lawn-kinds`).
+pub const LAWN_KINDS_SWITCH: &str = "--lawn-kinds";
+pub const NO_LAWN_KINDS_SWITCH: &str = "--no-lawn-kinds";
+pub const LAWN_KINDS_SWITCHES: [&str; 2] = [LAWN_KINDS_SWITCH, NO_LAWN_KINDS_SWITCH];
+
+static LAWN_MIX_ENABLED: AtomicBool = AtomicBool::new(false);
+static LAWN_KINDS_ENABLED: AtomicBool = AtomicBool::new(false);
+
+thread_local! {
+    static LAWN_MIX_SCOPED: Cell<Option<bool>> = const { Cell::new(None) };
+    static LAWN_KINDS_SCOPED: Cell<Option<bool>> = const { Cell::new(None) };
+}
+
+pub fn set_lawn_mix(on: bool) {
+    LAWN_MIX_ENABLED.store(on, Ordering::Relaxed);
+}
+
+pub fn lawn_mix_last_given<S: AsRef<str>>(args: &[S]) -> Option<bool> {
+    args.iter().rev().map(|a| a.as_ref()).find(|a| *a == LAWN_MIX_SWITCH || *a == NO_LAWN_MIX_SWITCH).map(|a| a == LAWN_MIX_SWITCH)
+}
+
+pub fn set_lawn_mix_from_args<S: AsRef<str>>(args: &[S]) {
+    set_lawn_mix(lawn_mix_last_given(args).unwrap_or(false));
+}
+
+pub fn lawn_mix_enabled() -> bool {
+    LAWN_MIX_SCOPED.with(|s| s.get()).unwrap_or_else(|| LAWN_MIX_ENABLED.load(Ordering::Relaxed))
+}
+
+pub fn with_lawn_mix<R>(on: bool, body: impl FnOnce() -> R) -> R {
+    let old = LAWN_MIX_SCOPED.with(|s| s.replace(Some(on)));
+    struct Restore(Option<bool>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            LAWN_MIX_SCOPED.with(|s| s.set(self.0));
+        }
+    }
+    let _restore = Restore(old);
+    body()
+}
+
+pub fn set_lawn_kinds(on: bool) {
+    LAWN_KINDS_ENABLED.store(on, Ordering::Relaxed);
+}
+
+pub fn lawn_kinds_last_given<S: AsRef<str>>(args: &[S]) -> Option<bool> {
+    args.iter().rev().map(|a| a.as_ref()).find(|a| *a == LAWN_KINDS_SWITCH || *a == NO_LAWN_KINDS_SWITCH).map(|a| a == LAWN_KINDS_SWITCH)
+}
+
+pub fn set_lawn_kinds_from_args<S: AsRef<str>>(args: &[S]) {
+    set_lawn_kinds(lawn_kinds_last_given(args).unwrap_or(false));
+}
+
+pub fn lawn_kinds_enabled() -> bool {
+    LAWN_KINDS_SCOPED.with(|s| s.get()).unwrap_or_else(|| LAWN_KINDS_ENABLED.load(Ordering::Relaxed))
+}
+
+pub fn with_lawn_kinds<R>(on: bool, body: impl FnOnce() -> R) -> R {
+    let old = LAWN_KINDS_SCOPED.with(|s| s.replace(Some(on)));
+    struct Restore(Option<bool>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            LAWN_KINDS_SCOPED.with(|s| s.set(self.0));
+        }
+    }
+    let _restore = Restore(old);
+    body()
+}
+
+fn sward_feature_consts() -> String {
+    format!(
+        "const TS_LAWN_MIX: bool = {};\nconst TS_LAWN_KINDS: bool = {};\n",
+        lawn_mix_enabled(),
+        lawn_kinds_enabled(),
+    )
 }
 
 // ---- presets (data/turf-presets.json) -------------------------------------------------
@@ -249,14 +336,14 @@ pub fn wgsl() -> String {
     if !on() {
         return String::new();
     }
-    format!("\n{}\n{}", include_str!("turf_sward.wgsl"), presets_wgsl())
+    format!("\n{}{}\n{}", sward_feature_consts(), include_str!("turf_sward.wgsl"), presets_wgsl())
 }
 
 /// The self-contained part of turf_sward.wgsl (above `ts:surface`) and the presets (the cull's).
 pub fn field_wgsl() -> String {
     let src = include_str!("turf_sward.wgsl");
     let cut = src.find(MARKER).unwrap_or(src.len());
-    format!("{}\n{}", &src[..cut], presets_wgsl())
+    format!("{}{}\n{}", sward_feature_consts(), &src[..cut], presets_wgsl())
 }
 
 pub fn cull_plain_wgsl() -> String {
@@ -1304,6 +1391,46 @@ mod tests {
             let store = SwardStore::from_data(data, 2);
             let (_, y) = store.site(chunk * 0.5, chunk * 0.5).expect("blades");
             assert!((y - 25.5).abs() < 1e-3, "the relief patch's height: {y}");
+        }
+    }
+
+    #[test]
+    fn lawn_mix_and_kinds_flags_default_off_and_validate_both_states() {
+        assert!(!lawn_mix_enabled(), "lawn_mix defaults off on medium");
+        assert!(!lawn_kinds_enabled(), "lawn_kinds defaults off on medium");
+        assert_eq!(lawn_mix_last_given::<&str>(&[]), None);
+        assert_eq!(lawn_mix_last_given(&["--lawn-mix", "--no-lawn-mix"]), Some(false));
+        assert_eq!(lawn_mix_last_given(&["--no-lawn-mix", "--lawn-mix"]), Some(true));
+        assert_eq!(lawn_kinds_last_given::<&str>(&[]), None);
+        assert_eq!(lawn_kinds_last_given(&["--lawn-kinds", "--no-lawn-kinds"]), Some(false));
+        assert_eq!(lawn_kinds_last_given(&["--no-lawn-kinds", "--lawn-kinds"]), Some(true));
+
+        for (mix, kinds) in [(false, false), (true, false), (false, true), (true, true)] {
+            with_lawn_mix(mix, || {
+                with_lawn_kinds(kinds, || {
+                    assert_eq!(lawn_mix_enabled(), mix);
+                    assert_eq!(lawn_kinds_enabled(), kinds);
+                    validate(&format!("sward cull plain mix={mix} kinds={kinds}"), &cull_plain_wgsl());
+                    validate(&format!("sward cull hzb mix={mix} kinds={kinds}"), &cull_hzb_wgsl());
+                    crate::look::with_shader_features(sward_features(), || {
+                        let sward_draw = draw_wgsl();
+                        validate(&format!("sward draw mix={mix} kinds={kinds}"), &sward_draw);
+                        // Also validate the city shader and standard lawn_blades_draw with LB_LAWN_MIX / LB_LAWN_KINDS flipped on.
+                        let mut city = crate::look::city_shader_source_variant_probes(crate::ambient::ShaderLevels::Full, crate::look::ShadowLevels::Full, false);
+                        let mut lb_draw = super::super::draw_wgsl();
+                        if mix {
+                            city = city.replace("const LB_LAWN_MIX: bool = false;", "const LB_LAWN_MIX: bool = true;");
+                            lb_draw = lb_draw.replace("const LB_LAWN_MIX: bool = false;", "const LB_LAWN_MIX: bool = true;");
+                        }
+                        if kinds {
+                            city = city.replace("const LB_LAWN_KINDS: bool = false;", "const LB_LAWN_KINDS: bool = true;");
+                            lb_draw = lb_draw.replace("const LB_LAWN_KINDS: bool = false;", "const LB_LAWN_KINDS: bool = true;");
+                        }
+                        validate(&format!("city mix={mix} kinds={kinds}"), &city);
+                        validate(&format!("lawn_blades_draw mix={mix} kinds={kinds}"), &lb_draw);
+                    });
+                });
+            });
         }
     }
 }

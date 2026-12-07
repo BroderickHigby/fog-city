@@ -2203,8 +2203,28 @@ fn shade(in: VOut) -> vec4<f32> {
         s.rough = 0.9;
     } else if (surveyed_park_ground) {
         park_observed_soil(&s, in.world, n, dpx, dpy, clamp((-127.0*in.aux.y - 1.0)/126.0,0.0,1.0));
+// sf:TURF&TURF_SWARD+
+        let pg_lw = nt_turf_weight(s.albedo).x;
+        if (pg_lw > 0.25) {
+            var pg_s = s;
+            ts_surface(&pg_s, in.world, n, dpx, dpy, TsPatch(TS_PRESET_IRRIGATED_PARK, 0.0, 1.0e4));
+            let pg_k = smoothstep(0.25, 0.65, pg_lw);
+            s.albedo = mix(s.albedo, pg_s.albedo, pg_k);
+            s.rough = mix(s.rough, pg_s.rough, pg_k);
+        }
+// sf:end
     } else if (park_ground) {
         park_soil(&s, in.world, n, dpx, dpy, in.aux.y);
+// sf:TURF&TURF_SWARD+
+        let pg_lw = nt_turf_weight(s.albedo).x;
+        if (pg_lw > 0.25) {
+            var pg_s = s;
+            ts_surface(&pg_s, in.world, n, dpx, dpy, TsPatch(TS_PRESET_IRRIGATED_PARK, 0.0, 1.0e4));
+            let pg_k = smoothstep(0.25, 0.65, pg_lw);
+            s.albedo = mix(s.albedo, pg_s.albedo, pg_k);
+            s.rough = mix(s.rough, pg_s.rough, pg_k);
+        }
+// sf:end
     } else if (gg3_ground) {
         gg3_terrain(&s, in.world, n, dpx, dpy, in.aux.y);
     }
