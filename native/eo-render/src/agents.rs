@@ -1654,9 +1654,12 @@ impl AgentsGpu {
         let cull_c = [compute_c("assign"), compute_c("offsets"), compute_c("scatter")];
 
         // Agent data (group 2 of the colour and shadow pipelines).
+        let vs = wgpu::ShaderStages::VERTEX;
         let data_bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("agent-data-bgl"),
-            entries: &[entry(0, vf, ubuf), entry(1, vf, sbuf(true)), entry(2, vf, sbuf(true)), entry(3, vf, sbuf(true)), entry(4, vf, sbuf(true)), entry(5, vf, sbuf(true))],
+            // Bindings 3..=5 (`ag_meshes`, `ag_bones`, `ag_visible`) are vertex-only; keeping them
+            // out of FRAGMENT preserves headroom for `agent-car-rt-layout` under Metal's 29-buffer cap.
+            entries: &[entry(0, vf, ubuf), entry(1, vf, sbuf(true)), entry(2, vf, sbuf(true)), entry(3, vs, sbuf(true)), entry(4, vs, sbuf(true)), entry(5, vs, sbuf(true))],
         });
         let data_bg = d.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("agent-data-bg"),

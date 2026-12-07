@@ -62,6 +62,11 @@ struct RtInteriorLight {
 // one entry per acceleration-structure geometry: instance custom data + geometry index.
 @group(0) @binding(4) var<storage, read> rt_geos: array<RtGeo>;
 @group(0) @binding(5) var<storage, read> rt_mats: array<RtMat>;
+// Abstracted material fetch so `city_blend_trace_wgsl` can read Group 0's `materials`
+// without duplicating the fragment buffer slot (preserving Metal's 29-buffer limit).
+fn rt_fetch_mat(mi: u32) -> RtMat {
+    return rt_mats[mi]; // RT_BLEND_MAT_FETCH
+}
 // each kit map layer's mean albedo (linear rgb), 0.5 grey until the bake lands.
 @group(0) @binding(6) var<storage, read> rt_layer_mean: array<vec4<f32>>;
 // sf:INTERIOR_PBR+
@@ -408,7 +413,7 @@ fn rt_albedo(g: RtGeo, colour: u32, hit_p: vec3<f32>, n: vec3<f32>, dist: f32) -
     if (kind == 5u) {
         mi = mi + u32(round(c.a * 255.0)); // the kit palette index
     }
-    let m = rt_mats[mi];
+    let m = rt_fetch_mat(mi);
     if ((m.flags & RT_F_GLASS) != 0u) {
         return vec3<f32>(RT_GLASS_ALBEDO);
     }
@@ -955,10 +960,11 @@ fn rt_hit(o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32) -> RtHit {
     }
     // Mask off bits 24..31 (e.g. landmarks.rs F_WET_GROUND / F_LANDMARK / F_LM_FLOOD in bits 28..30)
     // and bits 21..22 (`RT_HF_NEON_SIGN` / `RT_HF_PERSON`) so static material flags never collide with `RT_HF_*`.
-    r.flags = rt_mats[mi].flags & 0x00ffffffu;
+    let m_hit = rt_fetch_mat(mi);
+    r.flags = m_hit.flags & 0x00ffffffu;
     r.flags = r.flags & (~(RT_HF_PERSON | RT_HF_NEON_SIGN));
 // sf:RT_REFINE+
-    r.emissive = max(rt_mats[mi].emissive.rgb, vec3<f32>(0.0));
+    r.emissive = max(m_hit.emissive.rgb, vec3<f32>(0.0));
 // sf:end
     // Decode kit facade neon & backlit signs (`draw.wgsl` `fc_glow` / `sgn_sign`) from packed
     // vertex normal word 3 so glowing neon blade/fascia signs reflect vividly on wet streets and glass.
@@ -998,7 +1004,7 @@ fn rt_hit(o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32) -> RtHit {
     }
 // sf:UV0_MAPS+
     // (`--supermarket`, `--park-aaa-assets`) a UV0-mapped surface: its map's texel at the hit, not the layer's mean
-    let mu = rt_mats[mi];
+    let mu = m_hit;
     let is_uv0 = (mu.flags & RT_F_UV0_MAPS) != 0u;
     if (is_uv0 && (mu.flags & RT_F_GLASS) == 0u && mu.layer >= 0 && u32(mu.layer) < arrayLength(&rt_layer_mean)) {
         let c1 = rt_verts[(g.base_vertex + rt_idx[at + 1u]) * 5u + 4u];

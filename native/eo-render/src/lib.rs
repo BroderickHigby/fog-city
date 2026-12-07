@@ -957,7 +957,7 @@ fn make_draw_bg(
     aerial: &wgpu::TextureView, // the open ground's colour from the aerial survey (`--no-aerial-ground`)
     rooms: &wgpu::TextureView, // 24-room interior parallax texture array (rooms.rs)
     rooms_nrd: &wgpu::TextureView, // 24-room linear NRD texture array (`--hybrid-rooms`, rooms.rs)
-    yards: &wgpu::Buffer, // the rear yards' ground classes (`--yard-detail`)
+    yards: Option<&wgpu::Buffer>, // the rear yards' ground classes (`--yard-detail`; omitted for `draw-blend-rt`)
     street_sem: &wgpu::Buffer, // per-vertex streetscape layout semantics (`--streetscape-look`)
     margins: Option<&(wgpu::TextureView, wgpu::Buffer)>,
     park_aerial: Option<&(wgpu::TextureView, wgpu::Buffer)>,
@@ -1004,13 +1004,15 @@ fn make_draw_bg(
             wgpu::BindGroupEntry { binding: 29, resource: wgpu::BindingResource::TextureView(aerial) },
             // 24-room interior parallax texture array (rooms.rs; stand-in with `--no-room-atlas`).
             wgpu::BindGroupEntry { binding: 30, resource: wgpu::BindingResource::TextureView(rooms) },
-            // the rear yards' ground classes (`--yard-detail`, yards.rs; the header alone without it).
-            wgpu::BindGroupEntry { binding: 31, resource: yards.as_entire_binding() },
             // per-vertex streetscape layout semantics (`--streetscape-look`, street.rs; 32B placeholder without it).
             wgpu::BindGroupEntry { binding: 32, resource: street_sem.as_entire_binding() },
             // 24-room linear NRD interior texture array (`--hybrid-rooms`, rooms.rs; 1x1 neutral stand-in when off).
             wgpu::BindGroupEntry { binding: 37, resource: wgpu::BindingResource::TextureView(rooms_nrd) },
     ];
+    if let Some(yards) = yards {
+        // the rear yards' ground classes (`--yard-detail`, yards.rs; the header alone without it).
+        entries.push(wgpu::BindGroupEntry { binding: 31, resource: yards.as_entire_binding() });
+    }
     if let Some((map, coordinates)) = margins {
         entries.extend([
             wgpu::BindGroupEntry { binding: 33, resource: wgpu::BindingResource::TextureView(map) },
@@ -1029,10 +1031,14 @@ fn make_draw_bg(
     d.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("draw-bg"), layout, entries: &entries })
 }
 
-/// Strip opaque-ground-only `park_margins` (bindings 33-34) and `park_aerial` (bindings 35-36)
-/// declarations from the `draw-blend-rt` shader source so its Group 0 layout omits those 2
-/// fragment uniform buffers and stays within Apple Metal's 29-buffer fragment stage limit.
+/// Strip opaque-ground-only `yd_map` (binding 31), `park_margins` (bindings 33-34), and
+/// `park_aerial` (bindings 35-36) declarations from the `draw-blend-rt` shader source so its
+/// Group 0 layout omits those fragment buffers and stays within Apple Metal's 29-buffer limit.
 fn strip_park_bindings_for_blend_rt(mut src: String) -> String {
+    let yards_src = include_str!("yards.wgsl");
+    if src.contains(yards_src) {
+        src = src.replacen(yards_src, yards::YD_STUB_WGSL, 1);
+    }
     let margins_src = include_str!("park_margins.wgsl");
     if src.contains(margins_src) {
         src = src.replacen(
@@ -1698,8 +1704,8 @@ impl Renderer {
         });
         let yard_gpu = yards::YardGroundGpu::new(d); // the rear yards' ground (`--yard-detail`)
         let street_sem_gpu = street::StreetSemGpu::new(d); // per-vertex streetscape semantics (`--streetscape-look`)
-        let draw_bg = [0, 1].map(|f| make_draw_bg(d, &draw_bgl, &frame_buf, &object_buf, &material_buf, [&albedo_tex, &normal_tex, &orm_tex], &sampler, [&street_albedo, &street_nra], &street_sampler, &facade_gpu, &probe_gpu.cube_views[f], &probe_gpu.sampler, &probe_gpu.lobe_buf, &cc0_gpu, &sign_gpu.view, &aerial_gpu.view, &rooms_gpu.view, rooms_gpu.nrd_view(), &yard_gpu.buf, street_sem_gpu.buffer(), park_margins.as_ref(), park_aerial.as_ref(), station_signs_view));
-        let probe_bg = [0, 1].map(|f| make_draw_bg(d, &draw_bgl, &probe_gpu.frame_buf, &object_buf, &material_buf, [&albedo_tex, &normal_tex, &orm_tex], &sampler, [&street_albedo, &street_nra], &street_sampler, &facade_gpu, &probe_gpu.cube_views[f], &probe_gpu.sampler, &probe_gpu.lobe_buf, &cc0_gpu, &sign_gpu.view, &aerial_gpu.view, &rooms_gpu.view, rooms_gpu.nrd_view(), &yard_gpu.buf, street_sem_gpu.buffer(), park_margins.as_ref(), park_aerial.as_ref(), station_signs_view));
+        let draw_bg = [0, 1].map(|f| make_draw_bg(d, &draw_bgl, &frame_buf, &object_buf, &material_buf, [&albedo_tex, &normal_tex, &orm_tex], &sampler, [&street_albedo, &street_nra], &street_sampler, &facade_gpu, &probe_gpu.cube_views[f], &probe_gpu.sampler, &probe_gpu.lobe_buf, &cc0_gpu, &sign_gpu.view, &aerial_gpu.view, &rooms_gpu.view, rooms_gpu.nrd_view(), Some(&yard_gpu.buf), street_sem_gpu.buffer(), park_margins.as_ref(), park_aerial.as_ref(), station_signs_view));
+        let probe_bg = [0, 1].map(|f| make_draw_bg(d, &draw_bgl, &probe_gpu.frame_buf, &object_buf, &material_buf, [&albedo_tex, &normal_tex, &orm_tex], &sampler, [&street_albedo, &street_nra], &street_sampler, &facade_gpu, &probe_gpu.cube_views[f], &probe_gpu.sampler, &probe_gpu.lobe_buf, &cc0_gpu, &sign_gpu.view, &aerial_gpu.view, &rooms_gpu.view, rooms_gpu.nrd_view(), Some(&yard_gpu.buf), street_sem_gpu.buffer(), park_margins.as_ref(), park_aerial.as_ref(), station_signs_view));
         // (`--npc-hero`) the hero probe, made only with it.
         let (hero_probe, hero_probe_draw_bgs) = if people_hero::hero_features().hero_probe {
             let hp = people_hero_probe::HeroProbeGpu::new(
@@ -1718,7 +1724,7 @@ impl Renderer {
             );
             let bgs = [0, 1].map(|f| {
                 std::array::from_fn(|face| {
-                    make_draw_bg(d, &draw_bgl, &hp.frame_bufs[face], &object_buf, &material_buf, [&albedo_tex, &normal_tex, &orm_tex], &sampler, [&street_albedo, &street_nra], &street_sampler, &facade_gpu, &probe_gpu.cube_views[f], &probe_gpu.sampler, &probe_gpu.lobe_buf, &cc0_gpu, &sign_gpu.view, &aerial_gpu.view, &rooms_gpu.view, rooms_gpu.nrd_view(), &yard_gpu.buf, street_sem_gpu.buffer(), park_margins.as_ref(), park_aerial.as_ref(), station_signs_view)
+                    make_draw_bg(d, &draw_bgl, &hp.frame_bufs[face], &object_buf, &material_buf, [&albedo_tex, &normal_tex, &orm_tex], &sampler, [&street_albedo, &street_nra], &street_sampler, &facade_gpu, &probe_gpu.cube_views[f], &probe_gpu.sampler, &probe_gpu.lobe_buf, &cc0_gpu, &sign_gpu.view, &aerial_gpu.view, &rooms_gpu.view, rooms_gpu.nrd_view(), Some(&yard_gpu.buf), street_sem_gpu.buffer(), park_margins.as_ref(), park_aerial.as_ref(), station_signs_view)
                 })
             });
             (Some(hp), Some(std::sync::Mutex::new(bgs)))
@@ -1775,14 +1781,16 @@ impl Renderer {
         });
         let blend_pipeline = make_with(&blend_module, "draw-blend", true, false);
         perf_log::log_shader("draw-blend", &blend_src, blend_t0.elapsed().as_secs_f64() * 1e3);
-        let needs_slim_blend_rt = rt_scene.is_some()
-            && rt_features.glass_rt
-            && (park_margins.is_some() || park_aerial.is_some());
+        // Always build the slim Group 0 layout for `draw-blend-rt` (omits opaque-terrain-only
+        // `yd_map` binding 31 and park-ground bindings 33..=36) so combined with `city_blend_bgl`
+        // (binding 5 `rt_mats` COMPUTE-only), Group 0 (10) + Group 1 (9) + Group 2 (<=10) <= 29
+        // fragment buffers even with every feature (`--supermarket --interior-pbr --subway`) on.
+        let needs_slim_blend_rt = rt_scene.is_some() && rt_features.glass_rt;
         let blend_rt_draw_bgl = needs_slim_blend_rt.then(|| {
             let slim_entries: Vec<_> = draw_entries
                 .iter()
                 .copied()
-                .filter(|e| !(33..=36).contains(&e.binding))
+                .filter(|e| e.binding != 31 && !(33..=36).contains(&e.binding))
                 .collect();
             d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("draw-blend-rt-bgl"),
@@ -1810,7 +1818,7 @@ impl Renderer {
                     &aerial_gpu.view,
                     &rooms_gpu.view,
                     rooms_gpu.nrd_view(),
-                    &yard_gpu.buf,
+                    None,
                     street_sem_gpu.buffer(),
                     None,
                     None,
@@ -1823,10 +1831,10 @@ impl Renderer {
             let group0_bgl = blend_rt_draw_bgl.as_ref().unwrap_or(&draw_bgl);
             let blend_rt_layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("draw-blend-rt-layout"),
-                bind_group_layouts: &[Some(group0_bgl), Some(look_gpu.main_bind_group_layout()), Some(scene.bind_group_layout())],
+                bind_group_layouts: &[Some(group0_bgl), Some(look_gpu.main_bind_group_layout()), Some(scene.city_blend_bind_group_layout())],
                 immediate_size: 0,
             });
-            let raw_blend_rt_src = look::city_shader_source_blend_rt(&rt_scene::blend_trace_wgsl(2));
+            let raw_blend_rt_src = look::city_shader_source_blend_rt(&rt_scene::city_blend_trace_wgsl(2));
             let blend_rt_src = if blend_rt_draw_bgl.is_some() {
                 strip_park_bindings_for_blend_rt(raw_blend_rt_src)
             } else {
@@ -2858,8 +2866,8 @@ impl Renderer {
         let st = self.street_textures.lock().unwrap();
         let kit = [&self.kit_textures[0], &self.kit_textures[1], &self.kit_textures[2]];
         let station_signs_view = self.station_signs.as_ref().map(|(_, v)| v);
-        let bg = [0, 1].map(|f| make_draw_bg(device, &self.draw_bgl, &self.frame_buf, &self.object_buf, &self._material_buf, kit, &self.kit_sampler, [&st[0], &st[1]], &self.street_sampler, &self.facade, &self.probe.cube_views[f], &self.probe.sampler, &self.probe.lobe_buf, &self.cc0, &self.signs.view, &self.aerial.view, &self.rooms.view, self.rooms.nrd_view(), &self.yards.buf, self.street_sem.buffer(), self.park_margins.as_ref(), self.park_aerial.as_ref(), station_signs_view));
-        let pbg = [0, 1].map(|f| make_draw_bg(device, &self.draw_bgl, &self.probe.frame_buf, &self.object_buf, &self._material_buf, kit, &self.kit_sampler, [&st[0], &st[1]], &self.street_sampler, &self.facade, &self.probe.cube_views[f], &self.probe.sampler, &self.probe.lobe_buf, &self.cc0, &self.signs.view, &self.aerial.view, &self.rooms.view, self.rooms.nrd_view(), &self.yards.buf, self.street_sem.buffer(), self.park_margins.as_ref(), self.park_aerial.as_ref(), station_signs_view));
+        let bg = [0, 1].map(|f| make_draw_bg(device, &self.draw_bgl, &self.frame_buf, &self.object_buf, &self._material_buf, kit, &self.kit_sampler, [&st[0], &st[1]], &self.street_sampler, &self.facade, &self.probe.cube_views[f], &self.probe.sampler, &self.probe.lobe_buf, &self.cc0, &self.signs.view, &self.aerial.view, &self.rooms.view, self.rooms.nrd_view(), Some(&self.yards.buf), self.street_sem.buffer(), self.park_margins.as_ref(), self.park_aerial.as_ref(), station_signs_view));
+        let pbg = [0, 1].map(|f| make_draw_bg(device, &self.draw_bgl, &self.probe.frame_buf, &self.object_buf, &self._material_buf, kit, &self.kit_sampler, [&st[0], &st[1]], &self.street_sampler, &self.facade, &self.probe.cube_views[f], &self.probe.sampler, &self.probe.lobe_buf, &self.cc0, &self.signs.view, &self.aerial.view, &self.rooms.view, self.rooms.nrd_view(), Some(&self.yards.buf), self.street_sem.buffer(), self.park_margins.as_ref(), self.park_aerial.as_ref(), station_signs_view));
         *self.draw_bg.lock().unwrap() = bg;
         if let (Some(bgl), Some(slot)) = (&self.blend_rt_draw_bgl, &self.blend_rt_draw_bg) {
             let brt = [0, 1].map(|f| {
@@ -2882,7 +2890,7 @@ impl Renderer {
                     &self.aerial.view,
                     &self.rooms.view,
                     self.rooms.nrd_view(),
-                    &self.yards.buf,
+                    None,
                     self.street_sem.buffer(),
                     None,
                     None,
@@ -2896,7 +2904,7 @@ impl Renderer {
         if let (Some(hp), Some(hp_bgs)) = (&self.hero_probe, &self.hero_probe_draw_bgs) {
             let bgs = [0, 1].map(|f| {
                 std::array::from_fn(|face| {
-                    make_draw_bg(device, &self.draw_bgl, &hp.frame_bufs[face], &self.object_buf, &self._material_buf, kit, &self.kit_sampler, [&st[0], &st[1]], &self.street_sampler, &self.facade, &self.probe.cube_views[f], &self.probe.sampler, &self.probe.lobe_buf, &self.cc0, &self.signs.view, &self.aerial.view, &self.rooms.view, self.rooms.nrd_view(), &self.yards.buf, self.street_sem.buffer(), self.park_margins.as_ref(), self.park_aerial.as_ref(), station_signs_view)
+                    make_draw_bg(device, &self.draw_bgl, &hp.frame_bufs[face], &self.object_buf, &self._material_buf, kit, &self.kit_sampler, [&st[0], &st[1]], &self.street_sampler, &self.facade, &self.probe.cube_views[f], &self.probe.sampler, &self.probe.lobe_buf, &self.cc0, &self.signs.view, &self.aerial.view, &self.rooms.view, self.rooms.nrd_view(), Some(&self.yards.buf), self.street_sem.buffer(), self.park_margins.as_ref(), self.park_aerial.as_ref(), station_signs_view)
                 })
             });
             *hp_bgs.lock().unwrap() = bgs;
@@ -3858,7 +3866,7 @@ impl Renderer {
                         pass.set_bind_group(0, bg, &[]);
                     }
                     if let Some(scene) = &self.rt_scene {
-                        pass.set_bind_group(2, scene.bind_group(), &[]);
+                        pass.set_bind_group(2, scene.city_blend_bind_group(), &[]);
                     }
                 }
                 pass.set_pipeline(pipeline);
@@ -4012,7 +4020,7 @@ impl Renderer {
                 self.look.bind_main(pass);
                 if use_blend_rt {
                     if let Some(scene) = &self.rt_scene {
-                        pass.set_bind_group(2, scene.bind_group(), &[]);
+                        pass.set_bind_group(2, scene.city_blend_bind_group(), &[]);
                     }
                 }
                 pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
@@ -4513,13 +4521,20 @@ mod rt_park_compat_tests {
             rt_shadows: true,
             rt_reflect: true,
             rt_gi: true,
-            ..look::ShaderFeatures::NONE
+            supermarket: true,
+            interior_pbr: true,
+            interior_volumes: true,
+            station: true,
+            uv0_maps: true,
+            ..look::ShaderFeatures::ALL
         };
         look::with_shader_features(f, || {
-            let raw = look::city_shader_source_blend_rt(&rt_scene::blend_trace_wgsl(2));
+            let raw = look::city_shader_source_blend_rt(&rt_scene::city_blend_trace_wgsl(2));
             assert!(raw.contains("@binding(33)"), "precondition: park_margins present in raw source");
             assert!(raw.contains("@binding(35)"), "precondition: park_aerial present in raw source");
+            assert!(!raw.contains("@group(2) @binding(5)"), "city_blend_trace_wgsl must strip duplicate rt_mats");
             let slim = strip_park_bindings_for_blend_rt(raw);
+            assert!(!slim.contains("@group(0) @binding(31)"), "stripped blend-rt shader must omit yd_map @binding(31)");
             for b in 33..=36 {
                 assert!(!slim.contains(&format!("@binding({b})")), "stripped blend-rt shader must omit @binding({b})");
             }
@@ -4532,6 +4547,66 @@ mod rt_park_compat_tests {
             )
             .validate(&module)
             .unwrap_or_else(|e| panic!("blend-rt validate: {e:?}"));
+            // Also verify stripping when `yards.wgsl` is active (`--yard-detail` with parcel maps).
+            let with_yards = format!("// header\n{}\n// tail\n", include_str!("yards.wgsl"));
+            let stripped_yards = strip_park_bindings_for_blend_rt(with_yards);
+            assert!(!stripped_yards.contains("@binding(31)"), "yards.wgsl @binding(31) must be stripped for blend-rt");
+            assert!(stripped_yards.contains("fn yd_ground("), "yd_ground stub must replace yards.wgsl");
+        });
+    }
+
+    #[test]
+    fn blend_rt_all_features_stays_within_metal_fragment_buffer_limit() {
+        // Real GPU layout verification (Apple Metal caps fragment BuffersAndAccelerationStructures at 29).
+        struct ResetRtWanted(bool);
+        impl Drop for ResetRtWanted {
+            fn drop(&mut self) {
+                rt_scene::set_wanted(self.0);
+            }
+        }
+        let _guard = ResetRtWanted(rt_scene::wanted());
+        rt_scene::set_wanted(true);
+        let f = look::ShaderFeatures {
+            rt_gi: true,
+            rt_reflect: true,
+            glass_rt: true,
+            rt_shadows: true,
+            supermarket: true,
+            interior_pbr: true,
+            interior_volumes: true,
+            station: true,
+            uv0_maps: true,
+            hybrid_rooms: true,
+            park_margins: true,
+            park_aerial_ground: true,
+            ..look::ShaderFeatures::ALL
+        };
+        look::with_shader_features(f, || {
+            let Ok(ctx) = GpuContext::new(wgpu::Instance::default(), None, GpuOptions::default()) else {
+                return;
+            };
+            if !ctx.ray_query {
+                return;
+            }
+            let verts = [Vertex { pos: [0.0; 3], normal: 0x0000_7f00, color: 0xffff_ffff }];
+            let idx = [0u32, 0, 0];
+            let objs = [GpuObject {
+                min: [0.0; 3],
+                index_count: 3,
+                max: [1.0; 3],
+                first_index: 0,
+                base_vertex: 0,
+                kind: scene::ObjectKind::Model as u32,
+                copy: 0,
+                material: 0,
+                lod_group: scene::NO_GROUP,
+                lod_role: scene::LOD_ALWAYS,
+                far_first_index: 0,
+                far_index_count: 0,
+            }];
+            let renderer = Renderer::from_parts(&ctx, &verts, &idx, &objs, wgpu::TextureFormat::Bgra8UnormSrgb, 1)
+                .expect("Renderer::from_parts with ALL features + RT must succeed within Metal's 29-buffer fragment limit");
+            assert!(renderer.blend_rt_pipeline.is_some(), "draw-blend-rt pipeline must be built when RT + glass_rt are active");
         });
     }
 
