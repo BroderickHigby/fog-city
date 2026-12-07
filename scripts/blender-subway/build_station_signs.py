@@ -3,14 +3,17 @@
 displays, Clipper TVM / Station Agent Booth UI art, and photorealistic backlit transit
 ad / civic poster lightboxes.
 
-Writes all 18 hash-verified RGBA8 sRGB PNGs plus `signs.provenance.json` into:
+Writes all hash-verified RGBA8 sRGB PNGs plus `signs.provenance.json` into:
   public/assets/stations/embarcadero/signs/
 
 Format contract (station-signs-v1):
   - 2:3 portrait (1024x1536): poster0..poster7 (kind="poster"), sign_emergency (kind="plaque")
-  - 4:1 landscape (2048x512): sign_embarcadero_bart, sign_embarcadero_muni, sign_dir_ew,
-                              sign_exit_market, sign_agent_booth (kind="wayfinding"),
-                              sign_led_bart, sign_led_muni (kind="led")
+  - 1.12:1.50 portrait (1024x1372): poster_gallery_yellow/magenta/orange/green (kind="poster")
+  - 6.65:1 landscape (2048x308): sign_corridor_metro_exit (kind="wayfinding")
+  - 6.4:1..8:1 blades & plaques: sign_embarcadero_bart, sign_embarcadero_muni, sign_dir_ew,
+                                 sign_exit_platform, sign_exit_market, sign_elev_to_trains,
+                                 sign_agent_booth, sign_muni_dir, sign_letter_e,
+                                 sign_led_bart, sign_led_muni
   - 1:2 portrait (1024x2048): sign_tvm_ui (kind="wayfinding")
   - 1:1 square   (1024x1024): sign_booth_monitor (kind="wayfinding")
 
@@ -35,7 +38,9 @@ OUT_DIR = REPO_ROOT / "public" / "assets" / "stations" / "embarcadero" / "signs"
 PLATES_DIR = OUT_DIR / "plates"
 
 PORTRAIT_SIZE = (1024, 1536)
+GALLERY_POSTER_SIZE = (1024, 1372)  # Exact 1.12:1.50 portrait gallery poster ratio for corridor wall frames
 LANDSCAPE_SIZE = (2048, 512)
+BLADE_CORRIDOR_SIZE = (2048, 308)   # Exact 6.65:1 concourse corridor hanging Metro | Exit blade
 BLADE_7X1 = (2048, 292)        # Authentic 7:1 BART 6-inch/12-inch modular backlit blade
 BLADE_64X1 = (2048, 320)       # Authentic 6.4:1 BART/Muni overhead strip & LED arrival bar
 BLADE_8X1 = (2048, 256)        # Authentic 8:1 razor-slim 6-inch concourse blade ('Elevator to Trains')
@@ -692,6 +697,226 @@ def draw_white_pictogram_tile(draw: ImageDraw.ImageDraw, cx: float, cy: float, s
             (cx + hs * 0.66, cy + hs * 0.26),
         ]
         draw.line(pts, fill=(196, 28, 38, 255), width=w_s, joint="curve")
+    elif kind == "metro_train":
+        # Neutral original front-view metro / light-rail train silhouette with roof pantograph & tracks
+        tile_w = (244, 246, 248, 255)
+        sw = max(2, int(round(size * 0.044)))
+        # Subtle overhead catenary wire & V-pantograph above cab
+        draw.line([(cx - size * 0.16, cy - size * 0.38), (cx + size * 0.16, cy - size * 0.38)], fill=ink, width=max(2, int(round(size * 0.036))))
+        draw.line([(cx - size * 0.09, cy - size * 0.38), (cx, cy - size * 0.28), (cx + size * 0.09, cy - size * 0.38)], fill=ink, width=max(2, int(round(size * 0.034))))
+        # Rounded streamlined metro cab body
+        rw, rh_top, rh_bot = size * 0.28, size * 0.28, size * 0.22
+        draw.rounded_rectangle((cx - rw, cy - rh_top, cx + rw, cy + rh_bot), radius=max(4, int(round(size * 0.085))), fill=ink)
+        # Destination header slit
+        draw.rounded_rectangle((cx - rw * 0.50, cy - rh_top + size * 0.042, cx + rw * 0.50, cy - rh_top + size * 0.082), radius=2, fill=tile_w)
+        # Wide curved windshield cutout
+        draw.rounded_rectangle((cx - rw * 0.76, cy - rh_top + size * 0.115, cx + rw * 0.76, cy + size * 0.015), radius=max(2, int(round(size * 0.03))), fill=tile_w)
+        # Twin bright round headlights
+        lr = max(2.5, size * 0.046)
+        for sx in (-0.48, 0.48):
+            draw.ellipse((cx + sx * rw - lr, cy + size * 0.118 - lr, cx + sx * rw + lr, cy + size * 0.118 + lr), fill=tile_w)
+        # Converging rails & sleeper tie below
+        draw.line([(cx - rw * 0.55, cy + rh_bot), (cx - rw * 0.90, cy + size * 0.39)], fill=ink, width=sw)
+        draw.line([(cx + rw * 0.55, cy + rh_bot), (cx + rw * 0.90, cy + size * 0.39)], fill=ink, width=sw)
+        draw.line([(cx - rw * 0.78, cy + size * 0.325), (cx + rw * 0.78, cy + size * 0.325)], fill=ink, width=max(2, int(round(size * 0.036))))
+    elif kind == "rail_transfer":
+        # Neutral original regional-rail & bidirectional transfer icon (zero third-party trademarks)
+        tile_w = (244, 246, 248, 255)
+        blue = (0, 104, 176, 255)
+        # Sleek upper regional rail nose silhouette
+        rw = size * 0.30
+        draw.rounded_rectangle((cx - rw, cy - size * 0.37, cx + rw, cy + size * 0.04), radius=max(4, int(round(size * 0.09))), fill=ink)
+        draw.rounded_rectangle((cx - rw * 0.74, cy - size * 0.29, cx + rw * 0.74, cy - size * 0.11), radius=max(2, int(round(size * 0.03))), fill=tile_w)
+        lr = max(2.2, size * 0.042)
+        for sx in (-0.48, 0.48):
+            draw.ellipse((cx + sx * rw - lr, cy - size * 0.03 - lr, cx + sx * rw + lr, cy - size * 0.03 + lr), fill=tile_w)
+        # Opposing crisp horizontal transfer arrows below train
+        aw = max(3, int(round(size * 0.056)))
+        y_a1 = cy + size * 0.165
+        y_a2 = cy + size * 0.305
+        # Upper right-pointing transfer arrow (blue)
+        draw.line([(cx - size * 0.32, y_a1), (cx + size * 0.22, y_a1)], fill=blue, width=aw)
+        draw.polygon([(cx + size * 0.14, y_a1 - size * 0.075), (cx + size * 0.35, y_a1), (cx + size * 0.14, y_a1 + size * 0.075)], fill=blue)
+        # Lower left-pointing transfer arrow (dark ink)
+        draw.line([(cx - size * 0.22, y_a2), (cx + size * 0.32, y_a2)], fill=ink, width=aw)
+        draw.polygon([(cx - size * 0.14, y_a2 - size * 0.075), (cx - size * 0.35, y_a2), (cx - size * 0.14, y_a2 + size * 0.075)], fill=ink)
+    elif kind == "exit_person":
+        # Crisp ISO 7010 running-figure-through-open-doorway pictogram in rich emerald green
+        em = (0, 134, 64, 255)
+        tile_w = (244, 246, 248, 255)
+        # Open doorway rectangle on right half
+        dx0, dy0, dx1, dy1 = cx + size * 0.04, cy - size * 0.37, cx + size * 0.37, cy + size * 0.37
+        draw.rectangle((dx0, dy0, dx1, dy1), fill=em)
+        # Crisp inner door opening cut out on left-bottom so doorway reads cleanly
+        jamb = size * 0.068
+        draw.rectangle((dx0 + jamb, dy0 + jamb, dx1 - jamb, dy1), fill=tile_w)
+        # Slightly open door leaf perspective sliver on far right inside frame
+        draw.polygon([
+            (dx1 - jamb, dy0 + jamb),
+            (dx1 - jamb * 2.1, dy0 + jamb * 1.45),
+            (dx1 - jamb * 2.1, dy1 - jamb * 0.65),
+            (dx1 - jamb, dy1),
+        ], fill=em)
+        # Dynamic ISO running figure stepping right toward doorway
+        lw = max(3, int(round(size * 0.078)))
+        jr = lw * 0.48
+
+        def seg(p0: Tuple[float, float], p1: Tuple[float, float], w_px: int = lw) -> None:
+            draw.line([p0, p1], fill=em, width=w_px)
+            r0 = w_px * 0.48
+            draw.ellipse((p0[0] - r0, p0[1] - r0, p0[0] + r0, p0[1] + r0), fill=em)
+            draw.ellipse((p1[0] - r0, p1[1] - r0, p1[0] + r0, p1[1] + r0), fill=em)
+
+        # Head
+        hr = size * 0.072
+        hx, hy = cx - size * 0.03, cy - size * 0.255
+        draw.ellipse((hx - hr, hy - hr, hx + hr, hy + hr), fill=em)
+        # Torso leaning forward
+        p_sh = (cx - size * 0.07, cy - size * 0.13)
+        p_hip = (cx - size * 0.14, cy + size * 0.055)
+        seg(p_sh, p_hip, max(4, int(round(size * 0.098))))
+        # Leading arm reaching toward doorway
+        p_el_f = (cx + size * 0.05, cy - size * 0.125)
+        p_ha_f = (cx + size * 0.14, cy - size * 0.055)
+        seg(p_sh, p_el_f, int(lw * 0.84))
+        seg(p_el_f, p_ha_f, int(lw * 0.80))
+        # Trailing arm bent back
+        p_el_b = (cx - size * 0.22, cy - size * 0.095)
+        p_ha_b = (cx - size * 0.30, cy + size * 0.015)
+        seg(p_sh, p_el_b, int(lw * 0.84))
+        seg(p_el_b, p_ha_b, int(lw * 0.80))
+        # Front striding leg stepping into doorway
+        p_kn_f = (cx + size * 0.02, cy + size * 0.12)
+        p_ft_f = (cx + size * 0.10, cy + size * 0.305)
+        seg(p_hip, p_kn_f, int(lw * 0.92))
+        seg(p_kn_f, p_ft_f, int(lw * 0.88))
+        # Trailing push-off leg
+        p_kn_b = (cx - size * 0.21, cy + size * 0.205)
+        p_ft_b = (cx - size * 0.34, cy + size * 0.275)
+        seg(p_hip, p_kn_b, int(lw * 0.92))
+        seg(p_kn_b, p_ft_b, int(lw * 0.88))
+    elif kind == "bus":
+        # Crisp ISO front-view municipal transit bus silhouette
+        tile_w = (244, 246, 248, 255)
+        bw, bh_t, bh_b = size * 0.285, size * 0.345, size * 0.225
+        # Side mirrors protruding left & right
+        mw = size * 0.055
+        for sx in (-1.0, 1.0):
+            mx = cx + sx * (bw + mw * 0.95)
+            draw.rounded_rectangle((mx - mw * 0.65, cy - size * 0.21, mx + mw * 0.65, cy - size * 0.045), radius=2, fill=ink)
+            draw.line([(cx + sx * bw, cy - size * 0.16), (mx, cy - size * 0.16)], fill=ink, width=max(2, int(round(size * 0.032))))
+        # Main rounded bus body
+        draw.rounded_rectangle((cx - bw, cy - bh_t, cx + bw, cy + bh_b), radius=max(4, int(round(size * 0.075))), fill=ink)
+        # Destination header bar
+        draw.rounded_rectangle((cx - bw * 0.56, cy - bh_t + size * 0.045, cx + bw * 0.56, cy - bh_t + size * 0.095), radius=2, fill=tile_w)
+        # Wide panoramic front windshield
+        draw.rounded_rectangle((cx - bw * 0.80, cy - bh_t + size * 0.135, cx + bw * 0.80, cy + size * 0.018), radius=max(2, int(round(size * 0.028))), fill=tile_w)
+        # Twin round headlights + center grille slat
+        lr = max(2.4, size * 0.046)
+        for sx in (-0.58, 0.58):
+            draw.ellipse((cx + sx * bw - lr, cy + size * 0.12 - lr, cx + sx * bw + lr, cy + size * 0.12 + lr), fill=tile_w)
+        draw.rounded_rectangle((cx - bw * 0.24, cy + size * 0.10, cx + bw * 0.24, cy + size * 0.145), radius=2, fill=tile_w)
+        # Twin front tires protruding below bumper
+        tw_h = size * 0.068
+        for sx in (-0.56, 0.56):
+            tx = cx + sx * bw
+            draw.rounded_rectangle((tx - tw_h, cy + bh_b - size * 0.03, tx + tw_h, cy + size * 0.355), radius=max(2, int(round(size * 0.032))), fill=ink)
+    elif kind == "ferry":
+        # Crisp ISO San Francisco Bay commuter ferry & twin wave lines
+        tile_w = (244, 246, 248, 255)
+        # Centered funnel / mast
+        draw.rounded_rectangle((cx - size * 0.055, cy - size * 0.365, cx + size * 0.055, cy - size * 0.25), radius=2, fill=ink)
+        # Upper bridge / pilothouse
+        draw.rounded_rectangle((cx - size * 0.175, cy - size * 0.275, cx + size * 0.175, cy - size * 0.125), radius=max(2, int(round(size * 0.03))), fill=ink)
+        draw.rounded_rectangle((cx - size * 0.125, cy - size * 0.235, cx + size * 0.125, cy - size * 0.17), radius=2, fill=tile_w)
+        # Main cabin deck with 3 crisp windows
+        draw.rounded_rectangle((cx - size * 0.275, cy - size * 0.14, cx + size * 0.275, cy + size * 0.015), radius=max(2, int(round(size * 0.028))), fill=ink)
+        for wx_f in (-0.165, 0.0, 0.165):
+            draw.rounded_rectangle((cx + size * wx_f - size * 0.052, cy - size * 0.10, cx + size * wx_f + size * 0.052, cy - size * 0.025), radius=2, fill=tile_w)
+        # Flared vessel hull
+        draw.polygon([
+            (cx - size * 0.355, cy + size * 0.01),
+            (cx + size * 0.355, cy + size * 0.01),
+            (cx + size * 0.245, cy + size * 0.185),
+            (cx - size * 0.245, cy + size * 0.185),
+        ], fill=ink)
+        # Two crisp stylized sinusoidal water wave bars beneath hull
+        ww = max(3, int(round(size * 0.048)))
+        for wy_off in (0.265, 0.355):
+            wy = cy + size * wy_off
+            pts_w = []
+            steps = 24
+            for i in range(steps + 1):
+                t = i / float(steps)
+                px = cx - size * 0.34 + t * size * 0.68
+                py = wy + math.sin(t * 4.0 * math.pi) * size * 0.026
+                pts_w.append((px, py))
+            draw.line(pts_w, fill=ink, width=ww, joint="curve")
+    elif kind == "streetcar":
+        # Crisp ISO historic San Francisco streetcar side-profile with diamond pantograph & wire
+        tile_w = (244, 246, 248, 255)
+        sw = max(2, int(round(size * 0.036)))
+        # Overhead catenary wire & diamond pantograph
+        wire_y = cy - size * 0.345
+        draw.line([(cx - size * 0.36, wire_y), (cx + size * 0.36, wire_y)], fill=ink, width=sw)
+        pant = [
+            (cx, wire_y),
+            (cx + size * 0.095, cy - size * 0.245),
+            (cx, cy - size * 0.145),
+            (cx - size * 0.095, cy - size * 0.245),
+            (cx, wire_y),
+        ]
+        draw.line(pant, fill=ink, width=max(2, int(round(size * 0.034))))
+        # Streetcar body with clerestory roof cap
+        draw.rounded_rectangle((cx - size * 0.23, cy - size * 0.165, cx + size * 0.23, cy - size * 0.10), radius=3, fill=ink)
+        draw.rounded_rectangle((cx - size * 0.345, cy - size * 0.125, cx + size * 0.345, cy + size * 0.195), radius=max(4, int(round(size * 0.068))), fill=ink)
+        # 3 crisp arched passenger windows
+        for wx_f in (-0.205, 0.0, 0.205):
+            draw.rounded_rectangle((cx + size * wx_f - size * 0.072, cy - size * 0.07, cx + size * wx_f + size * 0.072, cy + size * 0.055), radius=max(2, int(round(size * 0.025))), fill=tile_w)
+        # Crisp lower side accent pinstripe
+        draw.line([(cx - size * 0.29, cy + size * 0.12), (cx + size * 0.29, cy + size * 0.12)], fill=tile_w, width=max(2, int(round(size * 0.026))))
+        # Twin bogie wheels resting on steel rail
+        wr = size * 0.058
+        for bx_f in (-0.19, 0.19):
+            bx = cx + size * bx_f
+            draw.ellipse((bx - wr, cy + size * 0.22 - wr, bx + wr, cy + size * 0.22 + wr), fill=ink)
+            ir = wr * 0.36
+            draw.ellipse((bx - ir, cy + size * 0.22 - ir, bx + ir, cy + size * 0.22 + ir), fill=tile_w)
+        draw.line([(cx - size * 0.36, cy + size * 0.315), (cx + size * 0.36, cy + size * 0.315)], fill=ink, width=max(3, int(round(size * 0.044))))
+    elif kind == "stairs":
+        # Crisp ISO ascending staircase + minimalist climbing pedestrian figure
+        x0, y0 = cx - size * 0.34, cy + size * 0.34
+        step_w = (size * 0.68) / 4.0
+        step_h = (size * 0.56) / 4.0
+        poly = [(x0, y0)]
+        for i in range(4):
+            poly.append((x0 + i * step_w, y0 - (i + 1) * step_h))
+            poly.append((x0 + (i + 1) * step_w, y0 - (i + 1) * step_h))
+        poly.append((x0 + 4 * step_w, y0))
+        draw.polygon(poly, fill=ink)
+        # Minimalist ascending figure above mid-steps
+        lw = max(3, int(round(size * 0.068)))
+
+        def st_seg(p0: Tuple[float, float], p1: Tuple[float, float], w_px: int = lw) -> None:
+            draw.line([p0, p1], fill=ink, width=w_px)
+            r0 = w_px * 0.46
+            draw.ellipse((p0[0] - r0, p0[1] - r0, p0[0] + r0, p0[1] + r0), fill=ink)
+            draw.ellipse((p1[0] - r0, p1[1] - r0, p1[0] + r0, p1[1] + r0), fill=ink)
+
+        hr = size * 0.066
+        hx, hy = cx - size * 0.055, cy - size * 0.31
+        draw.ellipse((hx - hr, hy - hr, hx + hr, hy + hr), fill=ink)
+        p_sh = (cx - size * 0.075, cy - size * 0.195)
+        p_hp = (cx - size * 0.115, cy - size * 0.025)
+        st_seg(p_sh, p_hp, max(4, int(round(size * 0.088))))
+        # Arms
+        st_seg(p_sh, (cx + size * 0.04, cy - size * 0.125), int(lw * 0.78))
+        st_seg(p_sh, (cx - size * 0.195, cy - size * 0.085), int(lw * 0.78))
+        # Stepping legs onto steps 1 & 2
+        st_seg(p_hp, (cx + size * 0.015, cy + size * 0.03), int(lw * 0.86))
+        st_seg((cx + size * 0.015, cy + size * 0.03), (cx + size * 0.015, cy + size * 0.11), int(lw * 0.84))
+        st_seg(p_hp, (cx - size * 0.195, cy + size * 0.135), int(lw * 0.86))
+        st_seg((cx - size * 0.195, cy + size * 0.135), (cx - size * 0.195, cy + size * 0.21), int(lw * 0.84))
 
 
 def draw_elevator_icon(draw: ImageDraw.ImageDraw, cx: float, cy: float, s: float, color: Tuple[int, ...]) -> None:
@@ -1300,6 +1525,139 @@ def build_sign_elev_to_trains() -> Image.Image:
 
     _composite_opal_glow(img, fg, radius=4.5, alpha_scale=0.22)
     return _finish_lightbox_mask(img, BLADE_8X1, seed=109)
+
+
+def build_sign_corridor_metro_exit() -> Image.Image:
+    """1:1 Photoreal replica of Embarcadero Concourse corridor's iconic hanging Metro | Exit blade
+    (2048 x 308 px, exact 6.65:1 ratio, matching corridor.jpg):
+    - Dead-flat pure opaque matte-black acrylic lightbox face (`_matte_black_lightbox`)
+    - Left ~68% dark section:
+        * Top row: crisp white `↑` + white neutral metro-train tile + crisp white `Metro`
+        * Bottom row: crisp white `←` + white neutral rail-transfer tile + blue ISA accessibility tile
+    - Right ~32% glowing emerald-green Exit & street-transit block:
+        * Top row: vivid backlit emerald-green module (`#00994c`..`#00b85c` with internal opal glow)
+          carrying crisp white `↑`, glowing white square ISO exit-doorway tile, and crisp white `Exit`
+        * Bottom row: tight row of 5 crisp glowing white square pictogram tiles
+          (bus, ferry, streetcar, stairs, elevator) + crisp white `↑` arrow on the right
+    100% original neutral transit iconography; zero third-party trademarks or logos."""
+    sw, sh = BLADE_CORRIDOR_SIZE[0] * 2, BLADE_CORRIDOR_SIZE[1] * 2  # 4096 x 616
+    img = _matte_black_lightbox((sw, sh))
+
+    cy_top = int(round(sh * 0.286))   # 176
+    cy_bot = int(round(sh * 0.718))   # 442
+    white = (246, 248, 250, 255)
+
+    # 1. Right ~32% vivid glowing emerald-green backlit Exit module (top row, matching corridor.jpg)
+    gx0, gy0, gx1, gy1 = int(round(sw * 0.676)), int(round(sh * 0.088)), int(round(sw * 0.974)), int(round(sh * 0.484))
+    gw, gh = gx1 - gx0, gy1 - gy0
+    green_panel = Image.new("RGBA", (gw, gh), (0, 158, 78, 255))
+    # Smooth internal T8 fluorescent backlit gradient (#00994c outer -> #00b85c luminous emerald core)
+    gm_w, gm_h = 64, 32
+    gr_r = bytearray(gm_w * gm_h)
+    gr_g = bytearray(gm_w * gm_h)
+    gr_b = bytearray(gm_w * gm_h)
+    idx = 0
+    for iy in range(gm_h):
+        ny = (iy + 0.5) / gm_h
+        dy = (ny - 0.5) * 2.0
+        for ix in range(gm_w):
+            nx = (ix + 0.5) / gm_w
+            dx = (nx - 0.5) * 2.0
+            rad_fall = max(0.0, 1.0 - 0.28 * (dx * dx * 0.45 + dy * dy))
+            # Core ~ (10, 192, 98), edge ~ (0, 152, 76)
+            gr_r[idx] = int(round(10 * rad_fall))
+            gr_g[idx] = int(round(150 + 44 * rad_fall))
+            gr_b[idx] = int(round(74 + 26 * rad_fall))
+            idx += 1
+    green_grad = Image.merge(
+        "RGB",
+        (
+            Image.frombytes("L", (gm_w, gm_h), bytes(gr_r)),
+            Image.frombytes("L", (gm_w, gm_h), bytes(gr_g)),
+            Image.frombytes("L", (gm_w, gm_h), bytes(gr_b)),
+        ),
+    ).resize((gw, gh), Image.Resampling.BILINEAR).convert("RGBA")
+    gmask = Image.new("L", (gw, gh), 0)
+    ImageDraw.Draw(gmask).rounded_rectangle((0, 0, gw - 1, gh - 1), radius=14, fill=255)
+    green_layer = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    green_layer.paste(green_grad, (gx0, gy0), gmask)
+    _composite_opal_glow(img, green_layer, radius=7.5, alpha_scale=0.26)
+
+    # 2. Crisp luminous foreground typography, arrows & pictogram tiles on both dark & green panels
+    fg = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    fd = ImageDraw.Draw(fg)
+
+    # ---- Left ~68% section (dark matte-black blade)
+    arr_sz = int(round(sh * 0.270))   # 166
+    tile_l = int(round(sh * 0.338))   # 208
+    x_arr_l = int(round(sw * 0.039))  # 160
+    x_tile1 = int(round(sw * 0.092))  # 377 (left edge ~273)
+
+    # Top-left: ↑  [metro_train]  Metro
+    draw_transit_arrow(fd, x_arr_l, cy_top, arr_sz, "up", white)
+    draw_white_pictogram_tile(fd, x_tile1, cy_top, tile_l, "metro_train")
+    metro_font = get_font("transit_bold", int(round(sh * 0.312)))
+    bb_metro = draw_tracked_text(
+        fd,
+        (x_tile1 + tile_l * 0.5 + 52, cy_top - 4),
+        "Metro",
+        metro_font,
+        white,
+        tracking=2.0,
+        align="left",
+        valign="middle",
+    )
+
+    # Bottom-left: ←  [rail_transfer] [wheelchair blue]
+    draw_transit_arrow(fd, x_arr_l, cy_bot, arr_sz, "left", white)
+    draw_white_pictogram_tile(fd, x_tile1, cy_bot, tile_l, "rail_transfer")
+    draw_wheelchair_tile(fd, x_tile1 + tile_l + 24, cy_bot, tile_l)
+
+    # ---- Right ~32% top row (inside emerald-green backlit Exit module, optically centered!)
+    exit_arr_sz = int(round(sh * 0.262))   # 161
+    exit_tile_sz = int(round(sh * 0.322))  # 198
+    exit_font = get_font("transit_bold", int(round(sh * 0.305)))
+    exit_txt_w, _, _, _ = measure_tracked(exit_font, "Exit", tracking=2.0)
+    gap_arr_tile = 48
+    gap_tile_txt = 62
+    group_w = exit_arr_sz + gap_arr_tile + exit_tile_sz + gap_tile_txt + exit_txt_w
+    group_x0 = (gx0 + gx1 - group_w) * 0.5
+    exit_arr_x = group_x0 + exit_arr_sz * 0.5
+    exit_tile_cx = group_x0 + exit_arr_sz + gap_arr_tile + exit_tile_sz * 0.5
+    exit_text_x = exit_tile_cx + exit_tile_sz * 0.5 + gap_tile_txt
+    draw_transit_arrow(fd, exit_arr_x, cy_top, exit_arr_sz, "up", white)
+    draw_white_pictogram_tile(fd, exit_tile_cx, cy_top, exit_tile_sz, "exit_person")
+    bb_exit = draw_tracked_text(
+        fd,
+        (exit_text_x, cy_top - 4),
+        "Exit",
+        exit_font,
+        (248, 250, 250, 255),
+        tracking=2.0,
+        align="left",
+        valign="middle",
+    )
+    if bb_exit[2] > gx1 - 44 or group_x0 < gx0 + 44:
+        raise RuntimeError(f"sign_corridor_metro_exit 'Exit' overflows green box: {bb_exit} vs ({gx0}, {gx1})")
+
+    # ---- Right ~32% bottom row (5 crisp white square pictogram tiles + white ↑ on matte black)
+    tile_r = int(round(sh * 0.332))   # 204
+    gap_r = 22
+    arr_r_x = gx1 - 92
+    draw_transit_arrow(fd, arr_r_x, cy_bot, arr_sz, "up", white)
+
+    right_icons = ("bus", "ferry", "streetcar", "stairs", "elevator")
+    # Anchor right edge of elevator tile cleanly beside the right ↑ arrow
+    tiles_right_edge = arr_r_x - arr_sz * 0.5 - 38
+    tile_r_start_cx = tiles_right_edge - tile_r * 0.5 - (len(right_icons) - 1) * (tile_r + gap_r)
+    if tile_r_start_cx - tile_r * 0.5 <= bb_metro[2] + 360:
+        raise RuntimeError(f"sign_corridor_metro_exit bottom tiles collide with left side: {tile_r_start_cx} vs {bb_metro}")
+    for idx_ic, kind_ic in enumerate(right_icons):
+        tcx = tile_r_start_cx + idx_ic * (tile_r + gap_r)
+        draw_white_pictogram_tile(fd, tcx, cy_bot, tile_r, kind_ic)
+
+    _composite_opal_glow(img, fg, radius=5.0, alpha_scale=0.22)
+    return _finish_lightbox_mask(img, BLADE_CORRIDOR_SIZE, seed=115)
 
 
 def build_sign_letter_e() -> Image.Image:
@@ -2206,6 +2564,333 @@ def build_poster7_rider_guide() -> Image.Image:
     return apply_poster_print_finish(out, seed=407, sat_scale=0.90, black_lift=13, white_ceil=222, edge_falloff=0.16, tube_bands=3, tube_contrast=0.026)
 
 
+# --------------------------------------------------------------------------- vivid color-block corridor gallery posters (1.12:1.50, 1024x1372)
+
+def _make_gallery_color_field(
+    size: Tuple[int, int],
+    base_rgb: Tuple[int, int, int],
+    top_lift: Tuple[int, int, int] = (6, 6, 4),
+    bot_shade: Tuple[int, int, int] = (-8, -8, -6),
+    seed: int = 440,
+) -> Image.Image:
+    """Create a rich Swiss silkscreen flat color field with whisper-subtle vertical gallery studio
+    tone modulation and tactile paper micro-grain (preserves high saturation)."""
+    w, h = size
+    strip = Image.new("RGB", (1, h))
+    px = strip.load()
+    br, bg, bb = base_rgb
+    for y in range(h):
+        t = y / max(1, h - 1)
+        # Gentle smooth top-to-bottom gallery lighting rolloff across paper plane
+        u = 1.0 - t
+        dr = top_lift[0] * u + bot_shade[0] * t
+        dg = top_lift[1] * u + bot_shade[1] * t
+        db = top_lift[2] * u + bot_shade[2] * t
+        px[0, y] = (
+            max(0, min(255, int(round(br + dr)))),
+            max(0, min(255, int(round(bg + dg)))),
+            max(0, min(255, int(round(bb + db)))),
+        )
+    rgb = strip.resize((w, h), Image.Resampling.NEAREST)
+    # Fine deterministic matte poster-stock fiber tooth
+    grain = deterministic_grain((w, h), seed, amplitude=3)
+    g_rgb = Image.merge("RGB", (grain, grain, grain))
+    pos = ImageChops.subtract(g_rgb, Image.new("RGB", (w, h), (128, 128, 128)))
+    neg = ImageChops.subtract(Image.new("RGB", (w, h), (128, 128, 128)), g_rgb)
+    rgb = ImageChops.subtract(ImageChops.add(rgb, pos), neg)
+    return rgb.convert("RGBA")
+
+
+def _finish_gallery_poster(img_2x: Image.Image, seed: int) -> Image.Image:
+    """Downsample 2x Swiss gallery poster to 1024x1372 (1.12:1.50) and apply vivid-preserving
+    slim-frame corridor print finish matching the right-wall gallery row in corridor.jpg."""
+    out = img_2x.resize(GALLERY_POSTER_SIZE, Image.Resampling.LANCZOS)
+    return apply_poster_print_finish(
+        out,
+        seed=seed,
+        sat_scale=1.02,
+        black_lift=8,
+        white_ceil=248,
+        gamma=0.98,
+        cool_tint=(1.00, 1.00, 1.00),
+        edge_falloff=0.06,
+        tube_bands=2,
+        tube_contrast=0.014,
+        grain_amp=3,
+        shadow_top_px=13,
+        shadow_side_px=10,
+        shadow_bot_px=10,
+    )
+
+
+def build_poster_gallery_yellow() -> Image.Image:
+    """poster_gallery_yellow: Vivid canary-yellow (#f2d027) Swiss-grid San Francisco civic transit
+    architecture poster matching the prominent yellow foreground gallery poster in corridor.jpg."""
+    sw, sh = GALLERY_POSTER_SIZE[0] * 2, GALLERY_POSTER_SIZE[1] * 2  # 2048 x 2744
+    img = _make_gallery_color_field((sw, sh), base_rgb=(242, 208, 39), top_lift=(8, 7, 4), bot_shade=(-10, -10, -4), seed=441)
+    d = ImageDraw.Draw(img)
+
+    ink = (20, 21, 24, 255)
+    soft_ink = (48, 46, 36, 255)
+    grid_col = (212, 178, 22, 255)
+    cream = (250, 248, 238, 255)
+    m = 136  # crisp Swiss outer margin
+
+    # Subtle Swiss 4-column modular grid hairlines
+    col_w = (sw - 2 * m) / 4.0
+    for ci in range(1, 4):
+        gx = int(round(m + ci * col_w))
+        d.line((gx, m, gx, sh - m), fill=grid_col, width=2)
+
+    # Top Swiss index bar & thick modernist black rule
+    d.rectangle((m, 128, sw - m, 140), fill=ink)
+    draw_tracked_text(d, (m, 188), "SAN FRANCISCO CIVIC TRANSIT ARTS", get_font("sans_bold", 42), ink, tracking=5.5, align="left", valign="middle")
+    draw_tracked_text(d, (sw - m, 188), "NO. 01", get_font("din_bold", 46), ink, tracking=4.0, align="right", valign="middle")
+    d.line((m, 232, sw - m, 232), fill=ink, width=4)
+
+    # Stacked bold International Typographic Style headline (upper-mid left mass matching corridor.jpg!)
+    h_font = get_font("editorial_heavy", 214)
+    lines_h = ["BUILT FOR", "THE BAY", "EVERY DAY."]
+    hy = 445
+    for idx_l, txt in enumerate(lines_h):
+        bb = draw_tracked_text(d, (m - 6, hy + idx_l * 224), txt, h_font, ink, tracking=1.0, align="left", valign="middle")
+        if bb[2] > sw - m:
+            raise RuntimeError(f"poster_gallery_yellow headline line '{txt}' clipped: {bb}")
+
+    # Crisp modernist editorial pull-line beneath headline
+    d.rectangle((m, 1084, m + 380, 1098), fill=ink)
+    draw_tracked_text(d, (m, 1166), "MARKET STREET SUBWAY  •  CONCOURSE ARCHITECTURE", get_font("sans_bold", 46), soft_ink, tracking=3.0, align="left", valign="middle")
+    draw_tracked_text(d, (m, 1230), "FIFTY YEARS OF CIVIC DESIGN, GRANITE & LIGHT", get_font("sans_med", 40), soft_ink, tracking=2.0, align="left", valign="middle")
+
+    # Lower Swiss geometric motif: minimalist San Francisco transit tunnel arch & suspension cables
+    # Keeps canary yellow strongly dominant (>78% of canvas!)
+    ax_c, ay_b = int(sw * 0.64), 2290
+    outer_r = 560
+    # Concentric crisp black & cream geometric transit arch bands (semicircle opening downward)
+    d.pieslice((ax_c - outer_r, ay_b - outer_r, ax_c + outer_r, ay_b + outer_r), start=180, end=360, fill=ink)
+    r_mid = 456
+    d.pieslice((ax_c - r_mid, ay_b - r_mid, ax_c + r_mid, ay_b + r_mid), start=180, end=360, fill=(242, 208, 39, 255))
+    r_in = 344
+    d.pieslice((ax_c - r_in, ay_b - r_in, ax_c + r_in, ay_b + r_in), start=180, end=360, fill=cream)
+    r_core = 216
+    d.pieslice((ax_c - r_core, ay_b - r_core, ax_c + r_core, ay_b + r_core), start=180, end=360, fill=ink)
+    # Minimalist vertical suspension rhythm lines rising left of arch
+    for vi in range(5):
+        vx = m + vi * 84
+        vh_top = 1520 + vi * 78
+        d.rectangle((vx, vh_top, vx + 18, ay_b), fill=ink)
+    # Crisp horizontal datum line anchoring the geometric composition
+    d.rectangle((m, ay_b - 10, sw - m, ay_b + 8), fill=ink)
+
+    # Bottom clean Swiss 2-column gallery footer
+    d.ellipse((m, 2402, m + 96, 2498), fill=ink)
+    draw_tracked_text(d, (m + 48, 2450), "SF", get_font("sans_bold", 44), (242, 208, 39, 255), tracking=2.0, align="center", valign="middle")
+    draw_tracked_text(d, (m + 132, 2426), "EMBARCADERO CONCOURSE GALLERY", get_font("sans_bold", 42), ink, tracking=3.0, align="left", valign="middle")
+    draw_tracked_text(d, (m + 132, 2480), "PUBLIC CIVIC EXHIBITION   •   OPEN ALL HOURS", get_font("sans_med", 36), soft_ink, tracking=2.0, align="left", valign="middle")
+    draw_tracked_text(d, (sw - m, 2452), "LEVEL -1", get_font("din_bold", 54), ink, tracking=4.0, align="right", valign="middle")
+    d.rectangle((m, sh - 138, sw - m, sh - 128), fill=ink)
+
+    return _finish_gallery_poster(img, seed=441)
+
+
+def build_poster_gallery_magenta() -> Image.Image:
+    """poster_gallery_magenta: Vivid hot-magenta (#d92b7a) Swiss-grid San Francisco performing arts
+    & design biennial poster matching the bold magenta poster beside yellow in corridor.jpg."""
+    sw, sh = GALLERY_POSTER_SIZE[0] * 2, GALLERY_POSTER_SIZE[1] * 2  # 2048 x 2744
+    img = _make_gallery_color_field((sw, sh), base_rgb=(217, 43, 122), top_lift=(8, 4, 6), bot_shade=(-12, -5, -8), seed=442)
+    d = ImageDraw.Draw(img)
+
+    white = (250, 246, 248, 255)
+    blush = (248, 214, 229, 255)
+    plum = (132, 16, 70, 255)
+    ink = (22, 16, 22, 255)
+    m = 136
+
+    # Top crisp Swiss editorial masthead
+    d.rectangle((m, 128, sw - m, 138), fill=white)
+    draw_tracked_text(d, (m, 188), "SAN FRANCISCO CIVIC ARTS COMMISSION", get_font("sans_bold", 40), white, tracking=5.0, align="left", valign="middle")
+    draw_tracked_text(d, (sw - m, 188), "SERIES 02", get_font("din_bold", 44), blush, tracking=4.0, align="right", valign="middle")
+    d.line((m, 232, sw - m, 232), fill=blush, width=3)
+
+    # Bold stacked Swiss typographic hierarchy (white + crisp charcoal accent)
+    h_font = get_font("editorial_heavy", 232)
+    h_sub = get_font("editorial_heavy", 172)
+    draw_tracked_text(d, (m - 6, 428), "SOUND", h_font, white, tracking=2.0, align="left", valign="middle")
+    draw_tracked_text(d, (m - 6, 654), "& FORM", h_font, ink, tracking=2.0, align="left", valign="middle")
+    bb3 = draw_tracked_text(d, (m - 2, 858), "IN THE CITY", h_sub, white, tracking=4.0, align="left", valign="middle")
+    if bb3[2] > sw - m:
+        raise RuntimeError(f"poster_gallery_magenta headline clipped: {bb3}")
+
+    # Crisp editorial subtitle block
+    d.rectangle((m, 992, sw - m, 998), fill=white)
+    draw_tracked_text(d, (m, 1054), "AUTUMN CHAMBER MUSIC, ARCHITECTURE & PUBLIC STAGE", get_font("sans_bold", 39), blush, tracking=2.8, align="left", valign="middle")
+
+    # Modernist Bauhaus/Swiss overlapping acoustic quarter-circles & diagonal wave grid (y = 1160..2290)
+    # Vibrant hot magenta stays clearly dominant while creating strong graphic silhouette from afar
+    gx_r = sw - m
+    gy_b = 2270
+    # Large deep-plum anchor quarter-circle (lower right)
+    r1 = 840
+    d.pieslice((gx_r - r1, gy_b - r1, gx_r + r1, gy_b + r1), start=180, end=270, fill=plum)
+    # Overlapping crisp white quarter-circle shifted left
+    r2 = 590
+    d.pieslice((gx_r - 240 - r2, gy_b - r2, gx_r - 240 + r2, gy_b + r2), start=180, end=270, fill=white)
+    # Inner magenta knockout disc so the magenta field breathes right through the motif
+    r3 = 360
+    d.pieslice((gx_r - 240 - r3, gy_b - r3, gx_r - 240 + r3, gy_b + r3), start=180, end=270, fill=(217, 43, 122, 255))
+    # Crisp charcoal focal disc floating on Swiss grid intersection
+    dcx, dcy, dr = m + 250, 1575, 198
+    d.ellipse((dcx - dr, dcy - dr, dcx + dr, dcy + dr), fill=ink)
+    d.ellipse((dcx - 66, dcy - 66, dcx + 66, dcy + 66), fill=white)
+    # 5 crisp parallel acoustic bars anchoring left column
+    for bi in range(5):
+        by = 1915 + bi * 64
+        bw_bar = 440 - bi * 48
+        d.rectangle((m, by, m + bw_bar, by + 26), fill=white if bi % 2 == 0 else ink)
+
+    # Bottom clean Swiss venue & transit schedule grid
+    d.rectangle((m, 2345, sw - m, 2353), fill=white)
+    draw_tracked_text(d, (m, 2426), "CIVIC AUDITORIUM  •  WAR MEMORIAL PLAZA", get_font("sans_bold", 44), white, tracking=3.2, align="left", valign="middle")
+    draw_tracked_text(d, (m, 2492), "OCT 14 – DEC 20   •   FREE EVENING RECITALS", get_font("sans_med", 38), blush, tracking=2.2, align="left", valign="middle")
+    draw_tracked_text(d, (m, 2552), "DIRECT VIA MARKET STREET METRO & REGIONAL RAIL", get_font("sans_bold", 34), ink, tracking=3.0, align="left", valign="middle")
+    d.rectangle((m, sh - 134, sw - m, sh - 124), fill=ink)
+
+    return _finish_gallery_poster(img, seed=442)
+
+
+def build_poster_gallery_orange() -> Image.Image:
+    """poster_gallery_orange: Warm vermilion-orange (#e85c24) Swiss-grid San Francisco Bay crossing
+    & maritime transit poster echoing SF's International Orange heritage and corridor.jpg."""
+    sw, sh = GALLERY_POSTER_SIZE[0] * 2, GALLERY_POSTER_SIZE[1] * 2  # 2048 x 2744
+    img = _make_gallery_color_field((sw, sh), base_rgb=(232, 92, 36), top_lift=(8, 6, 3), bot_shade=(-12, -8, -4), seed=443)
+    d = ImageDraw.Draw(img)
+
+    cream = (250, 246, 236, 255)
+    apricot = (252, 212, 186, 255)
+    ink = (22, 18, 16, 255)
+    rust = (168, 52, 16, 255)
+    m = 136
+
+    # Top Swiss masthead
+    d.rectangle((m, 128, sw - m, 140), fill=cream)
+    draw_tracked_text(d, (m, 188), "SAN FRANCISCO WATERFRONT & MARITIME ARCHIVE", get_font("sans_bold", 38), cream, tracking=4.5, align="left", valign="middle")
+    draw_tracked_text(d, (sw - m, 188), "NO. 03", get_font("din_bold", 44), ink, tracking=4.0, align="right", valign="middle")
+    d.line((m, 232, sw - m, 232), fill=ink, width=4)
+
+    # Hero Swiss title
+    h_font = get_font("editorial_heavy", 218)
+    bb1 = draw_tracked_text(d, (m - 6, 428), "CROSSING", h_font, cream, tracking=2.0, align="left", valign="middle")
+    bb2 = draw_tracked_text(d, (m - 6, 650), "THE STRAIT", h_font, ink, tracking=1.0, align="left", valign="middle")
+    if bb1[2] > sw - m or bb2[2] > sw - m:
+        raise RuntimeError(f"poster_gallery_orange headline clipped: {bb1}, {bb2}")
+
+    draw_tracked_text(d, (m, 818), "BRIDGES   •   FERRIES   •   SUBWAY   •   STREETCAR", get_font("sans_bold", 40), apricot, tracking=4.2, align="left", valign="middle")
+    d.rectangle((m, 876, sw - m, 884), fill=ink)
+
+    # Bold Swiss geometric bridge tower & Pacific sun disc (y = 980..2260)
+    # Deep cream rising sun disc behind stepped art-deco tower silhouette
+    sun_cx, sun_cy, sun_r = int(sw * 0.50), 1465, 360
+    d.ellipse((sun_cx - sun_r, sun_cy - sun_r, sun_cx + sun_r, sun_cy + sun_r), fill=cream)
+    # Subtle burnt-rust coastal horizon band cutting behind tower base
+    d.rectangle((m, 2060, sw - m, 2248), fill=rust)
+    # Stepped geometric suspension bridge tower centered on sun disc (original abstract Swiss form)
+    # Draw diagonal Swiss suspension cable rays BEFORE dark tower legs so they emerge cleanly from tower edges
+    tc = sw // 2
+    col_off = 164
+    deck_y = 2032
+    for k in range(1, 5):
+        frac = k / 4.0
+        # Left span cables
+        d.line([(tc - col_off - 42, 1088), (int(m + (tc - col_off - m) * (1.0 - frac * 0.88)), deck_y)], fill=cream, width=10)
+        # Right span cables
+        d.line([(tc + col_off + 42, 1088), (int(sw - m - (sw - m - (tc + col_off)) * (1.0 - frac * 0.88)), deck_y)], fill=cream, width=10)
+    for sx in (-1, 1):
+        # Outer stepped art-deco leg
+        lx = tc + sx * col_off
+        d.rectangle((lx - 58, 1060, lx + 58, 2248), fill=ink)
+        d.rectangle((lx - 72, 1340, lx + 72, 2248), fill=ink)
+        d.rectangle((lx - 86, 1740, lx + 86, 2248), fill=ink)
+    # Horizontal tower cross-struts
+    for sy_b, sh_b in ((1115, 58), (1385, 62), (1680, 66), (1995, 74)):
+        d.rectangle((tc - col_off - 58, sy_b, tc + col_off + 58, sy_b + sh_b), fill=ink)
+    # Crisp horizontal roadway datum spanning across tower
+    d.rectangle((m, deck_y, sw - m, deck_y + 28), fill=cream)
+    # Geometric bay water stripes below roadway
+    for wi in range(3):
+        wy = 2116 + wi * 44
+        d.rectangle((m + wi * 48, wy, sw - m - wi * 48, wy + 12), fill=apricot)
+
+    # Bottom clean Swiss exhibition footer
+    d.rectangle((m, 2340, sw - m, 2348), fill=cream)
+    draw_tracked_text(d, (m, 2426), "EMBARCADERO WATERFRONT PAVILION", get_font("sans_bold", 45), cream, tracking=3.2, align="left", valign="middle")
+    draw_tracked_text(d, (m, 2492), "THE ENGINEERING & ART OF BAY AREA CROSSINGS", get_font("sans_med", 38), apricot, tracking=1.8, align="left", valign="middle")
+    draw_tracked_text(d, (m, 2554), "OPEN DAILY 9 AM – 6 PM   •   STEPS FROM STATION EXIT", get_font("sans_bold", 34), ink, tracking=2.8, align="left", valign="middle")
+    d.rectangle((m, sh - 134, sw - m, sh - 124), fill=ink)
+
+    return _finish_gallery_poster(img, seed=443)
+
+
+def build_poster_gallery_green() -> Image.Image:
+    """poster_gallery_green: Fresh sage-lime (#7cc47f) Swiss-grid San Francisco coastal parks
+    & car-free greenways poster matching the vivid green gallery poster in corridor.jpg."""
+    sw, sh = GALLERY_POSTER_SIZE[0] * 2, GALLERY_POSTER_SIZE[1] * 2  # 2048 x 2744
+    img = _make_gallery_color_field((sw, sh), base_rgb=(124, 196, 127), top_lift=(8, 8, 6), bot_shade=(-10, -12, -8), seed=444)
+    d = ImageDraw.Draw(img)
+
+    forest = (16, 54, 34, 255)
+    pine = (32, 92, 54, 255)
+    cream = (246, 248, 240, 255)
+    mint = (182, 228, 178, 255)
+    m = 136
+
+    # Crisp pale gallery top sky masthead band (subtle echo of the green poster's upper band in corridor.jpg!)
+    d.rectangle((0, 0, sw, 470), fill=cream)
+    d.rectangle((0, 470, sw, 484), fill=forest)
+    draw_tracked_text(d, (m, 152), "SAN FRANCISCO GREENWAYS & PARKS", get_font("sans_bold", 42), forest, tracking=5.0, align="left", valign="middle")
+    draw_tracked_text(d, (sw - m, 152), "NO. 04", get_font("din_bold", 46), pine, tracking=4.0, align="right", valign="middle")
+    d.line((m, 202, sw - m, 202), fill=forest, width=4)
+    draw_tracked_text(d, (m - 6, 336), "PARK TO OCEAN", get_font("editorial_heavy", 184), forest, tracking=2.0, align="left", valign="middle")
+
+    # Dominant lush sage-lime field below (y = 484 .. 2744 -> >82% fresh sage-lime!)
+    draw_tracked_text(d, (m, 578), "CAR-FREE COASTAL TRAILS BY METRO & BUS", get_font("sans_bold", 46), forest, tracking=3.5, align="left", valign="middle")
+    draw_tracked_text(d, (m, 646), "GOLDEN GATE PARK   •   PRESIDIO   •   LANDS END", get_font("sans_med", 38), pine, tracking=2.8, align="left", valign="middle")
+    d.line((m, 706, sw - m, 706), fill=forest, width=4)
+
+    # Minimalist Swiss botanical & coastal hills geometric emblem (y = 820..2260)
+    # Layered circular coastal sun + stylized Monterey cypress grove + contour rings
+    scx, scy = int(sw * 0.50), 1530
+    # Subtle pale-mint concentric topographic contour rings
+    for rr in (620, 515, 410):
+        d.ellipse((scx - rr, scy - rr, scx + rr, scy + rr), outline=mint, width=10)
+    # Crisp cream sun disc on upper right of composition
+    d.ellipse((scx + 150, 920, scx + 490, 1260), fill=cream)
+    # Layered geometric coastal hill arcs clipped cleanly to Swiss inner margins [m..sw-m, ..2245]
+    hills = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    hd = ImageDraw.Draw(hills)
+    hd.pieslice((m - 120, 1580, m + 1280, 2980), start=180, end=360, fill=pine)
+    hd.pieslice((sw - m - 1180, 1700, sw - m + 140, 3020), start=180, end=360, fill=forest)
+    hmask = Image.new("L", (sw, sh), 0)
+    ImageDraw.Draw(hmask).rectangle((m, 0, sw - m, 2245), fill=255)
+    img.alpha_composite(Image.composite(hills, Image.new("RGBA", (sw, sh), (0, 0, 0, 0)), hmask))
+    d = ImageDraw.Draw(img)
+    # Subtle crisp geometric cypress canopy circles & vertical trunks standing on the left ridge
+    for tx, ty, tr, col_c in ((m + 240, 1460, 148, forest), (m + 455, 1340, 174, pine), (m + 660, 1510, 132, forest)):
+        d.rectangle((tx - 16, ty, tx + 16, 2245), fill=forest)
+        d.ellipse((tx - tr, ty - tr, tx + tr, ty + tr), fill=col_c)
+    # Crisp cream horizon footpath cutting horizontally across the hills
+    d.rectangle((m, 2232, sw - m, 2250), fill=cream)
+
+    # Bottom clean Swiss transit-to-parks footer on vibrant sage-lime field
+    draw_tracked_text(d, (m, 2376), "RIDE DIRECT FROM EMBARCADERO STATION", get_font("sans_bold", 46), forest, tracking=3.0, align="left", valign="middle")
+    draw_tracked_text(d, (m, 2444), "METRO N JUDAH  •  MUNI 5 FULTON  •  WEEKEND PARK SHUTTLE", get_font("sans_med", 36), pine, tracking=1.6, align="left", valign="middle")
+    d.rectangle((m, 2514, sw - m, 2524), fill=forest)
+    draw_tracked_text(d, (m, 2576), "FREE MAPS AT CONCOURSE INFORMATION KIOSK", get_font("sans_bold", 34), forest, tracking=3.2, align="left", valign="middle")
+    d.rounded_rectangle((sw - m - 252, 2546, sw - m, 2608), radius=10, fill=forest)
+    draw_tracked_text(d, (sw - m - 126, 2577), "SF PARKS", get_font("din_bold", 36), cream, tracking=3.5, align="center", valign="middle")
+
+    return _finish_gallery_poster(img, seed=444)
+
+
 # --------------------------------------------------------------------------- transit infrastructure UI & booth textures
 
 def _draw_flush_screw(draw: ImageDraw.ImageDraw, cx: float, cy: float, r: float) -> None:
@@ -2984,7 +3669,13 @@ SIGN_SPECS = [
     ("poster5", "poster", PORTRAIT_SIZE, 0.50, build_poster5, "California Coastal Redwoods & Botanical Sanctuary backlit photo poster"),
     ("poster6", "poster", PORTRAIT_SIZE, 0.44, build_poster6_system_map, "Bay Area Regional Rail & SF Muni Metro 1:1 network system map"),
     ("poster7", "poster", PORTRAIT_SIZE, 0.44, build_poster7_rider_guide, "Embarcadero Station 3-level directory & contactless tap-to-ride fare guide"),
+    # 4 vivid color-block Swiss civic gallery posters for the Embarcadero concourse corridor wall (1.12:1.50, 1024x1372)
+    ("poster_gallery_yellow", "poster", GALLERY_POSTER_SIZE, 0.48, build_poster_gallery_yellow, "Vivid canary-yellow Swiss-grid SF civic transit architecture gallery poster"),
+    ("poster_gallery_magenta", "poster", GALLERY_POSTER_SIZE, 0.50, build_poster_gallery_magenta, "Vivid hot-magenta Swiss-grid SF civic performing arts & design gallery poster"),
+    ("poster_gallery_orange", "poster", GALLERY_POSTER_SIZE, 0.50, build_poster_gallery_orange, "Warm vermilion-orange Swiss-grid SF Bay crossing & maritime transit gallery poster"),
+    ("poster_gallery_green", "poster", GALLERY_POSTER_SIZE, 0.48, build_poster_gallery_green, "Fresh sage-lime Swiss-grid SF coastal parks & car-free greenways gallery poster"),
     # 1:1 photoreal Embarcadero hanging wayfinding lightboxes & matte plaques (opaque black masks, selective letter glow!)
+    ("sign_corridor_metro_exit", "wayfinding", BLADE_CORRIDOR_SIZE, 1.30, build_sign_corridor_metro_exit, "1:1 Embarcadero concourse corridor 6.65:1 hanging Metro | green Exit backlit blade"),
     ("sign_embarcadero_bart", "wayfinding", BLADE_7X1, 1.15, build_sign_embarcadero_bart, "1:1 BART Embarcadero 7:1 matte-black hanging station blade"),
     ("sign_embarcadero_muni", "wayfinding", BLADE_64X1, 1.10, build_sign_embarcadero_muni, "1:1 SFMTA Muni Metro Embarcadero 6.4:1 hanging platform blade with J K M N T circles"),
     ("sign_muni_dir", "plaque", MUNI_PLAQUE_SIZE, 0.0, build_sign_muni_dir, "1:1 Embarcadero Muni Metro matte-charcoal elevator-shaft Eastbound/Westbound J K M N T plaque"),
