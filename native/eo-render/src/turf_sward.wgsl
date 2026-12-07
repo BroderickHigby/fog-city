@@ -119,7 +119,7 @@ fn ts_field_fw(xz: vec2<f32>, p: TsPatch, fw: f32) -> TsField {
     // the worn band along the lawn's edge, ragged
     let rag = mix(0.5, ts_noise(ts_turn(xz / 0.55, 1.3) + vec2<f32>(2.2, 4.9)), k3) - 0.5;
     let edge = 1.0 - smoothstep(0.0, pr.edge_band_m, p.edge_m + rag * 0.4 * pr.edge_band_m);
-    let wear = clamp(max(p.wear * pr.wear_resp, edge * 0.8), 0.0, 1.0);
+    let wear = clamp(max(p.wear * pr.wear_resp, edge * 0.45), 0.0, 1.0);
     // worn ground cures in a ragged mottle of straw and green, never a flat sheet or hard block
     let wrag_lo = mix(0.5, ts_noise(ts_turn(q / 3.2, 1.4) + vec2<f32>(1.9, 6.2)), k2_rag) - 0.5;
     let wrag_hi = mix(0.5, ts_noise(ts_turn(xz / 0.9, 0.7) + vec2<f32>(4.4, 3.1)), k3) - 0.5;

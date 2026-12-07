@@ -405,29 +405,35 @@ fn lb_shade(in: LbOut, front: bool) -> vec4<f32> {
         let tip_tint = select(vec3<f32>(1.28, 1.32, 0.66), vec3<f32>(1.26, 1.20, 0.62), LB_LAWN_MIX);
         alb = alb * mix(root_tint, tip_tint, smoothstep(0.0, 0.88, t_v));
 
-        // Individual blade diversity & Stage 5 botanical kinds:
+        // Individual blade diversity & Stage 5 botanical kinds (scaled by local base luminance so
+        // straw/thatch blades match the terrain material 1:1 under both fair sun and overcast):
+        let blade_lum = dot(alb, vec3<f32>(0.2126, 0.7152, 0.0722));
         alb = alb * mix(0.88, 1.14, b_seed);
         if (is_thatch_strand) {
             // Low curled warm-brown thatch near the crown
-            let th_col = mix(vec3<f32>(0.068, 0.052, 0.024), vec3<f32>(0.102, 0.082, 0.038), b_seed);
-            alb = mix(alb * vec3<f32>(1.1, 0.92, 0.58), th_col, 0.78);
+            let th_col = vec3<f32>(blade_lum) * mix(vec3<f32>(1.14, 0.86, 0.40), vec3<f32>(1.32, 1.04, 0.48), b_seed);
+            alb = mix(alb * vec3<f32>(1.08, 0.92, 0.58), th_col, 0.78);
         } else if (is_straw_tuft) {
             // Dying/dead straw tuft: dying from the tip down into warm tan & bleached tips
-            let die_k = smoothstep(0.12, 0.76, t_v);
+            let die_k = smoothstep(0.14, 0.78, t_v);
             let bleach_k = smoothstep(0.62, 0.98, t_v);
-            let straw_col = mix(vec3<f32>(0.125, 0.100, 0.044), vec3<f32>(0.168, 0.142, 0.070), bleach_k * 0.65);
-            alb = mix(alb * vec3<f32>(1.14, 1.02, 0.72), straw_col, die_k * 0.86);
+            let warm_st = vec3<f32>(blade_lum) * vec3<f32>(1.52, 1.24, 0.54);
+            let pale_st = vec3<f32>(blade_lum) * vec3<f32>(1.76, 1.48, 0.74);
+            let straw_col = mix(warm_st, pale_st, bleach_k * 0.55);
+            alb = mix(alb * vec3<f32>(1.10, 1.01, 0.74), straw_col, die_k * 0.82);
         } else if (is_weed_rosette) {
             // Flat weed rosette: broader matte olive-green leaf
             alb = alb * vec3<f32>(0.88, 0.94, 0.76);
         } else if (LB_LAWN_MIX) {
             // Even without --lawn-kinds, --lawn-mix gives realistic dry straw blades & warm tips
             if (b_seed > 0.76) {
-                let straw_k = smoothstep(0.14, 0.82, t_v);
-                alb = mix(alb, vec3<f32>(0.135, 0.110, 0.048), straw_k * 0.78);
+                let straw_k = smoothstep(0.16, 0.84, t_v);
+                let warm_st = vec3<f32>(blade_lum) * vec3<f32>(1.52, 1.24, 0.54);
+                alb = mix(alb, warm_st, straw_k * 0.74);
             } else if (b_seed > 0.58) {
                 let tip_warm = smoothstep(0.32, 0.92, t_v);
-                alb = mix(alb, vec3<f32>(0.112, 0.105, 0.038), tip_warm * 0.50);
+                let warm_tip = vec3<f32>(blade_lum) * vec3<f32>(1.36, 1.22, 0.50);
+                alb = mix(alb, warm_tip, tip_warm * 0.46);
             } else if (b_seed < 0.16) {
                 alb = alb * vec3<f32>(0.86, 0.92, 0.76);
             }
@@ -497,10 +503,20 @@ fn lb_shade(in: LbOut, front: bool) -> vec4<f32> {
     }
     let shade_w = (1.0 - s_vis) * smoothstep(0.05, 0.25, sun_l.y);
     if (shade_w > 0.001) {
-        let fill_tint = select(vec3<f32>(0.88, 1.08, 0.92), vec3<f32>(1.12, 1.04, 0.72), LB_LAWN_MIX);
-        let sky_fill = (look.hemi_sky.xyz + look.ambient.xyz) * fill_tint;
-        let bounce_scale = select(0.68 * mix(0.78, 1.12, t_v), 0.45, is_flower);
-        trans = trans + sky_fill * alb * (bounce_scale * shade_w);
+        if (LB_LAWN_MIX) {
+            // Normalize by LK_PI and gate by actual direct-sun-to-sky contrast so cast tree shadows
+            // on sunny days get gentle warm canopy bounce while pure overcast (`--deck-sun`, where
+            // look.key is attenuated) adds ~0 extra radiance and matches the terrain with zero seam.
+            let amb_len = max(length(look.hemi_sky.xyz + look.ambient.xyz), 0.05);
+            let sun_contrast = smoothstep(0.15, 1.2, length(look.key.xyz) / amb_len);
+            let sky_fill = (look.hemi_sky.xyz + look.ambient.xyz) * vec3<f32>(1.08, 1.03, 0.76);
+            let bounce_scale = select(0.28 * mix(0.80, 1.08, t_v), 0.20, is_flower) / LK_PI;
+            trans = trans + sky_fill * alb * (bounce_scale * shade_w * sun_contrast);
+        } else {
+            let sky_fill = (look.hemi_sky.xyz + look.ambient.xyz) * vec3<f32>(0.88, 1.08, 0.92);
+            let bounce_scale = select(0.68 * mix(0.78, 1.12, t_v), 0.45, is_flower);
+            trans = trans + sky_fill * alb * (bounce_scale * shade_w);
+        }
     }
 
     var s: Surface;

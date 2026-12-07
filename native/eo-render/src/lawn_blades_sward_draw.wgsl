@@ -124,7 +124,7 @@ fn sward_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) ->
         let dcam = distance(root, frame.cam_pos.xyz);
         let qr = q * (sw_draw.clock.y * 0.95);
         let dy = -(n_terr.x * qr.x + n_terr.y * 0.0 + n_terr.z * qr.y) / max(n_terr.y, 0.3);
-        let world = root + vec3<f32>(qr.x, dy + 0.012, qr.y);
+        let world = root + vec3<f32>(qr.x, dy + 0.004, qr.y);
         out.clip = frame.view_proj * vec4<f32>(world, 1.0);
         out.world = world;
         out.n_terr = n_terr;
@@ -264,7 +264,7 @@ fn sw_shade(in: SwOut, front: bool) -> vec4<f32> {
         let ground = ts_albedo(f, TsPatch(preset, in.blade.y, 1.0e4));
         let thatch = mix(pr.straw * 0.82, pr.soil, 0.42);
         let to_g = clamp(-in.blade.x - 1.0, 0.0, 1.0);
-        alb = mix(mix(ground * 1.16, thatch, 0.30 + 0.25 * f.cure), ground, to_g);
+        alb = mix(mix(ground * 1.04, thatch, 0.16 + 0.14 * f.cure), ground, to_g);
     } else if (in.blade.x > in.blade.y) {
         alb = mix(alb, pr.straw * 0.95, 0.5);
     }
@@ -295,13 +295,16 @@ fn sw_shade(in: SwOut, front: bool) -> vec4<f32> {
 
     // the light through the leaf from the sun behind it (the canopy's own shade on it in `c`)
     var trans = select(look.key.xyz * (s_vis / LK_PI) * c.trans, vec3<f32>(0.0), is_floor);
-    // warm canopy-floor indirect bounce in shade / overcast (prevents cold charcoal gaps & darkening)
+    // warm canopy-floor indirect bounce in sunny-day cast shade (normalized by LK_PI and gated
+    // by sun-to-sky contrast so pure overcast `--deck-sun` stays seamlessly matched to terrain)
     let shade_w = (1.0 - s_vis) * smoothstep(0.05, 0.25, l.y);
     if (shade_w > 0.001) {
-        let warm_tint = select(vec3<f32>(1.04, 1.02, 0.80), vec3<f32>(1.12, 1.04, 0.72), TS_LAWN_MIX);
+        let amb_len = max(length(look.hemi_sky.xyz + look.ambient.xyz), 0.05);
+        let sun_contrast = smoothstep(0.15, 1.2, length(look.key.xyz) / amb_len);
+        let warm_tint = select(vec3<f32>(1.04, 1.02, 0.80), vec3<f32>(1.08, 1.03, 0.76), TS_LAWN_MIX);
         let sky_fill = (look.hemi_sky.xyz + look.ambient.xyz) * warm_tint;
-        let bounce_scale = select(0.54 * mix(0.82, 1.10, t), 0.48, is_floor);
-        trans = trans + sky_fill * leaf * (bounce_scale * shade_w);
+        let bounce_scale = select(0.26 * mix(0.82, 1.08, t), 0.22, is_floor) / LK_PI;
+        trans = trans + sky_fill * leaf * (bounce_scale * shade_w * sun_contrast);
     }
 
     var m: Material;

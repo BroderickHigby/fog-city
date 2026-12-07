@@ -284,7 +284,7 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     let blades = min(pr.density * pitch * pitch, sw.lattice.w);
-    let thin = mix(1.0, pr.edge_d, f.edge) * mix(1.0, 0.6, f.wear) * mix(1.0, 0.5, f.soil);
+    let thin = mix(1.0, max(pr.edge_d, 0.75), f.edge) * mix(1.0, 0.80, f.wear) * mix(1.0, 0.78, f.soil);
     let n_f = blades * keep * thin * sqrt(fade) - h2;
     var width = pr.blade_w_m / sqrt(max(keep, 0.04));
     width = max(width, 0.85 * sw.lod.w * dist);
