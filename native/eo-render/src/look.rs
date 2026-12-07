@@ -410,6 +410,13 @@ pub struct LookOptions {
     /// On by default; `--no-sun-bounce-reach` keeps the 32 m disc (the frame
     /// as before).
     pub sun_bounce_reach: bool,
+    /// (`--canopy-light`; canopy.rs, surfaces_ao.wgsl `ao_canopy`) the trees'
+    /// crowns over the ground in a map round the eye: the occlusion pass takes
+    /// the sky they hide off a surface under them and adds the sun's beam their
+    /// leaves scatter down. Needs `ao`; eo-app writes the map (props/canopy_feed.rs).
+    /// Off by default everywhere: the frame as before (its code compiled out,
+    /// `ShaderFeatures::canopy_light`).
+    pub canopy_light: bool,
     /// The occlusion's multi-bounce at each surface's own diffuse albedo, per
     /// channel, on the indirect diffuse (`--ao-albedo`; surfaces_ao_use.wgsl
     /// `ao_multi_bounce_albedo`) instead of the JS's single albedo of 0.7.
@@ -887,6 +894,7 @@ impl Default for LookOptions {
             look: eo_look::cinematic::LookProfile::Default,
             sun_bounce: false,
             sun_bounce_reach: true,
+            canopy_light: false,
             ao_albedo: false,
             soft_shadows: false,
             screen_gi: false,
@@ -1458,6 +1466,8 @@ pub struct LookGpu {
     ao_sun: bool,
     /// (`--interior-volumes`) the occlusion pass has multi-volume micro-GTAO compiled in: binding 9 is `lx_interiors`.
     ao_iv: bool,
+    /// (`--canopy-light`, canopy.rs) the crowns' map round the eye, bound at 10 and 11 when compiled in.
+    canopy: Option<crate::canopy::CanopyGpu>,
     /// (`--screen-gi`) the gather and its filter, when compiled in.
     ao_gi: Option<AoGiPipelines>,
     ao_sampler: wgpu::Sampler,
@@ -1852,6 +1862,10 @@ pub struct ShaderFeatures {
     /// The sun bounce (`--sun-bounce`; `SF_SUN_BOUNCE`): the occlusion pass's
     /// gather (surfaces_ao_sun.wgsl, its binding 5; `ao_shader_source`).
     pub sun_bounce: bool,
+    /// The crowns over the ground (`--canopy-light`; canopy.rs, `// sf:CANOPY_LIGHT+`):
+    /// the occlusion pass's `ao_canopy` and its map's bindings (`canopy::BIND_MAP`,
+    /// `BIND_PARAMS`; `ao_shader_source`). Opt-in (`ALL` and `NONE` leave it false).
+    pub canopy_light: bool,
     /// The occlusion's multi-bounce at the surface's albedo (`--ao-albedo`; `SF_AO_ALBEDO`, look_light.wgsl).
     pub ao_albedo: bool,
     /// The sun's penumbra (`--soft-shadows`; `SF_SOFT_SHADOWS`, look_light.wgsl `lk_cascade_soft`).
@@ -2135,6 +2149,7 @@ impl ShaderFeatures {
         lift_car: false,
         far_city: false,
         light_balance: false,
+        canopy_light: false,
         air_lens: false,
         cinematic_shaders: false,
         night_light: false,
@@ -2191,6 +2206,7 @@ impl ShaderFeatures {
         lift_car: false,
         far_city: false,
         light_balance: false,
+        canopy_light: false,
         air_lens: false,
         cinematic_shaders: false,
         night_light: false,
@@ -2302,6 +2318,7 @@ impl ShaderFeatures {
             lift_car: false,
             far_city: false,
             light_balance: crate::light_balance::enabled(),
+            canopy_light: o.ao && o.canopy_light,
             air_lens: o.look.is_cinematic() && o.air_lens,
             cinematic_shaders: o.look.is_cinematic() && o.cinematic_shaders,
             night_light: eo_sky::night::night_light(),
@@ -2376,6 +2393,7 @@ impl ShaderFeatures {
         l.blender_camera &= self.blender_camera;
         l.cove_sediment &= self.cove_sediment;
         l.sun_bounce &= self.sun_bounce;
+        l.canopy_light &= self.canopy_light;
         l.ao_albedo &= self.ao_albedo;
         l.soft_shadows &= self.soft_shadows;
         l.screen_gi &= self.screen_gi;
@@ -2754,6 +2772,8 @@ fn sf_select_full(
         // (`--far-city`) the far layer's canyons and lit storeys (hlod_draw.wgsl; the one key-light hook in look_light.wgsl)
         "FAR_CITY" => f.far_city,
         "LIGHT_BALANCE" => f.light_balance,
+        // (`--canopy-light`) the crowns over the ground at the occlusion pass's stores (canopy.rs)
+        "CANOPY_LIGHT" => f.canopy_light,
         "AIR_LENS" => f.air_lens,
         // (`--far-haze`) the skyline aerial's day pull-back toward the sun only (sky_resolve.wgsl)
         "FAR_HAZE" => f.far_haze,
@@ -4078,10 +4098,11 @@ pub fn ao_shader_source() -> String {
             s.push_str("var<private> sb_near_m: f32 = AO_RADIUS_M;\nvar<private> sb_samples: i32 = 0;\nconst SB_SAMPLES_WITH_HISTORY: i32 = 0;\n");
         }
     }
+    s.push_str(&crate::canopy::wgsl()); // (`--canopy-light`) the crowns over the ground (canopy.rs), with the switch only
     if shader_features().screen_gi {
         // (`--screen-gi`) the gather (eo-look `screen_gi`'s constants).
         s.push_str(&gi_constants());
-        s.push_str(include_str!("surfaces_ao_gi.wgsl"));
+        s.push_str(&sf_select(include_str!("surfaces_ao_gi.wgsl")));
     }
     s
 }
@@ -4450,6 +4471,11 @@ impl LookGpu {
             // (`--interior-volumes`) multi-volume descriptors for underground/interior micro-GTAO.
             ao_entries.push(entry(9, cs, sbuf(true)));
         }
+        // (`--canopy-light`, canopy.rs) the crowns' map and its params, in the gather's layout too.
+        let canopy = crate::canopy::compiled().then(|| crate::canopy::CanopyGpu::new(device));
+        if canopy.is_some() {
+            crate::canopy::CanopyGpu::layout_entries(&mut ao_entries);
+        }
         let ao_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("ao-bgl"), entries: &ao_entries });
         let ao_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("ao-layout"), bind_group_layouts: &[Some(&ao_bgl)], immediate_size: 0 });
         let ao_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -4654,7 +4680,7 @@ impl LookGpu {
         let cam_lut = camera_look::CameraLut::new(device);
         let cam_switches = CameraSwitches::from_env();
         let meter = scene_meter::SceneMeter::new(device);
-        let bytes = meter.bytes + shadow_bytes + draws_bytes + (SHADOW_COUNTER_WORDS * 4) as u64 + look_buf.size() + cull_buf.size() + view_buf.size() + sky.bytes + stand_in_bytes + cam_lut.bytes + window_optics.size() + interior_volumes_buf.size(); // sky; + the lighting stand-ins; + the camera look's table; + interior volumes
+        let bytes = meter.bytes + shadow_bytes + draws_bytes + (SHADOW_COUNTER_WORDS * 4) as u64 + look_buf.size() + cull_buf.size() + view_buf.size() + sky.bytes + stand_in_bytes + cam_lut.bytes + window_optics.size() + interior_volumes_buf.size() + canopy.as_ref().map_or(0, |_| crate::canopy::BYTES + 16); // sky; + the lighting stand-ins; + the camera look's table; + interior volumes; + (`--canopy-light`) the crowns' map
         Self {
             guard_move: std::sync::atomic::AtomicU32::new(SHADOW_GUARD_MOVE_M.to_bits()),
             sky, // sky
@@ -4710,6 +4736,7 @@ impl LookGpu {
             ao_bgl,
             ao_sun,
             ao_iv,
+            canopy,
             ao_gi,
             ao_sampler,
             ao_dummy,
@@ -5031,6 +5058,9 @@ impl LookGpu {
                 if let Some(f) = far.as_ref() {
                     entries.push(wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(f) });
                 }
+                if let Some(c) = self.canopy.as_ref() {
+                    c.bind_entries(&mut entries); // (`--canopy-light`) the crowns' map
+                }
                 entries.push(wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&g.hist) });
                 entries.push(wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(&g.hist_z) });
                 entries.push(wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::Sampler(&self.ao_sampler) });
@@ -5083,6 +5113,9 @@ impl LookGpu {
             if self.ao_iv {
                 entries.push(wgpu::BindGroupEntry { binding: 9, resource: self.interior_volumes_buf.as_entire_binding() });
             }
+            if let Some(c) = self.canopy.as_ref() {
+                c.bind_entries(&mut entries); // (`--canopy-light`) the crowns' map
+            }
             let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("ao-bg"), layout: &self.ao_bgl, entries: &entries });
             t.bind = Some((dt.clone(), ht.clone(), bg));
         }
@@ -5121,6 +5154,12 @@ impl LookGpu {
     pub fn ao_bytes(&self) -> u64 {
         // (`--screen-gi`) + the scratch target and the history (8 + 8 + 4 bytes a texel).
         self.ao.lock().unwrap().as_ref().map(|t| t.size.0 as u64 * t.size.1 as u64 * (8 + 4 + if t.gi.is_some() { 20 } else { 0 })).unwrap_or(0)
+    }
+
+    /// (`--canopy-light`) the crowns' map round the eye (canopy.rs), when compiled in: eo-app
+    /// writes it (props/canopy_feed.rs) as the props' tiles and the eye move.
+    pub fn canopy(&self) -> Option<&crate::canopy::CanopyGpu> {
+        self.canopy.as_ref()
     }
 
     /// Group 1 of the city pipelines.

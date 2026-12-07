@@ -546,3 +546,28 @@ fn the_air_lens_is_opt_in_everywhere() {
     assert!(play(&["--air-lens"]).0.look.air_lens && play(&["--bench", "--play-look", "--air-lens"]).0.look.air_lens);
     assert!(!play(&["--air-lens", "--no-air-lens"]).0.look.air_lens, "the last wins");
 }
+
+/// (`--canopy-light`, eo-render canopy.rs) The trees' crowns over the ground stay off in every
+/// default: a plain run, `--play`, `--play-look` and every `--quality` tier, compiled out there;
+/// the line turns them on (compiled in where the occlusion pass runs), the last of the switch
+/// and its `--no-` form wins, and `--connect` takes both.
+#[test]
+fn the_canopy_light_is_opt_in_everywhere() {
+    let compiled = |a: &Args| eo_render::look::ShaderFeatures::of(&a.look, false, false, false).canopy_light;
+    for tier in [&[][..], &["--quality", "high"][..], &["--quality", "hyper"][..]] {
+        assert!(!main_parse(tier).look.canopy_light, "{tier:?}");
+        assert!(!main_parse(&[&["--play-look"], tier].concat()).look.canopy_light, "--play-look {tier:?}");
+        assert!(!play(tier).0.look.canopy_light, "--play {tier:?}");
+        assert!(!play(&[&["--bench", "--play-look"], tier].concat()).0.look.canopy_light, "--play --bench --play-look {tier:?}");
+        assert!(!compiled(&main_parse(&[&["--play-look"], tier].concat())), "compiled out in the play look {tier:?}");
+    }
+    let on = main_parse(&["--shots", "cards.json", "--out", "caps", "--play-look", "--canopy-light"]);
+    assert!(on.look.canopy_light && on.look.ao && compiled(&on), "--play-look --canopy-light: on, compiled in");
+    let (a, b) = (main_parse(&["--play-look"]), on);
+    assert_eq!((a.look.ao, a.look.screen_gi, a.look.sun_bounce), (b.look.ao, b.look.screen_gi, b.look.sun_bounce), "the occlusion pass's other parts as they were");
+    assert!(play(&["--canopy-light"]).0.look.canopy_light);
+    assert!(!play(&["--canopy-light", "--no-canopy-light"]).0.look.canopy_light, "the last wins");
+    assert!(main_parse(&["--no-canopy-light", "--canopy-light"]).look.canopy_light, "the last wins");
+    assert!(!main_parse(&["--canopy-light", "--no-canopy-light"]).look.canopy_light, "the last wins");
+    assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--canopy-light", "--no-canopy-light"])).is_ok(), "--connect accepts both forms");
+}
