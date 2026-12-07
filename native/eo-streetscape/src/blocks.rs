@@ -122,6 +122,7 @@ pub fn build_blocks_and_sidewalks(
 ) -> Result<BlockLayout> {
     let curb_h = rb.curb_height()?;
     let furn_w = rb.sidewalk_furnishing_min()?;
+    let min_through = rb.sidewalk_throughway_min()?;
     let through_w = rb.sidewalk_throughway_default()?;
     let default_walk = rb.sidewalk_width_residential()?;
 
@@ -175,6 +176,7 @@ pub fn build_blocks_and_sidewalks(
         // when `centroid` actually lies inside `face`!
         if (point_in_polygon(centroid, &face) && inside_any_ground_road(centroid, jlayout))
             || overlaps_any_ground_road_poly(&face, jlayout)
+            || is_trapped_gore_sliver(&face, curb_h, min_through, jlayout)
         {
             continue;
         }
@@ -391,6 +393,11 @@ pub fn build_blocks_and_sidewalks(
                     if overlaps_any_ground_road(&shape.outer, tc, jlayout) {
                         continue;
                     }
+                    if kind != StripKind::Verge
+                        && is_trapped_gore_sliver(&shape.outer, curb_h, min_through, jlayout)
+                    {
+                        continue;
+                    }
                     clip_obstacles.push(shape.outer.clone());
                     exterior_strips.push(ExteriorWalkStrip {
                         id: stable_id("extwalk", &format!("{}:{side_sgn}:{piece_idx}", c.id)),
@@ -497,6 +504,19 @@ pub fn build_blocks_and_sidewalks(
                 if point_in_polygon(probe, &j.polygon) {
                     out_n = [-out_n[0], -out_n[1]];
                 }
+                // Never extrude a sidewalk apron into an interior merge gore where another
+                // ground road lies immediately outside this corner fillet!
+                let road_out_near = inside_any_ground_road(
+                    crate::geom2d::add(mid, crate::geom2d::scale(out_n, curb_h * 2.0)),
+                    jlayout,
+                ) || inside_any_ground_road(
+                    crate::geom2d::add(mid, crate::geom2d::scale(out_n, min_through * 0.5)),
+                    jlayout,
+                );
+                if road_out_near {
+                    out_dirs.push([0.0, 0.0]);
+                    continue;
+                }
                 out_dirs.push(out_n);
                 let o0 = crate::geom2d::add(seg[0], crate::geom2d::scale(out_n, apron_w));
                 let o1 = crate::geom2d::add(seg[1], crate::geom2d::scale(out_n, apron_w));
@@ -588,7 +608,9 @@ pub fn build_blocks_and_sidewalks(
                     if outer.len() < 3 || polygon_area(&outer) < 0.35 {
                         continue;
                     }
-                    if overlaps_any_ground_road_poly(&outer, jlayout) {
+                    if overlaps_any_ground_road_poly(&outer, jlayout)
+                        || is_trapped_gore_sliver(&outer, curb_h, min_through, jlayout)
+                    {
                         continue;
                     }
                     clip_obstacles.push(outer.clone());
@@ -629,6 +651,79 @@ fn overlaps_any_ground_road_poly(poly: &[P2], jlayout: &JunctionLayout) -> bool 
         }
     }
     false
+}
+
+/// True when `poly` is a pinched interior gore sliver trapped between converging ground roads:
+/// too narrow to accommodate a curb + accessible pedestrian throughway (`inset_polygon` fails
+/// at `curb_h + 0.45 * min_through`) AND flanked by ground carriageways/junctions on opposing
+/// sides (so real outer sidewalks along one road or full-width pedestrian refuge islands are
+/// never dropped!).
+fn is_trapped_gore_sliver(
+    poly: &[P2],
+    curb_h: f64,
+    min_through: f64,
+    jlayout: &JunctionLayout,
+) -> bool {
+    if poly.len() < 3 {
+        return true;
+    }
+    let min_half_w = curb_h + min_through * 0.45;
+    if inset_polygon(poly, min_half_w).is_some() {
+        return false;
+    }
+    let probe_near = (curb_h * 1.5).max(0.15);
+    let probe_far = (min_through * 0.5).max(probe_near * 2.0);
+    // (a) Centroid compass probe: catches small triangular/diamond gore pockets cleanly.
+    let cen = polygon_centroid(poly);
+    if point_in_polygon(cen, poly) {
+        let mut road_dirs: Vec<P2> = Vec::new();
+        for k in 0..8 {
+            let ang = k as f64 * std::f64::consts::FRAC_PI_4;
+            let dir = [ang.cos(), ang.sin()];
+            if inside_any_ground_road(crate::geom2d::add(cen, crate::geom2d::scale(dir, probe_near)), jlayout)
+                || inside_any_ground_road(crate::geom2d::add(cen, crate::geom2d::scale(dir, probe_far)), jlayout)
+            {
+                road_dirs.push(dir);
+            }
+        }
+        let opposing = road_dirs.iter().enumerate().any(|(i, &da)| {
+            road_dirs[i + 1..]
+                .iter()
+                .any(|&db| crate::geom2d::dot(da, db) < -0.45)
+        });
+        if opposing {
+            return true;
+        }
+    }
+    // (b) Edge outward-normal probe: catches thin concave or elongated gore wedges whose
+    //     opposing long edges both abut ground carriageways/junctions.
+    let mut edge_normals: Vec<P2> = Vec::new();
+    let n = poly.len();
+    for i in 0..n {
+        let a = poly[i];
+        let b = poly[(i + 1) % n];
+        let d = crate::geom2d::sub(b, a);
+        let l = crate::geom2d::len(d);
+        if l < 0.05 {
+            continue;
+        }
+        let unit = [d[0] / l, d[1] / l];
+        let mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+        let mut out_n = crate::geom2d::right_normal(unit);
+        if point_in_polygon(crate::geom2d::add(mid, crate::geom2d::scale(out_n, 0.04)), poly) {
+            out_n = [-out_n[0], -out_n[1]];
+        }
+        if inside_any_ground_road(crate::geom2d::add(mid, crate::geom2d::scale(out_n, probe_near)), jlayout)
+            || inside_any_ground_road(crate::geom2d::add(mid, crate::geom2d::scale(out_n, probe_far * 0.8)), jlayout)
+        {
+            edge_normals.push(out_n);
+        }
+    }
+    edge_normals.iter().enumerate().any(|(i, &na)| {
+        edge_normals[i + 1..]
+            .iter()
+            .any(|&nb| crate::geom2d::dot(na, nb) < -0.35)
+    })
 }
 
 #[cfg(test)]

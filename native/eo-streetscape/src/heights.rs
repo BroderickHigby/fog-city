@@ -136,8 +136,23 @@ impl HeightSolution {
     /// Caps crown height to a realistic single-carriageway half-width (`<= 4.5 m`, ~9 cm max)
     /// so wide 6-lane boulevards never form a 25 cm hump or cliff step where side streets join.
     pub fn cross_section_y(&self, datum: f64, u: f64, half: f64, has_kerb: bool) -> f64 {
+        self.cross_section_y_asym(datum, u, half, half, has_kerb)
+    }
+
+    /// Asymmetric-safe cambered carriageway height where left/right half-widths `(hl, hr)` may
+    /// differ: uses a single shared crown height `cross_slope * ((hl + hr) * 0.5).min(4.5)` at
+    /// `u = 0` so left and right sides meet continuously at 0.000 mm across the centerline!
+    pub fn cross_section_y_asym(
+        &self,
+        datum: f64,
+        u: f64,
+        hl: f64,
+        hr: f64,
+        has_kerb: bool,
+    ) -> f64 {
+        let half = if u >= 0.0 { hr } else { hl };
         let a = u.abs().min(half);
-        let crown = self.cross_slope * half.min(4.5);
+        let crown = self.cross_slope * (0.5 * (hl + hr)).min(4.5);
         if !has_kerb {
             return datum + crown * (1.0 - a / half.max(0.1));
         }
@@ -171,6 +186,89 @@ impl HeightSolution {
         }
         let center_y = self.cluster_datums.get(j.cluster_idx).copied().unwrap_or(0.0);
         self.junction_surface_y_anchored(j, xz, center_y, None)
+    }
+
+    /// Exact multi-approach junction surface elevation using each incident leg's actual
+    /// asymmetric `(hl, hr)`, `has_kerb`, and uncurbed motorway flatness so EVERY leg mouth
+    /// blends with 0.000 m residual into the junction interior (even on mixed curbed/uncurbed
+    /// or asymmetric multi-road merges!).
+    pub fn junction_surface_y_exact(
+        &self,
+        j: &JunctionArea,
+        xz: P2,
+        terrain: &dyn ElevationSampler,
+        net: &CleanedNetwork,
+        sections: &[CorridorSection],
+        jlayout: &JunctionLayout,
+    ) -> f64 {
+        let anchor_y = if j.level_id == 0 {
+            terrain.sample_ground(xz[0], xz[1]) + self.road_lift_m
+        } else {
+            self.cluster_datums.get(j.cluster_idx).copied().unwrap_or(0.0)
+        };
+        if j.leg_mouths.is_empty() {
+            return anchor_y;
+        }
+        let mut w_sum = 0.0f64;
+        let mut y_sum = 0.0f64;
+        for m in &j.leg_mouths {
+            let Some(prof) = self.profiles.get(m.corridor_idx) else { continue };
+            let Some(sec) = sections.get(m.corridor_idx) else { continue };
+            let Some(tc) = jlayout.trimmed_corridors.get(m.corridor_idx) else { continue };
+            let Some(mc) = net.corridors.get(m.corridor_idx) else { continue };
+
+            let ab = [m.right_pt[0] - m.left_pt[0], m.right_pt[1] - m.left_pt[1]];
+            let ab_len2 = ab[0] * ab[0] + ab[1] * ab[1];
+            let f = if ab_len2 > 1e-9 {
+                (((xz[0] - m.left_pt[0]) * ab[0] + (xz[1] - m.left_pt[1]) * ab[1]) / ab_len2)
+                    .clamp(0.0, 1.0)
+            } else {
+                0.5
+            };
+            let qx = m.left_pt[0] + ab[0] * f;
+            let qz = m.left_pt[1] + ab[1] * f;
+            let s_pos = if m.at_start {
+                tc.trim_start_m
+            } else {
+                (mc.length() - tc.trim_end_m).max(0.0)
+            };
+            let hl = sec.carriageway_half_left_at(s_pos).max(0.1);
+            let hr = sec.carriageway_half_right_at(s_pos).max(0.1);
+            let u = if m.at_start {
+                f * (hl + hr) - hl
+            } else {
+                hr - f * (hl + hr)
+            };
+            let datum = if j.level_id == 0 {
+                terrain.sample_ground(qx, qz) + self.road_lift_m
+            } else {
+                let s_mouth = if m.at_start {
+                    prof.stations_s.first().copied().unwrap_or(0.0)
+                } else {
+                    prof.stations_s.last().copied().unwrap_or(0.0)
+                };
+                prof.datum_at_s(s_mouth)
+            };
+            let flat_mw = !sec.has_kerb && matches!(mc.highway.as_str(), "motorway" | "motorway_link");
+            let py = if flat_mw {
+                datum
+            } else {
+                self.cross_section_y_asym(datum, u, hl, hr, sec.has_kerb)
+            };
+            let d2 = (xz[0] - qx).powi(2) + (xz[1] - qz).powi(2);
+            if d2 < 1e-6 {
+                return py;
+            }
+            let w = 1.0 / d2;
+            w_sum += w;
+            y_sum += w * py;
+        }
+        let dc2 = (xz[0] - j.center[0]).powi(2) + (xz[1] - j.center[1]).powi(2);
+        let wc = if j.level_id == 0 { 0.45 / (dc2.min(16.0) + 2.0) } else { 0.35 / (dc2 + 2.0) };
+        w_sum += wc;
+        y_sum += wc * anchor_y;
+
+        y_sum / w_sum.max(1e-9)
     }
 
     pub fn junction_surface_y(&self, j: &JunctionArea, xz: P2) -> f64 {
