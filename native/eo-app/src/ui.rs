@@ -783,6 +783,8 @@ impl Flags {
                 "--no-sky-ground-light" => args.look.sky.sky_ground_light = false,
                 "--haze-medium" => args.look.sky.haze_medium = true,
                 "--no-haze-medium" => args.look.sky.haze_medium = false,
+                "--far-haze" | "--no-far-haze" => args.look.far_haze = s == "--far-haze",
+                "--far-filter" | "--no-far-filter" => args.look.far_filter = s == "--far-filter",
                 "--volumetric-clouds" => args.look.sky.volumetric_clouds = true,
                 "--no-volumetric-clouds" => args.look.sky.volumetric_clouds = false,
                 "--weather-fx" => args.look.sky.weather_fx = true,
