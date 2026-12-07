@@ -236,14 +236,14 @@ pub struct Props2Args {
     /// genus class) draws as that species' arbor tree (eo-props `arbor`; eo-render
     /// `props_lib2::arbor_models`) at the size its street form would draw. Off: the street forms as before.
     pub arbor: bool,
-    /// `--arbor2` (off by default, also in the play look; `--no-arbor2`; with `--arbor`): the arbor trees
+    /// `--arbor2` (off by default, on in the play look since the blind review of 2026-12-05; `--no-arbor2`; with `--arbor`): the arbor trees
     /// grown (eo-props `arbor::grow2`): each pool variant a tree of a size class and a maintenance
     /// history (natural, pollarded, cut back for clearance, sheared), its branches by space
     /// colonization, its wood's girth by the pipe model to its trunk's diameter, its joins collared
     /// and its tips closed (`mesh.rs` `wood2`); a surveyed tree takes a variant of its own recorded
     /// diameter's size class (`arbor::assign_variants_sized`). Off: the arbor trees as before.
     pub arbor2: bool,
-    /// `--leaf-fall` (off by default, also in the play look; `--no-leaf-fall`): now and then a leaf
+    /// `--leaf-fall` (off by default, on in the play look since the blind review of 2026-12-05; `--no-leaf-fall`): now and then a leaf
     /// falls from a street tree near the camera, flutters, tumbles or spins down, drifts with the
     /// wind and lies a few seconds on the ground (eo-render props_leaf_fall.wgsl), its tree's
     /// species' shape, size and shed colours, at its species' rate for the season and its size

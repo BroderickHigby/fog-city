@@ -1456,7 +1456,10 @@ impl Switches {
         let dna = self.player_dna.as_ref().is_some_and(|(on, _)| *on);
         let hero = if self.npc_hero.unwrap_or(false) { NPC_HERO_MASK } else { 0 } | if dna { NPC_PLAYER_DNA_MASK } else { 0 };
         let hero = hero | if hero != 0 && self.portrait_dof.unwrap_or(false) { NPC_PORTRAIT_DOF } else { 0 };
+        // (`--no-npc-dogs` is no bit of the mask: kept as it was given, or the residents' dogs come back)
+        let no_dogs = a.npc.no_dogs;
         a.npc = NpcLifeOptions::from_mask((a.npc.mask() & !NPC_HERO_ALL) | hero);
+        a.npc.no_dogs = no_dogs;
         a.player_dna = self.player_dna.as_ref().filter(|(on, _)| *on).and_then(|(_, spec)| spec.clone());
     }
 }
@@ -1672,10 +1675,13 @@ mod tests {
     }
 
     #[test]
-    fn rt_refine_is_off_on_every_tier_and_the_play_look() {
-        for line in [&[][..], &["--quality", "low"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"], &["--rt-gi"]] {
+    fn rt_refine_is_off_on_every_tier_and_on_in_the_play_look() {
+        for line in [&[][..], &["--quality", "low"], &["--quality", "high"], &["--quality", "hyper"], &["--rt-gi"]] {
             assert!(!parse(line).look.rt_refine, "{line:?}");
         }
+        // (the blind review of 2026-12-05) on in the play look, `--no-rt-refine` turns it off
+        assert!(parse(&["--play-look"]).look.rt_refine);
+        assert!(!parse(&["--play-look", "--no-rt-refine"]).look.rt_refine);
         assert!(parse(&["--rt-gi", "--rt-refine", "--quality", "hyper"]).look.rt_refine, "a tier does not undo it");
         assert!(!parse(&["--rt-refine", "--no-rt-refine"]).look.rt_refine);
         assert!(crate::net::parse_connect_for_test(&["--connect", "local", "--rt-refine"].map(String::from)).is_ok());
@@ -1690,7 +1696,7 @@ mod tests {
         for line in [&["--play-look"][..], &["--play-look", "--quality", "hyper"]] {
             let a = parse(line);
             assert!(a.look.glass_rt && a.look.lighting.rt_reflect && a.look.unified_reflect && a.look.window_sunlight, "{line:?}");
-            assert!(!a.look.rt_refine && !a.look.lighting.rt_gi, "{line:?}: play-look keeps --rt-refine and --rt-gi opt-in");
+            assert!(a.look.rt_refine && !a.look.lighting.rt_gi, "{line:?}: the play look turns --rt-refine on and keeps --rt-gi opt-in");
         }
         assert!(!parse(&["--play-look", "--no-glass-rt"]).look.glass_rt);
         let on = parse(&["--glass-rt", "--quality", "hyper"]);
@@ -1829,10 +1835,16 @@ mod tests {
     }
 
     #[test]
-    fn the_market_and_its_shading_are_off_on_every_tier_and_the_play_look() {
-        for line in [&[][..], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"], &["--play-look", "--quality", "hyper"]] {
+    fn the_market_and_rt_refine_are_off_on_every_tier_and_on_in_the_play_look() {
+        for line in [&[][..], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"]] {
             let a = parse(line);
             assert!(!a.supermarket && !a.look.interior_pbr && !a.look.rt_refine, "{line:?}");
+        }
+        // (the blind review of 2026-12-05) the market and `--rt-refine` in the play look; the
+        // market's interior shading stays opt-in
+        for line in [&["--play-look"][..], &["--play-look", "--quality", "hyper"]] {
+            let a = parse(line);
+            assert!(a.supermarket && !a.look.interior_pbr && a.look.rt_refine, "{line:?}");
         }
         let a = parse(&["--supermarket", "--interior-pbr", "--rt-refine", "--quality", "hyper"]);
         assert!(a.supermarket && a.look.interior_pbr && a.look.rt_refine, "a tier does not undo them");
