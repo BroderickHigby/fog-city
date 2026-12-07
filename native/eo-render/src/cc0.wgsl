@@ -1294,8 +1294,8 @@ fn cc0_grass_cascade(world: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, l: i32, o
     let sc_rough = clamp(1.0 + (mix(ta.rough, tb.rough, w) - 1.0) * (inv_norm * 1.45), 0.55, 1.35);
     let h_occ = smoothstep(0.18, 0.72, out.h);
     let is_matte_floor = (l == CC0_L_PARK_DIRT || l == CC0_L_WITHERED_GRASS);
-    out.ao = clamp(sc_ao * mix(0.64, 1.06, h_occ), 0.38, 1.05);
-    out.rough = clamp(sc_rough * mix(select(1.06, 1.12, is_matte_floor), select(0.70, 0.90, is_matte_floor), h_occ), 0.56, 1.12);
+    out.ao = clamp(sc_ao * mix(0.56, 1.02, h_occ), 0.36, 1.02);
+    out.rough = clamp(sc_rough * mix(select(1.08, 1.12, is_matte_floor), select(0.78, 0.92, is_matte_floor), h_occ), 0.62, 1.12);
 // sf:end
     out.metal = 0.0;
     return out;
@@ -1362,7 +1362,7 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
 // sf:end
 // sf:LAWN_PHOTOREAL+
             // Taper procedural blade ridges under the near 3D blade canopy so the 4K soil/thatch normal map drives close-ups.
-            let near_proc = smoothstep(4.5, 13.5, dist);
+            let near_proc = smoothstep(3.5, 10.5, dist);
             let tuft_fade = (1.0 - smoothstep(0.09, 0.38, fw_g)) * mid_fade * mix(0.35, 1.0, near_proc);
             let blade_fade = (1.0 - smoothstep(0.025, 0.12, fw_g)) * mid_fade * near_proc;
 // sf:end
@@ -1469,12 +1469,14 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
         tb = ta;
 // sf:end
 // sf:LAWN_PHOTOREAL+
-        // Near field right underneath 3D blades (`< 15 m`, fading smoothly across `5..15 m`):
+        // Near field right underneath 3D blades (`< 10.5 m`, fading smoothly across `3.5..10.5 m`
+        // and gated by surface flatness `n.y` so sloped curb bevels keep fibrous dark-green turf):
         // height-blend real 4K matted tangled withered thatch (`CC0_L_WITHERED_GRASS`) over
         // dark earthy soil (`CC0_L_PARK_DIRT`) with real `cc0_rhm` AO & roughness.
-        // Mid/far field (`> 5 m`, full past `15 m`): fibrous living turf (`CC0_L_LEAFY_GRASS`)
+        // Mid/far field (`> 3.5 m`, full past `10.5 m`): fibrous living turf (`CC0_L_LEAFY_GRASS`)
         // height-blended with linear withered-grass fibers (`CC0_L_WITHERED_GRASS`) out to 55 m.
-        let near_w = 1.0 - smoothstep(5.0, 15.0, dist);
+        let flat_k = smoothstep(0.85, 0.95, n.y);
+        let near_w = (1.0 - smoothstep(3.5, 10.5, dist)) * flat_k;
         let fib_w = 1.0 - smoothstep(35.0, 55.0, dist);
         lawn_near_w = near_w;
         var t_wither: Cc0Tap;
@@ -1486,13 +1488,13 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
             // Scale park_dirt (3 m repeat) by 0.65 (~1.95 m) with rotation to match thatch fiber scale.
             var t_dirt = cc0_grass_oct(world, dpx, dpy, CC0_L_PARK_DIRT, 0.65, 0.41, vec2<f32>(0.23, 0.61));
             let dirt_h_occ = smoothstep(0.18, 0.72, t_dirt.h);
-            t_dirt.ao = clamp(clamp(1.0 + (t_dirt.ao - 1.0) * 1.35, 0.35, 1.25) * mix(0.62, 1.04, dirt_h_occ), 0.36, 1.04);
+            t_dirt.ao = clamp(clamp(1.0 + (t_dirt.ao - 1.0) * 1.35, 0.35, 1.25) * mix(0.56, 1.02, dirt_h_occ), 0.36, 1.02);
             t_dirt.rough = clamp(clamp(1.0 + (t_dirt.rough - 1.0) * 1.35, 0.65, 1.30) * mix(1.12, 0.96, dirt_h_occ), 0.84, 1.14);
             t_dirt.n = clamp(t_dirt.n * 1.28, vec2<f32>(-0.80), vec2<f32>(0.80));
-            // Organic soil-pocket field (0.58 m + 2.4 m): dark soil exposed in hollows between matted thatch strands.
+            // Organic soil-pocket field (0.58 m + 2.4 m): dark soil exposed in recessed hollows between matted thatch.
             let sp_lo = st_noise(cc0_rot(world.xz / 2.4, 0.73) + vec2<f32>(3.1, 8.7));
             let sp_hi = st_noise(cc0_rot(world.xz / 0.58, 1.91) + vec2<f32>(11.4, 2.3));
-            let soil_bias = mix(0.28, 0.68, sp_lo * 0.60 + sp_hi * 0.40);
+            let soil_bias = mix(0.20, 0.56, sp_lo * 0.60 + sp_hi * 0.40);
             let soil_w = clamp(soil_bias + (t_dirt.h - t_wither.h) * 1.35, 0.0, 1.0);
             lawn_soil_share = soil_w;
             t_near.alb = vec4<f32>(mix(t_wither.alb.rgb, t_dirt.alb.rgb, soil_w), 1.0);
@@ -1577,7 +1579,9 @@ fn cc0_ground(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
         rel = max(mix(vec3<f32>(rl), rel, 1.40), vec3<f32>(0.0));
 // sf:end
 // sf:LAWN_PHOTOREAL+
-        rel = max(mix(vec3<f32>(rl), rel, mix(1.05, 0.72, lawn_near_w)), vec3<f32>(0.0));
+        // Calibrate mid/far leafy_grass luminance (-15% with deeper RHM AO) & chroma so sunlit
+        // slopes land around Y_p50 ~ 0.180-0.195, C ~ 0.074-0.082 without pastel brightening.
+        rel = max(mix(vec3<f32>(rl), rel, mix(0.88, 0.70, lawn_near_w)), vec3<f32>(0.0)) * mix(0.85, 0.96, lawn_near_w);
 // sf:end
     }
     if (cc0_on(CC0_RUN_TILING)) {

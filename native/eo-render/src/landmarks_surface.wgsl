@@ -5072,7 +5072,7 @@ const NT_TURF_THETA: f32 = -0.15;
 const NT_TURF_RHO0: f32 = 0.1;
 const NT_TURF_STRIPE_M: f32 = 1.6;
 const NT_TURF_STRIPE: f32 = 0.14;
-// (set by cc0.wgsl `cc0_ground` under LAWN_PHOTOREAL): x near soil/thatch weight (0..1 across 5..15 m),
+// (set by cc0.wgsl `cc0_ground` under LAWN_PHOTOREAL): x near soil/thatch weight (0..1 across 3.5..10.5 m, flatness-gated),
 // y scanned soil-vs-thatch share (0 matted thatch .. 1 dark soil), z scanned RHM AO, w scanned RHM rough.
 var<private> nt_lawn_floor: vec4<f32> = vec4<f32>(0.0);
 // sf:end
@@ -5414,21 +5414,26 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
         let sky_irr_pr = look.hemi_sky.xyz + look.ambient.xyz + lk_sh(n) * env_i_pr;
         let amb_len = max(length(sky_irr_pr), 0.05);
         let sun_contrast = smoothstep(0.15, 1.2, length(look.key.xyz) / amb_len);
-        // Near-field root/soil/thatch floor right underneath 3D blades (`< 15 m`, modulated by
-        // canopy-gap view opening): reveals dark earthy park loam & tangled warm brown thatch
-        // between blades while transitioning seamlessly into fibrous olive-green turf across 5..15 m.
+        // Near-field root/soil/thatch floor right underneath 3D blades (`< 10.5 m`, flatness-gated
+        // so sloped curb bevels stay fibrous dark-green grass): dark park loam concentrates in
+        // recessed RHM crevices while raised areas show olive-umber thatch, transitioning cleanly
+        // into mid-ground fibrous turf by ~11 m.
+        let flat_k = smoothstep(0.85, 0.95, n.y);
         let soil_share = nt_lawn_floor.y;
         let view_gap = smoothstep(0.08, 0.32, mv);
-        let soil_floor_w = nt_lawn_floor.x * w.x * mix(0.60, 1.0, view_gap);
+        let soil_floor_w = nt_lawn_floor.x * w.x * flat_k * mix(0.60, 1.0, view_gap);
         if (soil_floor_w > 0.001) {
             let alb_l = dot(alb, vec3<f32>(0.2126, 0.7152, 0.0722));
-            let soil_l_mul = mix(0.68, 0.56, sun_contrast);
-            let thatch_l_mul = mix(0.90, 0.85, sun_contrast);
-            let soil_col = vec3<f32>(alb_l) * (vec3<f32>(1.30, 0.96, 0.48) * soil_l_mul);
-            let thatch_col = vec3<f32>(alb_l) * (vec3<f32>(1.28, 0.98, 0.41) * thatch_l_mul);
-            let floor_col = mix(thatch_col, soil_col, soil_share);
-            alb = mix(alb, floor_col, soil_floor_w * 0.88);
-            sun_tint = mix(sun_tint, vec3<f32>(1.0), soil_floor_w * soil_share * 0.65);
+            let rhm_crevice = 1.0 - smoothstep(0.46, 0.88, nt_lawn_floor.z);
+            let soil_crev = clamp(soil_share * (0.45 + 0.55 * rhm_crevice), 0.0, 1.0);
+            let soil_l_mul = mix(0.74, 0.64, sun_contrast);
+            let thatch_l_mul = mix(0.92, 0.88, sun_contrast);
+            let soil_col = vec3<f32>(alb_l) * (vec3<f32>(1.26, 0.97, 0.50) * soil_l_mul);
+            let thatch_col = vec3<f32>(alb_l) * (vec3<f32>(1.12, 1.02, 0.48) * thatch_l_mul);
+            let floor_col = mix(thatch_col, soil_col, soil_crev);
+            let floor_mix = soil_floor_w * mix(0.32, 0.55, soil_crev);
+            alb = mix(alb, floor_col, floor_mix);
+            sun_tint = mix(sun_tint, vec3<f32>(1.0), soil_floor_w * soil_crev * 0.55);
         }
         // Warm-bottom (overhead view into roots/thatch) vs cool-top (grazing waxy cuticle sky sheen) in shadow & overcast,
         // with extreme-crest rolloff and cohesive sunny-day open-sky cast-shadow luminosity lift (gated by sun_contrast).
@@ -5480,17 +5485,21 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
         let sky_irr_pr = look.hemi_sky.xyz + look.ambient.xyz + lk_sh(n) * env_i_pr;
         let amb_len = max(length(sky_irr_pr), 0.05);
         let sun_contrast = smoothstep(0.15, 1.2, length(look.key.xyz) / amb_len);
+        let flat_k = smoothstep(0.85, 0.95, n.y);
         let soil_share = nt_lawn_floor.y;
         let view_gap = smoothstep(0.08, 0.32, mv);
-        ts_soil_w = nt_lawn_floor.x * w.x * mix(0.60, 1.0, view_gap);
+        ts_soil_w = nt_lawn_floor.x * w.x * flat_k * mix(0.60, 1.0, view_gap);
         if (ts_soil_w > 0.001) {
             let alb_l = dot(alb, vec3<f32>(0.2126, 0.7152, 0.0722));
-            let soil_l_mul = mix(0.68, 0.56, sun_contrast);
-            let thatch_l_mul = mix(0.90, 0.85, sun_contrast);
-            let soil_col = vec3<f32>(alb_l) * (vec3<f32>(1.30, 0.96, 0.48) * soil_l_mul);
-            let thatch_col = vec3<f32>(alb_l) * (vec3<f32>(1.28, 0.98, 0.41) * thatch_l_mul);
-            alb = mix(alb, mix(thatch_col, soil_col, soil_share), ts_soil_w * 0.88);
-            sun_tint = mix(sun_tint, vec3<f32>(1.0), ts_soil_w * soil_share * 0.65);
+            let rhm_crevice = 1.0 - smoothstep(0.46, 0.88, nt_lawn_floor.z);
+            let soil_crev = clamp(soil_share * (0.45 + 0.55 * rhm_crevice), 0.0, 1.0);
+            let soil_l_mul = mix(0.74, 0.64, sun_contrast);
+            let thatch_l_mul = mix(0.92, 0.88, sun_contrast);
+            let soil_col = vec3<f32>(alb_l) * (vec3<f32>(1.26, 0.97, 0.50) * soil_l_mul);
+            let thatch_col = vec3<f32>(alb_l) * (vec3<f32>(1.12, 1.02, 0.48) * thatch_l_mul);
+            let floor_mix = ts_soil_w * mix(0.32, 0.55, soil_crev);
+            alb = mix(alb, mix(thatch_col, soil_col, soil_crev), floor_mix);
+            sun_tint = mix(sun_tint, vec3<f32>(1.0), ts_soil_w * soil_crev * 0.55);
         }
         ts_shade_col = mix(ts_shade_col, vec3<f32>(1.08, 0.98, 0.84), ts_soil_w);
         // Cohesive sunny-day open-sky cast-shadow luminosity lift (gated by sun_contrast so overcast stays 1:1 unchanged):
