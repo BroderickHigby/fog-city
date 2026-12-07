@@ -2975,6 +2975,9 @@ fn shade(in: VOut) -> vec4<f32> {
         let bump = textureSampleGrad(kit_normal, kit_sampler, in.ft, m.layer, scan_dx * gs_u0, scan_dy * gs_u0).xyz * 2.0 - 1.0;
 // sf:UV0_MAPS+
         s.albedo = alb.rgb * m.base.rgb;
+        if (max(m.emissive.r, max(m.emissive.g, m.emissive.b)) > 0.001) {
+            m.emissive = vec4<f32>(m.emissive.rgb * alb.rgb, m.emissive.w);
+        }
         s.ao = orm.r * 0.85 + 0.15;
         s.rough = mix(orm.g, m.params.x, m.rough_flatten);
         s.metal = orm.b;
@@ -3013,6 +3016,12 @@ fn shade(in: VOut) -> vec4<f32> {
     }
 // sf:end
     s.rough = clamp(s.rough, 0.03, 1.0);
+// sf:LIFT_CAR+
+    if (CITY_CLASS != CITY_STREET && CITY_CLASS != CITY_SPECIAL && (m.flags & F_BLEND) == 0u && lift_finish(m) < 0
+        && ((m.flags & 524288u) != 0u || ((m.flags & (F_TEXTURED | F_VERTEX_COLOUR)) == 0u && m.layer < 0))) {
+        lift_uv0_interior(&s, m, in.world, n);
+    }
+// sf:end
 // sf:INTERIOR_PBR+
     if (LK_INTERIOR_PBR) {
         // (`--interior-pbr`) a round PET or glass bottle or jar (azimuthal curvature or the normal map's

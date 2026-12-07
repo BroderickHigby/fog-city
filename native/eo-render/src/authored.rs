@@ -1226,8 +1226,39 @@ impl Uv0HeroLibrary {
         placement: Uv0HeroPlacement,
         stats: &mut Uv0HeroStats,
     ) -> bool {
+        self.append_instance_with_bounds(scene, materials, key, placement, None, stats).is_some()
+    }
+
+    /// Append one world-space instance of `key` into `scene`, optionally expanding every
+    /// pushed `GpuObject`'s culling AABB to enclose `extra_bounds` (e.g. a moving elevator
+    /// cab's full vertical shaft travel or a sliding door's retracted pocket). Returns the
+    /// contiguous `(first_vertex, vertex_count)` range pushed into `scene.vertices` so
+    /// dynamic animators such as `LiftVisuals` can rewrite vertices in place.
+    pub fn append_instance_with_bounds(
+        &self,
+        scene: &mut crate::scene::Scene,
+        materials: &MaterialTable,
+        key: &str,
+        placement: Uv0HeroPlacement,
+        extra_bounds: Option<([f32; 3], [f32; 3])>,
+        stats: &mut Uv0HeroStats,
+    ) -> Option<(u32, u32)> {
         let lin = Mat3::from_rotation_y(placement.yaw_rad) * Mat3::from_diagonal(Vec3::from(placement.scale));
-        self.append_instance_transform(scene, materials, key, lin, Vec3::from(placement.pos), placement.kind, stats)
+        let v_first = scene.vertices.len() as u32;
+        let obj_first = scene.objects.len();
+        if !self.append_instance_transform(scene, materials, key, lin, Vec3::from(placement.pos), placement.kind, stats) {
+            return None;
+        }
+        if let Some((eb_lo, eb_hi)) = extra_bounds {
+            for obj in &mut scene.objects[obj_first..] {
+                for k in 0..3 {
+                    obj.min[k] = obj.min[k].min(eb_lo[k]);
+                    obj.max[k] = obj.max[k].max(eb_hi[k]);
+                }
+            }
+        }
+        let v_count = scene.vertices.len() as u32 - v_first;
+        Some((v_first, v_count))
     }
 
     /// Append one world-space instance using an arbitrary affine transform (`linear` + `translation`).

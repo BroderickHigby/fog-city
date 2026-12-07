@@ -537,3 +537,62 @@ fn lift_surface(s: ptr<function, Surface>, m: Material, world: vec3<f32>, vcol: 
     lm_key_vis = 0.0;
     lm_rim_vis = 0.0;
 }
+
+// Moving 4-downlight interior shading for authored UV0-mapped (flag bit 19) elevator cab & car-door meshes:
+// keeps their baked UV0 PBR albedo, normal, roughness, metalness and Cycles AO while lighting
+// them strictly from the moving cab's four ceiling LED downlights + cab Fresnel reflections
+// and shutting out outdoor sun/sky (transparent glass panes & outer landing doors are skipped).
+fn lift_uv0_interior(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n_geo: vec3<f32>) {
+    let car = lift_car_at(world);
+    if (!car.inside) {
+        return;
+    }
+    let p = car.p;
+    let r = car.r;
+    let f = car.f;
+    let up = vec3<f32>(0.0, 1.0, 0.0);
+    let sn = (*s).n;
+    let nb = normalize(vec3<f32>(dot(sn, r), sn.y, dot(sn, f)));
+    let to_eye = normalize(frame.cam_pos.xyz - world);
+    let vl = vec3<f32>(dot(to_eye, r), to_eye.y, dot(to_eye, f));
+    let rough = clamp((*s).rough, 0.08, 0.96);
+    let metal = clamp((*s).metal, 0.0, 1.0);
+    let f0 = mix(vec3<f32>(0.04), (*s).albedo, metal);
+    let a_iso = clamp(rough * rough, 0.025, 0.90);
+    let a_t = mix(a_iso, max(0.065, rough * 0.24), metal);
+    let a_b = mix(a_iso, clamp(rough * 1.05, 0.14, 0.65), metal);
+    let t_dir = select(vec3<f32>(1.0, 0.0, 0.0), up, abs(nb.y) < 0.5);
+    var e = 0.0;
+    var spec = vec3<f32>(0.0);
+    for (var i = 0u; i < 4u; i = i + 1u) {
+        var lamp = LIFT_LAMP_0;
+        switch i {
+            case 1u: { lamp = LIFT_LAMP_1; }
+            case 2u: { lamp = LIFT_LAMP_2; }
+            case 3u: { lamp = LIFT_LAMP_3; }
+            default: {}
+        }
+        let dvec = vec3<f32>(lamp.x - p.x, LIFT_LAMP_Y - p.y, lamp.y - p.z);
+        let dist = sqrt(dot(dvec, dvec) + LIFT_LAMP_R * LIFT_LAMP_R);
+        let alpha_s = clamp(LIFT_LAMP_R / dist, 0.0, 0.28);
+        let q = lift_lamp(p, nb, lamp);
+        e = e + q.w;
+        if (q.w > 0.0) {
+            spec = spec + lift_spec(nb, vl, q.xyz, t_dir, a_t, a_b, alpha_s, f0) * q.w;
+        }
+    }
+    let occ = (*s).ao * lift_corner(p, nb) * deck_player_occlusion(world, n_geo);
+    let nv = max(dot(nb, vl), 0.0);
+    let fr = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - nv, 5.0);
+    let env_c = lift_env(p, reflect(-vl, nb), a_b);
+    let diff_albedo = (*s).albedo * (1.0 - metal);
+    let light = fr * env_c * occ * mix(0.45, 1.0, metal)
+        + LIFT_LAMP_COL * (diff_albedo / LK_PI * (e + LIFT_BOUNCE_LUX * occ) + spec + f0 / LK_PI * (e * 0.06 * metal));
+    rm_emit = rm_emit + light * skyu.bloom_w2.z * car.scale;
+    (*s).albedo = vec3<f32>(0.0);
+    (*s).metal = 1.0;
+    (*s).rough = 1.0;
+    (*s).ao = LIFT_AMBIENT;
+    lm_key_vis = 0.0;
+    lm_rim_vis = 0.0;
+}
