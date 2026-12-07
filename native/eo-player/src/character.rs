@@ -54,6 +54,19 @@ struct SoleContact {
     edge: bool,
 }
 
+#[derive(Clone, Copy)]
+struct SmoothCurbContact {
+    /// Horizontal unit vector pointing into the curb/step face.
+    into_x: f64,
+    into_z: f64,
+    /// Contact point on the curb/step face or top edge.
+    witness: DVec3,
+    /// Cosine of contact normal angle from +Y (`normal.y / |normal|`).
+    normal_y: f64,
+    /// Dot product of inward horizontal normal with unit horizontal move direction.
+    along: f64,
+}
+
 impl FloorStep {
     fn displacement(&self, next: &Pose) -> DVec3 {
         let offset = self.point - self.pose.translation;
@@ -101,6 +114,9 @@ pub struct Character {
     /// (`--npc-interact`; false by default) the body shoves a walker's dynamic body it
     /// runs into and reports the bump (`apply_pedestrian_pushes`); off, nothing is queued.
     pub push_pedestrians: bool,
+    /// (`--smooth-curb-step`; false by default) smooth angled curb traversal without
+    /// jumping or airborne step-down hitches; off restores exact legacy curb behavior.
+    pub smooth_curb_step: bool,
     /// The shoves queued during `step_before_physics`, applied before the world steps.
     pending_ped_pushes: Vec<(ColliderHandle, RigidBodyHandle, Vector, f32)>,
 }
@@ -158,6 +174,7 @@ impl Character {
             perch_lifts: 0,
             last_kerb_rise_m: 0.0,
             push_pedestrians: false,
+            smooth_curb_step: false,
             pending_ped_pushes: Vec::new(),
         };
         c.teleport_feet(feet);
@@ -327,6 +344,245 @@ impl Character {
             }
         }
         Some(rise)
+    }
+
+    /// (`--smooth-curb-step`) Probe for a walkable curb/step top along both the
+    /// inverted contact normal and the intended horizontal move direction,
+    /// measuring the step above the local supporting floor plane so continuous
+    /// hillside grades never trigger false curb hops and walls/vehicles are
+    /// strictly rejected.
+    fn probe_smooth_curb_rise(
+        &self,
+        world: &CollisionWorld,
+        start: DVec3,
+        d: DVec3,
+        curb: SmoothCurbContact,
+    ) -> Option<f64> {
+        let horiz_len = d.x.hypot(d.z);
+        if !(horiz_len > 1e-6) {
+            return None;
+        }
+        let (mx, mz) = (d.x / horiz_len, d.z / horiz_len);
+        let feet_y = start.y - self.half_extent_y() - capsule::CONTROLLER_OFFSET_M;
+        let walkable_cos = capsule::MAX_SLOPE_DEGREES.to_radians().cos();
+
+        // Supporting floor plane directly under the capsule centre.
+        let floor_probe_reach =
+            self.half_extent_y() + capsule::CONTROLLER_OFFSET_M + kerb::STEP_MAX_RISE_M + 0.08;
+        let (floor_pt, floor_n) = world
+            .raycast(start, DVec3::NEG_Y, floor_probe_reach, layer::WORLD | layer::STREET, None)
+            .filter(|h| h.normal.y >= walkable_cos)
+            .map_or((DVec3::new(start.x, feet_y, start.z), DVec3::Y), |h| {
+                (h.point, h.normal)
+            });
+        let base_foot_y = feet_y.min(floor_pt.y);
+        let reach = capsule::RADIUS_M + 0.12;
+        let edge_inset = 0.08;
+
+        // Probe near the exact contact point (minimizes hillside grade skew and works
+        // at 5 deg grazing angles) as well as full reach along normal and move dir.
+        let candidates = [
+            (
+                curb.witness.x + d.x + curb.into_x * edge_inset,
+                curb.witness.z + d.z + curb.into_z * edge_inset,
+                curb.into_x,
+                curb.into_z,
+            ),
+            (
+                start.x + curb.into_x * reach,
+                start.z + curb.into_z * reach,
+                curb.into_x,
+                curb.into_z,
+            ),
+            (
+                curb.witness.x + d.x + mx * edge_inset,
+                curb.witness.z + d.z + mz * edge_inset,
+                mx,
+                mz,
+            ),
+            (
+                start.x + mx * reach,
+                start.z + mz * reach,
+                mx,
+                mz,
+            ),
+        ];
+
+        for (px, pz, dir_x, dir_z) in candidates {
+            let plane_y = floor_pt.y
+                - ((px - floor_pt.x) * floor_n.x + (pz - floor_pt.z) * floor_n.z) / floor_n.y;
+            let probe_top_y = feet_y.max(plane_y) + kerb::STEP_MAX_RISE_M + 0.05;
+            let probe_depth =
+                kerb::STEP_MAX_RISE_M + 0.08 + (feet_y - plane_y).abs().min(kerb::STEP_MAX_RISE_M);
+            let Some(top) = world.raycast(
+                DVec3::new(px, probe_top_y, pz),
+                DVec3::NEG_Y,
+                probe_depth,
+                Self::filter(),
+                None,
+            ) else {
+                continue;
+            };
+            let Some(co) = world.physics.colliders.get(top.collider) else {
+                continue;
+            };
+            let groups = co.collision_groups().memberships;
+            if groups.intersects(layer::VEHICLE | layer::BOAT | layer::PEDESTRIAN)
+                || !groups.intersects(layer::WORLD | layer::STREET)
+            {
+                continue;
+            }
+            if !(top.distance > 1e-3) || top.normal.y < walkable_cos {
+                continue;
+            }
+            let step_above_plane = top.point.y - plane_y;
+            let raw_rise = top.point.y - base_foot_y;
+            if step_above_plane < kerb::STEP_MIN_RISE_M
+                || step_above_plane.min(raw_rise) > kerb::STEP_MAX_RISE_M
+                || raw_rise > kerb::STEP_MAX_RISE_M + 0.12
+            {
+                continue;
+            }
+            let remaining = top.point.y - feet_y;
+            if !(remaining > 1e-3 && remaining <= kerb::STEP_MAX_RISE_M + 0.06) {
+                continue;
+            }
+            // Verify ankle and torso clearance into the step along the curb normal
+            // (and move direction if distinct) so walls/vehicles behind the curb block cleanly.
+            let probe_dist = (px - start.x).hypot(pz - start.z).max(reach);
+            let mut clear = true;
+            for (cx, cz) in [(curb.into_x, curb.into_z), (dir_x, dir_z)] {
+                for (lift, distance) in [(0.04, probe_dist), (0.45, capsule::RADIUS_M + 0.3)] {
+                    let o = DVec3::new(start.x, top.point.y + lift, start.z);
+                    if world
+                        .raycast(o, DVec3::new(cx, 0.0, cz), distance, Self::filter(), None)
+                        .is_some()
+                    {
+                        clear = false;
+                        break;
+                    }
+                }
+                if !clear {
+                    break;
+                }
+            }
+            if clear {
+                return Some(remaining);
+            }
+        }
+        None
+    }
+
+    /// (`--smooth-curb-step`) Execute a single-tick Up -> Horizontal -> Settle-Down
+    /// micro-sweep so the capsule glides smoothly across a verified curb edge at any
+    /// angle (5 deg to 90 deg) without losing horizontal velocity or micro-hopping.
+    #[allow(clippy::too_many_arguments)]
+    fn try_smooth_curb_step(
+        &self,
+        world: &CollisionWorld,
+        start: DVec3,
+        d: DVec3,
+        curb: SmoothCurbContact,
+        remaining_rise: f64,
+        base_into_made: f64,
+        queries: &QueryPipeline,
+        shape: &Capsule,
+        friction_dt: f32,
+    ) -> Option<(DVec3, Vec<CharacterCollision>)> {
+        let up_lift = (remaining_rise + kerb::STEP_CLEARANCE_M)
+            .clamp(kerb::STEP_CLEARANCE_M, kerb::STEP_MAX_RISE_M + kerb::STEP_CLEARANCE_M + 0.06);
+
+        let mut step_ctl = self.controller;
+        step_ctl.autostep = None;
+        step_ctl.snap_to_ground = None;
+
+        // 1. Lift straight up (no slide) to clear the curb edge, respecting ceilings.
+        step_ctl.slide = false;
+        let pose0 = Pose::from_translation(Vector::new(
+            start.x as f32,
+            start.y as f32,
+            start.z as f32,
+        ));
+        let r_up = step_ctl.move_shape(
+            0.0,
+            queries,
+            shape,
+            &pose0,
+            Vector::new(0.0, up_lift as f32, 0.0),
+            |_| {},
+        );
+        let up_y = f64::from(r_up.translation.y);
+        if !(up_y > 1e-4) {
+            return None;
+        }
+
+        // 2. Sweep horizontally along the full intended stride at the cleared elevation.
+        let lifted = start + DVec3::Y * up_y;
+        step_ctl.slide = true;
+        let pose1 = Pose::from_translation(Vector::new(
+            lifted.x as f32,
+            lifted.y as f32,
+            lifted.z as f32,
+        ));
+        let mut step_cols = Vec::new();
+        let r_h = step_ctl.move_shape(
+            friction_dt,
+            queries,
+            shape,
+            &pose1,
+            Vector::new(d.x as f32, 0.0, d.z as f32),
+            |c| step_cols.push(c),
+        );
+        let hx = f64::from(r_h.translation.x);
+        let hz = f64::from(r_h.translation.z);
+        let new_into = hx * curb.into_x + hz * curb.into_z;
+        if !(new_into > base_into_made + 1e-5) {
+            return None;
+        }
+        let after_h = lifted + DVec3::new(hx, 0.0, hz);
+        let prisms = world.prisms_near(after_h.x, after_h.z, 2.0);
+        if !prisms.is_empty() && self.building_blocked(&prisms, after_h) {
+            return None;
+        }
+
+        // 3. Settle straight down (no slide) onto the curb arc or walkable top so
+        //    the lower hemisphere rises smoothly without sliding back into the gutter.
+        step_ctl.slide = false;
+        let pose2 = Pose::from_translation(Vector::new(
+            after_h.x as f32,
+            after_h.y as f32,
+            after_h.z as f32,
+        ));
+        let mut down_cols = Vec::new();
+        let down_dist = -(up_y + kerb::STEP_CLEARANCE_M);
+        let r_down = step_ctl.move_shape(
+            0.0,
+            queries,
+            shape,
+            &pose2,
+            Vector::new(0.0, down_dist as f32, 0.0),
+            |c| down_cols.push(c),
+        );
+        if down_cols.is_empty() {
+            return None;
+        }
+        for c in &down_cols {
+            if let Some(co) = world.physics.colliders.get(c.handle)
+                && co
+                    .collision_groups()
+                    .memberships
+                    .intersects(layer::VEHICLE | layer::BOAT | layer::PEDESTRIAN)
+            {
+                return None;
+            }
+        }
+        let net_y = up_y + f64::from(r_down.translation.y);
+        if net_y > remaining_rise + 0.015 || net_y < -(kerb::STEP_MAX_RISE_M + kerb::STEP_CLEARANCE_M)
+        {
+            return None;
+        }
+        step_cols.extend(down_cols);
+        Some((DVec3::new(hx, net_y, hz), step_cols))
     }
 
     /// `exteriorBuildingBlocked`.
@@ -710,6 +966,14 @@ impl Character {
         let ascending = self.vertical_velocity > 0.0;
         let snap = !ascending && !kerb_lifting && self.kerb_hold_steps == 0 && floor.is_none();
         let mut ctl = self.controller;
+        if self.smooth_curb_step {
+            ctl.autostep = None;
+            if snap && was_grounded {
+                ctl.snap_to_ground = Some(CharacterLength::Absolute(
+                    (kerb::STEP_MAX_RISE_M + kerb::STEP_CLEARANCE_M) as f32,
+                ));
+            }
+        }
         if planting && contact.is_some() && floor.is_none() {
             // Repeated lateral normal nudges can push a resting sole off its
             // tread. An adjustment of the stance must not climb another riser.
@@ -720,7 +984,8 @@ impl Character {
             ctl.snap_to_ground = None;
         }
         let shape = self.shape();
-        let pose = Pose::from_translation(Vector::new(self.position.x as f32, self.position.y as f32, self.position.z as f32));
+        let start = self.position;
+        let pose = Pose::from_translation(Vector::new(start.x as f32, start.y as f32, start.z as f32));
         let filter = QueryFilter::default().groups(InteractionGroups::new(layer::CHARACTER, Self::filter(), InteractionTestMode::And));
         let queries = world.physics.query_pipeline_with_filter(filter);
         let mut collisions: Vec<CharacterCollision> = vec![];
@@ -728,6 +993,103 @@ impl Character {
         // apply its motion separately, so Rapier's kinematic friction needs no time advance.
         let friction_dt = if floor.is_some() { 0.0 } else { step as f32 };
         let r = ctl.move_shape(friction_dt, &queries, &shape, &pose, Vector::new(d.x as f32, d.y as f32, d.z as f32), |c| collisions.push(c));
+        let mut moved = DVec3::from_array(r.translation.to_array().map(f64::from));
+        let mut sweep_grounded = r.grounded;
+        // (`--smooth-curb-step`) When Rapier hits a coplanar floor triangle seam at
+        // toi == 0 (sub-mm skin overlap), it can nudge +normal_nudge_factor upward
+        // and abort the horizontal stride with zero wall contact. Complete the
+        // stride from the nudged pose so flat sidewalks/gutters never stall speed.
+        if self.smooth_curb_step
+            && !ascending
+            && !kerb_lifting
+            && plant == DVec3::ZERO
+            && !collisions.is_empty()
+        {
+            let d_horiz = d.x.hypot(d.z);
+            let moved_horiz = moved.x.hypot(moved.z);
+            let walkable_cos = capsule::MAX_SLOPE_DEGREES.to_radians().cos();
+            let all_walkable = collisions.iter().all(|c| {
+                let n = c.hit.normal1;
+                let len = f64::from(n.length());
+                len > 1e-9 && f64::from(n.y) >= walkable_cos * len
+            });
+            let all_flat = all_walkable
+                && collisions.iter().all(|c| {
+                    let n = c.hit.normal1;
+                    let len = f64::from(n.length());
+                    len > 1e-9 && f64::from(n.y) >= 0.95 * len
+                });
+            let aborted_share = if all_flat { 0.90 } else { 0.25 };
+            if d_horiz > 1e-4
+                && moved_horiz < d_horiz * aborted_share
+                && all_walkable
+                && (all_flat || moved.y > 0.0)
+            {
+                let extra_y = if moved.y > 0.0 {
+                    0.0
+                } else {
+                    capsule::NORMAL_NUDGE_M
+                };
+                let nudged = start + moved + DVec3::Y * extra_y;
+                let pose_n = Pose::from_translation(Vector::new(
+                    nudged.x as f32,
+                    nudged.y as f32,
+                    nudged.z as f32,
+                ));
+                let rem = Vector::new(
+                    (d.x - moved.x) as f32,
+                    (d.y.min(0.0) - extra_y) as f32,
+                    (d.z - moved.z) as f32,
+                );
+                let mut retry_cols = Vec::new();
+                let r2 = ctl.move_shape(friction_dt, &queries, &shape, &pose_n, rem, |c| {
+                    retry_cols.push(c);
+                });
+                let moved2 = DVec3::from_array(r2.translation.to_array().map(f64::from));
+                if moved2.x.hypot(moved2.z) > 1e-5 && extra_y + moved2.y <= 0.015 {
+                    moved += moved2 + DVec3::Y * extra_y;
+                    sweep_grounded |= r2.grounded;
+                    collisions = retry_cols;
+                }
+            }
+        }
+        let mut smooth_stepped = false;
+        if self.smooth_curb_step
+            && !ascending
+            && !kerb_lifting
+            && plant == DVec3::ZERO
+            && !collisions.is_empty()
+            && d.x.hypot(d.z) > 1e-6
+        {
+            let feet_y = start.y - self.half_extent_y() - capsule::CONTROLLER_OFFSET_M;
+            for curb in smooth_curb_contacts(world, &collisions, d, feet_y) {
+                let into_req = d.x * curb.into_x + d.z * curb.into_z;
+                let into_made = moved.x * curb.into_x + moved.z * curb.into_z;
+                if into_req > 1e-5 && into_made < into_req * 0.85 {
+                    if let Some(remaining_rise) = self.probe_smooth_curb_rise(world, start, d, curb)
+                        && let Some((step_moved, step_cols)) = self.try_smooth_curb_step(
+                            world,
+                            start,
+                            d,
+                            curb,
+                            remaining_rise,
+                            into_made,
+                            &queries,
+                            &shape,
+                            friction_dt,
+                        )
+                    {
+                        moved = step_moved;
+                        collisions = step_cols;
+                        smooth_stepped = true;
+                        self.last_kerb_rise_m = (remaining_rise * 1000.0).round() / 1000.0;
+                        self.kerb_blocked_steps = 0;
+                        self.perched_steps = 0;
+                        break;
+                    }
+                }
+            }
+        }
         if self.push_pedestrians {
             // (`--npc-interact`) a walker's dynamic body hit at a run or a brisk walk: shoved and told.
             self.pending_ped_pushes.clear();
@@ -750,7 +1112,6 @@ impl Character {
                 }
             }
         }
-        let moved = DVec3::from_array(r.translation.to_array().map(f64::from));
         if ascending && moved.y < d.y {
             // Lose the inward component of a jump on the actual underside.
             // A moving ceiling constrains velocity relative to its contact point.
@@ -766,10 +1127,28 @@ impl Character {
             }
             self.vertical_velocity = vertical;
         }
-        let start = self.position;
         self.position += moved;
         // The sweep can still report the departure surface on the first jump tick.
-        self.grounded = r.grounded && !ascending;
+        self.grounded = (sweep_grounded || smooth_stepped) && !ascending;
+        if self.smooth_curb_step && !self.grounded && was_grounded && !ascending && floor.is_none() {
+            // When descending a curb edge, the capsule side can graze the edge a few mm
+            // above flat pavement so Rapier reports a steep contact normal. Confirm
+            // whether walkable pavement is directly beneath the sole.
+            let walkable_cos = capsule::MAX_SLOPE_DEGREES.to_radians().cos();
+            let reach = self.half_extent_y()
+                + capsule::CONTROLLER_OFFSET_M
+                + kerb::GROUND_CONTACT_TOLERANCE_M;
+            if let Some(hit) = world.raycast(
+                self.position,
+                DVec3::NEG_Y,
+                reach,
+                layer::WORLD | layer::STREET,
+                None,
+            ) && hit.normal.y >= walkable_cos
+            {
+                self.grounded = true;
+            }
+        }
         if self.grounded && self.vertical_velocity < 0.0 {
             self.vertical_velocity = 0.0;
         } else if !self.grounded && self.vertical_velocity < -kerb::PERCHED_FALL_PRESS_MPS && d.y < 0.0 && moved.y > d.y * 0.25 {
@@ -786,7 +1165,7 @@ impl Character {
         } else if self.grounded || moved.y <= d.y * 0.25 {
             self.perched_steps = 0;
         }
-        if !ascending && !kerb_lifting && plant == DVec3::ZERO && !collisions.is_empty() {
+        if !self.smooth_curb_step && !ascending && !kerb_lifting && plant == DVec3::ZERO && !collisions.is_empty() {
             let feet_y = start.y - self.half_extent_y() - capsule::CONTROLLER_OFFSET_M;
             let toward = kerb_contact_toward(world, &collisions, d, feet_y);
             let into = toward.map(|t| d.x * t.0 + d.z * t.1).unwrap_or(0.0);
@@ -876,4 +1255,83 @@ fn kerb_contact_toward(world: &CollisionWorld, contacts: &[CharacterCollision], 
         best = Some((tx, tz, along));
     }
     best.map(|b| (b.0, b.1))
+}
+
+/// (`--smooth-curb-step`) Candidate curb/step contacts opposing `desired`, including
+/// shallow grazing approaches down to ~2.3 deg (`sin >= 0.04`). Vehicles, boats,
+/// pedestrians, and heightfield slopes are never kerbs.
+fn smooth_curb_contacts(
+    world: &CollisionWorld,
+    contacts: &[CharacterCollision],
+    desired: DVec3,
+    feet_y: f64,
+) -> Vec<SmoothCurbContact> {
+    let length = desired.x.hypot(desired.z);
+    if !(length > 1e-6) {
+        return Vec::new();
+    }
+    let walkable_cos = capsule::MAX_SLOPE_DEGREES.to_radians().cos();
+    let mut out: Vec<SmoothCurbContact> = Vec::new();
+    for c in contacts {
+        let Some(co) = world.physics.colliders.get(c.handle) else {
+            continue;
+        };
+        if co
+            .collision_groups()
+            .memberships
+            .intersects(layer::VEHICLE | layer::BOAT | layer::PEDESTRIAN)
+        {
+            continue;
+        }
+        let n = c.hit.normal1;
+        let (nx, ny, nz) = (f64::from(n.x), f64::from(n.y), f64::from(n.z));
+        let witness = DVec3::new(
+            f64::from(c.hit.witness1.x),
+            f64::from(c.hit.witness1.y),
+            f64::from(c.hit.witness1.z),
+        );
+        let rise = witness.y - feet_y;
+        if !(-0.03..=kerb::STEP_MAX_RISE_M + 0.05).contains(&rise) {
+            continue;
+        }
+        let len = (nx * nx + ny * ny + nz * nz).sqrt();
+        if !(len > 1e-9) {
+            continue;
+        }
+        let normal_y = ny / len;
+        if co.shape().as_heightfield().is_some() && normal_y >= 0.5 {
+            continue;
+        }
+        let h = nx.hypot(nz);
+        if !(h > 0.08 * len) {
+            continue;
+        }
+        let (into_x, into_z) = (-nx / h, -nz / h);
+        let along = (into_x * desired.x + into_z * desired.z) / length;
+        if along < 0.04 {
+            continue;
+        }
+        // Deduplicate near-identical face normals so a multi-triangle curb seam is probed once.
+        let dup = out.iter_mut().find(|existing| {
+            existing.into_x * into_x + existing.into_z * into_z > 0.98
+                && (existing.witness.y - witness.y).abs() < 0.03
+        });
+        let cand = SmoothCurbContact { into_x, into_z, witness, normal_y, along };
+        if let Some(existing) = dup {
+            if cand.normal_y < existing.normal_y {
+                *existing = cand;
+            }
+        } else {
+            out.push(cand);
+        }
+    }
+    // Prefer steep curb contacts (< walkable_cos) first, then strongest alignment with travel.
+    out.sort_by(|a, b| {
+        let a_steep = a.normal_y < walkable_cos;
+        let b_steep = b.normal_y < walkable_cos;
+        b_steep
+            .cmp(&a_steep)
+            .then_with(|| b.along.total_cmp(&a.along))
+    });
+    out
 }
