@@ -1458,6 +1458,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --rt-local-lights    Evaluate real per-frame lt_frame local lights inside RtScene at night (on when RT is active; --no-rt-local-lights restores legacy grid)\n\
     --hybrid-rooms       Hybrid 3D interiors: Tier A instanced 3D rooms (<56 m) + Tier B dual-BC7 parallax interiors (off in all presets)\n\
     --window-glass       Windows: coherent pane reflections, aged glass, tenant-run office floors, varied night window light (off in all presets)\n\
+    --traced-windows     With --glass-rt: a window the traced glass reflection meets shows its own reflection over its room (off in all presets and the play look)\n\
     --far-facades        HLOD far building facades (Metal shader compiler caution with High/Hyper)\n\
     --tree-crowns        Distant tree crown hulls past 70 m\n\
     --car-lamps          Dynamic vehicle lamp lights (Metal shader compiler caution with --tunnels)\n\
@@ -1484,6 +1485,8 @@ Display, world, capture, streaming & hardware:\n\
             "--play-look" => {}
             // (`--window-glass`; off by default, in no tier, not in the play look) read by eo_render::hybrid_rooms::window_glass_from_args
             "--window-glass" | "--no-window-glass" => {}
+            // (`--traced-windows`; off by default, in no tier, not in the play look) read by eo_render::rt_reflect::traced_windows_from_args
+            "--traced-windows" | "--no-traced-windows" => {}
             // the kit look switches (`--stucco-variety`, `--wall-palette-v2`), set before any kit tile is cooked
             flag if kit_look_switch(flag) => {}
             // a play-look switch main.rs has no arm for (`--no-crowd`, `--no-yard-detail`, ...):
@@ -3467,6 +3470,21 @@ mod tests {
         let a = super::parse_args_from(&raw(&["--play-look", "--pier-piles", "--fish-flight", "--kelp-variety", "--no-fish-flight"])).unwrap();
         assert_eq!(a.look.habitat_env, ENV_PIER_PILES | ENV_KELP_VARIETY);
         let _ = ENV_FISH_FLIGHT;
+    }
+
+    /// `--traced-windows` (eo-render `rt_reflect::traced_windows_from_args`, read by that crate)
+    /// parses here and with `--connect` (`--play`: play.rs), and is not part of the play look
+    /// or `--window-glass`.
+    #[test]
+    fn the_traced_windows_switch_parses_in_every_mode() {
+        for form in ["--traced-windows", "--no-traced-windows"] {
+            assert!(super::parse_args_from(&[form.to_string()]).is_ok(), "{form}");
+            assert!(super::parse_args_from(&[form.to_string(), "--play-look".into(), "--glass-rt".into()]).is_ok(), "{form} with --play-look");
+            assert!(crate::net::parse_connect_for_test(&["--connect".into(), "local".into(), form.to_string()]).is_ok(), "{form} with --connect");
+        }
+        let line = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(!eo_render::rt_reflect::traced_windows_in(&line(&["--play", "--play-look", "--glass-rt", "--window-glass"])), "not in the play look");
+        assert!(eo_render::rt_reflect::traced_windows_in(&line(&["--play", "--traced-windows"])));
     }
 
     /// `--no-city-classes` (eo-render `CityClasses`, read by that crate) parses.

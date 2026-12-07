@@ -1026,6 +1026,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             flag if eo_render::light_balance::is_switch(flag) => {}
             // (`--window-glass`; off by default, not in the play look) read by eo_render::hybrid_rooms::window_glass_from_args
             "--window-glass" | "--no-window-glass" => {}
+            // (`--traced-windows`; off by default, not in the play look) read by eo_render::rt_reflect::traced_windows_from_args
+            "--traced-windows" | "--no-traced-windows" => {}
             // Underground stations (opt-in; initialized once at startup by main.rs `subway_flags()`).
             s if crate::SUBWAY_SWITCHES.contains(&s) => {}
             flag if test_character.parse(flag, &mut val)? => {}
@@ -5341,6 +5343,15 @@ mod play_defaults_tests {
 
     fn raw(flags: &[&str]) -> Vec<String> {
         flags.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    /// `--traced-windows` (eo-render `rt_reflect::traced_windows_from_args`) parses with `--play`.
+    #[test]
+    fn play_takes_the_traced_windows_switch() {
+        for line in [&["--play", "--traced-windows"][..], &["--play", "--traced-windows", "--no-traced-windows"], &["--play", "--bench", "--no-traced-windows"]] {
+            assert!(parse_full(&raw(line)).is_ok(), "{line:?}");
+        }
+        assert!(!play_look_switches().iter().any(|s| s.contains("traced-windows")), "opt-in, not part of the play look");
     }
 
     /// `--car-rt-maps` (eo-render `agents::set_car_rt_maps`, a process-wide switch: this is
