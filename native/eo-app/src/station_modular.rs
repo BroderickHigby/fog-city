@@ -74,6 +74,9 @@ pub const ALL_MODULAR_KEYS: [&str; 6] = [
 
 /// Concourse dropped coffered ceiling clear height above concourse floor (matches `station.rs` / `build_embarcadero.py`).
 const DROPPED_CONCOURSE_M: f64 = 4.55;
+/// Paid-hall smooth white architectural soffit height above concourse floor (`|v - v_mid| ∈ [5.20, 7.45]`,
+/// matching `build_embarcadero.py` 1:1 corridor rebuild).
+const CONCOURSE_WHITE_SOFFIT_M: f64 = 3.48;
 /// Structural transverse ceiling beam drop depth across Concourse, Muni & BART (matches `build_embarcadero.py`).
 const BEAM_DEPTH_M: f64 = 0.55;
 /// Transverse ceiling beam pitch along station `u` axis (matches `build_embarcadero.py`).
@@ -338,6 +341,20 @@ impl LevelLayout {
         };
         eff_ceil - BEAM_DEPTH_M
     }
+
+    /// Ceiling mount Y for a CCTV dome at transverse coordinate `v_pos`: flush onto the paid-hall
+    /// bright white architectural soffit band (`y + 3.48 m`) on concourse `|v - v_mid| ∈ [5.20, 7.45]`,
+    /// otherwise flush onto the transverse concrete ceiling beam soffit (`beam_soffit_y()`).
+    fn cctv_mount_y(&self, v_pos: f64) -> f64 {
+        if self.level == -1 {
+            let v_mid = 0.5 * (self.floor_v_min + self.floor_v_max);
+            let v_rel = (v_pos - v_mid).abs();
+            if (5.20..=7.45).contains(&v_rel) {
+                return self.y + CONCOURSE_WHITE_SOFFIT_M;
+            }
+        }
+        self.beam_soffit_y()
+    }
 }
 
 struct ParsedLayout {
@@ -520,7 +537,7 @@ fn clear_of_station_obstacles(build: &StationBuild, level: i32, xz: [f64; 2], mi
                 }
             }
             for bar in &fl.barriers {
-                if seg_dist_2d(xz, bar.a, bar.b) < min_pad + 0.35 {
+                if seg_dist_2d(xz, bar.a, bar.b) < min_pad + 0.55 {
                     return false;
                 }
             }
@@ -556,10 +573,11 @@ pub fn plan_embarcadero_placements(build: &StationBuild) -> Vec<ModularPlacement
     let yaw_in_neg_v = yaw_facing_z([-fr.v[0], -fr.v[1]]);
 
     // ------------------------------------------------------------------ 1. Concourse Transit Benches (2x = 7,776 tris)
-    // Placed in wide open Concourse waiting corridors (Embarcadero's 16 baked benches are all on -2/-3,
-    // so Concourse waiting bays have zero double geometry and showcase the reusable F_UV0_MAPS hero bench).
+    // Placed in wide open paid Concourse waiting bays (`(-78.0, +10.2)` NW paid bay and `(52.0, -10.8)`
+    // SE paid bay, keeping both 70 m North & South unpaid Carnelian corridors 100% open like `corridor.jpg`,
+    // and zero overlap with Embarcadero's 16 baked platform benches on -2/-3).
     if let Some(conc) = parsed.levels.get(&-1) {
-        for (idx, &(cu, cv)) in [(-78.0_f64, 10.2_f64), (52.0_f64, 9.8_f64)].iter().enumerate() {
+        for (idx, &(cu, cv)) in [(-78.0_f64, 10.2_f64), (52.0_f64, -10.8_f64)].iter().enumerate() {
             let xz = fr.to_xz([cu, cv]);
             if conc.floor_rect_clear(cu, cv, 1.35, 0.70)
                 && clear_of_station_obstacles(build, -1, xz, 1.4)
@@ -577,10 +595,11 @@ pub fn plan_embarcadero_placements(build: &StationBuild) -> Vec<ModularPlacement
     }
 
     // ------------------------------------------------------------------ 2. Ceiling CCTV Domes (5x = 7,340 tris)
-    // Mounted flush onto transverse concrete ceiling beam soffits (`ceil - 0.55 m`), 1.5 m clear of
-    // every luminaire and offset transversely from baked centerline cameras.
+    // Mounted flush onto the paid-hall white soffit band (`y + 3.48 m` on concourse `|v - v_mid| ∈ [5.20, 7.45]`,
+    // clear of the 1.10 m Carnelian fascia beam & 3.55 m corridor ceiling) or transverse concrete beam soffits
+    // (`ceil - 0.55 m`), 1.5 m clear of every luminaire and offset transversely from baked centerline cameras.
     let cctv_specs: [(i32, f64, f64, &str); 5] = [
-        (-1, -85.9, 7.8, "concourse_west_booth_bay"),
+        (-1, -85.9, 5.8, "concourse_west_booth_bay"),
         (-1, -7.9, -5.6, "concourse_atrium_south_balcony"),
         (-2, -64.9, 3.4, "muni_escalator_bank_bay"),
         (-3, -19.9, -2.4, "bart_platform_mid_west"),
@@ -593,7 +612,7 @@ pub fn plan_embarcadero_placements(build: &StationBuild) -> Vec<ModularPlacement
         let u_beam = lv.snap_beam_u(u_target);
         if lv.ceiling_covers(u_beam, v_pos) {
             let xz = fr.to_xz([u_beam, v_pos]);
-            let soffit_y = lv.beam_soffit_y();
+            let soffit_y = lv.cctv_mount_y(v_pos);
             out.push(ModularPlacement {
                 asset_key: KEY_CCTV_DOME,
                 label: format!("cctv_{tag}"),
@@ -657,9 +676,11 @@ pub fn plan_embarcadero_placements(build: &StationBuild) -> Vec<ModularPlacement
         }
 
         // -------------------------------------------------------------- 4. NEMA Electrical Panels (3x = 4,464 tris)
+        // Kept strictly in poster-free end-of-corridor utility bays & atrium room walls (never overlapping
+        // the South corridor gallery poster row `u ∈ [-75..-22]`).
         let panel_targets: [(Option<f64>, f64, f64, f32, &str); 3] = [
             (outer_pos_v, -64.9, -1.0, yaw_in_neg_v, "concourse_north_bronze_wall"),
-            (outer_neg_v, -52.9, 1.0, yaw_in_pos_v, "concourse_south_bronze_wall"),
+            (outer_neg_v, -86.0, 1.0, yaw_in_pos_v, "concourse_south_bronze_wall"),
             (room_neg_v, 20.6, 1.0, yaw_in_pos_v, "concourse_atrium_room_wall"),
         ];
         for (v_opt, uu, inward_sign, yaw, tag) in panel_targets {
@@ -1241,8 +1262,8 @@ mod tests {
                     assert!(lv.floor_rect_clear(uv[0], uv[1], 0.60, 0.14), "{}: drain off floor", p.label);
                 }
                 KEY_CCTV_DOME => {
-                    let soffit = lv.beam_soffit_y();
-                    assert!((p.pos[1] as f64 - soffit).abs() < 0.01, "{}: cctv not flush on beam soffit", p.label);
+                    let soffit = lv.cctv_mount_y(uv[1]);
+                    assert!((p.pos[1] as f64 - soffit).abs() < 0.01, "{}: cctv not flush on soffit/beam", p.label);
                     assert!(lv.ceiling_covers(uv[0], uv[1]), "{}: cctv outside ceiling", p.label);
                 }
                 KEY_FIRE_ALARM_SPRINKLER | KEY_ELECTRICAL_PANEL => {
