@@ -5965,10 +5965,18 @@ mod play_defaults_tests {
         assert!(parse_full(&raw(&["--play", "--subway", "--subway-art", "--no-station-textures", "--no-running-escalators", "--no-lift-interior", "--no-well-daylight"])).is_ok());
         assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--subway", "--subway-art", "--embarcadero"])).is_ok());
         assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--subway", "--spawn-subway"])).is_ok());
-        // Strictly opt-in: never promoted by `--play`, `--play-look`, or any quality tier.
-        for s in ["subway", "station-textures", "running-escalators", "lift-interior", "well-daylight"] {
+        // Opt-in: never promoted by `--play`, `--play-look`, or any quality tier. The station's
+        // own parts are not in the play look at all; `--subway` and `--subway-art` are in it only
+        // behind `--play-round3`, which is off unless named.
+        for s in ["station-textures", "running-escalators", "lift-interior", "well-daylight"] {
             assert!(!play_look_switches().iter().any(|f| f.contains(s)), "{s} must not be part of play_look_defaults");
         }
+        for line in [&["--play"][..], &["--play", "--play-look"], &["--play", "--quality", "hyper"], &["--play", "--play-round3", "--no-subway", "--no-subway-art"]] {
+            let (_, _, g) = parse_full(&raw(line)).unwrap();
+            assert!(g.subway != Some(true) && g.subway_art != Some(true), "{line:?} must leave the play look's subway off");
+        }
+        let (_, _, g) = parse_full(&raw(&["--play", "--play-round3"])).unwrap();
+        assert!(g.subway == Some(true) && g.subway_art == Some(true), "--play-round3 turns the play look's subway on");
         for line in [&["--play"][..], &["--play", "--bench"], &["--play", "--quality", "low"], &["--play", "--quality", "medium"], &["--play", "--quality", "high"], &["--play", "--quality", "hyper"]] {
             assert!(parse_full(&raw(line)).is_ok(), "{line:?}");
             let f = crate::SubwayFlags::from_args(&raw(line));
