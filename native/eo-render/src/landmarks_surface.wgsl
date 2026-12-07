@@ -5180,22 +5180,27 @@ fn nt_lawn_pattern(c: vec3<f32>, w: vec2<f32>, p: vec2<f32>, v: vec3<f32>, fw: f
     let clump = (c_big - 0.5) * ck * 0.95 + (c_sm - 0.5) * tk * 0.78 + (c_mi - 0.5) * mk * 0.58;
     alb = alb * (1.0 + 0.28 * clump);
     if (LB_LAWN_PHOTOREAL) {
-        // Mirror 0.22 m radial tuft clumping, warm-brown thatch floor, and deep inter-tuft dark spots.
-        let tc_k = (1.0 - smoothstep(0.03, 0.18, fw)) * w.x;
-        let tc_fine = 1.0 - smoothstep(0.012, 0.085, fw);
-        let tuft_sp = st_noise(p / 0.68 + vec2<f32>(3.4, 7.1));
-        alb = alb * mix(vec3<f32>(1.0), mix(vec3<f32>(0.90, 0.98, 0.92), vec3<f32>(1.08, 1.01, 0.80), tuft_sp), tk * 0.65);
+        // Organic domain-warped multi-octave tuft clumping & soft inter-tuft crevices (zero grid/checkerboard).
+        let tc_k = (1.0 - smoothstep(0.03, 0.20, fw)) * w.x;
+        let tc_fine = 1.0 - smoothstep(0.015, 0.09, fw);
+        let tuft_sp = st_noise(nt_lp_turn(p / 0.68, 0.41) + vec2<f32>(3.4, 7.1));
+        alb = alb * mix(vec3<f32>(1.0), mix(vec3<f32>(0.91, 0.98, 0.93), vec3<f32>(1.07, 1.01, 0.82), tuft_sp), tk * 0.55);
         if (tc_k > 0.001) {
-            let tc_id = floor(p / 0.22);
-            let tc_j = vec2<f32>(st_hash(tc_id + vec2<f32>(1.3, 7.1)), st_hash(tc_id + vec2<f32>(5.9, 2.4)));
-            let tc_c = (tc_id + 0.18 + 0.64 * tc_j) * 0.22;
-            let crevice = smoothstep(0.052, 0.125, length(p - tc_c));
-            let gap_n = mix(0.5, st_noise(nt_lp_turn(p / 0.075, 0.7) + vec2<f32>(8.3, 1.9)), tc_fine);
-            let dark_spot = smoothstep(0.52, 0.84, crevice * 0.62 + (1.0 - gap_n) * 0.38);
+            let w0 = vec2<f32>(
+                st_noise(nt_lp_turn(p / 0.83, 0.37) + vec2<f32>(4.1, 1.3)),
+                st_noise(nt_lp_turn(p / 0.83, 1.94) + vec2<f32>(9.2, 5.7)),
+            ) - 0.5;
+            let pw = p + w0 * 0.24;
+            let n1 = st_noise(nt_lp_turn(pw / 0.43, 0.52) + vec2<f32>(2.1, 6.4));
+            let n2 = st_noise(nt_lp_turn(pw / 0.19, 1.87) + vec2<f32>(7.4, 3.1));
+            let n3 = mix(0.5, st_noise(nt_lp_turn(pw / 0.085, 2.91) + vec2<f32>(8.3, 1.9)), tc_fine);
+            let org = n1 * 0.48 + n2 * 0.34 + n3 * 0.18;
+            let crevice = smoothstep(0.38, 0.74, 1.0 - org);
+            let dark_spot = smoothstep(0.58, 0.86, 1.0 - org);
             let base_l = dot(alb, vec3<f32>(0.2126, 0.7152, 0.0722));
-            let thatch_pocket = vec3<f32>(base_l) * vec3<f32>(1.04, 0.74, 0.34);
-            alb = mix(alb, thatch_pocket, crevice * tc_k * 0.40);
-            let crown_mod = mix(1.08, 0.86, crevice) * mix(1.0, 0.56, dark_spot);
+            let thatch_pocket = vec3<f32>(base_l) * vec3<f32>(1.06, 0.78, 0.36);
+            alb = mix(alb, thatch_pocket, crevice * tc_k * 0.26);
+            let crown_mod = mix(1.04, 0.92, crevice) * mix(1.0, 0.84, dark_spot);
             alb = alb * mix(1.0, crown_mod, tc_k);
         }
     }
@@ -5401,14 +5406,14 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
     var shade_base_t = select(vec3<f32>(0.84, 1.05, 1.14), vec3<f32>(1.06, 1.01, 0.82), LB_LAWN_MIX);
     if (LB_LAWN_PHOTOREAL) {
         // Warm-bottom (overhead view into roots/thatch) vs cool-top (grazing waxy cuticle sky sheen) in shadow & overcast,
-        // with extreme-crest rolloff and sunny-day open-sky cast-shadow luminosity lift (gated by sun_contrast so overcast is 100% unchanged).
-        let crest_tame = smoothstep(0.02, 0.22, mv);
-        shade_base_t = mix(vec3<f32>(1.08, 1.00, 0.78), vec3<f32>(0.96, 1.04, 1.12), pow(graz, 2.2) * crest_tame);
+        // with extreme-crest rolloff and cohesive sunny-day open-sky cast-shadow luminosity lift (gated by sun_contrast).
+        let crest_tame = smoothstep(0.04, 0.28, mv);
+        shade_base_t = mix(vec3<f32>(1.06, 1.00, 0.82), vec3<f32>(0.96, 1.04, 1.10), pow(graz, 2.2) * crest_tame);
         let amb_len = max(length(look.hemi_sky.xyz + look.ambient.xyz), 0.05);
         let sun_contrast = smoothstep(0.15, 1.2, length(look.key.xyz) / amb_len);
         let cast_sh = (1.0 - share) * sun_contrast * smoothstep(0.05, 0.25, l.y) * w.x;
         if (cast_sh > 0.001) {
-            let cast_lift = mix(vec3<f32>(1.0), vec3<f32>(1.42, 1.62, 1.76), cast_sh);
+            let cast_lift = mix(vec3<f32>(1.0), vec3<f32>(1.38, 1.56, 1.68), cast_sh);
             shade_base_t = shade_base_t * cast_lift;
         }
     }
@@ -5441,17 +5446,16 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
     let shade_tint = mix(vec3<f32>(1.0), select(vec3<f32>(0.84, 1.05, 1.14), vec3<f32>(1.06, 1.01, 0.82), LB_LAWN_MIX || LB_LAWN_PHOTOREAL), (1.0 - share) * w.x);
     let spectral_old = mix(vec3<f32>(1.0), sun_tint * shade_tint * canopy_tint * wall_lift, w.x);
     let ts_tint = ts_canopy_tint(alb, n, v, l, share, ts_patch);
-    let crest_tame_ts = smoothstep(0.02, 0.22, mv);
-    var ts_shade_col = select(vec3<f32>(1.05, 1.01, 0.84), mix(vec3<f32>(1.08, 1.00, 0.78), vec3<f32>(0.96, 1.04, 1.12), pow(graz, 2.2) * crest_tame_ts), LB_LAWN_PHOTOREAL);
+    let crest_tame_ts = smoothstep(0.04, 0.28, mv);
+    var ts_shade_col = select(vec3<f32>(1.05, 1.01, 0.84), mix(vec3<f32>(1.06, 1.00, 0.82), vec3<f32>(0.96, 1.04, 1.10), pow(graz, 2.2) * crest_tame_ts), LB_LAWN_PHOTOREAL);
     if (LB_LAWN_PHOTOREAL) {
-        // Sunny-day open-sky cast-shadow luminosity lift (gated by sun_contrast so overcast stays 1:1 unchanged):
-        // lift open tuft crowns cool-sky bright while keeping dark inter-tuft cavities deep and warm-earthy.
+        // Cohesive sunny-day open-sky cast-shadow luminosity lift (gated by sun_contrast so overcast stays 1:1 unchanged):
+        // smoothly lifts shaded turf without amplifying micro-noise into a grid.
         let amb_len = max(length(look.hemi_sky.xyz + look.ambient.xyz), 0.05);
         let sun_contrast = smoothstep(0.15, 1.2, length(look.key.xyz) / amb_len);
         let cast_sh = (1.0 - share) * sun_contrast * smoothstep(0.05, 0.25, l.y);
         if (cast_sh > 0.001) {
-            let crown_open = smoothstep(0.58, 1.02, ts_ao_mod);
-            let cool_lift = mix(vec3<f32>(1.08, 1.06, 0.94), vec3<f32>(1.44, 1.68, 1.84), crown_open);
+            let cool_lift = vec3<f32>(1.36, 1.56, 1.66);
             ts_shade_col = ts_shade_col * mix(vec3<f32>(1.0), cool_lift, cast_sh);
         }
     }
@@ -5461,7 +5465,7 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
     (*s).albedo = mix((*s).albedo, alb * canopy_ts * spectral, w.y);
     (*s).ao = mix((*s).ao, max((*s).ao, 0.66), (1.0 - share) * w.x);
     if (LB_LAWN_PHOTOREAL) {
-        (*s).ao = clamp((*s).ao * ts_ao_mod, 0.22, 1.15);
+        (*s).ao = clamp((*s).ao * ts_ao_mod, 0.45, 1.10);
     }
 // sf:end
 // sf:TURF+
