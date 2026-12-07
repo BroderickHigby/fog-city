@@ -2577,6 +2577,21 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
         } else {
             s.rough = max(s.rough, mix(0.90, 0.98, back_glare) * dry_w * leaf);
         }
+// sf:end
+// sf:FOLIAGE&FOLIAGE_PHOTOREAL+
+        // (`--foliage-photoreal`) Organic botanical cluster & frond vitality variation and
+        // multi-bounce AO floor so shadowed palm crowns & broadleaf interiors never crush to black.
+        let fp_vit = pr_noise3(in.world * 0.52 + vec3<f32>(3.1, 1.7, 5.3));
+        let fp_tip = pr_noise3(in.world * 2.2 + vec3<f32>(7.3, 2.9, 1.1));
+        let fp_outer = clamp(0.45 * s.ao + 0.55 * v_exp, 0.0, 1.0);
+        let fp_shoot = smoothstep(0.48, 0.92, fp_outer) * smoothstep(0.42, 0.84, fp_vit);
+        let fp_dry = smoothstep(0.76, 0.95, fp_vit * 0.68 + fp_tip * 0.32);
+        let fp_lum = dot(s.albedo, vec3<f32>(0.2126, 0.7152, 0.0722));
+        let fp_var = mix(vec3<f32>(0.93, 0.98, 0.92), vec3<f32>(1.09, 1.07, 0.84), fp_shoot) * (0.94 + 0.12 * fp_tip);
+        s.albedo = mix(s.albedo * fp_var, vec3<f32>(fp_lum) * vec3<f32>(1.24, 1.08, 0.62), fp_dry * 0.18 * leaf);
+        s.ao = mix(0.34, 1.0, clamp(s.ao, 0.0, 1.0));
+// sf:end
+// sf:FOLIAGE+
         // it passes the light on its far face (in the emissive slot: look_light
         // adds it before its fog); sample shadow across backlit & oblique grazing sun angles.
         var leaf_sh = 0.0;
@@ -2601,6 +2616,31 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
         let leaf_rim = look.key.xyz * (s.albedo * vec3<f32>(0.96, 1.08, 0.34)) * (0.22 * leaf_fres * leaf_rim_w / LK_PI) * leaf_g;
         let leaf_tr_col = select(leaf_tr * tr_w, leaf_tr * tr_boost * tr_w, SF_DOLORES_OPTICS) + leaf_rim;
         m.emissive = vec4<f32>(m.emissive.rgb + leaf_tr_col, m.emissive.w);
+// sf:end
+// sf:FOLIAGE&FOLIAGE_PHOTOREAL+
+        // (`--foliage-photoreal`) Multi-bounce canopy internal scattering, warm sunlit ground
+        // bounce onto palm frond undersides, dual-sided backlit leaf translucency, and grazing
+        // sky-blue waxy cuticle Fresnel sheen (F0 = 0.035) on upper leaf surfaces.
+        let fp_day = smoothstep(-0.04, 0.10, look.sun.y);
+        let fp_l = look.key_dir.xyz;
+        let fp_cloud = sky_cloud_transmittance(in.world);
+        let fp_shell = smoothstep(0.28, 0.90, s.ao * (0.45 + 0.55 * v_exp));
+        let fp_back = pow(clamp(dot(-v, fp_l), 0.0, 1.0), 3.0);
+        let fp_wrap = clamp((dot(-s.n, fp_l) + 0.38) / 1.38, 0.0, 1.0);
+        let fp_sss = look.key.xyz * (s.albedo * vec3<f32>(1.18, 1.24, 0.42)) * ((fp_back * 0.72 + fp_wrap * 0.26) * leaf_sh * fp_cloud * (0.30 + 0.70 * fp_shell) * tr_w / LK_PI);
+        let fp_down = smoothstep(0.2, -0.8, s.n.y);
+        let fp_gnd_sun = look.key.xyz * max(fp_l.y, 0.0) * fp_cloud * vec3<f32>(0.25, 0.28, 0.16);
+        let fp_gnd = (look.hemi_ground.xyz * 0.92 + fp_gnd_sun) * s.albedo * (0.52 * fp_down * fp_day / LK_PI);
+        let fp_deep = mix(1.0, 0.34, smoothstep(0.36, 0.92, s.ao));
+        let fp_env = look.hemi_sky.xyz * 0.46 + look.hemi_ground.xyz * 0.38 + look.ambient.xyz * 0.68 + look.key.xyz * max(fp_l.y, 0.0) * fp_cloud * 0.14;
+        let fp_mb = fp_env * (s.albedo * vec3<f32>(0.84, 1.08, 0.42)) * (0.32 * fp_deep * fp_day / LK_PI);
+        let fp_up = smoothstep(-0.15, 0.65, s.n.y);
+        let fp_fres = 0.035 + 0.965 * pow(1.0 - clamp(dot(s.n, v), 0.0, 1.0), 5.0);
+        let fp_sky_c = (look.hemi_sky.xyz * 0.76 + look.ambient.xyz * 0.42) * vec3<f32>(0.88, 0.95, 1.08);
+        let fp_sheen = fp_sky_c * (0.32 * fp_fres * fp_up * smoothstep(0.22, 0.88, s.ao) * (1.0 - 0.48 * s.rough) * fp_day / LK_PI);
+        m.emissive = vec4<f32>(m.emissive.rgb + (fp_sss + fp_gnd + fp_mb + fp_sheen) * leaf_g, m.emissive.w);
+// sf:end
+// sf:FOLIAGE+
         // The street's lamps light the leaves from every side: what falls on
         // the far face passes through as the sun's does (T = R x T/R), so a
         // crown over a lamp glows a warm green from below. The same lights'

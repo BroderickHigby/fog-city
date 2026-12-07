@@ -406,12 +406,15 @@ fn cl_ambient(top: vec3<f32>, side: vec3<f32>, below: vec3<f32>, hc: f32, d: f32
     // little dimmer in a dense core (darker, a cloud in another's shadow is a dark smudge)
     var out = a * mix(1.0, 0.85, clamp(d, 0.0, 1.0));
     if (cl_cloud_fringe_on()) {
-        // Neutralize overcast stratus lavender/magenta cast toward clean cool silvery-grey.
+        // Neutralize overcast stratus lavender/mauve cast (any R+B excess over G) toward crisp
+        // cool Pacific silver-grey (0.5*(R+B) <= G).
         let st_ov = cl_stratus() * (1.0 - smoothstep(0.15, 0.55, skyu.night.z));
         if (st_ov > 0.01) {
-            let luma = dot(out, vec3<f32>(0.2126, 0.7152, 0.0722));
-            let silver = vec3<f32>(luma) * vec3<f32>(0.96, 0.99, 1.03);
-            out = mix(out, silver, st_ov * 0.78);
+            let mag = max(0.5 * (out.r + out.b) - out.g, 0.0);
+            let clean = max(vec3<f32>(out.r - mag * 0.55, out.g + mag * 0.35, out.b - mag * 0.15), vec3<f32>(0.0));
+            let luma = dot(clean, vec3<f32>(0.2126, 0.7152, 0.0722));
+            let silver = vec3<f32>(luma) * vec3<f32>(0.988, 0.998, 1.010);
+            out = mix(clean, silver, st_ov * 0.94);
         }
     }
     return out;
@@ -774,20 +777,24 @@ fn vc_density_from_shape(s0: vec4<f32>, p: vec3<f32>, t: f32, fp: f32, want_fine
         let det_lod = clamp(log2(max(fp_full, 1.0) / 10.0), 0.0, 3.0);
         let u1 = VC_ROT1 * (dq0 / VC_DETAIL_TILE) - boil_p * vec3<f32>(-53.0, 102.0, 71.0);
         let dn = textureSampleLevel(vc_detail, vol_rep, u1, det_lod);
+        let fringe = cl_cloud_fringe_on();
         let dome1_w = clamp(0.30 + 0.48 * dn.a, 0.0, 1.0);
         let dome1 = mix(dn.r, dn.g, dome1_w);
-        let b1 = smoothstep(0.05, 0.95, 0.72 * (1.0 - dome1) + 0.28 * (1.0 - dn.b));
+        let b1 = select(
+            smoothstep(0.05, 0.95, 0.72 * (1.0 - dome1) + 0.28 * (1.0 - dn.b)),
+            smoothstep(0.08, 0.84, 0.60 * (1.0 - dome1) + 0.40 * (1.0 - dn.b)),
+            fringe,
+        );
         let w1_val = 0.72 * dn.b + 0.28 * dn.a;
-        let w1 = smoothstep(0.08, 0.88, 1.0 - w1_val);
+        let w1 = smoothstep(0.08, select(0.88, 0.80, fringe), 1.0 - w1_val);
         let e1 = mix(w1, b1, billow_eff);
         // Protect dense cloud cores from pinholes, thin flanks from Swiss-cheese shredding, and
         // upper crown necks from severing into detached specks while outer rims keep full curl detail.
-        let fringe = cl_cloud_fringe_on();
-        let crown_guard = mix(1.0, 0.44, smoothstep(0.54, 0.88, s.y) * (1.0 - smoothstep(0.08, 0.36, s.z)));
-        let edge_soft = mix(select(0.20, 0.42, fringe), 1.0, smoothstep(0.09, 0.38, s.z)) * crown_guard;
-        let tip1 = mix(select(0.36, 0.54, fringe), 1.0, smoothstep(0.02, 0.20, s.x));
-        let mask1 = mix(1.0, 0.07, smoothstep(0.16, 0.54, s.x)) * edge_soft * tip1;
-        let str1 = mix(mix(select(0.30, 0.35, fringe), 0.38, billow_eff), 0.22, st) + small_fractus * select(0.015, 0.04, fringe);
+        let crown_guard = mix(1.0, select(0.44, 0.62, fringe), smoothstep(0.54, 0.88, s.y) * (1.0 - smoothstep(0.08, 0.36, s.z)));
+        let edge_soft = mix(select(0.20, 0.56, fringe), 1.0, smoothstep(0.09, 0.38, s.z)) * crown_guard;
+        let tip1 = mix(select(0.36, 0.62, fringe), 1.0, smoothstep(0.02, 0.20, s.x));
+        let mask1 = mix(1.0, select(0.07, 0.14, fringe), smoothstep(select(0.16, 0.22, fringe), select(0.54, 0.66, fringe), s.x)) * edge_soft * tip1;
+        let str1 = mix(mix(select(0.30, 0.38, fringe), select(0.38, 0.50, fringe), billow_eff), 0.22, st) + small_fractus * select(0.015, 0.08, fringe);
         s.x = cl_remap(s.x, e1 * str1 * det_fade * mask1, 1.0);
         // Surface cavity anchors undersides to sweeping 640 m fluid curl plumes & sculpted ridges.
         let und_cav1 = 0.56 * w1_val + 0.44 * dome1;
@@ -810,7 +817,11 @@ fn vc_density_from_shape(s0: vec4<f32>, p: vec3<f32>, t: f32, fp: f32, want_fine
                 let dn2 = textureSampleLevel(vc_detail, vol_rep, u2, fine_lod);
                 let dome2_w = clamp(0.32 + 0.48 * dn2.a, 0.0, 1.0);
                 let dome2 = mix(dn2.r, dn2.g, dome2_w);
-                let b2 = smoothstep(0.07, 0.93, 0.70 * (1.0 - dome2) + 0.30 * (1.0 - dn2.b));
+                let b2 = select(
+                    smoothstep(0.07, 0.93, 0.70 * (1.0 - dome2) + 0.30 * (1.0 - dn2.b)),
+                    smoothstep(0.10, 0.84, 0.58 * (1.0 - dome2) + 0.42 * (1.0 - dn2.b)),
+                    fringe,
+                );
                 var w2_val = 0.68 * dn2.b + 0.32 * dn2.a;
                 // Near cloud undersides, anvil caps & wind-torn fractus blend 2.5:1 wind-sheared swirling
                 // fibrous tendrils (+1 L2-cached fetch only when `wisp_fade > 0.005`; zero cost on upper bodies).
@@ -833,14 +844,14 @@ fn vc_density_from_shape(s0: vec4<f32>, p: vec3<f32>, t: f32, fp: f32, want_fine
                     streak_r = dn_w.r;
                     w2_val = mix(w2_val, streak_val, wisp_fade);
                 }
-                let w2 = smoothstep(0.06, 0.88, 1.0 - w2_val);
+                let w2 = smoothstep(select(0.06, 0.10, fringe), select(0.88, 0.78, fringe), 1.0 - w2_val);
                 let e2 = mix(w2, b2, billow_eff);
                 // Keep crown/core pinhole protection on isotropic billows while allowing wind-sheared
                 // tendrils to actively fray thin outer flanks (`small_fractus`) into translucent filaments.
                 let flank_fray = small_fractus * wisp_fade * (1.0 - smoothstep(0.05, 0.44, s.x)) * crown_guard;
-                let tip2 = mix(select(0.18, 0.38, fringe), 1.0, smoothstep(0.05, 0.24, s.x)) * max(edge_soft, flank_fray * select(0.80, 0.92, fringe));
-                let mask2 = mix(1.0, mix(0.05, 0.16, under_w), smoothstep(0.14, 0.52, s.x)) * tip2;
-                let str2 = mix(mix(select(0.24, 0.28, fringe), 0.28, billow_eff), 0.14, st) + flank_fray * select(0.22, 0.28, fringe);
+                let tip2 = mix(select(0.18, 0.46, fringe), 1.0, smoothstep(0.05, 0.24, s.x)) * max(edge_soft, flank_fray * select(0.80, 0.96, fringe));
+                let mask2 = mix(1.0, mix(select(0.05, 0.14, fringe), select(0.16, 0.24, fringe), under_w), smoothstep(select(0.14, 0.20, fringe), select(0.52, 0.64, fringe), s.x)) * tip2;
+                let str2 = mix(mix(select(0.24, 0.34, fringe), select(0.28, 0.44, fringe), billow_eff), 0.14, st) + flank_fray * select(0.22, 0.36, fringe);
                 s.x = cl_remap(s.x, e2 * str2 * fine_fade * mask2, 1.0);
                 // Anchor close undersides to anisotropic wind-sheared filaments + crisp horizontal
                 // condensation-level stratification ribs (eliminates sculpted isotropic foam look).
@@ -869,13 +880,13 @@ fn vc_density_from_shape(s0: vec4<f32>, p: vec3<f32>, t: f32, fp: f32, want_fine
                         let micro_lod = clamp(max(log2(max(fp_full, 1.0) / 1.4), 0.35), 0.35, 3.0);
                         let u3 = VC_ROT3 * (dq3 / VC_MICRO_TILE) + vec3<f32>(0.53, 0.29, 0.17) - boil_p * vec3<f32>(246.0, 926.0, 499.0);
                         let dn3 = textureSampleLevel(vc_detail, vol_rep, u3, micro_lod);
-                        let b3_top = smoothstep(0.10, 0.88, 0.45 * (1.0 - dn3.r) + 0.25 * (1.0 - dn3.g) + 0.30 * (1.0 - dn3.b));
-                        let b3_und = smoothstep(0.10, 0.86, 1.0 - (0.62 * dn3.b + 0.38 * dn3.a));
+                        let b3_top = smoothstep(0.10, select(0.88, 0.80, fringe), 0.45 * (1.0 - dn3.r) + 0.25 * (1.0 - dn3.g) + 0.30 * (1.0 - dn3.b));
+                        let b3_und = smoothstep(0.10, select(0.86, 0.78, fringe), 1.0 - (0.62 * dn3.b + 0.38 * dn3.a));
                         let b3 = mix(b3_und, b3_top, billow_eff);
-                        let tip3 = mix(0.18, 1.0, smoothstep(0.06, 0.24, s.x)) * edge_soft;
-                        let rim_m3 = 1.0 - smoothstep(0.08, 0.54, s.x);
+                        let tip3 = mix(select(0.18, 0.42, fringe), 1.0, smoothstep(0.06, 0.24, s.x)) * edge_soft;
+                        let rim_m3 = 1.0 - smoothstep(select(0.08, 0.14, fringe), select(0.54, 0.66, fringe), s.x);
                         let mask3 = mix(rim_m3, max(rim_m3, 0.20), under_w) * tip3;
-                        let str3 = mix(mix(0.22, 0.26, billow_eff), 0.11, st);
+                        let str3 = mix(mix(select(0.22, 0.30, fringe), select(0.26, 0.38, fringe), billow_eff), 0.11, st);
                         s.x = cl_remap(s.x, b3 * str3 * close_fade * mask3, 1.0);
                         let cav3_und = 0.52 * dn3.b + 0.26 * dn3.a + 0.22 * dn3.r;
                         let cav3 = mix(cav3_und, 0.46 * dn3.r + 0.26 * dn3.g + 0.28 * dn3.b, billow_eff);
@@ -966,6 +977,14 @@ fn vc_ms(tau: f32, tau_near: f32, sun_facing: f32, cavity: f32, top_sun: f32, sp
     let sub_tint = mix(vec3<f32>(0.97, 0.99, 1.04), vec3<f32>(1.18, 0.95, 0.54), low_sun);
     let sub_sc = top_sun * mix(0.115, 0.048, low_sun) * (0.24 + 0.76 * cavity) * cu_w * gold_boost / 12.566371;
     e = e + deep_tint * (deep_sc * cav2) + sub_tint * sub_sc;
+    if (cl_cloud_fringe_on() && strat > 0.08) {
+        // Neutralize any residual mauve/lavender scatter tint under overcast stratus.
+        let ov_ms = smoothstep(0.08, 0.50, strat) * (1.0 - 0.50 * low_sun);
+        let mag_e = max(0.5 * (e.r + e.b) - e.g, 0.0);
+        let clean_e = max(vec3<f32>(e.r - mag_e * 0.55, e.g + mag_e * 0.35, e.b - mag_e * 0.15), vec3<f32>(0.0));
+        let luma_e = dot(clean_e, vec3<f32>(0.2126, 0.7152, 0.0722));
+        e = mix(clean_e, vec3<f32>(luma_e) * vec3<f32>(0.990, 1.000, 1.010), ov_ms * 0.85);
+    }
     return e;
 }
 
@@ -1236,13 +1255,16 @@ fn vc_ambient(top_col: vec3<f32>, side_col: vec3<f32>, bot_col: vec3<f32>, sun_u
         let cu_base = (1.0 - smoothstep(0.02, 0.30, hc)) * smoothstep(0.22, 0.75, dp) * (1.0 - strat) * (1.0 - night_w);
         out = out * mix(1.0, 0.84, cu_base);
         // Overcast colour fix: warm ground bounce (`gnd`) + ozone-dipped Rayleigh sky (`amb_top`)
-        // creates a slight lavender/magenta cast (R & B > G) in overcast stratus bases. Neutralize
-        // overcast stratus ambient cleanly toward cool Pacific silvery-grey (R <= G <= B).
-        let ov_w = smoothstep(0.12, 0.60, strat) * (1.0 - night_w) * (1.0 - 0.65 * low_sun);
+        // creates a slight lavender/mauve cast (R & B > G) in overcast stratus bases. Explicitly
+        // strip any residual red+blue excess over green and neutralize toward crisp cool Pacific
+        // silver-grey (0.5*(R+B) <= G).
+        let ov_w = smoothstep(0.08, 0.50, strat) * (1.0 - night_w) * (1.0 - 0.45 * low_sun);
         if (ov_w > 0.005) {
-            let luma = dot(out, vec3<f32>(0.2126, 0.7152, 0.0722));
-            let silver = vec3<f32>(luma) * vec3<f32>(0.96, 0.99, 1.03);
-            out = mix(out, silver, ov_w * 0.82);
+            let mag = max(0.5 * (out.r + out.b) - out.g, 0.0);
+            let clean = max(vec3<f32>(out.r - mag * 0.55, out.g + mag * 0.35, out.b - mag * 0.15), vec3<f32>(0.0));
+            let luma = dot(clean, vec3<f32>(0.2126, 0.7152, 0.0722));
+            let silver = vec3<f32>(luma) * vec3<f32>(0.988, 0.998, 1.010);
+            out = mix(clean, silver, ov_w * 0.94);
         }
     }
     return out;
