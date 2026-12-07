@@ -817,6 +817,11 @@ fn lk_cloud_t(world: vec3<f32>, cached: ptr<function, f32>) -> f32 {
 // Optional low-frequency indirect diffuse irradiance fed by unified station shading (`draw.wgsl`),
 // attenuated by real GTAO inside `look_light` and reset to zero on exit.
 var<private> iv_baked_irr: vec3<f32> = vec3<f32>(0.0);
+// Optional baked landmark-deck sky visibility (`0..1` from `access_sky.rs` via `in.aux.x / 254.0`;
+// `-1.0` for non-deck surfaces). Handled inside `look_light` so sky-sealed station volumes
+// (e.g. Embarcadero street wells inside `embarcadero_concourse`) admit stairwell daylight +
+// concourse bounce without double-darkening `s.ao`, local practicals, or stainless reflections.
+var<private> iv_deck_sky: f32 = -1.0;
 // Active interior volume tube-axis state for `sky_local_lights_ao` linear-tube speculars.
 var<private> iv_tube_on: bool = false;
 var<private> iv_tube_inv_basis: vec4<f32> = vec4<f32>(1.0, 0.0, 0.0, 1.0);
@@ -830,6 +835,16 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     var s = s_in; // sky
 // sf:INTERIOR_VOLUMES+
     let iv = iv_eval(world);
+    let iv_has_deck_sky = iv_deck_sky >= 0.0;
+    let iv_well_open = select(0.0, smoothstep(0.10, 0.28, iv_deck_sky), iv_has_deck_sky);
+    let iv_eff_seal_sun = iv.seal_sun * (1.0 - iv_well_open);
+    if (iv_has_deck_sky) {
+        // Outside sky-sealed volumes (Coit, Salesforce, Transamerica, upper street well rim):
+        // apply baked sky visibility to `s.ao` identically to non-IV builds. Inside a sky-sealed
+        // volume (`iv.seal_sky -> 1`), smoothly restore `s.ao` so concourse practicals, GTAO, and
+        // brushed-stainless reflections are not crushed 20x.
+        s.ao = s.ao * mix(iv_deck_sky, 1.0, iv.seal_sky);
+    }
 // sf:end
     var allow_wet = (m.flags & F_GLASS) == 0u && s.env <= 0 && (!SF_HOUSE || room_enclosure < 0.5);
 // sf:INTERIOR_PBR+
@@ -1015,7 +1030,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     var lk_sun_vis = 1.0;
 // sf:end
 // sf:INTERIOR_VOLUMES+
-    let iv_sun_open = iv.seal_sun < 0.999;
+    let iv_sun_open = iv_eff_seal_sun < 0.999;
     if (iv_sun_open && nl > -lk_vis_wrap && ngl > -0.05 - lk_vis_wrap) {
 // sf:INTERIOR_VOLUMES-
     if (nl > -lk_vis_wrap && ngl > -0.05 - lk_vis_wrap) {
@@ -1092,8 +1107,8 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
 // sf:end
     }
 // sf:INTERIOR_VOLUMES+
-    if (iv.seal_sun > 0.0) {
-        let iv_sun_keep = 1.0 - iv.seal_sun;
+    if (iv_eff_seal_sun > 0.0) {
+        let iv_sun_keep = 1.0 - iv_eff_seal_sun;
         key = key * iv_sun_keep;
         lk_key_vis = lk_key_vis * iv_sun_keep;
 // sf:INTERIOR_VOLUMES&RT_SHADOWS+
@@ -1134,8 +1149,8 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     }
 // sf:end
 // sf:INTERIOR_VOLUMES+
-    if (iv.seal_sun > 0.0 || iv.seal_sky > 0.0) {
-        rim = rim * (1.0 - max(iv.seal_sun, iv.seal_sky));
+    if (iv_eff_seal_sun > 0.0 || iv.seal_sky > 0.0) {
+        rim = rim * (1.0 - max(iv_eff_seal_sun, iv.seal_sky * (1.0 - iv_well_open)));
     }
 // sf:end
 // sf:GARAGE_LIGHTS+
@@ -1189,6 +1204,8 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         } else if (pg && pgs.cover > 0.0 && (fa_run() & 16u) != 0u) {
             env_e = mix(env_e, pg_irradiance(pgs, n), pgs.cover); // the grid's diffuse (`--probe-yield`)
         }
+    } else if (iv_has_deck_sky) {
+        env_e = lk_sh(n);
     }
     var irr = hemi + look.ambient.xyz + env_e * env_i;
     let amb = iv_sky_open && amb_on();
@@ -1254,7 +1271,16 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     var iv_base = 0.0;
     if (iv.seal_sky > 0.0) {
         iv_base = select(max(lk_luma(irr) * 0.18, 0.030 / max(look.key.w, 0.25)), iv.ambient_floor.w, iv.ambient_floor.w > 0.0);
-        let iv_floor_col = mix(iv.ambient_floor.rgb * 0.90, iv.ambient_floor.rgb * 1.08, n.y * 0.5 + 0.5) * iv_base;
+        var iv_floor_col = mix(iv.ambient_floor.rgb * 0.90, iv.ambient_floor.rgb * 1.08, n.y * 0.5 + 0.5) * iv_base;
+        if (iv_has_deck_sky) {
+            // Landmark deck stairwell inside a sky-sealed station volume (Embarcadero street wells):
+            // admit outdoor sky proportional to baked `access_sky` (`iv_deck_sky`, naturally dark at
+            // night and continuous across `ceil_y`) plus warm concourse indirect bounce at the covered
+            // concourse mouth & outer retaining walls (fading smoothly to 0 in the open sky throat).
+            let iv_portal_sky = irr * iv_deck_sky;
+            let iv_conc_w = 1.0 - smoothstep(0.10, 0.42, iv_deck_sky);
+            iv_floor_col = iv_portal_sky + iv_floor_col * (10.5 * iv_conc_w);
+        }
         irr = mix(irr, iv_floor_col, iv.seal_sky);
     }
     irr = irr + iv_baked_irr;
@@ -1581,7 +1607,10 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
                 iv_env_rad = mix(iv_fb_rad, pg_iv.rgb, pg_iv.w);
             }
             let iv_spec_w = select(iv.seal_sky, max(iv.seal_sky, iv.weight * 0.85), (iv.flags & IV_PARALLAX_PROBE) != 0u);
-            rad_e = mix(rad_e, iv_env_rad, clamp(iv_spec_w, 0.0, 1.0));
+            if (iv_well_open > 0.001 && !iv_sky_open) {
+                rad_e = (lk_sh(r) / LK_PI) * env_s;
+            }
+            rad_e = mix(rad_e, iv_env_rad, clamp(iv_spec_w * (1.0 - iv_well_open), 0.0, 1.0));
         }
 // sf:end
 // sf:GARAGE_LIGHTS+
@@ -2288,6 +2317,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         lit = mix(lit, iv.haze_params.rgb, clamp(iv_h, 0.0, 0.72));
     }
     iv_baked_irr = vec3<f32>(0.0);
+    iv_deck_sky = -1.0;
 // sf:end
     // the radiance probe (`lk_probe`): one term of the light in place of the whole
     if (look.ao_params.z > 9.5) {

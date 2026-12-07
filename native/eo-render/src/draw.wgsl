@@ -3920,7 +3920,11 @@ fn shade(in: VOut) -> vec4<f32> {
         let lm_kind = objects[in.object].kind & 255u;
         if (SF_LANDMARK_ACCESS && CITY_CLASS != CITY_SPECIAL && (lm_kind == 9u || lm_kind == 10u)) {
             if (in.aux.x < 254.5) {
+// sf:INTERIOR_VOLUMES+
+                iv_deck_sky = in.aux.x / 254.0;
+// sf:INTERIOR_VOLUMES-
                 s.ao = s.ao * (in.aux.x / 254.0);
+// sf:end
             }
             s.ao = s.ao * deck_player_occlusion(in.world, n);
             if ((m.flags & F_VERTEX_COLOUR) != 0u && cc0_on(CC0_RUN_GROUND) && (in.material * 4u) < arrayLength(&cc0_mats)) {

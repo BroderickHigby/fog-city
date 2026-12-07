@@ -499,6 +499,7 @@ mod tests {
                 ("rt-composite", crate::rt_composite::shader_source()),
             ] {
                 assert!(!src.contains("fn iv_eval"), "{label}: iv_eval leaked when off");
+                assert!(!src.contains("iv_deck_sky"), "{label}: iv_deck_sky leaked when off");
                 assert!(!src.contains("fn pg_box_parallax"), "{label}: pg_box_parallax leaked when off");
                 assert!(!src.contains("fn ao_iv_micro_inside"), "{label}: ao_iv_micro_inside leaked when off");
                 assert!(!src.contains("fn rt_iv_eval"), "{label}: rt_iv_eval leaked when off");
@@ -544,6 +545,7 @@ mod tests {
                 for (label, src, expect_iv) in srcs {
                     validate(&format!("{name}/{label}"), &src);
                     assert_eq!(src.contains("fn iv_eval"), expect_iv, "{name}/{label}: iv_eval");
+                    assert_eq!(src.contains("iv_deck_sky"), expect_iv, "{name}/{label}: iv_deck_sky");
                     assert_eq!(src.contains("fn pg_box_parallax"), expect_iv, "{name}/{label}: pg_box_parallax");
                     assert!(!src.contains("// sf:INTERIOR_VOLUMES"), "{name}/{label}: unresolved marker");
                 }

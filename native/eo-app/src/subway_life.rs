@@ -2085,8 +2085,9 @@ fn build_concourse_and_agent_routes(
             }
         }
         wall_cands.sort_by(|a, b| a.4.total_cmp(&b.4));
-        // Pick 3–4 well-distributed wall-leaning spots spanning east unpaid, central paid, and west zones.
-        let target_leaners = 4usize;
+        // Pick 3 well-distributed wall-leaning spots spanning east unpaid, central paid, and west zones
+        // (pairing with 1 per platform on Muni & BART -> 5 total WallLean, keeping total roster <= 42).
+        let target_leaners = 3usize;
         if !wall_cands.is_empty() {
             let step = (wall_cands.len() / target_leaners).max(1);
             for idx in (0..wall_cands.len()).step_by(step) {
