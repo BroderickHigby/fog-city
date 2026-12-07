@@ -735,6 +735,14 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
 // sf:SUPERMARKET|INTERIOR_VOLUMES+
         // (`--supermarket`, `--interior-volumes`) interior practical: kind 4 or 11 (shadow-casting hero) whose `cos_outer < 0` carries its tube axis
         let interior_diffuser = (li.kind == 4u || li.kind == 11u) && li.cos_outer < 0.0;
+        if (SF_STATION_PATINA && interior_diffuser && li.pos.y < 1.5 && li.dir.y < -0.5) {
+            // Physically baffled downward recessed coves & vestibule downlights cast directional pools
+            // downward where fixtures actually sit instead of 109-degree omnidirectional room washes,
+            // preserving genuine dark pockets between structural ceiling beams while gently grazing relief walls.
+            let is_shaft_glow = li.cos_outer < -0.7;
+            let cone_dir = select(smoothstep(-0.02, 0.58, ca), smoothstep(-0.24, 0.44, ca), is_shaft_glow);
+            e = li.intensity * cone_dir * w2 / d2_eff * nl;
+        }
 // sf:end
 // sf:INTERIOR_PBR|INTERIOR_VOLUMES+
         if (interior_diffuser && e < 0.012) {
@@ -769,7 +777,8 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
 // sf:end
 // sf:INTERIOR_PBR|INTERIOR_VOLUMES+
         else if (interior_diffuser && int_pbr && e > 0.0) {
-            e = e * mix(1.0, ao, 0.68); // (`--interior-pbr`, `--interior-volumes`) cavities under shelves, benches and fare gates
+            let ao_coup = select(0.68, 0.88, SF_STATION_PATINA && li.pos.y < 1.5);
+            e = e * mix(1.0, ao, ao_coup); // (`--interior-pbr`, `--interior-volumes`) cavities under shelves, benches, stairs & damp recesses
         }
 // sf:end
 // sf:LEAF_SHADE+

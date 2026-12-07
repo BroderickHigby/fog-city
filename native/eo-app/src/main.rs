@@ -1377,6 +1377,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --subway             Underground Embarcadero Station blockout, stairwells, escalators & lift (opt-in; world switch)\n\
     --subway-art         With --subway: baked Blender station art & 4K CC0 materials (--no-station-textures: flat)\n\
     --interior-volumes   Multi-volume interior lighting, sealing, depth haze & local cubemap probes (auto with --subway/--supermarket/--interior-pbr; --no-interior-volumes: legacy)\n\
+    --station-patina     Lived-in station human wear, worn multi-walk stairs, damp reflective recesses & directional lighting (auto with --subway; --no-station-patina: clean/flat)\n\
     --uv0-maps           Auto-enable direct UV0 PBR maps whenever any F_UV0_MAPS hero asset is registered (on by default; --no-uv0-maps: off)\n\
     --world-decals       Generalized Y-banded world PBR weathering decals for stations, bridges & plazas (on by default; --no-world-decals: off)\n\
     --embarcadero        In --play / --connect: start on Market St outside Embarcadero Station (--spawn-subway; --spawn X,Z[,YAW])\n\

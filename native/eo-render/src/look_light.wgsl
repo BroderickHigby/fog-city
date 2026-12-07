@@ -1272,14 +1272,27 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     if (iv.seal_sky > 0.0) {
         iv_base = select(max(lk_luma(irr) * 0.18, 0.030 / max(look.key.w, 0.25)), iv.ambient_floor.w, iv.ambient_floor.w > 0.0);
         var iv_floor_col = mix(iv.ambient_floor.rgb * 0.90, iv.ambient_floor.rgb * 1.08, n.y * 0.5 + 0.5) * iv_base;
+        if (SF_STATION_PATINA && world.y < 1.8) {
+            // Strip flat room-filling ambient wash: keep unlit recesses in genuine cool-slate shadow
+            // while directional fixtures and real street openings sculpt the space.
+            iv_floor_col = iv_floor_col * vec3<f32>(0.88, 0.95, 1.08) * 0.52;
+        }
         if (iv_has_deck_sky) {
             // Landmark deck stairwell inside a sky-sealed station volume (Embarcadero street wells):
             // admit outdoor sky proportional to baked `access_sky` (`iv_deck_sky`, naturally dark at
-            // night and continuous across `ceil_y`) plus warm concourse indirect bounce at the covered
+            // night and continuous across `ceil_y`) plus concourse indirect bounce at the covered
             // concourse mouth & outer retaining walls (fading smoothly to 0 in the open sky throat).
-            let iv_portal_sky = irr * iv_deck_sky;
             let iv_conc_w = 1.0 - smoothstep(0.10, 0.42, iv_deck_sky);
-            iv_floor_col = iv_portal_sky + iv_floor_col * (10.5 * iv_conc_w);
+            if (SF_STATION_PATINA) {
+                // Cool SF skylight pouring down from the street throat vs restrained warm concourse
+                // floor-spill near the open mouth (no flat 10.5x ambient flood washing out stair shadows).
+                let iv_portal_sky = irr * iv_deck_sky * vec3<f32>(0.84, 0.95, 1.14);
+                let iv_conc_spill = mix(iv.ambient_floor.rgb * 0.85, iv.ambient_floor.rgb * 1.05, n.y * 0.5 + 0.5) * iv_base * vec3<f32>(1.10, 0.98, 0.84) * (3.6 * iv_conc_w);
+                iv_floor_col = iv_portal_sky + iv_conc_spill;
+            } else {
+                let iv_portal_sky = irr * iv_deck_sky;
+                iv_floor_col = iv_portal_sky + iv_floor_col * (10.5 * iv_conc_w);
+            }
         }
         irr = mix(irr, iv_floor_col, iv.seal_sky);
     }
@@ -1308,6 +1321,13 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     // term resolves folds below the probe spacing; the broad screen-space
     // visibility would darken that same lighting a second time.
     var ao = s.ao * ao_vis;
+// sf:INTERIOR_VOLUMES+
+    if (SF_STATION_PATINA && iv.weight > 0.05 && (iv.flags & IV_MICRO_AO) != 0u && world.y < 1.8) {
+        // Deepen ambient occlusion inside recessed stair crevices, wall-floor coves, and damp ground pockets
+        // while keeping smooth damp specular reflections alive below (`spec_occ`).
+        ao = s.ao * pow(clamp(ao_vis, 0.0, 1.0), 1.42);
+    }
+// sf:end
     if (SF_HOUSE && (measured_room || measured_front > 0.0 || measured_wall > 0.0)) {
         ao = mix(s.ao * select(mix(ao_vis, 1., measured_front), 1., measured_room), 1., measured_wall);
     }
@@ -1315,6 +1335,11 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     var ao_d = vec3<f32>(ao);
     if (SF_AO_ALBEDO && ao_run(2u) && !(SF_HOUSE && (measured_room || measured_front > 0.0 || measured_wall > 0.0))) {
         ao_d = s.ao * ao_multi_bounce_albedo(ao4.a, diffuse);
+// sf:INTERIOR_VOLUMES+
+        if (SF_STATION_PATINA && iv.weight > 0.05 && (iv.flags & IV_MICRO_AO) != 0u && world.y < 1.8) {
+            ao_d = min(ao_d, vec3<f32>(ao * 1.08));
+        }
+// sf:end
     }
     var indirect_d = irr * diffuse / LK_PI * (vec3<f32>(1.0) - fss) * ao_d;
 // sf:AAA_BUILDINGS+
@@ -1521,6 +1546,14 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         rad = mix(rad, local, room_enclosure * smoothstep(0.18, 0.75, rough));
     }
     var spec_occ = clamp(pow(nv + ao, exp2(-16.0 * rough - 1.0)) - 1.0 + ao, 0.0, 1.0);
+// sf:INTERIOR_VOLUMES+
+    if (SF_STATION_PATINA && iv.seal_sky > 0.05 && !glass && ng.y > 0.70 && rough <= 0.34 && world.y < 1.8) {
+        // Complement deeply occluded damp recessed ground & worn foot-polished marble with crisp
+        // real-time grazing reflections (SSR + RT reflections + parallax probes) off wet/burnished stone.
+        let damp_refl_keep = 1.0 - smoothstep(0.14, 0.34, rough);
+        spec_occ = mix(spec_occ, max(spec_occ, 0.62 + 0.38 * ao_vis), damp_refl_keep * 0.72);
+    }
+// sf:end
 // sf:UNIFIED_REFLECT+
     if (ur_outdoor && ur_cls == REFL_MIRROR) {
         spec_occ = mix(0.45, 1.0, spec_occ);

@@ -507,15 +507,29 @@ mod tests {
             }
         });
 
-        // 3. When enabled across medium, station, and full hyper+RT permutations, every shader validates.
+        // 3. When enabled across medium, station, patina, and full hyper+RT permutations, every shader validates.
         let cases = [
             ("medium+iv", ShaderFeatures { interior_volumes: true, ..ShaderFeatures::NONE }),
             ("station+iv", ShaderFeatures { interior_volumes: true, station: true, escalators: true, aaa_buildings: AAA_ALL, ..ShaderFeatures::ALL }),
+            (
+                "station+patina+cine+iv",
+                ShaderFeatures {
+                    interior_volumes: true,
+                    station: true,
+                    escalators: true,
+                    station_patina: true,
+                    cinematic_shaders: true,
+                    aaa_buildings: AAA_ALL,
+                    ..ShaderFeatures::ALL
+                },
+            ),
             (
                 "full-rt+market+station+iv",
                 ShaderFeatures {
                     interior_volumes: true,
                     station: true,
+                    station_patina: true,
+                    cinematic_shaders: true,
                     supermarket: true,
                     interior_pbr: true,
                     aaa_buildings: AAA_ALL,

@@ -968,9 +968,9 @@ pub fn build_embarcadero_decals(build: &StationBuild) -> Vec<Decal> {
         }
     }
 
-    // ============================================================== ESCALATOR COMB PLATES & CENTRAL STAIRS
+    // ============================================================== ESCALATOR COMB PLATES, STREET STAIR LANDINGS & CENTRAL STAIRS
     for r in &build.ramps {
-        if r.upper >= 0 || r.line.len() < 2 {
+        if r.line.len() < 2 {
             continue;
         }
         let p_top = r.line[0];
@@ -979,6 +979,33 @@ pub fn build_embarcadero_decals(build: &StationBuild) -> Vec<Decal> {
         let dz = p_bot[2] - p_top[2];
         let len = dx.hypot(dz).max(1e-6);
         let dir = [dx / len, dz / len];
+
+        if r.upper >= 0 {
+            // Tracked-in street dampness, shoe scuffs & human foot-traffic fan right at each
+            // Market St stairwell/escalator bottom mouth on the concourse (`B1`, `A1`, etc.).
+            if let Some(conc) = parsed.levels.get(&-1) {
+                if (p_bot[1] - conc.y).abs() <= 0.65 {
+                    let cx = p_bot[0] + dir[0] * 1.15;
+                    let cz = p_bot[2] + dir[1] * 1.15;
+                    let seed = det_seed(215, seq);
+                    seq = seq.wrapping_add(1);
+                    out.push(
+                        WorldDecal::new(
+                            [cx as f32, conc.y as f32, cz as f32],
+                            [dir[0] as f32, dir[1] as f32],
+                            [2.10, (r.width * 0.5 + 0.95) as f32],
+                            DK_STATION_SCUFF,
+                            seed,
+                        )
+                        .with_band(WORLD_DECAL_BAND_TIGHT)
+                        .with_alt(false)
+                        .with_intensity(0.82)
+                        .to_decal(),
+                    );
+                }
+            }
+            continue;
+        }
 
         if r.kind == "escalator" {
             // Dark rubber tracking right in front of top and bottom comb plates

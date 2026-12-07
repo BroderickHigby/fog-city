@@ -2427,15 +2427,21 @@ fn cc0_station_decals(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>,
         var w = clamp(smoothstep(0.24, 0.78, m) * u_env * v_env * y_env * w_int, 0.0, 1.0);
         var d_str = select(select(0.14, 0.28, alt), select(0.22, 0.44, alt), is_vault);
         var rt = select(select(0.38, 0.54, alt), select(0.58, 0.26, alt), is_vault);
+        if (SF_STATION_PATINA && is_floor) {
+            // Stronger 4K SurfaceImperfections scuff/scratch contrast: worn foot-polished low-roughness
+            // paths vs scuffed/grimy matte pockets & damp micro-recesses.
+            d_str = select(select(0.22, 0.36, alt), select(0.28, 0.48, alt), is_vault);
+            rt = select(select(0.24, 0.62, alt), select(0.18, 0.56, alt), is_vault);
+        }
         if (!is_floor) {
             let vf = select(1.0 - smoothstep(0.22, 0.48, world.y - (y_center - y_half * 0.35)), smoothstep(0.0, 0.14, v_wall) * (1.0 - smoothstep(0.65, 1.0, v_wall)), is_vault);
             w = clamp(m * vf * u_env * w_int, 0.0, 1.0);
-            d_str = select(0.26, 0.34, is_vault);
+            d_str = select(select(0.26, 0.34, is_vault), select(0.34, 0.42, is_vault), SF_STATION_PATINA);
             rt = select(0.78, select(0.42, 0.84, alt), is_vault);
         }
         dark = dark * (1.0 - d_str * w);
-        ao_mul = ao_mul * (1.0 - 0.55 * d_str * w);
-        let rw = w * 0.65;
+        ao_mul = ao_mul * (1.0 - select(0.55, 0.72, SF_STATION_PATINA) * d_str * w);
+        let rw = w * select(0.65, 0.82, SF_STATION_PATINA);
         if (rw > rough_w) { rough_tgt = rt; rough_w = rw; }
         hits = hits + 1u;
         if (hits >= 2u) { break; }

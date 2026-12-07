@@ -535,6 +535,9 @@ pub struct Switches {
     // multi-volume interior lighting, sealing, depth haze & local cubemap probes
     // (`--interior-volumes` / `--no-interior-volumes`; auto-enabled with `--subway`, `--supermarket`, or `--interior-pbr`).
     interior_volumes: Option<bool>,
+    // realistic station human wear, worn stairs, damp reflective recesses & directional non-flat lighting
+    // (`--station-patina` / `--no-station-patina`; auto-enabled with `--subway`).
+    station_patina: Option<bool>,
     subway_seen: bool,
     // analytical neon sign local lights & wet streaks (`--neon-lights`, `--no-neon-lights`; high and hyper).
     neon_lights: Option<bool>,
@@ -896,6 +899,10 @@ impl Switches {
             // or `--interior-pbr`; off by default on outdoor `medium`).
             "--interior-volumes" | "--no-interior-volumes" => {
                 self.interior_volumes = Some(flag == "--interior-volumes");
+                0
+            }
+            "--station-patina" | "--no-station-patina" => {
+                self.station_patina = Some(flag == "--station-patina");
                 0
             }
             "--subway" | "--no-subway" => {
@@ -1450,6 +1457,9 @@ impl Switches {
         // (`--interior-volumes` / `--no-interior-volumes`): auto-enabled when `--subway`, `--supermarket`,
         // or `--interior-pbr` is active unless explicitly overridden; default outdoor `medium` stays untouched.
         a.look.interior_volumes = self.interior_volumes.unwrap_or(self.subway_seen || a.supermarket || a.look.interior_pbr);
+        // (`--station-patina` / `--no-station-patina`): auto-enabled when `--subway` is active unless
+        // explicitly overridden; default outdoor `medium` stays untouched.
+        a.look.station_patina = self.station_patina.unwrap_or(self.subway_seen);
         a.structures = self.structures.unwrap_or(false).then(|| eo_structures::StructureOptions { tunnels: self.tunnels.unwrap_or(false) });
         // (`--npc-hero`, `--player-dna`, `--portrait-dof`) over whatever `--npc-life` set; no
         // tier sets them. The portrait focus needs a hero to focus on: nothing without one.
@@ -1509,6 +1519,7 @@ pub fn lighting_json(args: &Args) -> serde_json::Value {
     });
     if let Some(m) = v.as_object_mut() {
         m.insert("interior_volumes".into(), args.look.interior_volumes.into());
+        m.insert("station_patina".into(), args.look.station_patina.into());
         m.insert("taa".into(), args.look.sky.taa.into());
         m.insert("taa_polish".into(), args.look.sky.taa_polish.into());
         m.insert("render_scale".into(), args.look.sky.render_scale.into());
@@ -1859,6 +1870,15 @@ mod tests {
         let on = parse(&["--interior-volumes"]);
         assert!(on.look.interior_volumes);
         assert_eq!(lighting_json(&on)["interior_volumes"], true);
+        // `--station-patina` auto-enables only with `--subway`, stays off in outdoor tiers, and obeys `--no-station-patina`.
+        for line in [&[][..], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"]] {
+            assert!(!parse(line).look.station_patina, "outdoor tier must keep station_patina off: {line:?}");
+        }
+        assert!(parse(&["--subway"]).look.station_patina);
+        assert!(parse(&["--subway", "--subway-art"]).look.station_patina);
+        assert!(!parse(&["--subway", "--subway-art", "--no-station-patina"]).look.station_patina);
+        assert!(parse(&["--station-patina"]).look.station_patina);
+        assert_eq!(lighting_json(&parse(&["--station-patina"]))["station_patina"], true);
         let off = parse(&["--interior-volumes", "--no-interior-volumes"]);
         assert!(!off.look.interior_volumes);
         assert_eq!(lighting_json(&off)["interior_volumes"], false);

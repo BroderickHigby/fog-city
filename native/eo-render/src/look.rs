@@ -558,6 +558,10 @@ pub struct LookOptions {
     /// Off by default (compiled out in `ShaderFeatures::ALL`/`NONE` unless enabled alongside
     /// `station` or `supermarket + interior_pbr`).
     pub interior_volumes: bool,
+    /// Realistic station wear, scratches of time, worn multi-walk stairs, damp reflective recesses,
+    /// and directional non-flat real-world station lighting (`--station-patina` / `--no-station-patina`;
+    /// auto-enabled with `--subway`; off in outdoor `medium` so default city frames stay bit-identical).
+    pub station_patina: bool,
 }
 
 /// (`--interior-pbr`) An oriented ground-floor enclosure (the walkable market's):
@@ -855,6 +859,7 @@ impl Default for LookOptions {
             cinematic_shaders: false,
             rt_contact: false,
             interior_volumes: false,
+            station_patina: false,
         } // + rooms, agent pyramid test, probe deferral // water // sky
     }
 }
@@ -2010,6 +2015,10 @@ pub struct ShaderFeatures {
     /// `// sf:INTERIOR_VOLUMES+`, `// sf:INTERIOR_VOLUMES_ALL+`). Opt-in (`ALL` and `NONE` leave
     /// it false so existing shader-gate and outdoor `medium` tests remain bit-identical).
     pub interior_volumes: bool,
+    /// Lived-in station wear, multi-walk stairs, damp reflective recesses, deep recessed micro-AO,
+    /// and directional real-world lighting without flat room-filling ambient wash (`--station-patina`;
+    /// `SF_STATION_PATINA`, `// sf:STATION_PATINA+`). Opt-in (`ALL` and `NONE` leave it false).
+    pub station_patina: bool,
 }
 
 impl ShaderFeatures {
@@ -2068,6 +2077,7 @@ impl ShaderFeatures {
         car_rt: false,
         rt_contact: false,
         interior_volumes: false,
+        station_patina: false,
     };
     /// No opt-in feature compiled in (the default frame's pipelines: the
     /// features on by default, `phys_sky`, `ap_lut`, `far_facade`, `volumetric_clouds` and `weather_fx`, stay in).
@@ -2122,6 +2132,7 @@ impl ShaderFeatures {
         car_rt: false,
         rt_contact: false,
         interior_volumes: false,
+        station_patina: false,
     };
 
     /// The features the look's options ask for, with the world's (`structures`,
@@ -2231,6 +2242,7 @@ impl ShaderFeatures {
             car_rt: crate::agents::car_rt() && o.car_materials > 0,
             rt_contact: o.rt_contact,
             interior_volumes: o.interior_volumes,
+            station_patina: o.station_patina,
         }
     }
 
@@ -2368,6 +2380,7 @@ impl ShaderFeatures {
         l.cinematic_shaders &= self.cinematic_shaders;
         l.rt_contact &= self.rt_contact;
         l.interior_volumes &= self.interior_volumes_active();
+        l.station_patina &= self.station_patina;
         l
     }
 
@@ -2487,6 +2500,7 @@ impl ShaderFeatures {
                 ("SF_CINEMATIC_SHADERS", self.cinematic_shaders),
                 ("SF_NIGHT_LIGHT", self.night_light),
                 ("SF_INTERIOR_VOLUMES", self.interior_volumes_active()),
+                ("SF_STATION_PATINA", self.station_patina),
             ]
             .iter()
             .map(|(name, on)| format!("const {name}: bool = {on};\n"))
@@ -2689,6 +2703,8 @@ fn sf_select_full(
         "INTERIOR_VOLUMES" => f.interior_volumes_active() && iv_on,
         "INTERIOR_VOLUMES_AGENTS" => f.interior_volumes,
         "INTERIOR_VOLUMES_ALL" => f.interior_volumes_active(),
+        "STATION_PATINA" => f.station_patina && weather_fx_floor,
+        "STATION_PATINA_ALL" => f.station_patina,
         // (`--world-decals`, `--no-world-decals`) Class-specialized Y-banded world PBR weathering decals:
         // 100% stripped when `--no-world-decals` is active and out of `CITY_STREET`,
         // `draw-blend`, `draw-probe`, `draw-wire`, `hlod-draw`, `props`, and `agents`.

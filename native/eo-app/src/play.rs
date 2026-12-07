@@ -1312,6 +1312,9 @@ fn play_look_defaults_with(
     } else {
         a.look.sky.cam_bits = 0;
     }
+    // 10a. Authentic 35mm film shadow tone, optical halation, subtle vignetting & film grain
+    // (`--cinematic-shaders` / `--no-cinematic-shaders`; on in `--play` / `--play-look`, off on default `medium`).
+    a.look.cinematic_shaders = a.look.look.is_cinematic() && query("--cinematic-shaders", "--no-cinematic-shaders", None);
     // 10b. Pillar 5 camera & post-processing polish (on in --play / --play-look; every switch individually toggleable)
     a.look.sky.taa_polish = query("--taa-polish", "--no-taa-polish", None);
     a.look.sky.rcas = query("--rcas", "--no-rcas", None);
