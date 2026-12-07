@@ -1013,6 +1013,42 @@ impl LandmarkSet {
         band_m: f64,
         bay_tones: bool,
     ) -> Result<PlazaReport> {
+        self.add_plazas_impl(repo_root, building_at, footprints, level_at, paved_at, None, band_m, bay_tones, false)
+    }
+
+    /// Like [`add_plazas_with`], with exact 2D clipping against street/sidewalk
+    /// outer-edge segments (`clip_segments_for`), hard-paving exclusion
+    /// (`paved_hard_at`, excluding `Layer::Verge`), flush boundary elevation
+    /// welding to adjacent sidewalks, and vertical concrete perimeter skirts
+    /// where an exposed plaza edge sits above lower open ground.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_plazas_stitched(
+        &mut self,
+        repo_root: &std::path::Path,
+        building_at: &dyn Fn(f64, f64) -> bool,
+        footprints: &[Vec<[f64; 2]>],
+        level_at: &(dyn Fn(f64, f64) -> f64 + Sync),
+        paved_hard_at: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
+        clip_segments_for: &dyn Fn(f64, f64, f64, f64) -> Vec<([f64; 2], [f64; 2])>,
+        band_m: f64,
+        bay_tones: bool,
+    ) -> Result<PlazaReport> {
+        self.add_plazas_impl(repo_root, building_at, footprints, level_at, paved_hard_at, Some(clip_segments_for), band_m, bay_tones, true)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn add_plazas_impl(
+        &mut self,
+        repo_root: &std::path::Path,
+        building_at: &dyn Fn(f64, f64) -> bool,
+        footprints: &[Vec<[f64; 2]>],
+        level_at: &(dyn Fn(f64, f64) -> f64 + Sync),
+        paved_at: &(dyn Fn(f64, f64) -> Option<f64> + Sync),
+        clip_segments_for: Option<&dyn Fn(f64, f64, f64, f64) -> Vec<([f64; 2], [f64; 2])>>,
+        band_m: f64,
+        bay_tones: bool,
+        stitch: bool,
+    ) -> Result<PlazaReport> {
         let t0 = Instant::now();
         let js = LandmarksJs::get();
         let os = &js.open_space;
@@ -1036,7 +1072,22 @@ impl LandmarkSet {
             .collect();
         lap(&mut stage_ms[2]);
         let bay = os.plaza_unit.max(0.5) * os.plaza_bay_units.max(1.0);
-        let pieces = crate::plaza::pieces(&plan, bay, &fps);
+        let pad = crate::plaza::WELD_REACH_M + 0.5;
+        let plaza_clips: Vec<Vec<[f64; 4]>> = match clip_segments_for {
+            Some(f) => plan
+                .plazas
+                .iter()
+                .map(|p| {
+                    f(p.bounds.min_x - pad, p.bounds.min_z - pad, p.bounds.max_x + pad, p.bounds.max_z + pad)
+                        .into_iter()
+                        .filter(|(a, b)| (b[0] - a[0]).hypot(b[1] - a[1]) > 1e-6)
+                        .map(|(a, b)| [a[0], a[1], b[0], b[1]])
+                        .collect()
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+        let pieces = crate::plaza::pieces_with_segments(&plan, bay, &fps, &plaza_clips);
         lap(&mut stage_ms[3]);
         let hex = |s: &str| u32::from_str_radix(s.trim_start_matches('#'), 16).unwrap_or(0);
         let tone = |style: &str| crate::geometry::srgb_hex(hex(os.colors.get(&format!("plaza{}{}", &style[..1].to_uppercase(), &style[1..])).or(os.colors.get("path")).map(|s| s.as_str()).unwrap_or("#808080")));
@@ -1044,19 +1095,34 @@ impl LandmarkSet {
         // built on first use: most of the time), over a few threads, in order.
         let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 8);
         let chunk = pieces.len().div_ceil(threads).max(1);
+        let clips_ref = &plaza_clips;
         let lifted: Vec<Option<Vec<[f64; 3]>>> = std::thread::scope(|s| {
             let hs: Vec<_> = pieces
                 .chunks(chunk)
                 .map(|part| {
                     s.spawn(move || {
                         part.iter()
-                            .map(|(_, piece)| {
+                            .map(|(pi, piece)| {
                                 let m = crate::plaza::convex_centroid(piece);
                                 let level = level_at(m[0], m[1]);
                                 if paved_at(m[0], m[1]).is_some_and(|h| h - level <= band_m) {
                                     return None;
                                 }
-                                Some(piece.iter().map(|p| [p[0], level_at(p[0], p[1]), p[1]]).collect())
+                                let segs: &[[f64; 4]] = clips_ref.get(*pi).map(|v| v.as_slice()).unwrap_or(&[]);
+                                Some(
+                                    piece
+                                        .iter()
+                                        .map(|p| {
+                                            let base_y = level_at(p[0], p[1]);
+                                            let y = if stitch {
+                                                crate::plaza::weld_vertex_y(p[0], p[1], base_y, segs, paved_at)
+                                            } else {
+                                                base_y
+                                            };
+                                            [p[0], y, p[1]]
+                                        })
+                                        .collect(),
+                                )
                             })
                             .collect::<Vec<_>>()
                     })
@@ -1067,6 +1133,17 @@ impl LandmarkSet {
         let mut positions: Vec<[f64; 3]> = Vec::new();
         let mut colours: Vec<[f64; 3]> = Vec::new();
         let mut indices: Vec<u32> = Vec::new();
+        let mut skirts = MeshArrays::new("plaza-curb-skirt");
+        let skirt_col = crate::geometry::srgb_hex(js.shore.wall_srgb);
+        let facing = |m: &mut MeshArrays, q: [[f64; 3]; 4], want: [f64; 3], c: crate::geometry::Rgb| {
+            let (u, v) = ([q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]], [q[3][0] - q[0][0], q[3][1] - q[0][1], q[3][2] - q[0][2]]);
+            let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+            if n[0] * want[0] + n[1] * want[1] + n[2] * want[2] >= 0.0 {
+                m.quad(q[0], q[1], q[2], q[3], c);
+            } else {
+                m.quad(q[3], q[2], q[1], q[0], c);
+            }
+        };
         let (mut laid, mut covered) = (0usize, 0usize);
         for ((pi, piece), lifted) in pieces.iter().zip(lifted) {
             let Some(lifted) = lifted else {
@@ -1089,21 +1166,56 @@ impl LandmarkSet {
                 c = c.map(|v| lin((srgb(v) * jitter).min(1.0)));
             }
             let base = positions.len() as u32;
-            for p in lifted {
+            for &p in &lifted {
                 positions.push(p);
                 colours.push(c);
             }
             // A convex piece, wound either way: fan it facing up (the sign of
             // the whole ring's area, as a cut can leave its first three points in line).
-            let up = (0..piece.len()).map(|i| {
+            let signed_area = (0..piece.len()).map(|i| {
                 let (a, b) = (piece[i], piece[(i + 1) % piece.len()]);
                 a[0] * b[1] - b[0] * a[1]
-            }).sum::<f64>() < 0.0;
+            }).sum::<f64>();
+            let up = signed_area < 0.0;
             for k in 1..piece.len() as u32 - 1 {
                 if up {
                     indices.extend_from_slice(&[base, base + k, base + k + 1]);
                 } else {
                     indices.extend_from_slice(&[base, base + k + 1, base + k]);
+                }
+            }
+            if stitch {
+                let n_verts = piece.len();
+                for i in 0..n_verts {
+                    let j = (i + 1) % n_verts;
+                    let (a, b) = (piece[i], piece[j]);
+                    let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+                    let len = dx.hypot(dz);
+                    if len < 1e-4 {
+                        continue;
+                    }
+                    let out_n = if signed_area > 0.0 { [dz / len, -dx / len] } else { [-dz / len, dx / len] };
+                    let probe = [(a[0] + b[0]) * 0.5 + out_n[0] * 0.15, (a[1] + b[1]) * 0.5 + out_n[1] * 0.15];
+                    if building_at(probe[0], probe[1]) {
+                        continue;
+                    }
+                    let probe_paved = paved_at(probe[0], probe[1]);
+                    let probe_level = level_at(probe[0], probe[1]);
+                    if plan.region_at(probe[0], probe[1]) == Some(*pi) && !probe_paved.is_some_and(|h| h - probe_level <= band_m) {
+                        continue;
+                    }
+                    let (ya, yb) = (lifted[i][1], lifted[j][1]);
+                    let (bot_a, bot_b) = match probe_paved {
+                        Some(walk_y) if 0.5 * (ya + yb) > walk_y + 0.05 => (walk_y - 0.10, walk_y - 0.10),
+                        Some(_) => continue,
+                        None => (ya - crate::plaza::SKIRT_DROP_M, yb - crate::plaza::SKIRT_DROP_M),
+                    };
+                    facing(
+                        &mut skirts,
+                        [[a[0], bot_a, a[1]], [b[0], bot_b, b[1]], [b[0], yb, b[1]], [a[0], ya, a[1]]],
+                        [out_n[0], 0.0, out_n[1]],
+                        skirt_col,
+                    );
                 }
             }
             laid += 1;
@@ -1117,11 +1229,22 @@ impl LandmarkSet {
                 mesh.colors[3 * v..3 * v + 3].copy_from_slice(&[c[0] as f32, c[1] as f32, c[2] as f32]);
             }
         }
+        let skirt_mesh = skirts.freeze();
         lap(&mut stage_ms[4]);
-        let report = PlazaReport { plazas: plan.plazas.len(), skipped: plan.skipped.clone(), children: plan.children.len(), pieces: laid, covered_by_street: covered, triangles: mesh.triangles(), ms: t0.elapsed().as_secs_f64() * 1e3, stage_ms };
+        let report = PlazaReport { plazas: plan.plazas.len(), skipped: plan.skipped.clone(), children: plan.children.len(), pieces: laid, covered_by_street: covered, triangles: mesh.triangles() + skirt_mesh.triangles(), ms: t0.elapsed().as_secs_f64() * 1e3, stage_ms };
         if !mesh.is_empty() {
             // The JS lays it in the street surface's path layer (concrete); a matte paving here.
             self.structures.push(Structure { cast: false, footway: true, kit: None, name: "plaza-paving".into(), material: plain_material(0.9, 0.0, "sidewalk"), mesh });
+        }
+        if !skirt_mesh.is_empty() {
+            self.structures.push(Structure {
+                cast: true,
+                footway: false,
+                kit: None,
+                name: "plaza-curb-skirt".into(),
+                material: Material { surface: Some("concrete".into()), ..plain_material(0.92, 0.0, "facade-masonry") },
+                mesh: skirt_mesh,
+            });
         }
         Ok(report)
     }
@@ -1282,11 +1405,34 @@ impl LandmarkSet {
     /// Its forecourt is laid where `paved_at` (the street's paving) is None and
     /// `carpet_at` (the drawn ground) stands over the sea.
     pub fn add_ferry_building(&mut self, level_at: &dyn Fn(f64, f64) -> f64, paved_at: &dyn Fn(f64, f64) -> Option<f64>, carpet_at: &dyn Fn(f64, f64) -> f64) -> Option<crate::ferry_building::Report> {
+        self.add_ferry_building_impl(level_at, paved_at, None, carpet_at)
+    }
+
+    /// Like [`add_ferry_building`], clipping forecourt cells cleanly against
+    /// sidewalk outer-edge segments (`clip_segments_for`) and welding boundary
+    /// vertices flush to adjacent hard paving (`paved_hard_at`).
+    pub fn add_ferry_building_stitched(
+        &mut self,
+        level_at: &dyn Fn(f64, f64) -> f64,
+        paved_hard_at: &dyn Fn(f64, f64) -> Option<f64>,
+        clip_segments_for: &dyn Fn(f64, f64, f64, f64) -> Vec<([f64; 2], [f64; 2])>,
+        carpet_at: &dyn Fn(f64, f64) -> f64,
+    ) -> Option<crate::ferry_building::Report> {
+        self.add_ferry_building_impl(level_at, paved_hard_at, Some(clip_segments_for), carpet_at)
+    }
+
+    fn add_ferry_building_impl(
+        &mut self,
+        level_at: &dyn Fn(f64, f64) -> f64,
+        paved_at: &dyn Fn(f64, f64) -> Option<f64>,
+        clip_segments_for: Option<&dyn Fn(f64, f64, f64, f64) -> Vec<([f64; 2], [f64; 2])>>,
+        carpet_at: &dyn Fn(f64, f64) -> f64,
+    ) -> Option<crate::ferry_building::Report> {
         if !crate::features::ferry_building() {
             return None;
         }
         let t0 = Instant::now();
-        let b = crate::ferry_building::build_with(level_at, paved_at, carpet_at);
+        let b = crate::ferry_building::build_stitched(level_at, paved_at, clip_segments_for, carpet_at);
         let report = crate::ferry_building::Report { base_y: b.base_y, length_m: b.length_m, depth_m: b.depth_m, bays: b.bays, triangles: b.triangles, ms: 0.0 };
         for p in b.parts {
             // a part without a kit finish draws its vertex colour at its own roughness and metalness.
