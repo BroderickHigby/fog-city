@@ -538,6 +538,8 @@ pub struct Switches {
     // realistic station human wear, worn stairs, damp reflective recesses & directional non-flat lighting
     // (`--station-patina` / `--no-station-patina`; auto-enabled with `--subway`).
     station_patina: Option<bool>,
+    // (`--station-gi` / `--no-station-gi`; recursive multi-bounce SSGI inside underground stations, auto-enabled with `--station-patina`).
+    station_gi: Option<bool>,
     subway_seen: bool,
     // analytical neon sign local lights & wet streaks (`--neon-lights`, `--no-neon-lights`; high and hyper).
     neon_lights: Option<bool>,
@@ -903,6 +905,10 @@ impl Switches {
             }
             "--station-patina" | "--no-station-patina" => {
                 self.station_patina = Some(flag == "--station-patina");
+                0
+            }
+            "--station-gi" | "--no-station-gi" => {
+                self.station_gi = Some(flag == "--station-gi");
                 0
             }
             "--subway" | "--no-subway" => {
@@ -1460,6 +1466,9 @@ impl Switches {
         // (`--station-patina` / `--no-station-patina`): auto-enabled when `--subway` is active unless
         // explicitly overridden; default outdoor `medium` stays untouched.
         a.look.station_patina = self.station_patina.unwrap_or(self.subway_seen);
+        // (`--station-gi` / `--no-station-gi`): recursive temporal multi-bounce SSGI inside
+        // underground station interior volumes; auto-enabled with `--station-patina`, off outdoors.
+        a.look.station_gi = self.station_gi.unwrap_or(a.look.station_patina);
         a.structures = self.structures.unwrap_or(false).then(|| eo_structures::StructureOptions { tunnels: self.tunnels.unwrap_or(false) });
         // (`--npc-hero`, `--player-dna`, `--portrait-dof`) over whatever `--npc-life` set; no
         // tier sets them. The portrait focus needs a hero to focus on: nothing without one.
@@ -1520,6 +1529,7 @@ pub fn lighting_json(args: &Args) -> serde_json::Value {
     if let Some(m) = v.as_object_mut() {
         m.insert("interior_volumes".into(), args.look.interior_volumes.into());
         m.insert("station_patina".into(), args.look.station_patina.into());
+        m.insert("station_gi".into(), args.look.station_gi.into());
         m.insert("taa".into(), args.look.sky.taa.into());
         m.insert("taa_polish".into(), args.look.sky.taa_polish.into());
         m.insert("render_scale".into(), args.look.sky.render_scale.into());
@@ -1879,6 +1889,10 @@ mod tests {
         assert!(!parse(&["--subway", "--subway-art", "--no-station-patina"]).look.station_patina);
         assert!(parse(&["--station-patina"]).look.station_patina);
         assert_eq!(lighting_json(&parse(&["--station-patina"]))["station_patina"], true);
+        assert!(parse(&["--subway"]).look.station_gi);
+        assert!(!parse(&["--subway", "--no-station-gi"]).look.station_gi);
+        assert!(!parse(&[]).look.station_gi);
+        assert_eq!(lighting_json(&parse(&["--subway", "--no-station-gi"]))["station_gi"], false);
         let off = parse(&["--interior-volumes", "--no-interior-volumes"]);
         assert!(!off.look.interior_volumes);
         assert_eq!(lighting_json(&off)["interior_volumes"], false);

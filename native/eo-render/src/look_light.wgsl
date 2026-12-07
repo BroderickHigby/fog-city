@@ -1340,7 +1340,9 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         ao_d = s.ao * ao_multi_bounce_albedo(ao4.a, diffuse);
 // sf:INTERIOR_VOLUMES+
         if (SF_STATION_PATINA && iv.weight > 0.05 && (iv.flags & IV_MICRO_AO) != 0u && world.y < 1.8) {
-            ao_d = min(ao_d, vec3<f32>(ao * 1.08));
+            // Preserve Jimenez chromatic multi-bounce saturation in warm granite, bright marble,
+            // and golden tactile corners while keeping tight crevice occlusion crisp.
+            ao_d = mix(ao_d, min(ao_d, vec3<f32>(ao * 1.18)), 0.55);
         }
 // sf:end
     }

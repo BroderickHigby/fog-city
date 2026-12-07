@@ -5547,18 +5547,22 @@ def export_station_lights(out_path, layout_sha256):
             "exposure_target": 0.870550563,
         })
 
-    # 2) 5 Parallax-corrected reflection cubemap probe boxes
-    # (Concourse East, Concourse Center, Concourse West, Muni Atrium, BART Platform)
+    # 2) 5 Parallax-corrected reflection cubemap probe boxes (exact 5-probe station budget):
+    # - `concourse_east`: inside the 70.4 m North Carnelian corridor (`u=30.5..101, v=7.52..13.02`,
+    #   3.55 m dropped ceiling) so honed granite reflects gallery posters, piers & bright marble hall!
+    # - `concourse_west`: inside the 76.8 m South Carnelian corridor (`u=-87.7..-10.9, v=-13.98..-8.48`).
+    # - `concourse_center`: central paid white Vermont marble hall (`v=-8.48..+7.52`, full length).
+    # - `muni_atrium` & `bart_platform`: lower platform parallax cubemaps.
     bc = LEVEL_BOUNDS[-1]
     bm = LEVEL_BOUNDS[-2]
     bb = LEVEL_BOUNDS[-3]
     u_c0, u_c1 = bc["u0"], bc["u1"]
-    u_split_e = u_c0 + (u_c1 - u_c0) * 0.34
-    u_split_w = u_c0 + (u_c1 - u_c0) * 0.68
+    v_mid_p = 0.5 * (bc["v0"] + bc["v1"])
+    corr_ceil_y = bc["y"] + CORRIDOR_CEIL_H
     probe_defs = [
-        ("concourse_east",   -1, bc, u_c0,      u_split_e, bc["v0"], bc["v1"], -68.0, -2.0, bc["y"] + 1.95, bc["y"], bc["ceil"], 65.0),
-        ("concourse_center", -1, bc, u_split_e, u_split_w, bc["v0"], bc["v1"],  -4.0, -6.5, bc["y"] + 1.95, bc["y"], bc["ceil"], 60.0),
-        ("concourse_west",   -1, bc, u_split_w, u_c1,      bc["v0"], bc["v1"],  78.0, -2.0, bc["y"] + 1.95, bc["y"], bc["ceil"], 65.0),
+        ("concourse_east",   -1, bc,  30.5,  101.0, v_mid_p + 8.00, bc["v1"],        64.0,  10.4, bc["y"] + 1.65, bc["y"], corr_ceil_y, 55.0),
+        ("concourse_center", -1, bc, u_c0,   u_c1,  v_mid_p - 8.00, v_mid_p + 8.00,   0.0,  -0.5, bc["y"] + 1.95, bc["y"], bc["ceil"],  95.0),
+        ("concourse_west",   -1, bc, -87.7,  -10.9, bc["v0"],       v_mid_p - 8.00, -50.0, -11.2, bc["y"] + 1.65, bc["y"], corr_ceil_y, 55.0),
         ("muni_atrium",      -2, bm, bm["u0"],  bm["u1"],  bm["v0"], bm["v1"], -14.0, -0.8, bm["y"] + 2.10, bm["trackbed_y"], bc["ceil"], 95.0),
         ("bart_platform",    -3, bb, bb["u0"],  bb["u1"],  bb["v0"], bb["v1"],  -8.0, -0.8, bb["y"] + 2.00, bb["trackbed_y"], bb["ceil"], 95.0),
     ]

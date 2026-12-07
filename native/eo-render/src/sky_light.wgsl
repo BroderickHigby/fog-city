@@ -1459,7 +1459,14 @@ fn sky_surface_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f
     if (!lake && SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC)) {
         return sky_ssr_cine(world, n, v, rough); // (`--look cinematic`, stage L3)
     }
-    if (!sky_on(skyu.flags.x, SKY_SSR) || skyu.flags.z == 0u || look.ao_params.x < 0.5 || rough > 0.36 || frame.copy_step.z > 0.5) {
+// sf:INTERIOR_VOLUMES+
+    let iv_int_ssr = iv_ssr_interior && !lake;
+    let iv_fl_hi = SF_STATION_PATINA && iv_int_ssr && n.y > 0.70;
+    let ssr_rough_max = select(0.36, 0.44, iv_fl_hi);
+// sf:INTERIOR_VOLUMES-
+    let ssr_rough_max = 0.36;
+// sf:end
+    if (!sky_on(skyu.flags.x, SKY_SSR) || skyu.flags.z == 0u || look.ao_params.x < 0.5 || rough > ssr_rough_max || frame.copy_step.z > 0.5) {
         return vec4<f32>(0.0);
     }
     let r = reflect(-v, n);
@@ -1487,8 +1494,7 @@ fn sky_surface_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f
     let dims = vec2<i32>(textureDimensions(lk_ao_z));
     let range = length(world - skyu.eye.xyz);
 // sf:INTERIOR_VOLUMES+
-    let iv_int_ssr = iv_ssr_interior && !lake;
-    if (iv_int_ssr && range > 26.0) {
+    if (iv_int_ssr && range > select(26.0, 42.0, iv_fl_hi)) {
         return vec4<f32>(0.0);
     }
 // sf:end
@@ -1512,8 +1518,8 @@ fn sky_surface_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f
     var t_prev = 0.0;
     var hit = -1.0;
 // sf:INTERIOR_VOLUMES+
-    let ssr_steps = select(12, 8, iv_int_ssr);
-    let step_grow = select(1.7, 1.75, iv_int_ssr);
+    let ssr_steps = select(12, select(8, 12, iv_fl_hi), iv_int_ssr);
+    let step_grow = select(1.7, select(1.75, 1.55, iv_fl_hi), iv_int_ssr);
     for (var i = 0; i < ssr_steps; i = i + 1) {
 // sf:INTERIOR_VOLUMES-
     for (var i = 0; i < 12; i = i + 1) {
@@ -1552,7 +1558,7 @@ fn sky_surface_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f
     var lo = t_prev;
     var hi = hit;
 // sf:INTERIOR_VOLUMES+
-    let ssr_refine = select(6, 2, iv_int_ssr);
+    let ssr_refine = select(6, select(2, 4, iv_fl_hi), iv_int_ssr);
     for (var i = 0; i < ssr_refine; i = i + 1) {
 // sf:INTERIOR_VOLUMES-
     for (var i = 0; i < 6; i = i + 1) {
@@ -1582,20 +1588,36 @@ fn sky_surface_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f
         let blur = vec2<f32>(0.0, 1.8 / max(1.0, f32(dims.y)));
         c = c * 0.5 + 0.25 * (textureSampleLevel(sky_prev, lk_ao_samp, uv - blur, 0.0).rgb + textureSampleLevel(sky_prev, lk_ao_samp, uv + blur, 0.0).rgb);
     }
+// sf:INTERIOR_VOLUMES+
+    if (!lake && iv_fl_hi) {
+        // Soft vertical glossy lobe blur on honed station granite & marble floors so reflected
+        // gallery posters, piers, glass rails, and bright hall stretch naturally like real stone.
+        let lobe_y = clamp(rough * rough * 0.048, 0.0018, 0.022);
+        let b1 = vec2<f32>(0.0, lobe_y * 0.5);
+        let b2 = vec2<f32>(0.0, lobe_y);
+        c = c * 0.36
+            + (textureSampleLevel(sky_prev, lk_ao_samp, vec2<f32>(uv.x, clamp(uv.y - b1.y, 0.0, 1.0)), 0.0).rgb
+             + textureSampleLevel(sky_prev, lk_ao_samp, vec2<f32>(uv.x, clamp(uv.y + b1.y, 0.0, 1.0)), 0.0).rgb) * 0.22
+            + (textureSampleLevel(sky_prev, lk_ao_samp, vec2<f32>(uv.x, clamp(uv.y - b2.y, 0.0, 1.0)), 0.0).rgb
+             + textureSampleLevel(sky_prev, lk_ao_samp, vec2<f32>(uv.x, clamp(uv.y + b2.y, 0.0, 1.0)), 0.0).rgb) * 0.10;
+    }
+// sf:end
     // The JS ceiling on a hit's radiance (6 x the sky + 3, in exposure terms).
     let cap = 8.0 / max(look.key.w, 0.1);
     c = c * min(1.0, cap / max(lk_luma(c), 1e-4));
     let edge = smoothstep(0.0, 0.05, min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)));
 // sf:INTERIOR_VOLUMES&!UNIFIED_REFLECT+
-    let iv_df = select(select(1.0, 1.0 - smoothstep(16.0, 26.0, range), iv_int_ssr), 1.0 - smoothstep(14.0, 24.0, range), iv_vert);
-    let w = edge * (1.0 - smoothstep(0.1, 0.36, rough)) * (1.0 - smoothstep(0.3, 0.5, r.y)) * iv_df;
+    let iv_df = select(select(1.0, 1.0 - smoothstep(select(16.0, 24.0, iv_fl_hi), select(26.0, 42.0, iv_fl_hi), range), iv_int_ssr), 1.0 - smoothstep(14.0, 24.0, range), iv_vert);
+    let r_fade = 1.0 - smoothstep(select(0.1, 0.18, iv_fl_hi), select(0.36, 0.44, iv_fl_hi), rough);
+    let w = edge * r_fade * (1.0 - smoothstep(0.3, 0.5, r.y)) * iv_df;
 // sf:!INTERIOR_VOLUMES&!UNIFIED_REFLECT+
     let w = edge * (1.0 - smoothstep(0.1, 0.36, rough)) * (1.0 - smoothstep(0.3, 0.5, r.y));
 // sf:end
 // sf:UNIFIED_REFLECT+
     let ry_fade = 1.0 - smoothstep(select(0.3, 0.45, ur_vert), select(0.5, 0.65, ur_vert), r.y);
     let dist_fade = select(1.0, 1.0 - smoothstep(45.0, 95.0, range), ur_vert);
-    let w = edge * (1.0 - smoothstep(0.1, 0.36, rough)) * ry_fade * dist_fade;
+    let r_fade_u = 1.0 - smoothstep(select(0.1, 0.18, ssr_rough_max > 0.40), ssr_rough_max, rough);
+    let w = edge * r_fade_u * ry_fade * dist_fade;
 // sf:end
     return vec4<f32>(c, w * confidence);
 }

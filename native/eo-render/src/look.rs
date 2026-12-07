@@ -562,6 +562,10 @@ pub struct LookOptions {
     /// and directional non-flat real-world station lighting (`--station-patina` / `--no-station-patina`;
     /// auto-enabled with `--subway`; off in outdoor `medium` so default city frames stay bit-identical).
     pub station_patina: bool,
+    /// Recursive temporal visibility-bitmask multi-bounce SSGI inside underground station interior
+    /// volumes (`--station-gi` / `--no-station-gi`; auto-enabled with `--station-patina`; off
+    /// outdoors so default city frames stay bit-identical and 0.0 ms delta).
+    pub station_gi: bool,
 }
 
 /// (`--interior-pbr`) An oriented ground-floor enclosure (the walkable market's):
@@ -860,6 +864,7 @@ impl Default for LookOptions {
             rt_contact: false,
             interior_volumes: false,
             station_patina: false,
+            station_gi: false,
         } // + rooms, agent pyramid test, probe deferral // water // sky
     }
 }
@@ -3983,6 +3988,7 @@ pub fn ao_shader_source() -> String {
         s.push_str(&sf_select(&crate::interior_volumes::wgsl_all()));
     }
     s.push_str(&crate::props::signal_light_ao_wgsl()); // (`--signal-light`) the marked pixels' bound
+    let ao_gi_compiled = shader_features().screen_gi || shader_features().station_patina;
     if shader_features().sun_bounce {
         use eo_look::sun_bounce as sb;
         let f = |v: f64| format!("{v:.8}");
@@ -3996,14 +4002,14 @@ pub fn ao_shader_source() -> String {
         s.push_str(include_str!("surfaces_ao_sun.wgsl"));
     } else {
         s.push_str("\nfn ao_sun_bounce(world: vec3<f32>, n: vec3<f32>, rot: f32, jit: f32, near: bool) -> vec3<f32> {\n    return vec3<f32>(0.0);\n}\n");
-        if shader_features().screen_gi {
+        if ao_gi_compiled {
             s.push_str("var<private> sb_near_m: f32 = AO_RADIUS_M;\nvar<private> sb_samples: i32 = 0;\nconst SB_SAMPLES_WITH_HISTORY: i32 = 0;\n");
         }
     }
-    if shader_features().screen_gi {
-        // (`--screen-gi`) the gather (eo-look `screen_gi`'s constants).
+    if ao_gi_compiled {
+        // (`--screen-gi` / `--station-gi`) the gather (eo-look `screen_gi`'s constants).
         s.push_str(&gi_constants());
-        s.push_str(include_str!("surfaces_ao_gi.wgsl"));
+        s.push_str(&sf_select(include_str!("surfaces_ao_gi.wgsl")));
     }
     s
 }
@@ -4382,8 +4388,8 @@ impl LookGpu {
             compilation_options: Default::default(),
             cache: None,
         });
-        // (`--screen-gi`) the gather (the same module, its history bound at 6-8) and the filter.
-        let ao_gi = shader_features().screen_gi.then(|| {
+        // (`--screen-gi` / `--station-gi`) the gather (the same module, its history bound at 6-8) and the filter.
+        let ao_gi = (shader_features().screen_gi || shader_features().station_patina).then(|| {
             let mut entries = ao_entries.clone();
             entries.push(entry(6, cs, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }));
             entries.push(entry(7, cs, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: false }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }));
@@ -4938,8 +4944,13 @@ impl LookGpu {
             created = true;
         }
         let t = ao.as_mut().unwrap();
-        // (`--screen-gi`) the gather, its filter and the history's copies, in place of the 4 m search.
-        if let (Some(p), Some(g), true) = (self.ao_gi.as_ref(), t.gi.as_mut(), self.options.screen_gi) {
+        // (`--screen-gi` / `--station-gi`) the gather, its filter and the history's copies, in place of the 4 m search.
+        let run_gi = self.options.screen_gi
+            || (self.options.station_patina
+                && self.options.station_gi
+                && self.options.interior_volumes
+                && self.sky.underground_frame().below_street);
+        if let (Some(p), Some(g), true) = (self.ao_gi.as_ref(), t.gi.as_mut(), run_gi) {
             let ht = hdr.texture();
             if g.bind.as_ref().is_none_or(|(d, h, _)| d != dt || h != ht) {
                 crate::hitch::mark(crate::hitch::Mark::BindGroupCreated, 1);

@@ -4586,8 +4586,15 @@ fn shade(in: VOut) -> vec4<f32> {
                     let in_marble_hall = 1.0 - smoothstep(7.75, 8.25, st_v_ceil);
                     let pale_surf = smoothstep(0.38, 0.55, st_s.albedo.r);
                     let is_conc_ceil_white = in_marble_hall * pale_surf * smoothstep(-0.08, 0.52, -n.y);
-                    let base_k = mix(0.068, 0.210, is_conc_ceil_white);
-                    let floor_k = select(base_k, mix(0.095, 0.310, in_marble_hall), n.y > 0.72);
+                    // Preserve off-screen 3-bounce Cycles radiosity on lower outer corridor granite
+                    // walls (below posters, `y_rel < 2.45`, real `corridor.jpg` Y ~ 83) and outer
+                    // floor margins while keeping the `2.70..3.55 m` granite fascia beam deeply sculpted.
+                    let low_outer_wall = smoothstep(12.2, 13.0, st_v_ceil) * (1.0 - smoothstep(1.95, 2.55, st_dy_lvl)) * (1.0 - abs(n.y));
+                    let wall_k = mix(0.068, 0.128, low_outer_wall);
+                    let base_k = mix(wall_k, 0.210, is_conc_ceil_white);
+                    let corr_edge_b = smoothstep(11.3, 12.9, st_v_ceil) * 0.042 + (1.0 - smoothstep(8.15, 9.35, st_v_ceil)) * (1.0 - in_marble_hall) * 0.025;
+                    let gran_fl_k = 0.095 + corr_edge_b;
+                    let floor_k = select(base_k, mix(gran_fl_k, 0.375, in_marble_hall), n.y > 0.72);
                     let corr_tint = mix(vec3<f32>(1.02, 0.99, 0.96), vec3<f32>(0.95, 0.99, 1.04), in_marble_hall);
                     iv_baked_irr = in.color * corr_tint * (floor_k * LK_PI * contrast_k);
                 } else {

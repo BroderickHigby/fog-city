@@ -44,9 +44,24 @@ fn gi_luma(c: vec3<f32>) -> f32 {
 
 // A sample's radiance as a bounce: under the base pass's ceiling, and by day
 // at most a white diffuse surface's under the whole rig (eo-look `diffuse_cap`:
-// a glint is light sent one way, not to the point).
-fn gi_radiance(sp: vec2<i32>, dims: vec2<i32>) -> vec3<f32> {
-    var rad = min(textureLoad(ao_hdr_in, clamp(sp, vec2<i32>(0), dims - 1), 0).rgb, vec3<f32>(AO_RADIANCE_CAP));
+// a glint is light sent one way, not to the point). Inside a sky-sealed
+// interior volume (`iv_in`), use an exposure-relative Reinhard soft-knee on
+// peak RGB so vivid backlit posters, luminous marble floors, and warm stone
+// walls bounce accurate color bleed without HDR bare-lamp fireflies.
+fn gi_radiance(sp: vec2<i32>, dims: vec2<i32>, iv_in: bool) -> vec3<f32> {
+    let raw = max(textureLoad(ao_hdr_in, clamp(sp, vec2<i32>(0), dims - 1), 0).rgb, vec3<f32>(0.0));
+    if (iv_in) {
+        let iv_inv_exp = 1.0 / max(look.key.w, 0.25);
+        let r_pk = max(raw.r, max(raw.g, raw.b));
+        if (r_pk <= 1e-5) {
+            return vec3<f32>(0.0);
+        }
+        let iv_cap = 1.35 * iv_inv_exp;
+        let spike_damp = smoothstep(7.5 * iv_inv_exp, 2.8 * iv_inv_exp, r_pk);
+        let soft = iv_cap * (r_pk / (r_pk + iv_cap));
+        return raw * ((soft / r_pk) * mix(0.45, 1.0, spike_damp));
+    }
+    var rad = min(raw, vec3<f32>(AO_RADIANCE_CAP));
     let fill = gi_luma(look.hemi_sky.rgb) + gi_luma(look.hemi_ground.rgb) + gi_luma(look.ambient.rgb) + gi_luma(look.rim.rgb);
     let day = lk_smooth(-0.05, 0.05, look.sun.y);
     let cap = mix(AO_RADIANCE_CAP, GI_MAX_DIFFUSE_ALBEDO * (gi_luma(look.key.rgb) + fill) / LK_PI, day);
@@ -115,9 +130,11 @@ fn ao_gi_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let world = P + look.cam_pos.xyz;
     let vd = dot(P, fwd);
     textureStore(ao_zout, hp, vec4<f32>(vd));
-    // (`--no-underground-cull`, bit 5) inside an enclosed baked station: zero station
-    // pixels read `lk_ao` (only `lk_ao_z` is read by `sky_ssr`), so skip the GI gather.
-    if ((u32(look.ao_params.w + 0.5) & 32u) != 0u) {
+    // (`--no-underground-cull`, bit 5) inside an enclosed baked station on the legacy path
+    // (`--no-interior-volumes`): zero station pixels read `lk_ao` (only `lk_ao_z` is read
+    // by `sky_ssr`), so skip the GI gather. When `interior_volumes` is active
+    // (`look.lx[21].w > 0.5`), full recursive multi-bounce SSGI + micro-GTAO runs underground.
+    if ((u32(look.ao_params.w + 0.5) & 32u) != 0u && look.lx[21].w < 0.5) {
         textureStore(ao_out, hp, vec4<f32>(0.0, 0.0, 0.0, 1.0));
         return;
     }
@@ -142,14 +159,33 @@ fn ao_gi_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let right = normalize(cross(fwd, vec3<f32>(0.0, 1.0, 0.0)));
     let up = cross(right, fwd);
     let focal = 1.0 / look.ao_params.y;
-    let reach = min(GI_RADIUS_M * focal / max(vd, 0.1), GI_MAX_REACH_SHARE * f32(dims.y));
+    var gi_iv_in = false;
+    var gi_micro = false;
+    var gi_tan_bias = 0.03;
+    var gi_macro_reach = 0.0;
+    var gi_macro_vis = 0.0;
+    var gi_sun_seal = 0.0;
+// sf:INTERIOR_VOLUMES_ALL+
+    let gi_iv = iv_eval(world);
+    gi_iv_in = gi_iv.weight > 0.05;
+    gi_sun_seal = gi_iv.seal_sun;
+    let gi_micro_reach_m = select(10.0, 14.0, SF_STATION_PATINA && world.y < 1.8);
+    gi_micro = vd < gi_micro_reach_m && gi_iv_in && (gi_iv.flags & IV_MICRO_AO) != 0u;
+    if (gi_micro) {
+        gi_tan_bias = mix(0.004, 0.03, smoothstep(0.5, 8.0, vd));
+        gi_macro_reach = min(0.45 * focal / max(vd, 0.1), 42.0);
+    }
+// sf:end
+    let gi_radius_m = select(GI_RADIUS_M, 9.5, gi_iv_in);
+    let gi_thick_m = select(GI_THICKNESS_M, 0.38, gi_iv_in);
+    let reach = min(gi_radius_m * focal / max(vd, 0.1), GI_MAX_REACH_SHARE * f32(dims.y));
     var sun_b = vec3<f32>(0.0);
-    if (SF_SUN_BOUNCE) {
+    if (SF_SUN_BOUNCE && gi_sun_seal < 0.999) {
         let sn = fract(52.9829189 * fract(dot(vec2<f32>(hp) + look.post2.w * 5.588238, vec2<f32>(0.00583715, 0.06711056))));
         // the sun bounce leaves the gather's reach to it as it leaves the 4 m search its own
-        sb_near_m = GI_RADIUS_M;
+        sb_near_m = gi_radius_m;
         sb_samples = SB_SAMPLES_WITH_HISTORY; // (the history's mean takes the rest)
-        sun_b = ao_sun_bounce(world, N, sn * 2.0 * LK_PI, fract(sn * 11.7 + 0.61), reach >= 2.0);
+        sun_b = ao_sun_bounce(world, N, sn * 2.0 * LK_PI, fract(sn * 11.7 + 0.61), reach >= 2.0) * (1.0 - gi_sun_seal);
     }
     if (reach < 2.0) {
         gi_store(hp, vec4<f32>(sun_b, 1.0), world);
@@ -159,11 +195,12 @@ fn ao_gi_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let noise = fract(52.9829189 * fract(dot(vec2<f32>(hp) + fi * 5.588238, vec2<f32>(0.06711056, 0.00583715))));
     let jitter = fract(noise * 7.13 + 0.37);
     let fade_rnd = fract(noise * 3.61 + 0.73);
+    let gi_slices = select(i32(GI_SLICES), 2, gi_iv_in);
     var vis = 0.0;
     var bounce = vec3<f32>(0.0);
     var norm = 0.0;
-    for (var s = 0; s < i32(GI_SLICES); s = s + 1) {
-        let phi = (f32(s) + noise) * (LK_PI / f32(GI_SLICES));
+    for (var s = 0; s < gi_slices; s = s + 1) {
+        let phi = (f32(s) + noise) * (LK_PI / f32(gi_slices));
         let dir = vec2<f32>(cos(phi), sin(phi));
         let D = normalize(right * dir.x - up * dir.y);
         let ortho = D - V * dot(D, V);
@@ -183,6 +220,7 @@ fn ao_gi_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         let inv_total = 1.0 / total;
         var mask = 0u;
         var slice_b = vec3<f32>(0.0);
+        var slice_mvis = 0.0;
         for (var side = 0; side < 2; side = side + 1) {
             let sg = select(-1.0, 1.0, side == 1);
             for (var j = 0; j < i32(GI_STEPS); j = j + 1) {
@@ -199,16 +237,16 @@ fn ao_gi_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                     continue;
                 }
                 // coplanar detail (paint, a kerb lip seen edge-on) is not an occluder.
-                if (dot(delta, N) < 0.03) {
+                if (dot(delta, N) < gi_tan_bias) {
                     continue;
                 }
                 // the reach fades out (1 - d^2 / R^2 of the samples count, chosen per pixel and frame).
-                if (1.0 - (dist * dist) / (GI_RADIUS_M * GI_RADIUS_M) <= fade_rnd) {
+                if (1.0 - (dist * dist) / (gi_radius_m * gi_radius_m) <= fade_rnd) {
                     continue;
                 }
                 // the sample's front, and its back `thickness` further from the eye.
                 let sd = length(S.xyz);
-                let thick = max(GI_THICKNESS_M + GI_THICKNESS_PER_M * sd, GI_THICKNESS_SHARE * dist);
+                let thick = max(gi_thick_m + GI_THICKNESS_PER_M * sd, GI_THICKNESS_SHARE * dist);
                 let back = S.xyz * (1.0 + thick / max(sd, 1e-3)) - P;
                 let hf = sg * acos(clamp(dot(delta / dist, V), -1.0, 1.0));
                 let hb = sg * acos(clamp(dot(normalize(back), V), -1.0, 1.0));
@@ -217,13 +255,51 @@ fn ao_gi_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 let bits = gi_bits(gi_cum(clamp(hf, lim0, lim1), n, lo, inv_total), gi_cum(clamp(hb, lim0, lim1), n, lo, inv_total));
                 let fresh = bits & ~mask;
                 if (fresh != 0u) {
-                    slice_b = slice_b + (f32(countOneBits(fresh)) / f32(GI_SECTORS)) * gi_radiance(sp, dims);
+                    var s_rad = gi_radiance(sp, dims, gi_iv_in);
+                    if (SF_LANDMARK_ACCESS && deck_in_player(S.xyz + look.cam_pos.xyz)) {
+                        s_rad = vec3<f32>(0.0);
+                    }
+                    slice_b = slice_b + (f32(countOneBits(fresh)) / f32(GI_SECTORS)) * s_rad;
                     mask = mask | bits;
                 }
+            }
+            if (gi_micro && gi_macro_reach >= 2.0) {
+                var hm = n + sg * 0.5 * LK_PI;
+                let m_open = hm;
+                for (var mj = 0; mj < 4; mj = mj + 1) {
+                    let mt = (f32(mj) + jitter) / 4.0;
+                    let moff = dir * sg * (mt * mt * gi_macro_reach + 1.0);
+                    let msp = px + vec2<i32>(round(moff));
+                    let mS = ao_pos(msp, dims);
+                    if (mS.w <= 0.0) {
+                        continue;
+                    }
+                    let mdelta = mS.xyz - P;
+                    let mdist = length(mdelta);
+                    if (mdist < 1e-3 || dot(mdelta, N) < gi_tan_bias) {
+                        continue;
+                    }
+                    let mq = (mdist * mdist) / (0.45 * 0.45);
+                    let mfall = clamp(1.0 - mq, 0.0, 1.0);
+                    if (mfall <= 0.0) {
+                        continue;
+                    }
+                    let mcs = dot(mdelta / mdist, V);
+                    let mang = sg * acos(clamp(mcs, -1.0, 1.0));
+                    let mcand = mix(m_open, mang, mfall);
+                    let mtighter = select(mcand > hm, mcand < hm, side == 1);
+                    if (mtighter) {
+                        hm = clamp(mcand, n - 0.5 * LK_PI, n + 0.5 * LK_PI);
+                    }
+                }
+                slice_mvis = slice_mvis + ao_arc(hm, n);
             }
         }
         let slice_vis = 1.0 - f32(countOneBits(mask)) / f32(GI_SECTORS);
         vis = vis + plen * total * slice_vis;
+        if (gi_micro && gi_macro_reach >= 2.0) {
+            gi_macro_vis = gi_macro_vis + plen * slice_mvis;
+        }
         bounce = bounce + plen * total * slice_b;
         norm = norm + plen * total;
     }
@@ -231,12 +307,26 @@ fn ao_gi_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     // the orthogonal slice's (each plen x its arc, the geometry alone: no samples),
     // so the frames' mean is the two-slice weighted mean, not the slices' plain mean
     // (which overweighted the slices a grazing surface's normal barely projects into).
-    if (GI_SLICES == 1u && norm > 1e-4) {
+    if (gi_slices == 1 && norm > 1e-4) {
         norm = 0.5 * (norm + gi_slice_weight((noise + 0.5) * LK_PI, right, up, V, N));
     }
     if (norm > 1e-4) {
         vis = vis / norm;
+        if (gi_micro && gi_macro_reach >= 2.0) {
+            var mv = clamp(gi_macro_vis / norm, 0.0, 1.0);
+            var mw = 1.0 - smoothstep(4.0, 10.0, vd);
+            if (SF_STATION_PATINA && world.y < 1.8) {
+                mv = pow(mv, 1.38);
+                mw = 1.0 - smoothstep(5.5, 14.0, vd);
+            }
+            vis = min(vis, mix(1.0, mv, mw));
+        }
         bounce = bounce / norm;
+        if (gi_iv_in && SF_STATION_PATINA) {
+            // Compensate screen-space back-hemisphere truncation indoors while guaranteeing
+            // recursive multi-bounce convergence (`gain * max_occluded_share * max_albedo < 0.6`).
+            bounce = bounce * 1.35;
+        }
     } else {
         vis = 1.0;
     }
