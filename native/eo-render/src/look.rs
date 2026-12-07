@@ -550,6 +550,11 @@ pub struct LookOptions {
     /// occlusion target, and contact-true primary RT sun shadows (`ShaderFeatures::rt_contact`).
     /// Needs a traced scene (`--rt-shadows`, `--glass-rt`, `--rt-gi` or `--rt-reflect`).
     pub rt_contact: bool,
+    /// (`--photo-tonemap` / `--no-photo-tonemap`; off by default on `medium`, enabled in
+    /// `--play-look` / `--play`) Photographic filmic AgX S-curve, crisp non-crushing shadow toe,
+    /// hue-preserving highlight roll-off, and sky-suppressed ground-weighted overcast exposure
+    /// metering (`ShaderFeatures::photo_tonemap`, `SF_PHOTO_TONEMAP`). Off: previous output bit for bit.
+    pub photo_tonemap: bool,
 }
 
 /// (`--interior-pbr`) An oriented ground-floor enclosure (the walkable market's):
@@ -840,6 +845,7 @@ impl Default for LookOptions {
             air_lens: false,
             cinematic_shaders: false,
             rt_contact: false,
+            photo_tonemap: false,
         } // + rooms, agent pyramid test, probe deferral // water // sky
     }
 }
@@ -1962,6 +1968,9 @@ pub struct ShaderFeatures {
     /// Ray-traced contact grounding (`--rt-contact`; `// sf:RT_CONTACT+` in rt_shadow.wgsl, the
     /// near-field occlusion pass rt_contact.rs made only with it). Opt-in (`ALL` and `NONE` leave it false).
     pub rt_contact: bool,
+    /// Photographic filmic tone mapping and ground-weighted exposure metering (`--photo-tonemap`;
+    /// `SF_PHOTO_TONEMAP`). Opt-in (`ALL` and `NONE` leave it false; inert on `medium`).
+    pub photo_tonemap: bool,
 }
 
 impl ShaderFeatures {
@@ -2018,6 +2027,7 @@ impl ShaderFeatures {
         window_glass: false,
         car_rt: false,
         rt_contact: false,
+        photo_tonemap: false,
     };
     /// No opt-in feature compiled in (the default frame's pipelines: the
     /// features on by default, `phys_sky`, `ap_lut`, `far_facade`, `volumetric_clouds` and `weather_fx`, stay in).
@@ -2070,6 +2080,7 @@ impl ShaderFeatures {
         window_glass: false,
         car_rt: false,
         rt_contact: false,
+        photo_tonemap: false,
     };
 
     /// The features the look's options ask for, with the world's (`structures`,
@@ -2177,6 +2188,7 @@ impl ShaderFeatures {
             window_glass: crate::hybrid_rooms::window_glass_from_args(),
             car_rt: crate::agents::car_rt() && o.car_materials > 0,
             rt_contact: o.rt_contact,
+            photo_tonemap: o.photo_tonemap,
         }
     }
 
@@ -2305,6 +2317,7 @@ impl ShaderFeatures {
         l.air_lens &= self.air_lens;
         l.cinematic_shaders &= self.cinematic_shaders;
         l.rt_contact &= self.rt_contact;
+        l.photo_tonemap &= self.photo_tonemap;
         l
     }
 
@@ -2423,6 +2436,7 @@ impl ShaderFeatures {
                 ("SF_AIR_LENS", self.air_lens),
                 ("SF_CINEMATIC_SHADERS", self.cinematic_shaders),
                 ("SF_NIGHT_LIGHT", self.night_light),
+                ("SF_PHOTO_TONEMAP", self.photo_tonemap),
             ]
             .iter()
             .map(|(name, on)| format!("const {name}: bool = {on};\n"))
@@ -2616,6 +2630,7 @@ fn sf_select_with_mask(src: &str, weather_fx_floor: bool, aaa_buildings: bool, p
         "WINDOW_GLASS_ALL" => f.window_glass,
         // (`--rt-contact`) the contact-true primary RT sun shadow's refinements (rt_shadow.wgsl)
         "RT_CONTACT" => f.rt_contact,
+        "PHOTO_TONEMAP" => f.photo_tonemap,
         _ => false,
     };
     // `A|B`: either bit in (code two features share); `A&B`: both (code that joins them);
@@ -4867,6 +4882,14 @@ impl LookGpu {
         self.options = options;
     }
 
+    /// (`--photo-tonemap` / `--no-photo-tonemap`) Toggle photographic filmic tone mapping and
+    /// ground-weighted exposure metering (takes effect when `ShaderFeatures::photo_tonemap` is compiled in).
+    pub fn set_photo_tonemap(&mut self, device: &wgpu::Device, on: bool) {
+        let mut opts = self.options;
+        opts.photo_tonemap = on;
+        self.set_options(device, opts);
+    }
+
     /// the output size the post targets were made for (1920 x 1080 before the first frame).
     pub fn out_size(&self) -> (u32, u32) {
         self.post.lock().unwrap().as_ref().map(|t| t.size).unwrap_or((1920, 1080))
@@ -5539,7 +5562,8 @@ impl LookGpu {
                     let need = self.sky.meter_reading_frame();
                     self.meter.poll(&self.device, need);
                     *self.meter_prior.lock().unwrap() = t.exposure_target;
-                    self.meter.set_prior_v2(queue, t.exposure_target, self.sky.options().auto_exposure_v2);
+                    let photo_overcast = if self.options.photo_tonemap { t.weather.profile.overcast.clamp(0.0, 1.0) as f32 } else { 0.0 };
+                    self.meter.set_prior_photo(queue, t.exposure_target, self.sky.options().auto_exposure_v2, photo_overcast);
                     Some((self.meter.reading(need), self.display_shoulder()))
                 } else {
                     None

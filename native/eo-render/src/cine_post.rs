@@ -646,6 +646,32 @@ pub fn air_lens_terms(u: &mut CineUniform, sun_alt_deg: f64) {
     }
 }
 
+/// (`--photo-tonemap`) Photographic daytime dynamic-range headroom, overcast exposure lift,
+/// and shadow chroma preservation on the camera uniform (night and blue hour stay unchanged):
+/// - daytime `highlight_room_ev` (`cam3.y`) raised from 2.5 to 3.15 EV so sunlit clouds and
+///   concrete render crisp and luminous without clipping;
+/// - overcast exposure compensation (`cam1.z`) nudged +0.22 EV (paired with sky-suppressed
+///   ground metering in `cine_camera.wgsl`) so overcast turf sits naturally at ~0.07-0.12;
+/// - daytime `shadow_contrast` floor (`cam0.x`) raised from 0.70 to 0.78 and daytime shadow
+///   chroma floor (`cam5.z`) raised from 0.70 to 0.88 so dark crevices keep crisp depth and
+///   natural colour instead of milky grey.
+pub fn photo_tonemap_terms(u: &mut CineUniform, sun_alt_deg: f64, overcast: f64) {
+    let day = day_share(sun_alt_deg);
+    if day <= 0.0 {
+        return;
+    }
+    let room = u.cam3[1] as f64;
+    u.cam3[1] = (room + (3.15f64.max(room) - room) * day) as f32;
+    let ov = eo_look::math::smoothstep(0.35, 0.90, overcast.clamp(0.0, 1.0)) * day;
+    u.cam1[2] += (0.22 * ov) as f32;
+    let sc = u.cam0[0] as f64;
+    u.cam0[0] = (sc + (0.78f64.max(sc) - sc) * day) as f32;
+    if u.cam5[2] > 0.0 {
+        let sat = u.cam5[2] as f64;
+        u.cam5[2] = (sat + (0.88f64.max(sat) - sat) * day) as f32;
+    }
+}
+
 /// (`--lens-flare`) the most point sources the meter keeps a frame.
 pub const CAM_FLARE_SOURCES: u32 = 64;
 /// (`--lens-flare`) a cell's brightest 4 x 4 block counts as a source over this
@@ -2234,6 +2260,9 @@ impl CineGpu {
         if camera && crate::look::shader_features().air_lens {
             air_lens_terms(&mut u, sun_alt_deg);
         }
+        if camera && crate::look::shader_features().photo_tonemap {
+            photo_tonemap_terms(&mut u, sun_alt_deg, overcast);
+        }
         // (`--npc-hero`) the portrait focus in the bloom's spare words (look_cine_camera.wgsl `cam_coc`).
         if camera && crate::look::shader_features().portrait_dof {
             if let Some((focus_m, f_num)) = *self.portrait_dof.lock().unwrap() {
@@ -3236,5 +3265,62 @@ mod tests {
         assert!((inside_night.cam1[0] - base_night.cam1[0]).abs() < 1e-6, "night window lo unchanged");
         assert!((inside_night.cam1[1] - base_night.cam1[1]).abs() < 1e-6, "night window hi unchanged");
         assert!((inside_night.cam1[2] - base_night.cam1[2]).abs() < 1e-6, "night comp unchanged");
+    }
+
+    #[test]
+    fn photo_tonemap_defaults_off_validates_shaders_and_lifts_overcast_day() {
+        let def = crate::look::LookOptions::default();
+        assert!(!def.photo_tonemap, "photo_tonemap must default off on medium");
+        assert!(!crate::look::ShaderFeatures::ALL.photo_tonemap, "ALL leaves photo_tonemap off");
+        assert!(!crate::look::ShaderFeatures::NONE.photo_tonemap, "NONE leaves photo_tonemap off");
+        let on_opts = crate::look::LookOptions { photo_tonemap: true, ..def };
+        assert!(crate::look::ShaderFeatures::of(&on_opts, false, false, false).photo_tonemap);
+
+        let bits = CAM_BIT_TONE | CAM_BIT_PRINT | CAM_BIT_METER | CAM_BIT_HUE | CAM_BIT_SUNLIT | CAM_BIT_SHADE_BAL;
+        let base_day = CineUniform::with_camera_v2(52.0, bits, true, None, false);
+        let mut clear = base_day;
+        photo_tonemap_terms(&mut clear, 52.0, 0.0);
+        assert!(clear.cam3[1] >= 3.14, "daytime highlight headroom lifted: {}", clear.cam3[1]);
+        assert!((clear.cam1[2] - base_day.cam1[2]).abs() < 1e-6, "clear-sky compensation unchanged");
+        assert!(clear.cam0[0] >= 0.779, "daytime shadow_contrast floor lifted: {}", clear.cam0[0]);
+        assert!(clear.cam5[2] >= 0.879, "daytime shadow chroma preserved: {}", clear.cam5[2]);
+
+        let mut overcast = base_day;
+        photo_tonemap_terms(&mut overcast, 52.0, 1.0);
+        assert!(overcast.cam1[2] > base_day.cam1[2] + 0.18, "overcast compensation lifted: {} vs {}", overcast.cam1[2], base_day.cam1[2]);
+
+        let base_night = CineUniform::with_camera_v2(-20.0, bits, true, None, false);
+        let mut night = base_night;
+        photo_tonemap_terms(&mut night, -20.0, 1.0);
+        assert_eq!(bytemuck::bytes_of(&night), bytemuck::bytes_of(&base_night), "night unchanged");
+
+        let validate = |label: &str, src: &str| {
+            let m = naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+            naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
+                .validate(&m)
+                .unwrap_or_else(|e| panic!("{label} validate: {e:?}"));
+        };
+        for photo_tonemap in [false, true] {
+            for hue in [false, true] {
+                let mut f = crate::look::ShaderFeatures::NONE;
+                f.cinematic = true;
+                f.camera = true;
+                f.camera_bits = if hue { bits } else { bits & !CAM_BIT_HUE };
+                f.auto_exposure_v2 = true;
+                f.photo_tonemap = photo_tonemap;
+                crate::look::with_shader_features(f, || {
+                    validate("cine_camera.wgsl (photo_tonemap)", &camera_compute_source());
+                    validate("look_cine.wgsl (photo_tonemap)", &shader_source());
+                    let post_src = format!(
+                        "{}\n{}\n{}\n{}",
+                        crate::look::look_common_source(),
+                        crate::look::DISPLAY_SHADER,
+                        crate::look::camera_wgsl(),
+                        include_str!("look_post.wgsl")
+                    );
+                    validate("look_post.wgsl (photo_tonemap)", &post_src);
+                });
+            }
+        }
     }
 }

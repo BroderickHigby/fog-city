@@ -135,7 +135,16 @@ fn cam_build(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id
             // (2 + metres, the sky 65504: a quarter of it is past 16000 m).
             let am = 0.25 * (t0.a + t1.a + t2.a + t3.a);
             let sky = am > 16000.0;
-            atomicAdd(&wg_hist[hb], u32(cam_meter_weight(uv) * 64.0 + 0.5));
+            var mw = cam_meter_weight(uv);
+            if (SF_PHOTO_TONEMAP) {
+                // Ground-aware center-lower metering: suppress bright sky (especially overcast)
+                // so overcast ground and foliage expose naturally without clipping cloud texture.
+                let ov = clamp(look.wx.x, 0.0, 1.0);
+                let sky_w = mix(0.45, 0.12, ov);
+                let ground_w = 1.0 + 0.35 * smoothstep(0.35, 0.80, uv.y) * (1.0 - 0.35 * smoothstep(0.22, 0.50, abs(uv.x - 0.5)));
+                mw = mw * select(ground_w, sky_w, sky);
+            }
+            atomicAdd(&wg_hist[hb], u32(mw * 64.0 + 0.5));
             if (SF_CAM_WB && !sky && am >= 2.0) {
                 // a surface lit near middle grey at the last frame's exposure, not a strong colour.
                 let cs = max(c * 0.25, vec3<f32>(0.0));
@@ -478,7 +487,10 @@ fn cam_adapt(@builtin(local_invocation_index) li: u32) {
                 let sw = f32(atomicLoad(&cam_hist[CAM_SUNLIT_SLOT + 1u]));
                 if (tot > 32.0 * CAM_SUNLIT_W && sw > 0.5) {
                     let mean_sun = log2(0.18) + CAM_SUNLIT_EV.x + f32(atomicLoad(&cam_hist[CAM_SUNLIT_SLOT + 2u])) / (sw * CAM_SUNLIT_EV_SCALE);
-                    let hold = smoothstep(CAM_SUNLIT_SHARE.x, CAM_SUNLIT_SHARE.y, sw / tot) * clamp(cine.cam8.z, 0.0, 1.0);
+                    var hold = smoothstep(CAM_SUNLIT_SHARE.x, CAM_SUNLIT_SHARE.y, sw / tot) * clamp(cine.cam8.z, 0.0, 1.0);
+                    if (SF_PHOTO_TONEMAP) {
+                        hold = hold * (1.0 - smoothstep(0.25, 0.85, clamp(look.wx.x, 0.0, 1.0)));
+                    }
                     raw = mix(raw, min(raw, log2(0.18) + cine.cam1.z - mean_sun), hold);
                 }
             }

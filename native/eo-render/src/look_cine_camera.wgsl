@@ -144,6 +144,38 @@ fn cam_hue_tone(x0: vec3<f32>) -> vec3<f32> {
     return cam_gamut(d);
 }
 
+/// (`--photo-tonemap`, `SF_PHOTO_TONEMAP`) Photographic filmic log-EV shaper pivoted at
+/// middle grey (0 EV): adds crisp midtone separation and a clean non-crushing shadow toe
+/// for dark crevices and root pockets while preserving smooth AgX highlight roll-off.
+/// Strictly monotonic across the full EV range (minimum derivative > 0.80).
+fn cam_photo_filmic_ev(ev: f32) -> f32 {
+    let t = ev * 0.65;
+    let mid_s = 0.16 * (t * inverseSqrt(1.0 + t * t));
+    let toe_band = smoothstep(-5.2, -3.4, ev) * (1.0 - smoothstep(-2.2, -0.8, ev));
+    return ev + mid_s - 0.22 * toe_band;
+}
+
+/// (`--photo-tonemap`, `SF_PHOTO_TONEMAP`) Hue-preserving photographic AgX display transform:
+/// shapes exposed luminance with `cam_photo_filmic_ev`, passes through `cam_agx` for smooth
+/// shoulder roll-off, restores natural midtone Oklab chroma (+7%) without shifting hue,
+/// rolls bright highlights smoothly to white over +1.6..+4.5 EV, and applies soft gamut mapping.
+fn cam_photo_hue_tone(x0: vec3<f32>) -> vec3<f32> {
+    let x = max(x0, vec3<f32>(0.0));
+    let y = dot(x, CAM_LW);
+    if (!(y > 1e-10)) {
+        return vec3<f32>(0.0);
+    }
+    let ev = log2(y / 0.18);
+    let y_shaped = 0.18 * exp2(cam_photo_filmic_ev(ev));
+    let yd = dot(cam_agx(vec3<f32>(y_shaped)), CAM_LW);
+    var d = x * (yd / y);
+    let lab = cam_oklab(d);
+    let mid_c = 1.0 + 0.07 * smoothstep(0.10, 0.28, lab.x) * (1.0 - smoothstep(0.68, 0.90, lab.x));
+    let hi_k = 1.0 - smoothstep(1.6, 4.5, ev);
+    d = cam_oklab_inv(vec3<f32>(lab.x, lab.yz * (mid_c * hi_k)));
+    return cam_gamut(d);
+}
+
 /// The local exposure's gain at a pixel of log2 luminance `lx` (exposed by the
 /// hour's exposure, the grid's units). The base luminance round it (the
 /// bilateral grid sliced at its own luminance, blended with the wider blur of
@@ -646,9 +678,19 @@ fn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {
     // (`--camera-hue`) the curve on the luminance, the colour the scene's; else per channel.
     var d: vec3<f32>;
     if (SF_CAM_HUE) {
-        d = to_srgb(cam_hue_tone(x));
+        if (SF_PHOTO_TONEMAP) {
+            d = to_srgb(cam_photo_hue_tone(x));
+        } else {
+            d = to_srgb(cam_hue_tone(x));
+        }
     } else {
-        d = to_srgb(cam_agx(x));
+        if (SF_PHOTO_TONEMAP) {
+            let yx = dot(max(x, vec3<f32>(0.0)), CAM_LW);
+            let scale = select(1.0, 0.18 * exp2(cam_photo_filmic_ev(log2(max(yx, 1e-10) / 0.18))) / max(yx, 1e-10), yx > 1e-10);
+            d = to_srgb(cam_agx(x * scale));
+        } else {
+            d = to_srgb(cam_agx(x));
+        }
     }
     // the hour's grade (cine_post.rs bakes the camera's keys when the model is on).
     d = textureSampleLevel(cine_lut, cine_samp, d * cine.grade.y + vec3<f32>(cine.grade.z), 0.0).rgb;
