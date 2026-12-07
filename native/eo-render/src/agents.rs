@@ -507,6 +507,7 @@ fn agents_city_source() -> String {
     ag_f.park_upper_wear = false;
     ag_f.park_turf_fibres = false;
     ag_f.park_aaa = false;
+    ag_f.uv0_maps = false;
     ag_f.supermarket = false;
     ag_f.interior_pbr = false;
     ag_f.escalators = false;
@@ -542,13 +543,14 @@ fn agents_city_source() -> String {
     ag_f.auto_exposure_v2 = false;
     ag_f.photo_mode = false;
     ag_f.wire_light = false;
-    let metal_ir_guard = (f.car_finish || f.car_signals || f.garage_lights) && f.tunnels;
-    let ambient = if f.car_finish && (f.car_signals || f.garage_lights) && f.tunnels {
+    let heavy_extra = f.tunnels || f.interior_volumes;
+    let metal_ir_guard = (f.car_finish || f.car_signals || f.garage_lights) && heavy_extra;
+    let ambient = if f.car_finish && (f.car_signals || f.garage_lights) && heavy_extra {
         crate::ambient::ShaderLevels::Plane
     } else {
         crate::ambient::ShaderLevels::Full
     };
-    let shadows = if (f.car_signals || f.garage_lights) && f.tunnels {
+    let shadows = if (f.car_signals || f.garage_lights) && heavy_extra {
         crate::look::ShadowLevels::Near
     } else {
         crate::look::ShadowLevels::Full
@@ -3264,6 +3266,8 @@ mod tests {
         assert!(sb_src.contains("const LK_SHADOW_SOFT: bool = false;") && sb_src.contains("const SF_OCCLUDER_LIGHT: bool = false;"), "car_signals + tunnels must trigger the Metal IR guard in agents_city_source");
         let sb_no_tunnels = with_shader_features(ShaderFeatures { tunnels: false, ..sb }, super::agents_city_source);
         assert!(sb_no_tunnels.contains("const LK_SHADOW_SOFT: bool = true;") && sb_no_tunnels.contains("const SF_OCCLUDER_LIGHT: bool = true;"), "car_signals without tunnels keeps soft shadows and occluder light");
+        let sb_iv_no_tunnels = with_shader_features(ShaderFeatures { tunnels: false, interior_volumes: true, ..sb }, super::agents_city_source);
+        assert!(sb_iv_no_tunnels.contains("const LK_SHADOW_SOFT: bool = false;") && sb_iv_no_tunnels.contains("const SF_OCCLUDER_LIGHT: bool = false;") && sb_iv_no_tunnels.contains("const SF_INTERIOR_VOLUMES: bool = true;"), "car_signals + interior_volumes without tunnels must trigger the Metal IR guard while keeping SF_INTERIOR_VOLUMES");
 
         let validate = |label: &str, src: &str| {
             let module = wgpu::naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
