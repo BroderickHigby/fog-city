@@ -957,6 +957,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--no-ground-light" => a.look.sky.ground_light = false,
             "--cloud-fringe" => a.look.sky.cloud_fringe = true,
             "--no-cloud-fringe" => a.look.sky.cloud_fringe = false,
+            "--photo-tonemap" => a.look.photo_tonemap = true,
+            "--no-photo-tonemap" => a.look.photo_tonemap = false,
             // canonical group 3: volumetric clouds (`--volumetric-clouds` / `--no-volumetric-clouds`)
             "--volumetric-clouds" | "--no-volumetric-clouds" => {
                 let on = s == "--volumetric-clouds";

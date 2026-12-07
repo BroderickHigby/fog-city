@@ -786,6 +786,8 @@ impl Flags {
                 "--no-ground-light" => args.look.sky.ground_light = false,
                 "--cloud-fringe" => args.look.sky.cloud_fringe = true,
                 "--no-cloud-fringe" => args.look.sky.cloud_fringe = false,
+                "--photo-tonemap" => args.look.photo_tonemap = true,
+                "--no-photo-tonemap" => args.look.photo_tonemap = false,
                 "--lawn-mix" | "--no-lawn-mix" => {}
                 "--lawn-kinds" | "--no-lawn-kinds" => {}
                 "--lawn-photoreal" | "--no-lawn-photoreal" => {}
@@ -916,6 +918,7 @@ pub(crate) fn live_look(start: &eo_render::look::LookOptions, wanted: &eo_render
     let dof = start.sky.dof && wanted.sky.dof;
     let motion_blur = start.sky.motion_blur && wanted.sky.motion_blur;
     let bloom_karis = start.sky.bloom_karis && wanted.sky.bloom_karis;
+    let photo_tonemap = start.photo_tonemap && wanted.photo_tonemap;
     let render_scale = if start.sky.render_scale < 0.999 || start.sky.taa_polish {
         wanted.sky.render_scale.clamp(0.5, 1.0)
     } else {
@@ -936,6 +939,7 @@ pub(crate) fn live_look(start: &eo_render::look::LookOptions, wanted: &eo_render
     out.sky.dof = dof;
     out.sky.motion_blur = motion_blur;
     out.sky.bloom_karis = bloom_karis;
+    out.photo_tonemap = photo_tonemap;
     out.sky.render_scale = render_scale;
     out
 }

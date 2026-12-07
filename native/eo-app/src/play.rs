@@ -666,6 +666,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-ground-light" => a.look.sky.ground_light = false,
             "--cloud-fringe" => a.look.sky.cloud_fringe = true,
             "--no-cloud-fringe" => a.look.sky.cloud_fringe = false,
+            "--photo-tonemap" => a.look.photo_tonemap = true,
+            "--no-photo-tonemap" => a.look.photo_tonemap = false,
             "--weather" => {
                 let v = val()?;
                 a.look.sky.weather = match v.as_str() {
@@ -1193,6 +1195,7 @@ fn play_look_defaults_with(
     a.look.sky.deck_sun = query("--deck-sun", "--no-deck-sun", None);
     a.look.sky.ground_light = query("--ground-light", "--no-ground-light", None);
     a.look.sky.cloud_fringe = query("--cloud-fringe", "--no-cloud-fringe", None);
+    a.look.photo_tonemap = query("--photo-tonemap", "--no-photo-tonemap", None);
     a.look.sky.god_rays = query("--god-rays", "--no-god-rays", None);
     a.look.sky.marine_fog = query("--marine-fog", "--no-marine-fog", None);
     // 4. Light track (`--soft-shadows`, `--screen-gi`)
