@@ -383,6 +383,7 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--grade-retune" | "--no-grade-retune" => a.look.grade_retune = s == "--grade-retune",
             "--stable-car-shadows" | "--no-stable-car-shadows" => a.look.stable_car_shadows = s == "--stable-car-shadows",
             "--bridge-detail" | "--no-bridge-detail" => {} // read by `crate::bridge_detail`
+            "--traced-windows" | "--no-traced-windows" => {} // read by eo-render `rt_reflect::traced_windows_from_args`
             "--no-vsync" => a.vsync = false,
             "--out" => a.out_dir = Some(val()?.into()),
             "--cache" => a.cache_dir = Some(val()?.into()),
