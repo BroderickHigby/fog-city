@@ -2932,4 +2932,17 @@ mod tests {
         assert!(!on(&["--no-stable-car-shadows"]));
         assert!(on(&["--no-stable-car-shadows", "--stable-car-shadows"]));
     }
+
+    /// Online launches take the path tracer's switch (quality::Switches): off by default,
+    /// `--path-trace` asks for it, a later `--no-path-trace` turns it off again.
+    #[test]
+    fn path_trace_switch_online() {
+        let on = |flags: &[&str]| {
+            let raw: Vec<String> = ["--connect", "local"].iter().chain(flags).map(|s| s.to_string()).collect();
+            parse(&raw).expect("the online arguments parse").0.look.lighting.path_trace
+        };
+        assert!(!on(&[]));
+        assert!(on(&["--path-trace"]));
+        assert!(!on(&["--path-trace", "--no-path-trace"]));
+    }
 }
