@@ -5079,7 +5079,7 @@ def export_station_lights(out_path, layout_sha256):
     # Restrained physically-grounded shadow bounce floors (no flat room-filling ambient wash):
     # warm-neutral concourse bounce vs cool subterranean slate shadows on Muni & BART platforms.
     vol_specs = [
-        (-1, "embarcadero_concourse", [0.72, 0.66, 0.60], 0.018, [0.16, 0.20, 0.27], 0.0022),
+        (-1, "embarcadero_concourse", [0.84, 0.76, 0.68], 0.022, [0.16, 0.20, 0.27], 0.0020),
         (-2, "embarcadero_muni",      [0.52, 0.62, 0.80], 0.012, [0.10, 0.15, 0.23], 0.0032),
         (-3, "embarcadero_bart",      [0.48, 0.60, 0.80], 0.010, [0.08, 0.13, 0.22], 0.0036),
     ]
@@ -5145,33 +5145,45 @@ def export_station_lights(out_path, layout_sha256):
         })
 
     # 3) Curated real-time directional practicals ONLY where real physical luminaires exist,
-    # with authentic San Francisco warm-vs-cool color temperature contrast and shadow rhythm:
-    # - Concourse (-1): warm architectural 3200-3500K recessed coffers & vestibule pools
-    #   contrasting against cool ~6500K SF daylight pouring down Market St street stairwells.
+    # with authentic San Francisco warm-vs-cool color temperature contrast matched to `corridor.jpg`:
+    # - Concourse (-1) central marble hall (`vf = 0.30, 0.50, 0.70`): bright crisp cool-white 4700K
+    #   recessed coffer bays illuminating the luminous white Vermont marble floor (`R/B ~ 0.97`).
+    # - Concourse (-1) outer Carnelian granite corridors (`vf = 0.10, 0.90`): continuous warm 3400K
+    #   backlit egg-crate ceiling bays grazing the rose-brown Carnelian granite walls & floor (`R/B ~ 1.4+`).
     # - Muni (-2) & BART (-3): crisp cool 4800-5400K recessed linear transit coves & baffles
     #   contrasting against warm 3000-3200K elevator cab/atrium & booth glow.
     # Flag top 8 hero practicals with `"shadow": true` for cached atlas shadow tiles!
     hero_targets = [
         ("hero_conc_east_fare",  -1, -84.0, -1.0),
         ("hero_conc_west_fare",  -1,  96.0, -1.0),
-        ("hero_conc_atrium",     -1,  -4.0, -5.5),
+        ("hero_conc_corridor",   -1,  -6.0,  9.5),
         ("hero_muni_atrium",     -2, -12.0,  0.0),
         ("hero_muni_mid",        -2,  36.0,  0.0),
         ("hero_bart_central",    -3,   4.0,  0.0),
         ("hero_bart_mid",        -3, -42.0,  0.0),
     ]
     curated = []
-    for idx_a, ((lv_l, is_conc_l, s_l, vf_l, uu_l, p_l, u_l, v_l, ceil_l, fy_l, e_scale_l), _obb, half_len_v, _is_corr) in enumerate(accepted_luminaires):
+    for idx_a, ((lv_l, is_conc_l, s_l, vf_l, uu_l, p_l, u_l, v_l, ceil_l, fy_l, e_scale_l), _obb, half_len_v, is_corr_l) in enumerate(accepted_luminaires):
         if is_conc_l:
-            keep = (s_l % 2 == 0 and abs(vf_l - 0.50) < 0.25) or (s_l % 4 == 0 and abs(vf_l - 0.50) >= 0.25)
-            candela = 760.0 if abs(vf_l - 0.50) < 0.25 else 540.0
-            rng = 8.4 if abs(vf_l - 0.50) < 0.25 else 7.4
-            col = unit_luma((1.00, 0.89, 0.72) if abs(vf_l - 0.50) < 0.25 else (1.00, 0.84, 0.65))
+            if is_corr_l:
+                keep = True
+                candela = 740.0
+                rng = 12.6
+                col = unit_luma((1.00, 0.93, 0.82))
+                eff_half_len = max(half_len_v, 1.65)
+            else:
+                is_center = abs(vf_l - 0.50) < 0.12
+                keep = (s_l % 2 == 0) if is_center else (s_l % 2 == 1)
+                candela = 1480.0 if is_center else 1240.0
+                rng = 12.8
+                col = unit_luma((0.88, 0.96, 1.00))
+                eff_half_len = half_len_v
         else:
             keep = (s_l % 2 == 0 and abs(vf_l - 0.50) < 0.08) or (s_l % 4 == 2 and abs(vf_l - 0.50) >= 0.08)
             candela = (650.0 if lv_l == -2 else 600.0) if abs(vf_l - 0.50) < 0.08 else (440.0 if lv_l == -2 else 410.0)
             rng = 7.8 if abs(vf_l - 0.50) < 0.08 else 7.2
             col = unit_luma((0.84, 0.94, 1.00) if lv_l == -2 else (0.80, 0.92, 1.00))
+            eff_half_len = half_len_v
         if not keep:
             continue
         b = LEVEL_BOUNDS[lv_l]
@@ -5183,7 +5195,7 @@ def export_station_lights(out_path, layout_sha256):
             "pos": [round(p_l[0], 3), round(fy_l - 0.04, 3), round(p_l[1], 3)],
             "dir": [0.0, -1.0, 0.0],
             "tube_kind": "tube_x",
-            "half_len_m": round(half_len_v, 2),
+            "half_len_m": round(eff_half_len, 2),
             "range_m": rng,
             "color_rgb": col,
             "candela": candela,
