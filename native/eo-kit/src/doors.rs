@@ -32,7 +32,7 @@ pub struct FrontDoor {
     /// (w = 0), from which the recess runs back to the leaf.
     pub recess_s0: f64,
     pub recess_s1: f64,
-    /// The steps up to the leaf (`stoop-step` boxes on the entry edge).
+    /// The steps up to the leaf (`stoop-step` boxes on the entry edge in front of its frame).
     pub steps: Vec<Part>,
 }
 
@@ -62,6 +62,9 @@ impl FrontDoor {
     }
 }
 
+/// How far beyond the door frame's span a step still counts as the door's (m).
+const STEP_REACH_M: f64 = 0.3;
+
 /// The building's front door: the first aperture whose leaf hangs on a hinge,
 /// or None (a party wall, a shopfront, a door drawn as a static frame).
 pub fn front_door(plan: &Plan) -> Option<FrontDoor> {
@@ -76,6 +79,13 @@ pub fn front_door(plan: &Plan) -> Option<FrontDoor> {
     let frames: Vec<&Part> = plan.parts.iter().filter(|p| p.kind == "door-frame" && p.edge == first.edge && p.s1 > s0 - 0.5 && p.s0 < s1 + 0.5 && p.y1 > y0 && p.y0 < y1).collect();
     let recess_s0 = frames.iter().map(|p| p.s0).fold(s0 - 0.08, f64::min);
     let recess_s1 = frames.iter().map(|p| p.s1).fold(s1 + 0.08, f64::max);
-    let steps = plan.parts.iter().chain(&plan.stoop_parts).filter(|p| p.kind == "stoop-step" && p.edge == first.edge).cloned().collect();
+    // the steps in front of this door's frame: another entrance on the same wall keeps its own stoop
+    let steps = plan
+        .parts
+        .iter()
+        .chain(&plan.stoop_parts)
+        .filter(|p| p.kind == "stoop-step" && p.edge == first.edge && p.s1 > recess_s0 - STEP_REACH_M && p.s0 < recess_s1 + STEP_REACH_M)
+        .cloned()
+        .collect();
     (s1 - s0 > 0.4 && y1 - y0 > 1.5).then(|| FrontDoor { aperture, edge: first.edge, basis: first.basis, s0, s1, y0, y1, w0, w1, hinge_s, hinge_w, recess_s0, recess_s1, steps })
 }
