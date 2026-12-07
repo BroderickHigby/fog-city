@@ -7,7 +7,9 @@
 //! again with the structures' joins (`StructureWorld::street_joins`) and the
 //! structures solved again on it, its census and what the joins did.
 //!
-//! `cargo run --release -p eo-structures --example census [-- --tunnels] [--meshes] [--joins]`
+//! With `--joins --digest`, one hash of the joined streets and structures.
+//!
+//! `cargo run --release -p eo-structures --example census [-- --tunnels] [--meshes] [--joins [--digest]]`
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -55,6 +57,9 @@ fn main() -> anyhow::Result<()> {
             }
         }
         eprintln!("loaded in {loaded:.1} s, first structures {built:.2} s, joined build (all passes) {secs:.2} s");
+        if std::env::args().any(|a| a == "--digest") {
+            digest(j.streets.as_ref().unwrap_or(&streets), w2);
+        }
         return Ok(());
     }
     println!("eo-structures census (ground scale {}, tunnels {})", eo_data::groundscale::scale(), if tunnels { "on" } else { "off" });
@@ -99,6 +104,66 @@ fn main() -> anyhow::Result<()> {
     }
     eprintln!("loaded in {loaded:.1} s, structures built in {built:.2} s");
     Ok(())
+}
+
+/// (`--digest`, with `--joins`) One hash of what the joined build made, to
+/// compare two builds that must agree: the street landings, every chain's
+/// line and profile, and every street tile's mesh (built on every core).
+fn digest(streets: &StreetWorld, w: &StructureWorld) {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let f = |h: &mut DefaultHasher, v: f64| v.to_bits().hash(h);
+    let mut h = DefaultHasher::new();
+    for (p, r) in &streets.o.landings {
+        f(&mut h, p[0]);
+        f(&mut h, p[1]);
+        format!("{r:?}").hash(&mut h);
+    }
+    let landings = h.finish();
+    let mut h = DefaultHasher::new();
+    for c in w.chains() {
+        c.id.hash(&mut h);
+        c.is_built().hash(&mut h);
+        for v in c.points.iter().flatten().chain(&c.stations).chain(&c.heights).chain(&c.bents) {
+            f(&mut h, *v);
+        }
+    }
+    let chains = h.finish();
+    let keys = streets.tile_keys();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let mut rows: Vec<((i32, i32), u64, usize)> = std::thread::scope(|s| {
+        let hs: Vec<_> = (0..threads)
+            .map(|_| {
+                s.spawn(|| {
+                    let mut out = vec![];
+                    loop {
+                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(&k) = keys.get(i) else { break };
+                        let m = streets.cached_mesh(k);
+                        let mut h = DefaultHasher::new();
+                        for v in m.positions.iter().chain(&m.normals).flatten().chain(&m.kerb) {
+                            v.to_bits().hash(&mut h);
+                        }
+                        m.colors.hash(&mut h);
+                        m.indices.hash(&mut h);
+                        m.layers.hash(&mut h);
+                        for sv in &m.semantics {
+                            format!("{sv:?}").hash(&mut h);
+                        }
+                        out.push((k, h.finish(), m.indices.len() / 3));
+                    }
+                    out
+                })
+            })
+            .collect();
+        hs.into_iter().flat_map(|t| t.join().unwrap()).collect()
+    });
+    rows.sort();
+    let mut h = DefaultHasher::new();
+    rows.hash(&mut h);
+    let tris: usize = rows.iter().map(|r| r.2).sum();
+    println!();
+    println!("digest: landings {} {landings:016x}, chains {} {chains:016x}, street tiles {} ({tris} triangles) {:016x}", streets.o.landings.len(), w.chains().len(), rows.len(), h.finish());
 }
 
 /// The merge survey (stage A4's finding, stage A5's check): every pair of

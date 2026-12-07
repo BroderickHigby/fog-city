@@ -156,6 +156,39 @@ It is not evidence about how a frame looks.
 - Vehicles are hand-built in Blender. Never use a text- or image-to-3D
   generator for a vehicle body, not even as a shape guide.
 
+## Materials and 4K textures
+
+Building walls, bridges (Golden Gate Bridge, Bay Bridge, and any future
+bridges), landmarks, parks/open-space structures, and streets must use at least
+**4K (4096x4096)** scanned PBR textures (albedo, tangent normal, and
+roughness/AO/height) via the shared CC0 material pipeline (`eo_assets::cc0`,
+`eo_render::cc0`). `--no-cc0-4k` / `--cc0-res 2048` restores 2048 px for A/B
+timing and visual comparisons.
+
+Whenever adding or editing any building, bridge, park/plaza feature, landmark,
+or street, **reuse and tag into existing shared materials first**:
+
+- **Buildings and architectural parts** (Blender GLBs, `eo-kit`,
+  `eo-landmarks::Structure`): tag with an existing kit material name from
+  `native/eo-assets/data/kit-material-specs.json` (`<kit-name>`,
+  `<kit-name>@rrggbb`, or `Structure::kit = Some("<kit-name>*<scale>~<contrast>")`),
+  so `eo_render::cc0::kit_class()` routes the surface through the shared 4K
+  BC7/BC5 CC0 pipeline automatically.
+- **Streets, sidewalks, plazas, park paths, and bridge decks**: reuse
+  `materials.street()` (`Structure::footway = true`,
+  `StructureClass::DeckSurface`, or `eo-street` surface classes).
+- **Bridges, landmarks, and custom structures** (`eo-landmarks`,
+  `eo-structures`): assign a standard `surface` kind (`painted-steel`,
+  `concrete`, `seawall`, `precast`) or a standard material tag suffix
+  (`:steel`, `:concrete`, `:stone`, `:granite`, `:brick`, `:stucco`, `:wood`,
+  `:plaza`, `:sand`, `:planting`, `:park`, `:asphalt`) so
+  `eo_render::cc0::structure_class_for()` automatically binds the matching
+  shared 4K CC0 PBR set.
+- **New CC0 sets**: only introduce a new material set when no existing shared
+  material fits. Any new set must be fetched at 4K (or higher) under `CC0-1.0`
+  through `native/tools/fetch-cc0.mjs` / `native/tools/fetch_cc0.py` with its
+  provenance and digests recorded in `native/assets/cc0-manifest.json`.
+
 ## California street standards
 
 Every street, sidewalk, kerb, curb ramp, marking, crossing, signal, sign,
@@ -177,6 +210,34 @@ Standard Plans, SF local standards) or the surveyed real street.
   `deviation()`, which refuses anything not approved by the owner.
 - Changing a table entry needs a primary source (document, edition,
   section or page, URL).
+
+### Real-world open references for 1:1 streets and sidewalks
+
+Never build or edit streets, sidewalks, curbs, curb cuts/driveways, plaza
+transitions, junctions, or paving/material layouts blindly from guesswork.
+Every street and sidewalk change MUST be grounded in **real-world
+open/public references** before designing or editing geometry or materials,
+aiming for 1:1 physical accuracy:
+
+- **Approved real-world reference sources:**
+  - Municipal, state, and international engineering standards and standard
+    plans (Caltrans Highway Design Manual and Standard Plans, CA MUTCD, SF
+    Public Works Standard Plans and Better Streets Plan, HALS historic
+    surveys, and bundled international rulebooks such as Tokyo, Amsterdam,
+    and UN Vienna).
+  - Open GIS, LiDAR, and municipal survey datasets (OpenStreetMap
+    `surface`/`kerb`/`lanes`/`width` tags, DataSF PCI and street surveys,
+    USGS/Copernicus DEM).
+  - Open and public-domain photography (e.g., Wikimedia Commons and
+    municipal/archive photos) used strictly as visual reference only.
+- **Strictly prohibited sources and commits:** never use Google Maps,
+  Google Earth, Street View or their imagery as a data source, and never
+  commit third-party screenshots, video frames, or photographs.
+- **Reference-grounded verification:** every visible street or sidewalk
+  change requires matched before/after captures inspected explicitly against
+  real-world reference traits (zero floating slabs, zero geometry overlaps,
+  accurate curb-cut profiles, proportions, and materials) alongside the
+  automated verification matrix checks.
 
 Details: [Docs/CALIFORNIA-STREET-STANDARDS.md](Docs/CALIFORNIA-STREET-STANDARDS.md).
 

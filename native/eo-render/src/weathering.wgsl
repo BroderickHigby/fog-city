@@ -155,18 +155,30 @@ fn wx_walk(s: ptr<function, Surface>, world: vec3<f32>, rel: vec3<f32>, cls: u32
         (*s).albedo = (*s).albedo * (1.0 - WX_KERB_BAND_DARK * kb);
     }
     if (cls == SC_FOOTWAY || cls == SC_RAMP) {
-        // Blotchy stains: a warped noise thresholded inside the activity field, filtered to its mean.
+        // Blotchy stains: under `--streetscape-look`, replace hard-thresholded camouflage spots
+        // with soft, subtle broom-finish concrete weathering; keep legacy threshold when off.
         let q = world.xz;
         let warp = vec2<f32>(st_noise(q / 2.3 + 1.3), st_noise(q / 2.3 + 8.7)) - 0.5;
         let b = st_noise(q / WX_STAIN_M + warp * 1.7);
-        let blot = smoothstep(0.56, 0.72, b);
+        var blot = smoothstep(0.56, 0.72, b);
+// sf:STREETSCAPE_LOOK+
+        if (SF_STREETSCAPE_LOOK) {
+            blot = smoothstep(0.22, 0.92, b) * 0.24;
+        }
+// sf:end
         let busy = 0.25 + 0.75 * act;
         let st = mix(0.1, blot, wx_keep(WX_STAIN_M, fw)) * busy * (1.0 - 0.7 * clean);
         (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), WX_STAIN_TINT, st);
         (*s).rough = (*s).rough * (1.0 - 0.18 * st);
         // A broad mottle of soiling that reads past the stains' reach (worn, dirtier patches).
         let mot = st_noise(q / 4.7 + 2.9) * 0.6 + st_noise(q / 1.9 + 6.1) * 0.4;
-        (*s).albedo = (*s).albedo * (1.0 - 0.2 * smoothstep(0.35, 0.8, mot) * busy);
+        var mot_w = 0.20;
+// sf:STREETSCAPE_LOOK+
+        if (SF_STREETSCAPE_LOOK) {
+            mot_w = 0.08;
+        }
+// sf:end
+        (*s).albedo = (*s).albedo * (1.0 - mot_w * smoothstep(0.35, 0.8, mot) * busy);
         // Trodden gum.
         // gum lies in clusters (where people stood), thin between them.
         let clus = 0.2 + 0.8 * smoothstep(0.3, 0.75, st_noise(q / 1.7 + 3.3));
@@ -178,6 +190,11 @@ fn wx_walk(s: ptr<function, Surface>, world: vec3<f32>, rel: vec3<f32>, cls: u32
             let g2 = wx_gum(q * 1.37 + vec2<f32>(5.1, 2.3), fw * 1.37, dens * 0.6);
             gum = select(gum, g2, g2.x > gum.x);
         }
+// sf:STREETSCAPE_LOOK+
+        if (SF_STREETSCAPE_LOOK) {
+            gum.x = gum.x * 0.22;
+        }
+// sf:end
         (*s).albedo = mix((*s).albedo, vec3<f32>(mix(WX_GUM_ALBEDO, WX_GUM_ALBEDO_OLD, gum.y)), gum.x);
         (*s).rough = mix((*s).rough, WX_GUM_ROUGH, gum.x);
     }

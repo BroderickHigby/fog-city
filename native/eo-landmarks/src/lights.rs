@@ -24,7 +24,220 @@
 use crate::LandmarkLight;
 use crate::data::LandmarksJs;
 use crate::geometry::GroundGrid;
-use std::f64::consts::PI;
+use std::f64::consts::{FRAC_PI_2, PI};
+use std::sync::{Mutex, OnceLock};
+
+/// Pure-data, renderer-agnostic description of an architectural interior or
+/// covered landmark volume (canopy, open arcade, double-deck lower roadway,
+/// glasshouse gallery, pavilion overhang).
+///
+/// Plan coordinates use an orthonormal local frame rooted at `origin` (`[x, z]`,
+/// world metres), spanning `[0, width]` along unit `axis_u` and `[0, depth]`
+/// along unit `axis_v`, and `[floor_y, ceil_y]` vertically.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InteriorVolumeSpec {
+    /// Stable identifier (e.g. `"ggb_toll_plaza"`, `"bay_bridge_lower_deck_crest"`,
+    /// `"ferry_building_arcade_west_south"`, `"conservatory_palm_dome"`).
+    pub id: String,
+    /// World-space `[x, z]` corner at local `(u = 0, v = 0)`, metres.
+    pub origin: [f64; 2],
+    /// Unit world XZ vector along `width` (`u`).
+    pub axis_u: [f64; 2],
+    /// Unit world XZ vector along `depth` (`v`).
+    pub axis_v: [f64; 2],
+    /// Extent along `axis_u`, metres.
+    pub width: f64,
+    /// Extent along `axis_v`, metres.
+    pub depth: f64,
+    /// Interior floor and ceiling world Y bounds, metres.
+    pub floor_y: f64,
+    pub ceil_y: f64,
+    /// Soft portal/boundary fade margin, metres.
+    pub portal_fade_m: f32,
+    /// Fraction of direct sunlight blocked (`0.0` = sunlit glasshouse, `1.0` = opaque roof).
+    pub seal_sun: f32,
+    /// Fraction of outdoor sky IBL blocked (`0.35` = whitewashed glass filter, `0.85..1.0` = solid roof).
+    pub seal_sky: f32,
+    /// Linear indirect bounce tint and base irradiance floor for the enclosed volume.
+    pub ambient_bounce_rgb: [f32; 3],
+    pub ambient_irrad: f32,
+    /// Exponential interior distance haze tint (linear RGB) and density (per metre; `0.0` = off).
+    pub depth_haze_rgb: [f32; 3],
+    pub depth_haze_density: f32,
+    /// Enable interior micro-crevice GTAO inside this volume.
+    pub micro_ao: bool,
+    /// World-space parallax reflection box bounds `[x, y, z]` and local probe capture center.
+    pub probe_box_min: [f64; 3],
+    pub probe_box_max: [f64; 3],
+    pub probe_pos: [f64; 3],
+    /// Target interior camera exposure scale (`0.0` = keep outdoor auto-exposure).
+    pub exposure_target: f32,
+}
+
+impl InteriorVolumeSpec {
+    /// World-space conservative AABB `(min, max)` of the oriented plan box `[0..width] x [0..depth]`.
+    pub fn aabb(&self) -> ([f64; 3], [f64; 3]) {
+        let mut mn = [f64::INFINITY, self.floor_y, f64::INFINITY];
+        let mut mx = [f64::NEG_INFINITY, self.ceil_y, f64::NEG_INFINITY];
+        for (su, sv) in [(0.0, 0.0), (self.width, 0.0), (self.width, self.depth), (0.0, self.depth)] {
+            let x = self.origin[0] + self.axis_u[0] * su + self.axis_v[0] * sv;
+            let z = self.origin[1] + self.axis_u[1] * su + self.axis_v[1] * sv;
+            mn[0] = mn[0].min(x);
+            mn[2] = mn[2].min(z);
+            mx[0] = mx[0].max(x);
+            mx[2] = mx[2].max(z);
+        }
+        (mn, mx)
+    }
+
+    /// Whether a world point `[x, y, z]` lies inside this oriented interior volume.
+    pub fn contains_world(&self, p: [f64; 3]) -> bool {
+        if p[1] < self.floor_y || p[1] > self.ceil_y {
+            return false;
+        }
+        let dx = p[0] - self.origin[0];
+        let dz = p[2] - self.origin[1];
+        let u = dx * self.axis_u[0] + dz * self.axis_u[1];
+        let v = dx * self.axis_v[0] + dz * self.axis_v[1];
+        u >= 0.0 && u <= self.width && v >= 0.0 && v <= self.depth
+    }
+
+    /// Structural validity check: finite values, orthonormal axes, positive extents, and ordered bounds.
+    pub fn is_valid(&self) -> bool {
+        let lu = self.axis_u[0].hypot(self.axis_u[1]);
+        let lv = self.axis_v[0].hypot(self.axis_v[1]);
+        let ortho = (self.axis_u[0] * self.axis_v[0] + self.axis_u[1] * self.axis_v[1]).abs();
+        let finite = self.origin.iter().chain(&self.axis_u).chain(&self.axis_v)
+            .chain(&self.probe_box_min).chain(&self.probe_box_max).chain(&self.probe_pos)
+            .all(|v| v.is_finite())
+            && self.width.is_finite() && self.depth.is_finite()
+            && self.floor_y.is_finite() && self.ceil_y.is_finite()
+            && self.seal_sun.is_finite() && self.seal_sky.is_finite()
+            && self.depth_haze_density.is_finite() && self.exposure_target.is_finite();
+        finite
+            && !self.id.is_empty()
+            && (lu - 1.0).abs() < 1e-4
+            && (lv - 1.0).abs() < 1e-4
+            && ortho < 1e-4
+            && self.width > 0.0
+            && self.depth > 0.0
+            && self.ceil_y > self.floor_y
+            && (0.0..=1.0).contains(&self.seal_sun)
+            && (0.0..=1.0).contains(&self.seal_sky)
+            && self.depth_haze_density >= 0.0
+            && (0..3).all(|k| self.probe_box_max[k] > self.probe_box_min[k])
+    }
+}
+
+/// Pure-data, renderer-agnostic static local reflection cubemap anchor with
+/// world-space parallax box bounds (`pg_box_parallax` in `eo-render`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct InteriorProbeSpec {
+    /// Stable anchor identifier (e.g. `"ggb_toll_plaza"`, `"ggb_south_tower_deck"`).
+    pub id: String,
+    /// World-space cubemap capture center `[x, y, z]`, metres.
+    pub pos: [f64; 3],
+    /// World-space parallax projection box minimum `[x, y, z]`, metres.
+    pub box_min: [f64; 3],
+    /// World-space parallax projection box maximum `[x, y, z]`, metres.
+    pub box_max: [f64; 3],
+    /// Influence radius for probe-grid anchor selection, metres.
+    pub radius_m: f32,
+    /// Optional matching `InteriorVolumeSpec::id` (`None` for open-sky landmark probes).
+    pub volume_id: Option<String>,
+}
+
+impl InteriorProbeSpec {
+    pub fn is_valid(&self) -> bool {
+        let finite = self.pos.iter().chain(&self.box_min).chain(&self.box_max).all(|v| v.is_finite())
+            && self.radius_m.is_finite();
+        finite
+            && !self.id.is_empty()
+            && self.radius_m > 0.0
+            && (0..3).all(|k| {
+                self.box_max[k] > self.box_min[k]
+                    && self.pos[k] >= self.box_min[k]
+                    && self.pos[k] <= self.box_max[k]
+            })
+    }
+}
+
+#[derive(Default)]
+struct RecordedLandmarkLighting {
+    bay_bridge_volumes: Option<Vec<InteriorVolumeSpec>>,
+    bay_bridge_probes: Option<Vec<InteriorProbeSpec>>,
+    ferry_volumes: Option<Vec<InteriorVolumeSpec>>,
+    ferry_probes: Option<Vec<InteriorProbeSpec>>,
+    ferry_lights: Option<Vec<LandmarkLight>>,
+    conservatory_volumes: Vec<InteriorVolumeSpec>,
+    conservatory_probes: Vec<InteriorProbeSpec>,
+    conservatory_lights: Vec<LandmarkLight>,
+    dolores_volumes: Vec<InteriorVolumeSpec>,
+    dolores_probes: Vec<InteriorProbeSpec>,
+    dolores_lights: Vec<LandmarkLight>,
+}
+
+fn lighting_store() -> &'static Mutex<RecordedLandmarkLighting> {
+    static STORE: OnceLock<Mutex<RecordedLandmarkLighting>> = OnceLock::new();
+    STORE.get_or_init(|| Mutex::new(RecordedLandmarkLighting::default()))
+}
+
+pub(crate) fn record_bay_bridge_lighting(volumes: Vec<InteriorVolumeSpec>, probes: Vec<InteriorProbeSpec>) {
+    let mut s = lighting_store().lock().unwrap_or_else(|e| e.into_inner());
+    s.bay_bridge_volumes = Some(volumes);
+    s.bay_bridge_probes = Some(probes);
+}
+
+pub(crate) fn record_ferry_lighting(volumes: Vec<InteriorVolumeSpec>, probes: Vec<InteriorProbeSpec>, lights: Vec<LandmarkLight>) {
+    let mut s = lighting_store().lock().unwrap_or_else(|e| e.into_inner());
+    s.ferry_volumes = Some(volumes);
+    s.ferry_probes = Some(probes);
+    s.ferry_lights = Some(lights);
+}
+
+pub(crate) fn record_conservatory_lighting(volumes: Vec<InteriorVolumeSpec>, probes: Vec<InteriorProbeSpec>, lights: Vec<LandmarkLight>) {
+    let mut s = lighting_store().lock().unwrap_or_else(|e| e.into_inner());
+    s.conservatory_volumes = volumes;
+    s.conservatory_probes = probes;
+    s.conservatory_lights = lights;
+}
+
+pub(crate) fn record_dolores_lighting(volumes: Vec<InteriorVolumeSpec>, probes: Vec<InteriorProbeSpec>, lights: Vec<LandmarkLight>) {
+    let mut s = lighting_store().lock().unwrap_or_else(|e| e.into_inner());
+    s.dolores_volumes = volumes;
+    s.dolores_probes = probes;
+    s.dolores_lights = lights;
+}
+
+pub(crate) fn clear_dolores_lighting() {
+    let mut s = lighting_store().lock().unwrap_or_else(|e| e.into_inner());
+    s.dolores_volumes.clear();
+    s.dolores_probes.clear();
+    s.dolores_lights.clear();
+}
+
+/// World-space AABB helper for an oriented XZ box `[0..width] x [0..depth]` and `[floor_y..ceil_y]`.
+pub(crate) fn oriented_aabb(
+    origin: [f64; 2],
+    axis_u: [f64; 2],
+    axis_v: [f64; 2],
+    width: f64,
+    depth: f64,
+    floor_y: f64,
+    ceil_y: f64,
+) -> ([f64; 3], [f64; 3]) {
+    let mut mn = [f64::INFINITY, floor_y, f64::INFINITY];
+    let mut mx = [f64::NEG_INFINITY, ceil_y, f64::NEG_INFINITY];
+    for (su, sv) in [(0.0, 0.0), (width, 0.0), (width, depth), (0.0, depth)] {
+        let x = origin[0] + axis_u[0] * su + axis_v[0] * sv;
+        let z = origin[1] + axis_u[1] * su + axis_v[1] * sv;
+        mn[0] = mn[0].min(x);
+        mn[2] = mn[2].min(z);
+        mx[0] = mx[0].max(x);
+        mx[2] = mx[2].max(z);
+    }
+    (mn, mx)
+}
 
 /// FAA AC 70/7460-1M, L-864 (red, night) effective intensity, candela.
 pub const AVIATION_RED_CD: f64 = 2000.0;
@@ -159,6 +372,9 @@ pub fn bridge_lights(js: &LandmarksJs, gg_ground: &GroundGrid, bb_ground: &Groun
             c += DECK_PITCH_M;
         }
     }
+    // Warm tower-portal walkway underpass practical fill pools around the south and north
+    // tower legs (where standard deck lamp poles are omitted).
+    out.extend(gg_tower_portal_lights(js, gg_ground));
     // The Bay Bridge west span: its towers' leg tops, its upper deck's edges, the necklace on its main cables.
     let b = &crate::bay_bridge::data(js);
     let bground = |x: f64, z: f64| bb_ground.at(x, z);
@@ -388,3 +604,245 @@ pub const FLOOD_OUTER_DEG: f64 = 32.0;
 /// floods stand at the deck, so the faces dim upward. INFERRED: the
 /// floods' combined aim (not published), set to about half at the top.
 pub const FLOOD_PROFILE: [f64; 2] = [1.35, -0.7];
+
+/// Warm amber-gold colour for the Golden Gate tower-portal walkway underpass
+/// fill pools (~2,400 K, `r / g < 2.3` so never confused with L-864 aviation red).
+const GG_PORTAL_WARM_SRGB: u32 = 0xffb464;
+/// Tower-portal walkway fill intensity (candela) and reach (metres).
+pub const GG_PORTAL_FILL_CD: f64 = 520.0;
+pub const GG_PORTAL_FILL_RANGE_M: f64 = 18.0;
+
+/// Warm practical fill pools mounted around the South and North tower-portal
+/// walkway bends of the Golden Gate Bridge (east and west sidewalks, where
+/// regular roadway lamp standards are absent). Uses `FRAC_PI_2` soft
+/// hemispherical spread (`LampKind::Point`) so roadway lamp-station counts
+/// remain exact.
+pub fn gg_tower_portal_lights(js: &LandmarksJs, gg_ground: &GroundGrid) -> Vec<LandmarkLight> {
+    let g = crate::golden_gate::data(js);
+    let d = &g.dimensions;
+    let site = crate::golden_gate::Site::new(&g);
+    let ground = |x: f64, z: f64| gg_ground.at(x, z);
+    let plan = crate::golden_gate::plan(js, &site, &ground);
+    let water = js.sea_level_y;
+    let stage = g
+        .leg_stages
+        .iter()
+        .find(|s| plan.y_tower - water >= s[0] && plan.y_tower - water < s[1])
+        .unwrap_or(&g.leg_stages[2]);
+    let leg_half_across = stage[2] * 0.5;
+    let leg_half_along = stage[3] * 0.5;
+    let curb_m = crate::data::num(d, "curbM");
+    let sidewalk_m = crate::data::num(d, "sidewalkM");
+    let road_half = crate::data::num(d, "roadwayM") * 0.5;
+    let leg_outer = site.half_plane + leg_half_across;
+    let colour = unit_luminance(GG_PORTAL_WARM_SRGB);
+    let mut out = Vec::with_capacity(12);
+    for tower_c in [0.0, plan.l] {
+        for sgn in [-1.0_f64, 1.0] {
+            // Outer walkway bay wrapping the tower leg + south/north portal approach bays.
+            let spots = [
+                (tower_c, sgn * (leg_outer + sidewalk_m * 0.5)),
+                (tower_c - leg_half_along - 2.4, sgn * (road_half + sidewalk_m * 0.5)),
+                (tower_c + leg_half_along + 2.4, sgn * (road_half + sidewalk_m * 0.5)),
+            ];
+            for (c, s) in spots {
+                let p = site.deck_point(c, s);
+                let walk_y = plan.deck_top(c) + curb_m;
+                out.push(light(
+                    [p[0], walk_y + 4.2, p[1]],
+                    [p[0], walk_y, p[1]],
+                    colour,
+                    GG_PORTAL_FILL_CD,
+                    GG_PORTAL_FILL_RANGE_M,
+                    FRAC_PI_2,
+                    0.35,
+                ));
+            }
+        }
+    }
+    out
+}
+
+/// Static local reflection cubemap probe anchor on the Golden Gate Bridge South
+/// Tower deck so wet asphalt, riveted tower collars, stainless safety-net
+/// brackets, and vehicles reflect the International Orange tower legs & cables.
+pub fn gg_south_tower_deck_probe(js: &LandmarksJs) -> InteriorProbeSpec {
+    let g = crate::golden_gate::data(js);
+    let d = &g.dimensions;
+    let site = crate::golden_gate::Site::new(&g);
+    let deck_y = js.sea_level_y + crate::data::num(d, "roadwayAtTowerM");
+    let p = site.deck_point(0.0, 0.0);
+    let half_along = 48.0;
+    let half_across = crate::data::num(d, "widthM") * 0.5 + 12.0;
+    let origin = [
+        p[0] - site.axis[0] * half_along - site.across[0] * half_across,
+        p[1] - site.axis[1] * half_along - site.across[1] * half_across,
+    ];
+    let (box_min, box_max) = oriented_aabb(
+        origin,
+        site.axis,
+        site.across,
+        half_along * 2.0,
+        half_across * 2.0,
+        deck_y - 2.5,
+        deck_y + 44.0,
+    );
+    InteriorProbeSpec {
+        id: "ggb_south_tower_deck".into(),
+        pos: [p[0], deck_y + 3.2, p[1]],
+        box_min,
+        box_max,
+        radius_m: 96.0,
+        volume_id: None,
+    }
+}
+
+/// Collect every upgraded landmark's pure-data `InteriorVolumeSpec` (Golden
+/// Gate Bridge Toll Plaza canopy, Bay Bridge West Span lower deck, Ferry
+/// Building ground-floor open arcades, Conservatory of Flowers walkable
+/// 5-gallery interior, and Mission Dolores Park pavilion/clubhouse overhangs).
+///
+/// Renderer-agnostic (zero dependency on `eo-render`) so `eo-app` can register
+/// all upgraded landmarks into `eo_render::interior_volumes` in ~10 lines.
+pub fn all_landmark_interior_volumes() -> Vec<InteriorVolumeSpec> {
+    let js = LandmarksJs::get();
+    let mut out = Vec::new();
+    // 1. Golden Gate Bridge Toll Plaza canopy (main + high canopy tiers)
+    out.extend(crate::golden_gate::toll_plaza::interior_volumes());
+    // 2. Bay Bridge West Span lower deck (recorded built plan, or default NAVD88 survey plan)
+    let store = lighting_store().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(v) = &store.bay_bridge_volumes {
+        out.extend(v.iter().cloned());
+    } else {
+        let bp = crate::bay_bridge::plan(js, &|_, _| js.sea_level_y);
+        out.extend(crate::bay_bridge::lower_deck_volumes(js, &bp));
+    }
+    // 3. Ferry Building ground-floor open arcades
+    if crate::features::ferry_building() {
+        if let Some(v) = &store.ferry_volumes {
+            out.extend(v.iter().cloned());
+        } else {
+            let default_base_y = eo_water::shoreline::SEA_LEVEL_Y + 2.4;
+            out.extend(crate::ferry_building::interior_volumes(default_base_y));
+        }
+    }
+    // 4. Conservatory of Flowers walkable 5-gallery glasshouse (when built)
+    out.extend(store.conservatory_volumes.iter().cloned());
+    // 5. Mission Dolores Park pavilion/clubhouse overhangs (when built & enabled)
+    if crate::dolores_park::enabled() {
+        out.extend(store.dolores_volumes.iter().cloned());
+    }
+    out
+}
+
+/// Collect every upgraded landmark's local reflection cubemap probe anchor
+/// (`ggb_toll_plaza`, `ggb_south_tower_deck`, Bay Bridge lower deck, Ferry
+/// Building open arcade, Conservatory octagonal mirror lily-basin, and Dolores
+/// Park pavilion overhangs).
+pub fn all_landmark_interior_probes() -> Vec<InteriorProbeSpec> {
+    let js = LandmarksJs::get();
+    let mut out = Vec::new();
+    // 1. Golden Gate Bridge Toll Plaza + South Tower Deck
+    out.push(crate::golden_gate::toll_plaza::interior_probe());
+    out.push(gg_south_tower_deck_probe(js));
+    // 2. Bay Bridge West Span lower deck
+    let store = lighting_store().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(p) = &store.bay_bridge_probes {
+        out.extend(p.iter().cloned());
+    } else {
+        let bp = crate::bay_bridge::plan(js, &|_, _| js.sea_level_y);
+        out.extend(crate::bay_bridge::lower_deck_probes(js, &bp));
+    }
+    // 3. Ferry Building open arcade
+    if crate::features::ferry_building() {
+        if let Some(p) = &store.ferry_probes {
+            out.extend(p.iter().cloned());
+        } else {
+            let default_base_y = eo_water::shoreline::SEA_LEVEL_Y + 2.4;
+            out.extend(crate::ferry_building::interior_probes(default_base_y));
+        }
+    }
+    // 4. Conservatory of Flowers central octagonal mirror lily-basin
+    out.extend(store.conservatory_probes.iter().cloned());
+    // 5. Mission Dolores Park pavilion/clubhouse overhangs
+    if crate::dolores_park::enabled() {
+        out.extend(store.dolores_probes.iter().cloned());
+    }
+    out
+}
+
+/// Collect every upgraded landmark's interior/covered practical lights NOT
+/// already pushed into `LandmarkSet::lights` (Golden Gate Toll Plaza under-canopy
+/// lane downlights, Ferry Building recessed arcade ceiling practicals,
+/// Conservatory warm dusk/night architectural uplights, and Dolores Park
+/// pavilion under-eave practicals).
+///
+/// Every entry follows the exact `LandmarkLight` photometric convention
+/// (`intensity = candela * eo_sky::night::lamp_units_per_lux()`).
+pub fn all_landmark_interior_lights() -> Vec<LandmarkLight> {
+    let mut out = Vec::new();
+    // 1. Golden Gate Toll Plaza under-canopy lane downlights
+    out.extend(crate::golden_gate::toll_plaza::canopy_lights());
+    let store = lighting_store().lock().unwrap_or_else(|e| e.into_inner());
+    // 2. Ferry Building recessed arcade ceiling practicals
+    if crate::features::ferry_building() {
+        if let Some(l) = &store.ferry_lights {
+            out.extend(l.iter().copied());
+        } else {
+            let default_base_y = eo_water::shoreline::SEA_LEVEL_Y + 2.4;
+            out.extend(crate::ferry_building::arcade_lights(default_base_y));
+        }
+    }
+    // 3. Conservatory of Flowers warm dusk/night architectural uplights
+    out.extend(store.conservatory_lights.iter().copied());
+    // 4. Dolores Park pavilion/clubhouse under-eave practicals
+    if crate::dolores_park::enabled() {
+        out.extend(store.dolores_lights.iter().copied());
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_landmark_interior_volumes_probes_and_lights_are_valid_and_within_budget() {
+        let vols = all_landmark_interior_volumes();
+        let probes = all_landmark_interior_probes();
+        let lights = all_landmark_interior_lights();
+        assert!(!vols.is_empty(), "expected landmark interior volumes");
+        assert!(vols.len() <= 24, "keep landmark volumes well under 32-slot SSBO cap, got {}", vols.len());
+        assert!(vols.iter().any(|v| v.id == "ggb_toll_plaza"));
+        assert!(vols.iter().any(|v| v.id.starts_with("bay_bridge_lower_deck")));
+        assert!(vols.iter().any(|v| v.id.starts_with("ferry_building_arcade")));
+        for v in &vols {
+            assert!(v.is_valid(), "invalid InteriorVolumeSpec: {v:?}");
+            assert!(v.contains_world(v.probe_pos), "volume {} probe_pos outside volume", v.id);
+        }
+        assert!(probes.iter().any(|p| p.id == "ggb_toll_plaza"));
+        assert!(probes.iter().any(|p| p.id == "ggb_south_tower_deck"));
+        assert!(probes.iter().any(|p| p.id.starts_with("bay_bridge_lower_deck")));
+        assert!(probes.iter().any(|p| p.id.starts_with("ferry_building_arcade")));
+        for p in &probes {
+            assert!(p.is_valid(), "invalid InteriorProbeSpec: {p:?}");
+        }
+        assert!(lights.len() >= 8, "expected Toll Plaza + Ferry arcade practicals, got {}", lights.len());
+        for l in &lights {
+            assert!(l.pos.iter().all(|v| v.is_finite()) && l.intensity > 0.0 && l.range_m > 0.0);
+        }
+    }
+
+    #[test]
+    fn gg_tower_portal_lights_stay_distinct_from_deck_spots_and_aviation_beacons() {
+        let js = LandmarksJs::get();
+        let gg = crate::set::ground_of(js, "golden-gate-bridge", &|_, _| Some(0.0));
+        let portal = gg_tower_portal_lights(js, &gg);
+        assert_eq!(portal.len(), 12, "3 walkway fill pools per leg across 4 tower legs");
+        for l in &portal {
+            assert!(l.angle >= 1.5, "portal fill uses point/hemisphere spread so deck spot counts stay exact");
+            assert!(l.colour_linear[0] < 3.0 * l.colour_linear[1], "warm amber fill must stay distinct from aviation red");
+            assert!(l.intensity > 0.0 && l.pos[1] > l.base[1]);
+        }
+    }
+}

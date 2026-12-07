@@ -59,6 +59,28 @@ pub struct TrafficBodies {
 }
 
 impl TrafficBodies {
+    /// Test and commit a local handoff while the old traffic chassis and the
+    /// proposed player chassis occupy the same space. Keep the original
+    /// collidable if the driver door or the walk to it is blocked.
+    pub fn handoff(&self, world: &mut CollisionWorld, id: u64, accept: impl FnOnce(&mut CollisionWorld) -> bool) -> bool {
+        let body = world.contact_traffic.body(id).or_else(|| self.bodies.get(&id).map(|b| b.0));
+        let mut groups = Vec::new();
+        if let Some(body) = body.and_then(|h| world.physics.bodies.get(h)) {
+            for &handle in body.colliders() {
+                let collider = &mut world.physics.colliders[handle];
+                groups.push((handle, collider.collision_groups()));
+                collider.set_collision_groups(InteractionGroups::none());
+            }
+        }
+        let accepted = accept(world);
+        if !accepted {
+            for (handle, previous) in groups {
+                world.physics.colliders[handle].set_collision_groups(previous);
+            }
+        }
+        accepted
+    }
+
     /// Apply a batch from the traffic clock. A discontinuity starts a new
     /// collider, so a camera cut cannot sweep a chassis across the player.
     pub fn sync(

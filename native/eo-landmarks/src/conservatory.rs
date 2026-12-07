@@ -88,6 +88,7 @@ struct House {
     wash: MeshArrays,
     glass: MeshArrays,
     inside: MeshArrays,
+    metal: MeshArrays,
     white: Rgb,
     trim: Rgb,
 }
@@ -288,21 +289,59 @@ impl House {
                     );
                 }
             } else if inward_pavilion_roof {
-                let h_mid = (h0 + h1) * 0.5;
-                if h_mid < 7.45 {
-                    let frac = ((h_mid - 2.7).max(0.0) / 4.8).min(0.999);
-                    let dv_open = 5.5 * (1.0 - frac * frac).max(0.0).sqrt();
-                    let s_lo = ((-1.1 - dv_open) - center[1]).clamp(start, end);
-                    let s_hi = ((-1.1 + dv_open) - center[1]).clamp(start, end);
-                    for (sa, sb) in [(start, s_lo), (s_hi, end)] {
-                        if sb - sa > 0.25 {
-                            let sub_n = (((sb - sa) / 0.56).round() as usize).max(1);
+                let wing_apex_s = -1.1 - center[1];
+                let groin_span = |h: f64| -> Option<(f64, f64)> {
+                    if h >= 7.52 {
+                        return None;
+                    }
+                    let frac = ((h - 2.7).max(0.0) / 4.8).min(0.999);
+                    let dv_open = 5.58 * (1.0 - frac * frac).max(0.0).sqrt();
+                    Some((
+                        (wing_apex_s - dv_open).clamp(start, end),
+                        (wing_apex_s + dv_open).clamp(start, end),
+                    ))
+                };
+                match (groin_span(h0), groin_span(h1)) {
+                    (None, None) => {
+                        self.band(
+                            [
+                                p(end, w0, h0),
+                                p(start, w0, h0),
+                                p(start, w1, h1),
+                                p(end, w1, h1),
+                            ],
+                            n,
+                            2,
+                            true,
+                            40 + i as i64,
+                        );
+                    }
+                    (g0, g1) => {
+                        let (lo0, hi0) = g0.unwrap_or((wing_apex_s, wing_apex_s));
+                        let (lo1, hi1) = g1.unwrap_or((wing_apex_s, wing_apex_s));
+                        if lo0.max(lo1) - start > 0.25 {
+                            let sub_n = (((lo0.max(lo1) - start) / 0.56).round() as usize).max(1);
                             self.band(
                                 [
-                                    p(sb, w0, h0),
-                                    p(sa, w0, h0),
-                                    p(sa, w1, h1),
-                                    p(sb, w1, h1),
+                                    p(lo0, w0, h0),
+                                    p(start, w0, h0),
+                                    p(start, w1, h1),
+                                    p(lo1, w1, h1),
+                                ],
+                                sub_n,
+                                2,
+                                true,
+                                40 + i as i64,
+                            );
+                        }
+                        if end - hi0.min(hi1) > 0.25 {
+                            let sub_n = (((end - hi0.min(hi1)) / 0.56).round() as usize).max(1);
+                            self.band(
+                                [
+                                    p(end, w0, h0),
+                                    p(hi0, w0, h0),
+                                    p(hi1, w1, h1),
+                                    p(end, w1, h1),
                                 ],
                                 sub_n,
                                 2,
@@ -311,19 +350,6 @@ impl House {
                             );
                         }
                     }
-                } else {
-                    self.band(
-                        [
-                            p(end, w0, h0),
-                            p(start, w0, h0),
-                            p(start, w1, h1),
-                            p(end, w1, h1),
-                        ],
-                        n,
-                        2,
-                        true,
-                        40 + i as i64,
-                    );
                 }
             } else {
                 self.band(
@@ -749,16 +775,59 @@ impl House {
                 let rw = if ry > 2.5 || ry < 1.3 { 0.078 } else { 0.036 };
                 self.sash.beam(dp(0.0, ry), dp(1.0, ry), rw, 0.082, white);
             }
-            // Recessed lower painted wooden kick panel + dark bronze kickplate.
+            // Recessed lower painted wooden kick panel + weathered bronze kickplate (both faces).
             self.sash
                 .quad(dp(0.04, 0.62), dp(0.96, 0.62), dp(0.96, 1.20), dp(0.04, 1.20), trim);
-            self.sash.quad(
-                dp(0.08, 0.64),
-                dp(0.92, 0.64),
-                dp(0.92, 0.86),
-                dp(0.08, 0.86),
-                srgb_hex(0x4a3d2b),
-            );
+            let door_nx = -dv / leaf_w;
+            let door_nz = du / leaf_w;
+            let dp_off = |t: f64, y: f64, off: f64| {
+                p(
+                    hinge_u + du * t + door_nx * off,
+                    y,
+                    hinge_v + dv * t + door_nz * off,
+                )
+            };
+            let kick_bronze = srgb_hex(0x4c3b29);
+            let door_brass = srgb_hex(0xb88b4a);
+            let hinge_iron = srgb_hex(0x2c3032);
+            for side_off in [-0.044_f64, 0.044] {
+                self.metal.quad(
+                    dp_off(0.06, 0.62, side_off),
+                    dp_off(0.94, 0.62, side_off),
+                    dp_off(0.94, 0.85, side_off),
+                    dp_off(0.06, 0.85, side_off),
+                    kick_bronze,
+                );
+                // Molded Victorian brass escutcheon backplate + arched pull handle & standoffs.
+                self.metal.quad(
+                    dp_off(0.84, 1.28, side_off),
+                    dp_off(0.92, 1.28, side_off),
+                    dp_off(0.92, 1.72, side_off),
+                    dp_off(0.84, 1.72, side_off),
+                    door_brass,
+                );
+                let grip_off = side_off + side_off.signum() * 0.048;
+                self.metal.beam(
+                    dp_off(0.88, 1.34, grip_off),
+                    dp_off(0.88, 1.66, grip_off),
+                    0.024,
+                    0.024,
+                    door_brass,
+                );
+                for py in [1.34_f64, 1.66] {
+                    self.metal.beam(
+                        dp_off(0.88, py, side_off),
+                        dp_off(0.88, py, grip_off),
+                        0.022,
+                        0.022,
+                        door_brass,
+                    );
+                }
+            }
+            // Forged Victorian strap hinges anchoring each door leaf to the entry jamb.
+            for hy in [0.88_f64, 1.66, 2.44] {
+                self.metal.beam(dp(0.0, hy), dp(0.18, hy), 0.036, 0.094, hinge_iron);
+            }
             // Clear upper glass light inside each open Victorian door leaf.
             self.glass.quad(
                 dp(0.05, 1.24),
@@ -766,14 +835,6 @@ impl House {
                 dp(0.95, 2.64),
                 dp(0.05, 2.64),
                 srgb_hex(0x102422),
-            );
-            // Brushed brass vertical pull handle mounted on the inner swinging edge.
-            self.sash.beam(
-                dp(0.88, 1.32),
-                dp(0.88, 1.66),
-                0.038,
-                0.046,
-                srgb_hex(0xb88b4a),
             );
         }
         // Spoked Victorian semicircular fanlight over the entry doors.
@@ -846,6 +907,23 @@ pub(self) fn conservatory_precast(roughness: f64, bay_tag: f64, floor_y: f64) ->
     m
 }
 
+pub(self) fn landmark_surface(
+    roughness: f64,
+    metalness: f64,
+    surface: &str,
+    floor_y: f64,
+    interior: Option<bool>,
+) -> crate::data::Material {
+    let mut m = plain_material(roughness, metalness, "facade-masonry");
+    m.surface = Some(surface.into());
+    let mut opts = serde_json::json!({ "floorY": floor_y });
+    if let Some(is_int) = interior {
+        opts["interior"] = serde_json::json!(is_int);
+    }
+    m.surface_options = Some(opts);
+    m
+}
+
 pub fn build(ring: &[[f64; 2]], ground: &dyn Fn(f64, f64) -> f64) -> Vec<Structure> {
     let site = resolve_site(ring, ground);
     let floor = site.floor;
@@ -855,6 +933,7 @@ pub fn build(ring: &[[f64; 2]], ground: &dyn Fn(f64, f64) -> f64) -> Vec<Structu
         wash: MeshArrays::new("conservatory:roof-glazing"),
         glass: MeshArrays::new("conservatory:clear-glazing"),
         inside: MeshArrays::new("conservatory:collection"),
+        metal: MeshArrays::new("conservatory:interior-metal"),
         white: srgb_hex(0xf5f3eb),
         trim: srgb_hex(0xe8e4d8),
     };
@@ -905,7 +984,7 @@ pub fn build(ring: &[[f64; 2]], ground: &dyn Fn(f64, f64) -> f64) -> Vec<Structu
     );
     h.dome(&site);
     h.porch(&site);
-    let interior_parts = interior::build_structures(&site, &mut h.inside);
+    let interior_parts = interior::build_structures(&site, &mut h.inside, h.metal);
 
     let mut glass_mat = plain_material(0.03, 0.0, "facade-masonry");
     glass_mat.draw = Some("glass-pane".into());
@@ -917,7 +996,7 @@ pub fn build(ring: &[[f64; 2]], ground: &dyn Fn(f64, f64) -> f64) -> Vec<Structu
             cast: true,
             footway: false,
             kit: None,
-            material: conservatory_precast(0.85, -3.0, floor),
+            material: landmark_surface(0.85, 0.0, "lm-carved-limestone", floor, None),
             mesh: h.plinth.freeze(),
         },
         Structure {
@@ -925,7 +1004,7 @@ pub fn build(ring: &[[f64; 2]], ground: &dyn Fn(f64, f64) -> f64) -> Vec<Structu
             cast: true,
             footway: false,
             kit: None,
-            material: conservatory_precast(0.42, -2.0, floor),
+            material: landmark_surface(0.42, 0.0, "lm-victorian-woodwork", floor, Some(false)),
             mesh: h.sash.freeze(),
         },
         Structure {
@@ -933,7 +1012,7 @@ pub fn build(ring: &[[f64; 2]], ground: &dyn Fn(f64, f64) -> f64) -> Vec<Structu
             cast: true,
             footway: false,
             kit: None,
-            material: conservatory_precast(0.55, -7.0, floor),
+            material: conservatory_precast(0.52, -7.0, floor),
             mesh: h.inside.freeze(),
         },
         Structure {
@@ -997,12 +1076,18 @@ pub fn kiosk(name: &str, ring: &[[f64; 2]], ground: &dyn Fn(f64, f64) -> f64) ->
         mesh.beam(a, b, 0.165, 0.175, white);
         let span = (a[0] - b[0]).hypot(a[2] - b[2]);
         let count = if span > 3.5 { 5 } else { 3 };
+        // Molded Victorian dado wainscoting panel rails & vertical stiles on every kiosk flank.
+        mesh.beam(p(i, plinth_h + 0.08), p(j, plinth_h + 0.08), 0.055, 0.085, trim);
+        mesh.beam(p(i, lo - 0.07), p(j, lo - 0.07), 0.055, 0.085, trim);
+        // Fine Victorian horizontal mid-pane muntin bar matching main Conservatory sash scale.
+        mesh.beam(p(i, 1.38), p(j, 1.38), 0.030, 0.052, trim);
         for k in 0..count {
             let f = k as f64 / count as f64;
             let g = (k + 1) as f64 / count as f64;
             let v = |t, h| between(p(i, h), p(j, h), t);
             if k > 0 {
                 mesh.beam(v(f, lo), v(f, hi), 0.052, 0.072, white);
+                mesh.beam(v(f, plinth_h + 0.06), v(f, lo - 0.05), 0.062, 0.088, trim);
             }
             let inset = |q: V3| [q[0] * 0.975 + x * 0.025, q[1], q[2] * 0.975 + z * 0.025];
             // Deep dark teal-charcoal reflective glass (shaded via bayM = -4.0).
@@ -1042,6 +1127,26 @@ pub fn kiosk(name: &str, ring: &[[f64; 2]], ground: &dyn Fn(f64, f64) -> f64) ->
         let s = ridge(d, c);
         upward_quad(&mut mesh, a, d, s, r, roof_metal);
         upward_quad(&mut mesh, r, s, c, b, roof_metal);
+        // Raised standing-seam metal roof ribs running cleanly down both pitched slopes.
+        let seam_col = shade(roof_metal, 1.24);
+        for seam in 1..8 {
+            let t = seam as f64 / 8.0;
+            let top_p = between(r, s, t);
+            mesh.beam(
+                between(a, d, t),
+                [top_p[0], top_p[1] + 0.015, top_p[2]],
+                0.024,
+                0.032,
+                seam_col,
+            );
+            mesh.beam(
+                between(b, c, t),
+                [top_p[0], top_p[1] + 0.015, top_p[2]],
+                0.024,
+                0.032,
+                seam_col,
+            );
+        }
         mesh.tri(a, r, b, white);
         mesh.tri(c, s, d, white);
         for (u0, u1) in [(a, d), (b, c), (a, r), (b, r), (c, s), (d, s), (r, s)] {
@@ -1080,7 +1185,7 @@ mod tests {
         ];
         let floor = |_: f64, _: f64| 72.0;
         let parts = build(&ring, &floor);
-        assert_eq!(parts.len(), 9);
+        assert_eq!(parts.len(), 13);
 
         let by_name = |name: &str| {
             parts
@@ -1104,11 +1209,27 @@ mod tests {
         let roof = by_name("conservatory:roof-glazing");
         let clear = by_name("conservatory:clear-glazing");
 
-        assert_eq!(plinth.material.surface.as_deref(), Some("precast"));
-        assert_eq!(sash.material.surface.as_deref(), Some("precast"));
+        assert_eq!(plinth.material.surface.as_deref(), Some("lm-carved-limestone"));
+        assert_eq!(sash.material.surface.as_deref(), Some("lm-victorian-woodwork"));
         assert_eq!(roof.material.surface.as_deref(), Some("precast"));
         assert_eq!(clear.material.draw.as_deref(), Some("glass-pane"));
         assert!(roof.material.roughness <= 0.08 && clear.material.roughness <= 0.08);
+        assert_eq!(
+            by_name("conservatory:interior-metal").material.surface.as_deref(),
+            Some("lm-forged-iron")
+        );
+        assert_eq!(
+            by_name("conservatory:interior-wood").material.surface.as_deref(),
+            Some("lm-redwood-bench")
+        );
+        assert_eq!(
+            by_name("conservatory:interior-terracotta").material.surface.as_deref(),
+            Some("lm-terracotta")
+        );
+        assert_eq!(
+            by_name("conservatory:interior-rockery").material.surface.as_deref(),
+            Some("lm-basalt-rockery")
+        );
 
         // White Victorian woodwork must strongly pop against dark reflective greenhouse glass.
         let sash_l = mean_luma(sash);

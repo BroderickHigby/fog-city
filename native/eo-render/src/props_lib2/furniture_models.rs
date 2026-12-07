@@ -297,23 +297,41 @@ fn parking_meter(out: &mut Out, m: &Mats) -> [u32; 3] {
 }
 
 /// A pay station: charcoal (the JS's `charcoalPayStationPaint`), the manifest's
-/// 0.6 x 0.32 m plan at the JS's upright stretch (1.24 m x 1.15).
+/// 0.6 x 0.32 m plan at the JS's upright stretch (1.24 m x 1.15), with grounded
+/// anchor flange (`-15 mm` embed), chamfered visor hood, recessed screen/keypad
+/// bezel, stainless coin/receipt bay, and angled solar panel.
 fn pay_station(out: &mut Out, m: &Mats) -> [u32; 3] {
     let h = 1.24 * PAY_STATION_STRETCH[1];
-    let body = "#2f3336";
+    let body = "#2b2f33";
+    let steel = "#8c9196";
     let parts = |b: &mut Builder, near: bool| {
-        bx(b, m.matte, 0.5, 0.05, 0.3, "#55585a", 0.0, 0.025, 0.0, 1.0);
-        bx(b, m.paint, 0.44, h - 0.12, 0.26, body, 0.0, 0.05 + (h - 0.12) / 2.0, 0.0, 1.0);
-        bx(b, m.paint, 0.5, 0.07, 0.32, body, 0.0, h - 0.035, 0.0, 0.85);
+        // Grounded stepped anchor plinth (-15 mm embed for SF hills) + 4 corner anchor bolts.
+        bx(b, m.metal, 0.52, 0.045, 0.32, "#464a4e", 0.0, 0.0075, 0.0, 1.0);
+        bx(b, m.matte, 0.48, 0.035, 0.28, "#3a3e42", 0.0, 0.0475, 0.0, 1.0);
+        // Main heavy-gauge steel cabinet + side vertical bevel trim strips.
+        bx(b, m.paint, 0.44, h - 0.14, 0.26, body, 0.0, 0.065 + (h - 0.14) / 2.0, 0.0, 1.0);
+        for sx in [-0.215f32, 0.215] {
+            bx(b, m.metal, 0.018, h - 0.16, 0.24, "#3b4045", sx, 0.065 + (h - 0.14) / 2.0, 0.0, 1.0);
+        }
+        // Overhanging chamfered rain visor hood.
+        bx(b, m.paint, 0.50, 0.055, 0.33, body, 0.0, h - 0.045, 0.015, 0.88);
+        bx(b, m.paint, 0.46, 0.03, 0.29, "#23272a", 0.0, h - 0.005, 0.0, 0.92);
         if near {
-            // screen, keypad, card reader and the blue pay-here label on the walk side (+Z).
-            bx(b, m.glass, 0.2, 0.15, 0.008, "#15212a", 0.0, h - 0.3, 0.134, 1.0);
-            bx(b, m.paint, 0.14, 0.1, 0.012, "#4b5053", 0.0, h - 0.5, 0.136, 1.0);
-            bx(b, m.paint, 0.06, 0.08, 0.02, "#1d2022", 0.13, h - 0.47, 0.14, 1.0);
-            bx(b, m.paint, 0.36, 0.08, 0.006, "#2a5a9e", 0.0, h - 0.13, 0.134, 1.0);
-            bx(b, m.paint, 0.18, 0.05, 0.03, "#1d2022", 0.0, 0.42, 0.14, 1.0);
-            // the solar panel on the hood.
-            bx_rot(b, m.glass, 0.44, 0.012, 0.28, hex("#1b2738"), 0.0, -0.2, [0.0, h + 0.02, 0.0]);
+            for (sx, sz) in [(-0.22f32, -0.12f32), (0.22, -0.12), (-0.22, 0.12), (0.22, 0.12)] {
+                cyl(b, m.zinc, 0.012, 0.012, 0.016, 6, hex("#a8aeb2"), [sx, 0.036, sz], None);
+            }
+            // Recessed stainless face bezel + anti-glare LCD screen + keypad + card reader + coin/receipt bay.
+            bx(b, m.metal, 0.38, 0.56, 0.012, "#545a5f", 0.0, h - 0.44, 0.131, 1.0);
+            bx(b, m.glass, 0.22, 0.15, 0.008, "#13202a", -0.02, h - 0.29, 0.138, 1.0);
+            bx(b, m.metal, 0.24, 0.016, 0.022, steel, -0.02, h - 0.21, 0.142, 1.0);
+            bx(b, m.metal, 0.15, 0.11, 0.014, "#676d72", -0.04, h - 0.48, 0.139, 1.0);
+            bx(b, m.paint, 0.075, 0.09, 0.022, "#1a1d20", 0.11, h - 0.46, 0.143, 1.0);
+            bx(b, m.paint, 0.36, 0.075, 0.008, "#265594", 0.0, h - 0.12, 0.135, 1.0);
+            bx(b, m.metal, 0.20, 0.07, 0.032, "#191c1e", 0.0, 0.44, 0.142, 1.0);
+            bx(b, m.metal, 0.16, 0.012, 0.036, steel, 0.0, 0.476, 0.144, 1.0);
+            // Angled solar cap with aluminum frame.
+            bx_rot(b, m.metal, 0.45, 0.018, 0.29, hex("#7d8388"), 0.0, -0.18, [0.0, h + 0.016, 0.0]);
+            bx_rot(b, m.glass, 0.41, 0.010, 0.25, hex("#162336"), 0.0, -0.18, [0.0, h + 0.024, 0.0]);
         }
     };
     parts(&mut out.b, true);
@@ -369,23 +387,47 @@ fn sign_pole(out: &mut Out, m: &Mats, s: &Sizes) -> [u32; 3] {
     [n, md, f]
 }
 
-/// A slatted steel litter receptacle: kind height 0.94 m, the manifest's 0.59 m plan.
-/// Dark green (INFERRED: the city's receptacle paint).
+/// A hero slatted steel SF litter receptacle matching BP-06A (`Ø590 × 940 mm`):
+/// -15 mm hillside-embed anchor flange with 4× M12 hex bolts, 24 vertical steel bar
+/// slats, 2 structural retaining hoops, side service door hinges & brushed S.S. latch,
+/// removable dark HDPE inner liner with rolled Ø524 mm bag-cinch lip, Ø580 mm rim
+/// collar with galvanized wear edge, 4× canopy struts @ 45°, and 32-seg spun dome lid.
 fn waste_bin(out: &mut Out, m: &Mats) -> [u32; 3] {
     let green = "#2c3d32";
-    let parts = |b: &mut Builder, slats: u32, sides: u32| {
+    let grime = "#202c24";
+    let parts = |b: &mut Builder, slats: u32, sides: u32, near: bool| {
         let c = hex(green);
-        rev(b, m.paint, &[[0.0, 0.0], [0.28, 0.0], [0.28, 0.06], [0.262, 0.07], [0.0, 0.07]], sides, c, [0.0; 3]);
-        // the liner behind the slats.
-        b.cylinder([0.0; 3], 0.07, 0.78, 0.25, 0.25, sides, tone("#1a1d1b", 1.0), m.matte, false);
+        let c_low = hex(grime);
+        // Stepped base flange (-15 mm embed for SF slopes) & lower splash plinth (Y=0..70 mm).
+        rev(
+            b,
+            m.paint,
+            &[[0.0, -0.015], [0.280, -0.015], [0.280, 0.012], [0.278, 0.058], [0.262, 0.070], [0.0, 0.070]],
+            sides,
+            c_low,
+            [0.0; 3],
+        );
+        // Removable dark HDPE inner liner + rolled bag-cinch rim lip (Y=78..795 mm).
+        b.cylinder([0.0; 3], 0.075, 0.780, 0.250, 0.250, sides, tone("#1a1d1b", 1.0), m.matte, false);
+        rev(
+            b,
+            m.matte,
+            &[[0.244, 0.780], [0.262, 0.784], [0.262, 0.794], [0.244, 0.796]],
+            sides,
+            tone("#151817", 1.0),
+            [0.0; 3],
+        );
+        // 24 vertical steel bar slats arrayed at R=270 mm.
         for k in 0..slats {
             let a = k as f32 / slats as f32 * TAU;
             let (sa, ca) = a.sin_cos();
             let from = b.v.len();
-            b.cuboid([-0.018, 0.07, -0.009], [0.018, 0.78, 0.009], c, m.paint);
+            // Lower splash-zone darkened steel + upper forest-green steel.
+            b.cuboid([-0.018, 0.070, -0.009], [0.018, 0.260, 0.009], c_low, m.paint);
+            b.cuboid([-0.018, 0.260, -0.009], [0.018, 0.780, 0.009], c, m.paint);
             for v in &mut b.v[from..] {
                 let [x, y, z] = v.pos;
-                let z = z + 0.27;
+                let z = z + 0.270;
                 v.pos = [x * ca + z * sa, y, -x * sa + z * ca];
                 let nn = [v.normal[0] as f32, v.normal[2] as f32];
                 let rx = nn[0] * ca + nn[1] * sa;
@@ -393,19 +435,69 @@ fn waste_bin(out: &mut Out, m: &Mats) -> [u32; 3] {
                 v.normal = [rx.round() as i8, v.normal[1], rz.round() as i8, 0];
             }
         }
-        for y in [0.2f32, 0.72] {
-            rev(b, m.paint, &[[0.276, y - 0.02], [0.284, y], [0.276, y + 0.02]], sides, c, [0.0; 3]);
+        // Two structural retaining hoops (Ø568 OD × 40 H @ Y=200 mm and Y=720 mm).
+        for y in [0.200f32, 0.720] {
+            let hc = if y < 0.3 { c_low } else { c };
+            rev(
+                b,
+                m.paint,
+                &[[0.275, y - 0.020], [0.284, y - 0.016], [0.284, y + 0.016], [0.275, y + 0.020]],
+                sides,
+                hc,
+                [0.0; 3],
+            );
         }
-        // the domed lid over its opening band.
-        rev(b, m.paint, &[[0.0, 0.78], [0.29, 0.78], [0.29, 0.8], [0.0, 0.8]], sides, c, [0.0; 3]);
-        rev(b, m.matte, &[[0.2, 0.8], [0.2, 0.85]], sides, tone("#0e100f", 1.0), [0.0; 3]);
-        rev(b, m.paint, &[[0.0, 0.85], [0.295, 0.85], [0.29, 0.875], [0.24, 0.91], [0.14, 0.932], [0.0, 0.94]], sides, c, [0.0; 3]);
+        // Upper rim collar (Ø580 OD × 20 H) + galvanized edge wear lip (Y=796..802 mm).
+        rev(b, m.paint, &[[0.246, 0.780], [0.290, 0.780], [0.290, 0.798], [0.246, 0.798]], sides, c, [0.0; 3]);
+        if near {
+            rev(b, m.zinc, &[[0.248, 0.798], [0.290, 0.798], [0.288, 0.803], [0.248, 0.803]], sides, hex("#a6acb0"), [0.0; 3]);
+            // 4× M12 S.S. anchor bolts on Ø496 mm bolt circle + 4× canopy struts @ 45°.
+            for k in 0..4 {
+                let a = (k as f32 + 0.5) * (TAU / 4.0);
+                let (sa, ca) = a.sin_cos();
+                cyl(b, m.zinc, 0.012, 0.012, 0.014, 6, hex("#a8aeb2"), [sa * 0.248, 0.019, ca * 0.248], None);
+                let from = b.v.len();
+                b.cuboid([-0.012, 0.798, -0.011], [0.012, 0.858, 0.011], c, m.paint);
+                for v in &mut b.v[from..] {
+                    let [x, y, z] = v.pos;
+                    let z = z + 0.266;
+                    v.pos = [x * ca + z * sa, y, -x * sa + z * ca];
+                    let nn = [v.normal[0] as f32, v.normal[2] as f32];
+                    let rx = nn[0] * ca + nn[1] * sa;
+                    let rz = -nn[0] * sa + nn[1] * ca;
+                    v.normal = [rx.round() as i8, v.normal[1], rz.round() as i8, 0];
+                }
+            }
+            // Side service door barrel hinges & recessed brushed stainless slam latch.
+            for hy in [0.24f32, 0.64] {
+                cyl(b, m.metal, 0.009, 0.009, 0.065, 8, hex("#3c4440"), [0.282, hy, 0.04], None);
+            }
+            bx(b, m.zinc, 0.012, 0.065, 0.045, "#a6acb0", -0.282, 0.675, 0.0, 1.0);
+        }
+        // Recessed anti-rain throat + spun 14-ga dome lid with rolled drip bead (Y=850..940 mm).
+        rev(b, m.matte, &[[0.200, 0.800], [0.200, 0.854]], sides, tone("#0e100f", 1.0), [0.0; 3]);
+        rev(
+            b,
+            m.paint,
+            &[
+                [0.200, 0.852],
+                [0.295, 0.852],
+                [0.298, 0.862],
+                [0.290, 0.876],
+                [0.242, 0.912],
+                [0.145, 0.934],
+                [0.0, 0.940],
+            ],
+            sides,
+            c,
+            [0.0; 3],
+        );
     };
-    parts(&mut out.b, 24, 20);
+    parts(&mut out.b, 24, 32, true);
     let n = out.finish();
-    parts(&mut out.b, 12, 10);
+    parts(&mut out.b, 12, 12, false);
     let md = out.finish();
-    out.b.cylinder([0.0; 3], 0.0, 0.85, 0.28, 0.28, 8, hex(green), m.paint, false);
+    out.b.cylinder([0.0; 3], -0.015, 0.85, 0.28, 0.28, 8, hex(green), m.paint, false);
     rev(&mut out.b, m.paint, &[[0.0, 0.85], [0.295, 0.85], [0.0, 0.94]], 8, hex(green), [0.0; 3]);
     let f = out.finish();
     [n, md, f]

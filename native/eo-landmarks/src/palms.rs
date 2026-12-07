@@ -181,7 +181,7 @@ fn tube(m: &mut MeshArrays, rings: &[(V3, f64, Rgb)], seg: usize) {
 /// One palm at `site`, standing on `ground_at` (its trunk's foot sinks a little
 /// below ground so a slope never shows a gap, and its tree well aligns with The
 /// Embarcadero median and extends a solid curb skirt down into sloped kerbs).
-fn palm(trunks: &mut MeshArrays, leaves: &mut MeshArrays, site: &Site, ground_at: &dyn Fn(f64, f64) -> f64, detail: bool) {
+fn palm(trunks: &mut MeshArrays, leaves: &mut MeshArrays, site: &Site, ground_at: &dyn Fn(f64, f64) -> f64, detail: bool, leaflets: bool) {
     let ground = ground_at(site.x, site.z);
     let id = site.id;
     // an unsurveyed size: the median, varied per palm with the second pass.
@@ -246,6 +246,8 @@ fn palm(trunks: &mut MeshArrays, leaves: &mut MeshArrays, site: &Site, ground_at
         let az = phase + j as f64 * golden + (draw(id, 100 + j as u32) - 0.5) * 0.3;
         let elev0 = (76.0 - 84.0 * age + (draw(id, 200 + j as u32) - 0.5) * 10.0).to_radians();
         let droop = (24.0 + 46.0 * age).to_radians();
+        // Crown asymmetry follows each surveyed tree, including when tiles reload.
+        let sweep = if leaflets { (draw(id, 800 + j as u32) - 0.5) * 0.64 } else { 0.0 };
         let len = leaf * (0.82 + 0.18 * draw(id, 300 + j as u32)) * (0.8 + 0.2 * (1.0 - (age - 0.45).abs()));
         let col = mix(LEAF_LINEAR, OLD_LEAF_LINEAR, (age - 0.55).max(0.0) / 0.45);
         let radial = [az.cos(), 0.0, az.sin()];
@@ -256,7 +258,8 @@ fn palm(trunks: &mut MeshArrays, leaves: &mut MeshArrays, site: &Site, ground_at
         for i in 0..SEGMENTS {
             let t = (i as f64 + 0.5) / SEGMENTS as f64;
             let e = elev0 - droop * t.powf(1.6);
-            let d = [e.cos() * az.cos(), e.sin(), e.cos() * az.sin()];
+            let direction = az + sweep * t * t;
+            let d = [e.cos() * direction.cos(), e.sin(), e.cos() * direction.sin()];
             tans.push(d);
             let p = add(*pts.last().unwrap(), scale(d, len / SEGMENTS as f64));
             pts.push(p);
@@ -284,6 +287,24 @@ fn palm(trunks: &mut MeshArrays, leaves: &mut MeshArrays, site: &Site, ground_at
                 let lc = scale(col, tone * (0.92 + 0.16 * t));
                 let nrm = norm(cross([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [ta[0] - a[0], ta[1] - a[1], ta[2] - a[2]]));
                 // the rachis side a little darker (the leaflets' bases shade each other)
+                if leaflets {
+                    // Two distinct ranks of tapered pinnae occupy the two triangles
+                    // previously covering a single solid strip. The central gap
+                    // transmits the background between successive tips.
+                    let root_col = scale(lc, 0.82);
+                    let fold = add(reach, scale(up, l * (0.06 + 0.12 * age)));
+                    let mid = add(p0, scale(seg, 0.46));
+                    let tip_a = add(add(p0, scale(seg, 0.58)), fold);
+                    let tip_b = add(add(p0, scale(seg, 0.98)), add(scale(reach, 0.91), [0.0, -0.07 * l, 0.0]));
+                    let root = leaves.vertex(a, nrm, root_col);
+                    let split = leaves.vertex(mid, nrm, root_col);
+                    let end = leaves.vertex(p1, nrm, root_col);
+                    let t0 = leaves.vertex(tip_a, nrm, scale(lc, 1.08));
+                    let t1 = leaves.vertex(tip_b, nrm, lc);
+                    leaves.tri_idx(root, split, t0);
+                    leaves.tri_idx(split, end, t1);
+                    continue;
+                }
                 let (ia, ib) = (leaves.vertex(a, nrm, scale(lc, 0.82)), leaves.vertex(b, nrm, scale(lc, 0.82)));
                 let (ita, itb) = (leaves.vertex(ta, nrm, scale(lc, 1.08)), leaves.vertex(tb, nrm, scale(lc, 1.08)));
                 leaves.tri_idx(ia, ib, itb);
@@ -517,10 +538,14 @@ pub fn build(sites: &[Site], ground_at: &dyn Fn(f64, f64) -> f64) -> Palms {
 
 /// `build`, with or without the second pass (`detail`).
 pub fn build_with(sites: &[Site], ground_at: &dyn Fn(f64, f64) -> f64, detail: bool) -> Palms {
+    build_leaflets(sites, ground_at, detail, false)
+}
+
+pub fn build_leaflets(sites: &[Site], ground_at: &dyn Fn(f64, f64) -> f64, detail: bool, leaflets: bool) -> Palms {
     let mut trunks = MeshArrays::new("palms:trunks");
     let mut leaves = MeshArrays::new("palms:leaves");
     for s in sites {
-        palm(&mut trunks, &mut leaves, s, ground_at, detail);
+        palm(&mut trunks, &mut leaves, s, ground_at, detail, leaflets);
     }
     Palms { trunks: trunks.freeze(), leaves: leaves.freeze(), count: sites.len() }
 }
@@ -570,6 +595,17 @@ mod tests {
         assert!(hi - lo > 0.3, "unsurveyed palms differ: {tops:?}");
         assert!(lo > DEFAULT_HEIGHT_M * 0.8 && hi < DEFAULT_HEIGHT_M * 1.2, "{tops:?}");
         assert!(b.leaves.triangles() + b.trunks.triangles() < 6_000, "{} triangles", b.leaves.triangles() + b.trunks.triangles());
+    }
+
+    #[test]
+    fn split_leaflets_keep_the_surveyed_trunk_and_the_triangle_budget() {
+        let sites = [Site { x: 10.0, z: -5.0, height_m: Some(13.7), crown_m: Some(9.0), id: 7 }];
+        let ground = |_: f64, _: f64| 2.0;
+        let original = build_with(&sites, &ground, true);
+        let split = build_leaflets(&sites, &ground, true, true);
+        assert_eq!(original.trunks.positions, split.trunks.positions);
+        assert_eq!(original.leaves.triangles(), split.leaves.triangles());
+        assert_ne!(original.leaves.positions, split.leaves.positions);
     }
 
     #[test]
