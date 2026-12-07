@@ -2874,6 +2874,81 @@ pub fn player_car(lib: &Library, body: &str, datum: [f64; 3], rot: [f64; 4], spi
     })
 }
 
+/// Build a 3D smartphone `GpuAgent` socketed directly into `person`'s active hand
+/// for phone-holding poses (`Family::PhoneBrowse`, `Family::SitBenchPhone`,
+/// `Family::Call`, `Family::Text`, `Family::Photo`).
+///
+/// Uses `eo_agents::props::prop_slot(HeldPropKind::Phone)` when handheld prop models
+/// are installed (detailed Blender `smartphone.glb`), falling back seamlessly to
+/// `lib.meta.phone_model` so phones render on every quality tier (including default
+/// `medium` without `--npc-life`). Returns `None` for non-phone families or when no
+/// hand socket / phone model is available.
+pub fn person_held_phone_instance(
+    lib: &Library,
+    person: &GpuAgent,
+    clip_family: crate::motion::Family,
+) -> Option<GpuAgent> {
+    use crate::motion::Family;
+    if !clip_family.holds_phone() {
+        return None;
+    }
+    let model = lib.phone_prop_model()?;
+    let prop_color = 0x00ff_ffff | (person.color & 0xff00_0000);
+    let bore_mask = crate::AGENT_IN_BORE | (crate::BORE_DEPTH_MAX_Q << crate::BORE_DEPTH_SHIFT);
+    let flags = crate::AGENT_PLAYER | (person.flags & bore_mask);
+
+    if clip_family == Family::Photo {
+        let mut ph = crate::rig::phone(lib, person)?;
+        ph.model = model;
+        ph.color = prop_color;
+        ph.flags = flags;
+        return Some(ph);
+    }
+
+    let s = person.scale;
+    let (wrist, fingers, palm_normal, lateral) = match clip_family {
+        Family::PhoneBrowse | Family::SitBenchPhone => crate::rig::right_hand(lib, person)?,
+        _ => match (crate::rig::left_hand(lib, person), crate::rig::right_hand(lib, person)) {
+            (Some(l), Some(r)) if l.0.y > r.0.y + 0.10 * s => l,
+            (_, Some(r)) => r,
+            (Some(l), None) => l,
+            (None, None) => return None,
+        },
+    };
+
+    let z = palm_normal.normalize_or(Vec3::Z);
+    let horizontal_edge_grip =
+        z.y.abs() < 0.35 && lateral.y.abs() > 0.75 && fingers.y.abs() < 0.25;
+    let along_fingers = !horizontal_edge_grip;
+    let raw_y = if along_fingers { fingers } else { lateral };
+    let y_up = if raw_y.y < -0.35 { -raw_y } else { raw_y };
+    let y = (y_up - z * y_up.dot(z)).normalize_or(Vec3::Y);
+    let x = y.cross(z).normalize_or(Vec3::X);
+    let rot = Quat::from_mat3(&glam::Mat3::from_cols(x, y, z)).normalize();
+    let phone_pos = if along_fingers {
+        wrist + fingers * (0.076 * s) + z * (0.021 * s + crate::rig::PHONE_M[2] * 0.5)
+    } else {
+        wrist
+            + fingers * (0.060 * s)
+            + z * (0.021 * s + crate::rig::PHONE_M[2] * 0.5)
+            + y * (0.024 * s)
+    };
+
+    Some(GpuAgent {
+        pos: phone_pos.to_array(),
+        model,
+        rot: rot.to_array(),
+        color: prop_color,
+        flags,
+        anim: 0.0,
+        steer: 0.0,
+        speed: 0.0,
+        scale: 1.0,
+        clip_phase: 0.0,
+        clip: 0,
+    })
+}
+
 #[cfg(test)]
 mod lamp_flag_tests {
     use super::*;
@@ -3277,5 +3352,78 @@ mod lamp_flag_tests {
             feeder.build(&f, &mut out);
         }
         assert_eq!(out[0].speed, 0.0, "settled stopped walker must reach exact 0.0 speed");
+    }
+
+    #[test]
+    fn person_held_phone_instance_attaches_to_phone_poses_and_respects_fallbacks() {
+        use crate::motion::Family;
+        use crate::pose_edit::{Side, joint};
+        use crate::rocketbox::JOINTS;
+
+        let mut lib = Library::default();
+        let n = JOINTS.len();
+        lib.meta.clip_frames = [1, 1, 1, 1];
+        lib.meta.clip_base = [0, 1, 2, 3];
+        // Four identity frames (walk, idle, talk, phone).
+        for _ in 0..4 {
+            for _ in 0..n {
+                lib.bones.push([1.0, 0.0, 0.0, 0.0]);
+                lib.bones.push([0.0, 1.0, 0.0, 0.0]);
+                lib.bones.push([0.0, 0.0, 1.0, 0.0]);
+            }
+        }
+        lib.meshes.push(crate::GpuMesh { pad: [0, n as u32, 0], ..Default::default() });
+        lib.models.push(crate::GpuModel { class: crate::CLASS_PERSON, ..Default::default() });
+        lib.meta.people_models.push(0);
+        lib.meta.motion.person_group.push(0);
+
+        // Bind pose with right hand held palm-up in front of chest (portrait phone cradle).
+        let mut bind = vec![[0.0f32; 3]; n];
+        bind[Side::Right.j("Hand")] = [-0.05, 1.22, 0.30];
+        // Fingers point forward-up (+0.6 Y, +0.8 Z), pinky->index lateral points -X -> palm normal points (+0.8 Y, -0.6 Z) toward eyes!
+        bind[Side::Right.j("Finger2")] = [-0.05, 1.22 + 0.06, 0.30 + 0.08];
+        bind[Side::Right.j("Finger1")] = [-0.05 - 0.03, 1.22 + 0.05, 0.30 + 0.07];
+        bind[Side::Right.j("Finger4")] = [-0.05 + 0.03, 1.22 + 0.05, 0.30 + 0.07];
+        bind[joint("Bip01 Head")] = [0.0, 1.58, 0.0];
+        lib.meta.motion.group_bind.push(bind);
+        lib.meta.phone_model = Some(77);
+
+        let person = GpuAgent {
+            pos: [10.0, -5.0, 20.0],
+            model: 0,
+            rot: Quat::IDENTITY.to_array(),
+            color: 0xc0ff_ffff,
+            flags: crate::bore_flags(12.5),
+            anim: 0.0,
+            steer: 0.0,
+            speed: 0.0,
+            scale: 1.0,
+            clip_phase: 0.0,
+            clip: CLIP_PHONE,
+        };
+
+        // Non-phone families return None.
+        assert!(person_held_phone_instance(&lib, &person, Family::SitBench).is_none());
+        assert!(person_held_phone_instance(&lib, &person, Family::LeanWall).is_none());
+        assert!(person_held_phone_instance(&lib, &person, Family::SitDown).is_none());
+        assert!(person_held_phone_instance(&lib, &person, Family::StandUp).is_none());
+
+        // PhoneBrowse falls back cleanly to `meta.phone_model` (77) when handheld_prop_models is empty.
+        let ph = person_held_phone_instance(&lib, &person, Family::PhoneBrowse).expect("phone instance");
+        assert_eq!(ph.model, 77);
+        assert_eq!(ph.color >> 24, 0xc0, "inherits person alpha fade");
+        assert_ne!(ph.flags & crate::AGENT_PLAYER, 0);
+        assert_eq!(crate::bore_depth_of_flags(ph.flags), Some(12.5), "preserves bore depth flags");
+        let hand_world = glam::Vec3::new(10.0 - 0.05, -5.0 + 1.22, 20.0 + 0.30);
+        let phone_pos = glam::Vec3::from(ph.pos);
+        assert!(phone_pos.distance(hand_world) < 0.14, "phone must sit in palm (dist={:.3} m)", phone_pos.distance(hand_world));
+        let screen = Quat::from_array(ph.rot) * glam::Vec3::Z;
+        assert!(screen.y > 0.6 && screen.z < -0.4, "phone screen should tilt up-back toward eyes (screen={screen:?})");
+
+        // When handheld_prop_models installs the detailed Blender smartphone GLB (model 99), prefer it!
+        lib.meta.handheld_prop_models = vec![crate::NO_MESH; crate::props::HANDHELD_PROP_COUNT];
+        lib.meta.handheld_prop_models[crate::props::prop_slot(HeldPropKind::Phone).unwrap()] = 99;
+        let ph2 = person_held_phone_instance(&lib, &person, Family::SitBenchPhone).expect("seated phone instance");
+        assert_eq!(ph2.model, 99, "must prefer detailed Blender smartphone model when installed");
     }
 }

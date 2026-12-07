@@ -372,6 +372,11 @@ fn lod_select(i: u32, o: Object) -> vec3<u32> {
     if ((o.kind & 255u) == KIND_SEA && params.occ.z == 1u) {
         visible = false;
     }
+    // (`--no-underground-cull`) deep underground inside an enclosed station box,
+    // reject exterior city/street/terrain objects strictly above the station roof slab.
+    if (params.guard.w != 0.0 && o.min.y > params.guard.w) {
+        visible = false;
+    }
     return vec3<u32>(select(0u, 1u, visible), first, count);
 }
 

@@ -166,10 +166,15 @@ struct HeroStrandDomUniform {
 @group(1) @binding(9) var<storage, read> sky_clusters: array<u32>;
 @group(1) @binding(10) var sky_prev: texture_2d<f32>;
 @group(1) @binding(11) var sky_rep: sampler;
-// (look_ext.wgsl 13, 14) the ambient volume and its street-level plane (`amb_sample`).
+// (look_ext.wgsl 13-18, 25) ambient volume, local cubemap probe grid, light shadows, and InteriorVolumes.
 @group(1) @binding(13) var lx_ambient_volume: texture_3d<f32>;
 @group(1) @binding(14) var lx_ambient_plane: texture_2d<f32>;
+@group(1) @binding(15) var lx_probe_grid: texture_2d_array<f32>;
+@group(1) @binding(16) var<storage, read> lx_probe_table: array<vec4<f32>>;
+@group(1) @binding(17) var lx_light_shadow_atlas: texture_depth_2d_array;
+@group(1) @binding(18) var<storage, read> lx_light_shadow_table: array<vec4<f32>>;
 @group(1) @binding(23) var lk_cloud_refl: texture_2d<f32>;
+@group(1) @binding(25) var<storage, read> lx_interiors: array<InteriorVolume>;
 
 struct HeroVertOut {
     @builtin(position) clip: vec4<f32>,
@@ -391,10 +396,8 @@ fn hero_shadow_cascade(c: i32, world: vec3<f32>, ng: vec3<f32>) -> f32 {
     );
 }
 
-// Commercial interior enclosure mask matching `look_light.wgsl::lk_sm_enclosure` (Bay Market).
-// Returns 0.0 outdoors and ramps smoothly to 1.0 inside enclosed stores so heroes receive
-// exact indoor exposure (sealing out 14:00 outdoor sun/sky/rim/fog that caused whiteout!).
-fn hero_sm_enclosure(world: vec3<f32>) -> f32 {
+// Legacy 24x24 m Bay Market enclosure fallback strictly for `--no-interior-volumes` kill-switch parity.
+fn hero_legacy_sm_enclosure(world: vec3<f32>) -> f32 {
     if (look.hemi_ground.w < 0.5) {
         return 0.0;
     }
@@ -423,7 +426,18 @@ fn hero_sm_enclosure(world: vec3<f32>) -> f32 {
     return in_y * in_box * mix(0.35, 1.0, depth_z * depth_x);
 }
 
-// Warm neutral commercial interior environment gradient matching `look_light.wgsl::lk_sm_env_rad`.
+// Unified multi-volume interior enclosure mask (`iv_eval(world)` across Embarcadero, Bay Market,
+// Conservatory, Toll Plaza, Bay Bridge lower deck, and Ferry Arcade), falling back to the legacy
+// 24x24 m Bay Market box only when `--no-interior-volumes` is active.
+fn hero_sm_enclosure(world: vec3<f32>) -> f32 {
+    if (SF_INTERIOR_VOLUMES && iv_enabled()) {
+        let iv = iv_eval(world);
+        return max(iv.seal_sky, iv.seal_sun);
+    }
+    return hero_legacy_sm_enclosure(world);
+}
+
+// Legacy analytical interior environment gradient (used only when `--no-interior-volumes` is active).
 fn hero_sm_env_rad(r: vec3<f32>, sm_base: f32) -> vec3<f32> {
     let up = smoothstep(-0.15, 0.45, r.y);
     let ceil_hi = smoothstep(0.25, 0.85, r.y);
@@ -433,13 +447,141 @@ fn hero_sm_env_rad(r: vec3<f32>, sm_base: f32) -> vec3<f32> {
     return mix(mix(floor_col, wall_col, up), ceil_col, ceil_hi) * sm_base;
 }
 
+const HERO_PG_ENTRY: u32 = 2u;
+
+// Lagarde (2012) ray-AABB parallax correction for interior cubemap probes (`probe_grid.wgsl::pg_box_parallax`).
+fn hero_pg_box_parallax(world: vec3<f32>, r: vec3<f32>, probe_pos: vec3<f32>, box_min: vec3<f32>, box_max: vec3<f32>) -> vec3<f32> {
+    let rd = normalize(r);
+    let safe_r = select(rd, vec3<f32>(1e-5), abs(rd) < vec3<f32>(1e-5));
+    let inv_r = vec3<f32>(1.0) / safe_r;
+    let t0 = (box_min - world) * inv_r;
+    let t1 = (box_max - world) * inv_r;
+    let tmax = max(t0, t1);
+    let dist = max(min(min(tmax.x, tmax.y), tmax.z), 0.15);
+    let hit_pos = world + rd * dist;
+    return normalize(hit_pos - probe_pos);
+}
+
+fn hero_pg_sample_entry(entry_idx: u32, d: vec3<f32>, lod: f32) -> vec3<f32> {
+    let a = abs(d);
+    var f = 0u;
+    var fw = vec3<f32>(1.0, 0.0, 0.0);
+    var up = vec3<f32>(0.0, 1.0, 0.0);
+    if (a.x >= a.y && a.x >= a.z) {
+        f = select(1u, 0u, d.x > 0.0);
+        fw = vec3<f32>(sign(d.x), 0.0, 0.0);
+    } else if (a.y >= a.z) {
+        f = select(3u, 2u, d.y > 0.0);
+        fw = vec3<f32>(0.0, sign(d.y), 0.0);
+        up = vec3<f32>(0.0, 0.0, -sign(d.y));
+    } else {
+        f = select(5u, 4u, d.z > 0.0);
+        fw = vec3<f32>(0.0, 0.0, sign(d.z));
+    }
+    let right = cross(fw, up);
+    let k = 1.0 / max(dot(d, fw), 1e-6);
+    let h = 0.5 * exp2(ceil(lod) - lx_probe_table[iv_nu(d.x)].y);
+    let uv = clamp(vec2<f32>(dot(d, right) * k * 0.5 + 0.5, 0.5 - dot(d, up) * k * 0.5), vec2<f32>(h), vec2<f32>(1.0 - h));
+    let q = lx_probe_table[HERO_PG_ENTRY + 2u * entry_idx + 1u];
+    let l0 = i32(q.x + 0.5) * 6 + i32(f);
+    var c = textureSampleLevel(lx_probe_grid, sky_rep, uv, l0, lod).rgb * q.z;
+    if (q.z < 1.0) {
+        let l1 = i32(q.y + 0.5) * 6 + i32(f);
+        c = c + textureSampleLevel(lx_probe_grid, sky_rep, uv, l1, lod).rgb * (1.0 - q.z);
+    }
+    return c;
+}
+
+// Parallax-corrected local interior cubemap lookup matching `probe_grid.wgsl::pg_sample_interior`.
+fn hero_pg_sample_interior(
+    world: vec3<f32>,
+    r: vec3<f32>,
+    rough: f32,
+    box_min: vec3<f32>,
+    box_max: vec3<f32>,
+    slot_hint: f32,
+) -> vec4<f32> {
+    let nu = iv_nu(world.y);
+    let hdr = lx_probe_table[nu];
+    let n = u32(hdr.x + 0.5);
+    if (n == 0u || textureNumLayers(lx_probe_grid) < 6u) {
+        return vec4<f32>(0.0);
+    }
+    let b_lo = box_min - vec3<f32>(2.0);
+    let b_hi = box_max + vec3<f32>(2.0);
+    let has_box = all(box_max > box_min + vec3<f32>(0.25));
+    var w1 = 0.0;
+    var w2 = 0.0;
+    var i1 = 0u;
+    var i2 = 0u;
+    var p1 = vec3<f32>(0.0);
+    var p2 = vec3<f32>(0.0);
+    var cov = 0.0;
+    for (var e = 0u; e < n; e = e + 1u) {
+        let pe = lx_probe_table[HERO_PG_ENTRY + 2u * e];
+        if (pe.w <= 0.001) {
+            continue;
+        }
+        if (has_box && (any(pe.xyz < b_lo) || any(pe.xyz > b_hi))) {
+            continue;
+        }
+        let dv = world - pe.xyz;
+        let d2 = dot(dv, dv);
+        let w = pe.w / (d2 + 9.0);
+        cov = max(cov, pe.w);
+        if (w > w1) {
+            w2 = w1;
+            i2 = i1;
+            p2 = p1;
+            w1 = w;
+            i1 = e;
+            p1 = pe.xyz;
+        } else if (w > w2) {
+            w2 = w;
+            i2 = e;
+            p2 = pe.xyz;
+        }
+    }
+    if (w1 <= 0.0 && slot_hint >= 0.0) {
+        let hi = u32(slot_hint + 0.5);
+        if (hi < n) {
+            let pe = lx_probe_table[HERO_PG_ENTRY + 2u * hi];
+            if (pe.w > 0.001) {
+                w1 = pe.w;
+                i1 = hi;
+                p1 = pe.xyz;
+                cov = pe.w;
+            }
+        }
+    }
+    if (w1 <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    let lod = clamp(hdr.y + 2.0 * log2(max(1.16 * max(rough, 0.04), 1e-4)), 0.0, hdr.z);
+    let d1 = select(normalize(r), hero_pg_box_parallax(world, r, p1, box_min, box_max), has_box);
+    var rad = hero_pg_sample_entry(i1, d1, lod);
+    if (rough <= 0.48 && w2 > 0.001 * w1) {
+        let d2 = select(normalize(r), hero_pg_box_parallax(world, r, p2, box_min, box_max), has_box);
+        let rad2 = hero_pg_sample_entry(i2, d2, lod);
+        rad = mix(rad, rad2, w2 / (w1 + w2));
+    }
+    return vec4<f32>(max(rad, vec3<f32>(0.0)), clamp(cov, 0.0, 1.0));
+}
+
 fn hero_sun_vis(world: vec3<f32>, ng: vec3<f32>) -> f32 {
-    let sm_enc = hero_sm_enclosure(world);
-    if (sm_enc > 0.98) {
+    var seal_sun = 0.0;
+    var use_iv = false;
+    if (SF_INTERIOR_VOLUMES && iv_enabled()) {
+        seal_sun = iv_eval(world).seal_sun;
+        use_iv = true;
+    } else {
+        seal_sun = hero_legacy_sm_enclosure(world);
+    }
+    if (seal_sun > select(0.98, 0.995, use_iv)) {
         return 0.0;
     }
     if (look.key_dir.w <= 0.0) {
-        return 1.0 - sm_enc;
+        return 1.0 - seal_sun;
     }
     let vd = dot(world - look.cam_pos.xyz, look.cam_fwd.xyz);
     var c = 0;
@@ -460,7 +602,8 @@ fn hero_sun_vis(world: vec3<f32>, ng: vec3<f32>) -> f32 {
         cloud_t = mix(1.0, skyu.beam.x, stratus);
     }
     let fade = 1.0 - smoothstep(look.cascade_split.w, look.cascade_split.z, vd);
-    return mix(1.0, s, look.key_dir.w * fade) * cloud_t * (1.0 - sm_enc * 0.96);
+    let sun_keep = select(1.0 - seal_sun * 0.96, 1.0 - seal_sun, use_iv);
+    return mix(1.0, s, look.key_dir.w * fade) * cloud_t * sun_keep;
 }
 
 // Analytic split-sum DFG approximation (Karis 2014, matching look_light.wgsl).
@@ -538,15 +681,38 @@ fn hero_env_occluded(env: vec3<f32>, irr: vec3<f32>) -> vec3<f32> {
     return select(env, env * (cap / max(l, 1e-6)), l > cap);
 }
 
-// World-aware environment reflection replacing bright outdoor blue sky with neutral indoor
-// store lighting inside Bay Market (`hero_sm_enclosure(world)` matching `look_light.wgsl`).
+// World-aware environment reflection unified with `look_light.wgsl` across all registered
+// `InteriorVolume`s (parallax-corrected local cubemap probes + `iv_env_fallback`), keeping the
+// legacy Bay Market gradient strictly behind `--no-interior-volumes`.
 fn hero_env_radiance_at(world: vec3<f32>, r: vec3<f32>, rough: f32) -> vec3<f32> {
+    if (SF_INTERIOR_VOLUMES && iv_enabled()) {
+        let iv = iv_eval(world);
+        if (iv.seal_sky > 0.001 || (iv.weight > 0.05 && (iv.flags & IV_PARALLAX_PROBE) != 0u)) {
+            var iv_base = iv.ambient_floor.w;
+            if (iv_base <= 0.0) {
+                let env_i = mix(look.ambient.w * look.env_class.x, 1.0, lk_phys());
+                let sky_ref = look.hemi_sky.xyz + look.ambient.xyz + hero_sh(vec3<f32>(0.0, 1.0, 0.0)) * env_i;
+                iv_base = max(lk_luma(sky_ref) * 0.18, 0.030 / max(look.key.w, 0.25));
+            }
+            let iv_fb = iv_env_fallback(r, iv.ambient_floor.rgb, max(iv_base, 0.08));
+            var iv_env = iv_fb;
+            if ((iv.flags & IV_PARALLAX_PROBE) != 0u) {
+                let pg_iv = hero_pg_sample_interior(world, r, rough, iv.probe_box_min.xyz, iv.probe_box_max.xyz, iv.probe_box_min.w);
+                iv_env = mix(iv_fb, pg_iv.rgb, pg_iv.w);
+            }
+            let spec_w = clamp(select(iv.seal_sky, max(iv.seal_sky, iv.weight * 0.85), (iv.flags & IV_PARALLAX_PROBE) != 0u), 0.0, 1.0);
+            if (spec_w >= 0.999) {
+                return max(iv_env, vec3<f32>(0.0));
+            }
+            return max(mix(hero_env_radiance(r, rough), iv_env, spec_w), vec3<f32>(0.0));
+        }
+        return max(hero_env_radiance(r, rough), vec3<f32>(0.0));
+    }
     var env = hero_env_radiance(r, rough);
-    let sm_enc = hero_sm_enclosure(world);
+    let sm_enc = hero_legacy_sm_enclosure(world);
     if (sm_enc > 0.001) {
         let env_i = look.ambient.w * max(look.env_class.x, 0.45);
         let sky_ref = look.hemi_sky.xyz + look.ambient.xyz + hero_sh(vec3<f32>(0.0, 1.0, 0.0)) * env_i;
-        // Match `look_light.wgsl:846,867`: ambient-volume (~0.18x indoors) x 0.18 -> ~0.034x outdoor sky!
         let sm_base = max(lk_luma(sky_ref) * 0.034, 0.018 / max(look.key.w, 0.25));
         env = mix(env, hero_sm_env_rad(r, sm_base), sm_enc);
     }
@@ -573,35 +739,49 @@ fn hero_ssgi_bounce(b: vec3<f32>) -> vec3<f32> {
 }
 
 // Indirect diffuse irradiance at `n` (warm-ground / cool-sky hemisphere + ambient + SH9),
-// with horizontal urban-bounce floor (prevents crushed charcoal backlit shadow cheeks!),
-// exact Bay Market interior enclosure sealing (`hero_sm_enclosure`), and 5-tap denoised SSAO.
+// unified with `look_light.wgsl` across all registered `InteriorVolume`s, and 5-tap denoised SSAO.
 fn hero_indirect_irradiance(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
-    let sm_enc = hero_sm_enclosure(world);
-    let out_w = 1.0 - sm_enc;
-    // The city's fill (look_light.wgsl), as the crowd beside the hero takes it: the rig's two
-    // hemispheres, its ambient and the sky's SH at the city's weight (the whole of it under the
-    // physical daylight), and with the ambient volume (`--ambient-volume`) the volume's
-    // irradiance: the sky the street's walls and lids hide replaced by the light off them
-    // (ambient.wgsl `amb_irradiance`). With the open sky in shade a hero went grey and cool
-    // beside the warm crowd (round 3, Castro). The volume's ground bounce is left to
-    // `hskin_ground_bounce`, which measures the street itself in its place, as the crowd's does.
-    let hemi = mix(look.hemi_ground.xyz, look.hemi_sky.xyz, n.y * 0.5 + 0.5);
-    let env_i = mix(look.ambient.w * look.env_class.x, 1.0, lk_phys());
-    let env_e = hero_sh(n) * env_i;
-    var irr_raw = hemi + look.ambient.xyz + env_e;
-    if (amb_on()) {
-        irr_raw = amb_irradiance(amb_sample(world, n), n, env_e);
+    var sky_seal = 0.0;
+    var irr = vec3<f32>(0.0);
+    if (SF_INTERIOR_VOLUMES && iv_enabled()) {
+        let iv = iv_eval(world);
+        sky_seal = iv.seal_sky;
+        let iv_has_floor = sky_seal >= 0.999 && iv.ambient_floor.w > 0.0;
+        if (!iv_has_floor) {
+            let hemi = mix(look.hemi_ground.xyz, look.hemi_sky.xyz, n.y * 0.5 + 0.5);
+            let env_i = mix(look.ambient.w * look.env_class.x, 1.0, lk_phys());
+            let env_e = hero_sh(n) * env_i;
+            irr = hemi + look.ambient.xyz + env_e;
+            if (sky_seal < 0.999 && amb_on()) {
+                irr = amb_irradiance(amb_sample(world, n), n, env_e);
+            }
+        }
+        if (sky_seal > 0.001) {
+            let iv_base = select(
+                max(lk_luma(irr) * 0.18, 0.030 / max(look.key.w, 0.25)),
+                iv.ambient_floor.w,
+                iv.ambient_floor.w > 0.0,
+            );
+            let iv_floor_col = mix(iv.ambient_floor.rgb * 0.90, iv.ambient_floor.rgb * 1.08, n.y * 0.5 + 0.5) * iv_base;
+            irr = mix(irr, iv_floor_col, sky_seal);
+        }
+    } else {
+        sky_seal = hero_legacy_sm_enclosure(world);
+        let hemi = mix(look.hemi_ground.xyz, look.hemi_sky.xyz, n.y * 0.5 + 0.5);
+        let env_i = mix(look.ambient.w * look.env_class.x, 1.0, lk_phys());
+        let env_e = hero_sh(n) * env_i;
+        var irr_raw = hemi + look.ambient.xyz + env_e;
+        if (amb_on()) {
+            irr_raw = amb_irradiance(amb_sample(world, n), n, env_e);
+        }
+        irr = irr_raw;
+        if (sky_seal > 0.001) {
+            let sm_base = max(lk_luma(irr_raw) * 0.034, 0.018 / max(look.key.w, 0.25));
+            let sm_bounce = mix(vec3<f32>(0.99, 0.96, 0.91), vec3<f32>(1.03, 1.01, 0.97), n.y * 0.5 + 0.5) * sm_base;
+            irr = mix(irr, sm_bounce, sky_seal);
+        }
     }
-    // The scene's own fill, as the crowd is lit (no floor of the sun's light in the shade: a floor
-    // proportional to the key once lit shaded hands and faces orange at golden hour).
-    var irr = irr_raw;
-    if (sm_enc > 0.001) {
-        // Commercial interior enclosure matching `look_light.wgsl:846,863-870`:
-        // `look_light` applies `--ambient-volume` (~0.18x indoors) BEFORE `0.18x` `sm_base` -> `~0.034x`!
-        let sm_base = max(lk_luma(irr_raw) * 0.034, 0.018 / max(look.key.w, 0.25));
-        let sm_bounce = mix(vec3<f32>(0.99, 0.96, 0.91), vec3<f32>(1.03, 1.01, 0.97), n.y * 0.5 + 0.5) * sm_base;
-        irr = mix(irr, sm_bounce, sm_enc);
-    }
+    let out_w = 1.0 - sky_seal;
     // (No hero probe here: its SH, held to the fill's luminance but keeping its own hue, mostly
     // the sky's, cooled and dimmed heroes in daylight shade against the crowd, which has no such
     // term (round 4, Castro: R/B 1.34 with it, 1.38 without, the crowd 1.48). The eyes still
@@ -627,7 +807,7 @@ fn hero_indirect_irradiance(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
                 let a3 = textureSampleLevel(lk_ao, lk_ao_samp, uv + vec2<f32>(0.0, st.y), 0.0);
                 let a4 = textureSampleLevel(lk_ao, lk_ao_samp, uv - vec2<f32>(0.0, st.y), 0.0);
                 let ao_s = (a0 * 2.0 + a1 + a2 + a3 + a4) / 6.0;
-                irr = irr * mix(1.0, clamp(ao_s.a, 0.65, 1.0), mix(0.24, 0.52, sm_enc)) + hero_ssgi_bounce(ao_s.rgb) * out_w;
+                irr = irr * mix(1.0, clamp(ao_s.a, 0.65, 1.0), mix(0.24, 0.52, sky_seal)) + hero_ssgi_bounce(ao_s.rgb) * out_w;
             }
         }
     }
@@ -701,11 +881,23 @@ fn hero_low_beam(dep: f32, h: f32) -> f32 {
 }
 
 fn hero_local_light_e(li: HeroSkyLight, l: vec3<f32>, dist: f32) -> f32 {
+    if (li.kind == 10u) {
+        return 0.0;
+    }
+    let r_max = max(li.range, 0.1);
+    if (dist >= r_max) {
+        return 0.0;
+    }
     // Physical area-light radius floor prevents 1/r^2 singularities when an NPC stands within
     // centimetres of a streetlamp, parked car headlamp, or shop display emitter!
     let d2 = max(dist * dist + li.size * li.size * 0.5, 0.25);
-    let w = clamp(1.0 - pow(dist / max(li.range, 0.1), 4.0), 0.0, 1.0);
+    let w = clamp(1.0 - pow(dist / r_max, 4.0), 0.0, 1.0);
+    let w2 = w * w;
+    let is_int_tube = (li.kind == 4u || li.kind == 11u) && li.cos_outer < 0.0;
     let ca = dot(-l, li.dir);
+    if (is_int_tube && (w2 < 0.015 || ca <= li.cos_outer)) {
+        return 0.0;
+    }
     let cine = SF_CINEMATIC && sky_on(skyu.flags.x, SKY_CINEMATIC);
     var shape = 1.0;
     if (li.kind == 0u) {
@@ -738,25 +930,51 @@ fn hero_local_light_e(li: HeroSkyLight, l: vec3<f32>, dist: f32) -> f32 {
             shape = sf_rear_lamp_shape(-l, li.dir);
         }
     }
-    let raw_e = li.intensity * shape * w * w / d2;
+    var raw_e = li.intensity * shape * w2 / d2;
+    if (LS_SHADER && li.pad >= 1.0 && raw_e > 0.0) {
+        let p_world = li.pos - l * dist;
+        raw_e = raw_e * ls_light_visibility(u32(li.pad) - 1u, p_world, l);
+    }
     return min(raw_e, 14.0);
 }
 
-// Range + aerial fog factor [0..1] (0 = clear, 1 = full fog) matching the city pass,
-// sealed cleanly inside enclosed commercial interiors (`hero_sm_enclosure`).
+// Range + aerial fog factor [0..1] (0 = clear, 1 = full fog/haze) matching `look_light.wgsl`,
+// sealing outdoor marine fog and folding `IV_DEPTH_HAZE` transmittance inside `InteriorVolume`s.
 fn hero_fog_factor(world: vec3<f32>) -> f32 {
-    let sm_enc = hero_sm_enclosure(world);
-    if (sm_enc > 0.98) {
-        return 0.0;
-    }
     let vd = length(world - look.cam_pos.xyz);
     let dh = world.y - look.cam_pos.y;
     let fd = select(vd, vd * sky_path_density(dh), skyu.flags.x != 0u);
+    if (SF_INTERIOR_VOLUMES && iv_enabled()) {
+        let iv = iv_eval(world);
+        let out_fog = smoothstep(look.fog.x, look.fog.y, fd) * (1.0 - iv.seal_sky);
+        var iv_h = 0.0;
+        if ((iv.flags & IV_DEPTH_HAZE) != 0u && iv.haze_params.w > 0.0 && iv.weight > 0.01) {
+            iv_h = clamp((1.0 - exp(-vd * iv.haze_params.w)) * iv.weight, 0.0, 0.72);
+        }
+        return clamp(out_fog + iv_h * (1.0 - out_fog), 0.0, 0.99);
+    }
+    let sm_enc = hero_legacy_sm_enclosure(world);
+    if (sm_enc > 0.98) {
+        return 0.0;
+    }
     return smoothstep(look.fog.x, look.fog.y, fd) * (1.0 - sm_enc);
 }
 
-// Range + aerial fog matching the city pass.
+// Range + aerial fog + `IV_DEPTH_HAZE` subterranean/conservatory distance haze matching `look_light.wgsl`.
 fn hero_apply_fog(world: vec3<f32>, col: vec3<f32>) -> vec3<f32> {
+    if (SF_INTERIOR_VOLUMES && iv_enabled()) {
+        let iv = iv_eval(world);
+        let vd = length(world - look.cam_pos.xyz);
+        let dh = world.y - look.cam_pos.y;
+        let fd = select(vd, vd * sky_path_density(dh), skyu.flags.x != 0u);
+        let out_fog = smoothstep(look.fog.x, look.fog.y, fd) * (1.0 - iv.seal_sky);
+        var out_col = mix(col, look.fog_color.xyz, out_fog);
+        if ((iv.flags & IV_DEPTH_HAZE) != 0u && iv.haze_params.w > 0.0 && iv.weight > 0.01) {
+            let iv_h = clamp((1.0 - exp(-vd * iv.haze_params.w)) * iv.weight, 0.0, 0.72);
+            out_col = mix(out_col, iv.haze_params.rgb, iv_h);
+        }
+        return out_col;
+    }
     return mix(col, look.fog_color.xyz, hero_fog_factor(world));
 }
 

@@ -109,12 +109,17 @@ pub fn people_bounce() -> bool {
     PEOPLE_BOUNCE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// `--people-contact`: the ground round each person occluded by their body
-/// (people_contact.wgsl, its own pipeline after the agents' opaque list; the
-/// library's contact anchors, eo-agents `people::add_contact_anchors`), made
-/// with the agents' pipelines after this is set; off, nothing of it is
-/// compiled, made or drawn.
-static PEOPLE_CONTACT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// `--people-contact` (default on; `--no-people-contact` turns it off): the ground
+/// round each person occluded by their body (people_contact.wgsl, its own pipeline
+/// after the agents' opaque list; the library's contact anchors, eo-agents
+/// `people::add_contact_anchors`), made with the agents' pipelines after this is
+/// set; off, nothing of it is compiled, made or drawn.
+static PEOPLE_CONTACT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Distance reach (m) of the soft contact shadow pass (`people_contact.wgsl`):
+/// tight `45 m` on `low`/`medium` (`< 0.3 ms` budget), `90 m` on `high`/`hyper`.
+pub const PEOPLE_CONTACT_REACH_MEDIUM_M: f32 = 45.0;
+pub const PEOPLE_CONTACT_REACH_HIGH_M: f32 = 90.0;
 
 pub fn set_people_contact(on: bool) {
     PEOPLE_CONTACT.store(on, std::sync::atomic::Ordering::Relaxed);
@@ -122,6 +127,16 @@ pub fn set_people_contact(on: bool) {
 
 pub fn people_contact() -> bool {
     PEOPLE_CONTACT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Effective draw reach (m) for `people_contact.wgsl`: `45 m` on `low`/`medium`, `90 m` on `high+`.
+pub fn people_contact_reach_m() -> f32 {
+    let f = crate::look::shader_features();
+    if f.cinematic || f.aaa_buildings != 0 || f.lx_bits != 0 {
+        PEOPLE_CONTACT_REACH_HIGH_M
+    } else {
+        PEOPLE_CONTACT_REACH_MEDIUM_M
+    }
 }
 
 /// `--people-capsules`: the ground round each person darkened by their whole
@@ -196,7 +211,7 @@ const CAR_RT_TRACE_AT: &str = "    // AG_CAR_RT_TRACE (`--car-rt`: agents.rs `ca
 const CAR_RT_BASE_AT: &str = "    var indirect_s = sky_sr_spec(rad_e, ssr, fss, spec_occ); // (`--screen-reflect`) the occlusion on what the trace did not find\n";
 const CAR_RT_COAT_AT: &str = "        rad_c = mix(rad_ce, ssr.rgb, ssr.a); // the street it stands on, where the reflection finds it\n";
 const CAR_RT_ENV_AT: &str = "    var rad_e = rad;\n";
-const CAR_RT_SSR_AT: &str = "    if (!kitchen && !lk_rt_opaque_cov && !(SF_GLASS_RT && (glass || n.y < 0.6))) {\n";
+const CAR_RT_SSR_AT: &str = "    if (!iv_skip_ssr && !kitchen && !lk_rt_opaque_cov && !(SF_GLASS_RT && (glass || n.y < 0.6))) {\n";
 
 /// (`--car-rt`) The cars' colour module `cars` (the agents' module, `AG_PIPE` 1)
 /// with the traced reflections in: the ray-query extension, the three calls
@@ -209,7 +224,7 @@ pub fn car_rt_source(cars: &str) -> Option<String> {
     }
     let s = cars
         .replacen(CAR_RT_TRACE_AT, "    if (car_on && ag_is_car) {\n        ag_rt_prepare(in, g, car, (g.m.flags & AG_M_PAINT) != 0u || car.role == AG_ROLE_LIVERY); // (`--car-rt`)\n    }\n", 1)
-        .replacen(CAR_RT_SSR_AT, "    if (!(ag_rt_mode != 0u && ag_rt_w >= 0.99) && !kitchen && !lk_rt_opaque_cov && !(SF_GLASS_RT && (glass || n.y < 0.6))) { // (`--car-rt`) skip wasted SSR on hoods/roofs fully covered by RT\n", 1)
+        .replacen(CAR_RT_SSR_AT, "    if (!(ag_rt_mode != 0u && ag_rt_w >= 0.99) && !iv_skip_ssr && !kitchen && !lk_rt_opaque_cov && !(SF_GLASS_RT && (glass || n.y < 0.6))) { // (`--car-rt`) skip wasted SSR on hoods/roofs fully covered by RT\n", 1)
         .replacen(CAR_RT_ENV_AT, &format!("    rad = ag_rt_base_env(rad, r, rough); // (`--car-rt`)\n{CAR_RT_ENV_AT}"), 1)
         .replacen(CAR_RT_BASE_AT, &format!("{CAR_RT_BASE_AT}    indirect_s = ag_rt_base(indirect_s, rad * env_s, rad_e, fss, spec_occ); // (`--car-rt`)\n"), 1)
         .replacen(CAR_RT_COAT_AT, "        rad_c = ag_rt_coat(mix(rad_ce, ssr.rgb, ssr.a), rad_c * env_s); // (`--car-rt`) the street it stands on as the trace finds it\n", 1);
@@ -252,15 +267,26 @@ pub fn car_wgsl() -> String {
 }
 
 /// The people's ground occlusion's shader, appended to the agents' colour
-/// shader only with `--people-contact` (empty without it); with
-/// `--people-capsules` the capsules' in its place.
-pub fn people_contact_wgsl() -> &'static str {
+/// shader with `--people-contact` (default on; empty with `--no-people-contact`);
+/// with `--people-capsules` the capsules' shader in its place.
+pub fn people_contact_wgsl() -> String {
+    // Evaluate `// sf:INTERIOR_VOLUMES+` against `f.interior_volumes` (matching
+    // `agents_city_source()` where city-only `station`/`supermarket`/`interior_pbr`
+    // are cleared so `--subway-art --no-interior-volumes` strips `iv_eval` cleanly).
+    let mut f = crate::look::shader_features();
+    f.station = false;
+    f.supermarket = false;
+    f.interior_pbr = false;
     if people_capsules() {
-        include_str!("people_capsules.wgsl")
+        crate::look::with_shader_features(f, || crate::look::sf_select(include_str!("people_capsules.wgsl")))
     } else if people_contact() {
-        include_str!("people_contact.wgsl")
+        crate::look::with_shader_features(f, || crate::look::sf_select(include_str!("people_contact.wgsl"))).replacen(
+            "const PC_REACH_M: f32 = 45.0;",
+            &format!("const PC_REACH_M: f32 = {:.1};", people_contact_reach_m()),
+            1,
+        )
     } else {
-        ""
+        String::new()
     }
 }
 
@@ -481,6 +507,8 @@ fn agents_city_source() -> String {
     ag_f.park_upper_wear = false;
     ag_f.park_turf_fibres = false;
     ag_f.park_aaa = false;
+    // Direct UV0 maps belong to registered hero/park/market materials, never to a car or a person.
+    ag_f.uv0_maps = false;
     ag_f.supermarket = false;
     ag_f.interior_pbr = false;
     ag_f.escalators = false;
@@ -530,6 +558,17 @@ fn agents_city_source() -> String {
     let mut src = crate::look::with_shader_features(ag_f, || {
         crate::look::city_shader_source_variant_probes(ambient, shadows, false)
     });
+    // Keep `SF_INTERIOR_VOLUMES` & `iv_eval` available for agents (`people_contact.wgsl`,
+    // `people_capsules.wgsl`, `agents_draw.wgsl`) whenever `f.interior_volumes` is active
+    // (matching `ag_f.interior_volumes_active()`), without leaking `iv_eval` into
+    // `props_city_source` or duplicating it if `city_shader_source_variant_probes` already emitted it.
+    if f.interior_volumes {
+        src = src.replacen("const SF_INTERIOR_VOLUMES: bool = false;", "const SF_INTERIOR_VOLUMES: bool = true;", 1);
+        if !src.contains("fn iv_eval(") {
+            src.push('\n');
+            src.push_str(crate::interior_volumes::WGSL);
+        }
+    }
     if metal_ir_guard {
         // (round 2 integration + Phase 4A) the cars' finish (`--car-finish`) or live
         // signals (`--car-signals`) with the bores (`--tunnels`) and the light track's
@@ -2786,6 +2825,7 @@ mod tests {
     /// (the capsules' in the contact's place).
     #[test]
     fn the_people_shading_compiles_in_and_out() {
+        let prev_contact = super::people_contact();
         for mask in 0..32u32 {
             let (shading, bounce, contact, capsules, lamps) = (mask & 1 != 0, mask & 2 != 0, mask & 4 != 0, mask & 8 != 0, mask & 16 != 0);
             super::set_people_shading(shading);
@@ -2814,7 +2854,7 @@ mod tests {
         }
         super::set_people_shading(false);
         super::set_people_bounce(false);
-        super::set_people_contact(false);
+        super::set_people_contact(prev_contact);
         super::set_people_capsules(false);
         super::set_people_lamps(false);
     }
@@ -3072,6 +3112,98 @@ mod tests {
         let list = eo_agents::people::CONTACT_JOINTS.iter().map(|j| format!("{j}u")).collect::<Vec<_>>().join(", ");
         assert!(src.contains(&format!("const PC_JOINTS: array<u32, {}> = array<u32, {}>({list});", eo_agents::people::CONTACT_JOINTS.len(), eo_agents::people::CONTACT_JOINTS.len())), "PC_JOINTS");
         assert!(src.contains(&format!("const PC_PARTS: u32 = {}u;", eo_agents::people::CONTACT_JOINTS.len())), "PC_PARTS");
+    }
+
+    /// (`--people-contact`, `--people-capsules`, `--interior-volumes`) Both ground shadow
+    /// shaders validate through Naga with and without `INTERIOR_VOLUMES` across medium,
+    /// station, supermarket, and `car_finish + tunnels` Metal IR guard permutations,
+    /// scaling `PC_REACH_M` (`45 m` medium / `90 m` high+) and keeping `iv_eval` strictly
+    /// gated behind `INTERIOR_VOLUMES`.
+    #[test]
+    fn people_contact_and_capsules_compose_with_and_without_interior_volumes() {
+        use crate::look::{AAA_ALL, ShaderFeatures, with_shader_features};
+        let prev_contact = super::people_contact();
+        let prev_capsules = super::people_capsules();
+        let validate = |label: &str, src: &str| {
+            let module = wgpu::naga::front::wgsl::parse_str(src)
+                .unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(src)));
+            wgpu::naga::valid::Validator::new(
+                wgpu::naga::valid::ValidationFlags::all(),
+                wgpu::naga::valid::Capabilities::all(),
+            )
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("{label}: {e:?}"));
+        };
+
+        let cases = [
+            ("medium/off", ShaderFeatures::NONE, false, super::PEOPLE_CONTACT_REACH_MEDIUM_M),
+            ("station/no-iv", ShaderFeatures { station: true, interior_volumes: false, ..ShaderFeatures::NONE }, false, super::PEOPLE_CONTACT_REACH_MEDIUM_M),
+            ("medium/iv", ShaderFeatures { interior_volumes: true, ..ShaderFeatures::NONE }, true, super::PEOPLE_CONTACT_REACH_MEDIUM_M),
+            ("high+station/iv", ShaderFeatures { interior_volumes: true, station: true, escalators: true, aaa_buildings: AAA_ALL, ..ShaderFeatures::ALL }, true, super::PEOPLE_CONTACT_REACH_HIGH_M),
+            (
+                "play+market+tunnels/iv",
+                ShaderFeatures {
+                    interior_volumes: true,
+                    station: true,
+                    supermarket: true,
+                    interior_pbr: true,
+                    car_finish: true,
+                    structures: true,
+                    tunnels: true,
+                    aaa_buildings: AAA_ALL,
+                    ..ShaderFeatures::ALL
+                },
+                true,
+                super::PEOPLE_CONTACT_REACH_HIGH_M,
+            ),
+        ];
+
+        for (label, f, expect_iv, expect_reach) in cases {
+            with_shader_features(f, || {
+                assert_eq!(super::people_contact_reach_m(), expect_reach, "{label}: reach");
+                for capsules in [false, true] {
+                    super::set_people_contact(true);
+                    super::set_people_capsules(capsules);
+                    let contact_wgsl = super::people_contact_wgsl();
+                    let mode = if capsules { "capsules" } else { "contact" };
+                    assert!(!contact_wgsl.contains("// sf:INTERIOR_VOLUMES"), "{label}/{mode}: unresolved sf marker");
+                    assert_eq!(contact_wgsl.contains("iv_eval(g)"), expect_iv, "{label}/{mode}: iv_eval gate");
+                    if !capsules {
+                        assert!(
+                            contact_wgsl.contains(&format!("const PC_REACH_M: f32 = {expect_reach:.1};")),
+                            "{label}/{mode}: expected PC_REACH_M = {expect_reach:.1}"
+                        );
+                        assert!(contact_wgsl.contains("fn pc_in_frustum("), "{label}/{mode}: frustum cull");
+                        assert!(contact_wgsl.contains("fn pc_lamp_sphere("), "{label}/{mode}: dominant local light shadow");
+                    } else {
+                        assert!(contact_wgsl.contains("fn pk_in_frustum("), "{label}/{mode}: frustum cull");
+                    }
+                    let src = format!(
+                        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
+                        super::agents_city_source(),
+                        super::people_shading_wgsl(),
+                        super::car_wgsl(),
+                        include_str!("agents_types.wgsl"),
+                        include_str!("agents_common.wgsl"),
+                        crate::look::sf_select(include_str!("agents_draw.wgsl")),
+                        crate::look::sf_select(include_str!("sky_velocity.wgsl")),
+                        contact_wgsl,
+                    );
+                    assert_eq!(src.contains("fn iv_eval("), expect_iv, "{label}/{mode}: agents_city_source iv_eval");
+                    assert_eq!(src.matches("fn iv_eval(").count(), usize::from(expect_iv), "{label}/{mode}: no duplicate iv_eval");
+                    validate(&format!("{label}/{mode}"), &src);
+                }
+            });
+        }
+
+        // Kill-switch restores empty WGSL and disables ground pass.
+        super::set_people_contact(false);
+        super::set_people_capsules(false);
+        assert!(!super::people_ground_pass());
+        assert!(super::people_contact_wgsl().is_empty());
+
+        super::set_people_contact(prev_contact);
+        super::set_people_capsules(prev_capsules);
     }
 
     /// (`--car-lamps`) the light gather composes with the cars' rear lamps compiled in and out; its

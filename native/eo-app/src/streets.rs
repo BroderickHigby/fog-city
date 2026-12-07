@@ -81,6 +81,20 @@ pub fn cc0_survey(city: &City) {
         eprintln!("cc0: garage floor decals: {} records", gdecals.len());
         eo_render::cc0_decals::set_garage_decals(gdecals);
     }
+    let wcount = eo_render::cc0_decals::world_decal_count();
+    if wcount > 0 && eo_render::cc0_decals::world_decals_enabled() {
+        eprintln!("cc0: world weathering decals active: {wcount} records");
+    }
+}
+
+/// Register Y-banded world PBR weathering decals (`station_modular`, `ggb_heroes`, `city_heroes`)
+/// into the shared 128 m `cc0_decals` tile grid. No-op when `--no-world-decals` is active.
+pub fn register_world_decals(tag: &str, decals: Vec<eo_render::cc0_decals::Decal>) {
+    if !eo_render::cc0_decals::world_decals_enabled() || decals.is_empty() {
+        return;
+    }
+    eprintln!("cc0: world decals ({tag}): {} records", decals.len());
+    eo_render::cc0_decals::add_world_decals(decals);
 }
 
 /// Wire `eo_street::TileMesh::semantics` (populated when `--streetscape` is active)
@@ -205,5 +219,21 @@ mod tests {
         assert_eq!(out[0].gutter_dist_m, 0.35);
         assert_eq!(out[0].wear_seed, 0xCAFE_BABE);
         assert_eq!(out[0].flags, eo_render::street::sem_flags::CROSSWALK | eo_render::street::sem_flags::RED_CURB);
+    }
+
+    #[test]
+    fn register_world_decals_respects_kill_switch() {
+        use eo_render::cc0_decals::{
+            DK_STATION_SCUFF, WorldDecal, set_world_decals, set_world_decals_enabled, world_decal_count,
+        };
+        set_world_decals(vec![]);
+        let d = WorldDecal::new([1980.0, -4.8, -1640.0], [1.0, 0.0], [10.0, 2.0], DK_STATION_SCUFF, 0.25).to_decal();
+        set_world_decals_enabled(false);
+        register_world_decals("test-off", vec![d]);
+        assert_eq!(world_decal_count(), 0);
+        set_world_decals_enabled(true);
+        register_world_decals("test-on", vec![d]);
+        assert_eq!(world_decal_count(), 1);
+        set_world_decals(vec![]);
     }
 }

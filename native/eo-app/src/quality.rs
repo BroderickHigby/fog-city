@@ -532,6 +532,10 @@ pub struct Switches {
     hybrid_rooms: Option<bool>,
     // the walkable market's interior shading (`--interior-pbr`, `--no-interior-pbr`; no tier sets it).
     interior_pbr: Option<bool>,
+    // multi-volume interior lighting, sealing, depth haze & local cubemap probes
+    // (`--interior-volumes` / `--no-interior-volumes`; auto-enabled with `--subway`, `--supermarket`, or `--interior-pbr`).
+    interior_volumes: Option<bool>,
+    subway_seen: bool,
     // analytical neon sign local lights & wet streaks (`--neon-lights`, `--no-neon-lights`; high and hyper).
     neon_lights: Option<bool>,
     // explicit coastal/damp wetness override 0..=1 (`--wet [0..1]`, `--no-wet`; no tier sets it).
@@ -886,6 +890,17 @@ impl Switches {
             "--interior-pbr" | "--no-interior-pbr" => {
                 self.interior_pbr = Some(flag == "--interior-pbr");
                 0
+            }
+            // (`--interior-volumes` / `--no-interior-volumes`): multi-volume interior lighting, sealing,
+            // depth haze & parallax local cubemap probes (auto-enabled with `--subway`, `--supermarket`,
+            // or `--interior-pbr`; off by default on outdoor `medium`).
+            "--interior-volumes" | "--no-interior-volumes" => {
+                self.interior_volumes = Some(flag == "--interior-volumes");
+                0
+            }
+            "--subway" | "--no-subway" => {
+                self.subway_seen = flag == "--subway";
+                return Ok(None); // caller still handles SUBWAY_SWITCHES
             }
             "--shadow-slope-bias" | "--no-shadow-slope-bias" => {
                 self.shadow_slope_bias = Some(flag == "--shadow-slope-bias");
@@ -1432,6 +1447,9 @@ impl Switches {
         if let Some(v) = self.interior_pbr {
             a.look.interior_pbr = v;
         }
+        // (`--interior-volumes` / `--no-interior-volumes`): auto-enabled when `--subway`, `--supermarket`,
+        // or `--interior-pbr` is active unless explicitly overridden; default outdoor `medium` stays untouched.
+        a.look.interior_volumes = self.interior_volumes.unwrap_or(self.subway_seen || a.supermarket || a.look.interior_pbr);
         a.structures = self.structures.unwrap_or(false).then(|| eo_structures::StructureOptions { tunnels: self.tunnels.unwrap_or(false) });
         // (`--npc-hero`, `--player-dna`, `--portrait-dof`) over whatever `--npc-life` set; no
         // tier sets them. The portrait focus needs a hero to focus on: nothing without one.
@@ -1490,6 +1508,7 @@ pub fn lighting_json(args: &Args) -> serde_json::Value {
         "audio_cues": args.audio_cues,
     });
     if let Some(m) = v.as_object_mut() {
+        m.insert("interior_volumes".into(), args.look.interior_volumes.into());
         m.insert("taa".into(), args.look.sky.taa.into());
         m.insert("taa_polish".into(), args.look.sky.taa_polish.into());
         m.insert("render_scale".into(), args.look.sky.render_scale.into());
@@ -1819,6 +1838,31 @@ mod tests {
         assert!(a.supermarket && a.look.interior_pbr && a.look.rt_refine, "a tier does not undo them");
         let a = parse(&["--interior-pbr", "--no-interior-pbr", "--rt-refine", "--no-rt-refine", "--supermarket", "--no-supermarket"]);
         assert!(!a.supermarket && !a.look.interior_pbr && !a.look.rt_refine);
+    }
+
+    #[test]
+    fn interior_volumes_auto_enables_for_interiors_and_keeps_outdoor_medium_clean() {
+        for line in [&[][..], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"]] {
+            let a = parse(line);
+            assert!(!a.look.interior_volumes, "default outdoor tier must keep interior_volumes off: {line:?}");
+        }
+        // Auto-enabled with `--subway`, `--supermarket`, or `--interior-pbr`
+        assert!(parse(&["--subway"]).look.interior_volumes);
+        assert!(parse(&["--subway", "--subway-art"]).look.interior_volumes);
+        assert!(parse(&["--supermarket"]).look.interior_volumes);
+        assert!(parse(&["--interior-pbr"]).look.interior_volumes);
+        // Kill-switch `--no-interior-volumes` overrides auto-enable cleanly (either order)
+        assert!(!parse(&["--subway", "--subway-art", "--no-interior-volumes"]).look.interior_volumes);
+        assert!(!parse(&["--no-interior-volumes", "--subway"]).look.interior_volumes);
+        assert!(!parse(&["--supermarket", "--interior-pbr", "--no-interior-volumes"]).look.interior_volumes);
+        // Explicit opt-in `--interior-volumes` works standalone (for GGB/Bay Bridge/Ferry/Conservatory/Dolores)
+        let on = parse(&["--interior-volumes"]);
+        assert!(on.look.interior_volumes);
+        assert_eq!(lighting_json(&on)["interior_volumes"], true);
+        let off = parse(&["--interior-volumes", "--no-interior-volumes"]);
+        assert!(!off.look.interior_volumes);
+        assert_eq!(lighting_json(&off)["interior_volumes"], false);
+        assert!(crate::net::parse_connect_for_test(&["--connect", "local", "--interior-volumes"].map(String::from)).is_ok());
     }
 
     #[test]

@@ -2347,6 +2347,8 @@ pub(super) fn build_structures(
         });
     }
     park_aaa::record_conservatory_anchors(anchors);
+    let (volumes, probes, uplights) = gallery_lighting(site);
+    crate::lights::record_conservatory_lighting(volumes, probes, uplights);
 
     let interior_floor_y = site.floor + FLOOR_H;
     vec![
@@ -2415,6 +2417,136 @@ pub(super) fn build_structures(
             mesh: rock_m.freeze(),
         },
     ]
+}
+
+/// Pure-data `InteriorVolumeSpec` gallery boxes (`seal_sun = 0.0`,
+/// `seal_sky = 0.35` whitewashed-glass sky filter, subtle warm humid
+/// `depth_haze`, `micro_ao = true`), central octagonal mirror lily-basin
+/// reflection probe anchor, and warm dusk/night architectural uplights for the
+/// walkable 5-gallery Conservatory of Flowers interior.
+fn gallery_lighting(
+    site: &Site,
+) -> (
+    Vec<crate::lights::InteriorVolumeSpec>,
+    Vec<crate::lights::InteriorProbeSpec>,
+    Vec<crate::LandmarkLight>,
+) {
+    let [a, b] = site.axis;
+    let axis_u = [a, b];
+    let axis_v = [-b, a];
+    let make_vol = |id: &str, u0: f64, u1: f64, v0: f64, v1: f64, ceil_h: f64| {
+        let o3 = site.point(u0, 0.0, v0);
+        let origin = [o3[0], o3[2]];
+        let width = u1 - u0;
+        let depth = v1 - v0;
+        let floor_y = site.floor + FLOOR_H - 0.12;
+        let ceil_y = site.floor + ceil_h;
+        let (probe_box_min, probe_box_max) =
+            crate::lights::oriented_aabb(origin, axis_u, axis_v, width, depth, floor_y, ceil_y);
+        let probe_pos = site.point(0.5 * (u0 + u1), FLOOR_H + 1.85, 0.5 * (v0 + v1));
+        crate::lights::InteriorVolumeSpec {
+            id: id.into(),
+            origin,
+            axis_u,
+            axis_v,
+            width,
+            depth,
+            floor_y,
+            ceil_y,
+            portal_fade_m: 1.2,
+            seal_sun: 0.0,
+            seal_sky: 0.35,
+            ambient_bounce_rgb: [0.46, 0.50, 0.42],
+            ambient_irrad: 0.22,
+            depth_haze_rgb: [0.76, 0.79, 0.72],
+            depth_haze_density: 0.0045,
+            micro_ao: true,
+            probe_box_min,
+            probe_box_max,
+            probe_pos,
+            exposure_target: 0.0,
+        }
+    };
+
+    let dome_vol = make_vol("conservatory_palm_dome", -8.4, 8.4, -8.4, 8.4, 18.68);
+    let lily_probe = crate::lights::InteriorProbeSpec {
+        id: "conservatory_lily_basin".into(),
+        pos: site.point(0.0, FLOOR_H + 1.85, 0.0),
+        box_min: dome_vol.probe_box_min,
+        box_max: dome_vol.probe_box_max,
+        radius_m: 28.0,
+        volume_id: Some(dome_vol.id.clone()),
+    };
+
+    let volumes = vec![
+        dome_vol,
+        make_vol("conservatory_vestibule", -3.55, 3.55, 7.2, 15.05, 5.8),
+        make_vol("conservatory_west_wing", -27.4, -7.8, -6.55, 4.35, 7.6),
+        make_vol("conservatory_east_wing", 7.8, 27.4, -6.55, 4.35, 7.6),
+        make_vol("conservatory_west_pavilion", -37.2, -26.6, -7.6, 11.9, 8.5),
+        make_vol("conservatory_east_pavilion", 26.6, 37.2, -7.6, 11.9, 8.5),
+    ];
+
+    // Warm 2,700 K dusk/night architectural uplights washing white cast-iron columns,
+    // palm fronds, rockery ferns, and glasshouse vaults.
+    let warm_gold = crate::lights::unit_luminance(0xffc87a);
+    let mut uplights = Vec::with_capacity(20);
+    // 8 Central Palm Dome perimeter column uplights
+    for k in 0..8 {
+        let theta = (k as f64 + 0.5) * TAU / 8.0;
+        let (u, v) = (5.45 * theta.sin(), 5.45 * theta.cos());
+        uplights.push(crate::lights::light(
+            site.point(u, FLOOR_H + 0.65, v),
+            site.point(u, FLOOR_H, v),
+            warm_gold,
+            360.0,
+            16.0,
+            PI,
+            0.35,
+        ));
+    }
+    // 2 South Entry Vestibule warm lanterns
+    for side in [-1.6_f64, 1.6] {
+        uplights.push(crate::lights::light(
+            site.point(side, FLOOR_H + 2.85, 11.5),
+            site.point(side, FLOOR_H, 11.5),
+            warm_gold,
+            240.0,
+            9.5,
+            PI,
+            0.35,
+        ));
+    }
+    // 4 West Wing & 4 East Wing gallery architectural uplights
+    for (idx, u) in [-12.0_f64, -16.5, -21.0, -25.0, 12.0, 16.5, 21.0, 25.0]
+        .into_iter()
+        .enumerate()
+    {
+        let v = if idx % 2 == 0 { -2.2 } else { 0.35 };
+        uplights.push(crate::lights::light(
+            site.point(u, FLOOR_H + 0.55, v),
+            site.point(u, FLOOR_H, v),
+            warm_gold,
+            280.0,
+            13.0,
+            PI,
+            0.35,
+        ));
+    }
+    // 2 End Pavilion focal botanical uplights
+    for u in [-31.8_f64, 31.8] {
+        uplights.push(crate::lights::light(
+            site.point(u, FLOOR_H + 0.65, 1.5),
+            site.point(u, FLOOR_H, 1.5),
+            warm_gold,
+            320.0,
+            14.0,
+            PI,
+            0.35,
+        ));
+    }
+
+    (volumes, vec![lily_probe], uplights)
 }
 
 #[cfg(test)]
@@ -2613,5 +2745,29 @@ mod tests {
         let pots_hero = tris(&hero_only, "conservatory:interior-terracotta");
         let pots_base = tris(&baseline, "conservatory:interior-terracotta");
         assert!(pots_hero > 0 && pots_hero < pots_base, "fallback keeps non-orchid procedural pots ({pots_hero} vs {pots_base})");
+    }
+
+    #[test]
+    fn conservatory_exports_whitewashed_volumes_lily_probe_and_uplights() {
+        let ring = test_ring();
+        let floor = |_: f64, _: f64| 72.0;
+        let _parts = build(&ring, &floor);
+        let vols = crate::lights::all_landmark_interior_volumes();
+        let cons_vols: Vec<_> = vols.iter().filter(|v| v.id.starts_with("conservatory_")).collect();
+        assert_eq!(cons_vols.len(), 6);
+        for v in &cons_vols {
+            assert!(v.is_valid(), "invalid conservatory volume: {v:?}");
+            assert_eq!(v.seal_sun, 0.0);
+            assert!((v.seal_sky - 0.35).abs() < 1e-6);
+            assert!(v.depth_haze_density > 0.0);
+            assert!(v.micro_ao);
+        }
+        let probes = crate::lights::all_landmark_interior_probes();
+        let lily = probes.iter().find(|p| p.id == "conservatory_lily_basin").expect("lily basin probe");
+        assert!(lily.is_valid());
+        assert_eq!(lily.volume_id.as_deref(), Some("conservatory_palm_dome"));
+        let lights = crate::lights::all_landmark_interior_lights();
+        let cons_lights: Vec<_> = lights.iter().filter(|l| cons_vols.iter().any(|v| v.contains_world(l.pos))).collect();
+        assert_eq!(cons_lights.len(), 20);
     }
 }

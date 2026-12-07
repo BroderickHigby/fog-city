@@ -109,8 +109,13 @@ const AMBIENTCG = [
   ['Grate002', '1K-JPG', 'decal: storm-drain inlet grate in the gutter'],
   ['RoadLines004', '1K-JPG', 'mask: worn-paint pattern inside the geometric lane markings (never marking geometry)'],
   ['RoadLines001', '1K-JPG', 'worn-paint candidate (fetched; not drawn: RoadLines004 laid along each marking serves every width)'],
-  // the stations (--subway-art; owner-approved 2026-12-01): the pale grey-veined marble of Embarcadero's floors and walls.
-  ['Marble012', '2K-JPG', "the stations' marble floors and wall cladding (--subway-art)"],
+  // the stations (--subway-art; owner-approved 2026-12-01): the pale grey-veined marble of Embarcadero's floors and walls,
+  // brushed architectural stainless steel for transit hardware, yellow ADA truncated-dome warning tiles, and raw cast concrete
+  // for William Mitchell's brutalist wall reliefs and platform coping edges.
+  ['Marble012', '4K-JPG', 'the stations\' marble floors and wall cladding (--subway-art)'],
+  ['Metal009', '4K-JPG', 'the stations\' brushed stainless steel hardware, faregates, benches and trim (--subway-art)'],
+  ['TactilePaving003', '4K-JPG', 'the stations\' yellow ADA truncated-dome platform warning tiles (--subway-art)'],
+  ['Concrete042A', '4K-JPG', 'the stations\' raw architectural cast concrete for William Mitchell wall reliefs and platform coping edges (--subway-art)'],
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -146,8 +151,8 @@ function fileEntry(role, path, extra) {
 }
 
 // The system's archive tool (Windows bsdtar reads zip); each archive into its own new empty folder.
-function extract(zip, dest) {
-  if (existsSync(dest) && readdirSync(dest).length > 0) return;
+function extract(zip, dest, prefix) {
+  if (existsSync(dest) && readdirSync(dest).some((f) => !prefix || f.startsWith(prefix))) return;
   mkdirSync(dest, { recursive: true });
   const tar = process.platform === 'win32' ? 'C:\\Windows\\System32\\tar.exe' : 'bsdtar';
   execFileSync(tar, ['-xf', zip, '-C', dest], { stdio: 'inherit' });
@@ -243,9 +248,11 @@ async function main() {
     if (flag('--dry-run')) continue;
     if (got) console.log(`  ${rel(zip)} ${(dl.size / 1e6).toFixed(1)} MB`);
     const dest = join(root, 'ambientcg', id, 'x');
-    extract(zip, dest);
+    const prefix = `${id}_${res}_`;
+    extract(zip, dest, prefix);
     const entries = [fileEntry('archive', zip, { url: dl.downloadLink, resolution: res })];
     for (const f of readdirSync(dest).sort()) {
+      if (!f.startsWith(prefix)) continue;
       const role = acgRole(f);
       if (role) entries.push(fileEntry(role, join(dest, f), { archive: rel(zip), resolution: res }));
     }

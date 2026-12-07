@@ -27,8 +27,8 @@ pub const STEADY_HEADS_VERSION: u32 = 1;
 pub const MORE_IDLES_VERSION: u32 = 1;
 /// (`--npc-life`) Bump when the rich motions or the child avatars' cook change (part of the key with the option on).
 pub const RICH_MOTIONS_COOK_VERSION: u32 = 2;
-/// (`lounge_motions`) Bump when the park-lounging bake changes (part of the key only when enabled).
-pub const LOUNGE_MOTIONS_COOK_VERSION: u32 = 1;
+/// (`lounge_motions`) Bump when the park-lounging or transit pose bake changes (part of the key only when enabled).
+pub const LOUNGE_MOTIONS_COOK_VERSION: u32 = 2;
 /// (`--npc-hero`, `--player-dna`) Bump when the hero cook (HD heads, morphs, hero cast, the
 /// cars' cabins) changes (part of the key only with those options on).
 pub const HERO_COOK_VERSION: u32 = 15; // -> 15 (the HD maps sampled by their own source region only)
@@ -516,12 +516,17 @@ fn cache_key(repo_root: &Path, js: &AgentsJs, people: &PeopleSource, motions: &M
                 h.update(format!("{}|{}|{}|{}|{}|{}|{}|{}|{:?}", r.name, r.slot, r.female, r.male, r.start_s, r.start_m, r.seconds, r.fps, r.family).as_bytes());
             }
         }
-        // Park-lounging loops; nothing added when off so existing cache keys stay untouched.
+        // Park-lounging & transit commuter loops; nothing added when off so existing cache keys stay untouched.
         if opts.lounge_motions && motions.any() {
             h.update(b"lounge-motions");
             h.update(LOUNGE_MOTIONS_COOK_VERSION.to_le_bytes());
             h.update(crate::motion::LOUNGE_MOTIONS_VERSION.to_le_bytes());
             for r in &crate::motion::LOUNGE_ROLES {
+                h.update(format!("{}|{}|{}|{}|{}|{}|{}|{}|{:?}", r.name, r.slot, r.female, r.male, r.start_s, r.start_m, r.seconds, r.fps, r.family).as_bytes());
+            }
+            h.update(b"transit-motions");
+            h.update(crate::motion::TRANSIT_MOTIONS_VERSION.to_le_bytes());
+            for r in &crate::motion::TRANSIT_ROLES {
                 h.update(format!("{}|{}|{}|{}|{}|{}|{}|{}|{:?}", r.name, r.slot, r.female, r.male, r.start_s, r.start_m, r.seconds, r.fps, r.family).as_bytes());
             }
         }
@@ -893,6 +898,53 @@ impl Library {
     /// The creature named `name` (`creatures::Spec::name`), when it was installed.
     pub fn creature(&self, name: &str) -> Option<&crate::creatures::CreatureMeta> {
         self.meta.creatures.iter().find(|c| c.name == name)
+    }
+
+    /// True if `family` is baked into this library's standing motion tables
+    /// (e.g. `Family::SitBench`, `Family::SitDown`, `Family::StandUp`, `Family::LeanWall`, `Family::PhoneBrowse`).
+    pub fn has_motion_family(&self, family: crate::motion::Family) -> bool {
+        self.meta.motion.has_family(family)
+    }
+
+    /// Duration in seconds of the baked loop/transition for `family` (None if not baked).
+    pub fn motion_family_seconds(&self, family: crate::motion::Family, key: &str) -> Option<f64> {
+        self.meta.motion.family_seconds(family, key)
+    }
+
+    /// Apply a looping standing/seated motion `family` (`SitBench`, `SitBenchPhone`,
+    /// `LeanWall`, `PhoneBrowse`, etc.) to `agent`, setting `clip`, `clip_phase`, and `speed = 0.0`.
+    /// Returns `false` if `family` is not baked in this library.
+    pub fn apply_motion_loop(&self, agent: &mut crate::GpuAgent, family: crate::motion::Family, key: &str, time_s: f64, phase_off: f64) -> bool {
+        let Some((slot, phase)) = self.meta.motion.sample_loop(family, key, time_s, phase_off) else {
+            return false;
+        };
+        agent.clip = slot;
+        agent.clip_phase = phase;
+        agent.speed = 0.0;
+        true
+    }
+
+    /// Apply a one-shot transition clip (`Family::SitDown` or `Family::StandUp`) at
+    /// clamped progress `0.0..=1.0` to `agent`, setting `clip`, `clip_phase`, and `speed = 0.0`.
+    /// Never wraps `1.0` back to frame `0`. Returns `false` if `family` is not baked.
+    pub fn apply_motion_transition(&self, agent: &mut crate::GpuAgent, family: crate::motion::Family, key: &str, progress: f64) -> bool {
+        let Some((slot, phase)) = self.meta.motion.sample_transition(family, key, progress) else {
+            return false;
+        };
+        agent.clip = slot;
+        agent.clip_phase = phase;
+        agent.speed = 0.0;
+        true
+    }
+
+    /// Best available 3D smartphone prop model index: prefers the detailed Blender
+    /// `smartphone.glb` installed via `props::prop_slot(HeldPropKind::Phone)` when
+    /// handheld props are loaded, falling back to `meta.phone_model` (always cooked).
+    pub fn phone_prop_model(&self) -> Option<u32> {
+        crate::props::prop_slot(eo_sim::output::HeldPropKind::Phone)
+            .and_then(|slot| self.meta.handheld_prop_models.get(slot).copied())
+            .filter(|&m| m != NO_MESH)
+            .or(self.meta.phone_model)
     }
 
     /// Append one static body (every level of detail the same mesh) as a model of its own.

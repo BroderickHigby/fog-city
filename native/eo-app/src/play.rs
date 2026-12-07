@@ -78,6 +78,8 @@ struct PlayOpts {
     replay_physics: Option<std::path::PathBuf>,
     dive: Option<String>,
     beaver_spawn: bool,
+    subway_spawn: bool,
+    spawn: Option<[f64; 3]>,
     interior_eye: bool,
     car_door_animation: bool,
     bench: bool,
@@ -381,7 +383,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
         && !raw.iter().any(|s| s == "--no-boat-interiors");
     let mut g = PlayGlobals::default();
     let mut test_character = crate::test_characters::Options::default();
-    let mut o = PlayOpts { vehicle: VehicleConfig { model: VehicleModel::Sedan, ..Default::default() }, contact_physics: true, pedestrian_physics: false, npc_interact: false, physics_location: None, gate_drive: false, boat_drive: false, bicycle_paint: eo_agents::hex_packed("#187d7b"), record_physics: false, replay_physics: None, dive: None, beaver_spawn: false, interior_eye: true, car_door_animation: false, bench: false, frames: None, segments: None, render: true, collision_threads: 2, swim: Default::default(), capture_every: None };
+    let mut o = PlayOpts { vehicle: VehicleConfig { model: VehicleModel::Sedan, ..Default::default() }, contact_physics: true, pedestrian_physics: false, npc_interact: false, physics_location: None, gate_drive: false, boat_drive: false, bicycle_paint: eo_agents::hex_packed("#187d7b"), record_physics: false, replay_physics: None, dive: None, beaver_spawn: false, subway_spawn: false, spawn: None, interior_eye: true, car_door_animation: false, bench: false, frames: None, segments: None, render: true, collision_threads: 2, swim: Default::default(), capture_every: None };
     let interactive_play = raw.iter().any(|s| s == "--play") && !raw.iter().any(|s| s == "--bench");
     // The play look: interactive play always, `--play --bench` only when `--play-look` asks
     // (so the walk/drive bench can time the frame the player sees).
@@ -415,6 +417,13 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--ride-bicycle" | "--no-ride-bicycle" | "--no-bicycle" => {}
             "--bicycle-color" => o.bicycle_paint = eo_agents::bicycle::paint(&val()?)?,
             "--drive-boat" => o.boat_drive = true,
+            "--embarcadero" | "--spawn-subway" => o.subway_spawn = true,
+            "--no-embarcadero" | "--no-spawn-subway" => o.subway_spawn = false,
+            "--spawn" => {
+                let v: Vec<f64> = val()?.split(',').map(|x| x.trim().parse()).collect::<Result<_, _>>()?;
+                anyhow::ensure!(v.len() == 2 || v.len() == 3, "--spawn expects X,Z or X,Z,YAW");
+                o.spawn = Some([v[0], v[1], v.get(2).copied().unwrap_or(0.0)]);
+            }
             "--walk-scoring" => a.look.cc0 |= eo_render::cc0::RUN_WALK_SCORING,
             "--no-walk-scoring" => a.look.cc0 &= !eo_render::cc0::RUN_WALK_SCORING,
             "--palm-leaflets" => a.palm_leaflets = true,
@@ -748,6 +757,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             s if s == eo_landmarks::vegetation::CITY_GRASS_SWITCH => {} // read by its crate (the city's annual grassland)
             "--no-external" => {} // main's `external_flag`
             "--cc0-4k" | "--no-cc0-4k" => {} // main's `cc0_res_flags`
+            "--uv0-maps" | "--no-uv0-maps" | "--world-decals" | "--no-world-decals" => {} // main's Phase 3 UV0 hero & world decal switches
             "--cc0-res" => {
                 val()?;
             }
@@ -962,6 +972,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             flag if eo_render::light_balance::is_switch(flag) => {}
             // (`--window-glass`; off by default, not in the play look) read by eo_render::hybrid_rooms::window_glass_from_args
             "--window-glass" | "--no-window-glass" => {}
+            // Underground stations (opt-in; initialized once at startup by main.rs `subway_flags()`).
+            s if crate::SUBWAY_SWITCHES.contains(&s) => {}
             flag if test_character.parse(flag, &mut val)? => {}
             other => anyhow::bail!("--play: unknown argument {other} (see native/eo-app/src/play.rs)"),
         }
@@ -999,7 +1011,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
         anyhow::ensure!(a.look.ocean_life && a.look.water, "playable dive sites require --underwater-habitats and water");
     }
     if o.boat_drive {
-        anyhow::ensure!(!o.bench && o.dive.is_none() && o.physics_location.is_none() && !o.gate_drive && !o.beaver_spawn,
+        anyhow::ensure!(!o.bench && o.dive.is_none() && o.physics_location.is_none() && !o.gate_drive && !o.beaver_spawn && !o.subway_spawn && o.spawn.is_none(),
             "--drive-boat selects the interactive starting location");
         anyhow::ensure!(a.look.water && a.props && a.props2.boats && a.props2.features & eo_render::props::F_AFLOAT != 0,
             "--drive-boat requires water, boats and boat motion");
@@ -1436,14 +1448,85 @@ fn collision_world(
     Ok((collision, door))
 }
 
-/// The park, furnished rooms and boat decks can use the character’s eye height.
+/// Market Street sidewalk pose 3 m outside Embarcadero Station's central street
+/// entrance, aligned with the descending stair side so walking forward enters the
+/// concourse cleanly (`--embarcadero` / `--spawn-subway`).
+pub(crate) fn embarcadero_spawn(elevation: &eo_data::ElevationGrid) -> Result<(DVec3, f64)> {
+    let dims = eo_landmarks::subway::dimensions()?;
+    let station = eo_landmarks::subway::station(crate::station::STATION)?;
+    let built = eo_landmarks::subway_deck::build_on_terrain(station, dims, &|x, z| elevation.sample(x, z).unwrap_or(0.0))?;
+    let (eye, _) = built.deck.deck_camera;
+    let well = built
+        .wells
+        .iter()
+        .min_by(|a, b| {
+            let d = |w: &eo_landmarks::subway_well::Well| (w.p[0] - eye[0]).hypot(w.p[1] - eye[2]);
+            d(a).total_cmp(&d(b))
+        })
+        .ok_or_else(|| anyhow!("Embarcadero station has no street entrance"))?;
+    // Looking down the well, the stair sits on the +r (right) side and the up-escalator on the -r (left) side.
+    let [x, z] = well.xz(-3.0, well.half * 0.5);
+    let yaw = well.u[0].atan2(well.u[1]);
+    Ok((DVec3::new(x, well.top_y, z), yaw))
+}
+
+/// Contextual on-screen HUD prompt priority during on-foot `--play`:
+/// 1. Active elevator prompt (`E: Take Elevator — ...`) or in-car floor choice.
+/// 2. Active Embarcadero SubwayLife prompt (Faregate tap / Ticket Required / TVM / Agent Booth / OK toast).
+pub(crate) fn compute_hud_prompt(
+    player: &Player,
+    cw: &CollisionWorld,
+    subway_life: Option<&crate::subway_life::SubwayLife>,
+    photo_on: bool,
+    fly_on: bool,
+) -> Option<(String, String)> {
+    if photo_on || fly_on || player.mode != Mode::OnFoot {
+        return None;
+    }
+    if let Some(p) = player.lift_prompt(cw) {
+        return Some(("E".into(), format!("Take Elevator — {}", crate::fade::prompt_text(&p))));
+    }
+    if let Some((other, now)) = player.lift_choice(cw) {
+        return Some(("E".into(), crate::fade::choice_text(&other, &now)));
+    }
+    if let Some(sl) = subway_life {
+        if let Some(p) = sl.hud_prompt() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+/// The park, furnished rooms, and boat decks use the character's eye height.
+/// Underground transit stations, elevator cabs, and Bay Market default to
+/// collision-aware interior third-person (with cab/ceiling clamping), and
+/// `first_person` (toggled via `F5`) switches cleanly to first-person anywhere.
 fn player_view(player: &mut Player, cw: &CollisionWorld, world: &World, eye_camera: bool, dt: f64, aspect: f64) -> CameraView {
-    let view = player.camera(cw, dt, aspect);
+    player_view_ext(player, cw, world, eye_camera, false, None, dt, aspect)
+}
+
+fn player_view_ext(
+    player: &mut Player,
+    cw: &CollisionWorld,
+    world: &World,
+    eye_camera: bool,
+    first_person: bool,
+    subway_ceiling_y: Option<f64>,
+    dt: f64,
+    aspect: f64,
+) -> CameraView {
     let feet = player.character.feet();
-    // an interior: the park, the house, a station under the ground (`--subway`) or a lift's car, seen from the eye
-    let at_eye = world.park.as_ref().is_some_and(|p| p.contains(feet.x, feet.z))
-        || (eye_camera && (world.house.as_ref().is_some_and(|h| h.contains_feet(feet)) || cw.is_underground(feet.x, feet.z, feet.y) || player.lift.is_some() || player.aboard_boat(cw).is_some()));
-    if player.mode == Mode::OnFoot && at_eye {
+    let underground = cw.is_underground(feet.x, feet.z, feet.y);
+    let supermarket_ceil = world.supermarket.as_ref().and_then(|sm| sm.contains_feet(feet).then_some(sm.layout.ceiling_y));
+    let interior = underground || supermarket_ceil.is_some();
+    let ceiling_y = underground.then_some(subway_ceiling_y).flatten().or(supermarket_ceil);
+    let view = player.camera_with_bounds(cw, dt, aspect, interior, ceiling_y);
+    // Forced first-person only in tight spaces where a trailing boom has no room (park, house, boat);
+    // underground subway concourses, elevator cabs, and Bay Market use bounded interior third-person
+    // unless the user toggles first-person (F5).
+    let forced_eye = world.park.as_ref().is_some_and(|p| p.contains(feet.x, feet.z))
+        || (eye_camera && (world.house.as_ref().is_some_and(|h| h.contains_feet(feet)) || player.aboard_boat(cw).is_some()));
+    if player.mode == Mode::OnFoot && (forced_eye || first_person) {
         let crouch_drop = 2. * (eo_player::tuning::capsule::CENTER_FROM_FEET_M - player.character.half_extent_y());
         CameraView {
             eye: feet + DVec3::Y * (f64::from(crate::bench::EYE_HEIGHT_M) - crouch_drop),
@@ -2338,6 +2421,8 @@ mod window {
         pedestrian_physics: bool,
         npc_interact: bool,
         interior_eye: bool,
+        /// User-toggled first-person camera (`F5`); false = third-person (including underground stations).
+        first_person: bool,
         car_door_animation: bool,
         car_access: crate::car_access::CarAccess,
         world: World,
@@ -2345,6 +2430,8 @@ mod window {
         cli_raw: Vec<String>,
         settings_apply: bool,
         paused: bool,
+        /// (`--subway`) Interactive BART / Clipper Ticket Kiosk mini-game overlay open.
+        clipper_kiosk_open: bool,
         ui_input: eo_ui::Input,
         ui_mouse_down: bool,
         last_time_pref: (Option<f64>, Option<bool>),
@@ -2360,6 +2447,8 @@ mod window {
         door: Option<crate::house::Door>,
         /// (`--supermarket`) the market's sliding doors (they open for the player and the walkers near them).
         supermarket_doors: Option<crate::supermarket::SlidingDoors>,
+        /// (`--subway`) Embarcadero commuters, ticketed faregates, and TVM/booth prompts.
+        subway_life: Option<crate::subway_life::SubwayLife>,
         player: Player,
         start_boat: Option<usize>,
         map: ActionMap,
@@ -2389,6 +2478,17 @@ mod window {
             (Some(sm), Some(handles)) => Some(crate::supermarket::SlidingDoors::new(sm, &world.scene, handles, &mut cw)?),
             _ => None,
         };
+        let subway_life = if eo_landmarks::features::subway() {
+            match crate::subway_life::SubwayLife::new(&world, &mut cw) {
+                Ok(sl) => Some(sl),
+                Err(e) => {
+                    eprintln!("subway-life: unavailable ({e:#})");
+                    None
+                }
+            }
+        } else {
+            None
+        };
         let s = crate::bench::spawn(); // the spawn on the scaled plan
         let mut feet = DVec3::new(s[0] as f64, world.elevation.ground(s[0] as f64, s[1] as f64), s[1] as f64);
         let mut yaw = 0.0;
@@ -2409,6 +2509,15 @@ mod window {
         if opts.beaver_spawn && let Some(h) = &world.house {
             feet = h.entry_position();
             yaw = h.entry_yaw();
+        }
+        if opts.subway_spawn {
+            let (pos, heading) = embarcadero_spawn(&world.elevation)?;
+            feet = pos;
+            yaw = heading;
+        }
+        if let Some([x, z, heading]) = opts.spawn {
+            feet = DVec3::new(x, world.elevation.ground(x, z), z);
+            yaw = heading;
         }
         if opts.gate_drive {
             anyhow::ensure!(args.landmarks && opts.dive.is_none() && saved.is_none(), "--drive-golden-gate requires landmarks and selects its own starting location");
@@ -2444,7 +2553,7 @@ mod window {
             if opts.gate_drive {
                 let car = player.spawn_vehicle_below(&mut cw, feet, yaw);
                 player.enter_vehicle(car);
-            } else if opts.dive.is_none() && start_boat.is_none() {
+            } else if opts.dive.is_none() && start_boat.is_none() && !opts.subway_spawn {
                 player.spawn_vehicle(&mut cw, feet.x - yaw.cos() * 4.0, feet.z + yaw.sin() * 4.0, yaw);
             }
             player
@@ -2456,6 +2565,7 @@ mod window {
             pedestrian_physics: opts.pedestrian_physics,
             npc_interact: opts.npc_interact,
             interior_eye: args.house_finishes && args.house_furniture && opts.interior_eye,
+            first_person: false,
             car_door_animation: opts.car_door_animation,
             car_access: Default::default(),
             world,
@@ -2463,6 +2573,7 @@ mod window {
             cli_raw: cli_raw.to_vec(),
             settings_apply,
             paused: false,
+            clipper_kiosk_open: false,
             ui_input: eo_ui::Input::default(),
             ui_mouse_down: false,
             last_time_pref: (None, None),
@@ -2475,6 +2586,7 @@ mod window {
             people_bodies: Default::default(),
             door,
             supermarket_doors,
+            subway_life,
             player,
             start_boat,
             map: ActionMap::default(),
@@ -2619,6 +2731,44 @@ mod window {
             eo_render::devlog_msg!(eo_render::devlog::Channel::Ui, eo_render::devlog::Level::Info, "pause opened");
         }
 
+        fn open_clipper_kiosk(&mut self) {
+            self.clipper_kiosk_open = true;
+            self.set_looking(false);
+            self.raw.direction_pressed = false;
+            self.raw.held.clear();
+            self.interact_requested = false;
+            self.vehicle_toggle_requested = false;
+            self.player.clear_vehicle_toggle();
+            self.ui_input = eo_ui::Input::default();
+            self.ui_mouse_down = false;
+            let (balance, has_card) = self
+                .subway_life
+                .as_ref()
+                .map_or((0, false), |s| (s.clipper_balance_cents, s.has_clipper_card));
+            if let Some(subway) = &mut self.subway_life {
+                subway.cancel_bench_sit();
+            }
+            self.ensure_ui();
+            if let Some(u) = self.gfx.as_mut().and_then(|g| g.ui.as_mut()) {
+                u.photo = None;
+                u.open_clipper_kiosk(balance, has_card, "Embarcadero Station");
+            }
+            eo_render::devlog_msg!(eo_render::devlog::Channel::Ui, eo_render::devlog::Level::Info, "clipper kiosk opened");
+        }
+
+        fn close_clipper_kiosk(&mut self) {
+            self.clipper_kiosk_open = false;
+            self.ui_mouse_down = false;
+            self.ui_input = eo_ui::Input::default();
+            self.raw.held.clear();
+            if let Some(u) = self.gfx.as_mut().and_then(|g| g.ui.as_mut()) {
+                u.close_clipper_kiosk();
+                u.set_screen(eo_ui::Screen::Hud);
+            }
+            self.set_looking(true);
+            eo_render::devlog_msg!(eo_render::devlog::Channel::Ui, eo_render::devlog::Level::Info, "clipper kiosk closed");
+        }
+
         fn set_looking(&mut self, on: bool) {
             self.looking = on;
             if let Some(g) = &self.gfx {
@@ -2632,7 +2782,15 @@ mod window {
         }
 
         fn redraw(&mut self, el: &ActiveEventLoop) {
-            if eo_render::devlog::enabled() && self.gfx.as_ref().is_some_and(|g| g.ui.is_none()) {
+            let photo_on = self.photo.as_ref().is_some_and(|p| p.on);
+            let fly_on = self.fly.as_ref().is_some_and(|f| f.on);
+            let want_hud = !self.paused
+                && !photo_on
+                && !fly_on
+                && (self.subway_life.is_some()
+                    || self.player.lift_prompt(&self.cw).is_some()
+                    || self.player.lift_choice(&self.cw).is_some());
+            if (eo_render::devlog::enabled() || want_hud) && self.gfx.as_ref().is_some_and(|g| g.ui.is_none()) {
                 self.ensure_ui();
             }
             let now = Instant::now();
@@ -2641,16 +2799,22 @@ mod window {
             let aspect = self.gfx.as_ref().map(|g| g.config.width as f64 / g.config.height.max(1) as f64).unwrap_or(16.0 / 9.0);
             // Player: input, fixed steps, collision streaming, camera.
             let t0 = Instant::now();
-            let photo_on = self.photo.as_ref().is_some_and(|p| p.on);
             // photo mode and Pause menu freeze the player's input and the local world.
             let frozen = photo_on || self.paused;
             // fly mode: the world runs on, the player gets no input (the keys and mouse fly the camera).
-            let fly_on = self.fly.as_ref().is_some_and(|f| f.on);
             let wdt = if frozen { 0.0 } else { dt };
+            let mut bench_step = crate::subway_life::BenchSitStep::default();
+            let mut open_kiosk_now = false;
+            let mut faregate_tapped = false;
             if !frozen {
-                let frame = if fly_on { Default::default() } else { self.map.resolve(&mut self.raw, dt, false) };
-                let interact = std::mem::take(&mut self.interact_requested)
-                    || frame.tapped(eo_player::input::Action::Interact);
+                let frame = if fly_on || self.clipper_kiosk_open { Default::default() } else { self.map.resolve(&mut self.raw, dt, false) };
+                let mut interact = if self.clipper_kiosk_open {
+                    self.interact_requested = false;
+                    false
+                } else {
+                    std::mem::take(&mut self.interact_requested)
+                        || frame.tapped(eo_player::input::Action::Interact)
+                };
                 if let Some(door) = &mut self.door {
                     let feet = self.player.position(&self.cw);
                     // (the door waits while the demo avatar gets in or out of the car)
@@ -2677,7 +2841,71 @@ mod window {
                         doors.upload(&g.renderer, &g.ctx.queue);
                     }
                 }
-                self.player.look(frame.look_yaw, frame.look_pitch);
+                if let Some(subway) = &mut self.subway_life {
+                    let feet = self.player.position(&self.cw);
+                    let lift_active = self.player.lift_prompt(&self.cw).is_some() || self.player.lift_choice(&self.cw).is_some();
+                    let can_interact = self.player.mode == Mode::OnFoot
+                        && !self.car_access.is_active()
+                        && !fly_on
+                        && !lift_active
+                        && !self.clipper_kiosk_open
+                        && subway.bench_sit_phase() == crate::subway_life::BenchSitPhase::Standing;
+                    let step = subway.step(dt, feet, can_interact, interact && can_interact, &mut self.cw);
+                    if step.consumed_interact {
+                        interact = false;
+                    }
+                    if step.open_clipper_kiosk {
+                        open_kiosk_now = true;
+                    }
+                    if step.faregate_tapped {
+                        faregate_tapped = true;
+                    }
+                    if !step.door_writes.is_empty()
+                        && let Some(g) = &mut self.gfx
+                    {
+                        for (at, verts) in step.door_writes {
+                            g.renderer.write_vertices(&g.ctx.queue, at, &verts);
+                        }
+                    }
+                    // Smooth contextual Hold-W / Hold-S platform bench sitting.
+                    let bench_eligible = !self.clipper_kiosk_open
+                        && !fly_on
+                        && self.player.mode == Mode::OnFoot
+                        && !self.car_access.is_active()
+                        && self.player.lift.is_none()
+                        && !self.player.is_swimming(&self.cw);
+                    bench_step = subway.step_bench_sit(
+                        dt,
+                        crate::subway_life::BenchSitInput {
+                            feet,
+                            look_yaw: self.player.yaw,
+                            facing_yaw: self.player.facing_yaw,
+                            move_y: frame.move_y,
+                            w_just_pressed: frame.tapped(eo_player::input::Action::WalkForward),
+                            jump_pressed: frame.tapped(eo_player::input::Action::Jump),
+                            eligible: bench_eligible,
+                        },
+                    );
+                    if let Some(g) = &mut self.gfx {
+                        g.visual.set_bench_sit(bench_step.visual_pose, bench_step.camera_drop_m);
+                    }
+                }
+                if open_kiosk_now {
+                    self.open_clipper_kiosk();
+                }
+                if bench_step.look_yaw_override.is_none() {
+                    self.player.look(frame.look_yaw, frame.look_pitch);
+                }
+                if let Some(ly) = bench_step.look_yaw_override {
+                    self.player.yaw = ly;
+                }
+                if let Some(fy) = bench_step.facing_yaw_override {
+                    self.player.facing_yaw = fy;
+                }
+                if let Some(p) = bench_step.feet_override {
+                    self.player.character.teleport_feet(p);
+                    self.player.ground_speed = 0.0;
+                }
                 // the interact tap (a quick one between redraws too) also rides a landmark lift from its stop
                 // (photo mode takes no input: no ride starts in it, and one under way waits).
                 let mut input = StepInput { interact, ..StepInput::from_frame(&frame) };
@@ -2768,7 +2996,7 @@ mod window {
                         g.visual.clear_emote();
                     }
                 }
-                if self.start_boat.is_none() {
+                if self.start_boat.is_none() && !bench_step.controls_locked && !self.clipper_kiosk_open {
                     if self.args.vehicle_entry && let Some(g) = &self.gfx {
                         self.car_access.advance_all(&mut self.player, &mut self.cw, g.agents.lib.as_deref(), &g.visual, input, dt);
                     } else if self.car_door_animation {
@@ -2789,7 +3017,17 @@ mod window {
             let pos = self.player.position(&self.cw);
             self.cw.pump(pos);
             let boarding = self.car_access.boarding.as_ref().and_then(|entry| entry.frame(&self.player, &self.cw));
-            let mut view = player_view(&mut self.player, &self.cw, &self.world, self.interior_eye && boarding.is_none(), wdt, aspect);
+            let subway_ceil_y = self.subway_life.as_ref().and_then(|s| s.ceiling_y_at(pos));
+            let mut view = player_view_ext(
+                &mut self.player,
+                &self.cw,
+                &self.world,
+                self.interior_eye && boarding.is_none(),
+                self.first_person && boarding.is_none(),
+                subway_ceil_y,
+                wdt,
+                aspect,
+            );
             if self.args.vehicle_occupants && matches!(self.player.mode, Mode::Boating(_)) { view.body_visible = true; }
             if let Some(frame) = boarding.as_ref() {
                 // Follow the moving body during the approach, keeping the player's camera angle.
@@ -2810,11 +3048,30 @@ mod window {
             self.player_ms_sum += ms;
             let Some(g) = self.gfx.as_mut() else { return };
             let mut fg = g.perf.frame_begin(&g.ctx.device);
-            if !photo_on && !fly_on && self.player.mode == Mode::OnFoot {
-                apply_lounge_camera(&mut view, &self.cw, g.visual.camera_drop_m());
+            if !photo_on && !fly_on && self.player.mode == Mode::OnFoot && self.player.lift.is_none() {
+                if bench_step.camera_drop_m > 1e-4 {
+                    // Smooth 3rd-person seated framing (subtle torso-level drop) and 1st-person eye-level drop.
+                    if view.body_visible {
+                        view.eye.y = (view.eye.y - bench_step.camera_drop_m * 0.72).max(pos.y + 0.65);
+                    } else {
+                        view.eye.y = (view.eye.y - bench_step.camera_drop_m).max(pos.y + 0.55);
+                        view.eye += bench_step.eye_seat_offset;
+                    }
+                    if let Some(ceil) = subway_ceil_y {
+                        view.eye.y = view.eye.y.min(ceil - eo_player::camera::on_foot::CEILING_CLEARANCE_M);
+                    }
+                } else if !self.cw.is_underground(pos.x, pos.z, pos.y) {
+                    apply_lounge_camera(&mut view, &self.cw, g.visual.camera_drop_m());
+                } else if g.visual.camera_drop_m() > 1e-4 {
+                    view.eye.y = (view.eye.y - g.visual.camera_drop_m()).max(pos.y + 0.38);
+                }
             }
             let mut cam = to_camera(&view, aspect as f32, self.args.far);
-            if self.player.aboard_boat(&self.cw).is_some() {
+            if self.player.aboard_boat(&self.cw).is_some()
+                || self.player.lift.is_some()
+                || self.cw.is_underground(pos.x, pos.z, pos.y)
+                || self.world.supermarket.as_ref().is_some_and(|sm| sm.contains_feet(pos))
+            {
                 cam.near = 0.075;
             }
             if let (Some(ph), true) = (self.photo.as_mut(), photo_on) {
@@ -2867,6 +3124,14 @@ mod window {
             g.agents.set_traffic_obstacle(&self.player, &self.cw);
             let direction = cam.forward();
             g.agents.driver_eye = Some(cam.eye);
+            if let Some(subway) = &self.subway_life {
+                let focus_xz = if fly_on { [cam.eye.x as f64, cam.eye.z as f64] } else { [pos.x, pos.z] };
+                let extra = match g.agents.lib.as_deref() {
+                    Some(lib) => subway.commuter_agents(lib, focus_xz),
+                    None => Vec::new(),
+                };
+                g.agents.set_extra_people(extra);
+            }
             // the simulation's focus: the player, or in fly mode the camera (as the fly-through's), so the
             // city is alive where the camera flies.
             let focus = if fly_on { crate::agents::AgentRuntime::focus_of(cam.eye, direction) } else { [pos.x, pos.z, f64::from(direction.x.atan2(direction.z))] };
@@ -2908,8 +3173,12 @@ mod window {
             let plain_format = g.config.format.remove_srgb_suffix();
             let use_plain = g.config.view_formats.contains(&plain_format);
             let ui_format = if use_plain { plain_format } else { g.config.format };
+            let hud_prompt = compute_hud_prompt(&self.player, &self.cw, self.subway_life.as_ref(), photo_on, fly_on);
+            let clipper_badge = self.subway_life.as_ref().and_then(|s| s.clipper_badge(pos));
             let mut ui_event = None;
-            let mut ui_cues = 0u32;
+            let mut clipper_events: [Option<eo_ui::Event>; 2] = [None, None];
+            let mut kiosk_still_open = self.clipper_kiosk_open;
+            let mut ui_cues = if faregate_tapped { eo_ui::cue::CONFIRM } else { 0u32 };
             if self.paused {
                 if let Some(ui) = g.ui.as_mut() {
                     let ui_view = if use_plain {
@@ -2921,6 +3190,8 @@ mod window {
                     ui.hud_chrome = true;
                     ui.hud.player = [pos.x as f32, pos.z as f32];
                     ui.hud.heading = self.player.yaw as f32;
+                    ui.hud.prompt = hud_prompt.clone();
+                    ui.hud.clipper_badge = clipper_badge.clone();
                     ui.set_time(self.process_start.elapsed().as_secs_f64());
                     crate::devlog::sync_ui(ui, &mut g.devlogs_seq);
                     let input = std::mem::take(&mut self.ui_input);
@@ -2929,7 +3200,7 @@ mod window {
                     self.ui_input.mouse = input.mouse;
                     ui.update_backdrop_from_texture(&g.ctx.device, &g.ctx.queue, &mut enc, &surf.texture, None);
                     ui.draw(&g.ctx.device, &mut enc, &ui_view, ui_format, None);
-                    ui_cues = ui.take_cues();
+                    ui_cues |= ui.take_cues();
                     if ui_event == Some(eo_ui::Event::SettingsChanged) {
                         crate::devlog::sync_from_ui_setting(ui.settings.player.devlogs);
                         eo_render::devlog_msg!(eo_render::devlog::Channel::Ui, eo_render::devlog::Level::Info, "settings changed (pause) devlogs={}", ui.settings.player.devlogs);
@@ -2954,6 +3225,35 @@ mod window {
                         }
                     }
                 }
+            } else if self.clipper_kiosk_open {
+                // Interactive BART / Clipper Ticket Kiosk mini-game modal over blurred station backdrop.
+                if let Some(ui) = g.ui.as_mut() {
+                    let ui_view = if use_plain {
+                        surf.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(plain_format), ..Default::default() })
+                    } else {
+                        surf.texture.create_view(&Default::default())
+                    };
+                    ui.photo = None;
+                    ui.hud.clipper_badge = clipper_badge.clone();
+                    ui.set_time(self.process_start.elapsed().as_secs_f64());
+                    let mut input = std::mem::take(&mut self.ui_input);
+                    input.held = self.ui_mouse_down;
+                    if self.raw.held.contains("Space")
+                        || self.raw.held.contains("Enter")
+                        || self.raw.held.contains("NumpadEnter")
+                    {
+                        input.keys |= eo_ui::key::HOLD_CONFIRM;
+                    }
+                    // Tick before prepare so the radial NFC ring & emerald confirm render freshly each frame!
+                    let tick_ev = ui.tick_clipper_kiosk(dt as f32);
+                    let prep_ev = ui.prepare(&g.ctx.device, &g.ctx.queue, &mut enc, g.config.width, g.config.height, &input);
+                    self.ui_input.mouse = input.mouse;
+                    ui.update_backdrop_from_texture(&g.ctx.device, &g.ctx.queue, &mut enc, &surf.texture, None);
+                    ui.draw(&g.ctx.device, &mut enc, &ui_view, ui_format, None);
+                    ui_cues |= ui.take_cues();
+                    clipper_events = [tick_ev, prep_ev];
+                    kiosk_still_open = ui.is_clipper_kiosk_open();
+                }
             } else if let (Some(ph), true) = (self.photo.as_ref(), photo_on) {
                 // the photo panel over the picture (never in a saved photo).
                 let ui = g.ui.get_or_insert_with(|| {
@@ -2972,12 +3272,46 @@ mod window {
                 let _ = ui.prepare(&g.ctx.device, &g.ctx.queue, &mut enc, g.config.width, g.config.height, &eo_ui::Input::default());
                 ui.update_backdrop_from_texture(&g.ctx.device, &g.ctx.queue, &mut enc, &surf.texture, None);
                 ui.draw(&g.ctx.device, &mut enc, &ui_view, ui_format, None);
+            } else if !fly_on && (hud_prompt.is_some() || self.subway_life.is_some()) {
+                // Live gameplay HUD with unmistakable on-screen contextual prompts (elevator, faregates, TVMs, agent booths, benches)
+                // and underground Clipper balance pill.
+                if let Some(ui) = g.ui.as_mut() {
+                    ui.set_screen(eo_ui::Screen::Hud);
+                    ui.photo = None;
+                    ui.hud_chrome = true;
+                    ui.hud.player = [pos.x as f32, pos.z as f32];
+                    ui.hud.heading = (std::f64::consts::PI - self.player.yaw) as f32;
+                    ui.hud.hour = g.renderer.look.time_of_day().rem_euclid(24.0) as f32;
+                    ui.hud.mode = match self.player.mode {
+                        Mode::Driving(i) => eo_ui::HudMode::Drive {
+                            speed_kph: (self.player.vehicles[i].forward_speed(&self.cw).abs() * 3.6) as f32,
+                        },
+                        _ => eo_ui::HudMode::OnFoot,
+                    };
+                    ui.hud.prompt = hud_prompt;
+                    ui.hud.clipper_badge = clipper_badge;
+                    ui.set_time(self.process_start.elapsed().as_secs_f64());
+                    if eo_render::devlog::enabled() {
+                        crate::devlog::sync_ui(ui, &mut g.devlogs_seq);
+                    } else {
+                        ui.devlogs.visible = false;
+                    }
+                    let ui_view = if use_plain {
+                        surf.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(plain_format), ..Default::default() })
+                    } else {
+                        surf.texture.create_view(&Default::default())
+                    };
+                    let _ = ui.prepare(&g.ctx.device, &g.ctx.queue, &mut enc, g.config.width, g.config.height, &eo_ui::Input::default());
+                    ui.draw(&g.ctx.device, &mut enc, &ui_view, ui_format, None);
+                }
             } else if eo_render::devlog::enabled() {
                 // Live DevLogs HUD drawer over gameplay (no other HUD chrome).
                 if let Some(ui) = g.ui.as_mut() {
                     ui.set_screen(eo_ui::Screen::Hud);
                     ui.photo = None;
                     ui.hud_chrome = false;
+                    ui.hud.prompt = None;
+                    ui.hud.clipper_badge = None;
                     ui.set_time(self.process_start.elapsed().as_secs_f64());
                     crate::devlog::sync_ui(ui, &mut g.devlogs_seq);
                     let ui_view = if use_plain {
@@ -2997,6 +3331,8 @@ mod window {
             };
             if self.paused {
                 audio_in.menu = eo_audio::city::Menu::Paused;
+                audio_in.ui = ui_cues;
+            } else if ui_cues != 0 {
                 audio_in.ui = ui_cues;
             }
             audio_in.radio_audible = !frozen && !self.car_access.is_active() && matches!(self.player.mode, Mode::Driving(_));
@@ -3048,14 +3384,16 @@ mod window {
                     .filter(|d| on_foot_here && d.in_reach(pos))
                     .map_or("", |d| d.action_hint());
                 let bed_hint = if on_foot_here && self.world.house.as_ref().is_some_and(|h| h.by_bed(pos)) { " - R: sleep until 07:00" } else { "" };
-                // a landmark lift's stop: the prompt leads the title (the play window has no HUD; none in photo or fly mode).
-                let prompt = self.player.lift_prompt(&self.cw).map(|p| crate::fade::prompt_text(&p)).or_else(|| self.player.lift_choice(&self.cw).map(|(o, n)| crate::fade::choice_text(&o, &n))).filter(|_| !photo_on && !fly_on).map(|t| format!("E: {t} - ")).unwrap_or_default();
+                // a landmark lift's stop or subway prompt also mirrors into the window title bar as backup.
+                let prompt = compute_hud_prompt(&self.player, &self.cw, self.subway_life.as_ref(), photo_on, fly_on)
+                    .map(|(k, t)| format!("{k}: {t} - "))
+                    .unwrap_or_default();
                 let keys = if fly_on {
                     "O or Esc: back to the player, T: teleport here, W A S D: fly, E/Space and Q: up and down, Shift/Ctrl: faster/slower, wheel: cruising speed, [/]: time, \\: live SF time, K: weather"
                 } else if self.fly.is_some() {
-                    "F: car, V: new car, L: lounge, E: lift, P: photo, O: fly, F8: location, F9: devlogs, [/]: time, \\: live SF time, K: weather, Esc: pause/settings"
+                    "F: car, V: new car, L: lounge, E: interact, F5: 1st/3rd cam, P: photo, O: fly, F8: location, F9: devlogs, [/]: time, \\: live SF time, K: weather, Esc: pause/settings"
                 } else {
-                    "F: car, V: new car, L: lounge, E: lift, P: photo, F8: location, F9: devlogs, [/]: time, \\: live SF time, K: weather, Esc: pause/settings"
+                    "F: car, V: new car, L: lounge, E: interact, F5: 1st/3rd cam, P: photo, F8: location, F9: devlogs, [/]: time, \\: live SF time, K: weather, Esc: pause/settings"
                 };
                 let hour = g.renderer.look.time_of_day().rem_euclid(24.0);
                 let hh = hour.floor() as u32;
@@ -3102,6 +3440,22 @@ mod window {
                 self.player_ms_max = 0.0;
                 self.player_ms_sum = 0.0;
                 self.fps_t = Instant::now();
+            }
+            for ev in clipper_events.into_iter().flatten() {
+                match ev {
+                    eo_ui::Event::ClipperPurchased { added_cents, new_card } => {
+                        if let Some(subway) = &mut self.subway_life {
+                            subway.credit_clipper(added_cents, new_card);
+                        }
+                    }
+                    eo_ui::Event::ClipperClosed => {
+                        self.close_clipper_kiosk();
+                    }
+                    _ => {}
+                }
+            }
+            if self.clipper_kiosk_open && !kiosk_still_open {
+                self.close_clipper_kiosk();
             }
             match ui_event {
                 Some(eo_ui::Event::Resume) => {
@@ -3161,8 +3515,10 @@ mod window {
                 g.renderer.photo_mode.set(None);
             } else {
                 let aspect = g.config.width as f64 / g.config.height.max(1) as f64;
-                // the game's view (in the house, the eye camera) and its hour (slept or not).
-                let view = player_view(&mut self.player, &self.cw, &self.world, self.interior_eye, 0.0, aspect);
+                // the game's view (respecting F5 1st/3rd person and station ceiling bounds) and its hour.
+                let pos = self.player.position(&self.cw);
+                let ceil = self.subway_life.as_ref().and_then(|s| s.ceiling_y_at(pos));
+                let view = player_view_ext(&mut self.player, &self.cw, &self.world, self.interior_eye, self.first_person, ceil, 0.0, aspect);
                 let cam = to_camera(&view, aspect as f32, self.args.far);
                 ph.game_hour = g.renderer.look.time_of_day();
                 ph.enter(&cam, crate::photo::anchor_of(self.player.position(&self.cw)));
@@ -3180,7 +3536,9 @@ mod window {
                 fl.leave();
             } else {
                 let aspect = g.config.width as f64 / g.config.height.max(1) as f64;
-                let view = player_view(&mut self.player, &self.cw, &self.world, self.interior_eye, 0.0, aspect);
+                let pos = self.player.position(&self.cw);
+                let ceil = self.subway_life.as_ref().and_then(|s| s.ceiling_y_at(pos));
+                let view = player_view_ext(&mut self.player, &self.cw, &self.world, self.interior_eye, self.first_person, ceil, 0.0, aspect);
                 fl.enter(&to_camera(&view, aspect as f32, self.args.far));
             }
             // nothing held carries across: the flight's keys never move the player, nor the player's the camera.
@@ -3318,7 +3676,7 @@ mod window {
                     self.player.clear_vehicle_toggle();
                     self.set_looking(false);
                 }
-                WindowEvent::CursorMoved { position, .. } if self.paused => {
+                WindowEvent::CursorMoved { position, .. } if self.paused || self.clipper_kiosk_open => {
                     let p = [position.x as f32, position.y as f32];
                     if self.ui_mouse_down {
                         if let Some(old) = self.ui_input.mouse {
@@ -3330,13 +3688,13 @@ mod window {
                     self.ui_input.mouse = Some(p);
                 }
                 WindowEvent::MouseInput { state, button, .. } => {
-                    if self.paused {
+                    if self.paused || self.clipper_kiosk_open {
                         if button == MouseButton::Left {
                             self.ui_mouse_down = state == ElementState::Pressed;
                             if self.ui_mouse_down {
                                 self.ui_input.click = true;
                             } else {
-                                self.ui_input.release = true; // (the pause map's click-to-mark)
+                                self.ui_input.release = true; // (the pause map's click-to-mark / kiosk NFC release)
                             }
                         }
                         return;
@@ -3359,7 +3717,7 @@ mod window {
                 WindowEvent::KeyboardInput { event, .. } => {
                     if let PhysicalKey::Code(code) = event.physical_key {
                         let name = format!("{code:?}");
-                        if self.paused {
+                        if self.paused || self.clipper_kiosk_open {
                             if event.state == ElementState::Pressed {
                                 let shift = self.raw.held.contains("ShiftLeft") || self.raw.held.contains("ShiftRight");
                                 if !event.repeat && crate::devlog::handle_hotkey(code, shift, self.gfx.as_mut().and_then(|g| g.ui.as_mut())) {
@@ -3370,11 +3728,15 @@ mod window {
                                     KeyCode::ArrowDown => eo_ui::key::DOWN,
                                     KeyCode::ArrowLeft => eo_ui::key::LEFT,
                                     KeyCode::ArrowRight => eo_ui::key::RIGHT,
-                                    KeyCode::Enter | KeyCode::Space => eo_ui::key::ENTER,
+                                    KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space => eo_ui::key::ENTER,
                                     KeyCode::Escape => eo_ui::key::ESCAPE,
                                     KeyCode::Tab if shift => eo_ui::key::SHIFT_TAB,
                                     KeyCode::Tab => eo_ui::key::TAB,
                                     KeyCode::KeyR => eo_ui::key::RESET,
+                                    KeyCode::Digit1 => eo_ui::key::DIGIT_1,
+                                    KeyCode::Digit2 => eo_ui::key::DIGIT_2,
+                                    KeyCode::Digit3 => eo_ui::key::DIGIT_3,
+                                    KeyCode::Digit4 => eo_ui::key::DIGIT_4,
                                     _ => 0,
                                 };
                                 self.raw.held.insert(name);
@@ -3416,6 +3778,12 @@ mod window {
                                 // (in photo mode O is the photo camera's orbit, taken above)
                                 if code == crate::fly::TOGGLE && !event.repeat && self.fly.is_some() {
                                     self.toggle_fly();
+                                    return;
+                                }
+                                if code == KeyCode::F5 && !event.repeat && !photo_on && self.player.mode == Mode::OnFoot {
+                                    self.first_person = !self.first_person;
+                                    let label = if self.first_person { "First-person camera - " } else { "Third-person camera - " };
+                                    self.location_notice = Some((Instant::now(), label.to_owned()));
                                     return;
                                 }
                                 if code == KeyCode::F8 && !event.repeat && !photo_on {
@@ -5459,5 +5827,348 @@ mod play_defaults_tests {
         assert!(!parse_full(&raw(&["--play", "--no-stable-car-shadows"])).unwrap().0.look.stable_car_shadows);
         assert!(parse_full(&raw(&["--play", "--no-stable-car-shadows", "--stable-car-shadows"])).unwrap().0.look.stable_car_shadows);
         assert!(!parse_full(&raw(&["--play", "--bench", "--no-stable-car-shadows"])).unwrap().0.look.stable_car_shadows);
+    }
+
+    #[test]
+    fn subway_switches_parse_in_every_mode_and_stay_opt_in() {
+        assert!(!eo_landmarks::features::subway() && !eo_landmarks::features::subway_art());
+        for &flag in crate::SUBWAY_SWITCHES {
+            assert!(crate::parse_args_from(&raw(&[flag])).is_ok(), "free camera refuses {flag}");
+            assert!(crate::parse_args_from(&raw(&["--play-look", flag])).is_ok(), "--play-look refuses {flag}");
+            assert!(parse_full(&raw(&["--play", flag])).is_ok(), "--play refuses {flag}");
+            assert!(parse_full(&raw(&["--play", "--bench", flag])).is_ok(), "--play --bench refuses {flag}");
+            assert!(parse_full(&raw(&["--play", "--bench", "--play-look", flag])).is_ok(), "--play --bench --play-look refuses {flag}");
+            assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", flag])).is_ok(), "--connect refuses {flag}");
+        }
+        // Combined interactive launch line parses cleanly across modes.
+        assert!(parse_full(&raw(&["--play", "--subway", "--subway-art", "--no-station-textures", "--no-running-escalators", "--no-lift-interior", "--no-well-daylight"])).is_ok());
+        assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--subway", "--subway-art", "--embarcadero"])).is_ok());
+        assert!(crate::net::parse_connect_for_test(&raw(&["--connect", "local", "--subway", "--spawn-subway"])).is_ok());
+        // Strictly opt-in: never promoted by `--play`, `--play-look`, or any quality tier.
+        for s in ["subway", "station-textures", "running-escalators", "lift-interior", "well-daylight"] {
+            assert!(!play_look_switches().iter().any(|f| f.contains(s)), "{s} must not be part of play_look_defaults");
+        }
+        for line in [&["--play"][..], &["--play", "--bench"], &["--play", "--quality", "low"], &["--play", "--quality", "medium"], &["--play", "--quality", "high"], &["--play", "--quality", "hyper"]] {
+            assert!(parse_full(&raw(line)).is_ok(), "{line:?}");
+            let f = crate::SubwayFlags::from_args(&raw(line));
+            assert!(!f.subway && !f.subway_art, "{line:?} must leave subway & subway_art off");
+        }
+        assert!(!eo_landmarks::features::subway() && !eo_landmarks::features::subway_art());
+    }
+
+    #[test]
+    fn embarcadero_spawn_flag_is_opt_in_and_keeps_default_downtown_spawn() {
+        // Omitting spawn flags leaves default downtown spawn untouched, even with `--subway --subway-art`.
+        for line in [&["--play"][..], &["--play", "--subway"], &["--play", "--subway", "--subway-art"]] {
+            let (_, o, _) = parse_full(&raw(line)).unwrap();
+            assert!(!o.subway_spawn && o.spawn.is_none(), "{line:?}");
+        }
+        assert!(parse_full(&raw(&["--play", "--subway", "--embarcadero"])).unwrap().1.subway_spawn);
+        assert!(parse_full(&raw(&["--play", "--subway", "--spawn-subway"])).unwrap().1.subway_spawn);
+        assert!(!parse_full(&raw(&["--play", "--embarcadero", "--no-embarcadero"])).unwrap().1.subway_spawn);
+        assert!(!parse_full(&raw(&["--play", "--spawn-subway", "--no-spawn-subway"])).unwrap().1.subway_spawn);
+        assert_eq!(parse_full(&raw(&["--play", "--spawn", "1988.5,-1636.0"])).unwrap().1.spawn, Some([1988.5, -1636.0, 0.0]));
+        assert_eq!(parse_full(&raw(&["--play", "--spawn", "1988.5,-1636.0,2.1"])).unwrap().1.spawn, Some([1988.5, -1636.0, 2.1]));
+        assert!(parse_full(&raw(&["--play", "--spawn", "1988.5"])).is_err());
+        assert!(parse_full(&raw(&["--play", "--spawn", "1,2,3,4"])).is_err());
+    }
+
+    /// End-to-end physics check on Embarcadero Station: stairwell openings cut the collision
+    /// ground, walking from `embarcadero_spawn` descends onto the concourse (entering the
+    /// underground eye-camera region), street-well escalators carry a standing player up, and
+    /// Embarcadero's elevator boards and rides between levels.
+    #[test]
+    fn embarcadero_subway_play_collision_escalators_and_elevator_work() {
+        let paths = eo_data::DataPaths::discover().expect("city data");
+        let elevation = Arc::new(eo_data::ElevationGrid::load(&paths).expect("elevation"));
+        let city = eo_data::City::load(&paths).expect("city");
+        let lift_const = eo_assets::placement::PlacementConstants::load().expect("placement").construction_lift_m;
+
+        let dims = eo_landmarks::subway::dimensions().expect("subway dims");
+        let station = eo_landmarks::subway::station(crate::station::STATION).expect("Embarcadero station");
+        let built = eo_landmarks::subway_deck::build(station, dims, &|x, z| elevation.sample(x, z).unwrap_or(0.0)).expect("Embarcadero deck");
+        let (spawn_feet, spawn_yaw) = embarcadero_spawn(&elevation).expect("Embarcadero spawn");
+
+        let concourse_y = built.level_y[&-1];
+        assert!(!built.openings.is_empty(), "Embarcadero must open street stairwells");
+        assert!(!built.deck.conveyors.is_empty(), "Embarcadero must expose running escalator conveyors");
+        assert!(!built.deck.lifts.is_empty(), "Embarcadero must expose station elevator lifts");
+
+        // Build CollisionWorld directly from Embarcadero's AccessSet without mutating global SUBWAY state.
+        let decks = eo_net::game::decks_of(&eo_landmarks::access::AccessSet { decks: vec![built.deck.clone()] });
+        let ground: Arc<dyn GroundProvider> = Arc::new(ElevationGround(elevation.clone()));
+        let buildings = Arc::new(BuildingSet::from_city(&city, lift_const).with_decks(decks));
+        let mut cw = CollisionWorld::new(ground, buildings, 1);
+        cw.load_blocking(spawn_feet, pworld::LOAD_RADIUS_M);
+
+        // 1. Every stairwell opening cuts the collision heightfield so a downward ray reaches the flight below street level.
+        let well = built
+            .wells
+            .iter()
+            .min_by(|a, b| {
+                let d = |w: &eo_landmarks::subway_well::Well| (w.p[0] - built.deck.deck_camera.0[0]).hypot(w.p[1] - built.deck.deck_camera.0[2]);
+                d(a).total_cmp(&d(b))
+            })
+            .unwrap();
+        let mid_s = (well.s_top + well.s_foot) * 0.5;
+        let [ox, oz] = well.xz(mid_s.min(well.open - 0.5), well.half * 0.5);
+        let hit = cw
+            .raycast(DVec3::new(ox, well.top_y + 1.0, oz), DVec3::NEG_Y, 20.0, pworld::layer::WORLD | pworld::layer::STREET, None)
+            .expect("ray down the stairwell must hit the flight");
+        assert!(hit.point.y < well.top_y - 0.5, "stairwell opening must cut collision ground (hit y={:.2}, street y={:.2})", hit.point.y, well.top_y);
+
+        // 2. Spawning at `embarcadero_spawn` and walking straight forward enters the stairwell and reaches the concourse.
+        let mut p = Player::new(DVec3::new(spawn_feet.x, cw.arrival_y(spawn_feet.x, spawn_feet.z), spawn_feet.z), spawn_yaw);
+        for _ in 0..30 {
+            p.fixed_step(&mut cw, &StepInput::default());
+        }
+        let mut entered_underground = false;
+        let mut min_y = p.character.feet().y;
+        for _ in 0..1200 {
+            p.fixed_step(&mut cw, &StepInput { move_y: 1.0, ..Default::default() });
+            let f = p.character.feet();
+            min_y = min_y.min(f.y);
+            if cw.is_underground(f.x, f.z, f.y) {
+                entered_underground = true;
+            }
+            assert!(f.y > concourse_y - 0.5, "player fell below concourse floor: {f:?} (concourse_y={concourse_y:.2})");
+            if (f.y - concourse_y).abs() < 0.25 {
+                break;
+            }
+        }
+        let f = p.character.feet();
+        assert!(entered_underground, "walking down from embarcadero_spawn must enter cw.is_underground");
+        assert!((f.y - concourse_y).abs() < 0.35, "walking down from embarcadero_spawn should reach concourse y={concourse_y:.2}, got {f:?} (min_y={min_y:.2})");
+
+        // 2b. Underground concourse defaults to interior third-person with tightened boom & ceiling clamp.
+        let conc_ceil = concourse_y + 3.15;
+        let mut cam_view = p.camera_with_bounds(&cw, 1.0 / 60.0, 16.0 / 9.0, true, Some(conc_ceil));
+        for _ in 0..90 {
+            cam_view = p.camera_with_bounds(&cw, 1.0 / 60.0, 16.0 / 9.0, true, Some(conc_ceil));
+        }
+        assert!(cam_view.body_visible, "Embarcadero concourse should default to third-person (body_visible=true)");
+        assert!(cam_view.fov_deg >= 54.0, "interior third-person should widen FOV, got {:.1}", cam_view.fov_deg);
+        let cam_dist = (cam_view.eye - f).length();
+        assert!(cam_dist <= 3.0, "interior boom should stay compact (<= 3.0 m), got {cam_dist:.2} m");
+        assert!(
+            cam_view.eye.y <= conc_ceil - eo_player::camera::on_foot::CEILING_CLEARANCE_M + 1e-5,
+            "concourse camera eye y={:.2} must stay below ceiling soffit {:.2}",
+            cam_view.eye.y,
+            conc_ceil - eo_player::camera::on_foot::CEILING_CLEARANCE_M
+        );
+        // Pitching steeply down underground must never push the lens through the concourse ceiling.
+        p.pitch = 0.85;
+        for _ in 0..60 {
+            let steep = p.camera_with_bounds(&cw, 1.0 / 60.0, 16.0 / 9.0, true, Some(conc_ceil));
+            assert!(
+                steep.eye.y <= conc_ceil - eo_player::camera::on_foot::CEILING_CLEARANCE_M + 1e-5,
+                "steep pitch underground clipped ceiling: y={:.2}",
+                steep.eye.y
+            );
+        }
+        p.pitch = 0.0;
+
+        // 3. Standing still on a real Embarcadero street-well escalator conveyor carries the player up toward the street.
+        let conv = built.deck.conveyors.first().expect("street-well escalator conveyor");
+        let mid_esc_s = (conv.s_top + conv.s_foot) * 0.5;
+        let esc_x = conv.p[0] + conv.u[0] * mid_esc_s - conv.u[1] * conv.x;
+        let esc_z = conv.p[1] + conv.u[1] * mid_esc_s + conv.u[0] * conv.x;
+        let esc_y = (conv.top_y - (mid_esc_s - conv.s_top).max(0.0) * conv.tan).max(conv.floor_y);
+        let mut rider = Player::new(DVec3::new(esc_x, esc_y + 0.05, esc_z), 0.0);
+        cw.load_blocking(rider.character.feet(), pworld::LOAD_RADIUS_M);
+        for _ in 0..20 {
+            rider.fixed_step(&mut cw, &StepInput::default());
+        }
+        let y_before = rider.character.feet().y;
+        for _ in 0..240 {
+            rider.fixed_step(&mut cw, &StepInput::default());
+        }
+        let y_after = rider.character.feet().y;
+        assert!(y_after - y_before > 0.7, "Embarcadero escalator must carry a standing player upward (before={y_before:.2}, after={y_after:.2})");
+
+        // 4. Standing at an Embarcadero elevator stop prompts and rides the elevator cleanly in bounded 3rd-person.
+        let roster = crate::subway_life::build_roster_from_station(&built, dims);
+        let subway_life = crate::subway_life::SubwayLife::from_parts(roster, Vec::new(), &mut cw);
+        let lift = cw.buildings.decks.lifts.first().expect("Embarcadero lift").clone();
+        cw.load_blocking(lift.bottom, pworld::LOAD_RADIUS_M);
+        let mut lifter = Player::new(lift.bottom + DVec3::Y * 0.05, lift.bottom_yaw);
+        for _ in 0..20 {
+            lifter.fixed_step(&mut cw, &StepInput::default());
+        }
+        assert!(lifter.lift_prompt(&cw).is_some(), "standing at Embarcadero lift stop must offer lift_prompt");
+        lifter.fixed_step(&mut cw, &StepInput { interact: true, ..Default::default() });
+        assert!(lifter.lift.is_some(), "pressing E at Embarcadero lift stop must start a lift ride");
+        assert!(lifter.lift_car(&cw).is_some(), "active lift ride must publish lift_car pose");
+        let mut inside_cab_samples = 0usize;
+        let mut ride_facing: Option<f64> = None;
+        let mut prev_rel_y: Option<f64> = None;
+        for step_i in 0..2400 {
+            let ride_before = lifter.lift;
+            lifter.fixed_step(&mut cw, &StepInput::default());
+            let feet = lifter.character.feet();
+            let underground = cw.is_underground(feet.x, feet.z, feet.y);
+            let ceil = subway_life.ceiling_y_at(feet);
+            if let Some((_, car)) = lifter.lift_car(&cw) {
+                let enc = eo_player::camera::CameraEnclosure::lift_car(car);
+                let in_cab = enc.contains_feet(feet);
+                if in_cab {
+                    lifter.yaw += 0.05;
+                    lifter.pitch = 0.65 * (step_i as f64 * 0.03).sin();
+                } else {
+                    lifter.pitch = 0.0;
+                }
+                let view = lifter.camera_with_bounds(&cw, 1.0 / 60.0, 16.0 / 9.0, underground, ceil);
+                if in_cab {
+                    inside_cab_samples += 1;
+                    let local = enc.to_local(view.eye);
+                    let (x_lim, z_back, z_front, y_min, y_max) = enc.inner_bounds();
+                    assert!(
+                        local.x.abs() <= x_lim + 1e-4
+                            && local.y >= y_min - 1e-4 && local.y <= y_max + 1e-4
+                            && local.z >= z_back - 1e-4,
+                        "Embarcadero elevator camera clipped cab side/back/roof at step {step_i}: local={local:?}, limits=(x<=±{x_lim:.3}, y=[{y_min:.3},{y_max:.3}], z>={z_back:.3})"
+                    );
+                    if car.doors < 0.65 {
+                        assert!(
+                            local.z <= z_front + 1e-4,
+                            "Embarcadero elevator camera clipped closed front doors at step {step_i}: local_z={:.3} > {z_front:.3}",
+                            local.z
+                        );
+                    }
+                    if let Some(c) = ceil {
+                        assert!(c > feet.y + 1.8, "lift core ceiling {c:.2} dipped too close to feet {:.2}", feet.y);
+                    }
+                    // After boarding completes until exit starts, facing stays strictly locked even while orbiting camera yaw.
+                    if let Some(r) = ride_before {
+                        let ph = eo_player::lift::phases(&lift);
+                        if r.step >= ph.board && r.step < ph.open2 {
+                            let expected_facing = *ride_facing.get_or_insert(lifter.facing_yaw);
+                            assert!(
+                                (lifter.facing_yaw - expected_facing).abs() < 1e-6,
+                                "Embarcadero lift travel facing drifted at step {}: got {:.4}, expected {:.4}",
+                                r.step,
+                                lifter.facing_yaw,
+                                expected_facing
+                            );
+                            let rel_y = view.eye.y - feet.y;
+                            if let Some(py) = prev_rel_y {
+                                assert!(
+                                    (rel_y - py).abs() < 0.12,
+                                    "Embarcadero lift vertical eye jump at step {}: rel_dy={:.4} m",
+                                    r.step,
+                                    rel_y - py
+                                );
+                            }
+                            prev_rel_y = Some(rel_y);
+                        }
+                    }
+                }
+            } else {
+                prev_rel_y = None;
+            }
+            if lifter.lift.is_none() {
+                break;
+            }
+        }
+        assert!(inside_cab_samples >= 60, "expected >= 60 inside-cab camera samples, got {inside_cab_samples}");
+        assert!(lifter.lift.is_none(), "Embarcadero lift ride should complete");
+        assert!((lifter.character.feet().y - lift.top.y).abs() < 0.35, "lift should deliver player to top stop y={:.2}, got {:.2}", lift.top.y, lifter.character.feet().y);
+        // After stepping out onto the upper landing, 3rd-person settles smoothly without snapping.
+        lifter.pitch = 0.0;
+        let mut exit_view = lifter.camera_with_bounds(&cw, 1.0 / 60.0, 16.0 / 9.0, cw.is_underground(lifter.character.feet().x, lifter.character.feet().z, lifter.character.feet().y), subway_life.ceiling_y_at(lifter.character.feet()));
+        for _ in 0..90 {
+            let f = lifter.character.feet();
+            exit_view = lifter.camera_with_bounds(&cw, 1.0 / 60.0, 16.0 / 9.0, cw.is_underground(f.x, f.z, f.y), subway_life.ceiling_y_at(f));
+        }
+        assert!(
+            exit_view.body_visible,
+            "Embarcadero landing after lift exit should remain in third-person (feet={:?}, eye={:?}, dist={:.3}, yaw={:.2}, top_yaw={:.2}, underground={})",
+            lifter.character.feet(),
+            exit_view.eye,
+            (exit_view.eye - (lifter.character.feet() + DVec3::Y * eo_player::camera::on_foot::PIVOT_HEIGHT)).length(),
+            lifter.yaw,
+            lift.top_yaw,
+            cw.is_underground(lifter.character.feet().x, lifter.character.feet().z, lifter.character.feet().y)
+        );
+    }
+
+    #[test]
+    fn elevator_and_subway_hud_prompts_populate_with_priority() {
+        let dims = eo_landmarks::subway::dimensions().expect("subway dims");
+        let station = eo_landmarks::subway::station(crate::station::STATION).expect("Embarcadero station");
+        let built = eo_landmarks::subway_deck::build(station, dims, &|_, _| 0.0).expect("Embarcadero deck");
+        let decks = eo_net::game::decks_of(&eo_landmarks::access::AccessSet { decks: vec![built.deck.clone()] });
+        struct FlatGround(f64);
+        impl GroundProvider for FlatGround {
+            fn ground_y(&self, _x: f64, _z: f64) -> f64 {
+                self.0
+            }
+        }
+        let ground: Arc<dyn GroundProvider> = Arc::new(FlatGround(0.0));
+        let buildings = Arc::new(BuildingSet::new(Vec::new(), 0.0).with_decks(decks));
+        let mut cw = CollisionWorld::new(ground, buildings, 1);
+
+        let roster = crate::subway_life::build_roster_from_station(&built, dims);
+        let tvm = roster.concourse.fare_lines[0].tvms[0].clone();
+        let y = roster.concourse.level_y;
+        let mut subway_life = crate::subway_life::SubwayLife::from_parts(roster, Vec::new(), &mut cw);
+
+        // 1. Standing at an Embarcadero elevator stop populates `ui.hud.prompt` with Take Elevator.
+        let lift = cw.buildings.decks.lifts.first().expect("Embarcadero lift").clone();
+        let mut lifter = Player::new(lift.bottom + DVec3::Y * 0.05, lift.bottom_yaw);
+        for _ in 0..10 {
+            lifter.fixed_step(&mut cw, &StepInput::default());
+        }
+        let elev_prompt = compute_hud_prompt(&lifter, &cw, Some(&subway_life), false, false)
+            .expect("elevator HUD prompt must populate at lift stop");
+        assert_eq!(elev_prompt.0, "E");
+        assert!(elev_prompt.1.starts_with("Take Elevator — "), "prompt={elev_prompt:?}");
+
+        // Photo and fly mode suppress HUD prompts cleanly.
+        assert!(compute_hud_prompt(&lifter, &cw, Some(&subway_life), true, false).is_none());
+        assert!(compute_hud_prompt(&lifter, &cw, Some(&subway_life), false, true).is_none());
+
+        // 2. Standing in front of a Clipper TVM populates the SubwayLife buy-ticket HUD prompt.
+        let tvm_feet = DVec3::new(
+            tvm.center[0] + tvm.front_dir[0] * (tvm.depth * 0.5 + 0.8),
+            y,
+            tvm.center[1] + tvm.front_dir[1] * (tvm.depth * 0.5 + 0.8),
+        );
+        let buyer = Player::new(tvm_feet, 0.0);
+        let _ = subway_life.step(1.0 / 60.0, tvm_feet, true, false, &mut cw);
+        let tvm_prompt = compute_hud_prompt(&buyer, &cw, Some(&subway_life), false, false)
+            .expect("TVM HUD prompt must populate");
+        assert_eq!(tvm_prompt, ("E".into(), "Buy BART / Clipper Ticket".into()));
+
+        // 3. Standing near a platform bench edge shows the lower-priority W/S sit hint,
+        //    while Elevator prompts still take strict top priority.
+        if let Some(bench) = subway_life.concourse().benches.first().cloned() {
+            let bench_feet = DVec3::new(
+                bench.center[0] + bench.v_axis[0] * 0.90,
+                bench.floor_y,
+                bench.center[1] + bench.v_axis[1] * 0.90,
+            );
+            let toward_yaw = (-bench.v_axis[0]).atan2(-bench.v_axis[1]);
+            let sitter = Player::new(bench_feet, toward_yaw);
+            let _ = subway_life.step(1.0 / 60.0, bench_feet, true, false, &mut cw);
+            let _ = subway_life.step_bench_sit(
+                1.0 / 60.0,
+                crate::subway_life::BenchSitInput {
+                    feet: bench_feet,
+                    look_yaw: toward_yaw,
+                    facing_yaw: toward_yaw,
+                    move_y: 0.0,
+                    eligible: true,
+                    ..Default::default()
+                },
+            );
+            let bench_prompt = compute_hud_prompt(&sitter, &cw, Some(&subway_life), false, false)
+                .expect("bench sit hint must populate");
+            assert_eq!(bench_prompt, ("W/S".into(), "Hold W or S to Sit on Bench".into()));
+            // Elevator prompt at lift stop still takes top priority over bench hint!
+            let elev_over_bench = compute_hud_prompt(&lifter, &cw, Some(&subway_life), false, false)
+                .expect("elevator priority preserved");
+            assert!(elev_over_bench.1.starts_with("Take Elevator — "));
+        }
     }
 }

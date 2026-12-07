@@ -809,6 +809,13 @@ impl HlodGpu {
         let _ = self.counted.set(counts.register("far-cells", &self.count_buf, vec![list]));
     }
 
+    /// Mark whether the far-cells count-emulation entry is active this frame.
+    pub fn set_counted_active(&self, active: bool) {
+        if let Some(c) = self.counted.get() {
+            c.set_active(active);
+        }
+    }
+
     /// Whether the cull drops the district chunks the resident cells draw
     /// instead (on; off only to prove it changes no pixel: the occlusion check).
     pub fn set_chunk_skip(&self, on: bool) {

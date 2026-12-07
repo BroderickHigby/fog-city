@@ -20,7 +20,11 @@ mod house;
 mod supermarket; // the walkable Bay Market (`--supermarket`)
 mod park;
 mod station; // Embarcadero station's baked art (`--subway-art`, with `--subway`)
+mod station_modular; // Embarcadero & reusable modular station F_UV0_MAPS hero GLBs & world decals (`--uv0-maps`, `--world-decals`)
+mod subway_life; // Embarcadero commuters, ticketed faregate physics, TVM/booth prompts (`--subway`)
 mod park_aaa_assets;
+mod ggb_heroes; // Golden Gate Bridge F_UV0_MAPS hero GLBs & world decals (`--uv0-maps`, `--world-decals`)
+mod city_heroes; // Bay Bridge, Ferry Building, Conservatory & Dolores Park F_UV0_MAPS hero GLBs & world decals
 mod play;
 mod props; // props
 mod bench;
@@ -1125,13 +1129,9 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             }
             "--no-landmarks2" => a.landmarks2 = false,
             "--no-rail-tunnel-filter" => eo_landmarks::features::set_rail_tunnel_filter(false), // underground rail ways drawn in the street, as before
-            "--subway" | "--no-subway" => eo_landmarks::features::set_subway(s == "--subway"), // the underground stations (opt-in; a world switch)
-            // (with `--subway`; opt-in) the station drawn as its baked Blender art (station.rs), the deck drawing only its street entrances
-            "--subway-art" | "--no-subway-art" => eo_landmarks::features::set_subway_art(s == "--subway-art"),
-            "--no-station-textures" => {} // (with --subway-art) its materials flat, as before its textures (station.rs `textures_on`)
-            "--no-running-escalators" => eo_landmarks::features::set_running_escalators(false), // (with --subway) the escalators stand still, as before: nothing carried, the steps not run
-            "--no-lift-interior" => eo_landmarks::features::set_lift_interior(false), // a lift car as the plain box before its finished interior (panels, handrails, operating panel, lit ceiling, studded floor)
-            "--no-well-daylight" => eo_landmarks::features::set_well_daylight(false), // (with --subway) the street wells lit as open ground, without the sky they see through their openings
+            // Underground stations (opt-in; initialized once at startup by `subway_flags()` and read by
+            // `station::textures_on()` for `--no-station-textures`).
+            s if SUBWAY_SWITCHES.contains(&s) => {}
             // canonical group 10: bridge architectural detail (`--bridge-detail`; `--no-bridge-detail` in suspension::SWITCHES)
             "--bridge-detail" => {}
             s if eo_landmarks::suspension::SWITCHES.contains(&s) => {} // read by eo_landmarks::suspension::features (the bridges)
@@ -1151,6 +1151,8 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             | "--market-brick" | "--no-market-brick" => {}
             // the open-air car parks' paving and stalls (opt-in in every mode, not in the play look until it wins a blind A/B)
             "--lot-surface" | "--no-lot-surface" | "--lot-oil" | "--no-lot-oil" | "--lot-cars" | "--no-lot-cars" | "--garage-structures" | "--no-garage-structures" | "--garage-excavation" | "--no-garage-excavation" | "--garage-lights" | "--no-garage-lights" | "--garage-deck-fill" | "--no-garage-deck-fill" | "--garage-enclosure" | "--no-garage-enclosure" | "--garage-deck-finish" | "--no-garage-deck-finish" | "--garage-floor" | "--no-garage-floor" | "--garage-floor-decals" | "--no-garage-floor-decals" | "--garage-patina" | "--no-garage-patina" | "--garage-arrows" | "--no-garage-arrows" | "--garage-pillars" | "--no-garage-pillars" | "--garage-bays" | "--no-garage-bays" | "--garage-recorded-levels" | "--no-garage-recorded-levels" | "--garage-cores" | "--no-garage-cores" | "--garage-ceiling" | "--no-garage-ceiling" | "--kerb-stalls" | "--no-kerb-stalls" => {}
+            // (`--uv0-maps`, `--world-decals`) Phase 3 runtime `F_UV0_MAPS` hero auto-enable & Y-banded world weathering decals (default ON; `--no-*` kill-switches)
+            "--uv0-maps" | "--no-uv0-maps" | "--world-decals" | "--no-world-decals" => {}
             // the CC0 set A uses (opt-in in every mode, in no tier and not in the play look): read where the
             // shaders are chosen (models.rs, eo-render cc0.rs `set_a_from_args`) and the rock library loads
             // (`--rock-variety`, eo-landmarks rocks::scan `Switches`)
@@ -1184,6 +1186,10 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             "--supermarket" | "--no-supermarket" => a.supermarket = s == "--supermarket",
             // (`--audio-cues`; off by default) the procedural sound cues (audio.rs).
             "--audio-cues" | "--no-audio-cues" => a.audio_cues = s == "--audio-cues",
+            // Universal soft NPC ground contact shadows (default on across all tiers; `--no-people-contact` restores prior output).
+            // 13-capsule + local-lamp shadow pass (default on `high`/`hyper`/`--crowd`; `--no-people-capsules` falls back to soft contact).
+            // Resolved from `raw` + `a.quality` via `people_ground_switches_from_args` below.
+            "--people-contact" | "--no-people-contact" | "--people-capsules" | "--no-people-capsules" => {}
             // canonical group 22: crowds & pedestrian detail (`--crowd` / `--no-crowd`)
             "--crowd" | "--no-crowd" => {
                 let on = s == "--crowd";
@@ -1196,7 +1202,6 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
                 eo_agents::feed::set_personal_space(on);
                 eo_render::agents::set_people_shading(on);
                 eo_render::agents::set_people_bounce(on);
-                eo_render::agents::set_people_capsules(on);
                 eo_render::agents::set_people_lamps(on);
                 eo_agents::motion::set_steady_heads(on);
                 eo_agents::motion::set_more_idles(on);
@@ -1252,6 +1257,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             s if s == eo_render::counted::TurnMemory::SWITCH => {} // read by its crate (the count emulation's memory of the views a fast turn returns to)
             s if s == eo_render::look::RecoveryCascades::SWITCH => {} // read by its crate (the count recovery's shadow cull of every cascade)
             s if s == eo_render::counted::OverflowWindow::SWITCH => {} // read by its crate (an overflow outside a cut recovers from the read-back window)
+            s if s == eo_render::sky::UndergroundCull::SWITCH => {} // read by its crate (underground station exterior-pass culling)
             s if s == eo_render::alloc::VmBlocks::SWITCH => {} // read by its crate (macOS: blocks of 1 MiB and more from the VM)
             s if eo_look::season::SWITCHES.contains(&s) => {} // read by its crate (the photo dates, season and sky)
             s if eo_look::features::GG3_SWITCHES.contains(&s) => {} // read by its crate (the colour and camera)
@@ -1375,6 +1381,12 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --kerb-stalls  The metered kerbs' parallel stalls marked, T and L marks from the city's meter inventory (opt-in; parking plan P10)\n\
     --signals            Modelled traffic signals, mast arms, cabinets, signs & street furniture (--signal-light, --surveyed-furniture, --stand-ins, --poster-hoardings)\n\
     --beaver-house [basic|furnished|photo|fitted]  Walkable 21 Beaver Street terrace house\n\
+    --subway             Underground Embarcadero Station blockout, stairwells, escalators & lift (opt-in; world switch)\n\
+    --subway-art         With --subway: baked Blender station art & 4K CC0 materials (--no-station-textures: flat)\n\
+    --interior-volumes   Multi-volume interior lighting, sealing, depth haze & local cubemap probes (auto with --subway/--supermarket/--interior-pbr; --no-interior-volumes: legacy)\n\
+    --uv0-maps           Auto-enable direct UV0 PBR maps whenever any F_UV0_MAPS hero asset is registered (on by default; --no-uv0-maps: off)\n\
+    --world-decals       Generalized Y-banded world PBR weathering decals for stations, bridges & plazas (on by default; --no-world-decals: off)\n\
+    --embarcadero        In --play / --connect: start on Market St outside Embarcadero Station (--spawn-subway; --spawn X,Z[,YAW])\n\
   Nature & Yards:\n\
     --foliage-light      Subsurface foliage, palm detail, turf, hillside cover & relief\n\
     --street-trees       Surveyed street trees & basins (--tree-keep, --tree-sizes, --tree-species, --tree-basins)\n\
@@ -1388,6 +1400,8 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --landmark-access    Walkable landmark decks, towers & lifts\n\
   Life & Camera:\n\
     --crowd              Place-and-hour crowds, social groups, crosswalks, shading, capsules & idles\n\
+    --people-contact     Universal soft NPC ground contact shadows (on by default across all tiers; --no-people-contact: off)\n\
+    --people-capsules    Full 13-capsule + local-lamp NPC ground shadows (on in high/hyper/--crowd; --no-people-capsules: soft contact)\n\
     --npc-life           Resident NPCs: daily routines, own cars & kerb stalls, chats & conflicts, handheld props, leashed dogs (off in all presets)\n\
     --no-npc-dogs        With --npc-life: the residents' dogs as the old box dog, no leash (the skinned bulldog by default)\n\
     --pigeons            Rock-pigeon flocks at piers, stations, plazas, food streets and park lawns; they flush when you walk up (off in all presets)\n\
@@ -1490,7 +1504,39 @@ Display, world, capture, streaming & hardware:\n\
     eo_render::tree_impostors::set_shadows(a.props2.tree_impostor_shadow);
     // (`--npc-fade`) smooth screen-space dither fade for live NPC spawns & building portal transitions
     eo_render::agents::set_npc_fade(npc_fade.unwrap_or(a.npc.any()));
+    // (`--people-contact`, `--people-capsules`) universal NPC soft contact shadows default ON
+    // across all tiers (`--no-people-contact` restores prior output cleanly); full 13-capsule
+    // shadows on `high`/`hyper`/`--crowd` (`--no-people-capsules` falls back to soft contact).
+    let (people_contact_on, people_capsules_on) = people_ground_switches_from_args(raw, a.quality);
+    eo_render::agents::set_people_contact(people_contact_on);
+    eo_render::agents::set_people_capsules(people_capsules_on);
     Ok(a)
+}
+
+/// Pure resolver for `--people-contact` / `--people-capsules` (and `--crowd` / `--no-crowd`)
+/// given the resolved quality tier. Returns `(people_contact, people_capsules)`.
+fn people_ground_switches_from_args(raw: &[String], quality: quality::Quality) -> (bool, bool) {
+    enum Capsules { Auto, Crowd(bool), Explicit(bool) }
+    let mut contact: Option<bool> = None;
+    let mut capsules = Capsules::Auto;
+    for s in raw {
+        match s.as_str() {
+            "--people-contact" => contact = Some(true),
+            "--no-people-contact" => contact = Some(false),
+            "--people-capsules" => capsules = Capsules::Explicit(true),
+            "--no-people-capsules" => capsules = Capsules::Explicit(false),
+            "--crowd" => capsules = Capsules::Crowd(true),
+            "--no-crowd" => capsules = Capsules::Crowd(false),
+            _ => {}
+        }
+    }
+    let contact_on = contact.unwrap_or(true);
+    let capsules_on = match capsules {
+        Capsules::Explicit(v) => v,
+        Capsules::Crowd(v) => contact_on && v,
+        Capsules::Auto => contact_on && matches!(quality, quality::Quality::High | quality::Quality::Hyper),
+    };
+    (contact_on, capsules_on)
 }
 
 /// `--street-pbr`: the street's physically based surface pass (eo-render
@@ -1528,10 +1574,94 @@ pub(crate) fn kit_look_switch(flag: &str) -> bool {
     true
 }
 
+/// The subway switches accepted across every mode (`main.rs`, `--play`, `--ui`, `--connect`),
+/// initialized once at process startup in `subway_flags()` before any mode intercepts.
+pub(crate) const SUBWAY_SWITCHES: &[&str] = &[
+    "--subway",
+    "--no-subway",
+    "--subway-art",
+    "--no-subway-art",
+    "--no-station-textures",
+    "--running-escalators",
+    "--no-running-escalators",
+    "--lift-interior",
+    "--no-lift-interior",
+    "--well-daylight",
+    "--no-well-daylight",
+];
+
+/// Process-wide subway feature toggles resolved once at startup (last switch wins).
+/// Both `subway` and `subway_art` stay strictly opt-in (off by default in every mode and tier).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SubwayFlags {
+    pub subway: bool,
+    pub subway_art: bool,
+    pub running_escalators: bool,
+    pub lift_interior: bool,
+    pub well_daylight: bool,
+}
+
+impl SubwayFlags {
+    pub fn from_args(args: &[String]) -> Self {
+        Self {
+            subway: last_switch_in(args, "subway").unwrap_or(false),
+            subway_art: last_switch_in(args, "subway-art").unwrap_or(false),
+            running_escalators: last_switch_in(args, "running-escalators").unwrap_or(true),
+            lift_interior: last_switch_in(args, "lift-interior").unwrap_or(true),
+            well_daylight: last_switch_in(args, "well-daylight").unwrap_or(true),
+        }
+    }
+
+    pub fn apply(self) {
+        eo_landmarks::features::set_subway(self.subway);
+        eo_landmarks::features::set_subway_art(self.subway_art);
+        eo_landmarks::features::set_running_escalators(self.running_escalators);
+        eo_landmarks::features::set_lift_interior(self.lift_interior);
+        eo_landmarks::features::set_well_daylight(self.well_daylight);
+        if eo_landmarks::features::subway() {
+            eo_net::game::set_subway(true);
+        }
+    }
+}
+
+fn subway_flags() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    SubwayFlags::from_args(&args).apply();
+}
+
+/// The last of `--<name>` and `--no-<name>` in `args`: on, off or not given.
+fn last_switch_in(args: &[String], name: &str) -> Option<bool> {
+    let (on, off) = (format!("--{name}"), format!("--no-{name}"));
+    args.iter().rev().find(|a| a.as_str() == on || a.as_str() == off).map(|a| a.as_str() == on)
+}
+
 /// The last of `--<name>` and `--no-<name>` on the command line: on, off or not given.
 fn last_switch(name: &str) -> Option<bool> {
-    let (on, off) = (format!("--{name}"), format!("--no-{name}"));
-    std::env::args().rev().find(|a| *a == on || *a == off).map(|a| a == on)
+    let args: Vec<String> = std::env::args().collect();
+    last_switch_in(&args, name)
+}
+
+/// (`--uv0-maps` / `--no-uv0-maps`) Pure resolver for runtime Path B `F_UV0_MAPS` auto-enable (default ON).
+pub fn uv0_maps_enabled_in(args: &[String]) -> bool {
+    last_switch_in(args, "uv0-maps").unwrap_or(true)
+}
+
+/// (`--uv0-maps` / `--no-uv0-maps`) Whether runtime Path B auto-enables `ShaderFeatures::uv0_maps`
+/// whenever any `F_UV0_MAPS` material is registered in `MaterialTable`.
+pub fn uv0_maps_enabled() -> bool {
+    let args: Vec<String> = std::env::args().collect();
+    uv0_maps_enabled_in(&args)
+}
+
+/// (`--world-decals` / `--no-world-decals`) Pure resolver for generalized Y-banded world PBR weathering decals (default ON).
+pub fn world_decals_enabled_in(args: &[String]) -> bool {
+    last_switch_in(args, "world-decals").unwrap_or(true)
+}
+
+/// (`--world-decals` / `--no-world-decals`) Whether generalized Y-banded world PBR weathering decals are active.
+pub fn world_decals_enabled() -> bool {
+    let args: Vec<String> = std::env::args().collect();
+    world_decals_enabled_in(&args)
 }
 
 /// The last of `--<sub_name>`/`--no-<sub_name>` or `--<group>`/`--no-<group>` on the command line.
@@ -1641,11 +1771,18 @@ pub struct World {
     /// (`--park-aaa-assets`) Golden Gate Park UV0-mapped hero & CC0 GLB texture layers in the
     /// kit texture array, after the market's and before the house's (0 without it).
     pub park_aaa_layer_count: u32,
+    /// (`--uv0-maps`) Phase 3 hero GLB (`station_modular`, `ggb_heroes`, `city_heroes`) UV0
+    /// texture layers in the kit texture array, after park AAA and before the house's (0 when empty).
+    pub hero_uv0_layer_count: u32,
     /// (`--supermarket`) the walkable Bay Market and where its doors and objects are in the scene.
     pub supermarket: Option<Arc<supermarket::Supermarket>>,
     pub supermarket_handles: Option<supermarket::SupermarketSceneHandles>,
     /// (`--subway-art`) the station art's objects in the scene's table (station.rs).
     pub station_objects: Option<(usize, usize)>,
+    /// (`--subway-art`) base vertex index where `station` was appended to `scene.vertices`.
+    pub station_vertex_base: usize,
+    /// (`--subway-art`) verified station art handle (retained for faregate door leaf lookup).
+    pub station: Option<Arc<station::Station>>,
     /// (`--subway-art`) the station's camera zone (sky.rs `set_station`).
     pub station_zone: Option<eo_render::sky::StationZone>,
     /// (`--subway-art`) its textured materials, resolved to the CC0 layers in models.rs.
@@ -2087,9 +2224,36 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     let supermarket_maps = supermarket_loaded.as_mut().map(supermarket::Supermarket::take_texture_maps).unwrap_or_default();
     let supermarket_layer_count = supermarket_maps.len() as u32;
     let supermarket = supermarket_loaded.map(Arc::new);
-    // (`--park-aaa-assets`) Golden Gate Park UV0 maps: after the market's, before the house's.
+    // (`--park-aaa-assets`) Golden Gate Park UV0 maps: after the market's, before Phase 3 heroes & house.
     let park_aaa_maps = park_aaa_loaded.as_mut().map(park_aaa_assets::ParkAaaAssets::take_texture_maps).unwrap_or_default();
     let park_aaa_layer_count = park_aaa_maps.len() as u32;
+    // (`--uv0-maps`) Phase 3 `F_UV0_MAPS` hero libraries (`station_modular`, `ggb_heroes`, `city_heroes`):
+    // loaded and texture-registered before the kit bake thread starts, then instanced onto `scene`
+    // below after terrain detail relief is installed (`--no-uv0-maps` skips loading and keeps UV0_MAPS off).
+    let mut hero_uv0 = models::HeroUv0Registry::new();
+    let mut station_modular_idx: Option<usize> = None;
+    let mut ggb_heroes_idx: Option<usize> = None;
+    let mut city_heroes_idx: Option<usize> = None;
+    if uv0_maps_enabled() && kit_lib.is_some() {
+        if eo_landmarks::features::subway() {
+            let loaded = station_modular::StationModularAssets::load(&paths.repo_root, &mut authored.materials);
+            if !loaded.is_empty() {
+                station_modular_idx = Some(hero_uv0.register(loaded.into_library()));
+            }
+        }
+        if args.landmarks {
+            let loaded = ggb_heroes::GgbHeroes::load(&paths.repo_root, &mut authored.materials);
+            if !loaded.is_empty() {
+                ggb_heroes_idx = Some(hero_uv0.register(loaded.into_library()));
+            }
+            let city_lib = city_heroes::load_library(&paths.repo_root, &mut authored.materials);
+            if !city_lib.is_empty() {
+                city_heroes_idx = Some(hero_uv0.register(city_lib));
+            }
+        }
+    }
+    let hero_uv0_layer_count = hero_uv0.layer_count();
+    let hero_uv0_maps = hero_uv0.take_all_maps();
     let kit_prepare_ms = t.elapsed().as_secs_f64() * 1e3;
     let mut street_parts = None;
     if let Some(sw) = &street_world {
@@ -2113,8 +2277,18 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
             let first = authored.materials.layers.len() + usize::from(rock_maps.is_some()) + supermarket_maps.len();
             park_aaa_assets::ParkAaaAssets::bind_texture_layers(&mut authored.materials, first);
         }
+        if !hero_uv0_maps.is_empty() {
+            let first = authored.materials.layers.len()
+                + usize::from(rock_maps.is_some())
+                + supermarket_maps.len()
+                + park_aaa_maps.len();
+            hero_uv0.bind_all(&mut authored.materials, first);
+        }
         if house_has_scans {
-            house::Scan::bind(&mut authored.materials, usize::from(rock_maps.is_some()) + supermarket_maps.len() + park_aaa_maps.len());
+            house::Scan::bind(
+                &mut authored.materials,
+                usize::from(rock_maps.is_some()) + supermarket_maps.len() + park_aaa_maps.len() + hero_uv0_maps.len(),
+            );
         }
         let layers = authored.materials.layers.clone();
         if let Some(maps) = &rock_maps {
@@ -2147,6 +2321,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
                     maps.extend(rock_maps);
                     maps.extend(supermarket_maps);
                     maps.extend(park_aaa_maps);
+                    maps.extend(hero_uv0_maps);
                     maps.extend(finish_maps);
                     (KitUpload::build(&maps), t.elapsed().as_secs_f64() * 1e3)
                 })
@@ -2598,9 +2773,11 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
     let house_vertex_base = scene.vertices.len();
     if let Some(house) = &house { house.append(&mut scene, &authored.materials, args.house_photo_lod); }
     let supermarket_handles = supermarket.as_ref().map(|sm| sm.append(&mut scene, &authored.materials)); // (`--supermarket`)
+    let station_vertex_base = scene.vertices.len();
     let station_objects = station.as_ref().map(|st| st.append(&mut scene, &authored.materials)); // (`--subway-art`)
     let station_zone = station.as_ref().map(station::Station::zone);
     let station_textures = station.as_mut().and_then(station::Station::take_textures);
+    let station = station.map(Arc::new);
     if let Some(park_aaa) = &park_aaa_loaded {
         let (cons_anchors, wm_anchors) = eo_landmarks::park_aaa::snapshot_anchors();
         let outdoor = park.as_ref().map(|p| &p.outdoor_aaa);
@@ -2615,6 +2792,112 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
             "park aaa assets: placed {} instances ({} tris, {} texture layers, {} hero / {} cc0 slots)",
             stats.instances, stats.triangles, park_aaa_layer_count, stats.hero_slots, stats.cc0_slots
         );
+    }
+    // (`--uv0-maps`, `--world-decals`) Phase 3 authored `F_UV0_MAPS` hero GLBs & Y-banded `cc0_decals`
+    // world weathering decals for Embarcadero Station, Golden Gate Bridge, Bay Bridge, Ferry Building,
+    // Conservatory of Flowers, and Mission Dolores Park.
+    let world_decals_on = world_decals_enabled();
+    eo_render::cc0_decals::set_world_decals_enabled(world_decals_on);
+    eo_render::cc0_decals::set_world_decals(Vec::new());
+    if eo_landmarks::features::subway() && (station_modular_idx.is_some() || world_decals_on) {
+        let station_ground = |x: f64, z: f64| elevation.sample(x, z).unwrap_or(0.0);
+        match station_modular::build_embarcadero_deck(&station_ground) {
+            Ok(build) => {
+                if let Some(lib) = station_modular_idx.and_then(|i| hero_uv0.get(i)) {
+                    let placements = station_modular::plan_embarcadero_placements(&build);
+                    let stats = station_modular::append_placements_with_library(lib, &mut scene, &authored.materials, &placements);
+                    eprintln!(
+                        "station modular heroes: placed {} instances ({} tris, {} assets)",
+                        stats.instances, stats.triangles, stats.assets_loaded
+                    );
+                }
+                if world_decals_on {
+                    streets::register_world_decals(
+                        "embarcadero-station",
+                        station_modular::build_embarcadero_decals(&build),
+                    );
+                }
+            }
+            Err(e) => eprintln!("warning: Embarcadero modular heroes/decals skipped ({e:#})"),
+        }
+    }
+    if args.landmarks && (ggb_heroes_idx.is_some() || world_decals_on) {
+        let bridge_ground = |x: f64, z: f64| elevation.ground(x, z);
+        if let Some(lib) = ggb_heroes_idx.and_then(|i| hero_uv0.get(i)) {
+            let stats = ggb_heroes::append_with_library(lib, &mut scene, &authored.materials, &bridge_ground);
+            eprintln!(
+                "ggb heroes: placed {} instances ({} tris, {} assets)",
+                stats.instances, stats.triangles, stats.assets_loaded
+            );
+        }
+        if world_decals_on {
+            streets::register_world_decals(
+                "golden-gate-bridge",
+                ggb_heroes::build_world_decals(&bridge_ground),
+            );
+        }
+    }
+    if args.landmarks && (city_heroes_idx.is_some() || world_decals_on) {
+        let elev_ground = |x: f64, z: f64| elevation.ground(x, z);
+        let ferry_level = |x: f64, z: f64| match &street_world {
+            Some(sw) => sw.ground(x, z) + sw.o.footway_lift,
+            None => elevation.ground(x, z),
+        };
+        let conservatory_ground = |x: f64, z: f64| match &street_world {
+            Some(sw) => sw.surface_at(x, z, None).max(sw.carpet_y(x, z)),
+            None => elevation.ground(x, z),
+        };
+        let dolores_ground = |x: f64, z: f64| {
+            eo_data::detail_ground::height(x, z)
+                .unwrap_or_else(|| street_world.as_ref().map_or_else(|| elevation.ground(x, z), |sw| sw.carpet_y(x, z)))
+        };
+        let ferry_base_y = args.landmarks2.then(|| city_heroes::ferry_building_base_y(&ferry_level));
+        let conservatory_ring: Option<Vec<[f64; 2]>> = (args.golden_gate_park && args.park_conservatory)
+            .then(|| {
+                city.buildings
+                    .iter()
+                    .find(|b| b.id.trim_start_matches("sf-building-") == eo_landmarks::conservatory::RECORD_ID)
+                    .map(|b| b.ring.iter().map(|p| [p[0] as f64, p[1] as f64]).collect())
+            })
+            .flatten();
+        let dolores_on = args.landmarks2 && eo_landmarks::dolores_park::enabled();
+
+        if let Some(lib) = city_heroes_idx.and_then(|i| hero_uv0.get(i)) {
+            let mut placements = city_heroes::bay_bridge_hero_placements(&elev_ground);
+            if let Some(base_y) = ferry_base_y {
+                placements.extend(city_heroes::ferry_building_hero_placements(base_y));
+            }
+            if let Some(ring) = conservatory_ring.as_deref() {
+                placements.extend(city_heroes::conservatory_hero_placements(ring, &conservatory_ground));
+            }
+            if dolores_on {
+                placements.extend(city_heroes::dolores_park_hero_placements(&dolores_ground));
+            }
+            let mut stats = eo_render::authored::Uv0HeroStats {
+                assets_loaded: lib.len(),
+                ..Default::default()
+            };
+            for (key, placement) in placements {
+                lib.append_instance(&mut scene, &authored.materials, key, placement, &mut stats);
+            }
+            eprintln!(
+                "city heroes: placed {} instances ({} tris, {} assets)",
+                stats.instances, stats.triangles, stats.assets_loaded
+            );
+        }
+        if world_decals_on {
+            let mut decals = city_heroes::bay_bridge_world_decals(&elev_ground);
+            if let Some(base_y) = ferry_base_y {
+                decals.extend(city_heroes::ferry_building_world_decals(base_y));
+            }
+            if let Some(ring) = conservatory_ring.as_deref() {
+                decals.extend(city_heroes::conservatory_world_decals(ring, &conservatory_ground));
+            }
+            if dolores_on {
+                decals.extend(city_heroes::dolores_park_world_decals(&dolores_ground));
+            }
+            streets::register_world_decals("city-heroes", decals);
+        }
     }
     let mut dive_sites = vec![];
     if args.look.water && (args.underwater_habitats || args.cove_detail || args.dive_site.is_some() || args.capture || args.bench)
@@ -2818,7 +3101,7 @@ fn load_world_with_footways(args: &Args, keep_footways: bool) -> Result<World> {
         None => None,
     };
     let farshore = farshore::take();
-    let mut world = World { farshore, park, places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, supermarket_layer_count, park_aaa_layer_count, supermarket, supermarket_handles, station_objects, station_zone, station_textures, lift_defs, lift_cars, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), pier_piles, fleet, fleet_bodies, boat_interiors, dock_walls, footway_decks: Arc::new(footway_decks), garage_cuts, bridge_walk, promenades }; // hlod
+    let mut world = World { farshore, park, places, terrain_grid: None, scene_released: false, marine_floor: None, house_layer_count, supermarket_layer_count, park_aaa_layer_count, hero_uv0_layer_count, supermarket, supermarket_handles, station_objects, station_vertex_base, station, station_zone, station_textures, lift_defs, lift_cars, house_vertex_base, house, paths, city, elevation, scene, authored: Arc::new(authored), kit_rx, kit: kit_set, kit_city_rx, shop_lights, street, load_ms, street_maps, facade_detail, water, dive_sites, landmarks, hlod, hlod_trees, structures, structures_drawn, berths: Arc::new(berths), pier_piles, fleet, fleet_bodies, boat_interiors, dock_walls, footway_decks: Arc::new(footway_decks), garage_cuts, bridge_walk, promenades }; // hlod
     let marine = args.look.ocean_life && args.look.water;
     // the vegetation's (props.rs) and the ocean floor's ground, copied before the scene's vertices are freed.
     if marine || eo_landmarks::vegetation::switches().any() {
@@ -2999,6 +3282,7 @@ fn main() -> Result<()> {
     eo_kit::garages::set_deck_finish(last_switch("garage-deck-finish").unwrap_or(true));
     eo_render::cc0::set_garage_floor(last_switch("garage-floor").unwrap_or(true));
     eo_render::cc0_decals::set_garage_floor_decals(last_switch("garage-floor-decals").unwrap_or(true));
+    eo_render::cc0_decals::set_world_decals_enabled(world_decals_enabled());
     eo_render::cc0::set_garage_patina(last_switch("garage-patina").unwrap_or(true));
     eo_kit::garages::set_aisle_arrows(last_switch("garage-arrows").unwrap_or(true));
     eo_kit::garages::set_pillars(last_switch("garage-pillars").unwrap_or(true));
@@ -3009,6 +3293,10 @@ fn main() -> Result<()> {
     eo_street::options::set_kerb_stalls(last_switch("kerb-stalls").unwrap_or(false));
     eo_street::options::set_streetscape(streetscape());
     eo_street::options::set_market_brick(market_brick());
+    // `--subway` / `--subway-art` (strictly opt-in across every mode and tier) and companion switches:
+    // initialized before `net::intercept`, `play::intercept`, `ui::run`, and `parse_args()` so every mode
+    // opens the street stairwells, builds the station deck/lifts/conveyors, and loads the baked art.
+    subway_flags();
     let process_start = Instant::now();
     // `--connect ADDR|local` (online: window, --net-bench, --net-capture), see net.rs.
     if let Some(r) = net::intercept(process_start) {
@@ -3029,10 +3317,6 @@ fn main() -> Result<()> {
     }
     // ---- end eo-ui ----
     let args = parse_args()?;
-    // `--subway`: the street surface and the terrain opened over the stations' stairwells, before any street world draws.
-    if eo_landmarks::features::subway() {
-        eo_net::game::set_subway(true);
-    }
     // the ground plants' parts (`--basin-plants` .. `--wall-ivy`; on in the play look).
     props::ground_plants::apply(&args);
     // `--play-look`: the play look's statics, before the world loads or any worker starts.
@@ -3115,6 +3399,13 @@ mod tests {
     fn the_motion_bounds_switch_parses() {
         assert_eq!(eo_render::counted::MotionBounds::SWITCH, "--no-motion-bounds");
         assert!(super::parse_args_from(&[eo_render::counted::MotionBounds::SWITCH.to_string()]).is_ok());
+    }
+
+    /// `--no-underground-cull` (eo-render `sky::UndergroundCull`, read by that crate) parses.
+    #[test]
+    fn the_underground_cull_switch_parses() {
+        assert_eq!(eo_render::sky::UndergroundCull::SWITCH, "--no-underground-cull");
+        assert!(super::parse_args_from(&[eo_render::sky::UndergroundCull::SWITCH.to_string()]).is_ok());
     }
 
     /// The underwater light-and-effects switches (eo-render `water::UNDERWATER_FX_SWITCHES`,
@@ -3317,5 +3608,98 @@ mod tests {
         assert_eq!(eo_assets::cc0::material_res(), eo_assets::cc0::MATERIAL_RES_4K);
         assert!(super::parse_args_from(&raw(&["--cc0-res", "1024"])).is_err());
         assert_eq!(eo_assets::cc0::material_res(), eo_assets::cc0::MATERIAL_RES_4K);
+    }
+
+    /// The subway switches resolve last-switch-wins, keep `--subway` and `--subway-art`
+    /// strictly opt-in in every mode and tier, and parse cleanly with or without `--play-look`.
+    #[test]
+    fn subway_flags_resolve_last_switch_wins_and_stay_opt_in() {
+        let raw = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(!eo_landmarks::features::subway() && !eo_landmarks::features::subway_art(), "process defaults stay off");
+
+        // Defaults: subway & subway_art strictly opt-in; companion features default on.
+        for line in [&[][..], &["--play"], &["--play-look"], &["--ui"], &["--connect", "local"], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"]] {
+            let f = super::SubwayFlags::from_args(&raw(line));
+            assert_eq!(f, super::SubwayFlags { subway: false, subway_art: false, running_escalators: true, lift_interior: true, well_daylight: true }, "{line:?}");
+        }
+
+        // Enabling and last-switch-wins semantics for every toggle.
+        let on = super::SubwayFlags::from_args(&raw(&["--play", "--subway", "--subway-art"]));
+        assert!(on.subway && on.subway_art && on.running_escalators && on.lift_interior && on.well_daylight);
+        let toggled = super::SubwayFlags::from_args(&raw(&[
+            "--subway", "--no-subway", "--subway-art", "--no-subway-art",
+            "--no-running-escalators", "--no-lift-interior", "--no-well-daylight",
+        ]));
+        assert_eq!(toggled, super::SubwayFlags { subway: false, subway_art: false, running_escalators: false, lift_interior: false, well_daylight: false });
+        let restored = super::SubwayFlags::from_args(&raw(&[
+            "--no-subway", "--subway", "--no-subway-art", "--subway-art",
+            "--no-running-escalators", "--running-escalators",
+            "--no-lift-interior", "--lift-interior",
+            "--no-well-daylight", "--well-daylight",
+        ]));
+        assert_eq!(restored, super::SubwayFlags { subway: true, subway_art: true, running_escalators: true, lift_interior: true, well_daylight: true });
+
+        // Every listed subway switch parses in main.rs alone, with `--play-look`, and with every tier,
+        // without mutating process-wide statics.
+        for &flag in super::SUBWAY_SWITCHES {
+            assert!(super::parse_args_from(&raw(&[flag])).is_ok(), "main refuses {flag}");
+            assert!(super::parse_args_from(&raw(&["--play-look", flag])).is_ok(), "--play-look refuses {flag}");
+            assert!(super::parse_args_from(&raw(&["--quality", "hyper", flag])).is_ok(), "--quality hyper refuses {flag}");
+        }
+        assert!(!eo_landmarks::features::subway() && !eo_landmarks::features::subway_art(), "parsing leaves process defaults untouched");
+    }
+
+    /// Universal NPC soft contact shadows default ON across all tiers (`--no-people-contact`
+    /// restores prior off output cleanly), while `--people-capsules` activates on
+    /// `high`/`hyper`/`--crowd` (`--no-people-capsules` falls back to soft contact).
+    #[test]
+    fn people_contact_defaults_on_across_tiers_with_kill_switch_and_capsules_on_high() {
+        let raw = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let resolve = |a: &[&str]| {
+            let r = raw(a);
+            let parsed = super::parse_args_from(&r).unwrap();
+            super::people_ground_switches_from_args(&r, parsed.quality)
+        };
+
+        assert_eq!(resolve(&[]), (true, false), "medium default: soft contact ON, capsules OFF");
+        assert_eq!(resolve(&["--quality", "low"]), (true, false), "low tier: soft contact ON");
+        assert_eq!(resolve(&["--no-people-contact"]), (false, false), "kill switch restores off");
+        assert_eq!(resolve(&["--no-people-contact", "--people-contact"]), (true, false), "last switch wins");
+        assert_eq!(resolve(&["--quality", "high"]), (true, true), "high tier: capsules ON");
+        assert_eq!(resolve(&["--quality", "hyper"]), (true, true), "hyper tier: capsules ON");
+        assert_eq!(resolve(&["--quality", "high", "--no-people-capsules"]), (true, false), "high + --no-people-capsules falls back to soft contact");
+        assert_eq!(resolve(&["--quality", "high", "--no-people-contact"]), (false, false), "high + --no-people-contact disables ground shadows");
+        assert_eq!(resolve(&["--quality", "high", "--no-people-contact", "--people-contact"]), (true, true), "re-enabling contact on high restores capsules");
+        assert_eq!(resolve(&["--crowd"]), (true, true), "--crowd enables capsules");
+        assert_eq!(resolve(&["--crowd", "--no-people-capsules"]), (true, false), "--crowd + --no-people-capsules keeps soft contact");
+        assert_eq!(resolve(&["--crowd", "--no-people-contact"]), (false, false), "--crowd + --no-people-contact disables ground shadows");
+        assert_eq!(resolve(&["--no-crowd"]), (true, false), "--no-crowd disables capsules, keeps default soft contact");
+        assert_eq!(resolve(&["--no-people-contact", "--people-capsules"]), (false, true), "explicit --people-capsules honored");
+
+        // Restore process default (`medium`).
+        let _ = super::parse_args_from(&raw(&[])).unwrap();
+    }
+
+    /// `--uv0-maps` / `--no-uv0-maps` and `--world-decals` / `--no-world-decals` default ON,
+    /// honour last-switch-wins, and parse cleanly across plain runs, `--play-look`, and tiers.
+    #[test]
+    fn uv0_maps_and_world_decals_switches_default_on_and_honor_kill_switches() {
+        let raw = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(super::uv0_maps_enabled_in(&raw(&[])));
+        assert!(!super::uv0_maps_enabled_in(&raw(&["--no-uv0-maps"])));
+        assert!(super::uv0_maps_enabled_in(&raw(&["--no-uv0-maps", "--uv0-maps"])));
+        assert!(!super::uv0_maps_enabled_in(&raw(&["--uv0-maps", "--no-uv0-maps"])));
+
+        assert!(super::world_decals_enabled_in(&raw(&[])));
+        assert!(!super::world_decals_enabled_in(&raw(&["--no-world-decals"])));
+        assert!(super::world_decals_enabled_in(&raw(&["--no-world-decals", "--world-decals"])));
+        assert!(!super::world_decals_enabled_in(&raw(&["--world-decals", "--no-world-decals"])));
+
+        for flag in ["--uv0-maps", "--no-uv0-maps", "--world-decals", "--no-world-decals"] {
+            assert!(super::parse_args_from(&raw(&[flag])).is_ok(), "main refuses {flag}");
+            assert!(super::parse_args_from(&raw(&["--play-look", flag])).is_ok(), "--play-look refuses {flag}");
+            assert!(super::parse_args_from(&raw(&["--quality", "hyper", flag])).is_ok(), "--quality hyper refuses {flag}");
+        }
+        let _ = super::parse_args_from(&raw(&[])).unwrap();
     }
 }
