@@ -300,9 +300,89 @@ pub const RETUNE_KEY_GOLDEN_AM: GradeKey = GradeKey {
 /// (`--grade-retune`) every keyframe with the retuned day and golden hours, in the order of `key_weights`.
 pub const RETUNE_GRADE_KEYS: [GradeKey; KEY_COUNT] = [KEY_NIGHT, KEY_BLUE, RETUNE_KEY_GOLDEN_AM, RETUNE_KEY_GOLDEN_PM, RETUNE_KEY_DAY, KEY_OVERCAST];
 
+// ---- (`--photoreal`, opt-in) photographic grade keyframes ----
+//
+// Cleaner neutral night shadows (preserving tungsten warmth without artificial slate-blue push),
+// crisp overcast wet-street tonal separation, and balanced golden-hour split without muddy granite cast.
+
+pub const PHOTOREAL_KEY_NIGHT: GradeKey = GradeKey {
+    name: "night-photoreal",
+    contrast: 1.32,
+    pivot: 0.28,
+    sat_shadow: 0.96,
+    sat_highlight: 1.24,
+    shadow_balance: [0.97, 0.995, 1.04],
+    highlight_balance: [1.03, 1.0, 0.96],
+    split: 0.30,
+    gain: [1.01, 1.0, 0.985],
+};
+
+pub const PHOTOREAL_KEY_GOLDEN_AM: GradeKey = GradeKey {
+    name: "golden-am-photoreal",
+    contrast: 1.14,
+    pivot: 0.42,
+    sat_shadow: 1.0,
+    sat_highlight: 1.10,
+    shadow_balance: [0.975, 0.996, 1.03],
+    highlight_balance: [1.04, 1.002, 0.945],
+    split: 0.38,
+    gain: [1.004, 1.0, 0.992],
+};
+
+pub const PHOTOREAL_KEY_GOLDEN_PM: GradeKey = GradeKey {
+    name: "golden-pm-photoreal",
+    contrast: 1.16,
+    pivot: 0.42,
+    sat_shadow: 1.0,
+    sat_highlight: 1.12,
+    shadow_balance: [0.975, 0.995, 1.03],
+    highlight_balance: [1.05, 1.002, 0.935],
+    split: 0.38,
+    gain: [1.006, 1.0, 0.988],
+};
+
+pub const PHOTOREAL_KEY_DAY: GradeKey = GradeKey {
+    name: "day-photoreal",
+    contrast: 1.15,
+    pivot: 0.44,
+    sat_shadow: 1.02,
+    sat_highlight: 1.10,
+    shadow_balance: [1.0, 1.0, 1.0],
+    highlight_balance: [1.01, 1.0, 0.988],
+    split: 0.40,
+    gain: [1.0, 1.0, 1.0],
+};
+
+pub const PHOTOREAL_KEY_OVERCAST: GradeKey = GradeKey {
+    name: "overcast-photoreal",
+    contrast: 1.18,
+    pivot: 0.47,
+    sat_shadow: 0.98,
+    sat_highlight: 1.04,
+    shadow_balance: [0.99, 1.0, 1.015],
+    highlight_balance: [1.005, 1.0, 0.995],
+    split: 0.40,
+    gain: [1.0, 1.0, 1.0],
+};
+
+/// (`--photoreal`) every keyframe tuned for photographic tonal density and neutral fidelity.
+pub const PHOTOREAL_GRADE_KEYS: [GradeKey; KEY_COUNT] = [
+    PHOTOREAL_KEY_NIGHT,
+    KEY_BLUE,
+    PHOTOREAL_KEY_GOLDEN_AM,
+    PHOTOREAL_KEY_GOLDEN_PM,
+    PHOTOREAL_KEY_DAY,
+    PHOTOREAL_KEY_OVERCAST,
+];
+
 /// The keyframes in use: `GRADE_KEYS`, or with `retune` (`--grade-retune`) `RETUNE_GRADE_KEYS`.
 pub fn grade_keys(retune: bool) -> &'static [GradeKey; KEY_COUNT] {
     if retune { &RETUNE_GRADE_KEYS } else { &GRADE_KEYS }
+}
+
+/// The keyframes in use, preferring `PHOTOREAL_GRADE_KEYS` when `photoreal` (`--photoreal`) is set.
+pub fn grade_keys_with(retune: bool, photoreal: bool) -> &'static [GradeKey; KEY_COUNT] {
+    if photoreal { &PHOTOREAL_GRADE_KEYS } else { grade_keys(retune) }
 }
 
 /// The sun altitudes (deg) the keys hand over at: full night at or under
@@ -757,5 +837,29 @@ mod tests {
     fn the_bloom_weights_carry_the_share() {
         assert!((bloom_weights().iter().sum::<f64>() - CINE_BLOOM_SHARE).abs() < 1e-12);
         assert!(CINE_BLOOM_THRESHOLD_X < 2.101);
+    }
+
+    #[test]
+    fn photoreal_grade_keys_preserve_invariants_and_leave_defaults_untouched() {
+        assert_eq!(grade_keys_with(false, false), &GRADE_KEYS);
+        assert_eq!(grade_keys_with(true, false), &RETUNE_GRADE_KEYS);
+        assert_eq!(grade_keys_with(false, true), &PHOTOREAL_GRADE_KEYS);
+        assert_eq!(grade_keys_with(true, true), &PHOTOREAL_GRADE_KEYS);
+        for k in &PHOTOREAL_GRADE_KEYS {
+            assert_eq!(grade([0.0; 3], k), [0.0; 3], "f(0)=0 for {}", k.name);
+            let mut prev = -1.0f64;
+            for i in 0..=200 {
+                let t = i as f64 / 200.0;
+                let g = grade([t; 3], k);
+                let l = 0.2126 * g[0] + 0.7152 * g[1] + 0.0722 * g[2];
+                assert!(l >= prev - 1e-9, "monotonicity broken for {} at {t}: {l} < {prev}", k.name);
+                prev = l;
+            }
+            let mid = grade([0.5; 3], k);
+            let mean = (mid[0] + mid[1] + mid[2]) / 3.0;
+            for c in mid {
+                assert!((c - mean).abs() / mean < 0.04, "neutral grey drift in {}: {mid:?}", k.name);
+            }
+        }
     }
 }
