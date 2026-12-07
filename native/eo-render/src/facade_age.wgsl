@@ -1235,5 +1235,13 @@ fn fw_apply(s: ptr<function, Surface>, m: Material, world: vec3<f32>, ng: vec3<f
         (*s).albedo = deep * mix(1.0, dark, ww);
         // the run-off's film: a sheet of water down the streaks' paths
         (*s).rough = mix(mix((*s).rough, wet_rough, ww), FW_FILM_ROUGH, clamp(run * 1.6, 0.0, 1.0) * w);
+// sf:PHOTOREAL_CITY+
+        // Stronger porous splash-zone darkening & damp stone sheen along sidewalk plinths in rain
+        let base_wet = (1.0 - smoothstep(0.0, 1.6, max(ly, 0.0))) * w;
+        if (porous && base_wet > 0.01) {
+            (*s).albedo = (*s).albedo * (1.0 - 0.16 * base_wet);
+            (*s).rough = mix((*s).rough, min((*s).rough, 0.52), base_wet * 0.45);
+        }
+// sf:end
     }
 }

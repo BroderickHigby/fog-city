@@ -1072,6 +1072,9 @@ fn pr_palm(s: ptr<function, Surface>, inst: PrInstance, local: vec3<f32>, uv: ve
 // sf:PALM+
     (*s).albedo = alb;
     (*s).metal = 0.0;
+    if (SF_PHOTOREAL && leaflet) {
+        (*s).albedo = (*s).albedo * vec3<f32>(1.26, 1.34, 1.06);
+    }
     // the leaflets' normals: toward the crown's outward normal, each turned its own way
     let nv = pr_rot(inst.yaw, normalize(rel / vec3<f32>(4.0, 2.4, 4.0)));
     let jitter = vec3<f32>(lv, 0.5 * lw, sin(uv.y * 17713.0 + 2.1)) * 0.22;
@@ -2452,8 +2455,27 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
                     let r_base = select(select(select(select(0.35, 0.31, steel_hw), 0.27, is_hydrant), 0.30, is_enamel), select(0.32, 0.38, mid == 34u), is_pole);
                     let m_base = select(select(select(select(0.36, 0.58, steel_hw), 0.20, is_hydrant), 0.44, is_enamel), select(0.74, 0.56, mid == 34u), is_pole);
                     let r_var = select(0.10 * weather, 0.10 * grain + 0.05 * weather, is_enamel || is_hydrant);
-                    let rr = r_base + r_var + base_grime * 0.72;
-                    s.metal = max(s.metal, m_base * (1.0 - base_grime));
+                    var rr = r_base + r_var + base_grime * 0.72;
+                    var mm = m_base * (1.0 - base_grime);
+                    if (SF_PHOTOREAL) {
+                        // Galvanized banner streetlamp poles (mid==19, card3), cast-iron Embarcadero
+                        // historic lamps (mid==18, card5), and cast-metal parking meters (mid==10/11).
+                        let c_hi = max(s.albedo.r, max(s.albedo.g, s.albedo.b));
+                        let c_lo = min(s.albedo.r, min(s.albedo.g, s.albedo.b));
+                        let neutral_metal = (c_hi - c_lo) < 0.10 * max(c_hi, 1e-4);
+                        if (mid == 19u && neutral_metal) {
+                            mm = 0.85 * (1.0 - base_grime);
+                            rr = 0.26 + 0.09 * grain + base_grime * 0.65;
+                            s.albedo = max(s.albedo, vec3<f32>(0.42, 0.43, 0.45));
+                        } else if (mid == 18u || (steel_hw && neutral_metal)) {
+                            mm = max(mm, 0.68 * (1.0 - base_grime));
+                            rr = min(rr, 0.29 + 0.09 * grain + base_grime * 0.60);
+                        }
+                        if (sky_on(skyu.flags.x, SKY_WET) && skyu.wet.x > 0.02) {
+                            rr = mix(rr, min(rr, 0.18), skyu.wet.x * 0.65);
+                        }
+                    }
+                    s.metal = max(s.metal, mm);
                     s.rough = sqrt(min(rr * rr + min(0.52 * pr_dn, 0.22), 0.94));
                     s.albedo = s.albedo * mix(0.90 + 0.16 * grain, 0.67, base_grime);
                 }
@@ -2572,7 +2594,14 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
                 // Restore Toksvig-filtered waxy leaf cuticle highlights on sunlit dry street trees
                 // (`0.51..0.68`) while keeping grazing backlit glare suppression (`0.94`).
                 s.rough = max(s.rough, mix(mix(0.51, 0.68, tok_lf), 0.94, back_glare) * dry_w * leaf);
-                s.ao = pow(clamp(s.ao, 0.05, 1.0), 1.16) * mix(0.64, 1.0, root_bushes);
+                s.ao = pow(clamp(s.ao, 0.05, 1.0), select(1.16, 1.32, SF_PHOTOREAL)) * mix(0.64, 1.0, root_bushes);
+                if (SF_PHOTOREAL) {
+                    // Ground overly bright lime-green non-arbor street canopies (card3) into
+                    // natural California forest-olive while preserving sunlit palm chlorophyll.
+                    let lf_luma = dot(s.albedo, vec3<f32>(0.2126, 0.7152, 0.0722));
+                    let lime_k = smoothstep(0.10, 0.22, lf_luma) * select(1.0, 0.0, inst.model == PR_PALM);
+                    s.albedo = s.albedo * mix(vec3<f32>(1.0), vec3<f32>(0.72, 0.78, 0.68), lime_k);
+                }
             }
         } else {
             s.rough = max(s.rough, mix(0.90, 0.98, back_glare) * dry_w * leaf);
@@ -2639,7 +2668,8 @@ fn pr_shade(in: PrOut, front: bool) -> vec4<f32> {
         let day_f = smoothstep(-0.04, 0.08, look.sun.y);
         if (day_f > 0.001) {
             let sky_dome = look.hemi_sky.xyz * 0.52 + look.ambient.xyz;
-            let sky_wrap = sky_dome * (s.albedo * vec3<f32>(0.86, 0.96, 0.72)) * (0.20 * s.ao * s.ao / LK_PI) * day_f;
+            let wrap_k = select(0.20, 0.07, SF_PHOTOREAL);
+            let sky_wrap = sky_dome * (s.albedo * vec3<f32>(0.86, 0.96, 0.72)) * (wrap_k * s.ao * s.ao / LK_PI) * day_f;
             c = vec4<f32>(c.rgb + sky_wrap * (1.0 - lk_fog_out), c.a);
         }
     }

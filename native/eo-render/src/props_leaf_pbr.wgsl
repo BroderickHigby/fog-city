@@ -199,6 +199,17 @@ fn pr_leaf_pbr(in: PrOut, front: bool) -> vec4<f32> {
         // outer crown shells while deeper shadowed crown cores stay rich ink-dark olive.
         t = t * mix(vec3<f32>(0.78, 0.84, 0.88), vec3<f32>(1.30, 1.34, 0.70), smoothstep(0.50, 0.95, tone));
     }
+// sf:PHOTOREAL+
+    // Deeper inner-crown self-occlusion, lush sunlit chlorophyll backlit translucency,
+    // and rain-slicked wet cuticle sheen in coastal drizzle (card5).
+    s.ao = nt.a * pow(tone, 1.48);
+    t = t * mix(vec3<f32>(0.80, 0.86, 0.88), vec3<f32>(1.26, 1.32, 0.62), smoothstep(0.42, 0.92, tone));
+    if (sky_on(skyu.flags.x, SKY_WET) && skyu.wet.x > 0.02) {
+        let lw_p = skyu.wet.x;
+        s.albedo = s.albedo * mix(1.0, 0.78, lw_p);
+        s.rough = mix(s.rough, min(s.rough, 0.34), lw_p * 0.75);
+    }
+// sf:end
     let sun_in = exp(-LP_CROWN_KL * clamp((1.0 - tone) / 0.6, 0.0, 1.0));
     var sh = 0.0;
     if (dot(-n, look.key_dir.xyz) > 0.0) {

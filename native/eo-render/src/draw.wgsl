@@ -687,6 +687,29 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
     if (SF_STREET_PBR) {
         sp_street(&s, in.world, in.rel, cls, in.aux.y * 6.35, n_geom, dpx, dpy, in.color); // the physically based street (`--street-pbr`, street_pbr.wgsl)
     }
+// sf:PHOTOREAL_CITY+
+    // Wide Embarcadero & plaza concrete promenades (where `kd < 0` or `length(g) < 0.3` skips
+    // `sp_slabs`): feed coherent slab-aware puddle pooling and water-soaked expansion joints into
+    // `sky_wet_street` so card5 wet promenade tiles hold continuous puddles instead of confetti.
+    if (SF_STREET_PBR && (cls == SC_FOOTWAY || cls == SC_RAMP) && cc0_p_plaza.w < 0.05 && sky_on(skyu.flags.x, SKY_WET) && skyu.wet.x > 0.02 && sp_pond_water <= -0.9) {
+        let fw_p = wx_fw(dpx, dpy);
+        let pitch_p = 1.60;
+        let cell_p = floor(in.world.xz / pitch_p);
+        let fuv_p = fract(in.world.xz / pitch_p);
+        let dj_p = min(min(fuv_p.x, 1.0 - fuv_p.x), min(fuv_p.y, 1.0 - fuv_p.y)) * pitch_p;
+        let h_p = st_hash(cell_p + vec2<f32>(11.7, 3.1));
+        let j_soak = (1.0 - smoothstep(0.006, 0.028 + fw_p * 0.7, dj_p)) * (1.0 - smoothstep(0.08, 0.36, fw_p));
+        s.albedo = s.albedo * (1.0 - 0.34 * j_soak * skyu.wet.x);
+        s.ao = s.ao * (1.0 - 0.32 * j_soak * skyu.wet.x);
+        let settled_p = smoothstep(0.32, 0.78, (1.0 - h_p) * 0.42 + st_noise(in.world.xz / 5.6 + 2.7) * 0.58);
+        let bowl_p = smoothstep(0.02, 0.30, dj_p);
+        let j_tr = (1.0 - smoothstep(0.005, 0.048, dj_p)) * 0.0024;
+        let dip_p = max(SP_BIRDBATH_M * 1.05 * settled_p * (0.55 + 0.45 * bowl_p), j_tr);
+        var da_p = s.albedo;
+        var dr_p = s.rough;
+        sp_wet_relief(&da_p, &dr_p, in.world.xz, dip_p, fw_p, 1.0);
+    }
+// sf:end
 // sf:STREETSCAPE_LOOK+
     if (SF_STREETSCAPE_LOOK && (objects[in.object].kind & 255u) != 11u) {
         ssl_street(&s, in, cls, in.aux.y * 6.35, n_geom, dpx, dpy, in.color); // layout-driven PBR & weathering (`--streetscape-look`, street_pbr.wgsl)
@@ -699,7 +722,7 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
 // sf:end
     sky_wet_street(&s, in.world, n_geom, in.aux.y * 6.35, !concrete); // wet ground, puddles, rain rings
 // sf:TAA_POLISH+
-    if ((u32(look.fog_color.w + 0.5) & 1u) != 0u) {
+    if ((u32(look.fog_color.w + 0.5) & 1u) != 0u || SF_PHOTOREAL) {
         // Sub-pixel normal-deviation specular AA on kerbs & wet/textured pavement in motion.
         let fw_st = max(length(dpx), length(dpy));
         let dn_dev = 1.0 - clamp(dot(s.n, n_geom), 0.0, 1.0);
@@ -2791,6 +2814,13 @@ fn shade(in: VOut) -> vec4<f32> {
                 m.emissive.w = 0.0;
                 let grt_f0 = select(select(0.098, 0.108, room == 2u), 0.175, room == 3u);
                 lk_win_f0 = select(rm_ws_f0, max(rm_ws_f0, select(grt_f0, 0.24, m.params.y >= 0.35)), SF_GLASS_RT);
+                if (SF_PHOTOREAL && SF_GLASS_RT) {
+                    // Physical architectural double-pane IGU Fresnel F0 (0.078..0.135) so head-on
+                    // glazing preserves dark tinted interior depth while oblique panes gleam crisply.
+                    let pr_f0 = select(select(0.080, 0.088, room == 2u), 0.125, room == 3u);
+                    lk_win_f0 = select(pr_f0, 0.155, m.params.y >= 0.35);
+                    s.rough = max(s.rough, 0.026);
+                }
             }
 // sf:end
             glass_canyon = true;
@@ -2924,6 +2954,10 @@ fn shade(in: VOut) -> vec4<f32> {
                     m.emissive.w = 0.0;
                     let grt_b_f0 = select(select(0.100, 0.115, room == 2u), 0.175, room == 3u);
                     lk_win_f0 = select(rm_ws_f0, max(rm_ws_f0, grt_b_f0), SF_GLASS_RT);
+                    if (SF_PHOTOREAL && SF_GLASS_RT) {
+                        lk_win_f0 = select(select(0.082, 0.092, room == 2u), 0.125, room == 3u);
+                        s.rough = max(s.rough, 0.026);
+                    }
                 }
 // sf:end
                 n_light = rm_blender_pane_normal(in.world, ng_out, ob_b.lod_group);
@@ -2984,6 +3018,12 @@ fn shade(in: VOut) -> vec4<f32> {
                 m.emissive.w = 0.0;
 // sf:WINDOW_SUNLIGHT+
                 lk_win_f0 = select(0.115, 0.22, m.params.y >= 0.35 || okind == 9u || okind == 10u);
+                if (SF_PHOTOREAL) {
+                    // Architectural IGU lobby/podium glazing (card3): dark realistic head-on glass
+                    // with crisp grazing Fresnel reflections instead of 22% chrome mirror opacity.
+                    lk_win_f0 = select(0.086, 0.135, m.params.y >= 0.35);
+                    s.rough = clamp(max(s.rough, 0.028), 0.026, 0.056);
+                }
 // sf:end
                 if ((m.flags & F_BLEND) == 0u) {
                     s.metal = 0.0;
@@ -3647,6 +3687,63 @@ fn shade(in: VOut) -> vec4<f32> {
             }
         }
 
+// sf:PHOTOREAL_CITY+
+        if (lm_kind == 9u || lm_kind == 10u) {
+            let lm_fw = max(length(dpx), length(dpy));
+            // 1. Burnished steel streetcar & cable-car rail running heads (`tram:heads` / `tram:polish`):
+            // crisp bare-steel metallic glint in midday sun (card1), golden hour (card3), and night headlights (card6).
+            if (s.metal >= 0.60 && n.y > 0.85) {
+                let rail_r = clamp(s.rough * 0.66, 0.13, 0.30);
+                s.metal = mix(s.metal, 1.0, 0.55);
+                s.albedo = max(s.albedo, vec3<f32>(0.58, 0.59, 0.60));
+                s.rough = sqrt(clamp(rail_r * rail_r + min(0.16, 0.14 * smoothstep(0.008, 0.075, lm_fw)), 0.0009, 1.0));
+                s.env = ENV_PAINTED_METAL;
+            }
+            // 2. Market St & Embarcadero Canary Island date palms (`palms:leaves` & `palms:trunks`):
+            // restores lush sunlit olive-emerald frond chlorophyll, warm backlit subsurface translucency,
+            // waxy cuticle specular sheen (and rain-slicked wet gloss in card5), and fibrous diamond bark relief.
+            if ((m.flags & F_VERTEX_COLOUR) != 0u && m.params.y < 0.01) {
+                let is_corridor_palm_leaf = abs(m.params.x - 0.55) < 0.015 && s.albedo.g > s.albedo.b * 1.32 && s.albedo.g > s.albedo.r * 0.92;
+                let is_corridor_palm_trunk = abs(m.params.x - 0.90) < 0.015 && abs(n.y) < 0.55 && s.albedo.r > s.albedo.b * 1.12 && s.albedo.r < 0.30;
+                if (is_corridor_palm_leaf) {
+                    let f_var = st_noise(in.world.xz * 2.8 + vec2<f32>(in.world.y * 1.9, 3.7));
+                    let tip_var = st_noise(in.world.xz * 9.5 + vec2<f32>(in.world.y * 6.5, 8.1));
+                    // Lift overly dark [0.030, 0.058, 0.021] palm leaflets to authentic sunlit California emerald-olive
+                    s.albedo = s.albedo * vec3<f32>(1.42, 1.54, 1.16) * (0.84 + 0.32 * f_var) * (0.92 + 0.16 * tip_var);
+                    let wet_p = select(0.0, skyu.wet.x, sky_on(skyu.flags.x, SKY_WET));
+                    if (wet_p > 0.02) {
+                        s.albedo = s.albedo * mix(1.0, 0.78, wet_p);
+                        let wr_p = mix(0.51, 0.28, wet_p);
+                        s.rough = sqrt(clamp(wr_p * wr_p + min(0.14, 0.12 * smoothstep(0.01, 0.10, lm_fw)), 0.0009, 1.0));
+                    } else {
+                        // Keep dry fronds strictly >= 0.51 (above SSR 0.50 cutoff) for crisp sunlit cuticle sheen without white-sky mirrors
+                        let dr_p = mix(0.51, 0.58, 1.0 - tip_var);
+                        s.rough = sqrt(clamp(dr_p * dr_p + min(0.14, 0.10 * smoothstep(0.012, 0.11, lm_fw)), 0.0009, 1.0));
+                    }
+                    // Physically-based backlit & wrap chlorophyll subsurface translucency through pinnate palm leaflets
+                    let l_sun = look.key_dir.xyz;
+                    if (look.sun.y > -0.02 && any(look.key.xyz > vec3<f32>(0.0))) {
+                        let sh_back = lk_shadow(in.world, -s.n) * sky_cloud_transmittance(in.world);
+                        let back_h = normalize(-l_sun + s.n * 0.42);
+                        let sss_lobe = pow(clamp(dot(v, back_h), 0.0, 1.0), 3.2);
+                        let sss_diff = max((dot(-s.n, l_sun) + 0.28) / 1.28, 0.0);
+                        let sss_wrap = max((dot(s.n, l_sun) + 0.22) / 1.22, 0.0) * 0.24;
+                        let palm_t = s.albedo * vec3<f32>(1.26, 1.32, 0.34);
+                        rm_emit += look.key.xyz * palm_t * ((sss_diff * 0.48 + sss_lobe * 0.85 + sss_wrap) * sh_back / LK_PI) / max(lk_practical_gain(), 1e-4);
+                    }
+                } else if (is_corridor_palm_trunk) {
+                    let b_keep = 1.0 - smoothstep(0.015, 0.14, lm_fw);
+                    let fib = st_noise(vec2<f32>(in.world.x * 16.0 + in.world.z * 16.0, in.world.y * 8.5));
+                    let scar = st_noise(vec2<f32>(in.world.x * 6.5 - in.world.z * 6.5, in.world.y * 3.8));
+                    s.albedo = s.albedo * vec3<f32>(1.14, 1.10, 1.04) * mix(1.0, 0.78 + 0.42 * (0.6 * fib + 0.4 * scar), b_keep);
+                    s.ao = s.ao * mix(1.0, 0.72 + 0.28 * scar, b_keep);
+                    let wet_b = select(0.0, skyu.wet.x, sky_on(skyu.flags.x, SKY_WET));
+                    s.albedo = s.albedo * mix(1.0, 0.74, wet_b);
+                    s.rough = mix(0.92, 0.68, wet_b);
+                }
+            }
+        }
+// sf:end
         // Lighting, shadows and fog: the JS game's light rig (look_light.wgsl).
 // sf:STATION+
         if (st_baked(in)) {

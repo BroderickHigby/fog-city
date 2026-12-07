@@ -155,6 +155,7 @@ fn wx_walk(s: ptr<function, Surface>, world: vec3<f32>, rel: vec3<f32>, cls: u32
         (*s).albedo = (*s).albedo * (1.0 - WX_KERB_BAND_DARK * kb);
     }
     if (cls == SC_FOOTWAY || cls == SC_RAMP) {
+// sf:PHOTOREAL_CITY-
         // Blotchy stains: a warped noise thresholded inside the activity field, filtered to its mean.
         let q = world.xz;
         let warp = vec2<f32>(st_noise(q / 2.3 + 1.3), st_noise(q / 2.3 + 8.7)) - 0.5;
@@ -167,6 +168,21 @@ fn wx_walk(s: ptr<function, Surface>, world: vec3<f32>, rel: vec3<f32>, cls: u32
         // A broad mottle of soiling that reads past the stains' reach (worn, dirtier patches).
         let mot = st_noise(q / 4.7 + 2.9) * 0.6 + st_noise(q / 1.9 + 6.1) * 0.4;
         (*s).albedo = (*s).albedo * (1.0 - 0.2 * smoothstep(0.35, 0.8, mot) * busy);
+// sf:end
+// sf:PHOTOREAL_CITY+
+        // Organic multi-scale urban foot-traffic wear & mineral dust without hard-edged
+        // single-octave cow-spot blotches across herringbone brick and scored concrete walks.
+        let q = world.xz;
+        let busy = 0.25 + 0.75 * act;
+        let mot0 = st_noise(q / 6.1 + 2.9);
+        let mot1 = st_noise(q / 1.85 + 6.1);
+        let mot2 = st_noise(q / 0.48 + 11.3);
+        let fine_k = wx_keep(0.48, fw);
+        let grit = mot0 * 0.45 + mot1 * 0.35 + mix(0.5, mot2, fine_k) * 0.20;
+        let wear_k = smoothstep(0.28, 0.86, grit) * busy * (1.0 - 0.65 * clean);
+        (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), mix(vec3<f32>(0.84, 0.83, 0.80), WX_STAIN_TINT, 0.35), wear_k * 0.42);
+        (*s).rough = clamp((*s).rough + (0.5 - grit) * 0.08 * busy, 0.25, 1.0);
+// sf:end
         // Trodden gum.
         // gum lies in clusters (where people stood), thin between them.
         let clus = 0.2 + 0.8 * smoothstep(0.3, 0.75, st_noise(q / 1.7 + 3.3));
