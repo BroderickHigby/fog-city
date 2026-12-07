@@ -317,9 +317,9 @@
       "url": "/assets/stations/heroes/elevator_cab_hero.glb",
       "slot": "moving_elevator_cab",
       "pivotAnchor": "floor_center_doors_plus_z",
-      "sha256": "ef160972bf426f32735a42afde17af93aae00ed9a6e96d802a660754a3d63358",
-      "bytes": 1365132,
-      "triangles": 11574,
+      "sha256": "f4856e5dee4ddbb9c398659c01d527fc9153133998f33736162c2b1c972479a1",
+      "bytes": 1358236,
+      "triangles": 11382,
       "dimensionsM": [
         2.308,
         3.305,
@@ -362,7 +362,7 @@
             1024,
             1024
           ],
-          "bytes": 21108
+          "bytes": 20637
         },
         {
           "mime": "image/jpeg",
@@ -371,7 +371,7 @@
             1024,
             1024
           ],
-          "bytes": 229890
+          "bytes": 236569
         },
         {
           "mime": "image/jpeg",
@@ -380,7 +380,7 @@
             1024,
             1024
           ],
-          "bytes": 218169
+          "bytes": 217989
         },
         {
           "mime": "image/jpeg",
@@ -456,24 +456,24 @@
       "url": "/assets/stations/heroes/elevator_door_left_hero.glb",
       "slot": "moving_elevator_door_left",
       "pivotAnchor": "bottom_center_face_plus_z",
-      "sha256": "d367b481680284b5f456b1f0c69b71796e6c677ca346d600a3b56fecb5d92b0b",
-      "bytes": 331848,
-      "triangles": 1076,
+      "sha256": "b64ec20c7ec3b7460a2952671cc5ed99ed9336c6601ff79227a200ded6a42191",
+      "bytes": 207040,
+      "triangles": 428,
       "dimensionsM": [
         0.5485,
         2.1894,
-        0.044
+        0.0406
       ],
       "boundsM": {
         "min": [
           -0.275,
           0,
-          -0.022
+          -0.0203
         ],
         "max": [
           0.2735,
           2.1894,
-          0.022
+          0.0203
         ]
       },
       "atlasPx": 1024,
@@ -494,7 +494,7 @@
             1024,
             1024
           ],
-          "bytes": 22384
+          "bytes": 17581
         },
         {
           "mime": "image/jpeg",
@@ -503,7 +503,7 @@
             1024,
             1024
           ],
-          "bytes": 106249
+          "bytes": 65762
         },
         {
           "mime": "image/jpeg",
@@ -512,7 +512,7 @@
             1024,
             1024
           ],
-          "bytes": 130731
+          "bytes": 94536
         }
       ],
       "source": {
@@ -525,24 +525,24 @@
       "url": "/assets/stations/heroes/elevator_door_right_hero.glb",
       "slot": "moving_elevator_door_right",
       "pivotAnchor": "bottom_center_face_plus_z",
-      "sha256": "c51a0f8f7e27ad99130c478e4fca6b229b3a795406062a9c65f4d40967c79e19",
-      "bytes": 328544,
-      "triangles": 1076,
+      "sha256": "b69e8dbd93e40292c075e38951620b8c47b6fe23d693ef786cd72b8a9bd4010b",
+      "bytes": 209692,
+      "triangles": 428,
       "dimensionsM": [
         0.5485,
         2.1894,
-        0.044
+        0.0406
       ],
       "boundsM": {
         "min": [
           -0.2735,
           0,
-          -0.022
+          -0.0203
         ],
         "max": [
           0.275,
           2.1894,
-          0.022
+          0.0203
         ]
       },
       "atlasPx": 1024,
@@ -563,7 +563,7 @@
             1024,
             1024
           ],
-          "bytes": 22300
+          "bytes": 17567
         },
         {
           "mime": "image/jpeg",
@@ -572,7 +572,7 @@
             1024,
             1024
           ],
-          "bytes": 106173
+          "bytes": 66554
         },
         {
           "mime": "image/jpeg",
@@ -581,7 +581,7 @@
             1024,
             1024
           ],
-          "bytes": 127584
+          "bytes": 96406
         }
       ],
       "source": {
@@ -594,22 +594,22 @@
       "url": "/assets/stations/heroes/elevator_landing_portal_hero.glb",
       "slot": "elevator_landing_portal",
       "pivotAnchor": "floor_center_face_plus_z",
-      "sha256": "9ff46ade67fb8c47c3ab2ebad52a26c94f563d4e53317f9f7d838b52da58ac08",
-      "bytes": 594376,
-      "triangles": 1398,
+      "sha256": "f233ad2b081c7c0844dff1504e2c5f85629aa47b8bdc51c9fc52b563625f72dd",
+      "bytes": 568780,
+      "triangles": 1336,
       "dimensionsM": [
-        2.372,
+        2.346,
         2.325,
         0.225
       ],
       "boundsM": {
         "min": [
-          -1.186,
+          -1.173,
           0,
           -0.01
         ],
         "max": [
-          1.186,
+          1.173,
           2.325,
           0.215
         ]
@@ -635,7 +635,7 @@
             1024,
             1024
           ],
-          "bytes": 28827
+          "bytes": 24929
         },
         {
           "mime": "image/jpeg",
@@ -644,7 +644,7 @@
             1024,
             1024
           ],
-          "bytes": 114898
+          "bytes": 104783
         },
         {
           "mime": "image/jpeg",
@@ -653,7 +653,7 @@
             1024,
             1024
           ],
-          "bytes": 130000
+          "bytes": 122766
         },
         {
           "mime": "image/jpeg",
@@ -702,24 +702,24 @@
       "url": "/assets/stations/heroes/elevator_shaft_mechanics_hero.glb",
       "slot": "elevator_shaft_mechanics",
       "pivotAnchor": "shaft_floor_center_doors_plus_z",
-      "sha256": "00a392cbac3118d8e9490dd1948d5ba21677a6f4107d8307a7385c8d70bf3ae8",
-      "bytes": 1112332,
-      "triangles": 10208,
+      "sha256": "d871735416fdddbb5dc3a5b141cc94190705a63b9221b676753ebc26ad0cd50b",
+      "bytes": 1134532,
+      "triangles": 10868,
       "dimensionsM": [
-        3.49,
+        2.535,
         5.2,
-        2.6773
+        1.6419
       ],
       "boundsM": {
         "min": [
-          -1.745,
+          -1.2675,
           0,
-          -1.695
+          -1.0175
         ],
         "max": [
-          1.745,
+          1.2675,
           5.2,
-          0.9823
+          0.6244
         ]
       },
       "atlasPx": 1024,
@@ -739,7 +739,7 @@
             1024,
             1024
           ],
-          "bytes": 43933
+          "bytes": 41038
         },
         {
           "mime": "image/jpeg",
@@ -748,7 +748,7 @@
             1024,
             1024
           ],
-          "bytes": 235874
+          "bytes": 230440
         },
         {
           "mime": "image/jpeg",
@@ -757,7 +757,7 @@
             1024,
             1024
           ],
-          "bytes": 271642
+          "bytes": 263077
         }
       ],
       "source": {
@@ -990,8 +990,8 @@
       "url": "/assets/stations/heroes/street_elevator_pavilion_hero.glb",
       "slot": "market_street_elevator_pavilion",
       "pivotAnchor": "street_doorway_center_outward_plus_z",
-      "sha256": "df2a51f79aa7f1bf6096c8b5b3c7013b705db836cb9df5be03f253e51b8a7d2a",
-      "bytes": 935340,
+      "sha256": "d68f71cfbe2a7edb86031f522987022d166b8d68697fad341cae406c2022424d",
+      "bytes": 923376,
       "triangles": 7268,
       "dimensionsM": [
         2.8,
@@ -1031,7 +1031,7 @@
             1024,
             1024
           ],
-          "bytes": 36203
+          "bytes": 27365
         },
         {
           "mime": "image/jpeg",
@@ -1040,7 +1040,7 @@
             1024,
             1024
           ],
-          "bytes": 214725
+          "bytes": 213367
         },
         {
           "mime": "image/jpeg",
@@ -1049,7 +1049,7 @@
             1024,
             1024
           ],
-          "bytes": 212217
+          "bytes": 210449
         },
         {
           "mime": "image/jpeg",

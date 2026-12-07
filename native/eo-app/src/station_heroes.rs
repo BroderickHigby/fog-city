@@ -23,12 +23,12 @@
 //!    moving car doors AND all landing doors via `lifts::LiftVisuals`).
 //! 4. `elevator_landing_portal_hero` — 1:1 mitered brushed-stainless doorway portal
 //!    with flush-seated beveled extruded grooved aluminum floor sill, overhead recessed
-//!    amber dot-matrix floor indicator & hall lanterns, and twin jamb ADA Braille floor
-//!    designation plates at all 3 Embarcadero landings (`-1`, `-2`, `-3`).
-//! 5. `elevator_shaft_mechanics_hero` — 1:1 hoistway mechanical bay (machined X-shaped
-//!    4-point stainless glass spider clamps & routels on the 3 glazed shaft walls,
-//!    structural steel T-section guide rails with floor brackets, stacked cast-iron
-//!    counterweight frame, braided steel hoist ropes, and pit buffers).
+//!    amber dot-matrix floor indicator & hall lanterns, and left-jamb ADA Braille floor
+//!    designation plate fitted to Embarcadero's compact `2.50 x 2.00 m` lift core (`-1`, `-2`, `-3`).
+//! 5. `elevator_shaft_mechanics_hero` — 1:1 compact `2.50 x 2.00 m` hoistway mechanical bay
+//!    (machined X-shaped 4-point stainless glass spider clamps & routels on the 3 glazed shaft walls,
+//!    structural steel T-section guide rails with floor brackets at `z_car = +0.200 m`, rear-right
+//!    stacked cast-iron counterweight frame clear of the panoramic window, and braided hoist ropes).
 
 use std::path::Path;
 
@@ -615,6 +615,41 @@ mod tests {
         assert!(
             pav.mesh.materials.iter().any(|m| m.name == "street_pavilion_emit" && m.albedo.is_some() && m.emissive_strength > 1.0),
             "street elevator pavilion must carry backlit Market Street fascia & call plate"
+        );
+
+        // Verify seamless parting elevator door leaves (exact 0.55 W x 2.13+ H, transparent smoked vision glass)
+        for door_key in [KEY_ELEVATOR_DOOR_LEFT, KEY_ELEVATOR_DOOR_RIGHT] {
+            let door = assets.library().get(door_key).unwrap();
+            let dd = door.mesh.dimensions();
+            assert!((dd[0] - 0.55).abs() < 0.01, "{door_key} width {} != 0.55 m", dd[0]);
+            assert!(dd[1] >= 2.13 && dd[1] <= 2.22, "{door_key} height {} out of [2.13, 2.22]", dd[1]);
+            assert!(door.mesh.min[1].abs() < 0.005, "{door_key} bottom {} != 0.0", door.mesh.min[1]);
+            assert!(
+                door.mesh.materials.iter().any(|m| m.name == "smoked_glass" && m.alpha_mode == eo_assets::glb::AlphaMode::Blend),
+                "{door_key} must carry transparent smoked_glass vision pane"
+            );
+        }
+
+        // Verify landing portal & shaft mechanics fit compact 2.500 m W x 2.000 m D Embarcadero lift_core!
+        let portal = assets.library().get(KEY_ELEVATOR_LANDING_PORTAL).unwrap();
+        assert!(
+            portal.mesh.min[0] >= -1.180 && portal.mesh.max[0] <= 1.180,
+            "landing portal X [{:.4}, {:.4}] must clear 2.50 m shaft corner pilasters (+/- 1.188 m)",
+            portal.mesh.min[0],
+            portal.mesh.max[0]
+        );
+        let shaft = assets.library().get(KEY_ELEVATOR_SHAFT_MECHANICS).unwrap();
+        assert!(
+            shaft.mesh.min[0] >= -1.280 && shaft.mesh.max[0] <= 1.280,
+            "shaft mechanics X [{:.4}, {:.4}] must sit flush on compact 2.50 m shaft walls (+/- 1.25 m)",
+            shaft.mesh.min[0],
+            shaft.mesh.max[0]
+        );
+        assert!(
+            shaft.mesh.min[2] >= -1.030 && shaft.mesh.max[2] <= 0.680,
+            "shaft mechanics Z [{:.4}, {:.4}] must fit compact 2.00 m shaft depth ([-1.00, +1.00])",
+            shaft.mesh.min[2],
+            shaft.mesh.max[2]
         );
     }
 

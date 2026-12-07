@@ -190,6 +190,24 @@ def _load_4k_downsampled(full_path, target=512, is_color=True):
     return arr, (w, h)
 
 
+def _periodic_gauss_1d(arr, sigma, axis):
+    """Separable periodic Gaussian blur along `axis` (keeps seamless tiling with zero edge seams)."""
+    if sigma <= 0.15:
+        return arr
+    rad = max(1, int(math.ceil(sigma * 2.5)))
+    ks = np.arange(-rad, rad + 1, dtype=np.float64)
+    w = np.exp(-0.5 * (ks / sigma) ** 2)
+    w /= w.sum()
+    out = np.zeros_like(arr, dtype=np.float64)
+    for k, wk in zip(ks.astype(int), w):
+        out += np.roll(arr, int(k), axis=axis) * wk
+    return out
+
+
+def _periodic_gauss_2d(arr, sigma_y, sigma_x):
+    return _periodic_gauss_1d(_periodic_gauss_1d(arr, sigma_x, axis=1), sigma_y, axis=0)
+
+
 def load_cc0_sets():
     if _CC0_CACHE:
         return _CC0_CACHE, _CC0_PROVENANCE
@@ -212,9 +230,17 @@ def load_cc0_sets():
         lum_delta = lum - float(lum.mean())
         r_ch = rgh_rgb[:, :, 1] if spec['arm'] else rgh_rgb[:, :, 0]
         r_delta = r_ch - float(r_ch.mean())
-        nx = nrm[:, :, 0] * 2.0 - 1.0
-        ny = nrm[:, :, 1] * 2.0 - 1.0
-        bump = (nx * 0.65 + ny * 0.65).astype(np.float32)
+        if key == 'metal_brushed':
+            # Pre-filter 4K Metal009 cleanly below 512px cooked UV Nyquist while preserving its
+            # authentic horizontal No. 4 satin grain; derive scalar height from smoothed
+            # luminance/roughness rather than double-differentiating NormalGL (prevents ringing!).
+            lum_delta = _periodic_gauss_2d(lum_delta, sigma_y=2.2, sigma_x=4.5)
+            r_delta = _periodic_gauss_2d(r_delta, sigma_y=2.2, sigma_x=4.5)
+            bump = (lum_delta * 0.65 - r_delta * 0.35).astype(np.float32)
+        else:
+            nx = nrm[:, :, 0] * 2.0 - 1.0
+            ny = nrm[:, :, 1] * 2.0 - 1.0
+            bump = (nx * 0.65 + ny * 0.65).astype(np.float32)
         _CC0_CACHE[key] = {
             'lum_delta': lum_delta.astype(np.float32),
             'r_delta': r_delta.astype(np.float32),
@@ -253,12 +279,32 @@ def sample_cc0_triplanar(cc0_set, P, N, tile_m):
     w /= np.maximum(w.sum(axis=1, keepdims=True), 1e-6)
 
     def fetch(u_coord, v_coord):
-        ui = np.floor(np.mod(u_coord * inv_t, 1.0) * sz).astype(np.int64) % sz
-        vi = np.floor(np.mod(v_coord * inv_t, 1.0) * sz).astype(np.int64) % sz
+        # Smooth periodic bilinear sampling (eliminates nearest-neighbor stair-stepping in normals!)
+        uf = np.mod(u_coord * inv_t, 1.0) * sz
+        vf = np.mod(v_coord * inv_t, 1.0) * sz
+        u0 = np.floor(uf).astype(np.int64) % sz
+        v0 = np.floor(vf).astype(np.int64) % sz
+        u1 = (u0 + 1) % sz
+        v1 = (v0 + 1) % sz
+        fu = uf - np.floor(uf)
+        fv = vf - np.floor(vf)
+        w00 = (1.0 - fu) * (1.0 - fv)
+        w10 = fu * (1.0 - fv)
+        w01 = (1.0 - fu) * fv
+        w11 = fu * fv
+
+        def bilerp(arr):
+            return (
+                arr[v0, u0] * w00
+                + arr[v0, u1] * w10
+                + arr[v1, u0] * w01
+                + arr[v1, u1] * w11
+            )
+
         return (
-            cc0_set['lum_delta'][vi, ui],
-            cc0_set['r_delta'][vi, ui],
-            cc0_set['bump'][vi, ui],
+            bilerp(cc0_set['lum_delta']),
+            bilerp(cc0_set['r_delta']),
+            bilerp(cc0_set['bump']),
         )
 
     lx, rx, bx = fetch(P[:, 2], P[:, 1])
@@ -276,11 +322,11 @@ def sample_cc0_triplanar(cc0_set, P, N, tile_m):
 P = dict
 PAINTS = {
     # No. 4 brushed 304/316 stainless steel (TVM fascia, elevator cab panels, doors, jambs, spider clamps)
-    'stainless_brushed':  P(c='#bcc3ca', r=0.28, m=0.90, cc0='metal_brushed', tile=0.50, brush=0.58, wear=0.34, wear_col='#e2e8ee', wear_metal=0.96, grime=0.11),
+    'stainless_brushed':  P(c='#c5cbd0', r=0.32, m=0.88, cc0='metal_brushed', tile=0.72, brush=0.42, nrm_gain=0.35, wear=0.22, wear_col='#e2e7ec', wear_metal=0.94, grime=0.07),
     # Satin directional stainless (slightly warmer/softer batch tone for secondary reveal trims & ceilings)
-    'stainless_satin':    P(c='#a8b0b8', r=0.33, m=0.87, cc0='metal_brushed', tile=0.55, brush=0.42, wear=0.30, wear_col='#d4dce2', wear_metal=0.94, grime=0.14),
+    'stainless_satin':    P(c='#b4bac0', r=0.35, m=0.85, cc0='metal_brushed', tile=0.76, brush=0.32, nrm_gain=0.35, wear=0.20, wear_col='#d6dce2', wear_metal=0.92, grime=0.09),
     # Mirror-machined bright chrome (handrail standoffs, fasteners, Medeco lock cylinder, button rings, spider bolts)
-    'chrome_machined':    P(c='#dce2e8', r=0.15, m=0.96, cc0='metal_brushed', tile=0.32, brush=0.20, wear=0.24, wear_col='#f2f6fa', wear_metal=0.98),
+    'chrome_machined':    P(c='#dce2e8', r=0.16, m=0.95, cc0='metal_brushed', tile=0.48, brush=0.14, nrm_gain=0.25, wear=0.18, wear_col='#f2f6fa', wear_metal=0.98),
     # Extruded grooved aluminum elevator threshold sill (analytical fine traction ribs!)
     'aluminum_sill':      P(c='#c2c8ce', r=0.30, m=0.91, cc0='metal_brushed', tile=0.40, sill_ribs=True, wear=0.44, wear_col='#e6ecf2', wear_metal=0.96, grime=0.18),
     # BART / Clipper heavy powder-coated transit navy steel cabinet
@@ -310,7 +356,7 @@ PAINTS = {
     # Architectural Sierra-gray dressed granite curb plinth (Market Street elevator pavilion base!)
     'granite_plinth':     P(c='#7d8286', r=0.66, m=0.04, cc0='rubber_grain', tile=0.55, mottle=0.14, wear=0.22, wear_col='#b0b5ba', wear_metal=0.06, grime=0.24),
     # Dark architectural bronze-steel structural columns (SF Market Street street elevator headhouse)
-    'bronze_steel':       P(c='#38342e', r=0.34, m=0.82, cc0='metal_brushed', tile=0.50, brush=0.38, wear=0.30, wear_col='#746b5e', wear_metal=0.92, grime=0.16),
+    'bronze_steel':       P(c='#38342e', r=0.35, m=0.82, cc0='metal_brushed', tile=0.72, brush=0.32, nrm_gain=0.35, wear=0.24, wear_col='#746b5e', wear_metal=0.92, grime=0.14),
     # Etched white safety visibility stripe on clear polycarbonate faregate wings
     'frosted_stripe':     P(c='#dce4e8', r=0.42, m=0.02, cc0='metal_painted', tile=0.40, mottle=0.04),
 }
@@ -355,7 +401,7 @@ ATLAS_MATERIALS = {
 # Lightweight untextured physical glass & HDR emissive LED accents (0 extra GPU texture layers!)
 ACCENT_MATERIALS = {
     'clear_glass':        dict(base=(0.82, 0.92, 0.90, 0.11), rough=0.04, metal=0.02, emissive=None, blend=True),
-    'smoked_glass':       dict(base=(0.05, 0.06, 0.08, 0.34), rough=0.04, metal=0.04, emissive=None, blend=True),
+    'smoked_glass':       dict(base=(0.04, 0.05, 0.07, 0.40), rough=0.04, metal=0.04, emissive=None, blend=True),
     'frosted_glass':      dict(base=(0.88, 0.93, 0.95, 0.48), rough=0.38, metal=0.02, emissive=None, blend=True),
     'smoked_dome':        dict(base=(0.022, 0.026, 0.034, 1.0), rough=0.05, metal=0.08, emissive=None, blend=False),
     'led_task_white':     dict(base=(0.94, 0.97, 1.00, 1.0), rough=0.12, metal=0.0, emissive=((0.94, 0.97, 1.00), 3.10), blend=False),
@@ -1000,14 +1046,9 @@ def build_elevator_cab(m):
     chamfer_box(m, (-hw, 2.140, -hd - sh), (hw, h + 0.045, -hd + 0.022), 'stainless_brushed', bevel=0.005)
     for x0, x1 in ((-hw, -0.78), (0.78, hw)):
         chamfer_box(m, (x0, 0.780, -hd - sh), (x1, 2.140, -hd + 0.022), 'stainless_brushed', bevel=0.005)
-    # Extruded black EPDM rubber glazing gasket framing the panoramic rear observation window (`x in [-0.78..+0.78], y in [0.78..2.14]`)
-    for (gx0, gy0, gx1, gy1) in (
-        (-0.782, 0.778, 0.782, 0.806),
-        (-0.782, 2.114, 0.782, 2.142),
-        (-0.782, 0.806, -0.754, 2.114),
-        (0.754,  0.806, 0.782, 2.114),
-    ):
-        chamfer_box(m, (gx0, gy0, -hd - 0.014), (gx1, gy1, -hd + 0.018), 'epdm_rubber', bevel=0.003)
+    # Extruded seamless black EPDM rubber glazing gasket framing the panoramic rear observation window (`x in [-0.78..+0.78], y in [0.78..2.14]`)
+    hollow_beveled_slab(m, -0.782, 0.778, 0.782, 2.142, -hd - 0.014, -hd + 0.018,
+                        -0.754, 0.806, 0.754, 2.114, 'epdm_rubber', bevel=0.003)
     # Crystal-clear tempered laminated observation glass pane (`clear_glass` -> F_GLASS | F_BLEND!)
     box(m, (-0.756, 0.804, -hd - 0.006), (0.756, 2.116, -hd + 0.006), accent='clear_glass')
 
@@ -1181,8 +1222,56 @@ def build_elevator_cab(m):
 
 # ============================================================================ 3. HYPER-REALISTIC PARTING ELEVATOR DOOR LEAVES
 
+def hollow_beveled_slab(m, x0, y0, x1, y1, z0, z1, hx0, hy0, hx1, hy1, paint, bevel=0.002):
+    """Single seamless full-height beveled slab (`[x0..x1] x [y0..y1] x [z0..z1]`) with a TRUE
+    cut-through rectangular window opening (`[hx0..hx1] x [hy0..hy1]`) and ZERO internal horizontal
+    seams across the front or back faces (packs into ONE unbroken UV island per face!)."""
+    b = min(bevel, (x1 - x0) * 0.1, (y1 - y0) * 0.1, (z1 - z0) * 0.35)
+    # 4 outer corners in XY (CCW looking from +Z): BL, BR, TR, TL
+    outer_xy = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    inset_xy = [(x0 + b, y0 + b), (x1 - b, y0 + b), (x1 - b, y1 - b), (x0 + b, y1 - b)]
+    hole_xy  = [(hx0, hy0), (hx1, hy0), (hx1, hy1), (hx0, hy1)]
+
+    # Vertex rings along Z: front flat (`z1`), front bevel edge (`z1 - b`), back bevel edge (`z0 + b`), back flat (`z0`)
+    f_in  = [m.vert((x, y, z1))     for (x, y) in inset_xy]
+    f_out = [m.vert((x, y, z1 - b)) for (x, y) in outer_xy]
+    b_out = [m.vert((x, y, z0 + b)) for (x, y) in outer_xy]
+    b_in  = [m.vert((x, y, z0))     for (x, y) in inset_xy]
+    f_hl  = [m.vert((x, y, z1))     for (x, y) in hole_xy]
+    b_hl  = [m.vert((x, y, z0))     for (x, y) in hole_xy]
+
+    # Front (+Z) & Back (-Z) seamless coplanar 4-quad mitered faces (shared inner & outer vertices -> 0 seams!)
+    for i in range(4):
+        j = (i + 1) % 4
+        m.face([f_in[i], f_in[j], f_hl[j], f_hl[i]], paint=paint)
+        m.orient_cap(len(m.f) - 1, (0, 0, 1))
+        m.face([b_in[j], b_in[i], b_hl[i], b_hl[j]], paint=paint)
+        m.orient_cap(len(m.f) - 1, (0, 0, -1))
+
+    # Outer perimeter edge normals: bottom (0,-1,0), right (1,0,0), top (0,1,0), left (-1,0,0)
+    edge_n = [(0, -1, 0), (1, 0, 0), (0, 1, 0), (-1, 0, 0)]
+    for i in range(4):
+        j = (i + 1) % 4
+        en = edge_n[i]
+        # Front 45-deg bevel
+        m.face([f_out[i], f_out[j], f_in[j], f_in[i]], paint=paint)
+        m.orient_cap(len(m.f) - 1, (en[0], en[1], 1.0))
+        # Flat outer thickness band
+        m.face([b_out[i], b_out[j], f_out[j], f_out[i]], paint=paint)
+        m.orient_cap(len(m.f) - 1, en)
+        # Back 45-deg bevel
+        m.face([b_in[i], b_in[j], b_out[j], b_out[i]], paint=paint)
+        m.orient_cap(len(m.f) - 1, (en[0], en[1], -1.0))
+        # Inner hollow cutout reveal wall (normal points INWARD into the hole = -en!)
+        m.face([f_hl[i], f_hl[j], b_hl[j], b_hl[i]], paint=paint)
+        m.orient_cap(len(m.f) - 1, (-en[0], -en[1], 0.0))
+
+
 def build_elevator_door_leaf(m, side_sign: float):
     """1:1 Brushed-Stainless Center-Parting Elevator Door Leaf (`0.55 W x 0.035 D x 2.13 H`).
+    Matches real Embarcadero Station doors (`elevator_mezz.jpg`): seamless full-height brushed
+    No. 4 stainless steel leaf (zero horizontal panel seams!) with a tall, crisp centered dark
+    smoked vision glass window framed in a sleek extruded black EPDM rubber gasket.
     `side_sign = -1.0` for LEFT leaf (meeting edge at +X), `+1.0` for RIGHT leaf (meeting edge at -X).
     Pivot: centered on door leaf in X and Z, bottom at Y = 0.000 m."""
     w = CAR_DOOR_W * 0.5  # 0.55 m
@@ -1194,45 +1283,33 @@ def build_elevator_door_leaf(m, side_sign: float):
     x_lo = -hw + (gap if side_sign > 0 else 0.0)
     x_hi = hw - (gap if side_sign < 0 else 0.0)
 
-    # Cut-through hollow vision window opening: x in [-0.062 .. +0.062], y in [0.82 .. 1.72]
-    vx0, vx1 = -0.062, 0.062
-    vy0, vy1 = 0.820, 1.720
+    # Tall, crisp centered vision window matching real Embarcadero doors (`0.190 W x 1.260 H`,
+    # shifted 12 mm toward center parting line so twin windows sit symmetrically balanced!)
+    vcx = -side_sign * 0.012
+    vx0, vx1 = vcx - 0.095, vcx + 0.095
+    vy0, vy1 = 0.460, 1.720
 
-    # Build door slab from 4 mitered brushed-stainless panels surrounding the TRUE hollow window cutout,
-    # accented by crisp 4 mm horizontal dark anodized reveal strips at `vy0`/`vy1` (architectural multi-panel door)!
-    chamfer_box(m, (x_lo, 0.003, -ht), (x_hi, vy0 - 0.002, ht), 'stainless_brushed', bevel=0.002)      # lower slab
-    chamfer_box(m, (x_lo, vy1 + 0.002, -ht), (x_hi, dh, ht), 'stainless_brushed', bevel=0.002)         # upper slab
-    chamfer_box(m, (x_lo, vy0 + 0.002, -ht), (vx0, vy1 - 0.002, ht), 'stainless_brushed', bevel=0.002) # left stile
-    chamfer_box(m, (vx1, vy0 + 0.002, -ht), (x_hi, vy1 - 0.002, ht), 'stainless_brushed', bevel=0.002) # right stile
-    for hy in (vy0, vy1):
-        box(m, (x_lo + 0.002, hy - 0.0025, -ht + 0.001), (x_hi - 0.002, hy + 0.0025, ht - 0.001), 'anodized_dark')
+    # 1) Single seamless full-height No. 4 brushed-stainless door skin with TRUE hollow cutout
+    #    (ZERO horizontal seams fighting specular reflections; packs into 1 clean UV island per face!)
+    hollow_beveled_slab(m, x_lo, 0.003, x_hi, dh, -ht, ht, vx0, vy0, vx1, vy1, 'stainless_brushed', bevel=0.002)
 
-    # Stepped brushed-stainless glazing collar & extruded black EPDM rubber gasket on BOTH faces!
-    for (gx0, gy0, gx1, gy1) in (
-        (vx0 - 0.012, vy0 - 0.012, vx1 + 0.012, vy0 + 0.004),
-        (vx0 - 0.012, vy1 - 0.004, vx1 + 0.012, vy1 + 0.012),
-        (vx0 - 0.012, vy0 + 0.004, vx0 + 0.004, vy1 - 0.004),
-        (vx1 - 0.004, vy0 + 0.004, vx1 + 0.012, vy1 - 0.004),
-    ):
-        chamfer_box(m, (gx0, gy0, -ht - 0.0035), (gx1, gy1, ht + 0.0035), 'stainless_satin', bevel=0.002)
-    for (rx0, ry0, rx1, ry1) in (
-        (vx0 + 0.002, vy0 + 0.002, vx1 - 0.002, vy0 + 0.011),
-        (vx0 + 0.002, vy1 - 0.011, vx1 - 0.002, vy1 - 0.002),
-        (vx0 + 0.002, vy0 + 0.011, vx0 + 0.011, vy1 - 0.011),
-        (vx1 - 0.011, vy0 + 0.011, vx1 - 0.002, vy1 - 0.011),
-    ):
-        chamfer_box(m, (rx0, ry0, -ht - 0.0045), (rx1, ry1, ht + 0.0045), 'epdm_rubber', bevel=0.0015)
+    # 2) Sleek seamless mitered black EPDM rubber glazing gasket wrapping the window opening on both faces
+    gw = 0.011
+    gp = 0.0028  # subtle 2.8 mm proud rubber trim lip matching `elevator_mezz.jpg`
+    hollow_beveled_slab(m, vx0 - 0.002, vy0 - 0.002, vx1 + 0.002, vy1 + 0.002,
+                        -ht - gp, ht + gp, vx0 + gw, vy0 + gw, vx1 - gw, vy1 - gw,
+                        'epdm_rubber', bevel=0.0018)
 
-    # Real transparent smoked laminated safety glass pane seated cleanly inside the hollow opening!
-    box(m, (vx0 + 0.010, vy0 + 0.010, -0.0045), (vx1 - 0.010, vy1 - 0.010, 0.0045), accent='smoked_glass')
+    # 3) Real transparent dark smoked laminated safety glass pane seated cleanly inside the cutout
+    box(m, (vx0 + gw - 0.001, vy0 + gw - 0.001, -0.0045), (vx1 - gw + 0.001, vy1 - gw + 0.001, 0.0045), accent='smoked_glass')
 
-    # Full-height black extruded rubber infrared safety light-curtain astragal on the leading meeting edge
+    # 4) Full-height black extruded rubber infrared safety light-curtain astragal on the leading meeting edge
     lead_x = x_hi if side_sign < 0 else x_lo
-    a_lo = lead_x - (0.014 if side_sign < 0 else 0.001)
-    a_hi = lead_x + (0.001 if side_sign < 0 else 0.014)
-    chamfer_box(m, (a_lo, 0.005, -ht - 0.0015), (a_hi, dh - 0.005, ht + 0.0015), 'epdm_rubber', bevel=0.0025)
+    a_lo = lead_x - (0.012 if side_sign < 0 else 0.001)
+    a_hi = lead_x + (0.001 if side_sign < 0 else 0.012)
+    chamfer_box(m, (a_lo, 0.005, -ht - 0.0012), (a_hi, dh - 0.005, ht + 0.0012), 'epdm_rubber', bevel=0.002)
 
-    # Bottom stainless nylon-gib sill guide tabs + top stainless door hanger bar & twin guide rollers
+    # 5) Bottom stainless nylon-gib sill guide tabs + top gunmetal door hanger bar & twin guide rollers
     for gx in (-0.16, 0.16):
         box(m, (gx - 0.022, 0.000, -0.006), (gx + 0.022, 0.005, 0.006), 'anodized_dark')
     chamfer_box(m, (x_lo + 0.01, dh, -0.014), (x_hi - 0.01, dh + 0.048, 0.014), 'gunmetal_steel', bevel=0.003)
@@ -1275,24 +1352,27 @@ def build_elevator_landing_portal(m):
         jx1 = dw + 0.135 if sgn > 0 else sgn * dw
         chamfer_box(m, (jx0, 0.004, 0.006), (jx1, dh + 0.145, 0.066), 'stainless_brushed', bevel=0.006)
         # Outer architectural stainless surround casing standing proud in front of the retracted door pocket!
-        # Landing doors retract horizontally to |x| <= 1.10 m and `elevator_call_plate_hero` sits at |x| ~= 1.27 m:
-        # outer pilasters at |x| in [1.112 .. 1.182 m] clear BOTH the wide-open doors and the wall call plate!
-        px0 = sgn * 1.112 if sgn > 0 else -1.182
-        px1 = 1.182 if sgn > 0 else sgn * 1.112
+        # Landing doors retract horizontally to |x| <= 1.10 m and compact 2.50 m shaft corner pilasters
+        # sit at |x| >= 1.188 m (plinth boots at |x| >= 1.182 m): outer pilasters at |x| in [1.110 .. 1.170 m]
+        # clear BOTH the wide-open doors and the shaft corner pilasters cleanly!
+        px0 = sgn * 1.110 if sgn > 0 else -1.170
+        px1 = 1.170 if sgn > 0 else sgn * 1.110
         chamfer_box(m, (px0, 0.000, 0.032), (px1, dh + 0.185, 0.132), 'stainless_brushed', bevel=0.008)
         # Heavy dark-anodized plinth boot seating outer casing cleanly into the marble floor
-        chamfer_box(m, (px0 - 0.004, 0.000, 0.028), (px1 + 0.004, 0.125, 0.138), 'anodized_dark', bevel=0.005)
-        # Machined ADA tactile Braille jamb floor designation plaque (`M`, u=0.21..0.38, v=0.04..0.36) at y = 1.52 m!
-        ax0 = sgn * (dw + 0.020) if sgn > 0 else -(dw + 0.112)
-        ax1 = dw + 0.112 if sgn > 0 else -(dw + 0.020)
-        atlas_box_front(m, ax0, 1.445, 0.064, ax1, 1.595, 0.070, '+z',
-                        'elevator_ui', (0.21, 0.04, 0.38, 0.36), body_paint='stainless_brushed', bevel=0.002)
+        chamfer_box(m, (px0 - 0.003, 0.000, 0.028), (px1 + 0.003, 0.125, 0.138), 'anodized_dark', bevel=0.005)
+        # Single sleek ADA tactile Braille floor designation plaque on LEFT inner jamb only
+        # (matches `elevator_mezz.jpg` & avoids duplicate call-button clutter on the right jamb!).
+        if sgn < 0:
+            ax0 = -(dw + 0.106)
+            ax1 = -(dw + 0.026)
+            atlas_box_front(m, ax0, 1.455, 0.064, ax1, 1.585, 0.070, '+z',
+                            'elevator_ui', (0.21, 0.04, 0.38, 0.36), body_paint='stainless_brushed', bevel=0.002)
 
-    # 3) Overhead Continuous Brushed-Stainless Door-Track Fascia Canopy & Header Transom (`y = dh + 0.008 .. dh + 0.195`)
-    # Cleanly conceals the top sliding-door track & rollers from lobby view!
-    chamfer_box(m, (-1.182, dh + 0.006, 0.032), (1.182, dh + 0.195, 0.136), 'stainless_brushed', bevel=0.008)
+    # 3) Overhead Continuous Brushed-Stainless Door-Track Fascia Canopy & Header Transom (`y = dh + 0.006 .. dh + 0.195`)
+    # Cleanly conceals the top sliding-door track & rollers from lobby view while clearing 2.50 m shaft corner pilasters!
+    chamfer_box(m, (-1.172, dh + 0.006, 0.032), (1.172, dh + 0.195, 0.136), 'stainless_brushed', bevel=0.008)
     # Recessed dark shadow channel along bottom of header canopy where sliding door hangers travel
-    box(m, (-1.11, dh + 0.002, 0.068), (1.11, dh + 0.012, 0.112), 'cavity_dark')
+    box(m, (-1.106, dh + 0.002, 0.068), (1.106, dh + 0.012, 0.112), 'cavity_dark')
 
     # 4) Centered Recessed Smoked-Glass Digital Floor Indicator & Hall Lantern (`M ↓`) above doorway!
     chamfer_box(m, (-0.175, dh + 0.028, 0.132), (0.175, dh + 0.176, 0.156), 'stainless_satin', bevel=0.005)
@@ -1309,69 +1389,87 @@ def build_elevator_landing_portal(m):
 def build_elevator_shaft_mechanics(m):
     """1:1 Modular Hoistway Shaft Mechanicals & Glass Spider-Clamp Bay (5.20 m tall bay).
     Pivot: shaft center at floor level (`y = 0`), `+Z` toward doorway, `y in [0.0 .. 5.20 m]`.
-    Precision-fitted to Embarcadero's `3.50 W x 3.39 D m` glazed shaft (`x in [-1.75..+1.75]`,
-    `z in [-1.695..+1.695]`) with car centered at `z = +0.895 m` (`x in [-1.00..+1.00]`,
-    `z in [+0.095..+1.695]`), keeping the panoramic rear observation wall 100% unobstructed!"""
+    Precision-fitted to Embarcadero's compact `2.500 W x 2.000 D m` glazed shaft (`x in [-1.250..+1.250]`,
+    `z in [-1.000..+1.000]`) with car centered at `z_car = +0.200 m` (`x in [-1.000..+1.000]`,
+    `z in [-0.600..+1.000]`, outer rear shell at `-0.622 m`), keeping the entire `x in [-0.756..+0.756]`
+    panoramic rear observation window 100% unobstructed!"""
     bay_h = 5.20
-    z_car = 0.895  # moving cab center offset forward of shaft center
-    # 1) Twin Structural Steel T-Section Car Guide Rails aligned directly onto the cab's guide shoes (`x = +/- 1.155, z = +0.895`)
+    shaft_hx = 1.250  # compact 2.500 m W shaft inner ring half-width (`x = +/- 1.250 m`)
+    shaft_hz = 1.000  # compact 2.000 m D shaft inner ring half-depth (`z = +/- 1.000 m`)
+    z_car = shaft_hz - CAR_D * 0.5  # +0.200 m (exact `Stop::car()` centerline!)
+
+    # 1) Twin Structural Steel T-Section Car Guide Rails aligned directly onto the cab's guide shoes (`x = +/- 1.155, z = +0.200`)
     for sgn in (-1.0, 1.0):
         rx = sgn * 1.155
-        # Rail back flange + machined center T-blade web facing inward toward cab roller guide shoes
+        # Rail back flange (`|x| in [1.163..1.181]`) + machined center T-blade web (`|x| in [1.110..1.165]`)
         chamfer_box(m, (rx + (0.008 if sgn > 0 else -0.026), 0.0, z_car - 0.068),
                     (rx + (0.026 if sgn > 0 else -0.008), bay_h, z_car + 0.068), 'cast_iron', bevel=0.002)
         chamfer_box(m, (rx - 0.045 if sgn > 0 else rx - 0.010, 0.0, z_car - 0.011),
                     (rx + 0.010 if sgn > 0 else rx + 0.045, bay_h, z_car + 0.011), 'stainless_satin', bevel=0.0015)
-        # Heavy bolted steel spreader beams bridging each T-rail cleanly out to the shaft's structural side columns (`x = +/- 1.71 m`)
+        # Compact bolted steel spreader brackets bridging each T-rail cleanly out to the inner side glass
+        # mullion line (`|x| = 1.236 m`, 6 mm clear inside side glass at `+/- 1.242 m`, zero glass clipping!)
+        wall_in = shaft_hx - 0.014  # 1.236 m
+        cleat_in = wall_in - 0.012  # 1.224 m (spreader meets cleat cleanly with zero coplanar faces!)
         for by in (0.45, 2.20, 3.95):
-            bx0 = rx + 0.022 if sgn > 0 else -1.710
-            bx1 = 1.710 if sgn > 0 else rx - 0.022
+            bx0 = rx + 0.022 if sgn > 0 else -(cleat_in + 0.002)
+            bx1 = cleat_in + 0.002 if sgn > 0 else rx - 0.022
             chamfer_box(m, (bx0, by - 0.044, z_car - 0.068), (bx1, by + 0.044, z_car + 0.068), 'gunmetal_steel', bevel=0.004)
+            # Bolted anchor cleat seated cleanly behind the rail bracket
+            cx0 = cleat_in if sgn > 0 else -wall_in
+            cx1 = wall_in if sgn > 0 else -cleat_in
+            chamfer_box(m, (cx0, by - 0.064, z_car - 0.088), (cx1, by + 0.064, z_car + 0.088), 'gunmetal_steel', bevel=0.003)
             for bz in (z_car - 0.048, z_car + 0.048):
-                screw(m, (rx + sgn * 0.028, by, bz), (sgn, 0, 0), r=0.008, h=0.006)
+                screw(m, (rx + sgn * 0.028, by, bz), (sgn, 0, 0), r=0.008, h=0.005)
 
-    # 2) Side-Mounted Counterweight Guide Rails, Stacked Cast-Iron Counterweight & Braided Hoist Ropes
-    # Placed cleanly along the right side wall (`x = +1.46 m, z in [-0.58 .. +0.16 m]`) so the cab's
-    # panoramic rear glass window enjoys a 100% unobstructed view straight into Embarcadero's Muni Atrium!
-    cw_x = 1.46
-    for cz in (-0.54, 0.14):
-        chamfer_box(m, (cw_x - 0.026, 0.0, cz - 0.024), (cw_x + 0.026, bay_h, cz + 0.024), 'cast_iron', bevel=0.002)
+    # 2) Rear-Right Corner Counterweight Guide Rails, Stacked Cast-Iron Counterweight & Braided Hoist Ropes
+    # Placed cleanly inside `x in [+0.787..+1.183]`, `z in [-0.900..-0.790]`:
+    #   - 31 mm completely OUTSIDE cab's `[-0.756..+0.756]` panoramic rear glass window (100% clear view!)
+    #   - 168 mm behind moving cab rear shell (`z = -0.622 m`)
+    #   - 92 mm clear inside rear glass (`z = -0.992 m`) & 5 mm clear of rear-right corner pilaster (`x = +1.188 m`)!
+    cw_z = -0.845
+    cw_xl, cw_xr = 0.805, 1.165
+    rear_in = -shaft_hz + 0.014  # -0.986 m (6 mm clear inside rear glass at `-0.992 m`)
+    for cx in (cw_xl, cw_xr):
+        chamfer_box(m, (cx - 0.018, 0.0, cw_z - 0.022), (cx + 0.018, bay_h, cw_z + 0.022), 'cast_iron', bevel=0.002)
         for by in (0.45, 2.20, 3.95):
-            chamfer_box(m, (cw_x + 0.024, by - 0.036, cz - 0.042), (1.710, by + 0.036, cz + 0.042), 'gunmetal_steel', bevel=0.003)
-    # Counterweight structural steel frame (`y in [1.45 .. 3.45 m]`) with 12 stacked cast-iron filler weights!
-    chamfer_box(m, (cw_x - 0.052, 1.45, -0.52), (cw_x + 0.052, 3.45, -0.47), 'gunmetal_steel', bevel=0.004)
-    chamfer_box(m, (cw_x - 0.052, 1.45,  0.07), (cw_x + 0.052, 3.45,  0.12), 'gunmetal_steel', bevel=0.004)
-    chamfer_box(m, (cw_x - 0.058, 1.45, -0.52), (cw_x + 0.058, 1.54,  0.12), 'gunmetal_steel', bevel=0.005)
-    chamfer_box(m, (cw_x - 0.058, 3.36, -0.52), (cw_x + 0.058, 3.45,  0.12), 'gunmetal_steel', bevel=0.005)
+            chamfer_box(m, (cx - 0.018, by - 0.036, rear_in), (cx + 0.018, by + 0.036, cw_z - 0.020), 'gunmetal_steel', bevel=0.003)
+            screw(m, (cx, by, cw_z + 0.022), (0, 0, 1), r=0.006, h=0.004)
+    # Counterweight structural steel frame (`y in [1.45 .. 3.45 m]`, `x in [0.818..1.152]`, `z in [-0.900..-0.790]`)
+    chamfer_box(m, (cw_xl + 0.013, 1.45, cw_z - 0.055), (cw_xl + 0.045, 3.45, cw_z + 0.055), 'gunmetal_steel', bevel=0.004)
+    chamfer_box(m, (cw_xr - 0.045, 1.45, cw_z - 0.055), (cw_xr - 0.013, 3.45, cw_z + 0.055), 'gunmetal_steel', bevel=0.004)
+    chamfer_box(m, (cw_xl + 0.013, 1.45, cw_z - 0.058), (cw_xr - 0.013, 1.54, cw_z + 0.058), 'gunmetal_steel', bevel=0.005)
+    chamfer_box(m, (cw_xl + 0.013, 3.36, cw_z - 0.058), (cw_xr - 0.013, 3.45, cw_z + 0.058), 'gunmetal_steel', bevel=0.005)
+    # 12 stacked cast-iron filler weights inside the frame
     for wi in range(12):
         wy0 = 1.57 + wi * 0.145
-        chamfer_box(m, (cw_x - 0.044, wy0, -0.46), (cw_x + 0.044, wy0 + 0.130, 0.06), 'cast_iron', bevel=0.004)
-    # 4 continuous braided steel hoist wire ropes running full height along side counterweight + car hitch cables
-    for rz in (-0.32, -0.24, -0.16, -0.08):
-        tube(m, (cw_x, 3.45, rz), (cw_x, bay_h, rz), 0.0085, sides=8, paint='wire_rope')
-        tube(m, (cw_x - 0.025, 0.0, rz), (cw_x - 0.025, 1.45, rz), 0.007, sides=8, paint='wire_rope')
+        chamfer_box(m, (cw_xl + 0.043, wy0, cw_z - 0.047), (cw_xr - 0.043, wy0 + 0.130, cw_z + 0.047), 'cast_iron', bevel=0.004)
+    # 4 continuous braided steel hoist wire ropes running full height along counterweight
+    for rx_r in (0.895, 0.955, 1.015, 1.075):
+        tube(m, (rx_r, 3.45, cw_z), (rx_r, bay_h, cw_z), 0.0080, sides=8, paint='wire_rope')
+        tube(m, (rx_r, 0.0, cw_z - 0.022), (rx_r, 1.45, cw_z - 0.022), 0.0065, sides=8, paint='wire_rope')
 
     # 3) Heavy Brushed-Stainless X-Shaped 4-Point Architectural Glass Spider Clamps & Routels!
-    # Mounted FLUSH onto the actual 3 glazed shaft walls (`x = +/- 1.72 m`, rear `z = -1.665 m`) at transom joints!
+    # Mounted FLUSH onto the compact 3 glazed shaft walls (`x = +/- 1.242 m`, rear `z = -0.992 m`)
+    # strictly clear of T-rails (`z = +0.200`), corner pilasters (`|x| >= 1.188`, `|z| >= 0.938`), and counterweight!
     def spider_clamp(center, outward):
         ox, oy, oz = outward
-        lathe(m, [(0.044, -0.018), (0.044, 0.018), (0.036, 0.024)], 16, 'stainless_brushed', at=center, axis=outward)
+        lathe(m, [(0.040, -0.016), (0.040, 0.016), (0.032, 0.022)], 16, 'stainless_brushed', at=center, axis=outward)
         u_ax = Vector((0, 0, 1)) if abs(ox) > 0.5 else Vector((1, 0, 0))
         v_ax = Vector((0, 1, 0))
         n_ax = Vector(outward)
         for su in (-1.0, 1.0):
             for sv in (-1.0, 1.0):
-                tip = Vector(center) + u_ax * (su * 0.135) + v_ax * (sv * 0.125) + n_ax * 0.012
-                tube(m, Vector(center) + n_ax * 0.004, tip, 0.015, sides=8, paint='stainless_brushed')
-                lathe(m, [(0.028, -0.014), (0.028, 0.014)], 14, 'chrome_machined', at=tip, axis=outward)
-                screw(m, tip + n_ax * 0.014, outward, r=0.009, h=0.004)
+                tip = Vector(center) + u_ax * (su * 0.120) + v_ax * (sv * 0.115) + n_ax * 0.010
+                tube(m, Vector(center) + n_ax * 0.004, tip, 0.013, sides=8, paint='stainless_brushed')
+                lathe(m, [(0.025, -0.012), (0.025, 0.012)], 14, 'chrome_machined', at=tip, axis=outward)
+                screw(m, tip + n_ax * 0.012, outward, r=0.008, h=0.0035)
 
     for sy in (1.25, 3.65):
         for sgn in (-1.0, 1.0):
-            for sz in (-0.82, 0.82):
-                spider_clamp((sgn * 1.715, sy, sz), (sgn, 0, 0))
-        for sx in (-0.86, 0.86):
-            spider_clamp((sx, sy, -1.665), (0, 0, -1))
+            for sz in (-0.48, 0.48):
+                spider_clamp((sgn * 1.242, sy, sz), (sgn, 0, 0))
+        for sx in (-0.62, 0.62):
+            spider_clamp((sx, sy, -0.992), (0, 0, -1))
 
 
 # ============================================================================ 7. NEXT-GEN BART FAREGATE CONSOLE HERO
@@ -1796,6 +1894,7 @@ HERO_SPECS = {
         'atlas': ATLAS_PX,
         'ao': 0.22,
         'cam': ((0.85, 1.15, 2.35), (0.0, 1.06, 0.0)),
+        'cam_macro': ((0.32, 1.62, 0.92), (0.0, 1.56, 0.02)),
     },
     'elevator_door_right_hero': {
         'build': lambda m: build_elevator_door_leaf(m, 1.0),
@@ -1813,6 +1912,7 @@ HERO_SPECS = {
         'ao': 0.32,
         'lens': 28.0,
         'cam': ((1.05, 1.28, 3.10), (0.0, 1.16, 0.05)),
+        'cam_macro': ((-0.58, 1.56, 1.18), (-0.60, 1.52, 0.06)),
     },
     'elevator_shaft_mechanics_hero': {
         'build': build_elevator_shaft_mechanics,
@@ -1821,7 +1921,8 @@ HERO_SPECS = {
         'atlas': ATLAS_PX,
         'ao': 0.40,
         'lens': 28.0,
-        'cam': ((2.80, 2.65, -3.20), (0.0, 2.35, -0.35)),
+        'cam': ((2.35, 2.55, -2.75), (0.0, 2.30, -0.15)),
+        'cam_macro': ((1.85, 2.25, -1.65), (0.98, 2.20, -0.65)),
     },
     'faregate_console_hero': {
         'build': build_faregate_console,
@@ -2140,6 +2241,22 @@ def synthesize_body_pbr(paints, pid, P_pos, Nn, ao, edge, mask, res, cc0_sets):
     convex = np.sqrt(np.clip(edge * 4.5, 0.0, 1.0))
     dust = lin('#484642')
 
+    # Measure exact local world-space step per 512px cooked GPU texel (`Uv0HeroLibrary` cooks
+    # 1024px -> 512px HIGH_RES) so high-frequency brush streaks stay strictly below UV Nyquist!
+    P2 = P_pos.reshape(res, res, 3)
+    m2 = mask.reshape(res, res)
+    pid2 = pid.reshape(res, res)
+    dpx_m = np.linalg.norm(P2[:, 1:, :] - P2[:, :-1, :], axis=2)
+    dpy_m = np.linalg.norm(P2[1:, :, :] - P2[:-1, :, :], axis=2)
+    same_x = m2[:, :-1] & m2[:, 1:] & (pid2[:, :-1] == pid2[:, 1:]) & (dpx_m < 0.08)
+    same_y = m2[:-1, :] & m2[1:, :] & (pid2[:-1, :] == pid2[1:, :]) & (dpy_m < 0.08)
+    step2 = np.full((res, res), 0.005, dtype=np.float64)
+    step2[:, :-1] = np.where(same_x, np.maximum(step2[:, :-1], dpx_m), step2[:, :-1])
+    step2[:, 1:]  = np.where(same_x, np.maximum(step2[:, 1:],  dpx_m), step2[:, 1:])
+    step2[:-1, :] = np.where(same_y, np.maximum(step2[:-1, :], dpy_m), step2[:-1, :])
+    step2[1:, :]  = np.where(same_y, np.maximum(step2[1:, :],  dpy_m), step2[1:, :])
+    cooked_step = (step2 * (res / 512.0)).reshape(N)
+
     for i, pname in enumerate(paints):
         s = (pid == i)
         if not np.any(s):
@@ -2152,25 +2269,28 @@ def synthesize_body_pbr(paints, pid, P_pos, Nn, ao, edge, mask, res, cc0_sets):
         mt = np.full(int(s.sum()), float(p['m']), dtype=np.float64)
         h = np.zeros(int(s.sum()), dtype=np.float64)
 
-        # Genuine 4K CC0 PBR triplanar micro-grain (subtle silk on architectural stainless, richer on iron/paint)
+        # Genuine 4K CC0 PBR triplanar micro-grain (bilinearly filtered, zero nearest-neighbor stepping!)
         cc0_key = p.get('cc0')
         if cc0_key and cc0_key in cc0_sets:
             ld, rd, bd = sample_cc0_triplanar(cc0_sets[cc0_key], Ps, Ns, p.get('tile', 0.50))
             is_silk = bool(p.get('brush'))
-            c *= np.clip(1.0 + ld * (0.14 if is_silk else 0.26), 0.78, 1.24)[:, None]
-            r = np.clip(r + rd * (0.12 if is_silk else 0.22), 0.08, 0.96)
-            h += bd * (0.09 if is_silk else 0.24)
+            c *= np.clip(1.0 + ld * (0.12 if is_silk else 0.26), 0.80, 1.24)[:, None]
+            r = np.clip(r + rd * (0.09 if is_silk else 0.22), 0.08, 0.96)
+            h += bd * (0.05 if is_silk else 0.24)
 
-        # Fine directional No. 4 brushed stainless hairline streaks (crisp silky grain, zero wavy foil!)
+        # Silky horizontal No. 4 satin stainless brush streaks filtered cleanly below 512px UV Nyquist
+        # (replaces old vertical Nyquist-aliased `u_b * 420` streaks that caused blocky vertical striping!).
         if p.get('brush'):
             u_b = np.where(np.abs(Ns[:, 0]) > 0.6, Ps[:, 2], Ps[:, 0])
             v_b = np.where(np.abs(Ns[:, 1]) > 0.6, Ps[:, 2], Ps[:, 1])
-            b1 = _vnoise(u_b * 420.0, v_b * 18.0, Ps[:, 2] * 6.0) - 0.5
-            b2 = _vnoise(u_b * 135.0 + 7.2, v_b * 6.0, Ps[:, 0] * 4.0) - 0.5
-            g = (0.72 * b1 + 0.28 * b2) * p['brush']
-            c *= np.clip(1.0 + g * 0.10, 0.88, 1.12)[:, None]
-            r = np.clip(r + g * 0.09, 0.14, 0.60)
-            h += g * 0.085
+            nyq_fine = np.clip(1.0 - ss(0.008, 0.018, cooked_step[s]), 0.0, 1.0)
+            b_broad = _vnoise(u_b * 3.5 + 1.3, v_b * 18.0, Ps[:, 2] * 2.5 + Ps[:, 0] * 2.5) - 0.5
+            b_fine = _vnoise(u_b * 7.5 + 5.7, v_b * 42.0, Ps[:, 2] * 3.0 + Ps[:, 0] * 3.0) - 0.5
+            g = (0.58 * b_broad + 0.42 * b_fine * nyq_fine) * p['brush']
+            c *= np.clip(1.0 + g * 0.06, 0.93, 1.07)[:, None]
+            r_lo = 0.12 if pname == 'chrome_machined' else 0.27
+            r = np.clip(r + g * 0.055, r_lo, 0.44)
+            h += g * 0.040
 
         # Subtle painted steel mottling
         if p.get('mottle'):
@@ -2232,17 +2352,33 @@ def synthesize_body_pbr(paints, pid, P_pos, Nn, ao, edge, mask, res, cc0_sets):
         height[s] = h
 
     # OpenGL (+Y) tangent-space normal map from 2D height field strictly inside UV islands
+    # Uses smooth central differences + per-paint `nrm_gain` (`0.35` on smooth brushed steel vs
+    # `2.5` on deeply textured Pirelli studs / sill ribs / cast iron) for razor-smooth satin stainless!
     h2 = height.reshape(res, res)
-    m2 = mask.reshape(res, res)
-    pid2 = pid.reshape(res, res)
-    dx = np.zeros_like(h2)
-    dy = np.zeros_like(h2)
-    same_x = m2[:, :-1] & m2[:, 1:] & (pid2[:, :-1] == pid2[:, 1:])
-    same_y = m2[:-1, :] & m2[1:, :] & (pid2[:-1, :] == pid2[1:, :])
-    dx[:, :-1] = np.where(same_x, h2[:, 1:] - h2[:, :-1], 0.0)
-    dy[:-1, :] = np.where(same_y, h2[1:, :] - h2[:-1, :], 0.0)
-    nx = -dx * 2.5
-    ny = -dy * 2.5
+    gain_lut = np.array([float(PAINTS[pname].get('nrm_gain', 2.5)) for pname in paints], dtype=np.float64)
+    gain2 = np.where((pid2 >= 0) & (pid2 < len(paints)), gain_lut[np.clip(pid2, 0, max(len(paints) - 1, 0))], 2.5)
+    dx_f = np.zeros_like(h2)
+    dx_b = np.zeros_like(h2)
+    dx_f[:, :-1] = np.where(same_x, h2[:, 1:] - h2[:, :-1], 0.0)
+    dx_b[:, 1:]  = np.where(same_x, h2[:, 1:] - h2[:, :-1], 0.0)
+    has_xf = np.zeros_like(m2)
+    has_xb = np.zeros_like(m2)
+    has_xf[:, :-1] = same_x
+    has_xb[:, 1:]  = same_x
+    dx = np.where(has_xf & has_xb, 0.5 * (dx_f + dx_b), np.where(has_xf, dx_f, dx_b))
+
+    dy_f = np.zeros_like(h2)
+    dy_b = np.zeros_like(h2)
+    dy_f[:-1, :] = np.where(same_y, h2[1:, :] - h2[:-1, :], 0.0)
+    dy_b[1:, :]  = np.where(same_y, h2[1:, :] - h2[:-1, :], 0.0)
+    has_yf = np.zeros_like(m2)
+    has_yb = np.zeros_like(m2)
+    has_yf[:-1, :] = same_y
+    has_yb[1:, :]  = same_y
+    dy = np.where(has_yf & has_yb, 0.5 * (dy_f + dy_b), np.where(has_yf, dy_f, dy_b))
+
+    nx = -dx * gain2
+    ny = -dy * gain2
     nz = np.ones_like(h2)
     inv_l = 1.0 / np.sqrt(nx * nx + ny * ny + nz * nz)
     nrm8 = np.stack([
