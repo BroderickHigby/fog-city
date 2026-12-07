@@ -269,6 +269,10 @@ pub struct Decks {
     pub parts: Vec<DeckPart>,
     pub cuts: Vec<PrismCut>,
     pub lifts: Vec<LiftDef>,
+    /// Parallel to `lifts`: `true` for station elevators with shaft landing doors (`eo-landmarks`
+    /// `Lift::landing_doors`), which use interactive free-walk controls (`lift::ShaftState`);
+    /// `false` (or omitted/empty) for tower lifts that use the automated `LiftRide` path.
+    pub lift_landing_doors: Vec<bool>,
     /// Where the terrain and the street surface are opened (a station's
     /// stairwells): their cells and triangles are left out of the tiles.
     pub openings: Vec<DeckOpening>,
@@ -283,6 +287,11 @@ impl Decks {
     /// The velocity of the belt a body at `feet` stands on (zero off every belt).
     pub fn belt_velocity(&self, feet: DVec3) -> DVec3 {
         self.conveyors.iter().find_map(|c| c.velocity_at(feet.to_array())).map_or(DVec3::ZERO, DVec3::from_array)
+    }
+
+    /// True when lift `i` has shaft landing doors (interactive free-walk station elevator).
+    pub fn lift_has_landing_doors(&self, i: usize) -> bool {
+        self.lift_landing_doors.get(i).copied().unwrap_or(false)
     }
 }
 
@@ -314,6 +323,14 @@ impl Decks {
 pub struct InstalledDecks {
     layout: Decks,
     colliders: Vec<Collider>,
+    shafts: Vec<crate::lift::ShaftDef>,
+}
+
+impl InstalledDecks {
+    /// Precomputed interactive station elevator shafts (`landing_doors == true`).
+    pub fn shafts(&self) -> &[crate::lift::ShaftDef] {
+        &self.shafts
+    }
 }
 
 impl std::ops::Deref for InstalledDecks {
@@ -367,7 +384,8 @@ impl BuildingSet {
 
     /// The same buildings with landmark decks (their lifts, the prisms they open).
     pub fn with_decks(mut self, decks: Decks) -> Self {
-        self.decks = Arc::new(InstalledDecks { colliders: deck_colliders(&decks), layout: decks });
+        let shafts = crate::lift::ShaftDef::from_lifts(&decks.lifts, &decks.lift_landing_doors);
+        self.decks = Arc::new(InstalledDecks { colliders: deck_colliders(&decks), shafts, layout: decks });
         self
     }
 

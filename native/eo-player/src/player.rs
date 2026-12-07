@@ -53,6 +53,9 @@ pub struct StepInput {
     pub look_behind: bool,
     /// A tap of the interact action: ride a landmark lift from its stop (lift.rs).
     pub interact: bool,
+    /// Direct floor selection tap inside an interactive elevator cab (`0` = none, `1..=3` = floor 1..3).
+    #[serde(default)]
+    pub lift_floor: u8,
 }
 
 impl StepInput {
@@ -75,6 +78,7 @@ impl StepInput {
             handbrake: f.held(Action::Handbrake),
             look_behind: f.held(Action::LookBehind),
             interact: f.tapped(Action::Interact),
+            lift_floor: 0,
         }
     }
 }
@@ -98,8 +102,12 @@ pub struct PlayerState {
     pub driving: Option<u32>,
     pub ticks: u64,
     pub vehicles: Vec<crate::vehicle::VehicleState>,
-    /// A landmark lift ride in progress.
+    /// A landmark lift ride in progress (`landing_doors == false`).
     pub lift: Option<crate::lift::LiftRide>,
+    /// Interactive station elevator shaft states (`landing_doors == true`).
+    pub lift_shafts: Vec<crate::lift::ShaftState>,
+    /// Interactive shaft index whose cab/threshold currently supports the player (`None` when outside).
+    pub active_lift_shaft: Option<u8>,
     /// The swimmer (swim.rs; default unless a `--swim-*` switch is on).
     pub swim: crate::swim::SwimState,
 }
@@ -209,8 +217,12 @@ pub struct Player {
     pub spawn_config: VehicleConfig,
     pub mode: Mode,
     pub ticks: u64,
-    /// A landmark lift ride in progress (lift.rs).
+    /// A landmark lift ride in progress (`landing_doors == false`, lift.rs).
     pub lift: Option<crate::lift::LiftRide>,
+    /// Interactive station elevator shaft states (`landing_doors == true`), aligned with `world.buildings.decks.shafts()`.
+    pub lift_shafts: Vec<crate::lift::ShaftState>,
+    /// Interactive shaft index whose cab/threshold currently supports the player (`None` when outside).
+    pub active_lift_shaft: Option<u8>,
     /// Active weather physics conditions (default dry & calm).
     pub weather: crate::weather::WeatherPhysics,
     /// The swimming switches (`--swim-*`; all off: the swim as before) and
@@ -255,6 +267,8 @@ impl Player {
             mode: Mode::OnFoot,
             ticks: 0,
             lift: None,
+            lift_shafts: Vec::new(),
+            active_lift_shaft: None,
             weather: crate::weather::WeatherPhysics::default(),
             swim_options: Default::default(),
             swim_water: None,
@@ -369,6 +383,7 @@ impl Player {
             self.fixed_step(world, &i);
             if !self.is_swimming(world) { i.jump = false; }
             i.interact = false;
+            i.lift_floor = 0;
             n += 1;
         }
         n
@@ -433,19 +448,24 @@ impl Player {
         for (i, bike) in self.bicycles.iter().enumerate() {
             if self.mode != Mode::Cycling(i) { bike.stream_parked(world); }
         }
-        // A lift: interact at a stop calls the car; the ride carries the body in, up or down and out (lift.rs).
-        // Interact again before the body is in chooses another lift serving the stop.
-        if input.interact && self.mode == Mode::OnFoot {
-            let lifts = &world.buildings.decks.lifts;
+        // Interactive free-walk station elevators (`landing_doors == true`): zero forced boarding,
+        // zero locked controls! Pressing E outside calls the cab & opens doors while keeping normal
+        // WASD; inside the cab, 1/2/3 or E selects a destination floor while keeping full WASD.
+        self.ensure_lift_shafts(world);
+        let handled_interactive_lift = self.step_interactive_lifts(world, input);
+        // Legacy tower lifts (`landing_doors == false`, e.g. Coit / Salesforce / Transamerica):
+        // interact at a stop starts the automated LiftRide between bottom and top.
+        if !handled_interactive_lift && input.interact && self.mode == Mode::OnFoot {
+            let decks = &world.buildings.decks;
             match self.lift {
                 None => {
-                    if let Some((i, up)) = crate::lift::stop_near(lifts, self.character.feet()) {
+                    if let Some((i, up)) = Self::tower_stop_near(decks, self.character.feet()) {
                         self.lift = Some(crate::lift::LiftRide { lift: i as u32, up, step: 0 });
                         self.momentum.reset();
                     }
                 }
                 Some(r) => {
-                    if let Some(other) = crate::lift::retarget(lifts, r) {
+                    if let Some(other) = crate::lift::retarget(&decks.lifts, r) {
                         self.lift = Some(other);
                     }
                 }
@@ -616,19 +636,98 @@ impl Player {
         let before = self.character.feet();
         let (wx_speed_scale, wx_push_x, wx_push_z) = self.weather.on_foot_modifiers(before.x, before.z, lx, lz);
         let eff_speed = target_speed * wx_speed_scale;
-        let (dx, dz) = self.momentum.step(lx * eff_speed + wx_push_x, lz * eff_speed + wx_push_z, dt, input.aim || crouched, before.x, before.z);
+        let (mut dx, mut dz) = self.momentum.step(lx * eff_speed + wx_push_x, lz * eff_speed + wx_push_z, dt, input.aim || crouched, before.x, before.z);
         if input.jump && !crouched {
             self.character.jump(speed::JUMP_MPS);
+        }
+        // Interactive station elevator free-walk: either walking inside/across an active cab floor,
+        // or approaching from outside with closed-door safety barriers and open-doorway entry.
+        if let Some(shaft_idx) = self.active_lift_shaft {
+            return self.walk_in_lift_cab(world, shaft_idx as usize, before, lx, lz, m, dx, dz, input.aim, dt);
+        }
+        let shafts = world.buildings.decks.shafts();
+        if !shafts.is_empty() && self.lift_shafts.len() == shafts.len() {
+            // Check open-doorway entry (with subtle doorway-jamb funnel when actively walking inward).
+            for (i, def) in shafts.iter().enumerate() {
+                let st = self.lift_shafts[i];
+                if !def.is_doorway_passable(&st, st.stop as usize) {
+                    continue;
+                }
+                let car = st.car_state(def);
+                let lb = crate::lift::to_cab_local(car.centre, car.yaw, before);
+                if lb.y < -0.45 || lb.y > crate::lift::CAR_DOOR_H_M + 0.2 {
+                    continue;
+                }
+                let (_, dlz) = crate::lift::delta_to_cab_local(car.yaw, dx, dz);
+                let door_pass = crate::lift::door_pass_half_width();
+                if lb.z >= crate::lift::cab_z_sill()
+                    && lb.z <= crate::lift::cab_z_outside_closed() + 0.35
+                    && dlz < -1e-4
+                    && lb.x.abs() > door_pass
+                    && lb.x.abs() <= crate::lift::CAR_DOOR_M * 0.5 + 0.06
+                {
+                    let nudge = (-dlz * 0.85).min(lb.x.abs() - door_pass);
+                    let (ndx, ndz) = crate::lift::delta_from_cab_local(car.yaw, -lb.x.signum() * nudge, 0.0);
+                    dx += ndx;
+                    dz += ndz;
+                }
+                let (dlx2, dlz2) = crate::lift::delta_to_cab_local(car.yaw, dx, dz);
+                let next_lx = lb.x + dlx2;
+                let next_lz = lb.z + dlz2;
+                if lb.z >= crate::lift::cab_z_sill() - 0.1
+                    && next_lz <= crate::lift::cab_threshold_enter_z()
+                    && next_lx.abs() <= door_pass + 0.08
+                {
+                    self.active_lift_shaft = Some(i as u8);
+                    return self.walk_in_lift_cab(world, i, before, lx, lz, m, dx, dz, input.aim, dt);
+                }
+            }
+            // Enforce closed-door safety barrier BEFORE Rapier sweeps so the player can never clip
+            // through closed doors or step into an empty shaft.
+            let target = DVec3::new(before.x + dx, before.y, before.z + dz);
+            let mut clamped = target;
+            for (i, def) in shafts.iter().enumerate() {
+                clamped = def.clamp_outside_closed_doors(&self.lift_shafts[i], clamped);
+            }
+            dx = clamped.x - before.x;
+            dz = clamped.z - before.z;
         }
         // a running escalator under a grounded body carries it along its belt, up or down the incline with it;
         // the walker's own stride on it is what is left
         let belt = if self.character.grounded { self.character.ride(world, world.buildings.decks.belt_velocity(before) * dt) } else { DVec3::ZERO };
         let (result, floor) = self.character.step_before_physics(world, dx, dz, true);
+        if !shafts.is_empty() && self.lift_shafts.len() == shafts.len() {
+            let cur = self.character.feet();
+            let mut safe = cur;
+            for (i, def) in shafts.iter().enumerate() {
+                safe = def.clamp_outside_closed_doors(&self.lift_shafts[i], safe);
+            }
+            if (safe - cur).length_squared() > 1e-10 {
+                self.character.position.x += safe.x - cur.x;
+                self.character.position.z += safe.z - cur.z;
+            }
+        }
         let after = self.character.feet();
         let relative = after - before - result.support_motion - belt;
+        self.finish_walk_locomotion(relative, after, lx, lz, m, dx, dz, belt.length_squared() > 1e-8, input.aim, dt);
+        floor
+    }
+
+    fn finish_walk_locomotion(
+        &mut self,
+        relative: DVec3,
+        after: DVec3,
+        lx: f64,
+        lz: f64,
+        m: f64,
+        dx: f64,
+        dz: f64,
+        on_belt: bool,
+        aim: bool,
+        dt: f64,
+    ) {
         self.momentum.settle(relative.x, relative.z, dt, after.x, after.z);
         let moved = relative.x.hypot(relative.z);
-        let on_belt = belt.length_squared() > 1e-8;
         let has_move_input = m > 1e-4;
         let has_cmd = dx.hypot(dz) > 1e-5;
         self.ground_speed = if !has_cmd && moved <= 0.08 * dt { 0.0 } else { moved / dt };
@@ -642,19 +741,240 @@ impl Player {
         let travel = self.momentum.plant_yaw.or(travel);
         // When standing still on a running escalator without WASD, smoothly face the player's
         // look direction (`self.yaw`) so tiny balustrade/slope residuals never spin the body away.
-        // Everywhere else (platforms, stairs, lobbies), facing stays strictly locked to movement
-        // input and never snaps from passive collision/depenetration residuals.
-        let (target_travel, max_rate) = if on_belt && travel.is_none() && !input.aim {
+        // Everywhere else (platforms, stairs, lobbies, lift cabs), facing stays strictly locked
+        // to movement input and never snaps from passive collision/depenetration residuals.
+        let (target_travel, max_rate) = if on_belt && travel.is_none() && !aim {
             (Some(self.yaw), speed::STANDING_TURN_RATE_RAD_PER_S)
-        } else if travel.is_none() && !input.aim {
+        } else if travel.is_none() && !aim {
             (None, speed::STANDING_TURN_RATE_RAD_PER_S)
-        } else if self.momentum.plant_yaw.is_some() && !input.aim {
+        } else if self.momentum.plant_yaw.is_some() && !aim {
             (travel, momentum::c::PLANT_TURN_RAD_PER_S)
         } else {
             (travel, f64::INFINITY)
         };
-        self.facing_yaw = momentum::facing_yaw(self.facing_yaw, self.yaw, target_travel, input.aim, dt, max_rate);
-        floor
+        self.facing_yaw = momentum::facing_yaw(self.facing_yaw, self.yaw, target_travel, aim, dt, max_rate);
+    }
+
+    /// Free WASD walking inside an interactive elevator cab (or across its open doorway sill):
+    /// full walking, sprinting, crouching, jumping, and 360° camera look bounded cleanly by the
+    /// 3 cab walls (and closed front doors while moving) with zero forced motion or ejection.
+    #[allow(clippy::too_many_arguments)]
+    fn walk_in_lift_cab(
+        &mut self,
+        world: &CollisionWorld,
+        shaft_idx: usize,
+        before: DVec3,
+        lx: f64,
+        lz: f64,
+        m: f64,
+        dx: f64,
+        dz: f64,
+        aim: bool,
+        dt: f64,
+    ) -> Option<crate::character::FloorStep> {
+        let Some(def) = world.buildings.decks.shafts().get(shaft_idx) else {
+            self.active_lift_shaft = None;
+            return None;
+        };
+        let st = self.shaft_state_for(world.buildings.decks.shafts(), shaft_idx);
+        let car = st.car_state(def);
+        let doorway_open = def.is_doorway_passable(&st, st.stop as usize);
+
+        let local_before = crate::lift::to_cab_local(car.centre, car.yaw, before);
+        let (dlx, dlz) = crate::lift::delta_to_cab_local(car.yaw, dx, dz);
+        let x_lim = crate::lift::cab_half_width();
+        let z_back = crate::lift::cab_z_back();
+        let z_front_shut = crate::lift::cab_z_front_closed();
+        let door_pass = crate::lift::door_pass_half_width();
+
+        let mut nx = (local_before.x + dlx).clamp(-x_lim, x_lim);
+        let mut nz = (local_before.z + dlz).max(z_back);
+
+        if doorway_open {
+            if local_before.z <= z_front_shut + 0.02 {
+                // Inside cab walking toward the open front doorway: slide gently past the jamb bevel
+                // if brushing the open doorway edge while actively pushing forward (`dlz > 0`).
+                if nx.abs() > door_pass && nz > z_front_shut {
+                    if dlz > 1e-4 && nx.abs() <= crate::lift::CAR_DOOR_M * 0.5 + 0.06 {
+                        let nudge = (dlz * 0.85).min(nx.abs() - door_pass);
+                        nx -= nx.signum() * nudge;
+                    }
+                    if nx.abs() > door_pass + 1e-4 {
+                        nz = z_front_shut;
+                    }
+                }
+            } else {
+                // Straddling the open doorway passage: stay inside the 1.10 m doorway aperture.
+                nx = nx.clamp(-door_pass, door_pass);
+            }
+        } else {
+            // Doors closed, moving, or closing to depart: smoothly bring front bound in from the
+            // interior lip to `z_front_shut` as `car.doors` shuts, never snapping a rider inside.
+            let door_frac = (car.doors / crate::lift::DOOR_PASS_MIN).clamp(0.0, 1.0);
+            let z_front_now = z_front_shut + (crate::lift::cab_interior_z() - z_front_shut) * door_frac;
+            nz = nz.min(z_front_now);
+        }
+
+        // Vertical gravity & jump relative to the moving cab floor (`car.centre.y`), capped below cab ceiling.
+        let cab_floor_y = car.centre.y;
+        let max_feet_y = car.centre.y
+            + (crate::lift::CAR_HEIGHT_M - 2.0 * self.character.half_extent_y() - tuning::capsule::CONTROLLER_OFFSET_M - 0.04)
+                .max(0.05);
+        self.character.vertical_velocity -= tuning::GRAVITY_MPS2 * dt;
+        let mut ny = before.y + self.character.vertical_velocity * dt;
+        if ny <= cab_floor_y {
+            ny = cab_floor_y;
+            self.character.vertical_velocity = 0.0;
+            self.character.grounded = true;
+        } else {
+            if ny > max_feet_y {
+                ny = max_feet_y;
+                self.character.vertical_velocity = self.character.vertical_velocity.min(0.0);
+            }
+            self.character.grounded = false;
+        }
+
+        let after = crate::lift::from_cab_local(car.centre, car.yaw, DVec3::new(nx, ny - car.centre.y, nz));
+        self.character.position = DVec3::new(
+            after.x,
+            after.y + self.character.half_extent_y() + tuning::capsule::CONTROLLER_OFFSET_M,
+            after.z,
+        );
+        // Vertical carry is applied directly via `cab_dy`, so keep `support_velocity` zero to avoid double-counting jumps.
+        self.character.support_velocity = DVec3::ZERO;
+
+        if doorway_open && nz > crate::lift::cab_threshold_exit_z() {
+            self.active_lift_shaft = None;
+        }
+
+        let relative = after - before;
+        self.finish_walk_locomotion(relative, after, lx, lz, m, dx, dz, false, aim, dt);
+        None
+    }
+
+    fn ensure_lift_shafts(&mut self, world: &CollisionWorld) {
+        let defs = world.buildings.decks.shafts();
+        if self.lift_shafts.len() != defs.len() {
+            self.lift_shafts = defs.iter().map(crate::lift::ShaftState::at_initial).collect();
+            self.active_lift_shaft = None;
+        }
+    }
+
+    fn shaft_state_for(&self, defs: &[crate::lift::ShaftDef], i: usize) -> crate::lift::ShaftState {
+        self.lift_shafts.get(i).copied().unwrap_or_else(|| crate::lift::ShaftState::at_initial(&defs[i]))
+    }
+
+    /// Nearest tower lift (`landing_doors == false`) stop in reach of `feet`.
+    fn tower_stop_near(decks: &crate::world::Decks, feet: DVec3) -> Option<(usize, bool)> {
+        let mut best: Option<(usize, bool, f64)> = None;
+        for (i, l) in decks.lifts.iter().enumerate() {
+            if decks.lift_has_landing_doors(i) {
+                continue;
+            }
+            for (stop, up) in [(l.bottom, true), (l.top, false)] {
+                let d = (feet.x - stop.x).hypot(feet.z - stop.z);
+                if d <= crate::lift::REACH_M && (feet.y - stop.y).abs() <= crate::lift::RISE_M && best.is_none_or(|b| d < b.2) {
+                    best = Some((i, up, d));
+                }
+            }
+        }
+        best.map(|b| (b.0, b.1))
+    }
+
+    /// Nearest interactive station shaft landing within call reach of `feet`.
+    fn nearest_shaft_stop(defs: &[crate::lift::ShaftDef], feet: DVec3) -> Option<(usize, usize)> {
+        let mut best: Option<(usize, usize, f64)> = None;
+        for (i, def) in defs.iter().enumerate() {
+            if let Some(stop_idx) = def.stop_near(feet) {
+                let st = &def.stops[stop_idx];
+                let d = (feet.x - st.feet.x).hypot(feet.z - st.feet.z);
+                if best.is_none_or(|b| d < b.2) {
+                    best = Some((i, stop_idx, d));
+                }
+            }
+        }
+        best.map(|b| (b.0, b.1))
+    }
+
+    /// Step all interactive station elevator shafts (1 fixed tick at 60 Hz): dispatch outside calls
+    /// (`E`) and inside floor selection (`1..=3` or `E`), advance doors & vertical travel, and carry
+    /// the player's vertical position smoothly when standing inside a moving cab.
+    /// Returns `true` if `input.interact` was consumed by an interactive station elevator.
+    fn step_interactive_lifts(&mut self, world: &CollisionWorld, input: &StepInput) -> bool {
+        let defs = world.buildings.decks.shafts();
+        if defs.is_empty() || self.lift_shafts.len() != defs.len() {
+            return false;
+        }
+        let feet = self.character.feet();
+        // Self-healing sync on `active_lift_shaft` (handles external teleports or spawns inside a cab).
+        if self.mode != Mode::OnFoot || self.lift.is_some() {
+            self.active_lift_shaft = None;
+        } else if let Some(s) = self.active_lift_shaft {
+            let idx = s as usize;
+            if let Some(def) = defs.get(idx) {
+                let car = self.lift_shafts[idx].car_state(def);
+                let l = crate::lift::to_cab_local(car.centre, car.yaw, feet);
+                if l.x.abs() > crate::lift::CAR_WIDTH_M
+                    || l.z < -crate::lift::CAR_DEPTH_M
+                    || l.z > crate::lift::cab_threshold_exit_z() + 0.5
+                    || l.y < -1.0
+                    || l.y > crate::lift::CAR_HEIGHT_M + 1.0
+                {
+                    self.active_lift_shaft = None;
+                }
+            } else {
+                self.active_lift_shaft = None;
+            }
+        } else {
+            for (i, def) in defs.iter().enumerate() {
+                let car = self.lift_shafts[i].car_state(def);
+                if def.is_in_cab_interior(car, feet) {
+                    self.active_lift_shaft = Some(i as u8);
+                    break;
+                }
+            }
+        }
+
+        let mut handled_interact = false;
+        if self.mode == Mode::OnFoot && self.lift.is_none() {
+            if let Some((s, _)) = self.active_shaft_cab(world) {
+                if input.lift_floor >= 1 {
+                    let dest = (input.lift_floor - 1) as usize;
+                    self.lift_shafts[s].select_floor(&defs[s], dest);
+                } else if input.interact {
+                    self.lift_shafts[s].quick_ride(&defs[s]);
+                    handled_interact = true;
+                }
+            } else if input.interact {
+                if let Some((s, stop_idx)) = Self::nearest_shaft_stop(defs, feet) {
+                    self.lift_shafts[s].call_from_landing(&defs[s], stop_idx);
+                    handled_interact = true;
+                }
+            }
+        }
+
+        let prev_active_y = self
+            .active_lift_shaft
+            .and_then(|s| defs.get(s as usize).map(|def| self.lift_shafts[s as usize].car_state(def).centre.y));
+
+        for (i, def) in defs.iter().enumerate() {
+            let car = self.lift_shafts[i].car_state(def);
+            let rider_inside = self.mode == Mode::OnFoot && self.lift.is_none() && def.is_in_cab_interior(car, feet);
+            let doorway_occupied = self.mode == Mode::OnFoot && self.lift.is_none() && def.is_in_doorway_curtain(car, feet);
+            self.lift_shafts[i].step(def, rider_inside, doorway_occupied);
+        }
+
+        if let (Some(s), Some(prev_y)) = (self.active_lift_shaft, prev_active_y) {
+            if let Some(def) = defs.get(s as usize) {
+                let next_y = self.lift_shafts[s as usize].car_state(def).centre.y;
+                let cab_dy = next_y - prev_y;
+                if cab_dy.abs() > 1e-12 {
+                    self.character.position.y += cab_dy;
+                }
+            }
+        }
+
+        handled_interact
     }
 
     /// everything a fixed step reads and writes (not the cameras): a
@@ -679,6 +999,8 @@ impl Player {
             ticks: self.ticks,
             vehicles: self.vehicles.iter().map(|v| v.state(world)).collect(),
             lift: self.lift,
+            lift_shafts: self.lift_shafts.clone(),
+            active_lift_shaft: self.active_lift_shaft,
             swim: self.swim,
         }
     }
@@ -711,23 +1033,25 @@ impl Player {
         self.mode = mode;
         self.ticks = s.ticks;
         self.lift = s.lift;
+        self.lift_shafts = s.lift_shafts.clone();
+        self.active_lift_shaft = s.active_lift_shaft;
         self.swim = s.swim;
         for (v, vs) in self.vehicles.iter_mut().zip(&s.vehicles) {
             v.set_state(world, vs);
         }
     }
 
-    /// The lift prompt: on foot at a lift's stop, not riding.
+    /// The lift prompt: on foot at a tower lift's stop (`landing_doors == false`), not riding.
     pub fn lift_prompt(&self, world: &CollisionWorld) -> Option<crate::lift::LiftPrompt> {
         if self.lift.is_some() || self.mode != Mode::OnFoot {
             return None;
         }
-        let lifts = &world.buildings.decks.lifts;
-        crate::lift::stop_near(lifts, self.character.feet()).map(|(i, up)| crate::lift::prompt(lifts, i, up))
+        let decks = &world.buildings.decks;
+        Self::tower_stop_near(decks, self.character.feet()).map(|(i, up)| crate::lift::prompt(&decks.lifts, i, up))
     }
 
     /// In the car while the body is not yet in: the other floor interact would choose (lift.rs `retarget`), and
-    /// the floor this ride goes to.
+    /// the floor this ride goes to (legacy tower lifts only).
     pub fn lift_choice(&self, world: &CollisionWorld) -> Option<(crate::lift::LiftPrompt, crate::lift::LiftPrompt)> {
         let r = self.lift?;
         let lifts = &world.buildings.decks.lifts;
@@ -735,10 +1059,129 @@ impl Player {
         Some((crate::lift::prompt(lifts, other.lift as usize, other.up), crate::lift::prompt(lifts, r.lift as usize, r.up)))
     }
 
-    /// The car of the ride in progress (lift.rs `car_state`), with its lift's index.
-    pub fn lift_car(&self, world: &CollisionWorld) -> Option<(usize, crate::lift::CarState)> {
+    /// Interactive shaft index and live `CarState` when the player stands inside a station elevator cab.
+    pub fn active_shaft_cab(&self, world: &CollisionWorld) -> Option<(usize, crate::lift::CarState)> {
+        if self.mode != Mode::OnFoot || self.lift.is_some() {
+            return None;
+        }
+        let defs = world.buildings.decks.shafts();
+        let feet = self.character.feet();
+        if let Some(s) = self.active_lift_shaft {
+            let i = s as usize;
+            if let Some(def) = defs.get(i) {
+                let car = self.shaft_state_for(defs, i).car_state(def);
+                if def.is_in_cab_interior(car, feet) {
+                    return Some((i, car));
+                }
+            }
+        }
+        for (i, def) in defs.iter().enumerate() {
+            let car = self.shaft_state_for(defs, i).car_state(def);
+            if def.is_in_cab_interior(car, feet) {
+                return Some((i, car));
+            }
+        }
+        None
+    }
+
+    /// True when the player is physically inside an interactive station elevator cab.
+    pub fn in_lift_cab(&self, world: &CollisionWorld) -> bool {
+        self.active_shaft_cab(world).is_some()
+    }
+
+    /// Contextual HUD state for interactive station elevators (`landing_doors == true`),
+    /// both outside at a landing (call / arriving / walk in) and inside the cab (floor selection / riding).
+    pub fn lift_hud(&self, world: &CollisionWorld) -> Option<crate::lift::LiftHud> {
+        if self.mode != Mode::OnFoot || self.lift.is_some() {
+            return None;
+        }
+        let defs = world.buildings.decks.shafts();
+        if defs.is_empty() {
+            return None;
+        }
+        if let Some((s, _)) = self.active_shaft_cab(world) {
+            let def = &defs[s];
+            let st = self.shaft_state_for(defs, s);
+            let stops: Vec<String> = def.stops.iter().map(|x| x.name.clone()).collect();
+            let target_name = def.stops.get(st.target as usize).map(|x| x.name.clone()).unwrap_or_default();
+            return Some(match st.phase {
+                crate::lift::ShaftPhase::Moving | crate::lift::ShaftPhase::Settling => {
+                    crate::lift::LiftHud::Riding { shaft: s, target_name }
+                }
+                crate::lift::ShaftPhase::Closing if st.target != st.stop => {
+                    crate::lift::LiftHud::DoorsClosing { shaft: s, target_name, stops }
+                }
+                _ => crate::lift::LiftHud::SelectFloor {
+                    shaft: s,
+                    current_stop: st.stop as usize,
+                    stops,
+                },
+            });
+        }
+        let (s, stop_idx) = Self::nearest_shaft_stop(defs, self.character.feet())?;
+        let st = self.shaft_state_for(defs, s);
+        Some(match st.phase {
+            crate::lift::ShaftPhase::Opening | crate::lift::ShaftPhase::Open if st.stop as usize == stop_idx => {
+                crate::lift::LiftHud::Board { shaft: s, stop: stop_idx }
+            }
+            crate::lift::ShaftPhase::Moving | crate::lift::ShaftPhase::Settling if st.target as usize == stop_idx => {
+                crate::lift::LiftHud::Arriving { shaft: s, stop: stop_idx }
+            }
+            crate::lift::ShaftPhase::Closing if st.target as usize == stop_idx && st.stop as usize != stop_idx => {
+                crate::lift::LiftHud::Arriving { shaft: s, stop: stop_idx }
+            }
+            _ => crate::lift::LiftHud::Call { shaft: s, stop: stop_idx },
+        })
+    }
+
+    /// Live `CarState` of every interactive station shaft (`(primary_lift_index, CarState)`),
+    /// for syncing `LiftVisuals::update_all`.
+    pub fn lift_shaft_cars(&self, world: &CollisionWorld) -> Vec<(usize, crate::lift::CarState)> {
+        let defs = world.buildings.decks.shafts();
+        defs.iter()
+            .enumerate()
+            .map(|(i, def)| (def.lift_index, self.shaft_state_for(defs, i).car_state(def)))
+            .collect()
+    }
+
+    /// The car of a legacy tower `LiftRide` in progress (`landing_doors == false`).
+    pub fn lift_ride_car(&self, world: &CollisionWorld) -> Option<(usize, crate::lift::CarState)> {
         let r = self.lift?;
         world.buildings.decks.lifts.get(r.lift as usize).map(|l| (r.lift as usize, crate::lift::car_state(l, r)))
+    }
+
+    /// The active lift car for the player: either a legacy tower `LiftRide` or the interactive
+    /// station cab the player is currently inside or crossing through.
+    pub fn lift_car(&self, world: &CollisionWorld) -> Option<(usize, crate::lift::CarState)> {
+        if let Some(ride) = self.lift_ride_car(world) {
+            return Some(ride);
+        }
+        let defs = world.buildings.decks.shafts();
+        if let Some(s) = self.active_lift_shaft {
+            if let Some(def) = defs.get(s as usize) {
+                return Some((def.lift_index, self.shaft_state_for(defs, s as usize).car_state(def)));
+            }
+        }
+        self.active_shaft_cab(world).map(|(i, car)| (defs[i].lift_index, car))
+    }
+
+    /// Active or nearby open lift cab enclosure for `walk_camera` (`CameraEnclosure` + `LiftDoorwayProbe`).
+    fn lift_camera_enclosure(&self, world: &CollisionWorld) -> Option<camera::CameraEnclosure> {
+        if let Some((_, car)) = self.lift_car(world) {
+            return Some(camera::CameraEnclosure::lift_car(car));
+        }
+        let defs = world.buildings.decks.shafts();
+        if let Some((s, stop_idx)) = Self::nearest_shaft_stop(defs, self.character.feet()) {
+            let def = &defs[s];
+            let st = self.shaft_state_for(defs, s);
+            if st.stop as usize == stop_idx && !matches!(st.phase, crate::lift::ShaftPhase::Moving | crate::lift::ShaftPhase::Settling) {
+                let car = st.car_state(def);
+                if car.doors > 0.5 {
+                    return Some(camera::CameraEnclosure::lift_car(car));
+                }
+            }
+        }
+        None
     }
 
     /// The screen's darkness of a lift ride this step (0 clear, 1 black).
@@ -834,6 +1277,7 @@ impl Player {
     pub(crate) fn leave_vehicle(&mut self, feet: DVec3, yaw: f64) {
         self.clear_vehicle_toggle();
         self.lift = None;
+        self.active_lift_shaft = None;
         self.swim = Default::default();
         self.swim_reading = Default::default();
         self.swim_cam = Default::default();
@@ -943,7 +1387,7 @@ impl Player {
 
     fn walk_camera(&mut self, world: &CollisionWorld, frame_dt: f64, interior: bool, ceiling_y: Option<f64>) -> CameraView {
         let feet = self.character.feet();
-        let enclosure = self.lift_car(world).map(|(_, car)| camera::CameraEnclosure::lift_car(car));
+        let enclosure = self.lift_camera_enclosure(world);
         let in_cab = enclosure.is_some_and(|enc| enc.contains_feet(feet));
         let eff_ceiling = match (ceiling_y, enclosure) {
             (Some(cy), Some(enc)) if in_cab => Some(cy.min(enc.centre.y + enc.height)),
@@ -1237,5 +1681,282 @@ mod tests {
             let err = p.facing_yaw.sin().atan2(p.facing_yaw.cos()).abs();
             assert!(err < 0.02, "walk step {step}: facing_yaw={:.4} deflected from +Z input", p.facing_yaw);
         }
+    }
+
+    /// Build a synthetic 3-stop Embarcadero-style station shaft (`landing_doors == true`)
+    /// with open `CAR_DOOR_M x CAR_DOOR_H_M` (`1.10 x 2.13 m`) static collision doorways at
+    /// Concourse (`-3.85`), Muni (`-9.13`), and BART (`-14.39`) and an empty interior hoistway.
+    fn make_interactive_three_stop_station() -> (CollisionWorld, [f64; 3]) {
+        use crate::world::LiftDef;
+        let q = |a: [f64; 3], b: [f64; 3], c: [f64; 3], d: [f64; 3]| [[a, b, c], [a, c, d]];
+        let ys = [-3.85, -9.13, -14.39]; // Concourse (0), Muni (1), BART (2)
+        let half_depth = crate::lift::CAR_DEPTH_M * 0.5;
+        let sill = crate::lift::SILL_M;
+        let dw = crate::lift::CAR_DOOR_M * 0.5;
+        let dh = crate::lift::CAR_DOOR_H_M;
+        let mut walk = vec![];
+        // Lobby floors outside the shaft doorway (`z >= +half_depth`), empty hoistway inside (`z < +half_depth`).
+        for &y in &ys {
+            walk.extend(q([-4.0, y, half_depth], [4.0, y, half_depth], [4.0, y, half_depth + 6.0], [-4.0, y, half_depth + 6.0]));
+        }
+        // Shaft pit floor below BART.
+        walk.extend(q([-1.25, ys[2] - 0.5, -1.2], [1.25, ys[2] - 0.5, half_depth], [1.25, ys[2] - 0.5, half_depth], [-1.25, ys[2] - 0.5, -1.2]));
+
+        let mut barrier = vec![];
+        let (y_min, y_max) = (ys[2] - 0.5, ys[0] + 4.5);
+        // 3 solid shaft walls: left, back, right.
+        for (a, b) in [([-1.25, half_depth], [-1.25, -1.2]), ([-1.25, -1.2], [1.25, -1.2]), ([1.25, -1.2], [1.25, half_depth])] {
+            barrier.extend(q([a[0], y_min, a[1]], [b[0], y_min, b[1]], [b[0], y_max, b[1]], [a[0], y_max, a[1]]));
+        }
+        // Front `door_face` wall at `z = +half_depth` with `1.10 m x 2.13 m` open doorways at each landing.
+        barrier.extend(q([-1.25, y_min, half_depth], [-dw, y_min, half_depth], [-dw, y_max, half_depth], [-1.25, y_max, half_depth]));
+        barrier.extend(q([dw, y_min, half_depth], [1.25, y_min, half_depth], [1.25, y_max, half_depth], [dw, y_max, half_depth]));
+        let mut cur_y = y_min;
+        for &y in ys.iter().rev() {
+            if y > cur_y {
+                barrier.extend(q([-dw, cur_y, half_depth], [dw, cur_y, half_depth], [dw, y, half_depth], [-dw, y, half_depth]));
+            }
+            cur_y = y + dh;
+        }
+        barrier.extend(q([-dw, cur_y, half_depth], [dw, cur_y, half_depth], [dw, y_max, half_depth], [-dw, y_max, half_depth]));
+
+        let stop = |y: f64| DVec3::new(0.0, y, half_depth + sill);
+        let mk_lift = |id: &str, bottom_name: &str, bot_y: f64, name: &str, top_y: f64| LiftDef {
+            id: id.into(),
+            name: name.into(),
+            bottom_name: bottom_name.into(),
+            bottom: stop(bot_y),
+            bottom_yaw: 0.0,
+            top: stop(top_y),
+            top_yaw: 0.0,
+            speed: 1.5,
+            accel: 1.0,
+        };
+        // First lift bottom = Muni (-9.13), so shaft initially parks at Muni (stop index 1).
+        let lifts = vec![
+            mk_lift("emb-muni-conc", "light rail platform", ys[1], "concourse", ys[0]),
+            mk_lift("emb-bart-muni", "regional rail platform", ys[2], "light rail platform", ys[1]),
+            mk_lift("emb-bart-conc", "regional rail platform", ys[2], "concourse", ys[0]),
+        ];
+        let decks = Decks {
+            parts: vec![DeckPart { name: "interactive-station".into(), walk, barrier, ..Default::default() }],
+            underground: vec![UndergroundRegion { ring: vec![[-5.0, -3.0], [5.0, -3.0], [5.0, 8.0], [-5.0, 8.0]], y0: ys[2] - 2.0, y1: 2.0 }],
+            lifts,
+            lift_landing_doors: vec![true, true, true],
+            ..Default::default()
+        };
+        let mut cw = CollisionWorld::new(Arc::new(FlatGround), Arc::new(BuildingSet::empty().with_decks(decks)), 1);
+        cw.load_blocking(stop(ys[0]), 40.0);
+        (cw, ys)
+    }
+
+    #[test]
+    fn interactive_elevator_outside_call_never_pushes_player_and_allows_walking_away() {
+        let (mut cw, ys) = make_interactive_three_stop_station();
+        let half_depth = crate::lift::CAR_DEPTH_M * 0.5;
+        let wait_spot = DVec3::new(0.0, ys[0], half_depth + crate::lift::SILL_M);
+        let mut p = Player::new(wait_spot + DVec3::Y * 0.05, std::f64::consts::PI);
+        for _ in 0..20 {
+            p.fixed_step(&mut cw, &StepInput::default());
+        }
+        assert_eq!(p.lift_hud(&cw), Some(crate::lift::LiftHud::Call { shaft: 0, stop: 0 }));
+        assert!(p.lift_prompt(&cw).is_none(), "station elevator uses interactive lift_hud, not legacy tower prompt");
+
+        let pos_before_call = p.character.feet();
+        let face_before_call = p.facing_yaw;
+
+        // 1. Pressing E outside calls the cab from Muni (-9.13) up to Concourse (-3.85) WITHOUT pushing the player!
+        p.fixed_step(&mut cw, &StepInput { interact: true, ..Default::default() });
+        assert!(p.lift.is_none(), "station elevator must never hijack into automated LiftRide");
+        assert!(!p.in_lift_cab(&cw));
+        assert_eq!(p.lift_hud(&cw), Some(crate::lift::LiftHud::Arriving { shaft: 0, stop: 0 }));
+
+        // Wait for cab to travel up from Muni, settle, and open doors at Concourse while standing idle.
+        for tick in 0..600 {
+            p.fixed_step(&mut cw, &StepInput::default());
+            let moved = (p.character.feet() - pos_before_call).length();
+            assert!(moved < 0.02, "tick {tick}: calling elevator pushed player by {moved:.4} m");
+            assert!((p.facing_yaw - face_before_call).abs() < 1e-4, "tick {tick}: calling elevator rotated player");
+            if p.lift_shafts[0].phase == crate::lift::ShaftPhase::Open {
+                break;
+            }
+        }
+        assert_eq!(p.lift_shafts[0].stop, 0, "cab should have arrived at Concourse");
+        assert_eq!(p.lift_shafts[0].phase, crate::lift::ShaftPhase::Open, "doors should be fully open");
+        assert_eq!(p.lift_hud(&cw), Some(crate::lift::LiftHud::Board { shaft: 0, stop: 0 }));
+        assert!(!p.in_lift_cab(&cw), "player must remain outside until they decide to walk in");
+
+        // 2. Player decides NOT to board: turns away (+Z) and walks away freely!
+        p.yaw = 0.0;
+        for _ in 0..90 {
+            p.fixed_step(&mut cw, &StepInput { move_y: 1.0, ..Default::default() });
+        }
+        assert!(p.character.feet().z > wait_spot.z + 1.5, "player should walk away freely, z={:.2}", p.character.feet().z);
+        assert!(p.lift_hud(&cw).is_none());
+
+        // 3. After empty DWELL_S (7.0 s) + CLOSE_S (2.0 s), doors smoothly close back to Idle.
+        for _ in 0..620 {
+            p.fixed_step(&mut cw, &StepInput::default());
+        }
+        assert_eq!(p.lift_shafts[0].phase, crate::lift::ShaftPhase::Idle);
+        let (_, car) = p.lift_shaft_cars(&cw)[0];
+        assert!(car.doors < 1e-6, "doors should be shut after dwell expires, got {}", car.doors);
+    }
+
+    #[test]
+    fn closed_landing_doors_block_sprinting_and_jumping_into_empty_shaft() {
+        let (mut cw, ys) = make_interactive_three_stop_station();
+        let half_depth = crate::lift::CAR_DEPTH_M * 0.5;
+        let wait_spot = DVec3::new(0.0, ys[0], half_depth + crate::lift::SILL_M);
+        // Face straight toward the closed Concourse doorway (-Z => yaw = PI) while cab is down at Muni!
+        let mut p = Player::new(wait_spot + DVec3::Y * 0.05, std::f64::consts::PI);
+        for _ in 0..20 {
+            p.fixed_step(&mut cw, &StepInput::default());
+        }
+        for tick in 0..180 {
+            let input = StepInput { move_y: 1.0, sprint: true, jump: tick % 45 == 10, ..Default::default() };
+            p.fixed_step(&mut cw, &input);
+            let f = p.character.feet();
+            assert!(
+                f.z >= crate::lift::cab_z_outside_closed() - 1e-3,
+                "tick {tick}: player clipped through closed landing doors to z={:.3} (min {:.3})",
+                f.z,
+                crate::lift::cab_z_outside_closed()
+            );
+            assert!(f.y >= ys[0] - 0.05, "tick {tick}: player fell into empty shaft y={:.3}", f.y);
+            assert!(!p.in_lift_cab(&cw));
+        }
+    }
+
+    #[test]
+    fn interactive_elevator_free_walk_in_out_and_voluntary_floor_ride() {
+        let (mut cw, ys) = make_interactive_three_stop_station();
+        let half_depth = crate::lift::CAR_DEPTH_M * 0.5;
+        let wait_spot = DVec3::new(0.0, ys[0], half_depth + crate::lift::SILL_M);
+        let dt = tuning::FIXED_STEP_S;
+        let mut p = Player::new(wait_spot + DVec3::Y * 0.05, std::f64::consts::PI);
+        for _ in 0..20 {
+            p.fixed_step(&mut cw, &StepInput::default());
+        }
+
+        // 1. Call cab to Concourse and wait for open doors.
+        p.fixed_step(&mut cw, &StepInput { interact: true, ..Default::default() });
+        while p.lift_shafts[0].phase != crate::lift::ShaftPhase::Open {
+            p.fixed_step(&mut cw, &StepInput::default());
+        }
+
+        // 2. Walk straight inside the open cab with WASD (facing -Z => yaw = PI).
+        for _ in 0..110 {
+            p.fixed_step(&mut cw, &StepInput { move_y: 1.0, ..Default::default() });
+        }
+        assert!(p.in_lift_cab(&cw), "walking through open doors must enter cab, feet={:?}", p.character.feet());
+        assert!((p.character.feet().y - ys[0]).abs() < 0.03, "must stand smoothly on cab floor");
+        assert!(matches!(p.lift_hud(&cw), Some(crate::lift::LiftHud::SelectFloor { current_stop: 0, ref stops, .. }) if stops.len() == 3));
+
+        // 3. Move freely left/right inside cab walls and verify doors stay open > 10 s while inside!
+        let mut min_x = p.character.feet().x;
+        let mut max_x = p.character.feet().x;
+        for _ in 0..45 {
+            p.fixed_step(&mut cw, &StepInput { move_x: 1.0, ..Default::default() });
+            min_x = min_x.min(p.character.feet().x);
+            max_x = max_x.max(p.character.feet().x);
+        }
+        for _ in 0..90 {
+            p.fixed_step(&mut cw, &StepInput { move_x: -1.0, ..Default::default() });
+            min_x = min_x.min(p.character.feet().x);
+            max_x = max_x.max(p.character.feet().x);
+        }
+        assert!(max_x - min_x > 0.75, "player must be able to walk freely side-to-side inside cab (span {:.2} m)", max_x - min_x);
+        assert!(min_x >= -crate::lift::cab_half_width() - 1e-4 && max_x <= crate::lift::cab_half_width() + 1e-4);
+        // Recenter X and wait 660 ticks (11 s > DWELL_S = 7 s): doors must stay open while inside!
+        for _ in 0..35 {
+            p.fixed_step(&mut cw, &StepInput { move_x: 1.0, ..Default::default() });
+        }
+        for _ in 0..660 {
+            p.fixed_step(&mut cw, &StepInput::default());
+        }
+        assert_eq!(p.lift_shafts[0].phase, crate::lift::ShaftPhase::Open, "doors must stay open while player stands inside deciding");
+
+        // 4. Walk back OUT before pressing any floor, then walk back IN again!
+        p.yaw = 0.0; // facing +Z out of the cab
+        for _ in 0..120 {
+            p.fixed_step(&mut cw, &StepInput { move_y: 1.0, ..Default::default() });
+        }
+        assert!(!p.in_lift_cab(&cw) && p.active_lift_shaft.is_none(), "player must walk cleanly back out, feet={:?}", p.character.feet());
+        assert!((p.character.feet().y - ys[0]).abs() < 0.05);
+
+        // Walk back in to ride down to BART (floor 3 => lift_floor = 3).
+        p.yaw = std::f64::consts::PI;
+        for _ in 0..120 {
+            p.fixed_step(&mut cw, &StepInput { move_y: 1.0, ..Default::default() });
+        }
+        assert!(p.in_lift_cab(&cw));
+
+        // 5. Select floor 3 (BART, -14.39): doors close, cab descends while player walks freely & pans camera 360°!
+        p.fixed_step(&mut cw, &StepInput { lift_floor: 3, ..Default::default() });
+        assert_eq!(p.lift_shafts[0].phase, crate::lift::ShaftPhase::Closing);
+        assert_eq!(p.lift_shafts[0].target, 2);
+
+        let mut moving_ticks = 0usize;
+        let mut travel_min_x = f64::INFINITY;
+        let mut travel_max_x = f64::NEG_INFINITY;
+        let mut prev_eye_y = p.camera_with_bounds(&cw, dt, 16.0 / 9.0, true, Some(ys[0] + 3.8)).eye.y;
+        let mut prev_feet_y = p.character.feet().y;
+
+        for step_i in 0..1200 {
+            let phase_before = p.lift_shafts[0].phase;
+            let input = if phase_before == crate::lift::ShaftPhase::Moving {
+                p.look(0.03, 0.0);
+                p.pitch = 0.60 * (moving_ticks as f64 * 0.03).sin();
+                StepInput { move_x: if (moving_ticks / 40) % 2 == 0 { 1.0 } else { -1.0 }, ..Default::default() }
+            } else {
+                p.pitch = 0.0;
+                StepInput::default()
+            };
+            p.fixed_step(&mut cw, &input);
+            let feet = p.character.feet();
+            let view = p.camera_with_bounds(&cw, dt, 16.0 / 9.0, true, Some(feet.y + 3.8));
+            if p.lift_shafts[0].phase == crate::lift::ShaftPhase::Moving {
+                moving_ticks += 1;
+                travel_min_x = travel_min_x.min(feet.x);
+                travel_max_x = travel_max_x.max(feet.x);
+                let (_, car) = p.lift_car(&cw).expect("cab car state while riding");
+                assert!((feet.y - car.centre.y).abs() < 0.03, "step {step_i}: feet drifted off moving cab floor");
+                assert!(feet.z <= crate::lift::cab_z_front_closed() + 1e-4, "step {step_i}: clipped closed front doors during travel");
+                let enc = camera::CameraEnclosure::lift_car(car);
+                let lp = enc.to_local(view.eye);
+                let (x_lim, z_back, z_front, y_min, y_max) = enc.inner_bounds();
+                assert!(
+                    lp.x.abs() <= x_lim + 1e-4 && lp.z >= z_back - 1e-4 && lp.z <= z_front + 1e-4 && lp.y >= y_min - 1e-4 && lp.y <= y_max + 1e-4,
+                    "step {step_i}: camera clipped cab walls during free-walk travel: lp={lp:?}"
+                );
+                if moving_ticks > 3 {
+                    let rel_dy = (view.eye.y - prev_eye_y) - (feet.y - prev_feet_y);
+                    assert!(rel_dy.abs() < 0.08, "step {step_i}: vertical camera snap rel_dy={rel_dy:.4}");
+                }
+            }
+            prev_eye_y = view.eye.y;
+            prev_feet_y = feet.y;
+            if p.lift_shafts[0].stop == 2 && p.lift_shafts[0].phase == crate::lift::ShaftPhase::Open {
+                break;
+            }
+        }
+        assert!(moving_ticks > 200, "expected smooth vertical travel, ran {moving_ticks} moving ticks");
+        assert!(travel_max_x - travel_min_x > 0.5, "player must keep free WASD walking inside moving cab (span {:.2} m)", travel_max_x - travel_min_x);
+        assert!((p.character.feet().y - ys[2]).abs() < 0.03, "arrived smoothly at BART y={:.2}, got {:.2}", ys[2], p.character.feet().y);
+
+        // 6. Arrival must NEVER force-eject the player! Idle 180 ticks -> still inside cab with open doors!
+        let arrival_feet = p.character.feet();
+        for _ in 0..180 {
+            p.fixed_step(&mut cw, &StepInput::default());
+        }
+        assert!(p.in_lift_cab(&cw), "arrival must not force-eject player from cab");
+        assert!((p.character.feet() - arrival_feet).length() < 0.02);
+        assert_eq!(p.lift_shafts[0].phase, crate::lift::ShaftPhase::Open);
+
+        // 7. Quick-ride E inside cab rides to next floor (from stop 2 BART -> stop 0 Concourse) cleanly!
+        p.fixed_step(&mut cw, &StepInput { interact: true, ..Default::default() });
+        assert_eq!(p.lift_shafts[0].phase, crate::lift::ShaftPhase::Closing);
+        assert_eq!(p.lift_shafts[0].target, 0, "E quick-ride wraps from BART (2) to Concourse (0)");
     }
 }
