@@ -681,6 +681,19 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
     s.env = select(ENV_ASPHALT, ENV_SIDEWALK, concrete);
     // the decal effects past the composition; the SF scoring joints on the footway.
     cc0_street_post(&s, n_geom);
+    var ssl_no_slabs = false;
+// sf:STREETSCAPE_LOOK+
+    if (SF_STREETSCAPE_LOOK && cls == SC_FOOTWAY) {
+        let sm_pre = vo_ss_meta(in);
+        let gw_pre = vo_ss_gut_w(in);
+        if (sm_pre.w != 0u && gw_pre.w > 0.5) {
+            let sk_pre = sm_pre.x & 255u;
+            let mid_pre = (sm_pre.x >> 8u) & 255u;
+            let rp_laid_pre = SF_REAL_PAVING && (mid_pre & RP_PACKED_BIT) != 0u && !rp_is_scored_concrete(mid_pre & 15u);
+            ssl_no_slabs = sk_pre == SSL_KIND_DRIVEWAY || rp_laid_pre;
+        }
+    }
+// sf:end
     if (in.aux.y >= 0.0 && near_scan && cc0_street) {
         // The kerb-line coordinate's world-xz gradient (the walk's or the gutter's across direction), from its screen derivatives.
         let rx = cc0_drx;
@@ -690,7 +703,7 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
         if (abs(det) > 1e-14) {
             g = vec2<f32>(cc0_daux.x * ry.z - cc0_daux.y * rx.z, cc0_daux.y * rx.x - cc0_daux.x * ry.x) / det * 6.35;
         }
-        if (cls == SC_FOOTWAY) {
+        if (cls == SC_FOOTWAY && !ssl_no_slabs) {
             if (SF_AAA_DETAIL && length(g) < 0.3 && cc0_p_plaza.w < 0.05) {
                 cc0_promenade_scoring(&s, in.world, n_geom, dpx, dpy);
             } else {
@@ -701,7 +714,7 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
         } else if (cls == SC_KERB_FACE) {
             cc0_kerb_grime(&s, p, gx, gy, in.aux.y * 6.35);
         }
-    } else if (SF_AAA_DETAIL && (cls == SC_FOOTWAY || cls == SC_RAMP) && in.aux.y < 0.0 && near_scan && cc0_street && cc0_p_plaza.w < 0.05) {
+    } else if (SF_AAA_DETAIL && (cls == SC_FOOTWAY || cls == SC_RAMP) && !ssl_no_slabs && in.aux.y < 0.0 && near_scan && cc0_street && cc0_p_plaza.w < 0.05) {
         cc0_promenade_scoring(&s, in.world, n_geom, dpx, dpy);
     }
     if (SF_AAA_DETAIL && cls == SC_PAD && near_scan && cc0_street) {
@@ -710,12 +723,13 @@ fn street_surface(in: VOut, n_geom: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) -
     if (SF_AAA_DETAIL && cls == SC_RAMP && in.aux.y >= 0.0 && near_scan && cc0_street && cc0_p_plaza.w < 0.05) {
         cc0_promenade_scoring(&s, in.world, n_geom, dpx, dpy);
     }
+    let kd_slab = select(in.aux.y * 6.35, -1.0, ssl_no_slabs);
     if (wx_level() != 0u && (objects[in.object].kind & 255u) != 11u) {
         // weathering (`--grime`, weathering.wgsl): aged walks, chipped kerbs, a patched and sealed carriageway.
-        wx_street(&s, in.world, in.rel, cls, in.aux.y * 6.35, dpx, dpy);
+        wx_street(&s, in.world, in.rel, cls, kd_slab, dpx, dpy);
     }
     if (SF_STREET_PBR) {
-        sp_street(&s, in.world, in.rel, cls, in.aux.y * 6.35, n_geom, dpx, dpy, in.color); // the physically based street (`--street-pbr`, street_pbr.wgsl)
+        sp_street(&s, in.world, in.rel, cls, kd_slab, n_geom, dpx, dpy, in.color); // the physically based street (`--street-pbr`, street_pbr.wgsl)
     }
 // sf:STREETSCAPE_LOOK+
     if (SF_STREETSCAPE_LOOK && (objects[in.object].kind & 255u) != 11u) {

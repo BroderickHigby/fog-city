@@ -2158,15 +2158,16 @@ fn wr_joint(x: f32, t: f32, hn: f32, hf: f32, fx: f32, dir: vec2<f32>) -> vec4<f
 fn wr_joints(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>, al: f32, k: f32, kd: f32, tan: vec2<f32>, nrm: vec2<f32>, dpx: vec3<f32>, dpy: vec3<f32>) {
     let pitch = CC0_SCORING_M;
     let v = normalize(frame.cam_pos.xyz - world);
-    // Gate on `SF_AAA_BUILDINGS` (stays live in split `CITY_STREET` while `medium` keeps `false`):
+    // Gate on `SF_AAA_BUILDINGS || SF_STREETSCAPE_LOOK` (keeps legacy `medium` byte-identical):
     // measure elevation against the sloped sidewalk normal `n_geom` so uphill grades never drive
     // `v.y -> 0` and stretch 5 mm expansion joints into 30 cm black horizontal bars.
-    let v_up = select(v.y, dot(v, n_geom), SF_AAA_BUILDINGS);
+    let wr_slope_safe = SF_AAA_BUILDINGS || SF_STREETSCAPE_LOOK;
+    let v_up = select(v.y, dot(v, n_geom), wr_slope_safe);
     if (v_up <= 0.002) {
         return;
     }
-    let t_min = select(0.0, 0.38, SF_AAA_BUILDINGS);
-    let h_scale = select(1.0, 0.30, SF_AAA_BUILDINGS);
+    let t_min = select(0.0, 0.38, wr_slope_safe);
+    let h_scale = select(1.0, 0.30, wr_slope_safe);
     var alb = 1.0;
     var occ = 1.0;
     var lean = vec2<f32>(0.0);
@@ -2204,7 +2205,7 @@ fn wr_joints(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>, al:
             lean = lean + r.zw;
         }
     }
-    if (SF_AAA_BUILDINGS) {
+    if (wr_slope_safe) {
         // Keep heaved uphill sidewalk joints as crisp dark-grey tooled grooves rather than
         // self-shadowed pitch-black horizontal bars.
         alb = max(alb, 0.50);
