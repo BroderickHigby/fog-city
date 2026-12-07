@@ -1807,7 +1807,7 @@ get a driveway and 78 % of the entrances a path; beds run along 32 % of
 the front, lawns along 14 %.
 
 `--enterable-houses` (off in every run, tier and `--play`; `--no-` restores
-the frame; with `--front-walk-floor` for the floors) lets the player walk into
+the frame; with `--front-walk-floor`, on by default, for the floors) lets the player walk into
 the kit's houses in `--play`. A house's front door is read from its plan (eo-kit
 `doors::front_door`: the entry's `door-leaf` parts, their `hinge`, the frame's
 span and the `stoop-step` boxes). The near pack draws the leaf and the close
@@ -1833,7 +1833,8 @@ its well cut from the floor above; no partitions, no furniture.
 `--house-plans` (on with `--enterable-houses`; `--no-house-plans` keeps the open
 plan above) lays a house out from a floor-plan template
 (`public/data/sf/house-plans.json`, eo-kit `house_plans`, eo-render
-`enterable_plans`): its archetype's templates with its storey count, those
+`enterable_plans`; built by `python3 scripts/house-plans/build-house-plans.py
+scripts/house-plans/drafted-plans.json`, provenance in its NOTICE): its archetype's templates with its storey count, those
 whose size range holds it first, a weighted shuffle by share from a hash of
 its record; the first that fits is taken. The fit is piecewise linear on each
 axis of the door's basis: the template's entry column lands on the porch
@@ -1864,8 +1865,8 @@ there and back, and checks it reaches every room on its own floor
 (`EO_PLAN_WALK_ALL=1`: every house, else every third). In a room
 (past the leaf, on a floor inside) the player's camera is the eye at standing
 height, as in the hand-built house (`--no-house-eye-camera` keeps the chase
-camera). Not in `--connect` (the server's collision holds
-every prism). Tests: `eo-kit/tests/front_doors.rs`,
+camera). `--connect` takes the switch (the kit draws the doors apart) but
+does not open houses (the server's collision holds every prism). Tests: `eo-kit/tests/front_doors.rs`,
 `eo-render/tests/enterable_houses.rs` (every stucco row on 37th Avenue's
 block is open across its mouth and doorway and floored inside at its sill),
 and eo-app `kit_doors::tests` (a body walks from the walk up a stair porch and
