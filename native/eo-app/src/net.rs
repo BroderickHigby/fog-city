@@ -81,6 +81,7 @@ struct NetOpts {
     connect: String,
     name: String,
     spawn: Option<[f64; 3]>,
+    subway_spawn: bool,
     cond: Conditions,
     frames: usize,
     seconds: f64,
@@ -217,6 +218,7 @@ fn base_args() -> Args {
         height: 1080,
         msaa: 1,
         indirect_validation: true,
+        split_finish: false,
         no_indirect_count: false,
         no_count_emulation: false,
         bounded_draws: false,
@@ -273,6 +275,7 @@ fn base_args() -> Args {
         npc: crate::quality::NpcLifeOptions::OFF, // the server runs the simulation: no residents online
         pigeons: false,
         animal_sounds: true,
+        player_dna: None, // `--player-dna`: not online
         supermarket: false, // `--supermarket` (accepted, no effect online)
         audio_cues: false, // `--audio-cues` (accepted, no effect online)
     }
@@ -286,7 +289,7 @@ pub(crate) fn parse_connect_for_test(raw: &[String]) -> Result<()> {
 
 fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
     let mut a = base_args();
-    let mut o = NetOpts { vehicle: eo_player::vehicle::VehicleConfig { model: eo_player::vehicle::VehicleModel::Sedan, ..Default::default() }, mode: Mode2::Window, connect: String::new(), name: "player".into(), spawn: None, cond: Conditions::NONE, frames: 16_000, seconds: 40.0, bots: 0, hud: true, presence: Presence::default(), shots: None, only: None, pair_before: None, weather: 0, weather_seed: a.look.sky.seed, weather_start_tick: 0, weather_physics: true, day_rate: 1.0, people_gait: None };
+    let mut o = NetOpts { vehicle: eo_player::vehicle::VehicleConfig { model: eo_player::vehicle::VehicleModel::Sedan, ..Default::default() }, mode: Mode2::Window, connect: String::new(), name: "player".into(), spawn: None, subway_spawn: false, cond: Conditions::NONE, frames: 16_000, seconds: 40.0, bots: 0, hud: true, presence: Presence::default(), shots: None, only: None, pair_before: None, weather: 0, weather_seed: a.look.sky.seed, weather_start_tick: 0, weather_physics: true, day_rate: 1.0, people_gait: None };
     let mut tier = crate::quality::Switches::default(); // `--quality` and the lighting switches
     let mut it = raw.iter();
     while let Some(s) = it.next() {
@@ -305,8 +308,11 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--name" => o.name = val()?,
             "--spawn" => {
                 let v: Vec<f64> = val()?.split(',').map(|x| x.trim().parse()).collect::<Result<_, _>>()?;
+                anyhow::ensure!(v.len() == 2 || v.len() == 3, "--spawn expects X,Z or X,Z,YAW");
                 o.spawn = Some([v[0], v[1], v.get(2).copied().unwrap_or(0.0)]);
             }
+            "--embarcadero" | "--spawn-subway" => o.subway_spawn = true,
+            "--no-embarcadero" | "--no-spawn-subway" => o.subway_spawn = false,
             "--net-sim" => o.cond = Conditions::parse(&val()?).ok_or_else(|| anyhow!("--net-sim RTT,JITTER,LOSS"))?,
             "--frames" => o.frames = val()?.parse()?,
             "--seconds" => o.seconds = val()?.parse()?,
@@ -373,6 +379,7 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             "--shop-patrons" | "--no-shop-patrons" => a.look.shop_patrons = s == "--shop-patrons",
             // the cinematic grade's retuned day and golden hours (render-only, opt-in)
             "--grade-retune" | "--no-grade-retune" => a.look.grade_retune = s == "--grade-retune",
+            "--stable-car-shadows" | "--no-stable-car-shadows" => a.look.stable_car_shadows = s == "--stable-car-shadows",
             "--bridge-detail" | "--no-bridge-detail" => {} // read by `crate::bridge_detail`
             "--no-vsync" => a.vsync = false,
             "--out" => a.out_dir = Some(val()?.into()),
@@ -416,6 +423,10 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             s if eo_landmarks::suspension::SWITCHES.contains(&s) => {} // eo_landmarks::suspension::features
             "--no-external" => {} // main's `external_flag`
             "--no-dolores-park" | "--no-dolores-landmarks" | "--no-dolores-foliage" | "--no-lawn-blades" | "--no-dolores-life" | "--dolores-optics" | "--no-dolores-optics" => {} // Mission Dolores Park 1:1
+            "--cc0-4k" | "--no-cc0-4k" => {} // main's `cc0_res_flags`
+            "--cc0-res" => {
+                val()?;
+            }
             // the ground plants' parts (eo-props `ground_plants`), as the line gives them.
             s if eo_props::ground_plants::FLAGS.contains(&s) => {
                 a.props2.parse_flag(s);
@@ -425,15 +436,29 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             | "--traffic-bend-braking" | "--no-traffic-bend-braking"
             | "--street-survey" | "--no-street-survey"
             | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways"
-            | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings" => {}
+            | "--bike-lane-green" | "--no-bike-lane-green"
+            | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings"
+            // (render-only: colour and footway shading, no vertex moves; set at startup by main)
+            | "--market-brick" | "--no-market-brick" => {}
             // the CC0 set A uses (render-only: the server needs none; models.rs, eo-landmarks rocks::scan read them)
             s if eo_render::cc0::SET_A_FLAGS.contains(&s) => {}
             // the kit look switches (main.rs `kit_look_switch`): the client plans the buildings it draws
             flag if crate::kit_look_switch(flag) => {}
+            // the underwater environment's opt-in parts (render-only; main's `apply_cove_look` reads them)
+            s if eo_render::ocean_life::is_env_switch(s) => {}
+            // the underwater light and effects (render-only, eo-render `water::UNDERWATER_FX_*` reads them)
+            s if eo_render::water::UNDERWATER_FX_SWITCHES.contains(&s) || eo_render::water::UNDERWATER_FX_OPT_IN.contains(&s) => {}
+            "--no-real-stature" => {} // read by eo-data (stature.rs): drawn people only
+            // Underground stations (opt-in; world switch initialized at startup by main.rs `subway_flags()`).
+            s if crate::SUBWAY_SWITCHES.contains(&s) => {}
             other => anyhow::bail!("--connect: unknown argument {other} (see native/eo-app/src/net.rs)"),
         }
     }
     tier.apply(&mut a);
+    // (`--npc-hero`, `--player-dna`) accepted (Switches::take), no effect online yet: the people
+    // drawn as before, the player's own body as before.
+    a.npc = crate::quality::NpcLifeOptions::OFF;
+    a.player_dna = None;
     crate::apply_cove_look(&mut a, raw);
     // The contact patches' shading compiled in only when they are drawn (`ShaderFeatures::player_contact`).
     a.player_contact = o.presence.bodies && o.presence.contact;
@@ -453,6 +478,17 @@ fn game_world(world: &World, access: bool) -> Result<Arc<GameWorld>> {
     let ground: Arc<dyn GroundProvider> = match &world.street {
         Some(s) => Arc::new(eo_player::street_ground::StreetGround::new(s.world.clone(), world.structures.clone())),
         None => Arc::new(ElevationGround(elevation.clone())),
+    };
+    let ground: Arc<dyn GroundProvider> = if eo_player::world_ground::mountain_collision_enabled() {
+        let openings = world.structures.as_ref().map(|s| s.road_openings());
+        let outcrops = eo_player::world_ground::OutcropColliders::from_global(openings).map(Arc::new);
+        Arc::new(
+            eo_player::WorldGround::with_farshore(ground, elevation.clone(), world.farshore.clone())
+                .with_detail_or_cached_relief()
+                .with_outcrops(outcrops),
+        )
+    } else {
+        ground
     };
     let decks = eo_net::game::city_decks(&world.paths, &elevation, ground.as_ref(), access)?;
     let mut buildings = BuildingSet::from_city(&world.city, lift);
@@ -869,8 +905,19 @@ impl NetSession {
         let p = self.pred.as_mut()?;
         let off = p.offset(dt);
         let mut v = p.player.camera(&p.cw, dt, aspect);
+        let feet = p.player.character.feet();
+        let underground_or_lift = p.cw.is_underground(feet.x, feet.z, feet.y) || p.player.lift.is_some();
+        if p.player.mode == Mode::OnFoot && underground_or_lift {
+            let crouch_drop = 2.0 * (eo_player::tuning::capsule::CENTER_FROM_FEET_M - p.player.character.half_extent_y());
+            v = CameraView {
+                eye: feet + DVec3::Y * (f64::from(crate::bench::EYE_HEIGHT_M) - crouch_drop),
+                forward: DVec3::new(p.player.yaw.sin() * p.player.pitch.cos(), -p.player.pitch.sin(), p.player.yaw.cos() * p.player.pitch.cos()),
+                body_visible: false,
+                ..v
+            };
+        }
         v.eye += off;
-        if p.player.mode == Mode::OnFoot {
+        if p.player.mode == Mode::OnFoot && !underground_or_lift {
             crate::play::apply_lounge_camera(&mut v, &p.cw, self.visual.camera_drop_m());
         }
         Some((v, off))
@@ -996,12 +1043,13 @@ impl NetSession {
                     }
                     // `--no-remote-bodies`: the previous drawing.
                     let r = self.remote.entry(s.id).or_insert((0.0, 0.0));
-                    let height = lib.meta.family_heights.first().copied().unwrap_or(1.75) as f64;
+                    let height = lib.meta.drawn_height(0);
                     r.0 = eo_agents::gait::advance_phase(r.0, s.speed, dt, height);
                     if s.flags & 1 == 0 {
                         if let Some(mut b) = eo_agents::feed::player_body(lib, s.pos, s.yaw, s.speed, r.0, v.sim_time) {
                             if !lib.meta.people_models.is_empty() {
                                 b.model = lib.meta.people_models[s.kind as usize % lib.meta.people_models.len()];
+                                b.scale = lib.meta.model_scale(b.model) as f32;
                             }
                             agents.extras.push(b);
                         }
@@ -1054,6 +1102,7 @@ impl NetSession {
                 e.pos[2] += offset.z as f32;
                 if e.model == lib.meta.player_model && !lib.meta.people_models.is_empty() {
                     e.model = lib.meta.people_models[look as usize % lib.meta.people_models.len()];
+                    e.scale = lib.meta.model_scale(e.model) as f32;
                 } else {
                     e.color = eo_agents::hex_packed(PAINTS[look as usize % PAINTS.len()]);
                 }
@@ -1968,7 +2017,14 @@ mod window {
         let world = load_world(args)?;
         let game = game_world(&world, args.landmark_access)?;
         let s = crate::bench::spawn();
-        let spawn = o.spawn.unwrap_or([s[0] as f64, s[1] as f64, 0.0]);
+        let spawn = if let Some(sp) = o.spawn {
+            sp
+        } else if o.subway_spawn {
+            let (feet, yaw) = crate::play::embarcadero_spawn(&world.elevation)?;
+            [feet.x, feet.z, yaw]
+        } else {
+            [s[0] as f64, s[1] as f64, 0.0]
+        };
         let (addr, local) = server_addr(&world, &game, o, [spawn[0], spawn[1]])?;
         let mut session = NetSession::connect(game, client_config(addr, &o.name, o, spawn, std::process::id() as u64))?;
         session.presence = o.presence;
@@ -2113,6 +2169,15 @@ mod window {
                 g.agents.parked = g.props.parked_agents(g.agents.lib.as_deref(), cam.eye).to_vec();
             }
             g.agents.pump(&g.ctx, &g.renderer, [cam.eye.x as f64, cam.eye.z as f64, 0.0], dt);
+            // a lift's car on a ride, or closing after it (lifts.rs)
+            if let Some(cars) = &self.world.lift_cars
+                && let Ok(mut cars) = cars.lock()
+            {
+                let ride = s.pred.as_ref().and_then(|p| p.player.lift_car(&p.cw));
+                for (at, v) in cars.update(ride, dt) {
+                    g.renderer.write_vertices(&g.ctx.queue, at, &v);
+                }
+            }
             g.renderer.update(&g.ctx.queue, &cam);
             let mut enc = g.ctx.device.create_command_encoder(&Default::default());
             g.renderer.encode(&mut enc, &view, None, &g.targets.depth, None);
@@ -2121,7 +2186,18 @@ mod window {
             // a landmark lift ride: the predicted player's fade (the server runs the same ride);
             // photo mode's free camera is not faded, and its frozen input cannot ride (no prompt).
             g.fade.draw(&mut enc, &view, if photo_on { 0.0 } else { s.pred.as_ref().map(|p| p.player.lift_fade()).unwrap_or(0.0) });
-            g.ui.hud.prompt = if photo_on { None } else { s.pred.as_ref().and_then(|p| p.player.lift_prompt(&p.cw)).map(|p| ("E".to_string(), crate::fade::prompt_text(&p))) };
+            g.ui.hud.prompt = if photo_on {
+                None
+            } else {
+                s.pred.as_ref()
+                    .and_then(|p| {
+                        p.player
+                            .lift_prompt(&p.cw)
+                            .map(|pr| crate::fade::prompt_text(&pr))
+                            .or_else(|| p.player.lift_choice(&p.cw).map(|(o, n)| crate::fade::choice_text(&o, &n)))
+                    })
+                    .map(|t| ("E".to_string(), t))
+            };
             // HUD: the connection state and ping in the objective chip.
             let (title, sub) = s.hud();
             if let Some(p) = s.pred.as_ref() {
@@ -2835,5 +2911,16 @@ mod tests {
         assert_eq!(args(&[]), (false, false, false));
         assert_eq!(args(&["--species-table", "--allometry-fix", "--young-trees"]), (true, true, true));
         assert_eq!(args(&["--young-trees", "--no-young-trees", "--no-species-table", "--no-allometry-fix"]), (false, false, false));
+    }
+
+    #[test]
+    fn stable_car_shadows_switch_online() {
+        let on = |flags: &[&str]| {
+            let raw: Vec<String> = ["--connect", "local"].iter().chain(flags).map(|s| s.to_string()).collect();
+            parse(&raw).expect("the online arguments parse").0.look.stable_car_shadows
+        };
+        assert!(on(&[]));
+        assert!(!on(&["--no-stable-car-shadows"]));
+        assert!(on(&["--no-stable-car-shadows", "--stable-car-shadows"]));
     }
 }

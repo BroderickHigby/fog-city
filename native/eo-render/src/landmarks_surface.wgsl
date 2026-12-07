@@ -169,6 +169,11 @@ fn lm_surface_kind(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: 
         }
         return;
     }
+// sf:LIFT_CAR+
+    if (lift_finish(m) >= 0) {
+        return; // a lift car's finishes (lift_car.wgsl `lift_surface`), carried on the far item's kind
+    }
+// sf:end
     if (kind == 8u) {
         // the Golden Gate's far item: only the towers' floodlighting (and, with
         // `finish`, the sea's light on its faces turned down).
@@ -198,6 +203,47 @@ fn lm_surface_kind(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: 
     // a bridge's own coat (eo-landmarks suspension.rs `finish_material`).
     let bridge = m.rough_flatten > 0.5;
     if (kind == 1u) {
+        let c0_raw = (*s).albedo;
+        if (bridge) {
+            if (lm_is_gg(world)) {
+                // Golden Gate deck lamp lenses (amber acrylic `0xc2a146` & south-approach tall
+                // luminaire `0xb9b7a6`): keep clean glass optics (no steel rust/rivets) and emit
+                // subtle physically scaled HDR bloom at dusk/night (PNNL-21894).
+                let c_gg = dot(world.xz - LM_GG_ORIGIN, LM_GG_AXIS);
+                let above_deck = world.y - lm_gg_deck_top(c_gg);
+                let is_amber_lens = above_deck > 4.0 && c0_raw.r > 0.40 && c0_raw.g > 0.25 && c0_raw.g > c0_raw.r * 0.50 && c0_raw.b < 0.14;
+                let is_tall_lens = above_deck > 6.0 && c0_raw.r > 0.38 && c0_raw.g > 0.36 && c0_raw.b > 0.28 && abs(c0_raw.r - c0_raw.g) < 0.08;
+                if (is_amber_lens || is_tall_lens) {
+                    (*s).rough = 0.18;
+                    (*s).metal = 0.0;
+                    (*s).env = 0;
+                    let lamps = skyu.night.x;
+                    if (lamps > 0.001) {
+                        let face_cd = select(LM_GG_LENS_CD.y, LM_GG_LENS_CD.x, n.y < -0.45);
+                        let raw_hdr = face_cd * skyu.bloom_w2.z * 0.22;
+                        let bloom_hdr = clamp(raw_hdr, select(0.85, 1.85, n.y < -0.45), select(1.80, 3.80, n.y < -0.45));
+                        let lens_rgb = select(vec3<f32>(1.04, 0.98, 0.86), LM_GG_LENS_RGB, is_amber_lens);
+                        rm_emit = rm_emit + lens_rgb * (bloom_hdr * lamps);
+                    }
+                    return;
+                }
+            } else {
+                // Bay Bridge West Span lower-deck linear LED luminaire diffusers (`0xe2e6e5`):
+                // skip steel paint weathering and emit crisp HDR luminance for covered-deck bloom.
+                let c_bay = dot(world.xz - LM_BAY_ORIGIN, LM_BAY_AXIS);
+                let dh_bay = lm_bay_deck_top(c_bay) - world.y;
+                let is_bay_lens = n.y < -0.75 && dh_bay > 0.35 && dh_bay < LM_BAY_DECK[6] - 1.2 && c0_raw.r > 0.55 && c0_raw.g > 0.55 && c0_raw.b > 0.55;
+                if (is_bay_lens) {
+                    (*s).rough = 0.22;
+                    (*s).metal = 0.0;
+                    (*s).env = 0;
+                    let cov_on = max(skyu.night.x, 0.70);
+                    let hdr = clamp(LM_BAY_LOWER_LENS_CD * skyu.bloom_w2.z * 0.30, 1.85, 3.60);
+                    rm_emit = rm_emit + LM_BAY_LOWER_LENS_RGB * (hdr * cov_on);
+                    return;
+                }
+            }
+        }
         // the bridges' paint is renewed panel by panel and touched up: its
         // tone wanders little over a member (a fifth of the landmark steel's
         // 9 m patches, half its 2.6 m ones), where the landmark mottle drew blotches.
@@ -232,6 +278,15 @@ fn lm_surface_kind(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: 
                 lm_gg_age_paint(s, world, n, uv, footprint, vertical, ud.x);
             }
         }
+        let fs = lm_fade(footprint, LM_PS_PLATE_U);
+        let fr2 = lm_fade(footprint, LM_PS_RIVET_PITCH);
+        var h0 = vec2<f32>(0.0, 0.0);
+        if (fs + fr2 > 0.0) {
+            h0 = lm_steel_height(uv);
+            let hx = lm_steel_height(uv + du);
+            let hy = lm_steel_height(uv + dv);
+            (*s).n = lm_bump(n, dpx, dpy, h0.x * fs + h0.y * fr2, hx.x * fs + hx.y * fr2, hy.x * fs + hy.y * fr2);
+        }
         // (the bridges' coat a quarter of the landmark steel's roughness spread:
         // one film, renewed as one; its patches under 0.5 took the sky's sharp
         // reflection and drew the clouds on the struts.)
@@ -239,16 +294,26 @@ fn lm_surface_kind(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: 
         (*s).rough = clamp((*s).rough + lm_noise(local / (LM_PS_PATCH_M * 0.7) + vec3<f32>(5.1, 2.3, 9.4)) * spread
             + chalk / max(1e-3, LM_PS_CHALK_TONE) * LM_PS_CHALK_ROUGH, 0.2, 0.95);
         if (bridge && LM_AGE_MATTE_ON && lm_is_gg(world)) {
-            // (`matte`) the chalked coat's flat finish.
-            (*s).rough = max((*s).rough, LM_AGE_ROUGH);
+            // (`matte`) Distant chalked acrylic stays flat (`LM_AGE_ROUGH`), while close-range
+            // riveted tower steel collars, cable bands, plate crevices, and stainless walkway
+            // hardware retain crisp micro-specular contrast & directional sun glints.
+            let is_bare_hw = c0_raw.b > c0_raw.r * 0.65 && abs(c0_raw.r - c0_raw.b) < 0.09;
+            if (is_bare_hw) {
+                (*s).rough = clamp(0.34 + 0.08 * clamp(tone * 4.0, -1.0, 1.0), 0.26, 0.48);
+                (*s).metal = max((*s).metal, 0.65);
+            } else {
+                let rivet_crown = clamp(h0.y / max(LM_PS_RIVET_HEIGHT, 1e-4), 0.0, 1.0) * fr2;
+                let seam_crev = clamp(-h0.x / max(LM_PS_SEAM_DEPTH, 1e-4), 0.0, 1.0) * fs;
+                let c_gg = dot(world.xz - LM_GG_ORIGIN, LM_GG_AXIS);
+                let deck_band = 1.0 - lm_ss(3.5, 10.0, abs(world.y - lm_gg_deck_top(c_gg)));
+                let near_spec = lm_fade(footprint, 0.28);
+                let collar_floor = mix(LM_AGE_ROUGH, 0.56, near_spec * (0.60 * deck_band + 0.30 * lm_ss(0.35, 0.85, abs(n.y))));
+                (*s).rough = clamp(max((*s).rough, collar_floor) - 0.38 * rivet_crown + 0.09 * seam_crev, 0.34, 0.96);
+                (*s).ao = (*s).ao * (1.0 - 0.16 * seam_crev);
+            }
         }
-        let fs = lm_fade(footprint, LM_PS_PLATE_U);
-        let fr2 = lm_fade(footprint, LM_PS_RIVET_PITCH);
-        if (fs + fr2 > 0.0) {
-            let h0 = lm_steel_height(uv);
-            let hx = lm_steel_height(uv + du);
-            let hy = lm_steel_height(uv + dv);
-            (*s).n = lm_bump(n, dpx, dpy, h0.x * fs + h0.y * fr2, hx.x * fs + hx.y * fr2, hy.x * fs + hy.y * fr2);
+        if (bridge && CC0_WORLD_DECALS) {
+            cc0_world_decals(s, world, n, dpx, dpy);
         }
         rm_emit = rm_emit + lm_floodlit(world, (*s).n, (*s).albedo);
         if (bridge) {
@@ -289,6 +354,9 @@ fn lm_surface_kind(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: 
             let hx = lm_concrete_height(uv + du) * fj + lm_board(world + dpx, n).y * fb;
             let hy = lm_concrete_height(uv + dv) * fj + lm_board(world + dpy, n).y * fb;
             (*s).n = lm_bump(n, dpx, dpy, h0, hx, hy);
+        }
+        if (bridge && CC0_WORLD_DECALS) {
+            cc0_world_decals(s, world, n, dpx, dpy);
         }
     }
 }
@@ -555,7 +623,58 @@ fn lm_vf_rect(a: f32, b: f32, c: f32) -> f32 {
 //    the face across the gap (lm_vf_rect over its four quadrants).
 // The occluders' own reflected light (paint of a 0.14 albedo) is left out.
 fn lm_bridge_sky_vis(p: vec3<f32>, n: vec3<f32>) -> f32 {
-    if (!LM_SHADE2_ON || !lm_is_gg(p)) {
+    if (!lm_is_gg(p)) {
+        // Bay Bridge West Span: analytic Howell B-14/B-15 upper-deck and lower-deck
+        // sky occlusion so the covered lower deck, stiffening truss interior, and
+        // piers receive genuine upper-deck ambient/sky occlusion.
+        if (!LM_BAY_SHADE2_ON) {
+            return 1.0;
+        }
+        let ax = LM_BAY_AXIS;
+        let across = vec2<f32>(-ax.y, ax.x);
+        let rel = p.xz - LM_BAY_ORIGIN;
+        let c = dot(rel, ax);
+        let u = dot(rel, across);
+        let hw = LM_BAY_DECK[7];
+        if (c <= LM_BAY_DECK[0] || c >= LM_BAY_DECK[1] || abs(u) >= hw + 40.0) {
+            return 1.0;
+        }
+        let upper_top = lm_bay_deck_top(c);
+        let lower_top = upper_top - LM_BAY_DECK[6];
+        let na = dot(n.xz, across);
+        let nc = dot(n.xz, ax);
+        let horiz = max(abs(na) + abs(nc), 1e-4);
+        var f = 0.0;
+        // Upper roadway slab + floor-beam soffit occluding the lower deck & truss interior.
+        let dh_up = upper_top - 1.35 - p.y;
+        if (dh_up > 0.05) {
+            let ea = hw - u;
+            let eb = hw + u;
+            let f_up = 0.5 * (ea / sqrt(ea * ea + dh_up * dh_up) + eb / sqrt(eb * eb + dh_up * dh_up));
+            let e = max(select(eb, ea, na > 0.0), 0.0);
+            let f_side = 0.5 * (1.0 - dh_up / sqrt(dh_up * dh_up + e * e));
+            let f_vert = (abs(na) * f_side + abs(nc) * 0.5 * f_up) / horiz;
+            f = select((1.0 + n.y) * f_vert, n.y * f_up + (1.0 - n.y) * f_vert, n.y > 0.0);
+            // Flanking stiffening truss planes attenuate remaining low-elevation side sky inside the lower deck.
+            let in_corridor = (1.0 - lm_ss(hw - 0.4, hw + 0.8, abs(u)))
+                * lm_ss(lower_top - 1.0, lower_top - 0.1, p.y);
+            f = clamp(f + (1.0 - f) * 0.28 * in_corridor, 0.0, 0.88);
+        }
+        // Lower roadway slab occluding piers and underside chords below the lower deck.
+        let dh_lo = lower_top - 0.35 - p.y;
+        if (dh_lo > 0.05) {
+            let ea = hw - u;
+            let eb = hw + u;
+            let f_up = 0.5 * (ea / sqrt(ea * ea + dh_lo * dh_lo) + eb / sqrt(eb * eb + dh_lo * dh_lo));
+            let e = max(select(eb, ea, na > 0.0), 0.0);
+            let f_side = 0.5 * (1.0 - dh_lo / sqrt(dh_lo * dh_lo + e * e));
+            let f_vert = (abs(na) * f_side + abs(nc) * 0.5 * f_up) / horiz;
+            let f_lo = select((1.0 + n.y) * f_vert, n.y * f_up + (1.0 - n.y) * f_vert, n.y > 0.0);
+            f = max(f, f_lo);
+        }
+        return clamp(1.0 - f, 0.0, 1.0);
+    }
+    if (!LM_SHADE2_ON) {
         return 1.0;
     }
     let ax = LM_GG_AXIS;
@@ -4469,7 +4588,33 @@ fn lm_conservatory_surface(
         lm_bridge_cobble(s, m, world, n, dpx, dpy, ft, fb, floor_y);
         return;
     }
-    lm_bridge_brick(s, m, world, n, dpx, dpy, ft, fb, uv, du, dv, floor_y);
+    if (tag > LM_PARK_BRIDGE_BRICK - 0.5) {
+        lm_bridge_brick(s, m, world, n, dpx, dpy, ft, fb, uv, du, dv, floor_y);
+        return;
+    }
+    if (tag > LM_FERRY_CLOCK_DIAL - 0.5) {
+        // Ferry Building 22-ft clock dials & flagstaff (`LM_FERRY_CLOCK_DIAL`): crisp painted-white face by day,
+        // subtle warm ivory backlit milk-glass HDR bloom on the four vertical dials at dusk/night.
+        let fine = lm_noise(world * 3.5) * 0.03;
+        (*s).albedo = (*s).albedo * (1.0 + fine);
+        (*s).rough = 0.68;
+        (*s).metal = 0.0;
+        let lamps = skyu.night.x;
+        if (lamps > 0.001 && abs(n.y) < 0.35 && world.y < floor_y) {
+            rm_emit = rm_emit + vec3<f32>(1.55, 1.36, 0.98) * lamps;
+        }
+        return;
+    }
+    // Ferry Building nave roof monitor clerestory & skylight (`LM_FERRY_CLERESTORY`): smooth architectural
+    // glazing by day, subtle warm golden interior clerestory HDR glow at dusk/night.
+    (*s).rough = 0.08;
+    (*s).metal = 0.0;
+    (*s).env = 0;
+    let lamps_cl = skyu.night.x;
+    if (lamps_cl > 0.001) {
+        let side_w = 0.45 + 0.55 * (1.0 - abs(n.y));
+        rm_emit = rm_emit + vec3<f32>(1.15, 0.80, 0.40) * (lamps_cl * side_w);
+    }
 }
 
 fn lm_building_surface(s: ptr<function, Surface>, m: Material, kind: u32, world: vec3<f32>, n: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>) {
@@ -4674,6 +4819,27 @@ fn lm_pulse(x: f32, w: f32, duty: f32) -> f32 {
 // 4 cd/m2 (an LED field behind a perforated screen, read against the lit
 // windows' 8 cd/m2).
 // INFERRED: an office floor's lighting zone (a bay of the ceiling grid), 6 m.
+// Skyline curtain-wall panes (lm_authored3/4): each module x storey cell's random tilt and the
+// smooth wave over the wall, radians. Off: at least 0.8-1.26 degree a pane (and 0.23-0.57 of
+// wave), so the per-pixel traced mirror broke a tower's picture into pane-sized pieces (60 % of
+// Millennium Tower's joints showed a different piece on each side).
+// sf:WINDOW_GLASS-
+const LM_PANE_TILT_LO: f32 = 0.014;
+const LM_PANE_TILT_HI: f32 = 0.022;
+const LM_PANE_WAVE_LO: f32 = 0.004;
+const LM_PANE_WAVE_HI: f32 = 0.010;
+const LM_PANE_DATA_TILT: bool = true;
+// sf:end
+// sf:WINDOW_GLASS+
+// (`--window-glass`) set as kit glazing is (rooms.wgsl FG_TILT, WG_WAVE_SLOPE): a pane within
+// ~0.13 degree of its neighbours' plane and a ~0.06 degree roller wave, whatever the facade's
+// data jitter, so a tower reflects its street as one picture broken at the joints.
+const LM_PANE_TILT_LO: f32 = 0.0022;
+const LM_PANE_TILT_HI: f32 = 0.0022;
+const LM_PANE_WAVE_LO: f32 = 0.0011;
+const LM_PANE_WAVE_HI: f32 = 0.0011;
+const LM_PANE_DATA_TILT: bool = false;
+// sf:end
 const LM_ZONE_M: f32 = 6.0;
 
 // The crown's height over the top floor: 'the top 150 feet (46 m) above the
@@ -4849,7 +5015,7 @@ fn lm_authored3(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
     if (r2.x < 0.5) {
         (*s).metal = mix((*s).metal, r3.x, glass);
         lm_glaze = max(glass, polish * vertical);
-        let tilt_eff = select(r3.y, max(r3.y, mix(0.014, 0.022, lm_ss(0.35, 0.68, r0.z * r0.w))), SF_GLASS_RT);
+        let tilt_eff = select(r3.y, max(select(0.0, r3.y, LM_PANE_DATA_TILT), mix(LM_PANE_TILT_LO, LM_PANE_TILT_HI, lm_ss(0.35, 0.68, r0.z * r0.w))), SF_GLASS_RT);
         if (tilt_eff > 0.0) {
             let j = (vec2<f32>(st_hash(cell * vec2<f32>(1.37, 2.11) + seed + 3.3), st_hash(cell * vec2<f32>(2.71, 1.13) + seed + 8.1)) * 2.0 - 1.0) * tilt_eff;
             let far_k = lm_ss(0.3, 1.0, max(fu, fv));
@@ -4886,11 +5052,11 @@ fn lm_authored3(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
             (*s).rough = mix((*s).rough, 0.24, curtain_w * 0.85);
             (*s).metal = mix((*s).metal, 0.74, curtain_w * 0.85);
         }
-        let tilt_amp = max(r3.y, mix(0.014, 0.022, curtain_w));
+        let tilt_amp = max(select(0.0, r3.y, LM_PANE_DATA_TILT), mix(LM_PANE_TILT_LO, LM_PANE_TILT_HI, curtain_w));
         let far_k = lm_ss(0.40, 1.35, max(fu, fv));
         let j = (vec2<f32>(st_hash(cell * vec2<f32>(1.37, 2.11) + seed + 3.3), st_hash(cell * vec2<f32>(2.71, 1.13) + seed + 8.1)) * 2.0 - 1.0) * (tilt_amp * (1.0 - far_k));
         let wave_a = vec2<f32>(u * 0.22 + seed.x * 5.0, v * 0.30);
-        let jm = (vec2<f32>(st_noise(wave_a), st_noise(wave_a + vec2<f32>(7.1, 2.9))) * 2.0 - 1.0) * mix(0.004, 0.010, curtain_w);
+        let jm = (vec2<f32>(st_noise(wave_a), st_noise(wave_a + vec2<f32>(7.1, 2.9))) * 2.0 - 1.0) * mix(LM_PANE_WAVE_LO, LM_PANE_WAVE_HI, curtain_w);
         let tt = vec3<f32>(t.x, 0.0, t.y);
         let gn = normalize(n + tt * (j.x + jm.x) + vec3<f32>(0.0, j.y + jm.y, 0.0));
         let g_lum = max(dot(r1.xyz, vec3<f32>(0.2126, 0.7152, 0.0722)), 1e-3);
@@ -5189,7 +5355,7 @@ fn lm_authored4(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
     if (r2.x < 0.5) {
         (*s).metal = mix((*s).metal, r3.x, glass);
         lm_glaze = max(glass, polish * vertical);
-        let tilt_eff = select(r3.y, max(r3.y, mix(0.014, 0.022, lm_ss(0.35, 0.68, r0.z * r0.w))), SF_GLASS_RT);
+        let tilt_eff = select(r3.y, max(select(0.0, r3.y, LM_PANE_DATA_TILT), mix(LM_PANE_TILT_LO, LM_PANE_TILT_HI, lm_ss(0.35, 0.68, r0.z * r0.w))), SF_GLASS_RT);
         if (tilt_eff > 0.0) {
             let j = (vec2<f32>(st_hash(cell * vec2<f32>(1.37, 2.11) + seed + 3.3), st_hash(cell * vec2<f32>(2.71, 1.13) + seed + 8.1)) * 2.0 - 1.0) * tilt_eff;
             let far_k = lm_ss(0.3, 1.0, max(fu, fv));
@@ -5257,10 +5423,10 @@ fn lm_authored4(s: ptr<function, Surface>, m: Material, world: vec3<f32>, n: vec
                 (*s).ao = clamp((*s).ao * mix(1.0, select(0.52, 0.82, view.y > 0.0), rev_w * 0.65), 0.18, 1.0);
             }
         }
-        let tilt_amp = max(r3.y, mix(0.014, 0.022, curtain_w));
+        let tilt_amp = max(select(0.0, r3.y, LM_PANE_DATA_TILT), mix(LM_PANE_TILT_LO, LM_PANE_TILT_HI, curtain_w));
         let j = (vec2<f32>(st_hash(cell * vec2<f32>(1.37, 2.11) + seed + 3.3), st_hash(cell * vec2<f32>(2.71, 1.13) + seed + 8.1)) * 2.0 - 1.0) * (tilt_amp * (1.0 - far_k));
         let wave_a = vec2<f32>(u * 0.22 + seed.x * 5.0, v * 0.30);
-        let jm = (vec2<f32>(st_noise(wave_a), st_noise(wave_a + vec2<f32>(7.1, 2.9))) * 2.0 - 1.0) * mix(0.004, 0.010, curtain_w);
+        let jm = (vec2<f32>(st_noise(wave_a), st_noise(wave_a + vec2<f32>(7.1, 2.9))) * 2.0 - 1.0) * mix(LM_PANE_WAVE_LO, LM_PANE_WAVE_HI, curtain_w);
         let gn = normalize(n + tt * (j.x + jm.x) + vec3<f32>(0.0, j.y + jm.y, 0.0));
         let g_lum = max(dot(r1.xyz, vec3<f32>(0.2126, 0.7152, 0.0722)), 1e-3);
         let g_hue = mix(vec3<f32>(1.0), clamp(r1.xyz / g_lum, vec3<f32>(0.68), vec3<f32>(1.28)), 0.55);
@@ -6299,7 +6465,7 @@ fn nt_lawn_tone(c: vec3<f32>, lawn: f32) -> vec3<f32> {
     return c * mix(vec3<f32>(1.0), nt_lawn_tint, lawn);
 }
 // sf:end
-// sf:TURF&LAWN_KEEP+
+// sf:TURF&LAWN_KEEP&!TURF_SWARD+
 // (`--lawn-keep`) The aerial survey's colour (`--no-aerial-ground`) is a 2 m summer
 // image carrying baked-in tree shadows, footpaths, picnic blankets and blurred low-res
 // texels over park lawns. Mapped irrigated lawns keep their own clean lawn tone so the
@@ -6307,6 +6473,23 @@ fn nt_lawn_tone(c: vec3<f32>, lawn: f32) -> vec3<f32> {
 fn nt_lawn_keep(tone: vec3<f32>, aerial: vec3<f32>) -> f32 {
     _ = aerial;
     let lawn = nt_turf_weight(tone).x;
+    return 1.0 - lawn;
+}
+// sf:end
+// sf:TURF&LAWN_KEEP&TURF_SWARD+
+// (`--lawn-keep`) The aerial survey's colour (`--no-aerial-ground`) is a 2 m summer
+// image carrying baked-in tree shadows, footpaths, picnic blankets and blurred low-res
+// texels over park lawns. Mapped irrigated lawns keep their own clean lawn tone so the
+// cascaded grass scans and live shadows define the turf; unmown hills keep the survey.
+// (`--turf-sward`) The image's dry and worn share is kept as the lawn's wear mask (never
+// its colour), and the pre-aerial tone's lawn weight gates the sward's terrain terms
+// (turf_sward.wgsl `ts_lawn_w`, `ts_aerial_wear`): the hills reach `nt_turf` green too.
+// Only the surveyed lawn tone (eo-landmarks ground_cover.rs LAWN_PAIR, luminance 0.15-0.20)
+// counts, not the yards' measured green (ground2.rs YARD, 0.094): no lawn the map lacks.
+fn nt_lawn_keep(tone: vec3<f32>, aerial: vec3<f32>) -> f32 {
+    let lawn = nt_turf_weight(tone).x;
+    ts_lawn_w = lawn * smoothstep(0.115, 0.14, dot(tone, vec3<f32>(0.2126, 0.7152, 0.0722)));
+    ts_aerial_wear = ts_cover_wear(aerial);
     return 1.0 - lawn;
 }
 // sf:end
@@ -6379,7 +6562,19 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
 // sf:TURF&LAWN_PATTERN+
     alb = nt_lawn_pattern(alb, w, p, v, fw); // (`--lawn-pattern`) in place of the tones and stripes above
 // sf:end
-// sf:TURF+
+// sf:TURF&TURF_SWARD+
+    // (`--turf-sward`) the mapped lawn's colour, wear and straw from the sward's field (turf_sward.wgsl)
+    let ts_w = clamp(ts_lawn_w, 0.0, 1.0) * w.x;
+    let ts_patch = TsPatch(TS_PRESET_IRRIGATED_PARK, ts_aerial_wear, 1.0e4);
+    if (ts_w > 0.0) {
+        var ts_s = *s;
+        ts_s.albedo = alb;
+        ts_surface(&ts_s, world, n, dpx, dpy, ts_patch);
+        alb = mix(alb, ts_s.albedo, ts_w);
+        (*s).rough = mix((*s).rough, ts_s.rough, ts_w);
+    }
+// sf:end
+// sf:TURF&!TURF_SWARD+
     // Spectral chlorophyll canopy optics: dual-lobe sunlit golden-green transmission + grazing
     // waxy satin blade sheen on sunlit hillsides, keeping shaded slopes & wall shadows luminous
     // cool forest-emerald (never crushed coal black) via sky/grass indirect bounce lift.
@@ -6405,6 +6600,37 @@ fn nt_turf(s: ptr<function, Surface>, w: vec2<f32>, world: vec3<f32>, n: vec3<f3
     let spectral = mix(vec3<f32>(1.0), sun_tint * shade_tint * canopy_tint * wall_lift, w.x);
     (*s).albedo = mix((*s).albedo, alb * canopy * spectral, w.y);
     (*s).ao = mix((*s).ao, max((*s).ao, 0.66), (1.0 - share) * w.x);
+// sf:end
+// sf:TURF&TURF_SWARD+
+    // (`--turf-sward`) on a mapped lawn (the pre-aerial tone's weight, `nt_lawn_keep`) the
+    // canopy's optics from the sward's material (turf_sward.wgsl `ts_canopy_tint`): toward the
+    // sun the blades' transmitted green and a sheen, not a gold glow; no blue cast in the shade
+    // and no lift of the shade; the forward lobe of the RPV capped. Elsewhere as before.
+    let graz = 1.0 - mv;
+    let fwd = smoothstep(-0.2, 0.85, dot(-v, l));
+    let half_v = normalize(l + v);
+    let ndh = max(dot((*s).n, half_v), 0.0);
+    let satin = share * pow(graz, 2.2) * pow(ndh, 6.0) * 0.16 * w.x;
+    let sun_glow = share * (0.48 + 0.55 * graz + 0.38 * fwd);
+    let sun_tint = mix(vec3<f32>(1.0), vec3<f32>(1.13, 1.06, 0.76), clamp(sun_glow * 0.76, 0.0, 1.0)) + vec3<f32>(1.05, 1.10, 0.78) * satin;
+    var moist_k = 0.0;
+    var wall_lift = 1.0;
+    if (amb_on()) {
+        let sky_v = amb_vis(amb_sample(world, n), n);
+        moist_k = (1.0 - smoothstep(0.56, 0.90, sky_v)) * w.x * smoothstep(0.15, 0.65, share);
+        let wall_crush = 1.0 - smoothstep(0.15, 0.72, sky_v);
+        wall_lift = 1.0 + 0.95 * wall_crush * (1.0 - share) * w.x * (1.0 - ts_w);
+    }
+    let canopy_tint = mix(vec3<f32>(1.0), vec3<f32>(0.76, 0.90, 0.80), moist_k * 0.55);
+    let shade_tint = mix(vec3<f32>(1.0), vec3<f32>(0.84, 1.05, 1.14), (1.0 - share) * w.x);
+    let spectral_old = mix(vec3<f32>(1.0), sun_tint * shade_tint * canopy_tint * wall_lift, w.x);
+    let ts_tint = ts_canopy_tint(alb, n, v, l, share, ts_patch);
+    let spectral = mix(spectral_old, ts_tint * canopy_tint * wall_lift, ts_w);
+    let canopy_ts = mix(canopy, min(canopy, mix(1.46, 1.12, fwd)), ts_w);
+    (*s).albedo = mix((*s).albedo, alb * canopy_ts * spectral, w.y);
+    (*s).ao = mix((*s).ao, max((*s).ao, 0.66), (1.0 - share) * w.x * (1.0 - ts_w));
+// sf:end
+// sf:TURF+
 }
 // sf:end
 // sf:COVER+

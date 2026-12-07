@@ -258,6 +258,12 @@ fn rr_eval_miss(world: vec3<f32>, n: vec3<f32>, o: vec3<f32>, l: vec3<f32>, roug
         return vec4<f32>(rt_interior_miss_radiance(), rr.fwd.w);
     }
 // sf:end
+// sf:INTERIOR_VOLUMES_ALL+
+    let iv_m = rt_iv_eval(world);
+    if (iv_m.seal_sky > 0.5) {
+        return vec4<f32>(iv_m.ambient * 0.45, rr.fwd.w);
+    }
+// sf:end
     var rad = rr_miss_sky(l, rough, env_i);
     var t = rr.fwd.w;
     let far = rr_skyline_far_hit(world, l, rr.fwd.w * 0.78);
@@ -487,17 +493,25 @@ fn rr_trace(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (dot(n, v) < 0.0) {
         n = -n; // a two-sided face seen from behind
     }
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
+    // Interior honed marble/terrazzo floors narrow the VNDF lobe toward the mirror ray so 1 ray/texel
+    // crisply resolves overhead fluorescent tubes, signs, and columns.
+    var in_int_floor = false;
+// sf:end
 // sf:INTERIOR_PBR+
-    // (`--interior-pbr`) on the market's honed floor (roughness <= 0.12) the lobe narrows toward the
-    // mirror ray: one ray a texel finds the 0.14 m ceiling bars, the endcaps and the coolers.
-    let in_int_floor = rt_in_interior_enclosure(c.xyz + rr.cam.xyz) > 0.5 && n.y > 0.85;
+    in_int_floor = in_int_floor || (rt_in_interior_enclosure(c.xyz + rr.cam.xyz) > 0.5 && n.y > 0.85);
+// sf:end
+// sf:INTERIOR_VOLUMES_ALL+
+    in_int_floor = in_int_floor || (rt_iv_eval(c.xyz + rr.cam.xyz).seal_sky > 0.5 && n.y > 0.85);
+// sf:end
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
     let trace_rough = mix(rough, rough * 0.45, select(0.0, 1.0 - smoothstep(0.10, 0.22, rough), in_int_floor));
 // sf:end
     var l = reflect(-v, n);
-// sf:INTERIOR_PBR-
+// sf:!INTERIOR_PBR&!INTERIOR_VOLUMES_ALL+
     if (rough >= RR_MIRROR) {
         let h = rr_vndf(v, n, rough * rough, rt_rand2(gid.xy, u32(rr.cam.w), 0x5bd1e995u));
-// sf:INTERIOR_PBR+
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
     if (trace_rough >= RR_MIRROR) {
         let h = rr_vndf(v, n, trace_rough * trace_rough, rt_rand2(gid.xy, u32(rr.cam.w), 0x5bd1e995u));
 // sf:end
@@ -695,18 +709,25 @@ fn rr_temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let px = min(hp * 2, vec2<i32>(rr.size.zw) - 1);
     let rough = textureLoad(rr_gb_c, px, 0).a;
-// sf:!RT_REFINE&!INTERIOR_PBR+
-    let most = mix(1.0, rr.params.w, smoothstep(RR_MIRROR, 0.35, rough));
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
+    var in_int_floor = false;
+// sf:end
 // sf:INTERIOR_PBR+
-    // (`--interior-pbr`) the market's honed floor keeps a mirror's short history
-    let in_int_floor = rt_in_interior_enclosure(rr_pos(px).xyz + rr.cam.xyz) > 0.5 && g.y > 0.85;
+    in_int_floor = in_int_floor || (rt_in_interior_enclosure(rr_pos(px).xyz + rr.cam.xyz) > 0.5 && g.y > 0.85);
+// sf:end
+// sf:INTERIOR_VOLUMES_ALL+
+    in_int_floor = in_int_floor || (rt_iv_eval(rr_pos(px).xyz + rr.cam.xyz).seal_sky > 0.5 && g.y > 0.85);
+// sf:end
+// sf:INTERIOR_PBR|INTERIOR_VOLUMES_ALL+
     let eff_rough = mix(rough, rough * 0.45, select(0.0, 1.0 - smoothstep(0.10, 0.22, rough), in_int_floor));
-// sf:!RT_REFINE&INTERIOR_PBR+
+// sf:end
+// sf:!INTERIOR_PBR&!INTERIOR_VOLUMES_ALL+
+    let eff_rough = rough;
+// sf:end
+// sf:RT_REFINE-
     let most = mix(1.0, rr.params.w, smoothstep(RR_MIRROR, 0.35, eff_rough));
-// sf:RT_REFINE&!INTERIOR_PBR+
-    let most = mix(1.0, rr.params.w, pow(clamp((rough - RR_MIRROR) / 0.24, 0.0, 1.0), 0.85)); // (`--rt-refine`)
-// sf:RT_REFINE&INTERIOR_PBR+
-    let most = mix(1.0, rr.params.w, pow(clamp((eff_rough - RR_MIRROR) / 0.24, 0.0, 1.0), 0.85));
+// sf:RT_REFINE+
+    let most = mix(1.0, rr.params.w, pow(clamp((eff_rough - RR_MIRROR) / 0.24, 0.0, 1.0), 0.85)); // (`--rt-refine`)
 // sf:end
     var hist = vec4<f32>(0.0);
     var mom = vec4<f32>(0.0);

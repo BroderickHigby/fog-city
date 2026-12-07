@@ -75,6 +75,13 @@ pub const SURFACE_AUTHORED: u32 = 7;
 /// floodlighting at night (`BridgeFeatures::night`). The first kind past
 /// bits 25-27: its fourth bit is flag bit 31 (`surface_flags`).
 pub const SURFACE_FLOODLIT_FAR: u32 = 8;
+/// A lift car's finishes (eo-landmarks lift_car.rs; lift_car.rs here, `// sf:LIFT_CAR`): every surface kind is
+/// taken, so they ride on the far item's (`LIFT_CARRIER`: the landmark class's pipeline, whose dispatch they
+/// leave before the far item's branch) with the finish in the material's `thin_absorption`, which a vertex-colour
+/// landmark material does not read otherwise (the house's -1 and the bridge net's -5 aside): `LIFT_FINISH_BASE`
+/// less 0 brushed stainless, 1 the studded rubber floor, 2 a lit lens, 3 a plain matte finish.
+pub const LIFT_CARRIER: u32 = SURFACE_FLOODLIT_FAR;
+pub const LIFT_FINISH_BASE: f32 = -10.0;
 /// Material flag: a floodlit landmark material (`base.rgb`: the floodlights'
 /// illuminance in lux at the lit band's foot, its foot and head in world y;
 /// a vertex-colour material does not read `base.rgb` otherwise).
@@ -95,6 +102,18 @@ pub const SURFACE_LAKE_STONE: u32 = 12;
 pub const SURFACE_PARK_TRAIL: u32 = 13;
 pub const SURFACE_LITTORAL: u32 = 14;
 pub const SURFACE_GARDEN_SOIL: u32 = 15;
+
+/// A lift car's finish (0 steel, 1 floor, 2 lamp, 3 plain), if `kind` names one (`LIFT_CARRIER`).
+pub fn lift_finish(kind: Option<&str>) -> Option<u32> {
+    use eo_landmarks::lift_car as lc;
+    [lc::STEEL, lc::FLOOR, lc::LAMP, lc::PLAIN].iter().position(|f| kind == Some(*f)).map(|i| i as u32)
+}
+
+/// The `detail_surface_tag` code of the Ferry Building's clock dials
+/// (`landmarks_surface.wgsl` `LM_FERRY_CLOCK_DIAL`), past the park bridges' -19 to -22.
+const FERRY_CLOCK_DIAL_TAG: f32 = -23.0;
+/// The code of its nave clerestory and skylight (`LM_FERRY_CLERESTORY`).
+const FERRY_CLERESTORY_TAG: f32 = -24.0;
 
 /// Map named high-detail landmark PBR surface tags (`"lm-*"`) to their negative
 /// `SURFACE_PRECAST` (`kind == 4u`) sentinel IDs in `landmarks_surface.wgsl`.
@@ -123,6 +142,8 @@ pub fn detail_surface_tag(kind: Option<&str>, options: Option<&serde_json::Value
         "park-bridge-roman" => Some(-20.0),
         "park-bridge-cobble" => Some(-21.0),
         "park-bridge-brick" => Some(-22.0),
+        "lm-ferry-clock-dial" => Some(FERRY_CLOCK_DIAL_TAG),
+        "lm-ferry-clerestory" => Some(FERRY_CLERESTORY_TAG),
         _ => None,
     }
 }
@@ -146,6 +167,7 @@ pub fn surface_code(kind: Option<&str>) -> u32 {
         Some("lake-stone") => SURFACE_LAKE_STONE,
         Some("park-masonry") => SURFACE_PARK_STONE,
         Some("authored") => SURFACE_AUTHORED,
+        k if lift_finish(k).is_some() => LIFT_CARRIER,
         _ => SURFACE_NONE,
     }
 }
@@ -193,6 +215,10 @@ pub struct LandmarkStatic {
     /// `--no-landmark-access`): eo-app compiles their shader terms in with it
     /// (look.rs `ShaderFeatures::landmark_access`).
     pub access: bool,
+    /// The lifts' cars, doors and landing doors (eo-landmarks `Lift::car_structures`: names with `:lift-`):
+    /// each one's name and its vertices' first index and count in the scene, which the host rewrites on a
+    /// ride (`Renderer::write_vertices`).
+    pub lift_parts: Vec<(String, u32, u32)>,
 }
 
 fn srgb_byte(c: f32) -> u32 {
@@ -210,12 +236,15 @@ pub fn material(m: &eo_landmarks::data::Material, anchor: [f64; 2], landmark: bo
     let mut g = GpuMaterial::vertex_colour();
     g.params = [m.roughness as f32, m.metalness as f32, anchor[0] as f32, anchor[1] as f32];
     g.flags = F_VERTEX_COLOUR | if landmark { F_LANDMARK } else { 0 } | surface_flags(surface_code(m.surface.as_deref()));
+    if let Some(f) = lift_finish(m.surface.as_deref()) {
+        g.thin_absorption = LIFT_FINISH_BASE - f as f32; // (`LIFT_CARRIER`) the lift finish's word
+    }
     if surface_code(m.surface.as_deref()) == SURFACE_PRECAST {
         // the precast surface's panel bay and storey (its
         // `surfaceOptions`, else the JS defaults) ride in two words a
         // vertex-colour material does not read (they are the kit's roughness
         // flattening and the thin glazing's absorption). Named `"lm-*"` PBR
-        // tags share the negative sentinel range (`-2.0..-18.0`) and carry an
+        // tags share the negative sentinel range (`-2.0..-24.0`) and carry an
         // optional `floorY` (falling back to `storeyM`, else `0.0`).
         let o = m.surface_options.as_ref();
         if let Some(tag) = detail_surface_tag(m.surface.as_deref(), o) {
@@ -354,10 +383,26 @@ pub fn append(scene: &mut Scene, set: &LandmarkSet, materials: &mut MaterialTabl
             meshes.push(&w.far);
         }
     }
+    // Golden Gate Toll Plaza booth glazing (`F_GLASS | F_BLEND`): emitted alongside
+    // blended landmark structures whenever the `"toll-plaza"` draw is present and not
+    // already supplied in `set.structures`.
+    let has_toll_plaza = set.landmarks.iter().any(|l| {
+        l.id == "golden-gate-bridge"
+            && l.draws.iter().any(|d| d.key == eo_landmarks::golden_gate::toll_plaza::DRAW)
+    });
+    let toll_glass = (has_toll_plaza
+        && !set
+            .structures
+            .iter()
+            .any(|s| s.name == eo_landmarks::golden_gate::toll_plaza::GLASS_STRUCTURE))
+    .then(eo_landmarks::golden_gate::toll_plaza::booth_glass_structure);
     // the glazing last (access.rs): blended objects must stand at the end of the static table.
     let is_blended = |s: &&eo_landmarks::set::Structure| matches!(s.material.draw.as_deref(), Some(DRAW_GLASS_PANE | eo_landmarks::golden_gate::safety_net::DRAW));
     meshes.extend(set.structures.iter().filter(|s| !s.mesh.is_empty()).filter(|s| !is_blended(s)).map(|s| &s.mesh));
     meshes.extend(set.structures.iter().filter(|s| !s.mesh.is_empty()).filter(is_blended).map(|s| &s.mesh));
+    if let Some(tg) = toll_glass.as_ref().filter(|s| !s.mesh.is_empty()) {
+        meshes.push(&tg.mesh);
+    }
     let t = std::time::Instant::now();
     let chunks = chunk_meshes(&meshes);
     out.append_ms[0] = t.elapsed().as_secs_f64() * 1e3;
@@ -449,7 +494,14 @@ pub fn append(scene: &mut Scene, set: &LandmarkSet, materials: &mut MaterialTabl
             out.wall_far_triangles += w.far.triangles();
         }
     }
-    let ordered: Vec<&eo_landmarks::set::Structure> = set.structures.iter().filter(|s| !s.mesh.is_empty()).filter(|s| !is_blended(s)).chain(set.structures.iter().filter(|s| !s.mesh.is_empty()).filter(is_blended)).collect();
+    let ordered: Vec<&eo_landmarks::set::Structure> = set
+        .structures
+        .iter()
+        .filter(|s| !s.mesh.is_empty())
+        .filter(|s| !is_blended(s))
+        .chain(set.structures.iter().filter(|s| !s.mesh.is_empty()).filter(is_blended))
+        .chain(toll_glass.as_ref().filter(|s| !s.mesh.is_empty()))
+        .collect();
     for s in ordered {
         if is_blended(&s) {
             let mat = materials.named(&format!("structure:{}", s.name), material(&s.material, [0.0, 0.0], false));
@@ -478,13 +530,47 @@ pub fn append(scene: &mut Scene, set: &LandmarkSet, materials: &mut MaterialTabl
         }
         // a structure drawn in a kit finish takes the kit palette's material (textured, aged).
         // (`<finish>*<k>`: the finish at k times its texture repeat, authored::kit_repeat.)
-        let kit = s.kit.as_deref().and_then(|k| materials.kit_finish(k));
-        let mat = match kit {
-            Some(m) => m,
-            None => materials.named(&format!("structure:{}", s.name), material(&s.material, [0.0, 0.0], false)),
+        let mat = if s.name == "ferry-building:dial" {
+            // Backlit 22-ft Ferry Building clock dials (subtle dusk/night HDR glow on vertical
+            // dial faces below the shaft top, keeping the high flagstaff unlit matte white).
+            let sp = eo_landmarks::ferry_building::spec();
+            let base_y = s.mesh.max_y - sp.tower.flagstaff_top_m;
+            let dial_ceil_y = eo_landmarks::ferry_building::dial_emissive_ceiling_y(base_y);
+            let mut gm = material(&s.material, [0.0, 0.0], false);
+            gm.flags = F_VERTEX_COLOUR | surface_flags(SURFACE_PRECAST);
+            gm.params[0] = 0.68;
+            gm.params[1] = 0.0;
+            gm.rough_flatten = FERRY_CLOCK_DIAL_TAG;
+            gm.thin_absorption = dial_ceil_y as f32;
+            materials.named("structure:ferry-building:dial", gm)
+        } else if s.name == "ferry-building:skylight" {
+            // Ferry Building nave roof monitor clerestory & skylight (glossy glass by day,
+            // subtle warm dusk/night interior lantern HDR glow).
+            let mut gm = material(&s.material, [0.0, 0.0], false);
+            gm.flags = F_VERTEX_COLOUR | surface_flags(SURFACE_PRECAST);
+            gm.rough_flatten = FERRY_CLERESTORY_TAG;
+            materials.named("structure:ferry-building:skylight", gm)
+        } else {
+            let kit = s.kit.as_deref().and_then(|k| materials.kit_finish(k));
+            match kit {
+                Some(m) => m,
+                None => materials.named(&format!("structure:{}", s.name), material(&s.material, [0.0, 0.0], false)),
+            }
         };
         let kind = if s.cast { ObjectKind::Landmark } else { ObjectKind::LandmarkNoShadow };
+        let first = scene.objects.len();
         out.objects += push_chunks(scene, next_chunks(), kind, crate::scene::LOD_ALWAYS, crate::scene::NO_GROUP, mat);
+        if s.name.contains(":lift-") && first < scene.objects.len() {
+            let vfirst = scene.objects[first].base_vertex as u32;
+            out.lift_parts.push((s.name.clone(), vfirst, scene.vertices.len() as u32 - vfirst));
+        }
+        if s.name.contains(":esc-steps") && first < scene.objects.len() {
+            // (`--subway`) a running escalator's steps: tagged for the vertex shader's belt (escalators.rs)
+            let vfirst = scene.objects[first].base_vertex as usize;
+            for v in &mut scene.vertices[vfirst..] {
+                v.normal = (v.normal & 0x00ff_ffff) | ((crate::escalators::ESC_TAG_BYTE as u8 as u32) << 24);
+            }
+        }
         out.always_triangles += s.mesh.triangles();
     }
     out.append_ms[2] = t.elapsed().as_secs_f64() * 1e3;
@@ -655,7 +741,10 @@ fn chunk_mesh_with_finishes(m: &eo_landmarks::Frozen, wheel_wear: bool, markings
                 }
                 let pos = [m.positions[3 * v], m.positions[3 * v + 1], m.positions[3 * v + 2]];
                 let mut normal = eo_assets::glb::pack_normal(Vec3::new(m.normals[3 * v], m.normals[3 * v + 1], m.normals[3 * v + 2]));
-                if let Some(tags) = &finishes && tags[v] != 0 {
+                if let Some(t) = &m.tags && t[v] != 0 {
+                    // a part's own coordinate (a lift door leaf's across it, eo-landmarks lift_car.rs `door_tags`)
+                    normal |= u32::from(t[v] as u8) << 24;
+                } else if let Some(tags) = &finishes && tags[v] != 0 {
                     normal |= u32::from(tags[v]) << 24;
                 } else if let Some((site, half, asphalt)) = &gate
                     && color & 0x00ff_ffff == *asphalt && m.normals[3 * v + 1] > 0.8 {
@@ -716,6 +805,8 @@ pub fn landmarks_constants_wgsl() -> String {
         ("LM_PARK_BRIDGE_ROMAN", f(-20.0)),
         ("LM_PARK_BRIDGE_COBBLE", f(-21.0)),
         ("LM_PARK_BRIDGE_BRICK", f(-22.0)),
+        ("LM_FERRY_CLOCK_DIAL", f(FERRY_CLOCK_DIAL_TAG as f64)),
+        ("LM_FERRY_CLERESTORY", f(FERRY_CLERESTORY_TAG as f64)),
         ("LM_SURFACE_SHIFT", format!("{}u", SURFACE_SHIFT)),
         ("LM_SURFACE_HIGH_SHIFT", format!("{}u", SURFACE_HIGH_SHIFT)),
         ("LM_SEA_LEVEL_Y", f(js.sea_level_y)),
@@ -869,10 +960,22 @@ fn bridges_wgsl(js: &eo_landmarks::LandmarksJs) -> String {
     ));
     s.push_str(&bridges5_wgsl(js));
     s.push_str(&bridges6_wgsl(js));
+    let gg_lens_rgb = eo_landmarks::lights::golden_gate_lens();
+    let gg_lens_cd = eo_landmarks::golden_gate::amber_lens_luminance();
+    let bay_lens_rgb = eo_landmarks::bay_bridge::lower_lights::led_colour_linear();
+    let bay_lens_cd = eo_landmarks::bay_bridge::lower_lights::hdr_lens_luminance(js);
+    s.push_str(&format!(
+        "const LM_GG_LENS_RGB: vec3<f32> = vec3<f32>({:.5}, {:.5}, {:.5});\nconst LM_GG_LENS_CD: vec2<f32> = vec2<f32>({:.2}, {:.2});\nconst LM_BAY_LOWER_LENS_RGB: vec3<f32> = vec3<f32>({:.5}, {:.5}, {:.5});\nconst LM_BAY_LOWER_LENS_CD: f32 = {:.2};\n",
+        gg_lens_rgb[0], gg_lens_rgb[1], gg_lens_rgb[2],
+        gg_lens_cd[0], gg_lens_cd[1],
+        bay_lens_rgb[0], bay_lens_rgb[1], bay_lens_rgb[2],
+        bay_lens_cd,
+    ));
     s.push_str(&format!("const LM_GG_WATER_C: vec2<f32> = vec2<f32>({:.3}, {:.3});\n", ch("archNorth"), ch("northAnchor")));
     s.push_str(&format!(
-        "const LM_SHADE2_ON: bool = {};\nconst LM_DIELECTRIC_ON: bool = {};\nconst LM_GG_STAGE_N: u32 = {}u;\nconst LM_GG_STAGES: array<vec4<f32>, {}> = array<vec4<f32>, {}>({});\n",
+        "const LM_SHADE2_ON: bool = {};\nconst LM_BAY_SHADE2_ON: bool = {};\nconst LM_DIELECTRIC_ON: bool = {};\nconst LM_GG_STAGE_N: u32 = {}u;\nconst LM_GG_STAGES: array<vec4<f32>, {}> = array<vec4<f32>, {}>({});\n",
         feat.shade2 && feat.finish && gg.is_some(),
+        feat.shade2 && feat.finish && bay.is_some(),
         feat.dielectric && feat.finish,
         stages.len(),
         stages.len(),
@@ -1473,7 +1576,15 @@ mod bridge_pavement_tests {
             ("park-bridge-roman", Some(serde_json::json!({ "floorY": 81.2 })), -20.0, 81.2),
             ("park-bridge-cobble", Some(serde_json::json!({ "floorY": 81.2 })), -21.0, 81.2),
             ("park-bridge-brick", Some(serde_json::json!({ "floorY": 81.2 })), -22.0, 81.2),
+            ("lm-ferry-clock-dial", None, -23.0, 0.0),
+            ("lm-ferry-clerestory", None, -24.0, 0.0),
         ];
+        // no two tags share a code (`lm_conservatory_surface` dispatches on its whole number)
+        for (i, a) in cases.iter().enumerate() {
+            for b in &cases[i + 1..] {
+                assert!(a.0 == b.0 || a.2.round() != b.2.round(), "{} and {} share the code {}", a.0, b.0, a.2);
+            }
+        }
         for (tag, opts, expected_id, expected_floor) in cases {
             assert_eq!(surface_code(Some(tag)), SURFACE_PRECAST, "{tag}");
             let m = eo_landmarks::data::Material {
@@ -1504,5 +1615,28 @@ mod bridge_pavement_tests {
         let gt = material(&trim, [0.0, 0.0], true);
         assert_eq!(gt.rough_flatten, 0.0);
         assert_eq!(gt.thin_absorption, 0.0);
+    }
+
+    #[test]
+    fn phase1_landmark_lighting_constants_and_glass_materials_validate() {
+        let wgsl = city_wgsl();
+        for sym in [
+            "const LM_BAY_SHADE2_ON: bool",
+            "const LM_GG_LENS_RGB: vec3<f32>",
+            "const LM_GG_LENS_CD: vec2<f32>",
+            "const LM_BAY_LOWER_LENS_RGB: vec3<f32>",
+            "const LM_BAY_LOWER_LENS_CD: f32",
+            "const LM_FERRY_CLOCK_DIAL: f32",
+            "const LM_FERRY_CLERESTORY: f32",
+        ] {
+            assert!(wgsl.contains(sym), "missing generated WGSL symbol {sym}");
+        }
+        assert_eq!(detail_surface_tag(Some("lm-ferry-clock-dial"), None), Some(-23.0));
+        assert_eq!(detail_surface_tag(Some("lm-ferry-clerestory"), None), Some(-24.0));
+        let glass = eo_landmarks::golden_gate::toll_plaza::booth_glass_structure();
+        let gm = material(&glass.material, [0.0, 0.0], false);
+        assert_ne!(gm.flags & F_GLASS, 0, "toll booth glazing must set F_GLASS");
+        assert_ne!(gm.flags & F_BLEND, 0, "toll booth glazing must set F_BLEND");
+        assert!(gm.base[3] > 0.05 && gm.base[3] < 0.30, "unexpected booth glass opacity {}", gm.base[3]);
     }
 }

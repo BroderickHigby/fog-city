@@ -146,6 +146,50 @@ impl CameraProbe for WorldProbe<'_> {
     }
 }
 
+/// Camera probe wrapper used during active elevator rides: when the cab doors are open
+/// (`door_open > 0.5`), passes cleanly through the static shaft `door_face` barrier wall
+/// strictly inside the open doorway aperture while keeping doorway piers, headers and all
+/// other world geometry solid.
+struct LiftDoorwayProbe<'a> {
+    inner: WorldProbe<'a>,
+    enclosure: Option<camera::CameraEnclosure>,
+}
+
+impl CameraProbe for LiftDoorwayProbe<'_> {
+    fn probe(&mut self, origin: DVec3, direction: DVec3, max_distance: f64, radius: Option<f64>) -> Option<ProbeHit> {
+        let Some(enc) = self.enclosure.filter(|e| e.door_open > 0.5) else {
+            return self.inner.probe(origin, direction, max_distance, radius);
+        };
+        let mut cur_origin = origin;
+        let mut rem = max_distance;
+        let mut acc = 0.0;
+        let r = radius.unwrap_or(0.0);
+        for _ in 0..3 {
+            let hit = self.inner.probe(cur_origin, direction, rem, radius)?;
+            if hit.soft || !hit.distance.is_finite() {
+                return Some(ProbeHit { distance: acc + hit.distance, soft: hit.soft });
+            }
+            let surface_pt = cur_origin + direction * (hit.distance + r);
+            let local = enc.to_local(surface_pt);
+            let on_open_doorway = (local.z - enc.half_depth).abs() <= 0.24
+                && local.x.abs() <= enc.door_half_width
+                && local.y >= -0.25
+                && local.y <= enc.door_height;
+            if !on_open_doorway {
+                return Some(ProbeHit { distance: acc + hit.distance, soft: false });
+            }
+            let advance = hit.distance + r + 0.06;
+            if advance >= rem {
+                return None;
+            }
+            acc += advance;
+            cur_origin += direction * advance;
+            rem -= advance;
+        }
+        None
+    }
+}
+
 pub struct Player {
     pub character: Character,
     pub momentum: Momentum,
@@ -355,11 +399,24 @@ impl Player {
         if !world.lockstep {
             let start = self.position(world);
             let (end, radius) = match self.mode {
-                Mode::OnFoot => (start + self.character.support_velocity * dt, tuning::capsule::RADIUS_M + speed::SPRINT_MPS * dt),
+                Mode::OnFoot => {
+                    let vel = DVec3::new(
+                        self.character.support_velocity.x + self.momentum.vx,
+                        self.character.support_velocity.y + self.character.vertical_velocity,
+                        self.character.support_velocity.z + self.momentum.vz,
+                    );
+                    (
+                        start + vel * dt,
+                        tuning::capsule::RADIUS_M + speed::SPRINT_MPS * dt,
+                    )
+                }
                 Mode::Driving(i) => {
                     let car = &self.vehicles[i];
                     let velocity = world.physics.bodies[car.body].linvel().to_array().map(f64::from);
-                    (start + DVec3::from_array(velocity) * dt, car.spec.length.hypot(car.spec.width) * 0.5)
+                    (
+                        start + DVec3::from_array(velocity) * dt,
+                        car.spec.length.hypot(car.spec.width) * 0.5,
+                    )
                 }
                 Mode::Cycling(i) => {
                     let bike = &self.bicycles[i];
@@ -376,29 +433,38 @@ impl Player {
         for (i, bike) in self.bicycles.iter().enumerate() {
             if self.mode != Mode::Cycling(i) { bike.stream_parked(world); }
         }
-        // A landmark lift: the ride holds the body still; it changes stops in the dark.
-        if self.lift.is_none() && input.interact && self.mode == Mode::OnFoot {
-            if let Some((i, up)) = crate::lift::stop_near(&world.buildings.decks.lifts, self.character.feet()) {
-                self.lift = Some(crate::lift::LiftRide { lift: i as u32, up, step: 0 });
-                self.momentum.reset();
+        // A lift: interact at a stop calls the car; the ride carries the body in, up or down and out (lift.rs).
+        // Interact again before the body is in chooses another lift serving the stop.
+        if input.interact && self.mode == Mode::OnFoot {
+            let lifts = &world.buildings.decks.lifts;
+            match self.lift {
+                None => {
+                    if let Some((i, up)) = crate::lift::stop_near(lifts, self.character.feet()) {
+                        self.lift = Some(crate::lift::LiftRide { lift: i as u32, up, step: 0 });
+                        self.momentum.reset();
+                    }
+                }
+                Some(r) => {
+                    if let Some(other) = crate::lift::retarget(lifts, r) {
+                        self.lift = Some(other);
+                    }
+                }
             }
         }
         if let Some(mut r) = self.lift {
             r.step += 1;
-            if r.step == crate::lift::MOVE_STEP {
-                if let Some(l) = world.buildings.decks.lifts.get(r.lift as usize) {
-                    let (feet, yaw) = crate::lift::arrival(world, l, r.up);
-                    self.character.teleport_feet(feet);
-                    self.yaw = yaw;
-                    self.facing_yaw = yaw;
-                    self.on_foot_cam.seed(feet, self.last_camera_distance);
-                }
+            let mut done = true;
+            if let Some(l) = world.buildings.decks.lifts.get(r.lift as usize) {
+                let (feet, facing_yaw) = crate::lift::body(world, l, r, self.character.feet(), self.facing_yaw);
+                self.character.teleport_feet(feet);
+                self.facing_yaw = facing_yaw;
+                done = r.step >= crate::lift::ride_steps(l);
             }
             self.momentum.reset();
             self.sprint_held_s = 0.0;
             self.sprint = 0.0;
             self.ground_speed = 0.0;
-            self.lift = (r.step < crate::lift::RIDE_STEPS).then_some(r);
+            self.lift = (!done).then_some(r);
             for v in &mut self.vehicles {
                 v.park_with_weather(world, &self.weather);
             }
@@ -554,22 +620,40 @@ impl Player {
         if input.jump && !crouched {
             self.character.jump(speed::JUMP_MPS);
         }
+        // a running escalator under a grounded body carries it along its belt, up or down the incline with it;
+        // the walker's own stride on it is what is left
+        let belt = if self.character.grounded { self.character.ride(world, world.buildings.decks.belt_velocity(before) * dt) } else { DVec3::ZERO };
         let (result, floor) = self.character.step_before_physics(world, dx, dz, true);
         let after = self.character.feet();
-        let relative = after - before - result.support_motion;
+        let relative = after - before - result.support_motion - belt;
         self.momentum.settle(relative.x, relative.z, dt, after.x, after.z);
         let moved = relative.x.hypot(relative.z);
-        self.ground_speed = moved / dt;
-        let travel = if dx.hypot(dz) > 1e-5 { Some(dx.atan2(dz)) } else if moved > 1e-4 { Some(relative.x.atan2(relative.z)) } else { None };
-        let travel = self.momentum.plant_yaw.or(travel);
-        let max_rate = if travel.is_none() && !input.aim {
-            speed::STANDING_TURN_RATE_RAD_PER_S
-        } else if self.momentum.plant_yaw.is_some() && !input.aim {
-            momentum::c::PLANT_TURN_RAD_PER_S
+        let on_belt = belt.length_squared() > 1e-8;
+        let has_move_input = m > 1e-4;
+        let has_cmd = dx.hypot(dz) > 1e-5;
+        self.ground_speed = if !has_cmd && moved <= 0.08 * dt { 0.0 } else { moved / dt };
+        let travel = if has_move_input {
+            Some(if has_cmd { dx.atan2(dz) } else { lx.atan2(lz) })
+        } else if has_cmd {
+            Some(dx.atan2(dz))
         } else {
-            f64::INFINITY
+            None
         };
-        self.facing_yaw = momentum::facing_yaw(self.facing_yaw, self.yaw, travel, input.aim, dt, max_rate);
+        let travel = self.momentum.plant_yaw.or(travel);
+        // When standing still on a running escalator without WASD, smoothly face the player's
+        // look direction (`self.yaw`) so tiny balustrade/slope residuals never spin the body away.
+        // Everywhere else (platforms, stairs, lobbies), facing stays strictly locked to movement
+        // input and never snaps from passive collision/depenetration residuals.
+        let (target_travel, max_rate) = if on_belt && travel.is_none() && !input.aim {
+            (Some(self.yaw), speed::STANDING_TURN_RATE_RAD_PER_S)
+        } else if travel.is_none() && !input.aim {
+            (None, speed::STANDING_TURN_RATE_RAD_PER_S)
+        } else if self.momentum.plant_yaw.is_some() && !input.aim {
+            (travel, momentum::c::PLANT_TURN_RAD_PER_S)
+        } else {
+            (travel, f64::INFINITY)
+        };
+        self.facing_yaw = momentum::facing_yaw(self.facing_yaw, self.yaw, target_travel, input.aim, dt, max_rate);
         floor
     }
 
@@ -639,7 +723,22 @@ impl Player {
             return None;
         }
         let lifts = &world.buildings.decks.lifts;
-        crate::lift::stop_near(lifts, self.character.feet()).map(|(i, up)| crate::lift::LiftPrompt { name: lifts[i].name.clone(), up })
+        crate::lift::stop_near(lifts, self.character.feet()).map(|(i, up)| crate::lift::prompt(lifts, i, up))
+    }
+
+    /// In the car while the body is not yet in: the other floor interact would choose (lift.rs `retarget`), and
+    /// the floor this ride goes to.
+    pub fn lift_choice(&self, world: &CollisionWorld) -> Option<(crate::lift::LiftPrompt, crate::lift::LiftPrompt)> {
+        let r = self.lift?;
+        let lifts = &world.buildings.decks.lifts;
+        let other = crate::lift::retarget(lifts, r)?;
+        Some((crate::lift::prompt(lifts, other.lift as usize, other.up), crate::lift::prompt(lifts, r.lift as usize, r.up)))
+    }
+
+    /// The car of the ride in progress (lift.rs `car_state`), with its lift's index.
+    pub fn lift_car(&self, world: &CollisionWorld) -> Option<(usize, crate::lift::CarState)> {
+        let r = self.lift?;
+        world.buildings.decks.lifts.get(r.lift as usize).map(|l| (r.lift as usize, crate::lift::car_state(l, r)))
     }
 
     /// The screen's darkness of a lift ride this step (0 clear, 1 black).
@@ -783,28 +882,34 @@ impl Player {
 
     /// The camera for this drawn frame (advances the camera filters by `frame_dt`).
     pub fn camera(&mut self, world: &CollisionWorld, frame_dt: f64, aspect: f64) -> CameraView {
+        self.camera_with_bounds(world, frame_dt, aspect, false, None)
+    }
+
+    /// Like [`Self::camera`], with optional interior over-the-shoulder mode and ceiling soffit bound
+    /// (e.g. underground transit stations so third-person stays tight and never clips beams or ceilings).
+    pub fn camera_with_bounds(&mut self, world: &CollisionWorld, frame_dt: f64, aspect: f64, interior: bool, ceiling_y: Option<f64>) -> CameraView {
         let swimming = self.is_swimming(world);
         if !self.swim_options.entry {
-            return self.rig_camera(world, swimming, frame_dt, aspect);
+            return self.rig_camera(world, swimming, frame_dt, aspect, interior, ceiling_y);
         }
         // (`--swim-entry`) the walk's rig starts afresh at the feet when the body walks out of the
         // water (its filters held the place it walked in at), and the views blend across the change
         if !swimming && self.swim_cam.was_swimming() && self.mode == Mode::OnFoot {
             self.on_foot_cam.seed(self.character.feet(), self.last_camera_distance);
         }
-        let view = self.rig_camera(world, swimming, frame_dt, aspect);
+        let view = self.rig_camera(world, swimming, frame_dt, aspect, interior, ceiling_y);
         let mut cam = std::mem::take(&mut self.swim_cam);
         let out = cam.apply(swimming, view, frame_dt);
         self.swim_cam = cam;
         out
     }
 
-    fn rig_camera(&mut self, world: &CollisionWorld, swimming: bool, frame_dt: f64, aspect: f64) -> CameraView {
+    fn rig_camera(&mut self, world: &CollisionWorld, swimming: bool, frame_dt: f64, aspect: f64, interior: bool, ceiling_y: Option<f64>) -> CameraView {
         if swimming {
             return crate::swim::view(self);
         }
         match self.mode {
-            Mode::OnFoot => self.walk_camera(world, frame_dt),
+            Mode::OnFoot => self.walk_camera(world, frame_dt, interior, ceiling_y),
             Mode::Driving(i) => {
                 let v = &self.vehicles[i];
                 let (_, rot) = v.pose(world);
@@ -821,7 +926,7 @@ impl Player {
                 self.chase_camera(world, cv, bike.body, bike.speed, frame_dt, aspect)
             }
             Mode::Boating(_) => {
-                let Some(boat) = self.piloted_boat(world) else { return self.walk_camera(world, frame_dt) };
+                let Some(boat) = self.piloted_boat(world) else { return self.walk_camera(world, frame_dt, interior, ceiling_y) };
                 let cv = DriveCameraVehicle {
                     length_m: boat.hull.loa,
                     width_m: boat.hull.beam,
@@ -836,9 +941,19 @@ impl Player {
         }
     }
 
-    fn walk_camera(&mut self, world: &CollisionWorld, frame_dt: f64) -> CameraView {
-        let mut probe = WorldProbe { world, exclude: None, filter: layer::WORLD | layer::STREET | layer::VEHICLE | layer::BOAT };
+    fn walk_camera(&mut self, world: &CollisionWorld, frame_dt: f64, interior: bool, ceiling_y: Option<f64>) -> CameraView {
         let feet = self.character.feet();
+        let enclosure = self.lift_car(world).map(|(_, car)| camera::CameraEnclosure::lift_car(car));
+        let in_cab = enclosure.is_some_and(|enc| enc.contains_feet(feet));
+        let eff_ceiling = match (ceiling_y, enclosure) {
+            (Some(cy), Some(enc)) if in_cab => Some(cy.min(enc.centre.y + enc.height)),
+            (None, Some(enc)) if in_cab => Some(enc.centre.y + enc.height),
+            (cy, _) => cy,
+        };
+        let mut probe = LiftDoorwayProbe {
+            inner: WorldProbe { world, exclude: None, filter: layer::WORLD | layer::STREET | layer::VEHICLE | layer::BOAT },
+            enclosure,
+        };
         let pose: CameraPose = self.on_foot_cam.update(
             &OnFootInput {
                 feet,
@@ -850,11 +965,14 @@ impl Player {
                 cover_lift: 0.0,
                 shoulder_side: 1.0,
                 in_cover: false,
+                interior: interior || in_cab,
+                ceiling_y: eff_ceiling,
+                enclosure,
                 delta: frame_dt,
             },
             &mut probe,
         );
-        self.last_camera_distance = (pose.position - feet).length();
+        self.last_camera_distance = pose.boom;
         CameraView { eye: pose.position, forward: (pose.target - pose.position).normalize_or(DVec3::Z), fov_deg: pose.fov_deg, body_visible: pose.body_visible, roll: 0.0 }
     }
 
@@ -878,5 +996,246 @@ impl Player {
         }
         self.last_camera_distance = (lens.position - vehicle.datum).length();
         CameraView { eye: lens.position, forward: pose.look_dir, fov_deg: pose.fov_deg, body_visible: true, roll: 0.0 }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::{BuildingSet, DeckOpening, DeckPart, Decks, GroundProvider, SurfaceMesh, TileKey, UndergroundRegion};
+    use std::sync::Arc;
+
+    struct FlatGround;
+    impl GroundProvider for FlatGround {
+        fn ground_y(&self, _x: f64, _z: f64) -> f64 {
+            0.0
+        }
+        fn surface_tile(&self, _key: TileKey) -> Option<SurfaceMesh> {
+            None
+        }
+    }
+
+    #[test]
+    fn standing_on_escalator_never_spins_facing_yaw_from_belt_residuals() {
+        let depth = 5.0;
+        let tan = 30.0_f64.to_radians().tan();
+        let run = depth / tan;
+        let q = |a: [f64; 3], b: [f64; 3], c: [f64; 3], d: [f64; 3]| [[a, b, c], [a, c, d]];
+        let mut walk = vec![];
+        // Flat top, 30 deg incline, flat bottom landing
+        walk.extend(q([-0.61, 0.0, -1.2], [0.61, 0.0, -1.2], [0.61, 0.0, 0.0], [-0.61, 0.0, 0.0]));
+        walk.extend(q([-0.61, 0.0, 0.0], [0.61, 0.0, 0.0], [0.61, -depth, run], [-0.61, -depth, run]));
+        walk.extend(q([-2.5, -depth, run], [2.5, -depth, run], [2.5, -depth, run + 4.0], [-2.5, -depth, run + 4.0]));
+        // Narrow 1.22 m escalator balustrade walls at x = +/-0.61 m
+        let mut barrier = vec![];
+        for x in [-0.61, 0.61] {
+            barrier.extend(q([x, -depth - 0.2, -1.2], [x, -depth - 0.2, run + 1.2], [x, 2.0, run + 1.2], [x, 2.0, -1.2]));
+        }
+        let conveyor = eo_landmarks::access::Conveyor {
+            p: [0.0, -1.2],
+            u: [0.0, 1.0],
+            x: 0.0,
+            half: 0.61,
+            s0: 0.0,
+            s1: run + 2.4,
+            s_top: 1.2,
+            s_foot: 1.2 + run,
+            top_y: 0.0,
+            floor_y: -depth,
+            tan,
+            pitch: 0.4,
+            speed: -0.5, // UP
+        };
+        let decks = Decks {
+            parts: vec![DeckPart { name: "esc".into(), walk, barrier, ..Default::default() }],
+            openings: vec![DeckOpening { ring: vec![[-0.8, -1.4], [0.8, -1.4], [0.8, run + 0.5], [-0.8, run + 0.5]], floor_y: -depth }],
+            underground: vec![UndergroundRegion { ring: vec![[-3.0, -2.0], [3.0, -2.0], [3.0, run + 5.0], [-3.0, run + 5.0]], y0: -depth - 1.0, y1: 2.0 }],
+            conveyors: vec![conveyor],
+            ..Default::default()
+        };
+        let mut cw = CollisionWorld::new(Arc::new(FlatGround), Arc::new(BuildingSet::empty().with_decks(decks)), 1);
+        cw.load_blocking(DVec3::new(0.0, 0.0, run * 0.5), 60.0);
+
+        // Stand slightly off-center (x = 0.23 m, right beside the +0.61 m balustrade with 0.35 m capsule)
+        // facing straight up the escalator (-Z => yaw = PI).
+        let up_yaw = std::f64::consts::PI;
+        let mut p = Player::new(DVec3::new(0.23, -depth + 0.05, run + 0.5), up_yaw);
+        for _ in 0..20 {
+            p.fixed_step(&mut cw, &StepInput::default());
+        }
+        let y_start = p.character.feet().y;
+        for step in 0..300 {
+            p.fixed_step(&mut cw, &StepInput::default());
+            let err = (p.facing_yaw - p.yaw).sin().atan2((p.facing_yaw - p.yaw).cos()).abs();
+            assert!(
+                err < 0.02,
+                "tick {step}: standing on running escalator spun facing_yaw={:.3} away from yaw={:.3} (err={err:.3})",
+                p.facing_yaw,
+                p.yaw
+            );
+            assert!(
+                p.ground_speed < 0.08,
+                "tick {step}: stationary escalator rider triggered ground_speed={:.3} m/s",
+                p.ground_speed
+            );
+        }
+        assert!(p.character.feet().y - y_start > 1.0, "player should ride smoothly up the escalator");
+
+        // Turning camera look while standing still on the escalator smoothly aligns facing_yaw with yaw.
+        p.look(0.45, 0.0);
+        let desired_yaw = p.yaw;
+        for _ in 0..60 {
+            p.fixed_step(&mut cw, &StepInput::default());
+        }
+        let align_err = (p.facing_yaw - desired_yaw).sin().atan2((p.facing_yaw - desired_yaw).cos()).abs();
+        assert!(align_err < 0.02, "facing_yaw={:.3} should smoothly track look yaw={:.3}", p.facing_yaw, desired_yaw);
+    }
+
+    #[test]
+    fn elevator_ride_clamps_3rd_person_camera_inside_cab_and_locks_facing() {
+        use crate::world::LiftDef;
+        let q = |a: [f64; 3], b: [f64; 3], c: [f64; 3], d: [f64; 3]| [[a, b, c], [a, c, d]];
+        let y_bot = -14.39;
+        let y_top = -3.85;
+        let half_depth = eo_landmarks::access::CAR_DEPTH_M * 0.5;
+        let sill = eo_landmarks::access::CAR_SILL_M;
+        let mut walk = vec![];
+        // Bottom BART & top Concourse lobbies outside the elevator doorway (+Z from shaft center).
+        for y in [y_bot, y_top] {
+            walk.extend(q([-4.0, y, half_depth], [4.0, y, half_depth], [4.0, y, half_depth + 6.0], [-4.0, y, half_depth + 6.0]));
+        }
+        // Full-height 2.4 x 2.4 m enclosed glass shaft walls (including solid door_face at z = +half_depth,
+        // matching `subway_deck.rs` lift_cores collision).
+        let mut barrier = vec![];
+        let shaft = [[-1.2, -1.6], [1.2, -1.6], [1.2, half_depth], [-1.2, half_depth]];
+        for k in 0..4 {
+            let (a, b) = (shaft[k], shaft[(k + 1) % 4]);
+            barrier.extend(q([a[0], y_bot - 0.2, a[1]], [b[0], y_bot - 0.2, b[1]], [b[0], y_top + 4.5, b[1]], [a[0], y_top + 4.5, a[1]]));
+        }
+        let lift_def = LiftDef {
+            id: "test-station-lift".into(),
+            name: "concourse".into(),
+            bottom_name: "regional rail platform".into(),
+            bottom: DVec3::new(0.0, y_bot, half_depth + sill),
+            bottom_yaw: 0.0,
+            top: DVec3::new(0.0, y_top, half_depth + sill),
+            top_yaw: 0.0,
+            speed: 1.5,
+            accel: 1.0,
+        };
+        let decks = Decks {
+            parts: vec![DeckPart { name: "lift-station".into(), walk, barrier, ..Default::default() }],
+            underground: vec![UndergroundRegion { ring: vec![[-5.0, -3.0], [5.0, -3.0], [5.0, 8.0], [-5.0, 8.0]], y0: y_bot - 1.0, y1: 2.0 }],
+            lifts: vec![lift_def.clone()],
+            ..Default::default()
+        };
+        let mut cw = CollisionWorld::new(Arc::new(FlatGround), Arc::new(BuildingSet::empty().with_decks(decks)), 1);
+        cw.load_blocking(lift_def.bottom, 40.0);
+
+        let dt = tuning::FIXED_STEP_S;
+        let mut p = Player::new(lift_def.bottom + DVec3::Y * 0.05, 0.0);
+        for _ in 0..20 {
+            p.fixed_step(&mut cw, &StepInput::default());
+            let _ = p.camera_with_bounds(&cw, dt, 16.0 / 9.0, true, Some(y_bot + 3.80));
+        }
+
+        // Start lift ride and continuously pan mouse 360 deg + test pitch sweeps during travel.
+        p.fixed_step(&mut cw, &StepInput { interact: true, ..Default::default() });
+        assert!(p.lift.is_some());
+        let ph = crate::lift::phases(&lift_def);
+        let mut checked_travel = 0usize;
+        let mut prev_eye_y = p.camera_with_bounds(&cw, dt, 16.0 / 9.0, true, Some(y_bot + 3.80)).eye.y;
+        let mut prev_feet_y = p.character.feet().y;
+
+        while let Some(r) = p.lift {
+            // Smoothly pan mouse 360 deg and sweep pitch continuously across [-0.80, +0.85] rad
+            // during travel to verify wall/ceiling clamping, smooth vertical motion & locked facing.
+            if r.step > ph.board && r.step < ph.travel {
+                p.look(0.035, 0.0);
+                p.pitch = 0.85 * ((r.step - ph.board) as f64 * 0.025).sin();
+            } else {
+                p.pitch *= 0.90;
+            }
+            p.fixed_step(&mut cw, &StepInput::default());
+            let feet = p.character.feet();
+            let ceil = Some(feet.y + 3.80);
+            let view = p.camera_with_bounds(&cw, dt, 16.0 / 9.0, true, ceil);
+
+            if let Some((_, car)) = p.lift_car(&cw) {
+                let enc = camera::CameraEnclosure::lift_car(car);
+                if r.step >= ph.close && r.step <= ph.settle {
+                    checked_travel += 1;
+                    // Body facing stays locked strictly to the elevator doors (yaw = 0.0), never spinning with mouse look!
+                    let face_err = (p.facing_yaw - lift_def.bottom_yaw).sin().atan2((p.facing_yaw - lift_def.bottom_yaw).cos()).abs();
+                    assert!(face_err < 1e-4, "step {}: elevator rider facing_yaw={:.3} drifted from door yaw 0.0", r.step, p.facing_yaw);
+
+                    // Camera stays strictly inside the 2.0 x 1.6 x 2.35 m cab box with wall & ceiling clearance!
+                    let lp = enc.to_local(view.eye);
+                    assert!(lp.x.abs() <= enc.half_width - camera::on_foot::CAB_WALL_PAD_M + 1e-5, "step {}: eye clipped side wall lx={:.3}", r.step, lp.x);
+                    assert!(lp.z >= -enc.half_depth + camera::on_foot::CAB_WALL_PAD_M - 1e-5 && lp.z <= enc.half_depth - camera::on_foot::CAB_DOOR_INSET_M - camera::on_foot::CAB_WALL_PAD_M + 1e-5, "step {}: eye clipped door/back wall lz={:.3}", r.step, lp.z);
+                    assert!(lp.y >= camera::on_foot::CAB_FLOOR_PAD_M - 1e-5 && lp.y <= enc.height - camera::on_foot::CAB_CEILING_PAD_M + 1e-5, "step {}: eye clipped cab floor/ceiling ly={:.3}", r.step, lp.y);
+
+                    // Zero abrupt vertical jump when accelerating/decelerating vertically.
+                    if r.step > ph.close + 2 {
+                        let rel_dy = (view.eye.y - prev_eye_y) - (feet.y - prev_feet_y);
+                        assert!(rel_dy.abs() < 0.08, "step {}: vertical eye snap rel_dy={rel_dy:.4} m", r.step);
+                    }
+                }
+            }
+            prev_eye_y = view.eye.y;
+            prev_feet_y = feet.y;
+        }
+        assert!(checked_travel > 200, "expected full vertical travel checks, ran {checked_travel}");
+        assert!((p.character.feet().y - y_top).abs() < 0.35, "arrived at top concourse");
+
+        // After exiting onto the concourse, camera recovers smoothly to full interior third-person.
+        p.pitch = 0.0;
+        p.yaw = 0.0;
+        let mut after_view = p.camera_with_bounds(&cw, dt, 16.0 / 9.0, true, Some(y_top + 4.0));
+        for _ in 0..90 {
+            p.fixed_step(&mut cw, &StepInput::default());
+            after_view = p.camera_with_bounds(&cw, dt, 16.0 / 9.0, true, Some(y_top + 4.0));
+        }
+        assert!(after_view.body_visible, "concourse after lift exit must stay in 3rd-person");
+        let dist = (after_view.eye - p.character.feet()).length();
+        assert!(dist > 1.0 && dist < 3.0, "post-exit camera should smoothly expand to interior range, got {dist:.2} m");
+    }
+
+    #[test]
+    fn standing_and_walking_on_platform_locks_facing_strictly_to_movement_input() {
+        let q = |a: [f64; 3], b: [f64; 3], c: [f64; 3], d: [f64; 3]| [[a, b, c], [a, c, d]];
+        let y = -14.39;
+        let walk = q([-3.0, y, -10.0], [3.0, y, -10.0], [3.0, y, 10.0], [-3.0, y, 10.0]).to_vec();
+        // Solid wall along x = +0.55 m (player capsule radius 0.35 m brushes against it while walking +Z).
+        let barrier = q([0.55, y - 0.2, -10.0], [0.55, y - 0.2, 10.0], [0.55, y + 3.0, 10.0], [0.55, y + 3.0, -10.0]).to_vec();
+        let decks = Decks {
+            parts: vec![DeckPart { name: "platform".into(), walk, barrier, ..Default::default() }],
+            underground: vec![UndergroundRegion { ring: vec![[-4.0, -11.0], [4.0, -11.0], [4.0, 11.0], [-4.0, 11.0]], y0: y - 1.0, y1: 2.0 }],
+            ..Default::default()
+        };
+        let mut cw = CollisionWorld::new(Arc::new(FlatGround), Arc::new(BuildingSet::empty().with_decks(decks)), 1);
+        cw.load_blocking(DVec3::new(0.0, y, 0.0), 40.0);
+
+        // Start right beside the wall facing straight along the platform (+Z => yaw = 0.0).
+        let mut p = Player::new(DVec3::new(0.22, y + 0.05, 0.0), 0.0);
+        for _ in 0..30 {
+            p.fixed_step(&mut cw, &StepInput::default());
+        }
+        // 1. Standing still near the wall while panning camera yaw toward the tracks (-X / +X):
+        //    facing_yaw must stay locked to 0.0 (zero passive depenetration snap!).
+        for step in 0..60 {
+            p.look(0.04, 0.0);
+            p.fixed_step(&mut cw, &StepInput::default());
+            let err = p.facing_yaw.sin().atan2(p.facing_yaw.cos()).abs();
+            assert!(err < 1e-4, "idle step {step}: facing_yaw={:.4} drifted without movement input", p.facing_yaw);
+        }
+        // 2. Walking forward along +Z (yaw = 0.0) while pressed against the wall:
+        //    facing_yaw stays locked to movement input (0.0), never deflected by the wall normal.
+        p.yaw = 0.0;
+        for step in 0..90 {
+            p.fixed_step(&mut cw, &StepInput { move_y: 1.0, ..Default::default() });
+            let err = p.facing_yaw.sin().atan2(p.facing_yaw.cos()).abs();
+            assert!(err < 0.02, "walk step {step}: facing_yaw={:.4} deflected from +Z input", p.facing_yaw);
+        }
     }
 }

@@ -141,6 +141,22 @@ impl SceneMeter {
         self.collect(device);
     }
 
+    /// Harvest any already-completed readbacks without ever blocking on the GPU
+    /// (used inside enclosed underground stations where `StationZone` supplies a
+    /// fixed exposure and the meter reading is discarded).
+    pub fn poll_nonblocking(&self, device: &wgpu::Device) {
+        for s in &self.slots {
+            let s = s.lock().unwrap();
+            if s.stage.load(Ordering::Acquire) == 1 {
+                s.stage.store(2, Ordering::Release);
+                let flag = s.stage.clone();
+                s.buf.slice(..).map_async(wgpu::MapMode::Read, move |r| flag.store(if r.is_ok() { 3 } else { 4 }, Ordering::Release));
+            }
+        }
+        let _ = device.poll(wgpu::PollType::Poll);
+        self.collect(device);
+    }
+
     /// Make sure the coming frame has a free readback slot when its reading is
     /// needed (`must`: the first frame of a new view): with every slot in flight
     /// (a loop running ahead of the GPU) wait for them. Otherwise a frame with no

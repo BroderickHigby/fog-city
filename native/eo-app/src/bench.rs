@@ -139,6 +139,8 @@ mod view_bench;
 mod water_bench; // water
 pub(crate) use water_bench::dive_camera;
 pub(crate) mod scene_cards; // the visual gate's eight scene cards (`--scene-cards`)
+mod scale_card; // the scale check card (`--scale-card`)
+mod depth_probe; // the scale card's read of the scene depth
 mod clip; // moving clips along camera paths (`--clip FILE.json`)
 pub(crate) mod shots; // offscreen geo-referenced shots (`--shots FILE.json`); play.rs's tests read `look_digest`
 
@@ -451,7 +453,68 @@ fn segments(world: &World, args: &Args, aspect: f32, far: f32) -> Vec<Segment> {
     .chain(structures_bench::under_viaduct_segment(world, frames, aspect, far))
     .chain(landmarks_bench::segments(world, frames, aspect, far)) // landmarks
     .chain(view_bench::turn_segments(world, frames, args.warmup, aspect, far))
+    .chain(subway_segment(world, frames, aspect, far)) // (`--subway`) None without the stations
     .collect()
+}
+
+/// (`--subway`; with `--subway-art` the station's baked art) Embarcadero from the street down:
+/// the eye down the first street flight to the concourse, then along each level's walk (its
+/// floor's centre, the box's axis +-30 m), teleporting between levels. The waypoints are the
+/// deck's (on eo-net's ground, as station.rs builds it), not literals.
+fn subway_segment(world: &World, frames: usize, aspect: f32, far: f32) -> Option<Segment> {
+    if !eo_landmarks::features::subway() {
+        return None;
+    }
+    let elev = &world.elevation;
+    let b = eo_landmarks::subway_deck::build_on_terrain(eo_landmarks::subway::station(crate::station::STATION).ok()?, eo_landmarks::subway::dimensions().ok()?, &|x, z| elev.sample(x, z).unwrap_or(0.0)).ok()?;
+    let ramp = b.ramps.iter().find(|r| r.upper == 0)?;
+    let eye = |p: [f64; 3]| Vec3::new(p[0] as f32, p[1] as f32 + EYE_HEIGHT_M, p[2] as f32);
+    let axis = {
+        let h = b.deck.view.heading_deg.to_radians() as f32;
+        Vec3::new(h.sin(), 0.0, -h.cos())
+    };
+    // each level's walk: the mean of its walkable triangles at its height
+    let centre = |level: i32| -> Option<Vec3> {
+        let y = *b.level_y.get(&level)?;
+        let pts: Vec<[f64; 3]> = b.deck.walk.iter().filter(|t| t.iter().all(|p| (p[1] - y).abs() < 0.05)).map(|t| [(t[0][0] + t[1][0] + t[2][0]) / 3.0, y, (t[0][2] + t[1][2] + t[2][2]) / 3.0]).collect();
+        (!pts.is_empty()).then(|| {
+            let n = pts.len() as f64;
+            eye([pts.iter().map(|p| p[0]).sum::<f64>() / n, y, pts.iter().map(|p| p[2]).sum::<f64>() / n])
+        })
+    };
+    let mut legs: Vec<(Vec3, Vec3)> = vec![(eye(ramp.line[0]) + Vec3::Y * 0.3, eye(ramp.line[ramp.line.len() - 1]))];
+    for level in [-1, -2, -3] {
+        let c = centre(level)?;
+        legs.push((c - axis * 30.0, c + axis * 30.0));
+    }
+    let total: f32 = legs.iter().map(|(a, z)| a.distance(*z)).sum();
+    Some(Segment {
+        name: "subway_walk",
+        description: format!(
+            "Embarcadero station (--subway{}): down the street flight from ({:.0}, {:.0}), then 60 m along the concourse, the Muni and the BART platforms' walks (the eye {EYE_HEIGHT_M} m up, looking along the way), {total:.0} m over the segment",
+            if eo_landmarks::features::subway_art() { " --subway-art" } else { "" },
+            ramp.line[0][0],
+            ramp.line[0][2]
+        ),
+        camera: Box::new(move |i, n| {
+            let mut d = total * i as f32 / n.max(1) as f32;
+            let last = legs[legs.len() - 1];
+            let (mut pos, mut dir) = (last.1, (last.1 - last.0).normalize_or(axis));
+            for l in &legs {
+                let len = l.0.distance(l.1);
+                if d <= len {
+                    pos = l.0.lerp(l.1, d / len.max(1e-3));
+                    dir = (l.1 - l.0).normalize_or(axis);
+                    break;
+                }
+                d -= len;
+            }
+            Camera { far, ..Camera::new(pos, yaw_of(dir), (dir.y * 0.6).asin(), aspect) }
+        }),
+        frames,
+        paced: false,
+        streams: false,
+    })
 }
 
 /// Middle of the drawn buildings' extent (x -8348..5434, z -5964..8100), surveyed (`plan32` scales it).
@@ -810,7 +873,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                 let lib = agents.lib.as_ref().expect("capture has an agent library");
                 let height = lib.test_player.as_ref().map(|p| p.height).or_else(|| lib.meta.family_heights.first().copied());
                 agents.extras.push(body);
-                println!("scale reference {name}: {} at {:?}, model height {height:?} m, people scale {}", lib.meta.model_names[body.model as usize], p.feet, body.scale);
+                println!("scale reference {name}: {} at {:?}, model height {height:?} m, drawn scale {} (drawn height {:?} m)", lib.meta.model_names[body.model as usize], p.feet, body.scale, height.map(|h| h * body.scale));
             }
             settle_p(&ctx, &renderer, &world, &mut models, Some(&mut props), &cam, 600.0)?;
             crate::props::sync_parked(&ctx, &renderer, &mut props, &mut agents, &cam);
@@ -1136,6 +1199,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             if !lighting_qsets.is_empty() {
                 renderer.set_lighting_timestamps(slot.map(|k| (lighting_qsets[k].clone(), lq * (i % TS_FRAMES) as u32)));
             }
+            renderer.arm_split_finish(); // (`--split-finish`; off: nothing) its parts finish on workers
             renderer.encode(&mut enc, attach, resolve, &targets.depth, ts);
             enc.copy_buffer_to_buffer(renderer.counter_buffer(), 0, &stats_buf, i as u64 * cw, cw);
             enc.copy_buffer_to_buffer(renderer.look.shadow_counter_buffer(), 0, &shadow_stats_buf, i as u64 * scw, scw);
@@ -1155,9 +1219,9 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             if let Some((issued, slots)) = renderer.draw_range_stats() {
                 range_slots.push((issued as f64, slots as f64));
             }
-            let cmd = hitch::timed(hitch::Phase::Finish, || enc.finish());
+            let cmds = hitch::timed(hitch::Phase::Finish, || renderer.finish_frame(enc)); // (and the parts' workers)
             let t1 = Instant::now();
-            subs.push(hitch::timed(hitch::Phase::Submit, || eo_render::pace::submit(&ctx.queue, [cmd]))); // counted
+            subs.push(hitch::timed(hitch::Phase::Submit, || eo_render::pace::submit(&ctx.queue, cmds))); // counted
             let t2 = Instant::now();
             let c1 = hitch::thread_cycles();
             traces.push(FrameRecord { trace: hitch::take(), on_cpu_ms: hitch::on_cpu_ms(c0, c1), wait_ms, alloc, prepay: (prepay, prepay_ms, charged_ms) }); // + prepay
@@ -1614,7 +1678,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                 over += 1;
                 // + the frame's marks and bytes by target
                 println!(
-                    "    HITCH frame {}: total {:.2} ms = CPU {:.2} + GPU {:.2}; {cause}\n      phases {:?}; writes {} ({} B, largest {} B, {:.2} ms); arrivals {}, evictions {}, jobs done {}, cancelled {}; wait for frame-2 {:.2} ms; gpu {:?}{}\n      marks {:?}; bytes by target {:?}",
+                    "    HITCH frame {}: total {:.2} ms = CPU {:.2} + GPU {:.2}; {cause}\n      phases {:?}; writes {} ({} B, largest {} B, {:.2} ms); arrivals {}, evictions {}, jobs done {}, cancelled {}; wait for frame-2 {:.2} ms; gpu {:?}{}\n      gpu serial {:?}\n      marks {:?}; bytes by target {:?}",
                     k + args.warmup,
                     frame_total[k],
                     cpu,
@@ -1637,6 +1701,9 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
                             format!("; allocator blocks {b}, reserved {:.1} MB{}", res as f64 / 1e6, next.map(|(nb, nr)| format!(" (this frame: {:+} blocks, {:+.1} MB)", nb as i64 - b as i64, (nr as f64 - res as f64) / 1e6)).unwrap_or_default())
                         })
                         .unwrap_or_default(),
+                    // each pass's own share (its end minus the previous pass's end): Apple GPUs start a pass's
+                    // clock while earlier passes run, so the windows above overlap and the longest misleads.
+                    SERIAL.iter().zip(&serial).filter_map(|((n, _), v)| v.get(k).filter(|d| **d >= 0.05).map(|d| format!("{n} {d:.2}"))).collect::<Vec<_>>(),
                     r.trace.marks(),
                     r.trace.target_bytes(),
                 );
@@ -2027,6 +2094,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             "texture_arrays_used": true,
             "timestamp_query": ctx.timestamps,
             "wgpu_indirect_call_validation": args.indirect_validation,
+            "split_finish": args.split_finish,
             "timestamp_period_ns": period_ns,
         },
         "settings": {
@@ -2045,6 +2113,7 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
             "shadow_map": renderer.look.options.shadow_map,
             "shadows": renderer.look.options.shadows,
             "shadow_slope_bias": renderer.look.options.shadow_slope_bias,
+            "stable_car_shadows": renderer.look.options.stable_car_shadows,
             "cascades_far_m_and_texel_m": renderer.look.cascade_summary(),
             "hdr_target_bytes": renderer.look.hdr_bytes(),
             "render_scale": renderer.look.effective_render_scale(),
@@ -2139,8 +2208,8 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
         // the count emulation (no MULTI_DRAW_INDIRECT_COUNT): what every list drew against its count.
         for s in c.stats() {
             println!(
-                "count emulation [{}]: {} read-backs, {} overflows (a count past its bound), {} frames drawn whole; peak count {:?}, peak bound {:?}, bound now {:?}",
-                s.label, s.readbacks, s.overflows, s.full_frames, s.peak_counts, s.peak_bounds, s.bounds
+                "count emulation [{}]: {} read-backs, {} overflows (a count past its bound; {} recovered from the window), {} recovery culls waited for, {} frames drawn whole; peak count {:?}, peak bound {:?}, bound now {:?}",
+                s.label, s.readbacks, s.overflows, s.window_recoveries, s.recovery_syncs, s.full_frames, s.peak_counts, s.peak_bounds, s.bounds
             );
         }
     }
@@ -2201,7 +2270,9 @@ pub fn run(args: &Args, process_start: Instant) -> Result<()> {
     out["car_signals"] = serde_json::json!(args.look.car_signals); // live vehicle signals & emergency strobes (`--car-signals`)
     out["injury_fx"] = serde_json::json!(args.look.injury_fx); // optional incident smoke/debris (`--no-injury-fx`)
     out["street_tapers"] = serde_json::json!(crate::street_tapers()); // the kerbs tapered at plain joints (`--street-tapers`)
+    out["market_brick"] = serde_json::json!(eo_street::options::market_brick()); // Market Street's surveyed brick footways (`--market-brick`)
     out["bikeways"] = serde_json::json!(crate::bikeways()); // the bike lanes as the network builds them (`--bikeways`)
+    out["bike_lane_green"] = serde_json::json!(eo_street::options::bike_lane_green()); // their green at the standards' colour (`--bike-lane-green`)
     out["survey_parking"] = serde_json::json!(eo_street::options::survey_parking()); // parking from the city's survey (`--survey-parking`)
     out["midblock_crossings"] = serde_json::json!(eo_street::options::midblock()); // mid-block crossings (`--midblock-crossings`)
     out["street_aggregate"] = serde_json::json!(street_pbr_on || crate::street_aggregate()); // the hot mix's stones near the eye (`--street-aggregate`)
@@ -2627,8 +2698,9 @@ pub(crate) fn write_capture(ctx: &GpuContext, color: &wgpu::Texture, path: &std:
 fn draw(ctx: &GpuContext, renderer: &Renderer, attach: &wgpu::TextureView, resolve: Option<&wgpu::TextureView>, depth: &wgpu::TextureView, cam: &Camera) {
     renderer.update(&ctx.queue, cam);
     let mut enc = ctx.device.create_command_encoder(&Default::default());
+    renderer.arm_split_finish(); // (`--split-finish`; off: nothing) the captures take the frame loops' path
     renderer.encode(&mut enc, attach, resolve, depth, None);
-    eo_render::pace::submit(&ctx.queue, [enc.finish()]); // counted
+    eo_render::pace::submit(&ctx.queue, renderer.finish_frame(enc)); // counted
 }
 
 /// The offscreen colour target read back, tightly packed RGBA8 rows.

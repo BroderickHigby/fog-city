@@ -536,15 +536,394 @@ pub struct AgentOpts {
     pub car_detail: u8,
     /// `--crowd` (false as before): the population by place and hour, cuts settled.
     pub crowd: bool,
-    /// `--npc-life` (all off as before): resident routines, cars, social encounters, props.
+    /// `--npc-life` (all off as before): resident routines, cars, social encounters, props;
+    /// `--npc-hero`, `--player-dna`: the near-field hero (all off as before).
     pub npc: crate::quality::NpcLifeOptions,
     /// `--pigeons` (off as before): rock-pigeon flocks where rock pigeons live (eo-sim `fauna`).
     pub pigeons: bool,
+    /// (`--npc-hero` on `--quality hyper`) 64 people posed live, not 24, and 2048 px head maps.
+    pub hero_hyper: bool,
 }
 
 impl Default for AgentOpts {
     fn default() -> Self {
-        Self { on: true, occupants: false, density: 1, car_detail: 0, crowd: false, npc: crate::quality::NpcLifeOptions::OFF, pigeons: false }
+        Self { on: true, occupants: false, density: 1, car_detail: 0, crowd: false, npc: crate::quality::NpcLifeOptions::OFF, pigeons: false, hero_hyper: false }
+    }
+}
+
+/// (`--player-dna [preset|seed]`) The player's identity as `(preset, seed)` in the pack's
+/// catalog: a preset's name or index, a seed (decimal or 0x hex), a spec the catalog
+/// resolves; no spec (or no pack) the default preset.
+pub fn resolve_player_dna_input(lib: &Library, spec: Option<&str>, default_preset: usize) -> (Option<usize>, u64) {
+    let Some(raw) = spec.map(str::trim).filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("default")) else {
+        return (Some(default_preset), 0);
+    };
+    let Some(cat) = lib.human_dna.as_ref() else {
+        return (Some(default_preset), 0);
+    };
+    if let Some(idx) = cat.identities.iter().position(|id| id.id.eq_ignore_ascii_case(raw)) {
+        return (Some(idx), 0);
+    }
+    if let Some(seed) = raw.strip_prefix("0x").or_else(|| raw.strip_prefix("0X")).and_then(|h| u64::from_str_radix(h, 16).ok()) {
+        return (None, seed);
+    }
+    if let Ok(n) = raw.parse::<u64>() {
+        return if (n as usize) < cat.identities.len() { (Some(n as usize), 0) } else { (None, n) };
+    }
+    match cat.resolve_spec(raw) {
+        Some(dna) => (None, dna.seed),
+        None => (Some(default_preset), 0),
+    }
+}
+
+/// (`--npc-hero`) The camera and the air the live poses and the faces read: the drawn camera,
+/// unless it is another place's (a capture places its people before it draws its own camera),
+/// then the focus at eye height.
+fn hero_feed_context(renderer: &Renderer, focus: [f64; 3], last_hour: f64, player: Option<eo_agents::feed::PlayerHeroInput>) -> eo_agents::feed::FeedContext {
+    let w = renderer.look.sky.weather();
+    let eye = renderer.look.current_camera().map(|(_, eye, _, _)| eye).filter(|e| (f64::from(e.x) - focus[0]).hypot(f64::from(e.z) - focus[1]) < 40.0);
+    // the focus's ground height is found by the feed's thread (`cam_on_ground`).
+    let cam_pos = eye.map_or([focus[0] as f32, 0.0, focus[1] as f32], |e| e.to_array());
+    let sun = if (6.5..19.0).contains(&last_hour) { (w.profile.brightness as f32).clamp(0.2, 1.0) } else { 0.05 };
+    eo_agents::feed::FeedContext {
+        cam_pos,
+        ev100: 4.0 + 9.5 * sun,
+        cold_fog: (w.profile.marine / eo_sky::weather::MARINE_FOG_SIGMA).clamp(0.0, 1.0) as f32,
+        rain_wetness: w.wetness.clamp(0.0, 1.0) as f32,
+        wind_world: [w.wind[0] as f32, 0.0, w.wind[1] as f32],
+        player,
+        cam_on_ground: eye.is_none(),
+    }
+}
+
+/// (`--npc-hero`) The hero instances moved onto their walkers' physical bodies (`--pedestrian-physics`).
+fn patch_hero_with_physical_walkers(hero: &eo_agents::HeroFrameOutput, list: &[GpuAgent]) -> eo_agents::HeroFrameOutput {
+    let mut patched = hero.clone();
+    for inst in &mut patched.instances {
+        if let Some(a) = list.get(inst.mesh_slice[3] as usize) {
+            inst.pos_scale[0] = a.pos[0];
+            inst.pos_scale[1] = a.pos[1];
+            inst.pos_scale[2] = a.pos[2];
+            inst.rot = a.rot;
+        }
+    }
+    patched
+}
+
+/// Minimum horizontal clearance outside every open subway stairwell footprint (`opening_rings`)
+/// enforced for exterior street pedestrians so zero street NPCs float over stairwell pits or clip
+/// through perimeter granite copings & bronze railings (`--subway`).
+const SUBWAY_WELL_CLEARANCE_M: f64 = 0.65;
+/// Wider pre-feed deflection buffer so `Feeder::separate()` and `footway_beside()` leave walkers
+/// cleanly outside `SUBWAY_WELL_CLEARANCE_M` with matching grounded feet, handheld props, and heroes.
+const SUBWAY_WELL_PRE_MARGIN_M: f64 = 0.95;
+
+/// Precomputed convex stairwell exclusion footprint from `eo_landmarks::subway_deck::all_opening_rings()`.
+#[derive(Clone, Debug)]
+struct SubwayOpeningZone {
+    ring: Vec<[f64; 2]>,
+    min: [f64; 2],
+    max: [f64; 2],
+    /// `(a, b, outward_unit_normal)` for each polygon edge.
+    edges: Vec<([f64; 2], [f64; 2], [f64; 2])>,
+}
+
+impl SubwayOpeningZone {
+    fn from_ring(ring: Vec<[f64; 2]>) -> Option<Self> {
+        let n = ring.len();
+        if n < 3 {
+            return None;
+        }
+        let mut min = [f64::INFINITY; 2];
+        let mut max = [f64::NEG_INFINITY; 2];
+        let mut cx = 0.0;
+        let mut cz = 0.0;
+        for &p in &ring {
+            min[0] = min[0].min(p[0]);
+            min[1] = min[1].min(p[1]);
+            max[0] = max[0].max(p[0]);
+            max[1] = max[1].max(p[1]);
+            cx += p[0];
+            cz += p[1];
+        }
+        cx /= n as f64;
+        cz /= n as f64;
+        let mut edges = Vec::with_capacity(n);
+        for i in 0..n {
+            let a = ring[i];
+            let b = ring[(i + 1) % n];
+            let (ex, ez) = (b[0] - a[0], b[1] - a[1]);
+            let len = ex.hypot(ez);
+            if len < 1e-6 {
+                continue;
+            }
+            let mx = 0.5 * (a[0] + b[0]);
+            let mz = 0.5 * (a[1] + b[1]);
+            let mut nx = ez / len;
+            let mut nz = -ex / len;
+            if nx * (mx - cx) + nz * (mz - cz) < 0.0 {
+                nx = -nx;
+                nz = -nz;
+            }
+            edges.push((a, b, [nx, nz]));
+        }
+        (!edges.is_empty()).then_some(Self { ring, min, max, edges })
+    }
+
+    #[inline]
+    fn near_aabb(&self, x: f64, z: f64, margin: f64) -> bool {
+        x >= self.min[0] - margin && x <= self.max[0] + margin && z >= self.min[1] - margin && z <= self.max[1] + margin
+    }
+
+    fn contains_with_margin(&self, x: f64, z: f64, margin: f64) -> bool {
+        if !self.near_aabb(x, z, margin) {
+            return false;
+        }
+        if eo_street::point_in_ring(x, z, &self.ring) {
+            return true;
+        }
+        let m2 = margin * margin;
+        self.edges.iter().any(|&(a, b, _)| {
+            let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+            let l2 = (dx * dx + dz * dz).max(1e-12);
+            let t = (((x - a[0]) * dx + (z - a[1]) * dz) / l2).clamp(0.0, 1.0);
+            let (px, pz) = (a[0] + dx * t, a[1] + dz * t);
+            (x - px) * (x - px) + (z - pz) * (z - pz) < m2
+        })
+    }
+
+    /// Smoothly deflect `(x, z)` out to the nearest clear sidewalk point `margin` m outside
+    /// this stairwell opening & perimeter railing. Returns `None` if already clear.
+    fn deflect_point(&self, x: f64, z: f64, margin: f64, blocked: &dyn Fn(f64, f64) -> bool) -> Option<[f64; 2]> {
+        if !self.near_aabb(x, z, margin) {
+            return None;
+        }
+        let inside = eo_street::point_in_ring(x, z, &self.ring);
+        let mut edge_hits: Vec<(f64, [f64; 2], [f64; 2])> = Vec::with_capacity(self.edges.len());
+        for &(a, b, n_out) in &self.edges {
+            let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+            let l2 = (dx * dx + dz * dz).max(1e-12);
+            let t = (((x - a[0]) * dx + (z - a[1]) * dz) / l2).clamp(0.0, 1.0);
+            let q = [a[0] + dx * t, a[1] + dz * t];
+            let d = (x - q[0]).hypot(z - q[1]);
+            edge_hits.push((d, q, n_out));
+        }
+        edge_hits.sort_by(|u, v| u.0.total_cmp(&v.0));
+        let nearest = edge_hits.first().copied()?;
+        if !inside && nearest.0 >= margin {
+            return None;
+        }
+        let target = margin + 0.03;
+        // Outside the polygon but inside the margin band: push radially away from the nearest
+        // boundary point so walkers glide smoothly around the semicircular far end and corners.
+        if !inside && nearest.0 > 1e-6 {
+            let (q, d) = (nearest.1, nearest.0);
+            let dir = [(x - q[0]) / d, (z - q[1]) / d];
+            let cand = [q[0] + dir[0] * target, q[1] + dir[1] * target];
+            if !blocked(cand[0], cand[1]) && !self.contains_with_margin(cand[0], cand[1], margin) {
+                return Some(cand);
+            }
+        }
+        // Inside the stairwell pit (or radial push hit a building wall): project across the nearest
+        // unblocked edge along its outward normal.
+        let mut fallback: Option<[f64; 2]> = None;
+        for &(_, q, n_out) in &edge_hits {
+            let cand = [q[0] + n_out[0] * target, q[1] + n_out[1] * target];
+            if self.contains_with_margin(cand[0], cand[1], margin - 1e-3) {
+                continue;
+            }
+            if !blocked(cand[0], cand[1]) {
+                return Some(cand);
+            }
+            if fallback.is_none() {
+                fallback = Some(cand);
+            }
+        }
+        fallback.or_else(|| {
+            let (_, q, n_out) = nearest;
+            Some([q[0] + n_out[0] * target, q[1] + n_out[1] * target])
+        })
+    }
+}
+
+fn subway_opening_zones() -> &'static [SubwayOpeningZone] {
+    static ZONES: std::sync::OnceLock<Vec<SubwayOpeningZone>> = std::sync::OnceLock::new();
+    if !eo_landmarks::features::subway() {
+        return &[];
+    }
+    ZONES
+        .get_or_init(|| {
+            eo_landmarks::subway_deck::all_opening_rings()
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(SubwayOpeningZone::from_ring)
+                .collect()
+        })
+        .as_slice()
+}
+
+fn deflect_xz_around_zones(zones: &[SubwayOpeningZone], x: f64, z: f64, margin: f64, blocked: &dyn Fn(f64, f64) -> bool) -> Option<[f64; 2]> {
+    let mut cur = [x, z];
+    let mut moved = false;
+    for _ in 0..2 {
+        let mut pass_moved = false;
+        for zone in zones {
+            if let Some(next) = zone.deflect_point(cur[0], cur[1], margin, blocked) {
+                cur = next;
+                moved = true;
+                pass_moved = true;
+            }
+        }
+        if !pass_moved {
+            break;
+        }
+    }
+    moved.then_some(cur)
+}
+
+fn building_blocker(ground: &Ground) -> impl Fn(f64, f64) -> bool + '_ {
+    move |x: f64, z: f64| match ground {
+        Ground::Street(sw) => sw.buildings.contains(x, z),
+        _ => false,
+    }
+}
+
+fn deflect_frame_with_zones(frame: &mut eo_sim::world::Frame, zones: &[SubwayOpeningZone], margin: f64, ground: &Ground) {
+    if zones.is_empty() {
+        return;
+    }
+    let blocked = building_blocker(ground);
+    for r in &mut frame.regions {
+        let [ox, oz] = r.origin;
+        for w in &mut r.walkers {
+            if !w.pos[0].is_finite() || !w.pos[2].is_finite() {
+                continue;
+            }
+            if !r.npc_rich.is_empty()
+                && r.npc_rich.iter().any(|nr| nr.walker_id == w.id && nr.interior_y.is_finite())
+            {
+                continue;
+            }
+            let (wx, wz) = (ox + f64::from(w.pos[0]), oz + f64::from(w.pos[2]));
+            if let Some([nx, nz]) = deflect_xz_around_zones(zones, wx, wz, margin, &blocked) {
+                w.pos[0] = (nx - ox) as f32;
+                w.pos[2] = (nz - oz) as f32;
+            }
+        }
+    }
+    for c in &mut frame.corridor {
+        if c.kind < eo_sim::output::KIND_WALKER_BASE || !c.pos[0].is_finite() || !c.pos[2].is_finite() {
+            continue;
+        }
+        if let Some([nx, nz]) = deflect_xz_around_zones(zones, f64::from(c.pos[0]), f64::from(c.pos[2]), margin, &blocked) {
+            c.pos[0] = nx as f32;
+            c.pos[2] = nz as f32;
+            c.pos[1] = ground.y(nx, nz) as f32;
+        }
+    }
+}
+
+fn deflect_frame_around_subway_openings(frame: &mut eo_sim::world::Frame, ground: &Ground) {
+    deflect_frame_with_zones(frame, subway_opening_zones(), SUBWAY_WELL_PRE_MARGIN_M, ground);
+}
+
+fn clamp_fed_output_with_zones(
+    agents: &mut Arc<Vec<GpuAgent>>,
+    walkers: &mut [eo_agents::feed::WalkerSlot],
+    hero: &mut Option<Arc<eo_agents::HeroFrameOutput>>,
+    lib: Option<&Library>,
+    ground: &Ground,
+    zones: &[SubwayOpeningZone],
+    margin: f64,
+) {
+    if zones.is_empty() || agents.is_empty() {
+        return;
+    }
+    let blocked = building_blocker(ground);
+    let is_exterior_walker_or_dog = |a: &GpuAgent| -> bool {
+        if a.flags & eo_agents::AGENT_PLAYER != 0 {
+            return false;
+        }
+        match lib.and_then(|l| l.models.get(a.model as usize)) {
+            Some(m) => m.class == eo_agents::CLASS_PERSON || m.class == eo_agents::CLASS_CREATURE,
+            None => false,
+        }
+    };
+    let mut shifts: Vec<(usize, [f32; 3], [f32; 3])> = Vec::new();
+    for (idx, a) in agents.iter().enumerate() {
+        if !is_exterior_walker_or_dog(a) || !a.pos[0].is_finite() || !a.pos[2].is_finite() {
+            continue;
+        }
+        let (wx, wz) = (f64::from(a.pos[0]), f64::from(a.pos[2]));
+        if let Some([nx, nz]) = deflect_xz_around_zones(zones, wx, wz, margin, &blocked) {
+            let ny = ground.y(nx, nz) as f32;
+            shifts.push((idx, a.pos, [nx as f32, ny, nz as f32]));
+        }
+    }
+    if shifts.is_empty() {
+        return;
+    }
+    let list = Arc::make_mut(agents);
+    for &(idx, old_pos, new_pos) in &shifts {
+        list[idx].pos = new_pos;
+        if let Some(l) = lib {
+            if !l.meta.handheld_prop_models.is_empty() {
+                let d = [new_pos[0] - old_pos[0], new_pos[1] - old_pos[1], new_pos[2] - old_pos[2]];
+                for prop in list.iter_mut() {
+                    if l.meta.handheld_prop_models.contains(&prop.model)
+                        && (prop.pos[0] - old_pos[0]).hypot(prop.pos[2] - old_pos[2]) < 0.85
+                        && (prop.pos[1] - old_pos[1]).abs() < 2.2
+                    {
+                        prop.pos[0] += d[0];
+                        prop.pos[1] += d[1];
+                        prop.pos[2] += d[2];
+                    }
+                }
+            }
+        }
+    }
+    for slot in walkers.iter_mut() {
+        if let Some(&(_, _, new_pos)) = shifts.iter().find(|&&(idx, _, _)| idx == slot.index) {
+            slot.feet = new_pos;
+        }
+    }
+    if let Some(h) = hero.as_mut() {
+        let mut any_hero = false;
+        for inst in &h.instances {
+            let idx = inst.mesh_slice[3] as usize;
+            if shifts.iter().any(|&(s_idx, _, _)| s_idx == idx) {
+                any_hero = true;
+                break;
+            }
+        }
+        if any_hero {
+            let hm = Arc::make_mut(h);
+            for inst in &mut hm.instances {
+                let idx = inst.mesh_slice[3] as usize;
+                if let Some(&(_, _, new_pos)) = shifts.iter().find(|&&(s_idx, _, _)| s_idx == idx) {
+                    inst.pos_scale[0] = new_pos[0];
+                    inst.pos_scale[1] = new_pos[1];
+                    inst.pos_scale[2] = new_pos[2];
+                }
+            }
+        }
+    }
+}
+
+fn clamp_posed_walkers_around_subway_openings(agents: &mut [GpuAgent], walkers: &[eo_agents::feed::WalkerSlot], ground: &Ground) {
+    let zones = subway_opening_zones();
+    if zones.is_empty() {
+        return;
+    }
+    let blocked = building_blocker(ground);
+    for slot in walkers {
+        let Some(a) = agents.get_mut(slot.index) else { continue };
+        if a.flags & eo_agents::AGENT_PLAYER != 0 {
+            continue;
+        }
+        if let Some([nx, nz]) = deflect_xz_around_zones(zones, f64::from(a.pos[0]), f64::from(a.pos[2]), SUBWAY_WELL_CLEARANCE_M, &blocked) {
+            a.pos = [nx as f32, ground.y(nx, nz) as f32, nz as f32];
+        }
     }
 }
 
@@ -783,11 +1162,21 @@ pub struct AgentRuntime {
     posed_agents: Vec<GpuAgent>,
     reset_walkers: bool,
     last: Option<Arc<Vec<GpuAgent>>>,
+    /// (`--npc-hero`) the feed's latest near-field hero output (None without it).
+    last_hero: Option<Arc<eo_agents::HeroFrameOutput>>,
+    /// (`--npc-hero`) the hero renderer holds `last_hero`'s frame: a pump with no new one
+    /// writes only the list (the heroes' bones and weights are as they were).
+    hero_on_gpu: bool,
+    /// (`--player-dna`) the player posed with the people this frame, and its identity spec.
+    player_hero_input: Option<eo_agents::feed::PlayerHeroInput>,
+    player_dna: Option<String>,
     last_steps: u64,
     last_corridor_steps: u64,
     scratch: Vec<GpuAgent>,
     /// Instances the caller adds this frame (the player and the player's car).
     pub extras: Vec<GpuAgent>,
+    /// Extra scripted people pushed per frame (e.g. Embarcadero commuters from `SubwayLife`).
+    extra_people: Vec<GpuAgent>,
     pub(super) test_rows: Vec<[f32; 4]>,
     /// the parked cars near the camera (static instances, set each frame).
     pub parked: Vec<GpuAgent>,
@@ -810,6 +1199,10 @@ pub struct AgentRuntime {
     /// (a traffic car driven through the player's car or the lens; the simulation does
     /// not see the player's car).
     pub hide_near: Vec<([f32; 3], f32)>,
+    /// (`--scale-card` only, empty otherwise) the parked cars standing at these
+    /// points (within 5 cm) are left out when the settle places them
+    /// (props.rs `sync_parked`): a car between a measurement's camera and what it measures.
+    pub hide_parked: Vec<[f32; 3]>,
     /// online (`net.rs`): street people drawn in one of these bodies are
     /// drawn in the other (from, to) instead, so no passer-by wears a
     /// player's body (empty: as simulated).
@@ -1035,7 +1428,7 @@ impl AgentRuntime {
     }
 
     fn start_mode(world: &World, args: &Args, focus: [f64; 3], remote_mode: bool) -> Self {
-        let opts = AgentOpts { on: args.agents, occupants: args.vehicle_occupants, density: args.agent_density, car_detail: args.car_detail, crowd: crowd_on(), npc: args.npc, pigeons: args.pigeons };
+        let opts = AgentOpts { on: args.agents, occupants: args.vehicle_occupants, density: args.agent_density, car_detail: args.car_detail, crowd: crowd_on(), npc: args.npc, pigeons: args.pigeons, hero_hyper: args.quality == crate::quality::Quality::Hyper };
         let ground = match &world.street {
             Some(s) => Ground::Street(s.world.clone()),
             None => Ground::Elevation(Arc::new(world.elevation.clone())),
@@ -1047,6 +1440,8 @@ impl AgentRuntime {
             let yaw = h.entry_yaw();
             ([p.x, p.z], [-yaw.sin(), -yaw.cos()], p.y)
         });
+        // (`--subway`) initialize capture-mode Embarcadero commuter layout on the exact elevation grid.
+        crate::subway_life::init_capture_layout(&world.elevation);
         let mut rt = AgentRuntime {
             opts,
             driver_eye: None,
@@ -1075,13 +1470,19 @@ impl AgentRuntime {
             posed_agents: Vec::new(),
             reset_walkers: false,
             last: None,
+            last_hero: None,
+            hero_on_gpu: false,
+            player_hero_input: None,
+            player_dna: None,
             last_steps: 0,
             last_corridor_steps: 0,
             scratch: vec![],
             extras: vec![],
+            extra_people: vec![],
             test_rows: vec![],
             parked: vec![], // props
             hide_near: vec![],
+            hide_parked: vec![],
             remap_people: vec![],
             started: Instant::now(),
             sim_ready_ms: None,
@@ -1119,6 +1520,7 @@ impl AgentRuntime {
             npc_interact: false,
             stolen_sim_vehicles: std::collections::HashSet::new(),
         };
+        rt.player_dna = args.player_dna.clone(); // (`--player-dna`)
         if !opts.on {
             rt.model_footprints.set(None);
             return rt;
@@ -1147,7 +1549,13 @@ impl AgentRuntime {
             cabin_windows: opts.occupants,
             vehicle_poses: opts.occupants || args.vehicle_entry || args.bicycle,
             bicycle: args.bicycle,
-            handheld_props: opts.npc.props,
+            handheld_props: opts.npc.props || eo_landmarks::features::subway(),
+            // (`--npc-hero`) the HD heads, the morphs and the close-up cast; (`--player-dna`) the digital-human pack.
+            hd_head: opts.npc.hd_head,
+            hd_head_2k: opts.npc.hd_head && opts.hero_hyper,
+            morphs: opts.npc.morphs,
+            hero_cast: opts.npc.hero_cast,
+            human_dna: opts.npc.human_dna,
             fleet_v4: args.fleet_v4,
             realistic_gait: eo_agents::motion::realistic_gait(),
             lounge_motions: args.lounge_motions,
@@ -1172,9 +1580,13 @@ impl AgentRuntime {
                         }
                     };
                     footprints_slot.set(report);
+                    // Attach ground shadow anchors unconditionally at library load so EVERY
+                    // NPC (Embarcadero SubwayLife extra_people, Golden Gate Bridge corridor
+                    // walkers, Bay Market shoppers, and city pedestrians) carries grounded
+                    // soft contact anchors (or full 13-capsule anchors under `--people-capsules`).
                     if eo_render::agents::people_capsules() {
                         eo_agents::people::add_capsule_anchors(&mut lib);
-                    } else if eo_render::agents::people_contact() {
+                    } else {
                         eo_agents::people::add_contact_anchors(&mut lib);
                     }
                     let issue = test_character.as_ref().and_then(|selection| {
@@ -1221,10 +1633,12 @@ impl AgentRuntime {
 
     /// (Re)build the simulation around `focus` at a population density.
     pub fn restart_sim(&mut self, world: &World, focus: [f64; 3], density: u32) {
-        self.sim = None;
+        retire_sim(self.sim.take());
         self.feed = None;
         self.feed_failed = false;
         self.last = None;
+        self.last_hero = None;
+        self.hero_on_gpu = false;
         self.walker_slots.clear();
         self.vehicle_slots.clear();
         self.physical_walkers.clear();
@@ -1481,6 +1895,19 @@ impl AgentRuntime {
         feeder.life.handheld_props = self.opts.npc.props; // (`--npc-life`)
         feeder.life.skinned_dogs = self.opts.npc.dogs(); // (`--npc-life`, `--no-npc-dogs`)
         feeder.life.npc_fade = eo_render::agents::npc_fade(); // (`--npc-fade`)
+        if self.opts.npc.any_hero() {
+            // (`--npc-hero`, `--player-dna`) the live poses near the camera, 24 at once (64 on hyper).
+            let n = &self.opts.npc;
+            feeder.hero = eo_agents::feed::FeedHeroConfig {
+                live_pose: true,
+                max_live_slots: if self.opts.hero_hyper { 64 } else { 24 },
+                live_radius_m: eo_agents::pose_pool::LIVE_POSE_RADIUS_M,
+                hero_cast: n.hero_cast,
+                seated_drivers: n.vehicles,
+                human_dna: n.human_dna,
+                strand_hair: n.strand_hair,
+            };
+        }
         Ok(feeder)
     }
 
@@ -1498,10 +1925,22 @@ impl AgentRuntime {
         self.sim = None;
         self.feed = None;
         let mut instances = vec![];
-        feeder.build(frame, &mut instances);
+        if eo_landmarks::features::subway() {
+            let mut filtered = frame.clone();
+            deflect_frame_around_subway_openings(&mut filtered, &self.ground);
+            feeder.build(&filtered, &mut instances);
+        } else {
+            feeder.build(frame, &mut instances);
+        }
         self.walker_slots.clone_from(&feeder.walker_slots);
         self.vehicle_slots.clone_from(&feeder.vehicle_slots);
-        self.last = Some(Arc::new(instances));
+        // (`--npc-hero`) the held frame's heroes too.
+        let mut last_hero = (feeder.hero.live_pose && !feeder.hero_output.instances.is_empty()).then(|| Arc::new(std::mem::take(&mut feeder.hero_output)));
+        let mut last = Arc::new(instances);
+        clamp_fed_output_with_zones(&mut last, &mut self.walker_slots, &mut last_hero, self.lib.as_deref(), &self.ground, subway_opening_zones(), SUBWAY_WELL_CLEARANCE_M);
+        self.last_hero = last_hero;
+        self.hero_on_gpu = false;
+        self.last = Some(last);
     }
 
     fn sync_people_bodies(&mut self, people: &mut eo_player::people_contact::PeopleBodies,
@@ -1868,6 +2307,12 @@ impl AgentRuntime {
             let rain = (renderer.look.sky.weather().rain_mm_h / 10.0).clamp(0.0, 1.0) as f32;
             self.life_shared.rain_bits.store(rain.to_bits(), Ordering::Relaxed);
         }
+        // (`--npc-hero`) the camera and the air the live poses and the faces read; None without it.
+        // Read only for a frame the feed takes: a pump with no new frame does no more than without
+        // the hero (a capture's people step on the pumps' timing).
+        let hero_ctx = self.opts.npc.any_hero();
+        let (last_hour, player) = (self.last_hour, self.player_hero_input);
+        let feed_ctx = || hero_ctx.then(|| hero_feed_context(renderer, focus, last_hour, player));
         if let Some(sim) = &mut self.sim {
             if let Some(obs) = self.traffic_observations.take() {
                 sim.set_traffic_observations(obs);
@@ -1892,18 +2337,21 @@ impl AgentRuntime {
                     self.stolen_sim_vehicles.retain(|vid| fr.regions.iter().any(|r| r.vehicles.iter().any(|v| v.id == *vid)));
                 }
                 if let Some(feed) = &self.feed {
-                    let seq = feed.post_visible(fr.clone(), self.physical_traffic.clone(), self.driver_eye.filter(|_| self.opts.occupants));
+                    let mut post_fr = fr.clone();
+                    deflect_frame_around_subway_openings(&mut post_fr, &self.ground);
+                    let seq = feed.post_visible_with_context(post_fr, self.physical_traffic.clone(), self.driver_eye.filter(|_| self.opts.occupants), feed_ctx());
                     if self.cut_post == Some(0) {
                         self.cut_post = Some(seq); // `--crowd`: the cut's first frame
                     }
                 }
             }
-        } else if let Some(fr) = self.remote.take() {
+        } else if let Some(mut fr) = self.remote.take() {
             // the server's world, interpolated by the online client.
             self.sim_time = fr.time;
             clock_read = true;
             if let Some(feed) = &self.feed {
-                feed.post_visible(fr, std::mem::take(&mut self.remote_traffic), self.driver_eye.filter(|_| self.opts.occupants));
+                deflect_frame_around_subway_openings(&mut fr, &self.ground);
+                feed.post_visible_with_context(fr, std::mem::take(&mut self.remote_traffic), self.driver_eye.filter(|_| self.opts.occupants), feed_ctx());
             }
         }
         if clock_read {
@@ -1911,11 +2359,14 @@ impl AgentRuntime {
         }
         if let Some(feed) = &self.feed {
             let (out, ms) = feed.take_with_walkers();
-            if let Some((o, seq)) = out {
+            if let Some((mut o, seq)) = out {
+                clamp_fed_output_with_zones(&mut o.agents, &mut o.walkers, &mut o.hero, self.lib.as_deref(), &self.ground, subway_opening_zones(), SUBWAY_WELL_CLEARANCE_M);
                 self.walker_slots = o.walkers;
                 self.vehicle_slots = o.vehicles;
                 self.dog_sounds = o.dog_sounds;
                 self.last = Some(o.agents);
+                self.last_hero = o.hero; // (`--npc-hero`)
+                self.hero_on_gpu = false;
                 if self.cut_post.is_some_and(|p| p > 0 && seq >= p) {
                     self.physical_walkers.clear();
                     self.reset_walkers = true;
@@ -1934,6 +2385,7 @@ impl AgentRuntime {
                     self.posed_agents.extend_from_slice(base);
                     if !self.physical_walkers.is_empty() {
                         apply_walker_poses(&mut self.posed_agents, &self.walker_slots, &self.physical_walkers, self.lib.as_deref());
+                        clamp_posed_walkers_around_subway_openings(&mut self.posed_agents, &self.walker_slots, &self.ground);
                     }
                     if !self.physical_traffic.is_empty() {
                         apply_vehicle_poses(&mut self.posed_agents, &self.vehicle_slots, &self.physical_traffic);
@@ -1950,7 +2402,9 @@ impl AgentRuntime {
                     base
                 };
                 let dolores_on = !self.hide_people && crate::dolores_visitors::active_near(focus);
-                let list: &[GpuAgent] = if self.extras.is_empty() && self.parked.is_empty() && self.hide_near.is_empty() && self.remap_people.is_empty() && !dolores_on { // + parked; + hide_near; + remap_people; + dolores_visitors
+                let subway_extra_on = !self.hide_people && !self.extra_people.is_empty();
+                let subway_capture_on = !self.hide_people && !subway_extra_on && crate::subway_life::active_near(focus);
+                let list: &[GpuAgent] = if self.extras.is_empty() && self.parked.is_empty() && self.hide_near.is_empty() && self.remap_people.is_empty() && !dolores_on && !subway_extra_on && !subway_capture_on { // + parked; + hide_near; + remap_people; + dolores_visitors; + subway_life
                     base
                 } else {
                     self.scratch.clear();
@@ -1969,9 +2423,14 @@ impl AgentRuntime {
                         self.scratch.extend(base.iter().filter(|a| !hide.iter().any(|(p, r)| (a.pos[0] - p[0]).hypot(a.pos[2] - p[2]) < clear(a, *r) + body(a))));
                     }
                     if !self.remap_people.is_empty() {
+                        let lib = self.lib.as_deref();
                         for a in self.scratch.iter_mut() {
-                            if let Some(&(_, to)) = self.remap_people.iter().find(|(from, _)| *from == a.model) {
+                            if let Some(&(from, to)) = self.remap_people.iter().find(|(from, _)| *from == a.model) {
                                 a.model = to;
+                                // the stature of the body it now wears (its crowd spread kept)
+                                if let Some(l) = lib {
+                                    a.scale *= (l.meta.model_scale(to) / l.meta.model_scale(from)) as f32;
+                                }
                             }
                         }
                     }
@@ -1979,6 +2438,13 @@ impl AgentRuntime {
                     if dolores_on {
                         if let Some(lib) = self.lib.as_deref() {
                             crate::dolores_visitors::append_visitors(lib, &self.ground, self.decks.as_deref(), focus, self.sim_time, &mut self.scratch);
+                        }
+                    }
+                    if subway_extra_on {
+                        self.scratch.extend_from_slice(&self.extra_people);
+                    } else if subway_capture_on {
+                        if let Some(lib) = self.lib.as_deref() {
+                            crate::subway_life::append_capture_commuters(lib, &self.ground, focus, self.sim_time, &mut self.scratch);
                         }
                     }
                     if self.physical_traffic.is_empty() {
@@ -1996,7 +2462,28 @@ impl AgentRuntime {
                     }
                     &self.scratch
                 };
-                st.uploaded = g.upload(&ctx.queue, list);
+                // (`--npc-hero`) with the heroes when the list keeps the feed's order (no person hidden).
+                let hero = self.last_hero.as_deref().filter(|h| !h.instances.is_empty() && !self.hide_people && self.hide_near.is_empty());
+                st.uploaded = match hero {
+                    // no new hero frame: the list alone, as without the hero (a capture's people
+                    // step on the pumps' timing).
+                    Some(h) if self.physical_walkers.is_empty() && self.hero_on_gpu && !g.hero_selection_changed(h) => g.upload_keeping_heroes(&ctx.queue, list),
+                    Some(h) if self.physical_walkers.is_empty() => {
+                        self.hero_on_gpu = true;
+                        g.upload_hero_output(&ctx.queue, list, h).0
+                    }
+                    Some(h) => {
+                        self.hero_on_gpu = false; // moved onto this pump's walkers: written each pump
+                        g.upload_hero_output(&ctx.queue, list, &patch_hero_with_physical_walkers(h, list)).0
+                    }
+                    None => {
+                        self.hero_on_gpu = false;
+                        if g.hero().is_some() {
+                            g.upload_heroes(&ctx.queue, Default::default());
+                        }
+                        g.upload(&ctx.queue, list)
+                    }
+                };
                 st.upload_bytes = st.uploaded * std::mem::size_of::<GpuAgent>()
                     + g.upload_test_player(&ctx.queue, &self.test_rows);
             }
@@ -2029,7 +2516,7 @@ impl AgentRuntime {
                     self.cut_rx = None;
                     if !stale {
                         if let Some(src) = self.source.clone() {
-                            self.sim = Some(start_async(w, src, self.life_shared.clone(), self.opts.npc.vehicles));
+                            retire_sim(self.sim.replace(start_async(w, src, self.life_shared.clone(), self.opts.npc.vehicles)));
                             self.last_steps = 0;
                             self.cut_post = Some(0); // the next post is the cut's first frame
                             self.cuts += 1;
@@ -2175,6 +2662,7 @@ impl AgentRuntime {
     pub fn set_player_entry(&mut self, visual: &mut PlayerVisual, player: &eo_player::Player, cw: &eo_player::CollisionWorld, body_visible: bool, dt: f64, transfer: Option<&crate::car_access::Frame>, boarding: Option<&crate::boarding::Frame>) {
         self.extras.clear();
         self.test_rows.clear();
+        self.player_hero_input = None;
         if let Some(lib) = &self.lib {
             let helm = (self.opts.occupants && body_visible).then(|| crate::boarding::pilot(player, cw)).flatten();
             let placement = boarding.or(helm.as_ref());
@@ -2200,11 +2688,21 @@ impl AgentRuntime {
                 }
             }
             let door = transfer.map(|frame| (frame.vehicle, frame.door)).or_else(|| boarding.and_then(|f| f.door));
-            visual.instances_with_door(lib, player, cw, body_visible && lib.test_player.is_none() && placement.is_none(), dt, &mut self.extras, door);
+            // (`--player-dna`) the player one of the digital humans: its identity, and on foot its
+            // body posed by the people's own live pool (the feed draws it then, not the extras).
+            let (dna_preset, dna_seed) = resolve_player_dna_input(lib, self.player_dna.as_deref(), 0);
+            visual.dna = lib.human_dna.as_ref().and_then(|cat| match dna_preset {
+                Some(i) => cat.resolve_preset(i),
+                None => cat.resolve_seed(dna_seed),
+            });
+            let unified = self.opts.npc.human_dna && lib.human_dna.is_some() && lib.test_player.is_none() && self.feed.is_some() && player.mode == eo_player::Mode::OnFoot && body_visible && placement.is_none();
+            let feed_has_player = self.last.as_deref().is_some_and(|l| l.iter().any(|a| a.flags & eo_agents::AGENT_PLAYER != 0));
+            let draw_body = body_visible && lib.test_player.is_none() && placement.is_none() && !(unified && feed_has_player);
+            visual.instances_with_door(lib, player, cw, draw_body, dt, &mut self.extras, door);
             if lib.test_player.is_none() {
                 if let Some(frame) = placement {
                     let phase = frame.walk_metres / f64::from(lib.meta.motion.walk_of(0, 0)[0].max(0.3));
-                    if let Some(mut person) = eo_agents::feed::player_body(lib, frame.position.to_array(), 0.0, frame.walk_speed, phase, visual.time) {
+                    if let Some(mut person) = eo_agents::feed::player_body_with_dna(lib, visual.dna.as_ref(), frame.position.to_array(), 0.0, frame.walk_speed, phase, visual.time) {
                         person.rot = frame.orientation.as_quat().to_array();
                         if let Some(posture) = frame.posture { posture.apply(lib, &mut person); }
                         self.extras.push(person);
@@ -2222,12 +2720,36 @@ impl AgentRuntime {
                     }
                 }
             }
+            if unified {
+                let f = player.character.feet();
+                let height = lib.meta.family_heights.first().copied().unwrap_or(1.75) as f64 * f64::from(visual.dna.map_or(1.0, |d| d.height_scale));
+                self.player_hero_input = Some(eo_agents::feed::PlayerHeroInput {
+                    feet: [f.x, f.y, f.z],
+                    yaw: player.facing_yaw,
+                    speed: player.ground_speed,
+                    walk_phase: visual.phase,
+                    time: visual.time,
+                    dna_seed,
+                    dna_preset,
+                    look_target_world: None,
+                    speaking: 0.0,
+                    visible: true,
+                });
+                if !draw_body {
+                    eo_render::deck_rooms::set_player(Some(([f.x, f.y, f.z], height)));
+                }
+            }
             if test_drawn.is_some() {
                 // the demo avatar stands in for the pool body on a landmark deck too (eo-render deck_rooms.rs).
                 eo_render::deck_rooms::set_player(test_drawn);
             }
         }
         self.mark_bores();
+    }
+
+    /// Replace extra scripted people rendered alongside the simulation (e.g. `SubwayLife` commuters).
+    pub fn set_extra_people(&mut self, extra: Vec<GpuAgent>) {
+        self.extra_people = extra;
     }
 
     /// (captures) A sedan standing at `datum` facing `yaw` as this frame's only extra
@@ -2260,7 +2782,13 @@ impl AgentRuntime {
             self.test_rows = pose.rows;
             Ok(body.instance(feet.map(|v| v as f32), glam::Quat::from_rotation_y(yaw as f32)))
         } else {
-            eo_agents::feed::player_body(lib, feet, yaw, 0.0, 0.0, f64::from(time))
+            // (`--player-dna`) its identity's body; the first pool person without it.
+            let (preset, seed) = resolve_player_dna_input(lib, self.player_dna.as_deref(), 0);
+            let dna = lib.human_dna.as_ref().and_then(|cat| match preset {
+                Some(i) => cat.resolve_preset(i),
+                None => cat.resolve_seed(seed),
+            });
+            eo_agents::feed::player_body_with_dna(lib, dna.as_ref(), feet, yaw, 0.0, 0.0, f64::from(time))
                 .ok_or_else(|| anyhow::anyhow!("no verified player avatar available for scale reference"))
         }
     }
@@ -2437,6 +2965,17 @@ fn build_sim_with(source: &eo_sim::native::NativeSource, focus: [f64; 3], densit
 /// The simulation on its own thread, streaming the network round its focus;
 /// (`--npc-life`) handing the residents the rain, the player's feet and, with
 /// their cars (`ingest_props_stalls`), the props' kerb stalls as the focus moves.
+/// A replaced simulation stops and is freed off the render thread: its drop waits
+/// for the step in flight and then frees the whole world (a crowd cut's swap held
+/// a frame 373 ms). Nothing reads it again, so the frames are the same.
+fn retire_sim(old: Option<AsyncSim>) {
+    if let Some(old) = old {
+        if let Err(e) = std::thread::Builder::new().name("eo-agents-retire".into()).spawn(move || drop(old)) {
+            eprintln!("agents: retiring the old simulation on this thread ({e})");
+        }
+    }
+}
+
 fn start_async(w: SimWorld, src: Arc<eo_sim::native::NativeSource>, life_shared: Arc<LifeShared>, ingest_props_stalls: bool) -> AsyncSim {
     let mut last = [f64::NAN; 2];
     let life_on = w.regions.first().is_some_and(|r| r.life.is_some());
@@ -2477,6 +3016,9 @@ fn start_async(w: SimWorld, src: Arc<eo_sim::native::NativeSource>, life_shared:
 pub struct PlayerVisual {
     pub phase: f64,
     pub spins: Vec<f64>,
+    /// (`--no-steer-slew`) each car's drawn front-wheel angle, following the physics steering
+    /// at a road wheel's rate (`steer_follow`); None until the car is first drawn.
+    pub steers: Vec<Option<f64>>,
     pub time: f64,
     /// (`--people-gait`) unified biomechanical locomotion state for the player.
     pub loco: eo_agents::locomotion::LocomotionState,
@@ -2487,11 +3029,17 @@ pub struct PlayerVisual {
     last_lounge: eo_net::presence::Emote,
     /// Smooth 0..1 blend while lounging, used to lower the third-person camera eye gently.
     pub lounge_blend: f64,
+    /// Smooth Embarcadero platform bench sitting pose (`SitDown` / `SitBench` / `StandUp`).
+    pub bench_pose: crate::subway_life::PlayerBenchPose,
+    /// Smooth camera eye drop (m) while sitting on a platform bench (both 1st- and 3rd-person).
+    pub bench_camera_drop_m: f64,
     /// (`--npc-interact`) the body and paint of a player's car taken from the
     /// simulation, by vehicle slot (none: the player's own sedan).
     vehicle_overrides: Vec<Option<(String, String)>>,
     /// Body name whose mirror-trimmed mesh chassis bounds were applied to each vehicle slot.
     fitted_chassis: Vec<Option<String>>,
+    /// (`--player-dna`) the player's identity (None: the first pool person, as before).
+    pub dna: Option<eo_agents::human_dna::CitizenDna>,
     test: crate::test_characters::Playback,
 }
 
@@ -2582,14 +3130,20 @@ impl PlayerVisual {
         }
     }
 
-    /// Smooth third-person camera eye drop in metres while lounging (0 when standing).
+    /// Update the smooth platform-bench sitting pose & camera drop from `SubwayLife`.
+    pub fn set_bench_sit(&mut self, pose: crate::subway_life::PlayerBenchPose, camera_drop_m: f64) {
+        self.bench_pose = pose;
+        self.bench_camera_drop_m = camera_drop_m.max(0.0);
+    }
+
+    /// Smooth camera eye drop in metres while lounging or sitting on a bench (0 when standing).
     pub fn camera_drop_m(&self) -> f64 {
         let full = match self.last_lounge {
             eo_net::presence::Emote::SitLounge => 0.44,
             eo_net::presence::Emote::LieBack | eo_net::presence::Emote::LieSide | eo_net::presence::Emote::LieStomach => 0.72,
             _ => 0.0,
         };
-        self.lounge_blend * full
+        (self.lounge_blend * full).max(self.bench_camera_drop_m)
     }
 }
 
@@ -2644,30 +3198,57 @@ impl PlayerVisual {
             }
         }
         self.step_lounge_blend(dt);
-        let height = lib.meta.family_heights.first().copied().unwrap_or(1.75) as f64;
+        let height = lib.meta.drawn_height(0);
         self.phase = eo_agents::gait::advance_phase(self.phase, player.ground_speed, dt, height);
         let mut drawn = None;
         if player.mode == Mode::OnFoot && body_visible {
             let f = player.character.feet();
+            // a held pose (an emote, a platform bench sit) steps the gait at rest.
+            let held = self.emote != Emote::None || self.bench_pose != crate::subway_life::PlayerBenchPose::None;
             let body = if lib.meta.motion.realistic_gait && lib.meta.motion.styled() {
                 let b = eo_agents::feed::player_body_loco(
                     lib,
                     &mut self.loco,
                     [f.x, f.y, f.z],
                     player.facing_yaw,
-                    if self.emote != Emote::None { 0.0 } else { player.ground_speed },
+                    if held { 0.0 } else { player.ground_speed },
                     player.character.crouched,
                     !player.character.grounded,
                     self.time,
                     dt,
                 );
                 self.phase = self.loco.phase;
-                b
+                // (`--player-dna`) the identity's model and height on the gait path too.
+                b.map(|mut b| {
+                    if let Some(d) = self.dna.as_ref() {
+                        b.model = d.model;
+                        b.scale = eo_data::groundscale::people() as f32 * d.height_scale;
+                    }
+                    b
+                })
             } else {
-                eo_agents::feed::player_body(lib, [f.x, f.y, f.z], player.facing_yaw, player.ground_speed, self.phase, self.time)
+                eo_agents::feed::player_body_with_dna(lib, self.dna.as_ref(), [f.x, f.y, f.z], player.facing_yaw, player.ground_speed, self.phase, self.time)
             };
             if let Some(mut b) = body {
-                if self.emote != Emote::None
+                // (`--subway`) the platform bench's sit, seated and stand poses on whichever body was built.
+                if self.bench_pose != crate::subway_life::PlayerBenchPose::None {
+                    let (pose, prog) = match self.bench_pose {
+                        crate::subway_life::PlayerBenchPose::SittingDown { progress } => {
+                            (crate::subway_life::SubwayPose::SitDown, Some(progress))
+                        }
+                        crate::subway_life::PlayerBenchPose::Seated => {
+                            (crate::subway_life::SubwayPose::SitBench, None)
+                        }
+                        crate::subway_life::PlayerBenchPose::StandingUp { progress } => {
+                            (crate::subway_life::SubwayPose::StandUp, Some(progress))
+                        }
+                        crate::subway_life::PlayerBenchPose::None => unreachable!(),
+                    };
+                    crate::subway_life::apply_pose_to_agent(lib, &mut b, pose, "player-self", self.time, 0.0, prog);
+                    // no gait blend weight over the pose (`--people-gait` encodes one in `steer`; 0 on the default path).
+                    b.steer = 0.0;
+                    b.rot = glam::Quat::from_rotation_y(player.facing_yaw as f32).to_array();
+                } else if self.emote != Emote::None
                     && let Some(family) = eo_agents::remote::emote_family(self.emote as u8)
                     && let Some((slot, lp)) = lib.meta.motion.pick_loop(family, "player-self")
                 {
@@ -2699,12 +3280,20 @@ impl PlayerVisual {
         eo_render::deck_rooms::set_player(drawn);
         crate::bicycle::instances(lib, player, body_visible, out);
         self.spins.resize(player.vehicles.len(), 0.0);
+        self.steers.resize(player.vehicles.len(), None);
         for (k, v) in player.vehicles.iter().enumerate() {
             let speed = v.forward_speed(cw);
             self.spins[k] += speed * dt / v.spec.wheel_radius.max(0.2);
             let (_, rot) = v.pose(cw);
             let datum = v.datum(cw);
-            let steer = v.controller.wheels().first().map(|w| w.steering as f64).unwrap_or(0.0);
+            let raw_steer = v.controller.wheels().first().map(|w| w.steering as f64).unwrap_or(0.0);
+            let steer = if STEER_SLEW.load(std::sync::atomic::Ordering::Relaxed) {
+                let s = steer_follow(self.steers[k].unwrap_or(raw_steer), raw_steer, dt);
+                self.steers[k] = Some(s);
+                s
+            } else {
+                raw_steer
+            };
             let braking = v.controls.brake > 0.0 || v.controls.handbrake;
             let (body, paint) = self.vehicle_overrides.get(k).and_then(|o| o.as_ref()).map_or((v.spec.config.model.body(), PLAYER_CAR_PAINT), |(b, p)| (b.as_str(), p.as_str()));
             if let Some(mut c) = eo_agents::feed::player_car(lib, body, [datum.x, datum.y, datum.z], [rot.x, rot.y, rot.z, rot.w], self.spins[k], steer, speed, braking, paint) {
@@ -2714,6 +3303,55 @@ impl PlayerVisual {
                 out.push(c);
             }
         }
+    }
+}
+
+/// (`--no-steer-slew`: the raw physics angle, as before) the player car's front wheels drawn at a
+/// road wheel's pace. The road rack swings to full lock (35-41 degrees) in 0.10 s on keys and in one
+/// step on a stick, 400-2,000 degrees a second, which read as the wheels snapping and lagging.
+/// A road wheel turns about 25-65 degrees a second (a 14-16:1 rack at 360-1,000 degrees a second
+/// on the hand wheel); a game wants it crisper, so the drawn angle eases towards the physics angle
+/// (time constant `STEER_TAU_S`) and never turns faster than `STEER_RATE_RAD_S`. Physics and
+/// handling are unchanged: only the drawn wheels trail a fast flick, by up to ~0.3 s.
+pub static STEER_SLEW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+const STEER_TAU_S: f64 = 0.08;
+const STEER_RATE_RAD_S: f64 = 120.0 * std::f64::consts::PI / 180.0;
+
+/// The drawn front-wheel angle after `dt` seconds following `target` from `cur`.
+fn steer_follow(cur: f64, target: f64, dt: f64) -> f64 {
+    let dt = dt.clamp(0.0, 0.1);
+    let eased = (target - cur) * (1.0 - (-dt / STEER_TAU_S).exp());
+    let cap = STEER_RATE_RAD_S * dt;
+    cur + eased.clamp(-cap, cap)
+}
+
+#[cfg(test)]
+mod steer_follow_tests {
+    use super::*;
+
+    #[test]
+    fn the_drawn_wheels_never_turn_faster_than_a_road_wheel_and_settle_on_the_rack() {
+        let lock = 0.605_f64; // the fleet sedan's 34.7 degree rack
+        for dt in [1.0 / 144.0, 1.0 / 60.0, 1.0 / 30.0, 0.1] {
+            // a key tap to full lock, a reversal through the centre, a stick flick in one step
+            let mut cur = 0.0;
+            let mut t = 0.0;
+            while t < 3.0 {
+                let target = if t < 1.0 { lock } else if t < 2.0 { -lock } else { 0.0 };
+                let next = steer_follow(cur, target, dt);
+                assert!((next - cur).abs() <= STEER_RATE_RAD_S * dt + 1e-12, "dt {dt}: {} rad/s", (next - cur).abs() / dt);
+                cur = next;
+                t += dt;
+                if (0.9..1.0).contains(&t) { assert!((cur - lock).abs() < 1e-3, "dt {dt}: settles on the lock, {cur}"); }
+            }
+            assert!(cur.abs() < 1e-3, "dt {dt}: back to centre, {cur}");
+        }
+        // lock to lock takes about 0.6 s, not the rack's 0.135 s
+        let mut cur = lock;
+        let mut t = 0.0;
+        while cur > -lock + 0.01 { cur = steer_follow(cur, -lock, 1.0 / 60.0); t += 1.0 / 60.0; }
+        assert!((0.55..0.9).contains(&t), "lock to lock {t} s");
+        assert_eq!(steer_follow(0.2, 0.2, 1.0 / 60.0), 0.2, "at rest it stays");
     }
 }
 
@@ -2943,13 +3581,19 @@ mod tests {
             posed_agents: Vec::new(),
             reset_walkers: false,
             last: None,
+            last_hero: None,
+            hero_on_gpu: false,
+            player_hero_input: None,
+            player_dna: None,
             last_steps: 0,
             last_corridor_steps: 0,
             scratch: vec![],
             extras: vec![],
+            extra_people: vec![],
             test_rows: vec![],
             parked: vec![],
             hide_near: vec![],
+            hide_parked: vec![],
             remap_people: vec![],
             started: Instant::now(),
             sim_ready_ms: None,
@@ -3256,7 +3900,9 @@ mod tests {
         let crowd = cfg.crowd.expect("the crowd by place and hour");
         cfg.crowd = Some(eo_sim::consts::CrowdDensity { evening: true, ..crowd });
         (cfg.groups, cfg.windows, cfg.stagger) = (true, true, true);
-        let mut w = build_sim_with(&src, [2577.0, -2139.0, 0.0], 1, Some(12.0), cfg, None, WARMUP_STEPS, &life);
+        // the Embarcadero at Market, surveyed, on the process's plan
+        let [fx, fz] = eo_data::groundscale::plan([2061.6, -1711.2]);
+        let mut w = build_sim_with(&src, [fx, fz, 0.0], 1, Some(12.0), cfg, None, WARMUP_STEPS, &life);
         assert!(w.regions[0].life.as_ref().is_some_and(|l| l.citizens.iter().any(|c| c.materialized)), "residents round the focus");
         assert!(w.regions[0].crowd.walkers.iter().any(|w| w.party.is_some()), "the crowd's groups");
         // the play look's cook: the far bodies, the cars' materials and panels, the steady heads, the wider idles.
@@ -3273,7 +3919,7 @@ mod tests {
             realistic_gait: false,
             lounge_motions: false,
             creatures: false,
-            ..Default::default()
+            ..Default::default() // (`--npc-hero`, `--player-dna` off)
         };
         let mut lib = Library::load_opts(&paths.repo_root, Some(&eo_assets::default_cache_dir()), &people, cook).unwrap();
         eo_agents::people::add_capsule_anchors(&mut lib); // (`--people-capsules`, with `--crowd`)
@@ -3345,7 +3991,9 @@ mod tests {
         walks.extend(plaza_paths(&prings, inset));
         let src = base_src.with_frontage(frontage_edges(&city)).with_paths(walks).with_sections(drawn_sections(&sw)).with_crossings(crossing_points(&paths)).with_zebras(drawn_zebras(&sw));
         // the region as `build_sim` makes it for the play look (`region_config` with `--crowd` and `--car-density`).
-        let focus = [2577.0, -2139.0, 0.0];
+        // the Embarcadero at Market, surveyed, on the process's plan
+        let [fx, fz] = eo_data::groundscale::plan([2061.6, -1711.2]);
+        let focus = [fx, fz, 0.0];
         let mut net = src.new_network();
         net.add(src.build(&src.resident_tiles(focus[0], focus[1], SIM_RADIUS_M)));
         let mut w = SimWorld::new(net);
@@ -3426,5 +4074,183 @@ mod tests {
             vis.step_lounge_blend(1.0 / 30.0);
         }
         assert!(vis.camera_drop_m() < 1e-3, "expected camera drop to ease back to 0, got {}", vis.camera_drop_m());
+    }
+
+    #[test]
+    fn exterior_street_walkers_deflect_clear_of_all_embarcadero_stairwells() {
+        use eo_sim::output::{AgentBuffer, AgentInstance, KIND_WALKER_BASE};
+
+        let rings = eo_landmarks::subway_deck::all_opening_rings().expect("Embarcadero opening rings");
+        assert_eq!(rings.len(), 6, "Embarcadero has 6 street stairwell openings");
+        let zones: Vec<SubwayOpeningZone> = rings.iter().cloned().filter_map(SubwayOpeningZone::from_ring).collect();
+        assert_eq!(zones.len(), 6);
+
+        let station = eo_landmarks::subway::station("Embarcadero").expect("Embarcadero");
+        let dims = eo_landmarks::subway::dimensions().expect("dims");
+        let built = eo_landmarks::subway_deck::build(station, dims, &|_, _| 2.5).expect("Embarcadero build");
+
+        // 1. Place exterior walkers directly inside every stairwell pit, along the curved far end,
+        // right on the railings, and inside the +0.55 m / +0.65 m clearance band, plus clear sidewalk walkers.
+        let mut walkers = Vec::new();
+        let mut clear_ids = Vec::new();
+        let mut next_id = 1u32;
+        for w in &built.wells {
+            // Points inside the pit & within railing clearance
+            for &s in &[-0.35, 0.0, 0.5, 2.5, w.arc_s(), w.open - 0.1, w.open + 0.45] {
+                for &x in &[-(w.half + 0.60), -(w.half + 0.25), -0.8, 0.0, 0.8, w.half + 0.25, w.half + 0.60] {
+                    let p = w.xz(s, x);
+                    walkers.push(AgentInstance { id: next_id, kind: KIND_WALKER_BASE, pos: [p[0] as f32, 0.0, p[1] as f32], ..Default::default() });
+                    next_id += 1;
+                }
+            }
+            // Clear sidewalk walkers well outside the stairwell (> 2 m clear) must stay untouched
+            let clear = w.xz(2.0, w.half + 3.0);
+            clear_ids.push((next_id, clear));
+            walkers.push(AgentInstance { id: next_id, kind: KIND_WALKER_BASE, pos: [clear[0] as f32, 0.0, clear[1] as f32], ..Default::default() });
+            next_id += 1;
+        }
+        let mut frame = eo_sim::world::Frame {
+            regions: vec![AgentBuffer { origin: [0.0, 0.0], walkers, ..Default::default() }],
+            ..Default::default()
+        };
+        deflect_frame_with_zones(&mut frame, &zones, SUBWAY_WELL_PRE_MARGIN_M, &Ground::Flat);
+
+        // Zero deflected exterior walkers may remain inside ANY stairwell opening ring + 0.65 m margin!
+        let mut inside_after_pre = 0usize;
+        for w in &frame.regions[0].walkers {
+            let (wx, wz) = (f64::from(w.pos[0]), f64::from(w.pos[2]));
+            if zones.iter().any(|z| z.contains_with_margin(wx, wz, SUBWAY_WELL_CLEARANCE_M)) {
+                inside_after_pre += 1;
+            }
+        }
+        assert_eq!(inside_after_pre, 0, "pre-feed deflection left {inside_after_pre} exterior walkers inside stairwell + {SUBWAY_WELL_CLEARANCE_M} m clearance");
+
+        // Clear sidewalk walkers away from stairwells must not drift at all.
+        for &(id, orig) in &clear_ids {
+            let w = frame.regions[0].walkers.iter().find(|w| w.id == id).expect("clear walker present");
+            let drift = (f64::from(w.pos[0]) - orig[0]).hypot(f64::from(w.pos[2]) - orig[1]);
+            assert!(drift < 1e-4, "clear sidewalk walker {id} drifted by {drift:.4} m");
+        }
+
+        // 2. Post-feed clamp: catches walkers pushed back into the stairwell by crowd separation,
+        // keeps HeroFrameOutput & WalkerSlot in sync, leaves AGENT_PLAYER untouched, and never touches
+        // SubwayLife's extra_people commuters (which are appended separately after base).
+        let paths = eo_data::DataPaths::discover().expect("city data");
+        let lib = Library::load_with(&paths.repo_root, None, &eo_agents::library::PeopleSource::Off).expect("lib");
+        let person_model = lib.models.iter().position(|m| m.class == eo_agents::CLASS_PERSON).map(|i| i as u32).unwrap_or(0);
+        let has_person_model = lib.models.get(person_model as usize).is_some_and(|m| m.class == eo_agents::CLASS_PERSON);
+
+        if has_person_model {
+            let pit_pt = built.wells[0].xz(3.0, 0.0);
+            let mut agents = Arc::new(vec![
+                // Exterior fed walker pushed into the stairwell pit
+                GpuAgent { pos: [pit_pt[0] as f32, 2.5, pit_pt[1] as f32], model: person_model, ..Default::default() },
+                // Unified player avatar descending the stairs (AGENT_PLAYER) — MUST NOT be deflected!
+                GpuAgent { pos: [pit_pt[0] as f32, 1.0, pit_pt[1] as f32], model: person_model, flags: eo_agents::AGENT_PLAYER, ..Default::default() },
+            ]);
+            let mut slots = vec![eo_agents::feed::WalkerSlot {
+                id: 7,
+                index: 0,
+                feet: [pit_pt[0] as f32, 2.5, pit_pt[1] as f32],
+                style: 0,
+                phase: 0.0,
+                stride_m: 1.4,
+            }];
+            let mut hero = Some(Arc::new(eo_agents::HeroFrameOutput {
+                instances: vec![eo_agents::HeroInstanceData {
+                    pos_scale: [pit_pt[0] as f32, 2.5, pit_pt[1] as f32, 1.0],
+                    mesh_slice: [0, 0, 0, 0],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }));
+            clamp_fed_output_with_zones(&mut agents, &mut slots, &mut hero, Some(&lib), &Ground::Flat, &zones, SUBWAY_WELL_CLEARANCE_M);
+
+            let ext = agents[0];
+            assert!(
+                !zones.iter().any(|z| z.contains_with_margin(f64::from(ext.pos[0]), f64::from(ext.pos[2]), 0.55)),
+                "post-feed clamped exterior walker still inside stairwell + 0.55 m margin: {:?}",
+                ext.pos
+            );
+            assert_eq!(slots[0].feet, ext.pos, "WalkerSlot must stay synced with clamped exterior walker");
+            let hi = &hero.as_ref().unwrap().instances[0];
+            assert_eq!([hi.pos_scale[0], hi.pos_scale[1], hi.pos_scale[2]], ext.pos, "HeroInstanceData must stay synced");
+
+            // Player inside stairwell stays completely untouched!
+            assert_eq!(agents[1].pos, [pit_pt[0] as f32, 1.0, pit_pt[1] as f32], "AGENT_PLAYER inside stairwell must not be deflected");
+        }
+
+        // 3. Verify SubwayLife commuters descending the street stairwells exist inside stairwell openings
+        // and are strictly unaffected because extra_people are appended after exterior feed clamping.
+        let roster = crate::subway_life::build_embarcadero_roster(&|_, _| 2.5).expect("Embarcadero roster");
+        let stair_commuters_in_well = (0..120)
+            .map(|tick| tick as f64 * 0.5)
+            .flat_map(|t| roster.sample_all(t))
+            .filter(|s| zones.iter().any(|z| z.contains_with_margin(s.pos.x, s.pos.z, 0.0)))
+            .count();
+        assert!(stair_commuters_in_well > 0, "SubwayLife must keep intentional stairwell commuters untouched");
+    }
+
+    /// Universal NPC soft contact anchors attach cleanly to every `CLASS_PERSON` model
+    /// referenced by Embarcadero `SubwayLife` `extra_people` (standing, walking, bench-sitting,
+    /// wall-leaning, station agents) and Golden Gate Bridge east-walk corridor walkers.
+    #[test]
+    fn subway_extra_people_and_corridor_walkers_resolve_contact_anchors() {
+        use eo_agents::{AgentVertex, CLASS_PERSON, GpuMesh, GpuModel, NO_MESH};
+        use eo_sim::output::{CorridorInstance, KIND_WALKER_BASE};
+
+        let mut lib = Library::default();
+        lib.meta.clip_frames = [2, 2, 2, 2];
+        lib.meta.clip_base = [0, 2, 4, 6];
+        let joints: &[(u8, [f32; 3])] = &[
+            (49, [-0.10, 0.04, -0.06]), (49, [-0.10, 0.04, 0.10]),
+            (53, [0.10, 0.04, -0.06]),  (53, [0.10, 0.04, 0.10]),
+            (48, [-0.10, 0.35, 0.0]),   (52, [0.10, 0.35, 0.0]),
+            (47, [-0.10, 0.72, 0.0]),   (51, [0.10, 0.72, 0.0]),
+            (0,  [0.0, 0.96, 0.0]),
+        ];
+        for (i, &(j, pos)) in joints.iter().enumerate() {
+            lib.vertices.push(AgentVertex { pos, joints: [j, 0, 0, 0], weights: [255, 0, 0, 0], ..Default::default() });
+            lib.indices.push(i as u32);
+        }
+        lib.meshes.push(GpuMesh { first_index: 0, index_count: joints.len() as u32, base_vertex: 0, ..Default::default() });
+        lib.models.push(GpuModel { class: CLASS_PERSON, meshes: [0, 0, NO_MESH, NO_MESH], radius: 0.9, ..Default::default() });
+        lib.meta.people_models.push(0);
+        lib.meta.family_heights.push(1.72);
+        eo_agents::people::add_contact_anchors(&mut lib);
+
+        // 1. Embarcadero SubwayLife extra_people commuters & station agents.
+        let roster = crate::subway_life::build_embarcadero_roster(&|_, _| 2.5).expect("Embarcadero roster");
+        let mut extra = Vec::new();
+        roster.emit_agents(&lib, 12.5, &mut extra);
+        let extra_people_n = extra.iter().filter(|a| lib.models.get(a.model as usize).is_some_and(|m| m.class == CLASS_PERSON)).count();
+        assert!(extra_people_n >= 20, "expected Embarcadero commuters + station agents, got {extra_people_n}");
+        for a in &extra {
+            let m = lib.models[a.model as usize];
+            if m.class == CLASS_PERSON {
+                assert_eq!(m.pad[1] as usize, eo_agents::people::CONTACT_JOINTS.len(), "SubwayLife commuter missing contact anchors");
+                assert!((m.pad[0] as usize + m.pad[1] as usize) <= lib.bones.len());
+            }
+        }
+
+        // 2. Golden Gate Bridge corridor walkers fed through Feeder.
+        let lib_arc = Arc::new(lib);
+        let mut feeder = Feeder::new(lib_arc.clone(), Ground::Flat, None, 42).expect("feeder");
+        let frame = eo_sim::world::Frame {
+            corridor: vec![
+                CorridorInstance { id: 1, kind: KIND_WALKER_BASE, pos: [-1400.0, 68.5, -6200.0], heading: 0.0, speed: 1.3, ..Default::default() },
+                CorridorInstance { id: 2, kind: KIND_WALKER_BASE, pos: [-1400.0, 71.2, -6100.0], heading: 3.14, speed: 1.2, ..Default::default() },
+            ],
+            ..Default::default()
+        };
+        let mut fed = Vec::new();
+        feeder.build(&frame, &mut fed);
+        assert_eq!(fed.len(), 2, "both bridge corridor walkers emitted");
+        for a in &fed {
+            let m = lib_arc.models[a.model as usize];
+            assert_eq!(m.class, CLASS_PERSON);
+            assert_eq!(m.pad[1] as usize, eo_agents::people::CONTACT_JOINTS.len(), "corridor walker missing contact anchors");
+            assert!((m.pad[0] as usize + m.pad[1] as usize) <= lib_arc.bones.len());
+        }
     }
 }
