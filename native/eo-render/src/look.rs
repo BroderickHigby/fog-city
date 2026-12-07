@@ -550,6 +550,12 @@ pub struct LookOptions {
     /// occlusion target, and contact-true primary RT sun shadows (`ShaderFeatures::rt_contact`).
     /// Needs a traced scene (`--rt-shadows`, `--glass-rt`, `--rt-gi` or `--rt-reflect`).
     pub rt_contact: bool,
+    /// (`--photoreal` / `--no-photoreal`; off by default in every tier and the play look)
+    /// Unified photorealism lookdev pass (`ShaderFeatures::photoreal`, `SF_PHOTOREAL`,
+    /// `// sf:PHOTOREAL+`, `// sf:PHOTOREAL_CITY+`) bundling calibrated lighting/GI, surface
+    /// PBR/roughness/glass/foliage/wetness, and photographic tone-mapping/optics. Off: compiles
+    /// out completely, restoring exact baseline output and 0.0 ms cost.
+    pub photoreal: bool,
 }
 
 /// (`--interior-pbr`) An oriented ground-floor enclosure (the walkable market's):
@@ -840,6 +846,7 @@ impl Default for LookOptions {
             air_lens: false,
             cinematic_shaders: false,
             rt_contact: false,
+            photoreal: false,
         } // + rooms, agent pyramid test, probe deferral // water // sky
     }
 }
@@ -1959,6 +1966,9 @@ pub struct ShaderFeatures {
     /// Ray-traced contact grounding (`--rt-contact`; `// sf:RT_CONTACT+` in rt_shadow.wgsl, the
     /// near-field occlusion pass rt_contact.rs made only with it). Opt-in (`ALL` and `NONE` leave it false).
     pub rt_contact: bool,
+    /// Unified photorealism lookdev pass (`--photoreal`; `SF_PHOTOREAL`, `// sf:PHOTOREAL+`,
+    /// `// sf:PHOTOREAL_CITY+`). Opt-in (`ALL` and `NONE` leave it false; inert when off).
+    pub photoreal: bool,
 }
 
 impl ShaderFeatures {
@@ -2015,6 +2025,7 @@ impl ShaderFeatures {
         window_glass: false,
         car_rt: false,
         rt_contact: false,
+        photoreal: false,
     };
     /// No opt-in feature compiled in (the default frame's pipelines: the
     /// features on by default, `phys_sky`, `ap_lut`, `far_facade`, `volumetric_clouds` and `weather_fx`, stay in).
@@ -2067,6 +2078,7 @@ impl ShaderFeatures {
         window_glass: false,
         car_rt: false,
         rt_contact: false,
+        photoreal: false,
     };
 
     /// The features the look's options ask for, with the world's (`structures`,
@@ -2174,6 +2186,7 @@ impl ShaderFeatures {
             window_glass: crate::hybrid_rooms::window_glass_from_args(),
             car_rt: crate::agents::car_rt() && o.car_materials > 0,
             rt_contact: o.rt_contact,
+            photoreal: o.photoreal,
         }
     }
 
@@ -2302,6 +2315,7 @@ impl ShaderFeatures {
         l.air_lens &= self.air_lens;
         l.cinematic_shaders &= self.cinematic_shaders;
         l.rt_contact &= self.rt_contact;
+        l.photoreal &= self.photoreal;
         l
     }
 
@@ -2420,6 +2434,7 @@ impl ShaderFeatures {
                 ("SF_AIR_LENS", self.air_lens),
                 ("SF_CINEMATIC_SHADERS", self.cinematic_shaders),
                 ("SF_NIGHT_LIGHT", self.night_light),
+                ("SF_PHOTOREAL", self.photoreal),
             ]
             .iter()
             .map(|(name, on)| format!("const {name}: bool = {on};\n"))
@@ -2607,6 +2622,10 @@ fn sf_select_with_mask(src: &str, weather_fx_floor: bool, aaa_buildings: bool, p
         "WINDOW_GLASS_ALL" => f.window_glass,
         // (`--rt-contact`) the contact-true primary RT sun shadow's refinements (rt_shadow.wgsl)
         "RT_CONTACT" => f.rt_contact,
+        // (`--photoreal`) unified photorealism lookdev pass (`PHOTOREAL`: all `sf_select` shaders;
+        // `PHOTOREAL_CITY`: city near/blend/post/AO only, stripped from props/agents base/far hlod for Metal IR headroom)
+        "PHOTOREAL" => f.photoreal,
+        "PHOTOREAL_CITY" => f.photoreal && weather_fx_floor,
         _ => false,
     };
     // `A|B`: either bit in (code two features share); `A&B`: both (code that joins them);
@@ -7278,5 +7297,47 @@ mod rt_shadows_tests {
         }
         assert_eq!(REFRESH_MASKS_STABLE.iter().filter(|&&m| m & 0b010 != 0).count(), 1, "cascade 1 refreshes once per 4 frames");
         assert_eq!(REFRESH_MASKS_STABLE.iter().filter(|&&m| m & 0b100 != 0).count(), 1, "cascade 2 refreshes once per 4 frames");
+    }
+
+    #[test]
+    fn photoreal_guard_contract_and_shader_validation() {
+        assert!(!LookOptions::default().photoreal, "photoreal must default off");
+        assert!(!ShaderFeatures::NONE.photoreal && !ShaderFeatures::ALL.photoreal, "photoreal opt-in in NONE and ALL");
+        assert!(!ShaderFeatures::of(&LookOptions::default(), false, false, false).photoreal);
+        let on_o = LookOptions { photoreal: true, ..LookOptions::default() };
+        let f_on = ShaderFeatures::of(&on_o, false, false, false);
+        assert!(f_on.photoreal && f_on.limit(&on_o).photoreal);
+        assert!(!ShaderFeatures::NONE.limit(&on_o).photoreal);
+
+        let sample = "// sf:PHOTOREAL+\nA\n// sf:end\n// sf:PHOTOREAL-\nB\n// sf:end\n// sf:PHOTOREAL_CITY+\nC\n// sf:end\n";
+        with_shader_features(ShaderFeatures::NONE, || {
+            let s = sf_select(sample);
+            assert!(!s.contains('A') && s.contains('B') && !s.contains('C'), "off: {s}");
+        });
+        let f_pr = ShaderFeatures { photoreal: true, ..ShaderFeatures::NONE };
+        with_shader_features(f_pr, || {
+            let full = sf_select_with_mask(sample, true, true, true);
+            assert!(full.contains('A') && !full.contains('B') && full.contains('C'), "city on: {full}");
+            let lean = sf_select_with_mask(sample, false, false, true);
+            assert!(lean.contains('A') && !lean.contains('B') && !lean.contains('C'), "props/agents/far strip PHOTOREAL_CITY: {lean}");
+        });
+
+        for photoreal in [false, true] {
+            let f = ShaderFeatures { photoreal, cinematic: true, camera: true, camera_bits: crate::cine_post::CAM_BITS_ALL, ..ShaderFeatures::NONE };
+            with_shader_features(f, || {
+                let want = format!("const SF_PHOTOREAL: bool = {photoreal};");
+                for (label, src) in [
+                    ("city", city_shader_source()),
+                    ("far", city_shader_source_far()),
+                    ("props base", props_city_base_source()),
+                    ("ao", ao_shader_source()),
+                    ("cine post", crate::cine_post::shader_source()),
+                    ("cine camera", crate::cine_post::camera_compute_source()),
+                ] {
+                    assert!(src.contains(&want), "{label} missing `{want}`");
+                    validate(label, &src);
+                }
+            });
+        }
     }
 }

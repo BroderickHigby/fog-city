@@ -1703,13 +1703,27 @@ pub fn shader_source() -> String {
     } else {
         "\nfn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {\n    return vec4<f32>(0.0);\n}\n".to_string()
     };
-    format!("{}\n{}\n{}\n{}\n{}", crate::photo::shader_source(), wgsl(), CINE_STRUCT_WGSL, include_str!("look_cine.wgsl"), cam)
+    format!(
+        "{}\n{}\n{}\n{}\n{}",
+        crate::photo::shader_source(),
+        wgsl(),
+        CINE_STRUCT_WGSL,
+        crate::look::sf_select(include_str!("look_cine.wgsl")),
+        cam
+    )
 }
 
 /// (`--cine-camera`) the meter's, the grid's and the sun's compute passes.
 pub fn camera_compute_source() -> String {
     let stars = if crate::look::shader_features().camera_bits & CAM_BIT_FLARE != 0 { CAM_STARS_COMPUTE_WGSL } else { CAM_STARS_STUB_WGSL };
-    format!("{}\n{}{}\n{}\n{}", crate::look::look_common_source(), CINE_STRUCT_WGSL, camera_wgsl(), stars, include_str!("cine_camera.wgsl"))
+    format!(
+        "{}\n{}{}\n{}\n{}",
+        crate::look::look_common_source(),
+        CINE_STRUCT_WGSL,
+        camera_wgsl(),
+        stars,
+        crate::look::sf_select(include_str!("cine_camera.wgsl"))
+    )
 }
 
 /// (`--lens-flare`) the meter's side of the source list: its binding and the append.

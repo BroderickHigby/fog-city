@@ -614,6 +614,8 @@ pub struct Switches {
     npc_hero: Option<bool>,
     portrait_dof: Option<bool>,
     player_dna: Option<(bool, Option<String>)>,
+    // (`--photoreal` / `--no-photoreal`; opt-in everywhere, no tier or play-look sets it)
+    photoreal: Option<bool>,
     // existing switches a tier also sets, seen on the line (the tier then leaves them).
     shadow_map_given: bool,
     ssr_given: bool,
@@ -1183,6 +1185,10 @@ impl Switches {
                 self.player_dna = Some((false, None));
                 0
             }
+            "--photoreal" | "--no-photoreal" => {
+                self.photoreal = Some(flag == "--photoreal");
+                0
+            }
             // what a tier also sets: noted, parsed by the caller.
             "--shadow-map" => {
                 self.shadow_map_given = true;
@@ -1432,6 +1438,9 @@ impl Switches {
         if let Some(v) = self.interior_pbr {
             a.look.interior_pbr = v;
         }
+        if let Some(v) = self.photoreal {
+            a.look.photoreal = v;
+        }
         a.structures = self.structures.unwrap_or(false).then(|| eo_structures::StructureOptions { tunnels: self.tunnels.unwrap_or(false) });
         // (`--npc-hero`, `--player-dna`, `--portrait-dof`) over whatever `--npc-life` set; no
         // tier sets them. The portrait focus needs a hero to focus on: nothing without one.
@@ -1499,8 +1508,54 @@ pub fn lighting_json(args: &Args) -> serde_json::Value {
         m.insert("motion_blur".into(), args.look.sky.motion_blur.into());
         m.insert("bloom".into(), args.look.sky.bloom.into());
         m.insert("bloom_karis".into(), args.look.sky.bloom_karis.into());
+        m.insert("photoreal".into(), args.look.photoreal.into());
     }
     v
+}
+
+/// Last explicit occurrence of `on` or `off` in `raw` (`None` if neither appeared).
+fn switch_last(raw: &[String], on: &str, off: &str) -> Option<bool> {
+    raw.iter().rev().find(|s| *s == on || *s == off).map(|s| s == on)
+}
+
+/// (`--photoreal`) Expand the photorealism bundle over `a` (after `Switches::apply` and
+/// `play_look_defaults`), leaving every individual `--no-*` kill switch authoritative and
+/// touching nothing when `a.look.photoreal` is false (`medium`, plain `--bench`, and default
+/// `--play` / `--play-look` remain bit-for-bit untouched).
+pub fn apply_photoreal_bundle(raw: &[String], a: &mut Args) {
+    if !a.look.photoreal {
+        return;
+    }
+    if switch_last(raw, "--air-lens", "--no-air-lens") != Some(false) {
+        a.look.air_lens = true;
+    }
+    if switch_last(raw, "--cinematic-shaders", "--no-cinematic-shaders") != Some(false) {
+        a.look.cinematic_shaders = true;
+    }
+    if switch_last(raw, "--grade-retune", "--no-grade-retune") != Some(false) {
+        a.look.grade_retune = true;
+    }
+    if a.look.sky.cine_camera && switch_last(raw, "--camera-chroma", "--no-camera-chroma") != Some(false) {
+        a.look.sky.cam_bits |= eo_render::cine_post::CAM_BIT_CHROMA;
+    }
+}
+
+/// (`--photoreal`) Resolved `--light-balance` state: explicit `--light-balance`/`--no-light-balance`
+/// wins, otherwise enabled when `--photoreal` is active.
+pub fn photoreal_light_balance(raw: &[String], photoreal: bool) -> bool {
+    match switch_last(raw, eo_render::light_balance::SWITCH_ON, eo_render::light_balance::SWITCH_OFF) {
+        Some(v) => v,
+        None => photoreal,
+    }
+}
+
+/// (`--photoreal`) Resolved `--shade-fix` state: explicit `--shade-fix`/`--no-shade-fix`
+/// wins, otherwise enabled when `--photoreal` is active.
+pub fn photoreal_shade_fix(raw: &[String], photoreal: bool) -> bool {
+    match eo_render::shade_fix::last_given(raw) {
+        Some(v) => v,
+        None => photoreal,
+    }
 }
 
 /// The bench JSON's `rt` object (`--rt-gi`, `--rt-reflect`): for each pass
@@ -2685,5 +2740,51 @@ mod tests {
             "--motion-blur", "--no-motion-blur", "--bloom", "--no-bloom",
             "--bloom-karis", "--no-bloom-karis",
         ].map(String::from)).is_ok());
+    }
+
+    #[test]
+    fn photoreal_is_opt_in_everywhere_and_bundles_cleanly() {
+        let raw = |line: &[&str]| line.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // Opt-in across every tier, plain `--bench`, and `--play-look`.
+        for line in [&[][..], &["--bench"], &["--quality", "low"], &["--quality", "medium"], &["--quality", "high"], &["--quality", "hyper"], &["--play-look"]] {
+            let a = parse(line);
+            assert!(!a.look.photoreal, "{line:?} must leave --photoreal off");
+            assert_eq!(lighting_json(&a)["photoreal"], false);
+        }
+        assert!(same(&parse(&["--no-photoreal", "--bench"]), &parse(&["--bench"])), "--no-photoreal keeps plain --bench untouched");
+        assert!(same(&parse(&["--play-look", "--no-photoreal"]), &parse(&["--play-look"])), "--no-photoreal restores --play-look baseline");
+        assert!(same(&parse(&["--play-look", "--photoreal", "--no-photoreal"]), &parse(&["--play-look"])), "last --no-photoreal wins");
+
+        // Under `--play-look --photoreal`, the full bundle activates and every individual kill switch overrides cleanly.
+        let pr = parse(&["--play-look", "--photoreal"]);
+        assert!(pr.look.photoreal && pr.look.air_lens && pr.look.cinematic_shaders && pr.look.grade_retune);
+        assert_ne!(pr.look.sky.cam_bits & eo_render::cine_post::CAM_BIT_CHROMA, 0);
+        assert_eq!(lighting_json(&pr)["photoreal"], true);
+        let sf = eo_render::look::ShaderFeatures::of(&pr.look, false, false, false);
+        assert!(sf.photoreal && sf.air_lens && sf.cinematic_shaders && sf.grade_retune);
+        assert_ne!(sf.camera_bits & eo_render::cine_post::CAM_BIT_CHROMA, 0);
+
+        let ov = parse(&["--play-look", "--photoreal", "--no-air-lens", "--no-cinematic-shaders", "--no-grade-retune", "--no-camera-chroma"]);
+        assert!(ov.look.photoreal && !ov.look.air_lens && !ov.look.cinematic_shaders && !ov.look.grade_retune);
+        assert_eq!(ov.look.sky.cam_bits & eo_render::cine_post::CAM_BIT_CHROMA, 0);
+
+        // Plain `--bench --photoreal` compiles `SF_PHOTOREAL` in while leaving cinematic-only bundled passes inert on `medium`.
+        let bp = parse(&["--bench", "--photoreal"]);
+        let bsf = eo_render::look::ShaderFeatures::of(&bp.look, false, false, false);
+        assert!(bsf.photoreal && !bsf.cinematic && !bsf.air_lens && !bsf.cinematic_shaders && !bsf.grade_retune);
+
+        // Process-wide bundled flags respect explicit overrides.
+        assert!(!photoreal_light_balance(&raw(&["--play-look"]), false));
+        assert!(photoreal_light_balance(&raw(&["--play-look", "--photoreal"]), true));
+        assert!(!photoreal_light_balance(&raw(&["--play-look", "--photoreal", "--no-light-balance"]), true));
+        assert!(photoreal_shade_fix(&raw(&["--play-look", "--photoreal"]), true));
+        assert!(!photoreal_shade_fix(&raw(&["--play-look", "--photoreal", "--no-shade-fix"]), true));
+
+        // `--connect` accepts both forms.
+        assert!(crate::net::parse_connect_for_test(&["--connect", "local", "--photoreal", "--no-photoreal"].map(String::from)).is_ok());
+
+        // Restore process-wide globals to default off after parsing `--photoreal` in this test.
+        eo_render::shade_fix::set_enabled(false);
+        eo_render::light_balance::set_enabled(false);
     }
 }
