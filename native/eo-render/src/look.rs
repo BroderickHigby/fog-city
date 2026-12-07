@@ -608,6 +608,18 @@ pub struct LookOptions {
     /// Off by default (compiled out in `ShaderFeatures::ALL`/`NONE` unless enabled alongside
     /// `station` or `supermarket + interior_pbr`).
     pub interior_volumes: bool,
+    /// (`--far-haze` / `--no-far-haze`; on in the play look, off elsewhere) the far city in the
+    /// air's own haze away from the sun (`ShaderFeatures::far_haze`, sky_resolve.wgsl
+    /// `// sf:FAR_HAZE`): the skyline aerial's daytime pull-back (`rs_aaa_vol`) is kept only
+    /// toward the sun, so beside and away from it the city takes the medium's measured
+    /// in-scatter and extinction. Off: its code compiled out, the frame as before.
+    pub far_haze: bool,
+    /// (`--far-filter` / `--no-far-filter`; on in the play look, off elsewhere) far glass filtered
+    /// by its pixel footprint (`ShaderFeatures::far_filter`, far_box.wgsl and hlod_draw.wgsl
+    /// `// sf:FAR_FILTER`): the pane-by-pane tilt that fades out once a pane is under a pixel
+    /// comes back as the glass's roughness, so a far tower face reflects as its many panes do,
+    /// not as one mirror. Off: its code compiled out, the frame as before.
+    pub far_filter: bool,
 }
 
 /// (`--interior-pbr`) An oriented ground-floor enclosure (the walkable market's):
@@ -905,6 +917,8 @@ impl Default for LookOptions {
             cinematic_shaders: false,
             rt_contact: false,
             interior_volumes: false,
+            far_haze: false,
+            far_filter: false,
         } // + rooms, agent pyramid test, probe deferral // water // sky
     }
 }
@@ -2057,6 +2071,13 @@ pub struct ShaderFeatures {
     /// `// sf:INTERIOR_VOLUMES+`, `// sf:INTERIOR_VOLUMES_ALL+`). Opt-in (`ALL` and `NONE` leave
     /// it false so existing shader-gate and outdoor `medium` tests remain bit-identical).
     pub interior_volumes: bool,
+    /// The far city in the air's own haze away from the sun (`--far-haze`; sky_resolve.wgsl
+    /// `// sf:FAR_HAZE+`, `// sf:FAR_HAZE-`): compiled in only with the switch (`ALL` and `NONE`
+    /// leave it false: the shaders as before).
+    pub far_haze: bool,
+    /// Far glass filtered by its pixel footprint (`--far-filter`; far_box.wgsl, hlod_draw.wgsl
+    /// `// sf:FAR_FILTER+`): compiled in only with the switch (`ALL` and `NONE` leave it false).
+    pub far_filter: bool,
 }
 
 impl ShaderFeatures {
@@ -2115,6 +2136,8 @@ impl ShaderFeatures {
         car_rt: false,
         rt_contact: false,
         interior_volumes: false,
+        far_haze: false,
+        far_filter: false,
     };
     /// No opt-in feature compiled in (the default frame's pipelines: the
     /// features on by default, `phys_sky`, `ap_lut`, `far_facade`, `volumetric_clouds` and `weather_fx`, stay in).
@@ -2169,6 +2192,8 @@ impl ShaderFeatures {
         car_rt: false,
         rt_contact: false,
         interior_volumes: false,
+        far_haze: false,
+        far_filter: false,
     };
 
     /// The features the look's options ask for, with the world's (`structures`,
@@ -2278,6 +2303,8 @@ impl ShaderFeatures {
             car_rt: crate::agents::car_rt() && o.car_materials > 0,
             rt_contact: o.rt_contact,
             interior_volumes: o.interior_volumes,
+            far_haze: o.far_haze,
+            far_filter: o.far_filter,
         }
     }
 
@@ -2415,6 +2442,8 @@ impl ShaderFeatures {
         l.cinematic_shaders &= self.cinematic_shaders;
         l.rt_contact &= self.rt_contact;
         l.interior_volumes &= self.interior_volumes_active();
+        l.far_haze &= self.far_haze;
+        l.far_filter &= self.far_filter;
         l
     }
 
@@ -2720,6 +2749,10 @@ fn sf_select_full(
         "FAR_CITY" => f.far_city,
         "LIGHT_BALANCE" => f.light_balance,
         "AIR_LENS" => f.air_lens,
+        // (`--far-haze`) the skyline aerial's day pull-back toward the sun only (sky_resolve.wgsl)
+        "FAR_HAZE" => f.far_haze,
+        // (`--far-filter`) far glass filtered by its pixel footprint (far_box.wgsl, hlod_draw.wgsl)
+        "FAR_FILTER" => f.far_filter,
         // (`--night-light`) the lamps' pools, glare and low beams: their code out of every pipeline without it
         "NIGHT_LIGHT" => f.night_light,
         // (`--window-glass`) the windows' glass, rooms and night light: `WINDOW_GLASS` the city's
