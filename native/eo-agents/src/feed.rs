@@ -2609,6 +2609,8 @@ pub struct FeedOutput {
     pub dog_sounds: Vec<DogSound>,
     /// (`--npc-hero`) The live poses, the morph weights and the hero instances (None without them).
     pub hero: Option<Arc<HeroFrameOutput>>,
+    /// The simulation time of the frame it was built from, s (eo-app draws between builds by it).
+    pub time: f64,
 }
 
 #[derive(Default)]
@@ -2657,6 +2659,7 @@ impl FeedThread {
                         vehicles: feeder.vehicle_slots.clone(),
                         dog_sounds: feeder.dog_sounds.clone(),
                         hero,
+                        time: frame.time,
                     });
                     m.build_ms = feeder.last_ms;
                     m.moved = feeder.moved_to_footway;
