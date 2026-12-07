@@ -3016,6 +3016,8 @@ mod window_depth_tests {
             tier_a_max: [0.0; 3],
             room_start: 0,
             room_count: 0,
+            door_first: 0,
+            door_count: 0,
         };
         let b_claimed = mk_b(0, 0, 0, [-3630.0, 74.0, 588.0], [-3553.0, 94.0, 613.0]);
         let b_active = mk_b(1, 12, 18, [-3500.0, 70.0, 500.0], [-3480.0, 82.0, 520.0]);
