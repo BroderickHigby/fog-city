@@ -17,6 +17,7 @@ mod car_access;
 mod bicycle;
 mod boarding;
 mod house;
+mod kit_doors; // (`--enterable-houses`, `--play`) walking into the kit's houses
 mod supermarket; // the walkable Bay Market (`--supermarket`)
 mod park;
 mod station; // Embarcadero station's baked art (`--subway-art`, with `--subway`)
@@ -1380,6 +1381,7 @@ Canonical feature groups (each has --<group> and --no-<group> kill switches):\n\
     --stucco-storey-heights Stucco rows as tall as SF Planning's measured garage + living storey + roof zone (on; --no-stucco-storey-heights: the old stack)\n\
     --real-doors         Door leaves at least the standard 2.03 m; base plinths stop at doors, garages & shop fronts (on; --no-real-doors: as before)\n\
     --front-walk-floor   Kit floors raised to the walk beside their front; front yards paved to the facade; foundation slabs (on by default)\n\
+    --enterable-houses   In --play, walk into the kit's houses: the front door swings open as you reach it; with it --house-plans lays the rooms out from floor-plan templates (off in all presets; --no-enterable-houses, --no-house-plans)\n\
     --row-front-floor    Kit floors, clutter, shop lights and back yards find a stucco row's front by its own frame (on by default)\n\
     --front-yards        Front yards paved to the facade at the walk's level, dressed with driveways, entry paths, beds and lawns (on by default; needs --front-walk-floor)\n\
     --ground-level       Houses that meet their street: the frontage stops at the outline, front yards drawn from the house's planned front (the walk's concrete before doors, a lawn or bed elsewhere, nothing before shops), stucco storeys in a real band (off by default; yards need --front-walk-floor and --front-yards)\n\
@@ -1582,7 +1584,9 @@ pub fn street_pbr() -> bool {
 
 /// The kit look switches. Off by default in every run and tier: `--stucco-variety` (each
 /// stucco row varies its facade within its style) and `--wall-palette-v2` (the stucco palette
-/// measured from the street). On by default since the owner's 1:1 decision of 2026-12-03:
+/// measured from the street), `--enterable-houses` (in `--play`, the kit's houses open to walk in:
+/// their front doors swing) and `--house-plans` (with `--enterable-houses`, on: a walk-in house takes
+/// a floor-plan template's rooms; off, the open plan). On by default since the owner's 1:1 decision of 2026-12-03:
 /// `--stucco-storey-heights` (stucco rows at least as tall as the type's measured section),
 /// `--real-doors` (door leaves at least the standard 2.03 m, base plinths stopped at the
 /// doors), `--front-walk-floor` (kit floors raised to the walk beside their front, foundation
@@ -1604,6 +1608,8 @@ pub(crate) fn kit_look_switch(flag: &str) -> bool {
         "--ground-level" | "--no-ground-level" => eo_render::ground_level::set(flag == "--ground-level"),
         "--kit-relief" | "--no-kit-relief" => eo_kit::relief::set_enabled(flag == "--kit-relief"),
         "--street-dress" | "--no-street-dress" => eo_street::street_dress::set_street_dress(flag == "--street-dress"),
+        "--enterable-houses" | "--no-enterable-houses" => eo_render::kit::set_enterable_houses(flag == "--enterable-houses"),
+        "--house-plans" | "--no-house-plans" => eo_render::enterable::set_house_plans(flag == "--house-plans"),
         _ => return false,
     }
     true
