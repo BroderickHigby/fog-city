@@ -2047,6 +2047,7 @@ for lv in L["levels"]:
     # rounded top stainless handrail, and 90-deg handrail return newels at run ends.
     below = [o for o in L["levels"] if o["level"] < lv["level"]]
     under = max(o["ceiling_y"] for o in below) if below else y - 0.5
+    skipped_esc_stubs = 0
     for a, b in merge_edges(lv["well_edges"], lv["frame"]):
         d, n, length = inward(a, b)
         if length < 0.2:
@@ -2082,12 +2083,23 @@ for lv in L["levels"]:
             if length < 0.2:
                 continue
             mid = ((a[0] + b[0]) / 2 + n.x * 0.09, (a[1] + b[1]) / 2 + n.y * 0.09)
-            CLEARANCE.well_balustrades.append((lv_id, OBB(f"well_bal(lv={lv_id} len={length:.2f})", mid[0], mid[1], (d.x, d.y), (n.x, n.y), length * 0.5, 0.092, y, y + GUARD_H, level=lv_id)))
+            cand_obb = OBB(f"well_bal(lv={lv_id} len={length:.2f})", mid[0], mid[1], (d.x, d.y), (n.x, n.y), length * 0.5, 0.092, y, y + GUARD_H, level=lv_id)
             wa, wb = orient_wall(a, b, -n)
             B.quad(M["marble_wall"], G(wa[0], under, wa[1]), G(wb[0], under, wb[1]), G(wb[0], y, wb[1]), G(wa[0], y, wa[1]))
             # Horizontal stainless reveal drip trim along the upper fascia lip
             mid_f = ((a[0] + b[0]) * 0.5 - n.x * 0.010, (a[1] + b[1]) * 0.5 - n.y * 0.010)
             B.box(M["steel"], mid_f, (d.x, d.y), (n.x, n.y), length * 0.5, 0.012, y - 0.035, y + 0.005)
+            # Omit awkward short guardrail stubs sandwiched strictly in the narrow gap between two adjacent parallel escalators!
+            if length < 1.25:
+                adj_escs = {
+                    body.label.split(":")[0]
+                    for body in CLEARANCE.ramp_body_slices
+                    if "escalator" in body.label and obb_3d_overlap(cand_obb, body, pad_xz=0.72, pad_y=0.0)
+                }
+                if len(adj_escs) >= 2:
+                    skipped_esc_stubs += 1
+                    continue
+            CLEARANCE.well_balustrades.append((lv_id, cand_obb))
             # Chamfered architectural marble curb
             B.chamfer_box(M["marble_wall"], mid, (d.x, d.y), (n.x, n.y), length / 2, 0.092, y, y + 0.125, bevel=0.012, top_bevel=0.012)
             # Chamfered brushed stainless bottom glass shoe channel + dark neoprene glazing gasket
@@ -2114,6 +2126,8 @@ for lv in L["levels"]:
                 for ep, sgn in ((ga, -1.0), (gb, 1.0)):
                     ep_in = (ep[0] - d.x * sgn * 0.02, ep[1] - d.y * sgn * 0.02)
                     B.cylinder(M["steel"], ep_in[0], ep_in[1], y + GUARD_H - 0.022, y + GUARD_H + 0.022, 0.030, 0.028, segs=6, cap_top=True, cap_bot=True)
+    if skipped_esc_stubs:
+        print(f"well_balustrades(lv={lv_id}): omitted {skipped_esc_stubs} narrow parallel-escalator stub(s)", flush=True)
     # Concourse back-of-house & behind-stairs room walls (`room_edges`): clad in 1:1 Carnelian granite
     # (`corridor.jpg`) with brushed stainless baseboards, dark shadow reveal, Public Restrooms entrance alcove
     # on a spacious mid-concourse room wall, and recessed brushed-steel transit utility/electrical service doors!
@@ -2205,6 +2219,42 @@ for lv in L["levels"]:
     if lv_id == -1:
         print(f"concourse_rooms: restroom={restroom_placed}, service_doors={service_doors_placed}", flush=True)
 
+def emit_hoistway_pit(ring, y0, cx):
+    """Emit an opaque dark recessed elevator hoistway pit floor + 4 enclosing pit liner walls + pit buffer pedestals
+    strictly below `y0` (`y0 - 0.54 .. y0 - 0.006`) so ZERO bright sky/void bleeds through shaft bottom glass
+    and zero faces z-fight with the surrounding platform marble or parked cab floor (`y0`)!"""
+    e0 = Vector((ring[1][0] - ring[0][0], ring[1][1] - ring[0][1]))
+    e1 = Vector((ring[3][0] - ring[0][0], ring[3][1] - ring[0][1]))
+    hu, hv = e0.length * 0.5, e1.length * 0.5
+    if hu < 0.2 or hv < 0.2:
+        return
+    u_sh = e0.normalized()
+    v_sh = e1.normalized()
+    pit_top = y0 - 0.40
+    pit_bot = y0 - 0.54
+    # Solid dark oiled-concrete hoistway pit floor slab extending +8 cm past ring under platform slab (zero hairline sky leak!)
+    B.box(M["trackbed"], cx, (u_sh.x, u_sh.y), (v_sh.x, v_sh.y), hu + 0.08, hv + 0.08, pit_bot, pit_top)
+    # 4 opaque dark enclosing pit curb walls hugging ring from pit floor up to y0 - 0.006 (strictly below floor marble & cab)
+    for pk in range(4):
+        pa, pb = ring[pk], ring[(pk + 1) % 4]
+        dp = Vector((pb[0] - pa[0], pb[1] - pa[1]))
+        pl = dp.length
+        if pl < 0.1:
+            continue
+        dp.normalize()
+        np_ = Vector((dp.y, -dp.x))
+        pm = ((pa[0] + pb[0]) * 0.5, (pa[1] + pb[1]) * 0.5)
+        if (pm[0] - cx[0]) * np_.x + (pm[1] - cx[1]) * np_.y < 0:
+            np_ = -np_
+        B.box(M["dark_panel"], (pm[0] + np_.x * 0.025, pm[1] + np_.y * 0.025), (dp.x, dp.y), (np_.x, np_.y), pl * 0.5 + 0.06, 0.035, pit_top - 0.04, y0 - 0.006)
+    # Mechanical hoistway pit buffer channel beam + twin hydraulic oil-buffer pedestals (strictly <= y0 - 0.12)
+    B.box(M["dark_panel"], cx, (u_sh.x, u_sh.y), (v_sh.x, v_sh.y), hu * 0.72, 0.12, pit_top, pit_top + 0.06)
+    for b_sgn in (-0.42, 0.42):
+        bx = cx[0] + u_sh.x * b_sgn
+        bz = cx[1] + u_sh.y * b_sgn
+        B.cylinder(M["fastener"], bx, bz, pit_top + 0.05, y0 - 0.12, 0.085, 0.072, segs=8, cap_top=True, cap_bot=False)
+
+
 # the lift core (refs 7, 9): chamfered brushed stainless corner pilasters, architectural floor spandrel bands
 # with shadow reveals, translucent tinted shaft glass revealing warm-lit interior structural steel rails &
 # bracing, brushed stainless doorway portals cleanly offset from glass (zero Z-fighting, preserving exact
@@ -2218,6 +2268,7 @@ for core in L.get("lift_cores", []):
     door_ys = core.get("door_ys", [])
     dw, dh = core.get("door_w", 1.1), core.get("door_h", 2.13)
     cx = (sum(q[0] for q in ring) / 4, sum(q[1] for q in ring) / 4)
+    emit_hoistway_pit(ring, y0, cx)
     # Record contact zone around the compact lift core perimeter at every station level
     for l_id, lv_s in levels.items():
         add_contact(cx[0], cx[1], lv_s["y"], 1.85, 1.85, tight=False)
@@ -2346,6 +2397,7 @@ for _si, shaft in enumerate(L.get("street_lifts", [])):
     door_face = shaft.get("door_face", 0)
     dw, dh = 1.10, 2.13
     cx = (sum(q[0] for q in ring) / 4, sum(q[1] for q in ring) / 4)
+    emit_hoistway_pit(ring, y0, cx)
     add_contact(cx[0], cx[1], y0, 1.8, 1.6, tight=False)
     enclosure_lights.append((G(cx[0], y0 + 2.6, cx[1]), 95.0, 0.35, (1.0, 0.94, 0.84)))
     for corner in ring:
@@ -2383,6 +2435,18 @@ for _si, shaft in enumerate(L.get("street_lifts", [])):
             # Clear tempered glass underground hoistway walls + stainless ceiling collar trim
             B.box(M["guard_glass"], mid, (d.x, d.y), (n.x, n.y), length / 2, 0.008, y0, y1)
             B.chamfer_box(M["steel"], (mid[0] + n.x * 0.022, mid[1] + n.y * 0.022), (d.x, d.y), (n.x, n.y), length / 2, 0.018, y1 - 0.09, y1, bevel=0.006)
+
+# Warm-neutral Cycles bake fill right outside each street stairwell concourse mouth (A1..A3, B1..B3)
+# so wing concourse floors & granite walls flanking street entrances bake evenly (`after/09_street_stair_behind_wall.png`)!
+_conc_lv = levels[-1]
+_conc_ceil_fill = min(_conc_lv["ceiling_y"], _conc_lv["y"] + DROPPED_CONCOURSE) - 0.35
+for _r_st in L.get("ramps", []):
+    _ln_st = _r_st.get("line")
+    if _ln_st and len(_ln_st) >= 2 and _ln_st[0][1] > 0.0 and abs(_ln_st[-1][1] - _conc_lv["y"]) < 0.6:
+        _lo_s, _pr_s = _ln_st[-1], _ln_st[-2]
+        _dxs, _dzs = _lo_s[0] - _pr_s[0], _lo_s[2] - _pr_s[2]
+        _dls = math.hypot(_dxs, _dzs) or 1.0
+        enclosure_lights.append((G(_lo_s[0] + (_dxs / _dls) * 1.45, _conc_ceil_fill, _lo_s[2] + (_dzs / _dls) * 1.45), 95.0, 0.45, (1.0, 0.96, 0.90)))
 
 # -------------------------------------------------- walls, ceilings, fixtures
 order = sorted(levels)  # -3, -2, -1
@@ -5189,6 +5253,54 @@ def export_station_lights(out_path, layout_sha256):
             "candela": 440.0,
             "shadow": False,
         })
+
+    # Street stairwell concourse-mouth illumination: ensure every Market St stairwell mouth (`A1..A3, B1..B3`)
+    # has a nearby neutral-white overhead practical on the concourse ceiling + soft landing threshold fill
+    # so transitions into the street stairwells (`after/09_street_stair_behind_wall.png`) are cleanly lit!
+    conc_ceil_y = LEVEL_BOUNDS[-1]["ceil"]
+    conc_y = LEVEL_BOUNDS[-1]["y"]
+    existing_conc = [l for l in curated if l["level"] == -1]
+    st_added = 0
+    for ri, r in enumerate(L.get("ramps", [])):
+        line = r.get("line")
+        if not line or len(line) < 2 or line[0][1] <= 0.0 or abs(line[-1][1] - conc_y) > 0.6:
+            continue
+        lo, prev = line[-1], line[-2]
+        dx_s, dz_s = lo[0] - prev[0], lo[2] - prev[2]
+        dl_s = math.hypot(dx_s, dz_s) or 1.0
+        ux_s, uz_s = dx_s / dl_s, dz_s / dl_s
+        p_out = (lo[0] + ux_s * 1.45, lo[2] + uz_s * 1.45)
+        p_in = (lo[0] - ux_s * 0.90, lo[2] - uz_s * 0.90)
+        d_near = min((math.hypot(l["pos"][0] - lo[0], l["pos"][2] - lo[2]) for l in existing_conc), default=99.0)
+        if d_near >= 4.0:
+            curated.append({
+                "id": f"street_mouth_out_{ri}",
+                "level": -1,
+                "pos": [round(p_out[0], 3), round(conc_ceil_y - 0.18, 3), round(p_out[1], 3)],
+                "dir": [0.0, -1.0, 0.0],
+                "tube_kind": "tube_x",
+                "half_len_m": 0.85,
+                "range_m": 11.0,
+                "color_rgb": unit_luma((1.0, 0.96, 0.90)),
+                "candela": 680.0,
+                "shadow": False,
+            })
+            st_added += 1
+        curated.append({
+            "id": f"street_mouth_in_{ri}",
+            "level": -1,
+            "pos": [round(p_in[0], 3), round(lo[1] + 3.10, 3), round(p_in[1], 3)],
+            "dir": [0.0, -1.0, 0.0],
+            "tube_kind": "tube_x",
+            "half_len_m": 0.70,
+            "range_m": 9.5,
+            "color_rgb": unit_luma((0.97, 0.98, 1.0)),
+            "candela": 520.0,
+            "shadow": False,
+        })
+        st_added += 1
+    if st_added:
+        print(f"export_lights: added {st_added} street stairwell concourse-mouth practicals", flush=True)
 
     payload = {
         "version": "embarcadero-lights-v1",
