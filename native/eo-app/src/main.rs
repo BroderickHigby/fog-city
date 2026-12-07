@@ -1168,6 +1168,7 @@ fn parse_args_from(raw: &[String]) -> Result<Args> {
             | "--road-wear" | "--no-road-wear" | "--pavement-age" | "--no-pavement-age"
             | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways"
             | "--bike-lane-green" | "--no-bike-lane-green"
+            | "--white-posts" | "--no-white-posts" | "--matte-lane-paint" | "--no-matte-lane-paint"
             | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings"
             // (`--market-brick`; on in the play look) Market Street's surveyed brick footways, read at startup
             | "--market-brick" | "--no-market-brick" => {}
@@ -1767,6 +1768,20 @@ pub fn bikeways() -> bool {
 /// `bikeway::srgb_bytes`); `--no-bike-lane-green` draws it as before.
 pub fn bike_lane_green() -> bool {
     last_switch("bike-lane-green").unwrap_or(false)
+}
+
+/// `--white-posts` (opt-in in every mode, not in the play look): a bike lane's
+/// tubular markers keep their white paint, none of the road paint's wear
+/// (eo-render `weathering::white_posts`); `--no-white-posts` as before.
+pub fn white_posts() -> bool {
+    last_switch("white-posts").unwrap_or(false)
+}
+
+/// `--matte-lane-paint` (opt-in in every mode, not in the play look): a wide
+/// coloured surfacing (a green bike lane) as rough as the road (eo-render
+/// `weathering::matte_lane_paint`); `--no-matte-lane-paint` as before.
+pub fn matte_lane_paint() -> bool {
+    last_switch("matte-lane-paint").unwrap_or(false)
 }
 
 /// `--market-brick`: Market Street's footways between The Embarcadero and Octavia
@@ -3321,6 +3336,8 @@ fn main() -> Result<()> {
     eo_street::options::set_tapers(street_tapers());
     eo_street::options::set_bikeways(bikeways());
     eo_street::options::set_bike_lane_green(bike_lane_green());
+    eo_render::weathering::set_white_posts(white_posts());
+    eo_render::weathering::set_matte_lane_paint(matte_lane_paint());
     eo_street::options::set_survey_parking(group_switch("survey-parking", "street-survey").unwrap_or(false));
     eo_street::options::set_midblock(group_switch("midblock-crossings", "street-survey").unwrap_or(false));
     eo_street::options::set_lot_surface(last_switch("lot-surface").unwrap_or(false));

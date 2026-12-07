@@ -441,6 +441,7 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             | "--street-survey" | "--no-street-survey"
             | "--street-tapers" | "--no-street-tapers" | "--bikeways" | "--no-bikeways"
             | "--bike-lane-green" | "--no-bike-lane-green"
+            | "--white-posts" | "--no-white-posts" | "--matte-lane-paint" | "--no-matte-lane-paint"
             | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings"
             // (render-only: colour and footway shading, no vertex moves; set at startup by main)
             | "--market-brick" | "--no-market-brick"
