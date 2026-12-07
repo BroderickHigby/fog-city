@@ -543,6 +543,11 @@ pub struct SkyOptions {
     /// (`--bloom-karis` / `--no-bloom-karis`) Karis average firefly suppression on bloom prefilter.
     /// Off by default (`medium` unchanged).
     pub bloom_karis: bool,
+    /// (`--deck-sun` / `--no-deck-sun`) Beer-Lambert direct solar beam attenuation under
+    /// continuous overcast cloud decks (Stephens 1978, Kasten & Czeplak 1980, CIE S 011:2003),
+    /// eliminating hard direct sun shadows on overcast lawns/streets while leaving fair, clear,
+    /// marine and sun-rain skies unchanged. Off by default (`medium` unchanged).
+    pub deck_sun: bool,
 }
 
 impl Default for SkyOptions {
@@ -617,6 +622,7 @@ impl Default for SkyOptions {
             dof: false,
             motion_blur: false,
             bloom_karis: false,
+            deck_sun: false,
         }
     }
 }
@@ -2523,7 +2529,12 @@ impl SkyGpu {
                 // the physical daylight's sky and card where it lights the frame (by its weight)
                 Some(d) => {
                     let wt = d.weight;
-                    let beam = eo_sky::night::key_on_ground(f) * eo_sky::night::mean_beam(&terms.weather);
+                    let eff_beam = if o.deck_sun {
+                        eo_sky::night::deck_mean_beam(&terms.weather, f.model.sun.altitude_deg)
+                    } else {
+                        eo_sky::night::mean_beam(&terms.weather)
+                    };
+                    let beam = eo_sky::night::key_on_ground(f) * eff_beam;
                     let card_js = 0.18 * (beam + eo_sky::night::ground_fill(f, eo_sky::night::SIDEWALK_ENV)) / std::f64::consts::PI;
                     let card_ph = 0.18 * eo_sky::night::horizontal_illuminance(f, &terms.weather, wt) / std::f64::consts::PI;
                     let card = card_js + (card_ph - card_js) * wt;
@@ -2812,8 +2823,13 @@ impl SkyGpu {
         let shop_bits = if shop_n > 0 && o.shop_light > 0 { crate::shop_lights::SKY_SHOPS | if o.shop_light >= 2 { crate::shop_lights::SKY_SHOPS_FAR } else { 0 } } else { 0 };
         // (`--supermarket`) the market's practicals, lit day and night: by day at an indoor
         // commercial level that holds against the daylight's exposure, by night at the lamps' scale.
+        let eff_beam = if o.deck_sun {
+            eo_sky::night::deck_mean_beam(&terms.weather, f.model.sun.altitude_deg)
+        } else {
+            eo_sky::night::mean_beam(&terms.weather)
+        };
         let interior_k = if shop_n > 0 && s.has_interior_shops {
-            let day_g = eo_sky::night::key_on_ground(f) * eo_sky::night::mean_beam(&terms.weather) + eo_sky::night::ground_fill(f, eo_sky::night::SIDEWALK_ENV);
+            let day_g = eo_sky::night::key_on_ground(f) * eff_beam + eo_sky::night::ground_fill(f, eo_sky::night::SIDEWALK_ENV);
             let day_k = 0.022 * (0.45 + 0.55 * day_g).max(0.75);
             let night_k = lamp_k * 0.48;
             let nt = terms.lamps_on.clamp(0.0, 1.0);
@@ -2908,7 +2924,7 @@ impl SkyGpu {
             bloom_w2: [mw[4], if cine { eo_look::cinematic::grade::CINE_BLOOM_CEILING as f32 } else if photo { eo_look::tone::PHOTO_BLOOM_CEILING as f32 } else { 4.0 }, lamp_k as f32, w.profile.lamp_haze as f32],
             flags: [o.bits() | shop_bits | if damp_on { SKY_DAMP_BIT } else { 0 }, s.frame, (o.ssr && s.history_valid && !cut) as u32, volume_ok as u32],
             // yzw: `--smooth-time`'s light direction for the volume (0 without it).
-            beam: if smooth { [eo_sky::night::mean_beam(w) as f32, vol_dir[0] as f32, vol_dir[1] as f32, vol_dir[2] as f32] } else { [eo_sky::night::mean_beam(w) as f32, 0.0, 0.0, 0.0] },
+            beam: if smooth { [eff_beam as f32, vol_dir[0] as f32, vol_dir[1] as f32, vol_dir[2] as f32] } else { [eff_beam as f32, 0.0, 0.0, 0.0] },
             twi: v4(twi, bore_units),
             atmo: [m.sun.x as f32, m.sun.y as f32, m.sun.z as f32, ATMO_SKY_SCALE as f32],
             atmo2: [
@@ -2918,7 +2934,7 @@ impl SkyGpu {
                 atmo_haze,
                 ATMO_CLOUD_SUN as f32,
             ],
-            sun_glint: if smooth { sun_glint_smooth(f.hour, eo_sky::night::mean_beam(&w)) } else { sun_glint(f.hour, eo_sky::night::mean_beam(&w)) },
+            sun_glint: if smooth { sun_glint_smooth(f.hour, eff_beam) } else { sun_glint(f.hour, eff_beam) },
             atmo3: {
                 // the weather's visibility over clear air's: the range fog reached 95 % at `aerial.far`
                 let far = f.aerial.far.max(100.0);
@@ -2958,11 +2974,19 @@ impl SkyGpu {
             },
             // (`--far-street-light`) the far streets' lamp light: rgb the lamps' colour (unit
             // luminance; SF's LED under the lighting's `led`) x units per lux x lamps on, w on.
+            // (`--deck-sun`) w encodes both `on` (`> 0.0` in `look_light.wgsl`) and `o.deck_sun`
+            // (`< -0.5 || > 1.5` in `sky_light_core.wgsl`): 0/1 when off, -1/2 when on.
             spare: {
                 let c = if s.led { let l = led_params().0; [l[0] as f64, l[1] as f64, l[2] as f64] } else { eo_sky::lights::street_lamp_color() };
                 let k = lamp_k * lamps_on;
                 let on = far_street_light_enabled() && k > 0.0;
-                [(c[0] * k) as f32, (c[1] * k) as f32, (c[2] * k) as f32, if on { 1.0 } else { 0.0 }]
+                let w_flag = match (on, o.deck_sun) {
+                    (false, false) => 0.0,
+                    (true, false) => 1.0,
+                    (false, true) => -1.0,
+                    (true, true) => 2.0,
+                };
+                [(c[0] * k) as f32, (c[1] * k) as f32, (c[2] * k) as f32, w_flag]
             },
         };
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
@@ -4152,10 +4176,10 @@ mod tests {
     #[test]
     fn pillar5_taa_polish_and_taau_validate_and_default_off() {
         let def = SkyOptions::default();
-        assert!(!def.taa_polish && (def.render_scale - 1.0).abs() < 1e-6 && !def.rcas && !def.auto_exposure_v2 && !def.dof && !def.motion_blur && !def.bloom_karis);
+        assert!(!def.taa_polish && (def.render_scale - 1.0).abs() < 1e-6 && !def.rcas && !def.auto_exposure_v2 && !def.dof && !def.motion_blur && !def.bloom_karis && !def.deck_sun);
         assert!(!def.needs_post_hdr(), "medium default must not allocate post_hdr");
         let off = SkyOptions::off();
-        assert!(!off.taa_polish && (off.render_scale - 1.0).abs() < 1e-6 && !off.needs_post_hdr());
+        assert!(!off.taa_polish && (off.render_scale - 1.0).abs() < 1e-6 && !off.needs_post_hdr() && !off.deck_sun);
 
         assert_eq!(taau_halton_phases(1.0), 8);
         assert_eq!(taau_halton_phases(0.75), 15);

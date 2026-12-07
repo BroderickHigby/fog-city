@@ -648,6 +648,8 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--no-sky-ground-light" => a.look.sky.sky_ground_light = false,
             "--haze-medium" => a.look.sky.haze_medium = true,
             "--no-haze-medium" => a.look.sky.haze_medium = false,
+            "--deck-sun" => a.look.sky.deck_sun = true,
+            "--no-deck-sun" => a.look.sky.deck_sun = false,
             "--weather" => {
                 let v = val()?;
                 a.look.sky.weather = match v.as_str() {
@@ -1164,6 +1166,7 @@ fn play_look_defaults_with(
     a.look.sky.fair_cumulus = query("--fair-cumulus", "--no-fair-cumulus", None);
     a.look.sky.haze_medium = query("--haze-medium", "--no-haze-medium", None);
     a.look.sky.sky_ground_light = query("--sky-ground-light", "--no-sky-ground-light", None);
+    a.look.sky.deck_sun = query("--deck-sun", "--no-deck-sun", None);
     a.look.sky.god_rays = query("--god-rays", "--no-god-rays", None);
     a.look.sky.marine_fog = query("--marine-fog", "--no-marine-fog", None);
     // 4. Light track (`--soft-shadows`, `--screen-gi`)

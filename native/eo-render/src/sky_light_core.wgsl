@@ -31,8 +31,18 @@ const SKY_CLUSTER_CAP: u32 = 32u;
 /// cumulus core; under a continuous deck the weather's mean beam
 /// (environment-ibl.js `cloudBeamTransmission`).
 fn sky_cloud_transmittance(world: vec3<f32>) -> f32 {
+    // (`--deck-sun` / `--no-deck-sun`) Carried in `skyu.spare.w` (-1.0 or 2.0 when on;
+    // 0.0 or 1.0 when off so `look_light.wgsl` `skyu.spare.w <= 0.0` is unchanged).
+    // Under a continuous overcast deck (WMO No. 306 OVC, cover >= 0.85: Overcast 0.86/0.88,
+    // LightRain 0.86, Drizzle 0.85/0.88, Fog 0.92, Rain/Storm >= 0.94), ramp `stratus` to 1.0
+    // over 0.75..0.85 instead of 0.75..0.95 so cloud-shadow map gaps do not leak hard direct
+    // sun shadows onto overcast lawns and streets. Fair, clear, marine, and sun-rain skies
+    // (`cloud0.z <= 0.58 <= 0.75`) keep `stratus = 0.0` and are 100% unchanged.
+    let deck_sun = skyu.spare.w < -0.5 || skyu.spare.w > 1.5;
+    let stratus_span = select(0.2, 0.1, deck_sun);
+    let stratus = clamp((skyu.cloud0.z - 0.75) / stratus_span, 0.0, 1.0);
     if (!sky_on(skyu.flags.x, SKY_CLOUD_SHADOWS) || look.key_dir.y <= 0.02) {
-        return mix(1.0, skyu.beam.x, clamp((skyu.cloud0.z - 0.75) / 0.2, 0.0, 1.0));
+        return mix(1.0, skyu.beam.x, stratus);
     }
     // the cloud-shadow map (the low deck's transmittance along the key through the
     // shape the volume draws, clouds.rs), where the sheet at the deck's mid height was read.
@@ -41,7 +51,6 @@ fn sky_cloud_transmittance(world: vec3<f32>) -> f32 {
     // storm) the sun every pass takes is the weather's mean beam, with no
     // sunlit gaps (the sheet's last few percent let the full sun onto a pier in
     // the rain and glints onto a storm sea).
-    let stratus = clamp((skyu.cloud0.z - 0.75) / 0.2, 0.0, 1.0);
     return mix(tc, skyu.beam.x, stratus);
 }
 
