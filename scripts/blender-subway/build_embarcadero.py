@@ -1011,21 +1011,26 @@ M = {
     "poster5": material("poster5", base=(0.18, 0.34, 0.22), rough=0.18, emission=((0.18, 0.34, 0.22), 0.38)),
     "poster6": material("poster6", base=(0.76, 0.78, 0.80), rough=0.18, emission=((0.76, 0.78, 0.80), 0.35)),
     "poster7": material("poster7", base=(0.14, 0.28, 0.46), rough=0.18, emission=((0.14, 0.28, 0.46), 0.38)),
-    "sign_embarcadero_bart": material("sign_embarcadero_bart", base=(0.04, 0.08, 0.14), rough=0.20, emission=((0.16, 0.26, 0.38), 0.45)),
-    "sign_embarcadero_muni": material("sign_embarcadero_muni", base=(0.05, 0.09, 0.16), rough=0.20, emission=((0.18, 0.28, 0.40), 0.45)),
-    "sign_dir_ew": material("sign_dir_ew", base=(0.04, 0.08, 0.14), rough=0.20, emission=((0.16, 0.26, 0.38), 0.45)),
-    "sign_exit_market": material("sign_exit_market", base=(0.05, 0.12, 0.16), rough=0.20, emission=((0.22, 0.34, 0.32), 0.45)),
-    "sign_led_bart": material("sign_led_bart", base=(0.025, 0.025, 0.030), rough=0.12, emission=((0.95, 0.26, 0.04), 3.2)),
-    "sign_led_muni": material("sign_led_muni", base=(0.025, 0.025, 0.030), rough=0.12, emission=((0.98, 0.54, 0.06), 3.2)),
+    "sign_embarcadero_bart": material("sign_embarcadero_bart", base=(0.015, 0.016, 0.018), rough=0.22, emission=((0.24, 0.25, 0.26), 0.35)),
+    "sign_embarcadero_muni": material("sign_embarcadero_muni", base=(0.015, 0.016, 0.018), rough=0.22, emission=((0.24, 0.25, 0.26), 0.35)),
+    "sign_muni_dir": material("sign_muni_dir", base=(0.055, 0.058, 0.064), rough=0.42),
+    "sign_dir_ew": material("sign_dir_ew", base=(0.015, 0.016, 0.018), rough=0.22, emission=((0.24, 0.25, 0.26), 0.35)),
+    "sign_exit_platform": material("sign_exit_platform", base=(0.015, 0.015, 0.016), rough=0.20, emission=((0.42, 0.34, 0.14), 0.45)),
+    "sign_exit_market": material("sign_exit_market", base=(0.015, 0.016, 0.018), rough=0.22, emission=((0.28, 0.26, 0.18), 0.35)),
+    "sign_elev_to_trains": material("sign_elev_to_trains", base=(0.015, 0.016, 0.018), rough=0.22, emission=((0.24, 0.25, 0.26), 0.35)),
+    "sign_letter_e": material("sign_letter_e", base=(0.48, 0.47, 0.45), rough=0.44),
+    "sign_led_bart": material("sign_led_bart", base=(0.012, 0.012, 0.014), rough=0.12, emission=((0.95, 0.26, 0.04), 3.2)),
+    "sign_led_muni": material("sign_led_muni", base=(0.012, 0.012, 0.014), rough=0.12, emission=((0.45, 0.65, 0.72), 2.8)),
     "sign_emergency": material("sign_emergency", base=(0.78, 0.62, 0.08), rough=0.35),
-    # Round 3 authentic Clipper TVM UI, Station Agent Booth fascia & booth telemetry monitors (18 UV0 signs total)
+    # Round 3 authentic Clipper TVM UI, Station Agent Booth fascia & booth telemetry monitors
     "sign_tvm_ui": material("sign_tvm_ui", base=(0.06, 0.14, 0.28), rough=0.16, emission=((0.10, 0.22, 0.40), 0.40)),
-    "sign_agent_booth": material("sign_agent_booth", base=(0.05, 0.10, 0.20), rough=0.20, emission=((0.14, 0.24, 0.38), 0.45)),
+    "sign_agent_booth": material("sign_agent_booth", base=(0.015, 0.016, 0.018), rough=0.22, emission=((0.24, 0.25, 0.26), 0.35)),
     "sign_booth_monitor": material("sign_booth_monitor", base=(0.03, 0.08, 0.16), rough=0.12, emission=((0.12, 0.30, 0.48), 0.55)),
 }
 SIGN_UV_MAT_NAMES = [
     *(f"poster{i}" for i in range(8)),
-    "sign_embarcadero_bart", "sign_embarcadero_muni", "sign_dir_ew", "sign_exit_market",
+    "sign_embarcadero_bart", "sign_embarcadero_muni", "sign_muni_dir", "sign_dir_ew",
+    "sign_exit_platform", "sign_exit_market", "sign_elev_to_trains", "sign_letter_e",
     "sign_led_bart", "sign_led_muni", "sign_emergency",
     # `sign_tvm_ui` replaced by standalone `clipper_tvm_hero.glb` (`F_UV0_MAPS` UV0 screen atlas).
     "sign_agent_booth", "sign_booth_monitor",
@@ -1709,32 +1714,42 @@ def build_poster(c, d, n, y0, h, idx, level=None, wall_key=None, u_center=None):
         CLEARANCE.posters.append((level, wall_key, float(u_center), bezel_hw, y0 - 0.072, y1 + 0.072, p_obb))
 
 
-def build_hanging_sign(c, u_axis, v_axis, half_thick, width, y_bot, ceil_y, mat_pos, mat_neg, is_led=False, skip_ceil_flange=False, floor_y=None, label="hanging_sign", beam_depth=BEAM_DEPTH):
-    """Build an authentic slim 4:1 hanging BART/Muni wayfinding or smoked-bezel LED arrival sign box
-    with chamfered brushed-stainless/anodized casing, twin cylindrical conduit hanger rods, coupling
-    collars, ceiling mounting escutcheon flanges, and crisp left-to-right UV0 sign faces."""
+def build_hanging_sign(c, u_axis, v_axis, half_thick, width, y_bot, ceil_y, mat_pos, mat_neg, is_led=False, skip_ceil_flange=False, floor_y=None, label="hanging_sign", beam_depth=BEAM_DEPTH, height=None, box_style="blade"):
+    """Build an authentic 1:1 Embarcadero hanging sign box matched to its exact texture aspect ratio:
+    - `blade`: razor-slim dark-anodized BART 6-inch/12-inch modular lightbox on slim dark drop rods
+    - `bronze_exit`: chunky 1970s brushed-pewter/bronze extruded-metal platform EXIT lightbox (deep box + recessed face)
+    - `led`: compact dark matte-steel smoked-acrylic overhead LED arrival screen."""
     HANGING_SIGN_POS.append((c[0], c[1], y_bot))
-    h = width * 0.25  # exact 4:1 landscape aspect ratio matching 2048x512 sign slices
+    h = height if height is not None else width * 0.25
     y_top = y_bot + h
     half_w = width * 0.5
+    pad_w = 0.030 if box_style == "bronze_exit" else 0.018
+    pad_h = 0.026 if box_style == "bronze_exit" else 0.016
     if floor_y is not None:
-        s_obb = OBB(label, c[0], c[1], u_axis, v_axis, half_thick + 0.012, half_w + 0.036, y_bot - 0.026, y_top + 0.026)
-        rod_obb = OBB(f"{label}:rods", c[0], c[1], u_axis, v_axis, max(half_thick + 0.015, 0.055), half_w + 0.040, y_bot - 0.030, ceil_y + 0.020)
+        s_obb = OBB(label, c[0], c[1], u_axis, v_axis, half_thick + 0.014, half_w + pad_w + 0.008, y_bot - pad_h, y_top + pad_h)
+        rod_obb = OBB(f"{label}:rods", c[0], c[1], u_axis, v_axis, max(half_thick + 0.016, 0.055), half_w + pad_w + 0.012, y_bot - pad_h - 0.004, ceil_y + 0.020)
         CLEARANCE.hanging_signs.append((s_obb, float(floor_y), float(ceil_y - beam_depth), rod_obb))
-    # Slim outer casing (brushed stainless for wayfinding boxes, dark anodized for smoked-bezel LED boards)
-    frame_mat = M["dark_panel"] if is_led else M["steel"]
-    B.chamfer_box(frame_mat, c, u_axis, v_axis, half_thick, half_w + 0.032, y_bot - 0.026, y_top + 0.026, bevel=0.010, top_bevel=0.008, bot_bevel=0.008)
-    B.box(M["dark_panel"], c, u_axis, v_axis, half_thick + 0.004, half_w + 0.010, y_bot - 0.008, y_top + 0.008)
-    # Twin cylindrical stainless conduit hanger rods + box-top collars + ceiling mounting escutcheons
-    rod_span = max(0.24, half_w - 0.20)
+    if box_style == "bronze_exit":
+        # Authentic 1970s Embarcadero deep extruded pewter-bronze hanging EXIT box (deep bevel + dark inner bezel)
+        B.chamfer_box(M["housing"], c, u_axis, v_axis, half_thick, half_w + pad_w, y_bot - pad_h, y_top + pad_h, bevel=0.009, top_bevel=0.008, bot_bevel=0.008)
+        B.box(M["dark_panel"], c, u_axis, v_axis, half_thick + 0.002, half_w + 0.006, y_bot - 0.005, y_top + 0.005)
+    elif box_style == "led" or is_led:
+        # Matte dark-anodized compact LED display housing
+        B.chamfer_box(M["dark_panel"], c, u_axis, v_axis, half_thick, half_w + pad_w, y_bot - pad_h, y_top + pad_h, bevel=0.008, top_bevel=0.006, bot_bevel=0.006)
+    else:
+        # Razor-slim matte-black anodized BART 6-inch/12-inch modular lightbox blade
+        B.chamfer_box(M["dark_panel"], c, u_axis, v_axis, half_thick, half_w + pad_w, y_bot - pad_h, y_top + pad_h, bevel=0.005, top_bevel=0.004, bot_bevel=0.004)
+    # Twin slender dark-steel ceiling suspension rods + low-profile collars (matching real Embarcadero photo!)
+    rod_span = max(0.24, half_w - 0.16)
+    rod_r = 0.010 if box_style == "blade" else 0.012
     for e in (-1, 1):
         rc = (c[0] + v_axis[0] * e * rod_span, c[1] + v_axis[1] * e * rod_span)
-        B.cylinder(M["steel"], rc[0], rc[1], y_top + 0.024, ceil_y, 0.014, 0.014, segs=6, cap_top=False, cap_bot=False)
-        B.cylinder(M["dark_panel"], rc[0], rc[1], y_top + 0.022, min(ceil_y, y_top + 0.052), 0.024, 0.020, segs=6, cap_top=True, cap_bot=False)
+        B.cylinder(M["dark_panel"], rc[0], rc[1], y_top + pad_h - 0.002, ceil_y, rod_r, rod_r, segs=6, cap_top=False, cap_bot=False)
+        B.cylinder(M["dark_panel"], rc[0], rc[1], y_top + pad_h - 0.004, min(ceil_y, y_top + pad_h + 0.024), rod_r * 1.75, rod_r * 1.5, segs=6, cap_top=True, cap_bot=False)
         if not skip_ceil_flange:
-            B.cylinder(M["steel"], rc[0], rc[1], ceil_y - 0.022, ceil_y, 0.048, 0.052, segs=8, cap_top=False, cap_bot=True)
+            B.cylinder(M["dark_panel"], rc[0], rc[1], ceil_y - 0.018, ceil_y, 0.036, 0.040, segs=8, cap_top=False, cap_bot=True)
     # Upright left-to-right UV0 sign faces on +u_axis and/or -u_axis (zero mirroring on back faces!)
-    face_off = half_thick + 0.009
+    face_off = half_thick + 0.006
     if mat_pos is not None:
         add_uv_panel(mat_pos, c, (u_axis[0], u_axis[1]), y_bot, y_top, width, off=face_off)
     if mat_neg is not None:
@@ -2078,28 +2093,39 @@ for core in L.get("lift_cores", []):
                     B.chamfer_box(M["steel"], (mid[0] + n.x * 0.038, mid[1] + n.y * 0.038), (d.x, d.y), (n.x, n.y), length / 2, 0.024, ys_f - 0.42, ys_f + 0.08, bevel=0.008, top_bevel=0.008, bot_bevel=0.008)
                     B.box(M["dark_panel"], (mid[0] + n.x * 0.056, mid[1] + n.y * 0.056), (d.x, d.y), (n.x, n.y), length / 2 - 0.06, 0.005, ys_f - 0.40, ys_f - 0.37)
                     B.box(M["dark_panel"], (mid[0] + n.x * 0.056, mid[1] + n.y * 0.056), (d.x, d.y), (n.x, n.y), length / 2 - 0.06, 0.005, ys_f + 0.04, ys_f + 0.065)
-        # Framed illuminated 4:1 UV0 wayfinding header positioned cleanly ABOVE `elevator_landing_portal_hero`'s
-        # brushed stainless header canopy (`dy + dh + 0.195 m`); jambs, grooved floor sill, overhead amber dot-matrix
-        # floor indicator, and ADA call plates are provided by `elevator_landing_portal_hero` & `elevator_call_plate_hero`.
+        # Sleek matte-black BART modular wayfinding header positioned cleanly ABOVE `elevator_landing_portal_hero`'s
+        # brushed stainless header canopy (`dy + dh + 0.195 m`).
         if doored:
             for dy in door_ys:
                 c = at(length / 2)
-                eh_w, eh_h = 1.44, 0.36
-                B.chamfer_box(M["steel"], (c[0] + n.x * 0.074, c[1] + n.y * 0.074), (d.x, d.y), (n.x, n.y), eh_w * 0.5 + 0.032, 0.034, dy + dh + 0.22, dy + dh + 0.22 + eh_h + 0.044, bevel=0.008, top_bevel=0.006, bot_bevel=0.006)
-                B.box(M["dark_panel"], (c[0] + n.x * 0.080, c[1] + n.y * 0.080), (d.x, d.y), (n.x, n.y), eh_w * 0.5 + 0.012, 0.032, dy + dh + 0.235, dy + dh + 0.235 + eh_h + 0.014)
-                add_uv_panel(M["sign_dir_ew"], (c[0] + n.x * 0.080, c[1] + n.y * 0.080), (n.x, n.y), dy + dh + 0.242, dy + dh + 0.242 + eh_h, eh_w, off=0.036)
-        # Chamfered illuminated 4:1 UV0 direction sign band over each platform on all non-doored faces
+                eh_w, eh_h = 1.60, 0.25  # exact 6.4:1 matching sign_dir_ew.png
+                B.chamfer_box(M["dark_panel"], (c[0] + n.x * 0.068, c[1] + n.y * 0.068), (d.x, d.y), (n.x, n.y), eh_w * 0.5 + 0.014, 0.022, dy + dh + 0.23, dy + dh + 0.23 + eh_h + 0.024, bevel=0.005, top_bevel=0.004, bot_bevel=0.004)
+                add_uv_panel(M["sign_dir_ew"], (c[0] + n.x * 0.068, c[1] + n.y * 0.068), (n.x, n.y), dy + dh + 0.242, dy + dh + 0.242 + eh_h, eh_w, off=0.026)
+        # Authentic platform-specific elevator shaft signage on all non-doored faces:
+        # - Muni Metro (-2): 1:1 flat matte-charcoal `sign_muni_dir` plaque (`<- Eastbound  Westbound -> / J K M N T`,
+        #   2.60:1 aspect, flush thin aluminum backing on the black-glass elevator shaft — exact match to real Embarcadero photo!)
+        # - BART (-3): sleek 6.4:1 matte-black backlit `sign_dir_ew` blade (`<- Eastbound  Westbound ->`).
         for l in levels:
             if levels[l]["trackbed_y"] is None:
                 continue
             yb = levels[l]["y"]
-            sw_e = min(length - 0.34, 1.84)
-            sh_e = sw_e * 0.25  # exact 4:1 landscape
-            sy0 = yb + 2.68
-            if not doored and sw_e > 0.8:
-                B.chamfer_box(M["steel"], (mid[0] + n.x * 0.078, mid[1] + n.y * 0.078), (d.x, d.y), (n.x, n.y), sw_e * 0.5 + 0.036, 0.028, sy0 - 0.030, sy0 + sh_e + 0.030, bevel=0.008, top_bevel=0.006, bot_bevel=0.006)
-                B.box(M["dark_panel"], (mid[0] + n.x * 0.084, mid[1] + n.y * 0.084), (d.x, d.y), (n.x, n.y), sw_e * 0.5 + 0.012, 0.032, sy0 - 0.010, sy0 + sh_e + 0.010)
-                add_uv_panel(M["sign_dir_ew"], (mid[0] + n.x * 0.084, mid[1] + n.y * 0.084), (n.x, n.y), sy0, sy0 + sh_e, sw_e, off=0.036)
+            is_muni_lvl = l > min(levels)
+            if not doored:
+                if is_muni_lvl:
+                    sw_e = min(length - 0.18, 1.82)
+                    sh_e = sw_e / 2.60  # exact 2.60:1 matching 1664x640 sign_muni_dir.png!
+                    sy0 = yb + 2.38
+                    if sw_e > 0.8:
+                        # Thin flush flat matte-charcoal plaque directly on the dark-glass shaft (zero bulky silver box!)
+                        B.box(M["dark_panel"], (mid[0] + n.x * 0.044, mid[1] + n.y * 0.044), (d.x, d.y), (n.x, n.y), sw_e * 0.5 + 0.006, 0.008, sy0 - 0.006, sy0 + sh_e + 0.006)
+                        add_uv_panel(M["sign_muni_dir"], (mid[0] + n.x * 0.044, mid[1] + n.y * 0.044), (n.x, n.y), sy0, sy0 + sh_e, sw_e, off=0.011)
+                else:
+                    sw_e = min(length - 0.26, 1.84)
+                    sh_e = sw_e / 6.40  # exact 6.4:1 matching 2048x320 sign_dir_ew.png
+                    sy0 = yb + 2.74
+                    if sw_e > 0.8:
+                        B.chamfer_box(M["dark_panel"], (mid[0] + n.x * 0.068, mid[1] + n.y * 0.068), (d.x, d.y), (n.x, n.y), sw_e * 0.5 + 0.014, 0.022, sy0 - 0.012, sy0 + sh_e + 0.012, bevel=0.005, top_bevel=0.004, bot_bevel=0.004)
+                        add_uv_panel(M["sign_dir_ew"], (mid[0] + n.x * 0.068, mid[1] + n.y * 0.068), (n.x, n.y), sy0, sy0 + sh_e, sw_e, off=0.026)
 
 # Street-to-Concourse Glass Elevator Underground Hoistway Sleeve (`street_lifts`):
 # Encloses the shaft between Concourse -1 floor (`concourse_y`) and the dropped concourse ceiling
@@ -2140,13 +2166,12 @@ for _si, shaft in enumerate(L.get("street_lifts", [])):
                     pc = (cm[0] + n.x * 0.022, cm[1] + n.y * 0.022)
                     B.box(M["steel"], pc, (d.x, d.y), (n.x, n.y), (tb - ta) / 2, 0.012, ya, yb)
                     CLEARANCE.lift_static_boxes.append(OBB(f"street_lift_{tag}", pc[0], pc[1], (d.x, d.y), (n.x, n.y), (tb - ta) / 2, 0.012, ya, yb))
-            # Illuminated 4:1 UV0 `Exit to Market St` header cleanly above `elevator_landing_portal_hero`'s transom
+            # Sleek 6.4:1 matte-black BART backlit `Exit Market St • Drumm St` header above `elevator_landing_portal_hero`
             c_mid = at(length / 2)
-            eh_w, eh_h = 1.44, 0.36
+            eh_w, eh_h = 1.60, 0.25  # exact 6.4:1 matching 2048x320 sign_exit_market.png
             if y0 + dh + 0.24 + eh_h + 0.06 < y1:
-                B.chamfer_box(M["steel"], (c_mid[0] + n.x * 0.074, c_mid[1] + n.y * 0.074), (d.x, d.y), (n.x, n.y), eh_w * 0.5 + 0.032, 0.034, y0 + dh + 0.22, y0 + dh + 0.22 + eh_h + 0.044, bevel=0.008, top_bevel=0.006, bot_bevel=0.006)
-                B.box(M["dark_panel"], (c_mid[0] + n.x * 0.080, c_mid[1] + n.y * 0.080), (d.x, d.y), (n.x, n.y), eh_w * 0.5 + 0.012, 0.032, y0 + dh + 0.235, y0 + dh + 0.235 + eh_h + 0.014)
-                add_uv_panel(M["sign_exit_market"], (c_mid[0] + n.x * 0.080, c_mid[1] + n.y * 0.080), (n.x, n.y), y0 + dh + 0.242, y0 + dh + 0.242 + eh_h, eh_w, off=0.036)
+                B.chamfer_box(M["dark_panel"], (c_mid[0] + n.x * 0.068, c_mid[1] + n.y * 0.068), (d.x, d.y), (n.x, n.y), eh_w * 0.5 + 0.014, 0.022, y0 + dh + 0.23, y0 + dh + 0.23 + eh_h + 0.024, bevel=0.005, top_bevel=0.004, bot_bevel=0.004)
+                add_uv_panel(M["sign_exit_market"], (c_mid[0] + n.x * 0.068, c_mid[1] + n.y * 0.068), (n.x, n.y), y0 + dh + 0.242, y0 + dh + 0.242 + eh_h, eh_w, off=0.026)
         else:
             # Clear tempered glass underground hoistway walls + stainless ceiling collar trim
             B.box(M["guard_glass"], mid, (d.x, d.y), (n.x, n.y), length / 2, 0.008, y0, y1)
@@ -2519,6 +2544,14 @@ for l in order:
                     rise = y_rib1 - y_rib0
                     tip = (base[0] + d.x * rise * 0.52, base[1] + d.y * rise * 0.52)
                     B.rounded_bar(M["relief"], (base[0], y_rib0, base[1]), (tip[0], y_rib1, tip[1]), 0.125, 0.082, chamfer=0.026)
+                # Iconic 1970s square enamel 'E' Embarcadero station plaques bolted along the Muni track-wall bays (real photo!)
+                for uu_e in [u0 + 18.0 + k * 24.0 for k in range(int((u1 - u0 - 30.0) / 24.0) + 1)]:
+                    ce = wall_at(uu_e)
+                    if ce is None:
+                        continue
+                    ep = (ce[0] + n.x * 0.145, ce[1] + n.y * 0.145)
+                    B.box(M["dark_panel"], ep, (d.x, d.y), (n.x, n.y), 0.156, 0.008, y + 1.84, y + 2.16)
+                    add_uv_panel(M["sign_letter_e"], ep, (n.x, n.y), y + 1.85, y + 2.15, 0.30, off=0.011)
             # Sparse directional overhead track-wall grazing cove lights raking down the sculpted brutalist concrete reliefs
             # (cut density & energy vs hospital wash so Muni/BART vaults keep deep moody shadow pockets)
             is_bart_lvl = lv["level"] == min(levels)
@@ -3401,8 +3434,7 @@ for fl_line in CONCOURSE_INFRA.get("fare_lines", []):
         lw = float(g["lane_w"])
         add_contact(gc[0], gc[1], y_conc, lw * 0.65 + 0.45, CAB_L * 0.65 + 0.45, tight=True)
 
-    # Framed 4:1 UV0 wayfinding sign centered cleanly above the faregate array (4.55 m concourse ceiling,
-    # 4.00 m clear under coffer beams: bottom at y_conc + 2.90 m with sleek twin stainless ceiling drop rods!)
+    # Sleek 6.4:1 matte-black BART modular wayfinding blade centered cleanly above the faregate array
     if gates:
         g_cx = sum(g["center"][0] for g in gates) / len(gates)
         g_cz = sum(g["center"][1] for g in gates) / len(gates)
@@ -3412,16 +3444,17 @@ for fl_line in CONCOURSE_INFRA.get("fare_lines", []):
         adl0 = math.hypot(ad0[0], ad0[1])
         ax_p0 = (pd0[0] / pdl0, pd0[1] / pdl0)
         ax_a0 = (ad0[0] / adl0, ad0[1] / adl0)
-        fg_sign_w = 1.64
-        fg_sign_h = fg_sign_w * 0.25  # 0.41 m tall (exact 4:1 landscape)
-        fg_sign_y = max(y_conc + 2.66, min(ceil_conc - CONCOURSE_BEAM_DEPTH - fg_sign_h - 0.10, y_conc + 2.90))
-        fg_sign_obb = OBB(f"faregate_sign({line_id})", g_cx, g_cz, ax_p0, ax_a0, 0.05, fg_sign_w * 0.5 + 0.04, fg_sign_y - 0.03, fg_sign_y + fg_sign_h + 0.03)
+        fg_sign_w = 1.92
+        fg_sign_h = fg_sign_w / 6.40  # 0.30 m tall (exact 6.4:1 matching 2048x320 signs)
+        fg_sign_y = max(y_conc + 2.66, min(ceil_conc - CONCOURSE_BEAM_DEPTH - fg_sign_h - 0.10, y_conc + 2.94))
+        fg_sign_obb = OBB(f"faregate_sign({line_id})", g_cx, g_cz, ax_p0, ax_a0, 0.04, fg_sign_w * 0.5 + 0.03, fg_sign_y - 0.02, fg_sign_y + fg_sign_h + 0.02)
         if CLEARANCE.is_hanging_sign_clear(fg_sign_obb, min_ramp_clear=0.90, min_sign_clear=1.8):
-            # Face unpaid (-ax_p0) with "Trains / Platforms", face paid (+ax_p0) with "Exit to Market St"
+            # Face unpaid (-ax_p0) with "Eastbound / Westbound", face paid (+ax_p0) with "Exit Market St • Drumm St"
             build_hanging_sign(
-                (g_cx, g_cz), ax_p0, ax_a0, 0.038, fg_sign_w, fg_sign_y, ceil_conc,
+                (g_cx, g_cz), ax_p0, ax_a0, 0.028, fg_sign_w, fg_sign_y, ceil_conc,
                 M["sign_exit_market"], M["sign_dir_ew"], is_led=False,
                 floor_y=y_conc, label=f"faregate_sign({line_id})", beam_depth=CONCOURSE_BEAM_DEPTH,
+                height=fg_sign_h, box_style="blade",
             )
 
     # 3) REAL HOLLOW STAFFED STATION AGENT BOOTH (`booth`) — 1:1 human scale, ZERO solid filler inside!
@@ -3550,15 +3583,15 @@ for fl_line in CONCOURSE_INFRA.get("fare_lines", []):
         B.chamfer_box(M["dark_panel"], bc, side_ax, fwd, half_side + 0.045, half_fwd + 0.045, y_conc + 2.36, y_conc + 2.70, bevel=0.016, top_bevel=0.010, bot_bevel=0.010)
         B.chamfer_box(M["steel"], bc, side_ax, fwd, half_side + 0.055, half_fwd + 0.055, y_conc + 2.35, y_conc + 2.38, bevel=0.006)
         B.chamfer_box(M["steel"], bc, side_ax, fwd, half_side + 0.055, half_fwd + 0.055, y_conc + 2.68, y_conc + 2.71, bevel=0.006)
-        fascia_h = 0.28
-        fascia_w = min(half_side * 2.0 - 0.24, fascia_h * 4.0)  # exact 4:1 matching 2048x512 sign_agent_booth.png
-        fascia_h = fascia_w * 0.25
+        fascia_h = 0.25
+        fascia_w = min(half_side * 2.0 - 0.24, fascia_h * (2048.0 / 292.0))  # exact 7.01:1 matching 2048x292 sign_agent_booth.png
+        fascia_h = fascia_w / (2048.0 / 292.0)
         fy0 = y_conc + 2.53 - fascia_h * 0.5
         for sgn_f in (1.0, -1.0):
             nf = (fwd[0] * sgn_f, fwd[1] * sgn_f)
             fc_s = (bc[0] + nf[0] * (half_fwd + 0.048), bc[1] + nf[1] * (half_fwd + 0.048))
-            B.box(M["steel"], fc_s, side_ax, nf, fascia_w * 0.5 + 0.020, 0.007, fy0 - 0.016, fy0 + fascia_h + 0.016)
-            add_uv_panel(M["sign_agent_booth"], fc_s, nf, fy0, fy0 + fascia_h, fascia_w, off=0.011)
+            B.box(M["dark_panel"], fc_s, side_ax, nf, fascia_w * 0.5 + 0.012, 0.007, fy0 - 0.010, fy0 + fascia_h + 0.010)
+            add_uv_panel(M["sign_agent_booth"], fc_s, nf, fy0, fy0 + fascia_h, fascia_w, off=0.010)
         # Warm interior light-matte acoustic ceiling liner + recessed luminaire + dual interior point lights!
         B.quad_down(
             M["housing"],
@@ -3866,8 +3899,8 @@ for lv in L["levels"]:
 # arrival boards: EVERY sign hangs at >= 2.75-2.95 m clear headroom AND stays >= 0.92 m clear of EVERY
 # escalator/stair balustrade envelope! Parallel ramp ends are grouped so each ramp bank gets ONE
 # right-sized 1.68 x 0.42 m Exit sign cleanly past the bank approach (zero oversized duplicate billboards!).
-def find_clear_sign_u(lv_id, u_target, v_pos, width, half_thick, y_bot, fl, ceil_r, o_, u_, v_, search_offsets=(0.0, 3.0, -3.0, 6.0, -6.0, 9.0, -9.0, 12.0, -12.0), min_sign_clear=3.0):
-    h_s = width * 0.25
+def find_clear_sign_u(lv_id, u_target, v_pos, width, half_thick, y_bot, fl, ceil_r, o_, u_, v_, search_offsets=(0.0, 3.0, -3.0, 6.0, -6.0, 9.0, -9.0, 12.0, -12.0), min_sign_clear=3.0, height=None):
+    h_s = height if height is not None else width * 0.25
     hw_s = width * 0.5
     # Snap base target to the nearest open 3.0 m ceiling coffer bay midpoint so twin hanger rods & ceiling
     # canopy flanges bolt dead-center into flat concrete slab (1.325 m clear of both concrete ceiling beams!).
@@ -3901,7 +3934,8 @@ def sign_y_bot(lv, sign_h, pref_bot):
     return max(y_fl + 2.64, min(lv["ceiling_y"] - sign_h - 0.06, y_fl + 2.68))
 
 
-# Group parallel platform ramp feet within 6.5 m into banks -> ONE right-sized Exit sign (1.68 x 0.42 m) per bank
+# Group parallel platform ramp feet within 6.5 m into banks -> ONE authentic 1970s deep pewter-bronze
+# hanging `EXIT ->` lightbox (1.56 x 0.34 m, exact 4.57:1, 0.164 m deep box!) per ramp bank
 exit_banks = {}
 for r in L["ramps"]:
     lvl = levels.get(r["lower"])
@@ -3936,23 +3970,24 @@ for l_id, banks in exit_banks.items():
     fl = rects(lvl["floor"], fr)
     ceil_r = rects(lvl["ceiling"], fr)
     pv = (min(r[2] for r in fl) + max(r[3] for r in fl)) / 2
-    ew = 1.64  # right-sized 1:1 1.64 x 0.41 m (exact 4:1) Exit sign!
-    ey_bot = sign_y_bot(lvl, ew * 0.25, lvl["y"] + 2.92)
+    ew = 1.56
+    eh = ew / (2048.0 / 448.0)  # 0.341 m tall (exact 4.57:1 matching 2048x448 sign_exit_platform.png)
+    ey_bot = sign_y_bot(lvl, eh, lvl["y"] + 2.94)
     for bi, bk in enumerate(banks):
         u_foot = bk["u_sum"] / bk["n"]
         # Hang 4.2 m past the ramp bank foot along the approach walkway (strictly outside ramp/balustrade envelope)
         u_target = u_foot + bk["du_sgn"] * 4.2
-        hit = find_clear_sign_u(l_id, u_target, pv, ew, 0.036, ey_bot, fl, ceil_r, o_, u_, v_, search_offsets=(0.0, bk["du_sgn"] * 3.0, bk["du_sgn"] * 6.0, -bk["du_sgn"] * 3.0, bk["du_sgn"] * 9.0), min_sign_clear=2.0)
+        hit = find_clear_sign_u(l_id, u_target, pv, ew, 0.082, ey_bot, fl, ceil_r, o_, u_, v_, search_offsets=(0.0, bk["du_sgn"] * 3.0, bk["du_sgn"] * 6.0, -bk["du_sgn"] * 3.0, bk["du_sgn"] * 9.0), min_sign_clear=2.0, height=eh)
         if hit:
             uu_e, c_e = hit
             build_hanging_sign(
-                c_e, u_, v_, 0.036, ew, ey_bot, lvl["ceiling_y"],
-                M["sign_exit_market"], M["sign_exit_market"], is_led=False,
+                c_e, u_, v_, 0.082, ew, ey_bot, lvl["ceiling_y"],
+                M["sign_exit_platform"], M["sign_exit_platform"], is_led=False,
                 floor_y=lvl["y"], label=f"exit_sign(lv={l_id} bank={bi} u={uu_e:.1f})",
+                height=eh, box_style="bronze_exit",
             )
 
-# Platform `Embarcadero` wayfinding signs (2.00 x 0.50 m) & `MILLBRAE / ANTIOCH` / Muni `LED` arrival boards (1.68 x 0.42 m)
-# staggered cleanly along unobstructed centerline spans (>= 2.85-2.98 m headroom, >= 0.92 m clear of ALL escalators!)
+# Platform sleek 1:1 `Embarcadero` hanging blades (BART 7:1, Muni 6.4:1) & compact RGB Muni / sleek BART LED boards
 SIGN_PITCH = 22.0
 for lv in L["levels"]:
     if lv["trackbed_y"] is None:
@@ -3967,28 +4002,59 @@ for lv in L["levels"]:
     is_bart = l_id == min(levels)
     name_mat = M["sign_embarcadero_bart"] if is_bart else M["sign_embarcadero_muni"]
     led_mat = M["sign_led_bart"] if is_bart else M["sign_led_muni"]
-    name_w, led_w = 1.84, 1.64
-    name_bot = sign_y_bot(lv, name_w * 0.25, lv["y"] + 2.95)
-    led_bot = sign_y_bot(lv, led_w * 0.25, lv["y"] + 2.88)
+    if is_bart:
+        name_w, name_h = 2.10, 2.10 / (2048.0 / 292.0)  # 2.10 x 0.30 m (exact 7.01:1 BART blade)
+        led_w, led_h = 2.18, 2.18 / 6.40                 # 2.18 x 0.34 m (exact 6.4:1 BART LED strip)
+    else:
+        name_w, name_h = 1.92, 1.92 / 6.40               # 1.92 x 0.30 m (exact 6.4:1 Muni blade)
+        led_w, led_h = 1.34, 1.34 / 3.20                 # 1.34 x 0.42 m (exact 3.2:1 compact Muni full-color RGB LED!)
+    name_bot = sign_y_bot(lv, name_h, lv["y"] + 3.04)
+    led_bot = sign_y_bot(lv, led_h, lv["y"] + 2.94)
     for k in range(int((pu1 - pu0 - 12.0) / SIGN_PITCH)):
         uu = pu0 + 6.0 + SIGN_PITCH * (k + 0.5)
-        hit_n = find_clear_sign_u(l_id, uu, pv, name_w, 0.038, name_bot, fl, ceil_r, o_, u_, v_, min_sign_clear=4.0)
+        hit_n = find_clear_sign_u(l_id, uu, pv, name_w, 0.028, name_bot, fl, ceil_r, o_, u_, v_, min_sign_clear=4.0, height=name_h)
         if hit_n:
             uu_n, c_n = hit_n
             build_hanging_sign(
-                c_n, u_, v_, 0.038, name_w, name_bot, lv["ceiling_y"],
+                c_n, u_, v_, 0.028, name_w, name_bot, lv["ceiling_y"],
                 name_mat, name_mat, is_led=False,
                 floor_y=lv["y"], label=f"station_sign(lv={l_id} u={uu_n:.1f})",
+                height=name_h, box_style="blade",
             )
         u_led = uu + SIGN_PITCH * 0.5
         if u_led < pu1 - 6.0:
-            hit_l = find_clear_sign_u(l_id, u_led, pv, led_w, 0.042, led_bot, fl, ceil_r, o_, u_, v_, min_sign_clear=4.0)
+            hit_l = find_clear_sign_u(l_id, u_led, pv, led_w, 0.044, led_bot, fl, ceil_r, o_, u_, v_, min_sign_clear=4.0, height=led_h)
             if hit_l:
                 uu_l, c_l = hit_l
                 build_hanging_sign(
-                    c_l, u_, v_, 0.042, led_w, led_bot, lv["ceiling_y"],
+                    c_l, u_, v_, 0.044, led_w, led_bot, lv["ceiling_y"],
                     led_mat, led_mat, is_led=True,
                     floor_y=lv["y"], label=f"led_sign(lv={l_id} u={uu_l:.1f})",
+                    height=led_h, box_style="led",
+                )
+
+# Concourse (-1) razor-slim 6-inch hanging `<- [icons] Elevator to Trains` blades along the atrium balconies
+# (exact 1:1 match to the upper-right hanging blade in real Embarcadero Station photos!)
+lv_conc = levels.get(-1)
+if lv_conc is not None:
+    fr_c = lv_conc["frame"]
+    o_c, u_c, v_c = fr_c["origin"], fr_c["u"], fr_c["v"]
+    fl_c = rects(lv_conc["floor"], fr_c)
+    ceil_c = rects(lv_conc["ceiling"], fr_c)
+    ceil_y_c = min(lv_conc["ceiling_y"], lv_conc["y"] + DROPPED_CONCOURSE)
+    el_w = 1.60
+    el_h = el_w / 8.0  # 0.20 m razor-slim 6-inch BART blade (exact 8:1 matching 2048x256 sign_elev_to_trains.png)
+    el_y = max(lv_conc["y"] + 2.86, min(ceil_y_c - CONCOURSE_BEAM_DEPTH - el_h - 0.14, lv_conc["y"] + 3.22))
+    for u_tgt in (-14.0, 14.0):
+        for v_tgt in (-8.6, 8.6):
+            hit_el = find_clear_sign_u(-1, u_tgt, v_tgt, el_w, 0.024, el_y, fl_c, ceil_c, o_c, u_c, v_c, search_offsets=(0.0, 3.0, -3.0, 6.0, -6.0), min_sign_clear=2.2, height=el_h)
+            if hit_el:
+                uu_el, c_el = hit_el
+                build_hanging_sign(
+                    c_el, u_c, v_c, 0.024, el_w, el_y, ceil_y_c,
+                    M["sign_elev_to_trains"], M["sign_elev_to_trains"], is_led=False,
+                    floor_y=lv_conc["y"], label=f"elev_to_trains(u={uu_el:.1f} v={v_tgt:.1f})",
+                    beam_depth=CONCOURSE_BEAM_DEPTH, height=el_h, box_style="blade",
                 )
 
 # Ceiling security camera domes & PA speakers (deferred until after all signs so every fixture stays >= 3.0 m clear)
@@ -4407,7 +4473,8 @@ def export_station(path):
         "ticket_header", "screen", "ui_cyan", "ui_card", "ui_amber", "decal", "paper", "booth_light",
         "tube0", "tube1", "tube2", "tube3",
         "poster0", "poster1", "poster2", "poster3", "poster4", "poster5", "poster6", "poster7",
-        "sign_embarcadero_bart", "sign_embarcadero_muni", "sign_dir_ew", "sign_exit_market",
+        "sign_embarcadero_bart", "sign_embarcadero_muni", "sign_muni_dir", "sign_dir_ew",
+        "sign_exit_platform", "sign_exit_market", "sign_elev_to_trains", "sign_letter_e",
         "sign_led_bart", "sign_led_muni", "sign_emergency",
         "sign_tvm_ui", "sign_agent_booth", "sign_booth_monitor",
     }

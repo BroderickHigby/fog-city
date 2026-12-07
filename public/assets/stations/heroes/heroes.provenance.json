@@ -990,24 +990,24 @@
       "url": "/assets/stations/heroes/street_elevator_pavilion_hero.glb",
       "slot": "market_street_elevator_pavilion",
       "pivotAnchor": "street_doorway_center_outward_plus_z",
-      "sha256": "a12c655342c97edd41208271b19dbf867021d6b12668bef3a7b1b95a56b2d37a",
-      "bytes": 993104,
-      "triangles": 7380,
+      "sha256": "df2a51f79aa7f1bf6096c8b5b3c7013b705db836cb9df5be03f253e51b8a7d2a",
+      "bytes": 935340,
+      "triangles": 7268,
       "dimensionsM": [
-        3.08,
-        9.118,
-        3.3925
+        2.8,
+        8.828,
+        2.3395
       ],
       "boundsM": {
         "min": [
-          -1.54,
+          -1.4,
           -5.85,
-          -2.4125
+          -2.2045
         ],
         "max": [
-          1.54,
-          3.268,
-          0.98
+          1.4,
+          2.978,
+          0.135
         ]
       },
       "atlasPx": 1024,
@@ -1031,7 +1031,7 @@
             1024,
             1024
           ],
-          "bytes": 33795
+          "bytes": 36203
         },
         {
           "mime": "image/jpeg",
@@ -1040,7 +1040,7 @@
             1024,
             1024
           ],
-          "bytes": 221630
+          "bytes": 214725
         },
         {
           "mime": "image/jpeg",
@@ -1049,7 +1049,7 @@
             1024,
             1024
           ],
-          "bytes": 223281
+          "bytes": 212217
         },
         {
           "mime": "image/jpeg",
@@ -1058,7 +1058,7 @@
             1024,
             1024
           ],
-          "bytes": 80922
+          "bytes": 44374
         }
       ],
       "source": {

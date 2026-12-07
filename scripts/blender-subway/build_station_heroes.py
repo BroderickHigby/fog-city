@@ -1620,167 +1620,151 @@ def build_faregate_beacon(m):
 # ============================================================================ 10. MARKET STREET GLASS ELEVATOR PAVILION HERO
 
 def build_street_elevator_pavilion(m):
-    """1:1 San Francisco Market Street Glass Elevator Headhouse Pavilion (2.88 W x 3.36 D canopy,
-    2.60 x 2.10 m clear hoistway, y = -5.85 .. +3.26 m).
+    """1:1 San Francisco Market Street BART Street-Level Glass & Stainless Elevator Enclosure
+    (rebuilt 2009-2010 Market St Elevator Enclosure Replacement design: compact flat-roofed
+    brushed-stainless & clear laminated-glass vertical tower, 2.76 W x 2.26 D x 2.98 m H,
+    2.60 x 2.10 m clear hoistway, y = -5.85 .. +2.98 m — ZERO overhanging billboard canopy!).
     Pivot: (0, 0, 0) at Market Street sidewalk surface centered on doorway threshold;
-    +Z faces outward onto Market Street brick sidewalk promenade; -Z extends into shaft to -2.10 m."""
+    +Z faces outward onto Market Street sidewalk; -Z extends into shaft to -2.10 m."""
     hx = 1.300     # inner shaft half-width (`2.60 m` exact match to `subway_deck.rs`)
     z_front = 0.00
     z_back = -2.10 # inner shaft depth (`2.10 m` exact match to `subway_deck.rs`)
-    y_bot_shaft = -5.85  # structural bronze columns & T-rails descend down to Concourse -1!
-    y_plinth = 0.42
-    y_canopy0 = 2.86
-    y_canopy1 = 3.24
+    y_bot_shaft = -5.85  # structural corner columns & T-rails descend down to Concourse -1!
+    y_kick = 0.18        # sleek low-profile brushed-stainless & dark sidewalk base kickplate (no bulky granite fortress!)
+    y_roof0 = 2.66
+    y_roof1 = 2.96
     door_hw = CAR_DOOR_W * 0.5  # 0.55 m (`1.10 m` clear doorway exact match!)
 
-    # 1) Beveled Sierra-Gray 4K CC0 Dressed Granite Curb Plinth (`y = -0.45..+0.42 m`, never floats on grade!)
-    pw = 0.14  # 14 cm granite curb wall thickness
-    # Left granite wall
-    chamfer_box(m, (-hx - pw, -0.45, z_back - pw), (-hx + 0.02, y_plinth, z_front + 0.08), 'granite_plinth', bevel=0.016)
-    # Right granite wall
-    chamfer_box(m, (hx - 0.02, -0.45, z_back - pw), (hx + pw, y_plinth, z_front + 0.08), 'granite_plinth', bevel=0.016)
-    # Rear granite wall
-    chamfer_box(m, (-hx - pw, -0.45, z_back - pw), (hx + pw, y_plinth, z_back + 0.02), 'granite_plinth', bevel=0.016)
-    # Front flanking granite wing piers on either side of the 1.10 m elevator doorway
+    # 1) Sleek Low-Profile Brushed-Stainless Sidewalk Curb Base & Grooved Aluminum Sill (`y = -0.45..+0.18 m`)
+    kw = 0.09  # slim 9 cm perimeter curb frame (embeds 45 cm into sidewalk slab so it never floats on grade)
+    chamfer_box(m, (-hx - kw, -0.45, z_back - kw), (-hx + 0.02, y_kick, z_front + 0.05), 'stainless_satin', bevel=0.008)
+    chamfer_box(m, (hx - 0.02, -0.45, z_back - kw), (hx + kw, y_kick, z_front + 0.05), 'stainless_satin', bevel=0.008)
+    chamfer_box(m, (-hx - kw, -0.45, z_back - kw), (hx + kw, y_kick, z_back + 0.02), 'stainless_satin', bevel=0.008)
     for sgn in (-1.0, 1.0):
-        x0 = min(sgn * (door_hw + 0.14), sgn * (hx + pw))
-        x1 = max(sgn * (door_hw + 0.14), sgn * (hx + pw))
-        chamfer_box(m, (x0, -0.45, z_front - 0.10), (x1, y_plinth, z_front + 0.08), 'granite_plinth', bevel=0.016)
+        x0 = min(sgn * (door_hw + 0.14), sgn * (hx + kw))
+        x1 = max(sgn * (door_hw + 0.14), sgn * (hx + kw))
+        chamfer_box(m, (x0, -0.45, z_front - 0.09), (x1, y_kick, z_front + 0.05), 'stainless_satin', bevel=0.008)
+    # Dark anodized bottom rubber weather-gasket reveal along sidewalk line
+    for sx in (-1.0, 1.0):
+        chamfer_box(m, (sx * (hx + kw * 0.5) - 0.048, -0.02, z_back - kw), (sx * (hx + kw * 0.5) + 0.048, 0.035, z_front + 0.052), 'anodized_dark', bevel=0.003)
+    chamfer_box(m, (-hx - kw, -0.02, z_back - kw - 0.004), (hx + kw, 0.035, z_back + 0.02), 'anodized_dark', bevel=0.003)
     # Flush extruded grooved aluminum sidewalk threshold sill (`y = -0.02..+0.014 m`)
-    chamfer_box(m, (-door_hw - 0.14, -0.024, -0.090), (door_hw + 0.14, 0.014, 0.145), 'aluminum_sill', bevel=0.004)
+    chamfer_box(m, (-door_hw - 0.14, -0.024, -0.090), (door_hw + 0.14, 0.014, 0.135), 'aluminum_sill', bevel=0.004)
     box(m, (-door_hw - 0.04, 0.002, -0.032), (door_hw + 0.04, 0.015, -0.010), 'cavity_dark')
 
-    # 2) Four Architectural Dark-Bronze Steel Corner Columns + Overhead Structural Frame (continuing underground!)
-    col_r = 0.070
+    # 2) Four Architectural Brushed-Stainless Corner Columns + Horizontal Mullions (continuing underground!)
+    col_r = 0.062
     for sx in (-1.0, 1.0):
-        for sz_c in (z_front - 0.04, z_back + 0.04):
+        for sz_c in (z_front - 0.03, z_back + 0.03):
             cx = sx * (hx + 0.01)
             chamfer_box(m, (cx - col_r, y_bot_shaft, sz_c - col_r),
-                        (cx + col_r, y_canopy0 + 0.04, sz_c + col_r), 'bronze_steel', bevel=0.008)
-            # Baseplate collar where column emerges from granite plinth at y = 0.42 m
-            chamfer_box(m, (cx - col_r - 0.022, y_plinth - 0.01, sz_c - col_r - 0.022),
-                        (cx + col_r + 0.022, y_plinth + 0.036, sz_c + col_r + 0.022), 'stainless_satin', bevel=0.004)
-    # Horizontal mid-transom (`y = 1.65 m`) & top header beams (`y = 2.84 m`) wrapping all 4 faces
-    for ty, th in ((1.65, 0.042), (2.82, 0.068)):
-        # Left & Right longitudinal bronze transoms
+                        (cx + col_r, y_roof0 + 0.04, sz_c + col_r), 'stainless_brushed', bevel=0.007)
+            # Clean bolted stainless base collar at kickplate top
+            chamfer_box(m, (cx - col_r - 0.014, y_kick - 0.01, sz_c - col_r - 0.014),
+                        (cx + col_r + 0.014, y_kick + 0.028, sz_c + col_r + 0.014), 'anodized_dark', bevel=0.003)
+    # Slim stainless horizontal mid-transom (`y = 1.48 m`) & top transom (`y = 2.64 m`) wrapping sides & rear
+    for ty, th in ((1.48, 0.036), (2.64, 0.056)):
         for sx in (-1.0, 1.0):
             cx = sx * (hx + 0.01)
-            chamfer_box(m, (cx - 0.038, ty - th * 0.5, z_back),
-                        (cx + 0.038, ty + th * 0.5, z_front), 'bronze_steel', bevel=0.005)
-        # Rear bronze transom
-        chamfer_box(m, (-hx - 0.04, ty - th * 0.5, z_back - 0.038),
-                    (hx + 0.04, ty + th * 0.5, z_back + 0.038), 'bronze_steel', bevel=0.005)
-    # Front top header beam
-    chamfer_box(m, (-hx - 0.04, 2.82 - 0.034, z_front - 0.075),
-                (hx + 0.04, 2.82 + 0.034, z_front + 0.015), 'bronze_steel', bevel=0.005)
-    # Underground concourse collar ring at y = -0.05 m (clean transition through sidewalk cut!)
+            chamfer_box(m, (cx - 0.032, ty - th * 0.5, z_back),
+                        (cx + 0.032, ty + th * 0.5, z_front), 'stainless_brushed', bevel=0.004)
+        chamfer_box(m, (-hx - 0.035, ty - th * 0.5, z_back - 0.032),
+                    (hx + 0.035, ty + th * 0.5, z_back + 0.032), 'stainless_brushed', bevel=0.004)
+    # Underground sidewalk collar seal (`y = -0.22..+0.01 m`)
     for sx in (-1.0, 1.0):
         chamfer_box(m, (sx * (hx - 0.02) - 0.04, -0.22, z_back),
                     (sx * (hx - 0.02) + 0.04, 0.01, z_front), 'gunmetal_steel', bevel=0.004)
     chamfer_box(m, (-hx, -0.22, z_back - 0.04), (hx, 0.01, z_back + 0.04), 'gunmetal_steel', bevel=0.004)
 
-    # 3) Brushed Stainless Street-Level Doorway Portal Frame + Amber Transom Readout + Outdoor Call Plate
+    # 3) Brushed Stainless Street-Level Doorway Portal + Compact Transom Indicator + Flush Jamb Call Plate
     for sgn in (-1.0, 1.0):
         jx0 = min(sgn * door_hw, sgn * (door_hw + 0.165))
         jx1 = max(sgn * door_hw, sgn * (door_hw + 0.165))
-        chamfer_box(m, (jx0, 0.010, -0.105), (jx1, CAR_DOOR_H + 0.01, 0.045), 'stainless_brushed', bevel=0.006)
-    # Stainless overhead doorway transom header (`y = 2.13..2.54 m`)
-    chamfer_box(m, (-door_hw - 0.165, CAR_DOOR_H, -0.105), (door_hw + 0.165, 2.540, 0.045), 'stainless_brushed', bevel=0.006)
+        chamfer_box(m, (jx0, 0.010, -0.105), (jx1, CAR_DOOR_H + 0.01, 0.042), 'stainless_brushed', bevel=0.005)
+    # Stainless overhead doorway lintel (`y = 2.13..2.50 m`)
+    chamfer_box(m, (-door_hw - 0.165, CAR_DOOR_H, -0.105), (door_hw + 0.165, 2.500, 0.042), 'stainless_brushed', bevel=0.005)
     # Recessed smoked-glass transom amber dot-matrix floor indicator (`C ↓`)
-    atlas_box_front(m, -0.22, 2.21, 0.036, 0.22, 2.45, 0.056, '+z', 'street_pavilion_emit',
-                    (0.52, 0.04, 0.98, 0.60), body_paint='anodized_dark', bevel=0.004)
-    # Integrated right-jamb outdoor Market Street call-button station (`0.25 x 0.30 m`, exact aspect match!)
-    chamfer_box(m, (0.74, 0.94, -0.06), (1.03, 1.28, 0.036), 'stainless_brushed', bevel=0.005)
-    atlas_box_front(m, 0.762, 0.962, 0.032, 1.008, 1.258, 0.050, '+z', 'street_pavilion_emit',
-                    (0.02, 0.04, 0.48, 0.60), body_paint='anodized_dark', bevel=0.003)
-    # Tactile 3D chrome call button + warm halo ring dead-centered on the golden circular bezel (`48%` up from bottom!)
-    btn_x, btn_y = 0.885, 0.962 + 0.48 * (1.258 - 0.962)
-    lathe(m, [(0.026, 0.0), (0.026, 0.008), (0.022, 0.011)], 16, accent='led_button_halo', at=(btn_x, btn_y, 0.048), axis=(0, 0, 1))
-    lathe(m, [(0.018, 0.0), (0.018, 0.014), (0.014, 0.017)], 16, 'chrome_machined', at=(btn_x, btn_y, 0.048), axis=(0, 0, 1))
+    atlas_box_front(m, -0.20, 2.20, 0.034, 0.20, 2.42, 0.050, '+z', 'street_pavilion_emit',
+                    (0.52, 0.04, 0.98, 0.60), body_paint='anodized_dark', bevel=0.003)
+    # Flush stainless right-jamb outdoor ADA call-button station (`0.18 x 0.25 m`, sleek low-profile!)
+    chamfer_box(m, (0.74, 0.96, -0.05), (0.96, 1.24, 0.036), 'stainless_brushed', bevel=0.004)
+    atlas_box_front(m, 0.758, 0.978, 0.032, 0.942, 1.222, 0.046, '+z', 'street_pavilion_emit',
+                    (0.02, 0.04, 0.48, 0.60), body_paint='anodized_dark', bevel=0.002)
+    btn_x, btn_y = 0.850, 0.978 + 0.48 * (1.222 - 0.978)
+    lathe(m, [(0.022, 0.0), (0.022, 0.007), (0.019, 0.010)], 16, accent='led_button_halo', at=(btn_x, btn_y, 0.044), axis=(0, 0, 1))
+    lathe(m, [(0.015, 0.0), (0.015, 0.012), (0.012, 0.015)], 16, 'chrome_machined', at=(btn_x, btn_y, 0.044), axis=(0, 0, 1))
 
-    # 4) Frameless Clear Tempered Glass Walls + X-Shaped 4-Point Stainless Glass Spider Clamps!
-    gt = 0.008  # 16 mm laminated architectural safety glass
-    # Left & Right full-height glass bays (`y = 0.42..2.82 m`)
+    # 4) Clear Laminated Architectural Glass Enclosure Walls + Stainless Spider Clamps
+    gt = 0.008
     for sx in (-1.0, 1.0):
         gx = sx * hx
-        box(m, (gx - gt, y_plinth + 0.01, z_back + 0.07), (gx + gt, 2.80, z_front - 0.07), accent='clear_glass')
-    # Rear full-height glass bay
-    box(m, (-hx + 0.07, y_plinth + 0.01, z_back - gt), (hx - 0.07, 2.80, z_back + gt), accent='clear_glass')
-    # Front glass sidelights left & right of doorway (`x = ±0.72..±1.24 m`) + upper glass clerestory (`y = 2.54..2.80 m`)
+        box(m, (gx - gt, y_kick + 0.01, z_back + 0.06), (gx + gt, y_roof0, z_front - 0.06), accent='clear_glass')
+    box(m, (-hx + 0.06, y_kick + 0.01, z_back - gt), (hx - 0.06, y_roof0, z_back + gt), accent='clear_glass')
+    # Front glass sidelights left & right of stainless doorway + upper clerestory glass
     for sx in (-1.0, 1.0):
-        x0 = min(sx * (door_hw + 0.17), sx * (hx - 0.06))
-        x1 = max(sx * (door_hw + 0.17), sx * (hx - 0.06))
-        box(m, (x0, y_plinth + 0.01, -0.048), (x1, 2.80, -0.032), accent='clear_glass')
-    box(m, (-door_hw - 0.16, 2.545, -0.048), (door_hw + 0.16, 2.80, -0.032), accent='clear_glass')
+        x0 = min(sx * (door_hw + 0.17), sx * (hx - 0.05))
+        x1 = max(sx * (door_hw + 0.17), sx * (hx - 0.05))
+        box(m, (x0, y_kick + 0.01, -0.046), (x1, y_roof0, -0.030), accent='clear_glass')
+    box(m, (-door_hw - 0.16, 2.505, -0.046), (door_hw + 0.16, y_roof0, -0.030), accent='clear_glass')
 
-    # Machined stainless X-shaped 4-point architectural glass spider clamps at mid-transom (`y = 1.65 m`)
     def pav_spider(center, outward):
         ox, oy, oz = outward
-        lathe(m, [(0.038, -0.014), (0.038, 0.014), (0.030, 0.020)], 14, 'stainless_brushed', at=center, axis=outward)
+        lathe(m, [(0.032, -0.012), (0.032, 0.012), (0.026, 0.016)], 14, 'stainless_brushed', at=center, axis=outward)
         u_ax = Vector((0, 0, 1)) if abs(ox) > 0.5 else Vector((1, 0, 0))
         v_ax = Vector((0, 1, 0))
         n_ax = Vector(outward)
         for su in (-1.0, 1.0):
             for sv in (-1.0, 1.0):
-                tip = Vector(center) + u_ax * (su * 0.115) + v_ax * (sv * 0.108) + n_ax * 0.010
-                tube(m, Vector(center) + n_ax * 0.004, tip, 0.013, sides=8, paint='stainless_brushed')
-                lathe(m, [(0.022, -0.012), (0.022, 0.012)], 12, 'chrome_machined', at=tip, axis=outward)
-                screw(m, tip + n_ax * 0.012, outward, r=0.007, h=0.003)
+                tip = Vector(center) + u_ax * (su * 0.095) + v_ax * (sv * 0.092) + n_ax * 0.009
+                tube(m, Vector(center) + n_ax * 0.004, tip, 0.011, sides=8, paint='stainless_brushed')
+                lathe(m, [(0.018, -0.010), (0.018, 0.010)], 12, 'chrome_machined', at=tip, axis=outward)
+                screw(m, tip + n_ax * 0.010, outward, r=0.006, h=0.0025)
 
     for sx in (-1.0, 1.0):
         for sz in (-0.58, -1.52):
-            pav_spider((sx * (hx + 0.014), 1.65, sz), (sx, 0, 0))
+            pav_spider((sx * (hx + 0.012), 1.48, sz), (sx, 0, 0))
     for sx in (-0.64, 0.64):
-        pav_spider((sx, 1.65, z_back - 0.014), (0, 0, -1))
+        pav_spider((sx, 1.48, z_back - 0.012), (0, 0, -1))
 
-    # 5) Cantilevered Brushed-Stainless & Laminated Glass Weather Canopy + Backlit Market St Fascia Sign!
-    # Main cantilevered structural stainless roof apron (`x = -1.52..+1.52 m, z = -2.36..+0.96 m, y = 2.86..3.24 m`)
-    # Outer brushed-stainless perimeter fascia ring (hollow skylight center so daylight pours into the glass shaft!)
-    chamfer_box(m, (-1.52, y_canopy0,  0.66), (1.52, y_canopy1,  0.96), 'stainless_brushed', bevel=0.012)  # front fascia
-    chamfer_box(m, (-1.52, y_canopy0, -2.38), (1.52, y_canopy1, -2.14), 'stainless_brushed', bevel=0.012)  # rear fascia
-    chamfer_box(m, (-1.52, y_canopy0, -2.38), (-1.28, y_canopy1, 0.96), 'stainless_brushed', bevel=0.012)  # left beam
-    chamfer_box(m, ( 1.28, y_canopy0, -2.38), ( 1.52, y_canopy1, 0.96), 'stainless_brushed', bevel=0.012)  # right beam
-    # Sloped dark-bronze rain drip cap running around full canopy perimeter
-    chamfer_box(m, (-1.54, y_canopy1 - 0.02, -2.40), (1.54, y_canopy1 + 0.028, 0.98), 'bronze_steel', bevel=0.008)
-    # Cross structural stainless roof purlins + clear laminated skylight roof glass!
-    for pz in (-1.40, -0.68, 0.04):
-        chamfer_box(m, (-1.30, y_canopy0 + 0.04, pz - 0.042), (1.30, y_canopy1 - 0.08, pz + 0.042), 'bronze_steel', bevel=0.005)
-    box(m, (-1.30, y_canopy1 - 0.06, -2.18), (1.30, y_canopy1 - 0.035, 0.70), accent='clear_glass')
-    # Solid brushed-stainless soffit over the front cantilevered entrance porch (`z = 0.02..0.92 m`)
-    chamfer_box(m, (-1.30, y_canopy0 + 0.01, 0.02), (1.30, y_canopy0 + 0.065, 0.72), 'stainless_satin', bevel=0.004)
-    # Twin diagonal stainless tension tie-rods supporting the front cantilever from corner columns
-    for sx in (-1.0, 1.0):
-        tube(m, (sx * (hx + 0.01), 2.38, -0.02), (sx * (hx + 0.01), y_canopy0 + 0.04, 0.80), 0.016, sides=10, paint='chrome_machined')
-    # 2 Warm Recessed Baffled LED Canopy Downlights over the Market Street entrance threshold!
-    for lx in (-0.52, 0.52):
-        lathe(m, [(0.072, -0.006), (0.072, 0.010), (0.056, 0.014)], 18, 'anodized_dark',
-              at=(lx, y_canopy0 + 0.008, 0.44), axis=(0, -1, 0))
-        lathe(m, [(0.052, 0.0), (0.052, 0.006), (0.0, 0.006)], 18, accent='led_warm_downlight',
-              at=(lx, y_canopy0 + 0.002, 0.44), axis=(0, -1, 0))
+    # 5) Authentic Compact Flat Brushed-Stainless Roof Cap (`y = 2.66..2.96 m`, ZERO cantilevered billboard!)
+    # Slim flush perimeter stainless cornice (`x = -1.39..+1.39 m, z = -2.19..+0.09 m`)
+    chamfer_box(m, (-1.39, y_roof0, -0.10), (1.39, y_roof1,  0.09), 'stainless_brushed', bevel=0.008)  # front fascia
+    chamfer_box(m, (-1.39, y_roof0, -2.19), (1.39, y_roof1, -2.00), 'stainless_brushed', bevel=0.008)  # rear fascia
+    chamfer_box(m, (-1.39, y_roof0, -2.19), (-1.20, y_roof1, 0.09), 'stainless_brushed', bevel=0.008)  # left beam
+    chamfer_box(m, ( 1.20, y_roof0, -2.19), ( 1.39, y_roof1, 0.09), 'stainless_brushed', bevel=0.008)  # right beam
+    # Clean dark-anodized top coping drip edge around flat roof perimeter
+    chamfer_box(m, (-1.40, y_roof1 - 0.016, -2.20), (1.40, y_roof1 + 0.018, 0.10), 'anodized_dark', bevel=0.005)
+    # Recessed laminated skylight glass inset + 2 slim stainless cross-purlins
+    for pz in (-1.42, -0.68):
+        chamfer_box(m, (-1.22, y_roof0 + 0.04, pz - 0.032), (1.22, y_roof1 - 0.06, pz + 0.032), 'stainless_satin', bevel=0.004)
+    box(m, (-1.22, y_roof1 - 0.048, -2.02), (1.22, y_roof1 - 0.026, -0.08), accent='clear_glass')
+    # 2 Subtle recessed LED entrance downlights in underside of front lintel overhang
+    for lx in (-0.42, 0.42):
+        lathe(m, [(0.050, -0.004), (0.050, 0.008), (0.038, 0.011)], 16, 'anodized_dark',
+              at=(lx, y_roof0 + 0.006, 0.02), axis=(0, -1, 0))
+        lathe(m, [(0.034, 0.0), (0.034, 0.005), (0.0, 0.005)], 16, accent='led_warm_downlight',
+              at=(lx, y_roof0 + 0.001, 0.02), axis=(0, -1, 0))
 
-    # Double-Sided Backlit Iconic Market Street Fascia Sign (`EMBARCADERO STATION • ELEVATOR TO TRAINS`)
-    # Aspect ratio `2.10 m x 0.34 m` closely matches the `3.2:1` header UV band with crisp upright transit typography!
-    atlas_box_front(m, -1.08, y_canopy0 + 0.025, 0.945, 1.08, y_canopy1 - 0.025, 0.978, '+z',
-                    'street_pavilion_emit', (0.02, 0.68, 0.98, 0.98), body_paint='anodized_dark', bevel=0.005)
-    atlas_box_front(m, -1.08, y_canopy0 + 0.025, -2.412, 1.08, y_canopy1 - 0.025, -2.378, '-z',
-                    'street_pavilion_emit', (0.02, 0.68, 0.98, 0.98), body_paint='anodized_dark', bevel=0.005)
+    # Flush Double-Sided BART Modular Matte-Black Street Transom Sign (`[wheelchair][elev] Elevator   Embarcadero • Concourse`)
+    # Exact 1.80 m x 0.26 m (6.92:1) matching the 6.86:1 header UV band (`u: 0.02..0.98, v: 0.84..0.98`) with zero stretching!
+    atlas_box_front(m, -0.90, y_roof0 + 0.020, 0.082, 0.90, y_roof1 - 0.020, 0.104, '+z',
+                    'street_pavilion_emit', (0.02, 0.84, 0.98, 0.98), body_paint='anodized_dark', bevel=0.003)
+    atlas_box_front(m, -0.90, y_roof0 + 0.020, -2.204, 0.90, y_roof1 - 0.020, -2.182, '-z',
+                    'street_pavilion_emit', (0.02, 0.84, 0.98, 0.98), body_paint='anodized_dark', bevel=0.003)
 
-    # 6) Full-Height Structural Steel T-Section Guide Rails & Braided Hoist Ropes (`y = -5.85..+2.76 m`)
+    # 6) Full-Height Structural Steel T-Section Guide Rails & Braided Hoist Ropes (`y = -5.85..+2.64 m`)
     # Centered at `z_car = -0.80 m` (`CAR_DEPTH_M * 0.5`), exact millimeter alignment with `elevator_cab_hero`'s roller guide shoes!
     z_car = -0.80
     for sgn in (-1.0, 1.0):
         rx = sgn * 1.135
-        # T-rail backing flange & blade
-        chamfer_box(m, (rx - 0.012, y_bot_shaft, z_car - 0.064), (rx + 0.012, 2.76, z_car + 0.064), 'cast_iron', bevel=0.002)
+        chamfer_box(m, (rx - 0.012, y_bot_shaft, z_car - 0.064), (rx + 0.012, 2.64, z_car + 0.064), 'cast_iron', bevel=0.002)
         chamfer_box(m, (min(rx, rx - sgn * 0.058), y_bot_shaft, z_car - 0.010),
-                    (max(rx, rx - sgn * 0.058), 2.76, z_car + 0.010), 'chrome_machined', bevel=0.0015)
-        # Wall mounting brackets tying rail to bronze shaft frame
-        for by in (-4.80, -2.60, -0.50, 1.65):
+                    (max(rx, rx - sgn * 0.058), 2.64, z_car + 0.010), 'chrome_machined', bevel=0.0015)
+        for by in (-4.80, -2.60, -0.50, 1.48):
             chamfer_box(m, (min(rx, sgn * hx), by - 0.036, z_car - 0.058),
                         (max(rx, sgn * hx), by + 0.036, z_car + 0.058), 'gunmetal_steel', bevel=0.003)
-    # 3 Braided steel hoist wire ropes running down the right rail side (`x = +1.05 m`)
     for rz in (z_car - 0.16, z_car - 0.10, z_car - 0.04):
-        tube(m, (1.05, y_bot_shaft, rz), (1.05, 2.78, rz), 0.0075, sides=8, paint='wire_rope')
+        tube(m, (1.05, y_bot_shaft, rz), (1.05, 2.66, rz), 0.0075, sides=8, paint='wire_rope')
 
 
 # ============================================================================ Blender Cycles Bake & PBR Synthesis

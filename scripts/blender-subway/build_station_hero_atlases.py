@@ -802,48 +802,91 @@ def build_faregate_and_pavilion_atlases(out_dir: str):
 
     fg.resize((OUT_RES, OUT_RES), Image.Resampling.LANCZOS).save(os.path.join(out_dir, "faregate_emit_albedo.png"))
 
-    # ---- B: Market Street Glass Elevator Headhouse Pavilion Fascia (`street_pavilion_emit_albedo.png`)
-    sp = Image.new("RGB", (W, H), (14, 18, 24))
+    # ---- B: 1:1 BART Market Street Flat-Roof Street Elevator Enclosure Signage (`street_pavilion_emit_albedo.png`)
+    # Pure dead-black opaque acrylic mask (RGB 4,5,6 -> emits 0.0 under F_UV0_MAPS emissive modulation!)
+    # so ONLY the crisp white letters, icon tiles, and amber LED readout illuminate.
+    sp = Image.new("RGB", (W, H), (4, 5, 6))
     ds = ImageDraw.Draw(sp)
 
-    # 1) Iconic Market Street Canopy Header Sign (`u: 0.02..0.98, v: 0.68..0.98` -> wide ~3.2:1 fascia aspect!)
-    hb = uv_box(0.02, 0.68, 0.98, 0.98)
-    draw_rrect(ds, hb, radius=20, fill=(14, 20, 28), outline=(146, 158, 170), width=10)
-    # Left square BART/Muni Elevator emblem
-    ecx, ecy = hb[0] + 150, (hb[1] + hb[3]) * 0.5 - 18
-    draw_rrect(ds, (ecx - 96, ecy - 96, ecx + 96, ecy + 96), radius=20, fill=(14, 92, 178), outline=(234, 244, 255), width=10)
-    ds.polygon([(ecx - 34, ecy - 56), (ecx - 64, ecy - 10), (ecx - 4, ecy - 10)], fill=(246, 250, 255))
-    ds.rectangle((ecx - 43, ecy - 12, ecx - 25, ecy + 52), fill=(246, 250, 255))
-    ds.polygon([(ecx + 34, ecy + 56), (ecx + 4, ecy + 10), (ecx + 64, ecy + 10)], fill=(246, 250, 255))
-    ds.rectangle((ecx + 25, ecy - 52, ecx + 43, ecy + 12), fill=(246, 250, 255))
-    # Main illuminated architectural typography (proportioned cleanly for 5.2:1 horizontal canopy fascia!)
-    ds.text((hb[0] + 290, hb[1] + 54), "EMBARCADERO STATION", font=load_font(62, bold=True), fill=(112, 198, 248))
-    ds.text((hb[0] + 286, hb[1] + 138), "ELEVATOR TO TRAINS", font=load_font(132, bold=True), fill=(248, 252, 255))
-    ds.text((hb[0] + 290, hb[1] + 318), "CONCOURSE  •  MUNI METRO  •  BART", font=load_font(56, bold=True), fill=(204, 224, 244))
-    # Bottom SF transit stripe (cyan / white / amber)
-    sy = hb[3] - 72
-    ds.rectangle((hb[0] + 10, sy, hb[2] - 10, sy + 22), fill=(26, 172, 238))
-    ds.rectangle((hb[0] + 10, sy + 22, hb[2] - 10, sy + 36), fill=(242, 248, 255))
-    ds.rectangle((hb[0] + 10, sy + 36, hb[2] - 10, sy + 62), fill=(244, 146, 36))
+    # 1) Authentic BART 6-inch modular matte-black street transom strip (`u: 0.02..0.98, v: 0.84..0.98` -> exact 6.86:1
+    #    matching 1.80 m x 0.26 m flush roof fascia — ZERO stretching, ZERO racing stripes, ZERO 'ELEVATOR TO TRAINS'!)
+    hb = uv_box(0.02, 0.84, 0.98, 0.98)
+    ds.rectangle(hb, fill=(5, 5, 6))
+    hh = hb[3] - hb[1]
+    hcy = (hb[1] + hb[3]) * 0.5
+    tile_s = int(round(hh * 0.62))
+    rad_t = max(6, int(round(tile_s * 0.14)))
 
-    # 2) Street-Level Outdoor Jamb Call Plate (`u: 0.02..0.48, v: 0.04..0.60`)
+    # Tile 1: Federal Blue (#0068B4) ISA Wheelchair square
+    wx0 = hb[0] + int(round(hh * 0.22))
+    wcx, wcy = wx0 + tile_s * 0.5, hcy
+    draw_rrect(ds, (wcx - tile_s * 0.5, wcy - tile_s * 0.5, wcx + tile_s * 0.5, wcy + tile_s * 0.5),
+               radius=rad_t, fill=(0, 104, 180))
+    fg_w = (246, 248, 250)
+    sw_i = max(6, int(round(tile_s * 0.085)))
+    hr_i = tile_s * 0.085
+    ds.ellipse((wcx - tile_s * 0.04 - hr_i, wcy - tile_s * 0.27 - hr_i,
+                wcx - tile_s * 0.04 + hr_i, wcy - tile_s * 0.27 + hr_i), fill=fg_w)
+    ds.line([(wcx - tile_s * 0.04, wcy - tile_s * 0.16), (wcx - tile_s * 0.03, wcy + tile_s * 0.06)], fill=fg_w, width=sw_i)
+    ds.line([(wcx - tile_s * 0.03, wcy - tile_s * 0.04), (wcx + tile_s * 0.15, wcy - tile_s * 0.04)], fill=fg_w, width=sw_i)
+    ds.line([(wcx - tile_s * 0.03, wcy + tile_s * 0.06), (wcx + tile_s * 0.18, wcy + tile_s * 0.06),
+             (wcx + tile_s * 0.25, wcy + tile_s * 0.28)], fill=fg_w, width=sw_i)
+    wr_i = tile_s * 0.19
+    ds.arc((wcx - tile_s * 0.04 - wr_i, wcy + tile_s * 0.13 - wr_i,
+            wcx - tile_s * 0.04 + wr_i, wcy + tile_s * 0.13 + wr_i), start=25, end=275, fill=fg_w, width=sw_i)
+
+    # Tile 2: Clean white square Elevator pictogram (dark silhouette)
+    ecx = wx0 + tile_s + int(round(hh * 0.14)) + tile_s * 0.5
+    draw_rrect(ds, (ecx - tile_s * 0.5, hcy - tile_s * 0.5, ecx + tile_s * 0.5, hcy + tile_s * 0.5),
+               radius=rad_t, fill=(244, 246, 248))
+    ink = (14, 16, 18)
+    bw_e = max(5, int(round(tile_s * 0.068)))
+    draw_rrect(ds, (ecx - tile_s * 0.30, hcy - tile_s * 0.22, ecx + tile_s * 0.30, hcy + tile_s * 0.34),
+               radius=int(tile_s * 0.06), fill=(244, 246, 248), outline=ink, width=bw_e)
+    ds.polygon([(ecx - tile_s * 0.14, hcy - tile_s * 0.28), (ecx - tile_s * 0.06, hcy - tile_s * 0.40), (ecx + tile_s * 0.02, hcy - tile_s * 0.28)], fill=ink)
+    ds.polygon([(ecx + tile_s * 0.04, hcy - tile_s * 0.40), (ecx + tile_s * 0.12, hcy - tile_s * 0.28), (ecx + tile_s * 0.20, hcy - tile_s * 0.40)], fill=ink)
+    for dx_p in (-0.11, 0.11):
+        px_p = ecx + dx_p * tile_s
+        ds.ellipse((px_p - tile_s * 0.055, hcy - tile_s * 0.14, px_p + tile_s * 0.055, hcy - tile_s * 0.03), fill=ink)
+        draw_rrect(ds, (px_p - tile_s * 0.065, hcy - tile_s * 0.01, px_p + tile_s * 0.065, hcy + tile_s * 0.26), radius=5, fill=ink)
+
+    # Crisp Frutiger-lineage white title-case 'Elevator' left + clean 'Embarcadero' right (generous black gap!)
+    tx_e = ecx + tile_s * 0.5 + int(round(hh * 0.22))
+    f_elev = load_font(int(round(hh * 0.40)), bold=True)
+    f_sub = load_font(int(round(hh * 0.27)), bold=False)
+    eb_bb = ds.textbbox((0, 0), "Elevator", font=f_elev)
+    elev_r = tx_e + (eb_bb[2] - eb_bb[0])
+    ds.text((tx_e, hcy - (eb_bb[3] + eb_bb[1]) * 0.5), "Elevator", font=f_elev, fill=(246, 247, 249))
+    sub_str = "Embarcadero"
+    sb_bb = ds.textbbox((0, 0), sub_str, font=f_sub)
+    sub_l = hb[2] - int(hh * 0.24) - (sb_bb[2] - sb_bb[0])
+    if elev_r >= sub_l - 80:
+        raise RuntimeError(f"street elevator fascia text overlap: {elev_r} vs {sub_l}")
+    ds.text((sub_l, hcy - (sb_bb[3] + sb_bb[1]) * 0.5), sub_str, font=f_sub, fill=(198, 204, 212))
+
+    # 2) Subtle recessed matte-charcoal ADA call-plate insert (`u: 0.02..0.48, v: 0.04..0.60`)
+    #    Clean dark anodized plaque set inside the brushed stainless door jamb (no glowing cyan cartoon!)
     cb = uv_box(0.02, 0.04, 0.48, 0.60)
-    draw_rrect(ds, cb, radius=24, fill=(20, 24, 30), outline=(176, 184, 194), width=10)
+    ds.rectangle(cb, fill=(12, 14, 17))
     ccx = (cb[0] + cb[2]) * 0.5
-    draw_centered_text(ds, ccx, cb[1] + 108, "MARKET STREET", load_font(66, bold=True), (156, 210, 248))
-    draw_centered_text(ds, ccx, cb[1] + 196, "LEVEL 0  •  STREET", load_font(50, bold=True), (234, 240, 248))
-    # Glowing down-call circular bezel centered exactly at 52% down from top (`v = 0.48` inside box)
+    draw_centered_text(ds, ccx, cb[1] + 128, "CONCOURSE", load_font(56, bold=True), (218, 224, 230))
+    draw_centered_text(ds, ccx, cb[1] + 206, "BART  •  MUNI", load_font(42, bold=False), (146, 154, 164))
+    # Subtle warm-white circular illuminated ring centered at 52% down from top (`v = 0.48` inside box)
     bcy = cb[1] + (cb[3] - cb[1]) * 0.52
-    ds.ellipse((ccx - 160, bcy - 160, ccx + 160, bcy + 160), fill=(26, 32, 42), outline=(255, 198, 86), width=20)
-    ds.polygon([(ccx, bcy + 86), (ccx - 82, bcy - 48), (ccx + 82, bcy - 48)], fill=(255, 224, 134))
-    draw_centered_text(ds, ccx, cb[3] - 106, "DOWN TO CONCOURSE", load_font(52, bold=True), (218, 228, 240))
+    ds.ellipse((ccx - 148, bcy - 148, ccx + 148, bcy + 148), fill=(18, 20, 24), outline=(232, 204, 134), width=16)
+    ds.polygon([(ccx, bcy + 76), (ccx - 68, bcy - 42), (ccx + 68, bcy - 42)], fill=(238, 232, 214))
+    # Tactile Braille dots strip below button
+    for bi in range(6):
+        bx = ccx - 125 + bi * 50
+        ds.ellipse((bx - 8, cb[3] - 134, bx + 8, cb[3] - 118), fill=(168, 174, 182))
+        ds.ellipse((bx - 8, cb[3] - 96, bx + 8, cb[3] - 80), fill=(168, 174, 182))
 
-    # 3) Street Pavilion Overhead Amber Floor Readout (`u: 0.52..0.98, v: 0.04..0.60`)
+    # 3) Street Enclosure Transom Amber Floor Readout (`u: 0.52..0.98, v: 0.04..0.60`)
     sb = uv_box(0.52, 0.04, 0.98, 0.60)
-    ds.rectangle(sb, fill=(4, 5, 8))
+    ds.rectangle(sb, fill=(4, 5, 6))
     scy = (sb[1] + sb[3]) * 0.5
-    draw_dot_matrix_char(ds, sb[0] + (sb[2] - sb[0]) * 0.34, scy, "C", step=52, rad=18, lit_col=(255, 174, 34), dim_col=(24, 15, 6))
-    draw_dot_matrix_char(ds, sb[0] + (sb[2] - sb[0]) * 0.68, scy, "v", step=48, rad=16, lit_col=(255, 174, 34), dim_col=(24, 15, 6))
+    draw_dot_matrix_char(ds, sb[0] + (sb[2] - sb[0]) * 0.34, scy, "C", step=52, rad=18, lit_col=(255, 174, 34), dim_col=(18, 12, 5))
+    draw_dot_matrix_char(ds, sb[0] + (sb[2] - sb[0]) * 0.68, scy, "v", step=48, rad=16, lit_col=(255, 174, 34), dim_col=(18, 12, 5))
 
     sp.resize((OUT_RES, OUT_RES), Image.Resampling.LANCZOS).save(os.path.join(out_dir, "street_pavilion_emit_albedo.png"))
 
