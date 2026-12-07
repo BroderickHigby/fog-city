@@ -121,12 +121,21 @@ pub const LAWN_KINDS_SWITCH: &str = "--lawn-kinds";
 pub const NO_LAWN_KINDS_SWITCH: &str = "--no-lawn-kinds";
 pub const LAWN_KINDS_SWITCHES: [&str; 2] = [LAWN_KINDS_SWITCH, NO_LAWN_KINDS_SWITCH];
 
+/// Photoreal turf: clumped radial tuft geometry, V-fold midrib shading, steep root-to-tip sky AO,
+/// waxy cuticle Fresnel sky sheen, and warm-bottom/cool-top multi-bounce shadow lighting (off by
+/// default on `medium`; enabled by `--lawn-photoreal` or `--play-look`, disabled by `--no-lawn-photoreal`).
+pub const LAWN_PHOTOREAL_SWITCH: &str = "--lawn-photoreal";
+pub const NO_LAWN_PHOTOREAL_SWITCH: &str = "--no-lawn-photoreal";
+pub const LAWN_PHOTOREAL_SWITCHES: [&str; 2] = [LAWN_PHOTOREAL_SWITCH, NO_LAWN_PHOTOREAL_SWITCH];
+
 static LAWN_MIX_ENABLED: AtomicBool = AtomicBool::new(false);
 static LAWN_KINDS_ENABLED: AtomicBool = AtomicBool::new(false);
+static LAWN_PHOTOREAL_ENABLED: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
     static LAWN_MIX_SCOPED: Cell<Option<bool>> = const { Cell::new(None) };
     static LAWN_KINDS_SCOPED: Cell<Option<bool>> = const { Cell::new(None) };
+    static LAWN_PHOTOREAL_SCOPED: Cell<Option<bool>> = const { Cell::new(None) };
 }
 
 pub fn set_lawn_mix(on: bool) {
@@ -185,11 +194,44 @@ pub fn with_lawn_kinds<R>(on: bool, body: impl FnOnce() -> R) -> R {
     body()
 }
 
+pub fn set_lawn_photoreal(on: bool) {
+    LAWN_PHOTOREAL_ENABLED.store(on, Ordering::Relaxed);
+}
+
+pub fn lawn_photoreal_last_given<S: AsRef<str>>(args: &[S]) -> Option<bool> {
+    args.iter()
+        .rev()
+        .map(|a| a.as_ref())
+        .find(|a| *a == LAWN_PHOTOREAL_SWITCH || *a == NO_LAWN_PHOTOREAL_SWITCH)
+        .map(|a| a == LAWN_PHOTOREAL_SWITCH)
+}
+
+pub fn set_lawn_photoreal_from_args<S: AsRef<str>>(args: &[S]) {
+    set_lawn_photoreal(lawn_photoreal_last_given(args).unwrap_or(false));
+}
+
+pub fn lawn_photoreal_enabled() -> bool {
+    LAWN_PHOTOREAL_SCOPED.with(|s| s.get()).unwrap_or_else(|| LAWN_PHOTOREAL_ENABLED.load(Ordering::Relaxed))
+}
+
+pub fn with_lawn_photoreal<R>(on: bool, body: impl FnOnce() -> R) -> R {
+    let old = LAWN_PHOTOREAL_SCOPED.with(|s| s.replace(Some(on)));
+    struct Restore(Option<bool>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            LAWN_PHOTOREAL_SCOPED.with(|s| s.set(self.0));
+        }
+    }
+    let _restore = Restore(old);
+    body()
+}
+
 fn sward_feature_consts() -> String {
     format!(
-        "const TS_LAWN_MIX: bool = {};\nconst TS_LAWN_KINDS: bool = {};\n",
+        "const TS_LAWN_MIX: bool = {};\nconst TS_LAWN_KINDS: bool = {};\nconst TS_LAWN_PHOTOREAL: bool = {};\n",
         lawn_mix_enabled(),
         lawn_kinds_enabled(),
+        lawn_photoreal_enabled(),
     )
 }
 
@@ -1428,6 +1470,46 @@ mod tests {
                         }
                         validate(&format!("city mix={mix} kinds={kinds}"), &city);
                         validate(&format!("lawn_blades_draw mix={mix} kinds={kinds}"), &lb_draw);
+                    });
+                });
+            });
+        }
+    }
+
+    #[test]
+    fn lawn_photoreal_flag_defaults_off_and_validates_both_states() {
+        assert!(!lawn_photoreal_enabled(), "lawn_photoreal defaults off on medium");
+        assert_eq!(lawn_photoreal_last_given::<&str>(&[]), None);
+        assert_eq!(lawn_photoreal_last_given(&["--lawn-photoreal", "--no-lawn-photoreal"]), Some(false));
+        assert_eq!(lawn_photoreal_last_given(&["--no-lawn-photoreal", "--lawn-photoreal"]), Some(true));
+
+        for (mix, kinds, photoreal) in [(false, false, true), (true, true, true), (true, true, false)] {
+            with_lawn_mix(mix, || {
+                with_lawn_kinds(kinds, || {
+                    with_lawn_photoreal(photoreal, || {
+                        assert_eq!(lawn_photoreal_enabled(), photoreal);
+                        validate(&format!("sward cull plain mix={mix} kinds={kinds} photoreal={photoreal}"), &cull_plain_wgsl());
+                        validate(&format!("sward cull hzb mix={mix} kinds={kinds} photoreal={photoreal}"), &cull_hzb_wgsl());
+                        crate::look::with_shader_features(sward_features(), || {
+                            let sward_draw = draw_wgsl();
+                            validate(&format!("sward draw mix={mix} kinds={kinds} photoreal={photoreal}"), &sward_draw);
+                            let mut city = crate::look::city_shader_source_variant_probes(crate::ambient::ShaderLevels::Full, crate::look::ShadowLevels::Full, false);
+                            let mut lb_draw = super::super::draw_wgsl();
+                            if mix {
+                                city = city.replace("const LB_LAWN_MIX: bool = false;", "const LB_LAWN_MIX: bool = true;");
+                                lb_draw = lb_draw.replace("const LB_LAWN_MIX: bool = false;", "const LB_LAWN_MIX: bool = true;");
+                            }
+                            if kinds {
+                                city = city.replace("const LB_LAWN_KINDS: bool = false;", "const LB_LAWN_KINDS: bool = true;");
+                                lb_draw = lb_draw.replace("const LB_LAWN_KINDS: bool = false;", "const LB_LAWN_KINDS: bool = true;");
+                            }
+                            if photoreal {
+                                city = city.replace("const LB_LAWN_PHOTOREAL: bool = false;", "const LB_LAWN_PHOTOREAL: bool = true;");
+                                lb_draw = lb_draw.replace("const LB_LAWN_PHOTOREAL: bool = false;", "const LB_LAWN_PHOTOREAL: bool = true;");
+                            }
+                            validate(&format!("city mix={mix} kinds={kinds} photoreal={photoreal}"), &city);
+                            validate(&format!("lawn_blades_draw mix={mix} kinds={kinds} photoreal={photoreal}"), &lb_draw);
+                        });
                     });
                 });
             });

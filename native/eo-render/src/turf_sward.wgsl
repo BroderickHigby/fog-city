@@ -113,9 +113,10 @@ fn ts_field_fw(xz: vec2<f32>, p: TsPatch, fw: f32) -> TsField {
     let cn = ts_noise(ts_turn(q / 5.5, 0.9) + vec2<f32>(11.3, 2.0)) * 0.62
         + mix(0.5, ts_noise(ts_turn(q / 2.1, 2.0) + vec2<f32>(5.1, 8.8)), k2) * 0.26
         + mix(0.5, ts_noise(ts_turn(xz / 0.7, 0.4) + vec2<f32>(7.7, 1.3)), k3) * 0.12;
-    let cure_share = select(pr.cure, clamp(pr.cure + 0.12, 0.0, 0.85), TS_LAWN_MIX);
+    let mix_on = TS_LAWN_MIX || TS_LAWN_PHOTOREAL;
+    let cure_share = select(pr.cure, clamp(pr.cure + select(0.12, 0.15, TS_LAWN_PHOTOREAL), 0.0, 0.85), mix_on);
     let thr = 0.715 - 0.41 * cure_share;
-    let base_cure = smoothstep(thr - 0.11, thr + 0.11, cn - select(0.08, 0.14, TS_LAWN_MIX) * vig);
+    let base_cure = smoothstep(thr - 0.11, thr + 0.11, cn - select(0.08, 0.14, mix_on) * vig);
     // the worn band along the lawn's edge, ragged
     let rag = mix(0.5, ts_noise(ts_turn(xz / 0.55, 1.3) + vec2<f32>(2.2, 4.9)), k3) - 0.5;
     let edge = 1.0 - smoothstep(0.0, pr.edge_band_m, p.edge_m + rag * 0.4 * pr.edge_band_m);
@@ -129,7 +130,7 @@ fn ts_field_fw(xz: vec2<f32>, p: TsPatch, fw: f32) -> TsField {
     let soil_n = wrag_lo * 0.5 + (mix(0.5, ts_noise(xz / 0.45 + vec2<f32>(9.9, 0.3)), k3) - 0.5) * 0.5;
     let soil = smoothstep(0.68, 1.02, wear + soil_n * 0.5) * 0.45;
     let thatch_n = mix(0.5, ts_noise(ts_turn(xz / 1.4, 2.1) + vec2<f32>(3.3, 7.1)), k2);
-    let thatch = clamp(cure * 0.55 + wear * 0.35 + select(0.0, smoothstep(0.45, 0.85, thatch_n - 0.15 * vig) * 0.28, TS_LAWN_MIX), 0.0, 1.0);
+    let thatch = clamp(cure * 0.55 + wear * 0.35 + select(0.0, smoothstep(0.45, 0.85, thatch_n - 0.15 * vig) * 0.30, mix_on), 0.0, 1.0);
     // clover in patches 0.3-2 m across, not in the worn or cured ground
     let cl = ts_noise(ts_turn(xz / 1.3, 2.4) + vec2<f32>(13.1, 6.0)) * 0.7 + mix(0.5, ts_noise(ts_turn(xz / 0.42, 0.2) + vec2<f32>(6.6, 2.2)), k3) * 0.3;
     let cthr = 0.80 - 1.05 * pr.clover;
@@ -145,14 +146,14 @@ fn ts_field(xz: vec2<f32>, p: TsPatch) -> TsField {
 // The live green's albedo for vigour `vig` and clover `clover` (linear).
 fn ts_green(pr: TsPreset, vig: f32, clover: f32) -> vec3<f32> {
     var base = pr.green;
-    if (TS_LAWN_MIX) {
+    if (TS_LAWN_MIX || TS_LAWN_PHOTOREAL) {
         // Warm California late-summer olive-green (~116-120 deg Oklab) instead of cold emerald.
         base = base * vec3<f32>(1.08, 0.99, 0.92);
     }
     var g = base * (1.0 + 0.14 * vig);
     g = g * mix(vec3<f32>(1.0), select(vec3<f32>(1.10, 1.0, 0.80), vec3<f32>(0.94, 1.0, 0.98), vig > 0.0), abs(vig) * 0.6);
     // white clover's leaves: slightly deeper warm-olive green
-    let cl_tint = select(vec3<f32>(0.74, 0.9, 1.0), vec3<f32>(0.82, 0.92, 0.84), TS_LAWN_MIX);
+    let cl_tint = select(vec3<f32>(0.74, 0.9, 1.0), vec3<f32>(0.82, 0.92, 0.84), TS_LAWN_MIX || TS_LAWN_PHOTOREAL);
     return mix(g, base * cl_tint, clover);
 }
 
@@ -160,9 +161,9 @@ fn ts_green(pr: TsPreset, vig: f32, clover: f32) -> vec3<f32> {
 fn ts_albedo(f: TsField, p: TsPatch) -> vec3<f32> {
     let pr = ts_preset(p.preset);
     var a = mix(ts_green(pr, f.vigour, f.clover), pr.straw, f.cure);
-    if (TS_LAWN_MIX) {
+    if (TS_LAWN_MIX || TS_LAWN_PHOTOREAL) {
         let earth_thatch = mix(pr.soil, pr.straw * 0.72, 0.35);
-        a = mix(a, earth_thatch, f.thatch * 0.24);
+        a = mix(a, earth_thatch, f.thatch * select(0.24, 0.30, TS_LAWN_PHOTOREAL));
     }
     return mix(a, pr.soil, f.soil);
 }
@@ -218,7 +219,23 @@ fn ts_surface(s: ptr<function, Surface>, world: vec3<f32>, n: vec3<f32>, dpx: ve
     let fw = max(length(dpx), length(dpy));
     let f = ts_field_fw(world.xz, p, fw);
     let det = clamp(ts_luma((*s).albedo) / max(pr.green_luma, 1e-4), 0.45, 2.0);
-    (*s).albedo = ts_albedo(f, p) * det;
+    var alb = ts_albedo(f, p) * det;
+    if (TS_LAWN_PHOTOREAL) {
+        // Mirror tuft clumping & micro-thatch crevices directly on the terrain surface
+        // (replaces the flat floor quad seamlessly at 0-3 m and dissolves smoothly into mid/far hills).
+        let mk = 1.0 - smoothstep(0.03, 0.18, fw);
+        let tk = 1.0 - smoothstep(0.14, 0.55, fw);
+        let tuft_sp = ts_noise(world.xz / 0.68 + vec2<f32>(3.4, 7.1));
+        alb = alb * mix(vec3<f32>(1.0), mix(vec3<f32>(0.90, 0.98, 0.92), vec3<f32>(1.08, 1.01, 0.80), tuft_sp), tk * 0.60);
+        if (mk > 0.001) {
+            let clump_n = ts_noise(world.xz / 0.16 + vec2<f32>(2.1, 6.4));
+            let crevice = smoothstep(0.32, 0.72, 1.0 - clump_n);
+            let earth_thatch = mix(pr.soil, pr.straw * 0.68, 0.32) * det;
+            alb = mix(alb, earth_thatch, crevice * mk * 0.38);
+            (*s).ao = (*s).ao * mix(1.0, mix(1.02, 0.68, crevice), mk);
+        }
+    }
+    (*s).albedo = alb;
     (*s).rough = max((*s).rough, mix(0.86, 0.95, f.cure));
 }
 
@@ -243,5 +260,11 @@ fn ts_canopy_tint(alb: vec3<f32>, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, shar
     let dd = ndh * ndh * (a2 - 1.0) + 1.0;
     let ggx = a2 / max(3.14159265 * dd * dd, 1e-4);
     let sheen = 0.04 * ggx * pow(graz, 1.5) / max(pr.green_luma * 12.0, 1e-3);
-    return vec3<f32>(1.0) + share * (trans + vec3<f32>(min(sheen, 0.6)));
+    var tint = vec3<f32>(1.0) + share * (trans + vec3<f32>(min(sheen, 0.6)));
+    if (TS_LAWN_PHOTOREAL) {
+        // Grazing waxy cuticle sky sheen in shadow & overcast so mid/far hillsides match near blades seamlessly.
+        let sky_sheen = (1.0 - share) * pow(graz, 4.0) * 0.16;
+        tint = tint + vec3<f32>(0.92, 1.02, 1.12) * sky_sheen;
+    }
+    return tint;
 }
