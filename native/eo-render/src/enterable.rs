@@ -42,6 +42,9 @@ const MOUTH_EDGE_M: f64 = 1.5;
 /// The recess floor runs this far out past the mouth's wall (m), over the
 /// paving's edge.
 const MOUTH_APRON_M: f64 = 0.3;
+/// An outline edge within this of the recess's cheeks or leaf wall (m) is not
+/// cut from the shell as standing inside the recess.
+const RECESS_CLIP_INSET_M: f64 = 0.01;
 /// The leaf's half thickness for its collider (m).
 pub(crate) const LEAF_HALF_THICKNESS_M: f64 = 0.03;
 
@@ -398,6 +401,40 @@ pub fn kit_entry(kc: &KitCity, sw: &StreetWorld, b: u32) -> Option<KitEntry> {
     let w_leaf = (door.w0 + door.w1) / 2.0;
     let sill = door.y0 - 0.02;
     let (rs0, rs1) = (door.recess_s0 - CHEEK_M, door.recess_s1 + CHEEK_M);
+    // an outline edge's pieces outside the recess (between its cheeks, in front of the leaf's
+    // wall): the cheeks and the leaf's wall close the shell there. A footprint's own notch for
+    // a stair porch need not line up with the plan's (sf-building-ds74413's sits 0.3-0.5 m
+    // along from it and stops 0.25 m short of the leaf), and its walls would stand across the
+    // steps and the doorway.
+    let outside_recess = |a: [f64; 2], c: [f64; 2]| -> Vec<([f64; 2], [f64; 2])> {
+        let (sa, wa, sc, wc) = (s_of(a), w_of(a), s_of(c), w_of(c));
+        // the span of a..c inside the box (Liang-Barsky); an edge on its border stays
+        let (mut t0, mut t1) = (0.0_f64, 1.0_f64);
+        let e = RECESS_CLIP_INSET_M;
+        for (p, q) in [(sa - sc, sa - (rs0 + e)), (sc - sa, (rs1 - e) - sa), (wa - wc, wa - (w_leaf + e)), (wc - wa, MOUTH_EDGE_M - wa)] {
+            if p.abs() < 1e-12 {
+                if q < 0.0 {
+                    return vec![(a, c)];
+                }
+            } else if p < 0.0 {
+                t0 = t0.max(q / p);
+            } else {
+                t1 = t1.min(q / p);
+            }
+        }
+        if t1 - t0 < 1e-9 {
+            return vec![(a, c)];
+        }
+        let lerp = |t: f64| [a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t];
+        let mut out = vec![];
+        if t0 > 1e-9 {
+            out.push((a, lerp(t0)));
+        }
+        if t1 < 1.0 - 1e-9 {
+            out.push((lerp(t1), c));
+        }
+        out
+    };
     // the recess stands open up to the floor over the entry storey (a storey above it spans the
     // porch); a house whose entry storey is its top storey, to the roof
     let (storeys, _) = storey_floors(&planned.plan, &door, floor);
@@ -417,7 +454,9 @@ pub fn kit_entry(kc: &KitCity, sw: &StreetWorld, b: u32) -> Option<KitEntry> {
         let (sa, sc) = (s_of(a), s_of(c));
         let mouth = along > 0.95 && (wa + wc) / 2.0 > w_leaf + 0.05 && ((wa + wc) / 2.0).abs() < MOUTH_EDGE_M && sa.min(sc) < rs1 && sa.max(sc) > rs0;
         if !mouth {
-            quad(&mut barrier, a, c, foot, top);
+            for (p, q) in outside_recess(a, c) {
+                quad(&mut barrier, p, q, foot, top);
+            }
             continue;
         }
         mouth_w = Some(mouth_w.map_or((wa + wc) / 2.0, |m: f64| m.max((wa + wc) / 2.0)));
