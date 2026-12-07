@@ -237,8 +237,12 @@ fn ao_gi_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     } else {
         vis = 1.0;
     }
-    let ao_int = select(AO_INTENSITY, min(AO_INTENSITY * 1.18, 1.35), SF_PHOTOREAL);
+    let ph_ov = clamp(look.wx.x, 0.0, 1.0);
+    let ao_int = select(AO_INTENSITY, min(AO_INTENSITY * mix(1.18, 1.36, ph_ov), 1.55), SF_PHOTOREAL);
     vis = clamp(1.0 - ao_int * (1.0 - vis), 0.0, 1.0);
+    if (SF_PHOTOREAL) {
+        vis = pow(vis, mix(1.12, 1.55, ph_ov));
+    }
     gi_store(hp, vec4<f32>(bounce + sun_b, vis), world);
 }
 
