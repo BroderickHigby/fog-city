@@ -968,7 +968,10 @@ impl VegGround {
                     "understory" => Some(Cover::Scrub),
                     "duneScrub" => Some(Cover::DuneScrub),
                     "dryGrass" => Some(Cover::WildGrass),
-                    "bareEarth" | "wornDirt" => Some(Cover::Bare),
+                    // Flat urban `bareEarth` / `wornDirt` (decomposed-granite civic plaza
+                    // centers like Civic Center Plaza w941346736, dirt courts/infields) stays
+                    // bare; only natural hills, slopes, and the Presidio carry wild cover.
+                    "bareEarth" | "wornDirt" if wild_hill || slope >= WILD_PARK_SLOPE_DEG || self.in_presidio(x, z) => Some(Cover::Bare),
                     "bareRock" => Some(Cover::Rock),
                     _ => None,
                 },
