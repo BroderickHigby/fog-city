@@ -491,7 +491,17 @@ fn cam_adapt(@builtin(local_invocation_index) li: u32) {
                 let sw = f32(atomicLoad(&cam_hist[CAM_SUNLIT_SLOT + 1u]));
                 if (tot > 32.0 * CAM_SUNLIT_W && sw > 0.5) {
                     let mean_sun = log2(0.18) + CAM_SUNLIT_EV.x + f32(atomicLoad(&cam_hist[CAM_SUNLIT_SLOT + 2u])) / (sw * CAM_SUNLIT_EV_SCALE);
-                    var hold = smoothstep(CAM_SUNLIT_SHARE.x, CAM_SUNLIT_SHARE.y, sw / tot) * clamp(cine.cam8.z, 0.0, 1.0);
+                    var share_lo = CAM_SUNLIT_SHARE.x;
+                    var share_hi = CAM_SUNLIT_SHARE.y;
+                    if (SF_PHOTO_TONEMAP) {
+                        // In shade-dominated close-ups where sunlit curbs/asphalt occupy only a
+                        // small upper strip, let the camera expose naturally for the shaded subject
+                        // so sunlit edges shine cleanly instead of being squashed to mid-grey.
+                        let pw = clamp(cine.cam9.w, 0.0, 1.0);
+                        share_lo = mix(share_lo, 0.34, pw);
+                        share_hi = mix(share_hi, 0.60, pw);
+                    }
+                    var hold = smoothstep(share_lo, share_hi, sw / tot) * clamp(cine.cam8.z, 0.0, 1.0);
                     if (SF_PHOTO_TONEMAP) {
                         hold = hold * (1.0 - smoothstep(0.25, 0.85, clamp(look.wx.x, 0.0, 1.0)));
                     }
@@ -582,6 +592,15 @@ fn cam_adapt(@builtin(local_invocation_index) li: u32) {
                 // (`--air-lens`) the expansion over the push's own knee (`cam9.z`; by day under the
                 // local exposure's, cine_post.rs `CAM_AIR_DAY_PUSH_KNEE_EV`), as `cam_push` takes it.
                 let kp = cine.cam9.z;
+                kh = 1.0;
+                if (top > kp + 0.5 && top < cine.cam4.y) {
+                    kh = clamp((cine.cam4.y - kp) / (top - kp), 1.0, max(cine.cam4.x, 1.0));
+                }
+            } else if (SF_PHOTO_TONEMAP && cine.cam9.w > 0.001 && !(hi > cine.cam3.y)) {
+                // (`--photo-tonemap`) daytime photographic highlight expansion over a 0.45 EV knee
+                // so sunlit curbs/streets in shade-dominated close-ups and bright overcast skies
+                // open cleanly into crisp highlights while shadows stay untouched.
+                let kp = mix(knee, 0.45, clamp(cine.cam9.w, 0.0, 1.0));
                 kh = 1.0;
                 if (top > kp + 0.5 && top < cine.cam4.y) {
                     kh = clamp((cine.cam4.y - kp) / (top - kp), 1.0, max(cine.cam4.x, 1.0));

@@ -164,14 +164,15 @@ fn finish_color(radiance: vec3<f32>, pos: vec4<f32>, dims: vec2<f32>) -> vec4<f3
     let exposure = look.key.w;
     if (SF_PHOTO_TONEMAP && !finish_blender_camera()) {
         // Non-camera fallback photographic response (daytime only; night and blue hour stay untouched):
-        // soft airy highlight headroom and velvety shadow toe without harsh midtone S-curve crunch.
+        // balanced daylight key + overcast airiness, anchored deep shadow crevices, and soft cloud roll-off.
         let day_w = smoothstep(-0.02, 0.09, look.sun.y);
         let ye = lk_luma(max(c, vec3<f32>(0.0))) * exposure;
         if (day_w > 0.001 && ye > 1e-10) {
             let ev = log2(ye / 0.18);
-            let toe_lift = 0.14 * (1.0 - smoothstep(-4.8, -2.0, ev)) * smoothstep(-7.0, -4.6, ev);
-            let hi_ease = -0.22 * smoothstep(0.8, 3.6, ev);
-            let scale = exp2((toe_lift + hi_ease - 0.18) * day_w);
+            let ov_lift = 0.35 * smoothstep(0.35, 0.90, clamp(look.wx.x, 0.0, 1.0));
+            let toe_anchor = -0.10 * (1.0 - smoothstep(-4.2, -1.6, ev)) * smoothstep(-6.5, -4.4, ev);
+            let hi_ease = -0.16 * smoothstep(1.2, 4.0, ev);
+            let scale = exp2((0.08 + ov_lift + toe_anchor + hi_ease) * day_w);
             c = c * scale;
         }
     }

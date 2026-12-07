@@ -146,23 +146,23 @@ fn cam_hue_tone(x0: vec3<f32>) -> vec3<f32> {
 
 /// (`--photo-tonemap`, `SF_PHOTO_TONEMAP`) Strictly monotonic photographic filmic log-EV
 /// response pivoted about middle grey (0 EV) in the AgX inset space:
-/// - subtle key headroom shift (`-0.25 EV`) keeps daylight sky and clouds off harsh clipping
-///   while preserving crisp sunlit ground presence;
-/// - deeper shadow-to-mid slope (`1.42`) down to `-3.25 EV` eases smoothly into a velvety
-///   non-crushing toe (`0.58`), giving inter-tuft crevices and dark foliage genuine depth
-///   (`p1 ~ 17-19` instead of lifted `24`) without crushing blacks;
-/// - smooth airy mid-to-highlight roll-off (`0.98` easing above `-0.15 EV`) feeds cleanly
-///   into the AgX log-sigmoid for smooth, clip-free cloud roll-off (`p95mx ~ 220-226`).
+/// - balanced sunlit key presence (`+0.18 EV`, removing prior `-0.25 EV` underexposure) puts
+///   daylight midtones cleanly around photographic daylight while keeping clouds off harsh clipping;
+/// - rich shadow-to-mid slope (`1.62`) down to `-3.05 EV` eases smoothly into a velvety
+///   non-crushing toe (`0.54`), anchoring inter-tuft crevices and dark foliage (`p01 ~ 6-10`)
+///   without milky lift or black crush;
+/// - clean airy mid-to-highlight shoulder (`1.08` easing above `+0.05 EV`) lets bright sunlit
+///   concrete/curbs reach `215-245` while keeping puffy clouds silky and unclipped.
 fn cam_photo_tone_log(u: vec3<f32>) -> vec3<f32> {
-    let ue = u - vec3<f32>(0.25);
-    let xt = (ue - vec3<f32>(-3.25)) / 0.50;
+    let ue = u + vec3<f32>(0.18);
+    let xt = (ue - vec3<f32>(-3.05)) / 0.48;
     let sp_t = max(xt, vec3<f32>(0.0)) + log(vec3<f32>(1.0) + exp(-abs(xt)));
-    // (1.42 - 0.58) * 0.50 * softplus(3.25 / 0.50) = 2.730630970
-    var z = 0.58 * ue + (1.42 - 0.58) * 0.50 * sp_t - vec3<f32>(2.730630970);
-    let xh = (ue - vec3<f32>(-0.15)) / 1.00;
+    // (1.62 - 0.54) * 0.48 * softplus(3.05 / 0.48) = 3.294900965
+    var z = 0.54 * ue + (1.62 - 0.54) * 0.48 * sp_t - vec3<f32>(3.294900965);
+    let xh = (ue - vec3<f32>(0.05)) / 0.90;
     let sp_h = max(xh, vec3<f32>(0.0)) + log(vec3<f32>(1.0) + exp(-abs(xh)));
-    // (1.42 - 0.98) * 1.00 * softplus(0.15 / 1.00) = 0.339221101
-    z = z - (1.42 - 0.98) * 1.00 * sp_h + vec3<f32>(0.339221101);
+    // (1.62 - 1.08) * 0.90 * softplus(-0.05 / 0.90) = 0.323557006
+    z = z - (1.62 - 1.08) * 0.90 * sp_h + vec3<f32>(0.323557006);
     return z;
 }
 
@@ -195,26 +195,26 @@ fn cam_photo_agx(x0: vec3<f32>) -> vec3<f32> {
     let v4 = v2 * v2;
     v = clamp(15.5 * v4 * v2 - 40.14 * v4 * v + 31.96 * v4 - 6.868 * v2 * v + 0.4298 * v2 + 0.1191 * v - vec3<f32>(0.00232), vec3<f32>(0.0), vec3<f32>(1.0));
     let l = dot(v, CAM_LW);
-    v = pow(clamp(vec3<f32>(l) + (v - vec3<f32>(l)) * 1.06, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(2.2));
+    v = pow(clamp(vec3<f32>(l) + (v - vec3<f32>(l)) * 1.07, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(2.2));
     var out = clamp(m_out * v, vec3<f32>(0.0), vec3<f32>(1.0));
     // Smooth, neutral-preserving print-emulsion calibration in Oklab:
     // - rotates digital periwinkle sky (~258 deg) gently toward cerulean (~240-242 deg) and
     //   maintains clear upper-sky cerulean chroma without lavender overcast tint;
     // - applies zero hue shift to foliage while restraining excess per-channel shadow/overcast
-    //   green chroma (`0.68` in darker overcast/shadow turf -> `0.86` on sunlit grass) and
-    //   gently moderating deep-shadow chroma (`0.86` below L=0.44) so grass reads naturally
-    //   earthy rather than vivid kelly-emerald, leaving skin, brick, and neutrals untouched.
+    //   kelly-green chroma (`0.67` in darker overcast/shadow turf -> `0.87` on sunlit grass) and
+    //   preserving sunlit warm yellow-green tips and golden-hour warmth while gently moderating
+    //   deep-shadow chroma (`0.90` below L=0.40), leaving skin, brick, and neutrals untouched.
     let lab = cam_oklab(out);
     let chroma = length(lab.yz);
     if (chroma > 1e-5) {
         let uab = lab.yz / chroma;
         let d_sky = acos(clamp(dot(uab, vec2<f32>(-0.20791169, -0.97814760)), -1.0, 1.0));
         let w_sky = (1.0 - smoothstep(0.0, 0.76794487, d_sky)) * smoothstep(0.35, 0.62, lab.x);
-        let d_grn = acos(clamp(dot(uab, vec2<f32>(-0.66913061, 0.74314483)), -1.0, 1.0));
-        let w_grn = (1.0 - smoothstep(0.0, 0.80285146, d_grn)) * smoothstep(0.06, 0.20, lab.x) * (1.0 - smoothstep(0.68, 0.86, lab.x));
+        let d_grn = acos(clamp(dot(uab, vec2<f32>(-0.69465837, 0.71933980)), -1.0, 1.0));
+        let w_grn = (1.0 - smoothstep(0.0, 0.78539816, d_grn)) * smoothstep(0.06, 0.20, lab.x) * (1.0 - smoothstep(0.68, 0.86, lab.x));
         let dtheta = -0.10471976 * w_sky;
-        let grn_c = mix(0.68, 0.86, smoothstep(0.32, 0.56, lab.x));
-        let shd_c = mix(0.86, 1.0, smoothstep(0.18, 0.44, lab.x));
+        let grn_c = mix(0.67, 0.87, smoothstep(0.32, 0.56, lab.x));
+        let shd_c = mix(0.90, 1.0, smoothstep(0.16, 0.40, lab.x));
         let c_scale = (1.0 + 0.18 * w_sky * smoothstep(0.48, 0.76, lab.x)) * (1.0 + (grn_c - 1.0) * w_grn) * shd_c;
         let cs = cos(dtheta);
         let sn = sin(dtheta);
@@ -262,7 +262,13 @@ fn cam_local(pos: vec2<f32>, dims: vec2<f32>, lx: f32) -> f32 {
     if (SF_CAM_SUNLIT) {
         // (`--sunlit-meter`) the shade given back what the sunlit hold took off the frame
         // (all of it under `CAM_SUNLIT_SHADE_EV.x`, none from `.y`: the sunlit ground keeps the hold).
-        let give = max(cam_state.held, 0.0) * (1.0 - smoothstep(CAM_SUNLIT_SHADE_EV.x, CAM_SUNLIT_SHADE_EV.y, rb));
+        var give = max(cam_state.held, 0.0) * (1.0 - smoothstep(CAM_SUNLIT_SHADE_EV.x, CAM_SUNLIT_SHADE_EV.y, rb));
+        if (SF_PHOTO_TONEMAP) {
+            // Preserve velvety deep-shadow crevices under sunlit-meter hold (avoid lifting
+            // deep darks into a milky black floor while keeping mid-shadows naturally legible).
+            let pw = clamp(cine.cam9.w, 0.0, 1.0);
+            give = give * mix(1.0, 0.65 * smoothstep(-5.2, -3.0, rb), pw);
+        }
         rb = rb + give;
         shift = give;
     }
@@ -285,8 +291,13 @@ fn cam_local(pos: vec2<f32>, dims: vec2<f32>, lx: f32) -> f32 {
 /// local base: a lamp a few pixels across is detail to the bilateral grid.
 fn cam_push(x: vec3<f32>) -> vec3<f32> {
     let k = clamp(cam_state.k_high, 1.0, 2.0);
-    // (`--air-lens`) over the push's own knee (`cam9.z`: by day under the local exposure's)
-    let u = log2(max(dot(x, CAM_LW), 1e-12) / 0.18) - select(cine.cam3.w, cine.cam9.z, SF_AIR_LENS);
+    // (`--air-lens`) over the push's own knee (`cam9.z`: by day under the local exposure's);
+    // (`--photo-tonemap`) over a photographic highlight push knee (`0.45 EV`) by day.
+    var kp = select(cine.cam3.w, cine.cam9.z, SF_AIR_LENS);
+    if (SF_PHOTO_TONEMAP && !SF_AIR_LENS && cine.cam9.w > 0.001) {
+        kp = mix(kp, 0.45, clamp(cine.cam9.w, 0.0, 1.0));
+    }
+    let u = log2(max(dot(x, CAM_LW), 1e-12) / 0.18) - kp;
     if (k <= 1.0 || u <= 0.0) {
         return x;
     }
@@ -371,8 +382,8 @@ fn cam_sharpen(p: vec2<i32>, c: vec3<f32>, e: f32, strength: f32) -> vec3<f32> {
             // (`--photo-tonemap`) eliminate overshoot halos while keeping crisp photographic
             // blade and architectural definition with gentle damping on extreme micro-edges.
             let pw = clamp(cine.cam9.w, 0.0, 1.0);
-            let edge_c = smoothstep(0.14, 0.42, (mx9 - mn9) / max(mx9, 1e-5));
-            amt = amt * (1.0 - 0.36 * pw * edge_c);
+            let edge_c = smoothstep(0.16, 0.44, (mx9 - mn9) / max(mx9, 1e-5));
+            amt = amt * (1.0 - 0.28 * pw * edge_c);
             ov = ov * (1.0 - pw);
         }
         ls = clamp(ls + amt * (ec - blur), max(mn9 - ov, 0.0), min(mx9 + ov, 0.999));
@@ -664,7 +675,7 @@ fn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {
     // daytime base RCAS when `--camera-sharpen` is off while `photo_tonemap_terms` moderates `cam5.w` when on)
     var sharp_s = select(CAM_SHARPEN, cine.cam5.w, SF_CAM_SHARPEN);
     if (SF_PHOTO_TONEMAP && !SF_CAM_SHARPEN) {
-        sharp_s = sharp_s * mix(1.0, 0.84, clamp(cine.cam9.w, 0.0, 1.0));
+        sharp_s = sharp_s * mix(1.0, 0.90, clamp(cine.cam9.w, 0.0, 1.0));
     }
     c = mix(cam_sharpen(vec2<i32>(pos), c, e0 * cam_state.gain, sharp_s), c, smoothstep(0.6, 1.5, coc0));
     // the bloom, energy kept: the pixel gives up the share the lens spreads
@@ -700,11 +711,13 @@ fn cine_camera(pos: vec2<f32>, dims: vec2<f32>) -> vec4<f32> {
             c = vec3<f32>(yl) + (c - vec3<f32>(yl)) * clamp(cine.cam7.w, 0.5, 1.5);
         }
     }
-    // the optical fall-off: a share of cos^4 of the field angle.
+    // the optical fall-off: a share of cos^4 of the field angle (moderated by day under
+    // `--photo-tonemap` so upper-edge sunlit curbs and sky corners keep natural luminance).
     let tf = vec2<f32>(skyu.cluster.z * skyu.cluster.w, skyu.cluster.z);
     let a = (pos / dims * 2.0 - 1.0) * tf;
     let c2 = 1.0 / (1.0 + dot(a, a));
-    c = c * (1.0 - CAM_VIGNETTE * (1.0 - c2 * c2));
+    let vig_s = select(CAM_VIGNETTE, CAM_VIGNETTE * mix(1.0, 0.60, clamp(cine.cam9.w, 0.0, 1.0)), SF_PHOTO_TONEMAP);
+    c = c * (1.0 - vig_s * (1.0 - c2 * c2));
     // the exposure (the hour's x the meter's), the local exposure, the sun's glare.
     var x = c * (e0 * cam_state.gain);
     x = x * cam_local(pos, dims, log2(max(dot(c * e0, CAM_LW), 1e-12)));
