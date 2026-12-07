@@ -622,6 +622,7 @@ pub fn fillet_arc(center: P2, p_start: P2, p_end: P2, segments: usize) -> Vec<P2
 /// Returns flat vertex list `[P2]` and triangle index triples `[[usize; 3]]`.
 pub fn triangulate_polygon(outer: &[P2], holes: &[Vec<P2>]) -> (Vec<P2>, Vec<[usize; 3]>) {
     let mut verts = Vec::with_capacity(outer.len() + holes.iter().map(Vec::len).sum::<usize>());
+    let mut ring_ranges: Vec<(usize, usize)> = Vec::with_capacity(1 + holes.len());
     let mut coords: Vec<f64> = Vec::with_capacity(outer.len() * 2);
     let mut hole_indices: Vec<usize> = Vec::with_capacity(holes.len());
 
@@ -632,11 +633,13 @@ pub fn triangulate_polygon(outer: &[P2], holes: &[Vec<P2>]) -> (Vec<P2>, Vec<[us
     if signed_area(&clean_outer) < 0.0 {
         clean_outer.reverse();
     }
+    let outer_start = verts.len();
     for &p in &clean_outer {
         verts.push(p);
         coords.push(p[0]);
         coords.push(p[1]);
     }
+    ring_ranges.push((outer_start, verts.len()));
     for hole in holes {
         let mut h = clean_ring(hole, 1e-5);
         if h.len() < 3 {
@@ -645,18 +648,20 @@ pub fn triangulate_polygon(outer: &[P2], holes: &[Vec<P2>]) -> (Vec<P2>, Vec<[us
         if signed_area(&h) > 0.0 {
             h.reverse();
         }
-        hole_indices.push(verts.len());
+        let h_start = verts.len();
+        hole_indices.push(h_start);
         for &p in &h {
             verts.push(p);
             coords.push(p[0]);
             coords.push(p[1]);
         }
+        ring_ranges.push((h_start, verts.len()));
     }
 
     let mut earcut = earcut::Earcut::new();
     let mut indices: Vec<usize> = Vec::new();
     earcut.earcut(coords.chunks_exact(2).map(|c| [c[0], c[1]]), &hole_indices, &mut indices);
-    let tris: Vec<[usize; 3]> = indices
+    let mut tris: Vec<[usize; 3]> = indices
         .chunks_exact(3)
         .filter_map(|t| {
             let (a, b, c) = (verts[t[0]], verts[t[1]], verts[t[2]]);
@@ -670,6 +675,209 @@ pub fn triangulate_polygon(outer: &[P2], holes: &[Vec<P2>]) -> (Vec<P2>, Vec<[us
             }
         })
         .collect();
+
+    // Earcut's `filter_points` removes collinear boundary vertices along straight edges
+    // (such as subdivided junction mouths, 128 m tile borders, and curb/sidewalk seams),
+    // which otherwise opens T-junctions and chord sag across crowned mouths! Re-insert every
+    // dropped collinear ring chain cleanly in O(N) using the exact ring order (at most 3 passes).
+    let mut used = vec![false; verts.len()];
+    for &[a, b, c] in &tris {
+        used[a] = true;
+        used[b] = true;
+        used[c] = true;
+    }
+    let has_unused = used.iter().any(|&u| !u);
+    if has_unused && !tris.is_empty() {
+        let mut edge_splits: std::collections::HashMap<(usize, usize), Vec<usize>> =
+            std::collections::HashMap::new();
+        for &(r_start, r_end) in &ring_ranges {
+            let rlen = r_end - r_start;
+            if rlen < 3 {
+                continue;
+            }
+            let used_positions: Vec<usize> = (0..rlen).filter(|&k| used[r_start + k]).collect();
+            if used_positions.len() < 2 {
+                continue;
+            }
+            let un = used_positions.len();
+            for ui in 0..un {
+                let p0 = used_positions[ui];
+                let p1 = used_positions[(ui + 1) % un];
+                let gap = (p1 + rlen - p0) % rlen;
+                if gap <= 1 {
+                    continue;
+                }
+                let va = r_start + p0;
+                let vb = r_start + p1;
+                if va == vb {
+                    continue;
+                }
+                let pa = verts[va];
+                let pb = verts[vb];
+                let seg_len = dist(pa, pb);
+                if seg_len < 1e-4 {
+                    continue;
+                }
+                let seg_dir = [(pb[0] - pa[0]) / seg_len, (pb[1] - pa[1]) / seg_len];
+                let mut chain: Vec<(f64, usize)> = Vec::with_capacity(gap - 1);
+                let mut all_on_line = true;
+                for step in 1..gap {
+                    let vi = r_start + ((p0 + step) % rlen);
+                    let pv = verts[vi];
+                    let perp = ((pv[0] - pa[0]) * seg_dir[1] - (pv[1] - pa[1]) * seg_dir[0]).abs();
+                    if perp > 1e-3 {
+                        all_on_line = false;
+                        break;
+                    }
+                    let (_, t, d) = project_point_to_segment(pv, pa, pb);
+                    if d <= 1e-4 && t > 1e-5 && t < 1.0 - 1e-5 {
+                        chain.push((t, vi));
+                    }
+                }
+                if all_on_line && !chain.is_empty() {
+                    chain.sort_by(|x, y| x.0.total_cmp(&y.0));
+                    let mut fwd: Vec<usize> = Vec::with_capacity(chain.len());
+                    let mut last_t = 0.0f64;
+                    for (t, vi) in chain {
+                        if t - last_t > 1e-5 {
+                            fwd.push(vi);
+                            last_t = t;
+                        }
+                    }
+                    if !fwd.is_empty() {
+                        let rev: Vec<usize> = fwd.iter().rev().copied().collect();
+                        edge_splits.insert((va, vb), fwd);
+                        edge_splits.insert((vb, va), rev);
+                    }
+                }
+            }
+        }
+        if !edge_splits.is_empty() {
+            for _pass in 0..3 {
+                let mut next_tris = Vec::with_capacity(tris.len());
+                let mut any_split = false;
+                for tri in tris {
+                    let [i0, i1, i2] = tri;
+                    if let Some(chain) = edge_splits.get(&(i0, i1)) {
+                        let mut prev = i0;
+                        for &vi in chain {
+                            next_tris.push([prev, vi, i2]);
+                            prev = vi;
+                        }
+                        next_tris.push([prev, i1, i2]);
+                        any_split = true;
+                    } else if let Some(chain) = edge_splits.get(&(i1, i2)) {
+                        let mut prev = i1;
+                        for &vi in chain {
+                            next_tris.push([prev, vi, i0]);
+                            prev = vi;
+                        }
+                        next_tris.push([prev, i2, i0]);
+                        any_split = true;
+                    } else if let Some(chain) = edge_splits.get(&(i2, i0)) {
+                        let mut prev = i2;
+                        for &vi in chain {
+                            next_tris.push([prev, vi, i1]);
+                            prev = vi;
+                        }
+                        next_tris.push([prev, i0, i1]);
+                        any_split = true;
+                    } else {
+                        next_tris.push(tri);
+                    }
+                }
+                tris = next_tris;
+                if !any_split {
+                    break;
+                }
+            }
+        }
+    }
+
+    // General T-junction repair: when `earcut` drops a near-zero-area triangle across multiple
+    // collinear notches (e.g. consecutive driveway cuts along a straight street block), a reflex
+    // vertex from another part of the ring can sit directly on an interior triangle edge `(va, vb)`.
+    // Split any such edge at the collinear vertex so adjacent meshes weld with 0.000 m step!
+    if !tris.is_empty() && verts.len() >= 4 {
+        const TJ_TOL: f64 = 2.5e-3;
+        for _pass in 0..3 {
+            let mut next_tris = Vec::with_capacity(tris.len());
+            let mut any_split = false;
+            for tri in tris {
+                let mut split_edge: Option<(usize, Vec<(f64, usize)>)> = None;
+                for e in 0..3 {
+                    let va = tri[e];
+                    let vb = tri[(e + 1) % 3];
+                    let vc = tri[(e + 2) % 3];
+                    let pa = verts[va];
+                    let pb = verts[vb];
+                    // Never pull an exact 8 m sub-cell / 128 m tile-border clip edge off its grid
+                    // line toward an interior vertex 1-2 mm inside one side (preserves 0.000 m
+                    // cross-tile & cross-subcell seam welding!).
+                    let on_grid_border = ((pa[0] - pb[0]).abs() < 1e-5
+                        && ((pa[0] / 8.0) - (pa[0] / 8.0).round()).abs() < 1e-5)
+                        || ((pa[1] - pb[1]).abs() < 1e-5
+                            && ((pa[1] / 8.0) - (pa[1] / 8.0).round()).abs() < 1e-5);
+                    if on_grid_border {
+                        continue;
+                    }
+                    let min_x = pa[0].min(pb[0]) - TJ_TOL;
+                    let max_x = pa[0].max(pb[0]) + TJ_TOL;
+                    let min_z = pa[1].min(pb[1]) - TJ_TOL;
+                    let max_z = pa[1].max(pb[1]) + TJ_TOL;
+                    let mut hits: Vec<(f64, usize)> = Vec::new();
+                    for (vi, &pv) in verts.iter().enumerate() {
+                        if vi == va || vi == vb || vi == vc {
+                            continue;
+                        }
+                        if pv[0] < min_x || pv[0] > max_x || pv[1] < min_z || pv[1] > max_z {
+                            continue;
+                        }
+                        let (_, t, d) = project_point_to_segment(pv, pa, pb);
+                        if d <= TJ_TOL && t > 1e-4 && t < 1.0 - 1e-4 {
+                            hits.push((t, vi));
+                        }
+                    }
+                    if !hits.is_empty() {
+                        hits.sort_by(|x, y| x.0.total_cmp(&y.0));
+                        let mut dedup: Vec<(f64, usize)> = Vec::with_capacity(hits.len());
+                        for (t, vi) in hits {
+                            if dedup.last().is_none_or(|&(lt, _)| t - lt > 1e-4) {
+                                dedup.push((t, vi));
+                            }
+                        }
+                        if !dedup.is_empty() {
+                            split_edge = Some((e, dedup));
+                            break;
+                        }
+                    }
+                }
+                if let Some((e, hits)) = split_edge {
+                    let va = tri[e];
+                    let vb = tri[(e + 1) % 3];
+                    let vc = tri[(e + 2) % 3];
+                    let mut prev = va;
+                    for (_, vi) in hits {
+                        if cross(sub(verts[vi], verts[prev]), sub(verts[vc], verts[prev])) > 1e-10 {
+                            next_tris.push([prev, vi, vc]);
+                        }
+                        prev = vi;
+                    }
+                    if cross(sub(verts[vb], verts[prev]), sub(verts[vc], verts[prev])) > 1e-10 {
+                        next_tris.push([prev, vb, vc]);
+                    }
+                    any_split = true;
+                } else {
+                    next_tris.push(tri);
+                }
+            }
+            tris = next_tris;
+            if !any_split {
+                break;
+            }
+        }
+    }
+
     (verts, tris)
 }
 
@@ -697,7 +905,10 @@ pub fn delaunay_flip_tris(verts: &[P2], tris: &mut [[usize; 3]]) {
         }
     }
     stack.sort_unstable();
-    let max_flips = (tris.len() * 12).max(64);
+    let max_flips = tris
+        .len()
+        .saturating_mul(tris.len().min(256))
+        .clamp(64, 250_000);
     let mut flips = 0usize;
     while let Some((a, b)) = stack.pop() {
         if flips >= max_flips {

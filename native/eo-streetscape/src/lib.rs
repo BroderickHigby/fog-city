@@ -23,6 +23,7 @@ pub mod ingest;
 pub mod junction;
 pub mod mesh;
 pub mod network;
+pub mod paving_material;
 pub mod report;
 pub mod section;
 pub mod structures_handoff;
@@ -137,6 +138,7 @@ pub struct StreetscapeWorld {
     pub contract: contract::StreetContract,
     pub heights: heights::HeightSolution,
     pub handoff: structures_handoff::StructuresHandoff,
+    pub paving_plan: Option<paving_material::ResolvedPavingPlan>,
     pub meshes: mesh::MeshWorld,
 }
 
@@ -156,6 +158,19 @@ impl StreetscapeWorld {
         rb: &Rulebook,
         terrain: &dyn heights::ElevationSampler,
     ) -> Result<Self> {
+        Self::build_with_options(source, rb, terrain, None, false)
+    }
+
+    /// Run the full worldwide S0–S9 pipeline with an explicit `Rulebook` and optional
+    /// 3-tier `--real-paving` material resolution (Tier 1 OSM tags -> Tier 2 optional
+    /// `PavingOverlay` -> Tier 3 `Rulebook` palette + per-block slab variation).
+    pub fn build_with_options(
+        source: &ingest::SourceNetwork,
+        rb: &Rulebook,
+        terrain: &dyn heights::ElevationSampler,
+        paving_overlay: Option<&paving_material::PavingOverlay>,
+        real_paving: bool,
+    ) -> Result<Self> {
         let coverage = source.coverage_summary();
         let mut network = network::clean_network(source, rb)?;
         let mut sections = section::build_sections(&network, rb)?;
@@ -166,7 +181,24 @@ impl StreetscapeWorld {
         let mut handoff = structures_handoff::build_structures_handoff(&network, &sections, rb)?;
         let heights = heights::solve_heights(&network, &sections, &junctions, &blocks, &access, terrain, rb)?;
         heights::apply_heights_to_contract(&network, &sections, &junctions, &heights, &mut contract, &mut handoff);
-        let meshes = mesh::build_meshes(&network, &sections, &junctions, &blocks, &access, &contract, &heights, terrain, &mut handoff);
+        let paving_plan = if real_paving {
+            Some(paving_material::resolve_network_paving(&network, &junctions, paving_overlay, rb)?)
+        } else {
+            None
+        };
+        let meshes = mesh::build_meshes_lod_with_paving(
+            &network,
+            &sections,
+            &junctions,
+            &blocks,
+            &access,
+            &contract,
+            &heights,
+            terrain,
+            &mut handoff,
+            mesh::StreetscapeLod::Near,
+            paving_plan.as_ref(),
+        );
 
         Ok(Self {
             name: source.name.clone(),
@@ -180,6 +212,7 @@ impl StreetscapeWorld {
             contract,
             heights,
             handoff,
+            paving_plan,
             meshes,
         })
     }
@@ -192,7 +225,7 @@ impl StreetscapeWorld {
         lod: mesh::StreetscapeLod,
     ) -> mesh::MeshWorld {
         let mut dummy_handoff = structures_handoff::StructuresHandoff::default();
-        mesh::build_meshes_lod(
+        mesh::build_meshes_lod_with_paving(
             &self.network,
             &self.sections,
             &self.junctions,
@@ -203,6 +236,7 @@ impl StreetscapeWorld {
             terrain,
             &mut dummy_handoff,
             lod,
+            self.paving_plan.as_ref(),
         )
     }
 

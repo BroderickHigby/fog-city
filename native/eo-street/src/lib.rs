@@ -18,6 +18,7 @@
 //!              (plain data a host hands in; off by default).
 
 pub mod city;
+pub mod driveway_cuts;
 pub mod evidence;
 pub mod ground;
 pub mod grounding;
@@ -675,6 +676,8 @@ pub struct StreetWorld {
     pub(crate) streetscape_cache: Mutex<HashMap<(i32, i32), Option<Arc<eo_streetscape::StreetscapeWorld>>>>,
     /// Lazy tile-bucketed signal & crossing points for `--streetscape` (empty when off).
     pub(crate) streetscape_poi: std::sync::OnceLock<(HashMap<(i32, i32), Vec<[f64; 2]>>, HashMap<(i32, i32), Vec<[f64; 2]>>)>,
+    /// (`--streetscape` + `--real-paving`) lazily cached SF cited special-paving corridor overlay.
+    pub(crate) streetscape_paving_overlay: std::sync::OnceLock<Option<Arc<eo_streetscape::paving_material::PavingOverlay>>>,
 }
 
 /// (`--midblock-crossings`) A signalised, beaconed or flashing crossing
@@ -908,6 +911,7 @@ impl StreetWorld {
             stall_dims: None,
             streetscape_cache: Mutex::new(HashMap::new()),
             streetscape_poi: std::sync::OnceLock::new(),
+            streetscape_paving_overlay: std::sync::OnceLock::new(),
         };
         if w.o.pavement_repairs && plan::walk_yield_strict() {
             w.pads = plan::PadIndex::new(&w.plan.nodes, &w.plan.entries, &w.o);
@@ -921,7 +925,7 @@ impl StreetWorld {
         if w.o.midblock {
             w.plan_midblock();
         }
-        if w.o.market_brick {
+        if w.o.market_brick || w.o.real_paving {
             match w.plan_brick_walks() {
                 Ok(b) => {
                     eprintln!("market brick: {} runs' footways laid in the surveyed brick ({})", b.iter().filter(|&&x| x).count(), special_paving::MARKET_BRICK_ID);

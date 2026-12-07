@@ -1187,6 +1187,64 @@
       "quote": "Accessible pedestrian ramp gradient shall not exceed 1:12 (~8%)",
       "applicability": "international standard",
       "confidence": "primary-source-checked"
+    },
+    {
+      "id": "paving-palette-default",
+      "topic": "street and sidewalk paving",
+      "value": {
+        "carriagewayHighway": "asphalt_worn",
+        "carriagewayArterial": "asphalt_worn",
+        "carriagewayResidential": "asphalt_worn",
+        "carriagewayAlley": "asphalt_worn",
+        "carriagewayShared": "concrete_pavers",
+        "carriagewayRural": "asphalt_worn",
+        "sidewalkCommercial": "concrete_pavers",
+        "sidewalkResidential": "concrete_broom",
+        "sidewalkAlley": "concrete_broom",
+        "sidewalkPark": "gravel",
+        "plaza": "concrete_pavers",
+        "curbStandard": "concrete",
+        "curbHistoric": "granite",
+        "curbShared": "flush"
+      },
+      "unit": null,
+      "metricValue": {
+        "carriagewayHighway": "asphalt_worn",
+        "carriagewayArterial": "asphalt_worn",
+        "carriagewayResidential": "asphalt_worn",
+        "carriagewayAlley": "asphalt_worn",
+        "carriagewayShared": "concrete_pavers",
+        "carriagewayRural": "asphalt_worn",
+        "sidewalkCommercial": "concrete_pavers",
+        "sidewalkResidential": "concrete_broom",
+        "sidewalkAlley": "concrete_broom",
+        "sidewalkPark": "gravel",
+        "plaza": "concrete_pavers",
+        "curbStandard": "concrete",
+        "curbHistoric": "granite",
+        "curbShared": "flush"
+      },
+      "condition": "International urban street baseline material palette: asphalt carriageways, concrete or unit-paver accessible footways, concrete standard curbs with stone curbs in historic cores and flush curbs on shared streets.",
+      "source": "Global Street Design Guide (NACTO / Global Designing Cities Initiative, 2016) & ISO 21542:2021",
+      "section": "Ch. 6 Designing Streets for People (Sidewalks, Shared Streets, Paving Materials); ISO 21542 Clause 7",
+      "url": "https://globaldesigningcities.org/publication/global-street-design-guide/",
+      "quote": "Select durable, slip-resistant paving materials appropriate to pedestrian volume, vehicle loading, and local context.",
+      "applicability": "international guideline",
+      "confidence": "primary-source-checked"
+    },
+    {
+      "id": "special-paving-corridors",
+      "topic": "street and sidewalk paving",
+      "value": [],
+      "unit": null,
+      "metricValue": [],
+      "condition": "Root international baseline defines no city-specific corridor paving overrides; municipal and regional rulebook layers supply cited local corridors.",
+      "source": "Global Street Design Guide (NACTO / Global Designing Cities Initiative, 2016)",
+      "section": "Ch. 6 Designing Streets for People",
+      "url": "https://globaldesigningcities.org/publication/global-street-design-guide/",
+      "quote": "Local context and historic districts inform corridor-specific paving selections.",
+      "applicability": "international guideline",
+      "confidence": "primary-source-checked"
     }
   ]
 }

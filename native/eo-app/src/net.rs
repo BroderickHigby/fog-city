@@ -441,7 +441,11 @@ fn parse(raw: &[String]) -> Result<(Args, NetOpts)> {
             | "--bike-lane-green" | "--no-bike-lane-green"
             | "--survey-parking" | "--no-survey-parking" | "--midblock-crossings" | "--no-midblock-crossings"
             // (render-only: colour and footway shading, no vertex moves; set at startup by main)
-            | "--market-brick" | "--no-market-brick" => {}
+            | "--market-brick" | "--no-market-brick"
+            | "--smooth-curb-step" | "--no-smooth-curb-step"
+            | "--sidewalk-blend" | "--no-sidewalk-blend"
+            | "--driveway-cuts" | "--no-driveway-cuts"
+            | "--real-paving" | "--no-real-paving" => {}
             // the CC0 set A uses (render-only: the server needs none; models.rs, eo-landmarks rocks::scan read them)
             s if eo_render::cc0::SET_A_FLAGS.contains(&s) => {}
             // the kit look switches (main.rs `kit_look_switch`): the client plans the buildings it draws

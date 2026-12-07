@@ -92,6 +92,8 @@ struct PlayOpts {
     swim: eo_player::swim::SwimOptions,
     /// Explicit frame interval for a play capture. Each route supplies its usual shots by default.
     capture_every: Option<usize>,
+    /// (`--smooth-curb-step` / `--no-smooth-curb-step`) Smooth angled curb traversal without jumping.
+    smooth_curb_step: bool,
 }
 
 /// The play look's process-wide switches (statics and the one environment
@@ -112,6 +114,9 @@ pub struct PlayGlobals {
     survey_parking: Option<bool>,
     midblock_crossings: Option<bool>,
     streetscape: Option<bool>,
+    sidewalk_blend: Option<bool>,
+    driveway_cuts: Option<bool>,
+    real_paving: Option<bool>,
     market_brick: Option<bool>,
     rocketbox_motions: Option<bool>,
     palm_detail: Option<bool>,
@@ -171,6 +176,12 @@ impl PlayGlobals {
         if let Some(v) = self.survey_parking { eo_street::options::set_survey_parking(v); }
         if let Some(v) = self.midblock_crossings { eo_street::options::set_midblock(v); }
         if let Some(v) = self.streetscape { eo_street::options::set_streetscape(v); }
+        if let Some(v) = self.sidewalk_blend { eo_street::options::set_sidewalk_blend(v); }
+        if let Some(v) = self.driveway_cuts { eo_street::options::set_driveway_cuts(v); }
+        if let Some(v) = self.real_paving {
+            eo_street::options::set_real_paving(v);
+            eo_render::street_pbr::set_real_paving(v);
+        }
         if let Some(v) = self.market_brick { eo_street::options::set_market_brick(v); }
         if let Some(v) = self.rocketbox_motions { eo_agents::motion::set_enabled(v); }
         if let Some(v) = self.palm_detail { eo_landmarks::features::set_palm_detail(v); }
@@ -405,7 +416,7 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
         && !raw.iter().any(|s| s == "--no-boat-interiors");
     let mut g = PlayGlobals::default();
     let mut test_character = crate::test_characters::Options::default();
-    let mut o = PlayOpts { vehicle: VehicleConfig { model: VehicleModel::Sedan, ..Default::default() }, contact_physics: true, pedestrian_physics: false, npc_interact: false, physics_location: None, gate_drive: false, boat_drive: false, bicycle_paint: eo_agents::hex_packed("#187d7b"), record_physics: false, replay_physics: None, dive: None, beaver_spawn: false, subway_spawn: false, spawn: None, interior_eye: true, car_door_animation: false, bench: false, frames: None, segments: None, render: true, collision_threads: 2, swim: Default::default(), capture_every: None };
+    let mut o = PlayOpts { vehicle: VehicleConfig { model: VehicleModel::Sedan, ..Default::default() }, contact_physics: true, pedestrian_physics: false, npc_interact: false, physics_location: None, gate_drive: false, boat_drive: false, bicycle_paint: eo_agents::hex_packed("#187d7b"), record_physics: false, replay_physics: None, dive: None, beaver_spawn: false, subway_spawn: false, spawn: None, interior_eye: true, car_door_animation: false, bench: false, frames: None, segments: None, render: true, collision_threads: 2, swim: Default::default(), capture_every: None, smooth_curb_step: false };
     let interactive_play = raw.iter().any(|s| s == "--play") && !raw.iter().any(|s| s == "--bench");
     // The play look: interactive play always, `--play --bench` only when `--play-look` asks
     // (so the walk/drive bench can time the frame the player sees).
@@ -821,6 +832,10 @@ fn parse_full(raw: &[String]) -> Result<(Args, PlayOpts, PlayGlobals)> {
             "--traffic-incidents" | "--no-traffic-incidents" => g.traffic_incidents = Some(s == "--traffic-incidents"),
             "--traffic-emergencies" | "--no-traffic-emergencies" => g.traffic_emergencies = Some(s == "--traffic-emergencies"),
             "--streetscape" | "--no-streetscape" => g.streetscape = Some(s == "--streetscape"),
+            "--smooth-curb-step" | "--no-smooth-curb-step" => o.smooth_curb_step = s == "--smooth-curb-step",
+            "--sidewalk-blend" | "--no-sidewalk-blend" => g.sidewalk_blend = Some(s == "--sidewalk-blend"),
+            "--driveway-cuts" | "--no-driveway-cuts" => g.driveway_cuts = Some(s == "--driveway-cuts"),
+            "--real-paving" | "--no-real-paving" => g.real_paving = Some(s == "--real-paving"),
             "--structure-weather" => a.look.structure_weather = true,
             "--no-structure-weather" => a.look.structure_weather = false,
             "--car-signals" => a.look.car_signals = true,
@@ -1857,6 +1872,7 @@ fn bench(args: &Args, opts: &PlayOpts, process_start: Instant) -> Result<()> {
         let spawn_load_ms = t_spawn.elapsed().as_secs_f64() * 1e3;
         start.y = cw.arrival_y(start.x, start.z);
         let mut player = Player::new(start, yaw0);
+        player.character.smooth_curb_step = opts.smooth_curb_step;
         player.spawn_config = replay.as_ref().map_or(config, |r| r.vehicle);
         if bicycle_mount {
             let q = glam::DQuat::from_rotation_y(yaw0);
@@ -2611,7 +2627,7 @@ mod window {
             yaw = start.1;
             eprintln!("Playable dive {name} at {feet:.2}, facing {yaw:.2} radians");
         }
-        let player = if let Some(location) = &saved {
+        let mut player = if let Some(location) = &saved {
             location.restore(&mut cw)?
         } else {
             cw.load_blocking(feet, pworld::LOAD_RADIUS_M);
@@ -2631,6 +2647,7 @@ mod window {
             }
             player
         };
+        player.character.smooth_curb_step = opts.smooth_curb_step;
         let event_loop = EventLoop::new()?;
         let swim_feed = swim_water::SwimWaterFeed::new(opts.swim, &world);
         let mut app = App {
@@ -5559,18 +5576,30 @@ mod play_defaults_tests {
         assert_eq!((a.look.car_lamps, a.look.car_wet), (0, 0), "car-lamps/car-wet remain opt-in for Apple Metal compiler safety");
         assert!(!a.look.structure_weather && !a.look.car_signals && a.look.injury_fx, "Phase 4A switches remain opt-in with injury_fx enabled by default");
         assert_eq!(g.streetscape, None, "--streetscape remains opt-in");
+        assert_eq!(g.sidewalk_blend, None, "--sidewalk-blend remains opt-in");
+        assert_eq!(g.driveway_cuts, None, "--driveway-cuts remains opt-in");
+        assert_eq!(g.real_paving, None, "--real-paving remains opt-in");
+        assert!(!o.smooth_curb_step, "--smooth-curb-step remains opt-in");
         assert_eq!(g.traffic_incidents, None, "--traffic-incidents remains opt-in");
         assert_eq!(g.traffic_emergencies, None, "--traffic-emergencies remains opt-in");
         assert_eq!(g.injury_fx, None);
-        let (a_on, _, g_on) = parse_full(&raw(&["--play", "--streetscape", "--streetscape-look", "--structure-weather", "--car-signals", "--traffic-incidents", "--traffic-emergencies", "--no-injury-fx"])).unwrap();
+        let (a_on, o_on, g_on) = parse_full(&raw(&["--play", "--streetscape", "--streetscape-look", "--smooth-curb-step", "--sidewalk-blend", "--driveway-cuts", "--real-paving", "--structure-weather", "--car-signals", "--traffic-incidents", "--traffic-emergencies", "--no-injury-fx"])).unwrap();
         assert!(a_on.look.structure_weather && a_on.look.car_signals && !a_on.look.injury_fx);
+        assert!(o_on.smooth_curb_step);
         assert_eq!(g_on.streetscape, Some(true));
+        assert_eq!(g_on.sidewalk_blend, Some(true));
+        assert_eq!(g_on.driveway_cuts, Some(true));
+        assert_eq!(g_on.real_paving, Some(true));
         assert_eq!(g_on.traffic_incidents, Some(true));
         assert_eq!(g_on.traffic_emergencies, Some(true));
         assert_eq!(g_on.injury_fx, Some(false), "--no-injury-fx must update both Track 1 agents and Track 4 look");
-        let (a_off, _, g_off) = parse_full(&raw(&["--play", "--streetscape", "--no-streetscape", "--structure-weather", "--no-structure-weather", "--car-signals", "--no-car-signals", "--traffic-incidents", "--no-traffic-incidents", "--traffic-emergencies", "--no-traffic-emergencies", "--no-injury-fx", "--injury-fx"])).unwrap();
+        let (a_off, o_off, g_off) = parse_full(&raw(&["--play", "--streetscape", "--no-streetscape", "--smooth-curb-step", "--no-smooth-curb-step", "--sidewalk-blend", "--no-sidewalk-blend", "--driveway-cuts", "--no-driveway-cuts", "--real-paving", "--no-real-paving", "--structure-weather", "--no-structure-weather", "--car-signals", "--no-car-signals", "--traffic-incidents", "--no-traffic-incidents", "--traffic-emergencies", "--no-traffic-emergencies", "--no-injury-fx", "--injury-fx"])).unwrap();
         assert!(!a_off.look.structure_weather && !a_off.look.car_signals && a_off.look.injury_fx);
+        assert!(!o_off.smooth_curb_step);
         assert_eq!(g_off.streetscape, Some(false));
+        assert_eq!(g_off.sidewalk_blend, Some(false));
+        assert_eq!(g_off.driveway_cuts, Some(false));
+        assert_eq!(g_off.real_paving, Some(false));
         assert_eq!(g_off.traffic_incidents, Some(false));
         assert_eq!(g_off.traffic_emergencies, Some(false));
         assert_eq!(g_off.injury_fx, Some(true), "--injury-fx must re-enable both Track 1 agents and Track 4 look");

@@ -642,6 +642,10 @@ impl StreetWorld {
     /// One bank strip between two outer rail points, outward along `out`.
     #[allow(clippy::too_many_arguments)]
     fn bank(&self, m: &mut TileMesh, own: Option<usize>, a: [f64; 2], ay: f64, a_out: [f64; 2], b: [f64; 2], by: f64, b_out: [f64; 2]) {
+        if self.o.sidewalk_blend {
+            self.bank_blended(m, own, a, ay, a_out, b, by, b_out);
+            return;
+        }
         let foot = |p: [f64; 2], y: f64, out: [f64; 2]| {
             let carpet = self.edge_ground(p[0], p[1]);
             let drop = y - (carpet - self.o.verge_undercut);
@@ -776,6 +780,207 @@ impl StreetWorld {
         }
         let edge = tone(VERGE(), 1.15);
         m.quad(Layer::Verge, [p3(a, ay), p3(b, by), p3(fb, fby), p3(fa, fay)], [edge, edge, VERGE(), VERGE()], None);
+    }
+
+    /// (`--sidewalk-blend`) Walkable sidewalk-to-ground blending & overlap-free attachment for
+    /// default (`!streetscape`) street tiles:
+    /// - Steep uphill cuts (`> curb_face_height`) retain crisp vertical `Layer::CurbFace` walls.
+    /// - Steep open-ground drops (`> verge_max_drop`) retain crisp vertical `Layer::CurbFace` walls.
+    /// - Adjacent buildings within frontage reach receive flush `Layer::Sidewalk` concrete closure
+    ///   (never a 0.5–1.2 m vertical cliff into a pit in front of the building).
+    /// - Nearby lower paving within `curb_face_height` closes only the shallow step down to the
+    ///   adjacent paving (never dangling `RETAINING_TUCK_M` down into an open plaza).
+    /// - Flanked urban plazas, inter-sidewalk gaps, transit entrances, and building setbacks omit
+    ///   downward-diving verge trenches and vertical cliffs so `ground_overlay` stitches the entire
+    ///   plaza seamlessly flush to the surrounding sidewalks.
+    /// - Open parks and unbuilt ground emit smooth walkable graded aprons (`slope <= verge_grade_tan`,
+    ///   preferring `ideal_grade_tan`) flush to `drawn_open_ground` with zero `verge_undercut`.
+    #[allow(clippy::too_many_arguments)]
+    fn bank_blended(&self, m: &mut TileMesh, own: Option<usize>, a: [f64; 2], ay: f64, a_out: [f64; 2], b: [f64; 2], by: f64, b_out: [f64; 2]) {
+        let curb_h = self.o.curb_face_height;
+        let verge_grade_tan = self.o.verge_grade_tan.max(1e-3);
+        let ideal_grade_tan = (verge_grade_tan * 0.65).max(self.o.ramp_running_slope_max);
+        let verge_min_reach = self.o.verge_min_reach.max(0.05);
+        let verge_max_drop = self.o.verge_max_drop.max(curb_h);
+        let max_blend_reach = (verge_max_drop / verge_grade_tan).max(self.o.verge_reach);
+        let step = self.o.frontage_step.max(0.05);
+        let probe = self.o.walk_probe_m.max(step);
+        let embed = self.o.foundation_embed_m.max(0.05);
+        let face_out = [a_out[0] + b_out[0], a_out[1] + b_out[1]];
+        let face_in = [-face_out[0], -face_out[1]];
+
+        // 1. Steep uphill cut (`> curb_face_height` behind the walk): crisp uphill retaining wall.
+        let rise = |p: [f64; 2], y: f64, out: [f64; 2]| -> Option<f64> {
+            let q = [p[0] + out[0] * probe, p[1] + out[1] * probe];
+            let g = self.edge_ground(q[0], q[1]);
+            (g - y > curb_h).then_some(g)
+        };
+        let (ra, rb) = (rise(a, ay, a_out), rise(b, by, b_out));
+        if ra.is_some() || rb.is_some() {
+            let (ta, tb) = (ra.unwrap_or(ay).max(ay), rb.unwrap_or(by).max(by));
+            let (a2, b2) = ([a[0] + a_out[0] * COPING_WIDTH_M, a[1] + a_out[1] * COPING_WIDTH_M], [b[0] + b_out[0] * COPING_WIDTH_M, b[1] + b_out[1] * COPING_WIDTH_M]);
+            let cope = self.o.pavement_repairs
+                && wall_coping()
+                && (ta - ay).max(tb - by) > COPING_MIN_RISE_M
+                && !self.buildings.contains(a2[0], a2[1])
+                && !self.buildings.contains(b2[0], b2[1]);
+            let (ca, cb) = if cope { (ta + COPING_UPSTAND_M, tb + COPING_UPSTAND_M) } else { (ta, tb) };
+            m.quad(Layer::CurbFace, [p3(a, ay - RETAINING_TUCK_M), p3(b, by - RETAINING_TUCK_M), p3(b, cb), p3(a, ca)], [CURB_FACE(); 4], Some(face_in));
+            if cope {
+                let first_coping = m.layers.len();
+                m.quad(Layer::CurbTop, [p3(a, ca), p3(b, cb), p3(b2, cb), p3(a2, ca)], [CURB_TOP(); 4], None);
+                m.mark_edge_paving(first_coping);
+                let back = |p: [f64; 2], top: f64| (self.edge_ground(p[0], p[1]) - self.o.verge_undercut).min(top) - RETAINING_TUCK_M;
+                m.quad(Layer::CurbFace, [p3(a2, ca), p3(b2, cb), p3(b2, back(b2, cb)), p3(a2, back(a2, ca))], [CURB_FACE(); 4], Some(face_out));
+            }
+            return;
+        }
+
+        let qa0 = [a[0] + a_out[0] * probe, a[1] + a_out[1] * probe];
+        let qb0 = [b[0] + b_out[0] * probe, b[1] + b_out[1] * probe];
+        let ga0 = self.drawn_open_ground(qa0[0], qa0[1]);
+        let gb0 = self.drawn_open_ground(qb0[0], qb0[1]);
+        let drop_a0 = ay - ga0;
+        let drop_b0 = by - gb0;
+
+        // 2. Check if another same-level street's paving sits directly outside this edge.
+        let level_gap = crate::ground::level_gap_m();
+        let near_pave = |p: [f64; 2], y: f64, out: [f64; 2]| -> Option<(f64, f64)> {
+            let mut s = step * 0.5;
+            while s <= verge_min_reach.max(probe * 2.0) + 1e-6 {
+                let q = [p[0] + out[0] * s, p[1] + out[1] * s];
+                if let Some(lv) = self.paving_level_beside(q[0], q[1], own) {
+                    if (y - lv).abs() < level_gap {
+                        return Some((s, lv));
+                    }
+                }
+                s += step;
+            }
+            None
+        };
+        let (pa, pb) = (near_pave(a, ay, a_out), near_pave(b, by, b_out));
+        if let (Some((_, lva)), Some((_, lvb))) = (pa, pb) {
+            let step_a = (ay - lva).max(0.0);
+            let step_b = (by - lvb).max(0.0);
+            // Flush or shallow step into adjacent sidewalk/curb: close only down to the adjacent
+            // paving (never `RETAINING_TUCK_M` down into bare ground!).
+            if step_a.max(step_b) > 0.03 {
+                let tuck = 0.02;
+                let ba = (lva - tuck).min(ay);
+                let bb = (lvb - tuck).min(by);
+                m.quad(Layer::CurbFace, [p3(a, ay), p3(b, by), p3(b, bb), p3(a, ba)], [CURB_FACE(); 4], Some(face_out));
+            }
+            return;
+        }
+
+        // 3. Steep drop (> verge_max_drop) right outside the walk: crisp downward retaining wall.
+        if drop_a0 > verge_max_drop || drop_b0 > verge_max_drop {
+            let ba = (ga0 - embed).min(ay - curb_h);
+            let bb = (gb0 - embed).min(by - curb_h);
+            m.quad(Layer::CurbFace, [p3(a, ay), p3(b, by), p3(b, bb), p3(a, ba)], [CURB_FACE(); 4], Some(face_out));
+            return;
+        }
+
+        // 4. Adjacent building within frontage reach (not a sheer drop): bridge flush with concrete
+        //    instead of emitting a vertical `CurbFace` cliff into a recessed pit.
+        let frontage_lim = self.o.frontage_reach + self.o.frontage_past_line;
+        let bldg_hit = |p: [f64; 2], out: [f64; 2]| -> Option<f64> {
+            if self.buildings.contains(p[0] + out[0] * probe, p[1] + out[1] * probe) {
+                return Some(probe);
+            }
+            self.buildings.ray_wall(p, out, frontage_lim).map(|h| h.t)
+        };
+        if let (Some(da), Some(db)) = (bldg_hit(a, a_out), bldg_hit(b, b_out)) {
+            let ra_b = (da + step * 2.0).min(frontage_lim);
+            let rb_b = (db + step * 2.0).min(frontage_lim);
+            let clear = |p: [f64; 2], out: [f64; 2], r: f64| -> bool {
+                let mut s = step;
+                while s <= r {
+                    let q = [p[0] + out[0] * s, p[1] + out[1] * s];
+                    if self.paving_level_beside(q[0], q[1], own).is_some() {
+                        return false;
+                    }
+                    s += step;
+                }
+                true
+            };
+            if clear(a, a_out, ra_b) && clear(b, b_out, rb_b) {
+                let walk_c = crate::material::StreetMaterial::get().tint("sidewalk");
+                let a2 = [a[0] + a_out[0] * ra_b, a[1] + a_out[1] * ra_b];
+                let b2 = [b[0] + b_out[0] * rb_b, b[1] + b_out[1] * rb_b];
+                let first_bridge = m.layers.len();
+                m.quad(Layer::Sidewalk, [p3(a, ay), p3(b, by), p3(b2, by), p3(a2, ay)], [walk_c; 4], None);
+                m.mark_edge_paving(first_bridge);
+                return;
+            }
+        }
+
+        // 5. Flanked urban plaza, inter-sidewalk gap, transit entrance, or building setback:
+        //    omit downward-sinking verge ditches and vertical cliffs so `ground_overlay` stitches
+        //    the entire plaza smoothly flush to the surrounding sidewalks.
+        if self.flanked_plaza_side(a, ay, a_out, own) || self.flanked_plaza_side(b, by, b_out, own) {
+            return;
+        }
+
+        // 6. Open ground / wide park: smooth walkable graded apron (`slope <= verge_grade_tan`,
+        //    preferring `ideal_grade_tan`) meeting `drawn_open_ground` flush (ZERO `verge_undercut`!).
+        let solve_foot = |p: [f64; 2], y: f64, out: [f64; 2]| -> Option<([f64; 2], f64)> {
+            let mut max_clear = max_blend_reach;
+            let mut s = step;
+            while s <= max_blend_reach + 1e-6 {
+                let q = [p[0] + out[0] * s, p[1] + out[1] * s];
+                let hit_pave = self.paving_level_beside(q[0], q[1], own).is_some_and(|lv| (lv - y).abs() < level_gap);
+                if hit_pave || self.buildings.contains(q[0], q[1]) || self.cut_floor(q[0], q[1]).is_some() || self.shore_pressed(q[0], q[1]) {
+                    max_clear = (s - step).max(0.0);
+                    break;
+                }
+                s += step;
+            }
+            if max_clear < verge_min_reach {
+                return None;
+            }
+            let mut best_ideal: Option<([f64; 2], f64)> = None;
+            let mut best_walkable: Option<([f64; 2], f64)> = None;
+            let mut r = verge_min_reach;
+            loop {
+                let rc = r.min(max_clear);
+                let fp = [p[0] + out[0] * rc, p[1] + out[1] * rc];
+                let eg = self.drawn_open_ground(fp[0], fp[1]);
+                let d_down = y - eg;
+                let d_up = eg - y;
+                let slope = d_down.max(d_up).max(0.0) / rc;
+                if d_down <= verge_max_drop && d_up <= curb_h {
+                    if slope <= ideal_grade_tan && best_ideal.is_none() {
+                        best_ideal = Some((fp, eg));
+                        break;
+                    }
+                    if slope <= verge_grade_tan && best_walkable.is_none() {
+                        best_walkable = Some((fp, eg));
+                    }
+                }
+                if rc >= max_clear - 1e-6 {
+                    break;
+                }
+                r += step;
+            }
+            best_ideal.or(best_walkable)
+        };
+        if let (Some((fa, fay)), Some((fb, fby))) = (solve_foot(a, ay, a_out), solve_foot(b, by, b_out)) {
+            let edge = tone(VERGE(), 1.15);
+            m.quad(Layer::Verge, [p3(a, ay), p3(b, by), p3(fb, fby), p3(fa, fay)], [edge, edge, VERGE(), VERGE()], None);
+        } else if let (Some((_, lva)), _) | (_, Some((_, lva))) = (pa, pb) {
+            let lvb = pb.map(|(_, l)| l).unwrap_or(lva);
+            let lva = pa.map(|(_, l)| l).unwrap_or(lvb);
+            if (ay - lva).max(by - lvb) > 0.03 {
+                let tuck = 0.02;
+                m.quad(Layer::CurbFace, [p3(a, ay), p3(b, by), p3(b, (lvb - tuck).min(by)), p3(a, (lva - tuck).min(ay))], [CURB_FACE(); 4], Some(face_out));
+            }
+        } else if drop_a0 > curb_h || drop_b0 > curb_h {
+            // Tight clearance with a drop > curb height and no adjacent plaza -> crisp retaining wall.
+            let ba = (ga0 - embed).min(ay - curb_h);
+            let bb = (gb0 - embed).min(by - curb_h);
+            m.quad(Layer::CurbFace, [p3(a, ay), p3(b, by), p3(b, bb), p3(a, ba)], [CURB_FACE(); 4], Some(face_out));
+        }
     }
 
     /// Frontage depth at a frame and side (a simplified `frontageDepth`): pave to

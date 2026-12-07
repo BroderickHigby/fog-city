@@ -17,8 +17,8 @@ pub fn spawn_plan(park_widths: bool) -> JoinHandle<Result<(StreetOptions, Street
         let t = std::time::Instant::now();
         let o = StreetOptions::load()?;
         let sc = StreetCity::load_with_park_widths(park_widths)?;
-        // (`--street-dress`) the kit's garage doors, installed before the plan cuts kerbs at them
-        if eo_street::street_dress::street_dress() { eo_render::kerb_cuts::install_cached(); }
+        // (`--street-dress` / `--driveway-cuts`) the kit's garage doors, installed before plan / driveway extraction
+        if eo_street::street_dress::street_dress() || o.driveway_cuts { eo_render::kerb_cuts::install_cached(); }
         let plan = eo_street::plan::build_plan(&sc, &o);
         eprintln!("startup: street plan {:.0} ms", t.elapsed().as_secs_f64() * 1e3);
         Ok((o, sc, plan))

@@ -7,7 +7,7 @@
 //! - Tag ground / bridge / ramp / tunnel / cut-and-cover levels and deterministic 64-bit stable IDs.
 
 use crate::geom2d::{
-    P2, arc_lengths, bboxes_overlap, bbox, dedupe_polyline, dist, dot, intersect_segments,
+    P2, arc_lengths, bboxes_overlap, bbox, cross, dedupe_polyline, dist, dot, intersect_segments,
     normalize, polyline_length, project_point_to_polyline, sample_polyline, slice_polyline, sub,
 };
 use crate::ingest::{SourceNetwork, SourceOneway, SourceWay};
@@ -78,6 +78,14 @@ pub struct Corridor {
     #[serde(default)]
     pub over_cut: bool,
     pub taper_hint: crate::ingest::TaperHintKind,
+    #[serde(default)]
+    pub surface: Option<String>,
+    #[serde(default)]
+    pub sidewalk_surface: Option<String>,
+    #[serde(default)]
+    pub kerb_material: Option<String>,
+    #[serde(default)]
+    pub smoothness: Option<String>,
     pub points: Vec<P2>,
     pub start_cluster: usize,
     pub end_cluster: usize,
@@ -94,6 +102,25 @@ impl Corridor {
 
     pub fn is_pedestrian_only(&self) -> bool {
         matches!(self.highway.as_str(), "footway" | "path" | "pedestrian" | "steps")
+    }
+
+    /// Project this cleaned corridor back into a minimal `SourceWay` carrying the street
+    /// identity, geometry, and Tier-1 OSM paving tags needed by `paving_material::resolve`.
+    pub fn to_paving_source_way(&self) -> SourceWay {
+        let mut sw = SourceWay::simple(
+            &format!("corridor-{}", self.id),
+            &self.name,
+            &self.highway,
+            self.points.clone(),
+        );
+        sw.kerb_free = self.kerb_free;
+        sw.rural_verge_ditch = self.rural_verge_ditch;
+        sw.shared_plaza = self.shared_plaza;
+        sw.surface = self.surface.clone();
+        sw.sidewalk_surface = self.sidewalk_surface.clone();
+        sw.kerb_material = self.kerb_material.clone();
+        sw.smoothness = self.smoothness.clone();
+        sw
     }
 }
 
@@ -443,6 +470,11 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
     // 3. Merge parallel opposite-direction divided carriageways into single median corridors.
     let mut used = vec![false; vehicle_ways.len()];
     let mut merged_ways: Vec<(SourceWay, Vec<String>, f64, SidewalkEvidence)> = Vec::new();
+    let mut is_merged_divided: Vec<bool> = Vec::new();
+    // Map `(level_id, original_endpoint_of_wi_or_wj, merged_centerline_endpoint, merged_way_idx)`
+    // so ways that originally shared an OSM node with a divided carriageway reconnect cleanly
+    // to the merged corridor instead of becoming severed dead ends!
+    let mut divided_end_anchors: Vec<(i8, P2, P2, usize)> = Vec::new();
     let mut merged_divided_pairs = 0usize;
 
     for i in 0..vehicle_ways.len() {
@@ -552,14 +584,42 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
             // and `wj`'s outer left sidewalk sits on `wi`'s right side.
             comb.sidewalk_left_m = max_opt(wi.sidewalk_left_m, wj.sidewalk_right_m);
             comb.sidewalk_right_m = max_opt(wi.sidewalk_right_m, wj.sidewalk_left_m);
+            comb.surface = wi.surface.clone().or_else(|| wj.surface.clone());
+            comb.sidewalk_surface = wi
+                .sidewalk_surface
+                .clone()
+                .or_else(|| wj.sidewalk_surface.clone());
+            comb.kerb_material = wi
+                .kerb_material
+                .clone()
+                .or_else(|| wj.kerb_material.clone());
+            comb.smoothness = wi.smoothness.clone().or_else(|| wj.smoothness.clone());
             let mut ev = sidewalk_ev[i].clone();
             ev.left_present |= sidewalk_ev[j].left_present;
             ev.right_present |= sidewalk_ev[j].right_present;
             ev.folded_footway_ids.extend(sidewalk_ev[j].folded_footway_ids.clone());
+            let merged_idx = merged_ways.len();
+            if comb.points.len() >= 2 {
+                let c_s = comb.points[0];
+                let c_e = *comb.points.last().unwrap();
+                for orig_end in [
+                    wi.points[0],
+                    *wi.points.last().unwrap(),
+                    wj.points[0],
+                    *wj.points.last().unwrap(),
+                ] {
+                    let target = if dist(orig_end, c_s) <= dist(orig_end, c_e) { c_s } else { c_e };
+                    if dist(orig_end, target) > curb_h {
+                        divided_end_anchors.push((comb.layer, orig_end, target, merged_idx));
+                    }
+                }
+            }
             merged_ways.push((comb, vec![wi.id.clone(), wj.id.clone()], median_w, ev));
+            is_merged_divided.push(true);
         } else {
             let median_w = wi.median_width_m.unwrap_or(0.0);
             merged_ways.push((wi.clone(), vec![wi.id.clone()], median_w, sidewalk_ev[i].clone()));
+            is_merged_divided.push(false);
         }
     }
 
@@ -571,6 +631,118 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
             0.0,
             SidewalkEvidence { left_present: false, right_present: false, folded_footway_ids: Vec::new() },
         ));
+        is_merged_divided.push(false);
+    }
+
+    // 3b. Reconnect ways whose endpoints originally coincided with a divided-carriageway node
+    //     that shifted to the merged corridor's midpoint in Step 3 (prevents severed dead ends
+    //     and median-stub sidewalks on divided boulevards generically worldwide!).
+    if !divided_end_anchors.is_empty() {
+        let anchor_snap_tol = curb_h * 3.0;
+        let mut drop_stub = vec![false; merged_ways.len()];
+        let mut fold_ids_into: Vec<(usize, Vec<String>)> = Vec::new();
+        for idx in 0..merged_ways.len() {
+            if is_merged_divided[idx]
+                || merged_ways[idx].0.roundabout
+                || merged_ways[idx].0.points.len() < 2
+            {
+                continue;
+            }
+            let lvl = merged_ways[idx].0.layer;
+            let p_start = merged_ways[idx].0.points[0];
+            let p_end = *merged_ways[idx].0.points.last().unwrap();
+            let find_anchor = |pt: P2| -> Option<(P2, usize)> {
+                let mut best: Option<(f64, P2, usize)> = None;
+                for &(alvl, orig, target, midx) in &divided_end_anchors {
+                    if alvl != lvl {
+                        continue;
+                    }
+                    let d = dist(pt, orig);
+                    if d <= anchor_snap_tol && best.is_none_or(|b| d < b.0) {
+                        best = Some((d, target, midx));
+                    }
+                }
+                best.map(|(_, t, m)| (t, m))
+            };
+            let a_start = find_anchor(p_start);
+            let a_end = find_anchor(p_end);
+            // Pure median-crossing stub whose BOTH ends belonged to the same divided intersection:
+            // collapse cleanly into the host divided corridor (preserving way provenance).
+            if let (Some((t0, m0)), Some((t1, _))) = (a_start, a_end) {
+                if dist(t0, t1) <= anchor_snap_tol {
+                    drop_stub[idx] = true;
+                    fold_ids_into.push((m0, merged_ways[idx].1.clone()));
+                    continue;
+                }
+            }
+            for (at_start, anchor) in [(true, a_start), (false, a_end)] {
+                let Some((target, _)) = anchor else { continue };
+                let pts = &mut merged_ways[idx].0.points;
+                if pts.len() < 2 {
+                    continue;
+                }
+                let cur_end = if at_start { pts[0] } else { *pts.last().unwrap() };
+                let shift = sub(target, cur_end);
+                let shift_d = dist(cur_end, target);
+                if shift_d <= 1e-3 {
+                    continue;
+                }
+                let in_dir = if at_start {
+                    normalize(sub(pts[0], pts[1]))
+                } else {
+                    let n = pts.len();
+                    normalize(sub(pts[n - 1], pts[n - 2]))
+                };
+                let align = dot(in_dir, normalize(shift));
+                if align > 0.55 {
+                    // Cross street collinearly extending into the merged boulevard centerline.
+                    if at_start {
+                        pts.insert(0, target);
+                    } else {
+                        pts.push(target);
+                    }
+                } else if align < -0.55 {
+                    // Way enters from the median side: snap cleanly without folding back.
+                    let _ = snap_corridor_end_and_out_dir(pts, at_start, target);
+                } else {
+                    // Parallel continuation shifting laterally into the merged centerline:
+                    // smooth cubic S-blend over the terminal reach so no sharp kink occurs.
+                    let cum = arc_lengths(pts);
+                    let tot = *cum.last().unwrap_or(&0.0);
+                    let blend_len = (shift_d * 2.5).min(tot * 0.45).max(shift_d);
+                    for (k, pt) in pts.iter_mut().enumerate() {
+                        let d_end = if at_start { cum[k] } else { (tot - cum[k]).max(0.0) };
+                        if d_end < blend_len {
+                            let u = (1.0 - d_end / blend_len.max(1e-6)).clamp(0.0, 1.0);
+                            let w = u * u * (3.0 - 2.0 * u);
+                            pt[0] += shift[0] * w;
+                            pt[1] += shift[1] * w;
+                        }
+                    }
+                    if at_start {
+                        pts[0] = target;
+                    } else {
+                        *pts.last_mut().unwrap() = target;
+                    }
+                    let cleaned = dedupe_polyline(pts, 1e-3);
+                    if cleaned.len() >= 2 {
+                        *pts = cleaned;
+                    }
+                }
+            }
+        }
+        for (midx, ids) in fold_ids_into {
+            merged_ways[midx].1.extend(ids);
+        }
+        if drop_stub.iter().any(|&d| d) {
+            let mut keep_w = Vec::with_capacity(merged_ways.len());
+            for (idx, item) in merged_ways.into_iter().enumerate() {
+                if !drop_stub[idx] {
+                    keep_w.push(item);
+                }
+            }
+            merged_ways = keep_w;
+        }
     }
 
     // 4. Split crossing ways at the same `level_id` that cross without a shared node.
@@ -618,64 +790,132 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
         }
     }
 
-    // 4b. Snap & split T-junction / ramp endpoints that sit inside a same-level corridor's
-    //     carriageway envelope (e.g., farm lane stopping 0.6 m short of a rural highway,
-    //     or exit ramp starting on an unmerged half-carriageway next to a merged median corridor!).
-    for i in 0..merged_ways.len() {
-        let li = merged_ways[i].0.layer;
-        if merged_ways[i].0.points.len() < 2 {
-            continue;
-        }
-        for at_start in [true, false] {
-            let p_end = if at_start {
-                merged_ways[i].0.points[0]
-            } else {
-                *merged_ways[i].0.points.last().unwrap()
-            };
-            // Skip endpoints that already coincide with another same-level way's endpoint.
-            let already_joined = (0..merged_ways.len()).any(|j| {
-                j != i
-                    && merged_ways[j].0.layer == li
-                    && (dist(p_end, merged_ways[j].0.points[0]) < 0.25
-                        || dist(p_end, *merged_ways[j].0.points.last().unwrap()) < 0.25)
-            });
-            if already_joined {
+    // 4b. Snap & split T-junction / ramp / offset multi-way merge nodes that sit inside a
+    //     same-level corridor's carriageway envelope (e.g., farm lane stopping short of a
+    //     rural highway, exit ramp starting beside a merged median corridor, or two converging
+    //     roads sharing an offset OSM node strictly inside a boulevard's carriageway!).
+    {
+        let join_eps = curb_h * 1.65;
+        let mut ep_visited = vec![false; merged_ways.len() * 2];
+        let mut ep_groups: Vec<(i8, P2, Vec<(usize, bool)>)> = Vec::new();
+        for i in 0..merged_ways.len() {
+            if merged_ways[i].0.points.len() < 2 {
                 continue;
             }
+            let li = merged_ways[i].0.layer;
+            for (ei_off, at_start) in [(0usize, true), (1usize, false)] {
+                let eid = i * 2 + ei_off;
+                if ep_visited[eid] {
+                    continue;
+                }
+                let p0 = if at_start {
+                    merged_ways[i].0.points[0]
+                } else {
+                    *merged_ways[i].0.points.last().unwrap()
+                };
+                ep_visited[eid] = true;
+                let mut members = vec![(i, at_start)];
+                for j in (i + 1)..merged_ways.len() {
+                    if merged_ways[j].0.layer != li || merged_ways[j].0.points.len() < 2 {
+                        continue;
+                    }
+                    for (ej_off, j_start) in [(0usize, true), (1usize, false)] {
+                        let ejd = j * 2 + ej_off;
+                        if ep_visited[ejd] {
+                            continue;
+                        }
+                        let pj = if j_start {
+                            merged_ways[j].0.points[0]
+                        } else {
+                            *merged_ways[j].0.points.last().unwrap()
+                        };
+                        if dist(p0, pj) <= join_eps {
+                            ep_visited[ejd] = true;
+                            members.push((j, j_start));
+                        }
+                    }
+                }
+                ep_groups.push((li, p0, members));
+            }
+        }
+
+        for (li, p_end, members) in ep_groups {
+            if members.iter().any(|&(mi, _)| merged_ways[mi].0.roundabout) {
+                continue;
+            }
+            let is_single = members.len() == 1;
             let mut best: Option<(usize, f64, P2, f64)> = None;
             for j in 0..merged_ways.len() {
-                if j == i || merged_ways[j].0.layer != li {
+                if merged_ways[j].0.layer != li
+                    || merged_ways[j].0.points.len() < 2
+                    || members.iter().any(|&(mi, _)| mi == j)
+                {
                     continue;
                 }
                 let wj = &merged_ways[j].0;
                 let half_j = est_way_half_width(wj, lane_w, parking_w, gutter_w) + merged_ways[j].2 * 0.5;
-                let snap_tol = (half_j + lane_w * 0.35).max(1.5);
+                let snap_tol = if is_single {
+                    (half_j + lane_w * 0.35).max(curb_h * 10.0)
+                } else {
+                    // Multi-way offset node: must sit strictly inside `j`'s carriageway half-width!
+                    half_j
+                };
                 if !bboxes_overlap((p_end, p_end), way_bboxes[j], snap_tol) {
                     continue;
                 }
                 if let Some((sj, _, d, q)) = project_point_to_polyline(p_end, &wj.points) {
-                    let tot_j = polyline_length(&wj.points);
-                    if d <= snap_tol && sj > 0.25 && sj < tot_j - 0.25 {
-                        if best.is_none_or(|b| d < b.3) {
-                            best = Some((j, sj, q, d));
+                    let cj = arc_lengths(&wj.points);
+                    let tot_j = *cj.last().unwrap_or(&0.0);
+                    if d > snap_tol || sj <= join_eps || sj >= tot_j - join_eps {
+                        continue;
+                    }
+                    if !is_single {
+                        // Do not pull a multi-way node onto `j` if it already lies close to an
+                        // endpoint of `j` (Step 5 handles endpoint-to-endpoint clustering!) OR if
+                        // any member runs nearly parallel alongside `j` (like a parallel frontage road).
+                        if sj < half_j || (tot_j - sj) < half_j {
+                            continue;
                         }
+                        let (_, j_dir) = sample_polyline(&wj.points, &cj, sj);
+                        let all_converging = members.iter().all(|&(mi, m_start)| {
+                            let mp = &merged_ways[mi].0.points;
+                            if mp.len() < 2 {
+                                return false;
+                            }
+                            let mc = arc_lengths(mp);
+                            let mtot = *mc.last().unwrap_or(&0.0);
+                            let probe = (half_j * 2.0).min(mtot * 0.5).max(curb_h * 4.0);
+                            let s_probe = if m_start { probe } else { (mtot - probe).max(0.0) };
+                            let (pt_far, _) = sample_polyline(mp, &mc, s_probe);
+                            let m_dir = normalize(sub(pt_far, p_end));
+                            let far_d = project_point_to_polyline(pt_far, &wj.points)
+                                .map_or(f64::INFINITY, |r| r.2);
+                            dot(m_dir, j_dir).abs() < 0.965 && far_d > d + curb_h * 2.0
+                        });
+                        if !all_converging {
+                            continue;
+                        }
+                    }
+                    if best.is_none_or(|b| d < b.3) {
+                        best = Some((j, sj, q, d));
                     }
                 }
             }
             if let Some((j, sj, q, d)) = best {
-                if d > 1e-3 {
-                    if at_start {
-                        merged_ways[i].0.points.insert(0, q);
-                        // Shift existing split params of `i` by the prepended connector length.
-                        for sp in &mut split_params[i] {
-                            if *sp > 0.0 {
-                                *sp += d;
+                for &(mi, m_start) in &members {
+                    if d > 1e-3 {
+                        if m_start {
+                            merged_ways[mi].0.points.insert(0, q);
+                            for sp in &mut split_params[mi] {
+                                if *sp > 0.0 {
+                                    *sp += d;
+                                }
                             }
-                        }
-                    } else {
-                        merged_ways[i].0.points.push(q);
-                        if let Some(last) = split_params[i].last_mut() {
-                            *last += d;
+                        } else {
+                            merged_ways[mi].0.points.push(q);
+                            if let Some(last) = split_params[mi].last_mut() {
+                                *last += d;
+                            }
                         }
                     }
                 }
@@ -728,6 +968,10 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
                 cul_de_sac: w.cul_de_sac,
                 over_cut: w.over_cut,
                 taper_hint: w.taper_hint,
+                surface: w.surface.clone(),
+                sidewalk_surface: w.sidewalk_surface.clone(),
+                kerb_material: w.kerb_material.clone(),
+                smoothness: w.smoothness.clone(),
                 points: pts,
                 start_cluster: 0,
                 end_cluster: 0,
@@ -802,12 +1046,18 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
         })
         .collect();
 
+    let max_cluster_span = lane_w * 6.0 + corner_r;
+    let max_lat_yank = lane_w * 1.65;
+    let short_loop_max = lane_w * 3.0 + curb_h * 4.0;
+    let micro_link_max = gutter_w + curb_h;
+
     let mut absorbed = vec![false; corridors.len()];
-    for _pass in 0..2 {
+    for _pass in 0..4 {
         let mut changed = false;
         let mut deg: BTreeMap<usize, usize> = BTreeMap::new();
         let mut root_max_half: BTreeMap<usize, f64> = BTreeMap::new();
         let mut root_pts: BTreeMap<usize, (i8, Vec<P2>)> = BTreeMap::new();
+        let mut root_ends: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
         for eid in 0..num_ends {
             let ci = eid / 2;
             if absorbed[ci] {
@@ -822,12 +1072,18 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
             }
             let (lvl, pt) = end_pos(&corridors, eid);
             root_pts.entry(r).or_insert_with(|| (lvl, Vec::new())).1.push(pt);
+            root_ends.entry(r).or_default().push(eid);
         }
 
-        // Helper: reject any cluster union whose combined original endpoint span would exceed
-        // `14.0 m`, preventing multi-intersection transitive chain-merges across divided
-        // boulevards/expressways (e.g. Geary Blvd & Masonic Ave) from yanking arterials sideways!
-        let can_unite_span = |parent: &mut [usize], root_pts: &BTreeMap<usize, (i8, Vec<P2>)>, a: usize, b: usize| -> bool {
+        // Helper: reject any cluster union whose combined original endpoint span exceeds the
+        // rulebook-derived `max_cluster_span` OR that would yank any surviving multi-lane road
+        // laterally by more than `max_lat_yank` (prevents transitive chain-merges across divided
+        // boulevards/expressways while allowing wide longitudinal & oblique multi-road merges!).
+        let can_unite_clusters = |parent: &mut [usize],
+                                  root_pts: &BTreeMap<usize, (i8, Vec<P2>)>,
+                                  root_ends: &BTreeMap<usize, Vec<usize>>,
+                                  a: usize,
+                                  b: usize| -> bool {
             let ra = find(parent, a);
             let rb = find(parent, b);
             if ra == rb {
@@ -839,18 +1095,91 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
             let mut max_x = f64::NEG_INFINITY;
             let mut min_z = f64::INFINITY;
             let mut max_z = f64::NEG_INFINITY;
+            let mut sx = 0.0_f64;
+            let mut sz = 0.0_f64;
+            let mut cnt = 0.0_f64;
             for p in pa.iter().chain(pb.iter()) {
                 min_x = min_x.min(p[0]);
                 max_x = max_x.max(p[0]);
                 min_z = min_z.min(p[1]);
                 max_z = max_z.max(p[1]);
+                sx += p[0];
+                sz += p[1];
+                cnt += 1.0;
             }
-            (max_x - min_x).hypot(max_z - min_z) <= 14.0
+            if (max_x - min_x).hypot(max_z - min_z) > max_cluster_span {
+                return false;
+            }
+            let cm = [sx / cnt.max(1.0), sz / cnt.max(1.0)];
+            for r_chk in [ra, rb] {
+                if let Some(eids) = root_ends.get(&r_chk) {
+                    for &eid in eids {
+                        let ci = eid / 2;
+                        let other_r = find(parent, eid ^ 1);
+                        if other_r == ra || other_r == rb {
+                            // Connector being absorbed between `ra` and `rb`.
+                            continue;
+                        }
+                        let c = &corridors[ci];
+                        if c.points.len() < 2 {
+                            continue;
+                        }
+                        let at_start = eid % 2 == 0;
+                        let p_end = if at_start { c.points[0] } else { *c.points.last().unwrap() };
+                        let shift_d = dist(p_end, cm);
+                        if shift_d <= cluster_radius {
+                            continue;
+                        }
+                        let c_len = c.length();
+                        if c_len < shift_d * 1.15 {
+                            return false;
+                        }
+                        if corridor_est_half[ci] >= lane_w {
+                            let cum = arc_lengths(&c.points);
+                            let probe = (c_len * 0.35).clamp(lane_w, lane_w * 4.0).min(c_len);
+                            let s_p = if at_start { probe } else { (c_len - probe).max(0.0) };
+                            let (pt_far, _) = sample_polyline(&c.points, &cum, s_p);
+                            let out_dir = normalize(sub(pt_far, p_end));
+                            let lat_shift = cross(sub(cm, p_end), out_dir).abs();
+                            if lat_shift > max_lat_yank {
+                                return false;
+                            }
+                        }
+                    }
+                }
+            }
+            true
         };
 
-        // 5a. Absorb short connectors between two multi-way intersections (`d >= 3`) whose
-        //     length cannot fit both endpoint junction footprints (capped at 13.5 m & 14 m span
-        //     so real divided-road pairs like Geary & Masonic stay straight and never chain-merge!).
+        let merge_root_bookkeeping = |parent: &mut [usize],
+                                      root_pts: &mut BTreeMap<usize, (i8, Vec<P2>)>,
+                                      root_ends: &mut BTreeMap<usize, Vec<usize>>,
+                                      a: usize,
+                                      b: usize| {
+            let ra = find(parent, a);
+            let rb = find(parent, b);
+            if ra == rb {
+                return;
+            }
+            let pa = root_pts.get(&ra).map(|v| v.1.clone()).unwrap_or_default();
+            let pb = root_pts.get(&rb).map(|v| v.1.clone()).unwrap_or_default();
+            let ea = root_ends.get(&ra).cloned().unwrap_or_default();
+            let eb = root_ends.get(&rb).cloned().unwrap_or_default();
+            unite(parent, ra, rb);
+            let nr = find(parent, ra);
+            if let Some(entry) = root_pts.get_mut(&nr) {
+                entry.1 = pa;
+                entry.1.extend(pb);
+            }
+            if let Some(entry) = root_ends.get_mut(&nr) {
+                *entry = ea;
+                entry.extend(eb);
+            }
+        };
+
+        // 5a. Absorb short connectors between multi-way intersections (`d >= 3`) whose
+        //     length cannot fit both endpoint junction footprints, or short stubs between
+        //     a multi-leg junction (`d >= 3`) and a degree-2 joint sitting inside its half-width.
         for ci in 0..corridors.len() {
             if absorbed[ci] || corridors[ci].roundabout {
                 continue;
@@ -858,7 +1187,7 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
             let r0 = find(&mut parent, 2 * ci);
             let r1 = find(&mut parent, 2 * ci + 1);
             if r0 == r1 {
-                if corridors[ci].length() <= 10.0 {
+                if corridors[ci].length() <= short_loop_max {
                     absorbed[ci] = true;
                     changed = true;
                 }
@@ -866,39 +1195,47 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
             }
             let d0 = deg.get(&r0).copied().unwrap_or(0);
             let d1 = deg.get(&r1).copied().unwrap_or(0);
+            let c_len = corridors[ci].length();
             if d0 >= 3 && d1 >= 3 {
                 let h0 = root_max_half.get(&r0).copied().unwrap_or(lane_w);
                 let h1 = root_max_half.get(&r1).copied().unwrap_or(lane_w);
-                let min_clear_len = (h0 + h1 + corner_r).min(13.5);
-                if corridors[ci].length() <= min_clear_len
-                    && can_unite_span(&mut parent, &root_pts, 2 * ci, 2 * ci + 1)
+                let min_clear_len = (h0 + h1 + corner_r).min(max_cluster_span);
+                if c_len <= min_clear_len
+                    && can_unite_clusters(&mut parent, &root_pts, &root_ends, 2 * ci, 2 * ci + 1)
                 {
-                    let pa = root_pts.get(&r0).map(|v| v.1.clone()).unwrap_or_default();
-                    let pb = root_pts.get(&r1).map(|v| v.1.clone()).unwrap_or_default();
-                    unite(&mut parent, 2 * ci, 2 * ci + 1);
-                    let nr = find(&mut parent, 2 * ci);
-                    if let Some(entry) = root_pts.get_mut(&nr) {
-                        entry.1 = pa;
-                        entry.1.extend(pb);
-                    }
+                    merge_root_bookkeeping(&mut parent, &mut root_pts, &mut root_ends, 2 * ci, 2 * ci + 1);
                     absorbed[ci] = true;
                     changed = true;
                 }
-            } else if d0 >= 2 && d1 >= 2 && corridors[ci].length() <= 0.8 {
-                unite(&mut parent, 2 * ci, 2 * ci + 1);
+            } else if (d0 >= 3 && d1 == 2) || (d1 >= 3 && d0 == 2) {
+                let h_multi = if d0 >= 3 {
+                    root_max_half.get(&r0).copied().unwrap_or(lane_w)
+                } else {
+                    root_max_half.get(&r1).copied().unwrap_or(lane_w)
+                };
+                let stub_lim = (h_multi * 0.90).min(lane_w * 2.5);
+                if c_len <= stub_lim
+                    && can_unite_clusters(&mut parent, &root_pts, &root_ends, 2 * ci, 2 * ci + 1)
+                {
+                    merge_root_bookkeeping(&mut parent, &mut root_pts, &mut root_ends, 2 * ci, 2 * ci + 1);
+                    absorbed[ci] = true;
+                    changed = true;
+                }
+            } else if d0 >= 2 && d1 >= 2 && c_len <= micro_link_max {
+                merge_root_bookkeeping(&mut parent, &mut root_pts, &mut root_ends, 2 * ci, 2 * ci + 1);
                 absorbed[ci] = true;
                 changed = true;
             }
         }
 
         // 5b. Merge distinct multi-leg intersection clusters (both `deg >= 3`) on the same level
-        // whose estimated junction footprints overlap (capped at 13.5 m distance & 14.0 m span to
-        // prevent multi-block chain merging across divided arterials).
-        let multi_roots: Vec<(usize, i8, P2, f64, usize)> = root_pts
+        //     whose estimated junction footprints overlap, plus offset converging terminal endpoints
+        //     (`deg == 1`) that terminate inside a same-level cluster's combined carriageway half-widths!
+        let all_roots: Vec<(usize, i8, P2, f64, usize)> = root_pts
             .iter()
             .filter_map(|(&r, (lvl, pts))| {
                 let d = deg.get(&r).copied().unwrap_or(0);
-                if d >= 3 && !pts.is_empty() {
+                if d >= 1 && !pts.is_empty() {
                     let n = pts.len() as f64;
                     let c = [
                         pts.iter().map(|p| p[0]).sum::<f64>() / n,
@@ -911,27 +1248,60 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
                 }
             })
             .collect();
-        for a in 0..multi_roots.len() {
-            for b in (a + 1)..multi_roots.len() {
-                if multi_roots[a].1 != multi_roots[b].1 {
+        for a in 0..all_roots.len() {
+            for b in (a + 1)..all_roots.len() {
+                if all_roots[a].1 != all_roots[b].1 {
                     continue;
                 }
-                if multi_roots[a].4 < 3 && multi_roots[b].4 < 3 {
-                    continue;
-                }
-                let d_ab = dist(multi_roots[a].2, multi_roots[b].2);
-                if d_ab < (multi_roots[a].3 + multi_roots[b].3 + corner_r * 0.5).min(13.5) {
-                    let ra = find(&mut parent, multi_roots[a].0);
-                    let rb = find(&mut parent, multi_roots[b].0);
-                    if ra != rb && can_unite_span(&mut parent, &root_pts, ra, rb) {
-                        let pa = root_pts.get(&ra).map(|v| v.1.clone()).unwrap_or_default();
-                        let pb = root_pts.get(&rb).map(|v| v.1.clone()).unwrap_or_default();
-                        unite(&mut parent, ra, rb);
-                        let nr = find(&mut parent, ra);
-                        if let Some(entry) = root_pts.get_mut(&nr) {
-                            entry.1 = pa;
-                            entry.1.extend(pb);
-                        }
+                let (ra0, _, ca, ha, da) = all_roots[a];
+                let (rb0, _, cb, hb, db) = all_roots[b];
+                let d_ab = dist(ca, cb);
+                let should_merge = if da >= 3 && db >= 3 {
+                    d_ab < (ha + hb + corner_r * 0.5).min(max_cluster_span)
+                } else if (da == 1 && db >= 2) || (db == 1 && da >= 2) {
+                    let (term_r, term_p, term_h, host_p, host_h) = if da == 1 {
+                        (ra0, ca, ha, cb, hb)
+                    } else {
+                        (rb0, cb, hb, ca, ha)
+                    };
+                    let snap_r = (host_h + term_h * 0.5).min(max_cluster_span * 0.6);
+                    if d_ab < snap_r {
+                        // Verify the terminal corridor is converging toward `host_p`, not pointing away!
+                        root_ends
+                            .get(&term_r)
+                            .and_then(|v| v.first())
+                            .is_some_and(|&eid| {
+                                let ci = eid / 2;
+                                let c = &corridors[ci];
+                                if c.points.len() < 2 || c.roundabout {
+                                    return false;
+                                }
+                                let at_start = eid % 2 == 0;
+                                let c_len = c.length();
+                                if c_len < d_ab * 1.5 {
+                                    return false;
+                                }
+                                let cum = arc_lengths(&c.points);
+                                let probe = (c_len * 0.35).clamp(lane_w, lane_w * 3.0).min(c_len);
+                                let s_p = if at_start { probe } else { (c_len - probe).max(0.0) };
+                                let (pt_far, _) = sample_polyline(&c.points, &cum, s_p);
+                                let out_dir = normalize(sub(pt_far, term_p));
+                                let to_host = normalize(sub(host_p, term_p));
+                                // Terminal approaches `host_p` if `out_dir` (going away from endpoint)
+                                // points opposite or oblique away from `to_host` (`dot <= 0.25`)!
+                                dot(out_dir, to_host) <= 0.25
+                            })
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                };
+                if should_merge {
+                    let ra = find(&mut parent, ra0);
+                    let rb = find(&mut parent, rb0);
+                    if ra != rb && can_unite_clusters(&mut parent, &root_pts, &root_ends, ra, rb) {
+                        merge_root_bookkeeping(&mut parent, &mut root_pts, &mut root_ends, ra, rb);
                         changed = true;
                     }
                 }
@@ -950,7 +1320,7 @@ pub fn clean_network(source: &SourceNetwork, rulebook: &Rulebook) -> Result<Clea
     for (ci, c) in corridors.into_iter().enumerate() {
         let r0 = find(&mut parent, 2 * ci);
         let r1 = find(&mut parent, 2 * ci + 1);
-        if absorbed[ci] || (r0 == r1 && !c.roundabout && (c.points.len() < 3 || c.length() <= 10.0)) {
+        if absorbed[ci] || (r0 == r1 && !c.roundabout && (c.points.len() < 3 || c.length() <= short_loop_max)) {
             absorbed_by_root.entry(r0).or_default().extend(c.source_way_ids);
             continue;
         }

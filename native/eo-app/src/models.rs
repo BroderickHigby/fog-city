@@ -605,7 +605,18 @@ fn build_renderer(ctx: &GpuContext, world: &World, args: &Args, format: wgpu::Te
     if pavement_age {
         features.street |= eo_render::look::PAVEMENT_AGE;
     }
-    let streetscape_look = opt_street_switch("streetscape-look", crate::streetscape_look());
+    let real_paving = opt_street_switch(
+        "real-paving",
+        crate::real_paving() || eo_street::options::real_paving(),
+    );
+    eo_render::street_pbr::set_real_paving(real_paving);
+    if real_paving {
+        features.street |= eo_render::look::REAL_PAVING;
+    }
+    let streetscape_look = opt_street_switch(
+        "streetscape-look",
+        crate::streetscape_look() || (real_paving && eo_street::options::streetscape()),
+    );
     eo_render::street::set_streetscape_look(streetscape_look);
     if streetscape_look {
         features.street |= eo_render::look::STREETSCAPE_LOOK;

@@ -123,6 +123,18 @@ pub struct SourceWay {
     pub shared_plaza: bool,
     pub cul_de_sac: bool,
     pub taper_hint: TaperHintKind,
+    /// Optional OSM `surface=` tag (e.g. `"asphalt"`, `"cobblestone"`, `"paving_stones"`, `"brick"`, `"gravel"`).
+    #[serde(default)]
+    pub surface: Option<String>,
+    /// Optional OSM `sidewalk:surface=` tag (e.g. `"concrete"`, `"paving_stones"`, `"brick"`).
+    #[serde(default)]
+    pub sidewalk_surface: Option<String>,
+    /// Optional OSM `kerb=` / `kerb:material=` tag (e.g. `"granite"`, `"concrete"`, `"flush"`).
+    #[serde(default)]
+    pub kerb_material: Option<String>,
+    /// Optional OSM `smoothness=` tag (e.g. `"excellent"`, `"good"`, `"intermediate"`, `"bad"`, `"very_bad"`).
+    #[serde(default)]
+    pub smoothness: Option<String>,
     pub points: Vec<P2>,
     pub provenance: ProvenanceKind,
 }
@@ -162,6 +174,10 @@ impl SourceWay {
             shared_plaza: false,
             cul_de_sac: false,
             taper_hint: TaperHintKind::None,
+            surface: None,
+            sidewalk_surface: None,
+            kerb_material: None,
+            smoothness: None,
             points,
             provenance: ProvenanceKind::OsmTag,
         }
