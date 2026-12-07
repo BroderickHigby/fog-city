@@ -29,7 +29,7 @@ fn sky_contact_shadow(world: vec3<f32>, ng: vec3<f32>) -> f32 {
         return 1.0;
     }
     let dims = vec2<i32>(textureDimensions(lk_ao_z));
-    let cine = SF_CINEMATIC_SHADERS && SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC);
+    let cine = (SF_CINEMATIC_SHADERS || SF_PHOTOREAL) && SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC);
     let graz = 1.0 - clamp(nl, 0.0, 1.0);
     let bias = select(max(0.022, dist * 0.0015), max(0.013, dist * 0.0012) * (1.0 + 1.35 * graz), cine);
     let start = world + ng * bias;
@@ -62,7 +62,7 @@ fn sky_contact_shadow(world: vec3<f32>, ng: vec3<f32>) -> f32 {
         }
     }
     let occ = clamp(hits / select(0.45 * 8.0, 2.20, cine), 0.0, 1.0);
-    return 1.0 - occ * select(0.72, 0.82, cine) * fade * smoothstep(select(0.0, 0.02, cine), 0.25, nl);
+    return 1.0 - occ * select(0.72, select(0.82, 0.86, SF_PHOTOREAL), cine) * fade * smoothstep(select(0.0, 0.02, cine), 0.25, nl);
 // sf:end
 // sf:WEATHER_FX_FLOOR-
     let dims = vec2<i32>(textureDimensions(lk_ao_z));
@@ -690,9 +690,17 @@ fn sky_local_lights_ao(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, diffuse: ve
             // wide retail windows cast gentle sidewalk spill (~25-55 lux) without blowing
             // out sidewalks, canopy soffits, or adjacent awnings.
             let area = max(li.size, 0.5);
+// sf:PHOTOREAL-
             let transom = 1.0 - 0.88 * smoothstep(0.08, 0.55, max(-l.y, 0.0));
             shape = smoothstep(0.18, 0.96, ca) * transom * 0.55;
             d2_eff = d2 + 1.15 * area + 1.5;
+// sf:PHOTOREAL+
+            // (`--photoreal`) Open storefront bay reveal lobe so lit retail windows throw
+            // realistic warm spill across foreground grass verges, palm trunks, and brick.
+            let transom = 1.0 - 0.72 * smoothstep(0.12, 0.62, max(-l.y, 0.0));
+            shape = smoothstep(0.02, 0.78, ca) * transom * 1.15;
+            d2_eff = d2 + 0.50 * area + 0.65;
+// sf:end
         }
         var e = li.intensity * shape * w * w / d2_eff * nl;
 // sf:SUPERMARKET+
@@ -1477,7 +1485,9 @@ fn sky_ssr_cine_uv(p: vec3<f32>) -> vec3<f32> {
 }
 
 fn sky_ssr_cine(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec4<f32> {
-    if (!sky_on(skyu.flags.x, SKY_SSR) || skyu.flags.z == 0u || look.ao_params.x < 0.5 || rough > SKY_CINE_SSR_ROUGH.y || frame.copy_step.z > 0.5) {
+    let ssr_r_lo = select(SKY_CINE_SSR_ROUGH.x, 0.36, SF_PHOTOREAL);
+    let ssr_r_hi = select(SKY_CINE_SSR_ROUGH.y, 0.58, SF_PHOTOREAL);
+    if (!sky_on(skyu.flags.x, SKY_SSR) || skyu.flags.z == 0u || look.ao_params.x < 0.5 || rough > ssr_r_hi || frame.copy_step.z > 0.5) {
         return vec4<f32>(0.0);
     }
     let r = reflect(-v, n);
@@ -1573,12 +1583,12 @@ fn sky_ssr_cine(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec
     c = c * min(1.0, cap / max(lk_luma(c), 1e-4));
     let edge = smoothstep(0.0, 0.05, min(min(q.x, 1.0 - q.x), min(q.y, 1.0 - q.y)));
 // sf:UNIFIED_REFLECT-
-    let w = edge * solid * (1.0 - smoothstep(SKY_CINE_SSR_ROUGH.x, SKY_CINE_SSR_ROUGH.y, rough)) * (1.0 - smoothstep(0.4, 0.6, r.y));
+    let w = edge * solid * (1.0 - smoothstep(ssr_r_lo, ssr_r_hi, rough)) * (1.0 - smoothstep(0.4, 0.6, r.y));
 // sf:end
 // sf:UNIFIED_REFLECT+
     let ry_fade = 1.0 - smoothstep(select(0.4, 0.52, ur_vert), select(0.6, 0.72, ur_vert), r.y);
     let dist_fade = select(1.0, 1.0 - smoothstep(55.0, 110.0, range), ur_vert);
-    let w = edge * solid * (1.0 - smoothstep(SKY_CINE_SSR_ROUGH.x, SKY_CINE_SSR_ROUGH.y, rough)) * ry_fade * dist_fade;
+    let w = edge * solid * (1.0 - smoothstep(ssr_r_lo, ssr_r_hi, rough)) * ry_fade * dist_fade;
 // sf:end
     return vec4<f32>(c, w);
 }
@@ -1820,20 +1830,26 @@ fn sky_w2_street(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>,
     // the halo is saturated ground: as wet as the film can be
     let soak = max(w, ph.y);
     if (cine && n_geom.y > 0.7) {
-        sky_streak_w = select(max(soak, pud), max(soak * 0.45, pud), relief && !asphalt);
+        sky_streak_w = select(max(soak, pud), max(soak * select(0.45, 0.78, SF_PHOTOREAL), pud), relief && !asphalt);
         sky_streak_pud = pud;
     }
     sky_w2_water = max(soak, pud);
     if (held) {
         // (`--wet-relief`) Lekner & Dorf: the film and the ground under a pond alike
         (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), sky_wr_darken((*s).albedo), max(soak, pud));
+        if (SF_PHOTOREAL) {
+            (*s).albedo = (*s).albedo * mix(1.0, 0.78, ph.y) * mix(1.0, 0.86, pud);
+        }
     } else {
-        (*s).albedo = (*s).albedo * mix(1.0, darken, soak) * mix(1.0, SKY_W2_UNDER_WATER, pud) * mix(1.0, SKY_W2_HALO_DARKEN, ph.y);
+        let dk = select(darken, darken * 0.78, SF_PHOTOREAL);
+        let uw = select(SKY_W2_UNDER_WATER, SKY_W2_UNDER_WATER * 0.88, SF_PHOTOREAL);
+        let hd = select(SKY_W2_HALO_DARKEN, SKY_W2_HALO_DARKEN * 0.84, SF_PHOTOREAL);
+        (*s).albedo = (*s).albedo * mix(1.0, dk, soak) * mix(1.0, uw, pud) * mix(1.0, hd, ph.y);
     }
     let v = normalize(skyu.eye.xyz - world);
     let graze = smoothstep(0.26, 0.05, abs(dot(n_geom, v))) * select(0.0, 1.0, n_geom.y > 0.95);
     var film = mix(wet_rough, 0.06, graze * 0.92);
-    if (relief && !held) {
+    if (relief && select(!held, !asphalt, SF_PHOTOREAL)) {
         sky_wr_iso = 1.0; // (`--wet-relief`) a walk's film is isotropic for the trace
     }
     if (held || (relief && !asphalt)) {
@@ -1842,9 +1858,14 @@ fn sky_w2_street(s: ptr<function, Surface>, world: vec3<f32>, n_geom: vec3<f32>,
         // coarse damp unworn aggregate/shoulders (0.30-0.44), and damp sidewalks (0.38-0.55),
         // keeping mirror puddles (0.02-0.04) visually distinct from wet film.
         film = wet_rough * sky_wr_film_k((*s).rough, asphalt);
+        if (SF_PHOTOREAL) {
+            // (`--photoreal`) Restrained grazing water-sheet collapse keeps low-angle wet road
+            // and promenade sheen luminous while keeping mirror puddles clearly distinct.
+            film = mix(film, min(film, select(0.11, 0.085, asphalt)), graze * select(0.36, 0.48, asphalt));
+        }
     }
     let soak_r = pow(clamp(soak, 0.0, 1.0), 0.78);
-    (*s).rough = mix(mix((*s).rough, film, soak_r), min(film, max(SKY_W2_WATER_ROUGH * 4.5, 0.095)), ph.y * 0.65);
+    (*s).rough = mix(mix((*s).rough, film, soak_r), min(film, max(SKY_W2_WATER_ROUGH * 4.5, select(0.095, 0.075, SF_PHOTOREAL))), ph.y * 0.65);
     var n = normalize(mix((*s).n, n_geom, clamp(soak * select(0.70, 0.75, asphalt), 0.0, 1.0)));
     if (pud > 0.01) {
         (*s).rough = mix((*s).rough, sky_w2_lobe(fp), pud);
@@ -1884,8 +1905,10 @@ fn sky_w2_generic(s: ptr<function, Surface>, ng: vec3<f32>, world: vec3<f32>, al
             sky_streak_pud = pud;
         }
         sky_w2_water = max(soak, pud);
-        (*s).albedo = (*s).albedo * mix(1.0, mix(1.0, SKY_W2_GROUND.x, porosity), soak) * mix(1.0, SKY_W2_UNDER_WATER, pud) * mix(1.0, SKY_W2_HALO_DARKEN, ph.y);
-        (*s).rough = mix((*s).rough, min((*s).rough, SKY_W2_GROUND.y), soak);
+        let gr_dk = select(SKY_W2_GROUND.x, 0.38, SF_PHOTOREAL);
+        let gr_rg = select(SKY_W2_GROUND.y, 0.16, SF_PHOTOREAL);
+        (*s).albedo = (*s).albedo * mix(1.0, mix(1.0, gr_dk, porosity), soak) * mix(1.0, SKY_W2_UNDER_WATER, pud) * mix(1.0, SKY_W2_HALO_DARKEN, ph.y);
+        (*s).rough = mix((*s).rough, min((*s).rough, gr_rg), soak);
         var n = normalize(mix((*s).n, ng, clamp(soak * 0.7, 0.0, 1.0)));
         if (pud > 0.01) {
             (*s).rough = mix((*s).rough, sky_w2_lobe(fp), pud);
@@ -1902,8 +1925,10 @@ fn sky_w2_generic(s: ptr<function, Surface>, ng: vec3<f32>, world: vec3<f32>, al
     let run = st_noise(vec2<f32>(dot(world.xz, t) * SKY_W2_RUNS.x, world.y * SKY_W2_RUNS.y + 5.3));
     // (an hour after the rain, `--weather damp`, the walls have half dried)
     let ww = w * mix(SKY_W2_WALL.x, SKY_W2_WALL.y, smoothstep(0.5, 0.8, run)) * select(1.0, 0.5, sky_on(skyu.flags.x, SKY_DAMP));
-    (*s).albedo = (*s).albedo * mix(1.0, mix(1.0, SKY_W2_WALL.z, porosity), ww);
-    (*s).rough = mix((*s).rough, min((*s).rough, SKY_W2_WALL.w), ww);
+    let wl_dk = select(SKY_W2_WALL.z, 0.46, SF_PHOTOREAL);
+    let wl_rg = select(SKY_W2_WALL.w, 0.26, SF_PHOTOREAL);
+    (*s).albedo = (*s).albedo * mix(1.0, mix(1.0, wl_dk, porosity), ww);
+    (*s).rough = mix((*s).rough, min((*s).rough, wl_rg), ww);
     sky_w2_water = ww * 0.5;
 }
 
@@ -2015,7 +2040,12 @@ fn sky_wr_pond(p: vec2<f32>, fp: f32) -> vec2<f32> {
 
 /// Lekner & Dorf's wet albedo over the dry one, for albedo `a`.
 fn sky_wr_darken(a: vec3<f32>) -> vec3<f32> {
-    return vec3<f32>(SKY_WR_LEKNER.x) / (vec3<f32>(1.0) - SKY_WR_LEKNER.y * clamp(a, vec3<f32>(0.0), vec3<f32>(1.0)));
+    let ac = clamp(a, vec3<f32>(0.0), vec3<f32>(1.0));
+    if (SF_PHOTOREAL) {
+        // (`--photoreal`) Deeper porous wet internal scattering in asphalt binder & sandstone pores.
+        return vec3<f32>(0.36) / (vec3<f32>(1.0) - 0.56 * ac);
+    }
+    return vec3<f32>(SKY_WR_LEKNER.x) / (vec3<f32>(1.0) - SKY_WR_LEKNER.y * ac);
 }
 
 /// The film's roughness over the look's at a surface of dry roughness `rough`
@@ -2031,15 +2061,26 @@ fn sky_wr_film_k(rough: f32, asphalt: bool) -> f32 {
         let t_seal = smoothstep(0.26, 0.48, rough);
         let t_rut = smoothstep(0.48, 0.70, rough);
         let t_coarse = smoothstep(0.70, 0.92, rough);
-        target_r = 0.105 + 0.032 * t_seal + 0.055 * t_rut + 0.232 * t_coarse;
+        if (SF_PHOTOREAL) {
+            // (`--photoreal`) Slick wheel tracks (0.13-0.21) straddle LB_MIRROR_ROUGH=0.20;
+            // coarse damp crown/shoulders (0.24-0.34) stay cleanly inside SSR reflection range.
+            target_r = 0.075 + 0.032 * t_seal + 0.075 * t_rut + 0.155 * t_coarse;
+        } else {
+            target_r = 0.105 + 0.032 * t_seal + 0.055 * t_rut + 0.232 * t_coarse;
+        }
     } else {
         // Granite curbs (dry 0.42-0.78 -> wet 0.28-0.46) and broom-finished
         // concrete sidewalks & curbs (dry 0.65-0.95 -> wet 0.38-0.55).
-        target_r = mix(0.28, 0.55, smoothstep(0.40, 0.94, rough));
+        if (SF_PHOTOREAL) {
+            target_r = mix(0.17, 0.32, smoothstep(0.40, 0.94, rough));
+        } else {
+            target_r = mix(0.28, 0.55, smoothstep(0.40, 0.94, rough));
+        }
     }
     let base = select(SKY_CINE_WET_ROUGH.y, SKY_CINE_WET_ROUGH.x, asphalt);
-    let k = clamp(target_r / max(base, 0.05), SKY_WR_FILM_K.x, SKY_WR_FILM_K.y);
-    sky_wr_alpha_k = clamp(k * k, 0.32, 4.2);
+    let k_lo = select(SKY_WR_FILM_K.x, 0.40, SF_PHOTOREAL);
+    let k = clamp(target_r / max(base, 0.05), k_lo, SKY_WR_FILM_K.y);
+    sky_wr_alpha_k = clamp(k * k, select(0.32, 0.18, SF_PHOTOREAL), 4.2);
     return k;
 }
 
@@ -2536,7 +2577,7 @@ fn sky_sr_ssr(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rough: f32) -> vec4<
     let ang = SKY_SR_CONE.x * vec2<f32>(a_across * cw, a_along) * ppr;
     let ang_r = SKY_SR_CONE.x * SKY_W2_RING_LOBE.y * vec2<f32>(cw, 1.0) * ppr;
     let ring = sky_w2_ring * sky_streak_pud;
-    let fade = 1.0 - smoothstep(SKY_CINE_SSR_ROUGH.x, SKY_CINE_SSR_ROUGH.y, rough);
+    let fade = 1.0 - smoothstep(select(SKY_CINE_SSR_ROUGH.x, 0.36, SF_PHOTOREAL), select(SKY_CINE_SSR_ROUGH.y, 0.58, SF_PHOTOREAL), rough);
     let range = length(world - skyu.eye.xyz);
     let h = sky_sr_trace(world, r, j);
     var hit_w = 0.0;

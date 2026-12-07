@@ -128,7 +128,8 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     // (`--interior-pbr`) inside the market and within 10 m: the 4 mm..45 cm crevices under bottles,
     // jars, boxes and shelf lips (a tighter tangent bias and a second, short horizon search).
     let interior_macro = vd < 10.0 && ao_sm_inside(P + look.cam_pos.xyz);
-    let tan_bias = select(0.03, mix(0.004, 0.03, smoothstep(0.5, 8.0, vd)), interior_macro);
+    let out_tan_bias = select(0.03, mix(0.004, 0.03, smoothstep(1.5, 16.0, vd)), SF_PHOTOREAL);
+    let tan_bias = select(out_tan_bias, mix(0.004, 0.03, smoothstep(0.5, 8.0, vd)), interior_macro);
     let macro_reach = select(0.0, min(0.45 * focal / max(vd, 0.1), 42.0), interior_macro);
     var macro_vis = 0.0;
 // sf:end
@@ -174,7 +175,7 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 // Coplanar detail (paint lifted 12 mm, a kerb lip seen edge-on)
                 // is not an occluder: under 3 cm above the tangent plane is open.
 // sf:INTERIOR_PBR-
-                if (dot(delta, N) < 0.03) {
+                if (dot(delta, N) < select(0.03, mix(0.004, 0.03, smoothstep(1.5, 16.0, vd)), SF_PHOTOREAL)) {
 // sf:INTERIOR_PBR+
                 if (dot(delta, N) < tan_bias) { // (`--interior-pbr`: 4 mm up close in the market)
 // sf:end
@@ -271,6 +272,7 @@ fn ao_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     } else {
         vis = 1.0;
     }
-    vis = 1.0 - AO_INTENSITY * (1.0 - vis);
+    let ao_int = select(AO_INTENSITY, min(AO_INTENSITY * 1.18, 1.35), SF_PHOTOREAL);
+    vis = clamp(1.0 - ao_int * (1.0 - vis), 0.0, 1.0);
     textureStore(ao_out, hp, vec4<f32>(bounce + sun_b, vis));
 }

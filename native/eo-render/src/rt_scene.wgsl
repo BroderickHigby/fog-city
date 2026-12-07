@@ -818,11 +818,22 @@ fn rt_hit(o: vec3<f32>, d: vec3<f32>, tmin: f32, tmax: f32) -> RtHit {
             let n_coarse = rt_vnoise3(hit_p * 2.2);
             let n_fine = rt_vnoise3(hit_p * 6.5 + vec3<f32>(17.3, 31.7, 11.1));
             let n_j = rt_vnoise3(hit_p * 6.5 + vec3<f32>(43.1, 7.9, 29.3));
+// sf:PHOTOREAL-
             let dapple = 0.62 * n_coarse + 0.38 * n_fine;
             let dapple_mul = mix(vec3<f32>(0.68, 0.74, 0.64), vec3<f32>(1.18, 1.16, 0.96), smoothstep(0.22, 0.78, dapple));
             let leaf_n = normalize(n + vec3<f32>((n_fine - 0.5) * 0.20, (n_coarse - 0.5) * 0.14, (n_j - 0.5) * 0.20));
             r.n = select(leaf_n, -leaf_n, dot(leaf_n, d) > 0.0);
             r.albedo = clamp(grad_rgb * inst_col * dapple_mul, vec3<f32>(0.015), vec3<f32>(0.76));
+// sf:PHOTOREAL+
+            // (`--photoreal`) Multi-scale leaf-cluster cavities and deep natural olive-green
+            // canopy albedo so reflected street-tree proxies read as leafy foliage, not neon blobs.
+            let n_micro = rt_vnoise3(hit_p * 18.0 + vec3<f32>(5.1, 23.4, 37.9));
+            let dapple = 0.45 * n_coarse + 0.35 * n_fine + 0.20 * n_micro;
+            let dapple_mul = mix(vec3<f32>(0.24, 0.30, 0.20), vec3<f32>(0.76, 0.80, 0.56), smoothstep(0.18, 0.82, dapple));
+            let leaf_n = normalize(n + vec3<f32>((n_fine - 0.5) * 0.42 + (n_micro - 0.5) * 0.22, (n_coarse - 0.5) * 0.28, (n_j - 0.5) * 0.42 + (n_micro - 0.5) * 0.22));
+            r.n = select(leaf_n, -leaf_n, dot(leaf_n, d) > 0.0);
+            r.albedo = clamp(grad_rgb * inst_col * dapple_mul, vec3<f32>(0.012), vec3<f32>(0.42));
+// sf:end
             r.flags = RT_HF_FOLIAGE;
         } else if (vtag == RT_DYN_VTAG_VEHICLE_PAINT) {
             r.albedo = clamp(base_rgb * inst_col, vec3<f32>(0.015), vec3<f32>(0.92));
@@ -1029,7 +1040,14 @@ fn rt_eval_local_lights(p: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
             nl = clamp((nl_raw + 0.35 * sin_a) / (1.0 + 0.35 * sin_a), 0.0, 1.0);
             d2_eff = d2c + 0.35 * area;
         } else if (is_shop) {
+// sf:PHOTOREAL-
             d2_eff = d2c + 1.15 * max(li.size, 0.5) + 1.5;
+// sf:PHOTOREAL+
+            let s_area = max(li.size, 0.5);
+            let sin_s = clamp(0.45 * sqrt(s_area) / max(dist, 0.35), 0.0, 0.75);
+            nl = clamp((nl_raw + 0.25 * sin_s) / (1.0 + 0.25 * sin_s), 0.0, 1.0);
+            d2_eff = d2c + 0.50 * s_area + 0.65;
+// sf:end
         }
         if (nl <= 0.0) {
             continue;
@@ -1046,8 +1064,13 @@ fn rt_eval_local_lights(p: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
         } else if (is_shop) {
             // Match `sky_light.wgsl`: recessed-jamb reveal lobe, transom/canopy upward cutoff,
             // and oblique glazing transmittance.
+// sf:PHOTOREAL-
             let transom = 1.0 - 0.88 * smoothstep(0.08, 0.55, max(-l.y, 0.0));
             shape = smoothstep(0.18, 0.96, ca) * transom * 0.55;
+// sf:PHOTOREAL+
+            let transom = 1.0 - 0.72 * smoothstep(0.12, 0.62, max(-l.y, 0.0));
+            shape = smoothstep(0.02, 0.78, ca) * transom * 1.15;
+// sf:end
         } else if (li.kind == 5u) {
             // Pavement bounce: attenuated slightly so `mb` multi-bounce does not double-count it.
             shape = shape * 0.55;
@@ -1161,7 +1184,11 @@ fn rt_hit_light_ex(h: RtHit, o: vec3<f32>, d: vec3<f32>, sky: f32, reach: f32, e
 // sf:end
     let l = look.key_dir.xyz;
     let nl_raw = dot(h.n, l);
+// sf:PHOTOREAL-
     let nl = select(max(nl_raw, 0.0), max(nl_raw * 0.58 + 0.42, 0.0), is_foliage);
+// sf:PHOTOREAL+
+    let nl = select(max(nl_raw, 0.0), max(nl_raw * 0.78 + 0.22, 0.0), is_foliage);
+// sf:end
     var sun_vis = 0.0;
     if (nl > 0.0 && look.sun.y > -0.04) {
         if (look.key_dir.w > 0.0) {
@@ -1170,7 +1197,11 @@ fn rt_hit_light_ex(h: RtHit, o: vec3<f32>, d: vec3<f32>, sky: f32, reach: f32, e
             if (is_foliage) {
                 // Soft porous canopy transmission: crowns transmit scattered sunlight instead of
                 // collapsing to black when a neighbouring lobe clips the shadow ray.
+// sf:PHOTOREAL-
                 sun_vis = mix(0.32, 1.0, sun_vis);
+// sf:PHOTOREAL+
+                sun_vis = mix(0.06, 1.0, sun_vis);
+// sf:end
             }
         } else {
             sun_vis = 1.0;
@@ -1186,9 +1217,17 @@ fn rt_hit_light_ex(h: RtHit, o: vec3<f32>, d: vec3<f32>, sky: f32, reach: f32, e
     let night_w = 1.0 - day_sun;
     // Foliage backlit sun transmission + upper-sky canopy fill so reflected trees stay vibrant green.
     if (is_foliage && day_sun > 0.01) {
+// sf:PHOTOREAL-
         let trans = pow(max(dot(d, l), 0.0), 3.0) * 0.45 + 0.22;
         e = e + look.key.xyz * (trans * max(sun_vis, 0.45) * day_sun) * vec3<f32>(1.04, 1.22, 0.68);
         e = e + rt_rig_irradiance(vec3<f32>(0.0, 1.0, 0.0)) * (0.58 * day_sun);
+// sf:PHOTOREAL+
+        // (`--photoreal`) Gate chlorophyll translucency strictly on real `sun_vis` (never glow
+        // lime in deep canyon shade) and cut synthetic extra upper-sky lift.
+        let trans = pow(max(dot(d, l), 0.0), 3.0) * 0.28 + 0.06;
+        e = e + look.key.xyz * (trans * sun_vis * day_sun) * vec3<f32>(0.92, 1.04, 0.54);
+        e = e + rt_rig_irradiance(vec3<f32>(0.0, 1.0, 0.0)) * (0.10 * day_sun);
+// sf:end
     }
     // Shaded opposing facades & canyon bounce fill (matches `look_light.wgsl` indirect sky + street
     // bounce so north-facing / shaded opposing FiDi towers read crisply instead of black slabs).
@@ -1196,8 +1235,13 @@ fn rt_hit_light_ex(h: RtHit, o: vec3<f32>, d: vec3<f32>, sky: f32, reach: f32, e
         let phys = clamp(look.hemi_sky.w, 0.0, 1.0);
         let env_f = mix(look.ambient.w * look.env_class.x, 1.0, phys);
         let sky_fill = rt_sh(normalize(vec3<f32>(h.n.x, 0.35, h.n.z))) * env_f;
+// sf:PHOTOREAL-
         let street_bounce = look.key.xyz * (max(look.sun.y, 0.05) * 0.18);
         e = e + (sky_fill * 0.52 + street_bounce) * day_sun * (1.0 - sun_vis * 0.50) * (1.0 - in_enc);
+// sf:PHOTOREAL+
+        let street_bounce = look.key.xyz * (max(look.sun.y, 0.05) * 0.08);
+        e = e + (sky_fill * 0.22 + street_bounce) * day_sun * (1.0 - sun_vis * 0.50) * (1.0 - in_enc);
+// sf:end
     }
     // Night local illumination on reflected surfaces: real `lt_frame` streetlamps, shop lights,
     // neon signs, headlights, and taillights when `--rt-local-lights` is active (`rt_water.lights.x > 0.5`);
@@ -1220,7 +1264,9 @@ fn rt_hit_light_ex(h: RtHit, o: vec3<f32>, d: vec3<f32>, sky: f32, reach: f32, e
             e = e + rt_night_streetlamps(p, h.n, night_w) * lamp_gain * (1.0 - in_enc);
         }
     }
+// sf:PHOTOREAL-
     e = e + look.rim.xyz * max(dot(h.n, look.rim_dir.xyz), 0.0) * (1.0 - in_enc);
+// sf:end
 // sf:INTERIOR_PBR+
     // the practicals (ceiling troffers and pendants through downward cones; the coolers', the
     // deli's and the under-shelf strips all round), one shadow ray toward the strongest.

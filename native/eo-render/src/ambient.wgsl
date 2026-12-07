@@ -451,7 +451,12 @@ fn amb_irradiance(c: vec4<f32>, n: vec3<f32>, env: vec3<f32>) -> vec3<f32> {
         // shadowed) hidden as the sky along it is, taken from the fill it stands for
         // (so the screen-space occlusion takes its share of it too; look_light's
         // direct sum stays as it was, which keeps the compiled-out frame bit for bit).
+// sf:PHOTOREAL-
         let rim = look.rim.xyz * (max(dot(n, look.rim_dir.xyz), 0.0) * amb_rim_hidden(c, look.rim_dir.xyz));
+// sf:PHOTOREAL+
+        // (`--photoreal`) World rim is zeroed in look_light.wgsl, so drop its compensating subtraction.
+        let rim = vec3<f32>(0.0);
+// sf:end
 // sf:LIGHT_BALANCE+
         amb_lb_keep = vs + lower * amb_vg;
 // sf:end

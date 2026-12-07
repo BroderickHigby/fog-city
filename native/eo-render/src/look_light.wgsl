@@ -247,11 +247,21 @@ fn lk_cascade_soft(c: i32, uv: vec2<f32>, z: f32, b: vec4<f32>, ng: vec3<f32>, r
     let nl = dot(ng, look.key_dir.xyz);
     // On extreme grazing faces where direct sun is nearly parallel to the surface,
     // fall back to the grazing-protected hardware tent.
+// sf:PHOTOREAL_CITY-
     if (nl <= 0.10) {
         return -1.0;
     }
     let g_fade = smoothstep(0.10, 0.42, nl);
     let grazing_pad = (1.0 - clamp(nl, 0.0, 1.0)) * 0.75 * b.y;
+// sf:PHOTOREAL_CITY+
+    // (`--photoreal`) Keep PCSS active down to 0.025 N.L so low golden-hour grazing walls and
+    // granite columns stay smoothly penumbra-filtered instead of snapping back to a hard tent.
+    if (nl <= 0.025) {
+        return -1.0;
+    }
+    let g_fade = smoothstep(0.025, 0.36, nl);
+    let grazing_pad = (1.0 - clamp(nl, 0.0, 1.0)) * 1.15 * b.y;
+// sf:end
     let dims = vec2<f32>(textureDimensions(lk_shadow_map).xy);
     let texel = 1.0 / dims.x;
     // the receiver's plane: dz per uv (rows r0, r1 and the normal solved for the tangent offset).
@@ -296,9 +306,15 @@ fn lk_cascade_soft(c: i32, uv: vec2<f32>, z: f32, b: vec4<f32>, ng: vec3<f32>, r
             }
         }
     }
+// sf:PHOTOREAL_CITY-
     let graz = 1.0 - lk_smooth(0.10, 0.45, nl);
     let rf_max = min(rs, 6.0);
     let rf_floor = min(mix(1.75, 2.35, graz), rf_max);
+// sf:PHOTOREAL_CITY+
+    let graz = 1.0 - lk_smooth(0.025, 0.42, nl);
+    let rf_max = min(rs, 6.0);
+    let rf_floor = min(mix(1.75, 2.75, graz), rf_max);
+// sf:end
     // Verify sparse-disc early-outs against a gapless 4-tap bilinear box covering
     // [-1.95, +1.95]^2 texels around uv (with receiver-plane slope) so thin 1-texel
     // shadow edges or sunlit slits never snap along texel-grid boundaries.
@@ -964,9 +980,17 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     lk_out_w = 1.0 - sm_enc;
 // sf:WEATHER_FX_FLOOR+
     let cine_on = SF_CINEMATIC_SHADERS && SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC) && frame.copy_step.z < 0.5;
-    let cine_day = select(0.0, smoothstep(0.02, 0.16, look.sun.y) * (1.0 - clamp(look.wx.x, 0.0, 1.0) * 0.85) * lk_out_w, cine_on && s.env != ENV_SUBMERGED && !(SF_HOUSE && (measured_room || room_enclosure > 0.0 || measured_front > 0.0 || measured_wall > 0.0)));
+    let ph_on = SF_PHOTOREAL && SKY_CINE_FULL && sky_on(skyu.flags.x, SKY_CINEMATIC) && frame.copy_step.z < 0.5;
+    let lk_is_out = s.env != ENV_SUBMERGED && !(SF_HOUSE && (measured_room || room_enclosure > 0.0 || measured_front > 0.0 || measured_wall > 0.0));
+    let cine_day = select(0.0, smoothstep(0.02, 0.16, look.sun.y) * (1.0 - clamp(look.wx.x, 0.0, 1.0) * 0.85) * lk_out_w, cine_on && lk_is_out);
+    let ph_day = select(0.0, smoothstep(0.02, 0.16, look.sun.y) * (1.0 - clamp(look.wx.x, 0.0, 1.0) * 0.88) * lk_out_w, ph_on && lk_is_out);
     let cine_low_sun = smoothstep(0.46, 0.07, look.sun.y);
-    let lk_sun_col = look.key.xyz * mix(vec3<f32>(1.0), mix(vec3<f32>(1.105, 1.065, 0.980), vec3<f32>(1.260, 1.100, 0.865), cine_low_sun), cine_day);
+    let lk_sun_tint = select(
+        mix(vec3<f32>(1.105, 1.065, 0.980), vec3<f32>(1.260, 1.100, 0.865), cine_low_sun),
+        mix(vec3<f32>(1.120, 1.068, 0.958), vec3<f32>(1.210, 1.035, 0.805), cine_low_sun),
+        SF_PHOTOREAL,
+    );
+    let lk_sun_col = look.key.xyz * mix(vec3<f32>(1.0), lk_sun_tint, select(cine_day, ph_day, SF_PHOTOREAL));
     var lk_sun_vis_c = 0.0;
 // sf:end
 // sf:WEATHER_FX_FLOOR-
@@ -1075,6 +1099,11 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     let gl_e = select(select(1.0, mix(1.0, 0.16, clamp(look.lx[17].w, 0.0, 1.0)), GL_ENCLOSURE_EYE), gl_enclosure(world), GL_ENCLOSURE);
     gl_e_last = gl_e;
     rim = rim * gl_e;
+// sf:end
+// sf:PHOTOREAL+
+    // (`--photoreal`) Subtract unmotivated unshadowed world rim fill (matched in ambient.wgsl
+    // so overcast drizzle and night crevices stay physically grounded instead of washed grey).
+    rim = vec3<f32>(0.0);
 // sf:end
     direct_d = direct_d + rim * diffuse / LK_PI;
 // sf:WEATHER_FX_FLOOR+
@@ -1191,7 +1220,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         day_cool = day_cool * gl_e; // no unshadowed outdoor sky fill through garage slabs
 // sf:AAA_BUILDINGS+
         // (`--shade-fill`, `SF_AAA_SHADE_FILL`; look.rs `AAA_SHADE_FILL`)
-        if (SF_AAA_SHADE_FILL && day_cool > 0.001) {
+        if (!SF_PHOTOREAL && SF_AAA_SHADE_FILL && day_cool > 0.001) {
             let sun_hit = smoothstep(0.0, 0.28, lk_luma(key) / max(lk_luma(look.key.xyz), 1e-4));
             let in_shade = 1.0 - sun_hit;
             let up_sky = 0.42 + 0.58 * clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
@@ -1219,9 +1248,18 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
 // sf:AAA_BUILDINGS+
         // (`--night-indigo`, `SF_AAA_NIGHT_INDIGO`; look.rs `AAA_NIGHT_INDIGO`)
         if (SF_AAA_NIGHT_INDIGO && night_cool > 0.001) {
-            let n_up = 0.35 + 0.65 * clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
-            let n_sky = vec3<f32>(0.018, 0.044, 0.125) / max(look.key.w, 0.25);
-            indirect_d = indirect_d + n_sky * (n_up * night_cool) * (diffuse / LK_PI) * ao_d;
+            if (SF_PHOTOREAL) {
+                // (`--photoreal`) Keep unlit night facades deep neutral charcoal (per SF night photo);
+                // only upward open roofs take a faint midnight sky-visibility trace.
+                let av_up = clamp(amb_vis(av, n) / max(n.y * 0.5 + 0.5, 0.15), 0.0, 1.0);
+                let n_up = smoothstep(0.25, 0.90, n.y) * av_up;
+                let n_sky = vec3<f32>(0.003, 0.008, 0.026) / max(look.key.w, 0.25);
+                indirect_d = indirect_d + n_sky * (n_up * night_cool) * (diffuse / LK_PI) * ao_d;
+            } else {
+                let n_up = 0.35 + 0.65 * clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
+                let n_sky = vec3<f32>(0.018, 0.044, 0.125) / max(look.key.w, 0.25);
+                indirect_d = indirect_d + n_sky * (n_up * night_cool) * (diffuse / LK_PI) * ao_d;
+            }
         }
     }
 // sf:end
@@ -1232,17 +1270,31 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     // Cinematic warm-sun vs cool coastal sky-blue shadow chroma separation (without milky lift)
     // plus tight micro-cavity grounding so architectural joints, plinths, and props seat crisply.
     var lk_micro_occ = 1.0;
-    if (SKY_CINE_FULL && cine_on && lk_out_w > 0.01 && s.env != ENV_SUBMERGED && !(SF_HOUSE && (measured_room || room_enclosure > 0.0 || measured_front > 0.0 || measured_wall > 0.0))) {
-        lk_micro_occ = smoothstep(0.03, 0.36, ao4.a * s.ao);
-        indirect_d = indirect_d * mix(0.84, 1.0, lk_micro_occ);
-        if (cine_day > 0.001) {
-            let sun_hit_c = smoothstep(0.0, 0.30, lk_luma(key) / max(lk_luma(lk_sun_col), 1e-4));
-            let in_shade_c = 1.0 - sun_hit_c;
-            let surf_cool = select(1.0, 0.42, ng.y > 0.72);
-            let sky_exp = (0.30 + 0.45 * ao_vis) * (0.45 + 0.55 * clamp(n.y * 0.5 + 0.5, 0.0, 1.0));
-            let cool_w = in_shade_c * cine_day * surf_cool * sky_exp;
-            let cool_tint = mix(vec3<f32>(0.91, 0.99, 1.13), vec3<f32>(0.86, 0.97, 1.19), cine_low_sun);
-            indirect_d = mix(indirect_d, indirect_d * cool_tint, clamp(cool_w * 0.72, 0.0, 0.72));
+    if (SKY_CINE_FULL && (cine_on || ph_on) && lk_out_w > 0.01 && lk_is_out) {
+        if (SF_PHOTOREAL) {
+            lk_micro_occ = smoothstep(0.02, 0.42, ao4.a * s.ao);
+            indirect_d = indirect_d * mix(0.66, 1.0, lk_micro_occ);
+            if (ph_day > 0.001) {
+                let sun_hit_c = smoothstep(0.0, 0.28, lk_luma(key) / max(lk_luma(lk_sun_col), 1e-4));
+                let in_shade_c = 1.0 - sun_hit_c;
+                let surf_cool = select(1.0, 0.45, ng.y > 0.72);
+                let sky_exp = (0.25 + 0.55 * ao_vis) * (0.35 + 0.65 * clamp(n.y * 0.5 + 0.5, 0.0, 1.0));
+                let cool_w = in_shade_c * ph_day * surf_cool * sky_exp;
+                let cool_tint = mix(vec3<f32>(0.90, 0.98, 1.12), vec3<f32>(0.84, 0.95, 1.18), cine_low_sun);
+                indirect_d = mix(indirect_d, indirect_d * cool_tint, clamp(cool_w * 0.68, 0.0, 0.68));
+            }
+        } else {
+            lk_micro_occ = smoothstep(0.03, 0.36, ao4.a * s.ao);
+            indirect_d = indirect_d * mix(0.84, 1.0, lk_micro_occ);
+            if (cine_day > 0.001) {
+                let sun_hit_c = smoothstep(0.0, 0.30, lk_luma(key) / max(lk_luma(lk_sun_col), 1e-4));
+                let in_shade_c = 1.0 - sun_hit_c;
+                let surf_cool = select(1.0, 0.42, ng.y > 0.72);
+                let sky_exp = (0.30 + 0.45 * ao_vis) * (0.45 + 0.55 * clamp(n.y * 0.5 + 0.5, 0.0, 1.0));
+                let cool_w = in_shade_c * cine_day * surf_cool * sky_exp;
+                let cool_tint = mix(vec3<f32>(0.91, 0.99, 1.13), vec3<f32>(0.86, 0.97, 1.19), cine_low_sun);
+                indirect_d = mix(indirect_d, indirect_d * cool_tint, clamp(cool_w * 0.72, 0.0, 0.72));
+            }
         }
     }
 // sf:end
@@ -1341,9 +1393,16 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         let local = select(indoor_field * (hemi + look.ambient.xyz + env_e * env_i) / LK_PI, room_diffuse + surface_fixture, measured_room);
         rad = mix(rad, local, room_enclosure * smoothstep(0.18, 0.75, rough));
     }
+// sf:PHOTOREAL_CITY-
     var spec_occ = clamp(pow(nv + ao, exp2(-16.0 * rough - 1.0)) - 1.0 + ao, 0.0, 1.0);
+// sf:PHOTOREAL_CITY+
+    // (`--photoreal`) Single-bounce raw visibility for specular occlusion (Lagarde & de Rousiers):
+    // prevents multi-bounce diffuse AO lift from leaking unoccluded sky IBL under cars, feet, and arches.
+    let ao_spec = s.ao * ao4.a;
+    var spec_occ = clamp(pow(nv + ao_spec, exp2(-16.0 * rough - 1.0)) - 1.0 + ao_spec, 0.0, 1.0);
+// sf:end
 // sf:UNIFIED_REFLECT+
-    if (ur_outdoor && ur_cls == REFL_MIRROR) {
+    if (ur_outdoor && ur_cls == REFL_MIRROR && (!SF_PHOTOREAL || glass)) {
         spec_occ = mix(0.45, 1.0, spec_occ);
     }
 // sf:end
@@ -1414,9 +1473,9 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         indirect_s = spec_e * fss * spec_occ;
     }
 // sf:WEATHER_FX_FLOOR+
-    if (SKY_CINE_FULL && cine_on && lk_out_w > 0.01 && !glass && !lake && s.env != ENV_WET_FILM && s.env != ENV_SUBMERGED && !kitchen && !(SF_HOUSE && (measured_room || room_enclosure > 0.0 || measured_front > 0.0 || measured_wall > 0.0))) {
-        indirect_s = indirect_s * mix(0.76, 1.0, lk_micro_occ);
-        if (cine_day > 0.001 && !aaa_bldg_on && abs(ng.y) < 0.75 && rough > 0.20) {
+    if (SKY_CINE_FULL && (cine_on || ph_on) && lk_out_w > 0.01 && !glass && !lake && s.env != ENV_WET_FILM && lk_is_out && !kitchen) {
+        indirect_s = indirect_s * mix(select(0.76, 0.62, SF_PHOTOREAL), 1.0, lk_micro_occ);
+        if (!SF_PHOTOREAL && cine_day > 0.001 && !aaa_bldg_on && abs(ng.y) < 0.75 && rough > 0.20) {
             let om = 1.0 - max(dot(n, v), 0.0);
             let om2 = om * om;
             let rim_f = om2 * om2 * (1.0 - smoothstep(0.22, 0.74, abs(ng.y)));
@@ -1454,7 +1513,7 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
     var lk_rt_is_glass = false;
     if (SF_GLASS_RT && !glass && !kitchen && ng.y > 0.7 && sky_streak_w > 0.05 && rough <= 0.45) {
         // Hardware RT traces real curb/car/building occlusion; keep wet puddle/rut reflections crisp near curbs.
-        lk_rt_fss = fss * mix(spec_occ, 1.0, 0.55 * clamp(sky_streak_w, 0.0, 1.0));
+        lk_rt_fss = fss * mix(spec_occ, 1.0, select(0.55, 0.14, SF_PHOTOREAL) * clamp(sky_streak_w, 0.0, 1.0));
     }
 // sf:LIGHT_BALANCE&GLASS_RT+
     if (lb_wet_film) {
@@ -1487,7 +1546,8 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
             // surfaces_ao.wgsl clamps per-sample radiance at raw AO_RADIANCE_CAP=4.0 unscaled by exposure;
             // cap by peak RGB channel (not luma, since pure-red brake/taillight bounce has luma = 0.21*R)
             // at dusk & night so stochastic bounce rays never stamp pink/red specks onto dark walls (`10`, `06b`).
-            let b_cap = 0.032 / max(look.key.w, 0.5);
+            let red_spike = smoothstep(2.2, 3.8, ao4.r / max(ao4.g, 1e-4));
+            let b_cap = select(0.032, mix(0.18, 0.032, red_spike), SF_PHOTOREAL) / max(look.key.w, 0.5);
             let b_pk = max(max(ao4.r, ao4.g), ao4.b);
             if (b_pk > 1e-6) {
                 let b_soft = b_cap * (b_pk / (b_pk + b_cap));
@@ -1631,14 +1691,17 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
                 let open_boost = mix(0.45, 1.40, sf_open);
                 let dir_bounce = ghi * bounce_alb * (0.30 + 0.70 * opp_sun) * elev_fade * open_boost;
                 let sky_aniso = face_sky * (0.18 + 0.18 * side_sun) * mix(0.45, 1.25, sf_sky_vis);
-                indirect_d = indirect_d + (dir_bounce + sky_aniso) * (diffuse / LK_PI) * ao_d * (wall_w * vert * day_b);
-                // Crisp vertical grazing Fresnel bevel/rim separation & warm backlit atmospheric edge bleed.
-                let rim_nv = max(dot(ng, v), 0.0);
-                let rim_f = pow(1.0 - rim_nv, 2.75) * vert * day_b;
-                let back_l = smoothstep(-0.15, 0.76, dot(v, -look.sun.xyz));
-                let sun_rim = look.key.xyz * (0.19 * clamp(skyu.beam.x, 0.0, 1.0));
-                let rim_col = mix(face_sky * 0.56, sun_rim + face_sky * 0.72, back_l);
-                indirect_s = indirect_s + rim_col * (rim_f * mix(0.26, 0.68, back_l) * spec_occ * mix(0.62, 1.32, sf_sky_vis));
+                let ph_far_b = select(1.0, smoothstep(85.0, 230.0, sf_dist), SF_PHOTOREAL);
+                indirect_d = indirect_d + (dir_bounce + sky_aniso) * (diffuse / LK_PI) * ao_d * (wall_w * vert * day_b * ph_far_b);
+                if (!SF_PHOTOREAL) {
+                    // Crisp vertical grazing Fresnel bevel/rim separation & warm backlit atmospheric edge bleed.
+                    let rim_nv = max(dot(ng, v), 0.0);
+                    let rim_f = pow(1.0 - rim_nv, 2.75) * vert * day_b;
+                    let back_l = smoothstep(-0.15, 0.76, dot(v, -look.sun.xyz));
+                    let sun_rim = look.key.xyz * (0.19 * clamp(skyu.beam.x, 0.0, 1.0));
+                    let rim_col = mix(face_sky * 0.56, sun_rim + face_sky * 0.72, back_l);
+                    indirect_s = indirect_s + rim_col * (rim_f * mix(0.26, 0.68, back_l) * spec_occ * mix(0.62, 1.32, sf_sky_vis));
+                }
             }
         }
     } else if (SF_AAA_BRDF && !glass && (kind == 0u || kind == 4u) && lm_kind(m.flags) != 0u && abs(ng.y) < 0.45 && rough <= 0.14 && s.metal <= 0.42 && s.env <= 0 && (!SF_HOUSE || (objects[object].kind & 0xfffffe00u) == 0u)) {
@@ -1728,7 +1791,8 @@ fn look_light(s_in: Surface, m: Material, v: vec3<f32>, world: vec3<f32>, ng: ve
         } else {
 // sf:AAA_BUILDINGS+
         let wet_floor = ng.y > 0.7 && sky_streak_w > 0.01;
-        rough_loc = sqrt(min(rough * rough + select(0.36, 0.14, wet_floor) * n_dev + select(0.0, 0.035, !glass && !wet_floor && rough < 0.42), 1.0));
+        let ndev_k = select(select(0.36, 0.14, wet_floor), select(0.10, 0.06, wet_floor), SF_PHOTOREAL);
+        rough_loc = sqrt(min(rough * rough + ndev_k * n_dev + select(0.0, 0.035, !SF_PHOTOREAL && !glass && !wet_floor && rough < 0.42), 1.0));
 // sf:AAA_BUILDINGS&INTERIOR_PBR+
         }
 // sf:AAA_BUILDINGS+
