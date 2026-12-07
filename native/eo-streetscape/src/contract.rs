@@ -818,8 +818,21 @@ pub fn build_street_contract(
         if j.level_id != 0 || j.leg_mouths.len() < 3 {
             continue;
         }
+        // Skip crosswalk bars at `highway=service` driveway/alley T-junctions (where fewer than
+        // 3 through-street legs meet, e.g. Lombard St brick switchback alleys) and on service legs.
+        let non_service_legs = j
+            .leg_mouths
+            .iter()
+            .filter(|m| net.corridors[m.corridor_idx].highway != "service")
+            .count();
+        if non_service_legs < 3 {
+            continue;
+        }
         let cl = &net.clusters[j.cluster_idx];
         for (mi, mouth) in j.leg_mouths.iter().enumerate() {
+            if net.corridors[mouth.corridor_idx].highway == "service" {
+                continue;
+            }
             let sec = &sections[mouth.corridor_idx];
             if !sec.has_kerb {
                 continue;

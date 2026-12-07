@@ -387,14 +387,17 @@ pub fn build_blocks_and_sidewalks(
                     poly_difference(&clean, &local_clips)
                 };
                 for shape in pieces {
-                    if shape.outer.len() < 3 || polygon_area(&shape.outer) < 0.5 {
+                    let area = polygon_area(&shape.outer);
+                    if shape.outer.len() < 3 || area < 0.5 {
                         continue;
                     }
                     if overlaps_any_ground_road(&shape.outer, tc, jlayout) {
                         continue;
                     }
                     if kind != StripKind::Verge
-                        && is_trapped_gore_sliver(&shape.outer, curb_h, min_through, jlayout)
+                        && (is_trapped_gore_sliver(&shape.outer, curb_h, min_through, jlayout)
+                            || (area < min_through * min_through
+                                && inset_polygon(&shape.outer, curb_h + min_through * 0.45).is_none()))
                     {
                         continue;
                     }
@@ -605,11 +608,14 @@ pub fn build_blocks_and_sidewalks(
                 };
                 for shape in pieces {
                     let outer = crate::geom2d::clean_ring(&shape.outer, 1e-3);
-                    if outer.len() < 3 || polygon_area(&outer) < 0.35 {
+                    let area = polygon_area(&outer);
+                    if outer.len() < 3 || area < 0.35 {
                         continue;
                     }
                     if overlaps_any_ground_road_poly(&outer, jlayout)
                         || is_trapped_gore_sliver(&outer, curb_h, min_through, jlayout)
+                        || (area < min_through * min_through
+                            && inset_polygon(&outer, curb_h + min_through * 0.45).is_none())
                     {
                         continue;
                     }

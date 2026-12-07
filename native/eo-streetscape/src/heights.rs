@@ -125,6 +125,8 @@ pub struct HeightSolution {
     pub gutter_depth_m: f64,
     pub curb_height_m: f64,
     pub sidewalk_cross_slope: f64,
+    #[serde(default)]
+    pub ramp_max_slope: f64,
     pub headroom_local_m: f64,
     pub cluster_datums: Vec<f64>,
     pub profiles: Vec<CorridorProfile>,
@@ -173,6 +175,46 @@ impl HeightSolution {
 
     pub fn sidewalk_y(&self, datum: f64, dist_from_kerb: f64) -> f64 {
         self.curb_top_y(datum) + self.sidewalk_cross_slope * dist_from_kerb.max(0.0)
+    }
+
+    /// Continuous hillside-safe sidewalk elevation at plan point `p` given its nearest ground
+    /// kerb point `q_kerb` (`d_kerb = dist(p, q_kerb)`). On flat streets and gentle hills
+    /// (`cross-slope <= ramp_max_slope`, ADA 1:12) this matches
+    /// `sidewalk_y(terrain(p) + road_lift_m, d_kerb)` identically; on sheer hillside cliffs and
+    /// steep uphill cuts (e.g. Upper Terrace, Twin Peaks) where terrain plunges or rises sideways
+    /// faster than `ramp_max_slope`, clamping cross-fall keeps the walkway walkable so the outer
+    /// sidewalk edge meets the cliff/hill via a crisp vertical concrete retaining wall instead of
+    /// tilting 40 deg sideways.
+    pub fn eval_sidewalk_y(
+        &self,
+        p: P2,
+        q_kerb: P2,
+        d_kerb: f64,
+        walk_slope_cap_m: f64,
+        terrain: &dyn ElevationSampler,
+    ) -> f64 {
+        let g_p = terrain.sample_ground(p[0], p[1]);
+        // Only clamp within `walk_slope_cap_m` (with a smooth fade from 80% to 100% of
+        // `walk_slope_cap_m`), where every block/exterior-strip/driveway bbox containing `p`
+        // is guaranteed to see the exact same nearest road in `local_roads` — keeping
+        // `eval_sidewalk_y(p)` a pure, continuous, tile-invariant function of `p`!
+        let g = if d_kerb.is_finite() && d_kerb > 1e-4 && d_kerb < walk_slope_cap_m {
+            let g_k = terrain.sample_ground(q_kerb[0], q_kerb[1]);
+            let max_cross = d_kerb * self.ramp_max_slope.max(self.sidewalk_cross_slope);
+            let clamped = g_p.clamp(g_k - max_cross, g_k + max_cross);
+            let fade_lo = walk_slope_cap_m * 0.80;
+            let w = if d_kerb <= fade_lo {
+                1.0
+            } else {
+                let t = ((walk_slope_cap_m - d_kerb) / (walk_slope_cap_m - fade_lo).max(1e-6))
+                    .clamp(0.0, 1.0);
+                t * t * (3.0 - 2.0 * t)
+            };
+            (g_p + w * (clamped - g_p)) + self.road_lift_m
+        } else {
+            g_p + self.road_lift_m
+        };
+        self.sidewalk_y(g, d_kerb.min(walk_slope_cap_m))
     }
 
     pub fn junction_surface_y_with_terrain(
@@ -487,6 +529,7 @@ pub fn solve_heights(
         gutter_depth_m,
         curb_height_m,
         sidewalk_cross_slope,
+        ramp_max_slope: bank_slope_max,
         headroom_local_m,
         cluster_datums: cluster_datums.clone(),
         profiles: profiles.clone(),
@@ -584,6 +627,7 @@ pub fn solve_heights(
         gutter_depth_m,
         curb_height_m,
         sidewalk_cross_slope,
+        ramp_max_slope: bank_slope_max,
         headroom_local_m,
         cluster_datums,
         profiles,

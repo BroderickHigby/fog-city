@@ -794,6 +794,90 @@ pub fn triangulate_polygon(outer: &[P2], holes: &[Vec<P2>]) -> (Vec<P2>, Vec<[us
         }
     }
 
+    // General T-junction repair: when `earcut` drops a near-zero-area triangle across multiple
+    // collinear notches (e.g. consecutive driveway cuts along a straight street block), a reflex
+    // vertex from another part of the ring can sit directly on an interior triangle edge `(va, vb)`.
+    // Split any such edge at the collinear vertex so adjacent meshes weld with 0.000 m step!
+    if !tris.is_empty() && verts.len() >= 4 {
+        const TJ_TOL: f64 = 2.5e-3;
+        for _pass in 0..3 {
+            let mut next_tris = Vec::with_capacity(tris.len());
+            let mut any_split = false;
+            for tri in tris {
+                let mut split_edge: Option<(usize, Vec<(f64, usize)>)> = None;
+                for e in 0..3 {
+                    let va = tri[e];
+                    let vb = tri[(e + 1) % 3];
+                    let vc = tri[(e + 2) % 3];
+                    let pa = verts[va];
+                    let pb = verts[vb];
+                    // Never pull an exact 8 m sub-cell / 128 m tile-border clip edge off its grid
+                    // line toward an interior vertex 1-2 mm inside one side (preserves 0.000 m
+                    // cross-tile & cross-subcell seam welding!).
+                    let on_grid_border = ((pa[0] - pb[0]).abs() < 1e-5
+                        && ((pa[0] / 8.0) - (pa[0] / 8.0).round()).abs() < 1e-5)
+                        || ((pa[1] - pb[1]).abs() < 1e-5
+                            && ((pa[1] / 8.0) - (pa[1] / 8.0).round()).abs() < 1e-5);
+                    if on_grid_border {
+                        continue;
+                    }
+                    let min_x = pa[0].min(pb[0]) - TJ_TOL;
+                    let max_x = pa[0].max(pb[0]) + TJ_TOL;
+                    let min_z = pa[1].min(pb[1]) - TJ_TOL;
+                    let max_z = pa[1].max(pb[1]) + TJ_TOL;
+                    let mut hits: Vec<(f64, usize)> = Vec::new();
+                    for (vi, &pv) in verts.iter().enumerate() {
+                        if vi == va || vi == vb || vi == vc {
+                            continue;
+                        }
+                        if pv[0] < min_x || pv[0] > max_x || pv[1] < min_z || pv[1] > max_z {
+                            continue;
+                        }
+                        let (_, t, d) = project_point_to_segment(pv, pa, pb);
+                        if d <= TJ_TOL && t > 1e-4 && t < 1.0 - 1e-4 {
+                            hits.push((t, vi));
+                        }
+                    }
+                    if !hits.is_empty() {
+                        hits.sort_by(|x, y| x.0.total_cmp(&y.0));
+                        let mut dedup: Vec<(f64, usize)> = Vec::with_capacity(hits.len());
+                        for (t, vi) in hits {
+                            if dedup.last().is_none_or(|&(lt, _)| t - lt > 1e-4) {
+                                dedup.push((t, vi));
+                            }
+                        }
+                        if !dedup.is_empty() {
+                            split_edge = Some((e, dedup));
+                            break;
+                        }
+                    }
+                }
+                if let Some((e, hits)) = split_edge {
+                    let va = tri[e];
+                    let vb = tri[(e + 1) % 3];
+                    let vc = tri[(e + 2) % 3];
+                    let mut prev = va;
+                    for (_, vi) in hits {
+                        if cross(sub(verts[vi], verts[prev]), sub(verts[vc], verts[prev])) > 1e-10 {
+                            next_tris.push([prev, vi, vc]);
+                        }
+                        prev = vi;
+                    }
+                    if cross(sub(verts[vb], verts[prev]), sub(verts[vc], verts[prev])) > 1e-10 {
+                        next_tris.push([prev, vb, vc]);
+                    }
+                    any_split = true;
+                } else {
+                    next_tris.push(tri);
+                }
+            }
+            tris = next_tris;
+            if !any_split {
+                break;
+            }
+        }
+    }
+
     (verts, tris)
 }
 
@@ -821,7 +905,10 @@ pub fn delaunay_flip_tris(verts: &[P2], tris: &mut [[usize; 3]]) {
         }
     }
     stack.sort_unstable();
-    let max_flips = (tris.len() * 12).max(64);
+    let max_flips = tris
+        .len()
+        .saturating_mul(tris.len().min(256))
+        .clamp(64, 250_000);
     let mut flips = 0usize;
     while let Some((a, b)) = stack.pop() {
         if flips >= max_flips {

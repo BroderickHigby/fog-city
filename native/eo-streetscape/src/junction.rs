@@ -1344,12 +1344,31 @@ fn build_junction_areas(
             });
 
             // Accessible curb ramps at BOTH ends of every curbed ground-level crossing mouth!
+            // Suppress pedestrian curb ramps on `highway=service` driveway legs and at
+            // service-driveway T-junctions along a single through street (e.g. Lombard St
+            // switchback driveways) or tight acute hairpin corners (< 35 deg).
+            let non_service_legs = leg_mouths
+                .iter()
+                .filter(|m| net.corridors[m.corridor_idx].highway != "service")
+                .count();
+            let is_service_driveway_junc =
+                non_service_legs < leg_mouths.len() && non_service_legs <= 2;
+            let prev_leg = &leg_mouths[(k + n - 1) % n];
             let sec_k = &sections[ma.corridor_idx];
-            if cl.level_id == 0 && sec_k.has_kerb && sec_k.walk_left_m > 0.0 && sec_k.walk_right_m > 0.0 {
-                for (side_sgn, pt, out_n) in [
-                    (-1i8, ma.left_pt, left_normal(ma.out_dir)),
-                    (1i8, ma.right_pt, right_normal(ma.out_dir)),
+            if cl.level_id == 0
+                && !is_service_driveway_junc
+                && net.corridors[ma.corridor_idx].highway != "service"
+                && sec_k.has_kerb
+                && sec_k.walk_left_m > 0.0
+                && sec_k.walk_right_m > 0.0
+            {
+                for (side_sgn, pt, out_n, adj_out) in [
+                    (-1i8, ma.left_pt, left_normal(ma.out_dir), prev_leg.out_dir),
+                    (1i8, ma.right_pt, right_normal(ma.out_dir), mb.out_dir),
                 ] {
+                    if dot(ma.out_dir, adj_out) > 0.80 {
+                        continue;
+                    }
                     let along = ma.out_dir;
                     let hw = ramp_w * 0.5;
                     // Seat ramp flush behind kerb edge into the sidewalk apron (never intruding into lane!).
