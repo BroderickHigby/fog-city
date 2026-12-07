@@ -14,9 +14,33 @@ use eo_street::streetscape_adapter::TERRACE_GROUND_MARK;
 use eo_street::{BuildingIndex, Layer, StreetCity, StreetOptions, StreetWorld, Terrain};
 use eo_streetscape::paving_material::{PavingMaterial, unpack_material_id};
 use eo_streetscape::validate::validate_world;
-use eo_streetscape::SurfaceKind;
+use eo_streetscape::{SurfaceKind, sem_flags};
 use std::sync::Arc;
 use std::time::Instant;
+
+fn count_coplanar_curb_top_overlaps(tris: &[([[f64; 2]; 3], f64)]) -> usize {
+    let mut overlaps = 0usize;
+    for i in 0..tris.len() {
+        let (a, ya) = tris[i];
+        let pa = vec![a[0], a[1], a[2]];
+        let bba = eo_streetscape::geom2d::bbox(&pa);
+        for j in (i + 1)..tris.len() {
+            let (b, yb) = tris[j];
+            if (ya - yb).abs() > 0.15 {
+                continue;
+            }
+            let pb = vec![b[0], b[1], b[2]];
+            let bbb = eo_streetscape::geom2d::bbox(&pb);
+            if !eo_streetscape::geom2d::bboxes_overlap(bba, bbb, 0.0) {
+                continue;
+            }
+            if eo_streetscape::geom2d::poly_overlap_area(&pa, &pb) > 0.005 {
+                overlaps += 1;
+            }
+        }
+    }
+    overlaps
+}
 
 #[test]
 fn real_sf_lombard_vermont_switchbacks_and_kill_switch_end_to_end() {
@@ -108,6 +132,9 @@ fn real_sf_lombard_vermont_switchbacks_and_kill_switch_end_to_end() {
         let mut curb_top_tris = 0usize;
         let mut sb_ramps = 0usize;
         let mut sb_markings = 0usize;
+        let mut sidewalk_in_env = 0usize;
+        let mut red_curbs_in_env = 0usize;
+        let mut curb_top_in_env: Vec<([[f64; 2]; 3], f64)> = Vec::new();
         let surviving_service_in_sb = sw
             .network
             .corridors
@@ -140,7 +167,7 @@ fn real_sf_lombard_vermont_switchbacks_and_kill_switch_end_to_end() {
             {
                 continue;
             }
-            if drawn.layers[t] == Layer::Ramp {
+            if drawn.layers[t] == Layer::Ramp && in_env {
                 sb_ramps += 1;
             }
             if drawn.layers[t] == Layer::Marking && in_env {
@@ -148,9 +175,30 @@ fn real_sf_lombard_vermont_switchbacks_and_kill_switch_end_to_end() {
             }
             if drawn.layers[t] == Layer::CurbTop {
                 curb_top_tris += 1;
+                if in_env {
+                    let y_avg = (p0[1] + p1[1] + p2[1]) as f64 / 3.0;
+                    curb_top_in_env.push((
+                        [
+                            [p0[0] as f64, p0[2] as f64],
+                            [p1[0] as f64, p1[2] as f64],
+                            [p2[0] as f64, p2[2] as f64],
+                        ],
+                        y_avg,
+                    ));
+                }
             }
             if i0 < drawn.semantics.len() {
                 let sem = drawn.semantics[i0];
+                if in_env && sem.surface_kind == SurfaceKind::Sidewalk as u8 {
+                    sidewalk_in_env += 1;
+                }
+                if in_env
+                    && (sem.surface_kind == SurfaceKind::CurbFace as u8
+                        || sem.surface_kind == SurfaceKind::CurbTop as u8)
+                    && (sem.flags & (sem_flags::RED_CURB | sem_flags::NO_PARK_ZONE)) != 0
+                {
+                    red_curbs_in_env += 1;
+                }
                 if sem.surface_kind == SurfaceKind::Asphalt as u8 {
                     if let Some((PavingMaterial::BrickHerringbone | PavingMaterial::BrickRunningBond, _)) =
                         unpack_material_id(sem.material_id)
@@ -166,12 +214,16 @@ fn real_sf_lombard_vermont_switchbacks_and_kill_switch_end_to_end() {
                 }
             }
         }
+        let ct_overlaps = count_coplanar_curb_top_overlaps(&curb_top_in_env);
         assert!(brick_tris >= 20, "Lombard tile {key:?} must preserve brick roadway paving, got {brick_tris}");
         assert!(rw_tris >= 20, "Lombard tile {key:?} must preserve curved retaining walls under --sidewalk-blend, got {rw_tris}");
         assert!(grass_marked_tris >= 20, "Lombard tile {key:?} must emit TERRACE_GROUND_MARK turf terraces, got {grass_marked_tris}");
         assert!(curb_top_tris >= 20, "Lombard tile {key:?} must emit concentric CurbTop rim, got {curb_top_tris}");
-        assert_eq!(sb_ramps, 0, "Lombard tile {key:?} must have 0 mid-switchback CurbRamps");
+        assert_eq!(sb_ramps, 0, "Lombard tile {key:?} must have 0 CurbRamps inside switchback envelope");
         assert_eq!(sb_markings, 0, "Lombard tile {key:?} must have 0 double-yellow/crosswalk markings inside switchback envelope");
+        assert_eq!(sidewalk_in_env, 0, "Lombard tile {key:?} must have 0 flanking Sidewalk triangles inside switchback envelope");
+        assert_eq!(ct_overlaps, 0, "Lombard tile {key:?} must have 0 coplanar overlapping CurbTop triangles inside switchback envelope");
+        assert_eq!(red_curbs_in_env, 0, "Lombard tile {key:?} switchback curbs must have 0 RED_CURB/NO_PARK_ZONE paint flags");
     }
 
     // 2. Vermont St: tiles (10, 16) and (10, 17) straddling z = 2176.0!
@@ -215,6 +267,9 @@ fn real_sf_lombard_vermont_switchbacks_and_kill_switch_end_to_end() {
         let mut concrete_tris = 0usize;
         let mut rw_tris = 0usize;
         let mut grass_marked_tris = 0usize;
+        let mut sidewalk_in_env = 0usize;
+        let mut red_curbs_in_env = 0usize;
+        let mut curb_top_in_env: Vec<([[f64; 2]; 3], f64)> = Vec::new();
         for t in 0..drawn.triangles() {
             let i0 = drawn.indices[3 * t] as usize;
             let p0 = drawn.positions[i0];
@@ -224,13 +279,35 @@ fn real_sf_lombard_vermont_switchbacks_and_kill_switch_end_to_end() {
                 (p0[0] + p1[0] + p2[0]) as f64 / 3.0,
                 (p0[2] + p1[2] + p2[2]) as f64 / 3.0,
             ];
-            if !eo_streetscape::geom2d::point_in_polygon(mid, &sb.envelope_polygon)
+            let in_env = eo_streetscape::geom2d::point_in_polygon(mid, &sb.envelope_polygon);
+            if !in_env
                 && eo_streetscape::geom2d::distance_to_ring_boundary(mid, &sb.envelope_polygon) > 2.0
             {
                 continue;
             }
+            if in_env && drawn.layers[t] == Layer::CurbTop {
+                let y_avg = (p0[1] + p1[1] + p2[1]) as f64 / 3.0;
+                curb_top_in_env.push((
+                    [
+                        [p0[0] as f64, p0[2] as f64],
+                        [p1[0] as f64, p1[2] as f64],
+                        [p2[0] as f64, p2[2] as f64],
+                    ],
+                    y_avg,
+                ));
+            }
             if i0 < drawn.semantics.len() {
                 let sem = drawn.semantics[i0];
+                if in_env && sem.surface_kind == SurfaceKind::Sidewalk as u8 {
+                    sidewalk_in_env += 1;
+                }
+                if in_env
+                    && (sem.surface_kind == SurfaceKind::CurbFace as u8
+                        || sem.surface_kind == SurfaceKind::CurbTop as u8)
+                    && (sem.flags & (sem_flags::RED_CURB | sem_flags::NO_PARK_ZONE)) != 0
+                {
+                    red_curbs_in_env += 1;
+                }
                 if sem.surface_kind == SurfaceKind::Asphalt as u8 {
                     if let Some((PavingMaterial::ConcreteBroom, _)) = unpack_material_id(sem.material_id) {
                         concrete_tris += 1;
@@ -244,9 +321,13 @@ fn real_sf_lombard_vermont_switchbacks_and_kill_switch_end_to_end() {
                 }
             }
         }
+        let ct_overlaps = count_coplanar_curb_top_overlaps(&curb_top_in_env);
         assert!(concrete_tris >= 20, "Vermont tile {key:?} must render poured concrete roadway, got {concrete_tris}");
         assert!(rw_tris >= 20, "Vermont tile {key:?} must preserve curved retaining walls, got {rw_tris}");
         assert!(grass_marked_tris >= 20, "Vermont tile {key:?} must emit TERRACE_GROUND_MARK turf terraces, got {grass_marked_tris}");
+        assert_eq!(sidewalk_in_env, 0, "Vermont tile {key:?} must have 0 flanking Sidewalk triangles inside switchback envelope");
+        assert_eq!(ct_overlaps, 0, "Vermont tile {key:?} must have 0 coplanar overlapping CurbTop triangles inside switchback envelope");
+        assert_eq!(red_curbs_in_env, 0, "Vermont tile {key:?} switchback curbs must have 0 RED_CURB/NO_PARK_ZONE paint flags");
     }
 
     // 3. Cross-tile seam weld on Lombard St across x = 0.0 (`(-1, -21)` vs `(0, -21)`):

@@ -180,14 +180,14 @@ impl SwitchbackTerrace {
             y_sum += w * y_seg;
         }
         let y_bnd = y_sum / w_sum.max(1e-9);
-        // Keep interior strictly above raw terrain (`g_p + 0.08`) while never popping above
-        // the boundary-harmonic upper envelope!
+        // Keep interior strictly above raw terrain while blending smoothly down to flush
+        // `g_p + 0.025` along non-rim outer hillside boundaries (zero vertical step!).
         let d_edge = distance_to_ring_boundary(p, &self.polygon);
         let interior_blend = (d_edge / 2.0).clamp(0.0, 1.0);
         let smooth_w = interior_blend * interior_blend * (3.0 - 2.0 * interior_blend);
         let y_terr = (g_p + 0.14).clamp(self.min_y, self.max_y);
         let y_mix = y_bnd + (y_terr - y_bnd) * (0.30 * smooth_w);
-        y_mix.max(g_p + 0.06)
+        y_mix.max(g_p + 0.025 + 0.035 * smooth_w)
     }
 }
 
@@ -1532,6 +1532,7 @@ pub fn build_switchback_layout(
             let mut lower_edge: Vec<[f64; 3]> = Vec::new();
             let mut on_rim_count = 0usize;
 
+            let mut on_rim = vec![false; m];
             for i in 0..m {
                 let p = poly_sub[i];
                 let prev = poly_sub[(i + m - 1) % m];
@@ -1553,6 +1554,7 @@ pub fn build_switchback_layout(
                 let g_in = terrain.sample_ground(p_in[0], p_in[1]);
 
                 let y_soil = if let Some((y_curb, _s)) = closest_outer_rim_y(p) {
+                    on_rim[i] = true;
                     on_rim_count += 1;
                     let y_ref = g_in.max(g_p) + 0.14;
                     if y_curb > y_ref + curb_h {
@@ -1567,17 +1569,22 @@ pub fn build_switchback_layout(
                         y_s
                     }
                 } else {
-                    g_p + 0.14
+                    // Non-rim outer hillside boundary: pin flush to bare terrain (`g_p + 0.025`)
+                    // matching `convert_streetscape_tile_mesh` so zero vertical step appears!
+                    g_p + 0.025
                 };
                 boundary_3d.push([p[0], y_soil, p[1]]);
             }
 
-            // Lightly smooth boundary soil heights while strictly preserving terrain clearance
-            // and staying below upper curb coping.
+            // Lightly smooth rim-side boundary soil heights while keeping non-rim outer
+            // hillside edges pinned flush to `g_p + 0.025` (zero drop-off step!).
             if m >= 4 {
                 for _ in 0..2 {
                     let prev = boundary_3d.clone();
                     for i in 0..m {
+                        if !on_rim[i] {
+                            continue;
+                        }
                         let a = prev[(i + m - 1) % m][1];
                         let b = prev[i][1];
                         let c_y = prev[(i + 1) % m][1];
@@ -1711,9 +1718,9 @@ pub fn build_switchback_layout(
 
                 let exposed = (y_top - y_adj).max(0.0);
                 max_drop = max_drop.max(exposed);
-                // Always root wall bottom >= 15 cm below the lowest of terrace soil & ground
-                // so the curved retaining wall is 100% watertight with zero floating bottoms!
-                let y_bot = y_adj.min(g_here).min(g_out).min(y_top - curb_h) - 0.15;
+                // Root wall footing >= 45 cm below lowest of terrace soil & ground so convex
+                // 8 m DEM slopes NEVER reveal a dark sliver gap underneath curved retaining walls!
+                let y_bot = y_adj.min(g_here).min(g_out).min(y_top - curb_h) - 0.45;
 
                 points_top.push([p[0], y_top, p[1]]);
                 points_bot.push([p[0], y_bot, p[1]]);

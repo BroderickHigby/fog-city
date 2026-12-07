@@ -733,6 +733,17 @@ impl StreetWorld {
             if (e0[0] * e1[1] - e0[1] * e1[0]).abs() < 1e-4 && (e0[0] * e2[1] - e0[1] * e2[0]).abs() < 1e-4 {
                 return;
             }
+            let q_mid = [
+                0.25 * (a[0] + b[0] + a_out[0] + b_out[0]),
+                0.25 * (a[1] + b[1] + a_out[1] + b_out[1]),
+            ];
+            if !sw.switchbacks.is_empty()
+                && (sw.switchbacks.point_in_any_envelope(q_mid)
+                    || sw.switchbacks.point_in_any_envelope(a_out)
+                    || sw.switchbacks.point_in_any_envelope(b_out))
+            {
+                return;
+            }
             let (p0, p1, p2, p3, out_layer, out_rgba, out_skind) = if is_urban {
                 // Level concrete sidewalk frontage apron meeting urban storefronts cleanly.
                 let ya_f = (self.edge_ground(a_out[0], a_out[1]) + 0.024).max(ya - 0.015);
@@ -874,11 +885,21 @@ impl StreetWorld {
                 let mid = [(a[0] + c[0]) * 0.5, (a[1] + c[1]) * 0.5];
                 // Never emit terrain verge skirts inside an `eo-structures` tunnel/viaduct cut
                 // (e.g. Presidio Parkway concrete retaining walls).
-                if self.cut_floor(mid[0], mid[1]).is_some() {
+                if self.cut_floor(mid[0], mid[1]).is_some()
+                    || (!sw.switchbacks.is_empty()
+                        && (sw.switchbacks.point_near_any_envelope(a, 0.25)
+                            || sw.switchbacks.point_near_any_envelope(c, 0.25)
+                            || sw.switchbacks.point_near_any_envelope(mid, 0.25)))
+                {
                     continue;
                 }
                 let probe = [mid[0] + out_n[0] * 0.35, mid[1] + out_n[1] * 0.35];
-                if point_on_road(probe) {
+                if point_on_road(probe)
+                    || (!sw.switchbacks.is_empty()
+                        && (sw.switchbacks.point_near_any_envelope(a, 0.25)
+                            || sw.switchbacks.point_near_any_envelope(c, 0.25)
+                            || sw.switchbacks.point_near_any_envelope(mid, 0.25)))
+                {
                     continue;
                 }
                 let abuts_other_walk = point_on_other_paving(probe, skip_block, skip_ext);
@@ -1402,7 +1423,12 @@ impl StreetWorld {
                 let raw_n = if inward { [-dz / l, dx / l] } else { [dz / l, -dx / l] };
                 let out_n = [raw_n[0] * wind_sign, raw_n[1] * wind_sign];
                 let mid = [(a[0] + c[0]) * 0.5, (a[1] + c[1]) * 0.5];
-                if self.cut_floor(mid[0], mid[1]).is_some() {
+                if self.cut_floor(mid[0], mid[1]).is_some()
+                    || (!sw.switchbacks.is_empty()
+                        && (sw.switchbacks.point_near_any_envelope(a, 0.25)
+                            || sw.switchbacks.point_near_any_envelope(c, 0.25)
+                            || sw.switchbacks.point_near_any_envelope(mid, 0.25)))
+                {
                     continue;
                 }
                 let probe = [mid[0] + out_n[0] * probe_m, mid[1] + out_n[1] * probe_m];
@@ -1750,6 +1776,18 @@ impl StreetWorld {
                 if mx_x < x0 || mn_x > x1 || mx_z < z0 || mn_z > z1 {
                     continue;
                 }
+                if !sw.switchbacks.is_empty() {
+                    let q_mid = [
+                        0.25 * (a[0] + b[0] + a_out[0] + b_out[0]),
+                        0.25 * (a[1] + b[1] + a_out[1] + b_out[1]),
+                    ];
+                    if sw.switchbacks.point_in_any_envelope(q_mid)
+                        || sw.switchbacks.point_in_any_envelope(a_out)
+                        || sw.switchbacks.point_in_any_envelope(b_out)
+                    {
+                        continue;
+                    }
+                }
                 let e0 = [b[0] - a[0], b[1] - a[1]];
                 let e1 = [a_out[0] - a[0], a_out[1] - a[1]];
                 let e2 = [b_out[0] - b[0], b_out[1] - b[1]];
@@ -2014,8 +2052,17 @@ impl StreetWorld {
                     continue;
                 }
                 let mid_out = [0.5 * (pb_out[0] + ca_out[0]), 0.5 * (pb_out[1] + ca_out[1])];
+                let tri_cen = [
+                    (v[0] + pb_out[0] + ca_out[0]) / 3.0,
+                    (v[1] + pb_out[1] + ca_out[1]) / 3.0,
+                ];
                 if point_on_other_paving(mid_out, skip_block, skip_ext)
                     || self.on_other_carriageway(mid_out[0], mid_out[1], usize::MAX)
+                    || (!sw.switchbacks.is_empty()
+                        && (sw.switchbacks.point_in_any_envelope(tri_cen)
+                            || sw.switchbacks.point_in_any_envelope(mid_out)
+                            || sw.switchbacks.point_in_any_envelope(pb_out)
+                            || sw.switchbacks.point_in_any_envelope(ca_out)))
                 {
                     continue;
                 }
@@ -3936,9 +3983,10 @@ impl StreetWorld {
         let walk_rgba = crate::mesh::rgba(mat.tint("sidewalk"));
         let ramp_rgba = crate::mesh::rgba(mat.tint("ramp"));
         let verge_rgba = crate::mesh::rgba(mat.tint("verge"));
-        // Garden-terrace turf colour routed to 4K CC0 PBR `CC0_L_GRASS004` + `CC0_L_LEAFY_GRASS`
-        // (`cc0.wgsl::cc0_ground_sets`: g > 1.08*r, g > 1.2*b, luma > 0.055).
-        let terrace_grass_rgb: u32 = 86u32 | (124u32 << 8) | (66u32 << 16);
+        // Muted hillside garden olive-green turf colour routed to 4K CC0 PBR
+        // `CC0_L_GRASS004` + `CC0_L_LEAFY_GRASS` (`cc0.wgsl::cc0_ground_sets`:
+        // g > 1.08*r, g > 1.2*b, luma > 0.055).
+        let terrace_grass_rgb: u32 = 74u32 | (96u32 << 8) | (56u32 << 16);
         let terrace_grass_rgba: u32 = if lod == StreetscapeLod::Near {
             terrace_grass_rgb | (TERRACE_GROUND_MARK << 24)
         } else {

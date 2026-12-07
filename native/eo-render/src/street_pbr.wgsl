@@ -2418,6 +2418,7 @@ const SSL_KIND_CURB_RAMP: u32 = 6u;
 const SSL_KIND_MARKING: u32 = 7u;
 const SSL_KIND_DRIVEWAY: u32 = 10u;
 const SSL_KIND_PARKING_LOT: u32 = 11u;
+const SSL_KIND_RETAINING_WALL: u32 = 12u;
 const SSL_KIND_PLAZA: u32 = 13u;
 const SSL_KIND_BIKE_LANE: u32 = 14u;
 const SSL_KIND_MEDIAN: u32 = 15u;
@@ -3014,6 +3015,68 @@ fn ssl_kerb(
 // sf:STREETSCAPE_LOOK+
 }
 
+// Poured-in-place curved/vertical concrete retaining wall (`SurfaceKind::RetainingWall = 12`):
+// uses continuous arc-length & elevation UVs (`wall_uv = (arc_len_m, world.y)`) so 4K CC0 PBR
+// concrete wraps smoothly around 180-degree switchback curves with zero planar XZ smear,
+// subtle 3 m control joints, faint horizontal form seams, coping lip shadow, and soil-toe damp.
+fn ssl_retaining_wall(
+    s: ptr<function, Surface>,
+    world: vec3<f32>,
+    n_geom: vec3<f32>,
+    wall_uv: vec2<f32>,
+    wall_gx: vec2<f32>,
+    wall_gy: vec2<f32>,
+    depth_below_coping: f32,
+    fw: f32,
+    vseed: f32,
+) {
+    let dist = length(frame.cam_pos.xyz - world);
+    let near_k = 1.0 - smoothstep(CC0_EXTRA_FAR * 0.65, CC0_EXTRA_FAR, dist);
+    if (near_k > 0.01 && cc0_on(CC0_RUN_STREET)) {
+        let la = CC0_L_CONCRETE_FLOOR_WORN_001;
+        let lb = CC0_L_DIRTY_CONCRETE;
+        let ia = cc0_linv(la) * 0.85;
+        let ib = cc0_linv(lb) * 0.75;
+        let ta = cc0_tap(wall_uv * ia, wall_gx * ia, wall_gy * ia, la);
+        let tb = cc0_tap(wall_uv * ib + vec2<f32>(0.37, 0.19), wall_gx * ib, wall_gy * ib, lb);
+        let ra = clamp(ta.alb.rgb / max(cc0_lmean(la).rgb, vec3<f32>(1e-3)), vec3<f32>(0.55), vec3<f32>(1.45));
+        let rb = clamp(tb.alb.rgb / max(cc0_lmean(lb).rgb, vec3<f32>(1e-3)), vec3<f32>(0.55), vec3<f32>(1.45));
+        let wm = smoothstep(0.28, 0.72, st_noise(wall_uv / 2.6 + vseed * 7.0));
+        let rel = mix(ra, rb, wm * 0.55);
+        let ao_a = clamp(ta.ao / max(cc0_lmisc(la).y, 0.05), 0.55, 1.05);
+        let ao_b = clamp(tb.ao / max(cc0_lmisc(lb).y, 0.05), 0.55, 1.05);
+        let rough_a = clamp(ta.rough / max(cc0_lmisc(la).x, 0.05), 0.65, 1.25);
+        let rough_b = clamp(tb.rough / max(cc0_lmisc(lb).x, 0.05), 0.65, 1.25);
+        (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), rel, 0.88 * near_k);
+        (*s).ao = (*s).ao * mix(1.0, mix(ao_a, ao_b, wm * 0.55), 0.72 * near_k);
+        (*s).rough = clamp((*s).rough * mix(1.0, mix(rough_a, rough_b, wm * 0.55), 0.70 * near_k), 0.58, 0.96);
+
+        // Perturb shading normal along exact curved wall tangent + vertical up axis.
+        let horiz_n = vec3<f32>(n_geom.x, 0.0, n_geom.z);
+        let hn_len = length(horiz_n);
+        let wn = select(vec3<f32>(1.0, 0.0, 0.0), horiz_n / hn_len, hn_len > 1e-4);
+        let wt = normalize(cross(vec3<f32>(0.0, 1.0, 0.0), wn));
+        let tn = mix(ta.n, tb.n, wm * 0.55) * (0.45 * near_k);
+        (*s).n = normalize((*s).n + wt * tn.x + vec3<f32>(0.0, 1.0, 0.0) * tn.y);
+    }
+
+    // Subtle 3.0 m vertical expansion joints, bay-to-bay pour tone variation,
+    // 0.6 m horizontal board-form lift seams, and crisp lip shadow under coping.
+    let bay = floor(wall_uv.x / 3.0);
+    let bay_h = st_hash(vec2<f32>(bay, vseed * 17.0 + 3.1));
+    let bay_tone = mix(0.94, 1.05, bay_h);
+    let jx = abs(wall_uv.x - round(wall_uv.x / 3.0) * 3.0);
+    let v_joint = wx_band(jx, 0.012, fw) * wx_keep(0.03, fw);
+    let jy = abs(wall_uv.y - round(wall_uv.y / 0.60) * 0.60);
+    let h_seam = wx_band(jy, 0.008, fw) * wx_keep(0.04, fw) * 0.45;
+    let coping_lip = (1.0 - smoothstep(0.0, 0.09, max(depth_below_coping, 0.0))) * 0.16;
+    let weather_streak = (st_noise(vec2<f32>(wall_uv.x / 0.45, wall_uv.y / 2.2 + vseed * 5.0)) - 0.5) * 0.12;
+    let darken = (1.0 - 0.28 * v_joint) * (1.0 - 0.16 * h_seam) * (1.0 - coping_lip) * (1.0 + weather_streak);
+    (*s).albedo = (*s).albedo * bay_tone * darken;
+    (*s).ao = (*s).ao * (1.0 - 0.35 * v_joint) * (1.0 - 0.22 * coping_lip);
+    (*s).rough = clamp((*s).rough + 0.08 * v_joint, 0.58, 0.98);
+}
+
 // Block-perimeter aligned concrete sidewalk slabs, varied pour tones, and curb-ramp tactile domes.
 fn ssl_walk(
     s: ptr<function, Surface>,
@@ -3248,8 +3311,14 @@ fn ssl_street(
     let is_gutter = (has_sem && sk == SSL_KIND_GUTTER) || (!has_sem && cls == SC_GUTTER);
     let is_kerb = (has_sem && (sk == SSL_KIND_KERB_FACE || sk == SSL_KIND_KERB_TOP))
         || (!has_sem && (cls == SC_KERB_FACE || cls == SC_KERB_TOP));
+    let is_retaining = has_sem && sk == SSL_KIND_RETAINING_WALL;
     let is_walk = (has_sem && (sk == SSL_KIND_SIDEWALK || sk == SSL_KIND_CURB_RAMP || sk == SSL_KIND_MEDIAN || sk == SSL_KIND_DRIVEWAY || (SF_REAL_PAVING && sk == SSL_KIND_PLAZA)))
         || (!has_sem && (cls == SC_FOOTWAY || cls == SC_RAMP));
+
+    // Compute curved retaining-wall UV derivatives in uniform control flow (WGSL uniformity).
+    let wall_uv = vec2<f32>(uv_wp.x, in.world.y);
+    let wall_gx = dpdx(wall_uv);
+    let wall_gy = dpdy(wall_uv);
 
     if (is_road) {
         let is_junc = (has_sem && (sk == SSL_KIND_JUNCTION || (flags & SSL_FLAG_JUNCTION) != 0u)) || (!has_sem && cls == SC_PAD);
@@ -3279,6 +3348,8 @@ fn ssl_street(
         ssl_gutter(s, in.world, eff_kd, tint, dpx, dpy, fw, has_sem, uv_wp, low_spot_w);
     } else if (is_kerb) {
         ssl_kerb(s, in.world, cls, kd, n_geom, dpx, dpy, fw, has_sem, sk, uv_wp, red_curb_w, flags, vseed, rp_packed, rp_curb_id);
+    } else if (is_retaining) {
+        ssl_retaining_wall(s, in.world, n_geom, wall_uv, wall_gx, wall_gy, -uv_wp.y, fw, vseed);
     } else if (is_walk) {
         ssl_walk(s, in.world, in.rel, cls, kd, eff_kd, n_geom, fw, dpx, dpy, has_sem, sk, uv_wp, low_spot_w, flags, vseed, rp_packed, rp_pave_id);
     }

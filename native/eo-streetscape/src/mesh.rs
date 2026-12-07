@@ -141,12 +141,16 @@ impl TileBuilder {
     }
 
     fn finish(mut self) -> StreetscapeTileMesh {
-        // Smooth area-weighted vertex normals across welded `Sidewalk` and `Grass` (e.g. sloped
-        // switchback teardrop terraces) triangles so curved surfaces never show facet creases.
+        // Smooth area-weighted vertex normals across welded `Sidewalk`, `Grass` (sloped
+        // switchback teardrop terraces), and horizontal normals across curved `RetainingWall`
+        // runs so curved surfaces never show flat-shaded facet creases.
         let mut accum: Vec<Vec3> = vec![Vec3::ZERO; self.positions.len()];
         let mut is_smooth = vec![false; self.positions.len()];
         for (ti, &sk) in self.surface_kinds.iter().enumerate() {
-            if !matches!(sk, SurfaceKind::Sidewalk | SurfaceKind::Grass) {
+            if !matches!(
+                sk,
+                SurfaceKind::Sidewalk | SurfaceKind::Grass | SurfaceKind::RetainingWall
+            ) {
                 continue;
             }
             let i0 = self.indices[ti * 3] as usize;
@@ -156,7 +160,9 @@ impl TileBuilder {
             let p1 = Vec3::from_array(self.positions[i1]);
             let p2 = Vec3::from_array(self.positions[i2]);
             let mut fnrm = (p1 - p0).cross(p2 - p0);
-            if fnrm.y < 0.0 {
+            if sk == SurfaceKind::RetainingWall {
+                fnrm.y = 0.0;
+            } else if fnrm.y < 0.0 {
                 fnrm = -fnrm;
             }
             if fnrm.length_squared() > 1e-12 {
@@ -2038,7 +2044,7 @@ pub fn build_meshes_lod_full(
                     stop_line_dist_m: -1.0,
                     gutter_dist_m: 0.0,
                     wear_seed: seed_base,
-                    flags: sem_flags::NO_PARK_ZONE,
+                    flags: 0,
                 };
                 stamp_paving(&mut sem, SurfaceKind::CurbFace, c_paving);
                 sem
@@ -2094,7 +2100,7 @@ pub fn build_meshes_lod_full(
                             stop_line_dist_m: -1.0,
                             gutter_dist_m: 0.0,
                             wear_seed: seed_base,
-                            flags: sem_flags::NO_PARK_ZONE,
+                            flags: 0,
                         };
                         stamp_paving(&mut sem, SurfaceKind::CurbTop, c_paving);
                         sem
@@ -2145,10 +2151,10 @@ pub fn build_meshes_lod_full(
                     wear_seed: rw_seed,
                     flags: 0,
                 };
-                let sb0 = sem_rw(s0_u, 0.0);
-                let sb1 = sem_rw(s1_u, 0.0);
-                let st0 = sem_rw(s0_u, h0);
-                let st1 = sem_rw(s1_u, h1);
+                let sb0 = sem_rw(s0_u, -h0);
+                let sb1 = sem_rw(s1_u, -h1);
+                let st0 = sem_rw(s0_u, 0.0);
+                let st1 = sem_rw(s1_u, 0.0);
                 emit_tri!([b0, b1, t1], rw_rgba, SurfaceKind::RetainingWall, [sb0, sb1, st1]);
                 emit_tri!([b0, t1, t0], rw_rgba, SurfaceKind::RetainingWall, [sb0, st1, st0]);
                 s_run += seg_len;
@@ -2186,6 +2192,37 @@ pub fn build_meshes_lod_full(
             }
         }
     }
+
+    // Precompute padded switchback envelope clip polygons ONCE (empty = zero cost on 99.9% of
+    // city tiles) so flanking `CityBlock` sidewalks/curbs, `ExteriorWalkStrip`s, `CurbRamp`s,
+    // and legacy retaining walls stay 100% strictly outside every switchback garden envelope!
+    let sb_envelopes: Vec<((P2, P2), Vec<P2>)> = switchbacks
+        .corridors
+        .iter()
+        .filter(|sb| sb.envelope_polygon.len() >= 3)
+        .map(|sb| {
+            let padded = crate::geom2d::poly_offset(&sb.envelope_polygon, 0.06)
+                .into_iter()
+                .max_by(|a, b| {
+                    crate::geom2d::polygon_area(&a.outer)
+                        .total_cmp(&crate::geom2d::polygon_area(&b.outer))
+                })
+                .map(|s| s.outer)
+                .unwrap_or_else(|| sb.envelope_polygon.clone());
+            (crate::geom2d::bbox(&padded), padded)
+        })
+        .collect();
+    let pt_in_sb_env = |p: P2, pad: f64| -> bool {
+        if sb_envelopes.is_empty() {
+            return false;
+        }
+        let pbb = (p, p);
+        sb_envelopes.iter().any(|(ebb, ep)| {
+            crate::geom2d::bboxes_overlap(pbb, *ebb, pad + 0.05)
+                && (point_in_polygon(p, ep)
+                    || (pad > 0.0 && crate::geom2d::distance_to_ring_boundary(p, ep) <= pad))
+        })
+    };
 
     // 2. Single-Polygon Junction Areas (clipped per 128 m tile before earcut for exact 0 mm seams!).
     for (ji, j) in jlayout.junctions.iter().enumerate() {
@@ -2621,7 +2658,7 @@ pub fn build_meshes_lod_full(
                     let in_cw = contract.pedestrian_graph.crosswalks.iter().any(|cw| {
                         cw.level_id == 0 && cw.polygon_2d.len() >= 3 && point_in_polygon(mid, &cw.polygon_2d)
                     });
-                    if in_ramp || in_cw {
+                    if in_ramp || in_cw || pt_in_sb_env(mid, 0.15) {
                         s_acc += seg_len;
                         continue;
                     }
@@ -2715,6 +2752,12 @@ pub fn build_meshes_lod_full(
                 // Verify the ramp apron actually seats onto a ground sidewalk (never floats over
                 // open air, planters, or hairpin bends).
                 let r_mid = crate::geom2d::polygon_centroid(&r.polygon);
+                if pt_in_sb_env(r_mid, 0.15)
+                    || pt_in_sb_env(r.kerb_point, 0.15)
+                    || r.polygon.iter().any(|&p| pt_in_sb_env(p, 0.05))
+                {
+                    continue;
+                }
                 let on_walk = blocks.blocks.iter().any(|b| {
                     b.kerb_loop.len() >= 3
                         && point_in_polygon(r_mid, &b.kerb_loop)
@@ -2894,6 +2937,12 @@ pub fn build_meshes_lod_full(
         let mut block_sw_cutters: Vec<Vec<P2>> = Vec::new();
         let mut block_ct_cutters: Vec<Vec<P2>> = Vec::new();
         let mut block_pins: Vec<P2> = Vec::new();
+        for (ebb, ep) in &sb_envelopes {
+            if crate::geom2d::bboxes_overlap(bbb, *ebb, 0.25) {
+                block_sw_cutters.push(ep.clone());
+                block_ct_cutters.push(ep.clone());
+            }
+        }
         for cg in &block_cgs {
             block_sw_cutters.push(cg.cutter_poly.clone());
             block_ct_cutters.push(cg.cutter_poly.clone());
@@ -2925,7 +2974,7 @@ pub fn build_meshes_lod_full(
                             (tq_raw[0][0] + tq_raw[1][0] + tq_raw[2][0] + tq_raw[3][0]) * 0.25,
                             (tq_raw[0][1] + tq_raw[1][1] + tq_raw[2][1] + tq_raw[3][1]) * 0.25,
                         ];
-                        if !point_in_polygon(mid, &b.kerb_loop) {
+                        if !point_in_polygon(mid, &b.kerb_loop) || pt_in_sb_env(mid, 0.10) {
                             continue;
                         }
                         let mut tq = *tq_raw;
@@ -3223,6 +3272,12 @@ pub fn build_meshes_lod_full(
             let mut ext_sw_cutters: Vec<Vec<P2>> = Vec::new();
             let mut ext_ct_cutters: Vec<Vec<P2>> = Vec::new();
             let mut ext_pins: Vec<P2> = Vec::new();
+            for (ebb_sb, ep) in &sb_envelopes {
+                if crate::geom2d::bboxes_overlap(ebb, *ebb_sb, 0.25) {
+                    ext_sw_cutters.push(ep.clone());
+                    ext_ct_cutters.push(ep.clone());
+                }
+            }
             for cg in &ext_cgs {
                 ext_sw_cutters.push(cg.cutter_poly.clone());
                 ext_ct_cutters.push(cg.cutter_poly.clone());
@@ -3437,7 +3492,27 @@ pub fn build_meshes_lod_full(
         };
         let ext_fallback_paving = corridor_paving(ext.corridor_idx)
             .map(|rp| with_block_variation(rp, ext.id));
-        for (tkey, po, ph) in clip_poly_per_subcell(&ext.polygon, &ext.holes, 8.0) {
+        let ext_bb = crate::geom2d::bbox(&ext.polygon);
+        let ext_sb_clips: Vec<Vec<P2>> = sb_envelopes
+            .iter()
+            .filter(|(ebb_sb, _)| crate::geom2d::bboxes_overlap(ext_bb, *ebb_sb, 0.25))
+            .map(|(_, ep)| ep.clone())
+            .collect();
+        let ext_fallback_shapes: Vec<crate::geom2d::PolyShape> = if ext_sb_clips.is_empty() {
+            vec![crate::geom2d::PolyShape {
+                outer: ext.polygon.clone(),
+                holes: ext.holes.clone(),
+            }]
+        } else {
+            let mut sub_all = ext.holes.clone();
+            sub_all.extend(ext_sb_clips);
+            crate::geom2d::poly_difference(&ext.polygon, &sub_all)
+        };
+        for ef in &ext_fallback_shapes {
+            if ef.outer.len() < 3 || crate::geom2d::polygon_area(&ef.outer) < 0.02 {
+                continue;
+            }
+            for (tkey, po, ph) in clip_poly_per_subcell(&ef.outer, &ef.holes, 8.0) {
             let d_po = subdivide_ring_edges(&po, 8.0);
             let d_ph: Vec<Vec<P2>> = ph.iter().map(|h| subdivide_ring_edges(h, 8.0)).collect();
             let (verts, tris) = triangulate_polygon(&d_po, &d_ph);
@@ -3475,6 +3550,7 @@ pub fn build_meshes_lod_full(
                 });
                 tb.push_tri(pts, rgba, skind, sems);
             }
+        }
         }
     }
 
@@ -3715,6 +3791,10 @@ pub fn build_meshes_lod_full(
 
     let rw_rgba = color_for_surface(SurfaceKind::RetainingWall);
     for rw in &heights.retaining_walls {
+        let mid2 = [0.5 * (rw.a_top[0] + rw.b_top[0]), 0.5 * (rw.a_top[2] + rw.b_top[2])];
+        if pt_in_sb_env(mid2, 0.25) {
+            continue;
+        }
         let seed = (rw.id & 0xFFFF_FFFF) as u32;
         let sem = VertexSemantics {
             surface_kind: SurfaceKind::RetainingWall as u8,

@@ -1419,6 +1419,7 @@ mod tests {
             ("SSL_KIND_CURB_RAMP", sem_kind::CURB_RAMP),
             ("SSL_KIND_DRIVEWAY", sem_kind::DRIVEWAY_APRON),
             ("SSL_KIND_PARKING_LOT", sem_kind::PARKING_LOT),
+            ("SSL_KIND_RETAINING_WALL", sem_kind::RETAINING_WALL),
             ("SSL_KIND_PLAZA", sem_kind::PLAZA),
             ("SSL_KIND_BIKE_LANE", sem_kind::BIKE_LANE),
             ("SSL_KIND_MEDIAN", sem_kind::MEDIAN),
