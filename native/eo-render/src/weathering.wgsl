@@ -155,25 +155,33 @@ fn wx_walk(s: ptr<function, Surface>, world: vec3<f32>, rel: vec3<f32>, cls: u32
         (*s).albedo = (*s).albedo * (1.0 - WX_KERB_BAND_DARK * kb);
     }
     if (cls == SC_FOOTWAY || cls == SC_RAMP) {
-        // Blotchy stains: a warped noise thresholded inside the activity field, filtered to its mean.
+        let plaza = cls == SC_FOOTWAY && kd < 0.0;
         let q = world.xz;
-        let warp = vec2<f32>(st_noise(q / 2.3 + 1.3), st_noise(q / 2.3 + 8.7)) - 0.5;
-        let b = st_noise(q / WX_STAIN_M + warp * 1.7);
-        let blot = smoothstep(0.56, 0.72, b);
         let busy = 0.25 + 0.75 * act;
-        let st = mix(0.1, blot, wx_keep(WX_STAIN_M, fw)) * busy * (1.0 - 0.7 * clean);
+        // Soft, multi-octave porous stains: feathery breakup across three scales,
+        // each filtered to its mean once under a pixel; dry grime stays matte.
+        let warp = (vec2<f32>(st_noise(q / 3.1 + 1.3), st_noise(q / 3.1 + 8.7)) - 0.5) * 0.9;
+        let n0 = mix(0.5, st_noise(q / WX_STAIN_M + warp), wx_keep(WX_STAIN_M, fw));
+        let n1 = mix(0.5, st_noise(q / (WX_STAIN_M * 0.43) + vec2<f32>(4.7, 9.2) + warp * 0.5), wx_keep(WX_STAIN_M * 0.43, fw));
+        let n2 = mix(0.5, st_noise(q / (WX_STAIN_M * 0.16) + vec2<f32>(11.3, 2.8)), wx_keep(WX_STAIN_M * 0.16, fw));
+        let fbm = n0 * 0.52 + n1 * 0.30 + n2 * 0.18;
+        let feather = smoothstep(0.36, 0.78, fbm) * (0.55 + 0.45 * n2);
+        let st = feather * busy * (1.0 - 0.7 * clean) * select(1.0, WX_PLAZA_STAIN_SCALE, plaza);
         (*s).albedo = (*s).albedo * mix(vec3<f32>(1.0), WX_STAIN_TINT, st);
-        (*s).rough = (*s).rough * (1.0 - 0.18 * st);
-        // A broad mottle of soiling that reads past the stains' reach (worn, dirtier patches).
-        let mot = st_noise(q / 4.7 + 2.9) * 0.6 + st_noise(q / 1.9 + 6.1) * 0.4;
-        (*s).albedo = (*s).albedo * (1.0 - 0.2 * smoothstep(0.35, 0.8, mot) * busy);
-        // Trodden gum.
-        // gum lies in clusters (where people stood), thin between them.
-        let clus = 0.2 + 0.8 * smoothstep(0.3, 0.75, st_noise(q / 1.7 + 3.3));
-        let dens = clamp(WX_GUM_BASE + WX_GUM_GAIN * act, 0.0, 1.0) * clus * (1.0 - 0.75 * clean);
+        // Gentle foot-traffic patina across larger patches.
+        let mot = mix(0.5, st_noise(q / 6.5 + 2.9), wx_keep(6.5, fw)) * 0.65 + mix(0.5, st_noise(q / 2.4 + 6.1), wx_keep(2.4, fw)) * 0.35;
+        let mot_k = select(WX_MOTTLE_DARK, WX_PLAZA_MOTTLE_DARK, plaza);
+        (*s).albedo = (*s).albedo * (1.0 - mot_k * smoothstep(0.30, 0.85, mot) * busy);
+        // Trodden gum: sparse clusters on busy sidewalks, much sparser on open plazas.
+        let clus = select(
+            0.2 + 0.8 * smoothstep(0.3, 0.75, st_noise(q / 1.7 + 3.3)),
+            smoothstep(0.55, 0.88, st_noise(q / 2.6 + 3.3)),
+            plaza
+        );
+        let dens = clamp(WX_GUM_BASE + WX_GUM_GAIN * act, 0.0, 1.0) * clus * (1.0 - 0.75 * clean) * select(1.0, WX_PLAZA_GUM_SCALE, plaza);
         var gum = wx_gum(q, fw, dens);
         if (SF_STREET_WEAR) {
-            gum = sw_gum(q, fw, kd, act, clean); // (`--street-wear`, street_pbr.wgsl) where people stand, flattened discs of every size
+            gum = sw_gum(q, fw, kd, select(act, act * 0.35, plaza), select(clean, 1.0, plaza)); // (`--street-wear`, street_pbr.wgsl) where people stand, flattened discs of every size
         } else if (lvl >= 2u) {
             let g2 = wx_gum(q * 1.37 + vec2<f32>(5.1, 2.3), fw * 1.37, dens * 0.6);
             gum = select(gum, g2, g2.x > gum.x);
