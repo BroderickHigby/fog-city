@@ -233,7 +233,27 @@ pub struct Player {
     pub(crate) pending_vehicle_toggle: bool,
     pub(crate) pending_direction_shift: bool,
     pub(crate) last_camera_distance: f64,
+    /// (eo-app `--no-player-interp` / `--no-motion-interp` leave it off: the newest step, as before)
+    /// Draw the body and the cars at the frame's time: between their poses before and after the
+    /// newest fixed step, by the part of a step the accumulator holds (`drawn_feet`,
+    /// `drawn_vehicle_pose`; the cameras read them). Physics is unchanged. Off by default.
+    pub step_blend: bool,
+    blend: StepPoses,
 }
+
+/// (`Player::step_blend`) The poses before the newest fixed step.
+#[derive(Clone, Debug, Default)]
+struct StepPoses {
+    /// `Player::ticks` when they were taken (the step after them ends at `tick + 1`).
+    tick: u64,
+    feet: Option<DVec3>,
+    vehicles: Vec<(DVec3, DQuat)>,
+}
+
+/// (`Player::step_blend`) A body that moved further in one step than this was placed, not
+/// driven (a teleport, a reset, entering or leaving a car): it is drawn where it is now.
+const BLEND_JUMP_M: f64 = 3.0;
+const BLEND_JUMP_RAD: f64 = 0.6;
 
 impl Player {
     pub fn new(feet: DVec3, yaw: f64) -> Self {
@@ -269,7 +289,45 @@ impl Player {
             pending_vehicle_toggle: false,
             pending_direction_shift: false,
             last_camera_distance: camera::on_foot::walk_distance(), // walk_distance()
+            step_blend: false,
+            blend: StepPoses::default(),
         }
+    }
+
+    /// (`step_blend`) The part of a fixed step the accumulator holds past the newest step, 0..1:
+    /// the frame is drawn that far from the poses before the newest step to the poses after it
+    /// (up to a step behind the physics). None with `step_blend` off.
+    pub fn step_alpha(&self) -> Option<f64> {
+        self.step_blend.then(|| (self.accumulator / tuning::FIXED_STEP_S).clamp(0.0, 1.0))
+    }
+
+    /// `step_alpha`, when the poses before the newest step were taken right before it.
+    fn blend_alpha(&self) -> Option<f64> {
+        self.step_alpha().filter(|_| self.blend.feet.is_some() && self.ticks == self.blend.tick.wrapping_add(1))
+    }
+
+    /// The feet drawn at the frame's time (`step_blend`; off: the feet).
+    pub fn drawn_feet(&self) -> DVec3 {
+        let now = self.character.feet();
+        match (self.blend_alpha(), self.blend.feet) {
+            (Some(a), Some(before)) if before.distance(now) < BLEND_JUMP_M => before.lerp(now, a),
+            _ => now,
+        }
+    }
+
+    /// Car `i`'s body pose drawn at the frame's time (`step_blend`; off: `Vehicle::pose`).
+    pub fn drawn_vehicle_pose(&self, i: usize, world: &CollisionWorld) -> (DVec3, DQuat) {
+        let (p, r) = self.vehicles[i].pose(world);
+        match (self.blend_alpha(), self.blend.vehicles.get(i)) {
+            (Some(a), Some(&(bp, br))) if bp.distance(p) < BLEND_JUMP_M && br.angle_between(r) < BLEND_JUMP_RAD => (bp.lerp(p, a), br.slerp(r, a)),
+            _ => (p, r),
+        }
+    }
+
+    /// Car `i`'s road datum drawn at the frame's time (`step_blend`; off: `Vehicle::datum`).
+    pub fn drawn_vehicle_datum(&self, i: usize, world: &CollisionWorld) -> DVec3 {
+        let (p, r) = self.drawn_vehicle_pose(i, world);
+        p - r * DVec3::new(0.0, self.vehicles[i].spec.height / 2.0, 0.0)
     }
 
     /// Update the weather physics applied during `fixed_step` (wet grip,
@@ -381,6 +439,13 @@ impl Player {
 
     /// One 1/60 s step of the player and the physics world.
     pub fn fixed_step(&mut self, world: &mut CollisionWorld, input: &StepInput) {
+        if self.step_blend {
+            // (`step_blend`) the poses this step starts from
+            self.blend.tick = self.ticks;
+            self.blend.feet = Some(self.character.feet());
+            self.blend.vehicles.clear();
+            self.blend.vehicles.extend(self.vehicles.iter().map(|v| v.pose(world)));
+        }
         let dt = tuning::FIXED_STEP_S;
         self.fixed_step_inner(world, input, dt);
         // the swimmer's sea clock moves on with the step (swim.rs)
@@ -911,9 +976,10 @@ impl Player {
         match self.mode {
             Mode::OnFoot => self.walk_camera(world, frame_dt, interior, ceiling_y),
             Mode::Driving(i) => {
+                // (`step_blend`) the car where it is drawn this frame
+                let (_, rot) = self.drawn_vehicle_pose(i, world);
+                let datum = self.drawn_vehicle_datum(i, world);
                 let v = &self.vehicles[i];
-                let (_, rot) = v.pose(world);
-                let datum = v.datum(world);
                 let cv = DriveCameraVehicle { length_m: v.spec.length, width_m: v.spec.width, height_m: v.spec.height, datum, rotation: rot };
                 self.chase_camera(world, cv, v.body, v.forward_speed(world), frame_dt, aspect)
             }
@@ -942,7 +1008,7 @@ impl Player {
     }
 
     fn walk_camera(&mut self, world: &CollisionWorld, frame_dt: f64, interior: bool, ceiling_y: Option<f64>) -> CameraView {
-        let feet = self.character.feet();
+        let feet = self.drawn_feet(); // (`step_blend`) where the body is drawn this frame
         let enclosure = self.lift_car(world).map(|(_, car)| camera::CameraEnclosure::lift_car(car));
         let in_cab = enclosure.is_some_and(|enc| enc.contains_feet(feet));
         let eff_ceiling = match (ceiling_y, enclosure) {
