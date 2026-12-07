@@ -23,13 +23,22 @@ the two differ, AGENTS.md wins.
   digest. Only `artifacts/ASSETS.lock.json` and provenance are tracked under
   `artifacts/`; run `npm run verify:asset-lock` when anything there changes.
   See [Docs/ASSET-STORE.md](Docs/ASSET-STORE.md).
-- **Street standards.** Street, sidewalk, kerb, marking, crossing, signal,
+- **Street standards & 1:1 real-world references.** Never build streets or
+  sidewalks blindly: ground every street, sidewalk, curb, driveway cut,
+  plaza transition, junction, and paving change in real-world open/public
+  references (Caltrans HDM/Standard Plans, CA MUTCD, SF Public Works
+  Standard Plans & Better Streets Plan, HALS, international rulebooks,
+  OpenStreetMap/DataSF/USGS open data, and open/public-domain reference
+  photos) — never Google Maps, Google Earth, Street View, or committed
+  third-party photos. Street, sidewalk, kerb, marking, crossing, signal,
   sign, curb colour, parking and traffic-rule values come from
   `scripts/world-data/sources/california-street-standards.json` through
   `native/eo-data/src/standards.rs`, or from survey data. No literals. A
   departure is a deviation the owner approves, recorded in
-  `CALIFORNIA_STREET_DEVIATIONS`. See
-  [Docs/CALIFORNIA-STREET-STANDARDS.md](Docs/CALIFORNIA-STREET-STANDARDS.md).
+  `CALIFORNIA_STREET_DEVIATIONS`. Verify visible changes with matched
+  before/after captures checked against real-world reference traits. See
+  [Docs/CALIFORNIA-STREET-STANDARDS.md](Docs/CALIFORNIA-STREET-STANDARDS.md)
+  and [AGENTS.md](AGENTS.md#real-world-open-references-for-11-streets-and-sidewalks).
 - **Quality claims.** No visual claim from functional checks; before/after
   means two matched captures; never weaken a failing gate. The visual gate's
   recorded verdict is REJECT, and only a new blind review under
